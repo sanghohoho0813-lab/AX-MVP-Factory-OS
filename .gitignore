@@ -48,6 +48,9 @@ dist-ssr
 .autherrors-out
 .mirae-os-out
 dist-qa*/
+# e2e:internal 을 사진 폴더(OUT) 없이 돌리면 저장소 맨 위에 남는 시험 산출물(다시 만들어짐)
+/shots-internal/
+/state-internal.json
 .consulting-out
 .operator-out
 .startup-tax-out
