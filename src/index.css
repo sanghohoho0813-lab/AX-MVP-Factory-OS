@@ -1,10 +1,19 @@
 @import "tailwindcss";
+/*
+ * D-693 글꼴은 노토 산스 한 가지(2026-11-29 대표 지시 "모든 글자체를 노토 산스 계열로").
+ * 예전에는 기기에 깔린 글꼴을 빌려 써서 맥 · 아이폰은 애플 산돌고딕, 윈도는 맑은 고딕, 안드로이드는 노토로 — 기기마다 달랐다.
+ * 이제 글꼴 파일을 앱이 직접 내려 준다(우리 주소 /assets · 외부 글꼴 서버 0 · 공개 글꼴 OFL).
+ * 가변 글꼴 하나가 굵기 100~900 을 다 담고, 한글은 120여 조각으로 나뉘어 화면에 나온 글자의 조각만 받는다(처음 한 번 · 그 뒤 캐시).
+ * 받는 동안은 기기 글꼴로 먼저 보이고(swap) 받으면 바뀐다 — 글이 안 보이는 순간은 없다.
+ */
+@import "@fontsource-variable/noto-sans-kr";
 @import "./styles/themes.generated.css";
 
 @theme {
-  /* Typography — 로컬 설치 폰트 우선, 외부 CDN 의존 없음 */
-  --font-sans: "Pretendard Variable", Pretendard, SUIT,
-    "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif;
+  /* Typography — D-693 노토 산스(앱이 내려 주는 가변 글꼴) → 기기에 깔린 노토 → 기기 기본 한글 글꼴 */
+  --font-sans: "Noto Sans KR Variable", "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  /* 고정폭 칸(붙여 넣는 표 · 코드)은 영문 · 숫자만 고정폭 글꼴, 한글은 노토 산스로 */
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", "Noto Sans KR Variable", "Noto Sans KR", monospace;
 
   /* Deep navy — sidebar surface */
   --color-navy-950: #0a1129;
@@ -307,6 +316,7 @@ html {
 body {
   /* D-163: 본문 바탕은 테마의 7번째 색(완전한 흰색) */
   @apply text-slate-800 antialiased;
+  font-weight: var(--weight-body);
   background-color: var(--theme-surface, #ffffff);
   font-feature-settings: "tnum";
   line-height: 1.6;
@@ -345,6 +355,28 @@ html[data-motion="reduced"] *::after {
 }
 
 /* ------------------------------------------------------------------ */
+/* D-693 글자 단계(노토 산스 한 가족 · 굵기 100~900 가운데 넷만 쓴다)       */
+/*                                                                      */
+/*   제목     .t-page     화면 제목 · 한 화면에 하나   굵게(700)          */
+/*   부제목   .t-section  구역 제목                   굵게(700)          */
+/*   소제목   .t-card     카드 · 줄 제목              조금 굵게(600)     */
+/*   본문     .t-body     읽는 글                     보통(400)          */
+/*   보조     .t-sub      설명 한 줄                  보통(400)          */
+/*   작은 글  .t-meta     날짜 · 상태 · 배지           보통(400)          */
+/*   큰 숫자  .t-num      금액 · 건수                 굵게(700) · 자릿수 맞춤 */
+/*   강조     font-medium(500) — 본문 안에서 한 단계만 힘줄 때             */
+/* 노토 산스는 '제목용 · 본문용' 이 따로 있는 글꼴이 아니라 한 글꼴의 굵기로 나눈다. */
+/* 굵기 값은 아래 --weight-* 한 곳에서 바꾼다(단계마다 화면 전체가 같이 바뀐다).      */
+/* ------------------------------------------------------------------ */
+:root {
+  --weight-title: 700;
+  --weight-subtitle: 700;
+  --weight-heading: 600;
+  --weight-body: 400;
+  --weight-number: 700;
+}
+
+/* ------------------------------------------------------------------ */
 /* 타이포그래피 — 글자 크기는 여섯 단계만 쓴다(U1 · 2026-11-05).          */
 /*                                                                      */
 /*   14px 메타 · 배지   text-[0.875rem] · .t-meta · text-sm               */
@@ -359,30 +391,30 @@ html[data-motion="reduced"] *::after {
 /* 크기는 rem 이므로 글자 배율 설정(1.0/1.15/1.3)이 그대로 적용된다.     */
 /* ------------------------------------------------------------------ */
 
-.t-page {            /* 화면 제목 — 한 화면에 하나 */
+.t-page {            /* 제목 — 화면 제목 · 한 화면에 하나 */
   font-size: 1.6rem;
   line-height: 1.25;
-  font-weight: 700;
+  font-weight: var(--weight-title);
   letter-spacing: -0.02em;
 }
 @media (min-width: 640px) {
   .t-page { font-size: 1.8rem; }
 }
 
-.t-section {         /* 구역 제목 */
+.t-section {         /* 부제목 — 구역 제목 */
   font-size: 1.2rem;
   line-height: 1.35;
-  font-weight: 700;
+  font-weight: var(--weight-subtitle);
   letter-spacing: -0.01em;
 }
 
 .t-card {            /* 카드 제목 — 목록에서 가장 먼저 읽히는 줄. U1: 본문과 같은 크기(16px)에 굵기로 가른다(예전 16.8px) */
   font-size: 1rem;
   line-height: 1.4;
-  font-weight: 600;
+  font-weight: var(--weight-heading);
 }
 
-.t-body {            /* 본문 */
+.t-body {            /* 본문 — 굵기는 정하지 않는다(보통 400 을 물려받고, font-semibold 같은 덧붙임이 그대로 듣게) */
   font-size: 1rem;
   line-height: 1.6;
 }
@@ -440,7 +472,7 @@ main[data-area='marketing'] ::placeholder,
 .t-num {             /* 큰 숫자 — 줄바꿈 금지, 자릿수 정렬 */
   font-size: 1.35rem;
   line-height: 1.15;
-  font-weight: 700;
+  font-weight: var(--weight-number);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }

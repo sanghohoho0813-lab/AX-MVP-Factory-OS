@@ -95,5 +95,9 @@ export function PrintSheet({ children, pageCss }: { children: React.ReactNode; p
   )
 }
 
-/** 슬라이드 · 화면 글꼴 — PNG 로 옮겨도 이 기기 한글 글꼴로 보이게 시스템 글꼴을 함께 */
-export const STUDIO_FONT = "Pretendard, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', sans-serif"
+/**
+ * 슬라이드 · 화면 글꼴 — PNG 로 옮겨도 이 기기 한글 글꼴로 보이게 시스템 글꼴을 함께.
+ * D-693 노토 산스가 먼저 — 다만 그림(PNG)으로 옮길 때는 앱이 내려 준 글꼴을 그림 안으로 못 가져가서,
+ * 기기에 깔린 이름('Noto Sans KR')만 쓴다(재는 글꼴 = 그림 글꼴이어야 글이 넘치지 않는다).
+ */
+export const STUDIO_FONT = "'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif"

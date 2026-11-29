@@ -181,6 +181,7 @@
     "qa:customerview": "node e2e/customerview.mjs"
   },
   "dependencies": {
+    "@fontsource-variable/noto-sans-kr": "^5.3.1",
     "@supabase/supabase-js": "^2.110.7",
     "html2canvas": "^1.4.1",
     "jspdf": "^4.2.1",
