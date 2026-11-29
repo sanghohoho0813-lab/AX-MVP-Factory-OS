@@ -890,17 +890,22 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
           </div>
         )}
 
-        {/* 주요 행동 — 한 화면에 강조 버튼은 하나만 둔다. D-126: 잠재고객은 서류보다 미팅이 먼저 · U4 휴대폰은 사이를 좁혀 세 단추가 한 줄에 */}
-        <div className="flex flex-wrap items-center gap-2 max-sm:gap-1.5">
+        {/* 주요 행동 — 한 화면에 강조 버튼은 하나만 둔다. D-126: 잠재고객은 서류보다 미팅이 먼저 · U4 휴대폰은 사이를 좁혀 세 단추가 한 줄에
+            D-692(토스처럼 ⑦) 휴대폰은 바로가기 칸 — 동그라미 아이콘 위 · 글자 아래(같은 단추 · 같은 이름표 · 강조는 첫 칸 동그라미만 진하게) */}
+        <div className="flex flex-wrap items-center gap-2 max-sm:grid max-sm:auto-cols-fr max-sm:grid-flow-col max-sm:gap-1" data-testid="client-actions">
           {prospect && (
-            <Link to={`/sales/meeting?client=${record.id}`} data-testid="client-primary-meeting" className={LINK_BUTTON.primary}>
-              <Presentation aria-hidden="true" className="size-4" />
+            <Link to={`/sales/meeting?client=${record.id}`} data-testid="client-primary-meeting" className={`${LINK_BUTTON.primary} ${QUICK}`}>
+              <span className={QUICK_ICON_PRIMARY}>
+                <Presentation aria-hidden="true" className="size-4 max-sm:size-5" />
+              </span>
               미팅 준비
             </Link>
           )}
           {/* D-144: 서류 올리기 — 파일 · 폴더째. 읽자마자 확실한 것은 바로 넣고, 모듈 판정은 맞춤 추천에 */}
-          <Button variant={prospect ? 'secondary' : 'primary'} onClick={openUpload} data-testid="client-upload" data-guide="fn-docs-upload" className="max-sm:px-3">
-            <FileUp aria-hidden="true" className="size-4" />
+          <Button variant={prospect ? 'secondary' : 'primary'} onClick={openUpload} data-testid="client-upload" data-guide="fn-docs-upload" className={QUICK}>
+            <span className={prospect ? QUICK_ICON : QUICK_ICON_PRIMARY}>
+              <FileUp aria-hidden="true" className="size-4 max-sm:size-5" />
+            </span>
             서류 올리기
           </Button>
           {/*
@@ -908,9 +913,11 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
           */}
           {/* D-239: 이 업체 AI 도우미 — 대표 계정에서만(팀장 화면 · 팀장 보기에는 없음) */}
           <ClientAssistButton record={record} today={today} />
-          {/* U4 휴대폰은 점 아이콘 없이 글자만 — 세 단추가 한 줄에(D-122 점 세 개만 두지 않는다 — 글자는 남긴다) */}
-          <Button variant="ghost" onClick={() => setMoreOpen(true)} data-testid="client-more" className="max-sm:px-2.5">
-            <MoreHorizontal aria-hidden="true" className="size-4 max-sm:hidden" />
+          {/* D-122 점 세 개만 두지 않는다 — 글자는 남긴다 */}
+          <Button variant="ghost" onClick={() => setMoreOpen(true)} data-testid="client-more" className={QUICK}>
+            <span className={QUICK_ICON}>
+              <MoreHorizontal aria-hidden="true" className="size-4 max-sm:size-5" />
+            </span>
             더보기
           </Button>
         </div>
@@ -2877,6 +2884,14 @@ function docOrder<T extends { key: string; label: string }>(metas: T[], urgent: 
     .sort((a, b) => Number(groupUrgent.has(base(b.m.label))) - Number(groupUrgent.has(base(a.m.label))) || a.g - b.g || a.i - b.i)
     .map((x) => x.m)
 }
+
+/** D-692(토스처럼 ⑦) 업체 머리 단추 — 휴대폰에서만 바로가기 칸(아이콘 동그라미 위 · 글자 아래). PC 는 예전 단추 그대로 */
+const QUICK =
+  'max-sm:h-auto max-sm:min-h-0 max-sm:flex-col max-sm:gap-1 max-sm:border-transparent max-sm:bg-transparent max-sm:px-0 max-sm:py-1 max-sm:text-[0.875rem] max-sm:font-semibold max-sm:text-slate-700 max-sm:hover:border-transparent max-sm:hover:bg-slate-50 max-sm:hover:text-slate-900'
+const QUICK_ICON_BASE = 'contents max-sm:flex max-sm:size-12 max-sm:items-center max-sm:justify-center max-sm:rounded-full'
+/** 보통 칸 · 강조 칸(첫 칸) — 바탕 이름이 한 칸에 겹치지 않게 나눠 둔다 */
+const QUICK_ICON = `${QUICK_ICON_BASE} max-sm:border max-sm:border-slate-200 max-sm:bg-white`
+const QUICK_ICON_PRIMARY = `${QUICK_ICON_BASE} max-sm:bg-brand-600 max-sm:text-white`
 
 export function OperationsClientDetailPage() {
   // U7(D-545) 넓은 PC 는 왼쪽에 업체 목록(업체를 바꿔도 목록은 그대로 · 같은 탭으로) — 좁으면 예전 그대로
