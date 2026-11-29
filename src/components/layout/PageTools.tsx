@@ -10,6 +10,7 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { MoreHorizontal } from 'lucide-react'
+import { useIsPhone } from '../../lib/useIsPhone'
 
 const SlotContext = createContext<{ slot: HTMLElement | null; setSlot: (el: HTMLElement | null) => void } | null>(null)
 /** 지금 그리는 것이 [⋯] 메뉴 안인가 — 단추가 메뉴 줄 모양으로 바뀐다 */
@@ -46,6 +47,12 @@ export const MENU_ROW = 'tap t-sub flex w-full min-h-11 items-center gap-2 round
 /** 셸 쪽 — 경로 줄 오른쪽 [⋯] 와 그 판(늘 그려 두고 닫혀 있으면 숨김 — 화면이 보낸 것이 살아 있게) */
 export function PageTools({ children }: { children?: ReactNode }) {
   const ctx = useContext(SlotContext)
+  // D-692(토스처럼 ⑧) 휴대폰은 머리줄 자리(#hdr-page-tools)로 옮겨 그린다 — 같은 부품 · 같은 메뉴(React 안의 이어짐은 그대로)
+  const phone = useIsPhone()
+  const [hdrSlot, setHdrSlot] = useState<HTMLElement | null>(null)
+  useEffect(() => {
+    setHdrSlot(phone ? document.getElementById('hdr-page-tools') : null)
+  }, [phone])
   const [open, setOpen] = useState(false)
   const [has, setHas] = useState(false)
   const box = useRef<HTMLDivElement>(null)
@@ -63,7 +70,8 @@ export function PageTools({ children }: { children?: ReactNode }) {
     }
     el.addEventListener('click', close)
     return () => el.removeEventListener('click', close)
-  }, [])
+    // D-692 머리줄로 옮겨 다시 그리면(hdrSlot) 새 판에 다시 건다
+  }, [hdrSlot])
 
   // 메뉴 안에 누를 것이 있는지 — 화면이 넣고 빼면 바로 따라간다
   useLayoutEffect(() => {
@@ -74,7 +82,7 @@ export function PageTools({ children }: { children?: ReactNode }) {
     const mo = new MutationObserver(measure)
     mo.observe(el, { childList: true, subtree: true })
     return () => mo.disconnect()
-  }, [])
+  }, [hdrSlot])
 
   useEffect(() => {
     if (!open) return
@@ -92,8 +100,8 @@ export function PageTools({ children }: { children?: ReactNode }) {
     }
   }, [open])
 
-  return (
-    <div ref={box} className={`no-print relative shrink-0 ${has ? '' : 'hidden'}`} data-testid="page-tools-box">
+  const ui = (
+    <div ref={box} className={`no-print relative shrink-0 ${has ? '' : 'hidden'}`} data-testid="page-tools-box" data-place={hdrSlot ? 'header' : 'row'}>
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
@@ -101,7 +109,7 @@ export function PageTools({ children }: { children?: ReactNode }) {
         aria-haspopup="menu"
         aria-label="이 화면 도구"
         title="이 화면 도구 — AI 도우미 · 화면 꾸미기"
-        className="tap inline-flex size-10 items-center justify-center rounded-(--radius-control) border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+        className={`tap inline-flex items-center justify-center rounded-(--radius-control) text-slate-600 hover:bg-slate-50 hover:text-slate-900 ${hdrSlot ? 'size-11 hover:bg-slate-100' : 'size-10 border border-slate-200 bg-white'}`}
         data-testid="page-tools"
         data-guide="fn-page-tools"
       >
@@ -121,4 +129,5 @@ export function PageTools({ children }: { children?: ReactNode }) {
       </div>
     </div>
   )
+  return hdrSlot ? createPortal(ui, hdrSlot) : ui
 }

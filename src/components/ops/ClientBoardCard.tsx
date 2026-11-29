@@ -280,7 +280,7 @@ export function ClientBoardCard({
           )}
           <button type="button" onClick={onOpen} title={record.companyName} className={`tap flex min-w-0 items-center gap-2 text-left ${open ? 'flex-[1_1_11rem]' : 'flex-1'}`}>
             {/* D-166: 두 줄까지 — 한 줄 말줄임이면 '…(주) 제1공장 · 제2공장' 처럼 뒤가 다른 업체끼리 구분이 안 됐다 (D-627 접힌 한 줄에서는 말줄임 · 마우스를 올리면 전체) */}
-            <span className={`t-card font-bold text-slate-900 hover:text-brand-700 hover:underline [overflow-wrap:anywhere] ${open ? 'line-clamp-2' : 'truncate'}`}>
+            <span className="t-card line-clamp-2 font-bold break-keep text-slate-900 hover:text-brand-700 hover:underline [overflow-wrap:anywhere]" data-name-lines="2">
               {record.companyName || '(이름 없음)'}
             </span>
             <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-slate-400" />

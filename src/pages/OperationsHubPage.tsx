@@ -105,6 +105,7 @@ import { HintTip, foldAllOpen } from '../components/ui/fold'
 import { hintFor } from '../content/sectionHints'
 import { FirstClientSteps } from '../components/ops/FirstClientSteps'
 import { useClientSaveNews } from '../services/clientSaveNews'
+import { useIsPhone } from '../lib/useIsPhone'
 
 // D-481 서류 한꺼번에 올리기 창(글자 읽기 · 서류 분석 엔진)은 카드에서 누를 때 받는다 — 목록 첫 화면이 이것 때문에 무거웠다
 // D-646 첫 화면에 없는 것은 쓸 때 받는다 — 등록 창의 서류 넣는 칸(서류 분류 · 글자 읽기) · 머리 [AI 도우미] 단추
@@ -158,6 +159,8 @@ function clientTone(dLeft: number | null, overduePayments: number, critical: num
 }
 
 function OperationsHubContent({ workspaceId, myWorkspaces = [] }: { workspaceId: string | null; myWorkspaces?: { id: string; name: string }[] }) {
+  // D-692 휴대폰 숫자 칩은 한 줄 세 칸
+  const phoneNow = useIsPhone()
   const navigate = useNavigate()
   const pilot = useIsPilot()
   const [records, setRecords] = useState<ClientOpsRecord[]>([])
@@ -1110,9 +1113,11 @@ function OperationsHubContent({ workspaceId, myWorkspaces = [] }: { workspaceId:
               못 받은 내 돈은 누르면 '받을 돈 남음' 으로 거른다(예전엔 누를 수 없었다).
             */}
             {typed.length > 0 && (
-              <section aria-label="요약" data-testid="clients-summary" className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              <section aria-label="요약" data-testid="clients-summary" className="grid grid-cols-3 gap-1.5 sm:flex sm:flex-wrap sm:gap-2">
+                {/* D-692(토스처럼) 휴대폰은 옆으로 밀던 칩 줄(오른쪽 잘림) → 한 줄 세 칸(숫자 위 · 이름 아래) · PC 는 그대로 */}
                 <SummaryChip
                   testId="clients-kpi-critical"
+                  tile={phoneNow ? '지금 처리할 일' : undefined}
                   icon={AlarmClock}
                   label="지금 처리할 일"
                   value={`${summary.critical}건`}
@@ -1122,6 +1127,7 @@ function OperationsHubContent({ workspaceId, myWorkspaces = [] }: { workspaceId:
                 />
                 <SummaryChip
                   testId="clients-kpi-warning"
+                  tile={phoneNow ? '곧 처리할 일' : undefined}
                   icon={Clock}
                   label="곧 처리할 일"
                   value={`${summary.warning}건`}
@@ -1132,6 +1138,7 @@ function OperationsHubContent({ workspaceId, myWorkspaces = [] }: { workspaceId:
                 {/* D-627 숫자 칩은 한 줄 셋 — '관리 중인 업체 n곳' 은 위 고르개 숫자와 같은 일이라 뺐다 */}
                 <SummaryChip
                   testId="clients-kpi-unpaid"
+                  tile={phoneNow ? moneyWords.unpaid : undefined}
                   icon={Wallet}
                   label={moneyWords.unpaid}
                   value={krwTile(money.unpaid)}

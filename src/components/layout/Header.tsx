@@ -249,10 +249,14 @@ export function Header({ onOpenMobileMenu }: HeaderProps) {
           {guideKey && <CircleHelp aria-hidden="true" className="ml-1 inline-block size-4 align-[-0.125em] text-slate-400" />}
         </span>
       </MobileTitle>
-      {/* 휴대폰에서도 지금 몇 시인지는 보인다 (D-87) */}
-      <span className="hdr-mclock lg:hidden">
-        <HeaderClock />
-      </span>
+      {/* 휴대폰에서도 지금 몇 시인지는 보인다 (D-87) — D-692(토스처럼 ⑧) 날짜 · 시각 두 줄은 오늘 화면에만(다른 화면은 화면 이름 칸을 넓게) */}
+      {pathname === '/' && (
+        <span className="hdr-mclock lg:hidden">
+          <HeaderClock />
+        </span>
+      )}
+      {/* D-692 휴대폰 [⋯] 이 화면 도구 자리 — 예전에는 본문 맨 위에 ⋯ 하나만 있는 줄이 따로(40px) */}
+      <span id="hdr-page-tools" className="contents lg:hidden" />
 
       <span className="hidden lg:contents">
         {isSupabase ? (

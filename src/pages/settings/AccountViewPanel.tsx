@@ -108,7 +108,7 @@ export function AccountViewPanel({ children, portal = true }: { children?: React
         {/* D-692 켜고 끄기는 같은 줄 오른쪽 작은 고르개(예전에는 이름 줄 아래 큰 칸이 한 줄 더) */}
         <div data-testid="settings-guide-hover" className="flex min-h-13 items-center gap-3 border-b border-slate-100 last:border-0">
           <HintTip tip="메뉴 · 단추에 마우스를 올리면 뜨는 설명이에요. 꺼도 사용법 안내 화면에서 볼 수 있어요." label="마우스 안내 카드">
-            <p className="text-[0.9375rem] font-semibold whitespace-nowrap text-slate-800">마우스 안내 카드</p>
+            <p className="min-w-0 text-[0.9375rem] font-semibold break-keep text-slate-800">마우스 안내 카드</p>
           </HintTip>
           {/* D-631 '보기 방식' · '보는 화면' 고르개와 같은 모양(흰 바탕 + 얇은 테두리 · 고른 것은 강조색 테두리) */}
           <div role="radiogroup" aria-label="마우스 안내 카드" className="ml-auto grid h-10 w-32 shrink-0 grid-cols-2 items-center rounded-(--radius-control) border border-slate-200 bg-white p-0.5">

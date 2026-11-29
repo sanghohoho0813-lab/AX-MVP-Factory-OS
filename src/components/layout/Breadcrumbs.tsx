@@ -12,6 +12,7 @@ import { clientNameOf, lastClientTab, rememberClientNames, useClientNamesVersion
 import { navFromOf } from '../../lib/navFrom'
 import { AuthContext } from '../../auth/authContext'
 import { listClients } from '../../services/clientOpsService'
+import { useIsPhone } from '../../lib/useIsPhone'
 
 function clientIdNeeded(pathname: string, search: string): string | null {
   const m = /^\/ops\/clients\/([^/]+)$/.exec(pathname)
@@ -26,6 +27,7 @@ export function Breadcrumbs() {
   const auth = useContext(AuthContext)
   const workspaceId = auth?.currentWorkspaceId ?? null
   const asked = useRef(false)
+  const phone = useIsPhone()
 
   // 이름을 모르는 업체면 업체 목록을 한 번 읽어 이름을 기억한다(이 탭 동안 다시 읽지 않는다)
   const needId = clientIdNeeded(location.pathname, location.search)
@@ -53,7 +55,8 @@ export function Breadcrumbs() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [location.pathname, location.search, location.state, extras, ver],
   )
-  if (crumbs.length < 2) return null
+  // D-692(토스처럼 ⑧) 휴대폰은 머리줄이 이미 '묶음 › 화면 이름' 을 말한다 — 두 단계뿐이면 같은 말을 또 쓰지 않는다(업체 상세처럼 세 단계 이상만)
+  if (crumbs.length < 2 || (phone && crumbs.length < 3)) return null
   return (
     <nav aria-label="지금 있는 곳" className="no-print mb-3 lg:mb-4" data-testid="crumbs">
       <ol className="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5">
