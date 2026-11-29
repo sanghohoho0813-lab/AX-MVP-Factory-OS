@@ -11507,3 +11507,5 @@ BEFORE → AFTER:
   (phone 185 · real 188 · senior 148 · easy 84 · firstscreen 87 · hover 113 · squeeze ✅ · board 198 · detail 530 · simple 88 · shell 68 · mobile 16 · taps 6 · chars 147 ·
   money 52 · planner 42 · sales 203 · keepui 10 · guide 71 · wayfinding 28 · internal 86 · modules 894 · matrix 586 · flow 175 · uxhome 60 · many 19 · studio 63).
 - 글꼴 꾸러미를 설치할 때 npm 이 시험용으로 걸어 둔 playwright 연결(node_modules 안 · git 밖)을 지워 시험이 시작도 못 한 일이 한 번 있었다 → 다시 걸고 처음부터 돌림.
+- 진짜 DB 시험(⑥ 설정 '보는 화면' 줄을 접는 모양으로 바꾼 뒤): qa:session 14/0 · qa:restore 14/0 · qa:pilot 513/0(대표 ↔ 팀장 · 고객 분리 그대로).
+  도중 빨강 2 — 시험이 '보는 화면' 줄을 펼치지 않고 고르거나(qa:pilot 한 곳), 빈 곳을 누른다는 것이 그 줄을 눌러 이미 펼친 뒤 다시 접음(qa:session) → 세 시험 모두 '접혀 있을 때만 펼친다' 로.

@@ -138,7 +138,7 @@ async function go(page, p) {
 async function viewAs(page, which) {
   await go(page, '/settings')
   const vs = page.locator('[data-testid="settings-view-as"] [data-testid="view-as-switch"]')
-  await page.getByTestId('settings-view-as-toggle').click() // D-692 보는 화면 줄을 펼친 뒤
+  if ((await page.getByTestId('settings-view-as').first().getAttribute('data-open')) !== '1') await page.getByTestId('settings-view-as-toggle').first().click() // D-692 보는 화면 줄이 접혀 있으면 펼친다
   await vs.locator(`[data-view="${which}"]`).click()
   await page.waitForLoadState('networkidle')
   await page.waitForTimeout(1200)

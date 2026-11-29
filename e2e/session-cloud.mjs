@@ -195,7 +195,7 @@ try {
       asked += 1
       void d.dismiss()
     })
-    await page.getByTestId('settings-view-as-toggle').first().click() // D-692 보는 화면 줄을 펼친 뒤
+    if ((await page.getByTestId('settings-view-as').first().getAttribute('data-open')) !== '1') await page.getByTestId('settings-view-as-toggle').first().click() // D-692 보는 화면 줄이 접혀 있으면 펼친다
     await page.locator('[data-testid="settings-view-as"] [data-testid="view-as-switch"] [data-view="pilot"]').first().click()
     await page.waitForTimeout(1500)
     seen.ws.length = 0

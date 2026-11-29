@@ -1170,6 +1170,7 @@ try {
   await page.keyboard.press('Escape')
   await page.mouse.click(5, 400)
   restLog = []
+  if ((await page.getByTestId('settings-view-as').first().getAttribute('data-open')) !== '1') await page.getByTestId('settings-view-as-toggle').first().click() // D-692 보는 화면 줄이 접혀 있으면 펼친다
   await vs.locator('[data-view="pilot"]').click()
   await page.waitForLoadState('networkidle')
   await page.waitForTimeout(1500)
@@ -1343,7 +1344,7 @@ try {
     await page.setViewportSize({ width: 1280, height: 900 })
     await page.waitForTimeout(300)
     await go(page, '/settings')
-    await page.getByTestId('settings-view-as-toggle').click() // D-692 보는 화면 줄을 펼친 뒤
+    if ((await page.getByTestId('settings-view-as').first().getAttribute('data-open')) !== '1') await page.getByTestId('settings-view-as-toggle').first().click() // D-692 보는 화면 줄이 접혀 있으면 펼친다
     await page.locator('[data-testid="settings-view-as"] [data-testid="view-as-switch"] [data-view="pilot"]').click()
     await page.waitForLoadState('networkidle')
     await page.waitForTimeout(1500)
@@ -1379,7 +1380,7 @@ try {
     await shot(pp, 'l27-8-pilot-revoked')
     currentWho = OWNER
     await go(page, '/settings')
-    await page.getByTestId('settings-view-as-toggle').click() // D-692 보는 화면 줄을 펼친 뒤
+    if ((await page.getByTestId('settings-view-as').first().getAttribute('data-open')) !== '1') await page.getByTestId('settings-view-as-toggle').first().click() // D-692 보는 화면 줄이 접혀 있으면 펼친다
     await page.locator('[data-testid="settings-view-as"] [data-testid="view-as-switch"] [data-view="pilot"]').click()
     await page.waitForLoadState('networkidle')
     await page.waitForTimeout(1500)
