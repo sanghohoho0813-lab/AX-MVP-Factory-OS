@@ -106,7 +106,10 @@ await flow(
     await tap(nav().getByRole('link', { name: /^영업/ }))
     await tap(page.getByRole('link', { name: /미팅 준비$/ }))
   },
-  async () => /\/sales\/meeting/.test(page.url()) && (await page.getByTestId('meeting-recorder').locator('textarea').count()) >= 1,
+  // 여러 시험을 함께 돌려 기계가 바쁠 때 미팅 기록 칸이 늦게 그려져도 도착으로 본다(누른 수는 그대로 센다)
+  async () =>
+    /\/sales\/meeting/.test(page.url()) &&
+    (await page.getByTestId('meeting-recorder').locator('textarea').first().waitFor({ timeout: 10000 }).then(() => true).catch(() => false)),
 )
 
 // 5 마케팅 시작
