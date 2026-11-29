@@ -195,6 +195,7 @@ try {
       asked += 1
       void d.dismiss()
     })
+    await page.getByTestId('settings-view-as-toggle').first().click() // D-692 보는 화면 줄을 펼친 뒤
     await page.locator('[data-testid="settings-view-as"] [data-testid="view-as-switch"] [data-view="pilot"]').first().click()
     await page.waitForTimeout(1500)
     seen.ws.length = 0

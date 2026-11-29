@@ -8,8 +8,8 @@
  * D-296 대표 "머리줄이 지저분 — 대표/팀장 · 안내 영상 · 고객 플랫폼은 설정 안에서만": 보는 화면 · 고객 플랫폼 · 안내 영상은 이제 여기(와 사용자 메뉴)에만.
  *   머리줄에는 보기 방식 단추 하나(눌러서 고르기)만 남았다.
  */
-import type { ReactNode } from 'react'
-import { ExternalLink, PlayCircle } from 'lucide-react'
+import { useState, type ReactNode } from 'react'
+import { ChevronDown, ChevronRight, ExternalLink, PlayCircle } from 'lucide-react'
 import { Panel } from '../../components/ui/Panel'
 import { HintTip } from '../../components/ui/fold'
 import { ViewAsSwitch, useHasViewChoices } from '../../components/layout/ViewAsSwitch'
@@ -18,9 +18,39 @@ import { useDeviceView } from '../../lib/deviceView'
 import { brand } from '../../brand/brand.config'
 import { useTutorial } from '../../components/tutorial/tutorialContext'
 import { setGuideHoverOn, useGuideHoverOn } from '../../lib/guideHoverPref'
+import { useViewingPilot } from '../../auth/osAccess'
 
-/** 한 줄 — 왼쪽 이름 · 설명, 오른쪽 단추(좁으면 위아래로) */
-export function AccountViewRow({ label, hint, children, testId }: { label: string; hint?: string; children: ReactNode; testId?: string }) {
+/** D-692(토스처럼 ⑥) 보기 방식 이름 — 줄 오른쪽 '지금 값' */
+const DEVICE_LABEL: Record<string, string> = { pc: 'PC', mobile: '휴대폰', dual: 'PC + 휴대폰' }
+
+/**
+ * 한 줄 — 왼쪽 이름 · 설명, 오른쪽 단추(좁으면 위아래로).
+ * D-692(토스처럼 ⑥) value 를 주면 '이름 … 지금 값 ⌄' 한 줄 — 누르면 그 자리에서 고르개가 펼쳐진다(아래 '글자 크기' · '오른쪽 대화창' 줄과 같은 모양).
+ * 고르개는 접혀도 DOM 에 남는다(숨김) — 화면만 접고 하는 일 · 이름표는 그대로.
+ */
+export function AccountViewRow({ label, hint, children, testId, value }: { label: string; hint?: string; children: ReactNode; testId?: string; value?: string }) {
+  const [open, setOpen] = useState(false)
+  if (value !== undefined) {
+    return (
+      <div data-testid={testId} data-open={open ? '1' : '0'} className="border-b border-slate-100 last:border-0">
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen((v) => !v)}
+          data-testid={testId ? `${testId}-toggle` : undefined}
+          title={hint}
+          className="tap -mx-2 flex min-h-13 w-[calc(100%+1rem)] items-center gap-3 rounded-(--radius-control) px-2 text-left hover:bg-slate-50"
+        >
+          <span className="min-w-0 flex-1 text-[0.9375rem] font-semibold break-keep text-slate-800">{label}</span>
+          <span className="t-sub shrink-0 text-slate-500" data-testid={testId ? `${testId}-value` : undefined}>
+            {value}
+          </span>
+          <ChevronDown aria-hidden="true" className={`size-4 shrink-0 text-slate-400 transition-transform ${open ? 'rotate-180' : ''}`} />
+        </button>
+        <div className={open ? 'pb-3.5' : 'hidden'}>{children}</div>
+      </div>
+    )
+  }
   return (
     <div data-testid={testId} className="flex flex-col gap-2 border-b border-slate-100 py-3.5 last:border-0 md:flex-row md:items-center md:justify-between md:gap-4">
       {/* D-627 설명 한 줄은 ⓘ(마우스 · 누르면) — 처음엔 이름 · 단추만 */}
@@ -43,37 +73,45 @@ export function AccountViewPanel({ children, portal = true }: { children?: React
   const device = useDeviceView()
   const tutorial = useTutorial()
   const guideHover = useGuideHoverOn()
+  const viewing = useViewingPilot()
   return (
     <Panel title="계정 · 보기">
       <div data-testid="settings-account-view" className="flex flex-col">
         {views && (
-          <AccountViewRow label="보는 화면" hint="다시 로그인하지 않고 팀장 화면 · 고객 화면(My MIRAE)을 그대로 봅니다." testId="settings-view-as">
+          <AccountViewRow label="보는 화면" hint="다시 로그인하지 않고 팀장 화면 · 고객 화면(My MIRAE)을 그대로 봅니다." testId="settings-view-as" value={viewing ? '팀장 화면' : brand.ownerTitle}>
             <ViewAsSwitch stacked />
           </AccountViewRow>
         )}
         {device.available && (
-          <AccountViewRow label="보기 방식" hint="PC 화면 · 휴대폰 화면 · 둘을 나란히. 이 기기에만 기억합니다." testId="settings-device">
+          <AccountViewRow label="보기 방식" hint="PC 화면 · 휴대폰 화면 · 둘을 나란히. 이 기기에만 기억합니다." testId="settings-device" value={DEVICE_LABEL[device.mode] ?? device.mode}>
             <DeviceSwitch stacked />
           </AccountViewRow>
         )}
         {/* D-296 안내 영상 — 머리줄 단추를 뺀 대신 여기서(사용자 메뉴 · 휴대폰 '더보기' 판에도) */}
         {tutorial && (
-          <AccountViewRow label="안내 영상" hint="처음 쓰는 법을 영상으로 다시 봅니다." testId="settings-tutorial">
+          // D-692 줄 전체가 단추 — 예전에는 이름 줄 아래 큰 단추가 한 줄 더
+          <div data-testid="settings-tutorial" className="border-b border-slate-100 last:border-0">
             <button
               type="button"
               onClick={() => tutorial.open()}
               data-testid="settings-tutorial-open"
-              className="tap inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-(--radius-control) border border-slate-200 bg-white px-3 text-[0.9375rem] font-semibold text-slate-700 hover:bg-slate-50"
+              title="처음 쓰는 법을 영상으로 다시 봅니다."
+              className="tap -mx-2 flex min-h-13 w-[calc(100%+1rem)] items-center gap-3 rounded-(--radius-control) px-2 text-left hover:bg-slate-50"
             >
+              <span className="min-w-0 flex-1 text-[0.9375rem] font-semibold break-keep text-slate-800">안내 영상 보기</span>
               <PlayCircle aria-hidden="true" className="size-4 shrink-0 text-brand-600" />
-              안내 영상 보기
+              <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-slate-400" />
             </button>
-          </AccountViewRow>
+          </div>
         )}
         {/* D-580 마우스 안내 카드 — 기본은 켬. 익숙해진 사람은 끌 수 있다(사용법 안내 화면에는 그대로) */}
-        <AccountViewRow label="마우스 안내 카드" hint="메뉴 · 단추에 마우스를 올리면 뜨는 설명이에요. 꺼도 사용법 안내 화면에서 볼 수 있어요." testId="settings-guide-hover">
-          {/* D-631 바로 위 '보기 방식' · '보는 화면' 고르개와 같은 모양(흰 바탕 + 얇은 테두리 · 고른 것은 강조색 테두리) — 이 줄만 회색 바탕 판이었다 */}
-          <div role="radiogroup" aria-label="마우스 안내 카드" className="grid h-12 w-full grid-cols-2 items-center rounded-(--radius-control) border border-slate-200 bg-white p-0.5">
+        {/* D-692 켜고 끄기는 같은 줄 오른쪽 작은 고르개(예전에는 이름 줄 아래 큰 칸이 한 줄 더) */}
+        <div data-testid="settings-guide-hover" className="flex min-h-13 items-center gap-3 border-b border-slate-100 last:border-0">
+          <HintTip tip="메뉴 · 단추에 마우스를 올리면 뜨는 설명이에요. 꺼도 사용법 안내 화면에서 볼 수 있어요." label="마우스 안내 카드">
+            <p className="text-[0.9375rem] font-semibold whitespace-nowrap text-slate-800">마우스 안내 카드</p>
+          </HintTip>
+          {/* D-631 '보기 방식' · '보는 화면' 고르개와 같은 모양(흰 바탕 + 얇은 테두리 · 고른 것은 강조색 테두리) */}
+          <div role="radiogroup" aria-label="마우스 안내 카드" className="ml-auto grid h-10 w-32 shrink-0 grid-cols-2 items-center rounded-(--radius-control) border border-slate-200 bg-white p-0.5">
             {(
               [
                 [true, '켜기'],
@@ -94,21 +132,24 @@ export function AccountViewPanel({ children, portal = true }: { children?: React
               </button>
             ))}
           </div>
-        </AccountViewRow>
+        </div>
         {children}
         {/* D-162 팀장에게는 고객 플랫폼 문이 없다(대표 고객 플랫폼) */}
-        {portal && <AccountViewRow label={brand.customerPlatformLabel} hint="고객이 보는 화면을 새 창으로 엽니다." testId="settings-portal">
-          <a
-            href={brand.customerPlatformUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            data-testid="settings-portal-link"
-            className="tap inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-(--radius-control) border border-slate-200 bg-white px-3 text-[0.9375rem] font-semibold text-slate-700 hover:bg-slate-50"
-          >
-            <ExternalLink aria-hidden="true" className="size-4 shrink-0" />
-            <span className="min-w-0 truncate">{brand.customerPlatformLabel} 열기</span>
-          </a>
-        </AccountViewRow>}
+        {portal && (
+          <div data-testid="settings-portal" className="border-b border-slate-100 last:border-0">
+            <a
+              href={brand.customerPlatformUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              data-testid="settings-portal-link"
+              title="고객이 보는 화면을 새 창으로 엽니다."
+              className="tap -mx-2 flex min-h-13 w-[calc(100%+1rem)] items-center gap-3 rounded-(--radius-control) px-2 text-left hover:bg-slate-50"
+            >
+              <span className="min-w-0 flex-1 truncate text-[0.9375rem] font-semibold text-slate-800">{brand.customerPlatformLabel} 열기</span>
+              <ExternalLink aria-hidden="true" className="size-4 shrink-0 text-slate-400" />
+            </a>
+          </div>
+        )}
       </div>
     </Panel>
   )

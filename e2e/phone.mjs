@@ -170,6 +170,9 @@ for (const vp of VIEWPORTS) {
   await page.keyboard.press('Escape')
   await page.goto(BASE + '/settings', { waitUntil: 'networkidle' })
   await page.getByTestId('settings-account-view').waitFor({ timeout: 10000 })
+  // D-692 보기 방식은 '보기 방식 … 휴대폰 ⌄' 한 줄 — 펼친 뒤 고르개
+  check('[보기 방식] D-692 설정 줄에 지금 값(휴대폰) · 처음엔 접힘', (await page.getByTestId('settings-device-value').innerText()).includes('휴대폰') && (await page.getByTestId('settings-device-toggle').getAttribute('aria-expanded')) === 'false')
+  await page.getByTestId('settings-device-toggle').click()
   const sw = page.getByTestId('settings-device').getByTestId('device-switch')
   const opts = await sw.locator('[data-mode]').evaluateAll((els) => els.map((e) => ({ m: e.dataset.mode, on: e.getAttribute('aria-checked'), clip: [...e.querySelectorAll('span')].some((t) => t.scrollWidth > t.clientWidth + 1) })))
   check('[보기 방식] 390 설정 › 계정 · 보기에 PC · Mobile · PC+Mobile · 지금은 Mobile · 글자 잘림 없음', opts.map((o) => o.m).join() === 'pc,mobile,dual' && opts.find((o) => o.m === 'mobile')?.on === 'true' && opts.every((o) => !o.clip), opts)
@@ -248,6 +251,7 @@ for (const vp of VIEWPORTS) {
   })
   await xp.goto(BASE + '/settings', { waitUntil: 'networkidle' })
   await xp.getByTestId('settings-device').waitFor({ timeout: 10000 })
+  await xp.getByTestId('settings-device-toggle').click() // D-692 펼친 뒤 잰다
   const xlOpts = await xp.getByTestId('settings-device').locator('[data-mode]').evaluateAll((els) => els.map((e) => ({ m: e.dataset.mode, clip: [...e.querySelectorAll('span')].some((t) => t.scrollWidth > t.clientWidth + 1), r: Math.round(e.getBoundingClientRect().right) })))
   const drawerRight = await xp.getByTestId('settings-device').evaluate((e) => Math.round(e.getBoundingClientRect().right))
   check('[보기 방식] 360 · 글자 매우 크게 — 설정 세 칸 글자 잘림 없음 · 칸 밖으로 안 나감 · 가로 넘침 0', xlOpts.length === 3 && xlOpts.every((o) => !o.clip && o.r <= drawerRight + 1) && (await xp.evaluate(() => document.documentElement.scrollWidth - innerWidth)) <= 0, { xlOpts, drawerRight })
