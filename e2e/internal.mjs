@@ -114,6 +114,24 @@ await step('빠른 기록: 후속조치(오늘 기한) → 오늘 할 일에 등
   const todo = await p.locator('[data-testid="today-todo-grid"]').first().innerText()
   return todo.includes('E2E 후속조치 오늘')
 })
+// D-692 오늘 적은 것 — 할 일은 줄 왼쪽 동그라미로 완료 · 아래에 '완료했어요 · 되돌리기' · 되돌리면 다시 열림 · 고치기/고정/지우기는 ⋯ 안에 글자로
+await step('오늘 적은 것: 동그라미로 완료 → 되돌리기 → 다시 열림 · ⋯ 안 고치기/고정/지우기', async () => {
+  const row = p.locator('[data-journal-row]', { hasText: 'E2E 후속조치 오늘' }).first()
+  const done = row.getByTestId('journal-done')
+  await done.click()
+  const undo = p.getByTestId('toast-action').filter({ hasText: '되돌리기' })
+  await undo.waitFor({ timeout: 5000 })
+  const pressed1 = await done.getAttribute('aria-pressed')
+  await undo.click()
+  await p.waitForTimeout(500)
+  const pressed2 = await row.getByTestId('journal-done').getAttribute('aria-pressed')
+  const before = await row.getByRole('button').count()
+  await row.getByRole('button', { name: '이 기록 관리' }).click()
+  const items = (await row.getByRole('menuitem').allInnerTexts()).map((t) => t.trim()).join('|')
+  await p.keyboard.press('Escape')
+  if (!(pressed1 === 'true' && pressed2 === 'false' && before === 2 && items === '고치기|고정|지우기')) throw new Error(`pressed=${pressed1}→${pressed2} buttons=${before} items=${items}`)
+  return 'done → undo · 줄 단추 2개'
+})
 
 // 2. 이벤트함
 await go('/ops/inbox')

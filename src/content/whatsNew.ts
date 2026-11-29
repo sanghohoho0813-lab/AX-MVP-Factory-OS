@@ -25,6 +25,14 @@ export const WHATS_NEW_MAX = 10
 
 export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
   {
+    id: 'simple-screens',
+    date: '2026-11-29',
+    title: '할 일은 동그라미 한 번으로 끝내고 — 잘못 눌러도 되돌릴 수 있어요',
+    how: "오늘 화면 '무슨 일이 있었나요?' 의 할 일 줄 왼쪽 동그라미를 누르면 끝나요. 아래에 '완료했어요 · 되돌리기' 가 잠깐 떠요. 고치기 · 고정 · 지우기는 줄 오른쪽 ⋯ 안에 있어요. 매출 · 비용은 [적기] 하나로, 일정은 달력부터 보여요.",
+    path: '/',
+    cta: '오늘 열기',
+  },
+  {
     id: 'contract-renewal',
     date: '2026-11-27',
     title: '계약 끝나는 날을 적어 두면 — 재계약할 때를 30일 전에 알려 드려요',
@@ -92,15 +100,6 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
     date: '2026-11-19',
     title: '대화 판을 화면 끝까지 넓히고, 글자 크기도 −/+ 로',
     how: "PC 오른쪽 대화 판 경계를 끌면 끝까지 넓어지고 [전체 화면] 단추도 있어요. [모델 바꾸기] 옆 −/+ 로 글자 크기를 5단계로 바꿔요(휴대폰도). 지난 대화에는 날짜가 붙어요.",
-  },
-  {
-    id: 'mk-home-tiles',
-    date: '2026-11-18',
-    title: "마케팅 첫 화면 — '지난번 하던 것' 은 맨 아래 접힌 한 줄로 갔어요",
-    how: "살펴보기 · 만들기 칸 아래 '지난번 하던 것' 을 누르면 주제 · 다음 할 일 · [이어서 하기] 가 나와요. PC 에서도 칸이 휴대폰처럼 아이콘 위 · 이름 아래 네모 칸이에요.",
-    path: '/marketing',
-    cta: '마케팅 열기',
-    marketing: true,
   },
 ]
 

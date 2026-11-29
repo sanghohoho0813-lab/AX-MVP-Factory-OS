@@ -12,7 +12,6 @@
 import { useContext, useEffect, useState, type ReactNode } from 'react'
 import { CalendarClock, CheckCheck, MessagesSquare, Sparkles, Users } from 'lucide-react'
 import { SummaryChip, type SummaryChipProps as ChipProps } from '../ui/SummaryChip'
-import { ScrollHintRow } from '../ui/ScrollHintRow'
 import { useOwnerAiAccess } from '../../auth/ownerAiAccess'
 import { AuthContext } from '../../auth/authContext'
 import { nowDate } from '../../lib/appClock'
@@ -122,12 +121,16 @@ export function TodayKpis({ clients, decisions, follow, pilot, phone, onFollow, 
   ]
   const row = chips.map((c) => <SummaryChip key={c.testId} {...c} />)
   if (phone) {
+    // D-692(토스처럼 ④) 휴대폰 — 옆으로 밀어야 보이던 칩 줄(오른쪽이 잘림) → 한 줄 칸(숫자 위 · 짧은 이름 아래) · 셈 · 가는 곳 · 설명은 그대로
+    const SHORT: Record<string, string> = { 'kpi-clients': '고객사', 'kpi-decide': '확인 필요', 'kpi-ai': 'AI 작업', 'kpi-follow': pilot ? '후속 약속' : '상담 · 후속' }
     return (
-      <section aria-label="오늘 숫자" data-testid="today-kpis">
-        <ScrollHintRow fade="from-white via-white/90" innerClassName="flex gap-2 pb-1">
-          {lead}
-          {row}
-        </ScrollHintRow>
+      <section aria-label="오늘 숫자" data-testid="today-kpis" className="flex flex-col gap-2">
+        {lead && <div className="flex flex-wrap gap-2 empty:hidden">{lead}</div>}
+        <div className={`grid gap-1.5 ${chips.length >= 4 ? 'grid-cols-4' : 'grid-cols-3'}`}>
+          {chips.map((c) => (
+            <SummaryChip key={c.testId} {...c} tile={SHORT[c.testId] ?? c.label} />
+          ))}
+        </div>
       </section>
     )
   }

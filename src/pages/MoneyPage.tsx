@@ -11,11 +11,11 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { AiAssist } from '../components/ai/AiAssist'
 import { moneyBundle } from '../services/aiAssist/builders'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Check, ChevronLeft, ChevronRight, Download, Plus, Repeat } from 'lucide-react'
+import { Check, ChevronLeft, ChevronRight, Download, Plus, Receipt, Repeat } from 'lucide-react'
 import { WorkspaceScope } from '../components/workspace/WorkspaceScope'
 import { useToast } from '../components/ui/toastContext'
 import { Button } from '../components/ui/Button'
-import { Blank, MetricTile, ScreenTitle, Section } from '../components/ui/primitives'
+import { Blank, BottomSheet, MetricTile, ScreenTitle, Section } from '../components/ui/primitives'
 import { ArrangeArea, ArrangeItem } from '../components/ui/arrange'
 import { ExpenseSheet, IncomeSheet, RateSheet, SubscriptionSheet } from '../components/money/MoneySheets'
 import { listClients } from '../services/clientOpsService'
@@ -55,6 +55,36 @@ const ymLabel = (ym: string) => `${ym.slice(0, 4)}년 ${Number(ym.slice(5, 7))}�
 const md = (d: string) => (d ? `${Number(d.slice(5, 7))}월 ${Number(d.slice(8, 10))}일` : '')
 const payText = (p: PayMethod) => (p ? PAY_METHOD_LABEL[p as Exclude<PayMethod, ''>] : '')
 
+/** D-692 '이 달 돈' 한 줄 — 왼쪽 이름(+ 작은 설명) · 오른쪽 숫자. 누르면 그 탭(예전 숫자 칸과 같은 일) */
+function MoneyRow({
+  tile,
+  label,
+  value,
+  hint,
+  tone = 'neutral',
+  onClick,
+  active,
+}: {
+  tile: 'in' | 'expected' | 'out'
+  label: string
+  value: string
+  hint?: string
+  tone?: 'neutral' | 'success' | 'warning'
+  onClick: () => void
+  active: boolean
+}) {
+  const color = tone === 'warning' ? 'text-warning-700' : tone === 'success' ? 'text-success-700' : 'text-slate-900'
+  return (
+    <button type="button" onClick={onClick} aria-pressed={active} data-money-tile={tile} className="tap flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-slate-50 sm:px-5">
+      <span className="min-w-0 flex-1">
+        <span className="t-body block break-keep text-slate-700">{label}</span>
+        {hint && <span className="t-meta block break-keep text-slate-500">{hint}</span>}
+      </span>
+      <strong className={`t-body shrink-0 font-bold whitespace-nowrap tabular-nums ${color}`}>{value}</strong>
+    </button>
+  )
+}
+
 function MoneyContent({ workspaceId }: { workspaceId: string | null }) {
   const today = todayLocalDate()
   const { showToast } = useToast()
@@ -76,6 +106,8 @@ function MoneyContent({ workspaceId }: { workspaceId: string | null }) {
   const [error, setError] = useState('')
   const [sheet, setSheet] = useState<{ kind: 'income'; item?: Income } | { kind: 'expense'; item?: Expense } | { kind: 'sub'; item?: Subscription } | { kind: 'rate' } | null>(null)
   const [showEnded, setShowEnded] = useState(false)
+  // D-692 머리 단추는 [적기] 하나 — 누르면 매출 · 비용 · 정기 결제 고르는 판(지금 보는 탭 것이 맨 위)
+  const [chooser, setChooser] = useState(false)
 
   const load = useCallback(async () => {
     try {
@@ -147,20 +179,51 @@ function MoneyContent({ workspaceId }: { workspaceId: string | null }) {
         title="매출 · 비용"
         sub="매출은 계약 · 수금에서 저절로(그 밖 매출은 직접 적기) · 비용은 정기 결제와 쓴 돈"
         actions={
-          <>
-            {/* D-496 지금 보는 탭의 단추가 진하게 — 매출 탭이면 [매출 적기] */}
-            <Button variant={tab === 'revenue' ? 'primary' : 'secondary'} onClick={() => setSheet({ kind: 'income' })} data-testid="income-open">
-              <Plus aria-hidden="true" className="size-4" /> 매출 적기
-            </Button>
-            <Button variant={tab === 'cost' ? 'primary' : 'secondary'} onClick={() => setSheet({ kind: 'expense' })} data-testid="expense-open">
-              <Plus aria-hidden="true" className="size-4" /> 비용 적기
-            </Button>
-            <Button variant={tab === 'subs' ? 'primary' : 'secondary'} onClick={() => setSheet({ kind: 'sub' })} data-testid="sub-open">
-              <Repeat aria-hidden="true" className="size-4" /> <span title="정기 결제 넣기">정기 결제</span>
-            </Button>
-          </>
+          // D-692(토스처럼 ②) 예전 [매출 적기] [비용 적기] [정기 결제] 셋이 휴대폰에서 두 줄 — 이제 [적기] 하나 → 고르는 판
+          <Button variant="primary" onClick={() => setChooser(true)} data-testid="money-write">
+            <Plus aria-hidden="true" className="size-4" /> 적기
+          </Button>
         }
       />
+      {chooser && (
+        <BottomSheet title="무엇을 적을까요?" onClose={() => setChooser(false)}>
+          <ul className="-my-2 flex flex-col divide-y divide-slate-100" data-testid="money-write-choices">
+            {(
+              [
+                { kind: 'income', tab: 'revenue', testid: 'income-open', label: '매출 적기', desc: '계약 밖 매출 — 강의료 · 자문료 같은 것', Icon: Plus },
+                { kind: 'expense', tab: 'cost', testid: 'expense-open', label: '비용 적기', desc: '그때그때 쓴 돈 — 교통 · 식대 · 수수료', Icon: Receipt },
+                { kind: 'sub', tab: 'subs', testid: 'sub-open', label: '정기 결제 넣기', desc: '매달 · 해마다 나가는 것 — ChatGPT · Claude', Icon: Repeat },
+              ] as const
+            )
+              .slice()
+              // 지금 보는 탭의 것이 맨 위(D-496 '지금 탭 단추가 진하게' 와 같은 뜻)
+              .sort((a, b) => Number(b.tab === tab) - Number(a.tab === tab))
+              .map((c) => (
+                <li key={c.kind}>
+                  <button
+                    type="button"
+                    data-testid={c.testid}
+                    data-current={c.tab === tab ? '1' : undefined}
+                    onClick={() => {
+                      setChooser(false)
+                      setSheet({ kind: c.kind })
+                    }}
+                    className="tap flex w-full items-center gap-3 rounded-(--radius-control) px-1 py-3 text-left hover:bg-slate-50"
+                  >
+                    <span className={`flex size-11 shrink-0 items-center justify-center rounded-full border ${c.tab === tab ? 'border-brand-500 text-brand-700' : 'border-slate-200 text-slate-600'}`}>
+                      <c.Icon aria-hidden="true" className="size-5" />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="t-body block font-semibold text-slate-900">{c.label}</span>
+                      <span className="t-sub block break-keep text-slate-500">{c.desc}</span>
+                    </span>
+                    <ChevronRight aria-hidden="true" className="size-5 shrink-0 text-slate-300" />
+                  </button>
+                </li>
+              ))}
+          </ul>
+        </BottomSheet>
+      )}
       {error && (
         <p role="alert" className="t-sub rounded-(--radius-control) border border-slate-200 bg-white px-4 py-3 text-danger-700">
           {error}
@@ -193,24 +256,31 @@ function MoneyContent({ workspaceId }: { workspaceId: string | null }) {
             )}
           </div>
 
-          <section aria-label="이 달 돈" className="grid grid-cols-2 gap-2.5 xl:grid-cols-4" data-testid="money-tiles">
-            <MetricTile label="들어온 돈" value={krwShort(sum.revenue.received)} hintOnMobile tone={sum.revenue.received > 0 ? 'success' : 'neutral'} onClick={() => setParam('tab', '')} active={tab === 'revenue'} />
-            <MetricTile
-              label={isPast ? '못 받고 지난 돈' : '들어올 예정'}
-              value={krwShort(isPast ? sum.revenue.overdue : sum.revenue.expected)}
-              hint={isPast ? '그 달에 받기로 했는데 아직 못 받은 돈' : sum.revenue.overdue > 0 ? (sum.revenue.overdue === sum.revenue.expected ? undefined : `그중 미수금 ${krwShort(sum.revenue.overdue)}`) : undefined}
-              hintOnMobile
-              tone={sum.revenue.overdue > 0 ? 'warning' : 'neutral'}
-              onClick={() => setParam('tab', '')}
-            />
-            <MetricTile label="나간 돈" value={krwShort(sum.cost.total)} hint={sum.cost.total > 0 ? `정기 ${krwShort(sum.cost.subscriptions)} · 쓴 돈 ${krwShort(sum.cost.expenses)}${sum.cost.agent ? ` · 수수료 ${krwShort(sum.cost.agent)}` : ''}` : undefined} hintOnMobile onClick={() => setParam('tab', 'cost')} active={tab === 'cost'} />
-            <MetricTile
-              label={isPast ? '남은 돈' : '남는 돈'}
-              value={krwShort(isPast ? sum.netSoFar : sum.netExpected)}
-              hint={isPast ? undefined : sum.netSoFar !== 0 ? `지금까지 ${krwShort(sum.netSoFar)}` : undefined}
-              hintOnMobile
-              tone={(isPast ? sum.netSoFar : sum.netExpected) < 0 ? 'danger' : 'neutral'}
-            />
+          {/* D-692(토스처럼 ②) 같은 크기 네 칸 → '남는 돈' 하나를 크게 + 들어온 돈 · 들어올 예정 · 나간 돈은 아래 줄.
+              숫자 넷은 그대로(남는 돈 = 들어온 돈 + 들어올 예정 − 나간 돈) · 줄을 누르면 그 탭으로(예전 칸과 같음) */}
+          <section aria-label="이 달 돈" className="overflow-hidden rounded-(--radius-panel) border border-slate-200 bg-white" data-testid="money-tiles">
+            <div className="px-4 pt-4 pb-3 sm:px-5" data-money-tile="net">
+              <span className="t-sub block text-slate-500">
+                {Number(ym.slice(5, 7))}월 {isPast ? '남은 돈' : '남는 돈'}
+              </span>
+              <strong className={`mt-0.5 block text-[2rem] leading-tight font-extrabold tracking-tight tabular-nums sm:text-[2.25rem] ${(isPast ? sum.netSoFar : sum.netExpected) < 0 ? 'text-danger-700' : 'text-slate-900'}`}>
+                {krwShort(isPast ? sum.netSoFar : sum.netExpected)}
+              </strong>
+              {!isPast && sum.netSoFar !== 0 && <span className="t-meta block text-slate-500">지금까지 {krwShort(sum.netSoFar)}</span>}
+            </div>
+            <div className="flex flex-col divide-y divide-slate-100 border-t border-slate-100">
+              <MoneyRow tile="in" label="들어온 돈" value={krwShort(sum.revenue.received)} tone={sum.revenue.received > 0 ? 'success' : 'neutral'} onClick={() => setParam('tab', '')} active={tab === 'revenue'} />
+              <MoneyRow
+                tile="expected"
+                label={isPast ? '못 받고 지난 돈' : '들어올 예정'}
+                value={krwShort(isPast ? sum.revenue.overdue : sum.revenue.expected)}
+                hint={isPast ? '그 달에 받기로 했는데 아직 못 받은 돈' : sum.revenue.overdue > 0 ? (sum.revenue.overdue === sum.revenue.expected ? undefined : `그중 미수금 ${krwShort(sum.revenue.overdue)}`) : undefined}
+                tone={sum.revenue.overdue > 0 ? 'warning' : 'neutral'}
+                onClick={() => setParam('tab', '')}
+                active={tab === 'revenue'}
+              />
+              <MoneyRow tile="out" label="나간 돈" value={krwShort(sum.cost.total)} hint={sum.cost.total > 0 ? `정기 ${krwShort(sum.cost.subscriptions)} · 쓴 돈 ${krwShort(sum.cost.expenses)}${sum.cost.agent ? ` · 수수료 ${krwShort(sum.cost.agent)}` : ''}` : undefined} onClick={() => setParam('tab', 'cost')} active={tab === 'cost'} />
+            </div>
           </section>
           </div>
         </ArrangeItem>
@@ -234,14 +304,7 @@ function MoneyContent({ workspaceId }: { workspaceId: string | null }) {
             <>
               <Section title={`${Number(ym.slice(5, 7))}월 매출`} hint={hintFor('매출 상세')} count={sum.revenue.lines.length}>
                 {sum.revenue.lines.length === 0 ? (
-                  <Blank
-                    title={isPast ? '이 달에 들어온 돈이 없습니다.' : '이 달에 받을 돈이 없습니다. 업체 수금 탭에서 계약 · 수금을 적으면 여기 저절로 들어옵니다. 그 밖의 매출은 [매출 적기]로.'}
-                    action={
-                      <Button variant="primary" onClick={() => setSheet({ kind: 'income' })}>
-                        매출 적기
-                      </Button>
-                    }
-                  />
+                  <Blank title={isPast ? '이 달에 들어온 돈이 없어요.' : '이번 달 받을 돈이 아직 없어요. 업체 수금에 적으면 여기로 저절로 와요.'} />
                 ) : (
                   <ul className="flex flex-col divide-y divide-slate-100 overflow-hidden rounded-(--radius-panel) border border-slate-200 bg-white" data-testid="revenue-list">
                     {sum.revenue.lines.map((l) => {
@@ -374,14 +437,7 @@ function MoneyContent({ workspaceId }: { workspaceId: string | null }) {
                 }
               >
                 {sum.cost.lines.length === 0 ? (
-                  <Blank
-                    title="이 달에 적은 비용이 없습니다."
-                    action={
-                      <Button variant="primary" onClick={() => setSheet({ kind: 'expense' })}>
-                        비용 적기
-                      </Button>
-                    }
-                  />
+                  <Blank title="이 달에 적은 비용이 없어요. 위 [적기]로 넣어요." />
                 ) : (
                   <ul className="flex flex-col divide-y divide-slate-100 overflow-hidden rounded-(--radius-panel) border border-slate-200 bg-white" data-testid="cost-list">
                     {sum.cost.lines.map((l) => {
@@ -425,14 +481,7 @@ function MoneyContent({ workspaceId }: { workspaceId: string | null }) {
                 1달러 = {settings.usdKrw.toLocaleString('ko-KR')}원{settings.rateSet ? '' : ' (가정)'} · <span className="font-semibold text-brand-700 underline">환율 바꾸기</span>
               </button>
               {activeSubs.length === 0 ? (
-                <Blank
-                  title="정기 결제가 없습니다. ChatGPT · Claude 처럼 매달 나가는 것을 넣으면 결제일 전에 오늘 화면에서 알려 드려요."
-                  action={
-                    <Button variant="primary" onClick={() => setSheet({ kind: 'sub' })}>
-                      정기 결제 넣기
-                    </Button>
-                  }
-                />
+                <Blank title="정기 결제가 없어요. 위 [적기]로 넣으면 결제일 전에 오늘 화면에서 알려 드려요." />
               ) : (
                 <ul className="flex flex-col divide-y divide-slate-100 overflow-hidden rounded-(--radius-panel) border border-slate-200 bg-white" data-testid="subs-list">
                   {activeSubs.map((s) => {

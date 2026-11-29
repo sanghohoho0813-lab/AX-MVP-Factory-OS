@@ -487,6 +487,7 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   const ib = await page.getByTestId('home-ask-input').boundingBox()
   const sb = await page.getByTestId('home-ask-send').boundingBox()
   check('390: 빈 입력은 한 줄(안내 글이 칸을 키우지 않음) · 보내기 40px', ib && ib.height <= 48 && sb && sb.width >= 39.5 && sb.height >= 39.5, { ib, sb })
+  check('390: D-692 누르기 전에는 질문 예시 줄 숨김(옆으로 잘리던 줄) · 칩은 DOM 에 그대로', (await page.getByTestId('home-ask-chip').count()) >= 1 && !(await page.getByTestId('home-ask-chip').first().isVisible()))
   await page.getByTestId('home-ask-input').click()
   await page.waitForTimeout(200)
   check('390: 질문 줄 누르기 높이 40px 이상', (await page.getByTestId('home-ask-chip').first().boundingBox()).height >= 39.5)

@@ -268,9 +268,10 @@ function TodayLauncher({ phone }: { phone: boolean }) {
       headingId="today-launcher-title"
       testId="today-launcher"
       summary={
-        <span className="flex gap-x-1 overflow-x-auto whitespace-nowrap [scrollbar-width:none] sm:flex-wrap sm:overflow-visible sm:whitespace-normal [&::-webkit-scrollbar]:hidden" data-testid="app-mini-row">
-          {items.map((it) => (
-            <Link key={it.key} to={it.path} className="tap inline-flex shrink-0 items-center rounded-full px-2.5 font-medium text-brand-700 hover:bg-slate-50 hover:underline" data-testid="app-mini" data-key={it.key} data-guide={it.key}>
+        // D-692(토스처럼 ④) 휴대폰은 옆으로 밀던 한 줄(오른쪽 이름이 잘림) → 잘리지 않는 네 칸 한 줄. 나머지는 [바로가기] 를 펼치면(큰 칸 8개) · PC 는 그대로 한 줄
+        <span className="grid grid-cols-4 gap-1 sm:flex sm:flex-wrap sm:gap-x-1 sm:gap-y-0" data-testid="app-mini-row">
+          {items.map((it, i) => (
+            <Link key={it.key} to={it.path} className={`tap min-h-10 min-w-0 items-center justify-center rounded-(--radius-control) px-1 text-center leading-tight font-medium break-keep text-brand-700 hover:bg-slate-50 hover:underline sm:inline-flex sm:min-h-0 sm:shrink-0 sm:rounded-full sm:px-2.5 ${i < 4 ? 'inline-flex' : 'hidden'}`} data-testid="app-mini" data-key={it.key} data-guide={it.key}>
               {it.short}
             </Link>
           ))}

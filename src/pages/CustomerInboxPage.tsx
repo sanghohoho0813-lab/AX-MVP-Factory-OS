@@ -8,7 +8,6 @@ import { useFold } from '../components/ui/fold'
 import { WorkspaceScope } from '../components/workspace/WorkspaceScope'
 import { ScreenTitle } from '../components/ui/primitives'
 import { ArrangeArea, ArrangeItem } from '../components/ui/arrange'
-import { Button } from '../components/ui/Button'
 import { useToast } from '../components/ui/toastContext'
 import { ScrollHintRow } from '../components/ui/ScrollHintRow'
 import { EventCard } from '../components/ops/EventCard'
@@ -184,15 +183,6 @@ function InboxContent({ workspaceId }: { workspaceId: string | null }) {
         title="잠재고객 상담신청"
         sub={`${brand.customerPlatformLabel}에서 고객이 한 일이 여기로 들어옵니다.`}
         subAsHint
-        actions={
-          <>
-            {/* 이 줄에 단추가 이것뿐이라 글자를 줄일 이유가 없다 — 아이콘만 있으면 무엇인지 모른다 */}
-            <Button variant="secondary" onClick={() => void load()}>
-              <RefreshCw aria-hidden="true" className="size-4" />
-              새로고침
-            </Button>
-          </>
-        }
       />
       {notReady && (
         <div className="rounded-(--radius-panel) border border-slate-200 bg-white p-4">
@@ -218,6 +208,8 @@ function InboxContent({ workspaceId }: { workspaceId: string | null }) {
           {/* D-484 거르기 줄끼리 겹치던 것(PC) — 감싸는 칸에 간격이 없는데 줄마다 -mt-2 로 당겨 8px 씩 포개졌다. 줄 사이를 띄우고 '상태 · 종류' 이름표를 맞춘다 */}
           <div className="flex flex-col gap-3" data-testid="inbox-filters">
           {/* D-627 거르기(상태 · 종류 · 순서)는 단추 하나 뒤로 — 처음엔 지금 보는 것만 한 줄 */}
+          {/* D-692(토스처럼 ③) 거르기와 새로고침을 한 줄에 — 예전에는 [새로고침] 이 머리에서 따로 한 줄을 먹었다 */}
+          <div className="flex items-center justify-between gap-2">
           <button
             type="button"
             aria-expanded={filtersOpen}
@@ -229,6 +221,12 @@ function InboxContent({ workspaceId }: { workspaceId: string | null }) {
             {filters.find((f) => f.key === filter)?.label ?? '거르기'} {counts[filter]}
             <ChevronDown aria-hidden="true" className={`size-4 transition-transform ${filtersOpen ? 'rotate-180' : ''}`} />
           </button>
+          {/* 아이콘만 두면 무엇인지 모른다 — 글자 그대로 */}
+          <button type="button" onClick={() => void load()} data-testid="inbox-refresh" className="tap t-sub inline-flex min-h-11 items-center gap-1.5 rounded-(--radius-control) px-3 font-medium text-slate-600 hover:bg-slate-100">
+            <RefreshCw aria-hidden="true" className="size-4" />
+            새로고침
+          </button>
+          </div>
           {filtersOpen && (
           <>
           <div className="flex flex-col gap-2 rounded-(--radius-panel) border border-slate-200 bg-white px-3 py-2.5 sm:px-4">

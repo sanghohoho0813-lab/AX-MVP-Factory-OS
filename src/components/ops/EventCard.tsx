@@ -14,7 +14,6 @@ import { todayLocalDate } from '../../lib/appClock'
 import { activityTimeText } from '../../services/clientOpsActivity'
 import { Badge, type Tone } from '../ui/primitives'
 import { suggestServiceForProduct } from '../../config/serviceCatalog'
-import { EDGE_BOX } from '../ui/edge'
 import { useFold } from '../ui/fold'
 
 /**
@@ -88,7 +87,7 @@ export function EventCard({
   /** D-627 처음엔 머리 · 누가 · 무엇만 — 누르면 업체 · 제출 내용 · 단추(모두 펼치기 · inbox.cards 따름) */
   collapsible?: boolean
 }) {
-  const [open, setOpen] = useState(false)
+  const [fieldsOpen, setFieldsOpen] = useState(false)
   const [allOpen] = useFold('inbox.cards', false)
   const [cardOpen, setCardOpen] = useState(false)
   const body = !collapsible || allOpen || cardOpen
@@ -101,17 +100,22 @@ export function EventCard({
   const waited = waitingDays(event, todayLocalDate())
   const waitLevel = waitingLevel(waited)
   const fields = Object.entries(event.payload).filter(([k, v]) => k !== 'demo' && k !== 'intake' && typeof v === 'string' && v !== '')
+  const open = isOpenEvent(event)
+  // D-692(토스처럼 ③) 급한 것은 이름 앞 빨간 점 · 새 신청은 파란 점(테두리 색은 모두 같은 회색 하나 — 예전 빨강 · 진한 · 옅은 세 가지)
+  const dot = open && event.priority === 'high' ? 'bg-danger-500' : open && event.status === 'new' ? 'bg-brand-500' : ''
+  // 접힌 줄에는 주문 번호를 빼고 — 펼치면 '고객이 제출한 내용 › 주문번호' 에 그대로 있다
+  const orderNo = typeof event.payload.order_number === 'string' ? event.payload.order_number : ''
+  const what = !body && orderNo ? s.what.replace(` (${orderNo})`, '') : s.what
 
   return (
     <article
-      // D-483 새 신청은 테두리 네 변을 같은 색으로(급하면 빨강 · 아니면 파랑) — 왼쪽 선만 긋던 것
-      className={`relative overflow-hidden rounded-(--radius-card) border bg-white ${
-        event.status === 'new' && isOpenEvent(event) ? EDGE_BOX[event.priority === 'high' ? 'danger' : 'brand'] : 'border-slate-200'
-      } ${compact ? 'p-3' : 'p-4'}`}
+      // D-692 테두리는 모두 같은 회색 — 급한 정도는 이름 앞 점 하나와 '지금' 알약으로(D-483 한쪽 선 금지는 그대로)
+      data-urgent={dot === 'bg-danger-500' ? '1' : undefined}
+      className={`relative overflow-hidden rounded-(--radius-card) border border-slate-200 bg-white ${compact ? 'p-3' : 'p-4'}`}
     >
       {/* 머리줄 — 급한 것 · 오래 기다린 날 · 처리 상태만 남긴다 */}
       <div className="t-meta flex flex-wrap items-center gap-1.5">
-        {event.priority === 'high' && isOpenEvent(event) && <Badge tone="danger">지금</Badge>}
+        {event.priority === 'high' && open && <Badge tone="danger">지금</Badge>}
         {/* D-627 접힌 카드는 종류 이름을 글로 다시 쓰지 않는다(아래 '무엇' 줄이 같은 말) */}
         <span className={body ? 'font-medium text-slate-500' : 'sr-only'}>{EVENT_TYPE_LABEL[event.eventType]}</span>
         {event.status !== 'new' && <Badge tone={STATUS_TONE[event.status]}>{EVENT_STATUS_LABEL[event.status]}</Badge>}
@@ -131,15 +135,21 @@ export function EventCard({
       {collapsible ? (
         <button type="button" aria-expanded={body} onClick={() => setCardOpen((v) => !v)} data-testid="event-toggle" className="tap -mx-1 mt-1 flex w-[calc(100%+0.5rem)] items-start gap-2 rounded-(--radius-control) px-1 text-left hover:bg-slate-50">
           <span className="min-w-0 flex-1">
-            <span className="t-card block break-keep [overflow-wrap:anywhere] text-slate-900">{s.who}</span>
-            <span className="t-sub block break-keep [overflow-wrap:anywhere] text-slate-600">{s.what}</span>
+            <span className="t-card flex items-center gap-2 break-keep [overflow-wrap:anywhere] text-slate-900">
+              {dot && <span aria-hidden="true" data-testid="event-dot" className={`size-2 shrink-0 rounded-full ${dot}`} />}
+              <span className="min-w-0">{s.who}</span>
+            </span>
+            <span className="t-sub block break-keep [overflow-wrap:anywhere] text-slate-600">{what}</span>
           </span>
           <ChevronDown aria-hidden="true" className={`mt-1 size-4 shrink-0 text-slate-400 transition-transform ${body ? 'rotate-180' : ''}`} />
         </button>
       ) : (
         <>
-          <p className="t-card mt-1.5 break-keep [overflow-wrap:anywhere] text-slate-900">{s.who}</p>
-          <p className="t-sub break-keep [overflow-wrap:anywhere] text-slate-600">{s.what}</p>
+          <p className="t-card mt-1.5 flex items-center gap-2 break-keep [overflow-wrap:anywhere] text-slate-900">
+            {dot && <span aria-hidden="true" data-testid="event-dot" className={`size-2 shrink-0 rounded-full ${dot}`} />}
+            <span className="min-w-0">{s.who}</span>
+          </p>
+          <p className="t-sub break-keep [overflow-wrap:anywhere] text-slate-600">{what}</p>
         </>
       )}
       {body && (
@@ -171,14 +181,14 @@ export function EventCard({
         <div className="mt-2">
           <button
             type="button"
-            onClick={() => setOpen((v) => !v)}
-            aria-expanded={open}
+            onClick={() => setFieldsOpen((v) => !v)}
+            aria-expanded={fieldsOpen}
             className="tap inline-flex items-center gap-1 text-[0.875rem] font-medium text-slate-600 hover:text-slate-800"
           >
-            {open ? <ChevronUp aria-hidden="true" className="size-4" /> : <ChevronDown aria-hidden="true" className="size-4" />}
+            {fieldsOpen ? <ChevronUp aria-hidden="true" className="size-4" /> : <ChevronDown aria-hidden="true" className="size-4" />}
             고객이 제출한 내용 {fields.length}개
           </button>
-          {open && (
+          {fieldsOpen && (
             <dl className="mt-2 grid grid-cols-1 gap-x-4 gap-y-1 rounded-(--radius-control) bg-slate-50 p-3 text-[0.875rem] sm:grid-cols-2">
               {fields.map(([k, v]) => (
                 <div key={k} className="flex gap-2">
@@ -196,7 +206,7 @@ export function EventCard({
       )}
 
       <div className="mt-3 flex flex-wrap gap-1.5">
-        {isOpenEvent(event) ? (
+        {open ? (
           <>
             {!event.operationsClientId && (
               <>

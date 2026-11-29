@@ -18,6 +18,8 @@ export interface SummaryChipProps {
   urgency?: SummaryUrgency
   to?: string
   onClick?: () => void
+  /** D-692 휴대폰 한 줄 칸 — 숫자 위 · 이 짧은 이름 아래(옆으로 밀어야 보이던 칩 줄 대신). 없으면 예전 칩 */
+  tile?: string
 }
 
 const VALUE_TONE: Record<SummaryUrgency, string> = {
@@ -27,15 +29,22 @@ const VALUE_TONE: Record<SummaryUrgency, string> = {
   brand: 'text-brand-700',
 }
 
-export function SummaryChip({ testId, icon: Icon, label, value, hint, urgency = 'neutral', to, onClick }: SummaryChipProps) {
-  const inner: ReactNode = (
+export function SummaryChip({ testId, icon: Icon, label, value, hint, urgency = 'neutral', to, onClick, tile }: SummaryChipProps) {
+  const inner: ReactNode = tile ? (
+    <>
+      <strong className={`t-body font-bold whitespace-nowrap tabular-nums ${VALUE_TONE[urgency]}`}>{value}</strong>
+      <span className="t-meta leading-tight break-keep text-slate-600">{tile}</span>
+    </>
+  ) : (
     <>
       <Icon aria-hidden="true" className="size-4 shrink-0 text-slate-500" />
       <span className="t-sub break-keep whitespace-nowrap text-slate-600">{label}</span>
       <strong className={`t-body font-bold whitespace-nowrap tabular-nums ${VALUE_TONE[urgency]}`}>{value}</strong>
     </>
   )
-  const base = 'inline-flex shrink-0 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-left'
+  const base = tile
+    ? 'flex min-w-0 flex-col items-center justify-center rounded-(--radius-control) border border-slate-200 bg-white px-1 py-1 text-center'
+    : 'inline-flex shrink-0 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-left'
   const cls = `tap ${base} hover:border-slate-300 hover:bg-slate-50`
   if (to)
     return (

@@ -100,6 +100,8 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
   // D-638 대표(2026-11-19) "홈 화면에서도 대화 한 번이면 원하는 걸 — LLM 초기 화면처럼" — 처음엔 큰 대화창(인사 · 입력칸 · 질문 한 줄).
   //   [한 줄로] 를 누르면 예전처럼 입력칸 한 줄(이 기기에 기억 · 다시 펼치면 [늘 크게]).
   const [big, setBig] = useState(readHomeAskBig)
+  // D-692(토스처럼 ④) 휴대폰은 질문 예시 줄을 질문칸을 누른 뒤에 — 옆으로 밀어야 보이던 줄(오른쪽 잘림)을 첫 화면에서 뺀다. PC 는 D-638 그대로
+  const [touched, setTouched] = useState(false)
   const keepBig = (on: boolean) => {
     setBig(on)
     saveHomeAskBig(on)
@@ -383,7 +385,10 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
             maxLength={ASK_MAX_CHAT}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={onKey}
-            onFocus={() => setOpen(true)}
+            onFocus={() => {
+              setOpen(true)
+              setTouched(true)
+            }}
             // 휴대폰은 칸이 좁아 긴 예시가 두 줄로 잘린다 — 짧게
             placeholder={!expanded && !phone ? '무엇이든 물어보세요 · 업체 이름과 함께' : readyDocs.length && !phone ? '서류만 보내도 돼요 — 무엇을 제안할지 정리해요' : pinnedName ? (phone ? '무엇이 궁금하세요?' : `${pinnedName} — 무엇이 궁금하세요?`) : phone ? '무엇이든 물어보세요' : '예: ○○ 1차 미팅 — 무엇을 제안할까?'}
             aria-label="질문"
@@ -418,7 +423,7 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
 
       {!expanded ? null : idleBig ? (
         // D-638 처음 큰 대화창 — 질문은 가로 한 줄(눌러 바로 묻기 · 휴대폰은 옆으로 넘김)
-        <ul className="mx-auto mt-3 flex w-full max-w-3xl gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:none] sm:flex-wrap sm:justify-center sm:overflow-visible [&::-webkit-scrollbar]:hidden" data-testid="home-ask-suggest" data-row="1">
+        <ul className={`mx-auto mt-3 w-full max-w-3xl gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:none] sm:flex sm:flex-wrap sm:justify-center sm:overflow-visible [&::-webkit-scrollbar]:hidden ${touched ? 'flex' : 'hidden'}`} data-testid="home-ask-suggest" data-row="1">
           {suggestions.slice(0, 3).map((s) => {
             const Icon = ICON[s.icon]
             return (

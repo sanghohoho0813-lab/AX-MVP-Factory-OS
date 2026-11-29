@@ -2,7 +2,7 @@ import { ArrangeArea, ArrangeItem } from '../components/ui/arrange'
 import { usePageLayout, visibilityOf } from '../lib/pageLayout'
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type LiHTMLAttributes } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { CalendarDays, ChevronLeft, ChevronRight, Plus, TriangleAlert } from 'lucide-react'
+import { ChevronDown, ChevronLeft, ChevronRight, Plus, TriangleAlert } from 'lucide-react'
 import { WorkspaceScope } from '../components/workspace/WorkspaceScope'
 import { useToast } from '../components/ui/toastContext'
 import { listClients } from '../services/clientOpsService'
@@ -40,6 +40,7 @@ import { hintFor } from '../content/sectionHints'
 import { PERSONAL_KEY, isPersonalEntry } from '../services/journalKind'
 import { ghostsByDate, recordMove, shortDay, todoDay, useTodoTrail } from '../services/todoTrail'
 import { PrivateNote } from '../components/journal/PrivateNote'
+import { useIsPhone } from '../lib/useIsPhone'
 
 // D-646 머리 [AI 도우미] 단추는 달력을 그린 뒤에 받는다
 const AiAssist = lazy(() => import('../components/ai/AiAssist').then((m) => ({ default: m.AiAssist })))
@@ -61,6 +62,9 @@ function CalendarContent({ workspaceId, userId }: { workspaceId: string | null; 
     return [Number(y), Number(m)]
   })
   const [hidden, setHidden] = useState<Set<ScheduleKind>>(new Set())
+  // D-692(토스처럼 ⑤) 종류 거르기는 달력 아래 [종류 n/m ▾] 를 누를 때 — 거른 것이 있으면 펼친 채
+  const [kindsOpen, setKindsOpen] = useState(false)
+  const phone = useIsPhone()
   const [picked, setPicked] = useState<string | null>(today)
   /** 눌러서 연 할 일 */
   const [todoPick, setTodoPick] = useState<JournalEntry | null>(null)
@@ -274,7 +278,8 @@ function CalendarContent({ workspaceId, userId }: { workspaceId: string | null; 
   const assistShown = visibilityOf(calLayout, 'assist') === 'show'
 
   return (
-    <div className="flex flex-col gap-5">
+    // D-692 휴대폰은 맨 아래 내용이 떠 있는 [+ 적기] 에 가리지 않게 아래 여백
+    <div className={`flex flex-col gap-5 ${phone ? 'pb-20' : ''}`}>
       <PageHeader
         title="일정"
         descriptionAsHint
@@ -288,18 +293,29 @@ function CalendarContent({ workspaceId, userId }: { workspaceId: string | null; 
                 <AiAssist variant="button" page="calendar" title="일정" presets={['calendar.week', 'calendar.busy', 'calendar.month']} build={assistBuild} onRecorded={() => void listJournal(workspaceId).then(setJournal).catch(() => undefined)} />
               </Suspense>
             )}
-            <Button variant="secondary" onClick={() => { const [y,m]=today.split('-'); setYm([Number(y),Number(m)]); setPicked(today) }}>
-              <CalendarDays aria-hidden="true" className="size-4" />
-              오늘로
-            </Button>
-            {/* D-139: 어디서든 바로 적기 — 고른 날(없으면 오늘) */}
-            <Button variant="primary" onClick={() => setQuick({ date: picked ?? today, tab: 'todo' })} data-testid="calendar-quick-open" data-guide="fn-calendar-add">
-              <Plus aria-hidden="true" className="size-4" />
-              적기
-            </Button>
+            {/* D-139: 어디서든 바로 적기 — 고른 날(없으면 오늘). D-692 휴대폰은 오른쪽 아래 떠 있는 [+ 적기](아래) · [오늘로] 는 달 이름 줄의 [오늘] */}
+            {!phone && (
+              <Button variant="primary" onClick={() => setQuick({ date: picked ?? today, tab: 'todo' })} data-testid="calendar-quick-open" data-guide="fn-calendar-add">
+                <Plus aria-hidden="true" className="size-4" />
+                적기
+              </Button>
+            )}
           </>
         }
       />
+      {/* D-692(토스처럼 ⑤) 휴대폰 [적기] — 오른쪽 아래 떠 있는 단추 하나(아래 메뉴 위). 글자도 함께(D-127 아이콘만 두지 않는다) */}
+      {phone && (
+        <button
+          type="button"
+          onClick={() => setQuick({ date: picked ?? today, tab: 'todo' })}
+          data-testid="calendar-quick-open"
+          data-guide="fn-calendar-add"
+          className="tap no-print fixed right-4 bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] z-30 inline-flex h-13 items-center gap-1.5 rounded-full bg-brand-600 px-5 text-[1rem] font-bold text-white shadow-(--shadow-overlay) hover:bg-brand-700"
+        >
+          <Plus aria-hidden="true" className="size-5" />
+          적기
+        </button>
+      )}
       {/* D-287 화면 꾸미기 — 칸 순서 · 오늘만 숨기기 · 계속 숨기기(경로 줄 [화면 꾸미기]) */}
       <ArrangeArea page="calendar" title="일정" className="flex flex-col gap-5">
         {/*
@@ -312,64 +328,42 @@ function CalendarContent({ workspaceId, userId }: { workspaceId: string | null; 
         <ArrangeItem id="month" label="달력 · 선택한 날" hint="달 이동 · 종류 · 달력 · 그날 할 일 · 업체 일정">
           {/* D-631 칸 안의 것들 사이를 띄운다 — 종류 칩 줄과 달력이 틈 없이 붙어 있었다(꾸미기 칸은 안의 간격을 주지 않는다) */}
           <div className="flex flex-col gap-3">
-          {/* 월 이동 + 종류 필터 */}
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            {/* 휴대폰: 달 이동 줄과 건수를 나눈다. 한 줄에 넣으면 건수 칸이 40px 로 눌린다 */}
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                aria-label="이전 달"
-                onClick={() => setYm(shiftMonth(ym[0], ym[1], -1))}
-                className="tap t-sub inline-flex items-center gap-0.5 rounded-(--radius-control) border border-slate-200 bg-white py-2 pr-2.5 pl-1.5 font-medium text-slate-700 hover:bg-slate-50"
-              >
-                {/* D-127: 화살표만 두지 않는다 — 무엇을 하는지 글로 */}
-                <ChevronLeft aria-hidden="true" className="size-4" />
-                지난달
-              </button>
-              <span className="min-w-[6.5rem] text-center text-[1.2rem] font-bold text-slate-900">
-                {ym[0]}년 {ym[1]}월
-              </span>
-              <button
-                type="button"
-                aria-label="다음 달"
-                onClick={() => setYm(shiftMonth(ym[0], ym[1], 1))}
-                className="tap t-sub inline-flex items-center gap-0.5 rounded-(--radius-control) border border-slate-200 bg-white py-2 pr-1.5 pl-2.5 font-medium text-slate-700 hover:bg-slate-50"
-              >
-                다음 달
-                <ChevronRight aria-hidden="true" className="size-4" />
-              </button>
-              <span className="w-full text-[0.875rem] text-slate-500 sm:ml-1 sm:w-auto" data-testid="calendar-month-summary">
-                <span className="whitespace-nowrap">이 달 남은 일정 {monthOpen.length}건</span> · <span className="whitespace-nowrap">영업일 {workdays.workdays}일</span>
-                {workdays.weekdayOffs > 0 && <span className="whitespace-nowrap text-danger-700"> · 평일 쉬는 날 {workdays.weekdayOffs}일</span>}
-              </span>
-              {/* D-139: 법정 공휴일은 자동으로 깔지 않는다 — 대표가 보고 넣는다 */}
-              {missingHolidays.length > 0 && (
-                <button type="button" onClick={() => setHolidayImport(true)} data-testid="holiday-import-open" data-guide="fn-calendar-holiday" className="tap t-sub rounded-full border border-danger-200 bg-danger-50 px-3 py-1 font-semibold text-danger-700 hover:bg-white">
-                  {ym[0]}년 공휴일 넣기 ({missingHolidays.length}일)
-                </button>
-              )}
-            </div>
-
-            {/* D-158: 휴대폰은 종류 칩을 한 줄(옆으로 밀기) — 세 줄을 차지해 달력이 아래로 밀렸다 */}
-            <div className="-mx-4 flex gap-1.5 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0" data-testid="calendar-kind-chips">
-              {KINDS.map((k) => {
-                const on = !hidden.has(k)
-                return (
-                  <button
-                    key={k}
-                    type="button"
-                    aria-pressed={on}
-                    onClick={() => toggleKind(k)}
-                    className={`tap inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[0.875rem] font-medium whitespace-nowrap ${
-                      on ? SCHEDULE_KIND_CLASS[k].chip : 'border-slate-200 bg-white text-slate-400'
-                    }`}
-                  >
-                    <span aria-hidden="true" className={`size-2 rounded-full ${on ? SCHEDULE_KIND_CLASS[k].dot : 'bg-slate-300'}`} />
-                    {SCHEDULE_KIND_LABEL[k]}
-                  </button>
-                )
-              })}
-            </div>
+          {/* D-692(토스처럼 ⑤) 달력 위는 달 이름 한 줄만 — 남은 일정 · 공휴일 넣기 · 종류 거르기는 달력 바로 아래(예전 다섯 줄 뒤에 달력이 469px 에서 시작) */}
+          <div className="flex flex-wrap items-center gap-1 sm:gap-2">
+            <button
+              type="button"
+              aria-label="이전 달"
+              onClick={() => setYm(shiftMonth(ym[0], ym[1], -1))}
+              className="tap t-sub inline-flex min-h-10 items-center gap-0.5 rounded-(--radius-control) border border-slate-200 bg-white pr-2 pl-1 font-medium text-slate-700 hover:bg-slate-50 sm:pr-2.5 sm:pl-1.5"
+            >
+              {/* D-127: 화살표만 두지 않는다 — 무엇을 하는지 글로 */}
+              <ChevronLeft aria-hidden="true" className="size-4" />
+              지난달
+            </button>
+            <span className="shrink-0 grow text-center text-[1.2rem] font-bold whitespace-nowrap text-slate-900 sm:grow-0 sm:min-w-[6.5rem]" data-testid="calendar-month-label">
+              {ym[0]}년 {ym[1]}월
+            </span>
+            <button
+              type="button"
+              aria-label="다음 달"
+              onClick={() => setYm(shiftMonth(ym[0], ym[1], 1))}
+              className="tap t-sub inline-flex min-h-10 items-center gap-0.5 rounded-(--radius-control) border border-slate-200 bg-white pr-1 pl-2 font-medium text-slate-700 hover:bg-slate-50 sm:pr-1.5 sm:pl-2.5"
+            >
+              다음 달
+              <ChevronRight aria-hidden="true" className="size-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const [y, m] = today.split('-')
+                setYm([Number(y), Number(m)])
+                setPicked(today)
+              }}
+              data-testid="calendar-today"
+              className="tap t-sub inline-flex min-h-10 shrink-0 items-center rounded-full border border-slate-200 bg-white px-2.5 font-semibold text-slate-700 hover:bg-slate-50 sm:px-3"
+            >
+              오늘
+            </button>
           </div>
 
           {loadError && (
@@ -523,6 +517,52 @@ function CalendarContent({ workspaceId, userId }: { workspaceId: string | null; 
                     )
                   })}
                 </div>
+              </div>
+
+              {/* D-692 달력 아래 한 줄 — 남은 일정 · 영업일 · [종류 n/m ▾] · 공휴일 넣기(D-139 자동으로 깔지 않고 대표가 보고 넣는다) */}
+              <div className="flex flex-col gap-2">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                  <span className="t-sub min-w-0 flex-1 text-slate-500" data-testid="calendar-month-summary">
+                    <span className="whitespace-nowrap">이 달 남은 일정 {monthOpen.length}건</span> · <span className="whitespace-nowrap">영업일 {workdays.workdays}일</span>
+                    {workdays.weekdayOffs > 0 && <span className="whitespace-nowrap text-danger-700"> · 평일 쉬는 날 {workdays.weekdayOffs}일</span>}
+                  </span>
+                  <button
+                    type="button"
+                    aria-expanded={kindsOpen || hidden.size > 0}
+                    onClick={() => setKindsOpen((v) => !(v || hidden.size > 0))}
+                    data-testid="calendar-kinds-toggle"
+                    className="tap t-sub inline-flex min-h-10 shrink-0 items-center gap-1 rounded-full border border-slate-200 bg-white px-3 font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    종류 {KINDS.length - hidden.size}/{KINDS.length}
+                    <ChevronDown aria-hidden="true" className={`size-4 transition-transform ${kindsOpen || hidden.size > 0 ? 'rotate-180' : ''}`} />
+                  </button>
+                </div>
+                {/* 종류 칩 — 펼치면 줄바꿈으로 다 보임(예전에는 옆으로 밀어야 보이던 한 줄 · 오른쪽 잘림) */}
+                <div className={`flex-wrap gap-1.5 ${kindsOpen || hidden.size > 0 ? 'flex' : 'hidden'}`} data-testid="calendar-kind-chips">
+                  {KINDS.map((k) => {
+                    const on = !hidden.has(k)
+                    return (
+                      <button
+                        key={k}
+                        type="button"
+                        aria-pressed={on}
+                        onClick={() => toggleKind(k)}
+                        className={`tap inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[0.875rem] font-medium whitespace-nowrap ${
+                          on ? SCHEDULE_KIND_CLASS[k].chip : 'border-slate-200 bg-white text-slate-400'
+                        }`}
+                      >
+                        <span aria-hidden="true" className={`size-2 rounded-full ${on ? SCHEDULE_KIND_CLASS[k].dot : 'bg-slate-300'}`} />
+                        {SCHEDULE_KIND_LABEL[k]}
+                      </button>
+                    )
+                  })}
+                </div>
+                {missingHolidays.length > 0 && (
+                  <button type="button" onClick={() => setHolidayImport(true)} data-testid="holiday-import-open" data-guide="fn-calendar-holiday" className="tap t-sub inline-flex min-h-10 items-center gap-1 self-start rounded-(--radius-control) px-1 font-semibold text-brand-700 hover:underline">
+                    {ym[0]}년 공휴일 넣기 ({missingHolidays.length}일)
+                    <ChevronRight aria-hidden="true" className="size-4" />
+                  </button>
+                )}
               </div>
 
               {/* D-139: 이 달 쉬는 날 — 누르면 그날로 */}

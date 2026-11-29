@@ -1,17 +1,20 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { CalendarClock, Check, NotebookPen, Pencil, Pin, PinOff, Trash2, X } from 'lucide-react'
 import type { JournalEntry } from '../../types/bridge'
 import { JOURNAL_TYPE_CLASS, JOURNAL_TYPE_LABEL } from '../../services/journalService'
 import { daysLeftFrom, dueText } from '../../services/clientOpsAlerts'
-
-const ROW_BTN =
-  'tap inline-flex h-10 items-center gap-1 rounded-(--radius-control) px-2.5 text-[0.875rem] font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-800 disabled:opacity-50'
+import { DropdownMenu } from '../ui/DropdownMenu'
+import { useToast } from '../ui/toastContext'
 
 /**
  * 업무 일기 목록 — 시간순 타임라인.
  * 할 일은 완료 체크, 모든 항목은 수정·삭제·고정이 된다.
  * 고객 이름을 누르면 그 업체 상세로 간다.
+ *
+ * D-692 한 줄로(대표 2026-11-29 '토스처럼' ①) — 예전에는 카드마다 [완료] [고치기] [고정] [지우기] 가 늘 펼쳐져
+ * 기록 3장에 단추 10개였다. 이제 할 일은 왼쪽 동그라미 하나로 끝내고(끝내면 아래에 '완료했어요 · 되돌리기'),
+ * 고치기 · 고정 · 지우기는 오른쪽 ⋯ 안에 글자 그대로(D-122 — 아이콘만 두지 않는다). 지우기는 지금처럼 한 번 더 묻는다.
  */
 export function JournalList({
   entries,
@@ -43,6 +46,12 @@ export function JournalList({
   const [editingId, setEditingId] = useState<string | null>(null)
   const [draft, setDraft] = useState('')
   const [busyId, setBusyId] = useState<string | null>(null)
+  const { showToast } = useToast()
+  // 되돌리기는 누르는 순간의 가장 새 기록으로(알림이 떠 있는 동안 목록이 다시 읽힌다)
+  const latest = useRef(entries)
+  useEffect(() => {
+    latest.current = entries
+  }, [entries])
   /** 한 줄씩 차례로 — 저장 중인 줄은 다른 단추가 먹지 않는다 */
   const run = async (e: JournalEntry, fn: () => unknown): Promise<unknown> => {
     if (busyId === e.id) return false
@@ -52,6 +61,17 @@ export function JournalList({
     } finally {
       setBusyId(null)
     }
+  }
+  const complete = async (e: JournalEntry) => {
+    const ok = await run(e, () => onToggleComplete(e))
+    if (ok === false || e.completed) return
+    showToast('완료했어요.', {
+      label: '되돌리기',
+      onClick: () => {
+        const now = latest.current.find((x) => x.id === e.id)
+        if (now?.completed) void run(now, () => onToggleComplete(now))
+      },
+    })
   }
   const saveEdit = async (e: JournalEntry) => {
     const text = draft.trim()
@@ -91,91 +111,107 @@ export function JournalList({
         return (
           <li
             key={e.id}
-            className={`rounded-(--radius-card) border bg-white p-3.5 shadow-(--shadow-card) ${
+            data-journal-row={e.id}
+            className={`flex items-start gap-3 rounded-(--radius-card) border bg-white py-2.5 pr-1.5 pl-3 shadow-(--shadow-card) ${
               e.pinned ? 'border-highlight-500' : overdue ? 'border-danger-200' : 'border-slate-200'
             } ${e.completed ? 'opacity-70' : ''}`}
           >
-            <div className="flex flex-wrap items-center gap-2 text-[0.875rem]">
-              <span className={`rounded-full px-2 py-0.5 font-semibold ${JOURNAL_TYPE_CLASS[e.entryType]}`}>
-                {JOURNAL_TYPE_LABEL[e.entryType]}
-              </span>
-              {showDate && <span className="text-slate-500">{e.entryDate}</span>}
-              <span className="text-slate-400">{timeOf(e.createdAt)}</span>
-              {showClient && clientName && e.clientId && (
-                <Link to={`/ops/clients/${e.clientId}`} className="min-w-0 font-semibold [overflow-wrap:anywhere] text-brand-700 hover:underline">
-                  {clientName}
-                </Link>
-              )}
-              {isFollow && e.dueDate && (
-                <span className={`inline-flex items-center gap-1 ${overdue ? 'font-semibold text-danger-600' : 'text-slate-500'}`}>
-                  <CalendarClock aria-hidden="true" className="size-3.5" />
-                  {e.dueDate} · {e.completed ? '완료' : dueText(left)}
+            {isFollow ? (
+              <button
+                type="button"
+                onClick={() => void complete(e)}
+                disabled={busyId === e.id || editing}
+                aria-pressed={e.completed}
+                aria-label={e.completed ? '완료 취소' : '완료'}
+                title={e.completed ? '완료 취소' : '완료'}
+                data-testid="journal-done"
+                className="tap group -my-1 -ml-1.5 flex size-10 shrink-0 items-center justify-center rounded-full disabled:opacity-50"
+              >
+                <span
+                  className={`flex size-6 items-center justify-center rounded-full border-2 transition-colors ${
+                    e.completed ? 'border-brand-600 bg-brand-600 text-white' : 'border-slate-300 text-transparent group-hover:border-brand-500 group-hover:text-brand-500'
+                  }`}
+                >
+                  <Check aria-hidden="true" className="size-3.5" strokeWidth={3} />
                 </span>
-              )}
-              {e.pinned && <Pin aria-hidden="true" className="size-3.5 text-highlight-700" />}
-            </div>
-
-            {editing ? (
-              <div className="mt-2">
-                <textarea
-                  value={draft}
-                  onChange={(ev) => setDraft(ev.target.value)}
-                  rows={3}
-                  aria-label="기록 수정"
-                  className="w-full rounded-(--radius-control) border border-slate-300 px-3 py-2 text-[1rem] focus:border-brand-500 focus:outline-none"
-                />
-                <div className="mt-2 flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void saveEdit(e)}
-                    disabled={draft.trim() === '' || busyId === e.id}
-                    className="tap inline-flex h-10 items-center gap-1 rounded-(--radius-control) bg-brand-600 px-3.5 text-[0.9375rem] font-semibold text-white hover:bg-brand-700 disabled:opacity-50"
-                  >
-                    <Check aria-hidden="true" className="size-4" /> {busyId === e.id ? '저장 중…' : '저장'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setEditingId(null)}
-                    className="tap inline-flex h-10 items-center gap-1 rounded-(--radius-control) border border-slate-200 px-3.5 text-[0.9375rem] text-slate-600 hover:bg-slate-50"
-                  >
-                    <X aria-hidden="true" className="size-4" /> 취소
-                  </button>
-                </div>
-              </div>
+              </button>
             ) : (
-              <p className={`mt-1.5 text-[1rem] leading-relaxed break-keep whitespace-pre-wrap text-slate-800 ${e.completed ? 'line-through' : ''}`}>
-                {e.content}
-              </p>
+              <span aria-hidden="true" className="flex size-7 shrink-0 items-center justify-center pt-0.5">
+                <NotebookPen className="size-4.5 text-slate-400" />
+              </span>
             )}
 
-            {!editing && (
-              <div className="mt-2 flex flex-wrap items-center gap-1">
-                {isFollow && (
-                  <button
-                    type="button"
-                    onClick={() => void run(e, () => onToggleComplete(e))}
-                    disabled={busyId === e.id}
-                    aria-pressed={e.completed}
-                    className={`tap inline-flex h-10 items-center gap-1 rounded-(--radius-control) border px-3 text-[0.875rem] font-medium disabled:opacity-50 ${
-                      e.completed ? 'border-success-200 bg-success-50 text-success-700' : 'border-slate-200 text-slate-600 hover:bg-slate-50'
-                    }`}
-                  >
-                    <Check aria-hidden="true" className="size-3.5" />
-                    {e.completed ? '완료됨' : '완료'}
-                  </button>
+            <div className="min-w-0 flex-1 pt-1">
+              {editing ? (
+                <div>
+                  <textarea
+                    value={draft}
+                    onChange={(ev) => setDraft(ev.target.value)}
+                    rows={3}
+                    aria-label="기록 수정"
+                    className="w-full rounded-(--radius-control) border border-slate-300 px-3 py-2 text-[1rem] focus:border-brand-500 focus:outline-none"
+                  />
+                  <div className="mt-2 mb-1 flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void saveEdit(e)}
+                      disabled={draft.trim() === '' || busyId === e.id}
+                      className="tap inline-flex h-10 items-center gap-1 rounded-(--radius-control) bg-brand-600 px-3.5 text-[0.9375rem] font-semibold text-white hover:bg-brand-700 disabled:opacity-50"
+                    >
+                      <Check aria-hidden="true" className="size-4" /> {busyId === e.id ? '저장 중…' : '저장'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditingId(null)}
+                      className="tap inline-flex h-10 items-center gap-1 rounded-(--radius-control) border border-slate-200 px-3.5 text-[0.9375rem] text-slate-600 hover:bg-slate-50"
+                    >
+                      <X aria-hidden="true" className="size-4" /> 취소
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <p className={`text-[1rem] leading-snug break-keep whitespace-pre-wrap text-slate-800 ${e.completed ? 'line-through' : ''}`}>
+                  {e.content}
+                </p>
+              )}
+              {/* 종류 · 업체 · 날짜 · 시각 · 기한 — 작은 글 한 줄(예전에는 내용 위 칩 줄) */}
+              <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[0.875rem] text-slate-500">
+                <span className={`rounded-full px-1.5 text-[0.8125rem] font-semibold ${JOURNAL_TYPE_CLASS[e.entryType]}`}>
+                  {JOURNAL_TYPE_LABEL[e.entryType]}
+                </span>
+                {showClient && clientName && e.clientId && (
+                  <Link to={`/ops/clients/${e.clientId}`} className="min-w-0 font-semibold [overflow-wrap:anywhere] text-brand-700 hover:underline">
+                    {clientName}
+                  </Link>
                 )}
-                {/* D-122: 아이콘만 두지 않는다 — 50~60대는 연필 · 핀 모양을 읽지 않는다 */}
-                <button type="button" onClick={() => { setDraft(e.content); setEditingId(e.id) }} disabled={busyId === e.id} className={ROW_BTN}>
-                  <Pencil aria-hidden="true" className="size-4" /> 고치기
-                </button>
-                <button type="button" onClick={() => void run(e, () => onTogglePin(e))} disabled={busyId === e.id} className={ROW_BTN}>
-                  {e.pinned ? <PinOff aria-hidden="true" className="size-4" /> : <Pin aria-hidden="true" className="size-4" />}
-                  {e.pinned ? '고정 풀기' : '고정'}
-                </button>
-                <button type="button" onClick={() => onDelete(e)} disabled={busyId === e.id} className={`${ROW_BTN} hover:!bg-danger-50 hover:!text-danger-700`}>
-                  <Trash2 aria-hidden="true" className="size-4" /> 지우기
-                </button>
+                {showDate && <span>{e.entryDate}</span>}
+                <span className="text-slate-400">{timeOf(e.createdAt)}</span>
+                {isFollow && e.dueDate && (
+                  <span className={`inline-flex items-center gap-1 ${overdue ? 'font-semibold text-danger-600' : ''}`}>
+                    <CalendarClock aria-hidden="true" className="size-3.5" />
+                    {e.dueDate} · {e.completed ? '완료' : dueText(left)}
+                  </span>
+                )}
+                {e.pinned && (
+                  <span className="inline-flex items-center gap-0.5 text-highlight-700">
+                    <Pin aria-hidden="true" className="size-3.5" />
+                    고정
+                  </span>
+                )}
               </div>
+            </div>
+
+            {!editing && (
+              <DropdownMenu
+                ariaLabel="이 기록 관리"
+                size="lg"
+                disabled={busyId === e.id}
+                items={[
+                  { key: 'edit', label: '고치기', icon: Pencil, onSelect: () => { setDraft(e.content); setEditingId(e.id) } },
+                  { key: 'pin', label: e.pinned ? '고정 풀기' : '고정', icon: e.pinned ? PinOff : Pin, onSelect: () => void run(e, () => onTogglePin(e)) },
+                  { key: 'delete', label: '지우기', icon: Trash2, danger: true, onSelect: () => onDelete(e) },
+                ]}
+              />
             )}
           </li>
         )

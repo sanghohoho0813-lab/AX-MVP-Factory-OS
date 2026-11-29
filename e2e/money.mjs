@@ -46,7 +46,14 @@ function prep(t) {
 }
 
 const overflowX = (page) => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
-const tile = async (page, i) => (await page.getByTestId('money-tiles').locator('> *').nth(i).innerText()).replace(/\s+/g, ' ')
+// D-692 '남는 돈' 을 크게 · 나머지는 줄로 — 칸은 순서 대신 이름표로 찾는다(0 들어온 돈 · 1 들어올 예정 · 2 나간 돈 · 3 남는 돈 — 예전 칸 번호 그대로)
+const TILE_KEYS = ['in', 'expected', 'out', 'net']
+const tile = async (page, i) => (await page.getByTestId('money-tiles').locator(`[data-money-tile="${TILE_KEYS[i]}"]`).innerText()).replace(/\s+/g, ' ')
+// D-692 머리 단추는 [적기] 하나 → 고르는 판에서 매출 · 비용 · 정기 결제
+const openWrite = async (page, testid) => {
+  await page.getByTestId('money-write').click()
+  await page.getByTestId(testid).click()
+}
 
 const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' })
 
@@ -83,8 +90,10 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   check('시기 미정: 성공보수 700만(조건 대기)', /700만원/.test(await page.getByTestId('money-undated').innerText()))
 
   // D-496 매출 직접 적기 — 대표: "매출도 넣게 해 줘야 돼. 비용이랑 정기 결제만 넣게 돼 있네"
-  check('D-496 머리 단추: 매출 적기 · 비용 적기 · 정기 결제 넣기 — 매출 탭에선 매출 적기가 진하게',
-    (await page.getByTestId('income-open').count()) === 1 && /bg-brand-600/.test(await page.getByTestId('income-open').getAttribute('class')) && !/bg-brand-600/.test(await page.getByTestId('expense-open').getAttribute('class')))
+  await page.getByTestId('money-write').click()
+  const choiceIds = await page.getByTestId('money-write-choices').locator('button').evaluateAll((els) => els.map((e) => `${e.dataset.testid}${e.dataset.current ? '*' : ''}`))
+  check('D-692 머리 단추는 [적기] 하나 → 판: 매출 적기 · 비용 적기 · 정기 결제 넣기 — 매출 탭에선 매출 적기가 맨 위(D-496 지금 탭 것 먼저)',
+    (await page.getByTestId('money-write').count()) === 1 && choiceIds.join('|') === 'income-open*|expense-open|sub-open', choiceIds)
   await page.getByTestId('income-open').click()
   await page.getByTestId('income-sheet').waitFor()
   await page.getByTestId('income-amount').fill('110만')
@@ -101,7 +110,7 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   const manual = page.locator('[data-testid="revenue-line"][data-source="manual"]')
   check('D-496 매출 목록에 직접 적은 줄(강의 · 교육 · 직접 적음 · 입금 완료)', (await manual.count()) === 1 && /창업 교육 강의료/.test(await manual.first().innerText()) && /강의 · 교육 · 직접 적음/.test(await manual.first().innerText()) && /입금 완료/.test(await manual.first().innerText()), await manual.first().innerText())
   // 받을 예정 → [받았어요] 한 번
-  await page.getByTestId('income-open').click()
+  await openWrite(page, 'income-open')
   await page.getByTestId('income-amount').fill('300,000')
   await page.getByTestId('income-name').fill('자문료')
   await page.getByTestId('income-expected').click()
@@ -127,7 +136,7 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   check('D-496 새로 고쳐도 직접 적은 매출 그대로', (await manual.count()) === 1 && /들어온 돈 610만원/.test(await tile(page, 0)))
 
   // 정기 결제
-  await page.getByTestId('sub-open').click()
+  await openWrite(page, 'sub-open')
   await page.getByTestId('sub-presets').getByRole('button', { name: 'Claude' }).click()
   await page.getByTestId('sub-amount').fill('20')
   check('금액 읽기: $20 ≈ 28,000원', /\$20 ≈ 28,000원/.test(await page.getByTestId('sub-amount-read').innerText()), await page.getByTestId('sub-amount-read').innerText())
@@ -158,7 +167,7 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   // 비용 적기
   await page.goto(BASE + '/money?tab=cost', { waitUntil: 'networkidle' })
   await page.waitForTimeout(400)
-  await page.getByTestId('expense-open').click()
+  await openWrite(page, 'expense-open')
   await page.getByTestId('expense-amount').fill('2.8만')
   check('금액 읽기: 2.8만 → 28,000원', /28,000원/.test(await page.getByTestId('expense-amount-read').innerText()))
   await page.locator('#expense-name').fill('미팅 택시')
@@ -184,7 +193,7 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   check('엑셀(CSV): 파일 이름 · 머리줄 · 택시 · 업체', dl.suggestedFilename() === `expenses-${TODAY.slice(0, 7)}.csv` && csv.includes('날짜,항목,분류') && csv.includes('미팅 택시') && csv.includes('한솔테크'), dl.suggestedFilename())
 
   // 다음 적기: 최근 이름 칩
-  await page.getByTestId('expense-open').click()
+  await openWrite(page, 'expense-open')
   check('최근 쓴 이름 칩', /미팅 택시/.test(await page.getByTestId('expense-recent').innerText()))
   await page.keyboard.press('Escape')
 
@@ -248,7 +257,7 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   await page.goto(BASE + '/money', { waitUntil: 'networkidle' })
   await page.waitForTimeout(500)
   check('390 매출: 가로 넘침 0', (await overflowX(page)) <= 0, await overflowX(page))
-  await page.getByTestId('expense-open').click()
+  await openWrite(page, 'expense-open')
   await page.getByTestId('expense-sheet').waitFor()
   await page.waitForTimeout(300)
   const box = await page.getByTestId('expense-save').boundingBox()
