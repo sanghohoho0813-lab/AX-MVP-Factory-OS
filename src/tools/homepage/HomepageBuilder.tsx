@@ -631,7 +631,8 @@ export function HomepageBuilder({ record, store }: { record: ClientOpsRecord; st
                   </span>
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className={`t-sub flex flex-wrap items-center gap-x-1.5 font-semibold text-slate-900 ${sp.font === 'serif' ? 'font-serif' : ''}`}>
+                  {/* D-693 OS 글자는 모두 노토 산스 — '명조' 스타일은 설명 줄(hint)의 말로 알린다 */}
+                  <span className="t-sub flex flex-wrap items-center gap-x-1.5 font-semibold text-slate-900">
                     {sp.label}
                     {sp.key === recommendStyle && <span className="t-meta rounded-full bg-amber-100 px-1.5 font-semibold text-amber-800">이 업종 추천</span>}
                     {on && <Check className="size-4 text-brand-600" aria-label="지금 스타일" />}

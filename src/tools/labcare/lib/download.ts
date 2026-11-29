@@ -1,4 +1,6 @@
 // 외부 라이브러리 없이 SVG를 PNG/JPEG로 저장 / 인쇄(PDF) 하는 유틸.
+// D-693 그림 · 인쇄 창 글자도 OS 와 같은 노토 산스(그림은 노토 조각을 그림 안에 · 인쇄 창은 글꼴 선언을 같이)
+import { notoHtml, notoSvg } from "../../../lib/notoFont";
 
 /** SVG → 래스터 이미지 다운로드 (mime 지정). JPEG는 흰 배경 + 여백 중앙배치. */
 function downloadSvgAsRaster(
@@ -18,7 +20,10 @@ function downloadSvgAsRaster(
   clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
   clone.removeAttribute("style"); // 화면용 transform(zoom 등) 제거
 
-  const data = new XMLSerializer().serializeToString(clone);
+  void notoSvg(new XMLSerializer().serializeToString(clone)).then((data) => rasterize(data, w, h, filename, mime, scale, padRatio));
+}
+
+function rasterize(data: string, w: number, h: number, filename: string, mime: "image/png" | "image/jpeg", scale: number, padRatio: number): void {
   const svgBlob = new Blob([data], { type: "image/svg+xml;charset=utf-8" });
   const url = URL.createObjectURL(svgBlob);
 
@@ -76,7 +81,7 @@ export function printSvg(svg: SVGSVGElement | null, title = "출력"): void {
   const data = new XMLSerializer().serializeToString(clone);
   const win = window.open("", "_blank");
   if (!win) return;
-  win.document.write(
+  win.document.write(notoHtml(
     // D-150: 제목은 글자로만 — 회사 이름 같은 사용자 글이 그대로 HTML 로 들어가면 같은 출처 창에서 스크립트가 돈다
     `<!doctype html><html><head><meta charset="utf-8"><title>${String(title).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] as string)}</title>` +
     `<style>` +
@@ -86,7 +91,7 @@ export function printSvg(svg: SVGSVGElement | null, title = "출력"): void {
     `.wrap{width:100%;max-width:920px;margin:auto}` +
     `svg{width:100%;height:auto;display:block}` +
     `</style></head><body><div class="wrap">${data}</div></body></html>`,
-  );
+  ));
   win.document.close();
   win.focus();
   setTimeout(() => { win.print(); }, 350);

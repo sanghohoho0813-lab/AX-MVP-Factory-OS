@@ -1,6 +1,7 @@
 /**
  * 스튜디오 공용 — 업체 작업실 묶음 + 결과 한 개 불러오기 · 고친 글(구조) 저장 · SVG → PNG · 인쇄(PDF).
  */
+import { NOTO_SANS, notoSvg } from '../../lib/notoFont'
 import { useCallback, useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { OwnerAiSetupError } from '../../services/ownerAi/repo'
@@ -52,7 +53,8 @@ export async function svgToPng(svg: SVGSVGElement, width: number, height: number
   clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
   clone.setAttribute('width', String(width))
   clone.setAttribute('height', String(height))
-  const xml = new XMLSerializer().serializeToString(clone)
+  // D-693 그림 안은 바깥 글꼴을 못 읽는다 — 노토 조각을 그림에 담는다
+  const xml = await notoSvg(new XMLSerializer().serializeToString(clone))
   const url = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(xml)}`
   const img = new Image()
   await new Promise<void>((resolve, reject) => {
@@ -96,8 +98,7 @@ export function PrintSheet({ children, pageCss }: { children: React.ReactNode; p
 }
 
 /**
- * 슬라이드 · 화면 글꼴 — PNG 로 옮겨도 이 기기 한글 글꼴로 보이게 시스템 글꼴을 함께.
- * D-693 노토 산스가 먼저 — 다만 그림(PNG)으로 옮길 때는 앱이 내려 준 글꼴을 그림 안으로 못 가져가서,
- * 기기에 깔린 이름('Noto Sans KR')만 쓴다(재는 글꼴 = 그림 글꼴이어야 글이 넘치지 않는다).
+ * 슬라이드 · 화면 글꼴 — D-693 OS 와 같은 노토 산스(앱이 내려 준 글꼴).
+ * 그림(PNG)으로 옮길 때는 그림에 나온 글자의 노토 조각을 그림 안에 담아(svgToPng · notoSvg) 화면 = 그림 = 재는 글꼴.
  */
-export const STUDIO_FONT = "'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif"
+export const STUDIO_FONT = NOTO_SANS

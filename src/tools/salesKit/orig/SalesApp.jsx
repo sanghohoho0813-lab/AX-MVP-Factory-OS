@@ -27,7 +27,7 @@ try { if (pdfjsLib && pdfjsLib.GlobalWorkerOptions) pdfjsLib.GlobalWorkerOptions
    ═══════════════════════════════════════════════════════ */
 
 const SK = "corp-consult-sales-os-v1";
-const FF = "'Pretendard Variable','Pretendard',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif";
+const FF = "var(--font-sans)"; // D-693 OS 글꼴(노토 산스) 하나로
 
 // ── 외부 SaaS / 현재 앱 URL (운영 주소가 바뀌면 여기만 수정) ──────────────
 const EMPLOYMENT_SAAS_URL = "https://hr-subsidy-pro.vercel.app";   // 고용지원금 SaaS
@@ -1825,7 +1825,7 @@ function CretopCoreCheck({ open, initialRaw, existingCore, fileName, onSave, onC
   return <Modal open={open} onClose={onClose} title="🔢 크레탑 핵심지표 점검" width={980}>
     <div style={{ display: "grid", gap: 12 }}>
       <div style={{ color: C.textS, fontSize: "calc(var(--s,1.3)*13px)", lineHeight: 1.55 }}>PDF 원문에서 핵심지표 <b>후보</b>를 추출합니다. 저장 전 숫자와 원문을 확인하세요.</div>
-      <div><Label>크레탑 원문 (PDF 추출 텍스트 붙여넣기)</Label><textarea style={{ ...inp, height: 96, resize: "vertical", fontFamily: "ui-monospace, Menlo, monospace", fontSize: "calc(var(--s,1.3)*12px)" }} value={input} onChange={(e) => setInput(e.target.value)} placeholder={"크레탑 보고서 원문을 붙여넣으세요."} /></div>
+      <div><Label>크레탑 원문 (PDF 추출 텍스트 붙여넣기)</Label><textarea style={{ ...inp, height: 96, resize: "vertical", fontFamily: "var(--font-mono)", fontSize: "calc(var(--s,1.3)*12px)" }} value={input} onChange={(e) => setInput(e.target.value)} placeholder={"크레탑 보고서 원문을 붙여넣으세요."} /></div>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         <button style={btnP} onClick={() => runEx(input)}>🔢 핵심지표 후보 추출</button>
         {String(initialRaw || "").trim() ? <button style={btnS} onClick={() => { setInput(String(initialRaw || "")); runEx(String(initialRaw || "")); }}>📄 PDF에서 추출한 원문 불러오기</button> : null}
@@ -1987,7 +1987,7 @@ function CretopCoreCheck({ open, initialRaw, existingCore, fileName, onSave, onC
             <div style={{ border: `1px solid ${C.bdr}`, borderRadius: 10, overflow: "hidden" }}>
               <button onClick={() => secToggle("debug")} style={{ width: "100%", textAlign: "left", border: "none", background: openSec.debug ? "#F5F7FA" : "#fff", cursor: "pointer", padding: "9px 12px", fontFamily: FF, fontWeight: 800, fontSize: "calc(var(--s,1.3)*13px)", color: C.textM, display: "flex", alignItems: "center", gap: 6 }}>{openSec.debug ? "▾" : "▸"} 원문 디버그 보기</button>
               {openSec.debug ? <div style={{ padding: 8, borderTop: `1px solid ${C.bdr}`, display: "grid", gap: 8 }}>
-                {selLi != null && selLi >= 0 ? <div style={{ border: `1px solid ${C.gold}55`, borderRadius: 8, padding: "8px 10px", background: "#FFFCF5" }}><div style={{ fontWeight: 800, color: C.gold, fontSize: "calc(var(--s,1.3)*12px)", marginBottom: 4 }}>📍 원문 주변 (라인 {selLi})</div><div style={{ fontFamily: "ui-monospace, Menlo, monospace", fontSize: "calc(var(--s,1.3)*11px)", lineHeight: 1.6, wordBreak: "break-all" }}>{dlines.filter((l) => l.li >= selLi - 4 && l.li <= selLi + 4).map((l) => <div key={l.li} style={{ color: l.li === selLi ? C.err : C.textS, fontWeight: l.li === selLi ? 800 : 400 }}>{l.li}: {l.text}{l.ntext && l.ntext !== l.text ? <span style={{ color: C.gold }}> ⟶ {l.ntext}</span> : null}</div>)}</div></div> : <div style={{ color: C.textM, fontSize: "calc(var(--s,1.3)*11px)" }}>후보 카드의 ‘상세 보기 → 원문에서 보기’를 누르면 해당 원문 주변이 표시됩니다.</div>}
+                {selLi != null && selLi >= 0 ? <div style={{ border: `1px solid ${C.gold}55`, borderRadius: 8, padding: "8px 10px", background: "#FFFCF5" }}><div style={{ fontWeight: 800, color: C.gold, fontSize: "calc(var(--s,1.3)*12px)", marginBottom: 4 }}>📍 원문 주변 (라인 {selLi})</div><div style={{ fontFamily: "var(--font-mono)", fontSize: "calc(var(--s,1.3)*11px)", lineHeight: 1.6, wordBreak: "break-all" }}>{dlines.filter((l) => l.li >= selLi - 4 && l.li <= selLi + 4).map((l) => <div key={l.li} style={{ color: l.li === selLi ? C.err : C.textS, fontWeight: l.li === selLi ? 800 : 400 }}>{l.li}: {l.text}{l.ntext && l.ntext !== l.text ? <span style={{ color: C.gold }}> ⟶ {l.ntext}</span> : null}</div>)}</div></div> : <div style={{ color: C.textM, fontSize: "calc(var(--s,1.3)*11px)" }}>후보 카드의 ‘상세 보기 → 원문에서 보기’를 누르면 해당 원문 주변이 표시됩니다.</div>}
                 <button style={btnS} onClick={debugBtn}>🧷 크레탑 실패 분석용 디버그 복사</button>
                 <button style={btnS} onClick={() => { if (!ui) { showToast("먼저 원문을 넣고 추출해주세요."); return; } copyText(JSON.stringify(ui, null, 2), () => showToast("실제 화면이 사용하는 UI 데이터(JSON)를 복사했습니다.")); }}>🧪 실제 UI 사용 데이터 JSON 복사</button>
                 {ui ? <div style={{ fontSize: "calc(var(--s,1.3)*11px)", color: C.textS, background: C.bg, border: `1px solid ${C.bdr}`, borderRadius: 8, padding: "7px 9px", lineHeight: 1.6, wordBreak: "break-all" }}>
@@ -2849,7 +2849,7 @@ function CretopExtractorScreen({ open, seedRaw, seedName, source, onClose, onSen
           <div style={{ display: "grid", gap: 12, minWidth: 0 }}>
             <div style={cardBox}>
               {stepBadge(1, "원문 가져오기")}
-              <textarea style={{ ...inp, height: 150, resize: "vertical", fontFamily: "ui-monospace, Menlo, monospace", fontSize: "calc(var(--s,1.3)*12px)" }} value={input} onChange={(e) => setInput(e.target.value)} placeholder={"크레탑 PDF에서 추출한 원문 전체를 붙여넣으세요. 실제 PDF는 줄/열이 깨져 있어도 됩니다.\n예)\n매출액\n1,250\n1,860\n2,430"} />
+              <textarea style={{ ...inp, height: 150, resize: "vertical", fontFamily: "var(--font-mono)", fontSize: "calc(var(--s,1.3)*12px)" }} value={input} onChange={(e) => setInput(e.target.value)} placeholder={"크레탑 PDF에서 추출한 원문 전체를 붙여넣으세요. 실제 PDF는 줄/열이 깨져 있어도 됩니다.\n예)\n매출액\n1,250\n1,860\n2,430"} />
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
                 <button style={btnP} onClick={() => run(input)}>🔢 숫자 후보 추출</button>
                 {String(seedRaw || "").trim() ? <button style={btnS} onClick={() => { setInput(String(seedRaw || "")); run(String(seedRaw || "")); }}>📄 PDF 추출 원문 다시 넣기</button> : null}
@@ -2875,13 +2875,13 @@ function CretopExtractorScreen({ open, seedRaw, seedName, source, onClose, onSen
                   {lineQ ? <button style={{ ...btnSm, color: C.textM }} onClick={() => setLineQ("")}>지우기</button> : null}
                   {["매출액", "영업이익", "당기순이익", "자산총계", "부채총계", "자본총계", "부채비율", "유동비율", "이자보상"].map((kw) => <button key={kw} onClick={() => setLineQ(kw)} style={{ ...btnSm, padding: "3px 8px", background: lineQ === kw ? C.gold : "#fff", color: lineQ === kw ? "#fff" : C.textS }}>{kw}</button>)}
                 </div>
-                <div style={{ border: `1px solid ${C.bdr}`, borderRadius: 8, maxHeight: 220, overflow: "auto", background: "#fff", fontFamily: "ui-monospace, Menlo, monospace", fontSize: "calc(var(--s,1.3)*11px)" }}>
+                <div style={{ border: `1px solid ${C.bdr}`, borderRadius: 8, maxHeight: 220, overflow: "auto", background: "#fff", fontFamily: "var(--font-mono)", fontSize: "calc(var(--s,1.3)*11px)" }}>
                   {dl.length === 0 ? <div style={{ padding: "8px", color: C.textM }}>표시할 라인이 없습니다{lineQ ? ` (검색: ‘${lineQ}’)` : ""}.</div> : dl.slice(0, 400).map((l) => <div key={l.li} onClick={() => setSelLi(l.li)} style={{ display: "flex", gap: 6, padding: "2px 8px", cursor: "pointer", background: selLi === l.li ? "#FFF3D6" : (l.hasAcct ? C.blueBg : "transparent"), borderBottom: `1px solid ${C.bg}` }}><span style={{ color: C.textM, minWidth: 34, textAlign: "right", flexShrink: 0 }}>L{l.li}</span><span style={{ color: l.hasAcct ? C.blue : C.text, wordBreak: "break-all" }}>{lineQ ? cretopHl(l.text, lineQ.trim()) : l.text}</span></div>)}
                   {dl.length > 400 ? <div style={{ padding: "4px 8px", color: C.textM }}>… {dl.length - 400}줄 더 (TXT 다운로드로 전체 확인)</div> : null}
                 </div>
                 {selLi != null ? <div style={{ marginTop: 8, border: `1px solid ${C.gold}55`, borderRadius: 8, padding: "8px 10px", background: "#FFFCF5" }}>
                   <div style={{ fontWeight: 800, color: C.gold, fontSize: "calc(var(--s,1.3)*12px)", marginBottom: 4 }}>📍 선택한 원문 주변 (라인 {selLi})</div>
-                  <div style={{ fontFamily: "ui-monospace, Menlo, monospace", fontSize: "calc(var(--s,1.3)*11px)", lineHeight: 1.6 }}>{(dbg.lines || []).filter((l) => l.li >= selLi - 5 && l.li <= selLi + 5).map((l) => <div key={l.li} style={{ color: l.li === selLi ? C.err : C.textS, fontWeight: l.li === selLi ? 800 : 400 }}>{l.li}: {l.text}{l.ntext && l.ntext !== l.text ? <span style={{ color: C.gold }}> ⟶ {l.ntext}</span> : null}</div>)}</div>
+                  <div style={{ fontFamily: "var(--font-mono)", fontSize: "calc(var(--s,1.3)*11px)", lineHeight: 1.6 }}>{(dbg.lines || []).filter((l) => l.li >= selLi - 5 && l.li <= selLi + 5).map((l) => <div key={l.li} style={{ color: l.li === selLi ? C.err : C.textS, fontWeight: l.li === selLi ? 800 : 400 }}>{l.li}: {l.text}{l.ntext && l.ntext !== l.text ? <span style={{ color: C.gold }}> ⟶ {l.ntext}</span> : null}</div>)}</div>
                 </div> : null}
               </> : <div style={{ color: C.textM, fontSize: "calc(var(--s,1.3)*13px)", padding: "8px 2px" }}>원문을 넣고 ‘숫자 후보 추출’을 누르면, 라인/숫자/계정/단위/연도/섹션 디버그 정보가 여기에 표시됩니다.</div>}
             </div>
@@ -3066,7 +3066,7 @@ function CustomerForm({ open, initial, mode, defaultDest, data, onSave, onClose,
           <div><Label>자료 출처</Label><select style={inp} value={fin.source} onChange={(e) => setFin((s) => ({ ...s, source: e.target.value }))}>{FIN_SOURCES.map((x) => <option key={x} value={x}>{FIN_SOURCE_LABEL[x] || x}</option>)}</select></div>
           {[["① 요약 손익계산서 붙여넣기", "pasteIs", "매출액 1,250 1,860 2,430\n영업이익 80 140 210\n당기순이익 55 100 160\n구분 2021 2022 2023", false], ["② 요약 재무상태표 붙여넣기", "pasteBs", "자산총계 900 1,150 1,420\n부채총계 520 610 720\n자본총계 380 540 700\n구분 2021 2022 2023", false], ["③ 재무비율 / 재무구조 붙여넣기", "pasteRatio", "부채비율 136.8 113.0 102.9\n유동비율 145.2 168.4 191.7\n이자보상배수 8.5 12.3 18.6\n구분 2021 2022 2023", false], ["④ 상세 재무상태표 / 손익계산서 붙여넣기", "pasteMy", "재무상태표 단위:천원\n자산총계 900,000 1,150,000 1,420,000\n미처분이익잉여금 250,000 380,000 520,000", true]].map(([labl, key, ex, opt]) => <div key={key}>
             <Label>{labl}{opt ? " · 선택사항" : ""}</Label>
-            <textarea style={{ ...inp, height: 68, resize: "vertical", fontFamily: "ui-monospace, Menlo, monospace", fontSize: "calc(var(--s,1.3)*13px)" }} value={fin[key]} onChange={(e) => setFin((s) => ({ ...s, [key]: e.target.value }))} placeholder={`예시 (계정명 + 연도별 숫자 한 줄):\n${ex}`} />
+            <textarea style={{ ...inp, height: 68, resize: "vertical", fontFamily: "var(--font-mono)", fontSize: "calc(var(--s,1.3)*13px)" }} value={fin[key]} onChange={(e) => setFin((s) => ({ ...s, [key]: e.target.value }))} placeholder={`예시 (계정명 + 연도별 숫자 한 줄):\n${ex}`} />
             <div style={{ color: C.textM, fontSize: "calc(var(--s,1.3)*11px)", marginTop: 3, lineHeight: 1.55 }}>입력 예시 — {ex.split("\n").join(" · ")}</div>
           </div>)}
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
@@ -3172,7 +3172,7 @@ function CustomerForm({ open, initial, mode, defaultDest, data, onSave, onClose,
               {fin.text && fin.file ? <details style={{ border: `1px solid ${C.bdr}`, borderRadius: 8, padding: "6px 10px" }}>
                 <summary style={{ cursor: "pointer", color: C.textM, fontSize: "calc(var(--s,1.3)*11px)", fontWeight: 700 }}>관리자용 / 디버그 도구 (추출 원문·숫자 추출기)</summary>
                 <div style={{ marginTop: 6, display: "grid", gap: 6 }}>
-                  <textarea readOnly style={{ ...inp, height: 120, resize: "vertical", fontFamily: "ui-monospace, Menlo, monospace", fontSize: "calc(var(--s,1.3)*12px)", background: "#fff" }} value={fin.text} />
+                  <textarea readOnly style={{ ...inp, height: 120, resize: "vertical", fontFamily: "var(--font-mono)", fontSize: "calc(var(--s,1.3)*12px)", background: "#fff" }} value={fin.text} />
                 </div>
               </details> : null}
             </div>
@@ -4547,7 +4547,7 @@ function MonthlyProposalModal({ open, base, data, setData, onClose, onProposal, 
           <div style={{ marginTop: 10, borderTop: `1px solid ${aff.color}33`, paddingTop: 10 }}>
             <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
               <div style={{ fontSize: "calc(var(--s,1.3)*13px)", color: C.textM }}>현재 기준 · 초록 ≤<b>{affSet.greenPerEok}</b>만 / 노랑 ≤<b>{affSet.yellowPerEok}</b>만 (당기순이익 1억원당) · {affSet.defMonths}개월 · {affSet.defRate}%</div>
-              <button style={btnSm} onClick={() => setAffEdit((v) => !v)}>{affEdit ? "기준 닫기" : "⚙ 기준 조정"}</button>
+              <button style={btnSm} onClick={() => setAffEdit((v) => !v)}>{affEdit ? "기준 닫기" : "⚙️ 기준 조정"}</button>
             </div>
             {affEdit && <div style={{ marginTop: 8, background: "#fff", border: `1px solid ${C.bdr}`, borderRadius: 10, padding: 12 }}>
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>

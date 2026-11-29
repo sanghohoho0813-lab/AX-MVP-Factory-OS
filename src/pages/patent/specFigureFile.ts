@@ -2,16 +2,18 @@
  * D-249 도면 초안 그림 → PNG 바이트 · 파일 내려받기(브라우저). 그림 글은 services/patent/specFigureSvg.
  */
 import { FIG_W, svgDataUrl } from '../../services/patent/specFigureSvg'
+import { notoSvg } from '../../lib/notoFont'
 
 const SCALE = 3
 
 /** SVG 글 → PNG 바이트(3배 · 흰 바탕) */
 export async function svgToPngBytes(svg: string, height: number): Promise<Uint8Array> {
   const img = new Image()
+  const withFont = await notoSvg(svg) // D-693 그림 안에 노토 조각
   await new Promise<void>((ok, bad) => {
     img.onload = () => ok()
     img.onerror = () => bad(new Error('그림을 만들지 못했습니다'))
-    img.src = svgDataUrl(svg)
+    img.src = svgDataUrl(withFont)
   })
   const canvas = document.createElement('canvas')
   canvas.width = FIG_W * SCALE

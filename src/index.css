@@ -7,13 +7,37 @@
  * 받는 동안은 기기 글꼴로 먼저 보이고(swap) 받으면 바뀐다 — 글이 안 보이는 순간은 없다.
  */
 @import "@fontsource-variable/noto-sans-kr";
+/* D-693 고정폭 칸(붙여 넣는 표 · 코드 · 번호)의 영문 · 숫자도 노토 가족(Noto Sans Mono) — 한글은 위 노토 산스 */
+@import "@fontsource-variable/noto-sans-mono";
 @import "./styles/themes.generated.css";
+
+/*
+ * D-693 기호도 노토 가족 — 노토 산스(한글)에 없는 기호(✓ ✕ ▾ ▸ ☐ ☰ ↻ 같은 것)만 노토 기호 글꼴 두 가지에서 잘라 담았다(각 6KB 안 · OFL).
+ * unicode-range 로 그 기호에만 쓰이고, 색 그림 이모지(✅ ⭐ 같은 것 · 이모지 표시를 붙인 ⚠️ ⬇️)는 그대로 기기 이모지로 그린다(크롬이 이모지 표시를 따름 — 잼).
+ * 기호를 더 쓰려면 scripts/make-symbol-fonts.sh 의 글자 줄에 더하고 다시 만든다(test:font 가 노토 밖 기호를 막는다).
+ */
+@font-face {
+  font-family: "Noto Sans Symbols 2";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("./assets/fonts/noto-sans-symbols-2-os.woff2") format("woff2");
+  unicode-range: U+2713-2715, U+2717, U+25AA-25AB, U+25B4, U+25B8, U+25BE, U+25E2, U+2610-2611, U+2630, U+2702, U+2318, U+270E, U+2219, U+2731, U+274D, U+274F, U+2751, U+275D, U+279C, U+26A0, U+2B07, U+23F8;
+}
+@font-face {
+  font-family: "Noto Sans Math";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("./assets/fonts/noto-sans-math-os.woff2") format("woff2");
+  unicode-range: U+21B5-21B7, U+21BA-21BB, U+2217, U+27F2, U+27F6;
+}
 
 @theme {
   /* Typography — D-693 노토 산스(앱이 내려 주는 가변 글꼴) → 기기에 깔린 노토 → 기기 기본 한글 글꼴 */
-  --font-sans: "Noto Sans KR Variable", "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
-  /* 고정폭 칸(붙여 넣는 표 · 코드)은 영문 · 숫자만 고정폭 글꼴, 한글은 노토 산스로 */
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", "Noto Sans KR Variable", "Noto Sans KR", monospace;
+  --font-sans: "Noto Sans KR Variable", "Noto Sans Symbols 2", "Noto Sans Math", "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  /* 고정폭 칸(붙여 넣는 표 · 코드)은 영문 · 숫자는 노토 산스 모노, 한글은 노토 산스(src/lib/notoFont.ts NOTO_MONO 와 같은 줄) */
+  --font-mono: "Noto Sans Mono Variable", "Noto Sans KR Variable", "Noto Sans Symbols 2", "Noto Sans Math", "Noto Sans Mono", "Noto Sans KR", monospace;
 
   /* Deep navy — sidebar surface */
   --color-navy-950: #0a1129;

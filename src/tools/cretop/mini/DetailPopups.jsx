@@ -74,7 +74,7 @@ export function RawTextModal({ text, pages, onClose }) {
                 <span style={{ fontSize: FZ(12), fontWeight: 800, color: T.sub }}>{p.pageNo ? `page ${p.pageNo}` : "전체"}</span>
                 <button onClick={() => copy("p" + p.pageNo, p.text)} style={{ border: `1px solid ${T.line}`, background: copied === "p" + p.pageNo ? T.ink : "#fff", color: copied === "p" + p.pageNo ? "#fff" : T.sub, borderRadius: 7, padding: "3px 9px", fontSize: FZ(11), fontWeight: 700, fontFamily: FF, cursor: "pointer" }}>{copied === "p" + p.pageNo ? "복사됨" : "복사"}</button>
               </div>
-              <pre style={{ margin: 0, fontSize: FZ(11), lineHeight: 1.5, color: T.ink, background: "#F8FAFC", border: `1px solid ${T.line}`, borderRadius: 8, padding: "8px 10px", maxHeight: 220, overflow: "auto", whiteSpace: "pre-wrap", wordBreak: "break-all", fontFamily: "monospace" }}>{p.text || "(빈 페이지)"}</pre>
+              <pre style={{ margin: 0, fontSize: FZ(11), lineHeight: 1.5, color: T.ink, background: "#F8FAFC", border: `1px solid ${T.line}`, borderRadius: 8, padding: "8px 10px", maxHeight: 220, overflow: "auto", whiteSpace: "pre-wrap", wordBreak: "break-all", fontFamily: "var(--font-mono)" }}>{p.text || "(빈 페이지)"}</pre>
             </div>
           ))}
         </div>
@@ -92,7 +92,7 @@ function SectionBody({ fmt, raw }) {
   const rawToggle = raw ? (
     <div style={{ marginTop: 8 }}>
       <button onClick={() => setShowRaw((v) => !v)} style={{ border: "none", background: "transparent", color: T.mute, fontSize: FZ(11.5), fontWeight: 700, fontFamily: FF, cursor: "pointer", padding: 0 }}>{showRaw ? "원문 접기 ▲" : "원문 보기 ▾"}</button>
-      {showRaw ? <pre style={{ margin: "6px 0 0", fontSize: FZ(11), lineHeight: 1.5, color: T.sub, background: "#F8FAFC", border: `1px solid ${T.line}`, borderRadius: 8, padding: "8px 10px", maxHeight: 200, overflow: "auto", whiteSpace: "pre-wrap", wordBreak: "break-all", fontFamily: "monospace" }}>{raw}</pre> : null}
+      {showRaw ? <pre style={{ margin: "6px 0 0", fontSize: FZ(11), lineHeight: 1.5, color: T.sub, background: "#F8FAFC", border: `1px solid ${T.line}`, borderRadius: 8, padding: "8px 10px", maxHeight: 200, overflow: "auto", whiteSpace: "pre-wrap", wordBreak: "break-all", fontFamily: "var(--font-mono)" }}>{raw}</pre> : null}
     </div>
   ) : null;
   let body;

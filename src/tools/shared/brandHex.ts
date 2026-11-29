@@ -8,6 +8,7 @@
  */
 
 import { useEffect, useReducer } from 'react'
+import { notoHtml } from '../../lib/notoFont'
 
 export type BrandStep = '50' | '100' | '200' | '500' | '600' | '700'
 
@@ -106,5 +107,6 @@ export function themeHtml(html: string): string {
     if (!now) continue
     out = out.replace(new RegExp(`rgba\\(\\s*${rgb.split(',').join('\\s*,\\s*')}\\s*,`, 'g'), `rgba(${hexToRgb(now)},`)
   }
-  return out
+  // D-693 글꼴도 OS 와 같은 노토 산스(새 창 · 내려받는 보고서)
+  return notoHtml(out)
 }

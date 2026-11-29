@@ -4,7 +4,7 @@
  *  - 내보내기 전 자동 점검(빈 페이지 · 넘침 · 자리표시자 · 회사명 불일치 · 제목 중복 · 이상한 문자 · 숫자 표기) + 맞춤법 검사.
  *  - PDF(인쇄 · 쪽마다 1280×720) · PNG(지금 페이지).
  */
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { DraftTextarea } from './parts/DraftTextarea'
 import { tidyLines } from './parts/draftLines'
 import { Link, useNavigate, useParams } from 'react-router-dom'
@@ -32,8 +32,28 @@ export default function ProposalStudioPage() {
   )
 }
 
-/** 화면 글자 너비 — canvas 로 실제 글꼴 너비를 잰다(넘침 점검이 그림과 같다) */
-function useMeasure(): Measure {
+/**
+ * 화면 글자 너비 — canvas 로 실제 글꼴 너비를 잰다(넘침 점검이 그림과 같다).
+ * D-693 노토는 글자 조각을 필요할 때 받는다 — 제안서 글의 조각을 다 받은 뒤 한 번 더 잰다(받기 전 기기 글꼴 너비로 굳지 않게).
+ */
+function useMeasure(text: string): Measure {
+  const [ver, setVer] = useState(0)
+  useEffect(() => {
+    const fonts = typeof document !== 'undefined' ? document.fonts : undefined
+    if (!fonts?.load) return
+    let live = true
+    const loaded = () => Array.from(fonts as unknown as Iterable<FontFace>).filter((f) => f.status === 'loaded').length
+    const before = loaded()
+    fonts
+      .load('16px "Noto Sans KR Variable"', text || '가')
+      .then(() => {
+        if (live && loaded() !== before) setVer((v) => v + 1)
+      })
+      .catch(() => undefined)
+    return () => {
+      live = false
+    }
+  }, [text])
   return useMemo(() => {
     const ctx = typeof document !== 'undefined' ? document.createElement('canvas').getContext('2d') : null
     const cache = new Map<string, number>()
@@ -50,7 +70,8 @@ function useMeasure(): Measure {
       cache.set(k, w)
       return w
     }
-  }, [])
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- ver: 글꼴 조각을 받은 뒤 다시 잰다
+  }, [ver])
 }
 
 const C = { ink: '#0f172a', sub: '#334155', mute: '#64748b', accent: '#9a7b4f', line: '#e2e8f0', soft: '#f8fafc' }
@@ -95,8 +116,8 @@ function Studio() {
   const { setup } = useAiSetup()
   const { userId } = useOwnerAiIdentity()
   const { state, save, repo } = useStudioRun(caseId, runId, 'SANGHO_PROPOSAL')
-  const measure = useMeasure()
   const [doc, setDoc] = useState<ProposalDoc | null>(null)
+  const measure = useMeasure(doc ? JSON.stringify(doc) : '')
   const [sel, setSel] = useState(0)
   const [dirty, setDirty] = useState(false)
   const [saving, setSaving] = useState(false)

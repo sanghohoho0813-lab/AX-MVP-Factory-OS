@@ -5,7 +5,8 @@
 import { titleParts, type SpecDraft } from './specDraft'
 
 export const FIG_W = 640
-const FONT = "'Noto Sans KR', 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif"
+// D-693 노토 산스(앱 글꼴 → 기기 노토 → 기기 한글) — 화면 그림 · PNG 는 notoSvg 로 글꼴 조각을 그림 안에 담는다
+const FONT = "'Noto Sans KR Variable', 'Noto Sans KR', 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif"
 
 export function xmlEsc(s: string): string {
   return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[c] as string)

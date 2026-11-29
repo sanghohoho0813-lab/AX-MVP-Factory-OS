@@ -9,10 +9,12 @@ import { Button } from '../../components/ui/Button'
 import type { SpecDraft } from '../../services/patent/specDraft'
 import { FIG_W, blockSvg, flowSvg, svgDataUrl } from '../../services/patent/specFigureSvg'
 import { downloadBytes, svgToPngBytes } from './specFigureFile'
+import { useNotoSvg } from '../../lib/useNotoSvg'
 
 export function FigurePreview({ d, which, onError }: { d: SpecDraft; which: 1 | 2; onError: (msg: string) => void }) {
   const fig = which === 1 ? blockSvg(d) : flowSvg(d)
   const empty = fig.boxes === 0
+  const shown = useNotoSvg(fig.svg) // D-693 화면 그림(이미지)도 노토 — 조각을 담기 전엔 기기 글꼴로 먼저
   const download = () => {
     void svgToPngBytes(fig.svg, fig.height)
       .then((bytes) => downloadBytes(`fig${which}-draft.png`, bytes, 'image/png'))
@@ -32,7 +34,7 @@ export function FigurePreview({ d, which, onError }: { d: SpecDraft; which: 1 | 
         <p className="t-sub break-keep rounded-(--radius-control) border border-dashed border-slate-300 px-3 py-6 text-center text-slate-500">{which === 1 ? '구성요소를 넣으면 그림이 나옵니다' : '단계를 넣으면 그림이 나옵니다'}</p>
       ) : (
         <div className="overflow-hidden rounded-(--radius-control) border border-slate-200 bg-white">
-          <img src={svgDataUrl(fig.svg)} alt={which === 1 ? '도 1 블록도 초안' : '도 2 순서도 초안'} width={FIG_W} height={fig.height} className="block h-auto w-full" data-testid={`spec-fig-${which}-img`} />
+          <img src={svgDataUrl(shown)} alt={which === 1 ? '도 1 블록도 초안' : '도 2 순서도 초안'} width={FIG_W} height={fig.height} className="block h-auto w-full" data-testid={`spec-fig-${which}-img`} />
         </div>
       )}
     </figure>

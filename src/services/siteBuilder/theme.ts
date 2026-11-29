@@ -49,8 +49,9 @@ export const FONTS: { key: FontKey; label: string; stack: string; link: string |
   {
     key: 'sans',
     label: '고딕(깔끔)',
-    stack: `'Pretendard', 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', system-ui, sans-serif`,
-    link: 'https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard-dynamic-subset.min.css',
+    // D-693 OS 와 같은 노토 산스(대표 "OS 에 있는 모든 글자") — 만든 홈페이지는 우리 주소 밖에서 열리므로 공개 글꼴 주소로
+    stack: `'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif`,
+    link: 'https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;600;700;800&display=swap',
   },
   {
     key: 'serif',

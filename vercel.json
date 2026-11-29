@@ -7,6 +7,15 @@
     "api/ai-run.js": { "maxDuration": 60 },
     "api/ai-assist.js": { "maxDuration": 60 }
   },
+  "headers": [
+    {
+      "source": "/assets/(.*)\\.woff2",
+      "headers": [
+        { "key": "Access-Control-Allow-Origin", "value": "*" },
+        { "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }
+      ]
+    }
+  ],
   "rewrites": [
     {
       "source": "/ask/:slug",
