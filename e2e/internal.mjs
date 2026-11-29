@@ -1,4 +1,7 @@
 // 내부 OS 인수 여정 (local 모드) — 실제 브라우저에서 라우트를 끝까지 돈다.
+// 2026-11-29 지금 화면에 맞춤(기준은 그대로 — 화면 자리만 따라감):
+//   오늘 = 인사 줄 + 숫자 칸 4(예전 '5칸') · 머리줄 고객 플랫폼 단추는 설정 › 계정 · 보기로(D-296) · 빠른 기록은 접힌 칸(D-192)을 펼쳐서 ·
+//   상담신청 샘플은 4건 · '샘플' 표시(예전 'DEMO' 3건) · 카드를 펼쳐야 [새 업체로 만들기] · 업체 상세 탭 7개 · 개요 '지금' 칸 → '진행 중인 업무 n' 줄 + 더 보기 › 활동 기록
 import { chromium } from 'playwright'
 import { mkdirSync } from 'node:fs'
 
@@ -26,7 +29,12 @@ const ctx = await b.newContext({ viewport: { width: 1440, height: 900 }, locale:
 const p = await ctx.newPage()
 p.setDefaultTimeout(15000)
 p.on('pageerror', (e) => errs.push(String(e)))
-p.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()) })
+// 오류 줄에 주소도 남긴다 — 미리보기(vite preview)에는 서버 함수(/api/…)가 없어 404 가 나는데, 그것은 따로 센다
+p.on('console', (m) => {
+  if (m.type() !== 'error') return
+  const url = m.location()?.url ?? ''
+  errs.push(url ? `${m.text()} :: ${url.replace(B, '')}` : m.text())
+})
 
 async function dismiss() {
   for (let i = 0; i < 5; i += 1) {
@@ -59,30 +67,48 @@ const ymd = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '
 
 // 1. 오늘
 await go('/')
-await step('홈 = Command Center (오늘 인사·5칸)', async () => {
-  const h1 = await p.locator('h1').first().innerText()
-  const chips = await p.locator('section[aria-label="오늘"] a').count()
+await step('홈 = 오늘(맨 위 한 장 · 오늘 날짜 · 인사 · 숫자 칸 4)', async () => {
+  const hero = await p.getByTestId('today-hero-line').innerText()
+  const tiles = await p.locator('section[aria-label="오늘 숫자"] a, section[aria-label="오늘 숫자"] button').count()
   await shot('01-today-1440')
-  return h1.includes('입니다') && chips === 5 ? `h1="${h1.slice(0, 30)}" chips=${chips}` : false
+  const dayText = `${today.getFullYear()}년 ${today.getMonth() + 1}월 ${today.getDate()}일`
+  return hero.includes('입니다') && hero.includes(dayText) && tiles === 4 ? `tiles=${tiles}` : false
 })
 await step('브랜드: 사이드바에 Factory 문자열 없음, 로고 이미지 있음', async () => {
   const text = await p.locator('aside').innerText()
   const logo = await p.locator('aside img[alt="미래에이아이랩"]').count()
   return !/Factory/i.test(text) && logo >= 1
 })
-await step('헤더: 고객 플랫폼 버튼(새 탭) 존재', async () => (await p.locator('header a[target="_blank"]:has-text("고객 플랫폼")').count()) === 1)
+await step('고객 플랫폼 열기(새 탭) — 머리줄엔 없고 설정 › 계정 · 보기에(D-296)', async () => {
+  const inHeader = await p.locator('header a[target="_blank"]:has-text("고객 플랫폼")').count()
+  await go('/settings')
+  const link = p.getByTestId('settings-portal-link')
+  const ok = inHeader === 0 && (await link.count()) === 1 && (await link.getAttribute('target')) === '_blank'
+  await go('/')
+  return ok ? 'header 0 · settings 1' : false
+})
+// D-192 빠른 기록은 접힌 칸 — 눌러서 펼친 뒤 적는다
+async function openCapture() {
+  const cap = p.locator('section[data-tour="home-capture"]')
+  if ((await cap.getAttribute('data-open')) !== '1') await cap.getByRole('button', { name: '무슨 일이 있었나요?' }).first().click()
+  await cap.locator('textarea[aria-label="기록 내용"]').waitFor()
+  return cap
+}
 await step('빠른 기록: 메모 저장', async () => {
-  await p.locator('textarea[aria-label="기록 내용"]').first().fill('E2E 통화 메모')
-  await p.locator('button:has-text("기록")').first().click()
+  const cap = await openCapture()
+  await cap.locator('textarea[aria-label="기록 내용"]').fill('E2E 통화 메모')
+  await cap.getByRole('button', { name: '기록', exact: true }).click()
   await p.waitForTimeout(400)
   return (await p.getByText('E2E 통화 메모').count()) >= 1
 })
 await step('빠른 기록: 후속조치(오늘 기한) → 오늘 할 일에 등장', async () => {
-  const cap = p.locator('section[data-tour="home-capture"]')
+  const cap = await openCapture()
+  // 적고 나면 종류 칸이 접힌다 — 적는 칸을 누르면 다시 펼쳐진다
+  await cap.locator('textarea[aria-label="기록 내용"]').click()
   await cap.getByRole('radio', { name: '할 일' }).click()
   await cap.locator('textarea[aria-label="기록 내용"]').fill('E2E 후속조치 오늘')
   await cap.locator('input[type="date"]').fill(ymd)
-  await cap.locator('button:has-text("기록")').click()
+  await cap.getByRole('button', { name: '기록', exact: true }).click()
   await p.waitForTimeout(500)
   // D-143: '지금 이것부터' 를 없앴다 — 오늘 기한 할 일은 맨 위 '오늘 할 일' 칸에 뜬다
   const todo = await p.locator('[data-testid="today-todo-grid"]').first().innerText()
@@ -91,18 +117,21 @@ await step('빠른 기록: 후속조치(오늘 기한) → 오늘 할 일에 등
 
 // 2. 이벤트함
 await go('/ops/inbox')
-await step('이벤트함: 샘플 이벤트 만들기 (DEMO 표기)', async () => {
+await step('이벤트함: 샘플 이벤트 만들기 (카드마다 샘플 표시)', async () => {
   await p.getByRole('button', { name: /샘플 이벤트 만들기/ }).click()
   await p.waitForTimeout(500)
   const cards = await p.locator('article').count()
-  const demo = await p.locator('article:has-text("DEMO")').count()
+  const demo = await p.locator('article:has-text("샘플")').count()
   await shot('02-inbox-1440')
-  if (cards !== 3 || demo !== 3) throw new Error(`cards=${cards} demo=${demo}`)
+  if (cards !== 4 || demo !== 4) throw new Error(`cards=${cards} demo=${demo}`)
   return `cards=${cards}`
 })
 let clientHref = ''
 await step('이벤트 → 새 고객사로 만들기 → 연결됨', async () => {
-  await p.locator('article').first().getByRole('button', { name: '새 고객사로 만들기' }).click()
+  // 카드는 접힌 채 — 눌러 펼치면 [업체와 연결] · [새 업체로 만들기]
+  const first = p.locator('article').first()
+  if ((await first.getByTestId('event-toggle').getAttribute('aria-expanded')) !== 'true') await first.getByTestId('event-toggle').click()
+  await first.getByRole('button', { name: '새 업체로 만들기' }).click()
   const dlg = p.locator('[role="dialog"]')
   await dlg.waitFor()
   const name = await dlg.locator('input').first().inputValue()
@@ -111,43 +140,48 @@ await step('이벤트 → 새 고객사로 만들기 → 연결됨', async () =>
   // 연결된 이벤트는 정렬상 new 아래로 내려가므로 "연결됨" 카드를 찾는다
   const linked = p.locator('article').filter({ hasText: '연결됨' }).first()
   if (!(await linked.count())) return false
+  if ((await linked.getByTestId('event-toggle').getAttribute('aria-expanded')) !== 'true') await linked.getByTestId('event-toggle').click()
   clientHref = (await linked.locator('a[href^="/ops/clients/"]').first().getAttribute('href')) ?? ''
   return clientHref !== '' ? `client=${name} href=${clientHref}` : false
 })
 await step('이벤트 처리 완료 → 열린 것에서 빠짐', async () => {
   await p.locator('article').filter({ hasText: '연결됨' }).first().getByRole('button', { name: '처리 완료' }).click()
   await p.waitForTimeout(400)
-  return (await p.locator('article').count()) === 2
+  return (await p.locator('article').count()) === 3
 })
 
 // 3. 업체 상세 V2
 await go(clientHref)
-await step('업체 상세: 탭 8개 + 개요 "지금" 블록', async () => {
-  const tabs = await p.locator('[role="tablist"][aria-label="업체 상세"] [role="tab"]').count()
-  const now = await p.locator('section[aria-label="지금"]').count()
+const TABS = ['맞춤 추천', '개요', '서류', '업무', '업무 일기', '고객 플랫폼', '수금']
+await step('업체 상세: 탭 7개(맞춤 추천 · 개요 · 서류 · 업무 · 업무 일기 · 고객 플랫폼 · 수금) + 개요 일 순서 안내', async () => {
+  const tabs = (await p.locator('[role="tablist"][aria-label="업체 상세"] [role="tab"]').allInnerTexts()).map((t) => t.replace(/\s*\d+$/, '').trim())
+  const guide = await p.locator('section[aria-label="업체 일 순서 안내"]').count()
   await shot('03-client-overview-1440')
-  if (tabs !== 8 || now !== 1) throw new Error(`tabs=${tabs} now=${now}`)
-  return `tabs=${tabs}`
+  if (tabs.join() !== TABS.join() || guide !== 1) throw new Error(`tabs=${tabs.join('|')} guide=${guide}`)
+  return `tabs=${tabs.length}`
 })
 await step('업무 탭: 벤처인증 상태 변경 → 활동 기록', async () => {
   await p.getByRole('tab', { name: '업무', exact: true }).click()
   await p.waitForTimeout(200)
-  const selects = p.locator('select')
-  const n = await selects.count()
-  // 서비스 카드 안의 상태 select 중 하나를 진행 중으로
-  for (let i = 0; i < n; i += 1) {
-    const opts = await selects.nth(i).locator('option').allTextContents()
-    if (opts.some((o) => o.includes('진행 중')) && opts.some((o) => o.includes('해당 없음'))) {
-      await selects.nth(i).selectOption({ label: opts.find((o) => o.includes('진행 중')) })
-      break
-    }
-  }
+  // 벤처인증 상태 칸(업무마다 '… 상태' 칸 하나)을 진행 중으로
+  await p.locator('select[aria-label^="벤처인증"][aria-label$="상태"]').selectOption({ label: '진행 중' })
   await p.waitForTimeout(500)
   await p.getByRole('tab', { name: '개요' }).click()
   await p.waitForTimeout(300)
-  const act = await p.getByText('활동 기록').count()
-  const chip = await p.locator('section[aria-label="지금"]').innerText()
-  if (!(act >= 1 && chip.includes('진행 중'))) throw new Error(chip.slice(0, 100))
+  // 예전 '지금' 칸 자리 — 개요의 '진행 중인 업무 n' 줄 · 활동 기록은 [더 보기] 안
+  const main = await p.locator('main').innerText()
+  const going = /진행 중인 업무\s*1/.test(main)
+  const more = p.locator('main').getByText('더 보기', { exact: true }).first()
+  if (await more.count()) await more.click()
+  await p.waitForTimeout(300)
+  // 활동 기록 접기 칸을 열고 — 그 칸 안에 '벤처인증 · … → 진행 중' 한 줄이 있어야 한다(개요의 다른 글로는 맞지 않게)
+  const actBtn = p.locator('main button[aria-expanded]').filter({ hasText: '활동 기록' }).first()
+  if ((await actBtn.getAttribute('aria-expanded')) !== 'true') await actBtn.click()
+  const panel = p.locator(`[id="${await actBtn.getAttribute('aria-controls')}"]`)
+  await panel.waitFor()
+  const rows = await panel.locator('ol li').allInnerTexts()
+  const logged = rows.some((t) => t.includes('벤처') && t.includes('→ 진행 중'))
+  if (!(going && logged)) throw new Error(`going=${going} logged=${logged} rows=${rows.slice(0, 3).join(' / ').replace(/\n/g, ' ')}`)
   return 'ok'
 })
 await step('고객 플랫폼 탭: 계정 연결(DEMO)', async () => {
@@ -255,26 +289,38 @@ await step('설정: 테마 9종 선택기', async () => {
 })
 
 await ctx.storageState({ path: `${OUT}/../state-internal.json` })
-// 5. 튜토리얼(홈 투어) → 종료 후 overlay 0
-await go('/')
-await step('홈 투어 시작·종료 후 backdrop 없음', async () => {
-  const btn = p.getByRole('button', { name: '이 화면 따라 해보기' }).first()
-  if (!(await btn.count())) return 'guide button not found (skip)'
-  await btn.click()
-  await p.waitForTimeout(300)
-  // 다음/완료를 최대 8번
-  for (let i = 0; i < 8; i += 1) {
-    const next = p.locator('[role="dialog"][aria-label$="따라 해보기"]').getByRole('button', { name: /^(다음|완료|시작|끝)/ }).first()
-    if (!(await next.count())) break
-    await next.click()
-    await p.waitForTimeout(200)
+// 5. 홈 안내 창 → 닫은 뒤 overlay 0
+// 예전 '이 화면 따라 해보기' 투어는 없어지고 휴대폰 머리줄 '이 화면 안내' 창(D-586)이 그 자리 — 단추가 없으면 그냥 넘기지 않고 실패로 잡는다
+await step('홈 안내 창(이 화면 안내) 열고 닫기 → backdrop 없음', async () => {
+  await p.setViewportSize({ width: 390, height: 844 })
+  try {
+    await go('/')
+    const clean = async () => {
+      const dialogs = await p.locator('[role="dialog"]').count()
+      const pe = await p.evaluate(() => getComputedStyle(document.body).pointerEvents)
+      const ov = await p.evaluate(() => getComputedStyle(document.body).overflow)
+      return dialogs === 0 && pe !== 'none' && ov !== 'hidden' ? '' : `dialogs=${dialogs} pe=${pe} ov=${ov}`
+    }
+    const guide = p.locator('[role="dialog"][aria-label="이 화면 안내"]')
+    // ① [닫기] 단추로
+    await p.getByRole('button', { name: '이 화면 안내 보기' }).click()
+    await guide.waitFor()
+    if (!(await guide.innerText()).includes('무엇을 하나요')) throw new Error('안내 글 없음')
+    await guide.getByRole('button', { name: '닫기' }).click()
+    await p.waitForTimeout(300)
+    const a = await clean()
+    if (a) throw new Error(`닫기 뒤 ${a}`)
+    // ② Esc 로
+    await p.getByRole('button', { name: '이 화면 안내 보기' }).click()
+    await guide.waitFor()
+    await dismiss()
+    await p.waitForTimeout(300)
+    const c = await clean()
+    if (c) throw new Error(`Esc 뒤 ${c}`)
+    return 'clean'
+  } finally {
+    await p.setViewportSize({ width: 1440, height: 900 })
   }
-  await dismiss()
-  const dialogs = await p.locator('[role="dialog"]').count()
-  const pe = await p.evaluate(() => getComputedStyle(document.body).pointerEvents)
-  const ov = await p.evaluate(() => getComputedStyle(document.body).overflow)
-  if (!(dialogs === 0 && pe !== 'none' && ov !== 'hidden')) throw new Error(`dialogs=${dialogs} pe=${pe} ov=${ov}`)
-  return 'clean'
 })
 
 // 6. 9 테마 (홈)
@@ -340,6 +386,9 @@ await step('모바일 메뉴 열고 닫기 → backdrop 0', async () => {
 
 const failed = results.filter((r) => !r.ok)
 console.log(`\n내부 E2E: ${results.length - failed.length}/${results.length} passed`)
-console.log(errs.length ? `JS 오류 ${errs.length}건:\n${[...new Set(errs)].slice(0, 8).join('\n')}` : 'JS 오류 없음')
+const apiOnly = errs.filter((e) => / 404 .*:: \/api\//.test(e))
+const other = errs.filter((e) => !apiOnly.includes(e))
+if (apiOnly.length) console.log(`미리보기에 없는 서버 함수 404 ${apiOnly.length}건: ${[...new Set(apiOnly.map((e) => e.split(':: ')[1].split('?')[0]))].join(' · ')}`)
+console.log(other.length ? `JS 오류 ${other.length}건:\n${[...new Set(other)].slice(0, 8).join('\n')}` : 'JS 오류 없음')
 await b.close()
 process.exit(failed.length ? 1 : 0)
