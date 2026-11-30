@@ -38,12 +38,19 @@ interface SidebarProps {
 /** 접힌 그룹 상태 저장 키 — 화면 설정과 같은 접두어를 쓰되 도메인 데이터와 분리한다 */
 const GROUP_STATE_KEY = 'axmvp.ui.nav.collapsed'
 
+/**
+ * D-695(2026-11-30 대표 지시 "펼쳐 둔 것은 새로 고치거나 다른 화면에 다녀오면 다시 접히게 — 누구 아이디든 똑같이")
+ * 사람이 '연' 것(open:묶음 · open:cat:분야)은 잠깐만 — 저장하지 않고, 예전에 저장된 것도 읽지 않는다.
+ * 사람이 '접은' 묶음은 그대로 기억한다(접는 쪽은 대표 꾸미기). 지금 화면이 든 묶음 · 분야는 늘 펼친다(위치를 잃지 않게).
+ */
+const isOpenKey = (k: string) => k.startsWith('open:')
+
 function readCollapsedGroups(): Set<ModuleGroupKey> {
   try {
     const raw = readRaw(GROUP_STATE_KEY)
     if (!raw) return new Set()
     const parsed = JSON.parse(raw)
-    return new Set(Array.isArray(parsed) ? parsed : [])
+    return new Set((Array.isArray(parsed) ? parsed : []).filter((k: unknown) => typeof k === 'string' && !isOpenKey(k)))
   } catch {
     return new Set()
   }
@@ -51,7 +58,7 @@ function readCollapsedGroups(): Set<ModuleGroupKey> {
 
 function writeCollapsedGroups(set: Set<ModuleGroupKey>): void {
   try {
-    writeRaw(GROUP_STATE_KEY, JSON.stringify([...set]))
+    writeRaw(GROUP_STATE_KEY, JSON.stringify([...set].filter((k) => !isOpenKey(k))))
   } catch {
     // 저장 실패는 앱을 막지 않는다
   }
@@ -98,6 +105,14 @@ function SidebarContent({
   useEffect(() => {
     setUserCollapsed(readCollapsedGroups())
   }, [])
+
+  // D-695 화면을 옮기면 사람이 연 묶음 · 분야를 닫는다 — 옮긴 화면이 그 안이면 '지금 화면' 규칙이 다시 펼친다
+  useEffect(() => {
+    setUserCollapsed((prev) => {
+      if (!prev || ![...prev].some(isOpenKey)) return prev
+      return new Set([...prev].filter((k) => !isOpenKey(k)))
+    })
+  }, [navPath])
 
   const isGroupCollapsed = (key: ModuleGroupKey, defaultCollapsed: boolean, containsActive: boolean) => {
     // 현재 화면이 그 그룹 안에 있으면 펼쳐서 위치를 잃지 않게 한다

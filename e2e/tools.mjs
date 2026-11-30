@@ -540,6 +540,9 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   check('업체 상세: 기한이 달력에 올라갔다고 알려 준다', /기한 \d+건이 달력에 있습니다/.test(results), results.slice(0, 160))
   await page.goto(BASE + '/ops/calendar', { waitUntil: 'networkidle' })
   await page.waitForTimeout(900)
+  // D-692 종류 칩은 달력 아래 [종류 n/m ▾] 안 — 펼친 뒤 본다
+  const kindsToggle = page.getByTestId('calendar-kinds-toggle')
+  if ((await kindsToggle.count()) && (await kindsToggle.getAttribute('aria-expanded')) !== 'true') await kindsToggle.click()
   const calText = (await page.locator('main').innerText()) ?? ''
   check('달력: 도구 기한 종류가 생겼다', calText.includes('도구 기한'), calText.slice(0, 200))
 
