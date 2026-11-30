@@ -199,6 +199,13 @@ const kstToday = () => new Date(Date.now() + 9 * 3600_000).toISOString().slice(0
  * 숨김 · 끝난 것 · 서비스 전체 숨김 줄은 뺀다.
  */
 export async function listPendingItems(ws: string): Promise<GrowthItemRow[]> {
+  // 2단계(0038): 고객에게 안 보이는 후보를 DB 한 곳(growth_item_visible)으로 — 화면이 공개 기준을 따로 두지 않는다(독립 검토 P2)
+  try {
+    const d = await rpc<unknown>('growth_pending_items', { p_workspace_id: ws })
+    if (Array.isArray(d)) return (d as Record<string, unknown>[]).map(itemFromRow)
+  } catch (cause) {
+    if (!isGrowthPhase2Off(cause)) throw cause
+  }
   const sb = getSupabaseClient()
   const [items, live] = await Promise.all([
     sb
@@ -456,6 +463,8 @@ export async function listCentralNotices(query = ''): Promise<CentralNotice[]> {
 export interface PublishResult {
   batchId: string
   published: number
+  /** 지금 고객 화면에 보이는 줄(고객이 숨긴 같은 항목 · 규칙 · 공고 탓에 안 보이는 줄은 빠짐) */
+  shown: number
   skipped: number
   rows: { clientId: string; id: string | null; visible: boolean; skipped: string | null }[]
 }
@@ -467,6 +476,7 @@ export async function publishBatch(rows: readonly Record<string, unknown>[]): Pr
   return {
     batchId: str(d?.batch_id),
     published: num(d?.published),
+    shown: typeof d?.shown === 'number' ? d.shown : num(d?.published),
     skipped: num(d?.skipped),
     rows: list.map((r) => ({ clientId: str(r.client_id), id: nul(r.id), visible: r.visible === true, skipped: nul(r.skipped) })),
   }
@@ -492,6 +502,12 @@ export async function listRereview(ws: string): Promise<RereviewRow[]> {
     state: str(r.state),
     reasons: arr(r.reasons),
   }))
+}
+
+/** 끝난(expired) 항목 다시 열기 — 공고가 다시 열렸을 때만(마감 연장 · 취소 정정) */
+export async function reopenItem(itemId: string): Promise<{ visible: boolean }> {
+  const d = await rpc<Record<string, unknown>>('growth_item_reopen', { p_item_id: itemId, p_note: '센터에서 다시 열기' })
+  return { visible: d?.visible === true }
 }
 
 export interface RemedyTask {

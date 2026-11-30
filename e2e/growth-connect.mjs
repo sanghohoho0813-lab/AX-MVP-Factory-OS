@@ -808,17 +808,21 @@ try {
   const kC2 = rot.body?.data?.api_key
   const graceMin = Number(sql(`select round(extract(epoch from expires_at - now()) / 60) from public.growth_install_secrets where secret_hash = public.growth_hash('${kC}')`))
   const oldOk = await asUser(kC, REP_C)('GET', 'items')
+  // 독립 검토 P1 — 예전 키(60분 틈)로 다시 바꾸기 · 초대 → 403 key_superseded(새 키를 빼앗지 못함)
+  const oldRot = await asUser(kC, REP_C)('POST', 'rotate-key', {})
+  const oldInv = await asUser(kC, REP_C)('POST', 'user', { action: 'invite', targetUserRef: 'mgr-cheong-009' })
   const newOk = await asUser(kC2, REP_C)('GET', 'items')
   const helloNew = await asUser(kC2, REP_C)('GET', 'hello')
   sql(`update public.growth_install_secrets set expires_at = now() - interval '1 second' where secret_hash = public.growth_hash('${kC}')`) // 60분이 지난 것처럼
   const oldGone = await asUser(kC, REP_C)('GET', 'items')
   const newStill = await asUser(kC2, REP_C)('GET', 'items')
   check(
-    'GC28 키 바꾸기 — 새 키(gxk_ · 한 번만) · 예전 키는 60분 틈(59~60분) 동안 200 · 틈 지나면 404 · 새 키는 그대로 200 · hello 에 새 키 끝나는 날(1년) · 바꾼 기록',
+    'GC28 키 바꾸기 — 새 키(gxk_ · 한 번만) · 예전 키는 60분 틈(59~60분) 동안 읽기만 200(다시 바꾸기 · 초대 403 key_superseded) · 틈 지나면 404 · 새 키는 그대로 200 · hello 에 새 키 끝나는 날(1년) · 바꾼 기록',
     /^gxk_[0-9a-f]{64}$/.test(kC2 ?? '') && kC2 !== kC && graceMin >= 59 && graceMin <= 60 && oldOk.code === 200 && newOk.code === 200 && oldGone.code === 404 && newStill.code === 200 &&
+      oldRot.code === 403 && oldRot.body.error.code === 'key_superseded' && oldInv.code === 403 && oldInv.body.error.code === 'key_superseded' &&
       Number(sql(`select round(extract(epoch from '${helloNew.body?.data?.key_expires_at}'::timestamptz - now()) / 86400)`)) >= 364 &&
       sql(`select count(*) from public.growth_audit where target_id = '${iC}' and action = 'key_rotate'`) === '1',
-    { rot: rot.code, graceMin, oldOk: oldOk.code, newOk: newOk.code, oldGone: oldGone.code, hello: helloNew.body },
+    { rot: rot.code, graceMin, oldOk: oldOk.code, oldRot: oldRot.body, oldInv: oldInv.code, newOk: newOk.code, oldGone: oldGone.code, hello: helloNew.body },
   )
   kC = kC2
   rep = asUser(kC, REP_C)
@@ -1019,6 +1023,19 @@ try {
     check('GC34 다시 볼 항목 — 취소된 공고(상담 중) 줄에 까닭 · [보완 과제] 2개 → 승인된 과제(부모 항목 아래) → 청솔 AX 에 보완 과제 2',
       /공고 취소/.test(rrText) && rem === 'remedy|approved|다음 차수 공고 미리 보기,remedy|approved|재무제표 보완 자료 준비' && JSON.stringify(axRem) === JSON.stringify(['다음 차수 공고 미리 보기', '재무제표 보완 자료 준비']),
       { rrText, rem, axRem })
+
+    // 끝난 항목 다시 열기 — 취소로 잘못 적었던 공고(PBLN_100003)를 정상으로 되돌림 → 다시 볼 항목 '끝났던 공고가 다시 열림' → [다시 열기]
+    await rpc(OWNER, 'growth_notice_set_status', { p_notice_id: nidOf('PBLN_100003'), p_status: 'normal', p_note: '취소 정정' })
+    await go(o2.page, '/growth-center?view=rereview')
+    const roRow = o2.page.getByTestId('gc-rereview-row').filter({ hasText: '닫힐 공고 안내' })
+    const roText = await roRow.innerText()
+    await roRow.click()
+    await o2.page.getByTestId('gc-rr-reopen').click()
+    await o2.page.waitForTimeout(900)
+    await shot(o2.page, 'gc-p2-5b-reopen')
+    const roState = sql(`select state from public.growth_items where id = '${n3.id}'`)
+    check('GC34b 끝난 항목 다시 열기 — 공고 취소를 정정 → 다시 볼 항목에 \'다시 열림\' 줄 → [다시 열기] → 신규 · 청솔 AX 에 다시 보임',
+      /다시 열림/.test(roText) && roState === 'new' && (await rep('GET', 'items')).body?.data?.items?.some((x) => x.id === n3.id) === true, { roText, roState })
 
     // 업체별 진행 — 청솔: 관심 · 항목 · 시기 일정 · 기록 · 고객 화면(= AX 와 같은 항목)
     await go(o2.page, '/growth-center?view=clients')

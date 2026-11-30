@@ -1475,8 +1475,7 @@ insert into public.growth_source_registry (source_id, title, url, scope, checked
   ('L16', '중기부 2026-11-24 중진공 변경공고(제2026-639호)', 'https://www.mss.go.kr/site/smba/ex/bbs/View.do?bcIdx=1072735&cbIdx=310', 'existence', '2026-11-30', '2026-12-07', '변경 공고 존재 확인. 첨부 전체 조건 미검증.'),
   ('L17', '중기부 공식 공고 목록(소상공인 정책자금 변경 제2026-616호)', 'https://www.mss.go.kr/site/smba/ex/bbs/List.do?cbIdx=310', 'existence', '2026-11-30', '2026-12-07', '변경 공고 확인. 개별 조건 미검증.'),
   ('L18', '중기부 2026-10-01 중진공 변경공고(혁신성장 공동기준 7차)', 'https://mss.go.kr/site/smba/ex/bbs/View.do?bcIdx=1071549&cbIdx=310&parentSeq=1071549', 'existence', '2026-11-30', '2026-12-07', '혁신성장 공동기준 7차 개편 반영 확인. 분야 코드 · 최신 별표 확인 필요.')
-on conflict (source_id) do update set title = excluded.title, limits = excluded.limits, updated_at = now()
-  where growth_source_registry.url = excluded.url;
+on conflict (source_id) do nothing;  -- 다시 실행해도 담당자가 적은 검증 범위 · 한계 글을 덮지 않는다(독립 검토 P3)
 
 -- 출처 검증 범위 적기(권한자만) — full 은 다시 볼 날(오늘 ~ 400일 안) 필수 · 사람 · 때 기록
 create or replace function public.growth_source_set(p_source_id text, p_scope text, p_review_due date, p_limits text default null)
@@ -1688,10 +1687,10 @@ begin
        set publication = g.publication, rule_version = v_ver, source_ids = p_source_ids, review_due = p_review_due,
            legal_from = p_legal_from, legal_to = p_legal_to, eligibility_required = coalesce(p_eligibility_required, true),
            expert_verified_by = auth.uid(), expert_verified_at = now(), expert_verified_version = v_ver,
-           -- 판이 바뀌면 켜짐을 내린다(새 판은 다시 켜야 한다)
-           status = case when s.status = 'ACTIVE' and s.rule_version is distinct from v_ver then 'REVIEW_REQUIRED' else s.status end,
-           verified_at = case when s.status = 'ACTIVE' and s.rule_version is distinct from v_ver then null else s.verified_at end,
-           verified_by = case when s.status = 'ACTIVE' and s.rule_version is distinct from v_ver then null else s.verified_by end,
+           -- 다시 검증하면 켜짐을 내린다(판 · 법령일 · 자격 조건이 바뀔 수 있다 — 검증과 켜기는 따로 · 다시 켜야 한다 · 독립 검토 P3)
+           status = case when s.status = 'ACTIVE' then 'REVIEW_REQUIRED' else s.status end,
+           verified_at = case when s.status = 'ACTIVE' then null else s.verified_at end,
+           verified_by = case when s.status = 'ACTIVE' then null else s.verified_by end,
            note = public.portal_growth_text(p_note, 500, true), updated_at = now()
      where service_id = p_service_id;
   end if;
@@ -2378,6 +2377,8 @@ revoke all on function public.growth_mark_seen(uuid, text, text, uuid, uuid[]) f
 -- ---------------------------------------------------------------------
 alter table public.growth_installations add column if not exists user_auth_required boolean not null default true;
 alter table public.growth_installations add column if not exists key_rotated_at timestamptz;
+-- 키를 바꾼 뒤 60분 틈 동안 예전 키는 읽기만(키 바꾸기 · 사용자 초대 · 남 거두기 불가 — 독립 검토 P1)
+alter table public.growth_install_secrets add column if not exists superseded_at timestamptz;
 
 create table if not exists public.growth_install_users (
   id               uuid primary key default gen_random_uuid(),
@@ -2418,11 +2419,12 @@ begin
   select * into v from public.growth_installations where id = s.installation_id;
   if v.status <> 'active' then raise exception 'not found' using errcode = 'P0002'; end if;
   if p_scope is not null and not (p_scope = any (v.consent_scopes)) then raise exception 'not allowed' using errcode = '42501'; end if;
+  -- 잠금 차례: 설치 → 읽기 셈 줄(키 바꾸기 · 사용자 관리가 설치를 먼저 잡으므로 여기서도 설치를 먼저)
+  update public.growth_installations set last_seen_at = now() where id = v.id and (last_seen_at is null or last_seen_at < now() - interval '1 minute');
   insert into public.growth_connect_reads (installation_id, day, op) values (v.id, public.growth_today(), coalesce(p_scope, 'hello'))
   on conflict (installation_id, day, op) do update set count = growth_connect_reads.count + 1, last_at = now()
   returning count into v_n;
   if v_n > 3000 then raise exception 'limit' using errcode = '53400'; end if;
-  update public.growth_installations set last_seen_at = now() where id = v.id and (last_seen_at is null or last_seen_at < now() - interval '1 minute');
   return v;
 end;
 $$;
@@ -2453,6 +2455,32 @@ end;
 $$;
 revoke all on function public.growth_connect_user(text, text, text, boolean) from public, anon, authenticated;
 
+-- 이 키의 설치 줄을 먼저 잡는다(키 바꾸기 · 사용자 관리 — 다시 연결 · 멈춤과 같은 차례: 설치 → 키 → 사용자 · 독립 검토 P2)
+create or replace function public.growth_connect_lock(p_key text)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare v_iid uuid;
+begin
+  if p_key is null or char_length(p_key) < 40 or char_length(p_key) > 120 then return; end if;
+  select installation_id into v_iid from public.growth_install_secrets where secret_hash = public.growth_hash(p_key) and kind = 'api';
+  if found then perform 1 from public.growth_installations where id = v_iid for update; end if;
+end;
+$$;
+revoke all on function public.growth_connect_lock(text) from public, anon, authenticated;
+
+-- 이 키가 바뀐 예전 키(60분 틈)인가
+create or replace function public.growth_key_superseded(p_key text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$ select coalesce((select s.superseded_at is not null from public.growth_install_secrets s where s.secret_hash = public.growth_hash(p_key) and s.kind = 'api'), false) $$;
+revoke all on function public.growth_key_superseded(text) from public, anon, authenticated;
+
 -- 일회성 연결 토큰(0037 인자 그대로) — 잠금 순서: 설치 먼저
 create or replace function public.growth_install_issue_link(p_installation_id uuid, p_minutes int default 30)
 returns jsonb
@@ -2466,7 +2494,7 @@ begin
   if not found then raise exception 'not found' using errcode = 'P0002'; end if;
   if not public.growth_can_manage(v.workspace_id) then raise exception 'not allowed' using errcode = '42501'; end if;
   if v.status = 'revoked' then raise exception '해제된 연결입니다 — 새로 등록해 주세요.' using errcode = '22023'; end if;
-  if v.status = 'paused' then raise exception '멈춘 연결입니다 — 다시 켠 뒤 만들어 주세요.' using errcode = '22023'; end if;
+  -- 멈춘 설치에도 만들 수 있다(키가 샌 것 같아 멈춘 뒤 '다시 켜기' 없이 새로 잇게 — 예전 키는 살아나지 않고, 교환하면 새 키만 · 독립 검토 P2)
   if coalesce(p_minutes, 30) not between 5 and 1440 then raise exception '연결 토큰은 5분~24시간입니다.' using errcode = '22023'; end if;
   update public.growth_install_secrets set revoked_at = now() where installation_id = v.id and kind = 'link' and revoked_at is null and used_at is null;
   v_token := public.growth_new_secret('gxl_');
@@ -2532,7 +2560,8 @@ begin
   select * into v from public.growth_installations where id = v_iid for update;
   select * into s from public.growth_install_secrets where id = v_sid for update;
   if s.revoked_at is not null or s.used_at is not null or s.expires_at < now() then raise exception 'not found' using errcode = 'P0002'; end if;
-  if v.status not in ('pending', 'active') then raise exception 'not found' using errcode = 'P0002'; end if;
+  -- 멈춘 설치는 멈춘 뒤 담당자가 새로 만든 토큰으로만(멈출 때 안 쓴 토큰을 모두 거둔다)
+  if v.status not in ('pending', 'active', 'paused') then raise exception 'not found' using errcode = 'P0002'; end if;
   if p_consent_scopes is null or cardinality(p_consent_scopes) = 0 or not (p_consent_scopes <@ v.scopes) then
     raise exception '동의 범위는 설치 범위 안이어야 합니다.' using errcode = '22023';
   end if;
@@ -2846,9 +2875,15 @@ as $$
 declare x record; t public.growth_install_users; v_n int;
 begin
   if p_action is null or p_action not in ('list', 'invite', 'consent', 'revoke') then raise exception '요청이 틀렸습니다.' using errcode = '22023'; end if;
+  -- 설치를 먼저 잡고(다시 연결 · 멈춤과 같은 차례) 그 안에서 키 · 사용자를 본다 — 다시 연결과 엇갈려 거둔 사람이 살아나지 않게
+  perform public.growth_connect_lock(p_key);
   -- 동의 · 철회는 아직 동의 전(pending) · 예전 판 사용자도 할 수 있어야 한다(목록 · 초대는 지금 판 동의가 있어야)
   select * into x from public.growth_connect_user(p_key, null, p_user_ref, p_action in ('list', 'invite'));
   if (x.usr).id is null then raise exception 'user_required' using errcode = '42501'; end if;
+  -- 바뀐 예전 키(60분 틈)로는 사람을 늘리거나 남을 거두지 못한다(읽기 · 자기 동의 · 자기 철회만)
+  if public.growth_key_superseded(p_key) and (p_action = 'invite' or (p_action = 'revoke' and p_target_ref is not null and p_target_ref <> (x.usr).user_ref)) then
+    raise exception 'key_superseded' using errcode = '42501';
+  end if;
   if p_action = 'consent' then
     if p_consent_version is distinct from public.growth_consent_version() then raise exception 'consent_version' using errcode = '22023'; end if;
     if p_scopes is null or cardinality(p_scopes) = 0 or not (p_scopes <@ (x.inst).consent_scopes) then
@@ -2877,6 +2912,9 @@ begin
   if p_action = 'invite' then
     select count(*) into v_n from public.growth_install_users where installation_id = (x.inst).id and status <> 'revoked';
     if v_n >= 20 then raise exception 'limit' using errcode = '53400'; end if;
+    if exists (select 1 from public.growth_install_users where installation_id = (x.inst).id and user_ref = p_target_ref and revoked_by = 'staff') then
+      raise exception '미래AI랩 담당자가 거둔 사람은 다시 초대할 수 없어요 — 담당자에게 문의해 주세요.' using errcode = '22023';
+    end if;
     insert into public.growth_install_users (installation_id, user_ref, role, status, invited_by)
     values ((x.inst).id, p_target_ref, 'growth_manager', 'pending', (x.usr).id)
     on conflict (installation_id, user_ref) do update
@@ -2911,15 +2949,18 @@ set search_path = public
 as $$
 declare x record; v public.growth_installations; s public.growth_install_secrets; v_key text; v_grace timestamptz;
 begin
+  perform public.growth_connect_lock(p_key);
   select * into x from public.growth_connect_user(p_key, null, p_user_ref);
   if (x.usr).id is null or (x.usr).role <> 'representative' then raise exception 'user_not_allowed' using errcode = '42501'; end if;
   select * into v from public.growth_installations where id = (x.inst).id for update;
   if v.status <> 'active' then raise exception 'not found' using errcode = 'P0002'; end if;
   select * into s from public.growth_install_secrets where secret_hash = public.growth_hash(p_key) and kind = 'api' for update;
   if s.revoked_at is not null or s.expires_at < now() then raise exception 'not found' using errcode = 'P0002'; end if;
+  -- 이미 바뀐 예전 키로는 다시 바꾸지 못한다(새 키를 빼앗지 못하게 · 같은 요청을 두 번 보내도 첫 새 키가 그대로 — 독립 검토 P1)
+  if s.superseded_at is not null then raise exception 'key_superseded' using errcode = '42501'; end if;
   update public.growth_install_secrets set revoked_at = now() where installation_id = v.id and kind = 'api' and revoked_at is null and id <> s.id;
   v_grace := least(s.expires_at, now() + interval '60 minutes');
-  update public.growth_install_secrets set expires_at = v_grace where id = s.id;
+  update public.growth_install_secrets set expires_at = v_grace, superseded_at = now() where id = s.id;
   v_key := public.growth_new_secret('gxk_');
   insert into public.growth_install_secrets (installation_id, kind, secret_hash, prefix, expires_at)
   values (v.id, 'api', public.growth_hash(v_key), left(v_key, 8), now() + interval '365 days');
@@ -2984,8 +3025,11 @@ begin
   if not public.growth_can_manage(l.workspace_id) then raise exception 'not allowed' using errcode = '42501'; end if;
   if p_on and (p_role is null or p_role not in ('representative', 'growth_manager')) then raise exception '역할이 틀렸습니다.' using errcode = '22023'; end if;
   if p_on then
+    -- 거뒀다가 다시 열거나 역할이 바뀌면 동의부터 다시(예전 동의를 그대로 쓰지 않는다 · 독립 검토 P3)
     insert into public.growth_portal_access (portal_client_link_id, role, granted_by) values (l.id, p_role, auth.uid())
-    on conflict (portal_client_link_id) do update set role = excluded.role, granted_by = excluded.granted_by, granted_at = now(), revoked_at = null, updated_at = now();
+    on conflict (portal_client_link_id) do update set role = excluded.role, granted_by = excluded.granted_by, granted_at = now(), revoked_at = null, updated_at = now(),
+      consent_version = case when growth_portal_access.revoked_at is not null or growth_portal_access.role <> excluded.role then null else growth_portal_access.consent_version end,
+      consented_at = case when growth_portal_access.revoked_at is not null or growth_portal_access.role <> excluded.role then null else growth_portal_access.consented_at end;
   else
     update public.growth_portal_access set revoked_at = now(), updated_at = now() where portal_client_link_id = l.id and revoked_at is null;
   end if;
@@ -3029,6 +3073,23 @@ end;
 $$;
 revoke all on function public.portal_growth_consent(uuid, text) from public, anon;
 grant execute on function public.portal_growth_consent(uuid, text) to authenticated;
+
+-- 홈페이지 계정이 스스로 동의 거두기(AX 의 자기 철회와 같게) — 다시 동의하면 다시 보임
+create or replace function public.portal_growth_consent_revoke(p_link_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare x record;
+begin
+  select * into x from public.growth_portal_link(p_link_id, false);
+  update public.growth_portal_access set consent_version = null, consented_at = null, updated_at = now() where portal_client_link_id = (x.link).id;
+  return jsonb_build_object('consent_version', null);
+end;
+$$;
+revoke all on function public.portal_growth_consent_revoke(uuid) from public, anon;
+grant execute on function public.portal_growth_consent_revoke(uuid) to authenticated;
 
 -- 항목 — 동의 전이면 항목 0 + '동의 필요'(화면이 동의 안내를 띄운다)
 create or replace function public.portal_growth_items(p_link_id uuid, p_include_hidden boolean default false)
@@ -3148,6 +3209,75 @@ $$;
 revoke all on function public.growth_preview_items(uuid, text) from public, anon;
 grant execute on function public.growth_preview_items(uuid, text) to authenticated;
 
+-- 끝난(expired) 항목 다시 열기 — 마감 연장 · 잘못 적은 취소를 되돌린 공고. 공고가 지금 열려 있을 때만 · 고객이 숨긴 것은 아님(끝난 것만)
+create or replace function public.growth_item_reopen_core(p_item public.growth_items, p_note text)
+returns public.growth_items
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare n public.grant_notices; v_out public.growth_items;
+begin
+  if p_item.state <> 'expired' then return p_item; end if;
+  if p_item.notice_id is not null then
+    select * into n from public.grant_notices where id = p_item.notice_id;
+    if n.withdrawn or n.notice_status = 'cancelled' or (n.apply_end is not null and n.apply_end < public.growth_today()) then
+      raise exception '공고가 아직 닫혀 있어요 — 마감 연장 · 취소 정정이 들어온 뒤 다시 열어 주세요.' using errcode = '22023';
+    end if;
+  end if;
+  update public.growth_items set state = 'new', snooze_until = null, state_changed_at = now(), state_actor_kind = 'staff', updated_at = now(),
+         notice_version = case when p_item.notice_id is not null then n.version else notice_version end
+   where id = p_item.id returning * into v_out;
+  insert into public.growth_item_events (item_id, workspace_id, actor_kind, actor, from_state, to_state, note)
+  values (p_item.id, p_item.workspace_id, 'staff', auth.uid(), 'expired', 'new', left(coalesce(nullif(p_note, ''), '다시 열기'), 300));
+  return v_out;
+end;
+$$;
+revoke all on function public.growth_item_reopen_core(public.growth_items, text) from public, anon, authenticated;
+
+create or replace function public.growth_item_reopen(p_item_id uuid, p_note text default '')
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare v public.growth_items;
+begin
+  select * into v from public.growth_items where id = p_item_id for update;
+  if not found then raise exception 'not found' using errcode = 'P0002'; end if;
+  if not public.growth_can_manage(v.workspace_id) then raise exception 'not allowed' using errcode = '42501'; end if;
+  if v.state <> 'expired' then raise exception '끝난 항목만 다시 열 수 있어요.' using errcode = '22023'; end if;
+  v := public.growth_item_reopen_core(v, p_note);
+  perform public.growth_log('staff', 'item_reopen', 'item', v.id::text, v.workspace_id, jsonb_build_object('service', v.service_id));
+  return jsonb_build_object('id', v.id, 'state', v.state, 'visible', public.growth_item_visible(v));
+end;
+$$;
+revoke all on function public.growth_item_reopen(uuid, text) from public, anon;
+grant execute on function public.growth_item_reopen(uuid, text) to authenticated;
+
+-- 승인 대기(센터) — 아직 고객에게 안 보이는 후보 전부(공개 여부는 DB 한 곳 growth_item_visible 로 · 화면 기준을 따로 두지 않는다 — 독립 검토 P2)
+create or replace function public.growth_pending_items(p_workspace_id uuid)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+begin
+  if not public.growth_can_manage(p_workspace_id) then raise exception 'not allowed' using errcode = '42501'; end if;
+  return coalesce((select jsonb_agg(jsonb_build_object('id', t.id, 'operations_client_id', t.operations_client_id, 'service_id', t.service_id, 'scope_key', t.scope_key,
+                                                       'publication', t.publication, 'review_status', t.review_status, 'title', t.title, 'public_reason', t.public_reason,
+                                                       'deadline', t.deadline, 'link_url', t.link_url, 'internal_note', t.internal_note, 'state', t.state,
+                                                       'created_at', t.created_at, 'eligibility', t.eligibility) order by t.created_at desc)
+                     from (select i.* from public.growth_items i
+                            where i.workspace_id = p_workspace_id and i.review_status = 'candidate' and i.scope_key <> '*'
+                              and i.state not in ('hidden', 'expired', 'done', 'not_applicable') and not public.growth_item_visible(i)
+                            order by i.created_at desc limit 200) t), '[]'::jsonb);
+end;
+$$;
+revoke all on function public.growth_pending_items(uuid) from public, anon;
+grant execute on function public.growth_pending_items(uuid) to authenticated;
+
 -- 일괄 발행 — 미리보기에서 고른 줄(업체마다 고객 글)을 한 번에 넣고 승인(하나라도 오류면 전부 되돌림 · 숨김/닫힌 공고는 건너뜀)
 create or replace function public.growth_items_publish_batch(p_rows jsonb)
 returns jsonb
@@ -3156,12 +3286,14 @@ security definer
 set search_path = public
 as $$
 declare
-  r jsonb; v_put jsonb; v_rev jsonb; v_out jsonb := '[]'::jsonb; v_batch uuid := gen_random_uuid(); v_ws uuid; v_ok int := 0; v_skip int := 0;
+  r jsonb; v_put jsonb; v_rev jsonb; v_out jsonb := '[]'::jsonb; v_batch uuid := gen_random_uuid(); v_ws uuid; v_ok int := 0; v_skip int := 0; v_shown int := 0;
+  x public.growth_items;
 begin
   if p_rows is null or jsonb_typeof(p_rows) <> 'array' or jsonb_array_length(p_rows) not between 1 and 100 then
     raise exception '한 번에 1~100줄입니다.' using errcode = '22023';
   end if;
-  for r in select * from jsonb_array_elements(p_rows) loop
+  -- 업체 차례로(작업공간 · 업체 번호 순) — 업체 순서가 다른 일괄 발행 둘이 동시에 돌아도 서로 막히지 않게(독립 검토 P3)
+  for r in select e.value from jsonb_array_elements(p_rows) e order by e.value ->> 'workspace_id', e.value ->> 'client_id', e.value ->> 'service_id', e.value ->> 'scope_key' loop
     v_ws := (r ->> 'workspace_id')::uuid;
     v_put := public.growth_item_put(r || jsonb_build_object('origin', 'manual', 'batch', v_batch::text));
     if v_put ->> 'id' is null then
@@ -3169,13 +3301,18 @@ begin
       v_out := v_out || jsonb_build_array(jsonb_build_object('client_id', r ->> 'client_id', 'skipped', v_put ->> 'suppressed'));
       continue;
     end if;
+    -- 같은 열쇠의 끝난 항목(마감 연장 · 취소 정정 뒤)은 다시 연다 — 공고가 아직 닫혀 있으면 오류(전부 되돌림)
+    select * into x from public.growth_items where id = (v_put ->> 'id')::uuid for update;
+    if x.state = 'expired' then x := public.growth_item_reopen_core(x, '일괄 발행으로 다시 열기'); end if;
     v_rev := public.growth_item_review((v_put ->> 'id')::uuid, 'approve', r ->> 'title', r ->> 'reason');
     v_ok := v_ok + 1;
+    if (v_rev ->> 'visible')::boolean and x.state <> 'hidden' then v_shown := v_shown + 1; end if;
     v_out := v_out || jsonb_build_array(jsonb_build_object('client_id', r ->> 'client_id', 'id', v_put ->> 'id', 'created', (v_put ->> 'created')::boolean,
-                                                           'visible', (v_rev ->> 'visible')::boolean));
+                                                           'visible', (v_rev ->> 'visible')::boolean and x.state <> 'hidden', 'state', x.state));
   end loop;
-  perform public.growth_log('staff', 'batch_publish', 'batch', v_batch::text, v_ws, jsonb_build_object('published', v_ok, 'skipped', v_skip));
-  return jsonb_build_object('batch_id', v_batch, 'published', v_ok, 'skipped', v_skip, 'rows', v_out);
+  perform public.growth_log('staff', 'batch_publish', 'batch', v_batch::text, v_ws, jsonb_build_object('published', v_ok, 'skipped', v_skip, 'shown', v_shown));
+  -- published = 승인한 줄 · shown = 지금 고객 화면에 보이는 줄(고객이 숨긴 같은 항목 · 규칙 · 공고 탓에 안 보이는 줄은 빠짐)
+  return jsonb_build_object('batch_id', v_batch, 'published', v_ok, 'skipped', v_skip, 'shown', v_shown, 'rows', v_out);
 end;
 $$;
 revoke all on function public.growth_items_publish_batch(jsonb) from public, anon;
@@ -3226,8 +3363,11 @@ begin
   return coalesce((
     select jsonb_agg(jsonb_build_object('id', t.id, 'client_id', t.operations_client_id, 'service_id', t.service_id, 'title', t.title,
                                         'review_status', t.review_status, 'state', t.state, 'reasons', t.reasons) order by t.updated_at desc)
-      from (
-        select i.*, array_remove(array[
+      from (select * from (
+        select i.*, case when i.state = 'expired' then
+                 -- 끝난 항목은 공고가 다시 열린 것만(마감 연장 · 취소 정정) — [다시 열기]
+                 array_remove(array[case when n.id is not null and not n.withdrawn and n.notice_status <> 'cancelled' and (n.apply_end is null or n.apply_end >= public.growth_today()) then 'notice_reopened' end], null)
+               else array_remove(array[
                  case when n.id is not null and n.version <> coalesce(i.notice_version, n.version) then 'notice_changed' end,
                  case when n.id is not null and (n.withdrawn or n.notice_status = 'cancelled') then 'notice_cancelled' end,
                  case when n.id is not null and n.apply_end < public.growth_today() then 'notice_closed' end,
@@ -3235,13 +3375,14 @@ begin
                  case when s.legal_to is not null and s.legal_to < public.growth_today() then 'rule_legal_ended' end,
                  case when s.review_due is not null and s.review_due < public.growth_today() then 'rule_review_overdue' end,
                  case when i.review_status = 'approved' and i.approved_rule_version is not null and s.rule_version is not null and s.rule_version <> i.approved_rule_version then 'rule_version_changed' end
-               ], null) as reasons
+               ], null) end as reasons
           from public.growth_items i
           left join public.grant_notices n on n.id = i.notice_id
           left join public.growth_rule_status s on s.service_id = i.service_id
-         where i.workspace_id = p_workspace_id and i.scope_key <> '*' and i.review_status <> 'rejected' and i.state not in ('expired', 'hidden', 'done')
-      ) t where cardinality(t.reasons) > 0
-     limit 200), '[]'::jsonb);
+         where i.workspace_id = p_workspace_id and i.scope_key <> '*' and i.review_status <> 'rejected' and i.state not in ('hidden', 'done')
+      ) r where cardinality(r.reasons) > 0
+      -- 200 줄은 모으기 전에 자른다(독립 검토 P3)
+      order by r.updated_at desc limit 200) t), '[]'::jsonb);
 end;
 $$;
 revoke all on function public.growth_items_rereview(uuid) from public, anon;
@@ -3536,6 +3677,8 @@ with fn(name) as (
   ('0038', '중앙 성장관리 2단계(규칙 관문 · AX 사용자 인증 · 서비스 숨김 · 금액 · 일괄 발행 — D-704)', exists (select 1 from fn where name = 'growth_items_for')),
   ('0038', '중앙 성장관리 2단계(규칙 관문 · AX 사용자 인증 · 서비스 숨김 · 금액 · 일괄 발행 — D-704)', exists (select 1 from fn where name = 'growth_mark_seen')),
   ('0038', '중앙 성장관리 2단계(규칙 관문 · AX 사용자 인증 · 서비스 숨김 · 금액 · 일괄 발행 — D-704)', exists (select 1 from fn where name = 'growth_connect_user')),
+  ('0038', '중앙 성장관리 2단계(규칙 관문 · AX 사용자 인증 · 서비스 숨김 · 금액 · 일괄 발행 — D-704)', exists (select 1 from fn where name = 'growth_connect_lock')),
+  ('0038', '중앙 성장관리 2단계(규칙 관문 · AX 사용자 인증 · 서비스 숨김 · 금액 · 일괄 발행 — D-704)', exists (select 1 from fn where name = 'growth_key_superseded')),
   ('0038', '중앙 성장관리 2단계(규칙 관문 · AX 사용자 인증 · 서비스 숨김 · 금액 · 일괄 발행 — D-704)', exists (select 1 from fn where name = 'growth_connect_exchange_core')),
   ('0038', '중앙 성장관리 2단계(규칙 관문 · AX 사용자 인증 · 서비스 숨김 · 금액 · 일괄 발행 — D-704)', exists (select 1 from fn where name = 'growth_connect_exchange_v2')),
   ('0038', '중앙 성장관리 2단계(규칙 관문 · AX 사용자 인증 · 서비스 숨김 · 금액 · 일괄 발행 — D-704)', exists (select 1 from fn where name = 'growth_connect_hello_v2')),
@@ -3554,12 +3697,16 @@ with fn(name) as (
   ('0038', '중앙 성장관리 2단계(규칙 관문 · AX 사용자 인증 · 서비스 숨김 · 금액 · 일괄 발행 — D-704)', exists (select 1 from fn where name = 'growth_portal_grant')),
   ('0038', '중앙 성장관리 2단계(규칙 관문 · AX 사용자 인증 · 서비스 숨김 · 금액 · 일괄 발행 — D-704)', exists (select 1 from fn where name = 'growth_portal_link')),
   ('0038', '중앙 성장관리 2단계(규칙 관문 · AX 사용자 인증 · 서비스 숨김 · 금액 · 일괄 발행 — D-704)', exists (select 1 from fn where name = 'portal_growth_consent')),
+  ('0038', '중앙 성장관리 2단계(규칙 관문 · AX 사용자 인증 · 서비스 숨김 · 금액 · 일괄 발행 — D-704)', exists (select 1 from fn where name = 'portal_growth_consent_revoke')),
   ('0038', '중앙 성장관리 2단계(규칙 관문 · AX 사용자 인증 · 서비스 숨김 · 금액 · 일괄 발행 — D-704)', exists (select 1 from fn where name = 'portal_growth_items')),
   ('0038', '중앙 성장관리 2단계(규칙 관문 · AX 사용자 인증 · 서비스 숨김 · 금액 · 일괄 발행 — D-704)', exists (select 1 from fn where name = 'portal_growth_item_state')),
   ('0038', '중앙 성장관리 2단계(규칙 관문 · AX 사용자 인증 · 서비스 숨김 · 금액 · 일괄 발행 — D-704)', exists (select 1 from fn where name = 'portal_growth_service_pref')),
   ('0038', '중앙 성장관리 2단계(규칙 관문 · AX 사용자 인증 · 서비스 숨김 · 금액 · 일괄 발행 — D-704)', exists (select 1 from fn where name = 'portal_growth_seen')),
   ('0038', '중앙 성장관리 2단계(규칙 관문 · AX 사용자 인증 · 서비스 숨김 · 금액 · 일괄 발행 — D-704)', exists (select 1 from fn where name = 'portal_growth_consult')),
   ('0038', '중앙 성장관리 2단계(규칙 관문 · AX 사용자 인증 · 서비스 숨김 · 금액 · 일괄 발행 — D-704)', exists (select 1 from fn where name = 'portal_growth_consults')),
+  ('0038', '중앙 성장관리 2단계(규칙 관문 · AX 사용자 인증 · 서비스 숨김 · 금액 · 일괄 발행 — D-704)', exists (select 1 from fn where name = 'growth_item_reopen_core')),
+  ('0038', '중앙 성장관리 2단계(규칙 관문 · AX 사용자 인증 · 서비스 숨김 · 금액 · 일괄 발행 — D-704)', exists (select 1 from fn where name = 'growth_item_reopen')),
+  ('0038', '중앙 성장관리 2단계(규칙 관문 · AX 사용자 인증 · 서비스 숨김 · 금액 · 일괄 발행 — D-704)', exists (select 1 from fn where name = 'growth_pending_items')),
   ('0038', '중앙 성장관리 2단계(규칙 관문 · AX 사용자 인증 · 서비스 숨김 · 금액 · 일괄 발행 — D-704)', exists (select 1 from fn where name = 'growth_items_publish_batch')),
   ('0038', '중앙 성장관리 2단계(규칙 관문 · AX 사용자 인증 · 서비스 숨김 · 금액 · 일괄 발행 — D-704)', exists (select 1 from fn where name = 'growth_item_add_remedies')),
   ('0038', '중앙 성장관리 2단계(규칙 관문 · AX 사용자 인증 · 서비스 숨김 · 금액 · 일괄 발행 — D-704)', exists (select 1 from fn where name = 'growth_items_rereview')),

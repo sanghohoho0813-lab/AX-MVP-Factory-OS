@@ -1,5 +1,5 @@
 -- 0038 되돌리기 — 중앙 성장관리 2단계(AX 사용자 인증 길 · 홈페이지 계정 길 · 센터 새 기능 · 수집 정리)를 멈춘다. 대표가 되돌리라고 할 때만.
--- 하는 일: 0038 이 새로 만든 함수의 실행 권한(anon · authenticated)과 새 표 6개의 읽기 권한을 거둔다.
+-- 하는 일: 0038 이 새로 만든 함수의 실행 권한(anon · authenticated)과 새 표 7개의 읽기 권한을 거둔다.
 --   → 고객사 AX · 홈페이지는 성장 항목을 받지 못한다(예전 0037 연결 함수도 사용자 확인을 거치므로 'user_required').
 --   → 센터의 0037 기능(공고 수집 상태 · 승인 대기 · 연결 목록)은 그대로 — 관문은 0038 의 엄한 판 그대로(더 열리지 않는다).
 -- 남기는 것: 표 · 열 · 기록(등록부 · 사용자 · 열람 · 서비스 숨김 · 금액 · 공고 상태) · 함수 본문 — 아무것도 지우지 않는다.
@@ -15,7 +15,8 @@ begin
                               'growth_connect_rotate_key', 'growth_connect_exchange_v2', 'growth_install_user_revoke', 'growth_portal_grant',
                               'portal_growth_consent', 'portal_growth_items', 'portal_growth_item_state', 'portal_growth_service_pref', 'portal_growth_seen',
                               'portal_growth_consult', 'portal_growth_consults', 'growth_items_publish_batch', 'growth_item_add_remedies', 'growth_items_rereview',
-                              'growth_client_timeline', 'growth_items_sweep', 'growth_collect_sweep') loop
+                              'growth_client_timeline', 'growth_items_sweep', 'growth_collect_sweep',
+                              'growth_item_reopen', 'growth_pending_items', 'portal_growth_consent_revoke') loop
     execute format('revoke execute on function %s from anon, authenticated', r.f);
   end loop;
 end $$;

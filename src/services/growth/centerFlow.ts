@@ -126,6 +126,7 @@ export const REREVIEW_REASON_LABEL: Record<string, string> = {
   rule_legal_ended: '법령 적용 끝',
   rule_review_overdue: '규칙 다시 볼 날 지남',
   rule_version_changed: '규칙 판이 승인 때와 다름',
+  notice_reopened: '끝났던 공고가 다시 열림(마감 연장 · 취소 정정)',
 }
 
 export const ELIGIBILITY_LABEL: Record<GrowthCandidate['eligibility'], string> = {

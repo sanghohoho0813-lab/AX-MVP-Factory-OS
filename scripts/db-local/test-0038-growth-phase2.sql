@@ -564,3 +564,100 @@ select qa.eq('H10 끊긴 수집(11분 running) → 다음 시작이 오류로 �
 reset role;
 select qa.eq('H11 끊긴 줄은 stale_running 오류로 남음(지운 것 0)', (select status || ':' || error_code from public.grant_collect_runs where idempotency_key = 'cron:2026-12-02:09'), 'error:stale_running');
 update public.grant_collect_runs set status = 'error', finished_at = now() where status = 'running';
+
+-- ---------- I. 독립 검토(2단계) 고친 것 — 키 바꾸기 · 멈춘 설치 다시 연결 · 담당자가 거둔 사람 · 끝난 항목 다시 열기 · 승인 대기 · 홈페이지 동의 · 다시 검증 · 일괄 발행 수 ----------
+select set_config('request.jwt.claim.sub', '19000000-0000-0000-0000-0000000000a1', false);
+set role authenticated;
+insert into qa.g38 select 'instR', (public.growth_install_create(v, 'g38-c', 'C사 AX', 'ax-38-c', 'LIVE', '{growth_items,consultations}'))->>'id' from qa.ids where k = 'O';
+insert into qa.g38 select 'linkR', (public.growth_install_issue_link((select v from qa.g38 where k = 'instR')::uuid, 30))->>'link_token';
+reset role;
+set role anon;
+insert into qa.g38 select 'keyR', (public.growth_connect_exchange_v2((select v from qa.g38 where k = 'linkR'), '박대표', '{growth_items,consultations}', 'rep-c-0001', 'gc-2026-11-30'))->>'api_key';
+insert into qa.g38 select 'keyR2', (public.growth_connect_rotate_key((select v from qa.g38 where k = 'keyR'), 'rep-c-0001'))->>'api_key';
+-- P1: 바뀐 예전 키(60분 틈)는 읽기만 — 다시 바꾸기(새 키 빼앗기) · 초대 · 남 거두기 막힘
+select qa.ok('I1 바뀐 예전 키 — 60분 틈 동안 읽기는 됨', $q$select public.growth_connect_items_v2((select v from qa.g38 where k = 'keyR'), 'rep-c-0001')$q$);
+select qa.err('I2 바뀐 예전 키로 다시 바꾸기 → key_superseded(새 키를 빼앗지 못함)', $q$select public.growth_connect_rotate_key((select v from qa.g38 where k = 'keyR'), 'rep-c-0001')$q$, 'key_superseded');
+select qa.err('I3 바뀐 예전 키로 담당자 초대 → key_superseded', $q$select public.growth_connect_users((select v from qa.g38 where k = 'keyR'), 'rep-c-0001', 'invite', 'mgr-c-0001')$q$, 'key_superseded');
+select qa.ok('I4 새 키는 그대로 됨(예전 키의 시도 뒤에도)', $q$select public.growth_connect_items_v2((select v from qa.g38 where k = 'keyR2'), 'rep-c-0001')$q$);
+insert into qa.g38 select 'keyR3', (public.growth_connect_rotate_key((select v from qa.g38 where k = 'keyR2'), 'rep-c-0001'))->>'api_key';
+select qa.err('I5 새 키로 다시 바꾸면 그보다 앞선 예전 키는 바로 꺼짐', $q$select public.growth_connect_items_v2((select v from qa.g38 where k = 'keyR'), 'rep-c-0001')$q$, 'not found');
+select qa.ok('I6 대표 초대(새 키) → 담당자 동의', $q$select public.growth_connect_users((select v from qa.g38 where k = 'keyR3'), 'rep-c-0001', 'invite', 'mgr-c-0001'), public.growth_connect_users((select v from qa.g38 where k = 'keyR3'), 'mgr-c-0001', 'consent', null, 'gc-2026-11-30', '{growth_items}')$q$);
+reset role;
+-- P3: 미래AI랩 담당자가 거둔 사람은 고객사 대표가 다시 살리지 못함
+select set_config('request.jwt.claim.sub', '19000000-0000-0000-0000-0000000000a1', false);
+set role authenticated;
+select qa.ok('I7 센터가 C사 담당자 거둠', $q$select public.growth_install_user_revoke((select id from public.growth_install_users where user_ref = 'mgr-c-0001'), '시험')$q$);
+reset role;
+set role anon;
+select qa.err('I8 센터가 거둔 사람을 대표가 다시 초대 → 막힘', $q$select public.growth_connect_users((select v from qa.g38 where k = 'keyR3'), 'rep-c-0001', 'invite', 'mgr-c-0001')$q$, '다시 초대할 수 없어요');
+reset role;
+-- P2: 멈춘 설치 — '다시 켜기' 없이 새 연결 토큰 → 교환하면 켜짐 · 예전 키는 살아나지 않음
+select set_config('request.jwt.claim.sub', '19000000-0000-0000-0000-0000000000a1', false);
+set role authenticated;
+select qa.ok('I9 C사 설치 멈춤', $q$select public.growth_install_set_status((select v from qa.g38 where k = 'instR')::uuid, 'paused')$q$);
+insert into qa.g38 select 'linkR2', (public.growth_install_issue_link((select v from qa.g38 where k = 'instR')::uuid, 30))->>'link_token';
+reset role;
+set role anon;
+select qa.err('I10 멈춘 동안 예전 키 막힘', $q$select public.growth_connect_items_v2((select v from qa.g38 where k = 'keyR3'), 'rep-c-0001')$q$, 'not found');
+insert into qa.g38 select 'keyR4', (public.growth_connect_exchange_v2((select v from qa.g38 where k = 'linkR2'), '박대표', '{growth_items}', 'rep-c-0001', 'gc-2026-11-30'))->>'api_key';
+select qa.ok('I11 멈춘 뒤 만든 토큰으로 다시 연결 → 새 키 됨', $q$select public.growth_connect_items_v2((select v from qa.g38 where k = 'keyR4'), 'rep-c-0001')$q$);
+reset role;
+select qa.eq('I12 다시 연결 → 설치 켜짐 · 예전 키(R3) 거둠 · 살아 있는 키 1',
+  (select status from public.growth_installations where id = (select v from qa.g38 where k = 'instR')::uuid) || ' ' ||
+  (select (revoked_at is not null)::text from public.growth_install_secrets where secret_hash = public.growth_hash((select v from qa.g38 where k = 'keyR3'))) || ' ' ||
+  (select count(*)::text from public.growth_install_secrets where installation_id = (select v from qa.g38 where k = 'instR')::uuid and kind = 'api' and revoked_at is null and expires_at > now()), 'active true 1');
+select qa.eq('I13 잠금 도우미 · 바뀐 키 확인은 앱 계정이 못 부름', (has_function_privilege('anon', 'public.growth_connect_lock(text)', 'execute') or has_function_privilege('authenticated', 'public.growth_connect_lock(text)', 'execute')
+  or has_function_privilege('anon', 'public.growth_key_superseded(text)', 'execute') or has_function_privilege('authenticated', 'public.growth_item_reopen_core(public.growth_items,text)', 'execute'))::text, 'false');
+-- P2: 끝난 항목 — 공고가 다시 열리면 다시 볼 항목(notice_reopened) → [다시 열기]
+insert into public.grant_notices (source_id, title, content_hash, apply_end) values ('PBLN_38_RO', '다시 열릴 공고', md5('PBLN_38_RO'), qa.today() - 1);
+select set_config('request.jwt.claim.sub', '19000000-0000-0000-0000-0000000000a1', false);
+set role authenticated;
+insert into qa.g38 select 'itRO', (public.growth_item_put(jsonb_build_object('workspace_id', v, 'client_id', 'g38-c', 'service_id', 'GOV07', 'scope_key', 'notice:PBLN_38_RO', 'title', '다시 열릴 공고 안내',
+  'origin', 'manual', 'notice_id', (select id from public.grant_notices where source_id = 'PBLN_38_RO'))))->>'suppressed' from qa.ids where k = 'O';
+reset role;
+select qa.eq('I14 이미 닫힌 공고로는 항목 안 만듦(notice_closed)', (select v from qa.g38 where k = 'itRO'), 'notice_closed');
+update public.grant_notices set apply_end = qa.today() + 20 where source_id = 'PBLN_38_RO';
+delete from qa.g38 where k = 'itRO';
+set role authenticated;
+insert into qa.g38 select 'itRO', (public.growth_item_put(jsonb_build_object('workspace_id', v, 'client_id', 'g38-c', 'service_id', 'GOV07', 'scope_key', 'notice:PBLN_38_RO', 'title', '다시 열릴 공고 안내',
+  'origin', 'manual', 'notice_id', (select id from public.grant_notices where source_id = 'PBLN_38_RO'))))->>'id' from qa.ids where k = 'O';
+select public.growth_item_review((select v from qa.g38 where k = 'itRO')::uuid, 'approve');
+reset role;
+update public.grant_notices set apply_end = qa.today() - 1 where source_id = 'PBLN_38_RO';
+set role authenticated;
+select public.growth_items_sweep((select v from qa.ids where k = 'O'));
+select qa.err('I15 공고가 닫힌 채로는 다시 열기 막힘', $q$select public.growth_item_reopen((select v from qa.g38 where k = 'itRO')::uuid)$q$, '공고가 아직 닫혀');
+reset role;
+update public.grant_notices set apply_end = qa.today() + 30 where source_id = 'PBLN_38_RO';  -- 마감 연장
+set role authenticated;
+select qa.eq('I16 마감 연장 → 다시 볼 항목에 notice_reopened(끝난 항목은 이 까닭만)', (select x->>'reasons' from jsonb_array_elements(public.growth_items_rereview((select v from qa.ids where k = 'O'))) x where x->>'id' = (select v from qa.g38 where k = 'itRO')), '["notice_reopened"]');
+select qa.eq('I17 [다시 열기] → 신규 · 고객에게 보임', (select (r->>'state') || ' ' || (r->>'visible') from (select public.growth_item_reopen((select v from qa.g38 where k = 'itRO')::uuid) r) s), 'new true');
+select qa.err('I18 끝나지 않은 항목은 다시 열기 막힘', $q$select public.growth_item_reopen((select v from qa.g38 where k = 'itRO')::uuid)$q$, '끝난 항목만');
+-- P2: 승인 대기 = DB 한 곳(고객에게 안 보이는 후보만)
+insert into qa.g38 select 'itPend', (public.growth_item_put(jsonb_build_object('workspace_id', v, 'client_id', 'g38-c', 'service_id', 'FIN02', 'scope_key', 'year:2027', 'title', '보증 검토 후보')))->>'id' from qa.ids where k = 'O';
+select qa.eq('I19 승인 대기 — 승인 전 후보는 있고 · 다시 연 승인 항목은 없음',
+  (select count(*) filter (where x->>'id' = (select v from qa.g38 where k = 'itPend'))::text || ' ' || count(*) filter (where x->>'id' = (select v from qa.g38 where k = 'itRO'))::text
+     from jsonb_array_elements(public.growth_pending_items((select v from qa.ids where k = 'O'))) x), '1 0');
+-- P3: 일괄 발행 — 고객이 숨긴 같은 항목은 '올림' 이어도 보이는 수에서 빠짐
+reset role;
+update public.growth_items set state = 'hidden' where id = (select v from qa.g38 where k = 'itPend')::uuid;
+set role authenticated;
+select qa.eq('I20 일괄 발행 — 고객이 숨긴 같은 항목: published 1 · shown 0',
+  (select (r->>'published') || ' ' || (r->>'shown') from (select public.growth_items_publish_batch(jsonb_build_array(jsonb_build_object('workspace_id', (select v from qa.ids where k = 'O'), 'client_id', 'g38-c',
+     'service_id', 'FIN02', 'scope_key', 'year:2027', 'title', '보증 검토 안내'))) r) s), '1 0');
+-- P3: 다시 검증하면(판이 같아도) 켜짐을 내림
+select public.growth_source_set('L08', 'full', qa.today() + 60, '시험');
+select public.growth_rule_verify('GOV01', '0.1.0', '{L08}', '2026-01-01', null, qa.today() + 60, false, '시험');
+select qa.ok('I21 GOV01 켬', $q$select public.growth_rule_set_status('GOV01', 'ACTIVE', 'PUBLIC_AUTO', '0.1.0', qa.today() + 60, '{L08}', '시험')$q$);
+select public.growth_rule_verify('GOV01', '0.1.0', '{L08}', '2026-01-01', null, qa.today() + 90, true, '같은 판 다시 검증');
+select qa.eq('I22 같은 판을 다시 검증 → 켜짐 내려감(검증과 켜기는 따로)', (select status from public.growth_rule_status where service_id = 'GOV01'), 'REVIEW_REQUIRED');
+-- P3: 홈페이지 계정 — 거뒀다 다시 열면 동의부터 다시 · 스스로 동의 거두기
+select public.growth_portal_grant((select v from qa.g38 where k = 'linkA1')::uuid, 'representative', true);
+reset role;
+select set_config('request.jwt.claim.sub', '38000000-0000-0000-0000-0000000000a1', false);
+set role authenticated;
+select qa.eq('I23 닫았다 다시 연 계정 — 예전 동의 그대로 쓰지 않음(동의 필요)', (public.portal_growth_items((select v from qa.g38 where k = 'linkA1')::uuid))->>'consent_required', 'true');
+select public.portal_growth_consent((select v from qa.g38 where k = 'linkA1')::uuid, 'gc-2026-11-30');
+select qa.ok('I24 스스로 동의 거두기', $q$select public.portal_growth_consent_revoke((select v from qa.g38 where k = 'linkA1')::uuid)$q$);
+select qa.eq('I25 동의 거둔 뒤 — 항목 0 · 동의 필요', (public.portal_growth_items((select v from qa.g38 where k = 'linkA1')::uuid))->>'consent_required', 'true');
+reset role;

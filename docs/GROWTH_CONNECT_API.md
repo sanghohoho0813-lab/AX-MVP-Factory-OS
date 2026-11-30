@@ -12,6 +12,7 @@
 4. 다른 회사의 항목 번호를 넣어도 'not found' 다. 회사 범위는 서버가 키로 정한다(요청에 회사 id 를 넣는 칸이 없다).
 5. 상담 요청에는 **요청 번호(`idempotencyKey`)** 를 꼭 붙인다 — 같은 번호로 다시 보내면 같은 한 건(두 번 눌러도 한 건). 번호는 회사(업체)마다 따로 센다 — 다른 회사 AX 와 겹쳐도 서로 막지 않는다.
 6. 담당자가 연결을 **멈추면** 그 순간부터 404 이고, 멈추기 전에 받은 연결 토큰도 쓸 수 없다. 다시 켜는 것은 미래AI랩 담당자만 한다.
+   키가 샌 것 같으면 담당자가 멈춘 채로 **새 연결 토큰**을 만들어 줄 수 있다 — 그 토큰으로 다시 연결하면 새 키만 살고(예전 키 · 예전 사람 모두 꺼짐) 설치가 다시 켜진다(예전 키를 살리는 '다시 켜기' 를 거치지 않는다).
 7. **사람 확인은 AX 서버가 한다(2단계).** 설치 키는 '어느 회사의 AX' 만 알려 준다. AX 서버가 로그인 · 그 회사 소속 · 역할을 확인한 뒤,
    요청마다 `X-Growth-User: <가린 사용자 표시>` 를 붙인다. 표시는 AX 안의 사용자 번호를 가린 값(8~80자 · 글자 · 숫자 · `_ . : -` · 이메일 · 이름 · 전화 0)이다.
    - 열리는 사람: **연결한 대표** · 대표가 초대하고 본인이 동의한 **성장관리 담당자**. 직원 · 그 회사의 고객 계정 · 다른 회사 사람은 늘 막힌다(403 `user_not_allowed`).
@@ -35,6 +36,7 @@
 | `user_not_allowed` | 403 | 등록되지 않은 사람(직원 · 고객 계정 · 다른 회사) · 동의 전 담당자 · 거둔 사람 · 대표만 하는 일(초대 · 목록 · 키 바꾸기) |
 | `consent_required` | 403 | 지금 동의 판에 동의하지 않음 |
 | `consent_version` | 400 | 보낸 동의 판이 지금 판과 다름 |
+| `key_superseded` | 403 | 이미 새 키로 바뀐 예전 키(60분 틈) — 읽기만 되고 키 바꾸기 · 사람 초대 · 남 거두기는 새 키로 |
 | `bad_input` | 400 | 형식이 틀림(요청 번호 · 주제 · 항목 번호 · 상태 · 사용자 표시 모양 · 서비스 번호) · 법정 의무를 숨기려 함 · 연결 밖 범위에 동의 |
 | `limit` | 429 | 하루 한도(설치 · 범위마다 3,000번 · 새 상담 24시간 30건) |
 | `rate` | 429 | 1분 120번 넘음(잠시 뒤 다시) |
@@ -57,7 +59,7 @@
 | `consults` | GET | — | `{ demo, consultations: [{ id, topics, status, public_note, created_at, updated_at, channel, mine }] }` — 회사 전체(홈페이지에서 한 상담 포함) · `mine` 은 이 사람이 한 것(참 · 거짓) |
 | `users` | GET | — | 대표만 · `{ users: [{ user_ref, role, status, consent_current, scopes, consented_at }] }`(거둔 사람 빼고) |
 | `user` | POST | `{ action: 'invite' \| 'consent' \| 'revoke', targetUserRef?, consentVersion?, scopes? }` | 대표: 담당자 초대(`pending`) · 거두기. 본인: 동의(`consent` — 지금 판 · 연결 범위 안) · 스스로 거두기. 한 연결에 사람 20명까지 |
-| `rotate-key` | POST | — | 대표만 · `{ api_key, expires_at, old_key_valid_until }` — 새 키는 이때 한 번만 · **지금 쓰던 키는 60분 뒤 끝**(배포 바꿀 틈) · 그보다 앞선 키는 바로 꺼짐 · 키는 1년마다 끝나므로 그 전에 바꾼다 |
+| `rotate-key` | POST | — | 대표만 · `{ api_key, expires_at, old_key_valid_until }` — 새 키는 이때 한 번만 · **지금 쓰던 키는 60분 뒤 끝**(배포 바꿀 틈 · 그동안 **읽기만** — 그 키로 다시 바꾸면 403 `key_superseded`) · 그보다 앞선 키는 바로 꺼짐 · 키는 1년마다 끝나므로 그 전에 바꾼다. 응답을 받지 못했으면(새 키를 잃음) 담당자에게 새 연결 토큰을 받아 다시 연결한다 |
 
 - 범위(scope): `growth_items`(items · item-state · service-pref · seen) · `consultations`(consult · consults). 설치 범위 안에서 그 사람이 동의한 것만 열린다.
 - `item-state` 의 `state`: `acknowledged` 확인함 · `interested` 관심 있음 · `consult_requested` 상담 요청 · `snoozed` 나중에 보기(`snoozeDays` 1~365 · 기본 90 · 법정 의무는 1~30 · 기본 30) · `hidden` 영구 숨김 · `already_applied` 이미 신청 · `expert_reviewed` 전문가와 확인함 · `not_applicable` 해당 없음 · `done` 완료 · `restore` 되살리기(숨김 · 나중에 · 해당 없음 · 이미 신청 · 전문가 확인 · 완료 → 확인함). 진행 중은 담당자만.
@@ -137,6 +139,8 @@ const rot = await call('rotate-key', repRef, { method: 'POST' })
 - **예전(1단계) 연결과의 관계**: 계약 판은 그대로 `growth-connect/1`(칸 · 요청을 더하기만). 2단계 DB(0038) 뒤 새로 연결하는 설치는 모두 사용자 확인이 필요하다.
   사용자 확인 없이 쓰던 설치는 운영자가 DB 에서 표시한 것만(앱 · 함수로는 만들 수 없다) — 지금 실제 연결이 0곳이라 그런 설치도 0이다.
 - **홈페이지(My MIRAE) 계정**도 같은 항목 · 같은 회사 상태를 본다 — 담당자가 이은 계정 가운데 성장관리를 열어 준 계정만, 그 계정이 동의한 뒤에(`portal_growth_*` · 이 API 를 거치지 않음). 열람은 계정마다 따로.
+  담당자가 닫았다 다시 열거나 역할을 바꾸면 동의부터 다시 받고, 계정이 스스로 동의를 거둘 수 있다(`portal_growth_consent_revoke`).
+- 미래AI랩 담당자가 거둔 사람은 고객사 대표가 다시 초대해도 살아나지 않는다(담당자에게 문의).
 
 ## 6. 미래AI랩 쪽에서 하는 일(센터 › 연결된 AX)
 

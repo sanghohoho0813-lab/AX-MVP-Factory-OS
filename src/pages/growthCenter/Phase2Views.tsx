@@ -35,6 +35,7 @@ import {
   listClientItems,
   previewClient,
   publishBatch,
+  reopenItem,
   reviewItem,
   ruleGates,
   serviceLabel,
@@ -172,7 +173,12 @@ function NoticeMatches({ ws, clients, notice, onBack, onPublished }: { ws: strin
       const rows = publishRows(chosen.map((m) => ({ clientId: m.clientId, candidate: m.candidate, ...textOf(m) })), ws)
       const r = await publishBatch(rows)
       setConfirm(false)
-      onPublished(r.skipped > 0 ? `${r.published}곳에 올렸어요 · ${r.skipped}곳은 건너뜀(서비스 숨김 · 닫힌 공고)` : `${r.published}곳에 올렸어요 — 고객 화면에 보여요.`)
+      const hidden = r.published - r.shown
+      onPublished(
+        [`${r.shown}곳 고객 화면에 올렸어요`, hidden > 0 ? `${hidden}곳은 승인했지만 지금은 안 보여요(고객이 숨김 · 공고 · 규칙)` : '', r.skipped > 0 ? `${r.skipped}곳은 건너뜀(서비스 숨김 · 닫힌 공고)` : '']
+          .filter(Boolean)
+          .join(' · '),
+      )
     } catch (cause) {
       setErr(growthErrorText(cause, '올리지 못했어요 — 아무것도 바뀌지 않았어요. 다시 눌러 주세요.'))
     } finally {
@@ -336,6 +342,20 @@ export function RereviewView({ rows, name, onChanged }: { rows: readonly Rerevie
   const [shown, setShown] = useState(PAGE)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
+  const reopen = async () => {
+    if (!open) return
+    setBusy(true)
+    setErr('')
+    try {
+      const r = await reopenItem(open.id)
+      setOpen(null)
+      onChanged(r.visible ? '다시 열었어요 — 고객 화면에 보여요.' : '다시 열었어요(승인 · 규칙에 따라 보여요).')
+    } catch (cause) {
+      setErr(growthErrorText(cause, '다시 열지 못했어요 — 다시 눌러 주세요.'))
+    } finally {
+      setBusy(false)
+    }
+  }
   const act = async (decision: 'approve' | 'reject') => {
     if (!open) return
     setBusy(true)
@@ -382,17 +402,25 @@ export function RereviewView({ rows, name, onChanged }: { rows: readonly Rerevie
           title="다시 볼 항목"
           onClose={() => setOpen(null)}
           footer={
-            <div className="flex flex-wrap justify-end gap-2">
-              <Button onClick={() => setRemedyFor({ id: open.id, title: open.title })} disabled={busy} data-testid="gc-rr-remedy">
-                보완 과제
-              </Button>
-              <Button onClick={() => void act('reject')} disabled={busy} data-testid="gc-rr-reject">
-                내리기
-              </Button>
-              <Button variant="primary" onClick={() => void act('approve')} disabled={busy} data-testid="gc-rr-approve">
-                다시 승인
-              </Button>
-            </div>
+            open.state === 'expired' ? (
+              <div className="flex flex-wrap justify-end gap-2">
+                <Button variant="primary" onClick={() => void reopen()} disabled={busy} data-testid="gc-rr-reopen">
+                  다시 열기
+                </Button>
+              </div>
+            ) : (
+              <div className="flex flex-wrap justify-end gap-2">
+                <Button onClick={() => setRemedyFor({ id: open.id, title: open.title })} disabled={busy} data-testid="gc-rr-remedy">
+                  보완 과제
+                </Button>
+                <Button onClick={() => void act('reject')} disabled={busy} data-testid="gc-rr-reject">
+                  내리기
+                </Button>
+                <Button variant="primary" onClick={() => void act('approve')} disabled={busy} data-testid="gc-rr-approve">
+                  다시 승인
+                </Button>
+              </div>
+            )
           }
         >
           <div className="flex flex-col gap-2" data-testid="gc-rereview-modal">
@@ -401,7 +429,9 @@ export function RereviewView({ rows, name, onChanged }: { rows: readonly Rerevie
               {name(open.clientId)} · {serviceLabel(open.serviceId)} · {stateLabel(open.state)}
             </p>
             <p className="t-sub break-keep text-danger-700">{open.reasons.map((x) => REREVIEW_REASON_LABEL[x] ?? x).join(' · ')}</p>
-            <p className="t-meta break-keep text-slate-600">바뀐 공고 · 규칙을 확인했으면 [다시 승인]. 고객이 이미 상담 · 진행 중이면 그대로 보여요.</p>
+            <p className="t-meta break-keep text-slate-600">
+              {open.state === 'expired' ? '끝났던 공고가 다시 열렸어요 — [다시 열기] 를 누르면 고객 화면에 다시 보여요.' : '바뀐 공고 · 규칙을 확인했으면 [다시 승인]. 고객이 이미 상담 · 진행 중이면 그대로 보여요.'}
+            </p>
             {err && <p className="t-sub text-danger-700">{err}</p>}
           </div>
         </Modal>

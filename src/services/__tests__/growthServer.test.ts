@@ -10,6 +10,7 @@ import collect, { MANUAL_COOLDOWN_MS } from '../../../api/growth-collect.js'
 import connect, { __resetConnectState, API_VERSION } from '../../../api/growth-connect.js'
 import { clip, periodDates, slimNotice, strip } from '../../../api/_growth/bizinfo.js'
 import { FINISH_RESERVE_MS, kstStamp, runCollect } from '../../../api/_growth/collect.js'
+import { rpcErrorKind } from '../../../api/_growth/supa.js'
 
 let passed = 0
 let failed = 0
@@ -533,6 +534,21 @@ async function call(method: string, url: string, headers: Record<string, string>
   const rk = await call('POST', '/api/growth-connect?op=rotate-key', H, {}, f)
   check('CON22 사용자 관리 · 키 바꾸기 — invite/consent/revoke 만 · 표시 형식 · 목록 · 키 바꾸기 함수',
     inv.body.data.b.p_action === 'invite' && inv.body.data.b.p_target_ref === 'mgr-a-0001' && inv2.code === 400 && inv3.code === 400 && f.calls.length === k + 2 && ls.body.data.b.p_action === 'list' && rk.body.data.fn === 'growth_connect_rotate_key')
+  __resetConnectState()
+}
+{
+  // 독립 검토 P1 — 바뀐 예전 키로 키 바꾸기 · 초대: DB 가 key_superseded → API 403 · 한국어 안내 · 원문 0
+  const f = (async () => new Response(JSON.stringify({ code: '42501', message: 'key_superseded', details: null }), { status: 403, headers: { 'content-type': 'application/json' } })) as unknown as typeof fetch
+  const res = { code: 0, body: null as unknown as Record<string, unknown>, headers: {} as Record<string, string> }
+  const r = {
+    status: (c: number) => ((res.code = c), r),
+    json: (b: Record<string, unknown>) => ((res.body = b), r),
+    setHeader: (k: string, v: string) => (res.headers[k] = v),
+  }
+  await connect({ method: 'POST', url: '/api/growth-connect?op=rotate-key', headers: { authorization: `Bearer gxk_${'a'.repeat(64)}`, 'x-growth-user': 'rep-a-0001' }, body: {} }, r, { env: { SUPABASE_URL: 'https://x.supabase.co', SUPABASE_ANON_KEY: 'anon' }, fetch: f, now: () => 1 })
+  const err = (res.body?.error ?? {}) as Record<string, string>
+  check('CON23 바뀐 예전 키 — key_superseded 403 · 한국어 안내(새 키로) · DB 원문 · 영어 0',
+    rpcErrorKind(403, { code: '42501', message: 'key_superseded' }) === 'key_superseded' && res.code === 403 && err.code === 'key_superseded' && /새 키/.test(err.message ?? '') && !/42501|permission/i.test(JSON.stringify(res.body)), res)
   __resetConnectState()
 }
 

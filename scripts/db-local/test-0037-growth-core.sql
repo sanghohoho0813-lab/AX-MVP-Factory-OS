@@ -317,14 +317,15 @@ set role authenticated;
 insert into qa.g37 select 'instP', (public.growth_install_create(v, 'g37-b', '멈춤 시험 AX', 'ax-pause-test', 'LIVE', '{growth_items}'))->>'id' from qa.ids where k = 'O';
 insert into qa.g37 select 'linkP', (public.growth_install_issue_link((select v from qa.g37 where k = 'instP')::uuid, 60))->>'link_token';
 select qa.ok('E56a 연결 전 설치 멈춤', $q$select public.growth_install_set_status((select v from qa.g37 where k = 'instP')::uuid, 'paused')$q$);
-select qa.no('E56b 멈춘 설치에 새 연결 토큰 막힘', $q$select public.growth_install_issue_link((select v from qa.g37 where k = 'instP')::uuid, 30)$q$);
+-- 0038: 멈춘 설치에도 담당자는 새 토큰을 만들 수 있다(키가 샌 것 같아 멈춘 뒤 '다시 켜기' 없이 새로 잇게 — 멈추기 전 토큰은 그대로 막힘)
+select qa.ok('E56b 멈춘 설치에 새 연결 토큰 — 담당자는 만들 수 있음(멈춘 뒤 만든 것만 살아 있음)', $q$select public.growth_install_issue_link((select v from qa.g37 where k = 'instP')::uuid, 30)$q$);
 reset role;
 set role anon;
 select qa.no('E56c 멈추기 전에 보낸 토큰으로 연결 — 막힘(다시 켜지지 않음)', $q$select public.growth_connect_exchange((select v from qa.g37 where k = 'linkP'), '대표', '{growth_items}')$q$);
 reset role;
-select qa.eq('E56d 설치는 그대로 멈춤 · 토큰은 거둠 · 설치 키 0', (select status from public.growth_installations where id = (select v from qa.g37 where k = 'instP')::uuid)
+select qa.eq('E56d 설치는 그대로 멈춤 · 멈추기 전 토큰은 거둠(살아 있는 토큰 = 멈춘 뒤 만든 1개) · 설치 키 0', (select status from public.growth_installations where id = (select v from qa.g37 where k = 'instP')::uuid)
   || ' ' || (select count(*)::text from public.growth_install_secrets where installation_id = (select v from qa.g37 where k = 'instP')::uuid and kind = 'link' and revoked_at is null)
-  || ' ' || (select count(*)::text from public.growth_install_secrets where installation_id = (select v from qa.g37 where k = 'instP')::uuid and kind = 'api'), 'paused 0 0');
+  || ' ' || (select count(*)::text from public.growth_install_secrets where installation_id = (select v from qa.g37 where k = 'instP')::uuid and kind = 'api'), 'paused 1 0');
 -- 독립 검토 P2-4 — 카탈로그 전문가 전용(사업용 부동산 · 가업승계 · 주식소각 · M&A)은 켜기 · 자동 공개 · 승인 모두 막힘
 select set_config('request.jwt.claim.sub', '19000000-0000-0000-0000-0000000000a1', false);
 set role authenticated;

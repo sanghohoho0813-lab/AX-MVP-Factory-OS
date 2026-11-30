@@ -33,7 +33,7 @@ export function rpcErrorKind(status, body) {
   // 되돌리기(rollback_0037)로 실행 권한을 거둔 때 — '동의 범위 아님' 과 섞지 않는다
   if (code === '42501' && /^permission denied for (function|table|schema)/i.test(msg)) return 'not_installed'
   // 0038 사용자 확인 — DB 가 정해 둔 짧은 이름만(원문 그대로 내보내지 않는다)
-  if (code === '42501' && /^(user_required|user_not_allowed|consent_required)$/.test(msg)) return msg
+  if (code === '42501' && /^(user_required|user_not_allowed|consent_required|key_superseded)$/.test(msg)) return msg
   if (code === '22023' && msg === 'consent_version') return 'consent_version'
   if (code === '42501' || status === 401 || status === 403) return 'not_allowed'
   if (status === 404) return 'not_installed'
