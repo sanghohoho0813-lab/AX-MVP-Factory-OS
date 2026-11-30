@@ -109,10 +109,23 @@ a=$(v37 | grep -cE '^[1-5]\|.*\|좋음$'); w=$(v37 | grep -c ERROR); n1=$(cnt37)
 r=$(psqlq < supabase/manual/rollback_0037.sql 2>&1 | grep -cE '^ *f *\| *f *\| *f *$')
 rb=$(su postgres -c "psql -At -d $DB -c \"select has_function_privilege('anon', 'public.growth_connect_items(text,boolean)', 'execute')::text || has_function_privilege('anon', 'public.growth_collect_begin(text,text,text)', 'execute')::text || has_table_privilege('authenticated', 'public.growth_items', 'select')::text\"" 2>&1)
 psqlq < supabase/migrations/20261130000037_growth_core.sql > /dev/null 2>&1
+psqlq < supabase/migrations/20261130000038_growth_phase2.sql > /dev/null 2>&1   # 0038 을 넣었던 DB 는 0037 다음에 0038 도 다시(rollback_0037.sql 안내)
 b=$(v37 | grep -cE '^[1-5]\|.*\|좋음$'); n2=$(cnt37)
 if [ "$a $w $r $rb $b" = "5 0 1 falsefalsefalse 5" ] && [ "$n1" = "$n2" ]; then out="$out
 PASS  확인 SQL(0037): 1~5 '좋음' · 읽기 전용 · 되돌리기 → AX 연결 · 수집기 · 직원 읽기 권한 거둠 → 0037 다시 → 다시 '좋음' · 항목 · 설치 · 공고 기록 그대로($n2)"; else out="$out
 FAIL  확인 SQL(0037): 좋음 $a/5 · 오류 $w · 되돌리기 줄 $r · 되돌린 뒤 [$rb] · 다시 넣은 뒤 좋음 $b/5 · 기록 $n1 → $n2"; fi
+# 중앙 성장관리 2단계 0038 확인(verify_after_0038.sql) — 전부 넣은 DB: 1~6 '좋음' · 오류 0 → 되돌리기 → AX v2 · 홈페이지 · 센터 일괄 · 직원 읽기 모두 false
+#   → 0038 다시 → 다시 '좋음' · 사용자 · 열람 · 서비스 숨김 기록 그대로
+v38() { su postgres -c "psql -At -F '|' -d $DB -c \"\$(cat supabase/manual/verify_after_0038.sql)\"" 2>&1; }
+cnt38() { su postgres -c "psql -At -d $DB -c \"select (select count(*) from public.growth_install_users)::text || ':' || (select count(*) from public.growth_item_views)::text || ':' || (select count(*) from public.growth_service_prefs)::text\"" 2>&1; }
+a=$(v38 | grep -cE '^[1-6]\|.*\|좋음$'); w=$(v38 | grep -c ERROR); n1=$(cnt38)
+r=$(psqlq < supabase/manual/rollback_0038.sql 2>&1 | grep -cE '^ *f *\| *f *\| *f *\| *f *$')
+rb=$(su postgres -c "psql -At -d $DB -c \"select has_function_privilege('anon', 'public.growth_connect_items_v2(text,text,boolean)', 'execute')::text || has_function_privilege('authenticated', 'public.portal_growth_items(uuid,boolean)', 'execute')::text || has_table_privilege('authenticated', 'public.growth_install_users', 'select')::text\"" 2>&1)
+psqlq < supabase/migrations/20261130000038_growth_phase2.sql > /dev/null 2>&1
+b=$(v38 | grep -cE '^[1-6]\|.*\|좋음$'); n2=$(cnt38)
+if [ "$a $w $r $rb $b" = "6 0 1 falsefalsefalse 6" ] && [ "$n1" = "$n2" ]; then out="$out
+PASS  확인 SQL(0038): 1~6 '좋음' · 읽기 전용 · 되돌리기 → AX 사용자 길 · 홈페이지 · 센터 새 기능 · 직원 읽기 권한 거둠 → 0038 다시 → 다시 '좋음' · 사용자 · 열람 · 서비스 숨김 기록 그대로($n2)"; else out="$out
+FAIL  확인 SQL(0038): 좋음 $a/6 · 오류 $w · 되돌리기 줄 $r · 되돌린 뒤 [$rb] · 다시 넣은 뒤 좋음 $b/6 · 기록 $n1 → $n2"; fi
 # 수집 켜기 준비 SQL(growth_collect_enable.sql) — 값 자리만 바꿔 실행 → 해시만 · 꺼진 채 · 두 번 실행해도 꺼진 채 · 평문 0
 en_sec='qa-local-collect-secret-0123456789'
 sed "s/여기에_서버_비밀값/$en_sec/" supabase/manual/growth_collect_enable.sql | psqlq > /dev/null 2>&1

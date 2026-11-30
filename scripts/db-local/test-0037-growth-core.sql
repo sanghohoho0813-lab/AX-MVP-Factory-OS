@@ -39,9 +39,10 @@ select qa.eq('A2 비밀값 · 키 해시 표는 앱 계정도 못 읽음 · 감�
   has_table_privilege('authenticated', 'public.growth_install_secrets', 'select')::text || has_table_privilege('authenticated', 'public.growth_collect_config', 'select')::text
   || (select count(*)::text from pg_policies where tablename = 'growth_audit'),
   'falsefalse2');
-select qa.eq('A3 anon 이 부를 수 있는 함수 = 연결 6 + 수집 3 뿐(내부 함수 0)',
+-- 0038 을 넣은 DB 에서 돈다 — 0037 의 연결 6 + 수집 3 에 0038 의 사용자 길(연결 11) + 수집 정리 1 이 더해진 목록과 정확히 같아야 한다(내부 함수 0)
+select qa.eq('A3 anon 이 부를 수 있는 함수 = 연결 · 수집 함수뿐(0037 아홉 + 0038 열둘 · 내부 함수 0)',
   (select string_agg(p.proname, ',' order by p.proname) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname like 'grow%' and has_function_privilege('anon', p.oid, 'execute')),
-  'growth_collect_begin,growth_collect_finish,growth_collect_ingest,growth_connect_consult,growth_connect_consults,growth_connect_exchange,growth_connect_hello,growth_connect_items,growth_connect_set_state');
+  'growth_collect_begin,growth_collect_finish,growth_collect_ingest,growth_collect_sweep,growth_connect_consult,growth_connect_consult_v2,growth_connect_consults,growth_connect_consults_v2,growth_connect_exchange,growth_connect_exchange_v2,growth_connect_hello,growth_connect_hello_v2,growth_connect_items,growth_connect_items_v2,growth_connect_rotate_key,growth_connect_seen,growth_connect_service_pref,growth_connect_set_state,growth_connect_set_state_v2,growth_connect_users');
 select qa.eq('A4 대표 AI 작업실 권한자는 성장관리 권한도(마이그레이션이 준 줄 — 시험 DB 는 시험이 넣음)',
   (select count(*)::text from public.user_capabilities where user_id = '19000000-0000-0000-0000-0000000000a1' and capability = 'can_manage_growth_network'), '1');
 
@@ -50,6 +51,9 @@ select set_config('request.jwt.claim.sub', '19000000-0000-0000-0000-0000000000a1
 set role authenticated;
 select qa.no('B1 출처 없이 ACTIVE 막힘', $q$select public.growth_rule_set_status('GOV01', 'ACTIVE', 'PUBLIC_AUTO', '0.1.0', current_date + 30, '{}', '')$q$);
 select qa.no('B2 지난 다시 볼 날로 ACTIVE 막힘', $q$select public.growth_rule_set_status('GOV01', 'ACTIVE', 'PUBLIC_AUTO', '0.1.0', current_date - 1, '{L08}', '')$q$);
+-- 0038: 켜기 전에 출처 전문 검증(full) + 같은 판의 전문가 검증 · 법령 시행일이 먼저(그 시험은 test-0038). 여기서는 0037 흐름을 위해 미리 해 둔다.
+--        GOV01 은 공고마다 회사 조건을 이미 맞춰 본 뒤 만드는 항목이므로 '회사 필수 자격 확인' 을 따로 요구하지 않게 검증한다.
+select qa.ok('B3a (0038 준비) 출처 L08 전문 검증 · GOV01 0.1.0 전문가 검증', $q$select public.growth_source_set('L08', 'full', current_date + 30), public.growth_rule_verify('GOV01', '0.1.0', '{L08}', current_date - 30, null, current_date + 30, false, '시험')$q$);
 select qa.ok('B3 출처 · 다시 볼 날로 ACTIVE(검증한 사람 · 때 기록)', $q$select public.growth_rule_set_status('GOV01', 'ACTIVE', 'PUBLIC_AUTO', '0.1.0', current_date + 30, '{L08}', '시험 검증')$q$);
 select qa.eq('B4 ACTIVE 줄에 검증한 사람 = 대표', (select (verified_by = '19000000-0000-0000-0000-0000000000a1' and verified_at is not null)::text from public.growth_rule_status where service_id = 'GOV01'), 'true');
 select qa.no('B5 보험(RISK08) 켜기 막힘', $q$select public.growth_rule_set_status('RISK08', 'ACTIVE', 'PUBLIC_AUTO', '0.1.0', current_date + 30, '{L01}', '')$q$);
@@ -170,6 +174,8 @@ insert into qa.g37 select 'linkD', (public.growth_install_issue_link((select v f
 insert into qa.g37 select 'linkN', (public.growth_install_issue_link((select v from qa.g37 where k = 'instN')::uuid, 30))->>'link_token';
 insert into qa.g37 select 'linkOld', (public.growth_install_issue_link((select v from qa.g37 where k = 'instN')::uuid, 30))->>'link_token';
 reset role;
+-- 0038: 이 시험은 예전(사용자 없이) 설치 길을 본다 — 앱 · 함수로는 만들 수 없고 DB 관리자만 바꿀 수 있는 표시(사용자 인증 길은 test-0038)
+update public.growth_installations set user_auth_required = false where workspace_id = (select v from qa.ids where k = 'O')::uuid;
 select qa.eq('E4 DB 에는 토큰 평문 0(해시 · 앞 8자만)', (select count(*)::text from public.growth_install_secrets s where encode(s.secret_hash, 'escape') like '%gxl_%' or s.prefix like 'gxl_%' and char_length(s.prefix) > 8), '0');
 -- 두 번째로 낸 링크(linkOld)는 첫 링크(linkN)를 거둔다 → linkN 은 이제 못 씀
 set role anon;
@@ -197,6 +203,7 @@ select set_config('request.jwt.claim.sub', '19000000-0000-0000-0000-0000000000a1
 set role authenticated;
 select qa.no('E16 고객이 숨긴 것 — 담당자가 진행 중으로 못 바꿈', $q$select public.growth_item_staff_state((select v from qa.g37 where k = 'itemGov')::uuid, 'in_progress')$q$);
 select qa.eq('E17 같은 공고를 다시 넣어도 새 줄 0 · 숨김 그대로', (select (r->>'created') || ' ' || (r->>'state') from (select public.growth_item_upsert(v, 'g37-a', 'GOV01', 'notice:PBLN_A', 'auto', 'PUBLIC_AUTO', '다시') r from qa.ids where k = 'O') s), 'false hidden');
+select qa.ok('E18a (0038 준비) 새 판 0.2.0 전문가 검증', $q$select public.growth_rule_verify('GOV01', '0.2.0', '{L08}', current_date - 30, null, current_date + 30, false, '판 올림')$q$);
 select qa.ok('E18 규칙 판이 바뀌어도(0.2.0) 숨김 그대로 — 열쇠에 판 없음', $q$select public.growth_rule_set_status('GOV01', 'ACTIVE', 'PUBLIC_AUTO', '0.2.0', current_date + 30, '{L08}', '판 올림')$q$);
 select qa.eq('E19 판 올린 뒤에도 상태 hidden', (select state from public.growth_items where id = (select v from qa.g37 where k = 'itemGov')::uuid), 'hidden');
 reset role;
@@ -205,7 +212,8 @@ select qa.eq('E20 A 키 [복원] → 확인함', (select (public.growth_connect_
 select qa.no('E21 나중에 보기 0일 막힘', $q$select public.growth_connect_set_state((select v from qa.g37 where k = 'keyA'), (select v from qa.g37 where k = 'itemGov')::uuid, 'snoozed', 0)$q$);
 select qa.eq('E22 나중에 보기 30일 → 기본 목록에서 빠짐', (select (public.growth_connect_set_state((select v from qa.g37 where k = 'keyA'), (select v from qa.g37 where k = 'itemGov')::uuid, 'snoozed', 30))->>'state')
   || ' ' || (select count(*)::text from jsonb_array_elements((public.growth_connect_items((select v from qa.g37 where k = 'keyA')))->'items')), 'snoozed 1');
-select qa.no('E23 AX 가 완료(담당자 상태) 만들기 막힘', $q$select public.growth_connect_set_state((select v from qa.g37 where k = 'keyA'), (select v from qa.g37 where k = 'itemFin')::uuid, 'done')$q$);
+-- 0038(대표 지시 '완료 · 전문가와 확인함' 도 고객 상태): 고객 쪽 '완료' 는 열렸다(test-0038) — 담당자만의 상태는 '진행 중'
+select qa.no('E23 AX 가 진행 중(담당자 상태) 만들기 막힘', $q$select public.growth_connect_set_state((select v from qa.g37 where k = 'keyA'), (select v from qa.g37 where k = 'itemFin')::uuid, 'in_progress')$q$);
 insert into qa.g37 select 'cons1', (public.growth_connect_consult((select v from qa.g37 where k = 'keyA'), '{funding,grant,funding}', '사업자금과 지원사업 같이 상담하고 싶어요', 'idem-a-00000001', (select v from qa.g37 where k = 'itemFin')::uuid, '김대표'))->>'id';
 select qa.eq('E24 같은 요청 번호로 다시 — 한 건(created false · 같은 id)',
   (select (r->>'created') || ' ' || ((r->>'id') = (select v from qa.g37 where k = 'cons1'))::text from (select public.growth_connect_consult((select v from qa.g37 where k = 'keyA'), '{funding}', '다시', 'idem-a-00000001') r) s), 'false true');
@@ -285,6 +293,7 @@ set role authenticated;
 insert into qa.g37 select 'instC', (public.growth_install_create(v, 'g37-b', 'B사 상담 AX', 'ax-consult', 'LIVE', '{consultations}'))->>'id' from qa.ids where k = 'O';
 insert into qa.g37 select 'linkC', (public.growth_install_issue_link((select v from qa.g37 where k = 'instC')::uuid, 30))->>'link_token';
 reset role;
+update public.growth_installations set user_auth_required = false where id = (select v from qa.g37 where k = 'instC')::uuid;  -- 0038: 예전 길(위와 같음)
 set role anon;
 insert into qa.g37 select 'keyC', (public.growth_connect_exchange((select v from qa.g37 where k = 'linkC'), '대표', '{consultations}'))->>'api_key';
 reset role;

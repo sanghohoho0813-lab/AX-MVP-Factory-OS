@@ -79,6 +79,8 @@ export interface GrowthService {
   toolPath?: string
   /** 보험 — 고객 화면에 절대 나가지 않는다 */
   insurance?: boolean
+  /** 법정 신고 · 등기 · 보고 의무 — 선택형 추천과 다르다(고객이 서비스째 숨기거나 '해당 없음' 으로 닫지 못한다 · 나중에 보기는 30일까지) */
+  obligation?: boolean
 }
 
 type Row = [label: string, publication: Publication, scope: ScopeKind, topic: ConsultTopic | null, toolPath?: string, insurance?: boolean]
@@ -254,12 +256,19 @@ export const PRIORITY_IDS: readonly string[] = [
 
 const PRIORITY_SET = new Set(PRIORITY_IDS)
 
+/** 법정 의무 서비스 — 결산 신고 · 변경등기 · 임원 임기 등기 · 정기주주총회 · 4대보험 · 원천세 · 연구조직 변경신고 · 법적 의무 일정 */
+export const OBLIGATION_IDS: readonly string[] = ['FIS02', 'CORP02', 'CORP03', 'CORP04', 'LAB03', 'LAB04', 'RD08', 'RISK07']
+const OBLIGATION_SET = new Set(OBLIGATION_IDS)
+
 export const GROWTH_SERVICES: readonly GrowthService[] = CATEGORY_ORDER.flatMap((category) =>
   ROWS[category].map(([label, publication, scope, consultTopic, toolPath, insurance], i) => {
     const id = `${category}${String(i + 1).padStart(2, '0')}`
     const priority = PRIORITY_SET.has(id)
     const verification: Verification = publication === 'EXPERT_ONLY' ? 'EXPERT_ONLY' : priority ? 'REVIEW_REQUIRED' : 'DRAFT'
-    return { id, category, seq: i + 1, label, publication, verification, priority, scope, consultTopic, ...(toolPath ? { toolPath } : {}), ...(insurance ? { insurance } : {}) }
+    return {
+      id, category, seq: i + 1, label, publication, verification, priority, scope, consultTopic,
+      ...(toolPath ? { toolPath } : {}), ...(insurance ? { insurance } : {}), ...(OBLIGATION_SET.has(id) ? { obligation: true } : {}),
+    }
   }),
 )
 

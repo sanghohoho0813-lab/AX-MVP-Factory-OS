@@ -14,7 +14,7 @@ psqlq() { su postgres -c "psql -q -v ON_ERROR_STOP=1 -d $DB"; }
 su postgres -c "dropdb --if-exists $DB; createdb $DB"
 psqlq < $DIR/supabase-shim.sql > /dev/null
 for f in supabase/migrations/*.sql; do
-  case "$f" in *_os_access_pilot.sql|*_owner_views_pilot.sql|*_owner_ai_workspace.sql|*_customer_audience.sql|*_support_messages.sql|*_view_consent.sql|*_view_always.sql|*_intake_links.sql|*_self_signup.sql|*_signup_approval.sql|*_upload_links.sql|*_customer_growth.sql|*_result_receipts.sql|*_result_new.sql|*_recommendations.sql|*_growth_core.sql) continue ;; esac
+  case "$f" in *_os_access_pilot.sql|*_owner_views_pilot.sql|*_owner_ai_workspace.sql|*_customer_audience.sql|*_support_messages.sql|*_view_consent.sql|*_view_always.sql|*_intake_links.sql|*_self_signup.sql|*_signup_approval.sql|*_upload_links.sql|*_customer_growth.sql|*_result_receipts.sql|*_result_new.sql|*_recommendations.sql|*_growth_core.sql|*_growth_phase2.sql) continue ;; esac
   psqlq < "$f" > /dev/null
 done
 
@@ -109,3 +109,5 @@ psqlq < supabase/migrations/20261014000021_owner_ai_workspace.sql > /dev/null
 
 # 0037 — 중앙 성장관리(규칙 켜짐 · 중앙 공고 · 성장 항목 · AX 연결 · 통합 상담) — 0021(기능 권한) · 0033 · 0036 뒤라야 대표에게 성장관리 권한이 간다
 psqlq < supabase/migrations/20261130000037_growth_core.sql > /dev/null
+# 0038 — 중앙 성장관리 2단계(등록부 · 관문 · AX 사용자 · 홈페이지 계정 길) — 0037 바로 뒤
+psqlq < supabase/migrations/20261130000038_growth_phase2.sql > /dev/null
