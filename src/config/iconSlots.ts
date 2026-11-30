@@ -5,7 +5,7 @@
  * D-284(2026-10-25): 대표가 만든 아이콘 21개(입체 미니어처 · 여러 색)가 들어왔다 — 자리마다 sprite 번호.
  *  - 21개를 **한 장 그림**(assets/icons/feature-icons.webp · 128px 칸 21개를 가로로)으로 묶어 칸마다 잘라 쓴다.
  *    화면을 열 때 그림 요청은 1번(아이콘마다 파일이면 21번). 원본(장당 1MB 남짓)은 투명 여백을 자르고 정사각형으로 맞춰 줄였다.
- *  - 여러 색 그림이라 기능 색으로 칠하지 않는다 — '어디인가' 색은 아이콘 칸 바탕(옅은 기능 색)이 그대로 맡는다.
+ *  - 여러 색 그림이라 기능 색으로 칠하지 않는다. D-694(2026-11-30 대표 지시) 아이콘 칸 바탕도 없이 — 그림만(src/index.css 'D-694' 한 규칙).
  *  - 화면 코드는 고치지 않는다 — 메뉴 표(moduleRegistry MODULES) · 제품 카탈로그 분야 · 아래 메뉴가 slotIcon() 을 거친다.
  *  - 한 장에 없는 새 아이콘은 파일을 src/assets/icons/ 에 넣고 그 자리 줄의 custom 에(한 색이면 tint: true — 기능 색을 입힘).
  *  - 새 화면에 기능 아이콘이 필요하면 임시 아이콘을 두고 여기 한 줄을 더한다(docs/ICON_SLOTS.md).
@@ -138,7 +138,7 @@ export function spriteIcon(index: number, key: string, sheet: { src: string; cou
 export function customIcon(src: string, tint: boolean, key: string): LucideIcon {
   function SlotIcon({ className = '', style, size }: IconProps) {
     const box: CSSProperties = size == null ? {} : { width: size, height: size }
-    if (!tint) return createElement('img', { src, alt: '', 'aria-hidden': true, draggable: false, 'data-icon-slot': key, className: `inline-block shrink-0 object-contain ${className}`, style: { ...box, ...style } })
+    if (!tint) return createElement('img', { src, alt: '', 'aria-hidden': true, draggable: false, 'data-icon-slot': key, 'data-icon-art': 'img', className: `inline-block shrink-0 object-contain ${className}`, style: { ...box, ...style } })
     const mask = `url("${src}") center / contain no-repeat`
     return createElement('span', { 'aria-hidden': true, 'data-icon-slot': key, className: `inline-block shrink-0 bg-current ${className}`, style: { ...box, WebkitMask: mask, mask, ...style } })
   }

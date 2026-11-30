@@ -616,6 +616,7 @@ for (const vp of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
     await page.goto(BASE + '/', { waitUntil: 'networkidle' })
     // D-282 분야 줄 아이콘 칸은 기능 색으로 고정(기업성장 = 정책자금 초록 · 절세·재무 청록빛) — 예전 D-102 색 사다리(테마 강조색에서 색상만 옮김)를 바꿨다
     // D-284 아이콘은 대표 그림(여러 색) — 기능 색은 칸 바탕(옅은 색)이 맡는다
+    // D-694(2026-11-30 대표 지시) 그림 아이콘은 칸 바탕 없이 — 어느 테마든 칸은 투명 · 그림은 그대로
     const icon = await page.evaluate(() => {
       const tile = (k) => document.querySelector(`aside button[data-nav-category="${k}"] [data-icon-slot]`)?.parentElement ?? null
       const of = (k) => { const el = tile(k); return el ? getComputedStyle(el).backgroundColor : null }
@@ -623,7 +624,7 @@ for (const vp of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
       const cls = (c) => { const d = document.createElement('span'); d.className = c; document.body.appendChild(d); const v = getComputedStyle(d).backgroundColor; d.remove(); return v }
       return { growth: of('growth'), tax: of('tax-finance'), wantGrowth: cls('bg-emerald-400/15'), wantTax: cls('bg-cyan-400/15'), art: [art('growth'), art('tax-finance')] }
     })
-    check(`${theme}: 분야 줄 아이콘 칸 — 기업성장 초록 · 절세·재무 청록빛(기능 색 고정) · 대표 그림`, !!icon.growth && icon.growth === icon.wantGrowth && icon.tax === icon.wantTax && icon.art.join() === 'cat-growth,cat-tax-finance', JSON.stringify(icon))
+    check(`${theme}: 분야 줄 아이콘 칸 — 바탕 없음(D-694 · 테마와 상관없이) · 대표 그림 그대로`, icon.growth === 'rgba(0, 0, 0, 0)' && icon.tax === 'rgba(0, 0, 0, 0)' && icon.art.join() === 'cat-growth,cat-tax-finance', JSON.stringify(icon))
     hues.push(icon.growth ?? -1)
 
     await page.goto(BASE + '/tools/tax', { waitUntil: 'networkidle' })

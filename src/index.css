@@ -378,6 +378,19 @@ html[data-motion="reduced"] *::after {
   }
 }
 
+/*
+ * D-694 대표가 직접 만든 그림 아이콘은 칸 바탕 없이(2026-11-30 대표 지시 — "안의 모양은 남기고 배경 색만 다 지워서 · 색이 바뀌어도 영향 없게").
+ * 그림 아이콘(iconSlots 의 data-icon-art)을 바로 담은 칸(span)의 바탕 · 테두리 · 고리만 지운다 — 왼쪽 메뉴 · 화면 제목 옆 · 모듈 카드 ·
+ * 휴대폰 아래 메뉴 · 더보기 판 · 마케팅 목차 · 설정 … 어디서 그리든, 앞으로 새 화면도 저절로. 모양 · 크기 · 자리는 그대로.
+ * 메뉴 줄 · 단추(고른 줄의 바탕)는 아이콘을 바로 담지 않아 그대로 남는다. 한 색 선 아이콘(lucide)의 칸은 이 규칙 밖.
+ */
+span:has(> [data-icon-art]) {
+  background-color: transparent !important;
+  background-image: none !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+
 /* ------------------------------------------------------------------ */
 /* D-693 글자 단계(노토 산스 한 가족 · 굵기 100~900 가운데 넷만 쓴다)       */
 /*                                                                      */

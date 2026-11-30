@@ -144,7 +144,8 @@ export function ToolsHubPage() {
         <HelpHeading id="modules-list" label="모듈 목록" className="t-section text-slate-900">
           모듈 <span className="t-meta font-medium text-slate-500">{modules.length}개</span>
         </HelpHeading>
-        <ul className="grid items-start gap-2 sm:grid-cols-2 xl:grid-cols-3" data-testid="module-cards">
+        {/* D-694 1280 폭에서는 세 칸이면 모듈 이름이 잘려(…) 두 칸 — 1400 넘으면 세 칸 */}
+        <ul className="grid items-start gap-2 sm:grid-cols-2 min-[1400px]:grid-cols-3" data-testid="module-cards">
           {modules.map((m) => (
             <ModuleCard
               key={m.key}

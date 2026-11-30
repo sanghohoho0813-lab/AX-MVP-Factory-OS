@@ -6,6 +6,8 @@
  * 메뉴 화면 41곳 × PC 1280 · 휴대폰 390. 노토 가족(Noto Sans KR · Mono · Symbols 2 · Math · 그림 글자 Noto Color Emoji) 밖의 글꼴로 그린 글자 칸이 0 이어야 한다.
  * 노토 조각을 받기 전(swap)의 순간은 재지 않는다 — 화면마다 document.fonts.ready 뒤에 잰다.
  *
+ * D-694 같은 길에서 대표 그림 아이콘을 담은 칸에 바탕 · 테두리 · 고리가 없는지도 본다(휴대폰은 [더보기] 판까지).
+ *
  *   node e2e/fontcheck.mjs <baseUrl> [--json]
  */
 import { chromium } from 'playwright'
@@ -49,6 +51,8 @@ for (const [tag, viewport] of [
   await cdp.send('DOM.enable')
   await cdp.send('CSS.enable')
   let nodes = 0
+  let iconTiles = 0
+  const iconTileWhere = []
   const others = new Map()
   for (const path of PATHS) {
     await page.goto(BASE + path, { waitUntil: 'domcontentloaded' })
@@ -87,11 +91,34 @@ for (const [tag, viewport] of [
       }
     }
     await page.evaluate(() => document.querySelectorAll('[data-fontcheck]').forEach((e) => e.removeAttribute('data-fontcheck')))
+    // D-694 대표 그림 아이콘을 담은 칸에는 바탕 · 테두리 · 고리가 없다(휴대폰은 첫 화면에서 [더보기] 판도 연다)
+    if (tag === '휴대폰' && path === '/') {
+      const more = page.getByTestId('mobile-more')
+      if (await more.count()) {
+        await more.click()
+        await page.waitForTimeout(400)
+      }
+    }
+    const tiles = await page.evaluate(() =>
+      [...document.querySelectorAll('[data-icon-art]')]
+        .map((icon) => icon.parentElement)
+        .filter((el) => el && el.tagName === 'SPAN')
+        .filter((el) => {
+          const st = getComputedStyle(el)
+          const clear = (c) => c === 'transparent' || /rgba?\(.*,\s*0\)$/.test(c) || c === 'rgba(0, 0, 0, 0)'
+          return !clear(st.backgroundColor) || st.backgroundImage !== 'none' || st.boxShadow !== 'none'
+        })
+        .map((el) => el.firstElementChild?.getAttribute('data-icon-slot') ?? '?'),
+    )
+    iconTiles += tiles.length
+    if (tiles.length) iconTileWhere.push(`${path}: ${tiles.slice(0, 3).join(' · ')}`)
+    if (tag === '휴대폰' && path === '/') await page.keyboard.press('Escape')
     void count
   }
   const list = [...others].map(([font, where]) => ({ font, count: where.length, where: where.slice(0, 5) }))
   report.push({ tag, screens: PATHS.length, textNodes: nodes, others: list })
   check(`${tag}: 화면 ${PATHS.length}곳 · 글자 칸 ${nodes}개 — 노토 밖 글꼴로 그린 칸 0`, list.length === 0, list)
+  check(`${tag}: D-694 대표 그림 아이콘 칸 바탕 · 테두리 · 고리 0(왼쪽 메뉴 · 제목 · 모듈 카드 · 아래 메뉴${tag === '휴대폰' ? ' · 더보기 판' : ''})`, iconTiles === 0, iconTileWhere.slice(0, 5))
   await ctx.close()
 }
 await browser.close()

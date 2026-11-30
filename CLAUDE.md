@@ -92,6 +92,8 @@ MIRAE AI LAB OS × Customer Platform.
   글자 단계: 제목 `.t-page`(700) · 부제목 `.t-section`(700) · 소제목 `.t-card`(600) · 본문 `.t-body`(400) · 보조 `.t-sub` · 작은 글 `.t-meta` · 큰 숫자 `.t-num`(700) — 굵기는 `src/index.css` 의 `--weight-*` 한 곳에서.
   고정폭 칸은 노토 산스 모노 · 노토에 없는 기호(✓ ✕ ▾ ☐ ↻ 같은 것)는 노토 기호 글꼴 조각(`src/assets/fonts` · `scripts/make-symbol-fonts.sh`) · 색 그림 이모지는 기기 이모지 그대로.
   화면 CSS 가 닿지 않는 곳(새 창 문서 · 내려받는 보고서 · SVG → PNG 그림)은 `src/lib/notoFont.ts`(NOTO_SANS · notoHtml · notoSvg)로. 다른 글꼴을 새로 들이지 않는다(test:font 가 막는다 · 예외: 고객에게 만들어 주는 홈페이지 결과물의 '명조' 고르기).
+- **직접 만든 그림 아이콘은 칸 바탕 없이(D-694, 2026-11-30 대표 지시)** — 그림 아이콘(iconSlots · `data-icon-art`)을 담은 칸에 바탕색 · 테두리 · 고리를 깔지 않는다(모양만 · 테마 색과 상관없게).
+  `src/index.css` 'D-694' 한 규칙이 어디서 그리든 지운다 — 새 화면에서 그 규칙을 덮지 않는다(`qa:fontcheck` 가 잰다). 지금 고른 것 표시는 글자(굵게)로.
 - **누를 수 있는 것은 손가락 + 호버(D-500, 2026-11-02 대표 지시)** — 마우스를 올리면 커서가 손가락(두 번째 손가락)으로 바뀌고 칸이 살짝 칠해지거나 움직인다.
   전역 규칙(`src/index.css` D-500)이 단추 · 링크 · role=button · summary · 체크 칸에 손가락과 옅은 막을 준다. 단추가 아닌 칸(div · li)에 onClick 을 달면 `data-click` 이나 `cursor-pointer` + hover 를 같이.
   둥근 칸 안의 큰 단추는 칸 전체가 칠해지게(안쪽 단추는 `data-no-veil`). 뒤판(바깥 누르면 닫힘)은 `cursor-default`. `npm run qa:hover` 가 지킨다.
