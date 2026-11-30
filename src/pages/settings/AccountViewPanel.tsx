@@ -106,7 +106,8 @@ export function AccountViewPanel({ children, portal = true }: { children?: React
         )}
         {/* D-580 마우스 안내 카드 — 기본은 켬. 익숙해진 사람은 끌 수 있다(사용법 안내 화면에는 그대로) */}
         {/* D-692 켜고 끄기는 같은 줄 오른쪽 작은 고르개(예전에는 이름 줄 아래 큰 칸이 한 줄 더) */}
-        <div data-testid="settings-guide-hover" className="flex min-h-13 items-center gap-3 border-b border-slate-100 last:border-0">
+        {/* D-703 큰 글자(130%)에서는 고르개 폭도 커져 이름이 짜부라졌다 — 자리가 모자라면 고르개가 다음 줄로 */}
+        <div data-testid="settings-guide-hover" className="flex min-h-13 flex-wrap items-center gap-x-3 gap-y-2 border-b border-slate-100 py-1.5 last:border-0">
           <HintTip tip="메뉴 · 단추에 마우스를 올리면 뜨는 설명이에요. 꺼도 사용법 안내 화면에서 볼 수 있어요." label="마우스 안내 카드">
             <p className="min-w-0 text-[0.9375rem] font-semibold break-keep text-slate-800">마우스 안내 카드</p>
           </HintTip>

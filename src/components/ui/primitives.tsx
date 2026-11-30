@@ -346,10 +346,11 @@ export function MetricTile({
   active?: boolean
 }) {
   const valueColor =
-    tone === 'danger' ? 'text-danger-700' : tone === 'warning' ? 'text-warning-700' : 'text-slate-900'
+    tone === 'danger' ? 'text-danger-700' : tone === 'warning' ? 'text-warning-700' : tone === 'success' ? 'text-success-700' : tone === 'brand' ? 'text-brand-700' : 'text-slate-900'
   /*
-   * 바탕은 칠하지 않는다 (화면 규칙 §2). D-483 테두리 네 변의 색과 숫자 색으로 급한 정도를 말한다(위쪽 선만 긋지 않는다).
-   * 네 칸 중 세 칸이 물들면 어느 칸이 제일 급한지 오히려 안 보인다.
+   * 바탕은 칠하지 않는다 (화면 규칙 §2).
+   * D-703 토스처럼 — 칸 테두리는 늘 옅은 회색 하나, 급한 정도는 숫자 글자색으로만(예전: 테두리 네 변까지 빨강 · 주황 · 초록).
+   * 색 테두리 칸이 셋 나란하면 어느 숫자가 제일 급한지 오히려 안 보였다. 고른 칸(active)만 강조색 테두리.
    */
   const fill = 'bg-white'
   const Tag = onClick ? 'button' : 'div'
@@ -357,7 +358,7 @@ export function MetricTile({
     <Tag
       {...(onClick ? { type: 'button' as const, onClick, 'aria-pressed': active } : {})}
       className={`tap relative overflow-hidden rounded-(--radius-panel) border px-3.5 py-2.5 text-left sm:py-3 ${fill} ${
-        active ? 'border-brand-500 ring-2 ring-brand-400' : EDGE_BOX[tone]
+        active ? 'border-brand-500 ring-2 ring-brand-400' : 'border-slate-200'
       } ${onClick ? 'ax-lift cursor-pointer' : ''}`}
     >
       {/* 휴대폰에서는 이름과 숫자를 한 줄에 눕힌다 — 네 칸이 300px 를 먹으면 정작 볼 목록이 밀린다 */}

@@ -748,6 +748,21 @@ details[open] > .sum-chev::before {
   }
 }
 
+/*
+ * D-703 토스처럼 — 고르기 칸(select)은 기기마다 다른 기본 화살표 대신 한 가지 ▾(회색 · 오른쪽)로.
+ * 화면마다 손으로 꾸민 칸(appearance-none + 아이콘)은 그대로 두고, 나머지 모든 고르기 칸(모듈 옛 화면 포함)에 한 번에.
+ * 옛 화면은 style 로 background 를 적어 그림이 지워지므로 그림 · 오른쪽 여백만 !important(색 · 테두리는 그 칸 것 그대로).
+ */
+select:not([multiple], [size], .appearance-none) {
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") !important;
+  background-repeat: no-repeat !important;
+  background-position: right 0.625rem center !important;
+  background-size: 1rem 1rem !important;
+  padding-right: 2.125rem !important;
+}
+
 /* 색이 바뀌는 자리는 어디든 부드럽게 */
 button,
 a,

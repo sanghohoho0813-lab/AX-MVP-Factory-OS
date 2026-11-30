@@ -1,7 +1,7 @@
 /**
  * 계약 · 수금 (D-140) — 회계 프로그램처럼 보이지 않게.
  *
- * 기본 화면은 숫자 네 개(계약금액 · 입금 완료 · 지금 받을 돈 · 조건부 · 예정)와 항목마다 두 줄:
+ * 기본 화면은 '지금 받을 돈' 큰 숫자 하나 + 아래 줄(계약금액 · 입금 완료 · 조건부 · 예정 — D-703)과 항목마다 두 줄:
  *   계약금 500만원  ✓ 9월 30일 입금
  *   잔금 1,000만원  정책자금 1억원 이상 조달 시 · [조건 대기]
  * 입력 칸은 '고치기' 를 눌렀을 때만. 입금은 한 번 더 묻고(오늘 N원 입금으로 처리할까요?), 되돌릴 수 있다.
@@ -22,7 +22,6 @@ import { daysLeftFrom, dueText } from '../../services/clientOpsAlerts'
 import { formatKrw, formatKrwCompact, krwTile } from '../../lib/format'
 import { Button } from '../ui/Button'
 import { InlineConfirm } from '../ui/InlineConfirm'
-import { MetricTile } from '../ui/primitives'
 import { AmountField, DueDateField, parseAmount } from './opsControls'
 import { ContractPlanSheet } from './ContractPlanSheet'
 import { useIsPilot } from '../../auth/osAccess'
@@ -393,18 +392,34 @@ export function FeesPanel({
             </div>
           )}
 
-          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4" data-testid="money-tiles">
-            <MetricTile label="계약금액" value={krwTile(m.contract)} hint={m.unknownCount > 0 ? `금액 미정 ${m.unknownCount}건` : undefined} />
-            <MetricTile label="입금 완료" value={krwTile(m.received)} tone={m.received > 0 ? 'success' : 'neutral'} />
-            <MetricTile hintOnMobile label="지금 받을 돈" value={krwTile(m.now)} tone={m.overdue > 0 ? 'danger' : m.now > 0 ? 'warning' : 'neutral'} hint={m.overdue > 0 ? (m.overdue === m.now ? undefined : `그중 미수금 ${krwTile(m.overdue)}`) : m.now > 0 ? '청구 가능' : '미수금 없음'} />
-            {/* D-627 글자 수 한도 — 넷째 칸(조건부 · 예정)은 돈이 있거나 [자세히] 때만 */}
-            {(feesDetail || m.later > 0) && <MetricTile
-              hintOnMobile
-              label="조건부 · 예정"
-              value={krwTile(m.later)}
-              hint={[m.waiting > 0 ? `조건 대기 ${krwTile(m.waiting)}` : '', m.scheduled > 0 ? `날짜 예정 ${krwTile(m.scheduled)}` : '', m.undated > 0 ? `받을 날 미정 ${krwTile(m.undated)}` : ''].filter(Boolean).join(' · ') || undefined}
-            />}
-          </div>
+          {/*
+            D-703 토스처럼 — 같은 크기 네 칸(색 테두리 셋) → '지금 받을 돈' 하나를 크게 + 계약금액 · 입금 완료 · 조건부 · 예정은 아래 줄(매출 · 비용 화면과 같은 모양).
+            숫자 · 설명 글은 그대로(이름 → 금액 → 설명 순서도 그대로 — 시험이 이 순서로 읽는다). 넷째 줄(조건부 · 예정)은 돈이 있거나 [자세히] 때만(D-627).
+          */}
+          <section aria-label="이 업체 돈" className="overflow-hidden rounded-(--radius-panel) border border-slate-200 bg-white" data-testid="money-tiles">
+            <div className="px-4 pt-4 pb-3 sm:px-5" data-fee-tile="now">
+              <span className="t-sub block text-slate-500">지금 받을 돈</span>
+              <strong className={`mt-0.5 block text-[2rem] leading-tight font-extrabold tracking-tight tabular-nums sm:text-[2.25rem] ${m.overdue > 0 ? 'text-danger-700' : m.now > 0 ? 'text-warning-700' : 'text-slate-900'}`}>{krwTile(m.now)}</strong>
+              {/* 받을 돈이 모두 미수금이면 설명 없이 빨간 숫자만(D-627 글자 수 한도 — 예전 칸과 같음) */}
+              {!(m.overdue > 0 && m.overdue === m.now) && (
+                <span className={`t-meta block ${m.overdue > 0 ? 'font-semibold text-danger-700' : 'text-slate-500'}`}>
+                  {m.overdue > 0 ? `그중 미수금 ${krwTile(m.overdue)}` : m.now > 0 ? '청구 가능' : '미수금 없음'}
+                </span>
+              )}
+            </div>
+            <div className="flex flex-col divide-y divide-slate-100 border-t border-slate-100">
+              <FeeRow tile="contract" label="계약금액" value={krwTile(m.contract)} hint={m.unknownCount > 0 ? `금액 미정 ${m.unknownCount}건` : undefined} />
+              <FeeRow tile="received" label="입금 완료" value={krwTile(m.received)} tone={m.received > 0 ? 'success' : 'neutral'} />
+              {(feesDetail || m.later > 0) && (
+                <FeeRow
+                  tile="later"
+                  label="조건부 · 예정"
+                  value={krwTile(m.later)}
+                  hint={[m.waiting > 0 ? `조건 대기 ${krwTile(m.waiting)}` : '', m.scheduled > 0 ? `날짜 예정 ${krwTile(m.scheduled)}` : '', m.undated > 0 ? `받을 날 미정 ${krwTile(m.undated)}` : ''].filter(Boolean).join(' · ') || undefined}
+                />
+              )}
+            </div>
+          </section>
 
           {(agentAll > 0 || !feesDetail) && (
             <button type="button" onClick={() => setFeesDetail(!feesDetail)} aria-expanded={feesDetail} data-testid="fees-detail" className="tap t-sub inline-flex items-center gap-1 self-start font-semibold text-brand-700 hover:underline">
@@ -500,5 +515,18 @@ export function FeesPanel({
 
       {planOpen && <ContractPlanSheet record={record} today={today} onSave={onChange} onClose={() => setPlanOpen(false)} />}
     </section>
+  )
+}
+
+/** D-703 수금 요약 아래 줄 — 이름 · 금액 한 줄 + 설명(이름 → 금액 → 설명 순서) */
+function FeeRow({ tile, label, value, hint, tone = 'neutral' }: { tile: string; label: string; value: string; hint?: string; tone?: 'neutral' | 'success' }) {
+  return (
+    <div className="px-4 py-3 sm:px-5" data-fee-tile={tile}>
+      <div className="flex items-baseline justify-between gap-3">
+        <span className="t-body min-w-0 break-keep text-slate-700">{label}</span>
+        <strong className={`t-body shrink-0 font-bold whitespace-nowrap tabular-nums ${tone === 'success' ? 'text-success-700' : 'text-slate-900'}`}>{value}</strong>
+      </div>
+      {hint && <span className="t-meta block break-keep text-slate-500">{hint}</span>}
+    </div>
   )
 }
