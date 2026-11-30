@@ -828,8 +828,8 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
     <div className="flex flex-col gap-5">
       <SavedBadge savedAt={savedAt} />
 
-      {/* 헤더 */}
-      <div className="flex flex-col gap-3">
+      {/* 헤더 — D-696 PC(lg) 는 두 칸: 왼쪽 이름 · 연락처 · 지금 할 것 / 오른쪽 동그라미 바로가기(휴대폰처럼 이름 아래에 두면 머리가 40px 넘게 길어져 회사 정보가 첫 화면 밖으로 밀렸다) */}
+      <div className="flex flex-col gap-3 lg:grid lg:grid-cols-[minmax(0,1fr)_auto] lg:items-start lg:gap-x-6">
         {/*
           U4(D-544) 돌아가는 길 하나 — 고객 관리에서 열었으면 맨 위 경로 줄(고객 관리 › 업체 › 탭)이 그 길이라 단추를 또 두지 않는다.
           다른 곳(영업 관리 · 미팅 준비 …)에서 왔을 때만 그곳으로 돌아가는 단추.
@@ -839,7 +839,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
             type="button"
             data-testid="client-back"
             onClick={goBack}
-            className="tap inline-flex w-fit items-center gap-1.5 text-[0.9375rem] font-medium text-slate-500 hover:text-slate-800"
+            className="tap inline-flex w-fit items-center lg:col-span-2 gap-1.5 text-[0.9375rem] font-medium text-slate-500 hover:text-slate-800"
           >
             <ArrowLeft aria-hidden="true" className="size-4" />
             {`${navFrom.label}로`}
@@ -849,7 +849,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
           머리말은 세 줄로 끝낸다 — 회사명 / 연락처 / 다음 행동.
           상태 변경·보고 문구·보관·가이드는 모바일에서 '더보기' 안으로 넣는다.
         */}
-        <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex flex-wrap items-start justify-between gap-3 lg:col-start-1">
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="t-page min-w-0 break-keep text-slate-900 [overflow-wrap:anywhere]">{record.companyName || '(이름 없음)'}</h1>
@@ -885,18 +885,18 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
 
         {/* D-660 · D-667 이 업체에서 지금 할 것 — 알약 하나. 순서 안에 있는 탭은 아래 '일 순서 안내' 줄 자리에 서고(글자 수 그대로), 순서 밖 탭만 여기에 */}
         {!guideHostsNow && nowItems.length > 0 && (
-          <div className="flex">
+          <div className="flex lg:col-start-1">
             <ClientNowPill items={nowItems} onRun={runNow} />
           </div>
         )}
 
         {/* 주요 행동 — 한 화면에 강조 버튼은 하나만 둔다. D-126: 잠재고객은 서류보다 미팅이 먼저 · U4 휴대폰은 사이를 좁혀 세 단추가 한 줄에
             D-692(토스처럼 ⑦) 휴대폰은 바로가기 칸 — 동그라미 아이콘 위 · 글자 아래(같은 단추 · 같은 이름표 · 강조는 첫 칸 동그라미만 진하게) */}
-        <div className="flex flex-wrap items-center gap-2 max-sm:grid max-sm:auto-cols-fr max-sm:grid-flow-col max-sm:gap-1" data-testid="client-actions">
+        <div className={`grid auto-cols-fr grid-flow-col gap-1 sm:auto-cols-[5.5rem] sm:justify-start sm:gap-2 lg:col-start-2 lg:row-span-2 ${navFrom ? 'lg:row-start-2' : 'lg:row-start-1'}`} data-testid="client-actions">
           {prospect && (
             <Link to={`/sales/meeting?client=${record.id}`} data-testid="client-primary-meeting" className={`${LINK_BUTTON.primary} ${QUICK}`}>
               <span className={QUICK_ICON_PRIMARY}>
-                <Presentation aria-hidden="true" className="size-4 max-sm:size-5" />
+                <Presentation aria-hidden="true" className="size-5" />
               </span>
               미팅 준비
             </Link>
@@ -904,7 +904,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
           {/* D-144: 서류 올리기 — 파일 · 폴더째. 읽자마자 확실한 것은 바로 넣고, 모듈 판정은 맞춤 추천에 */}
           <Button variant={prospect ? 'secondary' : 'primary'} onClick={openUpload} data-testid="client-upload" data-guide="fn-docs-upload" className={QUICK}>
             <span className={prospect ? QUICK_ICON : QUICK_ICON_PRIMARY}>
-              <FileUp aria-hidden="true" className="size-4 max-sm:size-5" />
+              <FileUp aria-hidden="true" className="size-5" />
             </span>
             서류 올리기
           </Button>
@@ -916,14 +916,14 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
           {/* D-122 점 세 개만 두지 않는다 — 글자는 남긴다 */}
           <Button variant="ghost" onClick={() => setMoreOpen(true)} data-testid="client-more" className={QUICK}>
             <span className={QUICK_ICON}>
-              <MoreHorizontal aria-hidden="true" className="size-4 max-sm:size-5" />
+              <MoreHorizontal aria-hidden="true" className="size-5" />
             </span>
             더보기
           </Button>
         </div>
 
         {record.archivedAt && (
-          <p className="rounded-(--radius-control) border border-slate-200 bg-slate-50 px-4 py-2.5 text-[0.9375rem] break-keep text-slate-600">
+          <p className="lg:col-span-2 rounded-(--radius-control) border border-slate-200 bg-slate-50 px-4 py-2.5 text-[0.9375rem] break-keep text-slate-600">
             보관된 업체입니다. 현황표·경고·일정에 나타나지 않습니다. 데이터는 그대로 있습니다.
           </p>
         )}
@@ -2885,13 +2885,17 @@ function docOrder<T extends { key: string; label: string }>(metas: T[], urgent: 
     .map((x) => x.m)
 }
 
-/** D-692(토스처럼 ⑦) 업체 머리 단추 — 휴대폰에서만 바로가기 칸(아이콘 동그라미 위 · 글자 아래). PC 는 예전 단추 그대로 */
+/**
+ * D-692(토스처럼 ⑦) 업체 머리 단추 — 바로가기 칸(아이콘 동그라미 위 · 글자 아래).
+ * D-696(2026-11-30 대표 지시 "PC 에서도 똑같이") PC 도 같은 칸 — 휴대폰은 화면 폭에 고르게, PC 는 왼쪽부터 같은 폭으로.
+ */
+// 단추 부품의 크기 · 색(PC 의 sm:h-10 · 강조 단추 흰 글자)을 이기도록 끝에 ! — 칸 모양은 동그라미가 맡는다
 const QUICK =
-  'max-sm:h-auto max-sm:min-h-0 max-sm:flex-col max-sm:gap-1 max-sm:border-transparent max-sm:bg-transparent max-sm:px-0 max-sm:py-1 max-sm:text-[0.875rem] max-sm:font-semibold max-sm:text-slate-700 max-sm:hover:border-transparent max-sm:hover:bg-slate-50 max-sm:hover:text-slate-900'
-const QUICK_ICON_BASE = 'contents max-sm:flex max-sm:size-12 max-sm:items-center max-sm:justify-center max-sm:rounded-full'
+  'h-auto! min-h-0! flex-col! gap-1! border-transparent! bg-transparent! px-0! py-1! text-[0.875rem]! font-semibold! text-slate-700! hover:border-transparent! hover:bg-slate-50! hover:text-slate-900!'
+const QUICK_ICON_BASE = 'flex size-12 items-center justify-center rounded-full'
 /** 보통 칸 · 강조 칸(첫 칸) — 바탕 이름이 한 칸에 겹치지 않게 나눠 둔다 */
-const QUICK_ICON = `${QUICK_ICON_BASE} max-sm:border max-sm:border-slate-200 max-sm:bg-white`
-const QUICK_ICON_PRIMARY = `${QUICK_ICON_BASE} max-sm:bg-brand-600 max-sm:text-white`
+const QUICK_ICON = `${QUICK_ICON_BASE} border border-slate-200 bg-white`
+const QUICK_ICON_PRIMARY = `${QUICK_ICON_BASE} bg-brand-600 text-white`
 
 export function OperationsClientDetailPage() {
   // U7(D-545) 넓은 PC 는 왼쪽에 업체 목록(업체를 바꿔도 목록은 그대로 · 같은 탭으로) — 좁으면 예전 그대로

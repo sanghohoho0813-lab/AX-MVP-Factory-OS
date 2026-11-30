@@ -48,10 +48,11 @@ export const MENU_ROW = 'tap t-sub flex w-full min-h-11 items-center gap-2 round
 export function PageTools({ children }: { children?: ReactNode }) {
   const ctx = useContext(SlotContext)
   // D-692(토스처럼 ⑧) 휴대폰은 머리줄 자리(#hdr-page-tools)로 옮겨 그린다 — 같은 부품 · 같은 메뉴(React 안의 이어짐은 그대로)
+  // D-696 PC 도 머리줄(#hdr-page-tools-pc · 알림 종 왼쪽) — 자리가 없으면(머리줄 없는 창 · 시험) 예전처럼 경로 줄 오른쪽
   const phone = useIsPhone()
   const [hdrSlot, setHdrSlot] = useState<HTMLElement | null>(null)
   useEffect(() => {
-    setHdrSlot(phone ? document.getElementById('hdr-page-tools') : null)
+    setHdrSlot(document.getElementById(phone ? 'hdr-page-tools' : 'hdr-page-tools-pc'))
   }, [phone])
   const [open, setOpen] = useState(false)
   const [has, setHas] = useState(false)

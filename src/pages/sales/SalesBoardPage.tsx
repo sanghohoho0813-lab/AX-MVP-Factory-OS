@@ -18,7 +18,7 @@ import { Link, useNavigate, useLocation, useSearchParams } from 'react-router-do
 import { fromState } from '../../lib/navFrom'
 import { useQueryInUrl } from '../../lib/useQueryInUrl'
 import { CallButton } from '../../components/ops/opsControls'
-import { BellRing, CalendarCheck, ChevronRight, CirclePlus, Coins, Hourglass, KanbanSquare, Presentation, Route, ScanSearch, Search, TrendingUp } from 'lucide-react'
+import { BellRing, CalendarCheck, ChevronDown, ChevronRight, CirclePlus, Coins, Hourglass, KanbanSquare, Presentation, Route, ScanSearch, Search, TrendingUp } from 'lucide-react'
 import { useClientGrantSummaries, type ClientGrantSummary } from '../../components/grants/useGrants'
 import { WorkspaceScope } from '../../components/workspace/WorkspaceScope'
 import { useToast } from '../../components/ui/toastContext'
@@ -83,20 +83,24 @@ const QUIET_STAGES: SalesStage[] = ['contracted', 'hold', 'lost']
 
 function StageSelect({ record, onMove }: { record: ClientOpsRecord; onMove: (r: ClientOpsRecord, s: SalesStage) => void }) {
   const stage = salesStageOf(record)
+  // D-697 토스처럼 — 칸 가득 찬 입력 상자 대신 작은 알약(누르면 기기의 고르기 판 · 휴대폰은 아래에서 올라온다)
   return (
-    <select
-      value={stage}
-      aria-label={`${record.companyName} 영업 단계`}
-      onChange={(e) => onMove(record, e.target.value as SalesStage)}
-      className="tap t-meta w-full min-w-0 rounded-(--radius-control) border border-slate-200 bg-white px-2 py-1.5 font-medium text-slate-700 focus:border-brand-500 focus:outline-none"
-    >
-      {SALES_STAGE_ORDER.map((s) => (
-        // D-210: 계약한 업체는 계약 전 단계로 고를 수 없다(되돌리기는 업체 화면 '계약 상태' 에서)
-        <option key={s} value={s} disabled={salesMoveBlocked(record, s) !== null}>
-          {SALES_STAGE_LABEL[s]}
-        </option>
-      ))}
-    </select>
+    <span className="relative inline-flex max-w-full min-w-0">
+      <select
+        value={stage}
+        aria-label={`${record.companyName} 영업 단계`}
+        onChange={(e) => onMove(record, e.target.value as SalesStage)}
+        className="tap t-meta max-w-full min-w-0 cursor-pointer appearance-none truncate rounded-full border border-slate-200 bg-white py-1.5 pr-7 pl-3 font-semibold text-slate-700 hover:bg-slate-50 focus:border-brand-500 focus:outline-none"
+      >
+        {SALES_STAGE_ORDER.map((s) => (
+          // D-210: 계약한 업체는 계약 전 단계로 고를 수 없다(되돌리기는 업체 화면 '계약 상태' 에서)
+          <option key={s} value={s} disabled={salesMoveBlocked(record, s) !== null}>
+            {SALES_STAGE_LABEL[s]}
+          </option>
+        ))}
+      </select>
+      <ChevronDown aria-hidden="true" className="pointer-events-none absolute top-1/2 right-2.5 size-3.5 -translate-y-1/2 text-slate-400" />
+    </span>
   )
 }
 
@@ -112,7 +116,8 @@ function SalesCard({ record, today, grants, consultant = false, onOpen, onMove }
     // D-483 오래 멈춘 카드는 테두리 네 변을 주황으로(왼쪽 선만 긋던 것)
     <li data-testid="sales-card" data-stale={stale ? '' : undefined} className={`relative flex flex-col gap-1.5 overflow-hidden rounded-(--radius-control) border bg-white p-3 ${stale ? EDGE_BOX.warning : 'border-slate-200'}`}>
       <button type="button" onClick={onOpen} className="tap flex min-w-0 items-center gap-1 text-left">
-        <span className="t-body min-w-0 truncate font-bold text-slate-900 hover:text-brand-700 hover:underline">{record.companyName || '(이름 없음)'}</span>
+        {/* D-697 PC 좁은 칸에서 '미래바…' 로 잘리던 이름 — 두 줄까지 */}
+        <span className="t-body line-clamp-2 min-w-0 font-bold [overflow-wrap:anywhere] text-slate-900 hover:text-brand-700 hover:underline">{record.companyName || '(이름 없음)'}</span>
         <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-slate-400" />
       </button>
       {/*
@@ -149,18 +154,21 @@ function SalesCard({ record, today, grants, consultant = false, onOpen, onMove }
           지원사업 {grants.fit}건 맞음
         </Link>
       )}
-      <StageSelect record={record} onMove={onMove} />
-      {/* D-122: 아이콘만 두지 않는다 — '미팅 준비' 글자로 */}
-      {!QUIET_STAGES.includes(stage) && (
-        <Link
-          to={`/sales/meeting?client=${record.id}`}
-          aria-label={`${record.companyName} 미팅 준비`}
-          className="tap t-meta inline-flex items-center gap-1 self-start rounded-(--radius-control) px-1 font-semibold text-brand-700 hover:underline"
-        >
-          <Presentation aria-hidden="true" className="size-3.5" />
-          미팅 준비
-        </Link>
-      )}
+      {/* D-697 단계 알약과 '미팅 준비' 를 한 줄에(좁은 칸이면 두 줄) — 카드가 짧아진다 */}
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <StageSelect record={record} onMove={onMove} />
+        {/* D-122: 아이콘만 두지 않는다 — '미팅 준비' 글자로 */}
+        {!QUIET_STAGES.includes(stage) && (
+          <Link
+            to={`/sales/meeting?client=${record.id}`}
+            aria-label={`${record.companyName} 미팅 준비`}
+            className="tap t-meta inline-flex items-center gap-1 rounded-(--radius-control) px-1 font-semibold text-brand-700 hover:underline"
+          >
+            <Presentation aria-hidden="true" className="size-3.5" />
+            미팅 준비
+          </Link>
+        )}
+      </div>
     </li>
   )
 }

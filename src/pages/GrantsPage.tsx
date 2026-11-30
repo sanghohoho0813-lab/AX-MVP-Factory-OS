@@ -244,7 +244,8 @@ function GrantsContent({ workspaceId }: { workspaceId: string | null }) {
               <Plus aria-hidden="true" className="size-4" /> 공고 넣기
             </Button>
             {actions.copyLink && (
-              <Button variant="secondary" onClick={() => void actions.copyLink?.(null)} data-testid="grant-finder-link">
+              // D-697 주 단추 하나 · 보조 하나 — 셋째(찾기 링크)는 글자 단추로 조용하게
+              <Button variant="ghost" onClick={() => void actions.copyLink?.(null)} data-testid="grant-finder-link">
                 <Link2 aria-hidden="true" className="size-4" /> 가망고객용 찾기 링크
               </Button>
             )}
@@ -267,7 +268,8 @@ function GrantsContent({ workspaceId }: { workspaceId: string | null }) {
           <GrantFeedBar feed={feed} onRefresh={() => void feed.refresh()} />
         </ArrangeItem>
         <ArrangeItem id="main" label="공고 · 업체 · 신청 진행" hint="탭과 목록">
-          <div role="tablist" className="flex max-w-md rounded-(--radius-control) border border-slate-200 bg-slate-50 p-0.5">
+          {/* D-697 토스처럼 — 회색 판 안의 흰 칸(고른 탭) 대신 글자 탭 + 밑줄(업체 상세 · 영업 관리 탭과 같은 모양) */}
+          <div role="tablist" className="flex max-w-md border-b border-slate-200">
             {(
               [
                 ['notices', '공고별'],
@@ -275,7 +277,7 @@ function GrantsContent({ workspaceId }: { workspaceId: string | null }) {
                 ['applying', applyingCount ? `신청 진행 ${applyingCount}` : '신청 진행'],
               ] as [View, string][]
             ).map(([k, l]) => (
-              <button key={k} type="button" role="tab" aria-selected={view === k} data-testid={`grant-view-${k}`} onClick={() => setParam('view', k === 'notices' ? '' : k)} className={`tap t-body flex-1 rounded-[8px] px-3 py-2 font-semibold ${view === k ? 'bg-white text-slate-900 shadow-(--shadow-card)' : 'text-slate-500'}`}>
+              <button key={k} type="button" role="tab" aria-selected={view === k} data-testid={`grant-view-${k}`} onClick={() => setParam('view', k === 'notices' ? '' : k)} className={`tap t-body -mb-px flex-1 border-b-2 px-3 py-2 font-semibold whitespace-nowrap ${view === k ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500 hover:text-slate-800'}`}>
                 {l}
               </button>
             ))}

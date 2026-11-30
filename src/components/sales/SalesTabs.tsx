@@ -33,28 +33,26 @@ export function SalesTabs({ part = 'all' }: { part?: 'all' | 'tabs' } = {}) {
   const hrefOf = (to: string) => (client && CLIENT_TABS.has(to) ? `${to}?client=${encodeURIComponent(client)}` : to)
   return (
     <>
+    {/* D-697 토스처럼 — 네모 판 안의 칠한 칸(고른 탭 = 진한 바탕) 대신 글자 탭 + 밑줄(업체 상세 탭과 같은 모양 · PC · 휴대폰 같게) */}
     <nav aria-label="영업 관리 보기" data-testid="sales-tabs" className="no-print w-full sm:w-auto">
-      <ul
-        className="grid gap-1 rounded-(--radius-control) border border-slate-200 bg-white p-1 sm:inline-flex sm:w-auto"
-        style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}
-      >
+      <ul className="flex w-full border-b border-slate-200 sm:w-auto">
         {tabs.map((t, i) => (
-          <li key={t.to} className="min-w-0">
+          <li key={t.to} className="min-w-0 flex-1 sm:flex-none">
             <NavLink
               to={client && CLIENT_TABS.has(t.to) ? `${t.to}?client=${encodeURIComponent(client)}` : t.to}
               end
               data-guide={`fn-sales-tab-${t.to.split('/').pop()}`}
               className={({ isActive }) =>
-                `tap flex h-full flex-col items-center justify-center gap-0.5 rounded-[8px] px-1 py-1.5 text-center font-semibold break-keep sm:flex-row sm:gap-1.5 sm:px-3 sm:py-2 ${
-                  isActive ? 'bg-brand-600 text-white' : 'text-slate-600 hover:bg-slate-50'
+                `tap -mb-px flex h-full min-h-11 items-center justify-center gap-1.5 border-b-2 px-1.5 text-center font-semibold break-keep whitespace-nowrap sm:px-3 ${
+                  isActive ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500 hover:text-slate-800'
                 }`
               }
             >
-              {/* D-118: 안 고른 탭 아이콘은 탭마다 조금씩 다른 구분색(테마를 따라감) — 고른 탭은 흰색 */}
+              {/* D-118: 안 고른 탭 아이콘은 탭마다 조금씩 다른 구분색(테마를 따라감) — 고른 탭은 글자색 */}
               {({ isActive }) => (
                 <>
-                  <t.icon aria-hidden="true" className={`size-4 shrink-0 ${isActive ? '' : 'ramp-text'}`} style={isActive ? undefined : rampAt(i, tabs.length)} />
-                  <span className="text-[0.875rem] leading-tight sm:whitespace-nowrap">{t.label}</span>
+                  <t.icon aria-hidden="true" className={`size-4 shrink-0 max-sm:hidden ${isActive ? '' : 'ramp-text'}`} style={isActive ? undefined : rampAt(i, tabs.length)} />
+                  <span className="text-[0.875rem] leading-tight">{t.label}</span>
                 </>
               )}
             </NavLink>

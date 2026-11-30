@@ -9,12 +9,11 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { Building2, Search } from 'lucide-react'
+import { Building2, ChevronRight, Search } from 'lucide-react'
 import type { ClientOpsRecord } from '../../types/clientOps'
 import { contractStageOf } from '../../types/clientOps'
 import { PICK_EVENT, filterPickClients } from './toolClientPick'
 import { Modal } from '../../components/ui/Modal'
-import { Button } from '../../components/ui/Button'
 
 const STAGE: Record<ReturnType<typeof contractStageOf>, string> = { pre: '잠재고객', signed: '계약 고객', closed: '완료' }
 
@@ -37,19 +36,26 @@ export function ToolClientPicker({
   return (
     <>
       {mode === 'bar' ? (
+        // D-697 토스처럼 — 점선 상자 + 진한 단추(화면의 주 단추와 겹쳤다) 대신 설정 줄 한 줄: 왼쪽 질문 · 오른쪽 '고르기 ›', 줄 전체가 단추
         <div
           data-testid="tool-client-pick"
           // D-627 설명 줄은 마우스를 올리면(글자 수 한도 — 띠에는 질문 한 줄 + 단추만)
           title="고르면 그 업체 숫자(직원 · 매출 · 주소 등)로 채워지고, 결과를 그 업체에 붙일 수 있어요."
-          className="no-print flex items-center gap-x-3 gap-y-1 rounded-(--radius-panel) border border-dashed border-brand-300 bg-white px-3 py-2"
+          className="no-print rounded-(--radius-panel) border border-slate-200 bg-white"
         >
-          <Building2 aria-hidden="true" className="size-4 shrink-0 text-brand-600" />
-          <span className="t-sub min-w-0 flex-1 truncate text-slate-700 sm:whitespace-normal">
-            <b className="font-bold text-slate-900">어느 업체 일인가요?</b>
-          </span>
-          <Button size="sm" variant="primary" onClick={() => setOpen(true)} data-testid="tool-client-pick-open" className="shrink-0">
-            업체 고르기
-          </Button>
+          <button
+            type="button"
+            onClick={() => setOpen(true)}
+            data-testid="tool-client-pick-open"
+            className="tap flex w-full min-w-0 items-center gap-3 rounded-(--radius-panel) px-4 py-2.5 text-left hover:bg-slate-50"
+          >
+            <Building2 aria-hidden="true" className="size-4 shrink-0 text-brand-600" />
+            <span className="t-body min-w-0 flex-1 truncate font-semibold text-slate-900">어느 업체 일인가요?</span>
+            <span className="t-sub inline-flex shrink-0 items-center gap-0.5 font-semibold text-brand-700">
+              업체 고르기
+              <ChevronRight aria-hidden="true" className="size-4" />
+            </span>
+          </button>
         </div>
       ) : (
         <button

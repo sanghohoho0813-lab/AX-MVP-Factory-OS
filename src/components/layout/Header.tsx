@@ -302,6 +302,8 @@ export function Header({ onOpenMobileMenu }: HeaderProps) {
           <GlobalSearch compact />
         </span>
         {/* D-164 대표 ↔ 최은혜 팀장 화면 전환 — D-296 설정 › 계정 · 보기 › 보는 화면에서만. 팀장 화면을 보는 동안에는 본문 위 띠의 [대표로 돌아가기] */}
+        {/* D-696(2026-11-30 대표 지시 "PC 에서도 똑같이") PC [⋯] 이 화면 도구 자리 — 휴대폰처럼 머리줄(예전에는 본문 맨 위 경로 줄 오른쪽) */}
+        <span id="hdr-page-tools-pc" className="hidden lg:contents" />
         <SignalBell />
         <Link
           to="/settings"
