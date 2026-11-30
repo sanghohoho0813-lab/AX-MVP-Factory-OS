@@ -1,0 +1,124 @@
+/**
+ * 중앙 수집 — 기업마당 공고 받아오기(서버 전용 · G6-4).
+ *
+ *  - 화면용 받아오기(api/grants-feed.js)와 같은 주소 · 같은 칸 · 같은 다듬기. 그 파일은 그대로 둔다(지금 화면이 쓰는 길 · 하위 호환).
+ *  - 인증키는 서버 환경변수에서만(VITE_ 이름은 받지 않는다) · 응답 · 기록 · 오류 글에 키를 싣지 않는다.
+ *  - 한 쪽 실패는 다시 시도(네트워크 · 시간 초과 · 5xx · 429 · JSON 아님) — 1초 · 3초 쉬고 최대 3번. 4xx(429 밖)는 다시 하지 않는다.
+ *  - 신청 기간은 해 · 달 · 날이 다 적힌 날짜 둘일 때만 시작 · 끝으로 읽는다(짐작하지 않는다 — 나머지는 원문 글로만 둔다).
+ */
+
+const KEY_NAMES = ['BIZINFO_API_KEY', 'BIZINFO_KEY', 'BIZINFO_CRTFC_KEY', 'BIZINFO_API', 'BIZINFO_SERVICE_KEY']
+export const BIZINFO_ENDPOINT = 'https://www.bizinfo.go.kr/uss/rss/bizinfoApi.do'
+
+export function bizinfoKey(env = process.env) {
+  for (const name of KEY_NAMES) {
+    const v = env[name]
+    if (typeof v === 'string' && v.trim()) return v.trim()
+  }
+  return ''
+}
+
+export const strip = (s) =>
+  String(s ?? '')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/\s+/g, ' ')
+    .trim()
+
+export function itemsOf(data) {
+  if (Array.isArray(data)) return data
+  if (data && Array.isArray(data.jsonArray)) return data.jsonArray
+  if (data && data.response && Array.isArray(data.response.items)) return data.response.items
+  if (data && data.response && data.response.body && Array.isArray(data.response.body.items)) return data.response.body.items
+  return null
+}
+
+function ymd(y, m, d) {
+  const mm = Number(m)
+  const dd = Number(d)
+  const t = new Date(Date.UTC(Number(y), mm - 1, dd))
+  if (!(mm >= 1 && mm <= 12) || t.getUTCMonth() !== mm - 1 || t.getUTCDate() !== dd) return ''
+  return `${y}-${String(mm).padStart(2, '0')}-${String(dd).padStart(2, '0')}`
+}
+
+/** '20261101 ~ 20261130' · '2026-11-01 ~ 2026-11-30' · '2026.11.01~2026.11.30' → 시작 · 끝. 날짜 둘이 아니면 둘 다 '' */
+export function periodDates(text) {
+  const found = []
+  const re = /(20\d{2})(?:[.\-/]\s?(\d{1,2})[.\-/]\s?(\d{1,2})|(\d{2})(\d{2}))(?!\d)/g
+  for (const m of String(text ?? '').matchAll(re)) {
+    const v = m[2] ? ymd(m[1], m[2], m[3]) : ymd(m[1], m[4], m[5])
+    if (v) found.push(v)
+  }
+  if (found.length !== 2 || found[1] < found[0]) return { applyStart: '', applyEnd: '' }
+  return { applyStart: found[0], applyEnd: found[1] }
+}
+
+/** 한 건 — DB(growth_collect_ingest)가 받는 칸 그대로 + 신청 시작 · 끝 */
+export function slimNotice(it) {
+  const pick = (k, max) => strip(it?.[k]).slice(0, max)
+  const period = pick('reqstBeginEndDe', 80)
+  return {
+    pblancId: pick('pblancId', 40),
+    pblancNm: pick('pblancNm', 200),
+    jrsdInsttNm: pick('jrsdInsttNm', 80),
+    excInsttNm: pick('excInsttNm', 80),
+    reqstBeginEndDe: period,
+    ...periodDates(period),
+    pldirSportRealmLclasCodeNm: pick('pldirSportRealmLclasCodeNm', 30),
+    trgetNm: pick('trgetNm', 300),
+    bsnsSumryCn: pick('bsnsSumryCn', 400),
+    pblancUrl: pick('pblancUrl', 300),
+    hashtags: pick('hashtags', 300),
+    creatPnttm: pick('creatPnttm', 30),
+  }
+}
+
+/**
+ * 한 쪽 받아오기(다시 시도 포함). 돌려주는 것: { ok: true, items } · { ok: false, code, retried }
+ * deps: fetch · sleep · key · pageSize · pageIndex · timeoutMs — 시험에서 바꿔 끼운다.
+ */
+export async function fetchBizinfoPage({ fetch: f = globalThis.fetch, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), key, pageSize, pageIndex = 1, paged = false, timeoutMs = 20_000, backoff = [1000, 3000] }) {
+  const q = new URLSearchParams({ crtfcKey: key, dataType: 'json', searchCnt: String(pageSize) })
+  // 쪽 나눠 받기는 대표가 켠 때만(GROWTH_COLLECT_PAGED) — 기업마당이 쪽 번호를 받는지 운영에서 확인하지 못했다(docs/GROWTH_DATA_PIPELINE.md)
+  if (paged) {
+    q.set('pageUnit', String(pageSize))
+    q.set('pageIndex', String(pageIndex))
+  }
+  const url = `${BIZINFO_ENDPOINT}?${q.toString()}`
+  let last = 'fetch_failed'
+  for (let attempt = 0; attempt <= backoff.length; attempt++) {
+    if (attempt > 0) await sleep(backoff[attempt - 1])
+    const ctrl = new AbortController()
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs)
+    try {
+      const r = await f(url, { signal: ctrl.signal, headers: { Accept: 'application/json', 'User-Agent': 'MIRAE-AI-LAB-OS/1.0' } })
+      const text = await r.text()
+      if (!r.ok) {
+        last = `upstream_${r.status}`
+        if (r.status === 429 || r.status >= 500) continue
+        return { ok: false, code: last, retried: attempt }
+      }
+      let data
+      try {
+        data = JSON.parse(text)
+      } catch {
+        // 키가 틀리면 기업마당이 JSON 이 아닌 글을 돌려준다 — 다시 해도 같을 수 있지만 점검 중일 수도 있어 한 번 더
+        last = 'upstream_not_json'
+        continue
+      }
+      const items = itemsOf(data)
+      if (!items) return { ok: false, code: 'upstream_shape', retried: attempt }
+      return { ok: true, items: items.map(slimNotice), retried: attempt }
+    } catch (e) {
+      last = e && e.name === 'AbortError' ? 'timeout' : 'fetch_failed'
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+  return { ok: false, code: last, retried: backoff.length }
+}

@@ -1,5 +1,5 @@
 /**
- * v6.0 기업규모 판정과 공식 자격(G6 · 기준서 FINAL 2 · FINAL 3 · Q35 · Q36).
+ * 중앙 성장관리 기업규모 판정과 공식 자격(G6 · Q35 · Q36).
  *
  * - 중소기업 / 소기업 / 소상공인을 서로 배타적인 한 칸으로 두지 않는다 — smeStatus · smallEnterpriseStatus · microBusinessStatus · 확인서 분류를 따로.
  * - 소상공인 = 소기업이면서 상시근로자 요건(광업 · 제조업 · 건설업 · 운수업 10명 미만 · 그 밖의 업종 5명 미만 — L11 · L12).
@@ -119,7 +119,7 @@ export function classifySize(input: SizeInput): SizeResult {
 }
 
 /* ------------------------------------------------------------------ */
-/* 정책금융 기관 후보(FINAL 3) — 공식 제외만 INELIGIBLE                    */
+/* 정책금융 기관 후보 — 공식 제외만 INELIGIBLE                    */
 /* ------------------------------------------------------------------ */
 
 export type Eligibility = 'ELIGIBLE_PRECHECK' | 'INELIGIBLE' | 'UNKNOWN' | 'NOT_YET' | 'CLOSED'
@@ -135,7 +135,7 @@ export const AGENCY_LABEL: Record<FundingAgency, string> = {
   bank: '은행',
 }
 
-/** 혁신성장 분야 — 자체 선언만으로 확정 금지(FINAL 2) */
+/** 혁신성장 분야 — 자체 선언만으로 확정 금지 */
 export type InnovationStatus = 'SELF_REPORTED' | 'EVIDENCE_COLLECTED' | 'INTERNAL_REVIEWED' | 'AGENCY_CONFIRMED' | 'REJECTED' | 'UNKNOWN'
 
 export interface FundingInput {

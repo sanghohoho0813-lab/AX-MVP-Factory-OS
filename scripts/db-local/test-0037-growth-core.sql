@@ -1,4 +1,4 @@
--- v6.0 중앙 성장관리(0037) 시험 — 로컬 시험 DB(axqa)에서만. test-0036 다음에 돈다. 운영 DB 에는 절대 실행하지 않는다.
+-- 중앙 성장관리(0037) 시험 — 로컬 시험 DB(axqa)에서만. test-0036 다음에 돈다. 운영 DB 에는 절대 실행하지 않는다.
 --   대표 O(19…a1 · 업체 A · B · 성장관리 권한) · 내부 팀장 P(19…b1 · 권한 없음) · 로그인 안 한 사람(anon = 고객사 AX 서버 · 수집기)
 \set QUIET 1
 \set ON_ERROR_STOP 1
@@ -279,3 +279,25 @@ select qa.eq('E50 권한 없는 팀장 — 설치 · 상담 0줄', (select count
 select qa.no('E51 권한 없는 팀장 — 대표 설치 멈추기 막힘', $q$select public.growth_install_set_status((select v from qa.g37 where k = 'instB')::uuid, 'paused')$q$);
 reset role;
 select set_config('request.jwt.claim.sub', '', false);
+select set_config('request.jwt.claim.sub', '19000000-0000-0000-0000-0000000000a1', false);
+set role authenticated;
+insert into qa.g37 select 'instC', (public.growth_install_create(v, 'g37-b', 'B사 상담 AX', 'ax-consult', 'LIVE', '{consultations}'))->>'id' from qa.ids where k = 'O';
+insert into qa.g37 select 'linkC', (public.growth_install_issue_link((select v from qa.g37 where k = 'instC')::uuid, 30))->>'link_token';
+reset role;
+set role anon;
+insert into qa.g37 select 'keyC', (public.growth_connect_exchange((select v from qa.g37 where k = 'linkC'), '대표', '{consultations}'))->>'api_key';
+reset role;
+-- 하루 한도 — 설치 · 범위마다 3,000번(넘으면 그 요청만 막힘 · 센 수는 한도에 머묾) · 새 상담 접수 24시간 30건(같은 요청 번호 다시 보냄은 그대로)
+update public.growth_connect_reads set count = 3000
+ where installation_id = (select v from qa.g37 where k = 'instB')::uuid and op = 'growth_items' and day = (now() at time zone 'Asia/Seoul')::date;
+set role anon;
+select qa.no('E52 하루 3,000번 넘음 — 막힘(53400)', $q$select public.growth_connect_items((select v from qa.g37 where k = 'keyB2'))$q$);
+reset role;
+select qa.eq('E53 막힌 요청은 세지 않음(3000 그대로)', (select count::text from public.growth_connect_reads where installation_id = (select v from qa.g37 where k = 'instB')::uuid and op = 'growth_items' and day = (now() at time zone 'Asia/Seoul')::date), '3000');
+insert into public.growth_consultations (workspace_id, operations_client_id, installation_id, channel, topics, idempotency_key, created_at)
+select (select v from qa.ids where k = 'O'), 'g37-b', (select v from qa.g37 where k = 'instC')::uuid, 'ax', '{funding}', 'flood-' || lpad(g::text, 6, '0'), now() - interval '1 hour'
+  from generate_series(1, 30) g;
+set role anon;
+select qa.no('E54 새 상담 접수 24시간 30건 넘음 — 막힘', $q$select public.growth_connect_consult((select v from qa.g37 where k = 'keyC'), '{funding}', 'x', 'flood-new-0001')$q$);
+select qa.eq('E55 같은 요청 번호 다시 보냄은 한도와 상관없이 그대로', (select (public.growth_connect_consult((select v from qa.g37 where k = 'keyC'), '{funding}', 'x', 'flood-000001'))->>'created'), 'false');
+reset role;

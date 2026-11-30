@@ -117,7 +117,7 @@ before=$(blk supabase/manual/check_applied_0033_0036.sql)
 out=$(blk supabase/manual/apply_0033_0036_all.sql)
 check "성장 묶음 ⑨ 0033 ~ 0035 묶음을 이미 넣은 DB — 넣기 전 '들어감' 3 · '없음' 1(0036) → 0033 ~ 0036 묶음 뒤 오류 0 · 네 줄 '들어감' · 넣은 때 그대로 · 0036 확인 1~6 '좋음'" "$(echo "$before" | grep -cE '^00(33|34|35|36)\|.*\|들어감$') $(echo "$before" | grep -cE '^0036\|.*\|없음$') $(echo "$out" | grep -c ERROR) $(echo "$out" | grep -cE '^00(33|34|35|36)\|.*\|들어감$') $([ "$(since)" = "$S9" ] && echo 같음 || echo 바뀜) $(good supabase/manual/verify_after_0036.sql 6)" "3 1 0 4 같음 6"
 
-# ⑩ v6.0 — 대표가 0033 ~ 0036 묶음을 넣은 운영 모양 DB 에 0037 하나만(대표 승인 뒤 할 일의 연습) — 오류 0 · 확인 1~5 '좋음' · 앞 묶음 그대로 · 다시 넣어도 같음
+# ⑩ 중앙 성장관리 — 대표가 0033 ~ 0036 묶음을 넣은 운영 모양 DB 에 0037 하나만(대표 승인 뒤 할 일의 연습) — 오류 0 · 확인 1~5 '좋음' · 앞 묶음 그대로 · 다시 넣어도 같음
 out=$(blk supabase/migrations/20261130000037_growth_core.sql)
 out2=$(blk supabase/migrations/20261130000037_growth_core.sql)
 after=$(blk supabase/manual/check_applied_0033_0036.sql)

@@ -1,4 +1,4 @@
--- 0037(v6.0 중앙 성장관리) 적용 뒤 확인 — 읽기만
+-- 0037(중앙 성장관리) 적용 뒤 확인 — 읽기만
 -- SQL Editor 에 통째로 붙여 실행. 결과: 번호 | 무엇 | 값 | 판정 — 1~5 가 모두 '좋음' 이면 들어간 것이다. 6~8 은 지금 상태 안내(판정 아님).
 set transaction read only;
 select n, item, val, verdict from (

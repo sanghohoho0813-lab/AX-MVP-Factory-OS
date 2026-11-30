@@ -1,5 +1,5 @@
 /**
- * v6.0 성장관리 서비스 마스터(G6 · 기준서 FINAL 5) — 15개 분류 × 8개 = 120개 serviceId.
+ * 중앙 성장관리 서비스 마스터(G6) — 15개 분류 × 8개 = 120개 serviceId.
  *
  * 이 목록은 '범위를 놓치지 않기 위한 후보' 다. 목록에 있다고 신청 자격 · 서비스 가능성 · 자동 추천을 보장하지 않는다.
  *  - publication(공개 등급): PUBLIC_AUTO(검증되면 자동 공개 가능) · REVIEW_REQUIRED(담당자 승인 전 고객 응답 0) · EXPERT_ONLY(자동 전략 · 상품 추천 0).
@@ -15,7 +15,7 @@ export type Verification = 'DRAFT' | 'REVIEW_REQUIRED' | 'ACTIVE' | 'SUSPENDED' 
 /** 같은 추천을 몇 번 만들 수 있는가(중복 억제 열쇠의 범위) */
 export type ScopeKind = 'notice' | 'tax_year' | 'cert_validity' | 'cycle_year' | 'event' | 'once'
 
-/** 고객이 고르는 상담 주제 10가지(요청서 15번 그대로) */
+/** 고객이 고르는 상담 주제 10가지 */
 export type ConsultTopic =
   | 'funding'
   | 'grant'
@@ -70,7 +70,7 @@ export interface GrowthService {
   publication: Publication
   /** 코드가 정한 시작 상태 — 실제 켜짐은 DB 의 growth_rule_status 가 정한다 */
   verification: Verification
-  /** 최초 개발 우선 규칙 40개(FINAL 5) */
+  /** 최초 개발 우선 규칙 40개 */
   priority: boolean
   scope: ScopeKind
   /** 이어지는 상담 주제(없으면 일반 상담) */

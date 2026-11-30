@@ -95,7 +95,7 @@ psqlq < supabase/migrations/20261128000035_result_new.sql > /dev/null
 # 0036 — D-689 고객 화면 '담당자가 추천해요'(0033 뒤)
 psqlq < supabase/migrations/20261128000036_recommendations.sql > /dev/null
 
-# 0037 — v6.0 중앙 성장관리(규칙 켜짐 · 중앙 공고 · 성장 항목 · AX 연결 · 통합 상담 — 0033 · 0036 뒤)
+# 0037 — 중앙 성장관리(규칙 켜짐 · 중앙 공고 · 성장 항목 · AX 연결 · 통합 상담 — 0033 · 0036 뒤)
 psqlq < supabase/migrations/20261130000037_growth_core.sql > /dev/null
 
 # PostgREST 가 붙을 역할(로컬 시험용 비밀번호)

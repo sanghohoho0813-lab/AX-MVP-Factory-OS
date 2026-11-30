@@ -102,7 +102,7 @@ b=$(v36 | grep -cE '^[1-6]\|.*\|좋음$'); n2=$(cnt36)
 if [ "$a $w $r $rb $b" = "6 0 1 falsefalsefalse 6" ] && [ "$n1" = "$n2" ]; then out="$out
 PASS  확인 SQL(0036): 1~6 '좋음' · 읽기 전용 · 되돌리기 → 고객 · 직원 함수 · 표 읽기 권한 거둠 → 0036 다시 → 다시 '좋음' · 추천 · 관심 기록 그대로($n2)"; else out="$out
 FAIL  확인 SQL(0036): 좋음 $a/6 · 오류 $w · 되돌리기 줄 $r · 되돌린 뒤 [$rb] · 다시 넣은 뒤 좋음 $b/6 · 기록 $n1 → $n2"; fi
-# v6.0 0037 확인(verify_after_0037.sql) — 전부 넣은 DB: 1~5 '좋음' · 오류 0 → 되돌리기 → AX · 수집기 · 직원 읽기 모두 false → 0037 다시 → 다시 '좋음' · 항목 · 설치 기록 그대로
+# 중앙 성장관리 0037 확인(verify_after_0037.sql) — 전부 넣은 DB: 1~5 '좋음' · 오류 0 → 되돌리기 → AX · 수집기 · 직원 읽기 모두 false → 0037 다시 → 다시 '좋음' · 항목 · 설치 기록 그대로
 v37() { su postgres -c "psql -At -F '|' -d $DB -c \"\$(cat supabase/manual/verify_after_0037.sql)\"" 2>&1; }
 cnt37() { su postgres -c "psql -At -d $DB -c \"select (select count(*) from public.growth_items)::text || ':' || (select count(*) from public.growth_installations)::text || ':' || (select count(*) from public.grant_notices)::text\"" 2>&1; }
 a=$(v37 | grep -cE '^[1-5]\|.*\|좋음$'); w=$(v37 | grep -c ERROR); n1=$(cnt37)

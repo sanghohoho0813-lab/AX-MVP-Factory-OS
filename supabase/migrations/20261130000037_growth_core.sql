@@ -1,6 +1,6 @@
 -- 20261130000037_growth_core.sql
 --
--- v6.0 중앙 성장관리(Growth Core · Engine 의 저장 · Connect 의 관문) — 대표 2026-11-30 지시 '중앙 기업성장관리 시스템'.
+-- 중앙 성장관리(Growth Core · Engine 의 저장 · Connect 의 관문) — 대표 2026-11-30 지시 '중앙 기업성장관리 시스템'.
 --   1) 규칙 켜짐 상태(growth_rule_status) — 코드의 서비스 마스터(src/services/growth/catalog.ts)는 그대로, '켜짐(ACTIVE)' 만 DB 에서 검증 기록과 함께.
 --   2) 중앙 공고 저장(grant_notices · grant_notice_versions · grant_collect_runs · growth_collect_config) — 서버 예약 수집이 비밀값으로 넣는다(service_role 0).
 --   3) 업체별 성장 항목(growth_items · growth_item_events) — 열쇠(업체 + serviceId + scopeKey)로 중복 0 · 상태 12 · 영구 숨김 보존 · 승인 전 고객 응답 0.
@@ -890,7 +890,7 @@ language plpgsql
 security definer
 set search_path = public
 as $$
-declare s public.growth_install_secrets; v public.growth_installations;
+declare s public.growth_install_secrets; v public.growth_installations; v_n int;
 begin
   if p_key is null or char_length(p_key) < 40 or char_length(p_key) > 120 then raise exception 'not found' using errcode = 'P0002'; end if;
   select * into s from public.growth_install_secrets where secret_hash = public.growth_hash(p_key) and kind = 'api';
@@ -899,7 +899,10 @@ begin
   if v.status <> 'active' then raise exception 'not found' using errcode = 'P0002'; end if;
   if p_scope is not null and not (p_scope = any (v.consent_scopes)) then raise exception 'not allowed' using errcode = '42501'; end if;
   insert into public.growth_connect_reads (installation_id, day, op) values (v.id, (now() at time zone 'Asia/Seoul')::date, coalesce(p_scope, 'hello'))
-  on conflict (installation_id, day, op) do update set count = growth_connect_reads.count + 1, last_at = now();
+  on conflict (installation_id, day, op) do update set count = growth_connect_reads.count + 1, last_at = now()
+  returning count into v_n;
+  -- 하루 한도(설치 · 범위마다 3,000번) — 넘으면 이번 요청만 막는다(센 줄도 함께 되돌아가 한도에 머문다)
+  if v_n > 3000 then raise exception 'limit' using errcode = '53400'; end if;
   update public.growth_installations set last_seen_at = now() where id = v.id;
   return v;
 end;
@@ -1027,6 +1030,10 @@ begin
   if found then
     if c.operations_client_id <> v.operations_client_id then raise exception 'not found' using errcode = 'P0002'; end if;
     return jsonb_build_object('id', c.id, 'status', c.status, 'created', false);
+  end if;
+  -- 새 접수 한도(설치마다 24시간 30건) — 같은 요청 번호 다시 보냄은 위에서 그대로 돌려줘 막히지 않는다
+  if (select count(*) from public.growth_consultations where installation_id = v.id and created_at > now() - interval '24 hours') >= 30 then
+    raise exception 'limit' using errcode = '53400';
   end if;
   select array_agg(distinct t order by t) into v_topics from unnest(coalesce(p_topics, '{}')) t;
   if v_topics is null or not (v_topics <@ array['funding', 'grant', 'cert', 'tax_save', 'tax_refund', 'corp_funds', 'dividend', 'exec_pay', 'fin_structure', 'ax']::text[]) then
