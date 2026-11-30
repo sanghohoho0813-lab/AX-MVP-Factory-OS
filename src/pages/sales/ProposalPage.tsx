@@ -12,7 +12,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { fromState } from '../../lib/navFrom'
 import { useDraftState } from '../../lib/useSessionDraft'
-import { ChevronRight, FileSignature, PackageSearch, Search } from 'lucide-react'
+import { ChevronDown, ChevronRight, FileSignature, PackageSearch, Search } from 'lucide-react'
 import { WorkspaceScope } from '../../components/workspace/WorkspaceScope'
 import { useToast } from '../../components/ui/toastContext'
 import { Badge, Disclosure, MetricTile, ScreenTitle, Surface, type Tone } from '../../components/ui/primitives'
@@ -721,15 +721,17 @@ function ProposalContent({ workspaceId }: { workspaceId: string | null }) {
         </div>
       ) : (
         <>
-          <label className="flex max-w-xl flex-col gap-1 text-[0.875rem] text-slate-500">
+          {/* D-698 토스처럼 — 입력 상자 대신 고르기 줄(오른쪽 ▾ · 회색 테두리 하나) */}
+          <label className="relative flex max-w-xl flex-col gap-1 text-[0.875rem] text-slate-500">
             고객
-            <select value={record?.id ?? ''} onChange={(e) => pick(e.target.value)} aria-label="제안할 고객" className={`${inputClass} !mt-0 font-semibold`}>
+            <select value={record?.id ?? ''} onChange={(e) => pick(e.target.value)} aria-label="제안할 고객" className={`${inputClass} !mt-0 cursor-pointer appearance-none !border-slate-200 pr-9 font-semibold text-slate-900 hover:bg-slate-50`}>
               {grouped.map((g) => (
                 <optgroup key={g.st} label={SALES_STAGE_LABEL[g.st]}>
                   {g.list.map((r) => <option key={r.id} value={r.id}>{r.companyName}</option>)}
                 </optgroup>
               ))}
             </select>
+            <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-3 bottom-3.5 size-4 text-slate-400" />
           </label>
           {!record && clientId !== '' && (
             <p role="status" data-testid="client-missing" className="t-body rounded-(--radius-control) border border-slate-200 bg-white px-4 py-3 break-keep text-slate-800">

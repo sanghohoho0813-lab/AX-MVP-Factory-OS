@@ -50,9 +50,10 @@ export function TodayPicks({ clients, reco, phone }: { clients: readonly ClientO
           )}
         </span>
       </div>
-      <ul className="flex flex-col gap-2">
+      {/* D-698 토스처럼 — 판 안의 줄마다 또 상자를 두르지 않고 얇은 칸막이 줄로 */}
+      <ul className="flex flex-col divide-y divide-slate-100">
         {shown.map(({ c, chips }) => (
-          <li key={c.id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-(--radius-control) border border-slate-200 bg-white px-3 py-2.5" data-testid="today-pick" data-client={c.id}>
+          <li key={c.id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 py-2.5" data-testid="today-pick" data-client={c.id}>
             <span className="t-body min-w-0 font-bold break-keep text-slate-900">{c.companyName}</span>
             <span className="flex min-w-0 flex-[1_1_12rem] flex-wrap gap-1.5">
               {chips.slice(0, 4).map((g) => (
