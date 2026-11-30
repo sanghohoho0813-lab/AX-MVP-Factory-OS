@@ -2,11 +2,12 @@
  * 중앙 성장관리 우선 규칙 40개 레지스트리 + 자동 발행 관문(G6).
  *
  * 규칙 종류를 섞지 않는다: legal(법령 · 공식 공고) · fact(고객이 확인한 사실) · policy(미래AI랩 제품 결정) · practice(내부 경험칙 — 이 파일에 숫자를 적지 않는다).
- * 관문(liveGate)은 '안 된다' 가 기본이다(fail closed): 공개 등급 PUBLIC_AUTO + 보험 아님 + DB 에서 ACTIVE(검증한 사람 · 때) + 다시 볼 날 안 지남
- * + 연결된 공식 출처가 모두 전문 검증(full)일 때만 자동 공개. 하나라도 빠지면 담당자 승인함으로 간다.
+ * 관문(liveGate)은 '안 된다' 가 기본이다(fail closed): 등록된 서비스 · 공개 등급 PUBLIC_AUTO · 보험 · 전문가 전용 아님 · DB 에서 ACTIVE(켠 사람 · 때)
+ * + 같은 판의 전문가 검증(사람 · 때) · 법령 시행 중 · 다시 볼 날 안 지남 · 연결된 공식 출처가 모두 등록 · 전문 검증(full) · 다시 볼 날 안 지남일 때만 자동 공개.
+ * 하나라도 빠지면 담당자 승인함으로 간다. DB(0038 growth_rule_blocks)가 같은 조건을 늘 다시 본다.
  */
-import { GROWTH_SERVICES, PRIORITY_IDS, serviceById, type Verification } from './catalog'
-import { OFFICIAL_SOURCES, sourceSupportsLive } from './sources'
+import { GROWTH_SERVICES, PRIORITY_IDS, serviceById, type Publication, type Verification } from './catalog'
+import { OFFICIAL_SOURCES, type SourceScope } from './sources'
 
 export type RuleKind = 'legal' | 'fact' | 'policy' | 'practice'
 
@@ -89,45 +90,118 @@ export function ruleFor(serviceId: string): GrowthRule | undefined {
   return RULE_BY_ID.get(serviceId)
 }
 
-/** DB(0037 growth_rule_status) 한 줄 — 없으면 코드의 시작 상태(DRAFT · REVIEW_REQUIRED · EXPERT_ONLY)로 본다 */
+/** DB(growth_rule_status) 한 줄 — 없으면 아직 켜지지 않은 규칙(관문 = 막힘) */
 export interface RuleStatusRow {
   serviceId: string
   status: Verification
+  /** DB 줄의 공개 정책 — 등록부(서비스 마스터)와 다르면 막힘 */
+  publication?: Publication | null
+  ruleVersion?: string | null
+  sourceIds?: readonly string[] | null
   verifiedAt: string | null
   verifiedBy: string | null
   reviewDue: string | null
+  expertVerifiedAt?: string | null
+  expertVerifiedBy?: string | null
+  expertVerifiedVersion?: string | null
+  legalFrom?: string | null
+  legalTo?: string | null
 }
 
+/** 출처 등록부 한 줄(DB growth_source_registry) — 주지 않으면 코드의 출처 목록(sources.ts)으로 본다 */
+export interface SourceRow {
+  id: string
+  scope: SourceScope
+  reviewDue: string
+  verifiedAt: string | null
+  verifiedBy: string | null
+}
+
+/** 관문이 막는 까닭 — DB growth_rule_blocks 와 같은 이름 · 같은 차례(qa:growthconnect 가 양쪽을 맞춰 본다) */
 export type GateBlock =
   | 'unknown_service'
-  | 'not_public_auto'
+  | 'retired'
   | 'insurance'
   | 'expert_only'
+  | 'not_public_auto'
   | 'not_active'
   | 'not_verified_by_person'
+  | 'publication_mismatch'
+  | 'not_expert_verified'
+  | 'version_mismatch'
+  | 'no_review_due'
   | 'review_overdue'
+  | 'legal_not_started'
+  | 'legal_ended'
   | 'no_official_source'
+  | 'source_unknown'
   | 'source_not_full'
-  | 'rule_expired'
+  | 'source_overdue'
+
+export const GATE_BLOCK_LABEL: Record<GateBlock, string> = {
+  unknown_service: '등록되지 않은 서비스',
+  retired: '그만 쓰는 서비스',
+  insurance: '보험(고객 화면 금지)',
+  expert_only: '전문가 전용',
+  not_public_auto: '담당자 승인 서비스',
+  not_active: '아직 켜지지 않음',
+  not_verified_by_person: '켠 사람 · 때 기록 없음',
+  publication_mismatch: '공개 정책이 등록부와 다름',
+  not_expert_verified: '전문가 검증 없음',
+  version_mismatch: '검증한 판과 규칙 판이 다름',
+  no_review_due: '다시 볼 날 없음',
+  review_overdue: '다시 볼 날 지남',
+  legal_not_started: '법령 시행 전(또는 시작일 없음)',
+  legal_ended: '법령 적용 끝',
+  no_official_source: '공식 출처 없음',
+  source_unknown: '등록되지 않은 출처 번호',
+  source_not_full: '출처 전문 검증 전',
+  source_overdue: '출처 다시 볼 날 지남',
+}
+
+const CODE_SOURCES: readonly SourceRow[] = OFFICIAL_SOURCES.map((x) => ({
+  id: x.id,
+  scope: x.scope,
+  reviewDue: x.reviewDue,
+  verifiedAt: x.scope === 'full' ? x.checkedAt : null,
+  verifiedBy: x.scope === 'full' ? 'code' : null,
+}))
 
 /**
- * 자동 공개 관문 — 하나라도 막히면 '담당자 승인 필요'. 고객 화면은 이 관문을 통과했거나 담당자가 승인한 것만 받는다(DB 도 같은 문을 다시 본다).
+ * 자동 공개 관문 — 하나라도 막히면 '담당자 승인 필요'. DB(growth_rule_blocks)와 같은 조건 · 같은 까닭 이름.
+ * 고객 화면은 이 관문을 통과했거나 담당자가 승인한 것만 받는다(DB 가 늘 다시 본다 — 화면 판단을 믿지 않는다).
+ * row 가 없으면 아직 켜지지 않은 규칙(fail closed) — 코드의 규칙 줄(rules)의 출처는 계획일 뿐 관문에 쓰지 않는다.
  */
-export function liveGate(serviceId: string, row: RuleStatusRow | null | undefined, today: string): { ok: boolean; blocks: GateBlock[] } {
+export function liveGate(
+  serviceId: string,
+  row: RuleStatusRow | null | undefined,
+  today: string,
+  sources: readonly SourceRow[] = CODE_SOURCES,
+): { ok: boolean; blocks: GateBlock[] } {
   const s = serviceById(serviceId)
   if (!s) return { ok: false, blocks: ['unknown_service'] }
   const blocks: GateBlock[] = []
   if (s.insurance) blocks.push('insurance')
   if (s.publication === 'EXPERT_ONLY') blocks.push('expert_only')
   else if (s.publication !== 'PUBLIC_AUTO') blocks.push('not_public_auto')
-  const status = row?.status ?? s.verification
-  if (status !== 'ACTIVE') blocks.push('not_active')
-  if (status === 'ACTIVE' && (!row?.verifiedAt || !row?.verifiedBy)) blocks.push('not_verified_by_person')
-  if (row?.reviewDue && row.reviewDue < today) blocks.push('review_overdue')
-  const rule = ruleFor(serviceId)
-  if (!rule || rule.sourceIds.length === 0) blocks.push('no_official_source')
-  else if (!rule.sourceIds.every((id) => sourceSupportsLive(id, today))) blocks.push('source_not_full')
-  if (rule?.effectiveTo && rule.effectiveTo < today) blocks.push('rule_expired')
+  if (!row || row.status !== 'ACTIVE') blocks.push('not_active')
+  else if (!row.verifiedAt || !row.verifiedBy) blocks.push('not_verified_by_person')
+  if (row && row.publication != null && row.publication !== s.publication) blocks.push('publication_mismatch')
+  if (!row || !row.expertVerifiedAt || !row.expertVerifiedBy) blocks.push('not_expert_verified')
+  else if ((row.expertVerifiedVersion ?? null) !== (row.ruleVersion ?? null)) blocks.push('version_mismatch')
+  if (!row || !row.reviewDue) blocks.push('no_review_due')
+  else if (row.reviewDue < today) blocks.push('review_overdue')
+  if (!row || !row.legalFrom || row.legalFrom > today) blocks.push('legal_not_started')
+  if (row && row.legalTo && row.legalTo < today) blocks.push('legal_ended')
+  const ids = row?.sourceIds ?? []
+  if (!row || ids.length === 0) blocks.push('no_official_source')
+  else {
+    const byId = new Map(sources.map((x) => [x.id, x]))
+    if (ids.some((id) => !byId.has(id))) blocks.push('source_unknown')
+    const known = ids.map((id) => byId.get(id)).filter((x): x is SourceRow => !!x)
+    if (known.some((x) => x.scope !== 'full' || !x.verifiedAt || !x.verifiedBy)) blocks.push('source_not_full')
+    if (known.some((x) => x.scope === 'full' && x.verifiedAt && x.verifiedBy && x.reviewDue < today)) blocks.push('source_overdue')
+  }
   return { ok: blocks.length === 0, blocks }
 }
 

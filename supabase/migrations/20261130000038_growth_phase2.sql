@@ -12,7 +12,7 @@
 --   8) 센터 — 일괄 발행(미리보기 뒤 · 한 번에) · 보완 과제 · 다시 볼 항목 · 업체 타임라인 · 닫힌/취소 공고 정리.
 --   9) 잠금 순서 하나: 설치(growth_installations) → 비밀값 → 사용자 → 항목. 연결 토큰 · 교환 · 멈춤 · 해제가 서로 엇갈려 막히지 않게.
 --
--- 원칙: 추가만(표 6 · 열 · 함수 · 정책). 0037 의 함수는 같은 이름 · 같은 인자로 다시 정의(응답은 칸을 더하기만) — 예전 표 · 열 삭제 0.
+-- 원칙: 추가만(표 7 · 열 · 함수 · 정책). 0037 의 함수는 같은 이름 · 같은 인자로 다시 정의(응답은 칸을 더하기만) — 예전 표 · 열 삭제 0.
 -- 먼저 있어야 하는 것: 0037. 되돌리기: supabase/manual/rollback_0038.sql · 확인: supabase/manual/verify_after_0038.sql
 -- 운영 적용 · 실제 고객사 연결 · 예약 실행은 대표 승인 뒤(docs/GROWTH_MASTER_PLAN.md).
 
@@ -2102,12 +2102,38 @@ revoke all on function public.growth_collect_sweep(text) from public, anon, auth
 grant execute on function public.growth_collect_sweep(text) to anon, authenticated;
 
 -- ---------------------------------------------------------------------
+-- 10b. 정책금융 실무 기준값(내부 경험 · 공식 아님) — 화면 번들에 숫자를 넣지 않고 여기서 권한자만 읽는다
+--      (기관별 한도 · 예상액 계산에는 쓰지 않는다 — 실무 적합성 HIGH/MEDIUM/LOW 의 참고선만)
+-- ---------------------------------------------------------------------
+create table if not exists public.growth_practice_params (
+  key        text primary key check (key ~ '^[a-z_]{3,40}$'),
+  value      numeric not null,
+  note       text not null default '' check (char_length(note) <= 200),
+  updated_at timestamptz not null default now()
+);
+comment on table public.growth_practice_params is
+  '정책금융 실무 적합성 참고선(사용자 실무 경험 · 공식 하한 아님 · 고객 노출 금지). 성장관리 권한자만 읽는다. 값을 바꾸면 내부 비교만 달라진다.';
+insert into public.growth_practice_params (key, value, note) values
+  ('kodit_general_revenue_signal', 500000000, '신보 일반 — 연 매출 5~6억은 경험상 강한 준비도 신호(공식 하한 아님)'),
+  ('high_revenue_compare', 600000000, '매출 6억 이상 · 재무 양호 — 신보 일반 우선 검토 줄'),
+  ('large_mfg_revenue', 2000000000, '매출 20억 이상 제조 — 신보 · 기보 조건 비교 줄'),
+  ('tech_mid_revenue', 300000000, '매출 3억 기술기업 — 기보 · 중진공 줄'),
+  ('service_band_min', 100000000, '매출 1~3억 일반 서비스 — 지역신보 · 소진공 줄(아래)'),
+  ('service_band_max', 300000000, '매출 1~3억 일반 서비스 — 지역신보 · 소진공 줄(위)'),
+  ('regional_evidence_months', 3, '지역신보 — 3~6개월 매출 증빙 선호 관찰(공식 최소 아님)'),
+  ('semas_evidence_months', 6, '소진공 — 약 6개월 매출 증빙이 실무상 유리했던 경험'),
+  ('credit_warn', 750, '대표 신용 750 미만 — 내부 주의 신호만'),
+  ('credit_warn_strong', 700, '대표 신용 700 미만 — 내부 주의 신호만'),
+  ('interest_coverage_warn', 1, '이자보상배수 1 미만(특히 2년 연속) — 내부 주의 신호만')
+on conflict (key) do nothing;
+
+-- ---------------------------------------------------------------------
 -- 11. 표 권한 — 앱 계정은 읽기(권한 + 작업공간 + 0026 허락 문)만 · 쓰기는 함수만 · anon 0
 -- ---------------------------------------------------------------------
 do $$
 declare t text;
 begin
-  foreach t in array array['growth_service_registry', 'growth_source_registry', 'growth_service_prefs', 'growth_item_views', 'growth_install_users', 'growth_portal_access'] loop
+  foreach t in array array['growth_service_registry', 'growth_source_registry', 'growth_service_prefs', 'growth_item_views', 'growth_install_users', 'growth_portal_access', 'growth_practice_params'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('revoke all on public.%I from anon, authenticated', t);
     execute format('grant select on public.%I to authenticated', t);
@@ -2116,6 +2142,8 @@ end $$;
 
 drop policy if exists "Growth admins read service registry" on public.growth_service_registry;
 create policy "Growth admins read service registry" on public.growth_service_registry for select to authenticated using (public.growth_admin());
+drop policy if exists "Growth admins read practice params" on public.growth_practice_params;
+create policy "Growth admins read practice params" on public.growth_practice_params for select to authenticated using (public.growth_admin());
 drop policy if exists "Growth admins read source registry" on public.growth_source_registry;
 create policy "Growth admins read source registry" on public.growth_source_registry for select to authenticated using (public.growth_admin());
 
@@ -2146,5 +2174,5 @@ create policy "Growth admins read portal access" on public.growth_portal_access 
 
 commit;
 
--- 표 6(등록부 2 · 서비스 숨김 · 열람 · AX 사용자 · 홈페이지 계정 열기) · 열 더하기(규칙 · 공고 · 항목 · 설치 · 상담)
--- · 0037 함수 다시 정의(같은 인자) · 새 함수(AX 사용자 11 · 홈페이지 계정 7 · 센터 9 · 수집 정리 1).
+-- 표 7(등록부 2 · 서비스 숨김 · 열람 · AX 사용자 · 홈페이지 계정 열기 · 실무 기준값) · 열 더하기(규칙 · 공고 · 항목 · 설치 · 상담)
+-- · 0037 함수 다시 정의(같은 인자) · 새 함수(AX 사용자 길 10 · 홈페이지 계정 7 · 센터 · 수집 정리 1).

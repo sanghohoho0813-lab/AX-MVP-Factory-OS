@@ -39,8 +39,8 @@ select qa.eq('A2 비밀값 · 키 해시 표는 앱 계정도 못 읽음 · 감�
   has_table_privilege('authenticated', 'public.growth_install_secrets', 'select')::text || has_table_privilege('authenticated', 'public.growth_collect_config', 'select')::text
   || (select count(*)::text from pg_policies where tablename = 'growth_audit'),
   'falsefalse2');
--- 0038 을 넣은 DB 에서 돈다 — 0037 의 연결 6 + 수집 3 에 0038 의 사용자 길(연결 11) + 수집 정리 1 이 더해진 목록과 정확히 같아야 한다(내부 함수 0)
-select qa.eq('A3 anon 이 부를 수 있는 함수 = 연결 · 수집 함수뿐(0037 아홉 + 0038 열둘 · 내부 함수 0)',
+-- 0038 을 넣은 DB 에서 돈다 — 0037 의 연결 6 + 수집 3 에 0038 의 사용자 길(연결 10) + 수집 정리 1 이 더해진 목록과 정확히 같아야 한다(내부 함수 0)
+select qa.eq('A3 anon 이 부를 수 있는 함수 = 연결 · 수집 함수뿐(0037 아홉 + 0038 열하나 · 내부 함수 0)',
   (select string_agg(p.proname, ',' order by p.proname) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname like 'grow%' and has_function_privilege('anon', p.oid, 'execute')),
   'growth_collect_begin,growth_collect_finish,growth_collect_ingest,growth_collect_sweep,growth_connect_consult,growth_connect_consult_v2,growth_connect_consults,growth_connect_consults_v2,growth_connect_exchange,growth_connect_exchange_v2,growth_connect_hello,growth_connect_hello_v2,growth_connect_items,growth_connect_items_v2,growth_connect_rotate_key,growth_connect_seen,growth_connect_service_pref,growth_connect_set_state,growth_connect_set_state_v2,growth_connect_users');
 select qa.eq('A4 대표 AI 작업실 권한자는 성장관리 권한도(마이그레이션이 준 줄 — 시험 DB 는 시험이 넣음)',

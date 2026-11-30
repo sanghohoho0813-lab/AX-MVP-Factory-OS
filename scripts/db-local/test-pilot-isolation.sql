@@ -41,6 +41,9 @@ begin
   -- 표 check(RISK08 ⇒ EXPERT_ONLY)가 먼저 잡히면 첫 값이 'RISK08' 이 된다 — 칸 값으로 고정
   if tbl = 'growth_items' and col = 'publication' then return quote_literal('REVIEW_REQUIRED'); end if;
   if tbl = 'growth_consultations' and col = 'topics' then return quote_literal('{funding}'); end if;
+  -- 0038 서비스 숨김: 등록부에 있는 서비스 번호 · 씨앗은 빈 칸(끝날)을 넣지 않으므로 숨김(hidden)
+  if tbl = 'growth_service_prefs' and col = 'service_id' then return quote_literal('GOV01'); end if;
+  if tbl = 'growth_service_prefs' and col = 'state' then return quote_literal('hidden'); end if;
   -- 허용 값이 정해진 칸(check)은 첫 값
   select pg_get_constraintdef(c.oid) into chk from pg_constraint c join pg_class r on r.oid = c.conrelid join pg_namespace n on n.oid = r.relnamespace
    where n.nspname = 'public' and r.relname = tbl and c.contype = 'c' and pg_get_constraintdef(c.oid) like '%' || col || '%' limit 1;

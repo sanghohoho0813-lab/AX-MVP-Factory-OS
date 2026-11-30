@@ -20,7 +20,7 @@ begin
   end loop;
 end $$;
 revoke select on public.growth_service_registry, public.growth_source_registry, public.growth_service_prefs, public.growth_item_views,
-                 public.growth_install_users, public.growth_portal_access from authenticated;
+                 public.growth_install_users, public.growth_portal_access, public.growth_practice_params from authenticated;
 commit;
 -- 확인: false | false | false | false 이면 되돌려진 것
 select has_function_privilege('anon', 'public.growth_connect_items_v2(text,text,boolean)', 'execute') as ax_items_v2,

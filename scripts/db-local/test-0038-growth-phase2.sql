@@ -56,13 +56,13 @@ insert into public.grant_notices (source, source_id, title, apply_start, apply_e
 insert into qa.g38 select 'n' || substr(source_id, 9), id::text from public.grant_notices where source_id like 'PBLN_38_%';
 
 -- ---------- A. 구조 ----------
-select qa.eq('A1 새 표 6개 RLS 켜짐 · anon 권한 0 · 앱 계정 쓰기 0',
+select qa.eq('A1 새 표 7개 RLS 켜짐 · anon 권한 0 · 앱 계정 쓰기 0',
   (select count(*) filter (where c.relrowsecurity)::text from pg_class c where c.relnamespace = 'public'::regnamespace and c.relname in
-     ('growth_service_registry','growth_source_registry','growth_service_prefs','growth_item_views','growth_install_users','growth_portal_access')) || ' ' ||
+     ('growth_service_registry','growth_source_registry','growth_service_prefs','growth_item_views','growth_install_users','growth_portal_access','growth_practice_params')) || ' ' ||
   (select count(*)::text from information_schema.role_table_grants where table_schema = 'public' and grantee = 'anon' and table_name in
-     ('growth_service_registry','growth_source_registry','growth_service_prefs','growth_item_views','growth_install_users','growth_portal_access')) || ' ' ||
+     ('growth_service_registry','growth_source_registry','growth_service_prefs','growth_item_views','growth_install_users','growth_portal_access','growth_practice_params')) || ' ' ||
   (select count(*)::text from information_schema.role_table_grants where table_schema = 'public' and grantee = 'authenticated' and privilege_type in ('INSERT','UPDATE','DELETE') and table_name in
-     ('growth_service_registry','growth_source_registry','growth_service_prefs','growth_item_views','growth_install_users','growth_portal_access')), '6 0 0');
+     ('growth_service_registry','growth_source_registry','growth_service_prefs','growth_item_views','growth_install_users','growth_portal_access','growth_practice_params')), '7 0 0');
 select qa.eq('A2 서비스 등록부 120 · 전문가 전용 5 · 법정 의무 8 · 자동 공개 가능 69 · 출처 18',
   (select count(*)::text from public.growth_service_registry) || ' ' || (select count(*) filter (where expert_only)::text from public.growth_service_registry) || ' ' ||
   (select count(*) filter (where obligation)::text from public.growth_service_registry) || ' ' || (select count(*) filter (where publication = 'PUBLIC_AUTO')::text from public.growth_service_registry) || ' ' ||
@@ -125,7 +125,15 @@ select set_config('request.jwt.claim.sub', '19000000-0000-0000-0000-0000000000b1
 set role authenticated;
 select qa.err('B27 권한 없는 팀장 — 출처 검증 막힘', $q$select public.growth_source_set('L01', 'full', qa.today() + 30)$q$, 'not allowed');
 select qa.err('B28 권한 없는 팀장 — 규칙 검증 막힘', $q$select public.growth_rule_verify('CERT01', '1.0.0', '{L01}', qa.today() - 1, null, qa.today() + 30)$q$, 'not allowed');
-select qa.eq('B29 권한 없는 팀장 — 등록부 표 0줄', (select count(*)::text from public.growth_service_registry) || ' ' || (select count(*)::text from public.growth_source_registry), '0 0');
+select qa.eq('B29 권한 없는 팀장 — 등록부 · 실무 기준값 표 0줄', (select count(*)::text from public.growth_service_registry) || ' ' || (select count(*)::text from public.growth_source_registry) || ' ' || (select count(*)::text from public.growth_practice_params), '0 0 0');
+reset role;
+select set_config('request.jwt.claim.sub', '19000000-0000-0000-0000-0000000000a1', false);
+set role authenticated;
+select qa.eq('B30 대표(성장관리 권한) — 실무 기준값 11줄 읽음 · 고치기 막힘', (select count(*)::text from public.growth_practice_params), '11');
+select qa.no('B31 대표도 표에 직접 쓰기 막힘(함수 없음 — SQL 로만)', $q$update public.growth_practice_params set value = 1 where key = 'credit_warn'$q$);
+reset role;
+set role anon;
+select qa.no('B32 anon — 실무 기준값 읽기 막힘', $q$select count(*) from public.growth_practice_params$q$);
 reset role;
 
 -- ---------- C. 공고 상태 · 금액(검증한 것만 · 전체 예산은 고객에게 0) ----------
