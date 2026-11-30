@@ -1438,14 +1438,16 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
                       {meta.recurring ? '반복' : ''}
                     </p>
                   )}
+                  {/* D-698 토스처럼 — 입력 상자 대신 작은 알약(영업 보드 단계와 같은 모양 · 누르면 기기의 고르기 판) */}
                   <div className="flex items-center gap-2 pl-6 sm:pl-0">
+                    <span className="relative inline-flex shrink-0">
                     <select
                       aria-label={`${meta.label} 상태`}
                       value={state.status}
                       onChange={(e) =>
                         void commit(withService(record, meta.key, { status: e.target.value as ServiceStatus }))
                       }
-                      className="min-h-10 shrink-0 rounded-(--radius-control) border border-slate-300 bg-white px-2.5 py-1.5 text-[0.9375rem] font-medium sm:min-h-0"
+                      className="min-h-10 shrink-0 cursor-pointer appearance-none rounded-full border border-slate-200 bg-white py-1.5 pr-8 pl-3.5 text-[0.9375rem] font-semibold text-slate-700 hover:bg-slate-50 sm:min-h-0"
                     >
                       {SERVICE_STATUS_ORDER.map((s) => (
                         <option key={s} value={s}>
@@ -1453,6 +1455,8 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
                         </option>
                       ))}
                     </select>
+                    <ChevronDown aria-hidden="true" className="pointer-events-none absolute top-1/2 right-2.5 size-3.5 -translate-y-1/2 text-slate-400" />
+                    </span>
                   </div>
                 </div>
 

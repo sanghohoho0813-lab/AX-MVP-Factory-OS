@@ -7254,13 +7254,13 @@ export default function SubsidyApp(props){
           )}
 
           {companies.length===0&&(
-            <div data-testid="emp-empty" style={{display:"flex",alignItems:"center",gap:14,flexWrap:"wrap",background:"#F8FAFC",border:"2px dashed var(--color-brand-200)",borderRadius:"var(--radius-panel)",padding:"16px 18px",marginBottom:20}}>{/* [D-362] 한 줄 크기로 — 예전 큰 빈 화면(아이콘 · 두 줄 설명)은 첫 화면을 한 뼘 넘게 차지했다 */}
-              <div aria-hidden="true" style={{fontSize:30,lineHeight:1,flexShrink:0}}>🏢</div>
-              <div style={{flex:"1 1 240px",minWidth:0}}>
+            <div data-testid="emp-empty" style={{display:"flex",alignItems:"center",gap:12,flexWrap:"wrap",background:"#fff",border:"1px solid var(--color-slate-200)",borderRadius:"var(--radius-panel)",padding:"10px 16px",marginBottom:20}}>{/* [D-698] 토스처럼 — 회색 바탕 점선 상자 + 진한 단추 대신 흰 판 한 줄 */}{/* [D-362] 한 줄 크기로 — 예전 큰 빈 화면(아이콘 · 두 줄 설명)은 첫 화면을 한 뼘 넘게 차지했다 */}
+              <div aria-hidden="true" style={{fontSize:18,lineHeight:1,flexShrink:0}}>🏢</div>
+              <div style={{flex:"1 1 0%",minWidth:0}}>
                 {/* [D-627] 글자 수 한도 — 설명 줄은 마우스를 올리면(title) */}
-                <h3 title="고객 관리에 있는 업체 가운데 고릅니다 — 직원을 넣으면 회차 · 서류 · 수수료 · 보고서가 이어져요." style={{margin:0,fontSize:18,fontWeight:800,color:"#0F172A",wordBreak:"keep-all"}}>관리할 업체를 고르세요</h3>
+                <h3 title="고객 관리에 있는 업체 가운데 고릅니다 — 직원을 넣으면 회차 · 서류 · 수수료 · 보고서가 이어져요." style={{margin:0,fontSize:16,fontWeight:700,color:"#0F172A",wordBreak:"keep-all"}}>관리할 업체를 고르세요</h3>
               </div>
-              <button onClick={function(){if(!requirePlan())return;stAddComp[1](true);}} style={{flexShrink:0,minHeight:44,background:"var(--color-brand-600)",color:"#fff",border:"none",borderRadius:12,padding:"11px 22px",fontSize:15,fontWeight:700,cursor:"pointer",fontFamily:FF,boxShadow:"0 2px 8px color-mix(in srgb, var(--color-brand-600) 20%, transparent)"}}>+ 업체 고르기</button>
+              <button onClick={function(){if(!requirePlan())return;stAddComp[1](true);}} style={{flexShrink:0,minHeight:44,background:"transparent",color:"var(--color-brand-700)",border:"none",borderRadius:12,padding:"8px 6px",fontSize:15,fontWeight:700,cursor:"pointer",fontFamily:FF}}>업체 고르기 ›</button>
             </div>
           )}
 

@@ -18,20 +18,21 @@ const TABS: { to: string; label: string; icon: LucideIcon }[] = [
 export function ScheduleTabs() {
   return (
     <nav aria-label="일정 보기" data-testid="schedule-tabs" className="no-print">
-      {/* 휴대폰: 네 칸이 한 줄에 다 보이게(아이콘 위 · 글 아래) — 옆으로 밀어야 보이던 '전체 기록' 이 없게 */}
-      <ul className="grid grid-cols-4 gap-1 rounded-(--radius-control) border border-slate-200 bg-white p-1 sm:inline-flex sm:w-auto">
+      {/* 휴대폰: 네 칸이 한 줄에 다 보이게 — 옆으로 밀어야 보이던 '전체 기록' 이 없게.
+          D-698 토스처럼 — 칠한 칸(고른 탭 = 진한 바탕) 대신 글자 탭 + 밑줄(업체 상세 · 영업 관리 탭과 같은 모양) · 휴대폰은 글자만 */}
+      <ul className="grid grid-cols-4 border-b border-slate-200 sm:inline-flex sm:w-auto">
         {TABS.map((t) => (
           <li key={t.to} className="min-w-0">
             <NavLink
               to={t.to}
               end
               className={({ isActive }) =>
-                `tap flex h-full flex-col items-center justify-center gap-0.5 rounded-[8px] px-1 py-1.5 text-center font-semibold break-keep sm:flex-row sm:gap-1.5 sm:px-3 sm:py-2 ${
-                  isActive ? 'bg-brand-600 text-white' : 'text-slate-600 hover:bg-slate-50'
+                `tap -mb-px flex h-full min-h-11 items-center justify-center gap-1.5 border-b-2 px-1 text-center font-semibold break-keep sm:px-3 ${
+                  isActive ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500 hover:text-slate-800'
                 }`
               }
             >
-              <t.icon aria-hidden="true" className="size-4 shrink-0" />
+              <t.icon aria-hidden="true" className="size-4 shrink-0 max-sm:hidden" />
               <span className="text-[0.875rem] leading-tight sm:whitespace-nowrap">{t.label}</span>
             </NavLink>
           </li>

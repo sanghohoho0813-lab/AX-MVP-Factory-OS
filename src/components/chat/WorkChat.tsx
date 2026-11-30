@@ -455,11 +455,12 @@ export function WorkChat(p: WorkChatProps) {
   /** 대화창의 회사 고르기 · [사용 방법] — 판 맨 위 한 줄 */
   const dockHead = (
     <div className="flex shrink-0 items-center gap-1.5 px-3 pt-3" data-testid="chat-head">
-      <label className="flex min-w-0 flex-1 items-center">
+      <label className="relative flex min-w-0 flex-1 items-center">
         <span className="sr-only">회사</span>
-        <select ref={pickRef} value={p.clientId} onChange={(e) => p.onClient(e.target.value)} className="tap t-sub min-h-11 w-full min-w-0 rounded-(--radius-control) border border-slate-300 bg-white px-3 py-2" data-testid="chat-client">
+        <select ref={pickRef} value={p.clientId} onChange={(e) => p.onClient(e.target.value)} className="tap t-sub min-h-11 w-full min-w-0 cursor-pointer appearance-none rounded-(--radius-control) border border-slate-200 bg-white py-2 pr-9 pl-3 font-semibold text-slate-900 hover:bg-slate-50" data-testid="chat-client">
           {options}
         </select>
+        <ChevronDown aria-hidden="true" className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-slate-400" />
       </label>
       {/* 휴대폰은 그림만(회사 칸을 넓게) — PC 오른쪽 판에서는 글도 */}
       <Button variant="ghost" size="sm" className="shrink-0" onClick={() => setGuide(true)} aria-label="사용 방법" title="사용 방법" data-testid="chat-guide-open">
@@ -608,11 +609,13 @@ export function WorkChat(p: WorkChatProps) {
             title={p.title}
             sub={p.frame.sub}
             context={
-              <label className="flex min-w-0 flex-1 items-center gap-2 sm:flex-none">
+              <label className="relative flex min-w-0 flex-1 items-center gap-2 sm:flex-none">
                 <span className="t-sub sr-only shrink-0 font-semibold text-slate-600 sm:not-sr-only">회사</span>
-                <select value={p.clientId} onChange={(e) => p.onClient(e.target.value)} className="tap t-body min-w-0 flex-1 rounded-(--radius-control) border border-slate-300 bg-white px-3 py-2 sm:w-80 sm:max-w-sm sm:flex-none" data-testid="page-client">
+                {/* D-698 토스처럼 — 입력 상자 모양 대신 고르기 줄(글자 굵게 · 오른쪽 ▾ · 회색 테두리 하나) */}
+                <select value={p.clientId} onChange={(e) => p.onClient(e.target.value)} className="tap t-body min-w-0 flex-1 cursor-pointer appearance-none rounded-(--radius-control) border border-slate-200 bg-white py-2 pr-9 pl-3 font-semibold text-slate-900 hover:bg-slate-50 sm:w-80 sm:max-w-sm sm:flex-none" data-testid="page-client">
                   {options}
                 </select>
+                <ChevronDown aria-hidden="true" className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-slate-400" />
               </label>
             }
             actions={

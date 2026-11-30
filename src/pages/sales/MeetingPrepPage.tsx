@@ -845,9 +845,9 @@ function MeetingContent({ workspaceId }: { workspaceId: string | null }) {
               {round === 1 && (
                 <>
                   {/* D-167: 1차 준비 방법 둘 — 크레탑 분석기로 · 크레탑 없이 항목만 바로 고르기(경험 많은 컨설턴트) */}
-                  {!customer && <div role="radiogroup" aria-label="1차 미팅 준비 방법" data-testid="prep-mode" className="grid grid-cols-2 gap-1 rounded-(--radius-control) border border-slate-200 bg-white p-1 sm:inline-flex sm:self-start">
+                  {!customer && <div role="radiogroup" aria-label="1차 미팅 준비 방법" data-testid="prep-mode" className="grid grid-cols-2 gap-1 rounded-(--radius-control) bg-slate-100 p-1 sm:inline-flex sm:self-start">
                     {([['cretop', '크레탑 분석기로'], ['direct', '항목만 바로 고르기']] as const).map(([k, label]) => (
-                      <button key={k} type="button" role="radio" aria-checked={prepMode === k} onClick={() => setPrepMode(k)} className={`tap rounded-[8px] px-3 py-2 text-[0.875rem] font-semibold break-keep sm:px-4 ${prepMode === k ? 'bg-brand-600 text-white' : 'text-slate-600 hover:bg-slate-50'}`}>
+                      <button key={k} type="button" role="radio" aria-checked={prepMode === k} onClick={() => setPrepMode(k)} className={`tap rounded-[8px] px-3 py-2 text-[0.875rem] font-semibold break-keep sm:px-4 ${prepMode === k ? 'bg-white text-slate-900 shadow-(--shadow-card)' : 'text-slate-500 hover:text-slate-800'}`}>
                         {label}
                       </button>
                     ))}

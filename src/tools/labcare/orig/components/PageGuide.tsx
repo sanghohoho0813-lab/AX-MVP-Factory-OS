@@ -62,7 +62,7 @@ export default function PageGuide({
         </button>
       ) : null}
 
-      <div className="rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-2.5">
+      <div className="rounded-xl border border-slate-200 bg-white px-4 py-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <button type="button" onClick={toggle} className="tap inline-flex items-center gap-2 text-sm font-bold text-slate-600 hover:text-navy-700">
             <span className="text-base">💡</span>

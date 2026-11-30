@@ -964,7 +964,7 @@ function OperationsHubContent({ workspaceId, myWorkspaces = [] }: { workspaceId:
               <div className="flex flex-wrap items-center gap-x-2 gap-y-3" data-testid="client-pickers">
                 {/* D-114: 계약 고객 · 잠재고객 · 전체 */}
                 {typed.length > 0 && !showArchived && (
-                  <div role="group" aria-label="고객 구분" data-testid="client-segment" className="order-1 grid w-full grid-cols-3 gap-1 rounded-(--radius-control) border border-slate-200 bg-white p-1 sm:order-2 sm:inline-flex sm:w-auto">
+                  <div role="group" aria-label="고객 구분" data-testid="client-segment" className="order-1 grid w-full grid-cols-3 gap-1 rounded-(--radius-control) bg-slate-100 p-1 sm:order-2 sm:inline-flex sm:w-auto">
                     {SEGMENTS.map((sg) => {
                       const n = sg.key === 'contract' ? contractCount : sg.key === 'prospect' ? prospectCount : contractCount + prospectCount
                       const on = segment === sg.key
@@ -975,10 +975,10 @@ function OperationsHubContent({ workspaceId, myWorkspaces = [] }: { workspaceId:
                           aria-pressed={on}
                           onClick={() => setSegment(sg.key)}
                           data-guide="fn-clients-segment"
-                          className={`tap flex items-center justify-center gap-1.5 rounded-[8px] px-2 py-2 font-semibold break-keep sm:px-4 ${on ? 'bg-brand-600 text-white' : 'text-slate-600 hover:bg-slate-50'}`}
+                          className={`tap flex items-center justify-center gap-1.5 rounded-[8px] px-2 py-2 font-semibold break-keep sm:px-4 ${on ? 'bg-white text-slate-900 shadow-(--shadow-card)' : 'text-slate-500 hover:text-slate-800'}`}
                         >
                           <span className="text-[0.875rem]">{sg.label}</span>
-                          <span className={`t-meta tabular-nums ${on ? 'text-white/85' : 'text-slate-400'}`}>{n}</span>
+                          <span className={`t-meta tabular-nums ${on ? 'text-slate-500' : 'text-slate-400'}`}>{n}</span>
                         </button>
                       )
                     })}
@@ -1033,7 +1033,7 @@ function OperationsHubContent({ workspaceId, myWorkspaces = [] }: { workspaceId:
                 )}
                 {/* D-181: 고객 종류 — 중소기업 고객 · 컨설턴트 고객(대표만 · 팀장 화면에는 없다) · 휴대폰은 거르기 줄 오른쪽 끝에 작게 */}
                 {!pilot && (records.length > 0 || ctype === 'consultant') && (
-                  <div role="tablist" aria-label="고객 종류" data-testid="client-type-tabs" className="order-3 ml-auto inline-flex gap-1 rounded-(--radius-control) border border-slate-200 bg-white p-1 sm:order-1 sm:ml-0">
+                  <div role="tablist" aria-label="고객 종류" data-testid="client-type-tabs" className="order-3 ml-auto inline-flex gap-1 rounded-(--radius-control) bg-slate-100 p-1 sm:order-1 sm:ml-0">
                     {CLIENT_TYPES.map((t) => {
                       const on = ctype === t
                       const Icon = t === 'sme' ? Building2 : BriefcaseBusiness
@@ -1048,13 +1048,13 @@ function OperationsHubContent({ workspaceId, myWorkspaces = [] }: { workspaceId:
                           data-testid={`client-type-${t}`}
                           onClick={() => switchType(t)}
                           className={`tap inline-flex shrink-0 items-center gap-1.5 rounded-[8px] px-2.5 py-2 text-[0.875rem] font-semibold whitespace-nowrap sm:px-3 ${
-                            on ? 'bg-brand-600 text-white' : 'text-slate-600 hover:bg-slate-50'
+                            on ? 'bg-white text-slate-900 shadow-(--shadow-card)' : 'text-slate-500 hover:text-slate-800'
                           }`}
                         >
                           <Icon aria-hidden="true" className="size-4" />
                           {/* D-627 이름은 아이콘 · 마우스 올림(title)으로 — 화면 글자는 숫자만 */}
                           <span className="sr-only">{CLIENT_TYPE_LABEL[t]}</span>
-                          <span className={`t-meta tabular-nums ${on ? 'text-white/85' : 'text-slate-400'}`}>{typeCount[t]}</span>
+                          <span className={`t-meta tabular-nums ${on ? 'text-slate-500' : 'text-slate-400'}`}>{typeCount[t]}</span>
                         </button>
                       )
                     })}

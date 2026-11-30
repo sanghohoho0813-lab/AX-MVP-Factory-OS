@@ -1750,7 +1750,7 @@ export function CretopMiniApp({ history = [], onSaved, onDelete, extraInput, res
             )}
             {extraInput ? <div style={{ marginTop: 12 }}>{extraInput}</div> : null}
             <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 12, flexWrap: "wrap" }}>
-              <button onClick={runDiagnosis} disabled={busy} data-testid="cretop-run" style={{ border: "none", borderRadius: 11, padding: "14px 26px", fontSize: "1rem", fontWeight: 800, fontFamily: FF, whiteSpace: "nowrap", cursor: busy ? "default" : "pointer", color: "#fff", background: busy ? T.mute : `linear-gradient(135deg,${T.brand},${T.teal})`, opacity: busy ? 0.8 : 1 }}>{busy ? "처리 중…" : "재무진단 실행"}</button>
+              <button onClick={runDiagnosis} disabled={busy} data-testid="cretop-run" style={{ border: "none", borderRadius: 11, padding: "14px 26px", fontSize: "1rem", fontWeight: 800, fontFamily: FF, whiteSpace: "nowrap", cursor: busy ? "default" : "pointer", color: "#fff", background: busy ? T.mute : "var(--color-brand-600)", opacity: busy ? 0.8 : 1 }}>{busy ? "처리 중…" : "재무진단 실행"}</button>{/* D-698 그라데이션 대신 다른 화면과 같은 주 단추 색 하나 */}
               {status ? <span style={{ fontSize: "0.9375rem", color: T.sub }}>{status}</span> : null}
             </div>
             {err ? <div style={{ marginTop: 12, fontSize: "0.9375rem", color: T.warnInk, background: T.warnBg, border: `1px solid ${T.warnInk}22`, borderRadius: 8, padding: "10px 12px" }}>{err}</div> : null}

@@ -100,9 +100,10 @@ export default function DashboardPage() {
       actions={
         <Link
           href="/tasks"
-          className="rounded-lg bg-navy-700 px-5 py-2.5 text-base font-bold text-white transition-colors hover:bg-navy-800"
+          // D-698 토스처럼 — 숫자를 알려 주는 곳이라 진한 단추(화면의 주 단추와 겹침) 대신 글자 링크
+          className="tap inline-flex items-center gap-1 rounded-lg px-2 text-base font-bold text-navy-700 hover:bg-slate-50"
         >
-          오늘 할 일 {tasks.length}건
+          오늘 할 일 {tasks.length}건 ›
         </Link>
       }
     >
@@ -165,7 +166,7 @@ export default function DashboardPage() {
       {(stats?.managedClients ?? 0) === 0 ? (
         // D-627 글자 수 한도 — ① → ② → ③ 설명 문장은 마우스를 올리면(title) · 단추 두 개가 같은 순서를 말한다
         <section
-          className="rounded-2xl border-2 border-dashed border-slate-300 bg-white px-6 py-6 text-center"
+          className="rounded-2xl border border-slate-200 bg-white px-6 py-6 text-center"
           data-testid="lab-dash-empty"
           title="① 업체 목록에서 고객사를 넣고 → ② 설립 가능성을 체크하면 → ③ 여기에 오늘 할 일 · 설립 진행 · 연구노트 · 변경신고 기한 · 고객 리포트가 저절로 모여요."
         >
