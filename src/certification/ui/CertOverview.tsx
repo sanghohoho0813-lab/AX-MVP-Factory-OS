@@ -60,17 +60,19 @@ export function PickClient() {
         {clients && clients.length === 0 ? (
           <Blank title="아직 업체가 없습니다. 고객 관리에서 업체를 먼저 등록해 주세요." />
         ) : (
-          <label className="flex flex-col gap-1">
+          <label className="relative flex flex-col gap-1 sm:max-w-md">
+            {/* D-699 토스처럼 — 입력 상자 대신 고르기 줄(굵은 글자 · 오른쪽 ▾) */}
             <span className="sr-only">업체</span>
             <select
               defaultValue=""
               onChange={(e) => e.target.value && navigate(`?client=${e.target.value}`)}
-              className="tap t-body w-full rounded-(--radius-control) border border-slate-300 bg-white px-3 py-2.5 focus:border-brand-500 focus:outline-none sm:max-w-md"
+              className="tap t-body w-full cursor-pointer appearance-none rounded-(--radius-control) border border-slate-200 bg-white py-2.5 pr-9 pl-3 font-semibold text-slate-900 hover:bg-slate-50 focus:border-brand-500 focus:outline-none"
               data-testid="cert-client-select"
             >
               <option value="">업체 고르기</option>
               {clients && <ClientPickerOptions clients={clients.map((c) => ({ id: c.id, companyName: c.companyName, businessNumber: c.businessNumber, corporateNumber: c.corporateNumber }))} />}
             </select>
+            <ChevronDown aria-hidden="true" className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-slate-400" />
           </label>
         )}
       </div>

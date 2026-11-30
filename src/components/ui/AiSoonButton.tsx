@@ -15,12 +15,13 @@ export function AiSoonButton({ label, what, size = 'md', className = '' }: { lab
       data-testid="ai-soon"
       data-ai-what={what}
       onClick={() => showToast(`AI 연결 준비 중 — 연결하면 ${what}. 지금은 아무 내용도 밖으로 보내지 않습니다.`)}
-      className={`inline-flex max-w-full min-w-0 cursor-pointer flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 rounded-(--radius-control) border border-violet-500 bg-gradient-to-r from-violet-600 to-fuchsia-600 py-1.5 text-center font-semibold break-keep text-white shadow-sm hover:from-violet-700 hover:to-fuchsia-700 ${size === 'sm' ? 'tap min-h-10 px-3 t-sub' : 'min-h-11 px-4 t-body sm:min-h-10'} ${className}`}
+      // D-699 토스처럼 — 아직 안 되는 단추가 화면에서 가장 진하면 안 된다: 보라 그라데이션 칠 → 흰 바탕 + 보라 글자 · 테두리(보라 = AI 자리 그대로)
+      className={`inline-flex max-w-full min-w-0 cursor-pointer flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 rounded-(--radius-control) border border-violet-200 bg-white py-1.5 text-center font-semibold break-keep text-violet-700 hover:bg-violet-50 ${size === 'sm' ? 'tap min-h-10 px-3 t-sub' : 'min-h-11 px-4 t-body sm:min-h-10'} ${className}`}
     >
       {/* D-142: 큰 글자 · 좁은 휴대폰에서는 줄을 바꾼다(화면 밖으로 밀리지 않게) */}
       <Sparkles aria-hidden="true" className="size-4 shrink-0" />
       {label}
-      <span className="t-meta shrink-0 rounded-full bg-white/25 px-1.5 py-px font-semibold whitespace-nowrap">준비 중</span>
+      <span className="t-meta shrink-0 rounded-full bg-violet-50 px-1.5 py-px font-semibold whitespace-nowrap text-violet-700">준비 중</span>
     </button>
   )
 }
