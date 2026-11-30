@@ -165,9 +165,11 @@ export function serviceForNotice(n: Pick<GrantNotice, 'title' | 'summary'>): str
 function grantCandidates(record: ClientOpsRecord, ctx: EngineContext, out: GrowthCandidate[]) {
   if (!ctx.notices.length) return
   const p = profileOfRecord(record, ctx.today)
-  const matches: GrantMatch[] = matchesFor(ctx.notices, p, ctx.today)
+  // 같은 판정 함수(matchesFor) — 곧 접수를 시작하는 공고도 미리 준비하게 함께 본다(마감 지난 공고는 늘 빠짐)
+  const matches: GrantMatch[] = matchesFor(ctx.notices, p, ctx.today, { includeUpcoming: true })
   for (const m of matches) {
-    if (m.verdict === 'no' || !m.deadline.open) continue
+    // 접수 중 + 곧 시작하는 공고(미리 준비) — 마감 지난 공고는 빼고
+    if (m.verdict === 'no' || !(m.deadline.open || m.deadline.state === 'upcoming')) continue
     const n = m.notice
     const ok = m.reasons.filter((r) => r.state === 'ok').map((r) => r.label)
     const unknown = m.reasons.filter((r) => r.state === 'unknown')
@@ -180,7 +182,7 @@ function grantCandidates(record: ClientOpsRecord, ctx: EngineContext, out: Growt
       scopeKey: `notice:${key}`,
       title: clip(n.title, 80),
       reason: clip(fit ? `${ok.slice(0, 3).join(' · ') || '조건'}이 맞는 공고예요 — 신청 전에 세부 조건을 같이 확인해요` : '조건 몇 가지를 확인하면 신청을 검토할 수 있는 공고예요', 200),
-      internalNote: clip(`매칭 ${m.verdict} · 맞음 ${ok.join(', ') || '-'} · 확인 ${unknown.map((r) => `${r.label}(${r.text})`).join(', ') || '-'}`, 1000),
+      internalNote: clip(`매칭 ${m.verdict}${m.deadline.open ? '' : ` · ${m.deadline.label}`} · 맞음 ${ok.join(', ') || '-'} · 확인 ${unknown.map((r) => `${r.label}(${r.text})`).join(', ') || '-'}`, 1000),
       fit: fit ? 'HIGH' : 'MEDIUM',
       customerFit: fit ? 'HIGH' : 'MEDIUM',
       // 공고 글에서 읽은 조건은 공식 자격 확정이 아니다 — 맞아도 'precheck'(사람이 확인하면 confirmed)

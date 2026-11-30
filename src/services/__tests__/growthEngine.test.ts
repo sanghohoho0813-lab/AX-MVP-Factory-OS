@@ -2,6 +2,7 @@
  * 중앙 성장관리 추천 엔진 · 정책금융 실무 판단 시험(Phase 2).
  *  ENG: 업체 기록 → 후보 15종(지원사업 · 벤처 · 창업벤처 감면 · 창업 감면 · 메인비즈/이노비즈 · 인증 갱신 · 연구소 · 경정청구 · 가결산 · 결산 뒤 ·
  *       정책자금 시기 · 매출 증가 · 흑자 전환 · 자본잠식 · 보증 상환 · 만기) · 모르면 짐작 0(자료 요청) · 같은 입력 = 같은 결과 · 고객 글에 금액 · 기관 · 가능성 0
+ *  CF : 센터 흐름 — 중앙 공고 → 같은 다듬기 · 공고에 맞는 업체(엔진 판정 그대로 · 다른 지역 0 · 보관 업체 0) · 시기 일정 · 일괄 발행 줄(고친 글 · 길이 · 내부 근거)
  *  FP : 공식 불가 ≠ 실무 어려움 · 경험 숫자는 DB 값(코드 0) · 무매출 기술 · 도소매 · 기존 지역신보 · 진행 중 신청 고지 · 11~12월 · MOU 만
  */
 import { readFileSync } from 'node:fs'
@@ -12,6 +13,7 @@ import type { Insight } from '../clientInsights'
 import { candidateRow, growthCandidates, serviceForNotice, settleMonthOf, type GrowthCandidate } from '../growth/engine'
 import { agenciesInText, fundingPractice, fundingSeason, type PracticeInput, type PracticeParams } from '../growth/fundingPractice'
 import { classifySize } from '../growth/companySize'
+import { centralRaw, matchClientsForNotice, publishRows, seasonPlan, REREVIEW_REASON_LABEL } from '../growth/centerFlow'
 
 let passed = 0
 let failed = 0
@@ -173,6 +175,31 @@ check('FP-13 소상공인 아님이 확인되면 소진공만 공식 제외(INEL
   // 하루 밀리초(86_400_000)는 날짜 계산 상수 — 경험 숫자가 아니다
   const nums = (src.match(/\b\d[\d_,]{5,}\b/g) ?? []).filter((x) => !/^20\d{2}/.test(x) && x !== '86_400_000')
   check('FP-14 실무 경험 숫자(매출 신호 · 신용점수 등)는 코드에 0 — DB 값으로만', nums.length === 0 && !/\b(750|700)\b/.test(src), nums)
+}
+
+/* ---------------- CF 센터 흐름 ---------------- */
+{
+  const row = { id: '22222222-2222-4222-8222-222222222222', source_id: 'PBLN_X1', title: '2026 경기 스마트공장 보급', agency: '경기도', executor: '경기테크노파크', period_text: '20261201 ~ 20261231', category: '기술', target: '경기 소재 중소기업', summary: '', url: 'https://www.bizinfo.go.kr/PBLN_X1', hashtags: '경기,제조', posted_at: '2026-11-20', apply_end: '2026-12-31' }
+  const raw = centralRaw(row)
+  check('CF-01 중앙 공고 → 기업마당 원래 칸(수집기와 같은 짝) — 번호 · 제목 · 기관 · 기간 · 주소', raw.pblancId === 'PBLN_X1' && raw.pblancNm === row.title && raw.jrsdInsttNm === '경기도' && raw.reqstBeginEndDe === row.period_text && raw.pblancUrl === row.url, raw)
+  const busan = rec({ id: 'bs', businessAddress: '부산광역시 해운대구 1', establishedAt: '2022-01-01', businessCategory: '제조업', businessItem: '부품' })
+  const archived = rec({ id: 'ar', businessAddress: '경기도 수원시 1', establishedAt: '2022-01-01', businessCategory: '제조업', businessItem: '부품', archivedAt: '2026-10-01T00:00:00.000Z' } as never)
+  const ms = matchClientsForNotice([busan, gyeonggi, archived], row, '2026-11-30')
+  check('CF-02 공고에 맞는 업체(접수 시작 전 공고도 미리) — 경기 업체만(부산 0 · 보관한 업체 0) · 맞춤 지원사업 후보 · 중앙 공고 id · 처음부터 골라 둠 · 내부 근거에 접수 시작일',
+    ms.length === 1 && ms[0].clientId === 'gg' && ms[0].candidate.kind === 'grant' && ms[0].candidate.noticeId === row.id && ms[0].preselect && /접수 시작/.test(ms[0].candidate.internalNote), ms.map((m) => [m.clientId, m.candidate.fit]))
+  const same = matchClientsForNotice([gyeonggi], row, '2026-11-30')[0]?.candidate
+  const direct = byKind(growthCandidates(gyeonggi, { today: '2026-11-30', notices: [{ ...notice('PBLN_X1', row.title, { regions: ['경기'], industries: ['제조'], sizes: ['small'] }), applyStart: '2026-12-01' } as GrantNotice], centralIdOf: () => row.id }), 'grant')[0]
+  check('CF-03 센터 판정 = 엔진 판정(같은 업체 · 같은 공고 → 같은 적합도 · 자격 · 열쇠)', !!same && !!direct && same.fit === direct.fit && same.eligibility === direct.eligibility && same.scopeKey === direct.scopeKey, { same, direct })
+  const closed = matchClientsForNotice([gyeonggi], { ...row, period_text: '20261001 ~ 20261031', apply_end: '2026-10-31' }, '2026-11-30')
+  check('CF-04 마감 지난 공고 → 맞는 업체 0', closed.length === 0)
+  const sp = seasonPlan(corp({ customFields: [cf('결산월', '12월')] } as never), '2026-10-10')
+  check('CF-05 시기 일정 — 공고 밖 후보만 · 날짜 가까운 순 · 받을 자료는 따로', sp.lines.length > 0 && sp.lines.every((l) => l.kind !== 'grant') &&
+    sp.lines.every((l, i, a) => i === 0 || (a[i - 1].deadline ?? '9999') <= (l.deadline ?? '9999')) && Array.isArray(sp.asks), sp.lines.map((l) => [l.kind, l.deadline]))
+  const cand = ms[0].candidate
+  const rows = publishRows([{ clientId: 'gg', candidate: cand, title: '   경기 스마트공장   보급 안내 ' + '가'.repeat(90), reason: '' }], 'ws-1')
+  check('CF-06 일괄 발행 줄 — 고친 제목(빈칸 정리 · 80자) · 빈 한 줄은 엔진 초안 · 내부 근거는 internal_note · 직접 고른 것(origin 은 DB 가 manual)',
+    Array.from(rows[0].title).length === 80 && rows[0].title.startsWith('경기 스마트공장 보급 안내') && rows[0].reason === cand.reason && rows[0].notice_id === row.id && rows[0].workspace_id === 'ws-1' && rows[0].client_id === 'gg' && typeof rows[0].internal_note === 'string', rows[0])
+  check('CF-07 다시 볼 까닭 일곱 가지 모두 사람 말', ['notice_changed', 'notice_cancelled', 'notice_closed', 'rule_suspended', 'rule_legal_ended', 'rule_review_overdue', 'rule_version_changed'].every((k) => !!REREVIEW_REASON_LABEL[k]))
 }
 
 console.log(`growthEngine: ${passed} passed, ${failed} failed`)

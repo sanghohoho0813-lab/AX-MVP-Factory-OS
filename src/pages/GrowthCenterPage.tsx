@@ -9,9 +9,13 @@
  * 0037 전 · 되돌린 뒤 · 연습 모드는 '아직 꺼져 있어요' 한 줄. 팀장 · 구독 고객 · 대표가 팀장 화면을 보는 중에는 막힘.
  * 실제 고객사 연결 · 예약 수집을 켜는 것은 대표 승인 뒤(docs/GROWTH_MASTER_PLAN.md).
  */
-import { useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { ChevronLeft, ChevronRight, Copy, RefreshCw } from 'lucide-react'
+import { Line, List, More, Row } from './growthCenter/parts'
+import { md, when } from './growthCenter/format'
+import { ClientsView, GatesLine, MatchView, RereviewView } from './growthCenter/Phase2Views'
+import type { ClientOpsRecord } from '../types/clientOps'
 import { AuthContext } from '../auth/authContext'
 import { useCustomerViewAllowed } from './customerViewAccess'
 import { ScreenTitle } from '../components/ui/primitives'
@@ -37,10 +41,13 @@ import {
   growthErrorText,
   isGrowthCoreOff,
   isGrowthLocal,
+  isGrowthPhase2Off,
   issueLink,
   listConsultations,
+  listClientItems,
   listInstallations,
   listPendingItems,
+  listRereview,
   reviewItem,
   serviceLabel,
   setConsultStatus,
@@ -52,20 +59,22 @@ import {
   type GrowthItemRow,
   type InstallScope,
   type Installation,
+  type RereviewRow,
 } from '../services/growthCenter'
 
-type View = 'collect' | 'review' | 'ax' | 'consult'
-const VIEWS: View[] = ['collect', 'review', 'ax', 'consult']
-const VIEW_TITLE: Record<View, string> = { collect: '공고 수집', review: '승인 대기', ax: '연결된 AX', consult: '통합 상담' }
-const PAGE = 5
-
-const when = (iso?: string | null) => {
-  if (!iso) return ''
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return ''
-  return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+type View = 'collect' | 'review' | 'ax' | 'consult' | 'match' | 'rereview' | 'clients'
+const VIEWS: View[] = ['collect', 'review', 'ax', 'consult', 'match', 'rereview', 'clients']
+const VIEW_TITLE: Record<View, string> = {
+  collect: '공고 수집',
+  review: '승인 대기',
+  ax: '연결된 AX',
+  consult: '통합 상담',
+  match: '공고로 추천 보내기',
+  rereview: '다시 볼 항목',
+  clients: '업체별 진행',
 }
-const md = (day?: string | null) => (day && /^\d{4}-\d{2}-\d{2}/.test(day) ? `${Number(day.slice(5, 7))}/${Number(day.slice(8, 10))}` : '')
+const ENGAGED_STATES = new Set(['interested', 'consult_requested'])
+const PAGE = 5
 
 interface Loaded {
   collect: CollectStatus | null
@@ -74,44 +83,9 @@ interface Loaded {
   installs: Installation[]
   consults: Consultation[]
   names: Map<string, string>
-}
-
-function Row({ label, value, onClick, testId, guide, tone = 'normal' }: { label: string; value: string; onClick: () => void; testId: string; guide?: string; tone?: 'normal' | 'alert' | 'muted' }) {
-  return (
-    <li>
-      <button type="button" onClick={onClick} data-testid={testId} data-guide={guide} className="tap flex w-full items-center gap-3 px-4 py-3.5 text-left hover:bg-slate-50">
-        <span className="t-body min-w-0 flex-1 font-semibold break-keep text-slate-900">{label}</span>
-        <span className={`t-sub shrink-0 font-semibold tabular-nums ${tone === 'alert' ? 'text-danger-700' : tone === 'muted' ? 'text-slate-500' : 'text-slate-700'}`}>{value}</span>
-        <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-slate-400" />
-      </button>
-    </li>
-  )
-}
-
-function List({ children, testId }: { children: ReactNode; testId?: string }) {
-  return (
-    <ul className="divide-y divide-slate-100 overflow-hidden rounded-(--radius-panel) border border-slate-200 bg-white" data-testid={testId}>
-      {children}
-    </ul>
-  )
-}
-
-function Line({ label, value, testId }: { label: string; value: string; testId?: string }) {
-  return (
-    <li className="flex items-center gap-3 px-4 py-3" data-testid={testId}>
-      <span className="t-sub min-w-0 flex-1 break-keep text-slate-600">{label}</span>
-      <span className="t-sub shrink-0 text-right font-semibold break-keep text-slate-900">{value}</span>
-    </li>
-  )
-}
-
-function More({ shown, total, onMore }: { shown: number; total: number; onMore: () => void }) {
-  if (total <= shown) return null
-  return (
-    <button type="button" onClick={onMore} data-testid="gc-more" className="tap t-sub mt-2 w-full rounded-(--radius-control) py-2.5 font-semibold text-brand-700 hover:bg-slate-50">
-      {total - shown}개 더 보기
-    </button>
-  )
+  clients: ClientOpsRecord[]
+  /** 2단계(0038) — 없으면 null(새 줄 숨김) */
+  phase2: { rereview: RereviewRow[]; engaged: number } | null
 }
 
 export function GrowthCenterPage() {
@@ -150,7 +124,14 @@ export function GrowthCenterPage() {
         listConsultations(ws),
         listClients(ws).catch(() => []),
       ])
-      setData({ collect, server, pending, installs, consults, names: new Map(clients.map((c) => [c.id, c.companyName])) })
+      // 2단계(0038) — 다시 볼 항목 · 고객 반응(관심 · 상담). 0038 전이면 새 줄만 숨긴다(1단계 화면은 그대로)
+      const phase2 = await Promise.all([listRereview(ws), listClientItems(ws)])
+        .then(([rereview, items]) => ({ rereview, engaged: items.filter((i) => ENGAGED_STATES.has(i.state)).length }))
+        .catch((cause) => {
+          if (isGrowthPhase2Off(cause)) return null
+          throw cause
+        })
+      setData({ collect, server, pending, installs, consults, names: new Map(clients.map((c) => [c.id, c.companyName])), clients, phase2 })
       setState('yes')
     } catch (cause) {
       setState(isGrowthCoreOff(cause) ? 'off' : 'error')
@@ -166,6 +147,8 @@ export function GrowthCenterPage() {
     const next = new URLSearchParams(params)
     if (v) next.set('view', v)
     else next.delete('view')
+    next.delete('notice')
+    next.delete('client')
     setParams(next)
   }
   const name = (id: string) => data?.names.get(id) ?? '업체'
@@ -200,7 +183,7 @@ export function GrowthCenterPage() {
   return (
     <div className="mx-auto max-w-2xl" data-testid="growth-center" data-state={state} data-view={view ?? 'home'}>
       {head}
-      <ScreenTitle title={view ? VIEW_TITLE[view] : '기업성장관리'} sub={view ? undefined : '공고 수집 · 추천 승인 · 연결된 AX'} />
+      <ScreenTitle title={view ? VIEW_TITLE[view] : '기업성장관리'} sub={view ? undefined : '공고 → 맞는 업체 → 고객 화면 · 상담'} />
 
       {state === 'loading' && <p className="t-sub mt-4 text-slate-600">불러오는 중…</p>}
       {(state === 'off' || state === 'local') && (
@@ -220,7 +203,14 @@ export function GrowthCenterPage() {
         <div className="mt-4">
           <List testId="gc-home">
             <Row label="공고 수집" value={summary.collect} onClick={() => go('collect')} testId="gc-row-collect" guide="fn-growth-collect" tone={summary.collect === '꺼짐' ? 'muted' : 'normal'} />
+            {data.phase2 && <Row label="공고로 추천 보내기" value={`열린 공고 ${data.collect?.open ?? 0}건`} onClick={() => go('match')} testId="gc-row-match" guide="fn-growth-match" />}
             <Row label="승인 대기" value={`${summary.pending}건`} onClick={() => go('review')} testId="gc-row-review" guide="fn-growth-review" tone={summary.pending > 0 ? 'alert' : 'normal'} />
+            {data.phase2 && (
+              <Row label="다시 볼 항목" value={`${data.phase2.rereview.length}건`} onClick={() => go('rereview')} testId="gc-row-rereview" guide="fn-growth-rereview" tone={data.phase2.rereview.length > 0 ? 'alert' : 'normal'} />
+            )}
+            {data.phase2 && (
+              <Row label="업체별 진행" value={data.phase2.engaged > 0 ? `관심 ${data.phase2.engaged}건` : '보기'} onClick={() => go('clients')} testId="gc-row-clients" guide="fn-growth-clients" tone={data.phase2.engaged > 0 ? 'alert' : 'normal'} />
+            )}
             <Row label="연결된 AX" value={`${summary.installs}곳`} onClick={() => go('ax')} testId="gc-row-ax" guide="fn-growth-ax" />
             <Row label="통합 상담" value={summary.consultsNew > 0 ? `새 ${summary.consultsNew}건` : `${data.consults.length}건`} onClick={() => go('consult')} testId="gc-row-consult" guide="fn-growth-consult" tone={summary.consultsNew > 0 ? 'alert' : 'normal'} />
           </List>
@@ -275,8 +265,32 @@ export function GrowthCenterPage() {
               <More shown={shown} total={data.pending.length} onMore={() => setShown((n) => n + 20)} />
             </>
           )}
+          {data.phase2 && <GatesLine />}
         </div>
       )}
+
+      {state === 'yes' && data && ws && view === 'match' && data.phase2 && (
+        <MatchView
+          ws={ws}
+          clients={data.clients}
+          onPublished={(msg) => {
+            showToast(msg)
+            go('clients')
+            void load()
+          }}
+        />
+      )}
+      {state === 'yes' && data && view === 'rereview' && data.phase2 && (
+        <RereviewView
+          rows={data.phase2.rereview}
+          name={name}
+          onChanged={(msg) => {
+            showToast(msg)
+            void load()
+          }}
+        />
+      )}
+      {state === 'yes' && data && ws && view === 'clients' && data.phase2 && <ClientsView ws={ws} clients={data.clients} name={name} />}
 
       {state === 'yes' && data && view === 'ax' && (
         <div className="mt-4">

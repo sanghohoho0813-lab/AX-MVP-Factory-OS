@@ -28,6 +28,9 @@
  *   GC29 동시성 — 연결 토큰 · 교환 · 멈춤/켬 · 키 바꾸기 · 목록을 한꺼번에 30번 → 교착(deadlock) 0 · 살아 있는 키 2개 이하
  *   GC30 닫힌 공고 — 손대지 않은 추천은 고객에게서 내려가고 정리하면 끝남 · 상담 요청한 것은 남음
  *   GC31 홈페이지 계정 — 담당자가 열어 준 계정만 · 동의 · AX 와 같은 항목 · 같은 회사 상태 · 열람은 따로 · 상담 접수
+ *   ── 2단계 센터 화면 ──
+ *   GC32 첫 화면 새 줄 셋 · GC33 공고로 보내기(찾기 → 맞는 업체 → 글 고치기 · 빼기 → 미리보기 → 일괄 올리기 → AX 에 보임)
+ *   GC34 다시 볼 항목 → 보완 과제 · GC35 업체별 진행(관심 · 항목 · 시기 일정 · 기록 · 고객 화면 = AX) · GC36 규칙 관문(읽기만) · GC37 390 · GC38 JS 오류 0
  *
  *   node e2e/growth-connect.mjs   (pg_ctlcluster 16 main start 먼저 · root)
  */
@@ -385,7 +388,8 @@ try {
   // 승인할 후보 하나 더(B · 담당자 확인 뒤)
   const ib2 = await up('gc-b', 'CERT01', 'cert:venture:none', '벤처 확인 준비', 'REVIEW_REQUIRED')
   execSync(`npx vite build --outDir ${OS_OUT} --emptyOutDir`, { stdio: 'ignore', env: { ...process.env, VITE_SUPABASE_URL: `https://${REF}.supabase.co`, VITE_SUPABASE_ANON_KEY: 'qa-anon', VITE_DATA_MODE: 'supabase' } })
-  const osServer = spawn('npx', ['vite', 'preview', '--outDir', OS_OUT, '--port', String(OS_PORT), '--strictPort'], { stdio: 'ignore', detached: true })
+  const startOs = () => spawn('npx', ['vite', 'preview', '--outDir', OS_OUT, '--port', String(OS_PORT), '--strictPort'], { stdio: 'ignore', detached: true })
+  let osServer = startOs()
   const stopOs = () => {
     try {
       process.kill(-osServer.pid)
@@ -442,7 +446,8 @@ try {
     })
     return r.fulfill(jr(res.body, res.code))
   }
-  const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', env: { ...process.env, LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8' } })
+  const launch = () => chromium.launch({ executablePath: '/opt/pw-browsers/chromium', env: { ...process.env, LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8' } })
+  let browser = await launch()
   const errors = []
   const shot = async (page, name) => {
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png` })
@@ -917,7 +922,7 @@ try {
   const pOff = await prpc(PORTAL_C, 'portal_growth_items', { p_link_id: lnkC })
   const stateOf = (items, id) => items?.find((x) => x.id === id)
   check(
-    'GC31b 같은 회사 상태 · 계정마다 열람 — 홈페이지 [관심] → AX 에서도 관심 · AX 숨김 → 홈페이지에서도 빠짐 · 홈페이지에서 본 것은 홈페이지만 seen · 다른 회사 계정 · 남의 항목은 '없음(P0002 — 홈페이지가 이미 읽는 코드)' · 그 회사라도 열어 주지 않은 계정 403 · 상담 한 건(같은 번호 같은 id) → AX 목록에 홈페이지 채널 · 담당자가 끄면 403',
+    'GC31b 같은 회사 상태 · 계정마다 열람 — 홈페이지 [관심] → AX 에서도 관심 · AX 숨김 → 홈페이지에서도 빠짐 · 홈페이지에서 본 것은 홈페이지만 seen · 다른 회사 계정 · 남의 항목은 없음(P0002 — 홈페이지가 이미 읽는 코드) · 그 회사라도 열어 주지 않은 계정 403 · 상담 한 건(같은 번호 같은 id) → AX 목록에 홈페이지 채널 · 담당자가 끄면 403',
     pInt.status === 200 && stateOf(axInt.body?.data?.items, n1.id)?.state === 'interested' && axHide.code === 200 && !(pt3.body?.items ?? []).some((x) => x.id === n2.id) &&
       pSeen.body?.recorded === 1 && stateOf(pt4.body?.items, nObl.id)?.seen === true && stateOf(axSeen.body?.data?.items, nObl.id)?.seen === false &&
       pCross.body?.code === 'P0002' && pOwnB.status === 403 && pCrossState.body?.code === 'P0002' &&
@@ -931,6 +936,154 @@ try {
   const p2Bodies = [...allBodies.slice(phase2Start), ...portalBodies]
   const leak2 = p2Bodies.filter((b) => /workspace_id|operations_client_id|internal_note|secret_hash|"fit"|"eligibility"|review_status|rule_version|source_ids|program_budget|amount_source|내부:|청솔 대표 개인|0e0000aa/.test(b))
   check(`GC14b 2단계 응답 ${p2Bodies.length}개(AX · 홈페이지) — 작업공간 · 업체 id · 내부 메모 · 내부 적합도 · 자격 판정 원값 · 승인 상태 · 규칙 판 · 출처 · 사업 전체 예산 0`, leak2.length === 0, leak2.slice(0, 2))
+
+  // ================= 2단계 화면(센터 실사용 흐름) — 진짜 DB · 브라우저 =================
+  osServer = startOs()
+  for (let i = 0; i < 80; i += 1) {
+    try {
+      if ((await fetch(OS)).ok) break
+    } catch {
+      /* 아직 */
+    }
+    await new Promise((r) => setTimeout(r, 250))
+  }
+  browser = await launch()
+  const errBefore = errors.length
+  try {
+    const o2 = await login(OWNER)
+    await go(o2.page, '/growth-center')
+    await o2.page.getByTestId('gc-home').waitFor({ timeout: 15000 })
+    const home2 = await o2.page.getByTestId('gc-home').innerText()
+    await shot(o2.page, 'gc-p2-0-home-pc')
+    check('GC32 센터 첫 화면 2단계 줄 셋 — 공고로 추천 보내기(열린 공고 n건) · 다시 볼 항목 n건 · 업체별 진행(관심 n건)',
+      /공고로 추천 보내기\s*열린 공고 \d+건/.test(home2) && /다시 볼 항목\s*\d+건/.test(home2) && /업체별 진행\s*관심 \d+건/.test(home2), home2)
+
+    // 공고로 보내기 — 찾기 → 공고 → 맞는 업체(셋 다 골라 둠) → 청솔 글 고치기 · 바다 빼기 → 미리보기 → 올리기
+    const nb = sql(`select count(*) from public.growth_items where notice_id = (select id from public.grant_notices where source_id = 'PBLN_100010')`)
+    // 조건이 없는 공고 → 보관하지 않은 이 작업공간 업체 모두가 '확인 필요' 로 맞음(시험 DB 에는 대표 업체가 더 있다)
+    const wsClients = Number(sql(`select count(*) from public.operations_clients where workspace_id = '${OWNER_WS}' and coalesce(payload->>'archivedAt', '') = ''`))
+    await o2.page.getByTestId('gc-row-match').click()
+    await o2.page.getByTestId('gc-match').waitFor()
+    await o2.page.getByTestId('gc-notice-search').fill('대량 공고 10')
+    await o2.page.getByTestId('gc-notice-find').click()
+    await o2.page.waitForTimeout(600)
+    const nRows = await o2.page.getByTestId('gc-notice-row').count()
+    await shot(o2.page, 'gc-p2-1-notice-search')
+    await o2.page.getByTestId('gc-notice-row').first().click()
+    await o2.page.getByTestId('gc-match-notice').waitFor()
+    const mRows = o2.page.getByTestId('gc-match-row')
+    const mCount = await mRows.count()
+    const preSel = await o2.page.locator('[data-testid="gc-match-row"][data-selected="1"]').count()
+    await mRows.filter({ hasText: '청솔기계' }).getByTestId('gc-match-edit').click()
+    await o2.page.getByTestId('gc-match-title').fill('청솔기계 맞춤 — 대량 공고 10 안내')
+    await o2.page.getByTestId('gc-match-reason').fill('설비 투자 계획과 맞는지 같이 확인해요')
+    await shot(o2.page, 'gc-p2-2-edit')
+    await o2.page.getByTestId('gc-match-save').click()
+    // 청솔 · 한빛만 남기고 나머지(바다 · 그 밖의 업체)는 뺀다
+    const allIds = await mRows.evaluateAll((xs) => xs.map((x) => x.getAttribute('data-client') ?? ''))
+    for (const id of allIds) if (id !== 'gc-a' && id !== 'gc-c') await o2.page.locator(`[data-testid="gc-match-row"][data-client="${id}"]`).getByTestId('gc-match-check').click()
+    await o2.page.getByTestId('gc-match-preview').click()
+    const cards = await o2.page.getByTestId('gc-customer-card').allInnerTexts()
+    await shot(o2.page, 'gc-p2-3-preview')
+    await o2.page.keyboard.press('Escape')
+    const sendLabel = (await o2.page.getByTestId('gc-match-send').innerText()).trim()
+    await o2.page.getByTestId('gc-match-send').click()
+    await o2.page.getByTestId('gc-match-confirm').click()
+    await o2.page.waitForTimeout(1200)
+    const pubRows = sql(`select string_agg(c.company_name || '|' || i.origin || '|' || i.review_status || '|' || i.title, ',' order by c.company_name) from public.growth_items i join public.operations_clients c on c.id = i.operations_client_id where i.notice_id = (select id from public.grant_notices where source_id = 'PBLN_100010')`)
+    const batchLog = sql(`select (detail->>'published') || ':' || (detail->>'skipped') from public.growth_audit where action = 'batch_publish' order by at desc limit 1`)
+    const axSees = (await rep('GET', 'items')).body?.data?.items?.some((x) => x.title === '청솔기계 맞춤 — 대량 공고 10 안내')
+    const landed = await o2.page.locator('[data-testid="growth-center"]').getAttribute('data-view')
+    check(
+      'GC33 공고로 보내기 — 찾기 1건 → 맞는 업체(작업공간 업체 모두 · 조건 없는 공고) 모두 골라 둠 → 청솔 글 고침 · 청솔 · 한빛만 남김 → 미리보기 2장(고친 글) → [2곳에 올리기] → 2줄 승인(직접 고름) · 고친 제목 · 일괄 기록(2:0) · 청솔 AX 에 보임 · 업체별 진행으로',
+      nb === '0' && nRows === 1 && mCount === wsClients && preSel === wsClients && cards.length === 2 && cards.some((c) => c.includes('청솔기계 맞춤')) && sendLabel === '2곳에 올리기' &&
+        pubRows === '청솔기계|manual|approved|청솔기계 맞춤 — 대량 공고 10 안내,한빛정밀(주)|manual|approved|대량 공고 10' && batchLog === '2:0' && axSees === true && landed === 'clients',
+      { nb, nRows, mCount, wsClients, preSel, cards, sendLabel, pubRows, batchLog, axSees, landed },
+    )
+
+    // 다시 볼 항목 — 취소된 공고에 상담 중인 항목 → [보완 과제] 둘 → 고객 화면(AX)에 보완 과제
+    await go(o2.page, '/growth-center?view=rereview')
+    const rrRow = o2.page.getByTestId('gc-rereview-row').filter({ hasText: '상담할 공고 안내' })
+    const rrText = await rrRow.innerText()
+    await rrRow.click()
+    await shot(o2.page, 'gc-p2-4-rereview')
+    await o2.page.getByTestId('gc-rr-remedy').click()
+    await o2.page.getByTestId('gc-remedy-title-0').fill('재무제표 보완 자료 준비')
+    await o2.page.getByTestId('gc-remedy-title-1').fill('다음 차수 공고 미리 보기')
+    await o2.page.getByTestId('gc-remedy-reason-0').fill('부채비율 설명 자료를 같이 만들어요')
+    await shot(o2.page, 'gc-p2-5-remedy')
+    await o2.page.getByTestId('gc-remedy-save').click()
+    await o2.page.waitForTimeout(1000)
+    const rem = sql(`select string_agg(item_kind || '|' || review_status || '|' || title, ',' order by title) from public.growth_items where parent_item_id = '${n4.id}'`)
+    const axRem = (await rep('GET', 'items')).body?.data?.items?.filter((x) => x.kind === 'remedy').map((x) => x.title).sort()
+    check('GC34 다시 볼 항목 — 취소된 공고(상담 중) 줄에 까닭 · [보완 과제] 2개 → 승인된 과제(부모 항목 아래) → 청솔 AX 에 보완 과제 2',
+      /공고 취소/.test(rrText) && rem === 'remedy|approved|다음 차수 공고 미리 보기,remedy|approved|재무제표 보완 자료 준비' && JSON.stringify(axRem) === JSON.stringify(['다음 차수 공고 미리 보기', '재무제표 보완 자료 준비']),
+      { rrText, rem, axRem })
+
+    // 업체별 진행 — 청솔: 관심 · 항목 · 시기 일정 · 기록 · 고객 화면(= AX 와 같은 항목)
+    await go(o2.page, '/growth-center?view=clients')
+    const cRow = o2.page.getByTestId('gc-clients-row').filter({ hasText: '청솔기계' })
+    const cText = await cRow.innerText()
+    await cRow.click()
+    await o2.page.getByTestId('gc-client').waitFor()
+    const itemsN = await o2.page.getByTestId('gc-client-item').count()
+    await shot(o2.page, 'gc-p2-6-client-items')
+    await o2.page.getByTestId('gc-client-tab-season').click()
+    const seasonText = await o2.page.getByTestId('gc-client-season').innerText()
+    await o2.page.getByTestId('gc-client-tab-log').click()
+    await o2.page.getByTestId('gc-log-row').first().waitFor({ timeout: 10000 })
+    const logKinds = await o2.page.getByTestId('gc-log-row').evaluateAll((xs) => [...new Set(xs.map((x) => x.getAttribute('data-kind')))].sort())
+    const logText = await o2.page.getByTestId('gc-client-log').innerText()
+    await shot(o2.page, 'gc-p2-7-client-log')
+    await o2.page.getByTestId('gc-client-preview').click()
+    await o2.page.getByTestId('gc-client-preview-modal').waitFor()
+    const pvN = await o2.page.getByTestId('gc-client-preview-modal').getByTestId('gc-customer-card').count()
+    const axN = (await rep('GET', 'items')).body?.data?.items?.length
+    await o2.page.keyboard.press('Escape')
+    const viewsBefore = sql(`select count(*) from public.growth_item_views`)
+    check(
+      'GC35 업체별 진행 — 청솔 줄 관심 n · 누르면 항목(5줄씩) · 시기 일정 탭 · 기록 탭(항목 · 상담 · 열람 줄 · 영어 원문 0) · [고객 화면으로 보기] = AX 목록과 같은 수 · 보기만으로 열람 기록 0',
+      /관심 [1-9]/.test(cText) && itemsN >= 5 && seasonText.length > 0 && logKinds.includes('item') && logKinds.includes('consult') && logKinds.includes('view') && !/[a-z]{4,}/.test(logText) && pvN === axN && sql(`select count(*) from public.growth_item_views`) === viewsBefore,
+      { cText, itemsN, seasonText: seasonText.slice(0, 120), logKinds, logText: logText.slice(0, 300), pvN, axN },
+    )
+
+    // 규칙 관문 — 승인 대기 안 한 줄 → 규칙마다 켜짐 · 막는 까닭(읽기만)
+    await go(o2.page, '/growth-center?view=review')
+    const gLine = await o2.page.getByTestId('gc-gates-open').innerText()
+    await o2.page.getByTestId('gc-gates-open').click()
+    const liveRows = await o2.page.locator('[data-testid="gc-gate-row"][data-live="1"]').count()
+    const firstOff = await o2.page.locator('[data-testid="gc-gate-row"][data-live="0"]').first().innerText()
+    await shot(o2.page, 'gc-p2-8-gates')
+    await o2.page.keyboard.press('Escape')
+    check('GC36 규칙 관문 — 승인 대기 안 \'자동 공개 규칙 켜짐 1 / n\' · 켜진 줄 1(GOV01) · 꺼진 줄은 막는 까닭 글(화면에서 켜는 단추 0)',
+      /켜짐 1 \/ \d+/.test(gLine) && liveRows === 1 && firstOff.length > 0 && (await o2.page.getByRole('button', { name: /규칙 켜기/ }).count()) === 0, { gLine, liveRows, firstOff })
+    await o2.ctx.close()
+
+    // 휴대폰 390 — 첫 화면 · 공고 → 맞는 업체 · 업체 기록 넘침 0
+    const m2 = await login(OWNER, { width: 390, height: 844 })
+    await go(m2.page, '/growth-center')
+    await m2.page.getByTestId('gc-home').waitFor({ timeout: 15000 })
+    const oxA = await overflowX(m2.page)
+    await shot(m2.page, 'gc-p2-9-home-390')
+    await go(m2.page, '/growth-center?view=match')
+    await m2.page.getByTestId('gc-notice-row').first().waitFor({ timeout: 10000 })
+    await m2.page.getByTestId('gc-notice-row').first().click()
+    await m2.page.getByTestId('gc-match-notice').waitFor()
+    const oxB = await overflowX(m2.page)
+    await shot(m2.page, 'gc-p2-10-match-390')
+    await go(m2.page, `/growth-center?view=clients&client=gc-c`)
+    await m2.page.getByTestId('gc-client').waitFor()
+    await m2.page.getByTestId('gc-client-tab-log').click()
+    await m2.page.waitForTimeout(600)
+    const oxC = await overflowX(m2.page)
+    await shot(m2.page, 'gc-p2-11-client-390')
+    check('GC37 390 — 센터 첫 화면 · 공고 → 맞는 업체 · 업체 기록 옆 넘침 0', oxA <= 0 && oxB <= 0 && oxC <= 0, { oxA, oxB, oxC })
+    await m2.ctx.close()
+    check('GC38 2단계 화면 JS 오류 0', errors.length === errBefore, errors.slice(errBefore, errBefore + 3))
+  } finally {
+    await browser.close()
+    stopOs()
+  }
 } catch (e) {
   check('예외 없이 끝남', false, String(e?.stack ?? e))
 } finally {

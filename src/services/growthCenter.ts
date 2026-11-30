@@ -11,6 +11,7 @@ import { getDataModeConfig } from '../data/dataMode'
 import { getSupabaseClient } from '../lib/supabase/client'
 import type { ConsultTopic } from './growth/catalog'
 import { CONSULT_TOPIC_LABEL, serviceById } from './growth/catalog'
+import type { CentralNoticeRow } from './growth/centerFlow'
 
 export const isGrowthLocal = () => getDataModeConfig().mode === 'local'
 
@@ -399,4 +400,222 @@ export interface CenterSummary {
   pending: number
   installs: { active: number; total: number }
   consultsNew: number
+}
+
+/* ================= 2단계(0038) — 공고로 보내기 · 다시 볼 항목 · 업체별 진행 · 규칙 관문 ================= */
+
+/** 0038 이 아직 없는가(새 칸 · 새 함수가 없음) — 화면은 2단계 줄만 숨긴다 */
+export function isGrowthPhase2Off(cause: unknown): boolean {
+  const o = cause as { message?: unknown; code?: unknown } | null
+  const msg = [o?.message, o?.code].filter((v) => typeof v === 'string').join(' ') || String(cause)
+  return isGrowthCoreOff(cause) || /42703|column .* does not exist/i.test(msg)
+}
+
+const NOTICE_COLS = 'id,source_id,title,agency,executor,period_text,category,target,summary,url,hashtags,posted_at,apply_end,version,notice_status,amount_verified'
+export interface CentralNotice extends CentralNoticeRow {
+  version: number
+  noticeStatus: 'normal' | 'corrected' | 'cancelled'
+  amountVerified: boolean
+}
+
+/** 열린 중앙 공고(취소 · 철회 · 접수 끝 빼고) — 제목 찾기 · 마감 가까운 순 · 200건까지 */
+export async function listCentralNotices(query = ''): Promise<CentralNotice[]> {
+  let q = getSupabaseClient()
+    .from('grant_notices')
+    .select(NOTICE_COLS)
+    .eq('withdrawn', false)
+    .neq('notice_status', 'cancelled')
+    .or(`apply_end.is.null,apply_end.gte.${kstToday()}`)
+  const word = query.trim().replace(/[%_,()*\\]/g, ' ').trim()
+  if (word) q = q.ilike('title', `%${word}%`)
+  const { data, error } = await q.order('apply_end', { ascending: true, nullsFirst: false }).limit(200)
+  if (error) throw error
+  return (data ?? []).map((x) => {
+    const r = x as Record<string, unknown>
+    return {
+      id: str(r.id),
+      source_id: str(r.source_id),
+      title: str(r.title),
+      agency: str(r.agency),
+      executor: str(r.executor),
+      period_text: str(r.period_text),
+      category: str(r.category),
+      target: str(r.target),
+      summary: str(r.summary),
+      url: nul(r.url),
+      hashtags: str(r.hashtags),
+      posted_at: str(r.posted_at),
+      apply_end: nul(r.apply_end),
+      version: num(r.version) || 1,
+      noticeStatus: str(r.notice_status, 'normal') as CentralNotice['noticeStatus'],
+      amountVerified: r.amount_verified === true,
+    }
+  })
+}
+
+export interface PublishResult {
+  batchId: string
+  published: number
+  skipped: number
+  rows: { clientId: string; id: string | null; visible: boolean; skipped: string | null }[]
+}
+
+/** 고른 업체에 한 번에 올리기(승인까지 · 하나라도 오류면 전부 되돌림 · 서비스 숨김 · 닫힌 공고는 건너뜀) */
+export async function publishBatch(rows: readonly Record<string, unknown>[]): Promise<PublishResult> {
+  const d = await rpc<Record<string, unknown>>('growth_items_publish_batch', { p_rows: rows })
+  const list = Array.isArray(d?.rows) ? (d.rows as Record<string, unknown>[]) : []
+  return {
+    batchId: str(d?.batch_id),
+    published: num(d?.published),
+    skipped: num(d?.skipped),
+    rows: list.map((r) => ({ clientId: str(r.client_id), id: nul(r.id), visible: r.visible === true, skipped: nul(r.skipped) })),
+  }
+}
+
+export interface RereviewRow {
+  id: string
+  clientId: string
+  serviceId: string
+  title: string
+  reviewStatus: string
+  state: string
+  reasons: string[]
+}
+export async function listRereview(ws: string): Promise<RereviewRow[]> {
+  const d = await rpc<unknown>('growth_items_rereview', { p_workspace_id: ws })
+  return (Array.isArray(d) ? (d as Record<string, unknown>[]) : []).map((r) => ({
+    id: str(r.id),
+    clientId: str(r.client_id),
+    serviceId: str(r.service_id),
+    title: str(r.title),
+    reviewStatus: str(r.review_status),
+    state: str(r.state),
+    reasons: arr(r.reasons),
+  }))
+}
+
+export interface RemedyTask {
+  title: string
+  reason: string
+  deadline?: string | null
+}
+/** 보완 과제(1~5개) — 그 항목 아래 승인된 과제로 */
+export async function addRemedies(itemId: string, tasks: readonly RemedyTask[]): Promise<number> {
+  const d = await rpc<Record<string, unknown>>('growth_item_add_remedies', {
+    p_item_id: itemId,
+    p_tasks: tasks.map((t) => ({ title: t.title.trim(), reason: t.reason.trim(), deadline: t.deadline || null })),
+  })
+  return Array.isArray(d?.tasks) ? (d.tasks as Record<string, unknown>[]).filter((x) => typeof x.id === 'string').length : 0
+}
+
+export interface ClientItem {
+  id: string
+  clientId: string
+  serviceId: string
+  title: string
+  state: string
+  reviewStatus: string
+  itemKind: 'recommendation' | 'obligation' | 'remedy'
+  parentId: string | null
+  deadline: string | null
+  eligibility: string
+  updatedAt: string
+}
+/** 작업공간의 성장 항목(업체별 진행 · 관심 수) — 서비스 전체 숨김 줄 빼고 */
+export async function listClientItems(ws: string, clientId?: string): Promise<ClientItem[]> {
+  let q = getSupabaseClient()
+    .from('growth_items')
+    .select('id,operations_client_id,service_id,title,state,review_status,item_kind,parent_item_id,deadline,eligibility,state_changed_at')
+    .eq('workspace_id', ws)
+    .neq('scope_key', '*')
+  if (clientId) q = q.eq('operations_client_id', clientId)
+  const { data, error } = await q.order('state_changed_at', { ascending: false }).limit(1000)
+  if (error) throw error
+  return (data ?? []).map((x) => {
+    const r = x as Record<string, unknown>
+    return {
+      id: str(r.id),
+      clientId: str(r.operations_client_id),
+      serviceId: str(r.service_id),
+      title: str(r.title),
+      state: str(r.state, 'new'),
+      reviewStatus: str(r.review_status, 'candidate'),
+      itemKind: str(r.item_kind, 'recommendation') as ClientItem['itemKind'],
+      parentId: nul(r.parent_item_id),
+      deadline: nul(r.deadline),
+      eligibility: str(r.eligibility, 'unknown'),
+      updatedAt: str(r.state_changed_at),
+    }
+  })
+}
+
+/** 항목마다 본 사람 수(AX 사용자 · 홈페이지 계정 · 사람마다 한 번) */
+export async function viewCounts(itemIds: readonly string[]): Promise<Map<string, number>> {
+  const out = new Map<string, number>()
+  if (itemIds.length === 0) return out
+  const { data, error } = await getSupabaseClient().from('growth_item_views').select('item_id').in('item_id', itemIds.slice(0, 300)).limit(3000)
+  if (error) throw error
+  for (const x of data ?? []) {
+    const id = str((x as Record<string, unknown>).item_id)
+    out.set(id, (out.get(id) ?? 0) + 1)
+  }
+  return out
+}
+
+export interface TimelineEntry {
+  at: string
+  kind: 'item' | 'consult' | 'view' | 'service'
+  title: string
+  from: string | null
+  to: string | null
+  actor: string | null
+  viewers: number
+}
+export async function clientTimeline(ws: string, clientId: string): Promise<TimelineEntry[]> {
+  const d = await rpc<unknown>('growth_client_timeline', { p_workspace_id: ws, p_client_id: clientId, p_limit: 60 })
+  return (Array.isArray(d) ? (d as Record<string, unknown>[]) : []).map((r) => ({
+    at: str(r.at),
+    kind: str(r.kind, 'item') as TimelineEntry['kind'],
+    title: str(r.title),
+    from: nul(r.from),
+    to: nul(r.to),
+    actor: nul(r.actor),
+    viewers: num(r.viewers),
+  }))
+}
+
+/** 고객 화면에 지금 보이는 모양(고객 함수와 같은 목록 · 기록 0) */
+export interface PreviewItem {
+  id: string
+  title: string
+  reason: string
+  deadline: string | null
+  obligation: boolean
+  checkNeeded: boolean
+  amountLabel: string
+  featured: boolean
+}
+export async function previewClient(ws: string, clientId: string): Promise<PreviewItem[]> {
+  const d = await rpc<unknown>('growth_preview_items', { p_workspace_id: ws, p_client_id: clientId })
+  return (Array.isArray(d) ? (d as Record<string, unknown>[]) : []).map((r) => ({
+    id: str(r.id),
+    title: str(r.title),
+    reason: str(r.reason),
+    deadline: nul(r.deadline),
+    obligation: r.obligation === true,
+    checkNeeded: r.check_needed === true,
+    amountLabel: str((r.amount as Record<string, unknown> | null)?.label),
+    featured: r.featured === true,
+  }))
+}
+
+export interface RuleGate {
+  serviceId: string
+  live: boolean
+  blocks: string[]
+}
+/** 규칙마다 자동 공개 여부와 막는 까닭(우선 규칙 + 줄이 있는 것) */
+export async function ruleGates(): Promise<RuleGate[]> {
+  const d = await rpc<unknown>('growth_rule_gates', { p_service_ids: null })
+  return (Array.isArray(d) ? (d as Record<string, unknown>[]) : []).map((r) => ({ serviceId: str(r.service_id), live: r.live === true, blocks: arr(r.blocks) }))
 }
