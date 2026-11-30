@@ -95,9 +95,6 @@ psqlq < supabase/migrations/20261128000035_result_new.sql > /dev/null
 # 0036 — D-689 고객 화면 '담당자가 추천해요'(0033 뒤)
 psqlq < supabase/migrations/20261128000036_recommendations.sql > /dev/null
 
-# 0037 — 중앙 성장관리(규칙 켜짐 · 중앙 공고 · 성장 항목 · AX 연결 · 통합 상담 — 0033 · 0036 뒤)
-psqlq < supabase/migrations/20261130000037_growth_core.sql > /dev/null
-
 # PostgREST 가 붙을 역할(로컬 시험용 비밀번호)
 psqlq > /dev/null <<'SQL'
 do $$ begin
@@ -109,3 +106,6 @@ su postgres -c "psql -At -d $DB -c \"select tier || ':' || (select email from au
 
 # 0021 — 대표 AI 작업실(기능 권한 · Company Case · 기억 · 실행 기록) — 0019 뒤라야 대표 한 사람에게만 권한이 간다
 psqlq < supabase/migrations/20261014000021_owner_ai_workspace.sql > /dev/null
+
+# 0037 — 중앙 성장관리(규칙 켜짐 · 중앙 공고 · 성장 항목 · AX 연결 · 통합 상담) — 0021(기능 권한) · 0033 · 0036 뒤라야 대표에게 성장관리 권한이 간다
+psqlq < supabase/migrations/20261130000037_growth_core.sql > /dev/null

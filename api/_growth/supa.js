@@ -23,14 +23,19 @@ export function supaConfig(env = process.env) {
 /** 오류 몸 → 짧은 종류(원문 0) */
 export function rpcErrorKind(status, body) {
   const code = body && typeof body === 'object' ? String(body.code ?? '') : ''
+  const msg = body && typeof body === 'object' ? String(body.message ?? '') : ''
   if (status === 0) return 'unreachable'
-  if (code === 'PGRST202' || code === '42883' || status === 404) return 'not_installed'
-  if (code === '42501' || status === 401 || status === 403) return 'not_allowed'
-  if (code === '55000') return 'disabled'
+  // 코드가 먼저(PostgREST 가 함수 안 오류를 어떤 상태 번호로 내든)
   if (code === 'P0002') return 'not_found'
+  if (code === '55000') return 'disabled'
+  if (code === '53400') return 'limit'
+  if (code === 'PGRST202' || code === '42883') return 'not_installed'
+  // 되돌리기(rollback_0037)로 실행 권한을 거둔 때 — '동의 범위 아님' 과 섞지 않는다
+  if (code === '42501' && /^permission denied for (function|table|schema)/i.test(msg)) return 'not_installed'
+  if (code === '42501' || status === 401 || status === 403) return 'not_allowed'
+  if (status === 404) return 'not_installed'
   if (code === '22023' || code === '23514' || code === '22P02') return 'bad_input'
   if (code === '40001') return 'conflict'
-  if (code === '53400') return 'limit'
   return 'db_error'
 }
 

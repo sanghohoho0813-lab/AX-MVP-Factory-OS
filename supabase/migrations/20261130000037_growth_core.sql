@@ -26,7 +26,7 @@ begin
      or to_regproc('public.workspace_id_lock') is null
      or to_regproc('public.view_consent_ok') is null
      or to_regproc('public.view_consent_blocked_workspaces') is null then
-    raise exception '0037 은 0033 · 0036 을 넣은 뒤에 넣습니다(먼저 넣을 것이 빠졌습니다).';
+    raise exception '0037 은 0021 · 0023 · 0026 · 0033 · 0036 을 넣은 뒤에 넣습니다(먼저 넣을 것이 빠졌습니다).';
   end if;
 end $$;
 

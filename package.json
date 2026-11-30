@@ -181,6 +181,7 @@
     "test:growthserver": "vite build --config vite.growthserver.config.mjs && node .growthserver-out/growthserver.mjs",
     "qa:growth": "node e2e/growth.mjs",
     "qa:growthportal": "node e2e/growth-portal.mjs",
+    "qa:growthconnect": "node e2e/growth-connect.mjs",
     "qa:renewal": "node e2e/renewal.mjs",
     "qa:customerview": "node e2e/customerview.mjs"
   },
