@@ -28,6 +28,7 @@ import { useCurrentUser } from '../../components/layout/useCurrentUser'
 import { TabNav, SettingRow, AppearancePanel, TextScalePanel, ModuleStartPanel, FeatureVisibilityPanel, SystemPanel, type TabKey } from './parts'
 import { SupabaseHealthPanel } from './SupabaseHealthPanel'
 import { GrowthStatusPanel } from './GrowthStatusPanel'
+import { GrowthCenterEntry } from './GrowthCenterEntry'
 import { updateMyName } from '../../auth/authService'
 import { AccountViewPanel, AccountViewRow } from './AccountViewPanel'
 import { BrandSettingsPanel } from './BrandSettingsPanel'
@@ -350,6 +351,7 @@ export function SupabaseSettingsView() {
       )}
       {tab === 'data' && <DataPanelSupabase focus={focus} />}
       {tab === 'system' && <SupabaseHealthPanel />}
+      {tab === 'system' && <GrowthCenterEntry />}
       {tab === 'system' && <GrowthStatusPanel />}
       {tab === 'system' && <SystemPanel mode="supabase" connection={<CloudSaveStatus state="saved" />} />}
     </div>

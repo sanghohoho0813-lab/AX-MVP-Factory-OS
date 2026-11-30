@@ -327,6 +327,7 @@ const PILOT_HIDDEN_EXTRA = [
   '/tools/review', // 도입 검토중(대표가 고르는 곳)
   '/modules/tech-biz', '/modules/ax-studio', '/modules/web-studio',
   '/feedback/inbox', // D-188: 받은 피드백함은 대표만(팀장은 /feedback 에서 보내기만)
+  '/growth-center', // 중앙 성장관리 센터(G6-6) — 대표만(서버도 성장관리 권한으로 막음)
 ]
 const underBase = (pathname: string, base: string) => pathname === base || pathname.startsWith(`${base}/`)
 
@@ -387,6 +388,7 @@ export function moduleForPath(pathname: string): ModuleDefinition | null {
  */
 const EXTRA_SCREEN_TITLES: ReadonlyArray<readonly [string, string]> = [
   ['/feedback/inbox', '받은 피드백함'],
+  ['/growth-center', '기업성장관리'],
   ['/feedback', '개발자에게 피드백'],
   ['/support', '문의하기'],
 ]

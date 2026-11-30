@@ -22,6 +22,7 @@
  *
  *   node e2e/growth-connect.mjs   (pg_ctlcluster 16 main start 먼저 · root)
  */
+import { chromium } from 'playwright'
 import { spawn, execSync } from 'node:child_process'
 import { createHmac } from 'node:crypto'
 import { existsSync, mkdirSync } from 'node:fs'
@@ -29,6 +30,12 @@ import collect from '../api/growth-collect.js'
 import connect, { __resetConnectState } from '../api/growth-connect.js'
 
 const DB = process.env.AXGC_DB ?? 'axgc'
+const SHOTS = process.argv[2] ?? ''
+if (SHOTS) mkdirSync(SHOTS, { recursive: true })
+const REF = 'qagc'
+const OS_PORT = 4562
+const OS = `http://localhost:${OS_PORT}`
+const OS_OUT = 'dist-qa-gc'
 const PGRST_PORT = 4561
 const SECRET = 'e2e-local-jwt-secret-at-least-32-characters-long'
 let pass = 0
@@ -39,8 +46,9 @@ function check(name, ok, detail) {
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${ok || detail === undefined ? '' : ' — ' + (typeof detail === 'object' ? JSON.stringify(detail) : String(detail)).slice(0, 600)}`)
 }
 
-const OWNER = { id: '0e000000-0000-4000-8000-0000000000a1', email: 'owner@e2e.kr' }
-const PILOT = { id: '0e000000-0000-4000-8000-0000000000b1', email: 'pilot@e2e.kr' }
+const OWNER = { id: '0e000000-0000-4000-8000-0000000000a1', email: 'owner@e2e.kr', password: 'owner-pass' }
+const PILOT = { id: '0e000000-0000-4000-8000-0000000000b1', email: 'pilot@e2e.kr', password: 'pilot-pass' }
+const USERS = [OWNER, PILOT]
 const OWNER_WS = '0e0000aa-0000-4000-8000-00000000000a'
 
 // ---------- DB ----------
@@ -339,6 +347,211 @@ try {
       sql('select count(*) from public.grant_notices') === '53' && sql('select count(*) from public.growth_consultations') === '1',
     { rb: rb.body, rbc: rbc.body, back: back.code },
   )
+
+  // ================= 화면(대표 센터) — 진짜 DB · 진짜 서버 함수 · 브라우저 =================
+  // 승인할 후보 하나 더(B · 담당자 확인 뒤)
+  const ib2 = await up('gc-b', 'CERT01', 'cert:venture:none', '벤처 확인 준비', 'REVIEW_REQUIRED')
+  execSync(`npx vite build --outDir ${OS_OUT} --emptyOutDir`, { stdio: 'ignore', env: { ...process.env, VITE_SUPABASE_URL: `https://${REF}.supabase.co`, VITE_SUPABASE_ANON_KEY: 'qa-anon', VITE_DATA_MODE: 'supabase' } })
+  const osServer = spawn('npx', ['vite', 'preview', '--outDir', OS_OUT, '--port', String(OS_PORT), '--strictPort'], { stdio: 'ignore', detached: true })
+  const stopOs = () => {
+    try {
+      process.kill(-osServer.pid)
+    } catch {
+      /* 이미 꺼짐 */
+    }
+  }
+  for (let i = 0; i < 80; i += 1) {
+    try {
+      if ((await fetch(OS)).ok) break
+    } catch {
+      /* 아직 */
+    }
+    await new Promise((r) => setTimeout(r, 250))
+  }
+  const userObj = (u) => ({ id: u.id, aud: 'authenticated', role: 'authenticated', email: u.email, app_metadata: {}, user_metadata: {}, created_at: '2026-01-01T00:00:00Z' })
+  const sessionOf = (u) => ({ access_token: jwt(u), token_type: 'bearer', expires_in: 3600, expires_at: 4102444800, refresh_token: `refresh-${u.id}`, user: userObj(u) })
+  const whoOf = (auth) => USERS.find((u) => jwt(u) === (auth ?? '').replace(/^Bearer /, '')) ?? null
+  const jr = (body, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) })
+  const supaRoute = async (r) => {
+    const req = r.request()
+    const url = new URL(req.url())
+    const p = decodeURIComponent(url.pathname)
+    const headers = req.headers()
+    if (p === '/auth/v1/token') {
+      const body = JSON.parse(req.postData() ?? '{}')
+      const u = url.searchParams.get('grant_type') === 'refresh_token' ? USERS.find((x) => `refresh-${x.id}` === body.refresh_token) : USERS.find((x) => x.email === body.email && x.password === body.password)
+      return u ? r.fulfill(jr(sessionOf(u))) : r.fulfill(jr({ error: 'invalid_grant' }, 400))
+    }
+    if (p === '/auth/v1/user') {
+      const u = whoOf(headers['authorization'])
+      return u ? r.fulfill(jr(userObj(u))) : r.fulfill(jr({ msg: 'no' }, 401))
+    }
+    if (p === '/auth/v1/logout') return r.fulfill({ status: 204, body: '' })
+    if (p.startsWith('/storage/v1/')) return r.fulfill(jr([]))
+    if (p.startsWith('/rest/v1/')) {
+      const fwd = { ...headers }
+      delete fwd['host']
+      if (!whoOf(fwd['authorization'])) delete fwd['authorization']
+      const res = await r.fetch({ url: `http://127.0.0.1:${PGRST_PORT}${p.slice('/rest/v1'.length)}${url.search}`, headers: fwd })
+      return r.fulfill({ status: res.status(), headers: { ...res.headers(), 'access-control-allow-origin': '*' }, body: await res.text() })
+    }
+    return r.fulfill(jr([]))
+  }
+  // 화면이 부르는 /api/growth-collect — 진짜 서버 함수 코드 그대로(비밀값 · 기업마당 흉내는 이 시험 안)
+  const apiRoute = async (r) => {
+    const req = r.request()
+    const res = mkRes()
+    await collect({ method: req.method(), url: new URL(req.url()).pathname + new URL(req.url()).search, headers: req.headers(), body: req.postData() ?? undefined }, res, {
+      env: ENV,
+      fetch: serverFetch,
+      now: () => Date.now() + 10 * 60_000,
+      sleep: async () => {},
+    })
+    return r.fulfill(jr(res.body, res.code))
+  }
+  const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', env: { ...process.env, LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8' } })
+  const errors = []
+  const shot = async (page, name) => {
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png` })
+  }
+  async function login(u, viewport = { width: 1440, height: 900 }) {
+    const ctx = await browser.newContext({ viewport, locale: 'ko-KR', timezoneId: 'Asia/Seoul', permissions: ['clipboard-read', 'clipboard-write'] })
+    await ctx.route(`https://${REF}.supabase.co/**`, supaRoute)
+    await ctx.route(`${OS}/api/growth-collect**`, apiRoute)
+    const page = await ctx.newPage()
+    page.on('pageerror', (e) => errors.push(`${u.email}: ${String(e)}`))
+    await page.goto(`${OS}/login`, { waitUntil: 'networkidle' })
+    await page.getByLabel('이메일').fill(u.email)
+    await page.getByLabel('비밀번호').fill(u.password)
+    await page.getByRole('button', { name: /^로그인/ }).click()
+    await page.waitForURL((x) => !x.pathname.startsWith('/login'), { timeout: 15000 }).catch(() => {})
+    await page.waitForLoadState('networkidle')
+    return { ctx, page }
+  }
+  const go = async (page, path) => {
+    await page.goto(OS + path, { waitUntil: 'networkidle' })
+    await page.waitForTimeout(600)
+  }
+  const overflowX = (page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+  try {
+    const o = await login(OWNER)
+    await go(o.page, '/settings?tab=system')
+    const entry = o.page.getByTestId('growth-center-entry')
+    await entry.waitFor({ timeout: 15000 })
+    await shot(o.page, 'gc-ui-0-settings-entry')
+    await entry.click()
+    await o.page.getByTestId('gc-home').waitFor({ timeout: 15000 })
+    const homeText = await o.page.getByTestId('gc-home').innerText()
+    await shot(o.page, 'gc-ui-1-home-pc')
+    check('GC16 대표 — 설정 › 시스템 줄 → 센터 첫 화면 줄 넷(공고 수집 · 승인 대기 2건 · 연결된 AX · 통합 상담)', /공고 수집/.test(homeText) && /승인 대기\s*2건/.test(homeText) && /연결된 AX/.test(homeText) && /통합 상담/.test(homeText), homeText)
+
+    // 승인 — B 후보 제목을 다듬어 승인 → 서버 approved · B 의 새 키로 보임
+    await o.page.getByTestId('gc-row-review').click()
+    await o.page.getByTestId('gc-review').waitFor()
+    await shot(o.page, 'gc-ui-2-review')
+    await o.page.getByTestId('gc-review-row').filter({ hasText: '벤처 확인 준비' }).click()
+    await o.page.getByTestId('gc-review-title').fill('벤처기업 확인 준비 안내')
+    await o.page.getByTestId('gc-review-reason').fill('업력 · 연구 인력 조건을 함께 확인해 드려요')
+    await shot(o.page, 'gc-ui-3-review-modal')
+    await o.page.getByTestId('gc-review-approve').click()
+    await o.page.waitForTimeout(800)
+    const bItems = await api('GET', 'items', newKeyB)
+    check(
+      'GC17 승인 대기 → 제목 다듬어 [승인] → 서버 approved · 바다 AX 목록에 다듬은 제목 · 보험 후보는 [승인] 꺼짐',
+      sql(`select review_status || '|' || title from public.growth_items where id = '${ib2.id}'`) === 'approved|벤처기업 확인 준비 안내' && bItems.body.data.items.some((x) => x.title === '벤처기업 확인 준비 안내'),
+      bItems.body,
+    )
+    await o.page.getByTestId('gc-review-row').filter({ hasText: '보험' }).click()
+    const insDisabled = await o.page.getByTestId('gc-review-approve').isDisabled()
+    const insNote = await o.page.getByTestId('gc-review-expert').count()
+    check('GC17b 보험 후보 — 승인 단추 꺼짐 · 전문가 전용 한 줄', insDisabled && insNote === 1)
+    await o.page.keyboard.press('Escape')
+
+    // 새 연결 → 연결 토큰 → AX 서버가 연결 → 확인
+    await go(o.page, '/growth-center?view=ax')
+    await o.page.getByTestId('gc-ax-new').click()
+    await o.page.getByTestId('gc-ax-client').selectOption('gc-b')
+    await o.page.getByTestId('gc-ax-label').fill('바다 견적 AX')
+    await o.page.getByTestId('gc-ax-url').fill('http://not-secure.example')
+    const urlBlocked = await o.page.getByTestId('gc-ax-create').isDisabled()
+    await o.page.getByTestId('gc-ax-url').fill('https://bada-quote.example.kr')
+    await shot(o.page, 'gc-ui-4-ax-new')
+    await o.page.getByTestId('gc-ax-create').click()
+    await o.page.waitForTimeout(800)
+    await o.page.getByTestId('gc-ax-row').filter({ hasText: '바다 견적 AX' }).click()
+    await o.page.getByTestId('gc-ax-issue').click()
+    const tokenEl = o.page.getByTestId('gc-ax-link-token')
+    await tokenEl.waitFor({ timeout: 10000 })
+    const uiToken = (await tokenEl.innerText()).trim()
+    await shot(o.page, 'gc-ui-5-ax-token')
+    const exUi = await ex(uiToken, ['growth_items'])
+    const helloUi = await api('GET', 'hello', exUi.body?.data?.api_key)
+    check(
+      'GC18 새 연결(http 주소 막힘 · DEMO 기본) → 연결 토큰 한 번 보임 → AX 서버가 연결 → 연습(DEMO) · 데모 기업 · DB 에 토큰 평문 0',
+      urlBlocked && /^gxl_[0-9a-f]{64}$/.test(uiToken) && helloUi.code === 200 && helloUi.body.data.env === 'DEMO' && helloUi.body.data.company_name === '데모 기업' &&
+        sql(`select count(*) from public.growth_install_secrets s where s::text like '%${uiToken.slice(4)}%'`) === '0',
+      { uiToken, helloUi: helloUi.body },
+    )
+    await o.page.keyboard.press('Escape')
+
+    // 통합 상담 — 단계 · 고객에게 보일 한 줄 · 내부 메모
+    await go(o.page, '/growth-center?view=consult')
+    await o.page.getByTestId('gc-consult-row').first().click()
+    await o.page.getByTestId('gc-consult-status').selectOption('docs_requested')
+    await o.page.getByTestId('gc-consult-public').fill('부가세 과세표준증명을 올려 주세요')
+    await o.page.getByTestId('gc-consult-internal').fill('내부: 기보 먼저')
+    await shot(o.page, 'gc-ui-6-consult')
+    await o.page.getByTestId('gc-consult-save').click()
+    await o.page.waitForTimeout(800)
+    check(
+      'GC19 상담 단계 · 공개 한 줄 · 내부 메모 저장(서버) · 단계 기록 한 줄',
+      sql(`select status || '|' || public_note || '|' || internal_note from public.growth_consultations limit 1`) === 'docs_requested|부가세 과세표준증명을 올려 주세요|내부: 기보 먼저' &&
+        sql(`select count(*) from public.growth_consultation_events where to_status = 'docs_requested'`) === '1',
+    )
+
+    // 공고 수집 — 서버 준비 · [지금 새로 받기](진짜 서버 함수 → DB)
+    const runsBefore = sql(`select count(*) from public.grant_collect_runs where trigger = 'manual'`)
+    bizPages = [[notice('PBLN_000001', '2027 창업 사업화 지원(마감 연장)'), notice('PBLN_000004', '새 공고 — 디자인 바우처')]]
+    await go(o.page, '/growth-center?view=collect')
+    await o.page.getByTestId('gc-collect').waitFor()
+    const server = await o.page.getByTestId('gc-collect-server').innerText()
+    await o.page.getByTestId('gc-collect-now').click()
+    await o.page.waitForTimeout(1200)
+    await shot(o.page, 'gc-ui-7-collect')
+    check(
+      'GC20 공고 수집 — 서버 준비 있음 · 있음 · 있음 · [지금 새로 받기] → 수동 수집 한 번 · 새 공고 들어옴',
+      /있음 · 있음 · 있음/.test(server) && Number(sql(`select count(*) from public.grant_collect_runs where trigger = 'manual'`)) === Number(runsBefore) + 1 &&
+        sql(`select count(*) from public.grant_notices where source_id = 'PBLN_000004'`) === '1',
+      { server, runsBefore },
+    )
+
+    // 팀장 — 센터 막힘 · 설정 줄 없음 · 성장 표 읽기 0
+    const pl = await login(PILOT)
+    await go(pl.page, '/growth-center')
+    const blocked = await pl.page.getByTestId('growth-center-blocked').count()
+    const homeRows = await pl.page.getByTestId('gc-home').count()
+    await go(pl.page, '/settings?tab=system')
+    const pEntry = await pl.page.getByTestId('growth-center-entry').count()
+    check('GC21 팀장 — 센터 열면 막힘(줄 0) · 설정 › 시스템에 센터 줄 0', (blocked === 1 || homeRows === 0) && homeRows === 0 && pEntry === 0, { blocked, homeRows, pEntry })
+    await pl.ctx.close()
+
+    // 휴대폰 390 — 첫 화면 · AX 목록 넘침 0
+    const m = await login(OWNER, { width: 390, height: 844 })
+    await go(m.page, '/growth-center')
+    await m.page.getByTestId('gc-home').waitFor({ timeout: 15000 })
+    const ox1 = await overflowX(m.page)
+    await shot(m.page, 'gc-ui-8-home-390')
+    await go(m.page, '/growth-center?view=ax')
+    const ox2 = await overflowX(m.page)
+    await shot(m.page, 'gc-ui-9-ax-390')
+    check('GC22 390 — 센터 첫 화면 · 연결된 AX 옆 넘침 0', ox1 <= 0 && ox2 <= 0, { ox1, ox2 })
+    await m.ctx.close()
+    await o.ctx.close()
+    check('GC23 화면 JS 오류 0', errors.length === 0, errors.slice(0, 3))
+  } finally {
+    await browser.close()
+    stopOs()
+  }
 } catch (e) {
   check('예외 없이 끝남', false, String(e?.stack ?? e))
 } finally {
