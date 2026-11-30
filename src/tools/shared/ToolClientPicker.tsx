@@ -135,7 +135,8 @@ function PickerDialog({ clientId, loadClients, onClose }: { clientId: string | n
             ‘{q.trim()}’ 와 맞는 업체가 없어요.
           </p>
         ) : (
-          <ul className="flex max-h-[min(55vh,26rem)] flex-col gap-1 overflow-y-auto" data-testid="tool-client-pick-list">
+          // D-700 토스처럼 — 줄마다 두른 상자 대신 칸막이 줄 목록(고른 업체는 글자 굵게 · 오른쪽 표시)
+          <ul className="flex max-h-[min(55vh,26rem)] flex-col divide-y divide-slate-100 overflow-y-auto" data-testid="tool-client-pick-list">
             {shown.slice(0, 60).map((c) => {
               const on = c.id === clientId
               return (
@@ -145,7 +146,7 @@ function PickerDialog({ clientId, loadClients, onClose }: { clientId: string | n
                     onClick={() => go(c.id)}
                     data-client={c.id}
                     aria-current={on ? 'true' : undefined}
-                    className={`tap flex w-full min-w-0 items-center gap-2 rounded-(--radius-control) border px-3 py-2 text-left ${on ? 'border-brand-400 bg-brand-50' : 'border-slate-200 bg-white hover:border-brand-300 hover:bg-brand-50/50'}`}
+                    className={`tap flex w-full min-w-0 items-center gap-2 px-2 py-2.5 text-left hover:bg-slate-50 ${on ? 'bg-slate-50' : ''}`}
                   >
                     <Building2 aria-hidden="true" className="size-4 shrink-0 text-slate-400" />
                     <span className="flex min-w-0 flex-1 flex-col">
@@ -154,7 +155,7 @@ function PickerDialog({ clientId, loadClients, onClose }: { clientId: string | n
                         <span className="t-meta truncate text-slate-500">{[c.representativeName && `대표 ${c.representativeName}`, c.industry].filter(Boolean).join(' · ')}</span>
                       )}
                     </span>
-                    <span className="t-meta shrink-0 rounded-full border border-slate-200 px-2 py-0.5 text-slate-600">{on ? '지금 업체' : STAGE[contractStageOf(c.status)]}</span>
+                    <span className={`t-meta shrink-0 ${on ? 'font-semibold text-brand-700' : 'text-slate-500'}`}>{on ? '지금 업체' : STAGE[contractStageOf(c.status)]}</span>
                   </button>
                 </li>
               )

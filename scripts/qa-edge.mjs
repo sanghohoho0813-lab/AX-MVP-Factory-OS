@@ -25,6 +25,8 @@ const RULES = [
   { name: 'before/after 막대', re: /(?:before|after):w-(?:0\.5|1|1\.5|\[[0-9]px\])(?![\w.[-])/ },
   { name: '제목 옆 세로 막대', re: /\bh-(?:2\.5|3|3\.5|4|5|6)\s+w-(?:0\.5|1|1\.5|\[[0-9]px\])\b[^"'`]*rounded/ },
   { name: '글자 스타일 한 변 테두리', re: /border(?:Left|Right)\s*:\s*[`'"][2-9]px|border-(?:left|right)\s*:\s*[2-9]px|borderTop\s*:\s*[`'"][3-9]px|border-top\s*:\s*[3-9]px/ },
+  // D-700 조건으로 고르는 꼴도(borderLeft:cond ? "3px solid …" : … · ("3px solid "+색)) — 고용지원금 옛 화면 8곳이 이 꼴이라 빠져나갔다
+  { name: '글자 스타일 한 변 테두리(조건)', re: /border(?:Left|Right)\s*:[^,}]*?[?:(]\s*\(?\s*[`'"][2-9]px/ },
 ]
 /** 고객에게 만들어 주는 홈페이지 결과물(운영 OS 화면이 아니다) — 그 디자인은 따로 정한다 */
 const SKIP = [/src\/services\/siteBuilder\/render\.ts$/]

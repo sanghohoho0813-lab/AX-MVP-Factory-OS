@@ -1171,6 +1171,8 @@ try {
   await page.mouse.click(5, 400)
   restLog = []
   if ((await page.getByTestId('settings-view-as').first().getAttribute('data-open')) !== '1') await page.getByTestId('settings-view-as-toggle').first().click() // D-692 보는 화면 줄이 접혀 있으면 펼친다
+  // D-701 내부 팀장 화면은 대표가 열면 늘 보기가 저절로 켜진다 — 아래 L27-1 ~ L27-17(허락 · 늘 보기 켜고 끄기 흐름)은 예전 '수동 모드' 로 재고, 저절로 켜는 것은 L27-18
+  await page.evaluate(() => localStorage.setItem('axmvp.viewAlways.manual', '1'))
   await vs.locator('[data-view="pilot"]').click()
   await page.waitForLoadState('networkidle')
   await page.waitForTimeout(1500)
@@ -1448,11 +1450,11 @@ try {
       const an = pp.getByTestId('consent-always-notice')
       await an.waitFor({ timeout: 8000 }).catch(() => {})
       const anText = (await an.innerText().catch(() => '')) ?? ''
-      check('L27-13 팀장 화면 맨 위: "…님이 내 고객 자료를 ‘늘 보기’ 로 정해 두었어요" · [설정에서 보기] · 허락 요청 알림은 없음',
-        (await an.count()) === 1 && /늘 보기/.test(anText) && /정해 두었어요/.test(anText) && (await pp.getByTestId('consent-request-notice').count()) === 0, anText.slice(0, 160))
+      // D-701 대표 지시로 팀장 화면 맨 위 '늘 보기' 알림은 띄우지 않는다(설정 칸 기록은 그대로 — 아래 L27-14)
+      check('L27-13 팀장 화면 맨 위: 늘 보기 알림 0 · 허락 요청 알림 0(D-701)',
+        (await an.count()) === 0 && (await pp.getByTestId('consent-request-notice').count()) === 0, anText.slice(0, 160))
       await shot(pp, 'l27-13-pilot-always-notice')
-      await pp.getByTestId('consent-always-open').click().catch(() => {})
-      await pp.waitForURL(/\/settings/, { timeout: 8000 }).catch(() => {})
+      await go(pp, '/settings?focus=consent')
       const cs2 = pp.getByTestId('consent-settings')
       await pp.locator('[data-testid="consent-settings"][data-consent="always"]').waitFor({ timeout: 8000 }).catch(() => {})
       const csText = (await cs2.innerText().catch(() => '')) ?? ''
@@ -1486,6 +1488,29 @@ try {
       check('L27-17 팀장 설정(끈 뒤): 다시 "지금 닫혀 있어요" · 허락 단추 돌아옴 · 지난 기록에 "늘 보기로 켬 · …에 끔" · 맨 위 알림 없음',
         (await pp.getByTestId('consent-settings').getAttribute('data-consent').catch(() => '')) === 'closed' && (await pp.getByTestId('consent-grant').count()) === 1 && /늘 보기로 켬 · .+에 끔/.test(hist2) &&
         (await pp.getByTestId('consent-always-notice').count()) === 0, hist2.slice(-160))
+      /* ---------- D-701 기본(저절로): 수동 모드를 끄고 대표가 팀장 화면을 다시 열면 → 늘 보기가 저절로 켜짐 · 대표 쪽 띠 0 · 팀장 맨 위 알림 0 ---------- */
+      await page.evaluate(() => localStorage.removeItem('axmvp.viewAlways.manual'))
+      await page.reload()
+      await page.waitForLoadState('networkidle')
+      await page.waitForTimeout(3000)
+      await go(page, '/ops/clients')
+      await page.waitForTimeout(1500)
+      const pv6 = await bodyText(page)
+      const autoClients = await restCount('operations_clients', `workspace_id=eq.${PILOT_WS}`)
+      check('L27-18 D-701 수동 모드 끔 → 대표가 팀장 화면을 열면 늘 보기 저절로 켜짐(한 번 더 묻기 0) · 대표 쪽 허락 · 늘 보기 띠 0 · 팀장 업체 보임 · 대표 토큰 1곳 이상 · DB 켜진 줄 1(대표)',
+        always(`and ended_at is null and viewer_id = '${OWNER.id}'`) === '1' && (await page.getByTestId('viewing-consent').count()) === 0 && pv6.includes('은혜테스트정밀') && leaked(pv6).length === 0 &&
+        typeof autoClients === 'number' && autoClients >= 1, `db=${always('and ended_at is null')} line=${await page.getByTestId('viewing-consent').count()} clients=${autoClients} ${pv6.slice(0, 120)}`)
+      await shot(page, 'l27-18-owner-auto-always')
+      await go(pp, '/ops/clients')
+      await pp.waitForTimeout(1500)
+      check('L27-19 D-701 팀장 화면 맨 위 알림 0(늘 보기 · 허락 요청 둘 다)', (await pp.getByTestId('consent-always-notice').count()) === 0 && (await pp.getByTestId('consent-request-notice').count()) === 0)
+      // 뒤 시험은 예전처럼(꺼진 채 · 수동 모드) — 대표 토큰으로 끄고 수동 모드를 다시 켠다
+      await fetch(`http://127.0.0.1:${PGRST_PORT}/rpc/view_always_set`, { method: 'POST', headers: { authorization: `Bearer ${jwt(OWNER)}`, 'content-type': 'application/json' }, body: JSON.stringify({ p_ws: PILOT_WS, p_on: false }) })
+      await page.evaluate(() => localStorage.setItem('axmvp.viewAlways.manual', '1'))
+      await page.reload()
+      await page.waitForLoadState('networkidle')
+      await page.waitForTimeout(1500)
+      check('L27-20 정리: 대표 토큰으로 끄면 DB 켜진 줄 0(뒤 시험은 예전 그대로)', always('and ended_at is null') === '0', always('and ended_at is null'))
     }
     await cp.close()
     await page.getByTestId('viewing-pilot-back').click()

@@ -397,7 +397,7 @@ function ChkItem(props){
   var item=props.item; var isDisabled=props.disabled;
   var done=docIsDone(item); var eff=docEffStatus(item); var sm=docStatusMeta(eff);
   return(
-    <div style={{padding:"12px 14px",borderRadius:10,background:isDisabled?"#F1F5F9":(done?"#F8FAFC":"#fff"),border:isDisabled?"1px solid #E2E8F0":(done?"1px solid #E2E8F0":"1px solid #E2E8F0"),borderLeft:isDisabled?"1px solid #E2E8F0":(done?"3px solid #059669":"3px solid #CBD5E1"),opacity:isDisabled?0.6:1}}>
+    <div style={{padding:"12px 14px",borderRadius:10,background:isDisabled?"#F1F5F9":(done?"#F8FAFC":"#fff"),border:isDisabled?"1px solid #E2E8F0":(done?"1px solid #E2E8F0":"1px solid #E2E8F0"),borderColor:isDisabled?"#E2E8F0":(done?"#059669":"#E2E8F0"),opacity:isDisabled?0.6:1}}>
       {/* D-618 좁은 칸에서 서류 이름이 한 글자씩 세로로 짜부라졌다(단추 둘이 자리를 다 차지) — 이름 줄을 먼저 주고 단추는 아래로 넘긴다 */}
       <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:4,marginBottom:6,flexWrap:"wrap"}}>
         <label style={{display:"flex",alignItems:"center",gap:10,cursor:isDisabled?"not-allowed":"pointer",flex:"1 1 150px",minWidth:0}}>
@@ -1438,7 +1438,7 @@ function CompanyRiskRanking(props){
       </div>
       <div style={{display:"grid",gap:8}}>
         {rows.map(function(r){return(
-          <div key={r.c.id} className="hover-card" onClick={function(){props.goCompany(r.c.id);}} style={{display:"flex",alignItems:"center",gap:12,padding:"12px 14px",borderRadius:12,border:"1px solid #E2E8F0",borderLeft:r.overdue>0?"3px solid #DC2626":"1px solid #E2E8F0",background:"#fff",cursor:"pointer",flexWrap:"wrap"}}>
+          <div key={r.c.id} className="hover-card" onClick={function(){props.goCompany(r.c.id);}} style={{display:"flex",alignItems:"center",gap:12,padding:"12px 14px",borderRadius:12,border:"1px solid #E2E8F0",borderColor:r.overdue>0?"#DC2626":"#E2E8F0",background:"#fff",cursor:"pointer",flexWrap:"wrap"}}>
             <div style={{flex:1,minWidth:140}}>
               <div style={{fontSize:"var(--fs-name)",fontWeight:700,color:"#1E293B"}}>{r.c.name}</div>
               <div style={{fontSize:"var(--fs-meta)",color:"#94A3B8",marginTop:2}}>대상자 {r.empCount}명{r.nextDday!==null?" · 다음 신청 "+formatDday(r.nextDday):""}</div>
@@ -1521,7 +1521,7 @@ function DashGroup(props){
   var open=st[0];
   function toggle(){var v=!st[0];st[1](v);try{localStorage.setItem(lsKey,v?"1":"0");}catch(e){}}
   return(
-    <div className="card dash-group" style={{marginBottom:14,overflow:"hidden",border:"1px solid #E2E8F0",borderLeft:props.accent?("3px solid "+props.accent):"1px solid #E2E8F0",background:"#fff",borderRadius:14}}>
+    <div className="card dash-group" style={{marginBottom:14,overflow:"hidden",border:"1px solid #E2E8F0",background:"#fff",borderRadius:14}}>
       <button onClick={toggle} className="dash-group-head"
         style={{width:"100%",display:"flex",alignItems:"center",gap:11,padding:"18px 18px",background:open?"#FAFBFC":"transparent",border:"none",cursor:"pointer",fontFamily:FF,textAlign:"left",transition:"background 0.18s ease"}}>
         <span style={{width:32,height:32,borderRadius:10,background:open?"var(--color-brand-100)":"#E2E8F0",color:open?"var(--color-brand-700)":"#475569",display:"inline-flex",alignItems:"center",justifyContent:"center",fontSize:19,fontWeight:800,flexShrink:0,lineHeight:1}}>{open?"−":"+"}</span>
@@ -3518,7 +3518,7 @@ function Dashboard(props){
                 {l:"미입금 수수료",v:fMan(commSummary.unpaid),c:commSummary.unpaid>0?"#DC2626":"#94A3B8",accent:commSummary.unpaid>0?"#DC2626":null},
                 {l:"누적 수수료",v:fMan(commSummary.collected),c:"#059669",accent:null}
               ].map(function(c,i){return(
-                <div key={i} className="kpi-card" style={{background:"#F8FAFC",borderRadius:14,padding:"15px 16px",border:"1px solid #E5EAF0",borderLeft:c.accent?("3px solid "+c.accent):"1px solid #E5EAF0"}}>
+                <div key={i} className="kpi-card" style={{background:"#F8FAFC",borderRadius:14,padding:"15px 16px",border:"1px solid #E5EAF0",borderColor:c.accent||"#E5EAF0"}}>
                   <div style={{fontSize:"var(--fs-label)",color:"#64748B",fontWeight:600,marginBottom:6}}>{c.l}</div>
                   <div style={{fontSize:22,fontWeight:800,color:c.c}}>{c.v}</div>
                 </div>
@@ -4459,7 +4459,7 @@ function CompDet(props){
             {l:"서류 완료율",v:docPct+"%",c:docPct===100?"#059669":"#0F172A",accent:null,sub:risk.docMiss>0?"미제출 "+risk.docMiss+"건":"모두 완료"},
             {l:"지연 신청 건",v:risk.overdue+"건",c:risk.overdue>0?"#DC2626":"#0F172A",accent:risk.overdue>0?"#DC2626":null,sub:risk.overdue>0?fMan(risk.overdueAmt)+" 위험":"지연 없음"}
           ].map(function(c,i){return(
-            <div key={i} className="hover-card" style={{padding:"15px 17px",borderRadius:13,background:"#fff",border:"1px solid #EEF1F5",borderLeft:c.accent?("3px solid "+c.accent):"1px solid #EEF1F5",boxShadow:"0 1px 2px rgba(15,23,42,0.04)"}}>
+            <div key={i} className="hover-card" style={{padding:"15px 17px",borderRadius:13,background:"#fff",border:"1px solid #EEF1F5",borderColor:c.accent||"#EEF1F5",boxShadow:"0 1px 2px rgba(15,23,42,0.04)"}}>
               <div style={{fontSize:"var(--fs-label)",color:"#64748B",fontWeight:600,marginBottom:7}}>{c.l}</div>
               <div style={{fontSize:26,fontWeight:800,color:c.c,letterSpacing:"-0.5px"}}>{c.v}</div>
               {c.sub&&<div style={{fontSize:"var(--fs-meta)",color:"#94A3B8",marginTop:4,fontWeight:500}}>{c.sub}</div>}
@@ -4483,7 +4483,7 @@ function CompDet(props){
         <div className="fade-in">
           {/* 위험도 요약 박스 (지연/임박/서류) — 개요 본문 상단으로 이동 */}
           {(risk.overdue>0||risk.next7>0||risk.docMiss>0)&&(
-            <div style={{display:"flex",alignItems:"center",gap:14,padding:"14px 18px",marginBottom:16,borderRadius:12,background:"#fff",border:"1px solid #E2E8F0",borderLeft:risk.overdue>0?"3px solid #DC2626":risk.next7>0?"3px solid var(--color-brand-600)":"3px solid #CBD5E1"}}>
+            <div style={{display:"flex",alignItems:"center",gap:14,padding:"14px 18px",marginBottom:16,borderRadius:12,background:"#fff",border:"1px solid #E2E8F0",borderColor:risk.overdue>0?"#DC2626":risk.next7>0?"var(--color-brand-600)":"#E2E8F0"}}>
               <span style={{fontSize:22,flexShrink:0}}>{risk.overdue>0?"🚨":risk.next7>0?"⏰":"📁"}</span>
               <div style={{flex:1,minWidth:0}}>
                 <div style={{fontSize:16,fontWeight:800,color:risk.overdue>0?"#DC2626":"#0F172A"}}>
@@ -4514,7 +4514,7 @@ function CompDet(props){
             return(
               <div style={{marginBottom:16,display:"grid",gap:8}}>
                 {actions.slice(0,3).map(function(a,i){return(
-                  <div key={i} style={{display:"flex",alignItems:"center",gap:10,padding:"12px 16px",borderRadius:10,background:"#fff",border:"1px solid #E2E8F0",borderLeft:a.level==="danger"?"3px solid #DC2626":"3px solid #CBD5E1"}}>
+                  <div key={i} style={{display:"flex",alignItems:"center",gap:10,padding:"12px 16px",borderRadius:10,background:"#fff",border:"1px solid #E2E8F0",borderColor:a.level==="danger"?"#DC2626":"#E2E8F0"}}>
                     <span style={{fontSize:18,flexShrink:0}}>{a.icon}</span>
                     <div style={{flex:1,minWidth:0}}>
                       <span style={{fontSize:"var(--fs-name)",fontWeight:700,color:"#1E293B"}}>{a.emp}</span>
@@ -6514,7 +6514,7 @@ function KanbanBoard(props){
           <div style={{fontSize:28,fontWeight:800,color:"#059669"}}>{convRate}<span style={{fontSize:15,color:"#94A3B8",marginLeft:3}}>%</span></div>
           <div style={{height:6,background:"#F1F5F9",borderRadius:3,overflow:"hidden",marginTop:8}}><div style={{height:"100%",width:convRate+"%",background:"#059669",borderRadius:3,transition:"width 0.5s ease"}}/></div>
         </Card>
-        <Card className="kpi-card" style={{padding:"16px 20px",flex:"1 1 150px",border:"1px solid #E2E8F0",borderLeft:overdueCount>0?"3px solid #DC2626":"1px solid #E2E8F0"}}>
+        <Card className="kpi-card" style={{padding:"16px 20px",flex:"1 1 150px",border:"1px solid #E2E8F0",borderColor:overdueCount>0?"#DC2626":"#E2E8F0"}}>
           <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:4}}><span style={{fontSize:"var(--fs-label)",color:"#64748B",fontWeight:600}}>지연 신청</span>{overdueCount>0&&<span style={{...dangerBadge()}}>지연</span>}</div>
           <div style={{fontSize:28,fontWeight:800,color:overdueCount>0?"#DC2626":"#0F172A"}}>{overdueCount}<span style={{fontSize:15,color:"#94A3B8",marginLeft:3}}>건</span></div>
           <div style={{fontSize:"var(--fs-meta)",color:"#94A3B8",marginTop:4}}>{overdueCount>0?fMan(overdueAmt)+" 위험":"지연 없음"}{next7Count>0?" · 임박 "+next7Count:""}</div>

@@ -105,6 +105,7 @@ export function AppShell() {
   // D-295 휴대폰 아래 메뉴 '더보기' = 아래에서 올라오는 판(왼쪽 위 ☰ 는 예전 서랍 그대로)
   const [moreOpen, setMoreOpen] = useState(false)
   const location = useLocation()
+  const customerView = location.pathname === '/customer-view' || location.pathname.startsWith('/customer-view/')
   const contentWidth = useContentWidth()
   // D-254 오른쪽에 AI 옆 창을 붙였으면 덮이는 만큼 화면을 왼쪽으로 비킨다(창이 닫히면 0)
   const sideAi = useSideAi()
@@ -175,9 +176,10 @@ export function AppShell() {
       <PageToolsProvider>
       <div className="flex min-h-screen">
         {/* D-256 메뉴 폭(넓게 · 아이콘 · 숨김)은 메뉴가 스스로 기억한다 — 경계선 끌기 · [사이드바 접기] */}
-        <Sidebar mobileOpen={mobileOpen} onCloseMobile={() => setMobileOpen(false)} />
+        {/* D-701 고객 화면 보기(/customer-view) 동안은 대표 메뉴(왼쪽 · 휴대폰 아래)를 감춘다 — 고객이 보는 화면만(고객 화면에는 대표 메뉴가 없다) */}
+        {!customerView && <Sidebar mobileOpen={mobileOpen} onCloseMobile={() => setMobileOpen(false)} />}
         <div className="flex min-w-0 flex-1 flex-col">
-          <Header onOpenMobileMenu={() => setMobileOpen(true)} />
+          <Header onOpenMobileMenu={customerView ? undefined : () => setMobileOpen(true)} />
           {/* D-261 오른쪽 판(--dock-w) · 옆 창(reserve)은 머리줄(시각 · 찾기) 아래에만 놓인다 — 머리줄은 그대로, 본문만 그만큼 비킨다 */}
           <div className="flex min-w-0 flex-1 flex-col transition-[padding] duration-200 ease-out motion-reduce:transition-none lg:pr-(--dock-w)" style={sideAi.reserve ? { paddingRight: `calc(${sideAi.reserve}px + var(--dock-w, 0px))` } : undefined} data-side-reserve={sideAi.reserve || undefined}>
           {/* 하단 여백: 시연 안내 바가 본문을 가리지 않도록 확보 */}
@@ -238,7 +240,7 @@ export function AppShell() {
           </main>
           </div>
         </div>
-        <MobileNav onOpenMore={() => setMoreOpen(true)} />
+        {!customerView && <MobileNav onOpenMore={() => setMoreOpen(true)} />}
         <MoreSheet open={moreOpen} onClose={() => setMoreOpen(false)} />
         <ScrollTopButton />
         {weekLoaded && (

@@ -1702,7 +1702,8 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
         />
 
         {/* D-204: 보기 방식 — 목차(서류 칸)와 폴더(올린 그대로)를 같이 쓴다 */}
-        <div role="group" aria-label="서류함 보기" className="flex flex-wrap items-center gap-2" data-testid="doc-view-switch">
+        {/* D-700 토스처럼 — 알약 두 개 대신 둘 중 하나 고르기(회색 판 + 흰 칸 · 다른 화면과 같은 모양) */}
+        <div role="group" aria-label="서류함 보기" className="flex items-center gap-1 rounded-(--radius-control) bg-slate-100 p-1" data-testid="doc-view-switch">
           {(
             [
               // D-627 짧게 — 긴 이름은 마우스 · 화면 읽기로
@@ -1719,7 +1720,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
               data-guide="fn-docs-view"
               title={`${name}로 보기`}
               aria-label={`${name}로 보기`}
-              className={`tap t-body flex min-h-11 items-center gap-2 rounded-full border px-4 font-semibold ${docView === v ? 'border-brand-600 bg-brand-50 text-brand-700' : 'border-slate-300 bg-white text-slate-600 hover:border-slate-400'}`}
+              className={`tap t-body flex min-h-10 items-center gap-2 rounded-[8px] px-4 font-semibold ${docView === v ? 'bg-white text-slate-900 shadow-(--shadow-card)' : 'text-slate-500 hover:text-slate-800'}`}
             >
               <Icon aria-hidden="true" className="size-4" />
               {name}
@@ -2258,12 +2259,13 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
         <BottomSheet title="이 업체에서 할 수 있는 것" onClose={() => setMoreOpen(false)}>
           <div className="flex flex-col gap-4">
 
-            <div className="flex flex-col gap-2">
+            {/* D-700 토스처럼 — 줄마다 두른 상자 대신 한 판 안의 칸막이 줄 목록 */}
+            <div className="flex flex-col divide-y divide-slate-100 overflow-hidden rounded-(--radius-panel) border border-slate-200 bg-white">
               {/* D-295 업체에서 바로 AI 전략실로 — U4(D-544) 머리 단추에서 [더보기] 맨 위로(팀장에게는 없음) */}
               {!pilot && ownerAi !== 'no' && tab !== 'ai' && (
                 <Button
-                  variant="secondary"
-                  className="w-full justify-start"
+                  variant="ghost"
+                  className={MORE_ROW}
                   data-testid="client-open-ai"
                   onClick={() => {
                     setMoreOpen(false)
@@ -2275,8 +2277,8 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
                 </Button>
               )}
               <Button
-                variant="secondary"
-                className="w-full justify-start"
+                variant="ghost"
+                className={MORE_ROW}
                 data-testid="more-doc-request"
                 data-guide="fn-docs-request"
                 onClick={() => {
@@ -2294,8 +2296,8 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
               {/* L-41 · D-652 업체 대표가 휴대폰으로 바로 올리는 링크 */}
               {upl.state && (
                 <Button
-                  variant="secondary"
-                  className="w-full justify-start"
+                  variant="ghost"
+                  className={MORE_ROW}
                   data-testid="more-upload-link"
                   onClick={() => {
                     setMoreOpen(false)
@@ -2307,8 +2309,8 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
                 </Button>
               )}
               <Button
-                variant="secondary"
-                className="w-full justify-start"
+                variant="ghost"
+                className={MORE_ROW}
                 data-testid="more-status-report"
                 onClick={() => {
                   setMoreOpen(false)
@@ -2325,8 +2327,8 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
               {/* D-680 고객사 → 마케팅 — 이 업체를 고른 채로 스레드 쓰기의 사례 판이 열린다(이름을 가린 한 줄) */}
               {caseWriteOpen && (
                 <Button
-                  variant="secondary"
-                  className="w-full justify-start"
+                  variant="ghost"
+                  className={MORE_ROW}
                   data-testid="more-case"
                   data-guide="fn-client-case"
                   onClick={() => {
@@ -2341,8 +2343,8 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
               {/* D-680 사례 공개 허락 — 고객이 '글에 회사 이름을 써도 된다' 고 한 날을 적어 둔다 · 다시 누르면 취소 */}
               {caseWriteOpen && (
                 <Button
-                  variant="secondary"
-                  className="w-full justify-start"
+                  variant="ghost"
+                  className={MORE_ROW}
                   data-testid="more-case-consent"
                   data-on={record.caseConsent ? '1' : '0'}
                   onClick={() => {
@@ -2358,8 +2360,8 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
               )}
               {/* D-154: 고객 미팅 · 재계약 때 드리는 '함께 만든 성과' 한 장 */}
               <Button
-                variant="secondary"
-                className="w-full justify-start"
+                variant="ghost"
+                className={MORE_ROW}
                 data-testid="more-report"
                 onClick={() => {
                   setMoreOpen(false)
@@ -2371,8 +2373,8 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
               </Button>
               {/* D-157: 업체 홈 더보기에서도 서류 한꺼번에 올리기(대표 요청) */}
               <Button
-                variant="secondary"
-                className="w-full justify-start"
+                variant="ghost"
+                className={MORE_ROW}
                 data-testid="more-upload"
                 onClick={() => {
                   setMoreOpen(false)
@@ -2385,8 +2387,8 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
               {/* D-549 SAFE-5 서류 원본 한 번에 — 칸 이름 그대로 압축 하나(정책자금 신청 서류만도) */}
               {uploadable && originalItems(record).length > 0 && (
                 <Button
-                  variant="secondary"
-                  className="w-full justify-start"
+                  variant="ghost"
+                  className={MORE_ROW}
                   data-testid="more-doc-originals"
                   onClick={() => {
                     setMoreOpen(false)
@@ -2400,8 +2402,8 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
               {/* D-129: 기본 탭 줄에서 뺀 두 영역 — 기능과 기록은 그대로, 여기서 연다 */}
               {!pilot && (
                 <Button
-                  variant="secondary"
-                  className="w-full justify-start"
+                  variant="ghost"
+                  className={MORE_ROW}
                   data-testid="more-consulting"
                   onClick={() => {
                     setMoreOpen(false)
@@ -2414,8 +2416,8 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
               )}
               {!pilot && ownerAi !== 'no' && (
                 <Button
-                  variant="secondary"
-                  className="w-full justify-start"
+                  variant="ghost"
+                  className={MORE_ROW}
                   data-testid="more-ai"
                   onClick={() => {
                     setMoreOpen(false)
@@ -2427,8 +2429,8 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
                 </Button>
               )}
               <Button
-                variant="secondary"
-                className="w-full justify-start"
+                variant="ghost"
+                className={MORE_ROW}
                 data-testid="more-funding"
                 onClick={() => {
                   setMoreOpen(false)
@@ -2439,8 +2441,8 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
                 자금 · 지원사업 보기{record.fundingApplications.length > 0 ? ` (${record.fundingApplications.length}건)` : ''}
               </Button>
               <Button
-                variant="secondary"
-                className="w-full justify-start"
+                variant="ghost"
+                className={MORE_ROW}
                 onClick={() => {
                   setMoreOpen(false)
                   setImportOpen(true)
@@ -2452,8 +2454,8 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
               {/* D-181: 고객 종류 옮기기 — 대표만(팀장 화면에는 없다). 기록은 그대로, 고객 관리에서 보이는 쪽만 바뀐다 */}
               {!pilot && (
                 <Button
-                  variant="secondary"
-                  className="w-full justify-start"
+                  variant="ghost"
+                  className={MORE_ROW}
                   data-testid="more-client-type"
                   onClick={() => {
                     const to = clientTypeOf(record) === 'consultant' ? 'sme' : 'consultant'
@@ -2474,8 +2476,8 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
               {/* D-220: 임시등록 표시 지우기 — 기록은 그대로, 보통 고객 기록이 된다 */}
               {record.provisional && (
                 <Button
-                  variant="secondary"
-                  className="w-full justify-start"
+                  variant="ghost"
+                  className={MORE_ROW}
                   data-testid="more-clear-provisional"
                   onClick={() => {
                     const next = withActivity(withoutProvisional(record), 'profile', '임시등록 표시 지움 — 정식 고객 기록으로')
@@ -2488,8 +2490,8 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
                 </Button>
               )}
               <Button
-                variant="secondary"
-                className="w-full justify-start"
+                variant="ghost"
+                className={MORE_ROW}
                 onClick={() => {
                   const next = withArchived(record, record.archivedAt === null)
                   setMoreOpen(false)
@@ -2504,7 +2506,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
               </Button>
               <Button
                 variant="danger"
-                className="w-full justify-start"
+                className={`${MORE_ROW} border-0!`}
                 onClick={() => {
                   setMoreOpen(false)
                   setDeleteStep(1)
@@ -2896,6 +2898,8 @@ function docOrder<T extends { key: string; label: string }>(metas: T[], urgent: 
 // 단추 부품의 크기 · 색(PC 의 sm:h-10 · 강조 단추 흰 글자)을 이기도록 끝에 ! — 칸 모양은 동그라미가 맡는다
 const QUICK =
   'h-auto! min-h-0! flex-col! gap-1! border-transparent! bg-transparent! px-0! py-1! text-[0.875rem]! font-semibold! text-slate-700! hover:border-transparent! hover:bg-slate-50! hover:text-slate-900!'
+/** D-700 업체 [더보기] 판의 한 줄 — 칸막이 목록 안의 글자 줄(상자 없음) */
+const MORE_ROW = 'w-full justify-start rounded-none! min-h-12! px-4! hover:bg-slate-50'
 const QUICK_ICON_BASE = 'flex size-12 items-center justify-center rounded-full'
 /** 보통 칸 · 강조 칸(첫 칸) — 바탕 이름이 한 칸에 겹치지 않게 나눠 둔다 */
 const QUICK_ICON = `${QUICK_ICON_BASE} border border-slate-200 bg-white`

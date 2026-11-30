@@ -45,7 +45,8 @@ const SupabaseUserMenu = lazy(() =>
 )
 
 interface HeaderProps {
-  onOpenMobileMenu: () => void
+  /** D-701 없으면(고객 화면 보기 — 대표 메뉴를 감춘 동안) ☰ 단추를 그리지 않는다 */
+  onOpenMobileMenu?: () => void
 }
 
 function WorkspaceSelector() {
@@ -213,14 +214,16 @@ export function Header({ onOpenMobileMenu }: HeaderProps) {
   return (
     <>
     <header ref={headerRef} className="no-print sticky top-0 z-30 flex h-16 shrink-0 items-center gap-2 border-b border-slate-200 bg-white px-[16px] sm:gap-3 lg:px-[24px]">
-      <button
-        type="button"
-        aria-label="메뉴 열기"
-        onClick={onOpenMobileMenu}
-        className="tap flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-(--radius-control) text-slate-600 hover:bg-slate-100 lg:hidden"
-      >
-        <Menu aria-hidden="true" className="size-5" />
-      </button>
+      {onOpenMobileMenu && (
+        <button
+          type="button"
+          aria-label="메뉴 열기"
+          onClick={onOpenMobileMenu}
+          className="tap flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-(--radius-control) text-slate-600 hover:bg-slate-100 lg:hidden"
+        >
+          <Menu aria-hidden="true" className="size-5" />
+        </button>
+      )}
 
       {/*
         모바일 상단에는 지금 어느 화면인지만 둔다. 작업공간 선택·가이드·저장상태·

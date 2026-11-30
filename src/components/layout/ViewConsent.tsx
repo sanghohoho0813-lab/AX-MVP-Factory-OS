@@ -10,6 +10,12 @@
  *  - 대표 띠: 내부 팀장 화면일 때만 [늘 보기로 켜기](한 번 더 묻기) → 켜지면 '늘 보기 켜짐' 한 줄 + [끄기]. 켜고 끈 뒤에는 화면을 새로 읽는다(자료를 처음부터).
  *  - 팀장 화면: 맨 위에 한 번 알림 + 설정 칸에 '대표님이 늘 보기로 정해 두었어요'(허락 단추는 그동안 숨김) · 기록은 남는다. 끄는 것은 대표만.
  *  - 0032 전에는 서버가 canAlways 를 주지 않는다 → 단추 없음(지금 화면 그대로).
+ * D-701 대표(2026-11-30): "최은혜 팀장 거는 주기적으로 바로바로 체크해야 하니 허락 받는 건 없던 걸로 — 당분간."
+ *  - 대표가 내부 팀장 화면을 열면 '늘 보기' 를 저절로 켠다(한 번 더 묻기 없이 · 처음 한 번 · 서버 0032 그대로 — 새 SQL 0).
+ *    켜진 동안 대표 쪽 띠(허락 요청 · 늘 보기 켜짐)는 그리지 않는다.
+ *  - 팀장 화면 맨 위 '늘 보기로 정해 두었어요' 알림은 그리지 않는다(설정 칸 기록은 그대로).
+ *  - 외부 구독 고객 작업공간은 서버가 늘 보기를 주지 않는다(canAlways = false) → 예전처럼 허락 방식.
+ *  - 수동 모드(localStorage axmvp.viewAlways.manual = '1'): 예전 D-675 그대로(한 번 더 묻기 · 켜짐 줄 · [끄기]) — 되돌리기 · 시험용.
  * 박스는 흰 바탕 + 얇은 회색 테두리 · 강조는 글자색(D-370).
  */
 import { useCallback, useContext, useEffect, useRef, useState } from 'react'
@@ -70,6 +76,16 @@ export function useViewConsent(workspaceId: string | null | undefined) {
 
 const DAY_LABEL: Record<ConsentDays, string> = { 1: '하루', 7: '7일', 30: '30일' }
 
+/** D-701 수동 모드 — 예전처럼 대표가 직접 켜고 끈다(기본은 저절로 켬) */
+export const VIEW_ALWAYS_MANUAL_KEY = 'axmvp.viewAlways.manual'
+function manualAlways(): boolean {
+  try {
+    return localStorage.getItem(VIEW_ALWAYS_MANUAL_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
 /** 대표가 팀장 화면을 보는 동안 — 띠 아래 한 줄 */
 export function ViewingConsentLine() {
   const auth = useContext(AuthContext)
@@ -80,7 +96,25 @@ export function ViewingConsentLine() {
   const [err, setErr] = useState('')
   /** D-675 [늘 보기로 켜기] — 한 번 더 묻는 중 */
   const [confirming, setConfirming] = useState(false)
+  /** D-701 내부 팀장 화면이면 늘 보기를 저절로 — 작업공간마다 한 번만 시도(실패하면 예전 띠 + 까닭) */
+  const autoTried = useRef<string | null>(null)
+  const manual = manualAlways()
+  const autoOn = !!ws && !!state && state.role === 'viewer' && state.canAlways && !state.always && !manual
+  useEffect(() => {
+    if (!autoOn || !ws || autoTried.current === ws) return
+    autoTried.current = ws
+    setBusy(true)
+    setAlwaysView(ws, true)
+      .then(() => window.location.reload())
+      .catch((e) => {
+        setErr(consentErrorText(e))
+        setBusy(false)
+      })
+  }, [autoOn, ws])
   if (!ws || !state || state.role !== 'viewer') return null
+  // D-701 저절로 켜는 중 · 켜진 뒤 — 대표 쪽에는 아무 줄도 그리지 않는다(실패했을 때만 아래 예전 띠 + 까닭)
+  if (!manual && state.always) return null
+  if (autoOn && !err) return null
   const who = viewing ? `${viewing.personName} ${viewing.personTitle}`.trim() || '팀장' : '팀장'
 
   /** D-675 늘 보기 켜기 · 끄기 — 문(DB 정책)이 바뀌었으니 업체 · 서류 · 모듈 기록을 처음부터 다시 읽는다 */
@@ -215,26 +249,8 @@ export function ConsentRequestNotice() {
       // 저장이 막힌 브라우저 — 이번 화면에서만 닫힘
     }
   }
-  // D-675 대표가 '늘 보기' 로 켜 두었다 — 허락 요청 대신 그 사실을 한 번 알린다(닫으면 그 켬은 다시 안 띄움)
-  if (state.always) {
-    const key = `always:${state.always.since}`
-    if (closed === key) return null
-    return (
-      <div role="status" data-testid="consent-always-notice" className="no-print mb-4 flex items-start gap-3 rounded-(--radius-panel) border border-slate-200 bg-white px-4 py-3">
-        <Eye aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-brand-700" />
-        <div className="min-w-0 flex-1">
-          <p className="t-sub font-bold break-keep text-slate-900">{state.always.by}님이 내 고객 자료를 &lsquo;늘 보기&rsquo; 로 정해 두었어요</p>
-          <p className="t-sub mt-0.5 break-keep text-slate-700">끌 때까지는 허락하지 않아도 업체 · 서류 · 계약이 대표님에게 보여요.</p>
-          <Link to="/settings?focus=consent" className="t-sub mt-1 inline-block font-semibold text-brand-700 underline" data-testid="consent-always-open">
-            설정에서 보기 →
-          </Link>
-        </div>
-        <button type="button" aria-label="알림 닫기" onClick={() => close(key)} className="tap rounded-(--radius-control) p-1 text-slate-500 hover:bg-slate-100">
-          <X aria-hidden="true" className="size-4" />
-        </button>
-      </div>
-    )
-  }
+  // D-701 대표가 늘 보기로 볼 때는 맨 위 알림을 띄우지 않는다(대표 지시 — 설정 칸 기록은 그대로)
+  if (state.always) return null
   if (!state.request) return null
   if (closed === state.request.createdAt) return null
   const requestAt = state.request.createdAt
