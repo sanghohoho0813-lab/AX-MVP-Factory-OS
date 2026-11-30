@@ -93,9 +93,11 @@ for (const vp of [
         const r = el.getBoundingClientRect()
         if (r.top > H || r.bottom < 0) return false
         const cs = getComputedStyle(el)
-        const bg = cs.backgroundColor.match(/\d+(\.\d+)?/g)?.map(Number) ?? [255, 255, 255, 0]
-        const alpha = bg.length > 3 ? bg[3] : 1
-        const dark = alpha > 0.5 && bg[0] + bg[1] + bg[2] < 420
+        // 색 표기가 rgb 가 아닌 oklab · oklch(테마 색을 섞은 칸)면 첫 값이 밝기(0~1) — rgb 처럼 더하면 옅은 칸도 진하게 잡힌다
+        const raw = cs.backgroundColor
+        const bg = raw.match(/-?\d+(\.\d+)?/g)?.map(Number) ?? [255, 255, 255, 0]
+        const alpha = raw.includes('/') ? bg[bg.length - 1] : bg.length > 3 ? bg[3] : 1
+        const dark = /^okl/.test(raw) ? alpha > 0.5 && bg[0] < 0.6 : alpha > 0.5 && bg[0] + bg[1] + bg[2] < 420
         return dark && r.height >= 28 && r.width >= 60
       }).length
       return { overflow: document.documentElement.scrollWidth - window.innerWidth, smallTaps, tinyText, filled }

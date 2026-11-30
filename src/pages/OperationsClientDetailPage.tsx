@@ -936,7 +936,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
         role="tablist"
         ariaLabel="업체 상세"
         activeKey={tab}
-        className="sticky top-16 z-20 -mx-4 bg-slate-50/95 backdrop-blur sm:-mx-6 lg:-mx-10"
+        className="sticky top-16 z-20 -mx-4 bg-[color-mix(in_srgb,var(--theme-surface,#fff)_95%,transparent)] backdrop-blur sm:-mx-6 lg:-mx-10"
         innerClassName="flex gap-1 border-b border-slate-200 px-4 sm:px-6 lg:px-10"
       >
         {DETAIL_TABS.filter((t) => !(pilot && PILOT_HIDDEN_TABS.has(t.key)) && (!t.hidden || t.key === tab || (t.key === 'funding' && activeApplications(record).length > 0))).map((t) => {

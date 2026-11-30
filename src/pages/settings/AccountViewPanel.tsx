@@ -110,8 +110,8 @@ export function AccountViewPanel({ children, portal = true }: { children?: React
           <HintTip tip="메뉴 · 단추에 마우스를 올리면 뜨는 설명이에요. 꺼도 사용법 안내 화면에서 볼 수 있어요." label="마우스 안내 카드">
             <p className="min-w-0 text-[0.9375rem] font-semibold break-keep text-slate-800">마우스 안내 카드</p>
           </HintTip>
-          {/* D-631 '보기 방식' · '보는 화면' 고르개와 같은 모양(흰 바탕 + 얇은 테두리 · 고른 것은 강조색 테두리) */}
-          <div role="radiogroup" aria-label="마우스 안내 카드" className="ml-auto grid h-10 w-32 shrink-0 grid-cols-2 items-center rounded-(--radius-control) border border-slate-200 bg-white p-0.5">
+          {/* D-631 '보기 방식' · '보는 화면' 고르개와 같은 모양 — D-702 회색 판 + 흰 칸(토스처럼) */}
+          <div role="radiogroup" aria-label="마우스 안내 카드" className="ml-auto grid h-11 w-32 shrink-0 grid-cols-2 items-center rounded-(--radius-control) bg-slate-100 p-1 max-sm:h-12">
             {(
               [
                 [true, '켜기'],
@@ -126,7 +126,7 @@ export function AccountViewPanel({ children, portal = true }: { children?: React
                 onClick={() => setGuideHoverOn(v)}
                 data-testid="settings-guide-hover-option"
                 data-value={v ? 'on' : 'off'}
-                className={`h-full rounded-[calc(var(--radius-control)-2px)] px-3 text-[0.875rem] font-semibold ${guideHover === v ? 'bg-brand-50 text-brand-700 ring-1 ring-brand-300 ring-inset' : 'text-slate-600 hover:bg-slate-100'}`}
+                className={`h-full rounded-[calc(var(--radius-control)-2px)] px-3 text-[0.875rem] font-semibold ${guideHover === v ? 'bg-white text-slate-900 shadow-(--shadow-card)' : 'text-slate-500 hover:text-slate-800'}`}
               >
                 {l}
               </button>

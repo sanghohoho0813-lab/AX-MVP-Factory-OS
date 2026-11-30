@@ -235,8 +235,9 @@ function GrantsContent({ workspaceId }: { workspaceId: string | null }) {
         actions={
           <>
             {/* NX-4 공고는 매일 저절로 받아진다 — 주 단추는 '맞는 업체 보기', [공고 넣기](손으로)는 옆에 그대로 */}
+            {/* D-702 공고가 아직 없으면 진한 단추는 빈 칸의 [공고 넣기] 하나 — 맞는 업체 보기는 흰 단추로 */}
             {view !== 'clients' && (
-              <Button variant="primary" onClick={() => setParam('view', 'clients')} data-testid="grant-fit-open">
+              <Button variant={notices.length > 0 ? 'primary' : 'secondary'} onClick={() => setParam('view', 'clients')} data-testid="grant-fit-open">
                 <Users aria-hidden="true" className="size-4" /> 맞는 업체 보기
               </Button>
             )}
@@ -287,7 +288,8 @@ function GrantsContent({ workspaceId }: { workspaceId: string | null }) {
 
           {view === 'notices' && (
             <>
-              <section className="flex flex-col gap-3 rounded-(--radius-panel) border border-brand-100 bg-white p-3 sm:p-4" aria-label="지역 · 갈래">
+              {/* D-702 토스처럼 — 지역 제목 · 갈래 칩 · 찾기는 판 없이 탭 바로 아래에(탭 밑줄 + 테두리 판이 겹쳐 상자 안 상자처럼 보였다) */}
+              <section className="flex flex-col gap-3 pt-3 pb-2" aria-label="지역 · 갈래">
                 <h2 className="t-section break-keep text-slate-900" data-testid="grant-hero">
                   <label className="inline-flex items-center">
                     <span className="sr-only">지역</span>

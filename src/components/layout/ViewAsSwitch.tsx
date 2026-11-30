@@ -71,13 +71,14 @@ export function ViewAsSwitch({ stacked = false }: { stacked?: boolean }) {
   const onCustomer = cv?.on === true
   const onOwn = !onCustomer && !(t?.views ?? []).some((v) => v.workspaceId === t?.current)
   const pill = (on: boolean) =>
-    `inline-flex h-full min-w-0 items-center justify-center gap-1.5 rounded-[calc(var(--radius-control)-2px)] px-2.5 text-[0.875rem] font-semibold whitespace-nowrap ${on ? 'bg-navy-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`
+    `inline-flex h-full min-w-0 items-center justify-center gap-1.5 rounded-[calc(var(--radius-control)-2px)] px-2.5 text-[0.875rem] font-semibold whitespace-nowrap ${on ? 'bg-white text-slate-900 shadow-(--shadow-card)' : 'text-slate-500 hover:text-slate-800'}`
   return (
     <div
       role="radiogroup"
       aria-label="보는 화면"
       data-testid="view-as-switch"
-      className={`inline-flex shrink-0 items-center rounded-(--radius-control) border border-slate-200 bg-white p-0.5 ${stacked ? 'h-11 w-full' : 'h-10'}`}
+      // D-702 회색 판 + 흰 칸(토스처럼 — 진한 칸은 그 화면의 주 단추 하나)
+      className={`inline-flex shrink-0 items-center rounded-(--radius-control) bg-slate-100 p-1 ${stacked ? 'h-12 w-full' : 'h-10'}`}
     >
       <button type="button" role="radio" aria-checked={onOwn} data-view="owner" onClick={() => { cv?.leave(); t?.go(t.own?.workspaceId) }} className={`${pill(onOwn)} ${stacked ? 'flex-1' : ''}`}>
         <UserRound aria-hidden="true" className="size-4" />

@@ -352,7 +352,7 @@ function ProjectContent({ workspaceId, userId }: { workspaceId: string | null; u
           </div>
         </div>
 
-        <div className="sticky top-16 z-20 -mx-4 border-b border-slate-200 bg-slate-50/95 px-4 backdrop-blur sm:-mx-6 sm:px-6 lg:-mx-10 lg:px-10">
+        <div className="sticky top-16 z-20 -mx-4 border-b border-slate-200 bg-[color-mix(in_srgb,var(--theme-surface,#fff)_95%,transparent)] px-4 backdrop-blur sm:-mx-6 sm:px-6 lg:-mx-10 lg:px-10">
           <div
             role="tablist"
             aria-label="프로젝트 영역"

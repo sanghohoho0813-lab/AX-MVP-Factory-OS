@@ -29,6 +29,9 @@ import { hintFor } from '../../content/sectionHints'
 const TONE: Record<InsightTone, Tone> = { good: 'success', maybe: 'brand', done: 'neutral', need: 'warning', no: 'neutral' }
 
 /** 이미 계산한 판정으로 그린다(맞춤 추천 탭은 자기 판정을 넘긴다) */
+/** D-702 토스처럼 — 판 머리의 보조 단추(말하기 대본 · 맞춤 진단서 · 1년 일정표)는 테두리 없는 글자 단추(판 안의 주인공은 제안 카드) */
+const QUIET = 'tap t-sub inline-flex min-h-10 items-center gap-1 rounded-(--radius-control) px-2 font-semibold text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+
 export function TopPicksCard({
   insights,
   onUpload,
@@ -81,19 +84,19 @@ export function TopPicksCard({
           </h2>
         </HintTip>
         {onTalk && insights.length > 0 && (
-          <Button size="sm" variant="secondary" onClick={onTalk} className="ml-auto" data-testid="top-picks-talk" title="상담 자리에서 읽을 말 — 미팅 순서 · 제안마다 '고객에게 이렇게 말하세요' · 대표님이 물으면">
+          <button type="button" onClick={onTalk} className={`${QUIET} ml-auto`} data-testid="top-picks-talk" title="상담 자리에서 읽을 말 — 미팅 순서 · 제안마다 '고객에게 이렇게 말하세요' · 대표님이 물으면">
             <MessageCircle aria-hidden="true" className="size-4" /> 말하기 대본
-          </Button>
+          </button>
         )}
         {onDiagnosis && insights.length > 0 && (
-          <Button size="sm" variant="secondary" onClick={onDiagnosis} className={onTalk ? '' : 'ml-auto'} data-testid="top-picks-diagnosis" title="이 판정 그대로 대표님께 드릴 한 장 — 인쇄 · PDF · 카톡 요약">
+          <button type="button" onClick={onDiagnosis} className={`${QUIET} ${onTalk ? '' : 'ml-auto'}`} data-testid="top-picks-diagnosis" title="이 판정 그대로 대표님께 드릴 한 장 — 인쇄 · PDF · 카톡 요약">
             <FileText aria-hidden="true" className="size-4" /> 맞춤 진단서
-          </Button>
+          </button>
         )}
         {onYearPlan && insights.length > 0 && (
-          <Button size="sm" variant="secondary" onClick={onYearPlan} className={onTalk || onDiagnosis ? '' : 'ml-auto'} data-testid="top-picks-yearplan" data-guide="fn-year-plan" title="이번 달부터 12달 — 언제 무엇을 하면 되는지 한 장(인쇄 · 카톡 요약)">
+          <button type="button" onClick={onYearPlan} className={`${QUIET} ${onTalk || onDiagnosis ? '' : 'ml-auto'}`} data-testid="top-picks-yearplan" data-guide="fn-year-plan" title="이번 달부터 12달 — 언제 무엇을 하면 되는지 한 장(인쇄 · 카톡 요약)">
             <CalendarRange aria-hidden="true" className="size-4" /> 1년 일정표
-          </Button>
+          </button>
         )}
         {onShowAll && insights.length > 0 && (
           <button type="button" onClick={onShowAll} data-testid="top-picks-all" className={`tap t-sub inline-flex items-center gap-1 font-semibold text-brand-700 hover:underline ${onDiagnosis || onTalk || onYearPlan ? '' : 'ml-auto'}`}>

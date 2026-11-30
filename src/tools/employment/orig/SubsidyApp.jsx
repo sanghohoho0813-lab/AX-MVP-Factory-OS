@@ -7084,7 +7084,7 @@ export default function SubsidyApp(props){
   var trialDays=props.trialDaysLeft;
 
   return(
-    <div className="hr-app" data-testid="emp-orig" style={{background:"#F1F5F9",fontFamily:FF,display:"flex"}}>
+    <div className="hr-app" data-testid="emp-orig" style={{background:"#fff",fontFamily:FF,display:"flex"}}>
 
       {/* 모바일 백드롭 */}
       <div className={"app-backdrop"+(stMobileNav[0]?"":" hidden")} onClick={function(){stMobileNav[1](false);}}/>

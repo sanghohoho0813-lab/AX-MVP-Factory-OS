@@ -31,12 +31,12 @@ const OPTIONS: { mode: DeviceMode; label: string; Icon: typeof Monitor }[] = [
   { mode: 'dual', label: 'PC+Mobile', Icon: Columns2 },
 ]
 
-/** stacked — 휴대폰 서랍 메뉴(D-286): 폭을 꽉 채우고 글자 길이만큼 나눠 가진다(PC+Mobile 이 잘리지 않게) · 글자 늘 보임 */
+/** D-702 둘 · 셋 중 고르기는 회색 판 + 흰 칸(토스처럼 — 예전 흰 바탕 + 강조색 테두리) · stacked — 휴대폰 서랍 메뉴(D-286): 폭을 꽉 채우고 글자 길이만큼 나눠 가진다(PC+Mobile 이 잘리지 않게) · 글자 늘 보임 */
 export function DeviceSwitch({ wide = false, stacked = false }: { wide?: boolean; stacked?: boolean }) {
   const { mode, available } = useDeviceView()
   if (!available) return null
   return (
-    <div role="radiogroup" aria-label="보기 방식" data-testid="device-switch" className={`inline-flex shrink-0 items-center rounded-(--radius-control) border border-slate-200 bg-white p-0.5 ${stacked ? 'h-12 w-full' : 'h-10'}`}>
+    <div role="radiogroup" aria-label="보기 방식" data-testid="device-switch" className={`inline-flex shrink-0 items-center rounded-(--radius-control) bg-slate-100 p-1 ${stacked ? 'h-12 w-full' : 'h-10'}`}>
       {OPTIONS.map(({ mode: m, label, Icon }) => {
         const on = mode === m
         return (
@@ -49,7 +49,7 @@ export function DeviceSwitch({ wide = false, stacked = false }: { wide?: boolean
             onClick={() => setDeviceMode(m)}
             title={label}
             aria-label={label}
-            className={`inline-flex h-full min-w-9 items-center justify-center gap-1 rounded-[calc(var(--radius-control)-2px)] px-2 text-[0.875rem] font-semibold whitespace-nowrap ${stacked ? 'min-w-0 flex-auto' : ''} ${on ? 'bg-brand-50 text-brand-700 ring-1 ring-brand-300 ring-inset' : 'text-slate-600 hover:bg-slate-100'}`}
+            className={`inline-flex h-full min-w-9 items-center justify-center gap-1 rounded-[calc(var(--radius-control)-2px)] px-2 text-[0.875rem] font-semibold whitespace-nowrap ${stacked ? 'min-w-0 flex-auto' : ''} ${on ? 'bg-white text-slate-900 shadow-(--shadow-card)' : 'text-slate-500 hover:text-slate-800'}`}
           >
             <Icon aria-hidden="true" className={`size-4 shrink-0 ${stacked ? 'dev-stacked-icon' : ''}`} />
             {/* 머리줄도 글자(D-290 대표 "PC 화면 상단에도" — 예전엔 1900px 부터) · 자리가 모자라면 고르지 않은 둘의 글자부터 뺀다(data-fit 1 → 2) · 무대 위쪽 줄 · 설정에서는 늘 글자 */}

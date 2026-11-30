@@ -22,7 +22,8 @@ export function GrantFeedBar({ feed, onRefresh }: { feed: FeedState; onRefresh: 
       aria-label="기업마당 공고 받아오기"
       data-testid="grant-feed"
       data-status={feed.status}
-      className="flex flex-row items-center gap-3 rounded-(--radius-panel) border border-slate-200 bg-white px-4 py-2.5 sm:gap-4 sm:px-5 sm:py-3"
+      // D-702 토스처럼 — 받아온 상태는 판 없이 한 줄(아래 칸과 회색 칸막이 하나) · [지금 새로 가져오기] 는 글자 단추
+      className="flex flex-row items-center gap-3 border-b border-slate-100 pb-3 sm:gap-4"
     >
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <p className="t-body break-keep font-semibold text-slate-900" data-testid="grant-feed-count">
@@ -39,7 +40,7 @@ export function GrantFeedBar({ feed, onRefresh }: { feed: FeedState; onRefresh: 
           </p>
         )}
       </div>
-      <Button variant="secondary" onClick={onRefresh} disabled={feed.status === 'loading'} data-testid="grant-feed-refresh" aria-label={feed.status === 'loading' ? '받는 중' : '지금 새로 가져오기'}>
+      <Button variant="ghost" onClick={onRefresh} disabled={feed.status === 'loading'} data-testid="grant-feed-refresh" className="shrink-0 text-brand-700! hover:text-brand-800!" aria-label={feed.status === 'loading' ? '받는 중' : '지금 새로 가져오기'}>
         <RefreshCw aria-hidden="true" className={`size-4 ${feed.status === 'loading' ? 'animate-spin' : ''}`} />
         <span className="max-sm:hidden">{feed.status === 'loading' ? '받는 중…' : '지금 새로 가져오기'}</span>
         <span className="sm:hidden">{feed.status === 'loading' ? '받는 중' : '새로'}</span>

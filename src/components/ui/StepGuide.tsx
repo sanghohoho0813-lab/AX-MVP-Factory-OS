@@ -33,10 +33,16 @@ function GoButton({
   /** D-627 한 줄 안(모듈 화면) — [이전] 은 ‹ 만 · 순서 밖 화면 단추는 '1단계 …' 만 */
   short?: boolean
 }) {
+  // D-702 토스처럼 — 모듈 머리 한 줄 안(short)의 [‹] · [다음: …] 은 테두리 없는 글자 단추(진한 단추는 그 화면의 할 일 하나 — 판정하기 · 실행 같은 것).
+  // 화면 끝 [다음: …](step-next-bottom) · 펼친 안내의 단추는 예전 그대로.
   const cls =
-    dir === 'next'
-      ? 'tap inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-(--radius-control) border border-brand-600 bg-brand-600 px-3.5 font-semibold whitespace-nowrap text-white hover:bg-brand-700'
-      : `tap inline-flex min-h-11 shrink-0 items-center gap-1 rounded-(--radius-control) border border-slate-300 bg-white ${short && dir === 'prev' ? 'min-w-11 justify-center px-2' : 'px-3'} font-medium whitespace-nowrap text-slate-700 hover:bg-slate-50`
+    short && dir === 'next'
+      ? 'tap inline-flex min-h-11 shrink-0 items-center gap-1 rounded-(--radius-control) px-2.5 font-semibold whitespace-nowrap text-brand-700 hover:bg-slate-100'
+      : short && dir === 'prev'
+        ? 'tap inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-(--radius-control) px-2 font-medium whitespace-nowrap text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+        : dir === 'next'
+          ? 'tap inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-(--radius-control) border border-brand-600 bg-brand-600 px-3.5 font-semibold whitespace-nowrap text-white hover:bg-brand-700'
+          : `tap inline-flex min-h-11 shrink-0 items-center gap-1 rounded-(--radius-control) border border-slate-300 bg-white px-3 font-medium whitespace-nowrap text-slate-700 hover:bg-slate-50`
   const body =
     short && dir === 'prev' ? (
       <ChevronLeft aria-hidden="true" className="size-4" />

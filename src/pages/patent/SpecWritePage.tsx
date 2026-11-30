@@ -308,7 +308,7 @@ function StepBar({ idx, state, errs, done, onPrev, onNext }: { idx: number; stat
   const t = TABS[idx]
   const last = idx >= TABS.length - 1
   return (
-    <div className="sticky top-16 z-20 -mx-4 border-b border-slate-200 bg-slate-50/95 px-4 py-1.5 backdrop-blur sm:-mx-6 sm:px-6 lg:-mx-10 lg:px-10 xl:hidden" data-testid="spec-bar" data-step={t.key}>
+    <div className="sticky top-16 z-20 -mx-4 border-b border-slate-200 bg-[color-mix(in_srgb,var(--theme-surface,#fff)_95%,transparent)] px-4 py-1.5 backdrop-blur sm:-mx-6 sm:px-6 lg:-mx-10 lg:px-10 xl:hidden" data-testid="spec-bar" data-step={t.key}>
       <div className="flex items-center gap-2">
         <Button variant="secondary" size="sm" onClick={onPrev} disabled={idx === 0} aria-label="이전 단계" data-testid="spec-bar-prev">
           <ChevronLeft aria-hidden="true" className="size-4" />
