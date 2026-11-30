@@ -1,0 +1,149 @@
+/**
+ * v6.0 우선 규칙 40개 레지스트리 + 자동 발행 관문(G6 · 기준서 FINAL 5 · §3.1 · §10).
+ *
+ * 규칙 종류를 섞지 않는다: legal(법령 · 공식 공고) · fact(고객이 확인한 사실) · policy(미래AI랩 제품 결정) · practice(내부 경험칙 — 이 파일에 숫자를 적지 않는다).
+ * 관문(liveGate)은 '안 된다' 가 기본이다(fail closed): 공개 등급 PUBLIC_AUTO + 보험 아님 + DB 에서 ACTIVE(검증한 사람 · 때) + 다시 볼 날 안 지남
+ * + 연결된 공식 출처가 모두 전문 검증(full)일 때만 자동 공개. 하나라도 빠지면 담당자 승인함으로 간다.
+ */
+import { GROWTH_SERVICES, PRIORITY_IDS, serviceById, type Verification } from './catalog'
+import { OFFICIAL_SOURCES, sourceSupportsLive } from './sources'
+
+export type RuleKind = 'legal' | 'fact' | 'policy' | 'practice'
+
+export interface GrowthRule {
+  serviceId: string
+  version: string
+  kinds: RuleKind[]
+  /** 공식 출처 번호(sources.ts) — 비어 있으면 아직 공식 근거를 붙이지 못한 규칙(자동 발행 불가) */
+  sourceIds: string[]
+  /** 판정에 쓰는 업체 칸(기존 업체 기록 · 사실 창고 열쇠) — 모르면 UNKNOWN(0 · false 와 다르다) */
+  profileFields: string[]
+  /** 언제 후보가 되는가(내부 설명 · 고객에게 그대로 보내지 않는다) */
+  trigger: string
+  /** 아직 확인하지 못한 것 — 이것이 남아 있으면 ACTIVE 로 올리지 않는다 */
+  verifyNeeded: string[]
+  effectiveFrom: string
+  effectiveTo: string | null
+}
+
+const V = '0.1.0'
+const FROM = '2026-11-30'
+
+const r = (serviceId: string, kinds: RuleKind[], sourceIds: string[], profileFields: string[], trigger: string, verifyNeeded: string[], effectiveTo: string | null = null): GrowthRule => ({
+  serviceId,
+  version: V,
+  kinds,
+  sourceIds,
+  profileFields,
+  trigger,
+  verifyNeeded,
+  effectiveFrom: FROM,
+  effectiveTo,
+})
+
+const FIN_FIELDS = ['businessType', 'establishedAt', 'industry', 'revenue', 'employeeCount', 'liabilities', 'guarantees']
+const FIN_VERIFY = ['기관 · 상품별 최신 공고 전문', '중복 · 병행 · 전환 조건', '기존 보증 잔액 기록 방식']
+
+export const GROWTH_RULES: readonly GrowthRule[] = [
+  r('FIN01', ['legal', 'practice'], ['L15'], FIN_FIELDS, '매출 · 재무 이벤트(전년 동기간 대비 증가 · 흑자전환 · 보증 상환) 뒤 내부 검토 후보', FIN_VERIFY),
+  r('FIN02', ['legal', 'practice'], [], FIN_FIELDS, '기술 · 사업화 증빙이 있는 초기 기업 내부 검토 후보', ['신보 스타트업 프로그램 공식 조건', ...FIN_VERIFY]),
+  r('FIN03', ['legal', 'practice'], [], FIN_FIELDS, '기술 · 사업화 증빙(특허 · 실증 · 계약) 확인 뒤 내부 검토 후보', ['기보 상품별 공식 조건', ...FIN_VERIFY]),
+  r('FIN04', ['legal', 'practice'], ['L11', 'L12'], FIN_FIELDS, '지역 · 상품별 자격 확인 대상(인원수만으로 제외 금지)', ['지역재단별 상품', ...FIN_VERIFY]),
+  r('FIN05', ['legal', 'practice'], ['L06', 'L13', 'L14', 'L16', 'L18'], FIN_FIELDS, '자금별 자격 · 소상공인 예외(제조 · 혁신성장 등) 확인 대상', ['자금별 별표 · 분야 코드', ...FIN_VERIFY]),
+  r('FIN06', ['legal', 'practice'], ['L07', 'L11', 'L12', 'L17'], FIN_FIELDS, '소상공인 자격(업종별 상시근로자) 확인 대상', ['자금별 세부 조건', ...FIN_VERIFY]),
+  r('FIN07', ['practice'], [], FIN_FIELDS, '인증 · 담보 · 금리 우대 검토 후보', ['은행 상품별 조건(공식 출처 없음)']),
+  r('FIN08', ['legal', 'fact'], ['L15'], ['liabilities', 'guarantees'], '보증 · 대출 만기 90일 전 · 전환 검토 요청 시', ['유형별 병행 제한 공식 확인']),
+  ...['GOV01', 'GOV02', 'GOV03', 'GOV04', 'GOV05', 'GOV06'].map((id) =>
+    r(id, ['legal', 'fact'], ['L08'], ['region', 'industry', 'establishedAt', 'employeeCount', 'revenue', 'certs'], '기업마당 공고 중 지역 · 업종 · 업력 · 규모 조건이 명시적으로 맞는 공고(모르는 조건은 추가 확인)', ['기업마당 운영 키 응답 · 쪽 나눔 · 이용조건', '공고 글 조건 읽기 정확도']),
+  ),
+  r('CERT01', ['legal', 'policy'], [], ['establishedAt', 'certs', 'industry'], '미보유 · 창업 초기부터 안내 · 2년차 강화 · 3년 도달 전 기한 위험', ['벤처기업법 · 확인 유형별 공식 요건', '확인 리드타임(보장 아님)']),
+  r('CERT02', ['legal'], ['L04'], ['establishedAt', 'certs', 'industry'], '업력 3년 도달 90일 전 사전 준비', ['업력 산정 예외 · 제외 업종']),
+  r('CERT03', ['legal'], ['L03'], ['establishedAt', 'certs', 'industry'], '업력 3년 · 대상 업종 확인 뒤', ['평가 · 제외 세부']),
+  r('CERT06', ['legal'], [], ['representativeGender', 'certs'], '여성 대표 · 미보유', ['여성기업 확인 공식 요건(대표 성별은 대표가 고른 값만)']),
+  r('RD01', ['legal'], ['L05'], ['employeeCount', 'researchers', 'certs'], '실제 R&D · 전담요원 · 전용 공간이 확인될 때 검토', ['기업유형별 인원 요건 · 예외']),
+  r('RD02', ['legal'], ['L05'], ['employeeCount', 'researchers', 'certs'], '연구소 요건 미달 · 전담부서 1명 요건 검토', ['기업유형별 예외']),
+  r('RD08', ['legal'], ['L05'], ['certs', 'researchers'], '연구조직 보유 · 변경신고 · 사후관리 주기', ['변경신고 기한 · 취소 사유']),
+  r('IP01', ['policy'], [], ['industry'], '핵심 기술 · 제품과 연결된 아이디어가 있을 때(출원과 등록 구분)', ['IP 관련 지원사업 연결']),
+  r('IP02', ['policy'], [], ['industry'], '출원 뒤 심사 · 등록 단계', ['등록 유지 일정']),
+  r('TAX01', ['legal', 'fact'], ['L02'], ['taxFilings', 'businessType', 'fiscalYearEnd'], '실제 신고 이력이 있는 과세연도(신고 여부 모르면 먼저 확인) · 과세연도별 한 번', ['세목별 기한 · 후발적 사유'],),
+  r('TAX02', ['legal', 'fact'], ['L01'], ['establishedAt', 'industry', 'region', 'businessType'], '창업 후 5개 과세연도 안 · 업종 · 지역 확인', ['시행령 업종 · 지역 판정 전문']),
+  r('TAX03', ['legal', 'fact'], ['L01'], ['establishedAt', 'certs', 'industry'], '창업 후 3년 안 벤처확인 · 2027-12-31 까지 확인(법정 일몰 별도 계산)', ['기산 · 제1항 제외 · 취소/만료 · 법인전환'], '2027-12-31'),
+  r('TAX04', ['legal'], [], ['industry', 'region', 'revenue'], '중소기업 특별세액감면 업종 · 지역 확인 대상', ['조특법 제7조 전문']),
+  r('TAX05', ['legal'], [], ['certs', 'researchers'], '연구조직 · 연구개발비 증빙이 있을 때', ['공제율 · 대상 비용 전문']),
+  r('TAX06', ['legal', 'fact'], [], ['employeeCount', 'hires'], '상시근로자 증가 · 청년 등 채용이 확인될 때', ['과세연도별 제도 전문']),
+  r('TAX07', ['legal'], [], ['investments'], '사업용 자산 투자가 확인될 때', ['투자 세액공제 전문']),
+  r('TAX08', ['legal', 'fact'], [], ['taxFilings', 'losses'], '결손 · 이월공제 기록이 있을 때', ['이월 기간 · 한도 전문']),
+  r('FIS01', ['policy'], [], ['fiscalYearEnd'], '결산월 기준 9월 중순 사전 안내 · 10월 집중 · 미완료 시 12월 중순까지(기본 14일 간격 · 조정 가능)', ['결산월이 12월이 아닌 기업의 상대 날짜']),
+  r('FIS02', ['policy'], [], ['fiscalYearEnd'], '결산월 뒤 확정 결산 · 신고 일정(법정 일정은 공식 자료로)', ['국세청 최신 신고 일정 · 공휴일']),
+  r('FIS05', ['practice'], [], ['taxProfile'], '가지급금 기록이 있을 때 내부 후보만(잔액 자체를 문제로 단정 금지)', ['내부 검토 기준 문서화']),
+  r('FIS06', ['practice'], [], ['taxProfile'], '가수금 기록이 있을 때 내부 후보만', ['내부 검토 기준 문서화']),
+  r('FIS07', ['practice'], [], ['taxProfile'], '이익잉여금 · 배당 가능 이익 기록이 있을 때 내부 후보만', ['적법 절차 · 세금 검토 체크리스트']),
+  r('CORP03', ['legal', 'fact'], [], ['officerTermEnd'], '등기 임원 임기 만료 90일 전', ['상법 임기 · 변경등기 기한 전문']),
+  r('CORP04', ['legal', 'fact'], [], ['fiscalYearEnd', 'businessType'], '법인 · 결산월 뒤 정기주주총회 시기', ['상법 · 정관 기준 전문']),
+  r('LAB03', ['legal'], [], ['employeeCount'], '직원이 있을 때 월별 신고 · 정산 일정', ['4대보험 신고 일정 공식 자료']),
+  r('LAB04', ['legal'], [], ['employeeCount'], '원천세 신고 주기(월 · 반기) 확인', ['반기 납부 특례 요건']),
+]
+
+const RULE_BY_ID = new Map(GROWTH_RULES.map((x) => [x.serviceId, x]))
+export function ruleFor(serviceId: string): GrowthRule | undefined {
+  return RULE_BY_ID.get(serviceId)
+}
+
+/** DB(0037 growth_rule_status) 한 줄 — 없으면 코드의 시작 상태(DRAFT · REVIEW_REQUIRED · EXPERT_ONLY)로 본다 */
+export interface RuleStatusRow {
+  serviceId: string
+  status: Verification
+  verifiedAt: string | null
+  verifiedBy: string | null
+  reviewDue: string | null
+}
+
+export type GateBlock =
+  | 'unknown_service'
+  | 'not_public_auto'
+  | 'insurance'
+  | 'expert_only'
+  | 'not_active'
+  | 'not_verified_by_person'
+  | 'review_overdue'
+  | 'no_official_source'
+  | 'source_not_full'
+  | 'rule_expired'
+
+/**
+ * 자동 공개 관문 — 하나라도 막히면 '담당자 승인 필요'. 고객 화면은 이 관문을 통과했거나 담당자가 승인한 것만 받는다(DB 도 같은 문을 다시 본다).
+ */
+export function liveGate(serviceId: string, row: RuleStatusRow | null | undefined, today: string): { ok: boolean; blocks: GateBlock[] } {
+  const s = serviceById(serviceId)
+  if (!s) return { ok: false, blocks: ['unknown_service'] }
+  const blocks: GateBlock[] = []
+  if (s.insurance) blocks.push('insurance')
+  if (s.publication === 'EXPERT_ONLY') blocks.push('expert_only')
+  else if (s.publication !== 'PUBLIC_AUTO') blocks.push('not_public_auto')
+  const status = row?.status ?? s.verification
+  if (status !== 'ACTIVE') blocks.push('not_active')
+  if (status === 'ACTIVE' && (!row?.verifiedAt || !row?.verifiedBy)) blocks.push('not_verified_by_person')
+  if (row?.reviewDue && row.reviewDue < today) blocks.push('review_overdue')
+  const rule = ruleFor(serviceId)
+  if (!rule || rule.sourceIds.length === 0) blocks.push('no_official_source')
+  else if (!rule.sourceIds.every((id) => sourceSupportsLive(id, today))) blocks.push('source_not_full')
+  if (rule?.effectiveTo && rule.effectiveTo < today) blocks.push('rule_expired')
+  return { ok: blocks.length === 0, blocks }
+}
+
+/** 문서 · 시험용 요약 — 카탈로그 · 규칙 · 출처가 서로 맞는가 */
+export function registryProblems(): string[] {
+  const out: string[] = []
+  const ids = GROWTH_SERVICES.map((s) => s.id)
+  if (new Set(ids).size !== ids.length) out.push('서비스 번호 겹침')
+  for (const id of PRIORITY_IDS) {
+    if (!serviceById(id)) out.push(`우선 규칙 ${id} 가 카탈로그에 없음`)
+    if (!ruleFor(id)) out.push(`우선 규칙 ${id} 의 규칙 줄 없음`)
+  }
+  const srcIds = new Set(OFFICIAL_SOURCES.map((s) => s.id))
+  for (const rule of GROWTH_RULES) {
+    for (const sid of rule.sourceIds) if (!srcIds.has(sid)) out.push(`${rule.serviceId}: 없는 출처 ${sid}`)
+    if (!PRIORITY_IDS.includes(rule.serviceId)) out.push(`${rule.serviceId}: 우선 규칙 밖의 규칙 줄`)
+  }
+  return out
+}
