@@ -123,5 +123,41 @@ out2=$(blk supabase/migrations/20261130000037_growth_core.sql)
 after=$(blk supabase/manual/check_applied_0033_0036.sql)
 check "성장 묶음 ⑩ 0033 ~ 0036 묶음 뒤 0037 — 오류 0 · 두 번째도 오류 0 · 0037 확인 1~5 '좋음' · 앞 네 줄 '들어감' 그대로 · 넣은 때 그대로" "$(echo "$out" | grep -c ERROR) $(echo "$out2" | grep -c ERROR) $(good supabase/manual/verify_after_0037.sql 5) $(echo "$after" | grep -cE '^00(33|34|35|36)\|.*\|들어감$') $([ "$(since)" = "$S9" ] && echo 같음 || echo 바뀜)" "0 0 5 4 같음"
 
+# ⑪ 중앙 성장관리 0037 + 0038 묶음
+CB=supabase/manual/apply_0037_0038_all.sql
+CC=supabase/manual/check_applied_0037_0038.sql
+# 이 묶음은 26만 자 — 셸 인자 한 개 한도(128KB)를 넘어 '-c 한 덩어리' 로는 못 보낸다. 표준 입력으로 한 번에(첫 오류에서 멈춤 · 한 거래 = 전부 또는 전무)
+blkf() { su postgres -c "psql -q -At -F '|' -v ON_ERROR_STOP=1 -d $DB -f -" < "$1" 2>&1; }
+blkfs() { su postgres -c "psql -q -At -F '|' -v ON_ERROR_STOP=1 -d $DB -f -" 2>&1; }
+crow() { echo "$1" | grep -cE "^00(37|38)\|.*\|$2\$"; }
+quiet() { one "select (select count(*) from public.growth_rule_status where status = 'ACTIVE') || ' ' || (select count(*) from public.growth_collect_config where enabled) || ' ' || (select count(*) from public.growth_installations) || ' ' || (select count(*) from public.growth_items);"; }
+fresh
+blk supabase/manual/apply_0033_0036_all.sql > /dev/null
+out=$(blk $CC)
+check "중앙 묶음 ⑪ 넣기 전 점검: 오류 0 · 두 줄 '없음' · 맨 위 set transaction read only · 만들기/고치기 문장 0 · 묶음에 표 · 열 지우기 0 · 자료 지우기는 서비스 숨김 되살리기 한 곳뿐(고객이 [되살리기] 를 누를 때 그 숨김 줄)" "$(echo "$out" | grep -c ERROR) $(crow "$out" 없음) $(grep -v '^--' $CC | grep -m1 -v '^\s*$') $(grep -v '^\s*--' $CC | grep -ciE '\b(create|alter|drop|insert|update|delete|grant|revoke|truncate)\b') $(grep -v '^\s*--' $CB | grep -ciE 'drop table|drop column|truncate') $(grep -v '^\s*--' $CB | grep -iE 'delete from' | grep -vc 'delete from public.growth_service_prefs where workspace_id = p_ws')" "0 2 set transaction read only; 0 0 0"
+fresh
+out=$(blkf $CB)
+check "중앙 묶음 ⑪ 0033 ~ 0036 이 없는 DB — '0037 은 … 넣은 뒤에' 로 멈춤 · 두 줄 '없음' 그대로" "$(echo "$out" | grep -c '0037 은 0021 · 0023 · 0026 · 0033 · 0036 을 넣은 뒤에') $(crow "$(blk $CC)" 없음)" "1 2"
+blk supabase/manual/apply_0033_0036_all.sql > /dev/null
+sed 's/^commit;$/select 1\/0;\ncommit;/' $CB > /tmp/central-bundle-broken.sql
+out=$(blkf /tmp/central-bundle-broken.sql)
+check "중앙 묶음 ⑪ 중간에 멈추면(끝에 오류) — 오류 남 · 두 줄 모두 '없음'(전부 또는 전무)" "$(echo "$out" | grep -c 'division by zero') $(crow "$(blk $CC)" 없음)" "1 2"
+out=$(blkf $CB)
+check "중앙 묶음 ⑪ 한 번 붙여 넣기 — 오류 0 · 마지막 결과 두 줄 '들어감' · 0037 확인 1~5 · 0038 확인 1~6 '좋음' · 앞 네 줄 그대로" "$(echo "$out" | grep -c ERROR) $(crow "$out" 들어감) $(good supabase/manual/verify_after_0037.sql 5) $(good supabase/manual/verify_after_0038.sql 6) $(blk supabase/manual/check_applied_0033_0036.sql | grep -cE '^00(33|34|35|36)\|.*\|들어감$')" "0 2 5 6 4"
+check "중앙 묶음 ⑪ 넣어도 켜진 것 0 — 규칙 켜짐 0 · 수집 켜짐 0 · 연결 0 · 항목 0" "$(quiet)" "0 0 0 0"
+out=$(blkf $CB)
+out2=$(sed 's/^/    /' $CB | blkfs)
+check "중앙 묶음 ⑪ 다시 넣어도 · 계단 들여쓰기로 붙여도 — 오류 0 · 두 줄 '들어감' · 확인 '좋음' 그대로 · 켜진 것 0" "$(echo "$out" | grep -c ERROR) $(echo "$out2" | grep -c ERROR) $(crow "$out2" 들어감) $(good supabase/manual/verify_after_0037.sql 5) $(good supabase/manual/verify_after_0038.sql 6) $(quiet)" "0 0 2 5 6 0 0 0 0"
+out=$(blk supabase/manual/rollback_0038.sql; blk supabase/manual/rollback_0037.sql)
+check "중앙 묶음 ⑪ 되돌리기 0038 → 0037 — 오류 0 · 앱 길(연결 · 센터) 실행 권한 0 · 표는 남음(점검 '들어감')" "$(echo "$out" | grep -c ERROR) $(one "select has_function_privilege('anon', 'public.growth_connect_items_v2(text,text,boolean)', 'execute') or has_function_privilege('authenticated', 'public.growth_items_publish_batch(jsonb)', 'execute') or has_function_privilege('anon', 'public.growth_connect_items(text,boolean)', 'execute');") $(crow "$(blk $CC)" 들어감)" "0 f 2"
+out=$(blkf $CB)
+check "중앙 묶음 ⑪ 되돌린 뒤 묶음을 다시 — 오류 0 · 확인 '좋음'(5 · 6) · 권한 돌아옴" "$(echo "$out" | grep -c ERROR) $(good supabase/manual/verify_after_0037.sql 5) $(good supabase/manual/verify_after_0038.sql 6) $(one "select has_function_privilege('anon', 'public.growth_connect_items_v2(text,text,boolean)', 'execute');")" "0 5 6 t"
+fresh
+blk supabase/manual/apply_0033_0036_all.sql > /dev/null
+q < supabase/migrations/20261130000037_growth_core.sql > /dev/null
+before=$(blk $CC)
+out=$(blkf $CB)
+check "중앙 묶음 ⑪ 0037 만 먼저 넣어 둔 DB — 넣기 전 '들어감' 1 · '없음' 1 → 묶음 뒤 오류 0 · 두 줄 '들어감' · 0038 확인 '좋음' 6" "$(crow "$before" 들어감) $(crow "$before" 없음) $(echo "$out" | grep -c ERROR) $(crow "$out" 들어감) $(good supabase/manual/verify_after_0038.sql 6)" "1 1 0 2 6"
+
 su postgres -c "dropdb --if-exists $DB" > /dev/null 2>&1
 exit $BAD

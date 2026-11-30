@@ -1,10 +1,12 @@
 // D-662 운영 DB 에 한 번에 넣는 묶음 만들기 — 0026 ~ 0031 여섯 마이그레이션을 차례대로 · 한 거래로.
 // D-687 같은 방식으로 고객성장관리 묶음 — 0033 ~ 0035 세 마이그레이션(보고서 · 결과 자료 열람 · 고객 '새 결과 자료').
 // D-689 0036(담당자가 고른 추천)까지 넣은 0033 ~ 0036 묶음 — 0033 ~ 0035 묶음은 그대로 두고 하나 더(이미 그것을 넣었어도 이것을 다시 넣으면 된다).
+// D-704 중앙 성장관리 0037 + 0038 묶음 — 대표 승인 뒤에만 넣는다(이 파일은 만들기만 · 운영 DB 0).
 //
 //   node scripts/make-ops-bundle.mjs          → supabase/manual/apply_0026_0031_all.sql · check_applied_0026_0031.sql ·
 //                                               apply_0033_0035_all.sql · check_applied_0033_0035.sql ·
-//                                               apply_0033_0036_all.sql · check_applied_0033_0036.sql 을 새로 쓴다
+//                                               apply_0033_0036_all.sql · check_applied_0033_0036.sql ·
+//                                               apply_0037_0038_all.sql · check_applied_0037_0038.sql 을 새로 쓴다
 //   node scripts/make-ops-bundle.mjs --check  → 지금 있는 여섯 파일이 마이그레이션 원문과 같은지(다르면 끝 코드 1 — qa:db 가 돌린다)
 //
 // 왜: 대표가 SQL Editor 에 여섯 파일 + 확인 파일을 번갈아 열두 번쯤 붙여 넣어야 했다(안내서 §13 ~ §16) — 그래서 하나도 못 넣었다.
@@ -38,6 +40,12 @@ const GROWTH_LIST = [
 const GROWTH_LIST_36 = [
   ...GROWTH_LIST,
   { no: '0036', file: '20261128000036_recommendations.sql', what: "고객 화면 '담당자가 추천해요'(D-689)", effect: "업체 › 고객 플랫폼 탭에 '고객에게 추천' 칸이 생긴다 — 담당자가 고른 것만(3개까지) 고객 홈에 보이고, 고객이 [관심 있어요] 를 누르면 오늘 화면에 '연락드리기' 한 줄(올리기 전에는 아무것도 안 보임)." },
+]
+
+/** D-704 중앙 성장관리 — 0037 + 0038(넣어도 수집 · 예약 · 실제 연결 · 규칙 켜짐은 모두 꺼진 채) */
+const CENTRAL_LIST = [
+  { no: '0037', file: '20261130000037_growth_core.sql', what: '중앙 성장관리 바탕(공고 저장 · 성장 항목 · AX 연결 · 통합 상담 — D-704)', effect: "설정 › 시스템에 '기업성장관리' 줄이 생긴다(대표만). 공고 수집은 꺼진 채 · 연결된 AX 0 · 규칙 켜짐 0 — 고객 화면은 그대로." },
+  { no: '0038', file: '20261130000038_growth_phase2.sql', what: '중앙 성장관리 2단계(규칙 관문 · AX 사용자 인증 · 서비스 숨김 · 금액 · 일괄 발행 — D-704)', effect: "센터에 '공고로 추천 보내기 · 다시 볼 항목 · 업체별 진행' 줄이 생긴다. 0037 때 켜 둔 규칙이 있어도 전문가 검증 전이면 멈춤으로 내려간다(운영은 0개)." },
 ]
 
 /** 묶음마다 머리 글이 조금씩 다르다(예전 묶음은 한 글자도 바꾸지 않게 그대로) */
@@ -77,6 +85,18 @@ const BUNDLES = [
     verify: 'verify_after_0033 · 0034 · 0035 · 0036.sql · 안내서 docs/CUSTOMER_GROWTH_RELEASE.md §2',
     rollback: 'rollback_0036 → 0035 → 0034 → 0033.sql 차례로',
     checkMore: 'verify_after_0033 · 0034 · 0035 · 0036.sql',
+  },
+  {
+    list: CENTRAL_LIST,
+    apply: 'supabase/manual/apply_0037_0038_all.sql',
+    check: 'supabase/manual/check_applied_0037_0038.sql',
+    range: '0037 ~ 0038',
+    n: '두',
+    d: 'D-704 · 대표 승인 뒤에만',
+    prereq: '0021 · 0023 · 0026 · 0033 ~ 0036(운영에는 2026-11-30 0036 까지 들어가 있음 — P1)',
+    verify: 'verify_after_0037 · 0038.sql · 안내서 docs/GROWTH_MASTER_PLAN.md §0',
+    rollback: 'rollback_0038 → 0037.sql 차례로',
+    checkMore: 'verify_after_0037 · 0038.sql',
   },
 ]
 

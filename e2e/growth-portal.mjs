@@ -940,9 +940,37 @@ values ('${OWNER_WS}', '${LA1}', 'growth-a', 'etc', '노무 검토 결과', '${O
   await shot(op, 'os-16-growth-failed')
   check('W21a 보고서 기록을 못 읽으면 — 판이 사라지지 않고 "읽지 못했어요 · [다시 읽기]" 한 줄(꺼진 기능과 다름)', w21a.line === 1 && w21a.reports === 0, w21a)
   await op.unroute('**/rest/v1/portal_reports*', cut)
+  // W21b — 기준은 그대로(한 줄 0 · 보고서 판 1 · 추천 판 1). 예전에는 보고서 판이 나온 그 순간에 셋을 함께 재서,
+  // 추천 판(자기 기록을 따로 읽은 뒤에 그려짐)이 아직 오는 중이면 틀렸다 — 시험 쪽 타이밍 경쟁.
+  // 이제 세 조건이 될 때까지 기다린 뒤(최대 10초) 같은 기준으로 잰다 + 같은 장면을 10번 되풀이해 '바로 잰 값' 도 기록한다.
+  const settle = async () => {
+    await Promise.all([
+      op.getByTestId('portal-reports').waitFor({ timeout: 10000 }).catch(() => {}),
+      op.getByTestId('portal-recos').waitFor({ timeout: 10000 }).catch(() => {}),
+      op.getByTestId('portal-growth-failed').waitFor({ state: 'detached', timeout: 10000 }).catch(() => {}),
+    ])
+    return { failed: await op.getByTestId('portal-growth-failed').count(), reports: await op.getByTestId('portal-reports').count(), recos: await op.getByTestId('portal-recos').count() }
+  }
+  const okW21 = (x) => x.failed === 0 && x.reports === 1 && x.recos === 1
   await op.getByTestId('portal-growth-retry').click()
-  await op.getByTestId('portal-reports').waitFor({ timeout: 10000 }).catch(() => {})
-  check('W21b 연결이 돌아온 뒤 [다시 읽기] → 보고서 · 추천 판이 다시 · 한 줄은 사라짐', (await op.getByTestId('portal-growth-failed').count()) === 0 && (await op.getByTestId('portal-reports').count()) === 1 && (await op.getByTestId('portal-recos').count()) === 1)
+  const w21b = await settle()
+  check('W21b 연결이 돌아온 뒤 [다시 읽기] → 보고서 · 추천 판이 다시 · 한 줄은 사라짐', okW21(w21b), w21b)
+  const rounds = []
+  for (let i = 0; i < 10; i += 1) {
+    await op.route('**/rest/v1/portal_reports*', cut)
+    await osGo(op, '/ops/clients/growth-a?tab=portal')
+    await op.getByTestId('portal-growth-failed').waitFor({ timeout: 10000 }).catch(() => {})
+    await op.unroute('**/rest/v1/portal_reports*', cut)
+    const t0 = Date.now()
+    await op.getByTestId('portal-growth-retry').click()
+    await op.getByTestId('portal-reports').waitFor({ timeout: 10000 }).catch(() => {})
+    const instant = { failed: await op.getByTestId('portal-growth-failed').count(), reports: await op.getByTestId('portal-reports').count(), recos: await op.getByTestId('portal-recos').count() }
+    const settled = await settle()
+    rounds.push({ instantOk: okW21(instant), settledOk: okW21(settled), ms: Date.now() - t0 })
+  }
+  const instantBad = rounds.filter((r) => !r.instantOk).length
+  console.log(`W21b 되풀이 10번 — 보고서 판이 나온 순간에 바로 잰 값 틀림 ${instantBad}/10 · 다 그려질 때까지 기다린 값 틀림 ${rounds.filter((r) => !r.settledOk).length}/10 · 걸린 시간 ${rounds.map((r) => r.ms).join(',')}ms`)
+  check('W21b+ 같은 장면 10번 — 다 그려질 때까지 기다리면 10번 모두 기준대로(한 줄 0 · 보고서 1 · 추천 1) · 10초 안', rounds.every((r) => r.settledOk && r.ms < 10000), rounds)
   await op.route('**/rest/v1/portal_recommendations*', cut)
   await osGo(op, '/ops/clients/growth-a?tab=portal')
   await op.getByTestId('reco-failed').waitFor({ timeout: 10000 }).catch(() => {})
