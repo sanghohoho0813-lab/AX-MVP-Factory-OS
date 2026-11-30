@@ -11,7 +11,7 @@
  * 비밀값 · 키는 응답 · 기록에 싣지 않는다. service_role 0 — DB 는 비밀값 해시로 수집 함수 세 개만 열어 준다.
  */
 import { bizinfoKey, fetchBizinfoPage } from './_growth/bizinfo.js'
-import { cleanRequestId, kstStamp, runCollect } from './_growth/collect.js'
+import { FINISH_RESERVE_MS, cleanRequestId, kstStamp, runCollect } from './_growth/collect.js'
 import { bearerOf, callRpc, readJsonBody, sameSecret, supaConfig } from './_growth/supa.js'
 
 export const MANUAL_COOLDOWN_MS = 3 * 60_000
@@ -89,12 +89,14 @@ export default async function handler(req, res, deps = {}) {
   }
 
   const pc = pageConfig(env)
-  const rpc = (name, args) => callRpc(name, { p_secret: secret, ...args }, { fetch: d.fetch, env, timeoutMs: 15_000 })
-  // 서버 함수 한도(60초) 안에서 끝내기 — 기업마당 한 쪽 받기는 시작부터 50초가 넘으면 더 하지 않는다
-  const deadline = d.now() + 50_000
+  const rpc = (name, args, o = {}) => callRpc(name, { p_secret: secret, ...args }, { fetch: d.fetch, env, timeoutMs: o.timeoutMs ?? 15_000 })
+  // 서버 함수 한도(60초) 안에서 끝내기 — 수집 전체(받기 · 넣기 · 나눠 넣기 · 끝내기)가 시작부터 55초 안.
+  // 받기 · 넣기는 끝내기 몫(6초)을 남기고 멈추고, 기업마당 한 쪽 받기도 그 시각을 넘지 않는다
+  const deadline = d.now() + 55_000
+  const workUntil = deadline - FINISH_RESERVE_MS
   const fetchPage = (pageIndex) =>
-    fetchBizinfoPage({ fetch: d.fetch, sleep: d.sleep, key, pageSize: pc.size, pageIndex, paged: pc.paged, deadline, now: d.now })
-  const out = await runCollect({ rpc, fetchPage, trigger, idempotencyKey: idem, pageSize: pc.size, maxPages: pc.maxPages, now: d.now })
+    fetchBizinfoPage({ fetch: d.fetch, sleep: d.sleep, key, pageSize: pc.size, pageIndex, paged: pc.paged, deadline: workUntil, now: d.now })
+  const out = await runCollect({ rpc, fetchPage, trigger, idempotencyKey: idem, pageSize: pc.size, maxPages: pc.maxPages, deadline, now: d.now })
 
   if (out.state === 'disabled') return send(res, 503, { error: 'off', missing: { enabled: true } })
   if (out.state === 'not_allowed') return send(res, 503, { error: 'off', missing: { secretMatch: true } })
@@ -102,5 +104,7 @@ export default async function handler(req, res, deps = {}) {
   if (out.state === 'locked') return send(res, 409, { error: 'locked' })
   if (out.state === 'already') return send(res, 200, { already: true, run_id: out.run_id, status: out.status })
   if (out.state !== 'done' && out.state !== 'finish_failed') return send(res, 502, { error: out.state })
+  // 끝내기가 실패하면 성공처럼 보이지 않는다(DB 에는 'running' 으로 남아 10분 뒤 다음 시작이 오류로 닫는다)
+  if (out.state === 'finish_failed') return send(res, 502, { error: 'finish_failed', ...out })
   return send(res, out.status === 'error' ? 502 : 200, out)
 }

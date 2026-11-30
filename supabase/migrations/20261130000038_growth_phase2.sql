@@ -2084,6 +2084,49 @@ $$;
 revoke all on function public.growth_items_sweep(uuid) from public, anon;
 grant execute on function public.growth_items_sweep(uuid) to authenticated;
 
+-- 수집 시작(0037 인자 그대로) — 같은 열쇠로 끝난 수집이 '오류 · 비어 있음' 이면 다시 받기(열쇠#r1~r3 · 세 번까지).
+--   다 받음 · 일부는 그대로(멱등). 10분 안에 도는 수집이 있으면 막음 · 10분 넘은 'running' 은 끊긴 것으로 닫음(0037 과 같다).
+create or replace function public.growth_collect_begin(p_secret text, p_trigger text, p_idempotency_key text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_last  public.grant_collect_runs;
+  v_id    uuid;
+  v_key   text := p_idempotency_key;
+  v_tries int;
+begin
+  perform public.growth_collect_check(p_secret);
+  if p_trigger is null or p_trigger not in ('cron', 'manual') then raise exception '수집 종류가 틀렸습니다.' using errcode = '22023'; end if;
+  if p_idempotency_key is null or char_length(p_idempotency_key) not between 6 and 76 then raise exception '열쇠가 틀렸습니다.' using errcode = '22023'; end if;
+  perform pg_advisory_xact_lock(hashtextextended('grant_collect:bizinfo', 0));
+  -- 10분 넘게 'running' 인 것은 끊긴 수집 — 오류로 닫는다(지운 공고 0)
+  update public.grant_collect_runs set status = 'error', finished_at = now(), error_code = 'stale_running'
+   where source = 'bizinfo' and status = 'running' and started_at <= now() - interval '10 minutes';
+  select * into v_last from public.grant_collect_runs
+   where source = 'bizinfo' and (idempotency_key = p_idempotency_key or left(idempotency_key, char_length(p_idempotency_key) + 2) = p_idempotency_key || '#r')
+   order by started_at desc limit 1;
+  if found then
+    select count(*) into v_tries from public.grant_collect_runs where source = 'bizinfo' and left(idempotency_key, char_length(p_idempotency_key) + 2) = p_idempotency_key || '#r';
+    -- 같은 열쇠가 도는 중 · 다 받음 · 일부 · 세 번 다시 받음 → 그대로(멱등)
+    if v_last.status not in ('error', 'empty') or v_tries >= 3 then
+      return jsonb_build_object('run_id', v_last.id, 'status', v_last.status, 'already', true, 'retries', v_tries);
+    end if;
+    v_key := p_idempotency_key || '#r' || (v_tries + 1);
+  end if;
+  if exists (select 1 from public.grant_collect_runs where source = 'bizinfo' and status = 'running') then
+    return jsonb_build_object('locked', true);
+  end if;
+  insert into public.grant_collect_runs (trigger, idempotency_key) values (p_trigger, v_key) returning id into v_id;
+  perform public.growth_log('collector', 'collect_begin', 'run', v_id::text, null, jsonb_build_object('trigger', p_trigger, 'retry', v_key <> p_idempotency_key));
+  return jsonb_build_object('run_id', v_id, 'status', 'running', 'already', false, 'retry', case when v_key <> p_idempotency_key then v_tries + 1 else 0 end);
+end;
+$$;
+revoke all on function public.growth_collect_begin(text, text, text) from public, anon, authenticated;
+grant execute on function public.growth_collect_begin(text, text, text) to anon, authenticated;
+
 create or replace function public.growth_collect_sweep(p_secret text)
 returns jsonb
 language plpgsql

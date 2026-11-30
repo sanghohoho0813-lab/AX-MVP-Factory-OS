@@ -103,10 +103,11 @@ export async function fetchBizinfoPage({ fetch: f = globalThis.fetch, sleep = (m
   let last = 'fetch_failed'
   for (let attempt = 0; attempt <= backoff.length; attempt++) {
     if (attempt > 0) await sleep(backoff[attempt - 1])
-    // 독립 검토 P2-7: 서버 함수 시간(60초) 안에서 끝낸다 — 남은 시간이 한 번 기다릴 만큼도 없으면 더 하지 않는다
-    if (now() + timeoutMs > deadline) return { ok: false, code: attempt === 0 ? 'time_budget' : last, retried: attempt }
+    // 독립 검토 P2-7: 서버 함수 시간(60초) 안에서 끝낸다 — 2단계: 남은 시간만큼만 기다리고(최대 12초), 3초도 안 남았으면 더 하지 않는다
+    const wait = Math.min(timeoutMs, deadline - now())
+    if (!(wait >= 3000)) return { ok: false, code: attempt === 0 ? 'time_budget' : last, retried: attempt }
     const ctrl = new AbortController()
-    const timer = setTimeout(() => ctrl.abort(), timeoutMs)
+    const timer = setTimeout(() => ctrl.abort(), wait)
     try {
       const r = await f(url, { signal: ctrl.signal, headers: { Accept: 'application/json', 'User-Agent': 'MIRAE-AI-LAB-OS/1.0' } })
       const text = await r.text()

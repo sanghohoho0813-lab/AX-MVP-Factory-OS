@@ -6,6 +6,7 @@
 \set ON_ERROR_STOP 1
 reset role;
 select set_config('request.jwt.claim.sub', '', false);
+
 create table if not exists qa.g38 (k text primary key, v text);
 truncate qa.g38;
 grant all on qa.g38 to anon, authenticated;
@@ -524,3 +525,41 @@ select qa.no('G18 anon — 수집 정리(비밀값 없음) 막힘', $q$select pu
 select qa.no('G19 anon — 새 표 직접 읽기 막힘', $q$select count(*) from public.growth_install_users$q$);
 reset role;
 select set_config('request.jwt.claim.sub', '', false);
+
+-- ---------- H. 수집 — 실패한 수집은 같은 열쇠로 다시 받기(세 번까지) · 다 받음 · 일부는 그대로 ----------
+insert into public.growth_collect_config (id, secret_hash, enabled) values (1, sha256(convert_to('qa-0038-collect-secret-0123456789', 'UTF8')), true)
+on conflict (id) do update set secret_hash = excluded.secret_hash, enabled = true;
+set role anon;
+insert into qa.g38 select 'run1', (public.growth_collect_begin('qa-0038-collect-secret-0123456789', 'cron', 'cron:2026-12-01:09'))->>'run_id';
+select qa.ok('H1 첫 수집 → 오류로 끝(기업마당 실패 흉내)', $q$select public.growth_collect_finish('qa-0038-collect-secret-0123456789', (select v from qa.g38 where k = 'run1')::uuid, 'error', 0, false, 'upstream_500')$q$);
+insert into qa.g38 select 'run1r', public.growth_collect_begin('qa-0038-collect-secret-0123456789', 'cron', 'cron:2026-12-01:09')::text;
+select qa.eq('H2 같은 열쇠로 다시 → 새 수집(#r1) · already 아님', (select ((v::jsonb)->>'already') || ' ' || ((v::jsonb)->>'retry') from qa.g38 where k = 'run1r'), 'false 1');
+reset role;
+select qa.eq('H3 다시 받기 줄의 열쇠 = 열쇠#r1 · 첫 줄(오류)은 그대로 남음', (select string_agg(idempotency_key || ':' || status, ',' order by started_at) from public.grant_collect_runs where idempotency_key like 'cron:2026-12-01:09%'),
+  'cron:2026-12-01:09:error,cron:2026-12-01:09#r1:running');
+set role anon;
+select qa.eq('H4 도는 중에 같은 열쇠 → 그 수집 그대로(already · 같은 id) · 다른 열쇠는 잠금(locked)',
+  (select (r->>'already') || ' ' || ((r->>'run_id') = ((select v from qa.g38 where k = 'run1r')::jsonb ->> 'run_id'))::text from (select public.growth_collect_begin('qa-0038-collect-secret-0123456789', 'cron', 'cron:2026-12-01:09') r) x)
+  || ' ' || (select (public.growth_collect_begin('qa-0038-collect-secret-0123456789', 'manual', 'manual:other-0001'))->>'locked'), 'true true true');
+select qa.ok('H5 다시 받기 → 다 받음(ok)으로 끝', $q$select public.growth_collect_finish('qa-0038-collect-secret-0123456789', ((select v from qa.g38 where k = 'run1r')::jsonb ->> 'run_id')::uuid, 'ok', 1, true)$q$);
+select qa.eq('H6 다 받은 뒤 같은 열쇠 → already(다시 받지 않음)', (select (r->>'already') || ' ' || (r->>'status') from (select public.growth_collect_begin('qa-0038-collect-secret-0123456789', 'cron', 'cron:2026-12-01:09') r) x), 'true ok');
+-- 세 번까지 — 계속 실패하면 넷째는 already
+insert into qa.g38 select 'runE', (public.growth_collect_begin('qa-0038-collect-secret-0123456789', 'manual', 'manual:req-38-retry'))->>'run_id';
+select public.growth_collect_finish('qa-0038-collect-secret-0123456789', (select v from qa.g38 where k = 'runE')::uuid, 'empty', 1, false);
+select public.growth_collect_finish('qa-0038-collect-secret-0123456789', ((public.growth_collect_begin('qa-0038-collect-secret-0123456789', 'manual', 'manual:req-38-retry'))->>'run_id')::uuid, 'error', 0, false);
+select public.growth_collect_finish('qa-0038-collect-secret-0123456789', ((public.growth_collect_begin('qa-0038-collect-secret-0123456789', 'manual', 'manual:req-38-retry'))->>'run_id')::uuid, 'error', 0, false);
+select public.growth_collect_finish('qa-0038-collect-secret-0123456789', ((public.growth_collect_begin('qa-0038-collect-secret-0123456789', 'manual', 'manual:req-38-retry'))->>'run_id')::uuid, 'error', 0, false);
+select qa.eq('H7 다시 받기는 세 번까지 — 넷째는 already(끝없이 돌지 않음)', (select (r->>'already') || ' ' || (r->>'retries') from (select public.growth_collect_begin('qa-0038-collect-secret-0123456789', 'manual', 'manual:req-38-retry') r) x), 'true 3');
+insert into qa.g38 select 'runP', (public.growth_collect_begin('qa-0038-collect-secret-0123456789', 'manual', 'manual:req-38-part'))->>'run_id';
+select public.growth_collect_finish('qa-0038-collect-secret-0123456789', (select v from qa.g38 where k = 'runP')::uuid, 'partial', 1, false, 'time_budget');
+select qa.eq('H8 일부(partial)로 끝난 열쇠는 그대로(already) — 다음 예약 · 새 요청이 받음', (select (public.growth_collect_begin('qa-0038-collect-secret-0123456789', 'manual', 'manual:req-38-part'))->>'already'), 'true');
+select qa.err('H9 열쇠가 너무 길면(77자) 막힘 — #r 자리를 남김', $q$select public.growth_collect_begin('qa-0038-collect-secret-0123456789', 'manual', 'manual:' || repeat('a', 70))$q$, '열쇠');
+reset role;
+-- 끊긴 수집(10분 넘은 running)은 다음 시작이 오류로 닫고, 같은 열쇠면 다시 받기로 이어짐
+update public.grant_collect_runs set started_at = now() - interval '11 minutes' where id = (select v from qa.g38 where k = 'run1')::uuid;
+insert into public.grant_collect_runs (trigger, idempotency_key, started_at) values ('cron', 'cron:2026-12-02:09', now() - interval '11 minutes');
+set role anon;
+select qa.eq('H10 끊긴 수집(11분 running) → 다음 시작이 오류로 닫고 같은 열쇠는 다시 받기(#r1)', (select (r->>'already') || ' ' || (r->>'retry') from (select public.growth_collect_begin('qa-0038-collect-secret-0123456789', 'cron', 'cron:2026-12-02:09') r) x), 'false 1');
+reset role;
+select qa.eq('H11 끊긴 줄은 stale_running 오류로 남음(지운 것 0)', (select status || ':' || error_code from public.grant_collect_runs where idempotency_key = 'cron:2026-12-02:09'), 'error:stale_running');
+update public.grant_collect_runs set status = 'error', finished_at = now() where status = 'running';

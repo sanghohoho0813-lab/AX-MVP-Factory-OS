@@ -1,6 +1,7 @@
 /**
  * 중앙 성장관리 성장관리 서버 함수 시험(G6-4 · G6-5) — 진짜 서버 코드(api/growth-collect · api/growth-connect), 밖(기업마당 · DB)만 가짜 fetch.
  *  COL: 꺼짐(비밀값 · 키 · DB 켜짐) · 예약 비밀값 · 대표 '지금 받기'(권한 · 3분) · 잠금 · 멱등 · 다시 시도 · 일부 · 비어 있음 · 오류 · 쪽 되풀이 · 넣기 실패 · 키 노출 0
+ *       · 2단계: SQL 건너뜀 = 일부 · 끝내기 실패 = 502 · 시간 한도(넣기 · 나눠 넣기 · 끝내기) · 끝난 뒤 정리
  *  PER: 신청 기간 읽기(짐작 0)
  *  CON: 모르는 요청 · 방법 · 키 형식(DB 안 부름) · 오류 종류(원문 0) · 상담 201/200 · 몸 크기 · 짧은 되풀이 · 요청 번호
  * 진짜 DB 판단(잠금 · 멱등 · 회사 범위 · 한도)은 scripts/db-local/test-0037 · e2e/growth-connect.mjs(진짜 PostgREST).
@@ -8,7 +9,7 @@
 import collect, { MANUAL_COOLDOWN_MS } from '../../../api/growth-collect.js'
 import connect, { __resetConnectState, API_VERSION } from '../../../api/growth-connect.js'
 import { clip, periodDates, slimNotice, strip } from '../../../api/_growth/bizinfo.js'
-import { kstStamp } from '../../../api/_growth/collect.js'
+import { FINISH_RESERVE_MS, kstStamp, runCollect } from '../../../api/_growth/collect.js'
 
 let passed = 0
 let failed = 0
@@ -63,7 +64,7 @@ function notice(i: number) {
 }
 
 /** 기업마당 · DB 흉내 — pages: 기업마당을 부를 때마다 차례로(배열 = 성공 · 숫자 = 그 상태 · 'text' = JSON 아님) */
-function fake(o: { pages?: Array<unknown[] | number | 'text'>; begin?: any; beginErr?: any; ingestErr?: boolean; admin?: boolean; lastStarted?: string | null } = {}): Fake {
+function fake(o: { pages?: Array<unknown[] | number | 'text'>; begin?: any; beginErr?: any; ingestErr?: boolean; admin?: boolean; lastStarted?: string | null; finishErr?: boolean; sweep?: 'ok' | 'missing' | 'fail'; onIngest?: () => void } = {}): Fake {
   const calls: Call[] = []
   let page = 0
   const fetch = async (url: string, init: any = {}) => {
@@ -85,12 +86,21 @@ function fake(o: { pages?: Array<unknown[] | number | 'text'>; begin?: any; begi
       return json(o.begin ?? { run_id: 'run-1', status: 'running', already: false })
     }
     if (fn === 'growth_collect_ingest') {
+      o.onIngest?.()
       if (o.ingestErr) return json({ code: 'XX000', message: 'internal detail leak?' }, 500)
       if (body.p_items.some((x: { pblancId?: string }) => x.pblancId === 'PBLN_BAD')) return json({ code: '22P02', message: 'invalid input syntax' }, 400)
       const ok = body.p_items.filter((x: { pblancId?: string; pblancNm?: string }) => x.pblancId && x.pblancNm).length
       return json({ inserted: ok, changed: 0, unchanged: 0, skipped: body.p_items.length - ok })
     }
-    if (fn === 'growth_collect_finish') return json({ run_id: body.p_run_id, status: body.p_status, missing_marked: body.p_complete ? 2 : 0 })
+    if (fn === 'growth_collect_finish') {
+      if (o.finishErr) return json({ code: 'XX000', message: 'deadlock detected' }, 500)
+      return json({ run_id: body.p_run_id, status: body.p_status, missing_marked: body.p_complete ? 2 : 0 })
+    }
+    if (fn === 'growth_collect_sweep') {
+      if (o.sweep === 'missing' || o.sweep === undefined) return json({ code: 'PGRST202' }, 404)
+      if (o.sweep === 'fail') return json({ code: 'XX000' }, 500)
+      return json({ expired: 3 })
+    }
     return json({ code: 'PGRST202' }, 404)
   }
   return { calls, fetch }
@@ -285,6 +295,77 @@ check('PER5 다듬기 — 꺾쇠 · 엔티티 정리 · 요약 400자 · 주소�
   check('COL34 시간이 모자라면 다시 시도를 멈춤(서버 함수 60초 안) · 기업마당 3번 미만', bizCalls(f).length < 3 && res.body.status === 'error', { calls: bizCalls(f).length, body: res.body })
 }
 
+// 2단계 — SQL 이 건너뛴 줄 · 끝내기 실패 · 시간 한도(넣기 · 나눠 넣기까지) · 끝난 뒤 정리
+{
+  // 기업마당 10건 가운데 번호 없는 줄 2건(다듬기를 지나 DB 가 건너뜀 — SQL skipped)
+  const items = [...Array.from({ length: 8 }, (_, i) => notice(i)), { pblancNm: '번호 없음 1' }, { pblancNm: '번호 없음 2' }] as any[]
+  const f = fake({ pages: [items] })
+  const r = await run(mkReq('GET', '/api/growth-collect', { authorization: `Bearer ${CRON}` }), f)
+  const fin = rpcCalls(f, 'growth_collect_finish')[0]
+  check('COL35 SQL 이 건너뛴 줄이 섞이면 다 받음 아님 — 일부(bad_items) · 안 보임 표시 0 · 건너뛴 2건 기록', r.body.status === 'partial' && r.body.error_code === 'bad_items' && fin.body.p_complete === false && /건너뛴 공고 2건/.test(fin.body.p_error_detail ?? '') && r.body.inserted === 8, r.body)
+}
+{
+  const f = fake({ pages: [[notice(1), notice(2)]], finishErr: true })
+  const r = await run(mkReq('GET', '/api/growth-collect', { authorization: `Bearer ${CRON}` }), f)
+  check('COL36 끝내기 실패 → 502 finish_failed · 다 받음 아님 · 성공으로 안 보임 · DB 원문 0', r.code === 502 && r.body.error === 'finish_failed' && r.body.complete === false && r.body.error_code === 'finish_failed' && !JSON.stringify(r.body).includes('deadlock'), r.body)
+}
+{
+  // 수집 순서를 직접 — DB 부르기는 받은 기다림(timeoutMs)보다 오래 걸리지 못한다(진짜 서버처럼 끊김) · 한 번에 cost 초
+  const sim = (cost: number, pages: unknown[][], failIds: string[] = []) => {
+    let t = T0
+    const calls: { name: string; timeoutMs: number; at: number }[] = []
+    const rpc = async (name: string, args: any, o: { timeoutMs?: number } = {}) => {
+      const timeoutMs = o.timeoutMs ?? 15_000
+      calls.push({ name, timeoutMs, at: t - T0 })
+      if (name === 'growth_collect_begin') return { ok: true, body: { run_id: 'r1', already: false }, kind: 'ok' }
+      if (name === 'growth_collect_ingest') {
+        const spend = Math.min(cost, timeoutMs)
+        t += spend
+        if (spend < cost) return { ok: false, body: null, kind: 'unreachable' }
+        if (args.p_items.some((x: any) => failIds.includes(x.pblancId))) return { ok: false, status: 400, body: null, kind: 'bad_input' }
+        return { ok: true, body: { inserted: args.p_items.length, changed: 0, unchanged: 0, skipped: 0 }, kind: 'ok' }
+      }
+      if (name === 'growth_collect_finish') {
+        t += Math.min(1500, timeoutMs)
+        return { ok: true, body: { missing_marked: 0 }, kind: 'ok' }
+      }
+      return { ok: false, body: null, kind: 'not_installed' }
+    }
+    let p = 0
+    const fetchPage = async () => ({ ok: true, items: pages[p++] ?? [] })
+    return { calls, now: () => t, run: () => runCollect({ rpc, fetchPage, trigger: 'cron', idempotencyKey: 'cron:x:09', pageSize: 200, maxPages: 10, deadline: T0 + 55_000, now: () => t }) }
+  }
+  const page = (n: number, from = 0) => Array.from({ length: n }, (_, i) => notice(from + i))
+  const s1 = sim(14_000, [page(200), page(200, 200), page(200, 400), page(200, 600), page(200, 800)])
+  const o1 = await s1.run()
+  const fin1 = s1.calls.filter((c) => c.name === 'growth_collect_finish')
+  const ing1 = s1.calls.filter((c) => c.name === 'growth_collect_ingest')
+  check('COL37 시간 한도는 넣기에도 — 한 번에 14초 걸리는 DB · 쪽 다섯 → 넷째 넣기는 남은 7초만 기다리다 끊김 = 시간 한도(일부) · 끝내기 한 번 · 55초 안',
+    o1.status === 'partial' && o1.error_code === 'time_budget' && ing1.length === 4 && ing1.every((c) => c.at + c.timeoutMs <= 49_000) && fin1.length === 1 && s1.now() - T0 <= 55_000 && FINISH_RESERVE_MS === 6_000, { o1, used: s1.now() - T0, ing1 })
+  const items = page(9)
+  items.splice(4, 0, { pblancId: 'PBLN_BAD', pblancNm: '깨진 공고' } as any)
+  const s2 = sim(12_000, [items], ['PBLN_BAD'])
+  const o2 = await s2.run()
+  const ing2 = s2.calls.filter((c) => c.name === 'growth_collect_ingest')
+  check('COL38 나눠 넣기도 시간 한도 안 — 넣기마다 남은 시간만 기다림(끝내기 몫 6초는 남김) · 끝내기 한 번 · 55초 안',
+    o2.error_code === 'time_budget' && ing2.every((c) => c.at + c.timeoutMs <= 49_000) && s2.calls.filter((c) => c.name === 'growth_collect_finish').length === 1 && s2.now() - T0 <= 55_000, { o2, used: s2.now() - T0, ing2 })
+  const s3 = sim(1_000, [page(150)])
+  const o3 = await s3.run()
+  check('COL38b 시간이 넉넉하면 다 받음(ok) — 시간 한도가 정상 수집을 막지 않음', o3.status === 'ok' && o3.complete === true, o3)
+}
+{
+  const f = fake({ pages: [[notice(1)]], sweep: 'ok' })
+  const r = await run(mkReq('GET', '/api/growth-collect', { authorization: `Bearer ${CRON}` }), f)
+  const f2 = fake({ pages: [[notice(1)]], sweep: 'missing' })
+  const r2 = await run(mkReq('GET', '/api/growth-collect', { authorization: `Bearer ${CRON}` }), f2)
+  const f3 = fake({ pages: [[notice(1)]], sweep: 'fail' })
+  const r3 = await run(mkReq('GET', '/api/growth-collect', { authorization: `Bearer ${CRON}` }), f3)
+  const f4 = fake({ pages: [500, 500, 500], sweep: 'ok' })
+  await run(mkReq('GET', '/api/growth-collect', { authorization: `Bearer ${CRON}` }), f4)
+  check('COL39 끝난 뒤 정리(닫힌 공고 추천 끝내기) — 됨 3건 · 0038 전이면 건너뜀 · 실패해도 수집 결과 200 · 오류 수집 뒤에는 정리 0',
+    r.code === 200 && r.body.sweep === 'done' && r.body.expired === 3 && r2.code === 200 && r2.body.sweep === 'not_installed' && r3.code === 200 && r3.body.sweep === 'failed' && rpcCalls(f4, 'growth_collect_sweep').length === 0, [r.body, r2.body, r3.body])
+}
+
 /* ---------------- CON ---------------- */
 const KEY = 'gxk_' + 'a'.repeat(64)
 const LINK = 'gxl_' + 'b'.repeat(64)
@@ -319,7 +400,7 @@ async function call(method: string, url: string, headers: Record<string, string>
 }
 {
   __resetConnectState()
-  const f = cfake((fn, body) => (fn === 'growth_connect_hello' && body.p_key === KEY ? ok200({ installation_id: 'i-1', env: 'LIVE', company_name: '(주)에이' }) : { status: 404, body: {} }))
+  const f = cfake((fn, body) => (fn === 'growth_connect_hello_v2' && body.p_key === KEY ? ok200({ installation_id: 'i-1', env: 'LIVE', company_name: '(주)에이' }) : { status: 404, body: {} }))
   const r = await call('GET', '/api/growth-connect?op=hello', { authorization: `Bearer ${KEY}`, 'x-request-id': 'ax-req-12345678' }, null, f)
   check('CON3 연결 확인 — 키는 DB 인자로(anon) · 판 · 요청 번호 되돌려 줌', r.code === 200 && r.body.ok === true && r.body.api_version === API_VERSION && r.body.request_id === 'ax-req-12345678' && r.headers['x-request-id'] === 'ax-req-12345678' && r.body.data.company_name === '(주)에이' && f.calls[0].auth === 'Bearer anon-key' && r.headers['cache-control'] === 'no-store', r.body)
   const r2 = await call('GET', '/api/growth-connect?op=hello', { authorization: `Bearer ${KEY}`, 'x-request-id': 'bad id!' }, null, f)
@@ -352,7 +433,7 @@ async function call(method: string, url: string, headers: Record<string, string>
 }
 {
   __resetConnectState()
-  const f = cfake((fn, b) => (fn === 'growth_connect_items' ? ok200({ demo: false, items: [], hidden: b.p_include_hidden }) : { status: 404, body: {} }))
+  const f = cfake((fn, b) => (fn === 'growth_connect_items_v2' ? ok200({ demo: false, items: [], hidden: b.p_include_hidden }) : { status: 404, body: {} }))
   const r = await call('GET', '/api/growth-connect?op=items&includeHidden=1', { authorization: `Bearer ${KEY}` }, null, f)
   const r2 = await call('GET', '/api/growth-connect?op=items', { authorization: `Bearer ${KEY}` }, null, f)
   check('CON8 숨긴 항목 보기는 includeHidden=1 일 때만', r.body.data.hidden === true && r2.body.data.hidden === false)
@@ -369,7 +450,7 @@ async function call(method: string, url: string, headers: Record<string, string>
 {
   __resetConnectState()
   let created = true
-  const f = cfake((fn) => (fn === 'growth_connect_consult' ? ok200({ id: 'c-1', status: 'received', created }) : { status: 404, body: {} }))
+  const f = cfake((fn) => (fn === 'growth_connect_consult_v2' ? ok200({ id: 'c-1', status: 'received', created }) : { status: 404, body: {} }))
   const body = { topics: ['funding', 'grant'], message: '같이 상담', idempotencyKey: 'ax-consult-0001' }
   const a = await call('POST', '/api/growth-connect?op=consult', { authorization: `Bearer ${KEY}` }, body, f)
   created = false
@@ -391,6 +472,67 @@ async function call(method: string, url: string, headers: Record<string, string>
   let last = mkRes()
   for (let i = 0; i < 121; i++) last = await call('GET', '/api/growth-connect?op=hello', { authorization: `Bearer ${KEY}` }, null, f)
   check('CON15 같은 키 1분 121번째 → 429 rate(보조 장치 · 하루 한도는 DB)', last.code === 429 && last.body.error.code === 'rate' && f.calls.length === 120)
+  __resetConnectState()
+}
+
+// 2단계 — 사용자 표시(X-Growth-User) · 새 요청(서비스 숨김 · 열람 · 사용자 · 키 바꾸기) · 사용자 오류 종류
+{
+  __resetConnectState()
+  const f = cfake((fn, b) => ok200({ fn, user: b.p_user_ref ?? null, args: b }))
+  const bad = await call('GET', '/api/growth-connect?op=items', { authorization: `Bearer ${KEY}`, 'x-growth-user': 'ceo@company.kr' }, null, f)
+  const short = await call('GET', '/api/growth-connect?op=items', { authorization: `Bearer ${KEY}`, 'x-growth-user': 'abc' }, null, f)
+  check('CON16 사용자 표시가 이메일 모양 · 너무 짧음 → 400 · DB 0번(개인정보 모양은 받지 않음)', bad.code === 400 && short.code === 400 && f.calls.length === 0)
+  const ok = await call('GET', '/api/growth-connect?op=items', { authorization: `Bearer ${KEY}`, 'x-growth-user': 'u_8f3a91c2' }, null, f)
+  const none = await call('GET', '/api/growth-connect?op=items', { authorization: `Bearer ${KEY}` }, null, f)
+  check('CON17 사용자 표시 → DB 인자 p_user_ref · 없으면 null(DB 가 사용자 인증 설치를 막음) · v2 함수', ok.body.data.fn === 'growth_connect_items_v2' && ok.body.data.user === 'u_8f3a91c2' && none.body.data.user === null)
+}
+{
+  __resetConnectState()
+  const kinds: Array<[string, string, number]> = [['user_required', 'user_required', 403], ['user_not_allowed', 'user_not_allowed', 403], ['consent_required', 'consent_required', 403]]
+  let all = true
+  for (const [msg, code, http] of kinds) {
+    const r = await call('GET', '/api/growth-connect?op=items', { authorization: `Bearer ${KEY}`, 'x-growth-user': 'emp-a-0001' }, null, cfake(() => ({ status: 403, body: { code: '42501', message: msg } })))
+    if (!(r.code === http && r.body.error.code === code && /[가-힣]/.test(r.body.error.message))) all = false
+  }
+  const cv = await call('POST', '/api/growth-connect?op=user', { authorization: `Bearer ${KEY}`, 'x-growth-user': 'mgr-a-0001' }, { action: 'consent', consentVersion: 'old', scopes: ['growth_items'] }, cfake(() => ({ status: 400, body: { code: '22023', message: 'consent_version' } })))
+  const other = await call('GET', '/api/growth-connect?op=items', { authorization: `Bearer ${KEY}`, 'x-growth-user': 'emp-a-0001' }, null, cfake(() => ({ status: 403, body: { code: '42501', message: 'something else leaked' } })))
+  check('CON18 사용자 오류 → user_required · user_not_allowed · consent_required(403) · consent_version(400) · 그 밖 42501 은 not_allowed(원문 0)',
+    all && cv.code === 400 && cv.body.error.code === 'consent_version' && other.body.error.code === 'not_allowed' && !JSON.stringify(other.body).includes('leaked'))
+}
+{
+  __resetConnectState()
+  const f = cfake((fn, b) => ok200({ fn, b }))
+  const v2 = await call('POST', '/api/growth-connect?op=exchange', {}, { linkToken: LINK, representativeLabel: '대표', consentScopes: ['growth_items'], userRef: 'rep-a-0001', consentVersion: 'gc-2026-11-30' }, f)
+  const v1 = await call('POST', '/api/growth-connect?op=exchange', {}, { linkToken: LINK, consentScopes: ['growth_items'] }, f)
+  const n = f.calls.length
+  const badRef = await call('POST', '/api/growth-connect?op=exchange', {}, { linkToken: LINK, consentScopes: ['growth_items'], userRef: 'a@b.kr' }, f)
+  check('CON19 연결 — 사용자 표시 있으면 v2(대표 등록 · 동의 판) · 없으면 예전 함수 · 표시가 이메일 모양이면 404 · DB 0번',
+    v2.body.data.fn === 'growth_connect_exchange_v2' && v2.body.data.b.p_user_ref === 'rep-a-0001' && v2.body.data.b.p_consent_version === 'gc-2026-11-30' && v1.body.data.fn === 'growth_connect_exchange' && badRef.code === 404 && f.calls.length === n)
+}
+{
+  __resetConnectState()
+  const f = cfake((fn, b) => ok200({ fn, b }))
+  const H = { authorization: `Bearer ${KEY}`, 'x-growth-user': 'rep-a-0001' }
+  const sp = await call('POST', '/api/growth-connect?op=service-pref', H, { serviceId: 'GOV06', state: 'snoozed', snoozeDays: 30 }, f)
+  const n = f.calls.length
+  const sp2 = await call('POST', '/api/growth-connect?op=service-pref', H, { serviceId: 'gov06', state: 'hidden' }, f)
+  const sp3 = await call('POST', '/api/growth-connect?op=service-pref', H, { serviceId: 'GOV06', state: 'in_progress' }, f)
+  check('CON20 서비스 숨김 — 번호 · 상태 형식 · DB 인자(서비스 · 상태 · 일수) · 틀리면 400 · DB 0번',
+    sp.body.data.fn === 'growth_connect_service_pref' && sp.body.data.b.p_service_id === 'GOV06' && sp.body.data.b.p_days === 30 && sp2.code === 400 && sp3.code === 400 && f.calls.length === n)
+  const uuid = '11111111-1111-4111-8111-111111111111'
+  const se = await call('POST', '/api/growth-connect?op=seen', H, { itemIds: [uuid] }, f)
+  const m = f.calls.length
+  const se2 = await call('POST', '/api/growth-connect?op=seen', H, { itemIds: [uuid, 'x'] }, f)
+  const se3 = await call('POST', '/api/growth-connect?op=seen', H, { itemIds: Array.from({ length: 51 }, () => uuid) }, f)
+  check('CON21 열람 — 항목 번호만 · 50개까지 · 섞이면 400', se.body.data.fn === 'growth_connect_seen' && se2.code === 400 && se3.code === 400 && f.calls.length === m)
+  const inv = await call('POST', '/api/growth-connect?op=user', H, { action: 'invite', targetUserRef: 'mgr-a-0001' }, f)
+  const k = f.calls.length
+  const inv2 = await call('POST', '/api/growth-connect?op=user', H, { action: 'promote', targetUserRef: 'mgr-a-0001' }, f)
+  const inv3 = await call('POST', '/api/growth-connect?op=user', H, { action: 'invite', targetUserRef: 'x@y.kr' }, f)
+  const ls = await call('GET', '/api/growth-connect?op=users', H, null, f)
+  const rk = await call('POST', '/api/growth-connect?op=rotate-key', H, {}, f)
+  check('CON22 사용자 관리 · 키 바꾸기 — invite/consent/revoke 만 · 표시 형식 · 목록 · 키 바꾸기 함수',
+    inv.body.data.b.p_action === 'invite' && inv.body.data.b.p_target_ref === 'mgr-a-0001' && inv2.code === 400 && inv3.code === 400 && f.calls.length === k + 2 && ls.body.data.b.p_action === 'list' && rk.body.data.fn === 'growth_connect_rotate_key')
   __resetConnectState()
 }
 
