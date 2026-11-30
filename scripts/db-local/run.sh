@@ -113,6 +113,14 @@ b=$(v37 | grep -cE '^[1-5]\|.*\|좋음$'); n2=$(cnt37)
 if [ "$a $w $r $rb $b" = "5 0 1 falsefalsefalse 5" ] && [ "$n1" = "$n2" ]; then out="$out
 PASS  확인 SQL(0037): 1~5 '좋음' · 읽기 전용 · 되돌리기 → AX 연결 · 수집기 · 직원 읽기 권한 거둠 → 0037 다시 → 다시 '좋음' · 항목 · 설치 · 공고 기록 그대로($n2)"; else out="$out
 FAIL  확인 SQL(0037): 좋음 $a/5 · 오류 $w · 되돌리기 줄 $r · 되돌린 뒤 [$rb] · 다시 넣은 뒤 좋음 $b/5 · 기록 $n1 → $n2"; fi
+# 수집 켜기 준비 SQL(growth_collect_enable.sql) — 값 자리만 바꿔 실행 → 해시만 · 꺼진 채 · 두 번 실행해도 꺼진 채 · 평문 0
+en_sec='qa-local-collect-secret-0123456789'
+sed "s/여기에_서버_비밀값/$en_sec/" supabase/manual/growth_collect_enable.sql | psqlq > /dev/null 2>&1
+sed "s/여기에_서버_비밀값/$en_sec/" supabase/manual/growth_collect_enable.sql | psqlq > /dev/null 2>&1
+en=$(su postgres -c "psql -At -d $DB -c \"select enabled::text || '|' || (secret_hash = sha256(convert_to('$en_sec', 'UTF8')))::text || '|' || (c::text like '%$en_sec%')::text from public.growth_collect_config c where id = 1\"" 2>&1)
+if [ "$en" = "false|true|false" ]; then out="$out
+PASS  수집 켜기 준비 SQL: 해시만 · 꺼진 채 · 두 번 실행해도 꺼진 채 · 평문 0"; else out="$out
+FAIL  수집 켜기 준비 SQL: $en"; fi
 echo "$out"
 pass=$(echo "$out" | grep -c '^PASS'); bad=$(echo "$out" | grep -cE '^FAIL|ERROR')
 echo "통과 $pass · 실패 $bad"

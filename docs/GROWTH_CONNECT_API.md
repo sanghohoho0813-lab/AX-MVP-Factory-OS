@@ -1,0 +1,103 @@
+# Growth Connect API v1 — 고객사 AX 연결 계약(D-704 · 2026-11-30)
+
+> 고객사에 만들어 드린 AX 프로그램이 **자기 회사의 성장 항목 · 상담**만 받아 가는 길. 계약 판: `growth-connect/1`.
+> 이 문서는 고객사 AX 개발자에게 줄 수 있게 썼다 — 내부 판단 기준 · 규칙 · 출처 · 점수는 들어 있지 않다(API 에도 없다).
+> 지금 실제(LIVE) 연결은 **0곳**이다. 실제 고객사 연결은 대표 승인 뒤(`GROWTH_MASTER_PLAN.md` §0).
+
+## 1. 지켜야 할 것(고객사 AX 쪽)
+
+1. **설치 키(`gxk_…`)는 AX 의 서버(백엔드 · 서버 함수)에만** 둔다. 브라우저 번들 · 앱 화면 코드 · 저장소에 넣지 않는다. 환경변수로.
+2. 미래AI랩 쪽 DB 주소 · 관리자 키 · 기업마당 키는 받지도 쓰지도 않는다. 이 API 주소 하나만 안다.
+3. 연결 토큰(`gxl_…`)은 **한 번만 · 30분(최대 24시간)** 쓴다. 받은 설치 키를 저장한 뒤 토큰은 버린다.
+4. 다른 회사의 항목 번호를 넣어도 'not found' 다. 회사 범위는 서버가 키로 정한다(요청에 회사 id 를 넣는 칸이 없다).
+5. 상담 요청에는 **요청 번호(`idempotencyKey`)** 를 꼭 붙인다 — 같은 번호로 다시 보내면 같은 한 건(두 번 눌러도 한 건).
+
+## 2. 주소 · 공통
+
+- 주소: `https://<미래AI랩 OS 도메인>/api/growth-connect?op=<요청>`
+- 인증: `Authorization: Bearer gxk_<64자>`(연결 `exchange` 만 키 없이 · 토큰을 몸에)
+- 요청 번호: `X-Request-Id`(8~60자 · 글자 · 숫자 · '-') — 주면 그대로 돌려주고, 없으면 서버가 만든다.
+- 몸: JSON · 8KB 까지. 캐시하지 않음(`Cache-Control: no-store`).
+- 응답(성공): `{ "ok": true, "api_version": "growth-connect/1", "request_id": "…", "data": { … } }`
+- 응답(실패): `{ "ok": false, "api_version": "growth-connect/1", "request_id": "…", "error": { "code": "…", "message": "한국어 안내" } }`
+
+| error.code | HTTP | 뜻 |
+|---|---|---|
+| `not_found` | 404 | 키가 틀림 · 멈춤 · 해제 · 시간 지난 토큰 · 남의 회사 항목(모두 같은 답) |
+| `not_allowed` | 403 | 대표님이 동의하지 않은 범위(예: 상담 범위 없이 상담 요청) |
+| `bad_input` | 400 | 형식이 틀림(요청 번호 · 주제 · 항목 번호 · 상태) |
+| `limit` | 429 | 하루 한도(설치 · 범위마다 3,000번 · 새 상담 24시간 30건) |
+| `rate` | 429 | 1분 120번 넘음(잠시 뒤 다시) |
+| `too_large` · `bad_json` | 413 · 400 | 몸이 너무 큼 · JSON 아님 |
+| `not_installed` | 503 | 미래AI랩 쪽 성장관리가 꺼져 있음(되돌림 · 적용 전) |
+| `unavailable` | 503 | 잠깐 연결 안 됨 — 조금 뒤 다시 |
+| `method` · `unknown_op` | 405 · 404 | 방법 · 요청 이름이 틀림 |
+
+## 3. 요청
+
+| op | 방법 | 몸 · 쿼리 | data |
+|---|---|---|---|
+| `exchange` | POST | `{ linkToken, representativeLabel, consentScopes[] }` | `{ installation_id, api_key, env, scopes, contract_version }` — **api_key 는 이때 한 번만** · 다시 연결하면 예전 키는 꺼짐 |
+| `hello` | GET | — | `{ installation_id, env, scopes, contract_version, company_name, server_time }`(DEMO 는 company_name '데모 기업') |
+| `items` | GET | `&includeHidden=1`(숨긴 항목 관리 화면만) | `{ demo, synced_at, items: GrowthItem[] }` |
+| `item-state` | POST | `{ itemId, state, snoozeDays?, actorRef? }` | `GrowthItem`(바뀐 뒤) |
+| `consult` | POST | `{ topics[], message, idempotencyKey, itemId?, requesterLabel? }` | `{ id, status, created }` — 새 접수 201 · 같은 번호 200 · DEMO 는 `{ demo: true, accepted: false }`(표에 안 남음) |
+| `consults` | GET | — | `{ demo, consultations: [{ id, topics, status, public_note, created_at, updated_at }] }` |
+
+- 범위(scope): `growth_items`(items · item-state) · `consultations`(consult · consults). 설치 범위 안에서 대표님이 동의한 것만 열린다.
+- `item-state` 의 `state`: `acknowledged` 확인함 · `interested` 관심 있음 · `consult_requested` 상담 요청 · `snoozed` 나중에 보기(`snoozeDays` 1~365 · 기본 90) · `hidden` 영구 숨김 · `already_applied` 이미 적용 중 · `not_applicable` 해당 없음 · `restore` 되살리기(숨김 · 나중에 · 해당 없음 → 확인함). 완료 · 진행 중 · 전문가 확인은 담당자만.
+- 같은 상태로 다시 보내면 그대로(멱등). 영구 숨김은 고객 쪽 `restore` 로만 풀린다 — 담당자도 못 바꾼다.
+- 상담 주제(`topics`, 1~10개 · 겹치면 하나로): `funding` 사업자금 · `grant` 지원사업 · `cert` 기업인증 · `tax_save` 절세 · `tax_refund` 세금 환급 · `corp_funds` 법인 자금 · `dividend` 배당 · `exec_pay` 임원 보수 · `fin_structure` 재무 구조 · `ax` AX 도입.
+
+## 4. 타입(TypeScript — AX 서버 쪽에 복사해 써도 된다)
+
+```ts
+export type GrowthItemState =
+  | 'new' | 'acknowledged' | 'interested' | 'consult_requested' | 'in_progress' | 'done'
+  | 'already_applied' | 'expert_reviewed' | 'not_applicable' | 'snoozed' | 'hidden' | 'expired'
+
+export interface GrowthItem {
+  id: string
+  service_id: string        // 예: 'GOV01' — 종류 표시용(판단 기준 아님)
+  title: string             // 80자까지
+  reason: string            // 200자까지 · 담당자가 확인한 한 줄
+  deadline: string | null   // 'YYYY-MM-DD'
+  link_url: string | null   // http(s) 공식 주소
+  state: GrowthItemState
+  snooze_until: string | null
+  kind: 'auto' | 'manual'
+  updated_at: string
+}
+
+export type ConsultTopic = 'funding' | 'grant' | 'cert' | 'tax_save' | 'tax_refund' | 'corp_funds' | 'dividend' | 'exec_pay' | 'fin_structure' | 'ax'
+export type ConsultStatus = 'received' | 'acknowledged' | 'docs_requested' | 'scheduled' | 'reviewed' | 'follow_up' | 'closed' | 'withdrawn'
+
+export type ConnectOk<T> = { ok: true; api_version: 'growth-connect/1'; request_id: string; data: T }
+export type ConnectErr = { ok: false; api_version: 'growth-connect/1'; request_id: string; error: { code: string; message: string } }
+```
+
+## 5. 연결 예시(AX 서버 쪽 · Node 18+)
+
+```js
+// 1) 한 번만 — 담당자가 준 연결 토큰으로 설치 키 받기 → 비밀 저장소(환경변수)에 넣고 토큰은 버림
+const r = await fetch(`${OS}/api/growth-connect?op=exchange`, {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ linkToken: process.env.GROWTH_LINK_TOKEN, representativeLabel: '대표', consentScopes: ['growth_items', 'consultations'] }),
+})
+const { data } = await r.json() // data.api_key → GROWTH_API_KEY 로 저장
+
+// 2) 평소 — 서버에서만 부르고, 화면에는 필요한 칸만 넘긴다
+const call = (op, init = {}) =>
+  fetch(`${OS}/api/growth-connect?op=${op}`, { ...init, headers: { ...init.headers, Authorization: `Bearer ${process.env.GROWTH_API_KEY}`, 'X-Request-Id': crypto.randomUUID() } }).then((x) => x.json())
+const items = await call('items')
+await call('item-state', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ itemId: items.data.items[0].id, state: 'interested' }) })
+await call('consult', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ topics: ['funding', 'grant'], message: '자금과 지원사업 같이 상담하고 싶어요', idempotencyKey: `ax-${userId}-${Date.now()}` }) })
+```
+
+- DEMO 설치는 실제 자료 0 — 데모 한 줄 · 상담 접수 안 됨(가짜 성공 0). 화면 개발 · 시연은 DEMO 로.
+- 실패하면 `error.message` 를 그대로 보여 줘도 된다(한국어 · 내부 원문 0). 503 · 429 는 잠시 뒤 다시.
+
+## 6. 미래AI랩 쪽에서 하는 일(센터 › 연결된 AX)
+
+[새 연결](업체 · 이름표 · 연습/실제 · 상담 받기 · https 배포 주소) → 눌러서 [연결 토큰 만들기](30분 · 한 번만 보임 · DB 에는 해시만) → 고객사 AX 서버에 전달 → 연결되면 '연결됨' · 마지막 접속 → [멈추기](즉시 404) · [다시 켜기] · [다시 연결(키 바꾸기)] · [연결 해제](두 번 확인 · 되돌리지 않음).
