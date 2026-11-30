@@ -36,6 +36,9 @@ begin
   if tbl = 'ai_usage_ledger' and col = 'request_id' then return quote_literal('req-qa-' || substr(md5(random()::text), 1, 10)); end if;
   if tbl = 'ai_usage_ledger' and col = 'assist_id' then return quote_literal('qa.seed'); end if;
   if tbl = 'ai_usage_ledger' and col = 'units' then return '1'; end if;
+  -- 0037 성장관리: 서비스 번호 형식 · 상담 주제 배열
+  if tbl in ('growth_items') and col = 'service_id' then return quote_literal('GOV01'); end if;
+  if tbl = 'growth_consultations' and col = 'topics' then return quote_literal('{funding}'); end if;
   -- 허용 값이 정해진 칸(check)은 첫 값
   select pg_get_constraintdef(c.oid) into chk from pg_constraint c join pg_class r on r.oid = c.conrelid join pg_namespace n on n.oid = r.relnamespace
    where n.nspname = 'public' and r.relname = tbl and c.contype = 'c' and pg_get_constraintdef(c.oid) like '%' || col || '%' limit 1;
