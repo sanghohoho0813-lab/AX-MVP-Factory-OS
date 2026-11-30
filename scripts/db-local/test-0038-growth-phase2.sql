@@ -444,6 +444,7 @@ select qa.eq('F14 홈페이지 상담 → 접수(homepage) · 같은 번호 다�
   ((public.portal_growth_consult((select v from qa.g38 where k = 'linkA1')::uuid, '{tax_save}', '절세 상담', 'idem-38-web-001'))->>'created') || ' ' ||
   ((public.portal_growth_consult((select v from qa.g38 where k = 'linkA1')::uuid, '{tax_save}', '절세 상담', 'idem-38-web-001'))->>'created'), 'true false');
 select qa.eq('F15 홈페이지 상담 목록 = 회사 전체(AX 상담 포함) · 내 것 표시', (select count(*)::text || ' ' || count(*) filter (where (x->>'mine')::boolean)::text from jsonb_array_elements((public.portal_growth_consults((select v from qa.g38 where k = 'linkA1')::uuid))->'consultations') x), '2 1');
+select qa.eq('F15b 내 것 표시는 참 · 거짓만(남의 채널 상담도 null 0)', (select string_agg(jsonb_typeof(x->'mine'), ',' order by jsonb_typeof(x->'mine')) from jsonb_array_elements((public.portal_growth_consults((select v from qa.g38 where k = 'linkA1')::uuid))->'consultations') x), 'boolean,boolean');
 reset role;
 select set_config('request.jwt.claim.sub', '38000000-0000-0000-0000-0000000000b1', false);
 set role authenticated;

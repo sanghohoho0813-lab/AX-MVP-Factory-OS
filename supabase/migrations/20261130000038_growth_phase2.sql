@@ -1570,7 +1570,7 @@ set search_path = public
 as $$
   select coalesce(jsonb_agg(jsonb_build_object('id', c.id, 'topics', c.topics, 'status', c.status, 'public_note', c.public_note, 'created_at', c.created_at,
                                                'updated_at', c.updated_at, 'channel', c.channel,
-                                               'mine', (p_install_user_id is not null and c.install_user_id = p_install_user_id) or (p_link_id is not null and c.portal_client_link_id = p_link_id))
+                                               'mine', coalesce((p_install_user_id is not null and c.install_user_id = p_install_user_id) or (p_link_id is not null and c.portal_client_link_id = p_link_id), false))
                             order by c.created_at desc), '[]'::jsonb)
     from public.growth_consultations c where c.workspace_id = p_ws and c.operations_client_id = p_client
 $$;

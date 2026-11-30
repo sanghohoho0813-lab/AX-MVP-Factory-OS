@@ -18,7 +18,16 @@
  *   GC12 멈춤 → A 키 404 → 다시 켬 → 됨 · B 다시 연결 → 예전 B 키 404 · 해제 → 영구 404
  *   GC13 팀장 — 설치 만들기 막힘 · 표 0줄 · anon REST 로 설치 · 키 표 직접 읽기 막힘
  *   GC14 응답 전부 — 작업공간 id · 내부 메모 · 키 해시 · 적합도 0
- *   GC15 되돌리기(rollback_0037) → 연결 'not_installed'(동의 범위 오류와 다름) · 수집 '꺼짐' 아님 not_installed → 0037 다시 → 같은 키로 됨 · 기록 그대로
+ *   GC15 되돌리기(rollback_0037) → 연결 'not_installed'(동의 범위 오류와 다름) · 수집 '꺼짐' 아님 not_installed → 0037 · 0038 다시 → 같은 키로 됨 · 기록 그대로
+ *   ── 2단계(0038) ──
+ *   GC24 관문 일치 — DB growth_rule_blocks = 화면 liveGate(같은 DB 상태에서 막는 까닭 목록까지 같음 · 15경우)
+ *   GC25 사용자 인증 — 사용자 없음 403 · 직원 · 그 회사 고객 계정 403 · 담당자 초대 → 동의 전 403 → 동의 → 항목만 · 상담은 403 · 열람은 계정마다 · 거둠 403
+ *   GC26 서비스 전체 숨김 · 되살리기 · 법정 의무는 못 숨김(API · 진짜 DB)
+ *   GC27 금액 — 검증된 공고만 회사당 최대 · 범위 · 전체 예산 0 · 검증 전 '확인 필요'
+ *   GC28 키 바꾸기 — 새 키 · 예전 키는 60분 틈 · 틈이 지나면 404 · 담당자는 못 바꿈
+ *   GC29 동시성 — 연결 토큰 · 교환 · 멈춤/켬 · 키 바꾸기 · 목록을 한꺼번에 30번 → 교착(deadlock) 0 · 살아 있는 키 2개 이하
+ *   GC30 닫힌 공고 — 손대지 않은 추천은 고객에게서 내려가고 정리하면 끝남 · 상담 요청한 것은 남음
+ *   GC31 홈페이지 계정 — 담당자가 열어 준 계정만 · 동의 · AX 와 같은 항목 · 같은 회사 상태 · 열람은 따로 · 상담 접수
  *
  *   node e2e/growth-connect.mjs   (pg_ctlcluster 16 main start 먼저 · root)
  */
@@ -136,9 +145,14 @@ async function runCollect(method, headers = {}, body = undefined, env = ENV) {
 }
 const cron = () => runCollect('GET', { authorization: `Bearer ${ENV.CRON_SECRET}` })
 const allBodies = []
-async function api(method, op, key, body, query = '') {
+// 2단계: 설치 키마다 그 대표의 가린 사용자 표시(AX 서버가 로그인 · 회사 소속 · 역할을 확인한 뒤 붙이는 값) — user 를 주면 그것, null 이면 붙이지 않음
+const CV = 'gc-2026-11-30'
+const userOf = new Map()
+async function api(method, op, key, body, query = '', user = undefined) {
   const res = mkRes()
-  await connect({ method, url: `/api/growth-connect?op=${op}${query}`, headers: key ? { authorization: `Bearer ${key}` } : {}, body }, res, { env: ENV, fetch: serverFetch, now: () => clock })
+  const ref = user === undefined ? userOf.get(key) : user
+  const headers = { ...(key ? { authorization: `Bearer ${key}` } : {}), ...(ref ? { 'x-growth-user': ref } : {}) }
+  await connect({ method, url: `/api/growth-connect?op=${op}${query}`, headers, body }, res, { env: ENV, fetch: serverFetch, now: () => clock })
   allBodies.push(JSON.stringify(res.body))
   return res
 }
@@ -214,7 +228,11 @@ try {
 
   // ---------- 성장 항목(대표 · 진짜 권한 길) ----------
   const nid = sql(`select id from public.grant_notices where source_id = 'PBLN_000001'`)
-  await rpc(OWNER, 'growth_rule_set_status', { p_service_id: 'GOV01', p_status: 'ACTIVE', p_publication: 'PUBLIC_AUTO', p_rule_version: '0.1.0', p_review_due: '2027-06-30', p_source_ids: ['L08'], p_note: '로컬 시험' })
+  // 0038: 켜기 전에 출처 전문 검증 + 같은 판 전문가 검증 · 법령 시행일(공고마다 회사 조건을 맞춘 뒤 만드는 항목이라 회사 필수 자격 확인은 따로 요구하지 않음)
+  const due = sql(`select (public.growth_today() + 180)::text`)
+  await rpc(OWNER, 'growth_source_set', { p_source_id: 'L08', p_scope: 'full', p_review_due: due, p_limits: '로컬 시험' })
+  await rpc(OWNER, 'growth_rule_verify', { p_service_id: 'GOV01', p_rule_version: '0.1.0', p_source_ids: ['L08'], p_legal_from: '2026-01-01', p_legal_to: null, p_review_due: due, p_eligibility_required: false, p_note: '로컬 시험' })
+  await rpc(OWNER, 'growth_rule_set_status', { p_service_id: 'GOV01', p_status: 'ACTIVE', p_publication: 'PUBLIC_AUTO', p_rule_version: '0.1.0', p_review_due: due, p_source_ids: ['L08'], p_note: '로컬 시험' })
   const up = async (client, service, scope, title, pub = 'PUBLIC_AUTO', extra = {}) =>
     (await rpc(OWNER, 'growth_item_upsert', { p_workspace_id: OWNER_WS, p_client_id: client, p_service_id: service, p_scope_key: scope, p_origin: 'auto', p_publication: pub, p_title: title, p_reason: '업종 · 지역이 맞아요', p_internal_note: '내부: 적합도 높음', p_fit: 'HIGH', ...extra })).body
   const ia = await up('gc-a', 'GOV01', 'notice:PBLN_000001', '창업 사업화 지원', 'PUBLIC_AUTO', { p_notice_id: nid, p_deadline: '2026-12-31', p_link_url: 'https://www.bizinfo.go.kr/PBLN_000001' })
@@ -232,11 +250,17 @@ try {
   const link = async (id) => (await rpc(OWNER, 'growth_install_issue_link', { p_installation_id: id, p_minutes: 30 })).body.link_token
   const [lA, lB, lD] = [await link(iA), await link(iB), await link(iD)]
   __resetConnectState()
-  const ex = async (t, scopes = ['growth_items', 'consultations']) => api('POST', 'exchange', '', { linkToken: t, representativeLabel: '대표', consentScopes: scopes })
-  const eA = await ex(lA)
-  const eA2 = await ex(lA)
-  const eB = await ex(lB)
-  const eD = await ex(lD)
+  const ex = async (t, scopes = ['growth_items', 'consultations'], userRef = null) => {
+    const r = await api('POST', 'exchange', '', { linkToken: t, representativeLabel: '대표', consentScopes: scopes, ...(userRef ? { userRef, consentVersion: CV } : {}) })
+    if (r.body?.data?.api_key && userRef) userOf.set(r.body.data.api_key, userRef)
+    return r
+  }
+  const eOld = await ex(lA)
+  const eA = await ex(lA, undefined, 'rep-hanbit-01')
+  const eA2 = await ex(lA, undefined, 'rep-hanbit-01')
+  const eB = await ex(lB, undefined, 'rep-bada-0001')
+  const eD = await ex(lD, undefined, 'rep-demo-0001')
+  check('GC6a 사용자 표시 없는 예전 연결 → 403 user_required · 토큰은 그대로(다음 교환이 씀)', eOld.code === 403 && eOld.body.error.code === 'user_required', eOld.body)
   const kA = eA.body?.data?.api_key
   const kB = eB.body?.data?.api_key
   const kD = eD.body?.data?.api_key
@@ -304,7 +328,7 @@ try {
   await rpc(OWNER, 'growth_install_set_status', { p_installation_id: iA, p_status: 'active' })
   const rA = await api('GET', 'items', kA)
   const lB3 = await link(iB)
-  const eB2 = await ex(lB3, ['growth_items'])
+  const eB2 = await ex(lB3, ['growth_items'], 'rep-bada-0002')
   const oldB = await api('GET', 'items', kB)
   const newB = await api('GET', 'items', eB2.body.data.api_key)
   const newBc = await api('GET', 'consults', eB2.body.data.api_key)
@@ -312,7 +336,7 @@ try {
   const iP = await inst('gc-b', 'pause-ax', 'LIVE', ['growth_items'])
   const lP = await link(iP)
   await rpc(OWNER, 'growth_install_set_status', { p_installation_id: iP, p_status: 'paused' })
-  const exP = await ex(lP, ['growth_items'])
+  const exP = await ex(lP, ['growth_items'], 'rep-pause-001')
   check('GC12b 멈춘 설치 — 멈추기 전에 보낸 토큰으로 연결 404 · 설치는 그대로 멈춤 · 설치 키 0', exP.code === 404 && sql(`select status from public.growth_installations where id = '${iP}'`) === 'paused' && sql(`select count(*) from public.growth_install_secrets where installation_id = '${iP}' and kind = 'api'`) === '0', exP.body)
   await rpc(OWNER, 'growth_install_set_status', { p_installation_id: iA, p_status: 'revoked', p_reason: '고객 요청' })
   const vA = await api('GET', 'hello', kA)
@@ -348,9 +372,10 @@ try {
   clock += 61 * 60_000
   const rbc = await cron()
   sql(execSync('cat supabase/migrations/20261130000037_growth_core.sql').toString())
+  sql(execSync('cat supabase/migrations/20261130000038_growth_phase2.sql').toString())
   const back = await api('GET', 'items', newKeyB)
   check(
-    'GC15 되돌리기 → 연결 503 not_installed(동의 범위 오류와 다름) · 수집 not_installed → 0037 다시 → 같은 키 200 · 항목 · 공고 · 상담 기록 그대로',
+    'GC15 되돌리기 → 연결 503 not_installed(동의 범위 오류와 다름) · 수집 not_installed → 0037 · 0038 다시 → 같은 키 200 · 항목 · 공고 · 상담 기록 그대로',
     rb.code === 503 && rb.body.error.code === 'not_installed' && rbc.code === 503 && rbc.body.error === 'not_installed' && back.code === 200 &&
       sql('select count(*) from public.grant_notices') === '53' && sql('select count(*) from public.growth_consultations') === '2',
     { rb: rb.body, rbc: rbc.body, back: back.code },
@@ -492,7 +517,7 @@ try {
     await tokenEl.waitFor({ timeout: 10000 })
     const uiToken = (await tokenEl.innerText()).trim()
     await shot(o.page, 'gc-ui-5-ax-token')
-    const exUi = await ex(uiToken, ['growth_items'])
+    const exUi = await ex(uiToken, ['growth_items'], 'rep-bada-ui01')
     const helloUi = await api('GET', 'hello', exUi.body?.data?.api_key)
     check(
       'GC18 새 연결(http 주소 막힘 · DEMO 기본) → 연결 토큰 한 번 보임 → AX 서버가 연결 → 연습(DEMO) · 데모 기업 · DB 에 토큰 평문 0',
@@ -560,6 +585,352 @@ try {
     await browser.close()
     stopOs()
   }
+
+  // ================= 2단계(0038) — 진짜 DB · 진짜 서버 함수 코드(화면 시험 뒤 — 승인 대기 숫자를 흔들지 않게) =================
+  __resetConnectState()
+  const phase2Start = allBodies.length
+  const today = sql(`select public.growth_today()::text`)
+  const dayOf = (n) => sql(`select (public.growth_today() + ${n})::text`)
+  const list = (q) => sql(q).split('\n').filter(Boolean)
+
+  // ---------- GC24 관문 일치(DB growth_rule_blocks = 화면 liveGate) ----------
+  execSync('npx vite build -c vite.growthparity.config.mjs', { stdio: 'ignore' })
+  const { liveGate } = await import(new URL('../.growthparity-out/rules.mjs', import.meta.url).href)
+  const pa = list(`select service_id from public.growth_service_registry where publication = 'PUBLIC_AUTO' and not insurance and not expert_only and not retired and service_id <> 'GOV01' order by service_id limit 9`)
+  const rq = list(`select service_id from public.growth_service_registry where publication = 'REVIEW_REQUIRED' and not insurance and not expert_only and not retired order by service_id limit 2`)
+  const xo = sql(`select service_id from public.growth_service_registry where expert_only and not insurance order by service_id limit 1`)
+  const notFull = sql(`select source_id from public.growth_source_registry where scope <> 'full' and source_id not in ('L08', 'L09') order by source_id limit 1`)
+  const l09 = JSON.parse(sql(`select row_to_json(r) from public.growth_source_registry r where source_id = 'L09'`))
+  const lit = (v) => (v == null ? 'null' : `'${v}'`)
+  const putRow = (sid, r) =>
+    sql(`insert into public.growth_rule_status (service_id, status, publication, rule_version, source_ids, review_due, legal_from, legal_to, expert_verified_by, expert_verified_at, expert_verified_version)
+         values ('${sid}', '${r.status}', '${r.pub ?? 'PUBLIC_AUTO'}', '${r.ver ?? '0.1.0'}', '${r.src ?? '{}'}', ${lit(r.due)}, ${lit(r.lf)}, ${lit(r.lt)},
+                 ${r.ev === false ? 'null' : `'${OWNER.id}'`}, ${r.ev === false ? 'null' : 'now()'}, ${r.ev === false ? 'null' : `'${r.evv ?? r.ver ?? '0.1.0'}'`})
+         on conflict (service_id) do update set status = excluded.status, publication = excluded.publication, rule_version = excluded.rule_version, source_ids = excluded.source_ids,
+           review_due = excluded.review_due, legal_from = excluded.legal_from, legal_to = excluded.legal_to, verified_at = null, verified_by = null,
+           expert_verified_by = excluded.expert_verified_by, expert_verified_at = excluded.expert_verified_at, expert_verified_version = excluded.expert_verified_version`)
+  const verifyRule = (sid, ver, src = ['L08']) =>
+    rpc(OWNER, 'growth_rule_verify', { p_service_id: sid, p_rule_version: ver, p_source_ids: src, p_legal_from: '2026-01-01', p_legal_to: null, p_review_due: due, p_eligibility_required: true, p_note: '로컬 시험' })
+  const activate = (sid, ver, pub) => rpc(OWNER, 'growth_rule_set_status', { p_service_id: sid, p_status: 'ACTIVE', p_publication: pub, p_rule_version: ver, p_review_due: due, p_source_ids: ['L08'], p_note: '로컬 시험' })
+  const rowOf = (sid) => {
+    const j = sql(`select row_to_json(s) from public.growth_rule_status s where service_id = '${sid}'`)
+    if (!j) return null
+    const r = JSON.parse(j)
+    return {
+      serviceId: r.service_id, status: r.status, publication: r.publication, ruleVersion: r.rule_version, sourceIds: r.source_ids, verifiedAt: r.verified_at, verifiedBy: r.verified_by,
+      reviewDue: r.review_due, expertVerifiedAt: r.expert_verified_at, expertVerifiedBy: r.expert_verified_by, expertVerifiedVersion: r.expert_verified_version, legalFrom: r.legal_from, legalTo: r.legal_to,
+    }
+  }
+  const srcRows = () => JSON.parse(sql(`select json_agg(json_build_object('id', source_id, 'scope', scope, 'reviewDue', review_due, 'verifiedAt', verified_at, 'verifiedBy', verified_by)) from public.growth_source_registry`))
+  const gates = []
+  const gate = (label, sid) => {
+    const db = JSON.parse(sql(`select to_json(public.growth_rule_blocks('${sid}'))`))
+    const ts = liveGate(sid, rowOf(sid), today, srcRows()).blocks
+    gates.push({ label, sid, db, ts, same: JSON.stringify(db) === JSON.stringify(ts) })
+  }
+  sql(`delete from public.growth_rule_status where service_id in (${[...pa, ...rq].map((x) => `'${x}'`).join(',')})`)
+  sql(`update public.growth_source_registry set scope = 'full', verified_by = '${OWNER.id}', verified_at = now(), review_due = public.growth_today() - 1 where source_id = 'L09'`)
+  putRow(pa[1], { status: 'DRAFT', src: '{L08}', due: dayOf(-1), lf: '2026-01-01' })
+  putRow(pa[2], { status: 'SUSPENDED', ver: '0.2.0', evv: '0.1.0', src: '{L08}', due: dayOf(30), lf: dayOf(10) })
+  putRow(pa[3], { status: 'REVIEW_REQUIRED', src: '{L99}', due: dayOf(30), lf: '2025-01-01', lt: '2025-12-31' })
+  putRow(pa[4], { status: 'REVIEW_REQUIRED', src: `{${notFull}}`, due: dayOf(30), lf: '2026-01-01' })
+  putRow(pa[5], { status: 'REVIEW_REQUIRED', src: '{L09}', due: dayOf(30), lf: '2026-01-01' })
+  putRow(pa[6], { status: 'REVIEW_REQUIRED', pub: 'REVIEW_REQUIRED', src: '{L08}', due: dayOf(30), lf: '2026-01-01' })
+  putRow(pa[7], { status: 'DRAFT', ev: false })
+  await verifyRule(pa[8], '0.1.0')
+  const act8 = await activate(pa[8], '0.1.0', 'PUBLIC_AUTO')
+  await verifyRule(rq[0], '0.1.0')
+  const actR = await activate(rq[0], '0.1.0', 'REVIEW_REQUIRED')
+  gate('켜진 규칙(GOV01)', 'GOV01')
+  gate('모르는 번호', 'ZZZ99')
+  gate('보험', 'RISK08')
+  gate('전문가 전용', xo)
+  gate('승인 서비스 · 줄 없음', rq[1])
+  gate('자동 서비스 · 줄 없음', pa[0])
+  gate('다시 볼 날 지남', pa[1])
+  gate('판 다름 · 시행 전', pa[2])
+  gate('법령 끝 · 모르는 출처', pa[3])
+  gate('출처 전문 검증 전', pa[4])
+  gate('출처 다시 볼 날 지남', pa[5])
+  gate('공개 정책 다름', pa[6])
+  gate('전문가 검증 · 다시 볼 날 · 출처 없음', pa[7])
+  gate('바르게 켬', pa[8])
+  gate('승인 서비스를 켬', rq[0])
+  await verifyRule(pa[8], '0.2.0')
+  gate('새 판 검증 → 켜짐 내려감', pa[8])
+  const covered = new Set(gates.flatMap((g) => g.db))
+  const need = ['unknown_service', 'insurance', 'expert_only', 'not_public_auto', 'not_active', 'publication_mismatch', 'not_expert_verified', 'version_mismatch', 'no_review_due', 'review_overdue', 'legal_not_started', 'legal_ended', 'no_official_source', 'source_unknown', 'source_not_full', 'source_overdue']
+  const g = (label) => gates.find((x) => x.label === label)?.db ?? null
+  check(
+    `GC24 관문 일치 — ${gates.length}경우 모두 DB 막는 까닭 = 화면 liveGate(차례까지) · 까닭 ${need.length}가지 모두 나옴 · 바르게 켠 것만 0 · 승인 서비스는 켜도 not_public_auto · 새 판 검증 → 켜짐 내려감`,
+    gates.every((x) => x.same) && need.every((b) => covered.has(b)) && act8.status === 200 && actR.status === 200 &&
+      JSON.stringify(g('켜진 규칙(GOV01)')) === '[]' && JSON.stringify(g('바르게 켬')) === '[]' && JSON.stringify(g('승인 서비스를 켬')) === '["not_public_auto"]' &&
+      JSON.stringify(g('새 판 검증 → 켜짐 내려감')) === '["not_active"]',
+    { diff: gates.filter((x) => !x.same), missing: need.filter((b) => !covered.has(b)), act8: act8.body, actR: actR.body },
+  )
+  // 모르는 번호 · 아무 출처 번호는 켜지도 · 항목이 되지도 않는다 · 그만 쓰는 서비스(DB 비상 멈춤)는 맨 앞 까닭
+  const vZ = await verifyRule('ZZZ99', '0.1.0')
+  const vL = await verifyRule(pa[0], '0.1.0', ['L99'])
+  const sZ = await rpc(OWNER, 'growth_rule_set_status', { p_service_id: 'ZZZ99', p_status: 'ACTIVE', p_publication: 'PUBLIC_AUTO', p_rule_version: '0.1.0', p_review_due: due, p_source_ids: ['L08'], p_note: 'x' })
+  const iZ = await rpc(OWNER, 'growth_item_put', { p: { workspace_id: OWNER_WS, client_id: 'gc-a', service_id: 'ZZZ99', scope_key: 'once', origin: 'auto', title: '모르는 서비스' } })
+  sql(`update public.growth_service_registry set retired = true where service_id = '${pa[0]}'`)
+  const retiredBlocks = JSON.parse(sql(`select to_json(public.growth_rule_blocks('${pa[0]}'))`))
+  const vR = await verifyRule(pa[0], '0.1.0')
+  sql(`update public.growth_service_registry set retired = false where service_id = '${pa[0]}'`)
+  check(
+    'GC24b 모르는 서비스 번호 · 등록 안 된 출처 번호 → 검증 · 켜기 · 항목 만들기 모두 거절 · 그만 쓰는 서비스는 retired 가 맨 앞 · 검증 거절',
+    vZ.status >= 400 && vL.status >= 400 && sZ.status >= 400 && iZ.status >= 400 && retiredBlocks[0] === 'retired' && vR.status >= 400,
+    { vZ: vZ.status, vL: vL.status, sZ: sZ.status, iZ: iZ.status, retiredBlocks, vR: vR.status },
+  )
+  sql(`delete from public.growth_rule_status where service_id in (${[...pa, ...rq].map((x) => `'${x}'`).join(',')})`)
+  sql(`update public.growth_source_registry set scope = '${l09.scope}', review_due = '${l09.review_due}', verified_by = ${lit(l09.verified_by)}, verified_at = ${lit(l09.verified_at)} where source_id = 'L09'`)
+
+  // ---------- GC25 사용자 인증(AX 서버가 붙이는 가린 사용자 표시) ----------
+  sql(`insert into public.operations_clients (id, workspace_id, company_name, status, payload, created_at, updated_at) values ('gc-c', '${OWNER_WS}', '청솔기계', 'active', jsonb_build_object('notes', '내부 메모 — 청솔 대표 개인 사정'), now(), now())`)
+  const nidOf = (src) => sql(`select id from public.grant_notices where source_id = '${src}'`)
+  const put = async (o, client = 'gc-c') =>
+    (await rpc(OWNER, 'growth_item_put', { p: { workspace_id: OWNER_WS, client_id: client, origin: 'auto', internal_note: '내부: 청솔 적합도 높음', fit: 'HIGH', reason: '업종 · 지역이 맞아요', ...o } })).body
+  const onNotice = (n, title, extra = {}) => put({ service_id: 'GOV01', scope_key: `notice:${n}`, notice_id: nidOf(n), title, ...extra })
+  const n1 = await onNotice('PBLN_100001', '대량 공고 1 안내', { customer_fit: 'HIGH', eligibility: 'precheck' })
+  const n2 = await onNotice('PBLN_100002', '대량 공고 2 안내')
+  const n3 = await onNotice('PBLN_100003', '닫힐 공고 안내')
+  const n4 = await onNotice('PBLN_100004', '상담할 공고 안내')
+  const n5 = await onNotice('PBLN_100005', '정정될 공고 안내')
+  const oblId = sql(`select service_id from public.growth_service_registry where obligation and not expert_only and not insurance and not retired order by service_id limit 1`)
+  const nObl = await put({ service_id: oblId, scope_key: 'year:2027', origin: 'manual', title: '법정 신고 챙기기', reason: '해마다 해야 해요' })
+  await rpc(OWNER, 'growth_item_review', { p_item_id: nObl.id, p_decision: 'approve' })
+  const iC = await inst('gc-c', 'cheong-ax', 'LIVE', ['growth_items', 'consultations'])
+  const REP_C = 'rep-cheong-001'
+  const MGR_C = 'mgr-cheong-001'
+  const eC = await ex(await link(iC), undefined, REP_C)
+  let kC = eC.body?.data?.api_key
+  const asUser = (key, u) => (m, op, body, q = '') => api(m, op, key, body, q, u)
+  let rep = asUser(kC, REP_C)
+  const mgr = asUser(kC, MGR_C)
+  const u0 = await api('GET', 'items', kC, undefined, '', null)
+  const uEmp = await asUser(kC, 'emp-cheong-001')('GET', 'items')
+  const uCust = await asUser(kC, 'cust-cheong-001')('GET', 'items')
+  const uOther = await asUser(kC, 'rep-bada-0001')('GET', 'items')
+  const uMail = await asUser(kC, 'ceo@cheong.kr')('GET', 'items')
+  const uRep = await rep('GET', 'items')
+  const repIds = (uRep.body?.data?.items ?? []).map((x) => x.id).sort()
+  check(
+    'GC25 사용자 인증 — 표시 없음 403 user_required · 직원 · 그 회사 고객 계정 · 다른 회사 대표 표시 403 user_not_allowed · 이메일 모양 400 · 대표 200(추천 5 + 법정 의무 1)',
+    u0.code === 403 && u0.body.error.code === 'user_required' && [uEmp, uCust, uOther].every((r) => r.code === 403 && r.body.error.code === 'user_not_allowed') &&
+      uMail.code === 400 && uRep.code === 200 && repIds.length === 6 && repIds.includes(nObl.id),
+    { u0: u0.body, uEmp: uEmp.body, uMail: uMail.code, n: repIds.length },
+  )
+  const inv = await rep('POST', 'user', { action: 'invite', targetUserRef: MGR_C })
+  const mPending = await mgr('GET', 'items')
+  const mBadVer = await mgr('POST', 'user', { action: 'consent', consentVersion: 'gc-2020-01-01', scopes: ['growth_items'] })
+  const mWide = await mgr('POST', 'user', { action: 'consent', consentVersion: CV, scopes: ['growth_items', 'billing'] })
+  const mOk = await mgr('POST', 'user', { action: 'consent', consentVersion: CV, scopes: ['growth_items'] })
+  const mItems = await mgr('GET', 'items')
+  const mConsult = await mgr('POST', 'consult', { topics: ['grant'], message: '담당자 상담', idempotencyKey: 'mgr-cheong-0001' })
+  const mInvite = await mgr('POST', 'user', { action: 'invite', targetUserRef: 'mgr-cheong-002' })
+  const mList = await mgr('GET', 'users')
+  const mRotate = await mgr('POST', 'rotate-key', {})
+  const mSeen = await mgr('POST', 'seen', { itemIds: [n1.id] })
+  const mItems2 = await mgr('GET', 'items')
+  const rItems2 = await rep('GET', 'items')
+  const seenOf = (r, id) => r.body?.data?.items?.find((x) => x.id === id)?.seen
+  check(
+    'GC25b 담당자 — 대표가 초대 → 동의 전 403 · 다른 동의 판 400 · 연결 밖 범위 400 · 동의 → 대표와 같은 6건 · 동의 안 한 상담 403 · 초대 · 목록 · 키 바꾸기 403 · 열람은 계정마다(담당자 봄 · 대표 아직)',
+    inv.code === 200 && inv.body.data.status === 'pending' && mPending.code === 403 && mPending.body.error.code === 'user_not_allowed' &&
+      mBadVer.code === 400 && mBadVer.body.error.code === 'consent_version' && mWide.code === 400 && mOk.code === 200 && mOk.body.data.status === 'active' &&
+      JSON.stringify((mItems.body?.data?.items ?? []).map((x) => x.id).sort()) === JSON.stringify(repIds) &&
+      mConsult.code === 403 && mConsult.body.error.code === 'not_allowed' && [mInvite, mList, mRotate].every((r) => r.code === 403 && r.body.error.code === 'user_not_allowed') &&
+      mSeen.body?.data?.recorded === 1 && seenOf(mItems2, n1.id) === true && seenOf(rItems2, n1.id) === false,
+    { inv: inv.body, mPending: mPending.body, mBadVer: mBadVer.body, mWide: mWide.code, mOk: mOk.body, mConsult: mConsult.body, mInvite: mInvite.body, mSeen: mSeen.body },
+  )
+  const rv = await rep('POST', 'user', { action: 'revoke', targetUserRef: MGR_C })
+  const mAfter = await mgr('GET', 'items')
+  const lst = await rep('GET', 'users')
+  const auditN = sql(`select string_agg(action, ',' order by action) from (select distinct action from public.growth_audit where target_id = '${iC}' and action like 'user_%') t`)
+  check(
+    'GC25c 대표가 담당자 거둠 → 담당자 403 · 목록엔 대표 한 명 · 초대 · 동의 · 거둠 기록',
+    rv.body?.data?.revoked === true && mAfter.code === 403 && lst.body?.data?.users?.length === 1 && lst.body.data.users[0].role === 'representative' && auditN === 'user_consent,user_invite,user_revoke',
+    { rv: rv.body, mAfter: mAfter.code, lst: lst.body, auditN },
+  )
+
+  // ---------- GC26 서비스 전체 숨김 · 보류 · 되살리기(법정 의무는 못 숨김) ----------
+  const spHide = await rep('POST', 'service-pref', { serviceId: 'GOV01', state: 'hidden' })
+  const lsHide = await rep('GET', 'items')
+  const lsHideAll = await rep('GET', 'items', undefined, '&includeHidden=1')
+  const n6 = await onNotice('PBLN_100006', '숨긴 동안 새 공고')
+  const spObl = await rep('POST', 'service-pref', { serviceId: oblId, state: 'hidden' })
+  const spX = await rep('POST', 'service-pref', { serviceId: xo, state: 'hidden' })
+  const spZ = await rep('POST', 'service-pref', { serviceId: 'ZZZ99', state: 'hidden' })
+  const spBack = await rep('POST', 'service-pref', { serviceId: 'GOV01', state: 'restore' })
+  const spSnooze = await rep('POST', 'service-pref', { serviceId: 'GOV01', state: 'snoozed', snoozeDays: 30 })
+  const lsSnooze = await rep('GET', 'items')
+  const spBack2 = await rep('POST', 'service-pref', { serviceId: 'GOV01', state: 'restore' })
+  const lsBack = await rep('GET', 'items')
+  const mutedOf = (r) => r.body?.data?.services_muted ?? []
+  check(
+    'GC26 서비스 전체 숨김 — 숨김 → 그 서비스 항목 0(법정 의무만 남음) · 숨김 목록 GOV01 · 숨긴 것 보기엔 service_hidden · 숨긴 동안 새 공고 추천 안 만듦 · 법정 의무 · 전문가 전용 · 모르는 번호 400 · 30일 보류 → 0 · 되살리기 → 다시 6건',
+    spHide.code === 200 && (lsHide.body.data.items ?? []).length === 1 && lsHide.body.data.items[0].id === nObl.id && mutedOf(lsHide).some((x) => x.service_id === 'GOV01' && x.state === 'hidden') &&
+      lsHideAll.body.data.items.filter((x) => x.service_hidden).length === 5 && n6.suppressed === 'service_hidden' && n6.id == null &&
+      [spObl, spX, spZ].every((r) => r.code === 400) && spBack.code === 200 && spSnooze.code === 200 && spSnooze.body.data.until === dayOf(30) &&
+      lsSnooze.body.data.items.length === 1 && spBack2.code === 200 && lsBack.body.data.items.length === 6 && mutedOf(lsBack).length === 0,
+    { spHide: spHide.body, n: lsHide.body?.data?.items?.length, n6, spObl: spObl.code, spX: spX.code, spZ: spZ.code, spSnooze: spSnooze.body, nBack: lsBack.body?.data?.items?.length },
+  )
+
+  // ---------- GC27 금액(검증된 공고만 회사당 금액 · 사업 전체 예산 0) ----------
+  const amtOf = (r, id) => r.body?.data?.items?.find((x) => x.id === id)?.amount
+  const a0 = amtOf(await rep('GET', 'items'), n1.id)
+  const badAmt = await rpc(OWNER, 'growth_notice_set_amount', { p_notice_id: nidOf('PBLN_100001'), p_amount: { per_company_max: 50000000, verified: true } })
+  const setAmt = await rpc(OWNER, 'growth_notice_set_amount', {
+    p_notice_id: nidOf('PBLN_100001'),
+    p_amount: { per_company_max: 50000000, range_min: 10000000, range_max: 50000000, program_budget_total: 3000000000, support_ratio: 70, self_pay_ratio: 30, support_method: 'grant', source: '공고문 3쪽 지원 내용', verified: true },
+  })
+  await rpc(OWNER, 'growth_notice_set_amount', { p_notice_id: nidOf('PBLN_100002'), p_amount: { program_budget_total: 5000000000, source: '보도자료', verified: false } })
+  const lsAmt = await rep('GET', 'items')
+  const a1 = amtOf(lsAmt, n1.id)
+  const a2 = amtOf(lsAmt, n2.id)
+  const featured = lsAmt.body.data.items.filter((x) => x.featured).map((x) => x.id)
+  check(
+    'GC27 금액 — 검증 전 확인 필요 · 출처 없는 검증 400 · 검증 → 회사당 최대 5천만 · 범위 · 비율 · 방식 · 사업 전체 예산(30억 · 50억) 응답에 0 · 예산만 적힌 공고는 확인 필요 · 첫 화면 추천은 고객용 적합도 높음 + 자격 확인한 것만',
+    a0?.verified === false && a0?.label === '확인 필요' && badAmt.status >= 400 && setAmt.status === 200 &&
+      a1?.verified === true && a1.per_company_max === 50000000 && a1.range_min === 10000000 && a1.support_ratio === 70 && a1.method === 'grant' && a1.label === '회사당 최대' &&
+      !('program_budget_total' in (a1 ?? {})) && !/3000000000|5000000000|program_budget|amount_source|공고문 3쪽/.test(JSON.stringify(lsAmt.body)) &&
+      a2?.verified === false && a2?.label === '확인 필요' && JSON.stringify(featured) === JSON.stringify([n1.id]),
+    { a0, badAmt: badAmt.status, a1, a2, featured },
+  )
+
+  // ---------- GC28 키 바꾸기(대표만 · 예전 키 60분 틈) ----------
+  const rot = await rep('POST', 'rotate-key', {})
+  const kC2 = rot.body?.data?.api_key
+  const graceMin = Number(sql(`select round(extract(epoch from expires_at - now()) / 60) from public.growth_install_secrets where secret_hash = public.growth_hash('${kC}')`))
+  const oldOk = await asUser(kC, REP_C)('GET', 'items')
+  const newOk = await asUser(kC2, REP_C)('GET', 'items')
+  const helloNew = await asUser(kC2, REP_C)('GET', 'hello')
+  sql(`update public.growth_install_secrets set expires_at = now() - interval '1 second' where secret_hash = public.growth_hash('${kC}')`) // 60분이 지난 것처럼
+  const oldGone = await asUser(kC, REP_C)('GET', 'items')
+  const newStill = await asUser(kC2, REP_C)('GET', 'items')
+  check(
+    'GC28 키 바꾸기 — 새 키(gxk_ · 한 번만) · 예전 키는 60분 틈(59~60분) 동안 200 · 틈 지나면 404 · 새 키는 그대로 200 · hello 에 새 키 끝나는 날(1년) · 바꾼 기록',
+    /^gxk_[0-9a-f]{64}$/.test(kC2 ?? '') && kC2 !== kC && graceMin >= 59 && graceMin <= 60 && oldOk.code === 200 && newOk.code === 200 && oldGone.code === 404 && newStill.code === 200 &&
+      Number(sql(`select round(extract(epoch from '${helloNew.body?.data?.key_expires_at}'::timestamptz - now()) / 86400)`)) >= 364 &&
+      sql(`select count(*) from public.growth_audit where target_id = '${iC}' and action = 'key_rotate'`) === '1',
+    { rot: rot.code, graceMin, oldOk: oldOk.code, newOk: newOk.code, oldGone: oldGone.code, hello: helloNew.body },
+  )
+  kC = kC2
+  rep = asUser(kC, REP_C)
+
+  // ---------- GC29 동시성(교착 0) ----------
+  const iX = await inst('gc-b', 'conc-ax', 'LIVE', ['growth_items'])
+  const REP_X = 'rep-conc-0001'
+  const exX = await ex(await link(iX), ['growth_items'], REP_X)
+  const kX = exX.body?.data?.api_key
+  const deadlocks = () => Number(sql(`select deadlocks from pg_stat_database where datname = current_database()`))
+  const dl0 = deadlocks()
+  const tasks = []
+  for (let i = 0; i < 30; i += 1) {
+    const k = i % 6
+    if (k === 0) tasks.push(rpc(OWNER, 'growth_install_issue_link', { p_installation_id: iX, p_minutes: 30 }).then((r) => (r.body?.link_token ? ex(r.body.link_token, ['growth_items'], REP_X) : r)))
+    else if (k === 1) tasks.push(rpc(OWNER, 'growth_install_set_status', { p_installation_id: iX, p_status: 'paused' }))
+    else if (k === 2) tasks.push(rpc(OWNER, 'growth_install_set_status', { p_installation_id: iX, p_status: 'active' }))
+    else if (k === 3) tasks.push(api('POST', 'rotate-key', kX, {}, '', REP_X))
+    else if (k === 4) tasks.push(api('GET', 'items', kX, undefined, '', REP_X))
+    else tasks.push(api('POST', 'user', kX, { action: 'invite', targetUserRef: `mgr-conc-${String(i).padStart(4, '0')}` }, '', REP_X))
+  }
+  const outs = await Promise.all(tasks.map((p) => p.catch((e) => ({ thrown: String(e) }))))
+  await rpc(OWNER, 'growth_install_set_status', { p_installation_id: iX, p_status: 'active' })
+  const dl1 = deadlocks()
+  const bad = outs.filter((o) => o.thrown || (o.code ?? o.status) >= 500 || o.body?.code === '40P01' || o.body?.error?.code === 'unavailable')
+  const liveKeys = Number(sql(`select count(*) from public.growth_install_secrets where installation_id = '${iX}' and kind = 'api' and revoked_at is null and expires_at > now()`))
+  const reps = sql(`select count(*) from public.growth_install_users where installation_id = '${iX}' and role = 'representative' and status = 'active'`)
+  check(
+    `GC29 동시성 — 연결 토큰 · 교환 · 멈춤/켬 · 키 바꾸기 · 목록 · 초대 30번 한꺼번에 → 교착 ${dl1 - dl0} · 500대/끊김 ${bad.length} · 살아 있는 키 ${liveKeys}(2 이하) · 대표 한 명`,
+    dl1 === dl0 && bad.length === 0 && liveKeys >= 1 && liveKeys <= 2 && reps === '1',
+    { bad: bad.slice(0, 3), codes: outs.map((o) => o.code ?? o.status) },
+  )
+
+  // ---------- GC30 닫힌 · 정정된 공고 ----------
+  const cc = await rep('POST', 'consult', { topics: ['grant'], message: '이 공고 같이 봐 주세요', idempotencyKey: 'cheong-consult-0001', itemId: n4.id })
+  await rpc(OWNER, 'growth_notice_set_status', { p_notice_id: nidOf('PBLN_100003'), p_status: 'cancelled', p_note: '기관 공지로 취소' })
+  await rpc(OWNER, 'growth_notice_set_status', { p_notice_id: nidOf('PBLN_100004'), p_status: 'cancelled', p_note: '기관 공지로 취소' })
+  await rpc(OWNER, 'growth_notice_set_status', { p_notice_id: nidOf('PBLN_100005'), p_status: 'corrected', p_note: '마감 연장' })
+  const lsClosed = await rep('GET', 'items')
+  const idsClosed = lsClosed.body.data.items.map((x) => x.id)
+  const rr = await rpc(OWNER, 'growth_items_rereview', { p_workspace_id: OWNER_WS })
+  const rrOf = (id) => (Array.isArray(rr.body) ? rr.body.find((x) => x.id === id)?.reasons : null) ?? []
+  const sw = await rpc(OWNER, 'growth_items_sweep', { p_workspace_id: OWNER_WS })
+  const st = (id) => sql(`select state from public.growth_items where id = '${id}'`)
+  const reAp = await rpc(OWNER, 'growth_item_review', { p_item_id: n5.id, p_decision: 'approve', p_reason: '정정 내용 확인했어요' })
+  const lsAfter = await rep('GET', 'items')
+  const sup = await put({ service_id: 'GOV01', scope_key: 'notice:PBLN_100003', notice_id: nidOf('PBLN_100003'), title: '닫힌 공고 새 추천' }, 'gc-a')
+  check(
+    'GC30 닫힌 · 정정 공고 — 취소된 공고의 손대지 않은 추천은 내려가고 정리하면 끝남(expired) · 상담 요청한 것은 남음 · 정정 공고는 다시 볼 목록(notice_changed) → 다시 승인하면 보임 · 닫힌 공고로 새 추천 안 만듦',
+    cc.code === 201 && !idsClosed.includes(n3.id) && idsClosed.includes(n4.id) && !idsClosed.includes(n5.id) &&
+      rrOf(n3.id).includes('notice_cancelled') && rrOf(n5.id).includes('notice_changed') &&
+      Number(sw.body?.expired) >= 1 && st(n3.id) === 'expired' && st(n4.id) === 'consult_requested' &&
+      reAp.body?.visible === true && lsAfter.body.data.items.some((x) => x.id === n5.id) && sup.suppressed === 'notice_closed',
+    { cc: cc.code, idsClosed: idsClosed.length, rr3: rrOf(n3.id), rr5: rrOf(n5.id), sw: sw.body, n3: st(n3.id), n4: st(n4.id), reAp: reAp.body, sup },
+  )
+
+  // ---------- GC31 홈페이지(My MIRAE) 계정 길 — AX 와 같은 항목 · 같은 회사 상태 · 계정마다 열람 ----------
+  const PORTAL_C = { id: '0e000000-0000-4000-8000-0000000000c1', email: 'cheong-ceo@portal.kr' }
+  const PORTAL_B = { id: '0e000000-0000-4000-8000-0000000000c2', email: 'bada-ceo@portal.kr' }
+  sql(`insert into auth.users (id, email) values ('${PORTAL_C.id}', '${PORTAL_C.email}'), ('${PORTAL_B.id}', '${PORTAL_B.email}') on conflict do nothing;
+       insert into public.profiles (id, email) values ('${PORTAL_C.id}', '${PORTAL_C.email}'), ('${PORTAL_B.id}', '${PORTAL_B.email}') on conflict (id) do nothing;`)
+  const lnkC = sql(`insert into public.portal_client_links (workspace_id, operations_client_id, profile_id) values ('${OWNER_WS}', 'gc-c', '${PORTAL_C.id}') returning id`)
+  const lnkB = sql(`insert into public.portal_client_links (workspace_id, operations_client_id, profile_id) values ('${OWNER_WS}', 'gc-b', '${PORTAL_B.id}') returning id`)
+  const portalBodies = []
+  const prpc = async (u, fn, body) => {
+    const r = await rpc(u, fn, body)
+    portalBodies.push(JSON.stringify(r.body))
+    return r
+  }
+  const pt0 = await prpc(PORTAL_C, 'portal_growth_items', { p_link_id: lnkC })
+  const gr = await rpc(OWNER, 'growth_portal_grant', { p_link_id: lnkC, p_role: 'representative', p_on: true })
+  const pt1 = await prpc(PORTAL_C, 'portal_growth_items', { p_link_id: lnkC })
+  const pt1s = await prpc(PORTAL_C, 'portal_growth_item_state', { p_link_id: lnkC, p_item_id: n1.id, p_state: 'interested' })
+  const pBad = await prpc(PORTAL_C, 'portal_growth_consent', { p_link_id: lnkC, p_consent_version: 'gc-2020-01-01' })
+  const pCons = await prpc(PORTAL_C, 'portal_growth_consent', { p_link_id: lnkC, p_consent_version: CV })
+  const pt2 = await prpc(PORTAL_C, 'portal_growth_items', { p_link_id: lnkC })
+  const axNow = await rep('GET', 'items')
+  const ptIds = (pt2.body?.items ?? []).map((x) => x.id).sort()
+  const axIdsNow = (axNow.body?.data?.items ?? []).map((x) => x.id).sort()
+  check(
+    'GC31 홈페이지 계정 — 담당자가 열기 전 403 · 연 뒤 동의 전 항목 0 + 동의 필요 · 동의 전 상태 바꾸기 403 · 다른 판 400 · 동의 → AX 와 같은 항목',
+    pt0.status === 403 && gr.status === 200 && pt1.body?.consent_required === true && pt1.body.items.length === 0 && pt1s.status === 403 && pBad.status === 400 &&
+      pCons.status === 200 && pt2.body?.consent_required === false && ptIds.length > 0 && JSON.stringify(ptIds) === JSON.stringify(axIdsNow),
+    { pt0: pt0.status, pt1: pt1.body, pt1s: pt1s.status, pBad: pBad.status, pt: ptIds.length, ax: axIdsNow.length },
+  )
+  const pInt = await prpc(PORTAL_C, 'portal_growth_item_state', { p_link_id: lnkC, p_item_id: n1.id, p_state: 'interested' })
+  const axInt = await rep('GET', 'items')
+  const axHide = await rep('POST', 'item-state', { itemId: n2.id, state: 'hidden' })
+  const pt3 = await prpc(PORTAL_C, 'portal_growth_items', { p_link_id: lnkC })
+  const pSeen = await prpc(PORTAL_C, 'portal_growth_seen', { p_link_id: lnkC, p_item_ids: [nObl.id] })
+  const pt4 = await prpc(PORTAL_C, 'portal_growth_items', { p_link_id: lnkC })
+  const axSeen = await rep('GET', 'items')
+  const pCross = await prpc(PORTAL_B, 'portal_growth_items', { p_link_id: lnkC })
+  const pOwnB = await prpc(PORTAL_B, 'portal_growth_items', { p_link_id: lnkB })
+  const pCrossState = await prpc(PORTAL_C, 'portal_growth_item_state', { p_link_id: lnkC, p_item_id: ib.id, p_state: 'hidden' })
+  const pCon = await prpc(PORTAL_C, 'portal_growth_consult', { p_link_id: lnkC, p_topics: ['funding'], p_message: '홈페이지에서 문의해요', p_idempotency_key: 'portal-cheong-0001' })
+  const pCon2 = await prpc(PORTAL_C, 'portal_growth_consult', { p_link_id: lnkC, p_topics: ['funding'], p_message: '다시', p_idempotency_key: 'portal-cheong-0001' })
+  const axCons = await rep('GET', 'consults')
+  const pCons2 = await prpc(PORTAL_C, 'portal_growth_consults', { p_link_id: lnkC })
+  await rpc(OWNER, 'growth_portal_grant', { p_link_id: lnkC, p_role: 'representative', p_on: false })
+  const pOff = await prpc(PORTAL_C, 'portal_growth_items', { p_link_id: lnkC })
+  const stateOf = (items, id) => items?.find((x) => x.id === id)
+  check(
+    'GC31b 같은 회사 상태 · 계정마다 열람 — 홈페이지 [관심] → AX 에서도 관심 · AX 숨김 → 홈페이지에서도 빠짐 · 홈페이지에서 본 것은 홈페이지만 seen · 다른 회사 계정 · 남의 항목은 '없음(P0002 — 홈페이지가 이미 읽는 코드)' · 그 회사라도 열어 주지 않은 계정 403 · 상담 한 건(같은 번호 같은 id) → AX 목록에 홈페이지 채널 · 담당자가 끄면 403',
+    pInt.status === 200 && stateOf(axInt.body?.data?.items, n1.id)?.state === 'interested' && axHide.code === 200 && !(pt3.body?.items ?? []).some((x) => x.id === n2.id) &&
+      pSeen.body?.recorded === 1 && stateOf(pt4.body?.items, nObl.id)?.seen === true && stateOf(axSeen.body?.data?.items, nObl.id)?.seen === false &&
+      pCross.body?.code === 'P0002' && pOwnB.status === 403 && pCrossState.body?.code === 'P0002' &&
+      pCon.status === 200 && pCon.body?.created === true && pCon2.body?.id === pCon.body?.id && pCon2.body?.created === false &&
+      (axCons.body?.data?.consultations ?? []).some((x) => x.id === pCon.body?.id && x.channel === 'homepage' && x.mine === false) &&
+      (pCons2.body?.consultations ?? []).some((x) => x.id === pCon.body?.id && x.mine === true) && pOff.status === 403,
+    { pInt: pInt.status, ax: stateOf(axInt.body?.data?.items, n1.id)?.state, pSeen: pSeen.body, pCross: pCross.status, pOwnB: pOwnB.status, pCrossState: pCrossState.status, pCon: pCon.body, pCon2: pCon2.body, pOff: pOff.status, hid: (pt3.body?.items ?? []).some((x) => x.id === n2.id), ptSeen: stateOf(pt4.body?.items, nObl.id)?.seen, axSeenO: stateOf(axSeen.body?.data?.items, nObl.id)?.seen, axCons: axCons.body, pCons2: pCons2.body },
+  )
+
+  // ---------- GC14b 2단계 응답 전부 — 내부 칸 0 ----------
+  const p2Bodies = [...allBodies.slice(phase2Start), ...portalBodies]
+  const leak2 = p2Bodies.filter((b) => /workspace_id|operations_client_id|internal_note|secret_hash|"fit"|"eligibility"|review_status|rule_version|source_ids|program_budget|amount_source|내부:|청솔 대표 개인|0e0000aa/.test(b))
+  check(`GC14b 2단계 응답 ${p2Bodies.length}개(AX · 홈페이지) — 작업공간 · 업체 id · 내부 메모 · 내부 적합도 · 자격 판정 원값 · 승인 상태 · 규칙 판 · 출처 · 사업 전체 예산 0`, leak2.length === 0, leak2.slice(0, 2))
 } catch (e) {
   check('예외 없이 끝남', false, String(e?.stack ?? e))
 } finally {
