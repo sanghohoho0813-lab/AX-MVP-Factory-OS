@@ -90,8 +90,10 @@ export default async function handler(req, res, deps = {}) {
 
   const pc = pageConfig(env)
   const rpc = (name, args) => callRpc(name, { p_secret: secret, ...args }, { fetch: d.fetch, env, timeoutMs: 15_000 })
+  // 서버 함수 한도(60초) 안에서 끝내기 — 기업마당 한 쪽 받기는 시작부터 50초가 넘으면 더 하지 않는다
+  const deadline = d.now() + 50_000
   const fetchPage = (pageIndex) =>
-    fetchBizinfoPage({ fetch: d.fetch, sleep: d.sleep, key, pageSize: pc.size, pageIndex, paged: pc.paged })
+    fetchBizinfoPage({ fetch: d.fetch, sleep: d.sleep, key, pageSize: pc.size, pageIndex, paged: pc.paged, deadline, now: d.now })
   const out = await runCollect({ rpc, fetchPage, trigger, idempotencyKey: idem, pageSize: pc.size, maxPages: pc.maxPages, now: d.now })
 
   if (out.state === 'disabled') return send(res, 503, { error: 'off', missing: { enabled: true } })

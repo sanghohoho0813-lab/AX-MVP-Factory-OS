@@ -27,7 +27,7 @@ select n, item, val, verdict from (
   select 5, '허락 문(0026) · 작업공간 고정(0023) · 같은 작업공간 지킴',
          (select count(*)::text from pg_policies where policyname = 'zz View consent gate' and tablename like 'growth_%') || ' · ' ||
          (select count(*)::text from pg_trigger g join pg_class c on c.oid = g.tgrelid where c.relname like 'growth_%' and g.tgname in ('zz_workspace_id_lock', 'zz_growth_same_ws')),
-         case when (select count(*) from pg_policies where policyname = 'zz View consent gate' and tablename like 'growth_%') = 5
+         case when (select count(*) from pg_policies where policyname = 'zz View consent gate' and tablename like 'growth_%') = 6
                and (select count(*) from pg_trigger g join pg_class c on c.oid = g.tgrelid where c.relname like 'growth_%' and g.tgname in ('zz_workspace_id_lock', 'zz_growth_same_ws')) = 8 then '좋음' else '확인' end
   union all
   select 6, '성장관리 권한자 수(안내)', (select count(*)::text from public.user_capabilities where capability = 'can_manage_growth_network'), '안내'

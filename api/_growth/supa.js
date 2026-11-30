@@ -34,7 +34,7 @@ export function rpcErrorKind(status, body) {
   if (code === '42501' && /^permission denied for (function|table|schema)/i.test(msg)) return 'not_installed'
   if (code === '42501' || status === 401 || status === 403) return 'not_allowed'
   if (status === 404) return 'not_installed'
-  if (code === '22023' || code === '23514' || code === '22P02') return 'bad_input'
+  if (code === '22023' || code === '23514' || code === '22P02' || code === '22P05' || code === '22021') return 'bad_input'
   if (code === '40001') return 'conflict'
   return 'db_error'
 }

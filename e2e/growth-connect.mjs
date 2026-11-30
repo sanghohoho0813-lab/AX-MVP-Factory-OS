@@ -284,10 +284,12 @@ try {
   const lA2 = await api('GET', 'consults', kA)
   const lB2 = await api('GET', 'consults', kB)
   check(
-    'GC10 상담 — A 201 → 같은 번호 200 같은 id · B 가 A 번호 404 · 대표 받은함(REST)에 한 줄(A · 주제 정리) · 목록은 자기 것만',
-    cA.code === 201 && cA2.code === 200 && cA2.body.data.id === cA.body.data.id && cBx.code === 404 &&
-      Array.isArray(ev) && ev.length === 1 && ev[0].operations_client_id === 'gc-a' && JSON.stringify(ev[0].customer_safe_payload.topics) === '["funding","grant"]' &&
-      lA2.body.data.consultations.length === 1 && lB2.body.data.consultations.length === 0 && sql(`select state from public.growth_items where id = '${ia.id}'`) === 'consult_requested',
+    'GC10 상담 — A 201 → 같은 번호 200 같은 id · B 가 같은 번호를 써도 B 의 새 상담(201 · 다른 id · 서로 안 막음) · 대표 받은함(REST) 회사마다 한 줄 · 목록은 자기 것만',
+    cA.code === 201 && cA2.code === 200 && cA2.body.data.id === cA.body.data.id && cBx.code === 201 && cBx.body.data.id !== cA.body.data.id &&
+      Array.isArray(ev) && ev.length === 2 && ev.filter((e) => e.operations_client_id === 'gc-a').length === 1 &&
+      JSON.stringify(ev.find((e) => e.operations_client_id === 'gc-a').customer_safe_payload.topics) === '["funding","grant"]' &&
+      lA2.body.data.consultations.length === 1 && lB2.body.data.consultations.length === 1 && lB2.body.data.consultations[0].id === cBx.body.data.id &&
+      sql(`select state from public.growth_items where id = '${ia.id}'`) === 'consult_requested',
     { cA: cA.body, cBx: cBx.body, ev },
   )
 
@@ -306,6 +308,12 @@ try {
   const oldB = await api('GET', 'items', kB)
   const newB = await api('GET', 'items', eB2.body.data.api_key)
   const newBc = await api('GET', 'consults', eB2.body.data.api_key)
+  // 독립 검토 P1 — 멈추기 전에 보낸 연결 토큰으로 상대가 다시 켜지 못함
+  const iP = await inst('gc-b', 'pause-ax', 'LIVE', ['growth_items'])
+  const lP = await link(iP)
+  await rpc(OWNER, 'growth_install_set_status', { p_installation_id: iP, p_status: 'paused' })
+  const exP = await ex(lP, ['growth_items'])
+  check('GC12b 멈춘 설치 — 멈추기 전에 보낸 토큰으로 연결 404 · 설치는 그대로 멈춤 · 설치 키 0', exP.code === 404 && sql(`select status from public.growth_installations where id = '${iP}'`) === 'paused' && sql(`select count(*) from public.growth_install_secrets where installation_id = '${iP}' and kind = 'api'`) === '0', exP.body)
   await rpc(OWNER, 'growth_install_set_status', { p_installation_id: iA, p_status: 'revoked', p_reason: '고객 요청' })
   const vA = await api('GET', 'hello', kA)
   const reA = await rpc(OWNER, 'growth_install_set_status', { p_installation_id: iA, p_status: 'active' })
@@ -344,7 +352,7 @@ try {
   check(
     'GC15 되돌리기 → 연결 503 not_installed(동의 범위 오류와 다름) · 수집 not_installed → 0037 다시 → 같은 키 200 · 항목 · 공고 · 상담 기록 그대로',
     rb.code === 503 && rb.body.error.code === 'not_installed' && rbc.code === 503 && rbc.body.error === 'not_installed' && back.code === 200 &&
-      sql('select count(*) from public.grant_notices') === '53' && sql('select count(*) from public.growth_consultations') === '1',
+      sql('select count(*) from public.grant_notices') === '53' && sql('select count(*) from public.growth_consultations') === '2',
     { rb: rb.body, rbc: rbc.body, back: back.code },
   )
 
@@ -505,7 +513,7 @@ try {
     await o.page.waitForTimeout(800)
     check(
       'GC19 상담 단계 · 공개 한 줄 · 내부 메모 저장(서버) · 단계 기록 한 줄',
-      sql(`select status || '|' || public_note || '|' || internal_note from public.growth_consultations limit 1`) === 'docs_requested|부가세 과세표준증명을 올려 주세요|내부: 기보 먼저' &&
+      sql(`select string_agg(status || '|' || public_note || '|' || internal_note, ',') from public.growth_consultations where status = 'docs_requested'`) === 'docs_requested|부가세 과세표준증명을 올려 주세요|내부: 기보 먼저' &&
         sql(`select count(*) from public.growth_consultation_events where to_status = 'docs_requested'`) === '1',
     )
 

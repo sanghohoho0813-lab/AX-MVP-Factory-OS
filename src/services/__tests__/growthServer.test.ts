@@ -7,7 +7,7 @@
  */
 import collect, { MANUAL_COOLDOWN_MS } from '../../../api/growth-collect.js'
 import connect, { __resetConnectState, API_VERSION } from '../../../api/growth-connect.js'
-import { periodDates, slimNotice } from '../../../api/_growth/bizinfo.js'
+import { clip, periodDates, slimNotice, strip } from '../../../api/_growth/bizinfo.js'
 import { kstStamp } from '../../../api/_growth/collect.js'
 
 let passed = 0
@@ -86,7 +86,9 @@ function fake(o: { pages?: Array<unknown[] | number | 'text'>; begin?: any; begi
     }
     if (fn === 'growth_collect_ingest') {
       if (o.ingestErr) return json({ code: 'XX000', message: 'internal detail leak?' }, 500)
-      return json({ inserted: body.p_items.length, changed: 0, unchanged: 0, skipped: 0 })
+      if (body.p_items.some((x: { pblancId?: string }) => x.pblancId === 'PBLN_BAD')) return json({ code: '22P02', message: 'invalid input syntax' }, 400)
+      const ok = body.p_items.filter((x: { pblancId?: string; pblancNm?: string }) => x.pblancId && x.pblancNm).length
+      return json({ inserted: ok, changed: 0, unchanged: 0, skipped: body.p_items.length - ok })
     }
     if (fn === 'growth_collect_finish') return json({ run_id: body.p_run_id, status: body.p_status, missing_marked: body.p_complete ? 2 : 0 })
     return json({ code: 'PGRST202' }, 404)
@@ -109,6 +111,8 @@ check('PER2 2026.12.01 ~ 2026-12-31 → 시작 · 끝', periodDates('2026.12.01 
 check('PER3 예산 소진시까지 · 상시 → 둘 다 빈칸(짐작 0)', periodDates('예산 소진시까지').applyEnd === '' && periodDates('상시 접수').applyStart === '')
 check('PER4 날짜 하나 · 셋 · 거꾸로 · 없는 날 → 빈칸', periodDates('~ 2026.12.31').applyEnd === '' && periodDates('20261201 20261202 20261203').applyEnd === '' && periodDates('20261231 ~ 20261201').applyEnd === '' && periodDates('20260230 ~ 20260301').applyEnd === '')
 const sn = slimNotice({ pblancId: ' PBLN_1 ', pblancNm: '<script>x</script>공고 &amp; 지원', pblancUrl: 'javascript:alert(1)', bsnsSumryCn: 'a'.repeat(900) })
+check('PER6 제어 문자(\\u0000) · 짝 없는 서로게이트 지움 · 이모지는 그대로', strip('공고\u0000이름\uD83D끝') === '공고이름끝' && strip('행사 \uD83D\uDE80 시작') === '행사 \uD83D\uDE80 시작')
+check('PER7 자르기는 글자(코드 포인트) 단위 — 이모지를 반쪽으로 안 자름', clip('가\uD83D\uDE80나', 2) === '가\uD83D\uDE80' && Array.from(clip('😀'.repeat(250), 200)).length === 200)
 check('PER5 다듬기 — 꺾쇠 · 엔티티 정리 · 요약 400자 · 주소는 DB 가 http(s) 만 받음(여기선 글 그대로)', sn.pblancNm === 'x 공고 & 지원' && sn.bsnsSumryCn.length === 400 && sn.pblancId === 'PBLN_1', sn)
 
 /* ---------------- COL ---------------- */
@@ -254,6 +258,31 @@ check('PER5 다듬기 — 꺾쇠 · 엔티티 정리 · 요약 400자 · 주소�
   const f = fake({ pages: [[notice(1)]], ingestErr: true })
   const r = await run(mkReq('GET', '/api/growth-collect', { authorization: `Bearer ${CRON}` }), f)
   check('COL31 넣기 실패(DB) → 오류로 끝 · DB 원문 글 0', r.body.status === 'error' && String(r.body.error_code).startsWith('db_') && !JSON.stringify(r.body).includes('internal detail'), r.body)
+}
+
+{
+  const items = Array.from({ length: 9 }, (_, i) => notice(i))
+  items.splice(4, 0, { pblancId: 'PBLN_BAD', pblancNm: '깨진 공고' } as any)
+  const f = fake({ pages: [items] })
+  const r = await run(mkReq('GET', '/api/growth-collect', { authorization: `Bearer ${CRON}` }), f)
+  const fin = rpcCalls(f, 'growth_collect_finish')[0]
+  check(
+    'COL32 깨진 공고 한 건 → 반씩 나눠 다시 넣어 나머지 9건은 저장 · 그 한 건만 건너뜀 · 일부(partial) · 안 보임 표시 0',
+    r.body.inserted === 9 && r.body.bad_items === 1 && r.body.status === 'partial' && r.body.error_code === 'bad_items' && fin.body.p_complete === false && /건너뛴 공고 1건/.test(fin.body.p_error_detail ?? ''),
+    r.body,
+  )
+}
+{
+  const f = fake({ pages: [[{ pblancNm: '번호 없음' }, { pblancId: 'X1' }] as any] })
+  const r = await run(mkReq('GET', '/api/growth-collect', { authorization: `Bearer ${CRON}` }), f)
+  check('COL33 번호 · 제목 없는 줄만 옴 → 저장 0 → 비어 있음(no_valid_items) · 다 받음 아님(안 보임 표시 0)', r.body.status === 'empty' && r.body.error_code === 'no_valid_items' && rpcCalls(f, 'growth_collect_finish')[0].body.p_complete === false, r.body)
+}
+{
+  const f = fake({ pages: [500, 500, 500] })
+  let t = T0
+  const res = mkRes()
+  await collect(mkReq('GET', '/api/growth-collect', { authorization: `Bearer ${CRON}` }), res, { env: ENV, fetch: f.fetch, now: () => (t += 20_000), sleep: noSleep })
+  check('COL34 시간이 모자라면 다시 시도를 멈춤(서버 함수 60초 안) · 기업마당 3번 미만', bizCalls(f).length < 3 && res.body.status === 'error', { calls: bizCalls(f).length, body: res.body })
 }
 
 /* ---------------- CON ---------------- */

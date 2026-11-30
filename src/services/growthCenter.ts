@@ -189,20 +189,32 @@ function itemFromRow(r: Record<string, unknown>): GrowthItemRow {
   }
 }
 
-/** 담당자 확인을 기다리는 후보(자동 공개 규칙이 아닌 것) — 숨김 · 끝난 것 · 서비스 전체 숨김 줄 뺌 */
+/** 오늘(KST) 'YYYY-MM-DD' */
+const kstToday = () => new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10)
+
+/**
+ * 담당자 확인을 기다리는 후보 — 아직 고객에게 안 보이는 것 전부.
+ * 독립 검토 P2-6: 자동 공개(PUBLIC_AUTO) 후보도 그 규칙이 아직 켜지지 않았으면 고객에게도 안 보이고 승인 대기에도 없었다 → 여기에 넣는다.
+ * 숨김 · 끝난 것 · 서비스 전체 숨김 줄은 뺀다.
+ */
 export async function listPendingItems(ws: string): Promise<GrowthItemRow[]> {
-  const { data, error } = await getSupabaseClient()
-    .from('growth_items')
-    .select(ITEM_COLS)
-    .eq('workspace_id', ws)
-    .eq('review_status', 'candidate')
-    .neq('publication', 'PUBLIC_AUTO')
-    .neq('scope_key', '*')
-    .not('state', 'in', '(hidden,expired,done,not_applicable)')
-    .order('created_at', { ascending: false })
-    .limit(200)
-  if (error) throw error
-  return (data ?? []).map((r) => itemFromRow(r as Record<string, unknown>))
+  const sb = getSupabaseClient()
+  const [items, live] = await Promise.all([
+    sb
+      .from('growth_items')
+      .select(ITEM_COLS)
+      .eq('workspace_id', ws)
+      .eq('review_status', 'candidate')
+      .neq('scope_key', '*')
+      .not('state', 'in', '(hidden,expired,done,not_applicable)')
+      .order('created_at', { ascending: false })
+      .limit(200),
+    sb.from('growth_rule_status').select('service_id').eq('status', 'ACTIVE').eq('publication', 'PUBLIC_AUTO').gte('review_due', kstToday()),
+  ])
+  if (items.error) throw items.error
+  // 규칙 표를 못 읽으면 자동 공개 후보도 대기에 둔다(안전 쪽 — 승인하면 그만)
+  const liveSet = new Set((live.error ? [] : (live.data ?? [])).map((r) => str((r as Record<string, unknown>).service_id)))
+  return (items.data ?? []).map((r) => itemFromRow(r as Record<string, unknown>)).filter((it) => !(it.publication === 'PUBLIC_AUTO' && liveSet.has(it.serviceId)))
 }
 
 export async function reviewItem(id: string, decision: 'approve' | 'reject', title?: string, reason?: string): Promise<{ visible: boolean }> {
@@ -211,7 +223,7 @@ export async function reviewItem(id: string, decision: 'approve' | 'reject', tit
 }
 
 export const PUBLICATION_LABEL: Record<GrowthItemRow['publication'], string> = {
-  PUBLIC_AUTO: '자동 공개',
+  PUBLIC_AUTO: '자동 공개 규칙 꺼짐',
   REVIEW_REQUIRED: '담당자 확인 뒤',
   EXPERT_ONLY: '전문가만',
 }

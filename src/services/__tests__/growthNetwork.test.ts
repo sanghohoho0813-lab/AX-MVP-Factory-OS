@@ -7,6 +7,7 @@
  *  REV (Q38): 전년 동기간 10% · 20% · 0 · 결측 · 기간 불일치 · 가결산/확정 혼용
  *  ST (Q29 · Q40): 상태 전이 · 멱등 · 영구 숨김은 고객만 · 수동 발송 막힘 · 같은 열쇠 새 알림 0 · 서비스 전체 숨김 · 규칙 판 바뀌어도 그대로 · 30일 미확인
  */
+import { readFileSync } from 'node:fs'
 import { CATEGORY_ORDER, CONSULT_TOPICS, GROWTH_SERVICES, PRIORITY_IDS, serviceById } from '../growth/catalog'
 import { GROWTH_RULES, liveGate, registryProblems } from '../growth/rules'
 import { OFFICIAL_SOURCES } from '../growth/sources'
@@ -34,6 +35,14 @@ check('CAT-02 15분류 × 8개', CATEGORY_ORDER.length === 15 && CATEGORY_ORDER.
 check('CAT-03 우선 규칙 40개 · 모두 카탈로그에 · 규칙 줄 40', PRIORITY_IDS.length === 40 && new Set(PRIORITY_IDS).size === 40 && PRIORITY_IDS.every((id) => serviceById(id)?.priority) && GROWTH_RULES.length === 40)
 check('CAT-04 레지스트리 문제 0(출처 번호 · 우선 규칙 · 겹침)', registryProblems().length === 0, registryProblems())
 check('CAT-05 코드에 ACTIVE 0 — 켜는 것은 DB 검증 기록으로만', GROWTH_SERVICES.every((s) => s.verification !== 'ACTIVE'))
+{
+  // 독립 검토 P2-4: DB(0037 growth_expert_only)의 전문가 전용 목록 = 카탈로그 EXPERT_ONLY — 하나가 바뀌면 다른 쪽도
+  const sql = readFileSync('supabase/migrations/20261130000037_growth_core.sql', 'utf8')
+  const m = /growth_expert_only\(p_service_id text\)[\s\S]*?in \(([^)]*)\)/.exec(sql)
+  const inSql = (m?.[1] ?? '').match(/'([A-Z]+\d{2})'/g)?.map((x) => x.replace(/'/g, '')).sort() ?? []
+  const inCode = GROWTH_SERVICES.filter((s) => s.publication === 'EXPERT_ONLY').map((s) => s.id).sort()
+  check('CAT-05b DB 전문가 전용 목록 = 카탈로그 EXPERT_ONLY(켜기 · 승인 · 자동 공개 막힘이 같은 목록)', inSql.length > 0 && JSON.stringify(inSql) === JSON.stringify(inCode), { inSql, inCode })
+}
 check('CAT-06 우선 규칙은 REVIEW_REQUIRED · 나머지는 DRAFT · 전문가 전용은 EXPERT_ONLY', GROWTH_SERVICES.every((s) => (s.publication === 'EXPERT_ONLY' ? s.verification === 'EXPERT_ONLY' : s.priority ? s.verification === 'REVIEW_REQUIRED' : s.verification === 'DRAFT')))
 check('CAT-07 보험은 하나(RISK08) · 전문가 전용', GROWTH_SERVICES.filter((s) => s.insurance).map((s) => s.id).join() === 'RISK08' && serviceById('RISK08')?.publication === 'EXPERT_ONLY')
 check('CAT-08 가업승계 · 주식소각 · M&A 는 전문가 전용', ['VALUE06', 'VALUE07', 'VALUE08'].every((id) => serviceById(id)?.publication === 'EXPERT_ONLY'))

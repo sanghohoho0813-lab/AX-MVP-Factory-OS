@@ -6,6 +6,6 @@ export default defineConfig({
     lib: { entry: './src/services/__tests__/growthNetwork.test.ts', formats: ['es'], fileName: () => 'growthnet.mjs' },
     minify: false,
     target: 'node20',
-    rollupOptions: { external: ['@supabase/supabase-js', 'pdfjs-dist', 'tesseract.js'] },
+    rollupOptions: { external: ['@supabase/supabase-js', 'pdfjs-dist', 'tesseract.js', 'node:fs', 'node:path'] },
   },
 })

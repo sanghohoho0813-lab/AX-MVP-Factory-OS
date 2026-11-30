@@ -6,6 +6,6 @@ export default defineConfig({
     lib: { entry: './src/services/__tests__/growthServer.test.ts', formats: ['es'], fileName: () => 'growthserver.mjs' },
     minify: false,
     target: 'node20',
-    rollupOptions: { external: ['@supabase/supabase-js', 'pdfjs-dist', 'tesseract.js'] },
+    rollupOptions: { external: ['@supabase/supabase-js', 'pdfjs-dist', 'tesseract.js', 'node:fs', 'node:path'] },
   },
 })

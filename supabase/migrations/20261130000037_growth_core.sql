@@ -56,7 +56,11 @@ language sql
 stable
 security definer
 set search_path = public
-as $$ select auth.uid() is not null and p_ws is not null and public.growth_admin() and public.can_write_workspace(p_ws) and public.view_consent_ok(p_ws) $$;
+as $$
+  select auth.uid() is not null and p_ws is not null and public.growth_admin() and public.can_write_workspace(p_ws) and public.view_consent_ok(p_ws)
+     -- 독립 검토 P2-5: 허락으로 들여다보는 남의(팀장) 작업공간에는 설치 · 연결 토큰 · 항목을 만들지 않는다 — 자기 작업공간만
+     and exists (select 1 from public.workspaces w where w.id = p_ws and w.owner_id = auth.uid())
+$$;
 revoke all on function public.growth_can_manage(uuid) from public, anon, authenticated;
 
 -- 글 다듬기(0033 portal_growth_text 그대로) · http(s) 주소 검사
@@ -124,6 +128,16 @@ create table if not exists public.growth_rule_status (
 comment on table public.growth_rule_status is
   '성장관리 규칙의 켜짐 상태. 코드(서비스 마스터)가 시작 상태를 정하고, ACTIVE 는 검증한 사람 · 때 · 출처 · 다시 볼 날이 있어야만(검사 제약). 보험(RISK08)은 늘 꺼짐.';
 
+-- 전문가 전용 서비스 — 코드 카탈로그(src/services/growth/catalog.ts)의 EXPERT_ONLY 와 같은 목록(test:growthnet CAT 이 맞춰 본다)
+-- 켤 수 없고 · 승인할 수 없고 · 고객 응답 0. 보험(RISK08)은 표 check 로도 막는다.
+create or replace function public.growth_expert_only(p_service_id text)
+returns boolean
+language sql
+immutable
+set search_path = public
+as $$ select coalesce(p_service_id, '') in ('RISK08', 'SITE07', 'VALUE06', 'VALUE07', 'VALUE08') $$;
+revoke all on function public.growth_expert_only(text) from public, anon, authenticated;
+
 -- 자동 공개해도 되는 규칙인가(서버가 늘 다시 본다 — 화면 판단을 믿지 않는다)
 create or replace function public.growth_rule_live(p_service_id text)
 returns boolean
@@ -132,7 +146,7 @@ stable
 security definer
 set search_path = public
 as $$
-  select p_service_id <> 'RISK08' and exists (
+  select not public.growth_expert_only(p_service_id) and exists (
     select 1 from public.growth_rule_status s
      where s.service_id = p_service_id and s.status = 'ACTIVE' and s.publication = 'PUBLIC_AUTO'
        and s.review_due >= (now() at time zone 'Asia/Seoul')::date)
@@ -150,8 +164,8 @@ set search_path = public
 as $$
 begin
   if not public.growth_admin() then raise exception 'not allowed' using errcode = '42501'; end if;
-  if p_service_id = 'RISK08' and p_status = 'ACTIVE' then
-    raise exception '보험 검토는 켜지 않습니다(고객 화면 노출 금지).' using errcode = '22023';
+  if public.growth_expert_only(p_service_id) and (p_status = 'ACTIVE' or p_publication <> 'EXPERT_ONLY') then
+    raise exception '전문가 전용 서비스는 켜지 않습니다(고객 화면 노출 금지).' using errcode = '22023';
   end if;
   if p_status = 'ACTIVE' and (p_review_due is null or p_review_due < (now() at time zone 'Asia/Seoul')::date or coalesce(cardinality(p_source_ids), 0) = 0) then
     raise exception '켜려면 공식 출처 번호와 다시 볼 날(오늘 이후)이 필요합니다.' using errcode = '22023';
@@ -496,7 +510,7 @@ stable
 security definer
 set search_path = public
 as $$
-  select i.service_id <> 'RISK08'
+  select not public.growth_expert_only(i.service_id)
      and i.review_status <> 'rejected'
      and (i.review_status = 'approved' or (i.publication = 'PUBLIC_AUTO' and public.growth_rule_live(i.service_id)))
 $$;
@@ -576,7 +590,7 @@ as $$
 declare
   v_old public.growth_items;
   v_id  uuid;
-  v_pub text := case when p_service_id = 'RISK08' then 'EXPERT_ONLY' else p_publication end;
+  v_pub text := case when public.growth_expert_only(p_service_id) then 'EXPERT_ONLY' else p_publication end;
   v_title text;
 begin
   if not public.growth_can_manage(p_workspace_id) then raise exception 'not allowed' using errcode = '42501'; end if;
@@ -626,7 +640,7 @@ begin
   if not found then raise exception 'not found' using errcode = 'P0002'; end if;
   if not public.growth_can_manage(v.workspace_id) then raise exception 'not allowed' using errcode = '42501'; end if;
   if p_decision not in ('approve', 'reject') then raise exception '결정이 틀렸습니다.' using errcode = '22023'; end if;
-  if v.service_id = 'RISK08' and p_decision = 'approve' then raise exception '보험 검토는 고객 화면에 올리지 않습니다.' using errcode = '22023'; end if;
+  if public.growth_expert_only(v.service_id) and p_decision = 'approve' then raise exception '전문가 전용은 고객 화면에 올리지 않습니다.' using errcode = '22023'; end if;
   update public.growth_items
      set review_status = case when p_decision = 'approve' then 'approved' else 'rejected' end, reviewed_by = auth.uid(), reviewed_at = now(),
          title = coalesce(nullif(public.portal_growth_text(p_title, 80, false), ''), title),
@@ -801,6 +815,7 @@ begin
   if not found then raise exception 'not found' using errcode = 'P0002'; end if;
   if not public.growth_can_manage(v.workspace_id) then raise exception 'not allowed' using errcode = '42501'; end if;
   if v.status = 'revoked' then raise exception '해제된 연결입니다 — 새로 등록해 주세요.' using errcode = '22023'; end if;
+  if v.status = 'paused' then raise exception '멈춘 연결입니다 — 다시 켠 뒤 만들어 주세요.' using errcode = '22023'; end if;
   if coalesce(p_minutes, 30) not between 5 and 1440 then raise exception '연결 토큰은 5분~24시간입니다.' using errcode = '22023'; end if;
   update public.growth_install_secrets set revoked_at = now() where installation_id = v.id and kind = 'link' and revoked_at is null and used_at is null;
   v_token := public.growth_new_secret('gxl_');
@@ -836,6 +851,9 @@ begin
    where id = v.id;
   if p_status = 'revoked' then
     update public.growth_install_secrets set revoked_at = now() where installation_id = v.id and revoked_at is null;
+  elsif p_status = 'paused' then
+    -- 독립 검토 P1: 멈추면 아직 안 쓴 연결 토큰도 거둔다(받은 쪽이 그 토큰으로 다시 켜지 못하게)
+    update public.growth_install_secrets set revoked_at = now() where installation_id = v.id and kind = 'link' and used_at is null and revoked_at is null;
   end if;
   perform public.growth_log('staff', 'install_' || p_status, 'installation', v.id::text, v.workspace_id, '{}'::jsonb);
   return jsonb_build_object('id', v.id, 'status', p_status);
@@ -862,7 +880,8 @@ begin
     raise exception 'not found' using errcode = 'P0002';
   end if;
   select * into v from public.growth_installations where id = s.installation_id for update;
-  if v.status = 'revoked' then raise exception 'not found' using errcode = 'P0002'; end if;
+  -- 독립 검토 P1: 멈춤 · 해제된 설치는 토큰으로 다시 켜지지 않는다(담당자가 [다시 켜기] 한 뒤 새 토큰으로만)
+  if v.status not in ('pending', 'active') then raise exception 'not found' using errcode = 'P0002'; end if;
   if p_consent_scopes is null or cardinality(p_consent_scopes) = 0 or not (p_consent_scopes <@ v.scopes) then
     raise exception '동의 범위는 설치 범위 안이어야 합니다.' using errcode = '22023';
   end if;
@@ -994,7 +1013,7 @@ create table if not exists public.growth_consultations (
   customer_event_id     uuid references public.customer_events (id) on delete set null,
   created_at            timestamptz not null default now(),
   updated_at            timestamptz not null default now(),
-  unique (workspace_id, idempotency_key)
+  unique (workspace_id, operations_client_id, idempotency_key)
 );
 create index if not exists growth_consultations_client_idx on public.growth_consultations (workspace_id, operations_client_id, created_at desc);
 comment on table public.growth_consultations is
@@ -1025,10 +1044,11 @@ begin
   v := public.growth_connect_resolve(p_key, 'consultations');
   if v.env = 'DEMO' then return jsonb_build_object('demo', true, 'accepted', false); end if;
   if p_idempotency_key is null or char_length(p_idempotency_key) not between 8 and 80 then raise exception '요청 번호가 틀렸습니다.' using errcode = '22023'; end if;
-  perform pg_advisory_xact_lock(hashtextextended('growth_consult:' || v.workspace_id::text || ':' || p_idempotency_key, 0));
-  select * into c from public.growth_consultations where workspace_id = v.workspace_id and idempotency_key = p_idempotency_key;
+  perform pg_advisory_xact_lock(hashtextextended('growth_consult:' || v.workspace_id::text || ':' || v.operations_client_id || ':' || p_idempotency_key, 0));
+  -- 독립 검토 P2-1: 요청 번호는 회사(업체)마다 — 다른 회사 AX 가 같은 번호를 써도 서로 막지 않는다
+  select * into c from public.growth_consultations
+   where workspace_id = v.workspace_id and operations_client_id = v.operations_client_id and idempotency_key = p_idempotency_key;
   if found then
-    if c.operations_client_id <> v.operations_client_id then raise exception 'not found' using errcode = 'P0002'; end if;
     return jsonb_build_object('id', c.id, 'status', c.status, 'created', false);
   end if;
   -- 새 접수 한도(설치마다 24시간 30건) — 같은 요청 번호 다시 보냄은 위에서 그대로 돌려줘 막히지 않는다
@@ -1045,7 +1065,7 @@ begin
   end if;
   insert into public.customer_events (workspace_id, operations_client_id, event_type, source_type, source_id, dedupe_key, customer_safe_payload, priority)
   values (v.workspace_id, v.operations_client_id, 'consultation_requested', 'growth_connect', v.id::text,
-          'growth:' || v.workspace_id::text || ':' || p_idempotency_key,
+          'growth:' || v.id::text || ':' || p_idempotency_key,
           jsonb_build_object('topics', v_topics, 'message', public.portal_growth_text(p_message, 1000, true), 'channel', 'ax'), 'high')
   returning id into v_ev;
   insert into public.growth_consultations (workspace_id, operations_client_id, installation_id, channel, topics, message, item_id, requester_label, idempotency_key, customer_event_id)
@@ -1154,6 +1174,9 @@ end $$;
 drop policy if exists "Growth admins read workspace audit" on public.growth_audit;
 create policy "Growth admins read workspace audit" on public.growth_audit for select to authenticated
   using (workspace_id is not null and public.growth_admin() and public.is_workspace_member(workspace_id));
+drop policy if exists "zz View consent gate" on public.growth_audit;
+create policy "zz View consent gate" on public.growth_audit as restrictive for all to authenticated
+  using (workspace_id is null or not (workspace_id = any ((select public.view_consent_blocked_workspaces())::uuid[])));
 drop policy if exists "Growth admins read connect reads" on public.growth_connect_reads;
 create policy "Growth admins read connect reads" on public.growth_connect_reads for select to authenticated
   using (public.growth_admin() and exists (select 1 from public.growth_installations g where g.id = installation_id and public.is_workspace_member(g.workspace_id)));

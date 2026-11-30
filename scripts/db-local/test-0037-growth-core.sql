@@ -35,10 +35,10 @@ select qa.eq('A1 표 13개 RLS 켜짐 · anon 읽기 0 · 앱 계정 쓰기 0',
      ('growth_audit','growth_rule_status','growth_collect_config','grant_collect_runs','grant_notices','grant_notice_versions','growth_items','growth_item_events',
       'growth_installations','growth_install_secrets','growth_connect_reads','growth_consultations','growth_consultation_events')),
   '13 0 0');
-select qa.eq('A2 비밀값 · 키 해시 표는 앱 계정도 못 읽음 · 감사는 권한자 · 자기 작업공간 줄만(정책)',
+select qa.eq('A2 비밀값 · 키 해시 표는 앱 계정도 못 읽음 · 감사는 권한자 · 자기 작업공간 줄만 + 0026 허락 문(정책 둘)',
   has_table_privilege('authenticated', 'public.growth_install_secrets', 'select')::text || has_table_privilege('authenticated', 'public.growth_collect_config', 'select')::text
   || (select count(*)::text from pg_policies where tablename = 'growth_audit'),
-  'falsefalse1');
+  'falsefalse2');
 select qa.eq('A3 anon 이 부를 수 있는 함수 = 연결 6 + 수집 3 뿐(내부 함수 0)',
   (select string_agg(p.proname, ',' order by p.proname) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname like 'grow%' and has_function_privilege('anon', p.oid, 'execute')),
   'growth_collect_begin,growth_collect_finish,growth_collect_ingest,growth_connect_consult,growth_connect_consults,growth_connect_exchange,growth_connect_hello,growth_connect_items,growth_connect_set_state');
@@ -209,7 +209,8 @@ select qa.no('E23 AX 가 완료(담당자 상태) 만들기 막힘', $q$select p
 insert into qa.g37 select 'cons1', (public.growth_connect_consult((select v from qa.g37 where k = 'keyA'), '{funding,grant,funding}', '사업자금과 지원사업 같이 상담하고 싶어요', 'idem-a-00000001', (select v from qa.g37 where k = 'itemFin')::uuid, '김대표'))->>'id';
 select qa.eq('E24 같은 요청 번호로 다시 — 한 건(created false · 같은 id)',
   (select (r->>'created') || ' ' || ((r->>'id') = (select v from qa.g37 where k = 'cons1'))::text from (select public.growth_connect_consult((select v from qa.g37 where k = 'keyA'), '{funding}', '다시', 'idem-a-00000001') r) s), 'false true');
-select qa.no('E25 B 키가 A 의 요청 번호를 써도 A 상담에 닿지 않음', $q$select public.growth_connect_consult((select v from qa.g37 where k = 'keyB'), '{funding}', 'x', 'idem-a-00000001')$q$);
+select qa.eq('E25 B 키가 A 와 같은 요청 번호를 써도 B 의 새 상담(따로 · A 상담 그대로 · 서로 막지 않음)',
+  (select (r->>'created') || ' ' || ((r->>'id') <> (select v from qa.g37 where k = 'cons1'))::text from (select public.growth_connect_consult((select v from qa.g37 where k = 'keyB'), '{funding}', 'B 상담', 'idem-a-00000001') r) s), 'true true');
 select qa.no('E26 모르는 상담 주제 막힘', $q$select public.growth_connect_consult((select v from qa.g37 where k = 'keyA'), '{insurance}', 'x', 'idem-a-00000002')$q$);
 select qa.no('E27 상담 범위 동의 없는 설치 — 상담 막힘', $q$select public.growth_connect_consult((select v from qa.g37 where k = 'keyN'), '{funding}', 'x', 'idem-n-00000001')$q$);
 reset role;
@@ -217,7 +218,7 @@ select qa.eq('E28 주제 겹침 정리(funding · grant) · 항목은 상담 요
   (select array_to_string(topics, ',') from public.growth_consultations where id = (select v from qa.g37 where k = 'cons1')::uuid)
   || ' ' || (select state from public.growth_items where id = (select v from qa.g37 where k = 'itemFin')::uuid)
   || ' ' || (select count(*)::text from public.customer_events where source_type = 'growth_connect')
-  || ' ' || (select (customer_safe_payload ? 'internal_note')::text from public.customer_events where source_type = 'growth_connect' limit 1), 'funding,grant consult_requested 1 false');
+  || ' ' || (select (customer_safe_payload ? 'internal_note')::text from public.customer_events where source_type = 'growth_connect' limit 1), 'funding,grant consult_requested 2 false');
 select set_config('request.jwt.claim.sub', '19000000-0000-0000-0000-0000000000a1', false);
 set role authenticated;
 select qa.ok('E29 담당자 — 단계 · 공개 문구 · 내부 메모', $q$select public.growth_consult_set_status((select v from qa.g37 where k = 'cons1')::uuid, 'docs_requested', '부가세 과세표준증명을 올려 주세요', '내부: 신보보다 기보 먼저')$q$);
@@ -225,7 +226,7 @@ reset role;
 set role anon;
 select qa.eq('E30 A 키 상담 진행 — 단계 · 공개 문구만(내부 메모 0)',
   (select (c->>'status') || ' ' || (c->>'public_note') || ' ' || (c::text like '%내부:%')::text from jsonb_array_elements((public.growth_connect_consults((select v from qa.g37 where k = 'keyA')))->'consultations') c), 'docs_requested 부가세 과세표준증명을 올려 주세요 false');
-select qa.eq('E31 B 키 상담 진행 = 0건(A 것 안 보임)', (select jsonb_array_length((public.growth_connect_consults((select v from qa.g37 where k = 'keyB')))->'consultations')::text), '0');
+select qa.eq('E31 B 키 상담 진행 = B 것 1건만(A 것 안 보임)', (select jsonb_array_length((public.growth_connect_consults((select v from qa.g37 where k = 'keyB')))->'consultations'))::text || ' ' || (select bool_or(c->>'public_note' like '%부가세%')::text from jsonb_array_elements((public.growth_connect_consults((select v from qa.g37 where k = 'keyB')))->'consultations') c), '1 false');
 select qa.eq('E32 DEMO 키 — 데모 한 줄 · 상담 접수 0(가짜 성공 0)',
   (select ((public.growth_connect_items((select v from qa.g37 where k = 'keyD')))->>'demo') || ' ' || ((public.growth_connect_consult((select v from qa.g37 where k = 'keyD'), '{funding}', 'x', 'idem-d-00000001'))->>'accepted')
      || ' ' || ((public.growth_connect_hello((select v from qa.g37 where k = 'keyD')))->>'company_name')), 'true false 데모 기업');
@@ -301,3 +302,36 @@ set role anon;
 select qa.no('E54 새 상담 접수 24시간 30건 넘음 — 막힘', $q$select public.growth_connect_consult((select v from qa.g37 where k = 'keyC'), '{funding}', 'x', 'flood-new-0001')$q$);
 select qa.eq('E55 같은 요청 번호 다시 보냄은 한도와 상관없이 그대로', (select (public.growth_connect_consult((select v from qa.g37 where k = 'keyC'), '{funding}', 'x', 'flood-000001'))->>'created'), 'false');
 reset role;
+-- 독립 검토 P1 — 멈춘 설치: 안 쓴 연결 토큰은 멈출 때 거둠 · 토큰으로 다시 켜지지 않음 · 멈춘 동안 새 토큰 0
+select set_config('request.jwt.claim.sub', '19000000-0000-0000-0000-0000000000a1', false);
+set role authenticated;
+insert into qa.g37 select 'instP', (public.growth_install_create(v, 'g37-b', '멈춤 시험 AX', 'ax-pause-test', 'LIVE', '{growth_items}'))->>'id' from qa.ids where k = 'O';
+insert into qa.g37 select 'linkP', (public.growth_install_issue_link((select v from qa.g37 where k = 'instP')::uuid, 60))->>'link_token';
+select qa.ok('E56a 연결 전 설치 멈춤', $q$select public.growth_install_set_status((select v from qa.g37 where k = 'instP')::uuid, 'paused')$q$);
+select qa.no('E56b 멈춘 설치에 새 연결 토큰 막힘', $q$select public.growth_install_issue_link((select v from qa.g37 where k = 'instP')::uuid, 30)$q$);
+reset role;
+set role anon;
+select qa.no('E56c 멈추기 전에 보낸 토큰으로 연결 — 막힘(다시 켜지지 않음)', $q$select public.growth_connect_exchange((select v from qa.g37 where k = 'linkP'), '대표', '{growth_items}')$q$);
+reset role;
+select qa.eq('E56d 설치는 그대로 멈춤 · 토큰은 거둠 · 설치 키 0', (select status from public.growth_installations where id = (select v from qa.g37 where k = 'instP')::uuid)
+  || ' ' || (select count(*)::text from public.growth_install_secrets where installation_id = (select v from qa.g37 where k = 'instP')::uuid and kind = 'link' and revoked_at is null)
+  || ' ' || (select count(*)::text from public.growth_install_secrets where installation_id = (select v from qa.g37 where k = 'instP')::uuid and kind = 'api'), 'paused 0 0');
+-- 독립 검토 P2-4 — 카탈로그 전문가 전용(사업용 부동산 · 가업승계 · 주식소각 · M&A)은 켜기 · 자동 공개 · 승인 모두 막힘
+select set_config('request.jwt.claim.sub', '19000000-0000-0000-0000-0000000000a1', false);
+set role authenticated;
+select qa.no('E57a 전문가 전용(SITE07) ACTIVE 켜기 막힘', $q$select public.growth_rule_set_status('SITE07', 'ACTIVE', 'PUBLIC_AUTO', '0.1.0', current_date + 30, '{L01}', 'x')$q$);
+select qa.no('E57b 전문가 전용(VALUE08) 을 자동 공개 등급으로 막힘', $q$select public.growth_rule_set_status('VALUE08', 'DRAFT', 'PUBLIC_AUTO')$q$);
+insert into qa.g37 select 'itemExp', (public.growth_item_upsert(v, 'g37-a', 'VALUE06', 'once', 'auto', 'PUBLIC_AUTO', '가업승계 검토'))->>'id' from qa.ids where k = 'O';
+select qa.no('E57c 전문가 전용 항목 승인 막힘', $q$select public.growth_item_review((select v from qa.g37 where k = 'itemExp')::uuid, 'approve')$q$);
+reset role;
+select qa.eq('E57d 전문가 전용 항목은 EXPERT_ONLY 로 저장 · 고객에게 안 보임', (select publication || ' ' || public.growth_item_visible(i)::text from public.growth_items i where id = (select v from qa.g37 where k = 'itemExp')::uuid), 'EXPERT_ONLY false');
+-- 독립 검토 P2-5 — 성장관리(설치 · 토큰 · 항목)는 작업공간 '주인' 만. 허락 · 구성원으로 들여다보는 사람(팀장 화면을 보는 대표 · 직원)은 권한이 있어도 막힘
+insert into public.user_capabilities (user_id, capability, note) values ('19000000-0000-0000-0000-0000000000e1', 'can_manage_growth_network', 'qa 0037') on conflict do nothing;
+select set_config('request.jwt.claim.sub', '19000000-0000-0000-0000-0000000000e1', false);
+set role authenticated;
+select qa.eq('E58 직원(대표 작업공간 구성원 · 쓰기 가능 · 성장관리 권한 있음) — 쓰기는 되는 사람', (select public.can_write_workspace(v)::text || ' ' || public.growth_admin()::text from qa.ids where k = 'O'), 'true true');
+select qa.no('E58b 그래도 주인이 아니면 설치 만들기 막힘', $q$select public.growth_install_create((select v from qa.ids where k = 'O'), 'g37-a', 'x', 'ax-staff', 'DEMO', '{growth_items}')$q$);
+select qa.no('E58c 주인이 아니면 성장 항목 넣기 막힘', $q$select public.growth_item_upsert((select v from qa.ids where k = 'O'), 'g37-a', 'GOV02', 'once', 'manual', 'REVIEW_REQUIRED', 'x')$q$);
+reset role;
+delete from public.user_capabilities where user_id = '19000000-0000-0000-0000-0000000000e1' and capability = 'can_manage_growth_network';
+select set_config('request.jwt.claim.sub', '', false);
