@@ -1049,6 +1049,8 @@ try {
     const seasonText = await o2.page.getByTestId('gc-client-season').innerText()
     await o2.page.getByTestId('gc-client-tab-log').click()
     await o2.page.getByTestId('gc-log-row').first().waitFor({ timeout: 10000 })
+    // 5줄씩 — [더 보기] 를 끝까지 눌러 모든 줄을 본 뒤 잰다
+    for (let i = 0; i < 10 && (await o2.page.getByTestId('gc-client-log').getByTestId('gc-more').count()) > 0; i += 1) await o2.page.getByTestId('gc-client-log').getByTestId('gc-more').click()
     const logKinds = await o2.page.getByTestId('gc-log-row').evaluateAll((xs) => [...new Set(xs.map((x) => x.getAttribute('data-kind')))].sort())
     const logText = await o2.page.getByTestId('gc-client-log').innerText()
     await shot(o2.page, 'gc-p2-7-client-log')
@@ -1059,7 +1061,7 @@ try {
     await o2.page.keyboard.press('Escape')
     const viewsBefore = sql(`select count(*) from public.growth_item_views`)
     check(
-      'GC35 업체별 진행 — 청솔 줄 관심 n · 누르면 항목(5줄씩) · 시기 일정 탭 · 기록 탭(항목 · 상담 · 열람 줄 · 영어 원문 0) · [고객 화면으로 보기] = AX 목록과 같은 수 · 보기만으로 열람 기록 0',
+      'GC35 업체별 진행 — 청솔 줄 관심 n · 누르면 항목(5줄씩) · 시기 일정 탭 · 기록 탭(5줄씩 · [더 보기] 끝까지 → 항목 · 상담 · 열람 줄 · 영어 원문 0) · [고객 화면으로 보기] = AX 목록과 같은 수 · 보기만으로 열람 기록 0',
       /관심 [1-9]/.test(cText) && itemsN >= 5 && seasonText.length > 0 && logKinds.includes('item') && logKinds.includes('consult') && logKinds.includes('view') && !/[a-z]{4,}/.test(logText) && pvN === axN && sql(`select count(*) from public.growth_item_views`) === viewsBefore,
       { cText, itemsN, seasonText: seasonText.slice(0, 120), logKinds, logText: logText.slice(0, 300), pvN, axN },
     )
