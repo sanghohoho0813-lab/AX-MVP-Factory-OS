@@ -506,7 +506,7 @@ select qa.ok('S6c 수집 끝(일부 — 안 보인 공고 표시 0)', $q$select 
 reset role;
 select qa.eq('S6d 첨부가 바뀐 공고 — 판 2 · content · 첨부 지문 저장 / 첨부 없는 공고 — 지문에 첨부 칸 없음(예전 지문과 같음)',
   (select version::text || ' ' || last_change_kind || ' ' || (attachments like '공고문(정정).hwpx%')::text from public.grant_notices where source_id = 'PBLN_39_F') || ' ' ||
-  (select (not (snapshot ? 'attachments'))::text || ' ' || (content_hash = md5(snapshot::text))::text from public.grant_notice_versions v join public.grant_notices n on n.id = v.notice_id where n.source_id = 'PBLN_39_G'),
+  (select (not (v.snapshot ? 'attachments'))::text || ' ' || (v.content_hash = md5(v.snapshot::text))::text from public.grant_notice_versions v join public.grant_notices n on n.id = v.notice_id where n.source_id = 'PBLN_39_G'),
   '2 content true true true');
 update public.growth_collect_config set enabled = false where id = 1;
 

@@ -243,7 +243,8 @@ export function GrowthCenterPage() {
             setBusy(true)
             const r = await collectNow(generateId())
             setBusy(false)
-            if (r.ok) showToast(`받았어요 — 새 공고 ${r.inserted}건 · 바뀐 공고 ${r.changed}건`)
+            // 첫 수집 확인: 기업마당이 알려 준 전체 건수와 받은 공고 수를 같이(쪽 나눔이 되는지)
+            if (r.ok) showToast(`받았어요 — 새 공고 ${r.inserted}건 · 바뀐 공고 ${r.changed}건${r.reported ? ` · 전체 ${r.reported}건 중 ${r.distinct ?? 0}건` : ''}`)
             else
               showToast(
                 r.reason === 'too_soon'

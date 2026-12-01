@@ -32,7 +32,19 @@
 -- select public.growth_rule_verify('GOV01', '0.1.0', '{L08}', public.growth_today(), null, public.growth_today() + 30, true, '공고 조건 맞춤 — 필수 자격 확인 전 자동 공개 0');
 -- select public.growth_rule_set_status('GOV01', 'ACTIVE', 'PUBLIC_AUTO', '0.1.0', public.growth_today() + 30, '{L08}', '첫 수집 확인 · 대표 승인');
 
--- ── 가결산 준비(FIS01) — 미래AI랩 권장 일정(법정 의무 아님) · 공식 출처가 없어 켜지 않는다(승인으로만) ──
+-- ── 벤처 재확인(CERT01) — 벤처기업확인요령 두 판(L19 옛 고시 · L20 개정 고시) 본문 · 부칙 원문 확인 뒤 ──
+--    두 판 모두 full 이어야 켜진다(재확인 신청 기간 · 개정 제19조 시행일). 2026-12-01 기준 두 판 모두 머리만 확인 — 아직 켜지 않는다.
+-- select public.growth_source_set('L19', 'full', public.growth_today() + 30, '고시 제2025-28호 재확인 신청 기간 조문 대조 완료');
+-- select public.growth_source_set('L20', 'full', public.growth_today() + 30, '고시 제2026-68호 개정 제19조 · 부칙 시행일 대조 완료');
+-- select public.growth_rule_verify('CERT01', '0.1.0', '{L19,L20}', date '2026-08-20', null, public.growth_today() + 30, true, '벤처 재확인 — 옛 고시 · 개정 고시 시행일 구분');
+-- select public.growth_rule_set_status('CERT01', 'ACTIVE', 'PUBLIC_AUTO', '0.1.0', public.growth_today() + 30, '{L19,L20}', '원문 확인 · 대표 승인');
+
+-- ── 가결산 준비 안내(FIS01) — 미래AI랩 내부 경영관리 기준(M01 · 법령 아님 · 법정 의무로 표시하지 않음) ──
+--    일반 가결산 안내만 자동 추천 가능. 구체 절세 · 재무개선 전략(FIS05 · FIS07 등)은 담당자 승인 서비스 그대로.
+--    내부 기준은 FIS · SALES · AX · SITE 의 의무 아닌 서비스에만 붙는다(다른 규칙에 붙이면 DB 가 거절).
+-- select public.growth_source_set('M01', 'full', public.growth_today() + 30, '미래AI랩 경영관리 기준(가결산 권장 일정) — 대표 승인');
+-- select public.growth_rule_verify('FIS01', '0.1.0', '{M01}', public.growth_today(), null, public.growth_today() + 30, false, '가결산 일반 안내 — 법정 의무 아님');
+-- select public.growth_rule_set_status('FIS01', 'ACTIVE', 'PUBLIC_AUTO', '0.1.0', public.growth_today() + 30, '{M01}', '내부 기준 승인 · 대표 승인');
 
 -- 확인(읽기만): 켜진 규칙 · 자동 공개 가능 여부
 -- select service_id, status, rule_version, review_due, public.growth_rule_live(service_id) as live from public.growth_rule_status order by service_id;

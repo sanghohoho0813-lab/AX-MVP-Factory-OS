@@ -142,7 +142,8 @@ export async function runCollect({ rpc, fetchPage, trigger, idempotencyKey, page
       p_pages: pages,
       p_complete: status === 'ok',
       p_error_code: errorCode,
-      p_error_detail: errorCode === 'total_short' ? `기업마당 전체 ${reported}건 · 받은 ${seen.size}건` : skippedAll > 0 ? `건너뛴 공고 ${skippedAll}건` : null,
+      // 운영 적용 준비: 기업마당이 전체 건수를 알려 주면 다 받은 수집에도 남긴다 — 첫 수집에서 쪽 나눔이 되는지 기록으로 확인(grant_collect_runs.error_detail)
+      p_error_detail: [reported > 0 ? `기업마당 전체 ${reported}건 · 받은 ${seen.size}건` : '', skippedAll > 0 ? `건너뛴 공고 ${skippedAll}건` : ''].filter(Boolean).join(' · ') || null,
     },
     { timeoutMs: Math.max(1000, end - now()) },
   )

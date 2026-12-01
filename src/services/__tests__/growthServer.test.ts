@@ -382,6 +382,7 @@ check('PER5 다듬기 — 꺾쇠 · 엔티티 정리 · 요약 400자 · 주소�
   const oa = await a.run()
   check('COL40 쪽 나눠 받기 — 받은 공고 수 = 기업마당 전체 건수(totCnt) → 다 받음 · 전체 · 받은 수가 결과에',
     oa.status === 'ok' && oa.reported_total === 550 && oa.distinct_ids === 550 && a.fin[0].p_complete === true, oa)
+  check('COL40b 다 받은 수집에도 수집 기록에 "기업마당 전체 550건 · 받은 550건" 한 줄(첫 수집 쪽 나눔 확인용)', a.fin[0].p_error_detail === '기업마당 전체 550건 · 받은 550건', a.fin[0])
   // 쪽 번호를 무시하고 같은 쪽을 다시 주면 — 되풀이(page_repeat) · 일부
   const b = sim([{ items: page(200), total: 550 }, { items: page(200), total: 550 }])
   const ob = await b.run()
@@ -394,7 +395,7 @@ check('PER5 다듬기 — 꺾쇠 · 엔티티 정리 · 요약 400자 · 주소�
   // 전체 건수를 주지 않으면 예전 판단 그대로(마지막 쪽이 덜 차면 다 받음)
   const d = sim([{ items: page(120) }])
   const od = await d.run()
-  check('COL43 전체 건수 없음 → 예전 판단 그대로(덜 찬 쪽 = 다 받음) · 전체 null', od.status === 'ok' && od.reported_total === null, od)
+  check('COL43 전체 건수 없음 → 예전 판단 그대로(덜 찬 쪽 = 다 받음) · 전체 null · 기록 한 줄 없음', od.status === 'ok' && od.reported_total === null && d.fin[0].p_error_detail === null, od)
   const att = attachmentsOf({ fileNm: '공고문.hwpx', flpthNm: 'https://www.bizinfo.go.kr/cmm/fms/getImageFile.do?atchFileId=A1', printFileNm: '<b>본문</b>.pdf', printFlpthNm: '' })
   check('COL44 첨부 지문 — 파일 이름 · 경로 · 본문출력 파일(빈 칸 빼고) 한 줄 · 꺾쇠 지움 · 600자 · 첨부 없으면 빈 글 · slimNotice 에 실림',
     att === '공고문.hwpx | https://www.bizinfo.go.kr/cmm/fms/getImageFile.do?atchFileId=A1 | 본문 .pdf' && attachmentsOf({}) === '' &&

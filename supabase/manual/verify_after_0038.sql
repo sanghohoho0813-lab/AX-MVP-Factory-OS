@@ -8,11 +8,11 @@ select n, item, val, verdict from (
          case when (select count(*) filter (where relrowsecurity) from pg_class where relnamespace = 'public'::regnamespace and relkind = 'r' and relname in
             ('growth_service_registry', 'growth_source_registry', 'growth_service_prefs', 'growth_item_views', 'growth_install_users', 'growth_portal_access', 'growth_practice_params')) = 7 then '좋음' else '없음' end as verdict
   union all
-  select 2, '서비스 등록부 120 · 전문가 전용 5 · 법정 의무 8 · 출처 18',
+  select 2, '서비스 등록부 120 · 전문가 전용 5 · 법정 의무 8 · 공식 출처 L01~L18',
          (select count(*)::text || ' · ' || count(*) filter (where expert_only)::text || ' · ' || count(*) filter (where obligation)::text from public.growth_service_registry)
-           || ' · ' || (select count(*)::text from public.growth_source_registry),
+           || ' · ' || (select count(*)::text from public.growth_source_registry where source_id between 'L01' and 'L18'),
          case when (select count(*) from public.growth_service_registry) = 120 and (select count(*) filter (where expert_only) from public.growth_service_registry) = 5
-               and (select count(*) filter (where obligation) from public.growth_service_registry) = 8 and (select count(*) from public.growth_source_registry) = 18 then '좋음' else '확인' end
+               and (select count(*) filter (where obligation) from public.growth_service_registry) = 8 and (select count(*) from public.growth_source_registry where source_id between 'L01' and 'L18') = 18 then '좋음' else '확인' end
   union all
   select 3, 'anon 이 부를 수 있는 0038 함수 = AX 사용자 길 10 + 수집 정리 1 · 내부 함수 0',
          (select count(*)::text from pg_proc p where p.pronamespace = 'public'::regnamespace and has_function_privilege('anon', p.oid, 'execute')

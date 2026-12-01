@@ -121,7 +121,9 @@ export async function collectServerConfig(): Promise<{ secret: boolean; bizinfoK
   }
 }
 
-export type CollectNowResult = { ok: true; status: string; fetched: number; inserted: number; changed: number } | { ok: false; reason: 'off' | 'too_soon' | 'locked' | 'not_installed' | 'failed' }
+export type CollectNowResult =
+  | { ok: true; status: string; fetched: number; inserted: number; changed: number; reported?: number | null; distinct?: number }
+  | { ok: false; reason: 'off' | 'too_soon' | 'locked' | 'not_installed' | 'failed' }
 
 export async function collectNow(requestId: string): Promise<CollectNowResult> {
   try {
@@ -134,7 +136,8 @@ export async function collectNow(requestId: string): Promise<CollectNowResult> {
     if (r.ok && j.already === true) return { ok: true, status: str(j.status, 'ok'), fetched: 0, inserted: 0, changed: 0 }
     if (r.ok || (r.status === 502 && typeof j.status === 'string')) {
       if (j.status === 'error') return { ok: false, reason: 'failed' }
-      return { ok: true, status: str(j.status), fetched: num(j.fetched), inserted: num(j.inserted), changed: num(j.changed) }
+      const reported = typeof j.reported_total === 'number' && j.reported_total > 0 ? j.reported_total : null
+      return { ok: true, status: str(j.status), fetched: num(j.fetched), inserted: num(j.inserted), changed: num(j.changed), reported, distinct: num(j.distinct_ids) }
     }
     if (r.status === 429) return { ok: false, reason: 'too_soon' }
     if (r.status === 409) return { ok: false, reason: 'locked' }

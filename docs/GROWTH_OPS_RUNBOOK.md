@@ -46,7 +46,8 @@
 ## 4. 넣은 뒤 확인(읽기만)
 
 1. `check_applied_0037_0039.sql` — 세 줄 `들어감`.
-2. `verify_after_0037.sql`(1~5) · `verify_after_0038.sql`(1~6) · `verify_after_0039.sql`(1~6) — 모두 `좋음`.
+2. `verify_after_0037.sql`(1~5) · `verify_after_0038.sql`(1~6) · `verify_after_0039.sql`(1~6 · **10**) — 모두 `좋음`.
+   0039 의 10번 = 출처 종류(공식 20 · 내부 기준 1 · 벤처 두 판 · M01 내부) · 내부 기준 막기 트리거 켜짐. 7~9번은 '안내'(처음 숫자 0).
 3. 사전 점검 다시 — 1~7 `들어감` · 8 `false` · 9 `자동 공개 false · 예약 false` · 10 `0` · 11 `0` · 12 `1`.
 
 **넣어도 꺼져 있는 것(기본):** 공고 수집(설정 줄 없음) · 엔진 예약 실행 · 자동 공개(안전 모드) · 켜진 규칙 0 · 연결된 AX 0 · 외부 문자 · 이메일 · 알림톡 발송(코드에 없음) · 과금(없음).
@@ -83,12 +84,17 @@ npm run qa:pilot && npm run qa:isolation
 
 ## 8. 첫 기업마당 수집(따로 승인)
 
-1. 기업마당 운영 인증키(crtfcKey)를 받는다(기업마당 › 정책정보 개방 › 지원사업정보 API · 무료 · 마감되지 않은 공고만 제공).
-2. Vercel 환경변수: `BIZINFO_API_KEY` · `GROWTH_COLLECT_SECRET`(24자 이상 임의) · `CRON_SECRET`(예약을 켤 때만). 브라우저 · 저장소에 넣지 않는다.
+1. **기업마당 키는 새로 받지 않는다** — 운영에 이미 `BIZINFO_API_KEY` 가 있다(2026-12-01 공개 상태 주소 `/api/grants-feed?status=1` → `configured: true · keyName: BIZINFO_API_KEY`). 중앙 수집기는 같은 이름을 읽는다. 배포 뒤 센터 › 공고 수집 '서버 준비' 에서 `기업마당 키 있음` 으로 다시 본다.
+2. Vercel 환경변수(새로 넣는 것): `GROWTH_COLLECT_SECRET`(`openssl rand -hex 32`) · `CRON_SECRET`(예약을 켤 때만 — 지금 아님). 브라우저 · 저장소에 넣지 않는다(VITE_ 금지).
 3. 내 컴퓨터 터미널에서 그 비밀값의 해시를 만든다 — `printf '%s' '그 값' | sha256sum`(맥: `shasum -a 256`) → 앞의 64자리.
    `supabase/manual/growth_collect_enable.sql` 의 '여기에_64자리_해시' 자리에 그 64자리를 넣어 실행 — 해시만 들어가고 **꺼진 채**(평문은 SQL Editor 에도 넣지 않는다 · 값 자리를 그대로 두면 아무것도 안 바뀜).
 4. 정말 받을 때만 `update public.growth_collect_config set enabled = true where id = 1;`
 5. 센터 › 공고 수집 [지금 새로 받기](3분에 한 번) → '다 받음 · 받은 n · 새 n'. 비어 있으면(0건) 성공으로 치지 않는다(기업마당 점검 · 한도 가능).
+   - **첫 번째는 쪽 나눔 없이**(기본 1,000건 한 번) → 결과의 `reported_total`(기업마당이 말한 전체)과 `distinct_ids`(받은 공고 수)를 적어 둔다.
+   - **두 번째(쪽 나눔 확인)**: Vercel 에 `GROWTH_COLLECT_PAGED=1` · `GROWTH_COLLECT_PAGE_SIZE=100` · `GROWTH_COLLECT_MAX_PAGES=20` → 다시 배포 → [지금 새로 받기].
+     `다 받음` 이고 `reported_total = distinct_ids` 이면 쪽 나눔이 된다. `일부 · page_repeat` 면 기업마당이 쪽 번호를 무시하는 것 → 세 값을 지우고 1,000건 한 번으로. `일부 · total_short` · `more_pages` 는 `docs/GROWTH_DATA_PIPELINE.md` §2 표대로.
+   - 센터 알림에 '전체 n건 중 m건' 이 같이 나온다(기업마당이 전체 건수를 줄 때). 같은 한 줄이 수집 기록에도 남는다 — 읽기만:
+     `select started_at, status, complete, pages, fetched, inserted, changed, error_code, error_detail from public.grant_collect_runs order by started_at desc limit 5;`
 6. 표본 20건을 원문과 대조(지역 · 업종 · 업력 · 규모 조건 읽기) → `docs/GROWTH_FIRST_RULES.md` §2-4 체크.
 7. 예약(하루 한 번)은 `vercel.json` 에 cron 을 더하는 것 — **대표 승인 뒤 · 지금은 없음**.
 
