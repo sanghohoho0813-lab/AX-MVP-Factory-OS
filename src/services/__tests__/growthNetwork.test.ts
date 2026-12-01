@@ -9,7 +9,7 @@
  */
 import { readFileSync } from 'node:fs'
 import { CATEGORY_ORDER, CONSULT_TOPICS, GROWTH_SERVICES, PRIORITY_IDS, serviceById } from '../growth/catalog'
-import { GROWTH_RULES, liveGate, registryProblems } from '../growth/rules'
+import { GROWTH_RULES, liveGate, registryProblems, ruleBasis } from '../growth/rules'
 import { OFFICIAL_SOURCES } from '../growth/sources'
 import { classifySize, fundingCandidates, industryClassOf, revenueGrowthEvent, type SizeInput } from '../growth/companySize'
 import { mayCreate, mayDispatch, scopeKeyOf, serviceMuted, suppressionKey, transition, unseenFollowup } from '../growth/itemState'
@@ -34,6 +34,12 @@ check('CAT-01 서비스 120개 · 번호 겹침 0', ids.length === 120 && new Se
 check('CAT-02 15분류 × 8개', CATEGORY_ORDER.length === 15 && CATEGORY_ORDER.every((c) => GROWTH_SERVICES.filter((s) => s.category === c).length === 8))
 check('CAT-03 우선 규칙 40개 · 모두 카탈로그에 · 규칙 줄 40', PRIORITY_IDS.length === 40 && new Set(PRIORITY_IDS).size === 40 && PRIORITY_IDS.every((id) => serviceById(id)?.priority) && GROWTH_RULES.length === 40)
 check('CAT-04 레지스트리 문제 0(출처 번호 · 우선 규칙 · 겹침)', registryProblems().length === 0, registryProblems())
+check('CAT-07 근거 종류 — 가결산 = 미래AI랩 권장 일정(의무 아님) · 확정 결산 = 법정 의무 · 경정청구 · 창업벤처 감면 · 인증 갱신 = 법령 혜택 · 맞춤 지원사업 = 공고 맞춤',
+  ruleBasis('FIS01') === 'mirae_schedule' && ruleBasis('FIS02') === 'legal_obligation' && ruleBasis('TAX01') === 'legal_benefit' && ruleBasis('TAX03') === 'legal_benefit'
+    && ruleBasis('CERT01') === 'legal_benefit' && ruleBasis('CERT02') === 'legal_benefit' && ruleBasis('CERT03') === 'legal_benefit' && ruleBasis('GOV01') === 'notice_match'
+    && ruleBasis('FIS05') === 'practice' && ruleBasis('ZZZ99') === null)
+check('CAT-08 권장 일정 규칙(가결산)은 공식 출처가 없어 혼자서는 자동 공개 관문을 못 지난다(no_official_source) — 사람이 승인한 것만 고객에게',
+  liveGate('FIS01', { serviceId: 'FIS01', status: 'ACTIVE', publication: 'PUBLIC_AUTO', ruleVersion: '0.1.0', sourceIds: [], verifiedAt: '2026-12-01', verifiedBy: 'u', reviewDue: '2027-01-01', expertVerifiedAt: '2026-12-01', expertVerifiedBy: 'u', expertVerifiedVersion: '0.1.0', legalFrom: '2026-01-01' }, '2026-12-01').blocks.includes('no_official_source'))
 check('CAT-05 코드에 ACTIVE 0 — 켜는 것은 DB 검증 기록으로만', GROWTH_SERVICES.every((s) => s.verification !== 'ACTIVE'))
 {
   // 독립 검토 P2-4: DB(0037 growth_expert_only)의 전문가 전용 목록 = 카탈로그 EXPERT_ONLY — 하나가 바뀌면 다른 쪽도

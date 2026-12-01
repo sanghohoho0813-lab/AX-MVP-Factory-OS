@@ -59,7 +59,7 @@
 | `consults` | GET | — | `{ demo, consultations: [{ id, topics, status, public_note, created_at, updated_at, channel, mine }] }` — 회사 전체(홈페이지에서 한 상담 포함) · `mine` 은 이 사람이 한 것(참 · 거짓) |
 | `users` | GET | — | 대표만 · `{ users: [{ user_ref, role, status, consent_current, scopes, consented_at }] }`(거둔 사람 빼고) |
 | `user` | POST | `{ action: 'invite' \| 'consent' \| 'revoke', targetUserRef?, consentVersion?, scopes? }` | 대표: 담당자 초대(`pending`) · 거두기. 본인: 동의(`consent` — 지금 판 · 연결 범위 안) · 스스로 거두기. 한 연결에 사람 20명까지 |
-| `rotate-key` | POST | — | 대표만 · `{ api_key, expires_at, old_key_valid_until }` — 새 키는 이때 한 번만 · **지금 쓰던 키는 60분 뒤 끝**(배포 바꿀 틈 · 그동안 **읽기만** — 그 키로 다시 바꾸면 403 `key_superseded`) · 그보다 앞선 키는 바로 꺼짐 · 키는 1년마다 끝나므로 그 전에 바꾼다. 응답을 받지 못했으면(새 키를 잃음) 담당자에게 새 연결 토큰을 받아 다시 연결한다 |
+| `rotate-key` | POST | — | 대표만 · `{ api_key, expires_at, old_key_valid_until }` — 새 키는 이때 한 번만 · **지금 쓰던 키는 60분 뒤 끝**(배포 바꿀 틈 · 그동안 **읽기만**(hello · items · consults · users list) — 그 키로 하는 **모든 쓰기**(item-state · service-pref · seen · consult · users invite/consent/revoke · rotate-key)는 403 `key_superseded` · DB 함수가 막으므로 서버를 거치지 않고 불러도 같다) · 그보다 앞선 키는 바로 꺼짐 · 키는 1년마다 끝나므로 그 전에 바꾼다. 응답을 받지 못했으면(새 키를 잃음) 담당자에게 새 연결 토큰을 받아 다시 연결한다 |
 
 - 범위(scope): `growth_items`(items · item-state · service-pref · seen) · `consultations`(consult · consults). 설치 범위 안에서 그 사람이 동의한 것만 열린다.
 - `item-state` 의 `state`: `acknowledged` 확인함 · `interested` 관심 있음 · `consult_requested` 상담 요청 · `snoozed` 나중에 보기(`snoozeDays` 1~365 · 기본 90 · 법정 의무는 1~30 · 기본 30) · `hidden` 영구 숨김 · `already_applied` 이미 신청 · `expert_reviewed` 전문가와 확인함 · `not_applicable` 해당 없음 · `done` 완료 · `restore` 되살리기(숨김 · 나중에 · 해당 없음 · 이미 신청 · 전문가 확인 · 완료 → 확인함). 진행 중은 담당자만.

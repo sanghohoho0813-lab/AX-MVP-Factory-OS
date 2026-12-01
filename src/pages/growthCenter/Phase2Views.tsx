@@ -16,7 +16,7 @@ import { Modal } from '../../components/ui/Modal'
 import { useToast } from '../../components/ui/toastContext'
 import type { ClientOpsRecord } from '../../types/clientOps'
 import { ITEM_STATE_LABEL, type ItemState } from '../../services/growth/itemState'
-import { GATE_BLOCK_LABEL, type GateBlock } from '../../services/growth/rules'
+import { GATE_BLOCK_LABEL, RULE_BASIS_LABEL, ruleBasis, type GateBlock } from '../../services/growth/rules'
 import {
   ELIGIBILITY_LABEL,
   FIT_LABEL,
@@ -816,7 +816,14 @@ export function GatesLine() {
             <List>
               {gates.slice(0, shown).map((g) => (
                 <li key={g.serviceId} className="flex items-center gap-3 px-4 py-2.5" data-testid="gc-gate-row" data-live={g.live ? '1' : '0'}>
-                  <span className="t-sub min-w-0 flex-1 truncate font-semibold text-slate-900">{serviceLabel(g.serviceId)}</span>
+                  <span className="min-w-0 flex-1">
+                    <span className="t-sub block truncate font-semibold text-slate-900">{serviceLabel(g.serviceId)}</span>
+                    {ruleBasis(g.serviceId) && (
+                      <span className="t-meta block truncate text-slate-600" data-testid="gc-gate-basis">
+                        {RULE_BASIS_LABEL[ruleBasis(g.serviceId)!]}
+                      </span>
+                    )}
+                  </span>
                   <span className={`t-meta shrink-0 ${g.live ? 'font-semibold text-success-700' : 'text-slate-600'}`}>{g.live ? '켜짐' : (GATE_BLOCK_LABEL[g.blocks[0] as GateBlock] ?? g.blocks[0] ?? '꺼짐')}</span>
                 </li>
               ))}

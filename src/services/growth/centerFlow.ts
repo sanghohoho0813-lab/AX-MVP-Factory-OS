@@ -127,6 +127,13 @@ export const REREVIEW_REASON_LABEL: Record<string, string> = {
   rule_review_overdue: '규칙 다시 볼 날 지남',
   rule_version_changed: '규칙 판이 승인 때와 다름',
   notice_reopened: '끝났던 공고가 다시 열림(마감 연장 · 취소 정정)',
+  notice_eligibility_changed: '공고의 자격 조건이 바뀜',
+  notice_period_changed: '공고 기간이 바뀜',
+  amount_stale: '금액을 다시 확인해야 함(공고가 바뀜)',
+  eligibility_rule_changed: '판정한 규칙 판이 지금과 다름',
+  eligibility_expired: '자동 판정 유효기간 지남',
+  client_info_changed: '회사 정보가 바뀜',
+  engine_dropped: '다시 계산했더니 더는 맞지 않음',
 }
 
 export const ELIGIBILITY_LABEL: Record<GrowthCandidate['eligibility'], string> = {

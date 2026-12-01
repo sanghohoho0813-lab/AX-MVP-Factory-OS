@@ -11,6 +11,9 @@ import connect, { __resetConnectState, API_VERSION } from '../../../api/growth-c
 import { clip, periodDates, slimNotice, strip } from '../../../api/_growth/bizinfo.js'
 import { FINISH_RESERVE_MS, kstStamp, runCollect } from '../../../api/_growth/collect.js'
 import { rpcErrorKind } from '../../../api/_growth/supa.js'
+import engineHandler from '../../../api/growth-engine.js'
+import { engineCode, runEngine } from '../../../api/_growth/engine.js'
+import { evaluateClient, ENGINE_VERSION } from '../../../api/_growth/engine.gen.mjs'
 
 let passed = 0
 let failed = 0
@@ -550,6 +553,183 @@ async function call(method: string, url: string, headers: Record<string, string>
   check('CON23 바뀐 예전 키 — key_superseded 403 · 한국어 안내(새 키로) · DB 원문 · 영어 0',
     rpcErrorKind(403, { code: '42501', message: 'key_superseded' }) === 'key_superseded' && res.code === 403 && err.code === 'key_superseded' && /새 키/.test(err.message ?? '') && !/42501|permission/i.test(JSON.stringify(res.body)), res)
   __resetConnectState()
+}
+
+{
+  // 3단계 — 바뀐 예전 키는 모든 쓰기에서 403 key_superseded(DB 가 막고 API 는 같은 말로) · 읽기는 그대로 지나감
+  const writes: [string, string, Record<string, unknown>][] = [
+    ['POST', '/api/growth-connect?op=item-state', { itemId: '00000000-0000-4000-8000-000000000001', state: 'interested' }],
+    ['POST', '/api/growth-connect?op=service-pref', { serviceId: 'GOV02', state: 'hidden' }],
+    ['POST', '/api/growth-connect?op=seen', { itemIds: ['00000000-0000-4000-8000-000000000001'] }],
+    ['POST', '/api/growth-connect?op=consult', { topics: ['grant'], message: '문의', idempotencyKey: 'idem-key-000001' }],
+    ['POST', '/api/growth-connect?op=user', { action: 'invite', targetUserRef: 'mgr-a-0001' }],
+    ['POST', '/api/growth-connect?op=user', { action: 'consent', consentVersion: 'gc-2026-11-30', scopes: ['growth_items'] }],
+    ['POST', '/api/growth-connect?op=user', { action: 'revoke' }],
+  ]
+  const codes: string[] = []
+  for (const [m, u, b] of writes) {
+    const f = (async () => new Response(JSON.stringify({ code: '42501', message: 'key_superseded', details: null }), { status: 403, headers: { 'content-type': 'application/json' } })) as unknown as typeof fetch
+    const res = { code: 0, body: null as unknown as Record<string, unknown> }
+    const r = { status: (c: number) => ((res.code = c), r), json: (x: Record<string, unknown>) => ((res.body = x), r), setHeader: () => undefined }
+    await connect({ method: m, url: u, headers: { authorization: `Bearer gxk_${'a'.repeat(64)}`, 'x-growth-user': 'rep-a-0001' }, body: b }, r, { env: { SUPABASE_URL: 'https://x.supabase.co', SUPABASE_ANON_KEY: 'anon' }, fetch: f, now: () => 1 })
+    codes.push(`${res.code}:${((res.body?.error ?? {}) as Record<string, string>).code ?? '-'}`)
+    __resetConnectState()
+  }
+  check('CON24 예전 키 — 쓰기 7가지(상태 · 숨김 · 열람 · 상담 · 초대 · 동의 · 철회) 모두 403 key_superseded', codes.every((c) => c === '403:key_superseded'), codes)
+}
+
+/* ---------- 3단계 — 중앙 엔진 실행(runEngine · api/growth-engine) ---------- */
+type EngCall = { name: string; args: Record<string, unknown> }
+function fakeEngineRpc(opts: { clients?: string[]; begin?: Record<string, unknown>; putFail?: Record<string, string>; noticesFail?: boolean; pausedAfter?: number } = {}) {
+  const calls: EngCall[] = []
+  const clients = opts.clients ?? ['c1', 'c2', 'c3']
+  let puts = 0
+  const rpc = async (name: string, args: Record<string, unknown>) => {
+    calls.push({ name, args })
+    if (name === 'growth_engine_begin') return { ok: true, body: opts.begin ?? { run_id: 'run-1', status: 'running', cursor: '' }, kind: 'ok' }
+    if (name === 'growth_engine_notices') return opts.noticesFail ? { ok: false, body: null, kind: 'db_error' } : { ok: true, body: [{ id: 'n1' }], kind: 'ok' }
+    if (name === 'growth_engine_clients') {
+      const after = String(args.p_after ?? '')
+      const lim = Number(args.p_limit)
+      return { ok: true, body: clients.filter((c) => c > after).slice(0, lim).map((id) => ({ id, workspace_id: 'w', payload: {} })), kind: 'ok' }
+    }
+    if (name === 'growth_engine_put_client') {
+      puts += 1
+      if (opts.pausedAfter !== undefined && puts > opts.pausedAfter) return { ok: false, body: null, kind: 'disabled' }
+      const k = opts.putFail?.[String(args.p_client_id)]
+      if (k) return { ok: false, body: null, kind: k }
+      return { ok: true, body: { created: 1, refreshed: 0, suppressed: 0, stale: 0 }, kind: 'ok' }
+    }
+    if (name === 'growth_engine_client_error') return { ok: true, body: { recorded: true }, kind: 'ok' }
+    if (name === 'growth_engine_finish') return { ok: true, body: { status: args.p_status }, kind: 'ok' }
+    return { ok: false, body: null, kind: 'not_installed' }
+  }
+  return { rpc, calls }
+}
+const evalOk = (row: { id: string }) => ({ rows: [{ service_id: 'GOV02', scope_key: `k:${row.id}` }], asks: [], profileHash: 'h' })
+{
+  for (const [label, begin, want] of [
+    ['멈춤', { paused: true }, 'paused'],
+    ['다른 실행 도는 중', { locked: true }, 'locked'],
+    ['같은 열쇠 도는 중', { already: true, status: 'running', run_id: 'r' }, 'running'],
+    ['같은 열쇠 다 됨', { already: true, status: 'done', run_id: 'r' }, 'already'],
+  ] as const) {
+    const { rpc, calls } = fakeEngineRpc({ begin })
+    const out = await runEngine({ rpc, evaluate: evalOk, workspaceId: 'w', idempotencyKey: 'manual:x', today: '2026-12-01', deadline: Date.now() + 50_000 })
+    check(`ENG1 시작에서 멈춤 — ${label} → ${want} · 업체 0 · 끝내기 0`, out.state === want && !calls.some((c) => c.name === 'growth_engine_put_client' || c.name === 'growth_engine_finish'), { out, calls })
+  }
+}
+{
+  const { rpc, calls } = fakeEngineRpc({ clients: ['a1', 'a2', 'a3', 'a4', 'a5'] })
+  const out = await runEngine({ rpc, evaluate: evalOk, workspaceId: 'w', idempotencyKey: 'manual:x', today: '2026-12-01', deadline: Date.now() + 50_000, pageSize: 2 })
+  const puts = calls.filter((c) => c.name === 'growth_engine_put_client').map((c) => c.args.p_client_id)
+  const fin = calls.find((c) => c.name === 'growth_engine_finish')
+  check('ENG2 다섯 곳을 두 곳씩 — 다섯 번 넣기(차례 · 빠짐 0) · 끝 done · 셈', out.state === 'done' && puts.join(',') === 'a1,a2,a3,a4,a5' && fin?.args.p_status === 'done' && out.done === 5 && out.created === 5, { out, puts })
+}
+{
+  const { rpc, calls } = fakeEngineRpc({ clients: ['b1', 'b2', 'b3'], putFail: { b2: 'db_error' } })
+  const evalSome = (row: { id: string }) => {
+    if (row.id === 'b1') throw new Error('업체 자료 원문 x')
+    return evalOk(row)
+  }
+  const out = await runEngine({ rpc, evaluate: evalSome, workspaceId: 'w', idempotencyKey: 'manual:x', today: '2026-12-01', deadline: Date.now() + 50_000 })
+  const errs = calls.filter((c) => c.name === 'growth_engine_client_error').map((c) => `${c.args.p_client_id}:${c.args.p_code}`)
+  check('ENG3 한 곳 평가 실패 · 한 곳 넣기 실패 → 그 업체만 실패로 적고 나머지는 넣음(짧은 이름만 · 원문 0)',
+    out.state === 'done' && errs.join(',') === 'b1:evaluate_failed,b2:put_db_error' && out.done === 1 && out.failed === 2 && !JSON.stringify(calls).includes('원문'), { out, errs })
+}
+{
+  const { rpc, calls } = fakeEngineRpc({ clients: ['p1', 'p2', 'p3'], pausedAfter: 1 })
+  const out = await runEngine({ rpc, evaluate: evalOk, workspaceId: 'w', idempotencyKey: 'manual:x', today: '2026-12-01', deadline: Date.now() + 50_000 })
+  const fin = calls.find((c) => c.name === 'growth_engine_finish')
+  check('ENG4 센터 [멈추기] → 넣기가 막히면(engine_paused) 멈춤으로 끝 · 넣은 한 곳 그대로', out.state === 'done' && fin?.args.p_status === 'stopped' && fin?.args.p_error_code === 'paused' && out.done === 1, { out })
+}
+{
+  let t = 0
+  const now = () => t
+  const { rpc, calls } = fakeEngineRpc({ clients: ['t1', 't2', 't3', 't4'] })
+  const slow = (row: { id: string }) => {
+    t += 20_000
+    return evalOk(row)
+  }
+  const out = await runEngine({ rpc, evaluate: slow, workspaceId: 'w', idempotencyKey: 'manual:x', today: '2026-12-01', deadline: 50_000, now })
+  const fin = calls.find((c) => c.name === 'growth_engine_finish')
+  check('ENG5 시간 한도 — 끝내기 몫을 남기고 일부(time_budget) · 멈춘 자리 = 마지막으로 넣은 곳', out.state === 'done' && fin?.args.p_status === 'partial' && fin?.args.p_error_code === 'time_budget' && out.cursor === 't2' && out.done === 2, { out })
+  const again = fakeEngineRpc({ clients: ['t1', 't2', 't3', 't4'], begin: { run_id: 'run-1', status: 'running', cursor: 't2', resumed: true } })
+  const out2 = await runEngine({ rpc: again.rpc, evaluate: evalOk, workspaceId: 'w', idempotencyKey: 'manual:x', today: '2026-12-01', deadline: Date.now() + 50_000 })
+  const firstPage = again.calls.find((c) => c.name === 'growth_engine_clients')
+  check('ENG6 같은 열쇠로 이어 하기 — 멈춘 자리 다음부터(t3 · t4) · 다 됨', out2.state === 'done' && firstPage?.args.p_after === 't2' && again.calls.filter((c) => c.name === 'growth_engine_put_client').map((c) => c.args.p_client_id).join(',') === 't3,t4', { out2 })
+}
+{
+  const { rpc, calls } = fakeEngineRpc({ noticesFail: true })
+  const out = await runEngine({ rpc, evaluate: evalOk, workspaceId: 'w', idempotencyKey: 'manual:x', today: '2026-12-01', deadline: Date.now() + 50_000 })
+  check('ENG7 공고 읽기 실패 → 오류로 끝 · 넣기 0', out.state === 'done' && calls.find((c) => c.name === 'growth_engine_finish')?.args.p_status === 'error' && !calls.some((c) => c.name === 'growth_engine_put_client'), out)
+  check('ENG8 실패 이름 다듬기 — 소문자 · 짧은 글자만', engineCode('Put DB<Error>!') === 'putdberror' && engineCode('') === 'failed' && engineCode('x'.repeat(90)).length === 60)
+}
+{
+  // 서버 함수 — 수동(로그인 · 권한) · 예약(비밀값) · 꺼짐 · 응답에 비밀값 · 토큰 0
+  const ENV = { SUPABASE_URL: 'https://x.supabase.co', SUPABASE_ANON_KEY: 'anon', GROWTH_ENGINE_SECRET: 'engine-secret-0123456789abcdefgh', CRON_SECRET: 'cron-secret-0123456789' }
+  const mk = (admin: boolean, targets: unknown = ['11111111-1111-4111-8111-111111111111'], targetKind = 'ok') => {
+    const seen: { url: string; auth: string; body: Record<string, unknown> }[] = []
+    const fake = fakeEngineRpc({ clients: ['k1'] })
+    const f = (async (url: string, init: RequestInit) => {
+      const name = String(url).split('/rpc/')[1]
+      const body = JSON.parse(String(init.body ?? '{}'))
+      seen.push({ url: name, auth: String((init.headers as Record<string, string>).Authorization), body })
+      if (name === 'growth_admin') return new Response(JSON.stringify(admin), { status: 200 })
+      if (name === 'growth_engine_targets') {
+        if (targetKind === 'disabled') return new Response(JSON.stringify({ code: '55000', message: 'engine disabled' }), { status: 400 })
+        return new Response(JSON.stringify(targets), { status: 200 })
+      }
+      const r = await fake.rpc(name, body)
+      return new Response(JSON.stringify(r.body), { status: r.ok ? 200 : 400 })
+    }) as unknown as typeof fetch
+    return { f, seen }
+  }
+  const call = async (method: string, url: string, headers: Record<string, string>, body: unknown, f: typeof fetch, env: Record<string, string> = ENV) => {
+    const res = { code: 0, body: null as unknown as Record<string, unknown> }
+    const r = { status: (c: number) => ((res.code = c), r), json: (x: Record<string, unknown>) => ((res.body = x), r), setHeader: () => undefined }
+    await engineHandler({ method, url, headers, body }, r, { env, fetch: f, now: () => Date.parse('2026-12-01T01:00:00Z'), loadEvaluator: async () => ({ evaluate: evalOk, version: 't' }) })
+    return res
+  }
+  const a = mk(false)
+  const r1 = await call('POST', '/api/growth-engine', { authorization: 'Bearer user-token' }, { requestId: 'req-00000001', workspaceId: '11111111-1111-4111-8111-111111111111' }, a.f)
+  const r2 = await call('POST', '/api/growth-engine', { authorization: 'Bearer user-token' }, { requestId: 'x', workspaceId: '11111111-1111-4111-8111-111111111111' }, a.f)
+  const r3 = await call('POST', '/api/growth-engine', { authorization: 'Bearer user-token' }, { requestId: 'req-00000001', workspaceId: 'nope' }, a.f)
+  check('ENG9 수동 — 권한 없으면 403 · 요청 번호 · 작업공간 모양 틀리면 400(엔진 함수 0)', r1.code === 403 && r2.code === 400 && r3.code === 400 && !a.seen.some((x) => x.url.startsWith('growth_engine_')), [r1, r2, r3])
+  const b = mk(true)
+  const r4 = await call('POST', '/api/growth-engine', { authorization: 'Bearer user-token' }, { requestId: 'req-00000001', workspaceId: '11111111-1111-4111-8111-111111111111', clientId: 'k1' }, b.f)
+  const beg = b.seen.find((x) => x.url === 'growth_engine_begin')
+  check('ENG10 수동 — 대표 로그인으로만 부름(비밀값 0) · 열쇠 manual:<요청 번호> · 업체 한 곳 · 200 · 셈',
+    r4.code === 200 && beg?.body.p_idempotency_key === 'manual:req-00000001' && beg?.body.p_client_id === 'k1' && b.seen.filter((x) => x.url.startsWith('growth_engine_')).every((x) => x.auth === 'Bearer user-token' && !('p_secret' in x.body)) && r4.body.done === 1, r4)
+  const c = mk(true)
+  const r5 = await call('GET', '/api/growth-engine', { authorization: 'Bearer wrong' }, null, c.f)
+  const r6 = await call('GET', '/api/growth-engine', { authorization: 'Bearer cron-secret-0123456789' }, null, c.f, { ...ENV, GROWTH_ENGINE_SECRET: '' })
+  const d = mk(true, [], 'disabled')
+  const r7 = await call('GET', '/api/growth-engine', { authorization: 'Bearer cron-secret-0123456789' }, null, d.f)
+  const e = mk(true, [])
+  const r8 = await call('GET', '/api/growth-engine', { authorization: 'Bearer cron-secret-0123456789' }, null, e.f)
+  check('ENG11 예약 — 예약 비밀값 틀리면 401 · 엔진 비밀값 없으면 503 꺼짐 · DB 에서 꺼져 있으면 503 꺼짐 · 대상 0 이면 200 아무것도 안 함',
+    r5.code === 401 && r6.code === 503 && r7.code === 503 && (r7.body.missing as Record<string, boolean>)?.enabled === true && r8.code === 200 && r8.body.note === 'no_targets' && !e.seen.some((x) => x.url === 'growth_engine_begin'), [r5, r6, r7, r8])
+  const g = mk(true)
+  const r9 = await call('GET', '/api/growth-engine', { authorization: 'Bearer cron-secret-0123456789' }, null, g.f)
+  const gb = g.seen.find((x) => x.url === 'growth_engine_begin')
+  check('ENG12 예약 — 모든 엔진 함수에 비밀값 · 열쇠 cron:<KST 날짜> · 응답에 비밀값 · 토큰 · 작업공간 전체 번호 0',
+    r9.code === 200 && gb?.body.p_idempotency_key === 'cron:2026-12-01' && g.seen.filter((x) => x.url.startsWith('growth_engine_')).every((x) => x.body.p_secret === ENV.GROWTH_ENGINE_SECRET && x.auth === 'Bearer anon')
+      && !/engine-secret|cron-secret|11111111-1111-4111/.test(JSON.stringify(r9.body)), r9)
+}
+{
+  // 서버 묶음(api/_growth/engine.gen.mjs)이 node 에서 그대로 돈다 — 화면과 같은 판정 · 같은 입력이면 같은 줄 · 판정 판 칸
+  const row = { id: 'srv-1', workspace_id: 'w', company_name: '시험', payload: { customFields: [{ id: 'f', label: '결산월', value: '12' }] }, updated_at: '2026-11-20T00:00:00Z' }
+  const notices = [{ id: '11111111-1111-1111-1111-111111111111', source_id: 'PBLN_1', title: '2026 소프트웨어 창업기업 사업화 지원', agency: '서울시', period_text: '2026-11-20 ~ 2026-12-30', target: '중소기업', summary: '창업 7년 이내', url: 'https://www.bizinfo.go.kr/x', apply_end: '2026-12-30' }]
+  const e1 = evaluateClient(row, notices, '2026-12-01')
+  const e2 = evaluateClient(row, notices, '2026-12-01')
+  const r0 = e1.rows[0] as Record<string, unknown> | undefined
+  check('ENG13 서버 묶음 — 같은 입력 같은 줄 · 판정 판(규칙 판 · 기준일 · 유효기간 · 근거 · 지문) · 엔진 판',
+    JSON.stringify(e1) === JSON.stringify(e2) && !!r0 && typeof r0.eligibility_rule_version === 'string' && r0.eligibility_basis_date === '2026-11-20' && String(r0.eligibility_valid_until) >= '2026-12-01'
+      && typeof (r0.eligibility_evidence as Record<string, unknown>)?.kind === 'string' && /^[0-9a-f]{32}$/.test(e1.profileHash) && typeof ENGINE_VERSION === 'string', { e1: JSON.stringify(e1).slice(0, 400) })
+  const changed = evaluateClient({ ...row, payload: { customFields: [{ id: 'f', label: '결산월', value: '6' }] } }, notices, '2026-12-01')
+  const later = evaluateClient(row, notices, '2026-12-02')
+  check('ENG14 회사 정보 지문 — 결산월이 바뀌면 다름 · 날짜만 지나면 같음(매일 실행이 승인 항목을 흔들지 않음)', changed.profileHash !== e1.profileHash && later.profileHash === e1.profileHash)
 }
 
 console.log(`\n성장관리 서버 시험 — 통과 ${passed} · 실패 ${failed}`)

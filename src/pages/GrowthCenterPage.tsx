@@ -15,6 +15,7 @@ import { ChevronLeft, ChevronRight, Copy, RefreshCw } from 'lucide-react'
 import { Line, List, More, Row } from './growthCenter/parts'
 import { md, when } from './growthCenter/format'
 import { ClientsView, GatesLine, MatchView, RereviewView } from './growthCenter/Phase2Views'
+import { EngineView } from './growthCenter/EngineView'
 import type { ClientOpsRecord } from '../types/clientOps'
 import { AuthContext } from '../auth/authContext'
 import { useCustomerViewAllowed } from './customerViewAccess'
@@ -48,6 +49,7 @@ import {
   listInstallations,
   listPendingItems,
   listRereview,
+  engineStatus,
   reviewItem,
   serviceLabel,
   setConsultStatus,
@@ -60,10 +62,11 @@ import {
   type InstallScope,
   type Installation,
   type RereviewRow,
+  type EngineStatus,
 } from '../services/growthCenter'
 
-type View = 'collect' | 'review' | 'ax' | 'consult' | 'match' | 'rereview' | 'clients'
-const VIEWS: View[] = ['collect', 'review', 'ax', 'consult', 'match', 'rereview', 'clients']
+type View = 'collect' | 'review' | 'ax' | 'consult' | 'match' | 'rereview' | 'clients' | 'engine'
+const VIEWS: View[] = ['collect', 'review', 'ax', 'consult', 'match', 'rereview', 'clients', 'engine']
 const VIEW_TITLE: Record<View, string> = {
   collect: '공고 수집',
   review: '승인 대기',
@@ -72,6 +75,7 @@ const VIEW_TITLE: Record<View, string> = {
   match: '공고로 추천 보내기',
   rereview: '다시 볼 항목',
   clients: '업체별 진행',
+  engine: '후보 계산',
 }
 const ENGAGED_STATES = new Set(['interested', 'consult_requested'])
 const PAGE = 5
@@ -86,6 +90,8 @@ interface Loaded {
   clients: ClientOpsRecord[]
   /** 2단계(0038) — 없으면 null(새 줄 숨김) */
   phase2: { rereview: RereviewRow[]; engaged: number } | null
+  /** 3단계(0039) 엔진 — 없으면 null(줄 숨김) */
+  engine: EngineStatus | null
 }
 
 export function GrowthCenterPage() {
@@ -131,7 +137,9 @@ export function GrowthCenterPage() {
           if (isGrowthPhase2Off(cause)) return null
           throw cause
         })
-      setData({ collect, server, pending, installs, consults, names: new Map(clients.map((c) => [c.id, c.companyName])), clients, phase2 })
+      // 3단계(0039) — 엔진 상태. 0039 전이면 줄만 숨긴다
+      const engine = phase2 ? await engineStatus(ws).catch(() => null) : null
+      setData({ collect, server, pending, installs, consults, names: new Map(clients.map((c) => [c.id, c.companyName])), clients, phase2, engine })
       setState('yes')
     } catch (cause) {
       setState(isGrowthCoreOff(cause) ? 'off' : 'error')
@@ -203,6 +211,16 @@ export function GrowthCenterPage() {
         <div className="mt-4">
           <List testId="gc-home">
             <Row label="공고 수집" value={summary.collect} onClick={() => go('collect')} testId="gc-row-collect" guide="fn-growth-collect" tone={summary.collect === '꺼짐' ? 'muted' : 'normal'} />
+            {data.engine && (
+              <Row
+                label="후보 계산"
+                value={data.engine.config.paused ? '멈춤' : data.engine.runs[0] ? `${md(data.engine.runs[0].startedAt.slice(0, 10))} 계산` : '아직 없음'}
+                onClick={() => go('engine')}
+                testId="gc-row-engine"
+                guide="fn-growth-engine"
+                tone={data.engine.config.paused ? 'alert' : 'normal'}
+              />
+            )}
             {data.phase2 && <Row label="공고로 추천 보내기" value={`열린 공고 ${data.collect?.open ?? 0}건`} onClick={() => go('match')} testId="gc-row-match" guide="fn-growth-match" />}
             <Row label="승인 대기" value={`${summary.pending}건`} onClick={() => go('review')} testId="gc-row-review" guide="fn-growth-review" tone={summary.pending > 0 ? 'alert' : 'normal'} />
             {data.phase2 && (
@@ -291,6 +309,17 @@ export function GrowthCenterPage() {
         />
       )}
       {state === 'yes' && data && ws && view === 'clients' && data.phase2 && <ClientsView ws={ws} clients={data.clients} name={name} />}
+      {state === 'yes' && data && ws && view === 'engine' && data.engine && (
+        <EngineView
+          ws={ws}
+          status={data.engine}
+          name={name}
+          onChanged={(msg) => {
+            showToast(msg)
+            void load()
+          }}
+        />
+      )}
 
       {state === 'yes' && data && view === 'ax' && (
         <div className="mt-4">

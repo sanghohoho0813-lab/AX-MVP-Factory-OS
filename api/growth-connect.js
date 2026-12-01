@@ -13,7 +13,7 @@
  *  POST ?op=consult    {topics[], message, idempotencyKey, itemId?, requesterLabel?} — 통합 상담(같은 번호면 한 건)
  *  GET  ?op=consults                                                     — 상담 단계 · 공개 문구(내 것 표시)
  *  GET  ?op=users · POST ?op=user {action, targetUserRef?, consentVersion?, scopes?} — 대표가 담당자 초대 · 동의 · 철회
- *  POST ?op=rotate-key                                  — 대표만 · 새 설치 키(한 번만) · 지금 키는 60분 뒤 끝(그동안 읽기만 — 다시 바꾸기 · 사람 관리 403 key_superseded)
+ *  POST ?op=rotate-key                                  — 대표만 · 새 설치 키(한 번만) · 지금 키는 60분 뒤 끝(그동안 읽기만 — 모든 쓰기 403 key_superseded · DB 함수가 막는다)
  *
  * 사용자 확인(0038): 설치 키는 '어느 회사의 AX' 만 알려 준다. AX 서버가 로그인 · 회사 소속 · 역할을 확인한 뒤
  * 가린 사용자 표시(X-Growth-User · 이메일 · 이름 0)를 붙인다. 등록된 대표 · 승인된 성장관리 담당자 · 지금 동의 판만 열린다.
@@ -41,7 +41,7 @@ const MESSAGES = {
   user_not_allowed: '이 사용자는 성장관리를 볼 수 없습니다 — 대표님 또는 대표님이 승인한 성장관리 담당자만 볼 수 있어요.',
   consent_required: '동의가 필요합니다 — 지금 동의 판에 동의한 뒤 다시 시도해 주세요.',
   consent_version: '동의 판이 바뀌었습니다 — 지금 판으로 다시 보내 주세요.',
-  key_superseded: '이 키는 이미 새 키로 바뀌었습니다 — 키 바꾸기 · 사람 초대 · 남 거두기는 새 키로 해 주세요(이 키는 60분 동안 읽기만).',
+  key_superseded: '이 키는 이미 새 키로 바뀌었습니다 — 60분 동안 읽기만 됩니다. 상태 바꾸기 · 숨김 · 열람 기록 · 상담 · 사용자 관리 · 키 바꾸기는 새 키로 해 주세요.',
 }
 const STATUS = {
   not_found: 404, not_allowed: 403, bad_input: 400, limit: 429, rate: 429, too_large: 413, bad_json: 400, method: 405, unknown_op: 404, not_installed: 503, unavailable: 503,

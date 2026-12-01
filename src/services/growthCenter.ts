@@ -635,3 +635,134 @@ export async function ruleGates(): Promise<RuleGate[]> {
   const d = await rpc<unknown>('growth_rule_gates', { p_service_ids: null })
   return (Array.isArray(d) ? (d as Record<string, unknown>[]) : []).map((r) => ({ serviceId: str(r.service_id), live: r.live === true, blocks: arr(r.blocks) }))
 }
+
+/* ================= 3단계(0039) — 중앙 엔진 실행(서버가 후보 계산 · 안전 모드) ================= */
+
+export type EngineCategory = 'visible' | 'auto_ready' | 'needs_approval' | 'under_review' | 'data_short' | 'excluded' | 'hidden'
+export const ENGINE_CATEGORY_ORDER: EngineCategory[] = ['needs_approval', 'auto_ready', 'under_review', 'data_short', 'visible', 'excluded', 'hidden']
+export const ENGINE_CATEGORY_LABEL: Record<EngineCategory, string> = {
+  visible: '고객에게 보임',
+  auto_ready: '자동 공개 가능',
+  needs_approval: '승인 필요',
+  under_review: '검토 중',
+  data_short: '자료 부족',
+  excluded: '제외',
+  hidden: '고객이 숨김',
+}
+export const ENGINE_RUN_STATUS_LABEL: Record<string, string> = { running: '도는 중', done: '다 됨', partial: '일부(이어서 할 수 있음)', stopped: '멈춤', error: '실패' }
+
+export interface EngineRun {
+  id: string
+  scope: 'all' | 'client'
+  clientId: string | null
+  trigger: 'manual' | 'cron'
+  status: string
+  total: number
+  done: number
+  failed: number
+  created: number
+  refreshed: number
+  stale: number
+  errorCode: string
+  idempotencyKey: string
+  startedAt: string
+  finishedAt: string
+}
+export interface EngineClient {
+  clientId: string
+  company: string
+  lastAt: string
+  status: 'ok' | 'error'
+  errorCode: string
+  counts: Partial<Record<EngineCategory | 'asks', number>>
+  asks: { serviceId: string; ask: string }[]
+}
+export interface EngineStatus {
+  config: { paused: boolean; autoPublish: boolean; cronEnabled: boolean; secretSet: boolean; cronTarget: boolean }
+  runs: EngineRun[]
+  clients: EngineClient[]
+}
+
+/** 0039 가 아직 없는가 — 엔진 줄만 숨긴다 */
+function isEngineOff(cause: unknown): boolean {
+  const o = cause as { message?: unknown; code?: unknown } | null
+  const msg = [o?.message, o?.code].filter((v) => typeof v === 'string').join(' ') || String(cause)
+  return isGrowthCoreOff(cause) || /PGRST202|42883|growth_engine_status/i.test(msg)
+}
+
+export async function engineStatus(ws: string): Promise<EngineStatus | null> {
+  let d: Record<string, unknown> | null
+  try {
+    d = await rpc<Record<string, unknown>>('growth_engine_status', { p_workspace_id: ws })
+  } catch (cause) {
+    if (isEngineOff(cause)) return null
+    throw cause
+  }
+  const c = (d?.config ?? {}) as Record<string, unknown>
+  const runs = (Array.isArray(d?.runs) ? (d.runs as Record<string, unknown>[]) : []).map((r) => ({
+    id: str(r.id),
+    scope: (r.scope === 'client' ? 'client' : 'all') as EngineRun['scope'],
+    clientId: typeof r.client_id === 'string' ? r.client_id : null,
+    trigger: (r.trigger === 'cron' ? 'cron' : 'manual') as EngineRun['trigger'],
+    status: str(r.status),
+    total: num(r.clients_total),
+    done: num(r.clients_done),
+    failed: num(r.clients_failed),
+    created: num(r.items_created),
+    refreshed: num(r.items_refreshed),
+    stale: num(r.items_stale),
+    errorCode: str(r.error_code),
+    idempotencyKey: str(r.idempotency_key),
+    startedAt: str(r.started_at),
+    finishedAt: str(r.finished_at),
+  }))
+  const clients = (Array.isArray(d?.clients) ? (d.clients as Record<string, unknown>[]) : []).map((r) => {
+    const counts: EngineClient['counts'] = {}
+    for (const [k, v] of Object.entries((r.counts ?? {}) as Record<string, unknown>)) if (typeof v === 'number') counts[k as EngineCategory] = v
+    return {
+      clientId: str(r.client_id),
+      company: str(r.company),
+      lastAt: str(r.last_at),
+      status: (r.status === 'error' ? 'error' : 'ok') as EngineClient['status'],
+      errorCode: str(r.error_code),
+      counts,
+      asks: (Array.isArray(r.asks) ? (r.asks as Record<string, unknown>[]) : []).map((a) => ({ serviceId: str(a.serviceId), ask: str(a.ask) })).filter((a) => a.ask),
+    }
+  })
+  return {
+    config: { paused: c.paused === true, autoPublish: c.auto_publish === true, cronEnabled: c.cron_enabled === true, secretSet: c.secret_set === true, cronTarget: c.cron_target === true },
+    runs,
+    clients,
+  }
+}
+
+/** 멈춤 · 다시 켬 · 예약 대상 넣기/빼기 — 예약 켜기 · 자동 공개 켜기는 여기 없다(SQL · 대표 승인 뒤) */
+export async function engineSet(ws: string, action: 'pause' | 'resume' | 'target_on' | 'target_off'): Promise<void> {
+  await rpc('growth_engine_set', { p_workspace_id: ws, p_action: action })
+}
+
+export type EngineRunResult =
+  | { ok: true; status: string; done: number; failed: number; created: number; refreshed: number; stale: number }
+  | { ok: false; reason: 'off' | 'paused' | 'locked' | 'running' | 'not_allowed' | 'not_installed' | 'failed' }
+
+/** 대표 수동 실행 — 서버 함수가 후보를 계산해 넣는다(같은 requestId 면 멈춘 자리부터) */
+export async function engineRun(ws: string, requestId: string, clientId: string | null = null): Promise<EngineRunResult> {
+  try {
+    const r = await fetch('/api/growth-engine', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${await token()}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ requestId, workspaceId: ws, clientId }),
+    })
+    const j = (await r.json().catch(() => ({}))) as Record<string, unknown>
+    if (r.ok) return { ok: true, status: str(j.status, 'done'), done: num(j.done), failed: num(j.failed), created: num(j.created), refreshed: num(j.refreshed), stale: num(j.stale) }
+    if (j.error === 'paused') return { ok: false, reason: 'paused' }
+    if (j.error === 'locked') return { ok: false, reason: 'locked' }
+    if (j.error === 'running') return { ok: false, reason: 'running' }
+    if (r.status === 403) return { ok: false, reason: 'not_allowed' }
+    if (j.error === 'not_installed') return { ok: false, reason: 'not_installed' }
+    if (j.error === 'off' || j.error === 'disabled') return { ok: false, reason: 'off' }
+    return { ok: false, reason: 'failed' }
+  } catch {
+    return { ok: false, reason: 'failed' }
+  }
+}

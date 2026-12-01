@@ -179,7 +179,7 @@
     "test:growth": "vite build --config vite.growth.config.mjs && node .growth-out/growth.mjs",
     "test:growthnet": "vite build --config vite.growthnet.config.mjs && node .growthnet-out/growthnet.mjs",
     "test:growthengine": "vite build --config vite.growthengine.config.mjs && node .growthengine-out/growthengine.mjs",
-    "test:growthserver": "vite build --config vite.growthserver.config.mjs && node .growthserver-out/growthserver.mjs",
+    "test:growthserver": "node scripts/build-growth-engine.mjs --check && vite build --config vite.growthserver.config.mjs && node .growthserver-out/growthserver.mjs",
     "qa:growth": "node e2e/growth.mjs",
     "qa:growthportal": "node e2e/growth-portal.mjs",
     "qa:growthconnect": "node e2e/growth-connect.mjs",

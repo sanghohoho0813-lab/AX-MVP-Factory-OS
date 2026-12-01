@@ -205,6 +205,33 @@ export function liveGate(
   return { ok: blocks.length === 0, blocks }
 }
 
+/**
+ * 규칙의 근거 종류(3단계) — 법정 의무 · 법령 혜택 · 공고 맞춤 · 미래AI랩 권장 일정 · 내부 경험칙을 섞지 않는다.
+ *  - legal_obligation: 법정 신고 · 등기 · 보고 의무(카탈로그 obligation) — 고객이 숨기지 못한다
+ *  - legal_benefit:    법령 · 고시가 정한 혜택 · 기한(감면 · 경정청구 · 인증 요건 · 갱신) — 받을지는 고객이 고른다
+ *  - notice_match:     공식 공고(기업마당)의 조건과 맞춰 본 것
+ *  - mirae_schedule:   미래AI랩이 권하는 업무 일정(가결산 · 시기 안내) — 법정 의무가 아니다(고객 글에 '의무' 라고 쓰지 않는다)
+ *  - practice:         내부 경험칙(실무 비교) — 고객 화면에 근거로 내보내지 않는다
+ */
+export type RuleBasis = 'legal_obligation' | 'legal_benefit' | 'notice_match' | 'mirae_schedule' | 'practice'
+export const RULE_BASIS_LABEL: Record<RuleBasis, string> = {
+  legal_obligation: '법정 의무',
+  legal_benefit: '법령 · 고시 혜택',
+  notice_match: '공고 조건 맞춤',
+  mirae_schedule: '미래AI랩 권장 일정(의무 아님)',
+  practice: '내부 경험칙',
+}
+export function ruleBasis(serviceId: string): RuleBasis | null {
+  const s = serviceById(serviceId)
+  const rule = ruleFor(serviceId)
+  if (!s || !rule) return null
+  if (s.obligation) return 'legal_obligation'
+  if (s.category === 'GOV') return 'notice_match'
+  if (rule.kinds.includes('legal')) return 'legal_benefit'
+  if (rule.kinds.includes('policy')) return 'mirae_schedule'
+  return 'practice'
+}
+
 /** 문서 · 시험용 요약 — 카탈로그 · 규칙 · 출처가 서로 맞는가 */
 export function registryProblems(): string[] {
   const out: string[] = []
