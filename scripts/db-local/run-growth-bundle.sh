@@ -166,6 +166,8 @@ crow3() { echo "$1" | grep -cE "^00(37|38|39)\|.*\|$2\$"; }
 quiet3() { one "select (select count(*) from public.growth_rule_status where status = 'ACTIVE') || ' ' || (select count(*) from public.growth_collect_config where enabled) || ' ' || (select count(*) from public.growth_installations) || ' ' || (select count(*) from public.growth_items) || ' ' || (select (auto_publish or cron_enabled)::text from public.growth_engine_config where id = 1) || ' ' || (select count(*) from public.growth_engine_runs);"; }
 fresh
 blk supabase/manual/apply_0033_0036_all.sql > /dev/null
+pre=$(blk supabase/manual/precheck_growth_ops.sql)
+check "중앙 묶음 ⑫ 사전 점검 SQL(읽기만) — 0033~0036 '들어감' 4 · 0037~0039 '없음' 3 · 수집 · 엔진 · 규칙 · 연결 '표 없음' 4 · 오류 0" "$(echo "$pre" | grep -cE '^[1-4]\|.*\|들어감\|') $(echo "$pre" | grep -cE '^[5-7]\|.*\|없음\|') $(echo "$pre" | grep -cE '^(8|9|10|11)\|.*\|표 없음\|') $(echo "$pre" | grep -c ERROR)" "4 3 4 0"
 out=$(blk $CC3)
 check "중앙 묶음 ⑫ 넣기 전 점검: 오류 0 · 세 줄 '없음' · 읽기 전용 · 만들기/고치기 문장 0 · 묶음에 표 · 열 지우기 0" "$(echo "$out" | grep -c ERROR) $(crow3 "$out" 없음) $(grep -v '^--' $CC3 | grep -m1 -v '^\s*$') $(grep -v '^\s*--' $CC3 | grep -ciE '\b(create|alter|drop|insert|update|delete|grant|revoke|truncate)\b') $(grep -v '^\s*--' $CB3 | grep -ciE 'drop table|drop column|truncate')" "0 3 set transaction read only; 0 0"
 sed 's/^commit;$/select 1\/0;\ncommit;/' $CB3 > /tmp/central3-bundle-broken.sql
@@ -174,6 +176,8 @@ check "중앙 묶음 ⑫ 중간에 멈추면 — 오류 남 · 세 줄 모두 '�
 out=$(blkf $CB3)
 check "중앙 묶음 ⑫ 한 번 붙여 넣기 — 오류 0 · 세 줄 '들어감' · 확인 0037 1~5 · 0038 1~6 · 0039 1~6 '좋음' · 앞 네 줄 그대로" "$(echo "$out" | grep -c ERROR) $(crow3 "$out" 들어감) $(good supabase/manual/verify_after_0037.sql 5) $(good supabase/manual/verify_after_0038.sql 6) $(good supabase/manual/verify_after_0039.sql 6) $(blk supabase/manual/check_applied_0033_0036.sql | grep -cE '^00(33|34|35|36)\|.*\|들어감$')" "0 3 5 6 6 4"
 check "중앙 묶음 ⑫ 넣어도 켜진 것 0 — 규칙 0 · 수집 0 · 연결 0 · 항목 0 · 자동 공개/예약 꺼짐 · 엔진 실행 0" "$(quiet3)" "0 0 0 0 false 0"
+pre=$(blk supabase/manual/precheck_growth_ops.sql)
+check "중앙 묶음 ⑫ 넣은 뒤 사전 점검 SQL — 일곱 줄 '들어감' · 수집 false · 자동 공개 false · 예약 false · ACTIVE 0 · 연결 0" "$(echo "$pre" | grep -cE '^[1-7]\|.*\|들어감\|') $(echo "$pre" | grep -E '^8\|' | cut -d'|' -f3) $(echo "$pre" | grep -E '^9\|' | cut -d'|' -f3) $(echo "$pre" | grep -E '^10\|' | cut -d'|' -f3) $(echo "$pre" | grep -E '^11\|' | cut -d'|' -f3)" "7 false 자동 공개 false · 예약 false 0 0"
 out=$(blkf $CB3)
 out2=$(sed 's/^/    /' $CB3 | blkfs)
 check "중앙 묶음 ⑫ 다시 넣어도 · 들여쓰기로 붙여도 — 오류 0 · 세 줄 '들어감' · 확인 '좋음' 그대로 · 켜진 것 0" "$(echo "$out" | grep -c ERROR) $(echo "$out2" | grep -c ERROR) $(crow3 "$out2" 들어감) $(good supabase/manual/verify_after_0039.sql 6) $(quiet3)" "0 0 3 6 0 0 0 0 false 0"
