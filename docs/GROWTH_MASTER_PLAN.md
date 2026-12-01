@@ -115,9 +115,11 @@
 ## 6. 시험(다시 돌리는 법)
 
 ```bash
-npm run test:growthnet          # 순수 규칙 71(카탈로그 · 관문 · 규모 · 자격 · 매출 증가 · 상태)
-npm run test:growthengine       # 추천 엔진 · 정책금융 실무 · 센터 흐름 53
-npm run test:growthserver       # 서버 함수 69(수집기 시간 한도 · 건너뜀 · 끝내기 실패 · 연결 API 사용자 인증)
-npm run qa:db                   # test-0037 · test-0038(SQL 185) + 되돌리기 왕복 + 운영 모양 묶음 연습(⑪ 0037 + 0038 한 장)
-npm run qa:growthconnect        # 진짜 DB · PostgREST · 서버 함수 · 브라우저 52(AX 넷 · DEMO · 수집 · 관문 일치 · 사용자 · 동시성 · 홈페이지 계정 · 센터 2단계 · 390)
+npm run test:growthnet          # 순수 규칙(카탈로그 · 관문 · 규모 · 자격 · 매출 증가 · 상태 · 근거 종류)
+npm run test:growthengine       # 추천 엔진 · 정책금융 실무 · 센터 흐름
+npm run test:growthserver       # 서버 함수 89(수집기 · 연결 API · 예전 키 쓰기 · 엔진 실행 · 이어 하기 · 엔진 묶음 --check)
+npm run test:growthkit          # 고객사 AX 공통 키트 12(사람 표시 · 역할 · 장애 때 비켜 서기 · 화면 모양에 키 0 · 권한 확인 · CSRF)
+npm run qa:db                   # test-0037 · 0038 · 0039(A~E · R1~R9) + 되돌리기 왕복 + 켜기 SQL 셋 + 운영 모양 묶음 연습 ⑪ ⑫(0037~0039 한 장 · 사전 점검)
+npm run qa:growthconnect        # 진짜 DB · PostgREST · 서버 함수 · 브라우저 53(AX · DEMO · 수집 · 관문 일치 · 사용자 · 동시성 · 홈페이지 계정 · 센터)
+npm run qa:growthflow           # 3단계 전체 흐름 30(수집 → 엔진 → 승인 → AX → 상담 · 정정 · 규칙 판 · 예전 키 · 키트 · 화면 · 390)
 ```
