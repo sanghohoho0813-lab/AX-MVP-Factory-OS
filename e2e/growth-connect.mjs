@@ -551,18 +551,21 @@ try {
 
     // 공고 수집 — 서버 준비 · [지금 새로 받기](진짜 서버 함수 → DB)
     const runsBefore = sql(`select count(*) from public.grant_collect_runs where trigger = 'manual'`)
-    bizPages = [[notice('PBLN_000001', '2027 창업 사업화 지원(마감 연장)'), notice('PBLN_000004', '새 공고 — 디자인 바우처')]]
+    // 운영 적용 준비: 기업마당이 전체 건수(totCnt)를 주면 알림에 '전체 n건 중 m건' · 수집 기록에도 같은 한 줄(첫 수집 쪽 나눔 확인)
+    bizPages = [[notice('PBLN_000001', '2027 창업 사업화 지원(마감 연장)', { totCnt: 2 }), notice('PBLN_000004', '새 공고 — 디자인 바우처', { totCnt: 2 })]]
     await go(o.page, '/growth-center?view=collect')
     await o.page.getByTestId('gc-collect').waitFor()
     const server = await o.page.getByTestId('gc-collect-server').innerText()
     await o.page.getByTestId('gc-collect-now').click()
-    await o.page.waitForTimeout(1200)
+    const toast = await o.page.getByTestId('toast-stack').getByText(/받았어요/).first().innerText({ timeout: 10_000 }).catch(() => '')
     await shot(o.page, 'gc-ui-7-collect')
+    const runDetail = sql(`select status || ' ' || coalesce(error_detail, '-') from public.grant_collect_runs where trigger = 'manual' order by started_at desc limit 1`)
     check(
-      'GC20 공고 수집 — 서버 준비 있음 · 있음 · 있음 · [지금 새로 받기] → 수동 수집 한 번 · 새 공고 들어옴',
+      'GC20 공고 수집 — 서버 준비 있음 · 있음 · 있음 · [지금 새로 받기] → 수동 수집 한 번 · 새 공고 들어옴 · 알림 · 수집 기록에 "전체 2건 중 2건"',
       /있음 · 있음 · 있음/.test(server) && Number(sql(`select count(*) from public.grant_collect_runs where trigger = 'manual'`)) === Number(runsBefore) + 1 &&
-        sql(`select count(*) from public.grant_notices where source_id = 'PBLN_000004'`) === '1',
-      { server, runsBefore },
+        sql(`select count(*) from public.grant_notices where source_id = 'PBLN_000004'`) === '1' &&
+        /전체 2건 중 2건/.test(toast) && runDetail === 'ok 기업마당 전체 2건 · 받은 2건',
+      { server, runsBefore, toast, runDetail },
     )
 
     // 팀장 — 센터 막힘 · 설정 줄 없음 · 성장 표 읽기 0
