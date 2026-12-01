@@ -57,7 +57,7 @@
 
 1. 운영 DB 에 0037(`GROWTH_MASTER_PLAN.md` §0).
 2. 비밀값 하나 만들기 — 사람이 짓지 말고 `openssl rand -hex 32`(64자 · 아무 데도 적지 않음) → Vercel 환경변수 `GROWTH_COLLECT_SECRET` 에 넣기(VITE_ 금지).
-3. 같은 비밀값의 해시만 DB 에 — `supabase/manual/growth_collect_enable.sql`(값 자리만 바꿔 SQL Editor 에서 · 처음엔 `enabled = false`).
+3. 같은 비밀값의 해시만 DB 에 — 내 컴퓨터에서 `printf '%s' '그 값' | sha256sum` 으로 만든 64자리를 `supabase/manual/growth_collect_enable.sql` 의 값 자리에(평문은 SQL Editor 에도 넣지 않음 · 처음엔 `enabled = false` · 값 자리 그대로면 바뀜 0).
 4. 기업마당 키는 이미 있는 `BIZINFO_API_KEY` 를 같이 쓴다.
 5. 센터 › 공고 수집 '서버 준비' 가 `있음 · 있음 · …` 인지 보고 → SQL 로 `enabled = true` → [지금 새로 받기] 한 번 → 마지막 실행 '다 받음/일부만 받음'.
 6. 예약(매일 아침)은 **그다음 따로 승인** — Vercel 환경변수 `CRON_SECRET`(16자 이상) + `vercel.json` 에 아래 한 덩어리. **지금 저장소에는 넣지 않았다.**

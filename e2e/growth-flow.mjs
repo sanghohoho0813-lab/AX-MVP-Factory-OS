@@ -364,14 +364,14 @@ try {
   const rotK = await rep.rotateKey()
   const oldReadK = await rep.items()
   const oldWriteK = await rep.consult({ topics: ['grant'], message: '예전 키로', idempotencyKey: 'ax-btn-000002' })
-  const kit2 = createGrowthConnect({ ...kitBase, apiKey: rotK.data?.api_key ?? '' })
+  const kit2 = createGrowthConnect({ ...kitBase, apiKey: rotK.apiKey ?? '' })
   const newWriteK = await kit2.forViewer(repV).consult({ topics: ['grant'], message: '새 키로', idempotencyKey: 'ax-btn-000002' })
   kitDown = true
   const t0 = Date.now()
   const downK = await kit2.forViewer(repV).items()
   const downMs = Date.now() - t0
   kitDown = false
-  const slowKit = createGrowthConnect({ ...kitBase, apiKey: rotK.data?.api_key ?? '', timeoutMs: 600, fetch: (_u, init) => new Promise((_r, rej) => init.signal.addEventListener('abort', () => rej(new Error('abort')))) })
+  const slowKit = createGrowthConnect({ ...kitBase, apiKey: rotK.apiKey ?? '', timeoutMs: 600, fetch: (_u, init) => new Promise((_r, rej) => init.signal.addEventListener('abort', () => rej(new Error('abort')))) })
   const slowK = await slowKit.forViewer(repV).items()
   check('GF20d 키트 — 키 바꾸기 → 예전 키 읽기 200 · 쓰기 key_superseded · 새 키로 쓰기 · 중앙 꺼짐/느림 → 예외 없이 unavailable(시간 한도 안)',
     rotK.ok === true && oldReadK.ok === true && oldWriteK.kind === 'key_superseded' && newWriteK.ok === true && downK.kind === 'unavailable' && downMs < 1000 && slowK.kind === 'unavailable',

@@ -32,15 +32,33 @@ async function viewerOf(req) {
   })
 }
 
+/** 이 AX 의 화면 주소(자리) — 다른 사이트에서 몰래 보낸 요청(CSRF)을 막는 데 쓴다 */
+const APP_ORIGIN = process.env.AX_APP_ORIGIN // 예: https://ax.example.com
+
 export const growthRouter = express.Router()
 growthRouter.use(express.json({ limit: '8kb' }))
 
-/** 모든 성장관리 경로 앞 — 로그인 · 소속이 확인되지 않으면 401(중앙을 부르지 않는다) */
-growthRouter.use(async (req, res, next) => {
-  const v = await viewerOf(req)
-  if (!v) return res.status(401).json({ ok: false })
-  req.growth = growth.forViewer(v) // 직원 · 고객 계정이면 allowed=false → 모든 호출이 not_allowed(중앙 0)
+/**
+ * 바꾸는 요청(POST)은 이 AX 화면에서 온 JSON 만 — 다른 사이트의 폼 전송 · 이미지 요청으로 동의 · 초대가 몰래 적히지 않게.
+ * (쿠키 SameSite=Lax · Strict 와 함께 쓴다. CSRF 토큰을 이미 쓰는 AX 라면 그 검사로 바꿔도 된다.)
+ */
+growthRouter.use((req, res, next) => {
+  if (req.method === 'GET') return next()
+  const origin = req.get('Origin')
+  if (!APP_ORIGIN || origin !== APP_ORIGIN || !req.is('application/json')) return res.status(403).json({ ok: false })
   next()
+})
+
+/** 모든 성장관리 경로 앞 — 로그인 · 소속이 확인되지 않으면 401(중앙을 부르지 않는다) · 어떤 오류도 AX 를 멈추지 않게 */
+growthRouter.use(async (req, res, next) => {
+  try {
+    const v = await viewerOf(req)
+    if (!v) return res.status(401).json({ ok: false })
+    req.growth = growth.forViewer(v) // 직원 · 고객 계정이면 allowed=false → 모든 호출이 not_allowed(중앙 0)
+    next()
+  } catch {
+    res.status(200).json({ ok: false, unavailable: true, kind: 'unavailable' })
+  }
 })
 
 growthRouter.get('/items', async (req, res) => {

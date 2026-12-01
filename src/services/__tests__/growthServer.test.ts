@@ -589,6 +589,7 @@ function fakeEngineRpc(opts: { clients?: string[]; begin?: Record<string, unknow
     if (name === 'growth_engine_begin') return { ok: true, body: opts.begin ?? { run_id: 'run-1', status: 'running', cursor: '' }, kind: 'ok' }
     if (name === 'growth_engine_notices') return opts.noticesFail ? { ok: false, body: null, kind: 'db_error' } : { ok: true, body: [{ id: 'n1' }], kind: 'ok' }
     if (name === 'growth_engine_clients') {
+      if (Array.isArray(args.p_ids)) return { ok: true, body: clients.filter((c) => (args.p_ids as string[]).includes(c)).map((id) => ({ id, workspace_id: 'w', payload: {} })), kind: 'ok' }
       const after = String(args.p_after ?? '')
       const lim = Number(args.p_limit)
       return { ok: true, body: clients.filter((c) => c > after).slice(0, lim).map((id) => ({ id, workspace_id: 'w', payload: {} })), kind: 'ok' }
@@ -664,6 +665,15 @@ const evalOk = (row: { id: string }) => ({ rows: [{ service_id: 'GOV02', scope_k
   const out = await runEngine({ rpc, evaluate: evalOk, workspaceId: 'w', idempotencyKey: 'manual:x', today: '2026-12-01', deadline: Date.now() + 50_000 })
   check('ENG7 공고 읽기 실패 → 오류로 끝 · 넣기 0', out.state === 'done' && calls.find((c) => c.name === 'growth_engine_finish')?.args.p_status === 'error' && !calls.some((c) => c.name === 'growth_engine_put_client'), out)
   check('ENG8 실패 이름 다듬기 — 소문자 · 짧은 글자만', engineCode('Put DB<Error>!') === 'putdberror' && engineCode('') === 'failed' && engineCode('x'.repeat(90)).length === 60)
+}
+{
+  // 이어 하기 — DB 가 알려 준 '지난번 실패한 업체' 부터 다시 넣고, 그다음 멈춘 자리부터(독립 검토 P2)
+  const { rpc, calls } = fakeEngineRpc({ clients: ['r1', 'r2', 'r3', 'r4'], begin: { run_id: 'run-2', status: 'running', cursor: 'r3', resumed: true, retry: ['r1', 'r2'] } })
+  const out = await runEngine({ rpc, evaluate: evalOk, workspaceId: 'w', idempotencyKey: 'manual:x', today: '2026-12-01', deadline: Date.now() + 50_000 })
+  const puts = calls.filter((c) => c.name === 'growth_engine_put_client').map((c) => c.args.p_client_id).join(',')
+  const firstRead = calls.find((c) => c.name === 'growth_engine_clients')
+  check('ENG15 이어 하기 — 실패한 업체(r1 · r2) 먼저 다시 → 멈춘 자리(r3) 다음(r4) · 다 됨 · 멈춘 자리는 실패 업체로 되돌아가지 않음',
+    out.state === 'done' && puts === 'r1,r2,r4' && Array.isArray(firstRead?.args.p_ids) && out.cursor === 'r4', { out, puts })
 }
 {
   // 서버 함수 — 수동(로그인 · 권한) · 예약(비밀값) · 꺼짐 · 응답에 비밀값 · 토큰 0

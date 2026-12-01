@@ -50,8 +50,10 @@ export function createGrowthConnect(opts) {
   const timeoutMs = Math.min(10_000, Math.max(500, Number(opts?.timeoutMs) || 4_000))
   const f = opts?.fetch ?? globalThis.fetch
   const onEvent = typeof opts?.onEvent === 'function' ? opts.onEvent : () => {}
-  const configured = /^https:\/\//.test(baseUrl) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(baseUrl)
+  // 주소 · 사람 표시 비밀값이 없거나 짧으면 부르지 않는다(예외를 던지지 않고 not_configured — AX 의 다른 기능은 그대로)
+  const configured = (/^https:\/\//.test(baseUrl) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(baseUrl)) && secret.length >= 24
   const keyOk = /^gxk_[0-9a-f]{64}$/.test(apiKey)
+  const notConfigured = async () => ({ ok: false, kind: 'not_configured' })
 
   async function call(op, { method = 'GET', body, query = '', userRef = null, noKey = false } = {}) {
     const started = Date.now()
@@ -107,6 +109,7 @@ export function createGrowthConnect(opts) {
      * @param {{ linkToken: string, representative: { companyId: string, userId: string, role: string }, consentScopes?: string[], representativeLabel?: string }} p
      */
     async exchange({ linkToken, representative, consentScopes = ['growth_items', 'consultations'], representativeLabel = '대표' }) {
+      if (!configured) return { ok: false, kind: 'not_configured' }
       if (!/^gxl_[0-9a-f]{20,}$/.test(String(linkToken ?? ''))) return { ok: false, kind: 'bad_input' }
       if (!representative || representative.role !== 'representative') return { ok: false, kind: 'not_allowed' }
       const scopes = [...new Set((Array.isArray(consentScopes) ? consentScopes : []).filter((s) => SCOPES.has(s)))]
@@ -127,12 +130,22 @@ export function createGrowthConnect(opts) {
      */
     forViewer(viewer) {
       const allowed = !!viewer && ALLOWED_ROLES.has(String(viewer.role)) && !!viewer.companyId && !!viewer.userId
-      if (!allowed) {
-        const no = async () => ({ ok: false, kind: 'not_allowed' })
+      if (!allowed || !configured) {
+        const no = allowed ? notConfigured : async () => ({ ok: false, kind: 'not_allowed' })
         return { allowed: false, userRef: null, items: no, setState: no, servicePref: no, seen: no, consult: no, consults: no, users: no, invite: no, revokeUser: no, consent: no, revoke: no, rotateKey: no }
       }
       const userRef = userRefFor(secret, viewer.companyId, viewer.userId)
       const as = (op, o = {}) => call(op, { ...o, userRef })
+      // 대상 사람도 이 viewer 의 회사로만 표시를 만든다(빈 번호면 부르지 않음 — 예외 0)
+      const sameCompany = async (targetUserId, go) => {
+        let ref
+        try {
+          ref = userRefFor(secret, viewer.companyId, targetUserId)
+        } catch {
+          return { ok: false, kind: 'bad_input' }
+        }
+        return go(ref)
+      }
       return {
         allowed: true,
         userRef,
@@ -152,21 +165,47 @@ export function createGrowthConnect(opts) {
         consults: () => as('consults'),
         users: () => as('users'),
         /** 대표만 · 같은 회사 사람만(회사는 이 viewer 의 회사로 고정 — 다른 회사 사람 표시를 만들 길이 없다) */
-        invite: (targetUserId) => as('user', { method: 'POST', body: { action: 'invite', targetUserRef: userRefFor(secret, viewer.companyId, targetUserId) } }),
-        revokeUser: (targetUserId) => as('user', { method: 'POST', body: { action: 'revoke', targetUserRef: userRefFor(secret, viewer.companyId, targetUserId) } }),
+        invite: (targetUserId) => sameCompany(targetUserId, (ref) => as('user', { method: 'POST', body: { action: 'invite', targetUserRef: ref } })),
+        revokeUser: (targetUserId) => sameCompany(targetUserId, (ref) => as('user', { method: 'POST', body: { action: 'revoke', targetUserRef: ref } })),
         /** 본인 동의(이 viewer 본인 · 지금 판) */
         consent: (scopes = ['growth_items', 'consultations']) => as('user', { method: 'POST', body: { action: 'consent', consentVersion: CONSENT_VERSION, scopes: scopes.filter((s) => SCOPES.has(s)) } }),
         /** 본인 스스로 거두기 */
         revoke: () => as('user', { method: 'POST', body: { action: 'revoke' } }),
-        /** 대표만 · 새 키는 응답에 한 번만 — 받은 즉시 이 서버의 비밀 저장소로 옮기고(60분 안) 기록에 남기지 않는다 */
-        rotateKey: () => as('rotate-key', { method: 'POST', body: {} }),
+        /**
+         * 대표만 · 새 키는 응답에 한 번만 — 받은 즉시 이 서버의 비밀 저장소로 옮기고(60분 안) 기록에 남기지 않는다.
+         * 새 키는 data 밖(apiKey)으로만 준다 — forBrowser 에 넣어도 화면으로 가지 않는다.
+         */
+        rotateKey: async () => {
+          const r = await as('rotate-key', { method: 'POST', body: {} })
+          if (!r.ok) return r
+          const key = r.data && typeof r.data.api_key === 'string' ? r.data.api_key : null
+          if (!key) return { ok: false, kind: 'unavailable' }
+          return { ok: true, apiKey: key, expiresAt: r.data.expires_at ?? null, oldKeyValidUntil: r.data.old_key_valid_until ?? null, data: { rotated: true } }
+        },
       }
     },
   }
 }
 
-/** 브라우저로 보낼 때 쓰는 모양 — 중앙이 준 것 가운데 화면에 필요한 칸만(키 · 사용자 표시 · 요청 번호 0) */
+/** 화면으로 보내지 않는 칸 — 설치 키 · 연결 번호 · 사람 표시(가린 값이라도 브라우저가 중앙을 직접 부르는 데 쓰일 수 있다) */
+const NEVER_TO_BROWSER = new Set(['api_key', 'apiKey', 'installation_id', 'user_ref', 'userRef', 'request_id', 'requestId', 'targetUserRef'])
+function strip(v, depth = 0) {
+  if (depth > 8) return null
+  if (Array.isArray(v)) return v.map((x) => strip(x, depth + 1))
+  if (v && typeof v === 'object') {
+    const out = {}
+    for (const [k, x] of Object.entries(v)) if (!NEVER_TO_BROWSER.has(k)) out[k] = strip(x, depth + 1)
+    return out
+  }
+  if (typeof v === 'string' && /^gx[kl]_[0-9a-f]{20,}$/.test(v)) return null
+  return v
+}
+
+/**
+ * 브라우저로 보낼 때 쓰는 모양 — 중앙이 준 것 가운데 화면에 필요한 칸만(키 · 연결 번호 · 사람 표시 · 요청 번호 0).
+ * 담당자 목록(users)의 사람 표시는 빠진다 — 화면에 이름을 보이려면 이 서버에서 자기 사용자 목록으로 맞춰(userRefFor) 이름을 붙인다.
+ */
 export function forBrowser(result) {
   if (!result?.ok) return { ok: false, unavailable: result?.kind === 'unavailable' || result?.kind === 'not_configured', kind: result?.kind ?? 'unavailable' }
-  return { ok: true, data: result.data }
+  return { ok: true, data: strip(result.data) }
 }

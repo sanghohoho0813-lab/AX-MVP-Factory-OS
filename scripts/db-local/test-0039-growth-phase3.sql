@@ -356,6 +356,88 @@ select qa.eq('E45 예약 실행 기록 — 사람 0 · 항목 사건 system',
   '없음 system');
 select qa.eq('E46 엔진이 넣은 항목은 안전 모드에서 고객 0(자동 공개 꺼짐)',
   (select count(*)::text from public.growth_items i where i.engine_run_id is not null and public.growth_item_visible(i) and i.review_status <> 'approved'), '0');
+-- ---------- R. 독립 검토 뒤 보완 — 담당자 확인 지문 · 안 나온 항목 넓게 · 다시 나오면 걷음 · ok 덮지 않음 · 실패 업체 다시 · 한 곳 실행 · 종류 순서 · 공고 창 ----------
+update public.growth_engine_config set auto_publish = true, cron_enabled = false, secret_hash = null where id = 1;
+insert into public.grant_notices (source, source_id, title, target, period_text, apply_start, apply_end, url, content_hash) values
+  ('bizinfo', 'PBLN_39_D', '2027 수출 지원', '중소기업', '접수 20일', qa.today() - 5, qa.today() + 30, 'https://www.bizinfo.go.kr/39d', md5('39d'));
+insert into qa.g39 select 'nD', id::text from public.grant_notices where source_id = 'PBLN_39_D';
+select set_config('request.jwt.claim.sub', '19000000-0000-0000-0000-0000000000a1', false);
+set role authenticated;
+insert into qa.g39 select 'itR1', (public.growth_item_put(jsonb_build_object('workspace_id', v, 'client_id', 'g39-a', 'service_id', 'CERT03', 'scope_key', 'cert:innobiz:r1', 'title', '이노비즈 준비',
+  'origin', 'auto', 'eligibility', 'precheck', 'rule_version', '0.1.0', 'profile_hash', 'hash-r1-old')))->>'id' from qa.ids where k = 'O';
+select qa.ok('R1a 담당자 자격 확인', $q$select public.growth_item_set_eligibility((select v from qa.g39 where k = 'itR1')::uuid, 'confirmed', '확인')$q$);
+reset role;
+select qa.eq('R1b 확인한 때의 기준 지문 = 엔진이 이 업체에서 마지막으로 본 회사 정보', (select eligibility_profile_hash from public.growth_items where id = (select v from qa.g39 where k = 'itR1')::uuid), 'hash-a-2');
+set role authenticated;
+select qa.ok('R1c 같은 회사 정보로 다시 평가(엔진은 안 맞음이라 해도)', $q$select public.growth_item_put(jsonb_build_object('workspace_id', (select v from qa.ids where k = 'O'), 'client_id', 'g39-a', 'service_id', 'CERT03',
+  'scope_key', 'cert:innobiz:r1', 'title', '이노비즈 준비', 'origin', 'auto', 'eligibility', 'not_eligible', 'rule_version', '0.1.0', 'profile_hash', 'hash-a-2'))$q$);
+reset role;
+select qa.eq('R1d 회사 정보 그대로 → 담당자 확인 그대로 · 표시 0', (select eligibility || ' ' || coalesce(eligibility_stale, '없음') from public.growth_items where id = (select v from qa.g39 where k = 'itR1')::uuid), 'confirmed 없음');
+set role authenticated;
+select qa.ok('R1e 회사 정보가 바뀐 뒤 다시 평가', $q$select public.growth_item_put(jsonb_build_object('workspace_id', (select v from qa.ids where k = 'O'), 'client_id', 'g39-a', 'service_id', 'CERT03',
+  'scope_key', 'cert:innobiz:r1', 'title', '이노비즈 준비', 'origin', 'auto', 'eligibility', 'not_eligible', 'rule_version', '0.1.0', 'profile_hash', 'hash-a-3'))$q$);
+reset role;
+select qa.eq('R1f 담당자 확인 후보도 회사 정보가 바뀌면 회사 정보 바뀜 · 지금 판정 아님(자동 공개 관문 못 지남) · 기준 지문 그대로',
+  (select eligibility || ' ' || eligibility_stale || ' ' || public.growth_item_verdict_current(i)::text || ' ' || eligibility_profile_hash from public.growth_items i where id = (select v from qa.g39 where k = 'itR1')::uuid),
+  'confirmed client_info_changed false hash-a-2');
+-- 승인된 자동 항목 · 고객이 손댄 자동 후보 · 창 밖(마감) 공고 항목
+set role authenticated;
+insert into qa.g39 select 'itR2', (public.growth_item_put(jsonb_build_object('workspace_id', v, 'client_id', 'g39-b', 'service_id', 'CERT03', 'scope_key', 'cert:innobiz:r2', 'title', '이노비즈 승인',
+  'origin', 'auto', 'eligibility', 'precheck', 'rule_version', '0.1.0', 'profile_hash', 'hash-b-1')))->>'id' from qa.ids where k = 'O';
+select qa.ok('R2a 승인', $q$select public.growth_item_review((select v from qa.g39 where k = 'itR2')::uuid, 'approve')$q$);
+insert into qa.g39 select 'itR9', (public.growth_item_put(jsonb_build_object('workspace_id', v, 'client_id', 'g39-b', 'service_id', 'GOV03', 'scope_key', 'notice:PBLN_39_D', 'title', '수출 지원',
+  'notice_id', (select v from qa.g39 where k = 'nD'), 'origin', 'auto', 'eligibility', 'unknown', 'rule_version', '0.1.0')))->>'id' from qa.ids where k = 'O';
+reset role;
+update public.grant_notices set apply_end = qa.today() - 1 where id = (select v from qa.g39 where k = 'nD')::uuid;
+update public.growth_items set state = 'interested' where id = (select v from qa.g39 where k = 'itAuto')::uuid;
+set role authenticated;
+insert into qa.g39 select 'runR', (public.growth_engine_begin(v, null, 'manual:qa-39-0005', '3.0.0'))->>'run_id' from qa.ids where k = 'O';
+select qa.eq('R2b 업체 넣기 — 승인 항목 · 관심 표시한 후보가 이번에 안 나옴 → 표시 2(창 밖 공고 항목 0)',
+  (select r->>'stale' from (select public.growth_engine_put_client((select v from qa.g39 where k = 'runR')::uuid, 'g39-b',
+     jsonb_build_array(jsonb_build_object('service_id', 'CERT02', 'scope_key', 'cert:mainbiz:none', 'title', '메인비즈 준비', 'eligibility', 'precheck', 'rule_version', '0.1.0')),
+     '[]'::jsonb, 'hash-b-1') r) s), '2');
+reset role;
+select qa.eq('R2c 승인 항목 — 표시(엔진이 더는 안 냄) · 고객 화면은 그대로 · 다시 볼 항목에 뜸',
+  (select eligibility_stale || ' ' || public.growth_item_visible(i)::text || ' ' || ('engine_dropped' = any (public.growth_item_rereview_reasons(i, false)))::text
+     from public.growth_items i where id = (select v from qa.g39 where k = 'itR2')::uuid), 'not_produced true true');
+select qa.eq('R3 관심 표시한 자동 후보 — 표시 · 자동 공개 관문 못 지남(예전 판정으로 고객에게 남지 않음) · 다시 볼 항목',
+  (select eligibility_stale || ' ' || public.growth_item_visible(i)::text || ' ' || ('engine_dropped' = any (public.growth_item_rereview_reasons(i, false)))::text
+     from public.growth_items i where id = (select v from qa.g39 where k = 'itAuto')::uuid), 'not_produced false true');
+select qa.eq('R9 엔진이 읽는 공고 창 밖(마감) 공고의 항목은 표시 0 · 공고 읽기와 같은 창',
+  coalesce((select eligibility_stale from public.growth_items where id = (select v from qa.g39 where k = 'itR9')::uuid), '없음') || ' ' ||
+  (select (not exists (select 1 from public.growth_engine_notice_window() w where w = (select v from qa.g39 where k = 'nD')::uuid))::text), '없음 true');
+set role authenticated;
+select qa.eq('R4a 같은 회사 정보로 다시 나옴(승인 항목 표시 걷힘 = 고쳐 씀 1)',
+  (select r->>'refreshed' from (select public.growth_engine_put_client((select v from qa.g39 where k = 'runR')::uuid, 'g39-b',
+     jsonb_build_array(jsonb_build_object('service_id', 'CERT02', 'scope_key', 'cert:mainbiz:none', 'title', '메인비즈 준비', 'eligibility', 'precheck', 'rule_version', '0.1.0'),
+                       jsonb_build_object('service_id', 'CERT03', 'scope_key', 'cert:innobiz:r2', 'title', '이노비즈 승인', 'eligibility', 'precheck', 'rule_version', '0.1.0')),
+     '[]'::jsonb, 'hash-b-1') r) s), '1');
+select qa.eq('R4b 승인 항목 표시 걷힘', (select coalesce(eligibility_stale, '없음') from public.growth_items where id = (select v from qa.g39 where k = 'itR2')::uuid), '없음');
+select qa.ok('R5a 넣기가 끝난 업체에 늦은 실패 기록', $q$select public.growth_engine_client_error((select v from qa.g39 where k = 'runR')::uuid, 'g39-b', 'put_timeout')$q$);
+select qa.eq('R5b 이미 넣은(ok) 업체는 실패로 덮지 않음(실행 · 업체 상태 둘 다)',
+  (select status from public.growth_engine_run_clients where run_id = (select v from qa.g39 where k = 'runR')::uuid and client_id = 'g39-b') || ' ' ||
+  (select status from public.growth_engine_client_state where operations_client_id = 'g39-b'), 'ok ok');
+select qa.ok('R6a 다른 업체 실패', $q$select public.growth_engine_client_error((select v from qa.g39 where k = 'runR')::uuid, 'g39-a', 'evaluate_failed')$q$);
+select qa.eq('R6b 끝 → 일부(실패 업체 있음)', (select (public.growth_engine_finish((select v from qa.g39 where k = 'runR')::uuid, 'done'))->>'status'), 'partial');
+select qa.eq('R6c 같은 열쇠로 이어 하기 → 지난번 실패한 업체 목록(g39-a)',
+  (select (r->>'resumed') || ' ' || (r->'retry')::text from (select public.growth_engine_begin(v, null, 'manual:qa-39-0005', '3.0.0') r from qa.ids where k = 'O') s), 'true ["g39-a"]');
+select qa.eq('R6d 그 업체만 읽기(p_ids) — 멈춘 자리와 상관없이',
+  (select string_agg(x->>'id', ',') from jsonb_array_elements(public.growth_engine_clients((select v from qa.g39 where k = 'runR')::uuid, '', 50, null, array['g39-a', 'g39-p'])) x), 'g39-a');
+select qa.ok('R6e 다시 넣음', $q$select public.growth_engine_put_client((select v from qa.g39 where k = 'runR')::uuid, 'g39-a', '[]'::jsonb, '[]'::jsonb, 'hash-a-3')$q$);
+select qa.eq('R6f 실패가 0이 되면 끝 = 다 됨', (select (public.growth_engine_finish((select v from qa.g39 where k = 'runR')::uuid, 'done'))->>'status'), 'done');
+-- 업체 한 곳 실행의 업체가 지워졌을 때(on delete set null) — 작업공간 전체로 넓어지지 않음
+insert into qa.g39 select 'runOne', (public.growth_engine_begin(v, 'g39-a', 'manual:qa-39-0007', '3.0.0'))->>'run_id' from qa.ids where k = 'O';
+reset role;
+update public.growth_engine_runs set client_id = null where id = (select v from qa.g39 where k = 'runOne')::uuid;
+set role authenticated;
+select qa.eq('R7a 업체가 지워진 한 곳 실행 — 업체 읽기 0', (select jsonb_array_length(public.growth_engine_clients((select v from qa.g39 where k = 'runOne')::uuid, '', 50))::text), '0');
+select qa.err('R7b 그 실행으로 다른 업체 넣기 막힘', $q$select public.growth_engine_put_client((select v from qa.g39 where k = 'runOne')::uuid, 'g39-b', '[]'::jsonb)$q$, 'not found');
+select qa.ok('R7c 끝', $q$select public.growth_engine_finish((select v from qa.g39 where k = 'runOne')::uuid, 'done')$q$);
+reset role;
+update public.growth_items set eligibility = 'not_yet' where id = (select v from qa.g39 where k = 'itR2')::uuid;
+select qa.eq('R8 고객에게 보이는 승인 항목은 자격이 not_yet 이어도 종류 = 보임(제외로 세지 않음)',
+  (select public.growth_item_visible(i)::text || ' ' || public.growth_item_category(i) from public.growth_items i where id = (select v from qa.g39 where k = 'itR2')::uuid), 'true visible');
+
 -- 끝 — 기본으로 되돌림(다음 시험 · 다른 파일에 영향 0)
 update public.growth_engine_config set auto_publish = false, cron_enabled = false, paused = false, secret_hash = null, target_workspaces = '{}' where id = 1;
 select qa.eq('E47 기본으로 되돌림', (select auto_publish::text || ' ' || cron_enabled::text || ' ' || (secret_hash is null)::text || ' ' || cardinality(target_workspaces)::text from public.growth_engine_config where id = 1), 'false false true 0');

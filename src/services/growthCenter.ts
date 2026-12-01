@@ -742,7 +742,7 @@ export async function engineSet(ws: string, action: 'pause' | 'resume' | 'target
 }
 
 export type EngineRunResult =
-  | { ok: true; status: string; done: number; failed: number; created: number; refreshed: number; stale: number }
+  | { ok: true; status: string; done: number; failed: number; created: number; refreshed: number; stale: number; already: boolean }
   | { ok: false; reason: 'off' | 'paused' | 'locked' | 'running' | 'not_allowed' | 'not_installed' | 'failed' }
 
 /** 대표 수동 실행 — 서버 함수가 후보를 계산해 넣는다(같은 requestId 면 멈춘 자리부터) */
@@ -754,7 +754,7 @@ export async function engineRun(ws: string, requestId: string, clientId: string 
       body: JSON.stringify({ requestId, workspaceId: ws, clientId }),
     })
     const j = (await r.json().catch(() => ({}))) as Record<string, unknown>
-    if (r.ok) return { ok: true, status: str(j.status, 'done'), done: num(j.done), failed: num(j.failed), created: num(j.created), refreshed: num(j.refreshed), stale: num(j.stale) }
+    if (r.ok) return { ok: true, status: str(j.status, 'done'), done: num(j.done), failed: num(j.failed), created: num(j.created), refreshed: num(j.refreshed), stale: num(j.stale), already: j.already === true }
     if (j.error === 'paused') return { ok: false, reason: 'paused' }
     if (j.error === 'locked') return { ok: false, reason: 'locked' }
     if (j.error === 'running') return { ok: false, reason: 'running' }

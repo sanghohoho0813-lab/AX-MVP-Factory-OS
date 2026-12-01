@@ -60,9 +60,14 @@ export function EngineView({ ws, status, name, onChanged }: { ws: string; status
         setErr(FAIL_TEXT[r.reason])
         return
       }
-      setResume(r.status === 'partial' || r.status === 'stopped' ? { requestId, clientId } : null)
+      // 이미 끝난 실행(다 함 · 다섯 번 이어 함)을 다시 부른 것이면 [이어서 계산] 을 거둔다 — 새로 시작하는 단추로
+      setResume(!r.already && (r.status === 'partial' || r.status === 'stopped') ? { requestId, clientId } : null)
       onChanged(
-        r.status === 'partial'
+        r.already
+          ? r.status === 'done'
+            ? '이 계산은 이미 끝났어요.'
+            : '이 계산은 다섯 번까지 이어 했어요 — [전체 다시 계산] 으로 새로 시작해 주세요.'
+          : r.status === 'partial'
           ? `일부만 계산했어요(업체 ${r.done}곳) — [이어서 계산] 을 눌러 주세요.`
           : r.status === 'stopped'
             ? `멈췄어요(업체 ${r.done}곳까지) — 다시 켜고 이어서 계산할 수 있어요.`

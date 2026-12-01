@@ -141,24 +141,39 @@ su postgres -c "psql -q -d $DB -c \"update public.growth_engine_config set pause
 if [ "$a $w $r $rb $b" = "6 0 1 falsefalsefalse 6" ] && [ "$n1" = "$n2" ]; then out="$out
 PASS  확인 SQL(0039): 1~6 '좋음' · 읽기 전용 · 되돌리기 → 엔진 실행 · 상태 · 표 읽기 권한 거둠 · 자동 공개 꺼짐 → 0039 다시 → 다시 '좋음' · 엔진 기록 그대로($n2)"; else out="$out
 FAIL  확인 SQL(0039): 좋음 $a/6 · 오류 $w · 되돌리기 줄 $r · 되돌린 뒤 [$rb] · 다시 넣은 뒤 좋음 $b/6 · 기록 $n1 → $n2"; fi
-# 엔진 예약 켜기 준비 SQL(growth_engine_enable.sql) — 값 자리 그대로면 아무것도 안 바뀜 · 바꾸면 해시만 · 꺼진 채 · 평문 0
+# 엔진 예약 켜기 준비 SQL(growth_engine_enable.sql) — 값 자리 그대로면 아무것도 안 바뀜 · 64자리 해시를 넣으면 해시만 · 꺼진 채 · 평문 0(파일에도 평문 자리가 없음)
 su postgres -c "psql -q -d $DB" < supabase/manual/growth_engine_enable.sql > /dev/null 2>&1
 e0=$(su postgres -c "psql -At -d $DB -c \"select (secret_hash is null)::text from public.growth_engine_config where id = 1\"" 2>&1)
 eg_sec='qa-local-engine-secret-0123456789'
-sed "s/여기에_서버_비밀값/$eg_sec/g" supabase/manual/growth_engine_enable.sql | psqlq > /dev/null 2>&1
+eg_hash=$(printf '%s' "$eg_sec" | sha256sum | cut -c1-64)
+sed "s/여기에_64자리_해시/$eg_hash/g" supabase/manual/growth_engine_enable.sql | psqlq > /dev/null 2>&1
 eg=$(su postgres -c "psql -At -d $DB -c \"select cron_enabled::text || '|' || (secret_hash = sha256(convert_to('$eg_sec', 'UTF8')))::text || '|' || (c::text like '%$eg_sec%')::text || '|' || auto_publish::text from public.growth_engine_config c where id = 1\"" 2>&1)
 su postgres -c "psql -q -d $DB -c \"update public.growth_engine_config set secret_hash = null where id = 1\"" > /dev/null 2>&1
 if [ "$e0 $eg" = "true false|true|false|false" ]; then out="$out
-PASS  엔진 예약 켜기 준비 SQL: 값 자리 그대로면 바뀜 0 · 바꾸면 해시만 · 예약 꺼진 채 · 평문 0 · 자동 공개 그대로 꺼짐"; else out="$out
+PASS  엔진 예약 켜기 준비 SQL: 값 자리 그대로면 바뀜 0 · 64자리 해시만 · 예약 꺼진 채 · 평문 0 · 자동 공개 그대로 꺼짐"; else out="$out
 FAIL  엔진 예약 켜기 준비 SQL: $e0 $eg"; fi
-# 수집 켜기 준비 SQL(growth_collect_enable.sql) — 값 자리만 바꿔 실행 → 해시만 · 꺼진 채 · 두 번 실행해도 꺼진 채 · 평문 0
+# 자동 공개 켜기 SQL(growth_auto_publish_enable.sql) — 확인 문구 자리 그대로면 바뀜 0 · 문구를 정확히 바꾸면 켜짐 → 끄기 줄로 다시 꺼짐
+su postgres -c "psql -q -d $DB" < supabase/manual/growth_auto_publish_enable.sql > /dev/null 2>&1
+ap0=$(su postgres -c "psql -At -d $DB -c \"select auto_publish::text from public.growth_engine_config where id = 1\"" 2>&1)
+sed "s/'여기에_확인_문구'/'자동 공개를 켭니다'/" supabase/manual/growth_auto_publish_enable.sql | psqlq > /dev/null 2>&1
+ap1=$(su postgres -c "psql -At -d $DB -c \"select auto_publish::text from public.growth_engine_config where id = 1\"" 2>&1)
+su postgres -c "psql -q -d $DB -c \"update public.growth_engine_config set auto_publish = false where id = 1\"" > /dev/null 2>&1
+if [ "$ap0 $ap1" = "false true" ]; then out="$out
+PASS  자동 공개 켜기 SQL: 확인 문구 그대로면 꺼진 채 · 문구를 바꿔야만 켜짐"; else out="$out
+FAIL  자동 공개 켜기 SQL: 그대로 $ap0 · 바꾼 뒤 $ap1"; fi
+# 수집 켜기 준비 SQL(growth_collect_enable.sql) — 값 자리 그대로면 바뀜 0 · 64자리 해시 → 해시만 · 꺼진 채 · 두 번 실행해도 꺼진 채 · 평문 0
+cbefore=$(su postgres -c "psql -At -d $DB -c \"select coalesce(string_agg(id::text || encode(coalesce(secret_hash, ''::bytea), 'hex') || enabled::text, ','), 'none') from public.growth_collect_config\"" 2>&1)
+c0=$(su postgres -c "psql -q -d $DB" < supabase/manual/growth_collect_enable.sql 2>&1 | grep -c ERROR)
+cafter=$(su postgres -c "psql -At -d $DB -c \"select coalesce(string_agg(id::text || encode(coalesce(secret_hash, ''::bytea), 'hex') || enabled::text, ','), 'none') from public.growth_collect_config\"" 2>&1)
+c0n=$([ "$cbefore" = "$cafter" ] && echo same || echo changed)
 en_sec='qa-local-collect-secret-0123456789'
-sed "s/여기에_서버_비밀값/$en_sec/" supabase/manual/growth_collect_enable.sql | psqlq > /dev/null 2>&1
-sed "s/여기에_서버_비밀값/$en_sec/" supabase/manual/growth_collect_enable.sql | psqlq > /dev/null 2>&1
+en_hash=$(printf '%s' "$en_sec" | sha256sum | cut -c1-64)
+sed "s/여기에_64자리_해시/$en_hash/" supabase/manual/growth_collect_enable.sql | psqlq > /dev/null 2>&1
+sed "s/여기에_64자리_해시/$en_hash/" supabase/manual/growth_collect_enable.sql | psqlq > /dev/null 2>&1
 en=$(su postgres -c "psql -At -d $DB -c \"select enabled::text || '|' || (secret_hash = sha256(convert_to('$en_sec', 'UTF8')))::text || '|' || (c::text like '%$en_sec%')::text from public.growth_collect_config c where id = 1\"" 2>&1)
-if [ "$en" = "false|true|false" ]; then out="$out
-PASS  수집 켜기 준비 SQL: 해시만 · 꺼진 채 · 두 번 실행해도 꺼진 채 · 평문 0"; else out="$out
-FAIL  수집 켜기 준비 SQL: $en"; fi
+if [ "$c0 $c0n $en" = "0 same false|true|false" ]; then out="$out
+PASS  수집 켜기 준비 SQL: 값 자리 그대로면 바뀜 0 · 64자리 해시만 · 꺼진 채 · 두 번 실행해도 꺼진 채 · 평문 0"; else out="$out
+FAIL  수집 켜기 준비 SQL: 오류 $c0 · 그대로 실행 뒤 해시 $c0n · $en"; fi
 echo "$out"
 pass=$(echo "$out" | grep -c '^PASS'); bad=$(echo "$out" | grep -cE '^FAIL|ERROR')
 echo "통과 $pass · 실패 $bad"

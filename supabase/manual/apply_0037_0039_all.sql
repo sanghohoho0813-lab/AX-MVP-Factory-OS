@@ -4083,13 +4083,14 @@ stable
 security definer
 set search_path = public
 as $$
+  -- 고객에게 보이는 것은 '보임' 이 먼저(보이는 항목을 '제외' 로 세지 않는다 — 종류별 수 = 고객 화면)
   select case
     when i.state = 'hidden' or public.growth_service_muted(i.workspace_id, i.operations_client_id, i.service_id) then 'hidden'
+    when public.growth_item_visible(i) then 'visible'
     when i.review_status = 'rejected' or i.eligibility in ('not_eligible', 'not_yet') or i.state in ('expired', 'not_applicable', 'done')
          or public.growth_rule_stopped(i.service_id) or public.growth_expert_only(i.service_id)
          or (not public.growth_engaged(i.state) and exists (select 1 from public.grant_notices n where n.id = i.notice_id
                and (n.withdrawn or n.notice_status = 'cancelled' or (n.apply_end is not null and n.apply_end < public.growth_today())))) then 'excluded'
-    when public.growth_item_visible(i) then 'visible'
     when cardinality(public.growth_item_rereview_reasons(i, true)) > 0 then 'under_review'
     when i.eligibility = 'unknown' then 'data_short'
     when i.origin = 'auto' and i.publication = 'PUBLIC_AUTO' and public.growth_rule_live(i.service_id) and public.growth_item_verdict_current(i)
@@ -4179,11 +4180,14 @@ begin
     if v_old.origin = 'auto' and v_old.review_status = 'candidate' and v_origin = 'auto' then
       -- 승인 전 자동 항목 — 새 평가로 고쳐 쓴다(바뀐 것이 있을 때만 · 상태 · 숨김 그대로).
       -- 담당자가 확인한 자격(eligibility_by 있음)은 엔진이 덮지 않는다 — 판정 판(규칙 · 공고 · 기준일 · 유효기간)도 담당자 것 그대로(바뀌면 다시 볼 항목으로)
+      --   담당자 판정의 회사 정보 지문은 확인한 때의 것을 그대로 둔다 — 회사 정보가 바뀌면 '회사 정보가 바뀜'(자동 공개 관문에서 빠지고 다시 볼 항목)
       v_staff := v_old.eligibility_by is not null;
       v_changed := (v_old.notice_version is distinct from case when v_notice is not null then n.version end)
                 or (not v_staff and (v_old.eligibility is distinct from v_elig or v_old.eligibility_rule_version is distinct from v_rver))
                 or v_old.customer_fit is distinct from v_cfit
-                or v_old.eligibility_profile_hash is distinct from coalesce(v_hash, v_old.eligibility_profile_hash)
+                or (not v_staff and v_old.eligibility_profile_hash is distinct from coalesce(v_hash, v_old.eligibility_profile_hash))
+                or (v_staff and v_hash is not null and (v_old.eligibility_profile_hash is null
+                     or (v_old.eligibility_profile_hash <> v_hash and v_old.eligibility_stale is distinct from 'client_info_changed')))
                 or (not v_staff and v_old.eligibility_stale is not null)
                 -- 유효기간은 30일 안으로 다가왔을 때만 늘린다(매일 실행이 모든 후보를 고쳐 쓰지 않게)
                 or (not v_staff and (v_old.eligibility_valid_until is null or v_old.eligibility_valid_until < public.growth_today() + 30) and v_old.eligibility_valid_until is distinct from v_valid)
@@ -4205,9 +4209,14 @@ begin
                eligibility_basis_date = case when v_staff then eligibility_basis_date else v_basis end,
                eligibility_valid_until = case when v_staff then eligibility_valid_until else v_valid end,
                eligibility_evidence = case when v_staff then eligibility_evidence else v_ev end,
-               eligibility_profile_hash = coalesce(v_hash, eligibility_profile_hash),
-               eligibility_stale = case when v_staff then eligibility_stale else null end,
-               eligibility_stale_at = case when v_staff then eligibility_stale_at else null end,
+               eligibility_profile_hash = case when v_staff then coalesce(eligibility_profile_hash, v_hash) else coalesce(v_hash, eligibility_profile_hash) end,
+               eligibility_stale = case when not v_staff then null
+                                        when v_hash is not null and eligibility_profile_hash is not null and eligibility_profile_hash <> v_hash then 'client_info_changed'
+                                        else eligibility_stale end,
+               eligibility_stale_at = case when not v_staff then null
+                                           when v_hash is not null and eligibility_profile_hash is not null and eligibility_profile_hash <> v_hash
+                                                and eligibility_stale is distinct from 'client_info_changed' then now()
+                                           else eligibility_stale_at end,
                engine_run_id = coalesce(v_run, engine_run_id), updated_at = now()
          where id = v_old.id;
       elsif v_run is not null then
@@ -4216,8 +4225,14 @@ begin
       return jsonb_build_object('id', v_old.id, 'created', false, 'state', v_old.state, 'refreshed', v_changed);
     end if;
     -- 그 밖의 항목(승인 · 반려 · 손으로 만든 것) — 내용은 그대로. 회사 정보 지문만 본다.
+    --   엔진이 다시 내놓았고 회사 정보도 그대로면 '이번에 안 나옴' 표시는 걷는다(공고 창이 잠깐 밀렸던 때 등)
     if v_hash is not null and v_old.review_status <> 'rejected' then
-      if v_old.eligibility_profile_hash is null then
+      if v_old.eligibility_stale = 'not_produced' and (v_old.eligibility_profile_hash is null or v_old.eligibility_profile_hash = v_hash) then
+        update public.growth_items set eligibility_stale = null, eligibility_stale_at = null, eligibility_profile_hash = v_hash,
+                                       engine_run_id = coalesce(v_run, engine_run_id), updated_at = now()
+         where id = v_old.id;
+        return jsonb_build_object('id', v_old.id, 'created', false, 'state', v_old.state, 'refreshed', true);
+      elsif v_old.eligibility_profile_hash is null then
         update public.growth_items set eligibility_profile_hash = v_hash, engine_run_id = coalesce(v_run, engine_run_id) where id = v_old.id;
       elsif v_old.eligibility_profile_hash <> v_hash and v_old.eligibility_stale is distinct from 'client_info_changed' then
         update public.growth_items set eligibility_stale = 'client_info_changed', eligibility_stale_at = now(), engine_run_id = coalesce(v_run, engine_run_id), updated_at = now()
@@ -4304,6 +4319,11 @@ begin
          approved_rule_version = case when p_decision = 'approve' then coalesce((select s.rule_version from public.growth_rule_status s where s.service_id = v.service_id), v.rule_version) else v.approved_rule_version end,
          eligibility_stale = case when p_decision = 'approve' then null else eligibility_stale end,
          eligibility_stale_at = case when p_decision = 'approve' then null else eligibility_stale_at end,
+         -- 승인한 때의 회사 정보(엔진이 마지막으로 본 지문)를 기준으로 — 그 뒤 바뀌면 다시 볼 항목
+         eligibility_profile_hash = case when p_decision = 'approve'
+                                         then coalesce((select s.profile_hash from public.growth_engine_client_state s
+                                                         where s.workspace_id = v.workspace_id and s.operations_client_id = v.operations_client_id), eligibility_profile_hash)
+                                         else eligibility_profile_hash end,
          updated_at = now()
    where id = p_item_id returning * into v;
   perform public.growth_log('staff', 'item_' || p_decision, 'item', p_item_id::text, v.workspace_id, jsonb_build_object('service', v.service_id));
@@ -4333,6 +4353,9 @@ begin
          eligibility_basis_date = public.growth_today(),
          eligibility_valid_until = least(public.growth_today() + 180, coalesce((select n.apply_end from public.grant_notices n where n.id = v.notice_id), public.growth_today() + 180)),
          eligibility_evidence = jsonb_build_object('by', 'staff', 'note', left(coalesce(btrim(p_note), ''), 200)),
+         -- 확인한 때의 회사 정보(엔진이 마지막으로 본 지문)를 판정 기준으로 — 그 뒤 회사 정보가 바뀌면 엔진이 '회사 정보가 바뀜' 으로 표시
+         eligibility_profile_hash = coalesce((select s.profile_hash from public.growth_engine_client_state s
+                                               where s.workspace_id = v.workspace_id and s.operations_client_id = v.operations_client_id), v.eligibility_profile_hash),
          eligibility_stale = null, eligibility_stale_at = null, updated_at = now()
    where id = v.id returning * into v;
   insert into public.growth_item_events (item_id, workspace_id, actor_kind, actor, from_state, to_state, note)
@@ -4503,7 +4526,11 @@ begin
      where id = r.id returning * into r;
     perform public.growth_log(case when v_way = 'cron' then 'system' else 'staff' end, 'engine_resume', 'engine_run', r.id::text, p_workspace_id,
                               jsonb_build_object('cursor_set', r.cursor <> '', 'attempt', r.attempts));
-    return jsonb_build_object('run_id', r.id, 'status', 'running', 'cursor', r.cursor, 'resumed', true, 'attempts', r.attempts);
+    -- 이어 하기는 지난번에 실패한 업체부터 다시(50곳까지) — 그다음 멈춘 자리부터
+    return jsonb_build_object('run_id', r.id, 'status', 'running', 'cursor', r.cursor, 'resumed', true, 'attempts', r.attempts,
+                              'retry', coalesce((select jsonb_agg(x.client_id order by x.client_id) from (
+                                select rc.client_id from public.growth_engine_run_clients rc
+                                 where rc.run_id = r.id and rc.status = 'error' order by rc.client_id limit 50) x), '[]'::jsonb));
   end if;
   if exists (select 1 from public.growth_engine_runs x where x.workspace_id = p_workspace_id and x.status = 'running') then
     return jsonb_build_object('locked', true);
@@ -4540,8 +4567,9 @@ end;
 $$;
 revoke all on function public.growth_engine_run_open(uuid, text) from public, anon, authenticated;
 
--- 업체 읽기 — 이 실행의 작업공간 · 대상만 · 멈춘 자리 다음부터 · 50곳씩
-create or replace function public.growth_engine_clients(p_run_id uuid, p_after text default '', p_limit int default 25, p_secret text default null)
+-- 업체 읽기 — 이 실행의 작업공간 · 대상만 · 멈춘 자리 다음부터 · 50곳씩. p_ids 를 주면 그 업체들만(이어 하기의 '실패한 업체 다시')
+--   업체 하나만 계산하는 실행(scope = client)은 그 업체가 지워졌으면 아무 업체도 읽지 않는다(작업공간 전체로 넓어지지 않음)
+create or replace function public.growth_engine_clients(p_run_id uuid, p_after text default '', p_limit int default 25, p_secret text default null, p_ids text[] default null)
 returns jsonb
 language plpgsql
 stable
@@ -4551,19 +4579,35 @@ as $$
 declare r public.growth_engine_runs;
 begin
   r := public.growth_engine_run_open(p_run_id, p_secret);
+  if p_ids is not null and cardinality(p_ids) > 50 then raise exception '한 번에 50곳까지입니다.' using errcode = '22023'; end if;
   return coalesce((select jsonb_agg(jsonb_build_object('id', c.id, 'workspace_id', c.workspace_id, 'company_name', c.company_name, 'status', c.status,
                                                        'next_action', c.next_action, 'next_action_due_date', c.next_action_due_date, 'payload', c.payload,
                                                        'created_at', c.created_at, 'updated_at', c.updated_at) order by c.id)
                      from (select * from public.operations_clients c
-                            where c.workspace_id = r.workspace_id and (r.client_id is null or c.id = r.client_id)
-                              and coalesce(c.payload ->> 'archivedAt', '') = '' and c.id > coalesce(p_after, '')
+                            where c.workspace_id = r.workspace_id and (r.scope = 'all' or c.id = r.client_id)
+                              and coalesce(c.payload ->> 'archivedAt', '') = ''
+                              and (case when p_ids is not null then c.id = any (p_ids) else c.id > coalesce(p_after, '') end)
                             order by c.id limit greatest(1, least(coalesce(p_limit, 25), 50))) c), '[]'::jsonb);
 end;
 $$;
-revoke all on function public.growth_engine_clients(uuid, text, int, text) from public, anon, authenticated;
-grant execute on function public.growth_engine_clients(uuid, text, int, text) to anon, authenticated;
+revoke all on function public.growth_engine_clients(uuid, text, int, text, text[]) from public, anon, authenticated;
+grant execute on function public.growth_engine_clients(uuid, text, int, text, text[]) to anon, authenticated;
 
--- 공고 읽기 — 철회 · 취소 아님 · 접수 끝나지 않은 것(곧 시작 포함) · 2000줄까지
+-- 엔진이 읽는 공고 창(한 곳) — 철회 · 취소 아님 · 접수 끝나지 않은 것(곧 시작 포함) · 3000건까지.
+--   공고 읽기와 '이번에 안 나옴' 표시가 같은 창을 쓴다 — 창 밖 공고의 항목을 '안 나옴' 으로 잘못 표시하지 않는다.
+create or replace function public.growth_engine_notice_window()
+returns setof uuid
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select n.id from public.grant_notices n
+   where not n.withdrawn and n.notice_status <> 'cancelled' and (n.apply_end is null or n.apply_end >= public.growth_today())
+   order by n.last_seen_at desc nulls last, n.id limit 3000
+$$;
+revoke all on function public.growth_engine_notice_window() from public, anon, authenticated;
+
 create or replace function public.growth_engine_notices(p_run_id uuid, p_secret text default null)
 returns jsonb
 language plpgsql
@@ -4577,9 +4621,7 @@ begin
   return coalesce((select jsonb_agg(jsonb_build_object('id', n.id, 'source_id', n.source_id, 'title', n.title, 'agency', n.agency, 'executor', n.executor,
                                                        'period_text', n.period_text, 'category', n.category, 'target', n.target, 'summary', n.summary,
                                                        'url', n.url, 'hashtags', n.hashtags, 'posted_at', n.posted_at, 'apply_end', n.apply_end, 'version', n.version))
-                     from (select * from public.grant_notices n
-                            where not n.withdrawn and n.notice_status <> 'cancelled' and (n.apply_end is null or n.apply_end >= public.growth_today())
-                            order by n.last_seen_at desc nulls last, n.id limit 2000) n), '[]'::jsonb);
+                     from public.grant_notices n where n.id in (select public.growth_engine_notice_window())), '[]'::jsonb);
 end;
 $$;
 revoke all on function public.growth_engine_notices(uuid, text) from public, anon, authenticated;
@@ -4602,7 +4644,7 @@ begin
   select c.paused into v_paused from public.growth_engine_config c where c.id = 1;
   if coalesce(v_paused, false) then raise exception 'engine_paused' using errcode = '55000'; end if;
   if p_client_id is null or not exists (select 1 from public.operations_clients c where c.id = p_client_id and c.workspace_id = r.workspace_id)
-     or (r.client_id is not null and r.client_id <> p_client_id) then
+     or (r.scope = 'client' and (r.client_id is null or r.client_id <> p_client_id)) then
     raise exception 'not found' using errcode = 'P0002';
   end if;
   if p_rows is null or jsonb_typeof(p_rows) <> 'array' or jsonb_array_length(p_rows) > 60 then raise exception '한 업체에 0~60줄입니다.' using errcode = '22023'; end if;
@@ -4619,11 +4661,14 @@ begin
     elsif v_put ->> 'stale' is not null then v_stale := v_stale + 1;
     end if;
   end loop;
-  -- 이번에 안 나온 승인 전 자동 후보(회사 정보가 바뀌어 더는 맞지 않는 것) — 지우지 않고 표시만(자동 공개 관문에서 빠짐)
+  -- 이번에 안 나온 자동 항목(회사 정보가 바뀌어 더는 맞지 않는 것) — 지우지 않고 표시만.
+  --   승인 전 후보 · 고객이 손댄 후보(관심 · 나중에 …) → 자동 공개 관문에서 빠짐 · 승인된 항목 → 보이는 것은 그대로, 다시 볼 항목('엔진이 더는 안 냄')
+  --   공고 항목은 엔진이 읽은 공고 창 안의 것만(창 밖 · 마감 · 취소 공고는 공고 쪽 규칙이 다룬다)
   with dropped as (
     update public.growth_items i set eligibility_stale = 'not_produced', eligibility_stale_at = now(), updated_at = now()
-     where i.workspace_id = r.workspace_id and i.operations_client_id = p_client_id and i.origin = 'auto' and i.review_status = 'candidate'
-       and i.scope_key <> '*' and i.state = 'new' and i.eligibility_stale is null
+     where i.workspace_id = r.workspace_id and i.operations_client_id = p_client_id and i.origin = 'auto' and i.review_status <> 'rejected'
+       and i.scope_key <> '*' and i.state not in ('hidden', 'done', 'expired', 'not_applicable') and i.eligibility_stale is null
+       and (i.notice_id is null or i.notice_id in (select public.growth_engine_notice_window()))
        and not ((i.service_id || '|' || i.scope_key) = any (v_keys))
     returning 1)
   select v_stale + count(*) into v_stale from dropped;
@@ -4667,12 +4712,15 @@ begin
   if p_client_id is null or not exists (select 1 from public.operations_clients c where c.id = p_client_id and c.workspace_id = r.workspace_id) then
     raise exception 'not found' using errcode = 'P0002';
   end if;
+  -- 같은 실행에서 이미 넣은(ok) 업체는 실패로 덮지 않는다(넣기가 DB 에서는 끝났는데 응답만 늦게 온 경우)
   insert into public.growth_engine_run_clients (run_id, client_id, workspace_id, status, error_code)
   values (r.id, p_client_id, r.workspace_id, 'error', coalesce(nullif(v_code, ''), 'failed'))
-  on conflict (run_id, client_id) do update set status = 'error', error_code = excluded.error_code, at = now();
+  on conflict (run_id, client_id) do update set status = 'error', error_code = excluded.error_code, at = now()
+   where public.growth_engine_run_clients.status <> 'ok';
   insert into public.growth_engine_client_state (workspace_id, operations_client_id, last_run_id, last_at, status, error_code)
   values (r.workspace_id, p_client_id, r.id, now(), 'error', coalesce(nullif(v_code, ''), 'failed'))
-  on conflict (workspace_id, operations_client_id) do update set last_run_id = excluded.last_run_id, last_at = now(), status = 'error', error_code = excluded.error_code;
+  on conflict (workspace_id, operations_client_id) do update set last_run_id = excluded.last_run_id, last_at = now(), status = 'error', error_code = excluded.error_code
+   where not (public.growth_engine_client_state.last_run_id = excluded.last_run_id and public.growth_engine_client_state.status = 'ok');
   update public.growth_engine_runs
      set clients_failed = (select count(*) from public.growth_engine_run_clients x where x.run_id = r.id and x.status = 'error'),
          clients_done = (select count(*) from public.growth_engine_run_clients x where x.run_id = r.id and x.status = 'ok'),
@@ -4969,6 +5017,7 @@ with fn(name) as (
   ('0039', '중앙 성장관리 3단계(예전 키 쓰기 막기 · 금액 판 · 자동 판정 판 · 엔진 실행 — D-706)', exists (select 1 from fn where name = 'growth_engine_begin')),
   ('0039', '중앙 성장관리 3단계(예전 키 쓰기 막기 · 금액 판 · 자동 판정 판 · 엔진 실행 — D-706)', exists (select 1 from fn where name = 'growth_engine_run_open')),
   ('0039', '중앙 성장관리 3단계(예전 키 쓰기 막기 · 금액 판 · 자동 판정 판 · 엔진 실행 — D-706)', exists (select 1 from fn where name = 'growth_engine_clients')),
+  ('0039', '중앙 성장관리 3단계(예전 키 쓰기 막기 · 금액 판 · 자동 판정 판 · 엔진 실행 — D-706)', exists (select 1 from fn where name = 'growth_engine_notice_window')),
   ('0039', '중앙 성장관리 3단계(예전 키 쓰기 막기 · 금액 판 · 자동 판정 판 · 엔진 실행 — D-706)', exists (select 1 from fn where name = 'growth_engine_notices')),
   ('0039', '중앙 성장관리 3단계(예전 키 쓰기 막기 · 금액 판 · 자동 판정 판 · 엔진 실행 — D-706)', exists (select 1 from fn where name = 'growth_engine_put_client')),
   ('0039', '중앙 성장관리 3단계(예전 키 쓰기 막기 · 금액 판 · 자동 판정 판 · 엔진 실행 — D-706)', exists (select 1 from fn where name = 'growth_engine_client_error')),

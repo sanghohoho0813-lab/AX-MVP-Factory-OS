@@ -52,7 +52,7 @@ const OUT_STATUS = { not_installed: 503, disabled: 503, not_allowed: 403, not_fo
 
 function shape(out) {
   if (out.state === 'done') return [200, { run_id: out.run_id, status: out.status, done: out.done, failed: out.failed, created: out.created, refreshed: out.refreshed, suppressed: out.suppressed, stale: out.stale, cursor: out.cursor }]
-  if (out.state === 'already') return [200, { already: true, run_id: out.run_id, status: out.status }]
+  if (out.state === 'already') return [200, { already: true, run_id: out.run_id, status: out.status, attempts: out.attempts ?? 0 }]
   return [OUT_STATUS[out.state] ?? 502, { error: out.state }]
 }
 

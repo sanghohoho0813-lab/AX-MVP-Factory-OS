@@ -141,6 +141,7 @@ with fn(name) as (
   ('0039', '중앙 성장관리 3단계(예전 키 쓰기 막기 · 금액 판 · 자동 판정 판 · 엔진 실행 — D-706)', exists (select 1 from fn where name = 'growth_engine_begin')),
   ('0039', '중앙 성장관리 3단계(예전 키 쓰기 막기 · 금액 판 · 자동 판정 판 · 엔진 실행 — D-706)', exists (select 1 from fn where name = 'growth_engine_run_open')),
   ('0039', '중앙 성장관리 3단계(예전 키 쓰기 막기 · 금액 판 · 자동 판정 판 · 엔진 실행 — D-706)', exists (select 1 from fn where name = 'growth_engine_clients')),
+  ('0039', '중앙 성장관리 3단계(예전 키 쓰기 막기 · 금액 판 · 자동 판정 판 · 엔진 실행 — D-706)', exists (select 1 from fn where name = 'growth_engine_notice_window')),
   ('0039', '중앙 성장관리 3단계(예전 키 쓰기 막기 · 금액 판 · 자동 판정 판 · 엔진 실행 — D-706)', exists (select 1 from fn where name = 'growth_engine_notices')),
   ('0039', '중앙 성장관리 3단계(예전 키 쓰기 막기 · 금액 판 · 자동 판정 판 · 엔진 실행 — D-706)', exists (select 1 from fn where name = 'growth_engine_put_client')),
   ('0039', '중앙 성장관리 3단계(예전 키 쓰기 막기 · 금액 판 · 자동 판정 판 · 엔진 실행 — D-706)', exists (select 1 from fn where name = 'growth_engine_client_error')),

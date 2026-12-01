@@ -85,7 +85,8 @@ npm run qa:pilot && npm run qa:isolation
 
 1. 기업마당 운영 인증키(crtfcKey)를 받는다(기업마당 › 정책정보 개방 › 지원사업정보 API · 무료 · 마감되지 않은 공고만 제공).
 2. Vercel 환경변수: `BIZINFO_API_KEY` · `GROWTH_COLLECT_SECRET`(24자 이상 임의) · `CRON_SECRET`(예약을 켤 때만). 브라우저 · 저장소에 넣지 않는다.
-3. `supabase/manual/growth_collect_enable.sql` 의 값 자리에 같은 비밀값을 넣어 실행 — 해시만 들어가고 **꺼진 채**.
+3. 내 컴퓨터 터미널에서 그 비밀값의 해시를 만든다 — `printf '%s' '그 값' | sha256sum`(맥: `shasum -a 256`) → 앞의 64자리.
+   `supabase/manual/growth_collect_enable.sql` 의 '여기에_64자리_해시' 자리에 그 64자리를 넣어 실행 — 해시만 들어가고 **꺼진 채**(평문은 SQL Editor 에도 넣지 않는다 · 값 자리를 그대로 두면 아무것도 안 바뀜).
 4. 정말 받을 때만 `update public.growth_collect_config set enabled = true where id = 1;`
 5. 센터 › 공고 수집 [지금 새로 받기](3분에 한 번) → '다 받음 · 받은 n · 새 n'. 비어 있으면(0건) 성공으로 치지 않는다(기업마당 점검 · 한도 가능).
 6. 표본 20건을 원문과 대조(지역 · 업종 · 업력 · 규모 조건 읽기) → `docs/GROWTH_FIRST_RULES.md` §2-4 체크.
@@ -94,5 +95,7 @@ npm run qa:pilot && npm run qa:isolation
 ## 9. 엔진 첫 계산 · 자동 공개(따로 승인)
 
 - 센터 › 후보 계산 › [전체 다시 계산] — 안전 모드라 승인 대기열에만 들어간다. 업체마다 '승인 필요 · 자료 부족 · 검토 중' 을 보고 승인한다.
-- 예약 계산: `growth_engine_enable.sql`(해시만 · 꺼진 채) → 센터 [예약 대상에 넣기] → 정말 켤 때 맨 아래 한 줄 → `vercel.json` cron(승인 뒤).
-- 자동 공개: 규칙을 하나씩 검증해 켠 뒤(`GROWTH_FIRST_RULES.md`) `growth_auto_publish_enable.sql`. 끄면 그 순간 자동 항목은 고객 화면에서 빠진다(승인 항목은 그대로).
+- 예약 계산: Vercel `GROWTH_ENGINE_SECRET`(무작위) → 그 값의 sha256 64자리를 `growth_engine_enable.sql` 에(해시만 · 꺼진 채 · 평문 0) → 센터 [예약 대상에 넣기] → 정말 켤 때 맨 아래 한 줄 → `vercel.json` cron(승인 뒤).
+  - 예약 열쇠는 하루에 하나(`cron:<KST 날짜>`) — 같은 날 다시 부르면 멈춘 자리부터 이어 간다(실패한 업체 먼저 · 다섯 번까지). 업체가 많아 한 번(55초)에 다 못 하면 cron 을 하루 여러 번(예: 4시간마다)으로 두면 그날 안에 끝까지 간다. 대상 작업공간이 여럿이면 앞 작업공간이 끝난 뒤에 다음으로 넘어간다.
+  - 멈춤 · 다시 켜기는 엔진 전체 한 스위치다(작업공간마다가 아님) — 지금은 성장관리 권한이 대표 한 명뿐이라 그대로 둔다.
+- 자동 공개: 규칙을 하나씩 검증해 켠 뒤(`GROWTH_FIRST_RULES.md`) `growth_auto_publish_enable.sql`(확인 문구 '자동 공개를 켭니다' 로 바꿔야만 켜짐 — 그대로 실행하면 바뀜 0). 끄면 그 순간 자동 항목은 고객 화면에서 빠진다(승인 항목은 그대로).

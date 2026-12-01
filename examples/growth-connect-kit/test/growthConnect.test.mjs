@@ -88,11 +88,18 @@ test('KIT5 중앙 오류는 짧은 종류만(원문 0) — 예전 키 · 동의 
 
 test('KIT6 설정 없음 · 키 모양 틀림 · http 주소(로컬 밖) — 부르지 않고 not_configured', async () => {
   const { f, calls } = fake(() => ok({}))
-  for (const o of [{ ...base, apiKey: '' }, { ...base, apiKey: 'sk_live_x' }, { ...base, baseUrl: 'http://growth.example.test' }, { ...base, baseUrl: '' }]) {
-    const r = await createGrowthConnect({ ...o, fetch: f }).forViewer({ companyId: 'c', userId: 'u', role: 'representative' }).items()
+  for (const o of [{ ...base, apiKey: '' }, { ...base, apiKey: 'sk_live_x' }, { ...base, baseUrl: 'http://growth.example.test' }, { ...base, baseUrl: '' },
+                   { ...base, userRefSecret: '' }, { ...base, userRefSecret: 'short' }, { ...base, userRefSecret: undefined }]) {
+    // 사람 표시 비밀값이 없거나 짧아도 예외를 던지지 않는다(AX 의 다른 기능은 그대로)
+    const g = createGrowthConnect({ ...o, fetch: f })
+    const r = await g.forViewer({ companyId: 'c', userId: 'u', role: 'representative' }).items()
     assert.equal(r.kind, 'not_configured')
+    assert.equal(calls.length, 0)
+    // 처음 연결은 설치 키 없이 부르는 길 — 주소 · 사람 표시 비밀값이 틀렸을 때만 부르지 않는다(예외 0)
+    const ex = await g.exchange({ linkToken: `gxl_${'1'.repeat(40)}`, representative: { companyId: 'c', userId: 'u', role: 'representative' } })
+    if (o.userRefSecret !== base.userRefSecret || o.baseUrl !== base.baseUrl) assert.equal(ex.kind, 'not_configured')
+    calls.length = 0
   }
-  assert.equal(calls.length, 0)
 })
 
 test('KIT7 상담 — 같은 사람 · 같은 요청 번호 = 같은 중앙 번호 · 다른 사람은 같은 번호여도 겹치지 않음 · 없으면 새 번호 · 초대 · 거두기는 같은 회사로 고정', async () => {
@@ -118,6 +125,24 @@ test('KIT7 상담 — 같은 사람 · 같은 요청 번호 = 같은 중앙 번�
   assert.deepEqual(bodies[6], { action: 'revoke', targetUserRef: userRefFor(SECRET, 'c1', 'u2') })
   // 모든 요청에 요청 번호 헤더(중앙 모양 8~60 · 글자 · 숫자 · '-')
   for (const c of calls) assert.match(c.init.headers['X-Request-Id'], /^[A-Za-z0-9-]{8,60}$/)
+})
+
+test('KIT12 브라우저 모양 — 키 바꾸기 새 키 · 담당자 목록의 사람 표시 · 연결 번호가 화면으로 가지 않음 · 새 키는 서버 코드에만(apiKey)', async () => {
+  const NEWKEY = `gxk_${'c'.repeat(64)}`
+  const { f } = fake((url) => /op=rotate-key/.test(url)
+    ? ok({ api_key: NEWKEY, expires_at: '2027-12-01', old_key_valid_until: '2026-12-01T01:00:00Z' })
+    : ok({ users: [{ user_ref: 'u-' + 'd'.repeat(40), role: 'growth_manager', status: 'active' }], installation_id: 'inst-9', nested: { api_key: NEWKEY, keep: 1, other: NEWKEY } }))
+  const me = createGrowthConnect({ ...base, fetch: f }).forViewer({ companyId: 'c1', userId: 'u1', role: 'representative' })
+  const rot = await me.rotateKey()
+  assert.equal(rot.apiKey, NEWKEY)
+  assert.equal(rot.data.api_key, undefined)
+  const b1 = JSON.stringify(forBrowser(rot))
+  const b2 = JSON.stringify(forBrowser(await me.users()))
+  for (const b of [b1, b2]) assert.ok(!b.includes('gxk_') && !b.includes('user_ref') && !b.includes('installation_id') && !b.includes('u-dddd'), b)
+  assert.ok(b2.includes('growth_manager') && b2.includes('"keep":1'))
+  // 빈 대상 번호 — 예외 없이 bad_input · 중앙 0
+  assert.deepEqual(await me.invite(''), { ok: false, kind: 'bad_input' })
+  assert.deepEqual(await me.revokeUser(null), { ok: false, kind: 'bad_input' })
 })
 
 test('KIT9 처음 연결(exchange) — 설치 키 없이 · 대표만 · 범위 거름 · 받은 키는 서버 코드에만(브라우저 모양으로 안 감)', async () => {
@@ -177,6 +202,9 @@ test('KIT11 예시 파일 — 브라우저 값(요청 몸의 userId · role)을 
     assert.ok(/resolveViewer\(/.test(src), `${p}: 서버 측 권한 확인을 거치지 않음`)
     assert.ok(!/NEXT_PUBLIC_|VITE_/.test(src), `${p}: 브라우저로 새는 환경변수 이름`)
   }
+  // 바꾸는 요청은 이 AX 화면에서 온 JSON 만(CSRF) — Express 예시
+  const ex = readFileSync(new URL('../express-example.js', import.meta.url), 'utf8')
+  assert.ok(/req\.get\('Origin'\)/.test(ex) && /req\.is\('application\/json'\)/.test(ex), 'Express 예시: Origin · JSON 확인 없음')
 })
 
 test('KIT8 공개 문서 · 예시 — 내부 기준 · 평가 · 비밀값 · 다른 고객 이름 0', () => {
