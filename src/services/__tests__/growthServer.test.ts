@@ -8,7 +8,7 @@
  */
 import collect, { MANUAL_COOLDOWN_MS } from '../../../api/growth-collect.js'
 import connect, { __resetConnectState, API_VERSION } from '../../../api/growth-connect.js'
-import { clip, periodDates, slimNotice, strip } from '../../../api/_growth/bizinfo.js'
+import { attachmentsOf, clip, periodDates, reportedTotal, slimNotice, strip } from '../../../api/_growth/bizinfo.js'
 import { FINISH_RESERVE_MS, kstStamp, runCollect } from '../../../api/_growth/collect.js'
 import { rpcErrorKind } from '../../../api/_growth/supa.js'
 import engineHandler from '../../../api/growth-engine.js'
@@ -356,6 +356,51 @@ check('PER5 다듬기 — 꺾쇠 · 엔티티 정리 · 요약 400자 · 주소�
   const s3 = sim(1_000, [page(150)])
   const o3 = await s3.run()
   check('COL38b 시간이 넉넉하면 다 받음(ok) — 시간 한도가 정상 수집을 막지 않음', o3.status === 'ok' && o3.complete === true, o3)
+}
+{
+  // 2026-12-01 운영 준비 — 기업마당 공식 설명서의 전체 건수(totCnt) · 첨부 칸(fileNm · flpthNm · printFileNm · printFlpthNm)
+  const T0 = Date.UTC(2026, 11, 1, 1, 0, 0)
+  const notice = (i: number) => ({ pblancId: `PBLN_${String(i).padStart(4, '0')}`, pblancNm: `공고 ${i}` })
+  const page = (n: number, from = 0) => Array.from({ length: n }, (_, i) => notice(from + i))
+  const sim = (pages: { items: unknown[]; total?: number | null }[]) => {
+    const fin: any[] = []
+    const rpc = async (name: string, args: any) => {
+      if (name === 'growth_collect_begin') return { ok: true, body: { run_id: 'r1', already: false }, kind: 'ok' }
+      if (name === 'growth_collect_ingest') return { ok: true, body: { inserted: args.p_items.length, changed: 0, unchanged: 0, skipped: 0 }, kind: 'ok' }
+      if (name === 'growth_collect_finish') {
+        fin.push(args)
+        return { ok: true, body: { missing_marked: 0 }, kind: 'ok' }
+      }
+      return { ok: false, body: null, kind: 'not_installed' }
+    }
+    let p = 0
+    const fetchPage = async () => ({ ok: true, ...(pages[p++] ?? { items: [] }) })
+    return { fin, run: () => runCollect({ rpc, fetchPage, trigger: 'manual', idempotencyKey: 'manual:x', pageSize: 200, maxPages: 10, deadline: T0 + 55_000, now: () => T0 }) }
+  }
+  // 쪽 나눠 받기가 제대로 돌면: 200 · 200 · 150 = 550 = 기업마당 전체 550 → 다 받음
+  const a = sim([{ items: page(200), total: 550 }, { items: page(200, 200), total: 550 }, { items: page(150, 400), total: 550 }])
+  const oa = await a.run()
+  check('COL40 쪽 나눠 받기 — 받은 공고 수 = 기업마당 전체 건수(totCnt) → 다 받음 · 전체 · 받은 수가 결과에',
+    oa.status === 'ok' && oa.reported_total === 550 && oa.distinct_ids === 550 && a.fin[0].p_complete === true, oa)
+  // 쪽 번호를 무시하고 같은 쪽을 다시 주면 — 되풀이(page_repeat) · 일부
+  const b = sim([{ items: page(200), total: 550 }, { items: page(200), total: 550 }])
+  const ob = await b.run()
+  check('COL41 쪽 번호를 무시(같은 쪽 되풀이) → 일부(page_repeat) · 안 보임 표시 0', ob.status === 'partial' && ob.error_code === 'page_repeat' && b.fin[0].p_complete === false, ob)
+  // 마지막 쪽이 덜 찼어도 전체 건수보다 적게 받았으면 — 일부(total_short) · 무엇이 모자랐는지 한 줄
+  const c = sim([{ items: page(200), total: 900 }, { items: page(100, 200), total: 900 }])
+  const oc = await c.run()
+  check('COL42 받은 수(300) < 전체 건수(900) → 일부(total_short) · "기업마당 전체 900건 · 받은 300건" · 안 보임 표시 0',
+    oc.status === 'partial' && oc.error_code === 'total_short' && c.fin[0].p_error_detail === '기업마당 전체 900건 · 받은 300건' && c.fin[0].p_complete === false, { oc, fin: c.fin[0] })
+  // 전체 건수를 주지 않으면 예전 판단 그대로(마지막 쪽이 덜 차면 다 받음)
+  const d = sim([{ items: page(120) }])
+  const od = await d.run()
+  check('COL43 전체 건수 없음 → 예전 판단 그대로(덜 찬 쪽 = 다 받음) · 전체 null', od.status === 'ok' && od.reported_total === null, od)
+  const att = attachmentsOf({ fileNm: '공고문.hwpx', flpthNm: 'https://www.bizinfo.go.kr/cmm/fms/getImageFile.do?atchFileId=A1', printFileNm: '<b>본문</b>.pdf', printFlpthNm: '' })
+  check('COL44 첨부 지문 — 파일 이름 · 경로 · 본문출력 파일(빈 칸 빼고) 한 줄 · 꺾쇠 지움 · 600자 · 첨부 없으면 빈 글 · slimNotice 에 실림',
+    att === '공고문.hwpx | https://www.bizinfo.go.kr/cmm/fms/getImageFile.do?atchFileId=A1 | 본문 .pdf' && attachmentsOf({}) === '' &&
+      Array.from(attachmentsOf({ fileNm: '가'.repeat(900) })).length === 600 && slimNotice({ pblancId: 'P', pblancNm: 'n', fileNm: 'a.hwp' }).attachments === 'a.hwp', att)
+  check('COL45 전체 건수 읽기 — 첫 줄 totCnt(숫자 · "1,234") · 없거나 0 · 글자면 null',
+    reportedTotal([{ totCnt: '1,234' }]) === 1234 && reportedTotal([{ totCnt: 87 }]) === 87 && reportedTotal([{}]) === null && reportedTotal([{ totCnt: '' }]) === null && reportedTotal([]) === null)
 }
 {
   const f = fake({ pages: [[notice(1)]], sweep: 'ok' })

@@ -187,6 +187,37 @@ export function createGrowthConnect(opts) {
   }
 }
 
+/**
+ * 여러 회사가 쓰는 AX(다기업) — 회사마다 설치 키가 따로다(미래AI랩이 회사마다 연결을 만들고, 그 회사 대표가 동의해 받은 키).
+ *  - 키는 이 서버의 비밀 저장소에서 '서버가 확인한 회사 번호(viewer.companyId)' 로만 찾는다(keyFor). 화면이 키 · 회사를 고르는 칸은 없다.
+ *  - 한 키를 여러 회사에 함께 쓰지 않는다 — 중앙은 키로 회사를 정하므로, 함께 쓰면 다른 회사 항목이 섞인다.
+ *  - 사람 표시는 회사 번호 + 사용자 번호로 만들어, 같은 사람이 두 회사에 속해도 회사마다 다른 표시(다른 회사 권한이 따라가지 않음).
+ *  - 그 회사 키가 없으면(아직 연결 전) 부르지 않고 not_configured — 다른 회사 키로 대신하지 않는다.
+ * @param {{ baseUrl: string, userRefSecret: string, keyFor: (companyId: string) => (string | null | Promise<string | null>), timeoutMs?: number, fetch?: typeof fetch, onEvent?: Function }} opts
+ */
+export function createGrowthConnectForCompanies(opts) {
+  const keyFor = typeof opts?.keyFor === 'function' ? opts.keyFor : async () => null
+  const no = (kind) => async () => ({ ok: false, kind })
+  const blocked = (kind) => ({ allowed: false, userRef: null, items: no(kind), setState: no(kind), servicePref: no(kind), seen: no(kind), consult: no(kind), consults: no(kind),
+    users: no(kind), invite: no(kind), revokeUser: no(kind), consent: no(kind), revoke: no(kind), rotateKey: no(kind) })
+  return {
+    /** 처음 연결(그 회사 대표 · 연결 토큰) — 받은 키는 호출한 서버 코드가 그 회사 번호로 비밀 저장소에 넣는다 */
+    exchange: (p) => createGrowthConnect({ ...opts, apiKey: '' }).exchange(p),
+    /** 서버가 확인한 사람으로 — 그 사람 회사의 키로만 부른다 */
+    async forViewer(viewer) {
+      if (!viewer || !ALLOWED_ROLES.has(String(viewer.role)) || !viewer.companyId || !viewer.userId) return blocked('not_allowed')
+      let key = null
+      try {
+        key = await keyFor(String(viewer.companyId))
+      } catch {
+        key = null
+      }
+      if (typeof key !== 'string' || !/^gxk_[0-9a-f]{64}$/.test(key)) return blocked('not_configured')
+      return createGrowthConnect({ ...opts, apiKey: key }).forViewer(viewer)
+    },
+  }
+}
+
 /** 화면으로 보내지 않는 칸 — 설치 키 · 연결 번호 · 사람 표시(가린 값이라도 브라우저가 중앙을 직접 부르는 데 쓰일 수 있다) */
 const NEVER_TO_BROWSER = new Set(['api_key', 'apiKey', 'installation_id', 'user_ref', 'userRef', 'request_id', 'requestId', 'targetUserRef'])
 function strip(v, depth = 0) {

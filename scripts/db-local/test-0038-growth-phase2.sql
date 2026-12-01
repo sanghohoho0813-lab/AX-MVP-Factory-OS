@@ -69,7 +69,7 @@ select qa.eq('A1 새 표 7개 RLS 켜짐 · anon 권한 0 · 앱 계정 쓰기 0
 select qa.eq('A2 서비스 등록부 120 · 전문가 전용 5 · 법정 의무 8 · 자동 공개 가능 69 · 출처 18',
   (select count(*)::text from public.growth_service_registry) || ' ' || (select count(*) filter (where expert_only)::text from public.growth_service_registry) || ' ' ||
   (select count(*) filter (where obligation)::text from public.growth_service_registry) || ' ' || (select count(*) filter (where publication = 'PUBLIC_AUTO')::text from public.growth_service_registry) || ' ' ||
-  (select count(*)::text from public.growth_source_registry), '120 5 8 69 18');
+  (select count(*)::text from public.growth_source_registry where source_kind = 'official' and source_id <= 'L18'), '120 5 8 69 18');
 select qa.eq('A3 0037 전문가 전용 목록과 등록부가 같음', (select string_agg(service_id, ',' order by service_id) from public.growth_service_registry where expert_only), 'RISK08,SITE07,VALUE06,VALUE07,VALUE08');
 select qa.eq('A4 새 내부 함수는 앱 계정도 못 부름(관문 · 목록 · 상담 · 사용자 확인 · 정리)',
   (select string_agg(p.proname, ',' order by p.proname) from pg_proc p where p.pronamespace = 'public'::regnamespace

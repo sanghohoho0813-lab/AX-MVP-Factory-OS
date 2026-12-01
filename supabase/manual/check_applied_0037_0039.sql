@@ -148,7 +148,8 @@ with fn(name) as (
   ('0039', '중앙 성장관리 3단계(예전 키 쓰기 막기 · 금액 판 · 자동 판정 판 · 엔진 실행 — D-706)', exists (select 1 from fn where name = 'growth_engine_finish')),
   ('0039', '중앙 성장관리 3단계(예전 키 쓰기 막기 · 금액 판 · 자동 판정 판 · 엔진 실행 — D-706)', exists (select 1 from fn where name = 'growth_engine_status')),
   ('0039', '중앙 성장관리 3단계(예전 키 쓰기 막기 · 금액 판 · 자동 판정 판 · 엔진 실행 — D-706)', exists (select 1 from fn where name = 'growth_engine_set')),
-  ('0039', '중앙 성장관리 3단계(예전 키 쓰기 막기 · 금액 판 · 자동 판정 판 · 엔진 실행 — D-706)', exists (select 1 from fn where name = 'growth_engine_targets'))
+  ('0039', '중앙 성장관리 3단계(예전 키 쓰기 막기 · 금액 판 · 자동 판정 판 · 엔진 실행 — D-706)', exists (select 1 from fn where name = 'growth_engine_targets')),
+  ('0039', '중앙 성장관리 3단계(예전 키 쓰기 막기 · 금액 판 · 자동 판정 판 · 엔진 실행 — D-706)', exists (select 1 from fn where name = 'growth_rule_sources_guard'))
 )
 select no as 번호, what as 무엇, count(*) filter (where ok) || '/' || count(*) as 있는_것,
        case when bool_and(ok) then '들어감' when bool_or(ok) then '일부만' else '없음' end as 결과

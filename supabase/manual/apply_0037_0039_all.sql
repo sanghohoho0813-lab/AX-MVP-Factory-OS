@@ -3802,6 +3802,8 @@ alter table public.grant_notices add column if not exists amount_verified_versio
 alter table public.grant_notices add column if not exists amount_verified_hash text check (amount_verified_hash is null or char_length(amount_verified_hash) <= 64);
 alter table public.grant_notices add column if not exists amount_source_url text
   check (amount_source_url is null or (char_length(amount_source_url) <= 500 and amount_source_url ~* '^https?://[^[:space:]<>"]+$'));
+-- 첨부 지문(첨부파일명 · 경로 · 본문출력파일명 · 경로 — 기업마당 공고 API 의 첨부 칸) — 파일은 받지 않는다. 공고문 · 첨부가 바뀌면 판이 오른다
+alter table public.grant_notices add column if not exists attachments text check (attachments is null or char_length(attachments) <= 600);
 
 -- 0038 에서 검증해 둔 금액은 그때의 판으로(그 뒤 판이 바뀌었는지는 알 수 없으므로 지금 판 = 검증한 판으로 시작)
 update public.grant_notices set amount_verified_version = version, amount_verified_hash = content_hash
@@ -3809,7 +3811,7 @@ update public.grant_notices set amount_verified_version = version, amount_verifi
 
 -- (검증 판이 비어 있는 줄은 공개 함수가 '검증 아님' 으로 본다 — 제약을 두지 않아 0038 판으로 되돌려도 금액 적기가 막히지 않는다)
 
--- 판이 오를 때 무엇이 바뀌었는지 남기고 · 기간 · 주소만 바뀐 판이면 금액 검증을 이어 간다
+-- 판이 오를 때 무엇이 바뀌었는지 남기고 · 기간 · 게시일만 바뀐 판이면 금액 검증을 이어 간다(원문 주소 · 첨부가 바뀌면 다시 확인)
 -- (이름이 zz_growth_notice_title_status 다음이라 제목으로 고른 정정 · 취소 상태를 본 뒤에 돈다)
 create or replace function public.growth_notice_change_track()
 returns trigger
@@ -3832,16 +3834,18 @@ begin
   if new.apply_end is distinct from old.apply_end then f := array_append(f, 'apply_end'); end if;
   if new.url is distinct from old.url then f := array_append(f, 'url'); end if;
   if new.posted_at is distinct from old.posted_at then f := array_append(f, 'posted_at'); end if;
+  if new.attachments is distinct from old.attachments then f := array_append(f, 'attachments'); end if;
+  -- 원문 주소 · 첨부(공고문 · 첨부 파일)가 바뀌면 '내용 바뀜' — 금액은 원문 · 첨부에서 확인하므로 다시 확인한다(2026-12-01 운영 준비)
   k := case
     when new.notice_status = 'cancelled' and old.notice_status is distinct from 'cancelled' then 'cancelled'
     when new.notice_status = 'corrected' and old.notice_status is distinct from 'corrected' then 'corrected'
     when f && array['target', 'category', 'hashtags'] then 'eligibility'
-    when f && array['title', 'agency', 'executor', 'summary'] then 'content'
+    when f && array['title', 'agency', 'executor', 'summary', 'url', 'attachments'] then 'content'
     when f && array['period_text', 'apply_start', 'apply_end'] then 'period'
     else 'minor' end;
   new.last_change_kind := k;
   new.last_change_fields := f;
-  -- 금액 검증은 그 판에 묶인다 — 기간 · 주소만 바뀐 판(금액 · 자격 · 본문 글은 그대로)은 이어 간다. 정정 · 내용 · 자격 조건 · 취소는 다시 확인.
+  -- 금액 검증은 그 판에 묶인다 — 기간 · 게시일만 바뀐 판(금액 · 자격 · 본문 · 원문 주소 · 첨부는 그대로)은 이어 간다. 정정 · 내용 · 원문 주소 · 첨부 · 자격 조건 · 취소는 다시 확인.
   if old.amount_verified and old.amount_verified_version = old.version and k in ('period', 'minor') then
     new.amount_verified_version := new.version;
     new.amount_verified_hash := new.content_hash;
@@ -3853,6 +3857,90 @@ revoke all on function public.growth_notice_change_track() from public, anon, au
 drop trigger if exists zzz_growth_notice_change on public.grant_notices;
 create trigger zzz_growth_notice_change before update on public.grant_notices
   for each row execute function public.growth_notice_change_track();
+
+-- 공고 넣기(0037 인자 그대로) — 첨부 지문을 함께 저장 · 내용 지문에 더한다.
+--   첨부가 비어 있는 공고는 예전(0037)과 같은 지문이다(빈 첨부는 지문에 넣지 않음 — 이미 받은 공고가 판만 오르지 않게).
+create or replace function public.growth_collect_ingest(p_secret text, p_run_id uuid, p_items jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  it        jsonb;
+  v_sid     text;
+  v_title   text;
+  v_att     text;
+  v_hash    text;
+  v_snap    jsonb;
+  v_old     public.grant_notices;
+  v_new_id  uuid;
+  v_ins int := 0; v_chg int := 0; v_same int := 0; v_skip int := 0;
+  v_start date; v_end date;
+begin
+  perform public.growth_collect_check(p_secret);
+  if not exists (select 1 from public.grant_collect_runs where id = p_run_id and status = 'running') then
+    raise exception '도는 중인 수집이 아닙니다.' using errcode = '40001';
+  end if;
+  if p_items is null or jsonb_typeof(p_items) <> 'array' or jsonb_array_length(p_items) > 500 then
+    raise exception '한 번에 500건까지 넣습니다.' using errcode = '22023';
+  end if;
+  for it in select * from jsonb_array_elements(p_items) loop
+    v_sid := left(btrim(coalesce(it ->> 'pblancId', '')), 40);
+    v_title := left(btrim(coalesce(it ->> 'pblancNm', '')), 200);
+    if v_sid = '' or v_title = '' then v_skip := v_skip + 1; continue; end if;
+    v_start := null; v_end := null;
+    begin
+      v_start := nullif(it ->> 'applyStart', '')::date;
+      v_end := nullif(it ->> 'applyEnd', '')::date;
+    exception when others then v_start := null; v_end := null;
+    end;
+    v_att := left(btrim(coalesce(it ->> 'attachments', '')), 600);
+    v_snap := jsonb_build_object(
+      'title', v_title,
+      'agency', left(coalesce(it ->> 'jrsdInsttNm', ''), 80),
+      'executor', left(coalesce(it ->> 'excInsttNm', ''), 80),
+      'period_text', left(coalesce(it ->> 'reqstBeginEndDe', ''), 80),
+      'apply_start', v_start, 'apply_end', v_end,
+      'category', left(coalesce(it ->> 'pldirSportRealmLclasCodeNm', ''), 30),
+      'target', left(coalesce(it ->> 'trgetNm', ''), 300),
+      'summary', left(coalesce(it ->> 'bsnsSumryCn', ''), 400),
+      'url', case when coalesce(it ->> 'pblancUrl', '') ~* '^https?://[^[:space:]<>"]+$' then left(it ->> 'pblancUrl', 300) end,
+      'hashtags', left(coalesce(it ->> 'hashtags', ''), 300),
+      'posted_at', left(coalesce(it ->> 'creatPnttm', ''), 30))
+      || case when v_att <> '' then jsonb_build_object('attachments', v_att) else '{}'::jsonb end;
+    v_hash := md5(v_snap::text);
+    select * into v_old from public.grant_notices where source = 'bizinfo' and source_id = v_sid for update;
+    if not found then
+      insert into public.grant_notices (source, source_id, title, agency, executor, period_text, apply_start, apply_end, category, target, summary, url, hashtags, posted_at,
+                                        attachments, content_hash, last_run_id)
+      values ('bizinfo', v_sid, v_title, v_snap ->> 'agency', v_snap ->> 'executor', v_snap ->> 'period_text', v_start, v_end, v_snap ->> 'category', v_snap ->> 'target',
+              v_snap ->> 'summary', v_snap ->> 'url', v_snap ->> 'hashtags', v_snap ->> 'posted_at', nullif(v_att, ''), v_hash, p_run_id)
+      returning id into v_new_id;
+      insert into public.grant_notice_versions (notice_id, version, content_hash, snapshot, run_id) values (v_new_id, 1, v_hash, v_snap, p_run_id);
+      v_ins := v_ins + 1;
+    elsif v_old.content_hash <> v_hash then
+      update public.grant_notices set title = v_title, agency = v_snap ->> 'agency', executor = v_snap ->> 'executor', period_text = v_snap ->> 'period_text',
+             apply_start = v_start, apply_end = v_end, category = v_snap ->> 'category', target = v_snap ->> 'target', summary = v_snap ->> 'summary',
+             url = v_snap ->> 'url', hashtags = v_snap ->> 'hashtags', posted_at = v_snap ->> 'posted_at', attachments = nullif(v_att, ''), content_hash = v_hash,
+             version = v_old.version + 1, last_seen_at = now(), last_changed_at = now(), missing_since = null, last_run_id = p_run_id
+       where id = v_old.id;
+      insert into public.grant_notice_versions (notice_id, version, content_hash, snapshot, run_id) values (v_old.id, v_old.version + 1, v_hash, v_snap, p_run_id)
+      on conflict (notice_id, version) do nothing;
+      v_chg := v_chg + 1;
+    else
+      update public.grant_notices set last_seen_at = now(), missing_since = null, last_run_id = p_run_id where id = v_old.id;
+      v_same := v_same + 1;
+    end if;
+  end loop;
+  update public.grant_collect_runs
+     set fetched = fetched + jsonb_array_length(p_items), inserted = inserted + v_ins, changed = changed + v_chg, unchanged = unchanged + v_same, skipped = skipped + v_skip
+   where id = p_run_id;
+  return jsonb_build_object('inserted', v_ins, 'changed', v_chg, 'unchanged', v_same, 'skipped', v_skip);
+end;
+$$;
+revoke all on function public.growth_collect_ingest(text, uuid, jsonb) from public, anon, authenticated;
+grant execute on function public.growth_collect_ingest(text, uuid, jsonb) to anon, authenticated;
 
 -- 금액 검증이 지금 판에도 맞는가(한 곳)
 create or replace function public.growth_notice_amount_valid(n public.grant_notices)
@@ -4875,9 +4963,62 @@ create trigger zz_workspace_id_lock before update of workspace_id on public.grow
 drop trigger if exists zz_growth_same_ws on public.growth_engine_client_state;
 create trigger zz_growth_same_ws before insert or update of workspace_id, operations_client_id on public.growth_engine_client_state for each row execute function public.growth_same_ws_guard();
 
+
+-- ---------------------------------------------------------------------
+-- 6. 출처 종류 — 공식(L##) · 미래AI랩 내부 경영관리 기준(M## · 법령 아님) + 2026-12-01 원문 확인 반영
+--    내부 기준은 법정 의무 서비스 · 법령 · 공고 분류(정책금융 · 지원사업 · 인증 · 연구개발 · 지식재산 · 세무 · 보상 · 법인 · 노무 · 위험 · 지분)의 근거가 될 수 없다(트리거).
+--    가결산처럼 미래AI랩이 권하는 경영 일정 안내만 — 내부 기준도 대표가 승인(full)해야 관문을 지난다.
+--    (0038 의 번호 · 주소 모양 제약을 넓힌다 — 예전 L 번호 · https 주소는 그대로 맞는다)
+-- ---------------------------------------------------------------------
+alter table public.growth_source_registry add column if not exists source_kind text not null default 'official';
+alter table public.growth_source_registry drop constraint if exists growth_source_registry_source_id_check;
+alter table public.growth_source_registry drop constraint if exists growth_source_registry_url_check;
+alter table public.growth_source_registry drop constraint if exists growth_source_registry_kind_check;
+alter table public.growth_source_registry add constraint growth_source_registry_url_check check (char_length(url) <= 300);
+alter table public.growth_source_registry add constraint growth_source_registry_kind_check check (
+  (source_kind = 'official' and source_id ~ '^L[0-9]{2}$' and url ~* '^https://[^[:space:]<>"]+$')
+  or (source_kind = 'internal' and source_id ~ '^M[0-9]{2}$' and url ~ '^internal:[a-z0-9_./-]{1,80}$'));
+
+-- 원문을 확인한 출처 · 새 출처(벤처기업확인요령 두 판 · 내부 기준) — 담당자가 전문 검증(full)으로 적어 둔 줄은 덮지 않는다
+insert into public.growth_source_registry (source_id, title, url, scope, checked_at, review_due, limits, source_kind) values
+  ('L01', '조세특례제한법 제6조제2항(창업벤처 세액감면)', 'https://www.law.go.kr/LSW/lsLinkProc.do?joLnkStr=%EC%A0%9C6%EC%A1%B0&lsNm=%EC%A1%B0%EC%84%B8%ED%8A%B9%EB%A1%80%EC%A0%9C%ED%95%9C%EB%B2%95&mode=11', 'partial', '2026-12-01', '2026-12-31', '시행 2026-09-18 법률 제21467호 원문 확인 — 제6조②: 창업 후 3년 이내 · 2027-12-31까지 벤처 확인 · 100분의 50 · 확인 취소 · 유효기간 만료(재확인 제외) 시 끝. 업종 제외 · 시행령 · 제1항 겹침은 세무사 확인.', 'official'),
+  ('L02', '국세기본법 제45조의2(경정 등의 청구)', 'https://www.law.go.kr/lsLinkCommonInfo.do?lsJoLnkSeq=900034547', 'partial', '2026-12-01', '2026-12-31', '시행 2026-10-02 법률 제21987호 원문 확인 — ① 법정신고기한이 지난 후 5년 이내 · 처분을 안 날부터 3개월(5년 한정) ② 후발적 사유를 안 날부터 3개월. 세목 · 개별 예외는 세무사 확인.', 'official'),
+  ('L19', '벤처기업확인요령(중기부 고시 제2025-28호 · 2025-04-01 시행)', 'https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000256932', 'existence', '2026-12-01', '2026-12-31', '머리(시행 2025-04-01 · 고시 제2025-28호 · 일부개정)만 확인 · 본문이 접혀 조문 미확인. 지금 재확인 기준(만료 2개월 전 ~ 만료 후 1개월)은 기존 기록 — 원문 대조 필요.', 'official'),
+  ('L20', '벤처기업확인요령 개정(중기부 고시 제2026-68호 · 2026-08-20 시행)', 'https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000284090', 'existence', '2026-12-01', '2026-12-31', '머리(시행 2026-08-20 · 일부개정) · 중기부 고시 공지(2026-08-20 · 붙임 hwpx · pdf) 확인. 본문 · 부칙 미확인 — 개정 제19조(재확인) 시행일(기존 기록 2027-02-21)은 원문 대조 필요.', 'official'),
+  ('M01', '미래AI랩 경영관리 기준 — 가결산 · 결산 준비 권장 일정', 'internal:mirae/management-calendar', 'existence', '2026-12-01', '2026-12-31', '법령 아님(내부 기준 · 법정 의무로 표시하지 않음). 12월 결산 법인 9월 중순 ~ 12월 중순 가결산 안내(10월 집중) — 일반 안내만 자동 추천 가능. 구체 절세 · 재무개선 전략은 담당자 승인.', 'internal')
+on conflict (source_id) do update
+  set title = excluded.title, url = excluded.url, scope = excluded.scope, checked_at = excluded.checked_at, review_due = excluded.review_due,
+      limits = excluded.limits, source_kind = excluded.source_kind, updated_at = now()
+  where public.growth_source_registry.verified_at is null and public.growth_source_registry.checked_at <= excluded.checked_at;
+
+-- 내부 기준을 법령 · 의무 규칙에 붙이지 못하게(규칙 검증 · 켜기 · 직접 고침 모두 — 표에 거는 트리거)
+create or replace function public.growth_rule_sources_guard()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare g public.growth_service_registry;
+begin
+  if coalesce(cardinality(new.source_ids), 0) = 0
+     or not exists (select 1 from public.growth_source_registry r where r.source_id = any (new.source_ids) and r.source_kind = 'internal') then
+    return new;
+  end if;
+  select * into g from public.growth_service_registry where service_id = new.service_id;
+  if not found or g.obligation or g.category <> all (array['FIS', 'SALES', 'AX', 'SITE']) then
+    raise exception '미래AI랩 내부 기준은 법정 의무 · 법령 · 공고 규칙의 근거가 될 수 없습니다(경영 일정 안내만).' using errcode = '22023';
+  end if;
+  return new;
+end;
+$$;
+revoke all on function public.growth_rule_sources_guard() from public, anon, authenticated;
+drop trigger if exists zz_growth_rule_sources_guard on public.growth_rule_status;
+create trigger zz_growth_rule_sources_guard before insert or update of source_ids on public.growth_rule_status
+  for each row execute function public.growth_rule_sources_guard();
+
 -- (묶음: 맨 아래에서 한 번에 commit)
 
--- 표 4(엔진 설정 · 실행 · 실행별 업체 · 업체별 마지막 결과) · 열 더하기(공고 5 · 항목 9)
+-- 표 4(엔진 설정 · 실행 · 실행별 업체 · 업체별 마지막 결과) · 열 더하기(공고 6 · 항목 9 · 출처 1)
 -- · 0037 · 0038 함수 다시 정의(같은 인자 — AX 쓰기 5 · 금액 2 · 항목 넣기 · 승인 · 자격 확인 · 보이기 · 다시 볼 항목 · 승인 대기)
 -- · 새 함수(쓰기 막기 · 변경 종류 · 금액 판 · 판정 판 · 종류 · 다시 볼 까닭 · 넣기 한 곳 · 엔진 12).
 
@@ -5024,7 +5165,8 @@ with fn(name) as (
   ('0039', '중앙 성장관리 3단계(예전 키 쓰기 막기 · 금액 판 · 자동 판정 판 · 엔진 실행 — D-706)', exists (select 1 from fn where name = 'growth_engine_finish')),
   ('0039', '중앙 성장관리 3단계(예전 키 쓰기 막기 · 금액 판 · 자동 판정 판 · 엔진 실행 — D-706)', exists (select 1 from fn where name = 'growth_engine_status')),
   ('0039', '중앙 성장관리 3단계(예전 키 쓰기 막기 · 금액 판 · 자동 판정 판 · 엔진 실행 — D-706)', exists (select 1 from fn where name = 'growth_engine_set')),
-  ('0039', '중앙 성장관리 3단계(예전 키 쓰기 막기 · 금액 판 · 자동 판정 판 · 엔진 실행 — D-706)', exists (select 1 from fn where name = 'growth_engine_targets'))
+  ('0039', '중앙 성장관리 3단계(예전 키 쓰기 막기 · 금액 판 · 자동 판정 판 · 엔진 실행 — D-706)', exists (select 1 from fn where name = 'growth_engine_targets')),
+  ('0039', '중앙 성장관리 3단계(예전 키 쓰기 막기 · 금액 판 · 자동 판정 판 · 엔진 실행 — D-706)', exists (select 1 from fn where name = 'growth_rule_sources_guard'))
 )
 select no as 번호, what as 무엇, count(*) filter (where ok) || '/' || count(*) as 있는_것,
        case when bool_and(ok) then '들어감' when bool_or(ok) then '일부만' else '없음' end as 결과

@@ -132,15 +132,15 @@ FAIL  확인 SQL(0038): 좋음 $a/6 · 오류 $w · 되돌리기 줄 $r · 되�
 #   → 0039 다시 → 다시 '좋음' · 엔진 실행 · 업체 결과 기록 그대로 · 엔진 설정은 되돌린 그대로(멈춤 — 다시 켜는 것은 센터 [다시 켜기])
 v39() { su postgres -c "psql -At -F '|' -d $DB -c \"\$(cat supabase/manual/verify_after_0039.sql)\"" 2>&1; }
 cnt39() { su postgres -c "psql -At -d $DB -c \"select (select count(*) from public.growth_engine_runs)::text || ':' || (select count(*) from public.growth_engine_client_state)::text\"" 2>&1; }
-a=$(v39 | grep -cE '^[1-6]\|.*\|좋음$'); w=$(v39 | grep -c ERROR); n1=$(cnt39)
+a=$(v39 | grep -cE '^[1-6]\|.*\|좋음$'); a10=$(v39 | grep -cE '^10\|.*\|좋음$'); w=$(v39 | grep -c ERROR); n1=$(cnt39)
 r=$(psqlq < supabase/manual/rollback_0039.sql 2>&1 | grep -cE '^ *f *\| *f *\| *f *\| *t *$')
 rb=$(su postgres -c "psql -At -d $DB -c \"select has_function_privilege('anon', 'public.growth_engine_begin(uuid,text,text,text,text)', 'execute')::text || has_function_privilege('authenticated', 'public.growth_engine_status(uuid)', 'execute')::text || has_table_privilege('authenticated', 'public.growth_engine_runs', 'select')::text\"" 2>&1)
 psqlq < supabase/migrations/20261201000039_growth_phase3.sql > /dev/null 2>&1
 b=$(v39 | grep -cE '^[1-6]\|.*\|좋음$'); n2=$(cnt39)
 su postgres -c "psql -q -d $DB -c \"update public.growth_engine_config set paused = false where id = 1\"" > /dev/null 2>&1
-if [ "$a $w $r $rb $b" = "6 0 1 falsefalsefalse 6" ] && [ "$n1" = "$n2" ]; then out="$out
-PASS  확인 SQL(0039): 1~6 '좋음' · 읽기 전용 · 되돌리기 → 엔진 실행 · 상태 · 표 읽기 권한 거둠 · 자동 공개 꺼짐 → 0039 다시 → 다시 '좋음' · 엔진 기록 그대로($n2)"; else out="$out
-FAIL  확인 SQL(0039): 좋음 $a/6 · 오류 $w · 되돌리기 줄 $r · 되돌린 뒤 [$rb] · 다시 넣은 뒤 좋음 $b/6 · 기록 $n1 → $n2"; fi
+if [ "$a $a10 $w $r $rb $b" = "6 1 0 1 falsefalsefalse 6" ] && [ "$n1" = "$n2" ]; then out="$out
+PASS  확인 SQL(0039): 1~6 · 10(출처 종류 · 내부 기준 막기) '좋음' · 읽기 전용 · 되돌리기 → 엔진 실행 · 상태 · 표 읽기 권한 거둠 · 자동 공개 꺼짐 → 0039 다시 → 다시 '좋음' · 엔진 기록 그대로($n2)"; else out="$out
+FAIL  확인 SQL(0039): 좋음 $a/6 · 10번 $a10 · 오류 $w · 되돌리기 줄 $r · 되돌린 뒤 [$rb] · 다시 넣은 뒤 좋음 $b/6 · 기록 $n1 → $n2"; fi
 # 엔진 예약 켜기 준비 SQL(growth_engine_enable.sql) — 값 자리 그대로면 아무것도 안 바뀜 · 64자리 해시를 넣으면 해시만 · 꺼진 채 · 평문 0(파일에도 평문 자리가 없음)
 su postgres -c "psql -q -d $DB" < supabase/manual/growth_engine_enable.sql > /dev/null 2>&1
 e0=$(su postgres -c "psql -At -d $DB -c \"select (secret_hash is null)::text from public.growth_engine_config where id = 1\"" 2>&1)

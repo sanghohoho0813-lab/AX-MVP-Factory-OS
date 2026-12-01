@@ -54,6 +54,8 @@ export async function runCollect({ rpc, fetchPage, trigger, idempotencyKey, page
   let badItems = 0
   let splitCalls = 0
   const seen = new Set()
+  // 기업마당이 알려 준 전체 건수(totCnt) — 받은 수가 이보다 적으면 '다 받음' 으로 적지 않는다(쪽 나눠 받기 확인 · 첫 수집)
+  let reported = 0
   const totals = { inserted: 0, changed: 0, unchanged: 0, skipped: 0 }
 
   /**
@@ -104,6 +106,7 @@ export async function runCollect({ rpc, fetchPage, trigger, idempotencyKey, page
       break
     }
     const items = res.items || []
+    if (Number.isFinite(res.total) && res.total > reported) reported = res.total
     const ids = items.map((x) => x.pblancId).filter(Boolean)
     // 쪽 번호를 모르는 곳이 같은 쪽을 다시 줄 때 — 끝없이 돌지 않고 '일부' 로 끝낸다
     if (page > 1 && ids.length > 0 && ids.every((id) => seen.has(id))) {
@@ -124,6 +127,8 @@ export async function runCollect({ rpc, fetchPage, trigger, idempotencyKey, page
 
   // 독립 검토 P2-3: '다 받음' 은 실제로 저장한 공고가 있고(번호 · 제목 없는 줄만 왔으면 아님) · 건너뛴 공고가 없을 때만 — 그래야 안 보인 공고 표시가 틀리지 않는다
   // 2단계: DB 가 건너뛴 줄(SQL skipped)도 건너뜀으로 센다 — 깨진 공고가 섞인 수집을 '다 받음' 으로 적지 않는다
+  // 마지막 쪽이 덜 차서 '다 받음' 처럼 보여도, 기업마당이 알려 준 전체 건수보다 적게 받았으면 일부(total_short) — 안 보인 공고 표시를 하지 않는다
+  if (complete && !errorCode && reported > 0 && seen.size < reported) errorCode = 'total_short'
   const stored = totals.inserted + totals.changed + totals.unchanged
   const skippedAll = badItems + totals.skipped
   if (!errorCode && skippedAll > 0 && stored > 0) errorCode = 'bad_items'
@@ -137,7 +142,7 @@ export async function runCollect({ rpc, fetchPage, trigger, idempotencyKey, page
       p_pages: pages,
       p_complete: status === 'ok',
       p_error_code: errorCode,
-      p_error_detail: skippedAll > 0 ? `건너뛴 공고 ${skippedAll}건` : null,
+      p_error_detail: errorCode === 'total_short' ? `기업마당 전체 ${reported}건 · 받은 ${seen.size}건` : skippedAll > 0 ? `건너뛴 공고 ${skippedAll}건` : null,
     },
     { timeoutMs: Math.max(1000, end - now()) },
   )
@@ -158,6 +163,8 @@ export async function runCollect({ rpc, fetchPage, trigger, idempotencyKey, page
     complete: status === 'ok' && fin.ok,
     error_code: fin.ok ? errorCode : 'finish_failed',
     bad_items: skippedAll,
+    reported_total: reported || null,
+    distinct_ids: seen.size,
     missing_marked: fin.ok ? Number(fin.body?.missing_marked ?? 0) : 0,
     sweep,
     expired,

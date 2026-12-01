@@ -68,6 +68,24 @@ export function periodDates(text) {
   return { applyStart: found[0], applyEnd: found[1] }
 }
 
+/**
+ * 첨부 지문 — 공식 설명서의 첨부 칸(첨부파일명 fileNm · 첨부파일경로명 flpthNm · 본문출력파일명 printFileNm · 본문출력파일경로명 printFlpthNm).
+ * 파일을 받지 않고 이름 · 경로만 이어 붙인다(600자). 공고문 · 첨부가 바뀌면 지문이 바뀌어 공고 판이 오르고 금액 검증이 풀린다(DB 0039).
+ */
+export function attachmentsOf(it) {
+  const parts = ['fileNm', 'flpthNm', 'printFileNm', 'printFlpthNm'].map((k) => strip(it?.[k])).filter(Boolean)
+  return clip(parts.join(' | '), 600)
+}
+
+/** 기업마당이 알려 준 전체 건수(totCnt) — 첫 줄에서. 없거나 숫자가 아니면 null(쪽 나눠 받기 확인용) */
+export function reportedTotal(items) {
+  for (const it of Array.isArray(items) ? items.slice(0, 3) : []) {
+    const n = Number(String(it?.totCnt ?? '').replace(/[^0-9]/g, ''))
+    if (Number.isFinite(n) && n > 0 && String(it?.totCnt ?? '').trim() !== '') return n
+  }
+  return null
+}
+
 /** 한 건 — DB(growth_collect_ingest)가 받는 칸 그대로 + 신청 시작 · 끝 */
 export function slimNotice(it) {
   const pick = (k, max) => clip(strip(it?.[k]), max)
@@ -83,6 +101,7 @@ export function slimNotice(it) {
     trgetNm: pick('trgetNm', 300),
     bsnsSumryCn: pick('bsnsSumryCn', 400),
     pblancUrl: pick('pblancUrl', 300),
+    attachments: attachmentsOf(it),
     hashtags: pick('hashtags', 300),
     creatPnttm: pick('creatPnttm', 30),
   }
@@ -126,7 +145,7 @@ export async function fetchBizinfoPage({ fetch: f = globalThis.fetch, sleep = (m
       }
       const items = itemsOf(data)
       if (!items) return { ok: false, code: 'upstream_shape', retried: attempt }
-      return { ok: true, items: items.map(slimNotice), retried: attempt }
+      return { ok: true, items: items.map(slimNotice), total: reportedTotal(items), retried: attempt }
     } catch (e) {
       last = e && e.name === 'AbortError' ? 'timeout' : 'fetch_failed'
     } finally {

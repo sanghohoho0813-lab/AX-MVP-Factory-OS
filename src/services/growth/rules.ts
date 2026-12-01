@@ -7,7 +7,7 @@
  * 하나라도 빠지면 담당자 승인함으로 간다. DB(0038 growth_rule_blocks)가 같은 조건을 늘 다시 본다.
  */
 import { GROWTH_SERVICES, PRIORITY_IDS, serviceById, type Publication, type Verification } from './catalog'
-import { OFFICIAL_SOURCES, type SourceScope } from './sources'
+import { INTERNAL_SOURCE_CATEGORIES, OFFICIAL_SOURCES, sourceKind, type SourceScope } from './sources'
 
 export type RuleKind = 'legal' | 'fact' | 'policy' | 'practice'
 
@@ -57,7 +57,7 @@ export const GROWTH_RULES: readonly GrowthRule[] = [
   ...['GOV01', 'GOV02', 'GOV03', 'GOV04', 'GOV05', 'GOV06'].map((id) =>
     r(id, ['legal', 'fact'], ['L08'], ['region', 'industry', 'establishedAt', 'employeeCount', 'revenue', 'certs'], '기업마당 공고 중 지역 · 업종 · 업력 · 규모 조건이 명시적으로 맞는 공고(모르는 조건은 추가 확인)', ['기업마당 운영 키 응답 · 쪽 나눔 · 이용조건', '공고 글 조건 읽기 정확도']),
   ),
-  r('CERT01', ['legal', 'policy'], [], ['establishedAt', 'certs', 'industry'], '미보유 · 창업 초기부터 안내 · 2년차 강화 · 3년 도달 전 기한 위험', ['벤처기업법 · 확인 유형별 공식 요건', '확인 리드타임(보장 아님)']),
+  r('CERT01', ['legal', 'policy'], ['L19', 'L20'], ['establishedAt', 'certs', 'industry'], '미보유 · 창업 초기부터 안내 · 2년차 강화 · 3년 도달 전 기한 위험', ['벤처기업법 · 확인 유형별 공식 요건', '확인 리드타임(보장 아님)']),
   r('CERT02', ['legal'], ['L04'], ['establishedAt', 'certs', 'industry'], '업력 3년 도달 90일 전 사전 준비', ['업력 산정 예외 · 제외 업종']),
   r('CERT03', ['legal'], ['L03'], ['establishedAt', 'certs', 'industry'], '업력 3년 · 대상 업종 확인 뒤', ['평가 · 제외 세부']),
   r('CERT06', ['legal'], [], ['representativeGender', 'certs'], '여성 대표 · 미보유', ['여성기업 확인 공식 요건(대표 성별은 대표가 고른 값만)']),
@@ -74,7 +74,7 @@ export const GROWTH_RULES: readonly GrowthRule[] = [
   r('TAX06', ['legal', 'fact'], [], ['employeeCount', 'hires'], '상시근로자 증가 · 청년 등 채용이 확인될 때', ['과세연도별 제도 전문']),
   r('TAX07', ['legal'], [], ['investments'], '사업용 자산 투자가 확인될 때', ['투자 세액공제 전문']),
   r('TAX08', ['legal', 'fact'], [], ['taxFilings', 'losses'], '결손 · 이월공제 기록이 있을 때', ['이월 기간 · 한도 전문']),
-  r('FIS01', ['policy'], [], ['fiscalYearEnd'], '결산월 기준 9월 중순 사전 안내 · 10월 집중 · 미완료 시 12월 중순까지(기본 14일 간격 · 조정 가능)', ['결산월이 12월이 아닌 기업의 상대 날짜']),
+  r('FIS01', ['policy'], ['M01'], ['fiscalYearEnd'], '결산월 기준 9월 중순 사전 안내 · 10월 집중 · 미완료 시 12월 중순까지(기본 14일 간격 · 조정 가능)', ['결산월이 12월이 아닌 기업의 상대 날짜']),
   r('FIS02', ['policy'], [], ['fiscalYearEnd'], '결산월 뒤 확정 결산 · 신고 일정(법정 일정은 공식 자료로)', ['국세청 최신 신고 일정 · 공휴일']),
   r('FIS05', ['practice'], [], ['taxProfile'], '가지급금 기록이 있을 때 내부 후보만(잔액 자체를 문제로 단정 금지)', ['내부 검토 기준 문서화']),
   r('FIS06', ['practice'], [], ['taxProfile'], '가수금 기록이 있을 때 내부 후보만', ['내부 검토 기준 문서화']),
@@ -242,8 +242,14 @@ export function registryProblems(): string[] {
     if (!ruleFor(id)) out.push(`우선 규칙 ${id} 의 규칙 줄 없음`)
   }
   const srcIds = new Set(OFFICIAL_SOURCES.map((s) => s.id))
+  const internalIds = new Set(OFFICIAL_SOURCES.filter((s) => sourceKind(s) === 'internal').map((s) => s.id))
   for (const rule of GROWTH_RULES) {
     for (const sid of rule.sourceIds) if (!srcIds.has(sid)) out.push(`${rule.serviceId}: 없는 출처 ${sid}`)
+    // 내부 기준은 법령이 아니다 — 법령 · 공고 규칙(legal) · 법정 의무 · 막힌 분류의 근거로 쓰지 않는다(DB 0039 트리거와 같은 규칙)
+    if (rule.sourceIds.some((sid) => internalIds.has(sid))) {
+      const svc = serviceById(rule.serviceId)
+      if (rule.kinds.includes('legal') || !svc || svc.obligation || !INTERNAL_SOURCE_CATEGORIES.includes(svc.category)) out.push(`${rule.serviceId}: 내부 기준을 근거로 쓸 수 없는 규칙`)
+    }
     if (!PRIORITY_IDS.includes(rule.serviceId)) out.push(`${rule.serviceId}: 우선 규칙 밖의 규칙 줄`)
   }
   return out

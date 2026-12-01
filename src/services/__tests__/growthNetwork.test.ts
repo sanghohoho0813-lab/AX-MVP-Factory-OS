@@ -55,9 +55,17 @@ check('CAT-05 코드에 ACTIVE 0 — 켜는 것은 DB 검증 기록으로만', G
   const seed = [...sql.matchAll(/^  \('([A-Z]+\d{2})', '([A-Z]+)', '([^']*)', '([A-Z_]+)', '([a-z_]+)', (true|false), (true|false), (true|false), (true|false)\)/gm)].map((m) => m.slice(1).join('|'))
   const code = GROWTH_SERVICES.map((x) => [x.id, x.category, x.label, x.publication, x.scope, x.priority, x.publication === 'EXPERT_ONLY', !!x.insurance, !!x.obligation].join('|'))
   check('CAT-05c DB 서비스 등록부(0038) = 카탈로그 120줄 그대로', seed.length === 120 && JSON.stringify(seed) === JSON.stringify(code), { n: seed.length, diff: code.filter((x) => !seed.includes(x)).slice(0, 3) })
-  const srcSeed = [...sql.matchAll(/^  \('(L\d{2})', '([^']*)', '([^']*)', '([a-z]+)', '(\d{4}-\d{2}-\d{2})', '(\d{4}-\d{2}-\d{2})'/gm)].map((m) => m.slice(1).join('|'))
-  const srcCode = OFFICIAL_SOURCES.map((x) => [x.id, x.title, x.url, x.scope, x.checkedAt, x.reviewDue].join('|'))
-  check('CAT-05d DB 출처 등록부(0038) = 코드 출처 18줄', srcSeed.length === 18 && JSON.stringify(srcSeed) === JSON.stringify(srcCode), { n: srcSeed.length })
+  // 출처 등록부 = 0038 씨앗 위에 0039 고친 줄 · 새 줄(원문 확인 반영 · 벤처 두 판 · 내부 기준)을 얹은 것 — 코드 출처와 한 글자도 다르지 않게(종류 · 한계 글까지)
+  const sql39 = readFileSync('supabase/migrations/20261201000039_growth_phase3.sql', 'utf8')
+  const rowRe = /^  \('([LM]\d{2})', '([^']*)', '([^']*)', '([a-z]+)', '(\d{4}-\d{2}-\d{2})', '(\d{4}-\d{2}-\d{2})', '([^']*)'(?:, '([a-z]+)')?\)/gm
+  const merged = new Map<string, string>()
+  for (const m of sql.matchAll(rowRe)) merged.set(m[1], [m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8] ?? 'official'].join('|'))
+  const n38 = merged.size
+  for (const m of sql39.matchAll(rowRe)) merged.set(m[1], [m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8] ?? 'official'].join('|'))
+  const srcSeed = [...merged.values()]
+  const srcCode = OFFICIAL_SOURCES.map((x) => [x.id, x.title, x.url, x.scope, x.checkedAt, x.reviewDue, x.limits, x.kind ?? 'official'].join('|'))
+  check('CAT-05d DB 출처 등록부(0038 18줄 + 0039 고침 · 새 줄) = 코드 출처 21줄(종류 · 한계 글까지)', n38 === 18 && srcSeed.length === 21 && JSON.stringify(srcSeed) === JSON.stringify(srcCode),
+    { n38, n: srcSeed.length, diff: srcCode.filter((x) => !srcSeed.includes(x)).map((x) => x.slice(0, 60)) })
   check('CAT-05e 법정 의무 8 · 전문가 전용과 겹치지 않음', GROWTH_SERVICES.filter((x) => x.obligation).length === 8 && GROWTH_SERVICES.every((x) => !(x.obligation && x.publication === 'EXPERT_ONLY')))
 }
 check('CAT-06 우선 규칙은 REVIEW_REQUIRED · 나머지는 DRAFT · 전문가 전용은 EXPERT_ONLY', GROWTH_SERVICES.every((s) => (s.publication === 'EXPERT_ONLY' ? s.verification === 'EXPERT_ONLY' : s.priority ? s.verification === 'REVIEW_REQUIRED' : s.verification === 'DRAFT')))
@@ -65,7 +73,15 @@ check('CAT-07 보험은 하나(RISK08) · 전문가 전용', GROWTH_SERVICES.fil
 check('CAT-08 가업승계 · 주식소각 · M&A 는 전문가 전용', ['VALUE06', 'VALUE07', 'VALUE08'].every((id) => serviceById(id)?.publication === 'EXPERT_ONLY'))
 check('CAT-09 가지급금 · 가수금 · 이익잉여금 · 기관별 정책금융은 담당자 승인', ['FIS05', 'FIS06', 'FIS07', 'FIN01', 'FIN05', 'FIN06', 'PAY03'].every((id) => serviceById(id)?.publication === 'REVIEW_REQUIRED'))
 check('CAT-10 상담 주제 10가지 · 서비스의 상담 주제는 모두 그 안', CONSULT_TOPICS.length === 10 && GROWTH_SERVICES.every((s) => s.consultTopic === null || CONSULT_TOPICS.includes(s.consultTopic)))
-check('CAT-11 공식 출처 18개(L01~L18) · 처음엔 전문 검증(full) 0', OFFICIAL_SOURCES.length === 18 && OFFICIAL_SOURCES.every((s) => s.scope !== 'full'))
+check('CAT-11 출처 21개 — 공식 20(L01~L20) · 내부 기준 1(M01) · 처음엔 전문 검증(full) 0',
+  OFFICIAL_SOURCES.length === 21 && OFFICIAL_SOURCES.filter((s) => (s.kind ?? 'official') === 'official').every((s) => /^L\d{2}$/.test(s.id) && s.url.startsWith('https://')) &&
+    OFFICIAL_SOURCES.filter((s) => s.kind === 'internal').map((s) => s.id).join() === 'M01' && OFFICIAL_SOURCES.every((s) => s.scope !== 'full'))
+check('CAT-11b 벤처기업확인요령 두 판(제2025-28호 2025-04-01 시행 · 제2026-68호 2026-08-20 시행)은 따로 · 벤처 인증 규칙(CERT01)이 둘 다 가리킴',
+  /제2025-28호 · 2025-04-01 시행/.test(OFFICIAL_SOURCES.find((s) => s.id === 'L19')?.title ?? '') && /제2026-68호 · 2026-08-20 시행/.test(OFFICIAL_SOURCES.find((s) => s.id === 'L20')?.title ?? '') &&
+    JSON.stringify(GROWTH_RULES.find((r) => r.serviceId === 'CERT01')?.sourceIds) === '["L19","L20"]')
+check('CAT-11c 내부 기준(M01)은 가결산(FIS01 · 미래AI랩 권장 일정 · 법정 의무 아님)에만 · 법령 규칙에 붙은 내부 기준 0 · 레지스트리 문제 0',
+  GROWTH_RULES.filter((r) => r.sourceIds.includes('M01')).map((r) => r.serviceId).join() === 'FIS01' && ruleBasis('FIS01') === 'mirae_schedule' && !serviceById('FIS01')?.obligation &&
+    registryProblems().length === 0, registryProblems())
 check('CAT-12 창업벤처 감면 규칙 끝 2027-12-31(법정 일몰)', GROWTH_RULES.find((r) => r.serviceId === 'TAX03')?.effectiveTo === '2027-12-31')
 
 /* ---------------- GATE ---------------- */

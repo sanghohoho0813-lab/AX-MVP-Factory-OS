@@ -2,7 +2,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { ALLOWED_ROLES, CONTRACT, createGrowthConnect, forBrowser, userRefFor, USER_REF } from '../growthConnect.js'
+import { ALLOWED_ROLES, CONTRACT, createGrowthConnect, createGrowthConnectForCompanies, forBrowser, userRefFor, USER_REF } from '../growthConnect.js'
 
 const KEY = `gxk_${'a'.repeat(64)}`
 const SECRET = 'ax-local-user-ref-secret-0123456789'
@@ -212,4 +212,26 @@ test('KIT8 공개 문서 · 예시 — 내부 기준 · 평가 · 비밀값 · �
   const all = files.join('\n')
   const banned = [/service_role/i, /sb_secret_/, /eyJ[A-Za-z0-9_-]{20,}/, /gxk_[0-9a-f]{64}/, /BIZINFO/i, /practice_params|kodit_general|credit_warn|적합도 점수|가능성 점수|승인 가능성/, /GROWTH_(MASTER|DATA|FIRST|OPS)/, /한별강화|비원미래|GM코리아|KPJK/i]
   for (const re of banned) assert.ok(!re.test(all), `금지 글: ${re}`)
+})
+
+test('KIT13 여러 회사가 쓰는 AX — 회사마다 자기 키로만 · 같은 사람도 회사마다 다른 표시 · 키 없는 회사는 부르지 않음 · 다른 회사 키로 대신하지 않음', async () => {
+  const KA = `gxk_${'a'.repeat(64)}`
+  const KB = `gxk_${'b'.repeat(64)}`
+  const store = { 'co-A': KA, 'co-B': KB }
+  const { f, calls } = fake(() => ok({ items: [] }))
+  const multi = createGrowthConnectForCompanies({ baseUrl: base.baseUrl, userRefSecret: SECRET, fetch: f, keyFor: async (c) => store[c] ?? null })
+  const a = await multi.forViewer({ companyId: 'co-A', userId: 'u1', role: 'representative' })
+  const b = await multi.forViewer({ companyId: 'co-B', userId: 'u1', role: 'representative' })
+  await a.items()
+  await b.items()
+  assert.equal(calls[0].init.headers.Authorization, `Bearer ${KA}`)
+  assert.equal(calls[1].init.headers.Authorization, `Bearer ${KB}`)
+  assert.notEqual(calls[0].init.headers['X-Growth-User'], calls[1].init.headers['X-Growth-User'])
+  const c = await multi.forViewer({ companyId: 'co-C', userId: 'u1', role: 'representative' })
+  assert.deepEqual(await c.items(), { ok: false, kind: 'not_configured' })
+  const staff = await multi.forViewer({ companyId: 'co-A', userId: 'u2', role: 'staff' })
+  assert.deepEqual(await staff.items(), { ok: false, kind: 'not_allowed' })
+  const broken = createGrowthConnectForCompanies({ baseUrl: base.baseUrl, userRefSecret: SECRET, fetch: f, keyFor: async () => { throw new Error('vault down') } })
+  assert.deepEqual(await (await broken.forViewer({ companyId: 'co-A', userId: 'u1', role: 'representative' })).items(), { ok: false, kind: 'not_configured' })
+  assert.equal(calls.length, 2)
 })

@@ -20199,20 +20199,20 @@ var Nm = [
 	{
 		id: "L01",
 		title: "조세특례제한법 제6조제2항(창업벤처 세액감면)",
-		url: "https://www.law.go.kr/lsLinkCommonInfo.do?chrClsCd=010202&lsJoLnkSeq=1031125999",
+		url: "https://www.law.go.kr/LSW/lsLinkProc.do?joLnkStr=%EC%A0%9C6%EC%A1%B0&lsNm=%EC%A1%B0%EC%84%B8%ED%8A%B9%EB%A1%80%EC%A0%9C%ED%95%9C%EB%B2%95&mode=11",
 		scope: "partial",
-		checkedAt: "2026-11-30",
+		checkedAt: "2026-12-01",
 		reviewDue: "2026-12-31",
-		limits: "창업 후 3년 · 2027-12-31 · 50% · 기산 · 제1항 제외 · 확인 취소/만료. 시행령 · 업종 · 개별 적용은 추가 검토."
+		limits: "시행 2026-09-18 법률 제21467호 원문 확인 — 제6조②: 창업 후 3년 이내 · 2027-12-31까지 벤처 확인 · 100분의 50 · 확인 취소 · 유효기간 만료(재확인 제외) 시 끝. 업종 제외 · 시행령 · 제1항 겹침은 세무사 확인."
 	},
 	{
 		id: "L02",
 		title: "국세기본법 제45조의2(경정 등의 청구)",
-		url: "https://www.law.go.kr/lsLinkCommonInfo.do?lsJoLnkSeq=1032258625",
+		url: "https://www.law.go.kr/lsLinkCommonInfo.do?lsJoLnkSeq=900034547",
 		scope: "partial",
-		checkedAt: "2026-11-30",
+		checkedAt: "2026-12-01",
 		reviewDue: "2026-12-31",
-		limits: "일반 5년 및 개별 예외. 세목 · 과세연도별 확인."
+		limits: "시행 2026-10-02 법률 제21987호 원문 확인 — ① 법정신고기한이 지난 후 5년 이내 · 처분을 안 날부터 3개월(5년 한정) ② 후발적 사유를 안 날부터 3개월. 세목 · 개별 예외는 세무사 확인."
 	},
 	{
 		id: "L03",
@@ -20357,6 +20357,34 @@ var Nm = [
 		checkedAt: "2026-11-30",
 		reviewDue: "2026-12-07",
 		limits: "혁신성장 공동기준 7차 개편 반영 확인. 분야 코드 · 최신 별표 확인 필요."
+	},
+	{
+		id: "L19",
+		title: "벤처기업확인요령(중기부 고시 제2025-28호 · 2025-04-01 시행)",
+		url: "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000256932",
+		scope: "existence",
+		checkedAt: "2026-12-01",
+		reviewDue: "2026-12-31",
+		limits: "머리(시행 2025-04-01 · 고시 제2025-28호 · 일부개정)만 확인 · 본문이 접혀 조문 미확인. 지금 재확인 기준(만료 2개월 전 ~ 만료 후 1개월)은 기존 기록 — 원문 대조 필요."
+	},
+	{
+		id: "L20",
+		title: "벤처기업확인요령 개정(중기부 고시 제2026-68호 · 2026-08-20 시행)",
+		url: "https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000284090",
+		scope: "existence",
+		checkedAt: "2026-12-01",
+		reviewDue: "2026-12-31",
+		limits: "머리(시행 2026-08-20 · 일부개정) · 중기부 고시 공지(2026-08-20 · 붙임 hwpx · pdf) 확인. 본문 · 부칙 미확인 — 개정 제19조(재확인) 시행일(기존 기록 2027-02-21)은 원문 대조 필요."
+	},
+	{
+		id: "M01",
+		kind: "internal",
+		title: "미래AI랩 경영관리 기준 — 가결산 · 결산 준비 권장 일정",
+		url: "internal:mirae/management-calendar",
+		scope: "existence",
+		checkedAt: "2026-12-01",
+		reviewDue: "2026-12-31",
+		limits: "법령 아님(내부 기준 · 법정 의무로 표시하지 않음). 12월 결산 법인 9월 중순 ~ 12월 중순 가결산 안내(10월 집중) — 일반 안내만 자동 추천 가능. 구체 절세 · 재무개선 전략은 담당자 승인."
 	}
 ], Pm = "0.1.0", Fm = "2026-11-30", $ = (e, t, n, r, i, a, o = null) => ({
 	serviceId: e,
@@ -20415,7 +20443,7 @@ var Nm = [
 		"revenue",
 		"certs"
 	], "기업마당 공고 중 지역 · 업종 · 업력 · 규모 조건이 명시적으로 맞는 공고(모르는 조건은 추가 확인)", ["기업마당 운영 키 응답 · 쪽 나눔 · 이용조건", "공고 글 조건 읽기 정확도"])),
-	$("CERT01", ["legal", "policy"], [], [
+	$("CERT01", ["legal", "policy"], ["L19", "L20"], [
 		"establishedAt",
 		"certs",
 		"industry"
@@ -20469,7 +20497,7 @@ var Nm = [
 	$("TAX06", ["legal", "fact"], [], ["employeeCount", "hires"], "상시근로자 증가 · 청년 등 채용이 확인될 때", ["과세연도별 제도 전문"]),
 	$("TAX07", ["legal"], [], ["investments"], "사업용 자산 투자가 확인될 때", ["투자 세액공제 전문"]),
 	$("TAX08", ["legal", "fact"], [], ["taxFilings", "losses"], "결손 · 이월공제 기록이 있을 때", ["이월 기간 · 한도 전문"]),
-	$("FIS01", ["policy"], [], ["fiscalYearEnd"], "결산월 기준 9월 중순 사전 안내 · 10월 집중 · 미완료 시 12월 중순까지(기본 14일 간격 · 조정 가능)", ["결산월이 12월이 아닌 기업의 상대 날짜"]),
+	$("FIS01", ["policy"], ["M01"], ["fiscalYearEnd"], "결산월 기준 9월 중순 사전 안내 · 10월 집중 · 미완료 시 12월 중순까지(기본 14일 간격 · 조정 가능)", ["결산월이 12월이 아닌 기업의 상대 날짜"]),
 	$("FIS02", ["policy"], [], ["fiscalYearEnd"], "결산월 뒤 확정 결산 · 신고 일정(법정 일정은 공식 자료로)", ["국세청 최신 신고 일정 · 공휴일"]),
 	$("FIS05", ["practice"], [], ["taxProfile"], "가지급금 기록이 있을 때 내부 후보만(잔액 자체를 문제로 단정 금지)", ["내부 검토 기준 문서화"]),
 	$("FIS06", ["practice"], [], ["taxProfile"], "가수금 기록이 있을 때 내부 후보만", ["내부 검토 기준 문서화"]),

@@ -1,5 +1,5 @@
 -- 0039(중앙 성장관리 3단계) 적용 뒤 확인 — 읽기만
--- SQL Editor 에 통째로 붙여 실행. 결과: 번호 | 무엇 | 값 | 판정 — 1~6 이 모두 '좋음' 이면 들어간 것이다. 7~9 는 지금 상태 안내(판정 아님).
+-- SQL Editor 에 통째로 붙여 실행. 결과: 번호 | 무엇 | 값 | 판정 — 1~6 · 10 이 모두 '좋음' 이면 들어간 것이다. 7~9 는 지금 상태 안내(판정 아님).
 set transaction read only;
 select n, item, val, verdict from (
   select 1 as n, '바뀐 예전 키는 쓰기 막힘 — AX 쓰기 함수 5개가 같은 자리(쓰기 막기)를 부름' as item,
@@ -9,12 +9,14 @@ select n, item, val, verdict from (
              and p.proname in ('growth_connect_set_state_v2', 'growth_connect_service_pref', 'growth_connect_seen', 'growth_connect_consult_v2', 'growth_connect_users')) = 5
               and to_regproc('public.growth_connect_write_guard') is not null then '좋음' else '없음' end as verdict
   union all
-  select 2, '금액 검증 판 · 공식 원문 주소 칸 · 공고 변경 종류 기록(트리거 켜짐)',
+  select 2, '금액 검증 판 · 공식 원문 주소 칸 · 첨부 지문 · 공고 변경 종류 기록(트리거 켜짐 · 원문 주소 · 첨부가 바뀌면 다시 확인)',
          (select count(*)::text from information_schema.columns where table_schema = 'public' and table_name = 'grant_notices'
-             and column_name in ('amount_verified_version', 'amount_verified_hash', 'amount_source_url', 'last_change_kind', 'last_change_fields')) || ' · ' ||
+             and column_name in ('amount_verified_version', 'amount_verified_hash', 'amount_source_url', 'last_change_kind', 'last_change_fields', 'attachments')) || ' · ' ||
          coalesce((select g.tgenabled::text from pg_trigger g join pg_class c on c.oid = g.tgrelid where c.relname = 'grant_notices' and g.tgname = 'zzz_growth_notice_change'), '없음'),
          case when (select count(*) from information_schema.columns where table_schema = 'public' and table_name = 'grant_notices'
-             and column_name in ('amount_verified_version', 'amount_verified_hash', 'amount_source_url', 'last_change_kind', 'last_change_fields')) = 5
+             and column_name in ('amount_verified_version', 'amount_verified_hash', 'amount_source_url', 'last_change_kind', 'last_change_fields', 'attachments')) = 6
+              and (select p.prosrc from pg_proc p where p.oid = 'public.growth_notice_change_track()'::regprocedure) like '%''url'', ''attachments''%'
+              and (select p.prosrc from pg_proc p where p.oid = 'public.growth_collect_ingest(text,uuid,jsonb)'::regprocedure) like '%attachments%'
               and (select g.tgenabled from pg_trigger g join pg_class c on c.oid = g.tgrelid where c.relname = 'grant_notices' and g.tgname = 'zzz_growth_notice_change') = 'O'
               and (select p.prosrc from pg_proc p where p.oid = 'public.growth_notice_amount_public(uuid)'::regprocedure) like '%growth_notice_amount_valid%' then '좋음' else '확인' end
   union all
@@ -68,4 +70,13 @@ select n, item, val, verdict from (
   union all
   select 9, '검증된 금액 가운데 공고가 바뀌어 다시 확인할 것(안내)',
          (select count(*)::text from public.grant_notices n where n.amount_verified and not public.growth_notice_amount_valid(n)), '안내'
+  union all
+  select 10, '출처 종류(공식 L · 내부 기준 M) · 벤처기업확인요령 두 판(L19 · L20) · 내부 경영관리 기준(M01) · 내부 기준을 법령 · 의무 규칙에 못 붙이게 막는 트리거',
+         (select count(*)::text from public.growth_source_registry where source_kind = 'official') || ' · ' ||
+         (select count(*)::text from public.growth_source_registry where source_kind = 'internal') || ' · ' ||
+         coalesce((select g.tgenabled::text from pg_trigger g join pg_class c on c.oid = g.tgrelid where c.relname = 'growth_rule_status' and g.tgname = 'zz_growth_rule_sources_guard'), '없음'),
+         case when (select count(*) from public.growth_source_registry where source_id in ('L19', 'L20') and source_kind = 'official') = 2
+              and (select count(*) from public.growth_source_registry where source_id = 'M01' and source_kind = 'internal') = 1
+              and (select g.tgenabled from pg_trigger g join pg_class c on c.oid = g.tgrelid where c.relname = 'growth_rule_status' and g.tgname = 'zz_growth_rule_sources_guard') = 'O'
+              then '좋음' else '확인' end
 ) x order by n;

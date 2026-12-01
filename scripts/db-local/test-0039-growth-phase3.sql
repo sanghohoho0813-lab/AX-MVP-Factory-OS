@@ -438,6 +438,78 @@ update public.growth_items set eligibility = 'not_yet' where id = (select v from
 select qa.eq('R8 고객에게 보이는 승인 항목은 자격이 not_yet 이어도 종류 = 보임(제외로 세지 않음)',
   (select public.growth_item_visible(i)::text || ' ' || public.growth_item_category(i) from public.growth_items i where id = (select v from qa.g39 where k = 'itR2')::uuid), 'true visible');
 
+-- ---------- S. 운영 준비(2026-12-01) — 출처 종류 · 벤처기업확인요령 두 판 · 내부 경영관리 기준 · 원문 주소 · 첨부가 바뀌면 금액 다시 확인 ----------
+reset role;
+select set_config('request.jwt.claim.sub', '', false);
+select qa.eq('S1 출처 — 공식 20(L01~L20) · 내부 기준 1(M01) · 벤처 두 판 존재 확인만 · 경정청구 원문 확인 반영(주소 · 확인일)',
+  (select count(*) filter (where source_kind = 'official')::text || ' ' || count(*) filter (where source_kind = 'internal')::text from public.growth_source_registry) || ' ' ||
+  (select string_agg(source_id || ':' || scope, ',' order by source_id) from public.growth_source_registry where source_id in ('L19', 'L20', 'M01')) || ' ' ||
+  (select (url like '%lsJoLnkSeq=900034547' and checked_at = '2026-12-01')::text from public.growth_source_registry where source_id = 'L02'),
+  '20 1 L19:existence,L20:existence,M01:existence true');
+select qa.err('S2a 내부 기준에 L 번호 막힘', $q$insert into public.growth_source_registry (source_id, title, url, scope, checked_at, review_due, source_kind) values ('L98', 'x', 'internal:x', 'existence', '2026-12-01', '2026-12-31', 'internal')$q$, 'growth_source_registry_kind_check');
+select qa.err('S2b 공식 출처에 내부 주소 막힘', $q$insert into public.growth_source_registry (source_id, title, url, scope, checked_at, review_due) values ('L97', 'x', 'internal:x', 'existence', '2026-12-01', '2026-12-31')$q$, 'growth_source_registry_kind_check');
+select qa.err('S2c 내부 기준에 http 주소 막힘', $q$insert into public.growth_source_registry (source_id, title, url, scope, checked_at, review_due, source_kind) values ('M98', 'x', 'https://example.com', 'existence', '2026-12-01', '2026-12-31', 'internal')$q$, 'growth_source_registry_kind_check');
+select set_config('request.jwt.claim.sub', '19000000-0000-0000-0000-0000000000a1', false);
+set role authenticated;
+select qa.err('S3a 내부 기준을 세무 규칙(경정청구 TAX01)에 — 막힘', $q$select public.growth_rule_verify('TAX01', '1.0.0', '{M01}', qa.today() - 1, null, qa.today() + 30, true, '')$q$, '내부 기준');
+select qa.err('S3b 내부 기준을 법정 의무(확정 결산 FIS02)에 — 막힘', $q$select public.growth_rule_verify('FIS02', '1.0.0', '{M01}', qa.today() - 1, null, qa.today() + 30, true, '')$q$, '내부 기준');
+select qa.err('S3c 내부 기준을 인증(벤처 CERT01)에 — 막힘', $q$select public.growth_rule_verify('CERT01', '1.0.0', '{L19,M01}', qa.today() - 1, null, qa.today() + 30, true, '')$q$, '내부 기준');
+select qa.ok('S3d 가결산(FIS01) — 내부 기준으로 검증 기록', $q$select public.growth_rule_verify('FIS01', '1.0.0', '{M01}', qa.today() - 1, null, qa.today() + 30, false, '미래AI랩 경영관리 기준')$q$);
+select qa.err('S3e 내부 기준이 아직 승인 전(existence) — 켜기 막힘', $q$select public.growth_rule_set_status('FIS01', 'ACTIVE', 'PUBLIC_AUTO', '1.0.0', qa.today() + 30, '{M01}', '')$q$, 'full');
+select qa.ok('S4a 대표가 내부 기준 승인(full · 다시 볼 날)', $q$select public.growth_source_set('M01', 'full', qa.today() + 30)$q$);
+select qa.ok('S4b 가결산 규칙 켜기', $q$select public.growth_rule_set_status('FIS01', 'ACTIVE', 'PUBLIC_AUTO', '1.0.0', qa.today() + 30, '{M01}', '')$q$);
+reset role;
+select qa.eq('S4c 가결산 — 관문 통과(막는 까닭 0) · 켜짐', (select coalesce(array_length(public.growth_rule_blocks('FIS01'), 1), 0)::text || ' ' || public.growth_rule_live('FIS01')::text), '0 true');
+update public.growth_engine_config set auto_publish = true where id = 1;
+select set_config('request.jwt.claim.sub', '19000000-0000-0000-0000-0000000000a1', false);
+set role authenticated;
+insert into qa.g39 select 'itFis', (public.growth_item_put(jsonb_build_object('workspace_id', v, 'client_id', 'g39-a', 'service_id', 'FIS01', 'scope_key', 'year:2026', 'title', '올해 가결산을 같이 점검해요',
+  'reason', '연말 전에 올해 실적을 미리 보면 세금 · 자금 계획을 미리 세울 수 있어요', 'origin', 'auto', 'eligibility', 'confirmed', 'rule_version', '1.0.0', 'profile_hash', 'hash-a-3')))->>'id' from qa.ids where k = 'O';
+reset role;
+select qa.eq('S4d 일반 가결산 안내 — 자동 공개(검증 뒤) · 고객 모양에 법정 의무 아님(false) · 담당자 승인 없이',
+  (select public.growth_item_visible(i)::text || ' ' || (public.growth_item_public(i) ->> 'obligation') || ' ' || i.review_status from public.growth_items i where id = (select v from qa.g39 where k = 'itFis')::uuid),
+  'true false candidate');
+select qa.eq('S4e 구체 재무개선 전략(가지급금 FIS05 · 이익잉여금 FIS07)은 여전히 담당자 승인 서비스',
+  (select string_agg(service_id || ':' || publication, ',' order by service_id) from public.growth_service_registry where service_id in ('FIS05', 'FIS07')), 'FIS05:REVIEW_REQUIRED,FIS07:REVIEW_REQUIRED');
+-- 원문 주소 · 첨부가 바뀌면 금액 검증이 풀린다(기간만 바뀌면 이어 감)
+select set_config('request.jwt.claim.sub', '19000000-0000-0000-0000-0000000000a1', false);
+set role authenticated;
+select qa.ok('S5a 공고 A 금액 검증(공식 원문 주소)', $q$select public.growth_notice_set_amount((select v from qa.g39 where k = 'nA')::uuid, jsonb_build_object('per_company_max', 30000000, 'verified', true, 'source_url', 'https://www.bizinfo.go.kr/39a'))$q$);
+reset role;
+update public.grant_notices set apply_end = apply_end + 1, version = version + 1 where id = (select v from qa.g39 where k = 'nA')::uuid;
+select qa.eq('S5b 기간만 바뀜 → period · 금액 검증 이어 감', (select last_change_kind || ' ' || public.growth_notice_amount_valid(n)::text from public.grant_notices n where id = (select v from qa.g39 where k = 'nA')::uuid), 'period true');
+update public.grant_notices set url = 'https://www.bizinfo.go.kr/39a-v2', version = version + 1 where id = (select v from qa.g39 where k = 'nA')::uuid;
+select qa.eq('S5c 원문 주소가 바뀜 → content · 금액 다시 확인 · 고객 글 "다시 확인 중"',
+  (select last_change_kind || ' ' || ('url' = any (last_change_fields))::text || ' ' || public.growth_notice_amount_valid(n)::text || ' ' || (public.growth_notice_amount_public(n.id) ->> 'label')
+     from public.grant_notices n where id = (select v from qa.g39 where k = 'nA')::uuid), 'content true false 공고가 바뀌어 다시 확인 중');
+select set_config('request.jwt.claim.sub', '19000000-0000-0000-0000-0000000000a1', false);
+set role authenticated;
+select qa.ok('S5d 다시 검증', $q$select public.growth_notice_set_amount((select v from qa.g39 where k = 'nA')::uuid, jsonb_build_object('per_company_max', 30000000, 'verified', true, 'source_url', 'https://www.bizinfo.go.kr/39a-v2'))$q$);
+reset role;
+update public.grant_notices set attachments = '2027 지역 AX 전환 지원 공고문(정정).hwpx | https://www.bizinfo.go.kr/cmm/fms/getImageFile.do?atchFileId=X2', version = version + 1 where id = (select v from qa.g39 where k = 'nA')::uuid;
+select qa.eq('S5e 첨부(공고문 파일)가 바뀜 → content · 금액 다시 확인', (select last_change_kind || ' ' || ('attachments' = any (last_change_fields))::text || ' ' || public.growth_notice_amount_valid(n)::text from public.grant_notices n where id = (select v from qa.g39 where k = 'nA')::uuid), 'content true false');
+-- 수집기가 첨부 지문을 저장 · 내용 지문에 더함(첨부 없는 공고는 예전 지문 그대로)
+insert into public.growth_collect_config (id, secret_hash, enabled) values (1, sha256(convert_to('qa-collector-secret-0039-abcdefgh', 'UTF8')), true)
+  on conflict (id) do update set secret_hash = excluded.secret_hash, enabled = true;
+set role anon;
+insert into qa.g39 select 'crun', (public.growth_collect_begin('qa-collector-secret-0039-abcdefgh', 'manual', 'manual:qa-39-c001'))->>'run_id';
+select qa.eq('S6a 첨부 있는 새 공고 · 첨부 없는 새 공고 넣기 → 새 2',
+  (select r->>'inserted' from (select public.growth_collect_ingest('qa-collector-secret-0039-abcdefgh', (select v from qa.g39 where k = 'crun')::uuid,
+     '[{"pblancId":"PBLN_39_F","pblancNm":"2027 수출 바우처","pblancUrl":"https://www.bizinfo.go.kr/39f","attachments":"공고문.hwpx | https://www.bizinfo.go.kr/cmm/fms/getImageFile.do?atchFileId=F1"},
+       {"pblancId":"PBLN_39_G","pblancNm":"2027 판로 지원","pblancUrl":"https://www.bizinfo.go.kr/39g"}]'::jsonb) r) s), '2');
+select qa.eq('S6b 같은 첨부로 다시 → 그대로 · 첨부만 바뀜 → 바뀜',
+  (select r->>'unchanged' from (select public.growth_collect_ingest('qa-collector-secret-0039-abcdefgh', (select v from qa.g39 where k = 'crun')::uuid,
+     '[{"pblancId":"PBLN_39_F","pblancNm":"2027 수출 바우처","pblancUrl":"https://www.bizinfo.go.kr/39f","attachments":"공고문.hwpx | https://www.bizinfo.go.kr/cmm/fms/getImageFile.do?atchFileId=F1"}]'::jsonb) r) s) || ' ' ||
+  (select r->>'changed' from (select public.growth_collect_ingest('qa-collector-secret-0039-abcdefgh', (select v from qa.g39 where k = 'crun')::uuid,
+     '[{"pblancId":"PBLN_39_F","pblancNm":"2027 수출 바우처","pblancUrl":"https://www.bizinfo.go.kr/39f","attachments":"공고문(정정).hwpx | https://www.bizinfo.go.kr/cmm/fms/getImageFile.do?atchFileId=F2"}]'::jsonb) r) s), '1 1');
+select qa.ok('S6c 수집 끝(일부 — 안 보인 공고 표시 0)', $q$select public.growth_collect_finish('qa-collector-secret-0039-abcdefgh', (select v from qa.g39 where k = 'crun')::uuid, 'partial', 1, false, 'qa')$q$);
+reset role;
+select qa.eq('S6d 첨부가 바뀐 공고 — 판 2 · content · 첨부 지문 저장 / 첨부 없는 공고 — 지문에 첨부 칸 없음(예전 지문과 같음)',
+  (select version::text || ' ' || last_change_kind || ' ' || (attachments like '공고문(정정).hwpx%')::text from public.grant_notices where source_id = 'PBLN_39_F') || ' ' ||
+  (select (not (snapshot ? 'attachments'))::text || ' ' || (content_hash = md5(snapshot::text))::text from public.grant_notice_versions v join public.grant_notices n on n.id = v.notice_id where n.source_id = 'PBLN_39_G'),
+  '2 content true true true');
+update public.growth_collect_config set enabled = false where id = 1;
+
 -- 끝 — 기본으로 되돌림(다음 시험 · 다른 파일에 영향 0)
 update public.growth_engine_config set auto_publish = false, cron_enabled = false, paused = false, secret_hash = null, target_workspaces = '{}' where id = 1;
 select qa.eq('E47 기본으로 되돌림', (select auto_publish::text || ' ' || cron_enabled::text || ' ' || (secret_hash is null)::text || ' ' || cardinality(target_workspaces)::text from public.growth_engine_config where id = 1), 'false false true 0');

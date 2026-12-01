@@ -1,5 +1,5 @@
 /**
- * 중앙 성장관리 — 공식 확인 출처(G6 · L01~L18).
+ * 중앙 성장관리 — 공식 확인 출처(G6 · L01~L20) + 미래AI랩 내부 경영관리 기준(M01 — 법령 아님).
  *
  * 여기 적힌 '확인' 은 2026-11-30 에 공식 페이지에서 그 법령 · 공고가 **있다는 것과 관련 내용**을 본 것이다.
  * 첨부 전문 · 모든 상품의 자격 조건을 검증했다는 뜻이 아니다(scope = 'existence'). 전문을 검증한 출처만 'full' 로 바꾼다.
@@ -7,6 +7,8 @@
  */
 
 export type SourceScope = 'existence' | 'partial' | 'full'
+/** 출처 종류 — official(법령 · 고시 · 공고 · 기관 공식 자료) · internal(미래AI랩 내부 경영관리 기준 — 법령이 아니다) */
+export type SourceKind = 'official' | 'internal'
 
 export interface OfficialSource {
   id: string
@@ -20,11 +22,13 @@ export interface OfficialSource {
   reviewDue: string
   /** 적용 범위와 한계(요지) */
   limits: string
+  /** 없으면 official. internal 은 법정 의무 · 법령 · 공고 · 인증 · 금융 규칙의 근거가 될 수 없다(INTERNAL_SOURCE_CATEGORIES 만) */
+  kind?: SourceKind
 }
 
 export const OFFICIAL_SOURCES: readonly OfficialSource[] = [
-  { id: 'L01', title: '조세특례제한법 제6조제2항(창업벤처 세액감면)', url: 'https://www.law.go.kr/lsLinkCommonInfo.do?chrClsCd=010202&lsJoLnkSeq=1031125999', scope: 'partial', checkedAt: '2026-11-30', reviewDue: '2026-12-31', limits: '창업 후 3년 · 2027-12-31 · 50% · 기산 · 제1항 제외 · 확인 취소/만료. 시행령 · 업종 · 개별 적용은 추가 검토.' },
-  { id: 'L02', title: '국세기본법 제45조의2(경정 등의 청구)', url: 'https://www.law.go.kr/lsLinkCommonInfo.do?lsJoLnkSeq=1032258625', scope: 'partial', checkedAt: '2026-11-30', reviewDue: '2026-12-31', limits: '일반 5년 및 개별 예외. 세목 · 과세연도별 확인.' },
+  { id: 'L01', title: '조세특례제한법 제6조제2항(창업벤처 세액감면)', url: 'https://www.law.go.kr/LSW/lsLinkProc.do?joLnkStr=%EC%A0%9C6%EC%A1%B0&lsNm=%EC%A1%B0%EC%84%B8%ED%8A%B9%EB%A1%80%EC%A0%9C%ED%95%9C%EB%B2%95&mode=11', scope: 'partial', checkedAt: '2026-12-01', reviewDue: '2026-12-31', limits: '시행 2026-09-18 법률 제21467호 원문 확인 — 제6조②: 창업 후 3년 이내 · 2027-12-31까지 벤처 확인 · 100분의 50 · 확인 취소 · 유효기간 만료(재확인 제외) 시 끝. 업종 제외 · 시행령 · 제1항 겹침은 세무사 확인.' },
+  { id: 'L02', title: '국세기본법 제45조의2(경정 등의 청구)', url: 'https://www.law.go.kr/lsLinkCommonInfo.do?lsJoLnkSeq=900034547', scope: 'partial', checkedAt: '2026-12-01', reviewDue: '2026-12-31', limits: '시행 2026-10-02 법률 제21987호 원문 확인 — ① 법정신고기한이 지난 후 5년 이내 · 처분을 안 날부터 3개월(5년 한정) ② 후발적 사유를 안 날부터 3개월. 세목 · 개별 예외는 세무사 확인.' },
   { id: 'L03', title: '이노비즈 운영규정', url: 'https://www.law.go.kr/LSW/admRulInfoP.do?admRulSeq=2100000280952&chrClsCd=010201', scope: 'partial', checkedAt: '2026-11-30', reviewDue: '2026-12-31', limits: '2026-06-22 시행 · 업력 3년 · 업종 요건. 제외 · 평가 세부 검증 필요.' },
   { id: 'L04', title: '메인비즈 운영규정', url: 'https://www.law.go.kr/LSW/admRulInfoP.do?admRulSeq=2100000280984', scope: 'partial', checkedAt: '2026-11-30', reviewDue: '2026-12-31', limits: '업력 3년 기본. 제외 및 업력 산정 예외 확인 필요.' },
   { id: 'L05', title: '연구소 · 전담부서 신규신고 요건', url: 'https://www.rnd.or.kr/user/newly/requirements.do', scope: 'partial', checkedAt: '2026-11-30', reviewDue: '2026-12-31', limits: '인적 · 물적 요건 및 대표 · 학력 예외. 연구조직 인정과 세액공제는 별도.' },
@@ -41,7 +45,20 @@ export const OFFICIAL_SOURCES: readonly OfficialSource[] = [
   { id: 'L16', title: '중기부 2026-11-24 중진공 변경공고(제2026-639호)', url: 'https://www.mss.go.kr/site/smba/ex/bbs/View.do?bcIdx=1072735&cbIdx=310', scope: 'existence', checkedAt: '2026-11-30', reviewDue: '2026-12-07', limits: '변경 공고 존재 확인. 첨부 전체 조건 미검증.' },
   { id: 'L17', title: '중기부 공식 공고 목록(소상공인 정책자금 변경 제2026-616호)', url: 'https://www.mss.go.kr/site/smba/ex/bbs/List.do?cbIdx=310', scope: 'existence', checkedAt: '2026-11-30', reviewDue: '2026-12-07', limits: '변경 공고 확인. 개별 조건 미검증.' },
   { id: 'L18', title: '중기부 2026-10-01 중진공 변경공고(혁신성장 공동기준 7차)', url: 'https://mss.go.kr/site/smba/ex/bbs/View.do?bcIdx=1071549&cbIdx=310&parentSeq=1071549', scope: 'existence', checkedAt: '2026-11-30', reviewDue: '2026-12-07', limits: '혁신성장 공동기준 7차 개편 반영 확인. 분야 코드 · 최신 별표 확인 필요.' },
+  { id: 'L19', title: '벤처기업확인요령(중기부 고시 제2025-28호 · 2025-04-01 시행)', url: 'https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000256932', scope: 'existence', checkedAt: '2026-12-01', reviewDue: '2026-12-31', limits: '머리(시행 2025-04-01 · 고시 제2025-28호 · 일부개정)만 확인 · 본문이 접혀 조문 미확인. 지금 재확인 기준(만료 2개월 전 ~ 만료 후 1개월)은 기존 기록 — 원문 대조 필요.' },
+  { id: 'L20', title: '벤처기업확인요령 개정(중기부 고시 제2026-68호 · 2026-08-20 시행)', url: 'https://www.law.go.kr/LSW/admRulLsInfoP.do?admRulSeq=2100000284090', scope: 'existence', checkedAt: '2026-12-01', reviewDue: '2026-12-31', limits: '머리(시행 2026-08-20 · 일부개정) · 중기부 고시 공지(2026-08-20 · 붙임 hwpx · pdf) 확인. 본문 · 부칙 미확인 — 개정 제19조(재확인) 시행일(기존 기록 2027-02-21)은 원문 대조 필요.' },
+  { id: 'M01', kind: 'internal', title: '미래AI랩 경영관리 기준 — 가결산 · 결산 준비 권장 일정', url: 'internal:mirae/management-calendar', scope: 'existence', checkedAt: '2026-12-01', reviewDue: '2026-12-31', limits: '법령 아님(내부 기준 · 법정 의무로 표시하지 않음). 12월 결산 법인 9월 중순 ~ 12월 중순 가결산 안내(10월 집중) — 일반 안내만 자동 추천 가능. 구체 절세 · 재무개선 전략은 담당자 승인.' },
 ]
+
+export function sourceKind(s: OfficialSource): SourceKind {
+  return s.kind ?? 'official'
+}
+
+/**
+ * 내부 기준(internal) 출처를 근거로 쓸 수 있는 분류 — 미래AI랩이 권하는 경영 일정 · 관리 안내뿐.
+ * 법령 · 고시 · 공고가 근거인 분류(정책금융 · 지원사업 · 인증 · 연구개발 · 지식재산 · 세무 · 보상 · 법인 · 노무 · 위험 · 지분)와 법정 의무 서비스는 막는다(DB 0039 트리거와 같은 목록).
+ */
+export const INTERNAL_SOURCE_CATEGORIES: readonly string[] = ['FIS', 'SALES', 'AX', 'SITE']
 
 export function sourceById(id: string): OfficialSource | undefined {
   return OFFICIAL_SOURCES.find((s) => s.id === id)

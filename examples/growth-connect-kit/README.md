@@ -69,6 +69,24 @@ res.json(forBrowser(await me.items()))       // { ok:true, data } | { ok:false, 
 - 키 바꾸기: 새 키를 저장 · 배포할 때까지 예전 키로는 **읽기만** 됩니다(상태 바꾸기 · 숨김 · 열람 기록 · 상담 · 사람 관리 · 키 바꾸기는 `key_superseded`). 60분 안에 새 키로 바꿔 배포합니다.
 - 상담 요청 번호: 화면이 만든 번호를 넘기면 어댑터가 **사람마다 묶은 중앙 번호**로 바꿉니다 — 두 번 눌러도 한 건, 다른 사람과 번호가 같아도 겹치지 않습니다.
 
+## 3-1. 여러 회사가 쓰는 AX(다기업) — 회사마다 키 · 사람 따로
+
+한 AX 프로그램을 여러 회사가 함께 쓰면(예: 그룹 · 협력사), **회사마다 연결을 따로** 만듭니다.
+
+1. 미래AI랩 담당자가 **회사마다** 연결 토큰을 만들고, **그 회사 대표**가 동의해 그 회사의 설치 키를 받습니다. 한 회사의 키를 다른 회사에 쓰지 않습니다(중앙은 키로 회사를 정하므로 섞이면 다른 회사 항목이 보입니다).
+2. AX 서버는 키를 **회사 번호로** 비밀 저장소에 둡니다(환경변수 하나에 여러 키를 늘어놓지 말고, 서버 비밀 저장소 · 암호화한 표 등).
+3. 요청마다 키는 **서버가 확인한 사람의 회사 번호(`viewer.companyId`)로만** 고릅니다 — `createGrowthConnectForCompanies({ baseUrl, userRefSecret, keyFor })`.
+   화면이 키 · 회사 번호를 고르는 칸은 없습니다. 그 회사 키가 없으면(아직 연결 전) 부르지 않고 `not_configured` — 다른 회사 키로 대신하지 않습니다.
+4. 사람 표시는 회사 번호 + 사용자 번호로 만들어, 같은 사람이 두 회사에 속해도 **회사마다 다른 사람**입니다(한 회사의 담당자 권한이 다른 회사로 따라가지 않음). 초대 · 동의 · 거두기도 회사마다 따로입니다.
+5. 회사 고르기(여러 회사 소속 사용자)는 `resolveViewer` 가 그 사람의 **살아 있는 소속 목록 안에서만** 받아 줍니다.
+
+```js
+const growth = createGrowthConnectForCompanies({ baseUrl: process.env.GROWTH_CONNECT_URL, userRefSecret: process.env.GROWTH_USER_REF_SECRET,
+  keyFor: async (companyId) => secretStore.get(`growth-key:${companyId}`) })   // 서버 비밀 저장소에서만
+const me = await growth.forViewer(viewer)                                       // viewer = resolveViewer(...) 결과
+res.json(forBrowser(await me.items()))
+```
+
 ## 4. 실패 종류(`kind`)
 
 | kind | 뜻 | 화면 |
