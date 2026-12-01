@@ -1,0 +1,20596 @@
+// 자동 생성 파일 — 고치지 말 것. node scripts/build-growth-engine.mjs 로 다시 만든다(--check 로 원본과 같은지 확인).
+// 중앙 엔진 서버 실행 묶음: src/services/growth/serverEngine.ts(화면과 같은 판정 함수 · 저장 0 · AI 호출 0).
+//#region src/storage/localStore.ts
+var e = "axmvp", t = "v1";
+`${e}`, `${e}${t}`, `${e}${t}`, `${e}${t}`, `${e}${t}`, `${e}${t}`, `${e}${t}`, `${e}${t}`, `${e}${t}`, `${e}${t}`, `${e}${t}`, `${e}${t}`, `${e}${t}`, `${e}${t}`, `${e}${t}`, `${e}${t}`, `${e}${t}`, `${e}${t}`, `${e}${t}`, `${e}${t}`, `${e}${t}`, `${e}${t}`, `${e}${t}`, `${e}${t}`, `${e}${t}`, `${e}${t}`, `${e}${t}`, `${e}${t}`, `${e}${t}`, `${e}${t}`, `${e}${t}`, `${e}${t}`, `${e}${t}`, `${e}${t}`, `${e}${t}`, `${e}`, `${e}${t}`, `${e}${t}`, `${e}${t}`, `${e}${t}`, `${e}${t}`, `${e}${t}`, `${e}${t}`, `${e}${t}`, `${e}${t}`, `${e}${t}`, `${e}${t}`, `${e}${t}`, `${e}${t}`, `${e}${t}`, `${e}`;
+function n() {
+	try {
+		let t = `${e}.__probe__`;
+		return window.localStorage.setItem(t, "1"), window.localStorage.removeItem(t), !0;
+	} catch {
+		return !1;
+	}
+}
+typeof window < "u" && n();
+function r() {
+	return typeof crypto < "u" && typeof crypto.randomUUID == "function" ? crypto.randomUUID() : `id-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+function i() {
+	return /* @__PURE__ */ new Date();
+}
+function a() {
+	return i().toISOString();
+}
+function o(e = i()) {
+	return `${e.getFullYear()}-${String(e.getMonth() + 1).padStart(2, "0")}-${String(e.getDate()).padStart(2, "0")}`;
+}
+//#endregion
+//#region src/content/clientOpsCatalog.ts
+var s = [
+	{
+		key: "incorporation",
+		label: "법인설립",
+		shortLabel: "법인설립",
+		description: "개인사업자이거나 법인이 없는 경우에만 진행합니다. 이미 법인이면 \"해당 없음\"으로 두세요.",
+		requiredDocuments: ["representativeId"],
+		requiredFacts: ["businessAddress"],
+		recurring: !1,
+		order: 1,
+		accent: "neutral"
+	},
+	{
+		key: "businessScope",
+		label: "업종 추가 · 목적사항 추가",
+		shortLabel: "업종·목적",
+		description: "사업자등록증에 업종을 추가하고, 법인등기부등본 목적사항에 해당 사업을 넣습니다. 특허·벤처인증·정책자금의 사전 요건이 되는 경우가 많습니다.",
+		requiredDocuments: [
+			"businessRegistration",
+			"corporateRegistry",
+			"jointCertificate"
+		],
+		recurring: !1,
+		order: 2,
+		accent: "doc"
+	},
+	{
+		key: "patent",
+		label: "특허 출원",
+		shortLabel: "특허",
+		description: "발명 내용을 정리하고 선행기술을 검토한 뒤 출원합니다. 벤처인증 혁신성장유형의 근거가 됩니다.",
+		requiredDocuments: ["businessRegistration", "representativeId"],
+		recurring: !1,
+		order: 3,
+		accent: "plan"
+	},
+	{
+		key: "venture",
+		label: "벤처인증 (혁신성장유형)",
+		shortLabel: "벤처인증",
+		description: "기술의 혁신성·사업성 평가를 거쳐 벤처기업 확인을 받습니다. 정책자금 조건이 크게 좋아집니다.",
+		requiredDocuments: [
+			"businessRegistration",
+			"corporateRegistry",
+			"smeCertificate",
+			"representativeId"
+		],
+		recurring: !1,
+		order: 4,
+		accent: "money"
+	},
+	{
+		key: "ax",
+		label: "AX 기획 및 개발",
+		shortLabel: "AX 개발",
+		description: "기업 진단 → 먼저 만들 업무 선택 → 기능·화면 설계 → 결과자료까지 진행합니다. 결과물이 정책자금 신청의 사업계획 근거가 됩니다.",
+		requiredDocuments: ["businessRegistration"],
+		recurring: !1,
+		order: 5,
+		accent: "client"
+	},
+	{
+		key: "policyFund",
+		label: "정책자금 · 정부지원금",
+		shortLabel: "정책자금",
+		description: "앞 단계 결과물을 근거로 주기적으로 신청합니다. 공고 시기마다 반복되므로 마감일을 계속 갱신하며 관리하세요.",
+		requiredDocuments: [
+			"businessRegistration",
+			"corporateRegistry",
+			"smeCertificate",
+			"healthInsurance",
+			"jointCertificate"
+		],
+		requiredFacts: ["corporateNumber"],
+		recurring: !0,
+		order: 6,
+		accent: "fund"
+	}
+], c = [...s];
+c.map((e) => e.key);
+function l() {
+	let e = s.filter((e) => !c.some((t) => t.key === e.key));
+	return [...c, ...e];
+}
+function u(e) {
+	switch (e) {
+		case "preparing":
+		case "submitted": return "in_progress";
+		case "not_started":
+		case "in_progress":
+		case "waiting_client":
+		case "done":
+		case "on_hold":
+		case "not_applicable": return e;
+		default: return "not_started";
+	}
+}
+var d = [
+	{
+		key: "businessRegistration",
+		label: "사업자등록증",
+		validMonths: null,
+		needsFile: !0,
+		sensitive: !1,
+		hint: "업종 추가 등으로 내용이 바뀌면 새로 받아 두세요."
+	},
+	{
+		key: "corporateRegistry",
+		label: "법인등기부등본",
+		validMonths: 3,
+		needsFile: !0,
+		sensitive: !1,
+		hint: "대부분의 기관이 3개월 이내 발급본을 요구합니다."
+	},
+	{
+		key: "representativeId",
+		label: "대표자 신분증 사본",
+		validMonths: null,
+		needsFile: !0,
+		sensitive: !0,
+		hint: "주민등록번호 뒷자리는 가린 사본을 받아 두세요."
+	},
+	{
+		key: "representativePhone",
+		label: "대표자 휴대폰번호",
+		validMonths: null,
+		needsFile: !1,
+		sensitive: !1,
+		hint: "본인인증·서류 발급 때 계속 필요합니다."
+	},
+	{
+		key: "businessNumber",
+		label: "사업자등록번호",
+		validMonths: null,
+		needsFile: !1,
+		sensitive: !1,
+		hint: "000-00-00000 형식으로 적어 두세요."
+	},
+	{
+		key: "corporateNumber",
+		label: "법인번호",
+		validMonths: null,
+		needsFile: !1,
+		sensitive: !1,
+		hint: "법인등기부등본 상단에서 확인할 수 있습니다."
+	},
+	{
+		key: "jointCertificate",
+		label: "공동인증서 전달",
+		validMonths: 12,
+		needsFile: !1,
+		sensitive: !0,
+		hint: "비밀번호는 이 시스템에 저장하지 마세요. 보관 위치만 메모에 적습니다."
+	},
+	{
+		key: "businessAddress",
+		label: "사업장 주소",
+		validMonths: null,
+		needsFile: !1,
+		sensitive: !1,
+		hint: "등기부상 주소와 실제 사업장이 다르면 함께 적어 두세요."
+	},
+	{
+		key: "smeCertificate",
+		label: "중소기업 확인서",
+		validMonths: 12,
+		needsFile: !0,
+		sensitive: !1,
+		hint: "매년 갱신됩니다. 만료되면 벤처인증·정책자금 신청이 막힙니다."
+	},
+	{
+		key: "healthInsurance",
+		label: "대표자 건강보험 득실확인서",
+		validMonths: 3,
+		needsFile: !0,
+		sensitive: !0,
+		hint: "정책자금 신청 시 최근 발급본을 요구하는 경우가 많습니다."
+	},
+	{
+		key: "payrollRoster",
+		label: "4대보험 가입자 명부",
+		validMonths: 3,
+		needsFile: !0,
+		sensitive: !0,
+		hint: "고용지원금 진단에 쓰입니다. 엑셀·PDF·CSV 모두 읽습니다. 주민등록번호는 생년월일·성별만 뽑고 원본은 저장하지 않습니다."
+	},
+	{
+		key: "cretopReport",
+		label: "크레탑 기업종합보고서",
+		validMonths: 6,
+		needsFile: !0,
+		sensitive: !1,
+		hint: "크레탑 분석기가 읽습니다. PDF 를 올려 두면 업체 화면에서 바로 분석할 수 있습니다."
+	},
+	{
+		key: "financialStatements",
+		label: "최근 3개년 재무제표",
+		validMonths: 12,
+		needsFile: !0,
+		sensitive: !1,
+		hint: "정책자금 진단·크레탑 분석의 근거 자료입니다. 표준재무제표증명 또는 결산보고서."
+	}
+], f = [
+	"businessNumber",
+	"corporateNumber",
+	"businessAddress",
+	"representativePhone"
+], p = d.filter((e) => !f.includes(e.key));
+p.map((e) => e.key);
+function m(e) {
+	return d.find((t) => t.key === e) ?? p[0];
+}
+var h = {
+	deposit: "계약금",
+	interim: "중도금",
+	success: "성공보수"
+};
+//#endregion
+//#region src/types/clientOps.ts
+function g(e) {
+	return e.startsWith("custom_");
+}
+function _(e) {
+	return e.startsWith("customdoc_");
+}
+var v = [
+	"on_contract",
+	"date",
+	"funding_executed",
+	"funding_50m",
+	"funding_100m",
+	"project_done",
+	"custom"
+];
+function y() {
+	return {
+		signedAt: "",
+		kind: "",
+		cashAmount: null,
+		policies: [],
+		note: "",
+		endsAt: "",
+		termFrom: ""
+	};
+}
+var b = [
+	"identity",
+	"people",
+	"contact",
+	"credential"
+];
+function x(e) {
+	return typeof e == "string" && b.includes(e);
+}
+var S = [
+	"lead",
+	"m1sched",
+	"m1done",
+	"m2",
+	"closing",
+	"contracted",
+	"hold",
+	"lost"
+];
+function C(e) {
+	return typeof e == "string" && S.includes(e);
+}
+var w = [
+	"cash",
+	"insurance",
+	"total",
+	"step"
+];
+function T(e) {
+	return typeof e == "string" && w.includes(e);
+}
+//#endregion
+//#region src/services/clientOpsDocuments.ts
+function E() {
+	let e = Math.random().toString(36).slice(2, 8);
+	return `customdoc_${Date.now().toString(36)}${e}`;
+}
+function D(e) {
+	return {
+		key: e.key,
+		label: e.label,
+		validMonths: e.validMonths,
+		needsFile: !0,
+		sensitive: e.sensitive,
+		hint: e.validMonths === null ? "직접 만든 칸입니다." : `직접 만든 칸입니다. 유효 ${e.validMonths}개월.`
+	};
+}
+function O(e) {
+	return [...p, ...e.customDocuments.map(D)];
+}
+//#endregion
+//#region src/services/salesPipeline.ts
+var k = {
+	lead: "lead",
+	contacted: "lead",
+	meeting_proposed: "lead",
+	meeting1_scheduled: "m1sched",
+	meeting1_done: "m1done",
+	docs_requested: "m1done",
+	docs_received: "m1done",
+	proposal_sent: "m2",
+	meeting2_scheduled: "m2",
+	meeting2_done: "m2",
+	closing_scheduled: "closing",
+	decision_pending: "closing",
+	contracted: "contracted",
+	hold: "hold",
+	lost: "lost"
+};
+function A(e) {
+	return C(e) ? e : typeof e == "string" && e in k ? k[e] : null;
+}
+var j = (e) => typeof e == "string" ? e : "", ee = (e) => Array.isArray(e) ? e.filter((e) => typeof e == "string") : [], te = 30;
+function ne(e) {
+	let t = (e, t) => typeof e == "number" && Number.isFinite(e) && e >= 0 ? e : t, n = e.monthly && typeof e.monthly == "object" ? e.monthly : null;
+	return {
+		packages: [...new Set(ee(e.packages))],
+		feeManwon: t(e.feeManwon, 0),
+		status: j(e.status) || "제안 전",
+		at: j(e.at),
+		monthly: n && t(n.premium, 0) > 0 ? {
+			premium: t(n.premium, 0),
+			months: t(n.months, 84) || 84,
+			rate: t(n.rate, 100),
+			netIncome: typeof n.netIncome == "number" && n.netIncome > 0 ? n.netIncome : null
+		} : null
+	};
+}
+function re(e) {
+	let t = [];
+	for (let n of e) {
+		if (!n || typeof n != "object") continue;
+		let e = n;
+		if (typeof e.id != "string" || typeof e.at != "string") continue;
+		let r = e.round === 2 || e.round === 3 ? e.round : 1, i = r === 3 && typeof e.roundNo == "number" && e.roundNo >= 4 && e.roundNo <= 5 ? Math.floor(e.roundNo) : void 0;
+		t.push({
+			id: e.id,
+			at: e.at,
+			round: r,
+			...i ? { roundNo: i } : {},
+			text: j(e.text),
+			reaction: j(e.reaction),
+			issues: ee(e.issues),
+			hesitant: ee(e.hesitant),
+			nextDocs: ee(e.nextDocs)
+		});
+	}
+	return t.slice(0, te);
+}
+function ie(e) {
+	if (!Array.isArray(e)) return [];
+	let t = [];
+	for (let n of e) {
+		if (!n || typeof n != "object") continue;
+		let e = n, r = A(e.to);
+		!r || typeof e.at != "string" || t.push({
+			at: e.at,
+			from: A(e.from),
+			to: r
+		});
+	}
+	return t.slice(-60);
+}
+function ae(e) {
+	if (!e || typeof e != "object") return null;
+	let t = e, n = A(t.stage);
+	if (!n) return null;
+	let r = typeof t.expectedFee == "number" && Number.isFinite(t.expectedFee) && t.expectedFee >= 0 ? t.expectedFee : null, i = ie(t.history), a = {
+		stage: n,
+		source: j(t.source).trim(),
+		referrer: j(t.referrer).trim(),
+		interests: Array.isArray(t.interests) ? [...new Set(t.interests.filter((e) => typeof e == "string" && e.trim() !== "").map((e) => e.trim()))] : [],
+		concern: j(t.concern),
+		expectedFee: r,
+		history: i,
+		movedAt: j(t.movedAt) || i[i.length - 1]?.at || ""
+	};
+	t.imported && typeof t.imported == "object" && !Array.isArray(t.imported) && (a.imported = t.imported);
+	let o = (e) => typeof e == "number" && Number.isFinite(e) && e > 0 ? e : null;
+	if (t.ceoAge !== void 0 && (a.ceoAge = o(t.ceoAge)), t.revenueM !== void 0 && (a.revenueM = o(t.revenueM)), t.flags && typeof t.flags == "object" && !Array.isArray(t.flags) && (a.flags = Object.fromEntries(Object.entries(t.flags).filter(([, e]) => e === !0).map(([e]) => [e, !0]))), typeof t.memo == "string" && (a.memo = t.memo), typeof t.closingRound == "number" && t.closingRound >= 3 && t.closingRound <= 5 && (a.closingRound = Math.floor(t.closingRound)), typeof t.grantQuery == "string" && t.grantQuery.trim() && (a.grantQuery = t.grantQuery.trim().slice(0, 500)), Array.isArray(t.meetings) && (a.meetings = re(t.meetings)), t.proposal && typeof t.proposal == "object" && (a.proposal = ne(t.proposal)), Array.isArray(t.pastProposals) && (a.pastProposals = t.pastProposals.filter((e) => !!e && typeof e == "object").map((e) => ne(e)).slice(0, 10)), Array.isArray(t.contractPrep) && (a.contractPrep = [...new Set(ee(t.contractPrep))]), T(t.path) && (a.path = t.path), Array.isArray(t.picks)) {
+		let e = [...new Set(t.picks.filter((e) => typeof e == "string" && e.trim() !== "").map((e) => e.trim()))].slice(0, 26);
+		e.length > 0 && (a.picks = e);
+	}
+	return a;
+}
+//#endregion
+//#region src/services/uploadHint.ts
+var oe = /^[0-9A-Za-z]{20}$/, se = /^\d{4}-\d{2}-\d{2}$/;
+function ce(e) {
+	if (!e || typeof e != "object") return {};
+	let t = e, n = typeof t.slug == "string" ? t.slug.trim() : "", r = typeof t.until == "string" ? t.until.trim() : "";
+	return oe.test(n) && se.test(r) ? { uploadHint: {
+		slug: n,
+		until: r
+	} } : {};
+}
+var le = 500, ue = 30;
+function de(e) {
+	let t = 0;
+	return e.filter((e) => e.closedAt ? (t += 1, t <= 30) : !0);
+}
+var fe = /^\d{4}-\d{2}-\d{2}$/;
+function pe(e) {
+	if (!Array.isArray(e)) return {};
+	let t = (e, t) => typeof e == "string" ? e.slice(0, t) : "", n = [];
+	for (let r of e.slice(0, le)) {
+		if (!r || typeof r != "object") continue;
+		let e = r;
+		if (typeof e.id != "string" || typeof e.sentAt != "string" || !fe.test(e.sentAt)) continue;
+		let i = Array.isArray(e.items) ? e.items.filter((e) => !!e && typeof e == "object" && typeof e.label == "string").slice(0, ue).map((e) => ({
+			label: t(e.label, 80),
+			where: t(e.where, 160),
+			...e.had === !0 ? { had: !0 } : {},
+			...typeof e.doneAt == "string" && fe.test(e.doneAt) ? { doneAt: e.doneAt } : {}
+		})).filter((e) => e.label) : [];
+		i.length && n.push({
+			id: e.id.slice(0, 60),
+			sentAt: e.sentAt,
+			sentAtIso: t(e.sentAtIso, 40) || `${e.sentAt}T00:00:00.000Z`,
+			title: t(e.title, 60),
+			items: i,
+			...typeof e.todoId == "string" && e.todoId ? { todoId: e.todoId.slice(0, 80) } : {},
+			...typeof e.resentAt == "string" && fe.test(e.resentAt) ? { resentAt: e.resentAt } : {},
+			...typeof e.closedAt == "string" && fe.test(e.closedAt) ? { closedAt: e.closedAt } : {}
+		});
+	}
+	return n.length ? { docRequests: de(n) } : {};
+}
+(() => {
+	let e = [];
+	for (let t = 8; t <= 19; t++) {
+		let n = t < 12 ? "오전" : t === 12 ? "낮" : "오후", r = t > 12 ? t - 12 : t;
+		e.push(`${n} ${r}시`, `${n} ${r}시 반`);
+	}
+	return e;
+})();
+//#endregion
+//#region src/services/outbound.ts
+var me = /^\d{4}-\d{2}-\d{2}$/;
+function he(e) {
+	if (!e || typeof e != "object" || Array.isArray(e)) return {};
+	let t = {};
+	for (let [n, r] of Object.entries(e).slice(-300)) !/^(meet|fee|hello|got):[^\s]{1,120}$/.test(n) || typeof r != "string" || !me.test(r) || (t[n] = r);
+	return Object.keys(t).length ? { notices: t } : {};
+}
+//#endregion
+//#region src/services/marketing/clientCase.ts
+var ge = /^\d{4}-\d{2}-\d{2}$/;
+function _e(e) {
+	if (!e || typeof e != "object") return {};
+	let t = e.at;
+	return typeof t == "string" && ge.test(t.trim()) ? { caseConsent: { at: t.trim() } } : {};
+}
+//#endregion
+//#region src/services/clientOpsService.ts
+function ve() {
+	return {
+		status: "not_started",
+		dueDate: "",
+		nextStep: "",
+		note: "",
+		startedAt: null,
+		completedAt: null,
+		waitingSince: null
+	};
+}
+function ye() {
+	return Object.fromEntries(l().map((e) => [e.key, ve()]));
+}
+function be() {
+	return {
+		received: !1,
+		issuedAt: "",
+		fileName: "",
+		fileSize: 0,
+		storagePath: "",
+		note: "",
+		updatedAt: null
+	};
+}
+function xe() {
+	return Object.fromEntries(p.map((e) => [e.key, be()]));
+}
+function Se(e) {
+	let t = ye();
+	if (e.services && typeof e.services == "object") {
+		let n = e.services, r = /* @__PURE__ */ new Set([...l().map((e) => e.key), ...Object.keys(n).filter(g)]);
+		for (let e of r) {
+			let r = n[e];
+			t[e] ??= ve(), r && (t[e] = {
+				...t[e],
+				...r,
+				status: u(r.status)
+			});
+		}
+		return t;
+	}
+	if (e.tasks && typeof e.tasks == "object") for (let n of l()) {
+		let r = e.tasks[n.key];
+		r && (t[n.key] = {
+			...t[n.key],
+			status: r.completed ? "done" : "not_started",
+			dueDate: typeof r.dueDate == "string" ? r.dueDate : "",
+			note: typeof r.note == "string" ? r.note : "",
+			completedAt: r.completed ? a() : null
+		});
+	}
+	let n = [e.fundingStatus, e.fundingNote].filter(Boolean).join(" / ").trim();
+	return n && (t.policyFund = {
+		...t.policyFund,
+		status: t.policyFund.status === "not_started" ? "in_progress" : t.policyFund.status,
+		note: [t.policyFund.note, n].filter(Boolean).join("\n")
+	}), t;
+}
+function Ce(e) {
+	if (typeof e != "object" || !e) return y();
+	let t = e, n = t.kind === "cash" || t.kind === "insurance" || t.kind === "mixed" ? t.kind : "";
+	return {
+		signedAt: typeof t.signedAt == "string" ? t.signedAt : "",
+		kind: n,
+		cashAmount: typeof t.cashAmount == "number" && Number.isFinite(t.cashAmount) ? t.cashAmount : null,
+		policies: Array.isArray(t.policies) ? t.policies.map((e) => ({
+			id: typeof e?.id == "string" && e.id !== "" ? e.id : r(),
+			insurer: typeof e?.insurer == "string" ? e.insurer : "",
+			productName: typeof e?.productName == "string" ? e.productName : "",
+			monthlyPremium: typeof e?.monthlyPremium == "number" && Number.isFinite(e.monthlyPremium) ? e.monthlyPremium : null,
+			startedAt: typeof e?.startedAt == "string" ? e.startedAt : "",
+			payTerm: typeof e?.payTerm == "string" ? e.payTerm : "",
+			note: typeof e?.note == "string" ? e.note : ""
+		})) : [],
+		note: typeof t.note == "string" ? t.note : "",
+		endsAt: typeof t.endsAt == "string" && /^\d{4}-\d{2}-\d{2}$/.test(t.endsAt) ? t.endsAt : "",
+		termFrom: typeof t.termFrom == "string" && /^\d{4}-\d{2}-\d{2}$/.test(t.termFrom) ? t.termFrom : ""
+	};
+}
+var we = [
+	"manual",
+	"businessRegistration",
+	"corporateRegistry",
+	"cretop",
+	"financialStatements",
+	"payrollRoster",
+	"meeting",
+	"certificate",
+	"vatCertificate",
+	"workRules",
+	"incomeCertificate",
+	"taxReturn",
+	"creditReport",
+	"articles",
+	"idCard",
+	"withholding",
+	"vatReturn",
+	"siteReport"
+], Te = (e) => typeof e == "string" && we.includes(e), M = (e) => typeof e == "string" ? e : "";
+function Ee(e) {
+	if (!e || typeof e != "object" || Array.isArray(e)) return {};
+	let t = {};
+	for (let [n, r] of Object.entries(e)) {
+		if (!r || typeof r != "object") continue;
+		let e = r.status === "confirmed" || r.status === "estimated" ? r.status : "entered";
+		t[n] = {
+			source: Te(r.source) ? r.source : "manual",
+			status: e,
+			asOf: M(r.asOf),
+			confirmedAt: M(r.confirmedAt),
+			updatedAt: M(r.updatedAt),
+			...Array.isArray(r.dismissed) ? { dismissed: r.dismissed.filter((e) => typeof e == "string") } : {},
+			...r.byPerson === !0 ? { byPerson: !0 } : {}
+		};
+	}
+	return t;
+}
+function De(e) {
+	if (!e || typeof e != "object" || Array.isArray(e)) return {};
+	let t = {};
+	for (let [n, r] of Object.entries(e)) typeof r == "string" && r.trim() !== "" && (t[n] = r);
+	return t;
+}
+var Oe = [
+	"ceo",
+	"spouse",
+	"child",
+	"minor_child",
+	"parent",
+	"executive",
+	"relative",
+	"corp",
+	"other"
+];
+function ke(e) {
+	return Array.isArray(e) ? e.filter((e) => e && typeof e == "object").map((e) => {
+		let t = (e) => {
+			let t = typeof e == "number" ? e : Number(String(e ?? "").replace(/,/g, ""));
+			return Number.isFinite(t) && t > 0 ? t : 0;
+		};
+		return {
+			id: M(e.id) || r(),
+			name: M(e.name),
+			relation: Oe.includes(e.relation) ? e.relation : "other",
+			shares: Math.floor(t(e.shares)),
+			acquirePrice: t(e.acquirePrice)
+		};
+	}) : [];
+}
+function Ae(e) {
+	return Array.isArray(e) ? e.filter((e) => e && typeof e == "object" && typeof e.key == "string" && typeof e.value == "string" && e.value.trim() !== "").map((e) => ({
+		id: M(e.id) || r(),
+		key: e.key,
+		value: e.value,
+		source: Te(e.source) ? e.source : "manual",
+		asOf: M(e.asOf),
+		ref: M(e.ref),
+		foundAt: M(e.foundAt),
+		...typeof e.label == "string" && e.label.trim() !== "" ? { label: e.label.trim() } : {},
+		...x(e.group) ? { group: e.group } : {},
+		...typeof e.note == "string" && e.note.trim() !== "" ? { note: e.note.trim().slice(0, 80) } : {}
+	})) : [];
+}
+function je(e) {
+	return Array.isArray(e) ? e.map((e) => ({
+		id: typeof e?.id == "string" && e.id !== "" ? e.id : r(),
+		group: x(e?.group) ? e.group : "identity",
+		label: typeof e?.label == "string" ? e.label : "",
+		value: typeof e?.value == "string" ? e.value : ""
+	})).filter((e) => e.label.trim() !== "") : [];
+}
+function Me(e) {
+	return Array.isArray(e) ? e.map((e) => ({
+		id: typeof e?.id == "string" && e.id !== "" ? e.id : r(),
+		key: typeof e?.key == "string" && e.key !== "" ? e.key : E(),
+		label: typeof e?.label == "string" ? e.label.trim() : "",
+		validMonths: typeof e?.validMonths == "number" && Number.isFinite(e.validMonths) && e.validMonths > 0 ? Math.round(e.validMonths) : null,
+		sensitive: e?.sensitive === !0
+	})).filter((e) => e.label !== "") : [];
+}
+var Ne = (e) => typeof e == "string" && v.includes(e);
+function Pe(e) {
+	let t = e.conditionKind;
+	return (t === "funding_executed" || t === "funding_50m" || t === "funding_100m" || t === "project_done" || t === "custom") && e.dueDate ? {
+		...e,
+		dueDate: ""
+	} : e;
+}
+function Fe(e) {
+	if (Array.isArray(e.fees)) return e.fees.map((e) => Pe({
+		id: e.id ?? r(),
+		serviceKey: e.serviceKey ?? null,
+		kind: e.kind ?? "deposit",
+		label: e.label ?? h[e.kind ?? "deposit"],
+		amount: typeof e.amount == "number" ? e.amount : null,
+		agentFee: typeof e.agentFee == "number" && Number.isFinite(e.agentFee) ? e.agentFee : null,
+		agentName: typeof e.agentName == "string" ? e.agentName : "",
+		agentPaidAt: typeof e.agentPaidAt == "string" ? e.agentPaidAt : null,
+		dueDate: typeof e.dueDate == "string" ? e.dueDate : "",
+		receivedAt: typeof e.receivedAt == "string" ? e.receivedAt : null,
+		note: e.note ?? "",
+		...Ne(e.conditionKind) ? { conditionKind: e.conditionKind } : {},
+		...typeof e.conditionText == "string" && e.conditionText.trim() !== "" ? { conditionText: e.conditionText.slice(0, 80) } : {},
+		...typeof e.conditionMetAt == "string" && /^\d{4}-\d{2}-\d{2}$/.test(e.conditionMetAt) ? { conditionMetAt: e.conditionMetAt } : {}
+	}));
+	let t = [], n = o();
+	return (e.contractDepositAmount != null || e.contractDepositReceived) && t.push({
+		id: "legacy-deposit",
+		serviceKey: null,
+		kind: "deposit",
+		label: "계약금",
+		amount: e.contractDepositAmount ?? null,
+		agentFee: null,
+		agentName: "",
+		agentPaidAt: null,
+		dueDate: "",
+		receivedAt: e.contractDepositReceived ? n : null,
+		note: ""
+	}), (e.successFeeAmount != null || e.successFeeReceived) && t.push({
+		id: "legacy-success",
+		serviceKey: null,
+		kind: "success",
+		label: "성공보수",
+		amount: e.successFeeAmount ?? null,
+		agentFee: null,
+		agentName: "",
+		agentPaidAt: null,
+		dueDate: "",
+		receivedAt: e.successFeeReceived ? n : null,
+		note: ""
+	}), t;
+}
+function Ie(e) {
+	let t = (e?.note ?? "").trim(), n = /0\d{1,2}[\s.-]?\d{3,4}[\s.-]?\d{4}/.exec(t);
+	return n ? n[0] : "";
+}
+function Le(e) {
+	if (!e || typeof e != "object") return {};
+	let t = {};
+	for (let [n, r] of Object.entries(e).slice(-300)) {
+		let e = r;
+		!n || n.length > 400 || !e || e.a !== "yes" && e.a !== "no" || typeof e.at != "string" || (t[n] = {
+			a: e.a,
+			at: e.at
+		});
+	}
+	return Object.keys(t).length ? { decided: t } : {};
+}
+function Re(e) {
+	if (!Array.isArray(e)) return {};
+	let t = (e, t = 200) => typeof e == "string" ? e.slice(0, t) : "", n = (e, t, n) => Array.isArray(e) ? e.filter((e) => e && typeof e == "object").slice(0, t).map((e) => n(e)).filter((e) => e !== null) : [], r = [];
+	for (let i of e.slice(0, 5)) {
+		if (!i || typeof i != "object") continue;
+		let e = i;
+		if (typeof e.id != "string" || typeof e.at != "string") continue;
+		let a = e.cretop && typeof e.cretop == "object" ? e.cretop : null, o = e.roster && typeof e.roster == "object" ? e.roster : null, s = (e) => typeof e == "number" && Number.isFinite(e) ? e : 0;
+		r.push({
+			id: e.id,
+			at: e.at,
+			files: s(e.files),
+			placed: n(e.placed, 60, (e) => typeof e.fileName == "string" ? {
+				fileName: t(e.fileName),
+				label: t(e.label),
+				other: e.other === !0,
+				numbered: e.numbered === !0,
+				...e.same === !0 ? { same: !0 } : {}
+			} : null),
+			entered: n(e.entered, 40, (e) => typeof e.key == "string" ? {
+				key: t(e.key, 80),
+				label: t(e.label, 80),
+				display: t(e.display),
+				...typeof e.value == "string" ? { value: t(e.value) } : {},
+				fileName: t(e.fileName)
+			} : null),
+			flagged: n(e.flagged, 40, (e) => typeof e.key == "string" ? {
+				key: t(e.key, 80),
+				label: t(e.label, 80),
+				display: t(e.display),
+				fileName: t(e.fileName),
+				note: t(e.note)
+			} : null),
+			...a && typeof a.fileName == "string" ? { cretop: {
+				fileName: t(a.fileName),
+				filled: Array.isArray(a.filled) ? a.filled.filter((e) => typeof e == "string").slice(0, 20) : []
+			} } : {},
+			...o && typeof o.fileName == "string" ? { roster: {
+				fileName: t(o.fileName),
+				employees: s(o.employees),
+				active: s(o.active),
+				candidates: s(o.candidates),
+				youthDeadlines: s(o.youthDeadlines)
+			} } : {},
+			warnings: Array.isArray(e.warnings) ? e.warnings.filter((e) => typeof e == "string").slice(0, 5).map((e) => e.slice(0, 300)) : [],
+			...(() => {
+				let r = n(e.failed, 30, (e) => typeof e.fileName == "string" ? {
+					fileName: t(e.fileName),
+					reason: t(e.reason, 120)
+				} : null);
+				return r.length ? { failed: r } : {};
+			})()
+		});
+	}
+	return r.length ? { docUploads: r } : {};
+}
+function ze(e) {
+	if (!Array.isArray(e)) return {};
+	let t = (e, t = 80) => typeof e == "string" ? e.slice(0, t) : "", n = [];
+	for (let r of e.slice(0, 5)) {
+		if (!r || typeof r != "object") continue;
+		let e = r;
+		if (typeof e.id != "string" || typeof e.at != "string") continue;
+		let i = Array.isArray(e.lines) ? e.lines.filter((e) => !!e && typeof e == "object" && typeof e.key == "string").slice(0, 30).map((e) => ({
+			key: t(e.key),
+			label: t(e.label),
+			tone: t(e.tone, 10),
+			pick: e.pick === !0
+		})) : [], a = Array.isArray(e.requests) ? e.requests.filter((e) => typeof e == "string").slice(0, 30).map((e) => e.slice(0, 80)) : [];
+		n.push({
+			id: e.id,
+			at: e.at,
+			how: e.how === "kakao" ? "kakao" : "print",
+			lines: i,
+			requests: a
+		});
+	}
+	return n.length ? { diagnosisGiven: n } : {};
+}
+function Be(e) {
+	if (!e || typeof e != "object") return {};
+	let t = e, n = (e) => typeof e == "string" && /^\d{4}-\d{2}-\d{2}$/.test(e) ? e : "", r = {};
+	return n(t.lastContactAt) && (r.lastContactAt = n(t.lastContactAt)), n(t.snoozeUntil) && (r.snoozeUntil = n(t.snoozeUntil)), Object.keys(r).length ? { care: r } : {};
+}
+function Ve(e) {
+	if (!e || typeof e != "object") return {};
+	let t = e;
+	if (typeof t.at != "string" || !t.at) return {};
+	let n = typeof t.requestedBy == "string" ? t.requestedBy.trim().slice(0, 40) : "";
+	return { provisional: {
+		at: t.at,
+		from: "marketing",
+		...n ? { requestedBy: n } : {}
+	} };
+}
+function He(e) {
+	let t = a(), n = Me(e.customDocuments), i = xe();
+	if (e.documents && typeof e.documents == "object") {
+		let t = e.documents, r = /* @__PURE__ */ new Set([
+			...p.map((e) => e.key),
+			...Object.keys(t).filter((e) => f.includes(e)),
+			...n.map((e) => e.key),
+			...Object.keys(t).filter(_)
+		]);
+		for (let e of r) {
+			let n = t[e];
+			i[e] ??= be(), n && (i[e] = {
+				...i[e],
+				...n
+			});
+		}
+	} else for (let e of n) i[e.key] ??= be();
+	return {
+		id: e.id ?? r(),
+		workspaceId: e.workspaceId ?? null,
+		companyName: e.companyName ?? "",
+		contactName: e.contactName ?? "",
+		contactPhone: e.contactPhone || (e.legacyPhoneMoved ? "" : Ie(i.representativePhone)),
+		legacyPhoneMoved: !0,
+		contactEmail: e.contactEmail ?? "",
+		businessNumber: e.businessNumber ?? "",
+		corporateNumber: e.corporateNumber ?? "",
+		businessAddress: e.businessAddress ?? "",
+		industry: e.industry ?? "",
+		representativeName: e.representativeName ?? "",
+		representativeBirth: e.representativeBirth ?? "",
+		representativeGender: e.representativeGender === "male" || e.representativeGender === "female" ? e.representativeGender : "",
+		employeeCount: e.employeeCount ?? "",
+		shareholders: e.shareholders ?? "",
+		establishedAt: e.establishedAt ?? "",
+		businessCategory: e.businessCategory ?? "",
+		businessItem: e.businessItem ?? "",
+		businessItemsExtra: e.businessItemsExtra ?? "",
+		contactTitle: e.contactTitle ?? "",
+		companyPhone: e.companyPhone ?? "",
+		homepage: e.homepage ?? "",
+		status: e.status ?? "active",
+		nextAction: e.nextAction ?? "",
+		nextActionDueDate: e.nextActionDueDate ?? "",
+		notes: e.notes ?? "",
+		services: Se(e),
+		documents: i,
+		contract: Ce(e.contract),
+		customFields: je(e.customFields),
+		factMeta: Ee(e.factMeta),
+		factValues: De(e.factValues),
+		factInbox: Ae(e.factInbox),
+		shareholderRegister: ke(e.shareholderRegister),
+		taxProfile: De(e.taxProfile),
+		customDocuments: n,
+		fees: Fe(e),
+		notes_list: Array.isArray(e.notes_list) ? e.notes_list.map((e) => ({
+			id: e.id ?? r(),
+			text: typeof e.text == "string" ? e.text : "",
+			pinned: e.pinned === !0,
+			createdAt: e.createdAt ?? t,
+			updatedAt: e.updatedAt ?? t
+		})) : [],
+		fundingApplications: Array.isArray(e.fundingApplications) ? e.fundingApplications.map((e) => ({
+			id: e.id ?? r(),
+			programName: e.programName ?? "",
+			institution: e.institution ?? "",
+			status: e.status ?? "watching",
+			applyDueDate: e.applyDueDate ?? "",
+			submittedAt: e.submittedAt ?? null,
+			resultAt: e.resultAt ?? null,
+			requestedAmount: typeof e.requestedAmount == "number" ? e.requestedAmount : null,
+			approvedAmount: typeof e.approvedAmount == "number" ? e.approvedAmount : null,
+			...typeof e.executedAmount == "number" && Number.isFinite(e.executedAmount) && e.executedAmount > 0 ? { executedAmount: e.executedAmount } : {},
+			...typeof e.executedAt == "string" && /^\d{4}-\d{2}-\d{2}$/.test(e.executedAt) ? { executedAt: e.executedAt } : {},
+			...typeof e.noticeId == "string" && e.noticeId ? { noticeId: e.noticeId.slice(0, 80) } : {},
+			...typeof e.noticeUrl == "string" && /^https?:\/\//.test(e.noticeUrl) ? { noticeUrl: e.noticeUrl.slice(0, 500) } : {},
+			...typeof e.applyDueTime == "string" && /^\d{2}:\d{2}$/.test(e.applyDueTime) ? { applyDueTime: e.applyDueTime } : {},
+			...typeof e.resultDueDate == "string" && /^\d{4}-\d{2}-\d{2}$/.test(e.resultDueDate) ? { resultDueDate: e.resultDueDate } : {},
+			...typeof e.successFeeId == "string" && e.successFeeId ? { successFeeId: e.successFeeId } : {},
+			...Array.isArray(e.newsPosted) ? { newsPosted: e.newsPosted.filter((e) => e === "submitted" || e === "selected" || e === "rejected") } : {},
+			...Array.isArray(e.rejectReasons) && e.rejectReasons.some((e) => e === "score" || e === "eligibility" || e === "plan" || e === "docs") ? { rejectReasons: [...new Set(e.rejectReasons.filter((e) => e === "score" || e === "eligibility" || e === "plan" || e === "docs"))] } : {},
+			...typeof e.rejectNote == "string" && e.rejectNote.trim() ? { rejectNote: e.rejectNote.trim().slice(0, 200) } : {},
+			...e.retryPlan === "retry" || e.retryPlan === "skip" ? { retryPlan: e.retryPlan } : {},
+			...typeof e.retryOf == "string" && e.retryOf ? { retryOf: e.retryOf.slice(0, 80) } : {},
+			...Array.isArray(e.docs) ? { docs: e.docs.filter((e) => e && typeof e.label == "string" && e.label.trim()).slice(0, 30).map((e) => ({
+				label: e.label.trim().slice(0, 60),
+				done: e.done === !0
+			})) } : {},
+			note: e.note ?? "",
+			createdAt: e.createdAt ?? t,
+			updatedAt: e.updatedAt ?? t
+		})) : [],
+		toolResults: We(e.toolResults),
+		sales: ae(e.sales),
+		activity: Array.isArray(e.activity) ? e.activity.filter((e) => e && typeof e.text == "string" && typeof e.at == "string").map((e) => ({
+			id: e.id ?? r(),
+			kind: e.kind ?? "profile",
+			text: e.text,
+			serviceKey: e.serviceKey ?? null,
+			at: e.at
+		})).slice(0, 200) : [],
+		...Be(e.care),
+		...Le(e.decided),
+		...Re(e.docUploads),
+		...ze(e.diagnosisGiven),
+		...pe(e.docRequests),
+		...he(e.notices),
+		...ce(e.uploadHint),
+		..._e(e.caseConsent),
+		...e.portalInvite && typeof e.portalInvite == "object" && /^\d{4}-\d{2}-\d{2}$/.test(String(e.portalInvite.at ?? "")) ? { portalInvite: { at: String(e.portalInvite.at) } } : {},
+		...e.clientType === "consultant" ? { clientType: "consultant" } : {},
+		...Ve(e.provisional),
+		archivedAt: typeof e.archivedAt == "string" ? e.archivedAt : null,
+		createdAt: e.createdAt ?? t,
+		updatedAt: e.updatedAt ?? t
+	};
+}
+function Ue(e) {
+	if (!Array.isArray(e)) return [];
+	let t = [];
+	for (let n of e) {
+		if (!n || typeof n != "object") continue;
+		let e = n;
+		typeof e.date != "string" || !/^\d{4}-\d{2}-\d{2}$/.test(e.date) || t.push({
+			date: e.date,
+			title: typeof e.title == "string" && e.title ? e.title : "기한",
+			note: typeof e.note == "string" ? e.note : "",
+			...e.todo === !0 ? { todo: !0 } : {},
+			...e.hard === !0 ? { hard: !0 } : {},
+			...e.done === !0 ? { done: !0 } : {}
+		});
+	}
+	return t.slice(0, 24);
+}
+function We(e) {
+	if (!Array.isArray(e)) return [];
+	let t = [];
+	for (let n of e) {
+		if (!n || typeof n != "object") continue;
+		let e = n;
+		typeof e.toolKey != "string" || !e.toolKey || t.push({
+			id: typeof e.id == "string" && e.id ? e.id : r(),
+			toolKey: e.toolKey,
+			title: typeof e.title == "string" ? e.title : e.toolKey,
+			verdict: typeof e.verdict == "string" ? e.verdict : null,
+			verdictLabel: typeof e.verdictLabel == "string" ? e.verdictLabel : "",
+			summary: typeof e.summary == "string" ? e.summary : "",
+			data: e.data ?? null,
+			deadlines: Ue(e.deadlines),
+			createdAt: typeof e.createdAt == "string" ? e.createdAt : a(),
+			publishedUpdateId: typeof e.publishedUpdateId == "string" ? e.publishedUpdateId : null,
+			...Ge(e.openPath) ? { openPath: Ge(e.openPath) } : {}
+		});
+	}
+	return t;
+}
+function Ge(e) {
+	return typeof e == "string" && /^\/tools\/[\w\-/]*(\?[\w\-=&%.]*)?$/.test(e) ? e : "";
+}
+//#endregion
+//#region src/lib/josa.ts
+var Ke = {
+	0: !0,
+	1: !0,
+	2: !1,
+	3: !0,
+	4: !1,
+	5: !1,
+	6: !0,
+	7: !0,
+	8: !0,
+	9: !1
+}, qe = /* @__PURE__ */ new Set([
+	"l",
+	"m",
+	"n",
+	"r"
+]);
+function Je(e) {
+	let t = e.replace(/[\s)\]}'"’”·.,!?]+$/u, "").replace(/\([^()]*\)$/u, "").trimEnd().slice(-1);
+	if (!t) return null;
+	let n = t.charCodeAt(0);
+	if (n >= 44032 && n <= 55203) {
+		let e = (n - 44032) % 28;
+		return e === 0 ? "none" : e === 8 ? "rieul" : "some";
+	}
+	return t in Ke ? t === "1" || t === "7" || t === "8" ? "rieul" : Ke[t] ? "some" : "none" : /[a-z]/i.test(t) ? qe.has(t.toLowerCase()) ? t.toLowerCase() === "l" || t.toLowerCase() === "r" ? "rieul" : "some" : "none" : null;
+}
+function Ye(e, t) {
+	let [n, r] = t.split("/"), i = Je(e);
+	return t === "으로/로" ? i === "some" ? n : r : i === "some" || i === "rieul" ? n : r;
+}
+function N(e, t) {
+	return `${e}${Ye(e, t)}`;
+}
+//#endregion
+//#region src/services/customerFacts.ts
+var Xe = [
+	{
+		key: "companyName",
+		label: "회사명",
+		group: "company",
+		kind: "text",
+		field: "companyName",
+		hard: !0
+	},
+	{
+		key: "businessNumber",
+		label: "사업자등록번호",
+		group: "company",
+		kind: "text",
+		field: "businessNumber",
+		hard: !0
+	},
+	{
+		key: "corporateNumber",
+		label: "법인등록번호",
+		group: "company",
+		kind: "text",
+		field: "corporateNumber",
+		hard: !0
+	},
+	{
+		key: "representativeName",
+		label: "대표자",
+		group: "company",
+		kind: "text",
+		field: "representativeName",
+		hard: !0
+	},
+	{
+		key: "representativeBirth",
+		label: "대표 생년월일",
+		group: "company",
+		kind: "date",
+		field: "representativeBirth"
+	},
+	{
+		key: "establishedAt",
+		label: "설립일",
+		group: "company",
+		kind: "date",
+		field: "establishedAt",
+		hard: !0
+	},
+	{
+		key: "businessAddress",
+		label: "주소",
+		group: "company",
+		kind: "text",
+		field: "businessAddress",
+		hard: !0
+	},
+	{
+		key: "businessCategory",
+		label: "업태",
+		group: "company",
+		kind: "text",
+		field: "businessCategory"
+	},
+	{
+		key: "businessItem",
+		label: "종목",
+		group: "company",
+		kind: "text",
+		field: "businessItem"
+	},
+	{
+		key: "employeeCount",
+		label: "직원 수",
+		group: "company",
+		kind: "count",
+		field: "employeeCount",
+		hard: !0
+	},
+	{
+		key: "revenue",
+		label: "매출",
+		group: "finance",
+		kind: "won",
+		hard: !0
+	},
+	{
+		key: "operatingProfit",
+		label: "영업이익",
+		group: "finance",
+		kind: "won"
+	},
+	{
+		key: "netIncome",
+		label: "순이익",
+		group: "finance",
+		kind: "won"
+	},
+	{
+		key: "totalAssets",
+		label: "자산",
+		group: "finance",
+		kind: "won"
+	},
+	{
+		key: "totalLiabilities",
+		label: "부채",
+		group: "finance",
+		kind: "won"
+	},
+	{
+		key: "expectedRevenue",
+		label: "올해 예상 매출",
+		group: "finance",
+		kind: "won",
+		defaultStatus: "estimated"
+	},
+	{
+		key: "mainCustomers",
+		label: "주요 거래처",
+		group: "growth",
+		kind: "text"
+	},
+	{
+		key: "certifications",
+		label: "보유 인증",
+		group: "growth",
+		kind: "text"
+	},
+	{
+		key: "patents",
+		label: "특허",
+		group: "growth",
+		kind: "text"
+	},
+	{
+		key: "researchLab",
+		label: "연구소",
+		group: "growth",
+		kind: "text"
+	}
+];
+function Ze(e) {
+	return Xe.find((t) => t.key === e);
+}
+var Qe = {
+	manual: "직접 적음",
+	businessRegistration: "사업자등록증",
+	corporateRegistry: "법인등기부등본",
+	cretop: "크레탑 보고서",
+	financialStatements: "재무제표",
+	payrollRoster: "4대보험 명부",
+	meeting: "상담 메모",
+	certificate: "인증서 · 확인서",
+	vatCertificate: "부가세 과세표준증명",
+	workRules: "취업규칙",
+	incomeCertificate: "소득금액증명",
+	taxReturn: "세무조정계산서",
+	creditReport: "신용점수 조회서",
+	articles: "정관",
+	idCard: "대표 신분증",
+	withholding: "원천세 신고서",
+	vatReturn: "부가세 신고서",
+	siteReport: "사업장현황신고서"
+}, $e = {
+	confirmed: "확인됨",
+	entered: "적어 둠",
+	estimated: "예상값"
+};
+function et(e) {
+	let t = Number(String(e).replace(/[,\s원]/g, ""));
+	return Number.isFinite(t) && String(e).trim() !== "" ? t : null;
+}
+function tt(e) {
+	let t = e < 0 ? "-" : "", n = Math.abs(Math.round(e));
+	if (n < 1e4) return `${t}${n.toLocaleString("ko-KR")}원`;
+	let r = Math.floor(n / 1e8), i = Math.round(n % 1e8 / 1e4);
+	return r > 0 && i > 0 ? `${t}${r.toLocaleString("ko-KR")}억 ${i.toLocaleString("ko-KR")}만원` : r > 0 ? `${t}${r.toLocaleString("ko-KR")}억원` : i > 0 ? `${t}${i.toLocaleString("ko-KR")}만원` : `${t}${n.toLocaleString("ko-KR")}원`;
+}
+function nt(e, t) {
+	if (!t) return "";
+	if (e?.kind === "won") {
+		let e = et(t);
+		return e === null ? t : tt(e);
+	}
+	return e?.kind === "count" && /^\d+$/.test(t.trim()) ? `${t.trim()}명` : t;
+}
+function rt(e, t) {
+	return t.field ? (e[t.field] ?? "").trim() : (e.factValues?.[t.key] ?? "").trim();
+}
+function it(e, t) {
+	let n = Ze(t);
+	if (!n) return null;
+	let r = rt(e, n), i = e.factMeta?.[t], a = r ? i?.status ?? "entered" : "missing", o = r ? i?.source ?? "manual" : null, s = r ? [Qe[o] + (i?.asOf ? ` ${i.asOf}` : ""), $e[a]].join(" · ") : "";
+	return {
+		key: t,
+		label: n.label,
+		group: n.group,
+		value: r,
+		display: nt(n, r),
+		status: a,
+		source: o,
+		sourceLabel: s,
+		asOf: i?.asOf ?? "",
+		confirmedAt: i?.confirmedAt ?? "",
+		updatedAt: i?.updatedAt ?? "",
+		hard: !!n.hard
+	};
+}
+function P(e, t) {
+	let n = it(e, t);
+	return n && n.status !== "missing" ? n.value : "";
+}
+function F(e) {
+	let t = /* @__PURE__ */ new Map();
+	for (let n of e.customFields ?? []) n.label.trim() && n.value.trim() && t.set(`cf:${n.label.trim()}`, n.value.trim());
+	for (let [n, r] of Object.entries(e.factValues ?? {})) n.startsWith("cf:") && String(r).trim() && !t.has(n) && t.set(n, String(r).trim());
+	return [...t];
+}
+function I(e, t) {
+	let n = t.replace(/\s/g, "");
+	return F(e).find(([e]) => e.slice(3).replace(/\s/g, "").startsWith(n))?.[1] ?? "";
+}
+function at(e) {
+	let t = I(e, "연구개발비"), n = /^(?:(20\d{2})년\s*)?([^(]+?)\s*(?:\(|$)/.exec(t), r = n ? st(n[2]) : null;
+	return n && r !== null && r > 0 ? {
+		won: r,
+		year: n[1] ?? "",
+		text: t
+	} : null;
+}
+function ot(e) {
+	let t = P(e, "researchLab").trim();
+	if (t && !/^(없음|아니오|아니요|미보유|해당\s*없음|-)$/.test(t)) return t;
+	let n = F(e).find(([e]) => /^cf:(기업부설연구소|연구개발전담부서)/.test(e));
+	return n ? `${n[0].slice(3).replace(/\s*\(\d+\)$/, "")}(${n[1]})` : "";
+}
+function st(e) {
+	let t = e.replace(/[\s,원]/g, "");
+	if (!t) return null;
+	let n = /^(-?)(?:(\d+(?:\.\d+)?)억)?(?:(\d+(?:\.\d+)?)천만)?(?:(\d+(?:\.\d+)?)만)?(\d+)?$/.exec(t);
+	if (!n) return null;
+	let [, r, i, a, o, s] = n;
+	if (!i && !a && !o && !s) return null;
+	let c = Number(i ?? 0) * 1e8 + Number(a ?? 0) * 1e7 + Number(o ?? 0) * 1e4 + Number(s ?? 0);
+	return Math.round(r ? -c : c);
+}
+new Intl.Collator("ko").compare;
+//#endregion
+//#region src/services/clientOrder.ts
+var ct = /\(주\)|㈜|주식회사|\(유\)|유한회사|유한책임회사|합자회사|합명회사|회사법인|\(사\)|사단법인|재단법인/;
+function lt(e) {
+	if ((e.corporateNumber ?? "").trim() !== "") return "corporation";
+	let t = (e.businessNumber ?? "").replace(/\D/g, "");
+	if (t.length === 10) {
+		let e = Number(t.slice(3, 5));
+		if ([
+			81,
+			82,
+			84,
+			85,
+			86,
+			87,
+			88
+		].includes(e)) return "corporation";
+		if (e >= 1 && e <= 79 || e >= 90 && e <= 99) return "individual";
+	}
+	return ct.test(e.companyName) ? "corporation" : "individual";
+}
+//#endregion
+//#region src/tools/shared/clientPrefill.ts
+var ut = [
+	{
+		value: "real_estate",
+		words: [
+			"부동산",
+			"건물임대",
+			"주택임대",
+			"상가임대",
+			"토지임대",
+			"분양"
+		]
+	},
+	{
+		value: "finance_insurance",
+		words: [
+			"금융",
+			"보험",
+			"대부",
+			"투자자문",
+			"신탁"
+		]
+	},
+	{
+		value: "manufacturing",
+		words: [
+			"제조",
+			"생산",
+			"가공",
+			"공장"
+		]
+	},
+	{
+		value: "ict",
+		words: [
+			"정보통신",
+			"IT",
+			"소프트웨어",
+			"SW",
+			"플랫폼",
+			"앱",
+			"시스템",
+			"개발"
+		]
+	},
+	{
+		value: "professional",
+		words: [
+			"전문",
+			"컨설팅",
+			"엔지니어링",
+			"설계",
+			"연구"
+		]
+	},
+	{
+		value: "wholesale_retail",
+		words: [
+			"도소매",
+			"도매",
+			"소매",
+			"유통",
+			"판매",
+			"무역"
+		]
+	},
+	{
+		value: "restaurant",
+		words: [
+			"음식",
+			"식당",
+			"외식",
+			"카페"
+		]
+	}
+];
+function dt(e) {
+	let t = (e ?? "").replace(/\s/g, "");
+	if (!t) return "";
+	for (let e of ut) if (e.words.some((e) => t.includes(e))) return e.value;
+	return "";
+}
+function ft(e) {
+	if (lt({
+		companyName: e.companyName ?? "",
+		businessNumber: e.businessNumber,
+		corporateNumber: e.corporateNumber
+	}) === "corporation" || (e.shareholderRegister ?? []).length > 0) return "corporation";
+	let t = (e.businessNumber ?? "").replace(/\D/g, ""), n = t.length === 10 ? Number(t.slice(3, 5)) : null;
+	return n !== null && (n >= 1 && n <= 79 || n >= 90 && n <= 99) ? "individual" : "";
+}
+function pt(e) {
+	let t = /(\d{1,3}(?:,\d{3})+|\d+)/.exec(e ?? "");
+	if (!t) return null;
+	let n = Number(t[1].replace(/,/g, ""));
+	return Number.isFinite(n) ? n : null;
+}
+function mt(e, t) {
+	let n = /^(\d{4})-(\d{2})-(\d{2})$/.exec(e ?? "");
+	if (!n) return null;
+	let r = Number(n[1]), i = Number(n[2]), a = Number(n[3]), o = new Date(r, i - 1, a);
+	if (o.getFullYear() !== r || o.getMonth() !== i - 1 || o.getDate() !== a) return null;
+	let s = (t.getFullYear() - r) * 12 + (t.getMonth() - (i - 1));
+	return t.getDate() < a && --s, s < 0 ? null : s;
+}
+function ht(e, t) {
+	let n = mt(e, t);
+	return n === null ? null : Math.floor(n / 12);
+}
+function gt(e, t) {
+	if (!/^\d{4}-\d{2}-\d{2}$/.test(e ?? "")) return null;
+	let n = /* @__PURE__ */ new Date(`${e}T00:00:00`);
+	if (Number.isNaN(n.getTime())) return null;
+	let r = t.getFullYear() - n.getFullYear(), i = t.getMonth() - n.getMonth();
+	return (i < 0 || i === 0 && t.getDate() < n.getDate()) && --r, r < 0 ? null : r;
+}
+var _t = /(\d{4}-\d{2}-\d{2})\s*까지/;
+function vt(e, t) {
+	let n = F(e).filter(([e]) => /^cf:중소기업\s*확인/.test(e)).map(([, e]) => e).filter((e) => !((_t.exec(e)?.[1] ?? "9999") < t));
+	return n.some((e) => /중기업/.test(e)) ? "중기업" : n.some((e) => /소기업|소상공인/.test(e)) ? "소기업" : "";
+}
+function yt(e, t) {
+	return F(e).some(([e, n]) => /^cf:벤처기업/.test(e) && !((_t.exec(n)?.[1] ?? "9999") < t));
+}
+function bt(e) {
+	return F(e).filter(([e]) => /^cf:벤처기업/.test(e)).map(([, e]) => /확인일\s*(\d{4}-\d{2}-\d{2})/.exec(e)?.[1] ?? "").filter(Boolean).sort()[0] ?? "";
+}
+function xt(e, t) {
+	let n = it(e, t);
+	if (!n || n.status === "missing") return null;
+	let r = et(n.value);
+	return r === null ? null : {
+		won: r,
+		asOf: n.asOf,
+		estimated: n.status === "estimated"
+	};
+}
+var St = (e) => `${e.getFullYear()}-${String(e.getMonth() + 1).padStart(2, "0")}-${String(e.getDate()).padStart(2, "0")}`;
+function Ct(e, t) {
+	let n = P(e, "establishedAt"), r = P(e, "representativeBirth");
+	return {
+		companyName: P(e, "companyName"),
+		businessType: ft(e),
+		representativeBirth: r,
+		establishedAt: n,
+		industry: dt(e.industry) || dt(e.businessItem) || dt(e.businessCategory),
+		industryText: (e.industry ?? "").trim() || [e.businessCategory, e.businessItem].map((e) => (e ?? "").trim()).filter(Boolean).join(" "),
+		employeeCount: pt(P(e, "employeeCount")),
+		years: ht(n, t),
+		months: mt(n, t),
+		representativeAge: gt(r, t),
+		representativeName: P(e, "representativeName"),
+		businessNumber: P(e, "businessNumber"),
+		corporateNumber: P(e, "corporateNumber"),
+		address: P(e, "businessAddress"),
+		revenue: xt(e, "revenue"),
+		operatingProfit: xt(e, "operatingProfit"),
+		netIncome: xt(e, "netIncome"),
+		totalAssets: xt(e, "totalAssets"),
+		totalLiabilities: xt(e, "totalLiabilities"),
+		ventureConfirmedAt: bt(e),
+		ventureValidNow: yt(e, St(t)),
+		smeSize: vt(e, St(t))
+	};
+}
+//#endregion
+//#region src/tools/shared/toolStorage.ts
+var wt = null;
+function Tt(e, t = wt) {
+	if (!t) return e;
+	let n = `${e}@ws.${t}`;
+	try {
+		if (localStorage.getItem(n) === null) {
+			let t = localStorage.getItem(e);
+			t !== null && (localStorage.setItem(n, t), localStorage.removeItem(e));
+		}
+	} catch {}
+	return n;
+}
+//#endregion
+//#region src/tools/labcare/lib/assessmentOptions.ts
+function Et(e) {
+	return /유흥|카지노|사행|도박|가상자산|블록체인.?매매/.test(e ?? "");
+}
+//#endregion
+//#region src/tools/labcare/lib/feasibility.ts
+function Dt(e) {
+	return e.withinStartup3y === !0 ? "within" : e.withinStartup3y === !1 ? "over" : e.withinStartup3y === null ? "unknown" : e.businessMonths <= 36 ? "within" : "over";
+}
+function Ot(e) {
+	return e.sizeConfirmed !== !1 && e.companySize === "소기업" && Dt(e) === "within";
+}
+function kt(e) {
+	let t = Dt(e);
+	return t === "over" ? !1 : e.sizeConfirmed === !1 || e.companySize === "소기업" && t === "unknown";
+}
+function At(e) {
+	if (e.isOverseasLab) return 5;
+	if (e.isVenture || e.isResearcherFounded) return 2;
+	switch (e.companySize) {
+		case "소기업": return Ot(e) ? 2 : 3;
+		case "중기업": return e.becameMediumWithinYear ? 3 : 5;
+		case "중견기업": return 7;
+		case "대기업": return 10;
+	}
+}
+var jt = [
+	"인정 가능",
+	"추가 확인 필요",
+	"인정 어려움"
+];
+function Mt(e, t) {
+	let n = Nt(e, t);
+	return n.relaxed && n.rank === 0 && t.sizeConfirmed === !1 ? {
+		rank: 1,
+		note: `${n.note} — ★ 기업 규모를 골라야 중소기업 완화 기준을 쓸 수 있습니다`
+	} : {
+		rank: n.rank,
+		note: n.note
+	};
+}
+function Nt(e, t) {
+	let n = t.companySize === "소기업" || t.companySize === "중기업", r = e.major !== "비이공계", i = e.education === "박사" || e.education === "석사" || e.education === "학사", a = t.industryField === "산업디자인 분야" || t.industryField === "서비스 분야";
+	if (r && i) return {
+		rank: 0,
+		note: "자연계 분야 학사 이상 — 자격 기준에 해당합니다"
+	};
+	if (e.cert === "기사 이상") return {
+		rank: 0,
+		note: n ? "기사 이상 국가기술자격 보유 — 자격 기준에 해당합니다" : "기사 이상 국가기술자격 보유 — 자격 기준에 해당합니다 (★ 중견·대기업도 같은 기준인지 확인 필요)"
+	};
+	if (n) {
+		if (r && e.education === "전문학사(3년제)") return e.researchYears >= 1 ? {
+			rank: 0,
+			relaxed: !0,
+			note: "자연계 3년제 전문학사 + 경력 1년 이상 — 중소기업 완화 기준에 해당합니다"
+		} : {
+			rank: 1,
+			note: "자연계 3년제 전문학사 — 연구개발 경력 1년 이상 확인 필요"
+		};
+		if (r && e.education === "전문학사(2년제)") return e.researchYears >= 2 ? {
+			rank: 0,
+			relaxed: !0,
+			note: "자연계 전문학사 + 경력 2년 이상 — 중소기업 완화 기준에 해당합니다"
+		} : {
+			rank: 1,
+			note: "자연계 전문학사 — 연구개발 경력 2년 이상 확인 필요"
+		};
+		if (e.cert === "산업기사") return e.researchYears >= 2 ? {
+			rank: 0,
+			relaxed: !0,
+			note: "산업기사 + 경력 2년 이상 — 중소기업 완화 기준에 해당합니다"
+		} : {
+			rank: 1,
+			note: "산업기사 — 연구개발 경력 2년 이상 확인 필요"
+		};
+		if (e.education === "마이스터고·특성화고 졸업" || e.cert === "기능사") {
+			let t = e.cert === "기능사" && e.education !== "마이스터고·특성화고 졸업" ? " (★ 기능사 + 4년 기준 확인 필요)" : "";
+			return e.researchYears >= 4 ? {
+				rank: 0,
+				relaxed: !0,
+				note: `마이스터고·특성화고 졸업 또는 기능사 + 경력 4년 이상 — 중소기업 완화 기준에 해당합니다${t}`
+			} : {
+				rank: 1,
+				note: `마이스터고·특성화고/기능사 — 연구개발 경력 4년 이상 확인 필요${t}`
+			};
+		}
+	}
+	return !r && i && a ? {
+		rank: 1,
+		note: `${t.industryField} 주업종 — 비자연계 학사도 인정 가능성이 있으나 주업종·담당업무 연관성 확인 필요`
+	} : {
+		rank: 2,
+		note: "현재 입력 기준 학력·자격·경력 요건이 확인되지 않습니다"
+	};
+}
+function Pt(e, t) {
+	let n = [], r = Mt(e, t), i = r.rank;
+	n.push(r.note);
+	let a = (e) => {
+		i = Math.max(i, e);
+	};
+	return e.fullTime || (a(2), n.push("비상근 — 연구전담요원은 상시 근무가 필요합니다 (상근 전환 전 인정 어려움)")), e.insured || (a(1), n.push("4대보험 가입(예정) 확인 필요 — 미가입 상태로는 등록이 어렵습니다")), e.isCeo ? Ot(t) && i === 0 ? (a(1), n.push("대표자 — 창업 3년 이내 소기업 예외 가능성 있음 (대표자 카드 참고, 전담성 확인 필요 · ★ 예외 세부 요건 확인)")) : i === 0 && kt(t) ? (a(1), n.push("대표자 — 설립일·기업 규모를 확인해야 창업 3년 이내 소기업 예외를 볼 수 있습니다 (지금은 예외를 적용하지 않음)")) : (a(2), n.push("대표자 — 창업 3년 이내 소기업 외에는 연구전담요원 인정이 어렵습니다")) : (e.researchDedicated || (a(2), n.push("연구업무 전담이 아님 — 연구전담요원은 연구개발 업무만 전담해야 합니다")), e.hasOtherDuties && (a(2), n.push("생산·판매·관리 등 다른 업무 겸직 — 겸직 해소 전 인정이 어렵습니다")), e.isRegisteredExec && (a(1), n.push("등기임원 — 업무영역·전담성에 따라 인정이 제한될 수 있어 확인 필요"))), e.daytimeGradSchool && (a(1), n.push("주간 일반대학원 재학 — 원칙적으로 등록 불가하나, 국가연구개발사업 참여 석사과정 등 예외 해당 여부 확인 필요")), e.dutyDescription.trim() || (a(1), n.push("실제 담당할 연구업무 내용 입력 필요")), {
+		candidate: e,
+		verdict: jt[i],
+		notes: n
+	};
+}
+var Ft = "창업 3년 경과 시 대표자는 연구전담요원에서 제외되므로, 사전에 변경신고 또는 연구전담요원 교체(충원)를 검토해야 합니다.";
+function It(e) {
+	let t = e.candidates.find((e) => e.isCeo);
+	if (!t) return {
+		applicable: !1,
+		verdict: "해당 없음",
+		basis: "대표자를 연구전담요원 후보로 입력하지 않았습니다.",
+		cautions: ["대표자 겸직을 검토하려면 후보자에 대표자를 추가해 주세요."],
+		threeYearNote: ""
+	};
+	let n = Ot(e), r = Dt(e), i = Mt(t, e), a = [];
+	if (!n && kt(e)) {
+		let t = e.sizeConfirmed === !1;
+		return {
+			applicable: !0,
+			verdict: "추가 확인 필요",
+			basis: t ? "기업 규모를 아직 고르지 않아 대표자 예외(창업 3년 이내 소기업)를 적용하지 않았습니다." : "설립일을 몰라 창업 3년 이내인지 알 수 없습니다 — 대표자 예외(창업 3년 이내 소기업)를 적용하지 않았습니다.",
+			cautions: [
+				...t ? ["기업 규모를 골라 주세요."] : [],
+				...r === "unknown" ? ["설립일을 적어야 창업 3년 이내 특례를 봅니다."] : [],
+				"대표자는 기업경영 업무를 수행하므로 원칙적으로 연구전담요원이 될 수 없습니다."
+			],
+			threeYearNote: Ft
+		};
+	}
+	return n ? i.rank >= 2 ? {
+		applicable: !0,
+		verdict: "인정 어려움",
+		basis: "창업 3년 이내 소기업이지만, 현재 입력 기준 대표자의 학력·자격·경력 요건이 확인되지 않습니다.",
+		cautions: [i.note],
+		threeYearNote: Ft
+	} : (a.push("대표자가 실제로 연구개발 업무를 수행하는지(전담성)에 대한 소명이 필요합니다."), a.push("★ 대표자 예외의 세부 요건은 편람으로 다시 확인하세요."), t.insured || a.push("대표자의 4대보험 가입 확인이 필요합니다."), t.dutyDescription.trim() || a.push("대표자가 담당할 연구업무 내용을 구체적으로 정리해 두세요."), i.rank === 1 ? {
+		applicable: !0,
+		verdict: "추가 확인 필요",
+		basis: "창업 3년 이내 소기업 대표자로 예외 가능성은 있으나, 자격 요건(학력·경력 등)에 추가 확인이 필요합니다.",
+		cautions: [i.note, ...a],
+		threeYearNote: Ft
+	} : {
+		applicable: !0,
+		verdict: "가능성 있음",
+		basis: "창업 3년 이내 소기업의 대표자로서 자격 요건을 충족하는 것으로 보입니다. 연구업무 수행을 전제로 연구전담요원 포함 가능성이 있습니다 (현재 입력 기준).",
+		cautions: a,
+		threeYearNote: Ft
+	}) : {
+		applicable: !0,
+		verdict: "인정 어려움",
+		basis: `현재 입력 기준 ${e.companySize === "소기업" ? "창업일로부터 3년이 경과한 소기업" : `${e.companySize}${r === "within" ? " (창업 3년 이내라도 소기업이 아님)" : ""}`}으로, 대표자의 연구전담요원 겸직 예외(창업 3년 이내 소기업)에 해당하지 않습니다.`,
+		cautions: ["대표자는 기업경영 업무를 수행하므로 원칙적으로 연구전담요원이 될 수 없습니다.", "벤처기업 여부와 관계없이, 예외는 '창업 3년 이내 소기업'에만 적용됩니다."],
+		threeYearNote: Ft
+	};
+}
+function Lt(e) {
+	let t = [], n = "신고대상으로 보임", r = (e) => {
+		let t = [
+			"신고대상으로 보임",
+			"추가 확인 필요",
+			"신고대상 부적합 가능성"
+		];
+		t.indexOf(e) > t.indexOf(n) && (n = e);
+	};
+	return e.isExcludedIndustry && (r("신고대상 부적합 가능성"), t.push("제외 업종에 해당 — 신고대상이 아닐 가능성이 높습니다. 업종 분류 재확인이 필요합니다.")), e.isForProfit || (r("추가 확인 필요"), t.push("영리기업 여부 확인 필요 — 신고대상은 영리활동을 하는 기업이 원칙입니다.")), e.rndOnlyCompany ? (r("신고대상 부적합 가능성"), t.push("연구개발활동만 수행하는 회사 — 생산·판매·관리 등 기업경영 조직이 없으면 신고대상이 되지 않습니다.")) : e.hasBusinessOps || (r("추가 확인 필요"), t.push("기업경영 활동 인력(생산·판매·관리) 확인 필요 — 연구원 외 대표이사만 있는 회사는 인정이 어렵습니다. 외주 생산 기업도 상시종업원 1인 이상이 필요합니다.")), e.isSubUnit || (r("추가 확인 필요"), t.push("연구소/전담부서는 기업 조직도상 하부조직이어야 합니다 — 조직 구조 확인 필요.")), t.length === 0 && t.push("현재 입력 기준 신고대상 요건에 특이사항이 없습니다."), {
+		verdict: n,
+		notes: t
+	};
+}
+function Rt(e) {
+	let t = [], n = e.negativeActivities, r = n.includes("수익 목적의 위탁연구 중심"), i;
+	return e.activityNature === "해당 없음" ? (i = "부적합 가능성", t.push("새로운 개발·기술적 개선에 해당하는 활동이 확인되지 않습니다.")) : r ? (i = "부적합 가능성", t.push("수익창출 목적의 위탁연구가 주된 활동이면 연구개발활동으로 인정받기 어렵습니다. (공동연구·국책과제 수행을 위한 일부 위탁은 인정 가능)")) : e.activityNature === "애매함" ? (i = "보완 필요", t.push("연구개발 과제의 신규성·목표를 구체화하면 인정 가능성을 높일 수 있습니다.")) : n.length >= 3 ? (i = "부적합 가능성", t.push(`제외활동 성격(${n.slice(0, 3).join(", ")} 등)이 다수 확인됩니다 — 과제 재설계 검토가 필요합니다.`)) : n.length >= 1 ? (i = "보완 필요", t.push(`일부 활동(${n.join(", ")})은 연구개발 범위에서 제외됩니다 — 신고용 과제에서는 분리·보완이 필요합니다.`)) : (i = "연구개발활동 적합", t.push(e.activityNature === "새로운 제품·공정·서비스 개발" ? "사업화 이전 단계의 새로운 개발 활동으로 인정 가능성이 있습니다 (현재 입력 기준)." : "기존 제품·서비스의 기술적 개선 활동으로 인정 가능성이 있습니다 (현재 입력 기준).")), !e.preCommercial && i === "연구개발활동 적합" && (i = "보완 필요", t.push("사업화 이전 단계인지 확인 필요 — 이미 양산·판매 중인 기술의 단순 운영은 제외됩니다.")), {
+		verdict: i,
+		notes: t
+	};
+}
+function zt(e) {
+	let t = [];
+	if (!e.hasSpace) return {
+		verdict: "진행 어려움",
+		notes: ["연구공간이 아직 없습니다 — 공간 확보 후 진행해야 합니다.", "독립공간(고정벽체+별도 출입문)이 원칙이며, 중소·벤처기업 등은 50㎡ 이하 칸막이 구분 예외가 있습니다."]
+	};
+	let n = e.sizeConfirmed !== !1 && (e.companySize === "소기업" || e.companySize === "중기업") || e.isVenture || e.isResearcherFounded || e.isInfoServiceOrSW && e.desiredType === "연구개발전담부서", r = "물적요건 충족", i = (e) => {
+		let t = [
+			"물적요건 충족",
+			"추가 확인 필요",
+			"보완 필요",
+			"진행 어려움"
+		];
+		t.indexOf(e) > t.indexOf(r) && (r = e);
+	};
+	return e.independentSpace && e.fixedWallsAndDoor ? t.push("독립공간(고정벽체+별도 출입문) — 물적요건 원칙에 부합합니다.") : e.independentSpace && e.movableWallPossible ? (i("추가 확인 필요"), t.push("분리·이동 가능한 벽체(2m 이상)로 구분 — 신법상 인정 가능성이 있으나 전용공간 식별·관계법령 적합 여부 확인 필요.")) : e.spaceUnder50 && n ? (i("추가 확인 필요"), t.push("50㎡ 이하 + 파티션 구분(분리구역) — 중소·벤처·연구원창업 기업(또는 정보서비스/SW 전담부서) 예외 적용 가능성이 있습니다. 면적·구분 상태 확인 필요. ★ 50㎡ 예외 요건 확인 필요.")) : (!e.independentSpace || !e.fixedWallsAndDoor) && (i("보완 필요"), t.push("고정벽체와 별도 출입문이 확인되지 않습니다 — 독립공간 구성(또는 50㎡ 이하 예외 해당 여부) 보완이 필요합니다.")), e.adequateArea || (i("보완 필요"), t.push("연구전담요원이 상시 근무하기에 면적이 부족해 보입니다 — 좌석·기자재 배치 기준으로 재검토 필요.")), e.equipmentInSpace || (i("보완 필요"), t.push("연구기자재는 연구공간 안에 위치해야 합니다 — 기자재 배치 정리가 필요합니다.")), {
+		verdict: r,
+		notes: t
+	};
+}
+var Bt = {
+	"기업부설연구소 가능": "현재 입력 기준, 기업부설연구소 설립 요건을 충족하는 것으로 보입니다. 설립 전 증빙자료 확인이 필요합니다.",
+	"연구개발전담부서 우선 추천": "현재 입력 기준, 연구개발전담부서부터 진행하는 것이 현실적입니다. 인력 보강 후 연구소 전환을 검토할 수 있습니다.",
+	"보완 후 가능": "방향은 적합합니다. 보완 항목을 정리한 뒤 진행하는 것을 권장합니다 (보완 후 진행 권장).",
+	"현재 진행 비추천": "현재 입력 기준으로는 인정이 어려워 보입니다. 선결 과제를 해결한 뒤 재검토를 권장합니다.",
+	"추가 확인 필요": "현재 입력만으로는 판단이 어렵습니다. 표시된 확인 항목을 점검한 뒤 다시 판정해 주세요."
+};
+function Vt(e) {
+	let t = e.candidates.map((t) => Pt(t, e)), n = t.filter((e) => e.verdict === "인정 가능").length, r = t.filter((e) => e.verdict === "추가 확인 필요").length, i = It(e), a = Lt(e), o = Rt(e), s = zt(e), c = At(e), l = a.verdict === "신고대상 부적합 가능성" || o.verdict === "부적합 가능성", u = s.verdict === "보완 필요" || s.verdict === "진행 어려움" || o.verdict === "보완 필요", d = e.sizeConfirmed === !1, f = a.verdict === "추가 확인 필요" || s.verdict === "추가 확인 필요" || d, p = n >= c, m = n >= 1, h = e.desiredType === "연구개발전담부서", g, _;
+	l || n === 0 && r === 0 ? (g = "현재 진행 비추천", _ = "추가 검토") : n === 0 ? (g = "추가 확인 필요", _ = "추가 검토") : h ? u ? (g = "보완 후 가능", _ = "연구개발전담부서") : f ? (g = "추가 확인 필요", _ = "연구개발전담부서") : (g = "연구개발전담부서 우선 추천", _ = "연구개발전담부서") : p ? u ? (g = "보완 후 가능", _ = "기업부설연구소") : f ? (g = "추가 확인 필요", _ = "기업부설연구소") : (g = "기업부설연구소 가능", _ = "기업부설연구소") : m ? u ? (g = "보완 후 가능", _ = "전담부서 선설립 후 연구소 전환") : f ? (g = "추가 확인 필요", _ = "전담부서 선설립 후 연구소 전환") : (g = "연구개발전담부서 우선 추천", _ = "전담부서 선설립 후 연구소 전환") : (g = "추가 확인 필요", _ = "추가 검토");
+	let v = _ === "기업부설연구소" ? c : _ === "추가 검토" ? h ? 1 : c : 1, y = Math.max(0, v - n), b = [];
+	d && b.push("★ 기업 규모를 골라 주세요 — 규모마다 연구소 인원 기준이 다릅니다 (소기업 3명·창업 3년 이내 2명 / 중기업 5명 / 중견기업 7명 / 대기업 10명)."), !d && e.companySize === "소기업" && Dt(e) === "unknown" && b.push("설립일을 적어야 창업 3년 이내 특례(연구원 2명 · 대표자 예외)를 봅니다 — 지금은 특례 없이 봤습니다."), !d && e.companySize === "중기업" && e.becameMediumWithinYear && b.push("★ 소기업→중기업 전환 1년 이내 3명 기준은 확인 필요 — 아니면 5명입니다."), a.verdict !== "신고대상으로 보임" && b.push(...a.notes.filter((e) => !e.includes("특이사항이 없습니다"))), o.verdict !== "연구개발활동 적합" && b.push(...o.notes), s.verdict !== "물적요건 충족" && b.push(...s.notes.filter((e) => !e.includes("부합합니다"))), y > 0 && b.push(`자격을 갖춘 연구전담요원 ${y}명 추가 확보가 필요합니다.`), r > 0 && b.push(`'추가 확인 필요' 후보 ${r}명의 자격(경력·전담성·4대보험 등) 증빙을 확인하세요.`), e.candidates.some((e) => !e.fullTime) && b.push("비상근 후보의 상근 전환이 필요합니다."), i.applicable && i.verdict !== "인정 어려움" && i.verdict !== "해당 없음" && b.push("대표자의 연구업무 전담성 소명 자료(업무분장 등)를 준비하세요.");
+	let x = [];
+	switch (g) {
+		case "기업부설연구소 가능":
+			x.push("현재 입력 기준 기업부설연구소 설립 추진이 가능해 보입니다."), x.push("연구원 자격 증빙(학위·경력·4대보험), 독립 연구공간 자료(도면·사진·현판), 연구개발활동 개요서를 준비하세요.");
+			break;
+		case "연구개발전담부서 우선 추천":
+			h ? x.push("연구개발전담부서(전담요원 1명 이상) 설립 진행이 가능해 보입니다.") : (x.push(`기업부설연구소 인원 기준(${c}명) 대비 인정 가능 인원이 ${n}명입니다 — 전담부서부터 진행하는 것이 현실적입니다.`), x.push("연구개발전담부서로 먼저 설립한 뒤, 인력을 확충해 기업부설연구소로 전환하는 경로를 권장합니다."));
+			break;
+		case "보완 후 가능":
+			x.push("방향은 적합합니다. 위 보완 항목을 해결한 뒤 진행을 권장합니다."), _ === "전담부서 선설립 후 연구소 전환" && x.push("보완과 함께 전담부서 선설립 → 연구소 전환 경로를 검토하세요.");
+			break;
+		case "현재 진행 비추천":
+			x.push("현재 입력 기준으로는 설립 진행을 권장하지 않습니다."), x.push(l ? "신고대상 요건 또는 연구개발활동 적합성의 선결 과제를 먼저 해결한 뒤 재검토하세요." : "자격을 갖춘 연구전담요원 확보가 우선입니다.");
+			break;
+		case "추가 확인 필요":
+			x.push("표시된 확인 항목(후보 자격·물적요건 등)을 점검한 뒤 다시 판정해 주세요."), x.push("설립 전 증빙자료(학위·경력증명·도면 등) 확인이 필요합니다.");
+			break;
+	}
+	return {
+		verdict: g,
+		recommendedType: _,
+		requiredResearchers: v,
+		requiredForLab: c,
+		eligibleCount: n,
+		reviewCount: r,
+		shortage: y,
+		ceo: i,
+		candidates: t,
+		eligibility: a,
+		activity: o,
+		facility: s,
+		improvements: b,
+		strategy: x,
+		summary: Bt[g]
+	};
+}
+//#endregion
+//#region src/tools/labcare/lib/deadlines.ts
+var Ht = /^(\d{4})-(\d{2})-(\d{2})$/;
+function Ut(e) {
+	let t = Ht.exec(e ?? "");
+	if (!t) return null;
+	let n = Number(t[1]), r = Number(t[2]) - 1, i = Number(t[3]), a = new Date(n, r, i);
+	return a.getFullYear() !== n || a.getMonth() !== r || a.getDate() !== i ? null : a;
+}
+function Wt(e, t) {
+	let n = new Date(e.getFullYear(), e.getMonth() + t, 1), r = new Date(n.getFullYear(), n.getMonth() + 1, 0).getDate();
+	return new Date(n.getFullYear(), n.getMonth(), Math.min(e.getDate(), r));
+}
+//#endregion
+//#region src/tools/labcare/lib/startup.ts
+function Gt(e, t, n = 3) {
+	let r = Ut(e);
+	if (!r) return null;
+	let i = new Date(t.getFullYear(), t.getMonth(), t.getDate());
+	if (r.getTime() > i.getTime()) return null;
+	let a = Wt(r, n * 12);
+	return i.getTime() <= a.getTime();
+}
+function Kt(e, t) {
+	let n = mt(e, t);
+	if (n === null) return "";
+	let r = Math.floor(n / 12), i = n % 12;
+	return r === 0 ? `${i}개월` : i === 0 ? `${r}년` : `${r}년 ${i}개월`;
+}
+//#endregion
+//#region src/tools/labcare/lib/assessForm.ts
+var qt = 0;
+function Jt() {
+	return qt += 1, {
+		id: `cand-${Date.now()}-${qt}`,
+		name: "",
+		isCeo: !1,
+		isRegisteredExec: !1,
+		fullTime: !0,
+		insured: !0,
+		researchDedicated: !0,
+		hasOtherDuties: !1,
+		daytimeGradSchool: !1,
+		education: "학사",
+		major: "공학계열",
+		cert: "없음",
+		researchYears: 0,
+		dutyDescription: ""
+	};
+}
+function Yt() {
+	return {
+		desiredType: "아직 모름",
+		companyName: "",
+		industry: "",
+		customIndustry: !1,
+		industryField: "과학기술 분야",
+		isExcludedIndustry: !1,
+		companySize: "소기업",
+		sizeConfirmed: !1,
+		isVenture: !1,
+		isResearcherFounded: !1,
+		establishedAt: "",
+		becameMediumWithinYear: !1,
+		employeeCount: "",
+		isOverseasLab: !1,
+		isForProfit: !0,
+		hasBusinessOps: !0,
+		rndOnlyCompany: !1,
+		isSubUnit: !0,
+		projectName: "",
+		preCommercial: !0,
+		activityNature: "새로운 제품·공정·서비스 개발",
+		negativeActivities: [],
+		hasSpace: !0,
+		independentSpace: !0,
+		fixedWallsAndDoor: !0,
+		movableWallPossible: !1,
+		spaceUnder50: !1,
+		adequateArea: !0,
+		equipmentInSpace: !0,
+		isInfoServiceOrSW: !1,
+		pick: 1,
+		candidates: [Jt()]
+	};
+}
+var Xt = "axmvp.tools.labcare.assessForm", Zt = (e) => e ? `${Xt}.${e}` : Tt(Xt), Qt = "_savedAt";
+function $t(e) {
+	try {
+		if (typeof localStorage > "u") return {};
+		let t = localStorage.getItem(Zt(e)), n = t ? JSON.parse(t) : null;
+		return n && typeof n == "object" ? n : {};
+	} catch {
+		return {};
+	}
+}
+function en(e) {
+	let t = Yt();
+	if (!e) return t;
+	let n = t;
+	for (let t of Object.keys(n)) {
+		let r = e[t], i = n[t];
+		r != null && (Array.isArray(i) ? Array.isArray(r) && (n[t] = r) : typeof r == typeof i && (n[t] = r));
+	}
+	return n;
+}
+function tn(e, t) {
+	let n = {}, r = [];
+	return t.companyName && !e.companyName.trim() && (n.companyName = t.companyName, r.push("회사명")), t.industryText && !e.industry.trim() && (n.industry = t.industryText, n.customIndustry = !0, n.isExcludedIndustry = Et(t.industryText), r.push("업종")), t.establishedAt && !e.establishedAt && (n.establishedAt = t.establishedAt, r.push("설립일")), t.employeeCount !== null && e.employeeCount === "" && (n.employeeCount = String(t.employeeCount)), t.smeSize && !e.sizeConfirmed && (n.companySize = t.smeSize, n.sizeConfirmed = !0, r.push(`중소기업 확인서의 기업 규모(${t.smeSize})`)), t.ventureValidNow && !e.isVenture && (n.isVenture = !0, r.push("벤처기업 확인")), {
+		patch: n,
+		filled: r
+	};
+}
+function nn(e, t) {
+	let n = mt(e.establishedAt, t);
+	return {
+		desiredType: e.desiredType,
+		companyName: e.companyName,
+		industry: e.industry,
+		industryField: e.industryField,
+		isExcludedIndustry: e.isExcludedIndustry,
+		companySize: e.companySize,
+		sizeConfirmed: e.sizeConfirmed,
+		isVenture: e.isVenture,
+		isResearcherFounded: e.isResearcherFounded,
+		businessMonths: n ?? 999,
+		withinStartup3y: Gt(e.establishedAt, t),
+		becameMediumWithinYear: e.companySize === "중기업" && e.becameMediumWithinYear,
+		employeeCount: Number(e.employeeCount) || 0,
+		isOverseasLab: e.isOverseasLab,
+		isForProfit: e.isForProfit,
+		hasBusinessOps: e.hasBusinessOps,
+		rndOnlyCompany: e.rndOnlyCompany,
+		isSubUnit: e.isSubUnit,
+		projectName: e.projectName,
+		preCommercial: e.preCommercial,
+		activityNature: e.activityNature,
+		negativeActivities: e.negativeActivities,
+		hasSpace: e.hasSpace,
+		independentSpace: e.independentSpace,
+		fixedWallsAndDoor: e.fixedWallsAndDoor,
+		movableWallPossible: e.movableWallPossible,
+		spaceUnder50: e.spaceUnder50,
+		adequateArea: e.adequateArea,
+		equipmentInSpace: e.equipmentInSpace,
+		isInfoServiceOrSW: e.isInfoServiceOrSW,
+		candidates: e.candidates
+	};
+}
+function rn(e) {
+	return e.candidates.every((e) => !e.name.trim() && !e.dutyDescription.trim() && !e.researchYears && !e.isCeo && e.education === "학사" && e.cert === "없음");
+}
+var an = {
+	"기업부설연구소 가능": "good",
+	"연구개발전담부서 우선 추천": "good",
+	"보완 후 가능": "maybe",
+	"현재 진행 비추천": "no",
+	"추가 확인 필요": "need"
+};
+function on(e, t, n) {
+	let r = nn(e, n), i = r.withinStartup3y, a = Kt(e.establishedAt, n), o = [];
+	!e.sizeConfirmed && !e.isVenture && !e.isResearcherFounded && !e.isOverseasLab && o.push("기업 규모(소기업 · 중기업)");
+	let s = rn(e);
+	s && o.push("연구전담요원 후보(학위 · 전공 · 경력)"), e.establishedAt || o.push("설립일");
+	let c = At(r), l = At({
+		...r,
+		companySize: "소기업",
+		sizeConfirmed: !0
+	}), u = o[0] !== "기업 규모(소기업 · 중기업)", d = [i === !0 ? `창업 3년 이내${a ? `(${a})` : ""}` : i === !1 && a ? `업력 ${a}` : "", u ? `기업부설연구소는 연구전담요원 ${c}명 · 연구개발전담부서는 1명이 필요해요` : `소기업이면 기업부설연구소는 연구전담요원 ${l}명 · 연구개발전담부서는 1명부터(중기업 5명)`].filter(Boolean).join(" — ");
+	if (s) return {
+		tone: "need",
+		verdict: t.verdict,
+		headline: `연구소 설립 — ${o.slice(0, 2).join(" · ")}만 넣으면 바로 판정돼요`,
+		detail: d,
+		needs: o
+	};
+	let f = `인정 가능 ${t.eligibleCount}명 · 추가 확인 ${t.reviewCount}명 · 필요 ${t.requiredResearchers}명`, p = t.improvements[0] ?? "";
+	return {
+		tone: an[t.verdict],
+		verdict: t.verdict,
+		headline: `${t.verdict} — ${t.recommendedType} · ${f}`,
+		detail: [p, d].filter(Boolean).join(" · "),
+		needs: o
+	};
+}
+function sn(e) {
+	return !!e && typeof e == "object" && !Array.isArray(e);
+}
+function cn(e) {
+	let t = e.candidates;
+	if (t !== void 0 && !(Array.isArray(t) && t.length > 0 && t.every((e) => sn(e) && typeof e.id == "string"))) return !1;
+	let n = e.negativeActivities;
+	return !(n !== void 0 && !(Array.isArray(n) && n.every((e) => typeof e == "string")));
+}
+function ln(e) {
+	let t = null;
+	for (let n of e?.toolResults ?? []) {
+		if (n.toolKey !== "labcare") continue;
+		let e = n.data;
+		e?.kind !== "assess" || !sn(e.form) || !cn(e.form) || (!t || Date.parse(n.createdAt) > Date.parse(t.at)) && (t = {
+			form: e.form,
+			at: n.createdAt
+		});
+	}
+	return t;
+}
+function un(e, t) {
+	let n = e[Qt], r = typeof n == "string" ? n : "", i = Object.keys(e).some((e) => e !== Qt);
+	return t ? i && r && Date.parse(r) >= Date.parse(t.at) ? {
+		saved: e,
+		from: "local",
+		at: r
+	} : {
+		saved: t.form,
+		from: "record",
+		at: t.at
+	} : {
+		saved: e,
+		from: i ? "local" : "none",
+		at: r
+	};
+}
+function dn(e) {
+	return un($t(e.id), ln(e));
+}
+function fn(e, t, n = dn(e).saved) {
+	let r = en(n), i = {
+		...r,
+		...tn(r, Ct(e, t)).patch
+	}, a = Vt(nn(i, t));
+	return {
+		form: i,
+		result: a,
+		line: on(i, a, t)
+	};
+}
+//#endregion
+//#region src/services/withholdingReport.ts
+function pn(e) {
+	let t = [...String(e || "").matchAll(/(20\d{2}-\d{2})\s*(\d{1,4})명/g)].map((e) => ({
+		ym: e[1],
+		n: Number(e[2])
+	})).sort((e, t) => e.ym.localeCompare(t.ym)), n = t[t.length - 1];
+	if (!n) return null;
+	let r = `${Number(n.ym.slice(0, 4)) - 1}${n.ym.slice(4)}`, i = t.find((e) => e.ym === r);
+	return i ? {
+		now: n,
+		before: i
+	} : null;
+}
+//#endregion
+//#region src/services/toolResultGroups.ts
+function mn(e, t) {
+	return e.toolResults.find((e) => e.toolKey === t) ?? null;
+}
+function hn(e) {
+	return e.toolResults.find((e) => e.toolKey === "employment" && e.data?.tab === "roster") ?? null;
+}
+//#endregion
+//#region src/certification/rules/officialRules.ts
+var gn = "2026-10-07", _n = "이노비즈넷 혜택 안내(innobiz.net, 2026-02 갱신) — 2026-10-07 확인 · 기관 규정 원문 대조 전", vn = "중소벤처24 메인비즈 혜택 안내(smes.go.kr/mainbiz) — 2026-10-07 확인 · 기관 규정 원문 대조 전", yn = {
+	key: "innobiz",
+	label: "이노비즈",
+	summary: "기술혁신형 중소기업 — 기술 경쟁력과 혁신 시스템을 갖춘 중소기업 확인",
+	law: "중소기업 기술혁신 촉진법 제15조",
+	sources: [
+		{
+			name: "기술혁신형 중소기업(Inno-Biz) 제도 운영규정",
+			version: "중소벤처기업부고시 제2026-44호",
+			effective: "2026-06-22",
+			url: "https://www.law.go.kr/LSW/admRulLsInfoR.do?admRulSeq=2100000280952"
+		},
+		{
+			name: "이노비즈넷 인증 안내",
+			version: "공식 누리집",
+			effective: "2026-02-01",
+			url: "https://www.innobiz.net/authen/authen2_1.asp"
+		},
+		{
+			name: "운영규정 별표1 바이오산업 및 환경산업 해당 산업분류표(산업분류 + 기술분류)",
+			version: "고시 제2026-44호 별표1",
+			effective: "2026-06-22",
+			url: "https://www.law.go.kr/LSW/flDownload.do?flSeq=166082013"
+		}
+	],
+	checkedAt: gn,
+	unverified: ["기술보증기금 개별기술수준 평가표의 항목별 배점(이노비즈넷 한글 파일 — 4영역 · 약 34항목 · 14등급까지만 확인)", "혜택 숫자(보증료 · 조달 가점 · 세무조사 유예 기간)는 이노비즈넷 안내 기준 — 기보 · 조달청 · 국세청 규정 원문 대조 전"],
+	validYears: 3,
+	renewalNote: "확인서 발급일부터 3년(제12조④). 만료 90일 전부터 만료 후 30일까지 연장 신청(제15조①) — 만료 전에 확정되려면 만료 35일 전까지 신청. 연장은 기술 · 경영진단 60점 이상(별표4). 만료 후 30일이 지나면 신규로. 연장되면 번호 앞에 R.",
+	prepareDaysBefore: 90,
+	renewal: {
+		noticeDays: 120,
+		todoDays: 90,
+		graceDaysAfter: 30,
+		why: "운영규정 제15조① — 만료 90일 전부터 만료 후 30일까지 연장 신청(만료 전 확정은 35일 전까지 신청)"
+	},
+	officialScores: [
+		{
+			label: "온라인 자가진단",
+			value: "1,000점 중 650점 이상이어야 현장평가 신청"
+		},
+		{
+			label: "현장평가(기술보증기금)",
+			value: "기술혁신시스템 700점 이상 그리고 기술평가등급 B등급 이상"
+		},
+		{
+			label: "확인서 등급",
+			value: "700~799점 A · 800~899점 AA · 900점 이상 AAA"
+		},
+		{
+			label: "기술혁신시스템 평가표(별표3, 제조업)",
+			value: "기술혁신능력 300 · 기술사업화능력 300 · 기술혁신경영능력 200 · 기술혁신성과 200(업종마다 배점 다름)"
+		},
+		{
+			label: "연장(별표4 기술 · 경영진단)",
+			value: "100점 중 60점 이상"
+		},
+		{
+			label: "신청 제외(제3조②)",
+			value: "체납정보 등록 · 어음 거래정지 · 파산 · 회생(정상 이행 중 예외) · 별표2 제외 업종 · 최근 3년 안: 체불사업주 명단 공개 · 산업재해 발생건수 등 공표 · 공정거래 법령 위반 시정명령 · 보조금법 위반 참여제한(2026-06-22 신설)"
+		}
+	],
+	procedure: [
+		"이노비즈넷 가입 · 재무 입력",
+		"온라인 자가진단(650점 이상)",
+		"기술사업계획서 작성",
+		"수수료 납부(신규 77만원)",
+		"기술보증기금 현장평가",
+		"지방중소벤처기업청 확인서 발급"
+	],
+	fee: "신규 77만원 · 연장 44만원(부가세 포함 · 운영규정 제18조 70만 · 40만원 + 부가세). 벤처(연구개발기업 유형) 확인 6개월 안이면 신규 55만 · 연장 33만원",
+	benefits: [
+		{
+			id: "kibo",
+			title: "기술보증 우대",
+			detail: "기술보증기금 보증에서 우대받을 수 있음(한도 · 보증료 — 기보 심사로 정해짐)",
+			tags: ["guarantee", "funding"],
+			conditional: !0,
+			figure: "한도 30억→50억(최대 70억) · 보증료 0.2%p 감면",
+			source: _n,
+			target: "기보 보증을 쓰는 업체 · 심사 결과에 따라"
+		},
+		{
+			id: "procurement",
+			title: "조달 · 공공 입찰 가점",
+			detail: "조달청 적격심사 신인도 가점을 받을 수 있음 — 공고별 확인",
+			tags: ["procurement", "trust"],
+			conditional: !0,
+			figure: "물품 2.0~2.5점 · 일반용역 1.5점",
+			source: _n,
+			target: "조달 입찰에 참여하는 업체"
+		},
+		{
+			id: "tax_audit",
+			title: "정기 세무조사 유예",
+			detail: "국세청 정기 세무조사 선정에서 유예될 수 있음",
+			tags: ["tax_audit"],
+			conditional: !0,
+			figure: "수도권 2년 · 지방 3년 · 관세조사 1년",
+			source: _n,
+			target: "국세청 요건에 맞는 업체"
+		},
+		{
+			id: "patent_fast",
+			title: "특허 우선심사",
+			detail: "특허 출원 우선심사를 신청할 수 있음",
+			tags: ["ip"],
+			conditional: !0,
+			source: _n,
+			target: "특허를 출원하는 업체"
+		},
+		{
+			id: "rnd",
+			title: "정부 R&D 우대",
+			detail: "중기부 R&D 과제에서 우대되는 사업이 있음 — 공고별 확인",
+			tags: ["rnd"],
+			conditional: !0,
+			source: _n
+		},
+		{
+			id: "military",
+			title: "병역지정업체 가점",
+			detail: "산업기능요원 · 전문연구요원 지정에 가점이 있음",
+			tags: ["hiring"],
+			conditional: !0,
+			figure: "산업기능요원 4점 · 전문연구요원 5점",
+			source: _n,
+			target: "병역지정업체를 신청하는 업체"
+		},
+		{
+			id: "escrow",
+			title: "기술임치 수수료 감면",
+			detail: "기술임치 수수료를 감면받을 수 있음",
+			tags: ["ip"],
+			conditional: !0,
+			figure: "1/3 감면",
+			source: _n
+		}
+	],
+	evidence: [
+		{
+			id: "fin3",
+			label: "최근 3년 재무제표",
+			why: "이노비즈넷 재무 입력 · 현장평가 재무 지표"
+		},
+		{
+			id: "biz_reg",
+			label: "사업자등록증",
+			why: "기본 확인"
+		},
+		{
+			id: "lab_cert",
+			label: "기업부설연구소 · 전담부서 인정서",
+			why: "기술개발 체제(연구조직) 증빙"
+		},
+		{
+			id: "patent",
+			label: "특허 · 지식재산권 등록증",
+			why: "기술 혁신 성과 증빙"
+		},
+		{
+			id: "rnd_records",
+			label: "연구개발 과제 · 연구노트 기록",
+			why: "기술개발 활동 증빙"
+		},
+		{
+			id: "org_chart",
+			label: "조직도 · 인력 현황",
+			why: "기술 인력 · 조직 체계"
+		},
+		{
+			id: "biz_plan",
+			label: "기술사업계획서",
+			why: "현장평가 제출 자료"
+		},
+		{
+			id: "quality",
+			label: "품질 · 인증 현황(ISO 등)",
+			why: "기술사업화 · 품질 관리 증빙"
+		}
+	]
+}, bn = {
+	key: "mainbiz",
+	label: "메인비즈",
+	summary: "경영혁신형 중소기업 — 경영 혁신 활동으로 경쟁력을 높인 중소기업 확인",
+	law: "중소기업 기술혁신 촉진법 제15조의3",
+	sources: [
+		{
+			name: "경영혁신형 중소기업(Main-Biz) 제도 운영규정",
+			version: "중소벤처기업부고시 제2026-45호",
+			effective: "2026-06-22",
+			url: "https://www.law.go.kr/LSW/admRulLsInfoR.do?admRulSeq=2100000280984"
+		},
+		{
+			name: "중소벤처24 메인비즈 안내",
+			version: "공식 누리집",
+			effective: "2026-06-22",
+			url: "https://www.smes.go.kr/mainbiz"
+		},
+		{
+			name: "중소벤처24 메인비즈 절차 및 방법(현장평가 준비서류)",
+			version: "공식 누리집",
+			effective: "2026-10-07",
+			url: "https://www.smes.go.kr/mainbiz/usr/mainbizInfo/mainbizGuide.do"
+		},
+		{
+			name: "메인비즈 평가지표 개편 안내 · 시행일 2026-06-22",
+			version: "메인비즈넷 공지(2026-05-26 · 2026-06-05)",
+			effective: "2026-06-22",
+			url: "https://www.smes.go.kr/mainbiz/usr/board/comNotice.do"
+		},
+		{
+			name: "경영혁신형 중소기업 평가지표 [별표 1] <개정 2026. 06. 22.> — 업종별 5종(신규 · 연장)",
+			version: "메인비즈넷 자료실 2026-06-26(운영규정 제6조① \"메인비즈넷을 통하여 고시한 별표 1\") · 국가법령정보센터 첨부 별표1은 아직 2022판",
+			effective: "2026-06-22",
+			url: "https://www.smes.go.kr/mainbiz/usr/comDataView.do?seq_no=5043"
+		},
+		{
+			name: "메인비즈 제도안내(제외 업종 · 사업자 구분)",
+			version: "공식 누리집 — 운영규정 제3조① 본문 표와 같음",
+			effective: "2026-06-22",
+			url: "https://www.smes.go.kr/mainbiz/usr/mainbizInfo/descriptMainbiz.do"
+		}
+	],
+	checkedAt: gn,
+	unverified: ["혜택 숫자(보증료 · 조달 가점 · 세무조사 유예 기간)는 중소벤처24 안내 기준 — 기관 규정 원문 대조 전", "제외 업종 'I55~56' 중 음식점업(KSIC 561) · 비알콜 음료점(5622)도 제외인지 — 표 이름은 '숙박업 및 주점업'뿐(메인비즈 고객센터 확인 필요)"],
+	validYears: 3,
+	renewalNote: "확인서 발급일부터 3년(제12조③). 만료 90일 전부터 만료 후 30일까지 연장 신청(제15조①) — 만료 전에 확정되려면 만료 35일 전까지 신청. 연장은 경영혁신 진단 700점 이상(별표2). 연장되면 번호 앞에 R.",
+	prepareDaysBefore: 90,
+	renewal: {
+		noticeDays: 120,
+		todoDays: 90,
+		graceDaysAfter: 30,
+		why: "운영규정 제15조① — 만료 90일 전부터 만료 후 30일까지 연장 신청(만료 전 확정은 35일 전까지 신청)"
+	},
+	officialScores: [
+		{
+			label: "자가진단",
+			value: "600점 이상"
+		},
+		{
+			label: "현장평가(신용보증기금 · 기술보증기금 · 한국생산성본부 중 선택)",
+			value: "1,000점 중 700점 이상"
+		},
+		{
+			label: "다른 길",
+			value: "생산성경영시스템(PMS) 3등급 이상 · 인증 후 1년 이내면 자가진단 없이 신청"
+		},
+		{
+			label: "평가 영역(별표1, 2026-06-22 개편)",
+			value: "경영혁신 인프라 350 · 경영혁신 활동 400 · 경영혁신 성과 250 = 1,000점(가족친화기업 가점 20) — 자가진단 · 현장평가 같은 지표, 기준점수만 다름"
+		},
+		{
+			label: "신청 제외(제3조②)",
+			value: "체납정보 등록 · 어음 거래정지 · 파산 · 회생 · 부채비율 1,000% 이상 · 완전자본잠식 · 최근 3년 안: 체불사업주 명단 공개 · 산업재해 발생건수 등 공표 · 공정거래 법령 위반 시정명령 · 보조금법 위반 참여제한(2026-06-22 신설)"
+		}
+	],
+	officialStructure: {
+		title: "메인비즈 공식 평가지표(2026-06-22 개편 · 신규 선정)",
+		note: "메인비즈넷 고시 별표1 — 업종별 지표 수가 다르고 영역 배점은 같다. 연장(재선정)은 업종마다 31개 지표. MIRAE 사전진단은 이 지표를 그대로 옮긴 것이 아니다.",
+		rows: [
+			{
+				label: "제조업",
+				value: "45개 지표 · 인프라 350(리더십 140 · 혁신전략 130 · 경영자원 50 · 경쟁전략 30) · 활동 400 · 성과 250(비재무 80 · 재무 170)"
+			},
+			{
+				label: "건설업",
+				value: "45개 지표 · 인프라 350(리더십 150 · 혁신전략 120 · 경영자원 50 · 경쟁전략 30) · 활동 400 · 성과 250"
+			},
+			{
+				label: "도소매업",
+				value: "44개 지표 · 인프라 350(130 · 120 · 60 · 40) · 활동 400 · 성과 250"
+			},
+			{
+				label: "지식서비스업",
+				value: "44개 지표 · 인프라 350(130 · 110 · 70 · 40) · 활동 400 · 성과 250"
+			},
+			{
+				label: "일반서비스업",
+				value: "43개 지표 · 인프라 350(130 · 120 · 60 · 40) · 활동 400 · 성과 250"
+			},
+			{
+				label: "새로 들어온 지표",
+				value: "ESG 경영 · 사회공헌 활동 · 안전보건 관리체계(전 업종) · 경쟁전략(시장 경쟁 · 디지털 전환 · 글로벌화) · 공급망 협업"
+			}
+		]
+	},
+	procedure: [
+		"중소벤처24 기업 등록",
+		"자가진단(600점 이상)",
+		"현장평가 신청 · 평가기관 선택",
+		"현장평가(700점 이상)",
+		"지방중소벤처기업청 선정",
+		"중소벤처24에서 확인서 발급"
+	],
+	fee: "신규 55만원 · 연장 44만원(부가세 포함 · 운영규정 제18조 50만 · 40만원 + 부가세)",
+	benefits: [
+		{
+			id: "tax_audit",
+			title: "정기 세무조사 유예",
+			detail: "국세청 정기 세무조사에서 유예될 수 있음",
+			tags: ["tax_audit"],
+			conditional: !0,
+			figure: "수도권 최대 2년 · 지방 최대 3년 · 관세조사 1년",
+			source: vn,
+			target: "처음 받은 확인서 유효기간(3년) 안에서만"
+		},
+		{
+			id: "guarantee",
+			title: "보증료 감면",
+			detail: "신용보증기금 · 기술보증기금 보증료를 감면받을 수 있음",
+			tags: ["guarantee", "funding"],
+			conditional: !0,
+			figure: "신보 0.1%p(협회 정회원 0.2%p) · 기보 0.1%p",
+			source: vn,
+			target: "보증을 쓰는 업체"
+		},
+		{
+			id: "procurement",
+			title: "조달 적격심사 가점",
+			detail: "조달청 적격심사 신인도 가점을 받을 수 있음 — 공고별 확인",
+			tags: ["procurement", "trust"],
+			conditional: !0,
+			figure: "물품 2점(제조기업 자기 제품 2.5점) · 일반용역 1.5점",
+			source: vn,
+			target: "조달 입찰에 참여하는 업체"
+		},
+		{
+			id: "rnd",
+			title: "중기부 R&D · 수출 사업 가점",
+			detail: "중기부 R&D · 수출 지원사업에서 가점이 있는 사업이 있음 — 공고별 확인",
+			tags: ["rnd"],
+			conditional: !0,
+			figure: "가점 1점(사업별)",
+			source: vn
+		},
+		{
+			id: "military",
+			title: "병역지정업체 가점",
+			detail: "산업기능요원 지정에 가점이 있음",
+			tags: ["hiring"],
+			conditional: !0,
+			figure: "산업기능요원 4점",
+			source: vn,
+			target: "병역지정업체를 신청하는 업체"
+		}
+	],
+	evidence: [
+		{
+			id: "fin3",
+			label: "최근 3년 재무제표",
+			why: "부채비율 · 자본잠식 확인 · 경영 성과"
+		},
+		{
+			id: "biz_reg",
+			label: "사업자등록증",
+			why: "기본 확인"
+		},
+		{
+			id: "vision",
+			label: "경영 목표 · 사업계획(연간)",
+			why: "전략 기획 증빙"
+		},
+		{
+			id: "kpi",
+			label: "성과 관리 기록(목표 · 실적 회의록)",
+			why: "성과 관리 증빙"
+		},
+		{
+			id: "hr_rules",
+			label: "취업규칙 · 인사 · 교육 기록",
+			why: "조직 · 인적자원 증빙"
+		},
+		{
+			id: "org_chart",
+			label: "조직도 · 인력 현황",
+			why: "조직 체계"
+		},
+		{
+			id: "esg",
+			label: "사회공헌 · 윤리 · 안전 활동 기록",
+			why: "사회적 신뢰(ESG) 증빙"
+		},
+		{
+			id: "customer",
+			label: "고객 만족 · 품질 개선 기록",
+			why: "경영 혁신 활동 증빙"
+		}
+	]
+}, xn = {
+	key: "venture",
+	label: "벤처기업",
+	summary: "벤처기업확인 — 투자 · 연구개발 · 혁신성장 유형 중 하나로 확인",
+	law: "벤처기업육성에 관한 특별법 제2조의2",
+	sources: [
+		{
+			name: "벤처기업육성에 관한 특별법 · 시행령",
+			version: "법률 제21447호 · 대통령령 제36480호",
+			effective: "2026-07-01",
+			url: "https://www.law.go.kr"
+		},
+		{
+			name: "벤처기업확인요령",
+			version: "중소벤처기업부고시 제2026-68호",
+			effective: "2026-08-20",
+			url: "https://www.law.go.kr/LSW/admRulLsInfoR.do?admRulSeq=2100000284090"
+		},
+		{
+			name: "벤처기업확인제도 가이드북(별표1 업종 코드)",
+			version: "2023 · 벤처확인종합관리시스템",
+			effective: "2023-01-01",
+			url: "https://www.smes.go.kr/venturein"
+		},
+		{
+			name: "벤처확인종합관리시스템 공지 — 벤처기업확인서 유효기간 산정기준 변경 안내",
+			version: "공지 2026-09-28",
+			effective: "2026-09-28",
+			url: "https://www.smes.go.kr/venturein/board/viewNotiBoard?menuId=4060000&bbsSvcDvsnCd=&bbsSn=6087"
+		}
+	],
+	checkedAt: gn,
+	unverified: [
+		"벤처기업확인서 발급번호 형식(고시에 형식 없음 — 서식은 \"제 호\" 뿐)",
+		"별표1 '인터넷산업' 줄의 업종 코드(가이드북에도 코드 없음 — 기타 산업과 같은 5%)",
+		"2026-09-28 ~ 2027-02-20 사이 확인기관이 어느 기준으로 확인일을 정하는지(공식 자료로 정해지지 않음) — 두 기준 모두에 맞으려면 만료 140일 전 신청"
+	],
+	conflicts: ["재확인 기준 — 고시 부칙은 새 제19조를 2027-02-21부터 시행하지만, 벤처확인종합관리시스템 공지(2026-09-28)는 \"만료 6개월 전부터 신청 · 만료 전에 승인을 끝내야 함\" 을 이미 시스템에 적용했다고 안내(FAQ 는 아직 예전 기준). 안전하게 만료 140일 전에 신청"],
+	validYears: 3,
+	renewalNote: "확인일부터 3년(시행령 제18조의4). 지금(2027-02-20까지) 고시 기준: 만료 2개월 전 ~ 만료 후 1개월 안에 재확인을 신청하면 만료 다음 날부터 이어짐(확인요령 제19조, 고시 제2025-28호). 2027-02-21부터: 만료 6개월 안에 신청해 만료 전에 확인을 받아야 이어지고, 만료 140일 전까지 요청(고시 제2026-68호 제19조 — 부칙 \"고시 후 6개월이 경과한 날\", 민법 기간 계산으로 2027-02-21). 처리기간 연구개발 · 혁신성장유형 45일.",
+	prepareDaysBefore: 150,
+	renewal: {
+		noticeDays: 120,
+		todoDays: 60,
+		graceDaysAfter: 30,
+		why: "확인요령 제19조(고시 제2025-28호) — 만료 2개월 전 ~ 만료 후 1개월 안에 재확인 신청하면 만료 다음 날부터 이어짐"
+	},
+	renewalRules: [{
+		until: "2027-02-20",
+		noticeDays: 120,
+		todoDays: 60,
+		graceDaysAfter: 30,
+		why: "확인요령 제19조(고시 제2025-28호) — 만료 2개월 전 ~ 만료 후 1개월 안에 재확인 신청하면 만료 다음 날부터 이어짐"
+	}, {
+		from: "2027-02-21",
+		noticeDays: 180,
+		todoDays: 150,
+		graceDaysAfter: 0,
+		why: "확인요령 제19조(고시 제2026-68호, 2027-02-21 시행) — 만료 140일 전까지 요청 · 만료 전에 확인을 받아야 이어짐(6개월 전 안내)"
+	}],
+	procedure: [
+		"유형 고르기(투자 · 연구개발 · 혁신성장 · 예비벤처)",
+		"벤처확인종합관리시스템 신청",
+		"확인기관 평가",
+		"벤처기업확인위원회 심의",
+		"확인서 발급"
+	],
+	benefits: [
+		{
+			id: "tax_credit",
+			title: "세제 혜택 검토",
+			detail: "창업벤처 세액감면 등 — 요건 · 시기 확인 필요",
+			tags: ["tax_credit"],
+			conditional: !0
+		},
+		{
+			id: "funding",
+			title: "정책자금 · 보증 연계",
+			detail: "정책자금 · 보증 심사에서 우대될 수 있음",
+			tags: ["funding", "guarantee"],
+			conditional: !0
+		},
+		{
+			id: "trust",
+			title: "대외 신뢰",
+			detail: "투자 유치 · 거래처 신뢰",
+			tags: ["trust"],
+			conditional: !1
+		},
+		{
+			id: "hiring",
+			title: "병역지정업체 · 인력",
+			detail: "산업기능요원 등 가점",
+			tags: ["hiring"],
+			conditional: !0
+		}
+	],
+	evidence: [
+		{
+			id: "biz_reg",
+			label: "사업자등록증",
+			why: "기본 확인"
+		},
+		{
+			id: "fin3",
+			label: "최근 재무제표",
+			why: "매출 대비 연구개발비 · 성장성"
+		},
+		{
+			id: "lab_cert",
+			label: "기업부설연구소 · 전담부서 인정서",
+			why: "연구개발유형 필수"
+		},
+		{
+			id: "patent",
+			label: "특허 · 지식재산권",
+			why: "혁신성 증빙"
+		},
+		{
+			id: "biz_plan",
+			label: "사업계획서",
+			why: "혁신성장유형 평가"
+		}
+	]
+}, Sn = {
+	key: "lab",
+	label: "기업부설연구소",
+	summary: "기업부설연구소 · 연구개발전담부서 인정",
+	law: "기업부설연구소등의 연구개발 지원에 관한 법률(2026-02-01 시행)",
+	sources: [{
+		name: "기업부설연구소등의 연구개발 지원에 관한 법률 · 시행령",
+		version: "법률 제21309호 · 대통령령 제36055호",
+		effective: "2026-02-01",
+		url: "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=282553"
+	}, {
+		name: "같은 법 시행규칙(연구공간 · 연구전담요원 자격)",
+		version: "과학기술정보통신부령 제163호",
+		effective: "2026-02-01",
+		url: "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=283223"
+	}],
+	checkedAt: gn,
+	unverified: [],
+	validYears: null,
+	renewalNote: "유효기간은 없음. 연구전담요원 수 · 독립 공간을 계속 지키고, 회사(이름 · 소재지 · 대표자 · 업종) · 연구소(연구소장 · 연구개발인력 · 연구공간)가 바뀌면 30일 안에 변경 신고(시행령 제7조④ · 시행규칙 제5조①) — 1년 넘게 안 하면 인정이 취소될 수 있음(법 제8조①).",
+	prepareDaysBefore: 0,
+	procedure: [
+		"연구전담요원 · 공간 갖추기",
+		"KOITA 신청",
+		"서류 · 현장 확인",
+		"인정서 발급",
+		"변경 신고 · 요건 유지"
+	],
+	benefits: [
+		{
+			id: "tax_credit",
+			title: "연구개발 세액공제",
+			detail: "연구 · 인력개발비 세액공제를 검토할 수 있음 — 요건 · 금액은 세무사 확인",
+			tags: ["tax_credit", "rnd"],
+			conditional: !0,
+			figure: "일반 연구 · 인력개발비 당기분 중소기업 25%",
+			source: "조세특례제한법 제10조(2026-09-18 시행) — 2026-10-07 확인 · 인건비 인정 범위(시행령 별표6)는 확인 전",
+			target: "연구소 · 전담부서 인력의 연구개발비"
+		},
+		{
+			id: "venture_path",
+			title: "벤처 연구개발유형 · 이노비즈 기반",
+			detail: "연구조직이 벤처 · 이노비즈 평가의 핵심 증빙",
+			tags: ["rnd", "trust"],
+			conditional: !1
+		},
+		{
+			id: "hiring",
+			title: "전문연구요원",
+			detail: "병역특례 전문연구요원 신청 기반",
+			tags: ["hiring"],
+			conditional: !0
+		}
+	],
+	officialScores: [
+		{
+			label: "연구전담요원(시행령 제6조①)",
+			value: "소기업 3명(창업 3년 안 2명) · 중기업 5명(소기업에서 커진 뒤 1년은 3명) · 연구원 · 교원 창업 · 벤처 2명 · 중견 7명 · 그 밖 10명 · 전담부서 1명"
+		},
+		{
+			label: "연구공간(시행규칙 제2조②)",
+			value: "고정 벽 · 별도 출입문. 중소 · 벤처 · SW 기업이 50㎡ 넘게 확보할 수 없으면 칸막이로 구분 가능"
+		},
+		{
+			label: "연구전담요원 자격(시행규칙 제2조④)",
+			value: "자연계 학사 이상 · 기사 이상(중소기업은 전문학사 + 경력 2년 · 산업기사 + 2년 등도)"
+		}
+	],
+	evidence: [
+		{
+			id: "researchers",
+			label: "연구전담요원 학력 · 경력 자료",
+			why: "인원 요건"
+		},
+		{
+			id: "lab_space",
+			label: "연구공간 도면 · 사진",
+			why: "독립 공간 요건"
+		},
+		{
+			id: "org_chart",
+			label: "조직도",
+			why: "연구조직 확인"
+		}
+	]
+}, Cn = {
+	checkedAt: gn,
+	prepareDaysBefore: 90,
+	renewal: {
+		noticeDays: 120,
+		todoDays: 90,
+		graceDaysAfter: 0,
+		why: "인증기관 갱신심사 일정(3년) — 인증기관과 심사 날짜를 먼저 잡기"
+	},
+	renewalNote: "인증 후 매년 사후심사 · 3년마다 갱신심사(인증기관 일정).",
+	validYears: 3,
+	procedure: [
+		"필요한 표준 고르기",
+		"인증기관(KAB 인정) 선택 · 견적",
+		"문서 · 절차 갖추기(매뉴얼 · 기록)",
+		"내부심사 · 경영검토",
+		"인증심사(1 · 2단계)",
+		"인증서 · 매년 사후심사"
+	]
+}, wn = {
+	venture: xn,
+	lab: Sn,
+	innobiz: yn,
+	mainbiz: bn,
+	iso9001: {
+		...Cn,
+		key: "iso9001",
+		label: "ISO 9001",
+		summary: "품질경영시스템 — B2B 납품 · 품질 관리 체계가 중요한 업체에서 검토",
+		law: "국제표준(인증은 KAB 인정 인증기관)",
+		sources: [
+			{
+				name: "ISO 9001:2026 (제6판)",
+				version: "2026-09-16 발행",
+				effective: "2026-09-16",
+				url: "https://committee.iso.org/sites/tc176/home/news/content-left-area/news-and-updates/news.html"
+			},
+			{
+				name: "Global ACI 전환 요건(ISO 9001:2026)",
+				version: "Global ACI-TECH-3-TR 2029-09-30 (M)",
+				effective: "2026-09-16",
+				url: "https://global-aci.org/en/news/global-aci-publishes-transition-requirements-for-iso-90012026/"
+			},
+			{
+				name: "한국인정평가원 ISO 9001:2026 전환지침 공고",
+				version: "KAB-TR-QMS/26-6",
+				effective: "2026-10-07",
+				url: "https://kab.or.kr/kor/bbs/B0000092/view.do?nttId=8233&menuNo=400014"
+			},
+			{
+				name: "한국인정평가원(KAB) 인증기관 현황",
+				version: "공식 누리집",
+				effective: "2026-10-07",
+				url: "https://kab.or.kr/kor/kcn/kcn/list.do?pSiteId=kor&schParent=1&menuNo=400010"
+			}
+		],
+		unverified: [],
+		renewalNote: "2028-03-31 부터 신규 인증은 2026판으로만. 2015판 인증은 2029-09-30 까지 2026판으로 전환. 매년 사후심사 · 3년 갱신.",
+		benefits: [
+			{
+				id: "trust",
+				title: "거래처 · 납품 신뢰",
+				detail: "대기업 · 공공 납품에서 품질 체계 증빙",
+				tags: ["trust", "procurement"],
+				conditional: !1
+			},
+			{
+				id: "procurement",
+				title: "입찰 · 조달 평가",
+				detail: "입찰에서 가점 · 참가 자격이 되는 경우가 있음",
+				tags: ["procurement"],
+				conditional: !0
+			},
+			{
+				id: "export",
+				title: "수출 · 해외 거래",
+				detail: "해외 바이어 요구",
+				tags: ["export"],
+				conditional: !0
+			}
+		],
+		evidence: [
+			{
+				id: "org_chart",
+				label: "조직도",
+				why: "책임 · 권한"
+			},
+			{
+				id: "quality",
+				label: "품질 관리 현황 · 공정도",
+				why: "품질 체계 출발점"
+			},
+			{
+				id: "biz_reg",
+				label: "사업자등록증",
+				why: "기본 확인"
+			}
+		]
+	},
+	iso14001: {
+		...Cn,
+		key: "iso14001",
+		label: "ISO 14001",
+		summary: "환경경영시스템 — 환경 관리 요구가 있는 업종(제조 · 건설 · 화학 등)에서 검토",
+		law: "국제표준(인증은 KAB 인정 인증기관)",
+		sources: [
+			{
+				name: "ISO 14001:2026 (제4판)",
+				version: "2026-04-15 발행",
+				effective: "2026-04-15",
+				url: "https://www.iso.org/news/2026/04/iso-14001-2026-published"
+			},
+			{
+				name: "Global ACI 전환 요건(ISO 14001:2026)",
+				version: "Global ACI-TECH-3-TR 2029-04-30 (M)",
+				effective: "2026-09-14",
+				url: "https://global-aci.org/en/news/global-aci-publishes-transition-requirements-for-iso-140012026/"
+			},
+			{
+				name: "한국인정평가원 ISO 14001:2026 전환지침 공고",
+				version: "KAB-TR-EMS 26-5",
+				effective: "2026-10-07",
+				url: "https://kab.or.kr/kor/bbs/B0000092/view.do?nttId=8232&menuNo=400014"
+			}
+		],
+		unverified: [],
+		renewalNote: "2027-10-31 부터 신규 인증은 2026판으로만. 2015판 인증은 2029-04-30 까지 2026판으로 전환(Global ACI — IAF 를 이은 국제인정협력기구). 매년 사후심사 · 3년 갱신.",
+		benefits: [{
+			id: "trust",
+			title: "거래처 환경 요구 대응",
+			detail: "대기업 협력사 · 해외 바이어 환경 요구",
+			tags: ["trust", "export"],
+			conditional: !1
+		}, {
+			id: "procurement",
+			title: "입찰 · 녹색 조달",
+			detail: "공공 입찰 평가에 쓰이는 경우가 있음",
+			tags: ["procurement"],
+			conditional: !0
+		}],
+		evidence: [{
+			id: "org_chart",
+			label: "조직도",
+			why: "책임 · 권한"
+		}, {
+			id: "env",
+			label: "환경 관련 인허가 · 배출 관리 현황",
+			why: "환경 측면 파악"
+		}]
+	},
+	iso45001: {
+		...Cn,
+		key: "iso45001",
+		label: "ISO 45001",
+		summary: "안전보건경영시스템 — 현장 · 제조 · 건설처럼 안전보건 관리가 중요한 사업장에서 검토",
+		law: "국제표준(인증은 KAB 인정 인증기관)",
+		sources: [{
+			name: "ISO 45001:2018 + Amd 1:2024",
+			version: "현재 유효판",
+			effective: "2024-02-01",
+			url: "https://www.iso.org/standard/88428.html"
+		}, {
+			name: "ISO/TC 283 개정 소식",
+			version: "개정판 준비 중(ISO 안내: 2027년 상반기 예상)",
+			effective: "2026-06-18",
+			url: "https://committee.iso.org/sites/tc283/home/news/content-left-area/news-and-updates/news.html"
+		}],
+		unverified: ["개정판 발행 시점 — ISO 는 2027년 상반기 예상으로만 안내(확정 발표 없음) · 발행 전까지 지금 판으로 인증"],
+		benefits: [{
+			id: "trust",
+			title: "안전보건 체계 증빙",
+			detail: "원청 · 발주처 안전보건 요구 대응",
+			tags: ["trust", "procurement"],
+			conditional: !1
+		}, {
+			id: "procurement",
+			title: "입찰 · 협력사 평가",
+			detail: "협력사 평가 · 입찰에서 쓰이는 경우가 있음",
+			tags: ["procurement"],
+			conditional: !0
+		}],
+		evidence: [{
+			id: "org_chart",
+			label: "조직도",
+			why: "책임 · 권한"
+		}, {
+			id: "safety",
+			label: "안전보건 관리 기록 · 위험성평가",
+			why: "안전보건 체계 출발점"
+		}]
+	}
+}, Tn = {
+	venture: 2,
+	small: 3,
+	smallStartup: 2,
+	medium: 5,
+	mediumFromSmallFirstYear: 3,
+	midLarge: 7,
+	large: 10,
+	dept: 1
+}, En = {
+	minExpenseWon: 5e7,
+	minRatio: .05
+}, Dn = [
+	{
+		row: "의약품",
+		ksic: ["21"],
+		pct: [
+			6,
+			6,
+			6
+		]
+	},
+	{
+		row: "사무용기계 및 장비",
+		ksic: ["2918"],
+		pct: [
+			6,
+			6,
+			5
+		]
+	},
+	{
+		row: "기계 및 장비 제조(사무용기계 제외)",
+		ksic: ["29"],
+		pct: [
+			7,
+			5,
+			5
+		]
+	},
+	{
+		row: "컴퓨터 및 주변장치",
+		ksic: ["263"],
+		pct: [
+			6,
+			6,
+			5
+		]
+	},
+	{
+		row: "반도체 및 전자부품",
+		ksic: ["261", "262"],
+		pct: [
+			6,
+			5,
+			5
+		]
+	},
+	{
+		row: "전기장비",
+		ksic: ["28"],
+		pct: [
+			6,
+			5,
+			5
+		]
+	},
+	{
+		row: "의료 · 정밀 · 광학기기 및 시계",
+		ksic: ["27"],
+		pct: [
+			8,
+			7,
+			6
+		]
+	},
+	{
+		row: "도매 및 소매업",
+		ksic: [
+			"45",
+			"46",
+			"47"
+		],
+		pct: [
+			5,
+			5,
+			5
+		]
+	},
+	{
+		row: "통신업",
+		ksic: ["61"],
+		pct: [
+			7,
+			5,
+			5
+		]
+	},
+	{
+		row: "소프트웨어 개발 · 공급업",
+		ksic: ["582"],
+		pct: [
+			10,
+			8,
+			8
+		]
+	},
+	{
+		row: "컴퓨터 프로그래밍 · 시스템 통합 관리업",
+		ksic: ["62"],
+		pct: [
+			10,
+			8,
+			8
+		]
+	},
+	{
+		row: "정보서비스업",
+		ksic: ["63"],
+		pct: [
+			10,
+			8,
+			8
+		]
+	}
+], On = {
+	row: "기타 제조업",
+	pct: [
+		5,
+		5,
+		5
+	]
+}, kn = {
+	row: "기타 산업",
+	pct: [
+		5,
+		5,
+		5
+	]
+};
+function An(e, t) {
+	if (!e || !/^\d{2,5}$/.test(e)) return null;
+	let n = t === null || t < 5e9 ? 0 : t < 1e10 ? 1 : 2, r = null;
+	for (let t of Dn) for (let n of t.ksic) e.startsWith(n) && (!r || n.length > r.p.length) && (r = {
+		p: n,
+		line: t
+	});
+	let i = Dn.filter((t) => t.ksic.some((t) => t.length > e.length && t.startsWith(e))), a = r ? r.line : null, o = Number(e.slice(0, 2)) >= 10 && Number(e.slice(0, 2)) <= 34, s = a ?? (o ? On : kn);
+	return i.some((e) => e.pct.join() !== s.pct.join()) ? null : {
+		ratio: s.pct[n] / 100,
+		row: s.row
+	};
+}
+var jn = "이노비즈넷 신규신청 · 현장평가 제출서류 표(innobiz.net/authen/authen2_1.asp, 2026-10-07 확인)", Mn = "중소벤처24 메인비즈 절차 및 방법 · 현장평가 준비서류 표(smes.go.kr/mainbiz/usr/mainbizInfo/mainbizGuide.do, 2026-10-07 확인)";
+`${jn}`, `${jn}`, `${jn}`, `${jn}`, `${jn}`, `${jn}`, `${Mn}`, `${Mn}`, `${Mn}`, `${Mn}`, `${Mn}`;
+//#endregion
+//#region src/certification/rules/industryMap.ts
+function Nn(e) {
+	let t = e.replace(/\s+/g, " "), n = /(?:KSIC|업종\s*코드|산업\s*분류(?:\s*코드)?|표준산업분류)\s*[:：(]?\s*[A-U]?\s*(\d{2,5})/i.exec(t);
+	if (n) return n[1];
+	let r = /[(（]\s*[A-U]\s*(\d{5})\s*[)）]/.exec(t);
+	return r ? r[1] : null;
+}
+function Pn(e) {
+	let t = Number(e.slice(0, 2));
+	return t <= 3 ? "A" : t <= 8 ? "B" : t <= 34 ? "C" : t === 35 ? "D" : t <= 39 ? "E" : t <= 42 ? "F" : t <= 47 ? "G" : t <= 52 ? "H" : t <= 56 ? "I" : t <= 63 ? "J" : t <= 66 ? "K" : t === 68 ? "L" : t <= 73 ? "M" : t <= 76 ? "N" : t === 84 ? "O" : t === 85 ? "P" : t <= 87 ? "Q" : t <= 91 ? "R" : t <= 96 ? "S" : t <= 98 ? "T" : "U";
+}
+var Fn = {
+	manufacturing: "제조업",
+	construction: "건설업",
+	agriculture: "농업",
+	non_manufacturing: "비제조업",
+	software: "소프트웨어업",
+	bio: "바이오업",
+	environment: "환경업",
+	design: "전문디자인업"
+}, In = /* @__PURE__ */ "55112.55113.55119.55909.56111.56112.56113.56114.56119.56120.56131.56132.56191.56192.56193.56194.56199.56211.56212.56219.56220.68111.68112.68119.68121.68122.68129.68221.91121.91223.91291.91249.96111.96112.96113.96119.96121.96122.96129.96912.96913.96921.96922.96991.96992.96993.96999".split("."), Ln = /숙박|모텔|여관|음식점|식당|한식|카페|커피|제과점|주점|호프|부동산\s*(임대|중개|개발|공급)|임대업|골프장|노래\s*연습|노래방|무도장|갬블|이용업|미용|네일|피부\s*관리|세탁|목욕|사우나|마사지|결혼\s*상담|예식장|점술/, Rn = [
+	"58211",
+	"58212",
+	"58219",
+	"58221",
+	"58222",
+	"62010",
+	"62021"
+], zn = [
+	"01",
+	"02",
+	"03",
+	"10",
+	"11",
+	"20",
+	"21",
+	"27",
+	"582",
+	"62",
+	"63",
+	"70",
+	"71",
+	"72",
+	"73",
+	"39",
+	"86"
+], Bn = [
+	"20",
+	"21",
+	"29",
+	"41",
+	"70",
+	"71",
+	"72",
+	"73",
+	"39",
+	"37",
+	"38"
+];
+function Vn(e) {
+	if (e.startsWith("732")) return "design";
+	let t = Pn(e);
+	return t === "C" ? "manufacturing" : t === "F" ? "construction" : e.startsWith("01") ? "agriculture" : "non_manufacturing";
+}
+function Hn(e) {
+	let t = Vn(e);
+	if (e.length === 5 && Rn.includes(e)) return {
+		sector: "software",
+		candidates: []
+	};
+	if (e.startsWith("732")) return {
+		sector: "design",
+		candidates: []
+	};
+	let n = e.length < 5 && Rn.some((t) => t.startsWith(e)), r = zn.some((t) => e.startsWith(t) || e.length < t.length && t.startsWith(e)), i = Bn.some((t) => e.startsWith(t) || e.length < t.length && t.startsWith(e)), a = [
+		...n ? ["software"] : [],
+		...r ? ["bio"] : [],
+		...i ? ["environment"] : []
+	];
+	return a.length ? {
+		sector: null,
+		candidates: [...a, t]
+	} : {
+		sector: t,
+		candidates: []
+	};
+}
+function Un(e) {
+	switch (e) {
+		case "manufacturing":
+		case "food": return "manufacturing";
+		case "construction": return "construction";
+		case "software": return "software";
+		case "bio": return "bio";
+		case "environment": return "environment";
+		case "design": return "design";
+		case "agriculture": return "agriculture";
+		case "retail":
+		case "service":
+		case "other": return "non_manufacturing";
+		default: return null;
+	}
+}
+function Wn(e, t, n) {
+	if (e && e.length === 5 && In.includes(e)) return {
+		weight: "must",
+		state: "no",
+		text: `이노비즈 제외 업종(별표2 · KSIC ${e})`
+	};
+	if (e) {
+		let t = Hn(e), n = e.length < 5 ? In.filter((t) => t.startsWith(e)) : [];
+		if (n.length) return {
+			weight: "core",
+			state: "warn",
+			text: `세세분류 확인 필요 — KSIC ${e} 아래에 이노비즈 제외 업종(별표2 · ${n.slice(0, 3).join(" · ")}${n.length > 3 ? ` 외 ${n.length - 3}개` : ""})이 있음 · 5자리 코드로 확인`
+		};
+		let r = e.length < 5 ? " · 세세분류로 제외 업종 최종 확인" : "";
+		return t.sector ? {
+			weight: "core",
+			state: "ok",
+			text: `신청 가능한 업종 — ${Fn[t.sector]} 평가표(KSIC ${e}${r})`
+		} : {
+			weight: "core",
+			state: "ok",
+			text: `신청 가능한 업종(KSIC ${e}) — 업종 평가표 추가 확인 필요: ${t.candidates.map((e) => Fn[e]).join(" · ")} 중(바이오 · 환경은 신청 기술 분야로 정함)${r}`
+		};
+	}
+	if (!t && !n) return {
+		weight: "core",
+		state: "unknown",
+		text: "업종 — 확인 필요"
+	};
+	if (Ln.test(n.replace(/\s+/g, ""))) return {
+		weight: "note",
+		state: "warn",
+		text: "세부 업종 확인 필요 — 업종 이름이 제외 업종(별표2 숙박 · 음식 · 부동산 · 개인서비스 등)과 비슷함 · KSIC 코드로 확인"
+	};
+	let r = Un(t);
+	return {
+		weight: "note",
+		state: "unknown",
+		text: `세부 업종 확인 필요 — ${r ? `${Fn[r]} 평가표로 보임 · ` : ""}제외 업종(별표2) 여부는 KSIC 코드로 확인`
+	};
+}
+var Gn = [
+	["5621", "주점업"],
+	["46331", "주류 도매업"],
+	["46333", "담배 도매업"]
+], Kn = "주점 · 주류/담배 도매 · 숙박(관광숙박 제외), 불건전 게임 · 오락용품은 일부", qn = [
+	["33402", "불건전 영상게임기 제조만"],
+	["33409", "도박게임장비 등 불건전 오락용품 제조만"],
+	["46102", "담배 중개만"],
+	["5821", "불건전 게임 소프트웨어만"],
+	["55", "숙박업(관광진흥법상 관광숙박업은 신청 가능)"],
+	["561", "음식점업(표 코드 I55~56 에 들지만 표 이름은 '숙박업 및 주점업' — 고객센터 확인)"],
+	["5622", "비알콜 음료점(표 이름에 없음 — 고객센터 확인)"]
+], Jn = /도박|사행|카지노|경마|복권|유흥|주점|게임장|성인|담배|주류\s*도매|숙박|모텔/;
+function Yn(e, t) {
+	if (e) {
+		let t = Gn.find(([t]) => e.startsWith(t));
+		if (t) return {
+			weight: "must",
+			state: "no",
+			text: `메인비즈 제외 업종(운영규정 제3조① — KSIC ${e} ${t[1]})`
+		};
+		let n = qn.find(([t]) => e.startsWith(t));
+		if (n) return {
+			weight: "note",
+			state: "warn",
+			text: `세부 사업내용 확인 필요 — KSIC ${e}: ${n[1]} 제외 · 실제 사업 내용으로 확인`
+		};
+		let r = [...Gn, ...qn].filter(([t]) => t.startsWith(e) && t !== e);
+		return r.length ? {
+			weight: "note",
+			state: "warn",
+			text: `세세분류 확인 필요 — KSIC ${e} 아래에 제외 업종(${r.map(([e, t]) => `${e} ${t}`).join(" · ")})이 있음 · 더 긴 코드 · 실제 사업 내용으로 확인`
+		} : {
+			weight: "must",
+			state: "ok",
+			text: `제외 업종 아님(KSIC ${e})`
+		};
+	}
+	return t ? Jn.test(t) ? {
+		weight: "note",
+		state: "warn",
+		text: `세부 업종 확인 필요 — 업종 이름에 제외 업종(${Kn})과 비슷한 말이 있음 · KSIC 코드 · 실제 사업 내용으로 확인`
+	} : {
+		weight: "note",
+		state: "unknown",
+		text: `세부 업종 확인 필요 — 제외 업종(${Kn}) 여부는 KSIC 코드로 확인`
+	} : {
+		weight: "must",
+		state: "unknown",
+		text: "업종 — 확인 필요"
+	};
+}
+//#endregion
+//#region src/certification/core/renewal.ts
+var Xn = 864e5, Zn = (e, t) => Math.round((Date.parse(`${t}T00:00:00Z`) - Date.parse(`${e}T00:00:00Z`)) / Xn), Qn = (e, t) => {
+	let n = /* @__PURE__ */ new Date(`${e}T00:00:00Z`);
+	return n.setUTCDate(n.getUTCDate() + t), n.toISOString().slice(0, 10);
+}, $n = {
+	ok: "유효",
+	notice: "갱신 준비 시기",
+	todo: "갱신 서류 준비",
+	grace: "만료 — 연장 신청 가능 기간",
+	expired: "만료"
+}, er = (e, t) => (!e.from || t >= e.from) && (!e.until || t <= e.until), tr = /^\d{4}-\d{2}-\d{2}$/;
+function nr(e, t, n = "") {
+	let r = wn[e], i = r.renewalRules ?? [], a = i.find((e) => er(e, t));
+	if (!a) return r.renewal ?? null;
+	let o = a.until ? i.find((e) => e.from && e.from > a.until) : void 0;
+	if (!o || !tr.test(n)) return a;
+	let s = o.from, c = Qn(n, -a.todoDays);
+	return c >= s ? {
+		...o,
+		why: `${o.why} · 신청할 때(${c} 무렵)는 이미 이 기준이 시행 중`
+	} : Qn(n, a.graceDaysAfter) > a.until ? {
+		...a,
+		ruleEndsOn: a.until,
+		why: `${a.why} · ${s}부터는 새 기준(${o.why.split(" — ")[1] ?? o.why}) — ${a.until}까지 신청해야 지금 기준으로 이어짐`
+	} : a;
+}
+function rr(e, t, n) {
+	let r = nr(e, n, t);
+	if (!r || !tr.test(t) || !Number.isFinite(Date.parse(`${t}T00:00:00Z`))) return null;
+	let i = Zn(n, t), a = Qn(t, -r.noticeDays), o = Qn(t, -r.todoDays), s = r.graceDaysAfter > 0 ? Qn(t, r.graceDaysAfter) : "";
+	s && r.ruleEndsOn && s > r.ruleEndsOn && (s = r.ruleEndsOn > t ? r.ruleEndsOn : "");
+	let c = r.ruleEndsOn && r.ruleEndsOn < t ? r.ruleEndsOn : "";
+	return {
+		cert: e,
+		validUntil: t,
+		daysLeft: i,
+		phase: i < 0 ? s && n <= s ? "grace" : "expired" : n >= o ? "todo" : n >= a ? "notice" : "ok",
+		noticeOn: a,
+		todoOn: o,
+		graceUntil: s,
+		why: r.why,
+		...c ? { ruleEndsOn: c } : {}
+	};
+}
+//#endregion
+//#region src/certification/core/types.ts
+var ir = {
+	held: "보유 중",
+	now: "지금 추천",
+	possible: "진행 가능",
+	after_fix: "보완 후 추천",
+	too_early: "아직 이르다",
+	low_priority: "우선순위 낮음",
+	not_needed: "지금은 굳이 필요 없음",
+	ineligible: "지금은 신청할 수 없음",
+	need_info: "추가 확인 필요"
+}, ar = {
+	none: "없음",
+	under_50m: "5천만원 미만",
+	"50m_100m": "5천만~1억원",
+	over_100m: "1억원 이상",
+	unknown: "모름"
+}, or = (e) => Math.abs(e) >= 1e8 ? `${Math.round(e / 1e7) / 10}억원` : `${Math.round(e / 1e4).toLocaleString()}만원`;
+function sr(e) {
+	return e.rndExpense === null ? !e.rndRange || e.rndRange === "unknown" ? null : e.rndRange !== "none" : e.rndExpense > 0;
+}
+function cr(e) {
+	return e.rndExpense === null ? e.rndRange && e.rndRange !== "unknown" ? `${ar[e.rndRange]}(범위)` : "" : or(e.rndExpense);
+}
+function lr(e) {
+	return e.rndExpense === null && (e.rndRange === "50m_100m" || e.rndRange === "over_100m");
+}
+//#endregion
+//#region src/certification/core/benefits.ts
+var ur = {
+	funding: (e) => e.policyFundPlan ? "정책자금 계획이 있어 자금 · 보증 심사에 활용할 가능성이 높습니다." : null,
+	guarantee: (e) => e.policyFundPlan ? "보증을 끼고 자금을 쓰실 계획이라 보증 우대를 활용할 수 있습니다." : null,
+	procurement: (e) => e.procurement ? "공공 조달 · 입찰 계획이 있어 가점이 직접 도움이 됩니다." : e.b2b ? "B2B 납품이 많아 대외 평가에서 쓰일 수 있습니다." : null,
+	rnd: (e) => e.rndPlan ? "정부 R&D 과제 계획이 있어 우대 · 가점이 도움이 됩니다." : e.researchUnit === "lab" || e.researchUnit === "dept" ? "연구조직이 있어 R&D 과제와 이어 쓰기 좋습니다." : null,
+	tax_audit: (e) => e.revenue !== null && e.revenue >= 5e9 ? "매출 규모가 커서 세무조사 유예의 실익이 있을 수 있습니다." : null,
+	tax_credit: (e) => sr(e) ? "연구개발비가 있어 세액공제 · 감면을 함께 검토할 만합니다." : null,
+	trust: (e) => e.b2b ? "거래처 · 납품처에 내미는 신뢰 자료가 됩니다." : null,
+	hiring: (e) => e.employees !== null && e.employees >= 10 ? "직원이 늘어나는 중이라 인력 지원 가점을 쓸 수 있습니다." : null,
+	ip: (e) => e.patents !== null && e.patents > 0 ? "특허가 있어 지식재산 우대를 바로 쓸 수 있습니다." : null,
+	export: (e) => e.exportPlan ? "수출 · 해외 거래 계획이 있어 바이어 요구에 대응됩니다." : null
+};
+function dr(e, t, n = 4) {
+	let r = [];
+	for (let n of e) {
+		let e = n.tags.map((e) => ur[e](t)).find((e) => e !== null);
+		e && r.push({
+			id: n.id,
+			title: n.title,
+			why: e,
+			conditional: n.conditional
+		});
+	}
+	return r.slice(0, n);
+}
+//#endregion
+//#region src/certification/core/readiness.ts
+function fr(e) {
+	let t = e.filter((e) => e.weight === "must");
+	if (t.some((e) => e.state === "no")) return "very_low";
+	if (t.some((e) => e.state === "unknown")) return "unknown";
+	let n = e.filter((e) => e.weight === "core");
+	if (n.length === 0) return t.length ? "high" : "unknown";
+	if (n.filter((e) => e.state === "unknown").length * 2 > n.length) return "unknown";
+	let r = n.filter((e) => e.state !== "unknown"), i = r.reduce((e, t) => e + (t.state === "ok" ? 2 : +(t.state === "warn")), 0) / (r.length * 2);
+	return i >= .85 ? "very_high" : i >= .65 ? "high" : i >= .45 ? "medium" : i >= .25 ? "low" : "very_low";
+}
+function pr(e) {
+	let t = {
+		ok: 0,
+		warn: 1,
+		unknown: 2,
+		no: 3
+	};
+	return [...e].sort((e, n) => t[e.state] - t[n.state]).map((e) => ({
+		state: e.state,
+		text: e.text
+	}));
+}
+var mr = {
+	very_high: 5,
+	high: 4,
+	medium: 3,
+	low: 2,
+	very_low: 1,
+	unknown: 0
+}, hr = {
+	iso9001: (e) => {
+		let t = [];
+		t.push(e.b2b === null ? {
+			weight: "core",
+			state: "unknown",
+			text: "B2B 납품 · 거래처 인증 요구 — 확인 필요"
+		} : e.b2b ? {
+			weight: "core",
+			state: "ok",
+			text: "B2B 납품 — 거래처가 품질 체계를 볼 수 있음"
+		} : {
+			weight: "core",
+			state: "warn",
+			text: "주로 소비자 대상 — 필요성 낮음"
+		}), (e.industryGroup === "manufacturing" || e.industryGroup === "construction") && t.push({
+			weight: "core",
+			state: "ok",
+			text: "제조 · 건설 — 품질 관리 체계가 중요한 업종"
+		}), e.procurement && t.push({
+			weight: "core",
+			state: "ok",
+			text: "조달 · 입찰 계획 — 평가에 쓰일 수 있음"
+		});
+		let n = e.industryGroup === "manufacturing" || e.industryGroup === "construction", r = e.procurement === !0 || e.b2b === !0 && n, i = r ? "possible" : e.b2b === null && (e.industryGroup === "" || n) ? "need_info" : "low_priority";
+		return {
+			rec: i,
+			line: r ? e.procurement ? "조달 · 입찰과 납품 거래처에 품질 체계를 보여 줄 때 — 검토 추천" : "제조 납품 거래처가 품질 체계를 보는 업체 — 검토 추천" : i === "need_info" ? "납품 거래처가 ISO 를 요구하는지 확인 필요" : e.b2b ? "거래처가 ISO 를 요구하면 그때 검토" : "지금은 우선순위 낮음 — 거래처 요구가 생기면",
+			checks: t
+		};
+	},
+	iso14001: (e) => {
+		let t = e.industryGroup === "environment" || /화학|도금|폐기물|소재|금속|플라스틱|도장|염색|주물|폐수/.test(e.industryText), n = [t ? {
+			weight: "core",
+			state: "ok",
+			text: "환경 영향이 큰 공정 · 업종"
+		} : e.industryGroup === "" ? {
+			weight: "core",
+			state: "unknown",
+			text: "업종 — 확인 필요"
+		} : {
+			weight: "core",
+			state: "warn",
+			text: "환경 영향이 큰 업종은 아님"
+		}];
+		e.exportPlan && n.push({
+			weight: "core",
+			state: "ok",
+			text: "수출 — 해외 바이어 환경 요구"
+		});
+		let r = t || e.exportPlan === !0, i = e.industryGroup === "" && !e.industryText ? "need_info" : r ? "possible" : e.industryGroup === "manufacturing" || e.industryGroup === "construction" ? "low_priority" : "not_needed";
+		return {
+			rec: i,
+			line: i === "need_info" ? "업종을 확인한 뒤 판단" : t ? "환경 영향이 큰 공정 · 업종 — 검토" : r ? "수출 바이어 환경 요구에 대비 — 검토" : i === "low_priority" ? "거래처 · 수출 바이어가 요구하면 그때 검토" : "지금은 굳이 필요 없음",
+			checks: n
+		};
+	},
+	iso45001: (e) => {
+		let t = e.industryGroup === "construction" || /물류|운송|설비|현장|공사/.test(e.industryText), n = e.industryGroup === "manufacturing" && e.employees !== null && e.employees >= 50, r = [t || e.industryGroup === "manufacturing" ? {
+			weight: "core",
+			state: "ok",
+			text: "현장 · 제조 — 안전보건 관리가 중요한 사업장"
+		} : e.industryGroup === "" ? {
+			weight: "core",
+			state: "unknown",
+			text: "업종 — 확인 필요"
+		} : {
+			weight: "core",
+			state: "warn",
+			text: "사무 중심 사업장"
+		}];
+		e.employees !== null && e.employees >= 50 && r.push({
+			weight: "core",
+			state: "ok",
+			text: `직원 ${e.employees}명 — 안전보건 체계 필요성 큼`
+		});
+		let i = t || n, a = e.industryGroup === "" && !e.industryText ? "need_info" : i ? "possible" : e.industryGroup === "manufacturing" ? "low_priority" : "not_needed";
+		return {
+			rec: a,
+			line: a === "need_info" ? "업종을 확인한 뒤 판단" : i ? "안전보건 관리가 중요한 사업장 — 검토" : a === "low_priority" ? "직원이 늘거나 거래처가 요구하면 검토" : "지금은 굳이 필요 없음",
+			checks: r
+		};
+	}
+};
+function gr(e) {
+	return [
+		"iso9001",
+		"iso14001",
+		"iso45001"
+	].map((t) => {
+		let n = wn[t], r = e.held.find((e) => e.key === t), i = r?.validUntil ? rr(t, r.validUntil, e.today) : null, a = !!r && i?.phase === "expired", o = a ? void 0 : r, s = hr[t](e), c = o ? [{
+			weight: "must",
+			state: "ok",
+			text: `${n.label} 보유${o.note ? ` · ${o.note}` : ""}`
+		}] : a ? [{
+			weight: "core",
+			state: "no",
+			text: `이전 ${n.label} 만료 ${r.validUntil}(${-i.daysLeft}일 지남) — 다시 인증 받아야 함`
+		}, ...s.checks] : s.checks, l = n.evidence.filter((t) => e.evidence.some((e) => e.id === t.id && e.have)).map((e) => e.label), u = n.evidence.length ? l.length / n.evidence.length : 1, d = fr(c), f = d === "unknown" ? d : u < 1 / 3 && mr[d] > 3 ? "medium" : u < .75 && mr[d] > 4 ? "high" : d;
+		return {
+			key: t,
+			label: n.label,
+			readiness: o ? "very_high" : (s.rec === "not_needed" || s.rec === "low_priority") && mr[f] > 2 ? "low" : f,
+			recommendation: o ? "held" : s.rec,
+			oneLine: o ? i && (i.phase === "notice" || i.phase === "todo") ? `${$n[i.phase]} — ${i.validUntil} 만료(${i.daysLeft}일 남음) · 인증기관과 갱신심사 날짜 잡기` : `이미 보유 중 — 매년 사후심사 · 3년 갱신${i ? `(${i.validUntil}까지)` : ""}` : a ? `이전 인증 만료(${r.validUntil}) — 다시 인증 · ${s.line}` : s.line,
+			reasons: pr(c),
+			missingFacts: c.filter((e) => e.state === "unknown").map((e) => e.text.split(" — ")[0]),
+			missingEvidence: n.evidence.filter((e) => !l.includes(e.label)).map((e) => e.label),
+			haveEvidence: l,
+			benefits: dr(n.benefits, e),
+			timing: o ? "사후심사 일정 관리" : s.rec === "possible" ? "거래처 · 입찰 일정에 맞춰 검토" : "필요가 생기면",
+			nextAction: {
+				label: "상담 요청",
+				kind: "consult"
+			},
+			...i && r ? { renewal: {
+				validUntil: r.validUntil,
+				daysLeft: i.daysLeft,
+				prepareFrom: i.noticeOn,
+				note: n.renewalNote,
+				phase: i.phase,
+				graceUntil: i.graceUntil
+			} } : {},
+			...a ? { expired: !0 } : {}
+		};
+	});
+}
+//#endregion
+//#region src/certification/core/assess.ts
+var _r = 864e5;
+function vr(e, t) {
+	return Math.round((Date.parse(`${t}T00:00:00Z`) - Date.parse(`${e}T00:00:00Z`)) / _r);
+}
+function yr(e, t) {
+	let n = /* @__PURE__ */ new Date(`${e}T00:00:00Z`);
+	return n.setUTCDate(n.getUTCDate() + t), n.toISOString().slice(0, 10);
+}
+function br(e, t) {
+	if (e.months === null) return "";
+	let n = /^(\d{4})-(\d{2})-(\d{2})$/.exec(e.establishedAt ?? "");
+	if (n) {
+		let r = Number(n[1]) + t, i = Number(n[2]), a = new Date(Date.UTC(r, i, 0)).getUTCDate(), o = `${r}-${n[2]}-${String(Math.min(Number(n[3]), a)).padStart(2, "0")}`;
+		return o <= e.today ? e.today : o;
+	}
+	let r = t * 12 - e.months;
+	if (r <= 0) return e.today;
+	let i = /* @__PURE__ */ new Date(`${e.today.slice(0, 7)}-01T00:00:00Z`);
+	return i.setUTCMonth(i.getUTCMonth() + r), i.toISOString().slice(0, 7);
+}
+var xr = (e) => Math.abs(e) >= 1e8 ? `${Math.round(e / 1e7) / 10}억원` : `${Math.round(e / 1e4).toLocaleString()}만원`;
+function Sr(e, t) {
+	return e.held.find((e) => e.key === t) ?? null;
+}
+function Cr(e, t) {
+	let n = Sr(e, t);
+	if (!n || !n.validUntil) return null;
+	let r = rr(t, n.validUntil, e.today);
+	return r && (r.phase === "expired" || r.phase === "grace") ? {
+		h: n,
+		plan: r
+	} : null;
+}
+function wr(e, t) {
+	let n = Sr(e, t);
+	if (!n) return null;
+	let r = Cr(e, t);
+	return r && r.plan.phase === "expired" ? null : n;
+}
+function Tr(e, t) {
+	let n = Cr(t, e.key);
+	if (!n || n.plan.phase !== "expired") return e;
+	let r = -n.plan.daysLeft;
+	return {
+		...e,
+		oneLine: `이전 인증 만료(${n.h.validUntil}, ${r}일 지남) — 다시 신청해야 합니다 · ${e.oneLine}`,
+		reasons: [{
+			state: "no",
+			text: `이전 ${e.label} 만료 ${n.h.validUntil}(${r}일 지남)${n.plan.graceUntil ? ` · 연장 신청 기간(${n.plan.graceUntil}까지)도 지남` : ""} — 신규로 신청`
+		}, ...e.reasons],
+		renewal: {
+			validUntil: n.h.validUntil,
+			daysLeft: n.plan.daysLeft,
+			prepareFrom: n.plan.todoOn,
+			note: wn[e.key].renewalNote,
+			phase: "expired",
+			graceUntil: n.plan.graceUntil
+		},
+		expired: !0
+	};
+}
+function Er(e, t) {
+	let n = [], r = [];
+	for (let i of e.evidence) {
+		let e = t.evidence.find((e) => e.id === i.id);
+		e?.have && !e.stale ? n.push(i.label) : r.push(i.label);
+	}
+	return {
+		have: n,
+		missing: r
+	};
+}
+function Dr(e) {
+	return e.size === "mid_large" || e.size === "large" ? {
+		weight: "must",
+		state: "no",
+		text: "중소기업이 아님(중견 · 대기업)"
+	} : e.smeDoc ? {
+		weight: "must",
+		state: "ok",
+		text: "중소기업(중소기업확인서 있음)"
+	} : e.size === "small" || e.size === "medium" ? {
+		weight: "must",
+		state: "ok",
+		text: `${e.size === "small" ? "소기업" : "중기업"}(중소기업확인서 기준으로 확인함)`
+	} : {
+		weight: "must",
+		state: "unknown",
+		text: `중소기업 여부 · 확인 필요${e.employees !== null && e.employees < 50 && (e.revenue === null || e.revenue < 4e10) ? ` — 직원 ${e.employees}명으로 중소기업으로 보이지만 확정 아님` : ""}(중소기업확인서로 확인)`
+	};
+}
+function Or(e) {
+	return e.filter((e) => e.state === "unknown").map((e) => e.text.split(" — ")[0].replace(/\s*·?\s*확인 필요.*$/, "").replace(/\(.*\)$/, "").trim());
+}
+function kr(e, t) {
+	if (e.years === null) return {
+		weight: "must",
+		state: "unknown",
+		text: `업력 ${t}년 이상 — 설립일 확인 필요`
+	};
+	if (e.years >= t) return {
+		weight: "must",
+		state: "ok",
+		text: `업력 ${t}년 이상 충족(${e.years}년)`
+	};
+	let n = br(e, t);
+	return {
+		weight: "must",
+		state: "no",
+		text: `업력 ${e.years}년 — ${t}년 이상 필요${n ? `(${n} 부터 가능)` : ""}`
+	};
+}
+function Ar(e) {
+	return e.exclusionFlags.length ? {
+		weight: "must",
+		state: "no",
+		text: `제외 사유: ${e.exclusionFlags.join(" · ")}`
+	} : e.basis && !e.basis.some((e) => e.field === "exclusion" && e.state !== "missing") ? {
+		weight: "note",
+		state: "unknown",
+		text: e.arrearsClear ? "회생 · 어음 거래정지 · 체불 명단 같은 제외 사유 — 신청 전 확인 필요(체납은 납세 · 완납증명서로 없음)" : "체납 · 회생 같은 제외 사유 — 신청 전 확인 필요"
+	} : {
+		weight: "must",
+		state: "ok",
+		text: "체납 · 회생 같은 제외 사유 확인된 것 없음(신청 전 최종 확인)"
+	};
+}
+var jr = {
+	very_high: 5,
+	high: 4,
+	medium: 3,
+	low: 2,
+	very_low: 1,
+	unknown: 0
+};
+function Mr(e, t) {
+	return e !== "unknown" && jr[e] > jr[t] ? t : e;
+}
+function Nr(e, t) {
+	if (t === 0) return "very_high";
+	let n = e / t;
+	return n < 1 / 3 ? "medium" : n < .75 ? "high" : "very_high";
+}
+function Pr(e, t, n, r, i, a, o, s, c) {
+	let l = Er(e, t), u = Sr(t, e.key), d;
+	if (u && u.validUntil) {
+		let n = rr(e.key, u.validUntil, t.today), r = vr(t.today, u.validUntil);
+		d = {
+			validUntil: u.validUntil,
+			daysLeft: r,
+			prepareFrom: n ? n.noticeOn : yr(u.validUntil, -e.prepareDaysBefore),
+			note: e.renewalNote,
+			...n ? {
+				phase: n.phase,
+				graceUntil: n.graceUntil
+			} : {}
+		};
+	}
+	let f = c ?? fr(n), p = r === "held" ? f : Mr(f, Nr(l.have.length, l.have.length + l.missing.length)), m = pr(n);
+	return p !== f && m.push({
+		state: "warn",
+		text: `제출 자료 ${l.have.length}/${l.have.length + l.missing.length} 준비 — 자료가 더 모이면 준비도가 올라갑니다`
+	}), {
+		key: e.key,
+		label: e.label,
+		readiness: p,
+		recommendation: r,
+		oneLine: i,
+		reasons: m,
+		missingFacts: s,
+		missingEvidence: l.missing,
+		haveEvidence: l.have,
+		benefits: dr(e.benefits, t),
+		timing: a,
+		nextAction: o,
+		...d ? { renewal: d } : {}
+	};
+}
+function Fr(e, t) {
+	let n = Sr(t, e.key), r = [{
+		weight: "must",
+		state: "ok",
+		text: `${e.label} 보유${n.note ? ` · ${n.note}` : ""}`
+	}];
+	!n.validUntil && e.validYears && r.push({
+		weight: "core",
+		state: "unknown",
+		text: "유효기간 — 확인서로 확인 필요"
+	});
+	let i = n.validUntil ? rr(e.key, n.validUntil, t.today) : null, a, o = "이미 보유 중입니다", s = "held", c = {
+		label: "보유 인증 관리",
+		kind: "wait"
+	};
+	return i ? i.phase === "grace" ? (a = `만료 ${-i.daysLeft}일 지남 — ${i.graceUntil}까지 연장 신청 가능`, o = `유효기간이 지났지만 ${i.graceUntil}까지 연장 신청할 수 있습니다`, s = "now", c = {
+		label: "지금 연장 신청",
+		kind: "renew"
+	}, r.push({
+		weight: "core",
+		state: "warn",
+		text: `유효기간 ${i.validUntil} 지남 · 연장 신청 마지막 날 ${i.graceUntil}`
+	})) : i.phase === "todo" || i.phase === "notice" ? (a = `${$n[i.phase]} — 만료까지 ${i.daysLeft}일(${i.validUntil})`, o = i.phase === "todo" ? "갱신 서류를 준비할 때입니다" : "갱신 준비 시기가 다가왔습니다", c = {
+		label: "갱신 준비 시작",
+		kind: "renew"
+	}) : a = `유효 · ${i.validUntil} 까지(갱신 준비 ${i.noticeOn} 부터)` : a = e.validYears ? "유효기간을 적어 두면 갱신 준비일을 알려 드립니다" : "요건 유지 · 변경 신고 관리", Pr(e, t, r, s, o, a, c, n.validUntil || !e.validYears ? [] : ["유효기간"], "very_high");
+}
+function Ir(e) {
+	let t = e.researchUnit === "lab" || e.researchUnit === "dept", n = (e.patents ?? 0) > 0, r = sr(e) === !0 || e.rndPlan === !0;
+	return {
+		lab: t,
+		patents: n,
+		rnd: r,
+		count: [
+			t,
+			n,
+			r
+		].filter(Boolean).length
+	};
+}
+function Lr(e) {
+	let t = wn.innobiz;
+	if (wr(e, "innobiz")) return Fr(t, e);
+	let n = Ir(e), r = [
+		Dr(e),
+		kr(e, 3),
+		Ar(e)
+	];
+	r.push(Wn(e.ksic, e.industryGroup, e.industryText)), r.push(e.researchUnit === null ? {
+		weight: "core",
+		state: "unknown",
+		text: "연구조직(연구소 · 전담부서) — 확인 필요"
+	} : n.lab ? {
+		weight: "core",
+		state: "ok",
+		text: e.researchUnit === "lab" ? "기업부설연구소 보유" : "연구개발전담부서 보유"
+	} : {
+		weight: "core",
+		state: "warn",
+		text: "연구조직 없음 — 연구소 · 전담부서가 있으면 크게 유리"
+	}), r.push(e.patents === null ? {
+		weight: "core",
+		state: "unknown",
+		text: "특허 · 지식재산 — 확인 필요"
+	} : e.patents > 0 ? {
+		weight: "core",
+		state: "ok",
+		text: `특허 ${e.patents}건 보유`
+	} : {
+		weight: "core",
+		state: "warn",
+		text: "특허 없음 — 기술 성과 증빙 보강 필요"
+	}), r.push(sr(e) === null && e.rndPlan === null ? {
+		weight: "core",
+		state: "unknown",
+		text: "연구개발 활동 · 비용 — 확인 필요"
+	} : n.rnd ? {
+		weight: "core",
+		state: "ok",
+		text: sr(e) ? `연구개발비 ${cr(e)}` : "연구개발 계획 있음"
+	} : {
+		weight: "core",
+		state: "warn",
+		text: "연구개발 활동 기록이 약함"
+	}), r.push(e.revenue === null ? {
+		weight: "core",
+		state: "unknown",
+		text: "매출 · 재무 — 재무제표 필요"
+	} : e.operatingProfit !== null && e.operatingProfit < 0 ? {
+		weight: "core",
+		state: "warn",
+		text: "영업손실 — 재무 지표 보강 필요"
+	} : {
+		weight: "core",
+		state: "ok",
+		text: `매출 ${xr(e.revenue)}`
+	});
+	let i = e.researchUnit !== null && e.patents !== null && (sr(e) !== null || e.rndPlan !== null), a = fr(r), o = i && n.count === 0 ? Mr(a, "low") : n.count === 1 ? Mr(a, "medium") : a, s = Or(r), c = e.years !== null && e.years < 3, l = r.some((e) => e.weight === "must" && e.state === "no"), u, d, f, p;
+	if (c) {
+		let t = br(e, 3);
+		u = "too_early", d = `업력 3년 이상부터 신청 가능${t ? ` — ${t} 부터` : ""}`, f = n.lab ? "그 사이 연구소 · 특허를 쌓아 두면 바로 신청" : "먼저 연구소 · 벤처로 기반을 만들고 3년 차에", p = {
+			label: "업력 되는 날 알림",
+			kind: "wait"
+		};
+	} else l ? (u = "ineligible", d = r.find((e) => e.weight === "must" && e.state === "no").text, f = "제외 사유 해소 전에는 신청 불가", p = {
+		label: "제외 사유 확인",
+		kind: "confirm_facts"
+	}) : o === "unknown" ? (u = "need_info", d = `${s.slice(0, 2).join(", ")} 확인이 먼저 필요`, f = "정보를 채우면 바로 다시 판정", p = {
+		label: "모자란 정보 채우기",
+		kind: "confirm_facts"
+	}) : n.count === 0 && i ? (u = "low_priority", d = "연구조직 · 특허 · 연구개발이 아직 없어 이노비즈는 나중에 — 메인비즈가 더 맞을 수 있음", f = "기술 기반(연구조직 · 특허 · 연구개발)이 생기면 다시 검토", p = {
+		label: "메인비즈 살펴보기",
+		kind: "self_check"
+	}) : o === "very_high" || o === "high" ? (u = "now", d = `업력 요건 충족${n.lab ? " · 연구조직 보유" : ""}${n.patents ? " · 특허 보유" : ""} — 사전진단부터`, f = e.policyFundPlan ? "정책자금 신청 전에 준비 추천" : "지금 진행 추천", p = {
+		label: "사전진단 시작",
+		kind: "self_check"
+	}) : o === "medium" ? (u = "possible", d = `진행 가능 · ${r.filter((e) => e.state === "warn").map((e) => e.text.split(" — ")[0]).slice(0, 2).join(" · ") || "증빙"} 보강 권장`, f = "3개월 안에 증빙을 갖추고 검토", p = {
+		label: "사전진단 시작",
+		kind: "self_check"
+	}) : (u = "after_fix", d = "연구조직 · 특허 · R&D 기록을 먼저 보강", f = n.lab ? "특허 · 연구 기록 보강 후" : "연구소(또는 전담부서) 먼저 추천", p = {
+		label: "보강할 것 보기",
+		kind: "collect_docs"
+	});
+	return Pr(t, e, r, u, d, f, p, s, o);
+}
+function Rr(e, t) {
+	let n = wn.mainbiz;
+	if (wr(e, "mainbiz")) return Fr(n, e);
+	let r = [
+		Dr(e),
+		kr(e, 3),
+		Ar(e)
+	];
+	if (r.push(Yn(e.ksic, e.industryText)), e.totalAssets !== null && e.totalLiabilities !== null) {
+		let t = e.totalAssets - e.totalLiabilities;
+		if (t <= 0) r.push({
+			weight: "must",
+			state: "no",
+			text: "완전자본잠식 — 신청 제외"
+		});
+		else {
+			let n = e.totalLiabilities / t;
+			r.push(n >= 10 ? {
+				weight: "must",
+				state: "no",
+				text: `부채비율 ${Math.round(n * 100)}% — 1,000% 이상은 제외`
+			} : {
+				weight: "core",
+				state: n <= 2 ? "ok" : "warn",
+				text: `부채비율 ${Math.round(n * 100)}%`
+			});
+		}
+	} else r.push({
+		weight: "core",
+		state: "unknown",
+		text: "부채비율 · 자본잠식 — 재무제표 필요"
+	});
+	r.push(e.operatingProfit === null ? {
+		weight: "core",
+		state: "unknown",
+		text: "영업이익 — 재무제표 필요"
+	} : e.operatingProfit > 0 ? {
+		weight: "core",
+		state: "ok",
+		text: `영업이익 ${xr(e.operatingProfit)}`
+	} : {
+		weight: "core",
+		state: "warn",
+		text: "영업손실 — 경영 성과 보강 필요"
+	}), r.push(e.employees === null ? {
+		weight: "core",
+		state: "unknown",
+		text: "직원 수 — 확인 필요"
+	} : e.employees >= 5 ? {
+		weight: "core",
+		state: "ok",
+		text: `직원 ${e.employees}명 — 조직 · 인사 체계 평가 가능`
+	} : {
+		weight: "core",
+		state: "warn",
+		text: `직원 ${e.employees}명 — 조직 · 인사 체계 증빙이 약할 수 있음`
+	});
+	let i = e.evidence.find((e) => e.id === "hr_rules");
+	r.push(i?.have ? {
+		weight: "core",
+		state: "ok",
+		text: "취업규칙 · 인사 기록 있음"
+	} : {
+		weight: "core",
+		state: "warn",
+		text: "취업규칙 · 인사 · 교육 기록 보강"
+	});
+	let a = fr(r), o = Or(r), s = r.find((e) => e.weight === "must" && e.state === "no"), c = e.years !== null && e.years < 3, l = Ir(e), u, d, f, p;
+	if (c) {
+		let t = br(e, 3);
+		u = "too_early", d = `업력 3년 이상부터${t ? ` — ${t} 부터` : ""}`, f = "그 사이 사업계획 · 성과 관리 기록을 쌓아 두기", p = {
+			label: "업력 되는 날 알림",
+			kind: "wait"
+		};
+	} else s ? (u = "ineligible", d = s.text, f = "제외 사유 해소 전에는 신청 불가", p = {
+		label: "제외 사유 확인",
+		kind: "confirm_facts"
+	}) : a === "unknown" ? (u = "need_info", d = `${o.slice(0, 2).join(", ")} 확인이 먼저 필요`, f = "재무제표 · 직원 수를 채우면 바로 다시 판정", p = {
+		label: "모자란 정보 채우기",
+		kind: "confirm_facts"
+	}) : t && (t.recommendation === "now" || t.recommendation === "held") && l.count >= 2 ? (u = "low_priority", d = "진행 가능하나 기술 기반이 강해 이노비즈가 먼저", f = "이노비즈 뒤에 필요하면", p = {
+		label: "살펴보기",
+		kind: "self_check"
+	}) : a === "very_high" || a === "high" ? (u = "now", d = "업력 · 재무 요건 충족 — 경영 혁신 증빙만 갖추면 진행", f = e.policyFundPlan || e.procurement ? "정책자금 · 조달 전에 준비 추천" : "지금 진행 추천", p = {
+		label: "사전진단 시작",
+		kind: "self_check"
+	}) : a === "medium" ? (u = "possible", d = "진행 가능 · 경영 기록(계획 · 성과 · 인사) 보강 권장", f = "3개월 안에 검토", p = {
+		label: "사전진단 시작",
+		kind: "self_check"
+	}) : (u = "after_fix", d = "재무 · 조직 기록을 먼저 보강", f = "재무 개선 · 기록 정비 후", p = {
+		label: "보강할 것 보기",
+		kind: "collect_docs"
+	});
+	return Pr(n, e, r, u, d, f, p, o, a);
+}
+function zr(e) {
+	let t = wn.venture;
+	if (wr(e, "venture")) return Fr(t, e);
+	let n = e.researchUnit === "lab" || e.researchUnit === "dept", r = [];
+	r.push(e.researchUnit === null ? {
+		weight: "core",
+		state: "unknown",
+		text: "연구조직 — 확인 필요"
+	} : n ? {
+		weight: "core",
+		state: "ok",
+		text: "연구조직 보유 — 연구개발유형 가능성"
+	} : {
+		weight: "core",
+		state: "warn",
+		text: "연구조직 없음 — 연구개발유형은 연구소 · 전담부서 필요"
+	});
+	let i = xr(En.minExpenseWon);
+	e.rndExpense === null ? e.rndRange === "none" || e.rndRange === "under_50m" ? r.push({
+		weight: "core",
+		state: "warn",
+		text: `연구개발비 ${cr(e)} — ${i} 미만이면 연구개발유형 기준 미달`
+	}) : lr(e) ? r.push({
+		weight: "core",
+		state: "unknown",
+		text: `정확한 연구개발비 확인 필요 — 고른 범위(${ar[e.rndRange]})로는 공식 판단 불가(${i} 이상 · 매출 대비 비율)`
+	}) : r.push({
+		weight: "core",
+		state: "unknown",
+		text: `연구개발비 — ${i} 이상인지 확인 필요`
+	}) : r.push(e.rndExpense >= En.minExpenseWon ? {
+		weight: "core",
+		state: "ok",
+		text: `연구개발비 ${xr(e.rndExpense)}(${i} 이상)`
+	} : {
+		weight: "core",
+		state: "warn",
+		text: `연구개발비 ${xr(e.rndExpense)} — ${i} 미만`
+	});
+	let a = e.years !== null && e.years < 3, o = a || e.revenue === 0 ? !0 : null;
+	if (a) r.push({
+		weight: "core",
+		state: "ok",
+		text: "창업 3년 미만 — 매출 대비 비율 미적용(법 제2조의2 단서 · 5천만원 이상은 그대로)"
+	});
+	else if (e.rndExpense !== null && e.revenue !== null && e.revenue > 0) {
+		let t = e.rndExpense / e.revenue, n = (e) => `${Math.round(e * 1e3) / 10}%`, i = An(e.ksic, e.revenue);
+		i ? o = t >= i.ratio : t < En.minRatio && (o = !1), i ? r.push(t >= i.ratio ? {
+			weight: "core",
+			state: "ok",
+			text: `매출 대비 연구개발비 ${n(t)}(기준 ${n(i.ratio)} 이상 · 별표1 '${i.row}')`
+		} : {
+			weight: "core",
+			state: "warn",
+			text: `매출 대비 연구개발비 ${n(t)} — 기준 ${n(i.ratio)} 미만(별표1 '${i.row}')`
+		}) : r.push({
+			weight: "core",
+			state: "unknown",
+			text: `세부 업종 확인 필요 — 매출 대비 연구개발비 ${n(t)} · 기준 비율은 세부 업종(KSIC)과 매출 구간으로 정해짐(5~10%)`
+		});
+	}
+	let s = e.legacyVenture?.patentStatus === "filed" && !(e.patents ?? 0) ? `특허 출원 중${e.legacyVenture.applicationNumber ? `(${e.legacyVenture.applicationNumber})` : ""}` : "";
+	r.push(s && e.patents === null ? {
+		weight: "core",
+		state: "unknown",
+		text: `특허 등록 여부 — ${s} · 등록 확인 필요(출원도 기술성 자료)`
+	} : e.patents === null ? {
+		weight: "core",
+		state: "unknown",
+		text: "특허 — 확인 필요"
+	} : e.patents > 0 ? {
+		weight: "core",
+		state: "ok",
+		text: `특허 ${e.patents}건 — 혁신성 증빙`
+	} : {
+		weight: "core",
+		state: "warn",
+		text: s ? `등록 특허 없음 · ${s} — 혁신성장유형은 사업계획 · 기술성으로 평가` : "특허 없음 — 혁신성장유형은 사업계획 · 기술성으로 평가"
+	});
+	let c = fr(r), l = Or(r), u = n && (e.rndExpense ?? 0) >= En.minExpenseWon, d = u && o !== !1, f = n && lr(e), p, m, h;
+	c === "unknown" ? (p = "need_info", m = `${l.slice(0, 2).join(", ")} 확인이 먼저 필요`, h = "정보를 채우면 유형을 골라 드립니다") : d ? (p = "now", m = "연구개발유형 요건에 가까움 — 연구소 · 연구개발비 증빙으로", h = e.policyFundPlan ? "정책자금 신청 전에 준비 추천" : "지금 진행 추천") : u && o === !1 ? (p = "possible", m = "연구개발비 금액은 넘지만 매출 대비 비율이 기준 미만 — 비율을 맞추거나 혁신성장유형으로 검토", h = "연구개발비 비율을 맞춘 뒤(또는 혁신성장유형)") : f ? (p = "possible", m = "연구개발유형 가능성 — 정확한 연구개발비 확인 필요", h = "재무제표로 정확한 연구개발비를 확인한 뒤") : (e.patents ?? 0) > 0 || e.rndPlan ? (p = "possible", m = "혁신성장유형 검토 추천 — 기술성 · 성장성 평가", h = "사업계획서를 갖추고 검토") : !n && e.rndPlan === !1 && sr(e) !== !0 ? (p = "low_priority", m = "연구개발 · 특허 · 혁신 제품 계획이 생기면 검토 — 지금은 우선순위 낮음", h = "기술 · 혁신 계획이 생기면") : n ? (p = "possible", m = "연구개발비를 쌓으면 연구개발유형 가능", h = "연구개발비 5천만원 이상 쌓인 뒤") : (p = "after_fix", m = "연구소(또는 전담부서)를 먼저 — 연구개발유형 길이 열림", h = "연구소 먼저 추천");
+	let g = p === "low_priority" ? Mr(c, "low") : p !== "now" && c === "very_high" ? "high" : c;
+	return Pr(t, e, r, p, m, h, {
+		label: "벤처 준비 확인",
+		kind: "collect_docs"
+	}, l, g);
+}
+function Br(e) {
+	return wr(e, "venture") ? Tn.venture : e.size === "small" || e.size === null && e.employees !== null && e.employees < 50 ? e.months !== null && e.months < 36 ? Tn.smallStartup : Tn.small : e.size === "medium" ? Tn.medium : e.size === "mid_large" ? Tn.midLarge : e.size === "large" ? Tn.large : null;
+}
+function Vr(e) {
+	let t = wn.lab;
+	if (e.researchUnit === "lab" || Sr(e, "lab")) {
+		let n = Sr(e, "lab") ?? {
+			key: "lab",
+			validUntil: "",
+			note: ""
+		};
+		return Fr(t, {
+			...e,
+			held: [...e.held.filter((e) => e.key !== "lab"), n]
+		});
+	}
+	let n = Br(e), r = [];
+	e.researchers === null ? r.push({
+		weight: "must",
+		state: "unknown",
+		text: `연구전담요원 수 — 확인 필요${n ? `(${n}명 이상)` : ""}`
+	}) : n === null && e.researchers >= Tn.dept ? r.push({
+		weight: "must",
+		state: "unknown",
+		text: `기업 규모 — 확인 필요(연구전담요원 ${e.researchers}명 · 연구소 기준은 규모에 따라 2~10명)`
+	}) : n !== null && e.researchers >= n ? r.push({
+		weight: "must",
+		state: "ok",
+		text: `연구전담요원 ${e.researchers}명(기준 ${n}명 이상)`
+	}) : e.researchers >= Tn.dept ? r.push({
+		weight: "core",
+		state: "warn",
+		text: `연구전담요원 ${e.researchers}명 — 연구소 기준(${n ?? "?"}명) 미만, 전담부서는 가능`
+	}) : r.push({
+		weight: "must",
+		state: "no",
+		text: "연구전담요원 없음 — 최소 1명(전담부서)"
+	}), r.push({
+		weight: "core",
+		state: "unknown",
+		text: "독립된 연구공간 — 현장 확인 필요"
+	}), r.push(sr(e) === !0 ? {
+		weight: "core",
+		state: "ok",
+		text: "연구개발 활동 · 비용 있음"
+	} : e.rndPlan ? {
+		weight: "core",
+		state: "ok",
+		text: "연구개발 계획 있음"
+	} : {
+		weight: "core",
+		state: "unknown",
+		text: "연구개발 활동 — 확인 필요"
+	});
+	let i = fr(r), a = Or(r), o = e.researchers !== null && n !== null && e.researchers < n && e.researchers >= 1, s = e.researchers === 0 && e.rndPlan === !1 && sr(e) !== !0, c = e.researchUnit === "dept" ? "possible" : s ? "not_needed" : i === "very_low" ? "after_fix" : o ? "possible" : i === "unknown" ? "need_info" : "now";
+	return Pr(t, e, r, c, e.researchUnit === "dept" ? "전담부서 보유 — 인원이 늘면 연구소로 전환 검토" : s ? "연구개발 계획이 생기면 검토 — 지금은 필요 없음" : o ? "연구개발전담부서부터 — 인원이 늘면 연구소로" : c === "need_info" ? "연구 인력 · 공간 조건 확인 필요" : c === "after_fix" ? "연구 인력을 먼저 갖춰야 함" : "연구 인력 조건 충족 — 공간 · 서류 준비", c === "now" ? "지금 진행 추천 — 벤처 · 이노비즈의 바탕" : c === "not_needed" ? "연구개발을 시작할 때" : "인력 · 공간을 갖춘 뒤", {
+		label: "연구소 화면 열기",
+		kind: "open_tool"
+	}, a, i);
+}
+function Hr(e) {
+	let t = Tr(Lr(e), e);
+	return [
+		Vr(e),
+		Tr(zr(e), e),
+		t,
+		Tr(Rr(e, t), e),
+		...gr(e)
+	];
+}
+//#endregion
+//#region src/services/clientOpsAlerts.ts
+function Ur(e) {
+	let t = /^(\d{4})-(\d{2})-(\d{2})$/.exec(e.trim());
+	return t ? Date.UTC(Number(t[1]), Number(t[2]) - 1, Number(t[3])) : null;
+}
+function Wr(e, t) {
+	let n = Ur(e), r = Ur(t);
+	return n === null || r === null ? null : Math.round((r - n) / 864e5);
+}
+function Gr(e, t) {
+	return Wr(e, t);
+}
+function Kr(e, t) {
+	if (t === null) return null;
+	let n = /^(\d{4})-(\d{2})-(\d{2})$/.exec(e.trim());
+	if (!n) return null;
+	let r = Number(n[1]), i = Number(n[2]) - 1, a = Number(n[3]), o = new Date(Date.UTC(r, i + t, 1)), s = new Date(Date.UTC(o.getUTCFullYear(), o.getUTCMonth() + 1, 0)).getUTCDate();
+	return o.setUTCDate(Math.min(a, s)), `${o.getUTCFullYear()}-${String(o.getUTCMonth() + 1).padStart(2, "0")}-${String(o.getUTCDate()).padStart(2, "0")}`;
+}
+function qr(e, t, n, r) {
+	let i = r ?? m(e), a = typeof t.validUntil == "string" && /^\d{4}-\d{2}-\d{2}$/.test(t.validUntil) ? t.validUntil : null, o = t.received ? a ?? Kr(t.issuedAt, i.validMonths) : null, s = o ? Gr(n, o) : null, c = s !== null && s < 0, l = s !== null && s >= 0 && s <= 30;
+	return {
+		key: e,
+		label: i.label,
+		received: t.received,
+		expiresOn: o,
+		daysLeft: s,
+		expired: c,
+		expiringSoon: l,
+		usable: t.received && !c
+	};
+}
+//#endregion
+//#region src/services/vatReturnDoc.ts
+function Jr(e) {
+	return [...String(e || "").matchAll(/(20\d{2})-(\d{2})~(\d{2})\s+(-?[\d,]+)원/g)].map((e) => ({
+		from: `${e[1]}-${e[2]}`,
+		to: `${e[1]}-${e[3]}`,
+		base: Number(e[4].replace(/,/g, ""))
+	}));
+}
+function Yr(e) {
+	let t = Jr(e).sort((e, t) => e.to.localeCompare(t.to) || e.from.localeCompare(t.from)), n = t[t.length - 1];
+	if (!n) return null;
+	let r = (e) => `${Number(e.slice(0, 4)) - 1}${e.slice(4)}`, i = t.find((e) => e.from === r(n.from) && e.to === r(n.to));
+	return !i || i.base <= 0 ? null : {
+		cur: n,
+		prev: i,
+		pct: Math.round((n.base - i.base) / i.base * 100)
+	};
+}
+function Xr(e) {
+	return `${e.cur.from.slice(0, 4)}년 ${Number(e.cur.from.slice(5))}~${Number(e.cur.to.slice(5))}월 작년 같은 기간보다 ${e.pct > 0 ? "+" : ""}${e.pct}%`;
+}
+//#endregion
+//#region src/services/vatDoc.ts
+var Zr = String.raw`(20\d{2})\s*[.\-/년]\s*(\d{1,2})\s*[.\-/월]\s*(\d{1,2})\s*일?`;
+RegExp(`${Zr}\\s*[~∼～\\-]\\s*${Zr}`), new RegExp(Zr, "g");
+function Qr(e) {
+	let t = /(\d{4}년보다\s*[+-]?\d+%)/.exec(e)?.[1], n = /(20\d{2})년 (\d{1,2})개월 [^(]*\([^)]*작년 같은 기간보다\s*([+-]?\d+%)\)/.exec(e);
+	return [t ?? "", n ? `${n[1]}년 ${n[2]}개월 작년보다 ${n[3]}` : ""].filter(Boolean).join(" · ");
+}
+function $r(e) {
+	let t = /\d{4}년보다 ([+-]?\d+)%/.exec(e)?.[1], n = /작년 같은 기간보다 ([+-]?\d+)%/.exec(e)?.[1];
+	return {
+		trend3y: ((e) => e === void 0 ? null : Number(e) >= 3 ? "증가" : Number(e) <= -3 ? "감소" : "유지")(t),
+		thisYear: ((e) => e === void 0 ? null : Number(e) >= 3 ? "전년보다 증가" : Number(e) <= -3 ? "감소" : "비슷")(n)
+	};
+}
+//#endregion
+//#region src/tools/employment/lib/taxCredit.ts
+var ei = [
+	"서울",
+	"경기",
+	"인천"
+];
+function ti(e) {
+	return e ? ei.indexOf(e) >= 0 ? "metro" : "local" : null;
+}
+var ni = 2026, ri = {
+	metro: {
+		youth: [
+			700,
+			1600,
+			1700
+		],
+		normal: [
+			400,
+			900,
+			1e3
+		]
+	},
+	local: {
+		youth: [
+			1e3,
+			1900,
+			2e3
+		],
+		normal: [
+			700,
+			1200,
+			1300
+		]
+	}
+}, ii = (e, t, n) => ({
+	youth: e,
+	normal: t,
+	schedule: {
+		youth: [
+			e,
+			e,
+			e
+		],
+		normal: [
+			t,
+			t,
+			t
+		]
+	},
+	table: n
+});
+function ai(e, t, n = ni - 1) {
+	let r = n >= ni;
+	if (t === "sme") {
+		if (r) {
+			let t = ri[e === "local" ? "local" : "metro"];
+			return {
+				youth: t.youth[0],
+				normal: t.normal[0],
+				schedule: t,
+				table: 2026
+			};
+		}
+		return e === "local" ? ii(1550, 950, 2023) : ii(1450, 850, 2023);
+	}
+	return t === "mid" && !r ? ii(800, 450, 2023) : ii(0, 0, r ? 2026 : 2023);
+}
+function oi(e, t, n) {
+	return [
+		0,
+		1,
+		2
+	].map((r) => (e.schedule.youth[r] * t + e.schedule.normal[r] * n) * 1e4);
+}
+var si = (e) => Math.floor(e * 100 + 1e-6) / 100, ci = (e, t) => Math.max(0, Math.round((si(e) - si(t)) * 100) / 100);
+function li(e) {
+	let t = e || {}, n = typeof t.prevTotal == "number" && typeof t.curTotal == "number", r = n ? ci(t.curTotal, t.prevTotal) : null, i = typeof t.prevYouth == "number" && typeof t.curYouth == "number", a = i ? ci(t.curYouth, t.prevYouth) : null, o = a != null && r != null ? Math.min(a, r) : a, s = r != null && o != null ? Math.max(0, Math.round((r - o) * 100) / 100) : null, c = Number(t.unitYouth) || 0, l = Number(t.unitNormal) || 0, u = o == null ? null : Math.round(o * c * 1e4), d = s == null ? null : Math.round(s * l * 1e4), f = (u || 0) + (d || 0), p = r != null && a != null && a > r;
+	return {
+		computable: n,
+		youthKnown: i,
+		incTotal: r,
+		incYouth: o,
+		incNormal: s,
+		creditYouth: u,
+		creditNormal: d,
+		creditTotal: u != null || d != null ? f : null,
+		overYouth: p,
+		needsRecheck: p
+	};
+}
+function ui(e, t, n) {
+	let r = ai(t ?? "metro", n, e.cur.year);
+	return {
+		units: r,
+		estimate: li({
+			region: t,
+			sizeType: n,
+			prevTotal: e.prev.total,
+			prevYouth: e.prev.youth,
+			curTotal: e.cur.total,
+			curYouth: e.cur.youth,
+			unitYouth: r.youth,
+			unitNormal: r.normal
+		})
+	};
+}
+function di(e) {
+	return String(Math.round(e * 100) / 100);
+}
+function fi(e) {
+	let t = e, n = (e) => {
+		let t = e;
+		return !!t && typeof t.year == "number" && typeof t.total == "number" && typeof t.youth == "number" && typeof t.actualMonths == "number";
+	};
+	return t && n(t.prev) && n(t.cur) && (t.basis === "history" || t.basis === "current") ? t : null;
+}
+//#endregion
+//#region src/services/creditScoreDoc.ts
+function pi(e) {
+	let t = [...String(e || "").replace(/20\d{2}\s*[.\-/년]\s*\d{1,2}\s*[.\-/월]\s*\d{1,2}\s*일?/g, " ").matchAll(/(?<!\d)(\d{3})(?!\d)\s*점?/g)].map((e) => Number(e[1])).filter((e) => e >= 100 && e <= 999);
+	return t.length ? Math.min(...t) : null;
+}
+function mi(e) {
+	return /(20\d{2}-\d{2}-\d{2})\s*조회/.exec(String(e || ""))?.[1] ?? "";
+}
+function hi(e) {
+	return e >= 900 ? "900점 이상" : e >= 800 ? "800점대" : e >= 700 ? "700점대" : e >= 600 ? "600점대" : "600점 미만";
+}
+//#endregion
+//#region src/services/taxCalc.ts
+var gi = new Intl.NumberFormat("ko-KR");
+function L(e) {
+	if (e == null || isNaN(e)) return "-";
+	let t = e < 0 ? "-" : "", n = Math.round(Math.abs(e));
+	return t + gi.format(n) + "원";
+}
+function R(e, t) {
+	return e == null || !Number.isFinite(e) ? "-" : (e * 100).toFixed(t === void 0 ? 1 : t) + "%";
+}
+var _i = /^(?:(\d*(?:\.\d+)?)천)?(?:(\d*(?:\.\d+)?)백)?(?:(\d*(?:\.\d+)?)십)?(\d+(?:\.\d+)?)?$/, vi = /^(?:([\d.천백십]*)조)?(?:([\d.천백십]*)억)?(?:([\d.천백십]*)만)?([\d.천백십]*)$/;
+function yi(e) {
+	if (e === "") return 1;
+	let t = _i.exec(e);
+	if (!t) return null;
+	let n = (e) => e === void 0 ? 0 : e === "" ? 1 : Number(e);
+	return n(t[1]) * 1e3 + n(t[2]) * 100 + n(t[3]) * 10 + (t[4] ? Number(t[4]) : 0);
+}
+function bi(e) {
+	let t = String(e ?? "").replace(/[\s,]/g, "").replace(/원$/, ""), n = !1, r = /^\((.+)\)$/.exec(t);
+	if (r && (n = !0, t = r[1]), /^[-△]/.test(t) && (n = !n, t = t.slice(1)), t === "") return null;
+	let i = vi.exec(t);
+	if (!i) return null;
+	let [, a, o, s, c] = i, l = 0;
+	if (a === void 0 && o === void 0 && s === void 0) {
+		if (c === "") return null;
+		let e = /^\d+(?:\.\d+)?$/.test(c) ? Number(c) : yi(c);
+		if (e === null) return null;
+		l = e;
+	} else {
+		for (let [e, t] of [
+			[a, 0xe8d4a51000],
+			[o, 1e8],
+			[s, 1e4]
+		]) {
+			if (e === void 0) continue;
+			let n = yi(e);
+			if (n === null) return null;
+			l += n * t;
+		}
+		if (c) {
+			let e = yi(c);
+			if (e === null) return null;
+			l += s === void 0 && o !== void 0 && /[천백십]/.test(c) ? e * 1e4 : e;
+		}
+	}
+	return n ? -l : l;
+}
+function xi(e) {
+	let t = String(e ?? "").replace(/[\s,]/g, "").replace(/원$/, ""), n = bi(t);
+	if (n !== null && Number.isFinite(n)) return n;
+	let r = parseFloat(t);
+	return isNaN(r) ? 0 : r;
+}
+function Si(e) {
+	return e.kind === "rows";
+}
+function Ci(e) {
+	let t = {}, n = (e) => {
+		Si(e) ? t[e.id] = e.defaults.map((e) => ({ ...e })) : t[e.id] = e.default;
+	};
+	for (let t of e.shared ?? []) t.fields.forEach(n);
+	for (let t of e.subs) for (let e of t.groups) e.fields.forEach(n);
+	return t;
+}
+function z(e) {
+	return {
+		num: (t) => xi(typeof e[t] == "string" ? e[t] : ""),
+		str: (t) => typeof e[t] == "string" ? e[t] : "",
+		rows: (t) => Array.isArray(e[t]) ? e[t] : []
+	};
+}
+var B = (e, t, n) => ({
+	k: e,
+	v: t,
+	cls: n
+}), wi = (e) => ({
+	k: e,
+	v: "",
+	cls: "divider"
+}), V = (e, t, n, r) => ({
+	id: e,
+	label: t,
+	type: "amount",
+	default: n,
+	hint: r
+}), H = (e, t, n, r = {}) => ({
+	id: e,
+	label: t,
+	type: "number",
+	default: n,
+	...r
+}), U = (e, t, n, r) => ({
+	id: e,
+	label: t,
+	type: "select",
+	default: r,
+	options: n
+}), Ti = (e, t, n) => ({
+	id: e,
+	label: t,
+	type: "date",
+	default: n
+}), Ei = (e, t, n) => ({
+	id: e,
+	label: t,
+	type: "text",
+	default: n
+});
+function Di(e) {
+	let { num: t, str: n } = z(e), r = t("g_principal"), i = t("g_rate") / 100, a = t("g_corp") / 100, o = t("g_inc") / 100, s = t("g_ins") / 100, c = n("g_debt") === "있음", l = t("g_borrow") / 100, u = Math.max(1, Math.min(10, Math.round(t("g_years")))), d = [], f = 0;
+	for (let e = 1; e <= 10; e++) {
+		let t = r * i, n = t * a, u = t * o, p = t * s, m = c ? r * l * a : 0, h = n + u + p + m;
+		f += h, d.push({
+			y: e,
+			principal: r,
+			interest: t,
+			corpTax: n,
+			incTax: u,
+			insBurden: p,
+			nonDeduct: m,
+			annual: h,
+			cum: f
+		});
+	}
+	let p = d[0].annual, m = d[u - 1].cum, h = d[9].cum;
+	return {
+		blocks: [{
+			id: "g_out",
+			title: "결과 요약",
+			tone: "dark",
+			lines: [
+				B("연간 손실액 (1년차 기준)", L(p)),
+				B(`분석기간(${u}년) 누적손실`, L(m), "highlight"),
+				B("10년 방치 시 누적손실", L(h), "big"),
+				B("10년 누적손실 / 원금 비율", R(h / r))
+			]
+		}],
+		tables: [{
+			id: "g_table",
+			title: "연도별 손실 계산표",
+			head: [
+				"연차",
+				"가지급금 잔액",
+				"인정이자",
+				"법인세추가부담",
+				"대표이사 소득세",
+				"4대보험 추가",
+				"지급이자 손금불산입",
+				"연간손실합계",
+				"누적손실"
+			],
+			rows: d.map((e) => ({
+				best: e.y === u,
+				cells: [
+					String(e.y),
+					L(e.principal),
+					L(e.interest),
+					L(e.corpTax),
+					L(e.incTax),
+					L(e.insBurden),
+					L(e.nonDeduct),
+					L(e.annual),
+					L(e.cum)
+				]
+			})),
+			note: "※ 가지급금 원금은 상환되지 않는다고 가정하며(잔액 고정), 매년 동일한 인정이자율을 적용해 인정이자를 계산합니다. 인정이자가 다시 가지급금에 가산되는 경우(복리)에는 손실 규모가 본 표보다 더 커질 수 있습니다. 본 계산기는 상담·교육용 참고자료입니다."
+		}]
+	};
+}
+var W = {
+	natPension: .0475,
+	natPensionCap: 659e4,
+	health: .03595,
+	ltc: .1314,
+	local: .1,
+	basicDeduct: 15e5,
+	stdCredit: 13e4,
+	earnedCap: 2e7,
+	corpLow: .11,
+	corpHigh: .22
+};
+function Oi(e) {
+	let t;
+	return t = e <= 5e6 ? e * .7 : e <= 15e6 ? 35e5 + (e - 5e6) * .4 : e <= 45e6 ? 75e5 + (e - 15e6) * .15 : e <= 1e8 ? 12e6 + (e - 45e6) * .05 : 1475e4 + (e - 1e8) * .02, Math.min(t, W.earnedCap);
+}
+function ki(e) {
+	return e <= 14e6 ? e * .06 : e <= 5e7 ? e * .15 - 126e4 : e <= 88e6 ? e * .24 - 576e4 : e <= 15e7 ? e * .35 - 1544e4 : e <= 3e8 ? e * .38 - 1994e4 : e <= 5e8 ? e * .4 - 2594e4 : e <= 1e9 ? e * .42 - 3594e4 : e * .45 - 6594e4;
+}
+function Ai(e) {
+	return e <= 33e6 ? 74e4 : e <= 7e7 ? Math.max(74e4 - (e - 33e6) * .008, 66e4) : e <= 12e7 ? Math.max(66e4 - (e - 7e7) * .5, 5e5) : Math.max(5e5 - (e - 12e7) * .5, 2e5);
+}
+function ji(e) {
+	let t = e * 12, n = Math.round(Math.min(e, W.natPensionCap) * W.natPension) * 12, r = Math.round(e * W.health) * 12, i = Math.round(Math.round(e * W.health) * W.ltc) * 12, a = n + r + i, o = Oi(t), s = o + W.basicDeduct + a, c = Math.max(t - s, 0), l = Math.round(Math.max(ki(c), 0)), u = l <= 13e5 ? l * .55 : 715e3 + (l - 13e5) * .3;
+	u = Math.min(u, Ai(t));
+	let d = Math.max(l - u - W.stdCredit, 0), f = Math.round(d * W.local), p = d + f + a, m = Math.round(t * W.corpLow), h = Math.round(t * W.corpHigh), g = p - m, _ = p - h;
+	return {
+		annual: t,
+		pension: n,
+		health: r,
+		ltc: i,
+		insTotal: a,
+		earnedDed: o,
+		totalDed: s,
+		base: c,
+		grossTax: l,
+		credit: u,
+		finalTax: d,
+		localTax: f,
+		personalTotal: p,
+		corpSaveLow: m,
+		corpSaveHigh: h,
+		netOutLow: g,
+		netOutHigh: _,
+		afterTax: t - p,
+		effRate: p / t
+	};
+}
+function Mi(e) {
+	let { num: t } = z(e), n = ji(t("s_monthly")), r = [];
+	for (let e = 1e6; e <= 2e7; e += 1e6) r.push({
+		m: e,
+		r: ji(e)
+	});
+	let i = r[0], a = r[0];
+	return r.forEach((e) => {
+		e.r.netOutLow < i.r.netOutLow && (i = e), e.r.netOutHigh < a.r.netOutHigh && (a = e);
+	}), {
+		blocks: [{
+			id: "s_personal",
+			title: "개인 부담 계산",
+			tone: "light",
+			lines: [
+				B("연간 총급여", L(n.annual)),
+				B("국민연금(연)", L(n.pension)),
+				B("건강보험(연)", L(n.health)),
+				B("장기요양(연)", L(n.ltc)),
+				B("4대보험 합계", L(n.insTotal)),
+				B("근로소득공제", L(n.earnedDed)),
+				B("과세표준", L(n.base)),
+				B("산출세액", L(n.grossTax)),
+				B("근로소득세액공제", L(n.credit)),
+				B("결정세액(소득세)", L(n.finalTax)),
+				B("지방소득세", L(n.localTax)),
+				B("개인 부담 총액", L(n.personalTotal), "highlight")
+			]
+		}, {
+			id: "s_corp",
+			title: "법인세 절감 & 순유출 비교",
+			tone: "dark",
+			lines: [
+				wi("과표 2억 이하 법인 (11%)"),
+				B("법인세 절감액", L(n.corpSaveLow)),
+				B("실질 순유출액", L(n.netOutLow), "big"),
+				wi("과표 2억 초과 법인 (22%)"),
+				B("법인세 절감액", L(n.corpSaveHigh)),
+				B("실질 순유출액", L(n.netOutHigh), "big"),
+				wi("법인세율 무관"),
+				B("세후 실수령액", L(n.afterTax)),
+				B("개인 실효부담률", R(n.effRate))
+			]
+		}],
+		tables: [{
+			id: "s_table",
+			title: "월 급여별 순유출 시뮬레이션 (100만원~2,000만원)",
+			head: [
+				"월급여",
+				"연간총급여",
+				"4대보험계",
+				"결정세액",
+				"개인부담총액",
+				"순유출액(11%)",
+				"순유출액(22%)",
+				"세후실수령액",
+				"실효부담률"
+			],
+			rows: r.map((e) => ({
+				best: e.m === i.m || e.m === a.m,
+				cells: [
+					L(e.m),
+					L(e.r.annual),
+					L(e.r.insTotal),
+					L(e.r.finalTax),
+					L(e.r.personalTotal),
+					L(e.r.netOutLow),
+					L(e.r.netOutHigh),
+					L(e.r.afterTax),
+					R(e.r.effRate)
+				]
+			})),
+			note: "노란색으로 표시된 행이 각 법인세율 구간에서 실질 순유출액이 가장 낮은(최적) 월 급여입니다. 대표이사는 고용·산재보험 적용 제외를 가정합니다."
+		}]
+	};
+}
+function Ni(e) {
+	let t = e.shares, n = e.ratePct / 100, r = e.asset, i = e.debt, a = e.reBook, o = e.reFair, s = r - i + (o - a) - e.severance + e.goodwill, c = t > 0 ? s / t : 0, l = r + o - a > 0 ? o / (r + o - a) : 0, u = e.income, d = e.months, f = e.caps, p = [
+		0,
+		0,
+		0
+	];
+	for (let e = 0; e < 3; e++) {
+		let t = f[e] * n * d[e] / 12;
+		for (let r = e + 1; r < 3; r++) t += f[r] * n;
+		p[e] = t;
+	}
+	let m = [
+		u[0] + p[0],
+		u[1] + p[1],
+		u[2] + p[2]
+	], h = m.map((e) => t > 0 ? e / t : 0), g = [
+		1,
+		2,
+		3
+	], _ = (h[0] * g[0] + h[1] * g[1] + h[2] * g[2]) / 6, v = n > 0 ? _ / n : 0, y = l >= .8, b = y ? "특수법인" : !y && l >= .5 && l < .8 ? "부동산과다보유법인" : "일반법인", x = e.corpType, S = x === "특수법인" ? 1 : x === "부동산과다보유법인" ? .6 : .4, C = 1 - S, w = c * S + v * C, T = c * .8, E = Math.max(w, T), D = E * t;
+	return {
+		netAssetValue: s,
+		perShareNetAsset: c,
+		reRatio: l,
+		autoType: b,
+		netIncome: m,
+		perShareIncome: h,
+		weightedAvg: _,
+		perShareIncomeValue: v,
+		corpType: x,
+		wNetAsset: S,
+		wIncome: C,
+		weightedValue: w,
+		minFloor: T,
+		finalPerShare: E,
+		totalValue: D,
+		priceRatio: s === 0 ? 0 : D / s
+	};
+}
+function Pi(e) {
+	let { num: t, str: n } = z(e), r = Ni({
+		shares: t("v_shares"),
+		ratePct: t("v_rate"),
+		asset: t("v_asset"),
+		debt: t("v_debt"),
+		reBook: t("v_re_book"),
+		reFair: t("v_re_fair"),
+		severance: t("v_severance"),
+		goodwill: t("v_goodwill"),
+		corpType: n("v_type"),
+		income: [
+			t("v_inc0"),
+			t("v_inc1"),
+			t("v_inc2")
+		],
+		months: [
+			t("v_month0"),
+			t("v_month1"),
+			t("v_month2")
+		],
+		caps: [
+			t("v_cap0"),
+			t("v_cap1"),
+			t("v_cap2")
+		]
+	});
+	return {
+		hint: `참고 자동판정 결과: ${r.autoType} (부동산비율 ${R(r.reRatio)} 기준, 실제 반영값은 아래 직접 선택입니다)`,
+		blocks: [{
+			id: "v_out",
+			title: "평가 결과",
+			tone: "dark",
+			lines: [
+				B("순자산가액", L(r.netAssetValue)),
+				B("1주당 순자산가치", L(r.perShareNetAsset)),
+				B("1주당 순손익가치", L(r.perShareIncomeValue)),
+				B("법인구분 (반영값)", r.corpType),
+				B("가중치 (순자산/순손익)", `${R(r.wNetAsset, 0)} / ${R(r.wIncome, 0)}`),
+				B("A. 가중평균액", L(r.weightedValue)),
+				B("B. 최저시가기준 (순자산×80%)", L(r.minFloor)),
+				B("1주당 평가액 (Max A,B)", L(r.finalPerShare), "big"),
+				B("기업가치 평가액", L(r.totalValue), "highlight"),
+				B("순자산대비 주가비율", R(r.priceRatio))
+			]
+		}]
+	};
+}
+function Fi(e) {
+	return e <= 1e8 ? e * .1 : e <= 5e8 ? e * .2 - 1e7 : e <= 1e9 ? e * .3 - 6e7 : e <= 3e9 ? e * .4 - 16e7 : e * .5 - 46e7;
+}
+function Ii(e) {
+	let { num: t, str: n } = z(e), r = t("h_re"), i = t("h_fin"), a = t("h_etc"), o = t("h_gift"), s = t("h_exempt"), c = t("h_due"), l = t("h_funeral"), u = t("h_debt"), d = Math.min(Math.max(l, 5e6), 15e6), f = r + i + a + o - s - (c + d + u), p = n("h_spouse") === "예", m = t("h_children"), h = t("h_minor"), g = t("h_minor_yr"), _ = t("h_old"), v = t("h_disabled"), y = t("h_disabled_yr"), b = m * 5e7, x = h * 1e7 * g, S = _ * 5e7, C = v * 1e7 * y, w = 2e8 + b + x + S + C, T = Math.max(5e8, w), E = t("h_spouse_actual"), D = t("h_spouse_legal"), O = p ? Math.min(Math.max(Math.min(E, D), 5e8), 3e9) : 0, k = i, A = k <= 2e7 ? k : Math.min(Math.max(k * .2, 2e7), 2e8), j = n("h_house_ok") === "예", ee = t("h_house_val"), te = j ? Math.min(ee, 6e8) : 0, ne = T + O + A + te, re = Math.max(f - ne, 0), ie = Fi(re), ae = n("h_skip"), oe = ie * (ae === "할증30%" ? .3 : ae === "할증40%(미성년20억초과)" ? .4 : 0), se = t("h_gift_credit"), ce = ie + oe - se, le = ce * .03;
+	return {
+		re: r,
+		fin: i,
+		etc: a,
+		taxBase0: f,
+		lumpDed: T,
+		spouseDed: O,
+		finDed: A,
+		houseDed: te,
+		totalDed: ne,
+		taxBase: re,
+		grossTax: ie,
+		skipTax: oe,
+		reportCredit: le,
+		finalTax: Math.max(ce - le, 0)
+	};
+}
+function Li(e) {
+	let t = Ii(e);
+	return { blocks: [{
+		id: "h_out",
+		title: "상속세 계산 결과",
+		tone: "dark",
+		lines: [
+			B("상속세 과세가액", L(t.taxBase0)),
+			B("일괄공제(기초+인적 vs 5억)", L(t.lumpDed)),
+			B("배우자상속공제", L(t.spouseDed)),
+			B("금융재산상속공제", L(t.finDed)),
+			B("동거주택상속공제", L(t.houseDed)),
+			B("상속공제 합계", L(t.totalDed)),
+			B("상속세 과세표준", L(t.taxBase)),
+			B("산출세액", L(t.grossTax)),
+			B("세대생략 할증세액", L(t.skipTax)),
+			B("신고세액공제(3%)", L(t.reportCredit)),
+			B("납부할 상속세", L(t.finalTax), "big")
+		]
+	}] };
+}
+function Ri(e) {
+	let t = Ii(e), { rows: n } = z(e), r = t.re + t.fin + t.etc, i = t.finalTax, a = 0, o = n("h2_rows").map((e) => {
+		let t = xi(e.ratio) / 100 || 0;
+		return a += t, {
+			name: e.name ?? "",
+			rel: e.rel ?? "",
+			ratio: t
+		};
+	}), s = [
+		B("총 상속재산가액", L(r)),
+		B("납부할 상속세", L(i)),
+		B("지분율 합계", R(a)),
+		wi("상속인별 배분")
+	], c = 0, l = 0;
+	return o.forEach((e) => {
+		let t = e.ratio * r, n = e.ratio * i;
+		c += t, l += n, s.push(B(`${e.name} (${e.rel})`, `${L(t)} / 세액 ${L(n)}`));
+	}), s.push(B("합계", `${L(c)} / ${L(l)}`, "highlight")), { blocks: [{
+		id: "h2_out",
+		title: "상속인별 실제 재산가액 및 부담세액",
+		tone: "dark",
+		lines: s
+	}] };
+}
+function zi(e) {
+	let { num: t, str: n } = z(e), r = t("j_fair"), i = t("j_cost"), a = t("j_qty"), o = t("j_price"), s = n("j_rel"), c = n("j_major"), l = r * a, u = i * a, d = s === "상증세법상 특수관계인" ? Math.min(l * .3, 3e8) : 3e8, f = l - d, p = l + d, m = "정상거래";
+	o < f ? m = "저가거래" : o > p && (m = "고가거래");
+	let h = o - u, g = 0;
+	h > 0 && (g = c === "대주주" ? h <= 3e8 ? h * .2 : 3e8 * .2 + (h - 3e8) * .25 : h * .1);
+	let _ = (m === "정상거래" ? o : l) * .0035, v = m === "저가거래" ? l - o - d : 0, y = m === "고가거래" ? o - l - d : 0, b = Math.min(l * .05, 3e8), x = Math.abs(l - o) >= b ? "해당 (시가로 재계산 과세)" : "해당없음";
+	return { blocks: [{
+		id: "j_out",
+		title: "계산 결과",
+		tone: "dark",
+		lines: [
+			B("양도주식 가액(시가총액)", L(l)),
+			B("취득가액", L(u)),
+			B("이익증여 판정 기준금액", L(d)),
+			B("정상거래가 범위", `${L(f)} ~ ${L(p)}`),
+			B("거래가 판정", m, "highlight"),
+			B("양도차익(과세표준)", L(h)),
+			B("양도세", L(g)),
+			B("증권거래세", L(_)),
+			B("저가거래 이익증여(양수자)", L(v)),
+			B("고가거래 이익증여(양도자)", L(y)),
+			B("소득세법 부당행위계산 판정", x)
+		]
+	}] };
+}
+function Bi(e) {
+	return e === "배우자" ? 6e8 : e === "직계존속(성년)" ? 5e7 : e === "직계존속(미성년)" ? 2e7 : e === "직계비속" ? 5e7 : e === "기타친족" ? 1e7 : 0;
+}
+function Vi(e) {
+	let { num: t, str: n } = z(e), r = (e) => {
+		let r = t("k_fair" + e), i = t("k_qty" + e), a = t("k_prior" + e), o = n("k_rel" + e), s = r * i + a, c = Bi(o), l = Math.max(s - c, 0), u = Fi(l), d = Fi(Math.max(a - c, 0));
+		return {
+			total: s,
+			ded: c,
+			base: l,
+			grossTax: u,
+			priorTax: d,
+			finalTax: u - d
+		};
+	}, i = r("1"), a = r("2"), o = (e, t) => [
+		wi(e),
+		B("증여재산가액", L(t.total)),
+		B("증여공제", L(t.ded)),
+		B("과세표준", L(t.base)),
+		B("산출증여세", L(t.grossTax)),
+		B("기납부증여세공제", L(t.priorTax)),
+		B("납부할 증여세", L(t.finalTax), "big")
+	];
+	return { blocks: [{
+		id: "k_out",
+		title: "증여세 계산 결과",
+		tone: "dark",
+		lines: [...o("예시1", i), ...o("예시2", a)]
+	}] };
+}
+function Hi(e) {
+	return e <= 12e6 ? e * .06 : e <= 46e6 ? e * .15 - 108e4 : e <= 88e6 ? e * .24 - 522e4 : e <= 15e7 ? e * .35 - 149e5 : e <= 3e8 ? e * .38 - 194e5 : e <= 5e8 ? e * .4 - 254e5 : e <= 1e9 ? e * .42 - 354e5 : e * .45 - 654e5;
+}
+function Ui(e) {
+	let { num: t } = z(e), n = t("q_pay"), r = t("q_basic"), i = t("q_credit"), a = t("q_health"), o = Oi(n), s = n - o - r, c = Math.max(Hi(s), 0), l = c - i, u = l + l * .1, d = u + a, f = d / n, p = t("q_corptax_base"), m = Math.min(p, 2e8) * .1 + Math.max(p - 2e8, 0) * .2, h = m * (t("q_sme") / 100), g = t("q_mintax"), _ = m - h - g - t("q_rnd") + (Math.min(p, 2e8) * .01 + Math.max(p - 2e8, 0) * .02), v = _ / p;
+	return { blocks: [{
+		id: "q_out",
+		title: "개인 부담 vs 법인 부담",
+		tone: "dark",
+		lines: [
+			wi("대표 개인 부담"),
+			B("근로소득공제", L(o)),
+			B("과세표준", L(s)),
+			B("산출세액", L(c)),
+			B("납부소득세(지방세포함)", L(u)),
+			B("담세액 계(소득세+건보료)", L(d), "highlight"),
+			B("부담률", R(f)),
+			wi("법인 부담"),
+			B("법인세 산출세액", L(m)),
+			B("중소기업특별세액감면액", L(h)),
+			B("납부법인세", L(_), "highlight"),
+			B("부담률(납부법인세/과표)", R(v))
+		]
+	}] };
+}
+function Wi(e) {
+	let { num: t, str: n } = z(e), r = new Date(n("r_start")), i = new Date(n("r_end")), a = t("r_mult_pre"), o = t("r_mult_post"), s = t("r_avg1"), c = t("r_avg2"), l = t("r_avg3"), u = new Date(2019, 11, 31), d = (2019 - r.getFullYear()) * 12 + (12 - (r.getMonth() + 1)) + 1;
+	r > u && (d = 0);
+	let f = r > u ? r : new Date(2020, 0, 1), p = (i.getFullYear() - f.getFullYear()) * 12 + (i.getMonth() - f.getMonth()) + 1;
+	(i < new Date(2020, 0, 1) || i < f) && (p = 0), Number.isFinite(d) || (d = 0), Number.isFinite(p) || (p = 0);
+	let m = d + p, h = Math.min(a, 3), g = Math.min(o, 2), _ = s * .1 * (d / 12) * h, v = c * .1 * (p / 12) * g, y = _ + v, b = l * .1 * (m / 12);
+	return { blocks: [{
+		id: "r_out",
+		title: "퇴직소득 한도 계산",
+		tone: "dark",
+		lines: [
+			B("근속월수 (~2019.12.31)", m + "개월 중 " + d + "개월"),
+			B("근속월수 (2020.1.1~)", p + "개월"),
+			B("2019년까지분 퇴직소득금액", L(_)),
+			B("2020년이후분 퇴직소득금액", L(v)),
+			B("정관 규정 있을 시 퇴직소득한도", L(y), "big"),
+			B("정관 규정 없을 시 퇴직소득한도", L(b), "highlight")
+		]
+	}] };
+}
+function Gi(e) {
+	let { num: t, str: n } = z(e), r = new Date(n("t_start")), i = new Date(n("t_end")), a = t("t_amount"), o = Math.ceil(((i.getFullYear() - r.getFullYear()) * 12 + (i.getMonth() - r.getMonth())) / 12), s;
+	s = o <= 5 ? o * 1e6 : o <= 10 ? (o - 5) * 2e6 + 5e6 : o <= 20 ? (o - 10) * 25e5 + 15e6 : (o - 20) * 3e6 + 4e7;
+	let c = a - s, l = o > 0 ? c * 12 / o : 0, u;
+	u = l < 8e6 ? l : l < 7e7 ? (l - 8e6) * .6 + 8e6 : l < 1e8 ? (l - 7e7) * .55 + 452e5 : l < 3e8 ? (l - 1e8) * .45 + 617e5 : (l - 3e8) * .35 + 1517e5;
+	let d = l - u, f = Math.max(Hi(d), 0), p = Math.floor(f * o / 12 / 10) * 10, m = Math.floor(p * .1 / 10) * 10, h = p + m, g = a > 0 ? h / a : 0;
+	return { blocks: [{
+		id: "t_out",
+		title: "퇴직소득세 계산 결과",
+		tone: "dark",
+		lines: [
+			B("근속연수", Number.isFinite(o) ? o + "년" : "-"),
+			B("근속공제", L(s)),
+			B("근속공제 후 산출액", L(c)),
+			B("환산급여액", L(l)),
+			B("환산급여 차등공제", L(u)),
+			B("퇴직소득 과세표준", L(d)),
+			B("환산산출세액", L(f)),
+			B("퇴직소득세액", L(p)),
+			B("지방소득세", L(m)),
+			B("납부 세액", L(h), "big"),
+			B("실세율", R(g))
+		]
+	}] };
+}
+function Ki(e) {
+	return e > 0 ? e <= 2e8 ? e * .09 : e <= 2e10 ? e * .19 - 2e7 : e <= 3e11 ? e * .21 - 42e7 : e * .24 - 942e7 : 0;
+}
+function qi(e) {
+	return e > 0 ? e <= 2e8 ? e * .1 : e <= 2e10 ? e * .2 - 2e7 : e <= 3e11 ? e * .22 - 42e7 : e * .25 - 942e7 : 0;
+}
+function Ji(e, t, n, r) {
+	for (let i = 0; i < 80; i++) {
+		let i = (n + r) / 2;
+		e(i) < t ? n = i : r = i;
+	}
+	return (n + r) / 2;
+}
+function Yi(e) {
+	let { rows: t } = z(e), n = t("w_share_rows"), r = n.map((e) => e.name ?? ""), i = n.map((e) => e.cat ?? ""), a = n.map((e) => xi(e.qty) || 0), o = a.reduce((e, t) => e + t, 0), s = a.map((e) => o > 0 ? e / o : 0), c = s.filter((e, t) => !i[t].startsWith("여러 명 합침"));
+	return {
+		names: r,
+		cats: i,
+		qtys: a,
+		ratios: s,
+		maxRatio: Math.max(0, ...c),
+		total: o
+	};
+}
+function Xi(e, t, n, r) {
+	let i = [];
+	return n.names.forEach((e, t) => {
+		if (n.ratios[t] <= 0) return;
+		let a = r * n.ratios[t], o = a >= 1e8;
+		i.push({
+			best: o,
+			cells: [
+				e,
+				n.cats[t] || "-",
+				R(n.ratios[t]),
+				L(a),
+				o ? "O 과세" : "X 비과세"
+			]
+		});
+	}), {
+		id: e,
+		title: t,
+		head: [
+			"주주",
+			"구분",
+			"지분율",
+			"증여의제이익",
+			"판정"
+		],
+		rows: i
+	};
+}
+function Zi(e) {
+	let t = [];
+	return e.names.forEach((n, r) => {
+		e.qtys[r] <= 0 || t.push(B(`${n} (${e.cats[r] || "-"})`, R(e.ratios[r])));
+	}), t.push(B("지배주주(최대주주) 지분율", R(e.maxRatio), "highlight")), t;
+}
+function Qi(e) {
+	let { num: t } = z(e), n = Yi(e), r = t("w1_principal"), i = t("w1_rate") / 100, a = r * i, o = a * n.maxRatio;
+	return {
+		blocks: [{
+			id: "w_share",
+			title: "주주별 지분율",
+			tone: "light",
+			lines: Zi(n)
+		}, {
+			id: "w1_out",
+			title: "판정 결과",
+			tone: "dark",
+			lines: [
+				B("특정법인의 이익(대여원금×적정이자율)", L(a)),
+				B("산출액(이익×지배주주지분율)", L(o)),
+				B("1억원 이상 여부", o >= 1e8 ? "O (과세대상)" : "X (비과세)", "highlight"),
+				B("과세되지 않는 대여원금 한도", L(i * n.maxRatio > 0 ? 1e8 / (i * n.maxRatio) : 0))
+			]
+		}],
+		tables: [Xi("w1_table", "주주별 증여의제 판정", n, a)]
+	};
+}
+function $i(e) {
+	let { num: t } = z(e), n = Yi(e), r = t("w2_income"), i = t("w2_amount"), a = r + i, o = qi(r), s = qi(a), c = s - o, l = a > 0 ? s * Math.min(i / a, 1) : 0, u = i - l, d = n.maxRatio > 0 ? Ji((e) => {
+		let t = r + e, i = qi(t);
+		return (e - (t > 0 ? i * Math.min(e / t, 1) : 0)) * n.maxRatio;
+	}, 1e8, 0, 0x9184e72a000) : NaN;
+	return {
+		blocks: [{
+			id: "w_share",
+			title: "주주별 지분율",
+			tone: "light",
+			lines: Zi(n)
+		}, {
+			id: "w2_out",
+			title: "판정 결과",
+			tone: "dark",
+			lines: [
+				B("채무면제 반영 후 소득금액", L(a)),
+				B("채무면제 전 법인세 산출세액", L(o)),
+				B("채무면제 후 법인세 산출세액", L(s)),
+				B("법인세 증가액 (참고)", L(c)),
+				B("법인세상당액", L(l)),
+				B("정산증여액", L(u), "highlight"),
+				B("과세되지 않는 채무면제액 한도(지배주주 기준)", L(d))
+			]
+		}],
+		tables: [Xi("w2_table", "주주별 증여의제 판정", n, u)]
+	};
+}
+function ea(e) {
+	let { num: t } = z(e), n = Yi(e), r = t("w3_income"), i = t("w3_amount"), a = r + i, o = qi(r), s = qi(a), c = s - o, l = a > 0 ? s * Math.min(i / a, 1) : 0, u = i - l, d = n.maxRatio > 0 ? Ji((e) => {
+		let t = r + e, i = qi(t);
+		return (e - (t > 0 ? i * Math.min(e / t, 1) : 0)) * n.maxRatio;
+	}, 1e8, 0, 0x9184e72a000) : NaN;
+	return {
+		blocks: [{
+			id: "w_share",
+			title: "주주별 지분율",
+			tone: "light",
+			lines: Zi(n)
+		}, {
+			id: "w3_out",
+			title: "판정 결과",
+			tone: "dark",
+			lines: [
+				B("증여 반영 후 소득금액", L(a)),
+				B("증여 전 법인세 산출세액", L(o)),
+				B("증여 후 법인세 산출세액", L(s)),
+				B("법인세 증가액 (참고)", L(c)),
+				B("법인세상당액", L(l)),
+				B("정산증여액", L(u), "highlight"),
+				B("과세되지 않는 증여가액 한도(지배주주 기준)", L(d))
+			]
+		}],
+		tables: [Xi("w3_table", "주주별 증여의제 판정", n, u)]
+	};
+}
+function ta(e) {
+	let { num: t } = z(e), n = Yi(e), r = t("w4_income"), i = t("w4_div"), a = t("w4_ratio") / 100, o = a < .2 ? .3 : a < .5 ? .8 : 1, s = i * o, c = r + (i - s), l = qi(c), u = i * (1 - a), d = u - l, f = n.maxRatio > 0 ? Ji((e) => {
+		let t = e * (1 - o), i = qi(r + t);
+		return (e * (1 - a) - i) * n.maxRatio;
+	}, 1e8, 0, 0x9184e72a000) : NaN;
+	return {
+		blocks: [{
+			id: "w_share",
+			title: "주주별 지분율",
+			tone: "light",
+			lines: Zi(n)
+		}, {
+			id: "w4_out",
+			title: "판정 결과",
+			tone: "dark",
+			lines: [
+				B("익금불산입률", R(o, 0)),
+				B("익금불산입금액", L(s)),
+				B("배당 반영 후 소득금액", L(c)),
+				B("배당 반영 후 법인세 산출세액", L(l)),
+				B("초과배당금액", L(u)),
+				B("정산초과배당액", L(d), "highlight"),
+				B("과세되지 않는 배당금액 한도(지배주주 기준)", L(f))
+			]
+		}],
+		tables: [Xi("w4_table", "주주별 증여의제 판정", n, d)]
+	};
+}
+function na(e) {
+	return Math.min(3e8, e * .3);
+}
+function ra(e, t) {
+	let { rows: n } = z(e);
+	return n(t).map((e) => ({
+		name: e.name ?? "",
+		cat: e.cat ?? "개인",
+		qty: xi(e.qty) || 0,
+		extra: xi(e.extra) || 0
+	}));
+}
+function ia(e) {
+	let { num: t } = z(e), n = t("x1_fair"), r = t("x1_issue"), i = ra(e, "x1_rows"), a = i.reduce((e, t) => e + t.qty, 0), o = i.reduce((e, t) => e + t.extra, 0), s = a > 0 || o > 0 ? (a * n + o * r) / (a + o) : 0, c = na(a * n), l = [];
+	return i.forEach((e) => {
+		if (e.extra <= 0) return;
+		let t = (s - r) * e.extra, n = e.cat === "법인" ? Ki(Math.max(t, 0)) : 0, i = t - n, a = i >= c;
+		l.push({
+			best: a,
+			cells: [
+				e.name,
+				e.cat,
+				e.extra.toLocaleString(),
+				L(t),
+				L(n),
+				L(i),
+				a ? "O 과세" : "X 비과세"
+			]
+		});
+	}), {
+		blocks: [{
+			id: "x1_summary",
+			title: "증자 후 정상가 및 주주별 이익증여",
+			tone: "dark",
+			lines: [
+				B("기존주식수 합계", a.toLocaleString() + "주"),
+				B("증자(실제인수) 주식수 합계", o.toLocaleString() + "주"),
+				B("증자 후 1주당 정상가", L(s), "big"),
+				B("1주당 이익(정상가-인수가)", L(s - r))
+			]
+		}],
+		tables: [{
+			id: "x1_judge",
+			title: "주주별 증여의제 판정",
+			head: [
+				"주주",
+				"구분",
+				"인수주식수",
+				"이익증여금액",
+				"법인세상당액",
+				"정산이익",
+				"판정"
+			],
+			rows: l
+		}]
+	};
+}
+function aa(e) {
+	let { num: t } = z(e), n = t("x2_fair"), r = t("x2_redeem"), i = ra(e, "x2_rows"), a = i.reduce((e, t) => e + t.qty, 0), o = i.reduce((e, t) => e + t.extra, 0), s = a - o, c = s > 0 ? (a * n - o * r) / s : 0, l = na(a * n), u = [];
+	return i.forEach((e) => {
+		let t = e.qty - e.extra, r = a > 0 ? e.qty / a : 0, i = s > 0 ? t / s : 0;
+		if (i <= r || t <= 0) return;
+		let o = (c - n) * t, d = e.cat === "법인" ? Ki(Math.max(o, 0)) : 0, f = o - d, p = f >= l;
+		u.push({
+			best: p,
+			cells: [
+				e.name,
+				e.cat,
+				t.toLocaleString(),
+				`${R(r)} → ${R(i)}`,
+				L(o),
+				L(d),
+				L(f),
+				p ? "O 과세" : "X 비과세"
+			]
+		});
+	}), {
+		blocks: [{
+			id: "x2_summary",
+			title: "감자 후 정상가 및 주주별 이익증여",
+			tone: "dark",
+			lines: [
+				B("기존주식수 합계", a.toLocaleString() + "주"),
+				B("감자(실제상환) 주식수 합계", o.toLocaleString() + "주"),
+				B("감자 후 잔여주식수", s.toLocaleString() + "주"),
+				B("감자 후 1주당 정상가", L(c), "big"),
+				B("1주당 가치증가(정상가-감자전가)", L(c - n))
+			]
+		}],
+		tables: [{
+			id: "x2_judge",
+			title: "주주별 증여의제 판정",
+			head: [
+				"주주",
+				"구분",
+				"사후보유주식수",
+				"지분율 변동",
+				"이익증여금액",
+				"법인세상당액",
+				"정산이익",
+				"판정"
+			],
+			rows: u
+		}]
+	};
+}
+function oa(e, t) {
+	let n = t[0];
+	for (let r of t) if (r[0] <= e) n = r;
+	else break;
+	return n;
+}
+var sa = [
+	[
+		0,
+		0,
+		.06
+	],
+	[
+		14e6,
+		126e4,
+		.15
+	],
+	[
+		5e7,
+		576e4,
+		.24
+	],
+	[
+		88e6,
+		1544e4,
+		.35
+	],
+	[
+		15e7,
+		1994e4,
+		.38
+	],
+	[
+		3e8,
+		2594e4,
+		.4
+	],
+	[
+		5e8,
+		3594e4,
+		.42
+	],
+	[
+		1e9,
+		6594e4,
+		.45
+	]
+];
+function ca(e) {
+	let t = oa(e, sa);
+	return e * t[2] - t[1];
+}
+var la = [
+	[
+		0,
+		0,
+		.7
+	],
+	[
+		5e6,
+		35e5,
+		.4
+	],
+	[
+		15e6,
+		75e5,
+		.15
+	],
+	[
+		45e6,
+		12e6,
+		.05
+	],
+	[
+		1e8,
+		1475e4,
+		.02
+	]
+];
+function ua(e) {
+	if (e <= 5e6) return e * .7;
+	let t = oa(e, la);
+	return t[1] + t[2] * (e - t[0]);
+}
+var da = [
+	[
+		0,
+		0,
+		1
+	],
+	[
+		35e5,
+		35e5,
+		.4
+	],
+	[
+		7e6,
+		49e5,
+		.2
+	],
+	[
+		14e6,
+		63e5,
+		.1
+	]
+];
+function fa(e) {
+	if (e <= 35e5) return e;
+	let t = oa(e, da);
+	return Math.min(9e6, t[1] + t[2] * (e - t[0]));
+}
+var pa = [
+	[
+		0,
+		0,
+		1e6
+	],
+	[
+		5,
+		5e6,
+		2e6
+	],
+	[
+		10,
+		15e6,
+		25e5
+	],
+	[
+		20,
+		4e7,
+		3e6
+	]
+];
+function ma(e) {
+	if (e <= 5) return 1e6 * e;
+	let t = oa(e, pa);
+	return t[1] + t[2] * (e - t[0]);
+}
+var ha = [
+	[
+		0,
+		0,
+		1
+	],
+	[
+		8e6,
+		8e6,
+		.6
+	],
+	[
+		7e7,
+		452e5,
+		.55
+	],
+	[
+		1e8,
+		617e5,
+		.45
+	],
+	[
+		3e8,
+		1517e5,
+		.35
+	]
+];
+function ga(e) {
+	if (e <= 8e6) return e;
+	let t = oa(e, ha);
+	return t[1] + t[2] * (e - t[0]);
+}
+function _a(e, t) {
+	let n = new Date(e), r = new Date(t);
+	if (isNaN(n.getTime()) || isNaN(r.getTime()) || r < n) return 0;
+	let i = r.getFullYear() - n.getFullYear(), a = new Date(n.getFullYear() + i, n.getMonth(), n.getDate()), o = i;
+	return a > r && o--, new Date(n.getFullYear() + o, n.getMonth(), n.getDate()).getTime() !== r.getTime() && o++, Math.max(o, 1);
+}
+function va(e, t) {
+	let { num: n, str: r } = z(e), i = n(`${t}_qty`), a = n(`${t}_transferPrice`), o = n(`${t}_acquirePrice`), s = n(`${t}_totalShares`), c = n(`${t}_heldShares`), l = r(`${t}_isSme`) === "중소기업", u = r(`${t}_under1yr`) === "1년미만", d = r(`${t}_isMajor`) === "대주주", f = r(`${t}_basicDed`) === "여", p = s > 0 ? c / s : 0, m = c * a, h = p >= .04 || m >= 1e9 ? "대주주" : "소액주주", g = i * a, _ = i * o, v = g * .0035, y = g - _ - v, b = Math.max(y, 0), x = f ? Math.min(b, 25e5) : 0, S = Math.max(b - x, 0), C = d ? u && !l ? .3 : S <= 3e8 ? .2 : .25 : l ? .1 : .2, w = d && !(u && !l) && S > 3e8 ? S * .25 - 15e6 : S * C, T = w * .1, E = w + T, D = E + v, O = n(`${t}_retireAmt`), k = _a(r(`${t}_startDate`), r(`${t}_endDate`)), A = ma(k), j = Math.max(O - A, 0), ee = k > 0 ? j / k * 12 : 0, te = ga(ee), ne = Math.max(ee - te, 0), re = ca(ne), ie = k > 0 ? re / 12 * k : 0, ae = ie * .1, oe = ie + ae, se = n(`${t}_interest`), ce = n(`${t}_dividend`), le = n(`${t}_business`), ue = n(`${t}_salary`), de = n(`${t}_pension`), fe = n(`${t}_other`), pe = n(`${t}_personalDed`), me = n(`${t}_otherDed`), he = n(`${t}_specialCredit`), ge = n(`${t}_otherCredit`), _e = se, ve = se + ce, ye = Math.max(0, Math.min(ve - 2e7, ce)) * .11, be = ce + ye, xe = le, Se = ua(ue), Ce = Math.max(ue - Se, 0), we = fa(de), Te = Math.max(de - we, 0), M = fe, Ee = _e + be + xe + Ce + Te + M, De = pe + me, Oe = Math.max(Ee - De, 0), ke = ca(Oe), Ae = Math.min(ve, 2e7) * .14 + ca(Math.max(Oe - ye - Math.min(ve, 2e7), 0)), je = Math.max(ke, Ae), Me = je === ke ? Math.min(ye, Math.max(ke - Ae, 0)) : 0, Ne = ue <= 33e6 ? 74e4 : ue <= 7e7 ? Math.max(74e4 - (ue - 33e6) * .008, 66e4) : Math.max(66e4 - (ue - 7e7) * .5, 5e5), Pe = Ee === 0 ? 0 : je * Ce / Ee, Fe = Math.min(Ne, Pe <= 13e5 ? Pe * .55 : 715e3 + (Pe - 13e5) * .3), Ie = Me + Fe + he + ge, Le = Math.max(je - Ie, 0), Re = Le * .1, ze = Le + Re, Be = Ee === 0 ? 0 : ze / Ee, Ve = D + oe + ze, He = b + O + Ee, Ue = He - Ve;
+	return {
+		gainAmt: b,
+		total1: D,
+		retireAmt: O,
+		total2: oe,
+		interestAmt: _e,
+		dividendAmt: be,
+		businessAmt: xe,
+		earnedAmt: Ce,
+		pensionAmt: Te,
+		otherAmt: M,
+		total3: ze,
+		taxSum: Ve,
+		incomeSum: He,
+		afterTaxAmt: Ue,
+		blocks: [
+			{
+				id: `${t}_out1`,
+				title: "양도소득세 계산 결과",
+				tone: "dark",
+				lines: [
+					B("지분율(보유/발행주식총수)", R(p)),
+					B("보유주식 시가총액", L(m)),
+					B("자동판정 참고값", h),
+					B("① 양도가액", L(g)),
+					B("② 취득가액", L(_)),
+					B("③ 증권거래세", L(v)),
+					B("④ 양도차익", L(y)),
+					B("⑤ 양도소득금액", L(b)),
+					B("⑥ 양도소득기본공제", L(x)),
+					B("⑦ 과세표준", L(S)),
+					B("⑧ 적용세율", R(C)),
+					B("⑨ 산출세액", L(w)),
+					B("⑩ 지방소득세", L(T)),
+					B("⑪ 양도소득세 등 합계", L(E)),
+					B("⑫ 양도소득세 총부담액", L(D), "big")
+				]
+			},
+			{
+				id: `${t}_out2`,
+				title: "퇴직소득세 계산 결과",
+				tone: "dark",
+				lines: [
+					B("① 근속연수(1년미만 절상)", Number.isFinite(k) ? k + "년" : "-"),
+					B("② 근속연수공제", L(A)),
+					B("③ 공제후금액", L(j)),
+					B("④ 환산급여", L(ee)),
+					B("⑤ 환산급여공제", L(te)),
+					B("⑥ 퇴직소득 과세표준", L(ne)),
+					B("⑦ 환산산출세액", L(re)),
+					B("⑧ 퇴직소득 산출세액(연분연승)", L(ie)),
+					B("⑨ 지방소득세", L(ae)),
+					B("⑩ 퇴직소득세 총부담액", L(oe), "big")
+				]
+			},
+			{
+				id: `${t}_out3`,
+				title: "종합소득세 계산 결과",
+				tone: "dark",
+				lines: [
+					B("금융소득 합계(이자+배당)", L(ve)),
+					B("배당가산액(Gross-up)", L(ye)),
+					B("종합소득금액 합계", L(Ee)),
+					B("종합소득공제", L(De)),
+					B("종합소득과세표준", L(Oe)),
+					B("일반산출세액 ⓐ", L(ke)),
+					B("비교산출세액 ⓑ(금융소득 분리과세)", L(Ae)),
+					B("종합소득산출세액(Max)", L(je)),
+					B("배당세액공제", L(Me)),
+					B("근로소득세액공제", L(Fe)),
+					B("세액공제 합계", L(Ie)),
+					B("종합소득 결정세액", L(Le)),
+					B("종합소득지방세액", L(Re)),
+					B("종합소득세 총부담세액", L(ze), "big"),
+					B("부담률", R(Be))
+				]
+			},
+			{
+				id: `${t}_out4`,
+				title: "④ 세금 합계",
+				tone: "dark",
+				lines: [
+					B("양도소득세 총부담액", L(D)),
+					B("퇴직소득세 총부담액", L(oe)),
+					B("종합소득세 총부담세액", L(ze)),
+					B("세금 합계", L(Ve), "highlight"),
+					B("소득 합계", L(He)),
+					B("세후 실수령액", L(Ue), "big")
+				]
+			}
+		]
+	};
+}
+function ya(e) {
+	return (t) => ({ blocks: va(t, e).blocks });
+}
+function ba(e) {
+	let t = va(e, "inc_a"), n = va(e, "inc_b"), r = t.taxSum - n.taxSum, i = [
+		{ cells: [
+			"이자소득",
+			L(t.interestAmt),
+			"",
+			L(n.interestAmt),
+			""
+		] },
+		{ cells: [
+			"배당소득",
+			L(t.dividendAmt),
+			"",
+			L(n.dividendAmt),
+			""
+		] },
+		{ cells: [
+			"사업소득",
+			L(t.businessAmt),
+			"",
+			L(n.businessAmt),
+			""
+		] },
+		{ cells: [
+			"근로소득",
+			L(t.earnedAmt),
+			"",
+			L(n.earnedAmt),
+			""
+		] },
+		{ cells: [
+			"연금소득",
+			L(t.pensionAmt),
+			"",
+			L(n.pensionAmt),
+			""
+		] },
+		{ cells: [
+			"기타소득",
+			L(t.otherAmt),
+			"",
+			L(n.otherAmt),
+			""
+		] },
+		{ cells: [
+			"종합소득세 합계",
+			"",
+			L(t.total3),
+			"",
+			L(n.total3)
+		] },
+		{ cells: [
+			"양도소득",
+			L(t.gainAmt),
+			L(t.total1),
+			L(n.gainAmt),
+			L(n.total1)
+		] },
+		{ cells: [
+			"퇴직소득",
+			L(t.retireAmt),
+			L(t.total2),
+			L(n.retireAmt),
+			L(n.total2)
+		] }
+	];
+	return {
+		blocks: [{
+			id: "inc_cmp_out",
+			title: "합계 비교",
+			tone: "dark",
+			lines: [
+				B("1안 소득 합계 / 세금 합계", `${L(t.incomeSum)} / ${L(t.taxSum)}`),
+				B("2안 소득 합계 / 세금 합계", `${L(n.incomeSum)} / ${L(n.taxSum)}`),
+				B("1안 세후금액", L(t.afterTaxAmt)),
+				B("2안 세후금액", L(n.afterTaxAmt)),
+				B("절세액 (1안 세금합계 - 2안 세금합계)", L(r), "big")
+			]
+		}],
+		tables: [{
+			id: "inc_cmp_table",
+			title: "소득금액 및 세금 비교 (1안 vs 2안)",
+			head: [
+				"소득 구분",
+				"1안 금액",
+				"1안 세금",
+				"2안 금액",
+				"2안 세금"
+			],
+			rows: i
+		}]
+	};
+}
+function xa(e, t) {
+	return [
+		{
+			title: "① 주식 양도소득세 (비상장주식 기준)",
+			fields: [
+				V(`${e}_qty`, "양도 주식수 (주)", t.qty),
+				V(`${e}_transferPrice`, "1주당 양도가액 (원)", t.transferPrice),
+				V(`${e}_acquirePrice`, "1주당 취득가액 (원)", t.acquirePrice),
+				Ti(`${e}_transferDate`, "양도시기", t.transferDate),
+				V(`${e}_totalShares`, "발행주식총수 (주)", t.totalShares),
+				V(`${e}_heldShares`, "보유 주식수 (주)", t.heldShares),
+				U(`${e}_isSme`, "중소기업 여부", ["중소기업", "비중소기업"], t.isSme),
+				U(`${e}_under1yr`, "1년 미만 보유 여부", ["1년이상", "1년미만"], t.under1yr),
+				U(`${e}_isMajor`, "대주주 여부 (아래 참고값 확인 후 입력)", ["대주주", "소액주주"], t.isMajor),
+				U(`${e}_basicDed`, "양도소득기본공제(250만원) 적용", ["여", "부"], t.basicDed)
+			]
+		},
+		{
+			title: "② 퇴직소득세",
+			fields: [
+				V(`${e}_retireAmt`, "퇴직금액 (원)", t.retireAmt),
+				Ti(`${e}_startDate`, "기산일(입사일)", t.startDate),
+				Ti(`${e}_endDate`, "중간정산일/퇴직일", t.endDate)
+			]
+		},
+		{
+			title: "③ 종합소득세 (이자·배당·사업·근로·연금·기타)",
+			fields: [
+				V(`${e}_interest`, "이자소득 총수입금액", t.interest),
+				V(`${e}_dividend`, "배당소득 총수입금액", t.dividend),
+				V(`${e}_business`, "사업소득금액(필요경비 차감후)", t.business),
+				V(`${e}_salary`, "총급여액(근로소득)", t.salary),
+				V(`${e}_pension`, "총연금액(연금소득)", t.pension),
+				V(`${e}_other`, "기타소득금액(필요경비 차감후)", t.other),
+				V(`${e}_personalDed`, "인적공제 합계", t.personalDed),
+				V(`${e}_otherDed`, "그 외 소득공제(국민연금 등)", t.otherDed),
+				V(`${e}_specialCredit`, "특별세액공제(보험료·의료비 등)", t.specialCredit),
+				V(`${e}_otherCredit`, "자녀·연금·정치자금 등 세액공제", t.otherCredit)
+			]
+		}
+	];
+}
+var Sa = {
+	qty: "10000",
+	transferPrice: "10000",
+	acquirePrice: "5000",
+	transferDate: "2026-03-02",
+	totalShares: "100000",
+	heldShares: "30000",
+	isSme: "중소기업",
+	under1yr: "1년이상",
+	isMajor: "대주주",
+	basicDed: "부",
+	retireAmt: "100000000",
+	startDate: "2016-01-01",
+	endDate: "2026-03-02",
+	interest: "0",
+	dividend: "100000000",
+	business: "0",
+	salary: "60000000",
+	pension: "0",
+	other: "0",
+	personalDed: "1500000",
+	otherDed: "0",
+	specialCredit: "0",
+	otherCredit: "0"
+}, Ca = {
+	...Sa,
+	transferPrice: "5000",
+	transferDate: "2025-05-03",
+	startDate: "2010-01-01",
+	endDate: "2020-03-02"
+}, wa = [
+	"타인",
+	"배우자",
+	"직계존속(성년)",
+	"직계존속(미성년)",
+	"직계비속",
+	"기타친족"
+], Ta = [
+	{
+		key: "t2",
+		no: "01",
+		title: "대표이사 급여 최적화 계산기",
+		eyebrow: "2026 Executive Compensation",
+		desc: "월 급여를 입력하면 개인 세금·4대보험, 법인세 절감, 순유출액이 자동 계산됩니다. (2026년 세율 기준)",
+		subs: [{
+			key: "main",
+			label: "",
+			groups: [{
+				title: "월 급여 입력",
+				fields: [V("s_monthly", "월 급여 (원)", "10000000")]
+			}],
+			compute: Mi
+		}]
+	},
+	{
+		key: "t6",
+		no: "02",
+		title: "퇴직급여 계산",
+		eyebrow: "Executive Retirement Benefit",
+		desc: "임원 적정보수 검토, 임원 퇴직급여 산출액, 퇴직소득세를 계산합니다.",
+		subs: [
+			{
+				key: "p1",
+				label: "적정보수검토",
+				groups: [{
+					title: "대표이사 보수",
+					fields: [
+						V("q_pay", "현재보수(상여포함, 연, 원)", "120000000"),
+						V("q_basic", "기본공제(연, 원)", "12000000"),
+						V("q_credit", "세액공제(원)", "1000000"),
+						V("q_health", "건강보험료(연, 원)", "4800000")
+					]
+				}, {
+					title: "법인 현황",
+					fields: [
+						V("q_corptax_base", "법인세 과세표준(원)", "300000000"),
+						H("q_sme", "중소기업특별세액감면율", "20", {
+							step: "0.1",
+							hint: "%"
+						}),
+						V("q_rnd", "R&D 등 최저한세적용배제 세액공제", "0"),
+						V("q_mintax", "최저한세적용 세액공제", "0")
+					]
+				}],
+				compute: Ui,
+				note: "세율표는 일반 누진세율 기준입니다(6~45%, 8단계). 정확한 세액은 세무사 등 전문가 확인이 필요합니다."
+			},
+			{
+				key: "p2",
+				label: "임원퇴직급여산출액",
+				groups: [{
+					title: "근속·정관 정보",
+					fields: [
+						Ti("r_start", "기산일(입사일)", "2011-01-01"),
+						Ti("r_end", "퇴직일", "2021-01-01"),
+						H("r_mult_pre", "소득세법상 지급배수 (~2019.12.31, 최대3배)", "3", {
+							step: "0.1",
+							max: 3
+						}),
+						H("r_mult_post", "소득세법상 지급배수 (2020.1.1~, 최대2배)", "2", {
+							step: "0.1",
+							max: 2
+						}),
+						V("r_avg1", "2017~2019년 총급여의 연평균 환산액(원)", "5000000"),
+						V("r_avg2", "퇴직일 소급 3년 총급여의 연평균 환산액(원)", "60000000"),
+						V("r_avg3", "퇴직일 소급 1년 총급여액 (정관 규정 없을 시, 원)", "60000000")
+					]
+				}],
+				compute: Wi,
+				note: "소득세법상 임원 퇴직소득한도: 2019.12.31까지는 3년 연평균환산액×10%×근무월수/12×정관배수(최대3배), 2020.1.1 이후는 최대 2배를 적용합니다."
+			},
+			{
+				key: "p3",
+				label: "퇴직소득세",
+				groups: [{
+					title: "퇴직급여 & 근속 정보",
+					fields: [
+						Ti("t_start", "기산일", "1998-05-25"),
+						Ti("t_end", "퇴사일", "2022-12-31"),
+						V("t_amount", "퇴직급여액(원)", "1200000000")
+					]
+				}],
+				compute: Gi,
+				note: "소득세율은 퇴사연도 기준 종합소득세 누진세율(8단계, 6~45%)을 적용하였습니다. 실제 세무처리는 전문가 확인이 필요합니다."
+			}
+		]
+	},
+	{
+		key: "t9",
+		no: "03",
+		title: "2026 소득세 계산기 (양도·퇴직·종합)",
+		eyebrow: "2026년 세법 기준",
+		desc: "비상장주식 양도소득세, 퇴직소득세, 종합소득세를 한번에 계산하고, 두 가지 방안(1안·2안)의 세부담을 비교합니다.",
+		subs: [
+			{
+				key: "inc_a",
+				label: "1안",
+				groups: xa("inc_a", Sa),
+				compute: ya("inc_a")
+			},
+			{
+				key: "inc_b",
+				label: "2안",
+				groups: xa("inc_b", Ca),
+				compute: ya("inc_b")
+			},
+			{
+				key: "inc_cmp",
+				label: "요약비교",
+				groups: [],
+				compute: ba,
+				note: "본 자료는 참고용입니다. 특수관계 여부에 따라 증여세가 별도로 발생할 수 있으며, 정확한 세액계산 시 추가 검토가 필요합니다."
+			}
+		],
+		note: "2026년 세법 반영: ① 비상장주식 증권거래세율 0.35% ② 대주주 판정 보유금액 기준 10억원 ③ 종합소득세 기본세율표는 2023년 개정 이후 2026년까지 변경 없음. 본 계산기는 참고용이며 실제 신고는 세무사와 상담하시기 바랍니다."
+	},
+	{
+		key: "t5",
+		no: "04",
+		title: "주식양수도 · 증여세 비교 계산기",
+		eyebrow: "Share Transfer & Gift Tax",
+		desc: "비상장주식 양수도 거래의 과세판정과 증여세를 계산·비교합니다.",
+		subs: [{
+			key: "j1",
+			label: "비상장주식 양수도 계산기",
+			groups: [{
+				title: "입력값",
+				fields: [
+					V("j_fair", "1주당 시가(원)", "100000"),
+					V("j_cost", "1주당 취득가(원)", "10000"),
+					V("j_qty", "양도주식 수", "10000"),
+					V("j_price", "실제 양도가액(총 거래가, 원)", "300000000"),
+					U("j_rel", "거래당사자간 관계", ["상증세법상 특수관계인", "특수관계없는자(타인)"], "상증세법상 특수관계인"),
+					U("j_major", "대주주 여부", ["대주주", "대주주 외(소액주주)"], "대주주")
+				]
+			}],
+			compute: zi,
+			note: "상증세법 §35 / 동법시행령 §26 (이익의 증여) · 증권거래세법 §7 · 소득세법 §101 (부당행위계산). 본 자료는 참고용이며 실제 신고 시 전문가와 상담하시기 바랍니다."
+		}, {
+			key: "j2",
+			label: "증여세 비교 계산기",
+			groups: [{
+				title: "예시1",
+				fields: [
+					V("k_fair1", "1주당 시가(원)", "120000"),
+					V("k_qty1", "증여주식 수", "1000"),
+					V("k_prior1", "10년 내 기증여액(원)", "100000000"),
+					U("k_rel1", "증여자와의 관계", wa, "직계존속(미성년)")
+				]
+			}, {
+				title: "예시2",
+				fields: [
+					V("k_fair2", "1주당 시가(원)", "500000"),
+					V("k_qty2", "증여주식 수", "1000"),
+					V("k_prior2", "10년 내 기증여액(원)", "200000000"),
+					U("k_rel2", "증여자와의 관계", wa, "직계존속(미성년)")
+				]
+			}],
+			compute: Vi,
+			note: "기증여액: 동일인으로부터 10년 이내 증여받은 금액(1천만원 초과분 합산) · 증여세 신고: 증여일이 속하는 달의 말일로부터 3개월 이내 · 주식증여는 취득세 없음."
+		}]
+	},
+	{
+		key: "t7",
+		no: "05",
+		title: "특정법인 증여의제 계산기",
+		eyebrow: "상증세법 §45조의5",
+		desc: "특정법인이 지배주주의 특수관계인과 거래하여 이익을 얻는 경우의 증여의제이익을 계산합니다.",
+		shared: [{
+			title: "주주현황 (지배주주 및 특수관계인) — 전 탭에 자동 반영됩니다",
+			fields: [{
+				kind: "rows",
+				id: "w_share_rows",
+				label: "주주현황",
+				columns: [
+					{
+						key: "name",
+						label: "주주",
+						type: "text",
+						readonly: !0
+					},
+					{
+						key: "cat",
+						label: "구분",
+						type: "text"
+					},
+					{
+						key: "qty",
+						label: "주식수",
+						type: "amount"
+					}
+				],
+				defaults: [
+					{
+						name: "A",
+						cat: "지배주주",
+						qty: "3000"
+					},
+					{
+						name: "B",
+						cat: "지배주주의 특수관계인",
+						qty: "4000"
+					},
+					{
+						name: "C",
+						cat: "지배주주의 특수관계인",
+						qty: "1000"
+					},
+					{
+						name: "D",
+						cat: "지배주주의 특수관계인",
+						qty: "4000"
+					},
+					{
+						name: "E",
+						cat: "",
+						qty: "0"
+					},
+					{
+						name: "F",
+						cat: "",
+						qty: "0"
+					},
+					{
+						name: "G",
+						cat: "",
+						qty: "0"
+					},
+					{
+						name: "H",
+						cat: "",
+						qty: "0"
+					},
+					{
+						name: "I",
+						cat: "",
+						qty: "0"
+					},
+					{
+						name: "J",
+						cat: "",
+						qty: "0"
+					}
+				]
+			}]
+		}],
+		subs: [
+			{
+				key: "w1",
+				label: "① 금전무상대여",
+				groups: [{
+					title: "입력값",
+					fields: [V("w1_principal", "대여원금(원)", "5000000000"), H("w1_rate", "적정이자율(당좌대출이자율, %)", "4.6", { step: "0.01" })]
+				}],
+				compute: Qi
+			},
+			{
+				key: "w2",
+				label: "② 채무면제",
+				groups: [{
+					title: "입력값",
+					fields: [V("w2_income", "채무면제 전 특정법인 사업연도 소득금액(원)", "200000000"), V("w2_amount", "채무면제액(원)", "350000000")]
+				}],
+				compute: $i
+			},
+			{
+				key: "w3",
+				label: "③ 증여",
+				groups: [{
+					title: "입력값",
+					fields: [V("w3_income", "증여 전 특정법인 사업연도 소득금액(원)", "1500000000"), V("w3_amount", "증여가액(금전·주식·현물 등, 원)", "200000000")]
+				}],
+				compute: ea
+			},
+			{
+				key: "w4",
+				label: "④ 초과배당",
+				groups: [{
+					title: "입력값",
+					fields: [
+						V("w4_income", "배당 전 특정법인 사업연도 소득금액(원)", "400000000"),
+						V("w4_div", "특정법인이 수령한 배당금액(원)", "400000000"),
+						H("w4_ratio", "배당지급법인(피출자법인)에 대한 지분율(%)", "50", { step: "0.1" })
+					]
+				}],
+				compute: ta
+			}
+		],
+		note: "판정기준: 거래이익(정산금액)×주주 지분율이 1억원 이상이면 그 지분에 대해 증여세가 과세됩니다(금전무상대여는 법인세상당액 차감 없이 직접 판정). 본 계산기는 참고용 시뮬레이션 도구입니다."
+	},
+	{
+		key: "t8",
+		no: "06",
+		title: "불균등 유상증자 · 유상감자 계산기",
+		eyebrow: "상증세법 §39 · 불균등 자본거래",
+		desc: "일부 주주가 신주인수(또는 감자)를 포기(실권)하고 특정 주주(또는 특정법인)가 이를 불균등하게 인수·보유하여 이익을 얻는 경우의 증여의제이익을 계산합니다. 실제 컨설팅에서 흔한 \"일부 실권 + 특정인 전부 인수/보유\" 패턴을 기준으로 한 실무 간편 계산기입니다.",
+		subs: [{
+			key: "x1",
+			label: "유상증자",
+			groups: [{
+				title: "입력값",
+				fields: [V("x1_fair", "증자 전 1주당 시가(원)", "220000"), V("x1_issue", "신주 1주당 인수가(원)", "5000")]
+			}, {
+				title: "주주별 기존주식수 및 실제 인수주식수",
+				fields: [{
+					kind: "rows",
+					id: "x1_rows",
+					label: "주주",
+					addable: !0,
+					newRow: {
+						name: "신규주주",
+						cat: "개인",
+						qty: "0",
+						extra: "0"
+					},
+					columns: [
+						{
+							key: "name",
+							label: "주주명",
+							type: "text"
+						},
+						{
+							key: "cat",
+							label: "구분",
+							type: "select",
+							options: ["개인", "법인"]
+						},
+						{
+							key: "qty",
+							label: "기존주식수",
+							type: "amount"
+						},
+						{
+							key: "extra",
+							label: "실제 인수주식수(신주)",
+							type: "amount"
+						}
+					],
+					defaults: [
+						{
+							name: "김XX(부)",
+							cat: "개인",
+							qty: "15000",
+							extra: "0"
+						},
+						{
+							name: "김XX(모)",
+							cat: "개인",
+							qty: "5000",
+							extra: "0"
+						},
+						{
+							name: "ㅇㅇㅇ",
+							cat: "법인",
+							qty: "0",
+							extra: "80000"
+						}
+					]
+				}]
+			}],
+			compute: ia
+		}, {
+			key: "x2",
+			label: "유상감자",
+			groups: [{
+				title: "입력값",
+				fields: [V("x2_fair", "감자 전 1주당 가치(원)", "48000"), V("x2_redeem", "1주당 감자대가(원)", "5000")]
+			}, {
+				title: "주주별 기존주식수 및 실제 감자(상환)주식수",
+				fields: [{
+					kind: "rows",
+					id: "x2_rows",
+					label: "주주",
+					addable: !0,
+					newRow: {
+						name: "신규주주",
+						cat: "개인",
+						qty: "0",
+						extra: "0"
+					},
+					columns: [
+						{
+							key: "name",
+							label: "주주명",
+							type: "text"
+						},
+						{
+							key: "cat",
+							label: "구분",
+							type: "select",
+							options: ["개인", "법인"]
+						},
+						{
+							key: "qty",
+							label: "기존주식수",
+							type: "amount"
+						},
+						{
+							key: "extra",
+							label: "실제 감자주식수",
+							type: "amount"
+						}
+					],
+					defaults: [
+						{
+							name: "김XX(부)",
+							cat: "개인",
+							qty: "15000",
+							extra: "15000"
+						},
+						{
+							name: "김XX(모)",
+							cat: "개인",
+							qty: "5000",
+							extra: "5000"
+						},
+						{
+							name: "ㅇㅇㅇ",
+							cat: "법인",
+							qty: "80000",
+							extra: "0"
+						}
+					]
+				}]
+			}],
+			compute: aa
+		}],
+		note: "판정기준(상증세법 §39/§39의2, 동법시행령 §29): 이익 ≥ 기준금액(Min(3억원, 시가×30%))이면 과세. 이익을 얻은 자가 법인(특정법인 등)인 경우 법인세상당액을 차감한 정산이익을 기준으로 판정합니다(\"구분\" 열에 \"법인\"으로 표시된 행). 본 계산기는 일부 주주 전부 실권 + 특정인(법인 포함) 불균등 인수·보유라는 실무상 대표적 패턴을 기준으로 한 간편 계산기이며, 정교한 지분율별 안분 계산이 필요한 경우 세무사와 상담하시기 바랍니다."
+	},
+	{
+		key: "t1",
+		no: "07",
+		title: "가지급금 손실계산기",
+		eyebrow: "Provisional Payment Simulation",
+		desc: "대표이사(특수관계인) 가지급금을 방치할 경우 연도별 세무·자금 손실을 시뮬레이션합니다.",
+		subs: [{
+			key: "main",
+			label: "",
+			groups: [{
+				title: "① 기본 가정 입력",
+				fields: [
+					V("g_principal", "가지급금 원금 (원)", "1000000000"),
+					H("g_rate", "인정이자율 (당좌대출이자율)", "4.6", {
+						step: "0.01",
+						hint: "% 단위"
+					}),
+					H("g_years", "분석 기간 (년, 1~10)", "5", {
+						min: 1,
+						max: 10
+					}),
+					H("g_corp", "법인세 적용세율", "20", {
+						step: "0.1",
+						hint: "%"
+					}),
+					H("g_inc", "대표이사 소득세 한계세율(지방소득세 포함)", "41.8", {
+						step: "0.1",
+						hint: "%"
+					}),
+					H("g_ins", "4대보험 추가부담률(회사분)", "9", {
+						step: "0.1",
+						hint: "%"
+					}),
+					U("g_debt", "회사 차입금 존재 여부", ["있음", "없음"], "있음"),
+					H("g_borrow", "가중평균차입이자율(지급이자 손금불산입 계산용)", "4.6", {
+						step: "0.01",
+						hint: "%"
+					})
+				]
+			}],
+			compute: Di
+		}]
+	},
+	{
+		key: "t4",
+		no: "08",
+		title: "상속세 계산기",
+		eyebrow: "Inheritance Tax",
+		desc: "상속재산가액, 상속공제, 세율을 반영한 상속세 계산 및 상속인별 세액안분입니다.",
+		subs: [{
+			key: "i1",
+			label: "상속세 계산",
+			groups: [
+				{
+					title: "① 상속재산가액",
+					fields: [
+						V("h_re", "부동산 (시가 또는 보충적 평가액)", "1000000000"),
+						V("h_fin", "금융재산 (예금·주식·보험금 등)", "300000000"),
+						V("h_etc", "기타재산", "50000000"),
+						V("h_gift", "사전증여재산 가산액", "100000000"),
+						V("h_exempt", "비과세·과세가액불산입 재산", "0")
+					]
+				},
+				{
+					title: "② 공과금·장례비·채무",
+					fields: [
+						V("h_due", "공과금", "5000000"),
+						V("h_funeral", "장례비용(500만~1500만)", "15000000"),
+						V("h_debt", "채무", "200000000")
+					]
+				},
+				{
+					title: "③ 상속공제",
+					fields: [
+						U("h_spouse", "배우자 생존 여부", ["예", "아니오"], "예"),
+						H("h_children", "자녀 수", "2"),
+						H("h_minor", "미성년 자녀·직계비속 수", "0"),
+						H("h_minor_yr", "미성년자 평균 잔여연수(19세까지)", "0"),
+						H("h_old", "연로자 수(65세이상,배우자제외)", "0"),
+						H("h_disabled", "장애인 수", "0"),
+						H("h_disabled_yr", "장애인 기대여명연수", "0"),
+						V("h_spouse_actual", "배우자 실제 상속받은 재산가액", "500000000"),
+						V("h_spouse_legal", "배우자 법정상속분 상당액", "700000000"),
+						U("h_house_ok", "동거주택 요건 충족", ["아니오", "예"], "아니오"),
+						V("h_house_val", "동거주택가액", "0")
+					]
+				},
+				{
+					title: "④ 할증·세액공제",
+					fields: [U("h_skip", "세대생략상속 여부", [
+						"해당없음",
+						"할증30%",
+						"할증40%(미성년20억초과)"
+					], "해당없음"), V("h_gift_credit", "증여세액공제(기납부)", "20000000")]
+				}
+			],
+			compute: Li,
+			note: "본 계산기는 2026년 7월 현재 시행 중인 「상속세 및 증여세법」 기준입니다. 개정안(국회 계류 중)은 반영되지 않았습니다. 실제 신고 시 세무사와 상담하시기 바랍니다."
+		}, {
+			key: "i2",
+			label: "상속인별 세액안분",
+			groups: [{
+				title: "상속인별 지분율 입력 (합계 100%가 되도록)",
+				fields: [{
+					kind: "rows",
+					id: "h2_rows",
+					label: "상속인",
+					addable: !0,
+					newRow: {
+						name: "상속인",
+						rel: "자녀",
+						ratio: "0"
+					},
+					columns: [
+						{
+							key: "name",
+							label: "상속인",
+							type: "text"
+						},
+						{
+							key: "rel",
+							label: "관계",
+							type: "text"
+						},
+						{
+							key: "ratio",
+							label: "상속지분율(%)",
+							type: "number"
+						}
+					],
+					defaults: [
+						{
+							name: "배우자",
+							rel: "배우자",
+							ratio: "42.86"
+						},
+						{
+							name: "자녀1",
+							rel: "자녀",
+							ratio: "28.57"
+						},
+						{
+							name: "자녀2",
+							rel: "자녀",
+							ratio: "28.57"
+						}
+					]
+				}]
+			}],
+			compute: Ri,
+			note: "상속세는 상속인 각자가 실제 받은 재산 비율대로 연대납세의무를 부담합니다(상증세법 §3조의2). 배우자 법정상속분은 자녀의 1.5배입니다."
+		}]
+	},
+	{
+		key: "t3",
+		no: "09",
+		title: "비상장주식 가치평가",
+		eyebrow: "Unlisted Share Valuation · 상증세법 보충적 평가",
+		desc: "상속세 및 증여세법상 비상장주식 보충적 평가방법(순자산가치·순손익가치 가중평균)의 간편 계산기입니다.",
+		subs: [{
+			key: "main",
+			label: "",
+			groups: [
+				{
+					title: "① 법인 기본 정보",
+					fields: [
+						Ei("v_name", "법인명", "ㅇㅇㅇ"),
+						V("v_shares", "평가일 현재 발행주식수(주)", "138000"),
+						V("v_par", "액면가(원)", "5000"),
+						H("v_rate", "적용이자율(순손익가치환원율)", "10", {
+							step: "0.1",
+							hint: "% · 기획재정부 고시 이자율"
+						})
+					]
+				},
+				{
+					title: "② 재무상태 (순자산가치용)",
+					fields: [
+						V("v_asset", "자산총액(원)", "3000000000"),
+						V("v_debt", "부채총계(원)", "1000000000"),
+						V("v_re_book", "부동산 장부가(원)", "600000000"),
+						V("v_re_fair", "부동산 시가(원)", "800000000"),
+						V("v_severance", "미반영 퇴직급여추계액(원)", "0"),
+						V("v_goodwill", "영업권 상당액(원)", "0")
+					]
+				},
+				{
+					title: "③ 법인 구분",
+					fields: [U("v_type", "법인 구분 직접 선택", [
+						"일반법인",
+						"부동산과다보유법인",
+						"특수법인"
+					], "일반법인")]
+				},
+				{
+					title: "④ 최근 3년 순손익액 & 자본거래 — 1년전",
+					fields: [
+						V("v_inc0", "각 사업연도 순손익액(원)", "250000000"),
+						H("v_month0", "유상증(감)자 실시월(1~12)", "8"),
+						V("v_cap0", "유상증(감)자 금액(감자는 -)", "0")
+					]
+				},
+				{
+					title: "2년전(직전)",
+					fields: [
+						V("v_inc1", "각 사업연도 순손익액(원)", "500000000"),
+						H("v_month1", "유상증(감)자 실시월(1~12)", "3"),
+						V("v_cap1", "유상증(감)자 금액(감자는 -)", "-200000000")
+					]
+				},
+				{
+					title: "결산연도",
+					fields: [
+						V("v_inc2", "각 사업연도 순손익액(원)", "420000000"),
+						H("v_month2", "유상증(감)자 실시월(1~12)", "10"),
+						V("v_cap2", "유상증(감)자 금액(감자는 -)", "0")
+					]
+				}
+			],
+			compute: Pi,
+			note: "가중치는 결산연도 3, 직전연도 2, 1년전 1을 적용합니다. 자본거래가 없으면 0으로 두세요."
+		}],
+		note: "※ 부동산 비율 = 부동산 시가 ÷ (자산총액 + 부동산평가차액) · 특수법인/부동산과다보유법인 자동판정은 참고용이며, 실제 반영값은 위 \"법인 구분 직접 선택\"입니다."
+	}
+];
+function Ea(e) {
+	return Ta.find((t) => t.key === e);
+}
+//#endregion
+//#region src/services/taxPlan.ts
+var Da = [
+	"일반법인",
+	"부동산과다보유법인",
+	"특수법인"
+];
+function Oa(e, t) {
+	let n = Ea(e), r = n ? Ci(n)[t] : void 0;
+	if (typeof r != "string") throw Error(`계산기 ${e} 에 ${t} 칸이 없습니다`);
+	return r;
+}
+var ka = (() => {
+	let e = ji(1e6);
+	return {
+		low: e.corpSaveLow / e.annual,
+		high: e.corpSaveHigh / e.annual
+	};
+})(), G = {
+	personalDed: Oa("t9", "inc_a_personalDed"),
+	loanRate: Oa("t1", "g_rate"),
+	loanIns: Oa("t1", "g_ins"),
+	loanBorrow: Oa("t1", "g_borrow"),
+	loanYears: Oa("t1", "g_years"),
+	retireMultPre: Oa("t6", "r_mult_pre"),
+	retireMultPost: Oa("t6", "r_mult_post"),
+	valuationRate: Oa("t3", "v_rate"),
+	corpRateLow: ka.low,
+	corpRateHigh: ka.high
+};
+function K(e) {
+	if (!e) return 0;
+	let t = e.replace(/[\s,]/g, "");
+	if (!/[조억만]/.test(t) && /[천백십]/.test(t)) return 0;
+	let n = bi(t);
+	return n !== null && Number.isFinite(n) ? Math.round(n) : 0;
+}
+var Aa = {
+	억: 1e8,
+	만: 1e4,
+	천: 1e3
+};
+function ja(e, t = 0) {
+	if (!e || e.trim() === "") return t;
+	let n = e.replace(/[,%\s]/g, ""), r = /^(\d+(?:\.\d+)?)(억|만|천)(?:(\d+(?:\.\d+)?)(만|천))?[^\d]*$/.exec(n);
+	if (r) {
+		let e = Number(r[1]) * Aa[r[2]] + (r[3] ? Number(r[3]) * Aa[r[4]] : 0);
+		return Number.isFinite(e) ? e : t;
+	}
+	let i = n.replace(/[^\d.]+$/, ""), a = Number(i);
+	return Number.isFinite(a) && i !== "" ? a : t;
+}
+function Ma(e) {
+	let t = (t) => e[t] && e[t].trim() !== "" ? K(e[t]) : null, n = e.corpBand === "2억 초과" ? "2억 초과" : "2억 이하";
+	return {
+		monthlySalary: Math.max(0, K(e.monthlySalary)),
+		ceoStartDate: /^\d{4}-\d{2}-\d{2}$/.test(e.ceoStartDate ?? "") ? e.ceoStartDate : "",
+		loanBalance: Math.max(0, K(e.loanBalance)),
+		retainedEarnings: Math.max(0, K(e.retainedEarnings)),
+		corpBand: n,
+		corpRate: n === "2억 초과" ? ka.high : ka.low,
+		totalShares: Math.floor(ja(e.totalShares)),
+		par: Math.max(0, K(e.par)),
+		perShareManual: Math.max(0, K(e.perShareManual)),
+		vRate: ja(e.vRate, Number(G.valuationRate)) || Number(G.valuationRate),
+		vAsset: Math.max(0, K(e.vAsset)),
+		vDebt: Math.max(0, K(e.vDebt)),
+		vReBook: Math.max(0, K(e.vReBook)),
+		vReFair: Math.max(0, K(e.vReFair)),
+		vType: Da.includes(e.vType ?? "") ? e.vType : "일반법인",
+		vInc: [
+			t("vInc0"),
+			t("vInc1"),
+			t("vInc2")
+		],
+		otherFinIncome: Math.max(0, K(e.otherFinIncome)),
+		estateRealEstate: Math.max(0, K(e.estateRealEstate)),
+		estateFinancial: Math.max(0, K(e.estateFinancial)),
+		estateOther: Math.max(0, K(e.estateOther)),
+		estateDebt: Math.max(0, K(e.estateDebt)),
+		spouseAlive: e.spouseAlive !== "없음",
+		children: Math.max(0, Math.floor(ja(e.children, 0))),
+		priorGift: Math.max(0, K(e.priorGift)),
+		retireMult: Math.min(Number(G.retireMultPost), Math.max(0, ja(e.retireMult, Number(G.retireMultPost)))),
+		ceoAge: e.ceoAge && e.ceoAge.trim() !== "" && !Number.isNaN(ja(e.ceoAge, NaN)) ? Math.floor(ja(e.ceoAge)) : null,
+		bizYears: e.bizYears && e.bizYears.trim() !== "" && !Number.isNaN(ja(e.bizYears, NaN)) ? ja(e.bizYears) : null,
+		bizAssetRatio: e.bizAssetRatio && e.bizAssetRatio.trim() !== "" ? Math.min(100, Math.max(0, ja(e.bizAssetRatio))) / 100 : 1,
+		bizAssetRatioGiven: !!(e.bizAssetRatio && e.bizAssetRatio.trim() !== "")
+	};
+}
+function Na(e, t) {
+	let n = /^(\d{4})-(\d{2})-(\d{2})$/.exec(e), r = /^(\d{4})-(\d{2})-(\d{2})$/.exec(t);
+	if (!n || !r) return null;
+	let i = Number(r[1]) - Number(n[1]);
+	return Number(r[2]) * 100 + Number(r[3]) < Number(n[2]) * 100 + Number(n[3]) && --i, i >= 0 ? i : null;
+}
+function Pa(e) {
+	if (!e) return null;
+	for (let t of e.toolResults) {
+		if (t.toolKey !== "cretop") continue;
+		let e = t.data?.stockValue, n = Number(e?.perShare), r = Number(e?.shares);
+		if (Number.isFinite(n) && n > 0) return {
+			perShare: n,
+			shares: Number.isFinite(r) ? r : 0,
+			total: Number(e?.total) || 0
+		};
+	}
+	return null;
+}
+function Fa(e, t, n = "") {
+	if (!e) return [];
+	let r = [], i = (e) => !t[e] || t[e].trim() === "", a = e.factValues, o = (e, t, n) => {
+		t && t.trim() !== "" && i(e) && r.push({
+			key: e,
+			value: t,
+			from: n
+		});
+	};
+	o("vAsset", a.totalAssets, "회사 정보 · 자산"), o("vDebt", a.totalLiabilities, "회사 정보 · 부채"), o("vInc2", a.netIncome, "회사 정보 · 순이익(결산 연도로)");
+	let s = Pa(e);
+	if (s && s.shares > 0 && o("totalShares", String(s.shares), "크레탑 보고서 · 발행주식수"), e.establishedAt && o("ceoStartDate", e.establishedAt, "설립일 — 대표가 설립 때부터 임원이면 그대로"), n) {
+		let t = e.representativeBirth ? Na(e.representativeBirth, n) : null;
+		t !== null && o("ceoAge", String(t), "회사 정보 · 대표 생년월일");
+		let r = e.establishedAt ? Na(e.establishedAt, n) : null;
+		r !== null && o("bizYears", String(r), "설립일부터 — 대표가 그때부터 경영했으면 그대로");
+	}
+	return r;
+}
+function Ia(e, t) {
+	let n = Object.fromEntries(Object.entries(e.taxProfile ?? {}).filter(([, e]) => typeof e == "string" && e.trim() !== "")), r = Fa(e, n, t), i = { ...n };
+	for (let e of r) i[e.key] = e.value;
+	return {
+		profile: i,
+		filledFrom: r.map((e) => e.from),
+		filledKeys: r.map((e) => e.key)
+	};
+}
+function La(e, t) {
+	return e.totalShares > 0 ? e.totalShares : t.reduce((e, t) => e + t.shares, 0);
+}
+function Ra(e, t) {
+	let n = La(e, t), r = [];
+	if (e.perShareManual > 0) return {
+		perShare: e.perShareManual,
+		total: e.perShareManual * n,
+		totalShares: n,
+		source: "manual",
+		result: null,
+		notes: ["1주당 가치는 직접 적은 값입니다."]
+	};
+	let i = e.vInc.some((e) => e !== null);
+	if (n <= 0 || e.vAsset <= 0 && !i) return n <= 0 ? r.push("발행주식 총수(또는 주주명부 주식 수)를 적으면 주식가치를 계산합니다.") : r.push("자산 · 부채 · 순이익을 적으면 09 식으로 주식가치를 계산합니다."), {
+		perShare: 0,
+		total: 0,
+		totalShares: n,
+		source: "none",
+		result: null,
+		notes: r
+	};
+	let a = [
+		"2년 전",
+		"직전 연도",
+		"결산 연도"
+	].filter((t, n) => e.vInc[n] === null);
+	a.length > 0 && r.push(`${a.join(" · ")} 순이익이 없어 0원으로 계산했습니다 — 적으면 더 정확해집니다.`);
+	let o = Ni({
+		shares: n,
+		ratePct: e.vRate,
+		asset: e.vAsset,
+		debt: e.vDebt,
+		reBook: e.vReBook,
+		reFair: e.vReFair,
+		severance: 0,
+		goodwill: 0,
+		corpType: e.vType,
+		income: [
+			e.vInc[0] ?? 0,
+			e.vInc[1] ?? 0,
+			e.vInc[2] ?? 0
+		],
+		months: [
+			0,
+			0,
+			0
+		],
+		caps: [
+			0,
+			0,
+			0
+		]
+	});
+	return o.autoType !== e.vType && r.push(`부동산 비율로 보면 '${o.autoType}' 입니다 — 법인 구분을 확인하세요.`), {
+		perShare: Math.round(o.finalPerShare),
+		total: Math.round(o.totalValue),
+		totalShares: n,
+		source: "09",
+		result: o,
+		notes: r
+	};
+}
+function za(e) {
+	return e.find((e) => e.relation === "ceo") ?? null;
+}
+var Ba = /* @__PURE__ */ new Map(), Va = 5e3;
+function Ha(e, t, n) {
+	let r = `${e}\u0001${t}\u0001${JSON.stringify(n)}`, i = Ba.get(r);
+	if (i) return i;
+	let a = Ea(e), o = a?.subs.find((e) => e.key === t);
+	if (!a || !o) throw Error(`계산기 ${e}/${t} 가 없습니다`);
+	let s = o.compute({
+		...Ci(a),
+		...n
+	});
+	return Ba.size >= Va && Ba.clear(), Ba.set(r, s), s;
+}
+function Ua(e, t, n, r = 0) {
+	let i = ((e.blocks.find((e) => e.id === t)?.lines.filter((e) => e.k === n) ?? [])[r]?.v ?? "").replace(/[,원\s]/g, "");
+	if (i === "" || i === "-") return NaN;
+	let a = Number(i);
+	return Number.isFinite(a) ? a : NaN;
+}
+function Wa(e, t, n) {
+	return e.blocks.find((e) => e.id === t)?.lines.find((e) => e.k === n)?.v ?? "";
+}
+var q = (e) => String(Math.round(e));
+function Ga(e, t, n, r, i = 0x9184e72a000) {
+	let a = r;
+	for (; e(a) < t;) {
+		if (a >= i) return null;
+		a = Math.min(i, a * 2 + 1);
+	}
+	let o = n;
+	for (let n = 0; n < 70; n++) {
+		let n = (o + a) / 2;
+		e(n) < t ? o = n : a = n;
+	}
+	return a;
+}
+function Ka(e) {
+	let t = "inc_a";
+	return {
+		[`${t}_qty`]: q(e.qty ?? 0),
+		[`${t}_transferPrice`]: q(e.price ?? 0),
+		[`${t}_acquirePrice`]: q(e.acquire ?? 0),
+		[`${t}_transferDate`]: e.today,
+		[`${t}_totalShares`]: q(e.totalShares ?? 0),
+		[`${t}_heldShares`]: q(e.held ?? 0),
+		[`${t}_isSme`]: e.sme === !1 ? "비중소기업" : "중소기업",
+		[`${t}_under1yr`]: "1년이상",
+		[`${t}_isMajor`]: e.isMajor ? "대주주" : "소액주주",
+		[`${t}_basicDed`]: "여",
+		[`${t}_retireAmt`]: q(e.retireAmt ?? 0),
+		[`${t}_startDate`]: e.startDate || e.today,
+		[`${t}_endDate`]: e.today,
+		[`${t}_interest`]: q(e.interest ?? 0),
+		[`${t}_dividend`]: q(e.dividend ?? 0),
+		[`${t}_business`]: "0",
+		[`${t}_salary`]: q(e.salary ?? 0),
+		[`${t}_pension`]: "0",
+		[`${t}_other`]: "0",
+		[`${t}_personalDed`]: G.personalDed,
+		[`${t}_otherDed`]: q(e.insDed ?? 0),
+		[`${t}_specialCredit`]: "0",
+		[`${t}_otherCredit`]: "0"
+	};
+}
+function qa(e) {
+	let t = Ka(e), n = Ha("t9", "inc_a", t);
+	return {
+		gainTax: Ua(n, "inc_a_out1", "⑫ 양도소득세 총부담액"),
+		retireTax: Ua(n, "inc_a_out2", "⑩ 퇴직소득세 총부담액"),
+		incomeTax: Ua(n, "inc_a_out3", "종합소득세 총부담세액"),
+		autoMajor: Wa(n, "inc_a_out1", "자동판정 참고값"),
+		values: t
+	};
+}
+var Ja = [
+	"01 대표이사 급여 최적화 계산기의 식 그대로 — 근로소득공제(소득세법 §47) · 기본세율(§55) · 근로소득세액공제(§59) · 지방소득세 10%",
+	"국민연금 4.75%(상한 월 659만원) · 건강보험 3.595% · 장기요양 13.14% — 대표이사는 고용·산재보험 제외로 가정",
+	"법인세 절감은 과표 2억 이하 11% · 초과 22%(지방소득세 포함)로 가정 — 01 계산기와 같다",
+	"임원 보수는 정관 · 주주총회 결의 한도 안에서, 같은 직위 임원보다 지나치게 많으면 손금불산입될 수 있다(법인세법 시행령 §43)"
+], Ya = (e) => `${Math.round(e).toLocaleString("ko-KR")}원`;
+function Xa(e, t, n, r = []) {
+	return {
+		key: e,
+		label: t,
+		ok: !1,
+		reason: n,
+		companyOut: 0,
+		personalTax: 0,
+		corpSaving: 0,
+		netBurden: 0,
+		net: 0,
+		lines: [],
+		conditions: [],
+		basis: r,
+		open: null,
+		verify: []
+	};
+}
+function Za(e, t) {
+	let n = e.p.monthlySalary, r = ji(n), i = Ga((e) => ji(e).afterTax - r.afterTax, t, n, n + t / 6);
+	if (i === null) return {
+		...Xa("salary", "급여 올리기", "찾지 못했습니다."),
+		newMonthly: n
+	};
+	let a = Math.ceil(i / 1e3) * 1e3, o = ji(a), s = e.p.corpRate === ka.high, c = o.personalTotal - r.personalTotal, l = (s ? o.corpSaveHigh : o.corpSaveLow) - (s ? r.corpSaveHigh : r.corpSaveLow);
+	return {
+		key: "salary",
+		label: "급여 올리기(1년)",
+		ok: !0,
+		reason: "",
+		companyOut: o.annual - r.annual,
+		personalTax: c,
+		corpSaving: l,
+		netBurden: c - l,
+		net: o.afterTax - r.afterTax,
+		lines: [`월 급여 ${Ya(n)} → ${Ya(a)} (12개월)`, `개인 실효부담률 ${(o.effRate * 100).toFixed(1)}%`],
+		conditions: [...n === 0 ? ["지금 급여를 적지 않아 0원에서 올리는 것으로 계산했습니다 — 실제 세금은 더 많습니다."] : [], "임원 보수 한도(정관 · 주주총회 결의) 안이어야 비용(손금)으로 인정됩니다."],
+		basis: Ja,
+		open: {
+			calc: "t2",
+			sub: "main",
+			values: { s_monthly: q(a) },
+			label: "01 급여 최적화에서 열기"
+		},
+		verify: [],
+		proof: {
+			calc: "t2",
+			sub: "main",
+			values: { s_monthly: q(a) },
+			blockId: "s_personal",
+			k: "개인 부담 총액",
+			expect: o.personalTotal
+		},
+		newMonthly: a
+	};
+}
+var Qa = [
+	"03 2026 소득세 계산기(종합소득세)의 식 그대로 — 지금 급여에 배당만 더했을 때 늘어나는 세금",
+	"금융소득(이자+배당) 2천만원 초과분은 종합과세(소득세법 §14) · 배당가산(Gross-up) · 배당세액공제(§56) · 분리과세와 비교해 큰 세액(§62)",
+	"배당은 법인 비용이 아니다 — 법인세 절감 없음",
+	"배당은 배당 가능한 이익(상법 §462) 안에서만, 지분율대로(균등배당)"
+];
+function $a(e, t, n, r) {
+	let i = qa({
+		today: e.today,
+		salary: t,
+		insDed: n,
+		interest: e.p.otherFinIncome
+	}).incomeTax, a = Ga((r) => r - (qa({
+		today: e.today,
+		salary: t,
+		insDed: n,
+		interest: e.p.otherFinIncome,
+		dividend: r
+	}).incomeTax - i), r, 0, r * 1.2);
+	if (a === null) return null;
+	let o = Math.ceil(a / 1e3) * 1e3, s = qa({
+		today: e.today,
+		salary: t,
+		insDed: n,
+		interest: e.p.otherFinIncome,
+		dividend: o
+	});
+	return {
+		dividend: o,
+		tax: s.incomeTax - i,
+		after: s.incomeTax,
+		values: s.values
+	};
+}
+function eo(e, t) {
+	let n = za(e.reg), r = e.sv.totalShares, i = n && r > 0 ? n.shares / r : 1;
+	if (n && r > 0 && n.shares <= 0) return Xa("dividend", "배당", "주주명부에 대표 주식이 0주라 배당으로는 대표가 받을 수 없습니다.", Qa);
+	let a = ji(e.p.monthlySalary), o = $a(e, a.annual, a.insTotal, t);
+	if (!o) return Xa("dividend", "배당", "찾지 못했습니다.", Qa);
+	let s = i > 0 ? o.dividend / i : o.dividend, c = [
+		...n ? [] : ["주주명부에 대표가 없어 대표 지분 100%로 계산했습니다."],
+		...i < 1 ? [`지분율대로 나누므로 다른 주주도 ${Ya(s - o.dividend)}을 받습니다(그 주주의 세금은 따로).`] : [],
+		"지분율과 다르게 나누는 차등배당은 증여 · 초과배당(§45의5) 과세 문제 — 세무사 확인."
+	], l = !0, u = "";
+	return e.p.retainedEarnings > 0 && s > e.p.retainedEarnings ? (l = !1, u = `배당 가능한 이익 ${Ya(e.p.retainedEarnings)}보다 많이 필요합니다(${Ya(s)}).`) : e.p.retainedEarnings === 0 && c.push("배당 가능한 이익(미처분이익잉여금)을 적으면 된다 · 안 된다를 가립니다."), {
+		key: "dividend",
+		label: "배당",
+		ok: l,
+		reason: u,
+		companyOut: s,
+		personalTax: o.tax,
+		corpSaving: 0,
+		netBurden: o.tax,
+		net: o.dividend - o.tax,
+		lines: [`대표 배당 ${Ya(o.dividend)}${i < 1 ? ` (지분 ${(i * 100).toFixed(1)}% · 회사 전체 배당 ${Ya(s)})` : ""}`],
+		conditions: c,
+		basis: Qa,
+		open: {
+			calc: "t9",
+			sub: "inc_a",
+			values: o.values,
+			label: "03 소득세(1안)에서 열기"
+		},
+		verify: [],
+		proof: {
+			calc: "t9",
+			sub: "inc_a",
+			values: o.values,
+			blockId: "inc_a_out3",
+			k: "종합소득세 총부담세액",
+			expect: o.after
+		},
+		fromEarnings: s
+	};
+}
+var to = [
+	"03 2026 소득세 계산기(퇴직소득세)의 식 그대로 — 근속연수공제 · 환산급여공제 · 연분연승(소득세법 §48 · §55)",
+	"임원 퇴직소득 한도(소득세법 §22③)는 02 퇴직급여 계산(임원퇴직급여산출액)의 식 — 넘는 부분은 근로소득",
+	"정관 한도 안의 임원 퇴직금은 법인 비용(법인세법 시행령 §44) — 법인세 절감",
+	"실제로 퇴임할 때만(현실적 퇴직) — 임원 퇴직금 중간정산은 법정 사유가 있을 때만 된다"
+];
+function no(e, t) {
+	let n = e.p.monthlySalary * 12;
+	return Ua(Ha("t6", "p2", {
+		r_start: t,
+		r_end: e.today,
+		r_mult_pre: G.retireMultPre,
+		r_mult_post: String(e.p.retireMult),
+		r_avg1: q(n),
+		r_avg2: q(n),
+		r_avg3: q(n)
+	}), "r_out", "정관 규정 있을 시 퇴직소득한도");
+}
+function ro(e, t, n, r, i) {
+	let a = {
+		p: e,
+		reg: t,
+		sv: n,
+		today: i
+	};
+	return {
+		salary: Za(a, r),
+		dividend: eo(a, r)
+	};
+}
+var io = [
+	"07 가지급금 손실계산기의 식 그대로 — 인정이자(법인세법 시행령 §89, 07 계산기 기본 인정이자율)의 법인세 · 대표 소득세(상여처분) · 4대보험, 차입금이 있으면 지급이자 손금불산입(법인세법 §28)",
+	"대표 한계세율은 지금 급여로 01 계산기에서 구했다",
+	"갚으려면 대표가 세후로 잔액만큼 필요하다 — \"현금 가져오기\" 목표로 가장 싼 길을 본다"
+];
+function ao(e) {
+	let t = e.loanBalance;
+	if (!(t > 0)) return {
+		ok: !1,
+		message: "가지급금 잔액을 적어 주세요.",
+		yearLoss: 0,
+		fiveYear: 0,
+		tenYear: 0,
+		marginalPct: 0,
+		lines: [],
+		basis: io,
+		open: null
+	};
+	let n = e.monthlySalary, r = ji(n), i = ji(n + 1e5), a = Math.min(.495, Math.max(.066, (i.finalTax + i.localTax - (r.finalTax + r.localTax)) / 12e5)), o = {
+		g_principal: q(t),
+		g_rate: G.loanRate,
+		g_years: G.loanYears,
+		g_corp: String(Math.round(e.corpRate * 100)),
+		g_inc: (a * 100).toFixed(1),
+		g_ins: G.loanIns,
+		g_debt: "없음",
+		g_borrow: G.loanBorrow
+	}, s = Ha("t1", "main", o);
+	return {
+		ok: !0,
+		message: "",
+		yearLoss: Ua(s, "g_out", "연간 손실액 (1년차 기준)"),
+		fiveYear: Ua(s, "g_out", "분석기간(5년) 누적손실"),
+		tenYear: Ua(s, "g_out", "10년 방치 시 누적손실"),
+		marginalPct: a * 100,
+		lines: [`가지급금 ${Ya(t)} · 인정이자 ${G.loanRate}%(07 계산기 기본값) · 대표 한계세율 ${(a * 100).toFixed(1)}% · 회사 차입금 없음으로 가정`],
+		basis: io,
+		open: {
+			calc: "t1",
+			sub: "main",
+			values: o,
+			label: "07 가지급금에서 열기"
+		},
+		proof: {
+			calc: "t1",
+			sub: "main",
+			values: o,
+			blockId: "g_out",
+			k: "연간 손실액 (1년차 기준)",
+			expect: Ua(s, "g_out", "연간 손실액 (1년차 기준)")
+		}
+	};
+}
+function oo(e, t) {
+	if (!e.ceoStartDate) return {
+		ok: !1,
+		message: "대표 취임일(퇴직금 기산일)을 적어 주세요.",
+		limit: 0,
+		tax: 0,
+		net: 0,
+		lines: [],
+		basis: to,
+		open: null
+	};
+	if (!(e.monthlySalary > 0)) return {
+		ok: !1,
+		message: "대표 월 급여(지금)를 적어 주세요 — 한도가 급여로 정해집니다.",
+		limit: 0,
+		tax: 0,
+		net: 0,
+		lines: [],
+		basis: to,
+		open: null
+	};
+	let n = no({
+		p: e,
+		reg: [],
+		sv: {
+			perShare: 0,
+			total: 0,
+			totalShares: 0,
+			source: "none",
+			result: null,
+			notes: []
+		},
+		today: t
+	}, e.ceoStartDate), r = qa({
+		today: t,
+		retireAmt: n,
+		startDate: e.ceoStartDate
+	}), i = {
+		r_start: e.ceoStartDate,
+		r_end: t,
+		r_mult_pre: G.retireMultPre,
+		r_mult_post: String(e.retireMult),
+		r_avg1: q(e.monthlySalary * 12),
+		r_avg2: q(e.monthlySalary * 12),
+		r_avg3: q(e.monthlySalary * 12)
+	};
+	return {
+		ok: !0,
+		message: "",
+		limit: n,
+		tax: r.retireTax,
+		net: n - r.retireTax,
+		lines: [`취임 ${e.ceoStartDate} ~ 오늘 · 정관 배수 ${e.retireMult}배 · 최근 급여 = 지금 급여로 가정`],
+		basis: to,
+		open: {
+			calc: "t6",
+			sub: "p2",
+			values: i,
+			label: "02 퇴직급여(한도)에서 열기"
+		},
+		proof: {
+			calc: "t6",
+			sub: "p2",
+			values: i,
+			blockId: "r_out",
+			k: "정관 규정 있을 시 퇴직소득한도",
+			expect: n
+		}
+	};
+}
+//#endregion
+//#region src/services/policyEvidence.ts
+var so = 90, co = (e) => /^\d{4}-\d{2}-\d{2}/.test(e) ? e.slice(0, 10) : "", lo = (e, t) => Math.round((Date.parse(`${t}T00:00:00Z`) - Date.parse(`${e}T00:00:00Z`)) / 864e5);
+function uo(e) {
+	let t = e.replace(/\s/g, "");
+	return /지방세/.test(t) && /납세|완납/.test(t) ? "local" : /4대보험|사회보험/.test(t) && /완납/.test(t) ? "insurance" : /^(?:국세)?(?:납세증명서|국세완납증명서?)/.test(t) || /국세.*(?:납세|완납)/.test(t) ? "national" : null;
+}
+function fo(e, t) {
+	let n = {
+		national: null,
+		local: null,
+		insurance: null
+	};
+	for (let r of O(e)) {
+		let i = uo(r.label), a = e.documents?.[r.key];
+		if (!i || !a || !(a.received || a.fileName)) continue;
+		let o = co(a.issuedAt) || co(a.uploadedAt ?? "") || co(a.updatedAt ?? "");
+		if (!o) continue;
+		let s = lo(o, t);
+		if (s < 0) continue;
+		let c = n[i];
+		(!c || s < c.age) && (n[i] = {
+			day: o,
+			age: s,
+			label: r.label
+		});
+	}
+	return n;
+}
+var po = (e) => `${Number(e.slice(5, 7))}/${Number(e.slice(8, 10))}`;
+function mo(e, t, n) {
+	let r = {}, i = [], a = [], o = fo(e, n), s = (e) => !!o[e] && o[e].age <= so;
+	s("national") && s("local") ? (r.taxArrears = "없음", i.push(`세금 체납 없음(국세 ${po(o.national.day)} · 지방세 ${po(o.local.day)} 납세증명서)`)) : (["national", "local"].filter((e) => o[e] && !s(e)).length && i.push(`납세증명서가 ${so}일보다 오래됐어요 — 새로 받으면 체납 확인`), s("national") || a.push("국세 납세증명서"), s("local") || a.push("지방세 납세증명서")), s("insurance") ? (r.insuranceArrears = "없음", i.push(`4대보험 체납 없음(${po(o.insurance.day)} 완납증명서)`)) : (o.insurance && i.push(`4대보험 완납증명서가 ${so}일보다 오래됐어요`), a.push("4대보험 완납증명서"));
+	let c = t.totalAssets && !t.totalAssets.estimated ? t.totalAssets.won : null, l = t.totalLiabilities && !t.totalLiabilities.estimated ? t.totalLiabilities.won : null;
+	c !== null && l !== null && c > 0 && l >= c && (r.debtRatioStatus = "높음", i.push(`자본잠식(자산 ${Math.round(c / 1e6).toLocaleString("ko-KR")}백만 ≤ 부채 ${Math.round(l / 1e6).toLocaleString("ko-KR")}백만) — 부결의 흔한 원인`));
+	let u = [], d = I(e, "대표 신용점수"), f = pi(d);
+	if (f !== null) {
+		r.creditBand = hi(f);
+		let e = mi(d), t = e && lo(e, n) > so ? ` · ${po(e)} 조회 — 석 달 넘었어요, 새로 확인` : "", a = d.replace(/\s*·\s*20\d{2}-\d{2}-\d{2}\s*조회/, "").slice(0, 30);
+		(f < 700 ? i : u).push(`대표 신용 ${a}${f < 600 ? " — 일반 기관은 어려워요" : f < 700 ? " — 한도가 줄 수 있어요" : ""}${t}`);
+	}
+	let p = wo(e, n), m = xo(e, t), h = [...p.items, ...m.filter((e) => !p.items.includes(e))];
+	h.length && (r.bonusItems = h, u.push(`가점 ${h.map((e) => bo[e] ?? e).join(", ")}`));
+	let g = Yr(I(e, "부가세 신고 추이")), _ = I(e, "매출 추이") || (g ? `부가세 신고 ${Xr(g)}` : "");
+	if (_) {
+		let e = $r(_);
+		e.trend3y && !r.revenueTrend3y && (r.revenueTrend3y = e.trend3y), e.thisYear && !r.thisYearTrend && (r.thisYearTrend = e.thisYear);
+		let t = Qr(_), n = t && _.length > 60 ? t : _;
+		e.trend3y === "증가" || e.thisYear === "전년보다 증가" ? u.push(`매출 증가(${n.replace(/\(부가세 과세표준 · /, "(").slice(0, 60)})`) : (e.trend3y === "감소" || e.thisYear === "감소") && i.push(`매출 감소(${n.slice(0, 60)}) — 부결 사유가 되기 쉬워요`);
+	}
+	let v = go(e, n);
+	v?.grew && (r.strengths = ["고용증가"]), v && v.youth > 0 && (r.youthEmployment = "있음"), v?.line && (v.grew || v.youth > 0 ? u : i).push(v.line), i.unshift(...u);
+	let y = vo(e, n);
+	return y.have.length && (r.haveDocs = y.have), y.expired.length && i.push(`기한 지난 서류: ${y.expired.join(", ")} — 새로 받기`), p.expired.length && i.push(`만료라 가점에서 뺀 인증: ${p.expired.join(", ")}`), {
+		input: r,
+		notes: i,
+		want: a
+	};
+}
+function ho(e, t) {
+	let n = pn(I(e, "원천세 인원 추이"));
+	if (!n || (Number(t.slice(0, 4)) - Number(n.now.ym.slice(0, 4))) * 12 + Number(t.slice(5, 7)) - Number(n.now.ym.slice(5, 7)) > 12) return null;
+	let r = `원천세 신고 ${n.before.ym} ${n.before.n}명 → ${n.now.ym} ${n.now.n}명`;
+	return n.now.n > n.before.n ? {
+		grew: !0,
+		youth: 0,
+		line: `고용 증가(${r}) — 고용창출 자금 대상 · 명부로 확인`
+	} : n.now.n < n.before.n ? {
+		grew: !1,
+		youth: 0,
+		line: `직원이 줄었어요(${r}) — 고용 유지 조건이 있는 자금은 확인`
+	} : null;
+}
+function go(e, t) {
+	let n = hn(e);
+	if (!n) return ho(e, t);
+	let r = n.data, i = fi(r?.headcount), a = i?.asOf || co(n.createdAt);
+	if (a && lo(a, t) > 400) return {
+		grew: !1,
+		youth: 0,
+		line: "4대보험 명부가 1년 넘었어요 — 새로 받으면 고용 증가 확인"
+	};
+	let o = typeof r?.counts?.youthCount == "number" ? r.counts.youthCount : 0;
+	if (!i) return o > 0 ? {
+		grew: !1,
+		youth: o,
+		line: `청년 직원 ${o}명(4대보험 명부)`
+	} : null;
+	let s = `${i.prev.year}년 평균 ${di(i.prev.total)}명`, c = `${i.cur.year}년 ${i.cur.actualMonths < 12 ? "예상 " : ""}${di(i.cur.total)}명`, l = o > 0 ? `, 청년 ${o}명` : "", u = i.basis === "current" ? ", 지금 직원만 있는 명부" : "";
+	return i.cur.total > i.prev.total ? {
+		grew: !0,
+		youth: o,
+		line: `고용 증가(${s} → ${c}${l}${u}) — 고용창출 자금 대상`
+	} : i.cur.total < i.prev.total ? {
+		grew: !1,
+		youth: o,
+		line: `직원이 줄었어요(${s} → ${c}) — 고용 유지 조건이 있는 자금은 확인`
+	} : o > 0 ? {
+		grew: !1,
+		youth: o,
+		line: `청년 직원 ${o}명(4대보험 명부)`
+	} : null;
+}
+var _o = [
+	["bizReg", (e, t) => e === "businessRegistration" || /^사업자등록증/.test(t)],
+	["financial", (e, t) => e === "financialStatements" || /재무제표|재무상태표|손익계산서|세무조정계산서|법인세(?:과세표준)?.*신고서/.test(t)],
+	["vat", (e, t) => /과세표준증명|부가(?:가치)?세.*증명|면세.*수입금액증명/.test(t)],
+	["insuranceList", (e, t) => e === "payrollRoster" || /가입자명부|피보험자명부/.test(t)],
+	["bizPlan", (e, t) => /사업계획서/.test(t)],
+	["quote", (e, t) => /견적서/.test(t)],
+	["machinePhoto", (e, t) => /(?:기계|설비|장비).*사진/.test(t)],
+	["factoryPhoto", (e, t) => /(?:공장|사업장|매장|작업장).*사진/.test(t)],
+	["clientContract", (e, t) => /(?:거래|공급|납품|구매).*계약서|발주서/.test(t) && !/임대차|컨설팅|용역/.test(t)],
+	["patentCert", (e, t) => /특허/.test(t)],
+	["labCert", (e, t) => /연구소|연구개발전담부서/.test(t)],
+	["bizCert", (e, t) => /벤처기업|이노비즈|메인비즈|여성기업|사회적기업|기술혁신형|경영혁신형/.test(t)],
+	["corpRegistry", (e, t) => e === "corporateRegistry" || /법인등기/.test(t)],
+	["shareholders", (e, t) => /주주명부/.test(t)],
+	["lease", (e, t) => /임대차/.test(t)],
+	["ownDeed", (e, t) => /(?:건물|부동산|사업장|토지).*등기/.test(t)],
+	["exportProof", (e, t) => /수출실적/.test(t)],
+	["loanStatus", (e, t) => /금융거래확인서|부채증명|대출(?:내역|잔액|현황)/.test(t)],
+	["idCard", (e, t) => e === "representativeId" || /신분증/.test(t)],
+	["salesEvidence", (e, t) => /세금계산서|카드매출|POS|매출(?:내역|명세|정산)|정산내역/i.test(t)]
+];
+function vo(e, t) {
+	let { have: n, expired: r } = yo(e, t);
+	return {
+		have: n,
+		expired: r
+	};
+}
+function yo(e, t) {
+	let n = /* @__PURE__ */ new Set(), r = [], i = [];
+	for (let a of O(e)) {
+		let o = e.documents?.[a.key];
+		if (!o || !(o.received || o.fileName)) continue;
+		let s = a.label.replace(/\s+/g, ""), c = _o.filter(([, e]) => e(a.key, s)).map(([e]) => e);
+		if (/소득금액증명|종합소득세.*신고/.test(s) && ft(e) === "individual" && !c.includes("financial") && c.push("financial"), c.length) {
+			if (qr(a.key, {
+				...o,
+				received: !0
+			}, t, a).expired) {
+				r.push(a.label);
+				continue;
+			}
+			for (let e of c) n.add(e);
+			i.push(a.key);
+		}
+	}
+	let a = (e) => {
+		let t = e.replace(/\s*\(\d+\)$/, "").replace(/\s+/g, "");
+		return _o.filter(([, e]) => e("", t)).every(([e]) => n.has(e));
+	};
+	return {
+		have: [...n],
+		expired: [...new Set(r.filter((e) => !a(e)).map((e) => e.replace(/\s*\(\d+\)$/, "")))],
+		keys: i
+	};
+}
+var bo = {
+	"특허 보유": "특허",
+	"기업부설연구소 보유": "연구소",
+	"만39세 이하 청년기업": "청년기업(대표 만 39세 미만)",
+	"수출 실적": "수출",
+	"고용지원금 참여": "청년 고용지원금 참여",
+	"매출 또는 영업이익 10% 이상 증가": "매출 · 순이익 10% 이상 증가"
+};
+function xo(e, t) {
+	let n = [];
+	typeof t.representativeAge == "number" && t.representativeAge >= 19 && t.representativeAge < 39 && n.push("만39세 이하 청년기업");
+	let r = F(e).some(([e]) => /수출\s*유망/.test(e)), i = O(e).some((t) => /수출\s*실적/.test(t.label) && !!(e.documents?.[t.key]?.received || e.documents?.[t.key]?.fileName));
+	(r || i) && n.push("수출 실적"), e.toolResults.some((e) => e.toolKey === "employment" && e.data?.tab === "schedule" && e.data.programId === "youth_jump") && n.push("고용지원금 참여");
+	let a = /\d{4}년보다\s*\+(\d+)%/.exec(I(e, "매출 추이")), o = K(e.taxProfile?.vInc1), s = t.netIncome && !t.netIncome.estimated ? t.netIncome.won : 0, c = /\d{4}년보다\s*\+(\d+)%/.exec(I(e, "사업소득 추이")), l = o > 0 && s >= o * 1.1 || !!c && Number(c[1]) >= 10;
+	a && Number(a[1]) >= 10 && l && n.push("매출 또는 영업이익 10% 이상 증가");
+	let u = O(e).some((t) => /노란\s*우산/.test(t.label) && !!(e.documents?.[t.key]?.received || e.documents?.[t.key]?.fileName)), d = F(e).some(([e, t]) => /노란\s*우산/.test(e) && !/^(없음|아니오|아니요|미가입|해당\s*없음|-)$/.test(t.trim()));
+	(u || d) && n.push("노란우산공제");
+	let f = /매출의\s*(\d+(?:\.\d+)?)%/.exec(I(e, "연구개발비"));
+	return f && Number(f[1]) >= 5 && n.push("연구개발비 비중 5% 이상"), n;
+}
+var So = [
+	{
+		item: "특허 보유",
+		text: /특허/,
+		cert: /^특허$/
+	},
+	{
+		item: "기업부설연구소 보유",
+		text: /부설\s*연구소|연구소/,
+		cert: /^기업부설연구소$/
+	},
+	{
+		item: "벤처기업",
+		text: /벤처/,
+		cert: /^벤처기업/
+	},
+	{
+		item: "이노비즈",
+		text: /이노\s*비즈|기술\s*혁신형/,
+		cert: /^이노비즈/
+	},
+	{
+		item: "메인비즈",
+		text: /메인\s*비즈|경영\s*혁신형/,
+		cert: /^메인비즈/
+	},
+	{
+		item: "여성기업",
+		text: /여성\s*기업/,
+		cert: /^여성기업/
+	},
+	{
+		item: "사회적기업",
+		text: /사회적\s*기업/,
+		cert: /^사회적기업/
+	}
+], Co = /^(없음|아니오|아니요|미보유|해당\s*없음|-)$/;
+function wo(e, t) {
+	let n = {
+		certs: P(e, "certifications"),
+		patents: P(e, "patents"),
+		lab: P(e, "researchLab")
+	}, r = F(e).map(([e, t]) => ({
+		name: e.slice(3).trim(),
+		value: t
+	})), i = [], a = [];
+	for (let e of So) {
+		let o = e.item === "특허 보유" ? !!n.patents && !Co.test(n.patents.trim()) : e.item === "기업부설연구소 보유" ? !!n.lab && !Co.test(n.lab.trim()) && e.text.test(n.lab) : e.text.test(n.certs), s = (e) => /(\d{4}-\d{2}-\d{2})\s*까지/.exec(e)?.[1], c = r.filter((t) => e.cert.test(t.name.replace(/\s*\(\d+\)$/, ""))), l = c.filter((e) => !((s(e.value) ?? "9999") < t));
+		if (c.length && !l.length) {
+			a.push(`${c[0].name.replace(/\s*\(\d+\)$/, "")}(${c.map((e) => s(e.value)).sort().pop()}까지)`);
+			continue;
+		}
+		(o || l.length) && i.push(e.item);
+	}
+	return {
+		items: i,
+		expired: a
+	};
+}
+//#endregion
+//#region src/certification/core/basis.ts
+var J = {
+	years: "업력(설립일)",
+	industry: "업종",
+	size: "기업 규모",
+	employees: "직원 수",
+	revenue: "매출",
+	operatingProfit: "영업이익",
+	totalAssets: "자산",
+	totalLiabilities: "부채",
+	rndExpense: "연구개발비",
+	researchUnit: "연구조직",
+	researchers: "연구전담요원",
+	patents: "특허",
+	b2b: "B2B 납품",
+	procurement: "공공 조달",
+	exportPlan: "수출",
+	exclusion: "제외 사유(체납 · 회생 등)"
+}, To = {
+	b2b: null,
+	procurement: null,
+	exportPlan: null,
+	policyFundPlan: null,
+	rndPlan: null,
+	rndRange: null,
+	rndExactMan: null,
+	ksic: null,
+	researchers: null,
+	researchUnit: null,
+	patents: null,
+	size: null,
+	exclusion: null
+}, Eo = [
+	["venture", /벤처기업|벤처\s*확인|벤처인증/],
+	["innobiz", /이노비즈|inno-?biz|기술혁신형/i],
+	["mainbiz", /메인비즈|main-?biz|경영혁신형/i],
+	["lab", /기업부설연구소/],
+	["iso9001", /ISO\s*9001/i],
+	["iso14001", /ISO\s*14001/i],
+	["iso45001", /ISO\s*45001/i]
+];
+function Do(e) {
+	for (let [t, n] of Eo) if (n.test(e)) return t;
+	return null;
+}
+function Oo(e) {
+	let t = /(20\d{2})[-.년\s]+(\d{1,2})[-.월\s]+(\d{1,2})\s*일?\s*(?:까지|만료)/.exec(e) ?? /~\s*(20\d{2})[-.](\d{1,2})[-.](\d{1,2})/.exec(e);
+	return t ? `${t[1]}-${t[2].padStart(2, "0")}-${t[3].padStart(2, "0")}` : "";
+}
+function ko(e) {
+	let t = /* @__PURE__ */ new Map();
+	for (let n of e.customFields ?? []) {
+		if (n.group !== "credential") continue;
+		let e = Do(n.label) ?? Do(n.value);
+		e && t.set(e, {
+			key: e,
+			validUntil: Oo(n.value),
+			note: n.value.slice(0, 80)
+		});
+	}
+	let n = P(e, "certifications");
+	for (let e of n.split(/[,·/\n]/)) {
+		let n = Do(e);
+		n && !t.has(n) && t.set(n, {
+			key: n,
+			validUntil: Oo(e),
+			note: e.trim().slice(0, 80)
+		});
+	}
+	return [...t.values()];
+}
+function Ao(e, t) {
+	let n = P(e, "researchLab"), r = (e.customFields ?? []).filter((e) => e.group === "credential").map((e) => e.label).join(" ");
+	return t.some((e) => e.key === "lab") || /기업부설연구소/.test(`${n} ${r}`) ? "lab" : /전담부서/.test(`${n} ${r}`) ? "dept" : /없음|없다|미보유/.test(n) ? "none" : null;
+}
+function jo(e) {
+	let t = P(e, "patents"), n = (e.customFields ?? []).filter((e) => e.group === "credential" && /특허/.test(e.label)).length;
+	if (!t) return n > 0 ? n : null;
+	let r = /(\d+)\s*건/.exec(t);
+	return r && Number(r[1]) === 0 || !r && /없음|없다|미보유/.test(t) ? n : Math.max(r ? Number(r[1]) : t.split(/[,·/\n]/).filter((e) => e.trim()).length, n);
+}
+var Mo = {
+	fin3: {
+		keys: ["financialStatements"],
+		label: /재무제표|재무상태표|손익계산서/
+	},
+	biz_reg: { keys: ["businessRegistration"] },
+	lab_cert: { label: /연구소\s*인정|전담부서\s*인정|연구개발전담부서/ },
+	patent: { label: /특허|실용신안|지식재산|상표/ },
+	rnd_records: { label: /연구\s*노트|연구개발\s*(과제|계획|보고)|과제\s*보고/ },
+	org_chart: { label: /조직도|인력\s*현황/ },
+	biz_plan: { label: /사업\s*계획|기술사업계획/ },
+	quality: { label: /품질|ISO|공정도/i },
+	vision: { label: /사업\s*계획|경영\s*(목표|계획)/ },
+	kpi: { label: /회의록|실적|성과\s*관리|KPI/i },
+	hr_rules: { label: /취업\s*규칙|인사\s*규정|교육\s*(계획|기록)/ },
+	esg: { label: /사회\s*공헌|윤리|ESG|안전\s*보건/i },
+	customer: { label: /고객\s*(만족|불만)|품질\s*개선|클레임/ },
+	researchers: { label: /연구원|연구전담요원|학력|경력\s*증명/ },
+	lab_space: { label: /도면|연구\s*공간|배치도/ },
+	env: { label: /환경|배출/ },
+	safety: { label: /안전|위험성\s*평가/ }
+};
+function No(e, t) {
+	let n = O(e), r = new Set(Object.values(wn).flatMap((e) => e.evidence.map((e) => e.id))), i = [];
+	for (let a of r) {
+		let r = Mo[a] ?? {}, o = Object.values(wn).flatMap((e) => e.evidence).find((e) => e.id === a)?.label ?? a, s = !1, c = !1;
+		for (let i of n) {
+			if (!((r.keys ?? []).includes(i.key) || r.label && r.label.test(i.label))) continue;
+			let n = e.documents?.[i.key];
+			if (!n?.received) continue;
+			let a = qr(i.key, n, t, i);
+			if (s = !0, c = !a.usable, a.usable) break;
+		}
+		if (!s && (a === "lab_cert" || a === "patent" || a === "quality")) {
+			let t = a === "lab_cert" ? /연구소|전담부서/ : a === "patent" ? /특허/ : /ISO/i;
+			(e.customFields ?? []).some((e) => e.group === "credential" && t.test(e.label)) && (s = !0);
+		}
+		i.push({
+			id: a,
+			label: o,
+			have: s,
+			...c ? { stale: c } : {}
+		});
+	}
+	return i;
+}
+function Po(e) {
+	let t = e.replace(/\s+/g, "");
+	return t ? /소프트웨어|SW|정보통신|IT|플랫폼|앱|시스템통합|데이터/i.test(t) ? "software" : /농업|영농|재배|축산|원예|작물|농산물생산/.test(t) ? "agriculture" : /바이오|의약|제약|의료기기/.test(t) ? "bio" : /환경|폐기물|재활용|수처리/.test(t) ? "environment" : /디자인/.test(t) ? "design" : /식품|음식료|제과|음료/.test(t) ? "food" : /제조|생산|가공|금속|기계|전자|부품|화학|플라스틱|섬유/.test(t) ? "manufacturing" : /건설|공사|인테리어|토목|전기공사/.test(t) ? "construction" : /도매|소매|유통|판매|쇼핑몰|무역/.test(t) ? "retail" : /서비스|컨설팅|교육|광고|마케팅|여행|운송|물류|임대/.test(t) ? "service" : "other" : "";
+}
+var Fo = /* @__PURE__ */ new Set([
+	"in_progress",
+	"waiting_client",
+	"done"
+]);
+function Io(e) {
+	return e.filter((e) => e.status === "certified" || e.status === "renewal").map((e) => ({
+		key: e.cert,
+		validUntil: e.validUntil,
+		note: [e.number && `번호 ${e.number}`, e.certifiedAt && `인증일 ${e.certifiedAt}`].filter(Boolean).join(" · ")
+	}));
+}
+var Lo = {
+	lab: "기업부설연구소",
+	dept: "연구개발전담부서",
+	none: "없음"
+}, Ro = (e) => /기업부설연구소|연구소/.test(e) && !/없음|없다|미보유/.test(e) ? "lab" : /전담부서/.test(e) ? "dept" : /없음|없다|미보유/.test(e) ? "none" : null, zo = /* @__PURE__ */ new Set([
+	"businessRegistration",
+	"corporateRegistry",
+	"cretop",
+	"financialStatements",
+	"payrollRoster",
+	"certificate"
+]);
+function Bo(e, t, n, r) {
+	let i = it(e, "researchLab"), a = i && i.status === "confirmed" ? Ro(i.value) : null, o = a ? Jo(e, "researchLab", "researchUnit", Lo[a]) : null, s = r.some((e) => e.key === "lab" && !/연구소 관리 기록/.test(e.note)), c = (e.customFields ?? []).filter((e) => e.group === "credential").map((e) => e.label).join(" "), l = s || /기업부설연구소/.test(c) ? "lab" : /전담부서/.test(c) ? "dept" : null, u = [];
+	a && i && zo.has(i.source ?? "") && u.push({
+		value: a,
+		item: o
+	}), l && u.push({
+		value: l,
+		item: {
+			field: "researchUnit",
+			label: J.researchUnit,
+			value: Lo[l],
+			state: "confirmed",
+			from: "회사 정보 인증서 칸"
+		}
+	}), n.lab && u.push({
+		value: n.lab.unit,
+		item: {
+			field: "researchUnit",
+			label: J.researchUnit,
+			value: Lo[n.lab.unit],
+			state: "confirmed",
+			from: `연구소 관리 기록(인정 ${n.lab.recognizedAt})`
+		}
+	}), a && u.push({
+		value: a,
+		item: o
+	});
+	let d = u[0];
+	if (d) return t.researchUnit && t.researchUnit !== d.value ? {
+		...d,
+		conflict: `연구조직 — 고른 값 '${Lo[t.researchUnit]}' 대신 ${d.item?.from ?? "확인된 정보"} '${Lo[d.value]}'`
+	} : d;
+	if (t.researchUnit) return {
+		value: t.researchUnit,
+		item: Xo("researchUnit", Lo[t.researchUnit])
+	};
+	let f = Ao(e, r);
+	return {
+		value: f,
+		item: f ? Jo(e, "researchLab", "researchUnit") ?? null : null
+	};
+}
+function Vo(e, t) {
+	if (t.lab?.researchers) {
+		let n = {
+			field: "researchers",
+			label: J.researchers,
+			value: `${t.lab.researchers}명`,
+			state: "confirmed",
+			from: "연구소 관리 기록"
+		};
+		return e.researchers !== null && e.researchers !== t.lab.researchers ? {
+			value: t.lab.researchers,
+			item: n,
+			conflict: `연구전담요원 — 고른 값 ${e.researchers}명 대신 연구소 관리 기록 ${t.lab.researchers}명`
+		} : {
+			value: t.lab.researchers,
+			item: n
+		};
+	}
+	return e.researchers === null ? {
+		value: null,
+		item: null
+	} : {
+		value: e.researchers,
+		item: Xo("researchers", `${e.researchers}명`)
+	};
+}
+function Ho(e, t, n) {
+	let r = it(e, "patents"), i = (e.customFields ?? []).filter((e) => e.group === "credential" && /특허/.test(e.label)).length;
+	if (r && r.status === "confirmed") {
+		let n = jo(e), i = Jo(e, "patents", "patents");
+		return t.patents !== null && n !== null && t.patents !== n && Yo("patents", t) !== r.value ? {
+			value: n,
+			item: i,
+			conflict: `특허 — 고른 값 ${Yo("patents", t)} 대신 회사 정보(확인) ${r.display}`
+		} : {
+			value: n,
+			item: i
+		};
+	}
+	if (i > 0) {
+		let e = {
+			field: "patents",
+			label: J.patents,
+			value: `${i}건`,
+			state: "confirmed",
+			from: "회사 정보 인증서 칸(특허증)"
+		};
+		return t.patents !== null && t.patents >= i ? {
+			value: t.patents,
+			item: Xo("patents", Yo("patents", t))
+		} : t.patents === null ? {
+			value: i,
+			item: e
+		} : {
+			value: i,
+			item: e,
+			conflict: `특허 — 고른 값 ${Yo("patents", t)} 대신 인증서 칸 특허증 ${i}건`
+		};
+	}
+	if (n && n.patentStatus === "registered") {
+		let e = "등록 1건 이상", r = {
+			field: "patents",
+			label: J.patents,
+			value: e,
+			state: "confirmed",
+			from: `이전 컨설팅 프로젝트 기록(${n.projectTitle})`
+		};
+		return t.patents !== null && t.patents >= 1 ? {
+			value: t.patents,
+			item: Xo("patents", Yo("patents", t))
+		} : t.patents === 0 ? {
+			value: 1,
+			item: r,
+			conflict: `특허 — 고른 값 '없음' 대신 이전 컨설팅 프로젝트 기록 '${e}'`
+		} : {
+			value: 1,
+			item: r
+		};
+	}
+	return t.patents === null ? {
+		value: jo(e),
+		item: Jo(e, "patents", "patents")
+	} : {
+		value: t.patents,
+		item: Xo("patents", Yo("patents", t))
+	};
+}
+function Uo(e, t) {
+	let n = /중소기업\s*(확인서|기준\s*확인|확인)/;
+	for (let r of O(e)) {
+		if (!n.test(r.label)) continue;
+		let i = e.documents?.[r.key];
+		if (i?.received && qr(r.key, i, t, r).usable) return !0;
+	}
+	return (e.customFields ?? []).some((e) => e.group === "credential" && n.test(`${e.label} ${e.value}`)) ? !0 : n.test(P(e, "certifications"));
+}
+function Wo(e) {
+	let t = (e.customFields ?? []).find((e) => e.group === "credential" && /중소기업\s*확인/.test(e.label)), n = t ? /(소기업\(소상공인\)|소상공인|소기업|중기업)/.exec(t.value) : null;
+	return n ? n[1] : "";
+}
+function Go(e, t, n) {
+	let r = [
+		t.industryText,
+		P(e, "businessItem"),
+		P(e, "businessCategory"),
+		...(e.customFields ?? []).map((e) => `${e.label} ${e.value}`)
+	];
+	for (let e of r) {
+		let t = e ? Nn(e) : null;
+		if (t) return t;
+	}
+	return n.ksic;
+}
+function Ko(e, t, n = To, r = {}) {
+	let i = Ct(e, /* @__PURE__ */ new Date(`${t}T00:00:00`)), a = ko(e);
+	for (let e of Io(r.lives ?? [])) {
+		let t = a.find((t) => t.key === e.key);
+		t ? e.validUntil && (!t.validUntil || e.validUntil > t.validUntil) && (t.validUntil = e.validUntil) : a.push(e);
+	}
+	r.lab && r.lab.unit === "lab" && !a.some((e) => e.key === "lab") && a.push({
+		key: "lab",
+		validUntil: "",
+		note: `연구소 관리 기록 · 인정 ${r.lab.recognizedAt}${r.lab.number ? ` · ${r.lab.number}` : ""}`
+	});
+	let o = Bo(e, n, r, a), s = Vo(n, r), c = Ho(e, n, r.legacy), l = Uo(e, t), u = [
+		o.conflict,
+		s.conflict,
+		c.conflict
+	].filter((e) => !!e), d = e.services?.policyFund, f = e.services?.venture;
+	return {
+		companyName: i.companyName || e.companyName,
+		entity: i.businessType === "corporation" ? "corporation" : i.businessType === "individual" ? "individual" : null,
+		years: i.years,
+		months: i.months,
+		.../^\d{4}-\d{2}-\d{2}$/.test(i.establishedAt) ? { establishedAt: i.establishedAt } : {},
+		industryText: i.industryText,
+		industryGroup: Po(i.industryText),
+		ksic: Go(e, i, n),
+		employees: i.employeeCount,
+		size: n.size,
+		smeDoc: l,
+		revenue: i.revenue?.won ?? null,
+		operatingProfit: i.operatingProfit?.won ?? null,
+		netIncome: i.netIncome?.won ?? null,
+		totalAssets: i.totalAssets?.won ?? null,
+		totalLiabilities: i.totalLiabilities?.won ?? null,
+		rndExpense: n.rndExactMan === null ? at(e)?.won ?? null : n.rndExactMan * 1e4,
+		rndRange: n.rndRange,
+		researchUnit: o.value,
+		researchers: s.value,
+		patents: c.value,
+		held: a,
+		b2b: n.b2b,
+		procurement: n.procurement,
+		exportPlan: n.exportPlan,
+		policyFundPlan: n.policyFundPlan ?? (d && Fo.has(d.status) ? !0 : null),
+		rndPlan: n.rndPlan ?? (f && Fo.has(f.status) ? !0 : null),
+		exclusionFlags: n.exclusion ? ["제외 사유 있음(체납 · 회생 · 체불 명단 공개 · 산재 공표 등 — 운영규정 제3조② 조건과 기간 확인)"] : [],
+		...Zo(e, i, t) ? { arrearsClear: !0 } : {},
+		evidence: No(e, t),
+		basis: $o(e, i, n, {
+			unit: o,
+			researchers: s,
+			patents: c,
+			smeDoc: l
+		}),
+		...u.length ? { conflicts: u } : {},
+		...r.legacy ? { legacyVenture: r.legacy } : {},
+		today: t
+	};
+}
+var qo = "컨설턴트 선택(회사 정보 미확인)";
+function Jo(e, t, n, r) {
+	let i = it(e, t);
+	return !i || i.status === "missing" ? null : {
+		field: n,
+		label: J[n],
+		value: r ?? i.display,
+		state: i.status === "confirmed" ? "confirmed" : "estimated",
+		from: `${i.source ? Qe[i.source] : "직접 적음"}${i.asOf ? ` ${i.asOf}` : ""}${i.status === "confirmed" ? "" : " · 확인 전"}`
+	};
+}
+function Yo(e, t) {
+	return e === "patents" ? t.patents === null ? "" : t.patents === 0 ? "없음" : `${t.patents}건${t.patents >= 3 ? " 이상" : ""}` : t.researchUnit === null ? "" : {
+		lab: "기업부설연구소",
+		dept: "연구개발전담부서",
+		none: "없음"
+	}[t.researchUnit];
+}
+var Xo = (e, t) => ({
+	field: e,
+	label: J[e],
+	value: t,
+	state: "estimated",
+	from: qo
+});
+function Zo(e, t, n) {
+	let r = mo(e, t, n);
+	return r.input.taxArrears === "없음" && r.input.insuranceArrears === "없음";
+}
+var Qo = (e) => e === null ? "" : e ? "예" : "아니오";
+function $o(e, t, n, r) {
+	let i = [], a = (e) => e && i.push(e);
+	a(Jo(e, "establishedAt", "years", t.years === null ? void 0 : `${t.years}년(설립 ${P(e, "establishedAt")})`)), a(Jo(e, "businessItem", "industry") ?? Jo(e, "businessCategory", "industry") ?? (t.industryText ? {
+		field: "industry",
+		label: J.industry,
+		value: t.industryText,
+		state: "estimated",
+		from: "업체 기본 정보 · 확인 전"
+	} : null)), a(Jo(e, "employeeCount", "employees")), r.smeDoc ? a({
+		field: "size",
+		label: J.size,
+		value: n.size ? {
+			small: "소기업",
+			medium: "중기업",
+			mid_large: "중견 이상",
+			large: "대기업"
+		}[n.size] : Wo(e) || "중소기업",
+		state: "confirmed",
+		from: "중소기업확인서"
+	}) : n.size ? a({
+		...Xo("size", {
+			small: "소기업",
+			medium: "중기업",
+			mid_large: "중견 이상",
+			large: "대기업"
+		}[n.size]),
+		from: "컨설턴트 선택(중소기업확인서 기준) · 서류함에 확인서 없음"
+	}) : t.employeeCount !== null && t.employeeCount < 50 && a({
+		field: "size",
+		label: J.size,
+		value: "중소기업으로 보임(확정 아님)",
+		state: "estimated",
+		from: `직원 ${t.employeeCount}명으로 추정 — 중소기업확인서로 확인`
+	});
+	for (let [t, n] of [
+		["revenue", "revenue"],
+		["operatingProfit", "operatingProfit"],
+		["totalAssets", "totalAssets"],
+		["totalLiabilities", "totalLiabilities"]
+	]) a(Jo(e, t, n));
+	let o = at(e);
+	n.rndExactMan === null ? o ? a({
+		field: "rndExpense",
+		label: J.rndExpense,
+		value: o.text.replace(/\s*\([^)]*\)\s*$/, ""),
+		state: "estimated",
+		from: "서류함 재무제표 · 세무조정계산서에서 읽음"
+	}) : n.rndRange && n.rndRange !== "unknown" && a(Xo("rndExpense", n.rndRange === "none" ? "없음" : `${ar[n.rndRange]}(범위 — 정확한 금액 확인 필요)`)) : a({
+		field: "rndExpense",
+		label: J.rndExpense,
+		value: n.rndExactMan === 0 ? "없음" : `${n.rndExactMan.toLocaleString()}만원`,
+		state: "estimated",
+		from: "직접 적은 정확한 금액(재무제표로 최종 확인)"
+	}), a(r.unit.item), a(r.researchers.item), a(r.patents.item);
+	for (let [e, t] of [
+		["b2b", "b2b"],
+		["procurement", "procurement"],
+		["exportPlan", "exportPlan"]
+	]) n[e] !== null && a(Xo(t, Qo(n[e])));
+	return n.exclusion !== null && a({
+		field: "exclusion",
+		label: J.exclusion,
+		value: n.exclusion ? "있음" : "없음",
+		state: "estimated",
+		from: "컨설턴트 확인(신청 전 증명서로 최종 확인)"
+	}), i;
+}
+//#endregion
+//#region src/certification/integration/certInsight.ts
+function es(e, t) {
+	let n = Hr(Ko(e, t)), r = n.filter((e) => e.recommendation === "now"), i = n.filter((e) => e.recommendation === "possible"), a = n.filter((e) => !e.expired && e.renewal?.phase === "grace" && e.renewal.graceUntil);
+	if (a.length) return {
+		tone: "good",
+		headline: `${a.map((e) => e.label).join(" · ")} 연장 신청 — ${a[0].renewal.graceUntil}까지`,
+		detail: a[0].renewal.note,
+		missing: []
+	};
+	let o = n.filter((e) => !e.expired && e.renewal && e.renewal.daysLeft >= 0 && e.renewal.daysLeft <= 120);
+	if (o.length) return {
+		tone: "good",
+		headline: `${o.map((e) => e.label).join(" · ")} 갱신 준비 — ${o[0].renewal.validUntil} 만료`,
+		detail: o[0].renewal.note,
+		missing: []
+	};
+	if (r.length) return {
+		tone: "good",
+		headline: `지금 추천: ${r.map((e) => e.label).join(" · ")}`,
+		detail: r[0].oneLine,
+		missing: []
+	};
+	if (i.length) return {
+		tone: "maybe",
+		headline: `진행 가능: ${i.map((e) => e.label).join(" · ")}`,
+		detail: i[0].oneLine,
+		missing: []
+	};
+	let s = n.filter((e) => e.recommendation === "held");
+	if (s.length > 0 && s.filter((e) => !e.key.startsWith("iso")).length === n.filter((e) => !e.key.startsWith("iso")).length) return {
+		tone: "done",
+		headline: `${s.map((e) => e.label).join(" · ")} 보유`,
+		detail: "갱신 · 사후관리만 챙기면 돼요",
+		missing: []
+	};
+	let c = n.find((e) => e.recommendation === "need_info");
+	return {
+		tone: "need",
+		headline: c ? `${c.label} — ${ir.need_info}` : "지금 진행할 인증은 없어요",
+		detail: c?.oneLine ?? "",
+		missing: [...new Set(n.flatMap((e) => e.missingFacts))].slice(0, 3)
+	};
+}
+//#endregion
+//#region src/services/grants/grantMatch.ts
+var ts = {
+	money: "지원금·대출",
+	hr: "인력지원",
+	marketing: "마케팅",
+	rnd: "개발",
+	export: "수출",
+	startup: "창업",
+	etc: "기타"
+}, ns = {
+	venture: "벤처기업",
+	innobiz: "이노비즈",
+	mainbiz: "메인비즈",
+	lab: "기업부설연구소",
+	women: "여성기업"
+}, rs = {
+	micro: "소상공인",
+	small: "중소기업",
+	mid: "중견기업"
+}, is = {
+	regions: [],
+	cities: [],
+	withinYears: null,
+	minYears: null,
+	industries: [],
+	excludeIndustries: [],
+	minEmployees: null,
+	maxEmployees: null,
+	minRevenueM: null,
+	maxRevenueM: null,
+	sizes: [],
+	youthCeo: !1,
+	womenCeo: !1,
+	certs: [],
+	preStartupOnly: !1
+}, as = 0xe8d4a51000, os = (e) => ({
+	lo: e,
+	hi: e
+}), ss = [
+	"서울",
+	"부산",
+	"대구",
+	"인천",
+	"광주",
+	"대전",
+	"울산",
+	"세종",
+	"경기",
+	"강원",
+	"충북",
+	"충남",
+	"전북",
+	"전남",
+	"경북",
+	"경남",
+	"제주"
+], cs = [
+	[/^서울/, "서울"],
+	[/^부산/, "부산"],
+	[/^대구/, "대구"],
+	[/^인천/, "인천"],
+	[/^광주(?!시)/, "광주"],
+	[/^대전/, "대전"],
+	[/^울산/, "울산"],
+	[/^세종/, "세종"],
+	[/^경기/, "경기"],
+	[/^강원/, "강원"],
+	[/^(충청북|충북)/, "충북"],
+	[/^(충청남|충남)/, "충남"],
+	[/^(전라북|전북)/, "전북"],
+	[/^(전라남|전남)/, "전남"],
+	[/^(경상북|경북)/, "경북"],
+	[/^(경상남|경남)/, "경남"],
+	[/^제주/, "제주"]
+];
+function ls(e) {
+	let t = e.trim();
+	for (let [e, n] of cs) if (e.test(t)) return n;
+	return "";
+}
+function us(e) {
+	let t = e.trim();
+	if (/^전남광주|^광주전남/.test(t)) return ["전남", "광주"];
+	let n = ls(t);
+	return n ? [n] : [];
+}
+function ds(e) {
+	return /^[가-힣]{1,4}[시군구]$/.test(e) && !/(특구|지구|특별|광역|자치)/.test(e) && !ls(e);
+}
+function fs(e) {
+	let t = e.trim().split(/\s+/).filter(Boolean), n = t.length ? us(t[0]) : [], r = n[0] ?? "";
+	return r ? {
+		sido: r,
+		city: t[1] && /[시군구]$/.test(t[1]) ? t[1] : "",
+		sidoAlt: n[1] ?? ""
+	} : {
+		sido: "",
+		city: "",
+		sidoAlt: ""
+	};
+}
+function ps(e, t) {
+	return e.includes(t.sido) || !!t.sidoAlt && e.includes(t.sidoAlt);
+}
+function ms(e) {
+	let t = [];
+	return /벤처/.test(e) && t.push("venture"), /이노비즈|기술혁신형/.test(e) && t.push("innobiz"), /메인비즈|경영혁신형/.test(e) && t.push("mainbiz"), /연구소|연구개발전담/.test(e) && t.push("lab"), /여성기업/.test(e) && t.push("women"), t;
+}
+var hs = 864e5;
+function gs(e) {
+	if (!/^\d{4}-\d{2}-\d{2}$/.test(e)) return null;
+	let t = Date.UTC(Number(e.slice(0, 4)), Number(e.slice(5, 7)) - 1, Number(e.slice(8, 10)));
+	return Number.isFinite(t) ? Math.round(t / hs) : null;
+}
+function _s(e, t) {
+	let n = gs(e), r = gs(t);
+	return n === null || r === null ? null : r - n;
+}
+var vs = (e) => `${Number(e.slice(5, 7))}월 ${Number(e.slice(8, 10))}일`;
+function ys(e) {
+	let t = i();
+	return o(t) === e ? `${String(t.getHours()).padStart(2, "0")}:${String(t.getMinutes()).padStart(2, "0")}` : "";
+}
+function bs(e, t, n = ys(t)) {
+	let r = e.applyStart ? _s(t, e.applyStart) : null;
+	if (r !== null && r > 0) return {
+		state: "upcoming",
+		days: e.applyEnd ? _s(t, e.applyEnd) : null,
+		label: `${vs(e.applyStart)} 접수 시작`,
+		urgent: !1,
+		open: !1
+	};
+	if (e.deadlineKind === "always") return {
+		state: "always",
+		days: null,
+		label: "상시 접수",
+		urgent: !1,
+		open: !0
+	};
+	let i = e.applyEnd ? _s(t, e.applyEnd) : null;
+	if (i !== null && i < 0) return {
+		state: "closed",
+		days: i,
+		label: "마감",
+		urgent: !1,
+		open: !1
+	};
+	if (e.deadlineKind === "first_come") return {
+		state: "first_come",
+		days: i,
+		label: "선착순 마감",
+		urgent: i !== null && i <= 7,
+		open: !0
+	};
+	if (i === null) return {
+		state: "unknown",
+		days: null,
+		label: "마감일 확인 필요",
+		urgent: !1,
+		open: !0
+	};
+	if (i === 0) return e.applyEndTime && n && n >= e.applyEndTime ? {
+		state: "closed",
+		days: i,
+		label: `오늘 ${e.applyEndTime} 마감됨`,
+		urgent: !1,
+		open: !1
+	} : {
+		state: "today",
+		days: i,
+		label: e.applyEndTime ? `오늘 ${e.applyEndTime} 마감` : "오늘 마감",
+		urgent: !0,
+		open: !0
+	};
+	if (i === 1) return {
+		state: "tomorrow",
+		days: i,
+		label: "내일 마감",
+		urgent: !0,
+		open: !0
+	};
+	let a = (/* @__PURE__ */ new Date(`${t}T00:00:00Z`)).getUTCDay();
+	return i <= (a === 0 ? 0 : 7 - a) ? {
+		state: "week",
+		days: i,
+		label: "이번주 마감",
+		urgent: !0,
+		open: !0
+	} : i <= 7 ? {
+		state: "soon",
+		days: i,
+		label: `D-${i}`,
+		urgent: !0,
+		open: !0
+	} : i <= 30 ? {
+		state: "later",
+		days: i,
+		label: `D-${i}`,
+		urgent: !1,
+		open: !0
+	} : {
+		state: "later",
+		days: i,
+		label: `${vs(e.applyEnd)} 마감`,
+		urgent: !1,
+		open: !0
+	};
+}
+function xs(e) {
+	return e.state === "closed" ? 1e9 : e.state === "upcoming" ? 1e8 + (e.days ?? 0) : e.state === "always" ? 1e7 : e.state === "unknown" ? 1e6 : e.state === "first_come" ? e.days === null ? 5e5 : e.days + .5 : e.days ?? 5e5;
+}
+function Ss(e, t, n) {
+	if (t === null && n === null) return "ok";
+	if (!e) return "unknown";
+	let r = t ?? -Infinity, i = n ?? Infinity;
+	return e.lo >= r && e.hi <= i ? "ok" : e.hi < r || e.lo > i ? "no" : "unknown";
+}
+var Cs = (e) => e >= 100 ? `${(e / 100).toLocaleString("ko-KR", { maximumFractionDigits: 1 })}억원` : `${e.toLocaleString("ko-KR")}백만원`;
+function ws(e, t) {
+	if (!e) return "";
+	let n = (e) => t === "won" ? Cs(e) : `${e.toLocaleString("ko-KR")}${t === "년" ? "년" : t}`;
+	return e.hi >= 0xe8d4a51000 / 10 ? t === "년" ? `업력 ${e.lo}년 이상` : `${n(e.lo)} 이상` : t === "년" && e.lo <= 0 ? `업력 ${e.hi + 1}년 미만` : e.lo === e.hi ? t === "년" ? `업력 ${e.lo}년(${e.lo + 1}년 차)` : n(e.lo) : t === "년" ? `업력 ${e.lo}~${e.hi}년` : e.lo <= 0 ? `${n(e.hi)} 이하` : `${n(e.lo)}~${n(e.hi)}`;
+}
+var Ts = /* @__PURE__ */ new Set([
+	"region",
+	"years",
+	"industry",
+	"employees",
+	"revenue",
+	"ceoAge",
+	"women",
+	"certs"
+]), Es = [
+	["제조", /제조|생산|가공|공장|부품|금속|기계|화학|섬유|식품/],
+	["정보통신", /정보통신|소프트웨어|ICT|SW|IT|프로그램|플랫폼|앱|시스템\s*개발|웹\s*개발/i],
+	["지식서비스", /지식\s*서비스|컨설팅|디자인|연구\s*개발|엔지니어링|교육\s*서비스/],
+	["도소매", /도매|소매|도소매|유통|판매|쇼핑몰|무역|상사/],
+	["음식·숙박", /음식|식당|카페|요식|숙박|펜션|호텔|외식/],
+	["건설", /건설|건축|인테리어|토목|공사|시공/],
+	["농림·수산", /농업|임업|어업|수산|농식품|축산|농산|영농/],
+	["관광", /관광|여행/],
+	["콘텐츠", /콘텐츠|문화|영상|게임|출판|방송|공연/]
+], Ds = /제조|생산|가공|공장/, Os = /도매|소매|도소매|유통|판매|쇼핑몰|무역|상사|임대|대여|렌탈|수리/;
+function ks(e) {
+	return Es.filter(([t, n]) => t === "제조" ? Ds.test(e) || n.test(e) && !Os.test(e) : n.test(e)).map(([e]) => e);
+}
+function As(e, t) {
+	let n = e.replace(/[\s·,./]/g, ""), r = ks(e);
+	return t.some((e) => {
+		let t = e.replace(/[\s·,./]/g, "");
+		return t ? n.includes(t) ? !0 : r.some((e) => e.replace(/[\s·,./]/g, "") === t) : !1;
+	});
+}
+function js(e) {
+	return /제조|건설|운수|광업/.test(e) ? 9 : 4;
+}
+function Ms(e, t, n, r) {
+	let i = {
+		...is,
+		...e.rules
+	}, a = [], o = (e, t, n, r) => a.push({
+		key: e,
+		label: t,
+		state: n,
+		text: r
+	});
+	if (i.regions.length === 0 && i.cities.length === 0) o("region", "지역", "ok", "전국");
+	else {
+		let e = Fs(i);
+		t.sido ? i.regions.length && !ps(i.regions, t) ? o("region", "지역", "no", `${e} 업체만 (이 업체는 ${t.sido})`) : i.cities.length === 0 ? o("region", "지역", "ok", `${e} — ${[t.sido, t.city].filter(Boolean).join(" ")}`) : t.city ? i.cities.includes(t.city) ? o("region", "지역", "ok", `${e} — ${t.sido} ${t.city}`) : o("region", "지역", "no", `${e} 업체만 (이 업체는 ${t.sido} ${t.city})`) : o("region", "지역", "unknown", `${e} 업체만 — 시·군·구를 확인해야 해요`) : o("region", "지역", "unknown", `${e} 업체만 — 회사 주소를 적으면 바로 확인돼요`);
+	}
+	if (i.withinYears !== null || i.minYears !== null) {
+		let e = [i.withinYears === null ? "" : `창업 ${i.withinYears}년 이내`, i.minYears === null ? "" : `업력 ${i.minYears}년 이상`].filter(Boolean).join(" · "), n = Ss(t.years, i.minYears, i.withinYears === null ? null : i.withinYears - 1);
+		o("years", "업력", n, n === "unknown" && !t.years ? `${e} — 설립일을 적으면 확인돼요` : `${e} — ${ws(t.years, "년")}`);
+	}
+	if (i.industries.length || i.excludeIndustries.length) {
+		let e = i.industries.length ? `${i.industries.join(" · ")} 업종` : `${i.excludeIndustries.join(" · ")} 제외`;
+		t.industry.trim() ? i.excludeIndustries.length && As(t.industry, i.excludeIndustries) ? o("industry", "업종", "no", `${i.excludeIndustries.join(" · ")} 업종은 안 됨 (이 업체: ${t.industry.slice(0, 20)})`) : i.industries.length && !As(t.industry, i.industries) ? o("industry", "업종", ks(t.industry).length ? "no" : "unknown", ks(t.industry).length ? `${e}만 (이 업체: ${t.industry.slice(0, 20)})` : `${e} — 이 업체(${t.industry.slice(0, 20)})가 해당하는지 확인`) : o("industry", "업종", "ok", `${e} — ${t.industry.slice(0, 20)}`) : o("industry", "업종", "unknown", `${e} — 업종을 적으면 확인돼요`);
+	}
+	if (i.minEmployees !== null || i.maxEmployees !== null) {
+		let e = [i.minEmployees === null ? "" : `${i.minEmployees}명 이상`, i.maxEmployees === null ? "" : `${i.maxEmployees}명 이하`].filter(Boolean).join(" · ");
+		o("employees", "직원 수", Ss(t.employees, i.minEmployees, i.maxEmployees), t.employees ? `${e} — ${ws(t.employees, "명")}` : `${e} — 직원 수를 적으면 확인돼요`);
+	}
+	if (i.minRevenueM !== null || i.maxRevenueM !== null) {
+		let e = [i.minRevenueM === null ? "" : `매출 ${Cs(i.minRevenueM)} 이상`, i.maxRevenueM === null ? "" : `매출 ${Cs(i.maxRevenueM)} 이하`].filter(Boolean).join(" · ");
+		o("revenue", "매출", Ss(t.revenueM, i.minRevenueM, i.maxRevenueM), t.revenueM ? `${e} — ${ws(t.revenueM, "won")}` : `${e} — 매출을 적으면 확인돼요`);
+	}
+	if (i.sizes.length) {
+		let e = i.sizes.map((e) => rs[e]).join(" · ");
+		if (i.sizes.includes("small") || i.sizes.includes("mid")) {
+			let n = i.sizes.includes("small") ? t.revenueM && t.revenueM.lo > 15e4 ? "unknown" : "ok" : "unknown";
+			o("size", "규모", n, n === "ok" ? `${e} — 중소기업` : `${e} — 규모 확인 필요`);
+		} else {
+			let n = js(t.industry);
+			o("size", "규모", t.employees ? t.employees.hi <= n ? "ok" : t.employees.lo > n ? "no" : "unknown" : "unknown", `${e}(상시 ${n + 1}명 미만) — ${t.employees ? ws(t.employees, "명") : "직원 수를 적으면 확인돼요"}`);
+		}
+	}
+	if (i.youthCeo && o("ceoAge", "대표 나이", Ss(t.ceoAge, null, 39), t.ceoAge ? `대표 만 39세 이하 — ${ws(t.ceoAge, "세")}` : "대표 만 39세 이하 — 대표 생년월일을 적으면 확인돼요"), i.womenCeo) {
+		let e = t.female === null ? "unknown" : t.female ? "ok" : "no";
+		o("women", "여성 대표", e, e === "unknown" ? "여성 대표(여성기업) — 대표 성별을 적으면 확인돼요" : e === "ok" ? "여성 대표 — 맞음" : "여성 대표 업체만");
+	}
+	if (i.certs.length) {
+		let e = i.certs.map((e) => ns[e]).join(" · "), n = i.certs.filter((e) => t.certs.includes(e)), r = n.length ? "ok" : t.certsKnown ? "no" : "unknown";
+		o("certs", "인증", r, r === "ok" ? `${e} 중 하나 — ${n.map((e) => ns[e]).join(" · ")} 있음` : r === "no" ? `${e} 중 하나가 있어야 해요` : `${e} 중 하나 — 인증을 적으면 확인돼요`);
+	}
+	i.preStartupOnly && o("preStartup", "대상", "no", "예비창업자(아직 사업자가 없는 분) 대상 공고");
+	let s = a.some((e) => e.state === "ok" && Ts.has(e.key) && !(e.key === "region" && i.regions.length === 0 && i.cities.length === 0)) || i.sizes.includes("micro") && a.some((e) => e.key === "size" && e.state === "ok"), c = [
+		t.sido ? "" : "지역(주소)",
+		t.years ? "" : "업력(설립일)",
+		t.industry.trim() ? "" : "업종"
+	].filter(Boolean), l = a.some((e) => e.state === "no");
+	!l && s && c.length && !a.some((e) => e.state === "unknown") && o("profile", "업체 정보", "unknown", `${N(c.join(" · "), "을/를")} 적어야 맞춤 여부를 판단할 수 있어요`);
+	let u = a.filter((e) => e.state === "unknown").length;
+	return {
+		notice: e,
+		verdict: l ? "no" : u > 0 ? "check" : s ? "fit" : "general",
+		reasons: a,
+		unknownCount: u,
+		deadline: r ?? bs(e, n)
+	};
+}
+function Ns(e, t, n, r = {}) {
+	return e.map((e) => Ms(e, t, n)).filter((e) => e.deadline.state !== "closed" && (r.includeUpcoming || e.deadline.state !== "upcoming") && (r.includeNo || e.verdict !== "no")).sort((e, t) => Ps(e.verdict) - Ps(t.verdict) || xs(e.deadline) - xs(t.deadline) || e.notice.title.localeCompare(t.notice.title));
+}
+function Ps(e) {
+	return e === "fit" ? 0 : e === "check" ? 1 : e === "general" ? 2 : 3;
+}
+function Fs(e) {
+	return [e.regions.join(" · "), e.cities.join(" · ")].filter(Boolean).join(" ");
+}
+//#endregion
+//#region src/services/clientOpsProfile.ts
+function Is(e) {
+	let t = e.trim(), n = /^(\d{4})[-./](\d{1,2})[-./](\d{1,2})$/.exec(t);
+	if (n ||= /^(\d{4})(\d{2})(\d{2})$/.exec(t), !n) return null;
+	let [r, i, a] = [
+		Number(n[1]),
+		Number(n[2]),
+		Number(n[3])
+	];
+	return i < 1 || i > 12 || a < 1 || a > 31 ? null : [
+		r,
+		i,
+		a
+	];
+}
+function Ls(e, t = o()) {
+	let n = Is(e), r = Is(t);
+	if (!n || !r) return null;
+	let i = r[0] - n[0];
+	return (r[1] < n[1] || r[1] === n[1] && r[2] < n[2]) && --i, i >= 0 && i < 150 ? i : null;
+}
+function Rs(e, t = o()) {
+	let n = Is(e), r = Is(t);
+	if (!n || !r) return null;
+	let i = r[0] - n[0];
+	return (r[1] < n[1] || r[1] === n[1] && r[2] < n[2]) && --i, i < 0 || i > 200 ? null : {
+		fullYears: i,
+		nthYear: i + 1
+	};
+}
+//#endregion
+//#region src/services/grants/grantText.ts
+var zs = /(20\d{2})\s*[.\-/년]\s*(\d{1,2})\s*[.\-/월]\s*(\d{1,2})\s*일?|(20\d{2})(\d{2})(\d{2})/g;
+function Bs(e, t, n) {
+	let r = Number(t), i = Number(n);
+	return r < 1 || r > 12 || i < 1 || i > 31 || new Date(Date.UTC(Number(e), r - 1, i)).getUTCMonth() !== r - 1 ? "" : `${e}-${String(r).padStart(2, "0")}-${String(i).padStart(2, "0")}`;
+}
+function Vs(e) {
+	let t = [];
+	for (let n of e.matchAll(zs)) {
+		let e = n[1] ? Bs(n[1], n[2], n[3]) : Bs(n[4], n[5], n[6]);
+		e && t.push({
+			date: e,
+			at: n.index ?? 0,
+			end: (n.index ?? 0) + n[0].length
+		});
+	}
+	return t;
+}
+function Hs(e, t) {
+	let n = e.slice(t, t + 24), r = /^\s*\.?\s*(?:\([^)]{0,4}\)\s*)?(\d{1,2})\s*:\s*(\d{2})/.exec(n);
+	if (r && Number(r[1]) <= 24 && Number(r[2]) < 60) return `${r[1].padStart(2, "0")}:${r[2]}`;
+	let i = /^\s*\.?\s*(?:\([^)]{0,4}\)\s*)?(오전|오후)?\s*(\d{1,2})\s*시(?:\s*(\d{1,2})\s*분)?/.exec(n);
+	if (i) {
+		let e = Number(i[2]);
+		return i[1] === "오후" && e < 12 && (e += 12), e > 24 ? "" : `${String(e).padStart(2, "0")}:${(i[3] ?? "00").padStart(2, "0")}`;
+	}
+	return "";
+}
+function Us(e) {
+	let t = e.replace(/\s+/g, " "), n = Vs(t), r = n.map((e) => e.date), i = /선착순|소진\s*시|예산\s*소진|조기\s*마감|모집\s*(?:완료|마감|규모\s*충족)/.test(t), a = /상시|수시\s*(접수|모집)|연중/.test(t), o = (e) => {
+		let r = n[e] ? Hs(t, n[e].end) : "";
+		return r ? { applyEndTime: r } : {};
+	};
+	if (r.length >= 2) return {
+		applyStart: r[0],
+		applyEnd: r[1],
+		deadlineKind: i ? "first_come" : "date",
+		...o(1)
+	};
+	if (r.length === 1) {
+		let e = /^\s*\.?\s*(?:\([^)]{0,4}\)\s*)?(?:\d{1,2}\s*:\s*\d{2}\s*)?[~∼]\s*(\d{1,2})\s*[.\-/월]\s*(\d{1,2})(?!\d)\s*일?\.?/.exec(t.slice(n[0].end, n[0].end + 40));
+		if (e) {
+			let a = Number(r[0].slice(0, 4)), o = Bs(String(Number(e[1]) < Number(r[0].slice(5, 7)) ? a + 1 : a), e[1], e[2]);
+			if (o && o >= r[0]) {
+				let a = Hs(t, n[0].end + e.index + e[0].length);
+				return {
+					applyStart: r[0],
+					applyEnd: o,
+					deadlineKind: i ? "first_come" : "date",
+					...a ? { applyEndTime: a } : {}
+				};
+			}
+		}
+		let s = t.slice(n[0].end, n[0].end + 20);
+		return !/^\s*\.?\s*(?:\([^)]{0,4}\)\s*)?(?:\d{1,2}\s*:\s*\d{2}\s*)?(?:부터|[~∼]|이후)/.test(s) && (/[~∼]|까지|마감/.test(t.slice(Math.max(0, n[0].at - 30), n[0].at)) || /까지|마감/.test(s)) ? {
+			applyStart: "",
+			applyEnd: r[0],
+			deadlineKind: i ? "first_come" : "date",
+			...o(0)
+		} : {
+			applyStart: r[0],
+			applyEnd: "",
+			deadlineKind: i ? "first_come" : a ? "always" : "date"
+		};
+	}
+	return {
+		applyStart: "",
+		applyEnd: "",
+		deadlineKind: i ? "first_come" : a ? "always" : "date"
+	};
+}
+var Ws = [
+	["export", /수출|해외\s*(진출|마케팅|판로)|글로벌|무역/],
+	["hr", /인력|채용|고용|일자리|인건비|재취업|일\s*·?\s*생활\s*균형|근로/],
+	["rnd", /R&D|기술\s*개발|연구\s*개발|기술혁신|실증|시제품|개발\s*지원|AI|인공지능|스마트공장|디지털/i],
+	["marketing", /마케팅|판로|홍보|전시회|박람회|온라인\s*판매|라이브\s*커머스|브랜드/],
+	["startup", /창업|스타트업|예비\s*창업|초기\s*기업/],
+	["money", /융자|대출|보증|정책\s*자금|자금\s*지원|지원금|보조금|바우처|포상|이차\s*보전|경영\s*안정/]
+];
+function Gs(e, t = "") {
+	for (let [t, n] of Ws) if (n.test(e)) return t;
+	for (let [e, n] of Ws) if (n.test(t)) return e;
+	return "etc";
+}
+var Ks = [
+	["제조", /제조/],
+	["정보통신", /정보통신|ICT|소프트웨어|SW\b/i],
+	["지식서비스", /지식\s*서비스/],
+	["도소매", /도\s*소매|유통/],
+	["음식·숙박", /음식점|숙박/],
+	["건설", /건설/],
+	["농림·수산", /농업|임업|어업|수산|농식품/],
+	["관광", /관광/],
+	["콘텐츠", /콘텐츠|문화산업/]
+];
+function qs(e, t = e, n = "") {
+	let r = {
+		...is,
+		regions: [],
+		cities: [],
+		industries: [],
+		excludeIndustries: [],
+		sizes: [],
+		certs: []
+	}, i = e.replace(/\s+/g, " ").replace(/[(（][^)）]*(?:우대|가점|가산)[^)）]*[)）]/g, " "), a = `${n}\n${t}`.replace(/[(（][^)）]*(?:우대|가점|가산)[^)）]*[)）]/g, " ").split(/\n|\.(?=\s|$)|。|※|•|▶|○|◦|□|■|◎|\*/).map((e) => e.replace(/\s+/g, " ")), o = a.filter((e) => !/우대|가점|가산|우선\s*(?:선정|지원|순위)/.test(e)).join(" "), s = a.filter((e) => !/우대|가점|가산|우선\s*(?:선정|지원|순위)|(?:수행|주관|운영|전담)\s*기관|문의|접수처|담당/.test(e)).join(" "), c = /(?:창업|설립|업력)\s*(?:후\s*)?(\d{1,2})\s*년\s*(?:이내|미만|이하)/.exec(o);
+	c && (r.withinYears = Number(c[1]));
+	let l = /업력\s*(\d{1,2})\s*년\s*이상/.exec(o);
+	l && (r.minYears = Number(l[1])), /(?:만\s*)?39\s*세\s*이하|청년\s*(?:창업|기업|대표|사업자)/.test(o) && (r.youthCeo = !0), /여성\s*(?:기업|대표|창업|CEO)/i.test(i) && (r.womenCeo = !0);
+	let u = ms(i).filter((e) => e !== "women" || !r.womenCeo);
+	/(?:보유|인증|확인)\s*(?:기업|업체)|(?:벤처|이노비즈|메인비즈)\s*(?:기업|인증)/.test(i) && (r.certs = u);
+	let d = [];
+	/소상공인/.test(i) && d.push("micro"), /중소\s*기업|중소\s*·\s*중견|중소·중견/.test(i) && d.push("small"), /중견/.test(i) && d.push("mid"), r.sizes = d;
+	for (let [e, t] of Ks) {
+		let n = !1, a = !1;
+		for (let e of i.matchAll(new RegExp(t.source, t.flags.includes("g") ? t.flags : `${t.flags}g`))) {
+			let t = e.index ?? 0, r = i.slice(t + e[0].length, t + e[0].length + 12), o = i.slice(Math.max(0, t - 14), t);
+			/^[^.。\n(（]{0,10}(?:우대|가점|가산|우선)/.test(r) || (/^[^.。\n(（]{0,10}제외/.test(r) || /제외\s*(?:업종|대상|업체)?\s*[:：]\s*[^.\n]{0,12}$/.test(o) ? a = !0 : n = !0);
+		}
+		n ? r.industries.push(e) : a && r.excludeIndustries.push(e);
+	}
+	let f = /(?:상시\s*)?(?:근로자|종업원|직원)\s*(\d{1,4})\s*(?:인|명)\s*이상/.exec(i);
+	f && (r.minEmployees = Number(f[1]));
+	let p = /(?:상시\s*)?(?:근로자|종업원|직원)\s*(\d{1,4})\s*(?:인|명)\s*(?:이하|미만)/.exec(i);
+	p && (r.maxEmployees = Number(p[1]) - +!!/미만/.test(p[0]));
+	let m = /매출(?:액)?\s*(\d[\d,.]*)\s*(억|천만|백만)\s*원?\s*(이상|이하|미만)/.exec(i);
+	if (m) {
+		let e = m[2] === "억" ? 100 : m[2] === "천만" ? 10 : 1, t = Math.round(Number(m[1].replace(/,/g, "")) * e);
+		m[3] === "이상" ? r.minRevenueM = t : r.maxRevenueM = t - +(m[3] === "미만");
+	}
+	/예비\s*창업/.test(i) && !/(기업|업체|개인사업자|법인사업자|소상공인|법인|창업\s*\d)/.test(i.replace(/예비\s*창업자?/g, "")) && (r.preStartupOnly = !0);
+	let h = /^\s*\[([^\]]{2,10})\]/.exec(n);
+	if (h) for (let e of h[1].split(/[ㆍ·,/\s]+/)) for (let t of us(e)) r.regions.includes(t) || r.regions.push(t);
+	for (let e of s.matchAll(/([가-힣]{1,6}(?:특별자치시|특별자치도|광역시|특별시|도)?)\s*([가-힣]{1,5}[시군구])?\s*(?:내\s*)?(?:소재|관내|에\s*본사|주된\s*사무소)/g)) {
+		let t = us(e[1]);
+		for (let e of t) r.regions.includes(e) || r.regions.push(e);
+		let n = e[2] ?? (t.length === 0 ? e[1] : "");
+		n && ds(n) && !r.cities.includes(n) && r.cities.push(n);
+	}
+	return r;
+}
+function Js(e, t) {
+	if (e.regions.length) return e;
+	let n = t.trim().split(/\s+/), r = n.length ? us(n[0]) : [];
+	if (r.length === 0) return e;
+	if (e.cities.length) return {
+		...e,
+		regions: r
+	};
+	let i = n[1] && ds(n[1]) ? n[1] : "";
+	return {
+		...e,
+		regions: r,
+		cities: i ? [i] : []
+	};
+}
+var Ys = {
+	금융: "money",
+	기술: "rnd",
+	인력: "hr",
+	수출: "export",
+	내수: "marketing",
+	창업: "startup",
+	경영: "etc",
+	기타: "etc"
+}, Xs = (e) => e.replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
+function Zs(e) {
+	let t = /^(\d{4})-?(\d{2})-?(\d{2})/.exec(e.trim());
+	return t && Number(t[2]) >= 1 && Number(t[2]) <= 12 && Number(t[3]) >= 1 && Number(t[3]) <= 31 ? `${t[1]}-${t[2]}-${t[3]}` : "";
+}
+function Qs(e) {
+	let t;
+	try {
+		t = JSON.parse(e);
+	} catch {
+		return {
+			drafts: [],
+			skipped: 0
+		};
+	}
+	let n = t, r = Array.isArray(t) ? t : Array.isArray(n?.jsonArray) ? n.jsonArray : Array.isArray(n?.response?.items) ? n.response.items : [], i = [], a = 0;
+	for (let e of r) {
+		let t = (t) => typeof e?.[t] == "string" ? Xs(e[t]) : "", n = t("pblancNm");
+		if (!n) {
+			a += 1;
+			continue;
+		}
+		let r = t("trgetNm"), o = t("bsnsSumryCn").slice(0, 1200), s = t("hashtags"), c = qs(`${r}`, `${o}`, n), l = s.split(/[,#\s]+/).filter(Boolean), u = [...new Set(l.flatMap((e) => ss.includes(e) ? [e] : us(e)))];
+		if (u.length > 0 && u.length <= 3) for (let e of u) c.regions.includes(e) || c.regions.push(e);
+		let d = `${n} ${r} ${o}`;
+		if (u.length <= 3) for (let e of l) e.length >= 3 && ds(e) && d.includes(e) && !c.cities.includes(e) && c.cities.push(e);
+		let f = /^\s*\[[^\]]{1,12}\]\s*([가-힣]{2,4}[시군구])\s/.exec(n);
+		f && ds(f[1]) && !c.cities.includes(f[1]) && c.cities.push(f[1]);
+		for (let e of l) for (let [t, n] of Ks) n.test(e) && !c.industries.includes(t) && !c.excludeIndustries.includes(t) && c.industries.push(t);
+		if (c.withinYears === null) {
+			let e = /(?:창업|업력)\s*(\d{1,2})\s*년\s*(?:이하|이내|미만)/.exec(s);
+			e && (c.withinYears = Number(e[1]));
+		}
+		c = Js(c, t("jrsdInsttNm"));
+		let p = t("pblancUrl"), m = /^https?:\/\//.test(p) ? p : p.startsWith("/") ? `https://www.bizinfo.go.kr${p}` : "", h = t("pldirSportRealmLclasCodeNm");
+		i.push({
+			title: n.slice(0, 200),
+			agency: t("jrsdInsttNm").slice(0, 80),
+			operator: t("excInsttNm").slice(0, 80),
+			category: Gs(n, "") === "etc" ? Ys[h] ?? Gs(n, `${r} ${o}`) : Gs(n, ""),
+			...Us(t("reqstBeginEndDe")),
+			amountText: "",
+			target: r.slice(0, 600),
+			summary: o,
+			url: m,
+			rules: c,
+			source: "bizinfo",
+			...t("pblancId") ? { externalId: t("pblancId").slice(0, 40) } : {},
+			...Zs(t("creatPnttm")) ? { postedAt: Zs(t("creatPnttm")) } : {}
+		});
+	}
+	return {
+		drafts: i,
+		skipped: a
+	};
+}
+function $s(e) {
+	if (!e) return null;
+	let t = /^(\d{1,9})-(\d{0,12})$/.exec(e);
+	if (!t) return null;
+	let n = Number(t[1]), r = t[2] === "" ? as : Number(t[2]);
+	return r >= n ? {
+		lo: n,
+		hi: r
+	} : null;
+}
+function ec(e) {
+	let t = new URLSearchParams(e.startsWith("?") ? e.slice(1) : e), n = ss.includes(t.get("r") ?? "") ? t.get("r") : "", r = (t.get("k") ?? "").split(".").filter((e) => [
+		"venture",
+		"innobiz",
+		"mainbiz",
+		"lab",
+		"women"
+	].includes(e));
+	return {
+		name: (t.get("n") ?? "").slice(0, 40),
+		sido: n,
+		city: n ? (t.get("c") ?? "").slice(0, 10) : "",
+		industry: (t.get("i") ?? "").slice(0, 30),
+		years: $s(t.get("y")),
+		employees: $s(t.get("e")),
+		revenueM: $s(t.get("m")),
+		ceoAge: $s(t.get("a")),
+		female: t.get("f") === "1" || t.get("f") !== "0" && null,
+		certs: r,
+		certsKnown: t.has("k")
+	};
+}
+[...Object.keys(ts).map((e) => ({
+	key: e,
+	label: ts[e]
+}))];
+//#endregion
+//#region src/services/grants/grantProfile.ts
+function tc(e, t) {
+	let n = P(e, "researchLab").trim(), r = n && !/^(없음|아니오|아니요|미보유|해당\s*없음|-)$/.test(n) ? /전담/.test(n) ? "연구개발전담" : "연구소" : "", i = [P(e, "certifications"), r].join(" "), a = [], o = /* @__PURE__ */ new Set();
+	for (let [n, r] of F(e)) {
+		if (!n.startsWith("cf:") || !String(r).trim()) continue;
+		let e = n.slice(3), i = ms(e);
+		if (!i.length) continue;
+		let s = /(\d{4}-\d{2}-\d{2})\s*까지/.exec(String(r))?.[1];
+		s && s < t ? i.forEach((e) => o.add(e)) : a.push(e);
+	}
+	let s = new Set(ms(a.join(" ")));
+	return {
+		certs: [.../* @__PURE__ */ new Set([...ms(i), ...s])].filter((e) => !o.has(e) || s.has(e)),
+		known: i.trim() !== "" || a.length > 0 || o.size > 0,
+		expired: [...o].filter((e) => !s.has(e))
+	};
+}
+function nc(e) {
+	let t = /(\d[\d,]*)/.exec(e ?? "");
+	if (!t) return null;
+	let n = Number(t[1].replace(/,/g, ""));
+	return Number.isFinite(n) ? n : null;
+}
+function rc(e, t) {
+	let { sido: n, city: r, sidoAlt: i } = fs(e.businessAddress ?? ""), a = [
+		e.industry,
+		e.businessCategory,
+		e.businessItem
+	].map((e) => (e ?? "").trim()).filter(Boolean).join(" · "), o = e.establishedAt ? Rs(e.establishedAt, t) : null, s = nc(e.employeeCount ?? ""), c = et(P(e, "revenue")), l = c === null ? typeof e.sales?.revenueM == "number" ? e.sales.revenueM : null : Math.round(c / 1e6), u = e.representativeBirth ? Ls(e.representativeBirth, t) : typeof e.sales?.ceoAge == "number" ? e.sales.ceoAge : null, d = tc(e, t), f = {
+		name: e.companyName,
+		sido: n,
+		...i ? { sidoAlt: i } : {},
+		city: r,
+		industry: a,
+		years: o ? os(o.fullYears) : null,
+		employees: s === null ? null : os(s),
+		revenueM: l !== null && l >= 0 ? os(l) : null,
+		ceoAge: u === null ? null : os(u),
+		female: e.representativeGender === "female" || e.representativeGender !== "male" && null,
+		certs: d.certs,
+		certsKnown: d.known
+	}, p = e.sales?.grantQuery;
+	if (p) {
+		let e = ec(p);
+		!f.sido && e.sido && (f.sido = e.sido, f.city = e.city), f.industry ||= e.industry, f.years ??= e.years, f.employees ??= e.employees, f.revenueM ??= e.revenueM, f.ceoAge ??= e.ceoAge, f.female ??= e.female, !f.certsKnown && e.certsKnown && (f.certs = e.certs, f.certsKnown = !0);
+	}
+	return f;
+}
+function ic(e) {
+	let t = [];
+	return e.sido || t.push("회사 주소"), e.industry || t.push("업종"), e.years || t.push("설립일"), e.employees || t.push("직원 수"), e.revenueM || t.push("매출"), t;
+}
+//#endregion
+//#region src/certification/ui/certNav.ts
+function ac(e, t) {
+	return `/tools/cert-os/${e}${t ? `?client=${t}` : ""}`;
+}
+//#endregion
+//#region src/services/grants/grantWhatIf.ts
+var oc = {
+	venture: {
+		label: "벤처기업 확인을 받으면",
+		renew: "벤처기업 확인을 다시 받으면",
+		short: "벤처 확인",
+		section: "venture"
+	},
+	innobiz: {
+		label: "이노비즈 인증을 받으면",
+		renew: "이노비즈 인증을 다시 받으면",
+		short: "이노비즈",
+		section: "innobiz"
+	},
+	mainbiz: {
+		label: "메인비즈 인증을 받으면",
+		renew: "메인비즈 인증을 다시 받으면",
+		short: "메인비즈",
+		section: "mainbiz"
+	},
+	lab: {
+		label: "기업부설연구소(전담부서)를 세우면",
+		renew: "연구소 인정을 다시 받으면",
+		short: "연구소",
+		section: "lab"
+	},
+	women: {
+		label: "여성기업 확인을 받으면",
+		renew: "여성기업 확인을 다시 받으면",
+		short: "여성기업",
+		section: null
+	}
+}, sc = /* @__PURE__ */ new Set(["certs", "employees"]);
+function cc(e, t, n, r = {}) {
+	let i = /* @__PURE__ */ new Map(), a = r.clientId ?? null, o = new Set(r.expired ?? []), s = (e, t, n) => {
+		let r = i.get(e) ?? {
+			...t,
+			gained: [],
+			fit: 0
+		};
+		r.gained.some((e) => e.notice.id === n.notice.id) || (r.gained.push(n), n.verdict === "fit" && (r.fit += 1)), i.set(e, r);
+	};
+	for (let r of e) {
+		let e = bs(r, n);
+		if (e.state === "closed" || e.state === "upcoming") continue;
+		let i = Ms(r, t, n, e);
+		if (i.verdict !== "no") continue;
+		let c = i.reasons.filter((e) => e.state === "no");
+		if (!(c.length !== 1 || !sc.has(c[0].key))) if (c[0].key === "certs") for (let i of r.rules.certs) {
+			if (t.certs.includes(i) || i === "women" && t.female === !1) continue;
+			let c = Ms(r, {
+				...t,
+				certs: [...t.certs, i],
+				certsKnown: !0
+			}, n, e);
+			if (c.verdict === "no") continue;
+			let l = oc[i], u = o.has(i);
+			s(`cert:${i}`, {
+				key: `cert:${i}`,
+				label: u ? l.renew : l.label,
+				short: l.short,
+				renew: u,
+				next: l.section ? {
+					label: `기업인증 › ${ns[i]}에서 준비`,
+					href: ac(l.section, a)
+				} : null
+			}, c);
+		}
+		else {
+			let i = r.rules.minEmployees;
+			if (i === null || !t.employees || t.employees.hi >= i) continue;
+			let o = Ms(r, {
+				...t,
+				employees: os(i)
+			}, n, e);
+			if (o.verdict === "no") continue;
+			let c = i - t.employees.hi;
+			s(`employees:${i}`, {
+				key: `employees:${i}`,
+				label: `직원이 ${i}명이 되면(지금보다 ${c}명 더)`,
+				short: `직원 ${i}명`,
+				renew: !1,
+				next: a ? {
+					label: "채용하면 받는 고용지원금 함께 보기",
+					href: `/tools/employment/diagnosis?client=${encodeURIComponent(a)}&preset=emp-youth`
+				} : null
+			}, o);
+		}
+	}
+	let c = [...i.values()];
+	for (let e of c) e.gained.sort((e, t) => Ps(e.verdict) - Ps(t.verdict) || xs(e.deadline) - xs(t.deadline) || e.notice.title.localeCompare(t.notice.title));
+	return c.sort((e, t) => t.gained.length - e.gained.length || t.fit - e.fit || e.key.localeCompare(t.key));
+}
+function lc(e, t = 3) {
+	return e.slice(0, t).map((e) => `${e.short} +${e.gained.length}`).join(" · ");
+}
+//#endregion
+//#region src/tools/policyFunding/types.ts
+function uc(e) {
+	return e >= 70 ? "높음" : e >= 50 ? "보통" : "낮음";
+}
+var dc = {
+	낮음: 0,
+	보통: 1,
+	높음: 2
+};
+function fc(e, t) {
+	return dc[e] <= dc[t] ? e : t;
+}
+var pc = [
+	"1년 미만",
+	"1~3년",
+	"3~7년",
+	"7년 이상"
+], mc = [
+	"1억 미만",
+	"1~5억",
+	"5~10억",
+	"10~30억",
+	"30억 이상"
+], hc = [
+	"0명",
+	"1~4명",
+	"5~9명",
+	"10명 이상"
+], gc = [
+	"우수",
+	"보통",
+	"낮음",
+	"알 수 없음"
+], _c = {
+	meta: {
+		title: "기관별 판단 기준",
+		source: "김팀장 정책자금 전자책 PART 1 + 부록 승인 케이스 패턴",
+		description: "각 기관을 '왜 이 기관이 맞는가' 관점에서 구조화. 적합 체급·업종·자금목적·유리/불리 조건·먼저 볼지/병행 여부·상담 멘트를 포함. diagnosis.ts의 기관 스코어링을 강화하기 위한 규칙 소스."
+	},
+	agencies: [
+		{
+			key: "semas",
+			name: "소상공인시장진흥공단",
+			aliases: ["소진공", "소공인"],
+			tier: "소상공인(소규모) 중심 — 상시근로자 수·매출 소상공인 기준",
+			suitableFor: [
+				"소상공인 규모(직원 소수·매출 소액~중소)",
+				"운영자금이 급한 자영업·소매·음식·서비스",
+				"저신용이라도 소상공인 특화·특례 자금 대상"
+			],
+			notSuitableFor: ["상시근로자·매출이 소상공인 기준을 크게 초과하는 기업", "고액 시설투자만 필요한 중견 규모"],
+			mainPurposes: [
+				"운전자금(일반경영안정)",
+				"혁신성장촉진자금",
+				"스마트 자금",
+				"창업자금",
+				"시설자금(소액)"
+			],
+			favorableIndustries: [
+				"음식·외식",
+				"카페",
+				"도소매",
+				"서비스업",
+				"미용",
+				"편의점",
+				"1인 사업장"
+			],
+			unfavorableConditions: [
+				"세금 체납·4대보험 미납",
+				"보증 한도 소진",
+				"상시근로자 기준 초과"
+			],
+			checkDocuments: [
+				"사업자등록증",
+				"부가세과세표준증명",
+				"매출 증빙",
+				"임대차계약서",
+				"4대보험 가입자명부",
+				"자금사용계획서"
+			],
+			order: "대부분의 소상공인에게 1순위(먼저)",
+			mode: "단독 또는 지역신보·미소금융과 병행",
+			consultingScript: "대표님 규모라면 소진공 정책자금이 가장 접근성이 좋습니다. 다만 상시근로자 수와 매출이 소상공인 기준에 맞는지 먼저 확인하고, 특화·특례 자금까지 함께 찾아보겠습니다.",
+			cautions: [
+				"예산 소진이 빠르니 신청 시기가 중요",
+				"소상공인 기준(업종별 상시근로자 수) 확인 필수",
+				"한도가 소액 위주라 필요 시 지역신보 병행"
+			]
+		},
+		{
+			key: "regional",
+			name: "지역신용보증재단",
+			aliases: [
+				"지역신보",
+				"재단",
+				"신용보증재단"
+			],
+			tier: "소상공인·저신용 소액 보증 중심",
+			suitableFor: [
+				"저신용·소상공인",
+				"소진공 한도가 부족할 때 추가 보증",
+				"특례보증·한시 특례자금 대상",
+				"고금리 대환이 급한 자영업"
+			],
+			notSuitableFor: ["규모가 커진 중소기업(신보/기보가 더 적합)", "고액 단독 보증 필요 기업"],
+			mainPurposes: [
+				"운전자금",
+				"특례보증(고금리 대환)",
+				"저신용자금",
+				"긴급자금"
+			],
+			favorableIndustries: [
+				"음식·외식",
+				"카페",
+				"미용·서비스",
+				"소매",
+				"1인·영세 사업장"
+			],
+			unfavorableConditions: [
+				"보증 한도 소진",
+				"세금 체납",
+				"지역 재단별 상품 제한"
+			],
+			checkDocuments: [
+				"사업자등록증",
+				"매출 증빙",
+				"임대차계약서",
+				"신용정보(연체·대부업 이력)",
+				"기존 보증 잔액 확인"
+			],
+			order: "소진공과 함께 1~2순위(병행)",
+			mode: "소진공·미소금융과 병행 조달에 특히 강함",
+			consultingScript: "신용이 걱정되시더라도 지역재단에는 저신용·소상공인 대상 특례 상품이 있습니다. 관할 재단 상품을 확인해 소진공과 함께 병행 조달하는 전략을 잡겠습니다.",
+			cautions: [
+				"지역 재단별 상품·한도 차이가 큼(관할 재단 확인)",
+				"소액 위주",
+				"대부업 이력은 선정리 권장"
+			]
+		},
+		{
+			key: "kodit",
+			name: "신용보증기금",
+			aliases: ["신보"],
+			tier: "중소기업·중견 규모 — 소상공인 기관 한도가 부족할 때 상향 창구",
+			suitableFor: [
+				"매출·업력이 소상공인 기준을 넘어선 성장 기업",
+				"고신용·장업력 증액 심사",
+				"매출 성장세가 뚜렷한 기업",
+				"고액 운전자금 필요 기업"
+			],
+			notSuitableFor: ["창업 극초기·매출 증빙 부족", "심각한 저신용·다중 연체"],
+			mainPurposes: [
+				"운전자금(고액)",
+				"보증부 대출",
+				"시설자금"
+			],
+			favorableIndustries: [
+				"도소매(성장세)",
+				"제조",
+				"식자재·유통",
+				"서비스(매출 규모 큼)"
+			],
+			unfavorableConditions: [
+				"재무제표 오류(부결 사유)",
+				"세금 체납",
+				"기존 보증 한도 과다"
+			],
+			checkDocuments: [
+				"재무제표(정확성 필수)",
+				"부가세과세표준증명",
+				"매출 추이 자료",
+				"납세증명",
+				"기존 보증·대출 내역"
+			],
+			order: "규모가 커지면 우선(소진공 한도 부족 시 상향)",
+			mode: "소진공·중진공과 병행(한도 극대화)",
+			consultingScript: "연 매출과 성장세를 보면 소상공인 기관만으로는 한도가 아쉽습니다. 신보는 '연 매출의 약 1/6' 보증 공식을 쓰니, 재무제표를 정확히 정리해 체급에 맞는 한도를 노려보겠습니다.",
+			cautions: [
+				"재무제표 오류가 가장 흔한 부결 원인 — 반드시 사전 점검",
+				"기존 대출 한도가 많으면 추가 보증 제한",
+				"매출 대비 보증 공식 이해 필요"
+			]
+		},
+		{
+			key: "kibo",
+			name: "기술보증기금",
+			aliases: ["기보"],
+			tier: "기술기업 — 매출보다 기술력·성장성 평가",
+			suitableFor: [
+				"기술력·특허·부설연구소 보유",
+				"벤처·이노비즈 기업",
+				"매출은 작아도 성장성 있는 스타트업",
+				"시설투자·기술사업화 자금 필요"
+			],
+			notSuitableFor: ["기술 요소가 없는 단순 도소매·음식업", "기술평가 근거 자료 부재 기업"],
+			mainPurposes: [
+				"기술평가 기반 보증",
+				"시설자금",
+				"운전자금",
+				"창업자금(기술창업)"
+			],
+			favorableIndustries: [
+				"제조",
+				"IT·플랫폼",
+				"바이오",
+				"지식서비스",
+				"R&D 기반"
+			],
+			unfavorableConditions: [
+				"기술 강점 부재",
+				"심각한 저신용",
+				"임원 등재 구조 문제(대출 제한 임원)"
+			],
+			checkDocuments: [
+				"특허·인증서",
+				"기술 관련 증빙",
+				"부설연구소 인정서",
+				"매출·기술 연결 자료",
+				"사업계획서(기술 중심)"
+			],
+			order: "기술기업이면 우선(먼저)",
+			mode: "중진공과 병행(기술기업 조합)",
+			consultingScript: "대표님은 기술력·특허가 있으니 매출보다 기술평가로 승부하는 기보가 유리합니다. 기술과 매출의 연결고리를 자료로 정리하면 평가 등급과 한도가 함께 올라갑니다.",
+			cautions: [
+				"기술평가가 필수 — 기술·매출 연결 자료 준비",
+				"기술 강점 없으면 우선순위를 낮출 것",
+				"감사·임원 등재 구조로 심사 거절될 수 있음(사례 있음)"
+			]
+		},
+		{
+			key: "kosme",
+			name: "중소벤처기업진흥공단",
+			aliases: ["중진공"],
+			tier: "성장 중소기업·제조 — 직접대출(저리)",
+			suitableFor: [
+				"제조업·시설투자",
+				"청년창업(청년전용자금)",
+				"성장성·고용창출 기업",
+				"특화자금 대상(업종·상황 맞춤)"
+			],
+			notSuitableFor: ["단순 소매·음식업 소상공인", "사업계획서 완성도가 낮은 기업"],
+			mainPurposes: [
+				"시설자금(직접대출)",
+				"창업자금(청년)",
+				"운전자금",
+				"특화자금"
+			],
+			favorableIndustries: [
+				"제조",
+				"기술기업",
+				"물류·운송(성장)",
+				"농업법인(특화)",
+				"대규모 시설투자"
+			],
+			unfavorableConditions: [
+				"예산 소진 시기",
+				"사업계획서 부실",
+				"저신용"
+			],
+			checkDocuments: [
+				"사업계획서(핵심)",
+				"재무제표",
+				"설비 견적·투자계획",
+				"고용 증빙",
+				"기술·특허 자료"
+			],
+			order: "제조·시설·청년창업이면 우선(먼저), 예산 시기 중요",
+			mode: "신보·기보와 병행(운전+시설 분리 접근)",
+			consultingScript: "제조·시설투자에는 중진공 직접대출이 금리에서 가장 유리합니다. 다만 예산 소진이 빠르고 사업계획서 완성도가 관건이라, 접수 시기와 계획서를 함께 설계하겠습니다.",
+			cautions: [
+				"예산 소진이 빨라 신청 시기 관리",
+				"사업계획서·실사 대비 완성도가 결과를 좌우",
+				"청년창업자금은 매출 0원도 최대 한도 가능(경력 기반)"
+			]
+		},
+		{
+			key: "misaeng",
+			name: "미소금융",
+			aliases: ["미소금융재단", "미소재단"],
+			tier: "초저신용·1금융권 차단 계층의 진입 창구",
+			suitableFor: [
+				"초저신용(300~600점대)",
+				"1금융권 차단 자영업",
+				"카드론·고금리 선정리가 급한 창업 초기"
+			],
+			notSuitableFor: ["정상 신용·중견 규모 기업(더 큰 기관이 유리)"],
+			mainPurposes: ["소액 운전자금", "고금리 부채 정리 진입 자금"],
+			favorableIndustries: ["영세 자영업", "창업 초기 소상공인"],
+			unfavorableConditions: ["고액 필요 시 한도 부족"],
+			checkDocuments: [
+				"신용정보",
+				"카드론·대부업 내역",
+				"사업자등록증",
+				"매출 증빙(소액)"
+			],
+			order: "가장 먼저(고금리 정리·징검다리)",
+			mode: "지역신보·소진공으로 이어지는 단계 접근의 출발점",
+			consultingScript: "지금 신용으로는 큰 기관이 어렵지만, 미소금융으로 급한 고금리부터 정리하고 성실 상환 실적을 쌓으면 다음 기관으로 가는 징검다리가 됩니다.",
+			cautions: [
+				"한도가 소액(1,000만 원 단위)",
+				"성실 상환 시 한도 2배 확장 가능(사례)",
+				"고금리 정리 → 다음 자금의 문을 여는 용도로 활용"
+			]
+		},
+		{
+			key: "growth-guarantee",
+			name: "성장촉진 보증대출",
+			aliases: ["성장촉진자금"],
+			tier: "소상공인 성장·설비 개선 보증",
+			suitableFor: ["설비 교체·회전율 개선이 핵심인 음식·미용업", "매출 성장 여력이 있는 소상공인"],
+			notSuitableFor: ["설비 개선 논리가 없는 단순 운영자금"],
+			mainPurposes: ["설비 투자", "회전율·생산성 개선"],
+			favorableIndustries: [
+				"음식점",
+				"미용실",
+				"카페"
+			],
+			unfavorableConditions: ["세금 체납", "매출 개선 논리 부재"],
+			checkDocuments: [
+				"설비 견적",
+				"매출 시뮬레이션",
+				"매출 증빙"
+			],
+			order: "설비 개선 니즈면 우선 검토",
+			mode: "단독 또는 소진공 병행",
+			consultingScript: "장비를 바꾸면 회전율이 오른다는 걸 숫자로 보여주면, 성장촉진 보증대출로 설비 자금을 만들 수 있습니다.",
+			cautions: ["설비 투자 후 매출 변화 시뮬레이션이 핵심 근거"]
+		},
+		{
+			key: "local-tourism-fund",
+			name: "지자체 관광진흥기금",
+			aliases: ["관광진흥기금"],
+			tier: "숙박·관광업 시설/리모델링 자금",
+			suitableFor: ["숙박업 리모델링·시설 교체", "관광 관련 사업"],
+			notSuitableFor: ["관광·숙박과 무관한 업종"],
+			mainPurposes: ["리모델링·시설자금"],
+			favorableIndustries: ["숙박업", "관광"],
+			unfavorableConditions: ["지자체별 예산·요건 제한"],
+			checkDocuments: [
+				"시설 견적",
+				"사업장 자료",
+				"관광사업 등록"
+			],
+			order: "숙박업이면 중앙 자금보다 먼저 확인",
+			mode: "단독 또는 중진공 시설자금 병행",
+			consultingScript: "숙박업 리모델링은 중앙 정부 자금보다 지자체 관광진흥기금이 금리에서 더 유리할 수 있으니 먼저 확인하겠습니다.",
+			cautions: ["지자체별 예산·공고 시기 확인"]
+		},
+		{
+			key: "gov-rnd",
+			name: "정부 R&D 무상 지원금",
+			aliases: ["정부 R&D", "R&D 과제"],
+			tier: "기술개발 무상지원(상환 없음)",
+			suitableFor: ["기술 개발·실험 장비 필요 기업", "바이오·IT·제조 R&D"],
+			notSuitableFor: ["기술 개발 요소가 없는 일반 업종"],
+			mainPurposes: ["R&D·기술개발", "장비 도입(무상)"],
+			favorableIndustries: [
+				"바이오",
+				"IT",
+				"제조(기술)"
+			],
+			unfavorableConditions: ["기술성·사업성 입증 부족", "정산·수행 역량 부족"],
+			checkDocuments: [
+				"기술개발계획서",
+				"특허·논문·기술자료",
+				"연구인력 현황"
+			],
+			order: "기술기업이면 대출보다 먼저 확인",
+			mode: "정책자금(융자)와 병행 가능",
+			consultingScript: "기술 개발 장비라면 갚아야 하는 대출보다 정부 R&D 무상 지원금을 먼저 확인하는 게 유리합니다.",
+			cautions: ["경쟁·심사·정산이 까다로움", "기술력 중심 서류 준비 필요"]
+		}
+	],
+	selectionRules: [
+		{
+			condition: "매출 7억 이상 · 업력 5년 이상 · 신용 우수이고 소상공인 기관 한도가 부족",
+			recommend: "신용보증기금 우선 검토(체급 상향)",
+			note: "소진공만 보면 오히려 손해일 수 있음"
+		},
+		{
+			condition: "제조업 · 기술력 · 특허 · 연구소 · 시설투자 목적",
+			recommend: "기술보증기금/중소벤처기업진흥공단 우선 검토",
+			note: "매출보다 기술·시설 논리로 접근"
+		},
+		{
+			condition: "저신용 · 카드론/2금융권 과다 · 창업 초기",
+			recommend: "미소금융 → 지역신보 → 소진공 단계 접근",
+			note: "고금리부터 정리하고 순서를 잡는다"
+		},
+		{
+			condition: "숙박업 리모델링",
+			recommend: "지자체 관광진흥기금 먼저 확인",
+			note: "중앙 정부 자금보다 유리할 수 있음"
+		},
+		{
+			condition: "기술개발·장비(상환 부담 회피)",
+			recommend: "정부 R&D 무상 지원금 우선",
+			note: "대출 대신 무상 트랙"
+		},
+		{
+			condition: "한 기관에서 강력 거절",
+			recommend: "관할 변경·타 기관 전환(신보↔기보↔중진공)",
+			note: "거절 원인이 기관·구조 문제일 수 있음"
+		}
+	]
+}, vc = {
+	meta: {
+		title: "정책자금 업종별 승인 케이스 데이터베이스",
+		source: "김팀장 정책자금 전자책 PART 1 보너스 자료 — 업종별 승인 케이스 DB (p.126~133, 미래경영지원센터)",
+		description: "전자책 부록의 현장 수집 승인 사례를 하나도 빠짐없이 구조화한 데이터. 숫자 자체보다 '어떤 상황에서 어떤 기관과 논리로 자금이 만들어졌는가'의 패턴 학습용.",
+		disclaimer: "개별 기업 보호를 위해 업종·지역·금액·업력 등 일부 정보는 유사 범위로 재구성됨. 같은 업종이라도 업력·신용·체납·기대출·매출흐름·사업장 실체·자금목적에 따라 결과가 달라짐. 정답지가 아닌 참고 지도.",
+		totalCases: 64,
+		categories: [
+			{
+				name: "요식업·프랜차이즈 & 카페·디저트",
+				count: 14
+			},
+			{
+				name: "온라인 쇼핑몰·유통업",
+				count: 6
+			},
+			{
+				name: "제조업·시설투자",
+				count: 16
+			},
+			{
+				name: "뷰티·미용·서비스업",
+				count: 6
+			},
+			{
+				name: "숙박업",
+				count: 3
+			},
+			{
+				name: "IT·스타트업",
+				count: 2
+			},
+			{
+				name: "편의점·프랜차이즈",
+				count: 3
+			},
+			{
+				name: "인테리어·건설·운수업",
+				count: 4
+			},
+			{
+				name: "식자재·도매·기타",
+				count: 4
+			},
+			{
+				name: "저신용·고금리·특수 상황",
+				count: 6
+			}
+		],
+		commonPatterns: [
+			"처음부터 큰 기관만 노리지 않고 내 상황에 맞는 기관부터 순서를 잡는다.",
+			"자금 목적을 '돈이 필요하다'가 아니라 '이 돈으로 이렇게 바뀐다'를 숫자로 설명한다.",
+			"체납·기대출·재무제표 문제를 숨기지 않고 먼저 해결하고 신청한다.",
+			"사업계획서에서 '왜 지금 이 돈이 필요한지'를 심사기관 언어로 명확히 보여준다.",
+			"거절당해도 원인을 파악하고 재도전한다."
+		],
+		schemaFields: [
+			"id",
+			"title",
+			"industry",
+			"industryCategory",
+			"businessAge",
+			"revenue",
+			"creditStatus",
+			"debtStatus",
+			"employees",
+			"fundingPurpose",
+			"institutions",
+			"approvedAmount",
+			"situation",
+			"strategy",
+			"keyPoint",
+			"risk",
+			"lesson",
+			"upsellOpportunity",
+			"sourceNote",
+			"searchTags"
+		],
+		industryCategoryVocabulary: [
+			"제조",
+			"도소매",
+			"음식/외식",
+			"서비스",
+			"IT/지식서비스",
+			"건설/기타"
+		],
+		coreAgencies: [
+			"기술보증기금",
+			"미소금융",
+			"소상공인시장진흥공단",
+			"신용보증기금",
+			"중소벤처기업진흥공단",
+			"지역신용보증재단"
+		],
+		validationNote: "검증 단계에서 institutions 표기 통일(미소금융재단→미소금융, 정부 R&D→정부 R&D 무상 지원금, 비특정 기관/비특정 다수 기관), industryCategory·searchTags 필드 추가. 서사(situation/strategy 등) 원문은 보존."
+	},
+	cases: [
+		{
+			id: "case-001",
+			title: "창업 3개월 차 분식업",
+			industry: "요식업/분식",
+			industryCategory: "음식/외식",
+			businessAge: "3개월",
+			revenue: null,
+			creditStatus: "600점대",
+			debtStatus: "초기 인테리어 대출 + 카드론 이자 겹침(현금흐름 악화)",
+			employees: null,
+			fundingPurpose: "카드론 정리 후 원재료 선결제 구조 확보(운전자금)",
+			institutions: ["미소금융", "지역신용보증재단"],
+			approvedAmount: "총 3,000만 원 (미소금융 1,000 + 지역신보 2,000)",
+			situation: "초기 인테리어 대출과 카드론 이자가 겹쳐 현금흐름 악화, 신용 600점대.",
+			strategy: "미소금융으로 카드론을 먼저 정리한 뒤 지역신보 보증으로 원재료 선결제 구조 확보.",
+			keyPoint: "작은 기관(미소금융)부터 순서를 잡아 고금리부터 정리.",
+			risk: "업력 3개월·저신용으로 일반 심사 접근 불가.",
+			lesson: "업력이 짧고 신용이 낮아도, 작은 기관부터 순서를 잡으면 길이 열립니다.",
+			upsellOpportunity: "성실 상환 후 6~12개월 뒤 한도 확장·소진공 재접촉",
+			sourceNote: "부록 업종별 승인 케이스 DB — 요식업·프랜차이즈 & 카페·디저트 (p.127)",
+			searchTags: [
+				"음식/외식",
+				"미소금융",
+				"지역신용보증재단",
+				"운전자금",
+				"창업초기",
+				"고금리대환",
+				"카드론",
+				"저신용",
+				"순차조달",
+				"병행조달"
+			]
+		},
+		{
+			id: "case-002",
+			title: "4년 차 프랜차이즈 음식점",
+			industry: "요식업/프랜차이즈",
+			industryCategory: "음식/외식",
+			businessAge: "4년",
+			revenue: null,
+			creditStatus: null,
+			debtStatus: "고금리 카드 대출 부담",
+			employees: null,
+			fundingPurpose: "운영비 확보 + 고금리 대환(운전자금)",
+			institutions: ["소상공인시장진흥공단", "지역신용보증재단"],
+			approvedAmount: "총 7,000만 원 (소진공 5,000 + 지역신보 2,000)",
+			situation: "배달 수수료·광고비 과중으로 수익성 악화, 고금리 카드 대출 부담.",
+			strategy: "소진공으로 운영비 확보 + 지역신보 특례보증으로 고금리 대환. '고정비를 이렇게 줄이겠다'는 숫자로 설득.",
+			keyPoint: "수익 구조 개선 계획을 숫자로 제시해 심사위원을 움직임.",
+			risk: "배달 수수료·광고비 과중으로 수익성 악화.",
+			lesson: "수익 구조 개선 계획을 숫자로 보여주면 심사 결과가 달라집니다.",
+			upsellOpportunity: "고정비 절감 컨설팅 · 재접촉 시 추가 운전자금",
+			sourceNote: "부록 업종별 승인 케이스 DB — 요식업·프랜차이즈 & 카페·디저트 (p.127)",
+			searchTags: [
+				"음식/외식",
+				"소상공인시장진흥공단",
+				"지역신용보증재단",
+				"운전자금",
+				"고금리대환",
+				"특례자금",
+				"병행조달"
+			]
+		},
+		{
+			id: "case-003",
+			title: "3년 차 치킨·튀김 전문점",
+			industry: "요식업",
+			industryCategory: "음식/외식",
+			businessAge: "3년",
+			revenue: null,
+			creditStatus: null,
+			debtStatus: null,
+			employees: null,
+			fundingPurpose: "주방 설비 추가(시설자금)",
+			institutions: ["성장촉진 보증대출"],
+			approvedAmount: "7,000만 원",
+			situation: "배달 주문이 넘치는데 주방 설비 부족으로 주문 거절 반복.",
+			strategy: "'기계만 추가하면 월 매출이 이만큼 오른다'는 인과관계를 수치로 제시.",
+			keyPoint: "현재 매출이 아니라 놓치고 있는 기회 손실을 수치로 설명.",
+			risk: "설비 부족으로 인한 기회 손실.",
+			lesson: "현재 매출보다 놓치고 있는 기회 손실을 설명하는 것이 핵심입니다.",
+			upsellOpportunity: "설비 투자 후 매출 증가 시 추가 시설·운전자금 재접촉",
+			sourceNote: "부록 업종별 승인 케이스 DB — 요식업·프랜차이즈 & 카페·디저트 (p.127)",
+			searchTags: [
+				"음식/외식",
+				"성장촉진 보증대출",
+				"시설자금",
+				"재도전"
+			]
+		},
+		{
+			id: "case-004",
+			title: "3년 차 일반 음식점",
+			industry: "요식업",
+			industryCategory: "음식/외식",
+			businessAge: "3년",
+			revenue: null,
+			creditStatus: null,
+			debtStatus: null,
+			employees: null,
+			fundingPurpose: "조리 설비 교체·포장 라인 확장(시설자금)",
+			institutions: ["성장촉진 보증대출"],
+			approvedAmount: "6,000만 원",
+			situation: "피크타임에 주방 설비 노후화로 테이블 회전율 한계.",
+			strategy: "조리 설비 교체 + 포장 라인 확장. '회전율 개선'이라는 숫자로 사업성 증명.",
+			keyPoint: "설비 투자 후 매출 변화를 시뮬레이션으로 제시.",
+			risk: "설비 노후화로 회전율 한계.",
+			lesson: "설비 투자 후 매출 변화를 시뮬레이션으로 보여주면 설득력이 높아집니다.",
+			upsellOpportunity: "포장·배달 확장 후 추가 운전자금",
+			sourceNote: "부록 업종별 승인 케이스 DB — 요식업·프랜차이즈 & 카페·디저트 (p.127)",
+			searchTags: [
+				"음식/외식",
+				"성장촉진 보증대출",
+				"시설자금"
+			]
+		},
+		{
+			id: "case-005",
+			title: "7년 차 음식점 (고신용)",
+			industry: "요식업",
+			industryCategory: "음식/외식",
+			businessAge: "7년",
+			revenue: "연 매출 9억 원대",
+			creditStatus: "고신용",
+			debtStatus: null,
+			employees: null,
+			fundingPurpose: "규모에 맞는 대형 기관 보증(운전자금)",
+			institutions: ["신용보증기금"],
+			approvedAmount: "2억 원",
+			situation: "연 매출 9억 원대로 소상공인 기관이 아닌 더 큰 기관이 필요한 규모.",
+			strategy: "신보의 '연 매출 6분의 1 보증 공식'을 정확히 적용, 기업 체급에 맞는 기관 선택.",
+			keyPoint: "기업 규모에 맞춰 소진공이 아닌 신보로 기관 전환.",
+			risk: "규모가 커져 소상공인 기관 한도로는 부족.",
+			lesson: "기업 규모가 커지면 기관도 바꿔야 합니다. 소진공만 보는 것이 오히려 손해일 수 있습니다.",
+			upsellOpportunity: "법인전환·절세 컨설팅 검토",
+			sourceNote: "부록 업종별 승인 케이스 DB — 요식업·프랜차이즈 & 카페·디저트 (p.127)",
+			searchTags: [
+				"음식/외식",
+				"신용보증기금",
+				"운전자금",
+				"기관전환"
+			]
+		},
+		{
+			id: "case-006",
+			title: "5년 차 음식점 (서빙 자동화 활용)",
+			industry: "요식업",
+			industryCategory: "음식/외식",
+			businessAge: "5년",
+			revenue: "연 매출 10억 이상",
+			creditStatus: "우수",
+			debtStatus: "기대출 5억",
+			employees: null,
+			fundingPurpose: "서빙 자동화 기기 도입(혁신성장촉진자금)",
+			institutions: ["소상공인시장진흥공단"],
+			approvedAmount: "소진공 혁신성장촉진자금 8,000만 원",
+			situation: "연 매출 10억 이상, 신용 우수하나 기대출 5억, 서빙 자동화 기기 도입 중.",
+			strategy: "자동화 기기 도입 업체를 우대하는 혁신성장촉진자금을 타겟, 일반 자금보다 한도·금리 모두 유리.",
+			keyPoint: "자동화 기기 도입 이력을 우대 자금 요건에 연결.",
+			risk: "기대출 5억으로 일반 자금 한도 제약.",
+			lesson: "자동화 기기를 도입했다면 혁신성장 자금을 먼저 확인하세요.",
+			upsellOpportunity: "매출 10억+ 법인전환·절세, 추가 시설자금",
+			sourceNote: "부록 업종별 승인 케이스 DB — 요식업·프랜차이즈 & 카페·디저트 (p.127)",
+			searchTags: [
+				"음식/외식",
+				"소상공인시장진흥공단",
+				"시설자금",
+				"기대출과다",
+				"매출성장"
+			]
+		},
+		{
+			id: "case-007",
+			title: "3년 차 카페 (테이블 오더 활용)",
+			industry: "카페",
+			industryCategory: "음식/외식",
+			businessAge: "3년",
+			revenue: "연 매출 3억 8,000만 원",
+			creditStatus: "보통",
+			debtStatus: "2금융권 기대출 1억 2,000만 원",
+			employees: null,
+			fundingPurpose: "운전자금·추가 조달",
+			institutions: ["소상공인시장진흥공단", "지역신용보증재단"],
+			approvedAmount: "총 1억 1,000만 원 (소진공 7,000 + 지역신보 4,000)",
+			situation: "연 매출 3억 8,000만 원, 2금융권 기대출 1억 2,000만 원, 테이블 오더 운영 중.",
+			strategy: "테이블 오더 이력을 소진공 자금 요건에 적극 활용, 신보 대신 지역신보로 추가 조달.",
+			keyPoint: "테이블 오더 도입 이력으로 자금 요건 충족.",
+			risk: "2금융권 기대출 1억 2,000만 원.",
+			lesson: "테이블 오더 하나가 자금 요건을 바꿀 수 있습니다.",
+			upsellOpportunity: "2금융권 대환 컨설팅 · 재접촉 추가 자금",
+			sourceNote: "부록 업종별 승인 케이스 DB — 요식업·프랜차이즈 & 카페·디저트 (p.127)",
+			searchTags: [
+				"음식/외식",
+				"소상공인시장진흥공단",
+				"지역신용보증재단",
+				"운전자금",
+				"2금융권",
+				"기대출과다",
+				"병행조달"
+			]
+		},
+		{
+			id: "case-008",
+			title: "6년 차 카페 (기대출 과다)",
+			industry: "카페",
+			industryCategory: "음식/외식",
+			businessAge: "6년",
+			revenue: "연 매출 4억",
+			creditStatus: "보통",
+			debtStatus: "기대출 1억 4,000만 원 과다",
+			employees: null,
+			fundingPurpose: "운전자금·시설자금",
+			institutions: ["소상공인시장진흥공단", "중소벤처기업진흥공단"],
+			approvedAmount: "총 1억 7,000만 원 (소진공 7,000 + 중진공 1억)",
+			situation: "연 매출 4억, 기대출 1억 4,000만 원 과다, 온라인 병행 판매.",
+			strategy: "소진공 먼저 승인 후 거절 사유 보완하며 중진공 재도전, 온라인 판매 이력을 확장성으로 어필.",
+			keyPoint: "기관 순서 설계로 두 기관 동시 조달(순차 재도전).",
+			risk: "기대출 1억 4,000만 원 과다.",
+			lesson: "기대출이 많아도 순서를 잘 잡으면 두 기관에서 동시에 조달할 수 있습니다.",
+			upsellOpportunity: "온라인 확장 관련 R&D·정부지원, 대환 컨설팅",
+			sourceNote: "부록 업종별 승인 케이스 DB — 요식업·프랜차이즈 & 카페·디저트 (p.127)",
+			searchTags: [
+				"음식/외식",
+				"소상공인시장진흥공단",
+				"중소벤처기업진흥공단",
+				"운전자금",
+				"시설자금",
+				"기대출과다",
+				"순차조달",
+				"병행조달",
+				"재도전"
+			]
+		},
+		{
+			id: "case-009",
+			title: "창업 초기 카페 (매출 거의 없음)",
+			industry: "카페",
+			industryCategory: "음식/외식",
+			businessAge: "7개월 미만",
+			revenue: "매출 증빙 거의 없음(간이과세자)",
+			creditStatus: "600~800점대",
+			debtStatus: "카드론 3,700만 원",
+			employees: null,
+			fundingPurpose: "한시 특례자금(운전자금)",
+			institutions: ["지역신용보증재단"],
+			approvedAmount: "지역신보 특례 3,000만 원",
+			situation: "창업 7개월 미만, 매출 증빙 거의 없는 간이과세자, 카드론 3,700만 원, 신용 600~800점대.",
+			strategy: "일반 심사 대신 지역별·분기별 한시 특례자금을 발굴해 매칭.",
+			keyPoint: "매출 없어도 한시 특례자금 경로를 발굴.",
+			risk: "매출 증빙 거의 없음 + 카드론 과다.",
+			lesson: "매출이 없어도 특례자금 경로가 있습니다. 타이밍과 기관 선택이 핵심입니다.",
+			upsellOpportunity: "카드론 정리 후 성실상환·추가 자금 재접촉",
+			sourceNote: "부록 업종별 승인 케이스 DB — 요식업·프랜차이즈 & 카페·디저트 (p.127)",
+			searchTags: [
+				"음식/외식",
+				"지역신용보증재단",
+				"운전자금",
+				"창업초기",
+				"카드론",
+				"저신용",
+				"특례자금",
+				"무매출"
+			]
+		},
+		{
+			id: "case-010",
+			title: "7년 차 음식점 (2금융권 과다)",
+			industry: "요식업",
+			industryCategory: "음식/외식",
+			businessAge: "7년",
+			revenue: "연 매출 3억",
+			creditStatus: "600점대",
+			debtStatus: "캐피탈·저축은행 등 2금융권 과다, 은행권 완전 차단",
+			employees: null,
+			fundingPurpose: "공단 직접 대출(운전자금)",
+			institutions: ["소상공인시장진흥공단", "지역신용보증재단"],
+			approvedAmount: "총 8,000만 원 (소진공 3,000 + 지역신보 5,000)",
+			situation: "연 매출 3억, 캐피탈·저축은행 등 2금융권 과다로 신용 600점대, 은행권 완전 차단.",
+			strategy: "신청 시기와 기관 순서를 철저히 설계, 적절한 공단 직접 대출 타이밍 공략.",
+			keyPoint: "신청 시기·기관 순서 설계로 은행 차단을 우회.",
+			risk: "2금융권 과다 + 은행권 차단.",
+			lesson: "2금융권 대출이 많아도 순서 설계로 돌파할 수 있습니다.",
+			upsellOpportunity: "고금리 2금융권 대환, 신용관리 재접촉",
+			sourceNote: "부록 업종별 승인 케이스 DB — 요식업·프랜차이즈 & 카페·디저트 (p.127)",
+			searchTags: [
+				"음식/외식",
+				"소상공인시장진흥공단",
+				"지역신용보증재단",
+				"운전자금",
+				"고금리대환",
+				"2금융권",
+				"저신용",
+				"순차조달",
+				"병행조달"
+			]
+		},
+		{
+			id: "case-011",
+			title: "창업 4개월 차 음식점 (저신용 + 카드론 과다)",
+			industry: "요식업",
+			industryCategory: "음식/외식",
+			businessAge: "4개월",
+			revenue: "월 매출 400~500만 원",
+			creditStatus: "600~700점대",
+			debtStatus: "카드론 6,000만 원",
+			employees: null,
+			fundingPurpose: "저신용자 특화 자금(운전자금)",
+			institutions: ["비특정 다수 기관"],
+			approvedAmount: "3개 기관 합산 5,500만 원",
+			situation: "업력 4개월, 월 매출 400~500만 원, 카드론 6,000만 원, 신용 600~700점대.",
+			strategy: "3개 기관 동시 조율, 부채비율·날짜 최적화, 저신용자 특화 자금 타이밍 확보.",
+			keyPoint: "부채비율·신청일자 최적화 + 3개 기관 동시 조율.",
+			risk: "업력 4개월·카드론 6,000만·저신용.",
+			lesson: "혼자 갔다면 1,000만 원도 어려웠을 상황. 기관 조율 전략이 결과를 바꿉니다.",
+			upsellOpportunity: "카드론 정리 후 신용관리·추가 자금",
+			sourceNote: "부록 업종별 승인 케이스 DB — 요식업·프랜차이즈 & 카페·디저트 (p.127)",
+			searchTags: [
+				"음식/외식",
+				"운전자금",
+				"창업초기",
+				"카드론",
+				"저신용",
+				"기대출과다",
+				"병행조달"
+			]
+		},
+		{
+			id: "case-012",
+			title: "3년 차 음식점 (저신용 회복 직후)",
+			industry: "요식업",
+			industryCategory: "음식/외식",
+			businessAge: "3년",
+			revenue: null,
+			creditStatus: "600점대(신용 회복 직후)",
+			debtStatus: "기대출 0원",
+			employees: null,
+			fundingPurpose: "스마트 자금(운전자금)",
+			institutions: ["지역신용보증재단", "소상공인시장진흥공단"],
+			approvedAmount: "총 6,500만 원 (지역신보 1,500 + 소진공 5,000)",
+			situation: "과거 장기 연체 신용 회복 막 완료, 신용 600점대, 기대출 0원.",
+			strategy: "기대출이 없다는 점을 무기로 스마트 자금 요건 충족, 예상보다 훨씬 큰 금액 설계.",
+			keyPoint: "무(無)기대출을 강점으로 전환.",
+			risk: "신용 600점대, 회복 직후.",
+			lesson: "기대출이 없다는 것도 강점입니다. 신용 회복 직후라도 전략적으로 접근하면 됩니다.",
+			upsellOpportunity: "성실상환 후 한도 확장, 신용관리 컨설팅",
+			sourceNote: "부록 업종별 승인 케이스 DB — 요식업·프랜차이즈 & 카페·디저트 (p.127)",
+			searchTags: [
+				"음식/외식",
+				"지역신용보증재단",
+				"소상공인시장진흥공단",
+				"운전자금",
+				"저신용",
+				"기대출과다",
+				"기관전환",
+				"병행조달"
+			]
+		},
+		{
+			id: "case-013",
+			title: "3년 차 애견카페 (2금융권 다수 + 신용 바닥)",
+			industry: "서비스/애견",
+			industryCategory: "음식/외식",
+			businessAge: "3년",
+			revenue: "연 매출 4,000만 원",
+			creditStatus: "600~700점대",
+			debtStatus: "2금융권 6건(2,700만 원)",
+			employees: null,
+			fundingPurpose: "순차 조달(운전자금)",
+			institutions: [
+				"미소금융",
+				"소상공인시장진흥공단",
+				"지역신용보증재단"
+			],
+			approvedAmount: "총 4,500만 원 (미소재단 1,000 + 소진공 2,500 + 지역신보 1,000)",
+			situation: "연 매출 4,000만 원, 신용 600~700점대, 2금융권 6건(2,700만 원), 개인회생 고민할 정도의 악조건.",
+			strategy: "자금 순서 설계가 핵심, 3개 기관 순차 진행으로 깐깐한 요구 방어.",
+			keyPoint: "3개 기관 순차 진행으로 악조건 방어.",
+			risk: "저매출·저신용·2금융권 6건.",
+			lesson: "최악의 조건에서도 순서를 잘 잡으면 총 4,500만 원이 가능합니다.",
+			upsellOpportunity: "2금융권 정리·신용 회복 관리, 재접촉",
+			sourceNote: "부록 업종별 승인 케이스 DB — 요식업·프랜차이즈 & 카페·디저트 (p.127)",
+			searchTags: [
+				"음식/외식",
+				"미소금융",
+				"소상공인시장진흥공단",
+				"지역신용보증재단",
+				"운전자금",
+				"2금융권",
+				"저신용",
+				"순차조달",
+				"병행조달"
+			]
+		},
+		{
+			id: "case-014",
+			title: "학원 6년 차",
+			industry: "교육/학원",
+			industryCategory: "서비스",
+			businessAge: "6년",
+			revenue: "연 매출 3~4억",
+			creditStatus: null,
+			debtStatus: "기대출이 매출의 3분의 1 이상",
+			employees: null,
+			fundingPurpose: "적합 기관 타겟팅(운전자금)",
+			institutions: ["신용보증기금", "지역신용보증재단"],
+			approvedAmount: "총 1억 5,000만 원 (신보 1억 + 지역신보 5,000)",
+			situation: "연 매출 3~4억, 기대출이 매출의 3분의 1 이상, 단독 신청 시 원하는 한도 불가.",
+			strategy: "학원업 특성과 매출 추이를 전략적으로 활용해 적합 기관 타겟팅.",
+			keyPoint: "업종 특성을 강점으로 활용해 병행 조달.",
+			risk: "기대출이 매출의 1/3 이상.",
+			lesson: "업종 특성을 강점으로 활용하면 기대 이상의 한도를 받을 수 있습니다.",
+			upsellOpportunity: "시설 확장 자금·추가 운전자금 재접촉",
+			sourceNote: "부록 업종별 승인 케이스 DB — 요식업·프랜차이즈 & 카페·디저트 (p.127)",
+			searchTags: [
+				"서비스",
+				"신용보증기금",
+				"지역신용보증재단",
+				"운전자금",
+				"기대출과다",
+				"병행조달"
+			]
+		},
+		{
+			id: "case-015",
+			title: "1인 온라인 쇼핑몰 (창업 7개월 차)",
+			industry: "온라인 쇼핑몰",
+			industryCategory: "도소매",
+			businessAge: "7개월",
+			revenue: "월 매출 500만 원",
+			creditStatus: "680점대",
+			debtStatus: "광고비 과다 지출, 카드 결제일마다 연체 위기",
+			employees: "1인",
+			fundingPurpose: "수익 구조 개선(운전자금)",
+			institutions: ["소상공인시장진흥공단", "지역신용보증재단"],
+			approvedAmount: "총 2,500만 원 (소진공 1,500 + 지역신보 1,000)",
+			situation: "월 매출 500만 원, 광고비 과다 지출로 남는 게 없고 카드 결제일마다 연체 위기, 신용 680점대.",
+			strategy: "'광고를 이렇게 고쳐서 마진을 올리겠다'는 구체적 설득, 유료 광고→무료 노출 전략 전환.",
+			keyPoint: "구체적 수익 개선 계획이 승인 열쇠.",
+			risk: "월 매출 소규모, 광고비 과다.",
+			lesson: "매출이 작아도 수익 구조 개선 계획을 구체적으로 보여주면 됩니다.",
+			upsellOpportunity: "마케팅 효율화 컨설팅, 매출 증가 후 추가 자금",
+			sourceNote: "부록 업종별 승인 케이스 DB — 온라인 쇼핑몰·유통업 (p.128)",
+			searchTags: [
+				"도소매",
+				"소상공인시장진흥공단",
+				"지역신용보증재단",
+				"운전자금",
+				"창업초기",
+				"1인사업장",
+				"기관전환",
+				"병행조달"
+			]
+		},
+		{
+			id: "case-016",
+			title: "온라인 도소매 (창업 2년 차)",
+			industry: "온라인 도소매",
+			industryCategory: "도소매",
+			businessAge: "2년",
+			revenue: "월 매출 1,000만 원",
+			creditStatus: "680점대",
+			debtStatus: "카드 연체 위기 + 기존 대출 이자 이중 부담",
+			employees: null,
+			fundingPurpose: "고금리 정리 + 광고 구조 개선(운전자금)",
+			institutions: ["미소금융", "소상공인시장진흥공단"],
+			approvedAmount: "총 2,300만 원 (미소금융 800 + 소진공 1,500)",
+			situation: "월 매출 1,000만 원, 카드 연체 위기 + 기존 대출 이자 이중 부담, 신용 680점대.",
+			strategy: "미소금융으로 급한 고금리 카드 먼저 정리, 소진공 자금으로 광고 구조 개선 자금 확보.",
+			keyPoint: "고금리 부채 선정리가 다음 자금의 문을 여는 열쇠.",
+			risk: "카드 연체 위기 + 이중 이자 부담.",
+			lesson: "고금리 부채를 먼저 정리하는 것이 다음 자금의 문을 여는 열쇠입니다.",
+			upsellOpportunity: "매출 성장 시 법인전환·추가 자금",
+			sourceNote: "부록 업종별 승인 케이스 DB — 온라인 쇼핑몰·유통업 (p.128)",
+			searchTags: [
+				"도소매",
+				"미소금융",
+				"소상공인시장진흥공단",
+				"운전자금",
+				"창업초기",
+				"고금리대환",
+				"병행조달"
+			]
+		},
+		{
+			id: "case-017",
+			title: "화장품 도소매 (창업 7년 차, 매출 대비 기대출 8배)",
+			industry: "화장품 도소매",
+			industryCategory: "도소매",
+			businessAge: "7년",
+			revenue: "연 매출 1억",
+			creditStatus: "보통",
+			debtStatus: "기대출 8억 (매출 대비 8배)",
+			employees: null,
+			fundingPurpose: "요건 맞춤 밀착 지원(운전자금)",
+			institutions: ["지역신용보증재단"],
+			approvedAmount: "지역신보 4,500만 원",
+			situation: "연 매출 1억, 기대출 8억으로 매출 대비 부채 비율이 극단적으로 높은 최악 구조.",
+			strategy: "지역별·자금별 요건에 맞춰 접수~현장 실사~은행 심사 전 과정 밀착 지원.",
+			keyPoint: "요건에 맞는 기관·자금을 찾아 전 과정 밀착.",
+			risk: "부채비율이 극단적으로 높음(매출 대비 8배).",
+			lesson: "부채비율이 극단적으로 높아도 요건에 맞는 기관과 자금이 있습니다.",
+			upsellOpportunity: "부채 구조조정·대환, 재무 정리 컨설팅",
+			sourceNote: "부록 업종별 승인 케이스 DB — 온라인 쇼핑몰·유통업 (p.128)",
+			searchTags: [
+				"도소매",
+				"지역신용보증재단",
+				"운전자금",
+				"창업초기",
+				"기대출과다",
+				"실사대응"
+			]
+		},
+		{
+			id: "case-018",
+			title: "화장품 도소매 (매출 우상향)",
+			industry: "화장품 도소매",
+			industryCategory: "도소매",
+			businessAge: "3년+",
+			revenue: "1.5억→4.6억→5.5억 성장",
+			creditStatus: "700점대",
+			debtStatus: "기대출 총량이 연 매출과 거의 같은 수준",
+			employees: null,
+			fundingPurpose: "한도 극대화(운전자금)",
+			institutions: ["소상공인시장진흥공단", "신용보증기금"],
+			approvedAmount: "총 2억 원 (소진공 3,000 + 신보 1억 7,000)",
+			situation: "3년간 매출 1.5억→4.6억→5.5억 꾸준히 성장, 기대출 총량이 연 매출과 거의 같은 수준, 신용 700점대.",
+			strategy: "거절 가능 부분을 사전에 방어 스크립트로 준비, 두 기관 동시 진행 전략으로 한도 극대화.",
+			keyPoint: "성장세를 무기로 사전 방어 스크립트 + 병행 진행.",
+			risk: "기대출이 연 매출 수준.",
+			lesson: "매출 성장세가 있다면 그것이 가장 강력한 무기입니다.",
+			upsellOpportunity: "법인전환·절세, 매출 성장 R&D",
+			sourceNote: "부록 업종별 승인 케이스 DB — 온라인 쇼핑몰·유통업 (p.128)",
+			searchTags: [
+				"도소매",
+				"소상공인시장진흥공단",
+				"신용보증기금",
+				"운전자금",
+				"저신용",
+				"기대출과다",
+				"매출성장",
+				"병행조달",
+				"재도전"
+			]
+		},
+		{
+			id: "case-019",
+			title: "도소매업 (판매·임대 혼합, 업력 16년)",
+			industry: "도소매",
+			industryCategory: "도소매",
+			businessAge: "16년",
+			revenue: "꾸준한 매출 상승세",
+			creditStatus: "우수",
+			debtStatus: "개인 부채 포함 다수 차입",
+			employees: null,
+			fundingPurpose: "고액 보증(운전자금)",
+			institutions: ["신용보증기금", "소상공인시장진흥공단"],
+			approvedAmount: "총 2억 5,000만 원 (신보 1억 8,000 + 소진공 7,000)",
+			situation: "꾸준한 매출 상승세, 신용 우수하나 개인 부채 포함 다수 차입, 도소매업 특성상 고액 보증이 까다로움.",
+			strategy: "원래 해당 안 되던 소진공 자금 요건을 컨설팅으로 충족시켜 거액 조달.",
+			keyPoint: "'해당 안 됨'을 요건 충족 컨설팅으로 뒤집음.",
+			risk: "도소매 고액 보증 난이도 + 다수 차입.",
+			lesson: "'해당 안 된다'는 말을 그냥 믿지 마세요. 요건을 충족시키는 방법이 있을 수 있습니다.",
+			upsellOpportunity: "법인전환·절세, 임대수익 관련 자산 컨설팅",
+			sourceNote: "부록 업종별 승인 케이스 DB — 온라인 쇼핑몰·유통업 (p.128)",
+			searchTags: [
+				"도소매",
+				"신용보증기금",
+				"소상공인시장진흥공단",
+				"운전자금",
+				"병행조달"
+			]
+		},
+		{
+			id: "case-020",
+			title: "방문판매 화장품업 (창업 2년 차)",
+			industry: "화장품/방문판매",
+			industryCategory: "도소매",
+			businessAge: "2년",
+			revenue: "첫해 매출 3억 원대",
+			creditStatus: "700~900점대 혼재",
+			debtStatus: "자택 사업장(실사 자택 진행)",
+			employees: null,
+			fundingPurpose: "요건 보완 + 병행 심사(운전자금)",
+			institutions: ["신용보증기금", "소상공인시장진흥공단"],
+			approvedAmount: "총 1억 4,000만 원 (신보 1억 + 소진공 4,000)",
+			situation: "창업 첫해 매출 3억 원대, 사업장 주소가 자택이라 실사 자택 진행, 신용 700~900점대 혼재.",
+			strategy: "소진공 자금 요건 미흡 부분 보완 후 자택 실사에 철저히 대비, 신보와 동시 심사 진행.",
+			keyPoint: "자택 실사 철저 대비 + 병행 심사.",
+			risk: "자택 사업장(실사 리스크).",
+			lesson: "자택 사업장이라도 실사 대비를 철저히 하면 됩니다.",
+			upsellOpportunity: "매출 성장 시 사업장 이전·추가 자금",
+			sourceNote: "부록 업종별 승인 케이스 DB — 온라인 쇼핑몰·유통업 (p.128)",
+			searchTags: [
+				"도소매",
+				"신용보증기금",
+				"소상공인시장진흥공단",
+				"운전자금",
+				"창업초기",
+				"실사대응",
+				"병행조달"
+			]
+		},
+		{
+			id: "case-021",
+			title: "4년 차 소규모 제조업 (생산 병목)",
+			industry: "제조업",
+			industryCategory: "제조",
+			businessAge: "4년",
+			revenue: "연 매출 1억 2,000만 원",
+			creditStatus: null,
+			debtStatus: "기계가 없어 주문 거절 중",
+			employees: null,
+			fundingPurpose: "설비 도입(시설자금)",
+			institutions: ["소상공인시장진흥공단"],
+			approvedAmount: "소진공 시설자금 1억 5,000만 원",
+			situation: "연 매출 1억 2,000만 원, 기계가 없어서 주문을 거절 중인 구조, 거래처 납품 독촉 이메일 존재.",
+			strategy: "납품 독촉 이메일과 예상 발주 수량을 증거로 제출, '기계 사면 생산량 3배'라는 현금흐름 시뮬레이션 제시.",
+			keyPoint: "기회 손실을 객관적 증거(독촉 메일)로 입증.",
+			risk: "낮은 매출, 설비 부재.",
+			lesson: "현재 매출이 아니라 놓치고 있는 기회 손실을 설명하는 것이 핵심입니다.",
+			upsellOpportunity: "설비 확충 후 스마트공장·기업부설연구소",
+			sourceNote: "부록 업종별 승인 케이스 DB — 제조업·시설투자 (p.129)",
+			searchTags: [
+				"제조",
+				"소상공인시장진흥공단",
+				"시설자금",
+				"재도전"
+			]
+		},
+		{
+			id: "case-022",
+			title: "7년 차 기계 부품 제조 법인",
+			industry: "제조업(법인)",
+			industryCategory: "제조",
+			businessAge: "7년",
+			revenue: "연 매출 8억",
+			creditStatus: "보통",
+			debtStatus: "노후 설비, 은행 대출 한도 소진",
+			employees: "10명",
+			fundingPurpose: "운영비 + 시설 교체(운전+시설)",
+			institutions: ["신용보증기금", "중소벤처기업진흥공단"],
+			approvedAmount: "총 2억 원 (신보 5,000 + 중진공 1억 5,000)",
+			situation: "직원 10명, 연 매출 8억, 노후 설비로 불량률 증가 + 납기 미준수, 은행 대출 한도 소진.",
+			strategy: "신보로 운영비 확보하며 숨통, 중진공 시설자금으로 신형 자동화 설비 교체(양동 작전).",
+			keyPoint: "운영자금·시설자금을 기관별로 분리 접근.",
+			risk: "노후 설비·납기 미준수, 은행 한도 소진.",
+			lesson: "운영자금과 시설자금을 동시에 필요로 할 때는 두 기관을 나눠 접근하세요.",
+			upsellOpportunity: "기업부설연구소·이노비즈, 고용지원금(직원 10명)",
+			sourceNote: "부록 업종별 승인 케이스 DB — 제조업·시설투자 (p.129)",
+			searchTags: [
+				"제조",
+				"신용보증기금",
+				"중소벤처기업진흥공단",
+				"운전자금",
+				"시설자금",
+				"기대출과다",
+				"병행조달"
+			]
+		},
+		{
+			id: "case-023",
+			title: "5년 차 금속·기계류 제조업 (복잡한 기대출)",
+			industry: "제조업/금속가공",
+			industryCategory: "제조",
+			businessAge: "5년",
+			revenue: "매출 3~5억 등락",
+			creditStatus: "700점대 초중반",
+			debtStatus: "기보·소공인·2금융권·캐피탈 복잡한 기대출",
+			employees: null,
+			fundingPurpose: "순차 신청(운전+시설)",
+			institutions: [
+				"소상공인시장진흥공단",
+				"중소벤처기업진흥공단",
+				"지역신용보증재단"
+			],
+			approvedAmount: "총 1억 1,000만 원 (소공인 4,000 + 중진공 5,000 + 지역신보 2,000)",
+			situation: "매출 3~5억 등락, 기보·소공인·2금융권·캐피탈 등 복잡한 기대출, 신용 700점대 초중반.",
+			strategy: "기관별 요건 맞춰 2월~6월에 걸쳐 순차적으로 신청, 지속 관리 통한 추가 조달.",
+			keyPoint: "기관별 요건·시기에 맞춘 순차 신청.",
+			risk: "복잡한 다기관 기대출.",
+			lesson: "기대출이 복잡해도 기관별 요건을 맞춰 순차 신청하면 됩니다.",
+			upsellOpportunity: "고금리 대환, 기업부설연구소·벤처 인증",
+			sourceNote: "부록 업종별 승인 케이스 DB — 제조업·시설투자 (p.129)",
+			searchTags: [
+				"제조",
+				"소상공인시장진흥공단",
+				"중소벤처기업진흥공단",
+				"지역신용보증재단",
+				"고금리대환",
+				"2금융권",
+				"저신용",
+				"기대출과다",
+				"순차조달",
+				"병행조달"
+			]
+		},
+		{
+			id: "case-024",
+			title: "급성장 제조업 (매출 급등 + 기대출 과다)",
+			industry: "제조업",
+			industryCategory: "제조",
+			businessAge: "2년+",
+			revenue: "300만→4억→상반기 3억 급성장",
+			creditStatus: null,
+			debtStatus: "신보·재단·카드론·공장담보 등 기대출 다수",
+			employees: null,
+			fundingPurpose: "성장 스토리 기반 분산 조달",
+			institutions: ["비특정 다수 기관"],
+			approvedAmount: "2년 합산 총 2억 1,000만 원",
+			situation: "창업 후 매출 300만→4억→상반기 3억으로 급성장, 신보·재단·카드론·공장담보 등 기대출 다수.",
+			strategy: "사업계획서 + 실사 대비 철저, 2년에 걸쳐 4개 기관에서 분산 조달.",
+			keyPoint: "성장 스토리 정리로 다기관 분산 조달.",
+			risk: "기대출 다수(카드론·공장담보 포함).",
+			lesson: "급성장 기업은 성장 스토리를 잘 정리하면 기대출이 많아도 조달이 가능합니다.",
+			upsellOpportunity: "R&D·정부지원사업, 벤처/이노비즈 인증",
+			sourceNote: "부록 업종별 승인 케이스 DB — 제조업·시설투자 (p.129)",
+			searchTags: [
+				"제조",
+				"창업초기",
+				"카드론",
+				"기대출과다",
+				"실사대응",
+				"매출성장"
+			]
+		},
+		{
+			id: "case-025",
+			title: "청년 소규모 제조업 (가점 전무)",
+			industry: "제조업/청년",
+			industryCategory: "제조",
+			businessAge: "약 2년",
+			revenue: null,
+			creditStatus: null,
+			debtStatus: "2주 전 재단 4,000만 원 이미 대출",
+			employees: "소규모",
+			fundingPurpose: "발표·실사 준비(운전+시설)",
+			institutions: ["소상공인시장진흥공단", "중소벤처기업진흥공단"],
+			approvedAmount: "총 1억 1,000만 원 (소진공 1,000 + 중진공 1억)",
+			situation: "창업 약 2년, 특허·연구소 등 가점 전무, 2주 전 재단 4,000만 원 이미 대출.",
+			strategy: "PPT 밀착 작성 + 실사 코칭으로 심사 대비, 약점을 덮는 성장 스토리 구성.",
+			keyPoint: "가점 부재를 발표·실사 완성도로 보완.",
+			risk: "가점 전무(특허·연구소 없음), 최근 대출 이력.",
+			lesson: "가점이 없어도 발표와 실사 준비를 철저히 하면 됩니다.",
+			upsellOpportunity: "기업부설연구소 설립, 청년창업 지원·세액공제",
+			sourceNote: "부록 업종별 승인 케이스 DB — 제조업·시설투자 (p.129)",
+			searchTags: [
+				"제조",
+				"소상공인시장진흥공단",
+				"중소벤처기업진흥공단",
+				"창업초기",
+				"청년",
+				"실사대응",
+				"매출성장",
+				"병행조달"
+			]
+		},
+		{
+			id: "case-026",
+			title: "OEM 위탁제조업 (직접 제조 불인정 위기)",
+			industry: "제조업/OEM",
+			industryCategory: "제조",
+			businessAge: "초기",
+			revenue: "매출 400만 원",
+			creditStatus: null,
+			debtStatus: "타 컨설팅 이미 거절",
+			employees: null,
+			fundingPurpose: "단계적 접근(운전+시설)",
+			institutions: ["비특정 기관", "중소벤처기업진흥공단"],
+			approvedAmount: "총 1억 5,000만 원 (1차 5,000 → 2차 중진공 1억)",
+			situation: "OEM 방식이라 제조업 인정 불가 위험, 매출 400만 원, 타 컨설팅에서 이미 거절당한 곳.",
+			strategy: "사업성·전망성 입증 전략으로 단계적 접근, 1차 자금으로 매출 성장 후 중진공 추가 조달.",
+			keyPoint: "1차 소액→매출 성장→2차 대형 조달의 단계적 설계.",
+			risk: "OEM 제조업 불인정 위험, 초저매출.",
+			lesson: "OEM이라도 제조업으로 인정받을 수 있습니다. 단계적 접근이 핵심입니다.",
+			upsellOpportunity: "제조업 등록·인증 정비, 이후 R&D·시설",
+			sourceNote: "부록 업종별 승인 케이스 DB — 제조업·시설투자 (p.129)",
+			searchTags: [
+				"제조",
+				"중소벤처기업진흥공단",
+				"매출성장",
+				"재도전"
+			]
+		},
+		{
+			id: "case-027",
+			title: "고신용 제조업 (기대출 = 연 매출, 증액)",
+			industry: "제조업",
+			industryCategory: "제조",
+			businessAge: "16년 이상",
+			revenue: "소폭 하락세",
+			creditStatus: "900점대",
+			debtStatus: "기존 보증 대출 2억 초과",
+			employees: null,
+			fundingPurpose: "한도 증액 심사(운전자금)",
+			institutions: ["소상공인시장진흥공단", "신용보증기금"],
+			approvedAmount: "총 2억 2,000만 원 증액 (소진공 5,000 + 신보 1억 7,000)",
+			situation: "업력 16년 이상, 신용 900점대, 매출 소폭 하락세 + 기존 보증 대출 2억 초과.",
+			strategy: "상환 능력과 사업성을 강하게 어필해 한도 증액, 신보에서만 1억 7,000만 원 확보.",
+			keyPoint: "고신용·장업력을 증액 심사에서 강하게 어필.",
+			risk: "매출 하락세 + 기존 보증 2억 초과.",
+			lesson: "신용이 좋고 업력이 길다면 증액 심사에서 강하게 어필하세요.",
+			upsellOpportunity: "법인 절세·가업승계, 시설 현대화 자금",
+			sourceNote: "부록 업종별 승인 케이스 DB — 제조업·시설투자 (p.129)",
+			searchTags: [
+				"제조",
+				"소상공인시장진흥공단",
+				"신용보증기금",
+				"운전자금",
+				"기대출과다",
+				"매출하락",
+				"증액심사",
+				"병행조달"
+			]
+		},
+		{
+			id: "case-028",
+			title: "매출 반토막 도소매·제조업 (2년 합산)",
+			industry: "제조/도소매",
+			industryCategory: "제조",
+			businessAge: "-",
+			revenue: "3억→7억→다시 3억(반토막)",
+			creditStatus: "저신용",
+			debtStatus: "2금융권 기대출 혼재",
+			employees: null,
+			fundingPurpose: "다수 기관 순차 + 대환",
+			institutions: ["비특정 다수 기관"],
+			approvedAmount: "총 1억 8,000만 원 (23년 1억 4,000 / 24년 4,000)",
+			situation: "3억→7억 급성장 후 다시 3억으로 반토막, 저신용 + 2금융권 기대출 혼재.",
+			strategy: "2년에 걸쳐 다수 기관 순차 공략, 고금리 캐피탈 대환 전략 병행.",
+			keyPoint: "매출 하락에도 '운영 지속' 방어 논리 + 대환.",
+			risk: "매출 반토막 + 저신용.",
+			lesson: "매출이 반토막 나도 사업이 계속 운영 중이라면 방어 논리가 있습니다.",
+			upsellOpportunity: "고금리 대환, 매출 회복 후 재접촉",
+			sourceNote: "부록 업종별 승인 케이스 DB — 제조업·시설투자 (p.129)",
+			searchTags: [
+				"제조",
+				"고금리대환",
+				"2금융권",
+				"저신용",
+				"기대출과다",
+				"매출성장",
+				"매출하락",
+				"순차조달",
+				"병행조달"
+			]
+		},
+		{
+			id: "case-029",
+			title: "29년 차 영세 제조업 (기대출 = 연 매출)",
+			industry: "제조업",
+			industryCategory: "제조",
+			businessAge: "29년",
+			revenue: "연 매출 1억 중반",
+			creditStatus: null,
+			debtStatus: "2금융권 포함 기대출이 연 매출과 거의 같음",
+			employees: null,
+			fundingPurpose: "연초 집중 공략(운전자금)",
+			institutions: ["소상공인시장진흥공단"],
+			approvedAmount: "소진공 5,000만 원",
+			situation: "업력은 길지만 연 매출 1억 중반, 2금융권 포함 기대출이 연 매출과 거의 같은 수준.",
+			strategy: "연초 자금을 집요하게 공략, 거절 논리 하나씩 방어하며 재도전 반복.",
+			keyPoint: "거절 사유를 하나씩 방어하는 끈질긴 재도전.",
+			risk: "저매출·기대출 과다.",
+			lesson: "포기하지 않고 거절 사유를 하나씩 방어하는 것이 핵심입니다.",
+			upsellOpportunity: "사업 정리·구조조정 컨설팅, 대환",
+			sourceNote: "부록 업종별 승인 케이스 DB — 제조업·시설투자 (p.129)",
+			searchTags: [
+				"제조",
+				"소상공인시장진흥공단",
+				"운전자금",
+				"2금융권",
+				"기대출과다",
+				"재도전"
+			]
+		},
+		{
+			id: "case-030",
+			title: "저신용 + 기대출 과다 제조업",
+			industry: "제조업",
+			industryCategory: "제조",
+			businessAge: "-",
+			revenue: "연 매출 3억",
+			creditStatus: "600점대",
+			debtStatus: "기대출이 연 매출과 같은 3억 원",
+			employees: null,
+			fundingPurpose: "동일 기관 내 2자금 동시(운전자금)",
+			institutions: ["소상공인시장진흥공단", "지역신용보증재단"],
+			approvedAmount: "총 8,000만 원 (소진공 6,000 + 지역신보 2,000)",
+			situation: "신용 600점대, 기대출이 연 매출과 같은 3억 원, 거절 명분 확실한 최악 조건.",
+			strategy: "같은 기관(소진공) 내 두 가지 자금 동시 승인이라는 이례적 전략으로 돌파.",
+			keyPoint: "한 기관 안에서 복수 자금을 동시 활용.",
+			risk: "저신용 + 기대출 = 연 매출.",
+			lesson: "한 기관 안에서도 여러 자금을 동시에 활용하는 전략이 있습니다.",
+			upsellOpportunity: "신용관리, 대환, 재접촉 추가 자금",
+			sourceNote: "부록 업종별 승인 케이스 DB — 제조업·시설투자 (p.129)",
+			searchTags: [
+				"제조",
+				"소상공인시장진흥공단",
+				"지역신용보증재단",
+				"운전자금",
+				"저신용",
+				"기대출과다",
+				"병행조달",
+				"재도전"
+			]
+		},
+		{
+			id: "case-031",
+			title: "도소매 → 제조업 전환 성공",
+			industry: "제조업(업종전환)",
+			industryCategory: "제조",
+			businessAge: "-",
+			revenue: null,
+			creditStatus: null,
+			debtStatus: "사업자등록증이 도소매업(제조업 혜택 못 받음)",
+			employees: null,
+			fundingPurpose: "업종 코드 변경(시설+운전)",
+			institutions: [
+				"중소벤처기업진흥공단",
+				"소상공인시장진흥공단",
+				"지역신용보증재단"
+			],
+			approvedAmount: "총 2억 원 (중진공 1억 + 소공인 7,000 + 지역신보 3,000)",
+			situation: "실제로 제조하고 있으나 사업자등록증이 도소매업, 제조업 혜택 전혀 못 받는 구조.",
+			strategy: "서류 작업을 통해 제조업으로 업종 변경, 소공인 특화자금 대상 전환.",
+			keyPoint: "업종 코드 변경만으로 자금 조건을 개선.",
+			risk: "업종 코드 불일치.",
+			lesson: "실제로 제조하고 있다면 업종 코드를 바꾸는 것만으로 자금 조건이 크게 달라집니다.",
+			upsellOpportunity: "제조업 인증·연구소, 스마트공장 지원",
+			sourceNote: "부록 업종별 승인 케이스 DB — 제조업·시설투자 (p.129)",
+			searchTags: [
+				"제조",
+				"중소벤처기업진흥공단",
+				"소상공인시장진흥공단",
+				"지역신용보증재단",
+				"업종코드",
+				"기관전환",
+				"병행조달"
+			]
+		},
+		{
+			id: "case-032",
+			title: "제조업 재무제표 오류 (보완 즉시 승인)",
+			industry: "제조업",
+			industryCategory: "제조",
+			businessAge: "-",
+			revenue: null,
+			creditStatus: null,
+			debtStatus: "재무제표 방치로 '재무 불량' 부결 통보",
+			employees: null,
+			fundingPurpose: "재무제표 오류 수정 후 재신청",
+			institutions: ["비특정 기관"],
+			approvedAmount: "보완 즉시 3억 원 승인",
+			situation: "회계사무실에 맡기고 재무제표 방치, '재무가 안 좋아서 부결'이라는 통보만 받고 원인 파악 불가.",
+			strategy: "재무상태표 오류 항목을 정확히 발굴해 수정, 보완 완료 후 바로 재신청.",
+			keyPoint: "부결 원인이 재무제표 오류임을 발굴·수정.",
+			risk: "재무제표 오류(관리 방치).",
+			lesson: "거절당했다면 재무제표 오류부터 확인하세요. 수정만으로 결과가 바뀔 수 있습니다.",
+			upsellOpportunity: "재무·회계 정기 관리 컨설팅, 경정청구 검토",
+			sourceNote: "부록 업종별 승인 케이스 DB — 제조업·시설투자 (p.129)",
+			searchTags: [
+				"제조",
+				"재무제표오류",
+				"재도전"
+			]
+		},
+		{
+			id: "case-033",
+			title: "창업 4개월 차 청년 제조업 (매출 0원)",
+			industry: "제조업/청년",
+			industryCategory: "제조",
+			businessAge: "4개월",
+			revenue: "매출 0원",
+			creditStatus: null,
+			debtStatus: "원가 계산도 안 된 상태(관련 업종 10년 경력)",
+			employees: null,
+			fundingPurpose: "청년창업자금(창업자금)",
+			institutions: ["중소벤처기업진흥공단"],
+			approvedAmount: "중진공 청년창업자금 2억 원 (최대 한도)",
+			situation: "관련 업종 10년 경력 보유, 창업 4개월로 매출 0원, 원가 계산도 안 된 상태.",
+			strategy: "사업계획서·PPT·발표 리허설까지 A to Z 밀착 코칭, 경력을 기반으로 심사위원 완벽 설득.",
+			keyPoint: "경력 기반 사업계획서로 매출 0원 극복.",
+			risk: "매출 0원, 원가 계산 미비.",
+			lesson: "매출이 0원이어도 경력과 사업계획서로 최대 한도를 받을 수 있습니다.",
+			upsellOpportunity: "청년창업 세액감면, R&D·기업부설연구소",
+			sourceNote: "부록 업종별 승인 케이스 DB — 제조업·시설투자 (p.129)",
+			searchTags: [
+				"제조",
+				"중소벤처기업진흥공단",
+				"창업초기",
+				"청년",
+				"무매출"
+			]
+		},
+		{
+			id: "case-034",
+			title: "창업 7개월 기계 부품 제조업 (기보 거절 후 우회)",
+			industry: "제조업/기계부품",
+			industryCategory: "제조",
+			businessAge: "7개월",
+			revenue: "상반기 매출 5억 초반(급성장)",
+			creditStatus: "600~700점대",
+			debtStatus: "기보에서 강력 거절",
+			employees: null,
+			fundingPurpose: "관할 변경 + 기관 전환(운전+시설)",
+			institutions: [
+				"신용보증기금",
+				"소상공인시장진흥공단",
+				"중소벤처기업진흥공단"
+			],
+			approvedAmount: "총 4억 7,000만 원 (신보 2억 + 소진공 7,000 + 중진공 2억)",
+			situation: "상반기 매출 5억 초반의 급성장 기업, 기보에서 납득 불가 이유로 강력 거절, 신용 600~700점대.",
+			strategy: "관할 지역 변경 절차 진행 후 신보 심사 전환, 소진공·중진공 3곳 동시 조율.",
+			keyPoint: "관할 변경 + 기관 전환으로 거절 우회.",
+			risk: "기보 강력 거절, 저신용.",
+			lesson: "한 기관에서 거절당해도 다른 기관으로 전환하면 됩니다. 기관 전환 전략이 핵심입니다.",
+			upsellOpportunity: "R&D·기업부설연구소·벤처, 고용지원금",
+			sourceNote: "부록 업종별 승인 케이스 DB — 제조업·시설투자 (p.129)",
+			searchTags: [
+				"제조",
+				"신용보증기금",
+				"소상공인시장진흥공단",
+				"중소벤처기업진흥공단",
+				"창업초기",
+				"저신용",
+				"매출성장",
+				"기관전환",
+				"병행조달",
+				"재도전"
+			]
+		},
+		{
+			id: "case-035",
+			title: "자동차 부품 제조업 (2년 연속 관리)",
+			industry: "제조업/자동차부품",
+			industryCategory: "제조",
+			businessAge: "-",
+			revenue: "평균 매출 3억 원대",
+			creditStatus: null,
+			debtStatus: "기보·중진공·캐피탈 4건 등 기대출 상당(고금리)",
+			employees: null,
+			fundingPurpose: "지속 관리 + 대환(운전자금)",
+			institutions: ["소상공인시장진흥공단", "비특정 다수 기관"],
+			approvedAmount: "총 1억 8,000만 원 (23년 5,000 + 24년 3개 기관 1억 3,000)",
+			situation: "평균 매출 3억 원대, 기보·중진공·캐피탈 4건 등 기대출 상당, 고금리 차입 정리 필요.",
+			strategy: "1차 소진공 승인 후 지속 관리, 24년 3개 기관 동시 진행 + 고금리 캐피탈 대환 전략 병행.",
+			keyPoint: "1회성이 아닌 다년 지속 관리로 조건 개선.",
+			risk: "다기관 기대출·고금리.",
+			lesson: "자금 조달은 1회성이 아닙니다. 지속적으로 관리하면 매년 더 좋은 조건으로 조달할 수 있습니다.",
+			upsellOpportunity: "고금리 대환, 기업부설연구소·이노비즈",
+			sourceNote: "부록 업종별 승인 케이스 DB — 제조업·시설투자 (p.129)",
+			searchTags: [
+				"제조",
+				"소상공인시장진흥공단",
+				"운전자금",
+				"고금리대환",
+				"기대출과다",
+				"병행조달"
+			]
+		},
+		{
+			id: "case-036",
+			title: "대규모 농업법인 (기대출 20억)",
+			industry: "농업법인",
+			industryCategory: "건설/기타",
+			businessAge: "-",
+			revenue: "연 매출 40억(최근 이익 감소)",
+			creditStatus: null,
+			debtStatus: "기대출 20억, 일반 보증서 대출 사실상 불가",
+			employees: null,
+			fundingPurpose: "특화자금 발굴(운전+시설)",
+			institutions: ["중소벤처기업진흥공단"],
+			approvedAmount: "중진공 특화자금 2억 원",
+			situation: "연 매출 40억, 최근 이익 감소, 기대출 20억, 일반 보증서 대출 사실상 불가.",
+			strategy: "중진공 내 업체 요건에 딱 맞는 특화 자금 발굴, 실사 + 사업계획서 빈틈없이 준비.",
+			keyPoint: "일반 자금이 막혀도 기관 내 특화 자금을 발굴.",
+			risk: "기대출 20억, 이익 감소.",
+			lesson: "일반 자금이 막혀도 특화 자금이 있습니다. 기관 내 다양한 자금 종류를 확인하세요.",
+			upsellOpportunity: "법인 절세·구조조정, R&D·정부지원",
+			sourceNote: "부록 업종별 승인 케이스 DB — 제조업·시설투자 (p.129)",
+			searchTags: [
+				"건설/기타",
+				"중소벤처기업진흥공단",
+				"기대출과다",
+				"실사대응"
+			]
+		},
+		{
+			id: "case-037",
+			title: "3년 차 피부·네일 관리샵 (고금리 대부업 대환)",
+			industry: "뷰티/피부·네일",
+			industryCategory: "서비스",
+			businessAge: "3년",
+			revenue: "월 매출 1,300~1,500만 원",
+			creditStatus: null,
+			debtStatus: "연 20%대 대부업 대출 500만 원",
+			employees: null,
+			fundingPurpose: "대부업 대환 + 기기 도입(운전+시설)",
+			institutions: ["지역신용보증재단", "중소벤처기업진흥공단"],
+			approvedAmount: "총 7,000만 원 (지역신보 2,000 + 중진공 5,000)",
+			situation: "월 매출 1,300~1,500만 원, 연 20%대 대부업 대출 500만 원이 발목, 프리미엄 시술 추가 희망.",
+			strategy: "지역신보로 대부업 대출 전액 대환→재무 정리 후 중진공 청년자금으로 최신 기기 도입.",
+			keyPoint: "고금리 대부업 선정리 후 시설 투자.",
+			risk: "고금리 대부업 대출.",
+			lesson: "고금리 부채를 먼저 정리하면 다음 자금의 문이 열립니다.",
+			upsellOpportunity: "고가 시술 매출 증가 후 추가 자금, 청년 지원",
+			sourceNote: "부록 업종별 승인 케이스 DB — 뷰티·미용·서비스업 (p.130)",
+			searchTags: [
+				"서비스",
+				"지역신용보증재단",
+				"중소벤처기업진흥공단",
+				"시설자금",
+				"청년",
+				"고금리대환",
+				"대부업",
+				"병행조달"
+			]
+		},
+		{
+			id: "case-038",
+			title: "5년 차 미용실 (노후 기기로 회전율 한계)",
+			industry: "뷰티/미용실",
+			industryCategory: "서비스",
+			businessAge: "5년",
+			revenue: "월 매출 1,600만 원",
+			creditStatus: null,
+			debtStatus: null,
+			employees: null,
+			fundingPurpose: "기기 도입(시설자금)",
+			institutions: ["성장촉진 보증대출"],
+			approvedAmount: "4,000만 원",
+			situation: "월 매출 1,600만 원, 구식 기기로 시술 시간 2배 소요→하루 수용 손님 한계.",
+			strategy: "최신 디지털 파마기 + 두피 클리닉 장비 도입, 회전율 개선 + 고가 신메뉴 신설.",
+			keyPoint: "장비 교체 후 회전율 개선을 숫자로 제시.",
+			risk: "노후 기기로 회전율 한계.",
+			lesson: "장비 교체 후 회전율 개선을 숫자로 보여주면 설득력이 높아집니다.",
+			upsellOpportunity: "고가 시술 도입 후 추가 시설·운전자금",
+			sourceNote: "부록 업종별 승인 케이스 DB — 뷰티·미용·서비스업 (p.130)",
+			searchTags: [
+				"서비스",
+				"성장촉진 보증대출",
+				"시설자금"
+			]
+		},
+		{
+			id: "case-039",
+			title: "왁싱샵 6년 차 (대부업 이용 이력)",
+			industry: "뷰티/왁싱",
+			industryCategory: "서비스",
+			businessAge: "6년",
+			revenue: null,
+			creditStatus: "700점대",
+			debtStatus: "기대출 중 1,000만 원이 대부업, 첫 심사 거절",
+			employees: null,
+			fundingPurpose: "명분·자료 준비 후 재도전",
+			institutions: ["비특정 기관"],
+			approvedAmount: "총 7,500만 원 (2024년 4,500 + 2025년 3,000)",
+			situation: "신용 700점대, 기대출 중 1,000만 원이 대부업, 첫 심사 거절.",
+			strategy: "담당자 어필용 명분 + 공문 자료 철저 준비, 구체적 해결 방안 제시하며 재도전.",
+			keyPoint: "거절 사유 해결 후 재도전.",
+			risk: "대부업 이용 이력 + 첫 심사 거절.",
+			lesson: "첫 번째 거절이 끝이 아닙니다. 거절 사유를 해결하고 재도전하면 됩니다.",
+			upsellOpportunity: "대부업 정리 후 신용관리, 재접촉",
+			sourceNote: "부록 업종별 승인 케이스 DB — 뷰티·미용·서비스업 (p.130)",
+			searchTags: [
+				"서비스",
+				"대부업",
+				"저신용",
+				"기대출과다",
+				"재도전"
+			]
+		},
+		{
+			id: "case-040",
+			title: "뷰티업 (생소 업종 코드 취급 거부)",
+			industry: "뷰티/특수업종",
+			industryCategory: "서비스",
+			businessAge: "-",
+			revenue: null,
+			creditStatus: null,
+			debtStatus: "지역신보에서 업종 코드 문제로 취급 거부",
+			employees: null,
+			fundingPurpose: "업종 코드 전략 변경(운전자금)",
+			institutions: ["지역신용보증재단", "소상공인시장진흥공단"],
+			approvedAmount: "총 5,000만 원 (지역신보 3,000 + 소진공 2,000)",
+			situation: "일반 네일·미용이 아닌 특수 업종 분류, 지역신보에서 업종 코드 문제로 취급 거부.",
+			strategy: "실제 업무 범위 내에서 업종 코드를 전략적으로 변경→당일 바로 심사 승인.",
+			keyPoint: "업종 코드 정비로 취급 거부 해소.",
+			risk: "생소 업종 코드로 취급 거부.",
+			lesson: "업종 코드 하나가 자금 가능 여부를 바꿀 수 있습니다.",
+			upsellOpportunity: "업종 정비 후 추가 자금, 인증 검토",
+			sourceNote: "부록 업종별 승인 케이스 DB — 뷰티·미용·서비스업 (p.130)",
+			searchTags: [
+				"서비스",
+				"지역신용보증재단",
+				"소상공인시장진흥공단",
+				"운전자금",
+				"업종코드",
+				"병행조달"
+			]
+		},
+		{
+			id: "case-041",
+			title: "광고대행업 (창업 2년 + 저신용)",
+			industry: "서비스/광고대행",
+			industryCategory: "서비스",
+			businessAge: "2년",
+			revenue: "연 매출 10억 이상",
+			creditStatus: "700점대 초반",
+			debtStatus: "짧은 업력으로 거절 우려",
+			employees: null,
+			fundingPurpose: "기관 분산(운전자금)",
+			institutions: [
+				"중소벤처기업진흥공단",
+				"신용보증기금",
+				"소상공인시장진흥공단"
+			],
+			approvedAmount: "총 2억 5,000만 원 (중진공 1억 + 신보 1억 + 소진공 5,000)",
+			situation: "창업 2년 차, 연 매출 10억 이상, 신용 700점대 초반, 짧은 업력으로 거절 우려.",
+			strategy: "기관을 나눠 순서대로 진행하는 분산 전략, 매출 규모를 강점으로 적극 어필.",
+			keyPoint: "높은 매출을 무기로 다기관 분산 접근.",
+			risk: "짧은 업력 + 저신용.",
+			lesson: "매출이 크다면 그것이 가장 강력한 무기입니다. 기관을 나눠 분산 접근하세요.",
+			upsellOpportunity: "법인전환·절세, 매출 규모 기반 추가 자금",
+			sourceNote: "부록 업종별 승인 케이스 DB — 뷰티·미용·서비스업 (p.130)",
+			searchTags: [
+				"서비스",
+				"중소벤처기업진흥공단",
+				"신용보증기금",
+				"소상공인시장진흥공단",
+				"운전자금",
+				"창업초기",
+				"저신용",
+				"순차조달",
+				"재도전",
+				"병행조달"
+			]
+		},
+		{
+			id: "case-042",
+			title: "자동차 정비업 (창업 2년 + 저신용)",
+			industry: "서비스/자동차정비",
+			industryCategory: "서비스",
+			businessAge: "2년",
+			revenue: "첫해 매출 6억",
+			creditStatus: "600~700점대",
+			debtStatus: "신보·재단 모두 차단",
+			employees: null,
+			fundingPurpose: "소상공인 특화 자금 발굴(운전자금)",
+			institutions: ["소상공인시장진흥공단"],
+			approvedAmount: "총 9,000만 원 (소진공 6,000 + 3,000)",
+			situation: "창업 첫해 매출 6억, 신용 600~700점대로 신보·재단 모두 차단.",
+			strategy: "숨겨진 소상공인 특화 자금 요건 발굴, 두 차례에 걸쳐 순차 신청.",
+			keyPoint: "특화 자금 요건 발굴 + 순차 신청.",
+			risk: "저신용으로 신보·재단 차단.",
+			lesson: "신용이 낮아도 소상공인 특화 자금 경로가 있습니다.",
+			upsellOpportunity: "신용관리 후 추가 자금, 시설 투자",
+			sourceNote: "부록 업종별 승인 케이스 DB — 뷰티·미용·서비스업 (p.130)",
+			searchTags: [
+				"서비스",
+				"소상공인시장진흥공단",
+				"운전자금",
+				"창업초기",
+				"저신용",
+				"순차조달"
+			]
+		},
+		{
+			id: "case-043",
+			title: "소형 숙박업 (비수기 생존)",
+			industry: "숙박업",
+			industryCategory: "서비스",
+			businessAge: "-",
+			revenue: null,
+			creditStatus: null,
+			debtStatus: "비수기 매출 급감(급여·관리비 지급 위기, 폐업 직전)",
+			employees: null,
+			fundingPurpose: "일반경영안정자금(운전자금)",
+			institutions: ["소상공인시장진흥공단"],
+			approvedAmount: "소진공 일반경영안정자금 5,000만 원",
+			situation: "비수기 매출 급감으로 직원 급여·관리비 지급 불가 위기, 폐업 직전.",
+			strategy: "소진공 일반경영안정자금으로 유동성 확보(생존형 산소호흡기 역할).",
+			keyPoint: "예측 가능한 비수기 위기에 경영안정자금 확보.",
+			risk: "비수기 현금 공백.",
+			lesson: "비수기 위기는 예측 가능합니다. 성수기에 미리 자금을 준비하세요.",
+			upsellOpportunity: "성수기 대비 사전 자금계획, 시설 개선 자금",
+			sourceNote: "부록 업종별 승인 케이스 DB — 숙박업 (p.130)",
+			searchTags: [
+				"서비스",
+				"소상공인시장진흥공단",
+				"운전자금",
+				"매출하락"
+			]
+		},
+		{
+			id: "case-044",
+			title: "중형 숙박업 (리모델링 자금)",
+			industry: "숙박업",
+			industryCategory: "서비스",
+			businessAge: "-",
+			revenue: null,
+			creditStatus: null,
+			debtStatus: "노후 시설(억 단위 리모델링 부담)",
+			employees: null,
+			fundingPurpose: "지자체 관광진흥기금(시설자금)",
+			institutions: ["지자체 관광진흥기금"],
+			approvedAmount: "1억 원",
+			situation: "노후 시설 교체 필요, 일반 은행은 이자가 비싸고 억 단위 리모델링 부담.",
+			strategy: "지자체 관광진흥기금 활용, 중앙 정부 자금보다 훨씬 저렴한 금리로 조달.",
+			keyPoint: "지자체 관광진흥기금으로 저금리 조달.",
+			risk: "억 단위 리모델링 비용 부담.",
+			lesson: "숙박업은 지자체 관광진흥기금을 먼저 확인하세요. 중앙 정부 자금보다 유리할 수 있습니다.",
+			upsellOpportunity: "리모델링 후 매출 증가 관련 추가 자금",
+			sourceNote: "부록 업종별 승인 케이스 DB — 숙박업 (p.130)",
+			searchTags: [
+				"서비스",
+				"지자체 관광진흥기금",
+				"시설자금"
+			]
+		},
+		{
+			id: "case-045",
+			title: "대형 숙박업 법인 (대규모 스케일업)",
+			industry: "숙박업(법인)",
+			industryCategory: "서비스",
+			businessAge: "-",
+			revenue: null,
+			creditStatus: null,
+			debtStatus: "소상공인 기관으로는 불가한 대규모",
+			employees: null,
+			fundingPurpose: "중진공 시설자금(시설자금)",
+			institutions: ["중소벤처기업진흥공단"],
+			approvedAmount: "중진공 시설자금 10억 원",
+			situation: "건물 전체 확장 + 고급 호텔급 리뉴얼 목표, 소상공인 기관이 아닌 더 큰 기관 필요.",
+			strategy: "기업 규모에 맞는 중진공으로 직접 접근, 시설 투자자금 항목 집중 공략.",
+			keyPoint: "규모에 맞춰 중진공 시설자금으로 직접 접근.",
+			risk: "대규모 투자로 소상공인 기관 한도 초과.",
+			lesson: "기업 규모가 커지면 기관도 바꿔야 합니다. 중진공 시설자금은 대규모 투자에 적합합니다.",
+			upsellOpportunity: "법인 절세·자산 컨설팅, 관광기금 병행",
+			sourceNote: "부록 업종별 승인 케이스 DB — 숙박업 (p.130)",
+			searchTags: [
+				"서비스",
+				"중소벤처기업진흥공단",
+				"시설자금",
+				"기대출과다"
+			]
+		},
+		{
+			id: "case-046",
+			title: "3년 차 플랫폼 스타트업",
+			industry: "IT/플랫폼",
+			industryCategory: "IT/지식서비스",
+			businessAge: "3년",
+			revenue: "연 매출 5,000만 원",
+			creditStatus: null,
+			debtStatus: "서버비·마케팅비 고갈, 은행 거절",
+			employees: "3명",
+			fundingPurpose: "기술력·확장성 기반(운전+보증)",
+			institutions: ["중소벤처기업진흥공단", "기술보증기금"],
+			approvedAmount: "총 2억 7,000만 원 (중진공 7,000 + 기보 2억)",
+			situation: "직원 3명, 연 매출 5,000만 원, 유저는 늘지만 서버비·마케팅비 고갈, 은행 거절.",
+			strategy: "'매출보다 기술력·확장성'을 어필, 중진공으로 서버 증설 + 기보로 보증 대출.",
+			keyPoint: "낮은 매출을 기술력·성장성으로 상쇄.",
+			risk: "낮은 매출, 은행 거절.",
+			lesson: "매출이 작아도 기술력과 성장성이 있다면 기보·중진공이 답입니다.",
+			upsellOpportunity: "벤처기업 확인, R&D·정부지원, 고용지원금",
+			sourceNote: "부록 업종별 승인 케이스 DB — IT·스타트업 (p.131)",
+			searchTags: [
+				"IT/지식서비스",
+				"중소벤처기업진흥공단",
+				"기술보증기금",
+				"매출성장",
+				"재도전",
+				"병행조달"
+			]
+		},
+		{
+			id: "case-047",
+			title: "바이오 스타트업 (실험 장비 필요)",
+			industry: "IT/바이오",
+			industryCategory: "IT/지식서비스",
+			businessAge: "-",
+			revenue: null,
+			creditStatus: null,
+			debtStatus: "수천만 원짜리 장비 필수, 대출 부담",
+			employees: null,
+			fundingPurpose: "정부 R&D 무상 지원금(무상)",
+			institutions: ["정부 R&D 무상 지원금"],
+			approvedAmount: "정부 R&D 무상 지원금 1억 원",
+			situation: "기술 개발에 수천만 원짜리 장비 필수, 갚아야 하는 대출은 부담.",
+			strategy: "대출 대신 정부 R&D 무상 지원금 트랙으로 접근, 기술력 중심 서류 준비.",
+			keyPoint: "대출이 아닌 무상 지원금 트랙 선택.",
+			risk: "고가 장비 필요 + 상환 부담 회피.",
+			lesson: "기술 기업은 대출보다 무상 지원금을 먼저 확인하세요.",
+			upsellOpportunity: "기업부설연구소·벤처, 후속 R&D·투자유치",
+			sourceNote: "부록 업종별 승인 케이스 DB — IT·스타트업 (p.131)",
+			searchTags: [
+				"IT/지식서비스",
+				"정부 R&D 무상 지원금",
+				"시설자금",
+				"R&D",
+				"무상지원금"
+			]
+		},
+		{
+			id: "case-048",
+			title: "편의점 (기대출 한도 초과 통보)",
+			industry: "편의점/프랜차이즈",
+			industryCategory: "건설/기타",
+			businessAge: "-",
+			revenue: "연 매출 4~5억",
+			creditStatus: null,
+			debtStatus: "기존 대출 건수·금액 많아 추가 불가 통보",
+			employees: null,
+			fundingPurpose: "업종 맞춤 요건 구성(운전자금)",
+			institutions: ["소상공인시장진흥공단", "지역신용보증재단"],
+			approvedAmount: "총 1억 1,000만 원 (소진공 9,000 + 지역신보 2,000)",
+			situation: "연 매출 4~5억, 기존 대출 건수와 금액이 많아 추가 불가 통보, 프랜차이즈 특성상 직접 대출 까다로움.",
+			strategy: "업종 맞춤형 요건 구성해 우회, 소진공 + 지역신보 동시 조율.",
+			keyPoint: "업종 맞춤 요건으로 '추가 불가'를 우회.",
+			risk: "기대출 다수, 프랜차이즈 직접대출 난이도.",
+			lesson: "'프랜차이즈는 안 된다'는 편견을 버리세요. 요건을 맞추면 됩니다.",
+			upsellOpportunity: "다점포 확장 자금, 대환 컨설팅",
+			sourceNote: "부록 업종별 승인 케이스 DB — 편의점·프랜차이즈 (p.131)",
+			searchTags: [
+				"건설/기타",
+				"소상공인시장진흥공단",
+				"지역신용보증재단",
+				"운전자금",
+				"기대출과다",
+				"병행조달"
+			]
+		},
+		{
+			id: "case-049",
+			title: "편의점 (신용 600점대 + 한도 절대 불가 통보)",
+			industry: "편의점",
+			industryCategory: "건설/기타",
+			businessAge: "-",
+			revenue: null,
+			creditStatus: "600~700점대",
+			debtStatus: "보증서 대출만 12~13건 이상, 담당자 '추가 절대 불가'",
+			employees: null,
+			fundingPurpose: "방어 논리로 거절 돌파(운전자금)",
+			institutions: ["소상공인시장진흥공단"],
+			approvedAmount: "소진공 4,000만 원",
+			situation: "신용 600~700점대, 기존 보증서 대출만 12~13건 이상, 담당자 '추가 절대 불가' 통보.",
+			strategy: "철저한 방어 논리 구축, 깐깐한 심사위원의 거절 사유를 하나씩 논리로 뚫음.",
+			keyPoint: "거절 사유를 논리로 하나씩 방어.",
+			risk: "저신용 + 보증서 12~13건.",
+			lesson: "'절대 불가'라는 말을 그냥 믿지 마세요. 거절 사유를 하나씩 방어하면 됩니다.",
+			upsellOpportunity: "부채 구조조정, 신용관리 재접촉",
+			sourceNote: "부록 업종별 승인 케이스 DB — 편의점·프랜차이즈 (p.131)",
+			searchTags: [
+				"건설/기타",
+				"소상공인시장진흥공단",
+				"운전자금",
+				"저신용",
+				"재도전"
+			]
+		},
+		{
+			id: "case-050",
+			title: "편의점 (보증 한도 소진)",
+			industry: "편의점",
+			industryCategory: "건설/기타",
+			businessAge: "-",
+			revenue: null,
+			creditStatus: "600점대",
+			debtStatus: "지역신보 보증 한도 꽉 참",
+			employees: null,
+			fundingPurpose: "특례 자금 분할 접근(운전자금)",
+			institutions: ["소상공인시장진흥공단"],
+			approvedAmount: "총 3,500만 원 (소진공 2,000 + 1,500)",
+			situation: "신용 600점대, 지역신보 보증 한도 꽉 찬 상태, 추가 사실상 닫힌 상황.",
+			strategy: "특례 자금을 쪼개어 접근하는 방식으로 한도 부족 문제 우회 해결.",
+			keyPoint: "특례 자금 분할 접근으로 한도 소진 우회.",
+			risk: "보증 한도 소진.",
+			lesson: "한도가 꽉 찼어도 특례 자금을 나눠 접근하는 방법이 있습니다.",
+			upsellOpportunity: "한도 회복 후 추가 자금, 신용관리",
+			sourceNote: "부록 업종별 승인 케이스 DB — 편의점·프랜차이즈 (p.131)",
+			searchTags: [
+				"건설/기타",
+				"소상공인시장진흥공단",
+				"운전자금",
+				"저신용",
+				"기대출과다",
+				"특례자금"
+			]
+		},
+		{
+			id: "case-051",
+			title: "인테리어 건설업 (현금 매출 위주 + 타 컨설팅 실패)",
+			industry: "건설/인테리어",
+			industryCategory: "건설/기타",
+			businessAge: "-",
+			revenue: "신고 매출이 실제보다 낮음",
+			creditStatus: null,
+			debtStatus: "타 컨설팅 이미 실패",
+			employees: null,
+			fundingPurpose: "스마트 자금 요건 설계(운전자금)",
+			institutions: ["소상공인시장진흥공단"],
+			approvedAmount: "소진공 스마트 자금 7,000만 원",
+			situation: "현금 매출 위주라 신고 매출이 실제보다 낮음, 타 컨설팅 이미 실패.",
+			strategy: "스마트 자금 요건 충족 방안 설계, 담당자 예상 질문 대비 철저.",
+			keyPoint: "낮은 신고 매출을 스마트 자금 요건으로 보완.",
+			risk: "현금 매출 위주(신고 매출 저평가).",
+			lesson: "신고 매출이 낮아도 스마트 자금 요건을 충족시키면 됩니다.",
+			upsellOpportunity: "매출 신고 정비, 재무 관리 컨설팅",
+			sourceNote: "부록 업종별 승인 케이스 DB — 인테리어·건설·운수업 (p.131)",
+			searchTags: [
+				"건설/기타",
+				"소상공인시장진흥공단",
+				"운전자금"
+			]
+		},
+		{
+			id: "case-052",
+			title: "소규모 인테리어업 (2금융권 + 타 컨설팅 실패)",
+			industry: "건설/인테리어",
+			industryCategory: "건설/기타",
+			businessAge: "-",
+			revenue: null,
+			creditStatus: "700점대",
+			debtStatus: "2금융권 과다, 타 컨설팅 실패 이력",
+			employees: null,
+			fundingPurpose: "서류·실사 관리 + 대환(운전자금)",
+			institutions: ["지역신용보증재단", "소상공인시장진흥공단"],
+			approvedAmount: "총 5,000만 원 (지역신보 2,000 + 소진공 3,000)",
+			situation: "2금융권 과다로 신용 700점대, 다른 컨설팅 업체에서 실패 이력.",
+			strategy: "서류 및 실사 대비 철저 관리, 5,000만 원으로 고금리 카드론 대환 성공.",
+			keyPoint: "서류·실사 관리 + 고금리 대환.",
+			risk: "2금융권 과다, 타 컨설팅 실패.",
+			lesson: "다른 곳에서 실패했어도 전략을 바꾸면 됩니다.",
+			upsellOpportunity: "고금리 대환, 신용관리 재접촉",
+			sourceNote: "부록 업종별 승인 케이스 DB — 인테리어·건설·운수업 (p.131)",
+			searchTags: [
+				"건설/기타",
+				"지역신용보증재단",
+				"소상공인시장진흥공단",
+				"운전자금",
+				"고금리대환",
+				"카드론",
+				"2금융권",
+				"저신용",
+				"실사대응",
+				"병행조달"
+			]
+		},
+		{
+			id: "case-053",
+			title: "화물 운수업 (창업 2년 + 기대출 = 매출 5배)",
+			industry: "운수업/화물",
+			industryCategory: "서비스",
+			businessAge: "2년",
+			revenue: "연 매출 4,000만 원",
+			creditStatus: null,
+			debtStatus: "차량 대출 + 개인 신용대출 합산 기대출이 매출의 5배",
+			employees: null,
+			fundingPurpose: "타이밍·순서 설계(운전자금)",
+			institutions: ["소상공인시장진흥공단", "지역신용보증재단"],
+			approvedAmount: "총 6,500만 원 (소진공 3,000 + 지역신보 3,500)",
+			situation: "업력 2년, 연 매출 4,000만 원, 차량 대출 + 개인 신용대출 합산 기대출이 매출의 5배.",
+			strategy: "기관별 시기 맞춰 적절한 타이밍에 순차 접수, 불리한 조건 방어.",
+			keyPoint: "타이밍·순서 설계로 초고부채 방어.",
+			risk: "기대출이 매출의 5배.",
+			lesson: "기대출이 매출의 5배여도 타이밍과 순서를 잘 잡으면 됩니다.",
+			upsellOpportunity: "차량 대출 대환, 매출 성장 후 재접촉",
+			sourceNote: "부록 업종별 승인 케이스 DB — 인테리어·건설·운수업 (p.131)",
+			searchTags: [
+				"서비스",
+				"소상공인시장진흥공단",
+				"지역신용보증재단",
+				"운전자금",
+				"창업초기",
+				"기대출과다",
+				"순차조달",
+				"병행조달"
+			]
+		},
+		{
+			id: "case-054",
+			title: "중고차 도소매업 (까다로운 업종)",
+			industry: "도소매/중고차",
+			industryCategory: "도소매",
+			businessAge: "-",
+			revenue: null,
+			creditStatus: "우수",
+			debtStatus: "기대출 적음, 중고차 업종 직접대출 난이도",
+			employees: null,
+			fundingPurpose: "업종 제한 방어(운전자금)",
+			institutions: ["신용보증기금", "소상공인시장진흥공단"],
+			approvedAmount: "총 1억 7,000만 원 (신보 1억 + 소공인 7,000)",
+			situation: "신용 우수, 기대출 적음, 그러나 중고차 업종 특성상 소상공인 직접 대출이 잘 안 나옴.",
+			strategy: "업종 제한 문제를 서류 보완 + 설득으로 방어, 신보 1차 후 5개월 뒤 소공인 추가.",
+			keyPoint: "업종 제한을 서류 보완·설득으로 방어(시차 병행).",
+			risk: "중고차 업종 직접대출 제한.",
+			lesson: "업종이 까다로워도 서류 보완과 설득으로 방어할 수 있습니다.",
+			upsellOpportunity: "법인전환·절세, 재고 금융 검토",
+			sourceNote: "부록 업종별 승인 케이스 DB — 인테리어·건설·운수업 (p.131)",
+			searchTags: [
+				"도소매",
+				"신용보증기금",
+				"소상공인시장진흥공단",
+				"운전자금",
+				"기대출과다",
+				"병행조달"
+			]
+		},
+		{
+			id: "case-055",
+			title: "식자재 도소매업 (매출 하락 + 신용 저하, 업력 16년)",
+			industry: "도소매/식자재",
+			industryCategory: "도소매",
+			businessAge: "16년",
+			revenue: "55억→35억 3년 연속 하락",
+			creditStatus: "기업 등급 하락",
+			debtStatus: "담당자가 자금 내주려 하지 않음",
+			employees: null,
+			fundingPurpose: "문제 방어 + 실사 유도(운전자금)",
+			institutions: ["소상공인시장진흥공단", "신용보증기금"],
+			approvedAmount: "총 1억 7,000만 원 (소진공 7,000 + 신보 1억)",
+			situation: "매출 55억→35억으로 3년 연속 하락, 신용·기업 등급 하락, 담당자가 자금 내주려 하지 않음.",
+			strategy: "문제 요소 적극 방어, 실사 이끌어내기 위한 끈질긴 설득.",
+			keyPoint: "문제 요소 선제 방어 + 실사 유도.",
+			risk: "3년 연속 매출 하락·등급 하락.",
+			lesson: "매출이 하락해도 사업이 계속 운영 중이라면 방어 논리가 있습니다.",
+			upsellOpportunity: "구조조정·비용 컨설팅, 매출 회복 후 재접촉",
+			sourceNote: "부록 업종별 승인 케이스 DB — 식자재·도매·기타 (p.132)",
+			searchTags: [
+				"도소매",
+				"소상공인시장진흥공단",
+				"신용보증기금",
+				"운전자금",
+				"저신용",
+				"실사대응",
+				"매출하락",
+				"병행조달"
+			]
+		},
+		{
+			id: "case-056",
+			title: "향수·방향제 도소매 (신보 5회 거절 극복)",
+			industry: "도소매/향수",
+			industryCategory: "도소매",
+			businessAge: "-",
+			revenue: "연 매출 8억",
+			creditStatus: "900점대",
+			debtStatus: "자본 증자 행정 누락 + 세무사 재무제표 오류로 신보 5회 거절",
+			employees: null,
+			fundingPurpose: "재무제표 반복 수정(운전자금)",
+			institutions: ["소상공인시장진흥공단", "신용보증기금"],
+			approvedAmount: "총 2억 8,000만 원 (소진공 8,000 + 신보 2억)",
+			situation: "연 매출 8억, 신용 900점대, 자본 증자 행정 누락 + 세무사 재무제표 오류로 신보에서 5번 연속 거절.",
+			strategy: "거절 사유 정확히 파악 후 서류 반복 수정, 실사 이끌어내기까지 포기 없이 재도전.",
+			keyPoint: "거절 원인(재무제표 오류) 발굴·수정 후 재도전.",
+			risk: "재무제표 오류·증자 행정 누락.",
+			lesson: "5번 거절당해도 원인을 찾아 수정하면 됩니다. 재무제표 오류는 반드시 먼저 확인하세요.",
+			upsellOpportunity: "재무·회계 정기 관리, 경정청구 검토",
+			sourceNote: "부록 업종별 승인 케이스 DB — 식자재·도매·기타 (p.132)",
+			searchTags: [
+				"도소매",
+				"소상공인시장진흥공단",
+				"신용보증기금",
+				"운전자금",
+				"재무제표오류",
+				"실사대응",
+				"재도전",
+				"병행조달"
+			]
+		},
+		{
+			id: "case-057",
+			title: "육류 도소매·정육업 (창업 3년 차)",
+			industry: "도소매/정육",
+			industryCategory: "도소매",
+			businessAge: "3년",
+			revenue: "연 매출 4억",
+			creditStatus: "900점대",
+			debtStatus: "기대출 5,000만 원(무난)",
+			employees: null,
+			fundingPurpose: "어필 스크립트 + 실사 코칭(운전자금)",
+			institutions: ["신용보증기금", "소상공인시장진흥공단"],
+			approvedAmount: "총 8,000만 원 (신보 5,000 + 소공인 3,000)",
+			situation: "연 매출 4억, 신용 900점대, 기대출 5,000만 원, 비교적 무난한 조건.",
+			strategy: "담당자 어필 스크립트 + 실사 코칭으로 두 기관 동시 승인 이끌어냄.",
+			keyPoint: "조건이 좋아도 준비(스크립트·코칭)로 결과 극대화.",
+			risk: "준비 없이 가면 기대 이하 결과 위험.",
+			lesson: "조건이 좋아도 준비 없이 가면 기대 이하의 결과가 나올 수 있습니다.",
+			upsellOpportunity: "매출 성장 시 법인전환·추가 자금",
+			sourceNote: "부록 업종별 승인 케이스 DB — 식자재·도매·기타 (p.132)",
+			searchTags: [
+				"도소매",
+				"신용보증기금",
+				"소상공인시장진흥공단",
+				"운전자금",
+				"창업초기",
+				"기대출과다",
+				"실사대응",
+				"병행조달"
+			]
+		},
+		{
+			id: "case-058",
+			title: "페인트 도소매업 (매출 반토막 + 기대출 20억)",
+			industry: "도소매/페인트",
+			industryCategory: "도소매",
+			businessAge: "-",
+			revenue: "39억→28억 하락",
+			creditStatus: null,
+			debtStatus: "기대출 총 20억, 실사 시 담당자 '최대 3,000만' 통보",
+			employees: null,
+			fundingPurpose: "방어 논리 + 대표 어필(운전자금)",
+			institutions: ["소상공인시장진흥공단"],
+			approvedAmount: "소진공 스마트 자금 7,000만 원",
+			situation: "매출 39억→28억으로 하락, 기대출 총 20억, 실사 시 담당자가 '최대 3,000만 원'이라고 통보.",
+			strategy: "사전 대처법 + 방어 논리 완벽 준비, 대표가 직접 적극 어필로 담당자 의견 뒤집기.",
+			keyPoint: "담당자 첫 통보를 방어 논리·대표 어필로 뒤집음.",
+			risk: "매출 반토막 + 기대출 20억.",
+			lesson: "담당자의 첫 통보가 최종 결과가 아닙니다. 준비된 방어 논리로 뒤집을 수 있습니다.",
+			upsellOpportunity: "부채 구조조정·대환, 재무 컨설팅",
+			sourceNote: "부록 업종별 승인 케이스 DB — 식자재·도매·기타 (p.132)",
+			searchTags: [
+				"도소매",
+				"소상공인시장진흥공단",
+				"운전자금",
+				"기대출과다",
+				"실사대응",
+				"매출하락"
+			]
+		},
+		{
+			id: "case-059",
+			title: "은행 8% 조건 → 정책자금 3% 대체 성공",
+			industry: "특수/대환",
+			industryCategory: "건설/기타",
+			businessAge: "-",
+			revenue: null,
+			creditStatus: null,
+			debtStatus: "은행 한도 3,000만 + 금리 8%대(불리)",
+			employees: null,
+			fundingPurpose: "정책자금 전환(운전자금)",
+			institutions: ["정책자금(업체 맞춤)"],
+			approvedAmount: "5,000만 원 승인 (금리 3%대)",
+			situation: "은행이 한도 3,000만 원 + 금리 8%대 제시, 조건이 너무 불리해 망설임.",
+			strategy: "은행 대출 보류 후 정책자금으로 전환, 업체 맞춤 자금 탐색.",
+			keyPoint: "은행 대신 정책자금으로 한도↑·금리↓.",
+			risk: "은행 조건 불리(고금리·저한도).",
+			lesson: "은행 조건이 나쁘다면 정책자금을 먼저 확인하세요. 더 많은 금액을 더 낮은 금리로 받을 수 있습니다.",
+			upsellOpportunity: "고금리 대환, 정기 금리 점검",
+			sourceNote: "부록 업종별 승인 케이스 DB — 저신용·고금리·특수 상황 (p.132)",
+			searchTags: [
+				"건설/기타",
+				"정책자금(업체 맞춤)",
+				"운전자금",
+				"고금리대환",
+				"기관전환"
+			]
+		},
+		{
+			id: "case-060",
+			title: "15% 고금리 대출 → 4.5% 고정금리 대환 성공",
+			industry: "특수/대환",
+			industryCategory: "건설/기타",
+			businessAge: "-",
+			revenue: null,
+			creditStatus: null,
+			debtStatus: "기존 5,000만 원 대출 금리 15%(연 이자 750만)",
+			employees: null,
+			fundingPurpose: "정부 고정금리 대환(대환)",
+			institutions: ["정부 고정금리 대환 제도"],
+			approvedAmount: "연 이자 525만 원 절감 (15%→4.5%)",
+			situation: "기존 5,000만 원 대출 금리 15%, 연 이자만 750만 원.",
+			strategy: "정부 고정금리 대환 제도 연결, 4.5% 고정금리로 갈아타기 성공.",
+			keyPoint: "정부 대환 제도로 이자 대폭 절감.",
+			risk: "15% 고금리 부담.",
+			lesson: "고금리 대출이 있다면 대환 제도를 먼저 확인하세요. 이자 절감만으로도 큰 효과가 있습니다.",
+			upsellOpportunity: "절감액 기반 추가 투자·자금 재설계",
+			sourceNote: "부록 업종별 승인 케이스 DB — 저신용·고금리·특수 상황 (p.132)",
+			searchTags: [
+				"건설/기타",
+				"정부 고정금리 대환 제도",
+				"고금리대환"
+			]
+		},
+		{
+			id: "case-061",
+			title: "초저신용 (300점대)",
+			industry: "특수/저신용",
+			industryCategory: "건설/기타",
+			businessAge: "-",
+			revenue: null,
+			creditStatus: "300점대",
+			debtStatus: "시중 어디서도 대출 불가",
+			employees: null,
+			fundingPurpose: "정부 직접 자금(저신용 전용)",
+			institutions: ["정부 직접 자금"],
+			approvedAmount: "3,000만 원 승인",
+			situation: "신용점수 300점대, 시중 어디서도 대출 불가.",
+			strategy: "정부 주관 직접 자금(저신용자 전용 트랙) 경로 접근.",
+			keyPoint: "저신용자 전용 정부 직접 자금 트랙 활용.",
+			risk: "신용 300점대(초저신용).",
+			lesson: "신용 300점대에서도 정부 직접 자금 경로가 있습니다. 포기하지 마세요.",
+			upsellOpportunity: "성실상환 후 한도 확장, 신용회복 관리",
+			sourceNote: "부록 업종별 승인 케이스 DB — 저신용·고금리·특수 상황 (p.132)",
+			searchTags: [
+				"건설/기타",
+				"정부 직접 자금",
+				"저신용"
+			]
+		},
+		{
+			id: "case-062",
+			title: "미소금융 성실 상환 → 한도 2배 확장",
+			industry: "특수/저신용",
+			industryCategory: "건설/기타",
+			businessAge: "-",
+			revenue: null,
+			creditStatus: "초저신용(1금융권 차단)",
+			debtStatus: "-",
+			employees: null,
+			fundingPurpose: "성실 상환 실적 축적(운전자금)",
+			institutions: ["미소금융"],
+			approvedAmount: "미소금융 총 2,000만 원 (1,000 → 추가 1,000)",
+			situation: "1금융권 차단된 초저신용자, 미소금융 1,000만 원으로 시작.",
+			strategy: "연체 없이 성실 상환→기관 신뢰 획득→추가 1,000만 원 승인.",
+			keyPoint: "성실 상환으로 다음 기관으로의 징검다리 마련.",
+			risk: "초저신용, 1금융권 차단.",
+			lesson: "작은 기관에서 성실하게 상환하는 것이 다음 기관으로 가는 징검다리입니다.",
+			upsellOpportunity: "신용회복 후 소진공·지역신보 확대",
+			sourceNote: "부록 업종별 승인 케이스 DB — 저신용·고금리·특수 상황 (p.132)",
+			searchTags: [
+				"건설/기타",
+				"미소금융",
+				"운전자금",
+				"저신용"
+			]
+		},
+		{
+			id: "case-063",
+			title: "1인 사업장 (직원 없음)",
+			industry: "특수/1인",
+			industryCategory: "건설/기타",
+			businessAge: "-",
+			revenue: null,
+			creditStatus: null,
+			debtStatus: "4대보험 직원 없는 1인 사업장",
+			employees: "0명(1인)",
+			fundingPurpose: "혁신성장촉진자금(시설자금)",
+			institutions: ["소상공인시장진흥공단"],
+			approvedAmount: "혁신성장촉진자금 5,000만 원",
+			situation: "4대 보험 직원 없는 1인 사업장, '직원 없으면 정책자금 불가'라는 편견에 포기 직전.",
+			strategy: "'재고 들여오고 장비 교체 시 생산성 2배' 한 줄이 현장 실사에서 결정적 역할.",
+			keyPoint: "1인 사업장도 생산성 개선 논리로 승인.",
+			risk: "직원 없음(편견 리스크).",
+			lesson: "1인 사업장도 정책자금이 가능합니다. '직원 없으면 안 된다'는 편견을 버리세요.",
+			upsellOpportunity: "직원 채용 시 고용지원금, 시설 확충 자금",
+			sourceNote: "부록 업종별 승인 케이스 DB — 저신용·고금리·특수 상황 (p.132)",
+			searchTags: [
+				"건설/기타",
+				"소상공인시장진흥공단",
+				"시설자금",
+				"실사대응",
+				"매출성장",
+				"1인사업장"
+			]
+		},
+		{
+			id: "case-064",
+			title: "기보 거절 후 전략 전환 (청년창업 등재 오류)",
+			industry: "제조/기타",
+			industryCategory: "제조",
+			businessAge: "2년",
+			revenue: "매출 3억",
+			creditStatus: "-",
+			debtStatus: "감사 등재인이 타 회사 대출 제한 걸린 대표(심사 거절)",
+			employees: "5명",
+			fundingPurpose: "기관 전환(운전+시설)",
+			institutions: ["비특정 기관"],
+			approvedAmount: "타 기관 즉시 2억 원 승인",
+			situation: "창업 2년 차, 매출 3억, 직원 5명, 조건 완벽하나 감사 등재인이 타 회사 대출 제한 걸린 대표여서 심사 자체가 거절.",
+			strategy: "기보 포기 후 타 기관으로 전략 즉시 전환, 요건 재확인 후 빠른 실행.",
+			keyPoint: "거절 원인이 '내 문제가 아님'을 파악 후 기관 전환.",
+			risk: "임원 등재 구조로 인한 심사 거절.",
+			lesson: "거절 사유가 내 문제가 아닐 수도 있습니다. 원인을 파악하고 기관을 바꾸면 됩니다.",
+			upsellOpportunity: "지배구조·임원 정비, 고용지원금(직원 5명)",
+			sourceNote: "부록 업종별 승인 케이스 DB — 저신용·고금리·특수 상황 (p.132)",
+			searchTags: [
+				"제조",
+				"창업초기",
+				"청년",
+				"기관전환",
+				"재도전"
+			]
+		}
+	]
+}, yc = {
+	meta: {
+		title: "심사 체크포인트",
+		source: "김팀장 정책자금 전자책 PART 1 + 부록 승인 케이스 패턴",
+		description: "심사·실사에서 기관이 실제로 보는 항목을 구조화. 각 항목별로 심사 관점, 유리/불리 신호, 코치가 취할 액션을 정리. 진단 폼·고객 상세·리포트의 판단 근거로 활용."
+	},
+	checkpoints: [
+		{
+			key: "businessAge",
+			label: "업력",
+			whatReviewersSee: "사업 지속성·안정성. 업력이 짧으면 실적 부족으로 한도가 낮아질 수 있음.",
+			favorable: ["업력 3년 이상", "동일 업종 경력 보유(창업 초기라도 강점)"],
+			unfavorable: ["업력 1년 미만·창업 극초기", "업력 기준 미달 자금에 무리하게 접근"],
+			coachAction: "업력이 짧으면 대표 경력·성장 스토리·창업 특화자금으로 보완. (사례: 매출 0원이어도 10년 경력 기반 청년창업 2억)"
+		},
+		{
+			key: "revenue",
+			label: "매출",
+			whatReviewersSee: "상환 능력·사업 규모. 신보는 '연 매출의 약 1/6' 보증 공식을 사용.",
+			favorable: ["매출 우상향 성장세", "안정적 매출 흐름"],
+			unfavorable: ["매출 급락(반토막)", "현금 매출 위주로 신고 매출이 낮음"],
+			coachAction: "매출이 낮거나 하락해도 '왜 그런지'와 '운영 지속'을 설명. 현금 매출은 스마트 자금 요건으로 보완."
+		},
+		{
+			key: "credit",
+			label: "신용(대표자 신용점수)",
+			whatReviewersSee: "연체·대부업·저신용 여부. 상품·기관 선택이 갈림.",
+			favorable: ["신용 우수(800~900점대)", "무연체 이력"],
+			unfavorable: ["600점대 이하 저신용", "대부업·다중 연체 이력"],
+			coachAction: "저신용은 미소금융·지역신보·소진공 특화 자금부터 단계 접근. 신용 회복 직후·기대출 0원은 오히려 강점으로 활용."
+		},
+		{
+			key: "existingDebt",
+			label: "기대출(기존 대출·보증 한도)",
+			whatReviewersSee: "이미 소진된 보증·대출 한도, 매출 대비 부채비율.",
+			favorable: ["기대출 0원(강점)", "기대출이 매출 대비 낮음"],
+			unfavorable: ["보증 한도 소진", "기대출이 매출의 수 배(5배·8배 등)"],
+			coachAction: "기관·시기·순서를 설계해 순차 신청. 고금리 2금융권·캐피탈은 대환으로 정리. 특례 자금 분할 접근."
+		},
+		{
+			key: "taxArrears",
+			label: "세금 체납",
+			whatReviewersSee: "국세·지방세 체납은 대부분 기관에서 접수 자체를 막는 강한 결격 사유.",
+			favorable: ["국세·지방세 완납"],
+			unfavorable: ["세금 체납(1원이라도)"],
+			coachAction: "체납은 신청 전 최우선 정리. 체납이 있으면 '문제없이 된다'고 절대 약속하지 말고 정리부터 안내."
+		},
+		{
+			key: "socialInsurance",
+			label: "4대보험",
+			whatReviewersSee: "4대보험 가입·완납 상태, 상시근로자 수(소상공인 기준 판단).",
+			favorable: ["4대보험 완납", "고용 인원 명확"],
+			unfavorable: ["4대보험 미납", "상시근로자 수가 소상공인 기준 초과/불명확"],
+			coachAction: "완납 확인 + 상시근로자 수로 소상공인 기준 충족 여부 판단. 직원 있으면 고용지원금 병행."
+		},
+		{
+			key: "workplace",
+			label: "사업장(실체)",
+			whatReviewersSee: "실제 영업 여부·사업장 실체. 자택 사업장은 실사 리스크.",
+			favorable: ["실제 영업 명확", "정돈된 사업장"],
+			unfavorable: ["자택 사업장", "실체 불명확·영업 흔적 부족"],
+			coachAction: "자택이라도 실사 대비를 철저히 하면 가능. 실사 전 사업장 정리·매출 증빙·거래처 자료 준비."
+		},
+		{
+			key: "ceoHistory",
+			label: "대표자 이력·구조",
+			whatReviewersSee: "대표·임원 등재 구조, 타 회사 대출 제한 여부, 지분율.",
+			favorable: ["관련 업종 경력", "깨끗한 임원 구조"],
+			unfavorable: ["감사·등재 임원이 대출 제한 대상", "지분 구조 문제"],
+			coachAction: "거절 원인이 대표 개인·구조 문제일 수 있음. 원인 파악 후 기관 전환·구조 정비."
+		},
+		{
+			key: "industryCode",
+			label: "업종(업종 코드)",
+			whatReviewersSee: "사업자등록 업종 코드와 실제 업종 일치 여부, 업종별 취급 제한.",
+			favorable: ["실제 업종과 코드 일치", "특화자금 대상 업종"],
+			unfavorable: ["업종 코드 불일치(예: 실제 제조인데 도소매)", "생소·취급 거부 업종"],
+			coachAction: "실제 제조면 업종 코드를 제조업으로 변경만 해도 조건 개선. 생소 업종은 실제 업무 범위 내 코드 전략적 정비."
+		},
+		{
+			key: "employment",
+			label: "고용",
+			whatReviewersSee: "고용 인원·고용 증가 실적. 정책자금 가점·고용지원금 연계.",
+			favorable: ["고용 증가 실적", "채용 계획"],
+			unfavorable: ["1인 사업장(편견 리스크, 단 극복 가능)"],
+			coachAction: "고용 증가는 가점·통합고용세액공제 연계. 1인 사업장도 생산성 개선 논리로 승인 가능."
+		},
+		{
+			key: "certification",
+			label: "인증(벤처·이노비즈·메인비즈)",
+			whatReviewersSee: "벤처·이노비즈·메인비즈 등 인증 보유 시 가점·우대.",
+			favorable: ["벤처·이노비즈·메인비즈 인증"],
+			unfavorable: ["인증 전무(가점 부재)"],
+			coachAction: "인증이 없으면 발표·실사 완성도로 보완하되, 사후 인증 취득을 업셀링으로 제안."
+		},
+		{
+			key: "patent",
+			label: "특허",
+			whatReviewersSee: "특허 보유 시 기술평가 가점(특히 기보).",
+			favorable: ["특허 보유·출원"],
+			unfavorable: ["기술 근거 자료 부재"],
+			coachAction: "특허·기술을 매출과 연결하는 자료 준비. 특허 있으면 기보 우선."
+		},
+		{
+			key: "researchLab",
+			label: "부설연구소",
+			whatReviewersSee: "기업부설연구소·연구개발전담부서 인정 여부(기술기업 인정 강력 근거).",
+			favorable: ["부설연구소 인정서 보유"],
+			unfavorable: ["연구 인력 있으나 미인정"],
+			coachAction: "연구 인력이 있으면 부설연구소 설립을 업셀링으로 제안(세액공제+가점)."
+		},
+		{
+			key: "facilityFund",
+			label: "시설투자(시설자금)",
+			whatReviewersSee: "설비·시설 투자 계획의 구체성, 투자 후 생산성·매출 변화.",
+			favorable: ["설비 견적·계약 근거", "투자 후 매출 시뮬레이션"],
+			unfavorable: ["투자 근거·견적 부재"],
+			coachAction: "'기계 사면 생산량/회전율 이만큼' 인과관계를 숫자로. 견적서·납품 독촉 등 객관 증거 확보."
+		},
+		{
+			key: "workingCapital",
+			label: "운전자금",
+			whatReviewersSee: "매출·사업 지속성, 자금 사용처의 타당성.",
+			favorable: ["매출 흐름·거래처 명확", "자금 사용처 구체적"],
+			unfavorable: ["'그냥 돈이 필요' 식의 모호한 목적"],
+			coachAction: "운전자금은 재무자료 정리 + '이 돈으로 이렇게 바뀐다'를 명확히."
+		},
+		{
+			key: "businessPlan",
+			label: "사업계획서",
+			whatReviewersSee: "'왜 지금 이 돈이 필요한지'의 논리, 자금 투입 후 숫자 변화.",
+			favorable: ["명확한 인과 논리", "업종 특성 반영"],
+			unfavorable: ["논리 부족·일반론"],
+			coachAction: "business-plan-questions.json의 질문으로 논리 구성. 업종별 포인트 반영."
+		},
+		{
+			key: "fieldReview",
+			label: "실사/면담 대응",
+			whatReviewersSee: "실제 영업·자금 사용처·대표 답변의 신뢰성.",
+			favorable: ["정돈된 사업장·증빙", "일관된 대표 답변 스크립트"],
+			unfavorable: ["준비 부족·불리 요소 노출"],
+			coachAction: "field-review-playbook.json으로 실사 전 체크·예상 질문·방어 논리 준비."
+		}
+	]
+}, bc = {
+	meta: {
+		title: "신청 전 제한사항 · 5대 체크리스트 · 90일 사전관리",
+		source: "김팀장 정책자금 전자책 PART 1",
+		description: "사업계획서를 쓰기 전에 통과해야 하는 필수 관문. 세금 체납 등은 강한 경고(즉시 거절) 로직으로 처리. 지금 당장 안 되는 고객은 버리지 말고 '90일 관리 고객'으로 전환."
+	},
+	preRestrictions: {
+		description: "신청 전 반드시 점검할 6가지 제한사항 — 하나라도 걸리면 사업계획서가 무의미할 수 있음",
+		items: [
+			{
+				key: "taxAndInsuranceArrears",
+				label: "세금·4대보험 체납",
+				detail: "국세·지방세·4대보험 체납은 접수 자체를 막는 결격 사유.",
+				severity: "blocker",
+				action: "신청 전 완납 정리 필수. 미정리 시 진행 보류."
+			},
+			{
+				key: "recentFinancePattern",
+				label: "최근 금융 사용 패턴",
+				detail: "최근 연체, 카드론·현금서비스·캐피탈 급증은 상환 위기 신호로 감점.",
+				severity: "high",
+				action: "신청 전 고금리·단기 채무 정리 및 사용 축소."
+			},
+			{
+				key: "industryCodeMismatch",
+				label: "업종 코드 불일치",
+				detail: "실제 업종과 사업자등록 업종 코드가 다르면 취급 거부·혜택 제외.",
+				severity: "high",
+				action: "실제 업무 범위 내에서 업종 코드 정비(예: 실제 제조 → 제조업 코드)."
+			},
+			{
+				key: "excessiveExistingLimit",
+				label: "기존 보증·대출 한도 과다",
+				detail: "이미 보증·대출 한도가 소진되면 추가 불가 통보를 받기 쉬움.",
+				severity: "high",
+				action: "기관·시기·순서 설계로 순차 신청, 대환으로 한도 확보, 특례 자금 분할 접근."
+			},
+			{
+				key: "financialStatementIssues",
+				label: "재무제표 문제",
+				detail: "부채비율 과다, 자본잠식, 가지급금, 손익 악화는 부결의 흔한 원인.",
+				severity: "high",
+				action: "재무제표 오류·문제 항목을 사전 점검·수정(오류 수정만으로 승인된 사례 다수)."
+			},
+			{
+				key: "businessStatus",
+				label: "사업자 상태",
+				detail: "휴업, 재창업, 업력 기준 미달, 공동대표 구조 등은 심사에 영향.",
+				severity: "medium",
+				action: "사업자 상태·지분·대표 구조를 사전 확인하고 필요 시 정비."
+			}
+		]
+	},
+	fiveChecklist: {
+		description: "진단 폼·고객 상세에 넣을 신청 전 5대 체크리스트 — 이 5가지가 통과돼야 사업계획서가 의미 있음",
+		items: [
+			{
+				key: "employeeCount",
+				label: "상시근로자 수",
+				why: "소상공인/중소기업 기준 판단, 고용지원금 연계.",
+				warnRule: "업종별 상시근로자 기준 초과 시 소상공인 자금 제외 가능"
+			},
+			{
+				key: "financialIndustryClass",
+				label: "재무제표 업종 분류",
+				why: "실제 업종과 재무·등록 업종 일치 여부로 취급·혜택이 갈림.",
+				warnRule: "업종 분류 불일치 시 취급 거부·혜택 제외"
+			},
+			{
+				key: "taxArrears",
+				label: "세금 체납 여부",
+				why: "가장 강한 결격 사유.",
+				warnRule: "세금 체납 1원이라도 있으면 즉시 거절 — 완납 정리 전까지 진행 불가",
+				severity: "blocker"
+			},
+			{
+				key: "ownershipRatio",
+				label: "대표자 지분율",
+				why: "지분·대표 구조가 심사·한도에 영향.",
+				warnRule: "지분 구조·공동대표 이슈는 사전 확인"
+			},
+			{
+				key: "existingLoanLimit",
+				label: "기대출 한도",
+				why: "남은 보증 여력이 실제 한도를 좌우.",
+				warnRule: "보증 한도 소진 시 순서 설계·대환·특례 분할 접근 필요"
+			}
+		]
+	},
+	preNinetyDayManagement: {
+		description: "공고가 뜨기 전 90일 동안 준비할 항목 — 지금 당장 안 되는 고객도 버리지 말고 '90일 관리 고객'으로 전환",
+		items: [
+			"세금 완납",
+			"4대보험 완납",
+			"카드론·현금서비스 사용 줄이기",
+			"재무제표 정리(오류·부채비율·가지급금 점검)",
+			"업종 코드 점검",
+			"인증 준비(벤처·이노비즈·메인비즈 등)",
+			"고용 증가 계획 정리",
+			"사업계획서 초안 준비",
+			"최근 매출자료 확보",
+			"대표자 신용관리(연체·고금리 채무 정리)"
+		]
+	}
+}, xc = {
+	meta: {
+		title: "탈락 원인 진단 · 담당자 대응법",
+		source: "김팀장 정책자금 전자책 PART 1 + 부록 승인 케이스 패턴",
+		description: "'조건은 맞는데 왜 떨어졌죠?'에 답하기 위한 탈락 원인 목록과, 담당자가 '안 된다'고 할 때의 대응 흐름. 리포트·상담 멘트에 활용."
+	},
+	rejectionReasons: [
+		{
+			key: "wrongAgency",
+			label: "기관 선택 오류",
+			detail: "체급·업종·자금목적에 맞지 않는 기관에 접수.",
+			fixable: !0,
+			remedy: "적합 기관으로 전환(체급↑ 시 신보, 기술 시 기보/중진공)."
+		},
+		{
+			key: "weakPurpose",
+			label: "자금 목적 설명 부족",
+			detail: "'돈이 필요하다' 수준의 모호한 목적.",
+			fixable: !0,
+			remedy: "'이 돈으로 이렇게 바뀐다'를 숫자·인과로 재작성."
+		},
+		{
+			key: "weakBusinessPlan",
+			label: "사업계획서 논리 부족",
+			detail: "왜 지금·얼마·어디에·상환재원 논리가 약함.",
+			fixable: !0,
+			remedy: "business-plan-questions.json 질문으로 논리 보강, 업종 특성 반영."
+		},
+		{
+			key: "excessiveDebtVsRevenue",
+			label: "매출 대비 기대출 과다",
+			detail: "부채가 매출 대비 과도.",
+			fixable: !0,
+			remedy: "대환·정리 후 순서 설계, 특례 자금 분할 접근."
+		},
+		{
+			key: "arrearsOrDelinquency",
+			label: "체납·연체",
+			detail: "세금 체납·금융 연체.",
+			fixable: !0,
+			remedy: "완납·정리 후 재신청(90일 관리 전환)."
+		},
+		{
+			key: "industryCodeIssue",
+			label: "업종 코드 문제",
+			detail: "실제 업종과 코드 불일치·취급 제한.",
+			fixable: !0,
+			remedy: "업종 코드 정비 후 특화자금 대상 전환."
+		},
+		{
+			key: "poorFieldReview",
+			label: "실사 대응 부족",
+			detail: "사업장 정리·증빙·답변 준비 미흡.",
+			fixable: !0,
+			remedy: "실사 체크리스트·예상 질문·방어 논리 준비."
+		},
+		{
+			key: "lowCeoTrust",
+			label: "대표자 신뢰 부족",
+			detail: "답변 불일치·준비 부족으로 신뢰 저하.",
+			fixable: !0,
+			remedy: "대표 답변 스크립트·리허설, 일관된 논리."
+		},
+		{
+			key: "overlappingLimit",
+			label: "정책자금 중복 한도 초과",
+			detail: "기존 보증·정책자금 한도 소진.",
+			fixable: !0,
+			remedy: "타 기관 병행·특례 분할·대환으로 한도 확보."
+		},
+		{
+			key: "timingError",
+			label: "신청 타이밍 오류",
+			detail: "예산 소진·부적절한 시기.",
+			fixable: !0,
+			remedy: "예산·공고 시기에 맞춰 재신청(연초·분기 특례 공략)."
+		},
+		{
+			key: "officerPersuasionFail",
+			label: "담당자 설득 실패",
+			detail: "담당자의 첫 통보를 뒤집지 못함.",
+			fixable: !0,
+			remedy: "방어 논리·자료·대표 어필로 재도전(첫 통보=최종 아님)."
+		},
+		{
+			key: "unsettledTaxInsurance",
+			label: "세금/4대보험 미정리",
+			detail: "체납·미납 미해결.",
+			fixable: !0,
+			remedy: "완납 후 진행."
+		}
+	],
+	officerResponsePlaybook: {
+		description: "담당자가 '안 된다'고 할 때의 대응 흐름 — 바로 포기하지 않는다",
+		flow: [
+			"1) 바로 포기하지 않는다(첫 통보는 최종 결과가 아님).",
+			"2) 거절 사유를 항목별로 정확히 기록한다.",
+			"3) 각 사유를 보완 가능/불가능으로 분류한다.",
+			"4) 재도전 가능 시점을 산정한다(예산·서류 정리 기간).",
+			"5) 담당자에게 부드럽지만 명확하게 보완·재검토를 요청한다."
+		],
+		sampleLines: [
+			"담당자님, 오늘 말씀 주신 사유를 정확히 이해하고 싶습니다. 어떤 부분이 보완되면 재검토가 가능할까요?",
+			"말씀하신 부분은 이렇게 보완하겠습니다. 보완 후 현장 평가(실사) 기회를 한 번만 주실 수 있을까요?",
+			"지금 통보가 최종은 아니라고 이해합니다. 보완 자료를 준비해 다시 정식으로 요청드리겠습니다."
+		],
+		note: "거절 원인이 대표 개인·구조 문제(임원 등재 등)면 보완이 아니라 기관 전환이 답일 수 있음."
+	}
+}, Sc = {
+	meta: {
+		title: "사업계획서 작성 로직 — 질문 세트",
+		source: "김팀장 정책자금 전자책 PART 1",
+		description: "OS가 사업계획서 논리를 뽑아주기 위한 질문. 공통 필수 질문 + 업종별 변형 질문. 핵심은 '왜 지금 이 돈이 필요한지'와 '자금 투입 후 숫자가 어떻게 바뀌는지'."
+	},
+	coreQuestions: [
+		"왜 자금이 필요한가? (지금이어야 하는 이유)",
+		"어디에 쓸 것인가? (사용처를 항목별로)",
+		"자금 투입 후 매출/수익/고용이 어떻게 변하는가? (숫자로)",
+		"현재 문제가 무엇인가? (병목·손실 지점)",
+		"이 문제가 해결되면 어떤 숫자가 개선되는가?",
+		"기존 부채는 어떻게 관리할 것인가?",
+		"상환 재원은 무엇인가?",
+		"대표자의 실행 역량은 무엇인가? (경력·이력)"
+	],
+	industryQuestions: [
+		{
+			industry: "음식점·외식",
+			focus: [
+				"회전율",
+				"배달 수수료",
+				"고정비",
+				"설비 병목"
+			],
+			questions: [
+				"피크타임 테이블 회전율과 대기·거절 손실은 얼마인가?",
+				"배달 수수료·광고비가 매출에서 차지하는 비중은?",
+				"설비를 교체/추가하면 처리량·회전율이 얼마나 오르는가?",
+				"고정비(임대·인건비)를 어떻게 줄일 계획인가?"
+			]
+		},
+		{
+			industry: "제조업",
+			focus: [
+				"설비",
+				"납기",
+				"불량률",
+				"생산성"
+			],
+			questions: [
+				"설비 부족으로 거절 중인 주문·놓친 발주 수량은?",
+				"노후 설비로 인한 불량률·납기 미준수 정도는?",
+				"설비 도입 후 생산량·생산성은 몇 배 오르는가?",
+				"거래처 발주 계획·납품 독촉 등 객관 증거가 있는가?"
+			]
+		},
+		{
+			industry: "온라인 쇼핑몰·유통",
+			focus: [
+				"광고비",
+				"정산 지연",
+				"재고 선매입",
+				"마진"
+			],
+			questions: [
+				"광고비 대비 전환·마진 구조는 어떻게 개선할 것인가?",
+				"정산 지연으로 인한 현금 공백은 얼마인가?",
+				"재고 선매입 자금이 매출로 이어지는 회전 주기는?",
+				"유료 광고→무료 노출 등 마진 개선 계획은?"
+			]
+		},
+		{
+			industry: "서비스업",
+			focus: [
+				"객단가",
+				"회전율",
+				"인력 구조"
+			],
+			questions: [
+				"객단가와 재방문율을 어떻게 올릴 것인가?",
+				"장비/시설 개선으로 회전율이 얼마나 오르는가?",
+				"인력 구조·인건비를 어떻게 최적화할 것인가?"
+			]
+		}
+	],
+	coachNote: "사례에서 반복 확인: '장사가 어렵다'가 아니라 배달 수수료·고정비·설비 부족·리뉴얼 이후 매출 변화처럼 심사기관이 이해할 수 있는 숫자로 풀어야 한다.",
+	purposeQuestionChains: [
+		{
+			key: "facility",
+			label: "시설자금 (기계구입·설비교체·공장)",
+			match: [
+				"시설자금",
+				"기계구입",
+				"설비교체",
+				"공장매입",
+				"차량구입",
+				"인테리어"
+			],
+			chain: [
+				"도입할 기계(설비)명은 무엇인가요?",
+				"견적서는 받아두셨나요? (금액·업체)",
+				"왜 이 설비가 지금 필요한가요?",
+				"도입 후 생산량이 얼마나 증가하나요? (%)",
+				"매출은 얼마나 증가할 것으로 보나요?",
+				"납기는 얼마나 줄어드나요?",
+				"인건비는 얼마나 절감되나요?"
+			]
+		},
+		{
+			key: "advertising",
+			label: "광고비",
+			match: ["광고비"],
+			chain: [
+				"광고를 어디에 집행할 계획인가요? (채널)",
+				"광고 예산은 월 얼마인가요?",
+				"목표 ROAS(광고 대비 매출)는 어떻게 되나요?",
+				"신규 고객이 몇 명이나 늘어날 것으로 보나요?",
+				"매출 증가는 얼마로 예상하나요?",
+				"그 근거(과거 광고 성과 데이터)가 있나요?"
+			]
+		},
+		{
+			key: "inventory",
+			label: "재고매입",
+			match: ["재고매입"],
+			chain: [
+				"어떤 재고(품목)를 선매입하나요?",
+				"재고 회전 주기는 며칠인가요?",
+				"선매입하면 원가·마진이 얼마나 개선되나요?",
+				"품절로 놓친 매출이 있었나요? (기회 손실)",
+				"재고 확보 후 매출 증가 예상은 얼마인가요?",
+				"정산 주기와 현금 공백은 어느 정도인가요?"
+			]
+		},
+		{
+			key: "labor",
+			label: "인건비",
+			match: ["인건비"],
+			chain: [
+				"몇 명을, 어떤 직무로 채용하나요?",
+				"채용 후 처리량·매출이 어떻게 변하나요?",
+				"청년 채용인가요? (가점·지원금 연계)",
+				"4대보험 가입 계획은 어떻게 되나요?",
+				"인건비 회수(손익분기) 시점은 언제인가요?"
+			]
+		},
+		{
+			key: "materials",
+			label: "원재료",
+			match: ["원재료"],
+			chain: [
+				"주요 원재료와 매입처는 어디인가요?",
+				"선결제하면 단가가 얼마나 내려가나요?",
+				"원재료 확보 후 생산·매출 증가 예상은?",
+				"재고 보관·회전 계획은 어떻게 되나요?"
+			]
+		},
+		{
+			key: "refinance",
+			label: "고금리 대환",
+			match: ["고금리 대환"],
+			chain: [
+				"대환 대상 대출은 어디, 얼마, 금리 몇 %인가요?",
+				"대환 후 월 이자가 얼마나 절감되나요?",
+				"절감된 금액을 어디에 쓸 계획인가요?",
+				"연체 없이 상환해 온 이력이 있나요?"
+			]
+		},
+		{
+			key: "rent",
+			label: "임차료",
+			match: ["임차료"],
+			chain: [
+				"임차료가 매출에서 차지하는 비중은?",
+				"보증금 인상·이전 등 특별한 사유가 있나요?",
+				"임차료 확보 후 몇 개월의 운영이 안정되나요?"
+			]
+		},
+		{
+			key: "workingGeneral",
+			label: "운전자금 일반",
+			match: ["운전자금", "기타"],
+			chain: [
+				"자금을 항목별로 어디에 쓸 계획인가요?",
+				"이 자금으로 몇 개월의 운영이 확보되나요?",
+				"자금 투입 후 매출·수익이 어떻게 변하나요?",
+				"상환 재원은 무엇인가요?"
+			]
+		},
+		{
+			key: "startup",
+			label: "창업자금",
+			match: ["창업자금"],
+			chain: [
+				"이 업을 할 수 있는 경력·기술이 있나요?",
+				"초기 자금 사용 내역(항목별)은?",
+				"손익분기 도달 시점은 언제로 보나요?",
+				"첫 거래처·고객 확보 계획은?"
+			]
+		},
+		{
+			key: "emergency",
+			label: "긴급자금",
+			match: ["긴급자금"],
+			chain: [
+				"긴급한 사유(위기 원인)는 무엇인가요?",
+				"이 자금으로 무엇부터 해결하나요?",
+				"위기 이후 정상화 계획은 어떻게 되나요?"
+			]
+		},
+		{
+			key: "lowCreditFund",
+			label: "저신용자금",
+			match: ["저신용자금"],
+			chain: [
+				"신용이 하락한 원인은 무엇인가요?",
+				"현재 연체·고금리 채무는 정리되었나요?",
+				"소액부터 성실 상환할 계획이 있나요?"
+			]
+		}
+	]
+}, Cc = {
+	meta: {
+		title: "상담/클로징/서류요청/반박 멘트 스크립트",
+		source: "김팀장 정책자금 전자책 PART 1 + 부록 승인 케이스 패턴",
+		description: "상담 전 과정에서 바로 복사해 쓸 수 있는 멘트 모음. 카테고리별로 정리해 고객 상세·리포트의 메시지 생성과 AI 코치 멘트에 활용."
+	},
+	scriptGroups: [
+		{
+			key: "firstConsultQuestions",
+			label: "첫 상담 질문",
+			scripts: [
+				"지금 가장 급하게 필요한 자금 용도와 희망 금액은 얼마인가요?",
+				"자금을 어디에 쓰실 계획인지 항목별로 말씀해 주실 수 있을까요?",
+				"국세·지방세 체납이나 4대보험 미납 이력이 있으신가요?",
+				"기존 대출·정책자금·보증 이력이 있나요? (기관·잔액 포함)",
+				"대표님 개인 신용점수나 최근 연체 이력을 알고 계신가요?",
+				"직원(상시근로자)은 몇 분이신가요? 최근 늘거나 줄었나요?",
+				"설비·시설 투자나 창업, 기술 개발 계획이 있으신가요?",
+				"자금이 언제까지 필요하신가요? (긴급도 확인)"
+			]
+		},
+		{
+			key: "agencyRecommendation",
+			label: "기관 추천 설명 멘트",
+			scripts: [
+				"대표님 규모라면 소상공인 기관(소진공·지역신보)부터 접근하는 게 가장 빠릅니다.",
+				"매출과 성장세를 보면 소상공인 기관 한도로는 아쉬워서, 신용보증기금으로 체급을 올려 한도를 노려보겠습니다.",
+				"기술력·특허가 있으시니 매출보다 기술평가로 승부하는 기술보증기금이 유리합니다.",
+				"제조·시설투자에는 중소벤처기업진흥공단 직접대출이 금리 면에서 가장 좋습니다.",
+				"신용이 걱정되시면 미소금융으로 급한 고금리부터 정리하고, 지역신보·소진공으로 순서를 잡겠습니다.",
+				"숙박업 리모델링이라면 지자체 관광진흥기금을 먼저 확인해 더 낮은 금리를 노리겠습니다."
+			]
+		},
+		{
+			key: "documentRequest",
+			label: "서류 요청 멘트",
+			scripts: [
+				"진행을 위해 사업자등록증, 부가세과세표준증명, 재무제표(또는 손익자료)를 먼저 준비 부탁드립니다.",
+				"국세·지방세 납세증명서와 4대보험 가입자명부도 함께 주시면 빠르게 검토하겠습니다.",
+				"시설자금은 설비 견적서나 계약(예정) 자료가 있으면 한도 산정에 큰 도움이 됩니다.",
+				"사진이나 파일 어떤 형태로 보내주셔도 됩니다. 준비 어려우신 항목은 말씀 주시면 방법을 안내드리겠습니다."
+			]
+		},
+		{
+			key: "costObjection",
+			label: "비용 부담 대응",
+			scripts: [
+				"대표님, 지금 바로 큰 비용을 쓰자는 의미보다는 가능성이 있는 기관과 순서를 먼저 정확히 잡아보자는 취지입니다.",
+				"실제 실행 여부와 규모는 한도가 확인된 뒤 대표님이 결정하시면 됩니다. 우선 무료로 방향만 잡아드릴게요.",
+				"수수료는 실제 집행(승인·실행) 시점을 기준으로 발생하고, 절차는 사전에 투명하게 안내드립니다."
+			]
+		},
+		{
+			key: "competitorComparison",
+			label: "타 업체 비교 대응",
+			scripts: [
+				"비교해보시는 건 당연합니다. 다만 정책자금은 단순 수수료보다 어떤 기관을 어떤 순서로 들어가느냐가 결과를 많이 좌우합니다.",
+				"저는 그 기관 설계와 서류 완성도, 실사 대응으로 결과를 만들어 드리겠습니다.",
+				"같은 조건이라도 준비 없이 가면 기대 이하의 결과가 나올 수 있어, 준비의 차이를 보여드리겠습니다."
+			]
+		},
+		{
+			key: "noGuaranteeNotice",
+			label: "승인 보장 불가 안내",
+			scripts: [
+				"정책자금은 기관 심사 결과에 따라 최종 승인·한도·금리가 결정되며, 승인·한도를 보장하지는 않습니다.",
+				"저희는 최적 기관 선정·서류 설계·접수 순서로 가능성을 최대한 높이는 역할을 합니다.",
+				"'무조건 된다'는 약속은 드리지 않습니다. 대신 가능성을 정확히 진단하고 준비를 도와드립니다."
+			]
+		},
+		{
+			key: "reContact",
+			label: "재상담 유도",
+			scripts: [
+				"대표님, 지난 상담 이후 검토를 이어가고 있는데 좋은 방향이 보여 짧게 연락드립니다.",
+				"다음 단계 준비 관련해 10분만 통화 가능하실까요? 편하신 시간을 알려주세요.",
+				"지난번 문의주신 정책자금 건, 자료 확인 전이라 정확한 한도 안내가 어려워 다시 연락드립니다. 회신 주시면 바로 정리해 드리겠습니다."
+			]
+		},
+		{
+			key: "preContract",
+			label: "계약 전 안내",
+			scripts: [
+				"진행 전 안내드립니다. 정책자금은 심사 결과에 따라 승인·한도·금리가 결정되며 보장되지 않습니다.",
+				"컨설팅 범위는 전략 수립·서류 준비·심사/실사 대응·가점 방향·승인 후 점검입니다.",
+				"수수료와 절차는 사전에 투명하게 안내드리고, 환불·연장 기준도 계약서에 명시합니다."
+			]
+		},
+		{
+			key: "riskNotice",
+			label: "리스크 고지",
+			scripts: [
+				"세금 체납·4대보험 미납이 있으면 접수 자체가 막히니 먼저 정리하셔야 합니다.",
+				"자료 제출이 늦어지면 접수 시기를 놓쳐 다음 예산 배정까지 지연될 수 있습니다.",
+				"재무제표 오류·부채비율 문제는 부결의 흔한 원인이라 사전에 함께 점검하겠습니다."
+			]
+		},
+		{
+			key: "afterCare",
+			label: "사후관리 멘트",
+			scripts: [
+				"이번 승인 후 6~12개월 뒤에는 추가 자금이나 더 좋은 조건으로 재조달이 가능한 시점이 옵니다. 그때 다시 챙겨드리겠습니다.",
+				"직원을 채용하셨다면 고용지원금·세액공제를 함께 점검해 드릴게요.",
+				"성실 상환 이력이 쌓이면 한도가 확장되니, 상환 관리도 함께 도와드리겠습니다."
+			]
+		},
+		{
+			key: "officerResponse",
+			label: "담당자 대응",
+			scripts: [
+				"담당자님, 말씀 주신 사유를 정확히 이해하고 싶습니다. 어떤 부분이 보완되면 재검토가 가능할까요?",
+				"말씀하신 부분은 이렇게 보완하겠습니다. 보완 후 현장 평가(실사) 기회를 한 번만 주실 수 있을까요?",
+				"지금 통보가 최종은 아니라고 이해합니다. 보완 자료를 준비해 다시 정식으로 요청드리겠습니다."
+			]
+		}
+	]
+}, wc = {
+	meta: {
+		title: "업셀링 항목 카탈로그",
+		source: "김팀장 정책자금 전자책 PART 1 + 컨설팅 확장 로직",
+		description: "정책자금 이후 자연스럽게 연결할 수 있는 추가 컨설팅 항목. 각 항목별 추천 조건·상담 멘트·필요 자료·정책자금과의 연결 이유·주의사항을 정리."
+	},
+	upsells: [
+		{
+			key: "employmentSubsidy",
+			name: "고용지원금",
+			recommendCondition: "직원(상시근로자)이 있거나 채용 예정인 경우",
+			consultingScript: "직원을 고용 중이시면 청년내일채움·고용촉진장려금·두루누리 등 받을 수 있는 인건비 지원이 있는지 함께 점검해 드릴게요.",
+			requiredDocuments: [
+				"4대보험 가입자명부",
+				"근로계약서",
+				"급여대장"
+			],
+			linkReason: "정책자금(융자)로는 채용 후 인건비 부담이 남는데, 고용지원금으로 상환 없는 인건비 절감을 병행할 수 있음.",
+			cautions: ["지원 요건·기간 확인", "고용 유지 조건 준수 필요"]
+		},
+		{
+			key: "corporateResearchLab",
+			name: "기업부설연구소",
+			recommendCondition: "R&D·기술 인력 보유(제조·IT·기술 기업)",
+			consultingScript: "연구·개발 인력이 있으시면 부설연구소(또는 연구개발전담부서) 인정으로 R&D 세액공제와 정책자금 가점을 동시에 확보할 수 있어요.",
+			requiredDocuments: [
+				"연구인력 명단·학력/경력",
+				"연구 공간 도면",
+				"연구개발 활동 자료"
+			],
+			linkReason: "기보·중진공 기술평가 가점과 연결되고, 세액공제로 절세 효과까지.",
+			cautions: ["인정 요건(인력·공간) 충족 필요", "사후 관리 의무"]
+		},
+		{
+			key: "venture",
+			name: "벤처기업 확인",
+			recommendCondition: "기술력·특허·연구소·R&D 요건 충족 기업",
+			consultingScript: "기술 요건을 갖추셨다면 벤처기업 확인으로 법인세·취득세 감면과 기보·중진공 우대까지 연결됩니다.",
+			requiredDocuments: [
+				"기술 관련 증빙",
+				"특허·인증서",
+				"재무자료"
+			],
+			linkReason: "정책자금 심사 가점 + 세제 혜택 동시.",
+			cautions: ["유형별(벤처투자·연구개발·혁신성장) 요건 상이"]
+		},
+		{
+			key: "innobiz",
+			name: "이노비즈(기술혁신형)",
+			recommendCondition: "기술혁신 역량 보유 중소기업",
+			consultingScript: "기술혁신 역량이 있으시면 이노비즈 인증으로 정책자금·판로·R&D에서 가점을 받을 수 있습니다.",
+			requiredDocuments: [
+				"기술혁신 활동 자료",
+				"재무제표",
+				"기술 인력 현황"
+			],
+			linkReason: "정책자금·정부지원사업 가점, 신뢰도 상승.",
+			cautions: ["평가 지표 충족 필요", "3년 주기 재평가"]
+		},
+		{
+			key: "mainbiz",
+			name: "메인비즈(경영혁신형)",
+			recommendCondition: "경영혁신 역량 보유(비기술 혁신 포함)",
+			consultingScript: "기술보다 경영·마케팅 혁신 강점이 있으시면 메인비즈 인증으로 정책자금 우대를 받을 수 있어요.",
+			requiredDocuments: ["경영혁신 활동 자료", "재무제표"],
+			linkReason: "기술 요건이 약한 기업의 인증 대안, 정책자금 가점.",
+			cautions: ["평가 지표 충족 필요"]
+		},
+		{
+			key: "taxCredit",
+			name: "세액공제",
+			recommendCondition: "고용 증가·R&D·설비 투자가 있는 경우",
+			consultingScript: "고용 증가·연구개발·설비 투자가 있으시면 통합고용세액공제·연구인력개발비 공제·통합투자세액공제를 놓치지 않게 챙겨드릴게요.",
+			requiredDocuments: [
+				"고용 증감 자료",
+				"R&D 비용 내역",
+				"투자 자산 내역",
+				"재무제표"
+			],
+			linkReason: "정책자금으로 투자·고용한 결과를 세액공제로 회수.",
+			cautions: ["요건·한도 확인", "사후 추징 요건 주의"]
+		},
+		{
+			key: "corporateTaxSaving",
+			name: "법인 절세",
+			recommendCondition: "매출 규모 있는 법인(예: 매출 10억 이상)",
+			consultingScript: "규모 있는 법인은 가지급금 정리·대표 급여/상여 설계·정관·임원보수 규정 정비로 법인세를 줄일 여지가 큽니다.",
+			requiredDocuments: [
+				"재무제표",
+				"정관·임원보수 규정",
+				"가지급금 내역"
+			],
+			linkReason: "정책자금 상담으로 확보한 재무 데이터를 절세 설계로 확장.",
+			cautions: ["세무 전문가 협업 필요", "법적 요건 준수"]
+		},
+		{
+			key: "corporateConversion",
+			name: "법인전환",
+			recommendCondition: "매출이 커진 개인사업자",
+			consultingScript: "매출이 커진 개인사업자는 법인전환으로 세율 구조·대외 신뢰도·정책자금 한도 면에서 유리해질 수 있어요.",
+			requiredDocuments: ["개인사업 재무자료", "자산·부채 현황"],
+			linkReason: "법인 전환 후 정책자금 한도·신용도 상승.",
+			cautions: ["전환 비용·양도세 등 사전 검토", "전환 시점 판단 중요"]
+		},
+		{
+			key: "taxReclaim",
+			name: "경정청구",
+			recommendCondition: "과거 과다 납부 세금이 의심되는 경우(재무제표 오류 이력 포함)",
+			consultingScript: "과거에 놓친 공제·과다 납부가 있으면 경정청구로 환급을 받을 수 있어요. 재무·세무 자료를 함께 점검해 드릴게요.",
+			requiredDocuments: ["과거 재무제표·세무신고 자료"],
+			linkReason: "정책자금 상담 중 발견한 재무·회계 이슈를 환급 기회로 연결.",
+			cautions: ["청구 기한(통상 5년) 확인", "세무 전문가 검토"]
+		},
+		{
+			key: "govProject",
+			name: "정부지원사업/R&D",
+			recommendCondition: "기술·아이디어·창업 초기·수출 등 무상지원 가능성",
+			consultingScript: "기술·아이디어가 있으시면 창업패키지·스마트공장·R&D 과제 등 상환 부담 없는 정부지원사업을 함께 제안드릴게요.",
+			requiredDocuments: [
+				"사업/기술 개발 계획",
+				"기술 자료",
+				"재무자료"
+			],
+			linkReason: "대출(정책자금) 부담을 무상지원으로 일부 대체.",
+			cautions: ["경쟁·정산 까다로움", "수행 역량 필요"]
+		},
+		{
+			key: "exportVoucher",
+			name: "수출바우처·무역금융",
+			recommendCondition: "수출 실적·계획이 있는 경우",
+			consultingScript: "수출 실적·계획이 있으시면 수출바우처와 무역보험·무역금융 연계로 다음 상담 주제를 만들 수 있어요.",
+			requiredDocuments: ["수출 실적 자료", "거래처·계약 자료"],
+			linkReason: "수출 기업의 마케팅·물류 비용을 바우처로 지원.",
+			cautions: ["지원 분야·한도 확인"]
+		},
+		{
+			key: "startupTaxRelief",
+			name: "창업감면·청년창업 지원",
+			recommendCondition: "창업 초기·청년 대표",
+			consultingScript: "창업 초기·청년 대표시면 창업중소기업 세액감면과 청년창업 지원, 소진공·재단 창업 자금을 함께 챙길 수 있어요.",
+			requiredDocuments: ["사업자등록증", "대표 나이·창업일 확인 자료"],
+			linkReason: "창업 자금(정책자금)과 세액감면·지원사업을 묶어 초기 부담 최소화.",
+			cautions: ["업종·지역·연령 요건 확인"]
+		},
+		{
+			key: "businessSuccession",
+			name: "가업승계·자산 컨설팅",
+			recommendCondition: "규모 있는 법인·장업력 기업",
+			consultingScript: "규모 있는 법인은 가업승계 준비·대표 자산 설계까지 장기 파트너십으로 발전시킬 수 있어요.",
+			requiredDocuments: ["재무제표", "지분·자산 현황"],
+			linkReason: "정책자금 관계를 장기 자산·승계 컨설팅으로 확장.",
+			cautions: ["장기 설계·세무 전문가 협업 필요"]
+		}
+	]
+}, Tc = {
+	meta: {
+		title: "업셀링 판단 로직(트리거 규칙)",
+		source: "김팀장 정책자금 전자책 PART 1 + 컨설팅 확장 로직",
+		description: "고객 입력값·상태에 따라 어떤 업셀링을 언제 제안할지 자동 판단하는 트리거 규칙. funding-upsells.json 카탈로그의 key 를 참조."
+	},
+	rules: [
+		{
+			trigger: "직원 있음(상시근로자 ≥ 1)",
+			recommendKeys: ["employmentSubsidy"],
+			note: "채용 인건비 지원 병행"
+		},
+		{
+			trigger: "직원 증가(고용 증가 실적)",
+			recommendKeys: ["taxCredit"],
+			note: "통합고용세액공제"
+		},
+		{
+			trigger: "제조·기술·특허 보유",
+			recommendKeys: [
+				"corporateResearchLab",
+				"venture",
+				"innobiz"
+			],
+			note: "연구소·벤처·이노비즈 인증"
+		},
+		{
+			trigger: "매출 10억 이상 법인",
+			recommendKeys: ["corporateTaxSaving", "businessSuccession"],
+			note: "절세·정관·임원보수·법인 리스크 관리"
+		},
+		{
+			trigger: "창업 초기·청년 대표",
+			recommendKeys: ["startupTaxRelief", "govProject"],
+			note: "창업감면·청년창업·소진공/재단"
+		},
+		{
+			trigger: "수출 실적/계획 있음",
+			recommendKeys: ["exportVoucher"],
+			note: "수출바우처·무역금융"
+		},
+		{
+			trigger: "R&D 가능성(기술 개발)",
+			recommendKeys: ["govProject", "corporateResearchLab"],
+			note: "무상지원금/R&D 우선 검토"
+		},
+		{
+			trigger: "개인사업자 매출 증가",
+			recommendKeys: ["corporateConversion"],
+			note: "법인전환 검토"
+		},
+		{
+			trigger: "재무제표 오류·과다 납부 의심",
+			recommendKeys: ["taxReclaim"],
+			note: "경정청구 환급 검토"
+		},
+		{
+			trigger: "자금 승인 후 6~12개월 경과",
+			recommendKeys: [
+				"employmentSubsidy",
+				"taxCredit",
+				"venture",
+				"innobiz"
+			],
+			note: "추가 자금·인증·세액공제 재접촉 타이밍"
+		}
+	],
+	reContactTiming: {
+		description: "자금 승인 후 재접촉 스케줄",
+		windows: [{
+			afterMonths: 6,
+			action: "성실 상환 확인 + 추가 자금·인증 가능성 점검"
+		}, {
+			afterMonths: 12,
+			action: "재조달(더 좋은 조건) + 세액공제·절세 정산"
+		}]
+	}
+}, Ec = {
+	meta: {
+		title: "계약/고객 보호 고지",
+		source: "김팀장 정책자금 전자책 PART 1 (컨설팅 범위·수수료·고객 보호)",
+		description: "OS가 신뢰를 주기 위해 계약 전 반드시 고지할 항목. 승인 보장 불가, 컨설팅 범위, 수수료 발생 시점, 고객 귀책 리스크를 투명하게 안내."
+	},
+	consultingScope: [
+		"신청 전략 수립(기관·순서·타이밍 설계)",
+		"사업계획서·제출자료 준비",
+		"심사·실사 대응 코칭",
+		"가점·인증 방향 제시(벤처·이노비즈·연구소 등)",
+		"승인 후 추가 자금·재접촉 점검"
+	],
+	preContractNotices: [
+		{
+			key: "noGuarantee",
+			label: "승인 보장 불가",
+			text: "정책자금은 기관 심사 결과에 따라 최종 승인·한도·금리가 결정되며, 어떤 경우에도 승인·한도를 보장하지 않습니다."
+		},
+		{
+			key: "customerFault",
+			label: "고객 귀책 사유 체크",
+			text: "체납·연체 미정리, 자료 미제출, 사실과 다른 정보 제공 등 고객 귀책 사유로 인한 부결·지연은 컨설팅 범위 밖입니다."
+		},
+		{
+			key: "documentRisk",
+			label: "자료 미제출 리스크",
+			text: "요청 서류가 늦어지면 접수 시기를 놓쳐 다음 예산 배정까지 지연될 수 있습니다."
+		},
+		{
+			key: "arrearsRisk",
+			label: "체납·연체 미정리 리스크",
+			text: "세금 체납·금융 연체가 정리되지 않으면 접수 자체가 불가할 수 있어, 정리 전에는 진행이 제한됩니다."
+		},
+		{
+			key: "scopeNotice",
+			label: "컨설팅 범위 안내",
+			text: "컨설팅은 전략·서류·심사 대응 지원이며, 대출 실행·금리 결정 권한은 기관에 있습니다."
+		},
+		{
+			key: "feeTiming",
+			label: "수수료 발생 시점 안내",
+			text: "수수료 및 진행 절차는 사전에 투명하게 안내드리며, 실제 집행(승인·실행) 시점을 기준으로 발생합니다."
+		},
+		{
+			key: "refundExtension",
+			label: "환불/연장 기준 안내",
+			text: "부결·지연 시 환불·연장 기준을 계약서에 명시하여 사전에 안내드립니다."
+		}
+	],
+	coachNote: "고객 보호와 투명한 고지가 신뢰의 핵심. 절대 '무조건 승인'을 약속하지 말 것."
+}, Dc = {
+	meta: {
+		title: "실사/면담 준비 플레이북",
+		source: "김팀장 정책자금 전자책 PART 1 + 부록 승인 케이스 패턴",
+		description: "실사·면담 전에 OS가 체크·준비시켜야 할 항목. '전문가처럼 보이게 만드는' 핵심 기능. 담당자 앞에서 대표가 흔들리지 않도록 준비."
+	},
+	preReviewChecklist: [
+		{
+			key: "workplaceTidiness",
+			label: "사업장 정리 상태",
+			detail: "실제 영업 중임이 한눈에 보이도록 정돈."
+		},
+		{
+			key: "realOperation",
+			label: "실제 영업 여부 증빙",
+			detail: "영업 흔적·운영 자료(POS·예약·주문 내역 등)."
+		},
+		{
+			key: "salesEvidence",
+			label: "매출 증빙",
+			detail: "부가세·카드매출·정산내역 등 매출 근거."
+		},
+		{
+			key: "assetEvidence",
+			label: "설비/재고/거래처 자료",
+			detail: "설비 목록·재고·거래처 계약/발주 자료."
+		},
+		{
+			key: "fundUseEvidence",
+			label: "자금 사용처 증빙",
+			detail: "견적서·계약(예정)·투자 계획 등 자금이 어디로 가는지."
+		},
+		{
+			key: "ceoScript",
+			label: "대표 답변 스크립트",
+			detail: "예상 질문에 대한 일관된 답변 준비(리허설)."
+		},
+		{
+			key: "expectedQuestions",
+			label: "예상 질문",
+			detail: "담당자가 물을 법한 질문 리스트업."
+		},
+		{
+			key: "weaknessDefense",
+			label: "불리한 요소 방어 논리",
+			detail: "저신용·기대출·매출하락 등 약점별 방어 논리."
+		},
+		{
+			key: "materialsForOfficer",
+			label: "담당자에게 보여줄 자료",
+			detail: "핵심 근거를 한 부로 정리해 즉시 제시."
+		}
+	],
+	commonQuestions: [
+		"이 자금을 정확히 어디에 쓰실 건가요?",
+		"매출이 낮은/하락한 이유는 무엇인가요?",
+		"기존 대출이 많은데 상환은 어떻게 하실 건가요?",
+		"설비를 도입하면 매출이 정말 오르나요? 근거가 있나요?",
+		"사업장이 자택인데 실제로 영업하시나요?"
+	],
+	defenseByWeakness: [
+		{
+			weakness: "저신용",
+			defense: "신용 회복 이력·성실 상환 계획·기대출 0원 등 강점으로 상쇄."
+		},
+		{
+			weakness: "기대출 과다",
+			defense: "매출 대비 상환 여력·대환 계획·자금 사용의 생산성 강조."
+		},
+		{
+			weakness: "매출 하락/반토막",
+			defense: "'사업 지속 운영 중'과 회복 계획을 숫자로 설명."
+		},
+		{
+			weakness: "자택 사업장",
+			defense: "실제 영업 증빙·거래처 자료로 실체 입증."
+		},
+		{
+			weakness: "현금 매출 위주",
+			defense: "스마트 자금 요건 충족·실제 매출 근거 제시."
+		}
+	],
+	coachNote: "담당자의 첫 통보가 최종 결과가 아니다. 준비된 방어 논리와 대표의 적극 어필로 '최대 3,000만' 통보가 7,000만으로 뒤집힌 사례가 있다. 실사를 '이끌어내는' 것 자체가 전략."
+};
+//#endregion
+//#region src/tools/policyFunding/engine/caseMatcher.ts
+function Oc(e) {
+	if (!e) return null;
+	let t = e.match(/(\d+(?:\.\d+)?)\s*년/);
+	if (t) return parseFloat(t[1]);
+	let n = e.match(/(\d+)\s*개월/);
+	return n ? parseInt(n[1], 10) / 12 : null;
+}
+function kc(e) {
+	return [
+		.5,
+		2,
+		5,
+		8
+	][e] ?? 2;
+}
+function Ac(e) {
+	if (!e) return null;
+	let t = /월\s*매출/.test(e), n = [...e.matchAll(/(\d+(?:\.\d+)?)\s*억/g)].map((e) => parseFloat(e[1]));
+	if (n.length) return n[n.length - 1];
+	let r = e.match(/(\d[\d,]*)\s*만/);
+	if (r) {
+		let e = parseInt(r[1].replace(/,/g, ""), 10) / 1e4;
+		return t ? e * 12 : e;
+	}
+	return null;
+}
+function jc(e) {
+	return e ? /900|우수/.test(e) ? 3 : /800|700|보통/.test(e) ? 2 : /600|낮|저신용|등급 하락/.test(e) ? 1 : /300|초저신용|바닥/.test(e) ? 0 : null : null;
+}
+function Mc(e) {
+	return e.veryLowCredit ? 0 : e.lowCredit ? 1 : e.highCredit ? 3 : e.input.credit === "보통" ? 2 : null;
+}
+function Nc(e) {
+	if (!e) return null;
+	if (/1인|0명|없/.test(e)) return 0;
+	let t = e.match(/(\d+)\s*명/);
+	return t ? parseInt(t[1], 10) : null;
+}
+function Pc(e) {
+	return [
+		0,
+		2,
+		7,
+		12
+	][e] ?? 2;
+}
+function Fc(e, t, n, r) {
+	return e === null || t === null ? r * .5 : r * Math.max(0, 1 - Math.abs(e - t) / n);
+}
+function Ic(e) {
+	return {
+		운전자금: "운전자금",
+		시설자금: "시설자금",
+		창업자금: "창업초기",
+		저신용자금: "저신용",
+		긴급자금: "긴급자금"
+	}[e] ?? "운전자금";
+}
+function Lc(e, t, n) {
+	let r = 0;
+	e.industryCategory === t.industryCategory && (r += 24);
+	let i = Ic(t.input.purpose);
+	(e.fundingPurpose.includes(t.input.purpose) || e.searchTags.includes(i)) && (r += 14);
+	let a = new Set(e.searchTags), o = t.tags.filter((e) => e !== t.industryCategory && a.has(e)).length;
+	r += Math.min(10, o * 4);
+	let s = e.searchTags.join(" ") + " " + e.situation + " " + e.strategy + " " + e.keyPoint, c = 0;
+	for (let e of t.strengthKeywords) s.includes(e) && (c += 1);
+	return r += Math.min(12, c * 4), e.institutions.some((e) => e.includes(n) || n.includes(e)) && (r += 10), r += Fc(Oc(e.businessAge), kc(t.yearsIdx), 8, 8), r += Fc(Ac(e.revenue), t.revenueEok, 15, 8), r += Fc(jc(e.creditStatus), Mc(t), 3, 6), /법인/.test(e.industry + e.title + s) === t.isCorp && (r += 4), r += Fc(Nc(e.employees), Pc(t.employeesIdx), 10, 4), Math.round(Math.min(100, r));
+}
+function Rc(e, t) {
+	return {
+		title: e.title,
+		industry: e.industry,
+		years: e.businessAge ?? "-",
+		revenue: e.revenue ?? "-",
+		agency: `${e.institutions[0] ?? "정책기관"} 추천`,
+		approved: e.approvedAmount,
+		note: e.keyPoint || e.situation,
+		lesson: e.lesson,
+		matchRate: t
+	};
+}
+function zc(e, t, n) {
+	let r = t.cases.map((t) => ({
+		c: t,
+		rate: Lc(t, e, n)
+	}));
+	return r.sort((e, t) => t.rate - e.rate), r.slice(0, 5).map((e) => Rc(e.c, e.rate));
+}
+var Bc = {
+	meta: {
+		title: "기관별 후순위/제외 규칙",
+		source: "인콜 실무 기준 (연매출 체급 기반 기관 선택) + 김팀장 전자책 기관 전략",
+		description: "기관 추천 시 현실과 맞지 않는 추천을 막기 위한 감점/제외/우선 규칙. agencySelector 가 이 파일을 읽어 보정한다. penalty/boost 는 0~100 점 스케일 기준."
+	},
+	revenueTierRules: [{
+		agencyKey: "kodit",
+		agencyName: "신용보증기금",
+		description: "신보는 기업 체급(연매출) 기준이 핵심. 매출 5억 미만은 우선순위를 크게 낮추고, 1억 미만은 원칙적 제외에 가깝게 처리.",
+		tiers: [
+			{
+				maxEok: 1,
+				penalty: 45,
+				label: "원칙적 제외",
+				reason: "전년도 매출 1억 미만은 기업 체급상 신용보증기금 대상이 아닙니다. 소진공·지역신보·미소금융부터 검토하세요."
+			},
+			{
+				maxEok: 3,
+				penalty: 30,
+				label: "사실상 후순위",
+				reason: "전년도 매출 3억 미만은 특별한 강점 없이는 신보 승인 실익이 낮습니다. 지역신보·소진공이 현실적입니다."
+			},
+			{
+				maxEok: 5,
+				penalty: 18,
+				label: "후순위",
+				reason: "전년도 매출 5억 미만으로 기업 체급상 신보보다 지역신보·소진공이 현실적입니다."
+			}
+		],
+		exception: {
+			minSignals: 4,
+			signals: [
+				"고신용(800점대 이상)",
+				"법인사업자",
+				"직원 5명 이상",
+				"매출 성장세",
+				"주요 거래처 보유",
+				"인증·특허·연구소 보유"
+			],
+			effect: "감점 절반 완화 — 3순위 정도 노출 가능",
+			label: "예외 검토",
+			note: "강점이 많아 예외적으로 검토 가능하나, 신보는 여전히 신중 접근이 필요합니다."
+		}
+	}],
+	agencyAdjustRules: [
+		{
+			agencyKey: "kibo",
+			agencyName: "기술보증기금",
+			boosts: [{
+				condition: "제조/IT업종 또는 기술·특허·연구소·기계설비 보유",
+				score: 10,
+				reason: "기술평가 기반 기관과 궁합이 좋습니다."
+			}, {
+				condition: "시설자금(기계구입·설비교체) 목적",
+				score: 6,
+				reason: "설비·시설 투자 논리가 기술평가와 연결됩니다."
+			}],
+			cautions: [{
+				condition: "매출 1억 미만",
+				penalty: 10,
+				reason: "매출이 너무 낮으면 기술평가가 좋아도 한도가 제한됩니다."
+			}, {
+				condition: "기술성 증빙(특허·연구소·인증) 없음",
+				penalty: 12,
+				reason: "기술성 증빙이 부족합니다. 특허·연구소·인증 없이 기보 접근은 리스크가 큽니다."
+			}]
+		},
+		{
+			agencyKey: "kosme",
+			agencyName: "중소벤처기업진흥공단",
+			boosts: [{
+				condition: "제조/시설투자/성장세/고용/수출/R&D/법인",
+				score: 6,
+				reason: "성장성·시설투자 중심 직접대출과 맞습니다."
+			}],
+			cautions: [{
+				condition: "소액(3천 이하) 운전자금만 필요",
+				penalty: 12,
+				reason: "단순 소액 운전자금은 중진공보다 소진공·지역신보가 빠르고 현실적입니다."
+			}]
+		},
+		{
+			agencyKey: "semas",
+			agencyName: "소상공인시장진흥공단",
+			boosts: [{
+				condition: "연매출 5억 미만 소상공인",
+				score: 10,
+				reason: "소상공인 체급에 가장 현실적인 1순위 창구입니다."
+			}, {
+				condition: "창업 초기/음식점·카페/서비스/도소매/직원 0~4명",
+				score: 6,
+				reason: "소상공인 특화·특례 자금 접근성이 좋습니다."
+			}],
+			cautions: []
+		},
+		{
+			agencyKey: "regional",
+			agencyName: "지역신용보증재단",
+			boosts: [{
+				condition: "연매출 5억 미만 소상공인",
+				score: 8,
+				reason: "소액 보증·특례보증으로 소진공과 병행하기 좋습니다."
+			}, {
+				condition: "저신용/2금융권·카드론 사용",
+				score: 8,
+				reason: "저신용 대상 특례 상품이 있어 현실적인 경로입니다."
+			}],
+			cautions: []
+		},
+		{
+			agencyKey: "misaeng",
+			agencyName: "미소금융",
+			boosts: [{
+				condition: "저신용(600점대 이하)/신용회복·회생 이력",
+				score: 14,
+				reason: "초저신용 계층의 진입 창구로 가장 우선 검토합니다."
+			}, {
+				condition: "카드론·현금서비스·2금융권 많음",
+				score: 10,
+				reason: "고금리부터 정리하고 다음 기관으로 가는 징검다리 전략이 필요합니다."
+			}],
+			cautions: [{
+				condition: "정상 신용·매출 5억 이상",
+				penalty: 15,
+				reason: "정상 신용·규모 기업은 더 큰 기관이 유리합니다."
+			}]
+		}
+	],
+	hardBlockers: [{
+		condition: "국세/지방세 체납 있음",
+		effect: "모든 기관 접수 불가 — 완납 정리 후 진행",
+		severity: "blocker"
+	}, {
+		condition: "4대보험 체납 있음",
+		effect: "대부분 기관 접수 제한 — 완납 정리 우선",
+		severity: "blocker"
+	}],
+	industryExclusions: {
+		note: "D-136 보수적 목록. 기관·연도별(2026) 제외 업종 공고로 ★확인 필요. 업종 글자에 아래 낱말이 있으면 hard 는 '낮음'으로 막고, partial 은 '보통'까지만 두고 확인을 붙인다. 낱말은 띄어쓰기를 뺀 글자로 찾는다.",
+		hard: [
+			{
+				label: "유흥주점",
+				keywords: [
+					"유흥주점",
+					"유흥업소",
+					"단란주점",
+					"룸살롱",
+					"룸싸롱",
+					"나이트클럽",
+					"카바레",
+					"호스트바"
+				]
+			},
+			{
+				label: "사행성 업종",
+				keywords: [
+					"사행",
+					"도박",
+					"카지노",
+					"경마",
+					"경륜",
+					"성인오락",
+					"성인게임",
+					"슬롯머신"
+				]
+			},
+			{
+				label: "대부업·금융업",
+				keywords: [
+					"대부업",
+					"대부중개",
+					"사채",
+					"전당포",
+					"금융업",
+					"보험업",
+					"보험대리",
+					"캐피탈",
+					"저축은행",
+					"투자자문",
+					"증권업"
+				]
+			},
+			{
+				label: "부동산 임대·매매업",
+				keywords: [
+					"부동산임대",
+					"부동산매매",
+					"부동산공급",
+					"주택임대",
+					"상가임대",
+					"건물임대",
+					"빌딩임대",
+					"오피스텔임대"
+				]
+			}
+		],
+		partial: [{
+			label: "부동산업",
+			keywords: ["부동산", "임대업"],
+			note: "부동산업은 중개·관리 등 일부만 신청 가능 — 업종 코드 ★확인"
+		}, {
+			label: "복권·게임 관련",
+			keywords: [
+				"복권",
+				"홀덤",
+				"게임장"
+			],
+			note: "사행성으로 보는 기관이 있음 — 업종 코드 ★확인"
+		}]
+	}
+}, Vc = Bc;
+function Hc(e, t) {
+	return /국세|지방세/.test(e.condition) ? t.taxArrears === "있음" : /4대보험/.test(e.condition) ? t.insuranceArrears === "있음" : null;
+}
+function Uc(e) {
+	return Vc.hardBlockers.filter((t) => Hc(t, e) === !0);
+}
+function Wc(e) {
+	let t = String(e ?? "").replace(/\s+/g, "").toLowerCase();
+	if (!t) return {
+		kind: null,
+		label: null,
+		note: null
+	};
+	for (let e of Vc.industryExclusions.hard) if (e.keywords.some((e) => t.includes(e.toLowerCase()))) return {
+		kind: "hard",
+		label: e.label,
+		note: `정책자금 제외 업종 가능성(${e.label}) — ★확인`
+	};
+	for (let e of Vc.industryExclusions.partial) if (e.keywords.some((e) => t.includes(e.toLowerCase()))) return {
+		kind: "partial",
+		label: e.label,
+		note: e.note ?? `${e.label} — 업종 코드 ★확인`
+	};
+	return {
+		kind: null,
+		label: null,
+		note: null
+	};
+}
+var Gc = /건설업|종합건설|전문건설|시공|토목|전기공사|설비공사|공사업|운수|운송|화물|택배|물류|광업|채굴|채석/;
+function Kc(e) {
+	let t = String(e.input.industry ?? "").replace(/\s+/g, "");
+	return e.industryCategory === "제조" || e.hasManufacturing || Gc.test(t) ? 10 : e.industryCategory === "건설/기타" ? null : 5;
+}
+function qc(e) {
+	let t = e.input.employees;
+	if (t === "0명" || t === "1~4명") return "yes";
+	let n = Kc(e);
+	return t === "10명 이상" ? "no" : t === "5~9명" ? n === 10 ? "yes" : n === 5 ? "no" : "unsure" : "unsure";
+}
+function Jc(e) {
+	let t = Kc(e), n = qc(e);
+	return n === "no" ? `직원 ${e.input.employees} — 소상공인 기준(${t ?? 5}인 미만) 초과로 소진공 대상 아님 (상시근로자 기준 ★확인)` : n === "unsure" ? "★ 소상공인 해당 여부 확인 필요 — 업종별 상시근로자 기준(5인·제조/건설/운수 10인 미만)" : "";
+}
+function Yc(e) {
+	let t = e.input.creditBand ?? "미확인";
+	return {
+		...e,
+		lowCredit: !1,
+		veryLowCredit: !1,
+		highCredit: e.input.credit === "우수" || t === "900점 이상" || t === "800점대",
+		heavySecondFinance: !1,
+		someSecondFinance: !1,
+		taxBlocked: !1,
+		debtHeavy: !1
+	};
+}
+var Xc = 96, Zc = 5;
+function Qc(e, t) {
+	let n = e.input, r = [], i = [], a = (e, t, n, i = Xc) => r.push({
+		reason: e,
+		fix: t,
+		points: n,
+		cap: i
+	}), o = Wc(n.industry);
+	o.kind === "hard" ? (a(o.note ?? "정책자금 제외 업종 가능성 — ★확인", "업종(업종 코드)이 정책자금 대상인지 확인", 40, 30), i.push(`★ ${o.label} — 기관별 제외 업종 공고로 확인`)) : o.kind === "partial" && (a(`${o.note}`, "업종 코드 확인", 0, 69), i.push(`★ ${o.note}`));
+	let s = Uc(n);
+	for (let e of s) a(`${e.condition} — 체납 해소 전에는 대부분 기관 접수 불가`, "체납 해소(완납 후 완납증명 받기)", 40, 30);
+	let c = (n.taxArrears ?? "미확인") === "미확인" || (n.insuranceArrears ?? "미확인") === "미확인";
+	s.length === 0 && c && (a("체납 여부 미확인 — 확인 전에는 '높음'으로 보지 않음", "국세·지방세·4대보험 체납 여부 확인", 0, 69), i.push("★ 국세·지방세·4대보험 체납 여부 확인")), n.debtRelief === "파산" ? (a("파산 진행·이력 — 면책 여부 ★확인 전에는 접수 어려움", "파산 면책 여부 확인", 30, 35), i.push("★ 파산 면책 결정 여부")) : n.debtRelief === "회생" ? (a("회생 진행·이력 — 인가·변제 상태 ★확인 전에는 접수 어려움", "회생 인가·변제 상태 확인", 25, 45), i.push("★ 회생 인가·변제 상태")) : n.debtRelief === "신용회복" && a("신용회복 진행 중 — 저신용 대응 상품 위주로만 가능", "신용회복 변제 상태 확인", 15, 60);
+	let l = n.creditBand ?? "미확인";
+	l === "600점 미만" ? a("대표 신용 600점 미만 — 일반 기관은 거절 가능성이 큼", "대표 신용 관리(연체·고금리 정리)", 25, 45) : l === "600점대" && a("대표 신용 600점대 — 한도 축소·거절 가능성", "대표 신용 관리(연체·고금리 정리)", 10), n.credit === "낮음" ? a("대표 신용 낮음 — 한도 축소·거절 가능성", "대표 신용 관리(연체·고금리 정리)", 12, 60) : n.credit === "알 수 없음" && l === "미확인" && (a("대표 신용 미확인", "대표 신용 조회", 5), i.push("★ 대표 신용점수 조회")), n.recentDelinquency === "있음" && a("최근 연체 있음 — 연체 해소 전에는 심사 통과가 어려움", "연체 해소", 15, 55), n.secondFinance === "많음" ? a("2금융·카드론 많음 — 상환 위기 신호로 감점", "카드론·2금융 줄이기", 10, 65) : n.secondFinance === "일부 있음" && a("2금융 일부 사용", "2금융 사용 줄이기", 4), n.existingDebtLevel === "매출 초과" ? a("기존 대출이 매출보다 많음 — 추가 한도가 거의 없음", "기존 대출·보증 한도 확인(대환 검토)", 15, 55) : n.existingDebtLevel === "매출 대비 높음" && a("기존 대출이 매출 대비 높음", "기존 대출 정리 계획", 8), n.netProfit === "적자" && a("최근 적자 — 상환 능력 설명 필요", "적자 이유·흑자 전환 계획 정리", 8), n.debtRatioStatus === "높음" && a("부채비율 높음 — 재무 평가 감점", "재무제표(부채비율) 점검", 8), n.interestCoverage === "낮음" && a("이자보상배수 낮음 — 이자 낼 힘이 약해 보임", "이자 부담·손익 개선 설명 준비", 8);
+	let u = r.reduce((e, t) => e + t.points, 0), d = r.reduce((e, t) => Math.min(e, t.cap), Xc), f = Math.max(Zc, Math.min(d, Xc, Math.round(t - u))), p = r.map((e, t) => ({
+		h: e,
+		idx: t
+	})).sort((e, t) => e.h.cap - t.h.cap || t.h.points - e.h.points || e.idx - t.idx).map((e) => e.h), m = o.kind === "hard" ? "제외 업종" : s.length > 0 ? "체납" : null;
+	return {
+		score: f,
+		level: uc(f),
+		fitScore: Math.round(t),
+		blocked: m,
+		reasons: p.map((e) => e.reason),
+		checks: Array.from(new Set(i)),
+		firstFix: p[0]?.fix ?? null
+	};
+}
+//#endregion
+//#region src/tools/policyFunding/engine/agencySelector.ts
+var $c = (e, t = 0, n = 100) => Math.max(t, Math.min(n, Math.round(e))), el = Bc;
+function tl(e) {
+	return e.toLowerCase().replace(/[·・/\s()]/g, "");
+}
+function nl(e, t) {
+	let n = tl(t.industryCategory), r = tl(t.input.industry);
+	return e.favorableIndustries.some((e) => {
+		let t = tl(e);
+		return t.includes(n) || n.includes(t) || r.length > 0 && (t.includes(r) || r.includes(t));
+	});
+}
+function rl(e, t) {
+	let n = tl(t.input.purpose);
+	return e.mainPurposes.some((e) => tl(e).includes(n));
+}
+function il(e, t) {
+	let n = e.suitableFor.join(" "), r = 0;
+	for (let e of t.strengthKeywords) n.includes(e) && (r += 1);
+	return Math.min(3, r);
+}
+function al(e, t) {
+	let n = [];
+	for (let r of e.unfavorableConditions) {
+		let i = r;
+		((i.includes("체납") || i.includes("미납")) && t.taxBlocked || i.includes("저신용") && t.lowCredit || (i.includes("상시근로자") || i.includes("규모가 커")) && qc(t) === "no" || i.includes("기술 강점") && !t.hasTech || (i.includes("단순 도소매") || i.includes("단순 소매") || i.includes("음식")) && (t.industryCategory === "음식/외식" || t.industryCategory === "도소매") && (e.key === "kibo" || e.key === "kosme")) && n.push(r);
+	}
+	return n;
+}
+function ol(e) {
+	let t = [];
+	return e.highCredit && t.push("고신용"), e.isCorp && t.push("법인사업자"), e.employeesIdx >= 2 && t.push("직원 5명 이상"), e.growth && t.push("매출 성장세"), e.hasMajorClients && t.push("주요 거래처 보유"), (e.hasTech || e.hasCerts) && t.push("인증·특허·연구소 보유"), t;
+}
+function sl(e, t, n) {
+	let r = t.condition;
+	switch (e) {
+		case "kibo": return r.includes("기술·특허·연구소") ? n.industryCategory === "제조" || n.industryCategory === "IT/지식서비스" || n.hasTech : r.includes("시설자금") ? n.facilityIntent : r.includes("매출 1억 미만") ? n.revenueEok < 1 : r.includes("기술성 증빙") ? !n.hasPatent && !n.hasLab && !n.hasCerts && !n.hasVenture : !1;
+		case "kosme": return r.includes("제조/시설투자") ? n.hasManufacturing || n.facilityIntent || n.growth || n.hasEmploymentGrowth || n.hasExport || n.hasTech || n.isCorp && n.revenueEok >= 5 : r.includes("소액") ? n.smallFundOnly : !1;
+		case "semas": return r.includes("연매출 5억 미만") ? n.revenueEok < 5 : r.includes("창업 초기") ? n.input.years === "1년 미만" || n.industryCategory === "음식/외식" || n.industryCategory === "서비스" || n.industryCategory === "도소매" || n.employeesIdx <= 1 : !1;
+		case "regional": return r.includes("연매출 5억 미만") ? n.revenueEok < 5 : r.includes("저신용") ? n.lowCredit || n.heavySecondFinance || n.someSecondFinance : !1;
+		case "misaeng": return r.includes("저신용") ? n.lowCredit : r.includes("카드론") ? n.heavySecondFinance : r.includes("정상 신용") ? !n.lowCredit && n.revenueEok >= 5 : !1;
+		default: return !1;
+	}
+}
+function cl(e, t) {
+	let n = 50, r = [], i = [], a = !1, o, s;
+	nl(e, t) && (n += 18, r.push(`${t.industryCategory} 업종에 적합한 기관이에요.`)), rl(e, t) && (n += 14, r.push(`${t.input.purpose} 목적과 맞는 자금이 있습니다.`));
+	let c = il(e, t);
+	c > 0 && (n += c * 6, r.push(`보유 강점(${t.strengthKeywords.join("·")})이 이 기관 평가에 유리해요.`)), t.highCredit ? n += 6 : t.lowCredit ? n -= 6 : n += 3, t.lowCredit && /저신용|초저신용|소상공인|영세/.test(e.tier) && (n += 8, r.push("저신용·소상공인 계층 접근성이 좋은 기관이에요."));
+	let l = al(e, t);
+	n -= l.length * 9;
+	let u = l.length;
+	for (let e of l.slice(0, 1)) i.push(e);
+	e.key === "semas" && qc(t) === "unsure" && (n -= 12, u += 1, i.unshift(Jc(t)));
+	let d = el.revenueTierRules.find((t) => t.agencyKey === e.key);
+	if (d) {
+		let e = d.tiers.find((e) => t.revenueEok < e.maxEok);
+		if (e) {
+			let r = ol(t), c = r.length >= d.exception.minSignals, l = c ? Math.round(e.penalty / 2) : e.penalty;
+			n -= l, u += 1, c ? (a = !0, o = `${d.exception.label} — 강점(${r.slice(0, 3).join("·")})이 많아 예외적으로 검토 가능하나 신중 접근이 필요합니다.`, i.unshift(e.reason)) : (s = e.reason, i.unshift(e.reason));
+		}
+	}
+	let f = el.agencyAdjustRules.find((t) => t.agencyKey === e.key);
+	if (f) {
+		for (let i of f.boosts) sl(e.key, i, t) && (n += i.score ?? 0, r.length < 3 && r.push(i.reason));
+		for (let r of f.cautions) sl(e.key, r, t) && (n -= r.penalty ?? 0, u += 1, i.push(r.reason), s ||= r.reason);
+	}
+	for (let t of e.cautions.slice(0, 2)) i.includes(t) || i.push(t);
+	return r.length === 0 && r.push(e.consultingScript), {
+		rule: e,
+		score: $c(n),
+		raw: Math.round(n),
+		penaltyCount: u,
+		reasons: r.slice(0, 3),
+		cautions: i.slice(0, 2),
+		exceptionalReview: a,
+		exceptionalNote: o,
+		deprioritizedReason: s
+	};
+}
+var ll = [
+	"semas",
+	"regional",
+	"kodit",
+	"kibo",
+	"kosme",
+	"misaeng"
+];
+function ul(e, t) {
+	let n = t.agencies.filter((e) => ll.includes(e.key)).map((t) => cl(t, e)), r = qc(e), i = n.filter((e) => e.rule.key === "semas" && r === "no"), a = n.filter((e) => !i.includes(e)).sort((e, t) => t.score - e.score || e.penaltyCount - t.penaltyCount || t.raw - e.raw || ll.indexOf(e.rule.key) - ll.indexOf(t.rule.key));
+	if (r === "unsure" && a[0]?.rule.key === "semas" && a.length > 1) {
+		let [e, t] = a;
+		a[0] = t, a[1] = e;
+	}
+	let o = a.slice(0, 3), s = [...a.slice(3), ...i];
+	return {
+		recommendations: o.map((e, t) => ({
+			rank: t + 1,
+			name: e.rule.name,
+			score: e.score,
+			reasons: e.reasons,
+			cautions: e.cautions,
+			...e.exceptionalReview ? {
+				exceptionalReview: !0,
+				exceptionalNote: e.exceptionalNote
+			} : {}
+		})),
+		deprioritized: s.map((t) => ({
+			name: t.rule.name,
+			reason: i.includes(t) ? Jc(e) : t.deprioritizedReason ?? dl(t.rule, e)
+		})).filter((e) => !!e.reason)
+	};
+}
+function dl(e, t) {
+	switch (e.key) {
+		case "kodit": return t.revenueEok < 5 ? "전년도 매출 5억 미만으로 기업 체급상 신보보다 지역신보·소진공이 현실적입니다." : "현재 조건에서는 상위 기관 대비 우선순위가 낮습니다.";
+		case "kibo": return t.hasTech ? "현재 조건에서는 상위 기관 대비 우선순위가 낮습니다." : "기술성 증빙(특허·연구소·인증)이 부족해 기술평가 통과 가능성이 낮습니다.";
+		case "kosme": return t.smallFundOnly ? "소액 운전자금만 필요해 중진공 직접대출보다 소진공·지역신보가 빠릅니다." : !t.facilityIntent && !t.growth && !t.hasManufacturing ? "시설투자·성장성 자료가 부족해 중진공 우선순위가 낮습니다." : "현재 조건에서는 상위 기관 대비 우선순위가 낮습니다.";
+		case "misaeng": return t.lowCredit ? "현재 조건에서는 상위 기관 대비 우선순위가 낮습니다." : "정상 신용이라 미소금융보다 더 큰 기관이 유리합니다.";
+		case "semas": return t.revenueEok >= 10 ? "매출 체급이 커서 소상공인 기관 한도로는 부족할 수 있습니다." : "현재 조건에서는 상위 기관 대비 우선순위가 낮습니다.";
+		case "regional": return t.revenueEok >= 10 ? "규모가 커져 지역재단 소액 보증보다 신보·중진공이 적합합니다." : "현재 조건에서는 상위 기관 대비 우선순위가 낮습니다.";
+		default: return null;
+	}
+}
+//#endregion
+//#region src/tools/policyFunding/engine/riskAnalyzer.ts
+function fl(e, t) {
+	let n = 25, r = 0, i = [], a = [], o = e.input, s = (e, t) => {
+		n += t, i.push({
+			text: e,
+			weight: t
+		});
+	}, c = Wc(o.industry);
+	c.kind === "hard" ? (s(`${c.note} — 해당하면 기관 접수 불가`, 45), r = Math.max(r, 70)) : c.kind === "partial" && s(`${c.note}`, 10);
+	let l = Uc(o);
+	l.length > 0 && (s(`${l.map((e) => e.condition.replace(/\s*있음$/, "")).join("·")} — 체납 해소 전에는 대부분 기관 접수 불가`, 45), r = Math.max(r, 70)), o.debtRelief === "파산" || o.debtRelief === "회생" ? (s(`${o.debtRelief} 진행·이력 — 면책·인가 여부 ★확인 전에는 접수가 어렵습니다.`, 32), r = Math.max(r, 55)) : o.debtRelief === "신용회복" && s("신용회복 진행 중 — 저신용 대응 상품 위주로만 접근 가능합니다.", 18);
+	let u = o.creditBand ?? "미확인";
+	u === "600점 미만" ? (s("대표 신용 600점 미만 — 일반 기관은 거절 가능성이 큽니다.", 30), r = Math.max(r, 55)) : u === "600점대" || o.credit === "낮음" ? s("대표 신용이 낮아 한도 축소·거절 가능성이 있습니다.", 22) : o.credit === "알 수 없음" && u === "미확인" ? s("대표 신용 미확인 — 조회 전까지 접근 상품이 갈립니다.", 10) : e.highCredit && (n -= 8), o.recentDelinquency === "있음" && s("최근 연체 있음 — 연체 해소 전에는 심사 통과가 어렵습니다.", 15), o.secondFinance === "많음" ? s("2금융·카드론이 많아 상환 위기 신호로 감점됩니다.", 12) : o.secondFinance === "일부 있음" && s("2금융 사용 이력이 있어 설명이 필요합니다.", 5), o.existingDebtLevel === "매출 초과" ? s("기존 대출이 매출보다 많아 추가 한도가 거의 없습니다.", 15) : o.existingDebtLevel === "매출 대비 높음" && s("기존 대출이 매출 대비 높아 한도가 줄 수 있습니다.", 8), o.netProfit === "적자" && s("최근 적자 — 상환 능력을 숫자로 설명해야 합니다.", 8), o.debtRatioStatus === "높음" && s("부채비율이 높아 재무 평가에서 감점됩니다.", 8), o.interestCoverage === "낮음" && s("이자보상배수가 낮아 이자 낼 힘이 약해 보입니다.", 8), o.years === "1년 미만" ? s("업력 1년 미만으로 매출 실적이 부족할 수 있습니다.", 14) : o.years === "7년 이상" && (n -= 4), (o.purpose === "저신용자금" || o.purpose === "긴급자금") && s(`${o.purpose} 성격상 시기·상품 제약이 있을 수 있습니다.`, 6), (e.industryCategory === "음식/외식" || e.industryCategory === "도소매") && s(`${e.industryCategory} 업종은 담보·기술 근거가 약해 한도가 제한적일 수 있습니다.`, 6), !e.hasTech && !e.hasManufacturing && !e.hasExport ? s("뚜렷한 가점 요소가 적어 재무·성실납세로 승부해야 합니다.", 6) : n -= 4, o.employees === "10명 이상" && e.industryCategory !== "제조" && (n += 4);
+	let d = (o.taxArrears ?? "미확인") === "미확인" || (o.insuranceArrears ?? "미확인") === "미확인", f = t.preRestrictions.find((e) => e.severity === "blocker");
+	l.length === 0 && d && f && a.push(`${f.label} 여부를 먼저 확인하세요(미정리 시 접수 자체가 막힙니다).`), a.push("정책자금은 예산·접수 시기의 영향을 받습니다."), n = Math.max(r, Math.max(0, Math.min(100, Math.round(n))));
+	let p = n < 20 ? "매우 낮음" : n < 35 ? "낮음" : n < 52 ? "보통" : n < 70 ? "높음" : "매우 높음", m = i.map((e, t) => ({
+		...e,
+		idx: t
+	})).sort((e, t) => t.weight - e.weight || e.idx - t.idx).map((e) => e.text), h = `현재 정보 기준 리스크는 '${p}'입니다. ` + (m[0] ?? "현재 입력으로는 큰 위험 요소가 보이지 않습니다.") + " 접수 전 납세·4대보험·기대출·재무제표를 함께 점검하면 리스크를 낮출 수 있습니다.";
+	return {
+		level: p,
+		score: n,
+		factors: m.slice(0, 5),
+		explanation: h,
+		reminders: a
+	};
+}
+//#endregion
+//#region src/tools/policyFunding/engine/reasoning.ts
+var pl = {
+	제조업: "제조 기반이고",
+	기술력: "기술력을 갖췄으며",
+	특허: "특허를 보유하고 있고",
+	연구소: "부설연구소를 운영하고 있으며",
+	벤처: "벤처 요건을 갖췄고",
+	청년대표: "청년 대표이며",
+	고용증가: "고용을 늘리고 있고",
+	수출: "수출 실적이 있으며"
+};
+function ml(e, t, n, r, i, a) {
+	let o = e.input, s = t[0]?.name ?? "신용보증기금", c = o.industry || e.industryCategory, l = o.strengths.filter((e) => e !== "없음").map((e) => pl[e]).filter(Boolean), u = `${c}이며 ${l.length > 0 ? l.join(" ") + " " : ""}${o.purpose === "시설자금" ? "시설투자" : o.purpose} 목적이기 때문에 ${N(s, "이/가")} 가장 적합합니다.`, d = n.filter((e) => (e.matchRate ?? 0) >= 55).length, f = d > 0 ? ` 비슷한 조건의 승인 사례도 ${d}건 확인됩니다.` : "", p = (t[0]?.cautions[0] ?? r.factors[0] ?? "재무제표와 기대출 상태 확인이 필요합니다.").replace(/[.!?]$/, ""), m = i.checkpoints.find((e) => [
+		"taxArrears",
+		"financialStatement",
+		"existingDebt"
+	].includes(e.key)), h = ` 다만 ${p}. ` + (e.lowCredit ? "신용이 낮은 편이라 저신용 대응 상품부터 단계적으로 접근하는 것이 안전합니다." : `${m ? "세금 체납·재무제표·기대출" : "재무제표와 부채비율"} 확인을 먼저 권합니다.`);
+	return (a && a.level === "낮음" && a.reasons[0] ? `지금은 진행이 어렵습니다 — ${a.reasons[0]}. 이 문제를 먼저 정리한 뒤를 기준으로 보면, ` : "") + u + f + h;
+}
+//#endregion
+//#region src/tools/policyFunding/engine/scriptGenerator.ts
+function hl(e, t) {
+	return e.scriptGroups.find((e) => e.key === t)?.scripts ?? [];
+}
+function gl(e, t, n) {
+	let r = t.replace("기금", "").replace("공단", ""), i = e.filter((e) => e.includes(t) || e.includes(r)), a = e.filter((e) => !i.includes(e));
+	return [...i, ...a].slice(0, n);
+}
+function _l(e, t) {
+	let n = [], r = e.input;
+	return e.revenueEok < 5 && t !== "신용보증기금" && n.push("매출 5억 미만이라 신보 진행보다는 지역신보·소진공이 현실적인지 먼저 확인하세요."), e.shortCareer && n.push("대표가 이 업을 왜 할 수 있는지 — 경력·스토리를 먼저 확인하세요."), e.facilityIntent && n.push("시설자금이면 견적서·기계(설비) 사진·자기자금 준비 여부를 확인하세요."), e.lowCredit && n.push("최근 연체, 카드론, 2금융권 사용 여부를 반드시 확인하세요."), r.employees !== "0명" && n.push("4대보험 가입자명부를 받고, 고용지원금 가능성도 함께 확인하세요."), (r.taxArrears === "미확인" || r.taxArrears === void 0) && n.push("국세·지방세 체납 여부를 확인하세요 (체납 시 접수 자체가 막힙니다)."), n;
+}
+function vl(e, t, n) {
+	let r = _l(e, t), i = hl(n, "firstConsultQuestions"), a = [...r, ...i.filter((e) => !r.includes(e))].slice(0, 5), o = gl(hl(n, "agencyRecommendation"), t, 3), s = hl(n, "documentRequest");
+	return {
+		questions: a,
+		keyPoints: o,
+		closingLines: [gl(hl(n, "agencyRecommendation"), t, 1)[0] ?? `${t} 기준으로 준비하면 승인 가능성이 높습니다.`, s[s.length - 1] ?? "오늘 서류부터 준비를 시작하시죠."],
+		objectionLines: [hl(n, "costObjection")[0] ?? "부담되시는 점 이해합니다. 우선 가능성만 진단해드릴게요.", hl(n, "competitorComparison")[0] ?? "비교는 당연합니다. 기관 설계와 서류 완성도로 결과를 만들겠습니다."]
+	};
+}
+function yl(e, t, n, r) {
+	let i = e.companyName, a = e.input.purpose, o = r?.level === "낮음", s = r?.firstFix ?? "먼저 정리할 부분", c = `${i} 대표님 안녕하세요 😊\n` + (o ? `오늘 말씀 나눈 대로 기관 접수 전에 먼저 정리할 부분이 있어 함께 확인하겠습니다(${s}).\n아래 서류를 보내 주시면 무엇부터 정리할지 확인해 안내드릴게요.\n\n` : `오늘 말씀 나눈 대로 ${t} 기준으로 검토를 진행하겠습니다.\n아래 서류만 준비해 주시면 한도부터 꼼꼼히 확인해 정리해드릴게요.\n\n`) + n.requiredDocuments.map((e, t) => `${t + 1}. ${e}`).join("\n") + "\n\n" + (hl(n, "documentRequest").slice(-1)[0] ?? "사진/파일 편하신 형태로 보내주시면 됩니다. 감사합니다!"), l = hl(n, "reContact");
+	return {
+		documentMessage: c,
+		followUpMessage: `${i} 대표님, 안녕하세요 😊\n${l[0] ?? "지난 상담 이후 검토를 이어가고 있어 짧게 연락드립니다."}\n` + (o ? `말씀 주신 ${a} 관련해, 기관 접수 전에 먼저 정리할 부분(${s})이 있어 함께 보면 좋겠습니다.\n` : `말씀 주신 ${a} 관련해 ${t} 기준으로 준비하면 충분히 가능성이 있어 보입니다.\n`) + `${l[1] ?? "편하신 시간에 10분만 통화 가능하실까요?"}`
+	};
+}
+function bl(e, t) {
+	let n = {
+		"음식/외식": "음식점·외식",
+		제조: "제조업",
+		도소매: "온라인 쇼핑몰·유통",
+		서비스: "서비스업"
+	}[e.industryCategory];
+	if (!n) return null;
+	let r = t.planQuestions.find((e) => e.industry === n);
+	return r ? r.focus.join("·") : null;
+}
+function xl(e, t, n, r) {
+	let i = [], a = n.preRestrictions.find((e) => e.severity === "blocker");
+	a && i.push(`${a.label} — ${a.detail}`);
+	for (let e of n.fiveChecklist) {
+		if (i.length >= 4) break;
+		i.push(`${e.label} 확인 — ${e.why}`);
+	}
+	let o = t.factors.slice(0, 4), s = r && r.level === "낮음" && r.firstFix ? [`기관 접수보다 먼저: ${r.firstFix} — 그 전에는 서류를 모아도 쓰기 어렵습니다.`] : ["1순위 기관부터 서류를 완비해 한도를 최대한 끌어올리세요."], c = bl(e, n);
+	c && s.push(`사업계획서에서 ${c} 중심으로 숫자를 제시하세요.`), e.hasTech && s.push("기술력·특허·연구소를 기술평가 자료로 정리하면 등급과 한도가 함께 올라갑니다."), e.lowCredit && s.push("저신용이면 소진공·지역재단 소액부터 접근해 실적을 쌓은 뒤 확대하세요.");
+	let l = [];
+	for (let e of n.contractNotices) [
+		"noGuarantee",
+		"customerFault",
+		"feeTiming",
+		"arrearsRisk"
+	].includes(e.key) && l.push(e.text);
+	return {
+		firstChecks: i.slice(0, 4),
+		risks: o,
+		strategies: s.slice(0, 4),
+		neverPromise: l.slice(0, 4)
+	};
+}
+//#endregion
+//#region src/tools/policyFunding/engine/upsellEngine.ts
+function Sl(e, t) {
+	let n = e.trigger;
+	return n.includes("직원 증가") || n.includes("고용 증가") ? t.hasEmploymentGrowth : n.includes("직원 있음") ? t.input.employees !== "0명" : n.includes("제조") || n.includes("기술") || n.includes("특허") ? t.hasManufacturing || t.hasTech : n.includes("매출 10억 이상 법인") ? t.isCorp && t.revenueEok >= 10 : n.includes("창업 초기") || n.includes("청년") ? t.isYouth || t.input.years === "1년 미만" || t.input.purpose === "창업자금" : n.includes("수출") ? t.hasExport : n.includes("R&D") ? t.hasTech || t.industryCategory === "IT/지식서비스" : n.includes("개인사업자 매출 증가") ? !t.isCorp && t.revenueEok >= 5 : !1;
+}
+function Cl(e, t) {
+	let n = new Map(t.upsells.map((e) => [e.key, e])), r = [];
+	for (let n of t.upsellRules) if (Sl(n, e)) for (let e of n.recommendKeys) r.includes(e) || r.push(e);
+	let i = r.map((e) => n.get(e)).filter((e) => !!e).map((e) => ({
+		title: e.name,
+		desc: e.consultingScript
+	}));
+	return i.length === 0 && i.push({
+		title: "정기 정책자금 점검",
+		desc: "지금 당장 큰 업셀 포인트는 적지만, 분기별 정책자금 점검 리마인드로 재접촉 관계를 유지하세요."
+	}), i.slice(0, 5);
+}
+//#endregion
+//#region src/tools/policyFunding/engine/roadmapEngine.ts
+var wl = {
+	meta: {
+		title: "기관별 진행 로드맵",
+		source: "인콜 스크립트 2차 TM(기간 안내) + 전자책 진행 순서 + 승인 케이스 진행 패턴",
+		description: "roadmapEngine 이 1순위 기관에 맞는 단계별 로드맵을 읽는다. day 는 오늘 기준 오프셋(일)."
+	},
+	roadmaps: [
+		{
+			agencyKey: "kibo",
+			agencyName: "기술보증기금",
+			steps: [
+				{
+					day: 0,
+					task: "기술자료·특허 증빙 정리 (특허증·인증서·제품 자료)"
+				},
+				{
+					day: 3,
+					task: "재무·매출 기본서류 수집"
+				},
+				{
+					day: 7,
+					task: "기술사업계획서 작성 (기술→제품→거래처→매출 사슬)"
+				},
+				{
+					day: 15,
+					task: "기보 접수 + 기술평가 준비"
+				},
+				{
+					day: 30,
+					task: "기술평가·현장실사 대응 (증빙 눈으로 보여주기)"
+				},
+				{
+					day: 45,
+					task: "보증서 발급"
+				},
+				{
+					day: 55,
+					task: "은행 대출 신청"
+				},
+				{
+					day: 65,
+					task: "자금 실행"
+				}
+			]
+		},
+		{
+			agencyKey: "kodit",
+			agencyName: "신용보증기금",
+			steps: [
+				{
+					day: 0,
+					task: "재무자료 수집 (표준재무제표 3개년·부가세 증명)"
+				},
+				{
+					day: 3,
+					task: "재무제표 오류·정합성 사전 점검"
+				},
+				{
+					day: 7,
+					task: "기업분석 대비 매출·현금흐름 정리"
+				},
+				{
+					day: 12,
+					task: "사업계획서 작성 (매출·상환 논리 중심)"
+				},
+				{
+					day: 18,
+					task: "신보 접수"
+				},
+				{
+					day: 32,
+					task: "보증심사·실사 대응"
+				},
+				{
+					day: 45,
+					task: "보증서 발급 → 은행 대출 신청"
+				},
+				{
+					day: 55,
+					task: "자금 실행"
+				}
+			]
+		},
+		{
+			agencyKey: "kosme",
+			agencyName: "중소벤처기업진흥공단",
+			steps: [
+				{
+					day: 0,
+					task: "예산·접수 시기 확인 (소진 빠름 — 타이밍 관리)"
+				},
+				{
+					day: 3,
+					task: "설비 견적·투자계획 정리"
+				},
+				{
+					day: 10,
+					task: "사업계획서 작성 (고용·생산성·시장확대)"
+				},
+				{
+					day: 15,
+					task: "발표(PT) 준비·리허설"
+				},
+				{
+					day: 20,
+					task: "중진공 접수"
+				},
+				{
+					day: 35,
+					task: "심사·현장실사 대응"
+				},
+				{
+					day: 55,
+					task: "승인·약정"
+				},
+				{
+					day: 65,
+					task: "직접대출 실행"
+				}
+			]
+		},
+		{
+			agencyKey: "semas",
+			agencyName: "소상공인시장진흥공단",
+			steps: [
+				{
+					day: 0,
+					task: "기본서류 수집 (사업자·부가세·매출 증빙)"
+				},
+				{
+					day: 3,
+					task: "자금 사용처 항목별 명세 작성"
+				},
+				{
+					day: 7,
+					task: "소진공 자금 종류 확정 (일반/특화/혁신성장 등)"
+				},
+				{
+					day: 10,
+					task: "접수 (지역별 접수일 확인)"
+				},
+				{
+					day: 20,
+					task: "확인·심사 대응"
+				},
+				{
+					day: 30,
+					task: "승인·약정"
+				},
+				{
+					day: 40,
+					task: "자금 실행"
+				}
+			]
+		},
+		{
+			agencyKey: "regional",
+			agencyName: "지역신용보증재단",
+			steps: [
+				{
+					day: 0,
+					task: "관할 재단·특례상품 확인"
+				},
+				{
+					day: 3,
+					task: "기본서류 + 신용 이력 정리"
+				},
+				{
+					day: 7,
+					task: "재단 상담 예약·접수"
+				},
+				{
+					day: 15,
+					task: "현장 확인(실사) 대응"
+				},
+				{
+					day: 25,
+					task: "보증서 발급"
+				},
+				{
+					day: 32,
+					task: "은행 대출 실행"
+				}
+			]
+		},
+		{
+			agencyKey: "misaeng",
+			agencyName: "미소금융",
+			steps: [
+				{
+					day: 0,
+					task: "고금리 채무 현황 정리 (카드론·대부업 목록)"
+				},
+				{
+					day: 3,
+					task: "미소금융 상담 예약"
+				},
+				{
+					day: 7,
+					task: "접수·심사"
+				},
+				{
+					day: 15,
+					task: "소액 실행 → 고금리 우선 정리"
+				},
+				{
+					day: 45,
+					task: "성실 상환 실적 축적"
+				},
+				{
+					day: 90,
+					task: "지역신보·소진공 단계 확대 검토"
+				}
+			]
+		}
+	]
+}.roadmaps;
+function Tl(e) {
+	return e === 0 ? "오늘" : `${e}일`;
+}
+function El(e, t) {
+	let n = e.map((e) => ({
+		offsetLabel: Tl(e.day),
+		offsetDays: e.day,
+		task: e.task,
+		phase: e.day <= 30 ? "30일" : e.day <= 60 ? "60일" : "90일"
+	}));
+	return {
+		steps: n,
+		phases: {
+			d30: n.filter((e) => e.phase === "30일").map((e) => e.task),
+			d60: n.filter((e) => e.phase === "60일").map((e) => e.task),
+			d90: n.filter((e) => e.phase === "90일").map((e) => e.task)
+		},
+		...t ? { agency: t } : {}
+	};
+}
+function Dl(e, t, n) {
+	let r = wl.find((e) => e.agencyName === t || t.includes(e.agencyName));
+	if (r) {
+		let t = [...r.steps.map((e) => ({ ...e }))];
+		return e.taxBlocked && t.unshift({
+			day: 0,
+			task: "⚠ 국세/4대보험 체납 완납 정리 (접수 전 필수)"
+		}), e.lowCredit && r.agencyKey !== "misaeng" && t.splice(1, 0, {
+			day: 2,
+			task: "신용 이슈 정리 + 저신용 대응 상품 병행 확인"
+		}), n.score >= 60 && t.push({
+			day: Math.max(...t.map((e) => e.day)) + 10,
+			task: "부결 시 원인 분석 후 보완·재도전"
+		}), El(t, r.agencyName);
+	}
+	return El([
+		{
+			day: 0,
+			task: "기본자료 요청 (사업자등록증·부가세·재무제표)"
+		},
+		{
+			day: 3,
+			task: "세금·4대보험 완납, 기대출·연체 상태 확인"
+		},
+		{
+			day: 7,
+			task: "대표 상담 — 자금 목적·희망 금액·강점 확정"
+		},
+		{
+			day: 15,
+			task: "사업계획·자금사용계획 정리"
+		},
+		{
+			day: 30,
+			task: `${t} 서류 완비 및 접수 준비`
+		},
+		{
+			day: 45,
+			task: `${t} 기관 접수`
+		},
+		{
+			day: 60,
+			task: "심사·실사 대응 준비"
+		},
+		{
+			day: 90,
+			task: "승인 후 약정 및 실행"
+		}
+	], t);
+}
+//#endregion
+//#region src/tools/policyFunding/engine/confidenceCalculator.ts
+function Ol(e, t, n) {
+	let r = 50, i = [], a = e.input;
+	a.industry.trim() ? r += 10 : (r -= 10, i.push("업종 미입력 — 업종을 알려주시면 정확도가 올라갑니다.")), a.strengths.filter((e) => e !== "없음").length > 0 && (r += 8, i.push("보유 강점이 입력되어 기관 판단 근거가 충분합니다.")), a.credit === "알 수 없음" ? (r -= 8, i.push("대표 신용 미확인 — 신용 확인 후 재진단을 권합니다.")) : r += 6, a.memo.trim().length >= 20 && (r += 4), a.companyName.trim() && (r += 2);
+	let o = n[0]?.matchRate ?? 0, s = n.filter((e) => (e.matchRate ?? 0) >= 55).length;
+	o >= 70 ? (r += 12, i.push(`유사 승인 사례가 충분합니다 (최고 매칭 ${o}%).`)) : o >= 55 ? (r += 6, i.push(`유사 사례가 확인됩니다 (최고 매칭 ${o}%).`)) : i.push("딱 맞는 유사 사례가 적어 추가 정보가 있으면 좋습니다."), r += Math.min(8, s * 2);
+	let c = (t[0]?.score ?? 0) - (t[1]?.score ?? 0);
+	return c >= 15 ? (r += 10, i.push("1순위 기관이 명확히 앞섭니다.")) : c >= 8 ? r += 5 : i.push("상위 기관 간 점수가 근접해 병행 전략 검토가 필요합니다."), r = Math.max(40, Math.min(98, Math.round(r))), {
+		score: r,
+		level: r >= 85 ? "매우 높음" : r >= 70 ? "높음" : r >= 55 ? "보통" : "낮음",
+		reasons: i.slice(0, 5)
+	};
+}
+//#endregion
+//#region src/tools/policyFunding/engine/planEngine.ts
+var kl = {
+	meta: {
+		title: "기관별 사업계획 평가 Framework",
+		source: "김팀장 정책자금 전자책 + 인콜 스크립트 면담 포인트 + 승인 케이스 패턴",
+		description: "기관마다 사업계획서에서 보는 포인트가 다르다. planEngine·storyEngine·reasoning 이 이 파일을 읽어 기관 맞춤 사업계획을 코칭한다."
+	},
+	frameworks: [
+		{
+			agencyKey: "kibo",
+			agencyName: "기술보증기금",
+			focus: [
+				"기술성",
+				"시장성",
+				"대표역량",
+				"제품",
+				"특허",
+				"R&D",
+				"거래처",
+				"생산능력"
+			],
+			emphasis: "시설투자 금액보다 기술성·시장성·특허·거래처를 더 강조하면 좋습니다. 기술이 매출로 연결되는 고리를 문서로 보여주세요.",
+			storyTone: "기술 차별성과 상용화 단계를 중심으로, 특허·연구소가 매출로 이어지는 인과를 서술",
+			planPriorities: [
+				"기술 차별성 설명",
+				"특허·인증과 제품의 연결",
+				"거래처·수요처 확보 근거",
+				"생산능력과 투자 후 변화"
+			]
+		},
+		{
+			agencyKey: "kodit",
+			agencyName: "신용보증기금",
+			focus: [
+				"매출",
+				"현금흐름",
+				"재무",
+				"성장성",
+				"상환능력"
+			],
+			emphasis: "기술 자랑보다 매출·현금흐름·상환능력 숫자를 더 강조하면 좋습니다. 재무제표 정합성과 매출 추이가 핵심입니다.",
+			storyTone: "매출 흐름과 상환 재원을 중심으로, 성장성을 보수적 숫자로 증명하는 서술",
+			planPriorities: [
+				"3개년 매출 추이와 해석",
+				"현금흐름·상환 재원",
+				"부채 관리 계획",
+				"성장성의 숫자 근거"
+			]
+		},
+		{
+			agencyKey: "kosme",
+			agencyName: "중소벤처기업진흥공단",
+			focus: [
+				"고용",
+				"투자",
+				"시설",
+				"생산성",
+				"시장확대"
+			],
+			emphasis: "고용 창출 계획과 시설 투자 후 생산성 변화를 더 강조하면 좋습니다. 투자→생산성→고용→시장확대의 선순환을 그려주세요.",
+			storyTone: "투자 계획과 고용·생산성 효과를 정책 목적(성장·일자리)에 맞춰 서술",
+			planPriorities: [
+				"시설 투자 내역과 견적",
+				"생산성 개선 수치",
+				"고용 창출 계획",
+				"시장 확대 전략"
+			]
+		},
+		{
+			agencyKey: "semas",
+			agencyName: "소상공인시장진흥공단",
+			focus: [
+				"자금사용처",
+				"긴급성",
+				"운영계획",
+				"상환가능성"
+			],
+			emphasis: "거창한 비전보다 자금 사용처의 구체성과 긴급성, 그리고 갚을 수 있다는 운영 계획을 더 강조하면 좋습니다.",
+			storyTone: "생활밀착형 언어로 자금 사용처를 항목별로 밝히고, 소박하지만 확실한 상환 계획을 서술",
+			planPriorities: [
+				"자금 사용처 항목별 명세",
+				"왜 지금 필요한지(긴급성)",
+				"월 단위 운영 계획",
+				"상환 가능성 근거"
+			]
+		},
+		{
+			agencyKey: "regional",
+			agencyName: "지역신용보증재단",
+			focus: [
+				"사업성",
+				"대표자",
+				"매출",
+				"신용"
+			],
+			emphasis: "대표자의 성실성·경력과 사업의 지속 가능성을 더 강조하면 좋습니다. 신용 이슈가 있다면 정리 계획을 함께 보여주세요.",
+			storyTone: "대표자 스토리(경력·성실함)와 실제 영업 실체를 중심으로 신뢰를 쌓는 서술",
+			planPriorities: [
+				"대표 경력과 사업 스토리",
+				"실제 영업 증빙",
+				"매출 흐름",
+				"신용 관리 계획"
+			]
+		},
+		{
+			agencyKey: "misaeng",
+			agencyName: "미소금융",
+			focus: [
+				"긴급성",
+				"자활 의지",
+				"소액 상환 계획",
+				"고금리 정리"
+			],
+			emphasis: "고금리 부채 정리 계획과 소액이라도 확실히 갚겠다는 상환 계획을 강조하면 좋습니다.",
+			storyTone: "재기·자활 의지와 현실적인 소액 상환 계획을 진솔하게 서술",
+			planPriorities: [
+				"고금리 부채 정리 순서",
+				"월 상환 가능액",
+				"매출 회복 계획"
+			]
+		}
+	],
+	scoreDimensions: [
+		{
+			key: "tech",
+			label: "기술성",
+			max: 12
+		},
+		{
+			key: "market",
+			label: "시장성",
+			max: 12
+		},
+		{
+			key: "evidence",
+			label: "근거자료",
+			max: 12
+		},
+		{
+			key: "revenueLogic",
+			label: "매출논리",
+			max: 12
+		},
+		{
+			key: "employmentLogic",
+			label: "고용논리",
+			max: 10
+		},
+		{
+			key: "facilityLogic",
+			label: "시설논리",
+			max: 10
+		},
+		{
+			key: "fundUseLogic",
+			label: "자금사용논리",
+			max: 12
+		},
+		{
+			key: "viability",
+			label: "사업성",
+			max: 10
+		},
+		{
+			key: "ceoCapability",
+			label: "대표역량",
+			max: 10
+		}
+	]
+};
+function Al(e) {
+	return kl.frameworks.find((t) => t.agencyName === e || e.includes(t.agencyName)) ?? kl.frameworks.find((e) => e.agencyKey === "semas");
+}
+function jl(e, t) {
+	let n = e.input, r = (e) => e === "명확함" ? 1 : e === "보통" ? .6 : e === "불명확" ? .25 : .35, i = (e) => e === "있음" ? 1 : e === "없음" ? .2 : .4;
+	switch (t) {
+		case "tech": {
+			if (!(e.industryCategory === "제조" || e.industryCategory === "IT/지식서비스") && !e.hasTech) return { ratio: .55 };
+			let t = .25;
+			return e.hasTech && (t += .3), e.hasPatent && (t += .2), e.hasLab && (t += .15), e.hasCerts && (t += .1), {
+				ratio: Math.min(1, t),
+				note: e.hasTech ? void 0 : "기술·특허·인증 근거가 없습니다. 기술 요소가 있다면 증빙을 확보하세요."
+			};
+		}
+		case "market": {
+			let t = .2 + (e.hasMajorClients ? .35 : 0) + (e.growth ? .25 : 0) + r(n.growthPlan) * .2;
+			return {
+				ratio: Math.min(1, t),
+				note: e.hasMajorClients ? void 0 : "거래처·수요처 확보 근거가 약합니다. 계약서·발주서를 확보하세요."
+			};
+		}
+		case "evidence": {
+			let e = i(n.assetEvidence) * .4 + (n.bizPlanReadiness === "자료 충분" ? .35 : n.bizPlanReadiness === "초안 있음" ? .2 : .05) + i(n.majorClients) * .25;
+			return {
+				ratio: Math.min(1, e),
+				note: n.assetEvidence === "있음" ? void 0 : "눈으로 보여줄 자료(사진·견적·계약)가 부족합니다."
+			};
+		}
+		case "revenueLogic": {
+			let t = .15 + (e.growth ? .3 : .05) + (n.netProfit === "흑자" ? .25 : n.netProfit === "손익분기" ? .15 : .05) + r(n.fundUseClarity) * .3;
+			return {
+				ratio: Math.min(1, t),
+				note: e.growth ? void 0 : "매출 증가 논리(과거 추세·수요 근거)를 보완하세요."
+			};
+		}
+		case "employmentLogic": {
+			let e = (n.employees === "0명" ? .1 : .4) + (n.hiringPlan === "있음" ? .3 : .05) + (n.youthEmployment === "있음" || n.youthEmployment === "예정" ? .3 : .05);
+			return {
+				ratio: Math.min(1, e),
+				note: n.hiringPlan === "있음" ? void 0 : "고용 창출 계획이 없습니다. 채용 계획이 있으면 큰 가점입니다."
+			};
+		}
+		case "facilityLogic": {
+			if (!e.facilityIntent) return {
+				ratio: r(n.fundUseClarity) * .8,
+				note: void 0
+			};
+			let t = .15 + (n.selfFunding === "있음" ? .3 : n.selfFunding === "일부 있음" ? .2 : .05) + i(n.assetEvidence) * .3 + (n.facilityUse && n.facilityUse !== "해당없음" ? .25 : .05);
+			return {
+				ratio: Math.min(1, t),
+				note: n.selfFunding === "없음" ? "자기자금 준비가 없습니다. 일부라도 준비하면 신뢰가 올라갑니다." : i(n.assetEvidence) < 1 ? "견적서·설비 사진을 확보하세요." : void 0
+			};
+		}
+		case "fundUseLogic": {
+			let e = n.workingCapitalUse && n.workingCapitalUse !== "해당없음" || n.facilityUse && n.facilityUse !== "해당없음", t = r(n.fundUseClarity) * .5 + (e ? .3 : .05) + (n.fundingSize && n.fundingSize !== "미확인" ? .2 : .05);
+			return {
+				ratio: Math.min(1, t),
+				note: r(n.fundUseClarity) < .6 ? "자금 사용처를 항목별 숫자로 구체화하세요." : void 0
+			};
+		}
+		case "viability": {
+			let t = .2 + (e.yearsIdx >= 2 ? .25 : e.yearsIdx === 1 ? .15 : .05) + (e.revenueEok >= 3 ? .25 : e.revenueEok >= 1 ? .15 : .05) + (n.netProfit === "흑자" ? .2 : .05) + (e.taxBlocked ? 0 : .1);
+			return {
+				ratio: Math.min(1, t),
+				note: e.taxBlocked ? "체납이 있으면 사업성 이전에 접수가 막힙니다. 완납이 최우선입니다." : void 0
+			};
+		}
+		case "ceoCapability": {
+			let t = n.ceoCareer, i = (t === "10년 이상" ? .6 : t === "5~10년" ? .5 : t === "3~5년" ? .35 : t === "1~3년" ? .2 : .15) + (e.isYouth ? .15 : .05) + r(n.growthPlan) * .25;
+			return {
+				ratio: Math.min(1, i),
+				note: t === "1년 미만" || t === "1~3년" ? "대표 경력이 짧습니다. '왜 이 업을 할 수 있는지' 스토리를 준비하세요." : void 0
+			};
+		}
+		default: return { ratio: .5 };
+	}
+}
+function Ml(e) {
+	let t = kl.scoreDimensions.map((t) => {
+		let { ratio: n, note: r } = jl(e, t.key);
+		return {
+			key: t.key,
+			label: t.label,
+			score: Math.round(t.max * n),
+			max: t.max,
+			note: r
+		};
+	});
+	return {
+		total: Math.min(100, t.reduce((e, t) => e + t.score, 0)),
+		dimensions: t,
+		weakPoints: t.filter((e) => e.score < e.max * .5 && e.note).map((e) => `${e.label}: ${e.note}`)
+	};
+}
+//#endregion
+//#region src/tools/policyFunding/engine/storyEngine.ts
+var Nl = {
+	meta: {
+		title: "업종별 사업계획 스토리 템플릿 (3버전)",
+		source: "김팀장 전자책 업종별 성공 스토리 + 승인 케이스 서사 구조",
+		description: "storyEngine 이 업종(industryCategory)에 맞는 성장 사슬을 읽어 보수형·일반형·성장형 3가지 스토리 버전을 만든다. chain 은 매출로 이어지는 논리 고리, versions 는 톤별 서사. XX 는 대표와 함께 채울 숫자.",
+		versionLegend: "conservative=보수적(안전·상환 강조) / balanced=일반적(균형) / growth=성장형(확장·비전 강조)"
+	},
+	industries: [
+		{
+			category: "제조",
+			chain: [
+				"생산성 향상",
+				"납기 단축",
+				"거래처 확대",
+				"매출 증가"
+			],
+			versions: [
+				{
+					key: "conservative",
+					label: "보수형",
+					tone: "안정·상환 중심",
+					story: "현재 확보된 거래처의 주문만으로도 생산이 빠듯한 상황입니다. 이번 설비 투자로 생산성을 XX% 높여 납기를 XX일 단축하면, 이미 들어온 주문을 안정적으로 소화해 월 매출 XX만원 증가가 예상됩니다. 무리한 확장 없이 개선된 현금흐름으로 상환하겠습니다."
+				},
+				{
+					key: "balanced",
+					label: "일반형",
+					tone: "균형",
+					story: "생산성 향상 → 납기 단축 → 거래처 확대 → 매출 증가의 선순환을 그립니다. 설비 도입으로 생산량이 XX% 늘면 지금 거절하던 주문을 받을 수 있고, 신규 거래처 XX곳 확보로 연매출 XX억 규모로 성장할 계획입니다."
+				},
+				{
+					key: "growth",
+					label: "성장형",
+					tone: "확장·비전",
+					story: "이번 투자는 생산능력 확충의 시작입니다. 생산성 XX% 향상으로 납기 경쟁력을 확보해 대형 거래처·수출로 시장을 확대하고, 3년 내 생산라인 증설과 고용 XX명 확대까지 이어가 매출 XX억 규모의 성장을 목표합니다."
+				}
+			]
+		},
+		{
+			category: "음식/외식",
+			chain: [
+				"객단가 상승",
+				"회전율 개선",
+				"배달 확대",
+				"재방문 증가",
+				"매출 증가"
+			],
+			versions: [
+				{
+					key: "conservative",
+					label: "보수형",
+					tone: "안정·상환 중심",
+					story: "현재 단골 중심의 안정적 매출이 있습니다. 이번 자금으로 주방 효율을 개선해 회전율을 높이고 객단가를 XX% 올리면, 무리한 확장 없이 월 매출 XX만원 증가가 가능합니다. 상환은 개선된 일 매출에서 무리 없이 이행하겠습니다."
+				},
+				{
+					key: "balanced",
+					label: "일반형",
+					tone: "균형",
+					story: "객단가 상승 → 회전율 개선 → 배달 확대 → 재방문 증가의 고리를 만듭니다. 메뉴·좌석 개선으로 객단가를 XX% 올리고 배달 채널을 더해 신규 고객을 확보, 재방문율 XX%로 월 매출 XX만원 증가를 계획합니다."
+				},
+				{
+					key: "growth",
+					label: "성장형",
+					tone: "확장·비전",
+					story: "검증된 맛과 운영을 기반으로 확장합니다. 객단가·회전율·배달을 동시에 끌어올려 매출을 XX% 성장시키고, 축적된 데이터로 2호점·프랜차이즈까지 확장해 매출 XX억 규모를 목표합니다."
+				}
+			]
+		},
+		{
+			category: "도소매",
+			chain: [
+				"광고 집행",
+				"재고 회전",
+				"ROAS 개선",
+				"반복 구매",
+				"매출 증가"
+			],
+			versions: [
+				{
+					key: "conservative",
+					label: "보수형",
+					tone: "안정·상환 중심",
+					story: "이미 검증된 상품과 채널이 있습니다. 이번 자금으로 잘 팔리는 상품의 재고를 선매입해 품절 손실을 줄이면, 확인된 수요만으로 월 매출 XX만원 증가가 가능합니다. 재고회전 XX일 기준으로 자금이 매출로 회전해 상환에 무리가 없습니다."
+				},
+				{
+					key: "balanced",
+					label: "일반형",
+					tone: "균형",
+					story: "광고 집행 → 재고 회전 → ROAS 개선 → 반복 구매의 고리를 만듭니다. 검증된 채널에 광고를 집행해 ROAS XX배를 유지하고, 재고를 안정적으로 회전시켜 반복 구매 고객 XX명 확보, 월 매출 XX만원 증가를 계획합니다."
+				},
+				{
+					key: "growth",
+					label: "성장형",
+					tone: "확장·비전",
+					story: "데이터 기반 마케팅으로 확장합니다. ROAS가 검증된 채널에 광고를 확대하고 상품군을 넓혀 반복 구매·정기 구독까지 만들며, 3년 내 자체 브랜드로 매출 XX억 규모 성장을 목표합니다."
+				}
+			]
+		},
+		{
+			category: "IT/지식서비스",
+			chain: [
+				"사용자 증가",
+				"반복 매출(구독)",
+				"LTV 상승",
+				"시장 확장"
+			],
+			versions: [
+				{
+					key: "conservative",
+					label: "보수형",
+					tone: "안정·상환 중심",
+					story: "이미 확보된 고객사·사용자에서 반복 매출이 나오고 있습니다. 이번 자금으로 핵심 기능을 안정화해 이탈을 줄이면, 기존 고객 기반만으로 월 매출 XX만원 증가가 가능합니다. 반복 매출 구조라 상환 재원이 예측 가능합니다."
+				},
+				{
+					key: "balanced",
+					label: "일반형",
+					tone: "균형",
+					story: "사용자 증가 → 반복 매출 → LTV 상승 → 시장 확장의 고리를 만듭니다. 개발·마케팅 투자로 사용자를 XX명 늘리고 구독 전환율을 높여 반복 매출 비중을 XX%로 키워 매출 XX억 성장을 계획합니다."
+				},
+				{
+					key: "growth",
+					label: "성장형",
+					tone: "확장·비전",
+					story: "검증된 제품-시장 적합성을 기반으로 스케일업합니다. 사용자 XX만 명, LTV XX% 상승을 목표로 인접 시장·해외로 확장하고, R&D·인력 투자로 3년 내 매출 XX억 규모 성장을 목표합니다."
+				}
+			]
+		},
+		{
+			category: "서비스",
+			chain: [
+				"예약 증가",
+				"운영 효율화",
+				"인건비 절감",
+				"수익성 개선",
+				"매출 증가"
+			],
+			versions: [
+				{
+					key: "conservative",
+					label: "보수형",
+					tone: "안정·상환 중심",
+					story: "현재 단골 예약이 안정적으로 유지되고 있습니다. 이번 자금으로 예약·운영 시스템을 개선해 노쇼와 공백 시간을 줄이면, 같은 인력으로 매출 XX% 개선이 가능합니다. 개선된 수익에서 무리 없이 상환하겠습니다."
+				},
+				{
+					key: "balanced",
+					label: "일반형",
+					tone: "균형",
+					story: "예약 증가 → 운영 효율화 → 인건비 절감 → 수익성 개선의 고리를 만듭니다. 시설·시스템 투자로 예약 처리량을 XX% 늘리고 운영을 효율화해 수익성을 개선, 월 매출 XX만원 증가를 계획합니다."
+				},
+				{
+					key: "growth",
+					label: "성장형",
+					tone: "확장·비전",
+					story: "검증된 서비스 품질을 기반으로 확장합니다. 예약·객단가·재방문을 동시에 끌어올리고 지점·프랜차이즈로 확장해, 3년 내 고용 XX명 확대와 매출 XX억 규모 성장을 목표합니다."
+				}
+			]
+		},
+		{
+			category: "건설/기타",
+			chain: [
+				"수주 확보",
+				"시공 능력 향상",
+				"공기 단축",
+				"매출 증가"
+			],
+			versions: [
+				{
+					key: "conservative",
+					label: "보수형",
+					tone: "안정·상환 중심",
+					story: "이미 확보된 수주·계약 물량이 있습니다. 이번 자금으로 장비·운영자금을 보강해 공기를 안정적으로 맞추면, 확정된 계약만으로 매출 XX만원이 실현됩니다. 기성 수금에 맞춰 무리 없이 상환하겠습니다."
+				},
+				{
+					key: "balanced",
+					label: "일반형",
+					tone: "균형",
+					story: "수주 확보 → 시공 능력 향상 → 공기 단축 → 매출 증가의 고리를 만듭니다. 장비·인력 보강으로 동시 진행 현장을 XX곳으로 늘리고 공기를 단축해 수주 회전율을 높여 연매출 XX억 성장을 계획합니다."
+				},
+				{
+					key: "growth",
+					label: "성장형",
+					tone: "확장·비전",
+					story: "검증된 시공 실적을 기반으로 확장합니다. 장비·인력 투자로 대형 현장 수주 능력을 확보하고 공종을 넓혀, 3년 내 고용 XX명 확대와 매출 XX억 규모 성장을 목표합니다."
+				}
+			]
+		}
+	]
+}.industries;
+function Pl(e) {
+	let t = Nl.find((t) => t.category === e) ?? Nl.find((e) => e.category === "건설/기타"), n = t.versions.map((e) => ({
+		key: e.key,
+		label: e.label,
+		tone: e.tone,
+		story: e.story
+	}));
+	return {
+		category: t.category,
+		chain: t.chain,
+		versions: n
+	};
+}
+function Fl(e) {
+	let t = e.input;
+	return t.facilityUse && t.facilityUse !== "해당없음" ? t.facilityUse : t.workingCapitalUse && t.workingCapitalUse !== "해당없음" ? t.workingCapitalUse : t.purpose;
+}
+function Il(e, t) {
+	return `${t.storyHooks[0] ?? "성장 대비 운영 기반이 부족한 상황"}입니다. ${e.facilityIntent ? "현재 생산(처리) 능력이 부족하여 납기가 길어지고, 들어오는 주문에 충분히 대응하지 못하고 있습니다." : e.input.workingCapitalUse === "광고비" ? "수요는 확인되었으나 마케팅 투자 여력이 부족해 신규 고객 유입이 정체되어 있습니다." : e.input.workingCapitalUse === "재고매입" ? "정산 주기와 재고 선매입 부담으로 현금흐름이 꼬여, 팔 수 있는 물량을 확보하지 못하고 있습니다." : "운영 자금의 여유가 부족해 매출 확대 기회를 충분히 살리지 못하고 있습니다."}`;
+}
+function Ll(e, t) {
+	let n = t.keywords.slice(0, 3).join("·");
+	return e.facilityIntent ? `이번 투자로 생산량 XX% 증가, 불량률 XX%p 감소, 납기 XX일 단축을 예상합니다. ${n} 지표가 함께 개선되어 거래처 대응 능력이 실질적으로 확대됩니다.` : e.input.workingCapitalUse === "광고비" ? `검증된 채널에 광고를 집행해 ROAS XX배 기준 신규 고객 XX명, 월 매출 XX만원 증가를 예상합니다. ${n} 지표를 매월 관리하겠습니다.` : e.input.workingCapitalUse === "재고매입" ? "재고 선매입으로 단가 XX% 절감, 품절 기회손실 월 XX만원 회수를 예상합니다. 재고회전 XX일 기준으로 자금이 매출로 회전됩니다." : `자금 투입 후 ${n} 개선을 통해 월 매출 XX만원 수준의 증가를 보수적으로 예상합니다.`;
+}
+function Rl(e, t, n) {
+	let r = e.input, i = e.companyName, a = r.industry || e.industryCategory, o = Fl(e), s = r.ceoCareer && r.ceoCareer !== "미확인" ? `대표는 동종업계 경력 ${r.ceoCareer}의 경험을 보유하고 있으며, ` : "", c = e.strengthKeywords.length > 0 ? ` ${e.strengthKeywords.slice(0, 4).join("·")} 등의 강점을 기반으로 운영하고 있습니다.` : "", l = [
+		{
+			no: 1,
+			title: "사업 개요",
+			text: `${N(i, "은/는")} ${a} 분야에서 ${r.years} 동안 사업을 운영해 온 ${r.businessType}입니다. ${s}${n.reviewerNote.split(".")[0]}에 강점을 두고 있습니다.${c}`
+		},
+		{
+			no: 2,
+			title: "현재 문제점",
+			text: Il(e, n)
+		},
+		{
+			no: 3,
+			title: "투자(자금) 필요성",
+			text: `이번 ${o} 자금은 위 문제를 해결하기 위한 것입니다. ${e.facilityIntent ? "설비를 도입하면 병목 공정이 해소되어 지금 거절하고 있는 주문을 소화할 수 있습니다." : "자금이 투입되면 현재 정체된 부분이 풀려 매출 확대의 선순환이 시작됩니다."} 지금이 적기인 이유는 수요가 확인된 상태이고, 시기를 놓치면 기회 손실이 누적되기 때문입니다.`
+		},
+		{
+			no: 4,
+			title: "자금 사용계획",
+			text: `필요 자금 ${r.fundingSize && r.fundingSize !== "미확인" ? r.fundingSize : "XX"} 규모를 ${o} 중심으로 사용합니다. 항목별 내역(견적 기준)과 집행 시기를 명확히 하고, ${r.selfFunding === "있음" || r.selfFunding === "일부 있음" ? "자기자금을 함께 투입해 무리 없는 구조로 설계했습니다." : "집행 후 증빙이 가능한 항목으로만 구성했습니다."}`
+		},
+		{
+			no: 5,
+			title: "기대효과",
+			text: Ll(e, n)
+		},
+		{
+			no: 6,
+			title: "매출 증가 근거",
+			text: `${e.growth ? "최근 매출이 성장 추세에 있으며, 이는 수요가 실재함을 보여줍니다." : "현재 매출 흐름과 확인된 수요(주문·문의)를 근거로 잡았습니다."} ${e.hasMajorClients ? "주요 거래처의 발주·계약이 확보되어 있어 증가분의 상당 부분이 이미 예약된 수요입니다." : "보수적으로 추정한 증가분만 반영했고, 근거 자료(정산·주문 데이터)를 첨부합니다."}`
+		},
+		{
+			no: 7,
+			title: "고용 효과",
+			text: r.hiringPlan === "있음" ? `자금 집행 후 XX명(${r.youthEmployment === "있음" || r.youthEmployment === "예정" ? "청년 포함 " : ""}4대보험 기준) 채용을 계획하고 있습니다. 현재 ${r.employees} 고용을 유지 중이며, 고용 확대가 처리 능력과 매출 증가로 이어지는 구조입니다.` : `현재 ${r.employees}의 고용을 안정적으로 유지하고 있으며, 매출 확대에 따라 단계적 채용을 검토하겠습니다.`
+		},
+		{
+			no: 8,
+			title: "향후 계획",
+			text: `${t.planPriorities[t.planPriorities.length - 1]}를 중심으로 성장하겠습니다. ${r.growthPlan === "명확함" ? "1년 내 목표와 실행 단계가 정리되어 있으며," : "단계별 목표를 수립하고 있으며,"} 상환은 개선된 현금흐름에서 무리 없이 이행하고, 성실 상환으로 신뢰를 쌓아 다음 단계 성장 자금으로 이어가겠습니다.`
+		}
+	];
+	return {
+		agency: t.agencyName,
+		emphasis: t.emphasis,
+		sections: l
+	};
+}
+//#endregion
+//#region src/tools/policyFunding/engine/questionEngine.ts
+var zl = Sc;
+function Bl(e) {
+	let t = [
+		e.input.purpose,
+		e.input.workingCapitalUse,
+		e.input.facilityUse
+	].filter((e) => !!e && e !== "해당없음");
+	return zl.purposeQuestionChains.filter((e) => e.match.some((e) => t.includes(e))).sort((e, t) => (e.key === "workingGeneral") - +(t.key === "workingGeneral"));
+}
+var Vl = {
+	"음식/외식": "음식점·외식",
+	제조: "제조업",
+	도소매: "온라인 쇼핑몰·유통",
+	서비스: "서비스업"
+};
+function Hl(e) {
+	let t = [];
+	for (let n of Bl(e)) {
+		for (let e of n.chain) t.includes(e) || t.push(e);
+		if (t.length >= 10) break;
+	}
+	let n = Vl[e.industryCategory], r = zl.industryQuestions.find((e) => e.industry === n);
+	if (r) for (let e of r.questions) {
+		if (t.length >= 12) break;
+		t.includes(e) || t.push(e);
+	}
+	for (let e of zl.coreQuestions) {
+		if (t.length >= 12) break;
+		t.includes(e) || t.push(e);
+	}
+	return t.slice(0, 12);
+}
+var Ul = {
+	meta: {
+		title: "심사관 예상 질문 + 모범답안 템플릿",
+		source: "인콜 스크립트 면담 포인트 + 김팀장 전자책 실사 대응 + 승인 케이스 돌파 패턴",
+		description: "reviewEngine 이 기관·목적·상태별로 심사관 질문과 모범답안을 조립한다. {company}/{industry}/{purpose}/{career}/{topAgency} 플레이스홀더와 XX(숫자 채움) 관례를 쓴다.",
+		placeholderNote: "XX 는 대표와 함께 채워야 하는 숫자. 답변은 '인정→근거→숫자→계획' 순서."
+	},
+	common: [
+		{
+			q: "왜 이 돈이 지금 필요한가요?",
+			answer: "현재 {industry} 사업에서 {purpose}이(가) 병목이 되고 있습니다. 지금 해결하지 않으면 기회 손실이 계속 커지고, 자금 투입 시 매출 XX% 개선을 예상합니다. 접수 시기(예산)도 고려해 지금 신청하게 되었습니다."
+		},
+		{
+			q: "매출 증가 근거는 무엇입니까?",
+			answer: "과거 실적과 현재 수요(주문·문의·거래처 요청)를 근거로 잡았습니다. 구체적으로 XX(주문 내역/발주서/정산 데이터)를 첨부했고, 보수적으로 잡아도 월 매출 XX만원 증가를 예상합니다."
+		},
+		{
+			q: "경쟁사 대비 무엇이 다릅니까?",
+			answer: "{industry} 시장에서 저희는 XX(품질/납기/가격/기술) 측면에서 차별화됩니다. 실제로 거래처가 저희를 선택한 이유가 그것이며, 재구매·재방문율 XX%가 이를 증명합니다."
+		},
+		{
+			q: "왜 지금 신청합니까?",
+			answer: "수요가 확인된 지금이 투자 적기입니다. 시기를 놓치면 거래처 대응 실패로 기회가 경쟁사에 넘어가고, 예산 소진 시 다음 배정까지 몇 달을 잃게 됩니다."
+		},
+		{
+			q: "부채가 많은데 상환 가능합니까?",
+			when: "debtHeavy",
+			answer: "부채 총액보다 상환 흐름을 봐주시면 좋겠습니다. 현재 월 상환액 XX만원을 연체 없이 이행 중이며, 이번 자금은 비용 절감(대환·생산성)으로 이어져 상환 여력이 오히려 개선됩니다. 고금리 채무는 정리 순서를 잡아 두었습니다."
+		},
+		{
+			q: "고객사(거래처)는 확보되어 있습니까?",
+			answer: "주요 거래처 XX곳과 거래 중이며 계약서·발주서로 증빙 가능합니다. 이번 자금으로 대응 능력이 커지면 대기 중인 수요까지 소화할 수 있습니다."
+		},
+		{
+			q: "신용(연체) 이력이 있는데 문제없습니까?",
+			when: "lowCredit",
+			answer: "과거 어려웠던 시기의 이력이 있으나 현재는 정리(또는 회복) 완료 상태입니다. 이후 XX개월간 연체 없이 성실 상환 중이며, 이번에도 소액부터 확실히 갚아 신뢰를 쌓겠습니다."
+		},
+		{
+			q: "매출이 하락했는데 사업이 지속 가능합니까?",
+			when: "declining",
+			answer: "하락 원인은 XX(일시적 요인)였고, 사업은 계속 운영 중입니다. 현재 XX(개선 조치)로 회복 흐름에 있으며 올해 월 매출 추이가 이를 보여줍니다."
+		}
+	],
+	byAgency: [
+		{
+			agencyKey: "kibo",
+			items: [
+				{
+					q: "이 기술이 실제 매출로 연결된 근거가 있습니까?",
+					answer: "특허(출원)·기술이 적용된 제품이 현재 거래처 XX곳에 납품되고 있습니다. 기술 적용 전후 XX(불량률/생산성/단가) 변화가 증빙 자료에 있습니다."
+				},
+				{
+					q: "특허는 등록입니까, 출원입니까? 권리자는 누구입니까?",
+					answer: "특허 XX건은 등록(또는 출원) 상태이며 권리자는 당사(대표) 명의입니다. 특허증 사본을 지참했습니다."
+				},
+				{
+					q: "생산능력은 어떻게 확보합니까?",
+					answer: "현재 설비로 월 XX 생산 가능하며, 이번 투자 후 XX로 확대됩니다. 공정·설비 목록과 가동률 자료를 첨부했습니다."
+				}
+			]
+		},
+		{
+			agencyKey: "kodit",
+			items: [{
+				q: "재무제표 숫자가 실제와 일치합니까?",
+				answer: "세무사 확인을 거친 표준재무제표 기준이며, 최근 조정 사항(가지급금·오류)은 정리를 완료했습니다. 부가세 신고 매출과의 정합성도 맞춰 두었습니다."
+			}, {
+				q: "상환 재원은 구체적으로 무엇입니까?",
+				answer: "월 평균 매출 XX만원, 고정비 XX만원으로 월 상환 여력은 XX만원입니다. 이번 자금의 효과(비용 절감/매출 증가)를 빼고 보수적으로 계산해도 상환이 가능합니다."
+			}]
+		},
+		{
+			agencyKey: "kosme",
+			items: [{
+				q: "고용 창출 계획이 실제로 있습니까?",
+				answer: "투자 후 XX명(청년 XX명) 채용 계획이 있으며, 직무·시기·급여 수준까지 계획서에 담았습니다. 기존 4대보험 가입 명부로 고용 이력도 증빙합니다."
+			}, {
+				q: "이 설비 투자가 생산성에 어떤 변화를 만듭니까?",
+				answer: "현재 병목 공정은 XX이며, 신규 설비 도입 시 생산량 XX% 증가·불량률 XX%p 감소·납기 XX일 단축이 예상됩니다. 견적서와 공정도를 첨부했습니다."
+			}]
+		},
+		{
+			agencyKey: "semas",
+			items: [{
+				q: "이 자금을 정확히 어디에 쓰실 겁니까?",
+				answer: "항목별로 XX(원재료 XX만원·인건비 XX만원·광고 XX만원 등) 사용 계획을 세웠습니다. 사용 후 증빙이 가능한 항목으로만 구성했습니다."
+			}, {
+				q: "기계(설비) 없이도 지금 운영은 되고 있는데, 왜 필요합니까?",
+				answer: "운영은 되지만 주문을 거절하고 있는 상태입니다. 현재 생산(처리) 능력이 부족해 거래처 대응에 한계가 있으며, 신규 설비 도입 후 생산량 XX% 증가·불량률 XX% 감소·납기 XX일 단축을 예상합니다. 놓치고 있는 기회 손실이 곧 비용입니다."
+			}]
+		},
+		{
+			agencyKey: "regional",
+			items: [{
+				q: "대표님은 이 일을 얼마나 해오셨습니까?",
+				answer: "동종업계 경력 {career}입니다. 경력 동안 쌓은 거래처·기술·단골이 현재 사업의 기반이며, 그 연장선에서 이번 계획을 세웠습니다."
+			}, {
+				q: "사업장이 실제로 운영되고 있습니까?",
+				answer: "네, 실사에서 바로 확인 가능하도록 사업장을 정리해 두었고 POS·예약·주문 내역 등 운영 증빙을 준비했습니다."
+			}]
+		}
+	],
+	byPurpose: [
+		{
+			purposeKey: "facility",
+			match: [
+				"시설자금",
+				"기계구입",
+				"설비교체",
+				"공장매입"
+			],
+			items: [{
+				q: "왜 시설투자가 필요한가요?",
+				answer: "현재 생산량이 부족하여 거래처 대응에 한계가 있으며, 신규 설비 도입 후 생산량 XX%, 불량률 XX%, 납기 XX일 개선 예정입니다."
+			}, {
+				q: "자기자금은 얼마나 준비되어 있습니까?",
+				answer: "총 투자액 XX 중 자기자금 XX(XX%)를 준비했습니다. 나머지를 정책자금으로 조달해 무리 없는 구조로 설계했습니다."
+			}]
+		},
+		{
+			purposeKey: "advertising",
+			match: ["광고비"],
+			items: [{
+				q: "광고비는 소진성 비용인데 왜 자금을 씁니까?",
+				answer: "저희 광고는 검증된 채널(XX)에서 ROAS XX배가 확인된 투자입니다. 과거 성과 데이터를 근거로 월 XX 예산 → 신규 고객 XX명 → 매출 XX만원 증가의 인과를 계획서에 담았습니다."
+			}]
+		},
+		{
+			purposeKey: "inventory",
+			match: ["재고매입"],
+			items: [{
+				q: "재고를 쌓아두면 오히려 리스크 아닙니까?",
+				answer: "저희 재고 회전 주기는 XX일로 짧습니다. 선매입 시 단가 XX% 절감되고, 품절로 놓치던 월 XX만원의 매출을 회수합니다. 회전 데이터로 증빙합니다."
+			}]
+		},
+		{
+			purposeKey: "refinance",
+			match: ["고금리 대환"],
+			items: [{
+				q: "대환이면 결국 돌려막기 아닙니까?",
+				answer: "아닙니다. 금리 XX%→XX%로 월 이자 XX만원이 절감되는 구조 개선입니다. 절감분은 운영에 재투자되어 상환 여력이 커집니다."
+			}]
+		}
+	]
+}, Wl = {
+	meta: {
+		title: "기관별 심사 체크포인트 (심사관 시뮬레이터용)",
+		source: "김팀장 전자책 실사/면담 포인트 + 인콜 스크립트 + 승인 케이스 패턴",
+		description: "reviewEngine 이 기관별로 심사관이 집중적으로 파고드는 영역을 읽는다. funding-checkpoints.json(공통 17개)과 달리 기관별 심사 관점을 담는다."
+	},
+	byAgency: [
+		{
+			agencyKey: "kibo",
+			agencyName: "기술보증기금",
+			probeAreas: [
+				"기술 차별성",
+				"특허와 매출의 연결",
+				"상용화 단계",
+				"생산능력",
+				"거래처 확보",
+				"R&D 계획"
+			],
+			reviewerMindset: "기술이 진짜 돈이 되는지를 본다. 기술 자랑이 아니라 '기술→제품→거래처→매출'의 사슬을 확인한다."
+		},
+		{
+			agencyKey: "kodit",
+			agencyName: "신용보증기금",
+			probeAreas: [
+				"매출 추이",
+				"현금흐름",
+				"재무제표 정합성",
+				"부채비율",
+				"상환 재원",
+				"성장성 근거"
+			],
+			reviewerMindset: "숫자가 맞는지를 본다. 재무제표 오류·부채 과다가 가장 흔한 부결 사유."
+		},
+		{
+			agencyKey: "kosme",
+			agencyName: "중소벤처기업진흥공단",
+			probeAreas: [
+				"투자 계획 구체성",
+				"생산성 개선 수치",
+				"고용 창출",
+				"시장 확대",
+				"사업계획서 완성도",
+				"발표(PT) 역량"
+			],
+			reviewerMindset: "정책 목적(성장·일자리)에 맞는지를 본다. 사업계획서와 발표 완성도가 결과를 좌우한다."
+		},
+		{
+			agencyKey: "semas",
+			agencyName: "소상공인시장진흥공단",
+			probeAreas: [
+				"자금 사용처",
+				"실제 영업 여부",
+				"긴급성",
+				"상환 가능성",
+				"매출 증빙"
+			],
+			reviewerMindset: "소상공인의 실체와 절실함을 본다. 사용처가 구체적이고 갚을 수 있으면 된다."
+		},
+		{
+			agencyKey: "regional",
+			agencyName: "지역신용보증재단",
+			probeAreas: [
+				"대표자 성실성",
+				"사업 실체",
+				"매출 흐름",
+				"신용 이력",
+				"기존 보증 이력"
+			],
+			reviewerMindset: "사람을 본다. 대표가 성실하게 갚을 사람인지, 사업장이 실제 돌아가는지 확인한다."
+		}
+	]
+}, Gl = Ul, Kl = Wl, ql = {
+	기술보증기금: "kibo",
+	신용보증기금: "kodit",
+	중소벤처기업진흥공단: "kosme",
+	소상공인시장진흥공단: "semas",
+	지역신용보증재단: "regional",
+	미소금융: "misaeng"
+};
+function Jl(e, t) {
+	if (!e) return !0;
+	switch (e) {
+		case "debtHeavy": return t.debtHeavy || t.heavySecondFinance;
+		case "lowCredit": return t.lowCredit;
+		case "declining": return t.input.revenueTrend3y === "감소" || t.input.thisYearTrend === "감소";
+		default: return !1;
+	}
+}
+function Yl(e, t) {
+	let n = {
+		company: t.companyName,
+		industry: t.input.industry || t.industryCategory,
+		purpose: t.input.purpose,
+		career: t.input.ceoCareer && t.input.ceoCareer !== "미확인" ? t.input.ceoCareer : "XX년"
+	}, r = {
+		"이(가)": "이/가",
+		"을(를)": "을/를",
+		"은(는)": "은/는",
+		"과(와)": "과/와"
+	};
+	return e.replace(/\{(company|industry|purpose|career)\}(이\(가\)|을\(를\)|은\(는\)|과\(와\))/g, (e, t, i) => N(n[t] ?? "", r[i])).replace(/\{(company|industry|purpose|career)\}/g, (e, t) => n[t] ?? "");
+}
+function Xl(e, t) {
+	let n = ql[t] ?? "semas", r = [], i = (t) => {
+		r.some((e) => e.question === t.q) || r.push({
+			question: Yl(t.q, e),
+			answer: Yl(t.answer, e)
+		});
+	}, a = [
+		e.input.purpose,
+		e.input.workingCapitalUse,
+		e.input.facilityUse
+	].filter((e) => !!e && e !== "해당없음");
+	for (let e of Gl.byPurpose) e.match.some((e) => a.includes(e)) && e.items.forEach(i);
+	Gl.byAgency.find((e) => e.agencyKey === n)?.items.forEach(i);
+	for (let t of Gl.common) Jl(t.when, e) && i(t);
+	return {
+		agency: t,
+		mindset: Kl.byAgency.find((e) => e.agencyKey === n)?.reviewerMindset ?? "자금 사용처의 구체성과 상환 가능성을 중심으로 확인합니다.",
+		items: r.slice(0, 8)
+	};
+}
+var Zl = {
+	meta: {
+		title: "자료(서류) 라이브러리 — 부족 자료 자동 탐지용",
+		source: "종합+인콜+가점_250117.pdf 준비 서류 + 전자책 서류 체크리스트",
+		description: "documentEngine 이 고객 상태(condition)를 평가해 필요한 자료와 확보/요청 상태를 판별한다. condition 은 엔진의 프로필 신호 키."
+	},
+	documents: [
+		{
+			key: "bizReg",
+			label: "사업자등록증",
+			condition: "always",
+			haveHint: null
+		},
+		{
+			key: "financial",
+			label: "표준재무제표 (3개년)",
+			condition: "always",
+			haveHint: null
+		},
+		{
+			key: "vat",
+			label: "부가세과세표준증명원",
+			condition: "always",
+			haveHint: null
+		},
+		{
+			key: "taxClear",
+			label: "국세/지방세 납세증명서",
+			condition: "always",
+			haveHint: "taxClear"
+		},
+		{
+			key: "insuranceList",
+			label: "4대보험 가입자 명부",
+			condition: "hasEmployees",
+			haveHint: null
+		},
+		{
+			key: "bizPlan",
+			label: "사업계획서",
+			condition: "always",
+			haveHint: "bizPlanReady"
+		},
+		{
+			key: "quote",
+			label: "설비 견적서",
+			condition: "facility",
+			haveHint: "quoteReady"
+		},
+		{
+			key: "machinePhoto",
+			label: "기계/설비 사진",
+			condition: "facility",
+			haveHint: "assetEvidence"
+		},
+		{
+			key: "factoryPhoto",
+			label: "공장/사업장 사진",
+			condition: "manufacturingOrFacility",
+			haveHint: "assetEvidence"
+		},
+		{
+			key: "clientContract",
+			label: "거래처 계약서/발주서",
+			condition: "majorClients",
+			haveHint: "majorClients"
+		},
+		{
+			key: "patentCert",
+			label: "특허증/출원서",
+			condition: "patent",
+			haveHint: "patent"
+		},
+		{
+			key: "labCert",
+			label: "기업부설연구소 인정서",
+			condition: "lab",
+			haveHint: "lab"
+		},
+		{
+			key: "bizCert",
+			label: "기업인증서 (벤처/이노비즈/메인비즈 등)",
+			condition: "certs",
+			haveHint: "certs"
+		},
+		{
+			key: "corpRegistry",
+			label: "법인등기부등본",
+			condition: "corp",
+			haveHint: null
+		},
+		{
+			key: "shareholders",
+			label: "주주명부 (법인)",
+			condition: "corp",
+			haveHint: null
+		},
+		{
+			key: "lease",
+			label: "사업장 임대차계약서",
+			condition: "leased",
+			haveHint: "leaseReady"
+		},
+		{
+			key: "ownDeed",
+			label: "사업장 등기부등본 (자가)",
+			condition: "owned",
+			haveHint: null
+		},
+		{
+			key: "adData",
+			label: "광고 성과 데이터 (ROAS·전환)",
+			condition: "advertising",
+			haveHint: null
+		},
+		{
+			key: "inventoryData",
+			label: "재고 회전·정산 데이터",
+			condition: "inventory",
+			haveHint: null
+		},
+		{
+			key: "exportProof",
+			label: "수출실적증명원",
+			condition: "export",
+			haveHint: "export"
+		},
+		{
+			key: "loanStatus",
+			label: "기대출 내역 (기관/시기/금액)",
+			condition: "hasDebt",
+			haveHint: null
+		},
+		{
+			key: "idCard",
+			label: "대표자 신분증",
+			condition: "always",
+			haveHint: null
+		},
+		{
+			key: "salesEvidence",
+			label: "매출 증빙 (POS/정산/세금계산서)",
+			condition: "always",
+			haveHint: "salesEvidenceReady"
+		}
+	]
+}, Ql = Zl.documents;
+function $l(e, t) {
+	switch (e) {
+		case "always": return !0;
+		case "hasEmployees": return t.input.employees !== "0명";
+		case "facility": return t.facilityIntent;
+		case "manufacturingOrFacility": return t.hasManufacturing || t.facilityIntent;
+		case "majorClients": return t.input.majorClients !== "없음";
+		case "patent": return t.hasPatent;
+		case "lab": return t.hasLab;
+		case "certs": return t.hasCerts || t.hasVenture;
+		case "corp": return t.isCorp;
+		case "leased": return t.input.premises === "임차" || t.input.premises === "미확인";
+		case "owned": return t.input.premises === "자가";
+		case "advertising": return t.input.workingCapitalUse === "광고비";
+		case "inventory": return t.input.workingCapitalUse === "재고매입";
+		case "export": return t.hasExport;
+		case "hasDebt": return t.input.existingDebtLevel !== "없음" && t.input.existingDebtLevel !== void 0;
+		default: return !1;
+	}
+}
+function eu(e, t) {
+	if (!e) return !1;
+	switch (e) {
+		case "assetEvidence": return t.input.assetEvidence === "있음";
+		case "majorClients": return t.input.majorClients === "있음";
+		case "patent": return t.hasPatent;
+		case "lab": return t.hasLab;
+		case "certs": return t.hasCerts;
+		case "export": return t.hasExport;
+		case "bizPlanReady": return t.input.bizPlanReadiness === "자료 충분";
+		case "taxClear": return t.input.taxArrears === "없음" && t.input.insuranceArrears === "없음";
+		case "quoteReady": return t.input.quoteReady === "있음";
+		case "leaseReady": return t.input.leaseReady === "있음";
+		case "salesEvidenceReady": return t.input.salesEvidenceReady === "있음";
+		default: return !1;
+	}
+}
+function tu(e) {
+	let t = [], n = new Set(e.input.haveDocs ?? []);
+	for (let r of Ql) {
+		if (!$l(r.condition, e)) continue;
+		let i = n.has(r.key) || eu(r.haveHint, e);
+		t.push({
+			label: r.label,
+			status: i ? "확보" : "요청 필요",
+			note: !i && r.condition !== "always" ? "이 고객 조건에서 심사에 필요한 자료입니다." : void 0
+		});
+	}
+	return t.sort((e, t) => e.status === t.status ? 0 : e.status === "요청 필요" ? -1 : 1);
+}
+//#endregion
+//#region src/tools/policyFunding/engine/growthEngine.ts
+var nu = {
+	meta: {
+		title: "업종별 성장 포인트 (심사관이 좋아하는 키워드)",
+		source: "김팀장 전자책 업종별 승인 패턴 + 사업계획 작성 포인트",
+		description: "growthEngine·storyEngine·planEngine 이 업종별 강조 키워드를 읽어 사업계획 문장과 점수 판단에 쓴다."
+	},
+	industries: [
+		{
+			category: "제조",
+			keywords: [
+				"생산성",
+				"불량률",
+				"납기",
+				"자동화",
+				"원가절감",
+				"가동률"
+			],
+			reviewerNote: "설비·기술·납기 구조를 숫자로 설명. '기계 사면 생산량 몇 배'의 인과가 핵심.",
+			storyHooks: [
+				"생산능력 부족으로 주문을 거절 중",
+				"노후 설비로 불량률 상승·납기 지연",
+				"자동화로 원가·인건비 절감"
+			]
+		},
+		{
+			category: "음식/외식",
+			keywords: [
+				"회전율",
+				"배달",
+				"고정비",
+				"객단가",
+				"재방문"
+			],
+			reviewerNote: "'장사가 어렵다'가 아니라 배달 수수료·고정비·설비 병목·회전율을 숫자로.",
+			storyHooks: [
+				"피크타임 설비 병목으로 회전율 한계",
+				"배달 수수료·광고비 구조 개선",
+				"객단가·재방문율 상승 전략"
+			]
+		},
+		{
+			category: "도소매",
+			keywords: [
+				"재고회전",
+				"광고",
+				"마진",
+				"재구매",
+				"정산주기"
+			],
+			reviewerNote: "정산 지연·재고 선매입·광고비 선투입으로 꼬인 현금흐름을 구조로 설명.",
+			storyHooks: [
+				"재고 선매입으로 단가·마진 개선",
+				"광고 효율(ROAS) 기반 성장",
+				"품절 기회손실 회수"
+			]
+		},
+		{
+			category: "IT/지식서비스",
+			keywords: [
+				"구독",
+				"사용자",
+				"확장성",
+				"반복매출",
+				"MAU"
+			],
+			reviewerNote: "매출보다 기술력·확장성. 사용자 증가와 반복매출 구조를 강조.",
+			storyHooks: [
+				"사용자 증가 대비 인프라 확충",
+				"구독(반복매출) 전환",
+				"기술 상용화 단계"
+			]
+		},
+		{
+			category: "서비스",
+			keywords: [
+				"인력",
+				"자동화",
+				"예약",
+				"고객증가",
+				"객단가"
+			],
+			reviewerNote: "장비·인력 구조 개선으로 처리량(회전율)과 객단가를 올리는 논리.",
+			storyHooks: [
+				"장비 교체로 시술(처리) 시간 단축",
+				"예약 시스템으로 노쇼 감소",
+				"프리미엄 서비스 추가"
+			]
+		},
+		{
+			category: "건설/기타",
+			keywords: [
+				"수주",
+				"계약",
+				"공정관리",
+				"장비",
+				"안전"
+			],
+			reviewerNote: "수주 기반 업종은 계약서·세금계산서로 매출 지속성을 증명.",
+			storyHooks: [
+				"수주 확대 대비 장비·인력 확충",
+				"공정 단축으로 수주 경쟁력",
+				"계약 기반 매출 안정성"
+			]
+		}
+	]
+}.industries;
+function ru(e) {
+	return nu.find((t) => t.category === e) ?? nu.find((e) => e.category === "건설/기타");
+}
+//#endregion
+//#region src/tools/policyFunding/engine/trackEngine.ts
+var iu = {
+	meta: {
+		title: "세부 자금 트랙 (특화·우대 자금)",
+		source: "김팀장 전자책 승인 케이스(혁신성장촉진자금·스마트자금 등) + 소진공/중진공 특화자금 실무 패턴",
+		description: "일반 기관 추천 위에, 고객 조건에 맞는 세부 트랙(우대 자금) 가능성을 판정한다. trackEngine 이 conditions 를 프로필 신호로 평가한다."
+	},
+	tracks: [
+		{
+			key: "innovation-growth",
+			name: "혁신성장촉진자금",
+			agencies: ["소상공인시장진흥공단"],
+			recommendConditions: [
+				"자동화 기기(서빙로봇·테이블오더 등) 도입/도입 예정",
+				"생산성 향상 목적의 시설투자",
+				"제조·음식·서비스 소상공인"
+			],
+			signals: {
+				any: ["automation", "facilityIntent"],
+				boost: ["manufacturing", "smallBiz"]
+			},
+			requires: { smallBiz: !0 },
+			checkQuestions: ["자동화 기기(테이블오더·서빙로봇·키오스크 등)를 도입했거나 도입 예정인가요?", "도입 후 생산성(회전율) 변화를 숫자로 설명할 수 있나요?"],
+			requiredDocuments: ["기기 견적서 또는 도입 계약", "도입 목적·효과 설명 자료"],
+			favorableIndustries: [
+				"음식/외식",
+				"제조",
+				"서비스"
+			],
+			cautions: ["세부 공고와 접수 시점 확인 필요", "일반 자금 대비 요건 확인 필수"],
+			consultingScript: "자동화 기기를 도입하셨다면 일반 자금보다 한도·금리가 유리한 혁신성장촉진자금을 먼저 확인하겠습니다. 실제로 테이블오더 하나로 자금 요건이 바뀐 사례가 있습니다."
+		},
+		{
+			key: "smart-factory",
+			name: "스마트공장/자동화",
+			agencies: ["중소벤처기업진흥공단", "정부지원사업"],
+			recommendConditions: [
+				"제조업",
+				"설비 자동화·공정 개선 계획",
+				"생산 데이터 관리 의지"
+			],
+			signals: {
+				all: ["manufacturing"],
+				any: ["facilityIntent", "automation"]
+			},
+			checkQuestions: ["자동화하려는 공정이 무엇인가요?", "현재 생산 병목·불량률을 숫자로 알고 있나요?"],
+			requiredDocuments: ["설비 견적서", "공정도·생산 현황 자료"],
+			favorableIndustries: ["제조"],
+			cautions: ["스마트공장 지원사업은 공고 기간이 정해져 있음", "자부담 비율 확인"],
+			consultingScript: "제조 설비 투자라면 스마트공장 지원사업과 중진공 시설자금을 병행 검토하면 무상+융자 조합이 가능합니다."
+		},
+		{
+			key: "digital-transform",
+			name: "디지털전환",
+			agencies: ["소상공인시장진흥공단", "정부지원사업"],
+			recommendConditions: ["오프라인 중심 사업의 온라인 확장", "스마트 기기·시스템 도입"],
+			signals: { any: [
+				"onlineSales",
+				"automation",
+				"itService"
+			] },
+			checkQuestions: ["온라인 판매나 예약·주문 시스템 도입 계획이 있나요?"],
+			requiredDocuments: ["도입 시스템 견적/계획", "현재 매출 구조 자료"],
+			favorableIndustries: [
+				"도소매",
+				"서비스",
+				"음식/외식"
+			],
+			cautions: ["단순 장비 구입이 아닌 '전환 스토리'가 필요"],
+			consultingScript: "디지털 전환(온라인·스마트화) 계획이 있으면 스마트 자금 계열 우대 트랙을 노릴 수 있습니다."
+		},
+		{
+			key: "online-platform",
+			name: "온라인 판매/플랫폼",
+			agencies: ["소상공인시장진흥공단", "중소벤처기업진흥공단"],
+			recommendConditions: ["온라인 쇼핑몰·플랫폼 매출 보유", "온라인 매출 성장세"],
+			signals: {
+				any: ["onlineSales"],
+				boost: ["growth"]
+			},
+			checkQuestions: ["온라인 매출 비중과 정산 데이터를 확보할 수 있나요?", "판매 채널(스마트스토어·쿠팡 등)은 어디인가요?"],
+			requiredDocuments: ["플랫폼 정산 내역", "온라인 매출 증빙"],
+			favorableIndustries: ["도소매"],
+			cautions: ["정산 주기로 인한 현금 공백을 논리로 설명"],
+			consultingScript: "온라인 매출 데이터 자체가 무기입니다. 정산 내역을 정리하면 온라인 판매 이력을 확장성으로 어필할 수 있습니다."
+		},
+		{
+			key: "export",
+			name: "수출/해외진출",
+			agencies: ["수출바우처", "중소벤처기업진흥공단"],
+			recommendConditions: ["수출 실적 또는 구체적 수출 계획"],
+			signals: { all: ["export"] },
+			checkQuestions: ["수출실적증명원을 발급받을 수 있나요?", "해외 바이어·계약이 있나요?"],
+			requiredDocuments: ["수출실적증명원", "해외 거래 계약/인보이스"],
+			favorableIndustries: ["제조", "도소매"],
+			cautions: ["실적 없으면 '계획'만으로는 약함 — 바이어 근거 필요"],
+			consultingScript: "수출 실적이 있으면 수출바우처와 무역금융까지 연계해 다음 단계 자금을 설계할 수 있습니다."
+		},
+		{
+			key: "esg",
+			name: "탄소중립/ESG",
+			agencies: ["중소벤처기업진흥공단", "정부지원사업"],
+			recommendConditions: ["에너지 절감·친환경 설비 교체", "제조업 노후설비 교체"],
+			signals: { all: ["manufacturing", "facilityIntent"] },
+			checkQuestions: ["교체 설비가 에너지 절감형인가요?", "전기료·연료비 절감 효과를 계산할 수 있나요?"],
+			requiredDocuments: ["설비 사양서(에너지 효율)", "전기료 고지서"],
+			favorableIndustries: ["제조"],
+			cautions: ["친환경 요건 해당 여부를 견적 단계에서 확인"],
+			consultingScript: "노후설비를 고효율 설비로 바꾸는 거라면 탄소중립 관련 우대 트랙 해당 여부를 함께 확인하겠습니다."
+		},
+		{
+			key: "rnd",
+			name: "R&D/기술개발",
+			agencies: ["정부 R&D 무상 지원금", "기술보증기금"],
+			recommendConditions: ["기술개발 아이템 보유", "특허·연구소·기술인력"],
+			signals: { any: ["tech"] },
+			checkQuestions: ["개발하려는 기술·과제 아이템이 있나요?", "연구 인력이 있나요?"],
+			requiredDocuments: ["기술개발 계획", "특허·연구소 증빙"],
+			favorableIndustries: ["제조", "IT/지식서비스"],
+			cautions: ["무상 R&D는 경쟁·정산이 까다로움 — 수행 역량 필요"],
+			consultingScript: "기술 개발 요소가 있으면 갚는 돈(융자) 전에 안 갚는 돈(R&D 무상)을 먼저 확인하는 게 순서입니다."
+		},
+		{
+			key: "youth-startup",
+			name: "청년창업",
+			agencies: ["중소벤처기업진흥공단", "소상공인시장진흥공단"],
+			recommendConditions: ["만 39세 이하 대표", "창업 초기(7년 미만, 특히 3년 미만)"],
+			signals: {
+				all: ["youth"],
+				boost: ["earlyStage"]
+			},
+			requires: { maxYears: 7 },
+			checkQuestions: ["대표님이 만 39세 이하인가요?", "관련 업종 경력이 있나요? (매출 없어도 경력으로 승부 가능)"],
+			requiredDocuments: ["대표 신분증", "경력 증빙"],
+			favorableIndustries: ["전 업종"],
+			cautions: ["청년전용자금은 사업계획서·발표 완성도가 관건"],
+			consultingScript: "만 39세 이하시면 청년전용자금이 열립니다. 매출 0원이어도 경력과 사업계획서로 최대 한도를 받은 사례가 있습니다."
+		},
+		{
+			key: "startup-base",
+			name: "창업기반지원자금",
+			agencies: ["중소벤처기업진흥공단"],
+			recommendConditions: ["업력 7년 미만 중소기업"],
+			signals: {
+				all: ["under7y"],
+				boost: ["manufacturing", "tech"]
+			},
+			requires: { maxYears: 7 },
+			checkQuestions: ["사업 개시일(업력)이 7년 미만인가요?", "올해 공고의 제외 업종·한도를 확인했나요?"],
+			requiredDocuments: ["사업자등록증(개업일 확인)", "사업계획서"],
+			favorableIndustries: ["제조", "IT/지식서비스"],
+			cautions: ["업력 7년 미만만 해당", "세부 요건·한도는 2026 공고 ★확인"],
+			consultingScript: "업력 7년 미만이면 중진공 창업기반지원자금을 함께 확인하겠습니다. 세부 요건은 올해 공고로 먼저 확인합니다."
+		},
+		{
+			key: "women",
+			name: "여성기업",
+			agencies: ["소상공인시장진흥공단", "신용보증기금"],
+			recommendConditions: ["여성기업 인증 보유 또는 여성 대표"],
+			signals: { all: ["womenCert"] },
+			checkQuestions: ["여성기업 확인서를 보유하고 있나요?"],
+			requiredDocuments: ["여성기업 확인서"],
+			favorableIndustries: ["전 업종"],
+			cautions: ["인증이 없으면 발급부터 (요건 충족 시 무료)"],
+			consultingScript: "여성기업 확인서가 있으면 가점과 우대 트랙이 함께 열립니다."
+		},
+		{
+			key: "restart",
+			name: "재창업",
+			agencies: ["중소벤처기업진흥공단", "소상공인시장진흥공단"],
+			recommendConditions: ["폐업·회생 이후 재창업", "신용회복 이력"],
+			signals: { any: ["reliefHistory"] },
+			requires: { notInBankruptcy: !0 },
+			checkQuestions: ["과거 폐업·회생 이력이 있나요?", "현재 신용 회복 상태는 어떤가요?"],
+			requiredDocuments: ["신용회복 관련 서류", "재창업 사업계획"],
+			favorableIndustries: ["전 업종"],
+			cautions: ["재창업 전용 트랙은 일반 자금과 요건이 다름 — 이력을 숨기지 말 것"],
+			consultingScript: "재기 이력이 있다면 오히려 재창업 전용 트랙이 있습니다. 이력을 숨기기보다 전용 경로로 접근하는 게 빠릅니다."
+		},
+		{
+			key: "employment",
+			name: "고용창출",
+			agencies: ["중소벤처기업진흥공단", "고용지원금"],
+			recommendConditions: ["추가 채용 계획", "최근 고용 증가"],
+			signals: { any: ["hiring"] },
+			checkQuestions: ["몇 명을 언제 채용할 계획인가요?", "청년 채용이 포함되나요?"],
+			requiredDocuments: ["채용 계획", "4대보험 가입자 명부"],
+			favorableIndustries: ["전 업종"],
+			cautions: ["고용 계획은 심사 가점 + 고용지원금 병행 포인트"],
+			consultingScript: "채용 계획이 있으면 정책자금 가점과 고용지원금을 동시에 잡을 수 있습니다."
+		},
+		{
+			key: "regional",
+			name: "지역특화",
+			agencies: ["지역신용보증재단", "지자체"],
+			recommendConditions: ["지자체·지역재단의 분기별 한시 특례자금 대상"],
+			signals: { any: ["smallBiz"] },
+			checkQuestions: ["사업장 소재지(관할 재단)가 어디인가요?"],
+			requiredDocuments: ["사업자등록증(소재지 확인)"],
+			favorableIndustries: ["전 업종(소상공인)"],
+			cautions: ["지역별·분기별 한시 상품이라 타이밍이 전부 — 관할 재단 공고 확인"],
+			consultingScript: "매출이 없어도 지역별·분기별 한시 특례자금 경로가 있습니다. 관할 재단 공고를 제가 확인하겠습니다."
+		}
+	]
+}.tracks;
+function au(e, t) {
+	let n = ((t.input.actualBusiness ?? "") + (t.input.industry ?? "")).toLowerCase();
+	switch (e) {
+		case "manufacturing": return {
+			hit: t.hasManufacturing,
+			reason: "제조업"
+		};
+		case "facilityIntent": return {
+			hit: t.facilityIntent,
+			reason: "시설투자(설비) 목적"
+		};
+		case "automation": return {
+			hit: /자동화|로봇|키오스크|테이블오더|스마트/.test(n) || t.facilityIntent && (t.input.facilityUse === "설비교체" || t.input.facilityUse === "기계구입"),
+			reason: "자동화·설비 도입"
+		};
+		case "onlineSales": return {
+			hit: /온라인|쇼핑몰|커머스|플랫폼|스토어/.test(n) || t.industryCategory === "도소매" && t.input.workingCapitalUse === "광고비" || t.industryCategory === "도소매" && t.input.workingCapitalUse === "재고매입",
+			reason: "온라인 판매 기반"
+		};
+		case "itService": return {
+			hit: t.industryCategory === "IT/지식서비스",
+			reason: "IT·플랫폼 업종"
+		};
+		case "export": return {
+			hit: t.hasExport,
+			reason: "수출 실적·계획"
+		};
+		case "tech": return {
+			hit: t.hasTech,
+			reason: "기술·특허·연구소 보유"
+		};
+		case "youth": return {
+			hit: t.isYouth,
+			reason: "만 39세 이하 청년 대표"
+		};
+		case "earlyStage": return {
+			hit: t.yearsIdx >= 0 && t.yearsIdx <= 1,
+			reason: "창업 초기(3년 이내)"
+		};
+		case "under7y": return {
+			hit: t.yearsIdx >= 0 && t.yearsIdx <= 2,
+			reason: "업력 7년 미만"
+		};
+		case "womenCert": return {
+			hit: (t.input.bonusItems ?? []).includes("여성기업"),
+			reason: "여성기업 인증"
+		};
+		case "reliefHistory": return {
+			hit: t.input.debtRelief === "신용회복" || t.input.debtRelief === "회생" || t.input.debtRelief === "파산",
+			reason: "재기(신용회복·회생) 이력"
+		};
+		case "hiring": return {
+			hit: t.hasEmploymentGrowth,
+			reason: "채용 계획·고용 증가"
+		};
+		case "smallBiz": return {
+			hit: t.revenueEok < 10 && qc(t) === "yes",
+			reason: "소상공인 규모"
+		};
+		case "growth": return {
+			hit: t.growth,
+			reason: "매출 성장세"
+		};
+		default: return { hit: !1 };
+	}
+}
+function ou(e) {
+	let t = [], n = qc(e), r = e.input.debtRelief === "파산" || e.input.debtRelief === "회생";
+	for (let i of iu) {
+		let a = [], o = [], s = null, c = !0, l = i.requires ?? {};
+		if (l.maxYears === 7 && !(e.yearsIdx >= 0 && e.yearsIdx <= 2)) continue;
+		if (l.smallBiz) {
+			if (n === "no") continue;
+			n === "unsure" && (s = "보통", o.push("★ 소상공인 해당 여부(업종별 상시근로자 기준) 확인"));
+		}
+		l.notInBankruptcy && r && (s = "보통", o.push(`★ ${e.input.debtRelief} 진행 중이면 면책·인가 뒤에 신청 — 진행 상태 확인`));
+		for (let t of i.signals.all ?? []) {
+			let n = au(t, e);
+			if (!n.hit) {
+				c = !1;
+				break;
+			}
+			n.reason && a.push(n.reason);
+		}
+		if (!c) continue;
+		let u = i.signals.any ?? [];
+		if (u.length > 0) {
+			let t = u.map((t) => au(t, e)).filter((e) => e.hit);
+			if (t.length === 0) continue;
+			for (let e of t) e.reason && !a.includes(e.reason) && a.push(e.reason);
+		}
+		let d = 0;
+		for (let t of i.signals.boost ?? []) {
+			let n = au(t, e);
+			n.hit && (d += 1, n.reason && !a.includes(n.reason) && a.push(n.reason));
+		}
+		i.favorableIndustries.some((t) => !t.startsWith("전 업종") && t.includes(e.industryCategory)) && (d += 1);
+		let f = a.length >= 2 || d >= 1 ? "높음" : "보통";
+		s && f === "높음" && (f = s), t.push({
+			key: i.key,
+			name: i.name,
+			level: f,
+			reasons: a.slice(0, 4),
+			cautions: [...o, ...i.cautions].slice(0, 2),
+			requiredDocuments: i.requiredDocuments.slice(0, 3),
+			consultingScript: i.consultingScript
+		});
+	}
+	return t.sort((e, t) => e.level === t.level ? 0 : e.level === "높음" ? -1 : 1).slice(0, 5);
+}
+var su = {
+	meta: {
+		title: "기관별 사업계획 전략 흐름",
+		source: "김팀장 전자책 기관 전략 + 인콜 면담 포인트 + 승인 케이스 패턴",
+		description: "'어디를 추천하는가'를 넘어 '왜 승인될 것 같은가 / 어떤 논리로 써야 하는가'를 코칭한다. strategyEngine 이 1순위 기관의 전략 흐름을 읽어 전략 카드를 만든다."
+	},
+	strategies: [
+		{
+			agencyKey: "kibo",
+			agencyName: "기술보증기금",
+			flow: [
+				"기술성 강조",
+				"특허·인증",
+				"거래처 확보",
+				"시장성",
+				"기술 차별성",
+				"시설 투자 이유"
+			],
+			summary: "매출 숫자보다 '기술이 돈이 된다'는 사슬을 보여주는 것이 핵심입니다. 특허·거래처·시장성으로 기술을 매출로 연결하세요.",
+			winReason: "기술평가에서 가점을 받아 매출 규모의 한계를 넘을 수 있습니다."
+		},
+		{
+			agencyKey: "kodit",
+			agencyName: "신용보증기금",
+			flow: [
+				"재무 안정성",
+				"현금흐름",
+				"매출 성장",
+				"상환 능력",
+				"거래처 확보"
+			],
+			summary: "재무제표 정합성과 상환 능력을 숫자로 증명하는 것이 핵심입니다. 성장성은 보수적 숫자로 뒷받침하세요.",
+			winReason: "안정적 재무·상환 논리가 서면 체급에 맞는 한도를 받을 수 있습니다."
+		},
+		{
+			agencyKey: "kosme",
+			agencyName: "중소벤처기업진흥공단",
+			flow: [
+				"시설 투자",
+				"생산성 향상",
+				"고용",
+				"시장 확대",
+				"수출",
+				"자동화"
+			],
+			summary: "투자→생산성→고용→시장확대의 정책 목적 선순환을 그리는 것이 핵심입니다. 사업계획서·발표 완성도가 결과를 좌우합니다.",
+			winReason: "성장·일자리 정책 목적에 부합하면 직접대출 저리 조달이 가능합니다."
+		},
+		{
+			agencyKey: "semas",
+			agencyName: "소상공인시장진흥공단",
+			flow: [
+				"운영자금 필요성",
+				"긴급성",
+				"고금리 대환",
+				"매출 회복",
+				"생존 전략"
+			],
+			summary: "거창한 비전보다 자금 사용처의 구체성·긴급성과 '갚을 수 있다'는 운영 계획을 보여주는 것이 핵심입니다.",
+			winReason: "실체와 절실함, 구체적 사용처가 확인되면 빠르게 승인됩니다."
+		},
+		{
+			agencyKey: "regional",
+			agencyName: "지역신용보증재단",
+			flow: [
+				"대표자 성실성",
+				"사업 실체",
+				"매출 흐름",
+				"신용 관리 계획",
+				"지역 기여"
+			],
+			summary: "대표자 스토리(경력·성실함)와 실제 영업 실체로 신뢰를 쌓는 것이 핵심입니다.",
+			winReason: "사람과 사업 실체에 대한 신뢰가 서면 소액 보증이 열립니다."
+		},
+		{
+			agencyKey: "misaeng",
+			agencyName: "미소금융",
+			flow: [
+				"긴급성",
+				"고금리 정리 순서",
+				"소액 상환 계획",
+				"자활 의지"
+			],
+			summary: "고금리 부채 정리 계획과 소액이라도 확실히 갚겠다는 상환 계획, 재기 의지를 진솔하게 보여주세요.",
+			winReason: "성실 상환 의지가 확인되면 다음 기관으로 가는 첫 단추가 됩니다."
+		}
+	]
+}, cu = {
+	meta: {
+		title: "사업계획 논리 흐름 (심사관이 좋아하는 7단계)",
+		source: "김팀장 전자책 사업계획 작성법 + 승인 케이스 논리 구조 + 심사평 패턴",
+		description: "문장이 아니라 '논리 흐름'을 먼저 설계한다. strategyEngine 이 이 7단계를 읽어 대표에게 '어떤 순서의 논리로 써야 하는가'를 코칭한다. 각 step 의 question 은 대표에게 물어볼 것, guide 는 심사관 관점의 작성 방향.",
+		principle: "정책자금 심사관은 '이 돈이 매출·고용으로 돌아오는가'를 본다. 순서: 문제 → 필요 → 사용 → 개선 → 매출 → 고용 → 미래. 이 사슬이 끊기지 않아야 승인된다."
+	},
+	logicFlow: [
+		{
+			no: 1,
+			key: "problem",
+			title: "현재 문제 정의",
+			question: "지금 사업에서 가장 걸리는 문제(병목)는 무엇인가요?",
+			guide: "막연한 어려움이 아니라, 돈으로 풀리는 구체적 병목으로 좁힙니다. '주문은 있는데 생산이 못 따라간다' 처럼 수요가 있는데 못 받는 상황이 가장 강합니다.",
+			reviewerLikes: "문제가 구체적이고, 그 문제가 매출 손실로 연결됨이 보일 때"
+		},
+		{
+			no: 2,
+			key: "needFund",
+			title: "왜 자금이 필요한가",
+			question: "그 문제를 자기 힘으로 못 푸는 이유가 무엇인가요?",
+			guide: "'지금이 적기인 이유'와 '자체 자금으로 안 되는 이유'를 함께 씁니다. 기회가 확인됐는데 자금 시점을 놓치면 손실이 누적된다는 긴급성을 만듭니다.",
+			reviewerLikes: "자금의 필요가 사업 확대의 필연으로 읽힐 때 (연명용이 아니라)"
+		},
+		{
+			no: 3,
+			key: "useOfFund",
+			title: "어디에 쓰는가",
+			question: "받은 자금을 항목별로 얼마씩, 언제 쓸 계획인가요?",
+			guide: "항목·금액·시기를 견적 기준으로 명세화합니다. '운영자금 5천'이 아니라 '설비 3천(견적 첨부)+원재료 1.5천+마케팅 0.5천'처럼 쪼갤수록 신뢰가 올라갑니다.",
+			reviewerLikes: "사용처가 증빙 가능한 항목으로 구성되고 자기자금이 일부 섞여 있을 때"
+		},
+		{
+			no: 4,
+			key: "afterEffect",
+			title: "사용 후 무엇이 좋아지나",
+			question: "그 돈을 쓰고 나면 숫자가 어떻게 바뀌나요? (생산량·납기·불량률 등)",
+			guide: "투입 → 개선 지표를 숫자로 연결합니다. 생산량 +XX%, 납기 -XX일, 불량률 -XXp 처럼 '눈에 보이는 변화'를 만듭니다. 이 단계가 매출 논리의 다리입니다.",
+			reviewerLikes: "자금 → 물리적 개선 지표의 인과가 끊기지 않을 때"
+		},
+		{
+			no: 5,
+			key: "revenueUp",
+			title: "매출이 증가하는 이유",
+			question: "그 개선이 왜 매출 증가로 이어지나요? (이미 확보된 수요가 있나요?)",
+			guide: "개선 지표를 매출로 환산합니다. '납기 단축 → 거절하던 주문 수용 → 거래처 확대 → 월 매출 +XX'. 거래처 발주·계약이 있으면 '이미 예약된 수요'로 강하게 씁니다. 숫자는 보수적으로.",
+			reviewerLikes: "매출 증가분이 근거(주문·계약·추세) 위에 서 있고 과장이 없을 때"
+		},
+		{
+			no: 6,
+			key: "employmentUp",
+			title: "고용이 증가하는 이유",
+			question: "매출이 늘면 사람을 몇 명 더 뽑게 되나요? (청년 채용 가능한가요?)",
+			guide: "매출 증가 → 처리량 증가 → 채용의 필연을 씁니다. 4대보험 기준 인원, 청년 채용이면 가점을 명시. 정책자금의 최종 목적(일자리)에 정확히 부합하는 단계입니다.",
+			reviewerLikes: "고용이 자금의 결과로 자연스럽게 발생하고, 청년·신규 고용이 포함될 때"
+		},
+		{
+			no: 7,
+			key: "futurePlan",
+			title: "향후 계획 (성장·상환)",
+			question: "1~3년 뒤 목표와, 개선된 현금흐름으로 어떻게 갚을 계획인가요?",
+			guide: "성장 로드맵과 상환 재원을 함께 씁니다. '개선된 현금흐름에서 무리 없이 상환 → 성실 상환으로 신뢰 축적 → 다음 단계 성장 자금'으로 마무리하면 심사관이 안심합니다.",
+			reviewerLikes: "성장 의지와 상환 안정성이 동시에 보이고, 다음 스텝이 그려질 때"
+		}
+	],
+	agencyEmphasis: [
+		{
+			agencyKey: "kibo",
+			emphasisSteps: ["afterEffect", "revenueUp"],
+			note: "기보는 4·5단계(기술이 매출로 연결되는 개선→매출 사슬)를 특히 두껍게 쓰세요."
+		},
+		{
+			agencyKey: "kodit",
+			emphasisSteps: ["revenueUp", "futurePlan"],
+			note: "신보는 5·7단계(매출 근거와 상환 재원)를 숫자로 두껍게 쓰세요."
+		},
+		{
+			agencyKey: "kosme",
+			emphasisSteps: ["afterEffect", "employmentUp"],
+			note: "중진공은 4·6단계(생산성 개선과 고용 창출)를 정책 목적에 맞춰 두껍게 쓰세요."
+		},
+		{
+			agencyKey: "semas",
+			emphasisSteps: ["useOfFund", "futurePlan"],
+			note: "소진공은 3·7단계(구체적 사용처와 상환 계획)를 생활밀착 언어로 두껍게 쓰세요."
+		},
+		{
+			agencyKey: "regional",
+			emphasisSteps: ["problem", "futurePlan"],
+			note: "지역재단은 1·7단계(실체 있는 문제와 성실 상환 의지)를 대표 스토리와 함께 쓰세요."
+		},
+		{
+			agencyKey: "misaeng",
+			emphasisSteps: ["needFund", "futurePlan"],
+			note: "미소금융은 2·7단계(자금의 절실함과 소액 상환 의지)를 진솔하게 쓰세요."
+		}
+	]
+}, lu = su.strategies, uu = cu.logicFlow, du = cu.agencyEmphasis, fu = {
+	기술보증기금: "kibo",
+	신용보증기금: "kodit",
+	중소벤처기업진흥공단: "kosme",
+	소상공인시장진흥공단: "semas",
+	지역신용보증재단: "regional",
+	미소금융: "misaeng"
+};
+function pu(e) {
+	if (fu[e]) return fu[e];
+	let t = Object.keys(fu).find((t) => e.includes(t));
+	return t ? fu[t] : "semas";
+}
+function mu(e) {
+	let t = pu(e), n = lu.find((e) => e.agencyKey === t) ?? lu.find((e) => e.agencyKey === "semas");
+	return {
+		agency: n.agencyName,
+		flow: n.flow,
+		summary: n.summary,
+		winReason: n.winReason
+	};
+}
+function hu(e) {
+	let t = pu(e), n = du.find((e) => e.agencyKey === t)?.emphasisSteps ?? [];
+	return uu.map((e) => ({
+		no: e.no,
+		key: e.key,
+		title: e.title,
+		question: e.question,
+		guide: e.guide,
+		emphasized: n.includes(e.key)
+	}));
+}
+function gu(e, t) {
+	let n = [], r = t[0], i = t[1];
+	if (!r) return n;
+	let a = pu(r), o = e, s = {
+		kibo: o.hasTech ? "기술·특허·인증 강점이 있어, 매출 규모로 겨루는 신용보증기금보다 기술평가로 한도를 키울 수 있는 기술보증기금이 더 유리합니다." : "기술 요소를 살릴 수 있어 기술보증기금을 1순위로 두었습니다.",
+		kodit: "매출·재무 흐름이 안정적이어서, 기술평가 비중이 큰 기술보증기금보다 재무·상환 논리로 체급에 맞는 한도를 받는 신용보증기금이 더 적합합니다.",
+		kosme: "시설 투자와 고용 계획이 있어, 운영자금 중심의 소상공인시장진흥공단보다 투자·성장·일자리 정책 목적에 맞는 중소벤처기업진흥공단이 더 유리합니다.",
+		semas: o.lowCredit ? "저신용·소액 상황이라, 재무·기술 심사가 까다로운 보증기금보다 자금 사용처의 구체성과 절실함으로 빠르게 승인되는 소상공인시장진흥공단이 더 현실적입니다." : "소상공인 규모와 운영자금 성격상, 성장·기술 평가 중심 기관보다 사용처 구체성으로 승부하는 소상공인시장진흥공단이 더 적합합니다.",
+		regional: "신용·규모 이슈로 중앙 보증기금 문턱이 높아, 대표 성실성과 사업 실체로 소액 보증이 열리는 지역신용보증재단이 더 현실적입니다.",
+		misaeng: "고금리 부채 정리와 재기가 급한 상황이라, 일반 정책자금보다 소액·자활 중심의 미소금융이 첫 단추로 적합합니다."
+	};
+	return n.push(s[a] ?? `현재 조건에서 ${N(r, "이/가")} 가장 적합합니다.`), i && n.push(`2순위 ${N(i, "은/는")} 백업으로 남겨두되, ${a === "kibo" ? "기술 증빙이 약해질 경우" : a === "kosme" ? "시설·고용 계획이 축소될 경우" : "1순위 진행이 막힐 경우"} 전환을 검토하면 됩니다.`), o.taxBlocked && n.push("단, 어느 기관이든 체납이 있으면 사업성 이전에 접수가 막힙니다. 완납이 최우선 전제입니다."), n;
+}
+//#endregion
+//#region src/tools/policyFunding/engine/growthLogicEngine.ts
+var _u = {
+	meta: {
+		title: "업종별 성장 논리 사슬",
+		source: "김팀장 전자책 업종별 성장 논리 + 승인 케이스 인과 구조",
+		description: "growthLogicEngine 이 업종(industryCategory)에 맞는 '성장 논리 사슬(chain)'을 읽어, 자금이 어떻게 매출·고용으로 돌아오는지 인과 고리를 만든다. 심사관은 이 고리가 끊기지 않을 때 승인한다.",
+		principle: "정책자금은 '연명'이 아니라 '성장'에 나간다. 자금 투입 → 능력 개선 → 매출 → 고용의 사슬을 업종 언어로 보여줘야 한다."
+	},
+	industries: [
+		{
+			category: "제조",
+			chain: [
+				"생산량 증가",
+				"납기 단축",
+				"거래처 확대",
+				"매출 증가"
+			],
+			logic: "설비 투자로 생산량이 늘면 납기가 짧아지고, 납기 경쟁력으로 거래처가 확대되어 매출이 증가합니다. 매출 증가는 추가 고용으로 이어집니다.",
+			reviewerNote: "제조는 '설비→생산성→납기→거래처'의 물리적 인과가 명확해 심사관이 가장 신뢰하는 사슬입니다.",
+			keywords: [
+				"생산성",
+				"납기",
+				"가동률",
+				"불량률",
+				"거래처"
+			]
+		},
+		{
+			category: "IT/지식서비스",
+			chain: [
+				"사용자 증가",
+				"반복 매출",
+				"LTV 상승",
+				"시장 확장"
+			],
+			logic: "개발·마케팅 투자로 사용자가 늘면 구독·반복 매출이 쌓이고, 고객 생애가치(LTV)가 올라 인접 시장으로 확장됩니다. 반복 매출은 예측 가능한 상환 재원이 됩니다.",
+			reviewerNote: "IT는 '반복 매출·LTV'로 상환 예측 가능성을 보여주는 것이 핵심입니다.",
+			keywords: [
+				"사용자",
+				"구독",
+				"반복매출",
+				"LTV",
+				"리텐션"
+			]
+		},
+		{
+			category: "서비스",
+			chain: [
+				"예약 증가",
+				"운영 효율",
+				"인건비 절감",
+				"수익성 개선"
+			],
+			logic: "시설·시스템 투자로 예약 처리량이 늘고 운영이 효율화되면 같은 인건비로 더 많은 매출을 처리해 수익성이 개선됩니다. 수익성 개선이 안정적 상환의 근거입니다.",
+			reviewerNote: "서비스업은 '같은 자원으로 더 많은 매출'이라는 효율 개선 논리가 설득력 있습니다.",
+			keywords: [
+				"예약",
+				"회전율",
+				"가동률",
+				"객단가",
+				"재방문"
+			]
+		},
+		{
+			category: "음식/외식",
+			chain: [
+				"객단가 상승",
+				"회전율 개선",
+				"배달·재방문 증가",
+				"매출 증가"
+			],
+			logic: "메뉴·시설·시스템 개선으로 객단가와 회전율이 오르고 배달·재방문이 늘면 매출이 증가합니다. 검증된 매장이면 2호점 확장으로 이어집니다.",
+			reviewerNote: "외식은 '객단가×회전율×재방문'의 매출 방정식을 숫자로 보여줘야 합니다.",
+			keywords: [
+				"객단가",
+				"회전율",
+				"배달",
+				"재방문",
+				"좌석가동률"
+			]
+		},
+		{
+			category: "도소매",
+			chain: [
+				"광고 집행",
+				"재고 회전",
+				"ROAS 개선",
+				"반복 구매"
+			],
+			logic: "광고 투입으로 신규 고객을 확보하고 재고를 회전시키면 ROAS가 개선되고 반복 구매가 쌓여 매출이 증가합니다. 자금이 재고→매출로 빠르게 회전해 상환이 안정적입니다.",
+			reviewerNote: "도소매는 'ROAS·재고회전일'로 자금이 매출로 회전하는 속도를 증명해야 합니다.",
+			keywords: [
+				"ROAS",
+				"재고회전",
+				"전환율",
+				"반복구매",
+				"객단가"
+			]
+		},
+		{
+			category: "건설/기타",
+			chain: [
+				"수주 확보",
+				"시공 능력 향상",
+				"공기 단축",
+				"매출 증가"
+			],
+			logic: "장비·인력·운영자금 보강으로 동시 진행 현장이 늘고 공기가 단축되면 수주 회전율이 올라 매출이 증가합니다. 확정 계약과 기성 수금이 상환 재원입니다.",
+			reviewerNote: "건설은 '확보된 수주·계약'이 매출 근거의 핵심이며, 기성 수금 일정이 상환 계획의 뼈대입니다.",
+			keywords: [
+				"수주",
+				"시공능력",
+				"공기",
+				"기성",
+				"현장수"
+			]
+		}
+	]
+}.industries;
+function vu(e) {
+	let t = _u.find((t) => t.category === e) ?? _u.find((e) => e.category === "건설/기타");
+	return {
+		category: t.category,
+		chain: t.chain,
+		logic: t.logic,
+		reviewerNote: t.reviewerNote,
+		keywords: t.keywords
+	};
+}
+//#endregion
+//#region src/tools/policyFunding/engine/reviewFocusEngine.ts
+var yu = {
+	meta: {
+		title: "기관별 심사관 우선순위 (별점)",
+		source: "김팀장 전자책 기관별 심사 포인트 + 인콜 면담 요령 + 승인/반려 사유 패턴",
+		description: "reviewFocusEngine 이 1순위 기관의 심사 우선순위를 별점(1~5)으로 읽어 '이 기관 심사관이 무엇을 먼저 보는가'를 코칭한다. stars 가 높을수록 승인 좌우도가 크다.",
+		starLegend: "★★★★★ 승인을 좌우 / ★★★★ 매우 중요 / ★★★ 중요 / ★★ 보조 / ★ 참고"
+	},
+	byAgency: [
+		{
+			agencyKey: "kibo",
+			agencyName: "기술보증기금",
+			mindset: "이 기술이 돈이 되는가? 매출 규모보다 기술의 사업화 가능성을 먼저 본다.",
+			focus: [
+				{
+					label: "기술성 (차별성·특허)",
+					stars: 5,
+					note: "특허·연구소·R&D로 기술이 매출로 연결되는 고리를 증빙"
+				},
+				{
+					label: "시장성 (수요·거래처)",
+					stars: 4,
+					note: "기술이 팔릴 시장과 확보된 거래처를 숫자로"
+				},
+				{
+					label: "대표 역량 (기술 이해도)",
+					stars: 4,
+					note: "대표가 기술을 설명할 수 있는지, 관련 경력"
+				},
+				{
+					label: "재무·상환",
+					stars: 3,
+					note: "매출이 작아도 기술 가점으로 보완 가능"
+				}
+			]
+		},
+		{
+			agencyKey: "kodit",
+			agencyName: "신용보증기금",
+			mindset: "빌려준 돈을 갚을 수 있는가? 재무 정합성과 상환 능력을 숫자로 확인한다.",
+			focus: [
+				{
+					label: "상환 능력 (현금흐름)",
+					stars: 5,
+					note: "영업이익·현금흐름으로 상환 재원을 증명"
+				},
+				{
+					label: "재무 안정성 (재무제표)",
+					stars: 5,
+					note: "3개년 재무제표 정합성, 부채비율"
+				},
+				{
+					label: "성장성 (매출 추이)",
+					stars: 4,
+					note: "보수적 숫자로 뒷받침된 매출 성장"
+				},
+				{
+					label: "거래처 안정성",
+					stars: 2,
+					note: "매출처 다변화·안정성은 보조 지표"
+				}
+			]
+		},
+		{
+			agencyKey: "kosme",
+			agencyName: "중소벤처기업진흥공단",
+			mindset: "이 투자가 성장과 일자리로 돌아오는가? 정책 목적 부합도를 본다.",
+			focus: [
+				{
+					label: "시설 투자 타당성",
+					stars: 5,
+					note: "견적 기반 투자 내역과 투자 후 생산성 변화"
+				},
+				{
+					label: "고용 창출 계획",
+					stars: 5,
+					note: "청년·신규 고용 계획 (정책 핵심 목적)"
+				},
+				{
+					label: "생산성·시장 확대",
+					stars: 4,
+					note: "투자→생산성→시장확대 선순환"
+				},
+				{
+					label: "사업계획서·발표 완성도",
+					stars: 4,
+					note: "직접대출은 서류·발표 완성도가 결과 좌우"
+				}
+			]
+		},
+		{
+			agencyKey: "semas",
+			agencyName: "소상공인시장진흥공단",
+			mindset: "실체가 있고 절실하며 갚을 수 있는가? 화려함보다 구체성을 본다.",
+			focus: [
+				{
+					label: "자금 사용처 구체성",
+					stars: 5,
+					note: "항목별·금액별 사용 계획의 구체성"
+				},
+				{
+					label: "상환 가능성 (운영 계획)",
+					stars: 4,
+					note: "월 단위 매출·비용 기반 상환 계획"
+				},
+				{
+					label: "긴급성·필요성",
+					stars: 4,
+					note: "왜 지금 필요한지, 사업 지속 필요성"
+				},
+				{
+					label: "사업 실체 (영업 증빙)",
+					stars: 3,
+					note: "POS·정산 등 실제 영업 증빙"
+				}
+			]
+		},
+		{
+			agencyKey: "regional",
+			agencyName: "지역신용보증재단",
+			mindset: "이 사람과 사업을 믿을 수 있는가? 대표 성실성과 사업 실체를 본다.",
+			focus: [
+				{
+					label: "대표자 성실성·경력",
+					stars: 5,
+					note: "경력·성실 납세·성실 상환 이력"
+				},
+				{
+					label: "사업 실체·지속성",
+					stars: 4,
+					note: "실제 영업 여부와 지속 가능성"
+				},
+				{
+					label: "매출 흐름",
+					stars: 3,
+					note: "소액이라도 꾸준한 매출 흐름"
+				},
+				{
+					label: "신용 관리 계획",
+					stars: 3,
+					note: "신용 이슈가 있으면 정리 계획"
+				}
+			]
+		},
+		{
+			agencyKey: "misaeng",
+			agencyName: "미소금융",
+			mindset: "재기 의지가 있고 소액이라도 확실히 갚는가? 사람의 의지를 본다.",
+			focus: [
+				{
+					label: "상환 의지·자활 의지",
+					stars: 5,
+					note: "소액이라도 확실히 갚겠다는 진솔함"
+				},
+				{
+					label: "긴급성 (고금리 정리)",
+					stars: 4,
+					note: "고금리 부채 정리 순서와 필요성"
+				},
+				{
+					label: "소액 상환 계획",
+					stars: 4,
+					note: "월 상환 가능액과 매출 회복 계획"
+				},
+				{
+					label: "사업 실체",
+					stars: 2,
+					note: "최소한의 영업 실체"
+				}
+			]
+		}
+	]
+}.byAgency;
+function bu(e) {
+	if (fu[e]) return fu[e];
+	let t = Object.keys(fu).find((t) => e.includes(t));
+	return t ? fu[t] : "semas";
+}
+function xu(e) {
+	let t = bu(e), n = yu.find((e) => e.agencyKey === t) ?? yu.find((e) => e.agencyKey === "semas"), r = n.focus.slice().sort((e, t) => t.stars - e.stars).map((e) => ({
+		label: e.label,
+		stars: e.stars,
+		note: e.note
+	}));
+	return {
+		agency: n.agencyName,
+		mindset: n.mindset,
+		focus: r
+	};
+}
+//#endregion
+//#region src/tools/policyFunding/engine/documentPriorityEngine.ts
+var Su = {
+	meta: {
+		title: "자료 우선순위 (중요도 등급)",
+		source: "김팀장 전자책 서류 준비 + 종합진단표 준비서류 + 승인 케이스 첨부자료 패턴",
+		description: "documentPriorityEngine 이 고객 조건에 맞는 자료를 중요도 등급으로 묶어 '무엇을 반드시 준비해야 하는가'를 코칭한다. tier 5=반드시 필요, 4=있으면 매우 좋음, 3=보완 자료. condition 은 documentEngine 과 동일한 프로필 신호 키.",
+		tierLegend: "★★★★★ 반드시 필요(없으면 접수·심사 불가) / ★★★★ 있으면 매우 좋음(승인률·한도 상승) / ★★★ 보완 자료(가점·설득력)"
+	},
+	documents: [
+		{
+			key: "bizReg",
+			label: "사업자등록증",
+			tier: 5,
+			condition: "always",
+			why: "접수 기본 서류"
+		},
+		{
+			key: "financial",
+			label: "표준재무제표 (3개년)",
+			tier: 5,
+			condition: "always",
+			why: "재무·상환 능력 판단의 근거"
+		},
+		{
+			key: "vat",
+			label: "부가세과세표준증명원",
+			tier: 5,
+			condition: "always",
+			why: "실제 매출 규모 확인"
+		},
+		{
+			key: "taxClear",
+			label: "국세/지방세 납세증명서",
+			tier: 5,
+			condition: "always",
+			why: "체납 시 사업성 이전에 접수가 막힘"
+		},
+		{
+			key: "salesEvidence",
+			label: "매출 증빙 (POS·정산·세금계산서)",
+			tier: 5,
+			condition: "always",
+			why: "매출 논리의 실제 근거"
+		},
+		{
+			key: "bizPlan",
+			label: "사업계획서",
+			tier: 5,
+			condition: "planCritical",
+			why: "직접대출·기술평가는 사업계획서가 승인을 좌우"
+		},
+		{
+			key: "quote",
+			label: "설비 견적서",
+			tier: 5,
+			condition: "facility",
+			why: "시설자금 사용처 증빙의 핵심"
+		},
+		{
+			key: "clientContract",
+			label: "거래처 계약서·발주서",
+			tier: 4,
+			condition: "majorClients",
+			why: "매출 증가분을 '예약된 수요'로 증명"
+		},
+		{
+			key: "machinePhoto",
+			label: "기계·설비 사진",
+			tier: 4,
+			condition: "facility",
+			why: "심사관이 눈으로 확인하는 실체 자료"
+		},
+		{
+			key: "factoryPhoto",
+			label: "공장·사업장 사진",
+			tier: 4,
+			condition: "manufacturingOrFacility",
+			why: "생산 실체와 투자 필요성 시각화"
+		},
+		{
+			key: "patentCert",
+			label: "특허증·출원서",
+			tier: 4,
+			condition: "patent",
+			why: "기술 가점의 직접 증빙"
+		},
+		{
+			key: "labCert",
+			label: "기업부설연구소 인정서",
+			tier: 4,
+			condition: "lab",
+			why: "R&D 역량 가점"
+		},
+		{
+			key: "bizCert",
+			label: "기업인증서 (벤처·이노비즈·메인비즈)",
+			tier: 4,
+			condition: "certs",
+			why: "보증기관 우대·가점"
+		},
+		{
+			key: "adData",
+			label: "광고 성과 데이터 (ROAS·전환)",
+			tier: 4,
+			condition: "advertising",
+			why: "광고비 투입의 매출 회수 근거"
+		},
+		{
+			key: "inventoryData",
+			label: "재고 회전·정산 데이터",
+			tier: 4,
+			condition: "inventory",
+			why: "재고 매입 자금의 회전 근거"
+		},
+		{
+			key: "exportProof",
+			label: "수출실적증명원",
+			tier: 4,
+			condition: "export",
+			why: "수출기업 우대 트랙 근거"
+		},
+		{
+			key: "insuranceList",
+			label: "4대보험 가입자 명부",
+			tier: 3,
+			condition: "hasEmployees",
+			why: "고용 규모·고용 논리 뒷받침"
+		},
+		{
+			key: "lease",
+			label: "사업장 임대차계약서",
+			tier: 3,
+			condition: "leased",
+			why: "사업장 실체 확인"
+		},
+		{
+			key: "loanStatus",
+			label: "기대출 내역 (기관·시기·금액)",
+			tier: 3,
+			condition: "hasDebt",
+			why: "부채 관리·상환 계획의 근거"
+		},
+		{
+			key: "selfFundProof",
+			label: "자기자금 증빙 (통장·예적금)",
+			tier: 3,
+			condition: "facility",
+			why: "자기자금 투입은 신뢰도를 크게 높임"
+		},
+		{
+			key: "careerProof",
+			label: "대표 경력 증빙 (경력증명·이력)",
+			tier: 3,
+			condition: "always",
+			why: "대표 역량·사업 지속성 설득"
+		}
+	]
+}.documents;
+function Cu(e, t) {
+	switch (e) {
+		case "always": return !0;
+		case "hasEmployees": return t.input.employees !== "0명";
+		case "facility": return t.facilityIntent;
+		case "manufacturingOrFacility": return t.hasManufacturing || t.facilityIntent;
+		case "majorClients": return t.input.majorClients !== "없음";
+		case "patent": return t.hasPatent;
+		case "lab": return t.hasLab;
+		case "certs": return t.hasCerts || t.hasVenture;
+		case "leased": return t.input.premises === "임차" || t.input.premises === "미확인";
+		case "advertising": return t.input.workingCapitalUse === "광고비";
+		case "inventory": return t.input.workingCapitalUse === "재고매입";
+		case "export": return t.hasExport;
+		case "hasDebt": return t.input.existingDebtLevel !== "없음" && t.input.existingDebtLevel !== void 0;
+		case "planCritical": return t.facilityIntent || t.hasTech || t.isCorp;
+		default: return !1;
+	}
+}
+function wu(e) {
+	let t = [];
+	for (let n of Su) Cu(n.condition, e) && t.push({
+		label: n.label,
+		tier: n.tier,
+		why: n.why
+	});
+	return t.sort((e, t) => t.tier - e.tier);
+}
+//#endregion
+//#region src/tools/policyFunding/engine/knowledgeEngine.ts
+var Tu = {
+	agencies: _c.agencies,
+	cases: vc.cases,
+	checkpoints: yc.checkpoints,
+	fiveChecklist: bc.fiveChecklist.items,
+	preRestrictions: bc.preRestrictions.items,
+	ninetyDayPlan: bc.preNinetyDayManagement.items,
+	rejectionReasons: xc.rejectionReasons,
+	planQuestions: Sc.industryQuestions,
+	planCoreQuestions: Sc.coreQuestions,
+	scriptGroups: Cc.scriptGroups,
+	upsells: wc.upsells,
+	upsellRules: Tc.rules,
+	contractNotices: Ec.preContractNotices,
+	fieldReviewChecklist: Dc.preReviewChecklist,
+	requiredDocuments: [
+		"사업자등록증",
+		"부가세과세표준증명",
+		"재무제표 또는 손익자료",
+		"4대보험 가입자명부",
+		"국세/지방세 납세증명서",
+		"신용정보 확인 관련 자료",
+		"임대차계약서 또는 사업장 자료",
+		"자금 사용 계획 자료"
+	]
+}, Eu = Tu.requiredDocuments, Du = {
+	제조업: "제조",
+	기술력: "기술",
+	특허: "특허",
+	연구소: "연구소",
+	벤처: "벤처",
+	청년대표: "청년",
+	고용증가: "고용",
+	수출: "수출"
+};
+function Ou(e) {
+	let t = String(e ?? "").toLowerCase(), n = (...e) => e.some((e) => t.includes(e.toLowerCase())), r = (...e) => e.some((e) => RegExp(`(^|[^a-z0-9])${e}([^a-z0-9]|$)`).test(t));
+	return n("부동산") ? "건설/기타" : n("제조", "공장", "가공", "생산", "금형", "주조", "도금") || r("oem", "odm") ? "제조" : n("배달대행", "배달 대행", "퀵서비스", "대리운전", "택배", "화물", "운송", "물류") ? "서비스" : n("전자상거래", "통신판매", "온라인쇼핑", "온라인 쇼핑", "스마트스토어", "오픈마켓") ? "도소매" : n("음식", "외식", "식당", "카페", "요식", "한식", "분식", "주점", "베이커리", "치킨", "배달", "프랜차이즈") ? "음식/외식" : n("도소매", "도매", "소매", "판매", "유통", "쇼핑몰", "무역", "상사") || /(^|[^스])마트/.test(t) ? "도소매" : n("부품", "금속", "기계", "섬유", "화학", "전자") ? "제조" : n("소프트", "아이티", "앱", "플랫폼", "개발", "소프트웨어", "지식", "콘텐츠", "바이오", "테크", "스타트업", "게임", "데이터") || r("it", "ai", "app", "sw", "saas") ? "IT/지식서비스" : n("커머스", "온라인", "화장품", "중고차", "식자재") ? "도소매" : n("건설", "인테리어", "시공", "토목", "전기공사", "설비공사", "건축", "농업") ? "건설/기타" : n("미용", "헤어", "서비스", "교육", "학원", "병원", "의료", "숙박", "용역", "컨설", "청소", "세탁", "정비", "광고", "왁싱", "네일", "피부", "애견") || r("hair", "salon", "nail", "beauty") ? "서비스" : "건설/기타";
+}
+var ku = {
+	제조: "제조",
+	도소매: "도소매",
+	음식점·카페: "음식/외식",
+	서비스: "서비스",
+	건설·인테리어: "건설/기타",
+	IT·플랫폼: "IT/지식서비스"
+};
+function Au(e) {
+	return (e.actualBusiness ? ku[e.actualBusiness] : void 0) ?? Ou(e.industry);
+}
+function ju(e) {
+	let t = e ?? {}, n = (e) => typeof e == "string" ? e : "";
+	return {
+		...t,
+		companyName: n(t.companyName),
+		industry: n(t.industry),
+		memo: n(t.memo),
+		businessType: t.businessType ?? "개인사업자",
+		years: t.years ?? "1~3년",
+		revenue: t.revenue ?? "1~5억",
+		employees: t.employees ?? "1~4명",
+		credit: t.credit ?? "알 수 없음",
+		purpose: t.purpose ?? "운전자금",
+		strengths: Array.isArray(t.strengths) ? t.strengths.filter((e) => typeof e == "string") : [],
+		bonusItems: Array.isArray(t.bonusItems) ? t.bonusItems.filter((e) => typeof e == "string") : []
+	};
+}
+var Mu = {
+	"1억 미만": .5,
+	"1~3억": 2,
+	"3~5억": 4,
+	"5~10억": 7.5,
+	"10~30억": 20,
+	"30억 이상": 40
+}, Nu = {
+	"1억 미만": .5,
+	"1~5억": 3,
+	"5~10억": 7.5,
+	"10~30억": 20,
+	"30억 이상": 40
+};
+function Pu(e) {
+	return e < 1 ? mc.indexOf("1억 미만") : e < 5 ? mc.indexOf("1~5억") : e < 10 ? mc.indexOf("5~10억") : e < 30 ? mc.indexOf("10~30억") : mc.indexOf("30억 이상");
+}
+var Fu = {
+	"특허 보유": "특허",
+	"기업부설연구소 보유": "연구소",
+	벤처기업: "벤처",
+	이노비즈: "이노비즈",
+	메인비즈: "메인비즈",
+	"수출 실적": "수출",
+	"정부 R&D 성공": "R&D",
+	"만39세 이하 청년기업": "청년"
+};
+function Iu(e) {
+	let t = ju(e), n = Au(t), r = (e) => t.strengths.includes(e), i = (t.bonusItems ?? []).filter((e) => e !== "없음"), a = Array.from(/* @__PURE__ */ new Set([...t.strengths.filter((e) => e !== "없음").map((e) => Du[e]).filter(Boolean), ...i.map((e) => Fu[e]).filter(Boolean)])), o = t.credit === "알 수 없음" ? -1 : gc.indexOf(t.credit) === 0 ? 3 : t.credit === "보통" ? 2 : t.credit === "낮음" ? 1 : 2, s = [n], c = {
+		운전자금: "운전자금",
+		시설자금: "시설자금",
+		창업자금: "창업초기",
+		저신용자금: "저신용",
+		긴급자금: "긴급자금"
+	};
+	c[t.purpose] && s.push(c[t.purpose]), t.credit === "낮음" && s.push("저신용"), r("청년대표") && s.push("청년"), r("수출") && s.push("수출"), r("고용증가") && s.push("고용"), r("제조업") && s.push("제조");
+	let l = (t.lastYearRevenue && t.lastYearRevenue !== "미확인" ? Mu[t.lastYearRevenue] : void 0) ?? Nu[t.revenue] ?? 3, u = t.creditBand ?? "미확인", d = u === "600점 미만" || t.debtRelief === "회생" || t.debtRelief === "파산", f = d || t.credit === "낮음" || u === "600점대" || t.recentDelinquency === "있음" || t.debtRelief === "신용회복", p = !f && (t.credit === "우수" || u === "900점 이상" || u === "800점대"), m = t.secondFinance === "많음", h = t.secondFinance === "일부 있음", g = t.taxArrears === "있음" || t.insuranceArrears === "있음", _ = t.existingDebtLevel === "매출 대비 높음" || t.existingDebtLevel === "매출 초과", v = t.revenueTrend3y === "증가" || t.thisYearTrend === "전년보다 증가", y = t.fundingSize === "3천 이하" && t.purpose === "운전자금", b = t.purpose === "시설자금" || t.facilityUse !== void 0 && t.facilityUse !== "해당없음", x = i.some((e) => [
+		"벤처기업",
+		"이노비즈",
+		"메인비즈",
+		"여성기업",
+		"사회적기업"
+	].includes(e)), S = t.ceoCareer === "1년 미만" || t.ceoCareer === "1~3년";
+	return f && s.push("저신용"), (m || h) && s.push("2금융권"), m && s.push("카드론"), v && s.push("매출성장"), _ && s.push("기대출과다"), t.workingCapitalUse === "고금리 대환" && s.push("고금리대환"), (t.ceoAge === "만 39세 이하" || i.includes("만39세 이하 청년기업")) && s.push("청년"), {
+		input: t,
+		industryCategory: n,
+		companyName: t.companyName || "고객사",
+		isCorp: t.businessType === "법인사업자",
+		hasStrength: r,
+		hasTech: r("기술력") || r("특허") || r("연구소") || r("벤처") || i.some((e) => [
+			"특허 보유",
+			"기업부설연구소 보유",
+			"벤처기업",
+			"정부 R&D 성공",
+			"연구개발비 비중 5% 이상"
+		].includes(e)),
+		hasPatent: r("특허") || i.includes("특허 보유"),
+		hasLab: r("연구소") || i.includes("기업부설연구소 보유"),
+		hasVenture: r("벤처") || i.includes("벤처기업"),
+		hasManufacturing: r("제조업") || t.actualBusiness === "제조" || n === "제조",
+		isYouth: r("청년대표") || t.ceoAge === "만 39세 이하" || i.includes("만39세 이하 청년기업"),
+		hasEmploymentGrowth: r("고용증가") || t.hiringPlan === "있음" || t.youthEmployment === "있음" || t.youthEmployment === "예정",
+		hasExport: r("수출") || i.includes("수출 실적"),
+		strengthKeywords: a,
+		yearsIdx: pc.indexOf(t.years),
+		revenueIdx: Pu(l),
+		employeesIdx: hc.indexOf(t.employees),
+		creditIdx: o,
+		tags: Array.from(new Set(s)),
+		revenueEok: l,
+		lowCredit: f,
+		veryLowCredit: d,
+		highCredit: p,
+		heavySecondFinance: m,
+		someSecondFinance: h,
+		taxBlocked: g,
+		debtHeavy: _,
+		growth: v,
+		smallFundOnly: y,
+		facilityIntent: b,
+		hasCerts: x,
+		bonusCount: i.length,
+		shortCareer: S,
+		hasMajorClients: t.majorClients === "있음"
+	};
+}
+function Lu(e) {
+	let { recommendations: t } = ul(Yc(e), Tu);
+	return Qc(e, t.reduce((e, t) => e + t.score, 0) / (t.length || 1));
+}
+function Ru(e) {
+	let t = Iu(ju(e)), { recommendations: n, deprioritized: r } = ul(t, Tu), i = n[0]?.name ?? "신용보증기금", a = n[1]?.name, o = Lu(t), s = o.level === "낮음", c = zc(t, Tu, i), l = fl(t, Tu), u = Al(i), d = ru(t.industryCategory), f = gu(t, n.map((e) => e.name)), p = ml(t, n, c, l, Tu, o) + (f.length > 0 ? ` ${f[0]}` : "") + ` 사업계획서에서는 ${u.emphasis}`, m = vl(t, i, Tu), h = xl(t, l, Tu, o), { documentMessage: g, followUpMessage: _ } = yl(t, i, Tu, o), v = Cl(t, Tu), y = Dl(t, i, l), b = Hl(t), x = Ml(t), S = Rl(t, u, d), C = Xl(t, i), w = tu(t), T = ou(t).map((e) => {
+		let t = fc(e.level, o.level);
+		if (t === e.level) return e;
+		let n = o.firstFix ? `먼저: ${o.firstFix}` : "첫 줄 판정 먼저 확인";
+		return {
+			...e,
+			level: t,
+			cautions: [n, ...e.cautions].slice(0, 2)
+		};
+	}), E = mu(i), D = hu(i), O = Pl(t.industryCategory), k = vu(t.industryCategory), A = xu(i), j = wu(t), ee = gu(t, n.map((e) => e.name)), te = x.weakPoints.slice(0, 2).map((e) => e.split(":")[0]), ne = j.filter((e) => w.some((t) => t.label === e.label && t.status === "요청 필요")).slice(0, 2).map((e) => e.label), re = ne.length > 0 ? ` 현재 자료 기준으로는 ${N(ne.map((e, t) => t < ne.length - 1 ? N(e, "과/와") : e).join(" "), "이/가")} 가장 중요합니다.` : "", ie = (s && o.firstFix ? `지금은 사업계획서보다 이것이 먼저입니다: ${o.firstFix} (${o.reasons[0] ?? "진행 어려움"}). ` : "") + (x.total < 70 ? `이 업체는 사업계획서의 완성도가 승인 여부를 크게 좌우할 가능성이 있습니다. 특히 ${te.length > 0 ? te.join("·") : "매출 증가 논리"} 부분을 강하게 보완하면 승인 가능성이 눈에 띄게 올라갑니다.${re} ${u.emphasis}` : `사업계획 기본기는 갖춰져 있습니다(완성도 ${x.total}점). 이제 ${A.focus.slice(0, 2).map((e) => e.label.split(" ")[0]).join("·")} 중심으로 숫자를 다듬고, 증빙을 눈으로 보여줄 준비를 하면 됩니다.${re}`), ae = o.score, oe = Ol(t, n, c), se = o.blocked === "체납" ? "체납 해소 후 다시 진단 — 그 전에는 기관 접수 보류" : o.blocked === "제외 업종" ? "정책자금 대상 업종인지 먼저 확인(★) — 확인 전에는 접수 보류" : s ? `먼저 ${o.firstFix ?? "걸리는 문제 정리"} → 다시 진단 — 그 전에는 접수 보류` : t.lowCredit ? `저신용 대응 상품(${i}) 소액부터 단계적으로 접근` : t.hasTech ? `기술 강점을 앞세워 ${i} 중심으로 준비${a ? `, ${a} 병행` : ""}` : `${i} 중심으로 서류부터 완비해 한도 극대화${a ? ` (백업: ${a})` : ""}`, ce = o.blocked === "체납" ? "체납 완납 → 완납증명(납세증명서) 받기 → 다시 진단 (기관 상담은 그 뒤)" : o.blocked === "제외 업종" ? "사업자등록 업종 코드 확인 → 정책자금 대상인지 확인(★) → 다시 진단" : s ? `${o.firstFix ?? "걸리는 문제 정리"} → 다시 진단 (기관 상담은 그 뒤)` : t.lowCredit ? `${i} 기준 서류 요청 오늘 발송 → 저신용 대응 상품 병행 검토` : o.level === "보통" && o.firstFix ? `${o.firstFix} → ${i} 기준 서류 요청` : `${i} 기준 서류 요청 오늘 발송 → 1순위 기관 상담 일정 예약`;
+	return {
+		companyName: t.companyName,
+		overallScore: ae,
+		topAgency: i,
+		nextAction: ce,
+		summary: {
+			score: ae,
+			topAgency: i,
+			coreStrategy: se,
+			biggestRisk: l.factors[0] ?? "현재 입력으로는 큰 위험 요소가 보이지 않습니다."
+		},
+		coachInsight: h,
+		agencies: n,
+		coach: m,
+		documents: Eu,
+		cases: c,
+		upsells: v,
+		documentMessage: g,
+		followUpMessage: _,
+		reasoning: p,
+		risk: l,
+		confidence: oe,
+		roadmap: y,
+		industryCategory: t.industryCategory,
+		deprioritized: r,
+		planQuestions: b,
+		planScore: x,
+		planDraft: S,
+		reviewSim: C,
+		documentChecks: w,
+		growthKeywords: d.keywords,
+		coachMessage: ie,
+		likelihoodLevel: uc(ae),
+		specialTracks: T,
+		headline: o,
+		planStrategy: E,
+		planLogic: D,
+		storyPack: O,
+		growthLogic: k,
+		reviewFocus: A,
+		documentPriority: j,
+		agencyComparison: ee
+	};
+}
+//#endregion
+//#region src/tools/policyFunding/diagnosis.ts
+function zu(e) {
+	return Ru(e);
+}
+var Bu = {
+	companyName: "",
+	industry: "",
+	businessType: "개인사업자",
+	years: "1~3년",
+	revenue: "1~5억",
+	employees: "1~4명",
+	credit: "보통",
+	purpose: "운전자금",
+	strengths: [],
+	memo: "",
+	ceoCareer: "미확인",
+	ceoAge: "미확인",
+	premises: "미확인",
+	actualBusiness: "기타",
+	revenueTrend3y: "미확인",
+	lastYearRevenue: "미확인",
+	thisYearTrend: "미확인",
+	netProfit: "미확인",
+	creditBand: "미확인",
+	recentDelinquency: "미확인",
+	debtRelief: "미확인",
+	taxArrears: "미확인",
+	insuranceArrears: "미확인",
+	existingDebtLevel: "미확인",
+	secondFinance: "미확인",
+	workingCapitalUse: "해당없음",
+	facilityUse: "해당없음",
+	fundingSize: "미확인",
+	selfFunding: "미확인",
+	hiringPlan: "미확인",
+	youthEmployment: "미확인",
+	familyStaff: "미확인",
+	bonusItems: [],
+	fundUseClarity: "미확인",
+	growthPlan: "미확인",
+	majorClients: "미확인",
+	assetEvidence: "미확인",
+	bizPlanReadiness: "미확인",
+	techClarity: "미확인",
+	quoteReady: "미확인",
+	productivityEvidence: "미확인",
+	debtRatioStatus: "미확인",
+	interestCoverage: "미확인",
+	leaseReady: "미확인",
+	salesEvidenceReady: "미확인"
+};
+//#endregion
+//#region src/tools/policyFunding/clientInput.ts
+function Vu(e) {
+	return e === null ? null : e < 1 ? "1년 미만" : e < 3 ? "1~3년" : e < 7 ? "3~7년" : "7년 이상";
+}
+function Hu(e) {
+	return e === null ? null : e <= 0 ? "0명" : e <= 4 ? "1~4명" : e <= 9 ? "5~9명" : "10명 이상";
+}
+function Uu(e) {
+	let t = e / 1e8;
+	return t < 1 ? "1억 미만" : t < 5 ? "1~5억" : t < 10 ? "5~10억" : t < 30 ? "10~30억" : "30억 이상";
+}
+function Wu(e) {
+	let t = e / 1e8;
+	return t < 1 ? "1억 미만" : t < 3 ? "1~3억" : t < 5 ? "3~5억" : t < 10 ? "5~10억" : t < 30 ? "10~30억" : "30억 이상";
+}
+function Gu(e) {
+	return e === null ? null : e <= 39 ? "만 39세 이하" : e <= 49 ? "40~49세" : "50세 이상";
+}
+function Ku(e) {
+	let t = {
+		...Bu,
+		companyName: e.companyName
+	}, n = [], r = [], i = [];
+	e.industryText ? (t.industry = e.industryText, n.push("업종")) : r.push("업종"), e.businessType === "corporation" && (t.businessType = "법인사업자");
+	let a = Vu(e.years);
+	a ? (t.years = a, n.push("업력")) : r.push("설립일");
+	let o = Hu(e.employeeCount);
+	o ? (t.employees = o, n.push("직원 수")) : i.push("직원 수");
+	let s = e.revenue && !e.revenue.estimated ? e.revenue.won : null;
+	s === null ? r.push("매출") : (t.revenue = Uu(s), t.lastYearRevenue = Wu(s), n.push("매출"));
+	let c = e.netIncome && !e.netIncome.estimated ? e.netIncome.won : null;
+	c !== null && (t.netProfit = c > 0 ? "흑자" : c < 0 ? "적자" : "손익분기", n.push("순이익"));
+	let l = Gu(e.representativeAge);
+	return l && (t.ceoAge = l, n.push("대표 나이")), {
+		input: t,
+		filled: n,
+		missing: r,
+		assumed: i
+	};
+}
+//#endregion
+//#region src/tools/policyFunding/lib/clientSaved.ts
+var qu = "axmvp.tools.policyFunding", Ju = (e) => e ? `${qu}.${e}` : Tt(qu), Yu = (e) => `${Ju(e)}:touched`;
+function Xu(e) {
+	try {
+		let t = localStorage.getItem(Yu(e)), n = t ? JSON.parse(t) : [];
+		return new Set(Array.isArray(n) ? n.filter((e) => typeof e == "string") : []);
+	} catch {
+		return /* @__PURE__ */ new Set();
+	}
+}
+function Zu(e) {
+	try {
+		let t = localStorage.getItem(Ju(e)), n = t ? JSON.parse(t) : null;
+		return n && typeof n == "object" && !Array.isArray(n) ? n : null;
+	} catch {
+		return null;
+	}
+}
+var Qu = (e) => `${Ju(e)}:at`;
+function $u(e) {
+	try {
+		return localStorage.getItem(Qu(e));
+	} catch {
+		return null;
+	}
+}
+function ed(e, t, n) {
+	let r = [], i = n.touched, a = { ...e }, o = (e) => !i.has(e);
+	!a.companyName && t.companyName && (a.companyName = t.companyName, r.push("업체명")), !a.industry && t.industryText && (a.industry = t.industryText, r.push("업종")), o("businessType") && a.businessType === Bu.businessType && t.businessType === "corporation" && (a.businessType = "법인사업자", r.push("사업자 유형"));
+	let s = Vu(t.years);
+	o("years") && a.years === Bu.years && s && (a.years = s, r.push("업력"));
+	let c = Hu(t.employeeCount);
+	o("employees") && a.employees === Bu.employees && c && (a.employees = c, r.push("직원 수"));
+	let l = t.revenue && !t.revenue.estimated ? t.revenue.won : null;
+	if (l !== null) {
+		let e = Uu(l);
+		o("revenue") && a.revenue === Bu.revenue && e !== a.revenue && (a.revenue = e, r.push("매출 규모")), (a.lastYearRevenue ?? "미확인") === "미확인" && (a.lastYearRevenue = Wu(l), r.push(`작년 매출${t.revenue?.asOf ? `(${t.revenue.asOf})` : ""}`));
+	}
+	let u = t.netIncome && !t.netIncome.estimated ? t.netIncome.won : null;
+	u !== null && (a.netProfit ?? "미확인") === "미확인" && (a.netProfit = u > 0 ? "흑자" : u < 0 ? "적자" : "손익분기", r.push("순이익"));
+	let d = Gu(t.representativeAge);
+	if ((a.ceoAge ?? "미확인") === "미확인" && d && (a.ceoAge = d, r.push("대표 나이")), n.record) {
+		let e = mo(n.record, t, n.today), i = (t, n) => {
+			let i = e.input[t];
+			i && o(t) && (a[t] ?? "미확인") === "미확인" && (a[t] = i, r.push(n));
+		};
+		i("taxArrears", "세금 체납 없음(납세증명서)"), i("insuranceArrears", "4대보험 체납 없음(완납증명서)"), i("debtRatioStatus", "부채비율 높음(자본잠식)"), e.input.strengths?.length && o("strengths") && e.input.strengths.some((e) => !a.strengths.includes(e)) && (a.strengths = [...a.strengths.filter((t) => t !== "없음" && !e.input.strengths?.includes(t)), ...e.input.strengths], r.push("강점 고용 증가(4대보험 명부)")), i("youthEmployment", "청년 고용 있음(4대보험 명부)"), e.input.creditBand && i("creditBand", `대표 신용 ${e.input.creditBand}(신용점수 조회서)`);
+		let s = e.input.haveDocs ?? [];
+		s.join() !== (a.haveDocs ?? []).join() && (a.haveDocs = s, s.length && r.push(`준비 서류 ${s.length}가지(서류함)`)), e.input.bonusItems?.length && o("bonusItems") && (a.bonusItems ?? []).filter((e) => e !== "없음").length === 0 && (a.bonusItems = e.input.bonusItems, r.push(`가점(${e.input.bonusItems.join(" · ")})`));
+	}
+	return {
+		next: a,
+		filled: r
+	};
+}
+function td(e) {
+	let t = null;
+	for (let n of e?.toolResults ?? []) {
+		if (n.toolKey !== "policy-funding") continue;
+		let e = n.data;
+		!e?.input || typeof e.input != "object" || Array.isArray(e.input) || t && Date.parse(n.createdAt) <= Date.parse(t.at) || (t = {
+			input: e.input,
+			touched: Array.isArray(e.touched) ? e.touched.filter((e) => typeof e == "string") : [],
+			at: n.createdAt
+		});
+	}
+	return t;
+}
+function nd(e) {
+	let t = Zu(e.id), n = $u(e.id), r = td(e);
+	return t && (!r || n === null || n !== "" && Date.parse(n) >= Date.parse(r.at)) ? {
+		input: {
+			...Bu,
+			...t
+		},
+		touched: Xu(e.id),
+		from: "local",
+		at: n ?? ""
+	} : r ? {
+		input: {
+			...Bu,
+			...r.input
+		},
+		touched: new Set(r.touched),
+		from: "record",
+		at: r.at
+	} : null;
+}
+//#endregion
+//#region src/services/policyApply.ts
+var rd = Zl.documents, id = {
+	bizReg: {
+		label: "사업자등록증 사본",
+		where: "홈택스 › 사업자등록증 발급(PDF) 또는 사진"
+	},
+	financial: {
+		label: "표준재무제표증명(최근 3년)",
+		where: "홈택스 › 민원증명 › 표준재무제표증명(PDF) — 3년치"
+	},
+	vat: {
+		label: "부가가치세 과세표준증명(최근 3년)",
+		where: "홈택스 › 민원증명 › 부가가치세 과세표준증명(PDF)"
+	},
+	taxClear: {
+		label: "국세 · 지방세 납세증명서 · 4대보험 완납증명서",
+		where: "홈택스(납세증명서) · 위택스(지방세 납세증명서) · 4대사회보험 정보연계센터(완납증명서) — 모두 PDF"
+	},
+	insuranceList: {
+		label: "4대보험 사업장 가입자 명부",
+		where: "4대사회보험 정보연계센터(4insure.or.kr) › 사업장 가입자 명부 출력(PDF)"
+	},
+	bizPlan: {
+		label: "사업계획서",
+		where: "",
+		ours: !0
+	},
+	quote: {
+		label: "설비 견적서",
+		where: "사려는 기계 · 설비의 공급업체 견적서"
+	},
+	machinePhoto: {
+		label: "기계 · 설비 사진",
+		where: "들여놓을 자리 · 지금 쓰는 설비가 보이게 2~3장"
+	},
+	factoryPhoto: {
+		label: "공장 · 사업장 사진",
+		where: "간판 · 내부 · 작업 공간이 보이게 3~4장"
+	},
+	clientContract: {
+		label: "주요 거래처 계약서 · 발주서",
+		where: "최근 1년 안 것 2~3건(금액이 보이게)"
+	},
+	patentCert: {
+		label: "특허증(또는 출원서)",
+		where: "특허증 사진이나 특허로(patent.go.kr) 등록원부"
+	},
+	labCert: {
+		label: "기업부설연구소 인정서",
+		where: "한국산업기술진흥협회 인정서 사본"
+	},
+	bizCert: {
+		label: "보유 인증서(벤처 · 이노비즈 · 메인비즈 등)",
+		where: "유효기간이 보이게 사진이나 PDF"
+	},
+	corpRegistry: {
+		label: "법인 등기사항전부증명서",
+		where: "인터넷등기소 › 법인 등기사항전부증명서(PDF)"
+	},
+	shareholders: {
+		label: "주주명부",
+		where: "회사에 보관 중인 주주명부 — 사진도 됩니다"
+	},
+	lease: {
+		label: "사업장 임대차계약서",
+		where: "사본(사진) — 계약 기간 · 임대료가 보이게"
+	},
+	ownDeed: {
+		label: "사업장 건물 등기사항증명서",
+		where: "인터넷등기소 › 부동산 등기사항증명서(PDF)"
+	},
+	adData: {
+		label: "광고 성과 자료",
+		where: "광고 관리 화면 캡처(쓴 돈 · 매출 · 전환)"
+	},
+	inventoryData: {
+		label: "재고 · 매입 정산 자료",
+		where: "최근 6개월 재고 · 매입 정산표"
+	},
+	exportProof: {
+		label: "수출실적증명",
+		where: "한국무역협회 수출실적증명 또는 수출신고필증"
+	},
+	loanStatus: {
+		label: "지금 있는 대출 내역",
+		where: "은행 · 금액 · 만기를 한 줄씩 적어 주셔도 됩니다"
+	},
+	idCard: {
+		label: "대표자 신분증 사본",
+		where: "주민등록번호 뒷자리는 가리고 보내 주세요"
+	},
+	salesEvidence: {
+		label: "최근 매출 증빙",
+		where: "카드 매출 · 세금계산서 내역(홈택스) 또는 POS 정산 화면"
+	}
+}, ad = (e) => rd.find((t) => t.label === e)?.key ?? "";
+function od(e, t = []) {
+	let n = [], r = [];
+	for (let i of e) {
+		if (i.status !== "요청 필요") continue;
+		let e = ad(i.label), a = id[e];
+		if (!a) {
+			n.push({
+				label: i.label.replace(/\s*\(.*\)\s*$/, ""),
+				where: ""
+			});
+			continue;
+		}
+		if (a.ours) {
+			r.push(a.label);
+			continue;
+		}
+		e === "taxClear" && t.length ? n.push({
+			label: t.join(" · "),
+			where: a.where
+		}) : n.push({
+			label: a.label,
+			where: a.where
+		});
+	}
+	return {
+		items: n,
+		ours: r
+	};
+}
+function sd(e, t, n) {
+	if (!t.items.length) return "";
+	let r = (e.representativeName || e.contactName || "").trim(), i = r ? `${r} 대표님` : "대표님", a = e.companyName.trim(), o = t.items.map((e, t) => [`${t + 1}. ${e.label}`, e.where ? `   - ${e.where}` : ""].filter(Boolean).join("\n")).join("\n");
+	return [
+		`안녕하세요, ${i}.`,
+		"",
+		`${a ? `${a} ` : ""}정책자금${n ? `(${n})` : ""} 신청을 준비하려고 합니다.`,
+		"아래 서류를 보내 주시면 접수 서류를 바로 맞춰 드리겠습니다.",
+		"",
+		o,
+		...t.ours.length ? ["", `※ ${t.ours.join(" · ")}는 저희가 대표님과 통화로 함께 씁니다.`] : [],
+		"",
+		"사진이나 PDF로 보내 주셔도 됩니다. 감사합니다."
+	].join("\n");
+}
+//#endregion
+//#region src/tools/startupTax/lib/date.ts
+function cd(e) {
+	if (!e) return null;
+	let t = /^(\d{4})-(\d{2})-(\d{2})$/.exec(e.trim());
+	if (!t) return null;
+	let n = Number(t[1]), r = Number(t[2]), i = Number(t[3]);
+	if (r < 1 || r > 12 || i < 1 || i > pd(n, r)) return null;
+	let a = new Date(n, r - 1, i);
+	return a.setFullYear(n), a;
+}
+function ld(e) {
+	return new Date(e.getFullYear(), e.getMonth(), e.getDate());
+}
+function ud(e, t) {
+	let n = Date.UTC(e.getFullYear(), e.getMonth(), e.getDate()), r = Date.UTC(t.getFullYear(), t.getMonth(), t.getDate());
+	return Math.round((r - n) / 864e5);
+}
+function dd(e, t = /* @__PURE__ */ new Date()) {
+	let n = cd(e);
+	if (!n) return null;
+	let r = t.getFullYear() - n.getFullYear(), i = t.getMonth() - n.getMonth();
+	return (i < 0 || i === 0 && t.getDate() < n.getDate()) && --r, r;
+}
+function fd(e) {
+	return `${e.getFullYear()}-${String(e.getMonth() + 1).padStart(2, "0")}-${String(e.getDate()).padStart(2, "0")}`;
+}
+function pd(e, t) {
+	return new Date(e, t, 0).getDate();
+}
+//#endregion
+//#region src/tools/startupTax/lib/exclusion.ts
+function md(e) {
+	switch (e.startupForm) {
+		case "conversion": return [{
+			title: "개인사업자의 법인전환",
+			detail: "거주자가 영위하던 개인사업을 법인으로 전환하여 새 법인을 설립하는 경우, 사업의 동일성이 유지되는 것으로 보아 신규 창업으로 인정되지 않을 가능성이 큽니다.",
+			exception: "다만 전환 시점·자산 승계 범위·업종 변경 여부 등에 따라 판단이 달라질 수 있어, 전환 구조를 확인한 뒤 적용 여부를 검토할 필요가 있습니다."
+		}];
+		case "acquisition": return [{
+			title: "기존 사업의 양수",
+			detail: "종전 사업자로부터 사업을 승계하거나, 종전 사업에 사용되던 자산을 인수·매입하여 같은 종류의 사업을 하는 경우는 창업에서 제외될 가능성이 높습니다.",
+			exception: "양수한 자산의 비중, 종전 사업과의 동종 여부, 사업장·거래처 승계 여부 등에 따라 결론이 달라질 수 있어 거래 내역 확인이 필요합니다."
+		}];
+		case "reopen_same": return [{
+			title: "폐업 후 동종업 재창업",
+			detail: "폐업 후 사업을 다시 개시하여 폐업 전과 같은 종류의 사업을 영위하는 경우, 사업의 단순 재개로 보아 창업으로 인정되지 않을 가능성이 있습니다.",
+			exception: "폐업과 재개시 사이의 기간, 업종 동일성, 사업 규모·형태 변경 여부 등에 따라 달라질 수 있어 구체적 사실관계 확인이 필요합니다."
+		}];
+		case "succession": return [{
+			title: "특수관계인 사업 승계",
+			detail: "가족 등 특수관계인이 영위하던 사업을 승계받는 경우, 사업의 실질적 이전으로 보아 창업으로 인정되지 않을 가능성이 매우 높습니다.",
+			exception: "증여·상속·양수 등 승계 형태와 종전 사업과의 동종 여부에 따라 판단이 달라질 수 있으나, 일반적으로 창업감면 적용은 어렵다고 보고 접근하는 것이 안전합니다."
+		}];
+		case "unknown": return [{
+			title: "창업 형태 미확인",
+			detail: "창업 형태가 확인되지 않아 법인전환·사업양수·동종 재창업·특수관계인 승계 등 제외사유 해당 여부를 판단할 수 없습니다.",
+			exception: "실제 사업 개시 경위(신규/전환/양수/승계)를 먼저 확인해야 창업 인정 여부를 판단할 수 있습니다."
+		}];
+		default: return [];
+	}
+}
+//#endregion
+//#region src/tools/startupTax/lib/youth.ts
+function hd(e, t = e) {
+	let n, r;
+	e === null ? (n = null, r = "생년월일과 창업일을 입력하면 조특법 청년(창업 당시 만 15~34세) 해당 여부를 확인할 수 있습니다.") : e >= 15 && e <= 34 ? (n = !0, r = `창업 당시 만 ${e}세로 조특법상 청년 요건에 해당할 수 있습니다.`) : e >= 35 && e <= 40 ? (n = null, r = `창업 당시 만 ${e}세 — 병역 기간(최대 6년)을 빼야 청년인지 알 수 있어 확인이 필요합니다. 확인 전에는 청년으로 보지 않고 판정했습니다.`) : (n = !1, r = `창업 당시 만 ${e}세로 조특법 청년 요건에는 해당하지 않습니다. (병역 차감 포함)`);
+	let i, a;
+	return t === null ? (i = null, a = "생년월일을 입력하면 창업지원법 청년(만 39세 이하) 해당 여부를 확인할 수 있습니다.") : t <= 39 ? (i = !0, a = "만 39세 이하로 창업지원법상 청년 요건에 해당할 수 있습니다.") : (i = !1, a = "만 39세를 초과하여 창업지원법 청년 요건에는 해당하지 않습니다."), {
+		age: e,
+		ageNow: t,
+		taxLaw: n,
+		taxLawNote: r,
+		startupLaw: i,
+		startupLawNote: a
+	};
+}
+//#endregion
+//#region src/tools/startupTax/lib/lineage.ts
+var gd = [
+	"conversion",
+	"acquisition",
+	"succession"
+];
+function _d(e, t) {
+	let n = cd(e);
+	if (!n) return null;
+	let r = ld(t);
+	if (n.getTime() > r.getTime()) return null;
+	let i = r.getFullYear() - n.getFullYear(), a = (e) => new Date(n.getFullYear() + e, n.getMonth(), n.getDate());
+	a(i).getTime() > r.getTime() && --i;
+	let o = ud(a(i), a(i + 1)), s = o > 0 ? ud(a(i), r) / o : 0;
+	return i + s;
+}
+function vd(e) {
+	let t = cd(e);
+	return t ? t.getFullYear() + 5 - 1 : null;
+}
+function yd(e, t = /* @__PURE__ */ new Date()) {
+	let n = e.advanced.originalStartDate, r = gd.includes(e.startupForm), i = cd(n) !== null, a = r && !i, o = r && i ? n : e.startupDate, s;
+	s = r && i ? "법인전환·양수·승계 유형으로 창업일이 기존 사업 최초 개시일로 승계됩니다. 업력과 감면 잔여기간은 그 날짜를 기준으로 판단합니다." : r ? "창업일이 기존 사업 최초 개시일로 승계되는 유형입니다. 기존 개인사업 최초 개시일을 입력하면 업력·감면 잔여기간을 계산할 수 있습니다." : "신규 창업으로 입력한 창업일을 기준으로 판단합니다.";
+	let c = a || !o ? null : _d(o, t), l = c === null ? null : c <= 7, u = c === null ? null : vd(o), d = u === null ? null : Math.max(0, u - t.getFullYear() + 1);
+	return {
+		inherited: r,
+		effectiveStartDate: o || "",
+		effectiveStartLabel: s,
+		businessAgeYears: c,
+		within7Years: l,
+		taxLastYear: u,
+		taxRemainingYears: d,
+		hasTaxRemaining: d === null ? null : d > 0,
+		needsOriginalDate: a
+	};
+}
+function bd(e) {
+	if (e === null) return "-";
+	let t = Math.floor(e), n = Math.floor((e - t) * 12 + 1e-9);
+	return n === 0 ? `${t}년` : `${t}년 ${n}개월`;
+}
+function xd(e) {
+	let { taxLastYear: t, taxRemainingYears: n } = e;
+	return t === null || n === null ? "-" : n <= 0 ? `${t}년 과세연도로 끝남` : n === 1 ? `올해(${t}년)가 마지막 과세연도` : `${t}년 과세연도까지 (올해 포함 ${n}개)`;
+}
+//#endregion
+//#region src/tools/startupTax/lib/frameworks.ts
+var Sd = [
+	"bad",
+	"conditional",
+	"caution",
+	"good"
+];
+function Cd(e, t) {
+	let n = Sd.indexOf(e);
+	return Sd[Math.max(0, n - t)];
+}
+function wd(e, t) {
+	return Sd.indexOf(e) <= Sd.indexOf(t) ? e : t;
+}
+function Td(e) {
+	if (!e) return null;
+	let t = Number(e);
+	return Number.isNaN(t) ? null : t;
+}
+var Ed = {
+	good: "현재 정보 기준 적용 가능성이 높아 보입니다.",
+	caution: "가능성은 있으나 핵심 항목 확인이 필요합니다.",
+	conditional: "조건에 따라 결과가 크게 달라질 수 있습니다.",
+	bad: "현재 정보 기준 적용이 어려워 보입니다."
+};
+function Dd(e) {
+	return e === "good" ? "good" : e === "bad" ? "bad" : "caution";
+}
+var Od = {
+	manufacturing: "제조업은 조특법 제6조 감면 대상 업종에 해당할 가능성이 높습니다.",
+	ict: "정보통신업은 세부 업종(SW개발·정보서비스 등)에 따라 대상 여부가 달라져 업종코드 확인이 필요합니다.",
+	professional: "전문서비스업은 세부 업종에 따라 대상/제외가 나뉩니다. 변호사·변리사·법무사·회계사·세무사·수의사·행정사·건축설계 등은 제외되므로 업종코드 확인이 필요합니다.",
+	wholesale_retail: "도소매업은 통신판매업만 감면 대상입니다. 일반 도매·소매는 대상이 아니어서 세부 업종 확인이 필요합니다.",
+	restaurant: "음식점업은 대상 업종에 해당할 수 있으나 세부 요건 확인이 필요합니다.",
+	real_estate: "부동산업은 조특법 제6조 감면 대상에서 제외될 가능성이 높습니다.",
+	finance_insurance: "금융·보험업은 세부 업종 확인이 필요하며 감면 대상에서 제외될 가능성이 있습니다.",
+	etc: "업종코드에 따라 대상 여부가 달라지므로 주업종 코드 확인이 필요합니다."
+}, kd = "업종 확인 필요 — 주업종 코드가 조특법 제6조 대상 업종인지 확인이 필요합니다.";
+function Ad(e, t, n, r, i) {
+	let a = e.advanced, o = t?.verdict ?? "conditional", s = [], c = ["주업종 코드가 조특법 제6조 대상 업종인지 확인이 필요합니다.", "최초로 소득이 발생한 과세연도 기준으로 감면 기간이 산정됩니다."];
+	switch (e.startupForm) {
+		case "conversion":
+			s.push("개인사업자의 법인전환은 새로운 창업으로 보지 않아, 법인 설립일 기준으로 감면이 새로 시작되지 않습니다.");
+			break;
+		case "acquisition":
+			s.push("기존 사업 양수는 창업 제외 대상이 될 수 있습니다.");
+			break;
+		case "reopen_same":
+			o = "bad", s.push("폐업 후 같은 업종 재개업은 조특법상 창업으로 보지 않습니다(§6⑩). 창업지원법의 폐업 3년 규칙과 다릅니다.");
+			break;
+		case "succession":
+			s.push("특수관계인 사업 승계는 창업으로 인정되지 않을 가능성이 높습니다.");
+			break;
+	}
+	r.inherited ? r.needsOriginalDate ? (o = wd(o, "conditional"), s.push("기존 사업 최초 개시일이 확인되어야 감면 잔여기간(최초 창업일부터 5년) 승계 여부를 판단할 수 있습니다."), c.push("기존 개인사업 최초 개시일(사업자등록일)을 확인해 주세요.")) : r.hasTaxRemaining === !0 ? (o = wd(o, "caution"), s.push(`기존 창업일 기준 업력 ${bd(r.businessAgeYears)} — 감면 기간 ${xd(r)}. 승계 적용을 검토할 수 있습니다.`), c.push("기존 개인사업 창업 당시 감면 요건(업종·지역·창업 인정)을 충족했는지 확인이 필요합니다.")) : r.hasTaxRemaining === !1 && (o = "bad", s.push(`기존 창업일 기준 업력 ${bd(r.businessAgeYears)} — 창업중소기업 세액감면 기간(5개 과세연도, ${xd(r)})이 이미 지났을 가능성이 높습니다.`)) : r.hasTaxRemaining === !1 ? (o = "bad", s.push(`창업일 기준 감면 기간(5개 과세연도, ${xd(r)})이 지났을 가능성이 높습니다.`)) : r.taxRemainingYears === 1 && (o = wd(o, "caution"), s.push(`감면 기간 — ${xd(r)}일 수 있습니다.`)), s.push(...i);
+	let l = 0, u = Td(a.assetTakeoverRatio);
+	u !== null && u > 30 && (s.push(`기존 자산 인수 ${u}% — 30% 초과 시 사업확장·승계로 보아 창업 제외 가능성이 있습니다.`), r.inherited || (l += 1));
+	let d = [
+		a.sameAddress === "yes",
+		a.reuseIdentity === "yes",
+		a.employeeMoved === "yes"
+	].filter(Boolean).length;
+	d >= 1 && (s.push("기존 사업장 주소·거래처·상호·인력의 연속성은 사업 동일성(창업 부정) 쟁점이 됩니다."), d >= 2 && !r.inherited && (l += 1)), a.prevIndustryRelation === "same" && (s.push(r.inherited ? "기존 사업과 동종이므로 별도 신규창업이 아니라 기존 창업의 연속(승계)으로 판단됩니다. (조특법상 동종 판단)" : "기존 사업과 동종 영위는 사업확장·재개업으로 보일 수 있습니다. (조특법상 동종 판단)"), r.inherited || (l += 1)), o = Cd(o, Math.min(l, 2));
+	let f = e.industry ? Od[e.industry] ?? kd : kd;
+	c.unshift(f);
+	let p = [{
+		tone: Dd(o),
+		text: o === "bad" ? "법인세·소득세 감면 적용이 어려울 수 있습니다." : o === "good" ? "법인세·소득세 감면 검토 대상입니다." : r.inherited ? "신규 감면이 아니라 기존 창업일 기준 잔여 감면기간 승계를 검토해야 합니다." : "법인세·소득세 감면 가능성 있으나 제한 검토가 필요합니다."
+	}];
+	return {
+		key: "taxLaw",
+		title: "조특법 기준 (세액감면)",
+		subtitle: "법인세 / 소득세 감면 — 창업중소기업 세액감면(조특법 §6)",
+		verdict: o,
+		conclusion: Ed[o],
+		points: p,
+		risks: s,
+		checkPoints: c,
+		note: `청년이 아니어도 일반 창업중소기업 세액감면(감면율 축소) 대상이 될 수 있습니다. 청년은 감면율 우대(청년창업중소기업) 요건입니다 — ${n.taxLawNote} · 동종 업종 판단 기준은 창업지원법과 다를 수 있습니다.`
+	};
+}
+function jd(e, t, n, r) {
+	let i = e.advanced, a = t, o = [], s = ["창업기업 확인은 청년 여부와 무관하며, 업력 7년 이내 중소기업이면서 창업 제외사유에 해당하지 않으면 가능합니다.", "청년(만 39세 이하)은 창업기업 확인의 필수 요건이 아니라 청년전용 정책자금 등 별도 우대 요건입니다."];
+	r.inherited ? r.needsOriginalDate ? (a = wd(a, "conditional"), o.push("기존 사업 최초 개시일이 확인되어야 업력 7년 이내(창업기업) 여부를 판단할 수 있습니다."), s.push("기존 개인사업 최초 개시일(사업자등록일)을 확인해 주세요.")) : r.within7Years === !0 ? (a = wd(a, "caution"), o.push(`창업일이 기존 개인사업 최초 개시일로 승계되어 업력 ${bd(r.businessAgeYears)} — 7년 이내이므로 창업기업 지위가 유지될 수 있습니다.`), s.push("기존 개인사업의 최초 창업이 창업 제외사유(승계·양수 등)에 해당하지 않았는지 확인이 필요합니다.")) : r.within7Years === !1 && (a = "bad", o.push(`승계된 창업일 기준 업력 ${bd(r.businessAgeYears)}으로 창업기업 업력 요건(7년 이내)을 초과했을 가능성이 높습니다.`)) : r.within7Years === !1 && (a = "bad", o.push(`업력 ${bd(r.businessAgeYears)}으로 창업기업 업력 요건(7년 이내)을 초과했습니다.`));
+	let c = 0, l = Td(i.familyShare);
+	l !== null && l > 50 && (o.push(`친족 합산 지분 ${l}% — 50% 초과 시 창업기업 인정에서 제외될 수 있습니다.`), c += 1);
+	let u = Td(i.existingCorpExecShare);
+	u !== null && u > 50 && (o.push(`기존 법인+임원 합산 지분 ${u}% — 50% 초과 시 창업기업 제외 가능성이 있습니다.`), c += 1), i.isOligopoly === "yes" && (o.push("기존 법인 과점주주가 중복되면 창업기업 인정에서 제외될 수 있습니다."), c += 1), (e.startupForm === "reopen_same" || i.prevIndustryRelation === "same" && !r.inherited) && (o.push("폐업 후 동종 재개업은 폐업 후 3년(부도·파산은 2년) 경과 여부 확인이 필요합니다."), c += 1, s.push("폐업일~재창업일 경과기간(동종 3년 / 부도·파산 2년)을 확인해야 합니다.")), (i.hasExistingCorp === "yes" || i.isExistingExec === "yes") && o.push("기존 법인 보유·임원 등재 여부는 창업기업 독립성 판단에 영향을 줄 수 있습니다."), a = Cd(a, Math.min(c, 2));
+	let d = [{
+		tone: Dd(a),
+		text: a === "bad" ? "창업기업 확인이 어려울 수 있습니다." : a === "good" ? "창업기업 확인 및 정책자금 검토 대상입니다." : r.inherited ? "기존 창업일 승계 기준으로 창업기업 확인 가능성이 있어 최초 창업 유효성 확인이 필요합니다." : "창업기업 확인 가능성 있으나 지분·승계 요건 확인이 필요합니다."
+	}];
+	return {
+		key: "startupLaw",
+		title: "창업지원법 기준",
+		subtitle: "정책자금 / 창업기업 확인 — 중소기업창업 지원법",
+		verdict: a,
+		conclusion: Ed[a],
+		points: d,
+		risks: o,
+		checkPoints: s,
+		note: `창업기업 확인은 청년이 아니어도 요건 충족 시 가능합니다. 청년(만 39세 이하)은 별도 우대 요건입니다 — ${n.startupLawNote} · 동종 업종 판단 기준은 조특법과 다를 수 있습니다.`
+	};
+}
+function Md(e, t, n) {
+	let r = [];
+	e && r.push({
+		tone: Dd(e.verdict),
+		text: e.verdict === "good" ? "취득세 감면 검토 가능" : e.verdict === "bad" ? "취득세 감면 어려움" : "취득세 감면 제한 검토 필요"
+	}), t && r.push({
+		tone: Dd(t.verdict),
+		text: t.verdict === "good" ? "재산세 감면 검토 가능" : t.verdict === "bad" ? "재산세 감면 어려움" : "재산세 감면 제한 검토 필요"
+	});
+	let i = "good";
+	return e && (i = wd(i, e.verdict)), t && (i = wd(i, t.verdict)), !e && !t && (i = "conditional"), {
+		key: "localTax",
+		title: "지방세 기준 (참고)",
+		subtitle: "취득세 / 재산세 / 등록면허세 — 지방세특례제한법",
+		verdict: i,
+		conclusion: Ed[i],
+		points: r,
+		risks: n ? [`등록면허세: ${n}`] : [],
+		checkPoints: ["사업용으로 직접 사용하는 부동산인지(투자·임대 제외) 확인이 필요합니다.", "지방세특례제한법상 요건·적용기한을 관할 지자체에 확인하는 것이 안전합니다."],
+		note: "지방세 감면은 취득 목적·시점·권역에 따라 달라지며, 등록면허세는 개정·일몰 확인이 필요합니다."
+	};
+}
+function Nd(e, t, n, r, i, a, o = []) {
+	let s = t.find((e) => e.key === "incomeTax"), c = t.find((e) => e.key === "acquisitionTax"), l = t.find((e) => e.key === "propertyTax");
+	return [
+		Ad(e, s, r, a, o),
+		jd(e, n, r, a),
+		Md(c, l, i)
+	];
+}
+//#endregion
+//#region src/tools/startupTax/lib/rules.ts
+var Pd = [
+	"bad",
+	"conditional",
+	"caution",
+	"good"
+];
+function Fd(e, t) {
+	return Pd.indexOf(e) <= Pd.indexOf(t) ? e : t;
+}
+function Id(e) {
+	switch (e) {
+		case "manufacturing":
+		case "ict":
+		case "restaurant": return "eligible";
+		case "wholesale_retail":
+		case "professional": return "partial";
+		case "real_estate":
+		case "finance_insurance": return "excluded";
+		default: return "unknown";
+	}
+}
+function Ld(e) {
+	switch (Id(e)) {
+		case "eligible": return null;
+		case "partial": return e === "wholesale_retail" ? "도소매업은 통신판매업(온라인 판매)만 감면 대상입니다. 일반 도매·소매는 대상이 아닙니다 — ★확인" : "전문서비스업 중 변호사·변리사·법무사·회계사·세무사·수의사·행정사·건축설계 등은 감면 대상이 아닙니다 — ★확인";
+		case "excluded": return e === "finance_insurance" ? "금융·보험업은 감면 대상이 아닌 것이 원칙입니다. 정보통신을 활용한 금융서비스 일부만 예외라 ★확인" : null;
+		default: return "업종 확인 필요 — 주업종 코드가 감면 대상 업종(조특법 §6③)에 있는지 ★확인";
+	}
+}
+function Rd(e) {
+	let t = e.overconcentration;
+	switch (e.region) {
+		case "seoul": return t === "yes" ? {
+			effective: "yes",
+			inconsistent: !1,
+			alert: null
+		} : t === "no" ? {
+			effective: "yes",
+			inconsistent: !0,
+			alert: "서울은 전 지역이 수도권 과밀억제권역입니다. \"아니오\" 로 답했지만 과밀로 보고 판정했습니다 — 사업장 주소 ★확인"
+		} : {
+			effective: "yes",
+			inconsistent: !1,
+			alert: "서울은 전 지역이 수도권 과밀억제권역이라 과밀로 보고 판정했습니다."
+		};
+		case "metro_city":
+		case "other_local": return t === "yes" ? {
+			effective: "yes",
+			inconsistent: !0,
+			alert: "지방인데 과밀억제권역 \"예\" 로 답했습니다. 과밀억제권역은 수도권에만 있어 두 답이 맞지 않습니다 — 사업장 주소 ★확인"
+		} : {
+			effective: t,
+			inconsistent: !1,
+			alert: null
+		};
+		case "gyeonggi_incheon": return {
+			effective: t,
+			inconsistent: !1,
+			alert: "경기·인천은 일부 지역만 과밀억제권역입니다. 사업장 주소(시·군·구)로 ★확인"
+		};
+		default: return {
+			effective: t,
+			inconsistent: !1,
+			alert: null
+		};
+	}
+}
+var zd = "사업장이 가평 · 연천 · 강화 · 옹진(수도권 인구감소지역)이면 수도권 밖과 같은 감면율, 아니면 한 단계 낮은 감면율(청년 75% · 일반 25%) — 주소 ★확인", Bd = [
+	"가평군",
+	"연천군",
+	"강화군",
+	"옹진군"
+];
+function Vd(e, t) {
+	return e.overconcentration === "yes" ? "overcrowded" : e.region === "metro_city" || e.region === "other_local" ? "outside" : e.overconcentration === "no" ? !t || e.region !== "gyeonggi_incheon" || e.popDecline === "yes" ? "outside" : e.popDecline === "no" ? "metro" : "metro_unsure" : "unknown";
+}
+function Hd(e, t) {
+	return e === "outside" ? {
+		youth: 100,
+		general: 50,
+		text: "청년 100% · 일반 50%"
+	} : e === "overcrowded" ? {
+		youth: 50,
+		general: 0,
+		text: "청년 50% · 일반 0%(연 수입금액 8천만원 이하인 해는 50%)"
+	} : e === "metro" ? {
+		youth: 75,
+		general: 25,
+		text: "청년 75% · 일반 25%(연 수입금액 8천만원 이하인 해는 75%)"
+	} : e === "metro_unsure" ? {
+		youth: null,
+		general: null,
+		text: "청년 75~100% · 일반 25~50%(인구감소지역이면 높은 쪽)"
+	} : {
+		youth: null,
+		general: null,
+		text: t ? "청년 50~100% · 일반 0~50%(권역에 따라)" : "청년 50~100% · 일반 0~50%(과밀억제권역 여부에 따라)"
+	};
+}
+function Ud(e, t) {
+	return !t || !/^\d{4}-\d{2}-\d{2}$/.test(t) || !/^\d{4}-\d{2}-\d{2}$/.test(e) ? null : t < e || t < `${Number(e.slice(0, 4)) + 3}${e.slice(4)}`;
+}
+function Wd(e) {
+	return /^\d{4}-\d{2}-\d{2}$/.test(e) ? e >= "2025-01-01" ? "excluded" : "allowed" : null;
+}
+//#endregion
+//#region src/tools/startupTax/lib/options.ts
+var Gd = [{
+	value: "individual",
+	label: "개인사업자"
+}, {
+	value: "corporation",
+	label: "법인사업자"
+}], Kd = [
+	{
+		value: "seoul",
+		label: "서울"
+	},
+	{
+		value: "gyeonggi_incheon",
+		label: "경기/인천"
+	},
+	{
+		value: "metro_city",
+		label: "지방 광역시"
+	},
+	{
+		value: "other_local",
+		label: "기타 지방"
+	}
+], qd = [
+	{
+		value: "yes",
+		label: "예"
+	},
+	{
+		value: "no",
+		label: "아니오"
+	},
+	{
+		value: "unknown",
+		label: "잘 모르겠음"
+	}
+], Jd = [
+	{
+		value: "manufacturing",
+		label: "제조업"
+	},
+	{
+		value: "ict",
+		label: "정보통신업"
+	},
+	{
+		value: "professional",
+		label: "전문서비스업"
+	},
+	{
+		value: "wholesale_retail",
+		label: "도소매업"
+	},
+	{
+		value: "restaurant",
+		label: "음식점업"
+	},
+	{
+		value: "real_estate",
+		label: "부동산업"
+	},
+	{
+		value: "finance_insurance",
+		label: "금융/보험업"
+	},
+	{
+		value: "etc",
+		label: "기타"
+	}
+], Yd = [
+	{
+		value: "brand_new",
+		label: "완전 신규 창업"
+	},
+	{
+		value: "conversion",
+		label: "개인사업자에서 법인전환"
+	},
+	{
+		value: "acquisition",
+		label: "기존 사업 양수"
+	},
+	{
+		value: "reopen_same",
+		label: "폐업 후 같은 업종 재창업"
+	},
+	{
+		value: "succession",
+		label: "가족/특수관계인 사업 승계"
+	},
+	{
+		value: "unknown",
+		label: "잘 모르겠음"
+	}
+], Xd = [
+	{
+		value: "incomeTax",
+		label: "법인세/소득세"
+	},
+	{
+		value: "acquisitionTax",
+		label: "취득세"
+	},
+	{
+		value: "propertyTax",
+		label: "재산세"
+	},
+	{
+		value: "registrationTax",
+		label: "등록면허세"
+	}
+];
+function Zd(e) {
+	return Object.fromEntries(e.map((e) => [e.value, e.label]));
+}
+var Qd = {
+	businessType: Zd(Gd),
+	region: Zd(Kd),
+	overconcentration: Zd(qd),
+	industry: Zd(Jd),
+	startupForm: Zd(Yd),
+	checkItem: Zd(Xd)
+};
+//#endregion
+//#region src/tools/startupTax/lib/consult.ts
+function $d(e) {
+	return Id(e.industry) === "excluded";
+}
+function ef(e) {
+	let t = Id(e.industry);
+	return t === "partial" || t === "unknown";
+}
+var tf = {
+	brand_new: "신규 창업",
+	conversion: "개인사업 법인전환",
+	acquisition: "기존 사업 양수",
+	reopen_same: "동종업 재창업",
+	succession: "특수관계인 승계",
+	unknown: "창업 형태 미확인"
+};
+function nf(e) {
+	let t = [];
+	return e.startupForm && t.push(tf[e.startupForm] ?? "창업 형태 미확인"), e.industry && t.push(Qd.industry[e.industry] ?? "업종 미확인"), e.overconcentration === "yes" ? t.push("수도권 과밀억제권역") : e.overconcentration === "no" ? t.push("비과밀억제권역") : t.push("과밀억제권역 미확인"), t.slice(0, 3);
+}
+var rf = {
+	A: "수천만 원 이상 절세 가능성",
+	B: "수백만~수천만 원 절세 가능성",
+	C: "제한적 절세 가능성",
+	D: "절세효과 기대 어려움"
+};
+function af(e, t, n, r, i) {
+	let a = t.find((e) => e.key === "incomeTax")?.verdict === "good", o = t.filter((e) => e.verdict === "good").length;
+	if (r === "bad" || n === "bad" || $d(e)) return {
+		level: "D",
+		label: rf.D
+	};
+	let s = i === !0 || e.overconcentration === "no";
+	return n === "good" && a && s && o >= 2 ? {
+		level: "A",
+		label: rf.A
+	} : a || n === "caution" ? {
+		level: "B",
+		label: rf.B
+	} : {
+		level: "C",
+		label: rf.C
+	};
+}
+function of(e, t, n = null) {
+	let r = [];
+	switch (e.startupForm) {
+		case "brand_new":
+			r.push("신규 창업");
+			break;
+		case "conversion":
+			r.push("법인전환 (창업 제외 가능성)");
+			break;
+		case "acquisition":
+			r.push("기존 사업 양수 (창업 제외 가능성)");
+			break;
+		case "reopen_same":
+			r.push("동종업 재창업 (창업 제외 가능성)");
+			break;
+		case "succession":
+			r.push("특수관계인 승계 (창업 제외 가능성)");
+			break;
+		case "unknown":
+			r.push("창업 형태 미확인");
+			break;
+	}
+	return t === !0 ? r.push("청년 창업") : t === !1 ? r.push("청년 요건 미해당") : n !== null && r.push("청년 여부 확인 필요 (병역 기간)"), e.overconcentration === "no" ? r.push("비과밀억제권역") : e.overconcentration === "yes" && r.push("수도권 과밀억제권역"), $d(e) ? r.push("부동산·금융업 (감면 제외 가능성)") : Id(e.industry) === "eligible" ? r.push("감면 대상 업종 가능성") : Id(e.industry) === "partial" ? r.push("세부 업종 확인 필요 (일부 제외)") : r.push("업종 확인 필요"), r;
+}
+function sf(e) {
+	let t = [];
+	return (e.overconcentration === "unknown" || e.overconcentration === "") && t.push("과밀억제권역 여부 확인"), ($d(e) || ef(e)) && t.push("정확한 업종코드 확인"), (e.startupForm === "unknown" || e.startupForm === "conversion" || e.startupForm === "acquisition" || e.startupForm === "reopen_same" || e.startupForm === "succession") && t.push("창업 인정 여부 확인"), t.push("최초 소득 발생연도 확인"), hf(t).slice(0, 4);
+}
+function cf(e, t) {
+	let n = [];
+	(e.startupForm === "conversion" || e.startupForm === "acquisition" || e.startupForm === "reopen_same" || e.startupForm === "succession" || e.startupForm === "unknown") && n.push("기존 사업 이력이 있으신가요? (폐업·양수·승계 포함)"), (e.startupForm === "reopen_same" || e.startupForm === "acquisition" || e.startupForm === "succession" || e.startupForm === "unknown") && n.push("동일 업종을 운영하신 경험이 있으신가요?"), (e.startupForm === "conversion" || e.businessType === "corporation") && n.push("개인사업자에서 법인전환을 하신 경우인가요?"), (e.overconcentration === "unknown" || e.overconcentration === "") && n.push("사업장을 어디에 두실 예정인가요? (수도권 과밀억제권역 여부)"), ($d(e) || ef(e)) && n.push("주업종의 정확한 업종코드(한국표준산업분류)는 무엇인가요?"), n.push("취득 예정인 사업용 부동산이 있으신가요?");
+	let r = e.advanced;
+	return (r.sameAddress === "yes" || r.sameAddress === "unknown" || r.hasExistingSole === "yes") && n.push("기존 사업장과 주소가 완전히 분리되어 있나요?"), (r.reuseIdentity === "yes" || r.reuseIdentity === "unknown" || r.employeeMoved === "yes" || e.startupForm === "acquisition") && n.push("기존 사업의 직원·거래처·홈페이지·상표를 그대로 사용하나요?"), (r.assetTakeoverRatio !== "" || e.startupForm === "acquisition" || e.startupForm === "conversion") && n.push("기존 사업의 자산을 얼마나 가져왔나요? (인수 비율)"), e.businessType === "corporation" && n.push("신규 법인의 대표 및 친족 지분율은 어떻게 되나요?"), (r.hasExistingCorp === "yes" || r.isExistingExec !== "no") && n.push("기존 법인의 임원으로 등재되어 있나요?"), n.push("실제 매출은 상품매출인가요, 제품매출인가요, 용역매출인가요?"), (t === !1 || t === null) && n.push("대표자 병역 이행 기간이 있으신가요? (조특법 청년 기간 연장 가능)"), hf(n).slice(0, 8);
+}
+function lf(e) {
+	return [
+		"창업 연혁 확인",
+		"업종 코드 검토",
+		"과밀억제권역 검토",
+		"취득세 감면 가능성 검토",
+		"최초 소득 발생연도 검토"
+	];
+}
+var uf = {
+	incomeTax: "법인세·소득세",
+	acquisitionTax: "취득세",
+	propertyTax: "재산세"
+};
+function df(e, t, n) {
+	let r = [];
+	(n === "bad" || t === "bad") && r.push({
+		tone: "bad",
+		text: "창업 제외 가능성이 높아 세제혜택 적용이 어려울 수 있습니다."
+	});
+	for (let t of e) {
+		let e = uf[t.key] ?? t.title;
+		switch (t.verdict) {
+			case "good":
+				r.push({
+					tone: "good",
+					text: `${e} 감면 검토 대상`
+				});
+				break;
+			case "caution":
+				r.push({
+					tone: "caution",
+					text: `${e} 감면 가능성 있으나 제한 검토 필요`
+				});
+				break;
+			case "conditional":
+				r.push({
+					tone: "caution",
+					text: `${e} 감면 가능성 검토 필요 (조건부)`
+				});
+				break;
+			case "bad":
+				r.push({
+					tone: "bad",
+					text: `${e} 감면 어려움`
+				});
+				break;
+		}
+	}
+	return r;
+}
+function ff(e) {
+	return e.length === 0 ? "상담 시 창업 인정 여부와 업종코드를 확인하면 적용 여부가 분명해집니다." : `상담 시 ${e.slice(0, 2).map((e) => e.replace(/\s*확인$/, "").replace(/\s*여부$/, "")).join(", ")} 등을 확인하면 적용 가능 여부가 분명해집니다.`;
+}
+function pf(e, t) {
+	let n = [];
+	return n.push("업종코드에 따라 감면 적용 여부가 달라질 수 있습니다."), e.overconcentration !== "no" && n.push("과밀억제권역 여부에 따라 결과가 크게 달라질 수 있습니다."), e.startupForm === "conversion" && n.push("법인전환 구조에 따라 창업 인정 여부가 달라질 수 있습니다."), (e.startupForm === "acquisition" || e.startupForm === "succession" || e.startupForm === "reopen_same") && n.push("사업 양수·승계 구조에 따라 창업 인정 여부가 달라질 수 있습니다."), n.push("사업장 주소(소재지)가 감면 판정에 중요할 수 있습니다."), (t === !1 || t === null) && n.push("병역 이행 기간에 따라 청년 감면 대상 여부가 달라질 수 있습니다."), hf(n).slice(0, 5);
+}
+function mf(e, t, n, r) {
+	let i = [];
+	e.startupForm === "conversion" && i.push("법인전환"), e.startupForm === "acquisition" && i.push("개인사업 양수"), e.startupForm === "succession" && i.push("특수관계인 승계"), e.startupForm === "reopen_same" && i.push("동종업 재창업"), (e.startupForm === "unknown" || e.startupForm === "") && i.push("창업 형태 불명확"), e.overconcentration === "yes" && i.push("과밀억제권역"), (e.overconcentration === "unknown" || e.overconcentration === "") && i.push("과밀억제권역 불명확"), $d(e) && i.push("감면 제외 우려 업종"), Id(e.industry) === "partial" && i.push("업종 세부 확인 (일부 제외)"), Id(e.industry) === "unknown" && i.push("업종 불명확");
+	let a = t.find((e) => e.key === "acquisitionTax");
+	a && a.verdict !== "good" && i.push("취득세 검토 필요");
+	let o = t.find((e) => e.key === "propertyTax");
+	o && o.verdict !== "good" && i.push("재산세 검토 필요"), r !== null && r >= 33 && r <= 35 && i.push("청년 여부 경계구간"), n === null && i.push("대표자 정보 부족");
+	let s = i.length;
+	return s >= 4 ? {
+		grade: "A",
+		label: "상담 강력 추천",
+		description: "현재 정보만으로 단정하기 어려운 항목이 많아 전문가의 추가 검토가 강력히 권장됩니다.",
+		factors: i
+	} : s >= 2 ? {
+		grade: "B",
+		label: "상담 추천",
+		description: "현재 정보만으로 단정하기 어려운 항목이 있어 추가 검토가 권장됩니다.",
+		factors: i
+	} : s === 1 ? {
+		grade: "C",
+		label: "간단 확인 권장",
+		description: "대부분 명확하나 한 가지 항목은 간단히 확인해 두는 것이 좋습니다.",
+		factors: i
+	} : {
+		grade: "D",
+		label: "셀프 검토 가능",
+		description: "입력 정보 기준 큰 변수는 없어 보이나, 적용 전 최종 확인은 필요합니다.",
+		factors: i
+	};
+}
+function hf(e) {
+	return [...new Set(e)];
+}
+//#endregion
+//#region src/tools/startupTax/lib/judgement.ts
+var gf = {
+	good: "현재 정보 기준으로 창업감면 적용 가능성이 높아 보입니다.",
+	caution: "창업감면 가능성은 있으나 일부 핵심 항목 확인이 필요합니다.",
+	conditional: "감면 가능성은 있으나 적용 여부가 크게 달라질 수 있습니다.",
+	bad: "현재 정보 기준으로는 창업감면 적용이 어려워 보입니다."
+}, _f = "생년월일·창업일을 입력해야 판정합니다.", vf = "생년월일이 창업일보다 늦습니다. 날짜를 확인해야 판정합니다.", yf = "예비창업 — 창업 후 판정합니다. 지금 결과는 참고용입니다.", bf = {
+	bad: 0,
+	conditional: 1,
+	caution: 2,
+	good: 3
+};
+function xf(e) {
+	switch (e.startupForm) {
+		case "brand_new": return {
+			verdict: "good",
+			note: "완전 신규 창업으로 보여 창업 인정 가능성이 높습니다."
+		};
+		case "conversion": return {
+			verdict: "caution",
+			note: "개인사업자에서 법인전환한 경우 신규 창업으로 보지 않을 수 있어 주의가 필요합니다."
+		};
+		case "acquisition": return {
+			verdict: "caution",
+			note: "기존 사업을 양수한 경우 창업으로 인정되지 않을 가능성이 있습니다."
+		};
+		case "reopen_same": return {
+			verdict: "caution",
+			note: "폐업 후 같은 업종으로 다시 시작한 경우 조특법상 창업이 아닙니다. 창업지원법은 폐업 후 3년(부도·파산 2년)이 지나면 창업으로 볼 수 있습니다."
+		};
+		case "succession": return {
+			verdict: "bad",
+			note: "가족·특수관계인의 사업을 승계한 경우 창업으로 인정되지 않을 가능성이 높습니다."
+		};
+		case "unknown": return {
+			verdict: "conditional",
+			note: "창업 형태가 불분명하여 창업 인정 여부 확인이 필요합니다."
+		};
+		default: return {
+			verdict: "conditional",
+			note: "창업 형태를 선택하면 창업 인정 여부를 판단할 수 있습니다."
+		};
+	}
+}
+function Sf(e) {
+	return e === "caution" || e === "bad";
+}
+function Cf(e, t, n) {
+	let r = e;
+	return n.regionInconsistent && (r = Fd(r, "caution"), t.push("사업장 지역과 과밀억제권역 답이 서로 맞지 않아 주소 확인이 필요합니다.")), n.datesMissing ? (r = Fd(r, "conditional"), t.push("생년월일·창업일을 입력해야 판정합니다.")) : n.future && (r = Fd(r, "conditional"), t.push("예비창업 — 창업 후 판정합니다.")), r;
+}
+function wf(e, t, n) {
+	let r = [], i = [
+		"창업 지역·업종·과밀억제권역 여부에 따라 감면율(0%~100%)이 달라집니다.",
+		"최초로 소득이 발생한 과세연도 기준으로 감면 기간이 산정됩니다.",
+		"업종 코드(한국표준산업분류)가 감면 대상 업종에 해당하는지 확인이 필요합니다."
+	], a, o, s = Id(e.industry), c = e.overconcentration, l = n.youthTax;
+	if (s === "excluded") a = "bad", r.push(e.industry === "real_estate" ? "부동산업은 창업중소기업 세액감면 대상 업종에서 제외되는 경우가 많습니다." : "금융·보험업은 창업중소기업 세액감면 대상 업종에 해당하지 않을 가능성이 높습니다."), r.push("대상 업종 여부를 업종 코드로 다시 확인할 필요가 있습니다."), o = "대표님 업종은 창업감면 대상 업종에서 제외될 수 있어, 정확한 업종 코드 확인이 먼저 필요합니다.";
+	else if (e.startupForm === "reopen_same") a = "bad", r.push("폐업 후 같은 업종을 다시 시작한 것은 조특법상 창업으로 보지 않습니다. (조특법 §6⑩)"), r.push("폐업 전과 업종이 달라졌다면 결과가 달라질 수 있어 확인이 필요합니다."), o = "폐업 전과 같은 업종을 다시 시작하신 경우 조특법 창업감면은 받기 어렵습니다. 업종이 달라졌는지부터 확인하겠습니다.";
+	else if (Sf(t)) a = "caution", r.push("창업 인정 여부가 불확실하여 감면 적용에 주의가 필요합니다."), r.push("창업 형태(전환·양수·승계 등)에 따라 적용이 제한될 수 있습니다."), o = "이 케이스는 신규창업이라기보다 법인전환·사업승계로 볼 여지가 있어 창업감면 적용이 제한될 수 있습니다.", c !== "no" && l !== !0 && (a = "conditional", r.push("과밀억제권역에서 청년이 아니면 원칙적으로 감면이 없어(0%) 생계형·벤처 해당 여부 확인이 필요합니다."));
+	else if (t === "conditional") a = "conditional", r.push("창업 형태가 확인되어야 감면 적용 여부를 판단할 수 있습니다."), r.push("신규 창업으로 확인되면 감면 가능성이 높아집니다."), o = "창업 형태(신규/전환/양수)를 먼저 확인하면 감면 가능 여부가 분명해집니다.";
+	else if (c === "no") {
+		let e = n.zone;
+		a = e === "metro_unsure" ? "caution" : "good", l === !0 ? e === "metro" ? (r.push("청년 창업 + 수도권(과밀억제권역 · 인구감소지역 밖) — 2026년 이후 창업이라 감면율 75%입니다."), o = "대표님은 청년 창업이지만 2026년부터 수도권(과밀억제권역 밖)은 감면율이 75%로 한 단계 낮아졌습니다. 그래도 5년간 법인세 · 소득세의 4분의 3을 덜 냅니다.") : e === "metro_unsure" ? (r.push("청년 창업 + 경기 · 인천의 과밀억제권역 밖 — 2026년 이후 창업은 인구감소지역(가평 · 연천 · 강화 · 옹진)이면 100%, 아니면 75%입니다."), o = "청년 창업이라 감면이 큽니다. 사업장 주소가 인구감소지역인지에 따라 100%인지 75%인지 정해지니 주소부터 확인하겠습니다.") : (r.push("청년 창업 + 수도권 과밀억제권역 외 지역으로 유리한 조건입니다(감면율 100%)."), r.push("청년창업중소기업 세액감면(높은 감면율) 적용 가능성을 검토할 수 있습니다."), o = "대표님은 청년 + 비과밀억제권역 창업으로, 창업감면에서 가장 유리한 구간에 해당할 가능성이 있습니다.") : (r.push(e === "metro" ? "수도권(과밀억제권역 · 인구감소지역 밖) 창업 — 2026년 이후 창업은 일반 창업중소기업 감면율 25%입니다(연 수입금액 8천만원 이하인 해는 75%)." : e === "metro_unsure" ? "경기 · 인천의 과밀억제권역 밖 — 2026년 이후 창업은 인구감소지역이면 일반 50%, 아니면 25%입니다(주소 ★확인)." : "비과밀억제권역 창업으로 일반 창업중소기업 세액감면(감면율 50%) 검토가 가능합니다."), l === null && r.push("병역 기간을 빼면 청년(감면율 우대)일 수 있어 확인이 필요합니다."), o = "대표님 케이스는 창업감면 가능성이 있어 보이지만, 업종 코드와 최초 소득 발생연도 확인이 먼저 필요합니다.");
+	} else l === !0 ? (a = "caution", c === "yes" ? (r.push("청년 창업이지만 수도권 과밀억제권역으로 감면율이 50%로 낮아집니다."), r.push("과밀억제권역에서는 감면율이 낮아지거나 적용이 제한될 수 있습니다."), o = "청년 창업이지만 과밀억제권역이라 감면율이 달라질 수 있어, 권역 여부 확인이 우선입니다.") : (r.push("청년 창업이지만 과밀억제권역 여부에 따라 감면율이 50%~100%로 달라집니다."), r.push("사업장 주소로 과밀억제권역인지 먼저 확인해야 합니다."), o = "청년 창업이라 감면 가능성은 있으나, 과밀억제권역 여부에 따라 감면율이 크게 다릅니다.")) : (a = "conditional", r.push(c === "yes" ? "과밀억제권역에서 청년이 아니면 창업감면이 없는 것(0%)이 원칙입니다." : "과밀억제권역이라면 청년이 아닌 경우 창업감면이 없을 수 있습니다(0%)."), r.push("생계형(연 매출 8천만원 이하)·벤처기업이면 감면받을 수 있어 확인이 필요합니다."), o = "과밀억제권역에서 청년이 아니시면 원칙적으로 감면이 없습니다. 연 매출 8천만원 이하이거나 벤처기업이면 달라지니 그것부터 확인하겠습니다.");
+	let u = s === "excluded" || e.startupForm === "reopen_same" || Sf(t) || t === "conditional";
+	n.venture === !0 && !u && l !== !0 && (n.rates.general ?? 0) < 50 ? (a = "good", r.push(`창업 후 3년 안에 벤처기업 확인(확인일 ${e.ventureDate}) — 창업벤처중소기업 감면 50%(조특법 §6② · 과밀억제권역도 받음 · 확인받은 뒤 처음 소득이 난 해부터 5년).`), o = "창업 후 3년 안에 벤처기업 확인을 받으셔서, 사업장 권역과 상관없이 5년간 법인세 · 소득세 절반을 감면받을 수 있습니다. 벤처 확인이 유지되는지만 같이 보겠습니다.") : n.venture === !1 && l !== !0 && (n.rates.general ?? 0) < 50 && r.push(`벤처기업 확인(확인일 ${e.ventureDate})이 창업 3년 뒤라 창업벤처중소기업 감면(§6②)은 해당하지 않습니다.`), s === "partial" ? (a = Fd(a, "caution"), r.push(e.industry === "wholesale_retail" ? "도소매업은 통신판매업만 감면 대상이라 세부 업종 확인이 필요합니다." : "전문서비스업은 변호사·세무사·회계사 등 전문직이 감면 대상에서 빠져 세부 업종 확인이 필요합니다.")) : s === "unknown" && (a = Fd(a, "caution"), r.push("업종 확인 필요 — 감면 대상 업종인지 업종 코드로 확인해야 합니다."));
+	let d = n.lineage, f = n.venture === !0 && e.ventureDate && !u && l !== !0 ? Number(e.ventureDate.slice(0, 4)) + 4 : null, p = d.taxLastYear !== null && f !== null ? Math.max(d.taxLastYear, f) : d.taxLastYear;
+	return !d.inherited && p !== null && (n.baseYear > p ? (a = "bad", r.push(f !== null && p === f ? `벤처 확인한 해부터 5개 과세연도(~${p}년)가 지나 감면 기간이 끝났을 가능성이 높습니다.` : `창업한 해부터 5개 과세연도(~${p}년)가 지나 감면 기간이 끝났을 가능성이 높습니다.`)) : n.baseYear === p && (a = Fd(a, "caution"), r.push(`올해(${p}년)가 감면 마지막 과세연도일 수 있습니다.`))), n.after2026 && r.push(`2026년 이후 창업 — 개정 감면율표(조특법 §6①)로 봤습니다: ${n.rates.text}.`), a = Cf(a, r, n), r.push("정확한 감면율은 창업지역, 업종, 과밀억제권역, 최초 소득 발생연도에 따라 달라집니다."), {
+		key: "incomeTax",
+		title: "법인세 / 소득세 감면",
+		verdict: a,
+		reasons: r,
+		checkPoints: i,
+		consultScript: o
+	};
+}
+function Tf(e, t, n) {
+	let r = Id(n.industry);
+	return r === "excluded" ? (t.push("감면 대상 업종이 아니면 지방세 창업감면도 받기 어렵습니다."), "bad") : r === "eligible" ? e : (t.push("지방세 창업감면도 대상 업종이어야 하므로 업종 확인이 필요합니다."), Fd(e, "caution"));
+}
+function Ef(e, t, n, r) {
+	let i = n.lineage.businessAgeYears;
+	if (i === null || i <= 4) return e;
+	let a = Math.floor(i);
+	return r === "acquisition" ? (t.push(`창업한 지 ${a}년이 지나 지금 사는 부동산은 취득세 창업감면(창업 후 4년 안 취득) 대상이 아닙니다 — 4년 안에 산 것은 그때 신고했는지 ★확인`), Fd(e, "caution")) : i > 9 ? (t.push(`창업한 지 ${a}년이 지나 재산세 창업감면 기간(창업 후 4년 안 취득 · 그 뒤 감면 기간)이 끝났을 가능성이 높습니다.`), Fd(e, "bad")) : (t.push(`창업한 지 ${a}년이 지나 창업 후 4년 안에 산 사업용 부동산만 재산세 감면이 남아 있을 수 있습니다 — 산 날 ★확인`), Fd(e, "caution"));
+}
+function Df(e, t, n) {
+	let r = [], i = [
+		"취득한 부동산이 사업용(직접 사용)인지 확인이 필요합니다.",
+		"창업일로부터 일정 기간 내 취득한 사업용 재산인지 확인이 필요합니다.",
+		"지방세특례제한법상 감면 요건과 적용기한을 관할 지자체에 확인하는 것이 안전합니다."
+	], a, o, s = e.overconcentration === "yes";
+	return Sf(t) ? (a = "bad", r.push("창업 인정 여부가 불확실하여 취득세 감면 적용이 어려울 수 있습니다."), r.push("창업으로 인정되지 않으면 취득세 감면 대상에서 제외될 수 있습니다."), o = "창업 인정 여부가 불확실해 취득세 감면은 보수적으로 보는 것이 안전합니다.") : t === "conditional" ? (a = "conditional", r.push("창업 인정 여부와 사업용 부동산 취득 계획이 확인되어야 판단할 수 있습니다."), r.push("신규 창업 + 사업용 직접 사용이면 감면 가능성이 생깁니다."), o = "취득세는 창업 인정 여부와 사업용 부동산 취득 계획 확인 후 판단이 가능합니다.") : s ? (a = "bad", r.push("지방세 창업감면(지특법 §58의3)은 원칙적으로 과밀억제권역 밖 창업만 대상입니다."), r.push("과밀억제권역 내 취득은 중과 또는 감면 배제 대상이 될 수 있습니다."), o = "과밀억제권역이라 취득세는 감면이 어렵고 오히려 불리할 수 있어, 권역·중과 여부 확인이 필요합니다.") : e.overconcentration === "no" ? (a = "good", r.push("비과밀억제권역으로 창업 사업용 부동산 취득세 감면 가능성이 있습니다."), r.push("사업용으로 직접 사용하는 부동산이라면 감면 검토가 가능합니다."), o = "비과밀억제권역이라 사업용 부동산 취득세 감면 가능성이 있어 보입니다. 사업용 사용 여부를 확인해 주세요.") : (a = "conditional", r.push("과밀억제권역 여부가 불분명하여 취득세 감면 판단이 어렵습니다."), r.push("권역 여부에 따라 결과가 크게 달라집니다."), o = "과밀억제권역 여부가 확인되어야 취득세 감면 판단이 가능합니다."), a = Tf(a, r, e), a = Ef(a, r, n, "acquisition"), a = Cf(a, r, n), {
+		key: "acquisitionTax",
+		title: "취득세 감면",
+		verdict: a,
+		reasons: r,
+		checkPoints: i,
+		consultScript: o
+	};
+}
+function Of(e, t, n) {
+	let r = [], i = [
+		"해당 부동산을 사업에 직접 사용하는지(자가 사용) 확인이 필요합니다.",
+		"단순 투자용·임대용 부동산은 감면 대상에서 제외될 수 있습니다.",
+		"재산세 감면은 본 진단에서 별도 입력을 받지 않으므로 안내 위주로 참고해 주세요."
+	], a, o;
+	return Sf(t) ? (a = "caution", r.push("창업 인정 여부가 불확실하여 재산세 감면도 보수적으로 봐야 합니다."), r.push("사업용 직접 사용 부동산이 아니라면 감면이 어렵습니다."), o = "재산세 감면은 창업 인정과 사업용 직접 사용이 전제이므로, 두 가지를 먼저 확인해 주세요.") : t === "conditional" ? (a = "conditional", r.push("창업 형태가 확인되어야 재산세 감면 판단이 가능합니다."), r.push("사업용 직접 사용 여부도 함께 확인되어야 합니다."), o = "재산세 감면은 창업 인정 여부와 부동산 사용 형태 확인 후 판단이 가능합니다.") : e.overconcentration === "yes" ? (a = "bad", r.push("지방세 창업감면(지특법 §58의3)은 원칙적으로 과밀억제권역 밖 창업만 대상입니다."), r.push("과밀억제권역 창업은 재산세 감면도 받기 어렵습니다."), o = "과밀억제권역 창업이라 재산세 창업감면은 어렵습니다. 예외가 있는지만 확인하겠습니다.") : e.overconcentration === "no" ? (a = "good", r.push("창업 인정 가능성이 있고 사업용 직접 사용 부동산이면 감면 가능성이 있습니다."), r.push("단, 투자용·임대용 부동산은 불리하므로 사용 형태 확인이 필요합니다."), o = "사업장으로 직접 사용하는 부동산이라면 재산세 감면 가능성이 있습니다. 임대·투자용이면 달라집니다.") : (a = "conditional", r.push("과밀억제권역 여부가 확인되어야 재산세 감면 판단이 가능합니다."), r.push("사업용 직접 사용 여부도 함께 확인되어야 합니다."), o = "과밀억제권역 여부와 부동산 사용 형태가 확인되어야 재산세 감면 판단이 가능합니다."), a = Tf(a, r, e), a = Ef(a, r, n, "property"), a = Cf(a, r, n), {
+		key: "propertyTax",
+		title: "재산세 감면",
+		verdict: a,
+		reasons: r,
+		checkPoints: i,
+		consultScript: o
+	};
+}
+function kf(e) {
+	let t = [
+		"현재 시점의 지방세특례제한법 개정·일몰(적용기한) 여부를 확인해야 합니다.",
+		"관할 지자체의 해석 및 적용기한을 직접 확인하는 것이 안전합니다.",
+		"법인 설립 등기 시점과 과밀억제권역 중과 여부를 확인해야 합니다."
+	], n = "법인설립 등기 관련 등록면허세 감면은 개정·적용기한에 민감해 단정하기 어렵습니다. 세무사 또는 관할 지자체 확인이 필요합니다.";
+	return e.businessType === "individual" ? n += " (개인사업자는 법인설립 등기 감면과 직접 관련이 적을 수 있습니다.)" : e.overconcentration === "yes" && (n += " (과밀억제권역 내 설립 등기는 등록면허세 중과 가능성도 함께 확인해야 합니다.)"), {
+		title: "등록면허세 (참고)",
+		note: n,
+		checkPoints: t
+	};
+}
+function Af(e, t, n, r) {
+	let i = [], a = Id(e.industry);
+	r && i.push(r);
+	let o = Ld(e.industry);
+	o && i.push(o), e.startupForm === "reopen_same" && i.push("폐업 후 같은 업종 재개업은 조특법상 창업이 아닙니다(§6⑩). 폐업 전과 업종이 정말 같은지 ★확인"), a !== "excluded" && e.overconcentration !== "no" && t.youthTax !== !0 && i.push(t.venture === !0 ? `창업 3년 안 벤처 확인(${e.ventureDate}) — 과밀억제권역이어도 창업벤처중소기업 감면 50%(§6②). 감면 기간 중 벤처 확인이 끊기지 않았는지 ★확인` : "과밀억제권역에서 청년이 아니면 감면 0%가 원칙입니다. 생계형(연 매출 8천만원 이하)·벤처기업이면 감면 가능 — ★확인"), t.youthTax === null && n !== null && i.push(`창업 당시 만 ${n}세 — 병역 기간(최대 6년)을 빼면 청년일 수 있습니다. 병역 기간 ★확인`), e.businessType === "corporation" && (t.youthTax === !0 || t.youthTax === null && n !== null) && i.push("법인은 청년 대표가 최대주주(최대출자자)여야 청년 감면을 받습니다 — 지분 ★확인");
+	let s = t.lineage;
+	return s.taxLastYear !== null && s.hasTaxRemaining === !1 ? i.push(`감면 기간(~${s.taxLastYear}년 과세연도)이 끝난 것으로 봤습니다. 처음 소득이 난 해가 늦었거나 지난 해분 신고·경정청구가 남았다면 받을 수 있습니다 — ★확인`) : s.taxLastYear !== null && s.taxRemainingYears === 1 && i.push(`올해(${s.taxLastYear}년)가 감면 마지막 과세연도일 수 있습니다. 처음 소득이 난 해에 따라 달라집니다 — ★확인`), s.taxLastYear !== null && s.taxRemainingYears !== null && s.taxRemainingYears <= 1 && e.businessType === "corporation" && i.push("과세연도는 1~12월로 계산했습니다. 법인 사업연도가 다르면 감면 기간이 달라집니다 — ★확인"), t.zone === "metro_unsure" && i.push(zd), a !== "excluded" && Wd(e.startupDate) === "excluded" && i.push("2025년 이후 창업 — 같은 과세연도에 통합고용세액공제와 함께 받지 못할 수 있습니다(개정 조특법). 직원을 늘린 해에는 두 혜택 중 큰 쪽을 비교 — ★확인"), e.overconcentration === "yes" && a !== "excluded" && i.push("과밀억제권역 창업은 취득세·재산세 창업감면(지특법 §58의3) 대상이 아닌 것이 원칙입니다 — 예외 ★확인"), [...new Set(i)];
+}
+var jf = {
+	outside: "과밀억제권역 밖",
+	metro: "수도권(과밀억제권역 · 인구감소지역 밖)",
+	metro_unsure: "경기 · 인천 과밀억제권역 밖",
+	overcrowded: "수도권 과밀억제권역",
+	unknown: "권역 확인 전"
+};
+function Mf(e, t, n) {
+	let { zone: r, rates: i, after2026: a } = e, o = e.venture === !0 && t !== !0 && (i.general ?? 0) < 50, s = t === !0 ? i.youth : t === !1 ? o ? 50 : i.general : null, c = r === "outside" && a ? n.region === "gyeonggi_incheon" ? "수도권 인구감소지역" : "수도권 밖" : jf[r], l = a ? "2026년 이후 창업" : "2025년까지 창업", u = o && s !== null ? `감면율 ${s}% — 창업벤처중소기업(창업 3년 안 벤처 확인 · 권역 무관)` : s === null ? `감면율 ${i.text} — ${l} · ${c}${o ? " · 벤처 확인으로 최소 50%" : ""}` : `감면율 ${s}% — ${l} · ${c}${t ? " · 청년" : ""}`, d = o && n.ventureDate ? Number(n.ventureDate.slice(0, 4)) + 4 : null, f = e.lineage.taxLastYear, p = f !== null && d !== null ? Math.max(f, d) : f;
+	return {
+		zone: r,
+		youth: i.youth,
+		general: i.general,
+		applied: s,
+		line: u,
+		venture: o,
+		lastYear: p,
+		baseYear: e.baseYear
+	};
+}
+function Nf(e, t = /* @__PURE__ */ new Date()) {
+	let n = Rd(e), r = n.effective === e.overconcentration ? e : {
+		...e,
+		overconcentration: n.effective
+	}, i = ld(t), a = yd(r, t), o = cd(r.birthDate), s = cd(r.startupDate), c = s !== null && s.getTime() > i.getTime(), l = cd(a.effectiveStartDate) ?? s, u = o && l ? dd(r.birthDate, l) : null, d = u !== null && u < 0, f = d ? null : u, p = o ? dd(r.birthDate, i) : null, m = hd(f, p !== null && p >= 0 ? p : null), h = m.taxLaw, g = xf(r), _ = s !== null && fd(s) >= "2026-01-01", v = Vd(r, _), y = {
+		youthTax: h,
+		lineage: a,
+		baseYear: i.getFullYear(),
+		datesMissing: !o || !s || d,
+		future: c,
+		after2026: _,
+		regionInconsistent: n.inconsistent,
+		zone: v,
+		rates: Hd(v, _),
+		venture: s === null ? null : Ud(fd(s), r.ventureDate)
+	}, b = r.checkItems, x = b.incomeTax || b.acquisitionTax || b.propertyTax || b.registrationTax, S = [
+		wf(r, g.verdict, y),
+		Df(r, g.verdict, y),
+		Of(r, g.verdict, y)
+	], C = S.filter((e) => !x || b[e.key]), w = !x || b.registrationTax ? kf(r) : null, T = Af(r, y, f, n.alert), E = Nd(r, S, g.verdict, m, w ? w.note : kf(r).note, a, y.zone === "metro_unsure" ? [zd] : []), D = "good";
+	if (C.length === 0) D = "conditional";
+	else for (let e of C) bf[e.verdict] < bf[D] && (D = e.verdict);
+	let O = E.find((e) => e.key === "taxLaw");
+	O && (D = Fd(D, O.verdict));
+	let k = y.datesMissing ? d ? vf : _f : c ? yf : null, A = sf(r);
+	return {
+		overall: D,
+		oneLineConclusion: k ?? gf[D],
+		notice: k,
+		alerts: T,
+		reasons: of(r, h, f),
+		keyReasons: nf(r),
+		keyChecks: A,
+		savingsPoints: df(C, D, g.verdict),
+		savingsAdvice: ff(A),
+		savingsLevel: af(r, C, D, g.verdict, h),
+		missedPoints: pf(r, h),
+		expertReview: mf(r, C, h, f),
+		isYouth: h,
+		age: f,
+		youth: m,
+		frameworks: E,
+		taxRate: Mf(y, h, r),
+		lineage: a,
+		startupRecognition: g.verdict,
+		startupRecognitionNote: g.note,
+		exclusionReasons: md(r),
+		coreItems: C,
+		registration: w,
+		consultQuestions: cf(r, h),
+		consultChecklist: lf(r)
+	};
+}
+//#endregion
+//#region src/tools/startupTax/lib/formDefaults.ts
+var Pf = {
+	originalStartDate: "",
+	hasExistingSole: "",
+	hasExistingCorp: "",
+	isExistingExec: "",
+	newOwnerShare: "",
+	familyShare: "",
+	existingCorpExecShare: "",
+	isOligopoly: "",
+	prevIndustryRelation: "",
+	assetTakeoverRatio: "",
+	employeeMoved: "",
+	reuseIdentity: "",
+	sameAddress: ""
+}, Ff = {
+	businessType: "",
+	birthDate: "",
+	startupDate: "",
+	region: "",
+	overconcentration: "",
+	industry: "",
+	startupForm: "",
+	checkItems: {
+		incomeTax: !1,
+		acquisitionTax: !1,
+		propertyTax: !1,
+		registrationTax: !1
+	},
+	advanced: { ...Pf }
+};
+function If(e) {
+	let t = e.birthDate === "1980-01-01" ? "" : e.birthDate, n = e.startupDate === "2020-01-01" ? "" : e.startupDate;
+	return t === e.birthDate && n === e.startupDate ? e : {
+		...e,
+		birthDate: t,
+		startupDate: n
+	};
+}
+function Lf(e) {
+	return e.placeholdersCleared ? e : {
+		...If(e),
+		placeholdersCleared: !0
+	};
+}
+//#endregion
+//#region src/tools/startupTax/lib/formStore.ts
+var Rf = "axmvp.tools.startupTax";
+function zf(e) {
+	return e ? `${Rf}.client.${e}` : Tt(Rf);
+}
+function Bf(e) {
+	return {
+		...Ff,
+		...e,
+		checkItems: {
+			...Ff.checkItems,
+			...e.checkItems ?? {}
+		},
+		advanced: {
+			...Pf,
+			...e.advanced ?? {}
+		}
+	};
+}
+function Vf(e) {
+	try {
+		let t = localStorage.getItem(zf(e));
+		return t ? Bf(JSON.parse(t)) : null;
+	} catch {
+		return null;
+	}
+}
+var Hf = (e) => `${zf(e)}.judged`;
+function Uf(e) {
+	try {
+		let t = localStorage.getItem(Hf(e)) ?? "";
+		return Number.isNaN(Date.parse(t)) ? "" : t;
+	} catch {
+		return "";
+	}
+}
+var Wf = (e) => `${zf(e)}.edited`;
+function Gf(e) {
+	try {
+		let t = localStorage.getItem(Wf(e)) ?? "";
+		return Number.isNaN(Date.parse(t)) ? "" : t;
+	} catch {
+		return "";
+	}
+}
+function Kf(e, t) {
+	try {
+		if (localStorage.getItem(Hf(e))) return !0;
+	} catch {}
+	return !!t && Object.values(t.checkItems ?? {}).some(Boolean);
+}
+//#endregion
+//#region src/tools/employment/lib/programs.ts
+function qf(e) {
+	return Array.from({ length: 12 }, (t, n) => ({
+		month: (n + 1) * 3,
+		amount: e,
+		label: `${Math.floor(n / 4) + 1}년 차 ${n % 4 + 1}분기`
+	}));
+}
+var Jf = {
+	youth_jump: {
+		id: "youth_jump",
+		name: "청년일자리도약장려금",
+		year: 2026,
+		group: "신규채용",
+		color: "#1D4ED8",
+		totalAmount: 72e5,
+		rounds: [
+			{
+				month: 6,
+				amount: 36e5,
+				label: "1차(6개월)"
+			},
+			{
+				month: 9,
+				amount: 18e5,
+				label: "2차(9개월)"
+			},
+			{
+				month: 12,
+				amount: 18e5,
+				label: "3차(12개월)"
+			}
+		],
+		companyDocs: [
+			"사업자등록증",
+			"사업참여신청서",
+			"사업주확인서",
+			"협약서",
+			"기업통장사본",
+			"4대보험가입자명부",
+			"개인정보동의서(사업주)",
+			"고용보험취득확인서"
+		],
+		employeeDocs: [
+			"근로계약서",
+			"임금대장(6개월)",
+			"급여이체확인서류",
+			"개인정보동의서(근로자)",
+			"최종학력확인서(졸업증명서)",
+			"사실증명확인서"
+		],
+		hasEligibility: !0,
+		isCustom: !1,
+		isBuiltIn: !0,
+		note: "수도권: 기업 720만(취업애로요건 필수). 비수도권: 기업 720만+청년 근속인센티브 480~720만. 사전신청 후 채용(예외: 입사일 기준 3개월 내). 6개월 유지 후 1차 지급.",
+		applyUrl: "고용24(work24.go.kr)",
+		match: {
+			cats: ["청년"],
+			ageMin: 15,
+			ageMax: 34,
+			milExtend: !0,
+			gender: "any",
+			empTypes: ["정규직"],
+			preApply: !0,
+			companyMax: null,
+			regionSensitive: !0,
+			bosuFloor: !0
+		}
+	},
+	work_exp: {
+		id: "work_exp",
+		name: "미래내일 일경험",
+		year: 2026,
+		group: "신규채용",
+		color: "#2563EB",
+		totalAmount: 14e5,
+		rounds: [
+			{
+				month: 1,
+				amount: 2e5,
+				label: "1개월"
+			},
+			{
+				month: 2,
+				amount: 2e5,
+				label: "2개월"
+			},
+			{
+				month: 3,
+				amount: 2e5,
+				label: "3개월"
+			},
+			{
+				month: 4,
+				amount: 2e5,
+				label: "4개월"
+			}
+		],
+		companyDocs: [
+			"사업자등록증",
+			"사업참여신청서",
+			"운영계획서",
+			"협약서",
+			"개인정보동의서"
+		],
+		employeeDocs: [
+			"참여신청서",
+			"동의서및서약서",
+			"출근부",
+			"수당지급확인서"
+		],
+		isCustom: !1,
+		isBuiltIn: !0,
+		note: "인턴형 기준 기업 월20만+멘토수당 별도. 청년 주35만 수당. 기업 고용보험 10인↑(예외 벤처/이노/메인). 청년 미취업·사업자등록 불가.",
+		applyUrl: "고용24 / 1811-8447",
+		match: {
+			cats: ["청년"],
+			ageMin: 15,
+			ageMax: 34,
+			milExtend: !0,
+			gender: "any",
+			empTypes: ["인턴"],
+			preApply: !0,
+			companyMax: null,
+			regionSensitive: !1,
+			bosuFloor: !1
+		}
+	},
+	saeil_women: {
+		id: "saeil_women",
+		name: "새일여성인턴제",
+		year: 2026,
+		group: "신규채용",
+		color: "#2563EB",
+		totalAmount: 4e6,
+		rounds: [
+			{
+				month: 1,
+				amount: 8e5,
+				label: "인턴1개월"
+			},
+			{
+				month: 2,
+				amount: 8e5,
+				label: "인턴2개월"
+			},
+			{
+				month: 3,
+				amount: 8e5,
+				label: "인턴3개월"
+			},
+			{
+				month: 9,
+				amount: 8e5,
+				label: "고용유지1차"
+			},
+			{
+				month: 15,
+				amount: 8e5,
+				label: "고용유지2차"
+			}
+		],
+		companyDocs: [
+			"사업자등록증",
+			"사업참여신청서",
+			"인턴약정서",
+			"협약서",
+			"기업통장사본"
+		],
+		employeeDocs: [
+			"구직등록확인서",
+			"근로계약서",
+			"임금대장",
+			"급여이체확인서류"
+		],
+		isCustom: !1,
+		isBuiltIn: !0,
+		note: "기업 최대 400만. 새일센터 연계·인턴약정 먼저. 고용보험 5인↑~1000인미만. 가족채용 영구배제.",
+		applyUrl: "여성새로일하기센터(saeil.mogef.go.kr)",
+		match: {
+			cats: ["여성"],
+			ageMin: null,
+			ageMax: null,
+			gender: "female",
+			empTypes: ["인턴", "정규직"],
+			preApply: !0,
+			companyMax: 1e3,
+			regionSensitive: !1,
+			bosuFloor: !1,
+			special: ["경력단절"]
+		}
+	},
+	emp_promo: {
+		id: "emp_promo",
+		name: "고용촉진장려금",
+		year: 2026,
+		group: "신규채용",
+		color: "#0284C7",
+		totalAmount: 72e5,
+		rounds: [{
+			month: 6,
+			amount: 36e5,
+			label: "1회차(6개월)"
+		}, {
+			month: 12,
+			amount: 36e5,
+			label: "2회차(12개월)"
+		}],
+		companyDocs: [
+			"사업자등록증",
+			"고용촉진장려금 지급신청서",
+			"근로계약서",
+			"고용보험확인서"
+		],
+		employeeDocs: [
+			"근로계약서",
+			"월별급여대장",
+			"급여이체증빙",
+			"취업지원프로그램 이수증"
+		],
+		isCustom: !1,
+		isBuiltIn: !0,
+		note: "우선지원/중견 연 720만. 취업지원프로그램 이수자·중증장애인·여성가장 정규직. 보수 124만↑. 12개월 내 첫 신청.",
+		applyUrl: "고용24(work24.go.kr)",
+		match: {
+			cats: ["취약계층"],
+			ageMin: null,
+			ageMax: null,
+			gender: "any",
+			empTypes: ["정규직"],
+			preApply: !1,
+			companyMax: null,
+			regionSensitive: !1,
+			bosuFloor: !0,
+			special: ["프로그램이수"]
+		}
+	},
+	senior_intern: {
+		id: "senior_intern",
+		name: "시니어 인턴십",
+		year: 2026,
+		group: "신규채용",
+		color: "#2563EB",
+		totalAmount: 55e5,
+		rounds: [
+			{
+				month: 3,
+				amount: 12e5,
+				label: "1단계(3개월)"
+			},
+			{
+				month: 9,
+				amount: 15e5,
+				label: "2단계(6개월)"
+			},
+			{
+				month: 18,
+				amount: 9e5,
+				label: "3단계(18개월)"
+			},
+			{
+				month: 24,
+				amount: 9e5,
+				label: "3단계(24개월)"
+			},
+			{
+				month: 36,
+				amount: 1e6,
+				label: "3단계(36개월)"
+			}
+		],
+		companyDocs: [
+			"사업자등록증",
+			"사업참여신청서",
+			"협약서",
+			"4대보험가입자명부"
+		],
+		employeeDocs: [
+			"근로계약서",
+			"사전교육 이수증",
+			"월별급여대장"
+		],
+		isCustom: !1,
+		isBuiltIn: !0,
+		note: "일반형 최대 550만. 만60세↑. 한국노인인력개발원 사전승인 필수. 요양보호사·경비·청소 등 단순노무 제외.",
+		applyUrl: "한국노인인력개발원 / seniorro.or.kr",
+		match: {
+			cats: ["고령자"],
+			ageMin: 60,
+			ageMax: null,
+			gender: "any",
+			empTypes: ["정규직", "인턴"],
+			preApply: !0,
+			companyMax: null,
+			regionSensitive: !1,
+			bosuFloor: !1
+		}
+	},
+	disabled_emp: {
+		id: "disabled_emp",
+		name: "장애인 고용장려금",
+		year: 2026,
+		group: "신규채용",
+		color: "#1E3A5F",
+		totalAmount: 54e5,
+		rounds: [{
+			month: 1,
+			amount: 45e4,
+			label: "월(예시·중증여)"
+		}],
+		companyDocs: [
+			"고용장려금 지급신청서",
+			"장애인 근로자 명부",
+			"근로계약서"
+		],
+		employeeDocs: [
+			"장애인증명서",
+			"근로계약서",
+			"월별임금대장"
+		],
+		isCustom: !1,
+		isBuiltIn: !0,
+		note: "경증 남35/여50, 중증 남70/여90만 매월. 고용보험 가입+최저임금↑ 필수.",
+		applyUrl: "한국장애인고용공단 e-신고(esingo.or.kr)",
+		match: {
+			cats: ["장애인"],
+			ageMin: null,
+			ageMax: null,
+			gender: "any",
+			empTypes: ["정규직", "계약직"],
+			preApply: !1,
+			companyMax: null,
+			regionSensitive: !1,
+			bosuFloor: !1,
+			special: ["장애"]
+		}
+	},
+	regular_convert: {
+		id: "regular_convert",
+		name: "정규직 전환 지원금",
+		year: 2026,
+		group: "재직자유지",
+		color: "#475569",
+		totalAmount: 72e5,
+		rounds: [
+			{
+				month: 3,
+				amount: 18e5,
+				label: "1차(3개월)"
+			},
+			{
+				month: 6,
+				amount: 18e5,
+				label: "2차(6개월)"
+			},
+			{
+				month: 9,
+				amount: 18e5,
+				label: "3차(9개월)"
+			},
+			{
+				month: 12,
+				amount: 18e5,
+				label: "4차(12개월)"
+			}
+		],
+		companyDocs: [
+			"사업참여신청서",
+			"정규직전환 근로계약서",
+			"사업자등록증",
+			"취업규칙"
+		],
+		employeeDocs: [
+			"전환 전 근로계약서",
+			"전환 후 근로계약서",
+			"월별임금대장"
+		],
+		isCustom: !1,
+		isBuiltIn: !0,
+		note: "기본 월40만+임금인상보전 월20만=연720. 5~30인미만. 2026 예산 한정·상반기 사전승인 필수. 6개월↑ 기간제→정규직. 먼저 전환하면 0원.",
+		applyUrl: "고용24(work24.go.kr)",
+		match: {
+			cats: ["재직"],
+			ageMin: null,
+			ageMax: null,
+			gender: "any",
+			empTypes: ["계약직"],
+			preApply: !0,
+			companyMax: 30,
+			regionSensitive: !1,
+			bosuFloor: !0,
+			special: ["정규직전환"]
+		}
+	},
+	senior_continue: {
+		id: "senior_continue",
+		name: "고령자 계속고용 장려금",
+		year: 2026,
+		group: "재직자유지",
+		color: "#475569",
+		totalAmount: 108e5,
+		rounds: qf(9e5),
+		companyDocs: [
+			"지급신청서",
+			"취업규칙(정년 명문화)",
+			"재고용 근로계약서"
+		],
+		employeeDocs: ["근로계약서", "월별임금대장"],
+		isCustom: !1,
+		isBuiltIn: !0,
+		note: "수도권 월30만(분기90만) 최대3년 1,080만. 비수도권 월40만(분기120만) 최대3년 1,440만(2026). 정년연장·폐지·재고용(1년 이상) 취업규칙 필수. 우선지원대상·중견기업 · 60세 이상 피보험자 30% 이하 · 피보험자 30%(최대 30명)까지.",
+		applyUrl: "고용24(work24.go.kr)",
+		match: {
+			cats: ["고령자", "재직"],
+			ageMin: 55,
+			ageMax: null,
+			gender: "any",
+			empTypes: ["정규직"],
+			preApply: !1,
+			companyMax: null,
+			regionSensitive: !0,
+			bosuFloor: !1,
+			special: ["정년도달"]
+		}
+	},
+	worklife45: {
+		id: "worklife45",
+		name: "워라밸+4.5 프로젝트",
+		year: 2026,
+		group: "재직자유지",
+		color: "#475569",
+		totalAmount: 72e5,
+		rounds: [
+			{
+				month: 3,
+				amount: 18e5,
+				label: "1분기"
+			},
+			{
+				month: 6,
+				amount: 18e5,
+				label: "2분기"
+			},
+			{
+				month: 9,
+				amount: 18e5,
+				label: "3분기"
+			},
+			{
+				month: 12,
+				amount: 18e5,
+				label: "4분기"
+			}
+		],
+		companyDocs: [
+			"노사합의서",
+			"사업참여신청서(재단)",
+			"근태관리 증빙",
+			"취업규칙"
+		],
+		employeeDocs: ["변경 근로계약서"],
+		isCustom: !1,
+		isBuiltIn: !0,
+		note: "기존직원 부분단축 연240/전면단축 연720. 신규채용 보너스 별도. 20인↑. 노사발전재단(nosa.or.kr) 사전신청.",
+		applyUrl: "노사발전재단(nosa.or.kr)",
+		match: {
+			cats: ["재직"],
+			ageMin: null,
+			ageMax: null,
+			gender: "any",
+			empTypes: ["정규직"],
+			preApply: !0,
+			companyMin: 20,
+			companyMax: null,
+			regionSensitive: !1,
+			bosuFloor: !1,
+			special: ["주4.5일제"]
+		}
+	},
+	parental_leave: {
+		id: "parental_leave",
+		name: "육아휴직 지원금(사업주)",
+		year: 2026,
+		group: "육아",
+		color: "#059669",
+		totalAmount: 36e5,
+		rounds: [
+			{
+				month: 3,
+				amount: 9e5,
+				label: "1차(3개월)"
+			},
+			{
+				month: 6,
+				amount: 9e5,
+				label: "2차(6개월)"
+			},
+			{
+				month: 9,
+				amount: 9e5,
+				label: "3차(9개월)"
+			},
+			{
+				month: 12,
+				amount: 9e5,
+				label: "4차(12개월)"
+			}
+		],
+		companyDocs: [
+			"육아휴직 확인서",
+			"사업자등록증",
+			"근로계약서"
+		],
+		employeeDocs: [
+			"육아휴직 신청서",
+			"가족관계증명서",
+			"휴직 발령 증빙"
+		],
+		isCustom: !1,
+		isBuiltIn: !0,
+		note: "사업주 월30만(남성 +10만). 생후12개월내 특례 첫3개월 월100만. 우선지원대상+30일↑ 허용.",
+		applyUrl: "고용24(work24.go.kr)",
+		match: {
+			cats: ["육아"],
+			ageMin: null,
+			ageMax: null,
+			gender: "any",
+			empTypes: ["정규직"],
+			preApply: !1,
+			companyMax: null,
+			regionSensitive: !1,
+			bosuFloor: !0,
+			special: ["육아휴직"]
+		}
+	},
+	parental_reduce: {
+		id: "parental_reduce",
+		name: "육아기 근로시간 단축(사업주)",
+		year: 2026,
+		group: "육아",
+		color: "#059669",
+		totalAmount: 36e5,
+		rounds: [
+			{
+				month: 3,
+				amount: 9e5,
+				label: "1차(3개월)"
+			},
+			{
+				month: 6,
+				amount: 9e5,
+				label: "2차(6개월)"
+			},
+			{
+				month: 9,
+				amount: 9e5,
+				label: "3차(9개월)"
+			},
+			{
+				month: 12,
+				amount: 9e5,
+				label: "4차(12개월)"
+			}
+		],
+		companyDocs: [
+			"근로시간 단축 확인서",
+			"사업자등록증",
+			"변경 근로계약서"
+		],
+		employeeDocs: [
+			"단축 신청서",
+			"가족관계증명서",
+			"변경 근로계약서"
+		],
+		isCustom: !1,
+		isBuiltIn: !0,
+		note: "사업주 월30만(남성 +10만). 근로자 단축급여 월최대250만. 만12세↓ 자녀, 최대3년.",
+		applyUrl: "고용24(work24.go.kr)",
+		match: {
+			cats: ["육아"],
+			ageMin: null,
+			ageMax: null,
+			gender: "any",
+			empTypes: ["정규직"],
+			preApply: !1,
+			companyMax: null,
+			regionSensitive: !1,
+			bosuFloor: !0,
+			special: ["근로시간단축"]
+		}
+	},
+	replace_worker: {
+		id: "replace_worker",
+		name: "대체인력 지원금",
+		year: 2026,
+		group: "육아",
+		color: "#047857",
+		totalAmount: 21e6,
+		rounds: [{
+			month: 1,
+			amount: 14e5,
+			label: "월(예시·30인미만)"
+		}],
+		companyDocs: [
+			"대체인력 채용 증빙",
+			"육아휴직 확인서",
+			"사업자등록증"
+		],
+		employeeDocs: [
+			"대체인력 근로계약서",
+			"월별임금대장",
+			"급여이체증빙"
+		],
+		isCustom: !1,
+		isBuiltIn: !0,
+		note: "육아휴직 대체 30인미만 월최대140(최대15개월=2100). 100% 즉시 선지급. 채용전3개월~후1년 감원 시 전액환수.",
+		applyUrl: "고용24 + 인재채움뱅크",
+		match: {
+			cats: ["육아"],
+			ageMin: null,
+			ageMax: null,
+			gender: "any",
+			empTypes: ["계약직", "정규직"],
+			preApply: !1,
+			companyMax: null,
+			regionSensitive: !1,
+			bosuFloor: !0,
+			special: ["대체인력"]
+		}
+	},
+	work_share: {
+		id: "work_share",
+		name: "동료 업무분담 지원금",
+		year: 2026,
+		group: "육아",
+		color: "#059669",
+		totalAmount: 6e5,
+		rounds: [{
+			month: 1,
+			amount: 6e5,
+			label: "월(예시)"
+		}],
+		companyDocs: ["업무분담수당 지급 증빙", "육아휴직 확인서"],
+		employeeDocs: ["임금명세서(업무분담수당 명시)"],
+		isCustom: !1,
+		isBuiltIn: !0,
+		note: "육아휴직 분담 30인미만 월최대60(2026 3배인상). 대체인력과 중복불가.",
+		applyUrl: "고용24(work24.go.kr)",
+		match: {
+			cats: ["육아"],
+			ageMin: null,
+			ageMax: null,
+			gender: "any",
+			empTypes: ["정규직"],
+			preApply: !1,
+			companyMax: null,
+			regionSensitive: !1,
+			bosuFloor: !1,
+			special: ["업무분담"]
+		}
+	},
+	emp_retention: {
+		id: "emp_retention",
+		name: "고용유지지원금",
+		year: 2026,
+		group: "재직자유지",
+		color: "#475569",
+		totalAmount: 6e6,
+		rounds: [
+			{
+				month: 1,
+				amount: 15e5,
+				label: "1개월"
+			},
+			{
+				month: 2,
+				amount: 15e5,
+				label: "2개월"
+			},
+			{
+				month: 3,
+				amount: 15e5,
+				label: "3개월"
+			},
+			{
+				month: 4,
+				amount: 15e5,
+				label: "4개월"
+			}
+		],
+		companyDocs: [
+			"고용유지조치계획서",
+			"사업자등록증",
+			"임금대장",
+			"고용보험 피보험자 명부",
+			"휴업·단축 협약서"
+		],
+		employeeDocs: [
+			"고용유지조치 동의서",
+			"월별임금대장",
+			"출근부(단축 확인)"
+		],
+		isCustom: !1,
+		isBuiltIn: !0,
+		note: "경영 위기 시 해고 대신 휴업·단축 선택 기업 지원. 우선지원 2/3, 대규모 1/2 보전. 연간 최대 180일(고용위기지역 등 특례). 사전 계획 신청 필수.",
+		applyUrl: "고용24(work24.go.kr)",
+		match: {
+			cats: ["재직"],
+			ageMin: null,
+			ageMax: null,
+			gender: "any",
+			empTypes: ["정규직", "계약직"],
+			preApply: !0,
+			companyMax: null,
+			regionSensitive: !1,
+			bosuFloor: !0
+		}
+	},
+	job_sharing: {
+		id: "job_sharing",
+		name: "일자리함께하기 지원금",
+		year: 2026,
+		group: "재직자유지",
+		color: "#475569",
+		totalAmount: 72e5,
+		rounds: [
+			{
+				month: 3,
+				amount: 18e5,
+				label: "1분기"
+			},
+			{
+				month: 6,
+				amount: 18e5,
+				label: "2분기"
+			},
+			{
+				month: 9,
+				amount: 18e5,
+				label: "3분기"
+			},
+			{
+				month: 12,
+				amount: 18e5,
+				label: "4분기"
+			}
+		],
+		companyDocs: [
+			"사업참여신청서",
+			"노사합의서(단축협약)",
+			"취업규칙",
+			"4대보험 피보험자 명부",
+			"근태관리 증빙"
+		],
+		employeeDocs: ["변경 근로계약서", "월별임금대장"],
+		isCustom: !1,
+		isBuiltIn: !0,
+		note: "재직자 근로시간 단축 후 신규 채용 시 지원. 교대제 도입·심야근로 단축·정년연장형 등 유형별 지원. 우선지원 연최대 720만. 사전승인 필수.",
+		applyUrl: "고용24(work24.go.kr)",
+		match: {
+			cats: ["재직"],
+			ageMin: null,
+			ageMax: null,
+			gender: "any",
+			empTypes: ["정규직"],
+			preApply: !0,
+			companyMin: null,
+			companyMax: null,
+			regionSensitive: !1,
+			bosuFloor: !1,
+			special: ["일자리나누기"]
+		}
+	}
+}, Yf = { senior_continue: {
+	totalAmount: 144e5,
+	rounds: qf(12e5)
+} };
+function Xf(e, t) {
+	let n = Yf[e.id], r = Jf[e.id];
+	return !n || !r || t !== "비수도권" || e.totalAmount !== r.totalAmount ? e : {
+		...e,
+		totalAmount: n.totalAmount,
+		rounds: n.rounds.map((e) => ({ ...e }))
+	};
+}
+var Zf = [
+	"youth_jump",
+	"emp_promo",
+	"senior_continue",
+	"senior_intern",
+	"saeil_women"
+];
+function Qf(e, t) {
+	let n = 0;
+	for (let r of e || []) {
+		let e = Jf[r.key];
+		!e || !Zf.includes(r.key) || (n += (Number(r.candidateCount) || 0) * Math.round(Xf(e, t).totalAmount / 1e4) * 1e4);
+	}
+	return n;
+}
+Object.values(Jf);
+//#endregion
+//#region src/services/workRules.ts
+function $f(e) {
+	return e.trim() ? /조항 없음/.test(e) ? "no" : /조항 있음|정년 폐지|계속고용 제도 있음/.test(e) ? "yes" : null : null;
+}
+function ep(e, t) {
+	let n = Ct(e, /* @__PURE__ */ new Date(`${t}T00:00:00`)).netIncome;
+	return n && !n.estimated && n.won > 0 ? n.won : 0;
+}
+function tp(e) {
+	let t = "inc_a";
+	return {
+		[`${t}_interest`]: "0",
+		[`${t}_dividend`]: "0",
+		[`${t}_business`]: String(Math.round(e)),
+		[`${t}_salary`]: "0",
+		[`${t}_pension`]: "0",
+		[`${t}_other`]: "0",
+		[`${t}_otherDed`]: "0",
+		[`${t}_specialCredit`]: "0",
+		[`${t}_otherCredit`]: "0"
+	};
+}
+function np(e) {
+	let t = Ea("t9"), n = t?.subs.find((e) => e.key === "inc_a");
+	if (!t || !n) return NaN;
+	let r = n.compute({
+		...Ci(t),
+		...tp(e)
+	}).blocks.find((e) => e.id === "inc_a_out3")?.lines.find((e) => e.k === "종합소득세 총부담세액")?.v ?? "", i = Number(r.replace(/[^\d-]/g, ""));
+	return r && Number.isFinite(i) ? i : NaN;
+}
+function rp(e) {
+	return Math.round(qi(Math.max(0, e)) * 1.1);
+}
+function ip(e, t) {
+	let n = t * 12, r = ji(t), i = r.finalTax + r.localTax, a = rp(e - n);
+	return {
+		monthly: t,
+		corpTax: a,
+		salaryTax: i,
+		total: a + i,
+		kept: Math.max(0, e - n - a)
+	};
+}
+function ap(e) {
+	if (!(e > 0)) return null;
+	let t = np(e);
+	if (!Number.isFinite(t)) return null;
+	let n = ip(e, Math.floor(e / 12)), r = null;
+	for (let t = 1e6; t <= 2e7 && t * 12 <= e; t += 5e5) {
+		let n = ip(e, t);
+		(!r || n.total < r.total) && (r = n);
+	}
+	return (!r || r.total >= n.total) && (r = n), {
+		income: e,
+		personal: t,
+		all: n,
+		keep: r,
+		saving: t - n.total,
+		savingKeep: t - r.total,
+		open: {
+			t9: tp(e),
+			t2: { s_monthly: String(n.monthly) }
+		}
+	};
+}
+var op = [
+	{
+		limit: 15e8,
+		label: "도 · 소매 · 농림어업 등",
+		re: /도매|소매|전자상거래|쇼핑몰|농업|임업|어업|광업|부동산\s*매매/
+	},
+	{
+		limit: 75e7,
+		label: "제조 · 음식 · 건설 · 정보통신 등",
+		re: /제조|숙박|음식|식당|카페|건설|공사|운수|운송|물류|출판|방송|통신|소프트웨어|정보\s*서비스|금융|보험|전기|가스|수도/
+	},
+	{
+		limit: 5e8,
+		label: "서비스업(임대 · 전문 · 교육 · 보건 등)",
+		re: /부동산\s*임대|임대업|전문\s*서비스|과학|기술\s*서비스|컨설팅|디자인|광고|사업\s*시설|사업\s*지원|교육|학원|보건|의료|병원|의원|예술|스포츠|여가|협회|수리|미용|개인\s*서비스/
+	}
+];
+function sp(e) {
+	let t = (e ?? "").trim();
+	if (!t) return null;
+	let n = op.filter((e) => e.re.test(t));
+	return n.length === 1 ? {
+		limit: n[0].limit,
+		label: n[0].label
+	} : null;
+}
+function cp(e, t, n) {
+	let r = sp(t);
+	return !r || !(e > 0) ? "" : e >= r.limit ? `매출 ${n(e)} — 성실신고확인 대상(${r.label} ${n(r.limit)} 이상) · 법인전환을 많이 검토하는 구간` : e >= r.limit * .7 ? `매출 ${n(e)} — 성실신고확인 기준(${r.label} ${n(r.limit)})까지 ${n(r.limit - e)} 남음` : "";
+}
+//#endregion
+//#region src/services/scenarioPresets.ts
+var lp = {
+	tax: "/tools/tax",
+	employment: "/tools/employment/diagnosis",
+	labcare: "/tools/labcare/tax",
+	"startup-tax": "/tools/startup-tax",
+	"policy-funding": "/tools/policy-funding/diagnosis"
+}, Y = (e) => e, up = [
+	Y({
+		id: "tax-cash-1e",
+		module: "tax",
+		title: "대표가 1억 가져오기",
+		when: "이번에 목돈이 필요할 때 — 급여 · 배당 · 주식 · 퇴직금 중 가장 싼 길",
+		taxText: "1억 현금화하고 싶어"
+	}),
+	Y({
+		id: "tax-cash-3e-split",
+		module: "tax",
+		title: "3억을 여러 해에 나눠 가져오기",
+		when: "한 번에 가져오면 세금이 클 때 — 1 · 2 · 3 · 5년 나눠 비교",
+		taxText: "3억 현금화하고 싶어",
+		taxSplit: !0
+	}),
+	Y({
+		id: "tax-treasury",
+		module: "tax",
+		title: "자사주로 1억 가져오기",
+		when: "배당가능이익이 쌓여 있을 때 — 양도(보유)와 소각(의제배당) 비교",
+		taxText: "자사주로 1억 가져오기",
+		taxCompare: ["shareSale", "shareBurn"]
+	}),
+	Y({
+		id: "tax-salary-rate",
+		module: "tax",
+		title: "대표 급여 — 실효세율 20%에 맞추기",
+		when: "급여를 얼마로 정할지 고민할 때",
+		taxText: "급여 실효세율 20%로"
+	}),
+	Y({
+		id: "tax-salary-net",
+		module: "tax",
+		title: "대표 급여 — 세후 월 800만원 받기",
+		when: "손에 쥘 금액부터 정하고 싶을 때",
+		taxText: "세후 월 800만원 받게 급여"
+	}),
+	Y({
+		id: "tax-gift-10",
+		module: "tax",
+		title: "자녀에게 지분 10% 증여",
+		when: "주식 가치가 오르기 전에 미리 넘길 때",
+		taxText: "자녀에게 지분 10% 증여"
+	}),
+	Y({
+		id: "tax-gift-free",
+		module: "tax",
+		title: "증여세 없이 자녀에게 줄 수 있는 만큼",
+		when: "공제 한도 안에서 먼저 넘길 때",
+		taxText: "세금 없이 자녀에게 증여"
+	}),
+	Y({
+		id: "tax-succession",
+		module: "tax",
+		title: "가업승계 준비 — 증여특례 · 상속까지",
+		when: "자녀에게 회사를 물려줄 계획이 있을 때",
+		taxText: "가업승계 준비"
+	}),
+	Y({
+		id: "tax-inherit",
+		module: "tax",
+		title: "지금 상속되면 상속세는?",
+		when: "대표 연세가 있거나 재산이 클 때",
+		taxText: "상속세 미리 보기"
+	}),
+	Y({
+		id: "tax-loan",
+		module: "tax",
+		title: "가지급금 정리",
+		when: "가지급금 이자 · 인정상여가 쌓일 때",
+		taxText: "가지급금 정리"
+	}),
+	Y({
+		id: "tax-retire",
+		module: "tax",
+		title: "대표 퇴직금 한도 · 세금",
+		when: "퇴임 · 중간정산을 생각할 때",
+		taxText: "퇴직금 얼마까지 되나"
+	}),
+	Y({
+		id: "calc-t7-loan",
+		module: "tax",
+		title: "대표가 회사에 10억 무이자로 빌려주기 — 얼마까지 괜찮나",
+		when: "가족이 주주인 회사에 대표 돈(가수금)을 넣어 둘 때 — 주주 가족의 증여세(특정법인)",
+		calc: {
+			key: "t7",
+			sub: "w1",
+			amount: 1e9
+		}
+	}),
+	Y({
+		id: "calc-t7-forgive",
+		module: "tax",
+		title: "대표가 회사에 빌려준 3억 받지 않기(채무면제)",
+		when: "가수금을 회사 이익으로 돌릴 때 — 주주 가족에게 증여세가 붙는지",
+		calc: {
+			key: "t7",
+			sub: "w2",
+			amount: 3e8
+		}
+	}),
+	Y({
+		id: "calc-t7-gift",
+		module: "tax",
+		title: "대표가 회사에 2억 재산 넣어 주기(증여)",
+		when: "현금 · 부동산을 회사에 줄 때 — 주주 가족에게 증여세가 붙는지",
+		calc: {
+			key: "t7",
+			sub: "w3",
+			amount: 2e8
+		}
+	}),
+	Y({
+		id: "calc-t8-issue",
+		module: "tax",
+		title: "자녀만 액면가로 새 주식 받기(유상증자 20%)",
+		when: "다른 주주는 신주를 포기하고 자녀만 싸게 받을 때 — 자녀 증여세",
+		calc: {
+			key: "t8",
+			sub: "x1",
+			share: {
+				who: "child",
+				pct: 20
+			}
+		}
+	}),
+	Y({
+		id: "calc-t8-reduce",
+		module: "tax",
+		title: "대표 주식 30%만 액면가로 감자",
+		when: "대표 주식 일부를 회사가 액면가로 사서 없앨 때 — 남은 가족 주주의 이익",
+		calc: {
+			key: "t8",
+			sub: "x2",
+			share: {
+				who: "ceo",
+				pct: 30
+			}
+		}
+	}),
+	Y({
+		id: "calc-t9-convert",
+		module: "tax",
+		title: "개인사업자 → 법인으로 바꾸면 세금은?",
+		when: "개인사업자 사업소득이 커졌을 때 — 지금 종합소득세 vs 법인세 + 대표 급여 세금",
+		calc: {
+			key: "t9",
+			sub: "inc_a"
+		}
+	}),
+	Y({
+		id: "emp-youth",
+		module: "employment",
+		title: "청년(만 29세) 정규직 1명 채용",
+		when: "청년을 새로 뽑을 계획이 있을 때 — 채용 전에 참여신청",
+		hiring: {
+			situation: "new",
+			cats: ["청년"],
+			specials: [],
+			age: 29,
+			gender: null,
+			empType: "정규직"
+		}
+	}),
+	Y({
+		id: "emp-senior",
+		module: "employment",
+		title: "만 60세 이상 고령자 채용",
+		when: "경력직 고령자를 뽑을 때",
+		hiring: {
+			situation: "new",
+			cats: ["고령자"],
+			specials: [],
+			age: 61,
+			gender: null,
+			empType: "정규직"
+		}
+	}),
+	Y({
+		id: "emp-childcare",
+		module: "employment",
+		title: "직원 육아휴직 · 대체인력 채용",
+		when: "직원이 육아휴직을 쓰고 빈자리를 채울 때",
+		hiring: {
+			situation: "childcare",
+			cats: ["육아"],
+			specials: ["육아휴직", "대체인력"],
+			age: null,
+			gender: null,
+			empType: "정규직"
+		}
+	}),
+	Y({
+		id: "emp-convert",
+		module: "employment",
+		title: "계약직 → 정규직 전환",
+		when: "계약직 직원을 정규직으로 바꿀 때",
+		hiring: {
+			situation: "retain",
+			cats: ["재직"],
+			specials: ["정규직전환"],
+			age: null,
+			gender: null,
+			empType: "계약직"
+		}
+	}),
+	Y({
+		id: "emp-woman",
+		module: "employment",
+		title: "경력단절 여성 채용",
+		when: "육아 · 가사로 일을 쉬었던 여성을 뽑을 때",
+		hiring: {
+			situation: "new",
+			cats: ["여성"],
+			specials: [],
+			age: null,
+			gender: null,
+			empType: "정규직"
+		}
+	}),
+	Y({
+		id: "emp-disabled",
+		module: "employment",
+		title: "장애인 채용",
+		when: "장애인을 새로 뽑을 때",
+		hiring: {
+			situation: "new",
+			cats: ["장애인"],
+			specials: [],
+			age: null,
+			gender: null,
+			empType: "정규직"
+		}
+	}),
+	Y({
+		id: "emp-flex",
+		module: "employment",
+		title: "유연근무(시차출퇴근 · 재택) 도입",
+		when: "지금 직원들 근무 방식을 바꿀 때",
+		hiring: {
+			situation: "retain",
+			cats: ["재직"],
+			specials: ["유연근무"],
+			age: null,
+			gender: null,
+			empType: "정규직"
+		}
+	}),
+	Y({
+		id: "emp-retire-keep",
+		module: "employment",
+		title: "정년 된 직원 계속 고용",
+		when: "정년이 됐거나 곧 될 직원을 계속 쓸 때",
+		hiring: {
+			situation: "retain",
+			cats: ["재직"],
+			specials: ["정년도달"],
+			age: null,
+			gender: null,
+			empType: "정규직"
+		}
+	}),
+	Y({
+		id: "emp-shorter",
+		module: "employment",
+		title: "육아기 근로시간 단축",
+		when: "어린 자녀를 둔 직원이 근무 시간을 줄일 때",
+		hiring: {
+			situation: "childcare",
+			cats: ["육아"],
+			specials: ["근로시간단축"],
+			age: null,
+			gender: null,
+			empType: "정규직"
+		}
+	}),
+	Y({
+		id: "lab-two",
+		module: "labcare",
+		title: "연구원 2명(연봉 각 4,000만원)으로 연구소 설립",
+		when: "연구소(전담부서)를 새로 만들 때 — 인건비 세액공제",
+		lab: {
+			payroll: 8e7,
+			material: 0,
+			other: 0,
+			category: "일반 R&D",
+			heads: 2
+		}
+	}),
+	Y({
+		id: "lab-material",
+		module: "labcare",
+		title: "연구원 1명 + 시제품 재료비 3,000만원",
+		when: "시제품 · 개발 재료비가 드는 해",
+		lab: {
+			payroll: 4e7,
+			material: 3e7,
+			other: 0,
+			category: "일반 R&D"
+		}
+	}),
+	Y({
+		id: "lab-one",
+		module: "labcare",
+		title: "연구원 1명(연봉 3,600만원)으로 연구전담부서",
+		when: "작은 회사가 연구 · 개발 담당 1명으로 시작할 때",
+		lab: {
+			payroll: 36e6,
+			material: 0,
+			other: 0,
+			category: "일반 R&D",
+			heads: 1
+		}
+	}),
+	Y({
+		id: "lab-three-growth",
+		module: "labcare",
+		title: "연구원 3명(연봉 각 5,000만원) · 신성장 · 원천기술 분야",
+		when: "신성장 · 원천기술 분야로 연구를 키울 때(분야 해당 여부는 세무사 확인)",
+		lab: {
+			payroll: 15e7,
+			material: 0,
+			other: 0,
+			category: "신성장·원천기술",
+			heads: 3
+		}
+	}),
+	Y({
+		id: "startup-new",
+		module: "startup-tax",
+		title: "새로 창업한 경우 — 지금 감면 판정",
+		when: "신규 창업(이어받지 않음) — 이 회사 숫자 그대로",
+		startup: { startupForm: "brand_new" }
+	}),
+	Y({
+		id: "startup-convert",
+		module: "startup-tax",
+		title: "개인사업자 → 법인전환한 경우",
+		when: "법인으로 바꿨을 때 — 감면 기간이 이어지는지",
+		startup: { startupForm: "conversion" }
+	}),
+	Y({
+		id: "startup-move",
+		module: "startup-tax",
+		title: "본점을 과밀억제권역 밖으로 옮기면",
+		when: "수도권 과밀억제권역 안 업체 — 옮기면 감면율이 바뀌는지(감면율은 창업한 곳 기준)",
+		startup: {
+			startupForm: "brand_new",
+			region: "other_local",
+			overconcentration: "no"
+		}
+	}),
+	Y({
+		id: "startup-venture",
+		module: "startup-tax",
+		title: "창업 3년 안에 벤처기업 확인을 받으면",
+		when: "과밀억제권역 · 수도권 일반 창업 — 벤처 확인으로 감면율이 오르는지(창업벤처 50%)",
+		startup: {
+			startupForm: "brand_new",
+			ventureDate: "today"
+		}
+	}),
+	Y({
+		id: "startup-acquire",
+		module: "startup-tax",
+		title: "남의 사업을 넘겨받아(양수) 시작했으면",
+		when: "기존 사업장 · 설비를 인수해 시작했을 때 — 창업으로 보는지",
+		startup: { startupForm: "acquisition" }
+	}),
+	Y({
+		id: "startup-reopen",
+		module: "startup-tax",
+		title: "같은 업종으로 다시 창업했으면",
+		when: "예전에 같은 업종 사업을 접고 다시 시작했을 때 — 창업으로 보는지",
+		startup: { startupForm: "reopen_same" }
+	}),
+	Y({
+		id: "policy-working",
+		module: "policy-funding",
+		title: "운전자금(인건비 · 원자재) 필요",
+		when: "매출은 있는데 운영 자금이 빠듯할 때",
+		policy: { purpose: "운전자금" }
+	}),
+	Y({
+		id: "policy-facility",
+		module: "policy-funding",
+		title: "기계 · 설비 사기(시설자금)",
+		when: "설비 투자 견적이 있을 때",
+		policy: {
+			purpose: "시설자금",
+			quoteReady: "있음"
+		}
+	}),
+	Y({
+		id: "policy-hiring",
+		module: "policy-funding",
+		title: "청년 채용 계획과 함께 신청",
+		when: "자금과 함께 고용을 늘릴 때 — 가점",
+		policy: {
+			purpose: "운전자금",
+			hiringPlan: "있음",
+			youthEmployment: "예정"
+		}
+	}),
+	Y({
+		id: "policy-startup",
+		module: "policy-funding",
+		title: "창업 초기 — 창업자금",
+		when: "창업한 지 얼마 안 돼 사업 자금이 필요할 때",
+		policy: { purpose: "창업자금" }
+	}),
+	Y({
+		id: "policy-interior",
+		module: "policy-funding",
+		title: "매장 · 사무실 인테리어(시설자금)",
+		when: "사업장을 꾸미거나 리모델링할 때",
+		policy: {
+			purpose: "시설자금",
+			facilityUse: "인테리어"
+		}
+	}),
+	Y({
+		id: "policy-refinance",
+		module: "policy-funding",
+		title: "고금리 대출 갈아타기(대환)",
+		when: "금리가 높은 대출 이자가 부담될 때",
+		policy: {
+			purpose: "운전자금",
+			workingCapitalUse: "고금리 대환"
+		}
+	}),
+	Y({
+		id: "policy-emergency",
+		module: "policy-funding",
+		title: "매출이 갑자기 줄어 긴급 경영안정",
+		when: "매출 급감 · 거래처 부도 등으로 급히 버텨야 할 때",
+		policy: { purpose: "긴급자금" }
+	})
+];
+function dp(e) {
+	return e ? up.find((t) => t.id === e) ?? null : null;
+}
+function fp(e, t) {
+	let n = e.calc ? `&m=calc&c=${e.calc.key}&s=${e.calc.sub}` : "";
+	return `${lp[e.module]}?client=${encodeURIComponent(t)}${n}&preset=${encodeURIComponent(e.id)}`;
+}
+//#endregion
+//#region src/services/taxReturnDoc.ts
+var pp = [
+	{
+		group: "employment",
+		name: "통합고용세액공제",
+		re: /통\s*합\s*고\s*용\s*세\s*액\s*공\s*제/
+	},
+	{
+		group: "employment",
+		name: "고용증대세액공제",
+		re: /고\s*용\s*을?\s*증\s*대\s*시\s*킨\s*기\s*업\s*에\s*대\s*한\s*세\s*액\s*공\s*제|고\s*용\s*증\s*대\s*세\s*액\s*공\s*제/
+	},
+	{
+		group: "employment",
+		name: "사회보험료 세액공제",
+		re: /사\s*회\s*보\s*험\s*료\s*세\s*액\s*공\s*제/
+	},
+	{
+		group: "rnd",
+		name: "연구 · 인력개발비 세액공제",
+		re: /연\s*구\s*[·ㆍ･.,]?\s*인\s*력\s*개\s*발\s*비\s*(?:에\s*대\s*한\s*)?세\s*액\s*공\s*제/
+	},
+	{
+		group: "startup",
+		name: "창업중소기업 세액감면",
+		re: /창\s*업\s*중\s*소\s*기\s*업\s*(?:등\s*에\s*대\s*한\s*|에\s*대\s*한\s*)?세\s*액\s*감\s*면/
+	},
+	{
+		group: "smeSpecial",
+		name: "중소기업 특별세액감면",
+		re: /중\s*소\s*기\s*업\s*(?:에\s*대\s*한\s*)?특\s*별\s*세\s*액\s*감\s*면/
+	},
+	{
+		group: "invest",
+		name: "통합투자세액공제",
+		re: /통\s*합\s*투\s*자\s*세\s*액\s*공\s*제/
+	}
+];
+function mp(e, t) {
+	let n = [];
+	for (let [r, i] of e) {
+		let e = r.startsWith(t) ? r.slice(t.length) : r, a = /^받은\s*공제\s*[·ㆍ]?\s*감면\s*(20\d{2})\s*년$/.exec(e.trim());
+		if (!a) continue;
+		let o = String(i).trim(), s = /* @__PURE__ */ new Set();
+		for (let e of pp) (e.re.test(o) || o.replace(/\s/g, "").includes(e.name.replace(/\s/g, ""))) && s.add(e.group);
+		/통합\s*고용|고용\s*증대|사회\s*보험료/.test(o) && s.add("employment"), /연구\s*[·ㆍ]?\s*(?:인력)?\s*개발/.test(o) && s.add("rnd"), /창업\s*(?:중소기업)?\s*(?:세액)?\s*감면/.test(o) && s.add("startup");
+		let c = /공제\s*[·ㆍ]?\s*감면\s*없음/.test(o) && s.size === 0;
+		!c && s.size === 0 || n.push({
+			year: Number(a[1]),
+			groups: s,
+			none: c,
+			text: o
+		});
+	}
+	return n.sort((e, t) => t.year - e.year);
+}
+function hp(e, t, n = "corp") {
+	let r = n === "personal" ? `${e + 1}-05-31` : `${e + 1}-03-31`;
+	return t <= `${Number(r.slice(0, 4)) + 5}${r.slice(4)}`;
+}
+//#endregion
+//#region src/services/clientInsights.ts
+function X(e) {
+	return !Number.isFinite(e) || e <= 0 ? "" : e >= 1e8 ? `${(e / 1e8).toLocaleString("ko-KR", { maximumFractionDigits: 1 })}억원` : `${Math.round(e / 1e4).toLocaleString("ko-KR")}만원`;
+}
+var gp = (e) => `?client=${encodeURIComponent(e.id)}`, _p = ({ record: e, today: t, notices: n }) => {
+	let r = rc(e, t), i = Ns(n, r, t), a = i.filter((e) => e.verdict === "fit"), o = i.filter((e) => e.verdict === "check"), s = e.fundingApplications.filter((e) => e.noticeId && e.status === "watching"), c = [
+		r.sido ? "" : "회사 주소",
+		r.years ? "" : "설립일",
+		r.industry.trim() ? "" : "업종"
+	].filter(Boolean), l = `/grants?view=clients&client=${encodeURIComponent(e.id)}`;
+	if (n.length === 0) return {
+		key: "grants",
+		label: "지원사업",
+		tone: "need",
+		headline: "아직 받아 둔 공고가 없어요",
+		detail: "기업마당 공고(매일 아침 9시)나 직접 넣은 공고가 있으면 이 업체 조건에 맞는 것을 바로 골라 드려요.",
+		missing: [],
+		openPath: l,
+		openLabel: "지원사업 알림",
+		action: null
+	};
+	if (a.length > 0) {
+		let e = [...s].filter((e) => e.applyDueDate).sort((e, t) => e.applyDueDate.localeCompare(t.applyDueDate))[0], t = a.map((e) => e.notice.amountText.trim()).find(Boolean);
+		return {
+			amount: t ? `공고 금액 ${t}` : void 0,
+			key: "grants",
+			label: "지원사업",
+			tone: "good",
+			headline: `가능성 높은 지원사업 ${a.length}건${s.length ? ` · 도전 체크 ${s.length}건` : ""}`,
+			detail: e ? `${e.programName} — 마감 ${Number(e.applyDueDate.slice(5, 7))}/${Number(e.applyDueDate.slice(8, 10))}` : s.length ? s[0].programName : "해 볼 만한 공고에 ☆ 도전해 볼 만함 을 누르면 그 마감만 챙겨 드려요",
+			missing: ic(r).filter((e) => e === "직원 수" || e === "매출"),
+			openPath: l,
+			openLabel: "맞는 공고 보기",
+			action: null
+		};
+	}
+	if (c.length) return {
+		key: "grants",
+		label: "지원사업",
+		tone: "need",
+		headline: `${N(c.join(" · "), "을/를")} 알면 맞는 공고를 골라요`,
+		detail: `지금 확인 필요 ${o.length}건`,
+		missing: c,
+		openPath: l,
+		openLabel: "지원사업 알림",
+		action: null
+	};
+	let u = cc(n, r, t, {
+		expired: tc(e, t).expired,
+		clientId: e.id
+	}), d = u.length ? `한 가지만 갖추면 공고가 더 맞아요 — ${lc(u)}` : "";
+	return o.length ? {
+		key: "grants",
+		label: "지원사업",
+		tone: "maybe",
+		headline: `확인하면 맞을 수 있는 공고 ${o.length}건`,
+		detail: [o[0].reasons.filter((e) => e.state === "unknown").map((e) => e.label).join(" · ") + " 확인", d].filter(Boolean).join(" · "),
+		missing: [],
+		openPath: l,
+		openLabel: "확인할 공고 보기",
+		action: null
+	} : {
+		key: "grants",
+		label: "지원사업",
+		tone: "no",
+		headline: "지역 · 업력 · 업종까지 맞는 공고가 지금은 없어요",
+		detail: d || "새 공고가 들어오면(매일 아침 9시) 여기에 바로 보여요.",
+		missing: [],
+		openPath: l,
+		openLabel: "지원사업 알림",
+		action: null
+	};
+};
+function vp(e, t) {
+	if (!t || !e.length) return "";
+	let n = (e) => e.replace(/\s*\(.*\)\s*$/, ""), r = e.filter((e) => e.status === "요청 필요").map((e) => n(e.label)), i = `준비 서류 ${e.length - r.length}/${e.length}`;
+	return r.length ? `${i} — 아직 ${r.slice(0, 3).join(", ")}${r.length > 3 ? ` 외 ${r.length - 3}` : ""}` : `${i} — 다 있어요`;
+}
+var yp = ({ record: e, facts: t, today: n }) => {
+	let { input: r, missing: i, assumed: a } = Ku(t), o = mo(e, t, n), s = `/tools/policy-funding/diagnosis${gp(e)}`, c = nd(e), l = c ? ed(c.input, t, {
+		touched: c.touched,
+		record: e,
+		today: n
+	}).next : null, u = l ? [] : i.filter((e) => e !== "매출");
+	if (u.length) return {
+		key: "policy-funding",
+		label: "정책자금",
+		tone: "need",
+		headline: `${N(u.join(" · "), "을/를")} 알면 바로 판정해요`,
+		detail: "사업자등록증을 올리면 설립일 · 업종이 저절로 들어가요.",
+		missing: u,
+		openPath: s,
+		openLabel: "정책자금 진단",
+		action: null
+	};
+	let d = zu(l ?? {
+		...r,
+		...o.input
+	}), f = d.likelihoodLevel ?? d.headline?.level ?? "보통", p = a.includes("직원 수") && !c?.touched.has("employees"), m = i.includes("매출") && !(l && (c?.touched.has("revenue") || c?.touched.has("lastYearRevenue"))), h = f === "높음" ? p ? "maybe" : "good" : f === "보통" ? "maybe" : "no", g = d.headline?.reasons[0] ?? d.nextAction, _ = [m ? "매출" : "", p ? "직원 수" : ""].filter(Boolean), v = vp(d.documentChecks ?? [], (o.input.haveDocs ?? []).length > 0), y = h === "good" || h === "maybe" ? od(d.documentChecks ?? [], o.want) : null, b = y ? sd(e, y, d.topAgency) : "";
+	return {
+		key: "policy-funding",
+		label: "정책자금",
+		tone: h,
+		headline: `진행 가능성 ${f} · 추천 기관 ${d.topAgency}`,
+		detail: [
+			_.length ? `${g} · ${N(_.join(" · "), "을/를")} 알면 더 정확해요${p ? "(지금은 직원 1~4명 · 소상공인으로 가정)" : ""}` : g,
+			...o.notes.slice(0, 3),
+			v
+		].filter(Boolean).join(" · "),
+		missing: [
+			...m ? ["매출(재무제표 · 크레탑)"] : [],
+			...p ? ["직원 수(4대보험 가입자 명부)"] : [],
+			...o.want.length ? [`체납 확인 — ${o.want.join(" · ")}`] : []
+		],
+		openPath: s,
+		openLabel: "정책자금 진단 열기",
+		action: h === "good" || h === "maybe" ? `정책자금 상담 — ${d.topAgency} 쪽으로 준비` : null,
+		...y && b ? { request: {
+			label: `아직 받을 서류 ${y.items.length}가지 요청 문구`,
+			title: "정책자금 신청 서류 요청 문구",
+			description: `서류함에 이미 있는 서류는 뺐습니다. ${y.ours.length ? `${y.ours.join(" · ")}는 저희가 함께 쓰는 것이라 넣지 않았어요. ` : ""}어디서 떼는지 함께 적었습니다.`,
+			text: b,
+			count: y.items.length
+		} } : {}
+	};
+}, bp = [
+	"의정부시",
+	"구리시",
+	"하남시",
+	"고양시",
+	"수원시",
+	"성남시",
+	"안양시",
+	"부천시",
+	"광명시",
+	"과천시",
+	"의왕시",
+	"군포시"
+], xp = ["남양주시", "시흥시"], Sp = ["강화군", "옹진군"], Cp = [
+	"서구",
+	"연수구",
+	"중구",
+	"남동구"
+];
+function wp(e, t) {
+	return t ? e === "경기" ? bp.includes(t) ? "yes" : xp.includes(t) ? "unknown" : "no" : Sp.includes(t) ? "no" : Cp.includes(t) ? "unknown" : "yes" : "unknown";
+}
+function Tp(e) {
+	let t = /중소기업\s*(확인|기준)/;
+	return F(e).some(([e, n]) => t.test(`${e} ${n}`)) || t.test(P(e, "certifications")) ? !0 : !!e.documents?.smeCertificate?.received;
+}
+function Ep(e) {
+	let { sido: t, city: n } = fs(e);
+	return t === "서울" ? {
+		region: "seoul",
+		over: "yes",
+		popDecline: "no"
+	} : t === "경기" || t === "인천" ? {
+		region: "gyeonggi_incheon",
+		over: wp(t, n),
+		popDecline: n ? Bd.includes(n) ? "yes" : "no" : ""
+	} : [
+		"부산",
+		"대구",
+		"광주",
+		"대전",
+		"울산"
+	].includes(t) ? {
+		region: "metro_city",
+		over: "no",
+		popDecline: ""
+	} : t ? {
+		region: "other_local",
+		over: "no",
+		popDecline: ""
+	} : {
+		region: "",
+		over: "",
+		popDecline: ""
+	};
+}
+function Dp(e) {
+	let { region: t, over: n, popDecline: r } = Ep(e.address);
+	return {
+		...Ff,
+		popDecline: r,
+		ventureDate: e.ventureConfirmedAt ?? "",
+		businessType: e.businessType,
+		birthDate: e.representativeBirth,
+		startupDate: e.establishedAt,
+		industry: e.industry || "",
+		region: t,
+		overconcentration: n
+	};
+}
+function Op(e, t) {
+	let n = [], r = { ...e };
+	if (!r.businessType && t.businessType && (r.businessType = t.businessType, n.push("사업자 유형")), !r.birthDate && t.representativeBirth && (r.birthDate = t.representativeBirth, n.push("대표자 생년월일")), !r.startupDate && t.establishedAt && (r.startupDate = t.establishedAt, n.push("창업일")), !r.industry && t.industry && (r.industry = t.industry, n.push("업종")), r.ventureDate === void 0 && t.ventureConfirmedAt && (r.ventureDate = t.ventureConfirmedAt, n.push("벤처 확인일")), !r.region && t.address) {
+		let e = Ep(t.address);
+		e.region && (r.region = e.region, !r.overconcentration && e.over && (r.overconcentration = e.over), !r.popDecline && e.popDecline && (r.popDecline = e.popDecline), n.push("사업장 지역(주소)"));
+	}
+	return {
+		next: r,
+		filled: n
+	};
+}
+function kp(e) {
+	let t = null;
+	for (let n of e?.toolResults ?? []) {
+		if (n.toolKey !== "startup-tax") continue;
+		let e = n.data?.form;
+		!e || typeof e != "object" || Array.isArray(e) || (!t || Date.parse(n.createdAt) > Date.parse(t.at)) && (t = {
+			form: Bf(e),
+			at: n.createdAt
+		});
+	}
+	return t;
+}
+function Ap(e) {
+	let t = Vf(e.id), n = Uf(e.id), r = Gf(e.id), i = r && (!n || Date.parse(r) > Date.parse(n)) ? r : n, a = kp(e), o = !!t && (Kf(e.id, t) || !!r);
+	return t && o && (!a || !i || Date.parse(i) >= Date.parse(a.at)) ? {
+		form: t,
+		from: "local",
+		at: i
+	} : a ? {
+		form: a.form,
+		from: "record",
+		at: a.at
+	} : {
+		form: null,
+		from: "none",
+		at: ""
+	};
+}
+function jp(e, t, n, r = Ap(e)) {
+	if (!r.form) return null;
+	let i = Op(Lf(r.form), t).next;
+	return {
+		form: i,
+		result: Nf(i, n),
+		from: r.from
+	};
+}
+function Mp(e, t, n) {
+	if (!t.establishedAt || !t.representativeBirth) return null;
+	let r = Number(t.establishedAt.slice(0, 4)), i = Rp(e, t, n).find((e) => e.year >= r && e.year <= r + 4 && !e.groups.has("startup"));
+	if (!i) return null;
+	let a = Nf(Dp(t), /* @__PURE__ */ new Date(`${i.year}-12-31T00:00:00`));
+	if (a.notice || a.overall === "bad") return null;
+	let o = i.groups.has("smeSpecial") ? "(중소기업 특별세액감면은 받음 — 둘 중 큰 쪽 확인)" : "", s = a.overall === "good" ? "그해는 감면 대상이었어요" : "그해 감면 대상이었을 수 있어요(창업 형태 확인)";
+	return {
+		year: i.year,
+		line: `${i.year}년 ${zp(t)}에 창업중소기업 세액감면이 없어요${o} — ${s}: 경정청구 검토(5년 안 · ★ 세무사)`,
+		rate: a.taxRate.line
+	};
+}
+var Np = ({ record: e, today: t, facts: n }) => {
+	let r = `/tools/startup-tax${gp(e)}`, i = jp(e, n, /* @__PURE__ */ new Date(`${t}T00:00:00`));
+	if (i && !i.result.notice) {
+		let a = i.result, o = !!n.establishedAt && n.months !== null && n.months >= 60, s = o ? Mp(e, n, t) : null, c = a.overall === "good" ? "good" : a.overall === "bad" ? "no" : "maybe", l = s && c === "no" ? "maybe" : c, u = c === "no" || o ? {
+			line: "",
+			claimed: !1
+		} : Up(n.establishedAt, n, Rp(e, n, t));
+		return {
+			key: "startup-tax",
+			label: "창업감면",
+			tone: l,
+			headline: a.oneLineConclusion,
+			detail: [
+				s?.line ?? "",
+				u.claimed ? "" : u.line,
+				a.taxRate.line,
+				u.claimed ? u.line : "",
+				a.keyChecks[0] ?? a.reasons[0] ?? ""
+			].filter(Boolean).join(" · "),
+			missing: i.form.startupForm ? [] : ["창업 형태(새로 창업 · 이어받기)"],
+			openPath: r,
+			openLabel: "창업감면 판정 열기",
+			action: s ? `창업감면 — ${s.year}년분 경정청구 세무사와 검토` : c === "good" ? "창업감면 — 감면 신청 · 경정청구 확인" : null
+		};
+	}
+	if (n.establishedAt && n.months !== null && n.months >= 60) {
+		let i = Mp(e, n, t);
+		return i ? {
+			key: "startup-tax",
+			label: "창업감면",
+			tone: "maybe",
+			headline: `감면 기간은 끝났지만 ${i.year}년분 창업감면이 신고서에 없어요 — 경정청구 검토`,
+			detail: [
+				i.line,
+				i.rate,
+				`설립 ${n.establishedAt}`
+			].filter(Boolean).join(" · "),
+			missing: [],
+			openPath: r,
+			openLabel: "창업감면 판정",
+			action: `창업감면 — ${i.year}년분 경정청구 세무사와 검토`
+		} : {
+			key: "startup-tax",
+			label: "창업감면",
+			tone: "no",
+			headline: "창업 5년이 지나 감면 기간이 끝났을 가능성이 커요",
+			detail: `설립 ${n.establishedAt}`,
+			missing: [],
+			openPath: r,
+			openLabel: "창업감면 판정",
+			action: null
+		};
+	}
+	let a = [n.establishedAt ? "" : "설립일(창업일)", n.representativeBirth ? "" : "대표 생년월일"].filter(Boolean);
+	if (a.length) return {
+		key: "startup-tax",
+		label: "창업감면",
+		tone: "need",
+		headline: `${N(a.join(" · "), "을/를")} 알면 판정해요`,
+		detail: "사업자등록증 · 대표 신분 정보로 채워져요.",
+		missing: a,
+		openPath: r,
+		openLabel: "창업감면 판정",
+		action: null
+	};
+	let o = Nf(Dp(n), /* @__PURE__ */ new Date(`${t}T00:00:00`));
+	if (o.notice) return {
+		key: "startup-tax",
+		label: "창업감면",
+		tone: "need",
+		headline: o.notice,
+		detail: "",
+		missing: [],
+		openPath: r,
+		openLabel: "창업감면 판정",
+		action: null
+	};
+	let s = o.overall === "good" ? "good" : o.overall === "bad" ? "no" : "maybe", c = s === "no" ? {
+		line: "",
+		claimed: !1
+	} : Up(n.establishedAt, n, Rp(e, n, t));
+	return {
+		key: "startup-tax",
+		label: "창업감면",
+		tone: s,
+		headline: o.oneLineConclusion,
+		detail: [
+			c.claimed ? "" : c.line,
+			o.taxRate.line,
+			c.claimed ? c.line : "",
+			o.keyChecks[0] ?? o.reasons[0] ?? ""
+		].filter(Boolean).join(" · "),
+		missing: ["창업 형태(새로 창업 · 이어받기)"],
+		openPath: r,
+		openLabel: "창업감면 판정 열기",
+		action: s === "good" ? "창업감면 — 감면 신청 · 경정청구 확인" : null
+	};
+};
+function Pp(e, t, n) {
+	let r = Tp(e);
+	if (!r && t.employeeCount !== null && t.employeeCount >= 300) return null;
+	let i = fs(t.address).sido, a = ti(i || null), { units: o, estimate: s } = ui(n, a, "sme"), c = `${n.prev.year}년 평균 ${di(n.prev.total)}명`, l = `${n.cur.year}년 ${n.cur.actualMonths < 12 ? "예상 " : ""}${di(n.cur.total)}명`, u = [
+		...n.basis === "current" ? ["지금 직원만 있는 명부 — 작년에 그만둔 사람이 있으면 공제가 줄어요"] : [],
+		...r ? [] : ["중소기업으로 보고 계산(★ 중소기업 확인서)"],
+		...a ? [] : ["주소를 몰라 수도권 단가(더 낮은 쪽)로 계산"]
+	], d = s.creditTotal ?? 0, f = o.table === 2026 && d > 0 ? oi(o, s.incYouth ?? 0, s.incNormal ?? 0).reduce((e, t) => e + t, 0) : 0, p = `${c} → ${l} · 명부 날짜로 셈 · 세무사 확인`;
+	return d > 0 ? {
+		won: d,
+		threeYear: f,
+		line: `통합고용세액공제 예상 ${f ? `1년 차 약 ${X(d)} · 3년 약 ${X(f)}` : `약 ${X(d)}`}(${p})`,
+		basis: p,
+		assumptions: u
+	} : n.cur.total < n.prev.total ? {
+		won: 0,
+		threeYear: 0,
+		line: `${l} — ${c}보다 적어 통합고용세액공제는 없어요 · 지난해 공제를 받았다면 추징 확인`,
+		basis: p,
+		assumptions: u
+	} : {
+		won: 0,
+		threeYear: 0,
+		line: `${l} — ${c}와 같아요 · 청년 등 1명 늘면 ${o.table === 2026 ? `1년 차 약 ${X(o.youth * 1e4)}(유지하면 2년 차 ${X(o.schedule.youth[1] * 1e4)} · 3년 차 ${X(o.schedule.youth[2] * 1e4)})` : `1년에 약 ${X(o.youth * 1e4)}`} 덜 내요`,
+		basis: p,
+		assumptions: u
+	};
+}
+function Fp(e, t, n) {
+	let r = typeof t == "number" ? t : 0;
+	if (r <= 0) return "";
+	let i = n ? [
+		"서울",
+		"경기",
+		"인천"
+	].includes(n) ? "수도권" : "비수도권" : null, a = X(Xf(Jf.senior_continue, i).totalAmount), o = $f(I(e, "정년 · 계속고용"));
+	return o === "yes" ? `만 60세 이상 ${r}명 — 취업규칙에 계속고용 제도 있음: 정년 지난 직원은 계속고용장려금 후보(1명 최대 ${a} · ★ 1년 넘게 운영 · 60세 이상 30% 이하)` : o === "no" ? `만 60세 이상 ${r}명 — 취업규칙에 정년 뒤 재고용 조항이 없어요: 넣고 1년 운영하면 계속고용장려금(1명 최대 ${a}) 제안 거리` : `만 60세 이상 ${r}명 — 취업규칙(정년 · 재고용 조항)을 올리면 계속고용장려금 요건을 바로 봐요`;
+}
+var Ip = {
+	maxEmployees: 10,
+	wageUnder: 27e5,
+	rate: 80,
+	months: 36
+};
+function Lp(e, t) {
+	return e === null || e < 1 || e >= Ip.maxEmployees ? "" : `직원 ${e}명(10명 미만) — ${t > 0 ? `최근 1년 입사 ${t}명 중 ` : "새로 들어오는 직원 중 "}월 보수 ${X(Ip.wageUnder)} 미만은 국민연금 · 고용보험 ${Ip.rate}% · 최대 ${Ip.months}개월(두루누리 · ★ 공고 확인)`;
+}
+function Rp(e, t, n) {
+	let r = t.businessType === "individual" ? "personal" : "corp";
+	return mp(F(e), "cf:").filter((e) => hp(e.year, n, r));
+}
+var zp = (e) => e.businessType === "individual" ? "종합소득세 신고서" : "법인세 신고서";
+function Bp(e, t, n, r, i = !1) {
+	let a = n[0];
+	if (!a) return {
+		line: "",
+		won: 0,
+		year: 0
+	};
+	let o = `${a.year}년 ${zp(t)}`;
+	if (a.groups.has("employment")) return {
+		line: `${o}에 통합고용세액공제 있음 — 받고 있어요(인원을 유지하면 다음 해도)`,
+		won: 0,
+		year: a.year
+	};
+	if (r && r.cur.year === a.year) {
+		let n = Pp(e, t, r);
+		return n && n.won > 0 ? {
+			line: `${a.year}년 평균 ${di(r.prev.total)} → ${di(r.cur.total)}명으로 늘었는데 ${o}에 통합고용세액공제가 없어요 — 경정청구 검토 약 ${X(n.won)}(5년 안 · ★ 세무사)`,
+			won: n.won,
+			year: a.year
+		} : {
+			line: "",
+			won: 0,
+			year: a.year
+		};
+	}
+	return {
+		line: `${o}에 통합고용세액공제가 없어요 — 그해 직원이 늘었다면 경정청구 검토(5년 안${i ? " · 명부를 다시 올리면 그해 금액까지" : ""})`,
+		won: 0,
+		year: a.year
+	};
+}
+function Vp(e) {
+	for (let t of String(e).matchAll(/(20\d{2})[-.년]\s*\d{1,2}[-.월]\s*\d{1,2}\s*일?(\s*까지)?/g)) if (!t[2]) return Number(t[1]);
+	return null;
+}
+function Hp(e, t, n) {
+	let r = n[0];
+	if (!e || !r) return {
+		line: "",
+		sure: !1,
+		claimed: !1
+	};
+	let i = `${r.year}년 ${zp(t)}`;
+	if (r.groups.has("rnd")) return {
+		line: `${i}에 연구 · 인력개발비 세액공제 있음 — 챙기고 있어요`,
+		sure: !1,
+		claimed: !0
+	};
+	let a = Vp(e);
+	return a !== null && a <= r.year ? {
+		line: `${a}년부터 연구소가 있는데 ${i}에 연구 · 인력개발비 세액공제가 없어요 — 연구원 인건비로 경정청구 검토(5년 안 · ★ 세무사)`,
+		sure: !0,
+		claimed: !1
+	} : a !== null && a > r.year ? {
+		line: "",
+		sure: !1,
+		claimed: !1
+	} : {
+		line: `${i}에 연구 · 인력개발비 세액공제가 없어요 — 그해에도 연구소가 있었다면 경정청구 검토(5년 안)`,
+		sure: !1,
+		claimed: !1
+	};
+}
+function Up(e, t, n) {
+	let r = Number(String(e).slice(0, 4)), i = r ? n.find((e) => e.year >= r && e.year <= r + 4) : void 0;
+	if (!i) return {
+		line: "",
+		claimed: !1
+	};
+	let a = `${i.year}년 ${zp(t)}`;
+	return i.groups.has("startup") ? {
+		line: `${a}에 창업중소기업 세액감면 있음 — 받고 있어요`,
+		claimed: !0
+	} : {
+		line: `${a}에 창업중소기업 세액감면이 없어요${i.groups.has("smeSpecial") ? "(중소기업 특별세액감면은 받음 — 둘 중 큰 쪽 확인)" : ""} — 그해 세금을 냈다면 경정청구 검토(5년 안 · ★ 세무사)`,
+		claimed: !1
+	};
+}
+var Wp = ({ record: e, facts: t, today: n }) => {
+	let r = `/tools/employment/roster${gp(e)}`, i = hn(e), a = Rp(e, t, n);
+	if (!i) {
+		let i = Bp(e, t, a, null), o = I(e, "원천세 신고 인원"), s = e.factMeta?.["cf:원천세 신고 인원"]?.asOf ?? "", c = /^\d{4}-\d{2}$/.test(s) && (Number(n.slice(0, 4)) - Number(s.slice(0, 4))) * 12 + Number(n.slice(5, 7)) - Number(s.slice(5, 7)) > 6, l = pn(I(e, "원천세 인원 추이")), u = l ? `원천세 신고 인원 ${l.before.ym} ${l.before.n}명 → ${l.now.ym} ${l.now.n}명(${l.now.n - l.before.n >= 0 ? "+" : ""}${l.now.n - l.before.n})${l.now.n > l.before.n ? " — 늘었어요, 명부로 통합고용세액공제 확인" : ""}` : "";
+		return {
+			key: "employment",
+			label: "고용지원금",
+			tone: "need",
+			headline: "4대보험 가입자 명부를 올리면 직원별 지원금 후보를 바로 봐요",
+			detail: [
+				i.line,
+				u,
+				o && !u ? `원천세 신고서 ${o}${c ? " — 반년 넘었어요, 최근 달 신고서로 다시" : ""}` : "",
+				"청년 · 고령 · 신규 입사 후보와 청년도약 참여신청 기한, 통합고용세액공제 예상까지.",
+				Lp(t.employeeCount, 0)
+			].filter(Boolean).join(" · "),
+			missing: ["4대보험 가입자 명부"],
+			openPath: r,
+			openLabel: "명부 진단",
+			action: null
+		};
+	}
+	let o = i.deadlines.filter((e) => e.hard).length, s = i.data?.subsidyTotal, c = /최대\s*([\d,]+)\s*만원/.exec(i.summary)?.[1], l = typeof s == "number" && s > 0 ? s : c ? Number(c.replace(/,/g, "")) * 1e4 : 0, u = i.data?.subsidySummary, d = fs(t.address).sido, f = Array.isArray(u) ? Qf(u, d ? [
+		"서울",
+		"경기",
+		"인천"
+	].includes(d) ? "수도권" : "비수도권" : null) : 0, p = f > 0 ? d ? f : Math.max(f, l) : l, m = i.data, h = m?.estimate?.computable === !0 && typeof m.estimate.creditTotal == "number" && m.estimate.creditTotal > 0 ? m.estimate.creditTotal : 0, g = h > 0 ? null : fi(m?.headcount), _ = g ? Pp(e, t, g) : null, v = h > 0 ? h : _?.won ?? 0, y = typeof m?.counts?.newHireCount == "number" ? m.counts.newHireCount : 0, b = i.verdict === "candidates", x = !b && v > 0, S = h > 0 ? x ? "명부 진단 화면에서 계산한 값 · 1차 추정 · 세무사 확인" : `통합고용세액공제 예상 약 ${X(h)}(1차 추정 · 세무사 확인)` : _ ? [x ? _.basis : _.line, ..._.assumptions.slice(0, 1)].join(" · ") : y > 0 ? `최근 1년 새로 들어온 직원 ${y}명 — 전년 직원 수를 넣으면 통합고용세액공제도 계산해요` : "", C = h > 0 ? 0 : _?.threeYear ?? 0, w = C > 0 ? `세액공제 1년 차 약 ${X(v)} · 3년 약 ${X(C)}` : `세액공제 약 ${X(v)}`, T = Bp(e, t, a, fi(m?.headcountPast), !0), E = T.won > 0 ? `경정청구 약 ${X(T.won)}(${T.year}년분)` : "", D = b && p > 0 ? `최대 ${X(p)} 검토(1차 추정)${v > 0 ? ` + ${w}` : ""}${E ? ` + ${E}` : ""}` : v > 0 ? `${w}(1차 추정)${E ? ` + ${E}` : ""}` : E ? `${E} · 1차 추정` : void 0, O = o ? `청년도약 참여신청 기한 ${o}명 — 지나면 신청 불가` : (i.summary.split("\n")[1] ?? "").replace(/^·\s*/, "");
+	return {
+		amount: D,
+		key: "employment",
+		label: "고용지원금",
+		tone: b || T.won > 0 ? "good" : v > 0 ? "maybe" : "no",
+		headline: !b && T.won > 0 ? `${T.year}년 신고서에 통합고용세액공제가 빠졌어요 — 경정청구로 돌려받을 수 있어 보여요` : x ? "직원이 늘어 통합고용세액공제를 받을 수 있어 보여요" : i.verdictLabel || i.title,
+		detail: [
+			T.won > 0 ? T.line : "",
+			O.startsWith("[") ? "" : O,
+			S,
+			T.won > 0 ? "" : T.line,
+			v > 0 && Wd(t.establishedAt) === "excluded" ? "2025년 이후 창업 — 창업감면과 같은 해 함께 못 받을 수 있어 큰 쪽 선택(★ 세무사)" : "",
+			Fp(e, m?.counts?.seniorCount, d),
+			Lp(t.employeeCount, y)
+		].filter(Boolean).join(" · "),
+		missing: [],
+		openPath: r,
+		openLabel: "명부 진단 보기",
+		action: b ? `고용지원금 — ${i.verdictLabel}` : T.won > 0 ? `통합고용세액공제 — ${T.year}년분 경정청구 세무사와 검토` : v > 0 ? "통합고용세액공제 — 세무사와 신고 확인" : null
+	};
+};
+function Gp(e) {
+	for (let t of e.toolResults) {
+		if (t.toolKey !== "labcare") continue;
+		let e = t.data;
+		if (e?.kind === "tax" && typeof e.estimate?.annual == "number" && e.estimate.annual > 0) return e.estimate.annual;
+	}
+	return 0;
+}
+var Kp = ({ record: e, facts: t, today: n }) => {
+	let r = `/tools/labcare${gp(e)}`, i = `/tools/labcare/assessment${gp(e)}`, a = ot(e);
+	if (a) {
+		let r = Gp(e), i = `/tools/labcare/tax${gp(e)}`, o = Hp(a, t, Rp(e, t, n));
+		return r > 0 ? {
+			key: "labcare",
+			label: "연구소",
+			tone: "good",
+			headline: o.sure ? `연구소가 있는데 신고서에 연구개발비 세액공제가 없어요 — 연간 약 ${X(r)}` : `연구소가 있어요 — 연구개발비 세액공제 연간 약 ${X(r)}`,
+			detail: [
+				o.line,
+				o.sure ? "" : String(a),
+				o.claimed || o.line ? "" : "신고 때 빠졌으면 지난 5년 경정청구 확인(★ 세무사)"
+			].filter(Boolean).join(" · "),
+			missing: [],
+			openPath: i,
+			openLabel: "세액공제 계산 보기",
+			action: o.sure ? "연구소 — 연구개발비 세액공제 경정청구 세무사와 검토" : "연구소 — 연구개발비 세액공제 챙기기",
+			amount: `세액공제 연간 약 ${X(r)}`
+		} : o.sure ? {
+			key: "labcare",
+			label: "연구소",
+			tone: "good",
+			headline: "연구소가 있는데 신고서에 연구개발비 세액공제가 없어요 — 경정청구 검토",
+			detail: [o.line, "연구원 인건비를 넣으면 돌려받을 금액을 바로 계산해요"].join(" · "),
+			missing: ["연구원 인건비(연)"],
+			openPath: i,
+			openLabel: "세액공제 계산",
+			action: "연구소 — 연구개발비 세액공제 경정청구 세무사와 검토"
+		} : {
+			key: "labcare",
+			label: "연구소",
+			tone: "maybe",
+			headline: "연구소(전담부서)가 있어요 — 연구개발비 세액공제를 챙겼는지 볼 때",
+			detail: [
+				o.line,
+				String(a),
+				"연구원 인건비를 넣으면 연간 공제액을 바로 계산해요"
+			].filter(Boolean).join(" · "),
+			missing: ["연구원 인건비(연)"],
+			openPath: i,
+			openLabel: "세액공제 계산",
+			action: "연구소 — 연구개발비 세액공제 확인"
+		};
+	}
+	let o = mn(e, "labcare"), s = o?.data?.kind === "assess", c = dn(e), l = fn(e, /* @__PURE__ */ new Date(`${n}T00:00:00`), c.saved), u = c.from !== "none" && !rn(l.form);
+	if (o && !(s && c.from !== "none")) {
+		let e = o.data, t = e?.kind === "tax" && typeof e.estimate?.annual == "number" ? e.estimate.annual : 0;
+		return {
+			key: "labcare",
+			label: "연구소",
+			tone: /가능|추천/.test(o.verdictLabel) ? "good" : "maybe",
+			headline: o.verdictLabel || o.title,
+			detail: o.summary.split("\n")[0] ?? "",
+			missing: [],
+			openPath: r,
+			openLabel: "연구소 진단 보기",
+			action: null,
+			amount: t > 0 ? `세액공제 연간 약 ${X(t)}` : void 0
+		};
+	}
+	let d = I(e, "연구개발비");
+	if (d && !u) {
+		let e = d.replace(/\s*\([^)]*\)\s*$/, ""), t = /매출의\s*[\d.]+%/.exec(d)?.[0] ?? "";
+		return {
+			key: "labcare",
+			label: "연구소",
+			tone: "maybe",
+			headline: `연구개발비를 쓰는데(${e}${t ? ` · ${t}` : ""}) 연구소가 없어요 — 연구소(전담부서)를 만들면 연구 · 인력개발비 세액공제 대상`,
+			detail: "연구 인력(학위 · 경력)과 독립된 연구 공간이 있으면 인정받을 수 있어요 · 세액공제는 인정 뒤 쓴 연구개발비부터(★ 세무사)",
+			missing: ["연구 인력(학위 · 경력)", "연구 공간"],
+			openPath: i,
+			openLabel: "연구소 설립 가능성",
+			action: "연구소 — 연구개발비가 있어 설립 검토"
+		};
+	}
+	let { line: f } = l;
+	return {
+		key: "labcare",
+		label: "연구소",
+		tone: f.tone === "need" && t.employeeCount !== null && t.employeeCount >= 2 ? "maybe" : f.tone,
+		headline: f.headline,
+		detail: f.detail,
+		missing: f.needs,
+		openPath: i,
+		openLabel: "연구소 설립 가능성",
+		action: f.tone === "good" ? `연구소 — ${f.verdict}` : null
+	};
+}, qp = ({ record: e }) => {
+	let t = `/tools/cretop${gp(e)}`, n = mn(e, "cretop");
+	return n ? {
+		key: "cretop",
+		label: "크레탑",
+		tone: "done",
+		headline: n.verdictLabel || n.title,
+		detail: n.summary.split("\n").find((e) => e.trim()) ?? "",
+		missing: [],
+		openPath: n.openPath || t,
+		openLabel: "크레탑 분석 보기",
+		action: null
+	} : {
+		key: "cretop",
+		label: "크레탑",
+		tone: "need",
+		headline: "크레탑 기업종합보고서를 올리면 재무 · 신용 · 영업 전략을 바로 봐요",
+		detail: "매출 · 이익 · 부채도 회사 정보에 저절로 들어가요.",
+		missing: ["크레탑 기업종합보고서"],
+		openPath: t,
+		openLabel: "크레탑 분석기",
+		action: null
+	};
+}, Jp = 1e8;
+function Yp(e, t, n) {
+	let r = dp("calc-t9-convert"), i = {
+		key: "tax",
+		label: "법인전환 검토",
+		openPath: r ? fp(r, e.id) : `/tools/tax${gp(e)}`,
+		openLabel: "법인전환 계산"
+	}, a = ep(e, n), o = a > 0 ? ap(a) : null;
+	if (!o && t.netIncome && !t.netIncome.estimated && t.netIncome.won <= 0) return {
+		...i,
+		tone: "no",
+		headline: "사업소득이 0 이하예요 — 법인전환으로 줄일 세금이 없어요",
+		detail: `사업소득 ${t.netIncome.won < 0 ? `△${X(-t.netIncome.won)}` : "0원"}${t.netIncome.asOf ? `(${t.netIncome.asOf.slice(0, 4)})` : ""}`,
+		missing: [],
+		action: null
+	};
+	if (!o) return {
+		...i,
+		tone: "need",
+		headline: "개인사업자 — 사업소득(소득금액증명)을 올리면 법인으로 바꿀 때 세금 차이를 바로 계산해요",
+		detail: "지금 종합소득세 vs 법인세 + 대표 급여 세금 — 세금 계산기 식 그대로",
+		missing: ["소득금액증명"],
+		action: null
+	};
+	let s = /^(20\d{2})년[^(]*\([^)]*?(\d{4})년보다\s*([+-]?\d+)%\)/.exec(I(e, "사업소득 추이")), c = !!s && (t.netIncome?.asOf ?? "").startsWith(s[1]), l = c && s ? `${s[2]}년보다 ${s[3]}%` : "", u = c && s && Number(s[3]) >= 20 ? `사업소득이 1년에 ${Number(s[3])}% 늘고 있어요 — 이 흐름이면 내년엔 차이가 커질 수 있어요(내년 소득금액증명으로 다시 계산)` : "", d = `사업소득 ${X(a)}${l ? `(${l})` : ""} · 지금 종합소득세 약 ${X(o.personal)} → 법인(대표 급여 월 ${X(o.all.monthly)}) 약 ${X(o.all.total) || "0원"}`, f = o.keep.monthly === o.all.monthly ? "" : `회사에 ${X(o.keep.kept)} 남겨 두면 올해 세금 약 ${X(o.keep.total)}(나중에 가져가면 배당세)`, p = "4대보험 · 법인 운영비 · 전환 비용은 빼고 세금만 · 세무사 확인", m = cp(t.revenue && !t.revenue.estimated ? t.revenue.won : 0, [
+		t.industryText,
+		e.businessCategory,
+		e.businessItem
+	].filter(Boolean).join(" "), X);
+	if (m) {
+		let e = o.saving > 0 ? "good" : "maybe";
+		return {
+			...i,
+			tone: e,
+			headline: o.saving >= 3e6 ? "법인으로 바꾸면 — 이익을 다 가져가도 세금이 줄어요" : "성실신고확인 구간 — 법인전환을 같이 검토할 때",
+			detail: [
+				m,
+				d,
+				f,
+				p
+			].filter(Boolean).join(" · "),
+			missing: [],
+			action: "법인전환 — 세무사와 시점 · 방법(현물출자 · 사업양수도) 확인",
+			...o.saving > 0 ? { amount: `1년 약 ${X(o.saving)} 덜 냄` } : {}
+		};
+	}
+	return o.saving >= 3e6 ? {
+		...i,
+		tone: "good",
+		headline: "법인으로 바꾸면 — 이익을 다 가져가도 세금이 줄어요",
+		detail: [
+			d,
+			f,
+			p
+		].filter(Boolean).join(" · "),
+		missing: [],
+		action: "법인전환 — 세무사와 시점 · 방법(현물출자 · 사업양수도) 확인",
+		amount: `1년 약 ${X(o.saving)} 덜 냄`
+	} : o.saving > 0 ? {
+		...i,
+		tone: "maybe",
+		headline: `지금은 법인으로 바꿔도 1년 약 ${X(o.saving)} 차이 — 아직 작아요`,
+		detail: [
+			u,
+			d,
+			f,
+			p
+		].filter(Boolean).join(" · "),
+		missing: [],
+		action: null
+	} : {
+		...i,
+		tone: "no",
+		headline: "지금 사업소득이면 개인이 세금이 더 적어요 — 법인전환은 아직",
+		detail: [
+			u,
+			d,
+			p
+		].filter(Boolean).join(" · "),
+		missing: [],
+		action: null
+	};
+}
+var Xp = [
+	{
+		key: "grants",
+		run: _p
+	},
+	{
+		key: "policy-funding",
+		run: yp
+	},
+	{
+		key: "employment",
+		run: Wp
+	},
+	{
+		key: "startup-tax",
+		run: Np
+	},
+	{
+		key: "labcare",
+		run: Kp
+	},
+	{
+		key: "cert-os",
+		run: ({ record: e, today: t }) => {
+			let n = es(e, t);
+			return {
+				key: "cert-os",
+				label: "기업인증",
+				tone: n.tone,
+				headline: n.headline,
+				detail: n.detail,
+				missing: n.missing,
+				openPath: `/tools/cert-os${gp(e)}`,
+				openLabel: "인증 한눈에",
+				action: null
+			};
+		}
+	},
+	{
+		key: "cretop",
+		run: qp
+	},
+	{
+		key: "tax",
+		run: ({ record: e, facts: t, today: n, light: r }) => {
+			if (t.businessType === "individual") return Yp(e, t, n);
+			let i = `/tools/tax${gp(e)}`, a = e.shareholderRegister.length > 0, o = Object.values(e.taxProfile ?? {}).filter((e) => String(e).trim() !== "").length;
+			if (!a && o === 0) return {
+				key: "tax",
+				label: "절세 설계",
+				tone: "need",
+				headline: "주주명부 · 대표 급여를 알면 급여 · 배당 · 퇴직금 절세를 계산해요",
+				detail: "",
+				missing: ["주주명부", "대표 급여"],
+				openPath: i,
+				openLabel: "절세 설계",
+				action: null
+			};
+			let { profile: s, filledKeys: c } = Ia(e, n), l = Ma(s), u = (e) => `${i}&preset=${e}`, d = [];
+			if (l.loanBalance > 0) {
+				let e = r ? null : ao(l), t = e?.ok ? e.yearLoss : 0;
+				d.push({
+					tone: "good",
+					headline: t > 0 ? `가지급금 ${X(l.loanBalance)} — 그대로 두면 인정이자 · 세금으로 해마다 새요` : `가지급금 ${X(l.loanBalance)} — 정리하는 길을 찾아볼 때`,
+					short: t > 0 ? `가지급금 해마다 약 ${X(t)} 손해` : `가지급금 ${X(l.loanBalance)}`,
+					amount: t > 0 ? `해마다 약 ${X(t)} 손해` : "",
+					action: "가지급금 정리 — 갚는 가장 싼 길 찾기",
+					openPath: u("tax-loan"),
+					openLabel: "가지급금 정리 설계",
+					note: l.monthlySalary > 0 ? "" : "대표 급여를 모르면 한계세율을 낮게 잡아 손해가 작게 나와요"
+				});
+			}
+			if (!r && l.ceoStartDate && l.monthlySalary > 0) {
+				let e = oo(l, n);
+				e.ok && e.limit > 0 && d.push({
+					tone: "maybe",
+					headline: `대표 퇴직금 — 지금 한도까지 받으면 세후 약 ${X(e.net)}`,
+					short: `퇴직금 한도 약 ${X(e.limit)}`,
+					amount: `퇴직금 한도 약 ${X(e.limit)}`,
+					action: null,
+					openPath: u("tax-retire"),
+					openLabel: "퇴직금 설계",
+					note: c.includes("ceoStartDate") ? "취임일은 설립일로 보고 계산" : ""
+				});
+			}
+			if (!r && l.monthlySalary > 0 && a && l.retainedEarnings > 0) {
+				let t = e.shareholderRegister, { salary: r, dividend: i } = ro(l, t, Ra(l, t), Jp, n), a = r.ok && i.ok ? Math.abs(r.netBurden - i.netBurden) : 0;
+				if (a >= 1e6) {
+					let e = i.netBurden < r.netBurden ? "배당" : "급여", t = e === "배당" ? "배당이" : "급여가";
+					d.push({
+						tone: "maybe",
+						headline: `대표가 1억 더 가져간다면 — ${e} 쪽이 세금이 덜 나와요`,
+						short: `세후 1억이면 ${t} 약 ${X(a)} 덜 냄`,
+						amount: `세후 1억 기준 약 ${X(a)} 덜 냄`,
+						action: null,
+						openPath: u("tax-cash-1e"),
+						openLabel: "1억 가져오기 설계",
+						note: `급여 올리기 순부담 ${X(r.netBurden) || "0원"} · 배당 순부담 ${X(i.netBurden) || "0원"} · 주식 · 퇴직금까지 견주면 더 싼 길이 있을 수 있어요`
+					});
+				}
+			}
+			let f = d[0];
+			if (!f) {
+				let t = [a ? "" : "주주명부", l.monthlySalary > 0 ? "" : "대표 급여"].filter(Boolean), n = !!r && (!!l.ceoStartDate && l.monthlySalary > 0 || l.monthlySalary > 0 && a && l.retainedEarnings > 0);
+				return {
+					key: "tax",
+					label: "절세 설계",
+					tone: t.length && !n ? "need" : "maybe",
+					headline: `절세 현황 ${o}칸${a ? ` · 주주 ${e.shareholderRegister.length}명` : ""} — ${t.length ? `${N(t.join(" · "), "을/를")} 알면 절세 금액을 계산해요` : "원하는 결과로 절세 방법을 찾아볼 수 있어요"}`,
+					detail: "",
+					missing: t,
+					openPath: i,
+					openLabel: "절세 설계 열기",
+					action: null
+				};
+			}
+			let p = d.slice(1).map((e) => e.short);
+			return {
+				key: "tax",
+				label: "절세 설계",
+				tone: f.tone,
+				headline: f.headline,
+				detail: [
+					p.length ? `그 밖에 · ${p.join(" · ")}` : "",
+					f.note,
+					"세금 계산기 식 그대로 · 실행 전 세무사 검토"
+				].filter(Boolean).join(" · "),
+				missing: [a ? "" : "주주명부", l.monthlySalary > 0 ? "" : "대표 급여"].filter(Boolean),
+				openPath: f.openPath,
+				openLabel: f.openLabel,
+				action: f.action,
+				amount: f.amount || void 0
+			};
+		}
+	}
+], Zp = {
+	good: 0,
+	maybe: 1,
+	done: 2,
+	need: 3,
+	no: 4
+};
+function Qp(e, t) {
+	if (e.key === "grants") return e;
+	let n = mn(t, e.key);
+	if (!n) return e;
+	let r = (n.verdictLabel || n.title).trim();
+	return !r || r === e.headline.trim() ? e : {
+		...e,
+		last: {
+			label: r,
+			at: n.createdAt
+		}
+	};
+}
+function $p(e, t, n, r = () => !0, i = !1) {
+	let a = Ct(e, /* @__PURE__ */ new Date(`${t}T00:00:00`)), o = {
+		record: e,
+		today: t,
+		facts: a.industryText ? a : {
+			...a,
+			industryText: [e.businessCategory, e.businessItem].map((e) => (e ?? "").trim()).filter(Boolean).join(" ")
+		},
+		notices: n,
+		light: i
+	}, s = [];
+	for (let t of Xp) if (r(t.key)) try {
+		let n = t.run(o);
+		n && s.push(Qp(n, e));
+	} catch {}
+	return s.map((e, t) => ({
+		x: e,
+		i: t
+	})).sort((e, t) => Zp[e.x.tone] - Zp[t.x.tone] || e.i - t.i).map((e) => e.x);
+}
+//#endregion
+//#region src/services/grants/grantFeed.ts
+function em(e, t) {
+	let { drafts: n } = Qs(JSON.stringify({ jsonArray: e }));
+	return n.map((e, n) => ({
+		...e,
+		id: `biz_${e.externalId || `n${n}`}`,
+		published: !0,
+		createdAt: t,
+		updatedAt: t
+	}));
+}
+//#endregion
+//#region src/services/grants/grantRetry.ts
+var tm = [
+	{
+		key: "score",
+		label: "점수 · 경쟁",
+		tip: "가점(인증 · 고용 · 특허)부터 챙겨요"
+	},
+	{
+		key: "eligibility",
+		label: "자격 · 요건",
+		tip: "공고가 나오면 자격(업력 · 지역 · 업종)부터 대조해요"
+	},
+	{
+		key: "plan",
+		label: "사업계획서 · 발표",
+		tip: "공고 전에 사업계획서를 미리 고쳐 둬요(지난 평가 의견부터)"
+	},
+	{
+		key: "docs",
+		label: "서류 빠짐 · 늦음",
+		tip: "마감 2주 전까지 서류를 다 받아 둬요"
+	}
+];
+Object.fromEntries(tm.map((e) => [e.key, e.label])), Object.fromEntries(tm.map((e) => [e.key, e.tip])), new Set([
+	{
+		name: "지방세납세증명서",
+		alias: ["지방세납세증명", "지방세완납증명"]
+	},
+	{
+		name: "4대보험완납증명서",
+		alias: [
+			"4대보험완납",
+			"4대보험료완납",
+			"4대사회보험완납",
+			"사회보험료완납"
+		]
+	},
+	{
+		name: "국세납세증명서",
+		alias: [
+			"국세납세증명",
+			"국세완납증명",
+			"납세증명서"
+		]
+	},
+	{
+		name: "4대보험가입자명부",
+		alias: [
+			"가입자명부",
+			"피보험자명부",
+			"사업장가입자"
+		]
+	},
+	{
+		name: "건강보험득실확인서",
+		alias: ["득실확인"]
+	},
+	{
+		name: "법인등기부등본",
+		alias: [
+			"등기부등본",
+			"등기사항전부증명",
+			"법인등기"
+		]
+	},
+	{
+		name: "법인인감증명서",
+		alias: ["법인인감"]
+	},
+	{
+		name: "중소기업확인서",
+		alias: [
+			"중소기업확인",
+			"소상공인확인",
+			"중소기업(소상공인)확인"
+		]
+	},
+	{
+		name: "벤처기업확인서",
+		alias: ["벤처기업확인", "벤처확인"]
+	},
+	{
+		name: "기업부설연구소인정서",
+		alias: ["연구소인정", "연구개발전담부서"]
+	},
+	{
+		name: "재무제표",
+		alias: ["재무제표", "재무제표증명"]
+	},
+	{
+		name: "사업자등록증",
+		alias: ["사업자등록증"]
+	},
+	{
+		name: "대표자신분증",
+		alias: ["신분증"]
+	},
+	{
+		name: "주주명부",
+		alias: ["주주명부"]
+	},
+	{
+		name: "정관",
+		alias: ["정관"]
+	},
+	{
+		name: "통장사본",
+		alias: ["통장사본"]
+	},
+	{
+		name: "특허증",
+		alias: ["특허증", "특허등록"]
+	}
+].map((e) => e.name));
+//#endregion
+//#region src/services/yearPlan.ts
+function nm(e, t) {
+	return `${e + 6}-${t === "individual" ? "05-31" : "03-31"}`;
+}
+//#endregion
+//#region src/services/growth/companySize.ts
+function rm(e, t, n = .1, r = .2) {
+	if (!e || !t || e.amount == null || t.amount == null) return {
+		event: "unknown",
+		rate: null,
+		reason: "비교할 매출이 없음"
+	};
+	if (e.amount <= 0) return {
+		event: "unknown",
+		rate: null,
+		reason: "전년 동기간 매출이 0 — 증가율을 확정하지 않음"
+	};
+	if (e.final !== t.final) return {
+		event: "unknown",
+		rate: null,
+		reason: "가결산과 확정 매출을 섞어 비교하지 않음"
+	};
+	let i = (e) => {
+		let [t, n] = e.split("-").map(Number);
+		return `${t + 1}-${String(n).padStart(2, "0")}`;
+	};
+	if (!/^\d{4}-\d{2}$/.test(e.from + "") || i(e.from) !== t.from || i(e.to) !== t.to) return {
+		event: "unknown",
+		rate: null,
+		reason: "전년 동기간이 아님(기간 불일치)"
+	};
+	let a = (t.amount - e.amount) / e.amount;
+	return {
+		event: a >= r ? "priority20" : a >= n ? "candidate10" : "none",
+		rate: a,
+		reason: `전년 동기간 대비 ${Math.round(a * 1e3) / 10}%`
+	};
+}
+//#endregion
+//#region src/services/growth/itemState.ts
+function im(e, t) {
+	let n = Date.parse(`${e}T00:00:00Z`) + t * 864e5;
+	return new Date(n).toISOString().slice(0, 10);
+}
+//#endregion
+//#region src/services/growth/engine.ts
+var am = (e, t) => Array.from(e).length > t ? Array.from(e).slice(0, t - 1).join("") + "…" : e, om = (e) => Number(e.slice(5, 7)), sm = (e) => Number(e.slice(8, 10)), cm = (e) => Number(e.slice(0, 4)), lm = (e, t) => {
+	let n = cm(e), r = om(e) - 1 + t, i = n + Math.floor(r / 12), a = (r % 12 + 12) % 12, o = new Date(Date.UTC(i, a + 1, 0)).getUTCDate();
+	return `${i}-${String(a + 1).padStart(2, "0")}-${String(Math.min(sm(e), o)).padStart(2, "0")}`;
+}, um = (e, t) => Math.round((Date.parse(`${t}T00:00:00Z`) - Date.parse(`${e}T00:00:00Z`)) / 864e5), dm = /(20\d{2})[-.년\s]+(\d{1,2})[-.월\s]+(\d{1,2})/, fm = (e) => {
+	let t = dm.exec(e || "");
+	return t ? `${t[1]}-${t[2].padStart(2, "0")}-${t[3].padStart(2, "0")}` : "";
+};
+function pm(e, t) {
+	return e.factMeta?.[t]?.status === "confirmed";
+}
+var mm = [
+	[/스마트\s*공장|스마트\s*제조/, "GOV03"],
+	[/바우처/, "GOV04"],
+	[/수출|해외\s*진출|해외\s*마케팅/, "SALES05"],
+	[/R\s*&\s*D|연구\s*개발|기술\s*개발/, "RD06"],
+	[/기술\s*사업화|사업화\s*연계/, "RD07"],
+	[/에너지|탄소|친환경\s*설비/, "SITE05"],
+	[/고용\s*유지|장려금/, "LAB07"],
+	[/채용|일자리|인력\s*지원/, "LAB06"],
+	[/\bAX\b|AI|인공지능|디지털|데이터|클라우드|SW|소프트웨어/i, "GOV02"],
+	[/시설|장비|설비/, "GOV06"],
+	[/교육|멘토링|컨설팅|아카데미/, "GOV07"],
+	[/입주|보육|공간/, "GOV08"],
+	[/지역|특화|시[·\s]*군|도\s*특화/, "GOV05"]
+];
+function hm(e) {
+	let t = `${e.title} ${e.summary ?? ""}`;
+	for (let [e, n] of mm) if (e.test(t)) return n;
+	return "GOV01";
+}
+function gm(e, t, n) {
+	if (!t.notices.length) return;
+	let r = rc(e, t.today), i = Ns(t.notices, r, t.today, { includeUpcoming: !0 });
+	for (let e of i) {
+		if (e.verdict === "no" || !(e.deadline.open || e.deadline.state === "upcoming")) continue;
+		let r = e.notice, i = e.reasons.filter((e) => e.state === "ok").map((e) => e.label), a = e.reasons.filter((e) => e.state === "unknown"), o = hm(r), s = r.externalId || r.id, c = e.verdict === "fit";
+		n.push({
+			kind: "grant",
+			serviceId: o,
+			scopeKey: `notice:${s}`,
+			title: am(r.title, 80),
+			reason: am(c ? `${i.slice(0, 3).join(" · ") || "조건"}이 맞는 공고예요 — 신청 전에 세부 조건을 같이 확인해요` : "조건 몇 가지를 확인하면 신청을 검토할 수 있는 공고예요", 200),
+			internalNote: am(`매칭 ${e.verdict}${e.deadline.open ? "" : ` · ${e.deadline.label}`} · 맞음 ${i.join(", ") || "-"} · 확인 ${a.map((e) => `${e.label}(${e.text})`).join(", ") || "-"}`, 1e3),
+			fit: c ? "HIGH" : "MEDIUM",
+			customerFit: c ? "HIGH" : "MEDIUM",
+			eligibility: c ? "precheck" : "unknown",
+			deadline: r.applyEnd || null,
+			noticeId: t.centralIdOf?.(r) ?? null,
+			linkUrl: r.url || null,
+			needs: a.map((e) => e.text),
+			hard: !1
+		});
+	}
+}
+function _m(e, t, n, r, i) {
+	let a = n.today, o = t.establishedAt, s = !!o && pm(e, "establishedAt"), c = ko(e), l = (e) => c.some((t) => t.key === e), u = yt(e, a), d = bt(e);
+	if (!u && !l("venture")) if (!o) i.push({
+		kind: "venture_cert",
+		serviceId: "CERT01",
+		ask: "설립일(사업자등록증 · 법인등기부)",
+		why: "창업 3년 안 벤처확인 기한을 계산하려면"
+	});
+	else {
+		let e = t.months ?? 0, n = lm(o, 36), i = e >= 30 && e < 36;
+		r.push({
+			kind: "venture_cert",
+			serviceId: "CERT01",
+			scopeKey: "cert:venture:none",
+			title: "벤처기업 확인을 검토해 보세요",
+			reason: e < 36 ? "창업 3년 안에 확인받으면 세액감면 같은 혜택을 함께 검토할 수 있어요" : "벤처확인이 있으면 지원사업 · 금융 심사에 도움이 될 수 있어요",
+			internalNote: `미보유 · 업력 ${e}개월${e < 36 ? ` · 3년 도달 ${n}${i ? " · 기한 위험(2년 6개월 지남 — 확인 리드타임 1.5~2개월은 보장 아님)" : ""}` : ""} · 유형별 공식 요건 확인 필요`,
+			fit: i ? "HIGH" : e < 36 ? "MEDIUM" : "LOW",
+			customerFit: e < 36 ? i ? "HIGH" : "MEDIUM" : "LOW",
+			eligibility: "precheck",
+			deadline: e < 36 ? im(n, -60) : null,
+			noticeId: null,
+			linkUrl: null,
+			needs: [],
+			hard: !1
+		});
+	}
+	if (o && d && d <= lm(o, 36) && d <= "2027-12-31" && r.push({
+		kind: "startup_venture_tax",
+		serviceId: "TAX03",
+		scopeKey: "once",
+		title: "창업벤처 세액감면 적용을 확인해 보세요",
+		reason: "창업 3년 안에 벤처확인을 받으셨어요 — 감면 대상인지 세무사와 함께 확인해요",
+		internalNote: `설립 ${o} · 벤처 확인일 ${d}(3년 안 · 2027-12-31 전) — 기산 · 제1항 제외 · 업종 · 취소/만료 · 법인전환 확인`,
+		fit: "HIGH",
+		customerFit: "MEDIUM",
+		eligibility: "precheck",
+		deadline: null,
+		noticeId: null,
+		linkUrl: null,
+		needs: [],
+		hard: !0
+	}), o) {
+		let e = lm(o, 36), t = um(a, e);
+		for (let [n, i, a] of [[
+			"mainbiz",
+			"CERT02",
+			"메인비즈"
+		], [
+			"innobiz",
+			"CERT03",
+			"이노비즈"
+		]]) l(n) || t > 0 && t <= 90 && r.push({
+			kind: "mainbiz_innobiz",
+			serviceId: i,
+			scopeKey: `cert:${n}:none`,
+			title: `${a} 준비를 시작해 보세요`,
+			reason: `업력 3년(${e})이 다가와요 — 그 전에 준비하면 바로 신청을 검토할 수 있어요`,
+			internalNote: `업력 3년 도달 ${e}(${t}일 남음) · 업종 · 제외 조건${n === "innobiz" ? " · 기술 혁신 근거" : " · 경영혁신 실적"} 확인 · 강제 취득 아님`,
+			fit: "MEDIUM",
+			customerFit: "MEDIUM",
+			eligibility: s ? "confirmed" : "precheck",
+			deadline: e,
+			noticeId: null,
+			linkUrl: null,
+			needs: s ? [] : ["설립일 확인(사업자등록증)"],
+			hard: !1
+		});
+	}
+	let f = {
+		venture: "CERT01",
+		mainbiz: "CERT02",
+		innobiz: "CERT03",
+		iso9001: "CERT04",
+		iso14001: "CERT05"
+	}, p = {
+		venture: "벤처확인",
+		mainbiz: "메인비즈",
+		innobiz: "이노비즈",
+		iso9001: "ISO9001",
+		iso14001: "ISO14001"
+	};
+	for (let e of c) {
+		let t = f[e.key];
+		if (!t) continue;
+		if (!e.validUntil) {
+			i.push({
+				kind: "cert_renewal",
+				serviceId: t,
+				ask: `${p[e.key]} 확인서(유효기간)`,
+				why: "만료 · 갱신 일정을 걸려면"
+			});
+			continue;
+		}
+		let n = rr(e.key, e.validUntil, a);
+		!n || n.phase === "ok" || n.phase === "expired" || r.push({
+			kind: "cert_renewal",
+			serviceId: t,
+			scopeKey: `cert:${e.key}:${e.validUntil}`,
+			title: `${p[e.key]} 유효기간이 다가와요`,
+			reason: `${e.validUntil}까지예요 — 갱신 준비를 미리 시작해요`,
+			internalNote: `${n.phase} · ${n.daysLeft}일 남음 · 준비 ${n.todoOn}${n.graceUntil ? ` · 연장 ${n.graceUntil}` : ""} · ${n.why}`,
+			fit: n.phase === "todo" || n.phase === "grace" ? "HIGH" : "MEDIUM",
+			customerFit: n.phase === "todo" || n.phase === "grace" ? "HIGH" : "MEDIUM",
+			eligibility: "confirmed",
+			deadline: n.phase === "grace" ? n.graceUntil : e.validUntil,
+			noticeId: null,
+			linkUrl: null,
+			needs: [],
+			hard: !1
+		});
+	}
+}
+function vm(e, t, n) {
+	for (let r of e.insights ?? []) {
+		let i = r.tone === "good" || r.tone === "maybe";
+		if (r.key === "startup-tax" && i && t.push({
+			kind: "startup_tax",
+			serviceId: "TAX02",
+			scopeKey: `tax:startup:${cm(e.today)}`,
+			title: "창업중소기업 세액감면을 확인해 보세요",
+			reason: "업력 · 업종 · 지역으로 보면 감면 대상일 수 있어요 — 세무사와 함께 확인해요",
+			internalNote: am(`맞춤 추천 판정(창업 감면): ${r.headline} — ${r.detail}`, 1e3),
+			fit: r.tone === "good" ? "HIGH" : "MEDIUM",
+			customerFit: "MEDIUM",
+			eligibility: "precheck",
+			deadline: null,
+			noticeId: null,
+			linkUrl: null,
+			needs: r.missing,
+			hard: !0
+		}), r.key === "labcare" && i && t.push({
+			kind: "rnd_org",
+			serviceId: "RD01",
+			scopeKey: "once",
+			title: "기업부설연구소 · 전담부서를 검토해 보세요",
+			reason: "실제 연구개발을 하고 계시다면 연구조직 인정을 검토할 수 있어요",
+			internalNote: am(`맞춤 추천 판정(연구소): ${r.headline} — ${r.detail} · 인정 ≠ 세액공제 자동 적용`, 1e3),
+			fit: r.tone === "good" ? "HIGH" : "MEDIUM",
+			customerFit: "MEDIUM",
+			eligibility: "precheck",
+			deadline: null,
+			noticeId: null,
+			linkUrl: null,
+			needs: r.missing,
+			hard: !1
+		}), (r.key === "startup-tax" || r.key === "labcare" || r.key === "policy-funding") && r.tone === "need" && r.missing.length) {
+			let e = r.key === "startup-tax" ? "TAX02" : r.key === "labcare" ? "RD01" : "FIN05";
+			for (let t of r.missing.slice(0, 3)) n.push({
+				kind: r.key === "labcare" ? "rnd_org" : r.key === "startup-tax" ? "startup_tax" : "funding_season",
+				serviceId: e,
+				ask: t,
+				why: `${r.label} 판정에 필요`
+			});
+		}
+	}
+}
+function ym(e) {
+	let t = Number(I(e, "결산월").replace(/[^0-9]/g, ""));
+	if (t >= 1 && t <= 12) return t;
+	let n = /"settleMonth"\s*:\s*"?(\d{1,2})/.exec(JSON.stringify(e.toolResults ?? [])), r = n ? Number(n[1]) : NaN;
+	return r >= 1 && r <= 12 ? r : null;
+}
+function bm(e, t, n, r, i) {
+	let a = n.today, o = t.businessType, s = Rp(e, t, a);
+	s.length || o && i.push({
+		kind: "correction_claim",
+		serviceId: "TAX01",
+		ask: o === "individual" ? "최근 5년 종합소득세 신고서" : "최근 5년 법인세 신고서",
+		why: "실제 신고 이력이 있는 과세연도부터 경정청구를 검토하려면(신고 여부를 짐작하지 않음)"
+	});
+	for (let e of s) {
+		let t = nm(e.year, o);
+		r.push({
+			kind: "correction_claim",
+			serviceId: "TAX01",
+			scopeKey: `tax:${o === "individual" ? "income" : "corp"}:${e.year}`,
+			title: `${e.year}년 신고분 — 놓친 공제 · 감면이 있는지 확인해 보세요`,
+			reason: "이미 낸 세금에서 놓친 혜택이 있는지 세무사와 함께 확인해요",
+			internalNote: `신고서 기록 ${e.year}년 · 받은 것: ${[...e.groups].join(", ") || "없음"} · 청구 기한 ${t} — 환급 예상액 · 확정 표현 금지`,
+			fit: "MEDIUM",
+			customerFit: "MEDIUM",
+			eligibility: "precheck",
+			deadline: t,
+			noticeId: null,
+			linkUrl: null,
+			needs: [],
+			hard: !0
+		});
+	}
+	let c = ym(e), l = `${String(om(a)).padStart(2, "0")}-${String(sm(a)).padStart(2, "0")}`;
+	if (o === "corporation" && (c == null ? l >= "09-01" && l <= "12-15" && i.push({
+		kind: "provisional_closing",
+		serviceId: "FIS01",
+		ask: "결산월(법인 정관 · 결산서)",
+		why: "가결산 시기를 결산월에 맞춰 계산하려면"
+	}) : c === 12 && l >= "09-15" && l <= "12-15" && r.push({
+		kind: "provisional_closing",
+		serviceId: "FIS01",
+		scopeKey: `year:${cm(a)}`,
+		title: "올해 가결산을 같이 점검해요",
+		reason: "연말 전에 올해 실적을 미리 보면 세금 · 자금 계획을 미리 세울 수 있어요",
+		internalNote: `12월 결산 · ${l >= "10-01" && l <= "10-31" ? "10월 집중" : l < "10-01" ? "사전 안내" : "미완료 반복(14일)"} · 기장 준비 2~3주(보장 아님) · 법정 의무 아님`,
+		fit: l >= "10-01" && l <= "10-31" ? "HIGH" : "MEDIUM",
+		customerFit: "MEDIUM",
+		eligibility: "confirmed",
+		deadline: `${cm(a)}-12-15`,
+		noticeId: null,
+		linkUrl: null,
+		needs: [],
+		hard: !1
+	}), c === 12 && om(a) <= 3)) {
+		let e = cm(a) - 1;
+		r.push({
+			kind: "post_closing",
+			serviceId: "FIS02",
+			scopeKey: `year:${e}`,
+			title: `${e}년 결산 · 신고 일정을 챙겨요`,
+			reason: "결산을 마친 뒤 재무제표로 자금 · 인증 · 세금 계획을 함께 다시 봐요",
+			internalNote: `12월 결산 ${e} · 법인세 신고 ${cm(a)}-03-31(법정 일정은 국세청 자료로) · 확정 결산 뒤 재무 재검토`,
+			fit: "MEDIUM",
+			customerFit: "MEDIUM",
+			eligibility: "confirmed",
+			deadline: `${cm(a)}-03-31`,
+			noticeId: null,
+			linkUrl: null,
+			needs: [],
+			hard: !1
+		});
+	}
+}
+function xm(e, t, n, r, i) {
+	let a = n.today, o = cm(a), s = om(a) <= 10 ? "focus" : "prepare_next";
+	r.push({
+		kind: "funding_season",
+		serviceId: "FIN05",
+		scopeKey: s === "focus" ? `year:${o}` : `year:${o + 1}:prepare`,
+		title: s === "focus" ? "올해 정책자금 검토 시기예요" : "내년 정책자금을 미리 준비해요",
+		reason: s === "focus" ? "필요한 자금과 감당할 수 있는 상환 규모부터 함께 확인해요" : "연말에는 결산 · 재무를 정리하고 내년 공고에 맞춰 준비해요",
+		internalNote: s === "focus" ? "1~10월 검토 집중(10월도 잔여 예산 부족 가능 · 지역 예산은 확인 전 모름)" : "11~12월 신규 조달 어려움 · 다음 해 자금 계획 · 전년 조건을 지금 접수 가능으로 표시 금지",
+		fit: s === "focus" ? "MEDIUM" : "LOW",
+		customerFit: "MEDIUM",
+		eligibility: "unknown",
+		deadline: s === "focus" ? `${o}-10-31` : null,
+		noticeId: null,
+		linkUrl: null,
+		needs: ["자금 필요 · 목적", "기존 보증 · 대출 잔액과 만기"],
+		hard: !0
+	});
+	let c = Yr(I(e, "부가세 신고 추이")), l = null, u = "";
+	if (c) l = rm({
+		amount: c.prev.base,
+		from: c.prev.from,
+		to: c.prev.to,
+		final: !0
+	}, {
+		amount: c.cur.base,
+		from: c.cur.from,
+		to: c.cur.to,
+		final: !0
+	}), u = `부가세 ${c.cur.from}~${c.cur.to}`;
+	else {
+		let t = I(e, "매출 추이"), n = /(20\d{2})년[^(]*\([^)]*?(20\d{2})년보다\s*([+-]?\d+(?:\.\d+)?)%/.exec(t);
+		if (n && Number(n[1]) === Number(n[2]) + 1) {
+			let e = Number(n[3]) / 100;
+			l = rm({
+				amount: 1e3,
+				from: `${n[2]}-01`,
+				to: `${n[2]}-12`,
+				final: !0
+			}, {
+				amount: 1e3 * (1 + e),
+				from: `${n[1]}-01`,
+				to: `${n[1]}-12`,
+				final: !0
+			}), u = `결산 ${n[1]}년`;
+		}
+	}
+	l && (l.event === "candidate10" || l.event === "priority20") ? r.push({
+		kind: "revenue_growth",
+		serviceId: "FIN01",
+		scopeKey: `event:revenue:${u.replace(/\s+/g, "")}`,
+		title: "매출이 늘어 자금 조건을 다시 볼 때예요",
+		reason: "늘어난 매출로 보증 · 정책자금 조건을 다시 확인해 볼 수 있어요",
+		internalNote: `${u} · ${l.reason} · ${l.event === "priority20" ? "20% 이상 — 우선 내부 검토" : "10% 이상 — 후보"} · 승인 예측 아님`,
+		fit: l.event === "priority20" ? "HIGH" : "MEDIUM",
+		customerFit: "MEDIUM",
+		eligibility: "unknown",
+		deadline: null,
+		noticeId: null,
+		linkUrl: null,
+		needs: [],
+		hard: !0
+	}) : l || i.push({
+		kind: "revenue_growth",
+		serviceId: "FIN01",
+		ask: "부가세 과세표준증명(올해 · 작년 같은 기간) 또는 2년치 재무제표",
+		why: "전년 같은 기간 매출 증가를 보려면"
+	});
+	let d = e.taxProfile ?? {}, f = (e) => {
+		if (!e || !e.trim()) return null;
+		let t = Number(String(e).replace(/[^0-9-]/g, ""));
+		return Number.isFinite(t) ? t : null;
+	}, p = f(d.vInc1), m = f(d.vInc2);
+	p != null && m != null && p < 0 && m > 0 && r.push({
+		kind: "turnaround",
+		serviceId: "FIN01",
+		scopeKey: `event:turnaround:${o}`,
+		title: "흑자로 돌아섰어요 — 자금 조건을 다시 봐요",
+		reason: "실적이 좋아진 지금 보증 · 정책자금 조건을 다시 확인해 볼 수 있어요",
+		internalNote: `순이익 직전 연도 ${p} → 결산 연도 ${m} · 확정 결산인지 확인`,
+		fit: "HIGH",
+		customerFit: "MEDIUM",
+		eligibility: "unknown",
+		deadline: null,
+		noticeId: null,
+		linkUrl: null,
+		needs: [],
+		hard: !0
+	});
+	let h = t.totalAssets?.won ?? null, g = t.totalLiabilities?.won ?? null;
+	if (h != null && g != null) {
+		let n = h <= g, i = /잠식/.test(I(e, "자본잠식")) || /"capitalErosion"\s*:\s*true/.test(JSON.stringify(e.toolResults ?? []));
+		n ? r.push({
+			kind: "impairment",
+			serviceId: "FIS04",
+			scopeKey: `event:impairment:${t.totalAssets?.asOf || o}`,
+			title: "재무 구조를 같이 점검해요",
+			reason: "자산과 부채 구성을 함께 보며 재무 구조 개선 방법을 찾아요",
+			internalNote: `자산 ${h} ≤ 부채 ${g}(${t.totalAssets?.asOf || "기준 연도 모름"}) — 완전자본잠식 여부 확인 · 높은 위험 · 고객 문구는 담당자가`,
+			fit: "HIGH",
+			customerFit: null,
+			eligibility: "unknown",
+			deadline: null,
+			noticeId: null,
+			linkUrl: null,
+			needs: [],
+			hard: !0
+		}) : i && r.push({
+			kind: "impairment",
+			serviceId: "FIN01",
+			scopeKey: `event:impairment-resolved:${t.totalAssets?.asOf || o}`,
+			title: "재무 구조가 좋아졌어요 — 자금 조건을 다시 봐요",
+			reason: "개선된 재무로 보증 · 정책자금 조건을 다시 확인해 볼 수 있어요",
+			internalNote: `예전 자본잠식 기록 → 지금 자산 ${h} > 부채 ${g} — 해소 시점 · 확정 결산 확인`,
+			fit: "HIGH",
+			customerFit: "MEDIUM",
+			eligibility: "unknown",
+			deadline: null,
+			noticeId: null,
+			linkUrl: null,
+			needs: [],
+			hard: !0
+		});
+	}
+	let _ = [["보증 만기", "보증"], ["대출 만기", "대출"]], v = !1;
+	for (let [t, n] of _) {
+		let i = I(e, t);
+		if (!i) continue;
+		v = !0;
+		let o = fm(i);
+		if (!o) continue;
+		let s = um(a, o);
+		s >= 0 && s <= 90 && r.push({
+			kind: "loan_maturity",
+			serviceId: "FIN08",
+			scopeKey: `event:maturity:${n}:${o}`,
+			title: `${n} 만기(${o})가 다가와요`,
+			reason: "만기 전에 연장 · 상환 · 전환 방법을 함께 확인해요",
+			internalNote: `${t} ${i} · ${s}일 남음 · 전환 · 병행 조건은 기관 확인 뒤 확정`,
+			fit: "HIGH",
+			customerFit: "HIGH",
+			eligibility: "confirmed",
+			deadline: o,
+			noticeId: null,
+			linkUrl: null,
+			needs: [],
+			hard: !0
+		});
+	}
+	let y = I(e, "보증 상환일");
+	if (y) {
+		v = !0;
+		let e = fm(y);
+		e && e <= a && um(e, a) <= 180 && r.push({
+			kind: "guarantee_repaid",
+			serviceId: "FIN01",
+			scopeKey: `event:repaid:${e}`,
+			title: "보증을 상환하셨어요 — 다음 자금 조건을 다시 봐요",
+			reason: "상환 뒤 보증 여력이 생겼을 수 있어요 — 조건을 함께 확인해요",
+			internalNote: `보증 상환 ${e} · 순증 · 전환 조건은 기관 확인 뒤`,
+			fit: "MEDIUM",
+			customerFit: "MEDIUM",
+			eligibility: "unknown",
+			deadline: null,
+			noticeId: null,
+			linkUrl: null,
+			needs: [],
+			hard: !0
+		});
+	}
+	v || i.push({
+		kind: "loan_maturity",
+		serviceId: "FIN08",
+		ask: "기존 보증 · 대출(기관 · 잔액 · 만기)",
+		why: "만기 · 전환 · 상환 뒤 재검토를 챙기려면(있으면 그대로 고지)"
+	});
+}
+function Sm(e, t) {
+	let n = [], r = [];
+	if (e.archivedAt) return {
+		candidates: n,
+		asks: r
+	};
+	let i = Ct(e, /* @__PURE__ */ new Date(`${t.today}T00:00:00`)), a = [
+		(e, t, n, r) => gm(e, n, r),
+		_m,
+		(e, t, n, r, i) => vm(n, r, i),
+		bm,
+		xm
+	];
+	for (let o of a) try {
+		o(e, i, t, n, r);
+	} catch {}
+	let o = /* @__PURE__ */ new Set(), s = n.filter((e) => {
+		let t = `${e.serviceId}|${e.scopeKey}`;
+		return o.has(t) ? !1 : (o.add(t), !0);
+	}), c = /* @__PURE__ */ new Set();
+	return {
+		candidates: s,
+		asks: r.filter((e) => c.has(e.ask) ? !1 : (c.add(e.ask), !0))
+	};
+}
+function Cm(e, t, n, r = "0.1.0") {
+	return {
+		workspace_id: t,
+		client_id: n,
+		service_id: e.serviceId,
+		scope_key: e.scopeKey,
+		origin: "auto",
+		title: e.title,
+		reason: e.reason,
+		deadline: e.deadline,
+		link_url: e.linkUrl,
+		notice_id: e.noticeId,
+		internal_note: [
+			e.internalNote,
+			e.needs.length ? `받을 자료: ${e.needs.join(", ")}` : "",
+			e.hard ? "담당자 판단 필요" : ""
+		].filter(Boolean).join(" · ").slice(0, 1e3),
+		fit: e.fit,
+		customer_fit: e.customerFit,
+		eligibility: e.eligibility,
+		rule_version: r
+	};
+}
+//#endregion
+//#region src/services/growth/centerFlow.ts
+function wm(e) {
+	return {
+		pblancId: e.source_id,
+		pblancNm: e.title,
+		jrsdInsttNm: e.agency ?? "",
+		excInsttNm: e.executor ?? "",
+		reqstBeginEndDe: e.period_text ?? "",
+		pldirSportRealmLclasCodeNm: e.category ?? "",
+		trgetNm: e.target ?? "",
+		bsnsSumryCn: e.summary ?? "",
+		pblancUrl: e.url ?? "",
+		hashtags: e.hashtags ?? "",
+		creatPnttm: e.posted_at ?? ""
+	};
+}
+function Tm(e, t) {
+	let n = em(e.map(wm), t), r = new Map(e.map((e) => [e.source_id, e.id]));
+	return {
+		notices: n,
+		centralIdOf: (e) => e.externalId ? r.get(e.externalId) ?? null : null
+	};
+}
+var Em = Object.keys({
+	FIN: "정책금융",
+	GOV: "정부지원사업",
+	CERT: "기업인증",
+	RD: "연구개발",
+	IP: "지식재산",
+	TAX: "세무",
+	PAY: "대표자 보상",
+	FIS: "재무 · 결산",
+	CORP: "법인 관리",
+	LAB: "노무 · 고용",
+	RISK: "위험 관리",
+	SALES: "판로 · 조달",
+	AX: "AX · 신사업",
+	SITE: "사업장 · 시설",
+	VALUE: "기업가치 · 지분"
+}), Z = "PUBLIC_AUTO", Q = "REVIEW_REQUIRED", Dm = "EXPERT_ONLY", Om = {
+	FIN: [
+		[
+			"신보 일반보증",
+			Q,
+			"event",
+			"funding",
+			"/tools/policy-funding"
+		],
+		[
+			"신보 스타트업",
+			Q,
+			"event",
+			"funding",
+			"/tools/policy-funding"
+		],
+		[
+			"기보 기술보증",
+			Q,
+			"event",
+			"funding",
+			"/tools/policy-funding"
+		],
+		[
+			"지역신보",
+			Q,
+			"event",
+			"funding",
+			"/tools/policy-funding"
+		],
+		[
+			"중진공 정책자금",
+			Q,
+			"event",
+			"funding",
+			"/tools/policy-funding"
+		],
+		[
+			"소진공 정책자금",
+			Q,
+			"event",
+			"funding",
+			"/tools/policy-funding"
+		],
+		[
+			"은행 금융 · 보증료/이차보전",
+			Q,
+			"event",
+			"funding"
+		],
+		[
+			"대출 만기 · 보증전환 검토",
+			Q,
+			"event",
+			"funding"
+		]
+	],
+	GOV: [
+		[
+			"사업화 지원",
+			Z,
+			"notice",
+			"grant",
+			"/grants"
+		],
+		[
+			"AX · 디지털전환",
+			Z,
+			"notice",
+			"grant",
+			"/grants"
+		],
+		[
+			"스마트공장",
+			Z,
+			"notice",
+			"grant",
+			"/grants"
+		],
+		[
+			"혁신바우처",
+			Z,
+			"notice",
+			"grant",
+			"/grants"
+		],
+		[
+			"지역특화사업",
+			Z,
+			"notice",
+			"grant",
+			"/grants"
+		],
+		[
+			"시설 · 장비 지원",
+			Z,
+			"notice",
+			"grant",
+			"/grants"
+		],
+		[
+			"교육 · 멘토링",
+			Z,
+			"notice",
+			"grant",
+			"/grants"
+		],
+		[
+			"입주공간 · 창업보육",
+			Z,
+			"notice",
+			"grant",
+			"/grants"
+		]
+	],
+	CERT: [
+		[
+			"벤처확인",
+			Z,
+			"cert_validity",
+			"cert",
+			"/tools/cert-os"
+		],
+		[
+			"메인비즈",
+			Z,
+			"cert_validity",
+			"cert",
+			"/tools/cert-os"
+		],
+		[
+			"이노비즈",
+			Z,
+			"cert_validity",
+			"cert",
+			"/tools/cert-os"
+		],
+		[
+			"ISO9001",
+			Z,
+			"cert_validity",
+			"cert"
+		],
+		[
+			"ISO14001",
+			Z,
+			"cert_validity",
+			"cert"
+		],
+		[
+			"여성기업",
+			Z,
+			"cert_validity",
+			"cert",
+			"/tools/cert-os"
+		],
+		[
+			"장애인기업",
+			Z,
+			"cert_validity",
+			"cert"
+		],
+		[
+			"NET/NEP 등 기술인증",
+			Q,
+			"cert_validity",
+			"cert"
+		]
+	],
+	RD: [
+		[
+			"기업부설연구소",
+			Z,
+			"once",
+			"tax_save",
+			"/tools/labcare"
+		],
+		[
+			"연구개발전담부서",
+			Z,
+			"once",
+			"tax_save",
+			"/tools/labcare"
+		],
+		[
+			"연구인력 요건",
+			Q,
+			"event",
+			"tax_save",
+			"/tools/labcare"
+		],
+		[
+			"연구노트 · 비용 증빙",
+			Z,
+			"cycle_year",
+			null,
+			"/tools/labcare"
+		],
+		[
+			"연구개발비 사전심사",
+			Q,
+			"tax_year",
+			"tax_save"
+		],
+		[
+			"R&D 공모",
+			Z,
+			"notice",
+			"grant",
+			"/grants"
+		],
+		[
+			"기술사업화",
+			Z,
+			"notice",
+			"grant",
+			"/grants"
+		],
+		[
+			"연구조직 변경 · 사후관리",
+			Z,
+			"event",
+			null,
+			"/tools/labcare"
+		]
+	],
+	IP: [
+		[
+			"특허 출원",
+			Z,
+			"once",
+			"cert",
+			"/patent-venture"
+		],
+		[
+			"특허 등록",
+			Z,
+			"once",
+			"cert",
+			"/patent-venture"
+		],
+		[
+			"상표",
+			Z,
+			"once",
+			"cert"
+		],
+		[
+			"디자인",
+			Z,
+			"once",
+			"cert"
+		],
+		[
+			"실용신안",
+			Z,
+			"once",
+			"cert"
+		],
+		[
+			"권리 유지",
+			Z,
+			"event",
+			"cert"
+		],
+		[
+			"기술이전 · 라이선스",
+			Q,
+			"event",
+			"ax"
+		],
+		[
+			"IP금융",
+			Q,
+			"event",
+			"funding"
+		]
+	],
+	TAX: [
+		[
+			"경정청구",
+			Z,
+			"tax_year",
+			"tax_refund"
+		],
+		[
+			"창업중소기업 감면",
+			Q,
+			"tax_year",
+			"tax_save",
+			"/tools/startup-tax"
+		],
+		[
+			"창업벤처 감면",
+			Q,
+			"tax_year",
+			"tax_save",
+			"/tools/startup-tax"
+		],
+		[
+			"중소기업 특별세액감면",
+			Q,
+			"tax_year",
+			"tax_save"
+		],
+		[
+			"연구개발 세액공제",
+			Q,
+			"tax_year",
+			"tax_save",
+			"/tools/labcare"
+		],
+		[
+			"고용 관련 세액공제",
+			Q,
+			"tax_year",
+			"tax_save",
+			"/tools/employment"
+		],
+		[
+			"투자 세액공제",
+			Q,
+			"tax_year",
+			"tax_save"
+		],
+		[
+			"이월공제 · 결손금 검토",
+			Q,
+			"tax_year",
+			"tax_refund"
+		]
+	],
+	PAY: [
+		[
+			"대표 급여",
+			Q,
+			"cycle_year",
+			"exec_pay",
+			"/tools/tax"
+		],
+		[
+			"임원 상여",
+			Q,
+			"cycle_year",
+			"exec_pay",
+			"/tools/tax"
+		],
+		[
+			"배당",
+			Q,
+			"cycle_year",
+			"dividend",
+			"/tools/tax"
+		],
+		[
+			"임원퇴직금",
+			Q,
+			"once",
+			"exec_pay",
+			"/tools/tax"
+		],
+		[
+			"적법한 비용 정산",
+			Q,
+			"cycle_year",
+			"corp_funds"
+		],
+		[
+			"급여 · 배당 비교",
+			Q,
+			"cycle_year",
+			"dividend",
+			"/tools/tax"
+		],
+		[
+			"보상규정 점검",
+			Q,
+			"once",
+			"exec_pay"
+		],
+		[
+			"법인자금 적법 활용 종합상담",
+			Q,
+			"once",
+			"corp_funds"
+		]
+	],
+	FIS: [
+		[
+			"가결산",
+			Z,
+			"cycle_year",
+			"fin_structure"
+		],
+		[
+			"확정 결산",
+			Z,
+			"cycle_year",
+			"fin_structure"
+		],
+		[
+			"부채 · 이자부담",
+			Q,
+			"event",
+			"fin_structure"
+		],
+		[
+			"자본잠식",
+			Q,
+			"event",
+			"fin_structure"
+		],
+		[
+			"가지급금",
+			Q,
+			"event",
+			"corp_funds",
+			"/tools/tax"
+		],
+		[
+			"가수금",
+			Q,
+			"event",
+			"corp_funds"
+		],
+		[
+			"이익잉여금",
+			Q,
+			"cycle_year",
+			"dividend",
+			"/tools/tax"
+		],
+		[
+			"매출채권 · 재고 관리",
+			Z,
+			"cycle_year",
+			"fin_structure"
+		]
+	],
+	CORP: [
+		[
+			"정관",
+			Z,
+			"once",
+			null
+		],
+		[
+			"변경등기",
+			Z,
+			"event",
+			null
+		],
+		[
+			"임원 임기",
+			Z,
+			"event",
+			null
+		],
+		[
+			"정기주주총회",
+			Z,
+			"cycle_year",
+			null
+		],
+		[
+			"주주명부",
+			Z,
+			"event",
+			null
+		],
+		[
+			"증자",
+			Q,
+			"event",
+			"fin_structure"
+		],
+		[
+			"사업목적 변경",
+			Z,
+			"event",
+			null
+		],
+		[
+			"계약 · 법인 기록 관리",
+			Z,
+			"once",
+			null
+		]
+	],
+	LAB: [
+		[
+			"근로계약",
+			Z,
+			"once",
+			null,
+			"/tools/employment"
+		],
+		[
+			"급여 · 최저임금 점검",
+			Z,
+			"cycle_year",
+			null,
+			"/tools/employment"
+		],
+		[
+			"4대보험",
+			Z,
+			"cycle_year",
+			null,
+			"/tools/employment"
+		],
+		[
+			"원천세",
+			Z,
+			"cycle_year",
+			null
+		],
+		[
+			"퇴직연금",
+			Z,
+			"once",
+			null
+		],
+		[
+			"채용지원",
+			Z,
+			"notice",
+			"grant",
+			"/tools/employment"
+		],
+		[
+			"고용유지 · 장려금",
+			Z,
+			"notice",
+			"grant",
+			"/tools/employment"
+		],
+		[
+			"육아휴직 · 가족친화",
+			Z,
+			"once",
+			"grant"
+		]
+	],
+	RISK: [
+		[
+			"산업안전",
+			Z,
+			"once",
+			null
+		],
+		[
+			"개인정보",
+			Z,
+			"once",
+			null
+		],
+		[
+			"정보보안",
+			Z,
+			"once",
+			null
+		],
+		[
+			"계약 리스크",
+			Q,
+			"event",
+			null
+		],
+		[
+			"재난 · 복구",
+			Z,
+			"once",
+			null
+		],
+		[
+			"거래처 신용 · 채권보험",
+			Q,
+			"event",
+			"fin_structure"
+		],
+		[
+			"법적 의무 일정",
+			Z,
+			"cycle_year",
+			null
+		],
+		[
+			"보험 검토(내부 전문가 전용)",
+			Dm,
+			"once",
+			null,
+			void 0,
+			!0
+		]
+	],
+	SALES: [
+		[
+			"공공조달 기초",
+			Z,
+			"once",
+			"grant"
+		],
+		[
+			"나라장터",
+			Z,
+			"once",
+			"grant"
+		],
+		[
+			"직접생산확인",
+			Z,
+			"cert_validity",
+			"cert"
+		],
+		[
+			"벤처나라",
+			Z,
+			"once",
+			"grant"
+		],
+		[
+			"수출바우처",
+			Z,
+			"notice",
+			"grant",
+			"/grants"
+		],
+		[
+			"해외규격인증",
+			Z,
+			"once",
+			"cert"
+		],
+		[
+			"무역보험",
+			Q,
+			"event",
+			"funding"
+		],
+		[
+			"신규판로 · 마케팅",
+			Z,
+			"once",
+			"ax",
+			"/marketing"
+		]
+	],
+	AX: [
+		[
+			"업무진단",
+			Z,
+			"once",
+			"ax"
+		],
+		[
+			"AX MVP",
+			Z,
+			"once",
+			"ax"
+		],
+		[
+			"본업 실증",
+			Z,
+			"once",
+			"ax"
+		],
+		[
+			"운영 안정화",
+			Z,
+			"once",
+			"ax"
+		],
+		[
+			"고객 플랫폼",
+			Z,
+			"once",
+			"ax"
+		],
+		[
+			"데이터 품질",
+			Z,
+			"once",
+			"ax"
+		],
+		[
+			"기술자산 · IP 증빙",
+			Z,
+			"once",
+			"ax"
+		],
+		[
+			"신사업 검증",
+			Z,
+			"once",
+			"ax"
+		]
+	],
+	SITE: [
+		[
+			"공장 매입",
+			Q,
+			"event",
+			"funding"
+		],
+		[
+			"공장 이전",
+			Q,
+			"event",
+			"funding"
+		],
+		[
+			"설비 증설",
+			Q,
+			"event",
+			"funding"
+		],
+		[
+			"시설자금",
+			Q,
+			"event",
+			"funding",
+			"/tools/policy-funding"
+		],
+		[
+			"에너지효율",
+			Z,
+			"notice",
+			"grant",
+			"/grants"
+		],
+		[
+			"안전시설",
+			Z,
+			"once",
+			"grant"
+		],
+		[
+			"사업용 부동산 세제 검토",
+			Dm,
+			"once",
+			"tax_save"
+		],
+		[
+			"임대차 · 입주",
+			Z,
+			"event",
+			null
+		]
+	],
+	VALUE: [
+		[
+			"기업가치",
+			Q,
+			"once",
+			"fin_structure"
+		],
+		[
+			"투자유치",
+			Q,
+			"once",
+			"funding"
+		],
+		[
+			"지분구조",
+			Q,
+			"once",
+			"fin_structure"
+		],
+		[
+			"사업전환",
+			Q,
+			"once",
+			"ax"
+		],
+		[
+			"사업재편",
+			Q,
+			"once",
+			"ax"
+		],
+		[
+			"가업승계",
+			Dm,
+			"once",
+			null
+		],
+		[
+			"주식소각 · 자본거래",
+			Dm,
+			"once",
+			null
+		],
+		[
+			"M&A",
+			Dm,
+			"once",
+			null
+		]
+	]
+}, km = [
+	...[
+		1,
+		2,
+		3,
+		4,
+		5,
+		6,
+		7,
+		8
+	].map((e) => `FIN0${e}`),
+	...[
+		1,
+		2,
+		3,
+		4,
+		5,
+		6
+	].map((e) => `GOV0${e}`),
+	"CERT01",
+	"CERT02",
+	"CERT03",
+	"CERT06",
+	"RD01",
+	"RD02",
+	"RD08",
+	"IP01",
+	"IP02",
+	...[
+		1,
+		2,
+		3,
+		4,
+		5,
+		6,
+		7,
+		8
+	].map((e) => `TAX0${e}`),
+	"FIS01",
+	"FIS02",
+	"FIS05",
+	"FIS06",
+	"FIS07",
+	"CORP03",
+	"CORP04",
+	"LAB03",
+	"LAB04"
+], Am = new Set(km), jm = /* @__PURE__ */ new Set([
+	"FIS02",
+	"CORP02",
+	"CORP03",
+	"CORP04",
+	"LAB03",
+	"LAB04",
+	"RD08",
+	"RISK07"
+]), Mm = Em.flatMap((e) => Om[e].map(([t, n, r, i, a, o], s) => {
+	let c = `${e}${String(s + 1).padStart(2, "0")}`, l = Am.has(c), u = n === "EXPERT_ONLY" ? "EXPERT_ONLY" : l ? "REVIEW_REQUIRED" : "DRAFT";
+	return {
+		id: c,
+		category: e,
+		seq: s + 1,
+		label: t,
+		publication: n,
+		verification: u,
+		priority: l,
+		scope: r,
+		consultTopic: i,
+		...a ? { toolPath: a } : {},
+		...o ? { insurance: o } : {},
+		...jm.has(c) ? { obligation: !0 } : {}
+	};
+}));
+new Map(Mm.map((e) => [e.id, e]));
+//#endregion
+//#region src/services/growth/sources.ts
+var Nm = [
+	{
+		id: "L01",
+		title: "조세특례제한법 제6조제2항(창업벤처 세액감면)",
+		url: "https://www.law.go.kr/lsLinkCommonInfo.do?chrClsCd=010202&lsJoLnkSeq=1031125999",
+		scope: "partial",
+		checkedAt: "2026-11-30",
+		reviewDue: "2026-12-31",
+		limits: "창업 후 3년 · 2027-12-31 · 50% · 기산 · 제1항 제외 · 확인 취소/만료. 시행령 · 업종 · 개별 적용은 추가 검토."
+	},
+	{
+		id: "L02",
+		title: "국세기본법 제45조의2(경정 등의 청구)",
+		url: "https://www.law.go.kr/lsLinkCommonInfo.do?lsJoLnkSeq=1032258625",
+		scope: "partial",
+		checkedAt: "2026-11-30",
+		reviewDue: "2026-12-31",
+		limits: "일반 5년 및 개별 예외. 세목 · 과세연도별 확인."
+	},
+	{
+		id: "L03",
+		title: "이노비즈 운영규정",
+		url: "https://www.law.go.kr/LSW/admRulInfoP.do?admRulSeq=2100000280952&chrClsCd=010201",
+		scope: "partial",
+		checkedAt: "2026-11-30",
+		reviewDue: "2026-12-31",
+		limits: "2026-06-22 시행 · 업력 3년 · 업종 요건. 제외 · 평가 세부 검증 필요."
+	},
+	{
+		id: "L04",
+		title: "메인비즈 운영규정",
+		url: "https://www.law.go.kr/LSW/admRulInfoP.do?admRulSeq=2100000280984",
+		scope: "partial",
+		checkedAt: "2026-11-30",
+		reviewDue: "2026-12-31",
+		limits: "업력 3년 기본. 제외 및 업력 산정 예외 확인 필요."
+	},
+	{
+		id: "L05",
+		title: "연구소 · 전담부서 신규신고 요건",
+		url: "https://www.rnd.or.kr/user/newly/requirements.do",
+		scope: "partial",
+		checkedAt: "2026-11-30",
+		reviewDue: "2026-12-31",
+		limits: "인적 · 물적 요건 및 대표 · 학력 예외. 연구조직 인정과 세액공제는 별도."
+	},
+	{
+		id: "L06",
+		title: "2026 중진공 정책자금 변경공고(기업마당)",
+		url: "https://bizinfo.go.kr/sii/siia/selectSIIA200Detail.do?pblancId=PBLN_000000000128114",
+		scope: "existence",
+		checkedAt: "2026-11-30",
+		reviewDue: "2026-12-07",
+		limits: "공고 존재 및 자금 구분 확인. 첨부 세부 조건 미검증."
+	},
+	{
+		id: "L07",
+		title: "2026 소진공 정책자금 변경공고(기업마당)",
+		url: "https://www.bizinfo.go.kr/sii/siia/selectSIIA200Detail.do?pblancId=PBLN_000000000128098",
+		scope: "existence",
+		checkedAt: "2026-11-30",
+		reviewDue: "2026-12-07",
+		limits: "변경공고 존재 확인. 자금별 세부 조건 미검증."
+	},
+	{
+		id: "L08",
+		title: "기업마당 공고 API",
+		url: "https://bizinfo.go.kr/apiList.do",
+		scope: "existence",
+		checkedAt: "2026-11-30",
+		reviewDue: "2026-12-31",
+		limits: "공식 공고 API 제공 확인. 실제 키 · 응답 · 이용조건 · 쪽 나눔 한계는 운영 키로 검증 필요."
+	},
+	{
+		id: "L09",
+		title: "세무사법 제2조의2(소개 · 알선 대가 금지)",
+		url: "https://www.law.go.kr/lsInfoP.do?efYd=20260624&lsiSeq=280355",
+		scope: "partial",
+		checkedAt: "2026-11-30",
+		reviewDue: "2026-12-31",
+		limits: "세무대리 소개 · 알선 대가 금지. 업무 · 수익모델 별도 검토."
+	},
+	{
+		id: "L10",
+		title: "금융소비자보호법 제12조(판매업자 등록)",
+		url: "https://law.go.kr/LSW/lsLinkCommonInfo.do?chrClsCd=010202&lsJoLnkSeq=1025059005",
+		scope: "partial",
+		checkedAt: "2026-11-30",
+		reviewDue: "2026-12-31",
+		limits: "판매 · 대리 · 중개 · 자문업 등록. 정책자금별 적용 · 허용 업무 별도 검토."
+	},
+	{
+		id: "L11",
+		title: "소상공인기본법 제2조",
+		url: "https://law.go.kr/lsInfoP.do?ancYnChk=0&lsId=013671",
+		scope: "partial",
+		checkedAt: "2026-11-30",
+		reviewDue: "2026-12-31",
+		limits: "소기업 및 근로자 요건. 특례와 시행일 별도."
+	},
+	{
+		id: "L12",
+		title: "소상공인기본법 시행령 제3조",
+		url: "https://law.go.kr/LSW/lsLinkCommonInfo.do?chrClsCd=010202&lspttninfSeq=164825",
+		scope: "partial",
+		checkedAt: "2026-11-30",
+		reviewDue: "2026-12-31",
+		limits: "업종별 10/5명 미만 및 상시근로자 산정. 매출액 표 · 예외 전체는 후속 검증."
+	},
+	{
+		id: "L13",
+		title: "중진공 융자제한기업",
+		url: "https://search.kosmes.or.kr/nsh/SH/SBI/SHSBI002M0.do",
+		scope: "existence",
+		checkedAt: "2026-11-30",
+		reviewDue: "2026-12-07",
+		limits: "소상공인 제조업 · 혁신성장 · 초격차 · 신산업 등 예외 및 자금별 조건. 개별 공고별 세부 적용 필요."
+	},
+	{
+		id: "L14",
+		title: "중진공 정책자금 절차",
+		url: "https://hp.kosmes.or.kr/nsh/SH/SBI/SHSBI003M0.do",
+		scope: "existence",
+		checkedAt: "2026-11-30",
+		reviewDue: "2026-12-31",
+		limits: "정책우선도 · 평가 · 융자 결정 · 사후관리. 자기 신고와 기관 결정 구분."
+	},
+	{
+		id: "L15",
+		title: "신보 공식 FAQ(전환보증)",
+		url: "https://www.kodit.or.kr/kodit/na/ntt/selectNttList.do?bbsId=77&mi=2611",
+		scope: "existence",
+		checkedAt: "2026-11-30",
+		reviewDue: "2026-12-31",
+		limits: "기보 보증 해지 후 신보 전환보증 가능 안내. 상품별 제한 · 실제 조건 별도 확인."
+	},
+	{
+		id: "L16",
+		title: "중기부 2026-11-24 중진공 변경공고(제2026-639호)",
+		url: "https://www.mss.go.kr/site/smba/ex/bbs/View.do?bcIdx=1072735&cbIdx=310",
+		scope: "existence",
+		checkedAt: "2026-11-30",
+		reviewDue: "2026-12-07",
+		limits: "변경 공고 존재 확인. 첨부 전체 조건 미검증."
+	},
+	{
+		id: "L17",
+		title: "중기부 공식 공고 목록(소상공인 정책자금 변경 제2026-616호)",
+		url: "https://www.mss.go.kr/site/smba/ex/bbs/List.do?cbIdx=310",
+		scope: "existence",
+		checkedAt: "2026-11-30",
+		reviewDue: "2026-12-07",
+		limits: "변경 공고 확인. 개별 조건 미검증."
+	},
+	{
+		id: "L18",
+		title: "중기부 2026-10-01 중진공 변경공고(혁신성장 공동기준 7차)",
+		url: "https://mss.go.kr/site/smba/ex/bbs/View.do?bcIdx=1071549&cbIdx=310&parentSeq=1071549",
+		scope: "existence",
+		checkedAt: "2026-11-30",
+		reviewDue: "2026-12-07",
+		limits: "혁신성장 공동기준 7차 개편 반영 확인. 분야 코드 · 최신 별표 확인 필요."
+	}
+], Pm = "0.1.0", Fm = "2026-11-30", $ = (e, t, n, r, i, a, o = null) => ({
+	serviceId: e,
+	version: Pm,
+	kinds: t,
+	sourceIds: n,
+	profileFields: r,
+	trigger: i,
+	verifyNeeded: a,
+	effectiveFrom: Fm,
+	effectiveTo: o
+}), Im = [
+	"businessType",
+	"establishedAt",
+	"industry",
+	"revenue",
+	"employeeCount",
+	"liabilities",
+	"guarantees"
+], Lm = [
+	"기관 · 상품별 최신 공고 전문",
+	"중복 · 병행 · 전환 조건",
+	"기존 보증 잔액 기록 방식"
+], Rm = [
+	$("FIN01", ["legal", "practice"], ["L15"], Im, "매출 · 재무 이벤트(전년 동기간 대비 증가 · 흑자전환 · 보증 상환) 뒤 내부 검토 후보", Lm),
+	$("FIN02", ["legal", "practice"], [], Im, "기술 · 사업화 증빙이 있는 초기 기업 내부 검토 후보", ["신보 스타트업 프로그램 공식 조건", ...Lm]),
+	$("FIN03", ["legal", "practice"], [], Im, "기술 · 사업화 증빙(특허 · 실증 · 계약) 확인 뒤 내부 검토 후보", ["기보 상품별 공식 조건", ...Lm]),
+	$("FIN04", ["legal", "practice"], ["L11", "L12"], Im, "지역 · 상품별 자격 확인 대상(인원수만으로 제외 금지)", ["지역재단별 상품", ...Lm]),
+	$("FIN05", ["legal", "practice"], [
+		"L06",
+		"L13",
+		"L14",
+		"L16",
+		"L18"
+	], Im, "자금별 자격 · 소상공인 예외(제조 · 혁신성장 등) 확인 대상", ["자금별 별표 · 분야 코드", ...Lm]),
+	$("FIN06", ["legal", "practice"], [
+		"L07",
+		"L11",
+		"L12",
+		"L17"
+	], Im, "소상공인 자격(업종별 상시근로자) 확인 대상", ["자금별 세부 조건", ...Lm]),
+	$("FIN07", ["practice"], [], Im, "인증 · 담보 · 금리 우대 검토 후보", ["은행 상품별 조건(공식 출처 없음)"]),
+	$("FIN08", ["legal", "fact"], ["L15"], ["liabilities", "guarantees"], "보증 · 대출 만기 90일 전 · 전환 검토 요청 시", ["유형별 병행 제한 공식 확인"]),
+	...[
+		"GOV01",
+		"GOV02",
+		"GOV03",
+		"GOV04",
+		"GOV05",
+		"GOV06"
+	].map((e) => $(e, ["legal", "fact"], ["L08"], [
+		"region",
+		"industry",
+		"establishedAt",
+		"employeeCount",
+		"revenue",
+		"certs"
+	], "기업마당 공고 중 지역 · 업종 · 업력 · 규모 조건이 명시적으로 맞는 공고(모르는 조건은 추가 확인)", ["기업마당 운영 키 응답 · 쪽 나눔 · 이용조건", "공고 글 조건 읽기 정확도"])),
+	$("CERT01", ["legal", "policy"], [], [
+		"establishedAt",
+		"certs",
+		"industry"
+	], "미보유 · 창업 초기부터 안내 · 2년차 강화 · 3년 도달 전 기한 위험", ["벤처기업법 · 확인 유형별 공식 요건", "확인 리드타임(보장 아님)"]),
+	$("CERT02", ["legal"], ["L04"], [
+		"establishedAt",
+		"certs",
+		"industry"
+	], "업력 3년 도달 90일 전 사전 준비", ["업력 산정 예외 · 제외 업종"]),
+	$("CERT03", ["legal"], ["L03"], [
+		"establishedAt",
+		"certs",
+		"industry"
+	], "업력 3년 · 대상 업종 확인 뒤", ["평가 · 제외 세부"]),
+	$("CERT06", ["legal"], [], ["representativeGender", "certs"], "여성 대표 · 미보유", ["여성기업 확인 공식 요건(대표 성별은 대표가 고른 값만)"]),
+	$("RD01", ["legal"], ["L05"], [
+		"employeeCount",
+		"researchers",
+		"certs"
+	], "실제 R&D · 전담요원 · 전용 공간이 확인될 때 검토", ["기업유형별 인원 요건 · 예외"]),
+	$("RD02", ["legal"], ["L05"], [
+		"employeeCount",
+		"researchers",
+		"certs"
+	], "연구소 요건 미달 · 전담부서 1명 요건 검토", ["기업유형별 예외"]),
+	$("RD08", ["legal"], ["L05"], ["certs", "researchers"], "연구조직 보유 · 변경신고 · 사후관리 주기", ["변경신고 기한 · 취소 사유"]),
+	$("IP01", ["policy"], [], ["industry"], "핵심 기술 · 제품과 연결된 아이디어가 있을 때(출원과 등록 구분)", ["IP 관련 지원사업 연결"]),
+	$("IP02", ["policy"], [], ["industry"], "출원 뒤 심사 · 등록 단계", ["등록 유지 일정"]),
+	$("TAX01", ["legal", "fact"], ["L02"], [
+		"taxFilings",
+		"businessType",
+		"fiscalYearEnd"
+	], "실제 신고 이력이 있는 과세연도(신고 여부 모르면 먼저 확인) · 과세연도별 한 번", ["세목별 기한 · 후발적 사유"]),
+	$("TAX02", ["legal", "fact"], ["L01"], [
+		"establishedAt",
+		"industry",
+		"region",
+		"businessType"
+	], "창업 후 5개 과세연도 안 · 업종 · 지역 확인", ["시행령 업종 · 지역 판정 전문"]),
+	$("TAX03", ["legal", "fact"], ["L01"], [
+		"establishedAt",
+		"certs",
+		"industry"
+	], "창업 후 3년 안 벤처확인 · 2027-12-31 까지 확인(법정 일몰 별도 계산)", ["기산 · 제1항 제외 · 취소/만료 · 법인전환"], "2027-12-31"),
+	$("TAX04", ["legal"], [], [
+		"industry",
+		"region",
+		"revenue"
+	], "중소기업 특별세액감면 업종 · 지역 확인 대상", ["조특법 제7조 전문"]),
+	$("TAX05", ["legal"], [], ["certs", "researchers"], "연구조직 · 연구개발비 증빙이 있을 때", ["공제율 · 대상 비용 전문"]),
+	$("TAX06", ["legal", "fact"], [], ["employeeCount", "hires"], "상시근로자 증가 · 청년 등 채용이 확인될 때", ["과세연도별 제도 전문"]),
+	$("TAX07", ["legal"], [], ["investments"], "사업용 자산 투자가 확인될 때", ["투자 세액공제 전문"]),
+	$("TAX08", ["legal", "fact"], [], ["taxFilings", "losses"], "결손 · 이월공제 기록이 있을 때", ["이월 기간 · 한도 전문"]),
+	$("FIS01", ["policy"], [], ["fiscalYearEnd"], "결산월 기준 9월 중순 사전 안내 · 10월 집중 · 미완료 시 12월 중순까지(기본 14일 간격 · 조정 가능)", ["결산월이 12월이 아닌 기업의 상대 날짜"]),
+	$("FIS02", ["policy"], [], ["fiscalYearEnd"], "결산월 뒤 확정 결산 · 신고 일정(법정 일정은 공식 자료로)", ["국세청 최신 신고 일정 · 공휴일"]),
+	$("FIS05", ["practice"], [], ["taxProfile"], "가지급금 기록이 있을 때 내부 후보만(잔액 자체를 문제로 단정 금지)", ["내부 검토 기준 문서화"]),
+	$("FIS06", ["practice"], [], ["taxProfile"], "가수금 기록이 있을 때 내부 후보만", ["내부 검토 기준 문서화"]),
+	$("FIS07", ["practice"], [], ["taxProfile"], "이익잉여금 · 배당 가능 이익 기록이 있을 때 내부 후보만", ["적법 절차 · 세금 검토 체크리스트"]),
+	$("CORP03", ["legal", "fact"], [], ["officerTermEnd"], "등기 임원 임기 만료 90일 전", ["상법 임기 · 변경등기 기한 전문"]),
+	$("CORP04", ["legal", "fact"], [], ["fiscalYearEnd", "businessType"], "법인 · 결산월 뒤 정기주주총회 시기", ["상법 · 정관 기준 전문"]),
+	$("LAB03", ["legal"], [], ["employeeCount"], "직원이 있을 때 월별 신고 · 정산 일정", ["4대보험 신고 일정 공식 자료"]),
+	$("LAB04", ["legal"], [], ["employeeCount"], "원천세 신고 주기(월 · 반기) 확인", ["반기 납부 특례 요건"])
+], zm = new Map(Rm.map((e) => [e.serviceId, e]));
+function Bm(e) {
+	return zm.get(e);
+}
+Nm.map((e) => ({
+	id: e.id,
+	scope: e.scope,
+	reviewDue: e.reviewDue,
+	verifiedAt: e.scope === "full" ? e.checkedAt : null,
+	verifiedBy: e.scope === "full" ? "code" : null
+}));
+//#endregion
+//#region src/services/growth/serverEngine.ts
+var Vm = "3.0.0", Hm = 60;
+function Um(e) {
+	return He({
+		...e.payload && typeof e.payload == "object" ? e.payload : {},
+		id: String(e.id),
+		workspaceId: e.workspace_id ? String(e.workspace_id) : null,
+		companyName: String(e.company_name ?? ""),
+		status: e.status ?? "active",
+		nextAction: String(e.next_action ?? ""),
+		nextActionDueDate: e.next_action_due_date ? String(e.next_action_due_date) : "",
+		createdAt: String(e.created_at ?? ""),
+		updatedAt: String(e.updated_at ?? "")
+	});
+}
+function Wm(e) {
+	let t = 2166136261, n = 16777619;
+	for (let r = 0; r < e.length; r += 1) {
+		let i = e.charCodeAt(r);
+		t = Math.imul(t ^ i, 16777619) >>> 0, n = Math.imul(n ^ i ^ r & 255, 1540483477) >>> 0;
+	}
+	return `${t.toString(16).padStart(8, "0")}${n.toString(16).padStart(8, "0")}${((t ^ n) >>> 0).toString(16).padStart(8, "0")}${(t + n >>> 0).toString(16).padStart(8, "0")}`;
+}
+var Gm = (e) => {
+	if (typeof e != "object" || !e) return JSON.stringify(e ?? null);
+	if (Array.isArray(e)) return `[${e.map(Gm).join(",")}]`;
+	let t = e;
+	return `{${Object.keys(t).sort().map((e) => `${JSON.stringify(e)}:${Gm(t[e])}`).join(",")}}`;
+};
+function Km(e, t) {
+	let n = Ct(e, /* @__PURE__ */ new Date(`${t}T00:00:00`)), r = {
+		businessType: n.businessType,
+		establishedAt: n.establishedAt,
+		industry: n.industry,
+		industryText: n.industryText,
+		employeeCount: n.employeeCount,
+		address: n.address,
+		revenue: n.revenue,
+		operatingProfit: n.operatingProfit,
+		netIncome: n.netIncome,
+		totalAssets: n.totalAssets,
+		totalLiabilities: n.totalLiabilities,
+		ventureConfirmedAt: n.ventureConfirmedAt ?? ""
+	}, i = ko(e).map((e) => `${e.key}:${e.validUntil ?? ""}`).sort(), a = F(e).sort((e, t) => e[0].localeCompare(t[0]));
+	return Wm(Gm({
+		facts: r,
+		certs: i,
+		settle: ym(e),
+		custom: a
+	}));
+}
+var qm = 60;
+function Jm(e, t) {
+	let n = im(t, 60);
+	return e.deadline && e.deadline >= t && e.deadline < n ? e.deadline : n;
+}
+function Ym(e, t, n) {
+	let r = Um(e), i = Km(r, n), a = (r.updatedAt || "").slice(0, 10) || n;
+	if (r.archivedAt) return {
+		clientId: r.id,
+		rows: [],
+		asks: [],
+		profileHash: i,
+		basisDate: a
+	};
+	let { notices: o, centralIdOf: s } = Tm(t, `${n}T00:00:00.000Z`), c = [];
+	try {
+		c = $p(r, n, o);
+	} catch {
+		c = [];
+	}
+	let { candidates: l, asks: u } = Sm(r, {
+		today: n,
+		notices: o,
+		centralIdOf: s,
+		insights: c
+	}), d = l.slice(0, qm).map((t) => {
+		let o = Bm(t.serviceId)?.version ?? "0.1.0";
+		return {
+			...Cm(t, r.workspaceId ?? e.workspace_id, r.id, o),
+			eligibility_rule_version: o,
+			eligibility_basis_date: a > n ? n : a,
+			eligibility_valid_until: Jm(t, n),
+			eligibility_evidence: {
+				kind: t.kind,
+				needs: t.needs.slice(0, 5).map((e) => e.slice(0, 80)),
+				hard: t.hard
+			},
+			profile_hash: i
+		};
+	});
+	return {
+		clientId: r.id,
+		rows: d,
+		asks: u.slice(0, 20).map((e) => ({
+			serviceId: e.serviceId,
+			ask: e.ask.slice(0, 120)
+		})),
+		profileHash: i,
+		basisDate: a
+	};
+}
+//#endregion
+export { Hm as ELIGIBILITY_TTL_DAYS, Vm as ENGINE_VERSION, Ym as evaluateClient, Km as profileHash, Um as recordFromRow, Wm as shortHash };

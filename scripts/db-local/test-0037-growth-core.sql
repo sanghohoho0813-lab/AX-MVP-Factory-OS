@@ -22,6 +22,9 @@ insert into public.operations_clients (id, workspace_id, company_name, payload) 
 insert into public.operations_clients (id, workspace_id, company_name, payload) select 'g37-b', v, '비성장(주)', '{}' from qa.ids where k = 'O' on conflict (id) do nothing;
 insert into public.operations_clients (id, workspace_id, company_name, payload) select 'g37-p', v, '팀장 고객사', '{}' from qa.ids where k = 'P' on conflict (id) do nothing;
 insert into public.user_capabilities (user_id, capability, note) values ('19000000-0000-0000-0000-0000000000a1', 'can_manage_growth_network', 'qa') on conflict do nothing;
+-- 0039 를 넣은 DB 에서 돈다 — 이 파일 · 0038 시험은 자동 공개 관문 자체를 재므로 '대표가 승인 뒤 SQL 로 자동 공개를 켠' 상태로 시작한다.
+-- (기본 꺼짐 = 안전 모드 · 꺼져 있으면 자동 항목이 하나도 안 보이는 것은 test-0039 가 잰다)
+update public.growth_engine_config set auto_publish = true, paused = false where id = 1;
 
 -- ---------- A. 구조 · 권한 ----------
 select qa.eq('A1 표 13개 RLS 켜짐 · anon 읽기 0 · 앱 계정 쓰기 0',
@@ -39,10 +42,10 @@ select qa.eq('A2 비밀값 · 키 해시 표는 앱 계정도 못 읽음 · 감�
   has_table_privilege('authenticated', 'public.growth_install_secrets', 'select')::text || has_table_privilege('authenticated', 'public.growth_collect_config', 'select')::text
   || (select count(*)::text from pg_policies where tablename = 'growth_audit'),
   'falsefalse2');
--- 0038 을 넣은 DB 에서 돈다 — 0037 의 연결 6 + 수집 3 에 0038 의 사용자 길(연결 10) + 수집 정리 1 이 더해진 목록과 정확히 같아야 한다(내부 함수 0)
-select qa.eq('A3 anon 이 부를 수 있는 함수 = 연결 · 수집 함수뿐(0037 아홉 + 0038 열하나 · 내부 함수 0)',
+-- 0039 까지 넣은 DB 에서 돈다 — 0037 의 연결 6 + 수집 3 에 0038 의 사용자 길(연결 10) + 수집 정리 1, 0039 의 엔진 7(비밀값 · 로그인 둘 다 함수가 확인)이 더해진 목록과 정확히 같아야 한다(내부 함수 0)
+select qa.eq('A3 anon 이 부를 수 있는 함수 = 연결 · 수집 · 엔진 함수뿐(0037 아홉 + 0038 열하나 + 0039 일곱 · 내부 함수 0)',
   (select string_agg(p.proname, ',' order by p.proname) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname like 'grow%' and has_function_privilege('anon', p.oid, 'execute')),
-  'growth_collect_begin,growth_collect_finish,growth_collect_ingest,growth_collect_sweep,growth_connect_consult,growth_connect_consult_v2,growth_connect_consults,growth_connect_consults_v2,growth_connect_exchange,growth_connect_exchange_v2,growth_connect_hello,growth_connect_hello_v2,growth_connect_items,growth_connect_items_v2,growth_connect_rotate_key,growth_connect_seen,growth_connect_service_pref,growth_connect_set_state,growth_connect_set_state_v2,growth_connect_users');
+  'growth_collect_begin,growth_collect_finish,growth_collect_ingest,growth_collect_sweep,growth_connect_consult,growth_connect_consult_v2,growth_connect_consults,growth_connect_consults_v2,growth_connect_exchange,growth_connect_exchange_v2,growth_connect_hello,growth_connect_hello_v2,growth_connect_items,growth_connect_items_v2,growth_connect_rotate_key,growth_connect_seen,growth_connect_service_pref,growth_connect_set_state,growth_connect_set_state_v2,growth_connect_users,growth_engine_begin,growth_engine_client_error,growth_engine_clients,growth_engine_finish,growth_engine_notices,growth_engine_put_client,growth_engine_targets');
 select qa.eq('A4 대표 AI 작업실 권한자는 성장관리 권한도(마이그레이션이 준 줄 — 시험 DB 는 시험이 넣음)',
   (select count(*)::text from public.user_capabilities where user_id = '19000000-0000-0000-0000-0000000000a1' and capability = 'can_manage_growth_network'), '1');
 
@@ -206,6 +209,13 @@ select qa.eq('E17 같은 공고를 다시 넣어도 새 줄 0 · 숨김 그대�
 select qa.ok('E18a (0038 준비) 새 판 0.2.0 전문가 검증', $q$select public.growth_rule_verify('GOV01', '0.2.0', '{L08}', current_date - 30, null, current_date + 30, false, '판 올림')$q$);
 select qa.ok('E18 규칙 판이 바뀌어도(0.2.0) 숨김 그대로 — 열쇠에 판 없음', $q$select public.growth_rule_set_status('GOV01', 'ACTIVE', 'PUBLIC_AUTO', '0.2.0', current_date + 30, '{L08}', '판 올림')$q$);
 select qa.eq('E19 판 올린 뒤에도 상태 hidden', (select state from public.growth_items where id = (select v from qa.g37 where k = 'itemGov')::uuid), 'hidden');
+-- 0039: 예전 판(0.1.0) 판정은 새 판(0.2.0) 의 자동 공개 관문을 지나지 못한다 — 엔진이 새 판으로 다시 평가한 뒤에야 다시 보인다(숨김은 그대로)
+select qa.eq('E19b (0039) 새 판으로 다시 평가 → 같은 줄 · 숨김 그대로',
+  (select (r->>'created') || ' ' || (r->>'state')
+     from (select public.growth_item_upsert(p_workspace_id => v::uuid, p_client_id => 'g37-a', p_service_id => 'GOV01', p_scope_key => 'notice:PBLN_A', p_origin => 'auto',
+                                            p_publication => 'PUBLIC_AUTO', p_title => '2027 사업화 지원', p_reason => '지역 · 업종이 맞아요', p_rule_version => '0.2.0') r
+             from qa.ids where k = 'O') s), 'false hidden');
+select qa.eq('E19c (0039) 판정 판 0.2.0 으로 고쳐 씀', (select eligibility_rule_version from public.growth_items where id = (select v from qa.g37 where k = 'itemGov')::uuid), '0.2.0');
 reset role;
 set role anon;
 select qa.eq('E20 A 키 [복원] → 확인함', (select (public.growth_connect_set_state((select v from qa.g37 where k = 'keyA'), (select v from qa.g37 where k = 'itemGov')::uuid, 'restore'))->>'state'), 'acknowledged');

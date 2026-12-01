@@ -6,7 +6,8 @@
 //   node scripts/make-ops-bundle.mjs          → supabase/manual/apply_0026_0031_all.sql · check_applied_0026_0031.sql ·
 //                                               apply_0033_0035_all.sql · check_applied_0033_0035.sql ·
 //                                               apply_0033_0036_all.sql · check_applied_0033_0036.sql ·
-//                                               apply_0037_0038_all.sql · check_applied_0037_0038.sql 을 새로 쓴다
+//                                               apply_0037_0038_all.sql · check_applied_0037_0038.sql ·
+//                                               apply_0037_0039_all.sql · check_applied_0037_0039.sql 을 새로 쓴다
 //   node scripts/make-ops-bundle.mjs --check  → 지금 있는 여섯 파일이 마이그레이션 원문과 같은지(다르면 끝 코드 1 — qa:db 가 돌린다)
 //
 // 왜: 대표가 SQL Editor 에 여섯 파일 + 확인 파일을 번갈아 열두 번쯤 붙여 넣어야 했다(안내서 §13 ~ §16) — 그래서 하나도 못 넣었다.
@@ -46,6 +47,11 @@ const GROWTH_LIST_36 = [
 const CENTRAL_LIST = [
   { no: '0037', file: '20261130000037_growth_core.sql', what: '중앙 성장관리 바탕(공고 저장 · 성장 항목 · AX 연결 · 통합 상담 — D-704)', effect: "설정 › 시스템에 '기업성장관리' 줄이 생긴다(대표만). 공고 수집은 꺼진 채 · 연결된 AX 0 · 규칙 켜짐 0 — 고객 화면은 그대로." },
   { no: '0038', file: '20261130000038_growth_phase2.sql', what: '중앙 성장관리 2단계(규칙 관문 · AX 사용자 인증 · 서비스 숨김 · 금액 · 일괄 발행 — D-704)', effect: "센터에 '공고로 추천 보내기 · 다시 볼 항목 · 업체별 진행' 줄이 생긴다. 0037 때 켜 둔 규칙이 있어도 전문가 검증 전이면 멈춤으로 내려간다(운영은 0개)." },
+]
+/** D-706 중앙 성장관리 3단계 — 0037 + 0038 + 0039(넣어도 엔진 예약 · 자동 공개는 꺼진 채 · 안전 모드) */
+const CENTRAL3_LIST = [
+  ...CENTRAL_LIST,
+  { no: '0039', file: '20261201000039_growth_phase3.sql', what: '중앙 성장관리 3단계(예전 키 쓰기 막기 · 금액 판 · 자동 판정 판 · 엔진 실행 — D-706)', effect: "센터에 '엔진' 줄이 생긴다(대표 수동 실행 · 멈춤). 자동 공개 · 예약 실행은 꺼진 채 — 자동 후보는 승인 대기열에만(안전 모드)." },
 ]
 
 /** 묶음마다 머리 글이 조금씩 다르다(예전 묶음은 한 글자도 바꾸지 않게 그대로) */
@@ -97,6 +103,18 @@ const BUNDLES = [
     verify: 'verify_after_0037 · 0038.sql · 안내서 docs/GROWTH_MASTER_PLAN.md §0',
     rollback: 'rollback_0038 → 0037.sql 차례로',
     checkMore: 'verify_after_0037 · 0038.sql',
+  },
+  {
+    list: CENTRAL3_LIST,
+    apply: 'supabase/manual/apply_0037_0039_all.sql',
+    check: 'supabase/manual/check_applied_0037_0039.sql',
+    range: '0037 ~ 0039',
+    n: '세',
+    d: 'D-704 · D-706 · 대표 승인 뒤에만',
+    prereq: '0021 · 0023 · 0026 · 0033 ~ 0036(운영에는 2026-11-30 0036 까지 들어가 있음 — P1)',
+    verify: 'verify_after_0037 · 0038 · 0039.sql · 안내서 docs/GROWTH_OPS_RUNBOOK.md',
+    rollback: 'rollback_0039 → 0038 → 0037.sql 차례로',
+    checkMore: 'verify_after_0037 · 0038 · 0039.sql',
   },
 ]
 

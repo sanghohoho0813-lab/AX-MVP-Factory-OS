@@ -110,6 +110,7 @@ r=$(psqlq < supabase/manual/rollback_0037.sql 2>&1 | grep -cE '^ *f *\| *f *\| *
 rb=$(su postgres -c "psql -At -d $DB -c \"select has_function_privilege('anon', 'public.growth_connect_items(text,boolean)', 'execute')::text || has_function_privilege('anon', 'public.growth_collect_begin(text,text,text)', 'execute')::text || has_table_privilege('authenticated', 'public.growth_items', 'select')::text\"" 2>&1)
 psqlq < supabase/migrations/20261130000037_growth_core.sql > /dev/null 2>&1
 psqlq < supabase/migrations/20261130000038_growth_phase2.sql > /dev/null 2>&1   # 0038 을 넣었던 DB 는 0037 다음에 0038 도 다시(rollback_0037.sql 안내)
+psqlq < supabase/migrations/20261201000039_growth_phase3.sql > /dev/null 2>&1   # 0039 도 다시(0038 을 다시 넣으면 0038 판 함수로 돌아가므로 — rollback_0039.sql 안내)
 b=$(v37 | grep -cE '^[1-5]\|.*\|좋음$'); n2=$(cnt37)
 if [ "$a $w $r $rb $b" = "5 0 1 falsefalsefalse 5" ] && [ "$n1" = "$n2" ]; then out="$out
 PASS  확인 SQL(0037): 1~5 '좋음' · 읽기 전용 · 되돌리기 → AX 연결 · 수집기 · 직원 읽기 권한 거둠 → 0037 다시 → 다시 '좋음' · 항목 · 설치 · 공고 기록 그대로($n2)"; else out="$out
@@ -122,10 +123,34 @@ a=$(v38 | grep -cE '^[1-6]\|.*\|좋음$'); w=$(v38 | grep -c ERROR); n1=$(cnt38)
 r=$(psqlq < supabase/manual/rollback_0038.sql 2>&1 | grep -cE '^ *f *\| *f *\| *f *\| *f *$')
 rb=$(su postgres -c "psql -At -d $DB -c \"select has_function_privilege('anon', 'public.growth_connect_items_v2(text,text,boolean)', 'execute')::text || has_function_privilege('authenticated', 'public.portal_growth_items(uuid,boolean)', 'execute')::text || has_table_privilege('authenticated', 'public.growth_install_users', 'select')::text\"" 2>&1)
 psqlq < supabase/migrations/20261130000038_growth_phase2.sql > /dev/null 2>&1
+psqlq < supabase/migrations/20261201000039_growth_phase3.sql > /dev/null 2>&1
 b=$(v38 | grep -cE '^[1-6]\|.*\|좋음$'); n2=$(cnt38)
 if [ "$a $w $r $rb $b" = "6 0 1 falsefalsefalse 6" ] && [ "$n1" = "$n2" ]; then out="$out
 PASS  확인 SQL(0038): 1~6 '좋음' · 읽기 전용 · 되돌리기 → AX 사용자 길 · 홈페이지 · 센터 새 기능 · 직원 읽기 권한 거둠 → 0038 다시 → 다시 '좋음' · 사용자 · 열람 · 서비스 숨김 기록 그대로($n2)"; else out="$out
 FAIL  확인 SQL(0038): 좋음 $a/6 · 오류 $w · 되돌리기 줄 $r · 되돌린 뒤 [$rb] · 다시 넣은 뒤 좋음 $b/6 · 기록 $n1 → $n2"; fi
+# 중앙 성장관리 3단계 0039 확인(verify_after_0039.sql) — 전부 넣은 DB: 1~6 '좋음' · 오류 0 → 되돌리기 → 엔진 실행 · 상태 · 표 읽기 권한 0 · 자동 공개 꺼짐
+#   → 0039 다시 → 다시 '좋음' · 엔진 실행 · 업체 결과 기록 그대로 · 엔진 설정은 되돌린 그대로(멈춤 — 다시 켜는 것은 센터 [다시 켜기])
+v39() { su postgres -c "psql -At -F '|' -d $DB -c \"\$(cat supabase/manual/verify_after_0039.sql)\"" 2>&1; }
+cnt39() { su postgres -c "psql -At -d $DB -c \"select (select count(*) from public.growth_engine_runs)::text || ':' || (select count(*) from public.growth_engine_client_state)::text\"" 2>&1; }
+a=$(v39 | grep -cE '^[1-6]\|.*\|좋음$'); w=$(v39 | grep -c ERROR); n1=$(cnt39)
+r=$(psqlq < supabase/manual/rollback_0039.sql 2>&1 | grep -cE '^ *f *\| *f *\| *f *\| *t *$')
+rb=$(su postgres -c "psql -At -d $DB -c \"select has_function_privilege('anon', 'public.growth_engine_begin(uuid,text,text,text,text)', 'execute')::text || has_function_privilege('authenticated', 'public.growth_engine_status(uuid)', 'execute')::text || has_table_privilege('authenticated', 'public.growth_engine_runs', 'select')::text\"" 2>&1)
+psqlq < supabase/migrations/20261201000039_growth_phase3.sql > /dev/null 2>&1
+b=$(v39 | grep -cE '^[1-6]\|.*\|좋음$'); n2=$(cnt39)
+su postgres -c "psql -q -d $DB -c \"update public.growth_engine_config set paused = false where id = 1\"" > /dev/null 2>&1
+if [ "$a $w $r $rb $b" = "6 0 1 falsefalsefalse 6" ] && [ "$n1" = "$n2" ]; then out="$out
+PASS  확인 SQL(0039): 1~6 '좋음' · 읽기 전용 · 되돌리기 → 엔진 실행 · 상태 · 표 읽기 권한 거둠 · 자동 공개 꺼짐 → 0039 다시 → 다시 '좋음' · 엔진 기록 그대로($n2)"; else out="$out
+FAIL  확인 SQL(0039): 좋음 $a/6 · 오류 $w · 되돌리기 줄 $r · 되돌린 뒤 [$rb] · 다시 넣은 뒤 좋음 $b/6 · 기록 $n1 → $n2"; fi
+# 엔진 예약 켜기 준비 SQL(growth_engine_enable.sql) — 값 자리 그대로면 아무것도 안 바뀜 · 바꾸면 해시만 · 꺼진 채 · 평문 0
+su postgres -c "psql -q -d $DB" < supabase/manual/growth_engine_enable.sql > /dev/null 2>&1
+e0=$(su postgres -c "psql -At -d $DB -c \"select (secret_hash is null)::text from public.growth_engine_config where id = 1\"" 2>&1)
+eg_sec='qa-local-engine-secret-0123456789'
+sed "s/여기에_서버_비밀값/$eg_sec/g" supabase/manual/growth_engine_enable.sql | psqlq > /dev/null 2>&1
+eg=$(su postgres -c "psql -At -d $DB -c \"select cron_enabled::text || '|' || (secret_hash = sha256(convert_to('$eg_sec', 'UTF8')))::text || '|' || (c::text like '%$eg_sec%')::text || '|' || auto_publish::text from public.growth_engine_config c where id = 1\"" 2>&1)
+su postgres -c "psql -q -d $DB -c \"update public.growth_engine_config set secret_hash = null where id = 1\"" > /dev/null 2>&1
+if [ "$e0 $eg" = "true false|true|false|false" ]; then out="$out
+PASS  엔진 예약 켜기 준비 SQL: 값 자리 그대로면 바뀜 0 · 바꾸면 해시만 · 예약 꺼진 채 · 평문 0 · 자동 공개 그대로 꺼짐"; else out="$out
+FAIL  엔진 예약 켜기 준비 SQL: $e0 $eg"; fi
 # 수집 켜기 준비 SQL(growth_collect_enable.sql) — 값 자리만 바꿔 실행 → 해시만 · 꺼진 채 · 두 번 실행해도 꺼진 채 · 평문 0
 en_sec='qa-local-collect-secret-0123456789'
 sed "s/여기에_서버_비밀값/$en_sec/" supabase/manual/growth_collect_enable.sql | psqlq > /dev/null 2>&1

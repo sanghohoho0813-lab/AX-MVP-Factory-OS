@@ -5,6 +5,8 @@
 \set QUIET 1
 \set ON_ERROR_STOP 1
 reset role;
+-- 0039 를 넣은 DB — 자동 공개 관문을 재려고 '대표가 승인 뒤 SQL 로 자동 공개를 켠' 상태(기본 꺼짐은 test-0039 가 잰다)
+update public.growth_engine_config set auto_publish = true, paused = false where id = 1;
 select set_config('request.jwt.claim.sub', '', false);
 
 create table if not exists qa.g38 (k text primary key, v text);
@@ -153,7 +155,7 @@ select qa.no('C6 범위 최소 > 최대 막힘', $q$select public.growth_notice_
 select qa.no('C7 자부담 + 지원 비율 > 100 막힘', $q$select public.growth_notice_set_amount((select v from qa.g38 where k = 'nOPEN')::uuid, '{"self_pay_ratio": 40, "support_ratio": 80}')$q$);
 select qa.err('C8 금액에 글자 막힘', $q$select public.growth_notice_set_amount((select v from qa.g38 where k = 'nOPEN')::uuid, '{"per_company_max": "오천만원"}')$q$, '숫자');
 select qa.ok('C9 금액 구조 적기(회사당 최대 5천만 · 범위 2~5천만 · 전체 예산 30억 · 자부담 30 · 지원 70 · 보조금 · 출처 · 검증)',
-  $q$select public.growth_notice_set_amount((select v from qa.g38 where k = 'nOPEN')::uuid, '{"per_company_max": 50000000, "range_min": 20000000, "range_max": 50000000, "program_budget_total": 3000000000, "self_pay_ratio": 30, "support_ratio": 70, "support_method": "grant", "source": "공고문 2쪽 지원 내용", "verified": true}')$q$);
+  $q$select public.growth_notice_set_amount((select v from qa.g38 where k = 'nOPEN')::uuid, '{"per_company_max": 50000000, "range_min": 20000000, "range_max": 50000000, "program_budget_total": 3000000000, "self_pay_ratio": 30, "support_ratio": 70, "support_method": "grant", "source": "공고문 2쪽 지원 내용", "source_url": "https://www.bizinfo.go.kr/o", "verified": true}')$q$);
 select qa.ok('C10 다른 공고 금액은 검증 없이(전체 예산만)', $q$select public.growth_notice_set_amount((select v from qa.g38 where k = 'nTWO')::uuid, '{"program_budget_total": 2000000000}')$q$);
 reset role;
 select qa.eq('C11 고객 금액 — 검증된 공고: 회사당 최대 · 범위 · 비율 · 방식 · 전체 예산 없음',
@@ -183,11 +185,11 @@ select qa.err('D2 서비스 전체 숨김 줄(별표)을 담당자가 만들기 
 insert into qa.g38 select 'itFin', (public.growth_item_upsert(v, 'g38-a', 'FIN01', 'event:x', 'auto', 'PUBLIC_AUTO', '보증 재검토', '매출이 늘었어요'))->>'id' from qa.ids where k = 'O';
 select qa.eq('D3 예전 함수로 PUBLIC_AUTO 를 보내도 등록부 정책(REVIEW_REQUIRED) · 고객에게 0', (select publication from public.growth_items where id = (select v from qa.g38 where k = 'itFin')::uuid) || ' ' ||
   (select count(*)::text from jsonb_array_elements(public.growth_preview_items((select v from qa.ids where k = 'O'), 'g38-a')) x where x->>'id' = (select v from qa.g38 where k = 'itFin')), 'REVIEW_REQUIRED 0');
--- 자동 공개(CERT02 켜짐) — 공식 자격이 확인된 항목만 고객에게
-insert into qa.g38 select 'itCertPre', (public.growth_item_put(jsonb_build_object('workspace_id', v, 'client_id', 'g38-a', 'service_id', 'CERT02', 'scope_key', 'cert_validity:2027', 'title', '메인비즈 준비',
+-- 자동 공개(CERT02 켜짐) — 공식 자격이 확인된 항목만 고객에게(0039: 판정한 규칙 판 = DB 에서 검증한 판 1.1.0 이어야 자동 공개)
+insert into qa.g38 select 'itCertPre', (public.growth_item_put(jsonb_build_object('workspace_id', v, 'client_id', 'g38-a', 'service_id', 'CERT02', 'scope_key', 'cert_validity:2027', 'title', '메인비즈 준비', 'rule_version', '1.1.0',
   'reason', '업력 3년이 다가와요', 'eligibility', 'precheck', 'customer_fit', 'HIGH', 'fit', 'HIGH', 'internal_note', '내부: 매출 근거')))->>'id' from qa.ids where k = 'O';
-insert into qa.g38 select 'itCertNo', (public.growth_item_put(jsonb_build_object('workspace_id', v, 'client_id', 'g38-b', 'service_id', 'CERT02', 'scope_key', 'cert_validity:2027', 'title', '메인비즈 준비', 'eligibility', 'not_eligible')))->>'id' from qa.ids where k = 'O';
-insert into qa.g38 select 'itCertOk', (public.growth_item_put(jsonb_build_object('workspace_id', v, 'client_id', 'g38-c', 'service_id', 'CERT02', 'scope_key', 'cert_validity:2027', 'title', '메인비즈 준비', 'eligibility', 'confirmed', 'customer_fit', 'HIGH')))->>'id' from qa.ids where k = 'O';
+insert into qa.g38 select 'itCertNo', (public.growth_item_put(jsonb_build_object('workspace_id', v, 'client_id', 'g38-b', 'service_id', 'CERT02', 'scope_key', 'cert_validity:2027', 'title', '메인비즈 준비', 'rule_version', '1.1.0', 'eligibility', 'not_eligible')))->>'id' from qa.ids where k = 'O';
+insert into qa.g38 select 'itCertOk', (public.growth_item_put(jsonb_build_object('workspace_id', v, 'client_id', 'g38-c', 'service_id', 'CERT02', 'scope_key', 'cert_validity:2027', 'title', '메인비즈 준비', 'rule_version', '1.1.0', 'eligibility', 'confirmed', 'customer_fit', 'HIGH')))->>'id' from qa.ids where k = 'O';
 select qa.eq('D4 자동 공개 — 자격 추정(precheck) 0 · 자격 없음 0 · 자격 확인 1',
   (select count(*)::text from jsonb_array_elements(public.growth_preview_items((select v from qa.ids where k = 'O'), 'g38-a')) x where x->>'service_id' = 'CERT02') || ' ' ||
   (select count(*)::text from jsonb_array_elements(public.growth_preview_items((select v from qa.ids where k = 'O'), 'g38-b')) x where x->>'service_id' = 'CERT02') || ' ' ||
@@ -209,7 +211,7 @@ select qa.eq('D10 접수 끝난 공고 → 안 만듦(notice_closed) · 취소 �
   ((public.growth_item_put(jsonb_build_object('workspace_id', (select v from qa.ids where k = 'O'), 'client_id', 'g38-a', 'service_id', 'GOV07', 'scope_key', 'notice:PBLN_38_END', 'title', 't', 'notice_id', (select v from qa.g38 where k = 'nEND'))))->>'suppressed') || ' ' ||
   ((public.growth_item_put(jsonb_build_object('workspace_id', (select v from qa.ids where k = 'O'), 'client_id', 'g38-a', 'service_id', 'GOV04', 'scope_key', 'notice:PBLN_38_CXL', 'title', 't', 'notice_id', (select v from qa.g38 where k = 'nCXL'))))->>'suppressed'),
   'notice_closed notice_closed');
-insert into qa.g38 select 'itOpen', (public.growth_item_put(jsonb_build_object('workspace_id', v, 'client_id', 'g38-a', 'service_id', 'GOV02', 'scope_key', 'notice:PBLN_38_OPEN', 'title', 'AX 전환 지원',
+insert into qa.g38 select 'itOpen', (public.growth_item_put(jsonb_build_object('workspace_id', v, 'client_id', 'g38-a', 'service_id', 'GOV02', 'scope_key', 'notice:PBLN_38_OPEN', 'title', 'AX 전환 지원', 'rule_version', '1.0.0',
   'reason', '지역 · 업종이 맞아요', 'notice_id', (select v from qa.g38 where k = 'nOPEN'), 'eligibility', 'confirmed', 'customer_fit', 'HIGH')))->>'id' from qa.ids where k = 'O';
 insert into qa.g38 select 'itTwo', (public.growth_item_put(jsonb_build_object('workspace_id', v, 'client_id', 'g38-a', 'service_id', 'GOV06', 'scope_key', 'notice:PBLN_38_TWO', 'title', '시설 · 장비 지원',
   'notice_id', (select v from qa.g38 where k = 'nTWO'), 'eligibility', 'precheck', 'customer_fit', 'MEDIUM')))->>'id' from qa.ids where k = 'O';
