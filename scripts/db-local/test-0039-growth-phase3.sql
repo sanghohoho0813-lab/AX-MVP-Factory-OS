@@ -196,6 +196,18 @@ select qa.ok('D9 엔진이 다시 평가(유효기간 새로)', $q$select public
      'title', '디지털 바우처', 'notice_id', (select v from qa.g39 where k = 'nB'), 'origin', 'auto', 'eligibility', 'confirmed', 'customer_fit', 'HIGH', 'rule_version', '1.1.0', 'profile_hash', 'hash-b-1'))$q$);
 reset role;
 select qa.eq('D10 다시 보임', (select public.growth_item_visible(i)::text from public.growth_items i where id = (select v from qa.g39 where k = 'itAuto')::uuid), 'true');
+-- 담당자가 확인한 자격은 엔진이 다시 계산해도 덮지 않는다(독립 확인 — 전체 흐름 시험에서 찾음)
+select set_config('request.jwt.claim.sub', '19000000-0000-0000-0000-0000000000a1', false);
+set role authenticated;
+insert into qa.g39 select 'itStaff', (public.growth_item_put(jsonb_build_object('workspace_id', v, 'client_id', 'g39-a', 'service_id', 'CERT02', 'scope_key', 'cert:mainbiz:qa', 'title', '메인비즈 준비',
+  'origin', 'auto', 'eligibility', 'precheck', 'rule_version', '0.1.0')))->>'id' from qa.ids where k = 'O';
+select qa.ok('D10a 담당자 자격 확인', $q$select public.growth_item_set_eligibility((select v from qa.g39 where k = 'itStaff')::uuid, 'confirmed', '확인서 봄')$q$);
+select qa.ok('D10b 엔진이 다시 평가(precheck · 새 지문)', $q$select public.growth_item_put(jsonb_build_object('workspace_id', (select v from qa.ids where k = 'O'), 'client_id', 'g39-a', 'service_id', 'CERT02',
+  'scope_key', 'cert:mainbiz:qa', 'title', '메인비즈 준비(새 글)', 'origin', 'auto', 'eligibility', 'precheck', 'rule_version', '0.1.0', 'profile_hash', 'hash-a-x'))$q$);
+reset role;
+select qa.eq('D10c 담당자 확인 그대로(confirmed · 확인한 사람 · 근거 staff) · 글은 새로',
+  (select eligibility || ' ' || (eligibility_by is not null)::text || ' ' || (eligibility_evidence ->> 'by') || ' ' || title from public.growth_items where id = (select v from qa.g39 where k = 'itStaff')::uuid),
+  'confirmed true staff 메인비즈 준비(새 글)');
 -- 승인된 항목 + 회사 정보가 바뀜(지문이 다름) → 다시 볼 항목 표시(내용은 그대로 · 고객 화면은 그대로)
 select set_config('request.jwt.claim.sub', '19000000-0000-0000-0000-0000000000a1', false);
 set role authenticated;

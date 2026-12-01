@@ -70,6 +70,8 @@ sql(`
 insert into public.operations_clients (id, workspace_id, company_name, status, payload, created_at, updated_at) values
   ('gc-a', '${OWNER_WS}', '한빛정밀(주)', 'active', jsonb_build_object('notes', '내부 메모 — 대표 개인 채무'), now(), now()),
   ('gc-b', '${OWNER_WS}', '바다상사', 'active', '{}'::jsonb, now(), now());
+-- 0039: GC1~GC38 은 자동 공개 관문 자체를 잰다 — '대표가 승인 뒤 SQL 로 자동 공개를 켠' 상태(기본 꺼짐 = 안전 모드는 GC39 이후가 잰다)
+update public.growth_engine_config set auto_publish = true where id = 1;
 `)
 check(
   'GC1 준비 — 0037 들어감 · 대표만 성장관리 권한(0021 다음) · 팀장 0',
@@ -787,7 +789,7 @@ try {
   const badAmt = await rpc(OWNER, 'growth_notice_set_amount', { p_notice_id: nidOf('PBLN_100001'), p_amount: { per_company_max: 50000000, verified: true } })
   const setAmt = await rpc(OWNER, 'growth_notice_set_amount', {
     p_notice_id: nidOf('PBLN_100001'),
-    p_amount: { per_company_max: 50000000, range_min: 10000000, range_max: 50000000, program_budget_total: 3000000000, support_ratio: 70, self_pay_ratio: 30, support_method: 'grant', source: '공고문 3쪽 지원 내용', verified: true },
+    p_amount: { per_company_max: 50000000, range_min: 10000000, range_max: 50000000, program_budget_total: 3000000000, support_ratio: 70, self_pay_ratio: 30, support_method: 'grant', source: '공고문 3쪽 지원 내용', source_url: 'https://www.bizinfo.go.kr/sii/siia/selectSIIA200Detail.do?pblancId=PBLN_100001', verified: true },
   })
   await rpc(OWNER, 'growth_notice_set_amount', { p_notice_id: nidOf('PBLN_100002'), p_amount: { program_budget_total: 5000000000, source: '보도자료', verified: false } })
   const lsAmt = await rep('GET', 'items')

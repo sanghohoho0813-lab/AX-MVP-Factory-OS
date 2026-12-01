@@ -4133,6 +4133,7 @@ declare
   v_dead   date;
   v_kind   text;
   v_changed boolean;
+  v_staff  boolean := false;
 begin
   begin
     v_ws := (p ->> 'workspace_id')::uuid;
@@ -4176,13 +4177,16 @@ begin
    where workspace_id = v_ws and operations_client_id = v_client and service_id = v_sid and scope_key = v_scope for update;
   if found then
     if v_old.origin = 'auto' and v_old.review_status = 'candidate' and v_origin = 'auto' then
-      -- 승인 전 자동 항목 — 새 평가로 고쳐 쓴다(바뀐 것이 있을 때만 · 상태 · 숨김 그대로)
+      -- 승인 전 자동 항목 — 새 평가로 고쳐 쓴다(바뀐 것이 있을 때만 · 상태 · 숨김 그대로).
+      -- 담당자가 확인한 자격(eligibility_by 있음)은 엔진이 덮지 않는다 — 판정 판(규칙 · 공고 · 기준일 · 유효기간)도 담당자 것 그대로(바뀌면 다시 볼 항목으로)
+      v_staff := v_old.eligibility_by is not null;
       v_changed := (v_old.notice_version is distinct from case when v_notice is not null then n.version end)
-                or v_old.eligibility is distinct from v_elig or v_old.customer_fit is distinct from v_cfit
-                or v_old.eligibility_rule_version is distinct from v_rver or v_old.eligibility_profile_hash is distinct from coalesce(v_hash, v_old.eligibility_profile_hash)
-                or v_old.eligibility_stale is not null
+                or (not v_staff and (v_old.eligibility is distinct from v_elig or v_old.eligibility_rule_version is distinct from v_rver))
+                or v_old.customer_fit is distinct from v_cfit
+                or v_old.eligibility_profile_hash is distinct from coalesce(v_hash, v_old.eligibility_profile_hash)
+                or (not v_staff and v_old.eligibility_stale is not null)
                 -- 유효기간은 30일 안으로 다가왔을 때만 늘린다(매일 실행이 모든 후보를 고쳐 쓰지 않게)
-                or ((v_old.eligibility_valid_until is null or v_old.eligibility_valid_until < public.growth_today() + 30) and v_old.eligibility_valid_until is distinct from v_valid)
+                or (not v_staff and (v_old.eligibility_valid_until is null or v_old.eligibility_valid_until < public.growth_today() + 30) and v_old.eligibility_valid_until is distinct from v_valid)
                 or v_old.title is distinct from coalesce(nullif(public.portal_growth_text(p ->> 'title', 80, false), ''), v_old.title)
                 or v_old.public_reason is distinct from public.portal_growth_text(coalesce(p ->> 'reason', v_old.public_reason), 200, true)
                 or v_old.internal_note is distinct from public.portal_growth_text(coalesce(p ->> 'internal_note', v_old.internal_note), 1000, true);
@@ -4193,10 +4197,17 @@ begin
                title = coalesce(nullif(public.portal_growth_text(p ->> 'title', 80, false), ''), title),
                public_reason = public.portal_growth_text(coalesce(p ->> 'reason', public_reason), 200, true),
                internal_note = public.portal_growth_text(coalesce(p ->> 'internal_note', internal_note), 1000, true),
-               fit = v_fit, eligibility = v_elig, customer_fit = v_cfit, eligibility_at = case when v_elig <> 'unknown' then now() else eligibility_at end,
-               rule_version = v_rver, eligibility_rule_version = v_rver, eligibility_notice_version = case when v_notice is not null then n.version end,
-               eligibility_basis_date = v_basis, eligibility_valid_until = v_valid, eligibility_evidence = v_ev,
-               eligibility_profile_hash = coalesce(v_hash, eligibility_profile_hash), eligibility_stale = null, eligibility_stale_at = null,
+               fit = v_fit, customer_fit = v_cfit, rule_version = v_rver,
+               eligibility = case when v_staff then eligibility else v_elig end,
+               eligibility_at = case when v_staff then eligibility_at when v_elig <> 'unknown' then now() else eligibility_at end,
+               eligibility_rule_version = case when v_staff then eligibility_rule_version else v_rver end,
+               eligibility_notice_version = case when v_staff then eligibility_notice_version when v_notice is not null then n.version end,
+               eligibility_basis_date = case when v_staff then eligibility_basis_date else v_basis end,
+               eligibility_valid_until = case when v_staff then eligibility_valid_until else v_valid end,
+               eligibility_evidence = case when v_staff then eligibility_evidence else v_ev end,
+               eligibility_profile_hash = coalesce(v_hash, eligibility_profile_hash),
+               eligibility_stale = case when v_staff then eligibility_stale else null end,
+               eligibility_stale_at = case when v_staff then eligibility_stale_at else null end,
                engine_run_id = coalesce(v_run, engine_run_id), updated_at = now()
          where id = v_old.id;
       elsif v_run is not null then
