@@ -4,6 +4,7 @@
  *   공고 수집 → 고객 정보 → 업체별 자동 후보(서버 엔진 · 안전 모드) → 담당자 승인 → 고객사 AX 목록 → 관심 · 상담 → 고객 이벤트함 → 상담 상태
  *   회사 셋(정밀 제조 · 소프트웨어 · 자료 없음) · 계정: 대표(rep) · 성장관리 담당자(mgr) · 직원(등록 안 됨) · 그 회사의 고객 계정(등록 안 됨)
  *   + 서비스 전체 숨김 · 자료 부족 · 공고 정정 · 규칙 변경 · 예전 자격 판정 무효 · 예전 설치 키 · 연결 멈춤 · 같은 요청 다시(멱등) · 예약 꺼짐
+ *   + 고객사 AX 공통 연결 키트(examples/growth-connect-kit) — 진짜 연결 서버에 그대로(GF20b ~ GF20d)
  *   밖에서 흉내 내는 것은 기업마당 응답 하나뿐. 운영 DB · 실제 고객사 · 실발송 0.
  *
  *   node e2e/growth-flow.mjs [사진 폴더]   (pg_ctlcluster 16 main start 먼저 · root)
@@ -302,6 +303,79 @@ try {
   check('GF19 엔진 멈춤 → 409 paused · 팀장 403 · 예약 — 서버 비밀값 없음 503 · DB 예약 꺼짐 503(아무것도 안 함)',
     pz.code === 409 && pz.body.error === 'paused' && pilot.code === 403 && cronNoSecret.code === 503 && cronOff.code === 503 && sql(`select count(*) from public.growth_engine_runs where trigger = 'cron'`) === '0',
     { pz: pz.body, pilot: pilot.code, cronNoSecret: cronNoSecret.body, cronOff: cronOff.body })
+
+  // ---------- GF20b 고객사 AX 공통 연결 키트 — 진짜 연결 서버 · 진짜 DB ----------
+  // 키트의 fetch 를 진짜 서버 함수(api/growth-connect.js)에 잇는다 — 브라우저 · 고객사 저장소 0
+  const { createGrowthConnect, userRefFor } = await import('../examples/growth-connect-kit/growthConnect.js')
+  const { resolveViewer } = await import('../examples/growth-connect-kit/viewer.js')
+  let kitDown = false
+  const kitCalls = []
+  const kitFetch = async (url, init = {}) => {
+    if (kitDown) throw new Error('ECONNREFUSED')
+    const u = new URL(url)
+    const res = mkRes()
+    const headers = Object.fromEntries(Object.entries(init.headers ?? {}).map(([k, v]) => [k.toLowerCase(), v]))
+    kitCalls.push({ op: u.searchParams.get('op'), headers })
+    await connect({ method: init.method ?? 'GET', url: u.pathname + u.search, headers, body: init.body ? JSON.parse(init.body) : undefined }, res, { env: ENV, fetch: serverFetch, now: clock })
+    allBodies.push(JSON.stringify(res.body))
+    return new Response(JSON.stringify(res.body), { status: res.code || 200, headers: { 'content-type': 'application/json' } })
+  }
+  const KIT_SECRET = 'gf-ax-user-ref-secret-0123456789'
+  const members = {
+    'ax-u-rep': [{ companyId: 'ax-co-1', role: 'owner', active: true }],
+    'ax-u-mgr': [{ companyId: 'ax-co-1', role: 'growth_manager', active: true }],
+    'ax-u-staff': [{ companyId: 'ax-co-1', role: 'staff', active: true }],
+  }
+  const lookup = async (uid) => members[uid] ?? []
+  const kitBase = { baseUrl: 'https://os.gf.local', userRefSecret: KIT_SECRET, fetch: kitFetch }
+  const iC = (await rpc(OWNER, 'growth_install_create', { p_workspace_id: OWNER_WS, p_client_id: 'gf-c', p_label: '자료없음 AX', p_install_ref: 'ax-gf-c', p_env: 'LIVE', p_scopes: ['growth_items', 'consultations'] })).body.id
+  const repV = await resolveViewer({ sessionUserId: 'ax-u-rep', lookupMemberships: lookup })
+  const exK = await createGrowthConnect({ ...kitBase, apiKey: '' }).exchange({ linkToken: await link(iC), representative: repV })
+  const kit = createGrowthConnect({ ...kitBase, apiKey: exK.apiKey ?? '' })
+  const rep = kit.forViewer(repV)
+  const kItems = await rep.items()
+  const staffV = await resolveViewer({ sessionUserId: 'ax-u-staff', lookupMemberships: lookup })
+  const forgedV = await resolveViewer({ sessionUserId: 'ax-u-staff', requestedCompanyId: 'ax-co-2', lookupMemberships: lookup })
+  const n0 = kitCalls.length
+  const kStaff = await kit.forViewer(staffV).items()
+  const staffNoCall = kitCalls.length === n0
+  // 대표가 직접 꾸민 표시로 다른 회사 사람처럼 부르는 길 — 키트에는 회사를 바꿀 칸이 없고, 중앙도 등록 안 된 표시는 막는다
+  const strangerRef = userRefFor(KIT_SECRET, 'ax-co-2', 'ax-u-rep')
+  const strangerRes = await kitFetch(`https://os.gf.local/api/growth-connect?op=items`, { headers: { Authorization: `Bearer ${exK.apiKey}`, 'X-Growth-User': strangerRef } })
+  check('GF20b 키트 — 서버 측 권한 확인(대표 · 회사 소속) → 처음 연결(설치 키는 서버 코드에만) → 목록 200 · 직원은 중앙을 부르지 않음 · 소속 아닌 회사 고르기 null · 등록 안 된 표시 403',
+    exK.ok === true && /^gxk_[0-9a-f]{64}$/.test(exK.apiKey ?? '') && kItems.ok === true && Array.isArray(kItems.data?.items) &&
+      kStaff.kind === 'not_allowed' && staffNoCall && forgedV === null && strangerRes.status === 403 && kitCalls.every((c) => !c.headers['x-growth-user'] || /^u-[0-9a-f]{40}$/.test(c.headers['x-growth-user'])),
+    { exK: { ok: exK.ok, kind: exK.kind }, items: kItems.kind ?? kItems.ok, staff: kStaff, staffNoCall, forgedV, stranger: strangerRes.status })
+
+  const inv = await rep.invite('ax-u-mgr')
+  const mgr = kit.forViewer(await resolveViewer({ sessionUserId: 'ax-u-mgr', lookupMemberships: lookup }))
+  const mgrBeforeK = await mgr.items()
+  const mgrConsent = await mgr.consent(['growth_items', 'consultations'])
+  const mgrAfterK = await mgr.items()
+  const cA = await rep.consult({ topics: ['grant'], message: '키트로 보낸 상담', idempotencyKey: 'ax-btn-000001' })
+  const cB = await rep.consult({ topics: ['grant'], message: '키트로 보낸 상담', idempotencyKey: 'ax-btn-000001' })
+  const cM = await mgr.consult({ topics: ['grant'], message: '담당자가 같은 번호로', idempotencyKey: 'ax-btn-000001' })
+  const cross = await rep.setState(itB, 'interested')
+  check('GF20c 키트 — 담당자 초대 → 동의 전 consent_required/user_not_allowed → 동의 → 목록 · 같은 버튼 두 번 = 상담 한 건 · 다른 사람이 같은 번호 = 따로 한 건 · 다른 회사 항목 not_found',
+    inv.ok === true && mgrBeforeK.ok === false && ['consent_required', 'user_not_allowed'].includes(mgrBeforeK.kind) && mgrConsent.ok === true && mgrAfterK.ok === true &&
+      cA.status === 201 && cB.status === 200 && cA.data?.id === cB.data?.id && cM.ok === true && cM.data?.id !== cA.data?.id && cross.ok === false && cross.kind === 'not_found',
+    { inv: inv.kind ?? inv.ok, mgrBefore: mgrBeforeK.kind, consent: mgrConsent.kind ?? mgrConsent.ok, after: mgrAfterK.kind ?? mgrAfterK.ok, cA: cA.status, cB: cB.status, cM: cM.kind ?? cM.ok, cross: cross.kind })
+
+  const rotK = await rep.rotateKey()
+  const oldReadK = await rep.items()
+  const oldWriteK = await rep.consult({ topics: ['grant'], message: '예전 키로', idempotencyKey: 'ax-btn-000002' })
+  const kit2 = createGrowthConnect({ ...kitBase, apiKey: rotK.data?.api_key ?? '' })
+  const newWriteK = await kit2.forViewer(repV).consult({ topics: ['grant'], message: '새 키로', idempotencyKey: 'ax-btn-000002' })
+  kitDown = true
+  const t0 = Date.now()
+  const downK = await kit2.forViewer(repV).items()
+  const downMs = Date.now() - t0
+  kitDown = false
+  const slowKit = createGrowthConnect({ ...kitBase, apiKey: rotK.data?.api_key ?? '', timeoutMs: 600, fetch: (_u, init) => new Promise((_r, rej) => init.signal.addEventListener('abort', () => rej(new Error('abort')))) })
+  const slowK = await slowKit.forViewer(repV).items()
+  check('GF20d 키트 — 키 바꾸기 → 예전 키 읽기 200 · 쓰기 key_superseded · 새 키로 쓰기 · 중앙 꺼짐/느림 → 예외 없이 unavailable(시간 한도 안)',
+    rotK.ok === true && oldReadK.ok === true && oldWriteK.kind === 'key_superseded' && newWriteK.ok === true && downK.kind === 'unavailable' && downMs < 1000 && slowK.kind === 'unavailable',
+    { rot: rotK.kind ?? rotK.ok, oldRead: oldReadK.kind ?? oldReadK.ok, oldWrite: oldWriteK.kind, newWrite: newWriteK.kind ?? newWriteK.ok, down: downK.kind, downMs, slow: slowK.kind })
 
   // ---------- GF20 응답 전부 — 내부 칸 0 ----------
   const leak = allBodies.filter((b) => /workspace_id|operations_client_id|internal_note|eligibility_|profile_hash|engine_run|"fit"|review_status|rule_version|source_ids|program_budget|amount_source|내부:|대표 개인|0e0000aa/.test(b))

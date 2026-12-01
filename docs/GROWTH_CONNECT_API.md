@@ -107,6 +107,11 @@ export type ConnectErr = { ok: false; api_version: 'growth-connect/1'; request_i
 
 ## 5. 연결 예시(AX 서버 쪽 · Node 18+)
 
+> 고객사 AX 마다 다시 짜지 않게 **공통 연결 키트**를 둔다 — `examples/growth-connect-kit/`(서버 어댑터 · 서버 측 권한 확인 · Express/Next 예시 · 시험).
+> 키트는 설치 키를 서버에만 두고, 사람 표시를 서버가 확인한 로그인 · 회사 소속으로만 만들고, 중앙이 꺼지거나 느려도 예외 없이 `unavailable` 로 비켜 선다.
+> 진짜 연결 서버 · 진짜 DB 위에서 키트를 그대로 돌린 시험: `qa:growthflow` GF20b ~ GF20d. 키트 단위 시험: `npm run test:growthkit`(test:all 안).
+> 아래는 키트 없이 직접 부르는 모양이다.
+
 ```js
 // 1) 한 번만 — 담당자가 준 연결 토큰으로 설치 키 받기 → 비밀 저장소(환경변수)에 넣고 토큰은 버림
 const r = await fetch(`${OS}/api/growth-connect?op=exchange`, {
