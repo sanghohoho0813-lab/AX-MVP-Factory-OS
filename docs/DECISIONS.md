@@ -11714,3 +11714,10 @@ BEFORE → AFTER:
   마지막 쪽이 짧아도 전체보다 적게 받으면 `total_short`(일부 · 안 보임 표시 0) — 쪽 나눔이 되는지 첫 수집에서 숫자로 확인.
 - 공통 키트 다기업: `createGrowthConnectForCompanies` — 회사마다 키 · AX 서버가 확인한 소속 회사로만 키 고름 · 사람 표시 회사마다 다름 · 키 없으면 중앙 호출 0(KIT13).
 - 시험: qa:db 1505/0(S1 ~ S6 · 확인 SQL 0039 10번) · test:growthserver 96/0 · test:growthnet 75/0 · 키트 13/0. 확인 SQL(0038) 출처 수는 'L01 ~ L18' 로 셈(0039 뒤에도 '좋음').
+
+## D-708 (2026-12-02) 중앙 성장관리 main 병합 · 배포 — DB 보다 먼저(대표 지시)
+대표: "메인에 병합 배포 진행해줘."
+- 운영 DB 확인(읽기만 · 공개 키): `growth_admin` · `growth_collect_status` · `growth_engine_status` 모두 '없는 함수'(PGRST202) → 0037 ~ 0039 아직 없음. 0033(`portal_growth_summary`)은 있음(권한 막힘 응답).
+- 그래서 배포가 DB 보다 먼저다. 화면 · 서버는 DB 가 없을 때를 이미 다룬다: 센터 '아직 꺼져 있어요' 한 줄 · 서버 함수 '꺼짐'(503) · 설정 › 시스템 입구는 대표만 · 다른 화면에서 성장관리 DB 를 부르는 곳 0(`src` 변경은 더하기만 6,083줄).
+- 배포 전 점검(순서서 §5 전부): tsc · oxlint · build · test:all · qa:wording 6/0 · qa:db 1,505/0 · qa:growthconnect 53/0 · qa:growthflow 30/0 · qa:growthportal 105/0 · qa:pilot 516/0 · qa:isolation 24/0.
+- 그대로 꺼진 것: 운영 DB 0037 ~ 0039 · 수집 · 엔진 예약 · 자동 공개 · 켜진 규칙 0 · LIVE AX 0 · 외부 발송 · 과금.
