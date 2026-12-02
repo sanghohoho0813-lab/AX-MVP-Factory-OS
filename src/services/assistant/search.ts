@@ -80,7 +80,8 @@ export function looksLikeQuestion(q: string): boolean {
 
 /** 찾기에 쓰는 글 한 줄(스레드 · 릴스/틱톡 기록표의 줄에서 필요한 칸만) */
 export interface PostLite {
-  kind: 'thread' | 'short'
+  /** D-731 스레드 · 릴스/틱톡 · D-733 긴 영상 기획(내 콘텐츠 줄) */
+  kind: 'thread' | 'short' | 'long'
   id: string
   topic: string
   /** 본문(스레드 글 · 대본) + 설명 글 · 태그 */
@@ -88,6 +89,8 @@ export interface PostLite {
   status: 'draft' | 'posted'
   postedOn: string
   savedAt: string
+  /** D-733 긴 영상은 단계 이름(아이디어 · 대본 준비 · 게시 완료 …)을 그대로 */
+  stateLabel?: string
 }
 
 export interface PostHit {
@@ -108,15 +111,16 @@ export function searchMyPosts(query: string, posts: readonly PostLite[], max = 5
   const out: PostHit[] = []
   for (const p of posts) {
     if (!hitAll(`${p.topic} ${p.text}`, ws)) continue
-    const kind = p.kind === 'thread' ? '스레드 글' : '릴스 · 틱톡 대본'
-    const state = p.status === 'posted' ? `올림${p.postedOn ? ` ${md(p.postedOn)}` : ''}` : '쓰다 둔 것'
-    const label = p.topic.trim() || firstLineOf(p.text) || (p.kind === 'thread' ? '제목 없는 글' : '제목 없는 대본')
+    const kind = p.kind === 'thread' ? '스레드 글' : p.kind === 'short' ? '릴스 · 틱톡 대본' : '긴 영상 기획'
+    const state = p.stateLabel || (p.status === 'posted' ? `올림${p.postedOn ? ` ${md(p.postedOn)}` : ''}` : '쓰다 둔 것')
+    const label = p.topic.trim() || firstLineOf(p.text) || (p.kind === 'thread' ? '제목 없는 글' : p.kind === 'short' ? '제목 없는 대본' : '제목 없는 영상')
     const inTitle = hitAll(label, ws)
     out.push({
       id: p.id,
       label,
       sublabel: [kind, state, inTitle ? '' : snippet(p.text, query)].filter(Boolean).join(' · '),
-      path: `/marketing/${p.kind === 'thread' ? 'threads' : 'shorts'}?open=${encodeURIComponent(p.id)}`,
+      // 긴 영상은 내 콘텐츠의 그 줄(D-355 ?idea=) · 스레드 · 릴스는 글 칸(?open=)
+      path: p.kind === 'long' ? `/marketing?view=make&idea=${encodeURIComponent(p.id)}` : `/marketing/${p.kind === 'thread' ? 'threads' : 'shorts'}?open=${encodeURIComponent(p.id)}`,
       at: p.savedAt,
     })
   }

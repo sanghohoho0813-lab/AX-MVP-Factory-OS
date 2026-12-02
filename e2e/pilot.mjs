@@ -248,10 +248,17 @@ async function route(r) {
     // 로그인 전에는 anon 키(qa-anon)가 실린다 — 진짜 JWT 가 아니면 떼어 anon 으로
     if (!whoOf(fwd['authorization'])) delete fwd['authorization']
     const target = `http://127.0.0.1:${PGRST_PORT}${path.slice('/rest/v1'.length)}${url.search}`
-    const res = await r.fetch({ url: target, headers: fwd })
-    const body = await res.text()
+    // 시험 창을 닫는 순간 아직 오가던 요청은 버린다(응답이 이미 사라짐 — 시험 도구가 넘어지지 않게 · 확인 줄은 그대로)
+    let res
+    let body
+    try {
+      res = await r.fetch({ url: target, headers: fwd })
+      body = await res.text()
+    } catch {
+      return r.abort().catch(() => {})
+    }
     restLog.push({ who: whoOf(fwd['authorization'])?.email ?? 'anon', method, url: path + url.search, body })
-    return r.fulfill({ status: res.status(), headers: { ...res.headers(), 'access-control-allow-origin': '*' }, body })
+    return r.fulfill({ status: res.status(), headers: { ...res.headers(), 'access-control-allow-origin': '*' }, body }).catch(() => {})
   }
   return r.fulfill(json([]))
 }

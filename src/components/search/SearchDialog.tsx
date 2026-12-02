@@ -78,18 +78,20 @@ export function SearchDialog({ onClose }: { onClose: () => void }) {
       alive = false
     }
   }, [aiOn, workspaceId, owner])
-  // D-731 내가 쓴 글(스레드 글 · 릴스/틱톡 대본) — AI 기록과 같은 계정(대표 · 내부 팀장)만 · 창을 열 때 한 번 읽는다
+  // D-731 내가 쓴 글(스레드 글 · 릴스/틱톡 대본) · D-733 긴 영상 기획 — AI 기록과 같은 계정(대표 · 내부 팀장)만 · 창을 열 때 한 번 읽는다
   const [posts, setPosts] = useState<PostLite[] | null>(null)
   useEffect(() => {
     if (!aiOn) return
     let alive = true
-    void Promise.all([import('../../services/marketing/threads'), import('../../services/marketing/shorts')])
-      .then(([th, sh]) => Promise.allSettled([th.listThreadPosts(workspaceId), sh.listShortPosts(workspaceId)]))
-      .then(([t, s]) => {
+    void Promise.all([import('../../services/marketing/threads'), import('../../services/marketing/shorts'), import('../../services/marketing/radarStore')])
+      .then(([th, sh, rd]) => Promise.all([Promise.allSettled([th.listThreadPosts(workspaceId), sh.listShortPosts(workspaceId), rd.listIdeas(workspaceId)]), rd.IDEA_STATUS_LABEL] as const))
+      .then(([[t, s, d], labels]) => {
         if (!alive) return
         const list: PostLite[] = [
           ...(t.status === 'fulfilled' ? t.value : []).map((p) => ({ kind: 'thread' as const, id: p.id, topic: p.topic, text: [p.body, p.selfComment, p.tag].filter(Boolean).join('\n'), status: p.status, postedOn: p.postedOn, savedAt: p.savedAt })),
           ...(s.status === 'fulfilled' ? s.value : []).map((p) => ({ kind: 'short' as const, id: p.id, topic: p.topic, text: [p.script, p.caption, p.hashtags].filter(Boolean).join('\n'), status: p.status, postedOn: p.postedOn, savedAt: p.savedAt })),
+          // D-733 긴 영상 기획(내 콘텐츠 줄) — 제목 후보 · 관점 · 첫 문장 · 대본 · 메모
+          ...(d.status === 'fulfilled' ? d.value : []).map((i) => ({ kind: 'long' as const, id: i.id, topic: i.topic, text: [...i.titleCandidates, i.angle, i.hook, i.script, i.memo].filter(Boolean).join('\n'), status: i.status === 'published' ? ('posted' as const) : ('draft' as const), postedOn: i.publishDate, savedAt: i.savedAt, stateLabel: labels[i.status] })),
         ]
         setPosts(list)
       })

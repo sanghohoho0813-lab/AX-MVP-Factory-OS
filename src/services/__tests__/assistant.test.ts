@@ -350,6 +350,8 @@ const mem = (id: string, text: string, extra: Partial<Memory> = {}): Memory => (
   const b = searchMyPosts('고용지원금', posts)
   check("X2 제목이 없으면 첫 줄(대괄호 머리 빼고) · 본문에서 찾으면 찾은 곳 조각 · 릴스 대본 주소", b.length === 1 && b[0].label === '직원 뽑기 전에 이것부터' && b[0].sublabel.includes('릴스 · 틱톡 대본 · 쓰다 둔 것') && b[0].sublabel.includes('고용지원금') && b[0].path === '/marketing/shorts?open=sh1', b)
   check('X3 한 글자 · 없는 말은 0 · 여러 낱말은 모두 들어 있어야', searchMyPosts('가', posts).length === 0 && searchMyPosts('정책자금', posts).length === 0 && searchMyPosts('가지급금 화요일', posts).length === 0)
+  const long = searchMyPosts('퇴직금', [...posts, { kind: 'long', id: 'idea1', topic: '대표 퇴직금 절세', text: '퇴직금 규정 먼저\n첫 문장: 대표님 퇴직금, 규정 없으면 0원', status: 'draft', postedOn: '', savedAt: '2026-11-27T01:00:00Z', stateLabel: '대본 준비' }])
+  check("X4 D-733 긴 영상 기획(내 콘텐츠 줄)도 — '긴 영상 기획 · 대본 준비' · 누르면 내 콘텐츠의 그 줄(?idea=)", long.length === 1 && long[0].sublabel.startsWith('긴 영상 기획 · 대본 준비') && long[0].path === '/marketing?view=make&idea=idea1', long)
 }
 
 console.log(`\nassistant: ${passed} passed, ${failed} failed`)
