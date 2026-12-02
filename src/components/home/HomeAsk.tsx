@@ -8,12 +8,13 @@
  */
 import { useContext, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { AuthContext } from '../../auth/authContext'
+import { useViewingPilot } from '../../auth/osAccess'
 import { createJournalEntry } from '../../services/journalService'
 import { requestDiagnosis } from '../../services/openDiagnosis'
 import { todayLocalDate } from '../../lib/appClock'
 import { addDaysLocal } from '../../services/clientOpsNextAction'
 import { Link, useNavigate } from 'react-router-dom'
-import { ArrowRight, ArrowUp, Building2, Calculator, CalendarClock, Check, ChevronRight, Copy, FileText, FileUp, Lightbulb, ListChecks, Loader2, Mic, MicOff, Paperclip, Phone, Plus, ThumbsDown, ThumbsUp, Trash2, Wallet, X } from 'lucide-react'
+import { ArrowRight, ArrowUp, Brain, Building2, Calculator, CalendarClock, Check, ChevronRight, Copy, FileText, FileUp, Lightbulb, ListChecks, Loader2, Mic, MicOff, Paperclip, Phone, Plus, ThumbsDown, ThumbsUp, Trash2, Wallet, X } from 'lucide-react'
 import { Button } from '../ui/Button'
 import { BotRow, CutLine, MeBubble, TypingBubble } from '../chat/bubbles'
 import { handDocsTo, handNewClientDocs } from '../../services/docHandoff'
@@ -85,6 +86,10 @@ function saveHomeAskBig(on: boolean) {
 export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRecordTalk }: HomeAskProps) {
   // D-563 외부 구독 고객 계정 — 모듈 판정을 약속하는 말을 쓰지 않는다
   const customer = useCustomerAudience()
+  // D-730 AI 비서 기억 창고를 같이 쓴다(대표 · 내부 팀장 — 구독 고객 · 대표가 팀장 화면으로 볼 때는 0)
+  const auth = useContext(AuthContext)
+  const viewingNow = useViewingPilot()
+  const memoryOn = !customer && viewingNow === null
   const { turns, busy } = useHomeAsk()
   const { showToast } = useToast()
   const navigate = useNavigate()
@@ -193,7 +198,7 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
     const sent = readyDocs
     setText('')
     setDocs([])
-    void askHome({ question: q, clientIds: ids, canAI, docs: sent, prepare: () => prepare(q, ids, intents, sent) })
+    void askHome({ question: q, clientIds: ids, canAI, docs: sent, memory: memoryOn ? { ws: auth?.currentWorkspaceId ?? null, owner: auth?.session?.user.id ?? 'local' } : null, prepare: () => prepare(q, ids, intents, sent) })
   }
   /** D-638 '○○ 열어 줘' 처럼 화면을 여는 말이면 묻지 않고 그 화면으로(AI 0 · 맞는 화면이 분명할 때만) */
   const go = async (raw: string): Promise<boolean> => {
@@ -589,6 +594,12 @@ function Turn({ turn, names, record, onRecorded, onRecordTalk }: { turn: HomeTur
           <p className="t-body font-semibold break-keep text-slate-900" data-testid="home-ask-headline">
             {a.headline}
           </p>
+          {turn.remembered ? (
+            <p className="t-meta flex items-center gap-1 text-slate-600" data-testid="home-ask-remembered">
+              <Brain aria-hidden="true" className="size-3.5 shrink-0 text-violet-600" />
+              <span className="min-w-0 truncate">기억했어요 — AI 비서 기억 창고 · {turn.remembered}</span>
+            </p>
+          ) : null}
           {a.items.length > 0 && (
             <ol className="flex flex-col divide-y divide-slate-100 rounded-(--radius-control) border border-slate-200">
               {a.items.map((it, i) => (

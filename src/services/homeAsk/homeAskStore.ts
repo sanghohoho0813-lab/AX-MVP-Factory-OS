@@ -48,6 +48,8 @@ export interface HomeTurn {
   resume?: boolean
   /** D-638 답이 길어 끝이 잘림 */
   cut?: boolean
+  /** D-730 "기억해 줘: …" 로 AI 비서 기억 창고에 넣은 글 */
+  remembered?: string
 }
 
 export interface HomeAskState {
@@ -208,6 +210,8 @@ export interface AskPlan {
   canAI: boolean
   /** D-498 함께 올린 서류(읽기 끝난 것) */
   docs?: readonly ChatDoc[]
+  /** D-730 AI 비서 기억 창고(대표 · 내부 팀장만 — 구독 고객 · 대표가 팀장 화면으로 볼 때는 null) */
+  memory?: { ws: string | null; owner: string } | null
   /** 보낼 자료 · 규칙 답 — 묻는 순간 만든다(판정 엔진은 이때 받는다) */
   prepare: () => Promise<{ bundle: AssistBundle; rule: RuleAnswer; docCompany?: DocCompany | null; plans?: PlanChip[]; talk?: HomeTurn['talk'] }>
 }
@@ -258,9 +262,23 @@ export async function askHome(plan: AskPlan): Promise<void> {
     }
     const prior = priorTurnsSection(before.map((t) => ({ q: t.q, headline: t.answer?.headline })))
     const rules = preferenceRules(homeFeedback())
+    let sections = [...prep.bundle.context.sections.slice(0, prior ? 11 : 12), ...(prior ? [prior] : [])]
+    // D-730 기억은 어디서나 — "기억해 줘: …" 는 AI 비서 기억 창고에 바로 · 물음 · 물어본 업체에 맞는 기억만 같이(못 읽으면 그냥 묻는다)
+    if (plan.memory) {
+      try {
+        const pm = await import('../assistant/panelMemory')
+        const cid = plan.clientIds[0] ?? ''
+        const saved = await pm.rememberForClient(plan.memory.ws, plan.memory.owner, q, cid).catch(() => null)
+        if (saved) commit((cur) => cur.map((t) => (t.id === id ? { ...t, remembered: saved.text } : t)))
+        const mem = await pm.memoryForClient(plan.memory.ws, plan.memory.owner, q, cid)
+        sections = pm.withMemorySection(sections, mem.section)
+      } catch {
+        // 기억을 못 읽어도 묻기는 그대로
+      }
+    }
     const context = {
       ...prep.bundle.context,
-      sections: [...prep.bundle.context.sections.slice(0, prior ? 11 : 12), ...(prior ? [prior] : [])],
+      sections,
       rules: [...(prep.bundle.context.rules ?? []), ...rules],
     }
     // D-638 요청 번호 · 열 링크를 줄에 먼저 적어 둔다 — 답을 기다리다 화면이 닫혀도 다시 열면 이 번호로 받아 와 같은 링크로 보인다

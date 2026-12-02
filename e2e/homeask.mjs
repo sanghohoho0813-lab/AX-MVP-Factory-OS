@@ -516,6 +516,16 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   const openBox = await pp.getByTestId('ask-verdict-open').first().boundingBox().catch(() => null)
   check('390: D-621 AI 답 위 이 업체 판정 줄(정책자금) · 넘침 0 · [열기] 40px 이상', (await pp.getByTestId('ask-verdict-pin').count()) === 1 && (await pp.getByTestId('ask-verdict-row').first().getAttribute('data-key')) === 'policy-funding' && (await ox()) <= 0 && !!openBox && openBox.height >= 39.5, { ox: await ox(), openBox })
   await shot(pp, 'phone-verdict-pin')
+  // D-730 기억은 어디서나 — "기억해 줘: …" → 답 아래 '기억했어요 — AI 비서 기억 창고' · 기억 창고(모듈 기록)에 그 업체로 → 다음 물음에 '내 기억' 칸
+  await ask(page, '기억해 줘: 한솔테크는 세금계산서를 월말에 받음')
+  const rm = lastTurn(page)
+  await rm.getByTestId('home-ask-remembered').waitFor({ timeout: 8000 }).catch(() => {})
+  const memRaw = await page.evaluate(() => localStorage.getItem('axmvp.module.assistant.memory') ?? '')
+  check("390: D-730 '기억해 줘: …' → 답 아래 '기억했어요 — AI 비서 기억 창고' · 기억 창고에 한솔테크로 · 넘침 0", (await rm.getByTestId('home-ask-remembered').count()) === 1 && memRaw.includes('세금계산서를 월말에 받음') && memRaw.includes('cli_hansol') && (await ox()) <= 0, memRaw.slice(0, 200))
+  await shot(rm, 'phone-remembered')
+  await ask(page, '한솔테크 세금계산서 언제 받아?')
+  const sentMem = llm.filter((x) => x.sys.includes('(home.chat')).at(-1)?.user ?? ''
+  check("390: D-730 다음 물음에 '내 기억(AI 비서 기억 창고 …)' 칸 — 방금 넣은 기억", sentMem.includes('[자료 · 내 기억(AI 비서 기억 창고') && sentMem.includes('세금계산서를 월말에 받음'), sentMem.slice(0, 400))
   check('390: 오류 0', errors.length === 0, errors)
   await ctx.close()
 }

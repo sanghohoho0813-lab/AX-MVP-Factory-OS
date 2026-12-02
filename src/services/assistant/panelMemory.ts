@@ -97,7 +97,11 @@ async function load(ws: string | null, owner: string): Promise<{ memories: Memor
 
 /** 오른쪽 판이 물을 때 같이 보낼 '내 기억' 칸(못 읽으면 null — 묻기는 그대로) */
 export async function panelMemoryFor(ws: string | null, owner: string, question: string, path: string): Promise<{ section: AssistSection | null; used: number }> {
-  const clientId = clientFromPath(path)
+  return memoryForClient(ws, owner, question, clientFromPath(path))
+}
+
+/** D-730 오늘 대화창처럼 화면 주소에 업체가 없는 곳 — 물음에서 찾은 업체로 */
+export async function memoryForClient(ws: string | null, owner: string, question: string, clientId: string): Promise<{ section: AssistSection | null; used: number }> {
   try {
     const { memories, clients } = await load(ws, owner)
     if (!memories.length) return { section: null, used: 0 }
@@ -113,8 +117,11 @@ export async function panelMemoryFor(ws: string | null, owner: string, question:
 
 /** "기억해 줘: …" 를 기억 창고에 — 넣었으면 그 기억(아니면 null) */
 export async function rememberFromPanel(ws: string | null, owner: string, text: string, path: string): Promise<Memory | null> {
+  return rememberForClient(ws, owner, text, clientFromPath(path))
+}
+
+export async function rememberForClient(ws: string | null, owner: string, text: string, clientId: string): Promise<Memory | null> {
   if (!explicitMemory(text)) return null
-  const clientId = clientFromPath(path)
   const { memories } = await load(ws, owner)
   const at = new Date().toISOString()
   const m = panelExplicitMemory(text, memories, { id: `aim_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`, owner, clientId, at })
