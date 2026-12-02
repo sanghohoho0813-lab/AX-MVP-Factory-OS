@@ -27,6 +27,7 @@ const SCREENS = [
   ['맞춤 추천', '/ops/clients/cli_hansol?tab=smart'],
   ['서류', '/ops/clients/cli_hansol?tab=docs'],
   ['확인할 것', '/ops/decide'],
+  ['AI 비서', '/assistant'],
   ['일정 기록', '/journal'],
   ['일정', '/ops/calendar'],
   ['영업 관리', '/sales/board'],

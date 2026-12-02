@@ -1,0 +1,384 @@
+/**
+ * qa:assistant — D-711 AI 비서(Claude 처럼 대화 · 모든 대화가 같이 쓰는 기억 · 업체 자료를 보고 답).
+ *
+ * 브라우저 → /api/ai-assist 는 진짜 서버 함수(api/ai-assist.js)를 이 프로세스에서 부른다(Playwright route) · 공급자(Gemini)는 가짜.
+ *
+ *  1440  왼쪽 메뉴 'AI 비서' · 빈 화면(인사 · 한 줄 · 질문 세 개) · 빈 칸이면 보내기 꺼짐
+ *        → "한솔테크 정책자금 … 기억해 줘: …" → assistant.chat · 보낸 자료에 그 업체 판정 · 할 일 · 대표 이름 0 · 휴대폰 0
+ *        → 진행 단계(질문 읽기 · 기억/할 일 같이 보냄 · 답 쓰는 중 n초) → 답 본문 · 모델 꼬리표
+ *        → 문서 카드 → 오른쪽 판이 저절로 열림(제목 · 표 · 굵은 글) · 복사 · 고치기 → 저장 · 새로 고쳐도 고친 글
+ *        → '기억했어요' 두 줄(답이 고른 것 + 직접 말한 것) · [취소] → 기억 창고에서 빠짐
+ *        → 할 일 [할 일로] → '넣었어요' · 일정(업무 일기)에 그 업체 · 기한
+ *        → 답 아래 '… 같이 보고 답했어요' · 이어서 누를 말 → 누르면 바로 다음 질문
+ *        → 같은 대화 다음 질문 → 보낸 자료에 '앞선 대화'
+ *        → [새 대화] → 다른 대화에서도 '내 기억'(직접 말한 것) · 앞선 대화 없음
+ *        → 새로 고침 → 왼쪽 목록에 두 대화(오늘) · 누르면 그대로 · 지우기 한 번 더 묻기
+ *        → 기억 창고(직접 넣기 · 고정 · 고치기 · 지우기)
+ *        → 글 파일 넣기(녹취록 .txt) → 칩 · 보낸 자료 '첨부' 에 녹취 글(줄바꿈째) · 이름 가림 · '배운 것' 기억
+ *        → 업체 묶기(한솔테크) → 이름 없이 물어도 그 업체 자료 · 목록에 업체 이름
+ *        → AI 키 없음 → 오류 말풍선 [다시 보내기] → 키 되살리고 누르면 답
+ *        → 느린 답 [멈추기] → 쓰는 중 사라짐 · 오류 말풍선 0
+ *        → Enter 보내기 · Shift+Enter 줄바꿈
+ *  390   넘침 0 · 보내기 44px · 목록 · 문서 판이 화면을 덮고 닫기 · 질문칸 보임
+ *
+ *   node e2e/assistant.mjs http://localhost:4390        (ASSISTANT_SHOTS=<폴더> 면 사진)
+ */
+import { chromium } from 'playwright'
+import path from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { seedScript } from './seed.mjs'
+
+const fromRoot = (p) => import(pathToFileURL(path.resolve(p)).href)
+const { default: handler, __resetAiAssistState } = await fromRoot('api/ai-assist.js')
+
+const BASE = process.argv[2] ?? 'http://localhost:4390'
+const SHOTS = process.env.ASSISTANT_SHOTS ?? ''
+const shot = async (page, name) => {
+  if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `${name}.png`) })
+}
+let pass = 0
+let fail = 0
+const check = (n, c, d) => {
+  if (c) pass++
+  else fail++
+  console.log(`${c ? 'PASS' : 'FAIL'}  ${n}${c || d === undefined ? '' : ' ' + String(typeof d === 'string' ? d : JSON.stringify(d)).slice(0, 600)}`)
+}
+
+const OWNER = 'Bearer owner-e2e-token-aaaaaaaaaaaa'
+const G_KEY = 'gem-e2e-SECRET-778899'
+function setEnv(over = {}) {
+  for (const k of Object.keys(process.env)) if (/^(AI_|OPENAI_|SUPABASE_|GEMINI_|GOOGLE_API|ANTHROPIC_API|CLAUDE_API)/.test(k)) delete process.env[k]
+  for (const [k, v] of Object.entries({ SUPABASE_URL: 'https://qa.supabase.test', SUPABASE_ANON_KEY: 'qa-anon', GEMINI_API_KEY: G_KEY, AI_ASSIST_RATE_PER_MIN: '200', AI_ASSIST_RATE_PER_HOUR: '900', ...over })) if (v !== undefined) process.env[k] = v
+  __resetAiAssistState()
+}
+
+const DOC_BODY = ['## 한솔테크 정책자금 진행 순서', '', '| 단계 | 할 일 |', '| --- | --- |', '| 1 | **재무제표 3년** 받기 |', '| 2 | 지역신용보증재단 상담 |', '', '- 운전자금 1억 목표', '- 신청은 다음 주'].join('\n')
+const ANSWER_MAIN = {
+  headline: '한솔테크는 **정책자금부터** 보는 게 좋아요.\n\n- 업력 · 직원 수로 보면 지역신용보증재단이 먼저예요\n- 진행 순서는 문서로 정리해 뒀어요',
+  items: [
+    { title: '한솔테크 정책자금 계획', tag: '문서', body: DOC_BODY },
+    { title: '한솔테크는 운전자금 1억이 급함', tag: '기억', ref: 'c1' },
+    { title: '재무제표 3년 받기', tag: '할 일', when: '내일', ref: 'c1' },
+    { title: '판정 근거', detail: '업력 7년 · 직원 12명(일반 설명 — 공식 확인 필요)' },
+  ],
+  next: ['신청 서류 목록 뽑아 줘', '대표님께 보낼 문자 써 줘'],
+  caution: '',
+}
+const ANSWER_ATT = {
+  headline: '강의 녹취를 정리했어요 — 핵심은 세 가지예요.\n\n1. 가지급금은 먼저 정리\n2. 배당은 이익잉여금 안에서\n3. 기록은 꼭 남기기',
+  items: [
+    { title: '가지급금은 결산 전에 먼저 정리한다', tag: '기억' },
+    { title: '배당은 이익잉여금 안에서만 가능', tag: '기억' },
+  ],
+  next: ['고객 설명용으로 바꿔 줘'],
+}
+const ANSWER_PLAIN = { headline: '네, 기억하고 있어요 — 첫 상담은 무료로 하신다고 하셨죠.', items: [], next: [] }
+
+const llm = []
+let slow = 0
+const realFetch = globalThis.fetch
+globalThis.fetch = async (input, init = {}) => {
+  const url = String(input)
+  const h = init.headers ?? {}
+  if (url.startsWith('https://qa.supabase.test/auth/v1/user')) return new Response(JSON.stringify({ id: h.Authorization === OWNER ? 'owner-1' : 'x' }), { status: h.Authorization === OWNER ? 200 : 401 })
+  if (url.startsWith('https://qa.supabase.test/rest/v1/rpc/has_capability')) return new Response(JSON.stringify(h.Authorization === OWNER), { status: 200 })
+  if (url.includes('generativelanguage.googleapis.com') && url.includes(':generateContent')) {
+    const body = JSON.parse(String(init.body ?? '{}'))
+    const sys = String(body.systemInstruction?.parts?.[0]?.text ?? '')
+    const user = String(body.contents?.[0]?.parts?.[0]?.text ?? '')
+    llm.push({ sys, user, model: /models\/([^:]+):generateContent/.exec(url)?.[1] ?? '' })
+    if (slow) await new Promise((r) => setTimeout(r, slow))
+    // 지금 물은 말([대표가 더 묻는 것] 뒤)로만 답을 고른다 — 앞선 대화에 나온 말에 끌려가지 않게
+    const asked = user.split('[대표가 더 묻는 것]').at(-1) ?? ''
+    const ans = !sys.includes('(assistant.chat') ? { headline: '다른 단추', items: [] } : asked.includes('녹취') ? ANSWER_ATT : asked.includes('정책자금') ? ANSWER_MAIN : ANSWER_PLAIN
+    return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(ans) }] }, finishReason: 'STOP' }], usageMetadata: { promptTokenCount: 3100, candidatesTokenCount: 420 } }), { status: 200 })
+  }
+  if (/\/models(\?|$)/.test(url)) return new Response(JSON.stringify({ models: [], data: [] }), { status: 200 })
+  return realFetch(input, init)
+}
+
+async function wire(page) {
+  await page.route('**/api/ai-assist**', async (route) => {
+    const req = route.request()
+    const u = new URL(req.url())
+    const res = { statusCode: 200, headers: {}, raw: '', setHeader(k, v) { this.headers[k] = v }, end(b) { this.raw = b ?? '' } }
+    await handler({ method: req.method(), url: u.pathname + u.search, headers: { authorization: OWNER }, body: req.postData() ?? undefined }, res)
+    try {
+      await route.fulfill({ status: res.statusCode, headers: { 'content-type': 'application/json' }, body: res.raw })
+    } catch {
+      /* 멈추기로 브라우저가 이미 끊은 요청 */
+    }
+  })
+}
+
+const lastUser = () => llm.filter((x) => x.sys.includes('(assistant.chat')).at(-1)?.user ?? ''
+const botCount = (page) => page.getByTestId('as-bot').count()
+async function send(page, text) {
+  const before = await page.locator('[data-testid="as-bot"], [data-testid="as-bot-error"]').count()
+  await page.getByTestId('as-input').fill(text)
+  await page.getByTestId('as-send').click()
+  await page.waitForFunction((n) => document.querySelectorAll('[data-testid="as-bot"], [data-testid="as-bot-error"]').length > n && !document.querySelector('[data-testid="as-busy"]'), before, { timeout: 20000 })
+  await page.waitForTimeout(250)
+}
+const overflowX = (page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+
+const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' })
+
+/* ---------------- 1440 ---------------- */
+{
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'ko-KR', timezoneId: 'Asia/Seoul', permissions: ['clipboard-read', 'clipboard-write'] })
+  const page = await ctx.newPage()
+  const errors = []
+  page.on('pageerror', (e) => errors.push(String(e)))
+  await wire(page)
+  setEnv()
+  await page.goto(BASE + '/', { waitUntil: 'networkidle' })
+  await page.evaluate(seedScript())
+  await page.evaluate(() => {
+    for (const k of Object.keys(localStorage)) if (k.includes('assistant') || k === 'axmvp.ai.choice.v1') localStorage.removeItem(k)
+  })
+  await page.goto(BASE + '/', { waitUntil: 'networkidle' })
+  const nav = page.locator('a[href="/assistant"]').first()
+  check('A1 왼쪽 메뉴에 \'AI 비서\'', (await nav.count()) === 1 && (await nav.innerText()).includes('AI 비서'))
+  await nav.click()
+  await page.waitForURL(/\/assistant$/)
+  await page.getByTestId('assistant-page').waitFor()
+  await page.waitForTimeout(400)
+  check('A2 빈 화면 — 인사 · 한 줄 · 질문 세 개', (await page.getByTestId('as-empty').isVisible()) && (await page.getByTestId('as-suggest').count()) === 3 && (await page.getByTestId('as-empty').innerText()).includes('무엇을 도와드릴까요'))
+  check('A3 빈 칸이면 보내기 꺼짐', await page.getByTestId('as-send').isDisabled())
+  await shot(page, 'pc-empty')
+
+  // B. 첫 질문 — 업체 자료 · 기억 · 문서 · 할 일
+  slow = 1500
+  await page.getByTestId('as-input').fill('한솔테크 정책자금 어떻게 진행하면 좋을까? 기억해 줘: 나는 첫 상담을 무료로 해')
+  await page.getByTestId('as-send').click()
+  await page.getByTestId('as-steps').waitFor({ timeout: 5000 })
+  const stepsText = await page.getByTestId('as-steps').innerText()
+  check('B1 진행 단계 — 질문 읽기 · 답 쓰는 중 n초 · [멈추기]', stepsText.includes('질문 읽기') && /답 쓰는 중 · \d+초/.test(stepsText) && (await page.getByTestId('as-stop').isVisible()), stepsText)
+  await shot(page, 'pc-busy')
+  await page.waitForFunction(() => document.querySelectorAll('[data-testid="as-bot"]').length > 0 && !document.querySelector('[data-testid="as-busy"]'), null, { timeout: 20000 })
+  slow = 0
+  await page.waitForTimeout(400)
+  const u1 = lastUser()
+  check('B2 서버 단추 assistant.chat · 업체(한솔테크) 자료 · 할 일 같이 보냄', u1.includes('한솔테크') && /업체 · 한솔테크/.test(u1) && u1.includes('내 할 일'), u1.slice(0, 400))
+  check('B3 대표 이름(김대표) · 휴대폰 번호는 보내지 않음', !u1.includes('김대표') && !/01[016789]-?\d{3,4}-?\d{4}/.test(u1))
+  check('B4 앞선 대화 없음(첫 질문)', !u1.includes('앞선 대화'))
+  check('B5 답 본문(굵은 글 · 목록) · 모델 꼬리표', (await page.getByTestId('as-bot-body').first().locator('strong').count()) >= 1 && (await page.getByTestId('as-bot-body').first().locator('li').count()) === 2 && (await page.getByTestId('as-bot').first().innerText()).includes('Gemini'))
+  check('B6 문서 카드 하나 · 오른쪽 판이 저절로 열림(제목 · 표 · 굵은 글)', (await page.getByTestId('as-doc-card').count()) === 1 && (await page.getByTestId('as-doc-panel').isVisible()) && (await page.getByTestId('as-doc-title').innerText()) === '한솔테크 정책자금 계획' && (await page.getByTestId('as-doc-body').locator('table').count()) === 1 && (await page.getByTestId('as-doc-body').locator('strong').count()) >= 1)
+  const saved = await page.getByTestId('as-mem-saved').innerText()
+  check('B7 기억했어요 두 줄 — 답이 고른 것 + 직접 말한 것', saved.includes('운전자금 1억') && saved.includes('첫 상담을 무료') && (await page.getByTestId('as-mem-undo').count()) === 2, saved)
+  check('B8 머리 \'기억 2\'', (await page.getByTestId('as-mem-toggle').innerText()).includes('2'))
+  check('B9 답 아래 \'같이 보고 답했어요\' · 이어서 누를 말 둘', (await page.getByTestId('as-sent-note').innerText()).includes('같이 보고 답했어요') && (await page.getByTestId('as-next-chip').count()) === 2)
+  check('B10 근거 · 참고는 접힘', (await page.getByTestId('as-more').count()) === 1 && !(await page.getByText('업력 7년 · 직원 12명').isVisible()))
+  await shot(page, 'pc-answer')
+
+  // C. 문서 고치기 → 저장
+  await page.getByTestId('as-doc-copy').click()
+  await page.waitForTimeout(200)
+  const clip = await page.evaluate(() => navigator.clipboard.readText())
+  check('C1 문서 [복사] = 문서 글 그대로', clip.includes('## 한솔테크 정책자금 진행 순서') && clip.includes('| 1 | **재무제표 3년** 받기 |'))
+  await page.getByTestId('as-doc-edit').click()
+  await page.getByTestId('as-doc-editor').fill(DOC_BODY + '\n- 고친 줄: 보증 한도 확인')
+  await page.getByTestId('as-doc-save').click()
+  await page.waitForTimeout(300)
+  check('C2 고치기 → 저장 → 판에 고친 줄', (await page.getByTestId('as-doc-body').innerText()).includes('고친 줄: 보증 한도 확인'))
+  await page.getByTestId('as-doc-close').click()
+  check('C3 [닫기] → 판 사라짐 · 카드 누르면 다시', (await page.getByTestId('as-side').count()) === 0)
+
+  // D. 기억 [취소] · 할 일로
+  await page.getByTestId('as-mem-undo').first().click()
+  await page.waitForTimeout(300)
+  check('D1 기억 [취소] → 한 줄만 남고 \'기억 1\'', (await page.getByTestId('as-mem-undo').count()) === 1 && (await page.getByTestId('as-mem-toggle').innerText()).includes('1'))
+  await page.getByTestId('as-todo-add').click()
+  await page.waitForTimeout(500)
+  check('D2 [할 일로] → \'넣었어요\'(다시 못 누름)', (await page.getByTestId('as-todo-add').innerText()).includes('넣었어요') && (await page.getByTestId('as-todo-add').isDisabled()))
+  const journal = await page.evaluate(() => {
+    for (const k of Object.keys(localStorage)) if (/journal/i.test(k)) {
+      try {
+        const v = JSON.parse(localStorage.getItem(k) ?? '[]')
+        const arr = Array.isArray(v) ? v : v.entries ?? []
+        const hit = arr.find((e) => String(e.content ?? '').includes('재무제표 3년 받기'))
+        if (hit) return hit
+      } catch { /* */ }
+    }
+    return null
+  })
+  check('D3 업무 일기에 할 일 한 줄 · 기한 있음', !!journal && journal.entryType === 'follow_up' && !!journal.dueDate, journal)
+
+  // E. 같은 대화 다음 질문 → 앞선 대화 · 이어서 누를 말
+  await page.getByTestId('as-next-chip').first().click()
+  await page.waitForFunction(() => document.querySelectorAll('[data-testid="as-bot"]').length >= 2 && !document.querySelector('[data-testid="as-busy"]'), null, { timeout: 20000 })
+  await page.waitForTimeout(300)
+  const u2 = lastUser()
+  check('E1 이어서 누를 말 → 바로 다음 질문 · 보낸 자료에 \'앞선 대화\'', u2.includes('신청 서류 목록 뽑아 줘') && u2.includes('앞선 대화'), u2.slice(0, 300))
+  check('E2 \'앞선 대화\' 의 내 말도 대표 이름 가림', !u2.includes('김대표'))
+
+  // F. 새 대화 → 다른 대화에서도 기억
+  await page.getByTestId('as-new').click()
+  await page.waitForTimeout(300)
+  check('F1 [새 대화] → 빈 화면', await page.getByTestId('as-empty').isVisible())
+  await send(page, '지난번에 내가 말한 거 기억해?')
+  const u3 = lastUser()
+  check('F2 새 대화에서도 \'내 기억\'(첫 상담 무료) · 앞선 대화 없음', u3.includes('내 기억') && u3.includes('첫 상담을 무료') && !u3.includes('앞선 대화'), u3.slice(0, 400))
+  check('F3 [취소] 한 기억은 안 보냄', !u3.includes('운전자금 1억이 급함'))
+
+  // G. 새로 고침 → 목록 두 대화 · 그대로
+  await page.reload({ waitUntil: 'networkidle' })
+  await page.getByTestId('assistant-page').waitFor()
+  await page.waitForTimeout(500)
+  await page.getByTestId('as-list-toggle').click()
+  await page.getByTestId('as-list').waitFor()
+  const rows = await page.getByTestId('as-list-row').allInnerTexts()
+  check('G1 새로 고쳐도 왼쪽 목록에 두 대화(오늘)', rows.length === 2 && (await page.getByTestId('as-list').innerText()).includes('오늘'), rows)
+  await page.getByTestId('as-list-row').filter({ hasText: '한솔테크' }).first().click()
+  await page.waitForTimeout(400)
+  check('G2 누르면 그 대화 그대로(답 2 · 문서 카드)', (await botCount(page)) === 2 && (await page.getByTestId('as-doc-card').count()) === 1)
+  await page.getByTestId('as-doc-card').click()
+  await page.waitForTimeout(200)
+  check('G3 고친 문서도 그대로', (await page.getByTestId('as-doc-body').innerText()).includes('고친 줄: 보증 한도 확인'))
+  await page.getByTestId('as-doc-close').click()
+  check('G4 할 일 \'넣었어요\' 도 그대로', (await page.getByTestId('as-todo-add').innerText()).includes('넣었어요'))
+  await page.getByTestId('as-list-remove').nth(1).click()
+  check('G5 지우기 → 한 번 더 묻기', (await page.getByTestId('as-list-remove-yes').count()) === 1)
+  await page.getByTestId('as-list-remove-yes').click()
+  await page.waitForTimeout(300)
+  check('G6 지운 뒤 목록 한 줄', (await page.getByTestId('as-list-row').count()) === 1)
+  await shot(page, 'pc-list')
+  await page.getByTestId('as-list-close').click()
+
+  // H. 기억 창고
+  await page.getByTestId('as-mem-toggle').click()
+  await page.getByTestId('as-mem-panel').waitFor()
+  await page.getByTestId('as-mem-input').fill('제안서는 늘 4장 안으로')
+  await page.getByTestId('as-mem-add').click()
+  await page.waitForTimeout(200)
+  check('H1 직접 넣기 → 기억 창고 맨 위', (await page.getByTestId('as-mem-row').first().innerText()).includes('제안서는 늘 4장') && (await page.getByTestId('as-mem-row').first().innerText()).includes('직접 넣음'))
+  await page.getByTestId('as-mem-pin').nth(1).click()
+  await page.waitForTimeout(200)
+  await page.getByTestId('as-mem-edit').first().click()
+  await page.getByTestId('as-mem-edit-input').fill('제안서는 늘 4장 안으로(표지 빼고)')
+  await page.getByTestId('as-mem-edit-input').press('Enter')
+  await page.waitForTimeout(200)
+  const memText = await page.getByTestId('as-mem-list').innerText()
+  check('H2 고정 · 고치기', memText.includes('고정') && memText.includes('(표지 빼고)'), memText)
+  await shot(page, 'pc-memory')
+  const nMem = await page.getByTestId('as-mem-row').count()
+  await page.getByTestId('as-mem-remove').last().click()
+  await page.waitForTimeout(200)
+  check('H3 지우기 → 한 줄 줄어듦', (await page.getByTestId('as-mem-row').count()) === nMem - 1)
+  await page.reload({ waitUntil: 'networkidle' })
+  await page.getByTestId('assistant-page').waitFor()
+  await page.waitForTimeout(400)
+  await page.getByTestId('as-mem-toggle').click()
+  check('H4 새로 고쳐도 기억 창고 그대로(고친 글 · 고정 · 지움)', (await page.getByTestId('as-mem-row').count()) === nMem - 1 && (await page.getByTestId('as-mem-list').innerText()).includes('(표지 빼고)'))
+  await page.getByTestId('as-mem-close').click()
+
+  // I. 글 파일 넣기(녹취록)
+  await page.getByTestId('as-new').click()
+  // 한글 이름 파일 — 경로로 넘기면 Playwright 가 change 를 안 내는 경우가 있어 내용으로 넘긴다(사람이 고르는 것과 같은 File)
+  await page.getByTestId('as-file-input').setInputFiles({ name: '세무 강의 녹취.txt', mimeType: 'text/plain', buffer: Buffer.from('오늘 강의는 가지급금 정리입니다.\n김대표 사례를 보면\n배당은 이익잉여금 안에서만 가능합니다.\n연락처 010-9876-5432', 'utf8') })
+  await page.waitForTimeout(300)
+  check('I1 글 파일 칩(이름 · 글자 수)', (await page.getByTestId('as-files').innerText()).includes('세무 강의 녹취.txt'))
+  check('I2 파일만 있어도 보내기 켜짐', !(await page.getByTestId('as-send').isDisabled()))
+  await send(page, '강의 녹취 정리해 줘')
+  const u4 = lastUser()
+  check('I3 보낸 자료 \'첨부\' 에 녹취 글(줄바꿈째)', u4.includes('첨부') && u4.includes('가지급금 정리입니다') && u4.includes('이익잉여금'), u4.slice(0, 500))
+  check('I4 녹취 속 등록 업체 대표 이름 · 휴대폰은 가림', !u4.includes('김대표') && !u4.includes('9876-5432'))
+  check('I5 내 말 위에 첨부 칩 · 답이 고른 \'배운 것\' 기억 두 줄', (await page.getByTestId('as-me-attach').count()) === 1 && (await page.getByTestId('as-mem-saved').last().locator('p').count()) === 2)
+  await page.getByTestId('as-mem-toggle').click()
+  check('I6 기억 창고에 \'배운 것\'', (await page.getByTestId('as-mem-list').innerText()).includes('배운 것'))
+  await page.getByTestId('as-mem-close').click()
+
+  // J. 업체 묶기
+  await page.getByTestId('as-new').click()
+  await page.getByTestId('as-client').click()
+  await page.getByTestId('as-client-pick').waitFor()
+  await page.getByTestId('as-client-pick').getByRole('textbox').fill('한솔')
+  await page.getByTestId('as-client-row').first().click()
+  check('J1 업체 묶기 → 단추에 업체 이름', (await page.getByTestId('as-client').innerText()).includes('한솔테크'))
+  await send(page, '이 업체 다음에 뭐 하면 돼?')
+  check('J2 이름 없이 물어도 그 업체 자료를 보냄', /업체 · 한솔테크/.test(lastUser()))
+  await page.getByTestId('as-list-toggle').click()
+  check('J3 목록 줄에 업체 이름', (await page.getByTestId('as-list').innerText()).includes('한솔테크(주)'))
+  await page.getByTestId('as-list-close').click()
+
+  // K. 오류 → 다시 보내기
+  setEnv({ GEMINI_API_KEY: undefined })
+  await send(page, '오류 나도 괜찮아?')
+  check('K1 AI 키 없음 → 오류 말풍선 · [다시 보내기]', (await page.getByTestId('as-bot-error').count()) === 1 && (await page.getByTestId('as-retry').isVisible()))
+  setEnv()
+  const nBefore = await botCount(page)
+  await page.getByTestId('as-retry').click()
+  await page.waitForFunction((n) => document.querySelectorAll('[data-testid="as-bot"]').length > n && !document.querySelector('[data-testid="as-busy"]'), nBefore, { timeout: 20000 })
+  await page.waitForTimeout(200)
+  check('K2 키 되살리고 [다시 보내기] → 답 · 오류 말풍선 사라짐 · 내 말은 한 번만', (await page.getByTestId('as-bot-error').count()) === 0 && (await page.getByTestId('as-me').filter({ hasText: '오류 나도 괜찮아?' }).count()) === 1)
+
+  // L. 멈추기
+  slow = 6000
+  await page.getByTestId('as-input').fill('느린 답 시험')
+  await page.getByTestId('as-send').click()
+  await page.getByTestId('as-stop').waitFor()
+  await page.waitForTimeout(400)
+  await page.getByTestId('as-stop').click()
+  await page.waitForTimeout(600)
+  check('L1 [멈추기] → 쓰는 중 사라짐 · 오류 말풍선 0 · 내 말은 남음', (await page.getByTestId('as-busy').count()) === 0 && (await page.getByTestId('as-bot-error').count()) === 0 && (await page.getByTestId('as-me').filter({ hasText: '느린 답 시험' }).count()) === 1)
+  slow = 0
+  await page.waitForTimeout(6000)
+
+  // M. Enter · Shift+Enter
+  await page.getByTestId('as-input').click()
+  await page.keyboard.type('첫 줄')
+  await page.keyboard.press('Shift+Enter')
+  await page.keyboard.type('둘째 줄')
+  check('M1 Shift+Enter 는 줄바꿈(안 보냄)', (await page.getByTestId('as-input').inputValue()) === '첫 줄\n둘째 줄')
+  const nb = await botCount(page)
+  await page.keyboard.press('Enter')
+  await page.waitForFunction((n) => document.querySelectorAll('[data-testid="as-bot"]').length > n && !document.querySelector('[data-testid="as-busy"]'), nb, { timeout: 20000 })
+  check('M2 Enter 는 보내기 · 칸 비움', (await page.getByTestId('as-input').inputValue()) === '' && lastUser().includes('첫 줄'))
+
+  check('N1 화면 오류 0', errors.length === 0, errors)
+  await ctx.close()
+}
+
+/* ---------------- 390 ---------------- */
+{
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'ko-KR', timezoneId: 'Asia/Seoul' })
+  const page = await ctx.newPage()
+  const errors = []
+  page.on('pageerror', (e) => errors.push(String(e)))
+  await wire(page)
+  setEnv()
+  await page.goto(BASE + '/', { waitUntil: 'networkidle' })
+  await page.evaluate(seedScript())
+  await page.evaluate(() => {
+    for (const k of Object.keys(localStorage)) if (k.includes('assistant')) localStorage.removeItem(k)
+  })
+  await page.goto(BASE + '/assistant', { waitUntil: 'networkidle' })
+  await page.getByTestId('assistant-page').waitFor()
+  await page.waitForTimeout(400)
+  check('P1 390 빈 화면 넘침 0 · 질문칸 보임', (await overflowX(page)) <= 0 && (await page.getByTestId('as-input').isVisible()))
+  await shot(page, 'm-empty')
+  await send(page, '한솔테크 정책자금 어떻게 해?')
+  const boxW = (await page.getByTestId('assistant-page').boundingBox())?.width ?? 0
+  check('P2 390 문서 판이 대화 칸을 다 덮음', ((await page.getByTestId('as-side').boundingBox())?.width ?? 0) >= boxW - 2 && boxW >= 350, boxW)
+  await shot(page, 'm-doc')
+  await page.getByTestId('as-doc-close').click()
+  check('P3 닫으면 대화 · 넘침 0', (await page.getByTestId('as-bot').count()) === 1 && (await overflowX(page)) <= 0)
+  const sendBox = await page.getByTestId('as-send').boundingBox()
+  check('P4 보내기 단추 40px 이상', (sendBox?.height ?? 0) >= 40 && (sendBox?.width ?? 0) >= 40, sendBox)
+  const wide = await page.evaluate(() => [...document.querySelectorAll('[data-testid="as-thread"] *')].filter((e) => e.getBoundingClientRect().right > window.innerWidth + 1).length)
+  check('P5 대화 안 넘침 0', wide === 0, wide)
+  await shot(page, 'm-answer')
+  await page.getByTestId('as-list-toggle').click()
+  check('P6 목록은 대화 칸을 다 덮는 판 · 닫기', ((await page.getByTestId('as-list').boundingBox())?.width ?? 0) >= boxW - 2 && (await page.getByTestId('as-list-close').isVisible()))
+  const navTop = await page.evaluate(() => { const n = document.querySelector('nav[aria-label*="아래"], [data-testid="mobile-nav"]'); return n ? n.getBoundingClientRect().top : window.innerHeight })
+  const boxBottom = await page.evaluate(() => document.querySelector('[data-testid="assistant-page"]').getBoundingClientRect().bottom)
+  check('P8 대화 칸이 아래 메뉴에 가리지 않음(질문칸 보임)', boxBottom <= navTop + 1, { boxBottom, navTop })
+  await page.getByTestId('as-list-close').click()
+  check('P7 390 화면 오류 0', errors.length === 0, errors)
+  await ctx.close()
+}
+
+await browser.close()
+console.log(`\nqa:assistant: ${pass} passed, ${fail} failed`)
+if (fail > 0) process.exit(1)

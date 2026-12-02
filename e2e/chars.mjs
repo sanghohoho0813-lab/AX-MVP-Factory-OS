@@ -47,6 +47,7 @@ const T = 'T'
  */
 export const CHAR_SCREENS = [
   ['오늘', '확인할 것', '/ops/decide', T, T],
+  ['오늘', 'AI 비서', '/assistant', T, T],
   ['고객', '고객 관리', '/ops/clients', T, T],
   ['고객', '업체 개요', '/ops/clients/cli_hansol', T, T],
   ['고객', '업체 · 맞춤 추천', '/ops/clients/cli_hansol?tab=smart', T, T],

@@ -10,6 +10,7 @@ import { callAssist, type AssistAnswer, type AssistRun } from '../aiAssist/clien
 import { newRequestId, readChoice } from '../aiAssist/store'
 import { answerOf, chatAnswerOf } from '../aiAssist/looseJson'
 import { findClients } from '../homeAsk/homeAsk'
+import { personNames, safeText } from '../aiAssist/context'
 import { ASSISTANT_ID, attachmentSection, memorySection, priorSection, type ChatAttachment, type ChatMessage, type Memory } from './model'
 
 export interface TurnInput {
@@ -49,10 +50,12 @@ export function todoSection(journal: readonly JournalEntry[], clients: readonly 
     .sort((a, b) => (a.dueDate || '9999').localeCompare(b.dueDate || '9999'))
     .slice(0, 30)
   if (!open.length) return null
+  // 할 일 글에 섞인 사람 이름(대표 · 담당자 · 주주) · 전화번호는 가린다 — 업체 묶음과 같은 규칙(safeText)
+  const names = clients.flatMap((c) => personNames(c))
   return {
     name: '내 할 일(늦은 것 · 오늘 · 7일 안)',
     rows: open.map((j) => ({
-      할일: j.content.replace(/\s+/g, ' ').slice(0, 120),
+      할일: safeText(j.content, names, 120),
       기한: j.dueDate || '',
       상태: j.dueDate && j.dueDate < today ? '늦음' : j.dueDate === today ? '오늘' : '',
       업체: j.clientId ? byId.get(j.clientId)?.companyName ?? '' : '',
@@ -64,6 +67,20 @@ export interface TurnContext {
   bundle: AssistBundle
   sent: TurnSent
   focusIds: string[]
+  /** 보낼 물음 — 등록된 업체의 사람 이름을 '(이름)' 으로 가린 것 */
+  ask: string
+}
+
+/** 등록된 업체의 사람 이름(대표 · 담당자 · 주주)을 '(이름)' 으로 — 줄바꿈은 그대로(녹취 · 앞선 대화). 전화 · 주민번호는 서버가 한 번 더 가린다 */
+export function maskNames(text: string, names: readonly string[]): string {
+  let out = text
+  for (const n of [...new Set(names.map((x) => x.trim()).filter((x) => x.length >= 2))].sort((a, b) => b.length - a.length)) out = out.split(n).join('(이름)')
+  return out
+}
+
+function maskSection(sec: AssistSection | null, names: readonly string[]): AssistSection | null {
+  if (!sec || !names.length) return sec
+  return { ...sec, rows: sec.rows.map((row) => Object.fromEntries(Object.entries(row).map(([k, v]) => [k, typeof v === 'string' && k !== 'ref' ? maskNames(v, names) : v])) as typeof row) }
 }
 
 /** 보낼 자료 묶기 — 순서가 곧 우선순위(서버는 칸 12개 · 4만 자까지): 내 기억 → 첨부 → 물어본 업체 → 할 일 → 앞선 대화 */
@@ -72,9 +89,11 @@ export async function buildTurnContext(i: TurnInput): Promise<TurnContext> {
   const focusIds = [...new Set([i.clientId, ...found].filter(Boolean))].slice(0, 2)
   const focus = focusIds.map((id) => i.clients.find((c) => c.id === id)).filter((c): c is ClientOpsRecord => !!c)
   const nameOf = (id: string) => i.clients.find((c) => c.id === id)?.companyName ?? ''
-  const { section: memSec, used } = memorySection(i.memories, i.question, focusIds, nameOf)
-  const attSec = attachmentSection(i.attachments, i.prior)
-  const prior = priorSection(i.prior)
+  const names = i.clients.flatMap((c) => personNames(c))
+  const { section: memRaw, used } = memorySection(i.memories, i.question, focusIds, nameOf)
+  const memSec = maskSection(memRaw, names)
+  const attSec = maskSection(attachmentSection(i.attachments, i.prior), names)
+  const prior = maskSection(priorSection(i.prior), names)
   const todos = todoSection(i.journal, i.clients, i.today)
   let parts: { bundle: AssistBundle; rename?: (n: string) => string }[] = []
   if (focus.length) {
@@ -93,6 +112,7 @@ export async function buildTurnContext(i: TurnInput): Promise<TurnContext> {
   return {
     bundle,
     focusIds,
+    ask: maskNames(i.question, names),
     sent: {
       clients: focus.map((c) => ({ id: c.id, name: c.companyName })),
       memories: used.length,
@@ -112,7 +132,7 @@ export interface TurnResult {
 }
 
 export async function runTurn(ctx: TurnContext, question: string, signal?: AbortSignal): Promise<TurnResult> {
-  const run = await callAssist({ requestId: newRequestId(), assistId: ASSISTANT_ID, page: 'today', choice: readChoice(), context: ctx.bundle.context, ask: question.slice(0, 2000), signal })
+  const run = await callAssist({ requestId: newRequestId(), assistId: ASSISTANT_ID, page: 'today', choice: readChoice(), context: ctx.bundle.context, ask: (ctx.ask || question).slice(0, 2000), signal })
   const answer = run.structured ?? answerOf(run) ?? chatAnswerOf({ structured: null, raw: run.raw, finish: run.finish })
   const ids = ctx.bundle.ids ?? {}
   return { run, answer, idOf: (ref) => (ref ? ids[ref.trim().toLowerCase()] ?? ids[ref.trim()] : undefined) }

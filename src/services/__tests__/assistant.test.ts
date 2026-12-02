@@ -3,7 +3,8 @@
  */
 import { ATTACH_BUDGET, MAX_MESSAGES, attachmentSection, conversationOf, docFileName, explicitMemory, freshMemories, groupByDay, memoryOf, memorySection, priorSection, sameMemory, splitAnswer, titleFrom, withMessage, type ChatMessage, type Conversation, type Memory } from '../assistant/model'
 import { fitForSave } from '../assistant/store'
-import { todoSection } from '../assistant/turn'
+import { maskNames, todoSection } from '../assistant/turn'
+import { isCustomerHiddenPath, MODULES } from '../../config/moduleRegistry'
 import type { JournalEntry } from '../../types/bridge'
 import type { ClientOpsRecord } from '../../types/clientOps'
 
@@ -84,7 +85,7 @@ const mem = (id: string, text: string, extra: Partial<Memory> = {}): Memory => (
   check('G1 같은 기억 — 띄어쓰기 · 기호 무시 · 한쪽이 품으면 같음', sameMemory('주력 상품은 정책자금 컨설팅', '주력상품은 정책자금컨설팅.') && sameMemory('스레드 글은 반말 금지', '스레드 글은 반말 금지 — 존댓말로') && !sameMemory('정책자금', '연구소'))
   const fresh = freshMemories([{ text: '주력 상품은 정책자금 컨설팅', ref: '' }, { text: '새 사실 하나 둘 셋', ref: '' }, { text: '새 사실 하나 둘 셋', ref: '' }], [mem('x', '주력상품은 정책자금 컨설팅')])
   check('G2 새로 넣을 기억만 — 이미 있는 것 · 같은 답 안 겹침 빼고', fresh.length === 1 && fresh[0].text === '새 사실 하나 둘 셋', fresh)
-  check('G3 "기억해 줘: …" 를 읽는다', explicitMemory('기억해 줘: 우리 회사 상담료는 첫 상담 무료') === '우리 회사 상담료는 첫 상담 무료' && explicitMemory('이거 기억나?') === '')
+  check('G3 "기억해 줘: …" 를 읽는다', explicitMemory('기억해 줘: 우리 회사 상담료는 첫 상담 무료') === '우리 회사 상담료는 첫 상담 무료' && explicitMemory('이거 기억나?') === '' && explicitMemory('정책자금 어떻게 해? 기억해 줘: 나는 첫 상담을 무료로 해') === '나는 첫 상담을 무료로 해' && explicitMemory('이거 기억해 줘?') === '')
   check('G4 문서 파일 이름 — 못 쓰는 글자 빼고 .md', docFileName('제안서: 한솔/테크?') === '제안서 한솔 테크.md' && docFileName('') === '문서.md')
 }
 
@@ -99,6 +100,17 @@ const mem = (id: string, text: string, extra: Partial<Memory> = {}): Memory => (
   const huge = conv(Array.from({ length: 10 }, (_, i) => msg(`z${i}`, 'user', `말${i}`, { attachments: [{ name: 'a', chars: 50000, text: 'x'.repeat(50000) }] })))
   const fit = fitForSave(huge, 200_000)
   check('H3 줄이 너무 크면 오래된 첨부 글부터 비우고 · 말은 최대한 남긴다', JSON.stringify(fit).length <= 200_000 && fit.messages.length === 10 && fit.messages[9].attachments?.[0].text.length === 50000, { size: JSON.stringify(fit).length, n: fit.messages.length })
+}
+
+// 9. 이름 가리기 · 고객 화면
+{
+  const names = ['김대표', '이담당', '김']
+  check('I1 등록된 업체의 사람 이름은 (이름) 으로 — 줄바꿈 그대로 · 한 글자 이름은 건드리지 않음', maskNames('김대표님과 통화\n이담당 회신 · 김치', names) === '(이름)님과 통화\n(이름) 회신 · 김치')
+  const j: JournalEntry = { id: 'p', workspaceId: null, ownerId: null, entryDate: '2026-12-01', entryType: 'call', content: '김대표 통화 010-1234-5678', clientId: 'cl1', projectId: null, serviceKey: null, dueDate: '', pinned: true, completed: false, completedAt: null, createdAt: NOW, updatedAt: NOW }
+  const t = todoSection([j], [{ id: 'cl1', companyName: '한솔테크', representativeName: '김대표' } as ClientOpsRecord], '2026-12-02')
+  const row = String(t?.rows[0]?.할일 ?? '')
+  check('I2 할 일 글의 대표 이름 · 휴대폰은 가려서 보냄', !row.includes('김대표') && !row.includes('1234-5678') && row.includes('(이름)'), row)
+  check('I3 AI 비서는 구독 고객에게 닫힘(대표 · 내부 팀장만) · 오늘 화면은 그대로', isCustomerHiddenPath('/assistant') && !isCustomerHiddenPath('/') && MODULES.some((m) => m.key === 'assistant' && m.path === '/assistant' && m.group === 'today'))
 }
 
 console.log(`\nassistant: ${passed} passed, ${failed} failed`)

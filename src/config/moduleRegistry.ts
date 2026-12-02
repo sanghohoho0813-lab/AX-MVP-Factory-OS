@@ -32,6 +32,7 @@ import {
   Sparkles,
   Stamp,
   CircleHelp,
+  MessageSquareText,
 } from 'lucide-react'
 import { SALES_EXTRA_PATHS, SALES_TAB_PATHS, isCustomerClosedSalesPath } from './salesTabs'
 import { REVIEW_HUB_PATH, type ToolDefinition, liveTools, movedTools, reviewTools } from './toolRegistry'
@@ -241,6 +242,8 @@ function movedToPaths(target: string): string[] {
 // D-283 아이콘은 지금 전부 임시 — 대표가 만든 아이콘이 오면 iconSlots.ts 표에서만 바꾼다(여기 icon 은 임시 아이콘)
 export const MODULES: ModuleDefinition[] = withSlotIcons<ModuleDefinition>([
   { key: 'today', label: '오늘', path: '/', icon: Sun, group: 'today', accent: 'overview', enabled: true, exact: true },
+  // D-711 AI 비서 — 대표(2026-12-02) "궁금하면 GPT · 클로드보다 내 운영 체계를 먼저 찾게". 대화 · 기억 · 업체 자료(구독 고객에게는 닫힘 — CUSTOMER_CLOSED_EXTRA)
+  { key: 'assistant', label: 'AI 비서', path: '/assistant', icon: MessageSquareText, group: 'today', accent: 'ai', enabled: true, hint: '물어보거나 시키면 — 기억 · 업체 자료 · 할 일을 같이 보고 답' },
   // D-103: 오늘 기록 · 주간 돌아보기 · 전체 기록은 일정 안의 탭이다 — 그 주소에서도 '일정' 에 불이 켜진다
   // D-158: 프로그램이 준비한 것에 맞다 · 아니다만 고르는 곳
   { key: 'decide', label: '확인할 것', path: '/ops/decide', icon: CheckCheck, group: 'today', accent: 'overview', enabled: true, hint: '자료에서 읽은 정보 · 해 볼 만한 일 · 맞는 지원사업 · 서류 기한' },
@@ -337,10 +340,13 @@ const underBase = (pathname: string, base: string) => pathname === base || pathn
  * 영업자 정산 · 1차 미팅 체크리스트는 대표 전용 줄(ownerOnly)이라 Pilot 등급에게 이미 닫혀 있다.
  */
 const CUSTOMER_HIDDEN_GROUPS: ReadonlySet<ModuleGroupKey> = new Set<ModuleGroupKey>(['modules'])
+/** D-711 구독 고객에게 따로 닫는 주소 — AI 비서(대표 · 내부 팀장만. 고객에게 여는 것은 대표 결정) */
+const CUSTOMER_CLOSED_EXTRA = ['/assistant']
 
 /** 고객 계정에게 닫는 주소 — 전문 모듈 묶음의 줄(도구 포함)이 맡는 주소 전부(메뉴와 같은 표에서 계산) + D-617 영업 관리 안 우리 회사 상품 · 전략 화면 */
 export function isCustomerHiddenPath(pathname: string): boolean {
   if (isCustomerClosedSalesPath(pathname)) return true
+  if (CUSTOMER_CLOSED_EXTRA.some((b) => pathname === b || pathname.startsWith(`${b}/`))) return true
   return MODULES.some((m) => m.enabled && CUSTOMER_HIDDEN_GROUPS.has(m.group) && moduleMatchLength(m, pathname) > 0)
 }
 

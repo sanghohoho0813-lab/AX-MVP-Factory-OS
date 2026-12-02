@@ -1,0 +1,539 @@
+/**
+ * D-711 AI 비서 — 대표(2026-12-02) "클로드급으로 다 바꿔 보자 · 어느 대화에서 하든 다 기억하고 연결되게 · 궁금하면 내 운영 체계를 먼저 찾게".
+ *
+ *  가운데  대화(Claude 처럼 — 내 말 오른쪽 · AI 답 왼쪽 · 맨 아래 질문칸 · Enter 보내기)
+ *  오른쪽  누른 문서(복사 · 내려받기 · 고치기) · 기억 창고(모든 대화가 같이 쓰는 기억)
+ *  왼쪽    대화 목록(오늘 · 어제 · 지난 7일 · 이전) — 접히는 판
+ *
+ * 'Claude 보다 나은 점' — 묻지 않아도 내 기억 · 물어본 업체의 OS 판정 · 일정 · 서류 · 내 할 일을 같이 보고 답한다.
+ * 답에서 나온 기억은 기억 창고로(모든 대화 · 모든 기기) · 할 일은 일정으로 · 업체 이야기는 그 업체에 묶인다.
+ * 저장: 기존 모듈 기록(새 표 · 운영 SQL 0). AI: 서버 단추 assistant.chat(문지기 · 팀장/고객 모델 제한 · 내부 자료 잠금 그대로).
+ */
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { Brain, Building2, ListIcon, Loader2, MessageSquarePlus, Paperclip, SendHorizontal, Square, X } from 'lucide-react'
+import { AuthContext } from '../auth/authContext'
+import { useAiAssistAccess } from '../auth/ownerAiAccess'
+import { useViewingPilot } from '../auth/osAccess'
+import { useToast } from '../components/ui/toastContext'
+import { copyText } from '../lib/copyText'
+import { downloadText } from '../components/consulting/studioParts'
+import { generateId } from '../storage/localStore'
+import { todayLocalDate } from '../lib/appClock'
+import { CHAT_TINT } from '../lib/pageChat'
+import { listClients } from '../services/clientOpsService'
+import { createJournalEntry, listJournal } from '../services/journalService'
+import { AssistError } from '../services/aiAssist/client'
+import { dueFromWhen, todoText } from '../services/aiAssist/actions'
+import { BotBubble, BotRow } from '../components/chat/bubbles'
+import { AssistantMessage, UserMessage, type AnswerActions } from '../components/assistant/AnswerBlock'
+import { DocPanel, MemoryPanel } from '../components/assistant/SidePanel'
+import { ConversationList } from '../components/assistant/ConversationList'
+import type { ClientOpsRecord } from '../types/clientOps'
+import type { JournalEntry } from '../types/bridge'
+import { MAX_ATTACH, explicitMemory, freshMemories, replaceMessage, splitAnswer, titleFrom, withMessage, type ChatAttachment, type ChatMessage, type Conversation, type Memory } from '../services/assistant/model'
+import { loadConversations, loadMemories, removeConversation, removeMemory, saveConversation, saveMemory } from '../services/assistant/store'
+import type { TurnSent } from '../services/assistant/turn'
+
+const SUGGEST = ['오늘 뭐부터 할까?', '스레드 글 하나 써 줘', '강의 녹취록 정리해 줘']
+const ATTACH_ACCEPT = '.txt,.md,.csv,.srt,.vtt,.json,text/plain,text/markdown'
+const FILE_MAX_BYTES = 2_000_000
+
+type Panel = { kind: 'doc'; msgId: string; index: number } | { kind: 'memory' } | null
+interface Busy {
+  convId: string
+  startedAt: number
+  sent: TurnSent | null
+  abort: AbortController
+}
+
+const nowIso = () => new Date().toISOString()
+const newConv = (owner: string, clientId = ''): Conversation => ({ id: `aic_${generateId()}`, title: '새 대화', clientId, owner, createdAt: nowIso(), updatedAt: nowIso(), messages: [] })
+
+function sentLine(s: TurnSent): string {
+  const parts = [
+    s.memories ? `기억 ${s.memories}개` : '',
+    s.clients.length ? s.clients.map((c) => c.name).join(' · ') : '',
+    s.priorTurns ? `앞선 대화 ${s.priorTurns}개` : '',
+    s.todos ? `할 일 ${s.todos}개` : '',
+    s.attachments ? `첨부 ${s.attachments}개` : '',
+  ].filter(Boolean)
+  return parts.length ? `${parts.join(' · ')}를 같이 보고 답했어요` : ''
+}
+
+export function AssistantPage() {
+  const auth = useContext(AuthContext)
+  const access = useAiAssistAccess()
+  // 대표가 팀장 화면으로 볼 때는 쓰지 않는다 — 대화 · 기억이 팀장 작업공간에 섞이지 않게(그 보기는 읽기만)
+  const viewing = useViewingPilot() !== null
+  const { showToast } = useToast()
+  const ws = auth?.currentWorkspaceId ?? null
+  const owner = auth?.session?.user.id ?? 'local'
+  const today = todayLocalDate()
+
+  const [convs, setConvs] = useState<Conversation[]>([])
+  const [activeId, setActiveId] = useState('')
+  const [draftConv, setDraftConv] = useState<Conversation>(() => newConv(owner))
+  const [memories, setMemories] = useState<Memory[]>([])
+  const [clients, setClients] = useState<ClientOpsRecord[]>([])
+  const [journal, setJournal] = useState<JournalEntry[]>([])
+  const [loaded, setLoaded] = useState(false)
+  const [loadError, setLoadError] = useState('')
+  const [text, setText] = useState('')
+  const [files, setFiles] = useState<ChatAttachment[]>([])
+  const [panel, setPanel] = useState<Panel>(null)
+  const [listOpen, setListOpen] = useState(false)
+  const [pickOpen, setPickOpen] = useState(false)
+  const [pickQ, setPickQ] = useState('')
+  const [busy, setBusy] = useState<Busy | null>(null)
+  const [, setTick] = useState(0)
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const fileRef = useRef<HTMLInputElement>(null)
+  const inputRef = useRef<HTMLTextAreaElement>(null)
+  const convsRef = useRef<Conversation[]>([])
+  const memRef = useRef<Memory[]>([])
+  convsRef.current = convs
+  memRef.current = memories
+
+  const active = useMemo(() => convs.find((c) => c.id === activeId) ?? draftConv, [convs, activeId, draftConv])
+  const clientName = useCallback((id: string) => (id ? clients.find((c) => c.id === id)?.companyName ?? '' : ''), [clients])
+
+  // 처음 — 대화 · 기억 · 업체 · 할 일을 함께 읽는다(못 읽은 것이 있어도 화면은 연다)
+  useEffect(() => {
+    let alive = true
+    setLoaded(false)
+    void Promise.allSettled([loadConversations(ws, owner), loadMemories(ws, owner), listClients(ws), listJournal(ws)]).then(([c, m, cl, j]) => {
+      if (!alive) return
+      if (c.status === 'fulfilled') setConvs(c.value)
+      if (m.status === 'fulfilled') setMemories(m.value)
+      if (cl.status === 'fulfilled') setClients(cl.value)
+      if (j.status === 'fulfilled') setJournal(j.value)
+      setLoadError(c.status === 'rejected' || m.status === 'rejected' ? '지난 대화 · 기억을 못 읽었어요 — 새로 고쳐 주세요.' : '')
+      setLoaded(true)
+    })
+    return () => {
+      alive = false
+    }
+  }, [ws, owner])
+
+  // 쓰는 중 — 1초마다 걸린 시간
+  useEffect(() => {
+    if (!busy) return
+    const t = window.setInterval(() => setTick((n) => n + 1), 1000)
+    return () => window.clearInterval(t)
+  }, [busy])
+
+  // 새 말 · 쓰는 중이면 맨 아래로
+  useEffect(() => {
+    const el = scrollRef.current
+    if (el) el.scrollTop = el.scrollHeight
+  }, [active.messages.length, busy?.sent, activeId])
+
+  const putConv = useCallback(
+    (c: Conversation, persist = true) => {
+      setConvs((list) => [c, ...list.filter((x) => x.id !== c.id)].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)))
+      if (persist) void saveConversation(ws, c).catch(() => showToast('대화를 저장하지 못했어요 — 이 화면에는 남아 있어요. 잠시 뒤 다시 말하면 함께 저장돼요.'))
+    },
+    [ws, showToast],
+  )
+
+  const startNew = (closeList = true) => {
+    if (busy) return
+    setActiveId('')
+    setDraftConv(newConv(owner, ''))
+    setPanel(null)
+    if (closeList) setListOpen(false)
+    setText('')
+    setFiles([])
+    window.setTimeout(() => inputRef.current?.focus(), 0)
+  }
+
+  const currentConv = (id: string): Conversation | undefined => convsRef.current.find((c) => c.id === id)
+
+  /** 묻기 — 내 말을 대화에 넣고(바로 저장) → 보낼 자료 묶기 → 서버 → 답 · 기억 · 저장 */
+  const send = async (raw: string, attach: ChatAttachment[] = files, base?: Conversation) => {
+    const question = raw.trim()
+    if ((!question && !attach.length) || busy || access === 'no' || access === 'setup' || viewing) return
+    const now = nowIso()
+    const start = base ?? active
+    const isNew = !convsRef.current.some((c) => c.id === start.id)
+    const userMsg: ChatMessage = { id: `m_${generateId()}`, role: 'user', text: question, at: now, ...(attach.length ? { attachments: attach } : {}) }
+    const prior = start.messages.filter((m) => !m.error)
+    let conv = withMessage(isNew ? { ...start, title: titleFrom(question, attach), createdAt: now } : start, userMsg, now)
+    putConv(conv)
+    setActiveId(conv.id)
+    setText('')
+    setFiles([])
+    const abort = new AbortController()
+    setBusy({ convId: conv.id, startedAt: Date.now(), sent: null, abort })
+    const ask = question || '첨부한 글을 정리해 줘'
+    try {
+      const { buildTurnContext, runTurn } = await import('../services/assistant/turn')
+      const ctx = await buildTurnContext({ question: ask, attachments: attach, prior, memories: memRef.current, clients, journal, clientId: conv.clientId, today })
+      setBusy((b) => (b && b.convId === conv.id ? { ...b, sent: ctx.sent } : b))
+      const res = await runTurn(ctx, ask, abort.signal)
+      const split = splitAnswer(res.answer, '')
+      // 기억 — 답이 고른 것 + "기억해 줘: …" (이미 있는 것 · 겹침 빼고 · 첨부면 '배운 것')
+      const explicit = explicitMemory(question)
+      const found = [...split.memories, ...(explicit ? [{ text: explicit, ref: '' }] : [])]
+      const fresh = freshMemories(found, memRef.current).slice(0, attach.length ? 5 : 3)
+      const mems: Memory[] = fresh.map((f) => ({
+        id: `aim_${generateId()}`,
+        text: f.text,
+        clientId: res.idOf(f.ref) ?? conv.clientId ?? '',
+        owner,
+        kind: explicit && f.text === explicit ? 'manual' : attach.length ? 'knowledge' : 'fact',
+        source: { conversationId: conv.id, title: conv.title },
+        pinned: false,
+        createdAt: nowIso(),
+        updatedAt: nowIso(),
+      }))
+      if (mems.length) {
+        setMemories((list) => [...mems, ...list])
+        void Promise.allSettled(mems.map((m) => saveMemory(ws, m)))
+      }
+      const botMsg: ChatMessage = {
+        id: `m_${generateId()}`,
+        role: 'assistant',
+        text: split.body,
+        at: nowIso(),
+        answer: res.answer,
+        provider: res.run.provider,
+        model: res.run.servedModel || res.run.model,
+        ms: res.run.ms,
+        ...(mems.length ? { memoryIds: mems.map((m) => m.id) } : {}),
+        note: sentLine(ctx.sent),
+      }
+      conv = withMessage(currentConv(conv.id) ?? conv, botMsg, nowIso())
+      putConv(conv)
+      // 문서를 만들었으면 오른쪽 판에 바로 연다(Claude 처럼)
+      if (split.docs.length) setPanel({ kind: 'doc', msgId: botMsg.id, index: 0 })
+    } catch (e) {
+      const msg = e instanceof AssistError ? e.message : '답을 받지 못했어요 — 다시 보내 주세요.'
+      if (!(e instanceof AssistError && e.code === 'aborted')) {
+        conv = withMessage(currentConv(conv.id) ?? conv, { id: `m_${generateId()}`, role: 'assistant', text: '', at: nowIso(), error: msg }, nowIso())
+        putConv(conv)
+      }
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const retry = (errorId: string) => {
+    const c = active
+    const at = c.messages.findIndex((m) => m.id === errorId)
+    const user = [...c.messages.slice(0, at)].reverse().find((m) => m.role === 'user')
+    if (!user) return
+    const trimmed: Conversation = { ...c, messages: c.messages.filter((m) => m.id !== errorId && m.id !== user.id) }
+    putConv(trimmed, false)
+    void send(user.text, user.attachments ?? [], trimmed)
+  }
+
+  const findMsg = (msgId: string) => active.messages.find((m) => m.id === msgId)
+
+  const act: AnswerActions = {
+    openDoc: (msgId, index) => setPanel({ kind: 'doc', msgId, index }),
+    undoMemory: (msgId, memoryId) => {
+      setMemories((list) => list.filter((m) => m.id !== memoryId))
+      void removeMemory(ws, memoryId).catch(() => undefined)
+      const m = findMsg(msgId)
+      if (m) putConv(replaceMessage(active, msgId, { memoryIds: (m.memoryIds ?? []).filter((x) => x !== memoryId) }, nowIso()))
+      showToast('기억에서 뺐어요')
+    },
+    addTodo: (msgId, index) => {
+      const m = findMsg(msgId)
+      const item = m?.answer?.items[index]
+      if (!m || !item) return
+      void (async () => {
+        try {
+          const due = dueFromWhen(item.when, today)
+          await createJournalEntry(ws, auth?.session?.user.id ?? null, { entryType: 'follow_up', entryDate: today, content: todoText(item), clientId: active.clientId || null, dueDate: due })
+          putConv(replaceMessage(active, msgId, { doneTodos: [...(m.doneTodos ?? []), index] }, nowIso()))
+          showToast(due === today ? '오늘 할 일에 넣었어요' : `할 일에 넣었어요 · 기한 ${due.slice(5).replace('-', '/')}`)
+          void listJournal(ws).then(setJournal).catch(() => undefined)
+        } catch {
+          showToast('할 일을 넣지 못했어요 — 잠시 뒤 다시 눌러 주세요.')
+        }
+      })()
+    },
+    ask: (t) => void send(t, []),
+    copy: (t) => void copyText(t).then((ok) => showToast(ok ? '복사했어요' : '복사하지 못했어요')),
+    retry,
+  }
+
+  const openDoc = panel?.kind === 'doc' ? findMsg(panel.msgId) : undefined
+  const docItem = openDoc ? splitAnswer(openDoc.answer ?? null, openDoc.text).docs[panel?.kind === 'doc' ? panel.index : 0] : undefined
+
+  const saveDoc = (body: string) => {
+    if (panel?.kind !== 'doc' || !openDoc?.answer || !docItem) return
+    const items = openDoc.answer.items.map((it) => (it === docItem ? { ...it, body } : it))
+    putConv(replaceMessage(active, openDoc.id, { answer: { ...openDoc.answer, items } }, nowIso()))
+    showToast('문서를 고쳐 저장했어요')
+  }
+
+  const addFiles = async (list: FileList | null) => {
+    if (!list) return
+    const next: ChatAttachment[] = []
+    for (const f of Array.from(list).slice(0, 3)) {
+      if (f.size > FILE_MAX_BYTES) {
+        showToast(`${f.name} — 너무 커요(2MB 까지). 글만 복사해 붙여 넣어 주세요.`)
+        continue
+      }
+      try {
+        const t = (await f.text()).replaceAll('\u0000', '')
+        if (!t.trim()) continue
+        next.push({ name: f.name.slice(0, 120), chars: t.length, text: t.slice(0, MAX_ATTACH) })
+      } catch {
+        showToast(`${f.name} — 글로 읽지 못했어요(글 파일 .txt · .md 를 넣어 주세요).`)
+      }
+    }
+    if (next.length) setFiles((cur) => [...cur, ...next].slice(0, 3))
+    if (fileRef.current) fileRef.current.value = ''
+  }
+
+  const setClientTag = (id: string) => {
+    setPickOpen(false)
+    setPickQ('')
+    if (convsRef.current.some((c) => c.id === active.id)) putConv({ ...active, clientId: id, updatedAt: nowIso() })
+    else setDraftConv({ ...active, clientId: id })
+  }
+
+  const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    // 한글 조합 중 Enter 는 글자 확정 — 보내지 않는다
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+      e.preventDefault()
+      void send(text)
+    }
+  }
+
+  const picked = useMemo(() => {
+    const q = pickQ.trim()
+    const live = clients.filter((c) => !c.archivedAt)
+    return (q ? live.filter((c) => c.companyName.includes(q)) : live).slice(0, 8)
+  }, [clients, pickQ])
+
+  const blocked = access === 'no' || access === 'setup' || viewing
+  const elapsed = busy ? Math.max(0, Math.round((Date.now() - busy.startedAt) / 1000)) : 0
+  const lastBot = [...active.messages].reverse().find((m) => m.role === 'assistant' && !m.error)
+  const empty = active.messages.length === 0 && !busy
+
+  return (
+    <div
+      className="relative flex h-[calc(100dvh-10.75rem)] min-h-[440px] overflow-hidden rounded-(--radius-panel) border border-slate-200 bg-white lg:h-[calc(100dvh-11rem)]"
+      data-testid="assistant-page"
+    >
+      {listOpen ? (
+        <aside className="absolute inset-0 z-30 bg-white lg:static lg:z-auto lg:w-64 lg:shrink-0 lg:border-r lg:border-slate-200">
+          <ConversationList
+            list={convs}
+            activeId={activeId}
+            today={today}
+            clientName={clientName}
+            onPick={(id) => {
+              if (busy) return
+              setActiveId(id)
+              setPanel(null)
+              if (window.matchMedia('(max-width: 1023px)').matches) setListOpen(false)
+            }}
+            onNew={() => startNew()}
+            onRemove={(id) => {
+              setConvs((list) => list.filter((c) => c.id !== id))
+              void removeConversation(ws, id).catch(() => showToast('지우지 못했어요 — 잠시 뒤 다시.'))
+              // 지금 보던 대화를 지우면 새 대화로 — 목록은 그대로 열어 둔다
+              if (id === activeId) startNew(false)
+            }}
+            onClose={() => setListOpen(false)}
+          />
+        </aside>
+      ) : null}
+
+      <section aria-label="AI 비서 대화" className="flex min-w-0 flex-1 flex-col">
+        <header className="flex items-center gap-1.5 border-b border-slate-200 px-2 py-2 sm:px-3">
+          <button type="button" onClick={() => setListOpen((v) => !v)} aria-label="대화 목록" aria-expanded={listOpen} className="tap rounded-full p-2 text-slate-700 hover:bg-slate-100" data-testid="as-list-toggle" data-guide="fn-assistant-list">
+            <ListIcon aria-hidden="true" className="size-5" />
+          </button>
+          <p className="t-card min-w-0 flex-1 truncate text-slate-900" data-testid="as-title">
+            {active.messages.length ? active.title : 'AI 비서'}
+          </p>
+          <button
+            type="button"
+            onClick={() => setPanel((p) => (p?.kind === 'memory' ? null : { kind: 'memory' }))}
+            className="tap t-sub inline-flex min-h-10 items-center gap-1 rounded-full px-2.5 font-semibold text-slate-700 hover:bg-slate-100"
+            aria-pressed={panel?.kind === 'memory'}
+            data-testid="as-mem-toggle"
+            data-guide="fn-assistant-memory"
+          >
+            <Brain aria-hidden="true" className="size-4 text-violet-600" />
+            기억 {memories.length}
+          </button>
+          <button type="button" onClick={() => startNew()} aria-label="새 대화" className="tap rounded-full p-2 text-slate-700 hover:bg-slate-100" data-testid="as-new" data-guide="fn-assistant-new">
+            <MessageSquarePlus aria-hidden="true" className="size-5" />
+          </button>
+        </header>
+
+        <div ref={scrollRef} className={`min-h-0 flex-1 overflow-y-auto ${CHAT_TINT}`} data-testid="as-thread">
+          {empty ? (
+            <div className="mx-auto flex h-full max-w-2xl flex-col items-center justify-center gap-3 px-4 text-center" data-testid="as-empty">
+              <p className="t-page text-slate-900">무엇을 도와드릴까요?</p>
+              <p className="t-sub break-keep text-slate-600">{viewing ? '팀장 화면 보기에서는 쉬어요 — 내 화면에서 써 주세요.' : blocked ? '이 계정은 AI 를 쓸 수 없어요.' : '기억하고 · 업체 자료를 보고 · 이어서 답해요'}</p>
+              {!blocked && (
+                <div className="mt-1 flex flex-wrap justify-center gap-1.5">
+                  {SUGGEST.map((s) => (
+                    <button key={s} type="button" onClick={() => void send(s, [])} className="tap t-sub min-h-10 rounded-full border border-slate-200 bg-white px-3 text-slate-800 hover:bg-slate-50" data-testid="as-suggest">
+                      {s}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {loadError ? <p className="t-sub text-red-700">{loadError}</p> : null}
+            </div>
+          ) : (
+            <div className="mx-auto flex max-w-3xl flex-col gap-4 px-3 py-4 sm:px-5">
+              {active.messages.map((m) =>
+                m.role === 'user' ? <UserMessage key={m.id} m={m} /> : <AssistantMessage key={m.id} m={m} memories={memories} last={m.id === lastBot?.id && !busy} act={act} sentNote={m.note} />,
+              )}
+              {busy && busy.convId === active.id ? (
+                <BotRow name="AI 비서" testId="as-busy">
+                  <BotBubble first>
+                    <ul className="t-sub flex flex-col gap-1 text-slate-700" role="status" data-testid="as-steps">
+                      <li>✓ 질문 읽기{busy.sent?.clients.length ? ` · 업체 ${busy.sent.clients.map((c) => c.name).join(' · ')}` : ''}</li>
+                      {busy.sent ? (
+                        <li>✓ 기억 {busy.sent.memories}개 · 앞선 대화 {busy.sent.priorTurns}개 · 할 일 {busy.sent.todos}개{busy.sent.attachments ? ` · 첨부 ${busy.sent.attachments}개` : ''} 같이 보냄</li>
+                      ) : null}
+                      <li className="flex items-center gap-1.5">
+                        <Loader2 aria-hidden="true" className="size-4 animate-spin text-violet-600" />
+                        답 쓰는 중 · {elapsed}초
+                      </li>
+                    </ul>
+                    <button type="button" onClick={() => busy.abort.abort()} className="tap t-meta mt-2 inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 py-1 font-semibold text-slate-700 hover:bg-slate-50" data-testid="as-stop">
+                      <Square aria-hidden="true" className="size-3" />
+                      멈추기
+                    </button>
+                  </BotBubble>
+                </BotRow>
+              ) : null}
+            </div>
+          )}
+        </div>
+
+        <form
+          className="border-t border-slate-200 bg-white px-2 py-2 sm:px-3"
+          onSubmit={(e) => {
+            e.preventDefault()
+            void send(text)
+          }}
+        >
+          {files.length ? (
+            <div className="mb-1.5 flex flex-wrap gap-1.5" data-testid="as-files">
+              {files.map((f, i) => (
+                <span key={i} className="t-meta inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white py-1 pr-1 pl-2.5 text-slate-700">
+                  <Paperclip aria-hidden="true" className="size-3.5" />
+                  {f.name} · {f.chars.toLocaleString('ko-KR')}자
+                  <button type="button" aria-label={`${f.name} 빼기`} onClick={() => setFiles((cur) => cur.filter((_, j) => j !== i))} className="tap rounded-full p-1 hover:bg-slate-100">
+                    <X aria-hidden="true" className="size-3.5" />
+                  </button>
+                </span>
+              ))}
+            </div>
+          ) : null}
+          <div className="flex items-end gap-1.5">
+            <textarea
+              ref={inputRef}
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              onKeyDown={onKey}
+              rows={1}
+              disabled={blocked}
+              placeholder={blocked ? 'AI 를 쓸 수 없는 계정이에요' : '물어보거나 시켜 보세요'}
+              aria-label="AI 비서에게 말하기"
+              className="t-body max-h-40 min-h-11 min-w-0 flex-1 resize-none rounded-(--radius-control) border border-slate-200 px-3 py-2.5 text-slate-900 [field-sizing:content]"
+              data-testid="as-input"
+            />
+            {busy ? (
+              <button type="button" onClick={() => busy.abort.abort()} aria-label="멈추기" className="tap inline-flex size-11 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-700 hover:bg-slate-50">
+                <Square aria-hidden="true" className="size-4" />
+              </button>
+            ) : (
+              <button type="submit" disabled={blocked || (!text.trim() && !files.length)} aria-label="보내기" className="tap inline-flex size-11 shrink-0 items-center justify-center rounded-full bg-brand-600 text-white hover:bg-brand-700 disabled:opacity-40" data-testid="as-send">
+                <SendHorizontal aria-hidden="true" className="size-5" />
+              </button>
+            )}
+          </div>
+          <div className="relative mt-1.5 flex flex-wrap items-center gap-1">
+            <button type="button" onClick={() => fileRef.current?.click()} disabled={blocked} className="tap t-meta inline-flex min-h-9 items-center gap-1 rounded-full px-2.5 font-semibold text-slate-600 hover:bg-slate-100" data-testid="as-attach" data-guide="fn-assistant-attach">
+              <Paperclip aria-hidden="true" className="size-4" />
+              글 파일 넣기
+            </button>
+            <input ref={fileRef} type="file" accept={ATTACH_ACCEPT} multiple className="hidden" onChange={(e) => void addFiles(e.target.files)} data-testid="as-file-input" />
+            <button type="button" onClick={() => setPickOpen((v) => !v)} aria-expanded={pickOpen} className="tap t-meta inline-flex min-h-9 max-w-[60%] items-center gap-1 rounded-full px-2.5 font-semibold text-slate-600 hover:bg-slate-100" data-testid="as-client" data-guide="fn-assistant-client">
+              <Building2 aria-hidden="true" className="size-4 shrink-0" />
+              <span className="truncate">{active.clientId && clientName(active.clientId) ? clientName(active.clientId) : '업체 묶기'}</span>
+            </button>
+            {pickOpen ? (
+              <div className="absolute bottom-full left-0 z-20 mb-1 w-72 max-w-[85vw] rounded-(--radius-panel) border border-slate-200 bg-white p-2 shadow-lg" data-testid="as-client-pick">
+                <input value={pickQ} onChange={(e) => setPickQ(e.target.value)} placeholder="업체 이름" autoFocus className="t-body min-h-10 w-full rounded-(--radius-control) border border-slate-200 px-3" aria-label="업체 찾기" />
+                <ul className="mt-1 max-h-60 overflow-y-auto">
+                  <li>
+                    <button type="button" onClick={() => setClientTag('')} className="tap t-body w-full rounded-(--radius-control) px-2 py-2 text-left text-slate-700 hover:bg-slate-50">
+                      업체 없이
+                    </button>
+                  </li>
+                  {picked.map((c) => (
+                    <li key={c.id}>
+                      <button type="button" onClick={() => setClientTag(c.id)} className="tap t-body w-full truncate rounded-(--radius-control) px-2 py-2 text-left text-slate-900 hover:bg-slate-50" data-testid="as-client-row">
+                        {c.companyName}
+                      </button>
+                    </li>
+                  ))}
+                  {!picked.length && loaded ? <li className="t-sub px-2 py-2 text-slate-500">맞는 업체가 없어요.</li> : null}
+                </ul>
+              </div>
+            ) : null}
+          </div>
+        </form>
+      </section>
+
+      {panel ? (
+        <aside className="absolute inset-0 z-30 bg-white lg:static lg:z-auto lg:w-[42%] lg:max-w-[560px] lg:min-w-[340px] lg:shrink-0 lg:border-l lg:border-slate-200" data-testid="as-side">
+          {panel.kind === 'doc' && docItem ? (
+            <DocPanel key={`${panel.msgId}-${panel.index}`} title={docItem.title} body={docItem.body ?? ''} onClose={() => setPanel(null)} onSave={saveDoc} onCopy={act.copy} onDownload={(name, t) => downloadText(name, t)} />
+          ) : panel.kind === 'memory' ? (
+            <MemoryPanel
+              memories={memories}
+              clientName={clientName}
+              onClose={() => setPanel(null)}
+              onAdd={(t) => {
+                const m: Memory = { id: `aim_${generateId()}`, text: t.slice(0, 200), clientId: active.clientId, owner, kind: 'manual', source: null, pinned: false, createdAt: nowIso(), updatedAt: nowIso() }
+                setMemories((list) => [m, ...list])
+                void saveMemory(ws, m).catch(() => showToast('기억을 저장하지 못했어요 — 잠시 뒤 다시.'))
+              }}
+              onEdit={(id, t) => {
+                const cur = memRef.current.find((m) => m.id === id)
+                if (!cur) return
+                const m = { ...cur, text: t.slice(0, 200), updatedAt: nowIso() }
+                setMemories((list) => list.map((x) => (x.id === id ? m : x)))
+                void saveMemory(ws, m).catch(() => showToast('기억을 저장하지 못했어요 — 잠시 뒤 다시.'))
+              }}
+              onPin={(id, pinned) => {
+                const cur = memRef.current.find((m) => m.id === id)
+                if (!cur) return
+                const m = { ...cur, pinned, updatedAt: nowIso() }
+                setMemories((list) => list.map((x) => (x.id === id ? m : x)))
+                void saveMemory(ws, m).catch(() => undefined)
+              }}
+              onRemove={(id) => {
+                setMemories((list) => list.filter((m) => m.id !== id))
+                void removeMemory(ws, id).catch(() => undefined)
+              }}
+            />
+          ) : (
+            <div className="p-4">
+              <button type="button" onClick={() => setPanel(null)} className="tap t-sub rounded-full px-3 py-2 font-semibold text-slate-700 hover:bg-slate-100">
+                닫기
+              </button>
+            </div>
+          )}
+        </aside>
+      ) : null}
+    </div>
+  )
+}

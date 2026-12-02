@@ -16,7 +16,7 @@ import { seedScript } from './seed.mjs'
 const BASE = process.argv[2] ?? 'http://localhost:4390'
 const JSON_OUT = process.argv.includes('--json')
 const PATHS = [
-  '/', '/ops/decide', '/ops/clients', '/ops/clients/cli_hansol', '/ops/clients/cli_hansol?tab=smart', '/ops/clients/cli_hansol?tab=docs',
+  '/', '/ops/decide', '/assistant', '/ops/clients', '/ops/clients/cli_hansol', '/ops/clients/cli_hansol?tab=smart', '/ops/clients/cli_hansol?tab=docs',
   '/ops/clients/cli_hansol?tab=work', '/ops/clients/cli_hansol?tab=fees', '/ops/inbox', '/ops/calendar', '/ops/agents', '/money', '/settings',
   '/sales/board', '/sales/first-meeting', '/kpi', '/grants', '/guide', '/ai', '/why', '/upcoming', '/patent-venture',
   '/marketing', '/marketing/basics', '/marketing/shorts', '/marketing/threads', '/marketing/youtube?view=top', '/marketing?view=plan',

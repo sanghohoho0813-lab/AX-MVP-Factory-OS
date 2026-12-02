@@ -8,8 +8,11 @@
 import { deleteRow, listRows, saveRow } from '../moduleData'
 import { ASSISTANT_MODULE, CHAT_BUCKET, MAX_MEMORIES, MEMORY_BUCKET, conversationOf, memoryOf, type Conversation, type Memory } from './model'
 
-/** 줄 하나 크기 상한(글자) — 넘으면 오래된 첨부 글부터 비우고, 그래도 넘으면 오래된 말부터 뺀다 */
-export const ROW_CHARS_MAX = 900_000
+/**
+ * 줄 하나 크기 상한(글자) — 넘으면 오래된 첨부 글부터 비우고, 그래도 넘으면 오래된 말부터 뺀다.
+ * 한글 한 글자 = 3바이트라 30만 자 ≈ 0.9MB — 한 번 저장에 보내는 양을 1MB 안으로.
+ */
+export const ROW_CHARS_MAX = 300_000
 
 export function fitForSave(c: Conversation, max = ROW_CHARS_MAX): Conversation {
   const size = (x: Conversation) => JSON.stringify(x).length

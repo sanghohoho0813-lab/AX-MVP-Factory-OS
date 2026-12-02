@@ -54,6 +54,8 @@ const CustomerViewPage = lazy(() => import('../pages/CustomerViewPage').then((m)
 const GrowthCenterPage = lazy(() => import('../pages/GrowthCenterPage').then((m) => ({ default: m.GrowthCenterPage })))
 const OpsCalendarPage = lazy(() => import('../pages/OpsCalendarPage').then((m) => ({ default: m.OpsCalendarPage })))
 const OpsDecidePage = lazy(() => import('../pages/OpsDecidePage').then((m) => ({ default: m.OpsDecidePage })))
+// D-711 AI 비서 — Claude 처럼 대화 · 모든 대화가 같이 쓰는 기억 · 업체 자료를 보고 답(구독 고객에게는 닫힘)
+const AssistantPage = lazy(() => import('../pages/AssistantPage').then((m) => ({ default: m.AssistantPage })))
 const AgentSettlementPage = lazy(() => import('../pages/AgentSettlementPage').then((m) => ({ default: m.AgentSettlementPage })))
 // D-141: 지원사업 알림(내부) · 지원사업 찾기(가망고객 공개 화면, 로그인 없음)
 const GrantsPage = lazy(() => import('../pages/GrantsPage'))
@@ -464,6 +466,7 @@ export const appRouteChildren = [
       { path: 'ops/clients', element: <OperationsHubPage /> },
       { path: 'ops/calendar', element: <OpsCalendarPage /> },
       { path: 'ops/decide', element: <OpsDecidePage /> },
+      { path: 'assistant', element: <AssistantPage /> },
       // 영업자 정산 — 누구한테 지금 얼마를 줘야 하는가 (D-78)
       { path: 'ops/agents', element: <AgentSettlementPage /> },
       // D-552 메뉴로 들어오면 대화창 · 뒤에 무엇이 붙은 주소(?view= · ?client=)는 예전 화면 그대로

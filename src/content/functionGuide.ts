@@ -24,6 +24,61 @@ export interface FunctionGuide extends MenuGuide {
 }
 
 export const FUNCTION_GUIDES: Readonly<Record<string, FunctionGuide>> = {
+  // ---------------------------------------------------------------- D-711 AI 비서(구독 고객 화면에는 없다)
+  'fn-assistant-doc': {
+    label: '문서 카드',
+    menu: 'assistant',
+    what: 'AI 비서가 만든 글(계획서 · 정리 · 초안)이 카드로 와요. 누르면 오른쪽에 펼쳐져요.',
+    why: '긴 글이 대화 사이에 섞이면 읽기도 · 다시 찾기도 어려워서요.',
+    effect: '오른쪽에서 읽고 · 고치고 · 복사하고 · 파일로 내려받아요. 고친 글은 그 대화에 그대로 남아요.',
+    next: '만든 문서를 업체 기록에 바로 붙이는 길을 준비하고 있어요.',
+    basicHidden: true,
+  },
+  'fn-assistant-memory': {
+    label: '기억 창고',
+    menu: 'assistant',
+    what: '대화에서 알게 된 것(내 일하는 방식 · 업체 사정)을 모아 두는 곳이에요. 모든 대화가 같이 써요.',
+    why: '다른 AI 는 새 대화를 열면 앞에서 한 말을 잊어서요.',
+    effect: '한 번 말한 것은 다음 대화에서 다시 말하지 않아도 돼요. 틀린 기억은 여기서 고치거나 지워요.',
+    next: '강의 · 교육에서 배운 것도 여기에 쌓여 답에 쓰이게 넓혀요.',
+    basicHidden: true,
+  },
+  'fn-assistant-attach': {
+    label: '글 파일 넣기',
+    menu: 'assistant',
+    what: '녹취록 · 메모 같은 글 파일(.txt · .md)을 대화에 넣어요. 한 번에 3개까지.',
+    why: '긴 강의 · 상담 녹취를 붙여 넣기 번거로워서요.',
+    effect: '넣은 글을 정리해 주고, 중요한 것은 기억 창고에 \'배운 것\' 으로 남겨요.',
+    next: '녹음 파일을 넣으면 바로 글로 바꿔 정리하는 기능을 준비하고 있어요.',
+    basicHidden: true,
+  },
+  'fn-assistant-client': {
+    label: '업체 묶기',
+    menu: 'assistant',
+    what: '이 대화를 업체 한 곳에 묶어요. 묶으면 그 업체 자료 · 판정을 늘 같이 보고 답해요.',
+    why: '업체 이야기를 할 때마다 이름을 다시 말하지 않으려고요.',
+    effect: '대화 목록에 업체 이름이 붙고, 이 대화에서 생긴 기억 · 할 일도 그 업체에 묶여요.',
+    next: '업체 화면에서 그 업체와 나눈 대화를 바로 이어 보는 길을 준비하고 있어요.',
+    basicHidden: true,
+  },
+  'fn-assistant-new': {
+    label: '새 대화',
+    menu: 'assistant',
+    what: '새 대화를 시작해요. 기억 창고는 그대로 이어져요.',
+    why: '주제가 바뀌면 대화를 나눠야 나중에 찾기 쉬워서요.',
+    effect: '지난 대화는 왼쪽 목록(오늘 · 어제 · 지난 7일)에 남아 언제든 이어서 말할 수 있어요.',
+    next: '지난 대화를 내용으로 찾는 기능을 넓혀요.',
+    basicHidden: true,
+  },
+  'fn-assistant-list': {
+    label: '대화 목록',
+    menu: 'assistant',
+    what: '지난 대화를 날짜별로 모아 보여 줘요. 다른 기기에서 한 대화도 여기에 있어요.',
+    why: 'PC 에서 하던 대화를 휴대폰에서 이어 가려고요.',
+    effect: '누르면 그 대화가 열리고, 이어서 말하면 앞 대화를 보고 답해요.',
+    next: '업체별로 대화를 모아 보는 보기를 준비하고 있어요.',
+    basicHidden: true,
+  },
   // ---------------------------------------------------------------- 어느 화면에나 있는 위쪽 단추
   'fn-search': {
     label: '찾기',

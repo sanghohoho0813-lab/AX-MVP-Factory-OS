@@ -228,7 +228,7 @@ check('modules: AX STUDIO 는 전문 모듈의 분야 한 줄(D-127) — 안의 
   check('메뉴: 숫자 — 고객 관리(고객사 수) · 상담신청 · 1차 미팅',
     MODULES.find((m) => m.key === 'client-ops')?.badge === 'clients' && MODULES.find((m) => m.key === 'inbox')?.badge === 'requests' && MODULES.find((m) => m.key === 'first-meeting')?.badge === 'first-meetings')
   const inGroup = (g: string) => MODULES.filter((m) => m.group === g).map((m) => m.key)
-  check('메뉴: 오늘 · 확인할 것(D-158) · 일정이 한 묶음', inGroup('today').join() === 'today,decide,calendar')
+  check('메뉴: 오늘 · AI 비서(D-711) · 확인할 것(D-158) · 일정이 한 묶음', inGroup('today').join() === 'today,assistant,decide,calendar')
   check('메뉴: 특허·MVP → 기술사업화 · 지원사업 알림 → 기업성장 줄 아래(D-163) · 자금·지원사업 · 기관 전략은 숨김(D-167), 모듈 전체가 맨 끝 (D-127) · 검토중 도구가 없으면 도입 검토중 줄도 없다 (D-118)',
     MODULES.find((m) => m.key === 'consulting-studio')?.parent === 'cat-tech-biz' && !MODULES.some((m) => m.key === 'funding' || m.key === 'institutions') && MODULES.find((m) => m.key === 'grants')?.parent === 'cat-growth' && MODULES.find((m) => m.key === 'grants')?.group === 'modules' && !MODULES.some((m) => m.key === 'cat-gov-support') && inGroup('modules').slice(-1).join() === 'tools' && !inGroup('modules').includes('tools-review'), inGroup('modules').join())
   // D-193: 마케팅 · 브랜딩은 유튜브 벤치마킹이 들어와 '준비 중' 이 아니다

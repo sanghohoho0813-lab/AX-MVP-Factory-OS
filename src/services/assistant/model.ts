@@ -51,6 +51,8 @@ export interface ChatMessage {
   memoryIds?: string[]
   /** [할 일로 넣기] 를 누른 할 일 항목 차례 */
   doneTodos?: number[]
+  /** 이 답에 같이 보낸 것 한 줄(기억 n · 업체 · 앞선 대화 n …) */
+  note?: string
 }
 
 export interface Conversation {
@@ -127,6 +129,7 @@ export function messageOf(v: unknown, now: string): ChatMessage | null {
     ...(typeof m.error === 'string' && m.error ? { error: m.error.slice(0, 300) } : {}),
     ...(ids?.length ? { memoryIds: ids } : {}),
     ...(done?.length ? { doneTodos: done } : {}),
+    ...(typeof m.note === 'string' && m.note ? { note: m.note.slice(0, 200) } : {}),
   }
 }
 
@@ -368,8 +371,12 @@ export function freshMemories(found: readonly { text: string; ref: string }[], e
 
 /** "기억해 줘: …" 처럼 직접 기억하라고 한 말 — 그 뒤 글(없으면 '') */
 export function explicitMemory(text: string): string {
-  const m = /^\s*(?:기억\s*해\s*(?:줘|주세요|둬|두세요)?|기억할\s*것|메모\s*해\s*(?:줘|둬))\s*[:：-]?\s*([\s\S]{4,300})$/u.exec(String(text ?? ''))
-  return m ? m[1].trim() : ''
+  const t = String(text ?? '')
+  const m = /^\s*(?:기억\s*해\s*(?:줘|주세요|둬|두세요)?|기억할\s*것|메모\s*해\s*(?:줘|둬))\s*[:：-]?\s*([\s\S]{4,300})$/u.exec(t)
+  if (m) return m[1].trim()
+  // 질문 뒤에 붙인 "… 기억해 줘: X" — 가운데에서는 쌍점이 있을 때만(“이거 기억해 줘?” 같은 말은 기억으로 안 봄)
+  const mid = /(?:^|[\s.!?。,])(?:기억\s*해\s*(?:줘|주세요|둬|두세요)|기억할\s*것|메모\s*해\s*(?:줘|둬))\s*[:：]\s*([^\n]{4,300})\s*$/u.exec(t)
+  return mid ? mid[1].trim() : ''
 }
 
 /** 문서 → 파일 이름(내려받기) */
