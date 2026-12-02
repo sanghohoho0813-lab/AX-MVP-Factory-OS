@@ -9,7 +9,7 @@ import { outboundNotices } from '../outbound'
 import { normalizeClientOps } from '../clientOpsService'
 import { activityFromRun, activityOf, activitySection, answerText, clientFromPath, mergeActivity, monthRowId, panelActivity, prevMonth, type ActivityEntry } from '../assistant/activity'
 import type { AssistRun } from '../aiAssist/client'
-import { looksLikeQuestion, searchAiRecords, snippet } from '../assistant/search'
+import { looksLikeQuestion, searchAiRecords, searchMyPosts, snippet, type PostLite } from '../assistant/search'
 import { assistantToolResult, plainSummary } from '../assistant/attachClient'
 import { safeOpenPath } from '../clientOpsService'
 import { clientAiRows } from '../../components/assistant/ClientAiWork'
@@ -336,6 +336,20 @@ const mem = (id: string, text: string, extra: Partial<Memory> = {}): Memory => (
   const s12 = Array.from({ length: 12 }, (_, i) => ({ name: `s${i}`, rows: [] }))
   const memSec = { name: PANEL_MEMORY_NAME, rows: [{ 기억: 'x' }] }
   check('V5 기억 칸은 맨 앞(작아서) · 화면 칸이 이미 12개면 맨 뒤(화면 칸을 밀어내지 않게)', withMemorySection([{ name: 'a', rows: [] }], memSec)[0].name === PANEL_MEMORY_NAME && withMemorySection(s12, memSec)[0].name === 's0' && withMemorySection(s12, memSec).at(-1)?.name === PANEL_MEMORY_NAME)
+}
+
+// 23. D-731 찾기(Ctrl K) '내가 쓴 글' — 스레드 글 · 릴스/틱톡 대본
+{
+  const posts: PostLite[] = [
+    { kind: 'thread', id: 'th1', topic: '가지급금 정리법', text: '가지급금은 결산 전에 먼저 정리하세요.\n세 가지 방법', status: 'posted', postedOn: '2026-11-20', savedAt: '2026-11-20T01:00:00Z' },
+    { kind: 'short', id: 'sh1', topic: '', text: '[첫마디] 직원 뽑기 전에 이것부터\n고용지원금은 채용 전에 신청', status: 'draft', postedOn: '', savedAt: '2026-11-25T01:00:00Z' },
+    { kind: 'thread', id: 'th2', topic: '블로그 운영 팁', text: '화요일에 올리면 좋아요', status: 'draft', postedOn: '', savedAt: '2026-11-26T01:00:00Z' },
+  ]
+  const a = searchMyPosts('가지급금', posts)
+  check("X1 낱말로 내가 쓴 글 — 제목 · 종류 · 올린 날 · 누르면 그 글 칸(?open=)", a.length === 1 && a[0].label === '가지급금 정리법' && a[0].sublabel.startsWith('스레드 글 · 올림 11/20') && a[0].path === '/marketing/threads?open=th1', a)
+  const b = searchMyPosts('고용지원금', posts)
+  check("X2 제목이 없으면 첫 줄(대괄호 머리 빼고) · 본문에서 찾으면 찾은 곳 조각 · 릴스 대본 주소", b.length === 1 && b[0].label === '직원 뽑기 전에 이것부터' && b[0].sublabel.includes('릴스 · 틱톡 대본 · 쓰다 둔 것') && b[0].sublabel.includes('고용지원금') && b[0].path === '/marketing/shorts?open=sh1', b)
+  check('X3 한 글자 · 없는 말은 0 · 여러 낱말은 모두 들어 있어야', searchMyPosts('가', posts).length === 0 && searchMyPosts('정책자금', posts).length === 0 && searchMyPosts('가지급금 화요일', posts).length === 0)
 }
 
 console.log(`\nassistant: ${passed} passed, ${failed} failed`)

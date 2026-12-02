@@ -26,12 +26,12 @@ import { searchScreens } from '../../content/screenSearch'
 import { useAiAssistAccess } from '../../auth/ownerAiAccess'
 import { useViewingPilot } from '../../auth/osAccess'
 import { useCustomerAudience } from '../../config/customerAudience'
-import { looksLikeQuestion, searchAiRecords, type AiHit } from '../../services/assistant/search'
+import { looksLikeQuestion, searchAiRecords, searchMyPosts, type AiHit, type PostLite } from '../../services/assistant/search'
 import type { ActivityEntry } from '../../services/assistant/activity'
 import type { Conversation, Memory } from '../../services/assistant/model'
 
 interface Hit {
-  group: 'AI 비서' | '고객 관리' | 'AI 기록' | '고객사' | '프로젝트' | '특허·MVP' | '지금 해야 할 일' | '전문 모듈' | '화면 · 기능' | '결과·자료'
+  group: 'AI 비서' | '고객 관리' | 'AI 기록' | '내가 쓴 글' | '고객사' | '프로젝트' | '특허·MVP' | '지금 해야 할 일' | '전문 모듈' | '화면 · 기능' | '결과·자료'
   label: string
   sublabel?: string
   onSelect: () => void
@@ -78,6 +78,26 @@ export function SearchDialog({ onClose }: { onClose: () => void }) {
       alive = false
     }
   }, [aiOn, workspaceId, owner])
+  // D-731 내가 쓴 글(스레드 글 · 릴스/틱톡 대본) — AI 기록과 같은 계정(대표 · 내부 팀장)만 · 창을 열 때 한 번 읽는다
+  const [posts, setPosts] = useState<PostLite[] | null>(null)
+  useEffect(() => {
+    if (!aiOn) return
+    let alive = true
+    void Promise.all([import('../../services/marketing/threads'), import('../../services/marketing/shorts')])
+      .then(([th, sh]) => Promise.allSettled([th.listThreadPosts(workspaceId), sh.listShortPosts(workspaceId)]))
+      .then(([t, s]) => {
+        if (!alive) return
+        const list: PostLite[] = [
+          ...(t.status === 'fulfilled' ? t.value : []).map((p) => ({ kind: 'thread' as const, id: p.id, topic: p.topic, text: [p.body, p.selfComment, p.tag].filter(Boolean).join('\n'), status: p.status, postedOn: p.postedOn, savedAt: p.savedAt })),
+          ...(s.status === 'fulfilled' ? s.value : []).map((p) => ({ kind: 'short' as const, id: p.id, topic: p.topic, text: [p.script, p.caption, p.hashtags].filter(Boolean).join('\n'), status: p.status, postedOn: p.postedOn, savedAt: p.savedAt })),
+        ]
+        setPosts(list)
+      })
+      .catch(() => undefined)
+    return () => {
+      alive = false
+    }
+  }, [aiOn, workspaceId])
   useEffect(() => {
     let alive = true
     listClients(workspaceId)
@@ -122,6 +142,13 @@ export function SearchDialog({ onClose }: { onClose: () => void }) {
       const nameOf = (id: string) => (id ? opsClients.find((c) => c.id === id)?.companyName ?? '' : '')
       for (const h of searchAiRecords(query, aiData, nameOf, 6) as AiHit[]) {
         out.push({ group: 'AI 기록', label: h.label, sublabel: h.sublabel, onSelect: () => { navigate(h.path); close() } })
+      }
+    }
+
+    // D-731 내가 쓴 글 — 낱말로 찾으면 그 글이 글 칸에 바로 열린다(?open=)
+    if (q && posts?.length) {
+      for (const h of searchMyPosts(query, posts, 5)) {
+        out.push({ group: '내가 쓴 글', label: h.label, sublabel: h.sublabel, onSelect: () => { navigate(h.path); close() } })
       }
     }
 
@@ -178,7 +205,7 @@ export function SearchDialog({ onClose }: { onClose: () => void }) {
     }
     return list
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, opsClients, pilot, guide.groups, guide.basic, aiData, aiOn])
+  }, [query, opsClients, pilot, guide.groups, guide.basic, aiData, aiOn, posts])
 
   useEffect(() => { setActive(0) }, [query])
 

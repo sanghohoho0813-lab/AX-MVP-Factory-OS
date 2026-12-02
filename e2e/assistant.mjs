@@ -696,6 +696,26 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   await page.getByTestId('as-mem-toggle').click()
   await page.getByTestId('as-mem-panel').waitFor({ timeout: 8000 })
   check("W3 AI 비서 기억 창고에 업체 화면에서 넣은 기억이 그대로(다른 화면 · 다른 기기 같은 창고)", (await page.getByTestId('as-mem-list').innerText()).includes('한솔테크는 세금계산서를 월말에 받음'))
+  // D-731 찾기(Ctrl K) '내가 쓴 글' — 스레드 기록표의 글을 낱말로 → 누르면 스레드 글 칸에 그 글
+  await page.evaluate(() => {
+    const key = 'axmvp.module.marketing.threads'
+    const rows = JSON.parse(localStorage.getItem(key) ?? '[]')
+    const now = new Date().toISOString()
+    rows.push({ id: 'thr_search_1', clientId: '', createdAt: now, updatedAt: now, data: { topic: '가지급금 정리법', body: '가지급금은 결산 전에 먼저 정리하세요.\n세 가지 방법이 있어요.', status: 'posted', postedOn: '2026-11-20', savedAt: now, source: 'hand' } })
+    localStorage.setItem(key, JSON.stringify(rows))
+  })
+  await page.goto(BASE + '/', { waitUntil: 'networkidle' })
+  await page.keyboard.press('Control+k')
+  const pdlg = page.getByRole('dialog', { name: '빠른 이동 검색' })
+  await pdlg.getByRole('textbox').fill('가지급금 정리')
+  await page.waitForTimeout(800)
+  const pgroups = await pdlg.getByTestId('search-group').allInnerTexts()
+  check("X1 D-731 찾기에 '내가 쓴 글' 묶음 — 스레드 글 · 올린 날", pgroups.includes('내가 쓴 글') && (await pdlg.getByText('스레드 글 · 올림 11/20').count()) >= 1, pgroups)
+  await shot(page, 'pc-search-posts')
+  await pdlg.locator('button', { hasText: '스레드 글 · 올림 11/20' }).first().click()
+  await page.waitForURL(/\/marketing\/threads/)
+  await page.getByTestId('thr-body').waitFor({ timeout: 10000 }).catch(() => {})
+  check('X2 누르면 스레드 화면 글 칸에 그 글', ((await page.getByTestId('thr-body').inputValue().catch(() => '')) || '').includes('결산 전에 먼저 정리'))
   // D-714 찾기(Ctrl K) — AI 기록 묶음(대화 · 화면에서 한 일 · 기억) → 누르면 AI 비서에서 그것
   await page.goto(BASE + '/', { waitUntil: 'networkidle' })
   await page.keyboard.press('Control+k')

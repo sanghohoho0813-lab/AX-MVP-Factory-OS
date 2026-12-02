@@ -73,3 +73,52 @@ export function looksLikeQuestion(q: string): boolean {
   if (t.length < 4) return false
   return /[?？]$|어떻게|어떤|뭐|무엇|무슨|왜|언제|얼마|몇|알려|정리해|써 ?줘|해 ?줘|만들어|할까|될까|되나|돼\??$|인가|일까|가능|차이|방법|조건|기준|요건/.test(t)
 }
+
+/* ------------------------------------------------------------------ */
+/* D-731 내가 쓴 글 — 스레드 글 · 릴스/틱톡 대본도 찾기(Ctrl K)에서                     */
+/* ------------------------------------------------------------------ */
+
+/** 찾기에 쓰는 글 한 줄(스레드 · 릴스/틱톡 기록표의 줄에서 필요한 칸만) */
+export interface PostLite {
+  kind: 'thread' | 'short'
+  id: string
+  topic: string
+  /** 본문(스레드 글 · 대본) + 설명 글 · 태그 */
+  text: string
+  status: 'draft' | 'posted'
+  postedOn: string
+  savedAt: string
+}
+
+export interface PostHit {
+  id: string
+  label: string
+  sublabel: string
+  path: string
+  at: string
+}
+
+const md = (ymd: string) => (ymd ? `${Number(ymd.slice(5, 7))}/${Number(ymd.slice(8, 10))}` : '')
+const firstLineOf = (s: string) => (String(s ?? '').split('\n').map((l) => l.replace(/^\[[^\]]*\]\s*/, '').trim()).find(Boolean) ?? '').slice(0, 60)
+
+/** 낱말이 모두 들어 있는 글 — 최근 것 먼저 · 누르면 그 글이 글 칸에 열리는 주소(?open=) */
+export function searchMyPosts(query: string, posts: readonly PostLite[], max = 5): PostHit[] {
+  const ws = words(query)
+  if (!ws.length || norm(query).length < 2) return []
+  const out: PostHit[] = []
+  for (const p of posts) {
+    if (!hitAll(`${p.topic} ${p.text}`, ws)) continue
+    const kind = p.kind === 'thread' ? '스레드 글' : '릴스 · 틱톡 대본'
+    const state = p.status === 'posted' ? `올림${p.postedOn ? ` ${md(p.postedOn)}` : ''}` : '쓰다 둔 것'
+    const label = p.topic.trim() || firstLineOf(p.text) || (p.kind === 'thread' ? '제목 없는 글' : '제목 없는 대본')
+    const inTitle = hitAll(label, ws)
+    out.push({
+      id: p.id,
+      label,
+      sublabel: [kind, state, inTitle ? '' : snippet(p.text, query)].filter(Boolean).join(' · '),
+      path: `/marketing/${p.kind === 'thread' ? 'threads' : 'shorts'}?open=${encodeURIComponent(p.id)}`,
+      at: p.savedAt,
+    })
+  }
+  return out.sort((a, b) => (b.at || '').localeCompare(a.at || '')).slice(0, max)
+}
