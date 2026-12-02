@@ -398,9 +398,10 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   const runText = (await page.getByTestId('ai-assist-screen-running').count()) ? await page.getByTestId('ai-assist-screen-running').innerText() : ''
   check('S3b 판이 열려 있으면 판 안에 \'가운데 화면에서 … 쓰는 중 · n초\'', /가운데 화면에서/.test(runText) && /쓰는 중 · \d+초/.test(runText), runText)
   await shot(page, 'pc-threads-running-dock')
-  await page.waitForFunction(() => document.querySelectorAll('[data-testid="ai-assist-screen-turn"]').length >= 2 && !document.querySelector('[data-testid="ai-assist-screen-running"]'), null, { timeout: 20000 }).catch(() => undefined)
+  await page.waitForFunction(() => document.querySelectorAll('[data-chat="turn"][data-from="screen"]').length >= 2 && !document.querySelector('[data-testid="ai-assist-screen-running"]'), null, { timeout: 20000 }).catch(() => undefined)
   slow = 0
-  check('S3c 끝나면 같은 대화에 두 번째 턴 · 쓰는 중 사라짐', (await page.getByTestId('ai-assist-screen-turn').count()) === 2 && (await page.getByTestId('ai-assist-screen-running').count()) === 0)
+  const screenTurns = await page.locator('[data-chat="turn"][data-from="screen"]').count()
+  check('S3c 끝나면 같은 대화에 두 번째 턴 · 쓰는 중 사라짐', screenTurns === 2 && (await page.getByTestId('ai-assist-screen-running').count()) === 0, screenTurns)
   check('S3d 가운데에서 온 턴에는 \'화면 자료가 바뀌었어요\' 를 띄우지 않음', !/자료가 바뀌었어요/.test(await page.locator('[data-chat="turn"]').last().innerText()))
   check('S4 가운데 글 칸에도 1안 그대로(예전 동작 유지)', /직원 뽑기 전에 이것부터/.test(await page.getByTestId('thr-body').inputValue()))
   await shot(page, 'pc-threads-turn')

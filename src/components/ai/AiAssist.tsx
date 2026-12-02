@@ -1543,7 +1543,7 @@ function ResultView({ entry, stale, last, running, onRerun, better, onBetter, on
   const pill = 'tap t-sub inline-flex min-h-10 items-center gap-1 rounded-full border px-3 font-semibold disabled:opacity-60'
 
   return (
-    <section aria-label="AI 답" className="flex flex-col gap-3" data-testid={tid('ai-assist-result')} data-assist={entry.assistId} data-chat="turn">
+    <section aria-label="AI 답" className="flex flex-col gap-3" data-testid={tid('ai-assist-result')} data-assist={entry.assistId} data-chat="turn" data-from={!entry.ask && entry.label.startsWith(SCREEN_PREFIX) ? 'screen' : undefined}>
       {!entry.ask && entry.label.startsWith(SCREEN_PREFIX) ? (
         <ChatNotice testId={tid('ai-assist-screen-turn')}>가운데 화면에서 · {entry.label.slice(SCREEN_PREFIX.length)}</ChatNotice>
       ) : (
