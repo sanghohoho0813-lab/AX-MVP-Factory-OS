@@ -46,10 +46,10 @@ export const FUNCTION_GUIDES: Readonly<Record<string, FunctionGuide>> = {
   'fn-assistant-attach': {
     label: '파일 넣기',
     menu: 'assistant',
-    what: '녹취록 · 자막 · PDF · 한글 · 워드 · 엑셀 · 사진을 대화에 넣어요. 한 번에 3개까지.',
-    why: '긴 강의 · 상담 녹취 · 서류를 붙여 넣기 번거로워서요.',
-    effect: '글을 뽑아 정리해 주고(스캔 · 사진은 글자 인식), 중요한 것은 기억 창고에 \'배운 것\' 으로 남겨요.',
-    next: '녹음 파일을 넣으면 바로 글로 바꿔 정리하는 기능을 준비하고 있어요.',
+    what: '녹음 · 녹취록 · 자막 · PDF · 한글 · 워드 · 엑셀 · 사진을 대화에 넣어요. 한 번에 3개까지.',
+    why: '긴 강의 · 상담 녹음 · 서류를 붙여 넣기 번거로워서요.',
+    effect: '글을 뽑아 정리해 주고(녹음은 받아 적기 · 스캔은 글자 인식), 중요한 것은 기억 창고에 \'배운 것\' 으로 남겨요.',
+    next: '받아 적은 강의를 주제별로 묶어 다음 상담 때 먼저 꺼내 드리게 넓혀요.',
     basicHidden: true,
   },
   'fn-assistant-client': {

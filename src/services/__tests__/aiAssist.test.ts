@@ -416,6 +416,25 @@ async function serverTests() {
     const smCall = calls.find((c) => c.url.includes(':generateContent'))
     const smParts = ((smCall?.body.contents as { parts: unknown[] }[] | undefined)?.[0]?.parts ?? []).length
     check('RA7 녹음 정리 — 소리 없이 글만(조각 1) · 대표 200 · 지시문에 사정 · 숫자 · 약속 · 할 일 · 확인할 것', sm.statusCode === 200 && smParts === 1 && ASSISTS['meeting.summary'].instruction.join(' ').includes('"확인할 것"'), { s: sm.statusCode, smParts })
+    // D-717 AI 비서 녹음 파일 받아 적기 — 같은 서버 길(대표만 · Gemini 만 · 소리 inlineData) · 화면이 만든 80초 WAV(약 1.28MB)가 한도 안
+    calls = []
+    const FCTX = { title: '녹음 파일', today: '2026-12-02', sections: [{ name: '파일', rows: [{ 파일: '세무 강의.m4a', 조각: '2/9 · 1:20 부터' }] }] }
+    const wavBytes = new Uint8Array(44 + 8000 * 80 * 2).map((_, i) => (i * 7) % 253)
+    let wbin = ''
+    for (let i = 0; i < wavBytes.length; i += 0x8000) wbin += String.fromCharCode(...wavBytes.subarray(i, i + 0x8000))
+    const wav = { mime: 'audio/wav', data: btoa(wbin), index: 1, start: 80 }
+    const tf = await post({ requestId: rid(), assistId: 'assistant.transcribe', page: 'today', choice: { provider: 'openai', model: 'gpt-5.5' }, context: FCTX, audio: wav })
+    const tfCall = calls.find((c) => c.url.includes(':generateContent'))
+    const tfParts = ((tfCall?.body.contents as { parts: Record<string, unknown>[] }[] | undefined)?.[0]?.parts ?? []) as Record<string, { mimeType?: string; data?: string }>[]
+    const tfText = String((tfParts[1] as unknown as { text?: string })?.text ?? '')
+    check('RA8 녹음 파일 받아 적기(D-717) — 80초 WAV 1.28MB 받음 · GPT 를 골라 둬도 Gemini · audio/wav inlineData · 글에 \'이 녹음 파일의 2번째 조각\' · 1:20',
+      tf.statusCode === 200 && (tf.body.run as { provider: string }).provider === 'gemini' && tfParts[0]?.inlineData?.mimeType === 'audio/wav' && tfText.includes('이 녹음 파일의 2번째 조각') && tfText.includes('1:20') && !tfText.includes('미팅 녹음의'),
+      { s: tf.statusCode, text: tfText.slice(-160) })
+    calls = []
+    const tfPilot = await post({ requestId: rid(), assistId: 'assistant.transcribe', page: 'today', context: FCTX, audio: wav }, PILOT)
+    const tfNo = await post({ requestId: rid(), assistId: 'assistant.transcribe', page: 'today', context: FCTX })
+    const tfWrongPage = await post({ requestId: rid(), assistId: 'assistant.transcribe', page: 'client', context: FCTX, audio: wav })
+    check('RA9 녹음 파일 — 팀장 등급 403 · 소리 없음 400 · 다른 화면 이름 400 · 공급자 안 부름', tfPilot.statusCode === 403 && tfNo.statusCode === 400 && tfWrongPage.statusCode === 400 && calls.length === 0, { p: tfPilot.statusCode, n: tfNo.statusCode, w: tfWrongPage.statusCode })
   }
   setEnv()
   {

@@ -11,7 +11,7 @@
  */
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { Brain, Building2, ChevronRight, History, ListIcon, ListTodo, Loader2, MessageSquarePlus, MessageSquareText, Paperclip, SendHorizontal, Square, X } from 'lucide-react'
+import { Brain, Building2, ChevronRight, History, ListIcon, ListTodo, Loader2, MessageSquarePlus, MessageSquareText, Mic, Paperclip, SendHorizontal, Square, X } from 'lucide-react'
 import { AuthContext } from '../auth/authContext'
 import { useAiAssistAccess } from '../auth/ownerAiAccess'
 import { useViewingPilot } from '../auth/osAccess'
@@ -37,6 +37,7 @@ import { MAX_ATTACH, explicitMemory, freshMemories, replaceMessage, splitAnswer,
 import { loadConversations, loadMemories, removeConversation, removeMemory, saveConversation, saveMemory } from '../services/assistant/store'
 import type { TurnSent } from '../services/assistant/turn'
 import { briefChips, type BriefChip } from '../services/assistant/brief'
+import { AUDIO_FILE_MAX_BYTES, AUDIO_FILE_MAX_SEC, audioCostOf, audioDurationOf } from '../services/assistant/audioFile'
 import { ATTACH_ACCEPT, ATTACH_MAX_BYTES, ATTACH_PDF_PAGES, AUDIO_HINT, attachFailText, attachReadOf, cleanAttachText } from '../services/assistant/attach'
 
 const SUGGEST = ['오늘 뭐부터 할까?', '스레드 글 하나 써 줘', '강의 녹취록 정리해 줘']
@@ -88,6 +89,10 @@ export function AssistantPage() {
   const [files, setFiles] = useState<ChatAttachment[]>([])
   // D-715 PDF · 한글 · 사진을 글로 읽는 동안(무엇을 · 얼마나)
   const [reading, setReading] = useState<{ name: string; label: string; ratio: number } | null>(null)
+  // D-717 녹음 파일(대표만) — 넣으면 길이 · AI 부를 수를 먼저 보이고 [받아 적기] 를 눌러야 시작 · 받아 적는 동안 몇 번째 조각인지
+  const [pendingAudio, setPendingAudio] = useState<{ file: File; sec: number | null } | null>(null)
+  const [hearing, setHearing] = useState<{ name: string; done: number; total: number } | null>(null)
+  const hearAbort = useRef<AbortController | null>(null)
   const [panel, setPanel] = useState<Panel>(null)
   const [listOpen, setListOpen] = useState(false)
   const [pickOpen, setPickOpen] = useState(false)
@@ -347,13 +352,77 @@ export function AssistantPage() {
     showToast('문서를 고쳐 저장했어요')
   }
 
+  // D-717 녹음 파일 → 80초 조각 → 서버 받아 적기(대표만) → '[m:ss] 말' 글을 첨부로
+  const runHear = async (file: File) => {
+    setPendingAudio(null)
+    const ctrl = new AbortController()
+    hearAbort.current = ctrl
+    setHearing({ name: file.name, done: 0, total: 0 })
+    try {
+      const [af, { callAssistRetry }, { heardRunOk }] = await Promise.all([import('../services/assistant/audioFile'), import('../services/aiAssist/retry'), import('../services/meetingRecord')])
+      const mono = await af.decodeToMono(file)
+      if (mono.length / af.AUDIO_FILE_RATE > AUDIO_FILE_MAX_SEC) throw new Error('2시간까지 받아 적어요. 나눠서 넣어 주세요.')
+      const plan = af.chunkPlan(mono.length)
+      const lines: import('../services/assistant/audioFile').FileHeard[] = []
+      const failed: import('../services/assistant/audioFile').AudioChunkPlan[] = []
+      for (const c of plan) {
+        if (ctrl.signal.aborted) break
+        setHearing({ name: file.name, done: c.index, total: plan.length })
+        const part = mono.subarray(c.from, c.to)
+        if (af.isQuiet(part)) continue
+        try {
+          const { value } = await callAssistRetry({
+            req: { assistId: 'assistant.transcribe', page: 'today', choice: null, context: af.fileTranscribeContext(file.name, c.index, plan.length, c.start, today), audio: { mime: 'audio/wav', data: af.bytesToBase64(af.encodeWav16(part)), index: c.index, start: c.start }, signal: ctrl.signal, origin: 'panel' },
+            parse: heardRunOk,
+            hint: '[출력 형식] 의 JSON 하나로만 다시 — 받아 적은 말은 items 의 body 에',
+            missMessage: '받아 적은 글을 읽지 못했어요',
+          })
+          lines.push(...af.fileLinesOf(value.structured, c.start))
+        } catch (e) {
+          if (ctrl.signal.aborted) break
+          // 키 · 권한 · 한도처럼 다음 조각도 똑같이 막힐 것은 바로 멈춘다
+          if (e instanceof AssistError && ['setup_needed', 'forbidden', 'login_required', 'quota_exceeded', 'provider_not_allowed'].includes(e.code)) throw e
+          failed.push(c)
+        }
+      }
+      const stopped = ctrl.signal.aborted
+      if (!lines.length) {
+        showToast(`${file.name} — ${stopped ? '멈췄어요(받아 적은 말이 없어요).' : failed.length ? '받아 적지 못했어요 — 잠시 뒤 다시 넣어 주세요.' : '말소리를 찾지 못했어요.'}`)
+        return
+      }
+      const body = af.fileHeardText(lines, failed)
+      setFiles((cur) => [...cur, { name: `${file.name} · 받아 적음`.slice(0, 120), chars: body.length, text: body.slice(0, MAX_ATTACH) }].slice(0, 3))
+      setText((t) => (t.trim() ? t : '녹음 핵심만 정리하고 배운 것은 기억해 줘'))
+      showToast(stopped ? '멈춘 곳까지 받아 적어 붙였어요' : failed.length ? `받아 적어 붙였어요 — ${failed.length}개 구간은 못 받아 적었어요` : '받아 적어 붙였어요 — 보내면 정리해요')
+    } catch (e) {
+      showToast(e instanceof AssistError ? `${file.name} — ${e.message}` : attachFailText(file.name, e))
+    } finally {
+      hearAbort.current = null
+      setHearing(null)
+    }
+  }
+
   const addFiles = async (list: FileList | null) => {
     if (!list) return
     const next: ChatAttachment[] = []
     for (const f of Array.from(list).slice(0, 3)) {
       const how = attachReadOf(f)
       if (how === 'audio') {
-        showToast(`${f.name} — ${AUDIO_HINT}`)
+        // 녹음 받아 적기는 대표만(서버 단추도 대표만 · Gemini 만) — 팀장 계정은 예전처럼 안내 한 줄
+        if (access !== 'owner' || hearing) {
+          showToast(`${f.name} — ${hearing ? '받아 적는 중이에요 — 끝나면 넣어 주세요.' : AUDIO_HINT}`)
+          continue
+        }
+        if (f.size > AUDIO_FILE_MAX_BYTES) {
+          showToast(`${f.name} — 너무 커요(200MB 까지). 나눠서 넣어 주세요.`)
+          continue
+        }
+        const sec = await audioDurationOf(f)
+        if (sec !== null && sec > AUDIO_FILE_MAX_SEC) {
+          showToast(`${f.name} — 2시간까지 받아 적어요. 나눠서 넣어 주세요.`)
+          continue
+        }
+        setPendingAudio({ file: f, sec })
         continue
       }
       if (f.size > ATTACH_MAX_BYTES) {
@@ -397,6 +466,8 @@ export function AssistantPage() {
     // 한글 조합 중 Enter 는 글자 확정 — 보내지 않는다
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault()
+      // 파일을 읽거나 녹음을 받아 적는 중에는 보내지 않는다(다 붙은 뒤에)
+      if (hearing || reading) return
       void send(text)
     }
   }
@@ -566,6 +637,33 @@ export function AssistantPage() {
             void send(text)
           }}
         >
+          {pendingAudio ? (
+            <div className="mb-1.5 flex flex-wrap items-center gap-1.5 rounded-(--radius-control) border border-slate-200 bg-white px-2.5 py-1.5" data-testid="as-audio-confirm">
+              <Mic aria-hidden="true" className="size-4 shrink-0 text-violet-600" />
+              <span className="t-sub min-w-0 flex-1 break-keep text-slate-800">
+                {pendingAudio.file.name}
+                {pendingAudio.sec !== null ? ` · ${Math.max(1, Math.round(pendingAudio.sec / 60))}분 · AI ${audioCostOf(pendingAudio.sec).calls}번 · 약 ${audioCostOf(pendingAudio.sec).minutes}분` : ''}
+              </span>
+              <button type="button" onClick={() => void runHear(pendingAudio.file)} className="tap t-sub inline-flex min-h-10 items-center rounded-full bg-violet-600 px-3 font-semibold text-white hover:bg-violet-700" data-testid="as-audio-go">
+                받아 적기
+              </button>
+              <button type="button" onClick={() => setPendingAudio(null)} className="tap t-sub inline-flex min-h-10 items-center rounded-full px-2.5 font-semibold text-slate-600 hover:bg-slate-100" data-testid="as-audio-cancel">
+                취소
+              </button>
+            </div>
+          ) : null}
+          {hearing ? (
+            <div className="t-meta mb-1.5 flex items-center gap-1.5 text-slate-600" role="status" data-testid="as-hearing">
+              <Loader2 aria-hidden="true" className="size-3.5 animate-spin text-violet-600" />
+              <span className="min-w-0 flex-1 truncate">
+                {hearing.name} · {hearing.total ? `받아 적는 중 ${hearing.done + 1}/${hearing.total}` : '여는 중'}
+              </span>
+              <button type="button" onClick={() => hearAbort.current?.abort()} className="tap inline-flex min-h-9 items-center gap-1 rounded-full px-2 font-semibold text-slate-700 hover:bg-slate-100" data-testid="as-hear-stop">
+                <Square aria-hidden="true" className="size-3" />
+                멈추기
+              </button>
+            </div>
+          ) : null}
           {reading ? (
             <p className="t-meta mb-1.5 flex items-center gap-1.5 text-slate-600" role="status" data-testid="as-reading">
               <Loader2 aria-hidden="true" className="size-3.5 animate-spin text-violet-600" />
@@ -604,7 +702,7 @@ export function AssistantPage() {
                 <Square aria-hidden="true" className="size-4" />
               </button>
             ) : (
-              <button type="submit" disabled={blocked || (!text.trim() && !files.length)} aria-label="보내기" className="tap inline-flex size-11 shrink-0 items-center justify-center rounded-full bg-brand-600 text-white hover:bg-brand-700 disabled:opacity-40" data-testid="as-send">
+              <button type="submit" disabled={blocked || !!hearing || !!reading || (!text.trim() && !files.length)} aria-label="보내기" className="tap inline-flex size-11 shrink-0 items-center justify-center rounded-full bg-brand-600 text-white hover:bg-brand-700 disabled:opacity-40" data-testid="as-send">
                 <SendHorizontal aria-hidden="true" className="size-5" />
               </button>
             )}

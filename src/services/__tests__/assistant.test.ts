@@ -10,6 +10,7 @@ import { searchAiRecords, snippet } from '../assistant/search'
 import { clientAiRows } from '../../components/assistant/ClientAiWork'
 import { attachFailText, attachReadOf, cleanAttachText } from '../assistant/attach'
 import { BRIEF_TODO_ASK, briefChips, todoCounts } from '../assistant/brief'
+import { AUDIO_FILE_CHUNK_SEC, AUDIO_FILE_RATE, audioCostOf, bytesToBase64, chunkPlan, encodeWav16, fileHeardText, fileLinesOf, fileTranscribeContext, isQuiet } from '../assistant/audioFile'
 import { isCustomerHiddenPath, MODULES } from '../../config/moduleRegistry'
 import type { JournalEntry } from '../../types/bridge'
 import type { ClientOpsRecord } from '../../types/clientOps'
@@ -182,6 +183,31 @@ const mem = (id: string, text: string, extra: Partial<Memory> = {}): Memory => (
   check('M4 오래된 것뿐이면 아무것도 안 그림', none.length === 0, none)
   const self = briefChips({ journal: [], activities: [], convs, today: T, now, activeId: 'c1' })
   check('M5 지금 보는 대화는 \'이어서\' 에 안 넣음', self.length === 0, self)
+}
+
+// 14. D-717 녹음 파일 → 80초 조각 → 받아 적은 글
+{
+  const R = AUDIO_FILE_RATE
+  const plan = chunkPlan(R * (AUDIO_FILE_CHUNK_SEC * 2 + 30))
+  check('N1 조각 — 80초씩 · 시작 시각 · 마지막은 남은 만큼', plan.length === 3 && plan[1].start === 80 && plan[2].from === R * 160 && plan[2].to === R * 190, plan)
+  const tail = chunkPlan(R * 80 + R / 2)
+  check('N2 1초도 안 되는 꼬리는 앞 조각에 붙임', tail.length === 1 && tail[0].to === R * 80 + R / 2, tail)
+  check('N3 AI 부를 수 · 걸리는 분(1시간 = 45번)', audioCostOf(3600).calls === 45 && audioCostOf(3600).minutes === 8 && audioCostOf(10).calls === 1)
+  const sine = new Float32Array(R).map((_, i) => 0.1 * Math.sin((2 * Math.PI * 440 * i) / R))
+  check('N4 조용한 조각만 건너뜀', isQuiet(new Float32Array(R)) && isQuiet(new Float32Array(R).fill(0.001)) && !isQuiet(sine))
+  const wav = encodeWav16(sine)
+  const head = String.fromCharCode(...wav.subarray(0, 4)) + String.fromCharCode(...wav.subarray(8, 12))
+  const dv = new DataView(wav.buffer)
+  const b64 = bytesToBase64(wav)
+  check('N5 WAV — 머리(RIFF · WAVE · 8kHz · 16비트 · 한 줄) · 80초 조각이 서버 한도(1.5MB) 안 · base64 길이', head === 'RIFFWAVE' && dv.getUint32(24, true) === R && dv.getUint16(34, true) === 16 && dv.getUint16(22, true) === 1 && wav.length === 44 + R * 2 && 44 + R * AUDIO_FILE_CHUNK_SEC * 2 < 1_500_000 && b64.length === Math.ceil(wav.length / 3) * 4)
+  const quietPeak = encodeWav16(new Float32Array([0.1, -0.1]))
+  check('N6 작게 녹음된 말은 키움(최대 4배)', new DataView(quietPeak.buffer).getInt16(44, true) === Math.round(0.4 * 0x7fff) || new DataView(quietPeak.buffer).getInt16(44, true) === Math.floor(0.4 * 0x7fff))
+  const lines = fileLinesOf({ headline: 'h', items: [{ title: '0:05', tag: '강사', body: '가지급금은  먼저 정리' }, { title: '1:10', body: '배당은 이익잉여금 안에서' }, { title: '', body: '' }] } as never, 80)
+  check('N7 받아 적은 줄 — 시각 = 조각 시작 + 조각 안 · 이름표 그대로 · 빈 줄 빼기', lines.length === 2 && lines[0].at === 85 && lines[0].who === '강사' && lines[1].at === 150, lines)
+  const txt = fileHeardText(lines, [{ index: 0, start: 0, from: 0, to: 1 }])
+  check('N8 글 — 시각 순 · 못 받아 적은 구간 한 줄', txt.split('\n')[0] === '[0:00] (이 구간은 받아 적지 못했어요)' && txt.includes('[1:25] 강사: 가지급금은 먼저 정리') && txt.includes('[2:30] 배당은'), txt)
+  const ctx = fileTranscribeContext('강의 녹음.m4a', 1, 9, 80, '2026-12-02')
+  check('N9 보낼 자료 — 파일 이름 · 몇 번째 조각만', JSON.stringify(ctx).includes('2/9 · 1:20 부터') && JSON.stringify(ctx).includes('강의 녹음.m4a'), ctx)
 }
 
 console.log(`\nassistant: ${passed} passed, ${failed} failed`)

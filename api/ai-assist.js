@@ -14,6 +14,7 @@
  *   외부 구독 고객 · 누구인지 모를 때는 예전 그대로 Gemini 만(개인정보처리방침 초안의 국외 이전 회사가 Google 하나 — 늘리려면 방침부터).
  * D-260 영상 단추(radar.transcript) — { video: { id, start, end } } 만 받아 서버가 YouTube 주소를 만들고 Gemini 에 영상 그대로 붙인다(구간 15분까지).
  * D-654 녹음 단추(meeting.transcribe · 대표만) — { audio: { mime, data(base64), index, start } } 녹음 조각 하나를 Gemini 에 바로 붙인다.
+ * D-717 AI 비서 녹음 파일(assistant.transcribe · 대표만)도 같은 길 — 화면이 파일을 80초 WAV 조각으로 잘라 보낸다.
  *   이 단추만 큰 요청(AUDIO_BODY_MAX)을 받는다 — 다른 단추는 예전 한도(256KB) 그대로. 녹음은 서버 어디에도 남기지 않는다(받아 적은 글만 답으로).
  */
 import { ASSISTS, ASSIST_OUTPUT_SCHEMA, ASSIST_RULES, AUDIO_RULES, FREEDOM_RULES, PACKS, RADAR_RULES, SAFE_AX_OWNER, SAFE_RULES, SHORTS_RULES, THREADS_RULES, VIDEO_RULES, assistOf, assistSystem, buildAssistPrompt, topicPacks } from './_ai/assists.js'
@@ -220,7 +221,7 @@ async function runOnce(assist, choice, body, role, video = null, deadline = Date
   const user = video
     ? `${built.user}\n[영상] 맨 앞에 붙인 YouTube 영상\n[구간] ${clock(video.start)} ~ ${clock(video.end)} — 이 구간만(시각은 영상 처음부터 센 것)`
     : audio
-      ? `${built.user}\n[녹음] 맨 앞에 붙인 소리 — 이 미팅 녹음의 ${audio.index + 1}번째 조각(녹음 처음부터 ${clock(audio.start)} 에 시작 · 항목 시각은 이 조각 처음부터 센 것)`
+      ? `${built.user}\n[녹음] 맨 앞에 붙인 소리 — ${assist.id === 'meeting.transcribe' ? '이 미팅 녹음' : '이 녹음 파일'}의 ${audio.index + 1}번째 조각(녹음 처음부터 ${clock(audio.start)} 에 시작 · 항목 시각은 이 조각 처음부터 센 것)`
       : built.user
   const started = Date.now()
   // '생각' 토큰까지 세는 공급자가 있어 글 몫의 두 배를 상한으로

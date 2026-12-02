@@ -96,6 +96,15 @@ globalThis.fetch = async (input, init = {}) => {
   if (url.includes('generativelanguage.googleapis.com') && url.includes(':generateContent')) {
     const body = JSON.parse(String(init.body ?? '{}'))
     const sys = String(body.systemInstruction?.parts?.[0]?.text ?? '')
+    // D-717 녹음 조각(소리가 글 앞에 inlineData) — 몇 번째 조각인지로 받아 적은 말을 돌려준다
+    const audioPart = body.contents?.[0]?.parts?.[0]?.inlineData
+    if (audioPart && sys.includes('(assistant.transcribe')) {
+      const t = String(body.contents?.[0]?.parts?.[1]?.text ?? '')
+      llm.push({ sys, user: t, model: /models\/([^:]+):generateContent/.exec(url)?.[1] ?? '', audio: audioPart.mimeType })
+      const n = /(\d+)번째 조각/.exec(t)?.[1] ?? '?'
+      const ans = { headline: '강의 조각', items: [{ title: '0:03', tag: '강사', body: n === '1' ? '가지급금은 결산 전에 먼저 정리합니다' : '배당은 이익잉여금 안에서만 가능합니다' }], next: [] }
+      return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(ans) }] }, finishReason: 'STOP' }], usageMetadata: { promptTokenCount: 2600, candidatesTokenCount: 120 } }), { status: 200 })
+    }
     const user = String(body.contents?.[0]?.parts?.[0]?.text ?? '')
     llm.push({ sys, user, model: /models\/([^:]+):generateContent/.exec(url)?.[1] ?? '' })
     if (slow) await new Promise((r) => setTimeout(r, slow))
@@ -317,10 +326,37 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   await page.waitForFunction(() => (document.querySelector('[data-testid="as-files"]')?.textContent ?? '').includes('자막'), null, { timeout: 15000 })
   const chips = await page.getByTestId('as-files').innerText()
   const toasts = await page.getByTestId('toast-stack').innerText().catch(() => '')
-  check('I7 워드 · 자막은 칩으로 · 녹음 파일은 칩 없이 안내 한 줄', chips.includes('정책자금 강의 요약.docx') && chips.includes('세미나 자막.srt') && !chips.includes('m4a') && toasts.includes('녹음 파일은 아직'), { chips, toasts })
+  // D-717 대표 계정은 녹음 파일을 칩 대신 '받아 적기' 확인 줄로(팀장 계정은 안내 한 줄 — 서버도 403 · test:assist RA9)
+  const audioRow = await page.getByTestId('as-audio-confirm').innerText().catch(() => '')
+  check('I7 워드 · 자막은 칩으로 · 녹음 파일은 칩 없이 \'받아 적기\' 확인 줄(아직 부르지 않음)', chips.includes('정책자금 강의 요약.docx') && chips.includes('세미나 자막.srt') && !chips.includes('m4a') && audioRow.includes('현장 녹음.m4a') && !toasts.includes('m4a'), { chips, toasts, audioRow })
+  await page.getByTestId('as-audio-cancel').click()
   await send(page, '두 자료 핵심만 정리해 줘')
   const u5 = lastUser()
   check('I8 워드 본문 · 자막 말이 보낸 자료에(자막 시각 줄 0)', u5.includes('4분의 1') && u5.includes('채용 전에 신청') && u5.includes('늦으면 못 받습니다') && !u5.includes('-->'), u5.slice(0, 600))
+
+  // D-717 녹음 파일(대표만) — 길이 · AI 부를 수 먼저 → [받아 적기] → 80초 조각마다 받아 적음 → '[m:ss] 강사: 말' 첨부 → 보내면 정리
+  await page.getByTestId('as-new').click()
+  const wavSec = 100
+  const rate = 8000
+  const pcm = Buffer.alloc(44 + rate * wavSec * 2)
+  pcm.write('RIFF', 0); pcm.writeUInt32LE(36 + rate * wavSec * 2, 4); pcm.write('WAVE', 8); pcm.write('fmt ', 12); pcm.writeUInt32LE(16, 16); pcm.writeUInt16LE(1, 20); pcm.writeUInt16LE(1, 22)
+  pcm.writeUInt32LE(rate, 24); pcm.writeUInt32LE(rate * 2, 28); pcm.writeUInt16LE(2, 32); pcm.writeUInt16LE(16, 34); pcm.write('data', 36); pcm.writeUInt32LE(rate * wavSec * 2, 40)
+  for (let i = 0; i < rate * wavSec; i++) pcm.writeInt16LE(Math.round(6000 * Math.sin((2 * Math.PI * 220 * i) / rate) * (0.6 + 0.4 * Math.sin(i / 900))), 44 + i * 2)
+  const llmBefore = llm.length
+  await page.getByTestId('as-file-input').setInputFiles({ name: '세무 강의 녹음.wav', mimeType: 'audio/wav', buffer: pcm })
+  await page.getByTestId('as-audio-confirm').waitFor({ timeout: 10000 })
+  const confirmText = await page.getByTestId('as-audio-confirm').innerText()
+  check('I9 녹음 파일 → 바로 부르지 않고 길이 · AI 부를 수 먼저(2분 · AI 2번) · [받아 적기] · [취소]', confirmText.includes('세무 강의 녹음.wav') && confirmText.includes('2분') && confirmText.includes('AI 2번') && llm.length === llmBefore && (await page.getByTestId('as-files').count()) === 0, confirmText)
+  await shot(page, 'pc-audio-confirm')
+  await page.getByTestId('as-audio-go').click()
+  await page.waitForFunction(() => (document.querySelector('[data-testid="as-files"]')?.textContent ?? '').includes('받아 적음'), null, { timeout: 30000 })
+  const heardCalls = llm.slice(llmBefore).filter((x) => x.sys.includes('(assistant.transcribe'))
+  check('I10 80초씩 두 조각 · 서버 단추 assistant.transcribe · 소리는 audio/wav · 조각 번호 · 시각(1:20)', heardCalls.length === 2 && heardCalls.every((x) => x.audio === 'audio/wav') && heardCalls[1].user.includes('2번째 조각') && heardCalls[1].user.includes('1:20'), heardCalls.map((x) => x.user.slice(-80)))
+  check('I11 받아 적은 글이 첨부 칩으로 · 질문칸에 \'정리하고 기억해 줘\' · 화면에서 한 일로는 안 셈', (await page.getByTestId('as-files').innerText()).includes('세무 강의 녹음.wav · 받아 적음') && (await page.getByTestId('as-input').inputValue()).includes('기억해 줘') && (await page.getByTestId('as-act-toggle').count()) === 0)
+  await page.getByTestId('as-send').click()
+  await page.waitForFunction(() => !document.querySelector('[data-testid="as-busy"]') && document.querySelectorAll('[data-testid="as-bot"]').length > 0, null, { timeout: 20000 })
+  const u6 = lastUser()
+  check('I12 보내면 받아 적은 글이 \'첨부\' 로 — [0:03] 강사 · [1:23] 강사 줄', u6.includes('[0:03] 강사: 가지급금은 결산 전에 먼저 정리합니다') && u6.includes('[1:23] 강사: 배당은 이익잉여금 안에서만'), u6.slice(0, 600))
 
   // J. 업체 묶기
   await page.getByTestId('as-new').click()
