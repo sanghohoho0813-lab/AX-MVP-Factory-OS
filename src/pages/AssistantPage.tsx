@@ -11,12 +11,13 @@
  */
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { Brain, Building2, ChevronRight, History, ListIcon, ListTodo, Loader2, MessageSquarePlus, MessageSquareText, Mic, Paperclip, SendHorizontal, Square, X } from 'lucide-react'
+import { Brain, Building2, ChevronRight, Download, History, ListIcon, ListTodo, Loader2, MessageSquarePlus, MessageSquareText, Mic, Paperclip, SendHorizontal, Square, X } from 'lucide-react'
 import { AuthContext } from '../auth/authContext'
 import { useAiAssistAccess } from '../auth/ownerAiAccess'
 import { useViewingPilot } from '../auth/osAccess'
 import { useToast } from '../components/ui/toastContext'
 import { copyText } from '../lib/copyText'
+import { errorText } from '../lib/errorText'
 import { downloadText } from '../components/consulting/studioParts'
 import { generateId } from '../storage/localStore'
 import { todayLocalDate } from '../lib/appClock'
@@ -33,7 +34,7 @@ import { ACTIVITY_EVENT } from '../services/aiAssist/screenBus'
 import { ConversationList } from '../components/assistant/ConversationList'
 import type { ClientOpsRecord } from '../types/clientOps'
 import type { JournalEntry } from '../types/bridge'
-import { MAX_ATTACH, explicitMemory, freshMemories, replaceMessage, splitAnswer, titleFrom, withMessage, type ChatAttachment, type ChatMessage, type Conversation, type Memory } from '../services/assistant/model'
+import { MAX_ATTACH, conversationMarkdown, docFileName, explicitMemory, freshMemories, replaceMessage, splitAnswer, titleFrom, withMessage, type ChatAttachment, type ChatMessage, type Conversation, type Memory } from '../services/assistant/model'
 import { loadConversations, loadMemories, removeConversation, removeMemory, saveConversation, saveMemory } from '../services/assistant/store'
 import type { TurnSent } from '../services/assistant/turn'
 import { briefChips, type BriefChip } from '../services/assistant/brief'
@@ -149,6 +150,9 @@ export function AssistantPage() {
   const wantAct = params.get('act')
   const wantClient = params.get('client')
   const wantMem = params.get('mem')
+  // D-718 찾기(Ctrl K)에서 'AI 비서에게 묻기' — ?ask=<물음> 이면 새 대화로 바로 묻는다(한 번만)
+  const wantAsk = params.get('ask')
+  const askedRef = useRef('')
   useEffect(() => {
     if (wantMem === null) return
     setPanel({ kind: 'memory', q: wantMem })
@@ -176,6 +180,27 @@ export function AssistantPage() {
       { replace: true },
     )
   }, [loaded, wantC, wantClient, owner, setParams])
+  useEffect(() => {
+    if (!loaded || wantAsk === null) return
+    const q = wantAsk.trim().slice(0, 2000)
+    setParams(
+      (p) => {
+        p.delete('ask')
+        return p
+      },
+      { replace: true },
+    )
+    if (!q || askedRef.current === q) return
+    askedRef.current = q
+    setPanel(null)
+    // AI 를 못 쓰는 때(권한 · 팀장 화면 보기 · 다른 답을 쓰는 중)는 질문칸에만 넣어 둔다
+    if (access === 'no' || access === 'setup' || viewing || busy) {
+      setText(q)
+      return
+    }
+    void send(q, [], newConv(owner, ''))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loaded, wantAsk])
   useEffect(() => {
     if (!wantAct || !activities.length) return
     if (activities.some((a) => a.id === wantAct)) setPanel({ kind: 'activityDoc', id: wantAct })
@@ -303,6 +328,44 @@ export function AssistantPage() {
 
   const findMsg = (msgId: string) => active.messages.find((m) => m.id === msgId)
 
+  // D-721 대화 이름 바꾸기(제목을 누르면 그 자리에서) — 빈 이름 · 같은 이름이면 그대로
+  const [renaming, setRenaming] = useState(false)
+  useEffect(() => setRenaming(false), [activeId])
+  const finishRename = (v: string) => {
+    setRenaming(false)
+    const t = v.replace(/\s+/g, ' ').trim().slice(0, 80)
+    if (!t || t === active.title || !convsRef.current.some((c) => c.id === active.id)) return
+    putConv({ ...active, title: t, updatedAt: nowIso() })
+    showToast('대화 이름을 바꿨어요')
+  }
+
+  // D-720 마지막 물음 고쳐서 다시 묻기 — 질문칸에 그 물음 · 첨부를 올리고, 보내면 그 물음부터 뒤를 바꾼다
+  const [editingId, setEditingId] = useState<string | null>(null)
+  // 다른 대화로 옮기면 고치던 것은 그만(질문칸 글은 그대로)
+  useEffect(() => setEditingId(null), [activeId])
+  const editLast = (userId: string) => {
+    const u = findMsg(userId)
+    if (!u || busy) return
+    setText(u.text)
+    setFiles(u.attachments ?? [])
+    setEditingId(userId)
+    setTimeout(() => inputRef.current?.focus(), 0)
+  }
+  const submit = () => {
+    if (hearing || reading) return
+    if (editingId) {
+      const idx = active.messages.findIndex((m) => m.id === editingId)
+      setEditingId(null)
+      if (idx >= 0 && (text.trim() || files.length)) {
+        const trimmed: Conversation = { ...active, messages: active.messages.slice(0, idx) }
+        putConv(trimmed, false)
+        void send(text, files, trimmed)
+        return
+      }
+    }
+    void send(text)
+  }
+
   const act: AnswerActions = {
     openDoc: (msgId, index) => setPanel({ kind: 'doc', msgId, index }),
     undoMemory: (msgId, memoryId) => {
@@ -331,6 +394,11 @@ export function AssistantPage() {
     ask: (t) => void send(t, []),
     copy: (t) => void copyText(t).then((ok) => showToast(ok ? '복사했어요' : '복사하지 못했어요')),
     retry,
+    // D-720 마지막 답 다시 쓰기 — 같은 물음 · 같은 첨부로 새 답(지금 답은 지움 · 기억은 겹치면 안 넣음)
+    regenerate: (msgId) => {
+      if (busy) return
+      retry(msgId)
+    },
   }
 
   const openDoc = panel?.kind === 'doc' ? findMsg(panel.msgId) : undefined
@@ -344,6 +412,35 @@ export function AssistantPage() {
     showToast('이 글을 붙였어요 — 무엇을 할지 적어 보내세요(예: 더 짧게 다듬어 줘)')
   }
   const docItem = openDoc ? splitAnswer(openDoc.answer ?? null, openDoc.text).docs[panel?.kind === 'doc' ? panel.index : 0] : undefined
+
+  // D-719 문서 → 업체 기록(업체 화면 '모듈 결과' · 활동 기록 · 다른 기기 · 같이 쓰는 사람) — 대화가 묶인 업체로. 안 묶였으면 먼저 고르게
+  const [attaching, setAttaching] = useState(false)
+  const attachDoc = async (from: { kind: 'doc' } | { kind: 'act'; a: ActivityEntry }) => {
+    if (attaching) return
+    if (from.kind === 'doc' && (panel?.kind !== 'doc' || !docItem)) return
+    const cid = from.kind === 'act' ? from.a.clientId : active.clientId
+    if (!cid) {
+      setPickOpen(true)
+      showToast('먼저 [업체 묶기] 로 업체를 골라 주세요 — 고른 뒤 다시 누르면 붙어요')
+      return
+    }
+    setAttaching(true)
+    try {
+      const [{ saveClient, withToolResult }, { assistantToolResult }] = await Promise.all([import('../services/clientOpsService'), import('../services/assistant/attachClient')])
+      const rec = (await listClients(ws)).find((c) => c.id === cid)
+      if (!rec) throw new Error('업체 기록을 찾지 못했어요 — 업체 목록에서 확인해 주세요.')
+      const input =
+        from.kind === 'act'
+          ? { title: from.a.title, body: from.a.body, actId: from.a.id, label: from.a.label, at: nowIso() }
+          : { title: docItem?.title ?? '', body: docItem?.body ?? '', convId: active.id, at: nowIso() }
+      await saveClient(withToolResult(rec, assistantToolResult(input)))
+      showToast(`${rec.companyName} 기록에 붙였어요 — 업체 화면 '모듈 결과' 에 있어요`)
+    } catch (e) {
+      showToast(errorText(e, '업체 기록에 붙이지 못했어요 — 잠시 뒤 다시 눌러 주세요.'))
+    } finally {
+      setAttaching(false)
+    }
+  }
 
   const saveDoc = (body: string) => {
     if (panel?.kind !== 'doc' || !openDoc?.answer || !docItem) return
@@ -466,9 +563,7 @@ export function AssistantPage() {
     // 한글 조합 중 Enter 는 글자 확정 — 보내지 않는다
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault()
-      // 파일을 읽거나 녹음을 받아 적는 중에는 보내지 않는다(다 붙은 뒤에)
-      if (hearing || reading) return
-      void send(text)
+      submit()
     }
   }
 
@@ -481,6 +576,7 @@ export function AssistantPage() {
   const blocked = access === 'no' || access === 'setup' || viewing
   const elapsed = busy ? Math.max(0, Math.round((Date.now() - busy.startedAt) / 1000)) : 0
   const lastBot = [...active.messages].reverse().find((m) => m.role === 'assistant' && !m.error)
+  const lastUserId = [...active.messages].reverse().find((m) => m.role === 'user')?.id ?? ''
   const empty = active.messages.length === 0 && !busy
   // D-716 빈 화면 '오늘 먼저' — 묻기 전에 먼저 꺼내 주는 한 줄(규칙)
   const brief = useMemo(() => (empty && !blocked ? briefChips({ journal, activities, convs, today, now: new Date(), activeId: active.id }) : []), [empty, blocked, journal, activities, convs, today, active.id])
@@ -532,9 +628,48 @@ export function AssistantPage() {
           <button type="button" onClick={() => setListOpen((v) => !v)} aria-label="대화 목록" aria-expanded={listOpen} className="tap rounded-full p-2 text-slate-700 hover:bg-slate-100" data-testid="as-list-toggle" data-guide="fn-assistant-list">
             <ListIcon aria-hidden="true" className="size-5" />
           </button>
-          <p className="t-card min-w-0 flex-1 truncate text-slate-900" data-testid="as-title">
-            {active.messages.length ? active.title : 'AI 비서'}
-          </p>
+          {renaming ? (
+            <input
+              autoFocus
+              defaultValue={active.title}
+              maxLength={80}
+              aria-label="대화 이름"
+              onBlur={(e) => finishRename(e.currentTarget.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                  e.preventDefault()
+                  finishRename(e.currentTarget.value)
+                } else if (e.key === 'Escape') setRenaming(false)
+              }}
+              className="t-card min-w-0 flex-1 rounded-(--radius-control) border border-slate-300 bg-white px-2 py-1 text-slate-900"
+              data-testid="as-title-input"
+            />
+          ) : (
+            <p className="t-card min-w-0 flex-1 truncate text-slate-900" data-testid="as-title">
+              {active.messages.length && !blocked ? (
+                <button type="button" onClick={() => setRenaming(true)} title="눌러서 이름 바꾸기" className="tap max-w-full truncate rounded px-1 text-left hover:bg-slate-100" data-testid="as-rename" data-guide="fn-assistant-rename">
+                  {active.title}
+                </button>
+              ) : active.messages.length ? (
+                active.title
+              ) : (
+                'AI 비서'
+              )}
+            </p>
+          )}
+          {active.messages.length ? (
+            <button
+              type="button"
+              onClick={() => downloadText(docFileName(active.title), conversationMarkdown(active, clientName(active.clientId)))}
+              aria-label="대화 내려받기"
+              title="대화 내려받기(.md)"
+              className="tap rounded-full p-2 text-slate-700 hover:bg-slate-100"
+              data-testid="as-export"
+              data-guide="fn-assistant-export"
+            >
+              <Download aria-hidden="true" className="size-5" />
+            </button>
+          ) : null}
           <button
             type="button"
             onClick={() => setPanel((p) => (p?.kind === 'memory' ? null : { kind: 'memory' }))}
@@ -604,7 +739,7 @@ export function AssistantPage() {
           ) : (
             <div className="mx-auto flex max-w-3xl flex-col gap-4 px-3 py-4 sm:px-5">
               {active.messages.map((m) =>
-                m.role === 'user' ? <UserMessage key={m.id} m={m} /> : <AssistantMessage key={m.id} m={m} memories={memories} last={m.id === lastBot?.id && !busy} act={act} sentNote={m.note} />,
+                m.role === 'user' ? <UserMessage key={m.id} m={m} onEdit={m.id === lastUserId && !busy && !blocked ? () => editLast(m.id) : undefined} /> : <AssistantMessage key={m.id} m={m} memories={memories} last={m.id === lastBot?.id && !busy} act={act} sentNote={m.note} />,
               )}
               {busy && busy.convId === active.id ? (
                 <BotRow name="AI 비서" testId="as-busy">
@@ -634,9 +769,26 @@ export function AssistantPage() {
           className="border-t border-slate-200 bg-white px-2 py-2 sm:px-3"
           onSubmit={(e) => {
             e.preventDefault()
-            void send(text)
+            submit()
           }}
         >
+          {editingId ? (
+            <p className="t-meta mb-1.5 flex items-center gap-1.5 text-slate-600" data-testid="as-editing">
+              <span className="min-w-0 flex-1">고친 물음으로 다시 물어요 — 그 뒤 대화는 바뀌어요</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingId(null)
+                  setText('')
+                  setFiles([])
+                }}
+                className="tap inline-flex min-h-9 items-center rounded-full px-2 font-semibold text-slate-700 hover:bg-slate-100"
+                data-testid="as-edit-cancel"
+              >
+                취소
+              </button>
+            </p>
+          ) : null}
           {pendingAudio ? (
             <div className="mb-1.5 flex flex-wrap items-center gap-1.5 rounded-(--radius-control) border border-slate-200 bg-white px-2.5 py-1.5" data-testid="as-audio-confirm">
               <Mic aria-hidden="true" className="size-4 shrink-0 text-violet-600" />
@@ -744,7 +896,17 @@ export function AssistantPage() {
       {panel ? (
         <aside className="absolute inset-0 z-30 bg-white lg:static lg:z-auto lg:w-[42%] lg:max-w-[560px] lg:min-w-[340px] lg:shrink-0 lg:border-l lg:border-slate-200" data-testid="as-side">
           {panel.kind === 'doc' && docItem ? (
-            <DocPanel key={`${panel.msgId}-${panel.index}`} title={docItem.title} body={docItem.body ?? ''} onClose={() => setPanel(null)} onSave={saveDoc} onCopy={act.copy} onDownload={(name, t) => downloadText(name, t)} />
+            <DocPanel
+              key={`${panel.msgId}-${panel.index}`}
+              title={docItem.title}
+              body={docItem.body ?? ''}
+              onClose={() => setPanel(null)}
+              onSave={saveDoc}
+              onCopy={act.copy}
+              onDownload={(name, t) => downloadText(name, t)}
+              onAttach={blocked ? undefined : () => void attachDoc({ kind: 'doc' })}
+              attachLabel={attaching ? '붙이는 중…' : active.clientId ? `${clientName(active.clientId) || '업체'} 기록에 붙이기` : '업체 기록에 붙이기'}
+            />
           ) : panel.kind === 'activity' ? (
             <ActivityPanel list={activities} clientName={clientName} onClose={() => setPanel(null)} onOpen={(id) => setPanel({ kind: 'activityDoc', id })} />
           ) : panel.kind === 'activityDoc' && openAct ? (
@@ -757,6 +919,8 @@ export function AssistantPage() {
               onCopy={act.copy}
               onDownload={(name, t) => downloadText(name, t)}
               onUse={() => startFromActivity(openAct)}
+              onAttach={blocked || !openAct.clientId ? undefined : () => void attachDoc({ kind: 'act', a: openAct })}
+              attachLabel={attaching ? '붙이는 중…' : `${clientName(openAct.clientId) || '업체'} 기록에 붙이기`}
             />
           ) : panel.kind === 'memory' ? (
             <MemoryPanel

@@ -988,7 +988,7 @@ function We(e) {
 	return t;
 }
 function Ge(e) {
-	return typeof e == "string" && /^\/tools\/[\w\-/]*(\?[\w\-=&%.]*)?$/.test(e) ? e : "";
+	return typeof e == "string" && /^\/(tools\/[\w\-/]*|assistant)(\?[\w\-=&%.]*)?$/.test(e) ? e : "";
 }
 //#endregion
 //#region src/lib/josa.ts

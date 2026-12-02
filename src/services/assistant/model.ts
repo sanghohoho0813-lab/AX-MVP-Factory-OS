@@ -389,3 +389,37 @@ export function docFileName(title: string): string {
 export function memoriesFor(list: readonly Memory[], clientId: string | null): Memory[] {
   return clientId == null ? [...list] : list.filter((m) => m.clientId === clientId)
 }
+
+/**
+ * D-721 대화 한 편 → 글 파일(.md) — Claude · GPT 의 '대화 내보내기' 처럼. 물음 · 답 본문 · 문서 · 다른 항목 · 확인할 점까지.
+ * 첨부는 이름 · 글자 수만(첨부 글 전체는 넣지 않는다 — 파일이 커지고 녹취가 그대로 나가지 않게).
+ */
+export function conversationMarkdown(conv: Conversation, clientName = ''): string {
+  const day = (iso: string) => {
+    const d = new Date(iso)
+    return Number.isNaN(d.getTime()) ? '' : `${d.getFullYear()}.${d.getMonth() + 1}.${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+  }
+  const out: string[] = [`# ${conv.title || '대화'}`, '', [clientName ? `업체: ${clientName}` : '', `시작 ${day(conv.createdAt)}`, `마지막 ${day(conv.updatedAt)}`].filter(Boolean).join(' · '), '']
+  for (const m of conv.messages) {
+    if (m.role === 'user') {
+      out.push(`## 나 · ${day(m.at)}`, '')
+      if (m.attachments?.length) out.push(...m.attachments.map((a) => `- 첨부: ${a.name} (${a.chars.toLocaleString('ko-KR')}자)`), '')
+      if (m.text.trim()) out.push(m.text.trim(), '')
+      continue
+    }
+    out.push(`## AI 비서 · ${day(m.at)}`, '')
+    if (m.error) {
+      out.push(`(답을 받지 못했어요 — ${m.error})`, '')
+      continue
+    }
+    const s = splitAnswer(m.answer ?? null, m.text)
+    if (s.body) out.push(s.body, '')
+    for (const o of s.others) out.push(`- **${o.title}**${o.body ? ` — ${o.body}` : ''}${o.detail ? ` (${o.detail})` : ''}`)
+    if (s.others.length) out.push('')
+    for (const t of s.todos) out.push(`- [ ] ${t.item.title}${t.item.when ? ` (${t.item.when})` : ''}`)
+    if (s.todos.length) out.push('')
+    for (const d of s.docs) out.push(`### ${d.title}`, '', (d.body ?? '').trim(), '')
+    if (s.caution) out.push(`> 확인할 점: ${s.caution}`, '')
+  }
+  return out.join('\n').replace(/\n{3,}/g, '\n\n').trim() + '\n'
+}

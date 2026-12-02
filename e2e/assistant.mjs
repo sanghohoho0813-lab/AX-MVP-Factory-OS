@@ -247,6 +247,40 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   const u3 = lastUser()
   check('F2 새 대화에서도 \'내 기억\'(첫 상담 무료) · 앞선 대화 없음', u3.includes('내 기억') && u3.includes('첫 상담을 무료') && !u3.includes('앞선 대화'), u3.slice(0, 400))
   check('F3 [취소] 한 기억은 안 보냄', !u3.includes('운전자금 1억이 급함'))
+  // D-720 마지막 답 [다시 쓰기] · 마지막 물음 [고쳐서 다시 묻기]
+  const chatCalls = () => llm.filter((x) => x.sys.includes('(assistant.chat')).length
+  const c0 = chatCalls()
+  check('F4 마지막 답에 [다시 쓰기] · 마지막 물음에 [고쳐서 다시 묻기]', (await page.getByTestId('as-regen').count()) === 1 && (await page.getByTestId('as-me-edit').count()) === 1)
+  await page.getByTestId('as-regen').click()
+  await page.waitForFunction(() => !document.querySelector('[data-testid="as-busy"]') && document.querySelectorAll('[data-testid="as-bot"]').length === 1, null, { timeout: 20000 })
+  check('F5 [다시 쓰기] → AI 한 번 더 · 물음 1 · 답 1(예전 답 대신)', chatCalls() === c0 + 1 && (await page.getByTestId('as-me').count()) === 1 && (await botCount(page)) === 1 && !lastUser().includes('앞선 대화'))
+  await page.getByTestId('as-me-edit').click()
+  check('F6 [고쳐서 다시 묻기] → 질문칸에 그 물음 · \'고친 물음으로 다시 물어요\' 한 줄', (await page.getByTestId('as-input').inputValue()) === '지난번에 내가 말한 거 기억해?' && (await page.getByTestId('as-editing').isVisible()))
+  await page.getByTestId('as-input').fill('지난번에 내가 말한 거 다시 알려 줘')
+  await page.getByTestId('as-input').press('Enter')
+  await page.waitForFunction(() => !document.querySelector('[data-testid="as-busy"]') && document.querySelectorAll('[data-testid="as-bot"]').length === 1 && (document.querySelector('[data-testid="as-me"]')?.textContent ?? '').includes('다시 알려'), null, { timeout: 20000 })
+  check('F7 고친 물음으로 다시 — 물음 1(고친 글) · 답 1 · 예전 물음은 앞선 대화로도 안 감 · 고치는 줄 사라짐', (await page.getByTestId('as-me').count()) === 1 && (await page.getByTestId('as-me').first().innerText()).includes('다시 알려 줘') && !lastUser().includes('기억해?') && (await page.getByTestId('as-editing').count()) === 0)
+
+  // D-721 대화 이름 바꾸기(제목을 누르면 그 자리에서) · 대화 내려받기(.md)
+  await page.getByTestId('as-rename').click()
+  await page.getByTestId('as-title-input').fill('기억 확인 대화')
+  await page.getByTestId('as-title-input').press('Enter')
+  await page.waitForTimeout(200)
+  check('F8 제목을 눌러 이름 바꾸기 → 머리에 새 이름', (await page.getByTestId('as-title').innerText()).includes('기억 확인 대화'))
+  // 이 시험 브라우저는 한글 파일 이름을 'download' 로 바꿔 알려 준다 — 화면이 링크에 단 이름(a.download)을 따로 적어 둔다
+  await page.evaluate(() => {
+    const orig = HTMLAnchorElement.prototype.click
+    window.__dlNames = []
+    HTMLAnchorElement.prototype.click = function () {
+      window.__dlNames.push(this.download)
+      return orig.call(this)
+    }
+  })
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.getByTestId('as-export').click()])
+  const dlName = await page.evaluate(() => window.__dlNames.at(-1) ?? '')
+  const dlPath = await dl.path()
+  const md = dlPath ? (await import('node:fs')).readFileSync(dlPath, 'utf8') : ''
+  check('F9 대화 내려받기 — 파일 이름 = 대화 이름.md · 제목 · 나 · AI 비서 · 고친 물음', dlName === '기억 확인 대화.md' && md.startsWith('# 기억 확인 대화') && md.includes('## 나 · ') && md.includes('다시 알려 줘') && md.includes('## AI 비서 · '), { name: dlName, md: md.slice(0, 300) })
 
   // G. 새로 고침 → 목록 두 대화 · 그대로
   await page.reload({ waitUntil: 'networkidle' })
@@ -507,6 +541,13 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   await page.waitForTimeout(500)
   check('T1 ?client= 로 열면 그 업체에 묶인 새 대화 · 주소 값은 지움', (await page.getByTestId('as-client').innerText()).includes('한솔테크') && (await page.getByTestId('as-empty').isVisible()) && !page.url().includes('client='), page.url())
   await send(page, '이 업체 다음에 뭐 하면 돼?')
+  // D-719 이 업체에 묶인 대화에서 만든 문서 → [한솔테크(주) 기록에 붙이기] → 업체 화면 '도구 결과' 에 'AI 비서 문서'
+  await send(page, '정책자금 계획 문서로 정리해 줘')
+  await page.getByTestId('as-doc-panel').waitFor({ timeout: 8000 })
+  const attachBtn = page.getByTestId('as-doc-attach')
+  check('T1b 문서 판에 [한솔테크(주) 기록에 붙이기]', (await attachBtn.count()) === 1 && (await attachBtn.innerText()).includes('한솔테크'), await attachBtn.innerText().catch(() => ''))
+  await attachBtn.click()
+  await page.waitForFunction(() => (document.querySelector('[data-testid="toast-stack"]')?.textContent ?? '').includes('기록에 붙였어요'), null, { timeout: 8000 })
   await page.goto(BASE + '/ops/clients/cli_hansol', { waitUntil: 'networkidle' })
   // '더 보기' 접기는 열린 채로 기억될 수 있다 — 'AI 로 한 일' 단추가 보일 때까지만 연다(이미 열렸으면 누르지 않는다)
   const openMore = async () => {
@@ -545,6 +586,15 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   await page.waitForURL(/\/assistant/)
   await page.waitForTimeout(500)
   check('T5 [이 업체로 AI 비서에게 묻기] → 그 업체에 묶인 새 대화', (await page.getByTestId('as-client').innerText()).includes('한솔테크') && (await page.getByTestId('as-empty').isVisible()))
+  await page.goto(BASE + '/ops/clients/cli_hansol#tool-results', { waitUntil: 'networkidle' })
+  await openMore()
+  await page.locator('[data-tool-result="assistant"]').first().waitFor({ timeout: 8000 })
+  const attached = await page.locator('[data-tool-result="assistant"]').first().innerText()
+  const openHref = await page.locator('[data-tool-result="assistant"]').first().getByTestId('tool-result-open').getAttribute('href')
+  check('T6 업체 화면 \'도구 결과\' 에 AI 비서 문서(제목 · 이름표) · [만든 화면 다시 열기] = 그 대화', attached.includes('한솔테크 정책자금 계획') && attached.includes('AI 비서 문서') && /^\/assistant\?c=aic_/.test(openHref ?? ''), { attached: attached.slice(0, 200), openHref })
+  await page.locator('[data-tool-result="assistant"]').first().getByRole('button', { name: /요약 보기/ }).click()
+  const summaryText = await page.locator('[data-tool-result="assistant"]').first().innerText()
+  check('T7 요약은 마크다운 표시 없이(# · ** · 표 줄 0) · 본문 내용', summaryText.includes('재무제표 3년') && !summaryText.includes('**') && !summaryText.includes('| ---'), summaryText.slice(0, 300))
   // D-714 찾기(Ctrl K) — AI 기록 묶음(대화 · 화면에서 한 일 · 기억) → 누르면 AI 비서에서 그것
   await page.goto(BASE + '/', { waitUntil: 'networkidle' })
   await page.keyboard.press('Control+k')
@@ -562,6 +612,25 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   await page.waitForTimeout(800)
   const aiHits = await page.getByRole('dialog', { name: '빠른 이동 검색' }).locator('button', { hasText: /AI 비서 대화|정책자금 진단/ }).count()
   check('U3 업체 이름으로 찾으면 그 업체에 묶인 대화 · 글도', aiHits >= 2, aiHits)
+
+  // D-718 물음을 적으면 맨 위 'AI 비서에게 묻기' → Enter 한 번 → AI 비서가 새 대화로 바로 답
+  await page.keyboard.press('Escape').catch(() => undefined)
+  await page.goto(BASE + '/ops/clients', { waitUntil: 'networkidle' })
+  await page.keyboard.press('Control+k')
+  const dlg2 = page.getByRole('dialog', { name: '빠른 이동 검색' })
+  await dlg2.waitFor()
+  await dlg2.locator('input').fill('정책자금 신청 조건 알려줘')
+  await page.waitForTimeout(400)
+  const firstGroup = await dlg2.getByTestId('search-group').first().innerText()
+  check('U4 물음처럼 적으면 찾기 창 맨 위 \'AI 비서에게 묻기\'', firstGroup === 'AI 비서' && (await dlg2.innerText()).includes('AI 비서에게 묻기'), firstGroup)
+  const nBefore = llm.filter((x) => x.sys.includes('(assistant.chat')).length
+  await dlg2.locator('input').press('Enter')
+  await page.waitForURL(/\/assistant/)
+  await page.waitForFunction(() => !document.querySelector('[data-testid="as-busy"]') && document.querySelectorAll('[data-testid="as-bot"]').length > 0, null, { timeout: 20000 })
+  check('U5 Enter 한 번 → AI 비서 새 대화에 그 물음 · 답 · 주소 값 지움 · AI 한 번만', (await page.getByTestId('as-me').first().innerText()).includes('정책자금 신청 조건 알려줘') && !page.url().includes('ask=') && llm.filter((x) => x.sys.includes('(assistant.chat')).length === nBefore + 1, page.url())
+  await page.reload({ waitUntil: 'networkidle' })
+  await page.waitForTimeout(800)
+  check('U6 새로 고쳐도 다시 묻지 않음', llm.filter((x) => x.sys.includes('(assistant.chat')).length === nBefore + 1)
   await page.keyboard.press('Escape')
   check('S13 화면 오류 0', errors.length === 0, errors)
   await ctx.close()

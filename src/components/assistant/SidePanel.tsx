@@ -3,7 +3,7 @@
  * PC 는 대화 오른쪽 칸, 휴대폰은 화면을 덮는 판.
  */
 import { useMemo, useState } from 'react'
-import { Brain, Copy, Download, History, MessageSquarePlus, Pencil, Pin, PinOff, Plus, Trash2, X } from 'lucide-react'
+import { Brain, Building2, Copy, Download, History, MessageSquarePlus, Pencil, Pin, PinOff, Plus, Trash2, X } from 'lucide-react'
 import { MiniMarkdown } from './MiniMarkdown'
 import { docFileName, type Memory } from '../../services/assistant/model'
 import type { ActivityEntry } from '../../services/assistant/activity'
@@ -19,6 +19,8 @@ export function DocPanel({
   onCopy,
   onDownload,
   onUse,
+  onAttach,
+  attachLabel,
 }: {
   title: string
   body: string
@@ -31,6 +33,9 @@ export function DocPanel({
   onDownload: (name: string, text: string) => void
   /** D-712 [이 글로 대화] — 이 글을 첨부한 새 대화 */
   onUse?: () => void
+  /** D-719 [업체 기록에 붙이기] — 이 문서를 업체 결과로(업체 화면 '모듈 결과' · 다른 기기 · 같이 쓰는 사람) */
+  onAttach?: () => void
+  attachLabel?: string
 }) {
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(body)
@@ -59,6 +64,12 @@ export function DocPanel({
         {onUse ? (
           <button type="button" className={pill} onClick={onUse} data-testid="as-doc-use">
             <MessageSquarePlus aria-hidden="true" className="size-4" />이 글로 대화
+          </button>
+        ) : null}
+        {onAttach ? (
+          <button type="button" className={pill} onClick={onAttach} data-testid="as-doc-attach" data-guide="fn-assistant-attach-client">
+            <Building2 aria-hidden="true" className="size-4" />
+            {attachLabel ?? '업체 기록에 붙이기'}
           </button>
         ) : null}
         {!onSave ? null : editing ? (

@@ -26,12 +26,12 @@ import { searchScreens } from '../../content/screenSearch'
 import { useAiAssistAccess } from '../../auth/ownerAiAccess'
 import { useViewingPilot } from '../../auth/osAccess'
 import { useCustomerAudience } from '../../config/customerAudience'
-import { searchAiRecords, type AiHit } from '../../services/assistant/search'
+import { looksLikeQuestion, searchAiRecords, type AiHit } from '../../services/assistant/search'
 import type { ActivityEntry } from '../../services/assistant/activity'
 import type { Conversation, Memory } from '../../services/assistant/model'
 
 interface Hit {
-  group: '고객 관리' | 'AI 기록' | '고객사' | '프로젝트' | '특허·MVP' | '지금 해야 할 일' | '전문 모듈' | '화면 · 기능' | '결과·자료'
+  group: 'AI 비서' | '고객 관리' | 'AI 기록' | '고객사' | '프로젝트' | '특허·MVP' | '지금 해야 할 일' | '전문 모듈' | '화면 · 기능' | '결과·자료'
   label: string
   sublabel?: string
   onSelect: () => void
@@ -169,9 +169,15 @@ export function SearchDialog({ onClose }: { onClose: () => void }) {
         out.push({ group: '결과·자료', label: s.label, onSelect: () => { navigate(s.path); close() } })
       }
     }
-    return out.slice(0, 24)
+    const list = out.slice(0, 24)
+    // D-718 찾는 말을 그대로 AI 비서에게 — 물음처럼 보이면 맨 위(Enter 한 번), 아니면 맨 아래 한 줄
+    if (aiOn && query.trim().length >= 2) {
+      const ask: Hit = { group: 'AI 비서', label: `AI 비서에게 묻기 — "${query.trim().slice(0, 40)}"`, sublabel: '기억 · 업체 자료 · 할 일을 같이 보고 답해요', onSelect: () => { navigate(`/assistant?ask=${encodeURIComponent(query.trim())}`); close() } }
+      return looksLikeQuestion(query) || list.length === 0 ? [ask, ...list] : [...list, ask]
+    }
+    return list
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, opsClients, pilot, guide.groups, guide.basic, aiData])
+  }, [query, opsClients, pilot, guide.groups, guide.basic, aiData, aiOn])
 
   useEffect(() => { setActive(0) }, [query])
 

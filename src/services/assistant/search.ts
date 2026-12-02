@@ -63,3 +63,13 @@ export function searchAiRecords(
   }
   return out.sort((a, b) => b.at.localeCompare(a.at)).slice(0, max)
 }
+
+/**
+ * D-718 찾는 말이 물음처럼 보이나 — 그러면 찾기 창 맨 위에 'AI 비서에게 묻기'(Enter 한 번이면 AI 비서가 답).
+ * 업체 이름 · 화면 이름 같은 짧은 낱말은 아니다(그때는 맨 아래 한 줄).
+ */
+export function looksLikeQuestion(q: string): boolean {
+  const t = String(q ?? '').trim()
+  if (t.length < 4) return false
+  return /[?？]$|어떻게|어떤|뭐|무엇|무슨|왜|언제|얼마|몇|알려|정리해|써 ?줘|해 ?줘|만들어|할까|될까|되나|돼\??$|인가|일까|가능|차이|방법|조건|기준|요건/.test(t)
+}

@@ -1,12 +1,14 @@
 /**
  * D-711 AI 비서 — 순수 함수 시험(저장 모양 · 앞선 대화 · 기억 고르기 · 첨부 · 답 나누기 · 기억 겹침 · 할 일 · 줄 크기)
  */
-import { ATTACH_BUDGET, MAX_MESSAGES, attachmentSection, conversationOf, docFileName, explicitMemory, freshMemories, groupByDay, memoryOf, memorySection, priorSection, sameMemory, splitAnswer, titleFrom, withMessage, type ChatMessage, type Conversation, type Memory } from '../assistant/model'
+import { ATTACH_BUDGET, MAX_MESSAGES, attachmentSection, conversationMarkdown, conversationOf, docFileName, explicitMemory, freshMemories, groupByDay, memoryOf, memorySection, priorSection, sameMemory, splitAnswer, titleFrom, withMessage, type ChatMessage, type Conversation, type Memory } from '../assistant/model'
 import { fitForSave } from '../assistant/store'
 import { maskNames, todoSection } from '../assistant/turn'
 import { activityFromRun, activityOf, activitySection, answerText, clientFromPath, mergeActivity, monthRowId, prevMonth, type ActivityEntry } from '../assistant/activity'
 import type { AssistRun } from '../aiAssist/client'
-import { searchAiRecords, snippet } from '../assistant/search'
+import { looksLikeQuestion, searchAiRecords, snippet } from '../assistant/search'
+import { assistantToolResult, plainSummary } from '../assistant/attachClient'
+import { safeOpenPath } from '../clientOpsService'
 import { clientAiRows } from '../../components/assistant/ClientAiWork'
 import { attachFailText, attachReadOf, cleanAttachText } from '../assistant/attach'
 import { BRIEF_TODO_ASK, briefChips, todoCounts } from '../assistant/brief'
@@ -208,6 +210,39 @@ const mem = (id: string, text: string, extra: Partial<Memory> = {}): Memory => (
   check('N8 글 — 시각 순 · 못 받아 적은 구간 한 줄', txt.split('\n')[0] === '[0:00] (이 구간은 받아 적지 못했어요)' && txt.includes('[1:25] 강사: 가지급금은 먼저 정리') && txt.includes('[2:30] 배당은'), txt)
   const ctx = fileTranscribeContext('강의 녹음.m4a', 1, 9, 80, '2026-12-02')
   check('N9 보낼 자료 — 파일 이름 · 몇 번째 조각만', JSON.stringify(ctx).includes('2/9 · 1:20 부터') && JSON.stringify(ctx).includes('강의 녹음.m4a'), ctx)
+}
+
+// 15. D-718 찾기 창 → AI 비서에게 묻기
+{
+  const yes = ['정책자금 신청 조건 알려줘', '청년 채용하면 얼마 받아?', '가지급금 정리 방법', '벤처인증 요건이 뭐야', '이 업체 다음에 뭐 하면 돼']
+  const no = ['한솔테크', '일정', '스레드', '010', '정책자금']
+  check('O1 물음처럼 보이면 맨 위(알려줘 · ? · 방법 · 요건 · 뭐) · 업체 · 화면 이름 같은 낱말은 아님', yes.every(looksLikeQuestion) && !no.some(looksLikeQuestion), { yes: yes.map(looksLikeQuestion), no: no.map(looksLikeQuestion) })
+}
+
+// 16. D-719 AI 비서 문서 → 업체 기록
+{
+  const body = '## 한솔테크 정책자금 진행 순서\n\n| 단계 | 할 일 |\n| --- | --- |\n| 1 | **재무제표 3년** 받기 |\n\n- 운전자금 1억 목표'
+  const sum = plainSummary(body)
+  check('P1 요약 — 제목 # · 굵게 ** · 표 줄 · 목록 기호를 걷음', sum.startsWith('한솔테크 정책자금 진행 순서') && sum.includes('1 · 재무제표 3년 받기') && !sum.includes('**') && !sum.includes('---') && sum.includes('· 운전자금 1억 목표'), sum)
+  const r = assistantToolResult({ title: '한솔테크 정책자금 계획', body: 'x'.repeat(9000), convId: 'aic_ab12', at: '2026-12-02T08:00:00Z' })
+  check('P2 업체 결과 한 줄 — toolKey assistant · 판정 없음 · 이름표 · 본문 8천 자 · 다시 열기 = 그 대화', r.toolKey === 'assistant' && r.verdict === null && r.verdictLabel === 'AI 비서 문서' && (r.data as { body: string }).body.length === 8000 && r.openPath === '/assistant?c=aic_ab12' && r.summary.length <= 601)
+  const ra = assistantToolResult({ title: '스레드 글', body: '본문', actId: 'rq_1', label: '스레드 글 쓰기', at: '2026-12-02T08:00:00Z' })
+  check('P4 화면에서 한 일을 붙이면 — 이름표 \'AI 로 쓴 글 · 화면\' · 다시 열기 = 그 글', ra.verdictLabel === 'AI 로 쓴 글 · 스레드 글 쓰기' && ra.openPath === '/assistant?act=rq_1' && (ra.data as { actId: string }).actId === 'rq_1' && safeOpenPath(ra.openPath) === ra.openPath)
+  check('P3 저장 때 주소 검사 — AI 비서 대화 주소는 받고 바깥 · 다른 화면 주소는 버림', safeOpenPath('/assistant?c=aic_ab12') === '/assistant?c=aic_ab12' && safeOpenPath('/assistant/evil') === '' && safeOpenPath('/assistantx?c=1') === '' && safeOpenPath('/tools/policy-funding?client=a') !== '' && safeOpenPath('/ops/clients/a') === '')
+}
+
+// 17. D-721 대화 내려받기(.md)
+{
+  const c = conv(
+    [
+      msg('u1', 'user', '한솔 정책자금 어떻게?', { attachments: [{ name: '녹취.txt', chars: 1200, text: '비밀 녹취 글' }] }),
+      msg('b1', 'assistant', '정책자금부터', { answer: { headline: '정책자금부터 보세요', items: [{ title: '계획서', tag: '문서', body: '## 순서\n1. 재무제표' }, { title: '서류 받기', tag: '할 일', when: '내일' }, { title: '근거', detail: '업력 7년' }], next: [], caution: '공식 확인 필요' } }),
+      msg('b2', 'assistant', '', { error: '연결이 끊겼어요' }),
+    ],
+    { title: '한솔 상담', createdAt: '2026-12-02T01:00:00Z', updatedAt: '2026-12-02T02:00:00Z' },
+  )
+  const md = conversationMarkdown(c, '한솔테크(주)')
+  check('Q1 대화 → .md — 제목 · 업체 · 나 · 첨부 이름만(글 0) · 답 본문 · 할 일 체크 · 문서 · 확인할 점 · 실패 한 줄', md.startsWith('# 한솔 상담') && md.includes('업체: 한솔테크(주)') && md.includes('- 첨부: 녹취.txt (1,200자)') && !md.includes('비밀 녹취 글') && md.includes('정책자금부터 보세요') && md.includes('- [ ] 서류 받기 (내일)') && md.includes('### 계획서') && md.includes('> 확인할 점: 공식 확인 필요') && md.includes('(답을 받지 못했어요 — 연결이 끊겼어요)') && md.includes('- **근거**'), md)
 }
 
 console.log(`\nassistant: ${passed} passed, ${failed} failed`)

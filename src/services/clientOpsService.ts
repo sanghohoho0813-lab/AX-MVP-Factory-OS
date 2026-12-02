@@ -1465,9 +1465,9 @@ function normalizeToolResults(value: unknown): ToolResult[] {
   return out
 }
 
-/** 결과를 만든 화면 주소 — 앱 안 주소(/tools/…)만 받는다(바깥 주소 · 스크립트 막기) */
+/** 결과를 만든 화면 주소 — 앱 안 주소(/tools/…)만 받는다(바깥 주소 · 스크립트 막기) · D-719 AI 비서 문서는 그 대화(/assistant?c=…) */
 export function safeOpenPath(v: unknown): string {
-  return typeof v === 'string' && /^\/tools\/[\w\-/]*(\?[\w\-=&%.]*)?$/.test(v) ? v : ''
+  return typeof v === 'string' && /^\/(tools\/[\w\-/]*|assistant)(\?[\w\-=&%.]*)?$/.test(v) ? v : ''
 }
 
 export const TOOL_RESULT_LIMIT = 50

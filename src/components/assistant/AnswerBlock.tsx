@@ -3,7 +3,7 @@
  * 말풍선은 대화창 공통 부품(D-634) — 내 말 오른쪽 파랑 · AI 답 왼쪽 보라 프로필.
  */
 import { useState } from 'react'
-import { Brain, CalendarPlus, Check, ChevronDown, Copy, FileText, Paperclip, RefreshCw } from 'lucide-react'
+import { Brain, CalendarPlus, Check, ChevronDown, Copy, FileText, Paperclip, Pencil, RefreshCw } from 'lucide-react'
 import { BotBubble, BotRow, MeBubble } from '../chat/bubbles'
 import { MiniMarkdown } from './MiniMarkdown'
 import { prettyModel } from '../ai/modelLabel'
@@ -21,9 +21,11 @@ export interface AnswerActions {
   ask: (text: string) => void
   copy: (text: string) => void
   retry: (msgId: string) => void
+  /** D-720 마지막 답 [다시 쓰기] — 같은 물음으로 새 답(이 답은 지움) */
+  regenerate: (msgId: string) => void
 }
 
-export function UserMessage({ m }: { m: ChatMessage }) {
+export function UserMessage({ m, onEdit }: { m: ChatMessage; /** D-720 마지막 물음만 [고치기] */ onEdit?: () => void }) {
   return (
     <div className="flex flex-col items-end gap-1.5" data-testid="as-me">
       {m.attachments?.length ? (
@@ -37,6 +39,12 @@ export function UserMessage({ m }: { m: ChatMessage }) {
         </div>
       ) : null}
       {m.text.trim() ? <MeBubble time={chatTime(m.at)}>{m.text}</MeBubble> : null}
+      {onEdit ? (
+        <button type="button" onClick={onEdit} className="tap t-meta inline-flex items-center gap-1 rounded-full px-2 py-1 font-semibold text-slate-500 hover:bg-slate-100" data-testid="as-me-edit" data-guide="fn-assistant-edit">
+          <Pencil aria-hidden="true" className="size-3.5" />
+          고쳐서 다시 묻기
+        </button>
+      ) : null}
     </div>
   )
 }
@@ -136,6 +144,12 @@ export function AssistantMessage({ m, memories, last, act, sentNote }: { m: Chat
           <Copy aria-hidden="true" className="size-3.5" />
           복사
         </button>
+        {last ? (
+          <button type="button" onClick={() => act.regenerate(m.id)} className="tap t-meta inline-flex items-center gap-1 rounded-full px-2 py-1 font-semibold text-slate-600 hover:bg-slate-100" data-testid="as-regen" data-guide="fn-assistant-regen">
+            <RefreshCw aria-hidden="true" className="size-3.5" />
+            다시 쓰기
+          </button>
+        ) : null}
         {sentNote ? <span className="t-meta text-slate-500" data-testid="as-sent-note">{sentNote}</span> : null}
       </div>
       {last && s.next.length ? (
