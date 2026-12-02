@@ -10,7 +10,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useLocation, useNavigationType } from 'react-router-dom'
-import { Maximize2, MessageCircle, Minimize2, X } from 'lucide-react'
+import { Loader2, Maximize2, MessageCircle, Minimize2, X } from 'lucide-react'
+import { liveScreenAi, onScreenAi } from '../../services/aiAssist/screenBus'
 import { useBackToClose } from '../../lib/backToClose'
 import { useEscToClose } from '../../lib/escStack'
 import { isMarketingArea } from '../../lib/marketingArea'
@@ -129,11 +130,25 @@ export function ChatStartCard({ title = '무엇을 도와드릴까요?', sub, hi
  * 닫혀 있을 때 여는 단추 — 이 화면에 대화창이 있을 때만.
  * PC: 오른쪽 끝 가운데 세로 [대화](늘 그 자리) · 휴대폰: 아래 메뉴 위 오른쪽 둥근 [대화].
  */
+/**
+ * D-712 판이 닫혀 있어도 가운데 화면 AI 가 도는지 · 새 답이 왔는지 — [대화] 단추가 '쓰는 중' · '새 답' 으로 바뀐다.
+ * 누르거나 다른 화면으로 가면 '새 답' 은 지운다.
+ */
+function useScreenAiMark(): 'running' | 'fresh' | '' {
+  const loc = useLocation()
+  const [mark, setMark] = useState<'running' | 'fresh' | ''>(() => (liveScreenAi().length ? 'running' : ''))
+  useEffect(() => onScreenAi((e) => setMark(liveScreenAi().length ? 'running' : e.phase === 'done' ? 'fresh' : '')), [])
+  useEffect(() => setMark((m) => (m === 'fresh' ? '' : m)), [loc.pathname])
+  return mark
+}
+
 export function PageChatLauncher() {
   const pc = usePageChat()
   const base = basePageChat(pc)
   const phone = pc.mode === 'none'
   const show = !!base?.launcher && (phone ? !pc.sheet : !pc.dockShown)
+  const mark = useScreenAiMark()
+  const markText = mark === 'running' ? '쓰는 중' : mark === 'fresh' ? '새 답' : '대화'
   // 휴대폰 — 맨 위로 단추가 이 단추 위로 올라가게(같은 자리에 겹치지 않게)
   const fab = show && phone
   useEffect(() => {
@@ -152,10 +167,12 @@ export function PageChatLauncher() {
         className="no-print tap fixed right-4 bottom-[calc(4.35rem+env(safe-area-inset-bottom,0px))] z-30 flex size-13 flex-col items-center justify-center gap-0.5 rounded-full bg-brand-600 text-white shadow-(--shadow-overlay) hover:bg-brand-700"
         data-testid="page-chat-launch"
         data-where="phone"
+        data-ai={mark}
         data-guide="fn-chat-launch"
       >
-        <MessageCircle aria-hidden="true" className="size-5" />
-        <span className="text-[0.6875rem] leading-none font-bold">대화</span>
+        {mark === 'running' ? <Loader2 aria-hidden="true" className="size-5 animate-spin" /> : <MessageCircle aria-hidden="true" className="size-5" />}
+        <span className="text-[0.6875rem] leading-none font-bold">{markText}</span>
+        {mark === 'fresh' ? <span aria-hidden="true" className="absolute top-1 right-1 size-2.5 rounded-full bg-violet-500 ring-2 ring-white" /> : null}
       </button>
     )
   return (
@@ -167,10 +184,12 @@ export function PageChatLauncher() {
       className="no-print tap fixed top-1/2 right-[calc(var(--side-reserve,0px)+0.375rem)] z-30 flex min-h-20 w-9 -translate-y-1/2 flex-col items-center justify-center gap-1.5 rounded-full border border-brand-300 bg-white py-3 text-brand-700 shadow-(--shadow-card) hover:border-brand-500 hover:bg-brand-50"
       data-testid="page-chat-launch"
       data-where="pc"
+      data-ai={mark}
       data-guide="fn-chat-launch"
     >
-      <MessageCircle aria-hidden="true" className="size-4.5" />
-      <span className="t-sub leading-tight font-bold [writing-mode:vertical-rl]">대화</span>
+      {mark === 'running' ? <Loader2 aria-hidden="true" className="size-4.5 animate-spin text-violet-600" /> : <MessageCircle aria-hidden="true" className="size-4.5" />}
+      <span className="t-sub leading-tight font-bold [writing-mode:vertical-rl]">{markText}</span>
+      {mark === 'fresh' ? <span aria-hidden="true" className="absolute -top-1 -right-1 size-3 rounded-full bg-violet-500 ring-2 ring-white" /> : null}
     </button>
   )
 }

@@ -476,7 +476,14 @@ function AssistPanel({
   const [running, setRunning] = useState<string | null>(null)
   const [error, setError] = useState<{ code: string; message: string; missing: string[]; ref?: string; provider?: string } | null>(null)
   // D-634 이 판에서 주고받은 대화(오래된 것 먼저). 맨 끝이 지금 답 — 판을 새로 열면 새 대화(지난 대화는 머리 [지난 대화])
-  const [turns, setTurns] = useState<NonNullable<Shown>[]>([])
+  // D-712 판을 연 순간 — 30분 안에 가운데 화면에서 AI 로 한 일(최근 3개)은 이 대화에 먼저 보인다(판이 닫혀 있던 사이 쓴 것)
+  const [turns, setTurns] = useState<NonNullable<Shown>[]>(() =>
+    historyOf(scope)
+      .filter((e) => !e.ask && e.label.startsWith(SCREEN_PREFIX) && Date.now() - Date.parse(e.run.createdAt) < 30 * 60_000)
+      .slice(0, 3)
+      .reverse()
+      .map((e) => ({ ...e, links: e.links ?? {} })),
+  )
   // 보내는 중(또는 못 받은) 질문 — 답을 기다리는 동안 내 말풍선으로 먼저 보인다
   const [asking, setAsking] = useState<{ preset: AssistPreset; label: string; ask: string; at: string; opts: { choice?: AiChoice; follow?: FollowMeta } } | null>(null)
   const [history, setHistory] = useState<HistoryEntry[]>(() => historyOf(scope))
