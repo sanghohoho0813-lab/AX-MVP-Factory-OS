@@ -141,6 +141,8 @@ export const ASSIST_PRESETS: readonly AssistPreset[] = [
   // D-654 미팅 메모 탭의 [녹음해서 적기] 가 부른다(대표만 · 띠 · 판 단추에는 없음)
   { id: 'meeting.transcribe', page: 'client', label: '미팅 녹음 받아 적기', kind: 'list', hint: '미팅 메모 탭에서만 — 녹음을 2분씩 들려주고 받아 적기' },
   { id: 'meeting.summary', page: 'client', label: '미팅 녹음 정리', kind: 'list', hint: '받아 적은 글 → 사정 · 숫자 · 약속 · 할 일 메모' },
+  // D-711 AI 비서(/assistant) 한 대화창이 부른다(띠 · 판 단추에는 없음) — 무게는 적은 말로(자동 모델)
+  { id: 'assistant.chat', page: 'today', label: 'AI 비서 — 대화', kind: 'list', hint: 'AI 비서 화면에서만 — 기억 · 앞선 대화 · 업체 자료로 이어서 답' },
 ]
 
 const MARKETING_PAGES: readonly AssistPage[] = ['radar', 'content', 'threads', 'shorts']

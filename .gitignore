@@ -89,6 +89,7 @@ dist-qa*/
 .docreq-out
 .growth-out
 .growthnet-out/
+.assistant-out/
 .growthengine-out/
 .growthparity-out/
 .draftsync-out

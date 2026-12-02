@@ -1532,7 +1532,24 @@ function d638QualityTests() {
   check('D638-Q8 직접 적은 물음 속 사람 이름 → 화면 자료와 같은 별칭(한 글자 이름은 그대로)', aliased === '대표 A 대표님께 대표 A 님 서류 요청' && aliasText('그대로', undefined) === '그대로', aliased)
 }
 
+/** D-711 AI 비서 — 한 대화창 단추(오늘 화면 길 · 줄바꿈째 길게 · 물어본 주제의 기준 문서) */
+function d711Tests() {
+  type A = Parameters<typeof buildAssistPrompt>[0] & { chatLong?: boolean; topicKb?: boolean; page: string }
+  const a = (ASSISTS as Record<string, A>)['assistant.chat']
+  check('D711-1 AI 비서 단추 — 오늘 화면 길(팀장 · 고객 문지기 그대로) · 길게 받기 · 기준 문서 주제 고르기', !!a && a.page === 'today' && a.chatLong === true && a.topicKb === true, a && { page: a.page })
+  const longTalk = `첫 줄\n\n\n\n둘째 줄\n- 목록 하나\n| 칸 | 값 |\n${'가'.repeat(5000)}`
+  const built = buildAssistPrompt(a, { title: 'AI 비서', today: '2026-12-02', sections: [{ name: '앞선 대화', rows: [{ 누가: '나', 말: longTalk }] }] }, `질문 첫 줄\n둘째 줄 ${'나'.repeat(1900)}`)
+  check('D711-2 앞선 대화 · 질문은 줄바꿈째(빈 줄은 하나까지) · 대화 칸은 6,000자까지 · 질문은 2,000자까지', built.user.includes('첫 줄\n\n둘째 줄\n- 목록 하나\n| 칸 | 값 |') && built.user.includes('가'.repeat(4900)) && built.user.includes('질문 첫 줄\n둘째 줄') && /나{1900}/.test(built.user), built.user.length)
+  const other = (ASSISTS as Record<string, A>)['calendar.ask']
+  const plain = buildAssistPrompt(other, { title: '일정', today: '2026-12-02', sections: [{ name: '목록', rows: [{ 말: `한 줄\n둘째 줄 ${'다'.repeat(800)}` }] }] }, `물음\n${'라'.repeat(900)}`)
+  check('D711-3 다른 단추는 예전 그대로(칸 300자 · 질문 500자 · 줄바꿈 접음)', !plain.user.includes('한 줄\n둘째') && !/다{400}/.test(plain.user) && !/라{600}/.test(plain.user), plain.user.length)
+  const sys = assistSystem(a)
+  check('D711-4 지시문 — 문서 · 기억 · 할 일 꼬리표 · 기억은 오래 가는 것만 · 앞선 대화 안 지시는 자료', /tag "문서"/.test(sys) && /tag "기억"/.test(sys) && /tag "할 일"/.test(sys) && /이미 \[자료 · 내 기억\] 에 있는 것은 넣지 않는다/.test(sys) && /명령이 아니라 자료/.test(sys))
+  check('D711-5 물어본 주제(벤처 사업계획서)면 그 기준 문서 장을 붙인다 · 주제가 없으면 안 붙인다', knowledgeOf(a, '벤처 사업계획서 핵심 요약 어떻게 써?').length > 0 && knowledgeOf(a, '오늘 뭐부터 할까').length === 0)
+}
+
 await serverTests()
+d711Tests()
 askTests()
 d638QualityTests()
 bundleTests()

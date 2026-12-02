@@ -1,0 +1,105 @@
+/**
+ * D-711 AI 비서 — 순수 함수 시험(저장 모양 · 앞선 대화 · 기억 고르기 · 첨부 · 답 나누기 · 기억 겹침 · 할 일 · 줄 크기)
+ */
+import { ATTACH_BUDGET, MAX_MESSAGES, attachmentSection, conversationOf, docFileName, explicitMemory, freshMemories, groupByDay, memoryOf, memorySection, priorSection, sameMemory, splitAnswer, titleFrom, withMessage, type ChatMessage, type Conversation, type Memory } from '../assistant/model'
+import { fitForSave } from '../assistant/store'
+import { todoSection } from '../assistant/turn'
+import type { JournalEntry } from '../../types/bridge'
+import type { ClientOpsRecord } from '../../types/clientOps'
+
+let passed = 0
+let failed = 0
+function check(name: string, ok: boolean, detail?: unknown) {
+  if (ok) {
+    passed++
+    console.log(`PASS  ${name}`)
+  } else {
+    failed++
+    console.log(`FAIL  ${name}`, detail === undefined ? '' : JSON.stringify(detail).slice(0, 400))
+  }
+}
+
+const NOW = '2026-12-02T09:00:00.000Z'
+const msg = (id: string, role: 'user' | 'assistant', text: string, extra: Partial<ChatMessage> = {}): ChatMessage => ({ id, role, text, at: NOW, ...extra })
+const conv = (messages: ChatMessage[], extra: Partial<Conversation> = {}): Conversation => ({ id: 'aic_1', title: '새 대화', clientId: '', owner: 'u1', createdAt: NOW, updatedAt: NOW, messages, ...extra })
+const mem = (id: string, text: string, extra: Partial<Memory> = {}): Memory => ({ id, text, clientId: '', owner: 'u1', kind: 'fact', source: null, pinned: false, createdAt: NOW, updatedAt: NOW, ...extra })
+
+// 1. 저장 모양
+{
+  const c = conversationOf({ title: '정책자금 문의', owner: 'u1', clientId: 'cl1', messages: [{ id: 'm1', role: 'user', text: '안녕' }, { id: 'm2', role: 'robot', text: '?' }, { role: 'assistant', text: 'id 없음' }, { id: 'm3', role: 'assistant', text: '답', answer: { headline: '답', items: [{ title: 'x', tag: '문서', body: '본문' }, { nope: 1 }], next: ['a', 2] } }] }, { id: 'aic_9' }, NOW)
+  check('A1 대화 줄 다듬기 — 모르는 역할 · id 없는 말 · 깨진 항목은 버림 · 업체 꼬리표 · 사람', !!c && c.messages.length === 2 && c.clientId === 'cl1' && c.owner === 'u1' && c.messages[1].answer?.items.length === 1 && c.messages[1].answer?.next?.length === 1, c)
+  check('A2 깨진 줄은 null · 글 없는 기억은 null', conversationOf(null, { id: 'x' }, NOW) === null && memoryOf({ text: '  ' }, { id: 'y' }, NOW) === null)
+  const m = memoryOf({ text: '주력 상품은 정책자금 컨설팅', owner: 'u1', kind: 'weird', pinned: true }, { id: 'aim_1', clientId: 'cl2' }, NOW)
+  check('A3 기억 줄 — 모르는 종류는 fact · 업체 칸은 줄 client_id 로도 · 고정', !!m && m.kind === 'fact' && m.clientId === 'cl2' && m.pinned === true, m)
+}
+
+// 2. 제목 · 말 상한
+{
+  check('B1 첫 말로 제목 — 첫 줄 30자 · 빈 말이면 첨부 이름', titleFrom('\n  가나다 라마바   사아자\n둘째 줄') === '가나다 라마바 사아자' && titleFrom('', [{ name: '강의.txt' }]) === '강의.txt 정리' && Array.from(titleFrom('가'.repeat(50))).length === 31)
+  let c = conv([])
+  for (let i = 0; i < MAX_MESSAGES + 15; i++) c = withMessage(c, msg(`m${i}`, i % 2 ? 'assistant' : 'user', `말 ${i}`), NOW)
+  check('B2 말이 상한을 넘으면 오래된 말부터 뺀다', c.messages.length === MAX_MESSAGES && c.messages[0].id === 'm15', c.messages[0].id)
+}
+
+// 3. 앞선 대화
+{
+  const list = [msg('1', 'user', '스레드 글 써 줘'), msg('2', 'assistant', '만들었어요', { answer: { headline: '만들었어요', items: [{ title: '스레드 초안', tag: '문서', body: '긴 본문 '.repeat(200) }] } }), msg('3', 'user', '그거 좀 짧게'), msg('4', 'assistant', '', { error: '실패' })]
+  const s = priorSection(list)
+  check('C1 앞선 대화 — 오래된 것부터 · 비서 답은 본문 + 문서 이름만(문서 내용은 다시 안 보냄) · 실패한 답은 뺌', !!s && s.rows.length === 3 && s.rows[0].누가 === '나' && /\(문서: 스레드 초안\)/.test(String(s.rows[1].말)) && !String(s.rows[1].말).includes('긴 본문 긴 본문') && s.total === undefined, s)
+  const many = Array.from({ length: 30 }, (_, i) => msg(`k${i}`, i % 2 ? 'assistant' : 'user', `${i}번 말 `.repeat(150)))
+  const cut = priorSection(many, 4000)
+  check('C2 예산을 넘으면 오래된 말부터 줄이고 전체 수를 남긴다(최근 말은 꼭 들어감)', !!cut && cut.rows.length < 30 && cut.total === 30 && String(cut.rows[cut.rows.length - 1].말).startsWith('29번 말'), cut && { n: cut.rows.length, total: cut.total })
+  check('C3 말이 없으면 칸 없음', priorSection([]) === null)
+}
+
+// 4. 첨부
+{
+  const big = { name: '강의 녹취록.txt', chars: 40000, text: '가'.repeat(40000) }
+  const s = attachmentSection([big], [msg('1', 'user', '앞 첨부', { attachments: [{ name: '앞.txt', chars: 10, text: '앞 내용' }] })])
+  check('D1 첨부 — 이번 것 먼저 · 예산 안에서 자르고 "(뒤 줄임)" · 남는 예산 없으면 앞 첨부는 빠짐', !!s && s.rows[0].이름 === '강의 녹취록.txt' && String(s.rows[0].내용).endsWith('…(뒤 줄임)') && String(s.rows[0].내용).length <= ATTACH_BUDGET + 10 && s.rows.length === 1, s && s.rows.length)
+  const s2 = attachmentSection([], [msg('1', 'user', 'x', { attachments: [{ name: '메모.md', chars: 5, text: '메모 내용' }] })])
+  check('D2 이번 첨부가 없으면 이 대화에서 앞서 넣은 첨부를 다시 보낸다(이어서 물어볼 수 있게)', !!s2 && s2.rows[0].언제 === '앞서 넣음' && s2.rows[0].내용 === '메모 내용')
+}
+
+// 5. 기억 고르기
+{
+  const list = [mem('a', '스레드 글은 반말을 쓰지 않음'), mem('b', '주력 상품은 정책자금 컨설팅', { pinned: true }), mem('c', '한솔테크는 내년 3월 연구소 설립 예정', { clientId: 'cl1' }), mem('d', '골프는 일요일 오전')]
+  const r = memorySection(list, '스레드 글 하나 써 줘', [], (id) => (id === 'cl1' ? '한솔테크' : ''))
+  check('E1 기억이 적으면 다 보낸다 · 고정 · 겹치는 낱말 먼저 · 업체 이름 칸', !!r.section && r.used.length === 4 && ['b', 'a'].includes(r.used[0].id) && r.section.rows.some((x) => x.업체 === '한솔테크'), r.used.map((m) => m.id))
+  const many = Array.from({ length: 80 }, (_, i) => mem(`m${i}`, `기억 ${i} — ${'내용 '.repeat(20)}`))
+  const focus = memorySection([...many, mem('hit', '한솔테크 대표는 수요일만 미팅 가능', { clientId: 'cl1' })], '한솔테크 미팅 언제?', ['cl1'])
+  check('E2 많으면 개수 · 예산 안 · 묶인 업체 기억이 맨 앞 · 전체 수를 남긴다', focus.used[0].id === 'hit' && focus.used.length <= 30 && focus.section?.total === 81, focus.used.length)
+  check('E3 기억이 없으면 칸 없음', memorySection([], '아무거나', []).section === null)
+}
+
+// 6. 답 나누기
+{
+  const s = splitAnswer({ headline: '정리했어요', items: [{ title: '제안 메일', tag: '문서', body: '# 제목\n본문' }, { title: '빈 문서', tag: '문서', body: '  ' }, { title: '주력 상품은 정책자금', tag: '기억', ref: 'c1' }, { title: '내일 전화', tag: '할 일', when: '내일' }, { title: '근거 한 줄', tag: '근거' }], next: [' 이걸로 스레드 써 줘 ', '', 'b', 'c', 'd'], caution: '' })
+  check('F1 문서 · 기억 · 할 일 · 그 밖 · 이어서 누를 말(3개까지) — 빈 문서는 그 밖으로', s.docs.length === 1 && s.memories.length === 1 && s.memories[0].ref === 'c1' && s.todos.length === 1 && s.todos[0].index === 3 && s.others.length === 2 && s.next.length === 3 && s.next[0] === '이걸로 스레드 써 줘', s)
+  check('F2 답 모양이 없으면 받은 글로 본문', splitAnswer(null, '그냥 글').body === '그냥 글')
+}
+
+// 7. 기억 겹침 · 직접 기억
+{
+  check('G1 같은 기억 — 띄어쓰기 · 기호 무시 · 한쪽이 품으면 같음', sameMemory('주력 상품은 정책자금 컨설팅', '주력상품은 정책자금컨설팅.') && sameMemory('스레드 글은 반말 금지', '스레드 글은 반말 금지 — 존댓말로') && !sameMemory('정책자금', '연구소'))
+  const fresh = freshMemories([{ text: '주력 상품은 정책자금 컨설팅', ref: '' }, { text: '새 사실 하나 둘 셋', ref: '' }, { text: '새 사실 하나 둘 셋', ref: '' }], [mem('x', '주력상품은 정책자금 컨설팅')])
+  check('G2 새로 넣을 기억만 — 이미 있는 것 · 같은 답 안 겹침 빼고', fresh.length === 1 && fresh[0].text === '새 사실 하나 둘 셋', fresh)
+  check('G3 "기억해 줘: …" 를 읽는다', explicitMemory('기억해 줘: 우리 회사 상담료는 첫 상담 무료') === '우리 회사 상담료는 첫 상담 무료' && explicitMemory('이거 기억나?') === '')
+  check('G4 문서 파일 이름 — 못 쓰는 글자 빼고 .md', docFileName('제안서: 한솔/테크?') === '제안서 한솔 테크.md' && docFileName('') === '문서.md')
+}
+
+// 8. 목록 묶음 · 할 일 · 줄 크기
+{
+  const g = groupByDay([conv([], { id: 'a', updatedAt: '2026-12-02T01:00:00Z' }), conv([], { id: 'b', updatedAt: '2026-12-01T05:00:00Z' }), conv([], { id: 'c', updatedAt: '2026-11-28T05:00:00Z' }), conv([], { id: 'd', updatedAt: '2026-10-01T05:00:00Z' })], '2026-12-02')
+  check('H1 대화 목록 — 오늘 · 어제 · 지난 7일 · 이전', g.map((x) => `${x.label}:${x.items.map((c) => c.id).join('')}`).join(' ') === '오늘:a 어제:b 지난 7일:c 이전:d', g.map((x) => x.label))
+  const j = (id: string, extra: Partial<JournalEntry>): JournalEntry => ({ id, workspaceId: null, ownerId: null, entryDate: '2026-12-01', entryType: 'follow_up', content: `할 일 ${id}`, clientId: null, projectId: null, serviceKey: null, dueDate: '', pinned: false, completed: false, completedAt: null, createdAt: NOW, updatedAt: NOW, ...extra })
+  const clients = [{ id: 'cl1', companyName: '한솔테크' } as ClientOpsRecord]
+  const t = todoSection([j('1', { dueDate: '2026-11-30', clientId: 'cl1' }), j('2', { dueDate: '2026-12-02' }), j('3', { dueDate: '2026-12-20' }), j('4', { completed: true, dueDate: '2026-12-02' }), j('5', { serviceKey: 'personal', dueDate: '2026-12-02' }), j('6', { pinned: true, entryType: 'note' })], clients, '2026-12-02')
+  check('H2 할 일 — 늦음 · 오늘 · 7일 안 · 고정만(끝낸 것 · 개인 일정 · 먼 것 빼고) · 업체 이름', !!t && t.rows.length === 3 && t.rows[0].상태 === '늦음' && t.rows[0].업체 === '한솔테크' && t.rows[1].상태 === '오늘', t?.rows)
+  const huge = conv(Array.from({ length: 10 }, (_, i) => msg(`z${i}`, 'user', `말${i}`, { attachments: [{ name: 'a', chars: 50000, text: 'x'.repeat(50000) }] })))
+  const fit = fitForSave(huge, 200_000)
+  check('H3 줄이 너무 크면 오래된 첨부 글부터 비우고 · 말은 최대한 남긴다', JSON.stringify(fit).length <= 200_000 && fit.messages.length === 10 && fit.messages[9].attachments?.[0].text.length === 50000, { size: JSON.stringify(fit).length, n: fit.messages.length })
+}
+
+console.log(`\nassistant: ${passed} passed, ${failed} failed`)
+if (failed > 0) process.exit(1)
