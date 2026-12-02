@@ -23,9 +23,15 @@ import { isProspect } from '../../services/salesPipeline'
 import type { ClientOpsRecord } from '../../types/clientOps'
 import { useGuideGroups } from '../guide/useGuideGroups'
 import { searchScreens } from '../../content/screenSearch'
+import { useAiAssistAccess } from '../../auth/ownerAiAccess'
+import { useViewingPilot } from '../../auth/osAccess'
+import { useCustomerAudience } from '../../config/customerAudience'
+import { searchAiRecords, type AiHit } from '../../services/assistant/search'
+import type { ActivityEntry } from '../../services/assistant/activity'
+import type { Conversation, Memory } from '../../services/assistant/model'
 
 interface Hit {
-  group: '고객 관리' | '고객사' | '프로젝트' | '특허·MVP' | '지금 해야 할 일' | '전문 모듈' | '화면 · 기능' | '결과·자료'
+  group: '고객 관리' | 'AI 기록' | '고객사' | '프로젝트' | '특허·MVP' | '지금 해야 할 일' | '전문 모듈' | '화면 · 기능' | '결과·자료'
   label: string
   sublabel?: string
   onSelect: () => void
@@ -52,6 +58,26 @@ export function SearchDialog({ onClose }: { onClose: () => void }) {
   const [opsClients, setOpsClients] = useState<ClientOpsRecord[]>([])
   // D-592 화면 · 기능 이름으로도 찾기 — 사용법 안내와 같은 표(이 계정에 보이는 것만)
   const guide = useGuideGroups()
+  // D-714 AI 기록(AI 비서 대화 · 화면에서 한 일 · 기억) — AI 비서를 쓰는 계정만(대표 · 내부 팀장 · 대표가 팀장 화면으로 볼 때는 없음)
+  const assistAccess = useAiAssistAccess()
+  const viewing = useViewingPilot() !== null
+  const customer = useCustomerAudience()
+  const aiOn = !customer && !viewing && (assistAccess === 'owner' || assistAccess === 'pilot')
+  const owner = auth?.session?.user.id ?? 'local'
+  const [aiData, setAiData] = useState<{ convs: Conversation[]; acts: ActivityEntry[]; mems: Memory[] } | null>(null)
+  useEffect(() => {
+    if (!aiOn) return
+    let alive = true
+    void Promise.all([import('../../services/assistant/store'), import('../../services/assistant/activity')])
+      .then(([st, act]) => Promise.allSettled([st.loadConversations(workspaceId, owner), act.loadActivities(workspaceId, owner), st.loadMemories(workspaceId, owner)]))
+      .then(([c, a, m]) => {
+        if (alive) setAiData({ convs: c.status === 'fulfilled' ? c.value : [], acts: a.status === 'fulfilled' ? a.value : [], mems: m.status === 'fulfilled' ? m.value : [] })
+      })
+      .catch(() => undefined)
+    return () => {
+      alive = false
+    }
+  }, [aiOn, workspaceId, owner])
   useEffect(() => {
     let alive = true
     listClients(workspaceId)
@@ -88,6 +114,14 @@ export function SearchDialog({ onClose }: { onClose: () => void }) {
           sublabel: [isProspect(r) ? '잠재고객' : '계약 고객', who, r.contactPhone || r.businessNumber].filter(Boolean).join(' · '),
           onSelect: () => { navigate(`/ops/clients/${r.id}`); close() },
         })
+      }
+    }
+
+    // D-714 AI 기록 — 업체 이름으로 찾으면 그 업체에 묶인 대화 · 글 · 기억도
+    if (q && aiData) {
+      const nameOf = (id: string) => (id ? opsClients.find((c) => c.id === id)?.companyName ?? '' : '')
+      for (const h of searchAiRecords(query, aiData, nameOf, 6) as AiHit[]) {
+        out.push({ group: 'AI 기록', label: h.label, sublabel: h.sublabel, onSelect: () => { navigate(h.path); close() } })
       }
     }
 
@@ -137,7 +171,7 @@ export function SearchDialog({ onClose }: { onClose: () => void }) {
     }
     return out.slice(0, 24)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, opsClients, pilot, guide.groups, guide.basic])
+  }, [query, opsClients, pilot, guide.groups, guide.basic, aiData])
 
   useEffect(() => { setActive(0) }, [query])
 

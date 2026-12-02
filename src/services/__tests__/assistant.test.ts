@@ -6,6 +6,8 @@ import { fitForSave } from '../assistant/store'
 import { maskNames, todoSection } from '../assistant/turn'
 import { activityFromRun, activityOf, activitySection, answerText, clientFromPath, mergeActivity, monthRowId, prevMonth, type ActivityEntry } from '../assistant/activity'
 import type { AssistRun } from '../aiAssist/client'
+import { searchAiRecords, snippet } from '../assistant/search'
+import { clientAiRows } from '../../components/assistant/ClientAiWork'
 import { isCustomerHiddenPath, MODULES } from '../../config/moduleRegistry'
 import type { JournalEntry } from '../../types/bridge'
 import type { ClientOpsRecord } from '../../types/clientOps'
@@ -130,6 +132,23 @@ const mem = (id: string, text: string, extra: Partial<Memory> = {}): Memory => (
   const sec = activitySection([e('x', '2026-12-03T00:00:00Z'), e('y', '2026-12-01T00:00:00Z', { clientId: 'cl1' })], ['cl1'], (id) => (id === 'cl1' ? '한솔테크' : ''))
   check('J6 AI 비서에 보낼 한 일 — 물어본 업체 것 먼저 · 업체 이름 · 화면 · 내용', !!sec && sec.rows[0].업체 === '한솔테크' && sec.rows[0].화면 === '스레드 글 쓰기' && String(sec.rows[1].내용).includes('본문 x'), sec?.rows)
   check('J7 한 일이 없으면 칸 없음', activitySection([], [], () => '') === null)
+}
+
+// 11. D-713 업체 화면 'AI 로 한 일' · D-714 찾기
+{
+  const e = (id: string, extra: Partial<ActivityEntry> = {}): ActivityEntry => ({ id, at: '2026-12-02T01:00:00Z', page: 'threads', assistId: 'threads.write', label: '스레드 글 쓰기', title: `글 ${id}`, body: `본문 ${id} 정책자금 순서`, path: '', clientId: '', model: '', ...extra })
+  const convA = conv([msg('m1', 'user', '한솔 운전자금 얼마까지 돼?')], { id: 'cA', clientId: 'cl1', title: '운전자금 상담', updatedAt: '2026-12-02T03:00:00Z' })
+  const convB = conv([msg('m2', 'user', '다른 업체 이야기')], { id: 'cB', clientId: 'cl2', title: '다른 업체', updatedAt: '2026-12-02T04:00:00Z' })
+  const rows = clientAiRows('cl1', [e('a1', { clientId: 'cl1' }), e('a2', { clientId: 'cl2' })], [convA, convB, conv([], { id: 'cEmpty', clientId: 'cl1' })])
+  check('K1 업체 \'AI 로 한 일\' — 그 업체 글 · 대화만(다른 업체 · 빈 대화 0) · 새 것부터 · 주소', rows.map((r) => r.key).join() === 'c_cA,a_a1' && rows[0].to === '/assistant?c=cA' && rows[1].to === '/assistant?act=a1', rows)
+  const mem = memoryOf({ text: '한솔테크는 운전자금 1억이 급함', clientId: 'cl1' }, { id: 'mm1' }, NOW)!
+  const nameOf = (id: string) => (id === 'cl1' ? '한솔테크' : '')
+  const hits = searchAiRecords('운전자금', { convs: [convA, convB], acts: [e('a1')], mems: [mem] }, nameOf)
+  check('K2 찾기 — 대화(제목 · 말) · 기억 · 낱말 모두', hits.some((h) => h.kind === 'conv' && h.id === 'cA') && hits.some((h) => h.kind === 'mem') && !hits.some((h) => h.id === 'cB'), hits.map((h) => h.kind + h.id))
+  const byName = searchAiRecords('한솔테크', { convs: [convA, convB], acts: [e('a1', { clientId: 'cl1' })], mems: [] }, nameOf)
+  check('K3 업체 이름으로 찾으면 그 업체에 묶인 대화 · 글', byName.some((h) => h.id === 'cA') && byName.some((h) => h.id === 'a1') && !byName.some((h) => h.id === 'cB'), byName.map((h) => h.id))
+  check('K4 두 글자 미만 · 빈 말은 안 찾음 · 글 조각', searchAiRecords('정', { convs: [convA], acts: [], mems: [] }).length === 0 && searchAiRecords('  ', { convs: [convA], acts: [], mems: [] }).length === 0 && snippet('가나다라 정책자금 순서가 먼저예요', '정책자금').includes('정책자금'))
+  check('K5 화면에서 한 일 본문으로도', searchAiRecords('정책자금 순서', { convs: [], acts: [e('a9')], mems: [] }).map((h) => h.path).join() === '/assistant?act=a9')
 }
 
 console.log(`\nassistant: ${passed} passed, ${failed} failed`)

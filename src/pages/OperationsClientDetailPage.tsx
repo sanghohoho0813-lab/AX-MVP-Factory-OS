@@ -2,7 +2,8 @@ import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } fro
 import { CLIENT_DETAIL_TABS as DETAIL_TABS, type ClientDetailTab } from '../config/clientDetailTabs'
 import { rememberClientNames, rememberClientTab } from '../lib/crumbStore'
 import { useIsPilot } from '../auth/osAccess'
-import { useOwnerAiAccess } from '../auth/ownerAiAccess'
+import { useAiAssistAccess, useOwnerAiAccess } from '../auth/ownerAiAccess'
+import { useViewingPilot } from '../auth/osAccess'
 import { NextStepEditor } from '../components/ops/NextStepEditor'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { LINK_BUTTON } from '../components/sales/salesStyle'
@@ -176,6 +177,8 @@ import { CLIENT_TYPE_LABEL, clientTypeOf, rememberClientTypeView, withClientType
 import { allDocumentMetas, emptyDocumentState } from '../services/clientOpsDocuments'
 import { placeDocument } from '../services/docClassify'
 import { ActivityLog } from '../components/ops/ActivityLog'
+// D-713 펼칠 때만 불러온다(AI 비서 기록 읽기 부품)
+const ClientAiWork = lazy(() => import('../components/assistant/ClientAiWork').then((m) => ({ default: m.ClientAiWork })))
 import { ClientSalesCard } from '../components/sales/ClientSalesCard'
 import { SALES_SIMPLE } from '../config/salesSimple'
 import { isProspect, salesStageOf, withSalesStage } from '../services/salesPipeline'
@@ -256,6 +259,10 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
   const caseWriteOpen = !pilot || pilotMarketing
   const requested: DetailTab = tabParam === 'files' ? 'docs' : isDetailTab(tabParam) ? tabParam : 'overview'
   const ownerAi = useOwnerAiAccess()
+  // D-713 'AI 로 한 일' — AI 비서를 쓰는 계정(대표 · 내부 팀장)만 · 대표가 팀장 화면으로 볼 때는 없음
+  const assistAccess = useAiAssistAccess()
+  const viewingPilot = useViewingPilot() !== null
+  const aiWorkOn = !customer && !viewingPilot && (assistAccess === 'owner' || assistAccess === 'pilot')
   const tab: DetailTab = (pilot && PILOT_HIDDEN_TABS.has(requested)) || (requested === 'ai' && ownerAi === 'no') ? 'overview' : requested
   /** 개요에서 항목을 누르면 그 항목이 열린 채로 업무 탭이 뜨도록 svc 를 함께 싣는다 */
   const location = useLocation()
@@ -1199,7 +1206,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
         id="overview.more"
         title="더 보기"
         testId="fold-overview-more"
-        hint={customer ? '숫자 · 인증, 영업 · 계약 · 해 드린 일 · 진행 요약 · 활동 기록' : '숫자 · 인증, 맞춤 추천 줄, 영업 · 계약 · 해 드린 일 · 모듈 결과 · 진행 요약 · 활동 기록'}
+        hint={customer ? '숫자 · 인증, 영업 · 계약 · 해 드린 일 · 진행 요약 · 활동 기록' : `숫자 · 인증, 맞춤 추천 줄, 영업 · 계약 · 해 드린 일 · 모듈 결과 · 진행 요약 · 활동 기록${aiWorkOn ? ' · AI 로 한 일' : ''}`}
       >
         <FoldAllButton className="-my-1 self-end" />
           {/* D-627 머리줄에 있던 계약 종류 · 몇 개월째는 여기로(머리줄은 이름 · 단계 · 전화만) */}
@@ -1298,6 +1305,13 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
         <Disclosure title="활동 기록" hint={`${record.activity.length}건`}>
           <ActivityLog entries={record.activity} bare />
         </Disclosure>
+        {aiWorkOn && (
+          <Disclosure title="AI 로 한 일">
+            <Suspense fallback={null}>
+              <ClientAiWork ws={workspaceId} owner={userId ?? 'local'} clientId={record.id} />
+            </Suspense>
+          </Disclosure>
+        )}
       </Fold>
         </>
       )}

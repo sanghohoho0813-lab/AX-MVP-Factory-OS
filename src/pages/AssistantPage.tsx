@@ -10,6 +10,7 @@
  * 저장: 기존 모듈 기록(새 표 · 운영 SQL 0). AI: 서버 단추 assistant.chat(문지기 · 팀장/고객 모델 제한 · 내부 자료 잠금 그대로).
  */
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { Brain, Building2, History, ListIcon, Loader2, MessageSquarePlus, Paperclip, SendHorizontal, Square, X } from 'lucide-react'
 import { AuthContext } from '../auth/authContext'
 import { useAiAssistAccess } from '../auth/ownerAiAccess'
@@ -40,7 +41,7 @@ const SUGGEST = ['오늘 뭐부터 할까?', '스레드 글 하나 써 줘', '�
 const ATTACH_ACCEPT = '.txt,.md,.csv,.srt,.vtt,.json,text/plain,text/markdown'
 const FILE_MAX_BYTES = 2_000_000
 
-type Panel = { kind: 'doc'; msgId: string; index: number } | { kind: 'memory' } | { kind: 'activity' } | { kind: 'activityDoc'; id: string } | null
+type Panel = { kind: 'doc'; msgId: string; index: number } | { kind: 'memory'; q?: string } | { kind: 'activity' } | { kind: 'activityDoc'; id: string } | null
 interface Busy {
   convId: string
   startedAt: number
@@ -134,6 +135,51 @@ export function AssistantPage() {
       window.removeEventListener(ACTIVITY_EVENT, load)
     }
   }, [ws, owner])
+
+  // D-713 주소로 바로 — ?c=<대화> · ?act=<화면에서 한 일> · ?client=<업체>(그 업체에 묶은 새 대화) — 업체 화면 'AI 로 한 일' 에서 온다. 한 번 쓰고 주소에서 지운다
+  const [params, setParams] = useSearchParams()
+  const wantC = params.get('c')
+  const wantAct = params.get('act')
+  const wantClient = params.get('client')
+  const wantMem = params.get('mem')
+  useEffect(() => {
+    if (wantMem === null) return
+    setPanel({ kind: 'memory', q: wantMem })
+    setParams(
+      (p) => {
+        p.delete('mem')
+        return p
+      },
+      { replace: true },
+    )
+  }, [wantMem, setParams])
+  useEffect(() => {
+    if (!loaded || (!wantC && !wantClient)) return
+    if (wantC && convsRef.current.some((c) => c.id === wantC)) setActiveId(wantC)
+    else if (wantClient) {
+      setActiveId('')
+      setDraftConv(newConv(owner, wantClient))
+    }
+    setParams(
+      (p) => {
+        p.delete('c')
+        p.delete('client')
+        return p
+      },
+      { replace: true },
+    )
+  }, [loaded, wantC, wantClient, owner, setParams])
+  useEffect(() => {
+    if (!wantAct || !activities.length) return
+    if (activities.some((a) => a.id === wantAct)) setPanel({ kind: 'activityDoc', id: wantAct })
+    setParams(
+      (p) => {
+        p.delete('act')
+        return p
+      },
+      { replace: true },
+    )
+  }, [wantAct, activities, setParams])
 
   // 쓰는 중 — 1초마다 걸린 시간
   useEffect(() => {
@@ -554,8 +600,10 @@ export function AssistantPage() {
             />
           ) : panel.kind === 'memory' ? (
             <MemoryPanel
+              key={panel.q ?? ''}
               memories={memories}
               clientName={clientName}
+              initialQuery={panel.q ?? ''}
               onClose={() => setPanel(null)}
               onAdd={(t) => {
                 const m: Memory = { id: `aim_${generateId()}`, text: t.slice(0, 200), clientId: active.clientId, owner, kind: 'manual', source: null, pinned: false, createdAt: nowIso(), updatedAt: nowIso() }

@@ -79,6 +79,15 @@ export const FUNCTION_GUIDES: Readonly<Record<string, FunctionGuide>> = {
     next: '업체 화면에서도 그 업체로 만든 글 · 대본을 한 줄로 보이게 넓혀요.',
     basicHidden: true,
   },
+  'fn-client-ai-ask': {
+    label: '이 업체로 AI 비서에게 묻기',
+    menu: 'client-ops',
+    what: '업체 화면 \'AI 로 한 일\' 칸 — 이 업체로 만든 글 · 대본 · AI 비서 대화 · 기억이 한곳에 모여요. 이 단추는 이 업체에 묶인 새 대화를 열어요.',
+    why: '업체마다 AI 로 한 일이 화면마다 흩어지면 다시 찾기 어려워서요.',
+    effect: '업체 이름을 말하지 않아도 이 업체 판정 · 서류 · 기억을 보고 답해요. 나중에 이 칸에서 그 대화를 다시 열어요.',
+    next: '찾기(Ctrl K)에서도 업체 이름으로 대화 · 글을 찾게 넓혀요.',
+    basicHidden: true,
+  },
   'fn-assistant-list': {
     label: '대화 목록',
     menu: 'assistant',

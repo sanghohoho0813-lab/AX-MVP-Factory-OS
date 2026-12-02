@@ -102,6 +102,7 @@ export function DocPanel({
 export function MemoryPanel({
   memories,
   clientName,
+  initialQuery = '',
   onClose,
   onAdd,
   onEdit,
@@ -110,13 +111,15 @@ export function MemoryPanel({
 }: {
   memories: readonly Memory[]
   clientName: (id: string) => string
+  /** D-714 찾기에서 온 기억 — 그 말로 걸러 연다 */
+  initialQuery?: string
   onClose: () => void
   onAdd: (text: string) => void
   onEdit: (id: string, text: string) => void
   onPin: (id: string, pinned: boolean) => void
   onRemove: (id: string) => void
 }) {
-  const [q, setQ] = useState('')
+  const [q, setQ] = useState(initialQuery)
   const [adding, setAdding] = useState('')
   const [edit, setEdit] = useState<{ id: string; text: string } | null>(null)
   const [shown, setShown] = useState(20)
@@ -152,7 +155,7 @@ export function MemoryPanel({
             넣기
           </button>
         </form>
-        {memories.length > 5 ? <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="기억 찾기" className="t-body min-h-10 rounded-(--radius-control) border border-slate-200 px-3" aria-label="기억 찾기" data-testid="as-mem-search" /> : null}
+        {memories.length > 5 || q ? <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="기억 찾기" className="t-body min-h-10 rounded-(--radius-control) border border-slate-200 px-3" aria-label="기억 찾기" data-testid="as-mem-search" /> : null}
       </div>
       <ul className="min-h-0 flex-1 divide-y divide-slate-100 overflow-y-auto" data-testid="as-mem-list">
         {list.length === 0 ? <li className="t-body px-4 py-6 text-slate-600">{memories.length ? '찾는 기억이 없어요.' : '아직 기억한 것이 없어요.'}</li> : null}
