@@ -90,6 +90,7 @@ export function AssistantPage() {
   const [files, setFiles] = useState<ChatAttachment[]>([])
   // D-715 PDF · 한글 · 사진을 글로 읽는 동안(무엇을 · 얼마나)
   const [reading, setReading] = useState<{ name: string; label: string; ratio: number } | null>(null)
+  const [dropping, setDropping] = useState(false)
   // D-717 녹음 파일(대표만) — 넣으면 길이 · AI 부를 수를 먼저 보이고 [받아 적기] 를 눌러야 시작 · 받아 적는 동안 몇 번째 조각인지
   const [pendingAudio, setPendingAudio] = useState<{ file: File; sec: number | null } | null>(null)
   const [hearing, setHearing] = useState<{ name: string; done: number; total: number } | null>(null)
@@ -596,8 +597,28 @@ export function AssistantPage() {
   return (
     <div
       className="relative flex h-[calc(100dvh-10.75rem)] min-h-[440px] overflow-hidden rounded-(--radius-panel) border border-slate-200 bg-white lg:h-[calc(100dvh-11rem)]"
+      // D-724 파일을 끌어다 놓으면 [파일 넣기] 와 같은 길(Claude 처럼)
+      onDragOver={(e) => {
+        if (blocked || !e.dataTransfer.types.includes('Files')) return
+        e.preventDefault()
+        if (!dropping) setDropping(true)
+      }}
+      onDragLeave={(e) => {
+        if (e.currentTarget === e.target || !e.currentTarget.contains(e.relatedTarget as Node | null)) setDropping(false)
+      }}
+      onDrop={(e) => {
+        if (blocked || !e.dataTransfer.files.length) return
+        e.preventDefault()
+        setDropping(false)
+        void addFiles(e.dataTransfer.files)
+      }}
       data-testid="assistant-page"
     >
+      {dropping ? (
+        <div className="pointer-events-none absolute inset-2 z-40 flex items-center justify-center rounded-(--radius-panel) border-2 border-dashed border-violet-400 bg-white/90" data-testid="as-drop">
+          <p className="t-card text-violet-700">여기에 놓으면 대화에 넣어요 — 녹취록 · 서류 · 사진 · 녹음</p>
+        </div>
+      ) : null}
       {listOpen ? (
         <aside className="absolute inset-0 z-30 bg-white lg:static lg:z-auto lg:w-64 lg:shrink-0 lg:border-r lg:border-slate-200">
           <ConversationList
@@ -842,6 +863,12 @@ export function AssistantPage() {
               value={text}
               onChange={(e) => setText(e.target.value)}
               onKeyDown={onKey}
+              // D-724 파일 · 캡처 사진을 붙여 넣으면(Ctrl V) 첨부로 — 글만 붙여 넣으면 예전처럼 글
+              onPaste={(e) => {
+                if (blocked || !e.clipboardData.files.length) return
+                e.preventDefault()
+                void addFiles(e.clipboardData.files)
+              }}
               rows={1}
               disabled={blocked}
               placeholder={blocked ? 'AI 를 쓸 수 없는 계정이에요' : '물어보거나 시켜 보세요'}

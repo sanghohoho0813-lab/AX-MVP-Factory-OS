@@ -404,6 +404,28 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   const u6 = lastUser()
   check('I12 보내면 받아 적은 글이 \'첨부\' 로 — [0:03] 강사 · [1:23] 강사 줄', u6.includes('[0:03] 강사: 가지급금은 결산 전에 먼저 정리합니다') && u6.includes('[1:23] 강사: 배당은 이익잉여금 안에서만'), u6.slice(0, 600))
 
+  // D-724 끌어다 놓기 · 붙여 넣기(Ctrl V) — [파일 넣기] 와 같은 길
+  await page.getByTestId('as-new').click()
+  const dropDt = await page.evaluateHandle(() => {
+    const d = new DataTransfer()
+    d.items.add(new File(['드롭으로 넣은 강의 메모 — 경정청구는 5년 안'], '드롭 메모.txt', { type: 'text/plain' }))
+    return d
+  })
+  await page.getByTestId('assistant-page').dispatchEvent('dragover', { dataTransfer: dropDt })
+  check('I13 파일을 끌어 오면 \'여기에 놓으면 대화에 넣어요\' 판', await page.getByTestId('as-drop').isVisible())
+  await page.getByTestId('assistant-page').dispatchEvent('drop', { dataTransfer: dropDt })
+  await page.waitForFunction(() => (document.querySelector('[data-testid="as-files"]')?.textContent ?? '').includes('드롭 메모.txt'), null, { timeout: 8000 })
+  check('I14 놓으면 첨부 칩 · 판 사라짐', (await page.getByTestId('as-drop').count()) === 0)
+  await page.evaluate(() => {
+    const d = new DataTransfer()
+    d.items.add(new File(['붙여 넣은 메모 — 고용지원금은 채용 전 신청'], '붙여넣은 메모.txt', { type: 'text/plain' }))
+    const ta = document.querySelector('[data-testid="as-input"]')
+    ta.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true }))
+  })
+  await page.waitForFunction(() => (document.querySelector('[data-testid="as-files"]')?.textContent ?? '').includes('붙여넣은 메모.txt'), null, { timeout: 8000 })
+  check('I15 파일을 붙여 넣으면(Ctrl V) 첨부 칩 · 질문칸 글은 그대로 빈 칸', (await page.getByTestId('as-input').inputValue()) === '')
+  for (const name of ['드롭 메모.txt', '붙여넣은 메모.txt']) await page.getByRole('button', { name: `${name} 빼기` }).click()
+
   // J. 업체 묶기
   await page.getByTestId('as-new').click()
   await page.getByTestId('as-client').click()
