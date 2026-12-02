@@ -56,3 +56,37 @@ export function currentPath(): string {
   if (typeof window === 'undefined') return ''
   return `${window.location.pathname}${window.location.search}`
 }
+
+/**
+ * D-728 오른쪽 판(AI 도우미)이 **업체 화면**에서 받은 답 — 대표(2026-12-02) "어느 대화에서 하든 연결되고 기억하게".
+ * 그 판의 대화 기록(이 브라우저)에는 판이 직접 넣고, 이 신호로는 'AI 한 일'(모든 기기 · 업체 꼬리표)에만 남긴다(ScreenAiRecorder).
+ * 업체 꼬리표가 없는 화면 · 자유 대화(side)의 답은 남기지 않는다(듣는 쪽이 거른다). 답은 화면에 보이는 글(별칭을 되돌린 것)로.
+ */
+export const PANEL_AI_EVENT = 'axmvp:panel-ai'
+export interface PanelAiEvent {
+  run: AssistRun
+  page: string
+  assistId: string
+  /** 단추 이름(직접 물으면 '직접 물어본 것') */
+  label: string
+  /** 직접 물어본 말(연락처를 가린 것 · 없으면 '') */
+  ask: string
+  path: string
+  at: string
+}
+
+export function emitPanelAi(e: PanelAiEvent): void {
+  if (typeof window === 'undefined') return
+  try {
+    window.dispatchEvent(new CustomEvent<PanelAiEvent>(PANEL_AI_EVENT, { detail: e }))
+  } catch {
+    // 기록을 못 해도 판의 답은 그대로
+  }
+}
+
+export function onPanelAi(fn: (e: PanelAiEvent) => void): () => void {
+  if (typeof window === 'undefined') return () => undefined
+  const h = (ev: Event) => fn((ev as CustomEvent<PanelAiEvent>).detail)
+  window.addEventListener(PANEL_AI_EVENT, h)
+  return () => window.removeEventListener(PANEL_AI_EVENT, h)
+}

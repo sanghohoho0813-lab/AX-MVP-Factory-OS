@@ -6,7 +6,7 @@ import { fitForSave } from '../assistant/store'
 import { buildTurnContext, maskNames, noticeSection, todoSection } from '../assistant/turn'
 import { outboundNotices } from '../outbound'
 import { normalizeClientOps } from '../clientOpsService'
-import { activityFromRun, activityOf, activitySection, answerText, clientFromPath, mergeActivity, monthRowId, prevMonth, type ActivityEntry } from '../assistant/activity'
+import { activityFromRun, activityOf, activitySection, answerText, clientFromPath, mergeActivity, monthRowId, panelActivity, prevMonth, type ActivityEntry } from '../assistant/activity'
 import type { AssistRun } from '../aiAssist/client'
 import { looksLikeQuestion, searchAiRecords, snippet } from '../assistant/search'
 import { assistantToolResult, plainSummary } from '../assistant/attachClient'
@@ -295,6 +295,23 @@ const mem = (id: string, text: string, extra: Partial<Memory> = {}): Memory => (
       late[0].label === '늦은 할 일 1 · 보낼 안내 2 — 무엇부터?' && BRIEF_NOTICE_ASK.includes('무엇부터 하면 좋을지'),
     [only, late],
   )
+}
+
+// 21. D-728 업체 화면 오른쪽 판(AI 도우미) 답 → 'AI 한 일'
+{
+  const run = { requestId: 'rq_panel_1', createdAt: '2026-12-02T09:00:00Z', structured: { headline: '한솔테크는 다음 달 고용지원금 신청부터 보세요.', items: [] }, raw: '', model: 'gemini-3.1-flash-lite', servedModel: 'gemini-3.1-flash-lite' } as unknown as AssistRun
+  const base = { run, page: 'client', assistId: 'client.ask', label: '직접 물어본 것', ask: '이 업체   다음 달에 뭐부터?', at: '2026-12-02T09:00:00Z' }
+  const a = panelActivity({ ...base, path: '/ops/clients/cli_hansol' })
+  check(
+    "U1 업체 화면 판 답 → 'AI 도우미 · …' 한 줄 · 업체 꼬리표 · 물음이 본문 맨 앞(한 줄로) · 요청 번호 그대로(같은 답은 한 번)",
+    !!a && a.clientId === 'cli_hansol' && a.label === 'AI 도우미 · 직접 물어본 것' && a.body.startsWith('물음 · 이 업체 다음 달에 뭐부터?\n\n') && a.body.includes('고용지원금 신청부터') && a.id === 'rq_panel_1' && a.title.includes('고용지원금'),
+    a,
+  )
+  const m = panelActivity({ ...base, page: 'module', assistId: 'module.ask', path: '/tools/policy-funding?client=cli_daum' })
+  check('U2 업체로 연 모듈(?client=)의 판 답도 그 업체로', m?.clientId === 'cli_daum')
+  check("U3 업체 꼬리표가 없는 화면 · 자유 대화(side)는 남기지 않음", panelActivity({ ...base, page: 'today', path: '/' }) === null && panelActivity({ ...base, page: 'side', path: '/ops/clients/cli_hansol' }) === null)
+  const noAsk = panelActivity({ ...base, label: '이 업체 한 장 요약', assistId: 'client.brief', ask: '', path: '/ops/clients/cli_hansol' })
+  check('U4 단추로 부른 답은 물음 줄 없이 답만', !!noAsk && !noAsk.body.startsWith('물음') && noAsk.label === 'AI 도우미 · 이 업체 한 장 요약')
 }
 
 console.log(`\nassistant: ${passed} passed, ${failed} failed`)

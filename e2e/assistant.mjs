@@ -28,6 +28,7 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { seedScript } from './seed.mjs'
 import { makeDocx } from './fixtures/office.mjs'
+import { openTools } from './pageTools.mjs'
 
 const fromRoot = (p) => import(pathToFileURL(path.resolve(p)).href)
 const { default: handler, __resetAiAssistState } = await fromRoot('api/ai-assist.js')
@@ -83,6 +84,8 @@ const ANSWER_THREADS = {
   ],
   next: [],
 }
+// D-728 업체 화면 오른쪽 AI 도우미 직접 물음의 답
+const ANSWER_CLIENT_ASK = { headline: '한솔테크는 다음 달 고용지원금 신청부터 보세요.', items: [], next: [] }
 const ANSWER_PLAIN = { headline: '네, 기억하고 있어요 — 첫 상담은 무료로 하신다고 하셨죠.', items: [], next: [] }
 
 const llm = []
@@ -110,7 +113,7 @@ globalThis.fetch = async (input, init = {}) => {
     if (slow) await new Promise((r) => setTimeout(r, slow))
     // 지금 물은 말([대표가 더 묻는 것] 뒤)로만 답을 고른다 — 앞선 대화에 나온 말에 끌려가지 않게
     const asked = user.split('[대표가 더 묻는 것]').at(-1) ?? ''
-    const ans = sys.includes('(threads.write') ? ANSWER_THREADS : !sys.includes('(assistant.chat') ? { headline: '다른 단추', items: [] } : asked.includes('녹취') ? ANSWER_ATT : asked.includes('정책자금') ? ANSWER_MAIN : ANSWER_PLAIN
+    const ans = sys.includes('(threads.write') ? ANSWER_THREADS : sys.includes('(client.ask') ? ANSWER_CLIENT_ASK : !sys.includes('(assistant.chat') ? { headline: '다른 단추', items: [] } : asked.includes('녹취') ? ANSWER_ATT : asked.includes('정책자금') ? ANSWER_MAIN : ANSWER_PLAIN
     return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(ans) }] }, finishReason: 'STOP' }], usageMetadata: { promptTokenCount: 3100, candidatesTokenCount: 420 } }), { status: 200 })
   }
   if (/\/models(\?|$)/.test(url)) return new Response(JSON.stringify({ models: [], data: [] }), { status: 200 })
@@ -658,6 +661,28 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   await page.locator('[data-tool-result="assistant"]').first().getByRole('button', { name: /요약 보기/ }).click()
   const summaryText = await page.locator('[data-tool-result="assistant"]').first().innerText()
   check('T7 요약은 마크다운 표시 없이(# · ** · 표 줄 0) · 본문 내용', summaryText.includes('재무제표 3년') && !summaryText.includes('**') && !summaryText.includes('| ---'), summaryText.slice(0, 300))
+  // D-728 업체 화면 오른쪽 AI 도우미에서 물은 답 → 업체 'AI 로 한 일' 에 'AI 도우미 · 직접 물어본 것' 한 줄 → 누르면 AI 비서에서 그 글
+  await page.goto(BASE + '/ops/clients/cli_hansol', { waitUntil: 'networkidle' })
+  await page.waitForTimeout(800)
+  await openTools(page)
+  await page.getByTestId('ai-assist-open').first().click()
+  await page.getByTestId('ai-assist-ask').fill('이 업체 다음 달에 뭐부터 하면 돼?')
+  await page.getByTestId('ai-assist-ask-send').click()
+  await page.waitForFunction(() => document.querySelector('[data-testid="ai-assist-result"]')?.getAttribute('data-assist') === 'client.ask', null, { timeout: 10000 }).catch(() => {})
+  await page.waitForFunction(() => (localStorage.getItem('axmvp.module.assistant.activity') ?? '').includes('rq_') && (localStorage.getItem('axmvp.module.assistant.activity') ?? '').includes('client.ask'), null, { timeout: 8000 }).catch(() => {})
+  await page.goto(BASE + '/ops/clients/cli_hansol', { waitUntil: 'networkidle' })
+  await openMore()
+  if (!(await page.getByTestId('client-ai-work').count())) await page.getByRole('button', { name: /AI 로 한 일/ }).click()
+  await page.getByTestId('client-ai-work').waitFor({ timeout: 8000 })
+  const panelRow = page.locator('[data-testid="client-ai-row"][data-kind="act"]').filter({ hasText: 'AI 도우미' })
+  check("V1 D-728 업체 화면 AI 도우미에서 물은 답 → 'AI 로 한 일' 에 'AI 도우미 · 직접 물어본 것' 한 줄(답 첫 줄)", (await panelRow.count()) === 1 && (await panelRow.innerText()).includes('고용지원금 신청부터'), await page.getByTestId('client-ai-work').innerText())
+  const stored = await page.evaluate(() => localStorage.getItem('axmvp.module.assistant.activity') ?? '')
+  check('V2 모듈 기록(모든 기기)에 업체 꼬리표 · 물음 · 답이 남음', stored.includes('cli_hansol') && stored.includes('물음 · 이 업체 다음 달에 뭐부터 하면 돼?') && stored.includes('고용지원금 신청부터'))
+  await shot(page, 'pc-client-ai-panel')
+  await panelRow.click()
+  await page.waitForURL(/\/assistant/)
+  await page.getByTestId('as-doc-panel').waitFor({ timeout: 8000 })
+  check('V3 누르면 AI 비서 오른쪽에 그 글(물음 · 답) · [이 글로 대화]', (await page.getByTestId('as-doc-body').innerText()).includes('고용지원금 신청부터') && (await page.getByTestId('as-doc-use').count()) === 1)
   // D-714 찾기(Ctrl K) — AI 기록 묶음(대화 · 화면에서 한 일 · 기억) → 누르면 AI 비서에서 그것
   await page.goto(BASE + '/', { waitUntil: 'networkidle' })
   await page.keyboard.press('Control+k')

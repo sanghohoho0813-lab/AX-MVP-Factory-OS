@@ -55,7 +55,7 @@ import { BotAvatar, BotBubble, BotRow, ChatNotice, MeBubble, TypingBubble } from
 import { chatDay, chatDayKey, chatDayLine, chatStamp, chatTime } from '../../lib/chatTime'
 import { ChatTextSize } from '../chat/ChatTextSize'
 import { useChatAutoOpen } from '../../lib/useChatFirst'
-import { HISTORY_EVENT, SCREEN_PREFIX, liveScreenAi, onScreenAi } from '../../services/aiAssist/screenBus'
+import { HISTORY_EVENT, SCREEN_PREFIX, currentPath, emitPanelAi, liveScreenAi, onScreenAi } from '../../services/aiAssist/screenBus'
 
 const PROVIDER_LABEL: Record<ProviderId, string> = { gemini: 'Gemini', openai: 'GPT', anthropic: 'Claude' }
 /** 서버 상태를 못 받았을 때 보일 기본 이름(서버 목록이 오면 그것으로) */
@@ -574,6 +574,8 @@ function AssistPanel({
         const entry: HistoryEntry & { links: Record<string, string> } = { ...meta, run: runResult, links: bundle.links }
         // D-638 묻는 사이 계정이 바뀌었으면 지난 답에 넣지 않는다(다른 사람 기록에 섞이지 않게)
         if (!pushHistoryIfOwner(entry, owner)) return
+        // D-728 업체 화면이면 'AI 한 일'(모든 기기 · 업체 꼬리표)에도 — 화면에 보이는 글(별칭 되돌림)로 · 거르기는 듣는 쪽(ScreenAiRecorder)
+        emitPanelAi({ run: { ...runResult, structured: unaliasAnswer(runResult.structured, bundle.aliases), raw: unalias(runResult.raw, bundle.aliases) }, page, assistId: preset.id, label, ask: masked, path: currentPath(), at: new Date().toISOString() })
         setHistory(historyOf(scope))
         setTurns((t) => [...t.filter((x) => x.run.requestId !== entry.run.requestId), entry])
         setAsking(null)

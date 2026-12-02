@@ -93,6 +93,14 @@ export function activityFromRun(run: AssistRun, meta: { page: string; assistId: 
   }
 }
 
+/** D-728 오른쪽 판(AI 도우미) 답이 'AI 한 일' 로 남는 곳 — 업체 꼬리표가 있는 화면만(자유 대화 'side' 는 빼고) */
+export function panelActivity(e: { run: AssistRun; page: string; assistId: string; label: string; ask: string; path: string; at?: string }): ActivityEntry | null {
+  if (e.page === 'side' || !clientFromPath(e.path)) return null
+  const entry = activityFromRun(e.run, { page: e.page, assistId: e.assistId, label: `AI 도우미 · ${e.label}`, path: e.path, at: e.at })
+  const ask = String(e.ask ?? '').replace(/\s+/g, ' ').trim().slice(0, 300)
+  return ask ? { ...entry, body: `물음 · ${ask}\n\n${entry.body}`.slice(0, ACTIVITY_BODY_MAX) } : entry
+}
+
 export function activityOf(v: unknown): ActivityEntry | null {
   if (!v || typeof v !== 'object') return null
   const o = v as Record<string, unknown>
