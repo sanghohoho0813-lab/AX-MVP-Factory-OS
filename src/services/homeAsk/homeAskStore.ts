@@ -55,6 +55,8 @@ export interface HomeTurn {
 export interface HomeAskState {
   turns: HomeTurn[]
   busy: boolean
+  /** D-740 흐르는 답(그 줄 · 지금까지 쓴 글) — 저장하지 않는다(끝난 답이 그 자리를 채운다) */
+  preview?: { id: string; text: string } | null
 }
 
 const read = <T,>(key: string, parse: (raw: string | null) => T, fallback: T): T => {
@@ -284,7 +286,7 @@ export async function askHome(plan: AskPlan): Promise<void> {
     // D-638 요청 번호 · 열 링크를 줄에 먼저 적어 둔다 — 답을 기다리다 화면이 닫혀도 다시 열면 이 번호로 받아 와 같은 링크로 보인다
     const rid = newRequestId()
     commit((cur) => cur.map((t) => (t.id === id ? { ...t, rid, links: prep.bundle.links } : t)))
-    const run = await callAssist({ requestId: rid, assistId: 'home.chat', page: 'today', choice: readChoice(), context, ask: q, origin: 'panel' })
+    const run = await callAssist({ requestId: rid, assistId: 'home.chat', page: 'today', choice: readChoice(), context, ask: q, origin: 'panel', onText: (text) => liveOwner() === owner && set({ preview: text ? { id, text } : null }) })
     // D-638 모든 대화창이 같은 길로 읽는다 — JSON 껍데기 0 · 끝이 잘린 답은 한 줄
     const { cut, ...answer } = chatAnswerOf(run)
     finish({ status: 'ai', answer, cut: cut || undefined, links: prep.bundle.links, model: run.servedModel || run.model })
@@ -292,7 +294,7 @@ export async function askHome(plan: AskPlan): Promise<void> {
     const why = e instanceof Error && e.message ? e.message : 'AI 연결을 확인해 주세요'
     finish({ status: 'rule', answer: rule ?? { headline: '답을 만들지 못했어요. 잠시 뒤 다시 물어봐 주세요.', items: [] }, links: rule?.links ?? {}, why })
   } finally {
-    set({ busy: false })
+    set({ busy: false, preview: null })
   }
 }
 

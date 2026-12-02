@@ -53,7 +53,7 @@ import { ModelPicker } from './ModelPicker'
 import { josa } from '../../lib/josa'
 import { ChatStartCard, PageChat } from '../chat/PageChat'
 import { CHAT_TINT, closeAssistInDock, closePageDock, nextPageChatKey, openAssistInDock, startPageChat, usePageChat } from '../../lib/pageChat'
-import { BotAvatar, BotBubble, BotRow, ChatNotice, MeBubble, TypingBubble } from '../chat/bubbles'
+import { BotAvatar, BotBubble, BotRow, ChatNotice, MeBubble, StreamBubble, TypingBubble } from '../chat/bubbles'
 import { chatDay, chatDayKey, chatDayLine, chatStamp, chatTime } from '../../lib/chatTime'
 import { ChatTextSize } from '../chat/ChatTextSize'
 import { useChatAutoOpen } from '../../lib/useChatFirst'
@@ -482,6 +482,8 @@ function AssistPanel({
   const memCtx = useRef({ ws: auth?.currentWorkspaceId ?? null, owner: auth?.session?.user.id ?? 'local', on: !viewingPilot && !customerAud })
   memCtx.current = { ws: auth?.currentWorkspaceId ?? null, owner: auth?.session?.user.id ?? 'local', on: !viewingPilot && !customerAud }
   const [running, setRunning] = useState<string | null>(null)
+  // D-740 흐르는 답(지금까지 쓴 글 · 화면에 보이는 이름으로 되돌린 것)
+  const [streamText, setStreamText] = useState('')
   const [error, setError] = useState<{ code: string; message: string; missing: string[]; ref?: string; provider?: string } | null>(null)
   // D-634 이 판에서 주고받은 대화(오래된 것 먼저). 맨 끝이 지금 답 — 판을 새로 열면 새 대화(지난 대화는 머리 [지난 대화])
   // D-712 판을 연 순간 — 30분 안에 가운데 화면에서 AI 로 한 일(최근 3개)은 이 대화에 먼저 보인다(판이 닫혀 있던 사이 쓴 것)
@@ -552,6 +554,7 @@ function AssistPanel({
     async (preset: AssistPreset, askText = '', opts: { choice?: AiChoice; follow?: FollowMeta; before?: string } = {}) => {
       if (running) return
       setRunning(preset.id)
+      setStreamText('')
       setError(null)
       // D-244 직접 적은 질문도 보내기 전에 가린다(연락처 · 이메일 · 주민번호) — 지난 답에도 가린 글만 남긴다
       const masked = askText ? safeText(askText, [], ASK_MAX_CHAT) : ''
@@ -595,7 +598,7 @@ function AssistPanel({
         let runResult: AssistRun
         try {
           // D-638 물음 속 사람 이름도 화면 자료와 같은 별칭으로 보낸다(답은 보여 줄 때 되돌림)
-          runResult = await callAssist({ requestId, assistId: preset.id, page, choice: opts.choice ?? choice, context, ask: aliasText(masked, bundle.aliases), origin: 'panel' })
+          runResult = await callAssist({ requestId, assistId: preset.id, page, choice: opts.choice ?? choice, context, ask: aliasText(masked, bundle.aliases), origin: 'panel', onText: (t) => setStreamText(t ? (unaliasAnswer({ headline: t, items: [] }, bundle.aliases)?.headline ?? t) : '') })
         } finally {
           removePending(requestId)
         }
@@ -616,6 +619,7 @@ function AssistPanel({
         toEnd()
       } finally {
         setRunning(null)
+        setStreamText('')
       }
     },
     [running, build, page, choice, scope],
@@ -868,7 +872,9 @@ function AssistPanel({
             {myText(asking.label, asking.ask, asking.preset.id)}
           </MeBubble>
           {pinNode}
-          {running ? (
+          {running && streamText ? (
+            <StreamBubble testId="ai-assist-running" text={streamText} />
+          ) : running ? (
             <TypingBubble testId="ai-assist-running" note={live ? `${presetOf(running)?.label ?? '답'} — 만드는 중…(긴 글은 20~60초)` : '화면 자료를 보내고 답을 기다리는 중…(보통 5~20초)'} />
           ) : (
             error && (

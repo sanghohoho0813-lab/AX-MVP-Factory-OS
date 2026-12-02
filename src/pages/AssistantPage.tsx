@@ -29,6 +29,7 @@ import { AssistError } from '../services/aiAssist/client'
 import { dueFromWhen, todoText } from '../services/aiAssist/actions'
 import { BotBubble, BotRow } from '../components/chat/bubbles'
 import { AssistantMessage, UserMessage, type AnswerActions } from '../components/assistant/AnswerBlock'
+import { MiniMarkdown } from '../components/assistant/MiniMarkdown'
 import { ActivityPanel, DocPanel, MemoryPanel, activityMeta } from '../components/assistant/SidePanel'
 import { loadActivities, type ActivityEntry } from '../services/assistant/activity'
 import { ACTIVITY_EVENT } from '../services/aiAssist/screenBus'
@@ -49,6 +50,8 @@ interface Busy {
   convId: string
   startedAt: number
   sent: TurnSent | null
+  /** D-740 흐르는 답(지금까지 쓴 본문) — 끝난 답이 오면 그것으로 바뀐다 */
+  preview?: string
   abort: AbortController
 }
 
@@ -255,6 +258,13 @@ export function AssistantPage() {
     const el = scrollRef.current
     if (el) el.scrollTop = el.scrollHeight
   }, [active.messages.length, busy?.sent, activeId])
+  // D-740 답이 흐르는 동안 — 맨 아래를 보고 있을 때만 따라 내려간다(위로 올려 읽는 중이면 그대로)
+  const previewLen = busy?.preview?.length ?? 0
+  useEffect(() => {
+    const el = scrollRef.current
+    if (!el || !previewLen) return
+    if (el.scrollHeight - el.scrollTop - el.clientHeight < 160) el.scrollTop = el.scrollHeight
+  }, [previewLen])
 
   const putConv = useCallback(
     (c: Conversation, persist = true) => {
@@ -298,7 +308,7 @@ export function AssistantPage() {
       const { buildTurnContext, runTurn } = await import('../services/assistant/turn')
       const ctx = await buildTurnContext({ question: ask, attachments: attach, prior, memories: memRef.current, clients, journal, clientId: conv.clientId, today, activities })
       setBusy((b) => (b && b.convId === conv.id ? { ...b, sent: ctx.sent } : b))
-      const res = await runTurn(ctx, ask, abort.signal)
+      const res = await runTurn(ctx, ask, abort.signal, (t) => setBusy((b) => (b && b.convId === conv.id ? { ...b, preview: t } : b)))
       const split = splitAnswer(res.answer, '')
       // 기억 — 답이 고른 것 + "기억해 줘: …" (이미 있는 것 · 겹침 빼고 · 첨부면 '배운 것')
       const explicit = explicitMemory(question)
@@ -803,7 +813,22 @@ export function AssistantPage() {
               {active.messages.map((m) =>
                 m.role === 'user' ? <UserMessage key={m.id} m={m} onEdit={m.id === lastUserId && !busy && !blocked ? () => editLast(m.id) : undefined} /> : <AssistantMessage key={m.id} m={m} memories={memories} last={m.id === lastBot?.id && !busy} act={act} sentNote={m.note} />,
               )}
-              {busy && busy.convId === active.id ? (
+              {busy && busy.convId === active.id && busy.preview ? (
+                // D-740 답이 흐른다 — 쓰는 동안 본문을 그대로(끝나면 문서 카드 · 기억 · 할 일이 붙은 답으로 바뀜)
+                <BotRow name="AI 비서" testId="as-busy">
+                  <BotBubble first wide>
+                    <MiniMarkdown text={busy.preview} testId="as-stream" />
+                  </BotBubble>
+                  <p className="t-meta flex items-center gap-1.5 text-slate-600" role="status">
+                    <Loader2 aria-hidden="true" className="size-3.5 animate-spin text-violet-600" />
+                    쓰는 중 · {elapsed}초
+                    <button type="button" onClick={() => busy.abort.abort()} className="tap ml-1 inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 py-1 font-semibold text-slate-700 hover:bg-slate-50" data-testid="as-stop">
+                      <Square aria-hidden="true" className="size-3" />
+                      멈추기
+                    </button>
+                  </p>
+                </BotRow>
+              ) : busy && busy.convId === active.id ? (
                 <BotRow name="AI 비서" testId="as-busy">
                   <BotBubble first>
                     <ul className="t-sub flex flex-col gap-1 text-slate-700" role="status" data-testid="as-steps">

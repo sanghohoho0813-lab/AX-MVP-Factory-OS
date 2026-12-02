@@ -108,6 +108,26 @@ export function TypingBubble({ label = 'AI가 답을 쓰는 중', testId, note, 
   )
 }
 
+/**
+ * D-740 답이 흐르는 동안 — 지금까지 쓴 글(서버 지킴이를 지난 글) + '쓰는 중' 한 줄.
+ * 끝나면 그 자리가 끝난 답(항목 · 단추가 붙은 답)으로 바뀐다. 굵은 글 표시(**)는 쓰는 동안 빼고 보인다.
+ */
+export function StreamBubble({ text, testId, note, name }: { text: string; testId?: string; note?: ReactNode; name?: string }) {
+  return (
+    <BotRow testId={testId} name={name}>
+      <BotBubble first wide>
+        <p className="t-body break-keep whitespace-pre-line text-slate-800" data-stream="text">
+          {text.replace(/\*\*/g, '')}
+        </p>
+        <span role="status" className="t-meta mt-1.5 flex items-center gap-1.5 text-slate-500">
+          <span aria-hidden="true" className="size-1.5 animate-pulse rounded-full bg-slate-400" />
+          {note ?? '쓰는 중…'}
+        </span>
+      </BotBubble>
+    </BotRow>
+  )
+}
+
 /** 대화 가운데 작은 알림(카카오톡의 날짜 줄처럼) */
 export function ChatNotice({ children, testId, title }: { children: ReactNode; testId?: string; title?: string }) {
   return (

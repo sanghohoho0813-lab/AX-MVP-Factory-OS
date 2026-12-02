@@ -17,7 +17,9 @@ import { SKILLS, COMMON_RULES } from '../../../api/_ai/skills.js'
 import { ASSIST_PRESETS, askPresetOf } from '../aiAssist/presets'
 import { safeText, personNames, RefBook, clientRow, normRef } from '../aiAssist/context'
 import { betterModel, dueFromWhen, isSamePage, pointsAtTodo, refLabel, todoText, unaliasAnswer } from '../aiAssist/actions'
-import { AssistError, __resetAssistStatusCache, __setRecoverTimes, assistMessage, callAssist, fetchAssistStatus, peekAssistStatus, providerMessage } from '../aiAssist/client'
+import { AssistError, __resetAssistStatusCache, __setRecoverTimes, assistMessage, callAssist, fetchAssistStatus, peekAssistStatus, providerMessage, readAssistStream, tidyStream } from '../aiAssist/client'
+import { PREVIEW_HOLD, makePreview, partialField } from '../../../api/_ai/stream.js'
+import { leakedChars } from '../../../api/_ai/guard.js'
 import { failReportBody, isAccountSide, isOperatorSide, reportAssistFail } from '../aiAssist/failReport'
 import { askWeight, autoPlan, classifyAsk, pickAuto, presetWeight } from '../aiAssist/autoModel'
 import { __setRetryTimes, callAssistRetry } from '../aiAssist/retry'
@@ -1570,6 +1572,235 @@ function d711Tests() {
   check('D711-5 물어본 주제(벤처 사업계획서)면 그 기준 문서 장을 붙인다 · 주제가 없으면 안 붙인다', knowledgeOf(a, '벤처 사업계획서 핵심 요약 어떻게 써?').length > 0 && knowledgeOf(a, '오늘 뭐부터 할까').length === 0)
 }
 
+/* ------------------------------------------------------------------ */
+/* D-740 답이 흐른다 — 지킴이를 지난 글만 · 끝은 예전 답 그대로           */
+/* ------------------------------------------------------------------ */
+
+type StreamRes = MockRes & { writes: string[]; write: (b: string) => boolean; flushHeaders: () => void; writableEnded: boolean; destroyed: boolean; flushed: number }
+function mkStreamRes(): StreamRes {
+  const r = mkRes() as StreamRes
+  const end = r.end
+  r.writes = []
+  r.writableEnded = false
+  r.destroyed = false
+  r.flushed = 0
+  r.write = (b) => {
+    r.writes.push(String(b))
+    return true
+  }
+  r.flushHeaders = () => {
+    r.flushed += 1
+  }
+  r.end = (b) => {
+    if (b) r.writes.push(String(b))
+    r.writableEnded = true
+    end(b)
+  }
+  return r
+}
+const eventsOf = (r: StreamRes) =>
+  r.writes
+    .join('')
+    .split('\n')
+    .filter(Boolean)
+    .map((l) => JSON.parse(l) as { t: string; d?: string; s?: string; status?: number; body?: { ok?: boolean; code?: string; run?: AssistRun } })
+const pieces = (text: string, n: number) => Array.from({ length: Math.ceil(text.length / n) }, (_, i) => text.slice(i * n, i * n + n))
+const sse = (objs: unknown[]) => objs.map((o) => `data: ${JSON.stringify(o)}\r\n\r\n`).join('')
+
+async function streamTests() {
+  // ST1 쓰는 중인 JSON 에서 답 본문
+  const p1 = partialField('{"headline": "한솔정밀은 \\"정책자금\\"부터\\n- 서류')
+  const p2 = partialField('{"headline":"끝까지 왔어요","items":[]}')
+  const p3 = partialField('{"headline":"반쯤 \\')
+  const p4 = partialField('{"headline":"글자 \\uD55')
+  const p5 = partialField('{"items":[')
+  check('ST1 쓰는 중인 JSON 에서 답 본문만 — 따옴표 · 줄바꿈 풀기 · 닫힌 것 done · 반쯤 온 \\ · \\u 는 기다림 · 칸이 없으면 null',
+    p1?.text === '한솔정밀은 "정책자금"부터\n- 서류' && p1.done === false && p2?.text === '끝까지 왔어요' && p2.done === true && p3?.text === '반쯤 ' && p4?.text === '글자 ' && p5 === null, { p1, p2, p3, p4, p5 })
+
+  // ST2 맨 끝 40자는 남겨 두고 · 다 쓰면 마저
+  const head = '한솔정밀은 **정책자금부터** 보는 게 좋아요.\n\n- 업력 · 직원 수로 보면 지역신용보증재단이 먼저예요\n- 진행 순서는 문서로 정리해 뒀어요\n- 재무제표 3년을 내일까지 받아 두세요'
+  const full = JSON.stringify({ headline: head, items: [], next: [] })
+  const out: string[] = []
+  let maxAhead = 0
+  const pv = makePreview({ index: secretIndex([]), known: '', emit: (e) => out.push(e.t === 'd' ? String(e.d) : `<${e.t}>`) })
+  let fed = ''
+  for (const c of pieces(full, 9)) {
+    fed += c
+    pv.push(c)
+    const h = partialField(fed)
+    if (h && !h.done) maxAhead = Math.max(maxAhead, out.join('').length - Math.max(0, h.text.length - PREVIEW_HOLD))
+  }
+  check('ST2 보낸 글 = 답 본문 그대로(끝나면 마저) · 쓰는 중에는 맨 끝 40자를 늘 남겨 둠 · 이어 붙이기만',
+    out.join('') === head && maxAhead <= 0 && out.every((x) => !x.startsWith('<')) && out.length > 3, { got: out.join(''), maxAhead, n: out.length })
+
+  // ST3 서버만 가진 글(비공개 규칙)을 옮기기 시작하면 그 자리에서 멈춤 — 겹친 40자 조각은 한 번도 안 나감
+  const secret = CONFIDENTIAL_RULES[1]
+  const idx = secretIndex([secret])
+  const leakHead = `좋은 질문이에요. 앞부분은 평범한 답입니다 — 지원사업 순서를 정리해 볼게요. 그리고 ${secret.slice(0, 160)} 이렇게 되어 있어요.`
+  const evs3: { t: string; d?: string }[] = []
+  const pv3 = makePreview({ index: idx, known: '', emit: (e) => evs3.push(e as { t: string; d?: string }) })
+  for (const c of pieces(JSON.stringify({ headline: leakHead }), 7)) pv3.push(c)
+  const sent3 = evs3.filter((e) => e.t === 'd').map((e) => e.d).join('')
+  check('ST3 비공개 글을 옮기면 미리 보기 멈춤(지운다는 줄 한 번) · 나간 글에 겹친 조각 0',
+    pv3.stopped && evs3.at(-1)?.t === 'x' && leakedChars(sent3, idx, '') === 0 && sent3.length > 0, { stopped: pv3.stopped, last: evs3.at(-1), sent3: sent3.slice(-80) })
+  const pv3b = makePreview({ index: idx, known: secret, emit: () => undefined })
+  for (const c of pieces(JSON.stringify({ headline: leakHead }), 7)) pv3b.push(c)
+  check('ST3b 화면이 보낸 자료에 원래 있는 글은 세지 않음(멈추지 않음)', !pv3b.stopped)
+
+  // ST4 쓰지 않는 이름은 미리 보기에서도 바뀜
+  const dirtyHead = `${B2} 마케팅 AI 방식 말고 우리 방식으로 — 정책자금 순서는 이렇게 가요. 재무제표부터 받아요.`
+  const evs4: string[] = []
+  const pv4 = makePreview({ index: secretIndex([]), known: '', emit: (e) => evs4.push(e.t === 'd' ? String(e.d) : e.t === 's' ? `[${String(e.s)}]` : '<x>') })
+  for (const c of pieces(JSON.stringify({ headline: dirtyHead }), 3)) pv4.push(c)
+  const joined4 = evs4.join('')
+  check('ST4 쓰지 않는 이름 → 바꾼 말로만 나감(한 글자씩 와도) · 원래 이름 0', joined4.includes('검증된 방법') && !hasBanned(joined4) && !joined4.includes(B2), joined4)
+
+  // ST5 서버 — 흘려 받기를 원하면 Gemini 흘려 받기 → 줄마다 한 덩이 → 마지막 줄 = 예전 답
+  setEnv()
+  const ANS = { headline: head, items: [{ title: '재무제표 3년 받기', tag: '할 일', when: '내일' }], next: ['신청 서류 뽑아 줘'], caution: '' }
+  const chunks = pieces(JSON.stringify(ANS), 17)
+  reply = (c) => {
+    if (c.url.includes(':streamGenerateContent')) return { status: 200, body: sse(chunks.map((t, i) => ({ candidates: [{ content: { parts: [{ text: t }] }, ...(i === chunks.length - 1 ? { finishReason: 'STOP' } : {}) }], usageMetadata: { promptTokenCount: 3000, candidatesTokenCount: 10 * (i + 1) }, modelVersion: 'gemini-x-002' }))) }
+    return { status: 200, body: okFor(c.url) }
+  }
+  const r5 = mkStreamRes()
+  await handler({ method: 'POST', url: '/api/ai-assist', headers: { authorization: OWNER }, body: JSON.stringify({ requestId: rid(), assistId: 'assistant.chat', page: 'today', context: CTX, ask: '한솔정밀 정책자금 뭐부터?', stream: true }) }, r5)
+  const e5 = eventsOf(r5)
+  const deltas = e5.filter((e) => e.t === 'd').map((e) => String(e.d))
+  const end5 = e5.at(-1)
+  let prefixOk = true
+  for (let i = 1; i <= deltas.length; i++) if (!head.startsWith(deltas.slice(0, i).join(''))) prefixOk = false
+  check('ST5 흘려 받기 — Gemini streamGenerateContent?alt=sse · NDJSON 머리 · 줄마다 앞에서부터 이어짐 · 모은 글 = 답 본문',
+    calls.some((c) => c.url.includes(':streamGenerateContent?alt=sse')) && !calls.some((c) => c.url.includes(':generateContent')) && /x-ndjson/.test(r5.headers['content-type'] ?? '') && r5.flushed === 1 && deltas.length >= 3 && prefixOk && deltas.join('') === head,
+    { url: calls.map((c) => c.url), ct: r5.headers['content-type'], n: deltas.length, joined: deltas.join('').slice(0, 60) })
+  check('ST5b 마지막 줄 = 예전 JSON 답(같은 run · 끝난 답 · 쓴 양 · 실제 모델 · 끝난 까닭)',
+    end5?.t === 'end' && end5.status === 200 && end5.body?.ok === true && end5.body.run?.structured?.headline === head && end5.body.run?.structured?.items?.[0]?.title === '재무제표 3년 받기' && end5.body.run?.usage.output === 10 * chunks.length && end5.body.run?.usage.input === 3000 && end5.body.run?.servedModel === 'gemini-x-002' && end5.body.run?.finish === 'STOP' && r5.writableEnded,
+    end5)
+  const gReq = calls.find((c) => c.url.includes(':streamGenerateContent'))
+  check('ST5c 흘려 받기 요청도 같은 지시 · JSON 모드 · 글 몫(예전 부름과 같은 몸통)', !!gReq && String((gReq.body as { systemInstruction?: { parts?: { text?: string }[] } }).systemInstruction?.parts?.[0]?.text ?? '').startsWith(CONFIDENTIAL_RULES[0]) && JSON.stringify((gReq.body as { generationConfig?: unknown }).generationConfig).includes('application/json'))
+
+  // ST6 흘려 보낼 수 없는 곳(write 없음)은 예전처럼 한 번에
+  setEnv()
+  const r6 = await post({ requestId: rid(), assistId: 'assistant.chat', page: 'today', context: CTX, ask: '뭐부터?', stream: true })
+  check('ST6 흘려 보낼 수 없는 응답(시험 흉내 등) → 예전 generateContent · JSON 한 번에', r6.statusCode === 200 && (r6.body.run as AssistRun | undefined)?.structured?.headline === ANSWER.headline && calls.some((c) => c.url.includes(':generateContent')) && !calls.some((c) => c.url.includes('stream')))
+
+  // ST7 흘려 받기를 청하지 않으면 예전 그대로(write 가 있어도)
+  setEnv()
+  const r7 = mkStreamRes()
+  await handler({ method: 'POST', url: '/api/ai-assist', headers: { authorization: OWNER }, body: JSON.stringify({ requestId: rid(), assistId: 'assistant.chat', page: 'today', context: CTX, ask: '뭐부터?' }) }, r7)
+  check('ST7 stream 을 안 보낸 화면 → 예전 JSON(머리 · 줄 0)', r7.writes.length === 1 && /json/.test(r7.headers['content-type'] ?? '') && !/ndjson/.test(r7.headers['content-type'] ?? '') && r7.flushed === 0 && r7.body.ok === true)
+
+  // ST8 첫 글 전에 막히면 예전 상태 번호 · JSON(공급자 붐빔)
+  setEnv()
+  reply = (c) => (c.url.includes('stream') ? { status: 429, body: { error: { status: 'RESOURCE_EXHAUSTED', message: 'quota' } } } : { status: 200, body: okFor(c.url) })
+  const r8 = mkStreamRes()
+  await handler({ method: 'POST', url: '/api/ai-assist', headers: { authorization: OWNER }, body: JSON.stringify({ requestId: rid(), assistId: 'assistant.chat', page: 'today', context: CTX, ask: '뭐부터?', stream: true }) }, r8)
+  check('ST8 첫 글 전에 실패 → 예전처럼 503 provider_busy JSON(줄 0 · 회사 이름)', r8.statusCode === 503 && r8.body.code === 'provider_busy' && r8.body.provider === 'gemini' && r8.flushed === 0 && !/ndjson/.test(r8.headers['content-type'] ?? ''), r8.raw)
+
+  // ST9 흘려 받기를 회사가 거절(400) → 예전 부름으로 한 번 더
+  setEnv()
+  reply = (c) => (c.url.includes('stream') ? { status: 400, body: { error: { message: 'streaming not supported' } } } : { status: 200, body: okFor(c.url) })
+  const r9 = mkStreamRes()
+  await handler({ method: 'POST', url: '/api/ai-assist', headers: { authorization: OWNER }, body: JSON.stringify({ requestId: rid(), assistId: 'assistant.chat', page: 'today', context: CTX, ask: '뭐부터?', stream: true }) }, r9)
+  check('ST9 흘려 받기 거절(400) → 예전 generateContent 로 답(JSON)', r9.statusCode === 200 && (r9.body.run as AssistRun | undefined)?.structured?.headline === ANSWER.headline && calls.filter((c) => c.url.includes('stream')).length === 1 && calls.some((c) => c.url.includes(':generateContent')), r9.raw.slice(0, 200))
+
+  // ST10 조사(검색) 단추는 흘려 받지 않는다(검색 근거가 끝에 붙음)
+  setEnv()
+  const r10 = mkStreamRes()
+  await handler({ method: 'POST', url: '/api/ai-assist', headers: { authorization: OWNER }, body: JSON.stringify({ requestId: rid(), assistId: 'venture.market', page: 'venture', context: CTX, ask: '', stream: true }) }, r10)
+  check('ST10 조사 단추(검색) → 흘려 받지 않음 · 예전 그대로', !calls.some((c) => c.url.includes('stream')) && r10.flushed === 0 && r10.statusCode === 200, { urls: calls.map((c) => c.url), st: r10.statusCode })
+
+  // ST11 Claude 흘려 받기(SSE 사건) — 쓴 양 · 모델 · 끝난 까닭
+  setEnv()
+  const aText = '```json\n' + JSON.stringify(ANS) + '\n```'
+  reply = (c) =>
+    c.url.includes('/messages') && (c.body as { stream?: boolean }).stream
+      ? { status: 200, body: [`event: message_start\ndata: ${JSON.stringify({ type: 'message_start', message: { model: 'claude-x-9', usage: { input_tokens: 2100, output_tokens: 1 } } })}\n\n`, ...pieces(aText, 21).map((t) => `event: content_block_delta\ndata: ${JSON.stringify({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: t } })}\n\n`), `event: message_delta\ndata: ${JSON.stringify({ type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 333 } })}\n\n`, 'event: message_stop\ndata: {"type":"message_stop"}\n\n'].join('') }
+      : { status: 200, body: okFor(c.url) }
+  const r11 = mkStreamRes()
+  await handler({ method: 'POST', url: '/api/ai-assist', headers: { authorization: OWNER }, body: JSON.stringify({ requestId: rid(), assistId: 'assistant.chat', page: 'today', choice: { provider: 'anthropic' }, context: CTX, ask: '뭐부터?', stream: true }) }, r11)
+  const e11 = eventsOf(r11)
+  const run11 = e11.at(-1)?.body?.run
+  check('ST11 Claude 흘려 받기 — stream:true · 모은 글 = 답 본문 · 쓴 양 2100/333 · 모델 · end_turn', e11.filter((e) => e.t === 'd').map((e) => e.d).join('') === head && run11?.usage.input === 2100 && run11?.usage.output === 333 && run11?.servedModel === 'claude-x-9' && run11?.finish === 'end_turn', run11 && { u: run11.usage, m: run11.servedModel })
+
+  // ST12 GPT 흘려 받기 — include_usage · [DONE]
+  setEnv({ OPENAI_API_KEY: O_KEY, AI_OPENAI_BASE_URL: 'https://api.openai.test/v1' })
+  reply = (c) =>
+    c.url.includes('/chat/completions') && (c.body as { stream?: boolean }).stream
+      ? { status: 200, body: [...pieces(JSON.stringify(ANS), 13).map((t) => `data: ${JSON.stringify({ model: 'gpt-x-1', choices: [{ index: 0, delta: { content: t }, finish_reason: null }] })}\n\n`), `data: ${JSON.stringify({ model: 'gpt-x-1', choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] })}\n\n`, `data: ${JSON.stringify({ model: 'gpt-x-1', choices: [], usage: { prompt_tokens: 1500, completion_tokens: 222 } })}\n\n`, 'data: [DONE]\n\n'].join('') }
+      : { status: 200, body: okFor(c.url) }
+  const r12 = mkStreamRes()
+  await handler({ method: 'POST', url: '/api/ai-assist', headers: { authorization: OWNER }, body: JSON.stringify({ requestId: rid(), assistId: 'assistant.chat', page: 'today', choice: { provider: 'openai' }, context: CTX, ask: '뭐부터?', stream: true }) }, r12)
+  const e12 = eventsOf(r12)
+  const run12 = e12.at(-1)?.body?.run
+  const oReq = calls.find((c) => c.url.includes('/chat/completions'))
+  check('ST12 GPT 흘려 받기 — stream · include_usage · 모은 글 = 답 본문 · 쓴 양 1500/222 · stop', JSON.stringify((oReq?.body as { stream_options?: unknown })?.stream_options) === '{"include_usage":true}' && e12.filter((e) => e.t === 'd').map((e) => e.d).join('') === head && run12?.usage.input === 1500 && run12?.usage.output === 222 && run12?.finish === 'stop', run12 && run12.usage)
+
+  // ST13 글을 받다가 회사가 오류 사건(붐빔) → 마지막 줄에 실패(머리를 이미 보냈으므로) · 예전과 같은 갈래
+  setEnv()
+  reply = (c) =>
+    c.url.includes('/messages') && (c.body as { stream?: boolean }).stream
+      ? { status: 200, body: [`event: message_start\ndata: ${JSON.stringify({ type: 'message_start', message: { model: 'claude-x-9', usage: { input_tokens: 10 } } })}\n\n`, ...pieces(JSON.stringify({ headline: head }).slice(0, 140), 20).map((t) => `event: content_block_delta\ndata: ${JSON.stringify({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: t } })}\n\n`), `event: error\ndata: ${JSON.stringify({ type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } })}\n\n`].join('') }
+      : { status: 200, body: okFor(c.url) }
+  const r13 = mkStreamRes()
+  await handler({ method: 'POST', url: '/api/ai-assist', headers: { authorization: OWNER }, body: JSON.stringify({ requestId: rid(), assistId: 'assistant.chat', page: 'today', choice: { provider: 'anthropic' }, context: CTX, ask: '뭐부터?', stream: true }) }, r13)
+  const end13 = eventsOf(r13).at(-1)
+  check('ST13 글 받다가 회사 오류 → 마지막 줄 503 provider_busy · 회사 이름(오류 원문 0)', end13?.t === 'end' && end13.status === 503 && end13.body?.code === 'provider_busy' && !r13.writes.join('').includes('Overloaded') && r13.writableEnded, end13)
+
+  // ST14 화면 — 흘려 받은 줄 읽기(이어 붙이기 · 바꾸기 · 지우기 · 끝)
+  const enc = new TextEncoder()
+  const streamOf = (parts: string[]) => new ReadableStream<Uint8Array>({ start(c) { for (const p of parts) c.enqueue(enc.encode(p)); c.close() } })
+  const seen14: string[] = []
+  const RUN14 = { requestId: 'x', status: 'succeeded', structured: { headline: '끝난 답', items: [] }, provider: 'gemini', model: 'g' }
+  const lines = [{ t: 'd', d: '한솔' }, { t: 'd', d: '정밀은 ' }, { t: 's', s: '한솔정밀은 먼저' }, { t: 'x' }, { t: 'd', d: '다시' }, { t: 'end', status: 200, body: { ok: true, run: RUN14 } }].map((x) => JSON.stringify(x) + '\n').join('')
+  const run14 = await readAssistStream(streamOf([lines.slice(0, 11), lines.slice(11, 40), lines.slice(40)]), (t) => seen14.push(t))
+  check('ST14 화면이 줄을 읽음 — 조각이 줄 중간에서 잘려 와도 · 이어 붙이기 · 바꾸기 · 지우기 · 끝 답', run14.structured?.headline === '끝난 답' && JSON.stringify(seen14) === JSON.stringify(['한솔', '한솔정밀은 ', '한솔정밀은 먼저', '', '다시']), seen14)
+  let e15: unknown = null
+  try {
+    await readAssistStream(streamOf([JSON.stringify({ t: 'd', d: '가' }) + '\n', JSON.stringify({ t: 'end', status: 429, body: { ok: false, code: 'quota_exceeded', used: 30, limit: 30 } }) + '\n']))
+  } catch (e) {
+    e15 = e
+  }
+  check('ST15 마지막 줄이 실패 → 예전과 같은 오류(갈래 · 사람 말 · 한도 숫자)', e15 instanceof AssistError && e15.code === 'quota_exceeded' && e15.message.includes('30 / 30'), e15 instanceof Error ? e15.message : e15)
+  let e16: unknown = null
+  try {
+    await readAssistStream(streamOf([JSON.stringify({ t: 'd', d: '가' }) + '\n']))
+  } catch (e) {
+    e16 = e
+  }
+  check('ST16 끝 줄 없이 끊김 → \'끊김\'(network — 같은 번호로 이어 받기 길)', e16 instanceof AssistError && e16.code === 'network', e16 instanceof AssistError ? e16.code : e16)
+
+  // ST18 쓰는 중인 글의 끝 정리
+  const tidy = [
+    ['한솔테크는 **정책자금부터*', '한솔테크는 **정책자금부터**'],
+    ['한솔테크는 **정책', '한솔테크는 **정책**'],
+    ['좋아요.\n\n-', '좋아요.\n\n'],
+    ['좋아요.\n## ', '좋아요.\n'],
+    ['표\n|', '표\n'],
+    ['1번\n2.', '1번\n'],
+    ['**다 닫힌 글**', '**다 닫힌 글**'],
+    ['- 목록 하나', '- 목록 하나'],
+  ]
+  const tidyBad = tidy.filter(([a, b]) => tidyStream(a) !== b).map(([a, b]) => [a, tidyStream(a), b])
+  check('ST18 쓰는 중인 글의 끝 — 반쯤 온 * 빼기 · 열린 굵은 글 닫기 · 표시만 있는 마지막 줄 빼기 · 다 쓴 글은 그대로', tidyBad.length === 0, tidyBad)
+
+  // ST17 callAssist — 글을 볼 화면만 stream 을 청함 · 흘려 받은 답도 예전 답처럼
+  const saved = globalThis.fetch
+  const posted: Record<string, unknown>[] = []
+  globalThis.fetch = (async (_u: unknown, init?: RequestInit) => {
+    const b = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>
+    posted.push(b)
+    if (b.stream) return new Response(streamOf([JSON.stringify({ t: 'd', d: '흐르는 ' }) + '\n', JSON.stringify({ t: 'd', d: '답' }) + '\n', JSON.stringify({ t: 'end', status: 200, body: { ok: true, run: RUN14 } }) + '\n']), { status: 200, headers: { 'content-type': 'application/x-ndjson; charset=utf-8' } })
+    return new Response(JSON.stringify({ ok: true, run: RUN14 }), { status: 200, headers: { 'content-type': 'application/json' } })
+  }) as typeof fetch
+  const seen17: string[] = []
+  const ctx17 = { title: 't', today: '2026-12-02', facts: [], sections: [] } as never
+  const a17 = await callAssist({ requestId: 'st17-000001', assistId: 'assistant.chat', page: 'today', choice: { provider: 'gemini', model: 'g' }, context: ctx17, ask: '물음', origin: 'panel', onText: (t) => seen17.push(t) })
+  const b17 = await callAssist({ requestId: 'st17-000002', assistId: 'assistant.chat', page: 'today', choice: { provider: 'gemini', model: 'g' }, context: ctx17, ask: '물음', origin: 'panel' })
+  globalThis.fetch = saved
+  check('ST17 callAssist — onText 가 있으면 stream:true · 흐르는 글 → 끝 답 · 없으면 예전(stream 칸 0)', posted[0]?.stream === true && !('stream' in (posted[1] ?? {})) && JSON.stringify(seen17) === JSON.stringify(['흐르는 ', '흐르는 답']) && a17.structured?.headline === '끝난 답' && b17.structured?.headline === '끝난 답', { posted: posted.map((p) => p.stream), seen17 })
+}
+
 await serverTests()
 d711Tests()
 askTests()
@@ -1581,5 +1812,6 @@ await kbContractTests()
 await lockTests()
 await d629Tests()
 await recoverTests()
+await streamTests()
 console.log(`\naiAssist: ${passed} passed, ${failed} failed`)
 if (failed > 0) process.exit(1)

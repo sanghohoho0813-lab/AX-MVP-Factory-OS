@@ -16,7 +16,7 @@ import { addDaysLocal } from '../../services/clientOpsNextAction'
 import { Link, useNavigate } from 'react-router-dom'
 import { ArrowRight, ArrowUp, Brain, Building2, Calculator, CalendarClock, Check, ChevronRight, Copy, FileText, FileUp, Lightbulb, ListChecks, Loader2, MessageSquareText, Mic, MicOff, Paperclip, Phone, Plus, ThumbsDown, ThumbsUp, Trash2, Wallet, X } from 'lucide-react'
 import { Button } from '../ui/Button'
-import { BotRow, CutLine, MeBubble, TypingBubble } from '../chat/bubbles'
+import { BotRow, CutLine, MeBubble, StreamBubble, TypingBubble } from '../chat/bubbles'
 import { handDocsTo, handNewClientDocs } from '../../services/docHandoff'
 import { CHAT_DOC_MAX, defaultDocQuestion, labelOfDoc, type ChatDoc, type DocCompany } from '../../services/homeAsk/homeDocs'
 import { ModelPicker } from '../ai/ModelPicker'
@@ -90,7 +90,7 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
   const auth = useContext(AuthContext)
   const viewingNow = useViewingPilot()
   const memoryOn = !customer && viewingNow === null
-  const { turns, busy } = useHomeAsk()
+  const { turns, busy, preview } = useHomeAsk()
   const { showToast } = useToast()
   const navigate = useNavigate()
   const phone = useIsPhone()
@@ -470,7 +470,7 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
             </button>
           </div>
           {shown.map((t) => (
-            <Turn key={t.id} turn={t} names={t.clientIds.map((id) => ({ id, name: byId.get(id)?.companyName ?? '' })).filter((x) => x.name)} record={byId.get(t.clientIds[0] ?? '') ?? null} onRecorded={onRecorded} onRecordTalk={onRecordTalk} />
+            <Turn key={t.id} turn={t} live={preview && preview.id === t.id ? preview.text : ''} names={t.clientIds.map((id) => ({ id, name: byId.get(id)?.companyName ?? '' })).filter((x) => x.name)} record={byId.get(t.clientIds[0] ?? '') ?? null} onRecorded={onRecorded} onRecordTalk={onRecordTalk} />
           ))}
         </div>
       )}
@@ -478,7 +478,7 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
   )
 }
 
-function Turn({ turn, names, record, onRecorded, onRecordTalk }: { turn: HomeTurn; names: { id: string; name: string }[]; record?: ClientOpsRecord | null; onRecorded?: () => void; onRecordTalk?: HomeAskProps['onRecordTalk'] }) {
+function Turn({ turn, live = '', names, record, onRecorded, onRecordTalk }: { turn: HomeTurn; /** D-740 흐르는 답 */ live?: string; names: { id: string; name: string }[]; record?: ClientOpsRecord | null; onRecorded?: () => void; onRecordTalk?: HomeAskProps['onRecordTalk'] }) {
   // D-563 외부 구독 고객 계정 — 맞춤 진단서 · 말하기 대본(모듈 판정으로 만드는 것)은 띄우지 않는다
   const customer = useCustomerAudience()
   const [talkBusy, setTalkBusy] = useState(false)
@@ -585,7 +585,9 @@ function Turn({ turn, names, record, onRecorded, onRecordTalk }: { turn: HomeTur
           {turn.docs.labels.map((l, i) => l || turn.docs?.names[i]).join(' · ')}
         </p>
       )}
-      {turn.status === 'pending' ? (
+      {turn.status === 'pending' && live ? (
+        <StreamBubble testId="home-ask-pending" text={live} />
+      ) : turn.status === 'pending' ? (
         <TypingBubble testId="home-ask-pending" name="도우미" label="자료를 모아 답을 쓰는 중" note="자료를 모아 답을 쓰는 중…" />
       ) : a ? (
         // D-634 답은 왼쪽 프로필 아래 말풍선 — AI 가 쓴 답만 'AI 도우미'(규칙으로 정리한 답은 '도우미')

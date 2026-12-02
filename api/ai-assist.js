@@ -22,12 +22,13 @@ import { CONFIDENTIAL_RULES, guardOutput, scrubBrand, scrubBrandDeep, secretInde
 import { IDEA_JUDGE, PATENT_JUDGE, VENTURE_JUDGE } from './_ai/judge.js'
 import { ProviderError, extractJson, scrubDeep, scrubText, validate } from './_ai/core.js'
 import { SKILL_MAX } from './_ai/judge.js'
-import { BODY_MAX, __resetGateState, assistLimits, fail, rateCheck, readBody, send, whoCan } from './_ai/gate.js'
+import { BODY_MAX, __resetGateState, assistLimits, fail, failBody, rateCheck, readBody, send, whoCan } from './_ai/gate.js'
 import { cleanBrand } from './_ai/brand.js'
 import { customerLabel, customerOutput, stripOwnerContext } from './_ai/customerMarketing.js'
 import { __resetUsageState, legacyAudience, myAccess, releaseUsage, reserveUsage, settleUsage, usageReady, usageUnits } from './_ai/usage.js'
 import { loadResult, saveResult } from './_ai/results.js'
-import { PROVIDERS, __resetProviderCache, callModel, cleanChoice, defaultChoice, priceOf, probeProvider, providerBase, providerKey, publicCatalog, tierModel, tierOf } from './_ai/providers.js'
+import { PROVIDERS, __resetProviderCache, callModel, cleanChoice, defaultChoice, priceOf, probeProvider, providerBase, providerKey, publicCatalog, streamModel, tierModel, tierOf } from './_ai/providers.js'
+import { makePreview } from './_ai/stream.js'
 
 const IDEM_TTL = 15 * 60_000
 /** D-638 답 다시 받기 — 이 서버가 아직 쓰는 중이면 이만큼 기다린다(그 뒤엔 '아직 쓰는 중' 으로 답하고 화면이 다시 묻는다) */
@@ -197,7 +198,7 @@ class UsageError extends Error {
   }
 }
 
-async function runOnce(assist, choice, body, role, video = null, deadline = Date.now() + maxDurationMs() - AFTER_AI_MS, audio = null) {
+async function runOnce(assist, choice, body, role, video = null, deadline = Date.now() + maxDurationMs() - AFTER_AI_MS, audio = null, onPreview = null) {
   const key = providerKey(choice.provider)
   const base = providerBase(choice.provider)
   // D-264 화면 자료 · 물음 · 대표 기준에서도 쓰지 않는 이름 · 출처 이름을 지우고 보낸다
@@ -246,13 +247,25 @@ async function runOnce(assist, choice, body, role, video = null, deadline = Date
       if (!(e instanceof ProviderError) || e.code !== 'provider_rejected' || !roomForRetry()) throw e
     }
   }
+  // D-264 답 지키기에 쓰는 것 — 화면이 보낸 자료 · 물음(그 안의 글은 원래 화면이 아는 글) · 이번 부름에만 있는 대표 기준
+  const known = `${JSON.stringify(context)}\n${ask}`
+  const own = skill ? secretIndex([skill]) : null
+  // D-740 답이 흐른다 — 화면이 원하고 · 흘려 보낼 수 있는 길이고 · 검색 · 영상 · 녹음 · 고객 마케팅(고객 이름 바꾸기가 끝에만 있음)이 아닐 때만.
+  //   미리 보기도 지킴이를 지난 글만(stream.js) · 흘려 받기를 공급자가 거절하면 예전처럼 한 번에
+  if (!out && onPreview && !assist.research && !customerMk) {
+    const preview = makePreview({ index: secrets(), extra: own, known, emit: onPreview })
+    try {
+      out = await streamModel(timed(), (t) => preview.push(t))
+    } catch (e) {
+      if (!(e instanceof ProviderError) || e.code !== 'provider_rejected' || !roomForRetry()) throw e
+      if (preview.shown) onPreview({ t: 'x' })
+    }
+  }
   if (!out) out = await callModel(timed())
   const parsed = extractJson(out.content)
   const checked = parsed ? validate(ASSIST_OUTPUT_SCHEMA, parsed) : { ok: false, value: null, errors: ['JSON 아님'] }
   const price = priceOf(choice.provider, choice.model)
   // D-264 답 지키기 — 쓰지 않는 이름 · 출처 이름 바꾸기 + 지시 · 기준 문서 · 대표 기준을 통째로 옮긴 칸 막기(화면이 보낸 글은 세지 않음)
-  const known = `${JSON.stringify(context)}\n${ask}`
-  const own = skill ? secretIndex([skill]) : null
   const guarded = checked.ok ? guardOutput(checked.value, secrets(), known, own) : { value: null, blocked: 0 }
   const guardedRaw = checked.ok ? { value: '', blocked: 0 } : guardOutput(String(out.content || '').slice(0, 20000), secrets(), known, own)
   // SAAS-2 고객 마케팅 답에 대표 이름이 나오면 그 사람 이름 · 회사로(마지막 그물)
@@ -423,6 +436,39 @@ export default async function handler(req, res) {
   const tier = tierOf(choice.provider, choice.model)
   const mk = MARKETING_PAGES.has(assist.page)
   const deadline = began + maxDurationMs() - AFTER_AI_MS
+
+  // D-740 화면이 흘려 받기를 원하면(stream) — 지킴이를 지난 첫 글이 나올 때 머리를 보내고 한 줄에 한 덩이(NDJSON).
+  //   그 전에 막히면(권한 · 한도 · 장부 · 공급자 오류) 예전과 같은 상태 번호 · JSON. 머리를 보낸 뒤 끝은 마지막 줄 { t: 'end', status, body } —
+  //   몸통은 예전 JSON 답과 같다(화면이 같은 길로 읽는다). 흘려 보낼 수 없는 곳(시험 흉내 등)은 예전 그대로.
+  const wantStream = body.stream === true && typeof res.write === 'function' && !video && !audio
+  let streaming = false
+  const onPreview = wantStream
+    ? (ev) => {
+        if (res.writableEnded || res.destroyed) return
+        if (!streaming) {
+          streaming = true
+          res.statusCode = 200
+          res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8')
+          res.setHeader('Cache-Control', 'no-store, no-transform')
+          res.setHeader('X-Accel-Buffering', 'no')
+          if (typeof res.flushHeaders === 'function') res.flushHeaders()
+        }
+        try {
+          res.write(`${JSON.stringify(ev)}\n`)
+        } catch {
+          /* 화면이 끊음 — 서버는 끝까지 쓰고 보관한다(D-638) */
+        }
+      }
+    : null
+  const reply = (status, payload) => {
+    if (!streaming) return send(res, status, payload)
+    if (res.writableEnded || res.destroyed) return
+    try {
+      res.end(`${JSON.stringify({ t: 'end', status, body: payload })}\n`)
+    } catch {
+      /* 화면이 끊음 */
+    }
+  }
   const promise = (async () => {
     let charged = false
     if (pilot) {
@@ -457,7 +503,7 @@ export default async function handler(req, res) {
     }
     let run
     try {
-      run = await runOnce(assist, choice, body, who.role, video, deadline, audio)
+      run = await runOnce(assist, choice, body, who.role, video, deadline, audio, onPreview)
     } catch (e) {
       // AI 가 실패하면 센 것을 돌려준다 — 같은 요청 번호로 다시 해도 한 번만 센다
       if (charged) await releaseUsage(token, body.requestId)
@@ -477,12 +523,12 @@ export default async function handler(req, res) {
   inflight.set(idemKey, { at: now, promise, assistId: assist.id })
   if (inflight.size > 500) inflight.delete(inflight.keys().next().value)
   try {
-    return send(res, 200, { ok: true, replayed: false, run: await promise })
+    return reply(200, { ok: true, replayed: false, run: await promise })
   } catch (e) {
     inflight.delete(idemKey)
-    if (e instanceof UsageError) return fail(res, e.status, e.code, e.extra)
+    if (e instanceof UsageError) return reply(e.status, failBody(e.code, e.extra))
     logFail(body.requestId, assist.id, e)
-    return fail(res, e instanceof ProviderError ? e.status : 502, e instanceof ProviderError ? e.code : 'provider_error', providerExtra(e))
+    return reply(e instanceof ProviderError ? e.status : 502, failBody(e instanceof ProviderError ? e.code : 'provider_error', providerExtra(e)))
   }
 }
 

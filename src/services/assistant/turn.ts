@@ -229,8 +229,9 @@ export interface TurnResult {
   idOf: (ref: string) => string | undefined
 }
 
-export async function runTurn(ctx: TurnContext, question: string, signal?: AbortSignal): Promise<TurnResult> {
-  const run = await callAssist({ requestId: newRequestId(), assistId: ASSISTANT_ID, page: 'today', choice: readChoice(), context: ctx.bundle.context, ask: (ctx.ask || question).slice(0, 2000), signal, origin: 'panel' })
+/** onText — D-740 답이 흐르는 동안 지금까지 쓴 본문(서버 지킴이를 지난 글 · 끝난 답이 언제나 이긴다) */
+export async function runTurn(ctx: TurnContext, question: string, signal?: AbortSignal, onText?: (text: string) => void): Promise<TurnResult> {
+  const run = await callAssist({ requestId: newRequestId(), assistId: ASSISTANT_ID, page: 'today', choice: readChoice(), context: ctx.bundle.context, ask: (ctx.ask || question).slice(0, 2000), signal, origin: 'panel', ...(onText ? { onText } : {}) })
   const answer = run.structured ?? answerOf(run) ?? chatAnswerOf({ structured: null, raw: run.raw, finish: run.finish })
   const ids = ctx.bundle.ids ?? {}
   return { run, answer, idOf: (ref) => (ref ? ids[ref.trim().toLowerCase()] ?? ids[ref.trim()] : undefined) }

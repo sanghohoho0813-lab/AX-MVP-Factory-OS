@@ -27,8 +27,13 @@ export function send(res, status, body) {
   res.end(JSON.stringify(body))
 }
 
+/** 오류 몸통(D-740 흘려 보내는 중이면 마지막 줄에 같은 모양으로) */
+export function failBody(code, extra = {}) {
+  return { ok: false, code, message: ERROR_TEXT[code] || ERROR_TEXT.provider_error, ...extra }
+}
+
 export function fail(res, status, code, extra = {}) {
-  send(res, status, { ok: false, code, message: ERROR_TEXT[code] || ERROR_TEXT.provider_error, ...extra })
+  send(res, status, failBody(code, extra))
 }
 
 /* ---------------- 로그인 · 권한(짧게 기억) ---------------- */

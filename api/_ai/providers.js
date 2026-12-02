@@ -425,3 +425,111 @@ export async function callModel({ provider, key, base, model, system, user, maxO
     usage: { input: Number(u.prompt_tokens) || 0, output: Number(u.completion_tokens) || 0 },
   }
 }
+
+/**
+ * D-740 답이 흐르는 부름 — callModel 과 같은 요청(검색 · 영상 · 녹음 없음)을 공급자의 흘려 받기(SSE)로.
+ * onText(새로 쓴 글 조각) 를 부르고, 끝나면 callModel 과 같은 모양({ content, usage, finish, model … })을 돌려준다.
+ * 끝까지 기다리는 시간(timeoutMs)은 글을 다 받을 때까지 센다(첫 머리만 오고 멈춘 연결도 끊는다).
+ */
+export async function streamModel({ provider, key, base, model, system, user, maxOut, timeoutMs, json = true }, onText) {
+  const ctrl = new AbortController()
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs)
+  const { readSse } = await import('./stream.js')
+  let res
+  try {
+    try {
+      if (provider === 'gemini') {
+        res = await fetch(`${base}/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`, {
+          method: 'POST',
+          headers: { 'x-goog-api-key': key, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: system }] },
+            contents: [{ role: 'user', parts: [{ text: user }] }],
+            generationConfig: { maxOutputTokens: maxOut, ...(json ? { responseMimeType: 'application/json' } : {}) },
+          }),
+          signal: ctrl.signal,
+        })
+      } else if (provider === 'anthropic') {
+        res = await fetch(`${base}/messages`, {
+          method: 'POST',
+          headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'Content-Type': 'application/json' },
+          body: JSON.stringify({ model, max_tokens: maxOut, system, messages: [{ role: 'user', content: user }], stream: true }),
+          signal: ctrl.signal,
+        })
+      } else {
+        res = await fetch(`${base}/chat/completions`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            model,
+            messages: [
+              { role: 'system', content: system },
+              { role: 'user', content: user },
+            ],
+            ...(json ? { response_format: { type: 'json_object' } } : {}),
+            max_completion_tokens: maxOut,
+            stream: true,
+            stream_options: { include_usage: true },
+          }),
+          signal: ctrl.signal,
+        })
+      }
+    } catch {
+      throw new ProviderError('provider_unreachable', 502, '', provider)
+    }
+    if (!res.ok) throw await errorFrom(res, provider)
+    if (!res.body) throw new ProviderError('provider_error', 502, '', provider)
+    let content = ''
+    let finish = ''
+    let served = ''
+    let input = 0
+    let output = 0
+    let failed = null
+    const add = (t) => {
+      if (typeof t !== 'string' || !t) return
+      content += t
+      onText(t)
+    }
+    try {
+      await readSse(res.body, (d) => {
+        if (provider === 'gemini') {
+          const cand = Array.isArray(d.candidates) ? d.candidates[0] : null
+          const parts = cand && cand.content && Array.isArray(cand.content.parts) ? cand.content.parts : []
+          for (const p of parts) if (p && typeof p.text === 'string' && !p.thought) add(p.text)
+          if (cand && cand.finishReason) finish = String(cand.finishReason)
+          const u = d.usageMetadata
+          if (u) {
+            input = Number(u.promptTokenCount) || input
+            output = (Number(u.candidatesTokenCount) || 0) + (Number(u.thoughtsTokenCount) || 0) || output
+          }
+          if (typeof d.modelVersion === 'string' && d.modelVersion) served = d.modelVersion
+        } else if (provider === 'anthropic') {
+          if (d.type === 'message_start' && d.message) {
+            if (typeof d.message.model === 'string') served = d.message.model
+            input = Number(d.message.usage && d.message.usage.input_tokens) || input
+          } else if (d.type === 'content_block_delta' && d.delta && d.delta.type === 'text_delta') add(d.delta.text)
+          else if (d.type === 'message_delta') {
+            if (d.delta && d.delta.stop_reason) finish = String(d.delta.stop_reason)
+            output = Number(d.usage && d.usage.output_tokens) || output
+          } else if (d.type === 'error') failed = classifyProviderError(529, JSON.stringify(d), provider)
+        } else {
+          const ch = Array.isArray(d.choices) ? d.choices[0] : null
+          if (ch && ch.delta) add(ch.delta.content)
+          if (ch && ch.finish_reason) finish = String(ch.finish_reason)
+          if (typeof d.model === 'string' && d.model) served = d.model
+          if (d.usage) {
+            input = Number(d.usage.prompt_tokens) || input
+            output = Number(d.usage.completion_tokens) || output
+          }
+        }
+      })
+    } catch {
+      // 글을 받는 도중 끊김 · 시간 초과
+      throw new ProviderError(ctrl.signal.aborted ? 'provider_unreachable' : 'provider_error', 502, '', provider)
+    }
+    if (failed) throw failed
+    return { content, searched: false, sources: [], finish, model: served || model, usage: { input, output } }
+  } finally {
+    clearTimeout(timer)
+  }
+}

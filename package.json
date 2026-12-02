@@ -188,7 +188,8 @@
     "test:assistant": "vite build --config vite.assistant.config.mjs && node .assistant-out/assistant.mjs",
     "qa:renewal": "node e2e/renewal.mjs",
     "qa:customerview": "node e2e/customerview.mjs",
-    "qa:assistant": "node e2e/assistant.mjs"
+    "qa:assistant": "node e2e/assistant.mjs",
+    "qa:stream": "node e2e/stream.mjs"
   },
   "dependencies": {
     "@fontsource-variable/noto-sans-kr": "^5.3.1",
