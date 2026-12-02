@@ -640,6 +640,13 @@ export function AssistantPage() {
               if (id === activeId) startNew(false)
             }}
             onClose={() => setListOpen(false)}
+            onPin={(id, pinned) => {
+              const c = convsRef.current.find((x) => x.id === id)
+              if (!c) return
+              // 고정은 날짜를 바꾸지 않는다(대화가 '오늘' 로 올라가지 않게)
+              putConv({ ...c, pinned })
+              showToast(pinned ? '맨 위에 고정했어요' : '고정을 풀었어요')
+            }}
           />
         </aside>
       ) : null}

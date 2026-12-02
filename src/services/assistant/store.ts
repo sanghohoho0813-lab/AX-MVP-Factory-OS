@@ -44,7 +44,7 @@ export async function saveConversation(ws: string | null, c: Conversation): Prom
   await saveRow(ws, ASSISTANT_MODULE, CHAT_BUCKET, {
     id: fit.id,
     clientId: fit.clientId,
-    data: { v: 1, title: fit.title, clientId: fit.clientId, owner: fit.owner, createdAt: fit.createdAt, updatedAt: fit.updatedAt, messages: fit.messages },
+    data: { v: 1, title: fit.title, clientId: fit.clientId, owner: fit.owner, createdAt: fit.createdAt, updatedAt: fit.updatedAt, messages: fit.messages, ...(fit.pinned ? { pinned: true } : {}) },
   })
 }
 

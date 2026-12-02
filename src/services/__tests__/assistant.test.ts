@@ -251,5 +251,16 @@ const mem = (id: string, text: string, extra: Partial<Memory> = {}): Memory => (
   check('R1 기억 묶음 — 첨부에서 = 배운 것(업체 꼬리표가 있어도) · 업체 꼬리표 = 업체 · 그 밖 = 내 방식', memoryGroupOf({ kind: 'knowledge', clientId: 'c1' }) === 'knowledge' && memoryGroupOf({ kind: 'fact', clientId: 'c1' }) === 'client' && memoryGroupOf({ kind: 'manual', clientId: '' }) === 'mine' && memoryGroupOf({ kind: 'fact', clientId: '' }) === 'mine')
 }
 
+// 19. D-725 대화 고정
+{
+  const a = conv([msg('a', 'user', 'x')], { id: 'old', updatedAt: '2026-11-01T00:00:00Z', pinned: true })
+  const b = conv([msg('b', 'user', 'y')], { id: 'now', updatedAt: '2026-12-02T03:00:00Z' })
+  const g = groupByDay([b, a], '2026-12-02')
+  check('S1 고정한 대화는 날짜와 상관없이 맨 위 \'고정\' 묶음', g[0].label === '고정' && g[0].items[0].id === 'old' && g[1].label === '오늘', g.map((x) => x.label))
+  const back = conversationOf({ title: 't', messages: [], pinned: true }, { id: 'c1' }, NOW)!
+  const plain = conversationOf({ title: 't', messages: [] }, { id: 'c2' }, NOW)!
+  check('S2 저장 모양 — 고정은 true 일 때만 · 예전 대화는 고정 아님', back.pinned === true && plain.pinned === undefined)
+}
+
 console.log(`\nassistant: ${passed} passed, ${failed} failed`)
 if (failed > 0) process.exit(1)

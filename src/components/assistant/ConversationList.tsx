@@ -2,7 +2,7 @@
  * D-711 AI 비서 대화 목록 — Claude · GPT 왼쪽 목록처럼 오늘 · 어제 · 지난 7일 · 이전. 찾기 · 지우기(한 번 더 묻기).
  */
 import { useMemo, useState } from 'react'
-import { MessageSquarePlus, Trash2, X } from 'lucide-react'
+import { MessageSquarePlus, Pin, PinOff, Trash2, X } from 'lucide-react'
 import { groupByDay, type Conversation } from '../../services/assistant/model'
 
 export function ConversationList({
@@ -14,6 +14,7 @@ export function ConversationList({
   onNew,
   onRemove,
   onClose,
+  onPin,
 }: {
   list: readonly Conversation[]
   activeId: string
@@ -23,6 +24,8 @@ export function ConversationList({
   onNew: () => void
   onRemove: (id: string) => void
   onClose: () => void
+  /** D-725 고정 · 풀기 */
+  onPin?: (id: string, pinned: boolean) => void
 }) {
   const [q, setQ] = useState('')
   const [confirm, setConfirm] = useState('')
@@ -58,6 +61,11 @@ export function ConversationList({
                     <span className={`t-body block truncate ${c.id === activeId ? 'font-semibold text-slate-900' : 'text-slate-800'}`}>{c.title}</span>
                     {c.clientId && clientName(c.clientId) ? <span className="t-meta block truncate text-slate-500">{clientName(c.clientId)}</span> : null}
                   </button>
+                  {onPin && confirm !== c.id ? (
+                    <button type="button" onClick={() => onPin(c.id, !c.pinned)} aria-label={c.pinned ? '이 대화 고정 풀기' : '이 대화 맨 위에 고정'} aria-pressed={!!c.pinned} className="tap shrink-0 rounded-full p-2 text-slate-500 hover:bg-slate-100" data-testid="as-list-pin">
+                      {c.pinned ? <PinOff aria-hidden="true" className="size-4" /> : <Pin aria-hidden="true" className="size-4" />}
+                    </button>
+                  ) : null}
                   {confirm === c.id ? (
                     <button
                       type="button"

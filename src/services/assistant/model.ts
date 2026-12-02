@@ -64,6 +64,8 @@ export interface Conversation {
   createdAt: string
   updatedAt: string
   messages: ChatMessage[]
+  /** D-725 목록 맨 위 '고정' 묶음에(없으면 false — 예전 대화) */
+  pinned?: boolean
 }
 
 export interface Memory {
@@ -146,6 +148,7 @@ export function conversationOf(payload: unknown, row: { id: string; clientId?: s
     createdAt: iso(p.createdAt, row.createdAt ?? now),
     updatedAt: iso(p.updatedAt, row.updatedAt ?? now),
     messages,
+    ...(p.pinned === true ? { pinned: true } : {}),
   }
 }
 
@@ -201,6 +204,8 @@ export function groupByDay(list: readonly Conversation[], today: string): { labe
   const y = minus(1)
   const w = minus(7)
   const out: { label: string; items: Conversation[] }[] = [
+    // D-725 고정한 대화는 날짜와 상관없이 맨 위
+    { label: '고정', items: [] },
     { label: '오늘', items: [] },
     { label: '어제', items: [] },
     { label: '지난 7일', items: [] },
@@ -208,7 +213,7 @@ export function groupByDay(list: readonly Conversation[], today: string): { labe
   ]
   for (const c of [...list].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))) {
     const d = day(c.updatedAt)
-    out[d >= today ? 0 : d === y ? 1 : d > w ? 2 : 3].items.push(c)
+    out[c.pinned ? 0 : d >= today ? 1 : d === y ? 2 : d > w ? 3 : 4].items.push(c)
   }
   return out.filter((g) => g.items.length > 0)
 }

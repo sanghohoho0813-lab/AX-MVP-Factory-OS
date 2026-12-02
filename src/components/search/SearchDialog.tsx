@@ -212,11 +212,13 @@ export function SearchDialog({ onClose }: { onClose: () => void }) {
           />
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto p-2">
-          {hits.length === 0 ? (
+          {/* D-718 찾은 것이 없으면 '없습니다' 한 줄 + (AI 비서를 쓰는 계정은) 그 아래 'AI 비서에게 이대로 묻기' */}
+          {hits.every((h) => h.group === 'AI 비서') ? (
             <p className="px-3 py-6 text-center text-[0.9375rem] break-keep text-slate-500" data-testid="search-empty">
               {query.trim() ? '일치하는 항목이 없습니다.' : '업체 이름이나 화면 이름을 적어 보세요 — 예: 일정 · 서류 · 스레드'}
             </p>
-          ) : (
+          ) : null}
+          {hits.length === 0 ? null : (
             grouped.map((g) => (
               <div key={g.group} className="mb-1">
                 <p className="px-3 py-1.5 text-[0.875rem] font-semibold text-slate-400" data-testid="search-group">{g.group}</p>
