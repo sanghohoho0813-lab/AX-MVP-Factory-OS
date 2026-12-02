@@ -67,3 +67,21 @@ export function briefChips(input: {
   if (conv) out.push({ key: 'conv', label: `'${short(conv.title, 12)}' 이어서`, convId: conv.id })
   return out.slice(0, 3)
 }
+
+/**
+ * D-738 빈 화면 질문 단추 — 날짜에 맞춰 하나를 바꾼다(주간 · 월간 정리를 쓸 수 있다는 것이 보이게 · D-736 · D-737).
+ * 달 1 ~ 3일 '지난달 한 일 정리해 줘' · 금 · 토 · 일 '이번 주 한 일 정리해 줘' · 월 '지난 주 한 일 정리해 줘' · 나머지 날은 예전 그대로.
+ */
+export const BASE_SUGGEST = ['오늘 뭐부터 할까?', '스레드 글 하나 써 줘', '강의 녹취록 정리해 줘'] as const
+
+export function suggestFor(today: string): string[] {
+  const out: string[] = [...BASE_SUGGEST]
+  const d = new Date(`${today}T00:00:00`)
+  if (Number.isNaN(d.getTime())) return out
+  const day = d.getDate()
+  const wd = d.getDay()
+  if (day <= 3) out[2] = '지난달 한 일 정리해 줘'
+  else if (wd === 5 || wd === 6 || wd === 0) out[2] = '이번 주 한 일 정리해 줘'
+  else if (wd === 1) out[2] = '지난 주 한 일 정리해 줘'
+  return out
+}

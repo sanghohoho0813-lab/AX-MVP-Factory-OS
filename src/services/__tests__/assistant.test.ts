@@ -15,7 +15,7 @@ import { safeOpenPath } from '../clientOpsService'
 import { clientAiRows } from '../../components/assistant/ClientAiWork'
 import { memoryGroupOf } from '../../components/assistant/SidePanel'
 import { attachFailText, attachReadOf, cleanAttachText } from '../assistant/attach'
-import { BRIEF_NOTICE_ASK, BRIEF_TODO_ASK, briefChips, todoCounts } from '../assistant/brief'
+import { BASE_SUGGEST, BRIEF_NOTICE_ASK, BRIEF_TODO_ASK, briefChips, suggestFor, todoCounts } from '../assistant/brief'
 import { AUDIO_FILE_CHUNK_SEC, AUDIO_FILE_RATE, audioCostOf, bytesToBase64, chunkPlan, encodeWav16, fileHeardText, fileLinesOf, fileTranscribeContext, isQuiet } from '../assistant/audioFile'
 import { isCustomerHiddenPath, MODULES } from '../../config/moduleRegistry'
 import type { JournalEntry } from '../../types/bridge'
@@ -392,6 +392,16 @@ const mem = (id: string, text: string, extra: Partial<Memory> = {}): Memory => (
   check("Z3c 이번 달(12/1 ~ 12/2) — 이번 달에 끝낸 할 일만(11/30 미팅은 지난달)", !!mw && mw.rows.length === 1 && mw.rows[0].상태 === '끝냄' && mw.name.startsWith('이번 달 기록'), mw)
   const ctx = await buildTurnContext({ question: '이번 주 한 일 주간 보고로 정리해 줘', attachments: [], prior: [], memories: [], clients, journal, clientId: '', today: T })
   check("Z4 AI 비서가 보내는 자료에 '이번 주 기록' 칸 · 답 아래 한 줄 수(sent.week)", ctx.sent.week === 2 && ctx.bundle.context.sections.some((x) => x.name.startsWith('이번 주 기록')), ctx.sent)
+}
+
+// 26. D-738 날짜에 맞춘 질문 단추
+{
+  check(
+    "ZA 달 1 ~ 3일 '지난달' · 금 · 토 · 일 '이번 주' · 월 '지난 주' · 그 밖은 예전 세 개 그대로",
+    suggestFor('2026-12-02')[2] === '지난달 한 일 정리해 줘' && suggestFor('2026-12-04')[2] === '이번 주 한 일 정리해 줘' && suggestFor('2026-12-06')[2] === '이번 주 한 일 정리해 줘' &&
+      suggestFor('2026-12-07')[2] === '지난 주 한 일 정리해 줘' && suggestFor('2026-12-09').join() === BASE_SUGGEST.join() && suggestFor('bad').join() === BASE_SUGGEST.join(),
+    [suggestFor('2026-12-02'), suggestFor('2026-12-04'), suggestFor('2026-12-07'), suggestFor('2026-12-09')],
+  )
 }
 
 console.log(`\nassistant: ${passed} passed, ${failed} failed`)

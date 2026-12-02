@@ -39,11 +39,10 @@ import type { JournalEntry } from '../types/bridge'
 import { MAX_ATTACH, SEED_KEY, conversationFromSeed, seedOf, type ChatSeed, conversationMarkdown, docFileName, explicitMemory, freshMemories, replaceMessage, splitAnswer, titleFrom, withMessage, type ChatAttachment, type ChatMessage, type Conversation, type Memory } from '../services/assistant/model'
 import { loadConversations, loadMemories, removeConversation, removeMemory, saveConversation, saveMemory } from '../services/assistant/store'
 import type { TurnSent } from '../services/assistant/turn'
-import { briefChips, type BriefChip } from '../services/assistant/brief'
+import { briefChips, suggestFor, type BriefChip } from '../services/assistant/brief'
 import { AUDIO_FILE_MAX_BYTES, AUDIO_FILE_MAX_SEC, audioCostOf, audioDurationOf } from '../services/assistant/audioFile'
 import { ATTACH_ACCEPT, ATTACH_MAX_BYTES, ATTACH_PDF_PAGES, AUDIO_HINT, attachFailText, attachReadOf, cleanAttachText } from '../services/assistant/attach'
 
-const SUGGEST = ['오늘 뭐부터 할까?', '스레드 글 하나 써 줘', '강의 녹취록 정리해 줘']
 
 type Panel = { kind: 'doc'; msgId: string; index: number } | { kind: 'memory'; q?: string } | { kind: 'activity' } | { kind: 'activityDoc'; id: string } | null
 interface Busy {
@@ -613,7 +612,9 @@ export function AssistantPage() {
   // D-727 오늘 [보낼 안내] 판과 같은 목록의 수 — '오늘 먼저' 한 줄에 같이(누르면 보낼 안내 목록도 같이 보냄)
   const noticeCount = useMemo(() => (empty ? outboundNotices(clients, today).length : 0), [empty, clients, today])
   const brief = useMemo(() => (empty && !blocked ? briefChips({ journal, activities, convs, today, now: new Date(), activeId: active.id, notices: noticeCount }) : []), [empty, blocked, journal, activities, convs, today, active.id, noticeCount])
-  const suggest = brief.some((b) => b.key === 'todo') ? SUGGEST.slice(1) : SUGGEST
+  // D-738 날짜에 맞춘 질문 단추(달 초 · 주말 · 월요일엔 주간 · 월간 정리) — '오늘 먼저' 할 일 줄이 있으면 첫 단추(오늘 뭐부터)는 빠진다
+  const suggestBase = suggestFor(today)
+  const suggest = brief.some((b) => b.key === 'todo') ? suggestBase.slice(1) : suggestBase
   const runBrief = (b: BriefChip) => {
     if (b.key === 'todo') void send(b.ask, [])
     else if (b.key === 'conv') {
