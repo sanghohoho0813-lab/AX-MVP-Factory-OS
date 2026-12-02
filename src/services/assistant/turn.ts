@@ -12,6 +12,7 @@ import { answerOf, chatAnswerOf } from '../aiAssist/looseJson'
 import { findClients } from '../homeAsk/homeAsk'
 import { personNames, safeText } from '../aiAssist/context'
 import { ASSISTANT_ID, attachmentSection, memorySection, priorSection, type ChatAttachment, type ChatMessage, type Memory } from './model'
+import { activitySection, type ActivityEntry } from './activity'
 
 export interface TurnInput {
   question: string
@@ -24,6 +25,8 @@ export interface TurnInput {
   /** 이 대화를 묶은 업체 */
   clientId: string
   today: string
+  /** D-712 가운데 화면에서 AI 로 한 일(최근 · 모든 기기) */
+  activities?: ActivityEntry[]
   aliases?: Record<string, string>
   signal?: AbortSignal
 }
@@ -36,6 +39,8 @@ export interface TurnSent {
   priorTurns: number
   attachments: number
   todos: number
+  /** D-712 같이 보낸 '화면에서 한 AI 일' 수 */
+  activities: number
 }
 
 /** 열린 할 일(늦은 것 · 오늘 · 7일 안 · 고정) — 업체 이름과 함께 */
@@ -94,6 +99,7 @@ export async function buildTurnContext(i: TurnInput): Promise<TurnContext> {
   const memSec = maskSection(memRaw, names)
   const attSec = maskSection(attachmentSection(i.attachments, i.prior), names)
   const prior = maskSection(priorSection(i.prior), names)
+  const acts = maskSection(activitySection(i.activities ?? [], focusIds, nameOf), names)
   const todos = todoSection(i.journal, i.clients, i.today)
   let parts: { bundle: AssistBundle; rename?: (n: string) => string }[] = []
   if (focus.length) {
@@ -105,7 +111,7 @@ export async function buildTurnContext(i: TurnInput): Promise<TurnContext> {
     parts,
     { title: 'AI 비서', today: i.today, purpose: '이 사람의 중소기업 컨설팅 일을 돕는 한 대화창 — 기억 · 업체 자료 · 할 일을 알고 이어서 답한다' },
     {
-      before: [memSec, attSec].filter((s): s is AssistSection => !!s),
+      before: [memSec, attSec, acts].filter((s): s is AssistSection => !!s),
       after: [todos, prior].filter((s): s is AssistSection => !!s),
     },
   )
@@ -120,6 +126,7 @@ export async function buildTurnContext(i: TurnInput): Promise<TurnContext> {
       priorTurns: prior?.rows.length ?? 0,
       attachments: i.attachments.length,
       todos: todos?.rows.length ?? 0,
+      activities: acts?.rows.length ?? 0,
     },
   }
 }
@@ -132,7 +139,7 @@ export interface TurnResult {
 }
 
 export async function runTurn(ctx: TurnContext, question: string, signal?: AbortSignal): Promise<TurnResult> {
-  const run = await callAssist({ requestId: newRequestId(), assistId: ASSISTANT_ID, page: 'today', choice: readChoice(), context: ctx.bundle.context, ask: (ctx.ask || question).slice(0, 2000), signal })
+  const run = await callAssist({ requestId: newRequestId(), assistId: ASSISTANT_ID, page: 'today', choice: readChoice(), context: ctx.bundle.context, ask: (ctx.ask || question).slice(0, 2000), signal, origin: 'panel' })
   const answer = run.structured ?? answerOf(run) ?? chatAnswerOf({ structured: null, raw: run.raw, finish: run.finish })
   const ids = ctx.bundle.ids ?? {}
   return { run, answer, idOf: (ref) => (ref ? ids[ref.trim().toLowerCase()] ?? ids[ref.trim()] : undefined) }

@@ -3,21 +3,46 @@
  * PC 는 대화 오른쪽 칸, 휴대폰은 화면을 덮는 판.
  */
 import { useMemo, useState } from 'react'
-import { Brain, Copy, Download, Pencil, Pin, PinOff, Plus, Trash2, X } from 'lucide-react'
+import { Brain, Copy, Download, History, MessageSquarePlus, Pencil, Pin, PinOff, Plus, Trash2, X } from 'lucide-react'
 import { MiniMarkdown } from './MiniMarkdown'
 import { docFileName, type Memory } from '../../services/assistant/model'
+import type { ActivityEntry } from '../../services/assistant/activity'
 
 const pill = 'tap t-sub inline-flex min-h-10 items-center gap-1 rounded-full border border-slate-200 bg-white px-3 font-semibold text-slate-700 hover:bg-slate-50'
 
-export function DocPanel({ title, body, onClose, onSave, onCopy, onDownload }: { title: string; body: string; onClose: () => void; onSave: (body: string) => void; onCopy: (text: string) => void; onDownload: (name: string, text: string) => void }) {
+export function DocPanel({
+  title,
+  body,
+  meta,
+  onClose,
+  onSave,
+  onCopy,
+  onDownload,
+  onUse,
+}: {
+  title: string
+  body: string
+  /** D-712 제목 아래 한 줄(어느 화면 · 언제 · 업체) */
+  meta?: string
+  onClose: () => void
+  /** 없으면 읽기만(고치기 단추 없음 — 화면에서 한 일) */
+  onSave?: (body: string) => void
+  onCopy: (text: string) => void
+  onDownload: (name: string, text: string) => void
+  /** D-712 [이 글로 대화] — 이 글을 첨부한 새 대화 */
+  onUse?: () => void
+}) {
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(body)
   return (
     <section aria-label="문서" className="flex h-full min-h-0 flex-col" data-testid="as-doc-panel">
       <header className="flex items-center gap-2 border-b border-slate-200 px-4 py-3">
-        <p className="t-card min-w-0 flex-1 truncate text-slate-900" data-testid="as-doc-title">
-          {title}
-        </p>
+        <span className="min-w-0 flex-1">
+          <span className="t-card block truncate text-slate-900" data-testid="as-doc-title">
+            {title}
+          </span>
+          {meta ? <span className="t-meta block truncate text-slate-500" data-testid="as-doc-meta">{meta}</span> : null}
+        </span>
         <button type="button" onClick={onClose} aria-label="문서 닫기" className="tap rounded-full p-2 text-slate-600 hover:bg-slate-100" data-testid="as-doc-close">
           <X aria-hidden="true" className="size-5" />
         </button>
@@ -31,7 +56,12 @@ export function DocPanel({ title, body, onClose, onSave, onCopy, onDownload }: {
           <Download aria-hidden="true" className="size-4" />
           내려받기
         </button>
-        {editing ? (
+        {onUse ? (
+          <button type="button" className={pill} onClick={onUse} data-testid="as-doc-use">
+            <MessageSquarePlus aria-hidden="true" className="size-4" />이 글로 대화
+          </button>
+        ) : null}
+        {!onSave ? null : editing ? (
           <button
             type="button"
             className={pill}
@@ -166,6 +196,47 @@ export function MemoryPanel({
         {list.length > shown ? (
           <li className="px-4 py-3">
             <button type="button" className={pill} onClick={() => setShown((n) => n + 20)} data-testid="as-mem-more">
+              {list.length - shown}개 더 보기
+            </button>
+          </li>
+        ) : null}
+      </ul>
+    </section>
+  )
+}
+
+/** D-712 화면에서 한 AI 일 — 새 것부터 · 누르면 오른쪽에 글 */
+export function activityMeta(e: ActivityEntry, clientName: (id: string) => string): string {
+  const d = new Date(e.at)
+  const when = Number.isNaN(d.getTime()) ? '' : `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+  return [e.label || e.page, clientName(e.clientId), when].filter(Boolean).join(' · ')
+}
+
+export function ActivityPanel({ list, clientName, onClose, onOpen }: { list: readonly ActivityEntry[]; clientName: (id: string) => string; onClose: () => void; onOpen: (id: string) => void }) {
+  const [shown, setShown] = useState(20)
+  return (
+    <section aria-label="화면에서 한 일" className="flex h-full min-h-0 flex-col" data-testid="as-act-panel">
+      <header className="flex items-center gap-2 border-b border-slate-200 px-4 py-3">
+        <History aria-hidden="true" className="size-5 shrink-0 text-violet-600" />
+        <p className="t-card min-w-0 flex-1 text-slate-900">화면에서 한 일 · {list.length}개</p>
+        <button type="button" onClick={onClose} aria-label="닫기" className="tap rounded-full p-2 text-slate-600 hover:bg-slate-100" data-testid="as-act-close">
+          <X aria-hidden="true" className="size-5" />
+        </button>
+      </header>
+      <p className="t-sub border-b border-slate-200 px-4 py-2.5 break-keep text-slate-600">다른 화면에서 AI 로 만든 것 — AI 비서도 알고 이어서 답해요.</p>
+      <ul className="min-h-0 flex-1 divide-y divide-slate-100 overflow-y-auto" data-testid="as-act-list">
+        {list.length === 0 ? <li className="t-body px-4 py-6 break-keep text-slate-600">아직 없어요. 스레드 · 대본 같은 화면에서 AI 로 쓰면 여기에 쌓여요.</li> : null}
+        {list.slice(0, shown).map((e) => (
+          <li key={e.id}>
+            <button type="button" onClick={() => onOpen(e.id)} className="tap w-full px-4 py-3 text-left hover:bg-slate-50" data-testid="as-act-row">
+              <span className="t-body block truncate text-slate-900">{e.title}</span>
+              <span className="t-meta block truncate text-slate-500">{activityMeta(e, clientName)}</span>
+            </button>
+          </li>
+        ))}
+        {list.length > shown ? (
+          <li className="px-4 py-3">
+            <button type="button" className={pill} onClick={() => setShown((n) => n + 20)} data-testid="as-act-more">
               {list.length - shown}개 더 보기
             </button>
           </li>

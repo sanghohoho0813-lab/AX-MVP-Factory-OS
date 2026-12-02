@@ -4,6 +4,8 @@
 import { ATTACH_BUDGET, MAX_MESSAGES, attachmentSection, conversationOf, docFileName, explicitMemory, freshMemories, groupByDay, memoryOf, memorySection, priorSection, sameMemory, splitAnswer, titleFrom, withMessage, type ChatMessage, type Conversation, type Memory } from '../assistant/model'
 import { fitForSave } from '../assistant/store'
 import { maskNames, todoSection } from '../assistant/turn'
+import { activityFromRun, activityOf, activitySection, answerText, clientFromPath, mergeActivity, monthRowId, prevMonth, type ActivityEntry } from '../assistant/activity'
+import type { AssistRun } from '../aiAssist/client'
 import { isCustomerHiddenPath, MODULES } from '../../config/moduleRegistry'
 import type { JournalEntry } from '../../types/bridge'
 import type { ClientOpsRecord } from '../../types/clientOps'
@@ -111,6 +113,23 @@ const mem = (id: string, text: string, extra: Partial<Memory> = {}): Memory => (
   const row = String(t?.rows[0]?.할일 ?? '')
   check('I2 할 일 글의 대표 이름 · 휴대폰은 가려서 보냄', !row.includes('김대표') && !row.includes('1234-5678') && row.includes('(이름)'), row)
   check('I3 AI 비서는 구독 고객에게 닫힘(대표 · 내부 팀장만) · 오늘 화면은 그대로', isCustomerHiddenPath('/assistant') && !isCustomerHiddenPath('/') && MODULES.some((m) => m.key === 'assistant' && m.path === '/assistant' && m.group === 'today'))
+}
+
+// 10. D-712 화면에서 한 AI 일
+{
+  const t = answerText({ headline: '세 안을 썼어요', items: [{ title: '1안', body: '대표님, 정책자금은\n순서가 먼저예요' }, { title: '근거', detail: '업력 7년', outline: ['재무제표'] }], caution: '금액 확인' })
+  check('J1 답 → 제목(본문 첫 줄) · 읽을 글(머리 · ### 항목 · 목록 · 확인할 점)', t.title === '대표님, 정책자금은' && t.body.includes('### 1안') && t.body.includes('- 재무제표') && t.body.includes('확인할 점 · 금액 확인'), t)
+  check('J2 주소의 업체 — /ops/clients/<id> · ?client= · 새 업체 주소는 아님', clientFromPath('/ops/clients/cli_hansol?tab=docs') === 'cli_hansol' && clientFromPath('/tools/policy-funding?client=cli_a&x=1') === 'cli_a' && clientFromPath('/marketing/threads') === '' && clientFromPath('/ops/clients/new') === '')
+  const run = { requestId: 'r1', assistId: 'threads.write', page: 'threads', provider: 'gemini', model: 'gemini-x', status: 'succeeded', structured: { headline: '', items: [{ title: '1안', body: '첫 줄' }] }, raw: '', usage: { input: 0, output: 0, total: 0 }, estimatedCostUsd: null, ms: 10, sent: { userChars: 0, rows: 0, rowsCut: 0 }, createdAt: '2026-12-02T01:00:00.000Z' } as AssistRun
+  const a = activityFromRun(run, { page: 'threads', assistId: 'threads.write', label: '스레드 글 쓰기', path: '/marketing/threads?client=cli_b' })
+  check('J3 한 일 한 줄 — 요청 번호 · 화면 · 제목 · 업체 꼬리표 · 모델', a.id === 'r1' && a.title === '첫 줄' && a.clientId === 'cli_b' && a.model === 'gemini-x' && activityOf(JSON.parse(JSON.stringify(a)))?.title === '첫 줄', a)
+  const e = (id: string, at: string, extra: Partial<ActivityEntry> = {}): ActivityEntry => ({ id, at, page: 'threads', assistId: 'threads.write', label: '스레드 글 쓰기', title: `글 ${id}`, body: `본문 ${id}`, path: '', clientId: '', model: '', ...extra })
+  const merged = mergeActivity([e('a', '2026-12-01T00:00:00Z'), e('b', '2026-12-02T00:00:00Z')], [e('b', '2026-12-02T00:00:00Z', { title: '새' }), e('c', '2026-12-03T00:00:00Z')], 2)
+  check('J4 합치기 — 같은 번호 한 번(새 것 우선) · 새 것부터 · 상한', merged.map((x) => x.id).join() === 'c,b' && merged[1].title === '새', merged.map((x) => x.id))
+  check('J5 달 줄 번호 — 작업공간 · 사람 · 달 / 지난달(1월 → 12월)', monthRowId('ws1', 'u1', '2026-12-02T01:00:00Z') === 'aia_ws1_u1_2026-12' && prevMonth('2026-01-15T00:00:00Z').startsWith('2025-12') && prevMonth('2026-12-02T00:00:00Z').startsWith('2026-11'))
+  const sec = activitySection([e('x', '2026-12-03T00:00:00Z'), e('y', '2026-12-01T00:00:00Z', { clientId: 'cl1' })], ['cl1'], (id) => (id === 'cl1' ? '한솔테크' : ''))
+  check('J6 AI 비서에 보낼 한 일 — 물어본 업체 것 먼저 · 업체 이름 · 화면 · 내용', !!sec && sec.rows[0].업체 === '한솔테크' && sec.rows[0].화면 === '스레드 글 쓰기' && String(sec.rows[1].내용).includes('본문 x'), sec?.rows)
+  check('J7 한 일이 없으면 칸 없음', activitySection([], [], () => '') === null)
 }
 
 console.log(`\nassistant: ${passed} passed, ${failed} failed`)

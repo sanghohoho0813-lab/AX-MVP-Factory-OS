@@ -283,7 +283,7 @@ export function WorkChat(p: WorkChatProps) {
     commit((cur) => [...cur, { id, at: new Date().toISOString(), q: shown, a: null, status: 'pending', rid }], key)
     setBusy(true)
     try {
-      const run = await callAssist({ requestId: rid, assistId: p.assistId, page: p.page, choice: readChoice(), context: ctx, ask: q })
+      const run = await callAssist({ requestId: rid, assistId: p.assistId, page: p.page, choice: readChoice(), context: ctx, ask: q, origin: 'panel' })
       const a = answerFromAi(run.structured, run.raw, run.servedModel || run.model, run.finish)
       a.actions = p.actionsFor(q)
       commit((cur) => cur.map((t) => (t.id === id ? { ...t, a, status: 'done' } : t)), key)

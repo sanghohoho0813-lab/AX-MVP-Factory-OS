@@ -266,7 +266,7 @@ export async function askHome(plan: AskPlan): Promise<void> {
     // D-638 요청 번호 · 열 링크를 줄에 먼저 적어 둔다 — 답을 기다리다 화면이 닫혀도 다시 열면 이 번호로 받아 와 같은 링크로 보인다
     const rid = newRequestId()
     commit((cur) => cur.map((t) => (t.id === id ? { ...t, rid, links: prep.bundle.links } : t)))
-    const run = await callAssist({ requestId: rid, assistId: 'home.chat', page: 'today', choice: readChoice(), context, ask: q })
+    const run = await callAssist({ requestId: rid, assistId: 'home.chat', page: 'today', choice: readChoice(), context, ask: q, origin: 'panel' })
     // D-638 모든 대화창이 같은 길로 읽는다 — JSON 껍데기 0 · 끝이 잘린 답은 한 줄
     const { cut, ...answer } = chatAnswerOf(run)
     finish({ status: 'ai', answer, cut: cut || undefined, links: prep.bundle.links, model: run.servedModel || run.model })

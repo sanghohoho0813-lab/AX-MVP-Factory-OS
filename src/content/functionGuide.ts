@@ -70,6 +70,15 @@ export const FUNCTION_GUIDES: Readonly<Record<string, FunctionGuide>> = {
     next: '지난 대화를 내용으로 찾는 기능을 넓혀요.',
     basicHidden: true,
   },
+  'fn-assistant-activity': {
+    label: '화면에서 한 일',
+    menu: 'assistant',
+    what: '스레드 · 대본 같은 다른 화면에서 AI 로 만든 것이 여기에 쌓여요(모든 기기).',
+    why: '화면마다 AI 결과가 따로 놀면 어제 쓴 글을 다시 찾기 어려워서요.',
+    effect: 'AI 비서가 이것을 알고 답해요 — "아까 쓴 스레드 글 더 짧게" 처럼 말하면 돼요. 누르면 글이 열리고 [이 글로 대화] 로 이어 가요.',
+    next: '업체 화면에서도 그 업체로 만든 글 · 대본을 한 줄로 보이게 넓혀요.',
+    basicHidden: true,
+  },
   'fn-assistant-list': {
     label: '대화 목록',
     menu: 'assistant',

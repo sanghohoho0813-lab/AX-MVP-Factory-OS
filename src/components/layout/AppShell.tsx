@@ -43,6 +43,7 @@ import { setBuiltinServicesHidden } from '../../content/clientOpsCatalog'
 import { CONTENT_WIDTH_PX, useContentWidth } from '../../lib/contentWidth'
 import { useSideAi } from '../../lib/sideAi'
 import { SideDock } from './SideDock'
+import { ScreenAiRecorder } from '../assistant/ScreenAiRecorder'
 import { SideAiButton } from './SideAiButton'
 import { ArrangeButton } from '../ui/arrange'
 import { ChatModeButton } from '../chat/ChatModeButton'
@@ -249,6 +250,8 @@ export function AppShell() {
           </Suspense>
         )}
         <SideDock />
+        {/* D-712 가운데 화면 AI 일 → 그 화면 대화 기록 · AI 한 일 */}
+        <ScreenAiRecorder />
         {/* D-628 이 화면의 대화창 — 닫혀 있을 때 여는 단추(PC 오른쪽 끝 · 휴대폰 오른쪽 아래) · 휴대폰 아래 판 */}
         <PageChatLauncher />
         <PageChatSheet />

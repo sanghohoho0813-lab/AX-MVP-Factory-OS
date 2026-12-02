@@ -10,7 +10,7 @@
  * 저장: 기존 모듈 기록(새 표 · 운영 SQL 0). AI: 서버 단추 assistant.chat(문지기 · 팀장/고객 모델 제한 · 내부 자료 잠금 그대로).
  */
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
-import { Brain, Building2, ListIcon, Loader2, MessageSquarePlus, Paperclip, SendHorizontal, Square, X } from 'lucide-react'
+import { Brain, Building2, History, ListIcon, Loader2, MessageSquarePlus, Paperclip, SendHorizontal, Square, X } from 'lucide-react'
 import { AuthContext } from '../auth/authContext'
 import { useAiAssistAccess } from '../auth/ownerAiAccess'
 import { useViewingPilot } from '../auth/osAccess'
@@ -26,7 +26,9 @@ import { AssistError } from '../services/aiAssist/client'
 import { dueFromWhen, todoText } from '../services/aiAssist/actions'
 import { BotBubble, BotRow } from '../components/chat/bubbles'
 import { AssistantMessage, UserMessage, type AnswerActions } from '../components/assistant/AnswerBlock'
-import { DocPanel, MemoryPanel } from '../components/assistant/SidePanel'
+import { ActivityPanel, DocPanel, MemoryPanel, activityMeta } from '../components/assistant/SidePanel'
+import { loadActivities, type ActivityEntry } from '../services/assistant/activity'
+import { ACTIVITY_EVENT } from '../services/aiAssist/screenBus'
 import { ConversationList } from '../components/assistant/ConversationList'
 import type { ClientOpsRecord } from '../types/clientOps'
 import type { JournalEntry } from '../types/bridge'
@@ -38,7 +40,7 @@ const SUGGEST = ['오늘 뭐부터 할까?', '스레드 글 하나 써 줘', '�
 const ATTACH_ACCEPT = '.txt,.md,.csv,.srt,.vtt,.json,text/plain,text/markdown'
 const FILE_MAX_BYTES = 2_000_000
 
-type Panel = { kind: 'doc'; msgId: string; index: number } | { kind: 'memory' } | null
+type Panel = { kind: 'doc'; msgId: string; index: number } | { kind: 'memory' } | { kind: 'activity' } | { kind: 'activityDoc'; id: string } | null
 interface Busy {
   convId: string
   startedAt: number
@@ -56,6 +58,7 @@ function sentLine(s: TurnSent): string {
     s.priorTurns ? `앞선 대화 ${s.priorTurns}개` : '',
     s.todos ? `할 일 ${s.todos}개` : '',
     s.attachments ? `첨부 ${s.attachments}개` : '',
+    s.activities ? `화면에서 한 일 ${s.activities}개` : '',
   ].filter(Boolean)
   return parts.length ? `${parts.join(' · ')}를 같이 보고 답했어요` : ''
 }
@@ -74,6 +77,8 @@ export function AssistantPage() {
   const [activeId, setActiveId] = useState('')
   const [draftConv, setDraftConv] = useState<Conversation>(() => newConv(owner))
   const [memories, setMemories] = useState<Memory[]>([])
+  // D-712 가운데 화면에서 AI 로 한 일(이번 달 + 지난달 · 모든 기기)
+  const [activities, setActivities] = useState<ActivityEntry[]>([])
   const [clients, setClients] = useState<ClientOpsRecord[]>([])
   const [journal, setJournal] = useState<JournalEntry[]>([])
   const [loaded, setLoaded] = useState(false)
@@ -112,6 +117,21 @@ export function AssistantPage() {
     })
     return () => {
       alive = false
+    }
+  }, [ws, owner])
+
+  // D-712 화면에서 한 일 — 처음 · 다른 화면에서 새로 기록될 때마다 다시 읽는다
+  useEffect(() => {
+    let alive = true
+    const load = () =>
+      void loadActivities(ws, owner)
+        .then((list) => alive && setActivities(list))
+        .catch(() => undefined)
+    load()
+    window.addEventListener(ACTIVITY_EVENT, load)
+    return () => {
+      alive = false
+      window.removeEventListener(ACTIVITY_EVENT, load)
     }
   }, [ws, owner])
 
@@ -168,7 +188,7 @@ export function AssistantPage() {
     const ask = question || '첨부한 글을 정리해 줘'
     try {
       const { buildTurnContext, runTurn } = await import('../services/assistant/turn')
-      const ctx = await buildTurnContext({ question: ask, attachments: attach, prior, memories: memRef.current, clients, journal, clientId: conv.clientId, today })
+      const ctx = await buildTurnContext({ question: ask, attachments: attach, prior, memories: memRef.current, clients, journal, clientId: conv.clientId, today, activities })
       setBusy((b) => (b && b.convId === conv.id ? { ...b, sent: ctx.sent } : b))
       const res = await runTurn(ctx, ask, abort.signal)
       const split = splitAnswer(res.answer, '')
@@ -261,6 +281,15 @@ export function AssistantPage() {
   }
 
   const openDoc = panel?.kind === 'doc' ? findMsg(panel.msgId) : undefined
+  const openAct = panel?.kind === 'activityDoc' ? activities.find((a) => a.id === panel.id) : undefined
+  /** D-712 [이 글로 대화] — 화면에서 한 일을 첨부한 새 대화(업체가 있으면 그 업체로 묶는다) */
+  const startFromActivity = (a: ActivityEntry) => {
+    if (busy) return
+    startNew()
+    if (a.clientId) setDraftConv(newConv(owner, a.clientId))
+    setFiles([{ name: `${a.label || '화면'} · ${a.title}`.slice(0, 120), chars: a.body.length, text: a.body }])
+    showToast('이 글을 붙였어요 — 무엇을 할지 적어 보내세요(예: 더 짧게 다듬어 줘)')
+  }
   const docItem = openDoc ? splitAnswer(openDoc.answer ?? null, openDoc.text).docs[panel?.kind === 'doc' ? panel.index : 0] : undefined
 
   const saveDoc = (body: string) => {
@@ -365,6 +394,20 @@ export function AssistantPage() {
             <Brain aria-hidden="true" className="size-4 text-violet-600" />
             기억 {memories.length}
           </button>
+          {activities.length ? (
+            <button
+              type="button"
+              onClick={() => setPanel((p) => (p?.kind === 'activity' || p?.kind === 'activityDoc' ? null : { kind: 'activity' }))}
+              className="tap t-sub inline-flex min-h-10 items-center gap-1 rounded-full px-2.5 font-semibold text-slate-700 hover:bg-slate-100"
+              aria-pressed={panel?.kind === 'activity'}
+              aria-label={`화면에서 한 일 ${activities.length}개`}
+              data-testid="as-act-toggle"
+              data-guide="fn-assistant-activity"
+            >
+              <History aria-hidden="true" className="size-4 text-violet-600" />
+              한 일 {activities.length}
+            </button>
+          ) : null}
           <button type="button" onClick={() => startNew()} aria-label="새 대화" className="tap rounded-full p-2 text-slate-700 hover:bg-slate-100" data-testid="as-new" data-guide="fn-assistant-new">
             <MessageSquarePlus aria-hidden="true" className="size-5" />
           </button>
@@ -397,7 +440,7 @@ export function AssistantPage() {
                     <ul className="t-sub flex flex-col gap-1 text-slate-700" role="status" data-testid="as-steps">
                       <li>✓ 질문 읽기{busy.sent?.clients.length ? ` · 업체 ${busy.sent.clients.map((c) => c.name).join(' · ')}` : ''}</li>
                       {busy.sent ? (
-                        <li>✓ 기억 {busy.sent.memories}개 · 앞선 대화 {busy.sent.priorTurns}개 · 할 일 {busy.sent.todos}개{busy.sent.attachments ? ` · 첨부 ${busy.sent.attachments}개` : ''} 같이 보냄</li>
+                        <li>✓ 기억 {busy.sent.memories}개 · 앞선 대화 {busy.sent.priorTurns}개 · 할 일 {busy.sent.todos}개{busy.sent.attachments ? ` · 첨부 ${busy.sent.attachments}개` : ''}{busy.sent.activities ? ` · 화면에서 한 일 ${busy.sent.activities}개` : ''} 같이 보냄</li>
                       ) : null}
                       <li className="flex items-center gap-1.5">
                         <Loader2 aria-hidden="true" className="size-4 animate-spin text-violet-600" />
@@ -496,6 +539,19 @@ export function AssistantPage() {
         <aside className="absolute inset-0 z-30 bg-white lg:static lg:z-auto lg:w-[42%] lg:max-w-[560px] lg:min-w-[340px] lg:shrink-0 lg:border-l lg:border-slate-200" data-testid="as-side">
           {panel.kind === 'doc' && docItem ? (
             <DocPanel key={`${panel.msgId}-${panel.index}`} title={docItem.title} body={docItem.body ?? ''} onClose={() => setPanel(null)} onSave={saveDoc} onCopy={act.copy} onDownload={(name, t) => downloadText(name, t)} />
+          ) : panel.kind === 'activity' ? (
+            <ActivityPanel list={activities} clientName={clientName} onClose={() => setPanel(null)} onOpen={(id) => setPanel({ kind: 'activityDoc', id })} />
+          ) : panel.kind === 'activityDoc' && openAct ? (
+            <DocPanel
+              key={openAct.id}
+              title={openAct.title}
+              body={openAct.body}
+              meta={activityMeta(openAct, clientName)}
+              onClose={() => setPanel({ kind: 'activity' })}
+              onCopy={act.copy}
+              onDownload={(name, t) => downloadText(name, t)}
+              onUse={() => startFromActivity(openAct)}
+            />
           ) : panel.kind === 'memory' ? (
             <MemoryPanel
               memories={memories}

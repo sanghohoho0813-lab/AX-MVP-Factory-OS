@@ -11,6 +11,7 @@ import { accountEpoch, allowedProviders, autoUpgradeAllowed, lastAutoPick, noteA
 import { isOperatorSide, reportAssistFail } from './failReport'
 import { noteAiUsed } from '../aiAccess'
 import { classifyAsk, pickAuto, type AskWeight } from './autoModel'
+import { currentPath, emitScreenAi } from './screenBus'
 
 export const ASSIST_ENDPOINT = '/api/ai-assist'
 
@@ -498,13 +499,19 @@ async function callAssistOnce(req: { requestId: string; assistId: string; page: 
   return run
 }
 
-export async function callAssist(req: { requestId: string; assistId: string; page: AssistPage; choice: { provider: ProviderId; model: string } | null; context: AssistContext; ask?: string; video?: AssistVideo; audio?: AssistAudio; skill?: string; signal?: AbortSignal }): Promise<AssistRun> {
+export async function callAssist(req: { requestId: string; assistId: string; page: AssistPage; choice: { provider: ProviderId; model: string } | null; context: AssistContext; ask?: string; video?: AssistVideo; audio?: AssistAudio; skill?: string; signal?: AbortSignal; origin?: 'screen' | 'panel' }): Promise<AssistRun> {
+  // D-712 가운데 화면에서 부른 AI 일은 시작 · 끝 · 실패를 알린다(오른쪽 대화 판 · 한 일 기록이 듣는다) — 대화창이 스스로 부른 것(panel)은 빼고
+  const signal = req.origin !== 'panel'
+  const base = { id: req.requestId, page: req.page, assistId: req.assistId, path: currentPath() }
+  if (signal) emitScreenAi({ ...base, phase: 'start', at: new Date().toISOString() })
   try {
     const run = await callAssistOnce(req)
     // D-677 팀장 · 구독 고객 화면 — 방금 쓴 만큼 남은 양이 줄었다(설정 칸 · 종의 '거의 다 썼어요' 가 다시 읽는다)
     if (!autoUpgradeAllowed()) noteAiUsed()
+    if (signal) emitScreenAi({ ...base, phase: 'done', run, at: new Date().toISOString() })
     return run
   } catch (e) {
+    if (signal) emitScreenAi({ ...base, phase: 'fail', message: e instanceof Error ? e.message : '', at: new Date().toISOString() })
     if (e instanceof AssistError && !autoUpgradeAllowed() && (e.code === 'quota_exceeded' || e.code === 'subscription_inactive')) noteAiUsed()
     // D-676 팀장 · 구독 고객 화면에서 운영 쪽 문제(키 · 잔액 · 권한 설정)로 멈추면 운영자 받은함에 한 줄 — 어느 화면의 AI 단추든 여기를 지난다.
     // 기다리지 않는다(보내지 못해도 화면 글은 그대로) · 고객사 자료 · 물어본 글은 가지 않는다.

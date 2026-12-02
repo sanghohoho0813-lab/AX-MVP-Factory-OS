@@ -72,6 +72,16 @@ const ANSWER_ATT = {
   ],
   next: ['고객 설명용으로 바꿔 줘'],
 }
+// D-712 스레드 가운데 [AI로 바로 쓰기] 답(1안 · 2안 · 3안)
+const ANSWER_THREADS = {
+  headline: '고용지원금',
+  items: [
+    { title: '직원 뽑기 전에 이것부터.', tag: 'A', body: '직원 뽑기 전에 이것부터.\n고용지원금은 채용 뒤엔 못 받는 게 있어.\n\n쓸 사람?', when: '쓸 사람?', detail: '', outline: ['[신청 시기 원문 확인]'] },
+    { title: '2안 첫 줄', tag: 'G', body: '2안 첫 줄\n둘째 줄\n\n1년 / 2년 / 3년', when: '고르기 쉬운 질문', detail: '', outline: [] },
+    { title: '3안 첫 줄', tag: 'P', body: '3안 첫 줄\n둘째 줄', when: '자료 나눔', detail: '', outline: [] },
+  ],
+  next: [],
+}
 const ANSWER_PLAIN = { headline: '네, 기억하고 있어요 — 첫 상담은 무료로 하신다고 하셨죠.', items: [], next: [] }
 
 const llm = []
@@ -90,7 +100,7 @@ globalThis.fetch = async (input, init = {}) => {
     if (slow) await new Promise((r) => setTimeout(r, slow))
     // 지금 물은 말([대표가 더 묻는 것] 뒤)로만 답을 고른다 — 앞선 대화에 나온 말에 끌려가지 않게
     const asked = user.split('[대표가 더 묻는 것]').at(-1) ?? ''
-    const ans = !sys.includes('(assistant.chat') ? { headline: '다른 단추', items: [] } : asked.includes('녹취') ? ANSWER_ATT : asked.includes('정책자금') ? ANSWER_MAIN : ANSWER_PLAIN
+    const ans = sys.includes('(threads.write') ? ANSWER_THREADS : !sys.includes('(assistant.chat') ? { headline: '다른 단추', items: [] } : asked.includes('녹취') ? ANSWER_ATT : asked.includes('정책자금') ? ANSWER_MAIN : ANSWER_PLAIN
     return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(ans) }] }, finishReason: 'STOP' }], usageMetadata: { promptTokenCount: 3100, candidatesTokenCount: 420 } }), { status: 200 })
   }
   if (/\/models(\?|$)/.test(url)) return new Response(JSON.stringify({ models: [], data: [] }), { status: 200 })
@@ -337,6 +347,71 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   check('M2 Enter 는 보내기 · 칸 비움', (await page.getByTestId('as-input').inputValue()) === '' && lastUser().includes('첫 줄'))
 
   check('N1 화면 오류 0', errors.length === 0, errors)
+  await ctx.close()
+}
+
+/* ---------------- D-712 가운데 화면 AI → 오른쪽 대화 · AI 비서 ---------------- */
+{
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'ko-KR', timezoneId: 'Asia/Seoul' })
+  const page = await ctx.newPage()
+  const errors = []
+  page.on('pageerror', (e) => errors.push(String(e)))
+  page.on('dialog', (d) => void d.accept())
+  await wire(page)
+  setEnv()
+  await page.goto(BASE + '/', { waitUntil: 'networkidle' })
+  await page.evaluate(seedScript())
+  await page.evaluate(() => {
+    for (const k of Object.keys(localStorage)) if (k.includes('assistant') || k.includes('ai.history') || /mirae\.(threads|shorts)\.draft/.test(k)) localStorage.removeItem(k)
+  })
+  await page.goto(BASE + '/marketing/threads', { waitUntil: 'networkidle' })
+  await page.getByTestId('thr-qs').waitFor({ timeout: 15000 })
+  await page.getByTestId('thr-qs-topic').fill('고용지원금')
+  await page.waitForTimeout(300)
+  slow = 2500
+  const nBefore = llm.length
+  { const b = page.getByTestId('thr-qs-ai'); await b.click(); await page.waitForTimeout(450); if (llm.length === nBefore) await b.click() } // D-289 두 번 누르는 단추일 수 있다
+  await page.getByTestId('ai-assist-screen-running').waitFor({ timeout: 8000 }).catch(() => undefined)
+  const runText = (await page.getByTestId('ai-assist-screen-running').count()) ? await page.getByTestId('ai-assist-screen-running').innerText() : ''
+  check('S1 가운데 [AI로 바로 쓰기] 를 누르면 오른쪽 대화 판에 \'가운데 화면에서 … 쓰는 중 · n초\'', /가운데 화면에서/.test(runText) && /쓰는 중 · \d+초/.test(runText), runText)
+  await shot(page, 'pc-threads-running')
+  await page.getByTestId('thr-ai-drafts').waitFor({ timeout: 20000 })
+  slow = 0
+  await page.getByTestId('ai-assist-screen-turn').waitFor({ timeout: 8000 }).catch(() => undefined)
+  const turn = page.locator('[data-chat="turn"]').filter({ has: page.getByTestId('ai-assist-screen-turn') }).last()
+  check('S2 끝나면 같은 대화에 한 턴 — \'가운데 화면에서 · 스레드 글 쓰기\' 한 줄(내 말 풍선 아님) · 답 · 쓰는 중 사라짐', (await page.getByTestId('ai-assist-screen-turn').count()) >= 1 && /가운데 화면에서/.test(await page.getByTestId('ai-assist-screen-turn').first().innerText()) && (await turn.count()) === 1 && (await page.getByTestId('ai-assist-screen-running').count()) === 0)
+  check('S3 그 턴에 답 항목 단추(글 칸에 넣기)가 그대로', (await turn.getByText('글 칸에 넣기').count()) >= 1)
+  check('S4 가운데 글 칸에도 1안 그대로(예전 동작 유지)', /직원 뽑기 전에 이것부터/.test(await page.getByTestId('thr-body').inputValue()))
+  await shot(page, 'pc-threads-turn')
+  // 새로 고쳐도 그 화면 대화 기록에 남음(오른쪽 판 [지난 대화])
+  const hist = await page.evaluate(() => JSON.parse(localStorage.getItem('axmvp.ai.history.v1') ?? '[]').filter((e) => e.scope === 'threads' && String(e.label).startsWith('가운데에서')).length)
+  check('S5 그 화면 대화 기록(지난 대화 · 이어 묻기)에 한 턴', hist === 1, hist)
+
+  // AI 비서 — 화면에서 한 일
+  await page.goto(BASE + '/assistant', { waitUntil: 'networkidle' })
+  await page.getByTestId('assistant-page').waitFor()
+  await page.getByTestId('as-act-toggle').waitFor({ timeout: 8000 }).catch(() => undefined)
+  check('S6 AI 비서 머리에 \'한 일 1\'', (await page.getByTestId('as-act-toggle').count()) === 1 && /한 일 1/.test(await page.getByTestId('as-act-toggle').innerText()))
+  await page.getByTestId('as-act-toggle').click()
+  await page.getByTestId('as-act-panel').waitFor()
+  const row = await page.getByTestId('as-act-row').first().innerText()
+  check('S7 화면에서 한 일 판 — 제목(본문 첫 줄) · 스레드 글 쓰기 · 시각', /직원 뽑기 전에 이것부터/.test(row) && /스레드/.test(row), row)
+  await page.getByTestId('as-act-row').first().click()
+  await page.getByTestId('as-doc-panel').waitFor()
+  check('S8 누르면 오른쪽에 그 글(읽기만 — 고치기 없음) · [이 글로 대화]', /고용지원금은 채용 뒤엔/.test(await page.getByTestId('as-doc-body').innerText()) && (await page.getByTestId('as-doc-edit').count()) === 0 && (await page.getByTestId('as-doc-use').count()) === 1)
+  await shot(page, 'pc-assistant-activity')
+  await page.getByTestId('as-doc-use').click()
+  await page.waitForTimeout(300)
+  check('S9 [이 글로 대화] → 새 대화 · 그 글이 첨부 칩으로', (await page.getByTestId('as-empty').isVisible()) && /직원 뽑기 전에 이것부터/.test(await page.getByTestId('as-files').innerText()))
+  await send(page, '이 글 더 짧게 다듬어 줘')
+  const u = lastUser()
+  check('S10 보낸 자료 — 첨부(그 글) + \'화면에서 한 AI 일\' 칸', u.includes('첨부') && u.includes('고용지원금은 채용 뒤엔') && u.includes('화면에서 한 AI 일'), u.slice(0, 500))
+  check('S11 답 아래 \'화면에서 한 일 1개\' 를 같이 봄', /화면에서 한 일 1개/.test(await page.getByTestId('as-sent-note').last().innerText()))
+  // 새 대화에서 첨부 없이 물어도 한 일을 안다
+  await page.getByTestId('as-new').click()
+  await send(page, '아까 스레드에 쓴 글 기억나?')
+  check('S12 첨부 없이 새 대화에서 물어도 \'화면에서 한 AI 일\' 을 같이 보냄', lastUser().includes('화면에서 한 AI 일') && lastUser().includes('직원 뽑기 전에 이것부터'))
+  check('S13 화면 오류 0', errors.length === 0, errors)
   await ctx.close()
 }
 

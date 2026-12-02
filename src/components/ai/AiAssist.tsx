@@ -55,6 +55,7 @@ import { BotAvatar, BotBubble, BotRow, ChatNotice, MeBubble, TypingBubble } from
 import { chatDay, chatDayKey, chatDayLine, chatStamp, chatTime } from '../../lib/chatTime'
 import { ChatTextSize } from '../chat/ChatTextSize'
 import { useChatAutoOpen } from '../../lib/useChatFirst'
+import { HISTORY_EVENT, SCREEN_PREFIX, liveScreenAi, onScreenAi } from '../../services/aiAssist/screenBus'
 
 const PROVIDER_LABEL: Record<ProviderId, string> = { gemini: 'Gemini', openai: 'GPT', anthropic: 'Claude' }
 /** 서버 상태를 못 받았을 때 보일 기본 이름(서버 목록이 오면 그것으로) */
@@ -326,7 +327,9 @@ function AssistDock({ entryKey, chatScope, historyScope, title, panelProps, afte
   const pc = usePageChat()
   const explicit = pc.explicit === entryKey
   const [hadHistory] = useState(() => historyOf(historyScope).length > 0)
-  const [begun, setBegun] = useState(false)
+  const [begun, setBegun] = useState(() => liveScreenAi(panelProps.page).length > 0)
+  // D-712 가운데 화면에서 AI 가 돌기 시작하면 시작 카드 대신 대화로 — '쓰는 중' 과 결과가 이 판에 보이게
+  useEffect(() => onScreenAi((e) => (e.page === panelProps.page ? setBegun(true) : undefined)), [panelProps.page])
   const started = begun || explicit || hadHistory || pc.started.includes(chatScope)
   if (started && !begun) setBegun(true)
   if (!started) return <ChatStartCard sub="이 화면 자료로 AI가 답해요" hint={`AI 도우미 · ${title}`} onStart={() => startPageChat(chatScope)} />
@@ -557,7 +560,7 @@ function AssistPanel({
         let runResult: AssistRun
         try {
           // D-638 물음 속 사람 이름도 화면 자료와 같은 별칭으로 보낸다(답은 보여 줄 때 되돌림)
-          runResult = await callAssist({ requestId, assistId: preset.id, page, choice: opts.choice ?? choice, context, ask: aliasText(masked, bundle.aliases) })
+          runResult = await callAssist({ requestId, assistId: preset.id, page, choice: opts.choice ?? choice, context, ask: aliasText(masked, bundle.aliases), origin: 'panel' })
         } finally {
           removePending(requestId)
         }
@@ -583,6 +586,38 @@ function AssistPanel({
 
   /** 판의 단추에 없는 질문(이어 쓰기 전용 — 예: 대본 끝까지)도 찾는다 */
   const presetOf = useCallback((id: string) => presets.find((x) => x.id === id) ?? presetsFor([id])[0], [presets])
+
+  /**
+   * D-712 가운데 화면에서 부른 AI(예: 스레드 [AI로 완성 글 쓰기])도 이 대화에 — 도는 동안 '가운데에서 … 쓰는 중 · n초',
+   * 끝나면 같은 대화에 한 턴(답 항목의 단추 — 글 칸에 넣기 · 복사 — 그대로). 기록(지난 대화)은 ScreenAiRecorder 가 넣는다.
+   */
+  const [screenRun, setScreenRun] = useState<{ id: string; label: string; at: string } | null>(() => {
+    const x = liveScreenAi(page)[0]
+    return x ? { id: x.id, label: presetsFor([x.assistId])[0]?.label ?? '', at: x.at } : null
+  })
+  useEffect(
+    () =>
+      onScreenAi((e) => {
+        if (e.page !== page) return
+        if (e.phase === 'start') {
+          setScreenRun({ id: e.id, label: presetOf(e.assistId)?.label ?? '', at: e.at })
+          toEnd()
+          return
+        }
+        setScreenRun((cur) => (cur && cur.id === e.id ? null : cur))
+        if (e.phase === 'done') {
+          const entry: NonNullable<Shown> = { scope, assistId: e.assistId, label: `${SCREEN_PREFIX}${presetOf(e.assistId)?.label ?? e.assistId}`, ask: '', hash: '', run: e.run, links: {}, ids: {} }
+          setTurns((t) => [...t.filter((x) => x.run.requestId !== e.id), entry])
+          toEnd()
+        }
+      }),
+    [page, scope, presetOf],
+  )
+  useEffect(() => {
+    const h = () => setHistory(historyOf(scope))
+    window.addEventListener(HISTORY_EVENT, h)
+    return () => window.removeEventListener(HISTORY_EVENT, h)
+  }, [scope])
 
   /** D-289 바로 부르지 않고 '이대로 질문하기' 를 기다린다 */
   const request = useCallback((preset: AssistPreset, label: string, ask = '', opts: { choice?: AiChoice; follow?: FollowMeta; before?: string } = {}) => {
@@ -815,6 +850,7 @@ function AssistPanel({
         </div>
       )}
       {!asking && error && <ErrorBox error={error} />}
+      {screenRun && <ScreenRunBubble label={screenRun.label} at={screenRun.at} />}
 
       {turns.length > 0 && !asking && presetChips}
       <div ref={endRef} aria-hidden="true" />
@@ -1012,6 +1048,17 @@ function AssistPanel({
 }
 
 /** 내 말풍선 글 — 직접 물은 것은 그 말 · 단추는 단추 이름 · 단추에 덧붙인 것은 둘 다 */
+/** D-712 가운데 화면에서 AI 가 도는 동안 — 무엇을 · 몇 초째 */
+function ScreenRunBubble({ label, at }: { label: string; at: string }) {
+  const [, tick] = useState(0)
+  useEffect(() => {
+    const t = window.setInterval(() => tick((n) => n + 1), 1000)
+    return () => window.clearInterval(t)
+  }, [])
+  const sec = Math.max(0, Math.round((Date.now() - Date.parse(at)) / 1000))
+  return <TypingBubble testId="ai-assist-screen-running" note={`가운데 화면에서 ${label ? `'${label}' ` : ''}쓰는 중 · ${sec}초`} />
+}
+
 function myText(label: string, ask: string, assistId: string): string {
   if (!ask) return label
   return assistId.endsWith('.ask') ? ask : `${label} — ${ask}`
@@ -1489,9 +1536,13 @@ function ResultView({ entry, stale, last, running, onRerun, better, onBetter, on
 
   return (
     <section aria-label="AI 답" className="flex flex-col gap-3" data-testid={tid('ai-assist-result')} data-assist={entry.assistId} data-chat="turn">
-      <MeBubble time={time} testId={entry.ask ? tid('ai-assist-asked') : tid('ai-assist-task')}>
-        {myText(entry.label, entry.ask, entry.assistId)}
-      </MeBubble>
+      {!entry.ask && entry.label.startsWith(SCREEN_PREFIX) ? (
+        <ChatNotice testId={tid('ai-assist-screen-turn')}>가운데 화면에서 · {entry.label.slice(SCREEN_PREFIX.length)}</ChatNotice>
+      ) : (
+        <MeBubble time={time} testId={entry.ask ? tid('ai-assist-asked') : tid('ai-assist-task')}>
+          {myText(entry.label, entry.ask, entry.assistId)}
+        </MeBubble>
+      )}
       {pinNode}
       <BotRow
         time={time}

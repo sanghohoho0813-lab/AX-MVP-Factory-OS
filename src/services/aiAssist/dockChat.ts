@@ -66,7 +66,7 @@ export async function askDock(q: string, screen: string): Promise<void> {
   commit((cur) => [...cur, { id, at: new Date().toISOString(), q: question, status: 'pending', rid }])
   set({ busy: true })
   try {
-    const run = await callAssist({ requestId: rid, assistId: 'side.chat', page: 'side', choice: readChoice(), context, ask: question })
+    const run = await callAssist({ requestId: rid, assistId: 'side.chat', page: 'side', choice: readChoice(), context, ask: question, origin: 'panel' })
     if (liveOwner() !== owner) return
     commit((cur) => cur.map((t) => (t.id === id ? filled(t, run) : t)))
   } catch (e) {
