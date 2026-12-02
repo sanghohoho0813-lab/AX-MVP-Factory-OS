@@ -673,6 +673,9 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   // D-729 기억은 어디서나 — 오른쪽 판도 AI 비서 기억 창고에서 이 업체 기억을 같이 보냄 · "기억해 줘: …" 는 기억 창고에 바로
   const panelSent = llm.filter((x) => x.sys.includes('(client.ask')).at(-1)?.user ?? ''
   check("W1 D-729 업체 화면 AI 도우미 물음에 '내 기억(AI 비서 기억 창고 …)' 칸 — 이 업체 기억(운전자금 1억)", panelSent.includes('[자료 · 내 기억(AI 비서 기억 창고') && panelSent.includes('운전자금 1억'), panelSent.slice(0, 500))
+  const memLine = page.getByTestId('ai-assist-mem').last()
+  check("W1b D-732 답 아래 'AI 비서 기억 n개를 같이 봤어요 · 기억 창고'", (await memLine.count()) === 1 && /AI 비서 기억 \d+개를 같이 봤어요/.test(await memLine.innerText()) && (await page.getByTestId('ai-assist-mem-open').last().getAttribute('href')) === '/assistant?mem=', await memLine.innerText().catch(() => ''))
+  await shot(page, 'pc-panel-mem')
   await page.getByTestId('ai-assist-ask').fill('기억해 줘: 한솔테크는 세금계산서를 월말에 받음')
   await page.getByTestId('ai-assist-ask-send').click()
   await page.waitForFunction(() => (document.querySelector('[data-testid="toast-stack"]')?.textContent ?? '').includes('기억 창고에 넣었어요'), null, { timeout: 10000 }).catch(() => {})

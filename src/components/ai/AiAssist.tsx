@@ -26,7 +26,7 @@ import type { ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Link, useLocation } from 'react-router-dom'
 import { isAccountSide, isOperatorSide, reportAssistFail, type FailReport } from '../../services/aiAssist/failReport'
-import { AlertTriangle, ArrowRight, Check, ChevronDown, ClipboardList, Copy, ExternalLink, History, Loader2, RefreshCw, Send, Settings2, Sparkles, Wand2, X } from 'lucide-react'
+import { AlertTriangle, ArrowRight, Brain, Check, ChevronDown, ClipboardList, Copy, ExternalLink, History, Loader2, RefreshCw, Send, Settings2, Sparkles, Wand2, X } from 'lucide-react'
 import { AuthContext } from '../../auth/authContext'
 import { useViewingPilot } from '../../auth/osAccess'
 import { useCustomerAudience } from '../../config/customerAudience'
@@ -570,6 +570,7 @@ function AssistPanel({
         const context0 = opts.follow ? { ...bundle.context, sections: [opts.follow.section, ...bundle.context.sections] } : carry.length ? { ...bundle.context, sections: [{ name: '앞선 대화', rows: carry }, ...bundle.context.sections] } : bundle.context
         // D-729 "기억해 줘: …" 는 기억 창고에 바로 · 이 물음 · 이 화면 업체에 맞는 기억만 같이 보낸다(못 읽으면 그냥 묻는다)
         let context = context0
+        let memUsed = 0
         if (memCtx.current.on) {
           const mc = memCtx.current
           const pm = await import('../../services/assistant/panelMemory')
@@ -578,11 +579,12 @@ function AssistPanel({
             if (saved) showToast('기억했어요 — AI 비서 기억 창고에 넣었어요')
           }
           const mem = await pm.panelMemoryFor(mc.ws, mc.owner, masked || preset.label, currentPath())
+          memUsed = mem.section ? mem.used : 0
           if (mem.section) context = { ...context0, sections: pm.withMemorySection(context0.sections, { ...mem.section, rows: mem.section.rows.map((r) => ({ ...r, 기억: aliasText(String(r.기억 ?? ''), bundle.aliases) })) }) }
         }
         // D-638 묻는 중을 적어 둔다 — 판을 닫거나 다른 화면으로 가도(휴대폰이 탭을 버려도) 다시 열면 이 번호로 답을 받아 온다
         const owner = currentOwner()
-        const meta = { scope, assistId: preset.id, label, ask: masked, hash, links: bundle.links, ids: bundle.ids ?? {}, ...(bundle.aliases ? { aliases: bundle.aliases } : {}), ...(opts.follow ? { follow: opts.follow } : {}) }
+        const meta = { scope, assistId: preset.id, label, ask: masked, hash, links: bundle.links, ids: bundle.ids ?? {}, ...(bundle.aliases ? { aliases: bundle.aliases } : {}), ...(opts.follow ? { follow: opts.follow } : {}), ...(memUsed ? { mem: memUsed } : {}) }
         addPending({ ...meta, rid: requestId })
         let runResult: AssistRun
         try {
@@ -1750,6 +1752,16 @@ function ResultView({ entry, stale, last, running, onRerun, better, onBetter, on
             </button>
           )}
         </div>
+        {/* D-732 기억이 쓰였으면 — 답 아래 한 줄(어디서 물어도 같은 기억 창고 · AI 비서에서 보고 고친다) */}
+        {entry.mem ? (
+          <p className="t-meta flex items-center gap-1 text-slate-600" data-testid={tid('ai-assist-mem')}>
+            <Brain aria-hidden="true" className="size-3.5 shrink-0 text-violet-600" />
+            <span>AI 비서 기억 {entry.mem}개를 같이 봤어요</span>
+            <Link to="/assistant?mem=" className="tap ml-1 font-semibold text-brand-700 hover:underline" data-testid={tid('ai-assist-mem-open')}>
+              기억 창고
+            </Link>
+          </p>
+        ) : null}
         {last && (
           <p className="t-meta break-keep text-slate-500" data-testid={tid('ai-assist-meta')}>
             {PROVIDER_LABEL[run.provider] ?? run.provider} · {run.model} · {(run.ms / 1000).toFixed(1)}초 · 토큰 {run.usage.total.toLocaleString('ko-KR')}

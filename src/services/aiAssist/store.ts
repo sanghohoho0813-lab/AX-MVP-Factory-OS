@@ -173,6 +173,8 @@ export interface HistoryEntry {
   aliases?: Record<string, string>
   /** D-244 [할 일로 넣기] 를 마친 항목('item:0' · 'next:1') — 판을 다시 열어도 같은 할 일을 또 넣지 않게 */
   done?: string[]
+  /** D-732 같이 보낸 AI 비서 기억 수(답 아래 '기억 n개를 같이 봤어요') */
+  mem?: number
 }
 
 export interface FollowMeta {
