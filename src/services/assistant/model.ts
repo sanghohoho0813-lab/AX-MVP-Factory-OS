@@ -428,3 +428,35 @@ export function conversationMarkdown(conv: Conversation, clientName = ''): strin
   }
   return out.join('\n').replace(/\n{3,}/g, '\n\n').trim() + '\n'
 }
+
+/* ------------------------------------------------------------------ */
+/* D-734 오늘 대화창 → AI 비서에서 이어서                                       */
+/* ------------------------------------------------------------------ */
+
+export const SEED_KEY = 'axmvp.assistant.seed'
+
+export interface ChatSeed {
+  q: string
+  a: string
+  clientId: string
+  at: number
+}
+
+export function seedOf(raw: unknown, now = Date.now()): ChatSeed | null {
+  if (!raw || typeof raw !== 'object') return null
+  const o = raw as Record<string, unknown>
+  const q = typeof o.q === 'string' ? o.q.trim().slice(0, 2000) : ''
+  const a = typeof o.a === 'string' ? o.a.trim().slice(0, 8000) : ''
+  const at = typeof o.at === 'number' ? o.at : 0
+  // 10분 넘게 지난 것은 버린다(다른 날 열린 AI 비서가 엉뚱한 대화를 만들지 않게)
+  if (!q || !a || now - at > 10 * 60_000 || at > now + 60_000) return null
+  return { q, a, clientId: typeof o.clientId === 'string' ? o.clientId : '', at }
+}
+
+/** 오늘 대화창의 물음 · 답 → AI 비서 새 대화(두 줄 — 다음 물음부터는 이 대화를 '앞선 대화' 로 같이 보낸다) */
+export function conversationFromSeed(seed: ChatSeed, meta: { id: string; owner: string; clientId: string; now: string; idOf: () => string }): Conversation {
+  const base: Conversation = { id: meta.id, title: titleFrom(seed.q), clientId: meta.clientId, owner: meta.owner, createdAt: meta.now, updatedAt: meta.now, messages: [] }
+  const user: ChatMessage = { id: `m_${meta.idOf()}`, role: 'user', text: seed.q, at: meta.now }
+  const bot: ChatMessage = { id: `m_${meta.idOf()}`, role: 'assistant', text: seed.a, at: meta.now, note: '오늘 화면 대화창에서 이어 왔어요' }
+  return withMessage(withMessage(base, user, meta.now), bot, meta.now)
+}

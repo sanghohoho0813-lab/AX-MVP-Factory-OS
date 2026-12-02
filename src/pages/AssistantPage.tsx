@@ -36,7 +36,7 @@ import { ConversationList } from '../components/assistant/ConversationList'
 import { ModelPicker } from '../components/ai/ModelPicker'
 import type { ClientOpsRecord } from '../types/clientOps'
 import type { JournalEntry } from '../types/bridge'
-import { MAX_ATTACH, conversationMarkdown, docFileName, explicitMemory, freshMemories, replaceMessage, splitAnswer, titleFrom, withMessage, type ChatAttachment, type ChatMessage, type Conversation, type Memory } from '../services/assistant/model'
+import { MAX_ATTACH, SEED_KEY, conversationFromSeed, seedOf, type ChatSeed, conversationMarkdown, docFileName, explicitMemory, freshMemories, replaceMessage, splitAnswer, titleFrom, withMessage, type ChatAttachment, type ChatMessage, type Conversation, type Memory } from '../services/assistant/model'
 import { loadConversations, loadMemories, removeConversation, removeMemory, saveConversation, saveMemory } from '../services/assistant/store'
 import type { TurnSent } from '../services/assistant/turn'
 import { briefChips, type BriefChip } from '../services/assistant/brief'
@@ -205,6 +205,32 @@ export function AssistantPage() {
     void send(q, [], newConv(owner, ''))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loaded, wantAsk])
+  // D-734 오늘 화면 대화창 [AI 비서에서 이어서] — 그 물음 · 답을 새 대화로(AI 다시 안 부름) · 다음 물음부터 이어서
+  const wantSeed = params.get('seed')
+  useEffect(() => {
+    if (!loaded || wantSeed === null) return
+    setParams(
+      (p) => {
+        p.delete('seed')
+        return p
+      },
+      { replace: true },
+    )
+    let seed: ChatSeed | null = null
+    try {
+      seed = seedOf(JSON.parse(sessionStorage.getItem(SEED_KEY) ?? 'null'))
+      sessionStorage.removeItem(SEED_KEY)
+    } catch {
+      seed = null
+    }
+    if (!seed) return
+    const cid = seed.clientId && clients.some((c) => c.id === seed.clientId) ? seed.clientId : ''
+    const conv = conversationFromSeed(seed, { id: `aic_${generateId()}`, owner, clientId: cid, now: nowIso(), idOf: generateId })
+    setPanel(null)
+    putConv(conv)
+    setActiveId(conv.id)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loaded, wantSeed])
   useEffect(() => {
     if (!wantAct || !activities.length) return
     if (activities.some((a) => a.id === wantAct)) setPanel({ kind: 'activityDoc', id: wantAct })

@@ -466,6 +466,18 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
     const workSrc = await lastTurn(page).getByTestId('home-ask-source').innerText()
     check('D-629 대화창 "기획 시작해 줘 …" 는 좋은 모델(Gemini 3.8 Flash) · 답 아래 "AI 답 · gemini-3.8-flash" · 모델 단추는 그대로 자동', work.model === 'gemini-3.8-flash' && /AI 답 · gemini-3\.8-flash/.test(workSrc) && (await chip.innerText()).trim() === '모델 · 자동', `${work.model} / ${workSrc}`)
   }
+  // D-734 [AI 비서에서 이어서] — 이 물음 · 답이 AI 비서 새 대화로(AI 다시 안 부름) · 그 업체에 묶임
+  {
+    await ask(page, '한솔테크 정책자금 서류 뭐 받아야 해?')
+    const n0 = llm.length
+    await lastTurn(page).getByTestId('home-ask-continue').click()
+    await page.waitForURL(/\/assistant/)
+    await page.getByTestId('as-me').first().waitFor({ timeout: 10000 }).catch(() => {})
+    const me = await page.getByTestId('as-me').first().innerText().catch(() => '')
+    const bot = await page.getByTestId('as-bot').first().innerText().catch(() => '')
+    check("D-734 [AI 비서에서 이어서] → AI 비서 새 대화(내 말 · 답 그대로 · '오늘 화면 대화창에서 이어 왔어요') · 한솔테크에 묶임 · AI 다시 안 부름 · 주소 값 지움", me.includes('한솔테크 정책자금 서류 뭐 받아야 해?') && bot.includes('정책자금부터') && bot.includes('오늘 화면 대화창에서 이어 왔어요') && (await page.getByTestId('as-client').innerText()).includes('한솔테크') && llm.length === n0 && !page.url().includes('seed='), { me: me.slice(0, 80), bot: bot.slice(0, 160), url: page.url() })
+    await shot(page, 'pc-continue-assistant')
+  }
   check('1440: 오류 0', errors.length === 0, errors)
   await ctx.close()
 }

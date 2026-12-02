@@ -14,7 +14,7 @@ import { requestDiagnosis } from '../../services/openDiagnosis'
 import { todayLocalDate } from '../../lib/appClock'
 import { addDaysLocal } from '../../services/clientOpsNextAction'
 import { Link, useNavigate } from 'react-router-dom'
-import { ArrowRight, ArrowUp, Brain, Building2, Calculator, CalendarClock, Check, ChevronRight, Copy, FileText, FileUp, Lightbulb, ListChecks, Loader2, Mic, MicOff, Paperclip, Phone, Plus, ThumbsDown, ThumbsUp, Trash2, Wallet, X } from 'lucide-react'
+import { ArrowRight, ArrowUp, Brain, Building2, Calculator, CalendarClock, Check, ChevronRight, Copy, FileText, FileUp, Lightbulb, ListChecks, Loader2, MessageSquareText, Mic, MicOff, Paperclip, Phone, Plus, ThumbsDown, ThumbsUp, Trash2, Wallet, X } from 'lucide-react'
 import { Button } from '../ui/Button'
 import { BotRow, CutLine, MeBubble, TypingBubble } from '../chat/bubbles'
 import { handDocsTo, handNewClientDocs } from '../../services/docHandoff'
@@ -530,9 +530,22 @@ function Turn({ turn, names, record, onRecorded, onRecordTalk }: { turn: HomeTur
   }
   const [why, setWhy] = useState(false)
   const a = turn.answer
+  const answerLines = () => (a ? [a.headline, ...a.items.flatMap((i) => [`- ${i.title}${i.amount ? ` (${i.amount})` : ''}`, ...(i.detail ? [`  ${i.detail}`] : []), ...(i.outline ?? []).map((o) => `  · ${o}`), ...(i.body ? [i.body] : [])]), ...(a.next?.length ? ['', '다음 할 일', ...a.next.map((n) => `- ${n}`)] : [])] : [])
+  // D-734 AI 비서에서 이어서 — 이 물음 · 답을 AI 비서 새 대화로(AI 다시 안 부름 · 기억 · 파일 · 문서 판까지 그쪽에서)
+  const viewingNow = useViewingPilot()
+  const canContinue = !customer && viewingNow === null && turn.status === 'ai'
+  const continueInAssistant = () => {
+    try {
+      sessionStorage.setItem('axmvp.assistant.seed', JSON.stringify({ q: turn.q, a: answerLines().join('\n'), clientId: names[0]?.id ?? '', at: Date.now() }))
+    } catch {
+      showToast('이 브라우저에서는 넘길 수 없어요 — 답을 복사해 AI 비서에 붙여 넣어 주세요.')
+      return
+    }
+    navigate('/assistant?seed=1')
+  }
   const copy = async () => {
     if (!a) return
-    const lines = [a.headline, ...a.items.flatMap((i) => [`- ${i.title}${i.amount ? ` (${i.amount})` : ''}`, ...(i.detail ? [`  ${i.detail}`] : []), ...(i.outline ?? []).map((o) => `  · ${o}`), ...(i.body ? [i.body] : [])]), ...(a.next?.length ? ['', '다음 할 일', ...a.next.map((n) => `- ${n}`)] : [])]
+    const lines = answerLines()
     try {
       await navigator.clipboard.writeText(lines.join('\n'))
       showToast('답을 복사했습니다')
@@ -744,6 +757,12 @@ function Turn({ turn, names, record, onRecorded, onRecordTalk }: { turn: HomeTur
             <IconBtn label="답 복사" onClick={() => void copy()} testid="home-ask-copy">
               <Copy aria-hidden="true" className="size-4" />
             </IconBtn>
+            {canContinue ? (
+              <button type="button" onClick={continueInAssistant} className="tap t-meta inline-flex min-h-9 items-center gap-1 rounded-full px-2.5 font-semibold text-slate-600 hover:bg-slate-100" data-testid="home-ask-continue">
+                <MessageSquareText aria-hidden="true" className="size-4" />
+                AI 비서에서 이어서
+              </button>
+            ) : null}
             {why && !turn.rated && (
               <span className="flex flex-wrap items-center gap-1" data-testid="home-ask-reasons">
                 {DOWN_REASONS.map((r) => (

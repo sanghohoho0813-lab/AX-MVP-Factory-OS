@@ -1,7 +1,7 @@
 /**
  * D-711 AI 비서 — 순수 함수 시험(저장 모양 · 앞선 대화 · 기억 고르기 · 첨부 · 답 나누기 · 기억 겹침 · 할 일 · 줄 크기)
  */
-import { ATTACH_BUDGET, MAX_MESSAGES, attachmentSection, conversationMarkdown, conversationOf, docFileName, explicitMemory, freshMemories, groupByDay, memoryOf, memorySection, priorSection, sameMemory, splitAnswer, titleFrom, withMessage, type ChatMessage, type Conversation, type Memory } from '../assistant/model'
+import { ATTACH_BUDGET, MAX_MESSAGES, attachmentSection, conversationFromSeed, priorSection as priorSectionSeed, seedOf, conversationMarkdown, conversationOf, docFileName, explicitMemory, freshMemories, groupByDay, memoryOf, memorySection, priorSection, sameMemory, splitAnswer, titleFrom, withMessage, type ChatMessage, type Conversation, type Memory } from '../assistant/model'
 import { fitForSave } from '../assistant/store'
 import { buildTurnContext, maskNames, noticeSection, todoSection } from '../assistant/turn'
 import { PANEL_MEMORY_NAME, panelExplicitMemory, panelMemorySection, relevantMemories, withMemorySection } from '../assistant/panelMemory'
@@ -352,6 +352,17 @@ const mem = (id: string, text: string, extra: Partial<Memory> = {}): Memory => (
   check('X3 한 글자 · 없는 말은 0 · 여러 낱말은 모두 들어 있어야', searchMyPosts('가', posts).length === 0 && searchMyPosts('정책자금', posts).length === 0 && searchMyPosts('가지급금 화요일', posts).length === 0)
   const long = searchMyPosts('퇴직금', [...posts, { kind: 'long', id: 'idea1', topic: '대표 퇴직금 절세', text: '퇴직금 규정 먼저\n첫 문장: 대표님 퇴직금, 규정 없으면 0원', status: 'draft', postedOn: '', savedAt: '2026-11-27T01:00:00Z', stateLabel: '대본 준비' }])
   check("X4 D-733 긴 영상 기획(내 콘텐츠 줄)도 — '긴 영상 기획 · 대본 준비' · 누르면 내 콘텐츠의 그 줄(?idea=)", long.length === 1 && long[0].sublabel.startsWith('긴 영상 기획 · 대본 준비') && long[0].path === '/marketing?view=make&idea=idea1', long)
+}
+
+// 24. D-734 오늘 대화창 → AI 비서에서 이어서
+{
+  const now = Date.parse('2026-12-02T10:00:00Z')
+  const seed = seedOf({ q: '한솔테크 정책자금 받을 수 있어?', a: '지역신용보증재단부터 보세요\n- 업력 7년', clientId: 'cli_hansol', at: now - 30_000 }, now)
+  check('Y1 넘겨받은 물음 · 답 — 모양 확인 · 10분 넘은 것 · 빈 답 · 깨진 값은 버림', !!seed && seed.clientId === 'cli_hansol' && seedOf({ q: 'x', a: 'y', at: now - 11 * 60_000 }, now) === null && seedOf({ q: 'x', a: '', at: now }, now) === null && seedOf('nope', now) === null)
+  let n = 0
+  const conv = conversationFromSeed(seed!, { id: 'aic_seed', owner: 'u1', clientId: 'cli_hansol', now: '2026-12-02T10:00:00Z', idOf: () => `s${++n}` })
+  const prior = priorSectionSeed(conv.messages)
+  check("Y2 새 대화 두 줄(내 말 · 답 — '오늘 화면 대화창에서 이어 왔어요') · 제목 · 업체 · 다음 물음에 '앞선 대화' 로 감", conv.messages.length === 2 && conv.messages[0].role === 'user' && conv.messages[1].note === '오늘 화면 대화창에서 이어 왔어요' && conv.title === '한솔테크 정책자금 받을 수 있어?' && conv.clientId === 'cli_hansol' && !!prior && JSON.stringify(prior.rows).includes('지역신용보증재단'), { conv, prior })
 }
 
 console.log(`\nassistant: ${passed} passed, ${failed} failed`)
