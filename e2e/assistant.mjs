@@ -824,6 +824,13 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   if (await page.getByTestId('as-doc-close').isVisible().catch(() => false)) await page.getByTestId('as-doc-close').click()
   await page.getByTestId('as-new').click()
   await page.waitForTimeout(300)
+  // D-736 "이번 주 한 일 정리해 줘" — 이번 주 업무 일기 · 끝낸 할 일이 보낸 자료에 · 답 아래 '그 주 기록 n건'
+  await send(page, '이번 주 한 일 정리해 줘')
+  const wk = lastUser()
+  const wkNote = await page.getByTestId('as-sent-note').last().innerText().catch(() => '')
+  check("P1e D-736 '이번 주 한 일' — 보낸 자료에 '이번 주 기록(… · 업무 일기 · 끝낸 할 일)' · 이번 주에 적은 일 · 답 아래 '그 주 기록 n건'", wk.includes('[자료 · 이번 주 기록(') && wk.includes('다움에너지 전화') && /그 주 기록 \d+건/.test(wkNote), { note: wkNote, wk: wk.slice(0, 400) })
+  await page.getByTestId('as-new').click()
+  await page.waitForTimeout(300)
   await send(page, '한솔테크 정책자금 어떻게 해?')
   const boxW = (await page.getByTestId('assistant-page').boundingBox())?.width ?? 0
   check('P2 390 문서 판이 대화 칸을 다 덮음', ((await page.getByTestId('as-side').boundingBox())?.width ?? 0) >= boxW - 2 && boxW >= 350, boxW)

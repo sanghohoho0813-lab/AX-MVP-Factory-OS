@@ -65,6 +65,7 @@ function sentLine(s: TurnSent): string {
     s.attachments ? `첨부 ${s.attachments}개` : '',
     s.activities ? `화면에서 한 일 ${s.activities}개` : '',
     s.notices ? `보낼 안내 ${s.notices}건` : '',
+    s.week ? `그 주 기록 ${s.week}건` : '',
   ].filter(Boolean)
   return parts.length ? `${parts.join(' · ')}를 같이 보고 답했어요` : ''
 }
@@ -807,7 +808,7 @@ export function AssistantPage() {
                     <ul className="t-sub flex flex-col gap-1 text-slate-700" role="status" data-testid="as-steps">
                       <li>✓ 질문 읽기{busy.sent?.clients.length ? ` · 업체 ${busy.sent.clients.map((c) => c.name).join(' · ')}` : ''}</li>
                       {busy.sent ? (
-                        <li>✓ 기억 {busy.sent.memories}개 · 앞선 대화 {busy.sent.priorTurns}개 · 할 일 {busy.sent.todos}개{busy.sent.attachments ? ` · 첨부 ${busy.sent.attachments}개` : ''}{busy.sent.activities ? ` · 화면에서 한 일 ${busy.sent.activities}개` : ''}{busy.sent.notices ? ` · 보낼 안내 ${busy.sent.notices}건` : ''} 같이 보냄</li>
+                        <li>✓ 기억 {busy.sent.memories}개 · 앞선 대화 {busy.sent.priorTurns}개 · 할 일 {busy.sent.todos}개{busy.sent.attachments ? ` · 첨부 ${busy.sent.attachments}개` : ''}{busy.sent.activities ? ` · 화면에서 한 일 ${busy.sent.activities}개` : ''}{busy.sent.notices ? ` · 보낼 안내 ${busy.sent.notices}건` : ''}{busy.sent.week ? ` · 그 주 기록 ${busy.sent.week}건` : ''} 같이 보냄</li>
                       ) : null}
                       <li className="flex items-center gap-1.5">
                         <Loader2 aria-hidden="true" className="size-4 animate-spin text-violet-600" />

@@ -14,6 +14,7 @@ import { personNames, safeText } from '../aiAssist/context'
 import { ASSISTANT_ID, attachmentSection, memorySection, priorSection, type ChatAttachment, type ChatMessage, type Memory } from './model'
 import { activitySection, type ActivityEntry } from './activity'
 import { NOTICE_KIND_WORD, outboundNotices } from '../outbound'
+import { JOURNAL_TYPE_LABEL } from '../journalService'
 
 export interface TurnInput {
   question: string
@@ -44,6 +45,47 @@ export interface TurnSent {
   activities: number
   /** D-727 같이 보낸 '오늘 고객에게 보낼 안내' 수(오늘 [보낼 안내] 판과 같은 목록) */
   notices: number
+  /** D-736 '이번 주 · 지난 주' 를 물었을 때 같이 보낸 기록 수 */
+  week?: number
+}
+
+/** D-736 주간 정리를 묻는 말 — 이번 주 · 지난 주 · 주간 · 일주일 · 회고 · 주간 보고 */
+const WEEK_ASK = /이번\s*주|금주|지난\s*주|저번\s*주|주간|일주일|한\s*주|회고|위클리/
+const LAST_WEEK = /지난\s*주|저번\s*주/
+
+const ymdShift = (ymd: string, days: number) => {
+  const d = new Date(`${ymd}T00:00:00`)
+  d.setDate(d.getDate() + days)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+/**
+ * D-736 "이번 주 한 일 정리해 줘" — 그 7일(지난 주면 8~14일 전)의 업무 일기 · 끝낸 할 일을 날짜순으로.
+ * 물음이 주간을 물을 때만 보낸다(평소 물음에는 안 실어 자료를 아낀다). 사람 이름 · 전화는 가린다(할 일과 같은 규칙).
+ */
+export function weekSection(journal: readonly JournalEntry[], clients: readonly ClientOpsRecord[], today: string, question: string): AssistSection | null {
+  if (!WEEK_ASK.test(question)) return null
+  const last = LAST_WEEK.test(question)
+  const to = last ? ymdShift(today, -7) : today
+  const from = ymdShift(to, -6)
+  const inRange = (d: string | null | undefined) => !!d && d.slice(0, 10) >= from && d.slice(0, 10) <= to
+  const byId = new Map(clients.map((c) => [c.id, c]))
+  const picked = journal
+    .filter((j) => j.serviceKey !== 'personal' && (inRange(j.entryDate) || (j.completed && inRange(j.completedAt))))
+    .sort((a, b) => (a.completed && inRange(a.completedAt) ? a.completedAt!.slice(0, 10) : a.entryDate).localeCompare(b.completed && inRange(b.completedAt) ? b.completedAt!.slice(0, 10) : b.entryDate))
+  if (!picked.length) return null
+  const rows = picked.slice(-60).map((j) => {
+    const c = j.clientId ? byId.get(j.clientId) : undefined
+    const done = j.completed && inRange(j.completedAt)
+    return {
+      날짜: done ? j.completedAt!.slice(0, 10) : j.entryDate,
+      종류: JOURNAL_TYPE_LABEL[j.entryType] ?? j.entryType,
+      내용: safeText(j.content, c ? personNames(c) : [], 140),
+      업체: c?.companyName ?? '',
+      상태: done ? '끝냄' : j.completed ? '이후 끝냄' : j.entryType === 'follow_up' ? '할 일' : '',
+    }
+  })
+  return { name: `${last ? '지난 주' : '이번 주'} 기록(${from} ~ ${to} · 업무 일기 · 끝낸 할 일)`, rows, ...(picked.length > rows.length ? { total: picked.length } : {}) }
 }
 
 /**
@@ -123,6 +165,7 @@ export async function buildTurnContext(i: TurnInput): Promise<TurnContext> {
   const acts = maskSection(activitySection(i.activities ?? [], focusIds, nameOf), names)
   const todos = todoSection(i.journal, i.clients, i.today)
   const notices = noticeSection(i.clients, i.today)
+  const week = weekSection(i.journal, i.clients, i.today, i.question)
   let parts: { bundle: AssistBundle; rename?: (n: string) => string }[] = []
   if (focus.length) {
     const [{ buildInsights }, { clientBundle }] = await Promise.all([import('../clientInsights'), import('../aiAssist/builders')])
@@ -134,7 +177,7 @@ export async function buildTurnContext(i: TurnInput): Promise<TurnContext> {
     { title: 'AI 비서', today: i.today, purpose: '이 사람의 중소기업 컨설팅 일을 돕는 한 대화창 — 기억 · 업체 자료 · 할 일을 알고 이어서 답한다' },
     {
       before: [memSec, attSec, acts].filter((s): s is AssistSection => !!s),
-      after: [todos, notices, prior].filter((s): s is AssistSection => !!s),
+      after: [week, todos, notices, prior].filter((s): s is AssistSection => !!s),
     },
   )
   return {
@@ -150,6 +193,7 @@ export async function buildTurnContext(i: TurnInput): Promise<TurnContext> {
       todos: todos?.rows.length ?? 0,
       activities: acts?.rows.length ?? 0,
       notices: notices?.rows.length ?? 0,
+      ...(week ? { week: week.rows.length } : {}),
     },
   }
 }

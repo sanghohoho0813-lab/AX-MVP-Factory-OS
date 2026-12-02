@@ -3,7 +3,7 @@
  */
 import { ATTACH_BUDGET, MAX_MESSAGES, attachmentSection, conversationFromSeed, priorSection as priorSectionSeed, seedOf, conversationMarkdown, conversationOf, docFileName, explicitMemory, freshMemories, groupByDay, memoryOf, memorySection, priorSection, sameMemory, splitAnswer, titleFrom, withMessage, type ChatMessage, type Conversation, type Memory } from '../assistant/model'
 import { fitForSave } from '../assistant/store'
-import { buildTurnContext, maskNames, noticeSection, todoSection } from '../assistant/turn'
+import { buildTurnContext, maskNames, noticeSection, todoSection, weekSection } from '../assistant/turn'
 import { PANEL_MEMORY_NAME, panelExplicitMemory, panelMemorySection, relevantMemories, withMemorySection } from '../assistant/panelMemory'
 import { outboundNotices } from '../outbound'
 import { normalizeClientOps } from '../clientOpsService'
@@ -365,6 +365,28 @@ const mem = (id: string, text: string, extra: Partial<Memory> = {}): Memory => (
   const conv = conversationFromSeed(seed!, { id: 'aic_seed', owner: 'u1', clientId: 'cli_hansol', now: '2026-12-02T10:00:00Z', idOf: () => `s${++n}` })
   const prior = priorSectionSeed(conv.messages)
   check("Y2 새 대화 두 줄(내 말 · 답 — '오늘 화면 대화창에서 이어 왔어요') · 제목 · 업체 · 다음 물음에 '앞선 대화' 로 감", conv.messages.length === 2 && conv.messages[0].role === 'user' && conv.messages[1].note === '오늘 화면 대화창에서 이어 왔어요' && conv.title === '한솔테크 정책자금 받을 수 있어?' && conv.clientId === 'cli_hansol' && !!prior && JSON.stringify(prior.rows).includes('지역신용보증재단'), { conv, prior })
+}
+
+// 25. D-736 이번 주 · 지난 주 정리
+{
+  const T = '2026-12-02'
+  const j = (id: string, extra: Partial<JournalEntry>): JournalEntry => ({ id, workspaceId: null, ownerId: null, entryDate: T, entryType: 'note', content: id, clientId: null, projectId: null, serviceKey: null, dueDate: '', pinned: false, completed: false, completedAt: null, createdAt: NOW, updatedAt: NOW, ...extra })
+  const clients = [{ id: 'cl1', companyName: '한솔테크', representativeName: '김대표' } as ClientOpsRecord]
+  const journal = [
+    j('미팅 메모 김대표 통화 010-1234-5678', { entryDate: '2026-11-30', entryType: 'meeting', clientId: 'cl1' }),
+    j('서류 회신 확인', { entryDate: '2026-11-20', entryType: 'follow_up', completed: true, completedAt: '2026-12-01T03:00:00Z' }),
+    j('오래된 메모', { entryDate: '2026-11-10' }),
+    j('개인 약속', { entryDate: '2026-12-01', serviceKey: 'personal' }),
+    j('지난 주 메모', { entryDate: '2026-11-24' }),
+  ]
+  check('Z1 평소 물음에는 그 주 기록을 안 실음', weekSection(journal, clients, T, '한솔테크 정책자금 어떻게 해?') === null)
+  const w = weekSection(journal, clients, T, '이번 주 한 일 정리해 줘')
+  const flat = JSON.stringify(w?.rows ?? [])
+  check("Z2 '이번 주' — 7일 안 업무 일기 · 그 주에 끝낸 할 일(예전에 적었어도) · 개인 일정 · 오래된 것 빼고 · 날짜순 · 이름 · 전화 가림", !!w && w.rows.length === 2 && w.rows[0].날짜 === '2026-11-30' && w.rows[1].상태 === '끝냄' && w.rows[1].날짜 === '2026-12-01' && !flat.includes('김대표') && !flat.includes('1234-5678') && w.name.includes('2026-11-26 ~ 2026-12-02'), w)
+  const l = weekSection(journal, clients, T, '지난 주 회고 써 줘')
+  check("Z3 '지난 주' — 8 ~ 14일 전(11/19 ~ 11/25) · 그 주에 적고 이번 주에 끝낸 할 일은 '이후 끝냄'", !!l && l.rows.length === 2 && l.rows[0].상태 === '이후 끝냄' && l.rows[1].내용 === '지난 주 메모' && l.name.startsWith('지난 주 기록'), l)
+  const ctx = await buildTurnContext({ question: '이번 주 한 일 주간 보고로 정리해 줘', attachments: [], prior: [], memories: [], clients, journal, clientId: '', today: T })
+  check("Z4 AI 비서가 보내는 자료에 '이번 주 기록' 칸 · 답 아래 한 줄 수(sent.week)", ctx.sent.week === 2 && ctx.bundle.context.sections.some((x) => x.name.startsWith('이번 주 기록')), ctx.sent)
 }
 
 console.log(`\nassistant: ${passed} passed, ${failed} failed`)
