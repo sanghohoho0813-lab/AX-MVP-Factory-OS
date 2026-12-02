@@ -374,7 +374,7 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
     const b = page.getByTestId('thr-qs-ai')
     await b.click()
     await page.waitForTimeout(450)
-    if (llm.length === n0 && !(await page.getByTestId('page-chat-launch').getAttribute('data-ai').catch(() => ''))) await b.click() // D-289 두 번 누르는 단추일 수 있다
+    if (llm.length === n0) await b.click() // D-289 두 번 누르는 단추(처음 한 번은 고르기)
   }
   await clickAi()
   const launch = page.getByTestId('page-chat-launch')
@@ -401,6 +401,7 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   await page.waitForFunction(() => document.querySelectorAll('[data-testid="ai-assist-screen-turn"]').length >= 2 && !document.querySelector('[data-testid="ai-assist-screen-running"]'), null, { timeout: 20000 }).catch(() => undefined)
   slow = 0
   check('S3c 끝나면 같은 대화에 두 번째 턴 · 쓰는 중 사라짐', (await page.getByTestId('ai-assist-screen-turn').count()) === 2 && (await page.getByTestId('ai-assist-screen-running').count()) === 0)
+  check('S3d 가운데에서 온 턴에는 \'화면 자료가 바뀌었어요\' 를 띄우지 않음', !/자료가 바뀌었어요/.test(await page.locator('[data-chat="turn"]').last().innerText()))
   check('S4 가운데 글 칸에도 1안 그대로(예전 동작 유지)', /직원 뽑기 전에 이것부터/.test(await page.getByTestId('thr-body').inputValue()))
   await shot(page, 'pc-threads-turn')
   // 새로 고쳐도 그 화면 대화 기록에 남음(오른쪽 판 [지난 대화])

@@ -734,7 +734,8 @@ function AssistPanel({
     toTurn()
   }
 
-  const stale = !!live && !!nowHash && live.hash !== nowHash
+  // D-712 가운데 화면에서 온 턴(보낸 자료 지문 없음)은 '자료가 바뀌었어요' 를 띄우지 않는다
+  const stale = !!live && !!live.hash && !!nowHash && live.hash !== nowHash
 
   // D-629 [이대로 질문하기] 전에 어느 모델로 물을지 — 자동이면 이 단추가 물음인지 일인지에 따라(가장 싼 모델 · 좋은 모델)
   const pendingModel = useMemo(() => {
