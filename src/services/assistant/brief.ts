@@ -1,0 +1,63 @@
+/**
+ * D-716 AI 비서 빈 화면 '오늘 먼저' — 묻기 전에 먼저 꺼내 주는 한 줄들(규칙 · AI 부르기 0).
+ * 대표(2026-12-02) "GPT · 클로드를 먼저 찾는 게 아니라 내 운영 체계를 먼저 찾게."
+ *   1. 할 일 — 늦은 것 · 오늘 것이 있으면 '늦은 할 일 n · 오늘 n — 무엇부터?' → 누르면 그 물음을 AI 비서에게(할 일 목록을 같이 보냄)
+ *   2. 방금 화면에서 한 AI 일(48시간 안) — '…' 이어서 다듬기 → 그 글을 붙인 새 대화
+ *   3. 이어 할 대화(7일 안) — '…' 이어서 → 그 대화 열기
+ * 많아야 셋 · 한 줄씩(글자 수 한도 — 화면에서 한 줄이 넘지 않게 제목은 줄인다).
+ */
+import type { JournalEntry } from '../../types/bridge'
+import type { ActivityEntry } from './activity'
+import type { Conversation } from './model'
+
+export type BriefChip =
+  | { key: 'todo'; label: string; ask: string }
+  | { key: 'act'; label: string; actId: string }
+  | { key: 'conv'; label: string; convId: string }
+
+export const BRIEF_TODO_ASK = '내 할 일 가운데 늦은 것 · 오늘 것을 무엇부터 하면 좋을지 순서를 정해 줘'
+
+const short = (s: string, n: number) => {
+  const t = String(s ?? '').replace(/\s+/g, ' ').trim()
+  return t.length > n ? `${t.slice(0, n)}…` : t
+}
+
+const hoursAgo = (iso: string, now: Date) => {
+  const t = new Date(iso).getTime()
+  return Number.isNaN(t) ? Infinity : (now.getTime() - t) / 3_600_000
+}
+
+/** 할 일 — AI 비서가 보내는 '내 할 일' 과 같은 거름(끝낸 것 · 개인 일정 빼고) */
+export function todoCounts(journal: readonly JournalEntry[], today: string): { late: number; today: number } {
+  let late = 0
+  let now = 0
+  for (const j of journal) {
+    if (j.completed || j.serviceKey === 'personal' || !j.dueDate) continue
+    if (j.dueDate < today) late++
+    else if (j.dueDate === today) now++
+  }
+  return { late, today: now }
+}
+
+export function briefChips(input: {
+  journal: readonly JournalEntry[]
+  activities: readonly ActivityEntry[]
+  convs: readonly Conversation[]
+  today: string
+  now: Date
+  activeId?: string
+}): BriefChip[] {
+  const out: BriefChip[] = []
+  const c = todoCounts(input.journal, input.today)
+  if (c.late || c.today) {
+    const parts = [c.late ? `늦은 할 일 ${c.late}` : '', c.today ? `오늘 ${c.today}` : ''].filter(Boolean)
+    out.push({ key: 'todo', label: `${parts.join(' · ')} — 무엇부터?`, ask: BRIEF_TODO_ASK })
+  }
+  const act = [...input.activities].filter((a) => hoursAgo(a.at, input.now) <= 48).sort((a, b) => b.at.localeCompare(a.at))[0]
+  if (act) out.push({ key: 'act', label: `'${short(act.title, 12)}' 이어서 다듬기`, actId: act.id })
+  const conv = [...input.convs]
+    .filter((v) => v.messages.length > 0 && v.id !== input.activeId && hoursAgo(v.updatedAt, input.now) <= 24 * 7)
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0]
+  if (conv) out.push({ key: 'conv', label: `'${short(conv.title, 12)}' 이어서`, convId: conv.id })
+  return out.slice(0, 3)
+}

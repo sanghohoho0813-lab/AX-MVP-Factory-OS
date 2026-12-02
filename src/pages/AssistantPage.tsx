@@ -11,7 +11,7 @@
  */
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { Brain, Building2, History, ListIcon, Loader2, MessageSquarePlus, Paperclip, SendHorizontal, Square, X } from 'lucide-react'
+import { Brain, Building2, ChevronRight, History, ListIcon, ListTodo, Loader2, MessageSquarePlus, MessageSquareText, Paperclip, SendHorizontal, Square, X } from 'lucide-react'
 import { AuthContext } from '../auth/authContext'
 import { useAiAssistAccess } from '../auth/ownerAiAccess'
 import { useViewingPilot } from '../auth/osAccess'
@@ -36,10 +36,10 @@ import type { JournalEntry } from '../types/bridge'
 import { MAX_ATTACH, explicitMemory, freshMemories, replaceMessage, splitAnswer, titleFrom, withMessage, type ChatAttachment, type ChatMessage, type Conversation, type Memory } from '../services/assistant/model'
 import { loadConversations, loadMemories, removeConversation, removeMemory, saveConversation, saveMemory } from '../services/assistant/store'
 import type { TurnSent } from '../services/assistant/turn'
+import { briefChips, type BriefChip } from '../services/assistant/brief'
+import { ATTACH_ACCEPT, ATTACH_MAX_BYTES, ATTACH_PDF_PAGES, AUDIO_HINT, attachFailText, attachReadOf, cleanAttachText } from '../services/assistant/attach'
 
 const SUGGEST = ['오늘 뭐부터 할까?', '스레드 글 하나 써 줘', '강의 녹취록 정리해 줘']
-const ATTACH_ACCEPT = '.txt,.md,.csv,.srt,.vtt,.json,text/plain,text/markdown'
-const FILE_MAX_BYTES = 2_000_000
 
 type Panel = { kind: 'doc'; msgId: string; index: number } | { kind: 'memory'; q?: string } | { kind: 'activity' } | { kind: 'activityDoc'; id: string } | null
 interface Busy {
@@ -86,6 +86,8 @@ export function AssistantPage() {
   const [loadError, setLoadError] = useState('')
   const [text, setText] = useState('')
   const [files, setFiles] = useState<ChatAttachment[]>([])
+  // D-715 PDF · 한글 · 사진을 글로 읽는 동안(무엇을 · 얼마나)
+  const [reading, setReading] = useState<{ name: string; label: string; ratio: number } | null>(null)
   const [panel, setPanel] = useState<Panel>(null)
   const [listOpen, setListOpen] = useState(false)
   const [pickOpen, setPickOpen] = useState(false)
@@ -349,16 +351,35 @@ export function AssistantPage() {
     if (!list) return
     const next: ChatAttachment[] = []
     for (const f of Array.from(list).slice(0, 3)) {
-      if (f.size > FILE_MAX_BYTES) {
-        showToast(`${f.name} — 너무 커요(2MB 까지). 글만 복사해 붙여 넣어 주세요.`)
+      const how = attachReadOf(f)
+      if (how === 'audio') {
+        showToast(`${f.name} — ${AUDIO_HINT}`)
+        continue
+      }
+      if (f.size > ATTACH_MAX_BYTES) {
+        showToast(`${f.name} — 너무 커요(20MB 까지). 나눠서 넣어 주세요.`)
         continue
       }
       try {
-        const t = (await f.text()).replaceAll('\u0000', '')
-        if (!t.trim()) continue
+        let raw = ''
+        if (how === 'plain') raw = await f.text()
+        else {
+          setReading({ name: f.name, label: '여는 중', ratio: 0 })
+          const { extractTextFromFile } = await import('../services/docTextExtract')
+          const r = await extractTextFromFile(f, (ratio, label) => setReading({ name: f.name, label, ratio }), { pdfPages: ATTACH_PDF_PAGES })
+          raw = r.text
+          if (r.note) showToast(`${f.name} — ${r.note}`)
+        }
+        const t = cleanAttachText(raw, f.name)
+        if (!t) {
+          showToast(`${f.name} — 읽을 글이 없어요. 글이 든 파일인지 확인해 주세요.`)
+          continue
+        }
         next.push({ name: f.name.slice(0, 120), chars: t.length, text: t.slice(0, MAX_ATTACH) })
-      } catch {
-        showToast(`${f.name} — 글로 읽지 못했어요(글 파일 .txt · .md 를 넣어 주세요).`)
+      } catch (e) {
+        showToast(attachFailText(f.name, e))
+      } finally {
+        setReading(null)
       }
     }
     if (next.length) setFiles((cur) => [...cur, ...next].slice(0, 3))
@@ -390,6 +411,20 @@ export function AssistantPage() {
   const elapsed = busy ? Math.max(0, Math.round((Date.now() - busy.startedAt) / 1000)) : 0
   const lastBot = [...active.messages].reverse().find((m) => m.role === 'assistant' && !m.error)
   const empty = active.messages.length === 0 && !busy
+  // D-716 빈 화면 '오늘 먼저' — 묻기 전에 먼저 꺼내 주는 한 줄(규칙)
+  const brief = useMemo(() => (empty && !blocked ? briefChips({ journal, activities, convs, today, now: new Date(), activeId: active.id }) : []), [empty, blocked, journal, activities, convs, today, active.id])
+  const suggest = brief.some((b) => b.key === 'todo') ? SUGGEST.slice(1) : SUGGEST
+  const runBrief = (b: BriefChip) => {
+    if (b.key === 'todo') void send(b.ask, [])
+    else if (b.key === 'conv') {
+      if (busy) return
+      setActiveId(b.convId)
+      setPanel(null)
+    } else {
+      const a = activities.find((x) => x.id === b.actId)
+      if (a) startFromActivity(a)
+    }
+  }
 
   return (
     <div
@@ -464,9 +499,29 @@ export function AssistantPage() {
             <div className="mx-auto flex h-full max-w-2xl flex-col items-center justify-center gap-3 px-4 text-center" data-testid="as-empty">
               <p className="t-page text-slate-900">무엇을 도와드릴까요?</p>
               <p className="t-sub break-keep text-slate-600">{viewing ? '팀장 화면 보기에서는 쉬어요 — 내 화면에서 써 주세요.' : blocked ? '이 계정은 AI 를 쓸 수 없어요.' : '기억하고 · 업체 자료를 보고 · 이어서 답해요'}</p>
+              {brief.length ? (
+                <div className="mt-1 flex w-full max-w-md flex-col gap-1.5" data-testid="as-brief">
+                  <p className="t-meta text-left font-semibold text-slate-500">오늘 먼저</p>
+                  {brief.map((b) => (
+                    <button
+                      key={b.key}
+                      type="button"
+                      onClick={() => runBrief(b)}
+                      className="tap t-body flex min-h-11 w-full items-center gap-2 rounded-(--radius-control) border border-slate-200 bg-white px-3 text-left text-slate-900 hover:bg-slate-50"
+                      data-testid="as-brief-chip"
+                      data-kind={b.key}
+                      data-guide="fn-assistant-brief"
+                    >
+                      {b.key === 'todo' ? <ListTodo aria-hidden="true" className={`size-4 shrink-0 ${b.label.startsWith('늦은') ? 'text-red-600' : 'text-slate-500'}`} /> : b.key === 'act' ? <History aria-hidden="true" className="size-4 shrink-0 text-violet-600" /> : <MessageSquareText aria-hidden="true" className="size-4 shrink-0 text-slate-500" />}
+                      <span className="min-w-0 flex-1 truncate">{b.label}</span>
+                      <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-slate-400" />
+                    </button>
+                  ))}
+                </div>
+              ) : null}
               {!blocked && (
                 <div className="mt-1 flex flex-wrap justify-center gap-1.5">
-                  {SUGGEST.map((s) => (
+                  {suggest.map((s) => (
                     <button key={s} type="button" onClick={() => void send(s, [])} className="tap t-sub min-h-10 rounded-full border border-slate-200 bg-white px-3 text-slate-800 hover:bg-slate-50" data-testid="as-suggest">
                       {s}
                     </button>
@@ -511,6 +566,13 @@ export function AssistantPage() {
             void send(text)
           }}
         >
+          {reading ? (
+            <p className="t-meta mb-1.5 flex items-center gap-1.5 text-slate-600" role="status" data-testid="as-reading">
+              <Loader2 aria-hidden="true" className="size-3.5 animate-spin text-violet-600" />
+              {reading.name} · {reading.label}
+              {reading.ratio > 0 && reading.ratio < 1 ? ` · ${Math.round(reading.ratio * 100)}%` : ''}
+            </p>
+          ) : null}
           {files.length ? (
             <div className="mb-1.5 flex flex-wrap gap-1.5" data-testid="as-files">
               {files.map((f, i) => (
@@ -550,7 +612,7 @@ export function AssistantPage() {
           <div className="relative mt-1.5 flex flex-wrap items-center gap-1">
             <button type="button" onClick={() => fileRef.current?.click()} disabled={blocked} className="tap t-meta inline-flex min-h-9 items-center gap-1 rounded-full px-2.5 font-semibold text-slate-600 hover:bg-slate-100" data-testid="as-attach" data-guide="fn-assistant-attach">
               <Paperclip aria-hidden="true" className="size-4" />
-              글 파일 넣기
+              파일 넣기
             </button>
             <input ref={fileRef} type="file" accept={ATTACH_ACCEPT} multiple className="hidden" onChange={(e) => void addFiles(e.target.files)} data-testid="as-file-input" />
             <button type="button" onClick={() => setPickOpen((v) => !v)} aria-expanded={pickOpen} className="tap t-meta inline-flex min-h-9 max-w-[60%] items-center gap-1 rounded-full px-2.5 font-semibold text-slate-600 hover:bg-slate-100" data-testid="as-client" data-guide="fn-assistant-client">

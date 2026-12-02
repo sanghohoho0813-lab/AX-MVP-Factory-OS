@@ -27,6 +27,7 @@ import { chromium } from 'playwright'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { seedScript } from './seed.mjs'
+import { makeDocx } from './fixtures/office.mjs'
 
 const fromRoot = (p) => import(pathToFileURL(path.resolve(p)).href)
 const { default: handler, __resetAiAssistState } = await fromRoot('api/ai-assist.js')
@@ -154,7 +155,10 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   await page.waitForURL(/\/assistant$/)
   await page.getByTestId('assistant-page').waitFor()
   await page.waitForTimeout(400)
-  check('A2 빈 화면 — 인사 · 한 줄 · 질문 세 개', (await page.getByTestId('as-empty').isVisible()) && (await page.getByTestId('as-suggest').count()) === 3 && (await page.getByTestId('as-empty').innerText()).includes('무엇을 도와드릴까요'))
+  // 견본 할 일은 9월 날짜라 오늘(12월) 보면 '늦은 할 일' — 그 줄이 있으면 같은 물음 단추('오늘 뭐부터 할까?')는 빠진다(D-716)
+  const a2Todo = await page.locator('[data-testid="as-brief-chip"][data-kind="todo"]').count()
+  const a2Sug = await page.getByTestId('as-suggest').count()
+  check('A2 빈 화면 — 인사 · 한 줄 · 질문(할 일 줄이 있으면 둘 · 없으면 셋)', (await page.getByTestId('as-empty').isVisible()) && ((a2Todo === 1 && a2Sug === 2) || (a2Todo === 0 && a2Sug === 3)) && (await page.getByTestId('as-empty').innerText()).includes('무엇을 도와드릴까요'), { a2Todo, a2Sug })
   check('A3 빈 칸이면 보내기 꺼짐', await page.getByTestId('as-send').isDisabled())
   await shot(page, 'pc-empty')
 
@@ -227,6 +231,9 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   await page.getByTestId('as-new').click()
   await page.waitForTimeout(300)
   check('F1 [새 대화] → 빈 화면', await page.getByTestId('as-empty').isVisible())
+  // D-716 '오늘 먼저' — 방금 하던 대화가 한 줄로(누르면 그 대화)
+  const briefConv = page.locator('[data-testid="as-brief-chip"][data-kind="conv"]')
+  check('F1b 빈 화면 \'오늘 먼저\' 에 이어 할 대화 한 줄', (await briefConv.count()) === 1 && (await briefConv.innerText()).includes('이어서'), await page.getByTestId('as-empty').innerText())
   await send(page, '지난번에 내가 말한 거 기억해?')
   const u3 = lastUser()
   check('F2 새 대화에서도 \'내 기억\'(첫 상담 무료) · 앞선 대화 없음', u3.includes('내 기억') && u3.includes('첫 상담을 무료') && !u3.includes('앞선 대화'), u3.slice(0, 400))
@@ -298,6 +305,22 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   await page.getByTestId('as-mem-toggle').click()
   check('I6 기억 창고에 \'배운 것\'', (await page.getByTestId('as-mem-list').innerText()).includes('배운 것'))
   await page.getByTestId('as-mem-close').click()
+
+  // D-715 녹취록 · 서류 아무 형식이나 — 워드(서류함과 같은 읽기 부품) · 자막(번호 · 시각 줄 빼고) · 녹음 파일은 안내 한 줄
+  await page.getByTestId('as-new').click()
+  await page.getByTestId('as-file-input').setInputFiles([
+    { name: '정책자금 강의 요약.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: Buffer.from(makeDocx({ lines: ['정책자금 강의 요약', '운전자금은 매출의 4분의 1 안에서 봅니다.'] })) },
+    { name: '세미나 자막.srt', mimeType: 'application/x-subrip', buffer: Buffer.from('1\n00:00:01,000 --> 00:00:03,000\n고용지원금은 채용 전에 신청\n\n2\n00:00:03,500 --> 00:00:06,000\n늦으면 못 받습니다', 'utf8') },
+    { name: '현장 녹음.m4a', mimeType: 'audio/mp4', buffer: Buffer.from([0, 0, 0, 24, 102, 116, 121, 112]) },
+  ])
+  await page.getByTestId('as-files').waitFor({ timeout: 15000 })
+  await page.waitForFunction(() => (document.querySelector('[data-testid="as-files"]')?.textContent ?? '').includes('자막'), null, { timeout: 15000 })
+  const chips = await page.getByTestId('as-files').innerText()
+  const toasts = await page.getByTestId('toast-stack').innerText().catch(() => '')
+  check('I7 워드 · 자막은 칩으로 · 녹음 파일은 칩 없이 안내 한 줄', chips.includes('정책자금 강의 요약.docx') && chips.includes('세미나 자막.srt') && !chips.includes('m4a') && toasts.includes('녹음 파일은 아직'), { chips, toasts })
+  await send(page, '두 자료 핵심만 정리해 줘')
+  const u5 = lastUser()
+  check('I8 워드 본문 · 자막 말이 보낸 자료에(자막 시각 줄 0)', u5.includes('4분의 1') && u5.includes('채용 전에 신청') && u5.includes('늦으면 못 받습니다') && !u5.includes('-->'), u5.slice(0, 600))
 
   // J. 업체 묶기
   await page.getByTestId('as-new').click()
@@ -449,7 +472,18 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   check('T1 ?client= 로 열면 그 업체에 묶인 새 대화 · 주소 값은 지움', (await page.getByTestId('as-client').innerText()).includes('한솔테크') && (await page.getByTestId('as-empty').isVisible()) && !page.url().includes('client='), page.url())
   await send(page, '이 업체 다음에 뭐 하면 돼?')
   await page.goto(BASE + '/ops/clients/cli_hansol', { waitUntil: 'networkidle' })
-  await page.getByTestId('fold-overview-more').getByTestId('fold-toggle').first().click()
+  // '더 보기' 접기는 열린 채로 기억될 수 있다 — 'AI 로 한 일' 단추가 보일 때까지만 연다(이미 열렸으면 누르지 않는다)
+  const openMore = async () => {
+    const t = page.getByTestId('fold-overview-more').getByTestId('fold-toggle').first()
+    await t.waitFor()
+    const btn = page.getByRole('button', { name: /AI 로 한 일/ })
+    for (let i = 0; i < 4; i++) {
+      await page.waitForTimeout(300)
+      if ((await btn.count()) && (await btn.first().isVisible())) return
+      if ((await t.getAttribute('aria-expanded')) !== 'true') await t.click()
+    }
+  }
+  await openMore()
   await page.getByRole('button', { name: /AI 로 한 일/ }).click()
   await page.getByTestId('client-ai-work').waitFor({ timeout: 8000 })
   const kinds = await page.getByTestId('client-ai-row').evaluateAll((els) => els.map((e) => e.getAttribute('data-kind')))
@@ -460,8 +494,8 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   await page.waitForURL(/\/assistant/)
   await page.getByTestId('as-me').first().waitFor({ timeout: 8000 })
   check('T3 대화 줄 → AI 비서에서 그 대화가 열림', (await page.getByTestId('as-me').first().innerText()).includes('이 업체 다음에 뭐 하면 돼?') && !page.url().includes('c='))
-  await page.goBack({ waitUntil: 'networkidle' })
-  await page.getByTestId('fold-overview-more').getByTestId('fold-toggle').first().click().catch(() => undefined)
+  await page.goto(BASE + '/ops/clients/cli_hansol', { waitUntil: 'networkidle' })
+  await openMore()
   if (!(await page.getByTestId('client-ai-work').count())) await page.getByRole('button', { name: /AI 로 한 일/ }).click()
   await page.getByTestId('client-ai-work').waitFor({ timeout: 8000 })
   await page.locator('[data-testid="client-ai-row"][data-kind="act"]').first().click()
@@ -469,7 +503,7 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   await page.getByTestId('as-doc-panel').waitFor({ timeout: 8000 })
   check('T4 글 줄 → AI 비서 오른쪽에 그 글 · [이 글로 대화]', (await page.getByTestId('as-doc-body').innerText()).includes('지역신용보증재단') && (await page.getByTestId('as-doc-use').count()) === 1)
   await page.goto(BASE + '/ops/clients/cli_hansol', { waitUntil: 'networkidle' })
-  await page.getByTestId('fold-overview-more').getByTestId('fold-toggle').first().click().catch(() => undefined)
+  await openMore()
   if (!(await page.getByTestId('client-ai-work').count())) await page.getByRole('button', { name: /AI 로 한 일/ }).click()
   await page.getByTestId('client-ai-ask').click()
   await page.waitForURL(/\/assistant/)
@@ -509,12 +543,31 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   await page.evaluate(seedScript())
   await page.evaluate(() => {
     for (const k of Object.keys(localStorage)) if (k.includes('assistant')) localStorage.removeItem(k)
+    // D-716 늦은 할 일 하나 · 오늘 할 일 하나(끝낸 것 · 개인 일정은 안 셈)
+    const key = 'axmvp.v1.ops_journal_entries'
+    const list = JSON.parse(localStorage.getItem(key) ?? '[]')
+    const day = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
+    for (const j of list) delete j.dueDate // 견본(9월) 기한은 빼고 — 오늘 기준 늦은 1 · 오늘 1 만 남게
+    list.push({ id: 'jl1', entryDate: day(-3), entryType: 'follow_up', content: '한솔테크 서류 회신 확인', clientId: 'cli_hansol', dueDate: day(-1) })
+    list.push({ id: 'jl2', entryDate: day(0), entryType: 'follow_up', content: '다움에너지 전화', clientId: 'cli_daum', dueDate: day(0) })
+    list.push({ id: 'jl3', entryDate: day(-3), entryType: 'follow_up', content: '끝낸 일', dueDate: day(-2), completed: true })
+    localStorage.setItem(key, JSON.stringify(list))
   })
   await page.goto(BASE + '/assistant', { waitUntil: 'networkidle' })
   await page.getByTestId('assistant-page').waitFor()
   await page.waitForTimeout(400)
   check('P1 390 빈 화면 넘침 0 · 질문칸 보임', (await overflowX(page)) <= 0 && (await page.getByTestId('as-input').isVisible()))
+  const briefTodo = page.locator('[data-testid="as-brief-chip"][data-kind="todo"]')
+  check('P1b \'오늘 먼저\' — 늦은 할 일 1 · 오늘 1(끝낸 것 빼고) · 같은 물음 단추는 빠짐', (await briefTodo.count()) === 1 && /늦은 할 일 1 · 오늘 1/.test(await briefTodo.innerText()) && (await page.getByTestId('as-suggest').count()) === 2, await page.getByTestId('as-empty').innerText())
   await shot(page, 'm-empty')
+  await briefTodo.click()
+  await page.waitForFunction(() => document.querySelectorAll('[data-testid="as-bot"]').length > 0 && !document.querySelector('[data-testid="as-busy"]'), null, { timeout: 20000 })
+  const ub = lastUser()
+  check('P1c 누르면 할 일 순서 물음 · 늦은 할 일이 보낸 자료에', ub.includes('무엇부터 하면 좋을지') && ub.includes('한솔테크 서류 회신 확인') && ub.includes('늦음'), ub.slice(0, 300))
+  await page.waitForTimeout(300)
+  if (await page.getByTestId('as-doc-close').isVisible().catch(() => false)) await page.getByTestId('as-doc-close').click()
+  await page.getByTestId('as-new').click()
+  await page.waitForTimeout(300)
   await send(page, '한솔테크 정책자금 어떻게 해?')
   const boxW = (await page.getByTestId('assistant-page').boundingBox())?.width ?? 0
   check('P2 390 문서 판이 대화 칸을 다 덮음', ((await page.getByTestId('as-side').boundingBox())?.width ?? 0) >= boxW - 2 && boxW >= 350, boxW)

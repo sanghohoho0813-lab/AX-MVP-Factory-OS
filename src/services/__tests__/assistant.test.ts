@@ -8,6 +8,8 @@ import { activityFromRun, activityOf, activitySection, answerText, clientFromPat
 import type { AssistRun } from '../aiAssist/client'
 import { searchAiRecords, snippet } from '../assistant/search'
 import { clientAiRows } from '../../components/assistant/ClientAiWork'
+import { attachFailText, attachReadOf, cleanAttachText } from '../assistant/attach'
+import { BRIEF_TODO_ASK, briefChips, todoCounts } from '../assistant/brief'
 import { isCustomerHiddenPath, MODULES } from '../../config/moduleRegistry'
 import type { JournalEntry } from '../../types/bridge'
 import type { ClientOpsRecord } from '../../types/clientOps'
@@ -149,6 +151,37 @@ const mem = (id: string, text: string, extra: Partial<Memory> = {}): Memory => (
   check('K3 업체 이름으로 찾으면 그 업체에 묶인 대화 · 글', byName.some((h) => h.id === 'cA') && byName.some((h) => h.id === 'a1') && !byName.some((h) => h.id === 'cB'), byName.map((h) => h.id))
   check('K4 두 글자 미만 · 빈 말은 안 찾음 · 글 조각', searchAiRecords('정', { convs: [convA], acts: [], mems: [] }).length === 0 && searchAiRecords('  ', { convs: [convA], acts: [], mems: [] }).length === 0 && snippet('가나다라 정책자금 순서가 먼저예요', '정책자금').includes('정책자금'))
   check('K5 화면에서 한 일 본문으로도', searchAiRecords('정책자금 순서', { convs: [], acts: [e('a9')], mems: [] }).map((h) => h.path).join() === '/assistant?act=a9')
+}
+
+// 12. D-715 파일 넣기 — 녹취록 · 서류 아무 형식이나
+{
+  const kinds = ['강의.txt', '자막.srt', '계획서.pdf', '정관.hwp', '명부.xlsx', '사진.jpg', '녹음.m4a', 'memo.md'].map((name) => attachReadOf({ name, type: '' }))
+  check('L1 글 파일은 그대로 · PDF · 한글 · 엑셀 · 사진은 읽기 부품 · 소리는 따로', kinds.join() === 'plain,plain,extract,extract,extract,extract,audio,plain', kinds)
+  check('L2 형식만 있는 소리 · 영상(이름에 확장자 없음)도 소리로', attachReadOf({ name: 'voice', type: 'audio/mpeg' }) === 'audio' && attachReadOf({ name: 'rec', type: 'video/mp4' }) === 'audio' && attachReadOf({ name: '보고서.hwp', type: 'text/plain' }) === 'extract')
+  const ocr = '사업계획서 1쪽\f\n2쪽 내용\n[번호 다시 읽기] 1234567890\n[날짜 다시 읽기] ABC\n\n\n\n끝'
+  const cleaned = cleanAttachText(ocr, '계획서.pdf')
+  check('L3 서류 판정용 꼬리 줄 · 쪽 나눔 · 빈 줄 여럿을 걷어 냄', !cleaned.includes('다시 읽기') && !cleaned.includes('\f') && !cleaned.includes('\n\n\n') && cleaned.startsWith('사업계획서') && cleaned.endsWith('끝'), cleaned)
+  const srt = '1\n00:00:01,000 --> 00:00:03,000\n오늘은 정책자금 이야기\n\n2\n00:00:03,500 --> 00:00:06,000\n순서가 중요합니다'
+  check('L4 자막 파일은 번호 · 시각 줄을 빼고 말만', cleanAttachText(srt, '강의.srt') === '오늘은 정책자금 이야기\n\n순서가 중요합니다', cleanAttachText(srt, '강의.srt'))
+  check('L5 못 읽은 까닭 — 한국어 까닭은 그대로 · 영어 원문은 숨김', attachFailText('a.pdf', new Error('암호가 걸린 PDF 라 글자를 읽을 수 없습니다')).includes('암호가 걸린') && !attachFailText('b.pdf', new TypeError('Failed to fetch')).includes('Failed') && attachFailText('b.pdf', new TypeError('Failed to fetch')).includes('붙여 넣어도'))
+}
+
+// 13. D-716 빈 화면 '오늘 먼저'
+{
+  const T = '2026-12-02'
+  const now = new Date('2026-12-02T09:00:00+09:00')
+  const j = (id: string, extra: Partial<JournalEntry>): JournalEntry => ({ id, entryDate: T, entryType: 'follow_up', content: id, ...extra }) as JournalEntry
+  const journal = [j('a', { dueDate: '2026-12-01' }), j('b', { dueDate: T }), j('c', { dueDate: '2026-11-30', completed: true }), j('d', { dueDate: '2026-11-29', serviceKey: 'personal' }), j('e', { dueDate: '2026-12-05' }), j('f', {})]
+  check('M1 할 일 수 — 늦음 1 · 오늘 1(끝낸 것 · 개인 일정 · 기한 없는 것 · 뒤 날짜 빼고)', JSON.stringify(todoCounts(journal, T)) === '{"late":1,"today":1}', todoCounts(journal, T))
+  const act = (id: string, at: string): ActivityEntry => ({ id, at, page: 'threads', assistId: 'threads.write', label: '스레드 글 쓰기', title: `아주 긴 제목의 스레드 글 ${id}`, body: '본문', path: '', clientId: '', model: '' })
+  const convs = [conv([msg('m1', 'user', '운전자금')], { id: 'c1', title: '운전자금 상담', updatedAt: '2026-12-01T05:00:00Z' }), conv([], { id: 'c0', updatedAt: '2026-12-02T00:00:00Z' })]
+  const chips = briefChips({ journal, activities: [act('old', '2026-11-28T00:00:00Z'), act('new', '2026-12-01T22:00:00Z')], convs, today: T, now })
+  check('M2 셋까지 · 할 일 → 방금 한 일(48시간 안 · 새 것) → 이어 할 대화(빈 대화 빼고)', chips.map((c) => c.key).join() === 'todo,act,conv' && chips[0].label === '늦은 할 일 1 · 오늘 1 — 무엇부터?' && (chips[0] as { ask: string }).ask === BRIEF_TODO_ASK && (chips[1] as { actId: string }).actId === 'new' && (chips[2] as { convId: string }).convId === 'c1', chips)
+  check('M3 제목은 줄여 한 줄로', chips[1].label.length <= 24 && chips[1].label.includes('…'), chips[1].label)
+  const none = briefChips({ journal: [j('z', { dueDate: '2026-12-09' })], activities: [act('old', '2026-11-20T00:00:00Z')], convs: [conv([msg('m', 'user', 'x')], { id: 'cOld', updatedAt: '2026-11-01T00:00:00Z' })], today: T, now })
+  check('M4 오래된 것뿐이면 아무것도 안 그림', none.length === 0, none)
+  const self = briefChips({ journal: [], activities: [], convs, today: T, now, activeId: 'c1' })
+  check('M5 지금 보는 대화는 \'이어서\' 에 안 넣음', self.length === 0, self)
 }
 
 console.log(`\nassistant: ${passed} passed, ${failed} failed`)
