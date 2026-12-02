@@ -28,6 +28,8 @@ import { Link, useLocation } from 'react-router-dom'
 import { isAccountSide, isOperatorSide, reportAssistFail, type FailReport } from '../../services/aiAssist/failReport'
 import { AlertTriangle, ArrowRight, Check, ChevronDown, ClipboardList, Copy, ExternalLink, History, Loader2, RefreshCw, Send, Settings2, Sparkles, Wand2, X } from 'lucide-react'
 import { AuthContext } from '../../auth/authContext'
+import { useViewingPilot } from '../../auth/osAccess'
+import { useCustomerAudience } from '../../config/customerAudience'
 import { useAiAssistAccess } from '../../auth/ownerAiAccess'
 import { todayLocalDate } from '../../lib/appClock'
 import { useBackToClose } from '../../lib/backToClose'
@@ -473,6 +475,12 @@ function AssistPanel({
   useBackToClose(!docked, onClose)
   useEscToClose(!docked || explicit, onClose)
   const { showToast } = useToast()
+  // D-729 기억은 어디서나 — AI 비서 기억 창고를 이 판도 같이 쓴다(대표 · 내부 팀장 · 대표가 팀장 화면으로 볼 때와 구독 고객은 0)
+  const auth = useContext(AuthContext)
+  const viewingPilot = useViewingPilot() !== null
+  const customerAud = useCustomerAudience()
+  const memCtx = useRef({ ws: auth?.currentWorkspaceId ?? null, owner: auth?.session?.user.id ?? 'local', on: !viewingPilot && !customerAud })
+  memCtx.current = { ws: auth?.currentWorkspaceId ?? null, owner: auth?.session?.user.id ?? 'local', on: !viewingPilot && !customerAud }
   const [running, setRunning] = useState<string | null>(null)
   const [error, setError] = useState<{ code: string; message: string; missing: string[]; ref?: string; provider?: string } | null>(null)
   // D-634 이 판에서 주고받은 대화(오래된 것 먼저). 맨 끝이 지금 답 — 판을 새로 열면 새 대화(지난 대화는 머리 [지난 대화])
@@ -559,7 +567,19 @@ function AssistPanel({
         // D-626 직접 물어보기는 이어서 — 이 화면에서 방금 주고받은 것을 '앞선 대화' 로 같이 보낸다(단추 · 이어 쓰기는 그대로)
         // D-638 [다시 만들기] 는 다시 만드는 그 답 · 그 뒤 것은 빼고 보낸다(같은 답을 되풀이하지 않게)
         const carry = !opts.follow && preset.id.endsWith('.ask') ? askCarry(historyOf(scope), carryFromRef.current, Date.now(), opts.before ?? '') : []
-        const context = opts.follow ? { ...bundle.context, sections: [opts.follow.section, ...bundle.context.sections] } : carry.length ? { ...bundle.context, sections: [{ name: '앞선 대화', rows: carry }, ...bundle.context.sections] } : bundle.context
+        const context0 = opts.follow ? { ...bundle.context, sections: [opts.follow.section, ...bundle.context.sections] } : carry.length ? { ...bundle.context, sections: [{ name: '앞선 대화', rows: carry }, ...bundle.context.sections] } : bundle.context
+        // D-729 "기억해 줘: …" 는 기억 창고에 바로 · 이 물음 · 이 화면 업체에 맞는 기억만 같이 보낸다(못 읽으면 그냥 묻는다)
+        let context = context0
+        if (memCtx.current.on) {
+          const mc = memCtx.current
+          const pm = await import('../../services/assistant/panelMemory')
+          if (masked) {
+            const saved = await pm.rememberFromPanel(mc.ws, mc.owner, masked, currentPath()).catch(() => null)
+            if (saved) showToast('기억했어요 — AI 비서 기억 창고에 넣었어요')
+          }
+          const mem = await pm.panelMemoryFor(mc.ws, mc.owner, masked || preset.label, currentPath())
+          if (mem.section) context = { ...context0, sections: pm.withMemorySection(context0.sections, { ...mem.section, rows: mem.section.rows.map((r) => ({ ...r, 기억: aliasText(String(r.기억 ?? ''), bundle.aliases) })) }) }
+        }
         // D-638 묻는 중을 적어 둔다 — 판을 닫거나 다른 화면으로 가도(휴대폰이 탭을 버려도) 다시 열면 이 번호로 답을 받아 온다
         const owner = currentOwner()
         const meta = { scope, assistId: preset.id, label, ask: masked, hash, links: bundle.links, ids: bundle.ids ?? {}, ...(bundle.aliases ? { aliases: bundle.aliases } : {}), ...(opts.follow ? { follow: opts.follow } : {}) }

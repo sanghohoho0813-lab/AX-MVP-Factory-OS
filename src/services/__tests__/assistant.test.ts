@@ -4,6 +4,7 @@
 import { ATTACH_BUDGET, MAX_MESSAGES, attachmentSection, conversationMarkdown, conversationOf, docFileName, explicitMemory, freshMemories, groupByDay, memoryOf, memorySection, priorSection, sameMemory, splitAnswer, titleFrom, withMessage, type ChatMessage, type Conversation, type Memory } from '../assistant/model'
 import { fitForSave } from '../assistant/store'
 import { buildTurnContext, maskNames, noticeSection, todoSection } from '../assistant/turn'
+import { PANEL_MEMORY_NAME, panelExplicitMemory, panelMemorySection, relevantMemories, withMemorySection } from '../assistant/panelMemory'
 import { outboundNotices } from '../outbound'
 import { normalizeClientOps } from '../clientOpsService'
 import { activityFromRun, activityOf, activitySection, answerText, clientFromPath, mergeActivity, monthRowId, panelActivity, prevMonth, type ActivityEntry } from '../assistant/activity'
@@ -312,6 +313,29 @@ const mem = (id: string, text: string, extra: Partial<Memory> = {}): Memory => (
   check("U3 업체 꼬리표가 없는 화면 · 자유 대화(side)는 남기지 않음", panelActivity({ ...base, page: 'today', path: '/' }) === null && panelActivity({ ...base, page: 'side', path: '/ops/clients/cli_hansol' }) === null)
   const noAsk = panelActivity({ ...base, label: '이 업체 한 장 요약', assistId: 'client.brief', ask: '', path: '/ops/clients/cli_hansol' })
   check('U4 단추로 부른 답은 물음 줄 없이 답만', !!noAsk && !noAsk.body.startsWith('물음') && noAsk.label === 'AI 도우미 · 이 업체 한 장 요약')
+}
+
+// 22. D-729 기억은 어디서나 — 오른쪽 판(AI 도우미)도 기억 창고를
+{
+  const mem = (id: string, text: string, extra: Partial<Memory> = {}): Memory => ({ id, text, clientId: '', owner: 'u1', kind: 'fact', source: null, pinned: false, createdAt: NOW, updatedAt: NOW, ...extra })
+  const list = [
+    mem('a', '첫 상담은 무료로 한다', { pinned: true }),
+    mem('b', '김한빛 대표님은 오전 통화를 좋아함', { clientId: 'cli_hansol' }),
+    mem('c', '다움에너지는 운전자금이 급함', { clientId: 'cli_daum' }),
+    mem('d', '고용지원금 신청은 채용 전에 먼저 확인', {}),
+    mem('e', '블로그는 화요일에 올린다', {}),
+  ]
+  const r = relevantMemories(list, '이 업체 고용지원금 어떻게 해?', 'cli_hansol').map((m) => m.id)
+  check('V1 맞는 기억만 — 고정 · 이 업체 · 낱말 겹침(다른 업체 · 상관없는 기억은 안 보냄)', r.includes('a') && r.includes('b') && r.includes('d') && !r.includes('c') && !r.includes('e'), r)
+  check('V2 맞는 것이 없으면 칸도 없음', panelMemorySection([mem('x', '블로그는 화요일')], '정책자금 한도', '', []).section === null)
+  const sec = panelMemorySection(list, '고용지원금', 'cli_hansol', ['김한빛'], (id) => (id === 'cli_hansol' ? '한솔테크' : '')).section
+  const flat = JSON.stringify(sec)
+  check("V3 칸 이름 · 사람 이름은 '(이름)' · 업체 이름은 그대로", sec?.name === PANEL_MEMORY_NAME && !flat.includes('김한빛') && flat.includes('(이름) 대표님') && flat.includes('한솔테크'), sec)
+  const m = panelExplicitMemory('기억해 줘: 한솔테크는 세금계산서를 월말에 받음', list, { id: 'n1', owner: 'u1', clientId: 'cli_hansol', at: NOW })
+  check("V4 '기억해 줘: …' → 직접 적은 기억(이 화면 업체 꼬리표) · 겹치면 안 넣음 · 물음은 기억 아님", m?.kind === 'manual' && m.clientId === 'cli_hansol' && m.text === '한솔테크는 세금계산서를 월말에 받음' && panelExplicitMemory('기억해 줘: 첫 상담은 무료로 한다', list, { id: 'n2', owner: 'u1', clientId: '', at: NOW }) === null && panelExplicitMemory('이거 기억해 줘?', list, { id: 'n3', owner: 'u1', clientId: '', at: NOW }) === null, m)
+  const s12 = Array.from({ length: 12 }, (_, i) => ({ name: `s${i}`, rows: [] }))
+  const memSec = { name: PANEL_MEMORY_NAME, rows: [{ 기억: 'x' }] }
+  check('V5 기억 칸은 맨 앞(작아서) · 화면 칸이 이미 12개면 맨 뒤(화면 칸을 밀어내지 않게)', withMemorySection([{ name: 'a', rows: [] }], memSec)[0].name === PANEL_MEMORY_NAME && withMemorySection(s12, memSec)[0].name === 's0' && withMemorySection(s12, memSec).at(-1)?.name === PANEL_MEMORY_NAME)
 }
 
 console.log(`\nassistant: ${passed} passed, ${failed} failed`)
