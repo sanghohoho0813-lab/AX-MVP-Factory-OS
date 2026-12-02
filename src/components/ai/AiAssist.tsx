@@ -572,15 +572,21 @@ function AssistPanel({
         let context = context0
         let memUsed = 0
         if (memCtx.current.on) {
-          const mc = memCtx.current
-          const pm = await import('../../services/assistant/panelMemory')
-          if (masked) {
-            const saved = await pm.rememberFromPanel(mc.ws, mc.owner, masked, currentPath()).catch(() => null)
-            if (saved) showToast('기억했어요 — AI 비서 기억 창고에 넣었어요')
+          // 기억 조각을 못 받아도(배포 직후 옛 화면 · 끊김) 묻기는 그대로 — 기억만 빠진다
+          try {
+            const mc = memCtx.current
+            const pm = await import('../../services/assistant/panelMemory')
+            if (masked) {
+              const saved = await pm.rememberFromPanel(mc.ws, mc.owner, masked, currentPath()).catch(() => null)
+              if (saved) showToast('기억했어요 — AI 비서 기억 창고에 넣었어요')
+            }
+            const mem = await pm.panelMemoryFor(mc.ws, mc.owner, masked || preset.label, currentPath())
+            memUsed = mem.section ? mem.used : 0
+            if (mem.section) context = { ...context0, sections: pm.withMemorySection(context0.sections, { ...mem.section, rows: mem.section.rows.map((r) => ({ ...r, 기억: aliasText(String(r.기억 ?? ''), bundle.aliases) })) }) }
+          } catch {
+            memUsed = 0
+            context = context0
           }
-          const mem = await pm.panelMemoryFor(mc.ws, mc.owner, masked || preset.label, currentPath())
-          memUsed = mem.section ? mem.used : 0
-          if (mem.section) context = { ...context0, sections: pm.withMemorySection(context0.sections, { ...mem.section, rows: mem.section.rows.map((r) => ({ ...r, 기억: aliasText(String(r.기억 ?? ''), bundle.aliases) })) }) }
         }
         // D-638 묻는 중을 적어 둔다 — 판을 닫거나 다른 화면으로 가도(휴대폰이 탭을 버려도) 다시 열면 이 번호로 답을 받아 온다
         const owner = currentOwner()
