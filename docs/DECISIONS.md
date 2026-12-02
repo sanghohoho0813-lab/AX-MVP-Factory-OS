@@ -11753,3 +11753,6 @@ BEFORE → AFTER:
 - 못 한 것: 답이 글자 단위로 흐르지 않음(다 쓴 뒤 한 번에 — 서버 지킴이를 지나야 해서) · 다른 화면(스레드 등)의 AI 결과가 이 대화에 아직 안 들어옴 · 녹음 파일은 아직(글 파일만) ·
   같은 작업공간의 다른 구성원이 API 로는 내 대화 줄을 읽을 수 있음(화면은 내 것만 — 작업공간 단위 RLS).
 - 시험: test:assistant 25/0 · test:assist(D711 1~5) · qa:assistant 57/0(진짜 서버 함수 + 가짜 공급자 · PC 1440 · 휴대폰 390) · qa:chars 'AI 비서' PC 70 · 휴대폰 70자.
+- 배포(2026-12-02 · 대표 지시 "끝나면 메인에 병합 배포"): 빠른 점검(tsc · oxlint · build · test:all · qa:assistant 57/0 · qa:assist 120/0 · qa:homeask 95/0 · qa:chars 149/0 · qa:hover 117/0 ·
+  qa:fontcheck 4/0 · qa:wording 6/0) + api 를 건드려 qa:db exit 0 · qa:pilot 516/0 → main fast-forward(8a05c68 → 7367a62).
+  운영 확인: os.miraeailab.com 번들에 AI 비서 화면 조각 있음 · `/assistant` 200 · 서버 함수 로그인 없는 요청 막힘(login_required). **실제 대표 계정으로 AI 답을 받아 본 것은 확인하지 못했다**(로그인 정보 없음).
