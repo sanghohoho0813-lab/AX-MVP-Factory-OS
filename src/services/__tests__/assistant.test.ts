@@ -3,7 +3,7 @@
  */
 import { ATTACH_BUDGET, MAX_MESSAGES, attachmentSection, conversationFromSeed, priorSection as priorSectionSeed, seedOf, conversationMarkdown, conversationOf, docFileName, explicitMemory, freshMemories, groupByDay, memoryOf, memorySection, priorSection, sameMemory, splitAnswer, titleFrom, withMessage, type ChatMessage, type Conversation, type Memory } from '../assistant/model'
 import { fitForSave } from '../assistant/store'
-import { buildTurnContext, maskNames, noticeSection, todoSection, weekSection } from '../assistant/turn'
+import { buildTurnContext, maskNames, noticeSection, periodOf, todoSection, weekSection } from '../assistant/turn'
 import { PANEL_MEMORY_NAME, panelExplicitMemory, panelMemorySection, relevantMemories, withMemorySection } from '../assistant/panelMemory'
 import { outboundNotices } from '../outbound'
 import { normalizeClientOps } from '../clientOpsService'
@@ -385,6 +385,11 @@ const mem = (id: string, text: string, extra: Partial<Memory> = {}): Memory => (
   check("Z2 '이번 주' — 7일 안 업무 일기 · 그 주에 끝낸 할 일(예전에 적었어도) · 개인 일정 · 오래된 것 빼고 · 날짜순 · 이름 · 전화 가림", !!w && w.rows.length === 2 && w.rows[0].날짜 === '2026-11-30' && w.rows[1].상태 === '끝냄' && w.rows[1].날짜 === '2026-12-01' && !flat.includes('김대표') && !flat.includes('1234-5678') && w.name.includes('2026-11-26 ~ 2026-12-02'), w)
   const l = weekSection(journal, clients, T, '지난 주 회고 써 줘')
   check("Z3 '지난 주' — 8 ~ 14일 전(11/19 ~ 11/25) · 그 주에 적고 이번 주에 끝낸 할 일은 '이후 끝냄'", !!l && l.rows.length === 2 && l.rows[0].상태 === '이후 끝냄' && l.rows[1].내용 === '지난 주 메모' && l.name.startsWith('지난 주 기록'), l)
+  const pm = periodOf('지난달 월간 보고 써 줘', '2026-01-15')
+  const tm = periodOf('이번 달 한 일 정리', T)
+  check("Z3b D-737 '지난달 · 이번 달' — 달 첫날 ~ 끝날(1월이면 지난해 12월) · 이번 달은 오늘까지 · 주와 달이 다 없으면 null", pm?.from === '2025-12-01' && pm.to === '2025-12-31' && pm.label === '지난달' && tm?.from === '2026-12-01' && tm.to === T && periodOf('정책자금 어떻게', T) === null, { pm, tm })
+  const mw = weekSection(journal, clients, T, '이번 달 한 일 정리해 줘')
+  check("Z3c 이번 달(12/1 ~ 12/2) — 이번 달에 끝낸 할 일만(11/30 미팅은 지난달)", !!mw && mw.rows.length === 1 && mw.rows[0].상태 === '끝냄' && mw.name.startsWith('이번 달 기록'), mw)
   const ctx = await buildTurnContext({ question: '이번 주 한 일 주간 보고로 정리해 줘', attachments: [], prior: [], memories: [], clients, journal, clientId: '', today: T })
   check("Z4 AI 비서가 보내는 자료에 '이번 주 기록' 칸 · 답 아래 한 줄 수(sent.week)", ctx.sent.week === 2 && ctx.bundle.context.sections.some((x) => x.name.startsWith('이번 주 기록')), ctx.sent)
 }

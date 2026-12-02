@@ -63,18 +63,42 @@ const ymdShift = (ymd: string, days: number) => {
  * D-736 "이번 주 한 일 정리해 줘" — 그 7일(지난 주면 8~14일 전)의 업무 일기 · 끝낸 할 일을 날짜순으로.
  * 물음이 주간을 물을 때만 보낸다(평소 물음에는 안 실어 자료를 아낀다). 사람 이름 · 전화는 가린다(할 일과 같은 규칙).
  */
+/** D-737 월간 — 이번 달 · 지난달 · 월간 */
+// '한 달' 은 넣지 않는다('한 달 안에 받을 수 있어?' 같은 물음에 기록을 싣지 않게)
+const MONTH_ASK = /이번\s*달|금월|지난\s*달|저번\s*달|월간/
+const LAST_MONTH = /지난\s*달|저번\s*달/
+
+/** 물음이 가리키는 기간(주 · 달) — 없으면 null */
+export function periodOf(question: string, today: string): { from: string; to: string; label: string } | null {
+  if (MONTH_ASK.test(question)) {
+    const [y, m] = today.split('-').map(Number)
+    if (LAST_MONTH.test(question)) {
+      const py = m === 1 ? y - 1 : y
+      const pm = m === 1 ? 12 : m - 1
+      const last = new Date(py, pm, 0).getDate()
+      return { from: `${py}-${String(pm).padStart(2, '0')}-01`, to: `${py}-${String(pm).padStart(2, '0')}-${String(last).padStart(2, '0')}`, label: '지난달' }
+    }
+    return { from: `${today.slice(0, 7)}-01`, to: today, label: '이번 달' }
+  }
+  if (WEEK_ASK.test(question)) {
+    const last = LAST_WEEK.test(question)
+    const to = last ? ymdShift(today, -7) : today
+    return { from: ymdShift(to, -6), to, label: last ? '지난 주' : '이번 주' }
+  }
+  return null
+}
+
 export function weekSection(journal: readonly JournalEntry[], clients: readonly ClientOpsRecord[], today: string, question: string): AssistSection | null {
-  if (!WEEK_ASK.test(question)) return null
-  const last = LAST_WEEK.test(question)
-  const to = last ? ymdShift(today, -7) : today
-  const from = ymdShift(to, -6)
+  const period = periodOf(question, today)
+  if (!period) return null
+  const { from, to } = period
   const inRange = (d: string | null | undefined) => !!d && d.slice(0, 10) >= from && d.slice(0, 10) <= to
   const byId = new Map(clients.map((c) => [c.id, c]))
   const picked = journal
     .filter((j) => j.serviceKey !== 'personal' && (inRange(j.entryDate) || (j.completed && inRange(j.completedAt))))
     .sort((a, b) => (a.completed && inRange(a.completedAt) ? a.completedAt!.slice(0, 10) : a.entryDate).localeCompare(b.completed && inRange(b.completedAt) ? b.completedAt!.slice(0, 10) : b.entryDate))
   if (!picked.length) return null
-  const rows = picked.slice(-60).map((j) => {
+  const rows = picked.slice(-80).map((j) => {
     const c = j.clientId ? byId.get(j.clientId) : undefined
     const done = j.completed && inRange(j.completedAt)
     return {
@@ -85,7 +109,7 @@ export function weekSection(journal: readonly JournalEntry[], clients: readonly 
       상태: done ? '끝냄' : j.completed ? '이후 끝냄' : j.entryType === 'follow_up' ? '할 일' : '',
     }
   })
-  return { name: `${last ? '지난 주' : '이번 주'} 기록(${from} ~ ${to} · 업무 일기 · 끝낸 할 일)`, rows, ...(picked.length > rows.length ? { total: picked.length } : {}) }
+  return { name: `${period.label} 기록(${from} ~ ${to} · 업무 일기 · 끝낸 할 일)`, rows, ...(picked.length > rows.length ? { total: picked.length } : {}) }
 }
 
 /**
