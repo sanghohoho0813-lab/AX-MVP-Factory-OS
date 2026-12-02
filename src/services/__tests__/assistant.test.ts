@@ -333,6 +333,8 @@ const mem = (id: string, text: string, extra: Partial<Memory> = {}): Memory => (
   check("V3 칸 이름 · 사람 이름은 '(이름)' · 업체 이름은 그대로", sec?.name === PANEL_MEMORY_NAME && !flat.includes('김한빛') && flat.includes('(이름) 대표님') && flat.includes('한솔테크'), sec)
   const m = panelExplicitMemory('기억해 줘: 한솔테크는 세금계산서를 월말에 받음', list, { id: 'n1', owner: 'u1', clientId: 'cli_hansol', at: NOW })
   check("V4 '기억해 줘: …' → 직접 적은 기억(이 화면 업체 꼬리표) · 겹치면 안 넣음 · 물음은 기억 아님", m?.kind === 'manual' && m.clientId === 'cli_hansol' && m.text === '한솔테크는 세금계산서를 월말에 받음' && panelExplicitMemory('기억해 줘: 첫 상담은 무료로 한다', list, { id: 'n2', owner: 'u1', clientId: '', at: NOW }) === null && panelExplicitMemory('이거 기억해 줘?', list, { id: 'n3', owner: 'u1', clientId: '', at: NOW }) === null, m)
+  const w = panelExplicitMemory('기억해 줘: 다움에너지는 오전 통화', list, { id: 'n4', owner: 'u1', clientId: '', at: NOW, where: '오늘 대화창' })
+  check("V4b D-735 대화 밖에서 넣은 기억은 '어디서' 만(열 대화 없음 — conversationId '')", w?.source?.title === '오늘 대화창' && w.source.conversationId === '', w?.source)
   const s12 = Array.from({ length: 12 }, (_, i) => ({ name: `s${i}`, rows: [] }))
   const memSec = { name: PANEL_MEMORY_NAME, rows: [{ 기억: 'x' }] }
   check('V5 기억 칸은 맨 앞(작아서) · 화면 칸이 이미 12개면 맨 뒤(화면 칸을 밀어내지 않게)', withMemorySection([{ name: 'a', rows: [] }], memSec)[0].name === PANEL_MEMORY_NAME && withMemorySection(s12, memSec)[0].name === 's0' && withMemorySection(s12, memSec).at(-1)?.name === PANEL_MEMORY_NAME)

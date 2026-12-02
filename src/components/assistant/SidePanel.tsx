@@ -235,7 +235,12 @@ export function MemoryPanel({
               <span className="t-meta text-slate-500">
                 {[m.pinned ? '고정' : '', m.kind === 'knowledge' ? '배운 것' : m.kind === 'manual' ? '직접 넣음' : '', clientName(m.clientId), m.updatedAt.slice(5, 10).replace('-', '/')].filter(Boolean).join(' · ')}
               </span>
-              {m.source && onOpenSource ? (
+              {/* D-735 대화 밖(오른쪽 AI 도우미 · 오늘 대화창)에서 넣은 기억 — 어디서 넣었는지 글자만(열 대화가 없다) */}
+              {m.source && !m.source.conversationId ? (
+                <span className="t-meta max-w-[12rem] truncate text-slate-500" data-testid="as-mem-where">
+                  {m.source.title}에서
+                </span>
+              ) : m.source && onOpenSource ? (
                 <button type="button" onClick={() => onOpenSource(m.source!.conversationId)} className="tap t-meta max-w-[12rem] truncate rounded px-1 font-semibold text-brand-700 hover:underline" data-testid="as-mem-source" title={`나온 대화 — ${m.source.title}`}>
                   {m.source.title} ›
                 </button>

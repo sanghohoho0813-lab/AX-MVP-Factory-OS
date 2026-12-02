@@ -69,11 +69,11 @@ export function panelMemorySection(memories: readonly Memory[], question: string
 }
 
 /** "기억해 줘: …" → 새 기억(겹치면 null) */
-export function panelExplicitMemory(text: string, existing: readonly Memory[], meta: { id: string; owner: string; clientId: string; at: string }): Memory | null {
+export function panelExplicitMemory(text: string, existing: readonly Memory[], meta: { id: string; owner: string; clientId: string; at: string; where?: string }): Memory | null {
   const t = explicitMemory(text)
   if (!t) return null
   if (!freshMemories([{ text: t, ref: '' }], existing).length) return null
-  return { id: meta.id, text: t, clientId: meta.clientId, owner: meta.owner, kind: 'manual', source: null, pinned: false, createdAt: meta.at, updatedAt: meta.at }
+  return { id: meta.id, text: t, clientId: meta.clientId, owner: meta.owner, kind: 'manual', source: meta.where ? { conversationId: '', title: meta.where } : null, pinned: false, createdAt: meta.at, updatedAt: meta.at }
 }
 
 /* ------------------------------------------------------------------ */
@@ -117,14 +117,15 @@ export async function memoryForClient(ws: string | null, owner: string, question
 
 /** "기억해 줘: …" 를 기억 창고에 — 넣었으면 그 기억(아니면 null) */
 export async function rememberFromPanel(ws: string | null, owner: string, text: string, path: string): Promise<Memory | null> {
-  return rememberForClient(ws, owner, text, clientFromPath(path))
+  return rememberForClient(ws, owner, text, clientFromPath(path), '오른쪽 AI 도우미')
 }
 
-export async function rememberForClient(ws: string | null, owner: string, text: string, clientId: string): Promise<Memory | null> {
+/** where — 기억 창고에 '…에서' 로 보일 곳(D-735) */
+export async function rememberForClient(ws: string | null, owner: string, text: string, clientId: string, where = '오늘 대화창'): Promise<Memory | null> {
   if (!explicitMemory(text)) return null
   const { memories } = await load(ws, owner)
   const at = new Date().toISOString()
-  const m = panelExplicitMemory(text, memories, { id: `aim_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`, owner, clientId, at })
+  const m = panelExplicitMemory(text, memories, { id: `aim_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`, owner, clientId, at, where })
   if (!m) return null
   const { saveMemory } = await import('./store')
   await saveMemory(ws, m)

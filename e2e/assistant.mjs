@@ -699,7 +699,8 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   check('V3 누르면 AI 비서 오른쪽에 그 글(물음 · 답) · [이 글로 대화]', (await page.getByTestId('as-doc-body').innerText()).includes('고용지원금 신청부터') && (await page.getByTestId('as-doc-use').count()) === 1)
   await page.getByTestId('as-mem-toggle').click()
   await page.getByTestId('as-mem-panel').waitFor({ timeout: 8000 })
-  check("W3 AI 비서 기억 창고에 업체 화면에서 넣은 기억이 그대로(다른 화면 · 다른 기기 같은 창고)", (await page.getByTestId('as-mem-list').innerText()).includes('한솔테크는 세금계산서를 월말에 받음'))
+  const memRow = page.getByTestId('as-mem-row').filter({ hasText: '한솔테크는 세금계산서를 월말에 받음' })
+  check("W3 AI 비서 기억 창고에 업체 화면에서 넣은 기억이 그대로(다른 화면 · 다른 기기 같은 창고) · D-735 '오른쪽 AI 도우미에서'", (await memRow.count()) === 1 && (await memRow.getByTestId('as-mem-where').innerText()).includes('오른쪽 AI 도우미에서'), await memRow.innerText().catch(() => ''))
   // D-731 찾기(Ctrl K) '내가 쓴 글' — 스레드 기록표의 글을 낱말로 → 누르면 스레드 글 칸에 그 글
   await page.evaluate(() => {
     const key = 'axmvp.module.marketing.threads'
