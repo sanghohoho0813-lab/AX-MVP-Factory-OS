@@ -13,6 +13,7 @@ import { findClients } from '../homeAsk/homeAsk'
 import { personNames, safeText } from '../aiAssist/context'
 import { ASSISTANT_ID, attachmentSection, memorySection, priorSection, type ChatAttachment, type ChatMessage, type Memory } from './model'
 import { activitySection, type ActivityEntry } from './activity'
+import { NOTICE_KIND_WORD, outboundNotices } from '../outbound'
 
 export interface TurnInput {
   question: string
@@ -41,6 +42,26 @@ export interface TurnSent {
   todos: number
   /** D-712 같이 보낸 '화면에서 한 AI 일' 수 */
   activities: number
+  /** D-727 같이 보낸 '오늘 고객에게 보낼 안내' 수(오늘 [보낼 안내] 판과 같은 목록) */
+  notices: number
+}
+
+/**
+ * D-727 오늘 고객에게 보낼 안내 — 오늘 화면 [보낼 안내] 판 · 오늘 대화창(D-670)과 같은 목록(outboundNotices).
+ * 업체 · 종류 · 한 줄만 — 문구 · 연락처 · 사람 이름은 보내지 않는다(문구는 오늘 [보낼 안내] 에 만들어져 있다).
+ */
+export function noticeSection(clients: readonly ClientOpsRecord[], today: string): AssistSection | null {
+  const list = outboundNotices(clients, today)
+  if (!list.length) return null
+  const byId = new Map(clients.map((c) => [c.id, c]))
+  return {
+    name: '오늘 고객에게 보낼 안내(문구는 오늘 [보낼 안내] 에 만들어져 있음)',
+    rows: list.slice(0, 20).map((n) => {
+      const c = byId.get(n.clientId)
+      return { 업체: n.companyName, 종류: NOTICE_KIND_WORD[n.kind], 내용: safeText(n.title, c ? personNames(c) : [], 120) }
+    }),
+    total: list.length,
+  }
 }
 
 /** 열린 할 일(늦은 것 · 오늘 · 7일 안 · 고정) — 업체 이름과 함께 */
@@ -101,6 +122,7 @@ export async function buildTurnContext(i: TurnInput): Promise<TurnContext> {
   const prior = maskSection(priorSection(i.prior), names)
   const acts = maskSection(activitySection(i.activities ?? [], focusIds, nameOf), names)
   const todos = todoSection(i.journal, i.clients, i.today)
+  const notices = noticeSection(i.clients, i.today)
   let parts: { bundle: AssistBundle; rename?: (n: string) => string }[] = []
   if (focus.length) {
     const [{ buildInsights }, { clientBundle }] = await Promise.all([import('../clientInsights'), import('../aiAssist/builders')])
@@ -112,7 +134,7 @@ export async function buildTurnContext(i: TurnInput): Promise<TurnContext> {
     { title: 'AI 비서', today: i.today, purpose: '이 사람의 중소기업 컨설팅 일을 돕는 한 대화창 — 기억 · 업체 자료 · 할 일을 알고 이어서 답한다' },
     {
       before: [memSec, attSec, acts].filter((s): s is AssistSection => !!s),
-      after: [todos, prior].filter((s): s is AssistSection => !!s),
+      after: [todos, notices, prior].filter((s): s is AssistSection => !!s),
     },
   )
   return {
@@ -127,6 +149,7 @@ export async function buildTurnContext(i: TurnInput): Promise<TurnContext> {
       attachments: i.attachments.length,
       todos: todos?.rows.length ?? 0,
       activities: acts?.rows.length ?? 0,
+      notices: notices?.rows.length ?? 0,
     },
   }
 }

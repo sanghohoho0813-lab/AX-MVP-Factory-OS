@@ -2,6 +2,7 @@
  * D-716 AI 비서 빈 화면 '오늘 먼저' — 묻기 전에 먼저 꺼내 주는 한 줄들(규칙 · AI 부르기 0).
  * 대표(2026-12-02) "GPT · 클로드를 먼저 찾는 게 아니라 내 운영 체계를 먼저 찾게."
  *   1. 할 일 — 늦은 것 · 오늘 것이 있으면 '늦은 할 일 n · 오늘 n — 무엇부터?' → 누르면 그 물음을 AI 비서에게(할 일 목록을 같이 보냄)
+ *      D-727 오늘 고객에게 보낼 안내가 있으면 '· 보낼 안내 n' 도 같은 줄에(보낼 안내 목록도 같이 보냄)
  *   2. 방금 화면에서 한 AI 일(48시간 안) — '…' 이어서 다듬기 → 그 글을 붙인 새 대화
  *   3. 이어 할 대화(7일 안) — '…' 이어서 → 그 대화 열기
  * 많아야 셋 · 한 줄씩(글자 수 한도 — 화면에서 한 줄이 넘지 않게 제목은 줄인다).
@@ -16,6 +17,8 @@ export type BriefChip =
   | { key: 'conv'; label: string; convId: string }
 
 export const BRIEF_TODO_ASK = '내 할 일 가운데 늦은 것 · 오늘 것을 무엇부터 하면 좋을지 순서를 정해 줘'
+/** D-727 오늘 고객에게 보낼 안내도 있으면 — 할 일과 같이 순서를 묻는다(보낼 안내 목록은 AI 비서가 같이 보낸다) */
+export const BRIEF_NOTICE_ASK = '내 할 일(늦은 것 · 오늘 것)과 오늘 고객에게 보낼 안내를 무엇부터 하면 좋을지 순서를 정해 줘'
 
 const short = (s: string, n: number) => {
   const t = String(s ?? '').replace(/\s+/g, ' ').trim()
@@ -46,12 +49,15 @@ export function briefChips(input: {
   today: string
   now: Date
   activeId?: string
+  /** D-727 오늘 고객에게 보낼 안내 수(오늘 [보낼 안내] 판과 같은 목록) */
+  notices?: number
 }): BriefChip[] {
   const out: BriefChip[] = []
   const c = todoCounts(input.journal, input.today)
-  if (c.late || c.today) {
-    const parts = [c.late ? `늦은 할 일 ${c.late}` : '', c.today ? `오늘 ${c.today}` : ''].filter(Boolean)
-    out.push({ key: 'todo', label: `${parts.join(' · ')} — 무엇부터?`, ask: BRIEF_TODO_ASK })
+  const n = Math.max(0, input.notices ?? 0)
+  if (c.late || c.today || n) {
+    const parts = [c.late ? `늦은 할 일 ${c.late}` : '', c.today ? `오늘 ${c.today}` : '', n ? `보낼 안내 ${n}` : ''].filter(Boolean)
+    out.push({ key: 'todo', label: `${parts.join(' · ')} — 무엇부터?`, ask: n ? BRIEF_NOTICE_ASK : BRIEF_TODO_ASK })
   }
   const act = [...input.activities].filter((a) => hoursAgo(a.at, input.now) <= 48).sort((a, b) => b.at.localeCompare(a.at))[0]
   if (act) out.push({ key: 'act', label: `'${short(act.title, 12)}' 이어서 다듬기`, actId: act.id })

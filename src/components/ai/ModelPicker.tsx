@@ -43,8 +43,9 @@ export function useAiChoice(): [AiChoice | null, (c: AiChoice | null) => void] {
 /**
  * popover — 띠(AI 도우미 줄)처럼 좁은 곳에서는 판을 단추 아래에 띄운다(줄 높이가 출렁이지 않게). 바깥을 누르거나 Esc 면 닫힘.
  * testId — 같은 화면에 여럿일 때 시험이 고를 수 있게(기본 model-pick)
+ * up — 화면 맨 아래(입력칸 밑)에 둘 때 판을 단추 위로 띄운다 · compact — 둘레 단추(파일 넣기 같은)와 같은 높이 · 글자(D-726 AI 비서)
  */
-export function ModelPicker({ className = '', tone = 'light', popover = false, testId = 'model-pick' }: { className?: string; tone?: 'light' | 'dark'; popover?: boolean; testId?: string }) {
+export function ModelPicker({ className = '', tone = 'light', popover = false, testId = 'model-pick', up = false, compact = false }: { className?: string; tone?: 'light' | 'dark'; popover?: boolean; testId?: string; up?: boolean; compact?: boolean }) {
   const [choice, setChoice] = useAiChoice()
   // D-629 다른 AI 단추 · 방금 보낸 질문이 받아 둔 서버 모델 목록이 있으면 그것부터(단추 글이 처음부터 맞게)
   const [status, setStatus] = useState<AssistStatus | null>(() => peekAssistStatus())
@@ -92,7 +93,7 @@ export function ModelPicker({ className = '', tone = 'light', popover = false, t
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
-        className={`tap t-sub inline-flex min-h-11 max-w-full min-w-0 items-center gap-1.5 self-start rounded-(--radius-control) px-3 font-semibold ${tone === 'dark' ? 'bg-white/15 text-white ring-1 ring-white/30 hover:bg-white/25' : 'border border-violet-300 bg-white text-violet-900 hover:bg-violet-50'}`}
+        className={`tap inline-flex max-w-full min-w-0 items-center gap-1.5 self-start font-semibold ${compact ? 't-meta min-h-9 rounded-full px-2.5' : 't-sub min-h-11 rounded-(--radius-control) px-3'} ${tone === 'dark' ? 'bg-white/15 text-white ring-1 ring-white/30 hover:bg-white/25' : compact ? 'text-violet-800 hover:bg-violet-50' : 'border border-violet-300 bg-white text-violet-900 hover:bg-violet-50'}`}
         data-testid={testId}
         data-model={effective.model}
         data-mode={auto ? 'auto' : 'manual'}
@@ -103,7 +104,7 @@ export function ModelPicker({ className = '', tone = 'light', popover = false, t
         <ChevronDown aria-hidden="true" className={`size-4 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>
       {open && (
-        <div className={`rounded-(--radius-control) bg-white text-slate-900 shadow-(--shadow-card) ${popover ? 'absolute right-0 z-40 mt-2 w-[min(26rem,calc(100vw-2rem))]' : ''}`} data-testid="model-pick-panel">
+        <div className={`rounded-(--radius-control) bg-white text-slate-900 shadow-(--shadow-card) ${popover ? `absolute right-0 z-40 w-[min(26rem,calc(100vw-2rem))] ${up ? 'bottom-full mb-2 max-h-[60vh] overflow-y-auto' : 'mt-2'}` : ''}`} data-testid="model-pick-panel">
           <Suspense fallback={<p className="t-sub px-3 py-2.5 text-slate-500" data-testid="model-pick-loading">불러오는 중…</p>}>
             <ModelRow status={status} effective={effective} choice={choice} open setOpen={(v) => setOpen(v)} setChoice={(c) => setChoice(c)} loadStatus={load} />
           </Suspense>

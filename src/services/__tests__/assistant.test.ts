@@ -3,7 +3,9 @@
  */
 import { ATTACH_BUDGET, MAX_MESSAGES, attachmentSection, conversationMarkdown, conversationOf, docFileName, explicitMemory, freshMemories, groupByDay, memoryOf, memorySection, priorSection, sameMemory, splitAnswer, titleFrom, withMessage, type ChatMessage, type Conversation, type Memory } from '../assistant/model'
 import { fitForSave } from '../assistant/store'
-import { maskNames, todoSection } from '../assistant/turn'
+import { buildTurnContext, maskNames, noticeSection, todoSection } from '../assistant/turn'
+import { outboundNotices } from '../outbound'
+import { normalizeClientOps } from '../clientOpsService'
 import { activityFromRun, activityOf, activitySection, answerText, clientFromPath, mergeActivity, monthRowId, prevMonth, type ActivityEntry } from '../assistant/activity'
 import type { AssistRun } from '../aiAssist/client'
 import { looksLikeQuestion, searchAiRecords, snippet } from '../assistant/search'
@@ -12,7 +14,7 @@ import { safeOpenPath } from '../clientOpsService'
 import { clientAiRows } from '../../components/assistant/ClientAiWork'
 import { memoryGroupOf } from '../../components/assistant/SidePanel'
 import { attachFailText, attachReadOf, cleanAttachText } from '../assistant/attach'
-import { BRIEF_TODO_ASK, briefChips, todoCounts } from '../assistant/brief'
+import { BRIEF_NOTICE_ASK, BRIEF_TODO_ASK, briefChips, todoCounts } from '../assistant/brief'
 import { AUDIO_FILE_CHUNK_SEC, AUDIO_FILE_RATE, audioCostOf, bytesToBase64, chunkPlan, encodeWav16, fileHeardText, fileLinesOf, fileTranscribeContext, isQuiet } from '../assistant/audioFile'
 import { isCustomerHiddenPath, MODULES } from '../../config/moduleRegistry'
 import type { JournalEntry } from '../../types/bridge'
@@ -260,6 +262,39 @@ const mem = (id: string, text: string, extra: Partial<Memory> = {}): Memory => (
   const back = conversationOf({ title: 't', messages: [], pinned: true }, { id: 'c1' }, NOW)!
   const plain = conversationOf({ title: 't', messages: [] }, { id: 'c2' }, NOW)!
   check('S2 저장 모양 — 고정은 true 일 때만 · 예전 대화는 고정 아님', back.pinned === true && plain.pinned === undefined)
+}
+
+// 20. D-727 오늘 고객에게 보낼 안내도 같이(오늘 [보낼 안내] 판과 같은 목록)
+{
+  const T = '2026-11-24'
+  const rec = normalizeClientOps({
+    id: 'n1', workspaceId: 'w', companyName: '(주)한빛정밀', representativeName: '김한빛', contactPhone: '010-1234-5678',
+    nextAction: '2차 미팅 · 오후 2시', nextActionDueDate: '2026-11-25',
+    fees: [{ id: 'over', serviceKey: null, kind: 'success', label: '착수금', amount: 3_300_000, agentFee: 500_000, agentName: '박영업', agentPaidAt: null, dueDate: '2026-11-20', receivedAt: null, note: '' }],
+    createdAt: '2026-11-01T00:00:00Z', updatedAt: '2026-11-01T00:00:00Z',
+  } as never)
+  const quiet = normalizeClientOps({ id: 'n2', workspaceId: 'w', companyName: '조용한회사', createdAt: '2026-11-01T00:00:00Z', updatedAt: '2026-11-01T00:00:00Z' } as never)
+  const sec = noticeSection([rec, quiet], T)
+  const flat = JSON.stringify(sec?.rows ?? [])
+  check(
+    "T1 보낼 안내 구역 — 오늘 [보낼 안내] 와 같은 수 · 업체 · 종류 · 한 줄만(문구 · 전화 · 대표 이름 · 영업자 0)",
+    !!sec && sec.rows.length === outboundNotices([rec, quiet], T).length && sec.rows.length === 2 && sec.rows[0].업체 === '(주)한빛정밀' && /미팅/.test(String(sec.rows[0].내용)) &&
+      !flat.includes('010-') && !flat.includes('김한빛') && !flat.includes('안녕하세요') && !flat.includes('박영업'),
+    sec?.rows,
+  )
+  check('T2 보낼 안내가 없으면 구역도 없음', noticeSection([quiet], T) === null)
+  const ctx = await buildTurnContext({ question: '오늘 뭐부터 할까?', attachments: [], prior: [], memories: [], clients: [rec, quiet], journal: [], clientId: '', today: T })
+  const names = ctx.bundle.context.sections.map((x) => x.name)
+  check("T3 AI 비서가 보내는 자료에 '오늘 고객에게 보낼 안내' · 답 아래 한 줄 수(sent.notices)", ctx.sent.notices === 2 && names.some((n) => n.startsWith('오늘 고객에게 보낼 안내')), { names, n: ctx.sent.notices })
+  const now = new Date('2026-11-24T09:00:00+09:00')
+  const only = briefChips({ journal: [], activities: [], convs: [], today: T, now, notices: 2 })
+  const late = briefChips({ journal: [{ id: 'a', entryDate: T, entryType: 'follow_up', content: 'a', dueDate: '2026-11-20' } as JournalEntry], activities: [], convs: [], today: T, now, notices: 2 })
+  check(
+    "T4 '오늘 먼저' — 보낼 안내만 있어도 한 줄 · 할 일과 같은 줄('· 보낼 안내 n') · 누르면 보낼 안내까지 순서를 묻는 말",
+    only.length === 1 && only[0].label === '보낼 안내 2 — 무엇부터?' && (only[0] as { ask: string }).ask === BRIEF_NOTICE_ASK &&
+      late[0].label === '늦은 할 일 1 · 보낼 안내 2 — 무엇부터?' && BRIEF_NOTICE_ASK.includes('무엇부터 하면 좋을지'),
+    [only, late],
+  )
 }
 
 console.log(`\nassistant: ${passed} passed, ${failed} failed`)

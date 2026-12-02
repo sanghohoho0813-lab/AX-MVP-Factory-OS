@@ -487,6 +487,21 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   await page.waitForFunction((n) => document.querySelectorAll('[data-testid="as-bot"]').length > n && !document.querySelector('[data-testid="as-busy"]'), nb, { timeout: 20000 })
   check('M2 Enter 는 보내기 · 칸 비움', (await page.getByTestId('as-input').inputValue()) === '' && lastUser().includes('첫 줄'))
 
+  // D-726 입력칸 밑 모델 고르기 — 다른 AI 단추와 같은 선택 · 판은 단추 위로(화면 안) · Esc 로 닫힘
+  const modelBtn = page.getByTestId('as-model')
+  const inputBox = await page.getByTestId('as-input').boundingBox()
+  const mBox = await modelBtn.boundingBox()
+  check('M3 입력칸 밑에 [모델 · …] 단추(자동이 기본)', !!mBox && !!inputBox && mBox.y >= inputBox.y + inputBox.height - 1 && /모델 · /.test(await modelBtn.innerText()), await modelBtn.innerText().catch(() => ''))
+  await modelBtn.click()
+  await page.getByTestId('model-pick-panel').waitFor({ timeout: 5000 })
+  await page.waitForTimeout(400)
+  const pBox = await page.getByTestId('model-pick-panel').boundingBox()
+  check('M4 판이 단추 위로 열림 · 화면 안', !!pBox && !!mBox && pBox.y + pBox.height <= mBox.y + 1 && pBox.y >= 0, { pBox, mBox })
+  await shot(page, 'pc-model')
+  await page.keyboard.press('Escape')
+  await page.waitForTimeout(200)
+  check('M5 Esc 로 닫힘', (await page.getByTestId('model-pick-panel').count()) === 0)
+
   check('N1 화면 오류 0', errors.length === 0, errors)
   await ctx.close()
 }
@@ -706,6 +721,13 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
     list.push({ id: 'jl2', entryDate: day(0), entryType: 'follow_up', content: '다움에너지 전화', clientId: 'cli_daum', dueDate: day(0) })
     list.push({ id: 'jl3', entryDate: day(-3), entryType: 'follow_up', content: '끝낸 일', dueDate: day(-2), completed: true })
     localStorage.setItem(key, JSON.stringify(list))
+    // D-727 내일 업체 약속 하나 — 오늘 [보낼 안내] 에 '내일 2차 미팅' 안내가 생긴다(다른 업체 약속 · 돈 안내는 지워 하나만)
+    const ck = 'axmvp.v1.operations_clients'
+    const cl = JSON.parse(localStorage.getItem(ck) ?? '[]')
+    for (const c of cl) { c.nextAction = ''; c.nextActionDueDate = ''; c.fees = []; c.docRequests = [] }
+    const h = cl.find((c) => c.id === 'cli_hansol')
+    if (h) { h.nextAction = '2차 미팅 · 오후 2시'; h.nextActionDueDate = day(1) }
+    localStorage.setItem(ck, JSON.stringify(cl))
   })
   await page.goto(BASE + '/assistant', { waitUntil: 'networkidle' })
   await page.getByTestId('assistant-page').waitFor()
@@ -714,10 +736,12 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   const briefTodo = page.locator('[data-testid="as-brief-chip"][data-kind="todo"]')
   check('P1b \'오늘 먼저\' — 늦은 할 일 1 · 오늘 1(끝낸 것 빼고) · 같은 물음 단추는 빠짐', (await briefTodo.count()) === 1 && /늦은 할 일 1 · 오늘 1/.test(await briefTodo.innerText()) && (await page.getByTestId('as-suggest').count()) === 2, await page.getByTestId('as-empty').innerText())
   await shot(page, 'm-empty')
+  const briefLabel = await briefTodo.innerText()
   await briefTodo.click()
   await page.waitForFunction(() => document.querySelectorAll('[data-testid="as-bot"]').length > 0 && !document.querySelector('[data-testid="as-busy"]'), null, { timeout: 20000 })
   const ub = lastUser()
   check('P1c 누르면 할 일 순서 물음 · 늦은 할 일이 보낸 자료에', ub.includes('무엇부터 하면 좋을지') && ub.includes('한솔테크 서류 회신 확인') && ub.includes('늦음'), ub.slice(0, 300))
+  check("P1d D-727 '오늘 먼저' 줄에 '보낼 안내 1' · 누르면 보낸 자료에 '오늘 고객에게 보낼 안내 — 내일 2차 미팅'(안내 문구 · 전화 0)", /보낼 안내 1/.test(briefLabel) && ub.includes('오늘 고객에게 보낼 안내') && ub.includes('2차 미팅') && !ub.includes('안녕하세요,') && !/010-\d{3,4}-\d{4}/.test(ub), { briefLabel, ub: ub.slice(0, 600) })
   await page.waitForTimeout(300)
   if (await page.getByTestId('as-doc-close').isVisible().catch(() => false)) await page.getByTestId('as-doc-close').click()
   await page.getByTestId('as-new').click()
@@ -739,6 +763,14 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   const boxBottom = await page.evaluate(() => document.querySelector('[data-testid="assistant-page"]').getBoundingClientRect().bottom)
   check('P8 대화 칸이 아래 메뉴에 가리지 않음(질문칸 보임)', boxBottom <= navTop + 1, { boxBottom, navTop })
   await page.getByTestId('as-list-close').click()
+  // D-726 휴대폰에서도 모델 단추 · 판이 화면 안(옆 넘침 0)
+  await page.getByTestId('as-model').click()
+  await page.getByTestId('model-pick-panel').waitFor({ timeout: 5000 })
+  await page.waitForTimeout(400)
+  const mp = await page.getByTestId('model-pick-panel').boundingBox()
+  check('P9 390 모델 판이 화면 안 · 넘침 0', !!mp && mp.x >= 0 && mp.x + mp.width <= 391 && mp.y >= 0 && (await overflowX(page)) <= 0, mp)
+  await shot(page, 'm-model')
+  await page.keyboard.press('Escape')
   check('P7 390 화면 오류 0', errors.length === 0, errors)
   await ctx.close()
 }

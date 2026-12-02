@@ -23,6 +23,7 @@ import { generateId } from '../storage/localStore'
 import { todayLocalDate } from '../lib/appClock'
 import { CHAT_TINT } from '../lib/pageChat'
 import { listClients } from '../services/clientOpsService'
+import { outboundNotices } from '../services/outbound'
 import { createJournalEntry, listJournal } from '../services/journalService'
 import { AssistError } from '../services/aiAssist/client'
 import { dueFromWhen, todoText } from '../services/aiAssist/actions'
@@ -32,6 +33,7 @@ import { ActivityPanel, DocPanel, MemoryPanel, activityMeta } from '../component
 import { loadActivities, type ActivityEntry } from '../services/assistant/activity'
 import { ACTIVITY_EVENT } from '../services/aiAssist/screenBus'
 import { ConversationList } from '../components/assistant/ConversationList'
+import { ModelPicker } from '../components/ai/ModelPicker'
 import type { ClientOpsRecord } from '../types/clientOps'
 import type { JournalEntry } from '../types/bridge'
 import { MAX_ATTACH, conversationMarkdown, docFileName, explicitMemory, freshMemories, replaceMessage, splitAnswer, titleFrom, withMessage, type ChatAttachment, type ChatMessage, type Conversation, type Memory } from '../services/assistant/model'
@@ -62,6 +64,7 @@ function sentLine(s: TurnSent): string {
     s.todos ? `할 일 ${s.todos}개` : '',
     s.attachments ? `첨부 ${s.attachments}개` : '',
     s.activities ? `화면에서 한 일 ${s.activities}개` : '',
+    s.notices ? `보낼 안내 ${s.notices}건` : '',
   ].filter(Boolean)
   return parts.length ? `${parts.join(' · ')}를 같이 보고 답했어요` : ''
 }
@@ -580,7 +583,9 @@ export function AssistantPage() {
   const lastUserId = [...active.messages].reverse().find((m) => m.role === 'user')?.id ?? ''
   const empty = active.messages.length === 0 && !busy
   // D-716 빈 화면 '오늘 먼저' — 묻기 전에 먼저 꺼내 주는 한 줄(규칙)
-  const brief = useMemo(() => (empty && !blocked ? briefChips({ journal, activities, convs, today, now: new Date(), activeId: active.id }) : []), [empty, blocked, journal, activities, convs, today, active.id])
+  // D-727 오늘 [보낼 안내] 판과 같은 목록의 수 — '오늘 먼저' 한 줄에 같이(누르면 보낼 안내 목록도 같이 보냄)
+  const noticeCount = useMemo(() => (empty ? outboundNotices(clients, today).length : 0), [empty, clients, today])
+  const brief = useMemo(() => (empty && !blocked ? briefChips({ journal, activities, convs, today, now: new Date(), activeId: active.id, notices: noticeCount }) : []), [empty, blocked, journal, activities, convs, today, active.id, noticeCount])
   const suggest = brief.some((b) => b.key === 'todo') ? SUGGEST.slice(1) : SUGGEST
   const runBrief = (b: BriefChip) => {
     if (b.key === 'todo') void send(b.ask, [])
@@ -747,7 +752,8 @@ export function AssistantPage() {
                       data-guide="fn-assistant-brief"
                     >
                       {b.key === 'todo' ? <ListTodo aria-hidden="true" className={`size-4 shrink-0 ${b.label.startsWith('늦은') ? 'text-red-600' : 'text-slate-500'}`} /> : b.key === 'act' ? <History aria-hidden="true" className="size-4 shrink-0 text-violet-600" /> : <MessageSquareText aria-hidden="true" className="size-4 shrink-0 text-slate-500" />}
-                      <span className="min-w-0 flex-1 truncate">{b.label}</span>
+                      {/* D-727 할 일 줄은 '· 보낼 안내 n' 까지 길어질 수 있어 두 줄까지(숫자가 잘리지 않게) */}
+                      <span className={`min-w-0 flex-1 ${b.key === 'todo' ? 'line-clamp-2 break-keep py-1.5' : 'truncate'}`}>{b.label}</span>
                       <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-slate-400" />
                     </button>
                   ))}
@@ -775,7 +781,7 @@ export function AssistantPage() {
                     <ul className="t-sub flex flex-col gap-1 text-slate-700" role="status" data-testid="as-steps">
                       <li>✓ 질문 읽기{busy.sent?.clients.length ? ` · 업체 ${busy.sent.clients.map((c) => c.name).join(' · ')}` : ''}</li>
                       {busy.sent ? (
-                        <li>✓ 기억 {busy.sent.memories}개 · 앞선 대화 {busy.sent.priorTurns}개 · 할 일 {busy.sent.todos}개{busy.sent.attachments ? ` · 첨부 ${busy.sent.attachments}개` : ''}{busy.sent.activities ? ` · 화면에서 한 일 ${busy.sent.activities}개` : ''} 같이 보냄</li>
+                        <li>✓ 기억 {busy.sent.memories}개 · 앞선 대화 {busy.sent.priorTurns}개 · 할 일 {busy.sent.todos}개{busy.sent.attachments ? ` · 첨부 ${busy.sent.attachments}개` : ''}{busy.sent.activities ? ` · 화면에서 한 일 ${busy.sent.activities}개` : ''}{busy.sent.notices ? ` · 보낼 안내 ${busy.sent.notices}건` : ''} 같이 보냄</li>
                       ) : null}
                       <li className="flex items-center gap-1.5">
                         <Loader2 aria-hidden="true" className="size-4 animate-spin text-violet-600" />
@@ -903,6 +909,8 @@ export function AssistantPage() {
               <Building2 aria-hidden="true" className="size-4 shrink-0" />
               <span className="truncate">{active.clientId && clientName(active.clientId) ? clientName(active.clientId) : '업체 묶기'}</span>
             </button>
+            {/* D-726 Claude 처럼 입력칸 밑에서 모델 고르기 — 다른 AI 단추와 같은 선택(자동이 기본 · 팀장 · 고객은 가장 싼 모델 그대로) */}
+            {!blocked ? <ModelPicker popover up compact className="ml-auto" testId="as-model" /> : null}
             {pickOpen ? (
               <div className="absolute bottom-full left-0 z-20 mb-1 w-72 max-w-[85vw] rounded-(--radius-panel) border border-slate-200 bg-white p-2 shadow-lg" data-testid="as-client-pick">
                 <input value={pickQ} onChange={(e) => setPickQ(e.target.value)} placeholder="업체 이름" autoFocus className="t-body min-h-10 w-full rounded-(--radius-control) border border-slate-200 px-3" aria-label="업체 찾기" />
