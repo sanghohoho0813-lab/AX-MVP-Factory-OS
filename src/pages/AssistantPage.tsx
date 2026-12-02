@@ -663,7 +663,7 @@ export function AssistantPage() {
               onClick={() => downloadText(docFileName(active.title), conversationMarkdown(active, clientName(active.clientId)))}
               aria-label="대화 내려받기"
               title="대화 내려받기(.md)"
-              className="tap rounded-full p-2 text-slate-700 hover:bg-slate-100"
+              className="tap hidden rounded-full p-2 text-slate-700 hover:bg-slate-100 sm:inline-flex"
               data-testid="as-export"
               data-guide="fn-assistant-export"
             >
@@ -951,6 +951,15 @@ export function AssistantPage() {
               onRemove={(id) => {
                 setMemories((list) => list.filter((m) => m.id !== id))
                 void removeMemory(ws, id).catch(() => undefined)
+              }}
+              onOpenSource={(cid) => {
+                if (busy) return
+                if (!convsRef.current.some((c) => c.id === cid)) {
+                  showToast('그 대화는 지워졌어요')
+                  return
+                }
+                setActiveId(cid)
+                setPanel(null)
               }}
             />
           ) : (

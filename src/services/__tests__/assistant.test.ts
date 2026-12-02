@@ -10,6 +10,7 @@ import { looksLikeQuestion, searchAiRecords, snippet } from '../assistant/search
 import { assistantToolResult, plainSummary } from '../assistant/attachClient'
 import { safeOpenPath } from '../clientOpsService'
 import { clientAiRows } from '../../components/assistant/ClientAiWork'
+import { memoryGroupOf } from '../../components/assistant/SidePanel'
 import { attachFailText, attachReadOf, cleanAttachText } from '../assistant/attach'
 import { BRIEF_TODO_ASK, briefChips, todoCounts } from '../assistant/brief'
 import { AUDIO_FILE_CHUNK_SEC, AUDIO_FILE_RATE, audioCostOf, bytesToBase64, chunkPlan, encodeWav16, fileHeardText, fileLinesOf, fileTranscribeContext, isQuiet } from '../assistant/audioFile'
@@ -243,6 +244,11 @@ const mem = (id: string, text: string, extra: Partial<Memory> = {}): Memory => (
   )
   const md = conversationMarkdown(c, '한솔테크(주)')
   check('Q1 대화 → .md — 제목 · 업체 · 나 · 첨부 이름만(글 0) · 답 본문 · 할 일 체크 · 문서 · 확인할 점 · 실패 한 줄', md.startsWith('# 한솔 상담') && md.includes('업체: 한솔테크(주)') && md.includes('- 첨부: 녹취.txt (1,200자)') && !md.includes('비밀 녹취 글') && md.includes('정책자금부터 보세요') && md.includes('- [ ] 서류 받기 (내일)') && md.includes('### 계획서') && md.includes('> 확인할 점: 공식 확인 필요') && md.includes('(답을 받지 못했어요 — 연결이 끊겼어요)') && md.includes('- **근거**'), md)
+}
+
+// 18. D-723 기억 묶음
+{
+  check('R1 기억 묶음 — 첨부에서 = 배운 것(업체 꼬리표가 있어도) · 업체 꼬리표 = 업체 · 그 밖 = 내 방식', memoryGroupOf({ kind: 'knowledge', clientId: 'c1' }) === 'knowledge' && memoryGroupOf({ kind: 'fact', clientId: 'c1' }) === 'client' && memoryGroupOf({ kind: 'manual', clientId: '' }) === 'mine' && memoryGroupOf({ kind: 'fact', clientId: '' }) === 'mine')
 }
 
 console.log(`\nassistant: ${passed} passed, ${failed} failed`)

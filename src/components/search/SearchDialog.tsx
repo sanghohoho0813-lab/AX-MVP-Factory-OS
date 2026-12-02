@@ -172,7 +172,8 @@ export function SearchDialog({ onClose }: { onClose: () => void }) {
     const list = out.slice(0, 24)
     // D-718 찾는 말을 그대로 AI 비서에게 — 물음처럼 보이면 맨 위(Enter 한 번), 아니면 맨 아래 한 줄
     if (aiOn && query.trim().length >= 2) {
-      const ask: Hit = { group: 'AI 비서', label: `AI 비서에게 묻기 — "${query.trim().slice(0, 40)}"`, sublabel: '기억 · 업체 자료 · 할 일을 같이 보고 답해요', onSelect: () => { navigate(`/assistant?ask=${encodeURIComponent(query.trim())}`); close() } }
+      // 적은 말을 이름에 되풀이하지 않는다(찾기 결과처럼 보여 '찾은 자료' 로 오해되지 않게 — 적은 말은 위 칸에 이미 있다)
+      const ask: Hit = { group: 'AI 비서', label: 'AI 비서에게 이대로 묻기', sublabel: '기억 · 업체 자료 · 할 일을 같이 보고 답해요', onSelect: () => { navigate(`/assistant?ask=${encodeURIComponent(query.trim())}`); close() } }
       return looksLikeQuestion(query) || list.length === 0 ? [ask, ...list] : [...list, ask]
     }
     return list

@@ -435,6 +435,9 @@ async function serverTests() {
     const tfNo = await post({ requestId: rid(), assistId: 'assistant.transcribe', page: 'today', context: FCTX })
     const tfWrongPage = await post({ requestId: rid(), assistId: 'assistant.transcribe', page: 'client', context: FCTX, audio: wav })
     check('RA9 녹음 파일 — 팀장 등급 403 · 소리 없음 400 · 다른 화면 이름 400 · 공급자 안 부름', tfPilot.statusCode === 403 && tfNo.statusCode === 400 && tfWrongPage.statusCode === 400 && calls.length === 0, { p: tfPilot.statusCode, n: tfNo.statusCode, w: tfWrongPage.statusCode })
+
+    const chatIns = ASSISTS['assistant.chat'].instruction.join(' ')
+    check('RA10 AI 비서 지시문이 화면이 보내는 칸 이름 그대로 — 화면에서 한 AI 일(최근) · 내 할 일(늦은 것 · 오늘 · 7일 안)(D-722)', chatIns.includes('[자료 · 화면에서 한 AI 일(최근)]') && chatIns.includes('[자료 · 내 할 일(늦은 것 · 오늘 · 7일 안)]'))
   }
   setEnv()
   {

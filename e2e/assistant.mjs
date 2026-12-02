@@ -347,7 +347,19 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   check('I5 내 말 위에 첨부 칩 · 답이 고른 \'배운 것\' 기억 두 줄', (await page.getByTestId('as-me-attach').count()) === 1 && (await page.getByTestId('as-mem-saved').last().locator('p').count()) === 2)
   await page.getByTestId('as-mem-toggle').click()
   check('I6 기억 창고에 \'배운 것\'', (await page.getByTestId('as-mem-list').innerText()).includes('배운 것'))
-  await page.getByTestId('as-mem-close').click()
+  // D-723 묶음 칩(기억이 5개 넘을 때) · 기억이 나온 대화 링크
+  if (await page.getByTestId('as-mem-kinds').count()) {
+    await page.locator('[data-testid="as-mem-kind"][data-kind="knowledge"]').click()
+    const metas = await page.getByTestId('as-mem-row').allInnerTexts()
+    check('I6b [배운 것] 칩 → 배운 것만', metas.length >= 2 && metas.every((t) => t.includes('배운 것')), metas.map((t) => t.slice(0, 40)))
+  }
+  const srcLink = page.getByTestId('as-mem-row').filter({ hasText: '배운 것' }).first().getByTestId('as-mem-source')
+  check('I6c 배운 것 줄에 나온 대화 이름 링크', (await srcLink.count()) === 1 && (await srcLink.innerText()).includes('녹취'), await srcLink.innerText().catch(() => ''))
+  await page.getByTestId('as-new').click()
+  await page.getByTestId('as-mem-toggle').click()
+  await page.getByTestId('as-mem-row').filter({ hasText: '배운 것' }).first().getByTestId('as-mem-source').click()
+  await page.waitForTimeout(300)
+  check('I6d 링크 → 기억 창고 닫히고 그 대화가 열림', (await page.getByTestId('as-mem-panel').count()) === 0 && (await page.getByTestId('as-me').first().innerText()).includes('강의 녹취 정리해 줘'))
 
   // D-715 녹취록 · 서류 아무 형식이나 — 워드(서류함과 같은 읽기 부품) · 자막(번호 · 시각 줄 빼고) · 녹음 파일은 안내 한 줄
   await page.getByTestId('as-new').click()
@@ -622,7 +634,8 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   await dlg2.locator('input').fill('정책자금 신청 조건 알려줘')
   await page.waitForTimeout(400)
   const firstGroup = await dlg2.getByTestId('search-group').first().innerText()
-  check('U4 물음처럼 적으면 찾기 창 맨 위 \'AI 비서에게 묻기\'', firstGroup === 'AI 비서' && (await dlg2.innerText()).includes('AI 비서에게 묻기'), firstGroup)
+  const dlgText = await dlg2.innerText()
+  check('U4 물음처럼 적으면 찾기 창 맨 위 \'AI 비서에게 이대로 묻기\' · 적은 말은 결과 줄에 되풀이 안 함', firstGroup === 'AI 비서' && dlgText.includes('AI 비서에게 이대로 묻기') && !dlgText.includes('조건 알려줘'), firstGroup)
   const nBefore = llm.filter((x) => x.sys.includes('(assistant.chat')).length
   await dlg2.locator('input').press('Enter')
   await page.waitForURL(/\/assistant/)

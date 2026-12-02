@@ -110,6 +110,20 @@ export function DocPanel({
   )
 }
 
+type MemoryGroup = 'all' | 'knowledge' | 'client' | 'mine'
+const MEMORY_GROUPS: { key: MemoryGroup; label: string }[] = [
+  { key: 'all', label: '전체' },
+  { key: 'knowledge', label: '배운 것' },
+  { key: 'client', label: '업체' },
+  { key: 'mine', label: '내 방식' },
+]
+/** 순수 — 배운 것(첨부에서) > 업체 꼬리표 > 그 밖(내 일 · 선호 · 직접 넣음) */
+export function memoryGroupOf(m: Pick<Memory, 'kind' | 'clientId'>): Exclude<MemoryGroup, 'all'> {
+  if (m.kind === 'knowledge') return 'knowledge'
+  if (m.clientId) return 'client'
+  return 'mine'
+}
+
 export function MemoryPanel({
   memories,
   clientName,
@@ -119,9 +133,12 @@ export function MemoryPanel({
   onEdit,
   onPin,
   onRemove,
+  onOpenSource,
 }: {
   memories: readonly Memory[]
   clientName: (id: string) => string
+  /** D-723 이 기억이 나온 대화 열기(그 대화가 남아 있을 때만) */
+  onOpenSource?: (conversationId: string) => void
   /** D-714 찾기에서 온 기억 — 그 말로 걸러 연다 */
   initialQuery?: string
   onClose: () => void
@@ -134,12 +151,20 @@ export function MemoryPanel({
   const [adding, setAdding] = useState('')
   const [edit, setEdit] = useState<{ id: string; text: string } | null>(null)
   const [shown, setShown] = useState(20)
+  // D-723 묶음으로 보기 — 배운 것(첨부 · 녹취) · 업체(업체 꼬리표) · 내 방식(업체 없는 사실 · 직접 넣음)
+  const [kind, setKind] = useState<MemoryGroup>('all')
+  const counts = useMemo(() => {
+    const c: Record<MemoryGroup, number> = { all: memories.length, knowledge: 0, client: 0, mine: 0 }
+    for (const m of memories) c[memoryGroupOf(m)] += 1
+    return c
+  }, [memories])
   const list = useMemo(() => {
     const t = q.trim().toLowerCase()
-    const hit = t ? memories.filter((m) => m.text.toLowerCase().includes(t) || clientName(m.clientId).toLowerCase().includes(t)) : [...memories]
+    const pool = kind === 'all' ? [...memories] : memories.filter((m) => memoryGroupOf(m) === kind)
+    const hit = t ? pool.filter((m) => m.text.toLowerCase().includes(t) || clientName(m.clientId).toLowerCase().includes(t)) : pool
     // 고정한 것이 맨 위 — 저장된 순서(불러올 때)와 같게
     return hit.sort((a, b) => Number(b.pinned) - Number(a.pinned))
-  }, [memories, q, clientName])
+  }, [memories, q, clientName, kind])
   return (
     <section aria-label="기억 창고" className="flex h-full min-h-0 flex-col" data-testid="as-mem-panel">
       <header className="flex items-center gap-2 border-b border-slate-200 px-4 py-3">
@@ -166,6 +191,23 @@ export function MemoryPanel({
             넣기
           </button>
         </form>
+        {memories.length > 5 ? (
+          <div className="flex flex-wrap gap-1.5" data-testid="as-mem-kinds">
+            {MEMORY_GROUPS.filter((g) => g.key === 'all' || counts[g.key] > 0).map((g) => (
+              <button
+                key={g.key}
+                type="button"
+                onClick={() => setKind(g.key)}
+                aria-pressed={kind === g.key}
+                className={`tap t-meta inline-flex min-h-9 items-center rounded-full border px-3 font-semibold ${kind === g.key ? 'border-brand-300 bg-white text-brand-700' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'}`}
+                data-testid="as-mem-kind"
+                data-kind={g.key}
+              >
+                {g.label} {counts[g.key]}
+              </button>
+            ))}
+          </div>
+        ) : null}
         {memories.length > 5 || q ? <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="기억 찾기" className="t-body min-h-10 rounded-(--radius-control) border border-slate-200 px-3" aria-label="기억 찾기" data-testid="as-mem-search" /> : null}
       </div>
       <ul className="min-h-0 flex-1 divide-y divide-slate-100 overflow-y-auto" data-testid="as-mem-list">
@@ -193,6 +235,11 @@ export function MemoryPanel({
               <span className="t-meta text-slate-500">
                 {[m.pinned ? '고정' : '', m.kind === 'knowledge' ? '배운 것' : m.kind === 'manual' ? '직접 넣음' : '', clientName(m.clientId), m.updatedAt.slice(5, 10).replace('-', '/')].filter(Boolean).join(' · ')}
               </span>
+              {m.source && onOpenSource ? (
+                <button type="button" onClick={() => onOpenSource(m.source!.conversationId)} className="tap t-meta max-w-[12rem] truncate rounded px-1 font-semibold text-brand-700 hover:underline" data-testid="as-mem-source" title={`나온 대화 — ${m.source.title}`}>
+                  {m.source.title} ›
+                </button>
+              ) : null}
               <span className="ml-auto flex items-center gap-0.5">
                 <button type="button" onClick={() => onPin(m.id, !m.pinned)} aria-label={m.pinned ? '고정 풀기' : '고정'} className="tap rounded-full p-2 text-slate-600 hover:bg-slate-100" data-testid="as-mem-pin">
                   {m.pinned ? <PinOff aria-hidden="true" className="size-4" /> : <Pin aria-hidden="true" className="size-4" />}
