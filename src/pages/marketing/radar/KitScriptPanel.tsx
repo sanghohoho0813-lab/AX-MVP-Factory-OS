@@ -2,13 +2,13 @@
  * D-558 '이렇게 찍으세요' AI 추천 — 제목 하나를 누르면 아래에: 길이(분) 고르기 → [AI로 대본 만들기] → 대본 → [내 보관함으로].
  * 화면 원칙: 흰 바탕 · 얇은 회색 테두리 · 보라는 AI 단추만 · 강조는 글자색(파랑 = 고른 것).
  */
-import { useState, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Link } from 'react-router-dom'
-import { ArchiveRestore, ClipboardCopy, Clock, FileText, RotateCcw, Sparkles } from 'lucide-react'
+import { ArchiveRestore, ClipboardCopy, Clock, FileText, Loader2, RotateCcw, Sparkles } from 'lucide-react'
 import { Button } from '../../../components/ui/Button'
 import { AiConfirm } from '../../../components/ai/AiConfirm'
 import { ModelPicker } from '../../../components/ai/ModelPicker'
-import { charsFor, clampMinutes, localStamp, MINUTES_MAX, SCRIPT_MINUTES, scriptError, scriptRunning, scriptSaved, scriptVersion, subscribeScript, startKitScript, type KitScript } from '../../../services/marketing/kitScript'
+import { charsFor, clampMinutes, localStamp, MINUTES_MAX, SCRIPT_MINUTES, scriptError, scriptLive, scriptRunning, scriptSaved, scriptVersion, subscribeScript, startKitScript, type KitScript } from '../../../services/marketing/kitScript'
 import type { AssistContext } from '../../../services/aiAssist/context'
 import { scoreScript } from '../../../services/marketing/postScore'
 
@@ -29,6 +29,7 @@ export function KitScriptPanel({ sKey, title, titleType, titleIndex, context, on
   useSyncExternalStore(subscribeScript, scriptVersion, scriptVersion)
   const saved = scriptSaved(sKey)
   const busy = scriptRunning(sKey)
+  const live = busy ? scriptLive(sKey) : null
   const err = scriptError(sKey)
   const [minutes, setMinutes] = useState<number>(saved?.minutes ?? 5)
   const [custom, setCustom] = useState('')
@@ -108,6 +109,7 @@ export function KitScriptPanel({ sKey, title, titleType, titleIndex, context, on
         </AiConfirm>
         {busy && <span className="t-meta text-slate-600">20~60초 — 다른 화면으로 가도 대본은 남아요.</span>}
       </div>
+      {live && live.bodies.some((b) => b.trim()) && <LiveScript bodies={live.bodies} titles={live.titles} />}
       {err && (
         <p role="alert" className="t-meta break-keep text-danger-700" data-testid="kit-script-error">
           대본을 받지 못했어요 — {err}
@@ -173,5 +175,39 @@ function ScriptScore({ title, text, minutes }: { title: string; text: string; mi
       </ul>
       {!sc.pass && <p className="t-meta mt-1 break-keep text-slate-500">위 '더 바라는 점' 칸에 고칠 곳을 적고 다시 만들면 그대로 반영해요.</p>}
     </details>
+  )
+}
+
+/**
+ * D-742 대본을 쓰는 동안 — 지금까지 쓴 부분(이름 · 대사)이 차례로 쌓이고 마지막 부분이 자란다(아래로 따라 내려감).
+ * 다 쓰면 사라지고 예전처럼 대본 · 점수 · 복사 단추가 그 자리에.
+ */
+function LiveScript({ bodies, titles }: { bodies: readonly string[]; titles: readonly string[] }) {
+  const box = useRef<HTMLDivElement>(null)
+  const len = bodies.reduce((n, b) => n + b.length, 0)
+  useEffect(() => {
+    const el = box.current
+    if (el) el.scrollTop = el.scrollHeight
+  }, [len])
+  const k = bodies.reduce((last, t, i) => (t.trim() ? i : last), 0)
+  return (
+    <div className="flex min-w-0 flex-col gap-1.5" role="status" data-testid="kit-script-live" data-part={k + 1}>
+      <p className="t-sub flex items-center gap-1.5 font-semibold text-violet-700" data-testid="kit-script-live-label">
+        <Loader2 aria-hidden="true" className="size-4 animate-spin" />
+        대본 쓰는 중 · {k + 1}번째 부분{titles[k] ? ` '${titles[k]}'` : ''}
+      </p>
+      <div ref={box} className="max-h-[22rem] overflow-y-auto rounded-(--radius-control) border border-slate-200 px-3 py-2">
+        {bodies.map((b, i) =>
+          b.trim() ? (
+            <div key={i} className="mb-3 last:mb-0">
+              {titles[i] ? <p className="t-sub font-bold text-slate-900">{titles[i]}</p> : null}
+              <p className="t-sub break-keep whitespace-pre-wrap text-slate-800 [overflow-wrap:anywhere]" data-stream="text">
+                {b.replace(/\*\*/g, '')}
+              </p>
+            </div>
+          ) : null,
+        )}
+      </div>
+    </div>
   )
 }

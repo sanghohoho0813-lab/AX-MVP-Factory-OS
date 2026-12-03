@@ -117,7 +117,7 @@ export function partialFields(raw, key = 'body') {
     let body = s.slice(begin, Math.min(i, s.length))
     if (!done) body = body.replace(/\\u[0-9a-fA-F]{0,3}$/, '').replace(/(^|[^\\])((?:\\\\)*)\\$/, '$1$2')
     try {
-      out.push({ text: JSON.parse(`"${body}"`), done })
+      out.push({ text: JSON.parse(`"${body}"`), done, at: m.index })
     } catch {
       break
     }
@@ -129,24 +129,42 @@ export function partialFields(raw, key = 'body') {
 
 /**
  * D-741 안마다 흐르는 미리 보기 — 글 쓰기 단추(스레드 · 릴스 대본 …)처럼 결과가 안(items) 여러 개일 때.
- *   { t: 'i', i, d } i번째 안에 이어 붙일 글 · { t: 'i', i, s } i번째 안을 이 글로 · { t: 'x' } 미리 보기 멈춤(겹침)
+ *   { t: 'i', i, d } i번째 안에 이어 붙일 글 · { t: 'i', i, s } i번째 안을 이 글로 · { t: 'h', i, s } i번째 안의 이름(D-742 · 다 쓴 것만) · { t: 'x' } 미리 보기 멈춤(겹침)
  * 지킴이는 makePreview 와 같다 — 안마다 이름 바꾸기 · 어느 안이든 서버만 가진 글과 40자가 겹치면 전부 멈춤 · 쓰는 중인 안은 맨 끝 40자를 남겨 둔다.
  */
-export function makeItemsPreview({ index, extra = null, known = '', emit, hold = PREVIEW_HOLD, key = 'body' }) {
+export function makeItemsPreview({ index, extra = null, known = '', emit, hold = PREVIEW_HOLD, key = 'body', titleKey = 'title' }) {
   let raw = ''
   const shown = []
+  // D-742 안 · 부분 이름(items[].title — '도입' · '1안 첫 줄') — 다 쓴 것만 · 그 본문이 시작되면 { t: 'h', i, s } (바뀔 때만)
+  const titled = []
   let stopped = false
+  const leaks = (s) => leakedChars(s, index, known) + (extra ? leakedChars(s, extra, known) : 0)
   return {
     push(chunk) {
       if (stopped || !chunk) return
       raw += chunk
+      const heads = titleKey ? partialFields(raw, titleKey) : []
       const parts = partialFields(raw, key)
+      // 본문 i 의 이름 = 앞 본문과 이 본문 사이에 다 쓴 마지막 이름(이름 없는 항목이 끼어도 번호가 밀리지 않게)
+      for (let i = 0; i < parts.length; i++) {
+        const lo = i > 0 ? parts[i - 1].at : -1
+        const head = heads.filter((h) => h.done && h.at > lo && h.at < parts[i].at).at(-1)
+        if (!head) continue
+        const h = scrubBrand(head.text).slice(0, 120)
+        if (titled[i] === h) continue
+        if (leaks(h) > 0) {
+          stopped = true
+          if (shown.some(Boolean) || titled.some(Boolean)) emit({ t: 'x' })
+          return
+        }
+        titled[i] = h
+        emit({ t: 'h', i, s: h })
+      }
       for (let i = 0; i < parts.length; i++) {
         const s = scrubBrand(parts[i].text)
-        const leak = leakedChars(s, index, known) + (extra ? leakedChars(s, extra, known) : 0)
-        if (leak > 0) {
+        if (leaks(s) > 0) {
           stopped = true
-          if (shown.some(Boolean)) emit({ t: 'x' })
+          if (shown.some(Boolean) || titled.some(Boolean)) emit({ t: 'x' })
           shown.length = 0
           return
         }

@@ -221,6 +221,9 @@ function readStore(): Record<string, KitScript> {
 }
 export const scriptSaved = (key: string): KitScript | null => memory.get(key) ?? readStore()[key] ?? null
 export const scriptRunning = (key: string) => running.has(key)
+/** D-742 쓰는 동안 부분마다 지금까지 쓴 글(부분 이름은 다 쓴 것만) — 다 쓰면 지움 */
+const live = new Map<string, { bodies: string[]; titles: string[] }>()
+export const scriptLive = (key: string) => live.get(key) ?? null
 export const scriptError = (key: string) => errors.get(key) ?? ''
 
 export function startKitScript(key: string, context: AssistContext, meta: { minutes: number; titleIndex: number; title: string; titleType: string }): void {
@@ -228,7 +231,18 @@ export function startKitScript(key: string, context: AssistContext, meta: { minu
   running.add(key)
   errors.delete(key)
   emit()
-  void callAssist({ requestId: newRequestId(), assistId: 'radar.script', page: 'radar', choice: readChoice(), context })
+  void callAssist({
+    requestId: newRequestId(),
+    assistId: 'radar.script',
+    page: 'radar',
+    choice: readChoice(),
+    context,
+    onItems: (bodies, titles) => {
+      if (!running.has(key)) return
+      live.set(key, { bodies, titles })
+      emit()
+    },
+  })
     .then((run) => {
       const got = parseScript(run.structured, { ...meta, at: run.createdAt || new Date().toISOString(), model: run.model })
       if (!got) throw new AssistError('provider_error', 'AI 답에서 대본을 찾지 못했어요 — 한 번 더 눌러 주세요.')
@@ -244,6 +258,7 @@ export function startKitScript(key: string, context: AssistContext, meta: { minu
     })
     .finally(() => {
       running.delete(key)
+      live.delete(key)
       emit()
     })
 }

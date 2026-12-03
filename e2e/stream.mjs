@@ -13,6 +13,7 @@
  *        오늘 대화창: 묻기 → '쓰는 중' 자리에 글이 자람 → 끝난 답
  *        업체 화면 오른쪽 AI 도우미: 직접 묻기 → 글이 자람 → 끝난 답(직접 물어본 것)
  *        D-741 스레드 · 릴스 [AI로 완성 글 · 대본 쓰기] → 단추 아래 'n안 쓰는 중' 상자에 글이 자람(1안 → 2안 → 3안) → 다 쓰면 글 칸에 1안
+ *        D-742 긴 영상 대본(콘텐츠 레이더 › AI 추천 제목 → 대본) '대본 쓰는 중 · n번째 부분 '이름'' · 부분마다 쌓임 · 오른쪽 AI 도우미 글 쓰기 단추 'n번째 '이름' 쓰는 중'
  *  390   AI 비서 흐르는 말풍선 · 스레드 흐르는 상자 — 넘침 0 · 질문칸 보임 · 글자 15px 이상
  *
  *   node e2e/stream.mjs http://localhost:4390        (STREAM_SHOTS=<폴더> 면 사진)
@@ -23,6 +24,7 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { seedScript } from './seed.mjs'
 import { openTools } from './pageTools.mjs'
+import { openMkDetail } from './support/mkOpen.mjs'
 
 const fromRoot = (p) => import(pathToFileURL(path.resolve(p)).href)
 const { default: handler, __resetAiAssistState } = await fromRoot('api/ai-assist.js')
@@ -67,6 +69,31 @@ const SHT_BODIES = [
 ]
 const ANSWER_SHORTS = { headline: '창업감면', items: SHT_BODIES.map((b, i) => ({ title: b.split('\n')[0].replace(/^\[[^\]]+\]\s*/, ''), tag: '리스트형', body: b, when: '약 30초', detail: i ? '창업감면 대상인지 확인해 보세요' : '창업 3년 안 세금 줄이는 법', outline: ['#창업', '#세금'] })), next: ['대상 업종 확인'] }
 
+// D-742 긴 영상 대본(radar.script) — 부분 이름 + 대사 · 사이에 이름만 있는 항목(제목 후보)
+const SCRIPT_PARTS = [
+  ['0:00 첫마디', '대표님, 창업하고 5년 안이면 세금을 반으로 줄이는 제도가 있습니다.\n오늘은 이 제도를 놓치지 않는 순서를 알려 드릴게요.'],
+  ['0:40 첫째 — 업종', '첫째, 우리 회사 업종이 대상인지부터 보세요.\n제조업 · 정보통신업 · 연구개발업 같은 업종이 대상입니다.\n음식점은 일부만 됩니다.'],
+  ['2:00 둘째 — 지역', '둘째, 회사가 어디에 있는지 보세요.\n수도권 과밀억제권역 밖이면 더 많이 줄어듭니다.\n주소를 옮기기 전에 꼭 확인하세요.'],
+]
+const ANSWER_SCRIPT = { headline: '창업감면 대본', items: [{ title: SCRIPT_PARTS[0][0], tag: '유튜브 대본', body: SCRIPT_PARTS[0][1], outline: ['자막: 세금 반'] }, { title: '제목 후보', tag: '제목', outline: ['창업 5년 세금 반으로'] }, ...SCRIPT_PARTS.slice(1).map(([t, b]) => ({ title: t, tag: '유튜브 대본', body: b }))], next: ['업종표 준비'] }
+const ANSWER_KIT = {
+  headline: 'AI 는 미끼 — 본업 준비에 붙여 대표님이 얻는 것까지(AI 추천 관점)',
+  items: [
+    { title: 'AI 추천 제목 숫자형 — 3가지', tag: '제목', when: '숫자형' },
+    { title: 'AI 추천 제목 질문형 — 알고 계세요?', tag: '제목', when: '질문형' },
+    { title: 'AI 추천 제목 방법형 — 순서', tag: '제목', when: '방법형' },
+    { title: '첫 문장', tag: '첫 문장', body: 'AI 추천 첫 문장' },
+    { title: '썸네일', tag: '썸네일', outline: ['AI 썸네일 하나'] },
+    { title: '구성', tag: '구성', outline: ['0:00 결과 먼저'] },
+  ],
+}
+// D-742 오른쪽 AI 도우미 글 쓰기 단추(radar.top5 · kind write) — 안마다 이름 · 본문
+const TOP5 = [
+  ['정책자금 거절된 회사의 공통점 3가지', '대표님, 정책자금이 거절되는 회사에는 공통점이 있습니다.\n첫째는 서류, 둘째는 신용, 셋째는 시기예요.\n오늘은 그 셋을 하나씩 짚어 볼게요.'],
+  ['고용지원금 놓치는 회사 — 이 날짜 하나', '직원 뽑고 이 날짜를 넘기면 지원금은 끝입니다.\n채용 전에 참여 신청을 먼저 해야 하는 사업이 많아요.\n달력에 이 날짜부터 적어 두세요.'],
+]
+const ANSWER_TOP5 = { headline: '이번 주는 지원금 기한 실수부터', items: TOP5.map(([t, b], i) => ({ title: t, tag: i ? '쇼츠' : '롱폼', ref: `o${i + 1}`, detail: '상담에서 자주 본 실수', outline: ['0:00 오프닝'], body: b })), next: [], caution: '' }
+
 const llm = []
 let gap = 110
 const realFetch = globalThis.fetch
@@ -98,7 +125,7 @@ globalThis.fetch = async (input, init = {}) => {
     const user = String(body.contents?.[0]?.parts?.[0]?.text ?? '')
     const asked = user.split('[대표가 더 묻는 것]').at(-1) ?? ''
     llm.push({ sys, user, stream: url.includes(':streamGenerateContent') })
-    const ans = sys.includes('(threads.write') ? ANSWER_THREADS : sys.includes('(shorts.write') ? ANSWER_SHORTS : sys.includes('(home.chat') ? { headline: HOME_HEAD, items: [], next: [] } : sys.includes('(client.ask') ? { headline: CLIENT_HEAD, items: [], next: [] } : asked.includes('비공개') ? ANSWER_LEAK : ANSWER_MAIN
+    const ans = sys.includes('(radar.script') ? ANSWER_SCRIPT : sys.includes('(radar.kit') ? ANSWER_KIT : sys.includes('(radar.top5') ? ANSWER_TOP5 : sys.includes('(threads.write') ? ANSWER_THREADS : sys.includes('(shorts.write') ? ANSWER_SHORTS : sys.includes('(home.chat') ? { headline: HOME_HEAD, items: [], next: [] } : sys.includes('(client.ask') ? { headline: CLIENT_HEAD, items: [], next: [] } : asked.includes('비공개') ? ANSWER_LEAK : ANSWER_MAIN
     if (url.includes(':streamGenerateContent')) return new Response(sseStream(ans), { status: 200, headers: { 'content-type': 'text/event-stream' } })
     return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(ans) }] }, finishReason: 'STOP' }], usageMetadata: { promptTokenCount: 3100, candidatesTokenCount: 420 } }), { status: 200 })
   }
@@ -309,6 +336,95 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   await page.waitForTimeout(600)
   const shtScript = await page.getByTestId('sht-script').inputValue().catch(() => '')
   check('G1 릴스 — 대본이 자람(앞부분부터) · 1안 → 2안 · 다 쓰면 대본 칸에 1안', s6.length >= 5 && s6.every((x) => SHT_BODIES.some((b) => norm(b).startsWith(norm(x.t)))) && l6[0]?.includes('1안 쓰는 중') && l6.some((t) => t.includes('2안 쓰는 중 · 1안 다 씀')) && (await page.getByTestId('sht-qs-live').count()) === 0 && SHT_BODIES.some((b) => norm(b) === norm(shtScript)), { n: s6.length, l6, script: shtScript.slice(0, 60) })
+
+  // H. D-742 긴 영상 대본 — 콘텐츠 레이더 › AI 추천 제목 → [AI로 n분 대본 만들기] → '대본 쓰는 중 · n번째 부분 '이름'' 상자에 부분마다 쌓임
+  await page.evaluate(() => {
+    localStorage.removeItem('axmvp.mkkit.v1')
+    localStorage.removeItem('axmvp.mkkitscript.v1')
+    localStorage.setItem('axmvp.fold.mk-more', '1')
+  })
+  await page.goto(ORIGIN + '/marketing?view=plan', { waitUntil: 'networkidle' })
+  await page.waitForTimeout(500)
+  if (await page.getByTestId('yt-sample').count()) {
+    await page.getByTestId('yt-sample').first().click()
+    await page.waitForTimeout(900)
+  }
+  await openMkDetail(page)
+  await page.getByTestId('radar-plan').waitFor({ timeout: 10000 })
+  const card = page.getByTestId('mk-keys').locator('[data-testid="radar-opp"][data-axis="axai"]').first()
+  if ((await card.getAttribute('data-open')) !== 'pin') {
+    await card.getByTestId('mk-key').click()
+    await page.waitForTimeout(150)
+  }
+  const cardKey = await card.getByTestId('mk-key').getAttribute('data-key')
+  const area = card.or(page.locator(`[data-testid="radar-opp-body"][data-for="${cardKey}"]`))
+  const kit = area.getByTestId('radar-kit')
+  if ((await kit.getAttribute('data-open')) !== '1') await kit.getByTestId('radar-kit-toggle').click()
+  await page.waitForTimeout(250)
+  {
+    const n0 = llm.length
+    const b = kit.getByTestId('radar-kit-ai-run')
+    await b.click()
+    await page.waitForTimeout(450)
+    if (llm.length === n0) await b.click()
+  }
+  await kit.getByTestId('radar-kit-ai-result').waitFor({ timeout: 15000 })
+  await kit.locator('[data-testid="radar-kit-ai-title"][data-index="2"]').click()
+  await page.waitForTimeout(250)
+  const kpanel = kit.getByTestId('kit-script')
+  await page.evaluate(() => {
+    window.__ks = []
+    window.__ksTimer = window.setInterval(() => {
+      const box = document.querySelector('[data-testid="kit-script-live"]')
+      if (!box) return
+      const label = box.querySelector('[data-testid="kit-script-live-label"]')?.textContent ?? ''
+      const parts = [...box.querySelectorAll('[data-stream="text"]')].map((e) => ({ title: e.previousElementSibling?.textContent ?? '', text: e.textContent ?? '' }))
+      const key = JSON.stringify([label, parts])
+      if (window.__ks.at(-1)?.key !== key) window.__ks.push({ key, label, parts })
+    }, 50)
+  })
+  {
+    const n0 = llm.length
+    const b = kpanel.getByTestId('kit-script-run')
+    await b.click()
+    await page.waitForTimeout(450)
+    if (llm.length === n0) await b.click()
+  }
+  await kpanel.getByTestId('kit-script-live').waitFor({ timeout: 10000 })
+  await page.waitForTimeout(1500)
+  await shot(page, 'pc-kitscript-streaming')
+  await kpanel.getByTestId('kit-script-result').waitFor({ timeout: 40000 })
+  const ks = await page.evaluate(() => (window.clearInterval(window.__ksTimer), window.__ks))
+  const scriptCall = llm.filter((x) => x.sys.includes('(radar.script')).at(-1)
+  const partOk = ks.every((x) => x.parts.every((p, i) => SCRIPT_PARTS[i] && norm(SCRIPT_PARTS[i][1]).startsWith(norm(p.text)) && (!p.title || p.title === SCRIPT_PARTS[i][0])))
+  check("H1 대본 — '대본 쓰는 중 · 1번째 부분 '0:00 첫마디'' → 2번째 → 3번째 · 부분마다 이름 + 대사가 쌓임(앞부분부터) · 사이의 '제목 후보' 로 밀리지 않음",
+    ks.length >= 5 && partOk && ks.some((x) => x.label.includes("1번째 부분 '0:00 첫마디'")) && ks.some((x) => x.label.includes("3번째 부분 '2:00 둘째 — 지역'")) && ks.some((x) => x.parts.length === 3) && scriptCall?.stream === true,
+    { n: ks.length, labels: [...new Set(ks.map((x) => x.label))].slice(0, 6), stream: scriptCall?.stream })
+  const kres = await kpanel.getByTestId('kit-script-result').innerText()
+  check('H2 다 쓰면 쓰는 중 상자는 사라지고 예전처럼 대본(부분 이름 · 대사) · 점수 · 복사', (await kpanel.getByTestId('kit-script-live').count()) === 0 && kres.includes('0:40 첫째 — 업종') && kres.includes('수도권 과밀억제권역') && (await kpanel.getByTestId('kit-script-copy').count()) === 1, kres.slice(0, 120))
+
+  // I. D-742 오른쪽 AI 도우미 글 쓰기 단추(radar.top5) — 말풍선 아래 'n번째 '이름' 쓰는 중…'
+  await openTools(page)
+  await page.getByTestId('ai-assist-chip').filter({ hasText: '이번 주 기획' }).click()
+  await watch(page, '[data-testid="ai-assist-running"] [data-stream="text"]')
+  await page.evaluate(() => {
+    window.__notes = []
+    window.__noteTimer = window.setInterval(() => {
+      const t = document.querySelector('[data-testid="ai-assist-running"] [role="status"]')?.textContent ?? ''
+      if (t && window.__notes.at(-1) !== t) window.__notes.push(t)
+    }, 50)
+  })
+  await page.getByTestId('ai-assist-confirm-go').click()
+  await page.locator('[data-testid="ai-assist-running"] [data-stream="text"]').waitFor({ timeout: 10000 })
+  await page.waitForTimeout(800)
+  await shot(page, 'pc-panel-write-streaming')
+  await page.waitForFunction(() => document.querySelector('[data-testid="ai-assist-result"]')?.getAttribute('data-assist') === 'radar.top5' && !document.querySelector('[data-testid="ai-assist-running"]'), null, { timeout: 30000 })
+  const s7 = await samples(page)
+  const n7 = await page.evaluate(() => (window.clearInterval(window.__noteTimer), window.__notes))
+  check("I1 오른쪽 AI 도우미 글 쓰기 단추 — 안 본문이 자람(앞부분부터) · '1번째 '정책자금 거절된…' 쓰는 중' → '2번째' · 끝나면 예전 답",
+    s7.length >= 4 && s7.every((x) => TOP5.some(([, b]) => norm(b).startsWith(norm(x.t)))) && n7.some((t) => t.includes("1번째 '정책자금 거절된 회사의 공통점 3가지'")) && n7.some((t) => t.includes('2번째')) && (await page.getByTestId('ai-assist-item').count()) >= 2,
+    { n: s7.length, n7 })
+  await page.keyboard.press('Escape')
 
   check('Z1 화면 오류 0', errors.length === 0, errors)
   await ctx.close()

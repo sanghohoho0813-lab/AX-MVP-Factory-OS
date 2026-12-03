@@ -1814,7 +1814,7 @@ async function streamTests() {
   }
   const per = [0, 1, 2].map((i) => ev20.filter((e) => e.t === 'i' && e.i === i).map((e) => e.d ?? '').join(''))
   check('ST20 안마다 흐르는 미리 보기 — 모은 글 = 안마다 본문 · 쓰는 중인 안은 맨 끝 40자 남김 · 1안 → 2안 → 3안 순서 · 이어 붙이기만',
-    per.every((t, i) => t === THR.items[i].body) && ahead20 <= 0 && ev20.every((e) => e.t === 'i' && typeof e.d === 'string') && ev20.findIndex((e) => e.i === 1) > ev20.findLastIndex((e) => e.i === 0) - 1, { per: per.map((x) => x.slice(0, 20)), ahead20 })
+    per.every((t, i) => t === THR.items[i].body) && ahead20 <= 0 && ev20.filter((e) => e.t === 'i').every((e) => typeof e.d === 'string') && ev20.every((e) => e.t === 'i' || e.t === 'h') && ev20.findIndex((e) => e.t === 'i' && e.i === 1) > ev20.findLastIndex((e) => e.t === 'i' && e.i === 0) - 1, { per: per.map((x) => x.slice(0, 20)), ahead20 })
 
   // ST21 어느 안이든 비공개 글을 옮기면 모두 멈춤
   const ev21: { t: string }[] = []
@@ -1840,6 +1840,25 @@ async function streamTests() {
   const run23 = await readAssistStream(streamOf([lines23]), undefined, undefined, (b) => seen23.push(b))
   check('ST23 화면이 안마다 읽음 — 이어 붙이기 · 바꾸기 · 반쯤 온 굵은 글 닫음 · 지움 → 빈 목록 · 끝 답',
     run23.structured?.headline === '끝난 답' && JSON.stringify(seen23) === JSON.stringify([['첫 안 **굵**'], ['첫 안 **굵게**'], ['첫 안 **굵게**', '둘째'], ['첫 안 **굵게**', '둘째 안'], []]), seen23)
+
+  // ST25 D-742 안 · 부분 이름 — 본문이 시작되면 그 앞 이름 · 이름만 있는 항목(제목 후보)이 끼어도 번호가 밀리지 않음
+  const SCRIPT25 = { headline: '대본', items: [
+    { title: '0:00 첫마디', tag: '유튜브 대본', body: '창업하고 5년 안이면 세금을 반으로 줄이는 제도가 있어요. 오늘은 그 순서를 알려 드릴게요.' },
+    { title: '제목 후보', tag: '제목', outline: ['후보 하나', '후보 둘'] },
+    { title: '0:40 첫째', tag: '유튜브 대본', body: '첫째, 업종이 대상인지 봐야 해요. 제조업 · 정보통신업 같은 업종이 대상이에요.' },
+  ], next: [] }
+  const ev25: { t: string; i?: number; d?: string; s?: string }[] = []
+  const pv25 = makeItemsPreview({ index: secretIndex([]), known: '', emit: (e) => ev25.push(e as { t: string; i?: number; d?: string; s?: string }) })
+  for (const c of pieces(JSON.stringify(SCRIPT25), 13)) pv25.push(c)
+  const h25 = ev25.filter((e) => e.t === 'h')
+  const firstBody1 = ev25.findIndex((e) => e.t === 'i' && e.i === 1)
+  const title1At = ev25.findIndex((e) => e.t === 'h' && e.i === 1)
+  check("ST25 부분 이름 — 본문 0 = '0:00 첫마디' · 본문 1 = '0:40 첫째'(사이의 '제목 후보' 로 밀리지 않음) · 이름이 본문보다 먼저 · 이름은 바뀔 때만",
+    h25.length === 2 && h25[0].i === 0 && h25[0].s === '0:00 첫마디' && h25[1].i === 1 && h25[1].s === '0:40 첫째' && title1At >= 0 && title1At < firstBody1, h25)
+  const seen25: { b: string[]; t: string[] }[] = []
+  const lines25 = [{ t: 'h', i: 0, s: '도입' }, { t: 'i', i: 0, d: '첫 대사' }, { t: 'h', i: 1, s: '본론' }, { t: 'i', i: 1, d: '둘째 대사' }, { t: 'end', status: 200, body: { ok: true, run: RUN14 } }].map((x) => JSON.stringify(x) + '\n').join('')
+  await readAssistStream(streamOf([lines25]), undefined, undefined, (b, t) => seen25.push({ b, t }))
+  check('ST26 화면이 이름도 같이 받음 — onItems(본문, 이름) · 이름만 먼저 와도 자리 맞춤', JSON.stringify(seen25.at(-1)) === JSON.stringify({ b: ['첫 대사', '둘째 대사'], t: ['도입', '본론'] }) && JSON.stringify(seen25[0]) === JSON.stringify({ b: [], t: ['도입'] }), seen25)
 
   // ST17 callAssist — 글을 볼 화면만 stream 을 청함 · 흘려 받은 답도 예전 답처럼
   const saved = globalThis.fetch

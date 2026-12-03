@@ -484,6 +484,8 @@ function AssistPanel({
   const [running, setRunning] = useState<string | null>(null)
   // D-740 흐르는 답(지금까지 쓴 글 · 화면에 보이는 이름으로 되돌린 것)
   const [streamText, setStreamText] = useState('')
+  // D-742 글 쓰기 단추(kind write)는 안 · 부분마다 — 지금 쓰는 것의 순번 · 이름
+  const [streamNote, setStreamNote] = useState('')
   const [error, setError] = useState<{ code: string; message: string; missing: string[]; ref?: string; provider?: string } | null>(null)
   // D-634 이 판에서 주고받은 대화(오래된 것 먼저). 맨 끝이 지금 답 — 판을 새로 열면 새 대화(지난 대화는 머리 [지난 대화])
   // D-712 판을 연 순간 — 30분 안에 가운데 화면에서 AI 로 한 일(최근 3개)은 이 대화에 먼저 보인다(판이 닫혀 있던 사이 쓴 것)
@@ -544,17 +546,39 @@ function AssistPanel({
 
   const toEnd = () => window.setTimeout(() => endRef.current?.scrollIntoView({ block: 'end', behavior: 'smooth' }), 40)
   const toTurn = () => window.setTimeout(() => turnRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 40)
+  // D-742 답이 흐르는 동안 판 맨 아래를 보고 있으면 따라 내려간다(위로 올려 읽는 중이면 그대로 · 40자마다 한 번)
+  const streamStep = Math.floor(streamText.length / 40)
+  useEffect(() => {
+    if (!running || !streamStep) return
+    let box = endRef.current?.parentElement ?? null
+    while (box && !/(auto|scroll)/.test(getComputedStyle(box).overflowY)) box = box.parentElement
+    if (box && box.scrollHeight - box.scrollTop - box.clientHeight < 200) box.scrollTop = box.scrollHeight
+  }, [streamStep, running])
 
   /**
    * opts.choice — 이번 한 번만 다른 모델(더 잘 쓰는 모델로 다시) · opts.follow — 고른 항목을 자료 맨 앞에 붙여 이어 쓰기.
    * D-629 고른 모델이 없으면(자동) 그대로 null 을 넘긴다 — 물음인지 일인지 보고 callAssist 가 모델을 정한다.
    * 지문(hash)은 화면 자료로만 — 이어 쓴 답도 '화면 자료가 바뀌었어요' 를 같은 기준으로 판단한다.
    */
+  /** D-740 · D-742 흐르는 답 — 묻는 단추는 답 본문 하나(onText) · 글 쓰기 단추는 안 · 부분마다(onItems · 지금 쓰는 것) */
+  const streamOpts = (writing: boolean, aliases: Record<string, string> | undefined) => {
+    const show = (t: string) => (t ? (unaliasAnswer({ headline: t, items: [] }, aliases)?.headline ?? t) : '')
+    if (!writing) return { onText: (t: string) => setStreamText(show(t)) }
+    return {
+      onItems: (bodies: string[], titles: string[]) => {
+        const k = bodies.reduce((last, t, i) => (t.trim() ? i : last), -1)
+        setStreamText(k < 0 ? '' : show(bodies[k]))
+        const name = k >= 0 && titles[k] ? show(titles[k]).slice(0, 30) : ''
+        setStreamNote(k < 0 ? '' : `${k + 1}번째${name ? ` '${name}'` : ''} 쓰는 중…`)
+      },
+    }
+  }
   const run = useCallback(
     async (preset: AssistPreset, askText = '', opts: { choice?: AiChoice; follow?: FollowMeta; before?: string } = {}) => {
       if (running) return
       setRunning(preset.id)
       setStreamText('')
+      setStreamNote('')
       setError(null)
       // D-244 직접 적은 질문도 보내기 전에 가린다(연락처 · 이메일 · 주민번호) — 지난 답에도 가린 글만 남긴다
       const masked = askText ? safeText(askText, [], ASK_MAX_CHAT) : ''
@@ -598,7 +622,7 @@ function AssistPanel({
         let runResult: AssistRun
         try {
           // D-638 물음 속 사람 이름도 화면 자료와 같은 별칭으로 보낸다(답은 보여 줄 때 되돌림)
-          runResult = await callAssist({ requestId, assistId: preset.id, page, choice: opts.choice ?? choice, context, ask: aliasText(masked, bundle.aliases), origin: 'panel', onText: (t) => setStreamText(t ? (unaliasAnswer({ headline: t, items: [] }, bundle.aliases)?.headline ?? t) : '') })
+          runResult = await callAssist({ requestId, assistId: preset.id, page, choice: opts.choice ?? choice, context, ask: aliasText(masked, bundle.aliases), origin: 'panel', ...streamOpts(preset.kind === 'write', bundle.aliases) })
         } finally {
           removePending(requestId)
         }
@@ -620,6 +644,7 @@ function AssistPanel({
       } finally {
         setRunning(null)
         setStreamText('')
+        setStreamNote('')
       }
     },
     [running, build, page, choice, scope],
@@ -873,7 +898,7 @@ function AssistPanel({
           </MeBubble>
           {pinNode}
           {running && streamText ? (
-            <StreamBubble testId="ai-assist-running" text={streamText} />
+            <StreamBubble testId="ai-assist-running" text={streamText} {...(streamNote ? { note: streamNote } : {})} />
           ) : running ? (
             <TypingBubble testId="ai-assist-running" note={live ? `${presetOf(running)?.label ?? '답'} — 만드는 중…(긴 글은 20~60초)` : '화면 자료를 보내고 답을 기다리는 중…(보통 5~20초)'} />
           ) : (

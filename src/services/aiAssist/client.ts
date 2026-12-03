@@ -448,16 +448,21 @@ export function tidyStream(text: string): string {
   return t
 }
 
-export async function readAssistStream(stream: ReadableStream<Uint8Array>, onText?: (text: string) => void, signal?: AbortSignal, onItems?: (bodies: string[]) => void): Promise<AssistRun> {
+export async function readAssistStream(stream: ReadableStream<Uint8Array>, onText?: (text: string) => void, signal?: AbortSignal, onItems?: (bodies: string[], titles: string[]) => void): Promise<AssistRun> {
   const reader = stream.getReader()
   const dec = new TextDecoder()
   let buf = ''
   let shown = ''
   // D-741 안마다 흐르는 본문({ t: 'i', i, d | s }) — 끝난 답(run)이 언제나 이긴다
   const bodies: string[] = []
+  // D-742 안 · 부분 이름({ t: 'h', i, s } — 다 쓴 것만)
+  const titles: string[] = []
   const showItems = () => {
     try {
-      onItems?.(bodies.map((b) => tidyStream(b ?? '')))
+      onItems?.(
+        bodies.map((b) => tidyStream(b ?? '')),
+        Array.from({ length: Math.max(titles.length, bodies.length) }, (_, j) => titles[j] ?? ''),
+      )
     } catch {
       /* 화면 쪽 오류가 답 받기를 끊지 않게 */
     }
@@ -487,10 +492,14 @@ export async function readAssistStream(stream: ReadableStream<Uint8Array>, onTex
       if (typeof ev.d === 'string') bodies[k] = (bodies[k] ?? '') + ev.d
       else if (typeof ev.s === 'string') bodies[k] = ev.s
       showItems()
+    } else if (ev.t === 'h' && Number.isInteger(ev.i) && (ev.i as number) >= 0 && (ev.i as number) < 12 && typeof ev.s === 'string') {
+      titles[ev.i as number] = ev.s
+      showItems()
     } else if (ev.t === 'x') {
       show('')
-      if (bodies.length) {
+      if (bodies.length || titles.length) {
         bodies.length = 0
+        titles.length = 0
         showItems()
       }
     }
@@ -521,7 +530,7 @@ export async function readAssistStream(stream: ReadableStream<Uint8Array>, onTex
   return Promise.reject(errorOfBody(fin.body as ErrorBody))
 }
 
-async function postAssist(body: PostBody, signal?: AbortSignal, onText?: (text: string) => void, onItems?: (bodies: string[]) => void): Promise<AssistRun> {
+async function postAssist(body: PostBody, signal?: AbortSignal, onText?: (text: string) => void, onItems?: (bodies: string[], titles: string[]) => void): Promise<AssistRun> {
   let res: Response
   try {
     res = await fetch(ASSIST_ENDPOINT, {
@@ -578,7 +587,7 @@ async function recoverRun(first: AssistError, body: PostBody, signal?: AbortSign
   throw last
 }
 
-async function callAssistOnce(req: { requestId: string; assistId: string; page: AssistPage; choice: { provider: ProviderId; model: string } | null; context: AssistContext; ask?: string; video?: AssistVideo; audio?: AssistAudio; skill?: string; signal?: AbortSignal; onText?: (text: string) => void; onItems?: (bodies: string[]) => void }): Promise<AssistRun> {
+async function callAssistOnce(req: { requestId: string; assistId: string; page: AssistPage; choice: { provider: ProviderId; model: string } | null; context: AssistContext; ask?: string; video?: AssistVideo; audio?: AssistAudio; skill?: string; signal?: AbortSignal; onText?: (text: string) => void; onItems?: (bodies: string[], titles: string[]) => void }): Promise<AssistRun> {
   const brand = brandForRequest()
   // D-629 자동이면 이 요청의 물음 · 단추로 모델을 정한다(직접 고른 모델은 그대로)
   const { choice, auto } = await resolveAssistChoice(req)
@@ -600,7 +609,7 @@ async function callAssistOnce(req: { requestId: string; assistId: string; page: 
   return run
 }
 
-export async function callAssist(req: { requestId: string; assistId: string; page: AssistPage; choice: { provider: ProviderId; model: string } | null; context: AssistContext; ask?: string; video?: AssistVideo; audio?: AssistAudio; skill?: string; signal?: AbortSignal; origin?: 'screen' | 'panel'; onText?: (text: string) => void; /** D-741 안(1안 · 2안 …)마다 흐르는 본문 — 글 쓰기 단추 */ onItems?: (bodies: string[]) => void }): Promise<AssistRun> {
+export async function callAssist(req: { requestId: string; assistId: string; page: AssistPage; choice: { provider: ProviderId; model: string } | null; context: AssistContext; ask?: string; video?: AssistVideo; audio?: AssistAudio; skill?: string; signal?: AbortSignal; origin?: 'screen' | 'panel'; onText?: (text: string) => void; /** D-741 안(1안 · 2안 …)마다 흐르는 본문 · D-742 안 이름(다 쓴 것만) — 글 쓰기 단추 */ onItems?: (bodies: string[], titles: string[]) => void }): Promise<AssistRun> {
   // D-712 가운데 화면에서 부른 AI 일은 시작 · 끝 · 실패를 알린다(오른쪽 대화 판 · 한 일 기록이 듣는다) — 대화창이 스스로 부른 것(panel)은 빼고
   const signal = req.origin !== 'panel'
   const base = { id: req.requestId, page: req.page, assistId: req.assistId, path: currentPath() }
