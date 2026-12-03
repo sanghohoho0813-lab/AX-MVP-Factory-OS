@@ -448,11 +448,20 @@ export function tidyStream(text: string): string {
   return t
 }
 
-export async function readAssistStream(stream: ReadableStream<Uint8Array>, onText?: (text: string) => void, signal?: AbortSignal): Promise<AssistRun> {
+export async function readAssistStream(stream: ReadableStream<Uint8Array>, onText?: (text: string) => void, signal?: AbortSignal, onItems?: (bodies: string[]) => void): Promise<AssistRun> {
   const reader = stream.getReader()
   const dec = new TextDecoder()
   let buf = ''
   let shown = ''
+  // D-741 안마다 흐르는 본문({ t: 'i', i, d | s }) — 끝난 답(run)이 언제나 이긴다
+  const bodies: string[] = []
+  const showItems = () => {
+    try {
+      onItems?.(bodies.map((b) => tidyStream(b ?? '')))
+    } catch {
+      /* 화면 쪽 오류가 답 받기를 끊지 않게 */
+    }
+  }
   let end: { status: number; body: Record<string, unknown> } | null = null
   const show = (t: string) => {
     shown = t
@@ -464,7 +473,7 @@ export async function readAssistStream(stream: ReadableStream<Uint8Array>, onTex
   }
   const line = (l: string) => {
     if (!l.trim()) return
-    let ev: { t?: string; d?: unknown; s?: unknown; status?: unknown; body?: unknown }
+    let ev: { t?: string; i?: unknown; d?: unknown; s?: unknown; status?: unknown; body?: unknown }
     try {
       ev = JSON.parse(l)
     } catch {
@@ -472,7 +481,19 @@ export async function readAssistStream(stream: ReadableStream<Uint8Array>, onTex
     }
     if (ev.t === 'd' && typeof ev.d === 'string') show(shown + ev.d)
     else if (ev.t === 's' && typeof ev.s === 'string') show(ev.s)
-    else if (ev.t === 'x') show('')
+    else if (ev.t === 'i' && Number.isInteger(ev.i) && (ev.i as number) >= 0 && (ev.i as number) < 12) {
+      const k = ev.i as number
+      for (let j = bodies.length; j < k; j++) bodies[j] = ''
+      if (typeof ev.d === 'string') bodies[k] = (bodies[k] ?? '') + ev.d
+      else if (typeof ev.s === 'string') bodies[k] = ev.s
+      showItems()
+    } else if (ev.t === 'x') {
+      show('')
+      if (bodies.length) {
+        bodies.length = 0
+        showItems()
+      }
+    }
     else if (ev.t === 'end') end = { status: Number(ev.status) || 0, body: ev.body && typeof ev.body === 'object' ? (ev.body as Record<string, unknown>) : {} }
   }
   try {
@@ -500,7 +521,7 @@ export async function readAssistStream(stream: ReadableStream<Uint8Array>, onTex
   return Promise.reject(errorOfBody(fin.body as ErrorBody))
 }
 
-async function postAssist(body: PostBody, signal?: AbortSignal, onText?: (text: string) => void): Promise<AssistRun> {
+async function postAssist(body: PostBody, signal?: AbortSignal, onText?: (text: string) => void, onItems?: (bodies: string[]) => void): Promise<AssistRun> {
   let res: Response
   try {
     res = await fetch(ASSIST_ENDPOINT, {
@@ -518,7 +539,7 @@ async function postAssist(body: PostBody, signal?: AbortSignal, onText?: (text: 
   if (res.status === 504 && notJson(res)) throw new AssistError('gateway_timeout', MESSAGE.gateway_timeout)
   if (!res.ok) throw await readError(res)
   // D-740 흘려 받기(화면이 원했을 때만 서버가 이 모양으로 보낸다) — 이어 받기(resume)로 다시 보낸 요청도 같은 모양일 수 있다
-  if (res.body && STREAM_TYPE.test(res.headers.get('content-type') ?? '')) return readAssistStream(res.body, onText, signal)
+  if (res.body && STREAM_TYPE.test(res.headers.get('content-type') ?? '')) return readAssistStream(res.body, onText, signal, onItems)
   if (notJson(res)) throw new AssistError('not_deployed', MESSAGE.not_deployed)
   const b = (await res.json()) as { ok: boolean; run?: AssistRun }
   if (!b || !b.run) throw new AssistError('provider_error', MESSAGE.provider_error)
@@ -557,16 +578,16 @@ async function recoverRun(first: AssistError, body: PostBody, signal?: AbortSign
   throw last
 }
 
-async function callAssistOnce(req: { requestId: string; assistId: string; page: AssistPage; choice: { provider: ProviderId; model: string } | null; context: AssistContext; ask?: string; video?: AssistVideo; audio?: AssistAudio; skill?: string; signal?: AbortSignal; onText?: (text: string) => void }): Promise<AssistRun> {
+async function callAssistOnce(req: { requestId: string; assistId: string; page: AssistPage; choice: { provider: ProviderId; model: string } | null; context: AssistContext; ask?: string; video?: AssistVideo; audio?: AssistAudio; skill?: string; signal?: AbortSignal; onText?: (text: string) => void; onItems?: (bodies: string[]) => void }): Promise<AssistRun> {
   const brand = brandForRequest()
   // D-629 자동이면 이 요청의 물음 · 단추로 모델을 정한다(직접 고른 모델은 그대로)
   const { choice, auto } = await resolveAssistChoice(req)
   // SAAS-1 이 작업공간의 브랜드 · AI 설정(있으면) — 서버는 대표가 아닌 계정에만 쓴다
   // D-740 글이 흐르는 것을 볼 화면(onText)만 흘려 받기를 청한다 — 서버가 흘려 보낼 수 없으면 예전처럼 한 번에 온다
-  const body: PostBody = { requestId: req.requestId, assistId: req.assistId, page: req.page, choice, context: req.context, ask: req.ask ?? '', ...(req.video ? { video: req.video } : {}), ...(req.audio ? { audio: req.audio } : {}), ...(req.skill ? { skill: req.skill } : {}), ...(brand ? { brand } : {}), ...(req.onText ? { stream: true } : {}) }
+  const body: PostBody = { requestId: req.requestId, assistId: req.assistId, page: req.page, choice, context: req.context, ask: req.ask ?? '', ...(req.video ? { video: req.video } : {}), ...(req.audio ? { audio: req.audio } : {}), ...(req.skill ? { skill: req.skill } : {}), ...(brand ? { brand } : {}), ...(req.onItems ? { stream: 'items' } : req.onText ? { stream: true } : {}) }
   let run: AssistRun
   try {
-    run = await postAssist(body, req.signal, req.onText)
+    run = await postAssist(body, req.signal, req.onText, req.onItems)
   } catch (e) {
     // D-638 끊김 · 같은 요청 처리 중 · 이미 처리됨 → 같은 번호로 이어 받기(멈추기는 그대로 끝)
     if (!(e instanceof AssistError) || !RECOVER_CODES.has(e.code) || req.signal?.aborted) throw e
@@ -579,7 +600,7 @@ async function callAssistOnce(req: { requestId: string; assistId: string; page: 
   return run
 }
 
-export async function callAssist(req: { requestId: string; assistId: string; page: AssistPage; choice: { provider: ProviderId; model: string } | null; context: AssistContext; ask?: string; video?: AssistVideo; audio?: AssistAudio; skill?: string; signal?: AbortSignal; origin?: 'screen' | 'panel'; onText?: (text: string) => void }): Promise<AssistRun> {
+export async function callAssist(req: { requestId: string; assistId: string; page: AssistPage; choice: { provider: ProviderId; model: string } | null; context: AssistContext; ask?: string; video?: AssistVideo; audio?: AssistAudio; skill?: string; signal?: AbortSignal; origin?: 'screen' | 'panel'; onText?: (text: string) => void; /** D-741 안(1안 · 2안 …)마다 흐르는 본문 — 글 쓰기 단추 */ onItems?: (bodies: string[]) => void }): Promise<AssistRun> {
   // D-712 가운데 화면에서 부른 AI 일은 시작 · 끝 · 실패를 알린다(오른쪽 대화 판 · 한 일 기록이 듣는다) — 대화창이 스스로 부른 것(panel)은 빼고
   const signal = req.origin !== 'panel'
   const base = { id: req.requestId, page: req.page, assistId: req.assistId, path: currentPath() }

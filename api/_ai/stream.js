@@ -90,6 +90,85 @@ export function makePreview({ index, extra = null, known = '', emit, hold = PREV
 }
 
 /**
+ * D-741 쓰는 중인 JSON 에서 같은 이름 칸의 글을 모두(앞에서부터) — 안(1안 · 2안 · 3안)의 본문(items[].body)처럼.
+ * 마지막 칸만 아직 안 닫혔을 수 있다(done=false). 규칙을 어긴 글이 나오면 그 앞까지만.
+ */
+export function partialFields(raw, key = 'body') {
+  const s = String(raw ?? '')
+  const re = new RegExp(`"${key}"\\s*:\\s*"`, 'g')
+  const out = []
+  let m
+  while ((m = re.exec(s))) {
+    const begin = m.index + m[0].length
+    let i = begin
+    let done = false
+    while (i < s.length) {
+      const c = s[i]
+      if (c === '\\') {
+        i += 2
+        continue
+      }
+      if (c === '"') {
+        done = true
+        break
+      }
+      i += 1
+    }
+    let body = s.slice(begin, Math.min(i, s.length))
+    if (!done) body = body.replace(/\\u[0-9a-fA-F]{0,3}$/, '').replace(/(^|[^\\])((?:\\\\)*)\\$/, '$1$2')
+    try {
+      out.push({ text: JSON.parse(`"${body}"`), done })
+    } catch {
+      break
+    }
+    if (!done) break
+    re.lastIndex = i + 1
+  }
+  return out
+}
+
+/**
+ * D-741 안마다 흐르는 미리 보기 — 글 쓰기 단추(스레드 · 릴스 대본 …)처럼 결과가 안(items) 여러 개일 때.
+ *   { t: 'i', i, d } i번째 안에 이어 붙일 글 · { t: 'i', i, s } i번째 안을 이 글로 · { t: 'x' } 미리 보기 멈춤(겹침)
+ * 지킴이는 makePreview 와 같다 — 안마다 이름 바꾸기 · 어느 안이든 서버만 가진 글과 40자가 겹치면 전부 멈춤 · 쓰는 중인 안은 맨 끝 40자를 남겨 둔다.
+ */
+export function makeItemsPreview({ index, extra = null, known = '', emit, hold = PREVIEW_HOLD, key = 'body' }) {
+  let raw = ''
+  const shown = []
+  let stopped = false
+  return {
+    push(chunk) {
+      if (stopped || !chunk) return
+      raw += chunk
+      const parts = partialFields(raw, key)
+      for (let i = 0; i < parts.length; i++) {
+        const s = scrubBrand(parts[i].text)
+        const leak = leakedChars(s, index, known) + (extra ? leakedChars(s, extra, known) : 0)
+        if (leak > 0) {
+          stopped = true
+          if (shown.some(Boolean)) emit({ t: 'x' })
+          shown.length = 0
+          return
+        }
+        const next = s.slice(0, parts[i].done ? s.length : Math.max(0, s.length - hold))
+        const before = shown[i] ?? ''
+        if (next === before || (next.length < before.length && before.startsWith(next))) continue
+        if (next.startsWith(before)) emit({ t: 'i', i, d: next.slice(before.length) })
+        else emit({ t: 'i', i, s: next })
+        shown[i] = next
+      }
+    },
+    get stopped() {
+      return stopped
+    },
+    /** 지금까지 보낸 안들 */
+    get shown() {
+      return shown.join('')
+    },
+  }
+}
+
+/**
  * 공급자의 SSE 글(줄마다 'data: {...}')을 읽어 한 덩이씩 넘긴다. '[DONE]' 은 끝.
  * 줄이 잘려 와도 다음 조각과 이어 붙여 읽는다.
  */

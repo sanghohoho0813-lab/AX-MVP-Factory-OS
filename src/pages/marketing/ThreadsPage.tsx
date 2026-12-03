@@ -343,6 +343,8 @@ function WritePanel({ caseFor, onCaseUsed, draft, setDraft, editing, setEditing,
   const tpl = draft.template ? templateOf(draft.template) : undefined
   const hotKeys = new Set((weekRef?.items ?? []).map((x) => x.template))
   const [ai, setAi] = useState<{ busy: boolean; error: string; drafts: ThreadDraft[] }>({ busy: false, error: '', drafts: [] })
+  // D-741 AI 가 쓰는 동안 안마다 지금까지 쓴 글(다 쓰면 예전처럼 1안이 글 칸에)
+  const [live, setLive] = useState<string[]>([])
   // D-559 [AI로 고칠 곳만 고쳐 쓰기] — 고친 글(fixed)이 글 칸에 그대로 있는 동안만 [고치기 전으로](before)
   // D-560 직접 [완성 글 쓰기] 를 누르면 새 1안이 글 칸에 — 예전 글은 같은 [되돌리기] 로(why = 'new')
   // D-561 auto = [완성 글 쓰기] 뒤 90점이 안 돼 자동으로 한 번 더 다듬는 중
@@ -443,10 +445,11 @@ function WritePanel({ caseFor, onCaseUsed, draft, setDraft, editing, setEditing,
     if (ai.busy || fix.busy) return
     const atClick = bodyNow.current
     setAi({ busy: true, error: '', drafts: [] })
+    setLive([])
     const use = pick ?? { goal: draft.goal, template: draft.template, tag: draft.tag }
     try {
       const context = writeContext(use)
-      const run = await callAssist({ requestId: newRequestId(), assistId: 'threads.write', page: 'threads', choice: readChoice(), context })
+      const run = await callAssist({ requestId: newRequestId(), assistId: 'threads.write', page: 'threads', choice: readChoice(), context, onItems: setLive })
       const { drafts: raw, tag } = parseThreadDrafts(run.structured, myTags)
       if (!raw.length) throw new AssistError('provider_error', 'AI 답에서 글을 찾지 못했어요 — 다시 눌러 주세요.')
       // D-561 한 번 누르면 90점까지 — 점수 높은 안이 1안(글 칸에 들어갈 안)
@@ -672,7 +675,7 @@ function WritePanel({ caseFor, onCaseUsed, draft, setDraft, editing, setEditing,
         picked={!!draft.template && draft.formatBy !== 'rec'}
         onChangeFormat={openFormats}
         facts={<FactsBox value={draft.facts} onChange={(v) => set({ facts: v })} testPrefix="thr" what="글" onCase={cases.open} />}
-        ai={{ ok: aiOk, busy: ai.busy, error: ai.error, label: 'AI로 완성 글 쓰기', onRun: () => void runQuick() }}
+        ai={{ ok: aiOk, busy: ai.busy, error: ai.error, label: 'AI로 완성 글 쓰기', onRun: () => void runQuick(), live }}
         fallback={{ label: aiOk ? '뼈대만 받기' : '뼈대로 시작', onClick: startSkeleton }}
         // D-630 [직접 쓰기] — 예전 2단계 한 줄에 있던 단추(같은 시험 이름) · 글 칸이 열려 있으면 숨김
         onHand={editorOpen ? undefined : openEditor}

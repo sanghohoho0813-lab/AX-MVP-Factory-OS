@@ -28,7 +28,7 @@ import { customerLabel, customerOutput, stripOwnerContext } from './_ai/customer
 import { __resetUsageState, legacyAudience, myAccess, releaseUsage, reserveUsage, settleUsage, usageReady, usageUnits } from './_ai/usage.js'
 import { loadResult, saveResult } from './_ai/results.js'
 import { PROVIDERS, __resetProviderCache, callModel, cleanChoice, defaultChoice, priceOf, probeProvider, providerBase, providerKey, publicCatalog, streamModel, tierModel, tierOf } from './_ai/providers.js'
-import { makePreview } from './_ai/stream.js'
+import { makeItemsPreview, makePreview } from './_ai/stream.js'
 
 const IDEM_TTL = 15 * 60_000
 /** D-638 답 다시 받기 — 이 서버가 아직 쓰는 중이면 이만큼 기다린다(그 뒤엔 '아직 쓰는 중' 으로 답하고 화면이 다시 묻는다) */
@@ -198,7 +198,7 @@ class UsageError extends Error {
   }
 }
 
-async function runOnce(assist, choice, body, role, video = null, deadline = Date.now() + maxDurationMs() - AFTER_AI_MS, audio = null, onPreview = null) {
+async function runOnce(assist, choice, body, role, video = null, deadline = Date.now() + maxDurationMs() - AFTER_AI_MS, audio = null, onPreview = null, previewMode = 'head') {
   const key = providerKey(choice.provider)
   const base = providerBase(choice.provider)
   // D-264 화면 자료 · 물음 · 대표 기준에서도 쓰지 않는 이름 · 출처 이름을 지우고 보낸다
@@ -253,7 +253,8 @@ async function runOnce(assist, choice, body, role, video = null, deadline = Date
   // D-740 답이 흐른다 — 화면이 원하고 · 흘려 보낼 수 있는 길이고 · 검색 · 영상 · 녹음 · 고객 마케팅(고객 이름 바꾸기가 끝에만 있음)이 아닐 때만.
   //   미리 보기도 지킴이를 지난 글만(stream.js) · 흘려 받기를 공급자가 거절하면 예전처럼 한 번에
   if (!out && onPreview && !assist.research && !customerMk) {
-    const preview = makePreview({ index: secrets(), extra: own, known, emit: onPreview })
+    // D-741 'items' — 글 쓰기 단추(안 여러 개)는 안마다 본문을 · 그 밖은 답 본문(headline) 하나
+    const preview = (previewMode === 'items' ? makeItemsPreview : makePreview)({ index: secrets(), extra: own, known, emit: onPreview })
     try {
       out = await streamModel(timed(), (t) => preview.push(t))
     } catch (e) {
@@ -440,7 +441,9 @@ export default async function handler(req, res) {
   // D-740 화면이 흘려 받기를 원하면(stream) — 지킴이를 지난 첫 글이 나올 때 머리를 보내고 한 줄에 한 덩이(NDJSON).
   //   그 전에 막히면(권한 · 한도 · 장부 · 공급자 오류) 예전과 같은 상태 번호 · JSON. 머리를 보낸 뒤 끝은 마지막 줄 { t: 'end', status, body } —
   //   몸통은 예전 JSON 답과 같다(화면이 같은 길로 읽는다). 흘려 보낼 수 없는 곳(시험 흉내 등)은 예전 그대로.
-  const wantStream = body.stream === true && typeof res.write === 'function' && !video && !audio
+  // D-741 stream: 'items' 면 안마다 본문(스레드 · 릴스 대본처럼 안이 여러 개인 글 쓰기 단추)
+  const previewMode = body.stream === 'items' ? 'items' : 'head'
+  const wantStream = (body.stream === true || body.stream === 'items') && typeof res.write === 'function' && !video && !audio
   let streaming = false
   const onPreview = wantStream
     ? (ev) => {
@@ -503,7 +506,7 @@ export default async function handler(req, res) {
     }
     let run
     try {
-      run = await runOnce(assist, choice, body, who.role, video, deadline, audio, onPreview)
+      run = await runOnce(assist, choice, body, who.role, video, deadline, audio, onPreview, previewMode)
     } catch (e) {
       // AI 가 실패하면 센 것을 돌려준다 — 같은 요청 번호로 다시 해도 한 번만 센다
       if (charged) await releaseUsage(token, body.requestId)

@@ -18,8 +18,8 @@
  *   [뼈대만 받기 · 예시로 시작] · [첫마디 10개 보기] 는 접힌 한 줄 [더 보기] 안으로(예전 [더 정하기(선택)] — 같은 접기 열쇠 · 같은 시험 이름).
  *   [더 보기] 는 들어올 때마다 접힌 채(펼친 것을 기억하지 않는다 · [모두 펼치기] 를 해 둔 사람만 처음부터 펼침). 2단계(글 칸)는 글이 생긴 뒤에야 그 아래에.
  */
-import { useState, type ReactNode } from 'react'
-import { ChevronDown, Flame, NotebookPen, Pin, SlidersHorizontal, Sparkles, Wand2 } from 'lucide-react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { ChevronDown, Flame, Loader2, NotebookPen, Pin, SlidersHorizontal, Sparkles, Wand2 } from 'lucide-react'
 import { Button } from '../../components/ui/Button'
 import { Fold, HintTip, foldAllOpen } from '../../components/ui/fold'
 import type { TopicChip } from '../../services/marketing/quickStart'
@@ -87,7 +87,8 @@ export function QuickStart({
   top?: ReactNode
   /** 사실 목록 · 더 쓸 사실(접힘) */
   facts?: ReactNode
-  ai: { ok: boolean; busy: boolean; error: string; label: string; onRun: () => void }
+  /** live — D-741 AI 가 쓰는 동안 안(1안 · 2안 …)마다 지금까지 쓴 글(서버 지킴이를 지난 글 · 다 쓰면 예전처럼 1안이 글 칸에) */
+  ai: { ok: boolean; busy: boolean; error: string; label: string; onRun: () => void; live?: readonly string[] }
   /** AI 를 못 쓸 때 · 기다리기 싫을 때(규칙 · 예시) */
   fallback?: { label: string; onClick: () => void }
   /** AI 가 쓴 다른 안 */
@@ -201,6 +202,7 @@ export function QuickStart({
               {ai.ok ? '완성 글이 아래 글 칸에 들어가요.' : '뼈대가 글 칸에 들어가요.'}
             </p>
           )}
+          {ai.busy && ai.live?.some((t) => t.trim()) && <LiveDraft bodies={ai.live} testId={`${testPrefix}-qs-live`} />}
           {ai.error && (
             <p role="alert" className="t-sub break-keep text-danger-700" data-testid={`${testPrefix}-qs-error`}>
               {ai.error}
@@ -284,6 +286,31 @@ export function QuickStart({
         </Fold>
         </div>
       </div>
+    </div>
+  )
+}
+
+/**
+ * D-741 AI 가 쓰는 동안 — 지금 쓰는 안(가장 뒤 안)의 글이 자라며 보인다. 'n안 쓰는 중' 한 줄 + 글(아래로 따라 내려감).
+ * 다 쓰면 이 상자는 사라지고 예전처럼 점수가 가장 높은 안이 글 칸에 들어간다(다른 안은 그 아래).
+ */
+function LiveDraft({ bodies, testId }: { bodies: readonly string[]; testId: string }) {
+  const k = bodies.reduce((last, t, i) => (t.trim() ? i : last), 0)
+  const text = (bodies[k] ?? '').replace(/\*\*/g, '')
+  const box = useRef<HTMLParagraphElement>(null)
+  useEffect(() => {
+    const el = box.current
+    if (el) el.scrollTop = el.scrollHeight
+  }, [text])
+  return (
+    <div className="rounded-(--radius-control) border border-slate-200 bg-white px-3 py-2.5" role="status" data-testid={testId} data-draft={k + 1}>
+      <p className="t-sub flex items-center gap-1.5 font-semibold text-violet-700" data-testid={`${testId}-label`}>
+        <Loader2 aria-hidden="true" className="size-4 animate-spin" />
+        AI가 {k + 1}안 쓰는 중{k > 0 ? ` · ${k}안 다 씀` : ''}
+      </p>
+      <p ref={box} className="t-body mt-1.5 max-h-64 overflow-y-auto break-keep whitespace-pre-line text-slate-800" data-stream="text">
+        {text}
+      </p>
     </div>
   )
 }

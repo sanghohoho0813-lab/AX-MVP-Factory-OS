@@ -267,6 +267,8 @@ function WritePanel({ caseFor, onCaseUsed, draft, setDraft, editing, setEditing,
   const formats = formatsFor(draft.platform, draft.aim)
   const fmt = draft.format ? formatOf(draft.format) : undefined
   const [ai, setAi] = useState<{ busy: boolean; error: string; drafts: ShortDraft[] }>({ busy: false, error: '', drafts: [] })
+  // D-741 AI 가 쓰는 동안 안마다 지금까지 쓴 글(다 쓰면 예전처럼 1안이 글 칸에)
+  const [live, setLive] = useState<string[]>([])
   // D-559 [AI로 고칠 곳만 고쳐 쓰기] — 고친 대본(fixed)이 칸에 그대로 있는 동안만 [고치기 전으로]
   // D-561 auto = [완성 대본 쓰기] 뒤 90점이 안 돼 자동으로 한 번 더 다듬는 중
   const [fix, setFix] = useState<{ busy: boolean; error: string; before: { script: string; caption: string; hashtags: string } | null; fixed: string; why?: 'fix' | 'new'; auto?: boolean }>({ busy: false, error: '', before: null, fixed: '' })
@@ -397,10 +399,11 @@ function WritePanel({ caseFor, onCaseUsed, draft, setDraft, editing, setEditing,
     if (ai.busy || fix.busy) return
     const atClick = { script: bodyNow.current, caption: draft.caption, hashtags: draft.hashtags }
     setAi({ busy: true, error: '', drafts: [] })
+    setLive([])
     const use = pick ?? { aim: draft.aim, format: draft.format }
     try {
       const context = writeContext(use)
-      const run = await callAssist({ requestId: newRequestId(), assistId: 'shorts.write', page: 'shorts', choice: readChoice(), context })
+      const run = await callAssist({ requestId: newRequestId(), assistId: 'shorts.write', page: 'shorts', choice: readChoice(), context, onItems: setLive })
       const { drafts: raw, checks } = parseShortDrafts(run.structured)
       if (!raw.length) throw new AssistError('provider_error', 'AI 답에서 대본을 찾지 못했어요 — 다시 눌러 주세요.')
       // D-561 한 번 누르면 90점까지 — 점수 높은 안이 1안(대본 칸에 들어갈 안)
@@ -606,7 +609,7 @@ function WritePanel({ caseFor, onCaseUsed, draft, setDraft, editing, setEditing,
           </div>
         }
         facts={<FactsBox value={draft.facts} onChange={(v) => set({ facts: v })} testPrefix="sht" what="영상" onCase={cases.open} />}
-        ai={{ ok: aiOk, busy: ai.busy, error: ai.error, label: 'AI로 완성 대본 쓰기', onRun: () => void runQuick() }}
+        ai={{ ok: aiOk, busy: ai.busy, error: ai.error, label: 'AI로 완성 대본 쓰기', onRun: () => void runQuick(), live }}
         fallback={{ label: '예시로 시작', onClick: startExample }}
         // D-630 [직접 쓰기] — 예전 2단계 한 줄에 있던 단추(같은 시험 이름) · 대본 칸이 열려 있으면 숨김
         onHand={editorOpen ? undefined : openEditor}

@@ -18,7 +18,7 @@ import { ASSIST_PRESETS, askPresetOf } from '../aiAssist/presets'
 import { safeText, personNames, RefBook, clientRow, normRef } from '../aiAssist/context'
 import { betterModel, dueFromWhen, isSamePage, pointsAtTodo, refLabel, todoText, unaliasAnswer } from '../aiAssist/actions'
 import { AssistError, __resetAssistStatusCache, __setRecoverTimes, assistMessage, callAssist, fetchAssistStatus, peekAssistStatus, providerMessage, readAssistStream, tidyStream } from '../aiAssist/client'
-import { PREVIEW_HOLD, makePreview, partialField } from '../../../api/_ai/stream.js'
+import { PREVIEW_HOLD, makeItemsPreview, makePreview, partialField, partialFields } from '../../../api/_ai/stream.js'
 import { leakedChars } from '../../../api/_ai/guard.js'
 import { failReportBody, isAccountSide, isOperatorSide, reportAssistFail } from '../aiAssist/failReport'
 import { askWeight, autoPlan, classifyAsk, pickAuto, presetWeight } from '../aiAssist/autoModel'
@@ -1784,6 +1784,63 @@ async function streamTests() {
   const tidyBad = tidy.filter(([a, b]) => tidyStream(a) !== b).map(([a, b]) => [a, tidyStream(a), b])
   check('ST18 쓰는 중인 글의 끝 — 반쯤 온 * 빼기 · 열린 굵은 글 닫기 · 표시만 있는 마지막 줄 빼기 · 다 쓴 글은 그대로', tidyBad.length === 0, tidyBad)
 
+  // ST19 D-741 쓰는 중인 JSON 에서 안마다 본문
+  const pfFull = JSON.stringify({ headline: '주제', items: [{ title: '1안', body: '첫 안 "본문"\n끝' }, { title: '2안', body: '둘째 안 쓰는 중이에요' }] })
+  const pf = partialFields(pfFull.slice(0, pfFull.indexOf('쓰는') + 2))
+  const pf0 = partialFields('{"headline":"주제","items":[{"title":"1안"')
+  const pfEsc = partialFields('{"items":[{"body":"글 안에 \\"body\\": \\"이건 글\\" 이 있어요"},{"body":"둘')
+  check('ST19 안마다 본문 — 닫힌 안 · 쓰는 중인 안 · 아직 없으면 빈 목록 · 글 속 "body" 글자는 칸으로 안 봄',
+    pf.length === 2 && pf[0].text === '첫 안 "본문"\n끝' && pf[0].done && pf[1].text === '둘째 안 쓰는' && !pf[1].done && pf0.length === 0 && pfEsc.length === 2 && pfEsc[0].text.includes('"body": "이건 글"') && pfEsc[1].text === '둘', { pf, pfEsc })
+
+  // ST20 안마다 흐르는 미리 보기 — 다 쓴 안은 마저 · 쓰는 중인 안은 맨 끝 40자 남김 · 안 번호
+  const THR = { headline: '고용지원금', items: [
+    { title: '직원 뽑기 전에 이것부터.', tag: 'A', body: '직원 뽑기 전에 이것부터.\n고용지원금은 채용 뒤엔 못 받는 게 있어요.\n신청 시기를 먼저 확인해야 해요.\n\n쓸 사람?', when: '쓸 사람?', detail: '', outline: [] },
+    { title: '2안 첫 줄', tag: 'G', body: '2안 첫 줄 — 1년 · 2년 · 3년 가운데 언제 뽑을지 먼저 정하세요.\n그래야 받을 수 있는 돈이 보여요.', when: '', detail: '', outline: [] },
+    { title: '3안 첫 줄', tag: 'P', body: '3안 첫 줄 — 지난달 상담한 업체 이야기예요. 채용 전에 물어봤으면 600만 원을 더 받을 수 있었어요.', when: '', detail: '', outline: [] },
+  ], next: [] }
+  const ev20: { t: string; i?: number; d?: string; s?: string }[] = []
+  const pv20 = makeItemsPreview({ index: secretIndex([]), known: '', emit: (e) => ev20.push(e as { t: string; i?: number; d?: string }) })
+  let fed20 = ''
+  let ahead20 = 0
+  for (const c of pieces(JSON.stringify(THR), 11)) {
+    fed20 += c
+    pv20.push(c)
+    const parts = partialFields(fed20)
+    const last = parts.at(-1)
+    if (last && !last.done) {
+      const got = ev20.filter((e) => e.t === 'i' && e.i === parts.length - 1).map((e) => e.d ?? '').join('')
+      ahead20 = Math.max(ahead20, got.length - Math.max(0, last.text.length - PREVIEW_HOLD))
+    }
+  }
+  const per = [0, 1, 2].map((i) => ev20.filter((e) => e.t === 'i' && e.i === i).map((e) => e.d ?? '').join(''))
+  check('ST20 안마다 흐르는 미리 보기 — 모은 글 = 안마다 본문 · 쓰는 중인 안은 맨 끝 40자 남김 · 1안 → 2안 → 3안 순서 · 이어 붙이기만',
+    per.every((t, i) => t === THR.items[i].body) && ahead20 <= 0 && ev20.every((e) => e.t === 'i' && typeof e.d === 'string') && ev20.findIndex((e) => e.i === 1) > ev20.findLastIndex((e) => e.i === 0) - 1, { per: per.map((x) => x.slice(0, 20)), ahead20 })
+
+  // ST21 어느 안이든 비공개 글을 옮기면 모두 멈춤
+  const ev21: { t: string }[] = []
+  const pv21 = makeItemsPreview({ index: idx, known: '', emit: (e) => ev21.push(e) })
+  const leakThr = { headline: '주제', items: [{ title: '1안', body: '평범한 첫 안 — 채용 전에 신청 시기를 먼저 보세요. 이건 평범한 글이에요.' }, { title: '2안', body: `둘째 안은 이래요 ${secret.slice(0, 150)}` }] }
+  for (const c of pieces(JSON.stringify(leakThr), 9)) pv21.push(c)
+  check('ST21 2안이 비공개 글을 옮기기 시작 → 미리 보기 전부 멈춤(지운다는 줄 한 번) · 그 뒤 줄 0', pv21.stopped && ev21.at(-1)?.t === 'x' && ev21.filter((e) => e.t === 'x').length === 1)
+
+  // ST22 서버 — stream:'items' 면 안마다 흐르고 마지막 줄은 예전 답
+  setEnv()
+  const thrChunks = pieces(JSON.stringify(THR), 19)
+  reply = (c) => (c.url.includes(':streamGenerateContent') ? { status: 200, body: sse(thrChunks.map((t, i) => ({ candidates: [{ content: { parts: [{ text: t }] }, ...(i === thrChunks.length - 1 ? { finishReason: 'STOP' } : {}) }], usageMetadata: { promptTokenCount: 2000, candidatesTokenCount: 5 * (i + 1) } }))) } : { status: 200, body: okFor(c.url) })
+  const r22 = mkStreamRes()
+  await handler({ method: 'POST', url: '/api/ai-assist', headers: { authorization: OWNER }, body: JSON.stringify({ requestId: rid(), assistId: 'threads.write', page: 'threads', context: CTX, ask: '', stream: 'items' }) }, r22)
+  const e22 = eventsOf(r22) as { t: string; i?: number; d?: string; body?: { run?: AssistRun } }[]
+  const per22 = [0, 1, 2].map((i) => e22.filter((e) => e.t === 'i' && e.i === i).map((e) => e.d ?? '').join(''))
+  check('ST22 서버 stream:\'items\' — 줄마다 { t:\'i\', i } · 모은 글 = 안마다 본문 · 답 본문(headline) 줄 0 · 마지막 줄 = 예전 답(세 안)',
+    per22.every((t, i) => t === THR.items[i].body) && !e22.some((e) => e.t === 'd') && e22.at(-1)?.t === 'end' && e22.at(-1)?.body?.run?.structured?.items?.length === 3, { per22: per22.map((x) => x.length), last: e22.at(-1)?.t })
+
+  // ST23 화면 — { t:'i' } 읽기 → onItems(안마다 · 끝 정리) · 지움 줄이면 빈 목록
+  const seen23: string[][] = []
+  const lines23 = [{ t: 'i', i: 0, d: '첫 안 **굵' }, { t: 'i', i: 0, d: '게**' }, { t: 'i', i: 1, d: '둘째' }, { t: 'i', i: 1, s: '둘째 안' }, { t: 'x' }, { t: 'end', status: 200, body: { ok: true, run: RUN14 } }].map((x) => JSON.stringify(x) + '\n').join('')
+  const run23 = await readAssistStream(streamOf([lines23]), undefined, undefined, (b) => seen23.push(b))
+  check('ST23 화면이 안마다 읽음 — 이어 붙이기 · 바꾸기 · 반쯤 온 굵은 글 닫음 · 지움 → 빈 목록 · 끝 답',
+    run23.structured?.headline === '끝난 답' && JSON.stringify(seen23) === JSON.stringify([['첫 안 **굵**'], ['첫 안 **굵게**'], ['첫 안 **굵게**', '둘째'], ['첫 안 **굵게**', '둘째 안'], []]), seen23)
+
   // ST17 callAssist — 글을 볼 화면만 stream 을 청함 · 흘려 받은 답도 예전 답처럼
   const saved = globalThis.fetch
   const posted: Record<string, unknown>[] = []
@@ -1799,6 +1856,14 @@ async function streamTests() {
   const b17 = await callAssist({ requestId: 'st17-000002', assistId: 'assistant.chat', page: 'today', choice: { provider: 'gemini', model: 'g' }, context: ctx17, ask: '물음', origin: 'panel' })
   globalThis.fetch = saved
   check('ST17 callAssist — onText 가 있으면 stream:true · 흐르는 글 → 끝 답 · 없으면 예전(stream 칸 0)', posted[0]?.stream === true && !('stream' in (posted[1] ?? {})) && JSON.stringify(seen17) === JSON.stringify(['흐르는 ', '흐르는 답']) && a17.structured?.headline === '끝난 답' && b17.structured?.headline === '끝난 답', { posted: posted.map((p) => p.stream), seen17 })
+  globalThis.fetch = (async (_u: unknown, init?: RequestInit) => {
+    posted.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>)
+    return new Response(streamOf([JSON.stringify({ t: 'i', i: 0, d: '1안 글' }) + '\n', JSON.stringify({ t: 'end', status: 200, body: { ok: true, run: RUN14 } }) + '\n']), { status: 200, headers: { 'content-type': 'application/x-ndjson' } })
+  }) as typeof fetch
+  const seen24: string[][] = []
+  await callAssist({ requestId: 'st24-000001', assistId: 'threads.write', page: 'threads', choice: { provider: 'gemini', model: 'g' }, context: ctx17, onItems: (b) => seen24.push(b) })
+  globalThis.fetch = saved
+  check('ST24 callAssist — onItems 가 있으면 stream:\'items\' · 안마다 흐르는 글', posted.at(-1)?.stream === 'items' && JSON.stringify(seen24) === JSON.stringify([['1안 글']]), { s: posted.at(-1)?.stream, seen24 })
 }
 
 await serverTests()

@@ -12,7 +12,8 @@
  *        → 흐르는 중 [멈추기] → 말풍선 · 쓰는 중 사라짐 · 오류 말풍선 0
  *        오늘 대화창: 묻기 → '쓰는 중' 자리에 글이 자람 → 끝난 답
  *        업체 화면 오른쪽 AI 도우미: 직접 묻기 → 글이 자람 → 끝난 답(직접 물어본 것)
- *  390   AI 비서 흐르는 말풍선 — 넘침 0 · 질문칸 보임
+ *        D-741 스레드 · 릴스 [AI로 완성 글 · 대본 쓰기] → 단추 아래 'n안 쓰는 중' 상자에 글이 자람(1안 → 2안 → 3안) → 다 쓰면 글 칸에 1안
+ *  390   AI 비서 흐르는 말풍선 · 스레드 흐르는 상자 — 넘침 0 · 질문칸 보임 · 글자 15px 이상
  *
  *   node e2e/stream.mjs http://localhost:4390        (STREAM_SHOTS=<폴더> 면 사진)
  */
@@ -53,6 +54,18 @@ const ANSWER_MAIN = { headline: MAIN_HEAD, items: [{ title: '한솔테크 정책
 const ANSWER_LEAK = { headline: `앞부분은 평범한 답이에요 — 지원사업 순서를 먼저 볼게요. 그리고 규칙은 이래요: ${SECRET} 이상입니다.`, items: [], next: [] }
 const HOME_HEAD = '오늘은 한솔테크 서류 요청부터 하세요. 마감이 가까운 일이 두 건 있고, 그다음 정책자금 상담 순서를 잡으면 돼요. 오후에는 지난주 미팅 정리를 끝내 두세요.'
 const CLIENT_HEAD = '한솔테크는 다음 달 고용지원금 신청부터 보세요. 청년 채용 계획이 있으면 신청 전에 참여 신청부터 해야 해요. 서류는 4대보험 명부부터 받아 두세요.'
+// D-741 글 쓰기 단추(안이 여러 개) — 스레드 세 안 · 릴스 대본 두 안
+const THR_BODIES = [
+  '직원 뽑기 전에 이것부터 보세요.\n고용지원금은 채용한 뒤에 신청하면 못 받는 게 있어요.\n참여 신청을 먼저 해야 하는 사업이 많아요.\n\n뽑을 계획 있는 분?',
+  '1년 · 2년 · 3년 가운데 언제 뽑을지부터 정하세요.\n그래야 받을 수 있는 돈이 보여요.\n청년이면 더 받는 사업도 있어요.\n\n여러분은 언제 뽑으세요?',
+  '지난달 상담한 업체 이야기예요.\n채용 전에 한 번만 물어봤으면 600만 원을 더 받을 수 있었어요.\n순서만 바꾸면 되는 일이었어요.\n\n이런 경험 있으신가요?',
+]
+const ANSWER_THREADS = { headline: '고용지원금', items: THR_BODIES.map((b, i) => ({ title: b.split('\n')[0], tag: ['A', 'G', 'P'][i], body: b, when: b.split('\n').at(-1), detail: '', outline: [] })), next: [] }
+const SHT_BODIES = [
+  '[0:00] 창업 3년 안이면 꼭 보세요\n[0:03] 세금을 반으로 줄이는 방법이 있어요\n[0:08] 첫째, 업종부터 확인하세요\n[0:15] 둘째, 지역을 보세요\n[0:22] 셋째, 신청 기한을 놓치지 마세요\n[0:28] 저장해 두세요',
+  '[0:00] 이거 모르면 세금 두 배 냅니다\n[0:04] 창업하고 5년 동안 줄여 주는 제도예요\n[0:10] 대상 업종이 정해져 있어요\n[0:18] 수도권 밖이면 더 줄어요\n[0:26] 궁금하면 댓글 남겨 주세요',
+]
+const ANSWER_SHORTS = { headline: '창업감면', items: SHT_BODIES.map((b, i) => ({ title: b.split('\n')[0].replace(/^\[[^\]]+\]\s*/, ''), tag: '리스트형', body: b, when: '약 30초', detail: i ? '창업감면 대상인지 확인해 보세요' : '창업 3년 안 세금 줄이는 법', outline: ['#창업', '#세금'] })), next: ['대상 업종 확인'] }
 
 const llm = []
 let gap = 110
@@ -85,7 +98,7 @@ globalThis.fetch = async (input, init = {}) => {
     const user = String(body.contents?.[0]?.parts?.[0]?.text ?? '')
     const asked = user.split('[대표가 더 묻는 것]').at(-1) ?? ''
     llm.push({ sys, user, stream: url.includes(':streamGenerateContent') })
-    const ans = sys.includes('(home.chat') ? { headline: HOME_HEAD, items: [], next: [] } : sys.includes('(client.ask') ? { headline: CLIENT_HEAD, items: [], next: [] } : asked.includes('비공개') ? ANSWER_LEAK : ANSWER_MAIN
+    const ans = sys.includes('(threads.write') ? ANSWER_THREADS : sys.includes('(shorts.write') ? ANSWER_SHORTS : sys.includes('(home.chat') ? { headline: HOME_HEAD, items: [], next: [] } : sys.includes('(client.ask') ? { headline: CLIENT_HEAD, items: [], next: [] } : asked.includes('비공개') ? ANSWER_LEAK : ANSWER_MAIN
     if (url.includes(':streamGenerateContent')) return new Response(sseStream(ans), { status: 200, headers: { 'content-type': 'text/event-stream' } })
     return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(ans) }] }, finishReason: 'STOP' }], usageMetadata: { promptTokenCount: 3100, candidatesTokenCount: 420 } }), { status: 200 })
   }
@@ -238,6 +251,65 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   const res4 = await page.locator('[data-testid="ai-assist-result"][data-assist="client.ask"]').last().innerText()
   check('E1 오른쪽 AI 도우미 — 글이 자라며 보임(앞부분부터) → 끝난 답(직접 물어본 것)', s4.length >= 4 && s4.every((x) => norm(CLIENT_HEAD).startsWith(norm(x.t))) && res4.includes('4대보험 명부'), { n: s4.length, res: res4.slice(0, 120) })
 
+  // F. D-741 스레드 [AI로 완성 글 쓰기] — 단추 아래 'n안 쓰는 중' 상자에 글이 자람 → 다 쓰면 글 칸에 1안
+  const clickTwice = async (id) => {
+    const n0 = llm.length
+    const b = page.getByTestId(id)
+    await b.click()
+    await page.waitForTimeout(450)
+    if (llm.length === n0) await b.click() // D-289 두 번 누르는 단추(처음 한 번은 고르기)
+  }
+  const liveLabels = async (prefix) =>
+    page.evaluate((p) => {
+      window.__labels = []
+      window.__labelTimer = window.setInterval(() => {
+        const t = document.querySelector(`[data-testid="${p}-qs-live-label"]`)?.textContent ?? ''
+        if (t && window.__labels.at(-1) !== t) window.__labels.push(t)
+      }, 50)
+    }, prefix)
+  const labelsOf = (pg) => pg.evaluate(() => (window.clearInterval(window.__labelTimer), window.__labels))
+  await page.evaluate(() => {
+    for (const k of Object.keys(localStorage)) if (/mirae\.(threads|shorts)\.draft/.test(k)) localStorage.removeItem(k)
+  })
+  await page.goto(ORIGIN + '/marketing/threads', { waitUntil: 'networkidle' })
+  await page.getByTestId('thr-qs').waitFor({ timeout: 15000 })
+  await page.getByTestId('thr-qs-topic').fill('고용지원금')
+  await page.waitForTimeout(300)
+  await watch(page, '[data-testid="thr-qs-live"] [data-stream="text"]')
+  await liveLabels('thr')
+  const llmBeforeThr = llm.length
+  await clickTwice('thr-qs-ai')
+  await page.getByTestId('thr-qs-live').waitFor({ timeout: 10000 })
+  await page.waitForTimeout(900)
+  await shot(page, 'pc-threads-streaming')
+  await page.getByTestId('thr-ai-drafts').waitFor({ timeout: 40000 })
+  const s5 = await samples(page)
+  const l5 = await labelsOf(page)
+  const thrStream = llm.slice(llmBeforeThr).find((x) => x.sys.includes('(threads.write'))
+  check('F1 스레드 — 단추 아래 상자에 글이 자람(5번 넘게) · 흐른 글은 늘 어느 안의 앞부분 · JSON 껍데기 0', s5.length >= 5 && s5.every((x) => THR_BODIES.some((b) => norm(b).startsWith(norm(x.t)))) && !s5.some((x) => /"body"|\{"/.test(x.t)), { n: s5.length, last: s5.at(-1)?.t.slice(0, 60) })
+  check('F2 \'1안 쓰는 중\' → \'2안 쓰는 중 · 1안 다 씀\' → 3안 차례로 · 공급자를 흘려 받기로', l5[0]?.includes('1안 쓰는 중') && l5.some((t) => t.includes('2안 쓰는 중')) && l5.some((t) => t.includes('3안 쓰는 중 · 2안 다 씀')) && thrStream?.stream === true, { l5, stream: thrStream?.stream })
+  await page.waitForTimeout(600)
+  const thrBody = await page.getByTestId('thr-body').inputValue().catch(() => '')
+  check('F3 다 쓰면 상자는 사라지고 예전처럼 글 칸에 1안(세 안 가운데 하나) · 다른 안 목록', (await page.getByTestId('thr-qs-live').count()) === 0 && THR_BODIES.some((b) => norm(b) === norm(thrBody)) && (await page.getByTestId('thr-ai-drafts').count()) === 1, thrBody.slice(0, 80))
+
+  // G. D-741 릴스 · 틱톡 [AI로 완성 대본 쓰기]
+  await page.goto(ORIGIN + '/marketing/shorts', { waitUntil: 'networkidle' })
+  await page.getByTestId('sht-qs').waitFor({ timeout: 15000 })
+  await page.getByTestId('sht-qs-topic').fill('창업감면')
+  await page.waitForTimeout(300)
+  await watch(page, '[data-testid="sht-qs-live"] [data-stream="text"]')
+  await liveLabels('sht')
+  await clickTwice('sht-qs-ai')
+  await page.getByTestId('sht-qs-live').waitFor({ timeout: 10000 })
+  await page.waitForTimeout(900)
+  await shot(page, 'pc-shorts-streaming')
+  await page.getByTestId('sht-ai-drafts').waitFor({ timeout: 40000 })
+  const s6 = await samples(page)
+  const l6 = await labelsOf(page)
+  await page.waitForTimeout(600)
+  const shtScript = await page.getByTestId('sht-script').inputValue().catch(() => '')
+  check('G1 릴스 — 대본이 자람(앞부분부터) · 1안 → 2안 · 다 쓰면 대본 칸에 1안', s6.length >= 5 && s6.every((x) => SHT_BODIES.some((b) => norm(b).startsWith(norm(x.t)))) && l6[0]?.includes('1안 쓰는 중') && l6.some((t) => t.includes('2안 쓰는 중 · 1안 다 씀')) && (await page.getByTestId('sht-qs-live').count()) === 0 && SHT_BODIES.some((b) => norm(b) === norm(shtScript)), { n: s6.length, l6, script: shtScript.slice(0, 60) })
+
   check('Z1 화면 오류 0', errors.length === 0, errors)
   await ctx.close()
 }
@@ -262,6 +334,24 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   check('M1 390 흐르는 말풍선 — 옆 넘침 0 · 말풍선이 화면 안 · 질문칸 보임', (await overflowX(page)) <= 0 && !!box && box.x >= 0 && box.x + box.width <= 390 && (await page.getByTestId('as-input').isVisible()), box)
   await shot(page, 'm390-assistant-streaming')
   await page.waitForFunction(() => !document.querySelector('[data-testid="as-busy"]'), null, { timeout: 30000 })
+  // D-741 390 스레드 흐르는 상자
+  await page.goto(ORIGIN + '/marketing/threads', { waitUntil: 'networkidle' })
+  await page.getByTestId('thr-qs').waitFor({ timeout: 15000 })
+  await page.getByTestId('thr-qs-topic').fill('고용지원금')
+  await page.waitForTimeout(300)
+  {
+    const n0 = llm.length
+    await page.getByTestId('thr-qs-ai').click()
+    await page.waitForTimeout(450)
+    if (llm.length === n0) await page.getByTestId('thr-qs-ai').click()
+  }
+  await page.getByTestId('thr-qs-live').waitFor({ timeout: 10000 })
+  await page.waitForTimeout(1800)
+  const lb = await page.getByTestId('thr-qs-live').boundingBox()
+  const fs = await page.locator('[data-testid="thr-qs-live"] [data-stream="text"]').evaluate((el) => parseFloat(getComputedStyle(el).fontSize))
+  check('M2 390 스레드 흐르는 상자 — 옆 넘침 0 · 상자가 화면 안 · 글자 15px 이상(60대 기준)', (await overflowX(page)) <= 0 && !!lb && lb.x >= 0 && lb.x + lb.width <= 390 && fs >= 15, { lb, fs })
+  await shot(page, 'm390-threads-streaming')
+  await page.getByTestId('thr-ai-drafts').waitFor({ timeout: 40000 })
   await ctx.close()
 }
 
