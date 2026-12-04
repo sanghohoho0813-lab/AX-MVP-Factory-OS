@@ -27,6 +27,8 @@ import { onWriting, writingNote } from '../aiAssist/writingNote'
 import { normalizeThreadPost } from '../marketing/threads'
 import { normalizeShortPost } from '../marketing/shorts'
 import type { ClientOpsRecord } from '../../types/clientOps'
+import { fitSections, moneySectionsFor, overviewLabel, overviewScopes, slimOverview } from '../assistant/overview'
+import { DEFAULT_SETTINGS } from '../finance/financeCore'
 
 let passed = 0
 let failed = 0
@@ -466,6 +468,88 @@ const mem = (id: string, text: string, extra: Partial<Memory> = {}): Memory => (
   const h1 = searchSent('회의실', list)
   const h2 = searchSent('다라식품 재무제표', list)
   check("SL3 Ctrl K — 보낸 글 낱말로 찾음 · 업체 이름 + 낱말 함께 · 누르면 그 업체 · '보냄' 날짜 · 한 글자는 안 찾음", h1.length === 1 && h1[0].label.startsWith('한솔테크') && h1[0].path === '/ops/clients/cli_1' && h1[0].sublabel.includes('12/04 보냄') && h1[0].sublabel.includes('회의실') && h2.length === 1 && h2[0].path === '/ops/clients/cli_2' && searchSent('대', list).length === 0, { h1, h2 })
+}
+
+// 29. D-748 AI 비서가 고객 전체 · 영업 · 내 돈을 보고 답한다(물음이 가리킬 때만 · 그 화면 AI 도우미와 같은 묶음)
+{
+  const sc = (q: string, f = false) => overviewScopes(q, f).join(',')
+  check(
+    "OV1 물음 → 같이 볼 것 — '우리 고객 중' 고객 전체 · '이번 달 매출' 내 돈 · 업체를 물으면 '매출' 은 그 업체 것(내 돈 0) · '연구소 비용' 은 내 비용 아님 · 평소 물음 0",
+    sc('우리 고객 중 정책자금 먼저 연락할 곳 3곳') === 'clients' && sc('이번 달 매출 얼마야?') === 'money' && sc('한솔테크 매출 52억이래', true) === '' && sc('연구소 설립 비용 얼마나 들어?') === '' &&
+      sc('이번 달 비용 줄일 곳 있어?') === 'cost' && sc('영업 중인 곳 중에 계약 가능성 높은 데는?') === 'sales' && sc('어떤 고객들이 고용지원금 받을 수 있어?', true) === 'clients' && sc('오늘 뭐부터 할까?') === '' && sc('누구부터 연락할까?') === 'clients' && sc('누구부터 연락할까?', true) === '',
+    ['우리 고객 중 정책자금 먼저 연락할 곳 3곳', '이번 달 매출 얼마야?', '이번 달 비용 줄일 곳 있어?', '영업 중인 곳 중에 계약 가능성 높은 데는?'].map((q) => sc(q)),
+  )
+  check(
+    "OV2 매출 · 비용 칸 — 돈은 이번 달 · 6달 · 비용을 물으면 분류별 · 정기 결제 · 최근 비용까지 · 화면 한 줄",
+    moneySectionsFor(['money'], '2026-12').join('|') === '이번 달(2026-12) 들어올 돈 · 들어온 돈|앞으로 6달(달마다)' && moneySectionsFor(['cost'], '2026-12').length === 4 &&
+      overviewLabel({ clients: 23, sales: 8, money: true }) === '고객 전체 23곳 · 영업 8곳 · 이번 달 돈' && overviewLabel({}) === '',
+  )
+  const rows = Array.from({ length: 50 }, (_, k) => ({ 업체: `업체${k}`, 메모: ['가'.repeat(400)], 고민: '나'.repeat(200), 단계: '미팅' }))
+  const slim = slimOverview([{ name: 'a', rows }, { name: 'b', rows: rows.slice(0, 5) }], 1200)
+  check(
+    "OV3 전체 자료는 짧게 — 메모 · 고민 빠짐 · 예산 안으로 많은 칸부터 줄임 · 빠진 수는 total(서버가 'n건 더 — 줄임')",
+    !JSON.stringify(slim).includes('가가') && !JSON.stringify(slim).includes('나나') && JSON.stringify(slim).length < 1600 && slim[0].total === 50 && slim[0].rows.length < 50 && slim[1].rows.length >= 1 && rows[0].메모.length === 1,
+    slim.map((x) => [x.rows.length, x.total]),
+  )
+  check('OV4 칸 자리 — 고정 칸 먼저 · 남은 자리를 앞에서부터(12칸)', JSON.stringify(fitSections(9, [['a', 'b'], ['c', 'd']])) === JSON.stringify([['a', 'b'], ['c']]) && JSON.stringify(fitSections(12, [['a']])) === JSON.stringify([[]]))
+  const T = '2026-12-04'
+  const mk = (id: string, name: string, extra: Record<string, unknown> = {}) =>
+    normalizeClientOps({ id, workspaceId: 'w', companyName: name, representativeName: `${name.slice(0, 1)}대표`, contactPhone: '010-2222-3333', notes: '대표님이 아주 긴 메모를 남김 '.repeat(20), createdAt: '2026-10-01T00:00:00Z', updatedAt: '2026-10-01T00:00:00Z', ...extra } as never)
+  const clients = [
+    mk('o1', '한빛정밀', { fees: [{ id: 'f1', serviceKey: null, kind: 'success', label: '착수금', amount: 2_200_000, agentFee: 0, agentName: '', agentPaidAt: null, dueDate: '2026-12-10', receivedAt: null, note: '' }] }),
+    mk('o2', '다라식품'),
+    mk('o3', '선한바이오'),
+  ]
+  let moneyCalls = 0
+  const loadMoney = async () => {
+    moneyCalls++
+    return { subscriptions: [], expenses: [], settings: DEFAULT_SETTINGS, incomes: [] }
+  }
+  const c1 = await buildTurnContext({ question: '우리 고객 중 어디부터 연락하면 좋을까?', attachments: [], prior: [], memories: [], clients, journal: [], clientId: '', today: T, loadMoney })
+  const sec1 = c1.bundle.context.sections.find((x) => x.name.startsWith('고객 전체 · '))
+  const flat1 = JSON.stringify(c1.bundle.context)
+  check(
+    "OV5 '우리 고객 중' → 고객 관리 화면과 같은 업체 목록(세 곳 · 업체 번호 c · 단계) · 긴 메모 · 대표 이름 · 전화 0 · 내 돈은 안 읽음 · 한 줄 '고객 전체 3곳'",
+    !!sec1 && sec1.rows.length === 3 && sec1.rows.every((r) => /^c\d+$/.test(String(r.ref)) && !('메모' in r)) && !flat1.includes('아주 긴 메모') && !flat1.includes('한대표') && !flat1.includes('010-2222') && moneyCalls === 0 && c1.sent.overview?.clients === 3 && c1.bundle.ids[String(sec1.rows[0].ref)]?.startsWith('o'),
+    { names: c1.bundle.context.sections.map((x) => x.name), ov: c1.sent.overview },
+  )
+  const c2 = await buildTurnContext({ question: '이번 달 매출 얼마나 들어와?', attachments: [], prior: [], memories: [], clients, journal: [], clientId: '', today: T, loadMoney })
+  const n2 = c2.bundle.context.sections.map((x) => x.name)
+  check(
+    "OV6 '이번 달 매출' → 매출 · 비용 화면과 같은 묶음(이번 달 · 6달) · 돈 자료는 그때만 읽음 · 고객 목록은 안 실음",
+    moneyCalls === 1 && n2.some((n) => n.startsWith('돈 · 이번 달(2026-12)')) && n2.includes('돈 · 앞으로 6달(달마다)') && !n2.some((n) => n.startsWith('고객 전체')) && c2.sent.overview?.money === true,
+    n2,
+  )
+  const c3 = await buildTurnContext({ question: '한빛정밀 매출 얼마였지?', attachments: [], prior: [], memories: [], clients, journal: [], clientId: '', today: T, loadMoney })
+  check("OV7 업체 하나를 물으면 예전 그대로 — 그 업체 묶음만 · 내 돈 · 고객 목록 0", moneyCalls === 1 && !c3.sent.overview && c3.sent.clients.length === 1 && !c3.bundle.context.sections.some((x) => x.name.startsWith('고객 전체') || x.name.startsWith('돈 ·')))
+  const c4 = await buildTurnContext({ question: '이번 달 매출 얼마나 들어와?', attachments: [], prior: [], memories: [], clients, journal: [], clientId: '', today: T, loadMoney: async () => Promise.reject(new Error('끊김')) })
+  check('OV8 돈 자료를 못 읽어도 답은 나감 — 그 칸만 빠짐', !c4.sent.overview && !c4.bundle.context.sections.some((x) => x.name.startsWith('돈 ·')))
+  const prior: ChatMessage[] = Array.from({ length: 4 }, (_, k) => ({ id: `p${k}`, role: k % 2 ? 'assistant' : 'user', text: `앞선 말 ${k}`, at: '2026-12-04T00:00:00Z' }))
+  const many = Array.from({ length: 120 }, (_, k) => mk(`m${k}`, `회사${k}`))
+  const c5 = await buildTurnContext({ question: '우리 고객 전체 영업 상황이랑 이번 달 매출 같이 정리해 줘', attachments: [], prior, memories: [], clients: many, journal: [], clientId: '', today: T, loadMoney })
+  const n5 = c5.bundle.context.sections.map((x) => x.name)
+  const ovChars = c5.bundle.context.sections.filter((x) => /^(고객 전체|영업|돈) · /.test(x.name)).reduce((n, x) => n + JSON.stringify(x.rows).length, 0)
+  check(
+    "OV9 업체 120곳 · 셋 다 물어도 — 앞선 대화는 그대로 실리고 · 칸 12개 안 · 전체 자료 1만 8천 자 안(줄인 수는 total)",
+    n5.includes('앞선 대화') && n5.length <= 12 && ovChars <= 18000 && (c5.bundle.context.sections.find((x) => x.name.startsWith('고객 전체'))?.total ?? 0) === 120,
+    { n5, ovChars },
+  )
+}
+
+// 30. D-748 날짜는 이 기기 날짜로 — 한국 오전 9시 전에 만든 대화 · 보낸 안내가 '어제 · 전날' 로 보이던 것
+{
+  const prevTz = process.env.TZ
+  process.env.TZ = 'Asia/Seoul'
+  const conv = (id: string, updatedAt: string): Conversation => ({ id, title: id, clientId: '', owner: 'u', createdAt: updatedAt, updatedAt, messages: [] })
+  // a = 12월 5일 00:30(한국) · b = 12월 4일 23:30(한국)
+  const g = groupByDay([conv('a', '2026-12-04T15:30:00Z'), conv('b', '2026-12-04T14:30:00Z')], '2026-12-05')
+  check("TZ1 AI 비서 대화 목록 — 한국 0시 30분에 만든 대화는 '오늘' · 전날 밤 11시 30분은 '어제'", g.find((x) => x.label === '오늘')?.items[0]?.id === 'a' && g.find((x) => x.label === '어제')?.items[0]?.id === 'b', g.map((x) => [x.label, x.items.map((c) => c.id)]))
+  const h = searchSent('회의실', [{ id: 's', at: '2026-12-04T15:30:00Z', clientId: 'c', companyName: '한솔', title: '약속', text: '회의실 안내드려요', kind: 'meet' }])
+  check("TZ2 보낸 안내 찾기 — 한국 0시 30분에 보낸 것은 '12/05 보냄'", h[0]?.sublabel.startsWith('12/05 보냄') === true, h[0]?.sublabel)
+  const wk = weekSection([{ id: 'j', entryDate: '2026-11-30', entryType: 'follow_up', content: '서류 확인', completed: true, completedAt: '2026-12-04T15:30:00Z' } as JournalEntry], [], '2026-12-05', '이번 주 한 일 정리해 줘')
+  check("TZ3 주간 정리 — 한국 0시 30분에 끝낸 일은 그날(12-05) '끝냄'", wk?.rows[0]?.날짜 === '2026-12-05' && wk?.rows[0]?.상태 === '끝냄', wk?.rows)
+  if (prevTz === undefined) delete process.env.TZ
+  else process.env.TZ = prevTz
 }
 
 console.log(`\nassistant: ${passed} passed, ${failed} failed`)

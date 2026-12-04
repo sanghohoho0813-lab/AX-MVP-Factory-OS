@@ -10,6 +10,7 @@
  */
 import type { AssistAnswer, AssistItem } from '../aiAssist/client'
 import type { AssistSection } from '../aiAssist/context'
+import { localDateOf } from '../../lib/appClock'
 
 export const ASSISTANT_MODULE = 'assistant'
 export const CHAT_BUCKET = 'chats'
@@ -194,7 +195,8 @@ export function replaceMessage(c: Conversation, id: string, patch: Partial<ChatM
 
 /** 대화 목록 묶음 — 오늘 · 어제 · 지난 7일 · 이전(Claude · GPT 의 왼쪽 목록처럼) */
 export function groupByDay(list: readonly Conversation[], today: string): { label: string; items: Conversation[] }[] {
-  const day = (iso: string) => iso.slice(0, 10)
+  // D-748 저장 시각(UTC)을 이 기기 날짜로 — 한국 오전 9시 전에 만든 대화가 '어제' 로 묶이던 것(localDateOf · D-120)
+  const day = (iso: string) => localDateOf(iso)
   const t = new Date(`${today}T00:00:00`)
   const minus = (n: number) => {
     const d = new Date(t)

@@ -40,6 +40,9 @@ import type { JournalEntry } from '../types/bridge'
 import { MAX_ATTACH, SEED_KEY, conversationFromSeed, seedOf, type ChatSeed, conversationMarkdown, docFileName, explicitMemory, freshMemories, replaceMessage, splitAnswer, titleFrom, withMessage, type ChatAttachment, type ChatMessage, type Conversation, type Memory } from '../services/assistant/model'
 import { loadConversations, loadMemories, removeConversation, removeMemory, saveConversation, saveMemory } from '../services/assistant/store'
 import type { TurnSent } from '../services/assistant/turn'
+import { overviewLabel } from '../services/assistant/overview'
+import { josa } from '../lib/josa'
+import { featureUsable, useEntitlements } from '../lib/entitlementsStore'
 import { briefChips, suggestFor, type BriefChip } from '../services/assistant/brief'
 import { AUDIO_FILE_MAX_BYTES, AUDIO_FILE_MAX_SEC, audioCostOf, audioDurationOf } from '../services/assistant/audioFile'
 import { ATTACH_ACCEPT, ATTACH_MAX_BYTES, ATTACH_PDF_PAGES, AUDIO_HINT, attachFailText, attachReadOf, cleanAttachText } from '../services/assistant/attach'
@@ -68,8 +71,11 @@ function sentLine(s: TurnSent): string {
     s.activities ? `화면에서 한 일 ${s.activities}개` : '',
     s.notices ? `보낼 안내 ${s.notices}건` : '',
     s.week ? `그 주 기록 ${s.week}건` : '',
+    // D-748 물음이 OS 전체를 가리켜 같이 본 것
+    s.overview ? overviewLabel(s.overview) : '',
   ].filter(Boolean)
-  return parts.length ? `${parts.join(' · ')}를 같이 보고 답했어요` : ''
+  // D-748 조사는 마지막 낱말 받침대로('이번 달 돈을' · '그 주 기록 3건을' · '할 일 3개를')
+  return parts.length ? `${josa(parts.join(' · '), '을/를')} 같이 보고 답했어요` : ''
 }
 
 export function AssistantPage() {
@@ -78,6 +84,7 @@ export function AssistantPage() {
   // 대표가 팀장 화면으로 볼 때는 쓰지 않는다 — 대화 · 기억이 팀장 작업공간에 섞이지 않게(그 보기는 읽기만)
   const viewing = useViewingPilot() !== null
   const { showToast } = useToast()
+  const { ent } = useEntitlements()
   const ws = auth?.currentWorkspaceId ?? null
   const owner = auth?.session?.user.id ?? 'local'
   const today = todayLocalDate()
@@ -306,7 +313,24 @@ export function AssistantPage() {
     const ask = question || '첨부한 글을 정리해 줘'
     try {
       const { buildTurnContext, runTurn } = await import('../services/assistant/turn')
-      const ctx = await buildTurnContext({ question: ask, attachments: attach, prior, memories: memRef.current, clients, journal, clientId: conv.clientId, today, activities })
+      const ctx = await buildTurnContext({
+        question: ask,
+        attachments: attach,
+        prior,
+        memories: memRef.current,
+        clients,
+        journal,
+        clientId: conv.clientId,
+        today,
+        activities,
+        // D-748 물음이 고객 전체 · 내 돈을 가리킬 때만 — 고객 관리 카드 띠와 같은 권한 · 매출 · 비용 화면과 같은 자료
+        usable: (k: string) => featureUsable(ent, k),
+        loadMoney: async () => {
+          const f = await import('../services/finance/financeStore')
+          const [subscriptions, expenses, settings, incomes] = await Promise.all([f.listSubscriptions(ws), f.listExpenses(ws), f.loadSettings(ws), f.listIncomes(ws)])
+          return { subscriptions, expenses, settings, incomes }
+        },
+      })
       setBusy((b) => (b && b.convId === conv.id ? { ...b, sent: ctx.sent } : b))
       const res = await runTurn(ctx, ask, abort.signal, (t) => setBusy((b) => (b && b.convId === conv.id ? { ...b, preview: t } : b)))
       const split = splitAnswer(res.answer, '')
@@ -834,7 +858,7 @@ export function AssistantPage() {
                     <ul className="t-sub flex flex-col gap-1 text-slate-700" role="status" data-testid="as-steps">
                       <li>✓ 질문 읽기{busy.sent?.clients.length ? ` · 업체 ${busy.sent.clients.map((c) => c.name).join(' · ')}` : ''}</li>
                       {busy.sent ? (
-                        <li>✓ 기억 {busy.sent.memories}개 · 앞선 대화 {busy.sent.priorTurns}개 · 할 일 {busy.sent.todos}개{busy.sent.attachments ? ` · 첨부 ${busy.sent.attachments}개` : ''}{busy.sent.activities ? ` · 화면에서 한 일 ${busy.sent.activities}개` : ''}{busy.sent.notices ? ` · 보낼 안내 ${busy.sent.notices}건` : ''}{busy.sent.week ? ` · 그 주 기록 ${busy.sent.week}건` : ''} 같이 보냄</li>
+                        <li>✓ 기억 {busy.sent.memories}개 · 앞선 대화 {busy.sent.priorTurns}개 · 할 일 {busy.sent.todos}개{busy.sent.attachments ? ` · 첨부 ${busy.sent.attachments}개` : ''}{busy.sent.activities ? ` · 화면에서 한 일 ${busy.sent.activities}개` : ''}{busy.sent.notices ? ` · 보낼 안내 ${busy.sent.notices}건` : ''}{busy.sent.week ? ` · 그 주 기록 ${busy.sent.week}건` : ''}{busy.sent.overview ? ` · ${overviewLabel(busy.sent.overview)}` : ''} 같이 보냄</li>
                       ) : null}
                       <li className="flex items-center gap-1.5">
                         <Loader2 aria-hidden="true" className="size-4 animate-spin text-violet-600" />

@@ -8,6 +8,8 @@
  * 순수 함수는 위쪽(단위 시험) · 저장은 아래쪽.
  */
 
+import { localDateOf } from '../lib/appClock'
+
 export const SENT_MODULE = 'outbound'
 export const SENT_BUCKET = 'sent'
 export const SENT_PER_MONTH = 200
@@ -88,7 +90,8 @@ export function searchSent(query: string, list: readonly SentEntry[], max = 5): 
     out.push({
       id: e.id,
       label: `${e.companyName || '업체'} · ${e.title || '보낸 안내'}`,
-      sublabel: `${e.at.slice(5, 10).replace('-', '/')} 보냄 · ${snip}`,
+      // D-748 보낸 날은 이 기기 날짜로(한국 오전 9시 전에 보낸 것이 전날로 보이지 않게)
+      sublabel: `${localDateOf(e.at).slice(5, 10).replace('-', '/')} 보냄 · ${snip}`,
       path: e.clientId ? `/ops/clients/${encodeURIComponent(e.clientId)}` : '/',
     })
     if (out.length >= max) break

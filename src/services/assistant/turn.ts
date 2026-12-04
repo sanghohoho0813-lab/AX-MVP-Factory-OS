@@ -15,6 +15,17 @@ import { ASSISTANT_ID, attachmentSection, memorySection, priorSection, type Chat
 import { activitySection, type ActivityEntry } from './activity'
 import { NOTICE_KIND_WORD, outboundNotices } from '../outbound'
 import { JOURNAL_TYPE_LABEL } from '../journalService'
+import { localDateOf } from '../../lib/appClock'
+import type { Expense, FinanceSettings, Income, Subscription } from '../finance/financeCore'
+import { fitSections, moneySectionsFor, overviewScopes, slimOverview } from './overview'
+
+/** D-748 매출 · 비용 화면이 쓰는 자료 — 물음이 내 돈을 가리킬 때만 읽는다 */
+export interface MoneyData {
+  subscriptions: Subscription[]
+  expenses: Expense[]
+  settings: FinanceSettings
+  incomes: Income[]
+}
 
 export interface TurnInput {
   question: string
@@ -31,6 +42,10 @@ export interface TurnInput {
   activities?: ActivityEntry[]
   aliases?: Record<string, string>
   signal?: AbortSignal
+  /** D-748 물음이 '내 돈 · 비용' 을 가리킬 때만 부른다(매출 · 비용 화면과 같은 자료) */
+  loadMoney?: () => Promise<MoneyData>
+  /** D-748 고객 전체 추천 칩 — 고객 관리 카드 띠와 같은 권한(없으면 모두) */
+  usable?: (key: string) => boolean
 }
 
 /** 이번에 보낸 것 — 화면의 '진행 단계' 와 답 아래 한 줄(무엇을 같이 보고 답했는지) */
@@ -47,6 +62,8 @@ export interface TurnSent {
   notices: number
   /** D-736 '이번 주 · 지난 주' 를 물었을 때 같이 보낸 기록 수 */
   week?: number
+  /** D-748 물음이 OS 전체를 가리켜 같이 보낸 것 — 고객 전체 n곳 · 영업 n곳 · 이번 달 돈 · 비용 */
+  overview?: { clients?: number; sales?: number; money?: boolean; cost?: boolean }
 }
 
 /** D-736 주간 정리를 묻는 말 — 이번 주 · 지난 주 · 주간 · 일주일 · 회고 · 주간 보고 */
@@ -92,17 +109,19 @@ export function weekSection(journal: readonly JournalEntry[], clients: readonly 
   const period = periodOf(question, today)
   if (!period) return null
   const { from, to } = period
-  const inRange = (d: string | null | undefined) => !!d && d.slice(0, 10) >= from && d.slice(0, 10) <= to
+  // D-748 끝낸 때(UTC 시각)는 이 기기 날짜로 — 한국 오전 9시 전에 끝낸 일이 전날로 묶이지 않게(localDateOf · D-120)
+  const dayOf = (d: string | null | undefined) => localDateOf(d)
+  const inRange = (d: string | null | undefined) => !!d && dayOf(d) >= from && dayOf(d) <= to
   const byId = new Map(clients.map((c) => [c.id, c]))
   const picked = journal
     .filter((j) => j.serviceKey !== 'personal' && (inRange(j.entryDate) || (j.completed && inRange(j.completedAt))))
-    .sort((a, b) => (a.completed && inRange(a.completedAt) ? a.completedAt!.slice(0, 10) : a.entryDate).localeCompare(b.completed && inRange(b.completedAt) ? b.completedAt!.slice(0, 10) : b.entryDate))
+    .sort((a, b) => (a.completed && inRange(a.completedAt) ? dayOf(a.completedAt) : a.entryDate).localeCompare(b.completed && inRange(b.completedAt) ? dayOf(b.completedAt) : b.entryDate))
   if (!picked.length) return null
   const rows = picked.slice(-80).map((j) => {
     const c = j.clientId ? byId.get(j.clientId) : undefined
     const done = j.completed && inRange(j.completedAt)
     return {
-      날짜: done ? j.completedAt!.slice(0, 10) : j.entryDate,
+      날짜: done ? dayOf(j.completedAt) : j.entryDate,
       종류: JOURNAL_TYPE_LABEL[j.entryType] ?? j.entryType,
       내용: safeText(j.content, c ? personNames(c) : [], 140),
       업체: c?.companyName ?? '',
@@ -190,10 +209,32 @@ export async function buildTurnContext(i: TurnInput): Promise<TurnContext> {
   const todos = todoSection(i.journal, i.clients, i.today)
   const notices = noticeSection(i.clients, i.today)
   const week = weekSection(i.journal, i.clients, i.today, i.question)
-  let parts: { bundle: AssistBundle; rename?: (n: string) => string }[] = []
+  type Part = { bundle: AssistBundle; take?: (n: string) => boolean; rename?: (n: string) => string }
+  let parts: Part[] = []
   if (focus.length) {
     const [{ buildInsights }, { clientBundle }] = await Promise.all([import('../clientInsights'), import('../aiAssist/builders')])
     parts = focus.map((r) => ({ bundle: clientBundle(r, i.today, buildInsights(r, i.today, [])), rename: (n: string) => `업체 · ${r.companyName} · ${n}` }))
+  }
+  // D-748 물음이 '우리 고객 전체 · 영업 · 내 돈' 을 가리키면 그 화면들의 AI 도우미 묶음을 그대로 같이(판정 · 숫자를 따로 만들지 않음)
+  const ov = await overviewParts(i, overviewScopes(i.question, focusIds.length > 0))
+  let overview: TurnSent['overview']
+  if (ov.length) {
+    // 칸 자리(12) — 기억 · 첨부 · 할 일 · 앞선 대화 같은 고정 칸이 먼저 · 물어본 업체는 회사 · 판정 두 칸 · 남은 자리에 전체 자료
+    const fixed = [memSec, attSec, acts, week, todos, notices, prior].filter(Boolean).length
+    const FOCUS_CORE = new Set(['회사', 'OS 모듈 판정(규칙 계산)'])
+    const focusNames = parts.map((p) => p.bundle.context.sections.filter((s) => s.rows.length > 0 && FOCUS_CORE.has(s.name)).map((s) => s.name))
+    const fit = fitSections(fixed, [...focusNames, ...ov.map((o) => o.names)])
+    parts = [
+      ...parts.map((p, k) => ({ ...p, take: (n: string) => fit[k].includes(n) })),
+      ...ov.flatMap((o, k) => {
+        const keep = fit[focusNames.length + k]
+        return keep.length ? [{ bundle: o.bundle, take: (n: string) => keep.includes(n), rename: o.rename }] : []
+      }),
+    ]
+    ov.forEach((o, k) => {
+      if (!fit[focusNames.length + k].length) return
+      overview = { ...overview, ...o.sent }
+    })
   }
   const { mergeBundles } = await import('../homeAsk/homeAsk')
   const bundle = mergeBundles(
@@ -218,8 +259,63 @@ export async function buildTurnContext(i: TurnInput): Promise<TurnContext> {
       activities: acts?.rows.length ?? 0,
       notices: notices?.rows.length ?? 0,
       ...(week ? { week: week.rows.length } : {}),
+      ...(overview ? { overview } : {}),
     },
   }
+}
+
+/**
+ * D-748 OS 전체 자료 — 고객 관리 · 영업 관리 · 매출 · 비용 화면의 AI 도우미 묶음을 그대로(clientsBundle · salesBundle · moneyBundle).
+ * 업체 한 줄의 긴 글(메모 · 고민)은 빼고 전체 1만 8천 자 안(slimOverview) — 앞선 대화 · 할 일이 서버 예산에서 밀리지 않게.
+ * 읽기 실패(돈 자료를 못 읽음 · 판정 엔진 오류)는 그 칸만 빠지고 답은 나간다.
+ */
+async function overviewParts(i: TurnInput, scopes: ReturnType<typeof overviewScopes>): Promise<{ bundle: AssistBundle; names: string[]; rename: (n: string) => string; sent: NonNullable<TurnSent['overview']> }[]> {
+  if (!scopes.length) return []
+  const b = await import('../aiAssist/builders')
+  const live = i.clients.filter((c) => c.archivedAt === null)
+  const out: { bundle: AssistBundle; names: string[]; rename: (n: string) => string; sent: NonNullable<TurnSent['overview']> }[] = []
+  const nonEmpty = (bundle: AssistBundle) => bundle.context.sections.filter((s) => s.rows.length > 0).map((s) => s.name)
+  if (scopes.includes('clients') && live.length) {
+    const chips = new Map<string, { label: string; tone: string }[]>()
+    try {
+      const { cardRecoChips } = await import('../clientInsights')
+      for (const r of live) {
+        try {
+          chips.set(r.id, cardRecoChips(r, i.today, 0, i.usable ?? (() => true)))
+        } catch {
+          // 한 업체 값이 엔진을 넘어뜨려도 목록은 그대로(고객 관리 카드 띠와 같음)
+        }
+      }
+    } catch {
+      // 엔진을 못 받으면 추천 칩 없이 목록만
+    }
+    const bundle = b.clientsBundle(i.clients, i.today, { chips })
+    out.push({ bundle, names: nonEmpty(bundle), rename: (n) => `고객 전체 · ${n}`, sent: { clients: live.length } })
+  }
+  if (scopes.includes('sales')) {
+    const { salesRisks } = await import('../salesSignals')
+    const bundle = b.salesBundle(i.clients, i.today, salesRisks(i.clients, i.today))
+    const total = bundle.context.sections[0]?.total ?? 0
+    if (total > 0) out.push({ bundle, names: nonEmpty(bundle), rename: (n) => `영업 · ${n}`, sent: { sales: total } })
+  }
+  if ((scopes.includes('money') || scopes.includes('cost')) && i.loadMoney) {
+    const data = await i.loadMoney().catch(() => null)
+    if (data) {
+      const ym = i.today.slice(0, 7)
+      const bundle = b.moneyBundle({ today: i.today, ym, records: i.clients, ...data })
+      const has = new Set(nonEmpty(bundle))
+      const names = moneySectionsFor(scopes, ym).filter((n) => has.has(n))
+      if (names.length) out.push({ bundle, names, rename: (n) => `돈 · ${n}`, sent: { ...(scopes.includes('money') ? { money: true } : {}), ...(scopes.includes('cost') ? { cost: true } : {}) } })
+    }
+  }
+  // 긴 글 빼기 · 전체 1만 8천 자 안 — 실을 칸만 재서 줄인다(묶음의 칸을 그 자리에서 바꾼다 · 번호(ref)는 그대로)
+  const picked = out.flatMap((o) => o.bundle.context.sections.filter((s) => o.names.includes(s.name)))
+  const slim = slimOverview(picked)
+  picked.forEach((s, k) => {
+    s.rows = slim[k].rows
+    if (slim[k].total !== undefined) s.total = slim[k].total
+  })
+  return out
 }
 
 export interface TurnResult {
