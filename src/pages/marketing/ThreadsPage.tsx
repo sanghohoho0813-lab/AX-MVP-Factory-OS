@@ -20,7 +20,7 @@ import { WorkspaceScope } from '../../components/workspace/WorkspaceScope'
 import { useViewingPilot } from '../../auth/osAccess'
 import { useMarketingAiOn } from '../../auth/ownerAiAccess'
 import { MarketingTabs } from '../../tools/marketing/MarketingTabs'
-import { useClientCase } from './ClientCase'
+import { CaseClientTag, useClientCase } from './ClientCase'
 import { BigChoices, DeleteTwice, FactsBox, HoverTip, InnerTabs, LintList, RewriteTable, ShareKit, StatInputs, StepTitle, TipBody, ToneSection, chip } from './snsParts'
 import { TONES, scrollAndFlash, toneChip, type Tone } from './snsTone'
 import { QuickStart } from './QuickStart'
@@ -186,6 +186,8 @@ interface Draft {
   source: ThreadPost['source']
   /** MUX-2 형식을 누가 정했나 — 'rec' 추천 · 'hand' 직접 고름(추천이 덮지 않음) */
   formatBy?: 'rec' | 'hand'
+  /** D-746 누구 일인지(넣은 고객 사례의 업체) — AI 일 · 저장한 글에 그 업체 꼬리표 */
+  clientId?: string
 }
 const EMPTY_DRAFT: Draft = { goal: '', template: '', topic: '', tag: '', facts: '', reference: '', body: '', selfComment: '', checks: [], source: 'hand' }
 
@@ -267,7 +269,7 @@ function Threads({ workspaceId }: { workspaceId: string | null }) {
   const [openedWith] = useState(() => !!(params.get('topic') || params.get('open') || params.get('case')))
   const syncDraft = useMemo(() => ({ ...draft, reference: '' }), [draft])
   const sync = useDraftSync<Draft>({ kind: 'threads', workspaceId, readOnly, draft: syncDraft, replace: (d) => setDraft(() => d), blocked: openedWith, empty: draftEmpty, clean: cleanDraft })
-  const draftOf = (p: ThreadPost): Draft => ({ ...EMPTY_DRAFT, id: p.id, goal: p.goal, template: p.template, topic: p.topic, tag: p.tag, body: p.body, selfComment: p.selfComment, checks: p.checks, source: p.source })
+  const draftOf = (p: ThreadPost): Draft => ({ ...EMPTY_DRAFT, id: p.id, goal: p.goal, template: p.template, topic: p.topic, tag: p.tag, body: p.body, selfComment: p.selfComment, checks: p.checks, source: p.source, ...(p.clientId ? { clientId: p.clientId } : {}) })
   /**
    * D-630 📐 들어오면 1단계(무엇에 대해 쓸까요?)만 — 2단계(글 칸 · 규칙 검사)는 이번 방문에서 글을 열었을 때만 그린다
    * (AI 완성 글 · 직접 쓰기 · 이어서 쓰기 · 기록표 · 내 콘텐츠에서 연 글). 쓰던 글이 남아 있어도 들어올 때는 한 줄 [이어서 쓰기] 로.
@@ -403,12 +405,12 @@ function WritePanel({ caseFor, onCaseUsed, draft, setDraft, editing, setEditing,
     today,
     fields: { topic: draft.topic, facts: draft.facts, body: draft.body, selfComment: draft.selfComment },
     onFields: (next) => set(next as Partial<Draft>),
-    onInsert: (line, topic) => {
+    onInsert: (line, topic, clientId) => {
       const facts = draft.facts.trim() ? `${draft.facts.trim()}\n${line}` : line
-      // 주제가 비어 있으면 사례 주제를 넣고 형식도 맞춘다(적어 둔 주제는 그대로)
-      if (draft.topic.trim()) return set({ facts })
+      // 주제가 비어 있으면 사례 주제를 넣고 형식도 맞춘다(적어 둔 주제는 그대로) · D-746 이 글은 그 업체 일
+      if (draft.topic.trim()) return set({ facts, clientId })
       pickTopic(topic)
-      set({ facts })
+      set({ facts, clientId })
     },
     openFor: caseFor,
     onOpened: onCaseUsed,
@@ -449,7 +451,7 @@ function WritePanel({ caseFor, onCaseUsed, draft, setDraft, editing, setEditing,
     const use = pick ?? { goal: draft.goal, template: draft.template, tag: draft.tag }
     try {
       const context = writeContext(use)
-      const run = await callAssist({ requestId: newRequestId(), assistId: 'threads.write', page: 'threads', choice: readChoice(), context, onItems: setLive })
+      const run = await callAssist({ requestId: newRequestId(), assistId: 'threads.write', page: 'threads', choice: readChoice(), context, onItems: setLive, ...(draft.clientId ? { tagClient: draft.clientId } : {}) })
       const { drafts: raw, tag } = parseThreadDrafts(run.structured, myTags)
       if (!raw.length) throw new AssistError('provider_error', 'AI 답에서 글을 찾지 못했어요 — 다시 눌러 주세요.')
       // D-561 한 번 누르면 90점까지 — 점수 높은 안이 1안(글 칸에 들어갈 안)
@@ -531,7 +533,7 @@ function WritePanel({ caseFor, onCaseUsed, draft, setDraft, editing, setEditing,
     const keepUndo = undo.to.trim() && undo.to !== before ? { busy: false, error: '', before: undo.to, fixed: before, why: undo.why } : idle
     setFix({ ...idle, busy: true, auto })
     try {
-      const run = await callAssist({ requestId: newRequestId(), assistId: 'threads.write', page: 'threads', choice: readChoice(), context: writeContext(use, { body: before, fixes: fixLines(sc) }) })
+      const run = await callAssist({ requestId: newRequestId(), assistId: 'threads.write', page: 'threads', choice: readChoice(), context: writeContext(use, { body: before, fixes: fixLines(sc) }), ...(draft.clientId ? { tagClient: draft.clientId } : {}) })
       const { drafts } = parseThreadDrafts(run.structured, myTags)
       const first = drafts[0]
       if (!first?.body.trim()) throw new AssistError('provider_error', 'AI 답에서 고친 글을 찾지 못했어요 — 다시 눌러 주세요.')
@@ -603,6 +605,7 @@ function WritePanel({ caseFor, onCaseUsed, draft, setDraft, editing, setEditing,
         postedOn: posted ? (prev?.postedOn || today) : (prev?.postedOn ?? ''),
         stats: prev?.stats ?? EMPTY_STATS,
         source: draft.source,
+        ...(draft.clientId ? { clientId: draft.clientId } : {}),
       })
       if (posted) {
         setDraft(() => ({ ...EMPTY_DRAFT }))
@@ -674,7 +677,12 @@ function WritePanel({ caseFor, onCaseUsed, draft, setDraft, editing, setEditing,
         recTip={templateOf(eff.template) ? templateTip(templateOf(eff.template) as ThreadTemplate) : undefined}
         picked={!!draft.template && draft.formatBy !== 'rec'}
         onChangeFormat={openFormats}
-        facts={<FactsBox value={draft.facts} onChange={(v) => set({ facts: v })} testPrefix="thr" what="글" onCase={cases.open} />}
+        facts={
+          <>
+            <FactsBox value={draft.facts} onChange={(v) => set({ facts: v })} testPrefix="thr" what="글" onCase={cases.open} />
+            {draft.clientId && <CaseClientTag name={cases.nameOf(draft.clientId)} onRemove={() => set({ clientId: undefined })} testPrefix="thr" />}
+          </>
+        }
         ai={{ ok: aiOk, busy: ai.busy, error: ai.error, label: 'AI로 완성 글 쓰기', onRun: () => void runQuick(), live }}
         fallback={{ label: aiOk ? '뼈대만 받기' : '뼈대로 시작', onClick: startSkeleton }}
         // D-630 [직접 쓰기] — 예전 2단계 한 줄에 있던 단추(같은 시험 이름) · 글 칸이 열려 있으면 숨김

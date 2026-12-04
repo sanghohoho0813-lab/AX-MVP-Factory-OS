@@ -341,6 +341,8 @@ export interface ShortPost {
   postedOn: string
   stats: ShortStats
   source: 'hand' | 'ai' | 'example'
+  /** D-746 누구 일인지(고객 사례를 넣은 대본) — 그 업체 번호 · 없으면 빈 칸 */
+  clientId?: string
 }
 
 const str = (v: unknown, n = 2000) => (typeof v === 'string' ? v.slice(0, n) : '')
@@ -368,6 +370,7 @@ export function normalizeShortPost(raw: unknown, id: string): ShortPost | null {
     postedOn: /^\d{4}-\d{2}-\d{2}$/.test(str(r.postedOn, 10)) ? str(r.postedOn, 10) : '',
     stats: { views: num(s.views), likes: num(s.likes), comments: num(s.comments), saves: num(s.saves), shares: num(s.shares), inquiries: num(s.inquiries) },
     source: r.source === 'ai' || r.source === 'example' ? r.source : 'hand',
+    ...(str(r.clientId, 120) ? { clientId: str(r.clientId, 120) } : {}),
   }
 }
 
@@ -386,7 +389,7 @@ export async function saveShortPost(workspaceId: string | null, input: ShortInpu
   if (!clean) throw new Error('대본이 비어 있습니다.')
   const { id: _i, ...data } = clean
   void _i
-  await saveRow(workspaceId, SHORTS_MODULE, SHORTS_BUCKET, { id, data: data as unknown as Record<string, unknown> })
+  await saveRow(workspaceId, SHORTS_MODULE, SHORTS_BUCKET, { id, ...(clean.clientId ? { clientId: clean.clientId } : {}), data: data as unknown as Record<string, unknown> })
   return clean
 }
 export async function removeShortPost(workspaceId: string | null, id: string): Promise<void> {

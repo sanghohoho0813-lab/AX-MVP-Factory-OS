@@ -27,7 +27,7 @@ import { useToast } from '../ui/toastContext'
 import { ModelPicker } from '../ai/ModelPicker'
 import { ChatTextSize } from '../chat/ChatTextSize'
 import { AiConfirm } from '../ai/AiConfirm'
-import { BotBubble, BotRow, ChatNotice, CutLine, MeBubble, TypingBubble } from '../chat/bubbles'
+import { BotBubble, BotRow, ChatNotice, CutLine, MeBubble, StreamBubble, TypingBubble } from '../chat/bubbles'
 import { ASK_MAX_CHAT } from '../../services/aiAssist/limits'
 import { chatDayKey, chatDayLine, chatTime } from '../../lib/chatTime'
 
@@ -71,7 +71,7 @@ function ChatTab() {
   const access = useAiAssistAccess()
   const ready = assistOn(access)
   const { showToast } = useToast()
-  const { turns, busy } = useDockChat()
+  const { turns, busy, preview } = useDockChat()
   const [text, setText] = useState('')
   const endRef = useRef<HTMLLIElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
@@ -165,7 +165,7 @@ function ChatTab() {
             <MeBubble small className="pl-6" time={chatTime(t.at)}>
               {t.q}
             </MeBubble>
-            {t.status === 'pending' && <TypingBubble testId="dock-pending" note="답을 쓰는 중…" />}
+            {t.status === 'pending' && (preview ? <StreamBubble testId="dock-pending" text={preview} /> : <TypingBubble testId="dock-pending" note="답을 쓰는 중…" />)}
             {t.status === 'error' && (
               <div className="t-sub ml-10 flex flex-wrap items-center gap-2 rounded-2xl rounded-tl-md bg-amber-50 px-3 py-2 text-amber-900" role="alert" data-testid="dock-error">
                 <span className="min-w-0 flex-1 break-keep">{t.error}</span>

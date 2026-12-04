@@ -19,6 +19,13 @@ import { BASE_SUGGEST, BRIEF_NOTICE_ASK, BRIEF_TODO_ASK, briefChips, suggestFor,
 import { AUDIO_FILE_CHUNK_SEC, AUDIO_FILE_RATE, audioCostOf, bytesToBase64, chunkPlan, encodeWav16, fileHeardText, fileLinesOf, fileTranscribeContext, isQuiet } from '../assistant/audioFile'
 import { isCustomerHiddenPath, MODULES } from '../../config/moduleRegistry'
 import type { JournalEntry } from '../../types/bridge'
+import { PANEL_PER_SCOPE, PANEL_RAW_MAX, entryOf as panelEntryOf, fitPanelRow, mergeHistory, panelRowId, prevMonthOf, slimEntry } from '../aiAssist/panelSync'
+import { PANEL_FILE_MAX, PANEL_FILE_SECTION, panelFileSection } from '../aiAssist/panelFiles'
+import type { HistoryEntry } from '../aiAssist/store'
+import { mergeSent, searchSent, sentOf, sentRowId, type SentEntry } from '../outboundLog'
+import { onWriting, writingNote } from '../aiAssist/writingNote'
+import { normalizeThreadPost } from '../marketing/threads'
+import { normalizeShortPost } from '../marketing/shorts'
 import type { ClientOpsRecord } from '../../types/clientOps'
 
 let passed = 0
@@ -402,6 +409,63 @@ const mem = (id: string, text: string, extra: Partial<Memory> = {}): Memory => (
       suggestFor('2026-12-07')[2] === '지난 주 한 일 정리해 줘' && suggestFor('2026-12-09').join() === BASE_SUGGEST.join() && suggestFor('bad').join() === BASE_SUGGEST.join(),
     [suggestFor('2026-12-02'), suggestFor('2026-12-04'), suggestFor('2026-12-07'), suggestFor('2026-12-09')],
   )
+}
+
+// 27. D-743 오른쪽 AI 도우미 대화를 모든 기기에 · 파일 넣기
+{
+  const run = (id: string, at: string, raw = ''): AssistRun => ({ requestId: id, assistId: 'clients.ask', page: 'clients', provider: 'gemini', model: 'm', status: 'succeeded', structured: { headline: `답 ${id}`, items: [] }, raw, usage: { input: 1, output: 1, total: 2 }, estimatedCostUsd: null, ms: 1, sent: { userChars: 1, rows: 0, rowsCut: 0 }, createdAt: at })
+  const he = (id: string, at: string, scope = 'clients', extra: Partial<HistoryEntry> = {}): HistoryEntry => ({ scope, assistId: 'clients.ask', label: '직접 물어본 것', ask: `물음 ${id}`, hash: 'h', run: run(id, at), ...extra })
+  check('PS1 줄 번호 = 작업공간 · 사람 · 달(AI 한 일 줄과 다른 머리)', panelRowId('ws1', 'u1', '2026-12-04T01:00:00Z') === 'aip_ws1_u1_2026-12' && panelRowId(null, 'u1', '2026-01-02') === 'aip_local_u1_2026-01')
+  const big = { ...he('a', '2026-12-04T01:00:00Z', 'clients', { aliases: { '영업자 A': '홍길동' }, done: ['item:0'], files: ['견적서.pdf'] }), run: run('a', '2026-12-04T01:00:00Z', 'x'.repeat(PANEL_RAW_MAX + 500)) }
+  const slim = slimEntry(big)
+  check('PS2 올릴 때 답 원문은 8천 자까지 · 별칭(앞선 대화는 별칭으로 가게) · 할 일 표시 · 파일 이름은 그대로', slim.run.raw.length === PANEL_RAW_MAX && slim.aliases?.['영업자 A'] === '홍길동' && slim.done?.[0] === 'item:0' && slim.files?.[0] === '견적서.pdf')
+  check('PS3 서버에서 읽은 줄 — 모양이 틀리면 버림 · 맞으면 그대로', panelEntryOf(null) === null && panelEntryOf({ scope: 'x', assistId: 'y', run: { requestId: '', createdAt: 'z' } }) === null && panelEntryOf(JSON.parse(JSON.stringify(slim)))?.run.requestId === 'a' && panelEntryOf({ ...JSON.parse(JSON.stringify(slim)), aliases: { k: 3 } })?.aliases === undefined)
+  const many = Array.from({ length: PANEL_PER_SCOPE + 3 }, (_, i) => he(`m${i}`, `2026-12-0${(i % 3) + 1}T0${i % 10}:00:00Z`))
+  const merged = mergeHistory([he('d', '2026-12-04T09:00:00Z', 'clients', { done: ['item:1'] }), ...many], [he('d', '2026-12-04T09:00:00Z', 'clients', { done: ['next:0'] }), he('o', '2026-12-01T00:00:00Z', 'today')])
+  const d = merged.find((e) => e.run.requestId === 'd')
+  check('PS4 합치기 — 같은 답은 한 번 · 할 일 표시는 둘을 합침 · 화면마다 12개 · 다른 화면 것은 따로 남음 · 새것부터', merged.filter((e) => e.scope === 'clients').length === PANEL_PER_SCOPE && d?.done?.length === 2 && merged.some((e) => e.scope === 'today') && merged[0].run.requestId === 'd')
+  const heavy = Array.from({ length: 6 }, (_, i) => ({ ...he(`h${i}`, `2026-12-0${6 - i}T00:00:00Z`), run: run(`h${i}`, `2026-12-0${6 - i}T00:00:00Z`, 'y'.repeat(5000)) }))
+  const fit = fitPanelRow(heavy, 16_000)
+  check('PS5 줄이 크면 오래된 답부터 뺌(새 답은 남김)', fit.length < heavy.length && fit[0].run.requestId === 'h0' && JSON.stringify(fit).length <= 16_000, fit.length)
+  check('PS6 지난달 — 1월이면 지난해 12월', prevMonthOf('2026-01-15T00:00:00Z').startsWith('2025-12') && prevMonthOf('2026-12-04T00:00:00Z').startsWith('2026-11'))
+  const sec = panelFileSection(
+    [
+      { name: '견적서.pdf', chars: 30, text: '1행 금액 3,000,000원\n담당 010-1234-5678\n\n\n\n끝' },
+      { name: '긴 파일.txt', chars: PANEL_FILE_MAX + 10, text: 'a'.repeat(PANEL_FILE_MAX + 10) },
+      { name: '셋째.txt', chars: 1, text: 'x' },
+    ],
+    (l) => l.replace(/010-\d{4}-\d{4}/g, '[연락처]'),
+  )
+  const r0 = sec?.rows[0] as { 내용: string } | undefined
+  const r1 = sec?.rows[1] as { 내용: string } | undefined
+  check("PF1 넣은 파일 칸 — 이름이 서버와 같음 · 두 개까지 · 줄마다 가림 · 줄바꿈 남김 · 6천 자 넘으면 '뒤 줄임'", sec?.name === PANEL_FILE_SECTION && sec.rows.length === 2 && !!r0 && r0.내용.includes('[연락처]') && !r0.내용.includes('1234') && r0.내용.includes('\n') && !r0.내용.includes('\n\n\n') && !!r1 && r1.내용.endsWith('…(뒤 줄임)') && panelFileSection([]) === null, sec)
+}
+
+// 28. D-744 쓰는 중 한 줄 · D-746 마케팅 글 업체 꼬리표 · D-747 보낸 안내 찾기
+{
+  check("WN1 쓰는 중 한 줄 — 글자 수(모든 안) · 마지막 안의 끝 40자 · 글이 없으면 빈 글", writingNote(['가'.repeat(10), '나'.repeat(50)]) === `쓰는 중 · 60자 — …${'나'.repeat(40)}` && writingNote(['', '']) === '' && writingNote([]) === '')
+  const shown: string[] = []
+  const f = onWriting((t) => shown.push(t), 10_000)
+  f(['첫 글'])
+  f(['첫 글 더'])
+  f([''])
+  check('WN2 흐르는 글이 자주 와도 정한 간격에 한 번만 · 빈 글은 넘김', shown.length === 1 && shown[0].includes('3자'), shown)
+  const run0: AssistRun = { requestId: 'r1', assistId: 'threads.write', page: 'threads', provider: 'gemini', model: 'm', status: 'succeeded', structured: { headline: '', items: [{ title: '1안', body: '고객 사례 글' }] }, raw: '', usage: { input: 1, output: 1, total: 2 }, estimatedCostUsd: null, ms: 1, sent: { userChars: 1, rows: 0, rowsCut: 0 }, createdAt: '2026-12-04T01:00:00Z' }
+  const a1 = activityFromRun(run0, { page: 'threads', assistId: 'threads.write', label: '스레드 글 쓰기', path: '/marketing/threads', clientId: 'cli_9' })
+  const a2 = activityFromRun(run0, { page: 'threads', assistId: 'threads.write', label: '스레드 글 쓰기', path: '/x?client=cli_2' })
+  check('MK1 화면이 알려 준 업체(고객 사례 글)가 AI 한 일 꼬리표 · 없으면 주소의 업체', a1.clientId === 'cli_9' && a2.clientId === 'cli_2')
+  const tp = normalizeThreadPost({ body: '글', clientId: 'cli_9' }, 'thr_1')
+  const tp0 = normalizeThreadPost({ body: '글', clientId: 3 }, 'thr_2')
+  const sp = normalizeShortPost({ script: '대본', clientId: 'cli_9' }, 'sht_1')
+  check('MK2 저장한 스레드 글 · 릴스 대본에 업체 꼬리표(문자만) · 없으면 칸 없음', tp?.clientId === 'cli_9' && tp0 !== null && !('clientId' in tp0) && sp?.clientId === 'cli_9')
+  const e = (id: string, at: string, extra: Partial<SentEntry> = {}): SentEntry => ({ id, at, clientId: 'cli_1', companyName: '한솔테크', title: '내일 2차 미팅 · 오후 2시', text: '대표님 안녕하세요. 내일 오후 2시 2차 미팅 장소는 본사 3층 회의실입니다.', kind: 'meet', ...extra })
+  check('SL1 보낸 글 한 줄 — 모양이 틀리면 버림 · 글은 1,500자까지', sentOf(null) === null && sentOf({ id: 'a', at: 'b', text: '  ' }) === null && sentOf({ ...e('a', '2026-12-04'), text: 'x'.repeat(2000) })?.text.length === 1500)
+  const merged = mergeSent([e('a', '2026-12-01T00:00:00Z'), e('b', '2026-12-02T00:00:00Z')], [e('a', '2026-12-01T00:00:00Z'), e('c', '2026-12-03T00:00:00Z')])
+  check('SL2 합치기 — 같은 번호는 한 번 · 새것부터 · 줄 번호는 사람 · 달마다', merged.map((x) => x.id).join() === 'c,b,a' && sentRowId('ws', 'u', '2026-12-04T00:00:00Z') === 'obs_ws_u_2026-12')
+  const list = [e('a', '2026-12-04T01:00:00Z'), e('b', '2026-12-03T01:00:00Z', { companyName: '다라식품', title: '서류 3가지 · 5일째', text: '대표님, 재무제표 3년치를 아직 못 받았어요. 올리기 주소로 보내 주세요.', clientId: 'cli_2' })]
+  const h1 = searchSent('회의실', list)
+  const h2 = searchSent('다라식품 재무제표', list)
+  check("SL3 Ctrl K — 보낸 글 낱말로 찾음 · 업체 이름 + 낱말 함께 · 누르면 그 업체 · '보냄' 날짜 · 한 글자는 안 찾음", h1.length === 1 && h1[0].label.startsWith('한솔테크') && h1[0].path === '/ops/clients/cli_1' && h1[0].sublabel.includes('12/04 보냄') && h1[0].sublabel.includes('회의실') && h2.length === 1 && h2[0].path === '/ops/clients/cli_2' && searchSent('대', list).length === 0, { h1, h2 })
 }
 
 console.log(`\nassistant: ${passed} passed, ${failed} failed`)

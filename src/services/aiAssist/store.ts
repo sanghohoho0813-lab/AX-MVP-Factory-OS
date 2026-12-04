@@ -175,6 +175,8 @@ export interface HistoryEntry {
   done?: string[]
   /** D-732 같이 보낸 AI 비서 기억 수(답 아래 '기억 n개를 같이 봤어요') */
   mem?: number
+  /** D-743 이 물음에 같이 넣은 파일 이름(글은 남기지 않는다 — 내 말풍선 아래 📎 이름만) */
+  files?: string[]
 }
 
 export interface FollowMeta {
@@ -218,6 +220,11 @@ export function askCarry(entries: readonly HistoryEntry[], from = '', now = Date
     })
 }
 
+/** D-743 이 브라우저의 지난 답 전부(다른 기기와 맞출 때) */
+export function allHistory(): HistoryEntry[] {
+  return readAll()
+}
+
 export function historyOf(scope: string): HistoryEntry[] {
   return readAll()
     .filter((e) => e.scope === scope)
@@ -239,6 +246,50 @@ export function pushHistory(e: HistoryEntry): void {
       // 가득 차면 이번 답은 화면에만
     }
   }
+}
+
+/**
+ * D-743 다른 기기에서 받아 온 지난 답을 이 브라우저 기록에 합친다(같은 답은 한 번 · [할 일로 넣기] 표시는 합침 · 화면마다 6개).
+ * 바뀐 것이 있으면 true — 판이 다시 그린다.
+ */
+export function importHistory(remote: readonly HistoryEntry[]): boolean {
+  if (!remote.length) return false
+  const all = readAll()
+  const byId = new Map(all.map((e) => [e.run.requestId, e]))
+  let changed = false
+  for (const r of remote) {
+    const cur = byId.get(r.run.requestId)
+    if (!cur) {
+      byId.set(r.run.requestId, r)
+      changed = true
+      continue
+    }
+    const done = [...new Set([...(cur.done ?? []), ...(r.done ?? [])])]
+    if (done.length !== (cur.done ?? []).length) {
+      byId.set(r.run.requestId, { ...cur, done: done.slice(-100) })
+      changed = true
+    }
+  }
+  if (!changed) return false
+  const sorted = [...byId.values()].sort((a, b) => b.run.createdAt.localeCompare(a.run.createdAt))
+  const seen = new Map<string, number>()
+  const next: HistoryEntry[] = []
+  for (const e of sorted) {
+    const n = seen.get(e.scope) ?? 0
+    if (n >= PER_PAGE) continue
+    seen.set(e.scope, n + 1)
+    next.push(e)
+    if (next.length >= 60) break
+  }
+  const before = JSON.stringify(all.map((e) => e.run.requestId + (e.done ?? []).join()))
+  if (before === JSON.stringify(next.map((e) => e.run.requestId + (e.done ?? []).join()))) return false
+  try {
+    localStorage.setItem(HISTORY_KEY, JSON.stringify(next))
+  } catch {
+    // 가득 차면 받아 온 것은 이번 화면에서도 안 보인다(서버에는 그대로)
+    return false
+  }
+  return true
 }
 
 /** D-244 이 답의 이 항목은 했음 — 저장된 지난 답에 적는다. 고친 답(없으면 null) */

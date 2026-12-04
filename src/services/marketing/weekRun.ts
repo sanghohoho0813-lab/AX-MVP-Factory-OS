@@ -50,6 +50,39 @@ export function subscribeWeek(f: () => void): () => void {
   }
 }
 export const weekVersion = () => version
+
+/**
+ * D-744 갈래마다 지금까지 쓴 글(흐르는 글 · 지킴이를 지난 것만) — 여섯 갈래가 동시에 자란다.
+ * part = 마지막으로 자란 갈래 · text = 그 갈래가 지금 쓰는 안의 본문 · chars = 갈래마다 지금까지 쓴 글자 수. 다 쓰거나 멈추면 그 갈래는 빠진다.
+ * 화면은 0.2초에 한 번만 다시 그린다(여섯 갈래가 한꺼번에 흘러도 무겁지 않게).
+ */
+export interface WeekLive {
+  part: WeekPart
+  text: string
+  chars: Partial<Record<WeekPart, number>>
+}
+const lives = new Map<string, WeekLive>()
+export const weekLive = (start: string): WeekLive | null => lives.get(start) ?? null
+let liveTimer: ReturnType<typeof setTimeout> | null = null
+const emitSoon = () => {
+  if (liveTimer) return
+  liveTimer = setTimeout(() => {
+    liveTimer = null
+    emit()
+  }, 200)
+}
+const dropLive = (start: string, part?: WeekPart) => {
+  const cur = lives.get(start)
+  if (!cur) return
+  if (!part) {
+    lives.delete(start)
+    return
+  }
+  const chars = { ...cur.chars }
+  delete chars[part]
+  if (!Object.keys(chars).length) lives.delete(start)
+  else lives.set(start, { ...cur, chars, ...(cur.part === part ? { text: '' } : {}) })
+}
 export const weekRun = (start: string): WeekRun => runs.get(start) ?? IDLE_WEEK
 export const weekRunning = (start: string) => Object.values(weekRun(start).parts).includes('running')
 
@@ -202,6 +235,7 @@ export function stopWeekAi(start: string): void {
   c.ac.abort()
   for (const t of c.timers) clearTimeout(t)
   ctls.delete(start)
+  dropLive(start)
   setRun(start, (x) => ({ ...x, parts: Object.fromEntries(Object.entries(x.parts).map(([k, v]) => [k, v === 'running' ? 'stopped' : v])) as Record<WeekPart, WeekPartState>, finishedAt: undefined, seen: true }))
 }
 
@@ -218,9 +252,19 @@ export function startWeekAi(start: string, topics: readonly string[], requests: 
   ctls.set(start, ctl)
   const live = () => ctls.get(start)?.gen === ctl.gen && !ctl.ac.signal.aborted
   setRun(start, () => ({ parts: { ...allParts('idle'), ...Object.fromEntries(requests.map((r) => [r.part, 'running'])) }, errors: [], storeFull: false }))
+  lives.delete(start)
+  // D-744 이 갈래가 쓰는 중인 글 — 마지막으로 자란 안의 본문 · 갈래 전체 글자 수
+  const onItemsOf = (part: WeekPart) => (bodies: string[]) => {
+    if (!live()) return
+    const text = [...bodies].reverse().find((b) => b.trim()) ?? ''
+    const cur = lives.get(start)
+    lives.set(start, { part, text, chars: { ...(cur?.chars ?? {}), [part]: bodies.reduce((n, b) => n + b.length, 0) } })
+    emitSoon()
+  }
   const call = (r: WeekRequest, attempt: number) =>
-    void callAssist({ requestId: newRequestId(), assistId: r.assistId, page: r.page, choice, context: r.context, signal: ctl.ac.signal })
+    void callAssist({ requestId: newRequestId(), assistId: r.assistId, page: r.page, choice, context: r.context, signal: ctl.ac.signal, onItems: onItemsOf(r.part) })
       .then((run) => {
+        dropLive(start, r.part)
         if (!live()) return
         const got = run.structured ? partResult(r.part, run.structured, r.headline) : null
         if (!got) throw new AssistError('provider_error', 'AI 답을 칸으로 나누지 못했습니다.')
@@ -236,6 +280,7 @@ export function startWeekAi(start: string, topics: readonly string[], requests: 
         if (opts.ws !== undefined) void queue(start, () => saveAndCollect(opts.ws ?? null, next, same ? prev : null, [r.part]))
       })
       .catch((e: unknown) => {
+        dropLive(start, r.part)
         if (!live()) return
         if (e instanceof AssistError && e.code === 'rate_limited' && attempt === 0) {
           const t = setTimeout(() => {

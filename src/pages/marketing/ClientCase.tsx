@@ -67,6 +67,8 @@ export interface ClientCaseApi {
   clean: (text: string) => string
   /** 지금 짚은 것 수(허락받은 것 빼고) — 0 이면 clean 은 글을 바꾸지 않는다 */
   pending: number
+  /** D-746 업체 번호 → 이름(글에 붙은 업체 꼬리표 한 줄) — 모르면 빈 글 */
+  nameOf: (id: string) => string
 }
 
 const SHOWN = 5
@@ -92,8 +94,8 @@ export function useClientCase({
   fields: Record<string, string>
   /** 가린 글로 바꾸기(바뀐 칸만) — 결과 글 보기(output)에는 없다 */
   onFields?: (next: Record<string, string>) => void
-  /** 가린 한 줄을 사실 목록에 — topic 은 주제 칸이 비어 있을 때 넣을 주제 */
-  onInsert?: (line: string, topic: string) => void
+  /** 가린 한 줄을 사실 목록에 — topic 은 주제 칸이 비어 있을 때 넣을 주제 · clientId = 그 사례의 업체(D-746 글의 업체 꼬리표) */
+  onInsert?: (line: string, topic: string, clientId: string) => void
   /**
    * D-691 결과 글 보기(1주일치 · 유튜브 묶음) — 고칠 칸이 없다. [가리기] 대신 복사 · 내려받기가 clean() 으로 가린 채 나가고,
    * 확인 줄은 그 말을 한 줄 더 한다([허락받았어요] · [고객 이름 아님] 은 그대로).
@@ -259,6 +261,7 @@ export function useClientCase({
     guard,
     clean,
     pending,
+    nameOf: (id: string) => (clients ?? []).find((c) => c.id === id)?.companyName ?? '',
     sheet: sheet ? (
       <CaseSheet
         clients={clients}
@@ -266,8 +269,8 @@ export function useClientCase({
         initialId={sheet.id}
         testPrefix={testPrefix}
         onClose={() => setSheet(null)}
-        onInsert={(line, topic) => {
-          onInsert?.(line, topic)
+        onInsert={(line, topic, id) => {
+          onInsert?.(line, topic, id)
           setSheet(null)
           showToast('사실 목록에 넣었어요 — 이 사례로 글을 써요.')
         }}
@@ -289,7 +292,7 @@ function CaseSheet({
   initialId: string | null
   testPrefix: string
   onClose: () => void
-  onInsert: (line: string, topic: string) => void
+  onInsert: (line: string, topic: string, clientId: string) => void
 }) {
   const [picked, setPicked] = useState<string | null>(initialId)
   const [q, setQ] = useState('')
@@ -324,7 +327,7 @@ function CaseSheet({
         onClose={onClose}
         footer={
           <div className="flex flex-wrap items-center gap-2">
-            <Button variant="primary" className="w-full sm:w-auto" onClick={() => onInsert(line, caseTopic(parts, off))} data-testid={`${testPrefix}-case-insert`}>
+            <Button variant="primary" className="w-full sm:w-auto" onClick={() => onInsert(line, caseTopic(parts, off), record.id)} data-testid={`${testPrefix}-case-insert`}>
               사실 목록에 넣기
             </Button>
             <Button variant="ghost" onClick={() => { setPicked(null); setOff([]) }} data-testid={`${testPrefix}-case-back`}>
@@ -415,5 +418,23 @@ function CaseSheet({
         )}
       </div>
     </BottomSheet>
+  )
+}
+
+/**
+ * D-746 이 글이 누구 일인지 — 고객 사례를 넣으면 붙는 한 줄. AI 로 쓰면 그 업체 'AI 로 한 일' 에 남고, 저장하면 글에도 그 업체가 붙는다.
+ * 이름은 이 화면(내 기기)에만 보인다 — AI 에 가는 글은 그대로 가린 한 줄(사례)뿐.
+ */
+export function CaseClientTag({ name, onRemove, testPrefix }: { name: string; onRemove: () => void; testPrefix: string }) {
+  if (!name) return null
+  return (
+    <p className="t-sub flex flex-wrap items-center gap-x-2 gap-y-1 break-keep text-slate-700" data-testid={`${testPrefix}-case-client`}>
+      <span>
+        <b className="font-semibold text-slate-900">{name}</b> 사례 글 — 이 업체 기록에도 남아요
+      </span>
+      <button type="button" onClick={onRemove} className={btnText} data-testid={`${testPrefix}-case-client-remove`}>
+        빼기
+      </button>
+    </p>
   )
 }

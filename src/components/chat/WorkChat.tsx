@@ -17,7 +17,7 @@ import { BottomSheet } from '../ui/primitives'
 import { useToast } from '../ui/toastContext'
 import { ClientPickerOptions } from '../ops/ClientPickerOptions'
 import { assistOn, useAiAssistAccess } from '../../auth/ownerAiAccess'
-import { callAssist } from '../../services/aiAssist/client'
+import { callAssist, type AssistRun } from '../../services/aiAssist/client'
 import { resumeOnce } from '../../services/aiAssist/resume'
 import { readChoice } from '../../services/aiAssist/store'
 import { ModelPicker } from '../ai/ModelPicker'
@@ -29,7 +29,7 @@ import { toneClass, type FeatureTone } from '../../config/featureVisual'
 import type { HeroArt } from '../../config/heroArt'
 import { PageHero } from '../ui/pageFrame'
 import { ChatStartCard, PageChat } from './PageChat'
-import { BotRow, ChatNotice, CutLine, MeBubble, TypingBubble } from './bubbles'
+import { BotRow, ChatNotice, CutLine, MeBubble, StreamBubble, TypingBubble } from './bubbles'
 import { chatDayKey, chatDayLine, chatTime } from '../../lib/chatTime'
 import { startPageChat, usePageChat } from '../../lib/pageChat'
 import { HISTORY_MAX, answerFromAi, answerText, historyKey, parseHistory, type ChatActKind, type ChatAnswer, type ChatGuideStep, type ChatModule, type ChatStarter, type ChatTurn } from '../../services/workChat/chatTypes'
@@ -88,6 +88,10 @@ export interface WorkChatProps {
   detailLabel?: string
   /** D-628 대화가 속한 곳(같은 곳 안에서 화면을 옮겨도 판이 열린 채) — 없으면 module */
   scope?: string
+  /** D-745 AI 답(쓰는 중 포함) 위에 고정할 '이 업체 판정' 줄(D-618 · 마지막 AI 답에만) — 없으면 그리지 않는다 */
+  aiPin?: ReactNode
+  /** D-745 AI 답이 오면 — 업체 'AI 로 한 일' 에 남기는 곳(모듈 대화창) */
+  onAiRun?: (question: string, run: AssistRun) => void
   /** D-628 이미 오른쪽 판 안에서 그리는 중(모듈 대화창) — 가운데 칸 없이 대화만 */
   dockOnly?: boolean
   /** D-628 붙일 폭이 되면 저절로 열까(dockOnly 가 아닐 때 — 특허 · 벤처 · 기업인증) */
@@ -269,6 +273,8 @@ export function WorkChat(p: WorkChatProps) {
 
   // PV-2 [AI로 더 자세히] · [다시 묻기] 를 연달아 눌러도 AI 는 한 번만(예전엔 누른 만큼 불렀다 — 매번 새 요청 번호라 서버도 못 걸렀다)
   const askingRef = useRef(false)
+  // D-744 쓰는 중인 AI 답(흐르는 글) — 묻는 줄 하나에만
+  const [live, setLive] = useState('')
   const askAi = async (q: string, shown = q) => {
     if (askingRef.current) {
       showToast('AI가 앞 질문에 답하는 중이에요 — 끝나면 다시 눌러 주세요')
@@ -282,11 +288,17 @@ export function WorkChat(p: WorkChatProps) {
     const rid = uid('ch')
     commit((cur) => [...cur, { id, at: new Date().toISOString(), q: shown, a: null, status: 'pending', rid }], key)
     setBusy(true)
+    setLive('')
     try {
-      const run = await callAssist({ requestId: rid, assistId: p.assistId, page: p.page, choice: readChoice(), context: ctx, ask: q, origin: 'panel' })
+      const run = await callAssist({ requestId: rid, assistId: p.assistId, page: p.page, choice: readChoice(), context: ctx, ask: q, origin: 'panel', onText: setLive })
       const a = answerFromAi(run.structured, run.raw, run.servedModel || run.model, run.finish)
       a.actions = p.actionsFor(q)
       commit((cur) => cur.map((t) => (t.id === id ? { ...t, a, status: 'done' } : t)), key)
+      try {
+        p.onAiRun?.(q, run)
+      } catch {
+        // 기록을 못 해도 답은 그대로
+      }
     } catch (e) {
       const why = e instanceof Error && e.message ? e.message : 'AI 연결을 확인해 주세요'
       const fallback = p.ruleAnswer({ text: q })
@@ -294,6 +306,7 @@ export function WorkChat(p: WorkChatProps) {
     } finally {
       askingRef.current = false
       setBusy(false)
+      setLive('')
     }
   }
 
@@ -512,6 +525,7 @@ export function WorkChat(p: WorkChatProps) {
       )}
     </section>
   ) : null
+  const lastAiId = [...turns].reverse().find((t) => t.status === 'pending' || t.a?.source === 'ai')?.id ?? ''
   const turnsList = !empty && (
     <ol className="chat-zoom flex flex-col gap-4" data-testid="chat-turns" aria-live="polite">
       {turns.map((t, i) => (
@@ -522,7 +536,9 @@ export function WorkChat(p: WorkChatProps) {
           <MeBubble testId="chat-q" time={chatTime(t.at)}>
             {t.q}
           </MeBubble>
-          {t.status === 'pending' && <TypingBubble testId="chat-pending" note="AI가 답을 만드는 중…" />}
+          {/* D-745 AI 답 위 '이 업체 판정'(모듈 화면 · 맞춤 추천 카드와 같은 글 · 마지막 AI 답에만) */}
+          {p.aiPin && t.id === lastAiId && (t.status === 'pending' || t.a?.source === 'ai') && <div className="pl-10">{p.aiPin}</div>}
+          {t.status === 'pending' && (live && busy ? <StreamBubble testId="chat-pending" text={live} /> : <TypingBubble testId="chat-pending" note="AI가 답을 만드는 중…" />)}
           {t.error && (
             <p className="t-sub pl-10 break-keep text-warning-800" data-testid="chat-error">
               △ {t.error}

@@ -24,6 +24,8 @@ interface Base {
   /** 그 화면 주소(업체 꼬리표 · 다시 열기) */
   path: string
   at: string
+  /** D-746 이 글이 누구 일인지(주소에 업체가 없어도 — 스레드 · 릴스에 넣은 고객 사례) */
+  clientId?: string
 }
 export type ScreenAiEvent = (Base & { phase: 'start' }) | (Base & { phase: 'done'; run: AssistRun }) | (Base & { phase: 'fail'; message: string })
 

@@ -77,7 +77,7 @@ export function clientFromPath(path: string): string {
   return q ? decodeURIComponent(q[1]) : ''
 }
 
-export function activityFromRun(run: AssistRun, meta: { page: string; assistId: string; label: string; path: string; at?: string }): ActivityEntry {
+export function activityFromRun(run: AssistRun, meta: { page: string; assistId: string; label: string; path: string; at?: string; clientId?: string }): ActivityEntry {
   const { title, body } = answerText(run.structured, run.raw)
   return {
     id: run.requestId,
@@ -88,7 +88,8 @@ export function activityFromRun(run: AssistRun, meta: { page: string; assistId: 
     title,
     body,
     path: meta.path,
-    clientId: clientFromPath(meta.path),
+    // D-746 화면이 알려 준 업체(고객 사례를 넣은 스레드 · 릴스 글) 먼저 · 없으면 주소의 업체
+    clientId: (meta.clientId ?? '').slice(0, 120) || clientFromPath(meta.path),
     model: run.servedModel || run.model || '',
   }
 }

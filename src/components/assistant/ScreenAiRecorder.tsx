@@ -33,11 +33,21 @@ export function ScreenAiRecorder() {
             ])
             const label = presetsFor([e.assistId])[0]?.label ?? e.assistId
             // 1. 그 화면 대화 기록 — 묻는 사이 계정이 바뀌었으면 넣지 않는다
-            store.pushHistoryIfOwner({ scope: e.page, assistId: e.assistId, label: `${SCREEN_PREFIX}${label}`, ask: '', hash: '', run: e.run, links: {}, ids: {} }, store.currentOwner())
+            const hist = { scope: e.page, assistId: e.assistId, label: `${SCREEN_PREFIX}${label}`, ask: '', hash: '', run: e.run, links: {}, ids: {} }
+            const kept = store.pushHistoryIfOwner(hist, store.currentOwner())
             window.dispatchEvent(new CustomEvent(HISTORY_EVENT, { detail: { scope: e.page } }))
+            // D-743 다른 기기의 오른쪽 판에도 '가운데 화면에서' 한 턴으로(로그인한 본인 · 클라우드일 때만)
+            if (kept && owner !== 'local') {
+              try {
+                const sync = await import('../../services/aiAssist/panelSync')
+                await sync.uploadPanelEntry(ws, owner, hist)
+              } catch {
+                // 못 올리면 다음에 오른쪽 판을 열 때 올린다
+              }
+            }
             // 2. AI 한 일(대표 · 내부 팀장)
             if (isCustomerAudience()) return
-            await recordActivity(ws, owner, activityFromRun(e.run, { page: e.page, assistId: e.assistId, label, path: e.path, at: e.at }))
+            await recordActivity(ws, owner, activityFromRun(e.run, { page: e.page, assistId: e.assistId, label, path: e.path, at: e.at, ...(e.clientId ? { clientId: e.clientId } : {}) }))
             window.dispatchEvent(new CustomEvent(ACTIVITY_EVENT))
           } catch {
             // 기록을 못 해도 그 화면의 AI 답은 그대로

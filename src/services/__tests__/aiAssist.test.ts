@@ -1099,6 +1099,12 @@ function askTests() {
   check('Q2 지시 — 물어본 것에만 답(미리 만든 단추 주제로 바꾸지 않음) · 세는 질문은 직접 세고 · 자료에 없으면 지어내지 않음', ins.includes('물어본 것에만 답') && ins.includes('바꿔 답하지 않는다') && ins.includes('직접 세거나') && ins.includes('이 화면 자료에는 없어요'))
   const q = '이번 달에 메모가 가장 많았던 업체는?'
   const built = buildAssistPrompt(a, { title: '일정', today: '2026-10-25', sections: [] }, q)
+  // D-743 오른쪽 AI 도우미에 넣은 파일 칸만 '내용' 을 길게(6천 자) — 다른 칸은 예전처럼 300자
+  const longText = '가'.repeat(2500)
+  const withFile = buildAssistPrompt(a, { title: '일정', today: '2026-10-25', sections: [{ name: '넣은 파일', rows: [{ 파일: '견적서.pdf', 내용: longText }] }, { name: '업체', rows: [{ 내용: longText }] }] }, q)
+  const fileLine = withFile.user.split('\n').find((l) => l.includes('견적서.pdf')) ?? ''
+  const otherLine = withFile.user.split('\n').find((l) => l.startsWith('- 내용:')) ?? ''
+  check('AF1 넣은 파일 칸은 2,500자가 그대로 · 다른 칸 같은 글은 300자로 잘림', fileLine.includes(longText) && otherLine.length < 400 && !otherLine.includes(longText), { file: fileLine.length, other: otherLine.length })
   check('Q3 보내는 글 — [요청] 은 직접 질문 · [대표가 더 묻는 것] 에 적은 말 그대로 · "이번 주 일정 한눈에" 없음', built.user.includes('[요청] 일정 — 직접 물어본 것에 답') && built.user.includes(`[대표가 더 묻는 것] ${q}`) && !built.user.includes('이번 주 일정 한눈에'), built.user.slice(-200))
   // 일정 화면 자료 — 이번 달 업체별 기록 수(OS 가 센 값) · 최근 30일 기록
   const recs = [

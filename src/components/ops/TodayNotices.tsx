@@ -5,7 +5,7 @@
  * 줄마다 [카톡 문구 복사](D-661 — 올리기 링크 · 공고 알림과 같은 말) → 카톡 · 문자에 붙여 보내고 → [보냈어요] → 업체 기록에 남고 목록에서 빠진다(+ 되돌리기).
  * 보내는 것은 사람이다(외부 발송 · 비용 0). 문구는 규칙 글(services/outbound) — AI 가 쓰지 않는다.
  */
-import { useEffect, useMemo, useState } from 'react'
+import { useContext, useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
 import { Check, Copy, Send } from 'lucide-react'
@@ -19,6 +19,8 @@ import { Button } from '../ui/Button'
 import { BottomSheet } from '../ui/primitives'
 import { CallButton } from './opsControls'
 import { useSenderLine } from '../layout/useCurrentUser'
+import { AuthContext } from '../../auth/authContext'
+import { useViewingPilot } from '../../auth/osAccess'
 
 const SHOW = 5
 
@@ -124,6 +126,10 @@ function NoticeSheet({
   onClose: () => void
 }) {
   const { showToast } = useToast()
+  // D-747 보낸 글은 사람마다 기록(Ctrl K 에서 다시 찾기) — 대표가 팀장 화면을 볼 때는 적지 않는다
+  const auth = useContext(AuthContext)
+  const viewing = useViewingPilot() !== null
+  const logOwner = viewing ? '' : (auth?.session?.user.id ?? 'local')
   const [all, setAll] = useState(false)
   const [peek, setPeek] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
@@ -159,6 +165,20 @@ function NoticeSheet({
       if (!rec) throw new Error('업체를 찾지 못했어요')
       const { record, undo } = withNoticeSent(rec, n, today)
       onSaved(await saveClient(record))
+      // D-747 보낸 글 그대로 한 줄(못 적어도 '보냈어요' 는 그대로)
+      const sentAt = new Date().toISOString()
+      const sentId = `${n.key}:${sentAt}`
+      // import(…).then(m => m.함수()) 꼴은 쓰지 않는다(D-743 — 함수 실패를 조각 실패로 본다) · await 로 따로
+      const logged = (async () => {
+        if (!logOwner) return null
+        try {
+          const m = await import('../../services/outboundLog')
+          await m.recordSent(workspaceId, logOwner, { id: sentId, at: sentAt, clientId: n.clientId, companyName: n.companyName, title: n.title, text: n.text, kind: n.kind })
+          return m
+        } catch {
+          return null
+        }
+      })()
       // D-668 다 받았다고 알렸다 → 그 요청은 끝났으니(withNoticeSent) 그 요청으로 만든 '받았는지 확인' 할 일도 같이 끝낸다(못 끝내도 안내는 보낸 것)
       const todoDone = n.todoId ? await setTodo(n.todoId, true) : false
       showToast(`${n.companyName} — 보낸 것으로 적었어요${n.mark.type === 'notice' && n.mark.closeReqId ? ` · 서류 요청을 끝냈어요${todoDone ? '(할 일도 완료)' : ''}` : ''}`, {
@@ -170,6 +190,9 @@ function NoticeSheet({
               if (!now) throw new Error('missing')
               onSaved(await saveClient(undo(now)))
               if (todoDone && n.todoId) await setTodo(n.todoId, false)
+              // D-747 보낸 글 기록도 뺀다
+              const m = await logged
+              if (m && logOwner) await m.removeSent(workspaceId, logOwner, sentId, sentAt).catch(() => undefined)
               showToast('되돌렸어요 — 보낼 안내에 다시 보여요')
             } catch {
               showToast('되돌리지 못했어요 — 다시 눌러 주세요')

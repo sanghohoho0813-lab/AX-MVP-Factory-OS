@@ -530,6 +530,8 @@ export interface ThreadPost {
   postedOn: string
   stats: ThreadStats
   source: 'hand' | 'ai' | 'example'
+  /** D-746 누구 일인지(고객 사례를 넣은 글) — 그 업체 번호 · 없으면 빈 칸 */
+  clientId?: string
 }
 
 const TEMPLATE_KEYS = new Set<string>(THREAD_TEMPLATES.map((t) => t.key))
@@ -559,6 +561,7 @@ export function normalizeThreadPost(raw: unknown, id: string): ThreadPost | null
     postedOn: /^\d{4}-\d{2}-\d{2}$/.test(str(r.postedOn, 10)) ? str(r.postedOn, 10) : '',
     stats: { views: num(s.views), likes: num(s.likes), replies: num(s.replies), reposts: num(s.reposts), shares: num(s.shares), inquiries: num(s.inquiries) },
     source: r.source === 'ai' || r.source === 'example' ? r.source : 'hand',
+    ...(str(r.clientId, 120) ? { clientId: str(r.clientId, 120) } : {}),
   }
 }
 
@@ -580,7 +583,7 @@ export async function saveThreadPost(workspaceId: string | null, input: ThreadIn
   if (!clean) throw new Error('글이 비어 있습니다.')
   const { id: _i, ...data } = clean
   void _i
-  await saveRow(workspaceId, THREADS_MODULE, THREADS_BUCKET, { id, data: data as unknown as Record<string, unknown> })
+  await saveRow(workspaceId, THREADS_MODULE, THREADS_BUCKET, { id, ...(clean.clientId ? { clientId: clean.clientId } : {}), data: data as unknown as Record<string, unknown> })
   return clean
 }
 

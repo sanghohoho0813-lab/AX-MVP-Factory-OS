@@ -10,7 +10,7 @@
 import { buildAgenda, contentAgenda } from '../../services/upcomingAgenda'
 import { DEFAULT_INPUT, SAMPLE_INPUT, runDiagnosis } from '../policyFunding/diagnosis'
 import { subjectMismatch } from '../shared/toolSubject'
-import { isStaleChunkError, reloadOnceForNewVersion } from '../../lib/staleChunk'
+import { isStaleChunkError, reloadOnceForNewVersion, shouldReloadForPreloadError } from '../../lib/staleChunk'
 import { isQuotaError } from '../../storage/storageFull'
 import { brandSync, retint, themeHtml } from '../shared/brandHex'
 import { cleanLabelText, selectCaptionText, symbolButtonName } from '../../lib/a11yAutoLabel'
@@ -1014,6 +1014,11 @@ function check(name: string, cond: boolean, detail?: string): void {
   check('옛 조각 오류를 알아본다', isStaleChunkError(new TypeError('Failed to fetch dynamically imported module: https://x/assets/CretopPage-a.js')))
   check('옛 조각 오류: 사파리 문구도', isStaleChunkError(new TypeError('Importing a module script failed.')))
   check('보통 오류는 옛 조각이 아니다', !isStaleChunkError(new Error('Cannot read properties of undefined')) && !isStaleChunkError(null))
+  check(
+    "D-743 조각 실패 신호에 저장 실패(500 · 끊김)가 실려 오면 새로 고치지 않는다 — 진짜 조각 실패 · CSS 만",
+    !shouldReloadForPreloadError({ message: 'upstream connect error', code: '500' }) && !shouldReloadForPreloadError(new Error('저장하지 못했어요')) && !shouldReloadForPreloadError(new TypeError('Failed to fetch')) &&
+      shouldReloadForPreloadError(new TypeError('Failed to fetch dynamically imported module: https://x/assets/a.js')) && shouldReloadForPreloadError(new Error('Unable to preload CSS for /assets/a.css')),
+  )
   const mem = new Map<string, string>()
   const store = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v) }
   let reloads = 0

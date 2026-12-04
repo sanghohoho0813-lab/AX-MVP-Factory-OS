@@ -23,7 +23,7 @@ import http from 'node:http'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { seedScript } from './seed.mjs'
-import { openTools } from './pageTools.mjs'
+import { openChat, openTools } from './pageTools.mjs'
 import { openMkDetail } from './support/mkOpen.mjs'
 
 const fromRoot = (p) => import(pathToFileURL(path.resolve(p)).href)
@@ -76,6 +76,8 @@ const SCRIPT_PARTS = [
   ['2:00 둘째 — 지역', '둘째, 회사가 어디에 있는지 보세요.\n수도권 과밀억제권역 밖이면 더 많이 줄어듭니다.\n주소를 옮기기 전에 꼭 확인하세요.'],
 ]
 const ANSWER_SCRIPT = { headline: '창업감면 대본', items: [{ title: SCRIPT_PARTS[0][0], tag: '유튜브 대본', body: SCRIPT_PARTS[0][1], outline: ['자막: 세금 반'] }, { title: '제목 후보', tag: '제목', outline: ['창업 5년 세금 반으로'] }, ...SCRIPT_PARTS.slice(1).map(([t, b]) => ({ title: t, tag: '유튜브 대본', body: b }))], next: ['업종표 준비'] }
+// D-744 모듈 대화창(module.ask) 답
+const MOD_HEAD = '퇴직금 3억이면 퇴직소득세는 근속연수에 따라 크게 달라요. 20년 근속이면 세율이 많이 낮아지고, 퇴직 계산기에 근속연수를 넣으면 바로 금액이 나와요. 중간정산을 받았다면 그 기간은 빼고 계산해요.'
 const ANSWER_KIT = {
   headline: 'AI 는 미끼 — 본업 준비에 붙여 대표님이 얻는 것까지(AI 추천 관점)',
   items: [
@@ -125,7 +127,7 @@ globalThis.fetch = async (input, init = {}) => {
     const user = String(body.contents?.[0]?.parts?.[0]?.text ?? '')
     const asked = user.split('[대표가 더 묻는 것]').at(-1) ?? ''
     llm.push({ sys, user, stream: url.includes(':streamGenerateContent') })
-    const ans = sys.includes('(radar.script') ? ANSWER_SCRIPT : sys.includes('(radar.kit') ? ANSWER_KIT : sys.includes('(radar.top5') ? ANSWER_TOP5 : sys.includes('(threads.write') ? ANSWER_THREADS : sys.includes('(shorts.write') ? ANSWER_SHORTS : sys.includes('(home.chat') ? { headline: HOME_HEAD, items: [], next: [] } : sys.includes('(client.ask') ? { headline: CLIENT_HEAD, items: [], next: [] } : asked.includes('비공개') ? ANSWER_LEAK : ANSWER_MAIN
+    const ans = sys.includes('(module.ask') ? { headline: MOD_HEAD, items: [], next: [] } : sys.includes('(radar.pack.video') ? ANSWER_SCRIPT : sys.includes('(radar.script') ? ANSWER_SCRIPT : sys.includes('(radar.kit') ? ANSWER_KIT : sys.includes('(radar.top5') ? ANSWER_TOP5 : sys.includes('(threads.write') ? ANSWER_THREADS : sys.includes('(shorts.write') ? ANSWER_SHORTS : sys.includes('(home.chat') ? { headline: HOME_HEAD, items: [], next: [] } : sys.includes('(client.ask') ? { headline: CLIENT_HEAD, items: [], next: [] } : asked.includes('비공개') ? ANSWER_LEAK : ANSWER_MAIN
     if (url.includes(':streamGenerateContent')) return new Response(sseStream(ans), { status: 200, headers: { 'content-type': 'text/event-stream' } })
     return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(ans) }] }, finishReason: 'STOP' }], usageMetadata: { promptTokenCount: 3100, candidatesTokenCount: 420 } }), { status: 200 })
   }
@@ -178,6 +180,7 @@ async function samples(page) {
 const overflowX = (page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
 // 화면 글(문단 · 목록이 붙어 나옴)과 답 본문을 같은 모양으로 — 빈칸 · 줄바꿈 · 목록 표시 · 굵은 글 표시를 빼고 비교
 const norm = (s) => String(s ?? '').replace(/\*\*/g, '').replace(/^\s*-\s+/gm, '').replace(/\s+/g, '')
+const flat2 = (s) => String(s ?? '').replace(/\s+/g, ' ').trim()
 
 const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' })
 
@@ -425,6 +428,71 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
     s7.length >= 4 && s7.every((x) => TOP5.some(([, b]) => norm(b).startsWith(norm(x.t)))) && n7.some((t) => t.includes("1번째 '정책자금 거절된 회사의 공통점 3가지'")) && n7.some((t) => t.includes('2번째')) && (await page.getByTestId('ai-assist-item').count()) >= 2,
     { n: s7.length, n7 })
   await page.keyboard.press('Escape')
+
+  // J. D-744 모듈 대화창(세금 계산기) — 쓴 질문 → AI 답이 자라며 보임 → 끝난 답
+  await page.goto(ORIGIN + '/tools/tax', { waitUntil: 'networkidle' })
+  await openChat(page)
+  await page.getByTestId('chat-input').waitFor({ timeout: 8000 })
+  await watch(page, '[data-testid="chat-pending"] [data-stream="text"]')
+  const nJ = llm.length
+  await page.getByTestId('chat-input').fill('퇴직금 3억 받으면 세금 얼마야?')
+  await page.getByTestId('chat-send').click()
+  await page.locator('[data-testid="chat-pending"] [data-stream="text"]').waitFor({ timeout: 10000 }).catch(() => {})
+  await shot(page, 'pc-modchat-streaming')
+  await page.waitForFunction(() => !document.querySelector('[data-testid="chat-pending"]'), null, { timeout: 30000 }).catch(() => {})
+  const sJ = await samples(page)
+  const ansJ = await page.getByTestId('chat-turn').last().innerText().catch(() => '')
+  check('J1 모듈 대화창 — AI 답이 자라며 보임(앞부분부터 · 4번 넘게) → 끝난 답 · 공급자를 흘려 받기로', sJ.length >= 4 && sJ.every((x) => norm(MOD_HEAD).startsWith(norm(x.t))) && ansJ.includes('중간정산') && llm.slice(nJ).some((x) => x.stream && x.sys.includes('(module.ask')), { n: sJ.length, ans: ansJ.slice(0, 120) })
+  await page.getByTestId('chat-clear').click().catch(() => {})
+
+  // J2. D-745 업체를 고른 모듈 대화창(정책자금) — AI 답 위 '이 업체 판정' 줄 = 업체 맞춤 추천 카드 글 · 그 업체 'AI 로 한 일' 에 남음
+  await page.goto(ORIGIN + '/ops/clients/cli_hansol?tab=smart', { waitUntil: 'networkidle' })
+  await page.waitForTimeout(1200)
+  const pfCard = flat2(await page.locator('main a[href*="/tools/policy-funding"]').first().innerText().catch(() => ''))
+  await page.goto(ORIGIN + '/tools/policy-funding?client=cli_hansol', { waitUntil: 'networkidle' })
+  await openChat(page)
+  await page.getByTestId('chat-input').waitFor({ timeout: 8000 })
+  await page.getByTestId('chat-clear').click().catch(() => {})
+  await page.getByTestId('chat-input').fill('운전자금 한도는 보통 어떻게 정해져?')
+  await page.getByTestId('chat-send').click()
+  await page.waitForFunction(() => !document.querySelector('[data-testid="chat-pending"]'), null, { timeout: 30000 }).catch(() => {})
+  await page.waitForTimeout(600)
+  const lastTurn = page.getByTestId('chat-turn').last()
+  const pinRow = lastTurn.getByTestId('ask-verdict-row').first()
+  const pinKey2 = await pinRow.getAttribute('data-key').catch(() => '')
+  const pinHead2 = flat2(await lastTurn.getByTestId('ask-verdict-headline').first().innerText().catch(() => ''))
+  const pinHref2 = (await lastTurn.getByTestId('ask-verdict-open').first().getAttribute('href').catch(() => '')) ?? ''
+  await shot(page, 'pc-modchat-pin')
+  check("J2 D-745 업체를 고른 모듈 대화창 — AI 답 위 '이 업체 판정' 한 줄 = 업체 맞춤 추천 카드 글 · 정책자금 화면으로 가는 단추", pinKey2 === 'policy-funding' && pinHead2.length > 5 && pfCard.includes(pinHead2) && pinHref2.startsWith('/tools/policy-funding'), { pinKey2, pinHead2, pfCard: pfCard.slice(0, 140), pinHref2 })
+  await page.waitForTimeout(1500)
+  const act = await page.evaluate(() => Object.keys(localStorage).filter((k) => k.includes('assistant') && k.includes('activity')).map((k) => localStorage.getItem(k) ?? '').join('\n'))
+  check("J3 D-745 그 답은 그 업체 'AI 로 한 일' 에 — 물음 · 업체 번호 · '정책자금 대화창'", act.includes('운전자금 한도는 보통 어떻게 정해져?') && act.includes('cli_hansol') && act.includes('정책자금 대화창'), act.slice(0, 300))
+  await page.getByTestId('chat-clear').click().catch(() => {})
+
+  // L. D-744 1주일치 한 번에 — 여섯 갈래가 동시에 쓰는 동안 갈래 칩에 글자 수 · 마지막으로 자란 갈래의 글
+  await page.goto(ORIGIN + '/marketing?week=1', { waitUntil: 'networkidle' })
+  const runBtn = page.getByTestId('mk-week-run')
+  if (await runBtn.count()) {
+    await runBtn.click()
+    await page.waitForTimeout(400)
+    if (await runBtn.count()) await runBtn.click().catch(() => {})
+    await page.evaluate(() => {
+      window.__wk = []
+      window.__wkTimer = window.setInterval(() => {
+        const box = document.querySelector('[data-testid="mk-week-live"]')
+        const chips = [...document.querySelectorAll('[data-testid="mk-week-part"][data-state="running"]')].map((el) => el.textContent ?? '')
+        const t = box?.textContent ?? ''
+        if (t || chips.some((c) => /\d자/.test(c))) window.__wk.push({ t, chips })
+      }, 80)
+    })
+    await page.locator('[data-testid="mk-week-live"]').waitFor({ timeout: 15000 }).catch(() => {})
+    await shot(page, 'pc-week-streaming')
+    await page.waitForSelector('[data-testid="mk-week-ai"]:not([data-state="running"])', { timeout: 40000 }).catch(() => {})
+    const wk = await page.evaluate(() => (window.clearInterval(window.__wkTimer), window.__wk))
+    const bodies = [...THR_BODIES, ...SHT_BODIES, ...SCRIPT_PARTS.map(([, b]) => b)]
+    const liveOk = wk.filter((x) => x.t).every((x) => bodies.some((b) => norm(x.t.replace(/^.*?쓰는 중/, '').replace(/^…/, '')).length === 0 || norm(b).includes(norm(x.t.replace(/^.*?쓰는 중/, '').replace(/^…/, '')).slice(-20))))
+    check("L1 1주일치 — 쓰는 동안 '○○ 쓰는 중' 상자에 그 갈래 글 · 갈래 칩에 'n자' · 다 쓰면 상자 사라짐", wk.some((x) => x.t.includes('쓰는 중')) && wk.some((x) => x.chips.some((c) => /\d자/.test(c))) && liveOk && (await page.getByTestId('mk-week-live').count()) === 0, { n: wk.length, first: wk.find((x) => x.t)?.t.slice(0, 80), chips: wk.find((x) => x.chips.length)?.chips })
+  } else check('L1 1주일치 — [AI로 1주일치 다 쓰기] 단추', false, '단추 없음')
 
   check('Z1 화면 오류 0', errors.length === 0, errors)
   await ctx.close()

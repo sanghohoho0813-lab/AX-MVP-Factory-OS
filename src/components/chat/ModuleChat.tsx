@@ -38,7 +38,9 @@ import { useToolClient } from '../../tools/shared/toolClientContext'
 import { featureUsable, useEntitlements } from '../../lib/entitlementsStore'
 import { useAiAssistAccess, useMarketingAiOn } from '../../auth/ownerAiAccess'
 import { todayLocalDate } from '../../lib/appClock'
-import { buildInsights } from '../../services/clientInsights'
+import { INSIGHT_TONE_LABEL, buildInsights } from '../../services/clientInsights'
+import { AskVerdictPin } from '../ops/AskVerdictPin'
+import { emitPanelAi } from '../../services/aiAssist/screenBus'
 import { runScenariosCached } from '../../services/scenarios'
 import { TAX_CALCULATORS } from '../../services/taxCalc'
 import { toolOf } from '../../config/toolRegistry'
@@ -228,6 +230,19 @@ function ModuleChatInner({ k, notices }: { k: ChatFirstKey; notices: readonly Gr
   const noticeLite = useMemo(() => notices.map((n) => ({ id: n.id, title: n.title, deadline: n.applyEnd ?? '' })), [notices])
   const data: ModChatData = useMemo(() => ({ today, clients: clients ?? [], client, insightOf, scenariosOf, notices: noticeLite }), [today, clients, client, insightOf, scenariosOf, noticeLite])
 
+  // D-745 업체를 고른 모듈 대화창 — AI 답 위에 이 모듈 판정 줄(맞춤 추천 카드 · 모듈 화면과 같은 글 · D-618)
+  const pin = useMemo(() => {
+    if (!client || !cfg.insightKey) return null
+    let ins: ReturnType<typeof insightOf> = null
+    try {
+      ins = insightOf(client)
+    } catch {
+      return null
+    }
+    if (!ins) return null
+    return <AskVerdictPin rows={[{ key: ins.key, label: ins.label, tone: ins.tone, headline: ins.headline, missing: ins.missing, openPath: ins.openPath, openLabel: ins.openLabel, amount: ins.amount, toneLabel: INSIGHT_TONE_LABEL[ins.tone] }]} />
+  }, [client, cfg.insightKey, insightOf])
+
   const name = client?.companyName ?? '○○'
   const icons = (id: string): ReactNode => {
     const I = STARTER_ICON[id] ?? Sparkles
@@ -263,6 +278,12 @@ function ModuleChatInner({ k, notices }: { k: ChatFirstKey; notices: readonly Gr
       below={<DirectArea k={k} clientId={clientId} />}
       scope={`mod:${k}`}
       dockOnly
+      aiPin={pin}
+      onAiRun={(q, run) => {
+        // D-745 업체를 고른 채 물은 AI 답은 그 업체 'AI 로 한 일' 에(D-728 길 · 업체를 안 골랐으면 남기지 않음)
+        if (!clientId) return
+        emitPanelAi({ run, page: cfg.assist.page, assistId: cfg.assist.id, label: `${cfg.title} 대화창`, ask: q, path: `${window.location.pathname}?client=${encodeURIComponent(clientId)}`, at: new Date().toISOString() })
+      }}
     />
   )
 }

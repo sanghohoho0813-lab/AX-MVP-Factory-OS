@@ -29,9 +29,10 @@ import { useCustomerAudience } from '../../config/customerAudience'
 import { looksLikeQuestion, searchAiRecords, searchMyPosts, type AiHit, type PostLite } from '../../services/assistant/search'
 import type { ActivityEntry } from '../../services/assistant/activity'
 import type { Conversation, Memory } from '../../services/assistant/model'
+import { searchSent, type SentEntry } from '../../services/outboundLog'
 
 interface Hit {
-  group: 'AI 비서' | '고객 관리' | 'AI 기록' | '내가 쓴 글' | '고객사' | '프로젝트' | '특허·MVP' | '지금 해야 할 일' | '전문 모듈' | '화면 · 기능' | '결과·자료'
+  group: 'AI 비서' | '고객 관리' | 'AI 기록' | '내가 쓴 글' | '보낸 안내' | '고객사' | '프로젝트' | '특허·MVP' | '지금 해야 할 일' | '전문 모듈' | '화면 · 기능' | '결과·자료'
   label: string
   sublabel?: string
   onSelect: () => void
@@ -100,6 +101,24 @@ export function SearchDialog({ onClose }: { onClose: () => void }) {
       alive = false
     }
   }, [aiOn, workspaceId])
+  // D-747 보낸 안내(오늘 [보낼 안내] 에서 [보냈어요] 누른 글) — 대표가 팀장 화면을 볼 때는 없음 · 창을 열 때 한 번 읽는다
+  const [sent, setSent] = useState<SentEntry[] | null>(null)
+  useEffect(() => {
+    if (viewing) return
+    let alive = true
+    void (async () => {
+      try {
+        const m = await import('../../services/outboundLog')
+        const list = await m.loadSent(workspaceId, owner)
+        if (alive) setSent(list)
+      } catch {
+        // 못 읽으면 이 묶음만 빠진다
+      }
+    })()
+    return () => {
+      alive = false
+    }
+  }, [viewing, workspaceId, owner])
   useEffect(() => {
     let alive = true
     listClients(workspaceId)
@@ -151,6 +170,13 @@ export function SearchDialog({ onClose }: { onClose: () => void }) {
     if (q && posts?.length) {
       for (const h of searchMyPosts(query, posts, 5)) {
         out.push({ group: '내가 쓴 글', label: h.label, sublabel: h.sublabel, onSelect: () => { navigate(h.path); close() } })
+      }
+    }
+
+    // D-747 보낸 안내 — 낱말 · 업체 이름으로 그때 보낸 글을 찾고, 누르면 그 업체
+    if (q && sent?.length) {
+      for (const h of searchSent(query, sent, 5)) {
+        out.push({ group: '보낸 안내', label: h.label, sublabel: h.sublabel, onSelect: () => { navigate(h.path); close() } })
       }
     }
 
@@ -207,7 +233,7 @@ export function SearchDialog({ onClose }: { onClose: () => void }) {
     }
     return list
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, opsClients, pilot, guide.groups, guide.basic, aiData, aiOn, posts])
+  }, [query, opsClients, pilot, guide.groups, guide.basic, aiData, aiOn, posts, sent])
 
   useEffect(() => { setActive(0) }, [query])
 

@@ -609,10 +609,10 @@ async function callAssistOnce(req: { requestId: string; assistId: string; page: 
   return run
 }
 
-export async function callAssist(req: { requestId: string; assistId: string; page: AssistPage; choice: { provider: ProviderId; model: string } | null; context: AssistContext; ask?: string; video?: AssistVideo; audio?: AssistAudio; skill?: string; signal?: AbortSignal; origin?: 'screen' | 'panel'; onText?: (text: string) => void; /** D-741 안(1안 · 2안 …)마다 흐르는 본문 · D-742 안 이름(다 쓴 것만) — 글 쓰기 단추 */ onItems?: (bodies: string[], titles: string[]) => void }): Promise<AssistRun> {
+export async function callAssist(req: { requestId: string; assistId: string; page: AssistPage; choice: { provider: ProviderId; model: string } | null; context: AssistContext; ask?: string; video?: AssistVideo; audio?: AssistAudio; skill?: string; signal?: AbortSignal; origin?: 'screen' | 'panel'; /** D-746 이 AI 일이 누구 일인지 — 'AI 한 일' 업체 꼬리표(주소에 업체가 없는 화면) */ tagClient?: string; onText?: (text: string) => void; /** D-741 안(1안 · 2안 …)마다 흐르는 본문 · D-742 안 이름(다 쓴 것만) — 글 쓰기 단추 */ onItems?: (bodies: string[], titles: string[]) => void }): Promise<AssistRun> {
   // D-712 가운데 화면에서 부른 AI 일은 시작 · 끝 · 실패를 알린다(오른쪽 대화 판 · 한 일 기록이 듣는다) — 대화창이 스스로 부른 것(panel)은 빼고
   const signal = req.origin !== 'panel'
-  const base = { id: req.requestId, page: req.page, assistId: req.assistId, path: currentPath() }
+  const base = { id: req.requestId, page: req.page, assistId: req.assistId, path: currentPath(), ...(req.tagClient ? { clientId: req.tagClient } : {}) }
   if (signal) emitScreenAi({ ...base, phase: 'start', at: new Date().toISOString() })
   try {
     const run = await callAssistOnce(req)

@@ -25,6 +25,12 @@ export const WHATS_NEW_MAX = 10
 
 export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
   {
+    id: 'find-sent',
+    date: '2026-12-04',
+    title: '보낸 안내 문구도 찾기에서 다시 찾아요',
+    how: "오늘 [보낼 안내] 에서 [보냈어요] 를 누른 글은 위쪽 찾기(Ctrl K)에 낱말이나 업체 이름을 넣으면 '보낸 안내' 로 나와요. 누르면 그 업체 화면이에요.",
+  },
+  {
     id: 'simple-screens',
     date: '2026-11-29',
     title: '할 일은 동그라미 한 번으로 끝내고 — 잘못 눌러도 되돌릴 수 있어요',
@@ -94,12 +100,6 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
     date: '2026-11-19',
     title: 'AI 에 물어 놓고 다른 화면 · 다른 앱에 다녀와도 답이 와요',
     how: '휴대폰에서 다른 앱을 보고 돌아와도 같은 질문을 다시 누를 필요 없어요 — 돌아오면 답을 받아 와요. 같은 질문은 한 번만 셉니다.',
-  },
-  {
-    id: 'chat-wide-size',
-    date: '2026-11-19',
-    title: '대화 판을 화면 끝까지 넓히고, 글자 크기도 −/+ 로',
-    how: "PC 오른쪽 대화 판 경계를 끌면 끝까지 넓어지고 [전체 화면] 단추도 있어요. [모델 바꾸기] 옆 −/+ 로 글자 크기를 5단계로 바꿔요(휴대폰도). 지난 대화에는 날짜가 붙어요.",
   },
 ]
 

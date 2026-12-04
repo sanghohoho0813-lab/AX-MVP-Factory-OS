@@ -697,6 +697,8 @@ const clipKeep = (s, n) => {
 }
 /** D-711 AI 비서(chatLong)가 길게 보내는 칸 — 말 · 내용 · 본문 */
 const LONG_KEYS = new Set(['말', '내용', '본문'])
+/** D-743 오른쪽 AI 도우미 파일 칸 이름(화면 services/aiAssist/panelFiles.ts 와 같게) */
+export const PANEL_FILE_SECTION = '넣은 파일'
 const LONG_MAX = 6000
 
 function rowText(row, long = false) {
@@ -732,8 +734,10 @@ export function buildAssistPrompt(assist, context, ask) {
     if (!sec || !Array.isArray(sec.rows)) continue
     const lines = []
     let cut = 0
+    // D-743 오른쪽 AI 도우미에 넣은 파일(넣은 파일 칸)은 '내용' 을 길게(6,000자) — 다른 칸은 예전처럼 300자
+    const long = !!assist.chatLong || sec.name === PANEL_FILE_SECTION
     for (const row of sec.rows.slice(0, 400)) {
-      const t = rowText(row, !!assist.chatLong)
+      const t = rowText(row, long)
       if (!t) continue
       if (left - t.length < 200) {
         cut++

@@ -26,7 +26,7 @@ import type { ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Link, useLocation } from 'react-router-dom'
 import { isAccountSide, isOperatorSide, reportAssistFail, type FailReport } from '../../services/aiAssist/failReport'
-import { AlertTriangle, ArrowRight, Brain, Check, ChevronDown, ClipboardList, Copy, ExternalLink, History, Loader2, RefreshCw, Send, Settings2, Sparkles, Wand2, X } from 'lucide-react'
+import { AlertTriangle, ArrowRight, Brain, Check, ChevronDown, ClipboardList, Copy, ExternalLink, History, Loader2, Paperclip, RefreshCw, Send, Settings2, Sparkles, Wand2, X } from 'lucide-react'
 import { AuthContext } from '../../auth/authContext'
 import { useViewingPilot } from '../../auth/osAccess'
 import { useCustomerAudience } from '../../config/customerAudience'
@@ -58,6 +58,8 @@ import { chatDay, chatDayKey, chatDayLine, chatStamp, chatTime } from '../../lib
 import { ChatTextSize } from '../chat/ChatTextSize'
 import { useChatAutoOpen } from '../../lib/useChatFirst'
 import { HISTORY_EVENT, SCREEN_PREFIX, currentPath, emitPanelAi, liveScreenAi, onScreenAi } from '../../services/aiAssist/screenBus'
+import { PANEL_FILE_ACCEPT, PANEL_FILES_MAX, panelFileSection, readPanelFile, type PanelFile } from '../../services/aiAssist/panelFiles'
+import { attachFailText } from '../../services/assistant/attach'
 
 const PROVIDER_LABEL: Record<ProviderId, string> = { gemini: 'Gemini', openai: 'GPT', anthropic: 'Claude' }
 /** 서버 상태를 못 받았을 때 보일 기본 이름(서버 목록이 오면 그것으로) */
@@ -481,6 +483,26 @@ function AssistPanel({
   const customerAud = useCustomerAudience()
   const memCtx = useRef({ ws: auth?.currentWorkspaceId ?? null, owner: auth?.session?.user.id ?? 'local', on: !viewingPilot && !customerAud })
   memCtx.current = { ws: auth?.currentWorkspaceId ?? null, owner: auth?.session?.user.id ?? 'local', on: !viewingPilot && !customerAud }
+  // D-743 이 판의 대화를 모든 기기에 — 로그인한 본인 것만 · 대표가 팀장 화면으로 볼 때는 올리지도 받지도 않는다(D-257 저장 0)
+  const syncCtx = useRef({ ws: auth?.currentWorkspaceId ?? null, owner: auth?.session?.user.id ?? '', on: !viewingPilot && !!auth?.session?.user.id })
+  syncCtx.current = { ws: auth?.currentWorkspaceId ?? null, owner: auth?.session?.user.id ?? '', on: !viewingPilot && !!auth?.session?.user.id }
+  const syncUp = useCallback((e: HistoryEntry) => {
+    const sc = syncCtx.current
+    if (!sc.on) return
+    // import(…).then(m => m.함수()) 꼴은 빌드가 함수의 실패까지 '조각 받기 실패'로 보고 화면을 새로 고친다 — await 로 따로 부른다
+    void (async () => {
+      try {
+        const m = await import('../../services/aiAssist/panelSync')
+        await m.uploadPanelEntry(sc.ws, sc.owner, e)
+      } catch {
+        // 못 올리면 다음에 판을 열 때 syncPanel 이 올린다
+      }
+    })()
+  }, [])
+  // D-743 이 판에 같이 보낼 파일(두 개까지 · 글은 보낼 때만 · 지난 대화에는 이름만)
+  const [files, setFiles] = useState<PanelFile[]>([])
+  const [readingFile, setReadingFile] = useState<string | null>(null)
+  const fileRef = useRef<HTMLInputElement | null>(null)
   const [running, setRunning] = useState<string | null>(null)
   // D-740 흐르는 답(지금까지 쓴 글 · 화면에 보이는 이름으로 되돌린 것)
   const [streamText, setStreamText] = useState('')
@@ -497,7 +519,7 @@ function AssistPanel({
       .map((e) => ({ ...e, links: e.links ?? {} })),
   )
   // 보내는 중(또는 못 받은) 질문 — 답을 기다리는 동안 내 말풍선으로 먼저 보인다
-  const [asking, setAsking] = useState<{ preset: AssistPreset; label: string; ask: string; at: string; opts: { choice?: AiChoice; follow?: FollowMeta } } | null>(null)
+  const [asking, setAsking] = useState<{ preset: AssistPreset; label: string; ask: string; at: string; opts: { choice?: AiChoice; follow?: FollowMeta; files?: PanelFile[] } } | null>(null)
   const [history, setHistory] = useState<HistoryEntry[]>(() => historyOf(scope))
   const [historyOpen, setHistoryOpen] = useState(false)
   const [ask, setAsk] = useState('')
@@ -510,7 +532,7 @@ function AssistPanel({
   const [askPreset, setAskPreset] = useState(askDirect ? DIRECT : (presets[0]?.id ?? ''))
   const askRef = useRef<HTMLTextAreaElement | null>(null)
   // D-289 단추를 한 번 누르면 고르기만 — 아래 [이대로 질문하기] 를 눌러야 AI 를 부른다(잘못 눌러 바로 도는 일 없게)
-  const [pending, setPending] = useState<{ preset: AssistPreset; ask: string; opts: { choice?: AiChoice; follow?: FollowMeta }; label: string } | null>(null)
+  const [pending, setPending] = useState<{ preset: AssistPreset; ask: string; opts: { choice?: AiChoice; follow?: FollowMeta; files?: PanelFile[] }; label: string } | null>(null)
   const [settings, setSettings] = useState(false)
   const [nowHash, setNowHash] = useState<string | null>(null)
   // 지금 답(또는 보내는 질문)의 첫 줄 — 답이 오면 내 질문부터 보이게 그 자리로
@@ -574,7 +596,7 @@ function AssistPanel({
     }
   }
   const run = useCallback(
-    async (preset: AssistPreset, askText = '', opts: { choice?: AiChoice; follow?: FollowMeta; before?: string } = {}) => {
+    async (preset: AssistPreset, askText = '', opts: { choice?: AiChoice; follow?: FollowMeta; before?: string; files?: PanelFile[] } = {}) => {
       if (running) return
       setRunning(preset.id)
       setStreamText('')
@@ -594,7 +616,10 @@ function AssistPanel({
         // D-626 직접 물어보기는 이어서 — 이 화면에서 방금 주고받은 것을 '앞선 대화' 로 같이 보낸다(단추 · 이어 쓰기는 그대로)
         // D-638 [다시 만들기] 는 다시 만드는 그 답 · 그 뒤 것은 빼고 보낸다(같은 답을 되풀이하지 않게)
         const carry = !opts.follow && preset.id.endsWith('.ask') ? askCarry(historyOf(scope), carryFromRef.current, Date.now(), opts.before ?? '') : []
-        const context0 = opts.follow ? { ...bundle.context, sections: [opts.follow.section, ...bundle.context.sections] } : carry.length ? { ...bundle.context, sections: [{ name: '앞선 대화', rows: carry }, ...bundle.context.sections] } : bundle.context
+        let context0 = opts.follow ? { ...bundle.context, sections: [opts.follow.section, ...bundle.context.sections] } : carry.length ? { ...bundle.context, sections: [{ name: '앞선 대화', rows: carry }, ...bundle.context.sections] } : bundle.context
+        // D-743 넣은 파일 — 맨 앞 칸(서버가 이 칸만 길게 받는다) · 줄마다 연락처 · 주민번호 가리고 화면 자료와 같은 별칭으로
+        const fileSec = opts.files?.length ? panelFileSection(opts.files, (l) => aliasText(safeText(l, [], 1000), bundle.aliases)) : null
+        if (fileSec) context0 = { ...context0, sections: [fileSec, ...context0.sections] }
         // D-729 "기억해 줘: …" 는 기억 창고에 바로 · 이 물음 · 이 화면 업체에 맞는 기억만 같이 보낸다(못 읽으면 그냥 묻는다)
         let context = context0
         let memUsed = 0
@@ -617,7 +642,7 @@ function AssistPanel({
         }
         // D-638 묻는 중을 적어 둔다 — 판을 닫거나 다른 화면으로 가도(휴대폰이 탭을 버려도) 다시 열면 이 번호로 답을 받아 온다
         const owner = currentOwner()
-        const meta = { scope, assistId: preset.id, label, ask: masked, hash, links: bundle.links, ids: bundle.ids ?? {}, ...(bundle.aliases ? { aliases: bundle.aliases } : {}), ...(opts.follow ? { follow: opts.follow } : {}), ...(memUsed ? { mem: memUsed } : {}) }
+        const meta = { scope, assistId: preset.id, label, ask: masked, hash, links: bundle.links, ids: bundle.ids ?? {}, ...(bundle.aliases ? { aliases: bundle.aliases } : {}), ...(opts.follow ? { follow: opts.follow } : {}), ...(memUsed ? { mem: memUsed } : {}), ...(opts.files?.length ? { files: opts.files.map((f) => f.name) } : {}) }
         addPending({ ...meta, rid: requestId })
         let runResult: AssistRun
         try {
@@ -629,6 +654,8 @@ function AssistPanel({
         const entry: HistoryEntry & { links: Record<string, string> } = { ...meta, run: runResult, links: bundle.links }
         // D-638 묻는 사이 계정이 바뀌었으면 지난 답에 넣지 않는다(다른 사람 기록에 섞이지 않게)
         if (!pushHistoryIfOwner(entry, owner)) return
+        // D-743 다른 기기에서도 이 대화가 이어지게
+        syncUp(entry)
         // D-728 업체 화면이면 'AI 한 일'(모든 기기 · 업체 꼬리표)에도 — 화면에 보이는 글(별칭 되돌림)로 · 거르기는 듣는 쪽(ScreenAiRecorder)
         emitPanelAi({ run: { ...runResult, structured: unaliasAnswer(runResult.structured, bundle.aliases), raw: unalias(runResult.raw, bundle.aliases) }, page, assistId: preset.id, label, ask: masked, path: currentPath(), at: new Date().toISOString() })
         setHistory(historyOf(scope))
@@ -647,7 +674,7 @@ function AssistPanel({
         setStreamNote('')
       }
     },
-    [running, build, page, choice, scope],
+    [running, build, page, choice, scope, syncUp],
   )
 
   /** 판의 단추에 없는 질문(이어 쓰기 전용 — 예: 대본 끝까지)도 찾는다 */
@@ -684,9 +711,36 @@ function AssistPanel({
     window.addEventListener(HISTORY_EVENT, h)
     return () => window.removeEventListener(HISTORY_EVENT, h)
   }, [scope])
+  // D-743 판을 열 때 · 창이 다시 보일 때 — 다른 기기에서 물은 것을 받아 오고, 이 기기에만 있던 것은 올린다(30초에 한 번)
+  useEffect(() => {
+    if (!syncCtx.current.on) return
+    let alive = true
+    const go = () => {
+      const sc = syncCtx.current
+      if (!sc.on) return
+      void (async () => {
+        try {
+          const m = await import('../../services/aiAssist/panelSync')
+          const changed = await m.syncPanel(sc.ws, sc.owner)
+          if (changed && alive) setHistory(historyOf(scope))
+        } catch {
+          // 못 맞추면 이 브라우저 기록 그대로(다음에 다시)
+        }
+      })()
+    }
+    go()
+    const vis = () => {
+      if (document.visibilityState === 'visible') go()
+    }
+    document.addEventListener('visibilitychange', vis)
+    return () => {
+      alive = false
+      document.removeEventListener('visibilitychange', vis)
+    }
+  }, [scope])
 
   /** D-289 바로 부르지 않고 '이대로 질문하기' 를 기다린다 */
-  const request = useCallback((preset: AssistPreset, label: string, ask = '', opts: { choice?: AiChoice; follow?: FollowMeta; before?: string } = {}) => {
+  const request = useCallback((preset: AssistPreset, label: string, ask = '', opts: { choice?: AiChoice; follow?: FollowMeta; before?: string; files?: PanelFile[] } = {}) => {
     setPending({ preset, ask, opts, label })
   }, [])
   const confirmPending = () => {
@@ -728,8 +782,10 @@ function AssistPanel({
     (updated: HistoryEntry) => {
       setHistory(historyOf(scope))
       setTurns((ts) => ts.map((s) => (s.run.requestId === updated.run.requestId ? { ...s, done: updated.done } : s)))
+      // D-743 다른 기기에서도 같은 할 일을 또 넣지 않게
+      syncUp(updated)
     },
-    [scope],
+    [scope, syncUp],
   )
 
   // D-638 이 화면에서 답을 기다리다 판을 닫았던 것 — 다시 열면 그 번호로 받아 와 지난 답 · 대화에 넣는다(AI 다시 안 부름)
@@ -746,6 +802,7 @@ function AssistPanel({
         const { rid: _rid, at: _at, owner, ...meta } = p
         const entry: HistoryEntry & { links: Record<string, string> } = { ...meta, run: got, links: meta.links ?? {} }
         if (!pushHistoryIfOwner(entry, owner)) continue
+        syncUp(entry)
         if (!alive) continue
         setHistory(historyOf(scope))
         setTurns((t) => [...t.filter((x) => x.run.requestId !== got.requestId), entry])
@@ -773,13 +830,41 @@ function AssistPanel({
   const carryCount = useMemo(() => askCarry(history, carryFrom).length, [history, carryFrom])
 
   const sendAsk = () => {
-    const text = ask.trim()
-    if (!text || running) return
+    // D-743 파일만 넣고 보내도 — 이 화면 자료와 함께 정리해 달라는 물음으로
+    const text = ask.trim() || (files.length ? '넣은 파일을 이 화면 자료와 함께 핵심만 정리해 줘' : '')
+    if (!text || running || readingFile) return
     const p = askPreset === DIRECT ? askDirect : (presets.find((x) => x.id === askPreset) ?? presets[0])
     if (!p) return
     // 카카오톡처럼 — 보내면 질문창은 비고 내 말풍선으로 올라간다(못 받으면 그 말풍선 옆 [다시 보내기])
     setAsk('')
-    void run(p, text)
+    const sent = files
+    setFiles([])
+    void run(p, text, sent.length ? { files: sent } : {})
+  }
+
+  /** D-743 파일 넣기 — AI 비서와 같은 읽기 부품 · 두 개까지 · 못 읽으면 한 줄 알림 */
+  const addFiles = async (list: FileList | null) => {
+    if (!list?.length) return
+    const room = PANEL_FILES_MAX - files.length
+    if (room <= 0) {
+      showToast(`파일은 ${PANEL_FILES_MAX}개까지 넣어요 — 하나를 빼고 넣어 주세요`)
+      return
+    }
+    const got: PanelFile[] = []
+    for (const f of Array.from(list).slice(0, room)) {
+      setReadingFile(f.name)
+      try {
+        got.push(await readPanelFile(f))
+      } catch (e) {
+        showToast(attachFailText(f.name, e))
+      }
+    }
+    setReadingFile(null)
+    if (fileRef.current) fileRef.current.value = ''
+    if (got.length) {
+      setFiles((cur) => [...cur, ...got].slice(0, PANEL_FILES_MAX))
+      window.setTimeout(() => askRef.current?.focus(), 40)
+    }
   }
 
   /** 지난 대화에서 하나 고르면 — 대화 맨 끝으로 가져와 지금 답으로 */
@@ -895,6 +980,7 @@ function AssistPanel({
         <div className="flex flex-col gap-3" data-testid="ai-assist-asking">
           <MeBubble time={chatTime(asking.at)} testId={running ? undefined : 'ai-assist-failed-q'}>
             {myText(asking.label, asking.ask, asking.preset.id)}
+            <FileNames names={asking.opts.files?.map((f) => f.name)} />
           </MeBubble>
           {pinNode}
           {running && streamText ? (
@@ -947,7 +1033,37 @@ function AssistPanel({
           </button>
         </p>
       )}
+      {(files.length > 0 || readingFile) && (
+        <div className="flex flex-wrap gap-1.5" data-testid="ai-assist-files">
+          {files.map((f, i) => (
+            <span key={`${f.name}-${i}`} className="t-meta inline-flex max-w-full min-w-0 items-center gap-1 rounded-full border border-slate-200 bg-white py-0.5 pr-1 pl-2.5 text-slate-700" data-testid="ai-assist-file">
+              <Paperclip aria-hidden="true" className="size-3.5 shrink-0 text-slate-500" />
+              <span className="min-w-0 truncate">{f.name}</span>
+              <button type="button" aria-label={`${f.name} 빼기`} onClick={() => setFiles((cur) => cur.filter((_, j) => j !== i))} className="tap inline-flex size-7 shrink-0 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100" data-testid="ai-assist-file-remove">
+                <X aria-hidden="true" className="size-3.5" />
+              </button>
+            </span>
+          ))}
+          {readingFile && (
+            <span className="t-meta inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-slate-600" data-testid="ai-assist-file-reading">
+              <Loader2 aria-hidden="true" className="size-3.5 animate-spin" /> 읽는 중
+            </span>
+          )}
+        </div>
+      )}
       <div className="flex items-end gap-2">
+        <input ref={fileRef} type="file" multiple accept={PANEL_FILE_ACCEPT} className="hidden" onChange={(e) => void addFiles(e.target.files)} data-testid="ai-assist-file-input" />
+        <button
+          type="button"
+          onClick={() => fileRef.current?.click()}
+          disabled={!!running || !!readingFile}
+          aria-label="파일 넣기 — PDF · 한글 · 워드 · 엑셀 · 사진(두 개까지)"
+          title="파일 넣기 — PDF · 한글 · 워드 · 엑셀 · 사진(두 개까지)"
+          className="tap inline-flex size-11 shrink-0 items-center justify-center rounded-full border border-slate-300 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-45"
+          data-testid="ai-assist-attach"
+        >
+          <Paperclip aria-hidden="true" className="size-4.5" />
+        </button>
         <label htmlFor={`ai-ask-${scope}`} className="sr-only">
           직접 물어보기 — 단추에 없는 것도 이 화면 자료로 답해요
         </label>
@@ -971,7 +1087,7 @@ function AssistPanel({
         />
         <button
           type="button"
-          disabled={!ask.trim() || !!running}
+          disabled={(!ask.trim() && !files.length) || !!running || !!readingFile}
           onClick={sendAsk}
           aria-label={askPreset === DIRECT ? '물어보기' : '같이 보내기'}
           title={askPreset === DIRECT ? '물어보기(Enter)' : '고른 단추에 덧붙여 같이 보내기(Enter)'}
@@ -1126,6 +1242,17 @@ function ScreenRunBubble({ label, at }: { label: string; at: string }) {
   }, [])
   const sec = Math.max(0, Math.round((Date.now() - Date.parse(at)) / 1000))
   return <TypingBubble testId="ai-assist-screen-running" note={`가운데 화면에서 ${label ? `'${label}' ` : ''}쓰는 중 · ${sec}초`} />
+}
+
+/** D-743 내 말풍선 아래 같이 보낸 파일 이름(글은 남기지 않는다) */
+function FileNames({ names }: { names?: readonly string[] }) {
+  if (!names?.length) return null
+  return (
+    <span className="t-meta mt-1 flex flex-wrap items-center gap-x-1.5 text-white/90" data-testid="ai-assist-asked-files">
+      <Paperclip aria-hidden="true" className="size-3.5 shrink-0" />
+      {names.join(' · ')}
+    </span>
+  )
 }
 
 function myText(label: string, ask: string, assistId: string): string {
@@ -1610,6 +1737,7 @@ function ResultView({ entry, stale, last, running, onRerun, better, onBetter, on
       ) : (
         <MeBubble time={time} testId={entry.ask ? tid('ai-assist-asked') : tid('ai-assist-task')}>
           {myText(entry.label, entry.ask, entry.assistId)}
+          <FileNames names={entry.files} />
         </MeBubble>
       )}
       {pinNode}

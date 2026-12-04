@@ -21,7 +21,7 @@ import { makePack, withAi, type ContentPack } from '../../../services/marketing/
 import { templateOf } from '../../../services/marketing/threads'
 import { PLATFORMS } from '../../../services/marketing/shorts'
 import { LONG_DAY, WEEK_PARTS, buildWeek, dayLabel, weekCalendar, weekFixRequests, weekLintSummary, weekRequests, weekStart, weekText, type LintSum, type WeekSetup, type WeekShort, type WeekThread } from '../../../services/marketing/weekPlan'
-import { markWeekSeen, startWeekAi, startWeekFix, stopWeekAi, subscribeWeek, weekFix, weekRun, weekSaved, weekSync, weekVersion, type WeekPartState } from '../../../services/marketing/weekRun'
+import { markWeekSeen, startWeekAi, startWeekFix, stopWeekAi, subscribeWeek, weekFix, weekRun, weekSaved, weekSync, weekVersion, type WeekPartState, weekLive } from '../../../services/marketing/weekRun'
 import { weekItemId } from '../../../services/marketing/weekCollect'
 import { listThreadPosts } from '../../../services/marketing/threads'
 import { listShortPosts } from '../../../services/marketing/shorts'
@@ -96,6 +96,7 @@ export function WeekView({
   const lint = useMemo(() => weekLintSummary(week), [week])
   const cal = useMemo(() => weekCalendar(week), [week])
   const running = Object.values(run.parts).includes('running')
+  const wlive = useMemo(() => weekLive(start), [start, version]) // eslint-disable-line react-hooks/exhaustive-deps
   const stopped = Object.values(run.parts).includes('stopped')
   const canAi = ownerAi && !readOnly && setup.pairs.length > 0 && !past
   const changed = !past && !!saved && saved.topics.join('|') !== labels.join('|')
@@ -310,9 +311,20 @@ export function WeekView({
                   {WEEK_PARTS.map((p) => (
                     <li key={p.part} className={`t-meta inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-semibold ${partTone(run.parts[p.part])}`} data-testid="mk-week-part" data-part={p.part} data-state={run.parts[p.part]}>
                       {partIcon(run.parts[p.part])} {p.label}
+                      {/* D-744 쓰는 중인 갈래는 지금까지 쓴 글자 수 */}
+                      {run.parts[p.part] === 'running' && wlive?.chars[p.part] ? <span className="tabular-nums opacity-80">· {wlive.chars[p.part]?.toLocaleString('ko-KR')}자</span> : null}
                     </li>
                   ))}
                 </ul>
+              )}
+              {/* D-744 마지막으로 자란 갈래의 글 — 기다리는 동안 무엇을 쓰는지 보인다(다 쓰면 사라지고 아래 칸에 들어감) */}
+              {running && wlive?.text && (
+                <div className="flex flex-col gap-1 rounded-lg border border-violet-200 bg-white px-3 py-2" data-testid="mk-week-live" data-part={wlive.part} aria-live="polite">
+                  <p className="t-sub font-semibold break-keep text-violet-900" data-testid="mk-week-live-label">
+                    {WEEK_PARTS.find((x) => x.part === wlive.part)?.label ?? ''} 쓰는 중
+                  </p>
+                  <p className="t-body line-clamp-3 break-keep whitespace-pre-wrap text-slate-800 [overflow-wrap:anywhere]">{tailText(wlive.text, 180)}</p>
+                </div>
               )}
               {changed && !running && (
                 <p className="t-meta break-keep text-violet-900" data-testid="mk-week-changed">
@@ -584,6 +596,9 @@ export function WeekView({
 }
 
 const partTone = (s: WeekPartState) => (s === 'error' ? 'bg-amber-100 text-amber-900' : s === 'done' ? 'bg-violet-100 text-violet-800' : s === 'stopped' ? 'bg-slate-200 text-slate-700' : 'bg-white text-slate-600')
+/** 흐르는 글의 끝부분(앞은 … 로) — 지금 쓰는 곳이 보이게 */
+const tailText = (t: string, max: number) => (t.length > max ? `…${t.slice(-max)}` : t)
+
 const partIcon = (s: WeekPartState) => (s === 'running' ? <Loader2 aria-hidden="true" className="size-3.5 animate-spin" /> : s === 'done' ? '✓' : s === 'error' ? '!' : s === 'stopped' ? '■' : '·')
 
 type PostLink = { href: string; posted: boolean; postedOn: string } | undefined

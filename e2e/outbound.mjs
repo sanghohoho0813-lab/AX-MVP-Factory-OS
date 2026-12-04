@@ -159,6 +159,24 @@ await page.keyboard.press('Escape')
 await page.reload({ waitUntil: 'networkidle' })
 await page.getByTestId('today-notices-open').waitFor()
 check('O9 새로 고쳐도 그대로 — 5건(서류 보낸 것 빠짐)', (await page.getByTestId('today-notices-open').innerText()).trim() === '보낼 안내 5건')
+// D-747 보낸 글은 Ctrl K 에서 다시 찾는다 — 보낸 글의 낱말로 '보낸 안내' 묶음 → 누르면 그 업체 · 되돌린 것(O7 약속)은 안 나옴
+{
+  await page.keyboard.press('Control+k')
+  const dlg = page.getByRole('dialog', { name: '빠른 이동 검색' })
+  await dlg.getByRole('textbox').fill('2차 미팅 일정')
+  await page.waitForTimeout(800)
+  const undone = await dlg.getByTestId('search-group').allInnerTexts()
+  await dlg.getByRole('textbox').fill('주주 구성 메모')
+  await page.waitForTimeout(800)
+  const groups = await dlg.getByTestId('search-group').allInnerTexts()
+  const hit = dlg.locator('button', { hasText: '서류 2가지 · 4일째 안 옴' }).first()
+  const sub = await hit.innerText().catch(() => '')
+  check("O9b D-747 보낸 안내 찾기 — 보낸 글 낱말로 Ctrl K '보낸 안내' 묶음 · 업체 · 제목 · '11/24 보냄' · 되돌린 약속 안내는 안 나옴", groups.includes('보낸 안내') && sub.includes('(주)서류기다림') && sub.includes('11/24 보냄') && !undone.includes('보낸 안내'), { groups, undone, sub })
+  await hit.click().catch(() => {})
+  await page.waitForURL(/\/ops\/clients\/c_docs/, { timeout: 8000 }).catch(() => {})
+  check('O9c 누르면 그 업체 화면', page.url().includes('/ops/clients/c_docs'), page.url())
+  await page.goto(BASE + '/', { waitUntil: 'networkidle' })
+}
 await ctx.close()
 
 // ---------------------------------------------------------------- 보낼 것 없음

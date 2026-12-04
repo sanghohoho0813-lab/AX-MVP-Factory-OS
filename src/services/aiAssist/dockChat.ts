@@ -14,6 +14,8 @@ import { DOCK_CHAT_KEY, DOCK_CHAT_MAX, dockChatContext, parseDockChat, type Dock
 export interface DockChatState {
   turns: DockTurn[]
   busy: boolean
+  /** D-744 쓰는 중인 답(흐르는 글 · 지킴이를 지난 것만) — 끝나면 빈 글 */
+  preview?: string
 }
 
 function load(): DockTurn[] {
@@ -64,9 +66,13 @@ export async function askDock(q: string, screen: string): Promise<void> {
   // D-638 요청 번호를 줄에 같이 적어 둔다 — 답을 기다리다 화면이 닫혀도 다시 열면 이 번호로 답을 받아 온다(두 번 세지 않음)
   const rid = newRequestId()
   commit((cur) => [...cur, { id, at: new Date().toISOString(), q: question, status: 'pending', rid }])
-  set({ busy: true })
+  set({ busy: true, preview: '' })
   try {
-    const run = await callAssist({ requestId: rid, assistId: 'side.chat', page: 'side', choice: readChoice(), context, ask: question, origin: 'panel' })
+    // D-744 답이 쓰이는 동안 글이 자란다(D-740 과 같은 길 — 묻는 사이 계정이 바뀌면 그리지 않음)
+    const onText = (t: string) => {
+      if (liveOwner() === owner) set({ preview: t })
+    }
+    const run = await callAssist({ requestId: rid, assistId: 'side.chat', page: 'side', choice: readChoice(), context, ask: question, origin: 'panel', onText })
     if (liveOwner() !== owner) return
     commit((cur) => cur.map((t) => (t.id === id ? filled(t, run) : t)))
   } catch (e) {
@@ -74,7 +80,7 @@ export async function askDock(q: string, screen: string): Promise<void> {
     const why = e instanceof Error && e.message ? e.message : 'AI 연결을 확인해 주세요'
     commit((cur) => cur.map((t) => (t.id === id ? { ...t, status: 'error', error: why } : t)))
   } finally {
-    set({ busy: false })
+    set({ busy: false, preview: '' })
   }
 }
 

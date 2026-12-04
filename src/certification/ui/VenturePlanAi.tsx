@@ -24,6 +24,7 @@ import { answerOf } from '../../services/aiAssist/looseJson'
 import { judgeOf, judgePassed, type JudgeReport } from '../../services/aiAssist/judge'
 import { readJudgeSkill } from '../../services/aiAssist/judgeSkill'
 import { callAssistRetry, retryText } from '../../services/aiAssist/retry'
+import { onWriting } from '../../services/aiAssist/writingNote'
 import { readChoice } from '../../services/aiAssist/store'
 import { ModelPicker } from '../../components/ai/ModelPicker'
 import { PlanTalk } from '../../components/ai/PlanTalk'
@@ -200,7 +201,8 @@ export function VenturePlanAi({
       setRow(key, { phase: 'run', text: '쓰는 중…(30초쯤)' })
       const state = readPlan(now())
       const { value: items } = await callAssistRetry({
-        req: { assistId: b.assistId, page: 'venture', choice: choiceOf(), context: buildBatchContext({ batch: b.key, state, facts, today, gate: readGate(now()) }), ...(skill ? { skill } : {}) },
+        // D-744 쓰는 동안 그 단계 줄에 '쓰는 중 · n자 — 마지막 줄'
+        req: { assistId: b.assistId, page: 'venture', choice: choiceOf(), context: buildBatchContext({ batch: b.key, state, facts, today, gate: readGate(now()) }), ...(skill ? { skill } : {}), onItems: onWriting((text) => setRow(key, { phase: 'run', text })) },
         parse: (run) => {
           const it = draftItemsOf(answerOf(run), b.key)
           return it.length ? it : null

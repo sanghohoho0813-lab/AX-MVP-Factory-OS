@@ -11,6 +11,7 @@ import { judgeOf, judgePassed, type JudgeReport } from '../aiAssist/judge'
 import { readJudgeSkill } from '../aiAssist/judgeSkill'
 import { newRequestId, readChoice } from '../aiAssist/store'
 import { UNREACHABLE, transientRetry } from '../aiAssist/retry'
+import { onWriting } from '../aiAssist/writingNote'
 import { TALK_MAX, answeredCount, talkFinished, talkOf } from '../aiAssist/talk'
 import { cleanAiText, mergeSpecAi, type SectionKey, type SpecDraft } from './specDraft'
 import { buildSpecContext, joinDetail, specItemsOf, type SpecBatch } from './specDraftAi'
@@ -263,7 +264,9 @@ async function runStage(id: string, stage: AgentStage, env: RunEnv): Promise<'ok
       const skill = stage === 'research' ? '' : readJudgeSkill()
       // D-269 그때그때 고른 모델 — 예전엔 시작할 때 한 번 읽어, 쓰는 중에 모델을 바꿔도 끝까지 처음 모델로 썼다
       const choice = readChoice()
-      const run = await callAssist({ requestId, assistId: s.assistId, page: 'patent', choice: choice ? { provider: choice.provider, model: choice.model } : null, context, ...(hint ? { ask: hint } : {}), ...(skill ? { skill } : {}) })
+      // D-744 쓰는 동안 '쓰는 중 · n자 — 마지막 줄' 이 자란다(지킴이를 지난 글만 · 0.25초에 한 번)
+      const onItems = onWriting((text) => setStage(id, stage, { phase: 'run', text }))
+      const run = await callAssist({ requestId, assistId: s.assistId, page: 'patent', choice: choice ? { provider: choice.provider, model: choice.model } : null, context, ...(hint ? { ask: hint } : {}), ...(skill ? { skill } : {}), onItems })
       if (cutOff(run) && !cutRetried && attempt < TRIES - 1) {
         cutRetried = true
         hint = CUT_HINT
