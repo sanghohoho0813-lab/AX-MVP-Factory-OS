@@ -1,0 +1,564 @@
+<title>운영 OS 현황판</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;800&display=swap">
+<style>
+/* VOICE 미래AI랩 고객 사례 기록과 같은 한 장 문서 — 차분하고 촘촘하게(대표가 고른 모양)
+   IDEA 대표에게 올리는 2주 업무 보고서: 위에서 결론 → 3분 요약 → 한눈에 보기 → 번호 매긴 항목 → 남은 과제
+   PICTURE 2주 동안 날마다 들어간 고친 기록 막대 + 그 아래 주제 띠, 점수 칸의 0~10 자
+   COLOUR 회청 바탕 · 흰 종이 · 먹 · 주황 한 계열 · 초록은 '운영에서 켜짐' · 노랑은 '꺼진 채 · 확인 못 함'에만
+   TYPE Noto Sans KR 하나, 굵기로 위계
+   LAYOUT 780px 한 단, 휴대폰도 같은 순서 · 칸만 한 줄로 */
+:root{--bg:#f1f3f6;--paper:#fff;--frame:#eceff3;--ink:#1d2733;--ink-2:#4a5462;--ink-3:#6b7582;--line:#e2e6eb;--accent:#c4541b;--accent-deep:#9a3f12;--accent-soft:#fcf0e8;--accent-line:#f1d2bf;--on-accent:#fff;--ok:#2f7a55;--ok-bg:#e8f3ec;--warn:#9c6614;--warn-bg:#faf1e0;--slate:#7f95ad}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#13171d;--paper:#1b2129;--frame:#232a33;--ink:#e9edf2;--ink-2:#b9c1cb;--ink-3:#959eaa;--line:#2d3540;--accent:#c75a22;--accent-deep:#f6a676;--accent-soft:#2e2119;--accent-line:#4d3324;--ok:#67c995;--ok-bg:#1a2e22;--warn:#e9b864;--warn-bg:#30271a;--slate:#6f88a3;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#13171d;--paper:#1b2129;--frame:#232a33;--ink:#e9edf2;--ink-2:#b9c1cb;--ink-3:#959eaa;--line:#2d3540;--accent:#c75a22;--accent-deep:#f6a676;--accent-soft:#2e2119;--accent-line:#4d3324;--ok:#67c995;--ok-bg:#1a2e22;--warn:#e9b864;--warn-bg:#30271a;--slate:#6f88a3;color-scheme:dark}
+:root[data-theme="light"]{color-scheme:light}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth}
+@media (prefers-reduced-motion: reduce){html{scroll-behavior:auto}}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"Noto Sans KR","Apple SD Gothic Neo","Malgun Gothic",sans-serif;font-size:16px;line-height:1.72;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:0 48px;word-break:keep-all;overflow-wrap:break-word;overflow-x:clip}
+.wrap{max-width:780px;margin:0 auto;display:flex;flex-direction:column;gap:18px}
+h1,h2,h3,h4{text-wrap:balance;margin:0;line-height:1.38;letter-spacing:-.01em}
+p{margin:0}
+a{color:inherit}
+a:focus-visible,summary:focus-visible{outline:3px solid var(--accent);outline-offset:3px;border-radius:10px}
+.no{color:var(--accent-deep);font-variant-numeric:tabular-nums;margin-right:.28em}
+.top{margin-inline:calc(-1*max(16px,env(safe-area-inset-left,0px)));margin-top:calc(-1*env(safe-area-inset-top,0px));background:var(--accent);color:var(--on-accent)}
+.top-in{max-width:780px;margin:0 auto;padding:calc(env(safe-area-inset-top,0px) + 32px) max(16px,env(safe-area-inset-left,0px)) 34px;display:flex;flex-direction:column;gap:10px}
+.brand{display:flex;align-items:center;gap:8px;font-weight:700;font-size:.8rem;letter-spacing:.08em;opacity:.92}
+.mark{display:inline-flex;gap:2px;align-items:flex-end;height:14px}
+.mark i{display:block;width:3px;background:var(--on-accent);border-radius:1px}
+.mark i:nth-child(1){height:14px}.mark i:nth-child(2){height:10px;opacity:.8}.mark i:nth-child(3){height:6px;opacity:.6}
+.top h1{font-size:clamp(1.55rem,4.6vw,2.1rem);font-weight:800}
+.top .lead{color:rgba(255,255,255,.93);max-width:62ch;font-size:.98rem}
+.top .date{font-size:.82rem;color:rgba(255,255,255,.86)}
+.answer{margin-top:-8px;background:var(--paper);border-radius:16px;padding:22px;display:flex;flex-direction:column;gap:12px;box-shadow:0 1px 2px rgba(20,30,45,.06),0 8px 24px rgba(20,30,45,.06)}
+.answer .yes{display:flex;align-items:center;gap:10px;font-size:1.22rem;font-weight:700;color:var(--accent-deep)}
+.answer .yes .tick{width:30px;height:30px;border-radius:50%;background:var(--accent);color:var(--on-accent);display:grid;place-items:center;font-size:1rem;flex:none}
+.answer b{color:var(--ink)}
+.easy{background:var(--accent-soft);border:1px solid var(--accent-line);border-radius:10px;padding:10px 14px}
+.easy b{display:block;font-size:.82rem;color:var(--accent-deep)}
+.easy p{margin-top:2px}
+.but{color:var(--ink-2);background:var(--warn-bg);border-radius:10px;padding:10px 14px}
+.ok-line{color:var(--ink);background:var(--ok-bg);border-radius:10px;padding:10px 14px}
+.special{background:var(--ink);color:var(--paper);border-radius:12px;padding:14px 18px}
+.special>b{display:block;font-size:.84rem;color:#f6c9a8}
+.special ul{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:8px}
+.special li{position:relative;padding-left:26px;color:color-mix(in srgb,var(--paper) 80%,transparent)}
+.special li::before{content:"✓";position:absolute;left:0;top:.15em;width:18px;height:18px;border-radius:50%;background:#f6c9a8;color:#1d2733;font-size:.7rem;font-weight:800;display:grid;place-items:center}
+.special strong{color:var(--paper)}
+.status{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.chip{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:12px 14px;font-size:.88rem;line-height:1.55;color:var(--ink-2)}
+.chip b{display:flex;align-items:center;gap:7px;font-size:.96rem;color:var(--ink);margin-bottom:3px}
+.chip b::before{content:"";width:9px;height:9px;border-radius:50%;background:var(--dot);flex:none}
+.chip.ok{--dot:var(--ok)}.chip.warn{--dot:var(--warn)}.chip.todo{--dot:var(--accent)}
+.chip ol{list-style:none;margin:4px 0 0;padding:0;display:flex;flex-direction:column;gap:2px}
+section.card{background:var(--paper);border:1px solid var(--line);border-radius:16px;padding:22px;display:flex;flex-direction:column;gap:14px;scroll-margin-top:16px}
+section.card h2{font-size:1.18rem;font-weight:700;display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px}
+section.card.now{background:var(--accent-soft);border-color:var(--accent-line)}
+.k{font-size:.74rem;font-weight:700;color:var(--accent-deep);background:var(--accent-soft);border:1px solid var(--accent-line);border-radius:999px;padding:1px 9px;white-space:nowrap}
+.now .k{background:var(--paper)}
+.k.ok{color:var(--ok);background:var(--ok-bg);border-color:transparent}
+.k.warn{color:var(--warn);background:var(--warn-bg);border-color:transparent}
+.intro{color:var(--ink-2);max-width:66ch}
+h3{font-size:1rem;font-weight:700;color:var(--ink);padding-top:4px}
+ul.list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+ul.list li{position:relative;padding-left:18px;color:var(--ink-2)}
+ul.list li::before{content:"";position:absolute;left:2px;top:.72em;width:7px;height:7px;border-radius:50%;background:var(--accent)}
+ul.list b{color:var(--ink)}
+.dn{font-size:.76rem;color:var(--ink-3);white-space:nowrap}
+.fx{display:block;margin-top:2px;color:var(--ok);font-size:.92rem}
+.fx::before{content:"→ 효과 ";font-weight:700}
+.ba{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:10px;align-items:stretch}
+.ba div{border-radius:12px;padding:10px 14px;font-size:.92rem}
+.ba span{display:block;font-size:.76rem;font-weight:700;margin-bottom:2px}
+.ba .bf{background:var(--bg);color:var(--ink-2)}
+.ba .af{background:var(--ink);color:var(--paper)}
+.ba .af span{color:#f6c9a8}
+.ba i{font-style:normal;font-size:1.3rem;font-weight:800;color:var(--accent);align-self:center}
+.nums{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.num{background:var(--bg);border-radius:12px;padding:12px 14px}
+.now .num{background:var(--paper)}
+.num b{display:block;font-size:1.36rem;color:var(--accent-deep);line-height:1.3;font-variant-numeric:tabular-nums;white-space:nowrap}
+.num b.ink{color:var(--ink)}
+.num span{font-size:.84rem;color:var(--ink-2);line-height:1.5;display:block}
+ol.steps{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:14px;counter-reset:s}
+ol.steps li{display:grid;grid-template-columns:30px minmax(0,1fr);gap:12px;align-items:start;position:relative}
+ol.steps li::before{counter-increment:s;content:counter(s);font-weight:700;width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:var(--accent);color:var(--on-accent);font-size:.9rem;margin-top:1px}
+ol.steps li:not(:last-child)::after{content:"";position:absolute;left:14.5px;top:34px;bottom:-12px;width:1px;background:var(--accent-line)}
+ol.steps li.done::before{background:var(--ok)}
+ol.steps b{color:var(--ink)}
+ol.steps div{color:var(--ink-2)}
+.map{background:var(--paper);border:1px solid var(--line);border-radius:16px;padding:18px 18px 20px;display:flex;flex-direction:column;gap:12px}
+.map h2{font-size:1.05rem}
+.map ul{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.map a{display:flex;flex-direction:column;gap:2px;text-decoration:none;padding:11px 13px;border-radius:11px;background:var(--bg);border:1px solid transparent;height:100%}
+.map a:hover{border-color:var(--accent-line);background:var(--accent-soft)}
+.map a b{font-size:.95rem;color:var(--ink)}
+.map a span{font-size:.84rem;color:var(--ink-3);line-height:1.5}
+/* 2주 막대 */
+.days{display:grid;grid-template-columns:repeat(15,minmax(0,1fr));gap:4px;align-items:end;height:170px;padding-top:18px;border-bottom:1px solid var(--line)}
+.day{position:relative;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center}
+.day i{display:block;width:100%;max-width:30px;height:var(--h);min-height:2px;background:var(--slate);border-radius:4px 4px 0 0}
+.day.hot i{background:var(--accent)}
+.day em{font-style:normal;font-size:.72rem;font-weight:700;color:var(--ink-2);font-variant-numeric:tabular-nums;margin-bottom:3px}
+.dlab{display:grid;grid-template-columns:repeat(15,minmax(0,1fr));gap:4px;font-size:.68rem;color:var(--ink-3);text-align:center;font-variant-numeric:tabular-nums}
+.phase{display:grid;grid-template-columns:repeat(15,minmax(0,1fr));gap:4px;margin-top:6px}
+.phase span{font-size:.72rem;line-height:1.35;font-weight:700;padding:5px 6px;border-radius:7px;background:var(--bg);color:var(--ink-2);text-align:center}
+.phase span.a{background:var(--accent-soft);color:var(--accent-deep)}
+/* 점수 자 */
+.score{display:flex;flex-direction:column;gap:14px}
+.srow{display:grid;grid-template-columns:7.2em minmax(0,1fr) 5.4em;gap:12px;align-items:center}
+.srow .lab b{display:block;font-size:.95rem}
+.srow .lab span{font-size:.76rem;color:var(--ink-3)}
+.track{position:relative;height:34px;background:linear-gradient(to right,var(--line) 1px,transparent 1px) 0 0/10% 100%,var(--bg);border-radius:8px}
+.track .goal{position:absolute;top:-4px;bottom:-4px;left:90%;width:2px;background:var(--ok)}
+.track .run{position:absolute;top:15px;height:4px;background:var(--accent-line);border-radius:2px}
+.track .dot{position:absolute;top:10px;width:14px;height:14px;margin-left:-7px;border-radius:50%;background:var(--slate);border:2px solid var(--paper)}
+.track .dot.last{background:var(--accent)}
+.srow .val{font-weight:800;color:var(--accent-deep);font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right}
+.srow .val small{display:block;font-weight:500;font-size:.72rem;color:var(--ink-3)}
+.axis{display:grid;grid-template-columns:7.2em minmax(0,1fr) 5.4em;gap:12px;font-size:.7rem;color:var(--ink-3)}
+.axis div{display:flex;justify-content:space-between;font-variant-numeric:tabular-nums}
+.lg{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:.8rem;color:var(--ink-3)}
+.lg i{display:inline-block;width:11px;height:11px;border-radius:50%;vertical-align:-1px;margin-right:6px}
+.tbl{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:.9rem}
+th,td{text-align:left;padding:8px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:700;font-size:.8rem;color:var(--ink-3)}
+td.n{font-variant-numeric:tabular-nums;white-space:nowrap}
+td.up{color:var(--accent-deep);font-weight:700}
+.screen{border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.screen .bar{background:var(--frame);font-weight:700;padding:9px 14px;font-size:.88rem;color:var(--ink-2)}
+.dec{display:flex;flex-direction:column;gap:10px}
+.dg{border:1px solid var(--accent-line);border-radius:12px;padding:12px 14px;background:var(--paper)}
+.dg h4{font-size:.95rem;margin-bottom:6px;color:var(--accent-deep)}
+.dg ol{margin:0;padding-left:20px;color:var(--ink-2);display:flex;flex-direction:column;gap:6px;font-size:.93rem}
+.dg ol b{color:var(--ink)}
+.muted{color:var(--ink-3);font-size:.84rem}
+details.more{border-top:1px solid var(--line);padding-top:4px}
+details.more summary{cursor:pointer;font-weight:700;padding:10px 0;color:var(--accent-deep)}
+.log{list-style:none;padding:0;margin:0;font-size:.92rem}
+.log li{display:grid;grid-template-columns:5.6em minmax(0,1fr);gap:10px;padding:8px 0;border-bottom:1px solid var(--line);color:var(--ink-2)}
+.log span{font-weight:700;color:var(--ink);white-space:nowrap;font-variant-numeric:tabular-nums}
+.part{display:flex;align-items:center;gap:10px;margin-top:10px;color:var(--accent-deep);font-weight:800;font-size:.86rem;letter-spacing:.04em}
+.part::after{content:"";flex:1;height:1px;background:var(--accent-line)}
+.qrow{display:grid;grid-template-columns:8.2em minmax(0,1fr) 3em;gap:12px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
+.qrow:last-child{border-bottom:0}
+.qrow b{font-size:.94rem}
+.qbar{height:12px;background:var(--bg);border-radius:6px;position:relative;overflow:hidden}
+.qbar i{position:absolute;left:0;top:0;bottom:0;width:var(--w);background:var(--q);border-radius:6px}
+.qrow .qv{font-weight:800;font-variant-numeric:tabular-nums;text-align:right;color:var(--ink)}
+.qrow p{grid-column:1/-1;font-size:.84rem;color:var(--ink-2);margin-top:-2px}
+.now .qbar{background:var(--paper)}
+ol.flow{margin:0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:6px;align-items:center;counter-reset:f}
+ol.flow li{counter-increment:f;background:var(--bg);border-radius:999px;padding:4px 12px 4px 6px;font-size:.88rem;display:flex;align-items:center;gap:6px;color:var(--ink)}
+ol.flow li::before{content:counter(f);width:20px;height:20px;border-radius:50%;background:var(--accent-soft);color:var(--accent-deep);font-weight:700;font-size:.75rem;display:grid;place-items:center;flex:none}
+ol.flow li.last{background:var(--accent);color:var(--on-accent)}
+ol.flow li.last::before{background:var(--on-accent);color:var(--accent-deep)}
+.cases{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.case{border:1px solid var(--line);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:9px;background:var(--paper)}
+.case h4{font-size:.98rem}
+.case h4 small{display:block;font-size:.76rem;font-weight:700;color:var(--accent-deep);margin-bottom:2px}
+.case .fx{margin-top:0}
+.fmap{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.fg{background:var(--bg);border-radius:12px;padding:12px 14px}
+.fg h4{font-size:.95rem;margin-bottom:6px}
+.fg ul{margin:0;padding-left:18px;font-size:.88rem;color:var(--ink-2);line-height:1.6;display:flex;flex-direction:column;gap:5px}
+.fg ul b{color:var(--ink)}
+.fg .who{font-size:.72rem;font-weight:700;color:var(--warn);background:var(--warn-bg);border-radius:999px;padding:0 7px;margin-left:4px;white-space:nowrap}
+footer{font-size:.8rem;color:var(--ink-3);text-align:center;padding-top:4px;max-width:780px;margin:0 auto}
+@media (max-width:680px){.cases,.fmap{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:620px){.qrow{grid-template-columns:6.4em minmax(0,1fr) 2.6em;gap:8px}.status{grid-template-columns:minmax(0,1fr)}.nums{grid-template-columns:repeat(2,minmax(0,1fr))}section.card,.answer{padding:18px 16px}.ba{grid-template-columns:minmax(0,1fr)}.ba i{transform:rotate(90deg);justify-self:center}.phase span{font-size:.62rem;padding:4px 2px}.dlab{font-size:.6rem}.day em{font-size:.62rem}.srow,.axis{grid-template-columns:5.6em minmax(0,1fr) 4.6em;gap:8px}table{font-size:.82rem}th,td{padding:7px 4px}}
+@media (max-width:440px){.map ul{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:600px){.stack thead{display:none}.stack tr{display:grid;padding-block:8px;border-bottom:1px solid var(--line)}.stack td{display:grid;grid-template-columns:6.2em minmax(0,1fr);gap:8px;border:0;padding:2px 0;white-space:normal}.stack td::before{content:attr(data-l);color:var(--ink-3);font-size:.75rem;font-weight:700}}
+@media print{body{padding-bottom:0}section.card{break-inside:auto}.chip,.num,ol.steps li,.dg,.screen{break-inside:avoid}}
+</style>
+
+<header class="top">
+ <div class="top-in">
+  <p class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>MIRAE AI LAB · 운영 OS 현황판</p>
+  <h1>미래AI랩 운영 OS — 지금 무엇을 할 수 있고, 어느 수준인가</h1>
+  <p class="lead">"다음 단계 고도화" 만 이어 오다 한 번도 따로 점검하지 않았던 것을 한 장으로 정리했습니다. 앞부분은 프로그램 전체(품질 · 누가 무엇을 보나 · 기능 지도 · 상황별 활용 예시), 뒷부분은 지난 2주(11월 21일 ~ 12월 5일)에 생긴 것 · 점수 · 남은 과제입니다.</p>
+  <p class="date">미래AI랩 운영 OS · 2026년 12월 5일 기준 · 큰 묶음이 끝날 때마다 같은 주소에서 고쳐 씁니다</p>
+ </div>
+</header>
+
+<div class="wrap">
+ <div class="answer">
+  <p class="yes"><span class="tick" aria-hidden="true">✓</span>업무 도구로는 8점대, AI 는 일반 AI 대비 6.7, 판매 준비는 5 — 지금은 "팔 수 있는 도구 · 아직 안 판 상품" 입니다.</p>
+  <div class="easy"><b>쉽게 말하면</b><p>컨설턴트 한 사람의 하루(오늘 할 일 · 고객 · 서류 · 제도 판정 · 영업 · 돈 · 마케팅 · 고객에게 보여 줄 화면 · AI)를 <strong>한 프로그램이 거의 다 덮고, 서로 이어져 있습니다.</strong> 모자란 것은 기능보다 <strong>실제 고객이 써 본 기록 · 가격 · 실제 발송</strong>처럼 대표님 결정이 필요한 쪽입니다.</p></div>
+  <div class="ok-line"><p>지난 2주 동안만 110가지를 바꿨고(결정 기록 D-639 ~ D-748), 전부 운영(os.miraeailab.com)에 들어가 있습니다. 운영 DB 도 네 번 넣으셨습니다(11.26 두 번 · 11.30 · 12.02).</p></div>
+  <div class="special"><b>꼭 알아야 할 다섯 가지</b><ul>
+   <li><strong>오늘 화면 하나로 아침 시작</strong> — 할 일 · 약속 · 기한 · '보낼 안내 n건'(약속 · 서류 독촉 · 받을 돈 · 새 상담 첫 인사) · '고객이 올린 서류 n개' 가 한 판에.</li>
+   <li><strong>업체 한 장</strong> — 서류는 대충 올려도 칸에 들어가고, 맞는 제도(정책자금 · 고용지원금 · 연구소 · 창업감면 · 절세 · 지원사업)를 먼저 추천합니다. 서류 올리기 링크로 업체 대표님이 직접 올리게 할 수도 있습니다.</li>
+   <li><strong>고객 화면 My MIRAE</strong> — 보고서를 발행하면 고객이 보고, 열어 봤는지 · 확인했는지 · 문의했는지가 OS 에 계정별로 남습니다.</li>
+   <li><strong>오늘 › AI 비서</strong> — "우리 고객 중 어디부터 연락할까?" "이번 달 매출은?" "이번 주 한 일 정리해 줘" 를 그대로 물으면, 내 고객 · 할 일 · 돈 · 기억을 같이 보고 답합니다.</li>
+   <li><strong>중앙 기업성장관리는 꺼져 있습니다</strong> — 운영에 올려 두었지만 수집 · 엔진 예약 · 자동 공개 · 규칙 · 고객사 연결 모두 대표님 결정 전까지 꺼짐.</li>
+  </ul></div>
+  <p class="but">점수는 근거를 옆에 적은 자체 판단입니다 — 실제 고객 사용 시험 · 실제 AI 답 품질 · 운영에서 답 흐름은 아직 확인하지 못했습니다(14번).</p>
+ </div>
+
+ <div class="status" role="list" aria-label="지금 상태 세 칸">
+  <div class="chip ok" role="listitem"><b>운영에서 켜져 있음</b><ol><li>① 한 줄로 잇기(서류 · 안내)</li><li>② 고객 화면 보고서 · 추천</li><li>③ AI 비서 · 답 흐름 · 찾기</li><li>④ 토스식 화면 · 노토 글꼴</li></ol></div>
+  <div class="chip warn" role="listitem"><b>만들어 두고 꺼 둠</b><ol><li>① 중앙 공고 수집</li><li>② 추천 엔진 예약 · 자동 공개</li><li>③ 검증된 규칙 0개</li><li>④ 고객사 AX 실제 연결 0곳</li></ol></div>
+  <div class="chip todo" role="listitem"><b>대표님 결정 기다림</b><ol><li>① 시범 고객 · 가격</li><li>② 실제 카톡 · 문자 발송</li><li>③ AI 웹 검색 · 좋은 모델</li><li>④ 첫 수집 · 첫 규칙</li></ol></div>
+ </div>
+
+ <section class="card now" id="brief" aria-labelledby="brief-h">
+  <h2 id="brief-h">3분 요약 <span class="k">요약본</span></h2>
+  <p class="intro">아래를 다 읽을 시간이 없다면 이 칸만 보시면 됩니다. 막대는 10점 만점 자체 판단, 근거는 1번 칸에 있습니다.</p>
+  <div id="qbox"></div>
+  <div class="nums">
+   <div class="num"><b>110가지</b><span>지난 2주 결정 기록 D-639 ~ D-748</span></div>
+   <div class="num"><b class="ink">192개</b><span>2주 동안 main(운영)에 들어간 고친 기록</span></div>
+   <div class="num"><b class="ink">4번</b><span>2주 동안 운영 DB 적용(0026 ~ 0039)</span></div>
+   <div class="num"><b>5.5 → 6.7</b><span>AI 편함(일반 AI 대비 · 12.02 → 12.04)</span></div>
+   <div class="num"><b>6.7 → 7.8</b><span>OS 만의 연결(12.02 → 12.04)</span></div>
+   <div class="num"><b class="ink">0명</b><span>돈을 낸 시범 고객(첫 목표 1 ~ 3명)</span></div>
+  </div>
+ </section>
+
+ <nav class="map" aria-labelledby="map-h">
+  <h2 id="map-h">한눈에 보기</h2>
+  <ul>
+   <li><a href="#quality"><b><span class="no">1.</span>종합 품질</b><span>일곱 가지 자로 잰 지금 수준과 근거</span></a></li>
+   <li><a href="#roles"><b><span class="no">2.</span>누가 무엇을 보나</b><span>대표 · 내부 팀장 · 구독 고객 · 업체 대표님</span></a></li>
+   <li><a href="#features"><b><span class="no">3.</span>전체 기능 지도</b><span>메뉴마다 무엇을 하고 어떻게 쓰나</span></a></li>
+   <li><a href="#cases"><b><span class="no">4.</span>상황별 활용 예시 10가지</b><span>새 문의부터 재계약 · 마케팅 · 하루 정리까지</span></a></li>
+   <li><a href="#two"><b><span class="no">5.</span>지난 2주 흐름</b><span>날마다 들어간 기록 · 무엇을 했나</span></a></li>
+   <li><a href="#chain"><b><span class="no">6 ~ 12.</span>2주 동안 생긴 것</b><span>한 줄로 잇기 · 서류 · 고객 화면 · 화면 · 안정 · 중앙 성장관리 · AI</span></a></li>
+   <li><a href="#score"><b><span class="no">13.</span>점수 — 일반 AI 대비</b><span>A 편함 · B 연결 · 영역별 표</span></a></li>
+   <li><a href="#todo"><b><span class="no">14.</span>남은 과제</b><span>대표님 결정 · 확인 못 한 것 · 다음 개발</span></a></li>
+   <li><a href="#log"><b><span class="no">15.</span>이 현황판 고친 기록</b><span>판마다 무엇을 더했는지</span></a></li>
+  </ul>
+ </nav>
+
+  <p class="part">앞부분 · 프로그램 전체</p>
+
+ <section class="card" id="quality" aria-labelledby="quality-h">
+  <h2 id="quality-h"><span class="no">1.</span>종합 품질 — 일곱 가지 자 <span class="k">자체 판단 · 근거 옆에</span></h2>
+  <p class="intro">"이 프로그램이 어느 정도 퀄리티인가" 를 일곱 갈래로 나눠 쟀습니다. 숫자는 제 판단이고, 줄마다 그렇게 본 근거(기록 · 시험 숫자)를 붙였습니다.</p>
+  <div id="qdetail"></div>
+  <div class="easy"><b>한 줄 평가</b><p>도구 자체(범위 · 연결 · 화면 · 튼튼함 · 보안)는 <strong>혼자 쓰는 컨설팅 업무 도구로는 상위권</strong>입니다. 약한 곳은 둘 — <strong>AI 대화 기본기는 아직 Claude · ChatGPT 보다 덜 편하고</strong>(웹 검색 · 그림 읽기 · 좋은 모델이 대표님 결정 대기), <strong>판매 준비는 시범 고객 · 가격 · 결제 · 법률 검토가 비어 있습니다.</strong></p></div>
+ </section>
+
+ <section class="card" id="roles" aria-labelledby="roles-h">
+  <h2 id="roles-h"><span class="no">2.</span>누가 무엇을 보나</h2>
+  <p class="intro">같은 프로그램이지만 계정마다 보이는 것이 다릅니다. 자료는 작업공간마다 나뉘어, 팀장 · 고객 자료는 본인이 허락한 동안만 대표님께 보입니다(내부 팀장은 '늘 보기' 예외).</p>
+  <div class="tbl"><table class="stack"><thead><tr><th>누가</th><th>보이는 것</th><th>AI</th></tr></thead><tbody>
+   <tr><td data-l="누가"><b>대표님</b></td><td data-l="보이는 것">전부 — 여기에 AI 전략실 · 특허 · 벤처 · 잠재고객 상담신청 · 영업자 정산 · 중앙 성장관리 센터 · 잘 안 쓰는 기능(AX 스튜디오 등)</td><td data-l="AI">자동(물음은 싼 모델 · 일은 좋은 모델) · AI 작업실</td></tr>
+   <tr><td data-l="누가"><b>내부 팀장</b></td><td data-l="보이는 것">오늘 · AI 비서 · 확인할 것 · 일정 · 고객 관리 · 영업 관리 · 매출 비용 · 마케팅 · 전문 모듈(자기 작업공간 자료)</td><td data-l="AI">회사마다 가장 싼 모델 하나</td></tr>
+   <tr><td data-l="누가"><b>구독 고객</b>(외부 컨설턴트)</td><td data-l="보이는 것">네 영역만 — 마케팅 · 고객사 · 서류 · 일정 · 업무. 전문 모듈 · 영업자 정산 · 1차 미팅 · AI 비서는 닫힘</td><td data-l="AI">Gemini 만 · 요금제가 켜져야</td></tr>
+   <tr><td data-l="누가"><b>업체 대표님</b>(고객사)</td><td data-l="보이는 것">My MIRAE(홈페이지) — 보고서 · 결과 자료 · 담당자 추천 · 문의. 서류 올리기 링크 · 상담 신청 링크는 로그인 없이</td><td data-l="AI">없음</td></tr>
+  </tbody></table></div>
+ </section>
+
+ <section class="card" id="features" aria-labelledby="features-h">
+  <h2 id="features-h"><span class="no">3.</span>전체 기능 지도</h2>
+  <p class="intro">왼쪽 메뉴 순서 그대로입니다. 메뉴에 마우스를 올리거나 설정 › 사용법 안내를 열면 메뉴마다 '무엇 · 왜 · 효과 · 앞으로' 가 나옵니다.</p>
+  <div class="fmap">
+   <div class="fg"><h4>오늘</h4><ul>
+    <li><b>오늘</b> — 할 일 · 약속 · 놓치면 끝나는 기한 · 보낼 안내 · 받은 서류 · 3일 안 결제. 맨 위 대화창에 업체 이름을 넣고 물으면 그 업체 자료로 답.</li>
+    <li><b>AI 비서</b> — 묻고 시키는 대화창. 기억 · 파일 · 녹음 · 문서 판 · 할 일로 · 업체 기록에 붙이기 · 이번 주/달 정리 · 고객 전체 · 돈.</li>
+    <li><b>확인할 것</b> — 서류에서 읽은 숫자 · 날짜를 [맞아요] 한 번 → 판정 · 기한이 정확해짐.</li>
+    <li><b>일정</b> — 달력에 약속 · 기한 · 할 일. 두 번 눌러 적기 · 쉬는 날 마감 경고 · 공휴일.</li>
+   </ul></div>
+   <div class="fg"><h4>고객</h4><ul>
+    <li><b>고객 관리</b> — 업체 한 장(회사 정보 · 서류함 · 맞춤 추천 · 업무 일기 · 계약 · 고객 플랫폼). 서류는 대충 올려도 칸에 · 엑셀 목록 붙여넣기로 여러 업체 등록 · 올리기 링크.</li>
+    <li><b>업체 안의 도구</b> — 먼저 제안할 것 · 상황 예시(한 번 누르면 그 업체 숫자로 설계) · 한 장 설계서 · 맞춤 진단서 · 말하기 대본 · 1년 자금 일정표.</li>
+    <li><b>AI 전략실</b><span class="who">대표</span> — 잠재고객 분석 → 제안서 → 동료 전달 문구 · 기억.</li>
+    <li><b>특허 · 벤처</b><span class="who">대표</span> — 벤처 사업계획서 · 특허 명세서(아이디어 → 청구항 → 본문 → 점검).</li>
+    <li><b>잠재고객 상담신청</b><span class="who">대표</span> — 홈페이지 · 상담 신청 링크로 온 문의 → 잠재고객.</li>
+   </ul></div>
+   <div class="fg"><h4>영업 · 돈 · 마케팅</h4><ul>
+    <li><b>영업 관리</b> — 보드(잠재 → 미팅 → 제안 → 계약) · 미팅 준비(크레탑 붙여넣기) · 상품 · 제안(상품표) · 전략.</li>
+    <li><b>영업자 정산</b><span class="who">대표</span> — 입금된 계약만 모아 줄 돈 · 준 돈.</li>
+    <li><b>매출 · 비용</b> — 계약 수금이 저절로 · 정기 결제 · 쓴 돈 · 남는 돈 하나 크게 · 엑셀(CSV).</li>
+    <li><b>마케팅 · 브랜딩</b> — 기초 7가지 · 콘텐츠 레이더(이번 주 뜨는 주제) · 스레드 · 릴스/틱톡 · 1주일치 한 번에 · 블로그 · 플레이스 홍보 글 · 홈페이지 만들기 · 내 콘텐츠 · 내 상담 신청 링크.</li>
+   </ul></div>
+   <div class="fg"><h4>전문 모듈</h4><ul>
+    <li><b>기업성장</b> — 정책자금(기관 · 한도 · 서류) · 고용지원금(명부 → 대상 · 금액 · 기한) · 연구소(설립 가능성 · 연구노트 · 점검) · 지원사업 알림(맞는 공고 · 골라서 보내기 · 한 장) · 기업인증(벤처 · 이노비즈).</li>
+    <li><b>절세 · 재무</b> — 세금 계산기 9종(세무사 검토본 그대로) · 창업감면 판정 · 크레탑 분석.</li>
+    <li><b>모듈 첫 화면 대화창</b> — 9곳. 업체로 열면 다시 묻지 않고, 카드 · 모듈 · AI 답이 같은 판정.</li>
+   </ul></div>
+   <div class="fg"><h4>어디서나</h4><ul>
+    <li><b>찾기(Ctrl K)</b> — 업체 · 대표 · 전화 · 할 일 · 화면 · 기능 · AI 기록 · 내가 쓴 글 · 보낸 안내. 물음을 적으면 AI 비서로.</li>
+    <li><b>오른쪽 AI 도우미</b> — 화면마다 그 화면 자료로 답 · 모든 기기에 대화가 남음 · 📎 파일.</li>
+    <li><b>종(알림)</b> · <b>화면 꾸미기</b>(칸 순서 · 숨김 · 글자 크기 · 테마) · <b>휴대폰 홈 화면에 넣기</b>.</li>
+    <li><b>설정</b> — 작업공간 · 초대 · 가입 승인 · 백업 내려받기 · 덮인 내용 되돌리기 · 시스템 켜짐 점검.</li>
+   </ul></div>
+   <div class="fg"><h4>밖에서 보는 화면 · 접어 둔 기능</h4><ul>
+    <li><b>My MIRAE</b>(업체 대표님) — 보고서 · 결과 자료 · 추천 · 문의.</li>
+    <li><b>서류 올리기 링크 · 상담 신청 링크</b> — 로그인 없이 휴대폰으로.</li>
+    <li><b>중앙 성장관리 센터</b><span class="who">대표 · 꺼짐</span> — 공고 수집 · 후보 계산 · 승인 · 고객사 AX 연결.</li>
+    <li><b>잘 안 쓰는 기능</b><span class="who">대표</span> — AX 스튜디오(진단 → 만들 업무 → 설계 → 검증 → 결과자료) · 특허 · MVP 단계 · 웹 스튜디오.</li>
+   </ul></div>
+  </div>
+ </section>
+
+ <section class="card" id="cases" aria-labelledby="cases-h">
+  <h2 id="cases-h"><span class="no">4.</span>상황별 활용 예시 10가지</h2>
+  <p class="intro">실제 하루에서 자주 생기는 장면마다, 누르는 순서와 얻는 것을 적었습니다. 지금 운영에 있는 기능만 썼습니다.</p>
+  <div class="cases">
+   <div class="case"><h4><small>사례 1 · 새 문의</small>홈페이지로 상담 신청이 들어왔다</h4><ol class="flow"><li>종 '새 상담 신청'</li><li>오늘 '보낼 안내' 첫 인사</li><li>[문구 복사] → [보냈어요]</li><li class="last">영업 보드 잠재고객</li></ol><span class="fx">문의를 하루 넘기지 않고, 보낸 기록이 업체에 남습니다.</span></div>
+   <div class="case"><h4><small>사례 2 · 첫 미팅 전</small>내일 처음 만나는 회사 준비</h4><ol class="flow"><li>영업 관리 › 미팅 준비</li><li>크레탑 화면 붙여넣기</li><li>업체 '먼저 제안할 것'</li><li class="last">[말하기 대본] 인쇄</li></ol><span class="fx">재무 숫자 · 맞는 제도 · "대표님이 물으면" 답까지 한 장으로 들고 갑니다.</span></div>
+   <div class="case"><h4><small>사례 3 · 미팅 당일</small>미팅 내용을 놓치지 않고 남기기</h4><ol class="flow"><li>[미팅 메모] 녹음해서 적기</li><li>[멈추고 정리]</li><li>[기록] 한 번</li><li class="last">미팅 정리 문자 [보냈어요]</li></ol><span class="fx">숫자 · 약속 · 할 일이 업무 일기 · 업체 기록 · 다음 할 일로 들어가고, 서류 요청까지 이어집니다(녹음은 대표 계정만).</span></div>
+   <div class="case"><h4><small>사례 4 · 서류 받기</small>재무제표 · 등기부를 받아야 한다</h4><ol class="flow"><li>서류함 [링크로 받기]</li><li>카톡 문구 복사</li><li>업체 대표님이 휴대폰으로 올림</li><li class="last">오늘 '받은 서류' → [넣기]</li></ol><span class="fx">파일이 칸에 들어가 회사 정보가 채워지고, [받았다고 알리기] 한 번으로 요청이 끝납니다. 3일째 안 오면 보낼 안내에 독촉 문구.</span></div>
+   <div class="case"><h4><small>사례 5 · 제안</small>"우리 회사 받을 수 있는 게 뭐예요?"</h4><ol class="flow"><li>업체 › 맞춤 추천</li><li>상황 예시 한 번(예: 청년 2명 채용)</li><li>한 장 설계서</li><li class="last">업체 기록에 붙이기</li></ol><span class="fx">고용지원금 + 세액공제 합계 · 진행 순서가 그 업체 숫자로 나오고, 같은 판정이 모듈 · AI 답에도 그대로 나옵니다.</span></div>
+   <div class="case"><h4><small>사례 6 · 공고</small>마감 임박 지원사업이 떴다</h4><ol class="flow"><li>지원사업 알림</li><li>맞는 업체 확인</li><li>[골라서 보내기]</li><li class="last">대표님께 드릴 한 장</li></ol><span class="fx">공고마다 맞는 조건 · 낼 서류(이미 받은 것 / 더 준비할 것)가 한 장으로 정리됩니다. 공고 PDF 를 올리면 칸도 채워 줍니다.</span></div>
+   <div class="case"><h4><small>사례 7 · 계약 뒤</small>계약 고객에게 한 일을 보여 주기</h4><ol class="flow"><li>업체 › 고객 플랫폼 탭</li><li>월간 보고 초안</li><li>고객 화면으로 미리보기</li><li class="last">발행</li></ol><span class="fx">고객 홈에 보고서가 뜨고, 열어 봄 · [확인했어요] · 문의가 돌아옵니다. 계약 끝나기 30일 전엔 오늘 화면이 재계약 · 연간 보고를 챙깁니다.</span></div>
+   <div class="case"><h4><small>사례 8 · 마케팅</small>이번 주 무엇을 올릴지 모르겠다</h4><ol class="flow"><li>마케팅 › 이번 주 뜨는 주제</li><li>1주일치 한 번에</li><li>내 고객 사례 넣기(이름 가림)</li><li class="last">끝인사에 상담 신청 링크</li></ol><span class="fx">긴 영상 1 · 릴스 3 · 스레드 7 초안이 한 번에 나오고, 글 보고 온 문의는 잠재고객으로 들어옵니다.</span></div>
+   <div class="case"><h4><small>사례 9 · 돈</small>이번 달 실제로 얼마 남나</h4><ol class="flow"><li>매출 · 비용</li><li>들어온 돈 · 들어올 돈</li><li>정기 결제 · 쓴 돈</li><li class="last">AI 비서 "이번 달 매출은?"</li></ol><span class="fx">계약 수금이 저절로 모이고, 3일 안 결제는 오늘 화면이 미리 알립니다. AI 비서도 같은 숫자로 답합니다.</span></div>
+   <div class="case"><h4><small>사례 10 · 하루 정리</small>오늘 · 이번 주 뭘 했지</h4><ol class="flow"><li>AI 비서 '오늘 먼저'</li><li>"오늘 뭐부터?"</li><li>저녁 "이번 주 한 일 정리해 줘"</li><li class="last">문서 → 업체 기록에 붙이기</li></ol><span class="fx">늦은 할 일 · 보낼 안내 · 업무 일기 · AI 로 한 일을 같이 보고 정리합니다. Ctrl K 로 지난 대화 · 쓴 글 · 보낸 안내도 다시 찾습니다.</span></div>
+  </div>
+ </section>
+
+ <p class="part">뒷부분 · 지난 2주(11.21 ~ 12.05)</p>
+
+ <section class="card" id="two" aria-labelledby="two-h">
+  <h2 id="two-h"><span class="no">5.</span>지난 2주 흐름</h2>
+  <h3><span class="no">1)</span>날마다 들어간 고친 기록 — 2주</h3>
+  <div>
+   <div class="days" id="days" aria-label="날짜별 고친 기록 수"></div>
+   <div class="dlab" id="dlab" aria-hidden="true"></div>
+   <div class="phase" aria-label="그 무렵 주제">
+    <span style="grid-column:1/5">서류 · 공고 · 가볍게 · 링크 · 안내 · 녹음</span>
+    <span class="a" style="grid-column:6/7">한 줄로 잇기</span>
+    <span style="grid-column:7/9">고객 화면 My MIRAE</span>
+    <span class="a" style="grid-column:9/11">토스식 · 글꼴 · 중앙 성장관리</span>
+    <span style="grid-column:11/13">중앙 성장관리 · AI 비서</span>
+    <span class="a" style="grid-column:13/16">답 흐름 · 연결 · OS 전체 보기</span>
+   </div>
+   <p class="muted" style="margin-top:8px">한국 시각 기준 · 11월 25일은 0개. 문서만 고친 기록도 셉니다.</p>
+  </div>
+  <h3><span class="no">2)</span>무엇을 했나</h3>
+  <ol class="steps">
+   <li class="done"><div><b>11.21 ~ 11.22 서류 · 공고 · 첫 접속.</b> 공고 원문 파일 읽기, 업체 1년 자금 일정표, 맞는 공고 한 장, 휴대폰 첫 접속 가볍게.</div></li>
+   <li class="done"><div><b>11.23 ~ 11.24 판매 관점 진단 · 고객 손에 닿는 길.</b> 고객 계정에 새던 대표 글 닫기, 서류 올리기 링크, 보낼 안내 모아 보기, 미팅 녹음 요약.</div></li>
+   <li class="done"><div><b>11.26 한 줄로 잇기.</b> 상담 신청 → 첫 인사 → 올리기 링크 → 고객이 올림 → 받은 서류 → 받았다고 알리기가 한 줄. AI 실패 글은 사람 말로.</div></li>
+   <li class="done"><div><b>11.27 ~ 11.28 고객 화면 My MIRAE.</b> 보고서 발행 · 열람 · 확인 · 문의, 월간 · 연간 보고, 재계약, 담당자 추천.</div></li>
+   <li class="done"><div><b>11.29 ~ 11.30 화면 정리.</b> 토스처럼 단순하게, 글꼴은 노토 산스 하나. 중앙 기업성장관리 시작(꺼진 채).</div></li>
+   <li class="done"><div><b>12.01 ~ 12.02 중앙 성장관리 운영 배포 · AI 비서.</b> 점수표로 일반 AI 와 견주고, Claude 같은 AI 비서를 만들어 기억 · 찾기 · 업체 기록과 이음.</div></li>
+   <li class="done"><div><b>12.03 ~ 12.05 AI 기본기.</b> 답이 글자 단위로 흐르고, 오른쪽 AI 도우미 대화가 모든 기기에, 마케팅 글 · 보낸 안내까지 업체와 찾기에 이어짐. AI 비서가 고객 전체 · 영업 · 돈까지 봄.</div></li>
+  </ol>
+ </section>
+
+ <section class="card" id="chain" aria-labelledby="chain-h">
+  <h2 id="chain-h"><span class="no">6.</span>고객과 주고받는 일이 한 줄로 <span class="k ok">운영에서 켜짐</span></h2>
+  <div class="ba"><div class="bf"><span>전</span>서류 요청은 카톡, 받은 파일은 메일함, 안내 문자는 기억, 받았는지는 다시 물어봄. 각각 다른 화면.</div><i aria-hidden="true">→</i><div class="af"><span>지금</span>상담 신청 → 첫 인사 → 올리기 링크 → 고객이 올림 → 서류함에 넣기 → 받았다고 알리기 → 요청 끝. 다음 할 일이 저절로 뜸.</div></div>
+  <ul class="list">
+   <li><b>서류 올리기 링크</b> <span class="dn">D-652</span> — 업체 서류함 [링크로 받기] → 받을 서류 · 기한 → 카톡 문구 복사. 업체 대표님은 로그인 없이 휴대폰으로 서류마다 사진 · 파일을 올립니다(OS 이름 0 · 실행 파일 막힘).<span class="fx">서류 받으려고 카톡 · 메일을 뒤질 일이 없고, 들어온 서류는 그 업체 서류함 칸에 바로 넣습니다.</span></li>
+   <li><b>보낼 안내 모아 보기</b> <span class="dn">D-653 · D-658 · D-671</span> — 오늘 화면 '보낼 안내 n건' → 내일 약속 · 서류 3일째 안 옴 · 받을 돈(지남 · 오늘 · 곧) · 새 상담 신청 첫 인사가 순서대로. [문구 복사] → [보냈어요] 하면 업체 기록에 남고, 줄마다 전화 단추.<span class="fx">아침 5분에 연락할 곳이 정리됩니다. 실제 발송은 하지 않습니다(복사해서 보내는 방식 · 자동 발송은 대표님 결정).</span></li>
+   <li><b>미팅 녹음 요약</b> <span class="dn">D-654</span> — [미팅 메모] › [녹음해서 적기] → 받아 적고 정리 → 숫자 · 약속 · 할 일 → [기록] 한 번에 업무 일기 · 업체 직원 수 · 다음 할 일. 대표 계정만 · 녹음 파일은 저장하지 않음.<span class="fx">미팅 뒤 메모 정리 시간이 줄고, 말한 약속이 할 일로 남습니다.</span></li>
+   <li><b>받은 서류가 어디서나 보임</b> <span class="dn">D-657 · D-663</span> — 오늘 · 고객 관리 카드 · 종(알림)에 '고객이 올린 서류 n개' → 누르면 넣기 판.</li>
+   <li><b>받았다고 알리기 · 요청 끝</b> <span class="dn">D-666 · D-668 · D-672</span> — 부탁한 서류가 들어오면 보낼 안내에 '받은 것 · 남은 것' 문구. 다 받았다고 알리면 요청이 끝나고 '받았는지 확인' 할 일도 완료.</li>
+   <li><b>업체 머리 '지금 할 것' 알약 하나</b> <span class="dn">D-660 · D-667</span> — 받은 서류 넣기 &gt; 보낼 안내 &gt; 서류 n일째 &gt; 다음 약속 가운데 가장 급한 하나.</li>
+   <li><b>미팅 정리 문자 → 서류 요청까지</b> <span class="dn">D-659</span> · <b>끝인사에 상담 신청 주소</b> <span class="dn">D-664</span> · <b>활동 기록에 부탁 · 다시 부탁</b> <span class="dn">D-669</span> · <b>단추 차례 하나로</b>([카톡 문구 복사] → [보냈어요]) <span class="dn">D-661</span>.</li>
+   <li><b>오늘 대화창 · AI 도우미도 안다</b> <span class="dn">D-670</span> — "오늘 뭐부터?" 답에 보낼 안내 · 받은 서류가 같이.</li>
+  </ul>
+ </section>
+
+ <section class="card" id="docs" aria-labelledby="docs-h">
+  <h2 id="docs-h"><span class="no">7.</span>서류 · 공고 · 자금 일정 <span class="k ok">운영에서 켜짐</span></h2>
+  <ul class="list">
+   <li><b>공고 원문 파일 읽기</b> <span class="dn">D-639</span> — 공고 PDF · 한글 · 사진을 올리면 공고명 · 기관 · 기간 · 대상 · 금액 · 제출 서류 칸을 채우고, 어디서 읽었는지(쪽 · 줄) · 못 찾은 칸을 보여 줍니다.<span class="fx">공고를 손으로 옮겨 적지 않아도 신청 준비 서류 대조까지 이어집니다.</span></li>
+   <li><b>업체 1년 자금 일정표</b> <span class="dn">D-640 · D-642</span> — 이번 달부터 12달: 신청 마감 · 맞는 공고 마감 · 서류 만료 · 경정청구 마감 · 신고 달. 고른 일을 할 일로 한 번에(기한 1주 전).<span class="fx">업체 대표님께 "1년 동안 언제 무엇을" 한 장으로 설명할 수 있습니다.</span></li>
+   <li><b>떨어진 신청 기록</b> <span class="dn">D-641</span> — 까닭(점수 · 자격 · 사업계획서 · 서류)을 남기면, 다음 해 같은 공고가 올라올 때 '다시 올라왔어요' 로 이어집니다.</li>
+   <li><b>맞는 공고 한 장</b> <span class="dn">D-645</span> — [골라서 보내기] → 대표님께 드릴 종이 한 장(마감 · 지원 · 맞는 조건 · 의견 · 낼 서류 = 이미 받은 것 / 더 준비할 것) · 인쇄 · PDF.</li>
+  </ul>
+ </section>
+
+ <section class="card" id="portal" aria-labelledby="portal-h">
+  <h2 id="portal-h"><span class="no">8.</span>고객 화면 My MIRAE — 고객성장관리 <span class="k ok">운영 DB 들어감 11.30</span></h2>
+  <div class="ba"><div class="bf"><span>전</span>계약 고객에게 무엇을 해 줬는지 보여 줄 곳이 없고, 고객이 봤는지도 모름.</div><i aria-hidden="true">→</i><div class="af"><span>지금</span>보고서 · 결과 자료 · 추천을 고객 홈에 올리고, 열어 봄 · 확인 · 문의 · 관심이 OS 에 계정별로 돌아옴.</div></div>
+  <ul class="list">
+   <li><b>보고서 발행</b> <span class="dn">D-681</span> — 업체 › 고객 플랫폼 탭 → 보고서 초안(내부 글 꺼짐 · 수수료 0) → 고객 화면으로 미리보기 → 발행. 고객 홈에 '새 보고서', 끝까지 보면 '열어 봄', [확인했어요], 문의.<span class="fx">"해 준 일" 이 고객 눈에 보이는 기록으로 남아 재계약 근거가 됩니다.</span></li>
+   <li><b>월간 · 연간 보고 · 월말 챙기기</b> <span class="dn">D-682</span> · <b>계약 끝나는 날 · 재계약</b> <span class="dn">D-684</span> — 끝나기 30일 전 오늘 화면에 한 줄, 재계약 전 연간 보고.</li>
+   <li><b>고객 화면으로 보기</b> <span class="dn">D-683</span> — 대표님이 고객사 화면을 팀장 화면처럼 그대로(기록 0).</li>
+   <li><b>결과 자료 열람 · 새 결과 자료</b> <span class="dn">D-685 · D-686 · D-688</span> — 공유한 서류 · 결과 글을 열었는지, 고객 홈 '새 결과 자료 n개'.</li>
+   <li><b>담당자가 추천해요</b> <span class="dn">D-689</span> — 맞는 공고 · 먼저 제안할 것 가운데 3개까지 골라 올림 → 고객 [관심 있어요] → 오늘 관심 줄.</li>
+   <li><b>켜짐 점검</b> <span class="dn">D-690</span> — 설정 › 시스템 [점검하기] 한 번에 0033 ~ 0036 이 켜졌는지 · 첫 주 숫자.</li>
+  </ul>
+  <p class="muted">실제 고객 계정으로 첫 보고서를 발행해 본 기록은 아직 없습니다(확인 필요 · 14번).</p>
+ </section>
+
+ <section class="card" id="ui" aria-labelledby="ui-h">
+  <h2 id="ui-h"><span class="no">9.</span>화면 — 토스식 · 노토 산스 · 가볍게 <span class="k ok">운영에서 켜짐</span></h2>
+  <div class="nums">
+   <div class="num"><b>544 → 212KB</b><span>로그인 뒤 앱 뼈대 받는 양(D-644)</span></div>
+   <div class="num"><b>931 → 642KB</b><span>오늘 화면 첫 그리기(D-644)</span></div>
+   <div class="num"><b>744 → 425KB</b><span>로그인 뒤 꼭 기다리는 양 · 휴대폰 흉내 1.5 ~ 2.0초 빠름(D-649)</span></div>
+  </div>
+  <ul class="list">
+   <li><b>판매 관점 진단</b> <span class="dn">D-650 · D-651</span> — 고객 계정에 새던 대표 금액 · 영업자 수수료 숨김, 꺼진 AI 자리 단추 빼기, 휴대폰 영업 보드 첫 카드 1,052 → 608px.</li>
+   <li><b>토스처럼 한 화면 한 가지</b> <span class="dn">D-692 · D-696 ~ D-703</span> — 오늘 · 매출 비용 · 상담신청함 · 일정 · 설정 · 업체 상세 · 영업 관리 · 모듈 첫 화면 · 지원사업. 진한 단추는 하나, 탭은 밑줄, 숫자 칸은 글자색만. 기능은 하나도 지우지 않고 접거나 옮김.<span class="fx">처음 들어간 화면에서 무엇을 누르면 되는지가 바로 보입니다.</span></li>
+   <li><b>글꼴은 노토 산스 하나</b> <span class="dn">D-693</span> — 예전엔 기기마다 다른 글꼴(윈도 맑은 고딕 · 맥 산돌고딕)이었는데, 이제 앱이 직접 내려 줘 모든 기기에서 같음. 제목 · 부제목 · 소제목 · 본문 굵기 단계를 한 곳에서.</li>
+   <li><b>그림 아이콘은 바탕 없이</b> <span class="dn">D-694</span> · <b>왼쪽 메뉴 펼침은 다시 접힘</b> <span class="dn">D-695</span>.</li>
+  </ul>
+ </section>
+
+ <section class="card" id="safe" aria-labelledby="safe-h">
+  <h2 id="safe-h"><span class="no">10.</span>안정 · 보안 · 운영 적용</h2>
+  <div class="screen"><div class="bar">대표님이 넣은 운영 DB — 2주 동안 네 번</div>
+   <div class="tbl"><table class="stack"><thead><tr><th>날짜</th><th>묶음</th><th>무엇이 켜지나</th></tr></thead><tbody>
+    <tr><td data-l="날짜" class="n">11.26</td><td data-l="묶음">0026 ~ 0031</td><td data-l="켜지는 것">팀장 · 고객 자료 허락 · 상담 신청 링크 · 가입하면 바로 쓰기(꺼진 채) · 가입 승인 · 서류 올리기 링크</td></tr>
+    <tr><td data-l="날짜" class="n">11.26</td><td data-l="묶음">0032</td><td data-l="켜지는 것">내부 팀장 화면 '늘 보기'(D-675 · D-701 — 대표가 열면 저절로)</td></tr>
+    <tr><td data-l="날짜" class="n">11.30</td><td data-l="묶음">0033 ~ 0036</td><td data-l="켜지는 것">고객 화면 보고서 · 결과 자료 열람 · 새 결과 자료 · 담당자 추천</td></tr>
+    <tr><td data-l="날짜" class="n">12.02</td><td data-l="묶음">0037 ~ 0039</td><td data-l="켜지는 것">중앙 기업성장관리 표 · 함수(들어갔지만 수집 · 엔진 · 공개는 꺼짐)</td></tr>
+   </tbody></table></div>
+  </div>
+  <ul class="list">
+   <li><b>막힌 순간의 글</b> <span class="dn">D-676 ~ D-678</span> — AI 가 멈추면 팀장 · 고객 화면에는 쉬운 말과 할 일, 운영 쪽 문제는 대표 받은함에 저절로 한 줄. 이용 기간 · 이번 달 양은 막히기 전에 설정 · 종에 알림. 영어 원문(Failed to fetch 등)은 화면에 0.</li>
+   <li><b>전체 점검(병합 전 QA)</b> <span class="dn">D-643 · D-655 · D-691</span> — 11.22 85묶음 · 11.24 87묶음(통과 7,683 · 실패 0) · 11.28 103묶음(통과 8,989 · 실패 0). 빨간 것은 모두 시험 쪽 오류였고 고친 뒤 녹색.</li>
+   <li><b>요청마다 빠른 점검</b> — 타입 · 빌드 · 단위 시험 전부 · 고친 화면 e2e · 서버를 건드리면 DB 보안(qa:db) · 팀장 교차(qa:pilot). 12.02 기준 qa:db 1,505/0 · qa:pilot 516/0.</li>
+  </ul>
+  <p class="muted">11.29 이후 들어간 묶음(토스식 · 중앙 성장관리 · AI 비서 · 답 흐름)은 빠른 점검만 거쳤습니다. 전체 점검을 한 번 돌릴 때가 됐습니다(14번).</p>
+ </section>
+
+ <section class="card" id="growth" aria-labelledby="growth-h">
+  <h2 id="growth-h"><span class="no">11.</span>중앙 기업성장관리 <span class="k warn">만들어 두고 꺼 둠</span></h2>
+  <p class="intro">정부 공고를 한곳에 모아, 고객사마다 맞는 지원을 엔진이 골라 승인 대기열에 올리고, 대표님이 승인하면 고객사 자체 시스템(AX)에서 보이게 하는 구조입니다. 업체 기록은 지금 쓰는 하나를 그대로 씁니다.</p>
+  <ol class="steps">
+   <li class="done"><div><b>만듦(11.30 ~ 12.01)</b> 서비스 120 · 우선 규칙 40 · 공식 출처 18 · 규모 판정 · 수집기 · 엔진(수동) · 고객사 연결 키트 · 센터 화면(대표만).</div></li>
+   <li class="done"><div><b>운영 배포(12.02)</b> 코드 main · 운영 DB 0037 ~ 0039 들어감. 시험 qa:growthconnect 53/0 · growthflow 30/0 · growthportal 105/0.</div></li>
+   <li><div><b>아직 꺼짐</b> 공고 수집 · 엔진 예약 · 자동 공개 · 켜진 규칙 0개 · 실제 고객사 연결 0곳 · 외부 발송 · 과금.</div></li>
+  </ol>
+  <p class="muted">켜는 차례(14번 🚨): 첫 수집 한 번 → 엔진 첫 수동 계산 → 첫 규칙 하나 검증해 켜기 → 첫 고객사 연결.</p>
+ </section>
+
+ <section class="card" id="ai" aria-labelledby="ai-h">
+  <h2 id="ai-h"><span class="no">12.</span>AI 비서와 AI 기본기 <span class="k ok">운영에서 켜짐</span></h2>
+  <div class="ba"><div class="bf"><span>전</span>답은 다 끝난 뒤 한 번에, 기록은 그 브라우저에만, 업체는 하나씩 붙여 넣어야 했고, 화면마다 AI 가 따로 놀았음.</div><i aria-hidden="true">→</i><div class="af"><span>지금</span>Claude 처럼 묻고 시키는 한 화면 · 글자가 흐름 · 모든 기기 · 하나의 기억 창고 · 업체 · 할 일 · 돈을 같이 봄.</div></div>
+  <h3>AI 비서(오늘 › AI 비서)</h3>
+  <ul class="list">
+   <li><b>묻고 시키는 한 화면</b> <span class="dn">D-711</span> — 왼쪽 대화 목록 · 가운데 대화 · 오른쪽 문서 · 기억 판. 업체 이름을 말하면 그 업체 OS 판정을 같이 보고 답함.</li>
+   <li><b>파일 · 녹음 넣기</b> <span class="dn">D-715 · D-717 · D-724</span> — PDF · 한글 · 워드 · 엑셀 · 사진(글자) · 자막 · 녹음(받아 적기 · 대표만) · 끌어다 놓기 · 붙여 넣기.</li>
+   <li><b>결과를 바로 쓰기</b> <span class="dn">D-719 · D-720 · D-721 · D-725</span> — 문서 → [업체 기록에 붙이기] · [다시 쓰기] · [고쳐서 다시 묻기] · 대화 이름 · .md 내려받기 · 대화 고정.</li>
+   <li><b>먼저 꺼내 줌</b> <span class="dn">D-716 · D-727 · D-738</span> — 빈 화면 '오늘 먼저': 늦은 할 일 · 보낼 안내 · 이어 할 대화 · 날짜에 맞는 질문 단추.</li>
+   <li><b>정리 · OS 전체 보기</b> <span class="dn">D-736 · D-737 · D-748</span> — "이번 주 · 이번 달 한 일 정리해 줘" · "우리 고객 중 어디부터?" · "이번 달 매출은?" → 고객 관리 · 영업 · 매출 비용 화면과 같은 자료를 같이 봄.<span class="fx">업체를 하나씩 붙여 넣지 않고 "우리 고객 전체" 로 물을 수 있습니다.</span></li>
+  </ul>
+  <h3>다른 화면과 이어짐</h3>
+  <ul class="list">
+   <li><b>화면에서 한 AI 일 → 오른쪽 대화 · 업체 기록</b> <span class="dn">D-712 · D-713 · D-728 · D-745 · D-746</span> — 스레드 · 대본 · 모듈 대화창 · 업체 AI 도우미에서 한 일이 업체 'AI 로 한 일' 에 모임. 고객 사례를 넣은 마케팅 글도 그 업체 일로.</li>
+   <li><b>기억은 어디서나</b> <span class="dn">D-723 · D-729 · D-730 · D-732 · D-735</span> — AI 비서 · 오른쪽 AI 도우미 · 오늘 대화창이 같은 기억 창고. "기억해 줘: …" 로 넣고, 답 아래 '기억 n개를 같이 봤어요'.</li>
+   <li><b>찾기(Ctrl K)</b> <span class="dn">D-714 · D-718 · D-731 · D-733 · D-747</span> — AI 기록 · 내가 쓴 글 · 보낸 안내 문구까지 찾고, 물음을 적으면 바로 AI 비서에게.</li>
+   <li><b>모듈 대화창 판정 줄</b> <span class="dn">D-745</span> — 업체를 고르고 물으면 AI 답 위에 맞춤 추천 카드와 같은 '이 업체 판정'.</li>
+  </ul>
+  <h3>대화 기본기</h3>
+  <ul class="list">
+   <li><b>답이 글자 단위로 흐름</b> <span class="dn">D-740 · D-741 · D-742 · D-744</span> — AI 비서 · 오늘 대화창 · 오른쪽 AI 도우미 · 스레드 · 릴스 · 긴 영상 대본 · 모듈 대화창 · 1주일치 · 특허 · 벤처. 비공개 글은 서버 지킴이를 지난 것만 흐름.<span class="fx">기다리는 동안 무엇을 쓰는지 보여 답답함이 줄었습니다. 운영에서 실제로 흐르는지는 아직 확인 못 함.</span></li>
+   <li><b>오른쪽 AI 도우미 대화가 모든 기기에 · 파일 넣기</b> <span class="dn">D-743</span> — PC 에서 물은 것을 휴대폰 [지난 대화] 에서 이어 묻기 · 📎 파일(연락처 가림).</li>
+   <li><b>모델은 자동</b> — 물음은 가장 싼 모델, 일을 시키면 한 단계 좋은 모델, 직접 고르면 그 모델(팀장 · 고객은 가장 싼 모델 그대로).</li>
+  </ul>
+ </section>
+
+ <section class="card" id="score" aria-labelledby="score-h">
+  <h2 id="score-h"><span class="no">13.</span>점수 — 일반 AI(Claude · ChatGPT) 대비 <span class="k">자체 판단</span></h2>
+  <p class="intro">대표님 기준 — "잠재 고객이 써 보고 Claude 보다 낫다고 느껴야 한다." 자는 두 개입니다. <b>A 편함</b> = 일반 AI 만큼 편한가, <b>B 연결</b> = 결과가 저절로 업체 · 찾기 · 다른 화면에 이어지는가. 처음 12개 영역의 평균입니다.</p>
+  <div class="score" id="scorebox"></div>
+  <div class="lg"><span><i style="background:var(--slate)"></i>12.02 기준선 · 12.03</span><span><i style="background:var(--accent)"></i>12.04 지금</span><span><i style="background:var(--ok);border-radius:1px;width:3px"></i>목표 9</span></div>
+  <div class="tbl"><table><thead><tr><th>영역</th><th>A 편함</th><th>B 연결</th><th>바뀐 근거</th></tr></thead><tbody id="areas"></tbody></table></div>
+  <p class="muted">공통 바탕(모든 대화가 같이 쓰는 기본기) A 는 3 → 6 → 7. 실제 사용자 시험 · 실제 계정 답 품질은 재지 못했습니다. AI 비서는 13번째 줄이라 평균에 넣지 않습니다(A 8 · B 9 · D-748 뒤 A 8.5 자체 판단).</p>
+ </section>
+
+ <section class="card now" id="todo" aria-labelledby="todo-h">
+  <h2 id="todo-h"><span class="no">14.</span>남은 과제 <span class="k">여기부터 보시면 됩니다</span></h2>
+  <h3>🚨 대표님 결정이 있어야 하는 것</h3>
+  <div class="dec">
+   <div class="dg"><h4>출시 · 첫 유료 시범 고객</h4><ol>
+    <li><b>시범 고객 3명 · 월 가격</b> — 처음엔 계좌이체 · 세금계산서.</li>
+    <li><b>저장소 비공개 · 운영 자동 백업(시점 복구) 확인.</b></li>
+    <li><b>고객에게 보일 제품 이름 · 로고</b> — 지금은 '미래에이아이랩 · MIRAE AI LAB OS'.</li>
+    <li><b>지원사업 알림을 고객 계정에도 열지</b> · <b>약관 · 개인정보처리방침 법률 검토</b>.</li>
+    <li><b>카카오톡으로 주소 보내 보기</b> — 미리보기 카드 · '다른 브라우저로 열기' 가 되는지(시험 기계엔 카톡이 없음).</li>
+   </ol></div>
+   <div class="dg"><h4>AI — 점수 9 로 가는 길</h4><ol>
+    <li><b>대화 안 웹 검색 · 근거 링크</b> — 물을 때마다 비용(회사 · 한도 결정).</li>
+    <li><b>사진을 '그림' 으로 읽기</b> — 그림은 이름 · 주민번호를 가릴 수 없음(대표만 · 서류 사진 빼기 같은 조건).</li>
+    <li><b>물음도 좋은 모델로</b> — 답 깊이 ↔ 비용.</li>
+    <li><b>글 → 문의 → 업체 한 줄</b> — 상담 신청에 '어느 글을 보고 왔나' 칸(운영 DB 추가).</li>
+    <li><b>실제 카톡 · 문자 발송</b> — 알림톡 계약 · 과금(보낼 안내 · 고객 화면 알림이 그대로 자동 발송 목록이 됨).</li>
+   </ol></div>
+   <div class="dg"><h4>중앙 기업성장관리 켜기</h4><ol>
+    <li><b>첫 수집 한 번</b> — 기업마당 키는 운영에 이미 있음 · 표본 20건 원문 대조.</li>
+    <li><b>엔진 첫 수동 계산 → 승인 대기열 훑기</b>(안전 모드 그대로).</li>
+    <li><b>첫 규칙 하나 검증해 켜기</b> — 지금 켤 수 있는 것 0개(원문 확인이 먼저).</li>
+    <li><b>첫 고객사 AX 연결</b>(시범 → 실제).</li>
+   </ol></div>
+  </div>
+  <h3>확인하지 못한 것</h3>
+  <ul class="list">
+   <li><b>운영에서 답이 실제로 흐르는지</b> — 시험은 진짜 HTTP 서버 + 가짜 AI 회사로만.</li>
+   <li><b>실제 AI 답 품질</b> — "우리 고객 중 어디부터?" 같은 답이 얼마나 좋은지는 재지 못함.</li>
+   <li><b>실제 계정 두 기기</b> — 오른쪽 AI 도우미 대화 · 쓰던 글 이어 쓰기는 클라우드 흉내 시험만.</li>
+   <li><b>실제 고객 계정으로 My MIRAE 첫 보고서</b> — 운영 DB 는 들어갔지만 실제 발행 기록은 아직.</li>
+   <li><b>업체가 수백 곳일 때</b> AI 비서 추천 칩 계산 시간(단위 시험 120곳은 문제없음).</li>
+  </ul>
+  <h3>다음 개발 후보(대표님 결정 없이 할 수 있는 것)</h3>
+  <ul class="list">
+   <li><b>전체 점검 한 번</b> — 11.29 이후 빠른 점검만 거친 묶음이 많습니다. "전체 점검 돌려" 한마디면 밤새 돌리고 아침에 보고합니다.</li>
+   <li><b>AI 비서가 더 보게</b> — 공고 목록 · 영업자 정산 · 일정 달력 · 상담신청함(그 화면 AI 도우미는 이미 봄).</li>
+   <li><b>AI 작업실 답 흐름 · 결과를 업체에 붙이기</b> · <b>홍보 글 가운데 AI 단추 흐름</b>.</li>
+  </ul>
+ </section>
+
+ <section class="card" id="log" aria-labelledby="log-h">
+  <h2 id="log-h"><span class="no">15.</span>이 현황판 고친 기록</h2>
+  <ul class="log">
+   <li><span>12.05 첫 판</span><div>11.21 ~ 12.05 의 결정 110가지(D-639 ~ D-748)를 대표님이 겪는 변화로 묶고, 점수표(12.02 · 12.03 · 12.04)와 남은 과제를 붙였습니다. 같은 날 프로그램 전체 — 종합 품질 일곱 가지 자 · 누가 무엇을 보나 · 전체 기능 지도 · 상황별 활용 예시 10가지를 앞부분으로 더했습니다.</div></li>
+  </ul>
+  <p class="muted">근거: 저장소의 결정 기록(docs/DECISIONS.md) · 출시 목록(docs/PRODUCT_MASTER_PLAN.md §9) · 점수표(docs/LLM_BENCHMARK_SCORECARD.md) · 중앙 성장관리 계획(docs/GROWTH_MASTER_PLAN.md) · main 고친 기록.</p>
+ </section>
+
+ <footer>미래AI랩 · 운영 OS 현황판 · 2026년 12월 5일 기준 · 숫자는 기록에 적힌 것만 옮겼고, 재지 못한 것은 그렇게 적었습니다.</footer>
+</div>
+
+<script>
+{
+ const days = [['11.21',2],['22',18],['23',4],['24',12],['25',0],['26',22],['27',13],['28',31],['29',2],['30',27],['12.1',20],['2',36],['3',3],['4',1],['5',1]]
+ const max = Math.max(...days.map(d => d[1]))
+ document.getElementById('days').innerHTML = days.map(([d, n]) => `<div class="day${n >= 20 ? ' hot' : ''}" title="${d} · ${n}개"><em>${n || ''}</em><i style="--h:${Math.round((n / max) * 100)}%"></i></div>`).join('')
+ document.getElementById('dlab').innerHTML = days.map(([d]) => `<span>${d}</span>`).join('')
+
+ const quality = [
+  ['업무 범위', 9, '오늘 · 고객 · 서류 · 제도 판정 · 영업 · 돈 · 마케팅 · 고객 화면 · AI 까지 한 곳. 빠진 것: 실제 문자 · 카톡 발송, 카드 결제, 여러 명이 함께 쓰는 팀 기능.'],
+  ['업무 연결', 8, '상담 신청 → 첫 인사 → 올리기 링크 → 받은 서류 → 맞춤 추천이 한 줄. 카드 · 모듈 · AI 답이 같은 판정(D-618). OS 만의 연결 점수 7.8.'],
+  ['쉬운 화면', 8, '목차마다 글자 수 한도(PC 200 · 휴대폰 150 — qa:chars 가 잼) · 토스식 한 단계씩 · 마케팅은 60대 기준. 실제 사용자 시험은 아직 0.'],
+  ['튼튼함', 8, '화면 시험 119개 묶음 · 단위 시험 58개 파일. 마지막 전체 점검 11.28 — 103묶음 통과 8,989 · 실패 0. 11.29 뒤 들어간 묶음은 빠른 점검만.'],
+  ['보안 · 자료 분리', 8.5, 'DB 보안 시험 1,505 통과 · 대표 ↔ 팀장 ↔ 고객 교차 516 통과 · AI 키는 서버에만. 남은 것: 저장소 비공개 · 백업 확인(대표).'],
+  ['AI', 6.7, '내 고객 · 할 일 · 돈 · 기억을 같이 보는 건 일반 AI 보다 낫지만, 웹 검색 · 그림 읽기 · 좋은 모델은 대표님 결정 대기.'],
+  ['판매 준비', 5, '시범 고객 0명 · 가격 미정 · 카드 결제 없음 · 약관 · 방침은 초안(법률 검토 전) · 상품 이름 미정.']
+ ]
+ const qcolor = v => v >= 8 ? 'var(--ok)' : v >= 6.5 ? 'var(--accent)' : 'var(--warn)'
+ const qrow = (n, v, why) => `<div class="qrow"><b>${n}</b><div class="qbar" role="img" aria-label="${n} ${v}점 / 10"><i style="--w:${v * 10}%;--q:${qcolor(v)}"></i></div><span class="qv">${v}</span>${why ? `<p>${why}</p>` : ''}</div>`
+ document.getElementById('qbox').innerHTML = quality.map(([n, v]) => qrow(n, v)).join('')
+ document.getElementById('qdetail').innerHTML = quality.map(([n, v, w]) => qrow(n, v, w)).join('')
+
+ const rows = [['A 편함', '일반 AI 만큼', [5.5, 6.4, 6.7]], ['B 연결', 'OS 만의 연결', [6.7, 7.4, 7.8]], ['공통 바탕', '대화 기본기 A', [3, 6, 7]]]
+ const box = document.getElementById('scorebox')
+ box.innerHTML = rows.map(([lab, sub, v]) => {
+  const last = v[v.length - 1]
+  return `<div class="srow"><div class="lab"><b>${lab}</b><span>${sub}</span></div><div class="track" role="img" aria-label="${lab} ${v.join(' → ')} · 목표 9"><span class="goal"></span><span class="run" style="left:${v[0] * 10}%;width:${(last - v[0]) * 10}%"></span>${v.map((x, i) => `<span class="dot${i === v.length - 1 ? ' last' : ''}" style="left:${x * 10}%"></span>`).join('')}</div><div class="val">${v[0]} → ${last}<small>목표까지 ${(9 - last).toFixed(1)}</small></div></div>`
+ }).join('') + `<div class="axis"><span></span><div><span>0</span><span>5</span><span>10</span></div><span></span></div>`
+
+ const areas = [
+  ['오늘 대화창', '6 → 7', '8 → 9', '답 흐름 · 기억 창고 · AI 비서로 이어서'],
+  ['업체 화면 AI 도우미', '5 → 8', '7 → 9', '답이 업체 기록에 · 같은 기억 · 모든 기기 · 파일'],
+  ['모듈', '5 → 6', '8 → 9', '모듈 대화창 흐름 · 답 위 판정 줄 · 업체 기록에'],
+  ['서류함', '7 → 7', '9 → 9', '그대로(이미 높음)'],
+  ['보낼 안내 · 서류 요청', '6 → 6', '8 → 9', '보낸 글이 찾기에 · 실제 발송은 0'],
+  ['미팅 녹음 · 메모', '6 → 7', '8 → 8', '녹음 파일을 AI 비서에'],
+  ['고객 화면', '6 → 6', '7 → 7', '그대로'],
+  ['홍보 글 · 홈페이지', '5 → 6', '7 → 7', '오른쪽 AI 도우미 흐름 · 가운데 AI 는 그대로'],
+  ['마케팅 — 스레드 · 릴스', '4 → 6', '3 → 7', '같은 대화 · 찾기 · 흐름 · 사례 업체 꼬리표'],
+  ['마케팅 — 레이더 · 1주일치', '5 → 7', '5 → 6', '대본 · 1주일치 흐름'],
+  ['AI 작업실(대표)', '6 → 6', '5 → 5', '그대로(흐름 · 업체 연결 없음)'],
+  ['찾기(Ctrl K)', '6 → 8', '5 → 9', 'AI 기록 · 바로 묻기 · 내가 쓴 글 · 보낸 안내'],
+  ['평균(12줄)', '5.5 → 6.7', '6.7 → 7.8', '목표 9 에는 못 미침 — 남은 차이 대부분이 14번 🚨']
+ ]
+ const up = s => { const [a, b] = s.split(' → ').map(Number); return b > a }
+ document.getElementById('areas').innerHTML = areas.map(([n, a, b, w]) => `<tr><td>${n}</td><td class="n${up(a) ? ' up' : ''}">${a}</td><td class="n${up(b) ? ' up' : ''}">${b}</td><td>${w}</td></tr>`).join('')
+}
+</script>

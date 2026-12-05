@@ -294,3 +294,4 @@ npm run qa:uiaudit -- http://localhost:4390 <폴더>  # 전체 화면 같은 자
 - 기능 목록이 아니라 **대표가 겪는 변화**로 쓴다 (BEFORE → AFTER).
 - 숫자는 실제로 잰 것만 쓴다. 못 잰 것은 "확인하지 못했다" 고 적는다.
 - 못 한 것 · 목표에 못 미친 것을 감추지 않는다.
+- **현황판(2026-12-05 대표 지시 "계속 업데이트해 나가게")** — 큰 묶음이 끝나면 `docs/status/os-status.html` 을 고쳐 같은 주소(https://claude.ai/artifact/U3dbqDCpKkQtkdMEwSvtvK)로 다시 올린다 — 종합 품질 · 기능 지도 · 상황별 예시 · 2주 흐름 · 점수 · 남은 과제 · 고친 기록. 다른 대화에서는 Artifact 에 그 url 을 넘겨야 같은 주소로 올라간다(안 넘기면 새 링크).
