@@ -211,7 +211,7 @@ footer{font-size:.8rem;color:var(--ink-3);text-align:center;padding-top:4px;max-
   <div id="qbox"></div>
   <div class="nums">
    <div class="num"><b>111가지</b><span>지난 2주 결정 기록 D-639 ~ D-749</span></div>
-   <div class="num"><b class="ink">192개</b><span>2주 동안 main(운영)에 들어간 고친 기록</span></div>
+   <div class="num"><b class="ink">197개</b><span>2주 동안 main(운영)에 들어간 고친 기록</span></div>
    <div class="num"><b class="ink">4번</b><span>2주 동안 운영 DB 적용(0026 ~ 0039)</span></div>
    <div class="num"><b>5.5 → 6.7</b><span>AI 편함(일반 AI 대비 · 12.02 → 12.04)</span></div>
    <div class="num"><b>6.7 → 7.8</b><span>OS 만의 연결(12.02 → 12.04)</span></div>
@@ -527,7 +527,7 @@ footer{font-size:.8rem;color:var(--ink-3);text-align:center;padding-top:4px;max-
 
 <script>
 {
- const days = [['11.21',2],['22',18],['23',4],['24',12],['25',0],['26',22],['27',13],['28',31],['29',2],['30',27],['12.1',20],['2',36],['3',3],['4',1],['5',1]]
+ const days = [['11.21',2],['22',18],['23',4],['24',12],['25',0],['26',22],['27',13],['28',31],['29',2],['30',27],['12.1',20],['2',36],['3',3],['4',1],['5',6]]
  const max = Math.max(...days.map(d => d[1]))
  document.getElementById('days').innerHTML = days.map(([d, n]) => `<div class="day${n >= 20 ? ' hot' : ''}" title="${d} · ${n}개"><em>${n || ''}</em><i style="--h:${Math.round((n / max) * 100)}%"></i></div>`).join('')
  document.getElementById('dlab').innerHTML = days.map(([d]) => `<span>${d}</span>`).join('')
