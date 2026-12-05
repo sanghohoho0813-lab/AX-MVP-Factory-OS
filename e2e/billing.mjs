@@ -432,7 +432,11 @@ try {
   {
     const { ctx, page } = await login(CUSTOMER, { width: 390, height: 844 })
     await page.goto(`${OS}/settings?focus=billing`, { waitUntil: 'networkidle' })
-    await page.getByTestId('billing').waitFor()
+    await page.getByTestId('billing').waitFor({ timeout: 15000 }).catch(async (e) => {
+      if (SHOTS) await page.screenshot({ path: `${SHOTS}/be16-missing.png` })
+      console.log('BE16 칸 없음 — 주소', page.url(), '글', (await page.locator('main').innerText().catch(() => '')).slice(0, 300).replace(/\n/g, ' / '))
+      throw e
+    })
     const m = await page.evaluate(() => {
       const root = document.querySelector('[data-testid="billing"]')
       const over = document.documentElement.scrollWidth - window.innerWidth
