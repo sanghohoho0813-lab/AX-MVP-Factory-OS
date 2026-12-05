@@ -7,12 +7,12 @@
 /* VOICE 미래AI랩 고객 사례 기록과 같은 한 장 문서 — 차분하고 촘촘하게(대표가 고른 모양)
    IDEA 대표에게 올리는 2주 업무 보고서: 위에서 결론 → 3분 요약 → 한눈에 보기 → 번호 매긴 항목 → 남은 과제
    PICTURE 2주 동안 날마다 들어간 고친 기록 막대 + 그 아래 주제 띠, 점수 칸의 0~10 자
-   COLOUR 회청 바탕 · 흰 종이 · 먹 · 주황 한 계열 · 초록은 '운영에서 켜짐' · 노랑은 '꺼진 채 · 확인 못 함'에만
+   COLOUR 세 가지만 — 남색(머리 띠 · 진한 상자 · 막대) · 살구(표시 · 점 · 알약) · 흰 종이. 회색은 글자 · 칸막이에만(대표 지시 12.05)
    TYPE Noto Sans KR 하나, 굵기로 위계
    LAYOUT 780px 한 단, 휴대폰도 같은 순서 · 칸만 한 줄로 */
-:root{--bg:#f1f3f6;--paper:#fff;--frame:#eceff3;--ink:#1d2733;--ink-2:#4a5462;--ink-3:#6b7582;--line:#e2e6eb;--accent:#c4541b;--accent-deep:#9a3f12;--accent-soft:#fcf0e8;--accent-line:#f1d2bf;--on-accent:#fff;--ok:#2f7a55;--ok-bg:#e8f3ec;--warn:#9c6614;--warn-bg:#faf1e0;--slate:#7f95ad}
-@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#13171d;--paper:#1b2129;--frame:#232a33;--ink:#e9edf2;--ink-2:#b9c1cb;--ink-3:#959eaa;--line:#2d3540;--accent:#c75a22;--accent-deep:#f6a676;--accent-soft:#2e2119;--accent-line:#4d3324;--ok:#67c995;--ok-bg:#1a2e22;--warn:#e9b864;--warn-bg:#30271a;--slate:#6f88a3;color-scheme:dark}}
-:root[data-theme="dark"]{--bg:#13171d;--paper:#1b2129;--frame:#232a33;--ink:#e9edf2;--ink-2:#b9c1cb;--ink-3:#959eaa;--line:#2d3540;--accent:#c75a22;--accent-deep:#f6a676;--accent-soft:#2e2119;--accent-line:#4d3324;--ok:#67c995;--ok-bg:#1a2e22;--warn:#e9b864;--warn-bg:#30271a;--slate:#6f88a3;color-scheme:dark}
+:root{--bg:#f1f3f6;--paper:#fff;--frame:#eceff3;--ink:#1d2733;--ink-2:#4a5462;--ink-3:#6b7582;--line:#e2e6eb;--navy:#1d2733;--peach:#f6c9a8;--on-peach:#1d2733;--mute:#c3cad4;--accent:#1d2733;--accent-deep:#1d2733;--accent-soft:#fdf1e7;--accent-line:#f2d6c2;--on-accent:#fff;--ok:#1d2733;--ok-bg:#eef1f5;--warn:#1d2733;--warn-bg:#fdf1e7;--slate:#f6c9a8}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#13171d;--paper:#1b2129;--frame:#232a33;--ink:#e9edf2;--ink-2:#b9c1cb;--ink-3:#959eaa;--line:#2d3540;--navy:#262f3b;--mute:#4f5966;--accent:#e9edf2;--accent-deep:#f6c9a8;--accent-soft:#2b231d;--accent-line:#4a3729;--on-accent:#1d2733;--ok:#e9edf2;--ok-bg:#222a33;--warn:#f6c9a8;--warn-bg:#2b231d;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#13171d;--paper:#1b2129;--frame:#232a33;--ink:#e9edf2;--ink-2:#b9c1cb;--ink-3:#959eaa;--line:#2d3540;--navy:#262f3b;--mute:#4f5966;--accent:#e9edf2;--accent-deep:#f6c9a8;--accent-soft:#2b231d;--accent-line:#4a3729;--on-accent:#1d2733;--ok:#e9edf2;--ok-bg:#222a33;--warn:#f6c9a8;--warn-bg:#2b231d;color-scheme:dark}
 :root[data-theme="light"]{color-scheme:light}
 *{box-sizing:border-box;min-width:0}
 html{scroll-behavior:smooth}
@@ -24,43 +24,42 @@ p{margin:0}
 a{color:inherit}
 a:focus-visible,summary:focus-visible{outline:3px solid var(--accent);outline-offset:3px;border-radius:10px}
 .no{color:var(--accent-deep);font-variant-numeric:tabular-nums;margin-right:.28em}
-.top{margin-inline:calc(-1*max(16px,env(safe-area-inset-left,0px)));margin-top:calc(-1*env(safe-area-inset-top,0px));background:var(--accent);color:var(--on-accent)}
+.top{margin-inline:calc(-1*max(16px,env(safe-area-inset-left,0px)));margin-top:calc(-1*env(safe-area-inset-top,0px));background:var(--navy);color:#fff}
 .top-in{max-width:780px;margin:0 auto;padding:calc(env(safe-area-inset-top,0px) + 32px) max(16px,env(safe-area-inset-left,0px)) 34px;display:flex;flex-direction:column;gap:10px}
-.brand{display:flex;align-items:center;gap:8px;font-weight:700;font-size:.8rem;letter-spacing:.08em;opacity:.92}
+.brand{display:flex;align-items:center;gap:8px;font-weight:700;font-size:.8rem;letter-spacing:.08em;color:var(--peach)}
 .mark{display:inline-flex;gap:2px;align-items:flex-end;height:14px}
-.mark i{display:block;width:3px;background:var(--on-accent);border-radius:1px}
+.mark i{display:block;width:3px;background:var(--peach);border-radius:1px}
 .mark i:nth-child(1){height:14px}.mark i:nth-child(2){height:10px;opacity:.8}.mark i:nth-child(3){height:6px;opacity:.6}
 .top h1{font-size:clamp(1.55rem,4.6vw,2.1rem);font-weight:800}
 .top .lead{color:rgba(255,255,255,.93);max-width:62ch;font-size:.98rem}
 .top .date{font-size:.82rem;color:rgba(255,255,255,.86)}
 .answer{margin-top:-8px;background:var(--paper);border-radius:16px;padding:22px;display:flex;flex-direction:column;gap:12px;box-shadow:0 1px 2px rgba(20,30,45,.06),0 8px 24px rgba(20,30,45,.06)}
 .answer .yes{display:flex;align-items:center;gap:10px;font-size:1.22rem;font-weight:700;color:var(--accent-deep)}
-.answer .yes .tick{width:30px;height:30px;border-radius:50%;background:var(--accent);color:var(--on-accent);display:grid;place-items:center;font-size:1rem;flex:none}
+.answer .yes .tick{width:30px;height:30px;border-radius:50%;background:var(--peach);color:var(--on-peach);display:grid;place-items:center;font-size:1rem;flex:none}
 .answer b{color:var(--ink)}
 .easy{background:var(--accent-soft);border:1px solid var(--accent-line);border-radius:10px;padding:10px 14px}
 .easy b{display:block;font-size:.82rem;color:var(--accent-deep)}
 .easy p{margin-top:2px}
-.but{color:var(--ink-2);background:var(--warn-bg);border-radius:10px;padding:10px 14px}
+.but{color:var(--ink-2);background:transparent;border:1px dashed var(--mute);border-radius:10px;padding:10px 14px}
 .ok-line{color:var(--ink);background:var(--ok-bg);border-radius:10px;padding:10px 14px}
-.special{background:var(--ink);color:var(--paper);border-radius:12px;padding:14px 18px}
-.special>b{display:block;font-size:.84rem;color:#f6c9a8}
+.special{background:var(--navy);color:#fff;border-radius:12px;padding:14px 18px}
+.special>b{display:block;font-size:.84rem;color:var(--peach)}
 .special ul{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:8px}
-.special li{position:relative;padding-left:26px;color:color-mix(in srgb,var(--paper) 80%,transparent)}
-.special li::before{content:"✓";position:absolute;left:0;top:.15em;width:18px;height:18px;border-radius:50%;background:#f6c9a8;color:#1d2733;font-size:.7rem;font-weight:800;display:grid;place-items:center}
-.special strong{color:var(--paper)}
+.special li{position:relative;padding-left:26px;color:rgba(255,255,255,.82)}
+.special li::before{content:"✓";position:absolute;left:0;top:.15em;width:18px;height:18px;border-radius:50%;background:var(--peach);color:var(--on-peach);font-size:.7rem;font-weight:800;display:grid;place-items:center}
+.special strong{color:#fff}
 .status{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
 .chip{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:12px 14px;font-size:.88rem;line-height:1.55;color:var(--ink-2)}
 .chip b{display:flex;align-items:center;gap:7px;font-size:.96rem;color:var(--ink);margin-bottom:3px}
 .chip b::before{content:"";width:9px;height:9px;border-radius:50%;background:var(--dot);flex:none}
-.chip.ok{--dot:var(--ok)}.chip.warn{--dot:var(--warn)}.chip.todo{--dot:var(--accent)}
+.chip.ok{--dot:var(--accent)}.chip.warn{--dot:var(--mute)}.chip.todo{--dot:var(--peach)}
 .chip ol{list-style:none;margin:4px 0 0;padding:0;display:flex;flex-direction:column;gap:2px}
 section.card{background:var(--paper);border:1px solid var(--line);border-radius:16px;padding:22px;display:flex;flex-direction:column;gap:14px;scroll-margin-top:16px}
 section.card h2{font-size:1.18rem;font-weight:700;display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px}
 section.card.now{background:var(--accent-soft);border-color:var(--accent-line)}
-.k{font-size:.74rem;font-weight:700;color:var(--accent-deep);background:var(--accent-soft);border:1px solid var(--accent-line);border-radius:999px;padding:1px 9px;white-space:nowrap}
-.now .k{background:var(--paper)}
-.k.ok{color:var(--ok);background:var(--ok-bg);border-color:transparent}
-.k.warn{color:var(--warn);background:var(--warn-bg);border-color:transparent}
+.k{font-size:.74rem;font-weight:700;color:var(--on-peach);background:var(--peach);border:1px solid transparent;border-radius:999px;padding:1px 9px;white-space:nowrap}
+.k.ok{color:var(--on-accent);background:var(--accent);border-color:transparent}
+.k.warn{color:var(--ink-2);background:var(--ok-bg);border-color:var(--line)}
 .intro{color:var(--ink-2);max-width:66ch}
 h3{font-size:1rem;font-weight:700;color:var(--ink);padding-top:4px}
 ul.list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
@@ -74,8 +73,8 @@ ul.list b{color:var(--ink)}
 .ba div{border-radius:12px;padding:10px 14px;font-size:.92rem}
 .ba span{display:block;font-size:.76rem;font-weight:700;margin-bottom:2px}
 .ba .bf{background:var(--bg);color:var(--ink-2)}
-.ba .af{background:var(--ink);color:var(--paper)}
-.ba .af span{color:#f6c9a8}
+.ba .af{background:var(--navy);color:#fff}
+.ba .af span{color:var(--peach)}
 .ba i{font-style:normal;font-size:1.3rem;font-weight:800;color:var(--accent);align-self:center}
 .nums{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
 .num{background:var(--bg);border-radius:12px;padding:12px 14px}
@@ -87,7 +86,7 @@ ol.steps{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;g
 ol.steps li{display:grid;grid-template-columns:30px minmax(0,1fr);gap:12px;align-items:start;position:relative}
 ol.steps li::before{counter-increment:s;content:counter(s);font-weight:700;width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:var(--accent);color:var(--on-accent);font-size:.9rem;margin-top:1px}
 ol.steps li:not(:last-child)::after{content:"";position:absolute;left:14.5px;top:34px;bottom:-12px;width:1px;background:var(--accent-line)}
-ol.steps li.done::before{background:var(--ok)}
+ol.steps li.done::before{background:var(--peach);color:var(--on-peach)}
 ol.steps b{color:var(--ink)}
 ol.steps div{color:var(--ink-2)}
 .map{background:var(--paper);border:1px solid var(--line);border-radius:16px;padding:18px 18px 20px;display:flex;flex-direction:column;gap:12px}
@@ -154,9 +153,9 @@ details.more summary{cursor:pointer;font-weight:700;padding:10px 0;color:var(--a
 .now .qbar{background:var(--paper)}
 ol.flow{margin:0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:6px;align-items:center;counter-reset:f}
 ol.flow li{counter-increment:f;background:var(--bg);border-radius:999px;padding:4px 12px 4px 6px;font-size:.88rem;display:flex;align-items:center;gap:6px;color:var(--ink)}
-ol.flow li::before{content:counter(f);width:20px;height:20px;border-radius:50%;background:var(--accent-soft);color:var(--accent-deep);font-weight:700;font-size:.75rem;display:grid;place-items:center;flex:none}
+ol.flow li::before{content:counter(f);width:20px;height:20px;border-radius:50%;background:var(--peach);color:var(--on-peach);font-weight:700;font-size:.75rem;display:grid;place-items:center;flex:none}
 ol.flow li.last{background:var(--accent);color:var(--on-accent)}
-ol.flow li.last::before{background:var(--on-accent);color:var(--accent-deep)}
+ol.flow li.last::before{background:var(--peach);color:var(--on-peach)}
 .cases{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .case{border:1px solid var(--line);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:9px;background:var(--paper)}
 .case h4{font-size:.98rem}
@@ -167,7 +166,7 @@ ol.flow li.last::before{background:var(--on-accent);color:var(--accent-deep)}
 .fg h4{font-size:.95rem;margin-bottom:6px}
 .fg ul{margin:0;padding-left:18px;font-size:.88rem;color:var(--ink-2);line-height:1.6;display:flex;flex-direction:column;gap:5px}
 .fg ul b{color:var(--ink)}
-.fg .who{font-size:.72rem;font-weight:700;color:var(--warn);background:var(--warn-bg);border-radius:999px;padding:0 7px;margin-left:4px;white-space:nowrap}
+.fg .who{font-size:.72rem;font-weight:700;color:var(--on-peach);background:var(--peach);border-radius:999px;padding:0 7px;margin-left:4px;white-space:nowrap}
 footer{font-size:.8rem;color:var(--ink-3);text-align:center;padding-top:4px;max-width:780px;margin:0 auto}
 @media (max-width:680px){.cases,.fmap{grid-template-columns:minmax(0,1fr)}}
 @media (max-width:620px){.qrow{grid-template-columns:6.4em minmax(0,1fr) 2.6em;gap:8px}.status{grid-template-columns:minmax(0,1fr)}.nums{grid-template-columns:repeat(2,minmax(0,1fr))}section.card,.answer{padding:18px 16px}.ba{grid-template-columns:minmax(0,1fr)}.ba i{transform:rotate(90deg);justify-self:center}.phase span{font-size:.62rem;padding:4px 2px}.dlab{font-size:.6rem}.day em{font-size:.62rem}.srow,.axis{grid-template-columns:5.6em minmax(0,1fr) 4.6em;gap:8px}table{font-size:.82rem}th,td{padding:7px 4px}}
@@ -458,7 +457,7 @@ footer{font-size:.8rem;color:var(--ink-3);text-align:center;padding-top:4px;max-
   <h2 id="score-h"><span class="no">13.</span>점수 — 일반 AI(Claude · ChatGPT) 대비 <span class="k">자체 판단</span></h2>
   <p class="intro">대표님 기준 — "잠재 고객이 써 보고 Claude 보다 낫다고 느껴야 한다." 자는 두 개입니다. <b>A 편함</b> = 일반 AI 만큼 편한가, <b>B 연결</b> = 결과가 저절로 업체 · 찾기 · 다른 화면에 이어지는가. 처음 12개 영역의 평균입니다.</p>
   <div class="score" id="scorebox"></div>
-  <div class="lg"><span><i style="background:var(--slate)"></i>12.02 기준선 · 12.03</span><span><i style="background:var(--accent)"></i>12.04 지금</span><span><i style="background:var(--ok);border-radius:1px;width:3px"></i>목표 9</span></div>
+  <div class="lg"><span><i style="background:var(--slate)"></i>12.02 기준선 · 12.03</span><span><i style="background:var(--accent)"></i>12.04 지금</span><span><i style="background:var(--accent);border-radius:1px;width:3px"></i>목표 9</span></div>
   <div class="tbl"><table><thead><tr><th>영역</th><th>A 편함</th><th>B 연결</th><th>바뀐 근거</th></tr></thead><tbody id="areas"></tbody></table></div>
   <p class="muted">공통 바탕(모든 대화가 같이 쓰는 기본기) A 는 3 → 6 → 7. 실제 사용자 시험 · 실제 계정 답 품질은 재지 못했습니다. AI 비서는 13번째 줄이라 평균에 넣지 않습니다(A 8 · B 9 · D-748 뒤 A 8.5 자체 판단).</p>
  </section>
@@ -508,6 +507,7 @@ footer{font-size:.8rem;color:var(--ink-3);text-align:center;padding-top:4px;max-
   <h2 id="log-h"><span class="no">15.</span>이 현황판 고친 기록</h2>
   <ul class="log">
    <li><span>12.05 첫 판</span><div>11.21 ~ 12.05 의 결정 110가지(D-639 ~ D-748)를 대표님이 겪는 변화로 묶고, 점수표(12.02 · 12.03 · 12.04)와 남은 과제를 붙였습니다. 같은 날 프로그램 전체 — 종합 품질 일곱 가지 자 · 누가 무엇을 보나 · 전체 기능 지도 · 상황별 활용 예시 10가지를 앞부분으로 더했습니다.</div></li>
+   <li><span>12.05 색</span><div>색을 세 가지로 줄였습니다 — 남색(머리 띠 · 진한 상자 · 막대) · 살구(표시 · 점 · 알약) · 흰 종이. 주황 · 초록 · 노랑은 뺐습니다.</div></li>
   </ul>
   <p class="muted">근거: 저장소의 결정 기록(docs/DECISIONS.md) · 출시 목록(docs/PRODUCT_MASTER_PLAN.md §9) · 점수표(docs/LLM_BENCHMARK_SCORECARD.md) · 중앙 성장관리 계획(docs/GROWTH_MASTER_PLAN.md) · main 고친 기록.</p>
  </section>
@@ -531,7 +531,7 @@ footer{font-size:.8rem;color:var(--ink-3);text-align:center;padding-top:4px;max-
   ['AI', 6.7, '내 고객 · 할 일 · 돈 · 기억을 같이 보는 건 일반 AI 보다 낫지만, 웹 검색 · 그림 읽기 · 좋은 모델은 대표님 결정 대기.'],
   ['판매 준비', 5, '시범 고객 0명 · 가격 미정 · 카드 결제 없음 · 약관 · 방침은 초안(법률 검토 전) · 상품 이름 미정.']
  ]
- const qcolor = v => v >= 8 ? 'var(--ok)' : v >= 6.5 ? 'var(--accent)' : 'var(--warn)'
+ const qcolor = v => v >= 8 ? 'var(--accent)' : 'var(--peach)'
  const qrow = (n, v, why) => `<div class="qrow"><b>${n}</b><div class="qbar" role="img" aria-label="${n} ${v}점 / 10"><i style="--w:${v * 10}%;--q:${qcolor(v)}"></i></div><span class="qv">${v}</span>${why ? `<p>${why}</p>` : ''}</div>`
  document.getElementById('qbox').innerHTML = quality.map(([n, v]) => qrow(n, v)).join('')
  document.getElementById('qdetail').innerHTML = quality.map(([n, v, w]) => qrow(n, v, w)).join('')
