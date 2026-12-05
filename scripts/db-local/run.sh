@@ -185,12 +185,12 @@ sed "s/여기에_64자리_해시/$b_hash/" supabase/manual/billing_secret_set.sq
 h1=$(su postgres -c "psql -At -d $DB -c \"select (secret_hash = sha256(convert_to('$b_sec', 'UTF8')))::text || '|' || enabled::text || '|' || enforce::text from public.billing_config where id = 1\"" 2>&1)
 pay=$(su postgres -c "psql -At -d $DB -c \"select count(*) from public.billing_payments\"" 2>&1)
 psqlq < supabase/manual/rollback_0040.sql > /dev/null 2>&1
-rb=$(su postgres -c "psql -At -d $DB -c \"select has_function_privilege('authenticated', 'public.billing_state()', 'execute')::text || has_function_privilege('anon', 'public.billing_server_begin(text,uuid,text)', 'execute')::text || (select count(*) from pg_policies where policyname like 'zz Billing read-only%')::text || (select count(*) from public.billing_payments)::text\"" 2>&1)
+rb=$(su postgres -c "psql -At -d $DB -c \"select has_function_privilege('authenticated', 'public.billing_state()', 'execute')::text || has_function_privilege('anon', 'public.billing_server_begin(text,uuid,text)', 'execute')::text || ((select count(*) from pg_policies where policyname like 'zz Billing read-only%') + (select count(*) from pg_trigger where tgname = 'zz_billing_read_only'))::text || (select count(*) from public.billing_payments)::text\"" 2>&1)
 psqlq < supabase/migrations/20261205000040_billing.sql > /dev/null 2>&1
 b=$(v40 | grep -cE '^[1-6]\|.*\|좋음$')
 su postgres -c "psql -q -d $DB -c \"update public.billing_config set secret_hash = null where id = 1\"" > /dev/null 2>&1
 if [ "$a $w $s0 $h0 $h1 $rb $b" = "6 0 0 true true|false|false falsefalse0$pay 6" ]; then out="$out
-PASS  확인 SQL(0040): 1~6 '좋음' · 오류 0 · 비밀값 SQL 값 자리 그대로면 바뀜 0 · 해시만 · 스위치 그대로 → 되돌리기 → 앱 · 서버 함수 못 부름 · 읽기만 문 0 · 결제 기록 그대로 → 다시 → '좋음'"; else out="$out
+PASS  확인 SQL(0040): 1~6 '좋음' · 오류 0 · 비밀값 SQL 값 자리 그대로면 바뀜 0 · 해시만 · 스위치 그대로 → 되돌리기 → 앱 · 서버 함수 못 부름 · 읽기만 막기(트리거 · 문) 0 · 결제 기록 그대로 → 다시 → '좋음'"; else out="$out
 FAIL  확인 SQL(0040): 좋음 $a/6 · 오류 $w · 비밀값 [$s0 $h0 $h1] · 되돌린 뒤 [$rb] (기록 $pay) · 다시 $b/6"; fi
 echo "$out"
 pass=$(echo "$out" | grep -c '^PASS'); bad=$(echo "$out" | grep -cE '^FAIL|ERROR')

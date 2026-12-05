@@ -85,7 +85,7 @@ export function BillingAdminPanel({ focus = false }: { focus?: boolean }) {
         </p>
         <div className="mt-3 flex flex-wrap items-center gap-2">
           {c.enabled ? (
-            <Button variant="secondary" onClick={() => void save({ enabled: false }, '결제 받기를 껐어요. 이미 결제한 기간은 그대로예요.')} disabled={busy} data-testid="billing-admin-toggle" data-action="off">
+            <Button variant="secondary" onClick={() => void save({ enabled: false, enforce: false }, c.enforce ? '결제 받기 · 읽기만을 껐어요. 이미 결제한 기간은 그대로예요.' : '결제 받기를 껐어요. 이미 결제한 기간은 그대로예요.')} disabled={busy} data-testid="billing-admin-toggle" data-action="off">
               결제 받기 끄기
             </Button>
           ) : (
@@ -110,9 +110,12 @@ export function BillingAdminPanel({ focus = false }: { focus?: boolean }) {
               읽기만 끄기
             </Button>
           ) : (
-            <Button variant="secondary" className="mt-3" onClick={() => setAsk('enforce')} disabled={busy} data-testid="billing-admin-enforce-toggle" data-action="on">
+            <Button variant="secondary" className="mt-3" onClick={() => setAsk('enforce')} disabled={busy || !c.enabled} data-testid="billing-admin-enforce-toggle" data-action="on">
               읽기만 켜기
             </Button>
+          )}
+          {!c.enabled && !c.enforce && (
+            <p className="mt-2 text-[0.9375rem] break-keep text-slate-600" data-testid="billing-admin-enforce-needs">결제 받기를 먼저 켜야 켤 수 있어요(결제할 길 없이 잠그지 않게).</p>
           )}
         </details>
 
@@ -165,7 +168,7 @@ export function BillingAdminPanel({ focus = false }: { focus?: boolean }) {
             </Button>
             {renew && <span className="text-[0.9375rem] text-slate-700" data-testid="billing-admin-renew-result">{renew}</span>}
           </div>
-          <p className="mt-2 text-[0.9375rem] break-keep text-slate-600">정기 결제 예약은 아직 꺼져 있어요 — 켜기 전까지는 이 단추로 하루 한 번 돌려 주세요(기간 끝 1시간 전부터 차례).</p>
+          <p className="mt-2 text-[0.9375rem] break-keep text-slate-600">정기 결제 예약은 아직 꺼져 있어요 — 켜기 전까지는 이 단추로 하루 한 번 돌려 주세요(기간 끝 3일 전부터 차례 · 앞당겨 결제해도 기간은 끝에서 이어져요 · 확인 중인 결제도 같이 정리).</p>
         </details>
       </Panel>
       <ConfirmModal

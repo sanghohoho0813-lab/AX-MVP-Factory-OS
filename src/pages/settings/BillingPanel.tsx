@@ -36,6 +36,8 @@ export function BillingPanel({ focus = false }: { focus?: boolean }) {
   const [server, setServer] = useState<BillingServer | null>(null)
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState('')
+  /** 확인 중 · 다시 누르기 글은 빨간색이 아니다('안 됐다' 가 확실할 때만 빨강) */
+  const [noteCalm, setNoteCalm] = useState(false)
   const [askCancel, setAskCancel] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
 
@@ -77,7 +79,10 @@ export function BillingPanel({ focus = false }: { focus?: boolean }) {
     setBusy(false)
     if (r.state === 'done') toast.showToast(`결제됐어요 — ${koDay(r.activeUntil)}까지 쓸 수 있어요.`)
     else if (r.state === 'not_needed') toast.showToast('이미 결제돼 있어요.')
-    else setNote(r.message)
+    else {
+      setNoteCalm(r.state === 'pending' || r.state === 'unknown' || r.state === 'retry')
+      setNote(r.message)
+    }
     void read()
   }
   const cancel = async (on: boolean) => {
@@ -95,6 +100,7 @@ export function BillingPanel({ focus = false }: { focus?: boolean }) {
   }
 
   const mainBtn = (() => {
+    if (sum.action === null) return null // 결과를 모르는 결제가 정리될 때까지 결제 단추를 내밀지 않는다
     if (sum.action === 'start')
       return (
         <Button variant="primary" onClick={() => void start()} disabled={busy || !ready} data-testid="billing-start">
@@ -151,7 +157,7 @@ export function BillingPanel({ focus = false }: { focus?: boolean }) {
           </p>
         )}
         {note && (
-          <p className="t-sub mt-2 break-keep text-danger-700" role="alert" data-testid="billing-note">
+          <p className={`t-sub mt-2 break-keep ${noteCalm ? 'text-slate-700' : 'text-danger-700'}`} role="alert" data-testid="billing-note">
             {note}
           </p>
         )}

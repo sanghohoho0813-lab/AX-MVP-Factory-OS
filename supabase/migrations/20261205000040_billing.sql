@@ -148,11 +148,12 @@ begin
   select e.active_until into v_until from public.ai_entitlements e where e.user_id = p_user;
   s := greatest(now(), coalesce(v_until, now()));
   select u.email, coalesce(nullif(btrim(u.raw_user_meta_data ->> 'display_name'), ''), '') into v_email, v_name from auth.users u where u.id = p_user;
+  -- 토스는 이름 · 이메일을 100자까지 받는다(넘으면 그 사람 결제가 늘 거절된다) · 한 달은 한국 날짜로 센다
   return jsonb_build_object(
     'userId', p_user, 'customerKey', b.customer_key, 'billingKey', b.billing_key,
-    'amount', cfg.price_krw, 'orderName', btrim(cfg.plan_name) || ' 요금제 1개월',
-    'email', coalesce(v_email, ''), 'name', coalesce(v_name, ''), 'kind', p_kind,
-    'periodStart', s, 'periodEnd', s + interval '1 month'
+    'amount', cfg.price_krw, 'orderName', left(btrim(cfg.plan_name) || ' 요금제 1개월', 100),
+    'email', left(coalesce(v_email, ''), 100), 'name', left(coalesce(v_name, ''), 100), 'kind', p_kind,
+    'periodStart', s, 'periodEnd', ((s at time zone 'Asia/Seoul') + interval '1 month') at time zone 'Asia/Seoul'
   );
 end;
 $$;
@@ -184,9 +185,36 @@ $$;
 revoke all on function public.billing_locked_workspaces() from public, anon;
 grant execute on function public.billing_locked_workspaces() to authenticated;
 
--- 고객 자료 표마다 쓰기(넣기 · 고치기 · 지우기) 문 — 읽기는 그대로. 기존 허용 정책과 AND.
+-- 고객 자료 표마다 쓰기(넣기 · 고치기 · 지우기) 막기 — 읽기는 그대로.
+--   문(RLS)이 아니라 트리거로 막는다: 문은 고치기 · 지우기를 '0줄' 로 조용히 넘겨 화면이 '저장됐어요' · '누가 먼저 고쳤어요' 로 잘못 알린다.
+--   트리거는 분명한 오류(42501 billing_locked)를 내고, 보안 정의 함수(올리기 링크 · 상담 신청 링크 · 보고서 발행 · 추천)를 거친 쓰기도 막는다.
+--   부른 사람이 그 작업공간 구성원일 때만 막는다 — 로그인 없는 손님(상담 신청 · 서류 올리기) · 고객의 고객(My MIRAE) · 서버는 그대로.
 --   빼는 표(읽기만이어도 쓸 수 있어야 하거나 고객 자료가 아닌 것): 구성원 · 초대 · 화면 설정 · AI 장부 · AI 권한 · 등급 · 문의하기 ·
 --   허락 기록 · 상담신청 받는 곳 · 가입 기록 · 가입 결정 기록 · 감사 기록 · 대표의 중앙 성장관리(growth_*)
+--   0040 뒤에 workspace_id 가 있는 새 표를 만들면 그 표에도 이 트리거를 단다(qa:db test-0040 D4b 가 빠진 표를 잡는다).
+create or replace function public.billing_lock_guard()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  locked uuid[];
+begin
+  if not coalesce((select c.enforce from public.billing_config c where c.id = 1), false) then
+    return case when tg_op = 'DELETE' then old else new end;
+  end if;
+  locked := public.billing_locked_workspaces();
+  if cardinality(locked) > 0 and (
+       (tg_op <> 'DELETE' and new.workspace_id = any (locked))
+    or (tg_op <> 'INSERT' and old.workspace_id = any (locked))) then
+    raise exception 'billing_locked' using errcode = '42501', hint = '이용 기간이 끝나 읽기만 돼요 — 결제하면 바로 다시 써요.';
+  end if;
+  return case when tg_op = 'DELETE' then old else new end;
+end;
+$$;
+revoke all on function public.billing_lock_guard() from public, anon, authenticated;
+
 do $$
 declare t text;
 begin
@@ -202,22 +230,12 @@ begin
         'customer_intake_routing', 'self_signup_accounts', 'signup_decisions', 'audit_events')
     order by 1
   loop
+    -- 예전 시험 판(문)으로 넣은 DB 를 위해 — 운영에는 없다
     execute format('drop policy if exists %I on public.%I', 'zz Billing read-only insert', t);
     execute format('drop policy if exists %I on public.%I', 'zz Billing read-only update', t);
     execute format('drop policy if exists %I on public.%I', 'zz Billing read-only delete', t);
-    execute format(
-      'create policy %I on public.%I as restrictive for insert to authenticated '
-      'with check (not (workspace_id = any ((select public.billing_locked_workspaces())::uuid[])))',
-      'zz Billing read-only insert', t);
-    execute format(
-      'create policy %I on public.%I as restrictive for update to authenticated '
-      'using (not (workspace_id = any ((select public.billing_locked_workspaces())::uuid[]))) '
-      'with check (not (workspace_id = any ((select public.billing_locked_workspaces())::uuid[])))',
-      'zz Billing read-only update', t);
-    execute format(
-      'create policy %I on public.%I as restrictive for delete to authenticated '
-      'using (not (workspace_id = any ((select public.billing_locked_workspaces())::uuid[])))',
-      'zz Billing read-only delete', t);
+    execute format('drop trigger if exists zz_billing_read_only on public.%I', t);
+    execute format('create trigger zz_billing_read_only before insert or update or delete on public.%I for each row execute function public.billing_lock_guard()', t);
   end loop;
 end $$;
 
@@ -284,6 +302,7 @@ begin
     'card', coalesce(b.card_label, ''),
     'cancelAtPeriodEnd', coalesce(b.cancel_at_period_end, false),
     'lastError', coalesce(b.last_error, ''),
+    'pending', exists (select 1 from public.billing_payments x where x.user_id = uid and x.status = 'pending'),
     'payments', coalesce((
       select jsonb_agg(jsonb_build_object(
                'at', coalesce(p.approved_at, p.created_at), 'amount', p.amount, 'status', p.status, 'kind', p.kind,
@@ -376,7 +395,7 @@ declare
   v_until timestamptz;
 begin
   if not public.billing_secret_ok(p_secret) then
-    raise exception 'not_allowed' using errcode = '42501';
+    raise exception 'bad_secret' using errcode = '42501';
   end if;
   if p_user is null or not public.billing_is_customer(p_user) then
     raise exception 'not_allowed' using errcode = '42501';
@@ -420,7 +439,7 @@ declare
   old public.billing_payments;
 begin
   if not public.billing_secret_ok(p_secret) then
-    raise exception 'not_allowed' using errcode = '42501';
+    raise exception 'bad_secret' using errcode = '42501';
   end if;
   if p_kind is null or p_kind not in ('first', 'renew') then
     raise exception 'bad_input' using errcode = '22023';
@@ -438,17 +457,24 @@ begin
   if b.user_id is null or b.billing_key is null then
     raise exception 'no_card' using errcode = 'P0002';
   end if;
+  -- 확인 중(pending) 결제가 있으면 먼저 — 토스를 다시 부르지 않게 그 번호만 알려 준다(서버가 2분 뒤 주문 번호로 확인).
+  --   '이미 결제됨 · 아직 차례 아님' 보다 앞에 둔다: 결과를 모르는 결제는 차례와 상관없이 꼭 정리돼야 한다.
+  select * into old from public.billing_payments where user_id = p_user and status = 'pending' order by created_at desc limit 1;
+  if old.id is not null then
+    return jsonb_build_object('state', 'pending', 'orderId', old.order_id, 'ageSeconds', extract(epoch from clock_timestamp() - old.created_at)::int,
+                              'amount', old.amount, 'activeUntil', v_until);
+  end if;
   if p_kind = 'first' and b.status in ('active', 'canceled') and coalesce(v_until > now(), false) then
     return jsonb_build_object('state', 'not_needed', 'activeUntil', v_until);
   end if;
+  -- 정기 결제 차례 — 기간 끝 3일 전부터(예약이 하루 한 번이어도 끊기지 않게 · 기간은 지금 끝에서 이어 붙어 날이 줄지 않는다).
+  --   실패한 뒤에는 20시간 지나서 다시(같은 날 세 번 눌러 기회를 다 쓰지 않게 · 성공하면 실패 횟수가 0 이 되어 이 조건도 풀린다).
   if p_kind = 'renew' and (b.status not in ('active', 'past_due') or b.cancel_at_period_end or b.fail_count >= 3
-                           or coalesce(v_until > now() + interval '1 hour', false)) then
+                           or coalesce(v_until > now() + interval '3 days', false)
+                           or b.fail_count > 0 and exists (select 1 from public.billing_payments x where x.user_id = p_user and x.status = 'failed'
+                                        and x.fail_code not in ('NOT_FOUND_AFTER_WAIT', 'SERVER_CONFIG')
+                                        and x.created_at > now() - interval '20 hours')) then
     return jsonb_build_object('state', 'not_due', 'activeUntil', v_until);
-  end if;
-  -- 확인 중(pending) 결제가 있으면 — 토스를 다시 부르지 않게 그 번호만 알려 준다(서버가 2분 뒤 주문 번호로 확인)
-  select * into old from public.billing_payments where user_id = p_user and status = 'pending' order by created_at desc limit 1;
-  if old.id is not null then
-    return jsonb_build_object('state', 'pending', 'orderId', old.order_id, 'ageSeconds', extract(epoch from clock_timestamp() - old.created_at)::int, 'activeUntil', v_until);
   end if;
   plan := public.billing_plan_row(p_user, p_kind);
   plan := plan || jsonb_build_object('orderId',
@@ -480,7 +506,7 @@ declare
   v_until timestamptz;
 begin
   if not public.billing_secret_ok(p_secret) then
-    raise exception 'not_allowed' using errcode = '42501';
+    raise exception 'bad_secret' using errcode = '42501';
   end if;
   select * into p from public.billing_payments where order_id = p_order_id and user_id = p_user for update;
   if p.id is null then
@@ -513,6 +539,11 @@ begin
     update public.billing_payments
        set status = 'failed', fail_code = left(coalesce(p_fail_code, ''), 80), updated_at = now()
      where id = p.id;
+    -- 결제가 일어나지 않은 것(토스에 주문이 없음 · 우리 서버 키 문제)은 카드 실패가 아니다 — 실패 횟수 · 상태는 그대로
+    if coalesce(p_fail_code, '') in ('NOT_FOUND_AFTER_WAIT', 'SERVER_CONFIG') then
+      select e.active_until into v_until from public.ai_entitlements e where e.user_id = p_user;
+      return jsonb_build_object('state', 'failed', 'counted', false, 'activeUntil', v_until);
+    end if;
     update public.billing_customers
        set fail_count = fail_count + 1, last_error = left(coalesce(p_fail_code, ''), 80),
            status = case when p.kind = 'renew' then 'past_due' else status end,
@@ -526,7 +557,8 @@ $$;
 revoke all on function public.billing_server_finish(text, uuid, text, boolean, text, timestamptz, text, text) from public;
 grant execute on function public.billing_server_finish(text, uuid, text, boolean, text, timestamptz, text, text) to anon, authenticated;
 
--- 정기 결제 차례 — 기간 끝이 1시간 안으로 다가온(또는 지난) 자동결제 고객(해지 예약 · 실패 3번은 빼고)
+-- 정기 결제 차례 — (1) 기간 끝이 3일 안으로 다가온(또는 지난) 자동결제 고객(해지 예약 · 실패 3번 · 실패 20시간 안은 빼고)
+--                  (2) 결과를 모르는 결제가 2분 넘게 남은 사람(무료 기간 첫 결제 · 해지 예약한 사람도 — 주문 번호로 정리)
 create or replace function public.billing_server_due(p_secret text, p_limit integer default 20)
 returns jsonb
 language plpgsql
@@ -536,7 +568,7 @@ set search_path = public
 as $$
 begin
   if not public.billing_secret_ok(p_secret) then
-    raise exception 'not_allowed' using errcode = '42501';
+    raise exception 'bad_secret' using errcode = '42501';
   end if;
   if not coalesce((select c.enabled from public.billing_config c where c.id = 1), false) then
     return '[]'::jsonb;
@@ -548,8 +580,13 @@ begin
       from public.billing_customers b
       join public.os_access a on a.user_id = b.user_id and a.audience = 'customer'
       left join public.ai_entitlements e on e.user_id = b.user_id
-      where b.billing_key is not null and b.status in ('active', 'past_due') and not b.cancel_at_period_end and b.fail_count < 3
-        and (e.active_until is null or e.active_until <= now() + interval '1 hour')
+      where (b.billing_key is not null and b.status in ('active', 'past_due') and not b.cancel_at_period_end and b.fail_count < 3
+             and (e.active_until is null or e.active_until <= now() + interval '3 days')
+             and (b.fail_count = 0 or not exists (select 1 from public.billing_payments x where x.user_id = b.user_id and x.status = 'failed'
+                               and x.fail_code not in ('NOT_FOUND_AFTER_WAIT', 'SERVER_CONFIG')
+                               and x.created_at > now() - interval '20 hours')))
+         or exists (select 1 from public.billing_payments x where x.user_id = b.user_id and x.status = 'pending'
+                      and x.created_at < now() - interval '2 minutes')
       order by e.active_until nulls first
       limit greatest(1, least(coalesce(p_limit, 20), 200))
     ) x
@@ -627,7 +664,8 @@ begin
     raise exception 'bad_input' using errcode = '22023';
   end if;
   update public.billing_config
-     set enabled = p_enabled, enforce = p_enforce, price_krw = p_price, monthly_units = p_monthly_units,
+     -- 결제 받기가 꺼져 있으면 읽기만도 꺼진다 — 결제할 길이 없는데 잠그지 않는다
+     set enabled = p_enabled, enforce = p_enforce and p_enabled, price_krw = p_price, monthly_units = p_monthly_units,
          updated_at = now(), updated_by = uid
    where id = 1;
   return public.billing_admin();

@@ -45,6 +45,8 @@ export interface BillingState {
   card: string
   cancelAtPeriodEnd: boolean
   lastError: string
+  /** 결과를 모르는 결제가 있음(토스에 주문 번호로 다시 묻는 중) */
+  pending: boolean
   payments: BillingPayment[]
 }
 
@@ -58,7 +60,8 @@ export interface BillingServer {
 
 export interface BillingResult {
   ok: boolean
-  state: 'done' | 'not_needed' | 'card_changed' | 'pending' | 'failed' | 'error'
+  /** unknown = 응답이 끊김 · 서버 시간 넘김 — 결제가 됐는지 모른다('안 됐어요' 라고 하지 않는다) · retry = 지난 결제가 없었음을 확인 — 다시 누르면 된다 */
+  state: 'done' | 'not_needed' | 'card_changed' | 'pending' | 'failed' | 'retry' | 'unknown' | 'error'
   activeUntil: string | null
   card: string
   message: string
@@ -94,6 +97,7 @@ export function parseBillingState(raw: unknown): BillingState | null {
     card: typeof d.card === 'string' ? d.card.slice(0, 60) : '',
     cancelAtPeriodEnd: d.cancelAtPeriodEnd === true,
     lastError: typeof d.lastError === 'string' ? d.lastError.slice(0, 80) : '',
+    pending: d.pending === true,
     payments: [],
   }
   if (Array.isArray(d.payments)) {
@@ -112,7 +116,7 @@ export function parseBillingState(raw: unknown): BillingState | null {
   return base
 }
 
-export type BillingKey = 'trial' | 'paid' | 'canceled' | 'past_due' | 'ended' | 'waiting'
+export type BillingKey = 'trial' | 'paid' | 'canceled' | 'past_due' | 'ended' | 'waiting' | 'checking'
 export type BillingAction = 'start' | 'pay' | 'card' | 'resume' | null
 
 export interface BillingSummary {
@@ -129,11 +133,22 @@ export function billingSummary(s: BillingState, now = Date.now()): BillingSummar
   const until = koDay(s.activeUntil)
   const price = won(s.price)
   const ended = !s.active || left === null || left < 0
+  // 결과를 모르는 결제가 있으면 그것부터 — '결제하기' 를 또 내밀지 않는다(두 번 결제 걱정 없게)
+  if (s.pending) {
+    return {
+      key: 'checking',
+      title: '결제를 확인하고 있어요',
+      detail: '카드사 응답을 기다리는 중이에요 — 1~2분 뒤 다시 열어 보세요. 두 번 빠져나가지 않아요.',
+      tone: 'warn',
+      action: null,
+    }
+  }
   if (ended) {
+    const again = s.status === 'canceled' || s.cancelAtPeriodEnd ? ' 결제하면 매달 자동 결제도 다시 켜져요.' : ''
     return {
       key: s.activeUntil ? 'ended' : 'waiting',
       title: s.activeUntil ? `이용 기간이 ${until}에 끝났어요` : '아직 이용 기간이 없어요',
-      detail: s.enforce ? '지금은 읽기만 돼요 — 자료 보기 · 내려받기는 그대로예요. 결제하면 바로 다시 써요.' : `월 ${price} · 결제하면 바로 한 달 쓸 수 있어요.`,
+      detail: (s.enforce ? '지금은 읽기만 돼요 — 자료 보기 · 내려받기는 그대로예요. 결제하면 바로 다시 써요.' : `월 ${price} · 결제하면 바로 한 달 쓸 수 있어요.`) + again,
       tone: 'danger',
       action: s.hasCard ? 'pay' : 'start',
     }
@@ -165,6 +180,16 @@ export function billingSummary(s: BillingState, now = Date.now()): BillingSummar
       action: 'card',
     }
   }
+  // 무료 기간에 카드를 등록했는데 첫 결제가 안 된 사람 — 그 사실을 먼저(카드는 있으니 '지금 결제하기')
+  if (s.hasCard && s.lastError) {
+    return {
+      key: 'trial',
+      title: `무료 기간 · ${until}까지(${left === 0 ? '오늘까지' : `${left}일 남음`})`,
+      detail: '지난 결제가 되지 않았어요 — 카드 한도 · 유효기간을 확인하거나 다른 카드로 바꿔 주세요.',
+      tone: 'danger',
+      action: 'pay',
+    }
+  }
   return {
     key: 'trial',
     title: `무료 기간 · ${until}까지(${left === 0 ? '오늘까지' : `${left}일 남음`})`,
@@ -190,17 +215,31 @@ export function failReturnText(code: string | null): string {
 export function parseBillingResult(status: number, body: unknown): BillingResult {
   const b = body && typeof body === 'object' ? (body as Record<string, unknown>) : {}
   const st = String(b.state ?? '')
+  // 우리 서버가 답을 못 했다(시간 넘김 · 꺼짐 · JSON 아님) — 서버 안에서 결제가 진행됐을 수 있다 → '모름'
+  const noAnswer = status >= 500 && typeof b.error !== 'string'
   const state: BillingResult['state'] =
-    st === 'done' || st === 'not_needed' || st === 'card_changed' || st === 'pending' || st === 'failed' ? st : status === 202 ? 'pending' : 'error'
+    st === 'done' || st === 'not_needed' || st === 'card_changed' || st === 'pending' || st === 'failed' || st === 'retry'
+      ? st
+      : status === 202
+        ? 'pending'
+        : noAnswer
+          ? 'unknown'
+          : 'error'
   const msg = typeof b.message === 'string' && /[가-힣]/.test(b.message) ? b.message : ''
   return {
     ok: b.ok === true,
     state,
     activeUntil: iso(b.activeUntil),
     card: typeof b.card === 'string' ? b.card : '',
-    message: msg || (state === 'error' ? '처리하지 못했어요 — 잠시 뒤 다시 눌러 주세요.' : ''),
+    message:
+      state === 'unknown'
+        ? UNKNOWN_TEXT
+        : msg || (state === 'error' ? '처리하지 못했어요 — 잠시 뒤 다시 눌러 주세요.' : ''),
   }
 }
+
+/** 결제가 됐는지 모를 때 — '안 됐어요' 라고 하지 않는다 */
+export const UNKNOWN_TEXT = '결제가 됐는지 확인하고 있어요 — 1~2분 뒤 설정 › 요금제 · 결제에서 확인해 주세요. 두 번 빠져나가지 않아요.'
 
 // ---------------------------------------------------------------- 서버
 
@@ -277,7 +316,8 @@ async function post(body: Record<string, unknown>): Promise<BillingResult> {
     }
     return parseBillingResult(res.status, j)
   } catch {
-    return { ok: false, state: 'error', activeUntil: null, card: '', message: '인터넷 연결이 끊긴 것 같아요 — 연결을 확인한 뒤 다시 눌러 주세요.' }
+    // 보낸 뒤 끊겼을 수 있다(서버는 결제를 계속했을 수 있음) — '모름'
+    return { ok: false, state: 'unknown', activeUntil: null, card: '', message: UNKNOWN_TEXT }
   } finally {
     noteBillingChanged()
   }

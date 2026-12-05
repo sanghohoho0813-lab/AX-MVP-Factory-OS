@@ -13,13 +13,13 @@ select n, item, val, verdict from (
          case when (select bool_and(relrowsecurity) and count(*) = 3 from pg_class where relnamespace = 'public'::regnamespace and relname in ('billing_config', 'billing_customers', 'billing_payments'))
                and (select count(*) from information_schema.role_table_grants where table_schema = 'public' and table_name in ('billing_config', 'billing_customers', 'billing_payments') and grantee in ('anon', 'authenticated')) = 0 then '좋음' else '확인' end
   union all
-  select 3, '함수 11개(앱 3 · 서버 4 · 대표 2 · 읽기만 1 · 안쪽 3 중 11)',
+  select 3, '함수 12개(앱 3 · 서버 4 · 대표 2 · 읽기만 2 · 안쪽 1)',
          (select count(*)::text from pg_proc p join pg_namespace s on s.oid = p.pronamespace where s.nspname = 'public'
             and p.proname in ('billing_state', 'billing_prepare', 'billing_set_cancel', 'billing_server_card', 'billing_server_begin', 'billing_server_finish', 'billing_server_due',
-                              'billing_admin', 'billing_admin_save', 'billing_locked_workspaces', 'billing_plan_row')),
+                              'billing_admin', 'billing_admin_save', 'billing_locked_workspaces', 'billing_lock_guard', 'billing_plan_row')),
          case when (select count(*) from pg_proc p join pg_namespace s on s.oid = p.pronamespace where s.nspname = 'public'
             and p.proname in ('billing_state', 'billing_prepare', 'billing_set_cancel', 'billing_server_card', 'billing_server_begin', 'billing_server_finish', 'billing_server_due',
-                              'billing_admin', 'billing_admin_save', 'billing_locked_workspaces', 'billing_plan_row')) = 11 then '좋음' else '없음' end
+                              'billing_admin', 'billing_admin_save', 'billing_locked_workspaces', 'billing_lock_guard', 'billing_plan_row')) = 12 then '좋음' else '없음' end
   union all
   select 4, '로그인한 앱은 내 상태를 부름 · 로그인 안 한 사람은 못 부름 · 안쪽 함수는 아무도 못 부름',
          has_function_privilege('authenticated', 'public.billing_state()', 'execute')::text || ' · ' || has_function_privilege('anon', 'public.billing_state()', 'execute')::text
@@ -29,13 +29,13 @@ select n, item, val, verdict from (
                and not has_function_privilege('authenticated', 'public.billing_plan_row(uuid,text)', 'execute') and not has_function_privilege('anon', 'public.billing_secret_ok(text)', 'execute')
                and has_function_privilege('anon', 'public.billing_server_begin(text,uuid,text)', 'execute') then '좋음' else '확인' end
   union all
-  select 5, '읽기만 문 — 고객 자료 표 수 · 파일 문 · 중앙 성장관리 0',
-         (select count(distinct tablename)::text from pg_policies where schemaname = 'public' and policyname like 'zz Billing read-only %') || ' · 파일 '
+  select 5, '읽기만 막기 — 고객 자료 표 수(트리거) · 파일 문 · 중앙 성장관리 0',
+         (select count(distinct c.relname)::text from pg_trigger t join pg_class c on c.oid = t.tgrelid where c.relnamespace = 'public'::regnamespace and t.tgname = 'zz_billing_read_only') || ' · 파일 '
            || (select count(*)::text from pg_policies where schemaname = 'storage' and policyname like 'zz Billing read-only files %') || ' · 성장관리 '
-           || (select count(*)::text from pg_policies where schemaname = 'public' and tablename like 'growth\_%' and policyname like 'zz Billing%'),
-         case when (select count(distinct tablename) from pg_policies where schemaname = 'public' and policyname like 'zz Billing read-only %') >= 20
+           || (select count(*)::text from pg_trigger t join pg_class c on c.oid = t.tgrelid where c.relnamespace = 'public'::regnamespace and t.tgname = 'zz_billing_read_only' and c.relname like 'growth\_%'),
+         case when (select count(distinct c.relname) from pg_trigger t join pg_class c on c.oid = t.tgrelid where c.relnamespace = 'public'::regnamespace and t.tgname = 'zz_billing_read_only') >= 20
                and (select count(*) from pg_policies where schemaname = 'storage' and policyname like 'zz Billing read-only files %') = 3
-               and (select count(*) from pg_policies where schemaname = 'public' and tablename like 'growth\_%' and policyname like 'zz Billing%') = 0 then '좋음' else '확인' end
+               and (select count(*) from pg_trigger t join pg_class c on c.oid = t.tgrelid where c.relnamespace = 'public'::regnamespace and t.tgname = 'zz_billing_read_only' and c.relname like 'growth\_%') = 0 then '좋음' else '확인' end
   union all
   select 6, '무료 기간 기본값 7일',
          (select column_default from information_schema.columns where table_schema = 'public' and table_name = 'self_signup_policy' and column_name = 'trial_days'),

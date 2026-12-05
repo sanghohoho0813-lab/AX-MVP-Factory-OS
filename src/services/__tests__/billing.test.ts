@@ -10,6 +10,8 @@
  */
 import handler, { PENDING_RECHECK_SECONDS, chargeOne } from '../../../api/billing.js'
 import { basicAuth, cardLabel, declineText, tossConfig } from '../../../api/_billing/toss.js'
+import { errorText } from '../../lib/errorText'
+import { BILLING_LOCKED_TEXT } from '../../lib/billingLock'
 import { adminCustomerLine, billingSummary, failReturnText, parseBillingAdmin, parseBillingResult, parseBillingState, showBillingPanel, won, wouldLockCount } from '../billing'
 
 let passed = 0
@@ -208,6 +210,65 @@ async function main() {
   rpc.billing_server_begin = () => ({ status: 400, body: { code: 'P0002', message: 'no_card' } })
   r = await call('POST', '/api/billing', { action: 'pay' })
   check('BC9 카드 없음 → no_card 한국어', r.body.error === 'no_card' && /카드/.test(r.body.message), r.body)
+  // 검토 뒤(D-749) — 우리 키 문제 · 처리 중 · 금액 다름 · 주소 404 · 비밀값 틀림 · 로그인 끝 · 시간 한도
+  reset()
+  toss['/v1/billing/bk_unit_1'] = () => ({ status: 401, body: { code: 'UNAUTHORIZED_KEY', message: '원문' } })
+  r = await call('POST', '/api/billing', { action: 'pay' })
+  check('BC10 토스 401(우리 키 틀림) → 503 not_ready · DB 에는 SERVER_CONFIG(실패 횟수에 안 넣는 코드) · 카드 실패 글 0', r.code === 503 && r.body.error === 'not_ready' && rpcCalls('billing_server_finish')[0]?.body.p_fail_code === 'SERVER_CONFIG' && !/카드사/.test(r.body.message), r.body)
+  reset()
+  toss['/v1/billing/bk_unit_1'] = () => ({ status: 409, body: { code: 'IDEMPOTENT_REQUEST_PROCESSING' } })
+  r = await call('POST', '/api/billing', { action: 'pay' })
+  check('BC11 토스 409 처리 중 → pending(실패로 안 적음)', r.code === 202 && rpcCalls('billing_server_finish').length === 0, r.body)
+  reset()
+  toss['/v1/billing/bk_unit_1'] = () => ({ status: 429, body: { code: 'TOO_MANY_REQUESTS' } })
+  r = await call('POST', '/api/billing', { action: 'pay' })
+  check('BC12 토스 429 → pending(실패로 안 적음)', r.code === 202 && rpcCalls('billing_server_finish').length === 0)
+  reset()
+  toss['/v1/billing/bk_unit_1'] = () => ({ status: 200, body: { status: 'IN_PROGRESS', paymentKey: 'p', totalAmount: 39000 } })
+  r = await call('POST', '/api/billing', { action: 'pay' })
+  check('BC13 200 인데 DONE 아님(처리 중) → pending · 실패로 안 적음', r.code === 202 && rpcCalls('billing_server_finish').length === 0)
+  const pendingOld = { status: 200, body: { state: 'pending', orderId: 'axaaaaaaaaaaaaaaaa-20261212-0', ageSeconds: PENDING_RECHECK_SECONDS + 5, amount: 39000 } }
+  reset()
+  rpc.billing_server_begin = () => pendingOld
+  toss['/v1/payments/orders/axaaaaaaaaaaaaaaaa-20261212-0'] = () => ({ status: 200, body: { status: 'WAITING_FOR_DEPOSIT', totalAmount: 39000 } })
+  r = await call('POST', '/api/billing', { action: 'pay' })
+  check('BC14 조회 — 처리 중 상태 → 모름(pending) · 실패로 안 적음 · 다시 결제 0번', r.code === 202 && rpcCalls('billing_server_finish').length === 0 && tossCalls().filter((c) => c.url.includes('/v1/billing/')).length === 0, r.body)
+  reset()
+  rpc.billing_server_begin = () => pendingOld
+  toss['/v1/payments/orders/axaaaaaaaaaaaaaaaa-20261212-0'] = () => ({ status: 200, body: { status: 'DONE', paymentKey: 'p', totalAmount: 1000 } })
+  r = await call('POST', '/api/billing', { action: 'pay' })
+  check('BC15 조회 — DONE 이지만 금액이 다름 → 모름(pending) · 성공으로 안 적음', r.code === 202 && rpcCalls('billing_server_finish').length === 0)
+  reset()
+  rpc.billing_server_begin = () => pendingOld
+  toss['/v1/payments/orders/axaaaaaaaaaaaaaaaa-20261212-0'] = () => ({ status: 404, body: '<html>Not Found</html>' })
+  r = await call('POST', '/api/billing', { action: 'pay' })
+  check('BC16 조회 — 주소가 틀린 404(토스 코드 없음) → 모름 · "결제 없음" 으로 읽고 다시 결제하지 않음', r.code === 202 && rpcCalls('billing_server_finish').length === 0 && tossCalls().filter((c) => c.url.includes('/v1/billing/')).length === 0)
+  reset()
+  rpc.billing_server_begin = () => pendingOld
+  toss['/v1/payments/orders/axaaaaaaaaaaaaaaaa-20261212-0'] = () => ({ status: 200, body: { status: 'ABORTED', totalAmount: 39000 } })
+  {
+    const res2 = mkRes()
+    let tt = 0
+    await handler({ method: 'POST', url: '/api/billing', headers: { authorization: 'Bearer u' }, body: JSON.stringify({ action: 'pay' }) } as any, res2 as any, { env: ENV, fetch: fakeFetch as any, now: () => (tt += 6_000) })
+    check('BC17 조회 — 결제가 일어나지 않고 끝남 · 남은 시간이 모자람 → 409 retry(다시 누르면 됨) · NOT_FOUND_AFTER_WAIT · 새 결제 0번', res2.code === 409 && res2.body.state === 'retry' && rpcCalls('billing_server_finish')[0]?.body.p_fail_code === 'NOT_FOUND_AFTER_WAIT' && tossCalls().filter((c) => c.url.includes('/v1/billing/')).length === 0, res2.body)
+  }
+  reset()
+  rpc.billing_server_begin = () => ({ status: 403, body: { code: '42501', message: 'bad_secret' } })
+  r = await call('POST', '/api/billing', { action: 'pay' })
+  check('BC18 서버 비밀값 해시가 다름 → 503 not_ready("준비 중") · "이 계정은 결제할 수 없어요" 아님', r.code === 503 && r.body.error === 'not_ready', r.body)
+  reset()
+  rpc.billing_prepare = () => ({ status: 401, body: { code: 'PGRST301', message: 'JWT expired' } })
+  r = await call('POST', '/api/billing', { action: 'pay' })
+  check('BC19 로그인이 끝남 → 401 session · 다시 로그인 글', r.code === 401 && r.body.error === 'session' && /로그인/.test(r.body.message), r.body)
+  reset()
+  toss['/v1/billing/authorizations/issue'] = () => ({ status: 403, body: { code: 'FORBIDDEN_REQUEST' } })
+  r = await call('POST', '/api/billing', { action: 'issue', authKey: 'auth_1', customerKey: CKEY })
+  check('BC20 카드 등록 — 토스 403(우리 키 문제) → 503 not_ready', r.code === 503 && r.body.error === 'not_ready', r.body)
+  reset()
+  {
+    const one2 = await chargeOne(USER, 'first', { fetch: fakeFetch as any, env: ENV as any, now: () => 1_000, deadline: 20_000, secret: SERVER_SECRET, toss: tossConfig(ENV as any) })
+    check('BC21 남은 시간이 한 번 결제에 모자람 → busy · DB · 토스 0번(60초를 넘기지 않게)', one2.state === 'busy' && calls.length === 0, one2)
+  }
 
   /* ---------- BR 정기 결제 ---------- */
   reset()
@@ -250,7 +311,20 @@ async function main() {
   const cc = billingSummary(st({ status: 'canceled', cancelAtPeriodEnd: true, hasCard: true, activeUntil: '2027-01-10T03:00:00Z' }), now)
   check('BU6 해지 예약 → 1월 10일까지 · 해지 취소 단추', cc.key === 'canceled' && cc.detail.startsWith('1월 10일까지') && cc.action === 'resume', cc)
   check('BU7 칸 그리기 — 고객 · 켜짐만(팀장 · 꺼짐 · 0040 전은 0) · 꺼졌어도 읽기만이면 보임', showBillingPanel(st({})) && !showBillingPanel(st({ enabled: false })) && showBillingPanel(st({ enabled: false, locked: true })) && !showBillingPanel(parseBillingState({ required: false })) && !showBillingPanel(null))
-  check('BU8 결과 — 202 → pending · 한국어 글만 · 영어 원문은 버림', parseBillingResult(202, {}).state === 'pending' && parseBillingResult(500, { message: 'TypeError: x' }).message === '처리하지 못했어요 — 잠시 뒤 다시 눌러 주세요.' && parseBillingResult(402, { state: 'failed', message: '카드사에서 결제를 받지 않았어요' }).message.startsWith('카드사'))
+  check('BU8 결과 — 202 → pending · 한국어 글만 · 영어 원문은 버림', parseBillingResult(202, {}).state === 'pending' && parseBillingResult(400, { error: 'bad_request', message: 'TypeError: x' }).message === '처리하지 못했어요 — 잠시 뒤 다시 눌러 주세요.' && parseBillingResult(402, { state: 'failed', message: '카드사에서 결제를 받지 않았어요' }).message.startsWith('카드사'))
+  const r504 = parseBillingResult(504, null)
+  const r500 = parseBillingResult(500, { message: 'TypeError: x' })
+  check('BU8b 서버가 답을 못 함(504 · JSON 아님 · 오류 이름 없는 500) → unknown · "확인하고 있어요"(안 됐다고 하지 않음)', r504.state === 'unknown' && r500.state === 'unknown' && /확인하고 있어요/.test(r504.message) && !/되지 않았/.test(r504.message), [r504, r500])
+  const r500k = parseBillingResult(500, { ok: false, error: 'server_error', message: '처리하지 못했어요 — 잠시 뒤 다시 눌러 주세요.' })
+  const r409 = parseBillingResult(409, { ok: false, state: 'retry', error: 'retry', message: '지난번 결제는 되지 않은 것을 확인했어요 — 한 번 더 눌러 주세요.' })
+  check('BU8c 서버가 정한 실패는 그대로(error) · 다시 누르기(retry)', r500k.state === 'error' && r409.state === 'retry' && /한 번 더/.test(r409.message))
+  const chk = billingSummary(st({ activeUntil: '2026-12-10T03:00:00Z', pending: true, hasCard: true }), now)
+  check('BU11 결과 모르는 결제 → "확인하고 있어요" · 결제 단추 없음(action null)', chk.key === 'checking' && chk.action === null && /두 번 빠져나가지 않아요/.test(chk.detail), chk)
+  const tf = billingSummary(st({ activeUntil: '2026-12-10T03:00:00Z', hasCard: true, lastError: 'REJECT_CARD_COMPANY' }), now)
+  check('BU12 무료 기간 · 첫 결제 실패 → 지난 결제 안 됨 · 지금 결제하기 · 코드 원문 0', tf.key === 'trial' && tf.action === 'pay' && tf.tone === 'danger' && /지난 결제가 되지 않았어요/.test(tf.detail) && !/REJECT/.test(tf.detail), tf)
+  check('BU14 DB 가 읽기만으로 막은 오류(billing_locked) → 띠를 읽기 전이어도 사람 말 · 다른 오류는 화면 글 그대로', errorText({ message: 'billing_locked', code: '42501' }, '저장하지 못했어요') === BILLING_LOCKED_TEXT && errorText({ message: 'duplicate key' }, '저장하지 못했어요') !== BILLING_LOCKED_TEXT)
+  const ce = billingSummary(st({ activeUntil: '2026-12-01T03:00:00Z', active: false, status: 'canceled', cancelAtPeriodEnd: true, hasCard: true }), now)
+  check('BU13 해지 뒤 기간 끝 → 결제하면 자동 결제도 다시 켜진다는 한 줄', ce.key === 'ended' && ce.action === 'pay' && /자동 결제도 다시 켜져요/.test(ce.detail), ce)
   check('BU9 토스 창 실패 코드 → 그만둠 · 그 밖', /그만두셨어요/.test(failReturnText('PAY_PROCESS_CANCELED')) && /다시 해 주세요/.test(failReturnText(null)))
   check('BU10 won', won(39000) === '39,000원' && won(-5) === '0원')
   const admin = parseBillingAdmin({ role: 'owner', config: { enabled: true, enforce: false, price: 39000, planName: '기본', monthlyUnits: null, secretSet: true }, trialDays: 7, customers: [

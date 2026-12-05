@@ -18,6 +18,8 @@ const RAW = /typeerror|referenceerror|syntaxerror|rangeerror|\bjwt\b|row-level s
 
 /** D-749 읽기만인 계정의 저장이 DB 문(RLS)에 막힌 것 */
 const LOCKED = /row-level security|violates row-level|42501/i
+/** DB 가 '읽기만' 으로 막았다고 분명히 알린 오류(0040 트리거) — 띠 값을 읽기 전이어도 사람 말로 */
+const BILLING_LOCKED = /billing_locked/
 
 export const OFFLINE_TEXT = '인터넷 연결이 끊긴 것 같아요 — 연결을 확인한 뒤 다시 눌러 주세요.'
 export const GENERIC_FAIL_TEXT = '처리하지 못했어요 — 잠시 뒤 다시 눌러 주세요.'
@@ -41,7 +43,7 @@ export function isOfflineError(cause: unknown): boolean {
 /** 화면에 보일 실패 글 — 한국어로 적힌 글은 그대로, 영어 원문은 보이지 않는다 */
 export function errorText(cause: unknown, fallback: string): string {
   const msg = messageOf(cause).trim()
-  if (isBillingLocked() && LOCKED.test(msg)) return BILLING_LOCKED_TEXT
+  if (BILLING_LOCKED.test(msg) || (isBillingLocked() && LOCKED.test(msg))) return BILLING_LOCKED_TEXT
   if (msg && HANGUL.test(msg) && !RAW.test(msg) && !OFFLINE.test(msg)) return msg
   if (msg && HANGUL.test(msg)) return plainMessage(msg) || fallback
   if (isOfflineError(cause)) return OFFLINE_TEXT
@@ -54,7 +56,7 @@ export function errorText(cause: unknown, fallback: string): string {
  */
 export function plainMessage(message: string): string {
   const text = String(message ?? '')
-  if (isBillingLocked() && LOCKED.test(text)) return BILLING_LOCKED_TEXT
+  if (BILLING_LOCKED.test(text) || (isBillingLocked() && LOCKED.test(text))) return BILLING_LOCKED_TEXT
   if (!OFFLINE.test(text) && !RAW.test(text)) return text
   // 통째로 원문
   if (!HANGUL.test(text)) return OFFLINE.test(text) ? OFFLINE_TEXT : GENERIC_FAIL_TEXT

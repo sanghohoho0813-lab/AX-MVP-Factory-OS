@@ -32,9 +32,13 @@ export function basicAuth(secretKey) {
   return 'Basic ' + Buffer.from(`${secretKey}:`).toString('base64')
 }
 
+/** 결과를 모른다 — 토스가 처리 중이거나 잠깐 막힘(같은 요청이 처리 중 · 너무 많이 부름 · 토스 쪽 문제) */
+const UNKNOWN_CODES = /^(IDEMPOTENT_REQUEST_PROCESSING|PROVIDER_ERROR|FAILED_INTERNAL_SYSTEM_PROCESSING|FAILED_PAYMENT_INTERNAL_SYSTEM_PROCESSING|UNKNOWN_PAYMENT_ERROR)$/
+
 /**
  * 토스 한 번 부르기 — { ok, status, body, code, kind }
- *  kind: ok · declined(토스가 거절 — 코드가 있음) · unreachable(닿지 못함 · 시간 넘김 — 결과를 모름)
+ *  kind: ok · declined(토스가 거절 — 카드 문제) · config(우리 서버 키 문제 — 결제는 일어나지 않음)
+ *        · unreachable(닿지 못함 · 시간 넘김 · 처리 중 · 너무 많이 부름 — 결과를 모름)
  */
 export async function tossCall(path, { method = 'POST', body, secretKey, fetch: f = globalThis.fetch, timeoutMs = 40_000, idempotencyKey = '' } = {}) {
   const ctrl = new AbortController()
@@ -51,8 +55,10 @@ export async function tossCall(path, { method = 'POST', body, secretKey, fetch: 
     }
     if (r.ok) return { ok: true, status: r.status, body: j, code: '', kind: 'ok' }
     const code = j && typeof j === 'object' && typeof j.code === 'string' ? j.code.slice(0, 80) : `HTTP_${r.status}`
-    // 5xx 는 결과를 모른다(토스 쪽 잠깐 문제) — 결제를 '실패' 로 적지 않는다
-    if (r.status >= 500) return { ok: false, status: r.status, body: null, code, kind: 'unreachable' }
+    // 5xx · 409(같은 요청 처리 중) · 429(너무 많이 부름) · 처리 중 코드는 결과를 모른다 — 결제를 '실패' 로 적지 않는다
+    if (r.status >= 500 || r.status === 409 || r.status === 429 || UNKNOWN_CODES.test(code)) return { ok: false, status: r.status, body: null, code, kind: 'unreachable' }
+    // 401 · 403 은 우리 키 문제(틀린 키 · 바꾼 키) — 카드 실패가 아니다(고객 실패 횟수에 넣지 않는다)
+    if (r.status === 401 || r.status === 403) return { ok: false, status: r.status, body: null, code, kind: 'config' }
     return { ok: false, status: r.status, body: null, code, kind: 'declined' }
   } catch {
     return { ok: false, status: 0, body: null, code: 'UNREACHABLE', kind: 'unreachable' }
@@ -69,8 +75,11 @@ export function cardLabel(billing) {
   return [type || '카드', num].filter(Boolean).join(' ').slice(0, 60)
 }
 
+/** 시간 한도 — 서버 함수 하나가 60초 안에 끝나게(카드 등록 길 전체 합 52초: DB 5 × 4 + 등록 12 + 결제 20) */
+export const TOSS_TIMEOUT = { issue: 12_000, charge: 20_000, lookup: 10_000 }
+
 export async function issueBillingKey({ authKey, customerKey, secretKey, fetch }) {
-  const r = await tossCall('/v1/billing/authorizations/issue', { body: { authKey, customerKey }, secretKey, fetch, timeoutMs: 20_000, idempotencyKey: `issue-${authKey}`.slice(0, 300) })
+  const r = await tossCall('/v1/billing/authorizations/issue', { body: { authKey, customerKey }, secretKey, fetch, timeoutMs: TOSS_TIMEOUT.issue, idempotencyKey: `issue-${authKey}`.slice(0, 300) })
   if (!r.ok) return r
   const billingKey = r.body && typeof r.body.billingKey === 'string' ? r.body.billingKey : ''
   if (!billingKey || billingKey.length > 200) return { ok: false, status: r.status, body: null, code: 'NO_BILLING_KEY', kind: 'declined' }
@@ -89,23 +98,35 @@ export async function chargeBillingKey({ plan, secretKey, fetch }) {
     },
     secretKey,
     fetch,
+    timeoutMs: TOSS_TIMEOUT.charge,
     idempotencyKey: plan.orderId,
   })
   if (!r.ok) return r
   const b = r.body ?? {}
-  if (b.status !== 'DONE') return { ok: false, status: r.status, body: null, code: `STATUS_${String(b.status ?? '').slice(0, 30)}`, kind: 'declined' }
+  // 200 인데 DONE 이 아니면 결과를 모른다(처리 중일 수 있음) — 실패로 적지 않고 주문 번호로 다시 확인
+  if (b.status !== 'DONE') return { ok: false, status: r.status, body: null, code: `STATUS_${String(b.status ?? '').slice(0, 30)}`, kind: 'unreachable' }
   if (Number(b.totalAmount) !== Number(plan.amount)) return { ok: false, status: r.status, body: null, code: 'AMOUNT_MISMATCH', kind: 'unreachable' }
   return { ...r, paymentKey: String(b.paymentKey ?? '').slice(0, 200), approvedAt: typeof b.approvedAt === 'string' ? b.approvedAt : null, receiptUrl: b.receipt && typeof b.receipt.url === 'string' ? b.receipt.url : null }
 }
 
-/** 결과를 모를 때 — 주문 번호로 조회. found: DONE · none: 없음(404) · unknown */
-export async function lookupOrder({ orderId, secretKey, fetch }) {
-  const r = await tossCall(`/v1/payments/orders/${encodeURIComponent(orderId)}`, { method: 'GET', secretKey, fetch, timeoutMs: 15_000 })
-  if (r.ok && r.body && r.body.status === 'DONE') {
-    return { state: 'found', paymentKey: String(r.body.paymentKey ?? '').slice(0, 200), approvedAt: typeof r.body.approvedAt === 'string' ? r.body.approvedAt : null, receiptUrl: r.body.receipt && typeof r.body.receipt.url === 'string' ? r.body.receipt.url : null, amount: Number(r.body.totalAmount) }
+/**
+ * 결과를 모를 때 — 주문 번호로 조회.
+ *  found: DONE 이고 금액이 맞음 · none: 주문이 없음(404 + NOT_FOUND 코드) 또는 결제가 일어나지 않고 끝남(ABORTED · EXPIRED · CANCELED)
+ *  unknown: 그 밖(처리 중 · 금액이 다름 · 닿지 못함 · 키 문제) — 실패로 적지 않고 기다린다(다시 결제하지 않는다)
+ */
+export async function lookupOrder({ orderId, amount, secretKey, fetch }) {
+  const r = await tossCall(`/v1/payments/orders/${encodeURIComponent(orderId)}`, { method: 'GET', secretKey, fetch, timeoutMs: TOSS_TIMEOUT.lookup })
+  if (r.ok && r.body && typeof r.body === 'object') {
+    const st = String(r.body.status ?? '')
+    if (st === 'DONE') {
+      if (amount !== undefined && Number(r.body.totalAmount) !== Number(amount)) return { state: 'unknown' }
+      return { state: 'found', paymentKey: String(r.body.paymentKey ?? '').slice(0, 200), approvedAt: typeof r.body.approvedAt === 'string' ? r.body.approvedAt : null, receiptUrl: r.body.receipt && typeof r.body.receipt.url === 'string' ? r.body.receipt.url : null, amount: Number(r.body.totalAmount) }
+    }
+    if (st === 'ABORTED' || st === 'EXPIRED' || st === 'CANCELED') return { state: 'none' }
+    return { state: 'unknown' }
   }
-  if (r.ok) return { state: 'none' }
-  if (r.status === 404) return { state: 'none' }
+  // 404 라도 토스가 '그런 결제 없음' 이라고 답했을 때만(주소가 틀린 404 를 '결제 없음' 으로 읽고 다시 결제하지 않게)
+  if (r.status === 404 && /NOT_FOUND/.test(r.code)) return { state: 'none' }
   return { state: 'unknown' }
 }
 
