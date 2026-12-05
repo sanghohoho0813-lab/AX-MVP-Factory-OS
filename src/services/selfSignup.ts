@@ -71,7 +71,7 @@ export function parseSelfSignupAdmin(raw: unknown): SelfSignupAdminLoad {
       policy: {
         open: p.open === true,
         seatLimit: num(p.seatLimit, 3),
-        trialDays: num(p.trialDays, 14),
+        trialDays: num(p.trialDays, 7),
         monthlyUnits: num(p.monthlyUnits, 100),
         marketing: p.marketing !== false,
         updatedAt: str(p.updatedAt),

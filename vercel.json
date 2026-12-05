@@ -8,7 +8,8 @@
     "api/ai-assist.js": { "maxDuration": 60 },
     "api/growth-collect.js": { "maxDuration": 60 },
     "api/growth-connect.js": { "maxDuration": 15 },
-    "api/growth-engine.js": { "maxDuration": 60 }
+    "api/growth-engine.js": { "maxDuration": 60 },
+    "api/billing.js": { "maxDuration": 60 }
   },
   "headers": [
     {

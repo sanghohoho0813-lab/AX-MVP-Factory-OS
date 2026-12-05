@@ -21,7 +21,8 @@ insert into public.workspace_members (workspace_id, user_id, role) select v, '28
 -- X6: AI 권한 줄이 이미 있음
 insert into public.ai_entitlements (user_id, kind, plan, note) values ('28000000-0000-0000-0000-000000000006', 'customer', 'growth', '시험 28') on conflict (user_id) do nothing;
 
-select qa.eq('D1 설치 직후 = 꺼짐 · 3명 · 14일 · 100 · 마케팅 포함', (select concat_ws(' ', open::text, seat_limit, trial_days, monthly_units, marketing::text) from public.self_signup_policy), 'false 3 14 100 true');
+-- D-749(0040): 무료 기간 기본값 14일 → 7일(대표 결정 2026-12-05)
+select qa.eq('D1 설치 직후 = 꺼짐 · 3명 · 7일 · 100 · 마케팅 포함', (select concat_ws(' ', open::text, seat_limit, trial_days, monthly_units, marketing::text) from public.self_signup_policy), 'false 3 7 100 true');
 
 -- ---------- 로그인 안 한 사람 ----------
 set role anon;
@@ -173,4 +174,4 @@ delete from public.workspaces where owner_id::text like '28000000-%';
 delete from public.workspace_members where user_id::text like '28000000-%';
 delete from public.ai_entitlements where user_id::text like '28000000-%';
 delete from public.os_access where user_id::text like '28000000-%';
-update public.self_signup_policy set open = false, seat_limit = 3, trial_days = 14, monthly_units = 100, marketing = true, updated_by = null;
+update public.self_signup_policy set open = false, seat_limit = 3, trial_days = 7, monthly_units = 100, marketing = true, updated_by = null;

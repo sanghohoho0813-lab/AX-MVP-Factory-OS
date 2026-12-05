@@ -988,6 +988,25 @@ export const FUNCTION_GUIDES: Readonly<Record<string, FunctionGuide>> = {
     hiddenForPilot: true,
     basicHidden: true,
   },
+  // D-749 요금제 · 결제 — 구독 고객 설정(결제가 켜졌을 때만 보인다) · 대표 설정 › 작업공간
+  'fn-billing': {
+    label: '요금제 · 결제',
+    menu: 'settings',
+    what: '지금 무료 기간인지 · 결제 중인지 · 다음 결제가 언제인지 한 줄로 보여요. 카드를 등록하면 바로 결제되고 한 달마다 다시 결제돼요.',
+    why: '계좌로 보내고 확인을 기다리지 않아도, 카드 한 번 등록으로 계속 쓰게 하려고 있어요.',
+    effect: '무료 기간에 결제해도 남은 날은 뒤에 붙어요. 해지 예약은 언제든 · 그 기간 끝까지 쓰고, 자료는 지워지지 않아요.',
+    next: '결제 안내를 메일로도 보내는 길을 준비하고 있어요.',
+  },
+  'fn-billing-admin': {
+    label: '요금제 · 결제(구독 고객)',
+    menu: 'settings',
+    what: '구독 고객의 카드 결제를 켜고 끄고, 요금 · 기간이 끝난 고객의 읽기만 · 고객마다 결제 상태를 봐요.',
+    why: '시범 고객이 생길 때 대표님이 손으로 기간을 늘려 주던 일을 결제가 대신하게 하려고 있어요.',
+    effect: '토스 키 · 서버 비밀값이 준비돼야 켜져요. 고객의 업체 · 서류는 여기서도 안 보이고, 계정 · 결제 상태만 보여요.',
+    next: '정기 결제 예약을 켜면 [지금 정기 결제 돌리기] 를 누르지 않아도 돼요.',
+    hiddenForPilot: true,
+    basicHidden: true,
+  },
   // D-635 대표 설정 › 작업공간 — 가입 신청 승인 · 거절(팀장 · 고객 화면에는 없음)
   'fn-signup-requests': {
     label: '가입 신청',

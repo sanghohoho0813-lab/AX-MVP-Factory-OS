@@ -3097,7 +3097,7 @@ try {
     await po.getByTestId('signup-approve-dialog').waitFor({ timeout: 5000 }).catch(() => {})
     const dlg = ((await po.getByRole('dialog').innerText().catch(() => '')) ?? '').replace(/\n/g, ' ')
     const wsDefault = await po.getByTestId('signup-approve-name').inputValue().catch(() => '')
-    check('SG-9 [승인] → 한 번 더 묻기: 이메일 · 빈 작업공간 · AI 시험 14일 · 작업공간 이름 = 소속 · 대표 자료 안 보임', dlg.includes(APPLY1.email) && dlg.includes('빈 작업공간') && dlg.includes('14일') && wsDefault === '신청 컨설팅' && dlg.includes('못 봐요'), `${dlg.slice(0, 200)} · ${wsDefault}`)
+    check('SG-9 [승인] → 한 번 더 묻기: 이메일 · 빈 작업공간 · AI 시험 7일(D-749 무료 기간) · 작업공간 이름 = 소속 · 대표 자료 안 보임', dlg.includes(APPLY1.email) && dlg.includes('빈 작업공간') && dlg.includes('7일') && wsDefault === '신청 컨설팅' && dlg.includes('못 봐요'), `${dlg.slice(0, 200)} · ${wsDefault}`)
     await shot(po, 'd635-06-owner-approve-1440')
     await po.getByTestId('signup-decide').click()
     await po.waitForTimeout(1500)

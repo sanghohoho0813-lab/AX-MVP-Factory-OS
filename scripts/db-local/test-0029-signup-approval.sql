@@ -119,7 +119,7 @@ select qa.eq('K7 작업공간 하나 · 이름 = 소속(빈칸 정리) · 구성
   (select count(*)::text || ' ' || max(name) from public.workspaces where owner_id = '29000000-0000-0000-0000-000000000001') || ' '
   || (select string_agg(m.user_id::text || ':' || m.role, ',') from public.workspace_members m join public.workspaces w on w.id = m.workspace_id where w.owner_id = '29000000-0000-0000-0000-000000000001'),
   '1 신청 컨설팅 29000000-0000-0000-0000-000000000001:owner');
-select qa.eq('K8 AI 권한 = customer · trial · 0028 설정 값(마케팅 포함 · 100 · 14일)', (select concat_ws(' ', kind, plan, marketing::text, monthly_units, (active_until between now() + interval '13 days 23 hours' and now() + interval '14 days 1 minute')::text) from public.ai_entitlements where user_id = '29000000-0000-0000-0000-000000000001'), 'customer trial true 100 true');
+select qa.eq('K8 AI 권한 = customer · trial · 0028 설정 값(마케팅 포함 · 100 · 7일 — 0040)', (select concat_ws(' ', kind, plan, marketing::text, monthly_units, (active_until between now() + interval '6 days 23 hours' and now() + interval '7 days 1 minute')::text) from public.ai_entitlements where user_id = '29000000-0000-0000-0000-000000000001'), 'customer trial true 100 true');
 select qa.eq('K9 결정 = approved · 작업공간 이어짐 · 대표가 함 · 0028 자리 안 씀',
   (select concat_ws(' ', d.decision, (d.workspace_id = w.id)::text, (d.decided_by = '19000000-0000-0000-0000-0000000000a1')::text, (d.rejected_at is null)::text) from public.signup_decisions d join public.workspaces w on w.owner_id = d.user_id where d.user_id = '29000000-0000-0000-0000-000000000001')
   || ' ' || (select count(*)::text from public.self_signup_accounts where user_id = '29000000-0000-0000-0000-000000000001'),

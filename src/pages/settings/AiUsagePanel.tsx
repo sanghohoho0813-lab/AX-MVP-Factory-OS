@@ -14,6 +14,7 @@ import { Link } from 'react-router-dom'
 import { Panel } from '../../components/ui/Panel'
 import { AuthContext } from '../../auth/authContext'
 import { AI_ACCESS_CHANGED, aiNotice, loadAiAccess, periodText, usedPct, type AiAccess } from '../../services/aiAccess'
+import { BILLING_CHANGED, loadBillingState, showBillingPanel } from '../../services/billing'
 
 type Usage = { state: 'loading' } | { state: 'none' } | { state: 'ok'; a: AiAccess }
 
@@ -22,6 +23,19 @@ export function AiUsagePanel({ focus = false }: { focus?: boolean }) {
   const access = auth?.access ?? null
   const userId = auth?.session?.user.id ?? null
   const [u, setU] = useState<Usage>({ state: 'loading' })
+  // D-749 결제가 켜진 구독 고객 — 기간이 끝났을 때 '문의하기' 대신 바로 위 요금제 · 결제 칸으로
+  const [billingOpen, setBillingOpen] = useState(false)
+  useEffect(() => {
+    if (access !== 'pilot') return
+    let alive = true
+    const read = () => void loadBillingState().then((s) => alive && setBillingOpen(showBillingPanel(s)))
+    read()
+    window.addEventListener(BILLING_CHANGED, read)
+    return () => {
+      alive = false
+      window.removeEventListener(BILLING_CHANGED, read)
+    }
+  }, [access])
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (access !== 'pilot') return
@@ -72,9 +86,9 @@ export function AiUsagePanel({ focus = false }: { focus?: boolean }) {
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1" data-testid="ai-usage-inactive">
               <p className="min-w-0 flex-1 basis-56 break-keep">
                 <b className="t-body text-danger-700" data-testid="ai-usage-notice" data-key={notice.key}>{notice.title}</b>
-                <span className="t-sub mt-0.5 block text-slate-700">{notice.detail} 다시 쓰려면 문의하기로 알려 주세요.</span>
+                <span className="t-sub mt-0.5 block text-slate-700">{notice.detail} {billingOpen ? '위 요금제 · 결제에서 결제하면 바로 다시 써요.' : '다시 쓰려면 문의하기로 알려 주세요.'}</span>
               </p>
-              {ask}
+              {!billingOpen && ask}
             </div>
           )}
           {a && a.kind === 'customer' && a.active && a.limit !== null && (

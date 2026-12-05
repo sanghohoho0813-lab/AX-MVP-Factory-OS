@@ -33,6 +33,8 @@ import { updateMyName } from '../../auth/authService'
 import { AccountViewPanel, AccountViewRow } from './AccountViewPanel'
 import { BrandSettingsPanel } from './BrandSettingsPanel'
 import { AiUsagePanel } from './AiUsagePanel'
+import { BillingPanel } from './BillingPanel'
+import { BillingAdminPanel } from './BillingAdminPanel'
 import { AccountSwitchItems } from '../../components/layout/AccountSwitch'
 import { FeedbackNavButton } from '../../components/feedback/FeedbackNavButton'
 import { useCustomerAudience } from '../../config/customerAudience'
@@ -299,6 +301,8 @@ export function SupabaseSettingsView() {
         <CloudAccountView />
         {/* SAAS-1 내 브랜드 · AI 설정 — AI 가 이 사람의 업종 · 말투 · 사실로 */}
         <BrandSettingsPanel />
+        {/* D-749 요금제 · 결제(구독 고객 · 결제 켜짐 · 0040 뒤에만) */}
+        <BillingPanel focus={focus === 'billing'} />
         {/* SAAS-2 이번 달 AI 사용량(서버 장부가 센 값) */}
         <AiUsagePanel focus={focus === 'usage'} />
         <Panel title="내 정보">
@@ -347,6 +351,8 @@ export function SupabaseSettingsView() {
           <SignupRequestsPanel focus={focus === 'signup'} />
           {/* L-7 · D-610 가입하면 바로 쓰기 — 대표(운영자)에게만 · 서버 0028 뒤에만 보인다 */}
           <SelfSignupPanel />
+          {/* D-749 요금제 · 결제(구독 고객) — 대표만 · 0040 뒤에만 */}
+          <BillingAdminPanel focus={focus === 'billing-admin'} />
         </>
       )}
       {tab === 'data' && <DataPanelSupabase focus={focus} />}

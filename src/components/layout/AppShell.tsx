@@ -22,6 +22,7 @@ import { StorageFullNotice } from './StorageFullNotice'
 import { ModuleOverwroteNotice } from './ModuleOverwroteNotice'
 import { AiStoreEvictedNotice } from './AiStoreEvictedNotice'
 import { ClientConflictNotice } from './ClientConflictNotice'
+import { BillingLockLine } from './BillingLockLine'
 import { ScrollTopButton } from './ScrollTopButton'
 import { subscribeWeekRunLoaded, weekRunLoaded } from '../../services/marketing/weekRunFlag'
 
@@ -204,6 +205,8 @@ export function AppShell() {
             <AiStoreEvictedNotice />
             {/* SYNC-2(D-547) 업체 저장이 부딪혔을 때 — 합쳐 저장했다는 한 줄 · 같은 칸이면 고르기(화면 아래 고정) */}
             <ClientConflictNotice />
+            {/* D-749 구독 기간이 끝나 읽기만일 때 한 줄(구독 고객 · 대표가 읽기만을 켰을 때만) */}
+            <BillingLockLine />
             {/* D-164: 대표가 팀장 화면을 보는 동안 */}
             <ViewingPilotBanner />
             {/* L-27 · D-608 고객 자료는 팀장 허락 동안만 — 대표: 허락 상태 · 요청 / 팀장: 받은 요청(서버 0026 이 없으면 둘 다 안 그림) */}

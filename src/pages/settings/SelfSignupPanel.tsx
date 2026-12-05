@@ -124,7 +124,7 @@ export function SelfSignupPanel() {
             마케팅 AI 단추도 쓰게 하기
           </label>
           <p className="mt-2 text-[0.9375rem] break-keep text-slate-600">
-            시험 기간이 끝나면 AI 단추만 멈춰요. 그 고객의 화면 · 자료는 그대로예요. 지금 고치는 값은 앞으로 여는 계정부터 써요.
+            시험 기간이 끝나면 AI 단추가 멈춰요(아래 요금제 · 결제에서 '읽기만' 을 켜면 쓰기도 멈춰요). 그 고객의 자료는 그대로예요. 지금 고치는 값은 앞으로 여는 계정부터 써요.
           </p>
           <Button variant="secondary" className="mt-3" onClick={() => void save({}, '저장했어요.')} disabled={busy || !dirty} data-testid="self-signup-save">
             저장

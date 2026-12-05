@@ -25,6 +25,7 @@ const ReportsRedirectPage = lazy(() => import('../pages/ReportsRedirectPage').th
 const FeedbackPage = lazy(() => import('../pages/FeedbackPage').then((m) => ({ default: m.FeedbackPage })))
 const FeedbackInboxPage = lazy(() => import('../pages/FeedbackInboxPage').then((m) => ({ default: m.FeedbackInboxPage })))
 const SupportPage = lazy(() => import('../pages/SupportPage').then((m) => ({ default: m.SupportPage })))
+const BillingReturnPage = lazy(() => import('../pages/BillingReturnPage').then((m) => ({ default: m.BillingReturnPage })))
 const ClientsListPage = lazy(() =>
   import('../pages/ClientsListPage').then((m) => ({ default: m.ClientsListPage })),
 )
@@ -456,6 +457,9 @@ export const appRouteChildren = [
       { path: 'feedback', element: <FeedbackPage /> },
       { path: 'feedback/inbox', element: <FeedbackInboxPage /> },
       { path: 'support', element: <SupportPage /> }, // D-568 문의하기(팀장 · 구독 고객 → 운영자)
+      // D-749 토스 카드 등록 창에서 돌아오는 화면(성공 · 그만둠)
+      { path: 'billing/done', element: <BillingReturnPage /> },
+      { path: 'billing/fail', element: <BillingReturnPage /> },
       // D-185: 처음 사용 가이드는 없앴다(대표 지시) — 예전 주소는 오늘로
       { path: 'getting-started', element: <Navigate to="/" replace /> },
       { path: 'today', element: <Navigate to="/" replace /> },

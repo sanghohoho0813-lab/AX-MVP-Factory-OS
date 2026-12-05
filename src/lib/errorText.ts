@@ -8,11 +8,16 @@
  * 규칙만 본다(글자 모양). 무슨 일이 있었는지 숨기려는 것이 아니다 — 원문은 화면 오류 전달(services/support)이 운영자에게 따로 보낸다.
  */
 
+import { BILLING_LOCKED_TEXT, isBillingLocked } from './billingLock'
+
 const HANGUL = /[가-힣]/
 /** 통신이 끊겼을 때 브라우저 · 라이브러리가 내는 글 */
 const OFFLINE = /failed to fetch|networkerror|network request failed|load failed|fetch failed|err_internet|err_network|network error/i
 /** 그 밖에 사람이 읽을 글이 아닌 것(코드 오류 · DB · 통신 규약) */
 const RAW = /typeerror|referenceerror|syntaxerror|rangeerror|\bjwt\b|row-level security|violates|permission denied|duplicate key|pgrst\d*|postgrest|unexpected token|is not defined|is not a function|cannot read|of undefined|of null|aborterror|timed? ?out|status code|bad gateway|internal server error/i
+
+/** D-749 읽기만인 계정의 저장이 DB 문(RLS)에 막힌 것 */
+const LOCKED = /row-level security|violates row-level|42501/i
 
 export const OFFLINE_TEXT = '인터넷 연결이 끊긴 것 같아요 — 연결을 확인한 뒤 다시 눌러 주세요.'
 export const GENERIC_FAIL_TEXT = '처리하지 못했어요 — 잠시 뒤 다시 눌러 주세요.'
@@ -36,6 +41,7 @@ export function isOfflineError(cause: unknown): boolean {
 /** 화면에 보일 실패 글 — 한국어로 적힌 글은 그대로, 영어 원문은 보이지 않는다 */
 export function errorText(cause: unknown, fallback: string): string {
   const msg = messageOf(cause).trim()
+  if (isBillingLocked() && LOCKED.test(msg)) return BILLING_LOCKED_TEXT
   if (msg && HANGUL.test(msg) && !RAW.test(msg) && !OFFLINE.test(msg)) return msg
   if (msg && HANGUL.test(msg)) return plainMessage(msg) || fallback
   if (isOfflineError(cause)) return OFFLINE_TEXT
@@ -48,6 +54,7 @@ export function errorText(cause: unknown, fallback: string): string {
  */
 export function plainMessage(message: string): string {
   const text = String(message ?? '')
+  if (isBillingLocked() && LOCKED.test(text)) return BILLING_LOCKED_TEXT
   if (!OFFLINE.test(text) && !RAW.test(text)) return text
   // 통째로 원문
   if (!HANGUL.test(text)) return OFFLINE.test(text) ? OFFLINE_TEXT : GENERIC_FAIL_TEXT
