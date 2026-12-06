@@ -677,9 +677,9 @@ export function PublicGrantFinder() {
   )
 }
 
-// 출시 목록 L-5: 이용약관 · 개인정보처리방침(로그인 없이 · 정해진 글만)
+// 출시 목록 L-5: 이용약관 · 개인정보처리방침 + D-751 환불 정책(로그인 없이 · 정해진 글만)
 const LegalPage = lazy(() => import('../pages/public/LegalPage'))
-export const legalRoutes = (['terms', 'privacy'] as const).map((doc) => ({
+export const legalRoutes = (['terms', 'privacy', 'refund'] as const).map((doc) => ({
   path: `/${doc}`,
   errorElement: <RouteErrorScreen />,
   element: (

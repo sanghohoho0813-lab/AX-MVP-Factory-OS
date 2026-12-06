@@ -764,6 +764,23 @@ await mp.getByTestId('legal-other').click()
 await mp.waitForTimeout(500)
 check('G7 개인정보처리방침 → [이용약관 보기] 로 오감', mp.url().endsWith('/terms') && (await mp.getByTestId('legal-page').getAttribute('data-doc')) === 'terms', mp.url())
 if (SHOTS) await mp.screenshot({ path: `${SHOTS}/guide-05-terms-390.png` }).catch(() => {})
+/* G7b D-751 환불 정책(/refund) — 로그인 없이 · 초안 띠 0(대표가 정한 글) · noindex 0 · 금액 · 기준 · [대괄호] 0 · 넘침 0 · 약관에서 [환불 정책 보기] */
+await mp.getByTestId('legal-refund').click()
+await mp.waitForTimeout(500)
+{
+  const rt = (await mp.getByTestId('legal-page').innerText().catch(() => '')) ?? ''
+  const ro = await mp.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+  const noindex = await mp.evaluate(() => document.querySelectorAll('meta[name="robots"][content="noindex"]').length)
+  const bracket = /\[[^\]]*\]/.test(rt.replace(/\[(해지 취소|문의하기)\]/g, ''))
+  check(
+    'G7b 약관 → [환불 정책 보기] → /refund(390) — 초안 띠 0 · noindex 0 · 39,000원 · 7일 전액 · 10% · 해지 예약 · [대괄호] 0 · 넘침 0 · 약관 · 방침 링크',
+    mp.url().endsWith('/refund') && (await mp.getByTestId('legal-page').getAttribute('data-doc')) === 'refund' && (await mp.getByTestId('legal-draft').count()) === 0 && noindex === 0 &&
+      ['39,000원', '전액 환불', '10%를 뺀', '해지를 예약'].every((w) => rt.includes(w)) && !bracket && ro <= 0 &&
+      (await mp.getByTestId('legal-other').innerText()).includes('이용약관') && (await mp.getByTestId('legal-privacy').count()) === 1,
+    { url: mp.url(), ro, noindex, bracket },
+  )
+  if (SHOTS) await mp.screenshot({ path: `${SHOTS}/guide-05b-refund-390.png`, fullPage: true }).catch(() => {})
+}
 
 check('화면 오류 0', errors.length === 0, errors.slice(0, 3))
 await browser.close()

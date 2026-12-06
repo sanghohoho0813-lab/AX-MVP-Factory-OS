@@ -673,6 +673,21 @@ async function run() {
     LEGAL.ready === false && !/[0-9][0-9,]*\s*원/.test(flat(TERMS) + pv) && ['수집하는 개인정보', '보유 기간', '처리 위탁', '국외 이전', '이용자의 권리', '보호책임자', '주민등록번호'].every((w) => pv.includes(w)) && TERMS.sections.length >= 10 && PRIVACY.sections.length >= 8,
     `${TERMS.sections.length}/${PRIVACY.sections.length}`,
   )
+  // D-751 환불 정책 — 대표가 정한 글(fixed · 초안 띠 0) · 결제 값 그대로 · 빈 [대괄호] 사업자 칸은 안 나옴 · 약관 제5조가 이 화면을 가리킴
+  const { REFUND, REFUND_PLAN, LEGAL_DOCS, unfilled } = await import('../../content/legal')
+  const rf = flat(REFUND)
+  check(
+    'K17b 환불 정책(D-751) — fixed · 39,000원 · 무료 7일 · 설문 7일 · 해지 예약 · 7일 전액 · 남은 기간 − 10% · 예시 23,400원 · [대괄호] 0 · 사업자 칸은 채운 것만 · 약관 제5조 → 환불 정책',
+    REFUND.fixed === true &&
+      LEGAL_DOCS.refund === REFUND &&
+      REFUND_PLAN.price === '월 39,000원' &&
+      ['39,000원', '7일 동안 무료', '7일 더', '해지를 예약', '전액 환불', '10%를 뺀', '23,400원', '토스페이먼츠', '3영업일'].every((w) => rf.includes(w)) &&
+      !/\[[^\]]*\]/.test(rf.replace(/\[(해지 취소|문의하기)\]/g, '')) &&
+      unfilled('[상호]') && !unfilled('가나다 상사') &&
+      REFUND.sections.some((x) => x.title === '사업자 정보') === !unfilled(LEGAL.company) &&
+      TERMS.sections.some((x) => x.body.some((b) => b.includes("'환불 정책'"))),
+    rf.slice(0, 80),
+  )
   // 출시 목록 L-4(D-568) 문의 · 화면 오류 — 보내는 글에 긴 숫자 · 이메일 0 · 주소는 길만 · 새 버전 조각 오류와 잡음은 안 보냄
   const sp = await import('../support')
   const err = new TypeError("Cannot read properties of undefined (reading 'name') — 010-1234-5678 kim@example.com 사업자 123-45-67890")

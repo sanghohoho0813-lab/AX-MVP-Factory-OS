@@ -164,11 +164,17 @@ export function BillingPanel({ focus = false }: { focus?: boolean }) {
             {note}
           </p>
         )}
-        {(s.status === 'active' || s.status === 'past_due') && !s.cancelAtPeriodEnd && (
-          <button type="button" className="t-sub mt-3 text-slate-600 underline" onClick={() => setAskCancel(true)} disabled={busy} data-testid="billing-cancel">
-            해지 예약
-          </button>
-        )}
+        <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1">
+          {(s.status === 'active' || s.status === 'past_due') && !s.cancelAtPeriodEnd && (
+            <button type="button" className="t-sub text-slate-600 underline" onClick={() => setAskCancel(true)} disabled={busy} data-testid="billing-cancel">
+              해지 예약
+            </button>
+          )}
+          {/* D-751 환불 정책(공개 주소 — 새 창) */}
+          <a href="/refund" target="_blank" rel="noopener noreferrer" className="t-sub text-slate-600 underline" data-testid="billing-refund">
+            환불 정책
+          </a>
+        </div>
         {s.payments.length > 0 && (
           <details className="mt-3 border-t border-slate-100 pt-3" data-testid="billing-history">
             <summary className="sum-chev t-sub cursor-pointer font-semibold text-slate-800">결제 내역 {s.payments.length}건</summary>
