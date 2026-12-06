@@ -10,11 +10,14 @@ import { Link, useLocation } from 'react-router-dom'
 import { useCustomerAudience } from '../../config/customerAudience'
 import { setBillingLocked } from '../../lib/billingLock'
 import { BILLING_CHANGED, loadBillingState } from '../../services/billing'
+import { SURVEY_PATH } from '../../services/trialSurvey'
+import { useTrialSurvey } from '../../pages/billing/useTrialSurvey'
 
 export function BillingLockLine() {
   const customer = useCustomerAudience()
   const { pathname } = useLocation()
   const [locked, setLocked] = useState(false)
+  const survey = useTrialSurvey()
   useEffect(() => {
     if (!customer) {
       setLocked(false)
@@ -43,6 +46,12 @@ export function BillingLockLine() {
       <p className="t-sub min-w-0 flex-1 basis-56 break-keep text-slate-800">
         <b className="text-danger-700">이용 기간이 끝나 읽기만 돼요</b> — 자료 보기 · 내려받기는 그대로예요.
       </p>
+      {/* D-750 아직 결제 전 무료 기간 고객 — 설문에 답하면 그 순간 무료 n일 더(읽기만이 바로 풀림) */}
+      {survey?.available && (
+        <Link to={SURVEY_PATH} className="t-sub font-semibold whitespace-nowrap text-brand-700 underline" data-testid="billing-lock-survey" data-guide="fn-survey">
+          설문 답하고 {survey.days}일 더 쓰기 →
+        </Link>
+      )}
       <Link to="/settings?focus=billing" className="t-sub font-semibold whitespace-nowrap text-brand-700 underline" data-testid="billing-lock-pay">
         결제하고 다시 쓰기 →
       </Link>

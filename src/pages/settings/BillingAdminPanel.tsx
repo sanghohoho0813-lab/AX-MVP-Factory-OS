@@ -6,6 +6,7 @@
  *  - '기간이 끝나면 읽기만' 은 따로 켠다 — 켜기 전에 바로 읽기만이 될 고객 수를 알려 준다.
  *  - 요금 · 결제 기간 AI 한도 · 구독 고객 목록(상태 · 기간 · 받은 돈) · [지금 정기 결제 돌리기](예약이 꺼져 있는 동안)는 접어 둔 칸에서.
  *  - 그 고객의 업체 · 서류 · 기록은 여기서도 보이지 않는다(계정 · 결제 상태만).
+ *  - D-750 무료 기간 설문 — 답하면 늘려 줄 날 수(0 = 끔) · 답 목록(이메일 · 고른 것 · 바라는 점 · 때). 0041 전이면 판이 없다.
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Panel } from '../../components/ui/Panel'
@@ -23,6 +24,8 @@ import {
   type BillingAdmin,
   type BillingServer,
 } from '../../services/billing'
+import { koDay } from '../../services/aiAccess'
+import { loadSurveyAdmin, saveSurveyDays, surveyAnswerLine, type SurveyAdmin } from '../../services/trialSurvey'
 
 const inputCls = 'mt-1 min-h-11 w-full rounded-(--radius-control) border border-slate-300 bg-white px-3 text-[1rem] text-slate-900 focus:border-brand-500 focus:outline-none'
 
@@ -35,6 +38,8 @@ export function BillingAdminPanel({ focus = false }: { focus?: boolean }) {
   const [price, setPrice] = useState('')
   const [units, setUnits] = useState('')
   const [renew, setRenew] = useState('')
+  const [survey, setSurvey] = useState<SurveyAdmin | null>(null)
+  const [surveyDays, setSurveyDays] = useState('')
   const ref = useRef<HTMLDivElement>(null)
 
   const read = useCallback(async () => {
@@ -44,6 +49,10 @@ export function BillingAdminPanel({ focus = false }: { focus?: boolean }) {
       setPrice(String(next.config.price))
       setUnits(next.config.monthlyUnits === null ? '' : String(next.config.monthlyUnits))
       setServer(await loadBillingServer())
+      // D-750 무료 기간 설문(0041 뒤에만 — 없으면 판을 그리지 않는다)
+      const sv = await loadSurveyAdmin()
+      setSurvey(sv)
+      if (sv) setSurveyDays(String(sv.days))
     }
   }, [])
   useEffect(() => {
@@ -170,6 +179,55 @@ export function BillingAdminPanel({ focus = false }: { focus?: boolean }) {
           </div>
           <p className="mt-2 text-[0.9375rem] break-keep text-slate-600">정기 결제 예약은 아직 꺼져 있어요 — 켜기 전까지는 이 단추로 하루 한 번 돌려 주세요(기간 끝 3일 전부터 차례 · 앞당겨 결제해도 기간은 끝에서 이어져요 · 확인 중인 결제도 같이 정리).</p>
         </details>
+        {survey && (
+          <details className="mt-3 border-t border-slate-100 pt-3" data-testid="survey-admin" data-days={survey.days} data-guide="fn-survey">
+            <summary className="sum-chev cursor-pointer text-[0.9375rem] font-semibold text-slate-800">
+              무료 기간 설문 — {survey.days > 0 ? `답하면 ${survey.days}일 더` : '꺼짐'} · 답 {survey.count}개
+            </summary>
+            <p className="mt-2 text-[0.9375rem] break-keep text-slate-700">
+              무료 기간 고객이 설문 5개에 답하면 이용 기간이 늘어요(한 사람 한 번 · 결제한 사람은 빼고). 고객 업체 자료는 여기서도 안 보여요.
+            </p>
+            <div className="mt-3 flex flex-wrap items-end gap-3">
+              <label className="text-[0.9375rem] text-slate-700">
+                늘려 줄 날(0 = 끔 · 30일까지)
+                <input type="number" inputMode="numeric" min={0} max={30} value={surveyDays} onChange={(e) => setSurveyDays(e.target.value)} className={`${inputCls} max-w-40`} data-testid="survey-admin-days" />
+              </label>
+              <Button
+                variant="secondary"
+                disabled={busy || !/^\d{1,2}$/.test(surveyDays) || Number(surveyDays) > 30 || Number(surveyDays) === survey.days}
+                onClick={async () => {
+                  setBusy(true)
+                  try {
+                    const next = await saveSurveyDays(Number(surveyDays))
+                    setSurvey(next)
+                    toast.showToast(next.days > 0 ? `설문에 답하면 ${next.days}일 더 — 저장했어요.` : '설문을 껐어요.')
+                  } catch (e) {
+                    toast.showToast(e instanceof Error ? e.message : '저장하지 못했어요.')
+                  } finally {
+                    setBusy(false)
+                  }
+                }}
+                data-testid="survey-admin-save"
+              >
+                저장
+              </Button>
+            </div>
+            {survey.items.length > 0 && (
+              <ul className="mt-3 flex flex-col divide-y divide-slate-100">
+                {survey.items.slice(0, 50).map((x, i) => (
+                  <li key={`${x.email}-${i}`} className="py-2 text-[0.9375rem]" data-testid="survey-admin-item">
+                    <p className="flex flex-wrap items-baseline gap-x-3">
+                      <span className="min-w-0 font-semibold break-all text-slate-900">{x.email}</span>
+                      <span className="text-slate-600">{koDay(x.at)}</span>
+                    </p>
+                    <p className="break-keep text-slate-700">{surveyAnswerLine(x.answers)}</p>
+                    {x.answers.wish && <p className="break-keep text-slate-800">“{x.answers.wish}”</p>}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </details>
+        )}
       </Panel>
       <ConfirmModal
         open={ask === 'enable'}

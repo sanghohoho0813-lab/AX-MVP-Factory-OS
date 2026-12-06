@@ -13,6 +13,7 @@ import { Panel } from '../../components/ui/Panel'
 import { Button } from '../../components/ui/Button'
 import { ConfirmModal } from '../../components/ui/ConfirmModal'
 import { useToast } from '../../components/ui/toastContext'
+import { TrialSurveyLine } from '../billing/TrialSurveyLine'
 import { useCustomerAudience } from '../../config/customerAudience'
 import { koDay } from '../../services/aiAccess'
 import {
@@ -135,6 +136,8 @@ export function BillingPanel({ focus = false }: { focus?: boolean }) {
         <p className="t-sub mt-0.5 break-keep text-slate-700" data-testid="billing-detail">
           {sum.detail}
         </p>
+        {/* D-750 무료 기간 설문(대상일 때만 한 줄) */}
+        <TrialSurveyLine inside />
         <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
           {mainBtn}
           {sum.action === 'pay' && s.hasCard && (

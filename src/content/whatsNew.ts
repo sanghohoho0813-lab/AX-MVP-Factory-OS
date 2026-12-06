@@ -25,6 +25,14 @@ export const WHATS_NEW_MAX = 10
 
 export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
   {
+    id: 'trial-survey',
+    date: '2026-12-06',
+    title: '무료 기간에 설문 5개에 답하면 — 무료로 7일 더 써요',
+    how: "설정 › 요금제 · 결제(또는 설정 맨 위)의 '설문 5개에 답하면 무료 7일 더' 를 누르세요. 한 화면에 한 질문씩, 고르면 바로 다음으로 가요. 한 사람 한 번이에요.",
+    path: '/settings?focus=billing',
+    cta: '설정 열기',
+  },
+  {
     id: 'find-sent',
     date: '2026-12-04',
     title: '보낸 안내 문구도 찾기에서 다시 찾아요',
@@ -94,12 +102,6 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
     how: "'일정 열어 줘' 처럼 쓰면 그 화면으로 바로 가요. 궁금한 것은 그대로 물어보세요. 작게 두고 싶으면 [한 줄로] 를 누르면 기억해요.",
     path: '/',
     cta: '오늘 열기',
-  },
-  {
-    id: 'ai-keep-going',
-    date: '2026-11-19',
-    title: 'AI 에 물어 놓고 다른 화면 · 다른 앱에 다녀와도 답이 와요',
-    how: '휴대폰에서 다른 앱을 보고 돌아와도 같은 질문을 다시 누를 필요 없어요 — 돌아오면 답을 받아 와요. 같은 질문은 한 번만 셉니다.',
   },
 ]
 

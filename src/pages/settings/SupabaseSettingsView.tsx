@@ -34,6 +34,7 @@ import { AccountViewPanel, AccountViewRow } from './AccountViewPanel'
 import { BrandSettingsPanel } from './BrandSettingsPanel'
 import { AiUsagePanel } from './AiUsagePanel'
 import { BillingPanel } from './BillingPanel'
+import { TrialSurveyLine } from '../billing/TrialSurveyLine'
 import { BillingAdminPanel } from './BillingAdminPanel'
 import { AccountSwitchItems } from '../../components/layout/AccountSwitch'
 import { FeedbackNavButton } from '../../components/feedback/FeedbackNavButton'
@@ -303,6 +304,8 @@ export function SupabaseSettingsView() {
         <BrandSettingsPanel />
         {/* D-749 요금제 · 결제(구독 고객 · 결제 켜짐 · 0040 뒤에만) */}
         <BillingPanel focus={focus === 'billing'} />
+        {/* D-750 설문 5개 → 무료 7일 더 — 결제 칸이 없을 때(결제 받기 꺼짐)만 따로 한 줄(결제 칸이 있으면 그 안에) */}
+        <TrialSurveyLine />
         {/* SAAS-2 이번 달 AI 사용량(서버 장부가 센 값) */}
         <AiUsagePanel focus={focus === 'usage'} />
         <Panel title="내 정보">

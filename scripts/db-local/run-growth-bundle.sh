@@ -22,7 +22,7 @@ blks() { su postgres -c "psql -At -F '|' -d $DB -c \"\$(cat)\"" 2>&1; }
 one() { su postgres -c "psql -At -d $DB" <<<"$1" 2>&1; }
 BAD=0
 check() { if [ "$2" = "$3" ]; then echo "PASS  $1 = $2"; else echo "FAIL  $1 = $2 (기대 $3)"; BAD=1; fi; }
-LATER='20261127000033_customer_growth|20261128000034_result_receipts|20261128000035_result_new|20261128000036_recommendations|20261130000037_growth_core|20261130000038_growth_phase2|20261201000039_growth_phase3|20261205000040_billing'
+LATER='20261127000033_customer_growth|20261128000034_result_receipts|20261128000035_result_new|20261128000036_recommendations|20261130000037_growth_core|20261130000038_growth_phase2|20261201000039_growth_phase3|20261205000040_billing|20261206000041_trial_survey'
 
 # 운영 모양 — 0032 까지(0033 뒤 것은 빼고 차례대로). 인자로 더 뺄 것을 줄 수 있다(③)
 fresh() {

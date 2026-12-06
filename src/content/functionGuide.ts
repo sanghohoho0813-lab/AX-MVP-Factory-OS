@@ -1007,6 +1007,15 @@ export const FUNCTION_GUIDES: Readonly<Record<string, FunctionGuide>> = {
     hiddenForPilot: true,
     basicHidden: true,
   },
+  // D-750 무료 기간 설문 — 설문 5개에 답하면 무료 기간이 늘어요(고객 · 대표 판 같은 열쇠)
+  'fn-survey': {
+    label: '설문 답하고 무료 기간 늘리기',
+    menu: 'settings',
+    what: '무료 기간에 설문 5개(하시는 일 · 고객사 수 · 도움이 된 것 · 요금 생각 · 바라는 점)에 답하면 무료 기간이 며칠 더 늘어요.',
+    why: '써 보신 느낌을 듣고 더 좋게 만들려고 있어요. 답해 주신 만큼 더 써 보실 수 있게 했어요.',
+    effect: '한 사람 한 번이에요. 기간이 끝나 읽기만이 됐어도 답하면 바로 다시 써요. 결제한 뒤에는 설문 줄이 나오지 않아요.',
+    next: '받은 답으로 자주 바라시는 기능부터 만들어요.',
+  },
   // D-635 대표 설정 › 작업공간 — 가입 신청 승인 · 거절(팀장 · 고객 화면에는 없음)
   'fn-signup-requests': {
     label: '가입 신청',

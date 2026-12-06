@@ -14,7 +14,7 @@ psqlq() { su postgres -c "psql -q -v ON_ERROR_STOP=1 -d $DB"; }
 su postgres -c "dropdb --if-exists $DB; createdb $DB"
 psqlq < $DIR/supabase-shim.sql > /dev/null
 for f in supabase/migrations/*.sql; do
-  case "$f" in *_os_access_pilot.sql|*_owner_views_pilot.sql|*_owner_ai_workspace.sql|*_customer_audience.sql|*_support_messages.sql|*_view_consent.sql|*_view_always.sql|*_intake_links.sql|*_self_signup.sql|*_signup_approval.sql|*_upload_links.sql|*_customer_growth.sql|*_result_receipts.sql|*_result_new.sql|*_recommendations.sql|*_growth_core.sql|*_growth_phase2.sql|*_growth_phase3.sql|*_billing.sql) continue ;; esac
+  case "$f" in *_os_access_pilot.sql|*_owner_views_pilot.sql|*_owner_ai_workspace.sql|*_customer_audience.sql|*_support_messages.sql|*_view_consent.sql|*_view_always.sql|*_intake_links.sql|*_self_signup.sql|*_signup_approval.sql|*_upload_links.sql|*_customer_growth.sql|*_result_receipts.sql|*_result_new.sql|*_recommendations.sql|*_growth_core.sql|*_growth_phase2.sql|*_growth_phase3.sql|*_billing.sql|*_trial_survey.sql) continue ;; esac
   psqlq < "$f" > /dev/null
 done
 
@@ -115,3 +115,4 @@ psqlq < supabase/migrations/20261130000038_growth_phase2.sql > /dev/null
 psqlq < supabase/migrations/20261201000039_growth_phase3.sql > /dev/null
 # 0040 — D-749 구독 결제(무료 7일 · 카드 자동결제 · 기간 끝나면 읽기만 — 기본 꺼짐) — 0019 · 0022 · 0024 · 0028 뒤 · 고객 자료 표가 다 생긴 뒤(읽기만 문을 모든 표에 단다)
 psqlq < supabase/migrations/20261205000040_billing.sql > /dev/null
+psqlq < supabase/migrations/20261206000041_trial_survey.sql > /dev/null

@@ -19,6 +19,14 @@
  *   BE15 대표 [지금 정기 결제 돌리기] → 차례 1 · 결제 1 · renew 1줄 · 기간 늘어남
  *   BE16 390 휴대폰 — 고객 칸 넘침 0 · 단추 40px 이상
  *   BE17 브라우저로 간 응답에 토스 비밀 키 · 서버 비밀값 · 결제 키 0 · JS 오류 0
+ *   D-750 무료 기간 설문(0041)
+ *   BE2b 결제 꺼짐 · 무료 기간 고객 → 설정에 '설문 5개에 답하면 무료 7일 더' 따로 한 줄(결제 칸이 없어도)
+ *   BE5b 결제 켜짐 → 그 한 줄이 요금제 · 결제 칸 안으로(따로 한 줄은 없음)
+ *   BE18 기간이 끝나 읽기만이 된 무료 기간 고객(390) → 오늘 맨 위 한 줄 [설문 답하고 7일 더 쓰기] → 설문 1/5
+ *   BE19 한 화면 한 질문 — 고르면 다음 · [← 이전] · 5/5 자유 글 · 넘침 0 · 단추 40px
+ *   BE20 보내면 '무료 기간이 M월 D일까지로 늘었어요' · DB 이용 기간 = 지금 + 7일 · 답 정리(줄바꿈 → 한 칸)
+ *   BE21 [오늘 화면으로] → 읽기만 한 줄 사라짐 · REST 쓰기 다시 됨 · 설정 설문 줄 0 · 설문 주소 다시 열면 '이미 답하셨어요'
+ *   BE22 대표 설정 › 요금제 · 결제(구독 고객) › 무료 기간 설문 — 답 1개 · 이메일 · 고른 것 · 바라는 점 · 업체 자료 0
  *
  *   node e2e/billing.mjs [사진 폴더]   (pg_ctlcluster 16 main start 먼저 · root)
  */
@@ -48,7 +56,8 @@ function check(name, ok, detail) {
 const OWNER = { id: '0e000000-0000-4000-8000-0000000000a1', email: 'owner@e2e.kr', password: 'owner-pass' }
 const PILOT = { id: '0e000000-0000-4000-8000-0000000000b1', email: 'pilot@e2e.kr', password: 'pilot-pass' }
 const CUSTOMER = { id: '0e000000-0000-4000-8000-0000000000d1', email: 'customer@e2e.kr', password: 'customer-pass' }
-const USERS = [OWNER, PILOT, CUSTOMER]
+const TRIAL = { id: '0e000000-0000-4000-8000-0000000000e1', email: 'trial@e2e.kr', password: 'trial-pass' }
+const USERS = [OWNER, PILOT, CUSTOMER, TRIAL]
 
 // ---------- DB ----------
 execSync('bash scripts/db-local/e2e-pilot-db.sh', { stdio: 'ignore', env: { ...process.env, AXE2E_DB: DB } })
@@ -59,6 +68,12 @@ sql(readFileSync('supabase/manual/customer_provision.sql', 'utf8').replace('여�
 // 무료 기간(시험) 3일 남음 — 0028/0029 로 열린 것과 같은 모양
 sql(`update public.ai_entitlements set plan = 'trial', active_until = now() + interval '3 days' where user_id = '${CUSTOMER.id}';`)
 const CWS = sql(`select id from public.workspaces where owner_id = '${CUSTOMER.id}'`)
+// D-750 설문 시험용 두 번째 무료 기간 고객 — 기간이 이미 끝남(읽기만을 켜면 잠김)
+sql(`insert into auth.users (id, email, raw_user_meta_data) values ('${TRIAL.id}', '${TRIAL.email}', '{"display_name":"이설문"}') on conflict do nothing;
+insert into public.profiles (id, email, display_name) values ('${TRIAL.id}', '${TRIAL.email}', '이설문') on conflict (id) do nothing;`)
+sql(readFileSync('supabase/manual/customer_provision.sql', 'utf8').replace('여기에_고객_이메일@example.com', TRIAL.email).replace("'고객 작업공간'", "'설문 고객'"))
+sql(`update public.ai_entitlements set plan = 'trial', active_until = now() - interval '1 day' where user_id = '${TRIAL.id}';`)
+const TWS = sql(`select id from public.workspaces where owner_id = '${TRIAL.id}'`)
 const SERVER_SECRET = 'qa-billing-server-secret-0123456789-abcdef'
 const hash = execSync(`printf '%s' '${SERVER_SECRET}' | sha256sum | cut -c1-64`).toString().trim()
 sql(readFileSync('supabase/manual/billing_secret_set.sql', 'utf8').replaceAll('여기에_64자리_해시', hash))
@@ -174,10 +189,15 @@ const supaRoute = async (r) => {
     const fwd = { ...headers }
     delete fwd['host']
     if (!whoOf(fwd['authorization'])) delete fwd['authorization']
-    const res = await r.fetch({ url: `http://127.0.0.1:${PGRST_PORT}${p.slice('/rest/v1'.length)}${url.search}`, headers: fwd })
-    const text = await res.text()
-    toBrowser.push(text)
-    return r.fulfill({ status: res.status(), headers: { ...res.headers(), 'access-control-allow-origin': '*' }, body: text })
+    // 화면을 옮기는 사이 끊긴 요청은 조용히 버린다(받은 응답이 이미 치워져도 시험 전체가 멈추지 않게)
+    try {
+      const res = await r.fetch({ url: `http://127.0.0.1:${PGRST_PORT}${p.slice('/rest/v1'.length)}${url.search}`, headers: fwd })
+      const text = await res.text()
+      toBrowser.push(text)
+      return await r.fulfill({ status: res.status(), headers: { ...res.headers(), 'access-control-allow-origin': '*' }, body: text })
+    } catch {
+      return r.abort().catch(() => {})
+    }
   }
   return r.fulfill(jr([]))
 }
@@ -228,6 +248,15 @@ async function login(u, viewport = { width: 1440, height: 900 }) {
   await page.waitForLoadState('networkidle')
   return { ctx, page }
 }
+// 로그인 직후 앱이 늦게 오늘 화면(/)으로 옮기는 일이 있다(휴대폰에서 드물게 — BE16 이 두 번 겪음) — 도착한 주소가 다르면 한 번 더
+async function gotoStable(page, url) {
+  const want = new URL(url).pathname
+  for (let i = 0; i < 3; i += 1) {
+    await page.goto(url, { waitUntil: 'networkidle' })
+    await page.waitForTimeout(400)
+    if (new URL(page.url()).pathname === want) return
+  }
+}
 const restAs = async (u, method, path, body) => {
   const r = await fetch(`http://127.0.0.1:${PGRST_PORT}${path}`, { method, headers: { authorization: `Bearer ${jwt(u)}`, 'content-type': 'application/json', Prefer: 'return=representation' }, body: body ? JSON.stringify(body) : undefined })
   return { status: r.status, text: await r.text() }
@@ -244,6 +273,11 @@ try {
     await page.goto(`${OS}/settings`, { waitUntil: 'networkidle' })
     await page.waitForTimeout(800)
     check('BE2 결제 꺼짐 → 고객 설정에 요금제 · 결제 칸 없음(설정 화면은 그대로)', (await page.getByTestId('billing').count()) === 0 && (await page.getByTestId('settings-pilot').count()) === 1)
+    await page.getByTestId('survey-offer-box').waitFor({ timeout: 8000 }).catch(() => {})
+    const box2 = await page.getByTestId('survey-offer-box').count()
+    const t2 = box2 ? await page.getByTestId('survey-offer').innerText() : ''
+    check('BE2b 결제 꺼짐이어도 무료 기간 고객 설정에 "설문 5개에 답하면 무료 7일 더 →" 따로 한 줄', box2 === 1 && t2 === '설문 5개에 답하면 무료 7일 더 →', { box2, t2 })
+    await shot(page, 'be2b-survey-line')
     await ctx.close()
   }
 
@@ -290,6 +324,8 @@ try {
     const title = await page.getByTestId('billing-title').innerText()
     check('BE5 고객 → 무료 기간 · M월 D일까지(3일 남음) · [카드 등록하고 결제하기] · 시험 결제', title === `무료 기간 · ${kday(trialEnd)}까지(3일 남음)` && (await page.getByTestId('billing-start').isEnabled()) && (await page.getByTestId('billing-test-mode').count()) === 1, title)
     await shot(page, 'be5-customer-trial')
+    const inPanel = await page.getByTestId('billing').getByTestId('survey-offer').count()
+    check('BE5b 결제 켜짐 → 설문 줄은 요금제 · 결제 칸 안(따로 한 줄은 없음)', inPanel === 1 && (await page.getByTestId('survey-offer-box').count()) === 0, { inPanel })
     await page.getByTestId('billing-start').click()
     await page.waitForURL(/\/billing\/done/, { timeout: 15000 })
     await page.getByTestId('billing-return').waitFor()
@@ -375,7 +411,7 @@ try {
     await page.waitForFunction(() => document.querySelector('[data-testid="billing-admin"]')?.getAttribute('data-enforce') === '1', null, { timeout: 8000 }).catch(() => {})
     await page.getByTestId('billing-admin-customers').locator('summary').click()
     const line = (await page.getByTestId('billing-admin-customer').allInnerTexts()).join(' / ')
-    check('BE12a 대표 — 바로 읽기만이 될 고객 1명 안내 → 켜짐(DB) · 고객 목록 한 줄(이메일 · 상태 · 받은 돈) · 업체 자료 0', dt.includes('1명') && sql('select enforce from public.billing_config') === 't' && line.includes(CUSTOMER.email) && line.includes('받은 돈 39,000원') && !line.includes('업체'), { dt: dt.slice(0, 120), line })
+    check('BE12a 대표 — 바로 읽기만이 될 고객 2명 안내(기간 끝난 CUSTOMER · 설문 시험 TRIAL) → 켜짐(DB) · 고객 목록 한 줄(이메일 · 상태 · 받은 돈) · 업체 자료 0', dt.includes('2명') && sql('select enforce from public.billing_config') === 't' && line.includes(CUSTOMER.email) && line.includes('받은 돈 39,000원') && !line.includes('업체'), { dt: dt.slice(0, 120), line })
     await shot(page, 'be12-owner-enforce')
     await ctx.close()
   }
@@ -431,7 +467,7 @@ try {
   // BE16 390
   {
     const { ctx, page } = await login(CUSTOMER, { width: 390, height: 844 })
-    await page.goto(`${OS}/settings?focus=billing`, { waitUntil: 'networkidle' })
+    await gotoStable(page, `${OS}/settings?focus=billing`)
     await page.getByTestId('billing').waitFor({ timeout: 15000 }).catch(async (e) => {
       if (SHOTS) await page.screenshot({ path: `${SHOTS}/be16-missing.png` })
       console.log('BE16 칸 없음 — 주소', page.url(), '글', (await page.locator('main').innerText().catch(() => '')).slice(0, 300).replace(/\n/g, ' / '))
@@ -446,6 +482,76 @@ try {
     })
     check('BE16 390 — 옆 넘침 0 · 칸 밖으로 나간 글자 0 · 큰 단추 40px 이상', m.over <= 0 && m.wide === 0 && m.btns.length > 0 && Math.max(...m.btns) >= 40, m)
     await shot(page, 'be16-phone')
+    await ctx.close()
+  }
+
+  // BE18 ~ BE21 D-750 무료 기간 설문 — 기간이 끝나 읽기만이 된 무료 기간 고객(휴대폰 390)
+  {
+    const { ctx, page } = await login(TRIAL, { width: 390, height: 844 })
+    await gotoStable(page, `${OS}/`)
+    await page.getByTestId('billing-lock-survey').waitFor({ timeout: 10000 }).catch(() => {})
+    const lockT = await page.getByTestId('billing-lock-line').innerText().catch(() => '')
+    const before = await restAs(TRIAL, 'POST', '/operations_clients', { id: 'trial-bill-1', workspace_id: TWS, company_name: '설문 전', payload: {} })
+    check('BE18 읽기만이 된 무료 기간 고객 — 오늘 맨 위 한 줄에 [설문 답하고 7일 더 쓰기] · REST 쓰기 막힘', /설문 답하고 7일 더 쓰기/.test(lockT) && before.status === 403, { lockT, s: before.status })
+    await shot(page, 'be18-lock-survey')
+    await page.getByTestId('billing-lock-survey').click()
+    await page.waitForURL(/\/billing\/survey/, { timeout: 10000 })
+    await page.waitForFunction(() => document.querySelector('[data-testid="survey"]')?.getAttribute('data-view') === 'ask', null, { timeout: 10000 }).catch(() => {})
+    const p1 = await page.getByTestId('survey-progress').innerText()
+    const q1 = await page.getByTestId('survey-question').innerText()
+    const m = await page.evaluate(() => {
+      const over = document.documentElement.scrollWidth - window.innerWidth
+      const hs = [...document.querySelectorAll('[data-testid="survey-choice"]')].map((b) => Math.round(b.getBoundingClientRect().height))
+      return { over, hs }
+    })
+    check('BE19 설문 1/5 "어떤 일을 하세요?" · 고르는 단추 6개 모두 40px 이상 · 옆 넘침 0', p1 === '1 / 5' && q1 === '어떤 일을 하세요?' && m.hs.length === 6 && Math.min(...m.hs) >= 40 && m.over <= 0, { p1, q1, m })
+    await shot(page, 'be19-survey-q1')
+    await page.locator('[data-testid="survey-choice"][data-value="consulting"]').click()
+    await page.locator('[data-testid="survey-choice"][data-value="20to50"]').click()
+    await page.getByTestId('survey-back').click()
+    const pBack = await page.getByTestId('survey-progress').innerText()
+    await page.locator('[data-testid="survey-choice"][data-value="5to20"]').click()
+    await page.locator('[data-testid="survey-choice"][data-value="assistant"]').click()
+    const q4 = await page.getByTestId('survey-question').innerText()
+    await page.locator('[data-testid="survey-choice"][data-value="pricey"]').click()
+    const p5 = await page.getByTestId('survey-progress').innerText()
+    await page.getByTestId('survey-wish').fill('카톡 알림도 있으면\n좋겠어요')
+    const over5 = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+    const sendH = await page.getByTestId('survey-send').evaluate((b) => Math.round(b.getBoundingClientRect().height))
+    check('BE19b [← 이전] 으로 2/5 다시 · 4/5 "월 39,000원이면 어떠세요?" · 5/5 자유 글 · 넘침 0 · 보내기 단추 40px 이상', pBack === '2 / 5' && q4 === '월 39,000원이면 어떠세요?' && p5 === '5 / 5' && over5 <= 0 && sendH >= 40, { pBack, q4, p5, over5, sendH })
+    await shot(page, 'be19b-survey-q5')
+    await page.getByTestId('survey-send').click()
+    await page.getByTestId('survey-done').waitFor({ timeout: 10000 }).catch(() => {})
+    const doneT = await page.getByTestId('survey-done').innerText().catch(() => '')
+    const until = sql(`select active_until from public.ai_entitlements where user_id = '${TRIAL.id}'`)
+    const ok20 = sql(`select concat_ws('|', (abs(extract(epoch from (e.active_until - (now() + interval '7 days')))) < 120)::text, s.answers->>'work', s.answers->>'clients', s.answers->>'wish', s.days) from public.ai_entitlements e join public.trial_surveys s on s.user_id = e.user_id where e.user_id = '${TRIAL.id}'`)
+    check('BE20 보내면 "무료 기간이 M월 D일까지로 늘었어요" · DB 기간 = 지금 + 7일 · 답(이전으로 고친 값) · 줄바꿈 → 한 칸', doneT === `무료 기간이 ${kday(until)}까지로 늘었어요` && ok20 === 'true|consulting|5to20|카톡 알림도 있으면 좋겠어요|7', { doneT, ok20 })
+    await shot(page, 'be20-survey-done')
+    await page.getByTestId('survey-home').click()
+    await page.waitForURL((x) => x.pathname === '/', { timeout: 10000 }).catch(() => {})
+    await page.waitForTimeout(800)
+    const lockAfter = await page.getByTestId('billing-lock-line').count()
+    const after = await restAs(TRIAL, 'POST', '/operations_clients', { id: 'trial-bill-2', workspace_id: TWS, company_name: '설문 뒤', payload: {} })
+    await page.goto(`${OS}/settings?focus=billing`, { waitUntil: 'networkidle' })
+    await page.waitForTimeout(800)
+    const offerAfter = (await page.getByTestId('survey-offer').count()) + (await page.getByTestId('survey-offer-box').count())
+    await page.goto(`${OS}/billing/survey`, { waitUntil: 'networkidle' })
+    await page.getByTestId('survey-closed').waitFor({ timeout: 8000 }).catch(() => {})
+    const closedT = await page.getByTestId('survey-closed').innerText().catch(() => '')
+    check('BE21 오늘 화면 — 읽기만 한 줄 사라짐 · REST 쓰기 다시 됨 · 설정 설문 줄 0 · 다시 열면 "이미 설문에 답하셨어요"', lockAfter === 0 && after.status === 201 && offerAfter === 0 && closedT.startsWith('이미 설문에 답하셨어요'), { lockAfter, s: after.status, offerAfter, closedT })
+    await ctx.close()
+  }
+  // BE22 대표 — 설문 판
+  {
+    const { ctx, page } = await login(OWNER)
+    await page.goto(`${OS}/settings?tab=workspace&focus=billing-admin`, { waitUntil: 'networkidle' })
+    await page.getByTestId('survey-admin').waitFor({ timeout: 10000 })
+    await page.getByTestId('survey-admin').locator('summary').click()
+    const sum22 = await page.getByTestId('survey-admin').locator('summary').innerText()
+    const items = await page.getByTestId('survey-admin-item').allInnerTexts()
+    check('BE22 대표 설문 판 — "답하면 7일 더 · 답 1개" · 이메일 · 고른 것 한 줄 · 바라는 점 · 업체 · 작업공간 이름 0',
+      /답하면 7일 더 · 답 1개/.test(sum22) && items.length === 1 && items[0].includes(TRIAL.email) && items[0].includes('경영 컨설팅 · 5~20곳 · AI 비서 · 조금 비싸요') && items[0].includes('카톡 알림도 있으면 좋겠어요') && !items[0].includes('설문 고객'), { sum22, items })
+    await shot(page, 'be22-owner-survey')
     await ctx.close()
   }
 

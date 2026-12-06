@@ -10,7 +10,21 @@
  */
 import handler, { PENDING_RECHECK_SECONDS, chargeOne } from '../../../api/billing.js'
 import { basicAuth, cardLabel, declineText, tossConfig } from '../../../api/_billing/toss.js'
+import { readFileSync } from 'node:fs'
 import { errorText } from '../../lib/errorText'
+import {
+  SURVEY_QUESTIONS,
+  buildSurveyPayload,
+  cleanWish,
+  parseSurveyAdmin,
+  parseSurveyState,
+  surveyAnswerLine,
+  surveyComplete,
+  surveyDoneText,
+  surveyErrorText,
+  surveyLabel,
+  surveyOfferText,
+} from '../trialSurvey'
 import { BILLING_LOCKED_TEXT } from '../../lib/billingLock'
 import { adminCustomerLine, billingSummary, failReturnText, parseBillingAdmin, parseBillingResult, parseBillingState, showBillingPanel, won, wouldLockCount } from '../billing'
 
@@ -336,6 +350,33 @@ async function main() {
   check('BU11 대표 목록 한 줄 — 자동결제 · 받은 돈 / 무료 기간 끝남 / 기간 없음 / 실패 2번', adminCustomerLine(admin.customers[0], now) === '자동결제 · 1월 10일까지 · 받은 돈 78,000원' && adminCustomerLine(admin.customers[1], now) === '무료 기간 · 12월 1일에 끝남' && adminCustomerLine(admin.customers[2], now) === '결제 전 · 기간 없음' && adminCustomerLine(admin.customers[3], now).startsWith('결제 실패 2번'), admin.customers.map((c) => adminCustomerLine(c, now)))
   check('BU12 읽기만을 켜면 바로 읽기만이 될 고객 = 2명(끝남 · 기간 없음)', wouldLockCount(admin, now) === 2)
   check('BU13 대표가 아니면 목록 null', parseBillingAdmin({ role: 'none' }) === null)
+
+  /* ---------- SV 무료 기간 설문(D-750) — 화면 규칙 · DB 와 같은 값 ---------- */
+  const sv = parseSurveyState({ available: true, reason: 'ok', days: 7, price: 39000, activeUntil: '2026-12-08T03:00:00Z', doneAt: null, untilAfter: null })!
+  check('SV1 상태 — 할 수 있음 · 7일 · 월 39000 · 글 "설문 5개에 답하면 무료 7일 더"', sv.available && sv.days === 7 && sv.price === 39000 && surveyOfferText(sv) === '설문 5개에 답하면 무료 7일 더', sv)
+  check('SV2 모르는 까닭 → null(그리지 않음) · done 인데 available true 로 와도 할 수 없음 · 날 수는 0~30',
+    parseSurveyState({ available: true, reason: 'weird' }) === null && parseSurveyState({ available: true, reason: 'done' })!.available === false && parseSurveyState({ reason: 'ok', available: true, days: 99 })!.days === 30 && parseSurveyState(null) === null)
+  check('SV3 자유 글 정리 — 줄바꿈 · 탭 → 한 칸 · 보이지 않는 글자 빼기 · 앞뒤 공백 · 500자', cleanWish('  대표님께\n\t카톡' + String.fromCharCode(7) + ' 알림  ') === '대표님께 카톡 알림' && cleanWish('가'.repeat(600)).length === 500)
+  const full = { work: 'consulting', clients: '5to20', helpful: 'assistant', price: 'pricey', wish: ' 좋아요\n ' }
+  check('SV4 다 답해야 보냄 · 정해진 값만 · 보낼 모양은 다섯 칸만',
+    !surveyComplete({ work: 'tax' }) && buildSurveyPayload({ ...full, work: 'hacker' }) === null && JSON.stringify(buildSurveyPayload({ ...full, extra: 'x' } as never)) === JSON.stringify({ work: 'consulting', clients: '5to20', helpful: 'assistant', price: 'pricey', wish: '좋아요' }))
+  // DB(0041 trial_survey_clean)가 받는 값과 화면 질문의 값이 같아야 한다 — 한쪽만 바꾸면 여기서 걸린다
+  const mig = readFileSync('supabase/migrations/20261206000041_trial_survey.sql', 'utf8')
+  const dbList = (key: string) => {
+    const m = new RegExp(`'${key}', ''\\) not in \\(([^)]*)\\)`).exec(mig)
+    return m ? m[1].split(',').map((x) => x.trim().replace(/'/g, '')).sort() : []
+  }
+  const same = (['work', 'clients', 'helpful', 'price'] as const).every((k) => {
+    const ui = (SURVEY_QUESTIONS.find((q) => q.key === k)?.choices ?? []).map((c) => c.value).sort()
+    return ui.length > 0 && JSON.stringify(ui) === JSON.stringify(dbList(k))
+  })
+  check('SV5 질문 5개(고르는 것 4 + 자유 글 1) · 고르는 값 = DB 가 받는 값(0041)', SURVEY_QUESTIONS.length === 5 && SURVEY_QUESTIONS[4].key === 'wish' && same, (['work', 'clients', 'helpful', 'price'] as const).map((k) => dbList(k)))
+  check('SV6 값 → 화면 글 · 대표 판 한 줄 · 넷째 질문은 요금이 들어감', surveyLabel('helpful', 'assistant') === 'AI 비서' && surveyAnswerLine(full) === '경영 컨설팅 · 5~20곳 · AI 비서 · 조금 비싸요' && SURVEY_QUESTIONS[3].title(39000) === '월 39,000원이면 어떠세요?')
+  check('SV7 DB 가 막은 까닭 → 한국어 한 줄(원문 0)',
+    /받지 않고/.test(surveyErrorText('survey_off')) && /이미 결제/.test(surveyErrorText('paid')) && /무료 기간 계정/.test(surveyErrorText('no_trial')) && /다시 골라/.test(surveyErrorText('bad_answers')) && !/[A-Za-z]/.test(surveyErrorText('TypeError: x')))
+  check('SV8 끝난 뒤 글 — 무료 기간이 M월 D일까지로 늘었어요', surveyDoneText('2026-12-15T03:00:00Z') === '무료 기간이 12월 15일까지로 늘었어요' && surveyDoneText(null) === '무료 기간이 늘었어요')
+  const sa = parseSurveyAdmin({ role: 'owner', days: 7, count: 1, items: [{ email: 'y@x.kr', answers: { work: 'tax', clients: 'lt5', helpful: 'clients', price: 'ok', wish: '좋아요', extra: 1 }, days: 7, at: '2026-12-06T03:00:00Z' }] })!
+  check('SV9 대표 설문 판 — owner 만 · 답 칸 다섯 · 대표 아니면 null', sa.count === 1 && sa.items[0].answers.wish === '좋아요' && !('extra' in sa.items[0].answers) && parseSurveyAdmin({ role: 'none' }) === null)
 
   console.log(`\nbilling: ${passed} passed, ${failed} failed`)
   if (failed) process.exit(1)

@@ -192,6 +192,19 @@ su postgres -c "psql -q -d $DB -c \"update public.billing_config set secret_hash
 if [ "$a $w $s0 $h0 $h1 $rb $b" = "6 0 0 true true|false|false falsefalse0$pay 6" ]; then out="$out
 PASS  확인 SQL(0040): 1~6 '좋음' · 오류 0 · 비밀값 SQL 값 자리 그대로면 바뀜 0 · 해시만 · 스위치 그대로 → 되돌리기 → 앱 · 서버 함수 못 부름 · 읽기만 막기(트리거 · 문) 0 · 결제 기록 그대로 → 다시 → '좋음'"; else out="$out
 FAIL  확인 SQL(0040): 좋음 $a/6 · 오류 $w · 비밀값 [$s0 $h0 $h1] · 되돌린 뒤 [$rb] (기록 $pay) · 다시 $b/6"; fi
+# D-750 0041 확인(verify_after_0041.sql) — 전부 넣은 DB: 1~4 '좋음' · 오류 0 → 되돌리기 → 앱 · 대표 함수 못 부름 · 설문 답 그대로 → 0041 다시 → '좋음' · 날 수 그대로
+v41() { su postgres -c "psql -At -F '|' -d $DB -c \"\$(cat supabase/manual/verify_after_0041.sql)\"" 2>&1; }
+a=$(v41 | grep -cE '^[1-4]\|.*\|좋음$'); w=$(v41 | grep -c ERROR)
+su postgres -c "psql -q -d $DB -c \"update public.billing_config set survey_days = 9 where id = 1\"" > /dev/null 2>&1
+n0=$(su postgres -c "psql -At -d $DB -c \"select count(*) from public.trial_surveys\"" 2>&1)
+psqlq < supabase/manual/rollback_0041.sql > /dev/null 2>&1
+rb=$(su postgres -c "psql -At -d $DB -c \"select has_function_privilege('authenticated', 'public.trial_survey_state()', 'execute')::text || has_function_privilege('authenticated', 'public.trial_survey_admin()', 'execute')::text || (select count(*) from public.trial_surveys)::text\"" 2>&1)
+psqlq < supabase/migrations/20261206000041_trial_survey.sql > /dev/null 2>&1
+b=$(v41 | grep -cE '^[1-4]\|.*\|좋음$'); d9=$(v41 | grep -E '^5\|' | cut -d'|' -f3)
+su postgres -c "psql -q -d $DB -c \"update public.billing_config set survey_days = 7 where id = 1\"" > /dev/null 2>&1
+if [ "$a $w $rb $b $d9" = "4 0 falsefalse$n0 4 9일" ] && [ "$n0" -ge 1 ]; then out="$out
+PASS  확인 SQL(0041): 1~4 '좋음' · 오류 0 → 되돌리기 → 앱 · 대표 함수 못 부름 · 설문 답 그대로($n0) → 다시 → '좋음' · 대표가 바꾼 날 수 그대로"; else out="$out
+FAIL  확인 SQL(0041): 좋음 $a/4 · 오류 $w · 되돌린 뒤 [$rb] (답 $n0) · 다시 $b/4 · 날 수 [$d9]"; fi
 echo "$out"
 pass=$(echo "$out" | grep -c '^PASS'); bad=$(echo "$out" | grep -cE '^FAIL|ERROR')
 echo "통과 $pass · 실패 $bad"
