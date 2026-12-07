@@ -1,0 +1,657 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<title>컨설턴트 소개 영상 브리프</title>
+<link rel="stylesheet" href="../../node_modules/@fontsource-variable/noto-sans-kr/index.css" />
+<style>
+  @page {
+    size: A4;
+    margin: 16mm 15mm 16mm 15mm;
+    @bottom-left { content: "대외비 · 영상 제작용 배경 자료"; font-family: 'Noto Sans KR Variable'; font-size: 7.5pt; color: #94A3B8; }
+    @bottom-right { content: counter(page) " / " counter(pages); font-family: 'Noto Sans KR Variable'; font-size: 7.5pt; color: #94A3B8; }
+  }
+  @page :first { @bottom-left { content: none; } @bottom-right { content: none; } }
+  :root {
+    --navy: #13233A; --ink: #1E293B; --sub: #475569; --meta: #64748B; --line: #E2E8F0;
+    --gold: #A8763E; --red: #B42318; --green: #0F7B52; --blue: #2457A6; --soft: #F8FAFC;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body { margin: 0; font-family: 'Noto Sans KR Variable', sans-serif; color: var(--ink); font-size: 9.6pt; line-height: 1.62; word-break: keep-all; background: #fff; }
+  h1, h2, h3, h4 { color: var(--navy); margin: 0; line-height: 1.3; }
+  h2 { font-size: 16pt; font-weight: 800; margin: 0 0 3mm; }
+  h3 { font-size: 11.5pt; font-weight: 700; margin: 0 0 2mm; }
+  h4 { font-size: 10pt; font-weight: 700; }
+  p { margin: 0 0 2mm; }
+  ul { margin: 0 0 2mm; padding-left: 4.5mm; }
+  li { margin: 0.6mm 0; }
+  .kicker { font-size: 8pt; font-weight: 700; letter-spacing: 0.18em; color: var(--gold); margin-bottom: 1.5mm; }
+  .lead { font-size: 10.5pt; color: var(--sub); margin-bottom: 4mm; }
+  .page { break-after: page; }
+  .page:last-child { break-after: auto; }
+  .box { border: 1px solid var(--line); border-radius: 3mm; padding: 4mm 4.5mm; margin: 0 0 3.5mm; background: #fff; break-inside: avoid; }
+  .box.soft { background: var(--soft); }
+  .box.warn { border-color: #F4C7C3; }
+  .tag { display: inline-block; font-size: 7.5pt; font-weight: 700; padding: 0.3mm 2.2mm; border-radius: 99px; border: 1px solid var(--line); color: var(--sub); margin-left: 1.5mm; vertical-align: 1px; }
+  .tag.live { color: var(--green); border-color: #B7E3CF; }
+  .tag.soon { color: var(--gold); border-color: #EBD3B6; }
+  .tag.owner { color: var(--blue); border-color: #C5D5EE; }
+  .meta { color: var(--meta); font-size: 8.3pt; }
+  .em { color: var(--navy); font-weight: 700; }
+  .red { color: var(--red); font-weight: 700; }
+  .gold { color: var(--gold); font-weight: 700; }
+  .green { color: var(--green); font-weight: 700; }
+  table { width: 100%; border-collapse: collapse; margin: 0 0 3.5mm; font-size: 8.9pt; }
+  th, td { border: 1px solid var(--line); padding: 1.8mm 2.4mm; text-align: left; vertical-align: top; }
+  th { background: var(--soft); color: var(--navy); font-weight: 700; }
+  tr { break-inside: avoid; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 3.5mm; }
+  .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 3mm; }
+
+  /* 기능 카드 — 기존 문제 → 이렇게 해결 → 얻는 결과 */
+  .feat { border: 1px solid var(--line); border-radius: 3mm; padding: 3.6mm 4.2mm 3.2mm; margin: 0 0 3.2mm; break-inside: avoid; }
+  .feat-head { display: flex; align-items: baseline; justify-content: space-between; gap: 3mm; margin-bottom: 2.2mm; }
+  .feat-head h3 { margin: 0; }
+  .flow { display: grid; grid-template-columns: 1fr 1.25fr 1fr; gap: 2.5mm; }
+  .flow > div { border: 1px solid var(--line); border-radius: 2mm; padding: 2.2mm 2.8mm; font-size: 8.8pt; line-height: 1.55; }
+  .flow .lab { display: block; font-size: 7.6pt; font-weight: 700; letter-spacing: 0.04em; margin-bottom: 0.8mm; }
+  .flow .p .lab { color: var(--red); }
+  .flow .s .lab { color: var(--blue); }
+  .flow .r .lab { color: var(--green); }
+  .feat-foot { display: grid; grid-template-columns: 1fr 1fr; gap: 2.5mm; margin-top: 2.2mm; font-size: 8.4pt; }
+  .feat-foot div { color: var(--sub); }
+  .feat-foot b { color: var(--navy); }
+  .cap { font-weight: 700; color: var(--navy); }
+
+  .section-band { border: 1px solid var(--line); border-radius: 3mm; padding: 4mm 5mm; margin-bottom: 4mm; display: flex; justify-content: space-between; align-items: center; gap: 4mm; }
+  .section-band .num { font-size: 22pt; font-weight: 800; color: var(--gold); line-height: 1; }
+  .section-band h2 { margin: 0; }
+  .section-band p { margin: 1mm 0 0; color: var(--sub); }
+
+  /* 표지 */
+  .cover { height: 262mm; display: flex; flex-direction: column; justify-content: space-between; }
+  .cover-top { padding-top: 12mm; }
+  .cover h1 { font-size: 27pt; font-weight: 800; letter-spacing: -0.01em; margin: 4mm 0 4mm; }
+  .cover .sub { font-size: 12pt; color: var(--sub); }
+  .seal { display: inline-block; border: 1.5px solid var(--red); color: var(--red); font-weight: 800; font-size: 9pt; padding: 1mm 3mm; border-radius: 1.5mm; letter-spacing: 0.08em; }
+  .oneline { border: 1px solid var(--line); border-radius: 3mm; padding: 6mm 6mm; font-size: 13pt; font-weight: 700; color: var(--navy); line-height: 1.55; margin-top: 10mm; }
+  .oneline .meta { font-size: 9pt; font-weight: 400; display: block; margin-top: 2mm; }
+  .cover table td:first-child { width: 32mm; color: var(--meta); font-weight: 700; }
+
+  .scene td:first-child { width: 15mm; font-weight: 700; color: var(--navy); white-space: nowrap; }
+  .scene td:nth-child(3) { font-weight: 700; color: var(--navy); }
+  .chips span { display: inline-block; border: 1px solid var(--line); border-radius: 99px; padding: 0.6mm 2.8mm; margin: 0 1.4mm 1.6mm 0; font-size: 8.8pt; color: var(--navy); font-weight: 600; }
+  .quote { border: 1px solid var(--line); border-radius: 2.5mm; padding: 3mm 4mm; font-size: 10.5pt; font-weight: 700; color: var(--navy); margin-bottom: 2.4mm; }
+  .no li::marker { color: var(--red); }
+  .yes li::marker { color: var(--green); }
+  pre { white-space: pre-wrap; font-family: 'Noto Sans KR Variable', sans-serif; font-size: 8.8pt; line-height: 1.6; margin: 0; color: var(--ink); }
+</style>
+</head>
+<body>
+
+<!-- ───────────── 표지 ───────────── -->
+<section class="page cover">
+  <div class="cover-top">
+    <span class="seal">대외비 · 영상 제작용</span>
+    <p class="kicker" style="margin-top:9mm">MIRAE AI LAB OS · FOR CONSULTANTS</p>
+    <h1>「컨설턴트이신가요?」<br/>소개 영상 제작 브리프</h1>
+    <p class="sub">세로(9:16) · 가로(16:9) 영상을 만드는 세션에 넘기는 배경 지식 · 내용 · 노출 기준</p>
+
+    <div class="oneline">
+      고객 · 영업 · 전문 판단을 한 프로그램에서.<br/>
+      처음 시작한 컨설턴트도 첫날부터 전문가처럼 일하게.
+      <span class="meta">9년 차 경영컨설턴트가 6개월 넘게 현장에서 매일 쓰며 만들고 있는 운영 OS — 이 영상이 전할 한 문장</span>
+    </div>
+  </div>
+
+  <table>
+    <tr><td>놓일 곳</td><td>홈페이지 <b>/consultants</b> 의 '소개 영상' 자리 — 지금은 '준비 중' 글자만 보인다. 영상 아래로 [출시 알림 신청] 칸이 이어진다.</td></tr>
+    <tr><td>만들 것</td><td>세로 9:16 한 편(35~45초 · 휴대폰 · 릴스/쇼츠 겸용) · 가로 16:9 한 편(70~90초 · PC 홈페이지)</td></tr>
+    <tr><td>이 문서의 몫</td><td><b>무엇을 말할지</b>(내용 · 근거 · 노출 기준). 화면 효과 · 연출 · 전환은 대표님이 따로 넘기는 MD 파일을 따른다.<br/>둘이 부딪히면 <span class="red">이 문서의 '숨길 것 · 쓰지 말 말'이 먼저</span>다.</td></tr>
+    <tr><td>만든 날</td><td>2026년 12월 7일 · 기준: 운영 OS 실제 코드와 결정 기록</td></tr>
+  </table>
+</section>
+
+<!-- ───────────── 0. 먼저 읽을 것 ───────────── -->
+<section class="page">
+  <p class="kicker">0 · READ FIRST</p>
+  <h2>영상 세션이 먼저 지킬 다섯 가지</h2>
+  <p class="lead">영상은 '기대감'을 만들고, 남이 따라 만들 수 있는 '설계도'는 주지 않는다.</p>
+
+  <div class="box">
+    <h3>① 기능은 '효과'로 말한다 — 화면을 설명하지 않는다</h3>
+    <p>모든 장면은 <span class="red">기존 문제</span> → <span style="color:var(--blue);font-weight:700">이렇게 해결</span> → <span class="green">얻는 결과</span> 순서. 어떤 단추를 어떤 순서로 누르는지는 보여 주지 않는다. 이 문서의 기능 설명은 '방향'이며, 영상에서는 조금 각색해서(쉽게 · 짧게) 써도 된다.</p>
+  </div>
+  <div class="box">
+    <h3>② 실제 화면은 짧게 · 일부만</h3>
+    <p>화면이 나오는 장면은 <b>한 번에 2~3초</b>. 휴대폰 틀 안 · 비스듬히 · 일부만 크게 · 나머지는 흐리게. 한 화면 전체 구성을 오래 보여 주지 않는다. 화면 대신 아이콘 · 도식(1 → 2 → 3)으로 다시 그려도 된다 — 오히려 권장.</p>
+  </div>
+  <div class="box warn">
+    <h3>③ 판단의 속은 절대 보여 주지 않는다</h3>
+    <p>판정 기준 · 조건 목록 · 체크리스트 · 계산식 · 점수 · AI 에게 주는 지시문 · 메뉴 전체 구조 · 설정/관리 화면. 이것이 이 제품의 진짜 자산이다. <span class="red">화면에도, 자막에도, 내레이션에도 넣지 않는다.</span></p>
+  </div>
+  <div class="box">
+    <h3>④ 견본 업체 · 가짜 숫자만</h3>
+    <p>실제 고객 이름 · 대표 이름 · 전화 · 사업자번호 · 금액 · 대표님 화면의 매출/수금 숫자는 0. 화면을 쓸 때는 견본 업체(예: '○○정밀', '한빛푸드')와 둥근 가짜 숫자만. 주소창(URL)은 가린다.</p>
+  </div>
+  <div class="box">
+    <h3>⑤ 약속하지 않는다</h3>
+    <p>"승인 보장 · 무조건 받는 · 100%" 같은 말, '몇 배 빨라짐 · 몇 시간 절약' 같은 성과 숫자(아직 기준선을 재는 중), 가격 · 무료 체험 · 출시일(대표님 확인 뒤에만). 그리고 <b>아직 만드는 중</b>이라는 것을 숨기지 않는다 — 그게 오히려 신뢰가 된다.</p>
+  </div>
+
+  <div class="box soft">
+    <h3>참고 — 예전 영상</h3>
+    <p class="meta" style="font-size:8.8pt">같은 자리에 대표님 목소리로 만든 세로 영상(4분 9초)이 있었고, 대표님 요청으로 지금은 내려 두었다. 그 영상의 말투는 그대로 살릴 만하다 — 대표님 1인칭 · 솔직한 존댓말("저는 9년 차 경영컨설턴트입니다. 솔직히 저는 영업을 아주 잘하는 사람은 아니에요…"). 이번 영상은 그보다 <b>훨씬 짧고</b>, 고객 관리 하나가 아니라 <b>고객 · 영업 · 전문 모듈 · 마케팅</b>을 고루 보여 준다.</p>
+  </div>
+</section>
+
+<!-- ───────────── 1. 목표 · 대상 · 메시지 ───────────── -->
+<section class="page">
+  <p class="kicker">1 · GOAL</p>
+  <h2>누구에게, 무엇을 느끼게 할까</h2>
+
+  <div class="grid2">
+    <div class="box">
+      <h3>보는 사람</h3>
+      <ul>
+        <li>정책자금 · 정부지원사업 · 법인컨설팅 · 인증을 하는 <b>경영컨설턴트</b>(1인 ~ 작은 팀)</li>
+        <li>고객 관리가 카톡 · 메모장 · 기억에 흩어져 있다고 느끼는 분</li>
+        <li><b>막 시작한 컨설턴트</b> — "무엇을 제안해야 할지 아직 감이 없는" 분</li>
+        <li>매달 새 고객을 찾느라 계약한 고객을 제대로 못 챙기는 분</li>
+      </ul>
+    </div>
+    <div class="box">
+      <h3>보고 난 뒤</h3>
+      <ul>
+        <li>느낌: <b>"이거 나오면 바로 써 보고 싶다"</b> · "내 일을 아는 사람이 만들었다"</li>
+        <li>행동: 영상 바로 아래 <b>[출시 알림 신청]</b>(이름 · 소속 · 이메일 · 연락처)</li>
+        <li>말투: 과장 대신 진정성 — "현장에서 직접 쓰며 만드는 중"</li>
+      </ul>
+    </div>
+  </div>
+
+  <h3 style="margin-top:2mm">핵심 메시지 세 줄 — 영상 전체가 이 셋을 말한다</h3>
+  <div class="quote">① 흩어진 일을 한 곳에 — 카톡 · 메일 · 사진첩 · 메모장 · 캘린더에 흩어진 고객 일을 한 화면으로.</div>
+  <div class="quote">② 초보도 전문가처럼 — 서류를 넣으면 받을 수 있는 제도부터 알려 주고, 상황을 고르면 그 업체 숫자로 설계까지.</div>
+  <div class="quote">③ 지금도 만드는 중 — 9년 차 컨설턴트가 6개월 넘게 매일 쓰며 다듬고, 쓸모를 확인한 기능만 내놓는다.</div>
+
+  <div class="box" style="margin-top:4mm">
+    <h3>따라오기 어려운 이유 — 영상 후반에 꼭 한 번</h3>
+    <p>화면은 누구나 비슷하게 만들 수 있다. 하지만 <span class="em">"이 업체가 무엇을 받을 수 있는지"를 맞게 판단하는 일</span>은 코드만으로 만들 수 없다.</p>
+    <div class="grid3" style="margin-top:2mm">
+      <div class="box soft" style="margin:0"><h4>경험</h4><p class="meta" style="font-size:8.6pt;margin:1mm 0 0">9년 동안 현장에서 직접 해 온 정책자금 · 지원사업 · 법인컨설팅 · AX 구축의 감각을 기준으로 옮겼다.</p></div>
+      <div class="box soft" style="margin:0"><h4>전문가 검증</h4><p class="meta" style="font-size:8.6pt;margin:1mm 0 0">분야별 전문가(세무 · 노무 · 정책금융 실무) 조언과 검토를 거친다. 검증을 마친 모듈부터 차례로 연다.</p></div>
+      <div class="box soft" style="margin:0"><h4>매년 다시 맞춤</h4><p class="meta" style="font-size:8.6pt;margin:1mm 0 0">법 · 세율 · 공고 기준은 해마다 바뀐다. 바뀔 때마다 다시 확인하고 맞추는 일이 계속된다.</p></div>
+    </div>
+    <p style="margin-top:2.5mm">영상용 한 줄: <span class="cap">"화면은 따라 할 수 있어도, 판단은 따라 할 수 없게."</span></p>
+  </div>
+</section>
+
+<!-- ───────────── 2-A. 하루의 시작 ───────────── -->
+<section class="page">
+  <div class="section-band">
+    <div><p class="kicker" style="margin:0">2 · FEATURES — A</p><h2>하루의 시작 — '오늘' 한 화면</h2><p>아침에 한 번 열면 오늘 할 일이 다 보인다</p></div>
+    <span class="num">A</span>
+  </div>
+
+  <div class="feat">
+    <div class="feat-head"><h3>오늘 할 일 · 약속 · 받을 돈 · 마감이 한 화면에</h3><span class="tag live">지금 쓰는 중</span></div>
+    <div class="flow">
+      <div class="p"><span class="lab">기존 문제</span>일정은 캘린더, 할 일은 메모장, 고객 약속은 카톡. 아침마다 이것저것 맞춰 보다 하루가 시작된다. 놓친 약속 하나가 신뢰를 깎는다.</div>
+      <div class="s"><span class="lab">이렇게 해결</span>'오늘'을 열면 늦은 일 · 오늘 약속 · 오늘 받을 돈 · 놓치면 끝나는 기한이 한 화면에. 매일 하는 일은 맨 위에 고정, 급한 일은 모서리에 색 표시. 휴대폰 · PC 같은 화면.</div>
+      <div class="r"><span class="lab">얻는 결과</span>"뭐부터 하지?"가 사라진다. 놓치는 약속 · 마감이 줄고, 하루를 정리된 상태로 시작한다.</div>
+    </div>
+    <div class="feat-foot"><div><b>자막</b> "아침에 한 번 열면, 오늘이 다 보입니다"</div><div><b>장면</b> 휴대폰 속 '오늘' 윗부분 2초 → 할 일 하나 동그라미 체크</div></div>
+  </div>
+
+  <div class="feat">
+    <div class="feat-head"><h3>오늘 고객에게 보낼 안내 — 문구까지 준비</h3><span class="tag live">지금 쓰는 중</span></div>
+    <div class="flow">
+      <div class="p"><span class="lab">기존 문제</span>미팅 전날 안내, 입금일 안내, 서류 독촉, 새 문의 첫 인사 — 전부 기억에 의존. 깜빡하면 "관리 안 해 주네"가 된다.</div>
+      <div class="s"><span class="lab">이렇게 해결</span>오늘 보내야 할 안내를 순서대로 모아, 고객에게 보낼 문구까지 만들어 둔다. 복사해서 보내고 [보냈어요]를 누르면 업체 기록에 남는다.</div>
+      <div class="r"><span class="lab">얻는 결과</span>고객은 "꼼꼼하게 챙겨 준다"고 느낀다 — 재계약과 소개는 여기서 나온다.</div>
+    </div>
+    <div class="feat-foot"><div><b>자막</b> "챙겨야 할 연락, 먼저 알려 드립니다"</div><div><b>주의</b> '자동 발송'이라고 말하지 않는다 — 지금은 문구를 만들어 주고 사람이 보낸다</div></div>
+  </div>
+
+  <div class="feat">
+    <div class="feat-head"><h3>내 일을 아는 AI 비서</h3><span class="tag live">지금 쓰는 중</span></div>
+    <div class="flow">
+      <div class="p"><span class="lab">기존 문제</span>일반 AI 대화창에는 매번 "이 업체는 직원이 몇 명이고…"를 처음부터 다시 설명해야 한다.</div>
+      <div class="s"><span class="lab">이렇게 해결</span>내 고객 · 할 일 · 일정 · 내 정보를 알고 답하는 비서. "이번 주 한 일 정리해 줘", "우리 고객 중 이번 공고에 맞는 곳은?" 기억해 달라고 하면 기억한다. 답이 글자로 바로바로 흘러나온다.</div>
+      <div class="r"><span class="lab">얻는 결과</span>설명 없이 바로 쓸 수 있는 답. 보고서 · 정리 · 초안이 몇 분 안에.</div>
+    </div>
+    <div class="feat-foot"><div><b>자막</b> "설명하지 않아도, 내 고객을 압니다"</div><div><b>장면</b> 견본 질문 한 줄 → 답 글자가 흐르는 2초(내용은 흐리게)</div></div>
+  </div>
+</section>
+
+<!-- ───────────── 2-B. 고객 관리 ───────────── -->
+<section class="page">
+  <div class="section-band">
+    <div><p class="kicker" style="margin:0">2 · FEATURES — B</p><h2>고객 관리 — 서류부터 보고까지</h2><p>서류는 한 번만 받고, 고객사 정보는 어디서든 한눈에</p></div>
+    <span class="num">B</span>
+  </div>
+
+  <div class="feat">
+    <div class="feat-head"><h3>서류는 대충 올려도 알아서 정리</h3><span class="tag live">지금 쓰는 중</span></div>
+    <div class="flow">
+      <div class="p"><span class="lab">기존 문제</span>사업자등록증 · 재무제표 · 4대보험 명부 · 납세증명서… 파일을 하나씩 열어 보고, 숫자를 옮겨 적고, 폴더에 나눠 담는다. 무엇이 빠졌는지는 나중에 안다.</div>
+      <div class="s"><span class="lab">이렇게 해결</span>파일을 한꺼번에 올리면 무슨 서류인지 알아보고 제자리에 넣고, 회사 정보 칸까지 채운다. 스캔 사진이 기울거나 도장이 찍혀 있어도 읽는다. 사람은 정말 확인이 필요한 것만 본다.</div>
+      <div class="r"><span class="lab">얻는 결과</span>서류 정리에 쓰던 시간이 줄고, 빠진 서류가 바로 보인다. 한 번 들어온 정보는 모든 곳에서 다시 쓴다.</div>
+    </div>
+    <div class="feat-foot"><div><b>자막</b> "대충 올리세요. 정리는 OS가 합니다"</div><div><b>장면</b> 파일 여러 장을 던지듯 올림 → 칸마다 쏙쏙 들어가는 애니메이션(실제 화면 X · 다시 그림 권장)</div></div>
+  </div>
+
+  <div class="feat">
+    <div class="feat-head"><h3>서류 요청 → 고객은 링크로 올림 → 오늘 화면에 '받은 서류'</h3><span class="tag live">지금 쓰는 중</span></div>
+    <div class="flow">
+      <div class="p"><span class="lab">기존 문제</span>"서류 보내 주세요" → 사진 · 메일 · 팩스로 흩어져 도착 → 뭐가 왔는지 다시 확인 → 남은 것 또 독촉.</div>
+      <div class="s"><span class="lab">이렇게 해결</span>받을 서류를 고르면 올리기 링크가 생긴다. 고객은 로그인 없이 휴대폰으로 올리고, 들어오면 오늘 화면에 '받은 서류'. 남은 서류 · 며칠째인지 · 다시 부탁할 문구까지.</div>
+      <div class="r"><span class="lab">얻는 결과</span>독촉과 확인을 반복하지 않는다. 고객도 편하다 — "요즘 컨설턴트는 다르네".</div>
+    </div>
+    <div class="feat-foot"><div><b>자막</b> "링크 하나로, 서류가 알아서 모입니다"</div><div><b>장면</b> 고객 손 · 휴대폰으로 사진 올리기 → 컨설턴트 화면에 '받은 서류 1' 알림</div></div>
+  </div>
+
+  <div class="feat">
+    <div class="feat-head"><h3>계약 → 받을 돈 → 남은 돈</h3><span class="tag live">지금 쓰는 중</span></div>
+    <div class="flow">
+      <div class="p"><span class="lab">기존 문제</span>착수금 · 성공보수 · 조건이 붙은 입금이 엑셀과 기억에. 못 받은 돈이 묻힌다.</div>
+      <div class="s"><span class="lab">이렇게 해결</span>계약을 적으면 받을 돈과 날짜가 줄로 생기고, 입금을 확인하면 남은 돈이 바로 보인다. 결제일이 다가오면 오늘 화면에.</div>
+      <div class="r"><span class="lab">얻는 결과</span>이번 달 들어올 돈이 한눈에. 못 받은 돈이 남지 않는다.</div>
+    </div>
+    <div class="feat-foot"><div><b>자막</b> "받을 돈, 잊지 않게"</div><div><b>주의</b> 금액 화면은 쓰지 않는다 — 아이콘과 도식으로만</div></div>
+  </div>
+
+  <div class="feat">
+    <div class="feat-head"><h3>고객 전용 화면 — 진행 · 보고서 · 결과 자료</h3><span class="tag soon">일부 준비 중</span></div>
+    <div class="flow">
+      <div class="p"><span class="lab">기존 문제</span>"어떻게 돼 가요?" 전화와 카톡에 매번 답한다. 해 드린 일이 고객 눈에는 잘 안 보인다.</div>
+      <div class="s"><span class="lab">이렇게 해결</span>고객이 자기 화면에서 진행 상황 · 월간/연간 보고서 · 결과 자료를 직접 본다. 담당자가 골라 준 추천 공고에 [관심 있어요]를 누를 수 있다.</div>
+      <div class="r"><span class="lab">얻는 결과</span>고객이 "관리 받고 있다"를 눈으로 본다. 연간 보고가 재계약의 근거가 된다.</div>
+    </div>
+    <div class="feat-foot"><div><b>자막</b> "고객도, 진행을 직접 봅니다"</div><div><b>주의</b> 아직 차례로 여는 중 — '준비 중' 작은 글씨를 같이</div></div>
+  </div>
+</section>
+
+<!-- ───────────── 2-C. 영업 ───────────── -->
+<section class="page">
+  <div class="section-band">
+    <div><p class="kicker" style="margin:0">2 · FEATURES — C</p><h2>영업 — 문의에서 계약까지</h2><p>들어온 문의는 놓치지 않고, 미팅은 준비된 채로</p></div>
+    <span class="num">C</span>
+  </div>
+
+  <div class="feat">
+    <div class="feat-head"><h3>내 상담 신청 링크 → 잠재고객으로 바로</h3><span class="tag live">지금 쓰는 중</span></div>
+    <div class="flow">
+      <div class="p"><span class="lab">기존 문제</span>블로그 · 유튜브를 보고 온 문의가 문자 · 전화 · DM으로 흩어진다. 바쁜 날엔 연락을 놓친다.</div>
+      <div class="s"><span class="lab">이렇게 해결</span>내 상담 신청 링크 하나를 소개 글 · 글 끝에 걸어 둔다. 신청이 들어오면 잠재고객으로 바로 올라가고, 첫 인사 문구가 준비된다. 알림 종에도 뜬다.</div>
+      <div class="r"><span class="lab">얻는 결과</span>들어온 문의를 하나도 놓치지 않는다. 첫 연락이 빨라진다.</div>
+    </div>
+    <div class="feat-foot"><div><b>자막</b> "문의는, 놓치지 않게"</div><div><b>장면</b> 휴대폰 신청 화면(견본) → 알림 '새 상담 신청 1건'</div></div>
+  </div>
+
+  <div class="feat">
+    <div class="feat-head"><h3>영업 보드 — 누가 어디쯤인지 한눈에</h3><span class="tag live">지금 쓰는 중</span></div>
+    <div class="flow">
+      <div class="p"><span class="lab">기존 문제</span>누가 상담 중이고 누가 계약 직전인지 머릿속에만 있다. 엑셀 목록은 금방 낡는다.</div>
+      <div class="s"><span class="lab">이렇게 해결</span>잠재고객 → 상담 → 계약 단계 보드. 엑셀 목록을 붙여 넣으면 여러 업체가 한 번에 올라간다. 계약하면 고객 관리로 그대로 이어진다.</div>
+      <div class="r"><span class="lab">얻는 결과</span>이번 달 영업 흐름이 보인다. 다음에 연락할 곳이 분명해진다.</div>
+    </div>
+    <div class="feat-foot"><div><b>자막</b> "영업 흐름이, 한눈에"</div><div><b>장면</b> 보드 전체를 흐리게 1.5초 · 카드 한 장이 옆 칸으로 넘어가는 동작만 선명하게</div></div>
+  </div>
+
+  <div class="feat">
+    <div class="feat-head"><h3>미팅 준비 — 먼저 제안할 것 · 말하기 대본</h3><span class="tag live">지금 쓰는 중</span></div>
+    <div class="flow">
+      <div class="p"><span class="lab">기존 문제</span>"이 대표님께 무엇부터 제안하지?", "이렇게 물으시면 뭐라고 답하지?" — 경험 많은 사람만 아는 것. 초보는 첫 미팅이 제일 무섭다.</div>
+      <div class="s"><span class="lab">이렇게 해결</span>그 업체에 먼저 제안할 것을 순서대로 + "고객에게 이렇게 말하세요" 대본 + 대표님이 물으면 + 조심할 말. 미팅은 녹음해 정리하고, 들은 내용은 업체 기록으로. 고객에게 드릴 맞춤 진단서 한 장도.</div>
+      <div class="r"><span class="lab">얻는 결과</span>초보도 첫 미팅부터 자신 있게. 미팅 뒤 정리 시간이 줄고, 약속이 다음 할 일로 이어진다.</div>
+    </div>
+    <div class="feat-foot"><div><b>자막</b> "첫 미팅도, 준비된 사람처럼"</div><div><b>주의</b> 대본 · 제안 목록의 글자는 읽히지 않게(흐림 · 1초 안)</div></div>
+  </div>
+</section>
+
+<!-- ───────────── 2-D. 핵심 모듈 ───────────── -->
+<section class="page">
+  <div class="section-band">
+    <div><p class="kicker" style="margin:0">2 · FEATURES — D</p><h2>핵심 모듈 — 전문가의 판단을 옆에</h2><p>이 영상의 '와!' 구간 · 가장 조심해서 보여 줄 구간</p></div>
+    <span class="num">D</span>
+  </div>
+
+  <div class="box soft">
+    <p style="margin:0"><b>모듈</b> = 분야별 전문 도구. 지금 있는 것: <span class="chips"><span>정책자금</span><span>고용지원금</span><span>기업부설연구소</span><span>창업 감면</span><span>절세 · 세금 계산기</span><span>지원사업 맞춤</span><span>특허 명세서</span><span>벤처 인증</span><span>홈페이지 만들기</span></span>
+    <br/><span class="meta">이름은 보여 줘도 된다. <span class="red">안의 기준 · 질문 목록 · 계산식은 보여 주지 않는다.</span> 시범 고객에게는 기본 기능부터 열고, 전문 모듈은 검증을 마친 순서대로 연다.</span></p>
+  </div>
+
+  <div class="feat">
+    <div class="feat-head"><h3>서류가 들어오면, 받을 수 있는 제도부터 추천</h3><span class="tag live">지금 쓰는 중</span></div>
+    <div class="flow">
+      <div class="p"><span class="lab">기존 문제</span>이 업체가 무엇을 받을 수 있는지는 경험 많은 컨설턴트 머릿속에만 있다. 초보는 받을 수 있는 것을 놓치고, 고객은 다른 곳에서 듣고 떠난다.</div>
+      <div class="s"><span class="lab">이렇게 해결</span>서류 · 회사 정보가 들어오면 정책자금 · 고용지원금 · 연구소 · 창업 감면 · 절세 · 지원사업 가운데 맞는 것을 먼저, 눈에 띄게 보여 준다. 왜 맞는지 한 줄, 더 받아야 할 서류까지.</div>
+      <div class="r"><span class="lab">얻는 결과</span>놓치는 제안이 줄고, 한 고객에게 드릴 수 있는 제안이 늘어난다 — 추가 계약의 시작.</div>
+    </div>
+    <div class="feat-foot"><div><b>자막</b> "서류만 넣으면, 받을 수 있는 것부터"</div><div><b>장면</b> 카드 3장이 떠오름(제목만 · '왜' 줄은 흐림) · 'AI'라는 말 금지 — 규칙에 따른 판정이다</div></div>
+  </div>
+
+  <div class="feat">
+    <div class="feat-head"><h3>상황을 한 번 누르면, 그 업체 숫자로 설계까지</h3><span class="tag live">지금 쓰는 중</span></div>
+    <div class="flow">
+      <div class="p"><span class="lab">기존 문제</span>계산기를 열고 숫자를 하나하나 넣는다. 미팅 자리에서 "그럼 얼마나 돼요?"에 바로 답하기 어렵다.</div>
+      <div class="s"><span class="lab">이렇게 해결</span>"청년 2명을 뽑는다면?", "연구소를 세운다면?" 같은 상황 예시를 누르면 그 업체 숫자가 들어간 채로 설계가 나온다. 지원금 + 세금 공제를 한 장에 모아 진행 순서까지.</div>
+      <div class="r"><span class="lab">얻는 결과</span>미팅 자리에서 바로 숫자로 보여 준다. 고객의 결정이 빨라진다.</div>
+    </div>
+    <div class="feat-foot"><div><b>자막</b> "한 번 누르면, 설계까지"</div><div><b>장면</b> 숫자가 굴러가며 합계가 생기는 연출(가짜 숫자 · '예상' 표기) · 계산 칸 · 표는 보여 주지 않음</div></div>
+  </div>
+</section>
+
+<section class="page">
+  <p class="kicker">2 · FEATURES — D (이어서)</p>
+
+  <div class="feat">
+    <div class="feat-head"><h3>한 번 등록하면 모든 모듈이 이어진다</h3><span class="tag live">지금 쓰는 중</span></div>
+    <div class="flow">
+      <div class="p"><span class="lab">기존 문제</span>도구마다 업체 정보를 다시 입력한다. 도구가 늘수록 일이 는다.</div>
+      <div class="s"><span class="lab">이렇게 해결</span>업체를 한 번 등록하면 모든 모듈이 아는 것을 먼저 채워서 연다. 모듈에서 낸 결과는 다시 업체 기록으로 돌아온다.</div>
+      <div class="r"><span class="lab">얻는 결과</span>다시 묻지 않는다. 한 업체의 모든 것이 한 곳에 쌓인다.</div>
+    </div>
+    <div class="feat-foot"><div><b>자막</b> "한 번 넣으면, 어디서든"</div><div><b>장면</b> 가운데 업체 카드에서 선이 여러 모듈 아이콘으로 뻗는 도식</div></div>
+  </div>
+
+  <div class="feat">
+    <div class="feat-head"><h3>지원사업 공고 → 맞는 고객 찾기 · 특허 · 벤처 서류 쓰기</h3><span class="tag soon">일부 준비 중</span></div>
+    <div class="flow">
+      <div class="p"><span class="lab">기존 문제</span>매일 공고를 확인하고 고객 목록과 맞춰 본다. 특허 명세서 · 사업계획서는 빈 문서에서 시작한다.</div>
+      <div class="s"><span class="lab">이렇게 해결</span>공고가 들어오면 맞는 업체를 골라 주고, 고객별로 보낼 문구까지. 특허 · 벤처 서류는 아이디어 → 뼈대 → 칸마다 초안 → 점검으로.</div>
+      <div class="r"><span class="lab">얻는 결과</span>공고 하나가 여러 고객에게 연락할 거리가 된다. 서류 쓰기의 첫 장벽이 낮아진다.</div>
+    </div>
+    <div class="feat-foot"><div><b>자막</b> "공고 하나, 연락할 고객 여럿"</div><div><b>주의</b> 특허 · 벤처는 지금 대표님 화면 위주 — '준비 중'과 함께</div></div>
+  </div>
+
+  <div class="box">
+    <h3>모듈 장면을 만드는 법 — 이 구간만큼은 화면보다 도식</h3>
+    <div class="grid2">
+      <div>
+        <h4 class="green" style="color:var(--green);margin-bottom:1mm">이렇게</h4>
+        <ul class="yes">
+          <li>모듈 이름을 아이콘 타일로 한 줄에 — 하나씩 불이 켜지는 연출</li>
+          <li>업체 카드 하나 → 맞는 모듈 타일 2~3개에 체크가 붙는 그림</li>
+          <li>타일 몇 개에는 작은 '검증 중' 표시 — 차례로 연다는 정직함</li>
+          <li>숫자 장면은 합계 하나만 크게, 아래 작은 글씨 "예시 · 예상 금액"</li>
+        </ul>
+      </div>
+      <div>
+        <h4 class="red" style="color:var(--red);margin-bottom:1mm">이렇게는 안 됨</h4>
+        <ul class="no">
+          <li>모듈 안의 질문 화면 · 입력 칸 · 조건 표를 스크롤하며 보여 주기</li>
+          <li>"○○ 조건이면 받을 수 있다" 같은 기준을 자막으로 풀어 주기</li>
+          <li>판정 결과 카드의 '왜' 줄을 읽히게 두기</li>
+          <li>"AI 가 판단합니다" — 판정은 규칙과 전문가 기준이다</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <div class="box soft">
+    <h3>이 구간 내레이션 뼈대</h3>
+    <p style="margin:0">"이 업체가 무엇을 받을 수 있는지 — 그동안은 경험 많은 사람 머릿속에만 있었습니다. 이제는 서류만 넣으면 맞는 제도부터 보이고, 상황 하나만 누르면 그 업체 숫자로 설계까지 나옵니다. 그리고 이 판단은 쉽게 따라 할 수 없습니다. 현장 경험 위에 분야별 전문가 검증을 더했고, 법과 기준이 바뀌는 해마다 다시 맞춥니다."</p>
+  </div>
+</section>
+
+<!-- ───────────── 2-E·F. 마케팅 · 안심 ───────────── -->
+<section class="page">
+  <div class="section-band">
+    <div><p class="kicker" style="margin:0">2 · FEATURES — E</p><h2>마케팅 · 브랜딩 — 고객을 데려오는 일</h2><p>무엇을 찍을지부터, 1주일치 글까지</p></div>
+    <span class="num">E</span>
+  </div>
+
+  <div class="feat">
+    <div class="feat-head"><h3>이번 주 뜨는 주제 → 1주일치 글을 한 번에</h3><span class="tag live">지금 쓰는 중</span></div>
+    <div class="flow">
+      <div class="p"><span class="lab">기존 문제</span>영업은 해야 하는데 무엇을 찍고 써야 할지 매주 막막하다. 바쁜 주에는 글을 건너뛴다.</div>
+      <div class="s"><span class="lab">이렇게 해결</span>경제 · 경영 · AI 쪽에서 이번 주 뜨는 주제를 골라 왜 뜨는지 · 제목 · 첫마디까지. 단추 한 번에 긴 영상 1 · 짧은 영상 3 · 짧은 글 7을 한 주 치로. 고객 사례는 이름 · 번호를 가린 채 글감으로.</div>
+      <div class="r"><span class="lab">얻는 결과</span>꾸준히 올리게 된다. 글을 보고 온 문의는 상담 신청 링크로 잠재고객이 된다.</div>
+    </div>
+    <div class="feat-foot"><div><b>자막</b> "이번 주 찍을 것까지, 알려 드립니다"</div><div><b>장면</b> 주제 목록 제목 몇 줄 → 글이 흘러나오는 2초</div></div>
+  </div>
+
+  <div class="feat">
+    <div class="feat-head"><h3>내 정보를 기억하는 AI</h3><span class="tag live">지금 쓰는 중</span></div>
+    <div class="flow">
+      <div class="p"><span class="lab">기존 문제</span>AI 글이 남의 글처럼 나온다. 내 회사 · 내 말투 · 내 고객을 매번 다시 알려 줘야 한다.</div>
+      <div class="s"><span class="lab">이렇게 해결</span>나 · 내 회사 · AI 에게 바라는 것 · 기억할 것을 한 번 적어 두면 모든 AI 글과 답이 그것을 기준으로 쓴다. 사업자번호 · 주소처럼 민감한 것은 적어도 AI 에 보내지 않는다.</div>
+      <div class="r"><span class="lab">얻는 결과</span>처음부터 '내 글'에 가까운 초안. 고치는 시간이 준다.</div>
+    </div>
+    <div class="feat-foot"><div><b>자막</b> "한 번 알려 주면, 계속 기억합니다"</div><div><b>장면</b> 이름 아래 '내 정보' 카드 네 칸이 차오르는 도식</div></div>
+  </div>
+
+  <div class="section-band" style="margin-top:5mm">
+    <div><p class="kicker" style="margin:0">2 · FEATURES — F</p><h2>믿고 맡길 수 있게</h2><p>영상 끝 무렵 짧게 · 자막 한두 줄이면 충분</p></div>
+    <span class="num">F</span>
+  </div>
+  <div class="grid2">
+    <div class="box" style="margin:0"><ul class="yes">
+      <li><b>내 고객 자료는 내 계정에서만</b> — 다른 사용자는 볼 수 없게 나뉘어 있고, 실제 데이터베이스로 자동 점검을 되풀이한다.</li>
+      <li><b>주민등록번호 · 공동인증서 비밀번호는 저장하지 않는다.</b></li>
+    </ul></div>
+    <div class="box" style="margin:0"><ul class="yes">
+      <li><b>휴대폰 · PC 어디서든</b> 같은 화면, 이어서 작업.</li>
+      <li><b>고객 사례를 글에 쓸 때는 이름 · 번호를 가린다.</b> 허락받은 것만 실명.</li>
+    </ul></div>
+  </div>
+  <p class="meta" style="margin-top:2.5mm">자막 예: "내 고객 자료는, 나만 봅니다" · 자물쇠 아이콘 1초. 보안 장면에 실제 설정 화면 · 관리 화면은 쓰지 않는다.</p>
+</section>
+
+<!-- ───────────── 3. 숫자 · 공개 상태 ───────────── -->
+<section class="page">
+  <p class="kicker">3 · FACTS</p>
+  <h2>써도 되는 숫자 · 쓰면 안 되는 숫자</h2>
+  <p class="lead">숫자는 실제로 확인한 것만. 확인 안 된 숫자를 '느낌상' 넣지 않는다.</p>
+
+  <table>
+    <tr><th style="width:30%">숫자</th><th style="width:38%">뜻 · 근거</th><th>영상에서</th></tr>
+    <tr><td class="em">9년</td><td>대표님의 현장 경력(정책자금 · 지원사업 · 법인컨설팅 · AX 구축). 홈페이지에 이미 공개된 표기.</td><td class="green">써도 됨</td></tr>
+    <tr><td class="em">6개월 넘게</td><td>개발 기간 — 대표님 말씀 기준. 지금도 매일 고치는 중.</td><td class="green">써도 됨</td></tr>
+    <tr><td class="em">750번 넘는 결정 기록</td><td>기능 하나를 고칠 때마다 '왜 이렇게 바꿨는지'를 적어 온 기록이 750건을 넘었다(2026-12-07 기준).</td><td class="green">써도 됨 · "750번 넘게 고쳐 왔습니다"</td></tr>
+    <tr><td class="em">전체 자동 점검 70단계</td><td>화면 · 기능 · 보안을 자동으로 돌려 보는 전체 점검 묶음(큰 변경을 내보내기 전에 돌린다).</td><td class="green">써도 됨 · "70단계 자동 점검"</td></tr>
+    <tr><td class="em">보안 점검 1,600개 넘는 항목</td><td>계정마다 자료가 섞이지 않는지 실제 데이터베이스에서 확인하는 항목 수.</td><td class="green">써도 됨 · 자물쇠 장면에</td></tr>
+    <tr><td class="em">매일 쓰는 기능 13개 · 준비 중인 모듈 7개</td><td>지금 홈페이지에 적힌 숫자. 그 뒤로 기능이 늘어 실제와 다를 수 있다.</td><td class="gold">대표님 확인 뒤에만</td></tr>
+    <tr><td class="em">세무사 검토를 거친 세금 계산기</td><td>세금 계산기는 세무사 검토를 마쳤고, 그 뒤로 계산식을 함부로 바꾸지 않는다.</td><td class="gold">대표님 확인 뒤에만</td></tr>
+  </table>
+
+  <div class="box warn">
+    <h3 class="red" style="color:var(--red)">쓰면 안 되는 숫자</h3>
+    <ul class="no">
+      <li>'몇 배 빨라짐 · 몇 시간 절약 · 승인율 몇 %' — 아직 기준선을 재는 중이다.</li>
+      <li>가격 · 무료 체험 기간 · 출시일 · 완성도 % — 대표님이 정하고 알려 줄 때까지 넣지 않는다.</li>
+      <li>사용자 수 · 고객 수 · 매출 · 받아 준 자금 규모.</li>
+    </ul>
+  </div>
+
+  <h3 style="margin-top:4mm">무엇이 지금 되고, 무엇이 준비 중인가</h3>
+  <table>
+    <tr><th style="width:24%">상태</th><th>기능</th></tr>
+    <tr><td><span class="tag live" style="margin:0">지금 쓰는 중</span></td><td>오늘 화면 · 할 일 · 일정 / 고객 관리 · 서류함 · 서류 정리 / 서류 올리기 링크 · 보낼 안내 / 상담 신청 링크 · 영업 보드 · 미팅 준비 / 계약 · 받을 돈 / 마케팅(주제 · 1주일치 · 첫마디) / AI 비서 · 내 정보 / 전문 모듈 대부분(대표님 화면)</td></tr>
+    <tr><td><span class="tag soon" style="margin:0">차례로 여는 중</span></td><td>시범 고객에게는 기본 기능부터 → 전문 모듈은 검증을 마친 순서대로 / 고객 전용 화면 일부 / 특허 · 벤처 서류 쓰기</td></tr>
+    <tr><td><span class="tag" style="margin:0">아직 없음</span></td><td>문자 · 알림톡 자동 발송(지금은 문구를 만들어 주고 사람이 보냄) · 직원 여러 명 계정</td></tr>
+  </table>
+  <p class="meta">영상 안 작은 글씨 예: "일부 기능은 준비 중이며, 화면은 개발 중인 모습입니다."</p>
+</section>
+
+<!-- ───────────── 4. 보여 줄 것 · 숨길 것 ───────────── -->
+<section class="page">
+  <p class="kicker">4 · EXPOSURE</p>
+  <h2>보여 줄 것 · 숨길 것</h2>
+  <p class="lead">따라 만들 수 없게 — 그러나 "이건 진짜 쓰는 물건이다"는 느껴지게.</p>
+
+  <div class="grid2">
+    <div class="box">
+      <h3 class="green" style="color:var(--green)">짧게 보여 줘도 되는 것 (2~3초 · 일부)</h3>
+      <ul class="yes">
+        <li>'오늘' 화면의 윗부분 · 할 일 체크하는 동작</li>
+        <li>파일이 칸으로 들어가는 순간(다시 그린 애니메이션 권장)</li>
+        <li>추천 카드의 <b>제목</b>까지 · 카드가 떠오르는 움직임</li>
+        <li>고객이 휴대폰으로 서류를 올리는 손</li>
+        <li>알림 한 줄('받은 서류 1' · '새 상담 신청 1건')</li>
+        <li>영업 보드 전체를 흐리게 · 카드 한 장 넘어가는 동작</li>
+        <li>AI 답 글자가 흘러나오는 모습(글 내용은 흐리게)</li>
+        <li>마케팅 주제 목록의 제목 몇 줄</li>
+        <li>휴대폰 · PC 두 기기에 같은 화면</li>
+      </ul>
+    </div>
+    <div class="box warn">
+      <h3 class="red" style="color:var(--red)">절대 보여 주지 않는 것</h3>
+      <ul class="no">
+        <li>판정의 '왜' 줄 · 조건 목록 · 질문 순서 · 체크리스트 전체</li>
+        <li>계산기 입력 칸 + 결과표 전체 · 세율 · 공제 표</li>
+        <li>말하기 대본 · 제안서 · 진단서의 읽히는 글</li>
+        <li>설정 · 관리 화면 · 권한 · 결제 설정</li>
+        <li>대표님 전용 화면(AI 작업실 · 성장관리 센터)</li>
+        <li>AI 에게 주는 지시문 · 내부 기준 문서</li>
+        <li>왼쪽 메뉴 전체 구조를 한 번에</li>
+        <li>실제 고객 이름 · 대표님 화면의 매출 · 수금 숫자</li>
+        <li>주소창(URL) · 화면 구석의 버전 · 날짜</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="box soft">
+    <h3>연출 요령</h3>
+    <ul>
+      <li><b>자막이 주인공, 화면은 증거.</b> 화면이 나올 때도 큰 자막 한 줄이 먼저 읽히게.</li>
+      <li>화면은 기기 틀 안에 · 살짝 기울여 · 일부만 크게 · 나머지는 흐리게(블러 6~10px 정도).</li>
+      <li>같은 화면을 두 번 쓰지 않는다. 한 기능 = 한 장면 = 한 자막.</li>
+      <li>기능 이름 대신 <b>바뀌는 순간</b>을 보여 준다 — 흩어진 아이콘이 한 화면으로 모이는 순간, 빈칸이 채워지는 순간, 알림이 오는 순간.</li>
+      <li>색은 홈페이지와 맞춘다 — 짙은 남색 바탕 · 금색 포인트 · 흰 글씨(홈페이지 첫 화면 톤).</li>
+    </ul>
+  </div>
+</section>
+
+<!-- ───────────── 5. 세로 영상 구성안 ───────────── -->
+<section class="page">
+  <p class="kicker">5 · STORYBOARD — VERTICAL 9:16</p>
+  <h2>세로 영상 구성안 (35~45초)</h2>
+  <p class="lead">휴대폰 첫 화면 · 릴스/쇼츠 겸용. 소리 없이 봐도 자막만으로 이해되게.</p>
+
+  <table class="scene">
+    <tr><th>시간</th><th>화면</th><th>자막(큰 글씨)</th><th>설명</th></tr>
+    <tr><td>0–3초</td><td>카톡 · 메일 · 사진첩 · 메모장 · 캘린더 아이콘이 화면 가득 흩어져 흔들림</td><td>"고객 일, 어디에 적어 두세요?"</td><td>훅. 컨설턴트라면 바로 공감하는 장면</td></tr>
+    <tr><td>3–7초</td><td>흩어진 아이콘이 계속 늘어남 · 알림이 쌓임</td><td>"카톡, 메일, 사진첩, 메모장…"</td><td>문제를 한 번 더 — 짧게</td></tr>
+    <tr><td>7–10초</td><td>아이콘들이 휴대폰 한 대로 빨려 들어감 → '오늘' 화면 윗부분 2초</td><td>"이제, 한 곳에서."</td><td>전환. 이 영상에서 가장 시원한 장면</td></tr>
+    <tr><td>10–15초</td><td>파일 여러 장이 던져져 칸마다 들어감</td><td>"서류는 대충 올려도, 알아서"</td><td>고객 관리(B)</td></tr>
+    <tr><td>15–20초</td><td>추천 카드 3장이 떠오름(제목만)</td><td>"받을 수 있는 제도부터 알려 드려요"</td><td>핵심 모듈(D) — '와!' 구간</td></tr>
+    <tr><td>20–25초</td><td>숫자가 굴러가며 합계(가짜 · '예상')</td><td>"한 번 누르면, 그 업체 숫자로 설계까지"</td><td>상황 예시(D)</td></tr>
+    <tr><td>25–29초</td><td>알림 '새 상담 신청 1건' → 보드 카드 이동</td><td>"문의는 놓치지 않고, 미팅은 준비된 채로"</td><td>영업(C)</td></tr>
+    <tr><td>29–33초</td><td>주제 목록 → 글이 흘러나옴</td><td>"이번 주 올릴 글까지"</td><td>마케팅(E)</td></tr>
+    <tr><td>33–39초</td><td>대표님 실루엣 또는 작업하는 손 · 노트북 · 밤 시간대 느낌</td><td>"9년 차 컨설턴트가, 6개월 넘게 매일 쓰며 만들고 있습니다"</td><td>진정성 · '아직 만드는 중'</td></tr>
+    <tr><td>39–44초</td><td>MIRAE AI LAB OS 글자 · [출시 알림 신청] 단추 모양</td><td>"먼저 알려 드릴게요 — 출시 알림 신청"</td><td>행동 유도. 화면 아래 작은 글씨: "일부 기능 준비 중"</td></tr>
+  </table>
+
+  <div class="box soft">
+    <h3>소리</h3>
+    <p style="margin:0">두 가지 중 하나 — ① 대표님 목소리 1인칭(예전 영상의 솔직한 말투) ② 목소리 없이 음악 + 자막. 휴대폰에서 소리 없이 재생되는 경우가 많으므로 <b>자막만으로 이야기가 끝나야</b> 한다.</p>
+  </div>
+</section>
+
+<!-- ───────────── 6. 가로 영상 구성안 ───────────── -->
+<section class="page">
+  <p class="kicker">6 · STORYBOARD — HORIZONTAL 16:9</p>
+  <h2>가로 영상 구성안 (70~90초)</h2>
+  <p class="lead">PC 홈페이지용. 목차(장)를 나눠 고객 · 영업 · 핵심 모듈 · 마케팅을 차례로. 장마다 '문제 → 해결 → 결과' 세 박자.</p>
+
+  <table class="scene">
+    <tr><th>시간</th><th>장</th><th>자막 · 내레이션 뼈대</th><th>화면 아이디어</th></tr>
+    <tr><td>0:00</td><td>오프닝</td><td>"매달 계약은 해야 하는데, 이미 계약한 고객은 제대로 챙기고 계신가요?"</td><td>흩어진 메신저 · 메모 · 서류 몽타주</td></tr>
+    <tr><td>0:08</td><td>타이틀</td><td>"컨설턴트의 하루를, 한 화면에. — MIRAE AI LAB OS"</td><td>남색 바탕 · 금색 선 · 화면 두 대(PC · 휴대폰)</td></tr>
+    <tr><td>0:12</td><td>1장 고객</td><td>문제 "서류 받고, 옮겨 적고, 또 독촉하고" → 해결 "대충 올리면 알아서 정리 · 링크 하나로 서류가 모입니다" → 결과 "고객도 진행을 직접 봅니다"</td><td>파일이 칸으로 · 고객 휴대폰 올리기 · '받은 서류' 알림</td></tr>
+    <tr><td>0:30</td><td>2장 영업</td><td>문제 "들어온 문의, 놓친 적 있으시죠" → 해결 "상담 신청은 잠재고객으로 · 미팅은 대본과 함께" → 결과 "첫 미팅도 준비된 사람처럼"</td><td>신청 알림 → 보드 카드 이동 → 흐린 대본 화면 1초</td></tr>
+    <tr><td>0:45</td><td>3장 핵심 모듈</td><td>문제 "받을 수 있는 게 더 있었는데 — 놓치셨던 적" → 해결 "서류만 넣으면 맞는 제도부터 · 상황 한 번에 설계까지" → 결과 "한 고객에게 드릴 제안이 늘어납니다"</td><td>추천 카드 3장 · 숫자 합계 연출 · 업체에서 모듈로 뻗는 선</td></tr>
+    <tr><td>1:00</td><td>왜 어려운가</td><td>"화면은 따라 할 수 있어도, 판단은 따라 할 수 없게 — 현장 경험, 분야별 전문가 검증, 그리고 매년 다시 맞춥니다."</td><td>세 낱말이 차례로: 경험 · 전문가 검증 · 매년 갱신</td></tr>
+    <tr><td>1:08</td><td>4장 마케팅</td><td>"이번 주 뜨는 주제부터, 한 주 치 글까지. 글을 보고 온 문의는 다시 영업으로."</td><td>주제 목록 → 글 흐름 → 상담 신청으로 이어지는 원형 도식</td></tr>
+    <tr><td>1:16</td><td>진정성</td><td>"9년 차 컨설턴트가 6개월 넘게, 매일 직접 쓰며 만들고 있습니다. 750번 넘게 고쳐 왔고, 지금도 고치고 있습니다."</td><td>작업 책상 · 화면이 조금씩 바뀌는 타임랩스 느낌</td></tr>
+    <tr><td>1:24</td><td>마무리</td><td>"내 고객 자료는 나만. 출시 소식을 가장 먼저 받아 보세요."</td><td>자물쇠 1초 → [출시 알림 신청] · 작은 글씨 "일부 기능 준비 중"</td></tr>
+  </table>
+</section>
+
+<!-- ───────────── 7. 문구 은행 ───────────── -->
+<section class="page">
+  <p class="kicker">7 · COPY BANK</p>
+  <h2>자막 · 문구 은행</h2>
+
+  <h3>첫 3초 훅 (하나 고르기)</h3>
+  <div class="grid2">
+    <div class="quote">"고객 일, 아직 카톡 대화방에서 찾고 계세요?"</div>
+    <div class="quote">"이 업체, 받을 수 있는 게 더 있었는데요."</div>
+    <div class="quote">"서류 정리하다 하루가 끝나시죠?"</div>
+    <div class="quote">"처음 시작한 컨설턴트도, 첫 미팅부터 전문가처럼."</div>
+  </div>
+
+  <h3 style="margin-top:2mm">장면 자막 (14자 안팎)</h3>
+  <div class="chips">
+    <span>오늘이 한 화면에</span><span>대충 올려도 알아서</span><span>링크 하나로 서류 받기</span><span>받을 수 있는 것부터</span><span>한 번 누르면 설계까지</span><span>한 번 넣으면 어디서든</span><span>문의는 놓치지 않게</span><span>첫 미팅도 준비된 채로</span><span>이번 주 올릴 글까지</span><span>한 번 알려 주면 기억</span><span>고객도 진행을 직접</span><span>내 고객 자료는 나만</span>
+  </div>
+
+  <h3 style="margin-top:2mm">마무리 문장</h3>
+  <ul>
+    <li>"9년 차 컨설턴트가, 6개월 넘게 직접 쓰며 만들고 있습니다."</li>
+    <li>"화면은 따라 할 수 있어도, 판단은 따라 할 수 없게."</li>
+    <li>"현장 경험 위에, 전문가 검증을 더하고, 해마다 다시 맞춥니다."</li>
+    <li>"제가 매일 쓰며 쓸모를 확인한 기능만 내놓습니다." <span class="meta">(홈페이지에 이미 있는 문장)</span></li>
+    <li>"출시 소식을 가장 먼저 받아 보세요."</li>
+  </ul>
+
+  <div class="box warn" style="margin-top:3mm">
+    <h3 style="color:var(--red)">쓰지 말 말</h3>
+    <ul class="no">
+      <li><b>"AI 가 다 해 줍니다" · "AI 가 추천"</b> — 추천 · 판정 · 계산은 규칙에 따른 것이라 'AI'라고 부르지 않는다. 'AI'는 글 쓰기 · AI 비서 · 대화 장면에만.</li>
+      <li><b>승인 보장 · 무조건 · 100% · 최초 · 유일 · 1등</b> — 확인할 수 없는 약속 · 최상급.</li>
+      <li><b>성과 숫자</b>(몇 배 · 몇 시간 · 몇 %) · <b>가격 · 무료 체험 · 출시일</b> — 대표님 확인 전.</li>
+      <li><b>자동 발송</b> — 지금은 문구를 만들어 주고 사람이 보낸다.</li>
+      <li><b>정부 · 공공기관 이름을 제휴처럼</b>, 다른 프로그램 · 경쟁사 이름과 비교.</li>
+      <li><b>업계 말 그대로</b> — 롱폼 · 썸네일 · 훅 대신 '긴 영상 · 표지 글 · 첫마디'처럼 쉬운 말(제품 안에서도 그렇게 쓴다).</li>
+      <li><b>개발 안쪽 말</b> — 내부 기능 이름 · 영어 약어 · 업무 번호.</li>
+    </ul>
+  </div>
+</section>
+
+<!-- ───────────── 8. 넘길 때 ───────────── -->
+<section class="page">
+  <p class="kicker">8 · HANDOFF</p>
+  <h2>영상 세션에 넘길 때 함께 붙일 글</h2>
+  <p class="lead">아래 글을 복사해 이 PDF · 대표님 MD 파일과 함께 보내면 된다.</p>
+
+  <div class="box">
+<pre>홈페이지 '컨설턴트이신가요?'(/consultants) 소개 영상 자리에 넣을 영상 두 편을 만들어 주세요.
+- 세로 9:16 한 편(35~45초) · 가로 16:9 한 편(70~90초)
+- 첨부 PDF = 무엇을 말할지(내용 · 근거 · 노출 기준). 첨부 MD = 연출 · 효과.
+- 둘이 부딪히면 PDF 의 '숨길 것 · 쓰지 말 말'이 먼저입니다.
+- 모든 장면은 '기존 문제 → 이렇게 해결 → 얻는 결과' 순서로, 기능 설명보다 효과를 보여 주세요.
+- 실제 화면은 한 번에 2~3초 · 일부만 · 흐리게. 판정 기준 · 계산식 · 체크리스트 · 대본 글은 보이면 안 됩니다.
+- 견본 업체 · 가짜 숫자만. 가격 · 무료 체험 · 출시일 · 성과 숫자는 넣지 않습니다.
+- 끝은 [출시 알림 신청]으로. 작은 글씨로 "일부 기능은 준비 중입니다".
+- 화면 녹화가 필요하면 저(대표)에게 견본 업체로 찍어 달라고 요청해 주세요 — 실제 고객 화면은 쓰지 않습니다.</pre>
+  </div>
+
+  <div class="box soft">
+    <h3>화면 녹화가 필요할 때 — 찍는 쪽 체크</h3>
+    <ul>
+      <li>견본 업체 · 견본 데이터만 있는 화면에서 찍는다(실제 고객이 있는 계정 X).</li>
+      <li>주소창 · 알림 종 숫자 · 왼쪽 아래 계정 이름은 가린다.</li>
+      <li>장면당 3초 안의 짧은 조각으로 찍고, 판정의 '왜' 줄 · 계산 칸이 나오기 전에 끊는다.</li>
+      <li>휴대폰 장면은 세로 390 폭, PC 장면은 1440 폭 정도가 가장 깔끔하다.</li>
+    </ul>
+  </div>
+
+  <div class="box">
+    <h3>대표님 확인이 필요한 것</h3>
+    <ul>
+      <li>목소리: 대표님 1인칭 내레이션으로 갈지, 음악 + 자막으로 갈지</li>
+      <li>'매일 쓰는 기능 13개 · 모듈 7개'(홈페이지 숫자)를 영상에도 쓸지 — 지금 기능 수와 다를 수 있음</li>
+      <li>'세무사 검토를 거친 세금 계산기' 문장을 영상에 쓸지</li>
+      <li>출시 시기 · 무료 체험 · 가격을 영상에 언급할지(지금 기준: 넣지 않음)</li>
+    </ul>
+  </div>
+</section>
+
+</body>
+</html>
