@@ -596,7 +596,7 @@ if (SHOTS) await mp.screenshot({ path: `${SHOTS}/guide-13-bio-390.png`, fullPage
   )
   if (SHOTS) await mp.screenshot({ path: `${SHOTS}/guide-19-whatsnew-390.png` }).catch(() => {})
   // D-638 목록은 열 개까지(오래된 줄은 아래에서 빠짐) — 맨 위 줄 단추로 그 화면이 바로 열리는지
-  const homeGo = mp.locator('[data-testid="whats-new-item"][data-key="home-chat-big"]').getByTestId('whats-new-go')
+  const homeGo = mp.locator('[data-testid="whats-new-item"][data-key="daily-todo"]').getByTestId('whats-new-go')
   const goText = ((await homeGo.innerText().catch(() => '')) ?? '').trim()
   await homeGo.click()
   await mp.waitForTimeout(1200)

@@ -16,6 +16,7 @@ import { activitySection, type ActivityEntry } from './activity'
 import { NOTICE_KIND_WORD, outboundNotices } from '../outbound'
 import { JOURNAL_TYPE_LABEL } from '../journalService'
 import { localDateOf } from '../../lib/appClock'
+import { isDailyTodo, todoDoneOn } from '../journalKind'
 import type { Expense, FinanceSettings, Income, Subscription } from '../finance/financeCore'
 import { fitSections, moneySectionsFor, overviewScopes, slimOverview } from './overview'
 
@@ -156,7 +157,8 @@ export function todoSection(journal: readonly JournalEntry[], clients: readonly 
   d.setDate(d.getDate() + 7)
   const week = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
   const open = journal
-    .filter((j) => !j.completed && j.serviceKey !== 'personal' && (j.entryType === 'follow_up' || j.dueDate || j.pinned))
+    // D-752 매일 고정 할 일은 '오늘 끝냈는가' 로 — 어제 끝낸 것도 오늘은 열린 할 일
+    .filter((j) => !todoDoneOn(j, today) && j.serviceKey !== 'personal' && (j.entryType === 'follow_up' || j.dueDate || j.pinned))
     .filter((j) => j.pinned || (j.dueDate && j.dueDate <= week))
     .sort((a, b) => (a.dueDate || '9999').localeCompare(b.dueDate || '9999'))
     .slice(0, 30)
@@ -168,7 +170,7 @@ export function todoSection(journal: readonly JournalEntry[], clients: readonly 
     rows: open.map((j) => ({
       할일: safeText(j.content, names, 120),
       기한: j.dueDate || '',
-      상태: j.dueDate && j.dueDate < today ? '늦음' : j.dueDate === today ? '오늘' : '',
+      상태: isDailyTodo(j) ? '매일' : j.dueDate && j.dueDate < today ? '늦음' : j.dueDate === today ? '오늘' : '',
       업체: j.clientId ? byId.get(j.clientId)?.companyName ?? '' : '',
     })),
   }

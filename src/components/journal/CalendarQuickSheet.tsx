@@ -2,7 +2,8 @@
  * 달력에서 바로 적기 (D-139).
  *
  * 날짜를 한 번 더 누르거나(휴대폰) 두 번 누르면(컴퓨터) · '＋ 이 날에 적기' 를 누르면 아래에서 올라온다.
- *  - 할 일: 내용 · 업체 · 날짜 · 반복(한 번 · 매주 · 2주마다 · 매월 × 횟수) · 주말·쉬는 날이면 앞 영업일로
+ *  - 할 일: 내용 · 종류(업무 · 내 회사 일 · 개인 일정) · 업체 · 날짜 · 반복(한 번 · 매주 · 2주마다 · 매월 × 횟수 · 매일 고정) · 주말·쉬는 날이면 앞 영업일로
+ *    D-752 매일 고정은 날짜마다 줄을 만들지 않는다 — 한 줄(기한 없음 · 고정)이 날마다 오늘 맨 위에 남는다.
  *  - 쉬는 날: 이름(대체공휴일 · 설날 연휴 · 추석 연휴 …) · 며칠 연속 — 달력에 날짜가 빨간 글자(일요일처럼)
  * 저장이 실패하면 적은 것은 그대로 남는다(onSave 가 false).
  */
@@ -14,12 +15,17 @@ import { Button } from '../ui/Button'
 import { TODO_PRESETS } from '../../services/journalService'
 import { DAY_OFF_PRESETS, dateLabel, rangeDates, type DayOff, type DayOffKind } from '../../services/daysOff'
 import { REPEAT_LABEL, repeatDates, type RepeatEvery } from '../../services/repeatDates'
+import { TODO_KINDS, TODO_KIND_LABEL, kindWithoutClient, type TodoKind } from '../../services/journalKind'
 
 
 export interface QuickTodoInput {
   content: string
   clientId: string | null
   dates: string[]
+  /** D-752 업무(기본) · 내 회사 일 · 개인 일정 */
+  kind?: TodoKind
+  /** D-752 매일 고정 — dates 는 쓰지 않는다 */
+  daily?: boolean
 }
 
 const chip = (on: boolean) =>
@@ -57,6 +63,8 @@ export function CalendarQuickSheet({
   const [every, setEvery] = useState<RepeatEvery>('none')
   const [count, setCount] = useState(6)
   const [skipOff, setSkipOff] = useState(true)
+  const [kind, setKind] = useState<TodoKind>('work')
+  const [daily, setDaily] = useState(false)
   // 쉬는 날
   const [offName, setOffName] = useState('')
   const [offKind, setOffKind] = useState<DayOffKind>('holiday')
@@ -68,9 +76,9 @@ export function CalendarQuickSheet({
 
   const saveTodo = async () => {
     const content = text.trim()
-    if (!content || busy || dates.length === 0) return
+    if (!content || busy || (!daily && dates.length === 0)) return
     setBusy(true)
-    const ok = await onSaveTodos({ content, clientId: clientId || null, dates })
+    const ok = await onSaveTodos({ content, clientId: kindWithoutClient(kind) ? null : clientId || null, dates: daily ? [] : dates, kind, daily })
     setBusy(false)
     if (ok) onClose()
   }
@@ -104,7 +112,7 @@ export function CalendarQuickSheet({
           </div>
         ) : tab === 'todo' ? (
           <Button variant="primary" onClick={() => void saveTodo()} disabled={!text.trim() || busy} className="w-full" data-testid="quick-save-todo">
-            {busy ? '넣는 중…' : dates.length > 1 ? `할 일 ${dates.length}개 넣기` : '할 일 넣기'}
+            {busy ? '넣는 중…' : daily ? '매일 할 일로 넣기' : dates.length > 1 ? `할 일 ${dates.length}개 넣기` : '할 일 넣기'}
           </Button>
         ) : (
           <Button variant="primary" onClick={() => void saveOff()} disabled={busy} className="w-full" data-testid="quick-save-off">
@@ -157,12 +165,22 @@ export function CalendarQuickSheet({
                 </button>
               ))}
             </div>
+            {/* D-752 종류 — 고객사 일(업무) · 내 회사 · 내 프로젝트 일 · 개인 일정 */}
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label="종류" data-testid="quick-kind">
+              {TODO_KINDS.map((k) => (
+                <button key={k} type="button" aria-pressed={kind === k} onClick={() => setKind(k)} className={chip(kind === k)}>
+                  {TODO_KIND_LABEL[k]}
+                </button>
+              ))}
+            </div>
             <div className="grid gap-3 sm:grid-cols-2">
-              <label className="flex flex-col gap-1.5">
-                <span className="t-sub font-semibold text-slate-700">날짜</span>
-                <input type="date" aria-label="할 일 날짜" value={due} onChange={(e) => e.target.value && setDue(e.target.value)} className="t-body rounded-(--radius-control) border border-slate-300 px-3 py-2.5" />
-              </label>
-              {clients.length > 0 && (
+              {!daily && (
+                <label className="flex flex-col gap-1.5">
+                  <span className="t-sub font-semibold text-slate-700">날짜</span>
+                  <input type="date" aria-label="할 일 날짜" value={due} onChange={(e) => e.target.value && setDue(e.target.value)} className="t-body rounded-(--radius-control) border border-slate-300 px-3 py-2.5" />
+                </label>
+              )}
+              {clients.length > 0 && !kindWithoutClient(kind) && (
                 <label className="flex flex-col gap-1.5">
                   <span className="t-sub font-semibold text-slate-700">업체</span>
                   <select aria-label="관련 업체" value={clientId} onChange={(e) => setClientId(e.target.value)} className="t-body rounded-(--radius-control) border border-slate-300 bg-white px-3 py-2.5">
@@ -176,12 +194,30 @@ export function CalendarQuickSheet({
               <span className="t-sub font-semibold text-slate-700">반복</span>
               <div className="flex flex-wrap gap-1.5" role="group" aria-label="반복">
                 {(Object.keys(REPEAT_LABEL) as RepeatEvery[]).map((k) => (
-                  <button key={k} type="button" aria-pressed={every === k} onClick={() => setEvery(k)} className={chip(every === k)}>
+                  <button
+                    key={k}
+                    type="button"
+                    aria-pressed={!daily && every === k}
+                    onClick={() => {
+                      setDaily(false)
+                      setEvery(k)
+                    }}
+                    className={chip(!daily && every === k)}
+                  >
                     {REPEAT_LABEL[k]}
                   </button>
                 ))}
+                {/* D-752 매일 고정 — 날마다 맨 위(날짜마다 줄을 만들지 않음) */}
+                <button type="button" aria-pressed={daily} data-testid="quick-daily" onClick={() => setDaily(true)} className={chip(daily)}>
+                  매일 고정
+                </button>
               </div>
-              {every !== 'none' && (
+              {daily && (
+                <p className="t-sub break-keep text-slate-500" data-testid="quick-daily-note">
+                  날마다 오늘 화면 맨 위에 남아요 — 끝내면 내일 다시 나와요.
+                </p>
+              )}
+              {!daily && every !== 'none' && (
                 <>
                   <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="몇 번">
                     {[4, 6, 12].map((n) => (

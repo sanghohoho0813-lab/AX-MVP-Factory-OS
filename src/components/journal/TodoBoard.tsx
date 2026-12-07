@@ -25,14 +25,32 @@ import { Button } from '../ui/Button'
 import { DueDateField } from '../ops/opsControls'
 import { todayLocalDate } from '../../lib/appClock'
 import { BottomSheet } from '../ui/primitives'
-import { PERSONAL_KEY, PERSONAL_TINT, TODO_KIND_LABEL, isPersonalEntry, kindOfEntry, type TodoKind } from '../../services/journalKind'
+import {
+  COMPANY_TEXT,
+  PERSONAL_TINT,
+  TODO_KINDS,
+  TODO_KIND_LABEL,
+  dailyDoneOn,
+  dailySince,
+  isCompanyEntry,
+  isDailyTodo,
+  isPersonalEntry,
+  kindKey,
+  kindOfEntry,
+  kindWithoutClient,
+  parseKind,
+  todoDoneOn,
+  type TodoKind,
+} from '../../services/journalKind'
 
 export interface TodoDraft {
   content: string
   dueDate: string
   clientId: string | null
-  /** 2026-11-02 대표 지시 — 업무(기본) · 개인 일정 */
+  /** 2026-11-02 대표 지시 — 업무(기본) · 개인 일정 · D-752 내 회사 일 */
   kind?: TodoKind
+  /** D-752 매일 고정 — 기한 없이 날마다 맨 위(dueDate 는 무시) */
+  daily?: boolean
 }
 
 /**
@@ -62,6 +80,8 @@ export function TodoComposer({
   const [clientId, setClientId] = useState('')
   // 2026-11-02 대표 지시: 기본은 늘 '업무' — 개인 일정은 골랐을 때만(한 번 넣으면 다시 업무로)
   const [kind, setKind] = useState<TodoKind>('work')
+  // D-752 매일 고정 — 골랐을 때만(한 번 넣으면 다시 꺼짐)
+  const [daily, setDaily] = useState(false)
   const [open, setOpen] = useState(autoFocus)
 
   const [busy, setBusy] = useState(false)
@@ -69,12 +89,15 @@ export function TodoComposer({
     const content = text.trim()
     if (content === '' || busy) return
     setBusy(true)
-    const personal = kinds && kind === 'personal'
-    const ok = await onAdd({ content, dueDate: date, clientId: personal || clientId === '' ? null : clientId, kind: personal ? 'personal' : 'work' })
+    const k: TodoKind = kinds ? kind : 'work'
+    // 업체 화면 안처럼 종류를 고르지 않는 곳(kinds false)은 매일 고정도 없다 — 그날 할 일 하나
+    const d = kinds && daily
+    const ok = await onAdd({ content, dueDate: d ? '' : date, clientId: kindWithoutClient(k) || clientId === '' ? null : clientId, kind: k, daily: d })
     setBusy(false)
     if (ok !== false) {
       setText('')
       setKind('work')
+      setDaily(false)
     }
   }
 
@@ -104,7 +127,7 @@ export function TodoComposer({
             if (e.key === 'Enter' && !e.nativeEvent.isComposing) submit()
             if (e.key === 'Escape') setOpen(false)
           }}
-          placeholder={kinds && kind === 'personal' ? '개인 일정' : '할 일'}
+          placeholder={kinds && daily ? '매일 할 일' : kinds && kind !== 'work' ? TODO_KIND_LABEL[kind] : '할 일'}
           aria-label="할 일 내용"
           className="t-body min-w-0 flex-1 rounded-(--radius-control) border border-slate-300 px-3 py-2.5 focus:border-brand-500 focus:outline-none"
         />
@@ -135,19 +158,34 @@ export function TodoComposer({
 
       <div className="mt-2 flex flex-wrap items-center gap-2">
         {kinds && (
-          // 2026-11-02 대표 지시 — 업체 고르기 옆 '업무 · 개인 일정' 두 가지만(기본 업무)
+          // 2026-11-02 대표 지시 — 업체 고르기 옆 종류(기본 업무) · D-752 '내 회사 일' 더함
           <select
             aria-label="할 일 종류"
             data-testid="todo-kind"
             value={kind}
-            onChange={(e) => setKind(e.target.value === 'personal' ? 'personal' : 'work')}
+            onChange={(e) => setKind(parseKind(e.target.value))}
             className="min-w-0 rounded-(--radius-control) border border-slate-300 bg-white px-2 py-2 text-[0.9375rem]"
           >
-            <option value="work">{TODO_KIND_LABEL.work}</option>
-            <option value="personal">{TODO_KIND_LABEL.personal}</option>
+            {TODO_KINDS.map((k) => (
+              <option key={k} value={k}>
+                {TODO_KIND_LABEL[k]}
+              </option>
+            ))}
           </select>
         )}
-        {!compact && clients.length > 0 && !(kinds && kind === 'personal') && (
+        {/* D-752 매일 고정 — 날마다 맨 위에 남는다(기한 없음 · 지우고 다시 적지 않게) */}
+        {kinds && (
+          <button
+            type="button"
+            aria-pressed={daily}
+            data-testid="todo-daily"
+            onClick={() => setDaily((v) => !v)}
+            className={`tap t-sub shrink-0 rounded-full border px-3 py-1.5 font-medium whitespace-nowrap ${daily ? 'border-brand-500 bg-brand-50 text-brand-800' : 'border-slate-300 bg-white text-slate-600 hover:border-brand-300'}`}
+          >
+            {daily ? '✓ 매일 고정' : '매일 고정'}
+          </button>
+        )}
+        {!compact && clients.length > 0 && !(kinds && kindWithoutClient(kind)) && (
           <select
             aria-label="관련 업체"
             value={clientId}
@@ -198,14 +236,20 @@ export function TodoRow({
   /** D-157: 일정 달력(PC)에서 끌어 다른 날로 옮기기 */
   dragProps?: LiHTMLAttributes<HTMLLIElement>
 }) {
+  const daily = isDailyTodo(entry)
+  // D-752 매일 고정은 '오늘 끝냈는가' 로 — 어제 끝낸 것은 오늘 다시 '아직'
+  const done = todoDoneOn(entry, today)
   const left = entry.dueDate ? daysLeftFrom(today, entry.dueDate) : null
-  const overdue = !entry.completed && left !== null && left < 0
+  const overdue = !daily && !entry.completed && left !== null && left < 0
   const personal = isPersonalEntry(entry)
+  const company = isCompanyEntry(entry)
 
   return (
     <li
       {...dragProps}
-      data-kind={personal ? 'personal' : 'work'}
+      data-kind={kindOfEntry(entry)}
+      data-daily={daily ? '1' : undefined}
+      data-done={done ? '1' : '0'}
       className={`flex min-w-0 items-start rounded-(--radius-card) border px-3 py-3 sm:px-4 sm:py-3.5 ${dragProps?.draggable ? 'lg:cursor-grab ' : ''}${
         // 2026-11-02 대표 지시 — 개인 일정은 아주 연한 하늘색 칸. 업무 · 밀린 것은 흰 칸(D-370 '55일 지남' 빨간 글자로 알린다)
         // D-500 마우스를 올리면 칸 전체가 살짝 색칠(안쪽 단추만 네모로 칠해지지 않게 단추는 막을 뺀다)
@@ -216,21 +260,32 @@ export function TodoRow({
         type="button"
         data-no-veil
         onClick={onPick}
-        aria-label={`${entry.content} — ${entry.completed ? '완료' : '진행 중'}. 눌러서 바꾸기`}
+        aria-label={`${entry.content} — ${done ? (daily ? '오늘 함' : '완료') : '진행 중'}. 눌러서 바꾸기`}
         className="tap min-w-0 flex-1 text-left"
       >
         {/* D-159: 번호는 글 앞에 붙여 흐르게 — 두 칸 그리드에서 번호 칸만큼 글 폭이 줄지 않게 */}
-        <span className={`t-body block break-keep [overflow-wrap:anywhere] ${entry.completed ? 'text-slate-400 line-through' : 'text-slate-900'}`}>
+        <span className={`t-body block break-keep [overflow-wrap:anywhere] ${done ? 'text-slate-400 line-through' : 'text-slate-900'}`}>
           {number !== undefined && (
-            <span aria-hidden="true" data-testid="todo-number" className={`mr-1.5 inline-flex h-6 min-w-6 items-center justify-center rounded-full px-1.5 align-[0.1em] text-[0.875rem] leading-none font-bold ${entry.completed ? 'bg-slate-100 text-slate-400' : 'bg-brand-600 text-white'}`}>
+            <span aria-hidden="true" data-testid="todo-number" className={`mr-1.5 inline-flex h-6 min-w-6 items-center justify-center rounded-full px-1.5 align-[0.1em] text-[0.875rem] leading-none font-bold ${done ? 'bg-slate-100 text-slate-400' : 'bg-brand-600 text-white'}`}>
               {number}
             </span>
           )}
           {entry.content}
         </span>
         <span className="t-meta mt-0.5 flex flex-wrap items-center gap-x-2 text-slate-500">
+          {/* D-752 매일 고정 — 미룬 횟수 대신 처음 적은 날만 */}
+          {daily && (
+            <span className="font-semibold text-brand-700" data-testid="todo-daily-tag">
+              매일 · {dailySince(entry)}
+            </span>
+          )}
           {personal && <span className="font-semibold text-sky-800" data-testid="todo-personal">개인 일정</span>}
-          {movedFrom && movedFrom.length > 0 && (
+          {company && (
+            <span className={`font-semibold ${COMPANY_TEXT}`} data-testid="todo-company">
+              {TODO_KIND_LABEL.company}
+            </span>
+          )}
+          {!daily && movedFrom && movedFrom.length > 0 && (
             <span className="font-semibold text-orange-700" data-testid="todo-moved" title={`처음 ${shortDay(movedFrom[0])}에 하려던 일 · ${movedFrom.map(shortDay).join(' → ')} 에서 미룸`}>
               {shortDay(movedFrom[0])}에서 미룸{movedFrom.length > 1 ? ` · ${movedFrom.length}번` : ''}
             </span>
@@ -241,7 +296,7 @@ export function TodoRow({
               {docReq.done ? '요청한 서류 다 받음' : `서류 ${docReq.got}/${docReq.total} 받음`}
             </span>
           )}
-          {entry.completed && <span className="text-success-700">완료</span>}
+          {done && <span className="text-success-700">{daily ? '오늘 함' : '완료'}</span>}
           {clientName && <span>{clientName}</span>}
         </span>
       </button>
@@ -266,8 +321,10 @@ export interface TodoEdits {
   content: string
   dueDate: string
   clientId: string | null
-  /** 업무(null) · 개인 일정('personal') — 업무 일기 service_key 칸 */
+  /** 업무(null) · 개인 일정('personal') · 내 회사 일('company') — 업무 일기 service_key 칸 */
   serviceKey: string | null
+  /** D-752 매일 고정(기한 '' 와 함께) — 업무 일기 pinned 칸 */
+  pinned: boolean
 }
 
 export function TodoActionSheet({
@@ -302,6 +359,13 @@ export function TodoActionSheet({
   const today = todayLocalDate()
   const [clientId, setClientId] = useState(entry.clientId ?? '')
   const [kind, setKind] = useState<TodoKind>(kindOfEntry(entry))
+  // D-752 매일 고정 켜고 끄기 — 끄면 기한이 없던 자리에 오늘을 넣는다(할 일은 기한이 있어야 오늘 · 달력에 보인다)
+  const wasDaily = isDailyTodo(entry)
+  const [daily, setDaily] = useState(wasDaily)
+  const toggleDaily = () => {
+    if (daily && dueDate === '') setDueDate(today)
+    setDaily(!daily)
+  }
   /*
    * 지금 붙어 있는 업체가 목록(보관·종료 제외)에 없어도 고르는 칸에서 사라지면 안 된다 —
    * 저장하는 순간 소리 없이 '업체 없음' 이 된다. 그래서 목록 맨 위에 그대로 남겨 둔다.
@@ -311,15 +375,25 @@ export function TodoActionSheet({
       ? [{ id: entry.clientId, companyName: clientName }, ...clients]
       : clients
 
-  // 개인 일정은 업체 없이 · 업무로 되돌리면 service_key 를 비운다(다른 값이 있던 할 일은 그대로)
-  const kindKey = kind === 'personal' ? PERSONAL_KEY : isPersonalEntry(entry) ? null : (entry.serviceKey ?? null)
-  const edits: TodoEdits = { content: content.trim(), dueDate, clientId: kind === 'personal' || clientId === '' ? null : clientId, serviceKey: kindKey }
+  // 개인 일정 · 내 회사 일은 업체 없이 · 업무로 되돌리면 service_key 를 비운다(다른 값이 있던 할 일은 그대로)
+  // D-752 매일 고정이면 기한 '' + pinned · 풀면 pinned 를 끈다(예전에 업무 일기에서 고정해 둔 기한 있는 할 일은 그대로)
+  const edits: TodoEdits = {
+    content: content.trim(),
+    dueDate: daily ? '' : dueDate,
+    clientId: kindWithoutClient(kind) || clientId === '' ? null : clientId,
+    serviceKey: kindKey(kind, entry.serviceKey ?? null),
+    pinned: daily ? true : wasDaily ? false : entry.pinned,
+  }
   const dirty =
     editable &&
-    (edits.content !== entry.content.trim() || edits.dueDate !== entry.dueDate || edits.clientId !== (entry.clientId ?? null) || edits.serviceKey !== (entry.serviceKey ?? null))
+    (edits.content !== entry.content.trim() ||
+      edits.dueDate !== entry.dueDate ||
+      edits.clientId !== (entry.clientId ?? null) ||
+      edits.serviceKey !== (entry.serviceKey ?? null) ||
+      edits.pinned !== entry.pinned)
   const emptyContent = edits.content === ''
-  // D-210: 할 일은 기한이 있어야 오늘 · 달력에 보인다 — 비우면(기한 없애기) 전체 기록에만 남아 사라진 것처럼 됐다
-  const emptyDue = editable && edits.dueDate === '' && entry.dueDate !== ''
+  // D-210: 할 일은 기한이 있어야 오늘 · 달력에 보인다 — 비우면(기한 없애기) 전체 기록에만 남아 사라진 것처럼 됐다(매일 고정은 기한 없음이 맞다)
+  const emptyDue = editable && !daily && edits.dueDate === '' && (entry.dueDate !== '' || wasDaily)
   const invalid = emptyContent || emptyDue
 
   const [saving, setSaving] = useState(false)
@@ -352,10 +426,12 @@ export function TodoActionSheet({
   // D-240: '업체 열기' 는 지금 고른 업체 — 붙어 있던 업체가 목록에 없으면 받은 이름으로
   const openId = editable ? clientId : (entry.clientId ?? '')
   const openName = openId === '' ? undefined : (clientOptions.find((c) => c.id === openId)?.companyName ?? (openId === entry.clientId ? clientName : undefined))
-  const showClientPick = editable && kind !== 'personal' && (clientOptions.length > 0 || clientId !== '')
+  const showClientPick = editable && !kindWithoutClient(kind) && (clientOptions.length > 0 || clientId !== '')
 
   // D-167: 밀린(빨간) 할 일은 맨 위에 '오늘 할 일로' — 기한을 오늘로 옮겨 밀린 것에서 뺀다(대표 요청)
-  const overdue = !entry.completed && entry.dueDate !== '' && entry.dueDate < today
+  const overdue = !daily && !entry.completed && entry.dueDate !== '' && entry.dueDate < today
+  /** 지금 끝난 상태 — 매일 고정이던 할 일은 오늘 끝냈는지 */
+  const doneNow = wasDaily ? dailyDoneOn(entry, today) : entry.completed
   const statusBtn = (action: TodoAction, label: string, hint: string, active = false, tone?: 'danger') => (
     <button
       key={action}
@@ -420,11 +496,14 @@ export function TodoActionSheet({
               aria-label="할 일 종류 바꾸기"
               data-testid="todo-edit-kind"
               value={kind}
-              onChange={(e) => setKind(e.target.value === 'personal' ? 'personal' : 'work')}
+              onChange={(e) => setKind(parseKind(e.target.value))}
               className="tap t-sub min-w-0 rounded-(--radius-control) border border-slate-300 bg-white px-2 py-1.5 text-slate-800"
             >
-              <option value="work">{TODO_KIND_LABEL.work}</option>
-              <option value="personal">{TODO_KIND_LABEL.personal}</option>
+              {TODO_KINDS.map((k) => (
+                <option key={k} value={k}>
+                  {TODO_KIND_LABEL[k]}
+                </option>
+              ))}
             </select>
           )}
           {/* 업체를 잘못 붙였거나 안 붙였을 때 — 지우고 다시 적지 않아도 된다 */}
@@ -474,10 +553,11 @@ export function TodoActionSheet({
         <div className="flex flex-col gap-1.5" data-testid="todo-actions">
           <span className="t-sub font-medium text-slate-700">어떻게 할까요?{dirty ? ' (누르면 고친 내용도 함께 저장)' : ''}</span>
           {overdue && statusBtn('today', '오늘 할 일로 바꾸기', `기한을 오늘로 (지금 ${entry.dueDate})`)}
+          {/* D-752 매일 고정은 '아직 · 오늘 함' — 내일 다시 나오니 미루기가 없다 */}
           <div className="grid grid-cols-2 gap-1.5">
-            {statusBtn('open', '진행 중', '목록에 남습니다', !entry.completed)}
-            {statusBtn('done', '완료', '끝난 일로 접힙니다', entry.completed)}
-            {statusBtn('tomorrow', '내일로 미루기', '기한을 내일로')}
+            {daily ? statusBtn('open', '아직', '오늘 할 일로 남습니다', !doneNow) : statusBtn('open', '진행 중', '목록에 남습니다', !doneNow)}
+            {daily ? statusBtn('done', '오늘 함', '내일 다시 맨 위에 나와요', doneNow) : statusBtn('done', '완료', '끝난 일로 접힙니다', doneNow)}
+            {!daily && statusBtn('tomorrow', '내일로 미루기', '기한을 내일로')}
             {statusBtn('delete', '지우기', '되돌릴 수 없습니다', false, 'danger')}
           </div>
           {/* 지울지 묻는 칸은 [지우기] 바로 아래 — 기한 칸 밑으로 밀려나지 않게 */}
@@ -496,8 +576,25 @@ export function TodoActionSheet({
 
         {editable && (
           <>
+            {/* D-752 매일 고정 — 켜면 기한 없이 날마다 맨 위 · 끄면 오늘이 기한 */}
+            <button
+              type="button"
+              role="switch"
+              aria-checked={daily}
+              onClick={toggleDaily}
+              data-testid="todo-edit-daily"
+              className="tap flex min-h-12 w-full items-center gap-3 rounded-(--radius-control) border border-slate-200 bg-white px-3 py-2 text-left hover:bg-slate-50"
+            >
+              <span className="min-w-0 flex-1">
+                <span className="t-body block font-semibold text-slate-900">매일 고정</span>
+                <span className="t-meta block break-keep text-slate-500">{daily ? `날마다 맨 위에 남아요 · 처음 적은 날 ${dailySince(entry).replace('부터', '')}` : '켜면 날마다 맨 위에 남아요'}</span>
+              </span>
+              <span aria-hidden="true" className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${daily ? 'bg-brand-600' : 'bg-slate-300'}`}>
+                <span className={`inline-block size-5 rounded-full bg-white shadow transition-transform ${daily ? 'translate-x-5' : 'translate-x-0.5'}`} />
+              </span>
+            </button>
             {/* D-126: 다른 곳과 같은 오늘 · 내일 · 1주 단추 */}
-            <DueDateField label="언제까지" ariaLabel="할 일 기한 고치기" value={dueDate} today={today} onChange={setDueDate} clearable={entry.dueDate === ''} clearLabel="기한 없애기" />
+            {!daily && <DueDateField label="언제까지" ariaLabel="할 일 기한 고치기" value={dueDate} today={today} onChange={setDueDate} clearable={entry.dueDate === '' && !wasDaily} clearLabel="기한 없애기" />}
             {emptyDue && <span className="t-meta -mt-2 text-danger-700" data-testid="todo-due-required">언제까지 할지 날짜를 정해 주세요(날짜가 없으면 오늘 · 달력에 안 보여요).</span>}
           </>
         )}

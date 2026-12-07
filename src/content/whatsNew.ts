@@ -25,6 +25,14 @@ export const WHATS_NEW_MAX = 10
 
 export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
   {
+    id: 'daily-todo',
+    date: '2026-12-07',
+    title: '날마다 하는 일은 [매일 고정] — 오늘 맨 위에 늘 남아요',
+    how: "할 일을 적을 때 [매일 고정] 을 누르세요. 끝내면 '오늘 함' 으로 줄만 그어지고 다음 날 다시 나와요. 종류에 '내 회사 일' 도 생겨서 고객사 일 · 개인 일정과 따로 볼 수 있어요.",
+    path: '/',
+    cta: '오늘 열기',
+  },
+  {
     id: 'trial-survey',
     date: '2026-12-06',
     title: '무료 기간에 설문 5개에 답하면 — 무료로 7일 더 써요',
@@ -94,14 +102,6 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
     how: '업체 서류함에서 [링크로 받기] → 받을 서류를 고르고 카톡 문구를 복사해 보내세요. 올라온 서류는 [넣기] 한 번이면 칸에 들어가요.',
     path: '/ops/clients',
     cta: '고객 관리 열기',
-  },
-  {
-    id: 'home-chat-big',
-    date: '2026-11-19',
-    title: '오늘 맨 위 대화창이 크게 — 한 번 쓰면 원하는 일로',
-    how: "'일정 열어 줘' 처럼 쓰면 그 화면으로 바로 가요. 궁금한 것은 그대로 물어보세요. 작게 두고 싶으면 [한 줄로] 를 누르면 기억해요.",
-    path: '/',
-    cta: '오늘 열기',
   },
 ]
 

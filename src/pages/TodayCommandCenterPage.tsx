@@ -101,7 +101,7 @@ import { CustomerWelcome } from '../components/home/CustomerWelcome'
 import { useCurrentUser } from '../components/layout/useCurrentUser'
 import { useBrandProfile } from '../services/brandProfile'
 import { usePilotMarketingScreens } from '../config/pilotMarketing'
-import { PERSONAL_KEY } from '../services/journalKind'
+import { dailyDoneOn, dailyPatch, dailyTodos, draftFields, isDailyTodo, touchesDaily } from '../services/journalKind'
 import { recordMove, todoDay, useTodoTrail } from '../services/todoTrail'
 import { PrivateNote } from '../components/journal/PrivateNote'
 import { useClientSaveNews } from '../services/clientSaveNews'
@@ -526,10 +526,14 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
   const todayTodos = useMemo(() => openTodos.filter((e) => e.dueDate >= today).sort(byCreated), [openTodos, today])
   // D-210: '끝낸 것' 은 오늘 끝낸 할 일 — 예전에는 기한이 지난 끝낸 할 일을 전부(몇 달 치) 세고, 미리 끝낸 다음 주 할 일은 빠졌다
   const doneTodos = useMemo(
-    () => journal.filter((j) => j.entryType === 'follow_up' && j.completed && j.completedAt !== null && localDateOf(j.completedAt) === today),
+    // D-752 매일 고정은 끝내도 맨 위 자리 그대로(줄만 그어짐) — 여기 또 넣지 않는다
+    () => journal.filter((j) => j.entryType === 'follow_up' && j.completed && j.completedAt !== null && localDateOf(j.completedAt) === today && !isDailyTodo(j)),
     [journal, today],
   )
-  const todoCount = openTodos.length
+  // D-752 매일 고정 할 일 — 기한이 없어 위 목록에 안 걸린다. 맨 위에 따로 · 오늘 아직인 것은 할 일 수에도 센다
+  const dailyList = useMemo(() => dailyTodos(journal, today), [journal, today])
+  const dailyOpen = useMemo(() => dailyList.filter((e) => !dailyDoneOn(e, today)).length, [dailyList, today])
+  const todoCount = openTodos.length + dailyOpen
   // D-282 맨 위 KPI — 화면이 이미 센 것만(확인할 것은 아래 '확인할 것' 칸과 같은 판정)
   // D-479 업체가 많으면 나눠 계산(다 모이기 전엔 0) — 결과는 아래 '확인할 것' 목록과 함께 쓴다
   // 아직 모으는 중이면 null — 숫자 칸에 지어낸 0 대신 '–'
@@ -727,11 +731,12 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
     // D-201: 같은 창에서 고친 내용 · 기한 · 업체가 있으면 상태와 함께 한 번에 저장한다.
     // 고친 것이 있으면 저장이 된 뒤에만 창을 닫는다(실패하면 적은 것이 창에 그대로 남는다).
     if (!edits || action === 'delete') setTodoPick(null)
-    const base: Partial<JournalEntry> = edits ? { content: edits.content, dueDate: edits.dueDate, clientId: edits.clientId, serviceKey: edits.serviceKey } : {}
+    const base: Partial<JournalEntry> = edits ? { content: edits.content, dueDate: edits.dueDate, clientId: edits.clientId, serviceKey: edits.serviceKey, pinned: edits.pinned } : {}
     let ok: boolean
-    // D-486 더 나중 날로 옮기면 떠난 날에 흔적(달력에 옅은 주황)
+    // D-486 더 나중 날로 옮기면 떠난 날에 흔적(달력에 옅은 주황) — D-752 매일 고정에 걸린 저장은 흔적 없이
     const from = todoDay(entry)
     let to = edits?.dueDate || from
+    const trailOk = !touchesDaily(entry, base)
     if (action === 'delete') ok = await journalMutate(() => deleteJournalEntry(entry), '지웠습니다.')
     else if (action === 'today') {
       to = today
@@ -739,8 +744,8 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
     } else if (action === 'tomorrow') {
       to = postponedDue(entry.dueDate, today)
       ok = await journalMutate(() => updateJournalEntry(entry, { ...base, dueDate: to, completed: false }), '내일로 미뤘습니다.')
-    } else ok = await journalMutate(() => updateJournalEntry(entry, { ...base, completed: action === 'done' }), edits ? '저장했습니다.' : undefined)
-    if (ok && action !== 'delete') recordMove(entry.id, from, to)
+    } else ok = await journalMutate(() => updateJournalEntry(entry, dailyPatch(entry, { ...base, completed: action === 'done' }, today, nowIso())), edits ? '저장했습니다.' : undefined)
+    if (ok && action !== 'delete' && trailOk) recordMove(entry.id, from, to)
     if (ok && edits) setTodoPick(null)
   }
 
@@ -754,11 +759,10 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
           entryType: 'follow_up',
           content: draft.content,
           clientId: draft.clientId,
-          dueDate: draft.dueDate,
-          // 2026-11-02 개인 일정은 service_key 'personal'(업무 일기 칸 그대로 — 본인만 읽는다)
-          serviceKey: draft.kind === 'personal' ? PERSONAL_KEY : null,
+          // 2026-11-02 개인 일정 · D-752 내 회사 일은 service_key · 매일 고정은 pinned + 기한 없음(업무 일기 칸 그대로 — 본인만 읽는다)
+          ...draftFields(draft),
         }),
-      '할 일을 넣었습니다.',
+      draft.daily ? '매일 할 일로 넣었습니다 — 날마다 맨 위에 남아요.' : '할 일을 넣었습니다.',
     )
 
   /** 됐으면 true — 할 일 칸은 실패하면 적은 글을 그대로 둔다(D-120) */
@@ -955,6 +959,20 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
             <TodoComposer date={today} clients={active} onAdd={addTodo} />
             {/* 2026-11-02 대표 지시 — 내 할 일은 나만 본다는 것을 분명히(사실: 업무 일기 RLS 본인만) */}
             <PrivateNote />
+
+            {/* D-752 매일 고정 — 날마다 맨 위(끝내면 줄만 그어지고 내일 다시 '아직') */}
+            {dailyList.length > 0 && (
+              <div className="flex flex-col gap-2" data-testid="today-daily">
+                <p className="t-sub font-semibold text-slate-700">
+                  매일 할 일 {dailyList.length - dailyOpen}/{dailyList.length}
+                </p>
+                <ul className={todoGridClass(dailyList.length)} data-testid="today-daily-grid">
+                  {dailyList.map((e) => (
+                    <TodoRow key={e.id} entry={e} today={today} clientName={e.clientId ? clientNames.get(e.clientId) : undefined} onPick={() => setTodoPick(e)} />
+                  ))}
+                </ul>
+              </div>
+            )}
 
             {/* 밀린 것 — 어제까지가 기한인데 아직 안 끝난 것 */}
             {overdueTodos.length > 0 && (
@@ -1436,8 +1454,8 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
           onPick={(action, edits) => void applyTodoAction(todoPick, action, edits)}
           onSave={async (patch) => {
             // D-122: 저장이 된 뒤에만 닫는다 — 실패하면 고치던 칸이 그대로
-            const ok = await journalMutate(() => updateJournalEntry(todoPick, patch), '고쳤습니다.')
-            if (ok && typeof patch.dueDate === 'string') recordMove(todoPick.id, todoDay(todoPick), patch.dueDate || todoDay(todoPick))
+            const ok = await journalMutate(() => updateJournalEntry(todoPick, dailyPatch(todoPick, patch, today, nowIso())), '고쳤습니다.')
+            if (ok && typeof patch.dueDate === 'string' && !touchesDaily(todoPick, patch)) recordMove(todoPick.id, todoDay(todoPick), patch.dueDate || todoDay(todoPick))
             if (ok) setTodoPick(null)
             return ok
           }}

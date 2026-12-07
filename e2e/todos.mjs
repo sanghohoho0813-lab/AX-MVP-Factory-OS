@@ -14,6 +14,7 @@ import { chromium } from 'playwright'
 import { seedScript } from './seed.mjs'
 
 const BASE = process.argv[2] ?? 'http://localhost:4390'
+const SHOTS = process.argv[3] ?? ''
 let pass = 0
 let fail = 0
 const check = (n, c, d) => {
@@ -329,7 +330,8 @@ if ((await moveBtn.count()) > 0) {
   const ph = (await input.getAttribute('placeholder')) ?? ''
   check('할 일 적기: 예시 문구(한솔테크 · 벤처인증)가 없다', !/한솔테크|벤처|예:/.test(ph), ph)
   const kind = page.getByTestId('todo-kind').first()
-  check('할 일 적기: 종류 고르기 기본은 업무 · 둘뿐(업무 · 개인 일정)', (await kind.inputValue()) === 'work' && (await kind.locator('option').allTextContents()).join('|') === '업무|개인 일정', await kind.locator('option').allTextContents())
+  // D-752 '내 회사 일' 더함 — 셋(업무 · 내 회사 일 · 개인 일정) · 기본은 여전히 업무
+  check('할 일 적기: 종류 고르기 기본은 업무 · 셋(업무 · 내 회사 일 · 개인 일정)', (await kind.inputValue()) === 'work' && (await kind.locator('option').allTextContents()).join('|') === '업무|내 회사 일|개인 일정', await kind.locator('option').allTextContents())
   check('할 일 카드: 나만 보는 칸 안내(관리자 · 다른 사람 · 고객에게 공유되지 않음)', /관리자 · 다른 사람 · 고객에게 공유되지 않아요/.test((await page.getByTestId('private-note').first().textContent()) ?? ''))
   await kind.selectOption('personal')
   check('개인 일정을 고르면 업체 고르기는 숨김', (await page.getByLabel('관련 업체').count()) === 0)
@@ -420,6 +422,87 @@ if ((await moveBtn.count()) > 0) {
   const lLook = (await line.count()) ? await line.evaluate((el) => ({ txt: el.textContent, bg: getComputedStyle(el).backgroundColor, moved: el.getAttribute('data-moved-to') })) : null
   check('D-486 PC 달력 — 처음 날 칸에 옅은 주황 줄 · → 옮긴 날', !!lLook && lLook.txt.includes('미룸 흔적 시험') && lLook.txt.includes('로 미룸') && lLook.bg !== 'rgb(255, 255, 255)', lLook)
   await pc.close()
+}
+
+/*
+ * D-752 매일 고정 할 일 · 내 회사 일 — 대표: "매일 써야 되는데 매일 썼다 지웠다 하는 것도 일 — 상단에 계속 고정 · 미룬 횟수는 필요 없고 최초 등록일만."
+ *  적는 칸 [매일 고정] + 종류 '내 회사 일' → 오늘 맨 위 '매일 할 일' · '매일 · M/D부터' · 할 일 수에 셈 →
+ *  창 '오늘 함'(미루기 없음) → 줄만 그어지고 '끝낸 것' 에는 안 감 → 다음 날(끝낸 때가 어제) → 다시 '아직' → 고정 풀기 → 오늘 할 일 · 미룬 흔적 0
+ */
+{
+  const J = 'axmvp.v1.ops_journal_entries'
+  const t0 = new Date()
+  const md = `${t0.getMonth() + 1}/${t0.getDate()}`
+  await page.goto(BASE + '/', { waitUntil: 'networkidle' })
+  await page.waitForTimeout(700)
+  const countOf = async () => Number(((await page.getByTestId('today-todo-jump').textContent().catch(() => '')) ?? '').match(/(\d+)건/)?.[1] ?? 0)
+  const before = await countOf()
+  await page.getByRole('button', { name: '할 일 적기' }).first().click()
+  await page.getByLabel('할 일 내용').fill('매일 시험 — 홈페이지 글 하나')
+  await page.getByTestId('todo-kind').selectOption('company')
+  await page.getByTestId('todo-daily').click()
+  check('D-752 적는 칸 — [매일 고정] 누르면 켜짐 · 종류에 내 회사 일 · 업체 칸 숨김', (await page.getByTestId('todo-daily').getAttribute('aria-pressed')) === 'true' && (await page.getByLabel('관련 업체').count()) === 0)
+  await page.getByRole('button', { name: '넣기', exact: true }).click()
+  await page.waitForTimeout(800)
+  const row = page.getByTestId('today-daily').locator('li', { hasText: '매일 시험' })
+  const tag = ((await row.getByTestId('todo-daily-tag').textContent().catch(() => '')) ?? '').trim()
+  check(`D-752 오늘 맨 위 '매일 할 일' — '매일 · ${md}부터' · '내 회사 일' · 미룬 표시 0`, (await row.count()) === 1 && tag === `매일 · ${md}부터` && (await row.getByTestId('todo-company').count()) === 1 && (await row.getByTestId('todo-moved').count()) === 0, tag)
+  check('D-752 오늘 할 일 수에 셈(+1)', (await countOf()) === before + 1, { before, now: await countOf() })
+  const saved = await page.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? '[]').find((e) => e.content?.startsWith('매일 시험')), J)
+  check('D-752 저장 — 할 일 · 고정 · 기한 없음 · service_key company', !!saved && saved.entryType === 'follow_up' && saved.pinned === true && saved.dueDate === '' && saved.serviceKey === 'company', saved)
+  await row.locator('button').first().click()
+  await page.waitForTimeout(300)
+  const sheet = page.getByRole('dialog')
+  check("D-752 창 — '아직 · 오늘 함' · 내일로 미루기 없음 · 기한 칸 없음 · 매일 고정 켜짐", (await sheet.locator('[data-todo-action="done"]').textContent()).includes('오늘 함') && (await sheet.locator('[data-todo-action="tomorrow"]').count()) === 0 && (await sheet.getByLabel('할 일 기한 고치기').count()) === 0 && (await sheet.getByTestId('todo-edit-daily').getAttribute('aria-checked')) === 'true')
+  await sheet.locator('[data-todo-action="done"]').click()
+  await page.waitForTimeout(800)
+  const rowDone = page.getByTestId('today-daily').locator('li', { hasText: '매일 시험' })
+  check("D-752 '오늘 함' → 맨 위 자리 그대로 줄만 그어짐 · '오늘 함' · 할 일 수 −1 · 끝낸 것에 안 감", (await rowDone.getAttribute('data-done')) === '1' && ((await rowDone.textContent()) ?? '').includes('오늘 함') && (await countOf()) === before && (await page.locator('details', { hasText: '끝낸 것' }).locator('li', { hasText: '매일 시험' }).count()) === 0)
+  // 다음 날 — 끝낸 때를 어제로 옮겨 본다(지우고 다시 적지 않아도 다시 '아직')
+  await page.evaluate((k) => {
+    const list = JSON.parse(localStorage.getItem(k) ?? '[]')
+    const y = new Date(Date.now() - 86_400_000)
+    for (const e of list) if (e.content?.startsWith('매일 시험')) e.completedAt = y.toISOString()
+    localStorage.setItem(k, JSON.stringify(list))
+  }, J)
+  await page.reload({ waitUntil: 'networkidle' })
+  await page.waitForTimeout(700)
+  const rowNext = page.getByTestId('today-daily').locator('li', { hasText: '매일 시험' })
+  check("D-752 다음 날 — 같은 줄이 다시 '아직'(줄 안 그어짐) · 할 일 수 +1", (await rowNext.getAttribute('data-done')) === '0' && (await countOf()) === before + 1)
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/todos-daily-390.png` }).catch(() => {})
+  // 고정 풀기 → 오늘 할 일(기한 오늘) · 어제 끝낸 표시는 지움 · 미룬 흔적 없음
+  await rowNext.locator('button').first().click()
+  await page.waitForTimeout(300)
+  await page.getByRole('dialog').getByTestId('todo-edit-daily').click()
+  check('D-752 고정 풀면 기한 칸이 오늘로 나옴', (await page.getByRole('dialog').getByLabel('할 일 기한 고치기').count()) >= 1)
+  await page.getByTestId('todo-save').click()
+  await page.waitForTimeout(800)
+  const after = await page.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? '[]').find((e) => e.content?.startsWith('매일 시험')), J)
+  const trailAfter = await page.evaluate(() => localStorage.getItem('axmvp.todo.trail') ?? '')
+  check('D-752 고정 풀기 → 기한 오늘 · 고정 꺼짐 · 진행 중 · 미룬 흔적 0 · 맨 위 칸에서 빠짐', !!after && after.pinned === false && after.dueDate !== '' && after.completed === false && !trailAfter.includes(after.id) && (await page.getByTestId('today-daily').locator('li', { hasText: '매일 시험' }).count()) === 0, { after, hasTrail: trailAfter.includes(after?.id ?? '~') })
+
+  // 일정 달력 빠른 적기 — 종류 · [매일 고정](날짜마다 줄을 만들지 않음) → 오늘을 고르면 '매일 할 일'
+  await page.goto(BASE + '/ops/calendar', { waitUntil: 'networkidle' })
+  await page.waitForTimeout(700)
+  const todayCell = page.locator(`[data-date="${t0.getFullYear()}-${String(t0.getMonth() + 1).padStart(2, '0')}-${String(t0.getDate()).padStart(2, '0')}"]`).first()
+  if ((await page.getByTestId('picked-quick-todo').count()) === 0) await todayCell.click()
+  await page.getByTestId('picked-quick-todo').click()
+  await page.waitForTimeout(300)
+  const qs = page.getByTestId('calendar-quick-sheet')
+  await qs.getByLabel('할 일 내용').fill('매일 운동 30분')
+  await qs.getByTestId('quick-kind').getByRole('button', { name: '개인 일정' }).click()
+  await qs.getByTestId('quick-daily').click()
+  check('D-752 빠른 적기 [매일 고정] — 날짜 칸 숨김 · 안내 한 줄 · 단추 "매일 할 일로 넣기"', (await qs.getByLabel('할 일 날짜').count()) === 0 && (await qs.getByTestId('quick-daily-note').count()) === 1 && ((await page.getByTestId('quick-save-todo').textContent()) ?? '').includes('매일 할 일로 넣기'))
+  const n0 = await page.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? '[]').length, J)
+  await page.getByTestId('quick-save-todo').click()
+  await page.waitForTimeout(900)
+  const qSaved = await page.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? '[]').filter((e) => e.content === '매일 운동 30분'), J)
+  check('D-752 빠른 적기 매일 고정 → 한 줄만 · 개인 일정 · 고정 · 기한 없음', qSaved.length === 1 && qSaved[0].serviceKey === 'personal' && qSaved[0].pinned === true && qSaved[0].dueDate === '' && (await page.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? '[]').length, J)) === n0 + 1, qSaved)
+  if ((await page.getByTestId('picked-daily').count()) === 0) await todayCell.click()
+  await page.waitForTimeout(300)
+  check("D-752 일정에서 오늘을 고르면 '매일 할 일' 에 보임", (await page.getByTestId('picked-daily').locator('li', { hasText: '매일 운동 30분' }).count()) === 1)
+  const lo = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+  check('D-752 390 옆 넘침 0', lo <= 0, lo)
 }
 
 await browser.close()

@@ -688,6 +688,36 @@ async function run() {
       TERMS.sections.some((x) => x.body.some((b) => b.includes("'환불 정책'"))),
     rf.slice(0, 80),
   )
+  // D-752 매일 고정 할 일 · 내 회사 일 — 고정 + 기한 없음 = 날마다 · 어제 끝낸 것은 오늘 '아직' · 처음 적은 날 · 종류 셋(service_key) · 저장 다듬기
+  {
+    const jk = await import('../journalKind')
+    const base = { id: 'd1', workspaceId: null, ownerId: null, entryDate: '2026-12-01', entryType: 'follow_up' as const, content: '블로그 글 하나', clientId: null, projectId: null, serviceKey: 'company', dueDate: '', pinned: true, completed: false, completedAt: null, createdAt: '2026-12-01T01:00:00.000Z', updatedAt: '2026-12-01T01:00:00.000Z' }
+    const today = '2026-12-07'
+    const doneYesterday = { ...base, completed: true, completedAt: new Date(2026, 11, 6, 21, 0).toISOString() }
+    const doneToday = { ...base, id: 'd2', completed: true, completedAt: new Date(2026, 11, 7, 9, 0).toISOString() }
+    const legacyPinned = { ...base, id: 'p1', serviceKey: null, dueDate: '2026-12-07' } // 업무 일기에서 고정해 둔 기한 있는 할 일 = 매일 아님
+    const note = { ...base, id: 'n1', entryType: 'note' as const }
+    const list = jk.dailyTodos([doneToday, legacyPinned, note, doneYesterday], today)
+    const unpin = jk.dailyPatch(doneYesterday, { pinned: false, dueDate: today }, today, 'NOW')
+    const unpinDone = jk.dailyPatch(doneToday, { pinned: false, dueDate: today }, today, 'NOW')
+    const doneNow = jk.dailyPatch(doneYesterday, { completed: true }, today, 'NOW')
+    check(
+      'K18 매일 고정 할 일(D-752) — 고정 + 기한 없음만 · 어제 끝낸 것 오늘 아직 · 오늘 끝낸 것 함 · 아직 먼저 · 12/1부터 · 오늘 함 = 끝낸 때 새로 · 풀면 어제 끝낸 것 진행 중 · 미룬 흔적 없음 · 종류 셋',
+      jk.isDailyTodo(base) && !jk.isDailyTodo(legacyPinned) && !jk.isDailyTodo(note) &&
+        !jk.dailyDoneOn(doneYesterday, today) && jk.dailyDoneOn(doneToday, today) &&
+        jk.todoDoneOn(doneYesterday, today) === false && jk.todoDoneOn({ ...legacyPinned, completed: true }, today) === true &&
+        list.map((e) => e.id).join() === 'd1,d2' &&
+        jk.dailySince(base) === '12/1부터' &&
+        doneNow.completedAt === 'NOW' && unpin.completed === false && unpinDone.completed === true &&
+        jk.touchesDaily(base, {}) && jk.touchesDaily(legacyPinned, { dueDate: '' }) && !jk.touchesDaily(legacyPinned, { dueDate: '2026-12-08' }) &&
+        jk.kindOfEntry({ serviceKey: 'company' }) === 'company' && jk.kindOfEntry({ serviceKey: 'personal' }) === 'personal' && jk.kindOfEntry({ serviceKey: 'policyFund' }) === 'work' &&
+        jk.kindKey('work', 'company') === null && jk.kindKey('work', 'policyFund') === 'policyFund' && jk.kindKey('company') === 'company' &&
+        jk.TODO_KIND_LABEL.company === '내 회사 일' && jk.kindWithoutClient('company') && !jk.kindWithoutClient('work') &&
+        JSON.stringify(jk.draftFields({ kind: 'company', daily: true, dueDate: today })) === JSON.stringify({ serviceKey: 'company', pinned: true, dueDate: '' }) &&
+        JSON.stringify(jk.draftFields({ dueDate: today })) === JSON.stringify({ serviceKey: null, pinned: false, dueDate: today }),
+      JSON.stringify({ list: list.map((e) => e.id), unpin, unpinDone, doneNow }),
+    )
+  }
   // 출시 목록 L-4(D-568) 문의 · 화면 오류 — 보내는 글에 긴 숫자 · 이메일 0 · 주소는 길만 · 새 버전 조각 오류와 잡음은 안 보냄
   const sp = await import('../support')
   const err = new TypeError("Cannot read properties of undefined (reading 'name') — 010-1234-5678 kim@example.com 사업자 123-45-67890")

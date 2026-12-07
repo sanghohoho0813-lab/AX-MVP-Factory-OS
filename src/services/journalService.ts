@@ -305,7 +305,8 @@ export async function updateJournalEntry(entry: JournalEntry, patch: Partial<Jou
   const base = isLocal() ? (readLocal().find((e) => e.id === entry.id) ?? entry) : entry
   const next = normalize({ ...base, ...patch, updatedAt: nowIso() })
   if (patch.completed !== undefined) {
-    next.completedAt = patch.completed ? (base.completedAt ?? nowIso()) : null
+    // D-752 매일 고정 할 일은 '오늘 함' 마다 끝낸 때를 새로 적는다(patch.completedAt) — 어제 끝낸 때가 남으면 오늘도 '아직' 으로 보인다
+    next.completedAt = patch.completed ? (patch.completedAt ?? base.completedAt ?? nowIso()) : null
   }
   if (isLocal()) {
     writeLocal(readLocal().map((e) => (e.id === next.id ? next : e)))

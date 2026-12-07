@@ -26,7 +26,7 @@ import {
   type ScheduleKind,
 } from '../services/clientOpsSchedule'
 import { dueText } from '../services/clientOpsAlerts'
-import { todayLocalDate } from '../lib/appClock'
+import { nowIso, todayLocalDate } from '../lib/appClock'
 import type { ClientOpsRecord } from '../types/clientOps'
 import type { JournalEntry } from '../types/bridge'
 import { TodoActionSheet, TodoComposer, TodoRow, type TodoAction, type TodoEdits } from '../components/journal/TodoBoard'
@@ -37,7 +37,7 @@ import { CalendarQuickSheet, HolidayImportSheet, type QuickTodoInput } from '../
 import { addDaysOff, dateLabel, daysOffByDate, listDaysOff, missingPublicHolidays, monthWorkdays, prevWorkday, removeDayOff, type DayOff, type DayOffKind } from '../services/daysOff'
 import { HintTip } from '../components/ui/fold'
 import { hintFor } from '../content/sectionHints'
-import { PERSONAL_KEY, isPersonalEntry } from '../services/journalKind'
+import { dailyPatch, dailyTodos, draftFields, isCompanyEntry, isPersonalEntry, touchesDaily } from '../services/journalKind'
 import { ghostsByDate, recordMove, shortDay, todoDay, useTodoTrail } from '../services/todoTrail'
 import { PrivateNote } from '../components/journal/PrivateNote'
 import { useIsPhone } from '../lib/useIsPhone'
@@ -110,6 +110,8 @@ function CalendarContent({ workspaceId, userId }: { workspaceId: string | null; 
     () => (picked ? todosOn(journal, picked).sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id)) : []),
     [journal, picked],
   )
+  /** D-752 매일 고정 할 일 — 오늘을 골랐을 때 그날 목록 맨 위 */
+  const pickedDaily = useMemo(() => dailyTodos(journal, today), [journal, today])
   /** 날짜별 내가 적은 할 일 — 안 끝낸 것 먼저(todosOn 과 같은 순서). 휴대폰은 점, PC 는 칸 안에 글로 (D-156) */
   const todosByDate = useMemo(() => {
     const map = new Map<string, JournalEntry[]>()
@@ -180,15 +182,25 @@ function CalendarContent({ workspaceId, userId }: { workspaceId: string | null; 
     mutate(
       async () => {
         // D-150: 반복 할 일을 넣다가 중간에 실패하면 다시 눌렀을 때 이미 들어간 날은 건너뛴다(예전에는 앞의 것이 두 번 들어갔다)
+        // D-752 매일 고정 — 날짜마다 줄을 만들지 않고 한 줄(기한 없음 · 고정)
+        if (input.daily) {
+          await createJournalEntry(workspaceId, userId, { entryDate: today, entryType: 'follow_up', content: input.content, clientId: input.clientId, ...draftFields({ kind: input.kind, daily: true, dueDate: '' }) })
+          return
+        }
+        const fields = draftFields({ kind: input.kind, dueDate: '' })
         for (const d of input.dates) {
           const key = `${input.clientId ?? ''}|${input.content}|${d}`
           if (savedTodoKeys.current.has(key)) continue
-          await createJournalEntry(workspaceId, userId, { entryDate: today, entryType: 'follow_up', content: input.content, clientId: input.clientId, dueDate: d })
+          await createJournalEntry(workspaceId, userId, { entryDate: today, entryType: 'follow_up', content: input.content, clientId: input.clientId, serviceKey: fields.serviceKey, dueDate: d })
           savedTodoKeys.current.add(key)
         }
         savedTodoKeys.current.clear()
       },
-      input.dates.length > 1 ? `할 일 ${input.dates.length}개를 넣었습니다 (${dateLabel(input.dates[0])}부터).` : `${dateLabel(input.dates[0])}에 할 일을 넣었습니다.`,
+      input.daily
+        ? '매일 할 일로 넣었습니다 — 날마다 오늘 화면 맨 위에 남아요.'
+        : input.dates.length > 1
+          ? `할 일 ${input.dates.length}개를 넣었습니다 (${dateLabel(input.dates[0])}부터).`
+          : `${dateLabel(input.dates[0])}에 할 일을 넣었습니다.`,
     )
   const reloadDaysOff = async () => setDaysOff(await listDaysOff(workspaceId))
   const saveDaysOff = async (items: { date: string; name: string; kind: DayOffKind }[]): Promise<boolean> => {
@@ -219,11 +231,12 @@ function CalendarContent({ workspaceId, userId }: { workspaceId: string | null; 
     // D-201: 같은 창에서 고친 내용 · 기한 · 업체가 있으면 상태와 함께 한 번에 저장한다.
     // 고친 것이 있으면 저장이 된 뒤에만 창을 닫는다(실패하면 적은 것이 창에 그대로 남는다).
     if (!edits || action === 'delete') setTodoPick(null)
-    const base: Partial<JournalEntry> = edits ? { content: edits.content, dueDate: edits.dueDate, clientId: edits.clientId, serviceKey: edits.serviceKey } : {}
+    const base: Partial<JournalEntry> = edits ? { content: edits.content, dueDate: edits.dueDate, clientId: edits.clientId, serviceKey: edits.serviceKey, pinned: edits.pinned } : {}
     let ok: boolean
-    // D-486 더 나중 날로 옮기면 떠난 날에 흔적
+    // D-486 더 나중 날로 옮기면 떠난 날에 흔적 — D-752 매일 고정에 걸린 저장은 흔적 없이
     const from = todoDay(entry)
     let to = edits?.dueDate || from
+    const trailOk = !touchesDaily(entry, base)
     if (action === 'delete') ok = await mutate(() => deleteJournalEntry(entry), '지웠습니다.')
     else if (action === 'today') {
       to = today
@@ -231,8 +244,8 @@ function CalendarContent({ workspaceId, userId }: { workspaceId: string | null; 
     } else if (action === 'tomorrow') {
       to = postponedDue(entry.dueDate, today)
       ok = await mutate(() => updateJournalEntry(entry, { ...base, dueDate: to, completed: false }), '내일로 미뤘습니다.')
-    } else ok = await mutate(() => updateJournalEntry(entry, { ...base, completed: action === 'done' }), edits ? '저장했습니다.' : undefined)
-    if (ok && action !== 'delete') recordMove(entry.id, from, to)
+    } else ok = await mutate(() => updateJournalEntry(entry, dailyPatch(entry, { ...base, completed: action === 'done' }, today, nowIso())), edits ? '저장했습니다.' : undefined)
+    if (ok && action !== 'delete' && trailOk) recordMove(entry.id, from, to)
     if (ok && edits) setTodoPick(null)
   }
 
@@ -470,7 +483,7 @@ function CalendarContent({ workspaceId, userId }: { workspaceId: string | null; 
                           {/* 내가 적은 할 일은 브랜드색 점으로 — 마감(회사 일정)과 구분된다 */}
                           {/* D-210: 끝낸 할 일은 회색 점(업체 일정처럼) — 다 끝낸 날이 할 일 남은 날처럼 보이지 않게 */}
                           {todos.slice(0, 3).map((t) => (
-                            <span key={`t${t.id}`} aria-hidden="true" data-done={t.completed ? '1' : '0'} data-personal={isPersonalEntry(t) ? '1' : undefined} className={`size-1.5 rounded-full ${t.completed ? 'bg-slate-200' : isPersonalEntry(t) ? 'bg-sky-400' : 'bg-brand-500'}`} />
+                            <span key={`t${t.id}`} aria-hidden="true" data-done={t.completed ? '1' : '0'} data-personal={isPersonalEntry(t) ? '1' : undefined} data-company={isCompanyEntry(t) ? '1' : undefined} className={`size-1.5 rounded-full ${t.completed ? 'bg-slate-200' : isPersonalEntry(t) ? 'bg-sky-400' : isCompanyEntry(t) ? 'bg-teal-500' : 'bg-brand-500'}`} />
                           ))}
                           {list.slice(0, 4).map((e) => (
                             <span
@@ -494,6 +507,7 @@ function CalendarContent({ workspaceId, userId }: { workspaceId: string | null; 
                               data-moved-to={l.movedTo || undefined}
                               {...(l.entry ? dragTodo(l.entry) : {})}
                               data-personal={l.entry && isPersonalEntry(l.entry) ? '1' : undefined}
+                              data-company={l.entry && isCompanyEntry(l.entry) ? '1' : undefined}
                               className={`flex min-w-0 flex-col rounded border px-1 py-0.5 leading-tight ${
                                 l.done
                                   ? 'border-slate-100 bg-white text-slate-400 line-through'
@@ -502,7 +516,9 @@ function CalendarContent({ workspaceId, userId }: { workspaceId: string | null; 
                                   : l.kind === 'todo'
                                     ? l.entry && isPersonalEntry(l.entry)
                                       ? 'border-sky-300 bg-sky-50 text-sky-900' // 2026-11-02 개인 일정은 아주 연한 하늘색
-                                      : 'border-brand-600 bg-brand-600 text-white'
+                                      : l.entry && isCompanyEntry(l.entry)
+                                        ? 'border-teal-600 bg-teal-600 text-white' // D-752 내 회사 일은 청록(업무 파랑과 가르기)
+                                        : 'border-brand-600 bg-brand-600 text-white'
                                     : SCHEDULE_KIND_CLASS[l.kind].cell
                               }`}
                             >
@@ -640,10 +656,10 @@ function CalendarContent({ workspaceId, userId }: { workspaceId: string | null; 
                                 entryType: 'follow_up',
                                 content: draft.content,
                                 clientId: draft.clientId,
-                                dueDate: draft.dueDate,
-                                serviceKey: draft.kind === 'personal' ? PERSONAL_KEY : null,
+                                // D-752 종류(업무 · 내 회사 일 · 개인 일정) · 매일 고정
+                                ...draftFields(draft),
                               }),
-                            '할 일을 넣었습니다.',
+                            draft.daily ? '매일 할 일로 넣었습니다 — 날마다 맨 위에 남아요.' : '할 일을 넣었습니다.',
                           )
                         }
                       />
@@ -668,6 +684,17 @@ function CalendarContent({ workspaceId, userId }: { workspaceId: string | null; 
                                   <span className="t-meta shrink-0 font-semibold whitespace-nowrap text-orange-700">→ {shortDay(g.movedTo)}로 미룸{g.entry.completed ? ' · 끝냄' : ''}</span>
                                 </button>
                               </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                      {/* D-752 오늘을 고르면 매일 고정 할 일도 맨 위에(기한이 없어 달력 칸에는 안 그린다) */}
+                      {picked === today && pickedDaily.length > 0 && (
+                        <div className="flex flex-col gap-1.5" data-testid="picked-daily">
+                          <p className="t-sub font-semibold text-slate-700">매일 할 일 {pickedDaily.length}</p>
+                          <ul className="flex flex-col gap-2">
+                            {pickedDaily.map((e) => (
+                              <TodoRow key={e.id} entry={e} today={today} clientName={e.clientId ? records.find((r) => r.id === e.clientId)?.companyName : undefined} onPick={() => setTodoPick(e)} />
                             ))}
                           </ul>
                         </div>
@@ -760,8 +787,8 @@ function CalendarContent({ workspaceId, userId }: { workspaceId: string | null; 
           onPick={(action, edits) => void applyTodoAction(todoPick, action, edits)}
           onSave={async (patch) => {
             // D-122: 저장이 된 뒤에만 닫는다 — 실패하면 고치던 칸이 그대로
-            const ok = await mutate(() => updateJournalEntry(todoPick, patch), '고쳤습니다.')
-            if (ok && typeof patch.dueDate === 'string') recordMove(todoPick.id, todoDay(todoPick), patch.dueDate || todoDay(todoPick))
+            const ok = await mutate(() => updateJournalEntry(todoPick, dailyPatch(todoPick, patch, today, nowIso())), '고쳤습니다.')
+            if (ok && typeof patch.dueDate === 'string' && !touchesDaily(todoPick, patch)) recordMove(todoPick.id, todoDay(todoPick), patch.dueDate || todoDay(todoPick))
             if (ok) setTodoPick(null)
             return ok
           }}
