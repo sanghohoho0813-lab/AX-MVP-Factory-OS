@@ -25,7 +25,7 @@ import { DueDateField } from '../ops/opsControls'
 import { todayLocalDate } from '../../lib/appClock'
 import { BottomSheet } from '../ui/primitives'
 import { useBrandProfile } from '../../services/brandProfile'
-import { MARK_BG, MARK_COLORS, MARK_LABEL, markOf, setMark, useTodoMarks } from '../../services/todoMarks'
+import { MARK_BG, MARK_COLORS, MARK_LABEL, markOf, setMark, useTodoMarks, type MarkColor } from '../../services/todoMarks'
 import {
   COMPANY_TEXT,
   PERSONAL_TINT,
@@ -289,7 +289,7 @@ export function TodoRow({
   const overdue = !daily && !entry.completed && left !== null && left < 0
   const personal = isPersonalEntry(entry)
   const company = isCompanyEntry(entry)
-  // D-755 중요 표시 — 오른쪽 위 구석 작은 색 삼각형(박스는 칠하지 않는다)
+  // D-755 · D-756 중요 표시 — 칸 오른쪽 끝에 붙인 짧은 세로 꼬리표(책 옆에 붙이는 플래그처럼 · 박스는 칠하지 않는다)
   const mark = markOf(useTodoMarks(), entry.id)
 
   return (
@@ -349,12 +349,15 @@ export function TodoRow({
           {clientName && <span>{clientName}</span>}
         </span>
       </button>
+      {/*
+        D-756(대표 2026-12-07): 구석 삼각형 대신 책 옆에 붙이는 플래그처럼 — 칸 오른쪽 끝에 짧은 세로 직사각형이
+        칸 밖으로 살짝 나와 붙는다. 변 전체를 칠하는 한쪽 테두리(D-483 금지)가 아니라 따로 붙인 꼬리표 하나.
+      */}
       {mark && (
         <span
           aria-hidden="true"
           data-testid="todo-mark"
-          className={`pointer-events-none absolute top-0 right-0 size-6 rounded-tr-(--radius-card) ${MARK_BG[mark]} ${done ? 'opacity-40' : ''}`}
-          style={{ clipPath: 'polygon(0 0, 100% 0, 100% 100%)' }}
+          className={`pointer-events-none absolute top-2.5 -right-1.5 h-8 w-3 rounded-l-[2px] rounded-r-[4px] shadow-sm ${MARK_BG[mark]} ${done ? 'opacity-40' : ''}`}
         />
       )}
     </li>
@@ -441,13 +444,22 @@ export function TodoActionSheet({
     serviceKey: kindKey(kind, entry.serviceKey ?? null),
     pinned: daily ? true : wasDaily ? false : entry.pinned,
   }
-  const dirty =
+  const fieldsDirty =
     editable &&
     (edits.content !== entry.content.trim() ||
       edits.dueDate !== entry.dueDate ||
       edits.clientId !== (entry.clientId ?? null) ||
       edits.serviceKey !== (entry.serviceKey ?? null) ||
       edits.pinned !== entry.pinned)
+  /*
+   * D-756(대표 2026-12-07 "중요 표시는 매일 고정까지 같이 해야만 저장이 되네"): 예전에는 색을 누르면 그 자리에서 바로
+   * 기억했지만 [저장] 은 꺼진 채라 저장이 안 된 것처럼 보였고, 매일 고정을 켜야 [저장] 이 켜졌다.
+   * 이제 색도 다른 칸처럼 '고친 내용' — 고르면 [저장] 이 켜지고 누르면 붙는다(매일 고정 · 다른 칸과 상관없이).
+   */
+  const savedMark = markOf(useTodoMarks(), entry.id)
+  const [markDraft, setMarkDraft] = useState<MarkColor | null>(savedMark)
+  const markChanged = editable && markDraft !== savedMark
+  const dirty = fieldsDirty || markChanged
   const emptyContent = edits.content === ''
   // D-210: 할 일은 기한이 있어야 오늘 · 달력에 보인다 — 비우면(기한 없애기) 전체 기록에만 남아 사라진 것처럼 됐다(매일 고정은 기한 없음이 맞다)
   const emptyDue = editable && !daily && edits.dueDate === '' && (entry.dueDate !== '' || wasDaily)
@@ -457,15 +469,24 @@ export function TodoActionSheet({
   /** D-122: 저장이 된 뒤에만 닫는다 — false 가 오면(실패) 고치던 칸 그대로 */
   const save = async () => {
     if (!onSave || invalid || saving || !dirty) return false
+    // 중요 표시만 바꿨으면 업무 일기는 그대로(쓰기 0) — 이 기기 · 내 클라우드 설정에만
+    if (!fieldsDirty) {
+      setMark(entry.id, markDraft)
+      return true
+    }
     setSaving(true)
     const ok = await onSave(edits)
     setSaving(false)
+    if (ok !== false && markChanged) setMark(entry.id, markDraft)
     return ok !== false
   }
+  /** [저장] · Ctrl+Enter — 표시만 바꾼 저장은 부모가 창을 닫지 않으니 여기서 닫는다 */
+  const saveAndClose = () => void save().then((ok) => ok && !fieldsDirty && onClose())
   /** 상태 단추 — 고친 칸이 있으면 같이 넘긴다(지우기는 고친 것과 상관없다) */
   const pick = (action: TodoAction) => {
     if (action !== 'delete' && dirty && invalid) return
-    onPick(action, action !== 'delete' && dirty ? edits : undefined)
+    if (action !== 'delete' && markChanged) setMark(entry.id, markDraft)
+    onPick(action, action !== 'delete' && fieldsDirty ? edits : undefined)
   }
   /** 삭제는 한 번 더 묻는다(D-122) */
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -535,7 +556,7 @@ export function TodoActionSheet({
           <div className="flex items-center justify-end gap-2">
             <span className={`t-meta mr-auto break-keep text-slate-500 ${dirty ? '' : 'hidden sm:inline'}`}>{dirty ? '고친 내용이 있습니다' : '칸을 눌러 바로 고칠 수 있습니다'}</span>
             <Button onClick={() => requestClose()}>닫기</Button>
-            <Button variant="primary" data-testid="todo-save" disabled={!dirty || invalid || saving} onClick={() => void save()}>
+            <Button variant="primary" data-testid="todo-save" disabled={!dirty || invalid || saving} onClick={saveAndClose}>
               {saving ? '저장 중…' : '저장'}
             </Button>
           </div>
@@ -603,8 +624,8 @@ export function TodoActionSheet({
             </Button>
           )}
         </div>
-        {/* D-755 중요 표시 — 누르면 바로(저장 단추와 상관없이) · 다시 누르거나 [없음] 이면 지움 */}
-        <MarkPicker id={entry.id} />
+        {/* D-755 · D-756 중요 표시 — 고치는 창이면 다른 칸처럼 [저장] 으로 붙인다(보기만 하는 창은 누르면 바로) · 다시 누르거나 [없음] 이면 지움 */}
+        <MarkPicker value={editable ? markDraft : savedMark} onChange={editable ? setMarkDraft : (c) => setMark(entry.id, c)} />
         {editable ? (
           <label className="block">
             <textarea
@@ -613,7 +634,7 @@ export function TodoActionSheet({
               rows={2}
               onChange={(e) => setContent(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) void save()
+                if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) saveAndClose()
               }}
               className={`t-body w-full resize-y rounded-(--radius-control) border px-3 py-2.5 focus:border-brand-500 focus:outline-none ${emptyContent ? 'border-danger-300' : 'border-slate-300'}`}
             />
@@ -676,16 +697,15 @@ export function TodoActionSheet({
   )
 }
 
-/** D-755 중요 표시 고르기 — 없음 · 빨강 · 주황 · 파랑 · 초록(누르면 바로 · 이 기기와 내 클라우드 설정에 기억) */
-function MarkPicker({ id }: { id: string }) {
-  const mark = markOf(useTodoMarks(), id)
+/** D-755 중요 표시 고르기 — 없음 · 빨강 · 주황 · 파랑 · 초록(이 기기와 내 클라우드 설정에 기억) */
+function MarkPicker({ value: mark, onChange }: { value: MarkColor | null; onChange: (c: MarkColor | null) => void }) {
   return (
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1" role="group" aria-label="중요 표시" data-testid="todo-mark-pick">
       <span className="t-sub mr-1 font-medium text-slate-700">중요 표시</span>
       <button
         type="button"
         aria-pressed={mark === null}
-        onClick={() => setMark(id, null)}
+        onClick={() => onChange(null)}
         className={`tap t-sub inline-flex min-h-10 items-center rounded-full border px-3 font-medium ${mark === null ? 'border-slate-500 bg-slate-100 text-slate-900' : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'}`}
       >
         없음
@@ -698,7 +718,7 @@ function MarkPicker({ id }: { id: string }) {
           aria-label={`중요 표시 ${MARK_LABEL[c]}`}
           title={MARK_LABEL[c]}
           data-mark={c}
-          onClick={() => setMark(id, mark === c ? null : c)}
+          onClick={() => onChange(mark === c ? null : c)}
           className={`tap inline-flex size-10 items-center justify-center rounded-full border ${mark === c ? 'border-slate-700' : 'border-transparent hover:border-slate-300'}`}
         >
           <span aria-hidden="true" className={`size-6 rounded-full ${MARK_BG[c]}`} />

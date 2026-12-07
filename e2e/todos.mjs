@@ -579,7 +579,7 @@ if ((await moveBtn.count()) > 0) {
 }
 
 /*
- * D-755 중요 표시 — 할 일을 눌러 색(빨강 · 주황 · 파랑 · 초록)을 고르면 그 칸 오른쪽 위 구석에 작은 색 삼각형 ·
+ * D-755 · D-756 중요 표시 — 할 일을 눌러 색(빨강 · 주황 · 파랑 · 초록)을 고르고 [저장](매일 고정과 상관없이) → 칸 오른쪽 끝 꼬리표 ·
  * 박스 바탕은 그대로 · 순서 그대로 · 새로 고쳐도 · 일정 달력 PC 칸 줄 앞 색 점 · 휴대폰 점도 그 색 · [없음] 이면 지움
  */
 {
@@ -592,18 +592,34 @@ if ((await moveBtn.count()) > 0) {
   const bgBefore = await target.evaluate((el) => getComputedStyle(el).backgroundColor)
   await target.locator('button').first().click()
   await page.waitForTimeout(400)
-  const pick = page.getByRole('dialog').getByTestId('todo-mark-pick')
+  const dlg = page.getByRole('dialog')
+  const pick = dlg.getByTestId('todo-mark-pick')
   check('D-755 할 일 창에 중요 표시 — 없음 + 색 넷(빨강 · 주황 · 파랑 · 초록) · 처음엔 없음', (await pick.locator('button').count()) === 5 && (await pick.getByRole('button', { name: '없음' }).getAttribute('aria-pressed')) === 'true')
-  await pick.getByRole('button', { name: '중요 표시 빨강' }).click()
-  await page.waitForTimeout(300)
+  const dailyBefore = await target.getAttribute('data-daily')
+  // D-756 색만 고르고 닫으면 '고친 내용' 으로 묻는다 → 저장 안 하고 닫으면 안 붙음
+  await pick.getByRole('button', { name: '중요 표시 주황' }).click()
+  await page.waitForTimeout(200)
+  check('D-756 색만 골라도 [저장] 이 켜짐(매일 고정 · 다른 칸 손대지 않음)', await dlg.getByTestId('todo-save').isEnabled())
   await page.keyboard.press('Escape')
+  await page.waitForTimeout(300)
+  const askClose = (await page.getByTestId('todo-close-confirm').count()) > 0
+  if (askClose) await page.getByTestId('todo-close-confirm').getByRole('button', { name: /저장 안 하고/ }).click()
   await page.waitForTimeout(400)
+  check('D-756 색만 고르고 닫으면 한 번 묻고 · [저장 안 하고 닫기] 면 꼬리표 없음', askClose && (await page.getByTestId('today-todo-grid').last().locator('li').first().getByTestId('todo-mark').count()) === 0)
+  // 다시 열어 빨강 → [저장]
+  await page.getByTestId('today-todo-grid').last().locator('li').first().locator('button').first().click()
+  await page.waitForTimeout(400)
+  await page.getByRole('dialog').getByTestId('todo-mark-pick').getByRole('button', { name: '중요 표시 빨강' }).click()
+  await page.getByRole('dialog').getByTestId('todo-save').click()
+  await page.waitForTimeout(500)
+  const sheetClosed = (await page.getByRole('dialog').count()) === 0
   const marked = page.getByTestId('today-todo-grid').last().locator('li').first()
-  const corner = marked.getByTestId('todo-mark')
-  const cornerBox = (await corner.count()) ? await corner.evaluate((el) => { const r = el.getBoundingClientRect(); const p = el.parentElement.getBoundingClientRect(); return { right: Math.round(p.right - r.right), top: Math.round(r.top - p.top), w: Math.round(r.width), bg: getComputedStyle(el).backgroundColor } }) : null
+  const flag = marked.getByTestId('todo-mark')
+  const flagBox = (await flag.count()) ? await flag.evaluate((el) => { const r = el.getBoundingClientRect(); const p = el.parentElement.getBoundingClientRect(); return { out: Math.round(r.right - p.right), top: Math.round(r.top - p.top), w: Math.round(r.width), h: Math.round(r.height), rowH: Math.round(p.height), bg: getComputedStyle(el).backgroundColor } }) : null
   const bgAfter = await marked.evaluate((el) => getComputedStyle(el).backgroundColor)
   const orderAfter = await page.getByTestId('today-todo-grid').last().locator('li').evaluateAll((els) => els.map((e) => e.textContent?.slice(0, 14)))
-  check('D-755 빨강 → 그 칸 오른쪽 위 구석 작은 빨간 삼각형 · 박스 바탕 그대로 · 순서 그대로', (await marked.getAttribute('data-mark')) === 'red' && !!cornerBox && cornerBox.right <= 1 && cornerBox.top <= 1 && cornerBox.w <= 24 && cornerBox.bg === 'rgb(239, 68, 68)' && bgAfter === bgBefore && JSON.stringify(orderAfter) === JSON.stringify(orderBefore), { cornerBox, bgBefore, bgAfter, title })
+  check('D-756 빨강 → [저장] 누르면 창 닫히고 붙음 · 매일 고정은 그대로(안 켜도 됨)', sheetClosed && (await marked.getAttribute('data-mark')) === 'red' && (await marked.getAttribute('data-daily')) === dailyBefore, { sheetClosed, dailyBefore })
+  check('D-756 꼬리표 — 칸 오른쪽 끝 밖으로 살짝 나온 짧은 세로 직사각형(변 전체 아님) · 빨강 · 박스 바탕 그대로 · 순서 그대로', !!flagBox && flagBox.out >= 3 && flagBox.out <= 10 && flagBox.w >= 8 && flagBox.w <= 16 && flagBox.h > flagBox.w && flagBox.h <= flagBox.rowH * 0.8 && flagBox.top >= 4 && flagBox.bg === 'rgb(239, 68, 68)' && bgAfter === bgBefore && JSON.stringify(orderAfter) === JSON.stringify(orderBefore), { flagBox, bgBefore, bgAfter, title })
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/todos-mark-390.png` }).catch(() => {})
   await page.reload({ waitUntil: 'networkidle' })
   await page.waitForTimeout(600)
@@ -628,9 +644,9 @@ if ((await moveBtn.count()) > 0) {
   await page.getByTestId('today-todo-grid').last().locator('li').first().locator('button').first().click()
   await page.waitForTimeout(300)
   await page.getByRole('dialog').getByTestId('todo-mark-pick').getByRole('button', { name: '없음' }).click()
-  await page.keyboard.press('Escape')
+  await page.getByRole('dialog').getByTestId('todo-save').click()
   await page.waitForTimeout(400)
-  check('D-755 [없음] → 구석 표시 사라짐', (await page.getByTestId('today-todo-grid').last().locator('li').first().getByTestId('todo-mark').count()) === 0)
+  check('D-755 [없음] → [저장] → 꼬리표 사라짐', (await page.getByTestId('today-todo-grid').last().locator('li').first().getByTestId('todo-mark').count()) === 0)
 }
 
 await browser.close()
