@@ -16,6 +16,11 @@ import { TODO_PRESETS } from '../../services/journalService'
 import { DAY_OFF_PRESETS, dateLabel, rangeDates, type DayOff, type DayOffKind } from '../../services/daysOff'
 import { REPEAT_LABEL, repeatDates, type RepeatEvery } from '../../services/repeatDates'
 import { TODO_KINDS, TODO_KIND_LABEL, kindWithoutClient, type TodoKind } from '../../services/journalKind'
+import { useBrandProfile } from '../../services/brandProfile'
+import { ChevronDown } from 'lucide-react'
+
+/** D-753 업체 고르기의 '내 회사' 값(고르면 종류가 내 회사 일) */
+const MY_COMPANY = '__my_company'
 
 
 export interface QuickTodoInput {
@@ -65,6 +70,8 @@ export function CalendarQuickSheet({
   const [skipOff, setSkipOff] = useState(true)
   const [kind, setKind] = useState<TodoKind>('work')
   const [daily, setDaily] = useState(false)
+  const [presetsOpen, setPresetsOpen] = useState(false)
+  const myCompany = useBrandProfile().profile.company.trim()
   // 쉬는 날
   const [offName, setOffName] = useState('')
   const [offKind, setOffKind] = useState<DayOffKind>('holiday')
@@ -158,14 +165,7 @@ export function CalendarQuickSheet({
                 className="t-body rounded-(--radius-control) border border-slate-300 px-3 py-2.5 focus:border-brand-500 focus:outline-none"
               />
             </label>
-            <div className="-mx-1 flex flex-wrap gap-1.5 px-1">
-              {TODO_PRESETS.map((p) => (
-                <button key={p.label} type="button" onClick={() => setText((v) => (v.trim() === '' ? p.text : v.startsWith(p.text) ? v : `${p.text}${v.trim()}`))} className={chip(false)}>
-                  {p.label}
-                </button>
-              ))}
-            </div>
-            {/* D-752 종류 — 고객사 일(업무) · 내 회사 · 내 프로젝트 일 · 개인 일정 */}
+            {/* D-752 · D-753 종류 → 바로 업체(맨 위 '내 회사' — 고르면 종류도 내 회사 일 · 개인 일정은 업체 없음) */}
             <div className="flex flex-wrap gap-1.5" role="group" aria-label="종류" data-testid="quick-kind">
               {TODO_KINDS.map((k) => (
                 <button key={k} type="button" aria-pressed={kind === k} onClick={() => setKind(k)} className={chip(kind === k)}>
@@ -173,23 +173,37 @@ export function CalendarQuickSheet({
                 </button>
               ))}
             </div>
-            <div className="grid gap-3 sm:grid-cols-2">
-              {!daily && (
-                <label className="flex flex-col gap-1.5">
-                  <span className="t-sub font-semibold text-slate-700">날짜</span>
-                  <input type="date" aria-label="할 일 날짜" value={due} onChange={(e) => e.target.value && setDue(e.target.value)} className="t-body rounded-(--radius-control) border border-slate-300 px-3 py-2.5" />
-                </label>
-              )}
-              {clients.length > 0 && !kindWithoutClient(kind) && (
-                <label className="flex flex-col gap-1.5">
-                  <span className="t-sub font-semibold text-slate-700">업체</span>
-                  <select aria-label="관련 업체" value={clientId} onChange={(e) => setClientId(e.target.value)} className="t-body rounded-(--radius-control) border border-slate-300 bg-white px-3 py-2.5">
-                    <option value="">업체 없음</option>
-                    <ClientPickerOptions clients={clients} />
-                  </select>
-                </label>
-              )}
-            </div>
+            {kind !== 'personal' && (
+              <label className="flex flex-col gap-1.5">
+                <span className="t-sub font-semibold text-slate-700">업체</span>
+                <select
+                  aria-label="관련 업체"
+                  data-testid="quick-client"
+                  value={kind === 'company' ? MY_COMPANY : clientId}
+                  onChange={(e) => {
+                    const v = e.target.value
+                    if (v === MY_COMPANY) {
+                      setKind('company')
+                      setClientId('')
+                      return
+                    }
+                    if (kind === 'company') setKind('work')
+                    setClientId(v)
+                  }}
+                  className="t-body rounded-(--radius-control) border border-slate-300 bg-white px-3 py-2.5"
+                >
+                  <option value="">업체 없음</option>
+                  <option value={MY_COMPANY}>{myCompany ? `내 회사 · ${myCompany}` : '내 회사'}</option>
+                  <ClientPickerOptions clients={clients} />
+                </select>
+              </label>
+            )}
+            {!daily && (
+              <label className="flex flex-col gap-1.5">
+                <span className="t-sub font-semibold text-slate-700">날짜</span>
+                <input type="date" aria-label="할 일 날짜" value={due} onChange={(e) => e.target.value && setDue(e.target.value)} className="t-body rounded-(--radius-control) border border-slate-300 px-3 py-2.5" />
+              </label>
+            )}
             <div className="flex flex-col gap-2">
               <span className="t-sub font-semibold text-slate-700">반복</span>
               <div className="flex flex-wrap gap-1.5" role="group" aria-label="반복">
@@ -235,6 +249,22 @@ export function CalendarQuickSheet({
                     {dates.length > 4 ? ` 외 ${dates.length - 4}번` : ''}
                   </p>
                 </>
+              )}
+            </div>
+            {/* D-753 자주 쓰는 문구는 펼쳐보기 안에(오늘 적는 칸과 같게) */}
+            <div className="flex flex-col gap-1.5">
+              <button type="button" aria-expanded={presetsOpen} onClick={() => setPresetsOpen((v) => !v)} data-testid="quick-presets-toggle" className="tap t-sub inline-flex min-h-9 items-center gap-1 self-start rounded-(--radius-control) px-1 font-semibold text-slate-600 hover:bg-slate-100 hover:text-slate-900">
+                <ChevronDown aria-hidden="true" className={`size-4 transition-transform ${presetsOpen ? 'rotate-180' : ''}`} />
+                자주 쓰는 문구 펼쳐보기
+              </button>
+              {presetsOpen && (
+                <div className="flex flex-wrap gap-1.5">
+                  {TODO_PRESETS.map((p) => (
+                    <button key={p.label} type="button" onClick={() => setText((v) => (v.trim() === '' ? p.text : v.startsWith(p.text) ? v : `${p.text}${v.trim()}`))} className={chip(false)}>
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
               )}
             </div>
           </>

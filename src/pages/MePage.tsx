@@ -1,0 +1,181 @@
+/**
+ * D-754 내 정보(/me) — 왼쪽 아래 이름 · 머리줄 사용자 메뉴 · 휴대폰 더보기의 이름 줄에서 열린다.
+ *
+ * 대표: "LLM 처럼 내 사용자 정보를 넣어 두면 다 기억하잖아 — 김상호 대표뿐 아니라 쓰는 사람마다 자기 정보 · 내 회사 정보를 넣으면
+ *        그걸 바탕으로 AI 가 마케팅 · 브랜딩 할 때도 그 기반으로 나오게. 내 사업자도 실제로 등록하는 기능을 따로."
+ *
+ *  - 첫 화면은 묶음 네 줄(나에 대해 · 내 회사 · 사업자 · AI 에게 바라는 것 · AI 가 기억할 것)만 — 누르면 아래 판에서 그 묶음 칸을 적고 [저장].
+ *  - 저장은 지금 작업공간의 '내 브랜드' 한 줄(services/brandProfile) — 모든 AI 단추 · 대화창 · AI 비서가 요청마다 같이 보낸다(callAssist).
+ *    대표 계정은 지금 규칙 그대로 + [내 정보] 묶음, 팀장 · 구독 고객은 첫 줄 · [내 브랜드] 로.
+ *  - 사업자등록번호 · 주소는 저장만 하고 AI 에 보내지 않는다(화면 · 서버 둘 다).
+ *  - 저장이 실패해도 적은 것은 판에 그대로 둔다(D-160).
+ */
+import { useContext, useEffect, useState } from 'react'
+import { ChevronRight, Lock } from 'lucide-react'
+import { AuthContext } from '../auth/authContext'
+import { ScreenTitle, BottomSheet } from '../components/ui/primitives'
+import { Button } from '../components/ui/Button'
+import { useToast } from '../components/ui/toastContext'
+import { errorText } from '../lib/errorText'
+import {
+  BRAND_FIELDS,
+  BRAND_GROUPS,
+  emptyBrand,
+  groupFilled,
+  loadBrand,
+  saveBrand,
+  useBrandProfile,
+  type BrandGroup,
+  type BrandProfile,
+} from '../services/brandProfile'
+
+export function MePage() {
+  const workspaceId = useContext(AuthContext)?.currentWorkspaceId ?? null
+  const stored = useBrandProfile()
+  const { showToast } = useToast()
+  const [base, setBase] = useState<BrandProfile>(emptyBrand())
+  const [ready, setReady] = useState(false)
+  const [open, setOpen] = useState<BrandGroup | null>(null)
+
+  useEffect(() => {
+    let alive = true
+    loadBrand(workspaceId)
+      .then((p) => {
+        if (!alive) return
+        setBase(p)
+        setReady(true)
+      })
+      .catch(() => {
+        if (alive) setReady(true)
+      })
+    return () => {
+      alive = false
+    }
+  }, [workspaceId])
+  // 다른 화면(설정 › 내 브랜드 · 마케팅 첫 설정)에서 고친 것도 따라온다
+  useEffect(() => {
+    if (stored.loaded && stored.workspaceId === workspaceId) setBase(stored.profile)
+  }, [stored, workspaceId])
+
+  const save = async (next: BrandProfile): Promise<boolean> => {
+    try {
+      const p = await saveBrand(workspaceId, next)
+      setBase(p)
+      showToast('저장했어요 — 다음 AI 답부터 이 내용을 기억하고 써요.')
+      return true
+    } catch (cause) {
+      showToast(errorText(cause, '저장하지 못했어요 — 적은 내용은 그대로 있어요. 잠시 뒤 다시 눌러 주세요.'))
+      return false
+    }
+  }
+
+  return (
+    <div className="mx-auto flex w-full max-w-2xl flex-col gap-4" data-testid="me-page" data-ready={ready ? '1' : '0'}>
+      <ScreenTitle title="내 정보" sub="적어 두면 AI 가 기억하고 써요" />
+      <ul className="flex flex-col divide-y divide-slate-100 rounded-(--radius-card) border border-slate-200 bg-white">
+        {BRAND_GROUPS.map((g) => {
+          const f = groupFilled(base, g.key)
+          return (
+            <li key={g.key}>
+              <button
+                type="button"
+                onClick={() => setOpen(g.key)}
+                disabled={!ready}
+                data-testid="me-group"
+                data-group={g.key}
+                className="tap flex min-h-16 w-full items-center gap-3 px-4 py-3 text-left hover:bg-slate-50 disabled:opacity-60"
+              >
+                <span className="min-w-0 flex-1">
+                  <span className="t-body block font-semibold text-slate-900">{g.title}</span>
+                  <span className="t-meta block break-keep text-slate-500">{g.hint}</span>
+                </span>
+                <span className={`t-sub shrink-0 font-semibold ${f.done > 0 ? 'text-brand-700' : 'text-slate-400'}`} data-testid="me-group-count">
+                  {f.done > 0 ? `${f.done}/${f.total}` : '비어 있음'}
+                </span>
+                <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-slate-400" />
+              </button>
+            </li>
+          )
+        })}
+      </ul>
+      {open && <GroupSheet key={open} group={open} base={base} onSave={save} onClose={() => setOpen(null)} />}
+    </div>
+  )
+}
+
+function GroupSheet({ group, base, onSave, onClose }: { group: BrandGroup; base: BrandProfile; onSave: (next: BrandProfile) => Promise<boolean>; onClose: () => void }) {
+  const meta = BRAND_GROUPS.find((g) => g.key === group)
+  const fields = BRAND_FIELDS.filter((f) => f.group === group)
+  const [draft, setDraft] = useState<BrandProfile>(base)
+  const [saving, setSaving] = useState(false)
+  const [confirmClose, setConfirmClose] = useState(false)
+  const changed = fields.some((f) => draft[f.key] !== base[f.key])
+  const save = async () => {
+    setSaving(true)
+    // 다른 묶음은 저장된 값 그대로 — 이 판에서 고친 칸만 얹는다
+    const next = { ...base }
+    for (const f of fields) next[f.key] = draft[f.key]
+    const ok = await onSave(next)
+    setSaving(false)
+    if (ok) onClose()
+  }
+  const requestClose = () => (changed ? setConfirmClose(true) : onClose())
+  const input = 't-body mt-1 w-full min-w-0 rounded-(--radius-control) border border-slate-300 px-3 py-2.5 focus:border-brand-500 focus:outline-none'
+  return (
+    <BottomSheet
+      title={meta?.title ?? '내 정보'}
+      onClose={requestClose}
+      footer={
+        confirmClose ? (
+          <div role="alertdialog" aria-label="적던 것 닫기 확인" data-testid="me-close-confirm" className="flex flex-col gap-2">
+            <p className="t-body font-semibold break-keep text-slate-900">고친 내용이 있어요. 저장할까요?</p>
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button onClick={() => setConfirmClose(false)}>계속 고치기</Button>
+              <Button onClick={onClose}>저장 안 하고 닫기</Button>
+              <Button variant="primary" disabled={saving} onClick={() => void save()}>
+                저장하고 닫기
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <div className="flex items-center justify-end gap-2">
+            <Button onClick={requestClose}>닫기</Button>
+            <Button variant="primary" onClick={() => void save()} disabled={saving || !changed} data-testid="me-save">
+              {saving ? '저장 중…' : changed ? '저장' : '저장됨'}
+            </Button>
+          </div>
+        )
+      }
+    >
+      <div className="flex flex-col gap-3" data-testid="me-sheet" data-group={group}>
+        {group === 'remember' && <p className="t-sub break-keep text-slate-600">줄마다 하나씩 적어 두면 AI 가 글 · 답을 쓸 때 늘 참고해요.</p>}
+        {group === 'me' && <p className="t-sub break-keep text-slate-600">AI 는 '확인된 사실' 에 적은 경력 · 숫자만 사실로 써요.</p>}
+        {fields.map((f) => (
+          <label key={f.key} className="flex min-w-0 flex-col">
+            <span className="t-sub flex items-center gap-1.5 font-semibold text-slate-700">
+              {f.label}
+              {f.local && (
+                <span className="t-meta inline-flex items-center gap-1 font-medium text-slate-500" data-testid="me-local">
+                  <Lock aria-hidden="true" className="size-3.5" />
+                  AI 에 안 보냄
+                </span>
+              )}
+            </span>
+            {f.long ? (
+              <textarea
+                value={draft[f.key]}
+                onChange={(e) => setDraft({ ...draft, [f.key]: e.target.value.slice(0, f.max) })}
+                placeholder={f.placeholder}
+                rows={f.key === 'remember' ? 6 : 3}
+                className={`${input} resize-y`}
+                data-testid={`me-${f.key}`}
+              />
+            ) : (
+              <input value={draft[f.key]} onChange={(e) => setDraft({ ...draft, [f.key]: e.target.value.slice(0, f.max) })} placeholder={f.placeholder} className={input} data-testid={`me-${f.key}`} />
+            )}
+          </label>
+        ))}
+      </div>
+    </BottomSheet>
+  )
+}

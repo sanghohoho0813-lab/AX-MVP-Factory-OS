@@ -147,6 +147,8 @@ for (const [w, mob] of [[1440, false], [390, true]]) {
   const box = page.getByLabel('할 일 내용', { exact: true }).first()
   {
     await box.fill('김대표 서류')
+    // D-753 자주 쓰는 문구는 [펼쳐보기] 안에
+    await page.getByTestId('todo-more').first().click()
     await page.getByRole('button', { name: '통화', exact: true }).first().click()
     check(`할 일 프리셋: 적은 글 앞에 붙는다 ${tag}`, (await box.inputValue()).startsWith('대표님 통화 — ') && (await box.inputValue()).includes('김대표 서류'), await box.inputValue())
   }

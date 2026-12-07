@@ -38,6 +38,7 @@ import { addDaysOff, dateLabel, daysOffByDate, listDaysOff, missingPublicHoliday
 import { HintTip } from '../components/ui/fold'
 import { hintFor } from '../content/sectionHints'
 import { dailyPatch, dailyTodos, draftFields, isCompanyEntry, isPersonalEntry, touchesDaily } from '../services/journalKind'
+import { MARK_BG, markOf, useTodoMarks } from '../services/todoMarks'
 import { ghostsByDate, recordMove, shortDay, todoDay, useTodoTrail } from '../services/todoTrail'
 import { PrivateNote } from '../components/journal/PrivateNote'
 import { useIsPhone } from '../lib/useIsPhone'
@@ -126,6 +127,8 @@ function CalendarContent({ workspaceId, userId }: { workspaceId: string | null; 
   }, [journal])
   // D-486 미룬 할 일 흔적 — 처음 하려던 날에 옅은 주황으로 남긴다(할 일 수에는 안 셈)
   const trail = useTodoTrail()
+  // D-755 중요 표시 — 휴대폰 점 · PC 칸 줄 앞 점도 그 색
+  const marks = useTodoMarks()
   const ghosts = useMemo(() => ghostsByDate(trail, journal), [trail, journal])
   const pickedGhosts = picked ? (ghosts.get(picked) ?? []) : []
   const nameById = useMemo(() => new Map(records.map((r) => [r.id, r.companyName])), [records])
@@ -483,7 +486,7 @@ function CalendarContent({ workspaceId, userId }: { workspaceId: string | null; 
                           {/* 내가 적은 할 일은 브랜드색 점으로 — 마감(회사 일정)과 구분된다 */}
                           {/* D-210: 끝낸 할 일은 회색 점(업체 일정처럼) — 다 끝낸 날이 할 일 남은 날처럼 보이지 않게 */}
                           {todos.slice(0, 3).map((t) => (
-                            <span key={`t${t.id}`} aria-hidden="true" data-done={t.completed ? '1' : '0'} data-personal={isPersonalEntry(t) ? '1' : undefined} data-company={isCompanyEntry(t) ? '1' : undefined} className={`size-1.5 rounded-full ${t.completed ? 'bg-slate-200' : isPersonalEntry(t) ? 'bg-sky-400' : isCompanyEntry(t) ? 'bg-teal-500' : 'bg-brand-500'}`} />
+                            <span key={`t${t.id}`} aria-hidden="true" data-done={t.completed ? '1' : '0'} data-personal={isPersonalEntry(t) ? '1' : undefined} data-company={isCompanyEntry(t) ? '1' : undefined} data-mark={markOf(marks, t.id) ?? undefined} className={`size-1.5 rounded-full ${t.completed ? 'bg-slate-200' : markOf(marks, t.id) ? MARK_BG[markOf(marks, t.id) as keyof typeof MARK_BG] : isPersonalEntry(t) ? 'bg-sky-400' : isCompanyEntry(t) ? 'bg-teal-500' : 'bg-brand-500'}`} />
                           ))}
                           {list.slice(0, 4).map((e) => (
                             <span
@@ -523,7 +526,12 @@ function CalendarContent({ workspaceId, userId }: { workspaceId: string | null; 
                               }`}
                             >
                               {/* 두 줄까지 — 한 줄로 자르면 '대표님…' 처럼 무슨 일인지 안 보였다 */}
-                              <span className="t-meta line-clamp-2 font-semibold [overflow-wrap:anywhere]">{l.title}</span>
+                              <span className="t-meta line-clamp-2 font-semibold [overflow-wrap:anywhere]">
+                                {l.entry && markOf(marks, l.entry.id) && (
+                                  <span aria-label="중요" data-testid="cell-mark" className={`mr-1 inline-block size-2 rounded-full align-middle ring-1 ring-white ${MARK_BG[markOf(marks, l.entry.id) as keyof typeof MARK_BG]}`} />
+                                )}
+                                {l.title}
+                              </span>
                               {l.who && <span className="t-meta truncate opacity-80">{l.who}</span>}
                             </span>
                           ))}

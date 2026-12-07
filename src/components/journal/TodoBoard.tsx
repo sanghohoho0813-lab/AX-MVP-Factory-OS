@@ -15,16 +15,17 @@
 import { shortDay } from '../../services/todoTrail'
 import { useState, type LiHTMLAttributes } from 'react'
 import { ClientPickerOptions } from '../ops/ClientPickerOptions'
-import { ArrowRight, Check, Plus, X } from 'lucide-react'
+import { ArrowRight, Check, ChevronDown, Plus, X } from 'lucide-react'
 import type { JournalEntry } from '../../types/bridge'
 import { TODO_PRESETS } from '../../services/journalService'
-import { ScrollHintRow } from '../ui/ScrollHintRow'
 import { dueText } from '../../services/clientOpsAlerts'
 import { daysLeftFrom } from '../../services/clientOpsAlerts'
 import { Button } from '../ui/Button'
 import { DueDateField } from '../ops/opsControls'
 import { todayLocalDate } from '../../lib/appClock'
 import { BottomSheet } from '../ui/primitives'
+import { useBrandProfile } from '../../services/brandProfile'
+import { MARK_BG, MARK_COLORS, MARK_LABEL, markOf, setMark, useTodoMarks } from '../../services/todoMarks'
 import {
   COMPANY_TEXT,
   PERSONAL_TINT,
@@ -42,6 +43,15 @@ import {
   todoDoneOn,
   type TodoKind,
 } from '../../services/journalKind'
+
+/** D-753 업체 고르기의 '내 회사' 값(고르면 종류가 내 회사 일) */
+const MY_COMPANY = '__my_company'
+
+/** '내 회사' 또는 '내 회사 · (내 정보의 회사 이름)' */
+function useMyCompanyLabel(): string {
+  const company = useBrandProfile().profile.company.trim()
+  return company ? `내 회사 · ${company}` : '내 회사'
+}
 
 export interface TodoDraft {
   content: string
@@ -83,6 +93,9 @@ export function TodoComposer({
   // D-752 매일 고정 — 골랐을 때만(한 번 넣으면 다시 꺼짐)
   const [daily, setDaily] = useState(false)
   const [open, setOpen] = useState(autoFocus)
+  // D-753 펼쳐보기(자주 쓰는 문구 · 매일 고정) — 처음엔 접힌 채
+  const [more, setMore] = useState(false)
+  const myCompanyLabel = useMyCompanyLabel()
 
   const [busy, setBusy] = useState(false)
   const submit = async () => {
@@ -141,29 +154,22 @@ export function TodoComposer({
         </button>
       </div>
 
-      {/* 자주 쓰는 문구 — 앞부분만 채우고 뒷말은 직접 쓴다 */}
-      {/* D-122: 오른쪽에 더 있으면 '›' · 이미 적은 글이 있으면 앞에 붙인다(예전엔 아무 일도 안 일어났다) */}
-      <ScrollHintRow className="-mx-1 mt-2" innerClassName="flex gap-1 px-1" fade="from-white via-white/90">
-        {TODO_PRESETS.map((p) => (
-          <button
-            key={p.label}
-            type="button"
-            onClick={() => setText((v) => (v.trim() === '' ? p.text : v.startsWith(p.text) ? v : `${p.text}${v.trim()}`))}
-            className="tap t-meta shrink-0 rounded-full border border-slate-200 bg-white px-2.5 py-1 font-medium whitespace-nowrap text-slate-600 hover:border-brand-300 hover:text-brand-700"
-          >
-            {p.label}
-          </button>
-        ))}
-      </ScrollHintRow>
-
+      {/*
+        D-753 대표: "분류(업무 · 내 회사 일 · 개인 일정) 하고 나서 바로 업체 · 자주 쓰는 문구와 매일 고정은 펼쳐보기 안에."
+        한 줄: [종류] → [업체(맨 위에 '내 회사')] → [넣기]. 그 아래 접힌 [펼쳐보기] — 문구 칩 · [매일 고정].
+      */}
       <div className="mt-2 flex flex-wrap items-center gap-2">
         {kinds && (
-          // 2026-11-02 대표 지시 — 업체 고르기 옆 종류(기본 업무) · D-752 '내 회사 일' 더함
+          // 2026-11-02 대표 지시 — 종류(기본 업무) · D-752 '내 회사 일' 더함
           <select
             aria-label="할 일 종류"
             data-testid="todo-kind"
             value={kind}
-            onChange={(e) => setKind(parseKind(e.target.value))}
+            onChange={(e) => {
+              const k = parseKind(e.target.value)
+              setKind(k)
+              if (k !== 'work') setClientId('')
+            }}
             className="min-w-0 rounded-(--radius-control) border border-slate-300 bg-white px-2 py-2 text-[0.9375rem]"
           >
             {TODO_KINDS.map((k) => (
@@ -173,26 +179,26 @@ export function TodoComposer({
             ))}
           </select>
         )}
-        {/* D-752 매일 고정 — 날마다 맨 위에 남는다(기한 없음 · 지우고 다시 적지 않게) */}
-        {kinds && (
-          <button
-            type="button"
-            aria-pressed={daily}
-            data-testid="todo-daily"
-            onClick={() => setDaily((v) => !v)}
-            className={`tap t-sub shrink-0 rounded-full border px-3 py-1.5 font-medium whitespace-nowrap ${daily ? 'border-brand-500 bg-brand-50 text-brand-800' : 'border-slate-300 bg-white text-slate-600 hover:border-brand-300'}`}
-          >
-            {daily ? '✓ 매일 고정' : '매일 고정'}
-          </button>
-        )}
-        {!compact && clients.length > 0 && !(kinds && kindWithoutClient(kind)) && (
+        {/* 업체 — 개인 일정은 없음 · 맨 위 '내 회사'(고르면 종류도 내 회사 일) */}
+        {!compact && (kinds ? kind !== 'personal' : clients.length > 0) && (
           <select
             aria-label="관련 업체"
-            value={clientId}
-            onChange={(e) => setClientId(e.target.value)}
+            data-testid="todo-client"
+            value={kinds && kind === 'company' ? MY_COMPANY : clientId}
+            onChange={(e) => {
+              const v = e.target.value
+              if (kinds && v === MY_COMPANY) {
+                setKind('company')
+                setClientId('')
+                return
+              }
+              if (kinds && kind === 'company') setKind('work')
+              setClientId(v)
+            }}
             className="min-w-0 flex-1 rounded-(--radius-control) border border-slate-300 bg-white px-2 py-2 text-[0.9375rem] sm:flex-none"
           >
             <option value="">업체 없음</option>
+            {kinds && <option value={MY_COMPANY}>{myCompanyLabel}</option>}
             <ClientPickerOptions clients={clients} />
           </select>
         )}
@@ -201,6 +207,46 @@ export function TodoComposer({
           넣기
         </Button>
       </div>
+
+      {/* 펼쳐보기 — 자주 쓰는 문구(앞부분만 채우고 뒷말은 직접) · 매일 고정. 매일 고정이 켜져 있으면 접힌 줄에도 보인다 */}
+      <button
+        type="button"
+        aria-expanded={more}
+        onClick={() => setMore((v) => !v)}
+        data-testid="todo-more"
+        className="tap t-sub mt-2 inline-flex min-h-9 items-center gap-1 rounded-(--radius-control) px-1 font-semibold text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+      >
+        <ChevronDown aria-hidden="true" className={`size-4 transition-transform ${more ? 'rotate-180' : ''}`} />
+        펼쳐보기
+        {kinds && daily && <span className="ml-1 font-semibold text-brand-700">· 매일 고정 켜짐</span>}
+      </button>
+      {more && (
+        <div className="mt-1 flex flex-wrap gap-1.5" data-testid="todo-more-panel">
+          {/* D-122: 이미 적은 글이 있으면 앞에 붙인다(예전엔 아무 일도 안 일어났다) */}
+          {TODO_PRESETS.map((p) => (
+            <button
+              key={p.label}
+              type="button"
+              onClick={() => setText((v) => (v.trim() === '' ? p.text : v.startsWith(p.text) ? v : `${p.text}${v.trim()}`))}
+              className="tap t-sub shrink-0 rounded-full border border-slate-200 bg-white px-3 py-1.5 font-medium whitespace-nowrap text-slate-600 hover:border-brand-300 hover:text-brand-700"
+            >
+              {p.label}
+            </button>
+          ))}
+          {/* D-752 매일 고정 — 날마다 맨 위에 남는다(기한 없음 · 지우고 다시 적지 않게) */}
+          {kinds && (
+            <button
+              type="button"
+              aria-pressed={daily}
+              data-testid="todo-daily"
+              onClick={() => setDaily((v) => !v)}
+              className={`tap t-sub shrink-0 rounded-full border px-3 py-1.5 font-medium whitespace-nowrap ${daily ? 'border-brand-500 bg-brand-50 text-brand-800' : 'border-slate-300 bg-white text-slate-600 hover:border-brand-300'}`}
+            >
+              {daily ? '✓ 매일 고정' : '매일 고정'}
+            </button>
+          )}
+        </div>
+      )}
     </div>
   )
 }
@@ -243,6 +289,8 @@ export function TodoRow({
   const overdue = !daily && !entry.completed && left !== null && left < 0
   const personal = isPersonalEntry(entry)
   const company = isCompanyEntry(entry)
+  // D-755 중요 표시 — 오른쪽 위 구석 작은 색 삼각형(박스는 칠하지 않는다)
+  const mark = markOf(useTodoMarks(), entry.id)
 
   return (
     <li
@@ -250,7 +298,8 @@ export function TodoRow({
       data-kind={kindOfEntry(entry)}
       data-daily={daily ? '1' : undefined}
       data-done={done ? '1' : '0'}
-      className={`flex min-w-0 items-start rounded-(--radius-card) border px-3 py-3 sm:px-4 sm:py-3.5 ${dragProps?.draggable ? 'lg:cursor-grab ' : ''}${
+      data-mark={mark ?? undefined}
+      className={`relative flex min-w-0 items-start rounded-(--radius-card) border px-3 py-3 sm:px-4 sm:py-3.5 ${dragProps?.draggable ? 'lg:cursor-grab ' : ''}${
         // 2026-11-02 대표 지시 — 개인 일정은 아주 연한 하늘색 칸. 업무 · 밀린 것은 흰 칸(D-370 '55일 지남' 빨간 글자로 알린다)
         // D-500 마우스를 올리면 칸 전체가 살짝 색칠(안쪽 단추만 네모로 칠해지지 않게 단추는 막을 뺀다)
         personal ? `${PERSONAL_TINT} hover:border-sky-300 hover:bg-sky-100` : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50'
@@ -260,7 +309,7 @@ export function TodoRow({
         type="button"
         data-no-veil
         onClick={onPick}
-        aria-label={`${entry.content} — ${done ? (daily ? '오늘 함' : '완료') : '진행 중'}. 눌러서 바꾸기`}
+        aria-label={`${mark ? `중요(${MARK_LABEL[mark]}) · ` : ''}${entry.content} — ${done ? (daily ? '오늘 함' : '완료') : '진행 중'}. 눌러서 바꾸기`}
         className="tap min-w-0 flex-1 text-left"
       >
         {/* D-159: 번호는 글 앞에 붙여 흐르게 — 두 칸 그리드에서 번호 칸만큼 글 폭이 줄지 않게 */}
@@ -300,6 +349,14 @@ export function TodoRow({
           {clientName && <span>{clientName}</span>}
         </span>
       </button>
+      {mark && (
+        <span
+          aria-hidden="true"
+          data-testid="todo-mark"
+          className={`pointer-events-none absolute top-0 right-0 size-6 rounded-tr-(--radius-card) ${MARK_BG[mark]} ${done ? 'opacity-40' : ''}`}
+          style={{ clipPath: 'polygon(0 0, 100% 0, 100% 100%)' }}
+        />
+      )}
     </li>
   )
 }
@@ -424,9 +481,11 @@ export function TodoActionSheet({
   const leave = () => (afterClose?.run ?? onClose)()
 
   // D-240: '업체 열기' 는 지금 고른 업체 — 붙어 있던 업체가 목록에 없으면 받은 이름으로
-  const openId = editable ? clientId : (entry.clientId ?? '')
+  const openId = editable ? (kindWithoutClient(kind) ? '' : clientId) : (entry.clientId ?? '')
   const openName = openId === '' ? undefined : (clientOptions.find((c) => c.id === openId)?.companyName ?? (openId === entry.clientId ? clientName : undefined))
-  const showClientPick = editable && !kindWithoutClient(kind) && (clientOptions.length > 0 || clientId !== '')
+  // D-753 개인 일정만 업체 칸이 없다(내 회사 일은 업체 칸에 '내 회사' 로)
+  const showClientPick = editable && kind !== 'personal'
+  const myCompanyLabel = useMyCompanyLabel()
 
   // D-167: 밀린(빨간) 할 일은 맨 위에 '오늘 할 일로' — 기한을 오늘로 옮겨 밀린 것에서 뺀다(대표 요청)
   const overdue = !daily && !entry.completed && entry.dueDate !== '' && entry.dueDate < today
@@ -507,14 +566,26 @@ export function TodoActionSheet({
             </select>
           )}
           {/* 업체를 잘못 붙였거나 안 붙였을 때 — 지우고 다시 적지 않아도 된다 */}
+          {/* D-753 맨 위 '내 회사' — 고르면 종류도 내 회사 일 · 다른 업체를 고르면 업무로 */}
           {showClientPick && (
             <select
               aria-label="할 일 업체 고치기"
-              value={clientId}
-              onChange={(e) => setClientId(e.target.value)}
+              data-testid="todo-edit-client"
+              value={kind === 'company' ? MY_COMPANY : clientId}
+              onChange={(e) => {
+                const v = e.target.value
+                if (v === MY_COMPANY) {
+                  setKind('company')
+                  setClientId('')
+                  return
+                }
+                if (kind === 'company') setKind('work')
+                setClientId(v)
+              }}
               className="t-sub h-10 min-w-0 flex-1 basis-36 rounded-(--radius-control) border border-slate-300 bg-white px-2.5"
             >
               <option value="">업체 없음</option>
+              <option value={MY_COMPANY}>{myCompanyLabel}</option>
               <ClientPickerOptions clients={clientOptions} />
             </select>
           )}
@@ -532,6 +603,8 @@ export function TodoActionSheet({
             </Button>
           )}
         </div>
+        {/* D-755 중요 표시 — 누르면 바로(저장 단추와 상관없이) · 다시 누르거나 [없음] 이면 지움 */}
+        <MarkPicker id={entry.id} />
         {editable ? (
           <label className="block">
             <textarea
@@ -600,5 +673,37 @@ export function TodoActionSheet({
         )}
       </div>
     </BottomSheet>
+  )
+}
+
+/** D-755 중요 표시 고르기 — 없음 · 빨강 · 주황 · 파랑 · 초록(누르면 바로 · 이 기기와 내 클라우드 설정에 기억) */
+function MarkPicker({ id }: { id: string }) {
+  const mark = markOf(useTodoMarks(), id)
+  return (
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1" role="group" aria-label="중요 표시" data-testid="todo-mark-pick">
+      <span className="t-sub mr-1 font-medium text-slate-700">중요 표시</span>
+      <button
+        type="button"
+        aria-pressed={mark === null}
+        onClick={() => setMark(id, null)}
+        className={`tap t-sub inline-flex min-h-10 items-center rounded-full border px-3 font-medium ${mark === null ? 'border-slate-500 bg-slate-100 text-slate-900' : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'}`}
+      >
+        없음
+      </button>
+      {MARK_COLORS.map((c) => (
+        <button
+          key={c}
+          type="button"
+          aria-pressed={mark === c}
+          aria-label={`중요 표시 ${MARK_LABEL[c]}`}
+          title={MARK_LABEL[c]}
+          data-mark={c}
+          onClick={() => setMark(id, mark === c ? null : c)}
+          className={`tap inline-flex size-10 items-center justify-center rounded-full border ${mark === c ? 'border-slate-700' : 'border-transparent hover:border-slate-300'}`}
+        >
+          <span aria-hidden="true" className={`size-6 rounded-full ${MARK_BG[c]}`} />
+        </button>
+      ))}
+    </div>
   )
 }

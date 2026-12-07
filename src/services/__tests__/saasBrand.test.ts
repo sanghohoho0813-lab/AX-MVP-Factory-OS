@@ -86,7 +86,9 @@ const BRAND = { name: '박컨설턴트', company: '한빛경영컨설팅', indus
 
 async function run() {
   /* ---- 1. 칸 · 정리 ---- */
-  check('B1 화면 칸 = 서버 칸(이름 · 최대 글자 수 11개 같음)', BRAND_FIELDS.length === Object.keys(BRAND_LIMITS).length && BRAND_FIELDS.every((f) => (BRAND_LIMITS as Record<string, number>)[f.key] === f.max), BRAND_FIELDS.map((f) => [f.key, f.max]))
+  // D-754 사업자등록번호 · 주소(local)는 서버 칸이 없다 — AI 에 보내지 않는 칸
+  const sent = BRAND_FIELDS.filter((f) => !f.local)
+  check('B1 화면 칸 = 서버 칸(AI 에 보내는 칸 17개 · 이름 · 최대 글자 수 같음 · 사업자등록번호 · 주소는 서버 칸 없음)', sent.length === Object.keys(BRAND_LIMITS).length && sent.length === 17 && sent.every((f) => (BRAND_LIMITS as Record<string, number>)[f.key] === f.max) && !('bizNo' in BRAND_LIMITS) && !('address' in BRAND_LIMITS), BRAND_FIELDS.map((f) => [f.key, f.max]))
   const dirty = cleanBrand({ name: '  박\n컨설턴트\u0007  ', company: 'x'.repeat(200), unknown: '무시', facts: 7 })
   check('B2 서버 정리 — 줄바꿈 · 제어 문자 → 한 칸 · 칸마다 최대 글자 수 · 모르는 칸 · 글 아닌 값 버림', dirty?.name === '박 컨설턴트' && dirty?.company?.length === 60 && !('unknown' in (dirty ?? {})) && !('facts' in (dirty ?? {})), dirty)
   check('B3 서버 정리 — 비었으면 null · 배열 · 글은 null', cleanBrand({ name: '  ' }) === null && cleanBrand([]) === null && cleanBrand('박') === null && cleanBrand(null) === null)
@@ -139,7 +141,18 @@ async function run() {
   setEnv()
   const r3 = await post({ requestId: rid(), assistId: 'today.top3', page: 'today', choice: null, context: CTX, brand: BRAND }, OWNER)
   const s3 = sysOf(calls.find((c) => c.url.includes(':generateContent')))
-  check('B16 대표 + 설정을 보내도 → 대표 지시문 그대로(김상호 대표 업무 비서 · 고객 설정 안 씀)', r3.statusCode === 200 && s3.includes('김상호 대표의 업무 비서') && !s3.includes('박컨설턴트'), r3.statusCode)
+  // D-754 대표 계정도 내 정보 화면에 적은 것을 [내 정보] 로 더한다 — 첫 줄 · 대표 규칙은 그대로, 고객 안내(CUSTOMER_NOTE) · [내 브랜드] 는 없음
+  const mineAt = s3.indexOf('[내 정보 — 대표가')
+  check('B16 대표 + 내 정보 → 대표 지시문 그대로(김상호 대표 업무 비서) + 끝에 [내 정보](박컨설턴트 · 확인된 사실) · 출력 형식보다 앞 · 고객 안내 0', r3.statusCode === 200 && s3.includes('김상호 대표의 업무 비서') && mineAt > 0 && s3.slice(mineAt).includes('박컨설턴트') && s3.slice(mineAt).includes('경력 7년') && mineAt < s3.lastIndexOf('[출력 형식]') && !s3.includes(CUSTOMER_NOTE) && !s3.includes('[내 브랜드'), { status: r3.statusCode, mineAt })
+  setEnv()
+  await post({ requestId: rid(), assistId: 'today.top3', page: 'today', choice: null, context: CTX }, OWNER)
+  const s3b = sysOf(calls.find((c) => c.url.includes(':generateContent')))
+  check('B16b 대표 · 내 정보 없음 → [내 정보] 줄 0(예전 지시문 그대로)', !s3b.includes('[내 정보') && s3b.includes('김상호 대표의 업무 비서'))
+  setEnv()
+  await post({ requestId: rid(), assistId: 'today.top3', page: 'today', choice: null, context: CTX, brand: { company: '미래랩', bizKind: '서비스 · 경영컨설팅', staff: '3명', remember: '대표 상품은 AX 진단\n반말 쓰지 않기', bizNo: '123-45-67890', address: '서울시 어딘가 12' } }, OWNER)
+  const s3c = sysOf(calls.find((c) => c.url.includes(':generateContent')))
+  const mine3 = s3c.slice(s3c.indexOf('[내 정보 — 대표가'))
+  check("B16c 내 회사 칸 · 기억할 것 → [내 정보] 에 업태 · 직원 수 · '대표 상품은 AX 진단 / 반말 쓰지 않기'(줄은 ' / ') · 사업자등록번호 · 주소는 서버가 버림", mine3.includes('업태 · 종목: 서비스 · 경영컨설팅') && mine3.includes('직원 수: 3명') && mine3.includes('대표 상품은 AX 진단 / 반말 쓰지 않기') && !s3c.includes('123-45-67890') && !s3c.includes('어딘가 12'), mine3.slice(0, 400))
   setEnv()
   const r4 = await post({ requestId: rid(), assistId: 'spec.talk', page: 'patent', choice: null, context: { title: '특허', today: '2026-10-25', sections: [] } }, PILOT)
   check('B17 팀장이 특허 명세서 단추를 서버에 직접 → 403 · AI 회사 안 부름', r4.statusCode === 403 && r4.body.code === 'forbidden' && !calls.some((c) => c.url.includes(':generateContent')), r4.statusCode)
@@ -161,6 +174,16 @@ async function run() {
   await callAssist({ requestId: rid(), assistId: 'today.top3', page: 'today', choice: null, context: CTX as never })
   const sentB = calls.find((c) => c.url.includes('/api/ai-assist') && c.body.assistId)?.body
   check('B19 AI 요청에 이 작업공간 설정이 같이 감 · 비었으면 보내지 않음', (sentA?.brand as Record<string, string> | undefined)?.name === '박컨설턴트' && !!sentB && !('brand' in sentB), { a: sentA?.brand, b: sentB && 'brand' in sentB })
+  // D-754 사업자등록번호 · 주소는 화면에서부터 보내지 않는다 · 그것만 적었으면 설정 자체를 보내지 않는다
+  calls = []
+  __setBrandForTest('ws-1', normalizeBrand({ ...BRAND, bizNo: '123-45-67890', address: '서울시 어딘가 12', remember: '줄 하나\n줄 둘' }))
+  await callAssist({ requestId: rid(), assistId: 'today.top3', page: 'today', choice: null, context: CTX as never })
+  const sentC = calls.find((c) => c.url.includes('/api/ai-assist') && c.body.assistId)?.body?.brand as Record<string, string> | undefined
+  __setBrandForTest('ws-1', normalizeBrand({ bizNo: '123-45-67890', address: '서울시 어딘가 12' }))
+  calls = []
+  await callAssist({ requestId: rid(), assistId: 'today.top3', page: 'today', choice: null, context: CTX as never })
+  const sentD = calls.find((c) => c.url.includes('/api/ai-assist') && c.body.assistId)?.body
+  check('B20 화면 → 서버: 사업자등록번호 · 주소 안 보냄(값 비움) · 기억할 것 줄바꿈 그대로 · 그 둘만 적었으면 설정 안 보냄', !!sentC && !sentC.bizNo && !sentC.address && sentC.remember === '줄 하나\n줄 둘' && sentC.name === '박컨설턴트' && !!sentD && !('brand' in sentD), { c: sentC, d: sentD && 'brand' in sentD })
 
   console.log(`\nsaasBrand: ${passed} passed, ${failed} failed`)
   if (failed > 0) process.exit(1)

@@ -214,7 +214,8 @@ async function runOnce(assist, choice, body, role, video = null, deadline = Date
   const prev = Array.isArray(context.sections) ? context.sections.find((x) => /앞선\s*대화/.test(String(x?.name ?? ''))) : null
   const topicText = !assist.topicKb ? '' : topicPacks(ask).length ? ask : JSON.stringify(prev?.rows ?? '').slice(-2000)
   // SAAS-1 대표가 아닌 계정은 그 사람 브랜드 · AI 설정으로(대표 개인 정보 없이) — 예전 '팀장이 보냈다' 한 줄도 이 안에
-  const system = assistSystem(assist, { skill, topicText, customer: role === 'pilot' ? { brand } : null })
+  // D-754 대표 계정도 내 정보 화면에 적은 것을 [내 정보] 로 더한다(지금 지시문은 그대로)
+  const system = assistSystem(assist, { skill, topicText, customer: role === 'pilot' ? { brand } : null, owner: role === 'owner' ? { brand: cleanBrand(body.brand) } : null })
   // SAAS-2 고객 마케팅 — [요청] 줄의 단추 이름도 고객판('미래AI랩 맞춤' → '내 채널 맞춤')
   const built = buildAssistPrompt(customerMk ? { ...assist, label: customerLabel(assist.label, brand) } : assist, context, ask)
   const { sent } = built

@@ -1008,6 +1008,15 @@ export const FUNCTION_GUIDES: Readonly<Record<string, FunctionGuide>> = {
     basicHidden: true,
   },
   // D-750 무료 기간 설문 — 설문 5개에 답하면 무료 기간이 늘어요(고객 · 대표 판 같은 열쇠)
+  // D-754 내 정보 — 왼쪽 아래 이름 · 머리줄 사용자 메뉴 · 휴대폰 더보기 이름 줄(모든 계정)
+  'fn-me': {
+    label: '내 정보',
+    menu: 'top',
+    what: '나에 대해 · 내 회사(사업자) · AI 에게 바라는 것 · AI 가 기억할 것을 적어 두는 곳이에요.',
+    why: '매번 내 업종 · 고객 · 말투를 설명하지 않아도 AI 가 알고 쓰게 하려고 있어요.',
+    effect: '글 · 답 · 마케팅 초안이 내 회사와 말투에 맞춰 나와요. 사업자등록번호 · 주소는 저장만 하고 AI 에 보내지 않아요.',
+    next: '대화하면서 알게 된 것을 여기에 바로 더하는 길을 준비하고 있어요.',
+  },
   'fn-survey': {
     label: '설문 답하고 무료 기간 늘리기',
     menu: 'settings',

@@ -188,7 +188,7 @@ footer{font-size:.8rem;color:var(--ink-3);text-align:center;padding-top:4px;max-
  <div class="answer">
   <p class="yes"><span class="tick" aria-hidden="true">✓</span>업무 도구로는 8점대, AI 는 일반 AI 대비 6.7, 판매 준비는 5 — 지금은 "팔 수 있는 도구 · 아직 안 판 상품" 입니다.</p>
   <div class="easy"><b>쉽게 말하면</b><p>컨설턴트 한 사람의 하루(오늘 할 일 · 고객 · 서류 · 제도 판정 · 영업 · 돈 · 마케팅 · 고객에게 보여 줄 화면 · AI)를 <strong>한 프로그램이 거의 다 덮고, 서로 이어져 있습니다.</strong> 모자란 것은 기능보다 <strong>실제 고객이 써 본 기록 · 가격 · 실제 발송</strong>처럼 대표님 결정이 필요한 쪽입니다.</p></div>
-  <div class="ok-line"><p>지난 2주 동안만 112가지를 바꿨고(결정 기록 D-639 ~ D-750), 전부 운영(os.miraeailab.com)에 들어가 있습니다. 운영 DB 도 네 번 넣으셨습니다(11.26 두 번 · 11.30 · 12.02).</p></div>
+  <div class="ok-line"><p>지난 2주 동안만 117가지를 바꿨고(결정 기록 D-639 ~ D-755), 전부 운영(os.miraeailab.com)에 들어가 있습니다. 운영 DB 도 네 번 넣으셨습니다(11.26 두 번 · 11.30 · 12.02).</p></div>
   <div class="special"><b>꼭 알아야 할 다섯 가지</b><ul>
    <li><strong>오늘 화면 하나로 아침 시작</strong> — 할 일 · 약속 · 기한 · '보낼 안내 n건'(약속 · 서류 독촉 · 받을 돈 · 새 상담 첫 인사) · '고객이 올린 서류 n개' 가 한 판에.</li>
    <li><strong>업체 한 장</strong> — 서류는 대충 올려도 칸에 들어가고, 맞는 제도(정책자금 · 고용지원금 · 연구소 · 창업감면 · 절세 · 지원사업)를 먼저 추천합니다. 서류 올리기 링크로 업체 대표님이 직접 올리게 할 수도 있습니다.</li>
@@ -210,7 +210,7 @@ footer{font-size:.8rem;color:var(--ink-3);text-align:center;padding-top:4px;max-
   <p class="intro">아래를 다 읽을 시간이 없다면 이 칸만 보시면 됩니다. 막대는 10점 만점 자체 판단, 근거는 1번 칸에 있습니다.</p>
   <div id="qbox"></div>
   <div class="nums">
-   <div class="num"><b>112가지</b><span>지난 2주 결정 기록 D-639 ~ D-750</span></div>
+   <div class="num"><b>117가지</b><span>지난 2주 결정 기록 D-639 ~ D-755</span></div>
    <div class="num"><b class="ink">197개</b><span>2주 동안 main(운영)에 들어간 고친 기록</span></div>
    <div class="num"><b class="ink">4번</b><span>2주 동안 운영 DB 적용(0026 ~ 0039)</span></div>
    <div class="num"><b>5.5 → 6.7</b><span>AI 편함(일반 AI 대비 · 12.02 → 12.04)</span></div>
@@ -519,6 +519,9 @@ footer{font-size:.8rem;color:var(--ink-3);text-align:center;padding-top:4px;max-
    <li><span>12.05 색</span><div>색을 세 가지로 줄였습니다 — 남색(머리 띠 · 진한 상자 · 막대) · 살구(표시 · 점 · 알약) · 흰 종이. 주황 · 초록 · 노랑은 뺐습니다.</div></li>
    <li><span>12.05 결제</span><div>구독 결제(D-749)를 더했습니다 — 무료 7일 · 토스 카드 자동결제 월 39,000원 · 끝나면 읽기만. 만들어 두고 꺼 둠 칸 ⑤ · 대표님 결정 '카드 결제 켜기' 다섯 줄 · 판매 준비 5 → 5.5. 같은 날 독립 검토(코드만 주고)로 찾은 다섯 가지 — 결과 모르는 결제 저절로 정리 · 정기 결제 3일 전부터 · 읽기만일 때 '조용히 안 됨' 대신 분명한 안내 · 보안 함수 쓰기도 막음 · 끊긴 응답은 '확인 중' — 를 고쳤습니다(두 번 빠지는 길은 없었음).</div></li>
    <li><span>12.06 설문</span><div>무료 기간 설문(D-750)을 더했습니다 — 무료 기간 고객이 설문 5개(하는 일 · 고객사 수 · 가장 도움이 된 것 · 가격 느낌 · 바라는 점)에 답하면 무료 7일 더(한 사람 한 번 · 결제한 적 없는 사람만 · 읽기만이어도 바로 풀림). 대표님은 설정에서 날 수(0 = 끔)와 답 목록을 봅니다. 운영 SQL 0041 뒤에 보입니다 — 꺼 둠 칸 ⑤ · 카드 결제 켜기 3번 줄에 더했습니다.</div></li>
+   <li><span>12.06 환불</span><div>공개 '환불 정책' 화면(D-751 · os.miraeailab.com/refund) — 토스 가입 칸에 넣는 주소. 무료 체험 · 자동결제 · 해지 · 환불(7일 전액 / 남은 기간 − 10%) · 신청 · 자료. 사업자 정보 칸은 대표님이 알려 주시면 채웁니다.</div></li>
+   <li><span>12.07 할 일</span><div>할 일을 더 편하게 — 매일 고정(D-752 · 날마다 오늘 맨 위 · 오늘 함 · 처음 적은 날만) · 종류 '내 회사 일' · 적는 칸은 [종류] → [업체(맨 위 '내 회사')] → [넣기] + 접힌 [펼쳐보기](D-753) · 중요 표시(D-755 · 칸 오른쪽 위 구석에 빨강 · 주황 · 파랑 · 초록 · 달력에도 색 점).</div></li>
+   <li><span>12.07 내 정보</span><div>왼쪽 아래 이름 → '내 정보'(D-754) — 나에 대해 · 내 회사 · 사업자 · AI 에게 바라는 것 · AI 가 기억할 것. 모든 AI 가 같이 씁니다(대표 계정도 — 지금 기준은 그대로 두고 끝에 더함). 사업자등록번호 · 주소는 저장만 · AI 에 안 보냄.</div></li>
   </ul>
   <p class="muted">근거: 저장소의 결정 기록(docs/DECISIONS.md) · 출시 목록(docs/PRODUCT_MASTER_PLAN.md §9) · 점수표(docs/LLM_BENCHMARK_SCORECARD.md) · 중앙 성장관리 계획(docs/GROWTH_MASTER_PLAN.md) · main 고친 기록.</p>
  </section>

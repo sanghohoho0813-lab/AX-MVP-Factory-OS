@@ -718,6 +718,22 @@ async function run() {
       JSON.stringify({ list: list.map((e) => e.id), unpin, unpinDone, doneNow }),
     )
   }
+  // D-755 할 일 중요 표시 — 색 넷 · 정리 · 두 기기 맞추기(할 일마다 새로 바꾼 쪽 · 지움도 전해짐)
+  {
+    const tm = await import('../todoMarks')
+    const parsed = tm.parseMarks({ a: { color: 'red', at: '2026-12-07T01:00:00.000Z' }, b: { color: 'pink', at: 'x' }, c: { color: null, at: '2026-12-07T02:00:00.000Z' }, d: 'bad' })
+    const local = { a: { color: 'red' as const, at: '2026-12-07T01:00:00.000Z' }, b: { color: 'blue' as const, at: '2026-12-07T05:00:00.000Z' } }
+    const cloud = { a: { color: null, at: '2026-12-07T03:00:00.000Z' }, b: { color: 'green' as const, at: '2026-12-07T04:00:00.000Z' }, c: { color: 'orange' as const, at: '2026-12-07T01:00:00.000Z' } }
+    const m = tm.mergeMarks(local, cloud)
+    const same = tm.mergeMarks(m.merged, m.merged)
+    check(
+      'K18b 중요 표시(D-755) — 색 넷 · 모르는 색 · 망가진 값 버림 · 지움(null) 남김 · 맞추기는 할 일마다 새것(지움도 이김) · 같은 것끼리는 보낼 것 0',
+      tm.MARK_COLORS.join() === 'red,orange,blue,green' && Object.keys(parsed).join() === 'a,c' && parsed.c.color === null &&
+        m.merged.a.color === null && m.merged.b.color === 'blue' && m.merged.c.color === 'orange' && m.toLocal && m.toCloud &&
+        !same.toLocal && !same.toCloud && tm.markOf(m.merged, 'b') === 'blue' && tm.markOf(m.merged, 'a') === null && tm.markOf(m.merged, 'zz') === null,
+      JSON.stringify(m),
+    )
+  }
   // 출시 목록 L-4(D-568) 문의 · 화면 오류 — 보내는 글에 긴 숫자 · 이메일 0 · 주소는 길만 · 새 버전 조각 오류와 잡음은 안 보냄
   const sp = await import('../support')
   const err = new TypeError("Cannot read properties of undefined (reading 'name') — 010-1234-5678 kim@example.com 사업자 123-45-67890")

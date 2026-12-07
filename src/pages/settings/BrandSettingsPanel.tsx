@@ -6,6 +6,7 @@
  * 저장이 실패해도 적은 것은 그대로 둔다(D-160 튼튼하게).
  */
 import { useContext, useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { Panel } from '../../components/ui/Panel'
 import { Button } from '../../components/ui/Button'
 import { useToast } from '../../components/ui/toastContext'
@@ -18,9 +19,12 @@ export function BrandSettingsPanel() {
   if (!customer) {
     return (
       <Panel title="내 브랜드 · AI 설정">
+        {/* D-754 대표 계정 AI 도 내 정보에 적은 것을 더해 씀(지금 기준 — 미래AI랩 · 김팀장 · 채널 설정 — 은 그대로) */}
         <p className="t-sub break-keep text-slate-600" data-testid="brand-owner-note">
-          대표 계정의 AI 는 지금 쓰는 기준(미래AI랩 · 김팀장 · 채널 설정)을 그대로 씁니다. 이 설정은 팀장 · 고객 계정의 AI 가 그 사람의 업종 · 말투 ·
-          사실로 쓰게 하는 칸입니다 — 위 '보는 화면' 에서 팀장 화면으로 바꾸면 팀장 설정을 고칠 수 있습니다.
+          AI 는 지금 쓰는 기준(미래AI랩 · 김팀장 · 채널 설정)에 더해, 내 정보에 적은 회사 · 말투 · 기억할 것을 같이 씁니다.{' '}
+          <Link to="/me" className="font-semibold text-brand-700 underline" data-testid="brand-open-me">
+            내 정보 열기 →
+          </Link>
         </p>
       </Panel>
     )
@@ -54,12 +58,15 @@ function BrandForm() {
     }
   }, [workspaceId])
 
-  const changed = BRAND_FIELDS.some((f) => draft[f.key] !== stored.profile[f.key])
+  const changed = BRAND_FIELDS.some((f) => !f.extra && draft[f.key] !== stored.profile[f.key])
   const filled = brandFilled(draft)
   const save = async () => {
     setSaving(true)
     try {
-      const p = await saveBrand(workspaceId, draft)
+      // D-754 내 정보에서 적은 칸(내 회사 · 기억할 것)은 저장된 값 그대로 — 이 칸에서 고친 것만 얹는다
+      const next: BrandProfile = { ...stored.profile }
+      for (const f of BRAND_FIELDS) if (!f.extra) next[f.key] = draft[f.key]
+      const p = await saveBrand(workspaceId, next)
       setDraft(p)
       showToast('저장했어요 — 다음 AI 답부터 이 설정으로 씁니다.')
     } catch {
@@ -88,10 +95,14 @@ function BrandForm() {
           AI 가 내 업종 · 말투 · 고객에 맞춰 씁니다. <b className="font-semibold text-slate-800">확인된 사실</b> 칸에 적은 숫자 · 경력만 사실로 쓰고, 적지 않은 실적은 만들지 않습니다.
         </p>
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">{BRAND_FIELDS.filter((f) => f.core).map(field)}</div>
+        {/* D-754 내 회사(사업자) · AI 가 기억할 것은 내 정보 화면에서 */}
         <button type="button" onClick={() => setMore((v) => !v)} aria-expanded={more} className="tap t-sub self-start font-semibold text-brand-700 underline-offset-2 hover:underline" data-testid="brand-more">
           {more ? '자세한 칸 접기' : '더 자세히(선택) — 하는 일 · 확인된 사실 · 쓰지 않는 말 · 끝인사 · 참고 채널'}
         </button>
-        {more && <div className="grid grid-cols-1 gap-3 md:grid-cols-2">{BRAND_FIELDS.filter((f) => !f.core).map(field)}</div>}
+        {more && <div className="grid grid-cols-1 gap-3 md:grid-cols-2">{BRAND_FIELDS.filter((f) => !f.core && !f.extra).map(field)}</div>}
+        <Link to="/me" className="t-sub self-start font-semibold text-brand-700 underline" data-testid="brand-open-me">
+          내 회사(사업자) · AI 가 기억할 것은 내 정보에서 →
+        </Link>
         <div className="rounded-(--radius-control) border border-slate-200 bg-slate-50 px-3 py-2.5" data-testid="brand-preview">
           <p className="t-meta font-semibold text-slate-500">AI 는 이렇게 씁니다 · 핵심 {filled.done}/{filled.total}칸</p>
           <p className="t-sub mt-0.5 break-keep text-slate-800">{brandSummary(draft)}</p>

@@ -596,21 +596,23 @@ function SidebarAccount({ collapsed }: { collapsed: boolean }) {
   if (collapsed) {
     return (
       <div className="flex flex-col items-center gap-1.5">
-        <span title={`${me.name} ${me.title}`} aria-label={`${me.name} ${me.title}`} role="img" className="flex size-9 items-center justify-center rounded-full bg-white/10 text-[0.875rem] font-bold text-white">
+        <Link to="/me" title={`${me.name} ${me.title} — 내 정보`} aria-label={`${me.name} ${me.title} — 내 정보`} data-guide="fn-me" className="flex size-9 items-center justify-center rounded-full bg-white/10 text-[0.875rem] font-bold text-white hover:bg-white/20">
           {me.initial}
-        </span>
+        </Link>
       </div>
     )
   }
+  // D-754 이름을 누르면 내 정보(나 · 내 회사 · AI 에게 바라는 것 · AI 가 기억할 것 — 모든 AI 가 기억하고 씀)
   return (
-    <div data-testid="sidebar-account" className="flex min-h-11 items-center gap-2.5 px-1.5">
+    <Link to="/me" data-testid="sidebar-account" data-guide="fn-me" title="내 정보 — 적어 두면 AI 가 기억하고 써요" className="flex min-h-11 items-center gap-2.5 rounded-(--radius-control) px-1.5 hover:bg-white/10">
       <span aria-hidden="true" className="flex size-9 shrink-0 items-center justify-center rounded-full bg-white/10 text-[0.875rem] font-bold text-white">
         {me.initial}
       </span>
       <span className="min-w-0 flex-1 truncate text-[0.9375rem] text-navy-100">
         <b className="font-bold text-white">{me.name}</b> {me.title}
       </span>
-    </div>
+      <span className="shrink-0 text-[0.8125rem] font-semibold text-navy-100">내 정보 ›</span>
+    </Link>
   )
 }
 

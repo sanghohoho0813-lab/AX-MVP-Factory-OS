@@ -8,6 +8,7 @@ import { getDataModeConfig } from '../../data/dataMode'
 import { getSupabaseClient } from '../../lib/supabase/client'
 import { startLayoutSync } from '../../services/preferences/layoutSync'
 import { startTrailSync } from '../../services/preferences/trailSync'
+import { startMarksSync } from '../../services/preferences/marksSync'
 
 export function LayoutCloudSync() {
   const auth = useContext(AuthContext)
@@ -25,9 +26,12 @@ export function LayoutCloudSync() {
     const stopLayout = startLayoutSync(client, userId, workspaceId)
     // D-486 미룬 할 일 흔적도 같은 줄에(줄 세워 고쳐 쓰므로 서로 덮지 않는다)
     const stopTrail = startTrailSync(client, userId, workspaceId)
+    // D-755 할 일 중요 표시도 같은 줄에
+    const stopMarks = startMarksSync(client, userId, workspaceId)
     return () => {
       stopLayout()
       stopTrail()
+      stopMarks()
     }
   }, [userId, workspaceId])
   return null

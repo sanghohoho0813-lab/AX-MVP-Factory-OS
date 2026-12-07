@@ -397,6 +397,7 @@ const EXTRA_SCREEN_TITLES: ReadonlyArray<readonly [string, string]> = [
   ['/growth-center', '기업성장관리'],
   ['/feedback', '개발자에게 피드백'],
   ['/support', '문의하기'],
+  ['/me', '내 정보'], // D-754
 ]
 
 export function screenTitleForPath(pathname: string): string | null {

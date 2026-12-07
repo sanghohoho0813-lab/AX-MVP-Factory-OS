@@ -25,6 +25,8 @@ const ReportsRedirectPage = lazy(() => import('../pages/ReportsRedirectPage').th
 const FeedbackPage = lazy(() => import('../pages/FeedbackPage').then((m) => ({ default: m.FeedbackPage })))
 const FeedbackInboxPage = lazy(() => import('../pages/FeedbackInboxPage').then((m) => ({ default: m.FeedbackInboxPage })))
 const SupportPage = lazy(() => import('../pages/SupportPage').then((m) => ({ default: m.SupportPage })))
+// D-754 내 정보(왼쪽 아래 이름 → 나 · 내 회사 · AI 에게 바라는 것 · AI 가 기억할 것)
+const MePage = lazy(() => import('../pages/MePage').then((m) => ({ default: m.MePage })))
 const BillingReturnPage = lazy(() => import('../pages/BillingReturnPage').then((m) => ({ default: m.BillingReturnPage })))
 const TrialSurveyPage = lazy(() => import('../pages/billing/TrialSurveyPage').then((m) => ({ default: m.TrialSurveyPage })))
 const ClientsListPage = lazy(() =>
@@ -458,6 +460,7 @@ export const appRouteChildren = [
       { path: 'feedback', element: <FeedbackPage /> },
       { path: 'feedback/inbox', element: <FeedbackInboxPage /> },
       { path: 'support', element: <SupportPage /> }, // D-568 문의하기(팀장 · 구독 고객 → 운영자)
+      { path: 'me', element: <MePage /> }, // D-754 내 정보(모든 계정 — AI 가 기억하고 씀)
       // D-749 토스 카드 등록 창에서 돌아오는 화면(성공 · 그만둠)
       { path: 'billing/done', element: <BillingReturnPage /> },
       { path: 'billing/fail', element: <BillingReturnPage /> },

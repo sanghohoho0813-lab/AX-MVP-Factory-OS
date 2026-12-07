@@ -5,7 +5,8 @@
  * 브랜드 정보 · 벤치마킹 대상을 설정하고 일관되게 반영."
  *
  *  - 작업공간마다 한 줄(module_data 'brand' / 'profile') — 클라우드에서는 기기 사이 그대로, 다른 작업공간에서는 보이지 않는다(RLS).
- *  - AI 요청마다 서버로 같이 보낸다(callAssist). 서버는 대표가 아닌 계정에만 쓴다 — 대표 계정 AI 는 지금 규칙 그대로.
+ *  - AI 요청마다 서버로 같이 보낸다(callAssist). 대표가 아닌 계정은 첫 줄 · [내 브랜드] 로, D-754 대표 계정은 지금 규칙 그대로 + [내 정보] 묶음으로 더한다.
+ *  - D-754 내 정보 화면(/me — 왼쪽 아래 이름)에서 나 · 내 회사(사업자) · AI 에게 바라는 것 · AI 가 기억할 것을 적는다. 사업자등록번호 · 주소는 저장만(AI 에 안 보냄).
  *  - 칸 이름 · 최대 글자 수는 서버 api/_ai/brand.js BRAND_LIMITS 와 같다(단위 시험이 맞춘다).
  *  - '확인된 사실' 에 적은 숫자 · 경력만 AI 가 사실로 쓴다 — 적지 않은 실적은 만들지 않게 서버 규칙이 막는다.
  */
@@ -24,30 +25,68 @@ export interface BrandProfile {
   avoid: string
   ending: string
   benchmarks: string
+  /* D-754 내 정보 — 내 회사(사업자) · AI 가 기억할 것 */
+  ceo: string
+  bizNo: string
+  bizKind: string
+  founded: string
+  staff: string
+  address: string
+  website: string
+  remember: string
 }
+
+/** D-754 내 정보 화면의 묶음 — 나 · 내 회사(사업자) · AI 에게 바라는 것 · AI 가 기억할 것 */
+export type BrandGroup = 'me' | 'company' | 'ai' | 'remember'
 
 export type BrandKey = keyof BrandProfile
 
-export const BRAND_FIELDS: ReadonlyArray<{ key: BrandKey; label: string; placeholder: string; max: number; long?: boolean; core?: boolean }> = [
-  { key: 'name', label: '부르는 이름', placeholder: '예: 박 컨설턴트 · 이 대표', max: 40, core: true },
-  { key: 'company', label: '회사 · 브랜드', placeholder: '예: ○○경영컨설팅', max: 60, core: true },
-  { key: 'industry', label: '업종 · 분야', placeholder: '예: 정책자금 컨설팅', max: 80, core: true },
-  { key: 'specialties', label: '전문분야', placeholder: '예: 정책자금 · 고용지원금 · 기업부설연구소', max: 200, core: true },
-  { key: 'audience', label: '주요 고객', placeholder: '예: 제조업 중소기업 대표(50~60대)', max: 200, core: true },
-  { key: 'tone', label: '말투', placeholder: '예: 쉬운 말 · 과장 없이 · 상담실에서 말하듯', max: 200, core: true },
-  { key: 'intro', label: '하는 일 · 강점', placeholder: '예: 서류 준비부터 신청 · 사후관리까지 한 번에', max: 300, long: true },
-  { key: 'facts', label: '확인된 사실(경력 · 숫자)', placeholder: '예: 경력 7년 · 상담 120곳 — AI 는 여기 적은 숫자만 씁니다', max: 600, long: true },
-  { key: 'avoid', label: '쓰지 않는 말 · 다루지 않는 것', placeholder: '예: 승인 보장 · 무조건 · 대출 알선', max: 300, long: true },
-  { key: 'ending', label: '끝인사 · 바라는 행동', placeholder: '예: 궁금한 점은 상담 신청으로 남겨 주세요', max: 200 },
-  { key: 'benchmarks', label: '참고하는 채널 · 계정', placeholder: '예: 유튜브 ○○○ · 블로그 ○○○ (줄마다 하나)', max: 400, long: true },
+/**
+ * group — 내 정보 화면의 묶음 · extra — 설정 › 내 브랜드 칸에는 그리지 않는 새 칸(D-754 · 내 정보 화면에서만)
+ * local — 이 기기 · 작업공간에 저장만 하고 AI 에는 보내지 않는 칸(사업자등록번호 · 주소)
+ */
+export const BRAND_FIELDS: ReadonlyArray<{ key: BrandKey; label: string; placeholder: string; max: number; long?: boolean; core?: boolean; group: BrandGroup; extra?: true; local?: true }> = [
+  { key: 'name', label: '부르는 이름', placeholder: '예: 박 컨설턴트 · 이 대표', max: 40, core: true, group: 'me' },
+  { key: 'company', label: '회사 · 브랜드', placeholder: '예: ○○경영컨설팅', max: 60, core: true, group: 'company' },
+  { key: 'industry', label: '업종 · 분야', placeholder: '예: 정책자금 컨설팅', max: 80, core: true, group: 'me' },
+  { key: 'specialties', label: '전문분야', placeholder: '예: 정책자금 · 고용지원금 · 기업부설연구소', max: 200, core: true, group: 'me' },
+  { key: 'audience', label: '주요 고객', placeholder: '예: 제조업 중소기업 대표(50~60대)', max: 200, core: true, group: 'me' },
+  { key: 'tone', label: '말투', placeholder: '예: 쉬운 말 · 과장 없이 · 상담실에서 말하듯', max: 200, core: true, group: 'ai' },
+  { key: 'intro', label: '하는 일 · 강점', placeholder: '예: 서류 준비부터 신청 · 사후관리까지 한 번에', max: 300, long: true, group: 'me' },
+  { key: 'facts', label: '확인된 사실(경력 · 숫자)', placeholder: '예: 경력 7년 · 상담 120곳 — AI 는 여기 적은 숫자만 씁니다', max: 600, long: true, group: 'me' },
+  { key: 'avoid', label: '쓰지 않는 말 · 다루지 않는 것', placeholder: '예: 승인 보장 · 무조건 · 대출 알선', max: 300, long: true, group: 'ai' },
+  { key: 'ending', label: '끝인사 · 바라는 행동', placeholder: '예: 궁금한 점은 상담 신청으로 남겨 주세요', max: 200, group: 'ai' },
+  { key: 'benchmarks', label: '참고하는 채널 · 계정', placeholder: '예: 유튜브 ○○○ · 블로그 ○○○ (줄마다 하나)', max: 400, long: true, group: 'ai' },
+  { key: 'ceo', label: '대표자', placeholder: '예: 홍길동', max: 40, group: 'company', extra: true },
+  { key: 'bizNo', label: '사업자등록번호', placeholder: '예: 123-45-67890', max: 12, group: 'company', extra: true, local: true },
+  { key: 'bizKind', label: '업태 · 종목', placeholder: '예: 서비스 · 경영컨설팅', max: 100, group: 'company', extra: true },
+  { key: 'founded', label: '설립일 · 개업일', placeholder: '예: 2021-03-02', max: 20, group: 'company', extra: true },
+  { key: 'staff', label: '직원 수', placeholder: '예: 3명', max: 20, group: 'company', extra: true },
+  { key: 'address', label: '사업장 주소', placeholder: '예: 서울시 ○○구 ○○로 12', max: 120, group: 'company', extra: true, local: true },
+  { key: 'website', label: '홈페이지 · 채널 주소', placeholder: '예: https://… · 블로그 · 유튜브 주소', max: 200, group: 'company', extra: true },
+  { key: 'remember', label: 'AI 가 기억할 것', placeholder: '예: 우리 대표 상품은 ○○ 패키지 · 상담은 평일 오후만 · 반말 쓰지 않기 (줄마다 하나)', max: 800, long: true, group: 'remember', extra: true },
 ]
+
+/** D-754 내 정보 화면 묶음 이름 · 한 줄 설명 */
+export const BRAND_GROUPS: ReadonlyArray<{ key: BrandGroup; title: string; hint: string }> = [
+  { key: 'me', title: '나에 대해', hint: '이름 · 하는 일 · 주요 고객' },
+  { key: 'company', title: '내 회사 · 사업자', hint: '회사 이름 · 업태 · 직원 수' },
+  { key: 'ai', title: 'AI 에게 바라는 것', hint: '말투 · 쓰지 않는 말 · 끝인사' },
+  { key: 'remember', title: 'AI 가 기억할 것', hint: '그 밖에 늘 알아 두면 좋은 것' },
+]
+
+/** 묶음마다 채운 칸 수 */
+export function groupFilled(b: BrandProfile, group: BrandGroup): { done: number; total: number } {
+  const fields = BRAND_FIELDS.filter((f) => f.group === group)
+  return { done: fields.filter((f) => b[f.key]).length, total: fields.length }
+}
 
 const MODULE = 'brand'
 const BUCKET = 'profile'
 const rowId = (workspaceId: string | null) => `brand_${workspaceId ?? 'local'}`
 
 export function emptyBrand(): BrandProfile {
-  return { name: '', company: '', industry: '', specialties: '', audience: '', tone: '', intro: '', facts: '', avoid: '', ending: '', benchmarks: '' }
+  return { name: '', company: '', industry: '', specialties: '', audience: '', tone: '', intro: '', facts: '', avoid: '', ending: '', benchmarks: '', ceo: '', bizNo: '', bizKind: '', founded: '', staff: '', address: '', website: '', remember: '' }
 }
 
 /** 저장 · 서버로 보내기 전 — 칸마다 앞뒤 빈칸 · 최대 글자 수 */
@@ -57,7 +96,8 @@ export function normalizeBrand(raw: unknown): BrandProfile {
   const r = raw as Record<string, unknown>
   for (const f of BRAND_FIELDS) {
     const v = r[f.key]
-    if (typeof v === 'string') out[f.key] = v.trim().slice(0, f.max)
+    // '기억할 것' 은 줄마다 하나 — 줄바꿈은 남긴다(다른 칸은 예전처럼)
+    if (typeof v === 'string') out[f.key] = (f.key === 'remember' ? v.replace(/\r/g, '').replace(/\n{3,}/g, '\n\n') : v).trim().slice(0, f.max)
   }
   return out
 }
@@ -114,9 +154,18 @@ export function useBrandProfile(): { workspaceId: string | null; profile: BrandP
   )
 }
 
-/** AI 요청에 붙일 설정 — 비었거나 아직 못 읽었으면 없음(서버는 일반 컨설턴트로) */
+/** AI 에 보내지 않는 칸(사업자등록번호 · 주소)을 뺀 설정 */
+export function brandForAi(b: BrandProfile): Partial<BrandProfile> {
+  const out: Partial<BrandProfile> = {}
+  for (const f of BRAND_FIELDS) if (!f.local && b[f.key]) out[f.key] = b[f.key]
+  return out
+}
+
+/** AI 요청에 붙일 설정 — 비었거나 아직 못 읽었으면 없음(서버는 일반 컨설턴트로) · D-754 사업자등록번호 · 주소는 빼고 */
 export function brandForRequest(): BrandProfile | null {
-  return current.loaded && !isBrandEmpty(current.profile) ? current.profile : null
+  if (!current.loaded) return null
+  const ai = brandForAi(current.profile)
+  return Object.keys(ai).length ? { ...emptyBrand(), ...ai } : null
 }
 
 /** 시험용 */

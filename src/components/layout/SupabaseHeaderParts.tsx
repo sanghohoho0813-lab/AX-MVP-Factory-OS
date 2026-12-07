@@ -6,7 +6,7 @@
 
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Building, Check, ChevronDown, Plus, Settings } from 'lucide-react'
+import { Building, Check, ChevronDown, Plus, Settings, UserRound } from 'lucide-react'
 import { useDismissable } from '../../lib/useDismissable'
 import { useToast } from '../ui/toastContext'
 import { switchWorkspaceThenGo } from '../../auth/workspaceStorage'
@@ -153,6 +153,10 @@ export function SupabaseUserMenu() {
           {/* D-558 대표: "팀장 계정은 비밀번호를 잊어 못 들어가는데, 팀장이 보는 화면을 바로 보고 싶다 — 이름 아래에서 왔다 갔다" —
               설정 안쪽에 있던 [대표 | 팀장] 전환(D-164 · 다시 로그인 없이 팀장 작업공간을 그대로)을 이름 바로 아래에. 대표 계정에만 보인다 */}
           <ViewAsMenuRow />
+          {/* D-754 내 정보 — 적어 두면 AI 가 기억하고 씀 */}
+          <Link to="/me" onClick={() => setOpen(false)} data-testid="menu-me" className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-slate-700 hover:bg-slate-50">
+            <UserRound aria-hidden="true" className="size-4 text-slate-400" /> 내 정보
+          </Link>
           <Link to="/settings" onClick={() => setOpen(false)} className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-slate-700 hover:bg-slate-50">
             <Settings aria-hidden="true" className="size-4 text-slate-400" /> 설정
           </Link>

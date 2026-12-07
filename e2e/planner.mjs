@@ -127,23 +127,21 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
     check('D-210 적기 창: 아무것도 안 적었으면 묻지 않고 닫힘', (await page.getByTestId('calendar-quick-sheet').count()) === 0)
   }
 
-  // D-171: 고른 날 할 일 적기 — 자주 쓰는 문구 칩 줄 오른쪽 '›' 는 누르면 옆으로 넘어간다(예전엔 단추처럼 보였는데 안 눌렸다) · '‹' 로 돌아온다
+  // D-171 → D-753: 자주 쓰는 문구 칩은 [펼쳐보기] 안에서 줄을 바꿔 다 보인다(옆으로 넘기는 '›' 줄 대신 — 대표: 문구 · 매일 고정은 펼쳐보기로)
   {
     await cell(page, '2026-10-15').click()
     await page.waitForTimeout(300)
     await page.getByTestId('picked-panel').getByRole('button', { name: '할 일 적기' }).click()
     await page.waitForTimeout(300)
     const panel = page.getByTestId('picked-panel')
-    const sl = () => panel.getByTestId('scroll-more').or(panel.getByTestId('scroll-less')).first().evaluate((e) => e.parentElement.firstElementChild.scrollLeft)
-    const has = (await panel.getByTestId('scroll-more').count()) === 1
-    const before = has ? await sl() : -1
-    if (has) await panel.getByTestId('scroll-more').click()
-    await page.waitForTimeout(700)
-    const after = has ? await sl() : -1
-    check('할 일 문구 칩: › 를 누르면 옆으로 넘어간다 · ‹ 가 생긴다', has && after > before && (await panel.getByTestId('scroll-less').count()) === 1, `${before} → ${after}`)
-    if (has) await panel.getByTestId('scroll-less').click()
-    await page.waitForTimeout(700)
-    check('할 일 문구 칩: ‹ 로 처음으로', has && (await sl()) === 0)
+    check('할 일 문구 칩: 처음엔 접힘([펼쳐보기])', (await panel.getByTestId('todo-more').getAttribute('aria-expanded')) === 'false' && (await panel.getByTestId('todo-more-panel').count()) === 0)
+    await panel.getByTestId('todo-more').click()
+    await page.waitForTimeout(300)
+    const fit = await panel.getByTestId('todo-more-panel').evaluate((el) => {
+      const box = el.getBoundingClientRect()
+      return [...el.querySelectorAll('button')].every((b) => { const r = b.getBoundingClientRect(); return r.left >= box.left - 1 && r.right <= box.right + 1 })
+    })
+    check('할 일 문구 칩: [펼쳐보기] → 칩 8개 + 매일 고정이 줄을 바꿔 칸 안에 다 보임(옆으로 숨는 칩 0)', fit && (await panel.getByTestId('todo-more-panel').locator('button').count()) === 9)
     await panel.getByRole('button', { name: '닫기' }).first().click().catch(() => {})
   }
 

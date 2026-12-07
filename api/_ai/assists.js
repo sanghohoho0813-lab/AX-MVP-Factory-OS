@@ -13,7 +13,7 @@ import { MK_KNOWLEDGE, MK_KNOWLEDGE_META } from './mkKnowledge.js'
 import { finalRules, ideaJudgeBlock, judgeBlock } from './judge.js'
 import { SPEC_SAMPLES, SPEC_SAMPLES_META } from './specSamples.js'
 import { CONFIDENTIAL_RULES, sanitizeKnowledge, scrubBrand } from './guard.js'
-import { brandBlock, brandIdentity, CUSTOMER_NOTE, customerize } from './brand.js'
+import { brandBlock, brandIdentity, CUSTOMER_NOTE, customerize, ownerBrandBlock } from './brand.js'
 import { CUSTOMER_KB_EXCLUDE, customerChannelRules, customerInstruction, customerLabel, customerNoAx, customerPack, customerRadarRules } from './customerMarketing.js'
 
 /** SAAS-2 마케팅 · 브랜딩 화면(고객판 단추 지시 · 이름을 쓰는 곳) — ai-assist.js MARKETING_PAGES 와 같다 */
@@ -823,5 +823,7 @@ export function assistSystem(assist, opts = {}) {
     return scrubBrand([server, ...(brand.length ? ['', ...brand] : []), '', CUSTOMER_NOTE, ...tail].join('\n'))
   }
   // D-264 비공개 규칙이 맨 앞 · 마지막으로 쓰지 않는 이름 · 출처 이름을 한 번 더 지운다(대표 기준 글 포함)
-  return scrubBrand([...CONFIDENTIAL_RULES, '', ...ASSIST_RULES, ...freedom, ...own, ...safe, '', `[단추] ${assist.label} (${assist.id} v${assist.version})`, ...assist.instruction, ...judge, ...kbLines, ...tail].join('\n'))
+  // D-754 대표가 내 정보 화면에 적은 것 — 지금 지시문 끝(출력 형식 앞)에 [내 정보] 로 더한다(적은 것이 없으면 예전과 같다)
+  const mine = ownerBrandBlock(opts.owner?.brand || null)
+  return scrubBrand([...CONFIDENTIAL_RULES, '', ...ASSIST_RULES, ...freedom, ...own, ...safe, '', `[단추] ${assist.label} (${assist.id} v${assist.version})`, ...assist.instruction, ...judge, ...kbLines, ...(mine.length ? ['', ...mine] : []), ...tail].join('\n'))
 }

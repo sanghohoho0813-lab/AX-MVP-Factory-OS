@@ -275,7 +275,8 @@ export function MoreSheet({ open, onClose }: { open: boolean; onClose: () => voi
                   <span className="t-meta font-semibold text-slate-500">보기 방식</span>
                   <DeviceSwitch stacked />
                 </div>
-                <div className="flex min-h-12 items-center gap-2.5 rounded-xl bg-white px-3 py-2" data-testid="more-account">
+                {/* D-754 이름 줄을 누르면 내 정보 */}
+                <Link to="/me" onClick={onClose} className="tap flex min-h-12 items-center gap-2.5 rounded-xl bg-white px-3 py-2 hover:bg-slate-50" data-testid="more-account">
                   <span aria-hidden="true" className="flex size-9 shrink-0 items-center justify-center rounded-full bg-navy-900 text-[0.875rem] font-bold text-white">
                     {me.initial}
                   </span>
@@ -285,7 +286,8 @@ export function MoreSheet({ open, onClose }: { open: boolean; onClose: () => voi
                       <b className="font-bold text-slate-900">{me.name}</b> {me.title}
                     </span>
                   </span>
-                </div>
+                  <span className="t-sub shrink-0 font-semibold text-brand-700">내 정보 ›</span>
+                </Link>
                 <SignOutButton tone="light" testId="account-signout" />
                 <div className="flex items-center justify-center gap-2 pt-1 opacity-80">
                   <BrandLogo tone="light" imgClassName="h-7 max-w-[120px]" />
