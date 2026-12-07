@@ -278,6 +278,14 @@ export const FUNCTION_GUIDES: Readonly<Record<string, FunctionGuide>> = {
     effect: '적은 일이 오늘 화면과 달력에 같이 떠요. 업체를 고르면 그 업체 기록에도 남아요.',
     next: '"다음 주 화요일 2시" 처럼 말하듯 적어도 날짜를 알아서 잡게 해요.',
   },
+  'fn-calendar-view': {
+    label: '주간 · 월간 · 연간',
+    menu: 'calendar',
+    what: '달력을 한 주 · 한 달 · 한 해로 바꿔 봐요.',
+    why: '이번 주 할 일을 자세히 볼 때와 한 해 흐름을 볼 때 필요한 화면이 달라서 있어요.',
+    effect: '누르면 바로 바뀌고, 고른 보기는 다음에 열어도 그대로예요. 연간에서 달 이름을 누르면 그 달로 가요.',
+    next: '바쁜 날을 한눈에 보도록 연간 칸 색을 일의 양에 맞추게 해요.',
+  },
   'fn-calendar-holiday': {
     label: '공휴일 넣기',
     menu: 'calendar',

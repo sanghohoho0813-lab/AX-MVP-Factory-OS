@@ -15,7 +15,7 @@
 import { shortDay } from '../../services/todoTrail'
 import { useState, type LiHTMLAttributes } from 'react'
 import { ClientPickerOptions } from '../ops/ClientPickerOptions'
-import { ArrowRight, Check, ChevronDown, Plus, X } from 'lucide-react'
+import { ArrowRight, Check, ChevronDown, Pin, Plus, X } from 'lucide-react'
 import type { JournalEntry } from '../../types/bridge'
 import { TODO_PRESETS } from '../../services/journalService'
 import { dueText } from '../../services/clientOpsAlerts'
@@ -299,7 +299,7 @@ export function TodoRow({
       data-daily={daily ? '1' : undefined}
       data-done={done ? '1' : '0'}
       data-mark={mark ?? undefined}
-      className={`relative flex min-w-0 items-start rounded-(--radius-card) border px-3 py-3 sm:px-4 sm:py-3.5 ${dragProps?.draggable ? 'lg:cursor-grab ' : ''}${
+      className={`relative flex min-w-0 items-start gap-2 rounded-(--radius-card) border px-3 py-3 sm:px-4 sm:py-3.5 ${dragProps?.draggable ? 'lg:cursor-grab ' : ''}${
         // 2026-11-02 대표 지시 — 개인 일정은 아주 연한 하늘색 칸. 업무 · 밀린 것은 흰 칸(D-370 '55일 지남' 빨간 글자로 알린다)
         // D-500 마우스를 올리면 칸 전체가 살짝 색칠(안쪽 단추만 네모로 칠해지지 않게 단추는 막을 뺀다)
         personal ? `${PERSONAL_TINT} hover:border-sky-300 hover:bg-sky-100` : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50'
@@ -349,6 +349,12 @@ export function TodoRow({
           {clientName && <span>{clientName}</span>}
         </span>
       </button>
+      {/* D-758(대표 2026-12-07 "상단 고정된 거는 고정핀 모양을 오른쪽에") — 매일 고정 할 일은 칸 오른쪽에 핀 */}
+      {daily && (
+        <span role="img" aria-label="매일 고정" title="매일 고정" data-testid="todo-pin" className={`pointer-events-none mt-0.5 mr-1 inline-flex shrink-0 text-brand-600 ${done ? 'opacity-40' : ''}`}>
+          <Pin aria-hidden="true" className="size-[1.125rem] rotate-45" />
+        </span>
+      )}
       {/*
         D-756(대표 2026-12-07): 구석 삼각형 대신 책 옆에 붙이는 플래그처럼 — 칸 오른쪽 끝에 짧은 세로 직사각형이
         칸 밖으로 살짝 나와 붙는다. 변 전체를 칠하는 한쪽 테두리(D-483 금지)가 아니라 따로 붙인 꼬리표 하나.

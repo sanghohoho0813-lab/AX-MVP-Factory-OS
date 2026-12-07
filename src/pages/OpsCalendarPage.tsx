@@ -22,6 +22,8 @@ import {
   groupByDate,
   monthGrid,
   shiftMonth,
+  weekGrid,
+  weekLabel,
   type ScheduleEvent,
   type ScheduleKind,
 } from '../services/clientOpsSchedule'
@@ -34,7 +36,8 @@ import { Button } from '../components/ui/Button'
 import { PageHeader } from '../components/ui/PageHeader'
 import { ScheduleTabs } from '../components/journal/ScheduleTabs'
 import { CalendarQuickSheet, HolidayImportSheet, type QuickTodoInput } from '../components/journal/CalendarQuickSheet'
-import { addDaysOff, dateLabel, daysOffByDate, listDaysOff, missingPublicHolidays, monthWorkdays, prevWorkday, removeDayOff, type DayOff, type DayOffKind } from '../services/daysOff'
+import { addDays, addDaysOff, dateLabel, daysOffByDate, listDaysOff, missingPublicHolidays, monthWorkdays, prevWorkday, removeDayOff, type DayOff, type DayOffKind } from '../services/daysOff'
+import { readRaw, writeRaw } from '../storage/localStore'
 import { HintTip } from '../components/ui/fold'
 import { hintFor } from '../content/sectionHints'
 import { dailyPatch, dailyTodos, draftFields, isCompanyEntry, isPersonalEntry, touchesDaily } from '../services/journalKind'
@@ -48,6 +51,25 @@ const AiAssist = lazy(() => import('../components/ai/AiAssist').then((m) => ({ d
 
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토']
 const KINDS: ScheduleKind[] = ['next', 'task', 'funding', 'payment', 'document', 'tool']
+
+/**
+ * D-757(대표 2026-12-07 "일정 달력도 주간으로도 · 월간으로도 · 연간으로도 — 버튼 하나에 딱딱 누르면 왔다 갔다").
+ * 달 이름 줄의 [주간 · 월간 · 연간] 하나로 오간다. 고른 보기는 이 기기에 기억(처음은 월간 — 예전 그대로).
+ */
+type CalView = 'week' | 'month' | 'year'
+const CAL_VIEWS: CalView[] = ['week', 'month', 'year']
+const CAL_VIEW_LABEL: Record<CalView, string> = { week: '주간', month: '월간', year: '연간' }
+const CAL_VIEW_KEY = 'axmvp.calendar.view'
+const PREV_LABEL: Record<CalView, [string, string]> = { week: ['지난주', '이전 주'], month: ['지난달', '이전 달'], year: ['작년', '이전 해'] }
+const NEXT_LABEL: Record<CalView, [string, string]> = { week: ['다음 주', '다음 주'], month: ['다음 달', '다음 달'], year: ['내년', '다음 해'] }
+function readCalView(): CalView {
+  try {
+    const v = readRaw(CAL_VIEW_KEY)
+    return v === 'week' || v === 'year' ? v : 'month'
+  } catch {
+    return 'month'
+  }
+}
 
 function CalendarContent({ workspaceId, userId }: { workspaceId: string | null; userId: string | null }) {
   const navigate = useNavigate()
@@ -278,8 +300,174 @@ function CalendarContent({ workspaceId, userId }: { workspaceId: string | null; 
     })
   }
 
-  const monthEvents = events.filter((e) => e.date.startsWith(monthPrefix))
+  // D-757 주간 · 월간 · 연간
+  const [view, setView] = useState<CalView>(readCalView)
+  const changeView = (v: CalView) => {
+    setView(v)
+    try {
+      writeRaw(CAL_VIEW_KEY, v)
+    } catch {
+      // 기억만 못 할 뿐 이번 화면은 바뀐다
+    }
+    // 주간으로 갈 때 고른 날이 보던 달 밖이면 그 달 안으로(오늘이 그 달이면 오늘 · 아니면 1일)
+    if (v === 'week' && !(picked ?? '').startsWith(monthPrefix)) setPicked(today.startsWith(monthPrefix) ? today : `${monthPrefix}-01`)
+  }
+  /** 주간은 고른 날이 든 주 — 지난주 · 다음 주는 고른 날을 7일씩 옮긴다(오른쪽 그날 목록도 따라감) */
+  const weekDays = useMemo(() => weekGrid(picked ?? today), [picked, today])
+  const shiftPeriod = (delta: number) => {
+    if (view === 'year') return setYm([ym[0] + delta, ym[1]])
+    if (view === 'month') return setYm(shiftMonth(ym[0], ym[1], delta))
+    const next = addDays(picked ?? today, delta * 7)
+    setPicked(next)
+    setYm([Number(next.slice(0, 4)), Number(next.slice(5, 7))])
+  }
+  const periodLabel = view === 'year' ? `${ym[0]}년` : view === 'week' ? weekLabel(weekDays) : `${ym[0]}년 ${ym[1]}월`
+  const inPeriod = (date: string) => (view === 'year' ? date.startsWith(`${ym[0]}-`) : view === 'week' ? weekDays.includes(date) : date.startsWith(monthPrefix))
+
+  const monthEvents = events.filter((e) => inPeriod(e.date))
   const monthOpen = monthEvents.filter((e) => !e.done)
+
+  /** 그날 칸에 보일 줄 — 할 일 → 업체 일정 → 미룬 흔적, 끝낸 것은 맨 뒤(월간 · 주간 · 휴대폰 주간 목록이 같은 줄) */
+  const linesFor = (d: string) => {
+    const todos = todosByDate.get(d) ?? []
+    const list = byDate.get(d) ?? []
+    const moved = ghosts.get(d) ?? []
+    // PC 칸: 할 일 → 업체 일정 순으로 3줄까지, 나머지는 +n건
+    // D-157: 끝낸 것은 맨 뒤로 — 끝낸 할 일 셋이 열린 업체 일정을 '+n건' 으로 밀어내지 않게
+    // D-486 미룬 흔적은 열린 일 다음(끝낸 것보다 앞) — 옅은 주황 '→ 11/2'
+    return [
+      ...todos.map((t) => ({ key: t.id, kind: 'todo' as const, title: t.content, who: shortName(clientNameOfId(t.clientId)), done: t.completed, entry: t, movedTo: '' })),
+      ...list.map((e) => ({ key: e.id, kind: e.kind, title: e.title, who: shortName(e.clientName), done: e.done, entry: null as JournalEntry | null, movedTo: '' })),
+      ...moved.map((g) => ({ key: `m${g.entry.id}`, kind: 'moved' as const, title: g.entry.content, who: `→ ${shortDay(g.movedTo)}로 미룸`, done: false, entry: null as JournalEntry | null, movedTo: g.movedTo })),
+    ].sort((a, b) => (a.done ? 2 : a.kind === 'moved' ? 1 : 0) - (b.done ? 2 : b.kind === 'moved' ? 1 : 0))
+  }
+  type CellLine = ReturnType<typeof linesFor>[number]
+  /** 줄 앞 점 색 — 휴대폰 주간 목록 · 연간 칸 */
+  const lineDot = (l: CellLine) => {
+    if (l.done) return 'bg-slate-200'
+    if (l.kind === 'moved') return 'bg-orange-300'
+    if (l.kind === 'todo') {
+      const m = l.entry ? markOf(marks, l.entry.id) : null
+      if (m) return MARK_BG[m]
+      return l.entry && isPersonalEntry(l.entry) ? 'bg-sky-400' : l.entry && isCompanyEntry(l.entry) ? 'bg-teal-500' : 'bg-brand-500'
+    }
+    return SCHEDULE_KIND_CLASS[l.kind].dot
+  }
+  const dayNumberTone = (d: string, inSpan: boolean) => {
+    const dow = new Date(`${d}T00:00:00Z`).getUTCDay()
+    return d === today ? 'bg-brand-600 text-white' : !inSpan ? 'text-slate-400' : offMap.get(d) || dow === 0 ? 'text-weekday-sun' : dow === 6 ? 'text-weekday-sat' : 'text-slate-700'
+  }
+  /** 날짜 칸 하나 — 월간(42칸) · 주간 PC(7칸, 더 높게 · 줄 8개까지) */
+  const dayCell = (d: string, inSpan: boolean, tall: boolean) => {
+    const list = byDate.get(d) ?? []
+    const isPicked = d === picked
+    const off = offMap.get(d)
+    const todos = todosByDate.get(d) ?? []
+    const moved = ghosts.get(d) ?? []
+    const lines = linesFor(d)
+    const maxLines = tall ? 8 : 3
+    return (
+      <button
+        key={d}
+        type="button"
+        data-date={d}
+        data-off={off ? 'true' : undefined}
+        title={off ? `${off.map((o) => o.name).join(' · ')} — 한 번 더 누르면 바로 적기` : '한 번 더 누르면 바로 적기'}
+        // D-139: 고른 날을 한 번 더 누르면(두 번 누르기) 바로 적는 창
+        onClick={() => (isPicked ? setQuick({ date: d, tab: 'todo' }) : setPicked(d))}
+        onDragOver={(e) => {
+          if (!e.dataTransfer.types.includes(TODO_DRAG)) return
+          e.preventDefault()
+          e.dataTransfer.dropEffect = 'move'
+          if (dropDay !== d) setDropDay(d)
+        }}
+        onDragLeave={() => setDropDay((v) => (v === d ? null : v))}
+        onDrop={(e) => {
+          const id = e.dataTransfer.getData(TODO_DRAG)
+          if (!id) return
+          e.preventDefault()
+          moveTodo(id, d)
+        }}
+        data-drop={dropDay === d ? 'true' : undefined}
+        // D-158: 휴대폰은 칸을 낮게(점만) — 달력이 세로로 길어 그날 할 일이 너무 늦게 보였다(대표)
+        className={`flex min-h-[3.25rem] min-w-0 flex-col items-center gap-0.5 border-r border-b lg:items-stretch lg:gap-1 lg:p-1 ${tall ? 'lg:min-h-[15rem]' : 'lg:min-h-[6.75rem]'} border-slate-100 p-1 text-left last:border-r-0 ${
+          inSpan ? 'bg-white' : 'bg-slate-50/60'
+        } ${off && !inSpan ? 'opacity-60' : ''} ${isPicked ? 'ring-2 ring-brand-400 ring-inset' : ''} ${dropDay === d ? 'bg-brand-100 ring-2 ring-brand-600 ring-inset' : ''} hover:bg-brand-50/40`}
+      >
+        <span className={`inline-flex size-6 shrink-0 items-center justify-center rounded-full text-[0.875rem] font-semibold ${dayNumberTone(d, inSpan)}`}>
+          {Number(d.slice(8))}
+        </span>
+        {/* 쉬는 날은 일요일처럼 날짜 숫자만 빨갛게(D-139 대표: 빗금은 과하다). 좁은 화면은 이름이 잘려서 달력 아래 '이 달 쉬는 날' 에 */}
+        {off && (
+          <span className="t-meta hidden max-w-full truncate leading-tight font-semibold text-weekday-sun lg:block" data-testid="day-off-label">
+            {off[0].name}
+          </span>
+        )}
+        {/* 좁은 화면에서는 업체명이 '한..' 처럼 잘려 쓸모가 없다.
+            점만 찍고 내용은 아래 그날 목록에서 읽게 한다. */}
+        <span className="mt-0.5 flex flex-wrap gap-0.5 lg:hidden">
+          {/* 내가 적은 할 일은 브랜드색 점으로 — 마감(회사 일정)과 구분된다 */}
+          {/* D-210: 끝낸 할 일은 회색 점(업체 일정처럼) — 다 끝낸 날이 할 일 남은 날처럼 보이지 않게 */}
+          {todos.slice(0, 3).map((t) => (
+            <span key={`t${t.id}`} aria-hidden="true" data-done={t.completed ? '1' : '0'} data-personal={isPersonalEntry(t) ? '1' : undefined} data-company={isCompanyEntry(t) ? '1' : undefined} data-mark={markOf(marks, t.id) ?? undefined} className={`size-1.5 rounded-full ${t.completed ? 'bg-slate-200' : markOf(marks, t.id) ? MARK_BG[markOf(marks, t.id) as keyof typeof MARK_BG] : isPersonalEntry(t) ? 'bg-sky-400' : isCompanyEntry(t) ? 'bg-teal-500' : 'bg-brand-500'}`} />
+          ))}
+          {list.slice(0, 4).map((e) => (
+            <span
+              key={e.id}
+              aria-hidden="true"
+              className={`size-1.5 rounded-full ${e.done ? 'bg-slate-200' : SCHEDULE_KIND_CLASS[e.kind].dot}`}
+            />
+          ))}
+          {/* D-486 미룬 흔적 — 옅은 주황 점 */}
+          {moved.slice(0, 2).map((g) => (
+            <span key={`m${g.entry.id}`} aria-hidden="true" data-moved="1" className="size-1.5 rounded-full bg-orange-300" />
+          ))}
+        </span>
+        {/* D-156: '할 일 4' 숫자 대신 무슨 일인지 — 윗줄 할 일(진하게), 아랫줄 업체(작게). 내가 적은 할 일은 진한 브랜드색, 업체 일정은 종류색 */}
+        <span className="hidden min-w-0 flex-col gap-0.5 lg:flex" data-testid="cell-lines">
+          {lines.slice(0, maxLines).map((l) => (
+            <span
+              key={l.key}
+              title={l.who ? `${l.who} · ${l.title}` : l.title}
+              data-kind={l.kind}
+              data-moved-to={l.movedTo || undefined}
+              {...(l.entry ? dragTodo(l.entry) : {})}
+              data-personal={l.entry && isPersonalEntry(l.entry) ? '1' : undefined}
+              data-company={l.entry && isCompanyEntry(l.entry) ? '1' : undefined}
+              className={`flex min-w-0 flex-col rounded border px-1 py-0.5 leading-tight ${
+                l.done
+                  ? 'border-slate-100 bg-white text-slate-400 line-through'
+                  : l.kind === 'moved'
+                    ? 'border-orange-200 bg-orange-50 text-orange-900' // D-486 대표 지시 — 미룬 흔적은 연한 주황
+                  : l.kind === 'todo'
+                    ? l.entry && isPersonalEntry(l.entry)
+                      ? 'border-sky-300 bg-sky-50 text-sky-900' // 2026-11-02 개인 일정은 아주 연한 하늘색
+                      : l.entry && isCompanyEntry(l.entry)
+                        ? 'border-teal-600 bg-teal-600 text-white' // D-752 내 회사 일은 청록(업무 파랑과 가르기)
+                        : 'border-brand-600 bg-brand-600 text-white'
+                    : SCHEDULE_KIND_CLASS[l.kind].cell
+              }`}
+            >
+              {/* 두 줄까지 — 한 줄로 자르면 '대표님…' 처럼 무슨 일인지 안 보였다 */}
+              <span className="t-meta line-clamp-2 font-semibold [overflow-wrap:anywhere]">
+                {l.entry && markOf(marks, l.entry.id) && (
+                  <span aria-label="중요" data-testid="cell-mark" className={`mr-1 inline-block size-2 rounded-full align-middle ring-1 ring-white ${MARK_BG[markOf(marks, l.entry.id) as keyof typeof MARK_BG]}`} />
+                )}
+                {l.title}
+              </span>
+              {l.who && <span className="t-meta truncate opacity-80">{l.who}</span>}
+            </span>
+          ))}
+          {lines.length > maxLines && <span className="t-meta px-1 font-semibold text-slate-600">+{lines.length - maxLines}건 더</span>}
+        </span>
+      </button>
+    )
+  }
+  /** D-757 연간 — 열두 달 작은 달력. 달 이름(휴대폰은 달 칸 전체)을 누르면 그 달 월간 · PC 는 날을 누르면 오른쪽 그날 목록 */
+  const pickFromYear = (d: string) => {
+    setPicked(d)
+    setYm([Number(d.slice(0, 4)), Number(d.slice(5, 7))])
+  }
 
   const toggleKind = (k: ScheduleKind) =>
     setHidden((s) => {
@@ -346,26 +534,43 @@ function CalendarContent({ workspaceId, userId }: { workspaceId: string | null; 
           <div className="flex flex-col gap-3">
           {/* D-692(토스처럼 ⑤) 달력 위는 달 이름 한 줄만 — 남은 일정 · 공휴일 넣기 · 종류 거르기는 달력 바로 아래(예전 다섯 줄 뒤에 달력이 469px 에서 시작) */}
           <div className="flex flex-wrap items-center gap-1 sm:gap-2">
+            {/* D-757 주간 · 월간 · 연간 — 회색 판 + 흰 칸 하나(휴대폰은 맨 위 한 줄 · PC 는 이 줄 오른쪽 끝) */}
+            <div role="group" aria-label="달력 보기" data-testid="calendar-view" data-view={view} data-guide="fn-calendar-view" className="order-first mb-1 grid w-full grid-cols-3 gap-0.5 rounded-full bg-slate-100 p-0.5 sm:order-last sm:mb-0 sm:ml-auto sm:w-auto">
+              {CAL_VIEWS.map((v) => (
+                <button
+                  key={v}
+                  type="button"
+                  aria-pressed={view === v}
+                  data-view={v}
+                  onClick={() => changeView(v)}
+                  className={`tap t-sub inline-flex min-h-9 items-center justify-center rounded-full px-3.5 font-semibold ${view === v ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
+                >
+                  {CAL_VIEW_LABEL[v]}
+                </button>
+              ))}
+            </div>
             <button
               type="button"
-              aria-label="이전 달"
-              onClick={() => setYm(shiftMonth(ym[0], ym[1], -1))}
+              aria-label={PREV_LABEL[view][1]}
+              onClick={() => shiftPeriod(-1)}
+              data-testid="calendar-prev"
               className="tap t-sub inline-flex min-h-10 items-center gap-0.5 rounded-(--radius-control) pr-2 pl-1 font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900 sm:pr-2.5 sm:pl-1.5"
             >
               {/* D-127: 화살표만 두지 않는다 — 무엇을 하는지 글로 · D-702 토스처럼 테두리 없는 글자 단추(달 이름이 주인공) */}
               <ChevronLeft aria-hidden="true" className="size-4" />
-              지난달
+              {PREV_LABEL[view][0]}
             </button>
-            <span className="shrink-0 grow text-center text-[1.2rem] font-bold whitespace-nowrap text-slate-900 sm:grow-0 sm:min-w-[6.5rem]" data-testid="calendar-month-label">
-              {ym[0]}년 {ym[1]}월
+            <span className={`shrink-0 grow text-center font-bold whitespace-nowrap text-slate-900 sm:grow-0 sm:min-w-[6.5rem] ${view === 'week' ? 'text-[1rem]' : 'text-[1.2rem]'}`} data-testid="calendar-month-label">
+              {periodLabel}
             </span>
             <button
               type="button"
-              aria-label="다음 달"
-              onClick={() => setYm(shiftMonth(ym[0], ym[1], 1))}
+              aria-label={NEXT_LABEL[view][1]}
+              onClick={() => shiftPeriod(1)}
+              data-testid="calendar-next"
               className="tap t-sub inline-flex min-h-10 items-center gap-0.5 rounded-(--radius-control) pr-1 pl-2 font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900 sm:pr-1.5 sm:pl-2.5"
             >
-              다음 달
+              {NEXT_LABEL[view][0]}
               <ChevronRight aria-hidden="true" className="size-4" />
             </button>
             <button
@@ -399,156 +604,141 @@ function CalendarContent({ workspaceId, userId }: { workspaceId: string | null; 
               {/* D-156: PC 에서는 달력을 왼쪽에 줄여 두고 고른 날의 할 일을 오른쪽에 — 한눈에. 휴대폰은 위아래 그대로 */}
               <div className="flex flex-col gap-5 xl:grid xl:grid-cols-[minmax(0,1fr)_minmax(19rem,22rem)] xl:items-start">
               <div className="flex min-w-0 flex-col gap-5">
-              {/* 달력 */}
-              <div className="overflow-hidden rounded-(--radius-panel) border border-slate-200 bg-white" data-testid="month-calendar">
-                <div className="grid grid-cols-7 border-b border-slate-200 bg-slate-50/80">
-                  {WEEKDAYS.map((w, i) => (
-                    <div
-                      key={w}
-                      className={`py-2 text-center text-[0.875rem] font-semibold ${
-                        i === 0 ? 'text-weekday-sun' : i === 6 ? 'text-weekday-sat' : 'text-slate-600'
-                      }`}
-                    >
-                      {w}
-                    </div>
-                  ))}
-                </div>
-                <div className="grid grid-cols-7">
-                  {days.map((d) => {
-                    const inMonth = d.startsWith(monthPrefix)
-                    const list = byDate.get(d) ?? []
-                    const isToday = d === today
-                    const isPicked = d === picked
-                    const dow = new Date(`${d}T00:00:00Z`).getUTCDay()
-                    const off = offMap.get(d)
-                    const todos = todosByDate.get(d) ?? []
-                    const moved = ghosts.get(d) ?? []
-                    // PC 칸: 할 일 → 업체 일정 순으로 3줄까지, 나머지는 +n건
-                    // D-157: 끝낸 것은 맨 뒤로 — 끝낸 할 일 셋이 열린 업체 일정을 '+n건' 으로 밀어내지 않게
-                    // D-486 미룬 흔적은 열린 일 다음(끝낸 것보다 앞) — 옅은 주황 '→ 11/2'
-                    const lines = [
-                      ...todos.map((t) => ({ key: t.id, kind: 'todo' as const, title: t.content, who: shortName(clientNameOfId(t.clientId)), done: t.completed, entry: t, movedTo: '' })),
-                      ...list.map((e) => ({ key: e.id, kind: e.kind, title: e.title, who: shortName(e.clientName), done: e.done, entry: null as JournalEntry | null, movedTo: '' })),
-                      ...moved.map((g) => ({ key: `m${g.entry.id}`, kind: 'moved' as const, title: g.entry.content, who: `→ ${shortDay(g.movedTo)}로 미룸`, done: false, entry: null as JournalEntry | null, movedTo: g.movedTo })),
-                    ].sort((a, b) => (a.done ? 2 : a.kind === 'moved' ? 1 : 0) - (b.done ? 2 : b.kind === 'moved' ? 1 : 0))
-                    return (
-                      <button
-                        key={d}
-                        type="button"
-                        data-date={d}
-                        data-off={off ? 'true' : undefined}
-                        title={off ? `${off.map((o) => o.name).join(' · ')} — 한 번 더 누르면 바로 적기` : '한 번 더 누르면 바로 적기'}
-                        // D-139: 고른 날을 한 번 더 누르면(두 번 누르기) 바로 적는 창
-                        onClick={() => (isPicked ? setQuick({ date: d, tab: 'todo' }) : setPicked(d))}
-                        onDragOver={(e) => {
-                          if (!e.dataTransfer.types.includes(TODO_DRAG)) return
-                          e.preventDefault()
-                          e.dataTransfer.dropEffect = 'move'
-                          if (dropDay !== d) setDropDay(d)
-                        }}
-                        onDragLeave={() => setDropDay((v) => (v === d ? null : v))}
-                        onDrop={(e) => {
-                          const id = e.dataTransfer.getData(TODO_DRAG)
-                          if (!id) return
-                          e.preventDefault()
-                          moveTodo(id, d)
-                        }}
-                        data-drop={dropDay === d ? 'true' : undefined}
-                        // D-158: 휴대폰은 칸을 낮게(점만) — 달력이 세로로 길어 그날 할 일이 너무 늦게 보였다(대표)
-                        className={`flex min-h-[3.25rem] min-w-0 flex-col items-center gap-0.5 border-r border-b lg:min-h-[6.75rem] lg:items-stretch lg:gap-1 lg:p-1 border-slate-100 p-1 text-left last:border-r-0 ${
-                          inMonth ? 'bg-white' : 'bg-slate-50/60'
-                        } ${off && !inMonth ? 'opacity-60' : ''} ${isPicked ? 'ring-2 ring-brand-400 ring-inset' : ''} ${dropDay === d ? 'bg-brand-100 ring-2 ring-brand-600 ring-inset' : ''} hover:bg-brand-50/40`}
-                      >
-                        <span
-                          className={`inline-flex size-6 shrink-0 items-center justify-center rounded-full text-[0.875rem] font-semibold ${
-                            isToday
-                              ? 'bg-brand-600 text-white'
-                              : !inMonth
-                                ? 'text-slate-400'
-                                : off || dow === 0
-                                  ? 'text-weekday-sun'
-                                  : dow === 6
-                                    ? 'text-weekday-sat'
-                                    : 'text-slate-700'
-                          }`}
-                        >
-                          {Number(d.slice(8))}
-                        </span>
-                        {/* 쉬는 날은 일요일처럼 날짜 숫자만 빨갛게(D-139 대표: 빗금은 과하다). 좁은 화면은 이름이 잘려서 달력 아래 '이 달 쉬는 날' 에 */}
-                        {off && (
-                          <span className="t-meta hidden max-w-full truncate leading-tight font-semibold text-weekday-sun lg:block" data-testid="day-off-label">
-                            {off[0].name}
+              {/* 달력 — D-757 주간 · 월간 · 연간 */}
+              {view === 'year' ? (
+                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-4" data-testid="year-calendar">
+                  {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => {
+                    const prefix = `${ym[0]}-${String(m).padStart(2, '0')}`
+                    const grid = monthGrid(ym[0], m)
+                    const open = grid.filter((d) => d.startsWith(prefix)).reduce((n, d) => n + linesFor(d).filter((l) => !l.done && l.kind !== 'moved').length, 0)
+                    const openMonth = () => {
+                      setYm([ym[0], m])
+                      changeView('month')
+                    }
+                    const head = (
+                      <span className="mb-1 flex w-full items-baseline justify-between gap-1 px-1 py-0.5">
+                        <span className={`t-card font-bold ${prefix === today.slice(0, 7) ? 'text-brand-700' : 'text-slate-900'}`}>{m}월</span>
+                        {open > 0 && <span className="t-meta shrink-0 text-slate-500">{open}건</span>}
+                      </span>
+                    )
+                    const days7 = (
+                      <span className="grid grid-cols-7 text-center">
+                        {WEEKDAYS.map((w, i) => (
+                          <span key={w} aria-hidden="true" className={`text-[0.6875rem] leading-5 font-medium ${i === 0 ? 'text-weekday-sun' : i === 6 ? 'text-weekday-sat' : 'text-slate-400'}`}>
+                            {w}
                           </span>
-                        )}
-                        {/* 좁은 화면에서는 업체명이 '한..' 처럼 잘려 쓸모가 없다.
-                            점만 찍고 내용은 아래 그날 목록에서 읽게 한다. */}
-                        <span className="mt-0.5 flex flex-wrap gap-0.5 lg:hidden">
-                          {/* 내가 적은 할 일은 브랜드색 점으로 — 마감(회사 일정)과 구분된다 */}
-                          {/* D-210: 끝낸 할 일은 회색 점(업체 일정처럼) — 다 끝낸 날이 할 일 남은 날처럼 보이지 않게 */}
-                          {todos.slice(0, 3).map((t) => (
-                            <span key={`t${t.id}`} aria-hidden="true" data-done={t.completed ? '1' : '0'} data-personal={isPersonalEntry(t) ? '1' : undefined} data-company={isCompanyEntry(t) ? '1' : undefined} data-mark={markOf(marks, t.id) ?? undefined} className={`size-1.5 rounded-full ${t.completed ? 'bg-slate-200' : markOf(marks, t.id) ? MARK_BG[markOf(marks, t.id) as keyof typeof MARK_BG] : isPersonalEntry(t) ? 'bg-sky-400' : isCompanyEntry(t) ? 'bg-teal-500' : 'bg-brand-500'}`} />
-                          ))}
-                          {list.slice(0, 4).map((e) => (
-                            <span
-                              key={e.id}
-                              aria-hidden="true"
-                              className={`size-1.5 rounded-full ${e.done ? 'bg-slate-200' : SCHEDULE_KIND_CLASS[e.kind].dot}`}
-                            />
-                          ))}
-                          {/* D-486 미룬 흔적 — 옅은 주황 점 */}
-                          {moved.slice(0, 2).map((g) => (
-                            <span key={`m${g.entry.id}`} aria-hidden="true" data-moved="1" className="size-1.5 rounded-full bg-orange-300" />
-                          ))}
-                        </span>
-                        {/* D-156: '할 일 4' 숫자 대신 무슨 일인지 — 윗줄 할 일(진하게), 아랫줄 업체(작게). 내가 적은 할 일은 진한 브랜드색, 업체 일정은 종류색 */}
-                        <span className="hidden min-w-0 flex-col gap-0.5 lg:flex" data-testid="cell-lines">
-                          {lines.slice(0, 3).map((l) => (
-                            <span
-                              key={l.key}
-                              title={l.who ? `${l.who} · ${l.title}` : l.title}
-                              data-kind={l.kind}
-                              data-moved-to={l.movedTo || undefined}
-                              {...(l.entry ? dragTodo(l.entry) : {})}
-                              data-personal={l.entry && isPersonalEntry(l.entry) ? '1' : undefined}
-                              data-company={l.entry && isCompanyEntry(l.entry) ? '1' : undefined}
-                              className={`flex min-w-0 flex-col rounded border px-1 py-0.5 leading-tight ${
-                                l.done
-                                  ? 'border-slate-100 bg-white text-slate-400 line-through'
-                                  : l.kind === 'moved'
-                                    ? 'border-orange-200 bg-orange-50 text-orange-900' // D-486 대표 지시 — 미룬 흔적은 연한 주황
-                                  : l.kind === 'todo'
-                                    ? l.entry && isPersonalEntry(l.entry)
-                                      ? 'border-sky-300 bg-sky-50 text-sky-900' // 2026-11-02 개인 일정은 아주 연한 하늘색
-                                      : l.entry && isCompanyEntry(l.entry)
-                                        ? 'border-teal-600 bg-teal-600 text-white' // D-752 내 회사 일은 청록(업무 파랑과 가르기)
-                                        : 'border-brand-600 bg-brand-600 text-white'
-                                    : SCHEDULE_KIND_CLASS[l.kind].cell
-                              }`}
-                            >
-                              {/* 두 줄까지 — 한 줄로 자르면 '대표님…' 처럼 무슨 일인지 안 보였다 */}
-                              <span className="t-meta line-clamp-2 font-semibold [overflow-wrap:anywhere]">
-                                {l.entry && markOf(marks, l.entry.id) && (
-                                  <span aria-label="중요" data-testid="cell-mark" className={`mr-1 inline-block size-2 rounded-full align-middle ring-1 ring-white ${MARK_BG[markOf(marks, l.entry.id) as keyof typeof MARK_BG]}`} />
-                                )}
-                                {l.title}
-                              </span>
-                              {l.who && <span className="t-meta truncate opacity-80">{l.who}</span>}
+                        ))}
+                        {grid.map((d) => {
+                          if (!d.startsWith(prefix)) return <span key={d} aria-hidden="true" className="h-7" />
+                          const ls = linesFor(d).filter((l) => !l.done && l.kind !== 'moved')
+                          const inner = (
+                            <>
+                              <span className={`inline-flex size-5 items-center justify-center rounded-full text-[0.75rem] leading-none ${ls.length ? 'font-bold' : 'font-medium'} ${dayNumberTone(d, true)}`}>{Number(d.slice(8))}</span>
+                              {ls.length > 0 && <span aria-hidden="true" className={`mt-px size-1 rounded-full ${lineDot(ls[0])}`} />}
+                            </>
+                          )
+                          // 휴대폰은 날 하나하나가 손가락보다 작다 — 날은 보기만, 누르면 그 달(달 칸 전체가 단추)
+                          return phone ? (
+                            <span key={d} data-date={d} data-items={ls.length || undefined} className="flex h-7 min-w-0 flex-col items-center pt-0.5">
+                              {inner}
                             </span>
-                          ))}
-                          {lines.length > 3 && <span className="t-meta px-1 font-semibold text-slate-600">+{lines.length - 3}건 더</span>}
-                        </span>
+                          ) : (
+                            <button
+                              key={d}
+                              type="button"
+                              data-date={d}
+                              data-items={ls.length || undefined}
+                              aria-label={`${Number(d.slice(5, 7))}월 ${Number(d.slice(8))}일${ls.length ? ` · ${ls.length}건` : ''}`}
+                              onClick={() => pickFromYear(d)}
+                              className={`flex h-7 min-w-0 flex-col items-center justify-start rounded-md pt-0.5 hover:bg-slate-100 ${d === picked ? 'ring-2 ring-brand-400 ring-inset' : ''}`}
+                            >
+                              {inner}
+                            </button>
+                          )
+                        })}
+                      </span>
+                    )
+                    return phone ? (
+                      <button key={m} type="button" data-month={m} data-testid="year-month-open" onClick={openMonth} aria-label={`${m}월 보기${open ? ` · ${open}건` : ''}`} className="flex min-w-0 flex-col rounded-(--radius-panel) border border-slate-200 bg-white p-2 text-left hover:bg-slate-50">
+                        {head}
+                        {days7}
                       </button>
+                    ) : (
+                      <div key={m} data-month={m} className="min-w-0 rounded-(--radius-panel) border border-slate-200 bg-white p-2.5">
+                        <button type="button" onClick={openMonth} data-testid="year-month-open" className="tap w-full rounded-(--radius-control) text-left hover:bg-slate-50">
+                          {head}
+                        </button>
+                        {days7}
+                      </div>
                     )
                   })}
                 </div>
-              </div>
+              ) : view === 'week' && phone ? (
+                /* 휴대폰 주간 — 일곱 날을 한 줄씩(칸이 좁아 점만 보이던 것 대신 무슨 일인지 글로) */
+                <ul className="overflow-hidden rounded-(--radius-panel) border border-slate-200 bg-white" data-testid="week-agenda">
+                  {weekDays.map((d) => {
+                    const ls = linesFor(d)
+                    const off = offMap.get(d)
+                    const dow = new Date(`${d}T00:00:00Z`).getUTCDay()
+                    return (
+                      <li key={d} className="border-b border-slate-100 last:border-b-0">
+                        <button
+                          type="button"
+                          data-date={d}
+                          onClick={() => (d === picked ? setQuick({ date: d, tab: 'todo' }) : setPicked(d))}
+                          className={`tap flex w-full min-w-0 items-start gap-3 px-3 py-2.5 text-left hover:bg-slate-50 ${d === picked ? 'ring-2 ring-brand-400 ring-inset' : ''}`}
+                        >
+                          <span className="flex w-9 shrink-0 flex-col items-center gap-0.5">
+                            <span className={`t-meta font-semibold ${dow === 0 || off ? 'text-weekday-sun' : dow === 6 ? 'text-weekday-sat' : 'text-slate-500'}`}>{WEEKDAYS[dow]}</span>
+                            <span className={`inline-flex size-7 items-center justify-center rounded-full text-[0.9375rem] font-bold ${dayNumberTone(d, true)}`}>{Number(d.slice(8))}</span>
+                          </span>
+                          <span className="flex min-w-0 flex-1 flex-col gap-1 pt-0.5">
+                            {off && <span className="t-meta font-semibold text-weekday-sun">{off.map((o) => o.name).join(' · ')}</span>}
+                            {ls.slice(0, 4).map((l) => (
+                              <span key={l.key} data-kind={l.kind} className={`t-sub flex min-w-0 items-center gap-1.5 ${l.done ? 'text-slate-400 line-through' : 'text-slate-800'}`}>
+                                <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${lineDot(l)}`} />
+                                <span className="min-w-0 truncate">{l.title}</span>
+                                {l.who && <span className="t-meta max-w-[40%] shrink-0 truncate text-slate-500">{l.who}</span>}
+                              </span>
+                            ))}
+                            {ls.length > 4 && <span className="t-meta font-semibold text-slate-600">+{ls.length - 4}건 더</span>}
+                            {ls.length === 0 && !off && <span className="t-meta text-slate-400">일정 없음</span>}
+                          </span>
+                        </button>
+                      </li>
+                    )
+                  })}
+                </ul>
+              ) : (
+                <div className="overflow-hidden rounded-(--radius-panel) border border-slate-200 bg-white" data-testid="month-calendar" data-view={view}>
+                  <div className="grid grid-cols-7 border-b border-slate-200 bg-slate-50/80">
+                    {WEEKDAYS.map((w, i) => (
+                      <div
+                        key={w}
+                        className={`py-2 text-center text-[0.875rem] font-semibold ${
+                          i === 0 ? 'text-weekday-sun' : i === 6 ? 'text-weekday-sat' : 'text-slate-600'
+                        }`}
+                      >
+                        {w}
+                      </div>
+                    ))}
+                  </div>
+                  <div className="grid grid-cols-7">{view === 'week' ? weekDays.map((d) => dayCell(d, true, true)) : days.map((d) => dayCell(d, d.startsWith(monthPrefix), false))}</div>
+                </div>
+              )}
 
               {/* D-692 달력 아래 한 줄 — 남은 일정 · 영업일 · [종류 n/m ▾] · 공휴일 넣기(D-139 자동으로 깔지 않고 대표가 보고 넣는다) */}
               <div className="flex flex-col gap-2">
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
                   <span className="t-sub min-w-0 flex-1 text-slate-500" data-testid="calendar-month-summary">
-                    <span className="whitespace-nowrap">이 달 남은 일정 {monthOpen.length}건</span> · <span className="whitespace-nowrap">영업일 {workdays.workdays}일</span>
-                    {workdays.weekdayOffs > 0 && <span className="whitespace-nowrap text-danger-700"> · 평일 쉬는 날 {workdays.weekdayOffs}일</span>}
+                    {view === 'month' ? (
+                      <>
+                        <span className="whitespace-nowrap">이 달 남은 일정 {monthOpen.length}건</span> · <span className="whitespace-nowrap">영업일 {workdays.workdays}일</span>
+                        {workdays.weekdayOffs > 0 && <span className="whitespace-nowrap text-danger-700"> · 평일 쉬는 날 {workdays.weekdayOffs}일</span>}
+                      </>
+                    ) : (
+                      <span className="whitespace-nowrap">{view === 'week' ? '이 주' : `${ym[0]}년`} 남은 일정 {monthOpen.length}건</span>
+                    )}
                   </span>
                   <button
                     type="button"
@@ -590,7 +780,7 @@ function CalendarContent({ workspaceId, userId }: { workspaceId: string | null; 
               </div>
 
               {/* D-139: 이 달 쉬는 날 — 누르면 그날로 */}
-              {daysOff.some((d) => d.date.startsWith(monthPrefix)) && (
+              {view === 'month' && daysOff.some((d) => d.date.startsWith(monthPrefix)) && (
                 <div className="flex flex-wrap items-center gap-1.5" data-testid="month-days-off">
                   <span className="t-sub mr-1 font-semibold text-slate-700">이 달 쉬는 날</span>
                   {daysOff

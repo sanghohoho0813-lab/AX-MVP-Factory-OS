@@ -259,6 +259,85 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   await ctx.close()
 }
 
+/* ---------------- D-757 주간 · 월간 · 연간(PC · 390) ---------------- */
+for (const vp of [
+  { name: 'PC', width: 1440, height: 900 },
+  { name: '390', width: 390, height: 860, mobile: true },
+]) {
+  const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, locale: 'ko-KR', ...(vp.mobile ? { isMobile: true, hasTouch: true } : {}) })
+  const page = await ctx.newPage()
+  const errors = []
+  page.on('pageerror', (e) => errors.push(String(e)))
+  await page.goto(BASE + '/', { waitUntil: 'networkidle' })
+  await page.evaluate(seedScript())
+  await page.goto(BASE + '/ops/calendar', { waitUntil: 'networkidle' })
+  await page.waitForTimeout(700)
+  const overflow = () => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)
+  const vbox = page.getByTestId('calendar-view')
+  const labelOf = () => page.getByTestId('calendar-month-label').innerText()
+  check(`${vp.name} D-757 보기 단추 셋(주간 · 월간 · 연간) · 처음은 월간(예전 그대로)`, (await vbox.locator('button').count()) === 3 && (await vbox.getAttribute('data-view')) === 'month' && (await vbox.getByRole('button', { name: '월간' }).getAttribute('aria-pressed')) === 'true' && /^\d{4}년 \d{1,2}월$/.test(await labelOf()))
+  // 주간
+  await vbox.getByRole('button', { name: '주간' }).click()
+  await page.waitForTimeout(300)
+  const label = await labelOf()
+  if (vp.mobile) {
+    check('390 D-757 주간 = 일곱 날 한 줄씩(무슨 일인지 글로) · 이름 "n월 n일 ~"', (await page.getByTestId('week-agenda').locator('li').count()) === 7 && /월 \d+일 ~/.test(label), label)
+  } else {
+    const cal = page.getByTestId('month-calendar')
+    const cells = cal.locator('button[data-date]')
+    const h = await cells.first().evaluate((el) => el.getBoundingClientRect().height)
+    check('PC D-757 주간 = 일곱 칸 · 칸이 월간보다 높게 · 이름 "n월 n일 ~"', (await cells.count()) === 7 && (await cal.getAttribute('data-view')) === 'week' && h >= 200 && /월 \d+일 ~/.test(label), `${label} h=${h}`)
+  }
+  check(`${vp.name} D-757 주간 요약 '이 주 남은 일정'`, (await page.getByTestId('calendar-month-summary').innerText()).includes('이 주 남은 일정'))
+  check(`${vp.name} D-757 주간 가로 넘침 없음`, (await overflow()) <= 0)
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/calendar-week-${vp.name}.png` })
+  await page.getByTestId('calendar-next').click()
+  await page.waitForTimeout(200)
+  const label2 = await labelOf()
+  await page.getByTestId('calendar-prev').click()
+  await page.waitForTimeout(200)
+  check(`${vp.name} D-757 다음 주 → 이름 바뀜 · 지난주 → 돌아옴`, label2 !== label && (await labelOf()) === label, `${label} → ${label2}`)
+  // 연간
+  await vbox.getByRole('button', { name: '연간' }).click()
+  await page.waitForTimeout(400)
+  const year = page.getByTestId('year-calendar')
+  const yLabel = await labelOf()
+  check(`${vp.name} D-757 연간 = 열두 달 · 이름 'yyyy년' · 일이 있는 날 표시`, (await year.locator('[data-month]').count()) === 12 && /^\d{4}년$/.test(yLabel) && (await year.locator('[data-items]').count()) >= 1, yLabel)
+  check(`${vp.name} D-757 연간 가로 넘침 없음`, (await overflow()) <= 0)
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/calendar-year-${vp.name}.png`, fullPage: !vp.mobile })
+  await page.getByTestId('calendar-next').click()
+  await page.waitForTimeout(200)
+  check(`${vp.name} D-757 내년 → 이름 한 해 뒤`, (await labelOf()) === `${Number(yLabel.slice(0, 4)) + 1}년`)
+  await page.getByTestId('calendar-prev').click()
+  await page.waitForTimeout(200)
+  // 기억 — 새로 고쳐도 연간
+  await page.reload({ waitUntil: 'networkidle' })
+  await page.waitForTimeout(600)
+  check(`${vp.name} D-757 새로 고쳐도 고른 보기(연간) 그대로`, (await page.getByTestId('calendar-view').getAttribute('data-view')) === 'year')
+  // 연간에서 날 하나 → 그날 목록 · 달 이름 → 그 달 월간
+  const anyDay = page.getByTestId('year-calendar').locator('[data-items]').first()
+  const dDate = await anyDay.getAttribute('data-date')
+  if (vp.mobile) {
+    // 휴대폰 — 날 하나하나는 손가락보다 작아 보기만(날 칸이 서로 겹치지 않음) · 달 칸 전체가 단추
+    const tile = page.getByTestId('year-calendar').locator('[data-month="1"]')
+    const fit = await tile.evaluate((el) => { const t = el.getBoundingClientRect(); return [...el.querySelectorAll('[data-date]')].every((d) => { const r = d.getBoundingClientRect(); return r.left >= t.left - 0.5 && r.right <= t.right + 0.5 && r.width <= t.width / 7 + 1 }) })
+    check('390 D-757 연간 휴대폰 — 날 칸이 달 칸 안에 일곱 칸으로(겹침 0) · 날은 단추 아님', fit && (await page.getByTestId('year-calendar').locator('button[data-date]').count()) === 0 && (await tile.evaluate((el) => el.tagName)) === 'BUTTON')
+  } else {
+    await anyDay.click()
+    await page.waitForTimeout(500)
+    const heading = await page.getByTestId('picked-panel').locator('h2').first().innerText()
+    check(`${vp.name} D-757 연간에서 날을 누르면 오른쪽 그날 할 일 목록 · 보기는 연간 그대로`, heading.startsWith(`${Number(dDate.slice(5, 7))}월 ${Number(dDate.slice(8))}일`) && (await page.getByTestId('calendar-view').getAttribute('data-view')) === 'year', `${dDate} / ${heading}`)
+  }
+  // 휴대폰은 맨 아래 떠 있는 메뉴가 있어 — 누를 칸을 화면 가운데로 올린 뒤 누른다
+  const march = vp.mobile ? page.getByTestId('year-calendar').locator('[data-month="3"]') : page.getByTestId('year-calendar').locator('[data-month="3"]').getByTestId('year-month-open')
+  await march.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+  await march.click()
+  await page.waitForTimeout(300)
+  check(`${vp.name} D-757 연간에서 '3월' 누르면 그 달 월간`, (await page.getByTestId('calendar-view').getAttribute('data-view')) === 'month' && (await labelOf()).endsWith(' 3월'))
+  check(`${vp.name} D-757 JS 오류 없음`, errors.length === 0, errors.join(' | '))
+  await ctx.close()
+}
+
 await browser.close()
 console.log(`\nplanner: ${pass} passed, ${fail} failed`)
 if (fail > 0) process.exit(1)

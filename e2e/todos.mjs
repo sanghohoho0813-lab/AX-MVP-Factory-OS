@@ -454,6 +454,9 @@ if ((await moveBtn.count()) > 0) {
   const tag = ((await row.getByTestId('todo-daily-tag').textContent().catch(() => '')) ?? '').trim()
   check(`D-752 오늘 맨 위 '매일 할 일' — '매일 · ${md}부터' · '내 회사 일' · 미룬 표시 0`, (await row.count()) === 1 && tag === `매일 · ${md}부터` && (await row.getByTestId('todo-company').count()) === 1 && (await row.getByTestId('todo-moved').count()) === 0, tag)
   check('D-752 오늘 할 일 수에 셈(+1)', (await countOf()) === before + 1, { before, now: await countOf() })
+  // D-758 매일 고정은 칸 오른쪽에 핀 — 글 오른쪽 · 칸 안
+  const pinBox = (await row.getByTestId('todo-pin').count()) ? await row.getByTestId('todo-pin').evaluate((el) => { const r = el.getBoundingClientRect(); const li = el.closest('li').getBoundingClientRect(); const txt = el.parentElement.querySelector('button').getBoundingClientRect(); return { inRow: r.right <= li.right && r.left >= li.left, rightOfText: r.left >= txt.right - 1, nearRight: li.right - r.right <= 24 } }) : null
+  check('D-758 매일 고정 칸 오른쪽에 핀(칸 안 · 글 오른쪽) · 매일 아닌 할 일엔 핀 0', !!pinBox && pinBox.inRow && pinBox.rightOfText && pinBox.nearRight && (await page.getByTestId('today-todo-grid').locator('[data-testid="todo-pin"]').count()) === 0, pinBox)
   const saved = await page.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? '[]').find((e) => e.content?.startsWith('매일 시험')), J)
   check('D-752 저장 — 할 일 · 고정 · 기한 없음 · service_key company', !!saved && saved.entryType === 'follow_up' && saved.pinned === true && saved.dueDate === '' && saved.serviceKey === 'company', saved)
   await row.locator('button').first().click()

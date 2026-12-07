@@ -270,6 +270,29 @@ export function overdueEvents(events: ScheduleEvent[]): ScheduleEvent[] {
   return events.filter((e) => !e.done && e.daysLeft !== null && e.daysLeft < 0)
 }
 
+/** D-757 주간 보기 — 그 날이 든 주(일요일 시작) 7일 */
+export function weekGrid(date: string): string[] {
+  const [y, m, d] = date.split('-').map(Number)
+  const base = new Date(Date.UTC(y, m - 1, d))
+  const days: string[] = []
+  for (let i = 0; i < 7; i += 1) {
+    const x = new Date(Date.UTC(y, m - 1, d - base.getUTCDay() + i))
+    days.push(`${x.getUTCFullYear()}-${String(x.getUTCMonth() + 1).padStart(2, '0')}-${String(x.getUTCDate()).padStart(2, '0')}`)
+  }
+  return days
+}
+
+/** D-757 주 이름 — '12월 6일 ~ 12일' · 달이 걸치면 '11월 29일 ~ 12월 5일' · 해가 걸치면 해까지 */
+export function weekLabel(days: string[]): string {
+  if (days.length === 0) return ''
+  const a = days[0]
+  const b = days[days.length - 1]
+  const md = (s: string) => `${Number(s.slice(5, 7))}월 ${Number(s.slice(8))}일`
+  if (a.slice(0, 4) !== b.slice(0, 4)) return `${a.slice(0, 4)}년 ${md(a)} ~ ${b.slice(0, 4)}년 ${md(b)}`
+  if (a.slice(5, 7) !== b.slice(5, 7)) return `${md(a)} ~ ${md(b)}`
+  return `${md(a)} ~ ${Number(b.slice(8))}일`
+}
+
 export function shiftMonth(year: number, month1to12: number, delta: number): [number, number] {
   const m = month1to12 - 1 + delta
   return [year + Math.floor(m / 12), ((m % 12) + 12) % 12 + 1]

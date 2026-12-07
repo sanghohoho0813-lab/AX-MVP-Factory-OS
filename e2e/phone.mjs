@@ -165,8 +165,9 @@ for (const vp of VIEWPORTS) {
   await page.goto(BASE + '/sales/board', { waitUntil: 'networkidle' })
   await page.getByRole('button', { name: '메뉴 열기' }).click()
   await page.waitForTimeout(400)
-  const drawerBottom = await page.locator('[data-testid="sidebar-account"]:visible').first().evaluate((el) => el.parentElement?.innerText ?? '').catch(() => '')
-  check('[D-290] 390 서랍 아래 — 이름 한 줄뿐(로컬 모드라 로그아웃 없음 · 보기 방식 · 대표/팀장 · 피드백 · 고객 플랫폼 없음)', (await page.getByTestId('drawer-device').count()) === 0 && (await page.locator('[data-testid="device-switch"]:visible').count()) === 0 && (await page.getByTestId('sidebar-portal-link').count()) === 0 && /김상호/.test(drawerBottom) && drawerBottom.trim().split('\n').filter(Boolean).length <= 2, drawerBottom)
+  // D-754 이름 줄은 이니셜 · 이름 · '내 정보 ›' 가 한 단추 — 그 단추 밖에는 아무것도 없어야 한다
+  const drawerBottom = await page.locator('[data-testid="sidebar-account"]:visible').first().evaluate((el) => ({ all: el.parentElement?.innerText ?? '', self: el.innerText })).catch(() => ({ all: '', self: '' }))
+  check('[D-290] 390 서랍 아래 — 이름 줄 하나뿐(로컬 모드라 로그아웃 없음 · 보기 방식 · 대표/팀장 · 피드백 · 고객 플랫폼 없음 · D-754 이름 줄 = 내 정보)', (await page.getByTestId('drawer-device').count()) === 0 && (await page.locator('[data-testid="device-switch"]:visible').count()) === 0 && (await page.getByTestId('sidebar-portal-link').count()) === 0 && /김상호/.test(drawerBottom.self) && drawerBottom.self.includes('내 정보') && drawerBottom.all.replace(drawerBottom.self, '').trim() === '', JSON.stringify(drawerBottom))
   await page.keyboard.press('Escape')
   await page.goto(BASE + '/settings', { waitUntil: 'networkidle' })
   await page.getByTestId('settings-account-view').waitFor({ timeout: 10000 })

@@ -11,6 +11,8 @@ import {
   monthGrid,
   overdueEvents,
   shiftMonth,
+  weekGrid,
+  weekLabel,
   upcomingWithin,
 } from '../clientOpsSchedule'
 import {
@@ -150,6 +152,17 @@ function withDocs(r: ClientOpsRecord, keys: DocumentKey[], issuedAt = TODAY): Cl
   check('달력: 다음 달', JSON.stringify(shiftMonth(2026, 12, 1)) === JSON.stringify([2027, 1]))
   check('달력: 이전 달', JSON.stringify(shiftMonth(2026, 1, -1)) === JSON.stringify([2025, 12]))
   check('달력: 여러 달 이동', JSON.stringify(shiftMonth(2026, 5, 8)) === JSON.stringify([2027, 1]))
+
+  // D-757 주간 보기
+  const w = weekGrid('2026-12-09')
+  check('주간(D-757): 그 날이 든 주 7일 · 일요일부터', w.length === 7 && w[0] === '2026-12-06' && w[6] === '2026-12-12' && w.includes('2026-12-09'), w.join(','))
+  check('주간(D-757): 일요일을 고르면 그 주 첫날', weekGrid('2026-12-06')[0] === '2026-12-06' && weekGrid('2026-12-12')[0] === '2026-12-06')
+  const cross = weekGrid('2026-12-01')
+  check('주간(D-757): 달이 걸친 주', cross[0] === '2026-11-29' && cross[6] === '2026-12-05' && weekLabel(cross) === '11월 29일 ~ 12월 5일', weekLabel(cross))
+  check('주간(D-757): 같은 달 이름', weekLabel(w) === '12월 6일 ~ 12일', weekLabel(w))
+  const ny = weekGrid('2026-12-31')
+  check('주간(D-757): 해가 걸친 주는 해까지', ny[6] === '2027-01-02' && weekLabel(ny) === '2026년 12월 27일 ~ 2027년 1월 2일', weekLabel(ny))
+  check('주간(D-757): 빈 목록은 빈 글', weekLabel([]) === '')
 }
 
 /* ---------------- 백업 ---------------- */
