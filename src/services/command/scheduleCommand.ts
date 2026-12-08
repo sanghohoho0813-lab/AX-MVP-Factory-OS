@@ -18,10 +18,12 @@ export interface ScheduleQuery {
   lateOnly?: boolean
   /** D-811 '○○ 할 일 뭐 있어' — 그 업체에 걸린 남은 할 일 · 다음 약속만(때를 말하지 않았을 때 — 길잡이가 붙인다) */
   clientId?: string
+  /** D-814 '매일 하는 일 뭐야' — 매일 고정 할 일만(오늘 했는지 같이) */
+  dailyOnly?: boolean
 }
 
 const ASK = /(일정|할\s*일|할일|스케줄|약속|미팅|해야\s*(?:할|될)\s*(?:거|것|일))/
-const WHAT = /(뭐|뭘|무엇|있어|있나|있니|있지|알려|보여|정리|몇\s*(?:개|건|시)|어때|확인|읽어|말해|브리핑)/
+const WHAT = /(뭐|뭘|무엇|있어|있나|있니|있지|없지|없나|없니|알려|보여|정리|몇\s*(?:개|건|시)|어때|확인|읽어|말해|브리핑)/
 const ADD = /(추가|넣어|넣고|적어|올려|등록|잡아)/
 const PREP = /(준비|챙겨|챙길|가져가|자료|어떻게|전략|물어볼|말할|제안|설명|부터|먼저|순서|우선|좋을까|좋을지|추천|정해\s*줘|뭐\s*하는\s*(?:곳|화면|데|메뉴|거|기능)|무슨\s*(?:화면|메뉴|기능)|사용법|쓰는\s*법)/
 const WHEN = /(오늘|내일|모레|이번\s*주|다음\s*주|담주|금주|주간|요일|\d+\s*월|\d+\s*일)/
@@ -39,6 +41,8 @@ function plus(date: string, days: number): string {
 /** 이 말이 일정을 묻는가 */
 export function scheduleQuery(text: string, today: string): ScheduleQuery | null {
   const t = String(text ?? '').trim()
+  // D-814 매일 고정 할 일만 — '매일 하는 일 뭐야 · 매일 고정 할 일 뭐 있어 · 매일 할 일 다 했어?'
+  if (/(매일|날마다|맨날)\s*(?:하는|해야\s*하는|고정|고정된)?\s*(?:할\s*)?(?:일|거|것|업무|루틴)/.test(t) && (WHAT.test(t) || /(다\s*했|했나|했어\??$)/.test(t)) && !ADD.test(t) && !PREP.test(t) && t.length <= 30) return { from: today, to: today, label: '매일', dailyOnly: true }
   // D-811 밀린 일만 — '밀린 일 뭐야'('할 일' 이라는 낱말이 없어도 · 적는 말 · 순서 물음은 아님)
   if (LATE.test(t) && WHAT.test(t) && !ADD.test(t) && !PREP.test(t) && t.length <= 30) return { from: today, to: today, label: '밀린', lateOnly: true }
   // D-811 '금요일에 뭐 있어' — 때 + '뭐 있어' 뿐인 말은 그날 일정
@@ -84,6 +88,22 @@ export function scheduleAnswer(q: ScheduleQuery, entries: readonly JournalEntry[
   const day = (d: string) => (q.from === q.to ? '' : `${Number(d.slice(5, 7))}/${Number(d.slice(8))} · `)
   const who = (e: JournalEntry) => (e.clientId && name.get(e.clientId) && !e.content.includes(name.get(e.clientId) ?? '') ? ` · ${name.get(e.clientId)}` : '')
   const todos = entries.filter((e) => e.entryType === 'follow_up' && !isDailyTodo(e))
+  // D-814 매일 고정 할 일만 — 오늘 했는지 같이(안 한 것 먼저)
+  if (q.dailyOnly) {
+    const daily = entries.filter(isDailyTodo).sort((a, b) => Number(dailyDoneOn(a, today)) - Number(dailyDoneOn(b, today)))
+    const left = daily.filter((e) => !dailyDoneOn(e, today)).length
+    const drow: CommandRow[] = daily.map((e) => ({ label: dailyDoneOn(e, today) ? '오늘 함' : '오늘 아직', value: e.content, ...(dailyDoneOn(e, today) ? {} : { strong: true }) }))
+    return {
+      kind: 'schedule',
+      ok: true,
+      title: daily.length === 0 ? '매일 고정해 둔 할 일이 없어요' : left === 0 ? `매일 하는 일 ${daily.length}개 — 오늘 다 했어요` : `매일 하는 일 ${daily.length}개 — 오늘 ${left}개 남았어요`,
+      heard: ['매일 하는 일'],
+      rows: drow.slice(0, 20),
+      notes: daily.length === 0 ? ["할 일을 적을 때 [펼쳐보기] › '매일 고정' 을 켜면 날마다 다시 떠요"] : undefined,
+      links: [{ label: '오늘에서 보기', path: '/' }],
+      aiText: ['[매일 하는 일 — OS 기록 그대로]', ...drow.slice(0, 20).map((r) => `${r.label}: ${r.value}`)].join('\n'),
+    }
+  }
   // D-811 업체 한 곳 — 그 업체에 걸린 남은 할 일(늦은 것 먼저 · 기한 없는 것은 뒤) + 다음 약속
   if (q.clientId) {
     const c = clients.find((x) => x.id === q.clientId)

@@ -9,6 +9,7 @@ import { openCommandTarget } from '../homeAsk/homeOpen'
 import { guideSubject } from './guideCommand'
 import { NAV_DONE, type NavAct } from './navCommand'
 import { planCommand, planHeard } from './router'
+import type { SettingCommand } from './writeCommand'
 
 export interface Handoff {
   path: string
@@ -18,6 +19,10 @@ export interface Handoff {
   label: string
   /** D-802 화면 손짓(뒤로 · 새로 고침 · 맨 위로 …) — 있으면 path 대신 이것을 한다(lib/navAct followHandoff) */
   nav?: NavAct
+  /** D-815 설정 말 — 그 자리에서 바꾼다(components/home/useFollowHandoff) */
+  setting?: SettingCommand
+  /** D-815 '방금 거 취소해 줘' — 그 자리에서 되돌린다 */
+  undo?: true
 }
 
 export function commandHandoff(
@@ -69,8 +74,9 @@ export function commandHandoff(
   // D-778 '주유비 6만 원 썼어' 처럼 시킨 말이 아닌 돈 이야기도 그 대화창이 그대로
   if (plan.kind === 'money-write' && plan.cmd.ask) return null
   if (plan.kind === 'client' && plan.ask.kind === 'verdict' && opts.skipVerdict) return null
-  // D-769 방금 거 취소 · 설정 말은 그 자리에서 하는 일 — 다른 화면으로 넘기지 않는다
-  if (plan.kind === 'undo' || plan.kind === 'setting') return null
+  // D-769 방금 거 취소 · 설정 말은 그 자리에서 하는 일 — 다른 화면으로 넘기지 않는다(D-815 받는 대화창이 그 자리에서 하게 그대로 건넨다)
+  if (plan.kind === 'undo') return { path: '', toast: '', label: '방금 한 일 되돌리기', undo: true }
+  if (plan.kind === 'setting') return { path: '', toast: '', label: plan.cmd.heard, setting: plan.cmd }
   // D-782 보고 있는 업체로 읽은 말 — 묻는 말은 그 대화창이 답한다(바꾸는 말만 넘긴다)
   if (focus && (plan.kind === 'client' || plan.kind === 'history')) return null
   if (!opts.allowAssistant) return null

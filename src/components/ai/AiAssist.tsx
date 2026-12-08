@@ -26,7 +26,7 @@ import type { ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { commandHandoff } from '../../services/command/handoff'
-import { followHandoff } from '../../lib/navAct'
+import { useFollowHandoff } from '../home/useFollowHandoff'
 import { useLazyScreenSearch } from '../guide/useLazyScreenSearch'
 import { useMicInput } from '../../lib/useMicInput'
 import { MicButton, MicCancel } from '../chat/MicButton'
@@ -488,6 +488,8 @@ function AssistPanel({
   const viewingPilot = useViewingPilot() !== null
   const customerAud = useCustomerAudience()
   const navigate = useNavigate()
+  // D-815 길잡이가 넘긴 것 따라가기(화면 열기 · 손짓 · 설정 말 · 방금 거 취소)
+  const follow = useFollowHandoff(navigate)
   const memCtx = useRef({ ws: auth?.currentWorkspaceId ?? null, owner: auth?.session?.user.id ?? 'local', on: !viewingPilot && !customerAud })
   memCtx.current = { ws: auth?.currentWorkspaceId ?? null, owner: auth?.session?.user.id ?? 'local', on: !viewingPilot && !customerAud }
   // D-743 이 판의 대화를 모든 기기에 — 로그인한 본인 것만 · 대표가 팀장 화면으로 볼 때는 올리지도 받지도 않는다(D-257 저장 0)
@@ -849,8 +851,7 @@ function AssistPanel({
     const hand = files.length ? null : commandHandoff(text, todayLocalDate(), { search: screens.search ? (q) => screens.search!(q, 3) : undefined, allowAssistant: !customerAud && !viewingPilot, basic: customerAud, skipVerdict: true, skipContent: typeof window !== 'undefined' && window.location.pathname.startsWith('/marketing'), ...focusOpts })
     if (hand) {
       setAsk('')
-      followHandoff(hand, navigate)
-      showToast(hand.toast)
+      follow(hand)
       return
     }
     const p = askPreset === DIRECT ? askDirect : (presets.find((x) => x.id === askPreset) ?? presets[0])

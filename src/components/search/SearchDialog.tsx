@@ -31,12 +31,11 @@ import type { ActivityEntry } from '../../services/assistant/activity'
 import type { Conversation, Memory } from '../../services/assistant/model'
 import { searchSent, type SentEntry } from '../../services/outboundLog'
 import { commandHandoff } from '../../services/command/handoff'
-import { followHandoff } from '../../lib/navAct'
+import { useFollowHandoff } from '../home/useFollowHandoff'
 import { todayLocalDate } from '../../lib/appClock'
 import { useMicInput } from '../../lib/useMicInput'
 import { MicButton, MicCancel } from '../chat/MicButton'
 import { DictationBar } from '../chat/DictationBar'
-import { useToast } from '../ui/toastContext'
 
 interface Hit {
   group: '바로 하기' | 'AI 비서' | '고객 관리' | 'AI 기록' | '내가 쓴 글' | '보낸 안내' | '고객사' | '프로젝트' | '특허·MVP' | '지금 해야 할 일' | '전문 모듈' | '화면 · 기능' | '결과·자료'
@@ -55,6 +54,8 @@ const RESULT_SHORTCUTS: { label: string; keywords: string; path: string }[] = [
 export function SearchDialog({ onClose }: { onClose: () => void }) {
   const close = onClose
   const navigate = useNavigate()
+  // D-815 길잡이가 넘긴 것 따라가기(화면 열기 · 손짓 · 설정 말 · 방금 거 취소)
+  const follow = useFollowHandoff(navigate)
   const { setActiveProject } = useActiveProject()
   const [query, setQuery] = useState('')
   const [active, setActive] = useState(0)
@@ -235,7 +236,7 @@ export function SearchDialog({ onClose }: { onClose: () => void }) {
     // D-761 말 한 마디로 일 시키기 — 계산 · 콘텐츠 · 일정 · 할 일은 AI 비서가 바로, 업체 · 계산기 · 절세 설계는 그 화면으로(맨 위 · Enter 한 번)
     const hand = query.trim().length >= 4 ? commandHandoff(query, todayLocalDate(), { allowAssistant: aiOn, clients: opsClients, basic: customer }) : null
     if (hand) {
-      const go: Hit = { group: '바로 하기', label: hand.label, sublabel: '말한 대로 바로 해요', onSelect: () => { close(); followHandoff(hand, navigate) } }
+      const go: Hit = { group: '바로 하기', label: hand.label, sublabel: '말한 대로 바로 해요', onSelect: () => { close(); follow(hand, { quiet: true }) } }
       list.unshift(go)
     }
     // D-718 찾는 말을 그대로 AI 비서에게 — 물음처럼 보이면 맨 위(Enter 한 번), 아니면 맨 아래 한 줄
@@ -252,14 +253,12 @@ export function SearchDialog({ onClose }: { onClose: () => void }) {
   useEffect(() => { setActive(0) }, [query])
 
   // D-761 찾기 창에서도 말로 — ✓ 를 누르면 그 말대로(일 시키기 · 화면 열기 · 묻기), 아니면 찾은 목록이 보인다
-  const { showToast } = useToast()
   const mic = useMicInput(query, setQuery, (full) => {
     const said = full.trim()
     const hand = commandHandoff(said, todayLocalDate(), { allowAssistant: aiOn, clients: opsClients, basic: customer })
     if (hand) {
       close()
-      followHandoff(hand, navigate)
-      showToast(hand.toast)
+      follow(hand)
       return
     }
     if (aiOn && said.length >= 2 && looksLikeQuestion(said)) {

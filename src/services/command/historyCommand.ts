@@ -33,7 +33,7 @@ export function historyAsk(text: string, clients: readonly NamedClient[], aliase
   if (t.length < 6 || t.length > 50 || !WHAT.test(t) || NOT.test(t)) return null
   const past = PAST_WORD.test(t)
   // D-812 '○○ 메모 뭐 있어 · 메모 읽어 줘' — 지난 때를 말하지 않아도 적어 둔 메모를 묻는 말('메모 보여 줘' 는 예전대로 업무 일기 화면을 연다)
-  const memoAsk = /메모/.test(t) && /(뭐\s*(?:있|적|남)|있어|있나|읽어|알려|뭐였)/.test(t) && !/보여/.test(t)
+  const memoAsk = /메모/.test(t) && /(뭐(?:라고)?\s*(?:있|적|남|썼)|있어|있나|읽어|알려|뭐였)/.test(t) && !/보여/.test(t)
   if (!memoAsk && !((past && (Q.test(t) || TELL.test(t))) || (Q.test(t) && PAST_TENSE.test(t)))) return null
   const ids = findClients(t, clients, aliases)
   if (ids.length !== 1) return null

@@ -91,6 +91,10 @@ export function clientAsk(text: string, clients: readonly NamedClient[], aliases
     const hit = TEXT_KINDS.filter(([, re]) => re.test(t))
     if (hit.length || /보낼|보내|안내/.test(t)) return { kind: 'text', clientId, kinds: [...new Set(hit.flatMap(([k]) => k))], heard: `${name} ${hit.length ? hit.map(([, , w]) => w).join(' · ') : '보낼'} 문구` }
   }
+  // D-814 '○○ 서류 요청해 줘 · 서류 달라고 해 줘' — 보내는 것은 사람이라, 보낼 문구 한 장을 준다(보낼 안내 판과 같은 글 · 모듈 서류 이야기는 대화가)
+  if (/서류\s*(?:좀\s*)?(?:요청|부탁|달라고|보내\s*달라고)\s*(?:좀\s*)?(?:해\s*줘|해줘|해\s*주세요|하자|할래|해야겠)/.test(t) && !/(할\s*일|일정에|메모)/.test(t) && intentsOf(t).flatMap((k) => INTENT_MODULES[k] ?? []).length === 0) {
+    return { kind: 'text', clientId, kinds: ['docs', 'got'], heard: `${name} 서류 요청 문구` }
+  }
   if (NOT_ASK.test(t) || HEARSAY.test(t)) return null
   const modules = [...new Set(intentsOf(t).flatMap((k) => INTENT_MODULES[k] ?? []))]
   // '이번 달 · 지난달 · 이번 주 매출' 은 내 돈 이야기(돈 한 장)다 — 업체 매출(재무제표의 한 해 매출)로 읽지 않는다(D-792 · 골라 둔 업체가 있어도)

@@ -12,7 +12,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { commandHandoff } from '../../services/command/handoff'
-import { followHandoff } from '../../lib/navAct'
+import { useFollowHandoff } from '../home/useFollowHandoff'
 import { useLazyScreenSearch } from '../guide/useLazyScreenSearch'
 import { useMicInput } from '../../lib/useMicInput'
 import { MicButton, MicCancel } from './MicButton'
@@ -321,6 +321,8 @@ export function WorkChat(p: WorkChatProps) {
   }
 
   const navigate = useNavigate()
+  // D-815 길잡이가 넘긴 것 따라가기(화면 열기 · 손짓 · 설정 말 · 방금 거 취소)
+  const follow = useFollowHandoff(navigate)
   const customerAud = useCustomerAudience()
   // D-761 모듈 대화창에서도 말로 — 조용해도 3분 · 파동
   const mic = useMicInput(text, (t) => setText(t.slice(0, ASK_MAX_CHAT)), (full) => send(full))
@@ -333,8 +335,7 @@ export function WorkChat(p: WorkChatProps) {
     const hand = commandHandoff(q, todayLocalDate(), { search: screens.search ? (s) => screens.search!(s, 3) : undefined, allowAssistant: !customerAud, basic: customerAud, skipTax: p.module === 'tax', skipVerdict: true, clients: p.clients ?? [], focusClientId: p.clientId || undefined })
     if (hand) {
       setText('')
-      followHandoff(hand, navigate)
-      showToast(hand.toast)
+      follow(hand)
       return
     }
     setText('')

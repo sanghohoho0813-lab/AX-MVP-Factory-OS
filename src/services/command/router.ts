@@ -14,7 +14,7 @@ import { todoCommand, type TodoCommandItem } from '../homeAsk/todoCommand'
 import { todoEditCommand, type TodoEditCommand } from '../homeAsk/todoEdit'
 import { contentCommand, type ContentCommand } from './contentCommand'
 import { scheduleQuery, type ScheduleQuery } from './scheduleCommand'
-import { normalizeSpoken } from './spoken'
+import { askish, negated, normalizeSpoken } from './spoken'
 import { registerCommand, registerPath } from './registerCommand'
 import { clientAsk, type ClientAsk } from './clientCommand'
 import { briefAsk, helpAsk, moneyAsk, noticeAsk, subsAsk, type MoneyAsk } from './askCommand'
@@ -133,6 +133,8 @@ const CLIENT_DEEP: readonly { re: RegExp; path: (id: string) => string; label: s
   { re: /경과\s*보고|진행\s*보고/, path: (id) => `/ops/clients/${id}?tab=portal&make=progress`, label: '경과 보고 만들기', pro: true },
   // D-789 그 화면이 원래 받는 주소 값 둘 더 — 성과 보고서(?report=1) · 고객이 올린 서류 넣기(?inbox=1 — 올린 것이 없으면 서류함만)
   { re: /성과\s*보고서?/, path: (id) => `/ops/clients/${id}?report=1`, label: '성과 보고서' },
+  // D-814 종류를 말하지 않은 '○○ 보고서 만들어 줘' — 고객 플랫폼 탭(거기서 경과 · 월간 · 연간을 고른다)
+  { re: /(?<!제안\s?)(?<!진단\s?)보고서?\s*(?:좀\s*)?(?:만들|써|작성|보내)/, path: (id) => `/ops/clients/${id}?tab=portal`, label: '고객 보고서(고객 플랫폼)', pro: true },
   // D-796 서류 올리기 링크 판(?uplink=1 — 링크가 있으면 그 주소 · 없으면 만들기부터 · 클라우드 계정만)
   { re: /(?:서류\s*)?(?:올리기|올리는|업로드)\s*링크|서류\s*(?:받는|받을)\s*링크|링크로\s*받기/, path: (id) => `/ops/clients/${id}?tab=docs&uplink=1`, label: '서류 올리기 링크' },
   { re: /올린\s*서류|올려\s*준\s*서류|받은\s*서류\s*(?:넣|정리)/, path: (id) => `/ops/clients/${id}?tab=docs&inbox=1`, label: '고객이 올린 서류' },
@@ -142,8 +144,10 @@ const CLIENT_DEEP: readonly { re: RegExp; path: (id: string) => string; label: s
  * D-789 모듈 · 영업 화면을 그 업체로 열기 — '○○ 정책자금 열어 줘' · '○○ 미팅 준비 열어 줘' · '○○ 홍보 글 만들어 줘'
  * 업체로 연 모듈은 다시 묻지 않는다(D-618 — ?client=). 예전에는 업체 화면만 열려 모듈을 다시 찾아 들어가야 했다.
  */
-const CLIENT_MODULES: readonly { re: RegExp; path: (id: string) => string; label: string }[] = [
+const CLIENT_MODULES: readonly { re: RegExp; path: (id: string) => string; label: string; pro?: boolean }[] = [
   { re: /미팅\s*준비/, path: (id) => `/sales/meeting?client=${id}`, label: '미팅 준비' },
+  // D-814 상품 · 제안(그 업체로 — 고객 계정에는 닫힌 화면이라 pro)
+  { re: /제안서|상품\s*제안/, path: (id) => `/sales/proposal?client=${id}`, label: '상품 · 제안', pro: true },
   { re: /정책\s*자금/, path: (id) => `/tools/policy-funding?client=${id}`, label: '정책자금' },
   { re: /고용\s*지원금|채용\s*진단/, path: (id) => `/tools/employment?client=${id}`, label: '고용지원금' },
   { re: /연구소|전담\s*부서/, path: (id) => `/tools/labcare?client=${id}`, label: '연구소' },
@@ -155,7 +159,7 @@ const CLIENT_MODULES: readonly { re: RegExp; path: (id: string) => string; label
   { re: /홈페이지/, path: (id) => `/tools/homepage?client=${id}`, label: '홈페이지 만들기' },
 ]
 /** 모듈을 열라는 말(화면 · 모듈 이름 + 열어 · 보여 · 가 줘) 또는 만드는 모듈(홍보 글 · 홈페이지)을 만들어 달라는 말 */
-const MODULE_MAKE = /(홍보\s*글|블로그\s*글|체험단|홈페이지).{0,8}(만들어|써\s*줘|쓰자|만들자|시작)/
+const MODULE_MAKE = /(홍보\s*글|블로그\s*글|체험단|홈페이지|제안서).{0,8}(만들어|써\s*줘|쓰자|만들자|시작|뽑아)/
 /** D-803 백업을 받으라는 말 */
 const BACKUP = /^(?:(?:자료|데이터|전체|내\s*자료)\s*)?백업\s*(?:파일\s*)?(?:좀\s*)?(?:받아|내려\s*받아|내려받아|해|떠|만들어)\s*(?:줘요?|주세요|놔|둬)?\s*[.!]*$/
 /** D-799 홈으로 */
@@ -207,6 +211,11 @@ function planAll(raw: string, ctx: PlanContext): CommandPlan | null {
     if (nav) return { kind: 'nav', cmd: nav }
     // D-803 '백업 받아 줘' — 백업은 파일을 내려받는 일이라 그 단추가 있는 곳을 연다(설정 › 데이터)
     if (BACKUP.test(text) && text.length <= 24) return { kind: 'open', path: '/settings?tab=data', label: '백업 · 데이터', heard: '백업 받는 곳 열기', toast: '설정 › 데이터를 열었어요 — [백업 내려받기] 를 누르세요' }
+  }
+  // D-814 이름으로 부르지 않는 두 곳 — '팀장 초대해 줘'(설정 › 작업공간 — 초대는 사람이 누른다) · '상담 신청 링크 줘'(마케팅 › 기초 7가지에 그 주소 · 복사 단추)
+  if (!named.length && text.length <= 24 && !negated(text) && !askish(text)) {
+    if (/(팀장|구성원|직원|동료|사람)\s*(?:을|를|좀)?\s*초대\s*(?:좀\s*)?(?:해\s*줘|해줘|해\s*주세요|하자|할래|하고\s*싶어|보내\s*줘)/.test(text)) return { kind: 'open', path: '/settings?tab=workspace', label: '작업공간 · 초대', heard: '초대하는 곳 열기', toast: '설정 › 작업공간을 열었어요 — 이메일을 적고 [초대 보내기] 를 누르세요', pro: true }
+    if (/상담\s*신청\s*(?:링크|주소)\s*(?:좀\s*)?(?:줘|주세요|알려|복사|보여|뭐야|어디)/.test(text)) return { kind: 'open', path: '/marketing/basics', label: '고객 모으기 기초 7가지', heard: '상담 신청 링크 있는 곳 열기', toast: '기초 7가지를 열었어요 — 상담 신청 링크를 여기서 만들고 복사해요' }
   }
   // 0‴ 지금(D-795) — 작업판에 돌아가는 일 · 날짜와 시각(업체 이름이 없는 짧은 말만)
   if (!named.length) {
@@ -286,7 +295,7 @@ function planAll(raw: string, ctx: PlanContext): CommandPlan | null {
     if (mod) {
       const name = ctx.clients.find((c) => c.id === clientId)?.companyName ?? '업체'
       const path = mod.path(encodeURIComponent(clientId))
-      return { kind: 'open', path, label: `${name} · ${mod.label}`, heard: `${name} ${mod.label} 열기`, toast: `${mod.label} — ${name} 자료로 열었어요`, ...(path.startsWith('/tools/') ? {} : path.startsWith('/grants') ? { pro: true } : {}) }
+      return { kind: 'open', path, label: `${name} · ${mod.label}`, heard: `${name} ${mod.label} 열기`, toast: `${mod.label} — ${name} 자료로 열었어요`, ...(path.startsWith('/tools/') ? {} : path.startsWith('/grants') || mod.pro ? { pro: true } : {}) }
     }
   }
   // 1‴ 보낼 문구(D-773) — '○○ 내일 미팅 안내 문자 보여 줘' 가 일정 묻기 · 업체 화면 열기로 가지 않게 그보다 먼저
@@ -325,7 +334,7 @@ function planAll(raw: string, ctx: PlanContext): CommandPlan | null {
   const sch = scheduleQuery(text, ctx.today)
   if (sch) {
     // D-811 업체 이름을 말하고 때를 말하지 않은 말('○○ 할 일 뭐 있어 · ○○ 일정 뭐 있어')은 그 업체에 걸린 남은 할 일 · 다음 약속만(전체 일정이 아니라)
-    if (named.length === 1 && !sch.lateOnly && !SCHED_WHEN.test(text)) {
+    if (named.length === 1 && !sch.lateOnly && !sch.dailyOnly && !SCHED_WHEN.test(text)) {
       const nm = ctx.clients.find((c) => c.id === named[0])?.companyName ?? '업체'
       return { kind: 'schedule', query: { ...sch, clientId: named[0], label: nm } }
     }
