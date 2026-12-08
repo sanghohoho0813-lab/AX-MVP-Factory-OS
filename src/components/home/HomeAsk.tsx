@@ -9,12 +9,20 @@
 import { useContext, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { AuthContext } from '../../auth/authContext'
 import { useViewingPilot } from '../../auth/osAccess'
-import { createJournalEntry } from '../../services/journalService'
+import { createJournalEntry, deleteJournalEntry } from '../../services/journalService'
+import type { JournalEntry } from '../../types/bridge'
+import { draftFields } from '../../services/journalKind'
+import { todoCommand, todoCommandSummary } from '../../services/homeAsk/todoCommand'
+import { TodoCommandCard, type CmdItem } from './TodoCommandCard'
+import { useDictation, type DictationEnd } from '../../lib/useDictation'
+import { clockOf, joinSpoken } from '../../lib/dictation'
+import { VoiceWave } from '../chat/VoiceWave'
+import { errorText } from '../../lib/errorText'
 import { requestDiagnosis } from '../../services/openDiagnosis'
 import { todayLocalDate } from '../../lib/appClock'
 import { addDaysLocal } from '../../services/clientOpsNextAction'
 import { Link, useNavigate } from 'react-router-dom'
-import { ArrowRight, ArrowUp, Brain, Building2, Calculator, CalendarClock, Check, ChevronRight, Copy, FileText, FileUp, Lightbulb, ListChecks, Loader2, MessageSquareText, Mic, MicOff, Paperclip, Phone, Plus, ThumbsDown, ThumbsUp, Trash2, Wallet, X } from 'lucide-react'
+import { ArrowRight, ArrowUp, Brain, Building2, Calculator, CalendarClock, Check, ChevronRight, Copy, FileText, FileUp, Lightbulb, ListChecks, Loader2, MessageSquareText, Mic, Paperclip, Phone, Plus, ThumbsDown, ThumbsUp, Trash2, Wallet, X } from 'lucide-react'
 import { Button } from '../ui/Button'
 import { BotRow, CutLine, MeBubble, StreamBubble, TypingBubble } from '../chat/bubbles'
 import { handDocsTo, handNewClientDocs } from '../../services/docHandoff'
@@ -49,23 +57,6 @@ export interface HomeAskProps {
   onRecordTalk?: (clientId: string, answers: readonly TalkAnswer[], numbers?: readonly TalkNumber[], next?: TalkNext) => Promise<boolean>
 }
 
-/* 말로 적기 — 브라우저가 받아 적기를 지원할 때만 단추가 보인다(크롬 · 엣지 · 사파리) */
-interface SpeechLike {
-  lang: string
-  interimResults: boolean
-  continuous: boolean
-  start: () => void
-  stop: () => void
-  onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal: boolean }> }) => void) | null
-  onend: (() => void) | null
-  onerror: (() => void) | null
-}
-function speechCtor(): (new () => SpeechLike) | null {
-  if (typeof window === 'undefined') return null
-  const w = window as unknown as { SpeechRecognition?: new () => SpeechLike; webkitSpeechRecognition?: new () => SpeechLike }
-  return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null
-}
-
 /** D-638 오늘 대화창 크게 / 한 줄 — 이 기기에 기억(처음은 크게) */
 const BIG_KEY = 'axmvp.ui.home_ask_big'
 function readHomeAskBig(): boolean {
@@ -98,7 +89,6 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
   const [pinned, setPinned] = useState<string>('')
   const [menu, setMenu] = useState(false)
   const [picking, setPicking] = useState(false)
-  const [listening, setListening] = useState(false)
   const [showOld, setShowOld] = useState(false)
   // U2(2026-11-05 대표 승인) 평소에는 입력칸 한 줄 — 누르면(입력칸 · [+] · 말로 적기) 지금처럼 큰 글 · 안내 · 질문 세 줄까지 펼친다. 한 번 펼치면 이 화면에 있는 동안 그대로
   const [open, setOpen] = useState(false)
@@ -122,8 +112,6 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
   const fileRef = useRef<HTMLInputElement>(null)
   const box = useRef<HTMLTextAreaElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
-  const rec = useRef<SpeechLike | null>(null)
-  const Speech = useMemo(() => speechCtor(), [])
   const byId = useMemo(() => new Map(clients.map((c) => [c.id, c])), [clients])
   const live = useMemo(() => clients.filter((c) => !c.archivedAt), [clients])
 
@@ -151,7 +139,6 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
       document.removeEventListener('keydown', esc)
     }
   }, [menu])
-  useEffect(() => () => rec.current?.stop(), [])
 
   /** D-498 서류 넣기 — 하나씩 읽는다(사진 · 스캔은 처음 한 번 글자 인식 준비가 걸린다) */
   const addFiles = async (list: File[]) => {
@@ -212,45 +199,140 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
     showToast(`${target.label} 화면을 열었어요`)
     return true
   }
+  // D-760 '일정 · 할 일에 … 넣어 줘' — AI 에 묻지 않고 '이렇게 넣을게요' 판(규칙으로 나눔 → [넣기] 한 번)
+  const [cmd, setCmd] = useState<{ q: string; items: CmdItem[]; saved: JournalEntry[]; busy: boolean } | null>(null)
+  const todoOf = (raw: string): boolean => {
+    if (docs.length > 0) return false
+    const items = todoCommand(raw, todayLocalDate(), clients, homeAliases())
+    if (!items) return false
+    const stamp = Date.now().toString(36)
+    setCmd({ q: raw.trim(), items: items.map((it, i) => ({ ...it, clientId: it.clientId ?? (pinned && it.kind === 'work' ? pinned : null), key: `${stamp}_${i}` })), saved: [], busy: false })
+    setText('')
+    setOpen(true)
+    return true
+  }
+  const saveCmd = async () => {
+    if (!cmd || cmd.busy) return
+    const items = cmd.items.filter((it) => it.content.trim())
+    if (items.length === 0) return setCmd(null)
+    setCmd({ ...cmd, busy: true })
+    const today = todayLocalDate()
+    const made: JournalEntry[] = []
+    const left: CmdItem[] = []
+    let failure: unknown = null
+    for (const it of items) {
+      if (failure) {
+        left.push(it)
+        continue
+      }
+      try {
+        made.push(
+          await createJournalEntry(auth?.currentWorkspaceId ?? null, auth?.session?.user.id ?? null, {
+            entryType: 'follow_up',
+            entryDate: today,
+            content: it.content.trim(),
+            clientId: it.kind === 'work' ? it.clientId : null,
+            ...draftFields({ kind: it.kind, daily: it.daily, dueDate: it.date || today }),
+          }),
+        )
+      } catch (e) {
+        failure = e
+        left.push(it)
+      }
+    }
+    if (made.length) onRecorded?.()
+    if (failure) {
+      // 넣은 것은 그대로 · 못 넣은 줄만 판에 남긴다(다시 누르면 그 줄만)
+      setCmd({ ...cmd, items: left, saved: [...cmd.saved, ...made], busy: false })
+      showToast(made.length ? `${made.length}개는 넣었고 ${left.length}개는 못 넣었어요 — [넣기] 를 한 번 더 눌러 주세요` : errorText(failure, '할 일을 넣지 못했어요 — 잠시 뒤 다시 눌러 주세요'))
+      return
+    }
+    const all = [...cmd.saved, ...made]
+    setCmd({ ...cmd, items, saved: all, busy: false })
+    showToast(`할 일 ${all.length}개를 넣었어요 · ${todoCommandSummary(items, today)}`)
+  }
+  const undoCmd = async () => {
+    if (!cmd || cmd.busy || cmd.saved.length === 0) return
+    setCmd({ ...cmd, busy: true })
+    const kept: JournalEntry[] = []
+    for (const e of cmd.saved) {
+      try {
+        await deleteJournalEntry(e)
+      } catch {
+        kept.push(e)
+      }
+    }
+    onRecorded?.()
+    if (kept.length) {
+      setCmd({ ...cmd, saved: kept, busy: false })
+      showToast('몇 개는 되돌리지 못했어요 — 할 일 목록에서 지워 주세요')
+      return
+    }
+    // 판이 돌아온다 — 고쳐서 다시 넣을 수 있게
+    setCmd({ ...cmd, saved: [], busy: false })
+    showToast('되돌렸어요 — 고쳐서 다시 넣을 수 있어요')
+  }
   const submit = (raw: string) => {
+    if (todoOf(raw)) return
+    // 다른 말을 보내면 할 일 판은 접는다(넣은 것은 그대로)
+    setCmd((c) => (c && !c.busy ? null : c))
     void go(raw).then((opened) => {
       if (!opened) send(raw)
     })
   }
+
+  // D-759 말로 적기 — 조용해도 3분까지 기다린다(GPT · Claude 처럼) · 듣는 동안 파동 · [✓] 로 끝 · [✕] 로 버림 · 듣는 중 [보내기] = 끝 + 보내기
+  const [micBase, setMicBase] = useState('')
+  const sendAfterMic = useRef(false)
+  const dict = useDictation((said: string, why: DictationEnd) => {
+    const full = joinSpoken(micBase, said)
+    setText(full)
+    if (why === 'idle') showToast('3분 동안 말이 없어 받아 적기를 멈췄어요 — 적은 글은 그대로예요')
+    else if (why === 'max') showToast('10분이 지나 받아 적기를 멈췄어요 — 이어서 말하려면 마이크를 다시 눌러 주세요')
+    else if (why === 'hidden') showToast('화면을 벗어나 받아 적기를 멈췄어요 — 적은 글은 그대로예요')
+    if (sendAfterMic.current) {
+      sendAfterMic.current = false
+      if (full.trim()) submit(full)
+    }
+  })
+  const listening = dict.listening
+  const { error: micError, clearError: clearMicError } = dict
+  useEffect(() => {
+    if (!micError) return
+    showToast(micError)
+    clearMicError()
+  }, [micError, clearMicError, showToast])
+  const liveText = listening ? joinSpoken(micBase, dict.text, dict.interim) : text
+  const startMic = () => {
+    setMicBase(text)
+    sendAfterMic.current = false
+    setOpen(true)
+    dict.start()
+  }
+  const cancelMic = () => {
+    sendAfterMic.current = false
+    dict.cancel()
+    setText(micBase)
+  }
   const onSubmit = (e: FormEvent) => {
     e.preventDefault()
+    if (listening) {
+      sendAfterMic.current = true
+      dict.stop('user')
+      return
+    }
     submit(text)
   }
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     // 한글 조합 중 Enter 는 글자 확정 — 보내지 않는다
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault()
+      if (listening) {
+        sendAfterMic.current = true
+        dict.stop('user')
+        return
+      }
       submit(text)
-    }
-  }
-  const toggleMic = () => {
-    if (!Speech) return
-    if (listening) {
-      rec.current?.stop()
-      return
-    }
-    const r = new Speech()
-    r.lang = 'ko-KR'
-    r.interimResults = false
-    r.continuous = false
-    const start = text
-    r.onresult = (e) => {
-      const said = Array.from(e.results).map((x) => x[0]?.transcript ?? '').join(' ').trim()
-      if (said) setText(`${start}${start && !start.endsWith(' ') ? ' ' : ''}${said}`)
-    }
-    r.onend = () => setListening(false)
-    r.onerror = () => setListening(false)
-    rec.current = r
-    setListening(true)
-    try {
-      r.start()
-    } catch {
-      setListening(false)
     }
   }
   const clear = () => {
@@ -263,9 +345,9 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
   const pinnedName = pinned ? byId.get(pinned)?.companyName ?? '' : ''
   const shown = showOld ? turns : turns.slice(-2)
   // 대화 · 올린 서류 · 고른 업체 · 적던 글이 있으면 늘 펼친 채로(지금처럼)
-  const expanded = big || open || turns.length > 0 || docs.length > 0 || !!pinned || !!text || menu || picking || listening || over
+  const expanded = big || open || turns.length > 0 || docs.length > 0 || !!pinned || !!text || menu || picking || listening || over || !!cmd
   // D-638 큰 대화창인데 아직 아무것도 안 한 처음 — 인사 · 입력칸 · 질문 한 줄(가로)만. 누르면 안내 · 질문 세 줄
-  const idleBig = big && !open && turns.length === 0 && docs.length === 0 && !pinned && !text && !menu && !picking && !listening && !over
+  const idleBig = big && !open && turns.length === 0 && docs.length === 0 && !pinned && !text && !menu && !picking && !listening && !over && !cmd
 
   return (
     <section
@@ -326,6 +408,12 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
       )}
 
       <form onSubmit={onSubmit} className={`relative mx-auto ${expanded ? (idleBig ? 'mt-3' : 'mt-4') : ''} flex w-full max-w-3xl items-end gap-1 rounded-[26px] border border-slate-300 bg-white py-1.5 pr-1.5 pl-1.5 shadow-sm focus-within:border-violet-400`} data-testid="home-ask-form">
+        {listening ? (
+          // D-759 듣는 동안 [+] 자리는 [✕] — 받아 적은 말을 버리고 처음 글로
+          <button type="button" aria-label="받아 적기 취소" onClick={cancelMic} className="tap flex size-10 shrink-0 items-center justify-center rounded-full text-slate-600 hover:bg-slate-100" data-testid="home-ask-mic-cancel">
+            <X aria-hidden="true" className="size-5" />
+          </button>
+        ) : (
         <div ref={menuRef} className="relative shrink-0">
           <button type="button" aria-label="업체 고르기 · 서류로 새 업체" aria-expanded={menu} onClick={() => setMenu((v) => !v)} className="tap flex size-10 items-center justify-center rounded-full text-slate-600 hover:bg-slate-100" data-testid="home-ask-plus" data-guide={menu ? undefined : 'fn-ask-plus'}>
             <Plus aria-hidden="true" className="size-5" />
@@ -344,6 +432,7 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
             </div>
           )}
         </div>
+        )}
         <div className="flex min-w-0 flex-1 flex-col">
           {docs.length > 0 && (
             <div className="flex flex-wrap items-center gap-1.5 px-1 pt-1" data-testid="home-ask-docs">
@@ -386,29 +475,46 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
           <textarea
             ref={box}
             rows={1}
-            value={text}
+            value={liveText}
+            readOnly={listening}
             maxLength={ASK_MAX_CHAT}
-            onChange={(e) => setText(e.target.value)}
+            onChange={(e) => {
+              if (!listening) setText(e.target.value)
+            }}
             onKeyDown={onKey}
             onFocus={() => {
               setOpen(true)
               setTouched(true)
             }}
             // 휴대폰은 칸이 좁아 긴 예시가 두 줄로 잘린다 — 짧게
-            placeholder={!expanded && !phone ? '무엇이든 물어보세요 · 업체 이름과 함께' : readyDocs.length && !phone ? '서류만 보내도 돼요 — 무엇을 제안할지 정리해요' : pinnedName ? (phone ? '무엇이 궁금하세요?' : `${pinnedName} — 무엇이 궁금하세요?`) : phone ? '무엇이든 물어보세요' : '예: ○○ 1차 미팅 — 무엇을 제안할까?'}
+            placeholder={listening ? (phone ? '말씀하세요 — 듣고 있어요' : '말씀하세요 — 예: 내일 오후 3시 ○○ 미팅 일정에 넣어 줘') : !expanded && !phone ? '무엇이든 물어보세요 · 업체 이름과 함께' : readyDocs.length && !phone ? '서류만 보내도 돼요 — 무엇을 제안할지 정리해요' : pinnedName ? (phone ? '무엇이 궁금하세요?' : `${pinnedName} — 무엇이 궁금하세요?`) : phone ? '무엇이든 물어보세요' : '예: ○○ 1차 미팅 — 무엇을 제안할까?'}
             aria-label="질문"
             // G8 빈 칸의 안내 글은 한 줄로(넘치면 … ) — 큰 글자 휴대폰에서 두 줄째가 칸 밖으로 잘렸다
-            className={`t-body min-h-10 w-full resize-none ${text ? 'overflow-y-auto' : 'overflow-hidden placeholder-shown:text-ellipsis placeholder-shown:whitespace-nowrap'} bg-transparent px-1.5 py-2 leading-snug text-slate-900 outline-none placeholder:text-slate-400`}
+            className={`t-body min-h-10 w-full resize-none ${liveText ? 'overflow-y-auto' : 'overflow-hidden placeholder-shown:text-ellipsis placeholder-shown:whitespace-nowrap'} bg-transparent px-1.5 py-2 leading-snug text-slate-900 outline-none placeholder:text-slate-400`}
             data-testid="home-ask-input"
           />
+          {listening && (
+            // D-759 듣고 있어요 — 흐르는 파동 · 지난 시간 · 조용하면 '3분까지 기다려요'
+            <div className="flex flex-col gap-0.5 px-1.5 pb-1" data-testid="home-ask-listening">
+              <div className="flex items-center gap-2">
+                <VoiceWave speaking={dict.speaking} className="flex-1" />
+                <span className="t-meta shrink-0 font-semibold text-slate-600 tabular-nums" data-testid="home-ask-mic-time">
+                  {clockOf(dict.elapsedMs)}
+                </span>
+              </div>
+              <p className="t-meta text-slate-500" aria-live="polite" data-testid="home-ask-mic-hint">
+                {dict.idleLeftMs < 170_000 ? `말이 없어도 ${clockOf(dict.idleLeftMs)} 더 기다려요` : '듣고 있어요 · 다 말하면 ✓'}
+              </p>
+            </div>
+          )}
         </div>
-        <ModelPicker popover className="max-w-[11.5rem] shrink-0 max-sm:hidden" testId="home-ask-model" />
-        {Speech && (
-          <button type="button" aria-label={listening ? '받아 적기 멈추기' : '말로 적기'} aria-pressed={listening} onClick={toggleMic} data-guide="fn-ask-voice" className={`tap flex size-10 shrink-0 items-center justify-center rounded-full ${listening ? 'bg-danger-50 text-danger-700' : 'text-slate-600 hover:bg-slate-100'}`} data-testid="home-ask-mic">
-            {listening ? <MicOff aria-hidden="true" className="size-5" /> : <Mic aria-hidden="true" className="size-5" />}
+        {!listening && <ModelPicker popover className="max-w-[11.5rem] shrink-0 max-sm:hidden" testId="home-ask-model" />}
+        {dict.supported && (
+          <button type="button" aria-label={listening ? '받아 적기 끝' : '말로 적기'} aria-pressed={listening} onClick={listening ? () => dict.stop('user') : startMic} data-guide="fn-ask-voice" className={`tap flex size-10 shrink-0 items-center justify-center rounded-full ${listening ? 'bg-slate-900 text-white hover:bg-slate-700' : 'text-slate-600 hover:bg-slate-100'}`} data-testid="home-ask-mic" data-listening={listening ? '1' : '0'}>
+            {listening ? <Check aria-hidden="true" className="size-5" /> : <Mic aria-hidden="true" className="size-5" />}
           </button>
         )}
-        <button type="submit" aria-label="보내기" disabled={busy || reading || (!text.trim() && readyDocs.length === 0)} className="tap flex size-10 shrink-0 items-center justify-center rounded-full bg-violet-600 text-white hover:bg-violet-700 disabled:bg-slate-200 disabled:text-slate-400" data-testid="home-ask-send">
+        <button type="submit" aria-label="보내기" disabled={busy || reading || (!liveText.trim() && readyDocs.length === 0)} className="tap flex size-10 shrink-0 items-center justify-center rounded-full bg-violet-600 text-white hover:bg-violet-700 disabled:bg-slate-200 disabled:text-slate-400" data-testid="home-ask-send">
           {busy ? <Loader2 aria-hidden="true" className="size-5 animate-spin" /> : <ArrowUp aria-hidden="true" className="size-5" />}
         </button>
       </form>
@@ -424,6 +530,22 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
             </button>
           ))}
         </div>
+      )}
+
+      {cmd && (
+        <TodoCommandCard
+          q={cmd.q}
+          items={cmd.items}
+          today={todayLocalDate()}
+          savedCount={cmd.saved.length}
+          busy={cmd.busy}
+          clientName={(id) => byId.get(id)?.companyName ?? ''}
+          onChange={(items) => setCmd((c) => (c ? { ...c, items } : c))}
+          onSave={() => void saveCmd()}
+          onCancel={() => setCmd(null)}
+          onUndo={() => void undoCmd()}
+          onOpenCalendar={() => navigate('/ops/calendar')}
+        />
       )}
 
       {!expanded ? null : idleBig ? (

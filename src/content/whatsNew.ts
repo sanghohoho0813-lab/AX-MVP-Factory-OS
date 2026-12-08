@@ -25,6 +25,14 @@ export const WHATS_NEW_MAX = 10
 
 export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
   {
+    id: 'voice-todo',
+    date: '2026-12-08',
+    title: '말로 할 일 넣기 — 말이 끊겨도 3분까지 기다려요',
+    how: "오늘 맨 위 마이크를 누르고 '내일 오후 3시 ○○ 미팅 일정에 넣어 줘' 처럼 말하세요. 듣는 동안 파동이 움직이고, 보내면 '이렇게 넣을게요' 판에서 한 번 눌러 할 일로 들어가요.",
+    path: '/',
+    cta: '오늘 열기',
+  },
+  {
     id: 'calendar-views',
     date: '2026-12-07',
     title: '일정 달력을 주간 · 월간 · 연간으로 — 단추 하나로 바꿔 봐요',
@@ -94,14 +102,6 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
     path: '/marketing/threads',
     cta: '스레드 쓰기 열기',
     marketing: true,
-  },
-  {
-    id: 'ai-heads-up',
-    date: '2026-11-26',
-    title: 'AI 가 멈추기 전에 미리 알려 줘요 — 이용 기간 · 이번 달 남은 양',
-    how: "설정의 '이번 달 AI 사용량' 에 언제까지 쓸 수 있는지가 보여요. 7일 안에 끝나거나 거의 다 쓰면 종(알림)에 한 줄이 뜨고, [문의하기] 로 바로 물어볼 수 있어요. AI 가 운영 쪽 문제로 멈추면 운영자에게 저절로 알려요.",
-    path: '/settings',
-    cta: '설정 열기',
   },
 ]
 

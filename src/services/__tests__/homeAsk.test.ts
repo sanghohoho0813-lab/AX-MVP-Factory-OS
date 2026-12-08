@@ -21,6 +21,8 @@ import { normalizeClientOps } from '../clientOpsService'
 import { DIAG_REQUEST_TTL_MS, clearDiagnosisRequest, diagnosisRequested, requestDiagnosis } from '../openDiagnosis'
 import { guessNewClientFromDocs } from '../newClientFromDocs'
 import { findClientForCretop } from '../salesCretop'
+import { isTodoCommand, todoCommand, todoCommandSummary } from '../homeAsk/todoCommand'
+import { DICTATION_GRACE_MS, DICTATION_MAX_MS, DICTATION_QUICK_END_LIMIT, clockOf, dictationErrorText, joinSpoken, mergeFinals, shouldRestart } from '../../lib/dictation'
 
 let passed = 0
 let failed = 0
@@ -291,6 +293,35 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   check('D-618 정책자금 · 고용 질문 → 그 모듈 줄(받은 순서 · 최대 2) · 모듈 없는 질문 → 없음', pick('정책자금 받을 수 있어?') === 'P' && pick('청년 채용하면 정책자금도 돼?') === 'P,E' && pick('이 업체 지난달에 뭐 했어?') === '' && pick('') === '')
   const instr = (id: string) => ((ASSISTS as unknown as Record<string, { instruction: string[] }>)[id]?.instruction ?? []).join('\n')
   check('D-618 업체 화면 직접 질문 지시문 — 모듈 판정 "한줄" 을 그대로 · 2문장 안 · 다른 화면 직접 질문에는 없음', instr('client.ask').includes('글자 그대로 옮긴다') && instr('client.ask').includes('headline 은 2문장 안') && instr('today.ask') !== '' && !instr('clients.ask').includes('글자 그대로 옮긴다'), instr('client.ask').slice(-200))
+}
+
+// 18. D-760 말로 할 일 넣기 — '일정 · 할 일에 … 넣어 줘' → 할 일 줄(날짜 · 시각 · 업체 · 종류 · 매일) · 묻는 말은 아님
+{
+  const T = '2026-12-08' // 화요일
+  const cs = [{ id: 'c1', companyName: '㈜한빛푸드' }, { id: 'c2', companyName: '대성정밀' }]
+  const run = (q: string) => todoCommand(q, T, cs)
+  const line = (q: string) => (run(q) ?? []).map((i) => `${i.daily ? '매일' : i.date}|${i.content}|${i.kind}|${i.clientId ?? ''}`).join(' / ')
+  check('D-760 "오늘 일정에 한빛푸드 미팅 추가해 줘" → 오늘 · 한빛푸드에 붙음', line('오늘 일정에 한빛푸드 미팅 추가해 줘') === '2026-12-08|한빛푸드 미팅|work|c1', line('오늘 일정에 한빛푸드 미팅 추가해 줘'))
+  check('D-760 여러 개 — 이랑 · 쉼표 · 그리고 · 추가하고 … 넣어 줘', line('오늘 일정에 한빛푸드 미팅이랑 세무서 서류 제출 추가해 줘') === '2026-12-08|한빛푸드 미팅|work|c1 / 2026-12-08|세무서 서류 제출|work|' && run('오늘 일정에 한빛푸드 미팅 추가하고 대성정밀 통화도 넣어 줘')?.map((i) => i.content).join(',') === '한빛푸드 미팅,대성정밀 통화' && run('어 오늘 일정에 음 한빛푸드 대표님 통화 그리고 대성정밀 견적서 보내기 추가해 줘')?.map((i) => i.content).join(',') === '한빛푸드 대표님 통화,대성정밀 견적서 보내기', line('오늘 일정에 한빛푸드 미팅이랑 세무서 서류 제출 추가해 줘'))
+  check('D-760 "A 는 B 내용으로 올려 줘" → "A — B" · "그거는 B 내용으로 해 줘" → 앞 줄에', line('한빛푸드 미팅은 정책자금 서류 확인하는 내용으로 올려 줘') === '2026-12-08|한빛푸드 미팅 — 정책자금 서류 확인|work|c1' && line('내일 한빛푸드 미팅 일정에 추가해 주고 그거는 2차 제안서 설명하는 내용으로 해 줘') === '2026-12-09|한빛푸드 미팅 — 2차 제안서 설명|work|c1', line('내일 한빛푸드 미팅 일정에 추가해 주고 그거는 2차 제안서 설명하는 내용으로 해 줘'))
+  check('D-760 시각은 글 앞에 · 날짜 말(내일 · 다음 주 화요일 · 12월 10일)', line('내일 오후 3시에 대성정밀 미팅 잡아 줘') === '2026-12-09|오후 3시 대성정밀 미팅|work|c2' && line('다음 주 화요일 오후 2시 반 한빛푸드 2차 미팅 일정에 넣어 줘') === '2026-12-15|오후 2시 반 한빛푸드 2차 미팅|work|c1' && line('12월 10일에 부가세 신고 할 일 추가해 줘') === '2026-12-10|부가세 신고|work|', line('다음 주 화요일 오후 2시 반 한빛푸드 2차 미팅 일정에 넣어 줘'))
+  check('D-760 날짜 이어받기 — 마디마다 · 한 덩어리 날짜 하나면 전부 · 여럿이면 앞에서', line('오늘 할 일에 세무서 서류 제출 넣어 주고 내일은 한빛푸드 미팅 넣어 줘') === '2026-12-08|세무서 서류 제출|work| / 2026-12-09|한빛푸드 미팅|work|c1' && run('세무서 서류 제출, 은행 방문 내일 일정에 넣어 줘')?.every((i) => i.date === '2026-12-09') === true && run('오늘 일정에 세무서 서류 제출, 은행 방문, 그리고 내일 한빛푸드 미팅 추가해 줘')?.map((i) => i.date).join(',') === '2026-12-08,2026-12-08,2026-12-09', run('오늘 일정에 세무서 서류 제출, 은행 방문, 그리고 내일 한빛푸드 미팅 추가해 줘'))
+  check('D-760 종류 — 개인 일정 · 내 회사 일(업체 안 붙음) · 매일 → 매일 고정', line('개인 일정에 치과 예약 넣어 줘') === '2026-12-08|치과 예약|personal|' && line('내 회사 일로 세금계산서 발행 할 일에 넣어 줘') === '2026-12-08|세금계산서 발행|company|' && line('매일 할 일에 운동 30분 넣어 줘') === '매일|운동 30분|work|', line('매일 할 일에 운동 30분 넣어 줘'))
+  check('D-760 이름 속 낱말은 동사 아님(사업자등록증 · 추가 서류) · 동사가 앞에 와도', line('사업자등록증 받기 할 일에 넣어 줘') === '2026-12-08|사업자등록증 받기|work|' && line('추가 서류 받기 할 일에 넣어 줘') === '2026-12-08|추가 서류 받기|work|' && run('오늘 일정에 추가해 줘 한빛푸드 미팅이랑 은행 방문')?.map((i) => i.content).join(',') === '한빛푸드 미팅,은행 방문')
+  check('D-760 묻는 말 · 동사 없는 말 · 일정 말 없는 등록은 넣지 않음(대화창이 보통 질문으로)', ['할 일에 어떻게 추가해?', '일정 추가하는 방법 알려 줘', '한빛푸드 정책자금 받을 수 있어?', '내일 한빛푸드 미팅이야', '새 업체 등록해 줘', '내일 새 업체 등록해 줘', '오늘 할 일 몇 개야', '', '기억해 줘: 한빛푸드는 내년 확장'].every((q) => run(q) === null && !isTodoCommand(q) || q === ''))
+  const items = run('오늘 일정에 세무서 서류 제출, 은행 방문, 그리고 내일 한빛푸드 미팅 추가해 줘') ?? []
+  check('D-760 판 머리 한 줄 — 오늘 2 · 내일 1 · 매일', todoCommandSummary(items, T) === '오늘 2 · 내일 1' && todoCommandSummary(run('매일 할 일에 운동 넣어 줘') ?? [], T) === '매일 1', todoCommandSummary(items, T))
+}
+
+// 19. D-759 말로 적기 — 조용해도 3분 · 최대 10분 · 마이크 문제면 멈춤 · 안드로이드 되풀이 글 합치기 · 오류 말
+{
+  const base = { stopped: false, now: 1_000_000, startedAt: 1_000_000 - 30_000, lastHeard: 1_000_000 - 5_000, quickEnds: 0 }
+  check('D-759 스스로 끝나면 다시 켬(조용한 지 5초 · 2분 59초)', shouldRestart(base) && shouldRestart({ ...base, lastHeard: base.now - (DICTATION_GRACE_MS - 1000) }))
+  check('D-759 3분 조용 · 10분 · 사람이 멈춤 · 마이크 오류 · 너무 빨리 계속 끝남 → 안 켬', !shouldRestart({ ...base, lastHeard: base.now - DICTATION_GRACE_MS }) && !shouldRestart({ ...base, startedAt: base.now - DICTATION_MAX_MS }) && !shouldRestart({ ...base, stopped: true }) && !shouldRestart({ ...base, fatal: true }) && !shouldRestart({ ...base, quickEnds: DICTATION_QUICK_END_LIMIT }))
+  check('D-759 3분 = 180초 · 10분', DICTATION_GRACE_MS === 180_000 && DICTATION_MAX_MS === 600_000)
+  check('D-759 안드로이드 되풀이 글 → 하나로 · 데스크톱 조각은 이어 붙임', mergeFinals(['오늘 일정에', '오늘 일정에 한빛푸드', '오늘 일정에 한빛푸드 미팅 추가해 줘']) === '오늘 일정에 한빛푸드 미팅 추가해 줘' && mergeFinals(['오늘 일정에', ' 한빛푸드 미팅', '']) === '오늘 일정에 한빛푸드 미팅' && joinSpoken('적던 글', '', '말한 것') === '적던 글 말한 것', mergeFinals(['오늘 일정에', ' 한빛푸드 미팅']))
+  check('D-759 조용함 · 멈춤은 오류 아님 · 마이크 허락은 사람 말로', dictationErrorText('no-speech').text === '' && !dictationErrorText('aborted').fatal && dictationErrorText('not-allowed').fatal && dictationErrorText('not-allowed').text.includes('마이크') && !/[A-Za-z]{4,}/.test(dictationErrorText('network').text))
+  check('D-759 시계 0:12 · 2:41', clockOf(12_000) === '0:12' && clockOf(161_000) === '2:41' && clockOf(-5) === '0:00')
 }
 
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)

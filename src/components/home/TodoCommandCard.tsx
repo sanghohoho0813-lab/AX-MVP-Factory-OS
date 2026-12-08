@@ -1,0 +1,134 @@
+/**
+ * D-760 말로 할 일 넣기 — '이렇게 넣을게요' 판(오늘 맨 위 대화창 안).
+ *
+ *   내 말(오른쪽 말풍선) → 도우미(규칙 · 회색 프로필): 할 일 n개 · 날짜 고르기 · 글 고치기 · 줄 빼기 → [n개 넣기] 하나
+ *   넣은 뒤: '할 일 n개를 넣었어요' · [일정에서 보기] · [되돌리기](넣은 것 지움 → 다시 고쳐 넣을 수 있게 판이 돌아옴)
+ * 규칙으로 나눈 것이라 'AI' 라고 부르지 않는다.
+ */
+import { Check, X } from 'lucide-react'
+import { Button } from '../ui/Button'
+import { BotRow, MeBubble } from '../chat/bubbles'
+import { TODO_KIND_LABEL } from '../../services/journalKind'
+import { todoCommandSummary, todoDayLabel, type TodoCommandItem } from '../../services/homeAsk/todoCommand'
+import { addDaysLocal } from '../../services/clientOpsNextAction'
+
+export interface CmdItem extends TodoCommandItem {
+  key: string
+}
+
+export interface TodoCommandCardProps {
+  q: string
+  items: readonly CmdItem[]
+  today: string
+  /** 넣은 줄 수(0 이면 아직) */
+  savedCount: number
+  busy: boolean
+  clientName: (id: string) => string
+  onChange: (items: CmdItem[]) => void
+  onSave: () => void
+  onCancel: () => void
+  onUndo: () => void
+  onOpenCalendar: () => void
+}
+
+const DAILY = 'daily'
+/** 긴 할 일 글은 두세 줄로(휴대폰 폭 기준 · 줄바꿈 없는 한 줄 글) */
+const rowsOf = (t: string): number => Math.min(3, Math.max(1, Math.ceil(t.length / 18)))
+
+export function TodoCommandCard({ q, items, today, savedCount, busy, clientName, onChange, onSave, onCancel, onUndo, onOpenCalendar }: TodoCommandCardProps) {
+  const saved = savedCount > 0
+  const live = items.filter((it) => it.content.trim())
+  const summary = todoCommandSummary(live, today)
+  const patch = (key: string, p: Partial<CmdItem>) => onChange(items.map((it) => (it.key === key ? { ...it, ...p } : it)))
+  const days = [today, addDaysLocal(today, 1), addDaysLocal(today, 2)]
+  return (
+    <div className="mx-auto mt-4 flex w-full max-w-3xl flex-col gap-2" data-testid="home-ask-cmd" data-saved={saved ? '1' : '0'}>
+      <MeBubble testId="home-ask-cmd-q">{q}</MeBubble>
+      <BotRow ai={false}>
+        <div className="flex w-full min-w-0 flex-col gap-2.5 rounded-2xl rounded-tl-md border border-slate-200 bg-white px-3.5 py-3">
+          {/* 한 줄로 흐르게(좁은 폭에서 제목 · 요약이 따로 두 줄로 갈라지지 않게) */}
+          <p className="t-body font-semibold break-keep text-slate-900" data-testid="home-ask-cmd-head">
+            {saved ? <Check aria-hidden="true" className="mr-1 inline size-4 align-[-0.15em] text-success-700" /> : null}
+            {saved ? `할 일 ${savedCount}개를 넣었어요` : `할 일 ${live.length}개로 넣을게요`}
+            {summary ? <span className="t-sub ml-1.5 font-normal whitespace-nowrap text-slate-500">· {summary}</span> : null}
+          </p>
+          <ul className="flex flex-col divide-y divide-slate-100 rounded-(--radius-control) border border-slate-200">
+            {items.map((it) => {
+              const meta = [it.clientId && it.kind === 'work' ? clientName(it.clientId) : '', it.kind !== 'work' ? TODO_KIND_LABEL[it.kind] : ''].filter(Boolean).join(' · ')
+              const value = it.daily ? DAILY : it.date
+              return (
+                <li key={it.key} className="flex flex-col gap-1 px-2.5 py-2 sm:flex-row sm:items-center sm:gap-2 sm:py-1.5" data-testid="home-ask-cmd-item" data-date={it.daily ? DAILY : it.date}>
+                  {/* 휴대폰은 글이 먼저 한 줄 가득(긴 글은 줄바꿈) · 아래 줄에 날짜 · 업체 · 빼기. PC 는 한 줄 */}
+                  <div className="min-w-0 sm:order-2 sm:flex-1">
+                    {saved ? (
+                      <span className="t-body block px-1.5 break-keep text-slate-900">{it.content}</span>
+                    ) : (
+                      <textarea
+                        aria-label="할 일"
+                        rows={rowsOf(it.content)}
+                        value={it.content}
+                        maxLength={200}
+                        onChange={(e) => patch(it.key, { content: e.target.value.replace(/\n/g, ' ') })}
+                        className="t-body block min-h-10 w-full min-w-0 resize-none rounded-[8px] border border-transparent bg-transparent px-1.5 py-2 leading-snug text-slate-900 outline-none hover:border-slate-200 focus:border-slate-300 sm:min-h-9 sm:py-1.5"
+                        data-testid="home-ask-cmd-text"
+                      />
+                    )}
+                  </div>
+                  <div className="flex min-w-0 items-center gap-2 sm:contents">
+                    {saved ? (
+                      <span className="t-sub shrink-0 px-1.5 font-semibold text-brand-700 sm:order-1 sm:w-14 sm:px-0">{todoDayLabel(it, today)}</span>
+                    ) : (
+                      <select
+                        aria-label="언제"
+                        value={value}
+                        onChange={(e) => (e.target.value === DAILY ? patch(it.key, { daily: true, date: '' }) : patch(it.key, { daily: false, date: e.target.value }))}
+                        className="tap t-sub min-h-10 w-[4.75rem] shrink-0 rounded-full border border-slate-300 bg-white py-1 pr-6 pl-2.5 font-semibold text-slate-800 sm:order-1 sm:min-h-8"
+                        data-testid="home-ask-cmd-day"
+                      >
+                        {days.map((d) => (
+                          <option key={d} value={d}>
+                            {todoDayLabel({ date: d, daily: false }, today)}
+                          </option>
+                        ))}
+                        {!it.daily && it.date && !days.includes(it.date) ? <option value={it.date}>{todoDayLabel(it, today)}</option> : null}
+                        <option value={DAILY}>매일</option>
+                      </select>
+                    )}
+                    {meta ? <span className="t-meta min-w-0 flex-1 truncate text-slate-500 sm:order-3 sm:max-w-[10rem] sm:flex-none" data-testid="home-ask-cmd-meta">{meta}</span> : <span className="flex-1 sm:hidden" />}
+                    {!saved && (
+                      <button type="button" aria-label={`'${it.content}' 빼기`} onClick={() => onChange(items.filter((x) => x.key !== it.key))} className="tap flex size-10 shrink-0 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 sm:order-4 sm:size-8" data-testid="home-ask-cmd-remove">
+                        <X aria-hidden="true" className="size-4" />
+                      </button>
+                    )}
+                  </div>
+                </li>
+              )
+            })}
+          </ul>
+          <div className="flex flex-wrap items-center gap-2">
+            {saved ? (
+              <>
+                <Button size="sm" variant="secondary" onClick={onOpenCalendar} data-testid="home-ask-cmd-calendar">
+                  일정에서 보기
+                </Button>
+                <Button size="sm" variant="ghost" onClick={onUndo} disabled={busy} data-testid="home-ask-cmd-undo">
+                  되돌리기
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button size="sm" variant="primary" onClick={onSave} disabled={busy || live.length === 0} data-testid="home-ask-cmd-save">
+                  {busy ? '넣는 중…' : `${live.length}개 넣기`}
+                </Button>
+                <Button size="sm" variant="ghost" onClick={onCancel} disabled={busy} data-testid="home-ask-cmd-cancel">
+                  취소
+                </Button>
+                <span className="t-meta text-slate-500">날짜 · 글은 눌러서 고쳐요</span>
+              </>
+            )}
+          </div>
+        </div>
+      </BotRow>
+    </div>
+  )
+}
