@@ -34,13 +34,27 @@ export const STAGE_WORDS: readonly [SalesStage, RegExp][] = [
 const STAGE_MOVE = /(?:단계|칸)\s*(?:로|으로)?\s*(?:옮겨|옮기|바꿔|변경|이동|넘겨|해\s*줘|해줘|해\s*주세요|처리|표시)|(?:로|으로)\s*(?:옮겨|옮기|바꿔|변경해|이동|넘겨|되돌려|돌려\s*놔)|(?:단계|칸)(?:로|으로)\s*$/
 /** 보류 · 이탈은 '…로 해 줘 · 처리해 줘' 도(같은 이름의 할 일이 있을 일이 없다) */
 const STAGE_SOFT = /(?:보류|장기\s*관리|이탈)\s*(?:로|으로)?\s*(?:해\s*줘|해줘|해\s*주세요|처리|표시|돌려)/
+/**
+ * D-808 '○○ 계약했어 · 계약 됐어 · 계약 따냈어' — 영업 보드의 계약 완료 창을 연다(계약 금액 · 받을 돈은 그 창에서 사람이 확인하고 저장 · D-779 와 같은 길).
+ * 말 끝의 끝난 말만 — '계약했대'(들은 말) · '계약하기로 했어'(앞일) · 계약서 · 계약금 · 재계약 이야기는 아니다.
+ */
+const CONTRACT_DONE = /계약(?:을|이|은)?\s*(?:했|됐|되었|따냈|성사\s*됐|체결했|체결\s*됐|도장\s*찍었)(?:어요|어|다|음|네|습니다)\s*[.!~]*$/
+const CONTRACT_NOT = /(계약서|계약금|재계약|가계약|계약\s*(?:기간|만료|끝|연장|해지|취소)|언제|언젠|누가|누구랑|왜)/
 const HAS_DATE = /(오늘|내일|모레|글피|다음\s*주|담주|이번\s*주|[월화수목금토일]요일|\d+\s*월|\d+\s*일|\d+\s*시|오전|오후|아침|저녁)/
 const NOT_EDIT = /(\?|일정|할\s*일|할일|메모|기록해|어떻게|방법|얼마|몇\s|뭐야|알려|보여)/
 
 export function stageCommand(text: string, clients: readonly NamedClient[] = [], aliases: Readonly<Record<string, string>> = {}): StageCommand | null {
   const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim())
   // D-804 '…로 옮기지 마' 는 옮기라는 말이 아니다
-  if (t.length < 6 || t.length > 50 || NOT_EDIT.test(t) || HAS_DATE.test(t) || negated(t) || askish(t)) return null
+  if (t.length < 6 || t.length > 50 || NOT_EDIT.test(t) || negated(t) || askish(t)) return null
+  // D-808 '○○ (오늘) 계약했어' — 날짜 말이 있어도 된다(오늘 · 어제 계약했다는 말)
+  if (CONTRACT_DONE.test(t) && !CONTRACT_NOT.test(t)) {
+    const who = findClients(t, clients, aliases)
+    if (who.length !== 1) return null
+    const nm = clients.find((c) => c.id === who[0])?.companyName ?? '업체'
+    return { clientId: who[0], stage: 'contracted', heard: `${nm} 계약 완료` }
+  }
+  if (HAS_DATE.test(t)) return null
   const hit = STAGE_WORDS.find(([, re]) => re.test(t))
   if (!hit) return null
   const soft = (hit[0] === 'hold' || hit[0] === 'lost') && STAGE_SOFT.test(t)

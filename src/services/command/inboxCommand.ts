@@ -11,9 +11,14 @@ import type { NoticeKind } from '../outbound'
 import type { CommandResult, CommandRow } from './types'
 
 export interface InboxAsk {
-  what: 'leads' | 'uploads'
+  /** alerts — D-809 머리줄 종(지금 챙길 것)을 말로 */
+  what: 'leads' | 'uploads' | 'alerts'
   heard: string
 }
+
+/** D-809 '알림 뭐 있어 · 알림 읽어 줘 · 새 알림 있어 · 알림 몇 개야' — 알림을 켜고 끄는 말 · 안 온다는 말은 아님 */
+const ALERTS = /^(?:지금\s*|오늘\s*|새\s*)?(?:알림|알람)(?:이|은|는|을|를)?\s*(?:좀\s*)?(?:뭐|몇\s*(?:개|건)|있어|있나|있니|왔어|왔나|읽어|보여|알려|열어|확인)/
+const ALERTS_NOT = /(켜|꺼|끄|설정|어떻게|방법|안\s*와|안\s*떠|안\s*울|소리)/
 
 const LEADS = /(상담\s*신청|(?:새|신규)\s*문의|문의\s*(?:들어|온\s*거|온\s*것|왔)|(?:새|신규)\s*(?:잠재\s*)?고객\s*(?:들어|왔|있))/
 const UPLOADS = /((?:고객|업체|거래처)(?:이|가|들이|에서)?\s*(?:올린|올려\s*준|보낸|보내\s*준)\s*(?:서류|파일|자료)|받은\s*(?:서류|파일)|(?:올라온|들어온|새로\s*온)\s*(?:서류|파일)|(?:서류|파일)\s*(?:올라왔|들어왔|왔어|왔나|올렸))/
@@ -22,6 +27,7 @@ const NOT = /(링크|주소|만들어|보내\s*줘|보낼|문구|문자|카톡|�
 
 export function inboxAsk(text: string): InboxAsk | null {
   const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim())
+  if (t.length >= 4 && t.length <= 24 && ALERTS.test(t) && !ALERTS_NOT.test(t)) return { what: 'alerts', heard: '지금 챙길 알림' }
   if (t.length < 5 || t.length > 40 || !ASK.test(t) || NOT.test(t)) return null
   if (LEADS.test(t)) return { what: 'leads', heard: '새 상담 신청' }
   if (UPLOADS.test(t)) return { what: 'uploads', heard: '고객이 올린 서류' }
@@ -76,3 +82,38 @@ export function uploadsResult(waiting: ReadonlyMap<string, number>, clients: rea
     aiText: '',
   }
 }
+
+/**
+ * D-809 지금 챙길 알림 한 장 — 머리줄 종이 세는 것 가운데 이 기기에서 바로 읽을 수 있는 것:
+ * 끝난 작업(안 본 것) · 새 상담 신청(첫 인사 전) · 고객이 올린 서류 · 급한 경고(마감 · 서류 · 수금 — 종과 같은 buildAllAlerts 의 critical).
+ * 받은 문의 · 피드백 · 가입 신청은 종에서 본다(여기서는 세지 않는다). 머리 글에는 수만(업체 이름은 줄에만).
+ */
+export function alertsResult(a: {
+  critical: readonly { clientName: string; title: string }[]
+  hello: number
+  uploads: number
+  jobs: readonly { label: string; state: string }[]
+}): CommandResult {
+  const links = [{ label: '오늘 열기', path: '/' }]
+  const count = a.critical.length + (a.hello > 0 ? 1 : 0) + (a.uploads > 0 ? 1 : 0) + a.jobs.length
+  const tail = '받은 문의 · 피드백 · 가입 신청은 머리줄 종에서 볼 수 있어요'
+  if (!count) return { kind: 'inbox', ok: true, title: '지금 급하게 챙길 알림이 없어요', heard: ['지금 챙길 알림'], rows: [], notes: [tail], links, aiText: '' }
+  const rows: CommandRow[] = []
+  for (const j of a.jobs.slice(0, 2)) rows.push({ label: j.state === 'failed' ? '못 끝낸 작업' : '끝난 작업', value: j.label })
+  if (a.hello > 0) rows.push({ label: '새 상담 신청', value: `${a.hello}건 — 첫 인사 전` })
+  if (a.uploads > 0) rows.push({ label: '고객이 올린 서류', value: `${a.uploads}개 — 서류함에 넣기 전` })
+  for (const c of a.critical.slice(0, 5)) rows.push({ label: c.clientName, value: c.title })
+  if (rows[0]) rows[0] = { ...rows[0], strong: true }
+  const more = a.critical.length > 5 ? a.critical.length - 5 : 0
+  return {
+    kind: 'inbox',
+    ok: true,
+    title: `지금 챙길 것 ${count}건${a.critical.length ? ` — 급한 경고 ${a.critical.length}건` : ''}`,
+    heard: ['지금 챙길 알림'],
+    rows,
+    notes: [...(more ? [`그 밖에 급한 경고 ${more}건 — 오늘 화면 '확인할 것' 에서 볼 수 있어요`] : []), tail],
+    links: [...(a.hello > 0 ? [{ label: '보낼 안내 판 열기', path: '/?notices=1' }] : []), ...links],
+    aiText: '',
+  }
+}
+

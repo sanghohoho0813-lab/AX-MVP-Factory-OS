@@ -96,8 +96,19 @@ export async function runCommand(plan: CommandPlan, env: RunEnv): Promise<Comman
       }
     } else if (plan.kind === 'inbox') {
       // D-794 오늘 화면 머리의 두 줄 — 첫 인사를 기다리는 상담 신청 · 고객이 올린 서류
-      const { leadsResult, uploadsResult } = await import('./inboxCommand')
-      if (plan.ask.what === 'leads') {
+      const { leadsResult, uploadsResult, alertsResult } = await import('./inboxCommand')
+      if (plan.ask.what === 'alerts') {
+        // D-809 머리줄 종과 같은 함수로 — 급한 경고(buildAllAlerts) · 첫 인사 전 상담 신청 · 올린 서류 · 안 본 끝난 작업
+        const [{ buildAllAlerts }, { outboundNotices }, { jobsSnapshot, unseenFinished }] = await Promise.all([import('../clientOpsAlerts'), import('../outbound'), import('../jobs/jobBus')])
+        const live = [...(env.records ?? [])]
+        const waiting = env.loadUploads ? await env.loadUploads().catch(() => new Map<string, number>()) : new Map<string, number>()
+        result = alertsResult({
+          critical: buildAllAlerts(live, env.today).filter((x) => x.severity === 'critical'),
+          hello: outboundNotices(live, env.today).filter((n) => n.kind === 'hello').length,
+          uploads: [...waiting.values()].reduce((s, n) => s + n, 0),
+          jobs: unseenFinished(jobsSnapshot()),
+        })
+      } else if (plan.ask.what === 'leads') {
         const { outboundNotices } = await import('../outbound')
         result = leadsResult(outboundNotices(env.records ?? [], env.today))
       } else {

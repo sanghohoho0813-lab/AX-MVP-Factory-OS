@@ -51,7 +51,7 @@ import { withFee, withToolResult } from '../clientOpsService'
 import { SAY_GROUPS, helpAsk, helpResult, moneyAsk, moneyResult, noticeAsk, noticeResult } from '../command/askCommand'
 import { historyAsk } from '../command/historyCommand'
 import { runHistoryAsk } from '../command/historyRun'
-import { inboxAsk, leadsResult, uploadsResult } from '../command/inboxCommand'
+import { alertsResult, inboxAsk, leadsResult, uploadsResult } from '../command/inboxCommand'
 import { nowAsk, nowResult } from '../command/nowCommand'
 import { docTick, sentTick } from '../command/tickCommand'
 import { applyDocTargets, DOC_ALL_ACTION, docAlreadyResult, docAskResult, docDoneResult, docNoneResult, docTargets, docTokens, revertDocTargets, sentActionId, sentAskResult, sentChoices, sentDoneResult, sentNoneResult, sentPickResult } from '../command/tickRun'
@@ -1272,6 +1272,22 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
     const sk = (q: string) => { const p = planCommand(normalizeSpoken(q), { today: T, clients: cs }); return !p ? 'null' : p.kind === 'fee' || p.kind === 'doc-tick' || p.kind === 'sent-tick' ? `${p.kind}:${p.cmd.sure ? 'sure' : 'ask'}` : p.kind }
     check("D-807 해도 되냐 · 해야 한다는 말은 바로 하지 않는다 — 영업 단계 · 업체 정보 · 회사 숫자 · 할 일 끝내기 · 돈 적기는 받지 않고(대화로), 수금 · 서류 · 보냈어요는 한 번 누르는 판으로", sk('한솔테크 2차 미팅으로 옮겨도 돼') === 'null' && sk('한솔테크 2차 미팅으로 옮겨야 해') === 'null' && sk('한솔테크 전화번호 010-1111-2222로 바꿔도 돼') !== 'client-edit' && sk('한솔테크 전화번호 010-1111-2222로 바꿔야 해') !== 'client-edit' && sk('한솔테크 매출 30억으로 적어도 돼') !== 'client-edit' && sk('세무사 통화 완료해도 돼') === 'null' && sk('세무사 통화 완료해야 해') === 'null' && sk('주유비 6만 원 비용으로 적어도 돼') === 'null' && sk('주유비 6만 원 비용으로 적어야 해') === 'null' && sk('한솔테크 계약금 입금 처리해도 돼') === 'fee:ask' && sk('한솔테크 계약금 입금 처리해야 해') === 'fee:ask' && sk('한솔테크 사업자등록증 받은 걸로 해도 돼') === 'doc-tick:ask' && sk('한솔테크 미팅 안내 보낸 걸로 해도 돼') === 'sent-tick:ask', [sk('한솔테크 2차 미팅으로 옮겨도 돼'), sk('한솔테크 전화번호 010-1111-2222로 바꿔도 돼'), sk('세무사 통화 완료해도 돼'), sk('주유비 6만 원 비용으로 적어도 돼'), sk('한솔테크 계약금 입금 처리해도 돼'), sk('한솔테크 사업자등록증 받은 걸로 해도 돼')])
     check("D-807 분명히 시킨 말은 그대로 바로 — '옮겨 줘' · '바꿔 줘' · '완료해 줘' · '적어 줘' · '입금 처리해 줘' · '받은 걸로 해 줘' / 말 끝이 아닌 '…도 돼' 는 상관없음", sk('한솔테크 2차 미팅으로 옮겨 줘') === 'stage' && sk('한솔테크 전화번호 010-1111-2222로 바꿔 줘') === 'client-edit' && sk('세무사 통화 완료해 줘') === 'todo-edit' && sk('주유비 6만 원 비용으로 적어 줘') === 'money-write' && sk('한솔테크 계약금 입금 처리해 줘') === 'fee:sure' && sk('한솔테크 사업자등록증 받은 걸로 해 줘') === 'doc-tick:sure' && askish('옮겨도 돼?') && askish('바꿔야 하나') && !askish('와도 돼서 내일로 미뤄 줘') && !askish('옮겨 줘'), [sk('한솔테크 계약금 입금 처리해 줘'), sk('한솔테크 사업자등록증 받은 걸로 해 줘'), sk('세무사 통화 완료해 줘')])
+  }
+  // D-808 · D-809
+  {
+    const sk = (q: string) => { const p = planCommand(normalizeSpoken(q), { today: T, clients: cs }); return !p ? 'null' : p.kind === 'stage' ? `stage:${p.cmd.clientId}:${p.cmd.stage}` : p.kind === 'inbox' ? `inbox:${p.ask.what}` : p.kind }
+    check("D-808 '○○ 계약했어 · 오늘 계약했어요 · 계약 따냈어' → 계약 완료(창을 연다) / 들은 말 · 앞일 · 부정 · 묻는 말 · 계약서 · 계약금 · 재계약은 아님", sk('한솔테크 계약했어') === 'stage:c3:contracted' && sk('한솔테크 오늘 계약했어요') === 'stage:c3:contracted' && sk('한솔테크랑 계약 따냈어') === 'stage:c3:contracted' && sk('한솔테크 계약 됐어') === 'stage:c3:contracted' && sk('한솔테크 계약했대') !== 'stage:c3:contracted' && sk('한솔테크 계약하기로 했어') !== 'stage:c3:contracted' && sk('한솔테크 계약 안 했어') === 'null' && sk('한솔테크 계약했어?') !== 'stage:c3:contracted' && sk('한솔테크 계약서 보냈어') !== 'stage:c3:contracted' && sk('한솔테크 계약금 받았어').startsWith('fee') && sk('한솔테크 재계약했어') !== 'stage:c3:contracted' && sk('한솔테크 언제 계약했어') === 'client' && !sk('계약했어').startsWith('stage'), [sk('한솔테크 계약했어'), sk('한솔테크 오늘 계약했어요'), sk('한솔테크 계약했대'), sk('한솔테크 계약서 보냈어'), sk('한솔테크 재계약했어')])
+    {
+      const lead = normalizeClientOps({ id: 'c3', companyName: '한솔테크(주)', status: 'waiting' } as never)
+      const o = stageOutcome(stageCommand('한솔테크 계약했어', cs)!, lead)
+      check('D-808 계약 전 업체 → 저장하지 않고 영업 보드의 계약 완료 창으로(금액 · 받을 돈은 사람이 확인)', o.type === 'go' && o.path === '/sales/board?close=c3' && /계약 완료 창/.test(o.toast), o.type === 'go' ? o.path : o.type)
+    }
+    check("D-809 '알림 뭐 있어 · 알림 읽어 줘 · 새 알림 있어 · 알림 몇 개야' → 지금 챙길 알림 / 켜고 끄는 말 · 안 온다는 말 · 업체 이름이 있는 말은 아님", sk('알림 뭐 있어') === 'inbox:alerts' && sk('알림 읽어 줘') === 'inbox:alerts' && sk('새 알림 있어') === 'inbox:alerts' && sk('알림 몇 개야') === 'inbox:alerts' && sk('알림 보여 줘') === 'inbox:alerts' && sk('알림 꺼 줘') !== 'inbox:alerts' && sk('알림이 안 와') !== 'inbox:alerts' && sk('알림 어떻게 켜') !== 'inbox:alerts' && sk('한솔테크 알림 뭐 있어') !== 'inbox:alerts' && sk('새 상담 신청 있어') === 'inbox:leads', [sk('알림 뭐 있어'), sk('알림 읽어 줘'), sk('알림 꺼 줘'), sk('한솔테크 알림 뭐 있어')])
+    {
+      const none = alertsResult({ critical: [], hello: 0, uploads: 0, jobs: [] })
+      const some = alertsResult({ critical: Array.from({ length: 7 }, (_, i) => ({ clientName: `업체${i + 1}`, title: `업무 마감 지남 ${i + 1}` })), hello: 2, uploads: 3, jobs: [{ label: '콘텐츠 뽑기', state: 'done' }] })
+      check("D-809 알림 한 장 — 종과 같은 셈(급한 경고 수 + 상담 신청 1 + 올린 서류 1 + 끝난 작업) · 머리 글에는 수만(업체 이름 0) · 끝난 작업 → 상담 신청 → 올린 서류 → 급한 경고 5줄 + '그 밖에' · 없으면 없다고 · AI 로 안 넘김", none.rows.length === 0 && /없어요/.test(none.title) && some.title === '지금 챙길 것 10건 — 급한 경고 7건' && !/업체\d/.test(some.title) && some.rows.length === 8 && some.rows[0].label === '끝난 작업' && some.rows[1].value === '2건 — 첫 인사 전' && some.rows[2].value === '3개 — 서류함에 넣기 전' && some.rows[3].label === '업체1' && (some.notes ?? []).some((n) => /그 밖에 급한 경고 2건/.test(n)) && some.aiText === '' && some.links[0].path === '/?notices=1' && cardOnly(planCommand('알림 뭐 있어', { today: T, clients: cs })), { title: some.title, rows: some.rows.length })
+    }
   }
   // D-803
   check("D-803 말투 넓히기 — '○○ 언제 계약했어 · 계약일 언제야' → 계약 한 줄 · '백업 받아 줘' → 설정 › 데이터(묻는 말은 아님) · '새 할 일 …' · '할 일: …' → 할 일 넣기(묻는 말 · 한 낱말은 아님)", pk('한솔테크 언제 계약했어') === 'client:info:contract' && pk('한솔테크 계약일 언제야') === 'client:info:contract' && pk('한솔테크 계약 언제 끝나') === 'client:info:contract' && pk('백업 받아 줘') === 'open:/settings?tab=data' && pk('자료 백업 좀 받아 줘') === 'open:/settings?tab=data' && pk('백업 어떻게 해') === 'null' && pk('새 할 일 내일 세무사 통화') === 'todo' && pk('할 일: 금요일 견적서 보내기') === 'todo' && pk('새 일정 뭐 있어') === 'schedule' && pk('새 일정 잡혔어') === 'null' && pk('새 업체 미래상사 등록해 줘').startsWith('open:/ops/clients?new=1'), [pk('한솔테크 언제 계약했어'), pk('백업 받아 줘'), pk('새 할 일 내일 세무사 통화'), pk('할 일: 금요일 견적서 보내기'), pk('새 일정 잡혔어')])
