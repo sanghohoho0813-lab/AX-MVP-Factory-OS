@@ -1,0 +1,46 @@
+/**
+ * D-761 오른쪽 대화 판 · 모듈 대화창에서 말한 명령 — 어디서 말해도 같은 길로.
+ *   화면 열기(업체 · 계산기 · 절세 설계)는 바로 그 화면으로, 일 시키기(할 일 · 급여 · 콘텐츠 · 일정)는 AI 비서가 이어서(결과 한 장 + 설명).
+ * 그 화면의 대화창이 원래 잘 답하는 것(세금 계산기 대화창의 급여 · 마케팅 화면의 글 쓰기)은 가로채지 않는다(skipTax · skipContent).
+ */
+import type { ScreenHit } from '../../content/screenSearch'
+import type { NamedClient } from '../homeAsk/homeAsk'
+import { openCommandTarget } from '../homeAsk/homeOpen'
+import { planCommand, planHeard } from './router'
+
+export interface Handoff {
+  path: string
+  /** 알림 한 줄 */
+  toast: string
+  /** 찾기 창 맨 위 '바로 하기' 줄 이름 */
+  label: string
+}
+
+export function commandHandoff(
+  text: string,
+  today: string,
+  opts: {
+    allowAssistant: boolean
+    /** 세금 계산기 대화창 — 급여 · 절세 설계 · 세금 계산기로 가는 말은 그 대화창이 답한다(가로채지 않음) */
+    skipTax?: boolean
+    skipContent?: boolean
+    clients?: readonly NamedClient[]
+    /** 고객 계정(기본 OS 만) — 전문 모듈로 가는 길은 열지 않는다 */
+    basic?: boolean
+    /** 화면 이름 찾기(찾기 창과 같은 표 · 이 계정에 보이는 화면만) — 있으면 '일정 열어 줘' 도 그 화면으로 */
+    search?: (q: string) => readonly ScreenHit[]
+  },
+): Handoff | null {
+  const t = String(text ?? '').trim()
+  if (t.length < 4) return null
+  const plan = planCommand(t, { today, clients: opts.clients ?? [], basic: opts.basic })
+  if (!plan) {
+    const hit = opts.search ? openCommandTarget(t, (q) => opts.search!(q).filter((h) => !h.path.startsWith('/guide'))) : null
+    return hit ? { path: hit.path, toast: `${hit.label} 화면을 열었어요`, label: `${hit.label} 열기` } : null
+  }
+  if (opts.skipTax && (plan.kind === 'salary' || (plan.kind === 'open' && plan.path.startsWith('/tools/tax')))) return null
+  if (plan.kind === 'open') return { path: plan.path, toast: `${plan.label} 화면을 열었어요`, label: `${plan.label} 열기` }
+  if (plan.kind === 'content' && opts.skipContent) return null
+  if (!opts.allowAssistant) return null
+  return { path: `/assistant?ask=${encodeURIComponent(t.slice(0, 1000))}`, toast: 'AI 비서에서 바로 하고 있어요 — 작업판에서 진행이 보여요', label: `AI 비서가 바로 하기 — ${planHeard(plan)}` }
+}

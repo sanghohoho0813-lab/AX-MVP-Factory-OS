@@ -144,6 +144,7 @@
     "qa:money": "node e2e/money.mjs",
     "qa:pilot": "node e2e/pilot.mjs",
     "qa:voicetodo": "node e2e/voicetodo.mjs",
+    "qa:voicecmd": "node e2e/voicecmd.mjs",
     "qa:homeask": "node e2e/homeask.mjs",
     "qa:isolation": "node e2e/isolation.mjs",
     "qa:db": "bash scripts/db-local/run.sh && bash scripts/db-local/run-0019-seed.sh && bash scripts/db-local/run-0022-owner.sh && bash scripts/db-local/run-0024-customer.sh && bash scripts/db-local/run-ops-bundle.sh && bash scripts/db-local/run-growth-bundle.sh",

@@ -9,7 +9,8 @@ import { todayLocalDate } from '../../lib/appClock'
  * D-350 1주일치 쓰는 중 — 어느 화면에서나 아래에 작게(대표: "멈춤을 안 누르면 뒤로 가기 · 고객 관리 · 특허 벤처를 눌러도 알아서 돌아가게").
  * 쓰는 중이면 [보기] · [멈추기], 다 썼는데 아직 안 봤으면 '다 썼어요' [보기] · 닫기. 1주일치 화면에 있으면 띄우지 않는다(그 화면에 다 있다).
  */
-export function WeekRunDock() {
+/** inline — 작업판(JobDock) 안에 쌓을 때는 제 자리를 따로 잡지 않는다(겹치지 않게) */
+export function WeekRunDock({ inline = false }: { inline?: boolean } = {}) {
   const version = useSyncExternalStore(subscribeWeek, weekVersion)
   const active = useMemo(() => activeWeekRun(), [version]) // eslint-disable-line react-hooks/exhaustive-deps
   const { pathname, search } = useLocation()
@@ -30,7 +31,7 @@ export function WeekRunDock() {
   return (
     <div
       role="status"
-      className="no-print fixed bottom-[calc(4.35rem+env(safe-area-inset-bottom))] left-4 z-30 flex max-w-[calc(100vw-6rem)] items-center gap-1.5 rounded-full border border-violet-200 bg-white py-1 pr-1 pl-3 shadow-(--shadow-overlay) lg:right-[calc(var(--dock-float,0px)+var(--side-reserve,0px)+5rem)] lg:bottom-6 lg:left-auto"
+      className={`no-print ${inline ? 'relative max-w-full' : 'fixed bottom-[calc(4.35rem+env(safe-area-inset-bottom))] left-4 z-30 max-w-[calc(100vw-6rem)] lg:right-[calc(var(--dock-float,0px)+var(--side-reserve,0px)+5rem)] lg:bottom-6 lg:left-auto'} flex items-center gap-1.5 rounded-full border border-violet-200 bg-white py-1 pr-1 pl-3 shadow-(--shadow-overlay)`}
       data-testid="week-dock"
       data-state={running ? 'running' : 'done'}
     >

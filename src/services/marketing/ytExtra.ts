@@ -80,6 +80,18 @@ function readCache(slot: string, ids: string): YtFeed | null {
   }
 }
 
+/** D-761 화면 밖(말로 시킨 콘텐츠)에서 — 마지막으로 받아 둔 추가 채널 자료(어느 묶음이든 · 없으면 null) */
+export function readExtraFeed(): YtFeed | null {
+  try {
+    const raw = localStorage.getItem(EXTRA_KEY)
+    if (!raw) return null
+    const v = JSON.parse(raw) as { feed?: YtFeed }
+    return v.feed && Array.isArray(v.feed.videos) && Array.isArray(v.feed.channels) ? v.feed : null
+  } catch {
+    return null
+  }
+}
+
 function writeCache(slot: string, ids: string, feed: YtFeed) {
   try {
     localStorage.setItem(EXTRA_KEY, JSON.stringify({ slot, ids, feed }))

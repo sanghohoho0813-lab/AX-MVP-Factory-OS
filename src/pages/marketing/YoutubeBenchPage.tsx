@@ -71,7 +71,6 @@ import {
   type GroupStat,
   type Prepared,
   type Topic,
-  type YtFeed,
   type YtPeriod,
   type YtType,
   type YtVideo,
@@ -114,23 +113,7 @@ import { WeekView } from './radar/WeekView'
 import { WeekProjects } from './radar/WeekProjects'
 import { brandPicks, briefCores } from '../../services/marketing/brandAngle'
 
-/** D-351 '내 본업으로 잇기' 칩에서 고른 것(후보 키 → 본업 id · '' = 그대로) — 이 브라우저에 */
-const BRAND_CHOICE_KEY = 'axmvp.mkbrand.v1'
-function readBrandChoice(): Map<string, string> {
-  try {
-    const v = JSON.parse(window.localStorage.getItem(BRAND_CHOICE_KEY) ?? '{}') as Record<string, unknown>
-    return new Map(Object.entries(v).filter((e): e is [string, string] => typeof e[1] === 'string').slice(0, 60))
-  } catch {
-    return new Map()
-  }
-}
-function writeBrandChoice(m: ReadonlyMap<string, string>): void {
-  try {
-    window.localStorage.setItem(BRAND_CHOICE_KEY, JSON.stringify(Object.fromEntries([...m.entries()].slice(-60))))
-  } catch {
-    /* 저장이 막혀도 이번 접속 동안은 그대로 */
-  }
-}
+import { readBrandChoice, withoutDisabled, writeBrandChoice } from '../../services/marketing/hotPicks'
 import { weekRequests, weekSetup, weekStart } from '../../services/marketing/weekPlan'
 import { openWeekSync, startWeekAi, subscribeWeek, weekSaved, weekSync, weekVersion } from '../../services/marketing/weekRun'
 import { Peek, PeekProvider } from './radar/EvidencePeek'
@@ -185,14 +168,6 @@ function viewOf(raw: string | null): View {
   return (RADAR_VIEWS.some((v) => v.key === raw) ? raw : 'plan') as View
 }
 
-/** 꺼 둔 채널은 계산에서 뺀다(내 채널은 끌 수 없다) */
-function withoutDisabled(feed: YtFeed, overrides: Readonly<Record<string, { enabled?: boolean }>>): YtFeed {
-  const off = new Set(Object.entries(overrides).filter(([, o]) => o.enabled === false).map(([id]) => id))
-  if (off.size === 0) return feed
-  const keep = feed.channels.filter((c) => c.mine || !off.has(c.id))
-  const ids = new Set(keep.map((c) => c.id))
-  return { ...feed, channels: keep, videos: feed.videos.filter((v) => ids.has(v.ch)) }
-}
 
 /** D-239 탭마다 AI 도우미 질문 — 대표 지시: 이번 주 찍을 것 TOP5 · 벤치마킹 · 인기 급상승 참고 · 내 콘텐츠 자세히 */
 const RADAR_ASSIST: Record<string, string[]> = {

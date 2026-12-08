@@ -1,0 +1,107 @@
+/**
+ * D-760 '이렇게 넣을게요' 판의 상태 · 넣기 · 되돌리기 — 오늘 대화창과 AI 비서가 같이 쓴다(D-761).
+ * 넣기는 업무 일기 할 일(draftFields) · 일부만 넣고 끊기면 못 넣은 줄만 판에 · 되돌리기는 넣은 것 지우고 판이 돌아온다.
+ */
+import { useContext, useState } from 'react'
+import { AuthContext } from '../../auth/authContext'
+import { createJournalEntry, deleteJournalEntry } from '../../services/journalService'
+import { draftFields } from '../../services/journalKind'
+import { todoCommandSummary, type TodoCommandItem } from '../../services/homeAsk/todoCommand'
+import { todayLocalDate } from '../../lib/appClock'
+import { errorText } from '../../lib/errorText'
+import { useToast } from '../ui/toastContext'
+import type { JournalEntry } from '../../types/bridge'
+import type { CmdItem } from './TodoCommandCard'
+
+export interface TodoCmdState {
+  q: string
+  items: CmdItem[]
+  saved: JournalEntry[]
+  busy: boolean
+}
+
+export function useTodoCommand(onRecorded?: () => void) {
+  const auth = useContext(AuthContext)
+  const { showToast } = useToast()
+  const [cmd, setCmd] = useState<TodoCmdState | null>(null)
+
+  /** 판 열기 — 업체가 안 붙은 업무 줄은 고른 업체(pinned)에 */
+  const start = (q: string, items: readonly TodoCommandItem[], pinned = '') => {
+    const stamp = Date.now().toString(36)
+    setCmd({ q: q.trim(), items: items.map((it, i) => ({ ...it, clientId: it.clientId ?? (pinned && it.kind === 'work' ? pinned : null), key: `${stamp}_${i}` })), saved: [], busy: false })
+  }
+
+  const save = async () => {
+    if (!cmd || cmd.busy) return
+    const items = cmd.items.filter((it) => it.content.trim())
+    if (items.length === 0) return setCmd(null)
+    setCmd({ ...cmd, busy: true })
+    const today = todayLocalDate()
+    const made: JournalEntry[] = []
+    const left: CmdItem[] = []
+    let failure: unknown = null
+    for (const it of items) {
+      if (failure) {
+        left.push(it)
+        continue
+      }
+      try {
+        made.push(
+          await createJournalEntry(auth?.currentWorkspaceId ?? null, auth?.session?.user.id ?? null, {
+            entryType: 'follow_up',
+            entryDate: today,
+            content: it.content.trim(),
+            clientId: it.kind === 'work' ? it.clientId : null,
+            ...draftFields({ kind: it.kind, daily: it.daily, dueDate: it.date || today }),
+          }),
+        )
+      } catch (e) {
+        failure = e
+        left.push(it)
+      }
+    }
+    if (made.length) onRecorded?.()
+    if (failure) {
+      // 넣은 것은 그대로 · 못 넣은 줄만 판에 남긴다(다시 누르면 그 줄만)
+      setCmd({ ...cmd, items: left, saved: [...cmd.saved, ...made], busy: false })
+      showToast(made.length ? `${made.length}개는 넣었고 ${left.length}개는 못 넣었어요 — [넣기] 를 한 번 더 눌러 주세요` : errorText(failure, '할 일을 넣지 못했어요 — 잠시 뒤 다시 눌러 주세요'))
+      return
+    }
+    const all = [...cmd.saved, ...made]
+    setCmd({ ...cmd, items, saved: all, busy: false })
+    showToast(`할 일 ${all.length}개를 넣었어요 · ${todoCommandSummary(items, today)}`)
+  }
+
+  const undo = async () => {
+    if (!cmd || cmd.busy || cmd.saved.length === 0) return
+    setCmd({ ...cmd, busy: true })
+    const kept: JournalEntry[] = []
+    for (const e of cmd.saved) {
+      try {
+        await deleteJournalEntry(e)
+      } catch {
+        kept.push(e)
+      }
+    }
+    onRecorded?.()
+    if (kept.length) {
+      setCmd({ ...cmd, saved: kept, busy: false })
+      showToast('몇 개는 되돌리지 못했어요 — 할 일 목록에서 지워 주세요')
+      return
+    }
+    // 판이 돌아온다 — 고쳐서 다시 넣을 수 있게
+    setCmd({ ...cmd, saved: [], busy: false })
+    showToast('되돌렸어요 — 고쳐서 다시 넣을 수 있어요')
+  }
+
+  return {
+    cmd,
+    start,
+    save,
+    undo,
+    setItems: (items: CmdItem[]) => setCmd((c) => (c ? { ...c, items } : c)),
+    close: () => setCmd(null),
+    /** 다른 말을 보내면 접는다(넣는 중이면 그대로) */
+    fold: () => setCmd((c) => (c && !c.busy ? null : c)),
+  }
+}

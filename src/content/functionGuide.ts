@@ -25,6 +25,15 @@ export interface FunctionGuide extends MenuGuide {
 
 export const FUNCTION_GUIDES: Readonly<Record<string, FunctionGuide>> = {
   // ---------------------------------------------------------------- D-711 AI 비서(구독 고객 화면에는 없다)
+  'fn-assistant-voice': {
+    label: '말로 시키기',
+    menu: 'assistant',
+    what: "마이크를 누르고 시킬 일을 말해요. '오늘 콘텐츠 3개 뽑아 줘' · '대표 월급 800 인데 세금 20% 안으로' 처럼요.",
+    why: '메뉴를 찾아 들어가 칸을 채우지 않고, 말 한 마디로 맞는 모듈을 돌리려고 있어요.',
+    effect: '모듈이 먼저 계산한 결과 한 장이 오고, 그 결과로 AI 가 설명해요. 일을 시켜 놓고 다른 대화에서 또 시켜도 돼요.',
+    next: '모듈마다 말로 시킬 수 있는 일을 더 넓혀요.',
+    basicHidden: true,
+  },
   'fn-assistant-doc': {
     label: '문서 카드',
     menu: 'assistant',
@@ -159,6 +168,15 @@ export const FUNCTION_GUIDES: Readonly<Record<string, FunctionGuide>> = {
     why: '메뉴를 여러 번 누르지 않고 바로 그 업체 · 그 화면으로 가려고 있어요.',
     effect: '전화가 왔을 때 이름 두 글자만 쳐도 그 업체 화면이 열려요. \'스레드\' · \'엑셀\' 처럼 하고 싶은 일을 쳐도 그 화면으로 가요.',
     next: '적어 둔 메모 · 서류 이름까지 찾게 넓혀요.',
+  },
+  'fn-jobs': {
+    label: '작업판',
+    menu: 'top',
+    what: '시켜 둔 일이 화면 아래에 \'작업 2개 하는 중 · 12초\' 처럼 보여요. 누르면 일마다 지난 시간 · [보기] · [멈추기].',
+    why: '일을 시켜 놓고 다른 화면으로 가도, 그 일이 돌아가는지 끝났는지 알려고 있어요.',
+    effect: '여러 일을 한꺼번에 시키고 다른 일을 해도 돼요. 끝나면 [보기] 로 결과가 있는 곳으로 가요.',
+    next: '끝난 일을 알림(종)에도 남기게 넓혀요.',
+    basicHidden: true,
   },
   'fn-bell': {
     label: '지금 챙길 것(종)',

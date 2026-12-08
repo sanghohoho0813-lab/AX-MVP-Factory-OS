@@ -10,8 +10,20 @@
  * 저장: 기존 모듈 기록(새 표 · 운영 SQL 0). AI: 서버 단추 assistant.chat(문지기 · 팀장/고객 모델 제한 · 내부 자료 잠금 그대로).
  */
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
-import { useSearchParams } from 'react-router-dom'
-import { Brain, Building2, ChevronRight, Download, History, ListIcon, ListTodo, Loader2, MessageSquarePlus, MessageSquareText, Mic, Paperclip, SendHorizontal, Square, X } from 'lucide-react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
+import { Brain, Building2, Check, ChevronRight, Download, History, ListIcon, ListTodo, Loader2, MessageSquarePlus, MessageSquareText, Mic, Paperclip, SendHorizontal, Square, X } from 'lucide-react'
+import { planCommand, type CommandPlan } from '../services/command/router'
+import { runCommand, runnable } from '../services/command/runner'
+import { commandSection, type CommandResult } from '../services/command/types'
+import { startJob } from '../services/jobs/jobBus'
+import { useLazyScreenSearch, type ScreenSearchFn } from '../components/guide/useLazyScreenSearch'
+import { openCommandTarget } from '../services/homeAsk/homeOpen'
+import { useDictation, type DictationEnd } from '../lib/useDictation'
+import { joinSpoken } from '../lib/dictation'
+import { DictationBar } from '../components/chat/DictationBar'
+import { TodoCommandCard } from '../components/home/TodoCommandCard'
+import { useTodoCommand } from '../components/home/useTodoCommand'
+import { homeAliases } from '../services/homeAsk/homeAskStore'
 import { AuthContext } from '../auth/authContext'
 import { useAiAssistAccess } from '../auth/ownerAiAccess'
 import { useViewingPilot } from '../auth/osAccess'
@@ -100,6 +112,8 @@ export function AssistantPage() {
   const [loaded, setLoaded] = useState(false)
   const [loadError, setLoadError] = useState('')
   const [text, setText] = useState('')
+  // D-761 화면 이름 찾기(오늘 대화창과 같은 표) — 글을 적기 시작하면 받는다
+  const screens = useLazyScreenSearch(text.trim().length > 0)
   const [files, setFiles] = useState<ChatAttachment[]>([])
   // D-715 PDF · 한글 · 사진을 글로 읽는 동안(무엇을 · 얼마나)
   const [reading, setReading] = useState<{ name: string; label: string; ratio: number } | null>(null)
@@ -112,17 +126,40 @@ export function AssistantPage() {
   const [listOpen, setListOpen] = useState(false)
   const [pickOpen, setPickOpen] = useState(false)
   const [pickQ, setPickQ] = useState('')
-  const [busy, setBusy] = useState<Busy | null>(null)
+  // D-762 대화마다 따로 — 한 대화가 답을 쓰는 동안 다른 대화를 열어 또 시킬 수 있다(작업판에 둘 다 보인다)
+  const [busyMap, setBusyMap] = useState<Record<string, Busy>>({})
   const [, setTick] = useState(0)
   const scrollRef = useRef<HTMLDivElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const convsRef = useRef<Conversation[]>([])
   const memRef = useRef<Memory[]>([])
+  const activeIdRef = useRef('')
   convsRef.current = convs
   memRef.current = memories
+  activeIdRef.current = activeId
+  // D-762 끝난 순간 그 대화를 보고 있으면 작업판에 '끝남' 줄을 남기지 않는다
+  const mountedRef = useRef(true)
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
 
   const active = useMemo(() => convs.find((c) => c.id === activeId) ?? draftConv, [convs, activeId, draftConv])
+  /** 지금 보는 대화가 쓰는 중인 답(다른 대화가 쓰는 중이어도 이 대화는 막지 않는다) */
+  const busy: Busy | null = busyMap[active.id] ?? null
+  const anyBusy = Object.keys(busyMap).length > 0
+  const navigate = useNavigate()
+  const setBusyOf = useCallback((id: string, f: (b: Busy | undefined) => Busy | undefined) => setBusyMap((m) => {
+    const next = f(m[id])
+    if (next === m[id]) return m
+    const copy = { ...m }
+    if (next) copy[id] = next
+    else delete copy[id]
+    return copy
+  }), [])
   const clientName = useCallback((id: string) => (id ? clients.find((c) => c.id === id)?.companyName ?? '' : ''), [clients])
 
   // 처음 — 대화 · 기억 · 업체 · 할 일을 함께 읽는다(못 읽은 것이 있어도 화면은 연다)
@@ -208,7 +245,7 @@ export function AssistantPage() {
     askedRef.current = q
     setPanel(null)
     // AI 를 못 쓰는 때(권한 · 팀장 화면 보기 · 다른 답을 쓰는 중)는 질문칸에만 넣어 둔다
-    if (access === 'no' || access === 'setup' || viewing || busy) {
+    if (access === 'no' || access === 'setup' || viewing) {
       setText(q)
       return
     }
@@ -255,10 +292,10 @@ export function AssistantPage() {
 
   // 쓰는 중 — 1초마다 걸린 시간
   useEffect(() => {
-    if (!busy) return
+    if (!anyBusy) return
     const t = window.setInterval(() => setTick((n) => n + 1), 1000)
     return () => window.clearInterval(t)
-  }, [busy])
+  }, [anyBusy])
 
   // 새 말 · 쓰는 중이면 맨 아래로
   useEffect(() => {
@@ -282,7 +319,6 @@ export function AssistantPage() {
   )
 
   const startNew = (closeList = true) => {
-    if (busy) return
     setActiveId('')
     setDraftConv(newConv(owner, ''))
     setPanel(null)
@@ -295,11 +331,37 @@ export function AssistantPage() {
   const currentConv = (id: string): Conversation | undefined => convsRef.current.find((c) => c.id === id)
 
   /** 묻기 — 내 말을 대화에 넣고(바로 저장) → 보낼 자료 묶기 → 서버 → 답 · 기억 · 저장 */
+  const todo = useTodoCommand(() => void listJournal(ws).then(setJournal).catch(() => undefined))
   const send = async (raw: string, attach: ChatAttachment[] = files, base?: Conversation) => {
     const question = raw.trim()
-    if ((!question && !attach.length) || busy || access === 'no' || access === 'setup' || viewing) return
-    const now = nowIso()
     const start = base ?? active
+    if ((!question && !attach.length) || busyMap[start.id] || access === 'no' || access === 'setup' || viewing) return
+    // D-761 말 한 마디로 일 시키기 — 화면 열기 · 할 일 넣기는 바로 · 급여 계산 · 콘텐츠 · 일정은 모듈이 먼저 결과(규칙) → AI 는 그 결과로 설명
+    const plan: CommandPlan | null = attach.length ? null : planCommand(question, { today, clients, aliases: homeAliases() })
+    if (plan?.kind === 'open') {
+      setText('')
+      navigate(plan.path)
+      showToast(`${plan.label} 화면을 열었어요`)
+      return
+    }
+    if (plan?.kind === 'todo') {
+      setText('')
+      todo.start(question, plan.items, start.clientId)
+      return
+    }
+    // D-761 '일정 열어 줘' 처럼 화면 이름을 여는 말 — 오늘 대화창과 같은 규칙(맞는 화면이 분명할 때만 · AI 0)
+    if (!plan && !attach.length) {
+      const search: ScreenSearchFn | null = screens.search ?? (await screens.ensure().catch(() => null))
+      const target = search ? openCommandTarget(question, (q) => search(q, 3).filter((h) => !h.path.startsWith('/guide'))) : null
+      if (target) {
+        setText('')
+        navigate(target.path)
+        showToast(`${target.label} 화면을 열었어요`)
+        return
+      }
+    }
+    todo.fold()
+    const now = nowIso()
     const isNew = !convsRef.current.some((c) => c.id === start.id)
     const userMsg: ChatMessage = { id: `m_${generateId()}`, role: 'user', text: question, at: now, ...(attach.length ? { attachments: attach } : {}) }
     const prior = start.messages.filter((m) => !m.error)
@@ -309,8 +371,27 @@ export function AssistantPage() {
     setText('')
     setFiles([])
     const abort = new AbortController()
-    setBusy({ convId: conv.id, startedAt: Date.now(), sent: null, abort })
+    setBusyOf(conv.id, () => ({ convId: conv.id, startedAt: Date.now(), sent: null, abort }))
     const ask = question || '첨부한 글을 정리해 줘'
+    // 모듈 결과 — 대화에 '도우미' 결과 한 장으로 먼저(AI 를 못 써도 답이 비지 않게)
+    let moduleResult: CommandResult | null = null
+    if (runnable(plan)) {
+      try {
+        moduleResult = await runCommand(plan, { workspaceId: ws, today, clients, loadJournal: async () => journal, source: 'assistant', path: `/assistant?c=${conv.id}`, seenIf: () => mountedRef.current && activeIdRef.current === conv.id && document.visibilityState === 'visible' })
+      } catch {
+        moduleResult = null
+      }
+      if (moduleResult) {
+        conv = withMessage(currentConv(conv.id) ?? conv, { id: `m_${generateId()}`, role: 'assistant', text: moduleResult.title, at: nowIso(), command: moduleResult, note: '모듈 계산(규칙)' }, nowIso())
+        putConv(conv)
+        // 일정 묻기 · 계산이 안 된 것은 결과 한 장으로 끝(AI 를 다시 부르지 않는다)
+        if (plan?.kind === 'schedule' || !moduleResult.ok) {
+          setBusyOf(conv.id, () => undefined)
+          return
+        }
+      }
+    }
+    const job = startJob({ label: `AI 비서 · ${titleFrom(question, attach).slice(0, 40)}`, source: 'assistant', path: `/assistant?c=${conv.id}`, detail: '답 쓰는 중', stop: () => abort.abort(), seenIf: () => mountedRef.current && activeIdRef.current === conv.id && document.visibilityState === 'visible' })
     try {
       const { buildTurnContext, runTurn } = await import('../services/assistant/turn')
       const ctx = await buildTurnContext({
@@ -330,9 +411,10 @@ export function AssistantPage() {
           const [subscriptions, expenses, settings, incomes] = await Promise.all([f.listSubscriptions(ws), f.listExpenses(ws), f.loadSettings(ws), f.listIncomes(ws)])
           return { subscriptions, expenses, settings, incomes }
         },
+        extra: moduleResult ? [commandSection(moduleResult)] : undefined,
       })
-      setBusy((b) => (b && b.convId === conv.id ? { ...b, sent: ctx.sent } : b))
-      const res = await runTurn(ctx, ask, abort.signal, (t) => setBusy((b) => (b && b.convId === conv.id ? { ...b, preview: t } : b)))
+      setBusyOf(conv.id, (b) => (b ? { ...b, sent: ctx.sent } : b))
+      const res = await runTurn(ctx, moduleResult ? `${ask}\n(위 '모듈 계산 결과' 의 숫자 · 글은 그대로 두고, 무엇부터 하면 좋은지 · 조심할 점만 짧게 덧붙여 줘)` : ask, abort.signal, (t) => setBusyOf(conv.id, (b) => (b ? { ...b, preview: t } : b)))
       const split = splitAnswer(res.answer, '')
       // 기억 — 답이 고른 것 + "기억해 줘: …" (이미 있는 것 · 겹침 빼고 · 첨부면 '배운 것')
       const explicit = explicitMemory(question)
@@ -367,16 +449,22 @@ export function AssistantPage() {
       }
       conv = withMessage(currentConv(conv.id) ?? conv, botMsg, nowIso())
       putConv(conv)
-      // 문서를 만들었으면 오른쪽 판에 바로 연다(Claude 처럼)
-      if (split.docs.length) setPanel({ kind: 'doc', msgId: botMsg.id, index: 0 })
+      job.done({ detail: '답했어요' })
+      // 문서를 만들었으면 오른쪽 판에 바로 연다(Claude 처럼) — 지금 그 대화를 보고 있을 때만
+      if (split.docs.length && activeIdRef.current === conv.id) setPanel({ kind: 'doc', msgId: botMsg.id, index: 0 })
     } catch (e) {
       const msg = e instanceof AssistError ? e.message : '답을 받지 못했어요 — 다시 보내 주세요.'
-      if (!(e instanceof AssistError && e.code === 'aborted')) {
+      if (e instanceof AssistError && e.code === 'aborted') job.stopped()
+      else if (moduleResult) {
+        // 모듈 결과는 이미 대화에 있다 — AI 설명만 못 붙인 것(오류 줄을 더하지 않는다)
+        job.fail('설명은 못 붙였어요 — 결과는 대화에 있어요')
+      } else {
+        job.fail(msg)
         conv = withMessage(currentConv(conv.id) ?? conv, { id: `m_${generateId()}`, role: 'assistant', text: '', at: nowIso(), error: msg }, nowIso())
         putConv(conv)
       }
     } finally {
-      setBusy(null)
+      setBusyOf(conv.id, () => undefined)
     }
   }
 
@@ -415,7 +503,45 @@ export function AssistantPage() {
     setEditingId(userId)
     setTimeout(() => inputRef.current?.focus(), 0)
   }
+  // D-759 · D-761 말로 적기 — 조용해도 3분까지 · 파동 · [✓] 끝 · [✕] 버림 · 듣는 중 [보내기] = 끝 + 보내기(오늘 대화창과 같은 마이크)
+  const [micBase, setMicBase] = useState('')
+  const sendAfterMic = useRef(false)
+  const dict = useDictation((said: string, why: DictationEnd) => {
+    const full = joinSpoken(micBase, said)
+    setText(full)
+    if (why === 'idle') showToast('3분 동안 말이 없어 받아 적기를 멈췄어요 — 적은 글은 그대로예요')
+    else if (why === 'max') showToast('10분이 지나 받아 적기를 멈췄어요 — 이어서 말하려면 마이크를 다시 눌러 주세요')
+    else if (why === 'hidden') showToast('화면을 벗어나 받아 적기를 멈췄어요 — 적은 글은 그대로예요')
+    if (sendAfterMic.current) {
+      sendAfterMic.current = false
+      if (full.trim()) void send(full)
+    }
+  })
+  const listening = dict.listening
+  const { error: micError, clearError: clearMicError } = dict
+  useEffect(() => {
+    if (!micError) return
+    showToast(micError)
+    clearMicError()
+  }, [micError, clearMicError, showToast])
+  const liveText = listening ? joinSpoken(micBase, dict.text, dict.interim) : text
+  const startMic = () => {
+    setMicBase(text)
+    sendAfterMic.current = false
+    dict.start()
+  }
+  const cancelMic = () => {
+    sendAfterMic.current = false
+    dict.cancel()
+    setText(micBase)
+  }
+
   const submit = () => {
+    if (listening) {
+      sendAfterMic.current = true
+      dict.stop('user')
+      return
+    }
     if (hearing || reading) return
     if (editingId) {
       const idx = active.messages.findIndex((m) => m.id === editingId)
@@ -469,7 +595,6 @@ export function AssistantPage() {
   const openAct = panel?.kind === 'activityDoc' ? activities.find((a) => a.id === panel.id) : undefined
   /** D-712 [이 글로 대화] — 화면에서 한 일을 첨부한 새 대화(업체가 있으면 그 업체로 묶는다) */
   const startFromActivity = (a: ActivityEntry) => {
-    if (busy) return
     startNew()
     if (a.clientId) setDraftConv(newConv(owner, a.clientId))
     setFiles([{ name: `${a.label || '화면'} · ${a.title}`.slice(0, 120), chars: a.body.length, text: a.body }])
@@ -652,7 +777,6 @@ export function AssistantPage() {
   const runBrief = (b: BriefChip) => {
     if (b.key === 'todo') void send(b.ask, [])
     else if (b.key === 'conv') {
-      if (busy) return
       setActiveId(b.convId)
       setPanel(null)
     } else {
@@ -694,7 +818,6 @@ export function AssistantPage() {
             today={today}
             clientName={clientName}
             onPick={(id) => {
-              if (busy) return
               setActiveId(id)
               setPanel(null)
               if (window.matchMedia('(max-width: 1023px)').matches) setListOpen(false)
@@ -876,7 +999,26 @@ export function AssistantPage() {
           )}
         </div>
 
+        {todo.cmd ? (
+          // D-761 'AI 비서야, 일정에 … 넣어 줘' — 오늘 대화창과 같은 '이렇게 넣을게요' 판
+          <div className="max-h-[55%] shrink-0 overflow-y-auto border-t border-slate-200 px-3 pb-3" data-testid="as-todo-cmd">
+            <TodoCommandCard
+              q={todo.cmd.q}
+              items={todo.cmd.items}
+              today={today}
+              savedCount={todo.cmd.saved.length}
+              busy={todo.cmd.busy}
+              clientName={clientName}
+              onChange={todo.setItems}
+              onSave={() => void todo.save()}
+              onCancel={todo.close}
+              onUndo={() => void todo.undo()}
+              onOpenCalendar={() => navigate('/ops/calendar')}
+            />
+          </div>
+        ) : null}
         <form
+          data-job-anchor
           className="border-t border-slate-200 bg-white px-2 py-2 sm:px-3"
           onSubmit={(e) => {
             e.preventDefault()
@@ -948,10 +1090,18 @@ export function AssistantPage() {
             </div>
           ) : null}
           <div className="flex items-end gap-1.5">
+            {listening ? (
+              <button type="button" onClick={cancelMic} aria-label="받아 적기 취소" className="tap inline-flex size-11 shrink-0 items-center justify-center rounded-full text-slate-600 hover:bg-slate-100" data-testid="as-mic-cancel">
+                <X aria-hidden="true" className="size-5" />
+              </button>
+            ) : null}
             <textarea
               ref={inputRef}
-              value={text}
-              onChange={(e) => setText(e.target.value)}
+              value={liveText}
+              readOnly={listening}
+              onChange={(e) => {
+                if (!listening) setText(e.target.value)
+              }}
               onKeyDown={onKey}
               // D-724 파일 · 캡처 사진을 붙여 넣으면(Ctrl V) 첨부로 — 글만 붙여 넣으면 예전처럼 글
               onPaste={(e) => {
@@ -961,21 +1111,27 @@ export function AssistantPage() {
               }}
               rows={1}
               disabled={blocked}
-              placeholder={blocked ? 'AI 를 쓸 수 없는 계정이에요' : '물어보거나 시켜 보세요'}
+              placeholder={blocked ? 'AI 를 쓸 수 없는 계정이에요' : listening ? '말씀하세요 — 예: 오늘 콘텐츠 3개 뽑아 줘' : '물어보거나 시켜 보세요 — 말로 해도 돼요'}
               aria-label="AI 비서에게 말하기"
               className="t-body max-h-40 min-h-11 min-w-0 flex-1 resize-none rounded-(--radius-control) border border-slate-200 px-3 py-2.5 text-slate-900 [field-sizing:content]"
               data-testid="as-input"
             />
+            {dict.supported && !blocked ? (
+              <button type="button" onClick={listening ? () => dict.stop('user') : startMic} aria-label={listening ? '받아 적기 끝' : '말로 시키기'} aria-pressed={listening} className={`tap inline-flex size-11 shrink-0 items-center justify-center rounded-full ${listening ? 'bg-slate-900 text-white hover:bg-slate-700' : 'text-slate-600 hover:bg-slate-100'}`} data-testid="as-mic" data-listening={listening ? '1' : '0'} data-guide="fn-assistant-voice">
+                {listening ? <Check aria-hidden="true" className="size-5" /> : <Mic aria-hidden="true" className="size-5" />}
+              </button>
+            ) : null}
             {busy ? (
               <button type="button" onClick={() => busy.abort.abort()} aria-label="멈추기" className="tap inline-flex size-11 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-700 hover:bg-slate-50">
                 <Square aria-hidden="true" className="size-4" />
               </button>
             ) : (
-              <button type="submit" disabled={blocked || !!hearing || !!reading || (!text.trim() && !files.length)} aria-label="보내기" className="tap inline-flex size-11 shrink-0 items-center justify-center rounded-full bg-brand-600 text-white hover:bg-brand-700 disabled:opacity-40" data-testid="as-send">
+              <button type="submit" disabled={blocked || !!hearing || !!reading || (!liveText.trim() && !files.length)} aria-label="보내기" className="tap inline-flex size-11 shrink-0 items-center justify-center rounded-full bg-brand-600 text-white hover:bg-brand-700 disabled:opacity-40" data-testid="as-send">
                 <SendHorizontal aria-hidden="true" className="size-5" />
               </button>
             )}
           </div>
+          {listening ? <DictationBar speaking={dict.speaking} elapsedMs={dict.elapsedMs} idleLeftMs={dict.idleLeftMs} prefix="as" /> : null}
           <div className="relative mt-1.5 flex flex-wrap items-center gap-1">
             <button type="button" onClick={() => fileRef.current?.click()} disabled={blocked} className="tap t-meta inline-flex min-h-9 items-center gap-1 rounded-full px-2.5 font-semibold text-slate-600 hover:bg-slate-100" data-testid="as-attach" data-guide="fn-assistant-attach">
               <Paperclip aria-hidden="true" className="size-4" />
@@ -1072,7 +1228,6 @@ export function AssistantPage() {
                 void removeMemory(ws, id).catch(() => undefined)
               }}
               onOpenSource={(cid) => {
-                if (busy) return
                 if (!convsRef.current.some((c) => c.id === cid)) {
                   showToast('그 대화는 지워졌어요')
                   return

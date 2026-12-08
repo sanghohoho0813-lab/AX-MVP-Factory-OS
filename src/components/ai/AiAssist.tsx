@@ -24,7 +24,12 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { InPageTools, MENU_ROW, useInPageTools } from '../layout/PageTools'
 import type { ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { Link, useLocation } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { commandHandoff } from '../../services/command/handoff'
+import { useLazyScreenSearch } from '../guide/useLazyScreenSearch'
+import { useMicInput } from '../../lib/useMicInput'
+import { MicButton, MicCancel } from '../chat/MicButton'
+import { DictationBar } from '../chat/DictationBar'
 import { isAccountSide, isOperatorSide, reportAssistFail, type FailReport } from '../../services/aiAssist/failReport'
 import { AlertTriangle, ArrowRight, Brain, Check, ChevronDown, ClipboardList, Copy, ExternalLink, History, Loader2, Paperclip, RefreshCw, Send, Settings2, Sparkles, Wand2, X } from 'lucide-react'
 import { AuthContext } from '../../auth/authContext'
@@ -481,6 +486,7 @@ function AssistPanel({
   const auth = useContext(AuthContext)
   const viewingPilot = useViewingPilot() !== null
   const customerAud = useCustomerAudience()
+  const navigate = useNavigate()
   const memCtx = useRef({ ws: auth?.currentWorkspaceId ?? null, owner: auth?.session?.user.id ?? 'local', on: !viewingPilot && !customerAud })
   memCtx.current = { ws: auth?.currentWorkspaceId ?? null, owner: auth?.session?.user.id ?? 'local', on: !viewingPilot && !customerAud }
   // D-743 이 판의 대화를 모든 기기에 — 로그인한 본인 것만 · 대표가 팀장 화면으로 볼 때는 올리지도 받지도 않는다(D-257 저장 0)
@@ -523,6 +529,8 @@ function AssistPanel({
   const [history, setHistory] = useState<HistoryEntry[]>(() => historyOf(scope))
   const [historyOpen, setHistoryOpen] = useState(false)
   const [ask, setAsk] = useState('')
+  // D-761 화면 이름 찾기(찾기 창 · 오늘 대화창과 같은 표) — '일정 열어 줘' 도 그 화면으로
+  const screens = useLazyScreenSearch(ask.trim().length > 0)
   // D-626 [새로 묻기] 를 누른 때 — 그 앞의 질문은 이어받지 않는다
   const [carryFrom, setCarryFrom] = useState('')
   const carryFromRef = useRef('')
@@ -829,10 +837,18 @@ function AssistPanel({
   // D-626 다음 질문에 같이 갈 앞 질문 수(이 화면 · 6시간 안 · [새로 묻기] 뒤)
   const carryCount = useMemo(() => askCarry(history, carryFrom).length, [history, carryFrom])
 
-  const sendAsk = () => {
+  const sendAsk = (override?: string) => {
     // D-743 파일만 넣고 보내도 — 이 화면 자료와 함께 정리해 달라는 물음으로
-    const text = ask.trim() || (files.length ? '넣은 파일을 이 화면 자료와 함께 핵심만 정리해 줘' : '')
+    const text = (override ?? ask).trim() || (files.length ? '넣은 파일을 이 화면 자료와 함께 핵심만 정리해 줘' : '')
     if (!text || running || readingFile) return
+    // D-761 말 한 마디로 일 시키기 — 화면 열기는 바로 · 할 일 · 급여 · 일정(· 마케팅 화면 밖에서는 콘텐츠)은 AI 비서가 이어서
+    const hand = files.length ? null : commandHandoff(text, todayLocalDate(), { search: screens.search ? (q) => screens.search!(q, 3) : undefined, allowAssistant: !customerAud && !viewingPilot, basic: customerAud, skipContent: typeof window !== 'undefined' && window.location.pathname.startsWith('/marketing') })
+    if (hand) {
+      setAsk('')
+      navigate(hand.path)
+      showToast(hand.toast)
+      return
+    }
     const p = askPreset === DIRECT ? askDirect : (presets.find((x) => x.id === askPreset) ?? presets[0])
     if (!p) return
     // 카카오톡처럼 — 보내면 질문창은 비고 내 말풍선으로 올라간다(못 받으면 그 말풍선 옆 [다시 보내기])
@@ -841,6 +857,9 @@ function AssistPanel({
     setFiles([])
     void run(p, text, sent.length ? { files: sent } : {})
   }
+
+  // D-761 오른쪽 판에서도 말로 — 조용해도 3분 · 파동 · 듣는 중 [보내기] = 끝 + 보내기
+  const mic = useMicInput(ask, setAsk, (full) => sendAsk(full))
 
   /** D-743 파일 넣기 — AI 비서와 같은 읽기 부품 · 두 개까지 · 못 읽으면 한 줄 알림 */
   const addFiles = async (list: FileList | null) => {
@@ -1067,17 +1086,22 @@ function AssistPanel({
         <label htmlFor={`ai-ask-${scope}`} className="sr-only">
           직접 물어보기 — 단추에 없는 것도 이 화면 자료로 답해요
         </label>
+        <MicCancel mic={mic} testId="ai-assist-mic-cancel" size="size-11" />
         <textarea
           id={`ai-ask-${scope}`}
           ref={askRef}
-          value={ask}
+          value={mic.liveText}
+          readOnly={mic.listening}
           maxLength={ASK_MAX_CHAT}
-          onChange={(e) => setAsk(e.target.value)}
+          onChange={(e) => {
+            if (!mic.listening) setAsk(e.target.value)
+          }}
           onKeyDown={(e) => {
             // Enter = 보내기 · Shift+Enter = 줄바꿈(한글 조합 중에는 보내지 않음)
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault()
-              sendAsk()
+              if (mic.listening) mic.sendNow()
+              else sendAsk()
             }
           }}
           rows={1}
@@ -1085,10 +1109,11 @@ function AssistPanel({
           className="t-body max-h-36 min-h-11 w-full min-w-0 flex-1 resize-none rounded-2xl border border-slate-300 bg-slate-50 px-3.5 py-2.5 [field-sizing:content] focus:bg-white"
           data-testid="ai-assist-ask"
         />
+        <MicButton mic={mic} testId="ai-assist-mic" size="size-11" />
         <button
           type="button"
-          disabled={(!ask.trim() && !files.length) || !!running || !!readingFile}
-          onClick={sendAsk}
+          disabled={(!mic.liveText.trim() && !files.length) || !!running || !!readingFile}
+          onClick={() => (mic.listening ? mic.sendNow() : sendAsk())}
           aria-label={askPreset === DIRECT ? '물어보기' : '같이 보내기'}
           title={askPreset === DIRECT ? '물어보기(Enter)' : '고른 단추에 덧붙여 같이 보내기(Enter)'}
           className="tap t-sub inline-flex min-h-11 shrink-0 items-center gap-1 rounded-full bg-violet-700 px-3.5 font-semibold text-white hover:bg-violet-800 disabled:opacity-45"
@@ -1098,6 +1123,7 @@ function AssistPanel({
           <span className={docked ? 'sr-only' : 'max-sm:sr-only'}>{askPreset === DIRECT ? '물어보기' : '같이 보내기'}</span>
         </button>
       </div>
+      {mic.listening ? <DictationBar speaking={mic.speaking} elapsedMs={mic.elapsedMs} idleLeftMs={mic.idleLeftMs} prefix="ai-assist" /> : null}
       {/* 단추에 덧붙여 묻기 — 작은 한 줄(기본은 단추와 상관없이 직접 질문) */}
       <select
         aria-label="어떻게 물을까요"

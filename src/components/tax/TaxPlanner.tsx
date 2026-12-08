@@ -288,6 +288,25 @@ export function TaxPlanner({ onOpenCalc }: { onOpenCalc: (open: CalcOpen) => voi
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [presetId, clientRecord])
 
+  /* ---- D-761 말로 시킨 목표(?goal=) — "가지급금 2억 정리하는 방법 짜 줘" · 급여 계산 결과의 [절세 설계에서 자세히] — 그 문장으로 바로 찾기 ---- */
+  const goalParam = params.get('goal')
+  const goalDone = useRef(false)
+  useEffect(() => {
+    if (goalDone.current || !goalParam) return
+    // 업체로 연 것이면 업체 기록이 들어온 뒤에(업체 숫자가 먼저 칸에 · 그 위에 목표)
+    if (clientId && !clientRecord) return
+    goalDone.current = true
+    const text = goalParam.slice(0, 200)
+    const g = parseGoalText(text)
+    setHeard(g.heard)
+    setSt((cur) => withParsed({ ...cur, text }, g, true))
+    const next = new URLSearchParams(params)
+    next.delete('goal')
+    setParams(next, { replace: true })
+    // withParsed 는 그리기마다 같은 규칙 — 주소의 목표가 들어온 첫 번에만 한다
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [goalParam, clientId, clientRecord])
+
   /* ---- 업체 기록에 저장 ---- */
   const summaryParts = () => {
     const parts: { title: string; lines: string[] }[] = []

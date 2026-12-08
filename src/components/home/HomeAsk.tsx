@@ -9,15 +9,19 @@
 import { useContext, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { AuthContext } from '../../auth/authContext'
 import { useViewingPilot } from '../../auth/osAccess'
-import { createJournalEntry, deleteJournalEntry } from '../../services/journalService'
-import type { JournalEntry } from '../../types/bridge'
-import { draftFields } from '../../services/journalKind'
-import { todoCommand, todoCommandSummary } from '../../services/homeAsk/todoCommand'
-import { TodoCommandCard, type CmdItem } from './TodoCommandCard'
+import { createJournalEntry } from '../../services/journalService'
+import type { TodoCommandItem } from '../../services/homeAsk/todoCommand'
+import { planCommand } from '../../services/command/router'
+import { runCommand, runnable } from '../../services/command/runner'
+import { startJob } from '../../services/jobs/jobBus'
+import type { CommandResult } from '../../services/command/types'
+import { CommandResultCard } from '../command/CommandResultCard'
+import { listJournal } from '../../services/journalService'
+import { TodoCommandCard } from './TodoCommandCard'
+import { useTodoCommand } from './useTodoCommand'
 import { useDictation, type DictationEnd } from '../../lib/useDictation'
-import { clockOf, joinSpoken } from '../../lib/dictation'
-import { VoiceWave } from '../chat/VoiceWave'
-import { errorText } from '../../lib/errorText'
+import { joinSpoken } from '../../lib/dictation'
+import { DictationBar } from '../chat/DictationBar'
 import { requestDiagnosis } from '../../services/openDiagnosis'
 import { todayLocalDate } from '../../lib/appClock'
 import { addDaysLocal } from '../../services/clientOpsNextAction'
@@ -84,6 +88,15 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
   const { turns, busy, preview } = useHomeAsk()
   const { showToast } = useToast()
   const navigate = useNavigate()
+  // D-762 끝난 순간 이 대화창을 보고 있으면 작업판에 '끝남' 줄을 남기지 않는다
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
+  const watching = () => mounted.current && document.visibilityState === 'visible'
   const phone = useIsPhone()
   const [text, setText] = useState('')
   const [pinned, setPinned] = useState<string>('')
@@ -185,7 +198,12 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
     const sent = readyDocs
     setText('')
     setDocs([])
-    void askHome({ question: q, clientIds: ids, canAI, docs: sent, memory: memoryOn ? { ws: auth?.currentWorkspaceId ?? null, owner: auth?.session?.user.id ?? 'local' } : null, prepare: () => prepare(q, ids, intents, sent) })
+    // D-762 작업판 — 오늘 대화창 물음도 '돌아가는 일' 로(다른 화면에 가도 진행 · 끝남이 보인다)
+    const job = startJob({ label: `오늘 대화 · ${q.length > 18 ? `${q.slice(0, 18)}…` : q}`, source: 'home', path: '/', seenIf: watching })
+    askHome({ question: q, clientIds: ids, canAI, docs: sent, memory: memoryOn ? { ws: auth?.currentWorkspaceId ?? null, owner: auth?.session?.user.id ?? 'local' } : null, prepare: () => prepare(q, ids, intents, sent) }).then(
+      () => job.done(),
+      () => job.fail(),
+    )
   }
   /** D-638 '○○ 열어 줘' 처럼 화면을 여는 말이면 묻지 않고 그 화면으로(AI 0 · 맞는 화면이 분명할 때만) */
   const go = async (raw: string): Promise<boolean> => {
@@ -199,83 +217,53 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
     showToast(`${target.label} 화면을 열었어요`)
     return true
   }
-  // D-760 '일정 · 할 일에 … 넣어 줘' — AI 에 묻지 않고 '이렇게 넣을게요' 판(규칙으로 나눔 → [넣기] 한 번)
-  const [cmd, setCmd] = useState<{ q: string; items: CmdItem[]; saved: JournalEntry[]; busy: boolean } | null>(null)
-  const todoOf = (raw: string): boolean => {
-    if (docs.length > 0) return false
-    const items = todoCommand(raw, todayLocalDate(), clients, homeAliases())
-    if (!items) return false
-    const stamp = Date.now().toString(36)
-    setCmd({ q: raw.trim(), items: items.map((it, i) => ({ ...it, clientId: it.clientId ?? (pinned && it.kind === 'work' ? pinned : null), key: `${stamp}_${i}` })), saved: [], busy: false })
+  // D-760 '일정 · 할 일에 … 넣어 줘' — AI 에 묻지 않고 '이렇게 넣을게요' 판(규칙으로 나눔 → [넣기] 한 번 · 오늘 대화창 · AI 비서 같은 길)
+  const todo = useTodoCommand(onRecorded)
+  const cmd = todo.cmd
+  const todoOf = (raw: string, items: readonly TodoCommandItem[]): boolean => {
+    todo.start(raw, items, pinned)
     setText('')
     setOpen(true)
     return true
   }
-  const saveCmd = async () => {
-    if (!cmd || cmd.busy) return
-    const items = cmd.items.filter((it) => it.content.trim())
-    if (items.length === 0) return setCmd(null)
-    setCmd({ ...cmd, busy: true })
-    const today = todayLocalDate()
-    const made: JournalEntry[] = []
-    const left: CmdItem[] = []
-    let failure: unknown = null
-    for (const it of items) {
-      if (failure) {
-        left.push(it)
-        continue
-      }
-      try {
-        made.push(
-          await createJournalEntry(auth?.currentWorkspaceId ?? null, auth?.session?.user.id ?? null, {
-            entryType: 'follow_up',
-            entryDate: today,
-            content: it.content.trim(),
-            clientId: it.kind === 'work' ? it.clientId : null,
-            ...draftFields({ kind: it.kind, daily: it.daily, dueDate: it.date || today }),
-          }),
-        )
-      } catch (e) {
-        failure = e
-        left.push(it)
-      }
+  // D-761 말 한 마디로 일 시키기 — 급여 계산 · 콘텐츠 뽑기 · 일정 묻기는 모듈이 바로 결과(AI 0) · 업체 · 계산기 · 절세 설계는 그 화면으로
+  const [runs, setRuns] = useState<{ id: string; q: string; result: CommandResult | null; failed?: boolean }[]>([])
+  const command = (raw: string): boolean => {
+    if (docs.length > 0) return false
+    const plan = planCommand(raw, { today: todayLocalDate(), clients, aliases: homeAliases(), basic: customer })
+    if (!plan) return false
+    if (plan.kind === 'todo') return todoOf(raw, plan.items)
+    if (plan.kind === 'open') {
+      setText('')
+      navigate(plan.path)
+      showToast(`${plan.label} 화면을 열었어요`)
+      return true
     }
-    if (made.length) onRecorded?.()
-    if (failure) {
-      // 넣은 것은 그대로 · 못 넣은 줄만 판에 남긴다(다시 누르면 그 줄만)
-      setCmd({ ...cmd, items: left, saved: [...cmd.saved, ...made], busy: false })
-      showToast(made.length ? `${made.length}개는 넣었고 ${left.length}개는 못 넣었어요 — [넣기] 를 한 번 더 눌러 주세요` : errorText(failure, '할 일을 넣지 못했어요 — 잠시 뒤 다시 눌러 주세요'))
-      return
-    }
-    const all = [...cmd.saved, ...made]
-    setCmd({ ...cmd, items, saved: all, busy: false })
-    showToast(`할 일 ${all.length}개를 넣었어요 · ${todoCommandSummary(items, today)}`)
+    if (!runnable(plan)) return false
+    const id = `run_${Date.now().toString(36)}`
+    const q = raw.trim()
+    setText('')
+    setOpen(true)
+    setRuns((cur) => [...cur.slice(-3), { id, q, result: null }])
+    void runCommand(plan, { workspaceId: auth?.currentWorkspaceId ?? null, today: todayLocalDate(), clients, loadJournal: () => listJournal(auth?.currentWorkspaceId ?? null), source: 'home', path: '/', seenIf: watching })
+      .then((result) => setRuns((cur) => cur.map((r) => (r.id === id ? { ...r, result } : r))))
+      .catch(() => setRuns((cur) => cur.map((r) => (r.id === id ? { ...r, failed: true } : r))))
+    return true
   }
-  const undoCmd = async () => {
-    if (!cmd || cmd.busy || cmd.saved.length === 0) return
-    setCmd({ ...cmd, busy: true })
-    const kept: JournalEntry[] = []
-    for (const e of cmd.saved) {
-      try {
-        await deleteJournalEntry(e)
-      } catch {
-        kept.push(e)
-      }
-    }
-    onRecorded?.()
-    if (kept.length) {
-      setCmd({ ...cmd, saved: kept, busy: false })
-      showToast('몇 개는 되돌리지 못했어요 — 할 일 목록에서 지워 주세요')
+  /** 결과를 AI 비서 새 대화로(물음 · 결과 그대로 — AI 다시 안 부름) */
+  const continueRun = (q: string, result: CommandResult) => {
+    try {
+      sessionStorage.setItem('axmvp.assistant.seed', JSON.stringify({ q, a: [result.title, '', result.aiText].join('\n'), clientId: pinned || '', at: Date.now() }))
+    } catch {
+      showToast('이 브라우저에서는 넘길 수 없어요 — 결과를 복사해 AI 비서에 붙여 넣어 주세요.')
       return
     }
-    // 판이 돌아온다 — 고쳐서 다시 넣을 수 있게
-    setCmd({ ...cmd, saved: [], busy: false })
-    showToast('되돌렸어요 — 고쳐서 다시 넣을 수 있어요')
+    navigate('/assistant?seed=1')
   }
   const submit = (raw: string) => {
-    if (todoOf(raw)) return
+    if (command(raw)) return
     // 다른 말을 보내면 할 일 판은 접는다(넣은 것은 그대로)
-    setCmd((c) => (c && !c.busy ? null : c))
+    todo.fold()
     void go(raw).then((opened) => {
       if (!opened) send(raw)
     })
@@ -345,9 +333,9 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
   const pinnedName = pinned ? byId.get(pinned)?.companyName ?? '' : ''
   const shown = showOld ? turns : turns.slice(-2)
   // 대화 · 올린 서류 · 고른 업체 · 적던 글이 있으면 늘 펼친 채로(지금처럼)
-  const expanded = big || open || turns.length > 0 || docs.length > 0 || !!pinned || !!text || menu || picking || listening || over || !!cmd
+  const expanded = big || open || turns.length > 0 || docs.length > 0 || !!pinned || !!text || menu || picking || listening || over || !!cmd || runs.length > 0
   // D-638 큰 대화창인데 아직 아무것도 안 한 처음 — 인사 · 입력칸 · 질문 한 줄(가로)만. 누르면 안내 · 질문 세 줄
-  const idleBig = big && !open && turns.length === 0 && docs.length === 0 && !pinned && !text && !menu && !picking && !listening && !over && !cmd
+  const idleBig = big && !open && turns.length === 0 && docs.length === 0 && !pinned && !text && !menu && !picking && !listening && !over && !cmd && runs.length === 0
 
   return (
     <section
@@ -495,17 +483,7 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
           />
           {listening && (
             // D-759 듣고 있어요 — 흐르는 파동 · 지난 시간 · 조용하면 '3분까지 기다려요'
-            <div className="flex flex-col gap-0.5 px-1.5 pb-1" data-testid="home-ask-listening">
-              <div className="flex items-center gap-2">
-                <VoiceWave speaking={dict.speaking} className="flex-1" />
-                <span className="t-meta shrink-0 font-semibold text-slate-600 tabular-nums" data-testid="home-ask-mic-time">
-                  {clockOf(dict.elapsedMs)}
-                </span>
-              </div>
-              <p className="t-meta text-slate-500" aria-live="polite" data-testid="home-ask-mic-hint">
-                {dict.idleLeftMs < 170_000 ? `말이 없어도 ${clockOf(dict.idleLeftMs)} 더 기다려요` : '듣고 있어요 · 다 말하면 ✓'}
-              </p>
-            </div>
+            <DictationBar speaking={dict.speaking} elapsedMs={dict.elapsedMs} idleLeftMs={dict.idleLeftMs} prefix="home-ask" />
           )}
         </div>
         {!listening && <ModelPicker popover className="max-w-[11.5rem] shrink-0 max-sm:hidden" testId="home-ask-model" />}
@@ -532,6 +510,26 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
         </div>
       )}
 
+      {runs.length > 0 && (
+        // D-761 말로 시킨 일 — 내 말 → 도우미(규칙) 결과 한 장 · 하는 동안 점 세 개(작업판에도 한 줄)
+        <div className="mx-auto mt-4 flex w-full max-w-3xl flex-col gap-3" data-testid="home-ask-runs">
+          {runs.map((r) => (
+            <div key={r.id} className="flex flex-col gap-2" data-testid="home-ask-run">
+              <MeBubble testId="home-ask-run-q">{r.q}</MeBubble>
+              {r.result ? (
+                <CommandResultCard result={r.result} onContinue={() => continueRun(r.q, r.result as CommandResult)} />
+              ) : r.failed ? (
+                <BotRow ai={false}>
+                  <p className="t-sub rounded-2xl rounded-tl-md border border-slate-200 bg-white px-3.5 py-3 text-danger-700">하지 못했어요 — 다시 말해 주세요</p>
+                </BotRow>
+              ) : (
+                <TypingBubble testId="home-ask-run-pending" name="도우미" label="모듈을 돌리는 중" note="모듈을 돌리는 중…" />
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+
       {cmd && (
         <TodoCommandCard
           q={cmd.q}
@@ -540,10 +538,10 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
           savedCount={cmd.saved.length}
           busy={cmd.busy}
           clientName={(id) => byId.get(id)?.companyName ?? ''}
-          onChange={(items) => setCmd((c) => (c ? { ...c, items } : c))}
-          onSave={() => void saveCmd()}
-          onCancel={() => setCmd(null)}
-          onUndo={() => void undoCmd()}
+          onChange={todo.setItems}
+          onSave={() => void todo.save()}
+          onCancel={todo.close}
+          onUndo={() => void todo.undo()}
           onOpenCalendar={() => navigate('/ops/calendar')}
         />
       )}

@@ -24,6 +24,7 @@ import { AiStoreEvictedNotice } from './AiStoreEvictedNotice'
 import { ClientConflictNotice } from './ClientConflictNotice'
 import { BillingLockLine } from './BillingLockLine'
 import { ScrollTopButton } from './ScrollTopButton'
+import { JobDock } from './JobDock'
 import { subscribeWeekRunLoaded, weekRunLoaded } from '../../services/marketing/weekRunFlag'
 
 // D-479 1주일치를 실제로 돌렸을 때만 진행 표시 부품을 받아 온다(첫 접속에 1주일치 · AI 지시문 · 판정 엔진을 함께 받지 않게)
@@ -247,10 +248,17 @@ export function AppShell() {
         {!customerView && <MobileNav onOpenMore={() => setMoreOpen(true)} />}
         <MoreSheet open={moreOpen} onClose={() => setMoreOpen(false)} />
         <ScrollTopButton />
-        {weekLoaded && (
-          <Suspense fallback={null}>
-            <WeekRunDock />
-          </Suspense>
+        {/* D-762 작업판 — 시킨 일(여러 개 동시) 진행 · 끝남이 어느 화면에서나 · 1주일치 진행도 같은 자리에 쌓는다 */}
+        {!customerView && (
+          <JobDock
+            week={
+              weekLoaded ? (
+                <Suspense fallback={null}>
+                  <WeekRunDock inline />
+                </Suspense>
+              ) : null
+            }
+          />
         )}
         <SideDock />
         {/* D-712 가운데 화면 AI 일 → 그 화면 대화 기록 · AI 한 일 */}

@@ -2,6 +2,7 @@
  * D-711 AI 비서 — 말 하나(내 말 · AI 답). AI 답은 본문 + 문서 카드(누르면 오른쪽 판) + 기억 줄([취소]) + 할 일([할 일로 넣기]) + 이어서 누를 말.
  * 말풍선은 대화창 공통 부품(D-634) — 내 말 오른쪽 파랑 · AI 답 왼쪽 보라 프로필.
  */
+import { CommandResultCard } from '../command/CommandResultCard'
 import { useState } from 'react'
 import { Brain, CalendarPlus, Check, ChevronDown, Copy, FileText, Paperclip, Pencil, RefreshCw } from 'lucide-react'
 import { BotBubble, BotRow, MeBubble } from '../chat/bubbles'
@@ -51,6 +52,8 @@ export function UserMessage({ m, onEdit }: { m: ChatMessage; /** D-720 마지막
 
 export function AssistantMessage({ m, memories, last, act, sentNote }: { m: ChatMessage; memories: readonly Memory[]; last: boolean; act: AnswerActions; sentNote?: string }) {
   const [moreOpen, setMoreOpen] = useState(false)
+  // D-761 말로 시킨 모듈 결과(규칙 계산) — 회색 '도우미' 결과 한 장(AI 답은 다음 줄에 따로)
+  if (m.command) return <CommandResultCard result={m.command} testId="as-cmd" />
   if (m.error) {
     return (
       <BotRow name="AI 비서" time={chatTime(m.at)} testId="as-bot-error">

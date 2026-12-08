@@ -23,6 +23,17 @@ import { guessNewClientFromDocs } from '../newClientFromDocs'
 import { findClientForCretop } from '../salesCretop'
 import { isTodoCommand, todoCommand, todoCommandSummary } from '../homeAsk/todoCommand'
 import { DICTATION_GRACE_MS, DICTATION_MAX_MS, DICTATION_QUICK_END_LIMIT, clockOf, dictationErrorText, joinSpoken, mergeFinals, shouldRestart } from '../../lib/dictation'
+import { planCommand, planHeard } from '../command/router'
+import { salaryCommand, runSalaryCommand } from '../command/salaryCommand'
+import { contentCommand, runContentCommand, type ContentPick } from '../command/contentCommand'
+import { draftFromSource } from '../command/contentDraft'
+import { customSource } from '../marketing/contentPack'
+import { scheduleAnswer, scheduleQuery } from '../command/scheduleCommand'
+import { countOf, moneyOf, normalizeSpoken, percentOf } from '../command/spoken'
+import { commandOf, commandSection } from '../command/types'
+import { commandHandoff } from '../command/handoff'
+import { __resetJobs, jobsSnapshot, markJobSeen, runningJobs, startJob, stopJob } from '../jobs/jobBus'
+import type { JournalEntry } from '../../types/bridge'
 
 let passed = 0
 let failed = 0
@@ -322,6 +333,126 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   check('D-759 안드로이드 되풀이 글 → 하나로 · 데스크톱 조각은 이어 붙임', mergeFinals(['오늘 일정에', '오늘 일정에 한빛푸드', '오늘 일정에 한빛푸드 미팅 추가해 줘']) === '오늘 일정에 한빛푸드 미팅 추가해 줘' && mergeFinals(['오늘 일정에', ' 한빛푸드 미팅', '']) === '오늘 일정에 한빛푸드 미팅' && joinSpoken('적던 글', '', '말한 것') === '적던 글 말한 것', mergeFinals(['오늘 일정에', ' 한빛푸드 미팅']))
   check('D-759 조용함 · 멈춤은 오류 아님 · 마이크 허락은 사람 말로', dictationErrorText('no-speech').text === '' && !dictationErrorText('aborted').fatal && dictationErrorText('not-allowed').fatal && dictationErrorText('not-allowed').text.includes('마이크') && !/[A-Za-z]{4,}/.test(dictationErrorText('network').text))
   check('D-759 시계 0:12 · 2:41', clockOf(12_000) === '0:12' && clockOf(161_000) === '2:41' && clockOf(-5) === '0:00')
+}
+
+// 20. D-761 말 한 마디로 일 시키기(명령 길잡이) · D-762 작업판
+{
+  const T = '2026-12-08' // 화요일
+  const cs = [{ id: 'c1', companyName: '㈜한빛푸드' }, { id: 'c2', companyName: '대성정밀' }]
+  const kind = (q: string) => planCommand(q, { today: T, clients: cs })?.kind ?? null
+  // 말 → 숫자
+  check('D-761 말한 숫자 — 한글 숫자는 단위 앞에서만 · 세 개 → 3 개', normalizeSpoken('월급 팔백만 원') .includes('800') && /3\s*개/.test(normalizeSpoken('콘텐츠 세 개 뽑아 줘')) && normalizeSpoken('세금 계산') === '세금 계산', normalizeSpoken('콘텐츠 세 개 뽑아 줘'))
+  check("D-761 홀로 쓴 한글 숫자 — '월급 팔백 정도' → 800 · '천사 같은' · '일이 많아' 는 그대로", normalizeSpoken('월급 팔백 정도인데').includes('800 정도') && normalizeSpoken('천사 같은 분') === '천사 같은 분' && normalizeSpoken('일이 많아') === '일이 많아' && salaryCommand('대표님 월급 팔백 정도인데 세금은 이십 퍼센트 안으로 맞춰 줘')?.kind === 'ceo' && (salaryCommand('대표님 월급 팔백 정도인데 세금은 이십 퍼센트 안으로 맞춰 줘') as { currentMonthly?: number } | null)?.currentMonthly === 8_000_000, normalizeSpoken('월급 팔백 정도인데'))
+  check('D-761 돈 · % · 개수', moneyOf('월급 800만원')[0]?.won === 8_000_000 && moneyOf('연봉 1억 2천')[0]?.won === 120_000_000 && percentOf('세금 20% 안으로') === 20 && percentOf('세금 이십 퍼센트') === 20 && countOf('5개 뽑아 줘') === 5, { m: moneyOf('연봉 1억 2천'), p: percentOf('세금 이십 퍼센트') })
+  // 길잡이 — 어떤 일인가
+  const cases: [string, string | null][] = [
+    ['오늘 콘텐츠 3개 뽑아 줘 제일 잘 터지는 걸로', 'content'],
+    ['릴스 대본 2개 만들어 줘', 'content'],
+    ['정책자금 주제로 스레드 글 써 줘', 'content'],
+    ['1주일치 콘텐츠 한 번에 만들어 줘', 'content'],
+    ['대표님 월급 800 정도인데 세금은 20% 안으로 맞춰 줘', 'salary'],
+    ['급여 계산해 줘 월 600', 'salary'],
+    ['직원 월급 300이면 실수령 얼마야', 'salary'],
+    ['연봉 1억 2천이면 세후 얼마야', 'salary'],
+    ['가지급금 3억 어떻게 줄여', 'open'],
+    ['급여 계산기 열어 줘', 'open'],
+    ['상속세 계산기 열어 줘', 'open'],
+    ['오늘 일정 뭐 있어', 'schedule'],
+    ['이번 주 할 일 알려 줘', 'schedule'],
+    ['한빛푸드 서류함 열어 줘', 'open'],
+    ['내일 오후 3시 대성정밀 미팅 일정에 넣어 줘', 'todo'],
+    ['한빛푸드 정책자금 받을 수 있어?', null],
+    ['에너지 회사 미팅 뭐 준비해?', null],
+    ['내 할 일 가운데 늦은 것 · 오늘 것을 무엇부터 하면 좋을지 순서를 정해 줘', null],
+    ['오늘 뭐부터 할까?', null],
+    ['내일 미팅 뭐 있어', 'schedule'],
+    ['콘텐츠는 어떻게 만들어?', null],
+    ['안녕', null],
+  ]
+  const wrong = cases.filter(([q, k]) => kind(q) !== k).map(([q, k]) => `${q} → ${kind(q)} (기대 ${k})`)
+  check('D-761 길잡이 22가지 말 — 콘텐츠 · 급여 · 절세 설계 · 계산기 · 일정 · 업체 화면 · 할 일 · 물음은 null', wrong.length === 0, wrong)
+  const goal = planCommand('가지급금 3억 어떻게 줄여', { today: T, clients: cs })
+  const tab = planCommand('한빛푸드 서류함 열어 줘', { today: T, clients: cs })
+  check('D-761 절세 목표 → 절세 설계(말한 목표 그대로) · 업체 이름 → 그 업체 서류함', goal?.kind === 'open' && goal.path.startsWith('/tools/tax?m=plan&goal=') && decodeURIComponent(goal.path).includes('가지급금 3억') && tab?.kind === 'open' && tab.path === '/ops/clients/c1?tab=docs', { goal, tab })
+  const calc = planCommand('급여 계산기 열어 줘', { today: T, clients: cs })
+  check('D-761 계산기 여는 말은 계산보다 먼저(대표이사 급여 계산기 · 식은 그대로)', calc?.kind === 'open' && calc.path === '/tools/tax?m=calc&c=t2', calc)
+  // 급여 — 세금 계산기 01 식 그대로
+  const ceo = salaryCommand('대표님 월급 800 정도인데 세금은 20% 안으로 맞춰 줘')
+  const ceoR = ceo ? runSalaryCommand(ceo, T) : null
+  check('D-761 대표 월급 800 · 세금 20% 안 → 절세 설계 식으로 추천 월급(지금 20.5% → 추천 7,467,000원)', ceo?.kind === 'ceo' && !!ceoR?.ok && ceoR.rows.some((r) => r.value.includes('7,467,000')) && ceoR.links.some((l) => l.path.startsWith('/tools/tax?m=plan&goal=')), ceoR?.rows)
+  const ok600 = salaryCommand('대표 월급 600 세금 20% 안으로')
+  const ok600R = ok600 ? runSalaryCommand(ok600, T) : null
+  check('D-761 월급 600 이면 이미 20% 안(17.7%)', !!ok600R?.ok && /안|이미/.test(ok600R.title) && ok600R.rows.some((r) => r.value.includes('17.7%')), ok600R?.title)
+  const staff = salaryCommand('직원 월급 300이면 실수령 얼마야')
+  const staffR = staff ? runSalaryCommand(staff, T) : null
+  check('D-761 직원 월급 300 → 실수령 2,643,488원 · 회사 부담 3,341,921원(급여 계산)', staff?.kind === 'staff' && !!staffR?.rows.some((r) => r.value.includes('2,643,488')) && !!staffR?.rows.some((r) => r.value.includes('3,341,921')), staffR?.rows)
+  const net = salaryCommand('연봉 1억 2천이면 세후 얼마야')
+  const netR = net ? runSalaryCommand(net, T) : null
+  check('D-761 연봉 1억 2천 세후 → 지금 월급만 계산(월 7,714,617원 · 22.9%)', net?.kind === 'ceo' && net.onlyCurrent === true && !!netR?.rows.some((r) => r.value.includes('7,714,617')) && !!netR?.rows.some((r) => r.value.includes('22.9%')), netR?.rows)
+  check("D-761 숫자 없는 급여 말은 계산하지 않고 한 가지만 묻기 · '최적 급여' 는 가장 적은 부담으로", salaryCommand('급여 계산해 줘') === null && salaryCommand('대표 최적 급여 계산해 줘')?.kind === 'ceo')
+  // 콘텐츠 — 뜨는 주제 순 · 가짜 재료
+  const cc = contentCommand('오늘 콘텐츠 3개 뽑아 줘 제일 잘 터지는 걸로')
+  check('D-761 "콘텐츠 3개 · 잘 터지는" → 3개 · 뜨는 주제 · 형식 섞어', cc?.kind === 'make' && cc.count === 3 && cc.hot && cc.platform === 'mix' && cc.topic === '', cc)
+  const tp = contentCommand('정책자금 주제로 스레드 글 2개 써 줘')
+  check('D-761 주제 · 형식 · 개수 — 정책자금 · 스레드 · 2', tp?.topic === '정책자금' && tp.platform === 'threads' && tp.count === 2, tp)
+  check('D-761 1주일치 → 1주일치 화면', contentCommand('1주일치 콘텐츠 한 번에 만들어 줘')?.kind === 'week')
+  const picks: ContentPick[] = ['AI 바우처', '고용지원금 바뀐 점', '가업승계 세금', '노란우산'].map((t, i) => ({ key: `k${i}`, topic: t, strength: i === 0 ? '신호 강함' : '신호 보통', why: '이번 주 조회수가 올라요' }))
+  const deps = { now: Date.parse('2026-12-08T10:00:00Z'), picks: async () => ({ picks, sample: false, fetchedAt: Date.parse('2026-12-08T07:00:00Z') }), draft: (p: ContentPick, _pl: string, v: number) => ({ title: `${p.topic} ${v}`, body: `${p.topic} 본문` }) }
+  const cr = cc ? await runContentCommand(cc, deps) : null
+  check('D-761 콘텐츠 3개 = 신호 강한 순 1~3위 · 초안 3개 · 3시간 전 자료 표시', !!cr?.ok && cr.texts?.length === 3 && cr.texts[0].title.startsWith('1. AI 바우처') && cr.texts[2].title.includes('가업승계') && (cr.notes ?? []).some((n) => n.includes('3시간 전')), { t: cr?.texts?.map((x) => x.title), n: cr?.notes })
+  const tr = tp ? await runContentCommand(tp, deps) : null
+  check('D-761 주제를 말하면 그 주제로 n개(서로 다른 틀)', !!tr?.ok && tr.texts?.length === 2 && tr.texts.every((x) => x.title.includes('정책자금')) && tr.texts[0].title !== tr.texts[1].title, tr?.texts?.map((x) => x.title))
+  const empty = cc ? await runContentCommand(cc, { ...deps, picks: async () => ({ picks: [], sample: true, fetchedAt: 0 }) }) : null
+  check('D-761 뜨는 주제가 없으면 실패로(빈 결과로 성공이라 하지 않음)', empty?.ok === false)
+  const src = customSource('정책자금 바뀐 점')
+  const forms = src ? (['mix', 'threads', 'shorts', 'long', 'blog'] as const).map((pl) => draftFromSource(src, null, pl, 0, T)) : []
+  check('D-761 초안은 마케팅 모듈 그대로(형식 다섯 가지 모두 글이 있음)', forms.length === 5 && forms.every((f) => f.title.length > 0 && f.body.length > 20), forms.map((f) => f.body.length))
+  // 일정
+  const sq = scheduleQuery('오늘 일정 뭐 있어', T)
+  const entries = [
+    { id: 'j1', entryType: 'follow_up', content: '세무서 서류 제출', dueDate: T, completed: false, clientId: null },
+    { id: 'j2', entryType: 'follow_up', content: '견적서 보내기', dueDate: '2026-12-05', completed: false, clientId: 'c2' },
+    { id: 'j3', entryType: 'follow_up', content: '은행 방문', dueDate: '2026-12-10', completed: false, clientId: null },
+  ] as unknown as JournalEntry[]
+  const sr = sq ? scheduleAnswer(sq, entries, [{ id: 'c1', companyName: '㈜한빛푸드', nextAction: '2차 미팅', nextActionDueDate: T }, { id: 'c2', companyName: '대성정밀' }], T) : null
+  check('D-761 "오늘 일정" → 늦은 것 먼저 · 오늘 할 일 · 업체 약속(다른 날은 안 셈)', !!sr && sr.rows[0].label.startsWith('늦음') && sr.rows[0].value.includes('대성정밀') && sr.rows.some((r) => r.value === '세무서 서류 제출') && sr.rows.some((r) => r.value.includes('2차 미팅')) && !sr.rows.some((r) => r.value.includes('은행')) && sr.title.includes('할 일 1개') && sr.title.includes('업체 약속 1개'), sr?.rows)
+  const wk = scheduleQuery('이번 주 할 일 알려 줘', T)
+  check('D-761 "이번 주" → 오늘부터 일요일까지(12/8~12/13 · 늦은 것도 같이)', wk?.from === T && wk.to === '2026-12-13', wk)
+  // 저장 · AI 에 같이 보내는 모양
+  const back = ceoR ? commandOf(JSON.parse(JSON.stringify(ceoR))) : null
+  check('D-761 결과 한 장은 저장했다 꺼내도 그대로 · 망가진 값은 버림', !!back && back.title === ceoR?.title && back.rows.length === ceoR?.rows.length && commandOf({ title: 1 }) === null && commandOf(null) === null)
+  const sec = ceoR ? commandSection(ceoR) : null
+  check("D-761 AI 에 보내는 칸 이름 '모듈 계산 결과(규칙 계산 · 숫자 그대로)'", !!sec && sec.name.includes('모듈 계산 결과') && sec.rows.length > 0)
+  check('D-761 알아들은 것 한 줄', planHeard(planCommand('오늘 콘텐츠 3개 뽑아 줘', { today: T, clients: cs })!).includes('3개'))
+  // 어디서 말해도 같은 길(오른쪽 대화 판 · 모듈 대화창 · 찾기)
+  const screen = (q: string) => (q.includes('일정') ? [{ kind: 'screen', label: '일정', path: '/ops/calendar', sublabel: '' }] : []) as never
+  const h1 = commandHandoff('급여 계산기 열어 줘', T, { allowAssistant: true })
+  const h2 = commandHandoff('오늘 콘텐츠 3개 뽑아 줘', T, { allowAssistant: true })
+  const h3 = commandHandoff('오늘 콘텐츠 3개 뽑아 줘', T, { allowAssistant: false })
+  const h4 = commandHandoff('대표 월급 800 세금 20% 안으로', T, { allowAssistant: true, skipTax: true })
+  const h4b = commandHandoff('퇴직금 3억 받으면 세금 얼마야?', T, { allowAssistant: true, skipTax: true })
+  const h5 = commandHandoff('일정 열어 줘', T, { allowAssistant: true, search: screen })
+  const h6 = commandHandoff('정책자금 받을 수 있어?', T, { allowAssistant: true, search: screen })
+  check('D-761 넘기기 — 화면은 바로 · 일은 AI 비서(?ask) · 고객 계정은 넘기지 않음 · 세금 대화창 급여는 가로채지 않음 · 화면 이름도 · 물음은 그대로', h1?.path === '/tools/tax?m=calc&c=t2' && !!h2?.path.startsWith('/assistant?ask=') && h2.label.includes('AI 비서') && h3 === null && h4 === null && h4b === null && h5?.path === '/ops/calendar' && h6 === null, { h1, h2, h3, h4, h4b, h5, h6 })
+  // 작업판
+  __resetJobs()
+  let stopped = false
+  const a = startJob({ label: 'AI 비서 · 첫 일', source: 'assistant', path: '/assistant?c=1', stop: () => { stopped = true } })
+  const b = startJob({ label: '급여 계산', source: 'command', path: '/' })
+  const c = startJob({ label: '오늘 대화', source: 'home', path: '/', seenIf: () => true })
+  check('D-762 동시에 셋 — 돌아가는 일 3', runningJobs().length === 3)
+  b.done({ detail: '다 했어요' })
+  c.done()
+  check("D-762 끝나면 '끝남' 줄로 남음 · 그 화면을 보고 있었으면(seenIf) 줄 안 남김", jobsSnapshot().find((j) => j.id === b.id)?.state === 'done' && jobsSnapshot().find((j) => j.id === b.id)?.seen === false && jobsSnapshot().find((j) => j.id === c.id)?.seen === true)
+  stopJob(a.id)
+  a.done()
+  check('D-762 [멈추기] → 멈춤 · 늦게 온 끝 알림은 무시', stopped && jobsSnapshot().find((j) => j.id === a.id)?.state === 'stopped')
+  markJobSeen(b.id)
+  check('D-762 [닫기] → 본 줄', jobsSnapshot().find((j) => j.id === b.id)?.seen === true && runningJobs().length === 0)
+  const f = startJob({ label: '실패', source: 'command', seenIf: () => true })
+  f.fail('못 했어요')
+  check('D-762 실패는 보고 있어도 줄을 남김', jobsSnapshot().find((j) => j.id === f.id)?.seen === false)
+  __resetJobs()
 }
 
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)

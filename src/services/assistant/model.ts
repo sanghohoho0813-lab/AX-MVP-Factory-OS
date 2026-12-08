@@ -8,6 +8,7 @@
  *  3. 보낼 자료 — 앞선 대화(이 대화 전부 · 예산 안) · 내 기억(지금 말에 맞는 것 먼저) · 첨부(녹취록 · 강의 메모)
  *  4. 답 나누기 — 본문 · 문서(오른쪽 판) · 기억(기억 창고) · 할 일(일정) · 이어서 누를 말
  */
+import { commandOf, type CommandResult } from '../command/types'
 import type { AssistAnswer, AssistItem } from '../aiAssist/client'
 import type { AssistSection } from '../aiAssist/context'
 import { localDateOf } from '../../lib/appClock'
@@ -54,6 +55,8 @@ export interface ChatMessage {
   doneTodos?: number[]
   /** 이 답에 같이 보낸 것 한 줄(기억 n · 업체 · 앞선 대화 n …) */
   note?: string
+  /** D-761 말로 시킨 모듈 결과(급여 계산 · 콘텐츠 뽑기 · 일정 — 규칙 계산 그대로) */
+  command?: CommandResult
 }
 
 export interface Conversation {
@@ -133,6 +136,7 @@ export function messageOf(v: unknown, now: string): ChatMessage | null {
     ...(ids?.length ? { memoryIds: ids } : {}),
     ...(done?.length ? { doneTodos: done } : {}),
     ...(typeof m.note === 'string' && m.note ? { note: m.note.slice(0, 200) } : {}),
+    ...(m.role === 'assistant' && commandOf(m.command) ? { command: commandOf(m.command) as CommandResult } : {}),
   }
 }
 

@@ -10,7 +10,14 @@
  * 대화는 모듈 · 회사마다 이 브라우저에 20개까지 남는다.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
+import { commandHandoff } from '../../services/command/handoff'
+import { useLazyScreenSearch } from '../guide/useLazyScreenSearch'
+import { useMicInput } from '../../lib/useMicInput'
+import { MicButton, MicCancel } from './MicButton'
+import { DictationBar } from './DictationBar'
+import { useCustomerAudience } from '../../config/customerAudience'
+import { todayLocalDate } from '../../lib/appClock'
 import { ArrowRight, BookOpen, ChevronDown, Copy, LayoutList, Loader2, MessageCircle, Paperclip, RotateCcw, SendHorizontal, Sparkles, Trash2 } from 'lucide-react'
 import { Button } from '../ui/Button'
 import { BottomSheet } from '../ui/primitives'
@@ -203,6 +210,8 @@ export function WorkChat(p: WorkChatProps) {
   const aiReady = assistOn(access) && p.aiOn !== false
   const [turns, setTurns] = useState<ChatTurn[]>(() => loadTurns(p.module, p.clientId))
   const [text, setText] = useState('')
+  // D-761 화면 이름 찾기(찾기 창 · 오늘 대화창과 같은 표) — '일정 열어 줘' 도 그 화면으로
+  const screens = useLazyScreenSearch(text.trim().length > 0)
   const [guide, setGuide] = useState(false)
   /** D-627 '이렇게 물어보세요' 펼침 */
   const [exOpen, setExOpen] = useState(false)
@@ -310,11 +319,23 @@ export function WorkChat(p: WorkChatProps) {
     }
   }
 
+  const navigate = useNavigate()
+  const customerAud = useCustomerAudience()
+  // D-761 모듈 대화창에서도 말로 — 조용해도 3분 · 파동
+  const mic = useMicInput(text, (t) => setText(t.slice(0, ASK_MAX_CHAT)), (full) => send(full))
   const ruleTurn = (q: string, a: ChatAnswer) => commit((cur) => [...cur, { id: uid('t'), at: new Date().toISOString(), q, a, status: 'done' }])
 
-  const send = () => {
-    const q = text.trim()
+  const send = (override?: string) => {
+    const q = (override ?? text).trim()
     if (!q || busy || !p.ready) return
+    // D-761 말 한 마디로 일 시키기 — 화면 열기는 바로 · 할 일 · 콘텐츠 · 일정 · 급여(세금 대화창 밖)는 AI 비서가 이어서
+    const hand = commandHandoff(q, todayLocalDate(), { search: screens.search ? (s) => screens.search!(s, 3) : undefined, allowAssistant: !customerAud, basic: customerAud, skipTax: p.module === 'tax' })
+    if (hand) {
+      setText('')
+      navigate(hand.path)
+      showToast(hand.toast)
+      return
+    }
     setText('')
     if (aiReady) void askAi(q)
     else ruleTurn(q, p.ruleAnswer({ text: q }))
@@ -396,14 +417,19 @@ export function WorkChat(p: WorkChatProps) {
             <Paperclip aria-hidden="true" className="size-5" />
           </Button>
         )}
+        <MicCancel mic={mic} testId="chat-mic-cancel" />
         <textarea
           ref={inputRef}
-          value={text}
-          onChange={(e) => setText(e.target.value.slice(0, ASK_MAX_CHAT))}
+          value={mic.liveText}
+          readOnly={mic.listening}
+          onChange={(e) => {
+            if (!mic.listening) setText(e.target.value.slice(0, ASK_MAX_CHAT))
+          }}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault()
-              send()
+              if (mic.listening) mic.sendNow()
+              else send()
             }
           }}
           rows={1}
@@ -412,10 +438,12 @@ export function WorkChat(p: WorkChatProps) {
           className="t-body max-h-40 min-h-11 min-w-0 flex-1 resize-none border-0 bg-transparent px-1.5 py-2.5 leading-snug outline-none [field-sizing:content]"
           data-testid="chat-input"
         />
-        <Button variant="primary" size="sm" className={`shrink-0 ${aiReady ? 'bg-violet-600 border-violet-600 hover:bg-violet-700 hover:border-violet-700' : ''}`} onClick={send} disabled={!text.trim() || busy || !p.ready} aria-label={sendLabel} title={sendLabel} data-testid="chat-send" data-ai={aiReady ? '1' : '0'}>
+        <MicButton mic={mic} testId="chat-mic" />
+        <Button variant="primary" size="sm" className={`shrink-0 ${aiReady ? 'bg-violet-600 border-violet-600 hover:bg-violet-700 hover:border-violet-700' : ''}`} onClick={() => (mic.listening ? mic.sendNow() : send())} disabled={!mic.liveText.trim() || busy || !p.ready} aria-label={sendLabel} title={sendLabel} data-testid="chat-send" data-ai={aiReady ? '1' : '0'}>
           {busy ? <Loader2 aria-hidden="true" className="size-4 animate-spin" /> : aiReady ? <Sparkles aria-hidden="true" className="size-4" /> : <SendHorizontal aria-hidden="true" className="size-4" />}
         </Button>
       </div>
+      {mic.listening ? <DictationBar speaking={mic.speaking} elapsedMs={mic.elapsedMs} idleLeftMs={mic.idleLeftMs} prefix="chat" /> : null}
       {/* 휴대폰에서 대화가 쌓인 뒤에는 이 줄을 접는다(아래 묶음이 화면을 많이 먹지 않게 — 모델은 처음 화면 · PC 판에서 고른다) */}
       <div className={`flex flex-wrap items-center gap-x-2 gap-y-1 px-1 ${empty ? '' : 'max-lg:hidden'}`}>
         {/* D-627 글자 수 한도 — 한 줄은 짧게, 무엇이 어떻게 답하는지는 마우스를 올리면(title) */}

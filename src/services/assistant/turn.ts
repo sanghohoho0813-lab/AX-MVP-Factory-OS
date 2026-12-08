@@ -47,6 +47,8 @@ export interface TurnInput {
   loadMoney?: () => Promise<MoneyData>
   /** D-748 고객 전체 추천 칩 — 고객 관리 카드 띠와 같은 권한(없으면 모두) */
   usable?: (key: string) => boolean
+  /** D-761 말로 시킨 모듈 결과(규칙 계산) — 맨 앞에 같이 보낸다(AI 는 숫자를 그대로 옮긴다) */
+  extra?: AssistSection[]
 }
 
 /** 이번에 보낸 것 — 화면의 '진행 단계' 와 답 아래 한 줄(무엇을 같이 보고 답했는지) */
@@ -222,7 +224,7 @@ export async function buildTurnContext(i: TurnInput): Promise<TurnContext> {
   let overview: TurnSent['overview']
   if (ov.length) {
     // 칸 자리(12) — 기억 · 첨부 · 할 일 · 앞선 대화 같은 고정 칸이 먼저 · 물어본 업체는 회사 · 판정 두 칸 · 남은 자리에 전체 자료
-    const fixed = [memSec, attSec, acts, week, todos, notices, prior].filter(Boolean).length
+    const fixed = [memSec, attSec, acts, week, todos, notices, prior].filter(Boolean).length + (i.extra?.length ?? 0)
     const FOCUS_CORE = new Set(['회사', 'OS 모듈 판정(규칙 계산)'])
     const focusNames = parts.map((p) => p.bundle.context.sections.filter((s) => s.rows.length > 0 && FOCUS_CORE.has(s.name)).map((s) => s.name))
     const fit = fitSections(fixed, [...focusNames, ...ov.map((o) => o.names)])
@@ -243,7 +245,7 @@ export async function buildTurnContext(i: TurnInput): Promise<TurnContext> {
     parts,
     { title: 'AI 비서', today: i.today, purpose: '이 사람의 중소기업 컨설팅 일을 돕는 한 대화창 — 기억 · 업체 자료 · 할 일을 알고 이어서 답한다' },
     {
-      before: [memSec, attSec, acts].filter((s): s is AssistSection => !!s),
+      before: [...(i.extra ?? []), memSec, attSec, acts].filter((s): s is AssistSection => !!s),
       after: [week, todos, notices, prior].filter((s): s is AssistSection => !!s),
     },
   )

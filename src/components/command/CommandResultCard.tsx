@@ -1,0 +1,90 @@
+/**
+ * D-761 말 한 마디로 시킨 일의 결과 한 장 — 오늘 대화창 · AI 비서 · 오른쪽 대화 판이 같은 모양으로 그린다.
+ *   머리(한 줄 답) · 알아들은 것 · 숫자 줄(굵은 것이 핵심) · 글(콘텐츠 초안 — 복사) · 근거 · 단추(그 모듈 열기 · AI 로 이어서)
+ * 규칙 계산 결과라 'AI' 라고 부르지 않는다(회색 '도우미'). 박스는 흰 바탕 + 회색 테두리 하나.
+ */
+import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { ArrowRight, ChevronDown, Copy, MessageSquareText } from 'lucide-react'
+import { BotRow } from '../chat/bubbles'
+import { copyText } from '../../lib/copyText'
+import { useToast } from '../ui/toastContext'
+import type { CommandResult } from '../../services/command/types'
+
+export function CommandResultCard({ result, onContinue, continueLabel = 'AI 비서에서 이어서', bare = false, testId = 'cmd-result' }: { result: CommandResult; onContinue?: () => void; continueLabel?: string; /** 말풍선 프로필 없이(이미 대화 줄 안일 때) */ bare?: boolean; testId?: string }) {
+  const navigate = useNavigate()
+  const { showToast } = useToast()
+  const [open, setOpen] = useState<number>(0)
+  const copy = async (text: string, what: string) => showToast((await copyText(text)) ? `${what}을 복사했어요` : '복사하지 못했어요')
+  const body = (
+    <div className="flex w-full min-w-0 flex-col gap-2.5 rounded-2xl rounded-tl-md border border-slate-200 bg-white px-3.5 py-3" data-testid={testId} data-kind={result.kind} data-ok={result.ok ? '1' : '0'}>
+      <p className="t-body font-semibold break-keep text-slate-900" data-testid="cmd-title">
+        {result.title}
+      </p>
+      {result.heard.length > 0 && (
+        <p className="t-meta break-keep text-slate-500" data-testid="cmd-heard">
+          알아들은 것 · {result.heard.join(' · ')}
+        </p>
+      )}
+      {result.rows.length > 0 && (
+        <dl className="flex flex-col divide-y divide-slate-100 rounded-(--radius-control) border border-slate-200" data-testid="cmd-rows">
+          {result.rows.map((r, i) => (
+            <div key={`${r.label}-${i}`} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 px-3 py-2" data-testid="cmd-row">
+              <dt className="t-sub min-w-0 break-keep text-slate-600">{r.label}</dt>
+              <dd className={`t-body min-w-0 text-right break-keep tabular-nums ${r.strong ? 'font-bold text-slate-900' : 'text-slate-800'}`}>{r.value}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {result.texts && result.texts.length > 0 && (
+        <ul className="flex flex-col divide-y divide-slate-100 rounded-(--radius-control) border border-slate-200" data-testid="cmd-texts">
+          {result.texts.map((t, i) => (
+            <li key={`${t.title}-${i}`} className="flex flex-col" data-testid="cmd-text">
+              <button type="button" onClick={() => setOpen((v) => (v === i ? -1 : i))} aria-expanded={open === i} className="tap flex min-h-11 w-full items-center gap-2 px-3 py-2 text-left hover:bg-slate-50">
+                <span className="t-body min-w-0 flex-1 font-semibold break-keep text-slate-900">{t.title}</span>
+                {t.tag && <span className="t-meta shrink-0 text-brand-700">{t.tag}</span>}
+                <ChevronDown aria-hidden="true" className={`size-4 shrink-0 text-slate-400 transition-transform ${open === i ? 'rotate-180' : ''}`} />
+              </button>
+              {open === i && (
+                <div className="flex flex-col gap-2 px-3 pb-3">
+                  <p className="t-sub max-h-80 overflow-y-auto rounded-[8px] border border-slate-200 bg-white px-3 py-2 break-keep whitespace-pre-wrap text-slate-800" data-testid="cmd-text-body">
+                    {t.body}
+                  </p>
+                  <button type="button" onClick={() => void copy(`${t.title}\n\n${t.body}`, '이 글')} className="tap t-sub inline-flex min-h-10 items-center gap-1.5 self-start rounded-full border border-slate-300 bg-white px-3 font-semibold text-slate-700 hover:bg-slate-50 sm:min-h-9" data-testid="cmd-text-copy">
+                    <Copy aria-hidden="true" className="size-4" /> 복사
+                  </button>
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {result.notes && result.notes.length > 0 && (
+        <ul className="t-meta flex flex-col gap-0.5 text-slate-500" data-testid="cmd-notes">
+          {result.notes.map((n, i) => (
+            <li key={i} className="break-keep">
+              · {n}
+            </li>
+          ))}
+        </ul>
+      )}
+      {(result.links.length > 0 || onContinue) && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {result.links.map((l) => (
+            <button key={l.path} type="button" onClick={() => navigate(l.path)} className="tap t-sub inline-flex min-h-10 items-center gap-1 rounded-full border border-slate-300 bg-white px-3 font-semibold text-slate-700 hover:border-brand-300 hover:bg-slate-50 sm:min-h-9" data-testid="cmd-link" data-path={l.path}>
+              {l.label}
+              <ArrowRight aria-hidden="true" className="size-3.5 text-slate-400" />
+            </button>
+          ))}
+          {onContinue && result.ok && result.aiText && (
+            <button type="button" onClick={onContinue} className="tap t-sub inline-flex min-h-10 items-center gap-1 rounded-full px-3 font-semibold text-slate-600 hover:bg-slate-100 sm:min-h-9" data-testid="cmd-continue">
+              <MessageSquareText aria-hidden="true" className="size-4" />
+              {continueLabel}
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  )
+  return bare ? body : <BotRow ai={false}>{body}</BotRow>
+}
