@@ -17,8 +17,8 @@ import { won } from '../../services/command/types'
 import { useTextScale } from '../ui/textScale'
 import { useToast } from '../ui/toastContext'
 
-export type QuickPlan = Extract<CommandPlan, { kind: 'memo' | 'money-write' | 'undo' | 'setting' }>
-export const isQuickPlan = (p: CommandPlan | null): p is QuickPlan => !!p && (p.kind === 'memo' || p.kind === 'money-write' || p.kind === 'undo' || p.kind === 'setting')
+export type QuickPlan = Extract<CommandPlan, { kind: 'memo' | 'money-write' | 'undo' | 'setting' | 'refuse' }>
+export const isQuickPlan = (p: CommandPlan | null): p is QuickPlan => !!p && (p.kind === 'memo' || p.kind === 'money-write' || p.kind === 'undo' || p.kind === 'setting' || p.kind === 'refuse')
 
 export interface QuickActState {
   q: string
@@ -51,9 +51,47 @@ export function useQuickAct(deps: { clientName: (id: string) => string; onRecord
     showToast(title)
   }
 
+  /** D-778 한 번 누르면 적을 것('주유비 6만 원 썼어') */
+  const pending = useRef<Extract<QuickPlan, { kind: 'money-write' }>['cmd'] | null>(null)
+
   const run = async (raw: string, plan: QuickPlan) => {
     const q = raw.trim()
     const today = todayLocalDate()
+    pending.current = null
+    if (plan.kind === 'refuse') {
+      // D-777 지우기는 말로 하지 않는다 — 어디서 지우는지만
+      const { refuseResult } = await import('../../services/command/writeCommand')
+      const result = refuseResult(plan.cmd, plan.cmd.clientId ? depsRef.current.clientName(plan.cmd.clientId) : '')
+      setState({ q, result, busy: false })
+      speakResult(result.title)
+      return
+    }
+    if (plan.kind === 'money-write' && plan.cmd.ask) {
+      // D-778 적으라는 말이 아니면 바로 적지 않는다 — 알아들은 것을 보여 주고 한 번 누르게
+      const c = plan.cmd
+      const { COST_CATEGORY_LABEL, INCOME_CATEGORY_LABEL } = await import('../../services/finance/financeCore')
+      const cat = c.kind === 'expense' ? (COST_CATEGORY_LABEL[c.category as keyof typeof COST_CATEGORY_LABEL] ?? '기타') : (INCOME_CATEGORY_LABEL[c.category as keyof typeof INCOME_CATEGORY_LABEL] ?? '기타')
+      pending.current = c
+      setState({
+        q,
+        busy: false,
+        result: {
+          kind: 'money-write',
+          ok: true,
+          title: `${c.name} ${won(c.amount)} — ${c.kind === 'expense' ? '쓴 돈' : '들어온 돈'}으로 적을까요?`,
+          heard: [c.kind === 'expense' ? '쓴 돈' : '들어온 돈'],
+          rows: [
+            { label: '이름', value: c.name },
+            { label: '금액', value: won(c.amount), strong: true },
+            { label: '날짜 · 분류', value: `${c.date === today ? '오늘' : md(c.date)} · ${cat}` },
+          ],
+          actions: [{ id: 'write', label: c.kind === 'expense' ? '쓴 돈으로 적기' : '들어온 돈으로 적기', primary: true }],
+          links: [{ label: '매출 · 비용 열기', path: '/money' }],
+          aiText: '',
+        },
+      })
+      return
+    }
     if (plan.kind === 'undo') {
       setState({ q, result: null, busy: true })
       try {
@@ -118,9 +156,12 @@ export function useQuickAct(deps: { clientName: (id: string) => string; onRecord
       }
       return
     }
-    // 비용 · 매출 적기
+    await writeMoney(q, plan.cmd, today)
+  }
+
+  /** 비용 · 매출 적기 */
+  const writeMoney = async (q: string, c: Extract<QuickPlan, { kind: 'money-write' }>['cmd'], today: string) => {
     try {
-      const c = plan.cmd
       const f = await import('../../services/finance/financeStore')
       const { COST_CATEGORY_LABEL, INCOME_CATEGORY_LABEL } = await import('../../services/finance/financeCore')
       const name = c.clientId ? depsRef.current.clientName(c.clientId) : ''
@@ -161,6 +202,16 @@ export function useQuickAct(deps: { clientName: (id: string) => string; onRecord
     }
   }
 
+  /** D-778 결과 한 장의 단추 — 알아들은 그대로 적는다 */
+  const act = () => {
+    const c = pending.current
+    const cur = state
+    if (!c || !cur || cur.busy) return
+    pending.current = null
+    setState({ ...cur, busy: true })
+    void writeMoney(cur.q, c, todayLocalDate())
+  }
+
   const undo = async () => {
     const cur = state
     if (!cur?.undo || cur.busy) return
@@ -179,6 +230,7 @@ export function useQuickAct(deps: { clientName: (id: string) => string; onRecord
   return {
     state,
     run: (q: string, plan: QuickPlan) => void run(q, plan),
+    act,
     undo: () => void undo(),
     close: () => setState(null),
     fold: () => setState((s) => (s && !s.busy ? null : s)),

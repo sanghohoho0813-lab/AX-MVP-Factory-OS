@@ -1,0 +1,88 @@
+/**
+ * D-775 · D-776 말로 영업 단계 옮기기 · 업체 정보 고치기 — 무엇을 저장하고 어떤 한 장을 보일지(순수 함수).
+ * 영업 단계는 보드와 같은 함수(withSalesStage · salesMoveBlocked)로 — 규칙을 따로 만들지 않는다.
+ * 되돌리기는 그때의 최신 기록에 이 한 번만 거꾸로 얹는다(그 사이 다른 칸을 고쳤어도 그대로).
+ * 사람 이름 · 전화는 결과 줄에만(머리 글 · AI · 소리에는 안 씀 — D-767).
+ */
+import { josa } from '../../lib/josa'
+import { SALES_STAGE_LABEL, type ClientOpsRecord } from '../../types/clientOps'
+import { withActivity } from '../clientOpsActivity'
+import { salesMoveBlocked, salesStageOf, withSalesStage } from '../salesPipeline'
+import { EDIT_FIELD_LABEL, type ClientEditCommand, type StageCommand } from './clientEdit'
+import type { CommandResult } from './types'
+
+export type ActOutcome =
+  /** 저장하지 않는다 — 한 장만 */
+  | { type: 'info'; result: CommandResult }
+  /** 저장하지 않고 그 일을 하는 화면으로(계약 완료 창) */
+  | { type: 'go'; path: string; toast: string }
+  | { type: 'write'; next: ClientOpsRecord; revert: (latest: ClientOpsRecord) => ClientOpsRecord; result: CommandResult; undoLabel: string }
+
+const clientPath = (id: string) => `/ops/clients/${encodeURIComponent(id)}`
+const BOARD = { label: '영업 보드 열기', path: '/sales/board' }
+
+export function stageOutcome(cmd: StageCommand, record: ClientOpsRecord, at: string = new Date().toISOString()): ActOutcome {
+  const name = record.companyName
+  const from = salesStageOf(record)
+  const to = cmd.stage
+  const base = { kind: 'stage', heard: [cmd.heard], aiText: '' }
+  if (from === to) {
+    return { type: 'info', result: { ...base, ok: true, title: `${name} — 이미 '${SALES_STAGE_LABEL[to]}' 단계예요`, rows: [], links: [BOARD] } }
+  }
+  const blocked = salesMoveBlocked(record, to)
+  if (blocked) {
+    return { type: 'info', result: { ...base, ok: false, title: blocked, rows: [], links: [{ label: '업체 화면 열기', path: clientPath(record.id) }] } }
+  }
+  if (to === 'contracted') {
+    // 계약 완료는 계약 금액 · 받을 돈 · 계약일을 같이 적는 창이 있다(영업 보드 · D-122) — 말로는 단계만 바꾸지 않고 그 창을 연다(D-779)
+    return { type: 'go', path: `/sales/board?close=${encodeURIComponent(record.id)}`, toast: `${name} — 계약 완료 창을 열었어요. 계약 금액 · 받을 돈을 확인하고 저장하세요` }
+  }
+  const next = withSalesStage(record, to, at)
+  const closed = record.nextAction.trim() !== '' && next.nextAction.trim() === ''
+  return {
+    type: 'write',
+    next,
+    revert: (latest) =>
+      withActivity(
+        { ...latest, sales: record.sales, status: record.status, contract: record.contract, nextAction: record.nextAction, nextActionDueDate: record.nextActionDueDate },
+        'sales',
+        `영업 단계 되돌림 — ${SALES_STAGE_LABEL[to]} → ${SALES_STAGE_LABEL[from]}`,
+      ),
+    undoLabel: `영업 단계 — ${name} ${SALES_STAGE_LABEL[to]}`,
+    result: {
+      ...base,
+      ok: true,
+      title: `${name} — 영업 단계를 '${SALES_STAGE_LABEL[to]}'${josa(SALES_STAGE_LABEL[to], '으로/로').slice(SALES_STAGE_LABEL[to].length)} 옮겼어요`,
+      rows: [{ label: '영업 단계', value: `${SALES_STAGE_LABEL[from]} → ${SALES_STAGE_LABEL[to]}`, strong: true }],
+      ...(closed ? { notes: ['이 업체의 다음 약속은 닫았어요(활동 기록에 남아요)'] } : {}),
+      links: [BOARD, { label: '업체 화면 열기', path: clientPath(record.id) }],
+    },
+  }
+}
+
+export function editOutcome(cmd: ClientEditCommand, record: ClientOpsRecord): ActOutcome {
+  const name = record.companyName
+  const label = EDIT_FIELD_LABEL[cmd.field]
+  const before = String(record[cmd.field] ?? '').trim()
+  const base = { kind: 'client-edit', heard: [cmd.heard], aiText: '' }
+  const link = { label: '업체 화면 열기', path: clientPath(record.id) }
+  if (before === cmd.value) {
+    return { type: 'info', result: { ...base, ok: true, title: `${name} ${label} — 이미 그렇게 적혀 있어요`, rows: [{ label, value: cmd.value, strong: true }], links: [link] } }
+  }
+  return {
+    type: 'write',
+    next: withActivity({ ...record, [cmd.field]: cmd.value }, 'profile', `${label} · 고침(말로)`),
+    revert: (latest) => withActivity({ ...latest, [cmd.field]: before }, 'profile', `${label} · 되돌림`),
+    undoLabel: `${name} ${label} 고치기`,
+    result: {
+      ...base,
+      ok: true,
+      title: `${name} ${josa(label, '을/를')} 바꿨어요`,
+      rows: [
+        { label: '전에', value: before || '비어 있었어요' },
+        { label: '지금', value: cmd.value, strong: true },
+      ],
+      links: [link],
+    },
+  }
+}

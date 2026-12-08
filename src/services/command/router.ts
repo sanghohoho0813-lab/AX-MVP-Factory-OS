@@ -19,13 +19,17 @@ import { registerCommand, registerPath } from './registerCommand'
 import { clientAsk, type ClientAsk } from './clientCommand'
 import { briefAsk, helpAsk, moneyAsk, noticeAsk, type MoneyAsk } from './askCommand'
 import { feeCommand, type FeeCommand } from './feeCommand'
-import { memoCommand, moneyWrite, settingCommand, undoCommand, type MemoCommand, type MoneyWrite, type SettingCommand } from './writeCommand'
+import { clientEditCommand, stageCommand, type ClientEditCommand, type StageCommand } from './clientEdit'
+import { calcCommand, type CalcCommand } from './calcCommand'
+import { memoCommand, moneyWrite, refuseAsk, settingCommand, undoCommand, type MemoCommand, type MoneyWrite, type RefuseCommand, type SettingCommand } from './writeCommand'
 
 export type CommandPlan =
   | { kind: 'todo'; items: TodoCommandItem[] }
   /** D-764 할 일 끝내기 · 미루기 · 옮기기 */
   | { kind: 'todo-edit'; cmd: TodoEditCommand }
   | { kind: 'salary'; text: string }
+  /** D-781 세금 계산기 돌리기 — 가지급금 손실 · 퇴직소득세(계산기 자신의 식) */
+  | { kind: 'calc'; cmd: CalcCommand }
   | { kind: 'content'; cmd: ContentCommand }
   | { kind: 'schedule'; query: ScheduleQuery }
   /** D-767 업체 묻기 — 판정 한 장 · 업체 한 줄 */
@@ -38,11 +42,16 @@ export type CommandPlan =
   | { kind: 'brief' }
   /** D-771 말로 수금 확인 — '○○ 잔금 받았어' */
   | { kind: 'fee'; cmd: FeeCommand }
+  /** D-775 영업 단계 옮기기 · D-776 업체 정보 고치기 */
+  | { kind: 'stage'; cmd: StageCommand }
+  | { kind: 'client-edit'; cmd: ClientEditCommand }
   /** D-769 말로 쓰기 — 메모 · 비용/매출 적기 · 방금 거 취소 · 설정 */
   | { kind: 'memo'; cmd: MemoCommand }
   | { kind: 'money-write'; cmd: MoneyWrite }
   | { kind: 'undo' }
   | { kind: 'setting'; cmd: SettingCommand }
+  /** D-777 말로 하지 않는 일(지우기) — 어디서 하는지만 알려 준다 */
+  | { kind: 'refuse'; cmd: RefuseCommand }
   | { kind: 'open'; path: string; label: string; heard: string; /** 열고 나서 알림 한 줄(없으면 '○○ 화면을 열었어요') */ toast?: string; /** 전문 모듈에서 나오는 화면(고객 계정에는 닫힘) */ pro?: boolean }
 
 export interface PlanContext {
@@ -51,10 +60,16 @@ export interface PlanContext {
   aliases?: Readonly<Record<string, string>>
   /** 고객 계정(기본 OS 만 · D-563) — 전문 모듈(급여 계산 · 절세 설계 · 세금 계산기)로 가는 길은 열지 않는다 */
   basic?: boolean
+  /**
+   * D-780 지금 고른 업체(오늘 대화창 [+] 로 고른 업체 · AI 비서 대화에 묶인 업체).
+   * 말에 업체 이름이 없으면 업체 일(수금 · 영업 단계 · 정보 고치기 · 업체 묻기 · 문구 · 깊은 길 · 메모)을 그 업체 일로 읽는다 — '전화번호 뭐야' · '잔금 받았어'.
+   * 업체와 상관없는 말(오늘 일정 · 이번 달 매출 · 비용 적기 · 콘텐츠)은 그대로다.
+   */
+  focusClientId?: string
 }
 
 /** 전문 모듈로 가는 일인가(고객 계정에는 닫힌 곳) */
-const isProModule = (p: CommandPlan): boolean => p.kind === 'salary' || (p.kind === 'open' && (p.path.startsWith('/tools/') || p.pro === true)) || (p.kind === 'client' && p.ask.kind === 'verdict')
+const isProModule = (p: CommandPlan): boolean => p.kind === 'salary' || p.kind === 'calc' || (p.kind === 'open' && (p.path.startsWith('/tools/') || p.pro === true)) || (p.kind === 'client' && p.ask.kind === 'verdict')
 
 const PAY = /(급여|월급|연봉|보수|실수령|인건비|봉급)/
 const PAY_DO = /(계산|얼마|맞춰|맞추|최적|적정|세금|실수령|세후|%|퍼센트|프로|부담|떼|공제|줄이|줄여|낮춰|낮추|뽑아|구해|원하|정해|짜\s*줘)/
@@ -108,13 +123,20 @@ export function planCommand(raw: string, ctx: PlanContext): CommandPlan | null {
 function planAll(raw: string, ctx: PlanContext): CommandPlan | null {
   const text = normalizeSpoken(raw)
   if (text.length < 2) return null
+  // D-780 말에 업체 이름이 없고 고른 업체가 있으면 — 업체 일을 읽는 길잡이에는 그 이름을 앞에 붙여 준다(scoped)
+  const named = findClients(text, ctx.clients, ctx.aliases ?? {})
+  const focus = named.length === 0 && ctx.focusClientId ? ctx.clients.find((c) => c.id === ctx.focusClientId) : undefined
+  const scoped = focus ? `${focus.companyName} ${text}` : text
   // 0 도움말 · 방금 거 취소 · 설정 말(D-768 · D-769) — 짧고 분명한 말만
   if (helpAsk(text)) return { kind: 'help', basic: ctx.basic === true }
   if (undoCommand(text)) return { kind: 'undo' }
   const setting = settingCommand(text)
   if (setting) return { kind: 'setting', cmd: setting }
+  // 0″ 지우라는 말(D-777) — 말로는 지우지 않는다('방금 … 지워 줘' 는 위에서 취소로)
+  const refuse = refuseAsk(text, ctx.clients, ctx.aliases ?? {})
+  if (refuse) return { kind: 'refuse', cmd: refuse }
   // 0′ 메모 · 비용/매출 적기(D-769) — '오늘 주유비 6만 원 비용으로 적어 줘' 가 할 일로 가지 않게 할 일보다 먼저
-  const memo = memoCommand(text, ctx.clients, ctx.aliases ?? {})
+  const memo = memoCommand(scoped, ctx.clients, ctx.aliases ?? {})
   if (memo) return { kind: 'memo', cmd: memo }
   const mw = moneyWrite(text, ctx.today, ctx.clients, ctx.aliases ?? {})
   if (mw) return { kind: 'money-write', cmd: mw }
@@ -122,8 +144,13 @@ function planAll(raw: string, ctx: PlanContext): CommandPlan | null {
   const todos = todoCommand(text, ctx.today, ctx.clients, ctx.aliases ?? {})
   if (todos) return { kind: 'todo', items: todos }
   // 1° 수금 확인(D-771) — '○○ 잔금 받았어' · '○○ 계약금 입금 처리해 줘'(할 일 끝내기의 '입금했어' 보다 먼저 · 안 받은 돈이 없으면 부르는 쪽이 보통 물음으로)
-  const fee = feeCommand(text, ctx.clients, ctx.aliases ?? {})
+  const fee = feeCommand(scoped, ctx.clients, ctx.aliases ?? {})
   if (fee) return { kind: 'fee', cmd: fee }
+  // 1°′ 영업 단계 옮기기(D-775 — 날짜가 있는 말은 할 일 옮기기라 받지 않는다) · 업체 정보 고치기(D-776)
+  const stage = stageCommand(scoped, ctx.clients, ctx.aliases ?? {})
+  if (stage) return { kind: 'stage', cmd: stage }
+  const edit0 = clientEditCommand(scoped, ctx.clients, ctx.aliases ?? {})
+  if (edit0) return { kind: 'client-edit', cmd: edit0 }
   // 1′ 할 일 끝내기 · 미루기(D-764) — '○○ 끝났어' · '○○ 내일로 미뤄 줘'
   const edit = todoEditCommand(text, ctx.today, ctx.clients, ctx.aliases ?? {})
   if (edit) return { kind: 'todo-edit', cmd: edit }
@@ -137,7 +164,7 @@ function planAll(raw: string, ctx: PlanContext): CommandPlan | null {
     const filled = [reg.name && '이름', reg.ceo && '대표', reg.phone && '전화', reg.bizNo && '사업자번호'].filter(Boolean).join(' · ')
     return { kind: 'open', path: registerPath(reg), label: '새 업체 등록', heard: `새 업체 등록${reg.name ? ` — ${reg.name}` : ''}`, toast: filled ? `새 업체 등록 창에 ${filled} 칸을 채웠어요 — 확인하고 [등록하고 열기]` : '새 업체 등록 창을 열었어요' }
   }
-  const ids = findClients(text, ctx.clients, ctx.aliases ?? {})
+  const ids = focus ? [focus.id] : named
   const clientId = ids.length === 1 ? ids[0] : ''
   const wantsOpen = OPEN.test(text) && text.length <= 50
   // 1⁗ 업체 화면의 깊은 길(D-774) — 말하기 대본 · 진단서 · 보고 만들기 · 사례로 글 쓰기(할 일 · 메모 · 문구가 아닌 말만 여기까지 온다)
@@ -149,7 +176,7 @@ function planAll(raw: string, ctx: PlanContext): CommandPlan | null {
     }
   }
   // 1‴ 보낼 문구(D-773) — '○○ 내일 미팅 안내 문자 보여 줘' 가 일정 묻기 · 업체 화면 열기로 가지 않게 그보다 먼저
-  const textAsk = clientId ? clientAsk(text, ctx.clients, ctx.aliases ?? {}) : null
+  const textAsk = clientId ? clientAsk(scoped, ctx.clients, ctx.aliases ?? {}) : null
   if (textAsk?.kind === 'text') return { kind: 'client', ask: textAsk }
   // 7′ '급여 계산기 열어 줘' 처럼 계산기를 열라는 말은 계산보다 먼저
   if (wantsOpen && /계산기/.test(text)) {
@@ -158,6 +185,11 @@ function planAll(raw: string, ctx: PlanContext): CommandPlan | null {
   }
   // 2 급여 계산
   if (PAY.test(text) && PAY_DO.test(text) && !(wantsOpen && !/(얼마|계산해|맞춰|%|퍼센트|프로)/.test(text))) return { kind: 'salary', text }
+  // 2′ 세금 계산기 돌리기(D-781) — 말한 숫자가 그대로 칸이 되는 것만(가지급금 손실 · 퇴직소득세) · 업체 이름이 있으면 절세 설계가(업체 숫자로)
+  if (!ids.length && !wantsOpen) {
+    const calc = calcCommand(text)
+    if (calc) return { kind: 'calc', cmd: calc }
+  }
   // 3 절세 설계 — 업체 숫자가 필요한 목표는 절세 설계 화면에서(그 업체로 · 목표 글 그대로)
   if (TAX_GOAL.test(text) && TAX_DO.test(text) && !/계산기/.test(text)) {
     const path = `/tools/tax?m=plan&goal=${encodeURIComponent(text.slice(0, 120))}${clientId ? `&client=${encodeURIComponent(clientId)}` : ''}`
@@ -169,22 +201,29 @@ function planAll(raw: string, ctx: PlanContext): CommandPlan | null {
   // 5 일정 묻기
   const sch = scheduleQuery(text, ctx.today)
   if (sch) return { kind: 'schedule', query: sch }
-  // 5′ 돈 · 보낼 안내 묻기(D-768) · 오늘 브리핑(D-772) — 업체 이름이 없을 때(있으면 그 업체 한 줄)
-  if (!ids.length) {
+  // 5° 고른 업체가 있으면 업체 한 줄 · 판정을 먼저 본다('받을 돈 얼마야' · '브리핑해 줘' 가 그 업체 것으로 — D-780)
+  if (focus && !wantsOpen) {
+    const mine = clientAsk(scoped, ctx.clients, ctx.aliases ?? {})
+    if (mine) return { kind: 'client', ask: mine }
+  }
+  // 5′ 돈 · 보낼 안내 묻기(D-768) · 오늘 브리핑(D-772) — 말에 업체 이름이 없을 때(있으면 그 업체 한 줄)
+  if (!named.length) {
     if (briefAsk(text)) return { kind: 'brief' }
     const money = moneyAsk(text, ctx.today)
     if (money) return { kind: 'money', ask: money }
     if (noticeAsk(text)) return { kind: 'notices' }
   }
   // 6 업체 화면 열기
-  if (clientId && (wantsOpen || /(서류함|맞춤\s*추천|업무\s*일기)\s*(?:좀)?\s*$/.test(text))) {
+  // 고른 업체(이름을 말하지 않음)는 그 업체 탭이 분명한 말만 — '일정 열어 줘' · '설정 열어 줘' 는 그 화면으로 가야 한다(D-780)
+  const focusTab = !focus || /(서류|맞춤\s*추천|추천|판정|업무\s*일기|일지|수수료|입금|계약금|고객\s*(?:화면|플랫폼)|포털|업체\s*화면)/.test(text)
+  if (clientId && focusTab && (wantsOpen || /(서류함|맞춤\s*추천|업무\s*일기)\s*(?:좀)?\s*$/.test(text))) {
     const tab = CLIENT_TABS.find(([re]) => re.test(text))
     const name = ctx.clients.find((c) => c.id === clientId)?.companyName ?? '업체'
     return { kind: 'open', path: `/ops/clients/${encodeURIComponent(clientId)}${tab ? `?tab=${tab[1]}` : ''}`, label: `${name}${tab ? ` · ${tab[2]}` : ''}`, heard: `${name}${tab ? ` ${tab[2]}` : ''} 열기` }
   }
   // 6′ 업체 묻기(D-767) — 판정 한 장 · 업체 한 줄(전화 · 서류 · 약속 · 받을 돈)
   if (!wantsOpen) {
-    const ask = clientAsk(text, ctx.clients, ctx.aliases ?? {})
+    const ask = clientAsk(scoped, ctx.clients, ctx.aliases ?? {})
     if (ask) return { kind: 'client', ask }
   }
   // 7 세금 계산기 열기
@@ -200,6 +239,7 @@ export function planHeard(p: CommandPlan): string {
   if (p.kind === 'todo') return `할 일 ${p.items.length}개 넣기`
   if (p.kind === 'todo-edit') return p.cmd.heard
   if (p.kind === 'salary') return '급여 계산'
+  if (p.kind === 'calc') return p.cmd.calc === 'loan' ? '가지급금 손실 계산' : '퇴직소득세 계산'
   if (p.kind === 'content') return p.cmd.heard.join(' · ')
   if (p.kind === 'schedule') return `${p.query.label} 일정`
   if (p.kind === 'client') return p.ask.heard
@@ -207,10 +247,11 @@ export function planHeard(p: CommandPlan): string {
   if (p.kind === 'notices') return '오늘 보낼 안내'
   if (p.kind === 'help') return '말로 시킬 수 있는 것'
   if (p.kind === 'brief') return '오늘 브리핑'
-  if (p.kind === 'fee') return p.cmd.heard
+  if (p.kind === 'fee' || p.kind === 'stage' || p.kind === 'client-edit') return p.cmd.heard
   if (p.kind === 'memo') return '메모 남기기'
   if (p.kind === 'money-write') return p.cmd.kind === 'expense' ? '비용 적기' : '매출 적기'
   if (p.kind === 'undo') return '방금 한 일 되돌리기'
   if (p.kind === 'setting') return p.cmd.heard
+  if (p.kind === 'refuse') return '지우기(말로는 안 해요)'
   return p.heard
 }

@@ -842,7 +842,10 @@ function AssistPanel({
     const text = (override ?? ask).trim() || (files.length ? '넣은 파일을 이 화면 자료와 함께 핵심만 정리해 줘' : '')
     if (!text || running || readingFile) return
     // D-761 말 한 마디로 일 시키기 — 화면 열기는 바로 · 할 일 · 급여 · 일정(· 마케팅 화면 밖에서는 콘텐츠)은 AI 비서가 이어서
-    const hand = files.length ? null : commandHandoff(text, todayLocalDate(), { search: screens.search ? (q) => screens.search!(q, 3) : undefined, allowAssistant: !customerAud && !viewingPilot, basic: customerAud, skipVerdict: true, skipContent: typeof window !== 'undefined' && window.location.pathname.startsWith('/marketing') })
+    // D-782 업체 화면의 AI 도우미 — 이름을 말하지 않아도 이 업체 일로('2차 미팅으로 옮겨 줘' · '전화번호 …로 바꿔 줘'). 묻는 말은 이 판이 그대로 답한다
+    const focusId = page === 'client' && key.startsWith('client:') ? key.slice('client:'.length) : ''
+    const focusOpts = focusId && title ? { clients: [{ id: focusId, companyName: title }], focusClientId: focusId } : {}
+    const hand = files.length ? null : commandHandoff(text, todayLocalDate(), { search: screens.search ? (q) => screens.search!(q, 3) : undefined, allowAssistant: !customerAud && !viewingPilot, basic: customerAud, skipVerdict: true, skipContent: typeof window !== 'undefined' && window.location.pathname.startsWith('/marketing'), ...focusOpts })
     if (hand) {
       setAsk('')
       navigate(hand.path)

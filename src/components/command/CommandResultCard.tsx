@@ -144,7 +144,7 @@ export function CommandResultCard({
             </a>
           )}
           {result.links.map((l) => (
-            <button key={l.path} type="button" onClick={() => navigate(l.path)} className="tap t-sub inline-flex min-h-10 items-center gap-1 rounded-full border border-slate-300 bg-white px-3 font-semibold text-slate-700 hover:border-brand-300 hover:bg-slate-50 sm:min-h-9" data-testid="cmd-link" data-path={l.path}>
+            <button key={l.path} type="button" onClick={() => navigate(l.path, l.state === undefined ? undefined : { state: l.state })} className="tap t-sub inline-flex min-h-10 items-center gap-1 rounded-full border border-slate-300 bg-white px-3 font-semibold text-slate-700 hover:border-brand-300 hover:bg-slate-50 sm:min-h-9" data-testid="cmd-link" data-path={l.path}>
               {l.label}
               <ArrowRight aria-hidden="true" className="size-3.5 text-slate-400" />
             </button>

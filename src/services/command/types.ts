@@ -13,6 +13,8 @@ export interface CommandRow {
 export interface CommandLink {
   label: string
   path: string
+  /** D-781 그 화면에 같이 실어 보낼 값(세금 계산기 이동 값 — D-225). 저장된 대화에는 남기지 않는다 */
+  state?: unknown
 }
 
 /** 결과 안의 글 한 덩어리(콘텐츠 초안 · 문구) — 복사 단추가 붙는다 */

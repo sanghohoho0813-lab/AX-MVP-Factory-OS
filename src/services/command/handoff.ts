@@ -4,7 +4,7 @@
  * 그 화면의 대화창이 원래 잘 답하는 것(세금 계산기 대화창의 급여 · 마케팅 화면의 글 쓰기)은 가로채지 않는다(skipTax · skipContent).
  */
 import type { ScreenHit } from '../../content/screenSearch'
-import type { NamedClient } from '../homeAsk/homeAsk'
+import { findClients, type NamedClient } from '../homeAsk/homeAsk'
 import { openCommandTarget } from '../homeAsk/homeOpen'
 import { planCommand, planHeard } from './router'
 
@@ -29,27 +29,40 @@ export function commandHandoff(
     clients?: readonly NamedClient[]
     /** 고객 계정(기본 OS 만) — 전문 모듈로 가는 길은 열지 않는다 */
     basic?: boolean
+    /**
+     * D-782 그 화면이 보고 있는 업체(업체 화면의 AI 도우미 · 업체를 고른 모듈 대화창) — 이름을 말하지 않아도 그 업체 일로.
+     * 바꾸는 말(수금 처리 · 영업 단계 · 정보 고치기 · 메모)과 화면 열기만 넘긴다 — 묻는 말은 그 대화창이 그 업체 자료로 답한다.
+     */
+    focusClientId?: string
     /** 화면 이름 찾기(찾기 창과 같은 표 · 이 계정에 보이는 화면만) — 있으면 '일정 열어 줘' 도 그 화면으로 */
     search?: (q: string) => readonly ScreenHit[]
   },
 ): Handoff | null {
   const t = String(text ?? '').trim()
   if (t.length < 4) return null
-  const plan = planCommand(t, { today, clients: opts.clients ?? [], basic: opts.basic })
+  const clients = opts.clients ?? []
+  const focus = opts.focusClientId && findClients(t, clients).length === 0 ? clients.find((c) => c.id === opts.focusClientId) : undefined
+  const plan = planCommand(t, { today, clients, basic: opts.basic, focusClientId: focus?.id })
   if (!plan) {
     const hit = opts.search ? openCommandTarget(t, (q) => opts.search!(q).filter((h) => !h.path.startsWith('/guide'))) : null
     return hit ? { path: hit.path, toast: `${hit.label} 화면을 열었어요`, label: `${hit.label} 열기` } : null
   }
-  if (opts.skipTax && (plan.kind === 'salary' || (plan.kind === 'open' && plan.path.startsWith('/tools/tax')))) return null
+  if (opts.skipTax && (plan.kind === 'salary' || plan.kind === 'calc' || (plan.kind === 'open' && plan.path.startsWith('/tools/tax')))) return null
   if (plan.kind === 'open') return { path: plan.path, toast: plan.toast ?? `${plan.label} 화면을 열었어요`, label: `${plan.label} 열기` }
   if (plan.kind === 'content' && opts.skipContent) return null
   // D-764 '통화했어' 같은 흔한 말은 그 대화창이 그대로 답한다(분명히 '완료해 줘 · 미뤄 줘' 라고 할 때만 AI 비서로)
   if (plan.kind === 'todo-edit' && plan.cmd.casual) return null
   // D-771 '잔금 받았어' 처럼 묻는 말일 수도 있는 것은 그 대화창이 그대로 답한다(분명히 '입금 처리해 줘' 라고 할 때만 AI 비서로)
   if (plan.kind === 'fee' && !plan.cmd.sure) return null
+  // D-778 '주유비 6만 원 썼어' 처럼 시킨 말이 아닌 돈 이야기도 그 대화창이 그대로
+  if (plan.kind === 'money-write' && plan.cmd.ask) return null
   if (plan.kind === 'client' && plan.ask.kind === 'verdict' && opts.skipVerdict) return null
   // D-769 방금 거 취소 · 설정 말은 그 자리에서 하는 일 — 다른 화면으로 넘기지 않는다
   if (plan.kind === 'undo' || plan.kind === 'setting') return null
+  // D-782 보고 있는 업체로 읽은 말 — 묻는 말은 그 대화창이 답한다(바꾸는 말만 넘긴다)
+  if (focus && plan.kind === 'client') return null
   if (!opts.allowAssistant) return null
-  return { path: `/assistant?ask=${encodeURIComponent(t.slice(0, 1000))}`, toast: 'AI 비서에서 바로 하고 있어요 — 작업판에서 진행이 보여요', label: `AI 비서가 바로 하기 — ${planHeard(plan)}` }
+  // 이름 없이 말한 업체 일은 이름을 붙여 넘긴다(AI 비서 새 대화는 그 업체를 모른다)
+  const ask = focus && (plan.kind === 'fee' || plan.kind === 'stage' || plan.kind === 'client-edit' || plan.kind === 'memo') ? `${focus.companyName} ${t}` : t
+  return { path: `/assistant?ask=${encodeURIComponent(ask.slice(0, 1000))}`, toast: 'AI 비서에서 바로 하고 있어요 — 작업판에서 진행이 보여요', label: `AI 비서가 바로 하기 — ${planHeard(plan)}` }
 }

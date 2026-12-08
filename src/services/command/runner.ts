@@ -30,10 +30,10 @@ export interface RunEnv {
   seenIf?: () => boolean
 }
 
-const JOB_LABEL: Record<string, string> = { salary: '급여 계산', content: '콘텐츠 뽑기', schedule: '일정 보기', client: '업체 보기', money: '돈 보기', notices: '보낼 안내 보기', help: '말로 시킬 수 있는 것', brief: '오늘 브리핑' }
+const JOB_LABEL: Record<string, string> = { salary: '급여 계산', content: '콘텐츠 뽑기', schedule: '일정 보기', client: '업체 보기', money: '돈 보기', notices: '보낼 안내 보기', help: '말로 시킬 수 있는 것', brief: '오늘 브리핑', calc: '세금 계산' }
 
-type RunKind = 'salary' | 'content' | 'schedule' | 'client' | 'money' | 'notices' | 'help' | 'brief'
-const RUN_KINDS: readonly string[] = ['salary', 'content', 'schedule', 'client', 'money', 'notices', 'help', 'brief']
+type RunKind = 'salary' | 'content' | 'schedule' | 'client' | 'money' | 'notices' | 'help' | 'brief' | 'calc'
+const RUN_KINDS: readonly string[] = ['salary', 'content', 'schedule', 'client', 'money', 'notices', 'help', 'brief', 'calc']
 
 /** 이 계획이 실행할 일인가(판 · 이동이 아니라) */
 export const runnable = (p: CommandPlan | null): p is Extract<CommandPlan, { kind: RunKind }> => !!p && RUN_KINDS.includes(p.kind)
@@ -43,7 +43,7 @@ export const cardOnly = (p: CommandPlan | null): boolean => !!p && (p.kind === '
 
 export async function runCommand(plan: CommandPlan, env: RunEnv): Promise<CommandResult | null> {
   if (!runnable(plan)) return null
-  const job = startJob({ label: plan.kind === 'content' ? `콘텐츠 뽑기 · ${plan.cmd.heard[0] ?? ''}` : plan.kind === 'client' ? plan.ask.heard : JOB_LABEL[plan.kind], source: env.source ?? 'command', path: env.path, seenIf: env.seenIf, detail: plan.kind === 'content' ? '뜨는 주제 고르는 중' : plan.kind === 'salary' ? '계산하는 중' : '찾는 중' })
+  const job = startJob({ label: plan.kind === 'content' ? `콘텐츠 뽑기 · ${plan.cmd.heard[0] ?? ''}` : plan.kind === 'client' ? plan.ask.heard : JOB_LABEL[plan.kind], source: env.source ?? 'command', path: env.path, seenIf: env.seenIf, detail: plan.kind === 'content' ? '뜨는 주제 고르는 중' : plan.kind === 'salary' || plan.kind === 'calc' ? '계산하는 중' : '찾는 중' })
   try {
     let result: CommandResult
     if (plan.kind === 'salary') {
@@ -52,6 +52,10 @@ export async function runCommand(plan: CommandPlan, env: RunEnv): Promise<Comman
       result = cmd
         ? runSalaryCommand(cmd, env.today)
         : { kind: 'salary-ceo', ok: false, title: '얼마를 기준으로 계산할지 못 알아들었어요 — "대표 월급 800 · 세금 20% 안으로" 처럼 말해 주세요', heard: ['급여 계산'], rows: [], links: [{ label: '절세 설계 열기', path: '/tools/tax?m=plan' }], aiText: '' }
+    } else if (plan.kind === 'calc') {
+      // D-781 세금 계산기 자신의 식으로(가지급금 손실 · 퇴직소득세)
+      const { runCalcCommand } = await import('./calcRun')
+      result = runCalcCommand(plan.cmd, env.today)
     } else if (plan.kind === 'content') {
       const { liveContentDeps } = await import('./contentDraft')
       result = await runContentCommand(plan.cmd, liveContentDeps(env.workspaceId, env.today))

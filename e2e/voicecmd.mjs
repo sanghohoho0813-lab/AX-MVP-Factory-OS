@@ -25,6 +25,10 @@
  *        D-772 '오늘 브리핑해 줘' → 할 일 · 약속 · 보낼 안내 · 받을 날 지난 돈 한 장 · 켜 두면 소리로
  *        D-773 '○○ 입금 안내 문자 보여 줘' → 보낼 안내 판과 같은 글 한 장([복사]) · 보낼 것이 없으면 그렇게 말함 · '감사 문자 써 줘' 는 보통 물음
  *        D-774 '○○ 말하기 대본 보여 줘' · '○○ 진단서 뽑아 줘' → 그 업체 화면에서 바로 열림
+ *        D-775 '○○ 2차 미팅으로 옮겨 줘' → 영업 단계 바로 · [되돌리기] · 계약한 업체는 막힘 · D-776 '○○ 전화번호 …로 바꿔 줘' · 방금 거 취소
+ *        D-777 '○○ 삭제해 줘' → 지우지 않고 안내 · D-778 '택시비 2만 원 썼어' → [쓴 돈으로 적기] 한 번
+ *        D-779 '○○ 계약 완료로 옮겨 줘' → 영업 보드 계약 완료 창 · D-780 업체를 골라 두면 '전화번호 뭐야' 가 그 업체 한 줄
+ *        D-781 '가지급금 3억이면 손실 얼마야' · '퇴직금 5억 근속 20년 세금' → 세금 계산기 식 그대로 한 장 · [계산기에서 보기] 같은 값
  *  1440  AI 비서 '○○ 뭐부터 제안해?' → 판정 한 장 → AI 설명 · 업체 한 줄은 AI 0
  *
  *   node e2e/voicecmd.mjs http://localhost:4390 [사진 폴더]
@@ -436,9 +440,9 @@ setEnv()
   const feeSay = async (text) => {
     await input.fill(text)
     await page.getByTestId('home-ask-send').click()
-    await page.getByTestId('home-fee-card').waitFor({ timeout: 10000 })
-    await page.waitForFunction(() => document.querySelector('[data-testid="home-fee"]')?.getAttribute('data-busy') === '0', null, { timeout: 10000 })
-    return page.getByTestId('home-fee-card')
+    await page.getByTestId('home-act-card').waitFor({ timeout: 10000 })
+    await page.waitForFunction(() => document.querySelector('[data-testid="home-act"]')?.getAttribute('data-busy') === '0', null, { timeout: 10000 })
+    return page.getByTestId('home-act-card')
   }
   const todayIso = await page.evaluate(() => {
     const d = new Date()
@@ -448,25 +452,25 @@ setEnv()
   const f1text = await f1.innerText()
   check("F1 '한솔테크 성공보수 받았어' → 묻는 말일 수도 있어 바로 적지 않고 지금 상태 + [오늘 입금으로 적기] 하나 · 영업자 이름 · 수수료 0 · AI 0", (await feeOf('cli_hansol', 'fee2'))?.receivedAt == null && (await f1.getByTestId('cmd-action').count()) === 1 && /입금으로 적기/.test(await f1.getByTestId('cmd-action').innerText()) && /5,500,000원/.test(f1text) && !/최영업|1,500,000/.test(f1text) && homeAi === 0, f1text)
   check('F2 단추 40px · 넘침 0', ((await f1.getByTestId('cmd-action').boundingBox())?.height ?? 0) >= 39.5 && (await overflowX(page)) <= 0)
-  await shot(page.getByTestId('home-fee'), 'fee-ask-390')
+  await shot(page.getByTestId('home-act'), 'fee-ask-390')
   await f1.getByTestId('cmd-action').click()
-  await page.waitForFunction(() => !!document.querySelector('[data-testid="home-fee-card"] [data-testid="cmd-undo"]'), null, { timeout: 10000 })
+  await page.waitForFunction(() => !!document.querySelector('[data-testid="home-act-card"] [data-testid="cmd-undo"]'), null, { timeout: 10000 })
   const paid = await feeOf('cli_hansol', 'fee2')
   const act = await page.evaluate(() => JSON.parse(localStorage.getItem('axmvp.v1.operations_clients') ?? '[]').find((r) => r.id === 'cli_hansol')?.activity?.[0] ?? null)
-  check('F3 누르면 → 오늘 입금으로 적힘(돈 탭과 같은 기록) · 활동 기록 한 줄 · [되돌리기] · 단추는 사라짐', paid?.receivedAt === todayIso && act?.kind === 'fee_received' && (await page.getByTestId('home-fee-card').getByTestId('cmd-title').innerText()).includes('오늘 입금으로 적었어요') && (await page.getByTestId('home-fee-card').getByTestId('cmd-action').count()) === 0, { paid, act })
-  await shot(page.getByTestId('home-fee'), 'fee-done-390')
-  await page.getByTestId('home-fee-card').getByTestId('cmd-undo').click()
-  await page.waitForFunction(() => !document.querySelector('[data-testid="home-fee"]'), null, { timeout: 10000 })
+  check('F3 누르면 → 오늘 입금으로 적힘(돈 탭과 같은 기록) · 활동 기록 한 줄 · [되돌리기] · 단추는 사라짐', paid?.receivedAt === todayIso && act?.kind === 'fee_received' && (await page.getByTestId('home-act-card').getByTestId('cmd-title').innerText()).includes('오늘 입금으로 적었어요') && (await page.getByTestId('home-act-card').getByTestId('cmd-action').count()) === 0, { paid, act })
+  await shot(page.getByTestId('home-act'), 'fee-done-390')
+  await page.getByTestId('home-act-card').getByTestId('cmd-undo').click()
+  await page.waitForFunction(() => !document.querySelector('[data-testid="home-act"]'), null, { timeout: 10000 })
   check('F4 [되돌리기] → 다시 안 받은 돈 · 판 닫힘', (await feeOf('cli_hansol', 'fee2'))?.receivedAt == null)
   const f5 = await feeSay('다움에너지 계약금 입금 처리해 줘')
   check("F5 '다움에너지 계약금 입금 처리해 줘'(분명히 시킨 말) → 묻지 않고 바로 적음 · [되돌리기]", (await feeOf('cli_daum', 'fee3'))?.receivedAt === todayIso && (await f5.getByTestId('cmd-undo').count()) === 1 && (await f5.getByTestId('cmd-title').innerText()).includes('2,000,000원'), await f5.getByTestId('cmd-title').innerText())
   const u3 = await quickSay('방금 거 취소해 줘')
-  check("F6 '방금 거 취소해 줘' → 입금 확인도 되돌림(다시 안 받은 돈) · 수금 판은 접힘", (await u3.getByTestId('cmd-title').innerText()).includes('입금 확인') && (await feeOf('cli_daum', 'fee3'))?.receivedAt == null && (await page.getByTestId('home-fee').count()) === 0, await u3.getByTestId('cmd-title').innerText())
+  check("F6 '방금 거 취소해 줘' → 입금 확인도 되돌림(다시 안 받은 돈) · 수금 판은 접힘", (await u3.getByTestId('cmd-title').innerText()).includes('입금 확인') && (await feeOf('cli_daum', 'fee3'))?.receivedAt == null && (await page.getByTestId('home-act').count()) === 0, await u3.getByTestId('cmd-title').innerText())
   const turnsF = await page.getByTestId('home-ask-turn').count()
   await input.fill('미래바이오랩 잔금 받았어')
   await page.getByTestId('home-ask-send').click()
   await page.waitForFunction((n) => document.querySelectorAll('[data-testid="home-ask-turn"]').length > n, turnsF, { timeout: 8000 })
-  check("F7 안 받은 돈이 없는 업체에 '잔금 받았어' → 수금 판 0 · 보통 물음으로", (await page.getByTestId('home-fee').count()) === 0)
+  check("F7 안 받은 돈이 없는 업체에 '잔금 받았어' → 수금 판 0 · 보통 물음으로", (await page.getByTestId('home-act').count()) === 0)
 
   // BR1 ~ BR2 D-772 오늘 브리핑 — 할 일 · 약속 · 보낼 안내 · 지난 돈을 한 장으로 · 소리로
   const b1 = await say('오늘 브리핑해 줘')
@@ -492,6 +496,80 @@ setEnv()
   await page.getByTestId('home-ask-send').click()
   await page.waitForFunction((n) => document.querySelectorAll('[data-testid="home-ask-turn"]').length > n, turnsX, { timeout: 8000 })
   check("X3 새로 써야 하는 글('감사 문자 써 줘')은 가로채지 않음 — 보통 물음으로", (await page.getByTestId('home-ask-turn').count()) === turnsX + 1)
+
+  // G1 ~ G6 D-775 영업 단계 · D-776 업체 정보 고치기 · D-777 지우기 안내 · D-778 '썼어' 한 번 누르기
+  const clientOf = (cid) => page.evaluate((c) => JSON.parse(localStorage.getItem('axmvp.v1.operations_clients') ?? '[]').find((r) => r.id === c) ?? null, cid)
+  const actSay = async (text) => {
+    await input.fill(text)
+    await page.getByTestId('home-ask-send').click()
+    await page.getByTestId('home-act-card').waitFor({ timeout: 10000 })
+    await page.waitForFunction(() => document.querySelector('[data-testid="home-act"]')?.getAttribute('data-busy') === '0', null, { timeout: 10000 })
+    return page.getByTestId('home-act-card')
+  }
+  const g1 = await actSay('미래바이오랩 2차 미팅으로 옮겨 줘')
+  const g1rec = await clientOf('cli_mirae')
+  check("G1 '미래바이오랩 2차 미팅으로 옮겨 줘' → 영업 단계가 바로 2차 미팅(보드와 같은 기록 · 활동 기록 한 줄) · [되돌리기]", g1rec?.sales?.stage === 'm2' && g1rec?.activity?.[0]?.kind === 'sales' && (await g1.getByTestId('cmd-title').innerText()).includes("'2차 미팅'으로 옮겼어요") && (await g1.getByTestId('cmd-undo').count()) === 1 && (await overflowX(page)) <= 0, { stage: g1rec?.sales?.stage, title: await g1.getByTestId('cmd-title').innerText() })
+  await shot(page.getByTestId('home-act'), 'stage-move-390')
+  await g1.getByTestId('cmd-undo').click()
+  await page.waitForFunction(() => !document.querySelector('[data-testid="home-act"]'), null, { timeout: 10000 })
+  const g1back = await clientOf('cli_mirae')
+  check('G2 [되돌리기] → 영업 단계가 그때로(2차 미팅 아님)', (g1back?.sales?.stage ?? 'lead') !== 'm2', g1back?.sales?.stage)
+  const hansolBefore = (await clientOf('cli_hansol'))?.sales?.stage ?? ''
+  const g3 = await actSay('한솔테크 2차 미팅으로 옮겨 줘')
+  check('G3 계약한 업체는 말로도 계약 전 단계로 안 옮김 — 까닭 한 장 · 기록 그대로', (await g3.getAttribute('data-ok')) === '0' && /계약 완료 업체/.test(await g3.getByTestId('cmd-title').innerText()) && ((await clientOf('cli_hansol'))?.sales?.stage ?? '') === hansolBefore, await g3.getByTestId('cmd-title').innerText())
+  const phoneBefore = (await clientOf('cli_mirae'))?.contactPhone ?? ''
+  const g4 = await actSay('미래바이오랩 전화번호 010-1111-2222로 바꿔 줘')
+  const g4title = await g4.getByTestId('cmd-title').innerText()
+  check("G4 '미래바이오랩 전화번호 010-1111-2222로 바꿔 줘' → 그 칸만 바뀜 · 전에/지금 두 줄 · 머리 글에 번호 0", (await clientOf('cli_mirae'))?.contactPhone === '010-1111-2222' && !/\d{3,4}-\d{4}/.test(g4title) && (await g4.getByTestId('cmd-row').allInnerTexts()).some((r) => r.includes('010-1111-2222')), g4title)
+  await shot(page.getByTestId('home-act'), 'client-edit-390')
+  const u4 = await quickSay('방금 거 취소해 줘')
+  check("G5 '방금 거 취소해 줘' → 전화가 그때 값으로", (await u4.getByTestId('cmd-title').innerText()).includes('되돌렸어요') && ((await clientOf('cli_mirae'))?.contactPhone ?? '') === phoneBefore, { now: (await clientOf('cli_mirae'))?.contactPhone, phoneBefore })
+  const g6 = await quickSay('한솔테크 삭제해 줘')
+  check("G6 '한솔테크 삭제해 줘' → 지우지 않고 '지우기는 말로 하지 않아요' · 어디서 지우는지 · 업체는 그대로", (await g6.getAttribute('data-kind')) === 'refuse' && /말로 하지 않아요/.test(await g6.getByTestId('cmd-title').innerText()) && !!(await clientOf('cli_hansol')) && (await g6.locator('[data-testid="cmd-link"][data-path="/ops/clients/cli_hansol"]').count()) === 1, await g6.innerText())
+  await shot(page.getByTestId('home-quick'), 'refuse-390')
+  const g7 = await quickSay('어제 택시비 2만 원 썼어')
+  const g7stored0 = await stored('"name":"택시비"')
+  check("G7 '어제 택시비 2만 원 썼어'(시킨 말 아님) → 바로 적지 않고 알아들은 것 + [쓴 돈으로 적기] 하나", !g7stored0 && (await g7.getByTestId('cmd-action').count()) === 1 && /쓴 돈으로 적기/.test(await g7.getByTestId('cmd-action').innerText()) && (await g7.getByTestId('cmd-row').allInnerTexts()).some((r) => r.includes('20,000원')), await g7.innerText())
+  await g7.getByTestId('cmd-action').click()
+  await page.waitForFunction(() => !!document.querySelector('[data-testid="home-quick-card"] [data-testid="cmd-undo"]'), null, { timeout: 10000 })
+  check('G8 누르면 → 쓴 돈 한 줄(택시비 · 20,000원) · [되돌리기]', (await stored('"name":"택시비"')) && (await page.getByTestId('home-quick-card').getByTestId('cmd-title').innerText()).includes('쓴 돈으로 적었어요'))
+  await page.getByTestId('home-quick-card').getByTestId('cmd-undo').click()
+  await page.waitForFunction(() => !document.querySelector('[data-testid="home-quick"]'), null, { timeout: 10000 })
+  check('G9 [되돌리기] → 그 줄 지워짐', !(await stored('"name":"택시비"')))
+
+  // K1 ~ K3 D-781 말로 세금 계산기 돌리기 — 계산기 자신의 식 · 같은 값으로 계산기 열기
+  const k1 = await say('가지급금 3억이면 손실 얼마야')
+  const k1rows = await k1.getByTestId('cmd-row').allInnerTexts()
+  check("K1 '가지급금 3억이면 손실 얼마야' → 가지급금 손실 한 장(연간 손실 · 누적손실 줄 · 기본 가정 한 줄) · AI 0", (await k1.getAttribute('data-kind')) === 'calc-loan' && (await k1.getByTestId('cmd-title').innerText()).startsWith('가지급금 3억원') && k1rows.some((r) => r.includes('누적손실')) && k1rows.some((r) => r.includes('62,652,000원')) && /인정이자율/.test(await k1.getByTestId('cmd-notes').innerText()) && !aiBodies.some((b) => b.includes('가지급금')) && (await overflowX(page)) <= 0, k1rows)
+  await shot(k1, 'calc-loan-390')
+  const k2 = await say('퇴직금 5억 근속 20년이면 세금 얼마야')
+  check("K2 '퇴직금 5억 근속 20년이면 세금 얼마야' → 퇴직소득세 한 장(근속연수 20년 · 납부 세액 · 실세율)", (await k2.getAttribute('data-kind')) === 'calc-retire' && (await k2.getByTestId('cmd-row').allInnerTexts()).some((r) => r.includes('근속연수') && r.includes('20년')) && /납부 세액/.test(await k2.getByTestId('cmd-title').innerText()), await k2.getByTestId('cmd-title').innerText())
+  await page.getByTestId('home-ask-run').nth(-2).locator('[data-testid="cmd-link"][data-path="/tools/tax?m=calc&c=t1"]').click()
+  await page.waitForURL(/\/tools\/tax/, { timeout: 10000 })
+  const principal = await page.locator('#g_principal').inputValue({ timeout: 10000 }).catch(() => '')
+  check('K3 [가지급금 손실계산기에서 보기] → 계산기가 말한 원금(3억)으로 열림 — 화면 숫자 = 결과 한 장', principal.replace(/\D/g, '') === '300000000' && (await page.locator('body').innerText()).includes('62,652,000'), principal)
+  await page.goto(BASE + '/', { waitUntil: 'networkidle' })
+  await page.getByTestId('home-ask').waitFor()
+
+  // G10 D-779 '계약 완료로 옮겨 줘' → 저장하지 않고 영업 보드의 계약 완료 창
+  const miraeStatus = (await clientOf('cli_mirae'))?.status
+  await input.fill('미래바이오랩 계약 완료로 옮겨 줘')
+  await page.getByTestId('home-ask-send').click()
+  await page.waitForURL(/\/sales\/board/, { timeout: 10000 })
+  const closeOk = await page.getByTestId('contract-close').waitFor({ timeout: 10000 }).then(() => true).catch(() => false)
+  check("G10 '미래바이오랩 계약 완료로 옮겨 줘' → 영업 보드에서 그 업체 계약 완료 창이 바로(저장은 사람이 — 아직 계약 전 그대로) · 주소 값은 지워짐", closeOk && (await clientOf('cli_mirae'))?.status === miraeStatus && !page.url().includes('close='), page.url())
+  await shot(page, 'contract-close-390')
+  await page.goto(BASE + '/', { waitUntil: 'networkidle' })
+  await page.getByTestId('home-ask').waitFor()
+  // G11 D-780 [+] 로 업체를 골라 두면 이름을 말하지 않아도 그 업체 일
+  await page.getByTestId('home-ask-plus').click()
+  await page.getByTestId('home-ask-pick-open').click()
+  await page.getByTestId('home-ask-pick').selectOption('cli_hansol')
+  await page.getByTestId('home-ask-pinned').waitFor({ timeout: 5000 })
+  const g11 = await say('전화번호 뭐야')
+  const g11b = await say('이번 달 매출 얼마야')
+  check("G11 업체를 골라 둔 채 '전화번호 뭐야' → 그 업체 전화 한 줄 · '이번 달 매출 얼마야' 는 그대로 돈 한 장", (await page.getByTestId('home-ask-run').nth(-2).getByTestId('cmd-row').allInnerTexts()).some((r) => r.includes('010-2345-6789')) && (await g11b.getAttribute('data-kind')) === 'money' && !!g11, await g11b.getByTestId('cmd-title').innerText())
+  await page.getByTestId('home-ask-pinned').getByRole('button').click()
 
   // Y1 ~ Y2 D-774 업체 화면의 깊은 길 — 말하기 대본 · 진단서
   await input.fill('한솔테크 말하기 대본 보여 줘')

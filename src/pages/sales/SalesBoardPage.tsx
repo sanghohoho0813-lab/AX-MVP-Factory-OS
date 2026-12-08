@@ -376,6 +376,14 @@ function BoardContent({ workspaceId }: { workspaceId: string | null }) {
 
   /** D-122: '계약 완료' 로 옮기면 확인 시트 — 수금 항목 · 받을 날 · 영업자 · 계약 방식까지 한 번에 */
   const [closing, setClosing] = useState<{ record: ClientOpsRecord; draft: ContractCloseDraft } | null>(null)
+  // D-779 말로 '○○ 계약 완료로 옮겨 줘' → ?close=<업체 id> 로 오면 그 업체의 계약 완료 창을 한 번 연다(주소 값은 지운다 · 이미 계약한 곳 · 없는 곳이면 조용히 넘어감)
+  const closeParam = searchParams.get('close')
+  useEffect(() => {
+    if (!closeParam || loading) return
+    const record = records.find((r) => r.id === closeParam)
+    if (record && salesStageOf(record) !== 'contracted') setClosing({ record, draft: contractCloseDraft(record, { today, records }) })
+    setSearchParams((p) => { const n = new URLSearchParams(p); n.delete('close'); return n }, { replace: true })
+  }, [closeParam, loading, records, today, setSearchParams])
   const saveClose = async (record: ClientOpsRecord, d: ContractCloseDraft): Promise<boolean> => {
     const next = withContractClose(record, d)
     setRecords((list) => list.map((r) => (r.id === next.id ? next : r)))

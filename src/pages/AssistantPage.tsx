@@ -26,10 +26,10 @@ import { useTodoCommand } from '../components/home/useTodoCommand'
 import { TodoEditCard } from '../components/home/TodoEditCard'
 import { useTodoEdit } from '../components/home/useTodoEdit'
 import { isQuickPlan, useQuickAct } from '../components/home/useQuickAct'
-import { useFeeAct } from '../components/home/useFeeAct'
+import { useClientAct } from '../components/home/useClientAct'
 import { useClientSaveNews } from '../services/clientSaveNews'
 import { CommandResultCard } from '../components/command/CommandResultCard'
-import { speakResult } from '../lib/speakPref'
+import { primeSpeech, speakResult } from '../lib/speakPref'
 import { homeAliases } from '../services/homeAsk/homeAskStore'
 import { AuthContext } from '../auth/authContext'
 import { useAiAssistAccess } from '../auth/ownerAiAccess'
@@ -351,14 +351,21 @@ export function AssistantPage() {
   })
   // D-769 말로 쓰기 — 메모 · 비용/매출 적기 · 방금 거 취소 · 설정 말(오늘 대화창과 같은 길)
   const quick = useQuickAct({ clientName, onRecorded: () => void listJournal(ws).then(setJournal).catch(() => undefined) })
-  // D-771 말로 수금 확인 — 오늘 대화창과 같은 길
-  const feeAct = useFeeAct({ records: () => clients })
+  // D-771 말로 수금 확인 · D-775 영업 단계 · D-776 업체 정보 — 오늘 대화창과 같은 길
+  const clientAct = useClientAct({
+    records: () => clients,
+    onGo: (path, toast) => {
+      navigate(path)
+      showToast(toast)
+    },
+  })
   const send = async (raw: string, attach: ChatAttachment[] = files, base?: Conversation, plain = false) => {
+    primeSpeech()
     const question = raw.trim()
     const start = base ?? active
     if ((!question && !attach.length) || busyMap[start.id] || access === 'no' || access === 'setup' || viewing) return
     // D-761 말 한 마디로 일 시키기 — 화면 열기 · 할 일 넣기는 바로 · 급여 계산 · 콘텐츠 · 일정은 모듈이 먼저 결과(규칙) → AI 는 그 결과로 설명
-    const plan: CommandPlan | null = attach.length || plain ? null : planCommand(question, { today, clients, aliases: homeAliases() })
+    const plan: CommandPlan | null = attach.length || plain ? null : planCommand(question, { today, clients, aliases: homeAliases(), focusClientId: start.clientId || undefined })
     if (plan?.kind === 'open') {
       setText('')
       navigate(plan.path)
@@ -368,12 +375,12 @@ export function AssistantPage() {
     if (plan?.kind === 'todo') {
       setText('')
       todoEdit.close()
-      feeAct.fold()
+      clientAct.fold()
       todo.start(question, plan.items, start.clientId)
       return
     }
     // D-771 받았다는 말인데 안 받은 돈이 없으면 가로채지 않는다(보통 물음으로)
-    if (plan?.kind === 'fee' && feeAct.run(question, plan.cmd)) {
+    if ((plan?.kind === 'fee' && clientAct.runFee(question, plan.cmd)) || (plan?.kind === 'stage' && clientAct.runStage(question, plan.cmd)) || (plan?.kind === 'client-edit' && clientAct.runEdit(question, plan.cmd))) {
       setText('')
       todo.fold()
       todoEdit.fold()
@@ -384,7 +391,7 @@ export function AssistantPage() {
       setText('')
       todo.fold()
       todoEdit.fold()
-      feeAct.fold()
+      clientAct.fold()
       quick.run(question, plan)
       return
     }
@@ -392,7 +399,7 @@ export function AssistantPage() {
       setText('')
       todo.fold()
       quick.fold()
-      feeAct.fold()
+      clientAct.fold()
       todoEdit.start(question, plan.cmd)
       return
     }
@@ -410,7 +417,7 @@ export function AssistantPage() {
     todo.fold()
     todoEdit.fold()
     quick.fold()
-    feeAct.fold()
+    clientAct.fold()
     const now = nowIso()
     const isNew = !convsRef.current.some((c) => c.id === start.id)
     const userMsg: ChatMessage = { id: `m_${generateId()}`, role: 'user', text: question, at: now, ...(attach.length ? { attachments: attach } : {}) }
@@ -1081,16 +1088,20 @@ export function AssistantPage() {
           <div className="max-h-[55%] shrink-0 overflow-y-auto border-t border-slate-200 px-3 pt-3 pb-3" data-testid="as-quick" data-busy={quick.state.busy ? '1' : '0'}>
             <div className="mx-auto flex w-full max-w-3xl flex-col gap-2">
               <MeBubble>{quick.state.q}</MeBubble>
-              {quick.state.result ? <CommandResultCard result={quick.state.result} testId="home-quick-card" onUndo={quick.state.undo ? quick.undo : undefined} onClose={quick.close} busy={quick.state.busy} /> : <p className="t-sub px-2 text-slate-500">하는 중…</p>}
+              {quick.state.result ? <CommandResultCard result={quick.state.result} testId="home-quick-card" onAction={quick.state.undo ? undefined : quick.act} onUndo={quick.state.undo ? quick.undo : undefined} onClose={quick.close} busy={quick.state.busy} /> : <p className="t-sub px-2 text-slate-500">하는 중…</p>}
             </div>
           </div>
         ) : null}
-        {feeAct.state ? (
-          // D-771 말로 수금 확인 — 오늘 대화창과 같은 한 장(한 번 누르기 · 되돌리기)
-          <div className="max-h-[55%] shrink-0 overflow-y-auto border-t border-slate-200 px-3 pt-3 pb-3" data-testid="as-fee" data-busy={feeAct.state.busy ? '1' : '0'}>
+        {clientAct.state ? (
+          // D-771 수금 확인 · D-775 영업 단계 · D-776 업체 정보 — 오늘 대화창과 같은 한 장(한 번 누르기 · 되돌리기)
+          <div className="max-h-[55%] shrink-0 overflow-y-auto border-t border-slate-200 px-3 pt-3 pb-3" data-testid="as-act" data-busy={clientAct.state.busy ? '1' : '0'}>
             <div className="mx-auto flex w-full max-w-3xl flex-col gap-2">
-              <MeBubble>{feeAct.state.q}</MeBubble>
-              <CommandResultCard result={feeAct.state.result} testId="home-fee-card" onAction={feeAct.state.undo ? undefined : feeAct.act} onUndo={feeAct.state.undo ? feeAct.undo : undefined} onClose={feeAct.close} busy={feeAct.state.busy} />
+              <MeBubble>{clientAct.state.q}</MeBubble>
+              {clientAct.state.result ? (
+                <CommandResultCard result={clientAct.state.result} testId="home-act-card" onAction={clientAct.state.undo ? undefined : clientAct.act} onUndo={clientAct.state.undo ? clientAct.undo : undefined} onClose={clientAct.close} busy={clientAct.state.busy} />
+              ) : (
+                <p className="t-sub px-2 text-slate-500">하는 중…</p>
+              )}
             </div>
           </div>
         ) : null}

@@ -71,16 +71,46 @@ export function stopSpeaking() {
   }
 }
 
+let primed = false
+/**
+ * 휴대폰(특히 아이폰)은 사람이 누른 그 순간에 한 번 소리를 내야 그 뒤에 온 결과를 읽을 수 있다.
+ * 보내기 · 마이크를 누를 때 소리 없는 한 마디로 길을 열어 둔다(켜져 있을 때만 · 한 번).
+ */
+export function primeSpeech() {
+  if (primed || readSpeakMode() !== 'on' || !canSpeak()) return
+  primed = true
+  try {
+    const u = new window.SpeechSynthesisUtterance(' ')
+    u.volume = 0
+    u.lang = 'ko-KR'
+    window.speechSynthesis.speak(u)
+  } catch {
+    /* 못 열어도 읽기는 그대로 시도한다 */
+  }
+}
+
+/** 한국어 목소리가 있으면 그것으로(없으면 기기 기본 — lang 만 한국어) */
+function koreanVoice(): SpeechSynthesisVoice | null {
+  try {
+    return window.speechSynthesis.getVoices().find((v) => /^ko(?:[-_]|$)/i.test(v.lang)) ?? null
+  } catch {
+    return null
+  }
+}
+
 /** 켜져 있을 때만 읽는다(force 면 설정과 상관없이 — 단추로 눌렀을 때) */
 export function speakResult(text: string, force = false): boolean {
   if (!force && readSpeakMode() !== 'on') return false
   const say = speakable(text)
   if (!say || !canSpeak()) return false
   try {
-    window.speechSynthesis.cancel()
+    // 읽는 중일 때만 끊는다 — 끊자마자 읽으라고 하면 새 말까지 같이 끊기는 브라우저가 있다
+    if (window.speechSynthesis.speaking || window.speechSynthesis.pending) window.speechSynthesis.cancel()
     const u = new window.SpeechSynthesisUtterance(say)
     u.lang = 'ko-KR'
     u.rate = 1.05
+    const voice = koreanVoice()
+    if (voice) u.voice = voice
     window.speechSynthesis.speak(u)
     return true
   } catch {

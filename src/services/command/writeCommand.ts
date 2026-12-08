@@ -12,6 +12,7 @@
 import { koreanWon } from '../../lib/format'
 import type { CostCategory, IncomeCategory } from '../finance/financeCore'
 import { findClients, type NamedClient } from '../homeAsk/homeAsk'
+import type { CommandResult } from './types'
 import { dropLeadFiller, dropWordParticle } from '../homeAsk/todoCommand'
 
 const QUESTION = /(\?|어떻게|방법|되나요|될까|뭐야|어디서|왜)/
@@ -66,7 +67,13 @@ export interface MoneyWrite {
   date: string
   category: CostCategory | IncomeCategory
   clientId: string | null
+  /** D-778 '썼어 · 들어왔어' 처럼 시킨 말이 아니면 — 바로 적지 않고 결과 한 장에서 한 번 누르게 한다 */
+  ask?: boolean
 }
+
+/** D-778 적으라는 말은 없지만 돈을 썼다 · 들어왔다는 말(업체 이름이 없을 때만 — 업체 이야기는 그 업체 수금 · 들은 말 길로) */
+const COST_CASUAL = /(?:썼|결제했|냈|지출했|샀|긁었|계산했)(?:어요|어|다|음|네|습니다)?\s*[.!~]*$/
+const INCOME_CASUAL = /(?:들어왔|입금\s*됐|입금\s*되었|받았)(?:어요|어|다|음|네|습니다)?\s*[.!~]*$/
 
 const COST_WORD = /(비용|지출|경비)/
 const INCOME_WORD = /(매출|수입)/
@@ -116,31 +123,39 @@ export function spokenWon(text: string): { won: number; raw: string } | null {
 export function moneyWrite(text: string, today: string, clients: readonly NamedClient[] = [], aliases: Readonly<Record<string, string>> = {}): MoneyWrite | null {
   const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim())
   if (t.length < 6 || t.length > 120 || QUESTION.test(t)) return null
-  const cost = COST_WORD.test(t)
-  const income = !cost && INCOME_WORD.test(t)
-  if ((!cost && !income) || !WRITE_VERB.test(t)) return null
+  const ids = findClients(t, clients, aliases)
+  const clientId = ids.length === 1 ? ids[0] : null
+  const told = WRITE_VERB.test(t) && (COST_WORD.test(t) || INCOME_WORD.test(t))
+  // D-778 시킨 말이 아니어도 '주유비 6만 원 썼어' · '강의료 50만 원 들어왔어'(업체 이름 없이 · 80자 안) → 한 번 누르면 적는다
+  const casualCost = !told && ids.length === 0 && t.length <= 80 && COST_CASUAL.test(t)
+  const casualIncome = !told && !casualCost && ids.length === 0 && t.length <= 80 && INCOME_CASUAL.test(t)
+  const cost = told ? COST_WORD.test(t) : casualCost
+  const income = told ? !cost && INCOME_WORD.test(t) : casualIncome
+  if (!cost && !income) return null
   if (/(일정|할\s*일|할일|달력|얼마야|얼마\s*(?:썼|들|나갔)|알려|보여|정리)/.test(t)) return null
+  if (!told && /(메모|기록해|서류|계약서|견적|자료|연락|전화|문자|메일|답장|회신)/.test(t)) return null
   const found = spokenWon(t)
   if (!found) return null
   const amount = found.won
   if (!(amount > 0) || amount > 10_000_000_000) return null
   const date = /그저께|그제/.test(t) ? minus(today, 2) : /어제/.test(t) ? minus(today, 1) : today
-  const ids = findClients(t, clients, aliases)
-  const clientId = ids.length === 1 ? ids[0] : null
   // 이름 — 금액 · 날짜 말 · 시키는 말 · '비용으로' 를 뗀 나머지
   let name = t.replace(found.raw, ' ')
   name = name
     .replace(/(오늘|어제|그저께|그제|방금|아까)(?:에|는|은)?/g, ' ')
     .replace(/(?:비용|지출|경비|매출|수입)\s*(?:으로|로|에|처리)?/g, ' ')
     .replace(/(?:적어|넣어|추가|기록|처리|올려|등록|잡아)\s*(?:해\s*)?(?:줘요|줘|주세요|줄래|둬|놔)?/g, ' ')
+    .replace(/(?:썼|냈|결제했|긁었|샀|지출했|계산했|들어왔|받았|입금\s*됐|입금\s*되었)(?:어요|어|다|음|네|습니다)?\s*[.!~]*$/g, ' ')
     .replace(/(?:썼어|썼음|썼다|냈어|냈음|결제했어|긁었어|들어왔어|받았어|입금됐어)(?:요)?/g, ' ')
     .replace(/(?:^|\s)(?:좀|그거|이거|해\s*줘|해줘|줘|으로|로)(?=\s|$)/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
   name = name.split(' ').map(dropWordParticle).join(' ').replace(/(?:으로|로|을|를|이|가|은|는)$/, '').trim()
+  // 시킨 말이 아닌데 무엇에 쓴 돈인지도 없으면('5만 원 썼어') 적을 것이 없다 — 대화로
+  if (!told && name.replace(/\s/g, '').length < 2) return null
   if (name.replace(/\s/g, '').length < 1) name = cost ? '쓴 돈' : '들어온 돈'
   const category = cost ? (COST_CAT.find(([, re]) => re.test(t))?.[0] ?? 'etc') : (INCOME_CAT.find(([, re]) => re.test(t))?.[0] ?? 'etc')
-  return { kind: cost ? 'expense' : 'income', name: name.slice(0, 60), amount, date, category, clientId }
+  return { kind: cost ? 'expense' : 'income', name: name.slice(0, 60), amount, date, category, clientId, ...(told ? {} : { ask: true }) }
 }
 
 /* ------------------------------------------------------------------ */
@@ -149,9 +164,58 @@ export function moneyWrite(text: string, today: string, clients: readonly NamedC
 
 const UNDO = /^(?:방금|아까|좀\s*전|조금\s*전|마지막)?\s*(?:한\s*)?(?:거|것|건|일|넣은\s*거|적은\s*거|그거)?\s*(?:을|를)?\s*(?:다시\s*)?(?:취소|되돌려|되돌리|원래대로|무르|물러)\s*(?:해\s*)?(?:줘요|줘|주세요|줄래|놔|$)/
 
+/** '방금 넣은 거 지워 줘' — 방금 말로 한 일을 지우라는 말은 취소다(다른 것을 지우라는 말은 refuseAsk) */
+const UNDO_DELETE = /^(?:방금|아까|좀\s*전|조금\s*전|마지막)(?:에)?\s*(?:넣은|적은|한|만든|등록한|올린|말한)?\s*(?:거|것|건|일|그거|할\s*일|메모|비용|매출)?\s*(?:을|를)?\s*(?:지워|삭제|없애|빼)\s*(?:해\s*)?(?:줘요|줘|주세요|줄래|버려|$)/
+
 export function undoCommand(text: string): boolean {
   const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim()).replace(/[.!~]+$/, '')
-  return t.length >= 2 && t.length <= 24 && UNDO.test(t)
+  return t.length >= 2 && t.length <= 24 && (UNDO.test(t) || UNDO_DELETE.test(t))
+}
+
+/* ------------------------------------------------------------------ */
+/* D-777 말로 하지 않는 일 — 지우기                                         */
+/* ------------------------------------------------------------------ */
+
+export interface RefuseCommand {
+  /** 무엇을 지우라는 말인가(갈 화면을 고른다) */
+  target: 'client' | 'todo' | 'money' | 'memo' | 'other'
+  clientId: string | null
+}
+
+const DELETE = /(?:삭제|지워|지우|없애|제거)\s*(?:해\s*)?(?:줘요|줘|주세요|줄래|버려|하자|해|$)/
+const DELETE_NOT = /(\?|어떻게|방법|되나|돼요|될까|지워지|삭제\s*되|삭제\s*돼|지웠|삭제했|메모해|기록해|라고|다고|달라고|일정에|넣어)/
+
+/** 지우라는 말 — 말로는 지우지 않는다(잘못 알아들으면 되돌릴 수 없다). 어디서 지우는지만 알려 준다 */
+export function refuseAsk(text: string, clients: readonly NamedClient[] = [], aliases: Readonly<Record<string, string>> = {}): RefuseCommand | null {
+  const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim()).replace(/[.!~]+$/, '')
+  if (t.length < 4 || t.length > 40 || !DELETE.test(t) || DELETE_NOT.test(t)) return null
+  const ids = findClients(t, clients, aliases)
+  const clientId = ids.length === 1 ? ids[0] : null
+  const target = /(할\s*일|할일|일정|약속|스케줄)/.test(t) ? 'todo' : /(비용|매출|지출|수입|결제|구독)/.test(t) ? 'money' : /메모|일기/.test(t) ? 'memo' : clientId ? 'client' : 'other'
+  return { target, clientId }
+}
+
+/** 지우기 안내 한 장 */
+export function refuseResult(cmd: RefuseCommand, clientName = ''): CommandResult {
+  const link =
+    cmd.target === 'todo'
+      ? { label: '일정에서 보기', path: '/ops/calendar' }
+      : cmd.target === 'money'
+        ? { label: '매출 · 비용 열기', path: '/money' }
+        : cmd.target === 'client' && cmd.clientId
+          ? { label: '업체 화면 열기', path: `/ops/clients/${encodeURIComponent(cmd.clientId)}` }
+          : { label: '오늘 열기', path: '/' }
+  const where = cmd.target === 'todo' ? '할 일을 눌러 연 창' : cmd.target === 'money' ? '매출 · 비용 화면의 그 줄' : cmd.target === 'client' ? `${clientName || '업체'} 화면의 [더보기]` : cmd.target === 'memo' ? '업무 일기의 그 줄' : '그 화면'
+  return {
+    kind: 'refuse',
+    ok: false,
+    title: '지우기는 말로 하지 않아요 — 잘못 알아들으면 되돌릴 수 없어서요',
+    heard: ['지우기'],
+    rows: [{ label: '지우는 곳', value: where }],
+    notes: [cmd.target === 'todo' ? "끝낸 일이면 '○○ 끝났어' · 미룰 일이면 '○○ 내일로 미뤄 줘' 라고 말해 보세요" : "방금 말로 한 일은 '방금 거 취소해 줘' 로 되돌릴 수 있어요"],
+    links: [link],
+    aiText: '',
+  }
 }
 
 /* ------------------------------------------------------------------ */
