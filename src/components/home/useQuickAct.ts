@@ -7,18 +7,20 @@ import { useContext, useRef, useState } from 'react'
 import { AuthContext } from '../../auth/authContext'
 import { todayLocalDate } from '../../lib/appClock'
 import { errorText } from '../../lib/errorText'
-import { speakResult, writeSpeakMode } from '../../lib/speakPref'
+import { runNavAct } from '../../lib/navAct'
+import { speakResult, stopSpeaking, writeSpeakMode } from '../../lib/speakPref'
 import { TEXT_SCALES, TEXT_SCALE_META } from '../../lib/uiTextScale'
 import { writeVoiceTodoMode } from '../../lib/voiceTodoPref'
 import type { CommandPlan } from '../../services/command/router'
 import { forgetUndo, rememberUndo, runLastUndo } from '../../services/command/lastUndo'
+import { NAV_DONE } from '../../services/command/navCommand'
 import type { CommandResult } from '../../services/command/types'
 import { won } from '../../services/command/types'
 import { useTextScale } from '../ui/textScale'
 import { useToast } from '../ui/toastContext'
 
-export type QuickPlan = Extract<CommandPlan, { kind: 'memo' | 'money-write' | 'undo' | 'setting' | 'refuse' }>
-export const isQuickPlan = (p: CommandPlan | null): p is QuickPlan => !!p && (p.kind === 'memo' || p.kind === 'money-write' || p.kind === 'undo' || p.kind === 'setting' || p.kind === 'refuse')
+export type QuickPlan = Extract<CommandPlan, { kind: 'memo' | 'money-write' | 'undo' | 'setting' | 'refuse' | 'nav' }>
+export const isQuickPlan = (p: CommandPlan | null): p is QuickPlan => !!p && (p.kind === 'memo' || p.kind === 'money-write' || p.kind === 'undo' || p.kind === 'setting' || p.kind === 'refuse' || p.kind === 'nav')
 
 export interface QuickActState {
   q: string
@@ -58,6 +60,13 @@ export function useQuickAct(deps: { clientName: (id: string) => string; onRecord
     const q = raw.trim()
     const today = todayLocalDate()
     pending.current = null
+    if (plan.kind === 'nav') {
+      // D-802 화면 손짓 — 판 없이 바로(뒤로 가면 이 화면이 없어진다) · 저장하는 것이 없어 되돌리기도 없다
+      setState(null)
+      runNavAct(plan.cmd.act)
+      showToast(NAV_DONE[plan.cmd.act])
+      return
+    }
     if (plan.kind === 'refuse') {
       // D-777 지우기는 말로 하지 않는다 — 어디서 지우는지만
       const { refuseResult } = await import('../../services/command/writeCommand')
@@ -120,6 +129,8 @@ export function useQuickAct(deps: { clientName: (id: string) => string; onRecord
         title = c.value === 'auto' ? "말로 할 일 넣기를 '바로' 로 바꿨어요" : "말로 할 일 넣기를 '확인 후' 로 바꿨어요"
       } else {
         writeSpeakMode(c.value)
+        // D-805 끄라는 말은 읽던 것도 그 자리에서 멈춘다('그만 읽어')
+        if (c.value === 'off') stopSpeaking()
         title = c.value === 'on' ? '이제 시킨 일의 답을 소리로 읽어 드려요' : '답을 소리로 읽지 않아요'
         link = { label: '설정 열기', path: '/settings' }
       }

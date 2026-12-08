@@ -10,16 +10,23 @@ import type { CommandResult, CommandRow } from './types'
 import type { WeekAsk } from './weekCommand'
 
 const MAX = 8
+const shiftDay = (d: string, n: number): string => {
+  const x = new Date(`${d}T00:00:00Z`)
+  x.setUTCDate(x.getUTCDate() + n)
+  return x.toISOString().slice(0, 10)
+}
 const md = (iso: string) => (/^\d{4}-\d{2}-\d{2}/.test(iso) ? `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}` : '')
 
 export function runWeekAsk(ask: WeekAsk, journal: readonly JournalEntry[], records: readonly ClientOpsRecord[], today: string): CommandResult {
-  const period = periodOf(ask.text, today)
+  // D-801 하루를 물었으면 그 하루만(같은 함수에 기간만 정해 준다)
+  const day = ask.dayBack === undefined ? '' : shiftDay(today, -ask.dayBack)
+  const period = day ? { from: day, to: day, label: ask.dayBack === 2 ? '그저께' : ask.dayBack === 1 ? '어제' : '오늘' } : periodOf(ask.text, today)
   const link = { label: '일정 열기', path: '/ops/calendar' }
   const label = period?.label ?? '이번 주'
-  const section = weekSection(journal, records, today, ask.text)
+  const section = weekSection(journal, records, today, ask.text, period ?? undefined)
   const rows = (section?.rows ?? []) as Record<string, string>[]
   if (!period || !rows.length) {
-    return { kind: 'week', ok: true, title: `${label}에 남긴 기록이 아직 없어요 — 업무 일기에 적거나 할 일을 끝내면 여기에 모여요`, heard: [ask.heard], rows: [], links: [link], aiText: '' }
+    return { kind: 'week', ok: true, title: `${label}${day ? '' : '에'} 남긴 기록이 아직 없어요 — 업무 일기에 적거나 할 일을 끝내면 여기에 모여요`, heard: [ask.heard], rows: [], links: [link], aiText: '' }
   }
   const total = section?.total ?? rows.length
   const done = rows.filter((r) => r.상태 === '끝냄').length
@@ -32,7 +39,7 @@ export function runWeekAsk(ask: WeekAsk, journal: readonly JournalEntry[], recor
     title: `${label} 기록 ${total}건 — 끝낸 할 일 ${done}건${clients ? ` · 업체 ${clients}곳` : ''}`,
     heard: [ask.heard],
     rows: shown,
-    notes: [...(total > MAX ? [`그 밖에 ${total - MAX}건 — [일정 열기] 의 전체 기록에서 볼 수 있어요`] : []), `${period.from.slice(5).replace('-', '/')} ~ ${period.to.slice(5).replace('-', '/')} · 업무 일기와 그 기간에 끝낸 할 일이에요(개인 일정은 뺌)`],
+    notes: [...(total > MAX ? [`그 밖에 ${total - MAX}건 — [일정 열기] 의 전체 기록에서 볼 수 있어요`] : []), day ? `${md(day)} 하루 · 업무 일기와 그날 끝낸 할 일이에요(개인 일정은 뺌)` : `${period.from.slice(5).replace('-', '/')} ~ ${period.to.slice(5).replace('-', '/')} · 업무 일기와 그 기간에 끝낸 할 일이에요(개인 일정은 뺌)`],
     links: [link],
     aiText: '',
   }

@@ -9,7 +9,8 @@ import { runScenarios } from '../scenarios'
 import { dateOfTalk, newFacts, newNumbers, talkAnswers, talkNext, talkNumbers, wonOfTalk } from '../homeAsk/homeTalk'
 import { openedBy, verdictsForAsk } from '../homeAsk/homeAsk'
 import { scenarioAnswer, withScenarioAnswer } from '../scenarioFit'
-import { withFactValue } from '../customerFacts'
+import { readFact, withFactValue } from '../customerFacts'
+import { navCommand } from '../command/navCommand'
 import { applyTalk, hasTalk, talkFound } from '../homeAsk/talkApply'
 import { buildInsights, cardRecoChips, insightChanges } from '../clientInsights'
 import { parseTurns } from '../homeAsk/homeAskStore'
@@ -30,7 +31,7 @@ import { contentCommand, runContentCommand, type ContentPick } from '../command/
 import { draftFromSource } from '../command/contentDraft'
 import { customSource } from '../marketing/contentPack'
 import { scheduleAnswer, scheduleQuery } from '../command/scheduleCommand'
-import { countOf, moneyOf, normalizeSpoken, percentOf } from '../command/spoken'
+import { countOf, forbids, moneyOf, negated, normalizeSpoken, percentOf } from '../command/spoken'
 import { commandOf, commandSection } from '../command/types'
 import { commandHandoff } from '../command/handoff'
 import { __resetJobs, hydrateJobs, jobsSnapshot, markJobSeen, runningJobs, startJob, stopJob, unseenFinished } from '../jobs/jobBus'
@@ -1195,6 +1196,76 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
     const search = (q: string) => hits.filter((h) => h.label.replace(/\s/g, '').includes(q.replace(/\s/g, '')))
     const ho = (q: string) => commandHandoff(q, T, { allowAssistant: true, clients: cs, search })
     check("D-799 다른 대화창 — '사용법 안내 열어 줘' 는 그 화면으로(기능 안내 글 주소만 뺀다) · '내 정보 열어 줘' · 딸린 화면은 '뭐 하는 곳이야' 안내 한 장의 대상이 아님", ho('사용법 안내 열어 줘')?.path === '/guide' && ho('내 정보 열어 줘')?.path === '/me' && ho('찾기 열어 줘') === null && ho('내 정보는 뭐 하는 곳이야') === null, [ho('사용법 안내 열어 줘')?.path, ho('내 정보 열어 줘')?.path, ho('찾기 열어 줘'), ho('내 정보는 뭐 하는 곳이야')])
+  }
+}
+
+// 32. D-800 말로 회사 숫자 고치기 · D-801 하루 돌아보기 · D-802 화면 손짓 · D-803 말투 넓히기
+{
+  const T = '2026-12-09'
+  const cs = [{ id: 'c1', companyName: '㈜한빛푸드' }, { id: 'c3', companyName: '한솔테크(주)' }]
+  const pk = (q: string) => {
+    const p = planCommand(normalizeSpoken(q), { today: T, clients: cs })
+    if (!p) return 'null'
+    if (p.kind === 'client-edit') return `edit:${p.cmd.field}:${p.cmd.fact?.key ?? ''}=${p.cmd.fact?.value ?? p.cmd.value}@${p.cmd.fact?.asOf ?? ''}`
+    if (p.kind === 'money-write') return `money-write:${p.cmd.kind}:${p.cmd.name}:${p.cmd.amount}:${p.cmd.ask ? 'ask' : 'do'}`
+    if (p.kind === 'nav') return `nav:${p.cmd.act}`
+    if (p.kind === 'week') return `week:${p.ask.dayBack ?? ''}`
+    if (p.kind === 'open') return `open:${p.path}`
+    if (p.kind === 'client') return `client:${p.ask.kind}:${p.ask.kind === 'info' ? p.ask.fields.join('+') : ''}`
+    return p.kind
+  }
+  // D-800
+  check("D-800 '○○ 매출 30억으로 적어 줘' 는 내 장부에 들어온 돈 30억이 아니다 — 그 회사의 매출(회사 숫자 고치기) · 영업이익도 · 내 매출('강의료 50만 원 매출로' · '○○ 컨설팅 매출 300만 원')은 그대로 장부로", pk('한솔테크 매출 30억으로 적어 줘') === 'edit:fact:revenue=3000000000@' && pk('한솔테크 작년 매출 30억으로 바꿔 줘') === 'edit:fact:revenue=3000000000@2025' && pk('한솔테크 영업이익 3억으로 고쳐 줘').startsWith('edit:fact:operatingProfit=300000000') && pk('강의료 50만 원 매출로 적어 줘') === 'money-write:income:강의료:500000:do' && pk('한솔테크 컨설팅 매출 300만 원 적어 줘') === 'money-write:income:한솔테크 컨설팅:3000000:do', [pk('한솔테크 매출 30억으로 적어 줘'), pk('한솔테크 영업이익 3억으로 고쳐 줘'), pk('한솔테크 컨설팅 매출 300만 원 적어 줘')])
+  check("D-800 들은 말 · 숫자 둘 · 묻는 말은 고치기가 아니다(상담 메모 카드 · 업체 한 줄이 받는다) — 그리고 어느 것도 내 장부로 가지 않는다", pk('한솔테크 작년 매출 30억이래 적어 줘') === 'null' && pk('한솔테크 작년 매출 52억이고 직원 18명이래') === 'null' && pk('한솔테크 매출 30억 영업이익 3억으로 바꿔 줘') === 'null' && pk('한솔테크 매출 얼마야') === 'client:info:revenue' && pk('한솔테크 직원 수 15명으로 바꿔 줘') === 'edit:employeeCount:=15명@', [pk('한솔테크 작년 매출 30억이래 적어 줘'), pk('한솔테크 매출 30억 영업이익 3억으로 바꿔 줘'), pk('한솔테크 직원 수 15명으로 바꿔 줘')])
+  {
+    const base = normalizeClientOps({ id: 'c3', companyName: '한솔테크(주)', contactPhone: '010-2345-6789' } as never)
+    const had = withFactValue(base, 'revenue', '5200000000', { source: 'cretop', status: 'confirmed', asOf: '2024', now: '2026-11-01T00:00:00Z' })
+    const cmd = clientEditCommand('한솔테크 작년 매출 30억으로 바꿔 줘', cs, {}, T)!
+    const o = editOutcome(cmd, had, '2026-12-09T01:00:00Z')
+    const fresh = editOutcome(cmd, base, '2026-12-09T01:00:00Z')
+    const same = o.type === 'write' ? editOutcome(cmd, o.next, '2026-12-09T02:00:00Z') : null
+    const back = o.type === 'write' ? o.revert({ ...o.next, notes: 'x' }) : null
+    const freshBack = fresh.type === 'write' ? fresh.revert(fresh.next) : null
+    check('D-800 고치기 — 사실 창고에 상담 메모 출처 · 해 · 활동 기록 한 줄 · 전에/지금 두 줄 · 같은 값이면 저장 없이', o.type === 'write' && readFact(o.next, 'revenue')?.value === '3000000000' && readFact(o.next, 'revenue')?.source === 'meeting' && readFact(o.next, 'revenue')?.asOf === '2025' && o.next.activity[0].kind === 'profile' && o.result.title === '한솔테크(주) 매출을 바꿨어요' && /52억/.test(o.result.rows[0].value) && /30억.*2025.*상담 메모/.test(o.result.rows[1].value) && same?.type === 'info' && /이미 그렇게/.test(same.result.title), o.type === 'write' ? { title: o.result.title, rows: o.result.rows } : o)
+    check('D-800 되돌리기 — 그 칸의 값 · 출처 · 확인 상태가 고치기 전 그대로(그 사이 고친 다른 칸은 그대로) · 비어 있던 칸은 다시 비움', back !== null && readFact(back, 'revenue')?.value === '5200000000' && readFact(back, 'revenue')?.source === 'cretop' && readFact(back, 'revenue')?.status === 'confirmed' && readFact(back, 'revenue')?.asOf === '2024' && back.notes === 'x' && back.contactPhone === '010-2345-6789' && fresh.type === 'write' && /비어 있었어요/.test(fresh.result.rows[0].value) && freshBack !== null && readFact(freshBack, 'revenue')?.status === 'missing' && !freshBack.factMeta?.revenue, back ? readFact(back, 'revenue') : null)
+  }
+  {
+    const fk = (q: string) => { const p = planCommand(normalizeSpoken(q), { today: T, clients: cs, focusClientId: 'c3' }); return !p ? 'null' : p.kind === 'client-edit' ? `edit:${p.cmd.clientId}:${p.cmd.fact?.key ?? p.cmd.field}` : p.kind }
+    check("D-800 골라 둔 업체가 있으면 이름 없이 '매출 30억으로 적어 줘' 도 그 회사 숫자(내 장부 아님) · 업체와 상관없는 돈 말('주유비 6만 원 비용으로 적어 줘' · '강의료 50만 원 매출로 적어 줘')은 그대로 장부", fk('매출 30억으로 적어 줘') === 'edit:c3:revenue' && fk('영업이익 3억으로 바꿔 줘') === 'edit:c3:operatingProfit' && fk('주유비 6만 원 비용으로 적어 줘') === 'money-write' && fk('강의료 50만 원 매출로 적어 줘') === 'money-write' && fk('이번 달 매출 얼마야') === 'money', [fk('매출 30억으로 적어 줘'), fk('영업이익 3억으로 바꿔 줘'), fk('강의료 50만 원 매출로 적어 줘'), fk('이번 달 매출 얼마야')])
+  }
+  // D-801
+  check("D-801 하루 돌아보기 — '오늘 뭐 했지' · '어제 뭐 했어'(할 일 끝내기가 아니다) · '그저께 한 일 알려 줘' / 할 일 끝내기 · 적으라는 말 · 브리핑 · 돈 · 업체 이름이 있는 말은 그대로", pk('오늘 뭐 했지') === 'week:0' && pk('어제 뭐 했어') === 'week:1' && pk('어제 한 일 알려 줘') === 'week:1' && pk('그저께 한 일 알려 줘') === 'week:2' && pk('오늘 한 일 정리해 줘') === 'week:0' && pk('이번 주 뭐 했지') === 'week:' && pk('오늘 할 일 다 했어') === 'todo-edit' && pk('오늘 통화 기록해 줘') === 'memo' && pk('오늘 뭐 있어') === 'brief' && pk('어제 택시비 2만 원 썼어') === 'money-write:expense:택시비:20000:ask' && pk('한솔테크 어제 뭐 했어') === 'history', [pk('오늘 뭐 했지'), pk('어제 뭐 했어'), pk('그저께 한 일 알려 줘'), pk('오늘 할 일 다 했어'), pk('한솔테크 어제 뭐 했어')])
+  {
+    const wj = (id: string, entryType: JournalEntry['entryType'], content: string, entryDate: string, extra: Partial<JournalEntry> = {}): JournalEntry => ({ id, workspaceId: null, userId: null, entryType, entryDate, content, clientId: null, serviceKey: null, dueDate: null, completed: false, completedAt: null, pinned: false, createdAt: `${entryDate}T01:00:00Z`, updatedAt: `${entryDate}T01:00:00Z`, ...extra }) as JournalEntry
+    const journal = [wj('d1', 'note', '오늘 메모', '2026-12-09'), wj('d2', 'note', '어제 통화 메모', '2026-12-08', { clientId: 'c3' }), wj('d3', 'follow_up', '견적서 보내기', '2026-12-01', { completed: true, completedAt: '2026-12-08T03:00:00Z' }), wj('d4', 'note', '지난주 메모', '2026-12-03'), wj('d5', 'follow_up', '헬스장', '2026-12-08', { serviceKey: 'personal' as never, completed: true, completedAt: '2026-12-08T10:00:00Z' })]
+    const person = normalizeClientOps({ id: 'c3', companyName: '한솔테크(주)' } as never)
+    const y = runWeekAsk(weekAsk('어제 뭐 했어')!, journal, [person], T)
+    const t = runWeekAsk(weekAsk('오늘 뭐 했지')!, journal, [person], T)
+    const none = runWeekAsk(weekAsk('그저께 뭐 했지')!, journal, [person], T)
+    check("D-801 하루 한 장 — 그 하루의 업무 일기 + 그날 끝낸 할 일만(다른 날 · 개인 일정은 뺌) · 한 주 기록과 같은 함수 · 없으면 '아직 없어요' · 결과 한 장으로 끝(AI 로 안 이어짐)", y.ok && y.rows.length === 2 && /^어제 기록 2건 — 끝낸 할 일 1건 · 업체 1곳/.test(y.title) && y.rows.every((r) => r.label.startsWith('12/8')) && t.rows.length === 1 && t.rows[0].value === '오늘 메모' && /12\/9 하루/.test((t.notes ?? []).join(' ')) && none.rows.length === 0 && /그저께 남긴 기록이 아직 없어요/.test(none.title) && cardOnly(planCommand('어제 뭐 했어', { today: T, clients: cs })) && !cardOnly(planCommand('이번 주 한 일 정리해 줘', { today: T, clients: cs })), { y: y.title, t: t.title, none: none.title })
+  }
+  // D-802
+  check("D-802 화면 손짓 — 뒤로 · 앞으로 · 새로 고침 · 인쇄 · 맨 위 · 맨 아래(그 말뿐일 때만 · 군말 '좀' 은 괜찮다)", pk('뒤로 가 줘') === 'nav:back' && pk('이전 화면으로 가 줘') === 'nav:back' && pk('좀 뒤로 가 줘') === 'nav:back' && pk('앞으로 가 줘') === 'nav:forward' && pk('새로 고침 해 줘') === 'nav:reload' && pk('새로고침') === 'nav:reload' && pk('인쇄해 줘') === 'nav:print' && pk('이 화면 인쇄해 줘') === 'nav:print' && pk('맨 위로') === 'nav:top' && pk('맨 위로 가 줘') === 'nav:top' && pk('맨 아래로 내려 줘') === 'nav:bottom', [pk('뒤로 가 줘'), pk('좀 뒤로 가 줘'), pk('새로고침'), pk('맨 위로'), pk('맨 아래로 내려 줘')])
+  check("D-802 다른 낱말이 섞인 말은 손짓이 아니다 — '○○ 진단서 인쇄해 줘'(그 진단서를 연다) · '앞으로 할 일 뭐야' · '뒤로 미뤄 줘' · '맨 위에 있는 할 일 끝냈어' · '새로 고침이 안 돼'", pk('한솔테크 진단서 인쇄해 줘') === 'open:/ops/clients/c3?tab=smart&diag=1' && pk('앞으로 할 일 뭐야') === 'schedule' && navCommand('뒤로 미뤄 줘') === null && navCommand('맨 위에 있는 할 일 끝냈어') === null && navCommand('새로 고침이 안 돼') === null && navCommand('뒤로') === null && navCommand('인쇄') === null, [pk('한솔테크 진단서 인쇄해 줘'), pk('앞으로 할 일 뭐야'), navCommand('맨 위에 있는 할 일 끝냈어')])
+  {
+    const h = commandHandoff('뒤로 가 줘', T, { allowAssistant: false, clients: cs, basic: true })
+    check('D-802 다른 대화창(오른쪽 판 · 모듈 대화창 · 찾기) — 손짓은 그 자리에서(AI 비서로 넘기지 않음 · 고객 계정 · AI 가 꺼져 있어도) · 오늘 대화창 · AI 비서는 quick 갈래', h?.nav === 'back' && h.path === '' && /돌아갔어요/.test(h.toast) && commandHandoff('맨 위로', T, { allowAssistant: true, clients: cs })?.nav === 'top' && !runnable(planCommand('뒤로 가 줘', { today: T, clients: cs })), h)
+  }
+  // D-804
+  check("D-804 하지 말라는 말은 하지 않는다 — '○○ 2차 미팅으로 옮기지 마'(영업 단계 그대로) · '보류로 하지 마' · '끝내지 마' · '미루지 마' · '적지 마' · '바꾸지 마' · '가지 마' · '취소하지 마'", pk('한솔테크 2차 미팅으로 옮기지 마') === 'null' && pk('한솔테크 보류로 하지 마') === 'null' && pk('세무사 통화 끝내지 마') === 'null' && pk('잔금 청구 내일로 미루지 마') === 'null' && pk('주유비 6만 원 비용으로 적지 마') === 'null' && pk('한솔테크 직원 수 15명으로 바꾸지 마') === 'null' && pk('한솔테크 매출 30억으로 적지 마') === 'null' && pk('뒤로 가지 마') === 'null' && pk('방금 거 취소하지 마') === 'null' && pk('한솔테크 2차 미팅으로 옮겨 줘') === 'stage', [pk('한솔테크 2차 미팅으로 옮기지 마'), pk('세무사 통화 끝내지 마'), pk('잔금 청구 내일로 미루지 마'), pk('한솔테크 2차 미팅으로 옮겨 줘')])
+  check("D-804 안 했다는 말은 끝낸 것이 아니다 — '세무사 통화 안 끝났어 · 아직 안 했어 · 못 했어 · 못했어 · 끝내지 않았어' · '오늘 할 일 다 못 했어'(전부 끝내지 않는다) · '○○ 미팅 안내 안 보냈어' · '주유비 6만 원 안 썼어'", pk('세무사 통화 안 끝났어') === 'null' && pk('세무사 통화 아직 안 했어') === 'null' && pk('세무사 통화 못 했어') === 'null' && pk('세무사 통화 못했어') === 'null' && pk('세무사 통화 끝내지 않았어') === 'null' && pk('오늘 할 일 다 못 했어') === 'null' && pk('한솔테크 미팅 안내 안 보냈어') === 'null' && pk('한솔테크 미팅 안 끝났어') === 'null' && pk('주유비 6만 원 안 썼어') === 'null' && pk('강의료 50만 원 안 들어왔어') === 'null', [pk('세무사 통화 안 끝났어'), pk('오늘 할 일 다 못 했어'), pk('한솔테크 미팅 안내 안 보냈어'), pk('주유비 6만 원 안 썼어')])
+  check("D-804 부정이 아닌 말은 그대로 — '안내'(○○ 미팅 안내 보냈어) · 꾸미는 말(못 한 할 일 다 오늘로 · 안 끝난 할 일 내일로) · '편지 마무리했어' · 내용에 들어 있는 부정(…하지 말라고 메모해 줘 · …하지 말기 일정에 넣어 줘) · 끝났어 · 썼어", pk('한솔테크 미팅 안내 보냈어') === 'sent-tick' && pk('못 한 할 일 다 오늘로 옮겨 줘') === 'todo-edit' && pk('안 끝난 할 일 내일로 미뤄 줘') === 'todo-edit' && pk('편지 마무리했어') === 'todo-edit' && pk('한솔테크 연락하지 말라고 메모해 줘') === 'memo' && pk('내일 한솔테크 전화하지 말기 일정에 넣어 줘') === 'todo' && pk('세무사 통화 끝났어') === 'todo-edit' && pk('어제 택시비 2만 원 썼어') === 'money-write:expense:택시비:20000:ask' && negated('미팅 안내 문자 보냈어') === false && negated('아직 안 했어') === true && forbids('옮기지 마') === true && forbids('편지 마무리') === false, [pk('한솔테크 미팅 안내 보냈어'), pk('못 한 할 일 다 오늘로 옮겨 줘'), pk('편지 마무리했어'), pk('한솔테크 연락하지 말라고 메모해 줘')])
+  // D-805
+  {
+    const st = (q: string) => { const p = planCommand(normalizeSpoken(q), { today: T, clients: cs }); return p?.kind === 'setting' ? `${p.cmd.key}=${p.cmd.value}` : p ? p.kind : 'null' }
+    check("D-805 읽는 중에 짧게 끄기 — '그만 읽어' · '읽지 마' · '소리 꺼 줘' · '조용히 해 줘' → 답 소리 끔 · '소리 켜 줘' → 켬 / 다른 말에 섞이면 아님 · 내용 없는 '○○ 메모해 줘' 는 메모가 아님 · '새 업체 등록하지 마' 는 등록 창을 열지 않음", st('그만 읽어') === 'speak=off' && st('읽지 마') === 'speak=off' && st('소리 꺼 줘') === 'speak=off' && st('조용히 해 줘') === 'speak=off' && st('소리 켜 줘') === 'speak=on' && st('답은 소리로 읽어 줘') === 'speak=on' && st('이 글 그만 읽어도 될까') === 'null' && st('한솔테크 메모해 줘') === 'null' && st('한솔테크 메모해 줘 대표님이 내년에 공장 옮긴대') === 'memo' && st('새 업체 등록하지 마') === 'null' && st('새 업체 미래상사 등록해 줘') === 'open' && st('뭐 할 수 있어') === 'help' && st('넌 뭐 할 수 있어?') === 'help' && st('한솔테크 뭐 할 수 있어') !== 'help' && st('작업판 열어 줘') === 'now', [st('그만 읽어'), st('읽지 마'), st('소리 꺼 줘'), st('한솔테크 메모해 줘'), st('새 업체 등록하지 마')])
+  }
+  // D-803
+  check("D-803 말투 넓히기 — '○○ 언제 계약했어 · 계약일 언제야' → 계약 한 줄 · '백업 받아 줘' → 설정 › 데이터(묻는 말은 아님) · '새 할 일 …' · '할 일: …' → 할 일 넣기(묻는 말 · 한 낱말은 아님)", pk('한솔테크 언제 계약했어') === 'client:info:contract' && pk('한솔테크 계약일 언제야') === 'client:info:contract' && pk('한솔테크 계약 언제 끝나') === 'client:info:contract' && pk('백업 받아 줘') === 'open:/settings?tab=data' && pk('자료 백업 좀 받아 줘') === 'open:/settings?tab=data' && pk('백업 어떻게 해') === 'null' && pk('새 할 일 내일 세무사 통화') === 'todo' && pk('할 일: 금요일 견적서 보내기') === 'todo' && pk('새 일정 뭐 있어') === 'schedule' && pk('새 일정 잡혔어') === 'null' && pk('새 업체 미래상사 등록해 줘').startsWith('open:/ops/clients?new=1'), [pk('한솔테크 언제 계약했어'), pk('백업 받아 줘'), pk('새 할 일 내일 세무사 통화'), pk('할 일: 금요일 견적서 보내기'), pk('새 일정 잡혔어')])
+  {
+    const items = todoCommand('새 할 일 내일 세무사 통화', T, cs) ?? []
+    const items2 = todoCommand('할 일: 금요일 견적서 보내기', T, cs) ?? []
+    check("D-803 '새 할 일 내일 세무사 통화' → 내일 · '세무사 통화'('새 · 할 일' 은 내용에 안 남음) · '할 일: 금요일 견적서 보내기' → 금요일", items.length === 1 && items[0].date === '2026-12-10' && items[0].content === '세무사 통화' && items2.length === 1 && items2[0].date === '2026-12-11' && /견적서 보내기/.test(items2[0].content), { items, items2 })
   }
 }
 

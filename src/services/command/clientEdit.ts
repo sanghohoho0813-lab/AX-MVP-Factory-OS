@@ -10,7 +10,9 @@
  */
 import { SALES_STAGE_LABEL, type SalesStage } from '../../types/clientOps'
 import { findClients, type NamedClient } from '../homeAsk/homeAsk'
+import { talkNumbers, type TalkNumber } from '../homeAsk/homeTalk'
 import { dropLeadFiller } from '../homeAsk/todoCommand'
+import { negated } from './spoken'
 
 export interface StageCommand {
   clientId: string
@@ -37,7 +39,8 @@ const NOT_EDIT = /(\?|일정|할\s*일|할일|메모|기록해|어떻게|방법|
 
 export function stageCommand(text: string, clients: readonly NamedClient[] = [], aliases: Readonly<Record<string, string>> = {}): StageCommand | null {
   const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim())
-  if (t.length < 6 || t.length > 50 || NOT_EDIT.test(t) || HAS_DATE.test(t)) return null
+  // D-804 '…로 옮기지 마' 는 옮기라는 말이 아니다
+  if (t.length < 6 || t.length > 50 || NOT_EDIT.test(t) || HAS_DATE.test(t) || negated(t)) return null
   const hit = STAGE_WORDS.find(([, re]) => re.test(t))
   if (!hit) return null
   const soft = (hit[0] === 'hold' || hit[0] === 'lost') && STAGE_SOFT.test(t)
@@ -52,9 +55,15 @@ export type EditField = 'contactPhone' | 'contactName' | 'representativeName' | 
 
 export interface ClientEditCommand {
   clientId: string
-  field: EditField
+  /** 'fact' — 회사 숫자(D-800 · 아래 fact 에 무엇을 얼마로) */
+  field: EditField | 'fact'
   value: string
   heard: string
+  /**
+   * D-800 회사 숫자(매출 · 영업이익 · 순이익 · 자산 · 부채) — '○○ 매출 30억으로 적어 줘'.
+   * 오늘 대화창의 '말한 숫자 → [기록]'(D-503)과 같은 읽기(talkNumbers) · 같은 칸(사실 창고 · 출처 '상담 메모').
+   */
+  fact?: TalkNumber
 }
 
 export const EDIT_FIELD_LABEL: Record<EditField, string> = { contactPhone: '전화', contactName: '담당자', representativeName: '대표', employeeCount: '직원 수', contactEmail: '이메일' }
@@ -67,9 +76,9 @@ const PERSON = new RegExp(`담당(?:자)?(?:\\s*(?:이름|성함))?\\s*(?:을|�
 const CEO = /대표(?:님|자|이사)?(?:\s*(?:이름|성함))?\s*(?:을|를|은|는)?\s*([가-힣]{2,4}?)\s*(?:님|씨|대표)?\s*(?:으로|로)\s/
 const STAFF = /(?:직원|인원|종업원|상시\s*근로자|근로자)\s*(?:수|숫자)?\s*(?:을|를|은|는)?\s*(\d{1,5})\s*명/
 
-export function clientEditCommand(text: string, clients: readonly NamedClient[] = [], aliases: Readonly<Record<string, string>> = {}): ClientEditCommand | null {
+export function clientEditCommand(text: string, clients: readonly NamedClient[] = [], aliases: Readonly<Record<string, string>> = {}, today = ''): ClientEditCommand | null {
   const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim())
-  if (t.length < 8 || t.length > 70 || NOT_EDIT.test(t) || !EDIT_VERB.test(t)) return null
+  if (t.length < 8 || t.length > 70 || NOT_EDIT.test(t) || !EDIT_VERB.test(t) || negated(t)) return null
   const ids = findClients(t, clients, aliases)
   if (ids.length !== 1) return null
   const name = clients.find((c) => c.id === ids[0])?.companyName ?? '업체'
@@ -84,5 +93,9 @@ export function clientEditCommand(text: string, clients: readonly NamedClient[] 
   if (person) return mk('contactName', person[1].replace(/\s+/g, ' ').trim())
   const ceo = CEO.exec(t)
   if (ceo) return mk('representativeName', ceo[1])
+  // D-800 회사 숫자 — 한 가지를 분명히 말했을 때만(둘 넘게 말하면 상담 메모 카드가 한 번에 받는다)
+  const year = Number(today.slice(0, 4)) || new Date().getFullYear()
+  const nums = talkNumbers(t, year).filter((n) => n.key !== 'employeeCount')
+  if (nums.length === 1) return { clientId: ids[0], field: 'fact', value: nums[0].display, heard: `${name} ${nums[0].label} 고치기`, fact: nums[0] }
   return null
 }

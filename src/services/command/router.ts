@@ -28,6 +28,7 @@ import { weekAsk, type WeekAsk } from './weekCommand'
 import { historyAsk, type HistoryAsk } from './historyCommand'
 import { inboxAsk, type InboxAsk } from './inboxCommand'
 import { nowAsk, type NowAsk } from './nowCommand'
+import { navCommand, type NavCommand } from './navCommand'
 import { docTick, sentTick, type DocTick, type SentTick } from './tickCommand'
 import { memoCommand, moneyWrite, refuseAsk, settingCommand, undoCommand, type MemoCommand, type MoneyWrite, type RefuseCommand, type SettingCommand } from './writeCommand'
 
@@ -75,6 +76,8 @@ export type CommandPlan =
   | { kind: 'money-write'; cmd: MoneyWrite }
   | { kind: 'undo' }
   | { kind: 'setting'; cmd: SettingCommand }
+  /** D-802 화면 손짓 — '뒤로 가 줘' · '새로 고침 해 줘' · '맨 위로' · '인쇄해 줘' */
+  | { kind: 'nav'; cmd: NavCommand }
   /** D-777 말로 하지 않는 일(지우기) — 어디서 하는지만 알려 준다 */
   | { kind: 'refuse'; cmd: RefuseCommand }
   | { kind: 'open'; path: string; label: string; heard: string; /** 열고 나서 알림 한 줄(없으면 '○○ 화면을 열었어요') */ toast?: string; /** 전문 모듈에서 나오는 화면(고객 계정에는 닫힘) */ pro?: boolean }
@@ -151,6 +154,8 @@ const CLIENT_MODULES: readonly { re: RegExp; path: (id: string) => string; label
 ]
 /** 모듈을 열라는 말(화면 · 모듈 이름 + 열어 · 보여 · 가 줘) 또는 만드는 모듈(홍보 글 · 홈페이지)을 만들어 달라는 말 */
 const MODULE_MAKE = /(홍보\s*글|블로그\s*글|체험단|홈페이지).{0,8}(만들어|써\s*줘|쓰자|만들자|시작)/
+/** D-803 백업을 받으라는 말 */
+const BACKUP = /^(?:(?:자료|데이터|전체|내\s*자료)\s*)?백업\s*(?:파일\s*)?(?:좀\s*)?(?:받아|내려\s*받아|내려받아|해|떠|만들어)\s*(?:줘요?|주세요|놔|둬)?\s*[.!]*$/
 /** D-799 홈으로 */
 const HOME = /^(?:홈|첫\s*화면|메인\s*화면|메인)(?:으로|로)?\s*(?:화면\s*)?(?:가\s*줘|가자|이동|열어\s*줘|열어줘|열기|돌아가\s*줘|돌아가자|보여\s*줘)(?:요)?\s*[.!]*$/
 /** D-799 콘텐츠를 만들어 달라는 말(여는 말과 가르는 데 쓴다) */
@@ -190,6 +195,13 @@ function planAll(raw: string, ctx: PlanContext): CommandPlan | null {
   if (undoCommand(text)) return { kind: 'undo' }
   const setting = settingCommand(text)
   if (setting) return { kind: 'setting', cmd: setting }
+  // 0⁗ 화면 손짓(D-802) — '뒤로 가 줘' · '새로 고침 해 줘' · '맨 위로' · '인쇄해 줘'(그 말뿐일 때만)
+  if (!named.length) {
+    const nav = navCommand(text)
+    if (nav) return { kind: 'nav', cmd: nav }
+    // D-803 '백업 받아 줘' — 백업은 파일을 내려받는 일이라 그 단추가 있는 곳을 연다(설정 › 데이터)
+    if (BACKUP.test(text) && text.length <= 24) return { kind: 'open', path: '/settings?tab=data', label: '백업 · 데이터', heard: '백업 받는 곳 열기', toast: '설정 › 데이터를 열었어요 — [백업 내려받기] 를 누르세요' }
+  }
   // 0‴ 지금(D-795) — 작업판에 돌아가는 일 · 날짜와 시각(업체 이름이 없는 짧은 말만)
   if (!named.length) {
     const now = nowAsk(text)
@@ -201,6 +213,12 @@ function planAll(raw: string, ctx: PlanContext): CommandPlan | null {
   // 0′ 메모 · 비용/매출 적기(D-769) — '오늘 주유비 6만 원 비용으로 적어 줘' 가 할 일로 가지 않게 할 일보다 먼저
   const memo = memoCommand(scoped, ctx.clients, ctx.aliases ?? {})
   if (memo) return { kind: 'memo', cmd: memo }
+  // D-800 골라 둔 업체가 있으면 '매출 30억으로 적어 줘' 는 그 회사의 숫자다 — 이름 없는 말이 내 장부(들어온 돈 30억)로 가기 전에
+  //   ('강의료 50만 원 매출로 적어 줘' 처럼 '매출로 · 비용으로' 갈래를 말한 것은 내 장부 그대로)
+  if (focus && !/(?:매출|수입|비용|지출|경비)\s*(?:으로|로)(?:\s|$)/.test(text)) {
+    const fact = clientEditCommand(scoped, ctx.clients, ctx.aliases ?? {}, ctx.today)
+    if (fact?.field === 'fact') return { kind: 'client-edit', cmd: fact }
+  }
   const mw = moneyWrite(text, ctx.today, ctx.clients, ctx.aliases ?? {})
   if (mw) return { kind: 'money-write', cmd: mw }
   // 1 할 일 넣기
@@ -217,7 +235,7 @@ function planAll(raw: string, ctx: PlanContext): CommandPlan | null {
   // 1°′ 영업 단계 옮기기(D-775 — 날짜가 있는 말은 할 일 옮기기라 받지 않는다) · 업체 정보 고치기(D-776)
   const stage = stageCommand(scoped, ctx.clients, ctx.aliases ?? {})
   if (stage) return { kind: 'stage', cmd: stage }
-  const edit0 = clientEditCommand(scoped, ctx.clients, ctx.aliases ?? {})
+  const edit0 = clientEditCommand(scoped, ctx.clients, ctx.aliases ?? {}, ctx.today)
   if (edit0) return { kind: 'client-edit', cmd: edit0 }
   // 1′°° 보냈어요(D-797) — '○○ 미팅 안내 보냈어' 가 할 일 끝내기('…보냈어')로 읽히기 전에(보낼 안내가 없으면 부르는 쪽이 건너뛰고 다시 읽는다)
   if (!ctx.skip?.includes('sent-tick')) {
@@ -369,7 +387,7 @@ export function planHeard(p: CommandPlan): string {
   if (p.kind === 'memo') return '메모 남기기'
   if (p.kind === 'money-write') return p.cmd.kind === 'expense' ? '비용 적기' : '매출 적기'
   if (p.kind === 'undo') return '방금 한 일 되돌리기'
-  if (p.kind === 'setting') return p.cmd.heard
+  if (p.kind === 'setting' || p.kind === 'nav') return p.cmd.heard
   if (p.kind === 'refuse') return '지우기(말로는 안 해요)'
   return p.heard
 }

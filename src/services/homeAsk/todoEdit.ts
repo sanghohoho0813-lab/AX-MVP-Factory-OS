@@ -14,6 +14,7 @@ import { findClients, normName, type NamedClient } from './homeAsk'
 import { dropLeadFiller, dropWordParticle, stripTodoWords } from './todoCommand'
 import type { JournalEntry } from '../../types/bridge'
 import { isDailyTodo, todoDoneOn } from '../journalKind'
+import { negated } from '../command/spoken'
 
 export type TodoEditAction = 'done' | 'move'
 export type TodoEditScope = 'today' | 'overdue' | 'any'
@@ -67,6 +68,8 @@ export const dayWord = (d: string, today: string): string => (d === today ? '오
 export function todoEditCommand(text: string, today: string, clients: readonly NamedClient[] = [], aliases: Readonly<Record<string, string>> = {}): TodoEditCommand | null {
   const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim()).replace(/^[?,.!~\s]+/, '').trim()
   if (t.length < 4 || t.length > 80 || QUESTION.test(t)) return null
+  // D-804 '안 끝났어 · 아직 못 했어 · 미루지 마' 는 끝내라 · 옮기라는 말이 아니다('못 한 할 일 다 오늘로' 의 '못 한' 은 꾸미는 말이라 그대로)
+  if (negated(t)) return null
   const move = MOVE_SAY.test(t) && MOVE_ORDER.test(t) && (/미뤄|미루|미룰|연기/.test(t) || TO_DATE.test(t))
   const doneSay = !move && DONE_SAY.test(t)
   const casual = !move && !doneSay && DONE_CASUAL.test(t) && !TALK.test(t) && !FUTURE.test(t) && t.length <= 40

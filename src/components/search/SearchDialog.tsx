@@ -31,6 +31,7 @@ import type { ActivityEntry } from '../../services/assistant/activity'
 import type { Conversation, Memory } from '../../services/assistant/model'
 import { searchSent, type SentEntry } from '../../services/outboundLog'
 import { commandHandoff } from '../../services/command/handoff'
+import { followHandoff } from '../../lib/navAct'
 import { todayLocalDate } from '../../lib/appClock'
 import { useMicInput } from '../../lib/useMicInput'
 import { MicButton, MicCancel } from '../chat/MicButton'
@@ -234,7 +235,7 @@ export function SearchDialog({ onClose }: { onClose: () => void }) {
     // D-761 말 한 마디로 일 시키기 — 계산 · 콘텐츠 · 일정 · 할 일은 AI 비서가 바로, 업체 · 계산기 · 절세 설계는 그 화면으로(맨 위 · Enter 한 번)
     const hand = query.trim().length >= 4 ? commandHandoff(query, todayLocalDate(), { allowAssistant: aiOn, clients: opsClients, basic: customer }) : null
     if (hand) {
-      const go: Hit = { group: '바로 하기', label: hand.label, sublabel: '말한 대로 바로 해요', onSelect: () => { navigate(hand.path); close() } }
+      const go: Hit = { group: '바로 하기', label: hand.label, sublabel: '말한 대로 바로 해요', onSelect: () => { close(); followHandoff(hand, navigate) } }
       list.unshift(go)
     }
     // D-718 찾는 말을 그대로 AI 비서에게 — 물음처럼 보이면 맨 위(Enter 한 번), 아니면 맨 아래 한 줄
@@ -256,9 +257,9 @@ export function SearchDialog({ onClose }: { onClose: () => void }) {
     const said = full.trim()
     const hand = commandHandoff(said, todayLocalDate(), { allowAssistant: aiOn, clients: opsClients, basic: customer })
     if (hand) {
-      navigate(hand.path)
-      showToast(hand.toast)
       close()
+      followHandoff(hand, navigate)
+      showToast(hand.toast)
       return
     }
     if (aiOn && said.length >= 2 && looksLikeQuestion(said)) {

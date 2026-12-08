@@ -12,6 +12,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { commandHandoff } from '../../services/command/handoff'
+import { followHandoff } from '../../lib/navAct'
 import { useLazyScreenSearch } from '../guide/useLazyScreenSearch'
 import { useMicInput } from '../../lib/useMicInput'
 import { MicButton, MicCancel } from './MicButton'
@@ -332,7 +333,7 @@ export function WorkChat(p: WorkChatProps) {
     const hand = commandHandoff(q, todayLocalDate(), { search: screens.search ? (s) => screens.search!(s, 3) : undefined, allowAssistant: !customerAud, basic: customerAud, skipTax: p.module === 'tax', skipVerdict: true, clients: p.clients ?? [], focusClientId: p.clientId || undefined })
     if (hand) {
       setText('')
-      navigate(hand.path)
+      followHandoff(hand, navigate)
       showToast(hand.toast)
       return
     }

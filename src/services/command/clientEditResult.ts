@@ -7,6 +7,7 @@
 import { josa } from '../../lib/josa'
 import { SALES_STAGE_LABEL, type ClientOpsRecord } from '../../types/clientOps'
 import { withActivity } from '../clientOpsActivity'
+import { readFact, withFactValue } from '../customerFacts'
 import { salesMoveBlocked, salesStageOf, withSalesStage } from '../salesPipeline'
 import { EDIT_FIELD_LABEL, type ClientEditCommand, type StageCommand } from './clientEdit'
 import type { CommandResult } from './types'
@@ -60,10 +61,53 @@ export function stageOutcome(cmd: StageCommand, record: ClientOpsRecord, at: str
   }
 }
 
-export function editOutcome(cmd: ClientEditCommand, record: ClientOpsRecord): ActOutcome {
+/**
+ * D-800 회사 숫자 고치기 — 사실 창고에 '상담 메모' 출처로(오늘 대화창 [기록] 과 같은 칸 · applyTalk 와 같은 함수).
+ * 되돌리기는 그 칸의 값 · 출처를 고치기 전 그대로(그 사이 다른 칸을 고쳤어도 그대로).
+ */
+function factOutcome(cmd: ClientEditCommand, record: ClientOpsRecord, now: string): ActOutcome {
+  const f = cmd.fact!
   const name = record.companyName
-  const label = EDIT_FIELD_LABEL[cmd.field]
-  const before = String(record[cmd.field] ?? '').trim()
+  const before = readFact(record, f.key)
+  const shown = (display: string, asOf: string) => `${display}${asOf ? `(${asOf})` : ''}`
+  const base = { kind: 'client-edit', heard: [cmd.heard], aiText: '' }
+  const link = { label: '업체 화면 열기', path: clientPath(record.id) }
+  const same = !!before?.value && Number(before.value.replace(/[^\d.-]/g, '')) === Number(f.value) && (before.asOf || '') === (f.asOf || '')
+  if (same) {
+    return { type: 'info', result: { ...base, ok: true, title: `${name} ${f.label} — 이미 그렇게 적혀 있어요`, rows: [{ label: f.label, value: shown(f.display, f.asOf), strong: true }], links: [link] } }
+  }
+  const beforeMeta = record.factMeta?.[f.key]
+  return {
+    type: 'write',
+    next: withActivity(withFactValue(record, f.key, f.value, { source: 'meeting', asOf: f.asOf, now }), 'profile', `${f.label} · 고침(말로)`),
+    revert: (latest) => {
+      const back = withFactValue(latest, f.key, before?.value ?? '', { source: before?.source ?? 'manual', asOf: before?.asOf ?? '', now })
+      const factMeta = { ...(back.factMeta ?? {}) }
+      if (beforeMeta && before?.value) factMeta[f.key] = beforeMeta
+      else delete factMeta[f.key]
+      return withActivity({ ...back, factMeta }, 'profile', `${f.label} · 되돌림`)
+    },
+    undoLabel: `${name} ${f.label} 고치기`,
+    result: {
+      ...base,
+      ok: true,
+      title: `${name} ${josa(f.label, '을/를')} 바꿨어요`,
+      rows: [
+        { label: '전에', value: before?.value ? shown(before.display, before.asOf) : '비어 있었어요' },
+        { label: '지금', value: `${shown(f.display, f.asOf)} · 상담 메모`, strong: true },
+      ],
+      notes: ['회사 정보의 숫자 칸에 들어가요 — 맞춤 추천 · 모듈이 이 값으로 다시 판정해요'],
+      links: [link],
+    },
+  }
+}
+
+export function editOutcome(cmd: ClientEditCommand, record: ClientOpsRecord, now: string = new Date().toISOString()): ActOutcome {
+  if (cmd.field === 'fact') return factOutcome(cmd, record, now)
+  const name = record.companyName
+  const field = cmd.field
+  const label = EDIT_FIELD_LABEL[field]
+  const before = String(record[field] ?? '').trim()
   const base = { kind: 'client-edit', heard: [cmd.heard], aiText: '' }
   const link = { label: '업체 화면 열기', path: clientPath(record.id) }
   if (before === cmd.value) {
@@ -71,8 +115,8 @@ export function editOutcome(cmd: ClientEditCommand, record: ClientOpsRecord): Ac
   }
   return {
     type: 'write',
-    next: withActivity({ ...record, [cmd.field]: cmd.value }, 'profile', `${label} · 고침(말로)`),
-    revert: (latest) => withActivity({ ...latest, [cmd.field]: before }, 'profile', `${label} · 되돌림`),
+    next: withActivity({ ...record, [field]: cmd.value }, 'profile', `${label} · 고침(말로)`),
+    revert: (latest) => withActivity({ ...latest, [field]: before }, 'profile', `${label} · 되돌림`),
     undoLabel: `${name} ${label} 고치기`,
     result: {
       ...base,

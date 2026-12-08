@@ -228,8 +228,22 @@ const PERSONAL_HINT = /(운동|헬스|필라테스|요가|산책|러닝|조깅|�
  * 말 → 넣을 할 일 줄. 할 일 말이 아니거나 넣을 글이 하나도 없으면 null(대화창이 보통 질문으로 다룬다).
  * today 는 YYYY-MM-DD(이 기기 날짜).
  */
+/**
+ * D-803 '새 할 일 내일 세무사 통화' · '할 일: 금요일 견적서 보내기' — 넣으라는 동사 없이 '새 할 일' · '할 일:' 로 시작하는 말.
+ * 뒤에 두 낱말 넘게(또는 날짜 말) 이어질 때만 · 묻는 말('새 일정 뭐 있어')은 아님. 읽은 뒤에는 '… 할 일에 넣어 줘' 와 같은 길.
+ */
+const NEW_LEAD = /^(?:새\s*(?:할\s*일|할일|일정)\s*[:：]?|(?:할\s*일|할일|일정)\s*[:：])\s*(.+)$/
+function leadTodo(src: string): string {
+  const m = NEW_LEAD.exec(src)
+  if (!m) return src
+  const rest = m[1].trim()
+  if (QUESTION.test(rest) || VERB.test(rest) || /(뭐|있어|있나|없어|어때|언제|몇)/.test(rest)) return src
+  if (rest.split(' ').length < 2 && !DATE_WORD.test(rest)) return src
+  return `${rest} 할 일에 넣어 줘`
+}
+
 export function todoCommand(text: string, today: string, clients: readonly NamedClient[] = [], aliases: Readonly<Record<string, string>> = {}): TodoCommandItem[] | null {
-  const src = String(text ?? '').replace(/\s+/g, ' ').trim().replace(LEAD_FILLER, '').replace(/^[?,.!~\s]+/, '')
+  const src = leadTodo(String(text ?? '').replace(/\s+/g, ' ').trim().replace(LEAD_FILLER, '').replace(/^[?,.!~\s]+/, ''))
   if (!isTodoCommand(src)) return null
   // 동사 마디마다 끊는다 — "A 추가해 주고, 내일은 B 넣어 줘" → [A] [내일은 B]
   const segments = src

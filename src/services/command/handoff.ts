@@ -7,6 +7,7 @@ import type { ScreenHit } from '../../content/screenSearch'
 import { findClients, type NamedClient } from '../homeAsk/homeAsk'
 import { openCommandTarget } from '../homeAsk/homeOpen'
 import { guideSubject } from './guideCommand'
+import { NAV_DONE, type NavAct } from './navCommand'
 import { planCommand, planHeard } from './router'
 
 export interface Handoff {
@@ -15,6 +16,8 @@ export interface Handoff {
   toast: string
   /** 찾기 창 맨 위 '바로 하기' 줄 이름 */
   label: string
+  /** D-802 화면 손짓(뒤로 · 새로 고침 · 맨 위로 …) — 있으면 path 대신 이것을 한다(lib/navAct followHandoff) */
+  nav?: NavAct
 }
 
 export function commandHandoff(
@@ -54,6 +57,8 @@ export function commandHandoff(
   }
   if (opts.skipTax && (plan.kind === 'salary' || plan.kind === 'calc' || (plan.kind === 'open' && plan.path.startsWith('/tools/tax')))) return null
   if (plan.kind === 'open') return { path: plan.path, toast: plan.toast ?? `${plan.label} 화면을 열었어요`, label: `${plan.label} 열기` }
+  // D-802 화면 손짓은 어느 대화창에서 말해도 그 자리에서
+  if (plan.kind === 'nav') return { path: '', toast: NAV_DONE[plan.cmd.act], label: plan.cmd.heard, nav: plan.cmd.act }
   if (plan.kind === 'content' && opts.skipContent) return null
   // D-764 '통화했어' 같은 흔한 말은 그 대화창이 그대로 답한다(분명히 '완료해 줘 · 미뤄 줘' 라고 할 때만 AI 비서로)
   if (plan.kind === 'todo-edit' && plan.cmd.casual) return null

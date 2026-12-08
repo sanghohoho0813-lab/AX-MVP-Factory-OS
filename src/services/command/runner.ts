@@ -46,7 +46,7 @@ const RUN_KINDS: readonly string[] = ['salary', 'content', 'schedule', 'client',
 export const runnable = (p: CommandPlan | null): p is Extract<CommandPlan, { kind: RunKind }> => !!p && RUN_KINDS.includes(p.kind)
 
 /** 결과 한 장으로 끝나는 일(AI 로 이어서 설명하지 않는다) — 일정 · 업체 한 줄(사람 이름 · 전화가 들어 있다) */
-export const cardOnly = (p: CommandPlan | null): boolean => !!p && (p.kind === 'inbox' || p.kind === 'now' || (p.kind === 'history' && !p.ask.digest) || p.kind === 'schedule' || p.kind === 'notices' || p.kind === 'help' || p.kind === 'brief' || (p.kind === 'client' && (p.ask.kind === 'info' || p.ask.kind === 'text')) || (p.kind === 'list' && (p.ask.key === 'count' || p.ask.key === 'deadline')))
+export const cardOnly = (p: CommandPlan | null): boolean => !!p && (p.kind === 'inbox' || p.kind === 'now' || (p.kind === 'history' && !p.ask.digest) || (p.kind === 'week' && p.ask.dayBack !== undefined) || p.kind === 'schedule' || p.kind === 'notices' || p.kind === 'help' || p.kind === 'brief' || (p.kind === 'client' && (p.ask.kind === 'info' || p.ask.kind === 'text')) || (p.kind === 'list' && (p.ask.key === 'count' || p.ask.key === 'deadline')))
 
 export async function runCommand(plan: CommandPlan, env: RunEnv): Promise<CommandResult | null> {
   if (!runnable(plan)) return null

@@ -317,7 +317,8 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
       todoEdit.fold()
       clientAct.fold()
       setText('')
-      setOpen(true)
+      // D-802 화면 손짓(뒤로 · 맨 위로 …)은 보여 줄 판이 없다 — 대화 칸을 펼치지 않는다
+      if (plan.kind !== 'nav') setOpen(true)
       quick.run(raw, plan)
       return true
     }

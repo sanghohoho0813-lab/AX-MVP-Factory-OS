@@ -4,6 +4,7 @@
  *   이미 있는 업체 이름이면 새로 만들지 않고 그 업체 화면을 연다(두 벌 금지).
  * 규칙(AI 아님) · 고객 계정(기본 OS)도 된다 — 고객사는 네 영역 안.
  */
+import { forbids } from './spoken'
 import { findClients, type NamedClient } from '../homeAsk/homeAsk'
 import { dropLeadFiller } from '../homeAsk/todoCommand'
 
@@ -37,7 +38,8 @@ function cleanName(s: string): string {
 
 export function registerCommand(text: string, clients: readonly NamedClient[] = [], aliases: Readonly<Record<string, string>> = {}): RegisterCommand | null {
   const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim())
-  if (t.length < 6 || t.length > 160 || QUESTION.test(t)) return null
+  // D-804 '새 업체 등록하지 마' 는 등록 창을 열라는 말이 아니다
+  if (t.length < 6 || t.length > 160 || QUESTION.test(t) || forbids(t)) return null
   const who = WHO.exec(t)
   const act = DO.exec(t)
   if (!who || !act || act.index < who.index) return null

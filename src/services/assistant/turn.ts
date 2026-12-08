@@ -108,8 +108,9 @@ export function periodOf(question: string, today: string): { from: string; to: s
   return null
 }
 
-export function weekSection(journal: readonly JournalEntry[], clients: readonly ClientOpsRecord[], today: string, question: string): AssistSection | null {
-  const period = periodOf(question, today)
+export function weekSection(journal: readonly JournalEntry[], clients: readonly ClientOpsRecord[], today: string, question: string, given?: { from: string; to: string; label: string }): AssistSection | null {
+  // given — 말로 하루를 물었을 때(D-801 '어제 뭐 했어')처럼 부르는 쪽이 기간을 정해 준 경우
+  const period = given ?? periodOf(question, today)
   if (!period) return null
   const { from, to } = period
   // D-748 끝낸 때(UTC 시각)는 이 기기 날짜로 — 한국 오전 9시 전에 끝낸 일이 전날로 묶이지 않게(localDateOf · D-120)

@@ -14,6 +14,7 @@ import type { CostCategory, IncomeCategory } from '../finance/financeCore'
 import { findClients, type NamedClient } from '../homeAsk/homeAsk'
 import type { CommandResult } from './types'
 import { dropLeadFiller, dropWordParticle } from '../homeAsk/todoCommand'
+import { forbids, negated } from './spoken'
 
 const QUESTION = /(\?|어떻게|방법|되나요|될까|뭐야|어디서|왜)/
 
@@ -52,6 +53,8 @@ export function memoCommand(text: string, clients: readonly NamedClient[] = [], 
   }
   content = content.replace(/\s*(?:이라고|라고)$/, '').replace(/^['"‘“]|['"’”]$/g, '').trim()
   if (content.replace(/\s/g, '').length < 2) return null
+  // D-805 '○○ 메모해 줘' 처럼 적을 말이 없으면(남은 것이 업체 이름뿐) 메모가 아니다 — 무엇을 적을지 대화가 묻는다
+  if (clientId && !content.includes(' ') && findClients(content, clients, aliases).includes(clientId)) return null
   return { content: content.slice(0, 500), clientId }
 }
 
@@ -132,12 +135,20 @@ export function moneyWrite(text: string, today: string, clients: readonly NamedC
   const cost = told ? COST_WORD.test(t) : casualCost
   const income = told ? !cost && INCOME_WORD.test(t) : casualIncome
   if (!cost && !income) return null
+  // D-804 '주유비 6만 원 안 썼어 · 안 들어왔어' 는 적을 돈이 아니다 · 시킨 말이어도 '적지 마' 는 적지 않는다
+  if (told ? forbids(t) : negated(t)) return null
   if (/(일정|할\s*일|할일|달력|얼마야|얼마\s*(?:썼|들|나갔)|알려|보여|정리)/.test(t)) return null
   if (!told && /(메모|기록해|서류|계약서|견적|자료|연락|전화|문자|메일|답장|회신)/.test(t)) return null
   const found = spokenWon(t)
   if (!found) return null
   const amount = found.won
   if (!(amount > 0) || amount > 10_000_000_000) return null
+  // D-800 업체 이름과 같이 말한 '매출' 은 그 회사의 매출(회사 정보)일 수 있다 — 해 말(작년 · 올해) · 1억 이상 · '30억으로 · 30억이래' 는
+  // 내 장부에 들어온 돈으로 적지 않는다(업체 정보 고치기 clientEdit · 상담 메모 카드가 받는다). '○○ 강의료 50만 원 매출로 적어 줘' 는 그대로.
+  if (clientId && income && /매출/.test(t) && !/(수수료|컨설팅|자문|강의|착수금|성공\s*보수|입금|받았|들어왔)/.test(t)) {
+    const raw = found.raw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    if (/(작년|올해|전년|지난해|재작년|\d{4}\s*년|연\s*매출|매출액)/.test(t) || amount >= 100_000_000 || new RegExp(`${raw}\\s*(?:으로|로|이래|래|이라고|라고|이야|이에요|입니다)`).test(t)) return null
+  }
   const date = /그저께|그제/.test(t) ? minus(today, 2) : /어제/.test(t) ? minus(today, 1) : today
   // 이름 — 금액 · 날짜 말 · 시키는 말 · '비용으로' 를 뗀 나머지
   let name = t.replace(found.raw, ' ')
@@ -241,6 +252,9 @@ export function settingCommand(text: string): SettingCommand | null {
   }
   if (/(할\s*일|할일|일정)/.test(t) && /(확인\s*(?:하고|후|받고)|물어\s*보고|묻고)\s*(?:넣|올|등록)/.test(t)) return { key: 'voice-todo', value: 'confirm', heard: "말로 할 일 넣기 '확인 후'" }
   if (/(할\s*일|할일|일정)/.test(t) && /(바로|묻지\s*말고|물어보지\s*말고|확인\s*없이)\s*(?:넣|올|등록)/.test(t)) return { key: 'voice-todo', value: 'auto', heard: "말로 할 일 넣기 '바로'" }
+  // D-805 읽어 주는 중에 짧게 — '그만 읽어' · '읽지 마' · '소리 꺼 줘' · '조용히 해 줘'(읽던 것도 그 자리에서 멈춘다) · '소리 켜 줘'
+  if (/^(?:이제\s*)?(?:그만\s*읽어(?:\s*줘)?|읽지\s*마(?:세요)?|(?:소리|음성|목소리)\s*(?:좀\s*)?(?:꺼|끄)\s*(?:줘|주세요)?|조용히\s*(?:좀\s*)?해\s*(?:줘|주세요)?)$/.test(t)) return { key: 'speak', value: 'off', heard: '답 소리로 읽기 끔' }
+  if (/^(?:소리|음성|목소리)\s*(?:좀\s*)?켜\s*(?:줘|주세요)?$/.test(t)) return { key: 'speak', value: 'on', heard: '답 소리로 읽기 켬' }
   if (/(소리|음성|목소리|읽어)/.test(t) && /(답|결과|대답)/.test(t)) {
     if (/(꺼|끄|하지\s*마|읽지\s*마|그만|안\s*읽|조용)/.test(t)) return { key: 'speak', value: 'off', heard: '답 소리로 읽기 끔' }
     if (/(켜|읽어\s*줘|들려|말해\s*줘|소리로)/.test(t)) return { key: 'speak', value: 'on', heard: '답 소리로 읽기 켬' }

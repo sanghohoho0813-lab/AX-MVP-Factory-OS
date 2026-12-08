@@ -26,6 +26,7 @@ import type { ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { commandHandoff } from '../../services/command/handoff'
+import { followHandoff } from '../../lib/navAct'
 import { useLazyScreenSearch } from '../guide/useLazyScreenSearch'
 import { useMicInput } from '../../lib/useMicInput'
 import { MicButton, MicCancel } from '../chat/MicButton'
@@ -848,7 +849,7 @@ function AssistPanel({
     const hand = files.length ? null : commandHandoff(text, todayLocalDate(), { search: screens.search ? (q) => screens.search!(q, 3) : undefined, allowAssistant: !customerAud && !viewingPilot, basic: customerAud, skipVerdict: true, skipContent: typeof window !== 'undefined' && window.location.pathname.startsWith('/marketing'), ...focusOpts })
     if (hand) {
       setAsk('')
-      navigate(hand.path)
+      followHandoff(hand, navigate)
       showToast(hand.toast)
       return
     }
