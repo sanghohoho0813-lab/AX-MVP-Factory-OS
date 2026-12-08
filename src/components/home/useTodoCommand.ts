@@ -12,6 +12,8 @@ import { todayLocalDate } from '../../lib/appClock'
 import { errorText } from '../../lib/errorText'
 import { useToast } from '../ui/toastContext'
 import { readVoiceTodoMode } from '../../lib/voiceTodoPref'
+import { speakResult } from '../../lib/speakPref'
+import { forgetUndo, rememberUndo } from '../../services/command/lastUndo'
 import type { JournalEntry } from '../../types/bridge'
 import type { CmdItem } from './TodoCommandCard'
 
@@ -76,6 +78,13 @@ export function useTodoCommand(onRecorded?: () => void) {
     const all = [...cmd.saved, ...made]
     setCmd({ ...cmd, items, saved: all, busy: false })
     showToast(`할 일 ${all.length}개를 넣었어요 · ${todoCommandSummary(items, today)}`)
+    speakResult(`할 일 ${all.length}개를 넣었어요. ${items.map((i) => i.content).slice(0, 3).join(', ')}`)
+    // D-769 '방금 거 취소해 줘' — 넣은 할 일을 지우고 판을 닫는다
+    rememberUndo(`할 일 ${all.length}개 넣기`, async () => {
+      for (const e of all) await deleteJournalEntry(e)
+      onRecorded?.()
+      setCmd(null)
+    })
   }
 
   const undo = async () => {
@@ -95,6 +104,7 @@ export function useTodoCommand(onRecorded?: () => void) {
       showToast('몇 개는 되돌리지 못했어요 — 할 일 목록에서 지워 주세요')
       return
     }
+    forgetUndo()
     // 판이 돌아온다 — 고쳐서 다시 넣을 수 있게
     setCmd({ ...cmd, saved: [], busy: false })
     showToast('되돌렸어요 — 고쳐서 다시 넣을 수 있어요')

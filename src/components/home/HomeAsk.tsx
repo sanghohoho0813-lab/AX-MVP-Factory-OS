@@ -20,6 +20,9 @@ import { listJournal } from '../../services/journalService'
 import { TodoCommandCard } from './TodoCommandCard'
 import { TodoEditCard } from './TodoEditCard'
 import { useTodoEdit } from './useTodoEdit'
+import { isQuickPlan, useQuickAct } from './useQuickAct'
+import { useFeeAct } from './useFeeAct'
+import { speakResult } from '../../lib/speakPref'
 import { useTodoCommand } from './useTodoCommand'
 import { useDictation, type DictationEnd } from '../../lib/useDictation'
 import { joinSpoken } from '../../lib/dictation'
@@ -229,8 +232,14 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
     onRecorded,
     onMiss: (q) => void go(q).then((opened) => (opened ? undefined : send(q))),
   })
+  // D-769 말로 쓰기 — 메모 · 비용/매출 적기 · 방금 거 취소 · 설정 말(바로 하고 결과 한 장에 [되돌리기])
+  const quick = useQuickAct({ clientName: (id) => byId.get(id)?.companyName ?? '', onRecorded })
+  // D-771 말로 수금 확인 — '○○ 잔금 받았어'(한 번 누르기) · '○○ 계약금 입금 처리해 줘'(바로 · 되돌리기). 저장 소식은 오늘 화면이 스스로 받는다(useClientSaveNews)
+  const feeAct = useFeeAct({ records: () => clients })
   const todoOf = (raw: string, items: readonly TodoCommandItem[]): boolean => {
     todoEdit.close()
+    quick.fold()
+    feeAct.fold()
     todo.start(raw, items, pinned)
     setText('')
     setOpen(true)
@@ -238,13 +247,41 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
   }
   // D-761 말 한 마디로 일 시키기 — 급여 계산 · 콘텐츠 뽑기 · 일정 묻기는 모듈이 바로 결과(AI 0) · 업체 · 계산기 · 절세 설계는 그 화면으로
   const [runs, setRuns] = useState<{ id: string; q: string; result: CommandResult | null; failed?: boolean }[]>([])
+  /** D-768 돈 한 장 — 매출 · 비용 화면이 쓰는 자료(물을 때만 읽는다) */
+  const loadMoney = async () => {
+    const f = await import('../../services/finance/financeStore')
+    const wsId = auth?.currentWorkspaceId ?? null
+    const [subscriptions, expenses, settings, incomes] = await Promise.all([f.listSubscriptions(wsId), f.listExpenses(wsId), f.loadSettings(wsId), f.listIncomes(wsId)])
+    return { subscriptions, expenses, settings, incomes }
+  }
   const command = (raw: string): boolean => {
     if (docs.length > 0) return false
     const plan = planCommand(raw, { today: todayLocalDate(), clients, aliases: homeAliases(), basic: customer })
     if (!plan) return false
     if (plan.kind === 'todo') return todoOf(raw, plan.items)
+    if (plan.kind === 'fee') {
+      // 받았다는 말인데 안 받은 돈이 없으면 가로채지 않는다(보통 물음으로)
+      if (!feeAct.run(raw, plan.cmd)) return false
+      todo.fold()
+      todoEdit.fold()
+      quick.fold()
+      setText('')
+      setOpen(true)
+      return true
+    }
+    if (isQuickPlan(plan)) {
+      todo.fold()
+      todoEdit.fold()
+      feeAct.fold()
+      setText('')
+      setOpen(true)
+      quick.run(raw, plan)
+      return true
+    }
     if (plan.kind === 'todo-edit') {
       todo.fold()
+      quick.fold()
+      feeAct.fold()
       setText('')
       setOpen(true)
       todoEdit.start(raw, plan.cmd)
@@ -257,13 +294,19 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
       return true
     }
     if (!runnable(plan)) return false
+    // D-767 업체 판정 · 서류 물음은 이 대화창이 원래 하던 답(판정 줄 · 받아 올 서류 · 상황 예시)으로 — 전화 · 대표 · 약속 · 받을 돈 같은 한 줄만 바로 카드로
+    if (plan.kind === 'client' && (plan.ask.kind === 'verdict' || (plan.ask.kind === 'info' && plan.ask.fields.every((f) => f === 'docs')))) return false
     const id = `run_${Date.now().toString(36)}`
     const q = raw.trim()
     setText('')
     setOpen(true)
     setRuns((cur) => [...cur.slice(-3), { id, q, result: null }])
-    void runCommand(plan, { workspaceId: auth?.currentWorkspaceId ?? null, today: todayLocalDate(), clients, loadJournal: () => listJournal(auth?.currentWorkspaceId ?? null), source: 'home', path: '/', seenIf: watching })
-      .then((result) => setRuns((cur) => cur.map((r) => (r.id === id ? { ...r, result } : r))))
+    void runCommand(plan, { workspaceId: auth?.currentWorkspaceId ?? null, today: todayLocalDate(), clients, records: clients, loadMoney, loadJournal: () => listJournal(auth?.currentWorkspaceId ?? null), source: 'home', path: '/', seenIf: watching })
+      .then((result) => {
+        setRuns((cur) => cur.map((r) => (r.id === id ? { ...r, result } : r)))
+        // D-770 켜 두었으면 결과 한 줄을 소리로
+        if (result) speakResult(result.title)
+      })
       .catch(() => setRuns((cur) => cur.map((r) => (r.id === id ? { ...r, failed: true } : r))))
     return true
   }
@@ -282,6 +325,8 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
     // 다른 말을 보내면 할 일 판은 접는다(넣은 것은 그대로)
     todo.fold()
     todoEdit.fold()
+    quick.fold()
+    feeAct.fold()
     void go(raw).then((opened) => {
       if (!opened) send(raw)
     })
@@ -535,7 +580,7 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
             <div key={r.id} className="flex flex-col gap-2" data-testid="home-ask-run">
               <MeBubble testId="home-ask-run-q">{r.q}</MeBubble>
               {r.result ? (
-                <CommandResultCard result={r.result} onContinue={() => continueRun(r.q, r.result as CommandResult)} />
+                <CommandResultCard result={r.result} onContinue={() => continueRun(r.q, r.result as CommandResult)} onSay={(say) => setText(say)} />
               ) : r.failed ? (
                 <BotRow ai={false}>
                   <p className="t-sub rounded-2xl rounded-tl-md border border-slate-200 bg-white px-3.5 py-3 text-danger-700">하지 못했어요 — 다시 말해 주세요</p>
@@ -562,6 +607,22 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
           onUndo={() => void todo.undo()}
           onOpenCalendar={() => navigate('/ops/calendar')}
         />
+      )}
+      {quick.state && (
+        <div className="mx-auto mt-4 flex w-full max-w-3xl flex-col gap-2" data-testid="home-quick" data-busy={quick.state.busy ? '1' : '0'}>
+          <MeBubble>{quick.state.q}</MeBubble>
+          {quick.state.result ? (
+            <CommandResultCard result={quick.state.result} testId="home-quick-card" onUndo={quick.state.undo ? quick.undo : undefined} onClose={quick.close} busy={quick.state.busy} />
+          ) : (
+            <TypingBubble testId="home-quick-pending" name="도우미" label="하는 중" note="하는 중…" />
+          )}
+        </div>
+      )}
+      {feeAct.state && (
+        <div className="mx-auto mt-4 flex w-full max-w-3xl flex-col gap-2" data-testid="home-fee" data-busy={feeAct.state.busy ? '1' : '0'}>
+          <MeBubble>{feeAct.state.q}</MeBubble>
+          <CommandResultCard result={feeAct.state.result} testId="home-fee-card" onAction={feeAct.state.undo ? undefined : feeAct.act} onUndo={feeAct.state.undo ? feeAct.undo : undefined} onClose={feeAct.close} busy={feeAct.state.busy} />
+        </div>
       )}
       {todoEdit.state && (
         <TodoEditCard

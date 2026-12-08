@@ -1,0 +1,160 @@
+/**
+ * D-771 말로 수금 확인 — "한솔테크 잔금 받았어" · "미래상사 계약금 입금 처리해 줘" · "한솔테크 300만 원 들어왔어"
+ *
+ * 업체 돈 탭의 [입금 확인] 과 같은 일(withFee · 활동 기록 '입금 확인' 한 줄)을 말로.
+ *   - 분명히 시킨 말('입금 처리해 줘' · '받았다고 적어 줘')이고 어느 돈인지 하나로 정해지면 → 바로 적고 [되돌리기]
+ *   - '받았어' · '들어왔어' · '입금 확인해 줘' 처럼 묻는 말일 수도 있으면 → 지금 상태를 보여 주고 한 번 누르면 적는다
+ *     (말로 받아 적으면 물음표가 없다 — "잔금 받았어?" 와 "잔금 받았어." 를 가를 수 없다)
+ *   - 안 받은 돈이 여럿이면 고르게 한다. 지우기 · 금액 고치기는 말로 하지 않는다.
+ * 규칙만 쓴다(AI 0). 영업자 이름 · 수수료는 결과에 싣지 않는다.
+ */
+import { findClients, type NamedClient } from '../homeAsk/homeAsk'
+import { dropLeadFiller } from '../homeAsk/todoCommand'
+import type { ClientOpsRecord, FeeItem } from '../../types/clientOps'
+import { spokenWon } from './writeCommand'
+import type { CommandAction, CommandResult, CommandRow } from './types'
+import { won } from './types'
+
+export interface FeeCommand {
+  clientId: string
+  /** 말한 돈 이름(잔금 · 계약금 · 성공보수 …) */
+  words: string[]
+  /** 말한 금액(원) — 없으면 null */
+  amount: number | null
+  /** 분명히 적으라고 시킨 말인가 — 아니면 한 번 누르게 한다 */
+  sure: boolean
+  heard: string
+}
+
+const FEE_WORDS: readonly [string, RegExp, FeeItem['kind'][]][] = [
+  ['계약금', /계약금|착수금|선금|선수금/, ['deposit']],
+  ['중도금', /중도금/, ['interim']],
+  ['잔금', /잔금|잔액/, ['interim', 'success']],
+  ['성공보수', /성공\s*보수|성과\s*보수|성공\s*수수료/, ['success']],
+]
+const MONEY_WORD = /(잔금|잔액|계약금|착수금|선금|선수금|중도금|성공\s*보수|성과\s*보수|수수료|컨설팅\s*비|자문료|용역비|대금|돈|입금|수금|송금|원)/
+/** 분명히 적으라는 말 */
+const SURE = /(?:(?:입금|수금)\s*(?:처리|완료|체크)|받았다고|받은\s*걸로|받은\s*것으로|들어왔다고|들어온\s*걸로|입금됐다고|입금\s*된\s*걸로|받음으로|받음\s*처리)\s*(?:로|으로)?\s*(?:해|적어|처리|표시|체크|바꿔|기록|올려|넣어|$)/
+/** 받았다는 말 · 입금 확인 — 묻는 말일 수도 있어 한 번 누르게 한다 */
+const CASUAL = /(?:받았|들어왔|입금\s*됐|입금\s*했|입금\s*되었|들어옴|입금\s*완료|입금됨|받음|보내\s*왔|넣어\s*줬|송금\s*(?:했|됐|받았))(?:어요|어|다|음|네|습니다|네요|대요|대|더라)?\s*[.!~]*$|(?:입금|수금)\s*확인\s*(?:해|좀|부탁|$)/
+/** 묻는 말 · 아직 안 받은 말 · 청구하라는 말은 이 길이 아니다 */
+const NOT = /(\?|받았나|받았는지|받았을까|받았니|들어왔나|들어왔는지|들어왔니|됐나|됐는지|됐니|언제|얼마|안\s*받|못\s*받|안\s*들어|안\s*됐|아직|받으면|들어오면|받아야|받을\s|받기로|주기로|청구|요청|독촉|안내|문구|메모|기록해|일정|할\s*일|하기로)/
+
+export function feeCommand(text: string, clients: readonly NamedClient[] = [], aliases: Readonly<Record<string, string>> = {}): FeeCommand | null {
+  const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim())
+  if (t.length < 6 || t.length > 60) return null
+  const sure = SURE.test(t)
+  if (!sure && !CASUAL.test(t)) return null
+  if (NOT.test(t.replace(SURE, ' '))) return null
+  if (!MONEY_WORD.test(t)) return null
+  const ids = findClients(t, clients, aliases)
+  if (ids.length !== 1) return null
+  const words = FEE_WORDS.filter(([, re]) => re.test(t)).map(([w]) => w)
+  const amount = spokenWon(t)?.won ?? null
+  const name = clients.find((c) => c.id === ids[0])?.companyName ?? '업체'
+  return { clientId: ids[0], words, amount, sure, heard: `${name} ${words[0] ?? '돈'} 입금 확인` }
+}
+
+const hasWord = (fee: FeeItem, word: string): boolean => {
+  const w = FEE_WORDS.find(([k]) => k === word)
+  if (!w) return false
+  return w[1].test(fee.label) || (!FEE_WORDS.some(([, re]) => re.test(fee.label)) && w[2].includes(fee.kind))
+}
+
+export interface FeeMatch {
+  /** 하나로 정해진 돈 */
+  picked: FeeItem | null
+  /** 여럿이면 고를 것(5개까지) */
+  choices: FeeItem[]
+  /** 말한 이름 · 금액과 딱 맞았나(아니면 바로 적지 않는다) */
+  exact: boolean
+}
+
+/** 아직 안 받은 돈 가운데 말한 것 찾기 */
+export function matchFees(cmd: Pick<FeeCommand, 'words' | 'amount'>, record: Pick<ClientOpsRecord, 'fees'>): FeeMatch {
+  const unpaid = record.fees.filter((f) => !f.receivedAt)
+  if (!unpaid.length) return { picked: null, choices: [], exact: false }
+  let pool = unpaid
+  let exact = true
+  if (cmd.words.length) {
+    const byWord = unpaid.filter((f) => cmd.words.some((w) => hasWord(f, w)))
+    if (byWord.length) pool = byWord
+    else exact = false
+  }
+  if (cmd.amount !== null) {
+    const byAmount = pool.filter((f) => f.amount === cmd.amount)
+    if (byAmount.length) pool = byAmount
+    else exact = false
+  }
+  if (pool.length === 1) return { picked: pool[0], choices: [], exact }
+  return { picked: null, choices: pool.slice(0, 5), exact: false }
+}
+
+const md = (iso: string) => `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}`
+const amountText = (fee: FeeItem) => (fee.amount === null ? '금액 미정' : won(fee.amount))
+const dueText = (fee: FeeItem, today: string) => (!fee.dueDate ? '받을 날 미정' : fee.dueDate < today ? `받을 날 ${md(fee.dueDate)} 지남` : `받을 날 ${md(fee.dueDate)}`)
+const feesPath = (id: string) => `/ops/clients/${encodeURIComponent(id)}?tab=fees`
+const feeRow = (fee: FeeItem, today: string, strong = false): CommandRow => ({ label: fee.label, value: `${amountText(fee)} · ${dueText(fee, today)}`, ...(strong ? { strong: true } : {}) })
+const feeAction = (fee: FeeItem, label?: string): CommandAction => ({ id: fee.id, label: label ?? `${fee.label}${fee.amount === null ? '' : ` ${won(fee.amount)}`}` })
+
+/** 한 번 묻기 — 지금 상태 + [오늘 입금으로 적기] */
+export function feeAskResult(cmd: FeeCommand, record: ClientOpsRecord, fee: FeeItem, today: string): CommandResult {
+  return {
+    kind: 'fee',
+    ok: true,
+    title: `${record.companyName} ${fee.label} — 아직 안 들어온 돈으로 적혀 있어요`,
+    heard: [cmd.heard],
+    rows: [feeRow(fee, today, true)],
+    notes: ['받으셨으면 아래 단추를 누르세요 — 업체 기록에 입금 확인으로 남아요'],
+    actions: [{ ...feeAction(fee, `오늘(${md(today)}) 입금으로 적기`), primary: true }],
+    links: [{ label: '돈 탭 열기', path: feesPath(record.id) }],
+    aiText: '',
+  }
+}
+
+/** 여럿 — 어느 돈인지 고르기 */
+export function feePickResult(cmd: FeeCommand, record: ClientOpsRecord, choices: readonly FeeItem[], today: string): CommandResult {
+  return {
+    kind: 'fee',
+    ok: true,
+    title: `${record.companyName} — 어느 돈이 들어왔나요?`,
+    heard: [cmd.heard],
+    rows: choices.map((f) => feeRow(f, today)),
+    notes: ['누르면 오늘 입금으로 적어요'],
+    actions: choices.map((f) => feeAction(f)),
+    links: [{ label: '돈 탭 열기', path: feesPath(record.id) }],
+    aiText: '',
+  }
+}
+
+/** 적은 뒤 */
+export function feeDoneResult(record: ClientOpsRecord, fee: FeeItem, today: string, heard: string): CommandResult {
+  const left = record.fees.filter((f) => !f.receivedAt && f.id !== fee.id)
+  const leftSum = left.reduce((s, f) => s + (f.amount ?? 0), 0)
+  return {
+    kind: 'fee',
+    ok: true,
+    title: `${record.companyName} ${fee.label}${fee.amount === null ? '' : ` ${won(fee.amount)}`} — 오늘 입금으로 적었어요`,
+    heard: [heard],
+    rows: [
+      { label: fee.label, value: `${amountText(fee)} · ${md(today)} 입금`, strong: true },
+      ...(left.length ? [{ label: '아직 받을 돈', value: `${left.length}건${leftSum > 0 ? ` · ${won(leftSum)}` : ''}` }] : [{ label: '아직 받을 돈', value: '없어요 — 다 받았어요' }]),
+    ],
+    links: [{ label: '돈 탭 열기', path: feesPath(record.id) }],
+    aiText: '',
+  }
+}
+
+/** 안 받은 돈이 없을 때(분명히 시킨 말에만 보인다) */
+export function feeNoneResult(cmd: FeeCommand, record: ClientOpsRecord): CommandResult {
+  const any = record.fees.length > 0
+  return {
+    kind: 'fee',
+    ok: false,
+    title: any ? `${record.companyName}은 아직 안 받은 돈이 없어요 — 모두 입금으로 적혀 있어요` : `${record.companyName}에는 적어 둔 받을 돈이 없어요 — 돈 탭에서 먼저 적어 주세요`,
+    heard: [cmd.heard],
+    rows: [],
+    links: [{ label: '돈 탭 열기', path: feesPath(record.id) }],
+    aiText: '',
+  }
+}

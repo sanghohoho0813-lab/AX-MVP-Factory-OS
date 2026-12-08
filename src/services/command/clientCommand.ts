@@ -1,0 +1,248 @@
+/**
+ * D-767 말로 업체 묻기 — 대표(2026-12-08 최종 목표): "말 한 마디로 … 알아서 맞는 모듈을 돌려 결과를."
+ *
+ *  판정 한 장(verdict) — "○○ 정책자금 돼?" · "○○ 연구소 만들 수 있어?" · "○○ 뭐부터 제안해?"
+ *     → 맞춤 추천 카드 · 모듈 화면과 같은 판정 줄(buildInsights — D-618 판정은 한 곳). 새로 판정하지 않는다.
+ *  업체 한 줄(info) — "○○ 전화번호" · "○○ 대표 누구야" · "○○ 서류 뭐 남았어" · "○○ 다음 약속 언제야" · "○○ 받을 돈 얼마야"
+ *     → 업체 기록 그대로(서류는 요청한 서류 · 업무에 필요한 서류, 돈은 수금 탭과 같은 계산 moneyPlanOf).
+ *
+ * 규칙 계산이다(AI 아님). 업체 한 줄에는 사람 이름 · 전화가 들어가므로 AI 에 보내지 않는다(aiText 없음 · 머리 글에도 안 씀).
+ * 전문 모듈 판정은 고객 계정(기본 OS)에 닫는다(길잡이가 막는다 — D-563).
+ */
+import type { ClientOpsRecord } from '../../types/clientOps'
+import { SERVICE_KEYS, isServiceStarted } from '../../content/clientOpsCatalog'
+import { clientOpsProgress, missingDocumentsFor } from '../clientOpsAlerts'
+import { openRequests, requestProgress } from '../docRequests'
+import { moneyPlanOf } from '../feeStatus'
+import { findClients, intentsOf, INTENT_MODULES, type NamedClient } from '../homeAsk/homeAsk'
+import { docRequestText } from '../homeAsk/homeAsk'
+import { dropLeadFiller } from '../homeAsk/todoCommand'
+import type { NoticeKind, OutboundNotice } from '../outbound'
+import type { Insight } from '../clientInsights'
+import { INSIGHT_TONE_LABEL as TONE_LABEL } from '../insightLabels'
+import type { CommandResult, CommandRow } from './types'
+import { won } from './types'
+
+export type ClientField = 'person' | 'phone' | 'biz' | 'address' | 'next' | 'docs' | 'money'
+
+export type ClientAsk =
+  | { kind: 'verdict'; clientId: string; /** 물어본 모듈 키 — 비면 먼저 제안할 것(위에서 셋) */ modules: string[]; heard: string }
+  | { kind: 'info'; clientId: string; fields: ClientField[]; heard: string }
+  /** D-773 보낼 문구 — '○○ 약속 안내 문구 줘' · '○○ 서류 요청 문구 만들어 줘'(보낼 안내 판과 같은 글 · 보내는 것은 사람이) */
+  | { kind: 'text'; clientId: string; /** 물어본 안내 종류 — 비면 그 업체에 보낼 것 전부 */ kinds: NoticeKind[]; heard: string }
+
+/** D-773 보낼 문구를 달라는 말 */
+const TEXT_WORD = /(문구|문자|카톡|메시지|멘트|안내\s*글)/
+const TEXT_DO = /(줘|주세요|보여|알려|뭐|복사|만들어|써|작성|뽑아|있어|(?:문구|문자|카톡|메시지|멘트)\s*$)/
+/** 정해진 안내가 아니라 새로 써야 하는 글(감사 · 축하 · 견적 …)은 AI 가 쓴다 */
+const TEXT_FREE = /(감사|축하|사과|거절|견적|제안서|소개|홍보|후기|명절|새해|추석|설날|답장|위로|안부)/
+const TEXT_KINDS: readonly [NoticeKind[], RegExp, string][] = [
+  [['meet'], /약속|미팅|방문|상담\s*(?:일정|안내)|일정\s*안내/, '약속 안내'],
+  [['docs', 'got'], /서류/, '서류'],
+  [['fee'], /입금|잔금|계약금|성공\s*보수|수금|미수|청구|돈/, '입금 안내'],
+  [['hello'], /첫\s*인사|인사/, '첫 인사'],
+]
+
+/** 쓰는 말 · 다른 길잡이의 말 — 여기서는 받지 않는다 */
+const NOT_ASK = /(등록|추가해|넣어|적어|메모해|기록해|남겨|미뤄|옮겨|완료|열어|열기|켜\s*줘|보여\s*줘|써\s*줘|만들어|작성|뽑아)/
+/** 미팅 준비 · 말하기처럼 풀어 써야 하는 물음은 대화(AI · 규칙 정리)가 답한다 */
+const TALKY = /(미팅|준비|대본|어떻게\s*(?:말|제안|진행|하면|설명)|왜|이유|차이|비교|전략|순서|방법)/
+/** 들은 말 · 정한 일을 전하는 말('잔금 다음 주에 준대' · '…하기로 했어')은 물음이 아니다 — 대화가 받아 적는다(D-502 말한 업체 사정) */
+const HEARSAY = /(?:[준한온간된있없했판산쓴낸줬]대(?:요)?|[었았였겠]대(?:요)?|(?:이|아니)래(?:요)?|(?<!뭐|뭐였|얼마|얼마였|언제|언제였|누구|누구였|어디|어디였|몇\s?[가-힣]?)더라(?:고요?)?|던데(?:요)?|다네(?:요)?|답니다|기로\s*했[가-힣]*|하기로\s*함|할\s*예정[가-힣]*|[다라]고\s*(?:해|했|함|하더라|하네|하던데)[가-힣]*)\s*[.!~]*$/
+const FIELD_WORDS: readonly [ClientField, RegExp, string][] = [
+  ['phone', /(전화\s*번호|연락처|휴대폰|핸드폰|폰\s*번호|(?<!사업자\s?)(?<!등록\s?)(?<!법인\s?)번호\s*(?:뭐|알려|좀|가)|전화\s*(?:걸|해야|할|좀))/, '전화'],
+  ['person', /(대표(?:님|자|이사)?\s*(?:이름|성함|가\s*누구|는\s*누구|누구)|담당자?\s*(?:이름|성함|누구)|누가\s*대표)/, '대표 · 담당'],
+  ['biz', /(사업자\s*(?:등록)?\s*번호)/, '사업자등록번호'],
+  ['address', /(주소|어디\s*(?:있|야|에\s*있))/, '주소'],
+  ['next', /(다음\s*(?:약속|미팅|할\s*일|일정|연락)|(?:약속|미팅)\s*언제|언제\s*(?:만나|미팅|약속|가))/, '다음 할 일'],
+  ['money', /(받을\s*돈|미수금?|잔금|수금|입금|계약금|성공\s*보수|얼마\s*(?:남|받|들어))/, '받을 돈'],
+  ['docs', /(서류).{0,12}(남|덜|안\s*받|못\s*받|뭐|무엇|몇|받았|받아야|부족|빠진|현황|상태|다\s*(?:받|왔))|(?:받을|받아야\s*할|안\s*받은|못\s*받은)\s*서류/, '서류'],
+]
+const ALL_FIELDS: ClientField[] = ['person', 'phone', 'next', 'docs', 'money']
+/** 판정을 묻는 말 */
+const VERDICT_ASK = /(돼\??$|돼\?|되나|될까|되는지|가능|(?:받을|만들|세울|설립할|신청할|할)\s*수|해당|맞아\??|판정|자격|대상(?:이야|인가|이 되))/
+/** 모듈을 가리지 않고 '무엇부터' */
+const PROPOSE = /(뭐부터\s*제안|뭘\s*먼저\s*제안|먼저\s*제안할|뭘\s*제안|제안할\s*(?:거|것|게)|뭐가\s*맞|맞는\s*(?:모듈|제도|지원)|받을\s*수\s*있는\s*(?:거|게|것|지원))/
+const GENERAL = /(현황|상태|요약|브리핑|어때\??$|정보|한눈에)/
+
+/** 이 말이 업체 한 곳에 대한 물음인가 — 아니면 null */
+export function clientAsk(text: string, clients: readonly NamedClient[], aliases: Readonly<Record<string, string>> = {}): ClientAsk | null {
+  const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim())
+  if (t.length < 4 || t.length > 60) return null
+  const ids = findClients(t, clients, aliases)
+  if (ids.length !== 1) return null
+  const clientId = ids[0]
+  const name = clients.find((c) => c.id === clientId)?.companyName ?? '업체'
+  // D-773 보낼 문구 — 정해진 안내(약속 · 서류 · 입금 · 첫 인사)나 '보낼 문구' 를 달라는 말만(새로 써야 하는 글은 AI 가)
+  if (TEXT_WORD.test(t) && TEXT_DO.test(t) && !TEXT_FREE.test(t) && !/메모|기록해|일정에|할\s*일/.test(t)) {
+    const hit = TEXT_KINDS.filter(([, re]) => re.test(t))
+    if (hit.length || /보낼|보내|안내/.test(t)) return { kind: 'text', clientId, kinds: [...new Set(hit.flatMap(([k]) => k))], heard: `${name} ${hit.length ? hit.map(([, , w]) => w).join(' · ') : '보낼'} 문구` }
+  }
+  if (NOT_ASK.test(t) || HEARSAY.test(t)) return null
+  const modules = [...new Set(intentsOf(t).flatMap((k) => INTENT_MODULES[k] ?? []))]
+  const fields = FIELD_WORDS.filter(([, re]) => re.test(t))
+  // 모듈 서류('정책자금 서류 뭐 받아야 해')는 그 모듈 준비 이야기 — 대화가 답한다
+  if (modules.length && fields.some(([f]) => f === 'docs')) return null
+  if (!modules.length && fields.length) return { kind: 'info', clientId, fields: fields.map(([f]) => f), heard: `${name} ${fields.map(([, , w]) => w).join(' · ')}` }
+  if (TALKY.test(t)) return null
+  if (modules.length && VERDICT_ASK.test(t) && !/얼마|몇\s*(?:명|억|만)|\d/.test(t)) return { kind: 'verdict', clientId, modules, heard: `${name} 모듈 판정` }
+  if (!modules.length && PROPOSE.test(t)) return { kind: 'verdict', clientId, modules: [], heard: `${name} 먼저 제안할 것` }
+  if (!modules.length && GENERAL.test(t)) return { kind: 'info', clientId, fields: ALL_FIELDS, heard: `${name} 한눈에` }
+  return null
+}
+
+const md = (iso: string) => (/^\d{4}-\d{2}-\d{2}/.test(iso) ? `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}` : '')
+
+/** 아직 안 받은 서류 — 고객에게 부탁해 둔 것(요청한 서류) 먼저, 없으면 시작한 업무에 필요한 서류 */
+export function pendingDocs(record: ClientOpsRecord, today: string): { asked: { got: number; total: number; days: number } | null; labels: string[] } {
+  const open = openRequests(record).map((r) => requestProgress(record, r, today))
+  const waiting = open.filter((p) => !p.done)
+  if (waiting.length) {
+    const labels = [...new Set(waiting.flatMap((p) => p.pending.map((x) => x.item.label)))]
+    return { asked: { got: open.reduce((s, p) => s + p.got, 0), total: open.reduce((s, p) => s + p.total, 0), days: Math.max(...waiting.map((p) => p.waitingDays)) }, labels }
+  }
+  const labels = [...new Set(SERVICE_KEYS.filter((k) => isServiceStarted(record.services[k].status)).flatMap((k) => missingDocumentsFor(record, k, today).map((v) => v.label)))]
+  return { asked: null, labels }
+}
+
+/** 업체 한 줄 — 기록 그대로(사람 이름 · 전화는 줄에만 · 머리 글과 AI 에는 안 간다) */
+export function clientInfoResult(ask: Extract<ClientAsk, { kind: 'info' }>, record: ClientOpsRecord, today: string): CommandResult {
+  const name = record.companyName
+  const rows: CommandRow[] = []
+  const notes: string[] = []
+  const heads: string[] = []
+  const only = ask.fields.length === 1
+  let call = ''
+  for (const f of ask.fields) {
+    if (f === 'person') {
+      const rep = record.representativeName.trim() || record.contactName.trim()
+      rows.push({ label: '대표', value: rep || '아직 안 적었어요', strong: only })
+      if (record.contactName.trim() && record.contactName.trim() !== rep) rows.push({ label: '담당', value: record.contactName.trim() })
+      heads.push('대표 · 담당')
+    } else if (f === 'phone') {
+      const p = record.contactPhone.trim()
+      rows.push({ label: '전화', value: p || '아직 안 적었어요', strong: true })
+      if (/\d{7,}/.test(p.replace(/\D/g, ''))) call = p.replace(/[^\d+]/g, '')
+      heads.push('전화')
+    } else if (f === 'biz') {
+      rows.push({ label: '사업자등록번호', value: record.businessNumber.trim() || '아직 안 적었어요', strong: only })
+      heads.push('사업자등록번호')
+    } else if (f === 'address') {
+      rows.push({ label: '주소', value: record.businessAddress.trim() || '아직 안 적었어요', strong: only })
+      heads.push('주소')
+    } else if (f === 'next') {
+      const next = record.nextAction.trim()
+      const due = md(record.nextActionDueDate)
+      rows.push({ label: '다음 할 일', value: next ? `${due ? `${due} · ` : ''}${next}` : '정해 둔 것이 없어요', strong: only })
+      heads.push(next ? `다음 ${due || '할 일'}` : '다음 할 일 없음')
+    } else if (f === 'docs') {
+      const p = pendingDocs(record, today)
+      const prog = clientOpsProgress(record, today)
+      if (p.asked) rows.push({ label: '요청한 서류', value: `받은 ${p.asked.got}/${p.asked.total} · ${p.asked.days === 0 ? '오늘 부탁' : `${p.asked.days}일째`}`, strong: only })
+      rows.push({ label: '아직 안 받은 서류', value: p.labels.length ? `${p.labels.length}개` : '없어요', strong: only && !p.asked })
+      for (const l of p.labels.slice(0, 6)) rows.push({ label: '·', value: l })
+      if (p.labels.length > 6) notes.push(`그 밖에 ${p.labels.length - 6}개 — 서류함에서 볼 수 있어요`)
+      rows.push({ label: '서류함', value: `쓸 수 있는 서류 ${prog.documentsUsable}/${prog.documentsTotal}` })
+      heads.push(p.labels.length ? `안 받은 서류 ${p.labels.length}개` : '안 받은 서류 없음')
+    } else if (f === 'money') {
+      const m = moneyPlanOf(record, today)
+      rows.push({ label: '지금 받을 돈', value: won(m.now), strong: true })
+      if (m.overdue > 0) rows.push({ label: '그중 받을 날이 지난 돈', value: won(m.overdue) })
+      rows.push({ label: '받은 돈', value: won(m.received) })
+      if (m.later > 0) rows.push({ label: '조건부 · 예정', value: won(m.later) })
+      if (m.unknownCount > 0) notes.push(`금액을 안 적은 항목 ${m.unknownCount}개는 뺐어요`)
+      heads.push(`지금 받을 돈 ${won(m.now)}`)
+    }
+  }
+  const tab = ask.fields.includes('docs') ? 'docs' : ask.fields.includes('money') ? 'fees' : ''
+  return {
+    kind: 'client-info',
+    ok: true,
+    // 머리 글에는 사람 이름 · 전화 · 번호를 쓰지 않는다(대화 기록 · 앞선 대화로 AI 에 가지 않게) — 값은 아래 줄에
+    title: `${name} — ${heads.join(' · ')}`,
+    heard: [ask.heard],
+    rows: rows.slice(0, 20),
+    ...(notes.length ? { notes } : {}),
+    ...(call ? { call: { label: '전화 걸기', tel: call } } : {}),
+    links: [{ label: tab === 'docs' ? '서류함 열기' : tab === 'fees' ? '돈 탭 열기' : '업체 화면 열기', path: `/ops/clients/${encodeURIComponent(record.id)}${tab ? `?tab=${tab}` : ''}` }],
+    aiText: '',
+  }
+}
+
+/** 판정 한 장 — 받은 판정 줄을 고르기만 한다(글을 바꾸지 않는다) */
+export function clientVerdictResult(ask: Extract<ClientAsk, { kind: 'verdict' }>, record: ClientOpsRecord, insights: readonly Insight[]): CommandResult {
+  const name = record.companyName
+  const want = new Set(ask.modules)
+  const picks = (want.size ? insights.filter((x) => want.has(x.key)) : insights.filter((x) => x.tone === 'good' || x.tone === 'maybe')).slice(0, 3)
+  const smart = { label: '맞춤 추천 보기', path: `/ops/clients/${encodeURIComponent(record.id)}?tab=smart` }
+  if (!picks.length) {
+    return {
+      kind: 'client-verdict',
+      ok: false,
+      title: want.size ? `${name} — 그 모듈은 아직 판정할 자료가 없어요` : `${name} — 아직 먼저 제안할 것이 안 잡혀요. 사업자등록증 · 재무제표 · 4대보험 명부를 받으면 바로 판정해요`,
+      heard: [ask.heard],
+      rows: [],
+      links: [smart, { label: '서류함 열기', path: `/ops/clients/${encodeURIComponent(record.id)}?tab=docs` }],
+      aiText: '',
+    }
+  }
+  const rows: CommandRow[] = []
+  const notes: string[] = []
+  for (const [i, x] of picks.entries()) {
+    rows.push({ label: `${x.label} · ${TONE_LABEL[x.tone]}`, value: x.headline, strong: i === 0 })
+    if (x.amount) rows.push({ label: `${x.label} 금액`, value: x.amount })
+    if (x.missing.length) notes.push(`${x.label} — 더 필요한 것: ${x.missing.slice(0, 4).join(' · ')}`)
+  }
+  notes.push('맞춤 추천 카드 · 모듈 화면과 같은 판정이에요(규칙 계산)')
+  const first = picks[0]
+  const aiText = [`${name} 모듈 판정(규칙 계산 · 글자 그대로)`, ...picks.map((x) => `- ${x.label}: ${TONE_LABEL[x.tone]} — ${x.headline}${x.amount ? ` (${x.amount})` : ''}${x.missing.length ? ` · 더 필요한 것: ${x.missing.slice(0, 4).join(', ')}` : ''}`)].join('\n')
+  return {
+    kind: 'client-verdict',
+    ok: true,
+    title: `${name} — ${first.label} ${TONE_LABEL[first.tone]}${picks.length > 1 ? ` 외 ${picks.length - 1}개` : ''}`,
+    heard: [ask.heard],
+    rows,
+    notes,
+    links: [...picks.slice(0, 2).map((x) => ({ label: x.openLabel, path: x.openPath })), smart].filter((l, i, a) => a.findIndex((y) => y.path === l.path) === i).slice(0, 3),
+    aiText,
+  }
+}
+
+/**
+ * D-773 보낼 문구 한 장 — 오늘 [보낼 안내] 판과 같은 글(outboundNotices)을 그 업체 것만. 복사는 여기서 · [보냈어요] 는 판에서.
+ * 서류를 물었는데 다시 부탁할 때가 아니면 아직 안 받은 서류로 요청 문구(docRequestText — 서류 이름만 · 지어낸 기한 · 금액 없음).
+ * 글에는 사람 이름이 들어갈 수 있다 — 머리 글 · AI · 소리에는 싣지 않는다.
+ */
+export function clientTextResult(ask: Extract<ClientAsk, { kind: 'text' }>, record: ClientOpsRecord, notices: readonly OutboundNotice[], kindWord: Readonly<Record<string, string>>, today: string): CommandResult {
+  const name = record.companyName
+  const mine = notices.filter((n) => n.clientId === record.id && (ask.kinds.length === 0 || ask.kinds.includes(n.kind)))
+  const texts = mine.slice(0, 4).map((n) => ({ title: n.title, body: n.text, tag: kindWord[n.kind] ?? '안내' }))
+  if (!texts.length && ask.kinds.includes('docs')) {
+    const labels = pendingDocs(record, today).labels
+    const body = docRequestText(name, labels)
+    if (body) texts.push({ title: `서류 ${Math.min(labels.length, 10)}가지 부탁`, body, tag: '서류 요청' })
+  }
+  const client = { label: '업체 화면 열기', path: `/ops/clients/${encodeURIComponent(record.id)}` }
+  if (!texts.length) {
+    return {
+      kind: 'client-text',
+      ok: false,
+      title: ask.kinds.includes('docs') ? `${name}은 지금 부탁할 서류가 없어요` : `${name}에 지금 보낼 안내가 없어요 — 약속 전날 · 서류를 부탁한 지 3일 · 받을 날 즈음에 저절로 생겨요`,
+      heard: [ask.heard],
+      rows: [],
+      links: [client],
+      aiText: '',
+    }
+  }
+  return {
+    kind: 'client-text',
+    ok: true,
+    title: `${name} — 보낼 문구 ${texts.length}개`,
+    heard: [ask.heard],
+    rows: [],
+    texts,
+    notes: ['[복사] 해서 카톡 · 문자에 붙여 보내세요 — 보낸 뒤 [보냈어요] 는 보낼 안내 판에서'],
+    links: [...(mine.length ? [{ label: '보낼 안내 판 열기', path: '/?notices=1' }] : [{ label: '서류함 열기', path: `/ops/clients/${encodeURIComponent(record.id)}?tab=docs` }]), client],
+    aiText: '',
+  }
+}

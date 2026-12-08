@@ -19,6 +19,7 @@ import { brand } from '../../brand/brand.config'
 import { useTutorial } from '../../components/tutorial/tutorialContext'
 import { setGuideHoverOn, useGuideHoverOn } from '../../lib/guideHoverPref'
 import { useVoiceTodoMode, writeVoiceTodoMode, type VoiceTodoMode } from '../../lib/voiceTodoPref'
+import { canSpeak, speakResult, useSpeakMode, writeSpeakMode, type SpeakMode } from '../../lib/speakPref'
 import { useViewingPilot } from '../../auth/osAccess'
 
 /** D-692(토스처럼 ⑥) 보기 방식 이름 — 줄 오른쪽 '지금 값' */
@@ -75,6 +76,7 @@ export function AccountViewPanel({ children, portal = true }: { children?: React
   const tutorial = useTutorial()
   const guideHover = useGuideHoverOn()
   const voiceTodo = useVoiceTodoMode()
+  const speak = useSpeakMode()
   const viewing = useViewingPilot()
   return (
     <Panel title="계정 · 보기">
@@ -163,6 +165,38 @@ export function AccountViewPanel({ children, portal = true }: { children?: React
             ))}
           </div>
         </div>
+        {/* D-770 말로 시킨 답 소리로 듣기 — 기본 끔(밖에서 갑자기 소리가 나지 않게) · 읽을 수 없는 브라우저에는 칸 없음 */}
+        {canSpeak() && (
+          <div data-testid="settings-speak" className="flex min-h-13 flex-wrap items-center gap-x-3 gap-y-2 border-b border-slate-100 py-1.5 last:border-0">
+            <HintTip tip="켜 두면 말 · 글로 시킨 일의 결과 한 줄을 소리로 읽어 드려요. 이 기기에서만 읽고 밖으로 보내지 않아요. '답은 소리로 읽어 줘' 라고 말해도 켜져요." label="답 소리로 듣기">
+              <p className="min-w-0 text-[0.9375rem] font-semibold break-keep text-slate-800">답 소리로 듣기</p>
+            </HintTip>
+            <div role="radiogroup" aria-label="답 소리로 듣기" className="ml-auto grid h-11 w-36 shrink-0 grid-cols-2 items-center rounded-(--radius-control) bg-slate-100 p-1 max-sm:h-12">
+              {(
+                [
+                  ['off', '끔'],
+                  ['on', '켬'],
+                ] as const satisfies readonly (readonly [SpeakMode, string])[]
+              ).map(([v, l]) => (
+                <button
+                  key={v}
+                  type="button"
+                  role="radio"
+                  aria-checked={speak === v}
+                  onClick={() => {
+                    writeSpeakMode(v)
+                    if (v === 'on') speakResult('이제 시킨 일의 답을 소리로 읽어 드려요', true)
+                  }}
+                  data-testid="settings-speak-option"
+                  data-value={v}
+                  className={`h-full rounded-[calc(var(--radius-control)-2px)] px-3 text-[0.875rem] font-semibold whitespace-nowrap ${speak === v ? 'bg-white text-slate-900 shadow-(--shadow-card)' : 'text-slate-500 hover:text-slate-800'}`}
+                >
+                  {l}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         {children}
         {/* D-162 팀장에게는 고객 플랫폼 문이 없다(대표 고객 플랫폼) */}
         {portal && (

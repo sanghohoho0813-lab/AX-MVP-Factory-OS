@@ -1,0 +1,244 @@
+/**
+ * D-768 말로 묻기 — 업체 이름 없이 묻는 세 가지(규칙 · AI 아님).
+ *
+ *  돈 한 장    "이번 달 매출 얼마야" · "지난달 얼마 벌었어" · "이번 달 남는 돈" · "받을 돈 얼마 남았어"
+ *              → 매출 · 비용 화면과 같은 계산(monthSummary) — 들어온 돈 · 들어올 예정 · 나간 돈 · 남는 돈
+ *  보낼 안내   "오늘 보낼 안내 뭐 있어" · "누구한테 연락해야 돼" → 오늘 [보낼 안내] 판과 같은 목록(outboundNotices)
+ *  도움말      "뭐라고 말하면 돼?" · "말로 뭘 시킬 수 있어?" → 말로 시킬 수 있는 것 한 장(예시를 누르면 질문칸에)
+ *
+ * 숫자 · 목록을 새로 만들지 않는다 — 그 화면이 쓰는 함수를 그대로 부른다.
+ */
+import type { JournalEntry } from '../../types/bridge'
+import type { ClientOpsRecord } from '../../types/clientOps'
+import type { Expense, FinanceSettings, Income, MonthSummary, Subscription } from '../finance/financeCore'
+import { dropLeadFiller } from '../homeAsk/todoCommand'
+import { dailyDoneOn, isDailyTodo } from '../journalKind'
+import type { OutboundNotice } from '../outbound'
+import type { CommandResult, CommandRow } from './types'
+import { won } from './types'
+
+/* ------------------------------------------------------------------ */
+/* 돈                                                                    */
+/* ------------------------------------------------------------------ */
+
+export interface MoneyAsk {
+  /** YYYY-MM */
+  ym: string
+  label: string
+  focus: 'all' | 'revenue' | 'cost' | 'receivable'
+}
+
+const MONEY = /(매출|수입|들어온\s*돈|번\s*돈|벌었|비용|지출|나간\s*돈|쓴\s*돈|남는\s*돈|남은\s*돈|순이익|이익|받을\s*돈|미수금?|수금)/
+const MONEY_WHAT = /(얼마|어때|알려|정리|보여|몇|현황|요약|브리핑|어떻게\s*돼)/
+const MONEY_NOT = /(적어|넣어|추가|기록|등록|처리|올려|줄이|아끼|늘리|방법|어떻게\s*하면|왜|계산기|급여|월급|연봉|세금|법인세|부가세|목표)/
+
+const prevYm = (ym: string): string => {
+  const [y, m] = ym.split('-').map(Number)
+  return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`
+}
+
+export function moneyAsk(text: string, today: string): MoneyAsk | null {
+  const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim())
+  if (t.length < 4 || t.length > 50 || !MONEY.test(t) || !MONEY_WHAT.test(t) || MONEY_NOT.test(t)) return null
+  const last = /(지난\s*달|저번\s*달|전달|전월)/.test(t)
+  const ym = last ? prevYm(today.slice(0, 7)) : today.slice(0, 7)
+  const focus: MoneyAsk['focus'] = /(받을\s*돈|미수금?|수금)/.test(t) ? 'receivable' : /(비용|지출|나간\s*돈|쓴\s*돈)/.test(t) && !/(매출|수입|남는|이익)/.test(t) ? 'cost' : /(매출|수입|들어온|번\s*돈|벌었)/.test(t) && !/(비용|남는|이익)/.test(t) ? 'revenue' : 'all'
+  return { ym, label: `${last ? '지난달' : '이번 달'}(${Number(ym.slice(5))}월)`, focus }
+}
+
+export interface MoneyInput {
+  records: readonly ClientOpsRecord[]
+  subscriptions: readonly Subscription[]
+  expenses: readonly Expense[]
+  settings: FinanceSettings
+  incomes: readonly Income[]
+}
+
+/** 돈 한 장 — 매출 · 비용 화면의 그 달 요약 그대로 */
+export function moneyResult(ask: MoneyAsk, s: MonthSummary): CommandResult {
+  const rows: CommandRow[] = []
+  const r = s.revenue
+  const c = s.cost
+  const rev: CommandRow[] = [
+    { label: '들어온 돈', value: won(r.received), strong: ask.focus === 'revenue' },
+    { label: '들어올 예정', value: `${won(r.expected)}${r.overdue > 0 ? ` (그중 받을 날 지난 돈 ${won(r.overdue)})` : ''}`, strong: ask.focus === 'receivable' },
+  ]
+  const cost: CommandRow[] = [{ label: '나간 돈', value: won(c.total), strong: ask.focus === 'cost' }]
+  if (c.total > 0) cost.push({ label: '· 정기 결제 / 쓴 돈 / 영업자', value: `${won(c.subscriptions)} / ${won(c.expenses)} / ${won(c.agent)}` })
+  if (ask.focus === 'cost') rows.push(...cost)
+  else if (ask.focus === 'revenue' || ask.focus === 'receivable') rows.push(...rev)
+  else rows.push(...rev, ...cost, { label: '남는 돈(들어온 돈 − 나간 돈)', value: won(s.netSoFar), strong: true }, { label: '다 들어오면', value: won(s.netExpected) })
+  const head =
+    ask.focus === 'cost'
+      ? `나간 돈 ${won(c.total)}`
+      : ask.focus === 'revenue'
+        ? `들어온 돈 ${won(r.received)} · 들어올 예정 ${won(r.expected)}`
+        : ask.focus === 'receivable'
+          ? `들어올 예정 ${won(r.expected)}${r.overdue > 0 ? ` · 그중 지난 돈 ${won(r.overdue)}` : ''}`
+          : `남는 돈 ${won(s.netSoFar)} (들어온 돈 ${won(r.received)} − 나간 돈 ${won(c.total)})`
+  const title = `${ask.label} — ${head}`
+  return {
+    kind: 'money',
+    ok: true,
+    title,
+    heard: [`${ask.label} 돈`],
+    rows,
+    notes: ['매출 · 비용 화면과 같은 계산이에요(계약 수금 · 직접 적은 매출 · 정기 결제 · 쓴 돈)'],
+    links: [{ label: '매출 · 비용 열기', path: '/money' }],
+    aiText: [`${ask.label} 돈(규칙 계산 · 숫자 그대로)`, ...rows.map((x) => `- ${x.label}: ${x.value}`)].join('\n'),
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* 보낼 안내                                                              */
+/* ------------------------------------------------------------------ */
+
+const NOTICE = /(보낼\s*안내|안내\s*(?:보낼|뭐|몇)|연락할\s*(?:곳|데|업체|사람|고객)|연락해야\s*(?:돼|되|할|하)|누구(?:한테|에게)\s*(?:연락|전화|문자|카톡)|독촉할|챙길\s*고객)/
+const NOTICE_NOT = /(만들어|써\s*줘|작성|방법|어떻게)/
+
+export function noticeAsk(text: string): boolean {
+  const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim())
+  return t.length >= 4 && t.length <= 50 && NOTICE.test(t) && !NOTICE_NOT.test(t)
+}
+
+/** 보낼 안내 한 장 — 오늘 [보낼 안내] 판과 같은 목록 · 같은 차례(문구 · 전화는 싣지 않는다) */
+export function noticeResult(notices: readonly OutboundNotice[], kindWord: Readonly<Record<string, string>>): CommandResult {
+  if (!notices.length) {
+    return { kind: 'notices', ok: true, title: '오늘 고객에게 보낼 안내가 없어요', heard: ['오늘 보낼 안내'], rows: [], links: [{ label: '오늘 열기', path: '/' }], aiText: '' }
+  }
+  const rows: CommandRow[] = notices.slice(0, 5).map((n, i) => ({ label: `${n.companyName} · ${kindWord[n.kind] ?? '안내'}`, value: n.title, strong: i === 0 }))
+  return {
+    kind: 'notices',
+    ok: true,
+    title: `오늘 보낼 안내 ${notices.length}건 — ${notices[0].companyName}부터`,
+    heard: ['오늘 보낼 안내'],
+    rows,
+    ...(notices.length > 5 ? { notes: [`그 밖에 ${notices.length - 5}건 — [보낼 안내] 판에서 볼 수 있어요`] } : {}),
+    links: [{ label: '보낼 안내 판 열기', path: '/?notices=1' }],
+    aiText: '',
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* 도움말 — 말로 시킬 수 있는 것                                           */
+/* ------------------------------------------------------------------ */
+
+const HELP = /(뭐라고\s*(?:말|해야|하면|시키)|뭘\s*(?:시킬|말하면|말해야|할\s*수)|무슨\s*말(?:을|로)?\s*(?:하면|해야)|말로\s*(?:뭐|뭘|무엇|할\s*수|시킬)|시킬\s*수\s*있는|할\s*수\s*있는\s*(?:말|명령|일이?\s*뭐)|명령어?\s*(?:뭐|목록|알려|보여)|음성\s*(?:명령|사용법|도움말)|도움말\s*(?:보여|알려)?$|^도움말)/
+
+export function helpAsk(text: string): boolean {
+  const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim())
+  return t.length >= 3 && t.length <= 40 && HELP.test(t)
+}
+
+export interface SayGroup {
+  label: string
+  says: string[]
+  /** 전문 모듈 — 고객 계정(기본 OS)에는 안 보인다 */
+  pro?: boolean
+}
+
+/** 말로 시킬 수 있는 것 — 명령 길잡이가 실제로 알아듣는 말만 적는다(시험이 하나하나 길잡이에 넣어 본다) */
+export const SAY_GROUPS: readonly SayGroup[] = [
+  { label: '오늘', says: ['오늘 브리핑해 줘', '오늘 일정 뭐 있어'] },
+  { label: '할 일', says: ['내일 오후 3시 미팅 일정에 넣어 줘', '잔금 청구 금요일로 옮겨 줘', '오늘 할 일 다 내일로 미뤄 줘'] },
+  { label: '업체', says: ['새 업체 미래상사 등록해 줘', '오늘 보낼 안내 뭐 있어'] },
+  { label: '돈', says: ['이번 달 매출 얼마야', '주유비 6만 원 비용으로 적어 줘'] },
+  { label: '콘텐츠', says: ['오늘 콘텐츠 3개 뽑아 줘'] },
+  { label: '계산 · 판정', says: ['대표 월급 800 세금 20% 안으로 맞춰 줘', '급여 계산기 열어 줘'], pro: true },
+  { label: '화면 · 그 밖에', says: ['일정 열어 줘', '방금 거 취소해 줘', '글자 크게 해 줘'] },
+]
+
+/** 업체 이름이 있어야 하는 말 — 등록된 첫 업체 이름을 넣어 보여 준다 */
+const CLIENT_SAYS: readonly { say: (name: string) => string; pro?: boolean }[] = [
+  { say: (n) => `${n} 전화번호 뭐야` },
+  { say: (n) => `${n} 정책자금 돼?`, pro: true },
+  { say: (n) => `${n} 말하기 대본 보여 줘`, pro: true },
+  { say: (n) => `${n} 서류 뭐 남았어` },
+  { say: (n) => `${n} 잔금 받았어` },
+  { say: (n) => `${n} 보낼 문구 줘` },
+  { say: (n) => `${n} 메모해 줘 다음 주에 다시 통화하기로 함` },
+]
+
+export function helpResult(basic: boolean, sampleClient = ''): CommandResult {
+  const groups = SAY_GROUPS.filter((g) => !(basic && g.pro))
+  const name = sampleClient.replace(/\(주\)|㈜|주식회사/g, '').trim()
+  const withClient = name ? CLIENT_SAYS.filter((c) => !(basic && c.pro)).map((c) => c.say(name)) : []
+  const says = [...groups.flatMap((g) => g.says.slice(0, 2)), ...withClient].slice(0, 20)
+  return {
+    kind: 'help',
+    ok: true,
+    title: '이렇게 말해 보세요 — 누르면 질문칸에 들어가요',
+    heard: ['말로 시킬 수 있는 것'],
+    rows: [],
+    says,
+    notes: ['오늘 맨 위 · AI 비서 · 찾기 · 오른쪽 대화 판 어디서 말해도 같은 길이에요', '업체 이름을 같이 말하면 그 업체 일로 알아들어요'],
+    links: [{ label: '사용법 안내 열기', path: '/guide' }],
+    aiText: '',
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* D-772 오늘 브리핑 — 오늘 화면 여러 칸의 숫자를 한 장으로                    */
+/* ------------------------------------------------------------------ */
+
+const BRIEF = /(브리핑|오늘\s*(?:하루)?\s*(?:요약|현황|상황|정리)\s*(?:해|좀|알려|보여|부탁|$)|아침\s*(?:보고|인사)|하루\s*(?:요약|시작)|오늘\s*(?:하루)?\s*(?:어때|어떤가)\s*\??$|오늘\s*뭐\s*(?:있어|있지|있나|있니|있어요)\s*\??$)/
+/** 미팅 준비 · 글 쓰기 · 순서 정하기는 브리핑이 아니다(AI · 그 화면이 답한다) */
+const BRIEF_NOT = /(미팅|회의|제안|자료|준비|콘텐츠|영상|글|대본|만들어|써\s*줘|작성|부터|먼저|순서|우선|이번\s*주|다음\s*주|지난\s*주|이번\s*달|지난\s*달|내일|어제|한\s*일)/
+
+export function briefAsk(text: string): boolean {
+  const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim())
+  return t.length >= 4 && t.length <= 40 && BRIEF.test(t) && !BRIEF_NOT.test(t)
+}
+
+export interface BriefInput {
+  today: string
+  entries: readonly JournalEntry[]
+  clients: readonly { id: string; companyName: string; nextAction?: string; nextActionDueDate?: string; archivedAt?: string | null }[]
+  notices: readonly OutboundNotice[]
+  kindWord: Readonly<Record<string, string>>
+  /** 받을 날이 지난 돈 — 업체 수 · 합계 · 가장 큰 곳 이름 */
+  overdue: { count: number; sum: number; first: string }
+}
+
+/** 오늘 한 장 — 오늘 화면 · 일정 · 보낼 안내 판 · 돈 탭이 쓰는 값 그대로(새 계산 없음 · 문구 · 전화는 싣지 않는다) */
+export function briefResult(inp: BriefInput): CommandResult {
+  const { today } = inp
+  const name = new Map(inp.clients.map((c) => [c.id, c.companyName]))
+  const who = (e: JournalEntry) => (e.clientId && name.get(e.clientId) && !e.content.includes(name.get(e.clientId) ?? '') ? ` · ${name.get(e.clientId)}` : '')
+  const todos = inp.entries.filter((e) => e.entryType === 'follow_up' && !isDailyTodo(e))
+  const late = todos.filter((e) => !e.completed && e.dueDate && e.dueDate < today).sort((a, b) => a.dueDate.localeCompare(b.dueDate))
+  const dueToday = todos.filter((e) => e.dueDate === today)
+  const open = dueToday.filter((e) => !e.completed)
+  const daily = inp.entries.filter(isDailyTodo)
+  const dailyOpen = daily.filter((e) => !dailyDoneOn(e, today))
+  const meets = inp.clients.filter((c) => !c.archivedAt && c.nextAction && c.nextActionDueDate === today)
+  const rows: CommandRow[] = []
+  if (late.length) rows.push({ label: `늦은 할 일 ${late.length}개`, value: `${late[0].content}${who(late[0])}${late.length > 1 ? ` 외 ${late.length - 1}개` : ''}`, strong: true })
+  if (dueToday.length) rows.push({ label: `오늘 할 일 ${open.length}개 남음`, value: open.length ? `${open[0].content}${who(open[0])}${open.length > 1 ? ` 외 ${open.length - 1}개` : ''}` : `${dueToday.length}개 모두 끝냈어요` })
+  if (daily.length) rows.push({ label: '매일 하는 일', value: dailyOpen.length ? `${dailyOpen.length}개 남음 — ${dailyOpen[0].content}` : '오늘 치 다 했어요' })
+  if (meets.length) rows.push({ label: `업체 약속 ${meets.length}건`, value: `${meets[0].companyName} · ${meets[0].nextAction}${meets.length > 1 ? ` 외 ${meets.length - 1}건` : ''}` })
+  if (inp.notices.length) rows.push({ label: `보낼 안내 ${inp.notices.length}건`, value: `${inp.notices[0].companyName} · ${inp.kindWord[inp.notices[0].kind] ?? '안내'}${inp.notices.length > 1 ? ` 외 ${inp.notices.length - 1}건` : ''}` })
+  if (inp.overdue.count) rows.push({ label: `받을 날 지난 돈 ${inp.overdue.count}곳`, value: `${won(inp.overdue.sum)}${inp.overdue.first ? ` — ${inp.overdue.first}${inp.overdue.count > 1 ? ' 등' : ''}` : ''}` })
+  const parts = [
+    open.length ? `할 일 ${open.length}개` : '',
+    late.length ? `늦은 것 ${late.length}개` : '',
+    meets.length ? `약속 ${meets.length}건` : '',
+    inp.notices.length ? `보낼 안내 ${inp.notices.length}건` : '',
+    inp.overdue.count ? `받을 날 지난 돈 ${inp.overdue.count}곳` : '',
+  ].filter(Boolean)
+  const quiet = rows.length === 0
+  return {
+    kind: 'brief',
+    ok: true,
+    title: quiet ? '오늘은 잡힌 일이 없어요 — 급한 것도 없어요' : parts.length ? `오늘 — ${parts.join(' · ')}` : dailyOpen.length ? `오늘 — 매일 하는 일 ${dailyOpen.length}개 남음` : '오늘 할 일은 다 끝냈어요',
+    heard: ['오늘 브리핑'],
+    rows,
+    notes: quiet ? undefined : ['오늘 화면 · 일정 · 보낼 안내 판과 같은 기록이에요'],
+    links: [
+      { label: '일정에서 보기', path: '/ops/calendar' },
+      ...(inp.notices.length ? [{ label: '보낼 안내 판 열기', path: '/?notices=1' }] : []),
+      ...(inp.overdue.count ? [{ label: '매출 · 비용 열기', path: '/money' }] : []),
+    ],
+    aiText: '',
+  }
+}

@@ -18,6 +18,15 @@
  *  390   D-764 '잔금 청구 내일로 미뤄 줘'(말) → 바로 옮김 · [되돌리기] · '…통화했어요' → 끝냄 · 상관없는 '했어' 는 보통 물음 · AI 비서도 같은 판
  *        D-765 '새 업체 미래상사 등록해 줘 대표는 김민수 전화 …' → 등록 창 칸이 채워진 채(저장은 사람이) · D-766 지난번 안 본 끝난 작업 → 종 → 그 화면
  *
+ *  390   D-767 '○○ 전화번호 뭐야' → 업체 한 줄 · [전화 걸기] · '○○ 받을 돈' · D-768 '이번 달 남는 돈' 돈 한 장 · '오늘 보낼 안내' · '뭐라고 말하면 돼?' → 보기 누르면 질문칸
+ *        D-769 '○○ 메모해 줘 …' → 메모 · [되돌리기] · 말 '주유비 육만 원 비용으로 적어 줘' → 쓴 돈 한 줄 · '방금 거 취소해 줘' · '글자 크게 해 줘'
+ *        D-770 '답은 소리로 읽어 줘' → 결과 한 줄을 소리로(번호는 안 읽음) · 설정 › 계정 · 보기 '답 소리로 듣기'
+ *        D-771 '○○ 성공보수 받았어' → 지금 상태 + [오늘 입금으로 적기] → 적힘 · [되돌리기] · '○○ 계약금 입금 처리해 줘' → 바로 · '방금 거 취소해 줘'
+ *        D-772 '오늘 브리핑해 줘' → 할 일 · 약속 · 보낼 안내 · 받을 날 지난 돈 한 장 · 켜 두면 소리로
+ *        D-773 '○○ 입금 안내 문자 보여 줘' → 보낼 안내 판과 같은 글 한 장([복사]) · 보낼 것이 없으면 그렇게 말함 · '감사 문자 써 줘' 는 보통 물음
+ *        D-774 '○○ 말하기 대본 보여 줘' · '○○ 진단서 뽑아 줘' → 그 업체 화면에서 바로 열림
+ *  1440  AI 비서 '○○ 뭐부터 제안해?' → 판정 한 장 → AI 설명 · 업체 한 줄은 AI 0
+ *
  *   node e2e/voicecmd.mjs http://localhost:4390 [사진 폴더]
  */
 import { chromium } from 'playwright'
@@ -300,6 +309,217 @@ setEnv()
   await ctx.close()
 }
 
+/* ================= 390 D-767 ~ D-770 말로 묻기 · 말로 쓰기 · 설정 말 · 소리로 ================= */
+{
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ko-KR', timezoneId: 'Asia/Seoul', deviceScaleFactor: 2, isMobile: true, hasTouch: true })
+  const page = await ctx.newPage()
+  const errors = []
+  page.on('pageerror', (e) => errors.push(String(e)))
+  let homeAi = 0
+  const aiBodies = []
+  await page.route('**/api/ai-assist**', (r) => {
+    homeAi++
+    aiBodies.push(r.request().postData() ?? '')
+    return r.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"off"}' })
+  })
+  await page.addInitScript(FAKE_SPEECH)
+  // 소리로 읽기 흉내 — 읽은 글을 모아 둔다(진짜 소리 0)
+  await page.addInitScript(`
+    window.__spoken = []
+    window.SpeechSynthesisUtterance = function (t) { this.text = t; this.lang = ''; this.rate = 1 }
+    Object.defineProperty(window, 'speechSynthesis', { configurable: true, value: { speak: (u) => window.__spoken.push(u.text), cancel: () => {} } })
+  `)
+  await page.goto(BASE + '/', { waitUntil: 'domcontentloaded' })
+  await page.evaluate(seedScript())
+  await page.evaluate(() => {
+    for (const k of Object.keys(localStorage)) if (k.startsWith('axmvp.home.ask') || k === 'axmvp.speak.mode') localStorage.removeItem(k)
+  })
+  await page.goto(BASE + '/', { waitUntil: 'networkidle' })
+  await page.getByTestId('home-ask').waitFor()
+  const input = page.getByTestId('home-ask-input')
+  const mic = page.getByTestId('home-ask-mic')
+  const lastRun = () => page.getByTestId('home-ask-run').last()
+  // 결과 칸은 최근 네 개만 남는다 — 개수가 아니라 '마지막 칸의 물음 = 방금 보낸 말' 로 기다린다
+  const say = async (text) => {
+    await input.fill(text)
+    await page.getByTestId('home-ask-send').click()
+    await page.waitForFunction((t) => {
+      const runs = document.querySelectorAll('[data-testid="home-ask-run"]')
+      const last = runs[runs.length - 1]
+      return !!last && (last.querySelector('[data-testid="home-ask-run-q"]')?.textContent ?? '').includes(t) && !!last.querySelector('[data-testid="cmd-result"]')
+    }, text, { timeout: 10000 })
+    return lastRun().getByTestId('cmd-result')
+  }
+  const quickSay = async (text) => {
+    await input.fill(text)
+    await page.getByTestId('home-ask-send').click()
+    await page.getByTestId('home-quick-card').waitFor({ timeout: 10000 })
+    await page.waitForFunction(() => document.querySelector('[data-testid="home-quick"]')?.getAttribute('data-busy') === '0', null, { timeout: 10000 })
+    return page.getByTestId('home-quick-card')
+  }
+  const stored = (word) => page.evaluate((w) => Object.keys(localStorage).some((k) => (localStorage.getItem(k) ?? '').includes(w)), word)
+
+  // Q1 업체 한 줄 — 전화
+  const c1 = await say('한솔테크 전화번호 뭐야')
+  const rows1 = await c1.getByTestId('cmd-row').allInnerTexts()
+  const callHref = await c1.getByTestId('cmd-call').getAttribute('href')
+  check("Q1 '한솔테크 전화번호 뭐야' → 업체 한 줄(전화 010-2345-6789) · [전화 걸기] tel: · 머리 글에 번호 0 · AI 0", rows1.some((r) => r.includes('010-2345-6789')) && callHref === 'tel:01023456789' && !/\d{3}-\d{4}/.test(await c1.getByTestId('cmd-title').innerText()) && homeAi === 0, { rows1, callHref })
+  check('Q2 카드 넘침 0 · [전화 걸기] 40px', (await overflowX(page)) <= 0 && ((await c1.getByTestId('cmd-call').boundingBox())?.height ?? 0) >= 39.5)
+  await shot(c1, 'client-phone-390')
+  const c2 = await say('다움에너지 받을 돈 얼마야')
+  check("Q3 '다움에너지 받을 돈 얼마야' → 지금 받을 돈 · [돈 탭 열기](수금 탭과 같은 계산)", (await c2.getAttribute('data-kind')) === 'client-info' && (await c2.getByTestId('cmd-row').allInnerTexts()).some((r) => r.includes('지금 받을 돈')) && (await c2.locator('[data-testid="cmd-link"][data-path="/ops/clients/cli_daum?tab=fees"]').count()) === 1, await c2.getByTestId('cmd-row').allInnerTexts())
+  // Q4 돈 한 장
+  const c3 = await say('이번 달 남는 돈 얼마야')
+  const rows3 = await c3.getByTestId('cmd-row').allInnerTexts()
+  check("Q4 '이번 달 남는 돈 얼마야' → 돈 한 장(들어온 돈 · 들어올 예정 · 나간 돈 · 남는 돈) · [매출 · 비용 열기]", (await c3.getAttribute('data-kind')) === 'money' && ['들어온 돈', '들어올 예정', '나간 돈', '남는 돈'].every((w) => rows3.some((r) => r.includes(w))) && (await c3.locator('[data-testid="cmd-link"][data-path="/money"]').count()) === 1, rows3)
+  await shot(c3, 'money-ask-390')
+  // Q5 보낼 안내
+  const c4 = await say('오늘 보낼 안내 뭐 있어')
+  check("Q5 '오늘 보낼 안내 뭐 있어' → 보낼 안내 한 장(판과 같은 목록 · 전화 0) · [보낼 안내 판 열기]", (await c4.getAttribute('data-kind')) === 'notices' && !/010-\d{4}/.test(await c4.innerText()) && (await c4.getByTestId('cmd-link').count()) >= 1, await c4.innerText())
+  // Q6 도움말 — 누르면 질문칸에
+  const c5 = await say('뭐라고 말하면 돼?')
+  const saysFirst = await c5.getByTestId('cmd-say').count()
+  const moreText = (await c5.getByTestId('cmd-says-more').innerText().catch(() => '')).trim()
+  await c5.getByTestId('cmd-says-more').click()
+  const says = await c5.getByTestId('cmd-say').allInnerTexts()
+  await c5.getByTestId('cmd-say').first().click()
+  const filled = await input.inputValue()
+  check("Q6 '뭐라고 말하면 돼?' → 이렇게 말해 보세요 처음 5개 · [n개 더 보기] → 8개 넘게 · 누르면 질문칸에 그 말 · 단추 40px", saysFirst === 5 && /개 더 보기/.test(moreText) && says.length >= 8 && filled.length > 4 && says[0].includes(filled) && ((await c5.getByTestId('cmd-say').first().boundingBox())?.height ?? 0) >= 39.5, { says: says.length, filled })
+  await shot(c5, 'help-says-390')
+  check('Q7 묻기 다섯 번 동안 AI 0 · 넘침 0', homeAi === 0 && (await overflowX(page)) <= 0, { homeAi })
+
+  // W1 메모 — 그 업체 업무 일기에 · 되돌리기
+  const m1 = await quickSay('한솔테크 메모해 줘 대표님이 내년에 공장 옮긴대')
+  const note = await page.evaluate(() => JSON.parse(localStorage.getItem('axmvp.v1.ops_journal_entries') ?? '[]').find((e) => e.content === '대표님이 내년에 공장 옮긴대'))
+  check("W1 '한솔테크 메모해 줘 …' → 묻지 않고 업무 일기 메모(그 업체 · 내용만) · 한 장에 [되돌리기]", !!note && note.entryType === 'note' && note.clientId === 'cli_hansol' && (await m1.getByTestId('cmd-title').innerText()).includes('메모를 남겼어요') && (await m1.getByTestId('cmd-undo').count()) === 1, note)
+  await shot(page.getByTestId('home-quick'), 'memo-390')
+  await m1.getByTestId('cmd-undo').click()
+  await page.waitForFunction(() => !document.querySelector('[data-testid="home-quick"]'), null, { timeout: 5000 })
+  check('W2 [되돌리기] → 메모 지워짐 · 판 닫힘', await page.evaluate(() => !JSON.parse(localStorage.getItem('axmvp.v1.ops_journal_entries') ?? '[]').some((e) => e.content === '대표님이 내년에 공장 옮긴대')))
+
+  // W3 비용 — 말(한글 숫자)로 · 방금 거 취소
+  await mic.click()
+  await page.getByTestId('home-ask-listening').waitFor({ timeout: 3000 })
+  await page.evaluate(() => window.__say('오늘 주유비 육만 원 비용으로 적어 줘', true))
+  await page.waitForTimeout(150)
+  await mic.click()
+  await page.waitForTimeout(150)
+  await page.getByTestId('home-ask-send').click()
+  await page.getByTestId('home-quick-card').waitFor({ timeout: 10000 })
+  await page.waitForFunction(() => document.querySelector('[data-testid="home-quick"]')?.getAttribute('data-busy') === '0', null, { timeout: 10000 })
+  const w3 = page.getByTestId('home-quick-card')
+  const w3rows = await w3.getByTestId('cmd-row').allInnerTexts()
+  check("W3 말 '오늘 주유비 육만 원 비용으로 적어 줘' → 할 일이 아니라 쓴 돈 한 줄(주유비 · 60,000원 · 출장 · 교통 분류) · 저장됨", w3rows.some((r) => r.includes('60,000원')) && w3rows.some((r) => r.includes('주유비')) && (await stored('주유비')) && (await page.getByTestId('home-ask-cmd').count()) === 0, w3rows)
+  await shot(page.getByTestId('home-quick'), 'expense-390')
+  const u1 = await quickSay('방금 거 취소해 줘')
+  check("W4 '방금 거 취소해 줘' → '되돌렸어요 — 비용 적기 — 주유비' · 저장된 줄 지워짐", (await u1.getByTestId('cmd-title').innerText()).includes('되돌렸어요') && !(await stored('"name":"주유비"')), await u1.getByTestId('cmd-title').innerText())
+  const u2 = await quickSay('방금 거 취소해 줘')
+  check('W5 한 번 더 말하면 되돌릴 것이 없다고(두 번 되돌리지 않음)', (await u2.getByTestId('cmd-title').innerText()).includes('되돌릴 것이 없어요'))
+
+  // S1 설정 말 — 글자 크기 · 소리로
+  const s1 = await quickSay('글자 크게 해 줘')
+  check("S1 '글자 크게 해 줘' → 글자 한 단계 크게(html data-text-scale=large) · 넘침 0", (await page.evaluate(() => document.documentElement.getAttribute('data-text-scale'))) === 'large' && (await s1.getByTestId('cmd-title').innerText()).includes("'크게'") && (await overflowX(page)) <= 0)
+  await quickSay('글자 기본으로 바꿔 줘')
+  check("S2 '글자 기본으로 바꿔 줘' → 기본", (await page.evaluate(() => document.documentElement.getAttribute('data-text-scale'))) === 'default')
+  const spoken0 = await page.evaluate(() => window.__spoken.length)
+  await quickSay('답은 소리로 읽어 줘')
+  check("S3 '답은 소리로 읽어 줘' → 켬(이 브라우저에 기억) · 켜기 전에는 한 번도 안 읽음", spoken0 === 0 && (await page.evaluate(() => localStorage.getItem('axmvp.speak.mode'))) === 'on')
+  await say('오늘 일정 뭐 있어')
+  const spoken = await page.evaluate(() => window.__spoken)
+  check('S4 켠 뒤 시킨 일의 결과 한 줄을 소리로(오늘 일정) — 읽은 글에 전화 · 기호 0', spoken.some((t) => t.includes('오늘')) && !spoken.some((t) => /010-|—|·/.test(t)), spoken)
+  await say('한솔테크 전화번호 뭐야')
+  check('S5 업체 전화를 물어도 읽는 글에는 번호 0(머리 글만 읽는다)', !(await page.evaluate(() => window.__spoken)).some((t) => /\d{3,4}-\d{4}|2345/.test(t)), await page.evaluate(() => window.__spoken.slice(-1)))
+  await quickSay('답 소리 꺼 줘')
+  check("S6 '답 소리 꺼 줘' → 끔", (await page.evaluate(() => localStorage.getItem('axmvp.speak.mode'))) === null)
+  // F1 ~ F6 D-771 말로 수금 확인 — '받았어' 는 한 번 누르기 · '입금 처리해 줘' 는 바로 · 되돌리기 · 방금 거 취소
+  const feeOf = (cid, fid) => page.evaluate(([c, f]) => JSON.parse(localStorage.getItem('axmvp.v1.operations_clients') ?? '[]').find((r) => r.id === c)?.fees.find((x) => x.id === f) ?? null, [cid, fid])
+  const feeSay = async (text) => {
+    await input.fill(text)
+    await page.getByTestId('home-ask-send').click()
+    await page.getByTestId('home-fee-card').waitFor({ timeout: 10000 })
+    await page.waitForFunction(() => document.querySelector('[data-testid="home-fee"]')?.getAttribute('data-busy') === '0', null, { timeout: 10000 })
+    return page.getByTestId('home-fee-card')
+  }
+  const todayIso = await page.evaluate(() => {
+    const d = new Date()
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  })
+  const f1 = await feeSay('한솔테크 성공보수 받았어')
+  const f1text = await f1.innerText()
+  check("F1 '한솔테크 성공보수 받았어' → 묻는 말일 수도 있어 바로 적지 않고 지금 상태 + [오늘 입금으로 적기] 하나 · 영업자 이름 · 수수료 0 · AI 0", (await feeOf('cli_hansol', 'fee2'))?.receivedAt == null && (await f1.getByTestId('cmd-action').count()) === 1 && /입금으로 적기/.test(await f1.getByTestId('cmd-action').innerText()) && /5,500,000원/.test(f1text) && !/최영업|1,500,000/.test(f1text) && homeAi === 0, f1text)
+  check('F2 단추 40px · 넘침 0', ((await f1.getByTestId('cmd-action').boundingBox())?.height ?? 0) >= 39.5 && (await overflowX(page)) <= 0)
+  await shot(page.getByTestId('home-fee'), 'fee-ask-390')
+  await f1.getByTestId('cmd-action').click()
+  await page.waitForFunction(() => !!document.querySelector('[data-testid="home-fee-card"] [data-testid="cmd-undo"]'), null, { timeout: 10000 })
+  const paid = await feeOf('cli_hansol', 'fee2')
+  const act = await page.evaluate(() => JSON.parse(localStorage.getItem('axmvp.v1.operations_clients') ?? '[]').find((r) => r.id === 'cli_hansol')?.activity?.[0] ?? null)
+  check('F3 누르면 → 오늘 입금으로 적힘(돈 탭과 같은 기록) · 활동 기록 한 줄 · [되돌리기] · 단추는 사라짐', paid?.receivedAt === todayIso && act?.kind === 'fee_received' && (await page.getByTestId('home-fee-card').getByTestId('cmd-title').innerText()).includes('오늘 입금으로 적었어요') && (await page.getByTestId('home-fee-card').getByTestId('cmd-action').count()) === 0, { paid, act })
+  await shot(page.getByTestId('home-fee'), 'fee-done-390')
+  await page.getByTestId('home-fee-card').getByTestId('cmd-undo').click()
+  await page.waitForFunction(() => !document.querySelector('[data-testid="home-fee"]'), null, { timeout: 10000 })
+  check('F4 [되돌리기] → 다시 안 받은 돈 · 판 닫힘', (await feeOf('cli_hansol', 'fee2'))?.receivedAt == null)
+  const f5 = await feeSay('다움에너지 계약금 입금 처리해 줘')
+  check("F5 '다움에너지 계약금 입금 처리해 줘'(분명히 시킨 말) → 묻지 않고 바로 적음 · [되돌리기]", (await feeOf('cli_daum', 'fee3'))?.receivedAt === todayIso && (await f5.getByTestId('cmd-undo').count()) === 1 && (await f5.getByTestId('cmd-title').innerText()).includes('2,000,000원'), await f5.getByTestId('cmd-title').innerText())
+  const u3 = await quickSay('방금 거 취소해 줘')
+  check("F6 '방금 거 취소해 줘' → 입금 확인도 되돌림(다시 안 받은 돈) · 수금 판은 접힘", (await u3.getByTestId('cmd-title').innerText()).includes('입금 확인') && (await feeOf('cli_daum', 'fee3'))?.receivedAt == null && (await page.getByTestId('home-fee').count()) === 0, await u3.getByTestId('cmd-title').innerText())
+  const turnsF = await page.getByTestId('home-ask-turn').count()
+  await input.fill('미래바이오랩 잔금 받았어')
+  await page.getByTestId('home-ask-send').click()
+  await page.waitForFunction((n) => document.querySelectorAll('[data-testid="home-ask-turn"]').length > n, turnsF, { timeout: 8000 })
+  check("F7 안 받은 돈이 없는 업체에 '잔금 받았어' → 수금 판 0 · 보통 물음으로", (await page.getByTestId('home-fee').count()) === 0)
+
+  // BR1 ~ BR2 D-772 오늘 브리핑 — 할 일 · 약속 · 보낼 안내 · 지난 돈을 한 장으로 · 소리로
+  const b1 = await say('오늘 브리핑해 줘')
+  const b1rows = await b1.getByTestId('cmd-row').allInnerTexts()
+  const b1title = await b1.getByTestId('cmd-title').innerText()
+  check("BR1 '오늘 브리핑해 줘' → 한 장(머리 '오늘 — …' 0개인 것은 빼고 · 보낼 안내 · 받을 날 지난 돈 줄) · [일정에서 보기] · 전화 0 · AI 0", (await b1.getAttribute('data-kind')) === 'brief' && /^오늘 — /.test(b1title) && !/할 일 0개/.test(b1title) && b1rows.some((r) => r.includes('보낼 안내')) && b1rows.some((r) => r.includes('받을 날 지난 돈')) && (await b1.locator('[data-testid="cmd-link"][data-path="/ops/calendar"]').count()) === 1 && !/010-\d{4}/.test(await b1.innerText()) && !aiBodies.some((b) => b.includes('브리핑')) && (await overflowX(page)) <= 0, { b1title, b1rows, ai: aiBodies.filter((b) => b.includes('브리핑')).length, over: await overflowX(page) })
+  await shot(b1, 'brief-390')
+  await quickSay('답은 소리로 읽어 줘')
+  await say('오늘 뭐 있어')
+  check("BR2 소리 켠 채 '오늘 뭐 있어' → 브리핑 머리 한 줄을 읽음(기호 0)", (await page.evaluate(() => window.__spoken)).some((t) => /^오늘, /.test(t) && /보낼 안내 \d+건/.test(t)), await page.evaluate(() => window.__spoken.slice(-2)))
+  await quickSay('답 소리 꺼 줘')
+
+  // X1 ~ X3 D-773 보낼 문구 — 보낼 안내 판과 같은 글을 그 업체 것만 · 복사 · 새로 써야 하는 글은 AI 로
+  const x1 = await say('선한식품 입금 안내 문자 보여 줘')
+  const x1texts = await x1.getByTestId('cmd-text').count()
+  const x1body = await x1.innerText()
+  check("X1 '선한식품 입금 안내 문자 보여 줘' → 업체 화면이 열리지 않고 보낼 문구 한 장(입금 안내 글 · [복사]) · [보낼 안내 판 열기]", (await x1.getAttribute('data-kind')) === 'client-text' && x1texts >= 1 && /입금/.test(x1body) && (await x1.locator('[data-testid="cmd-link"][data-path="/?notices=1"]').count()) === 1 && new URL(page.url()).pathname === '/' && (await overflowX(page)) <= 0, x1body.slice(0, 300))
+  await shot(x1, 'notice-text-390')
+  const x2 = await say('미래바이오랩 보낼 문구 줘')
+  check("X2 보낼 안내가 없는 업체 → '지금 보낼 안내가 없어요'(지어내지 않음)", (await x2.getAttribute('data-ok')) === '0' && /보낼 안내가 없어요/.test(await x2.getByTestId('cmd-title').innerText()), await x2.getByTestId('cmd-title').innerText())
+  const turnsX = await page.getByTestId('home-ask-turn').count()
+  await input.fill('한솔테크 미팅 후 감사 문자 써 줘')
+  await page.getByTestId('home-ask-send').click()
+  await page.waitForFunction((n) => document.querySelectorAll('[data-testid="home-ask-turn"]').length > n, turnsX, { timeout: 8000 })
+  check("X3 새로 써야 하는 글('감사 문자 써 줘')은 가로채지 않음 — 보통 물음으로", (await page.getByTestId('home-ask-turn').count()) === turnsX + 1)
+
+  // Y1 ~ Y2 D-774 업체 화면의 깊은 길 — 말하기 대본 · 진단서
+  await input.fill('한솔테크 말하기 대본 보여 줘')
+  await page.getByTestId('home-ask-send').click()
+  await page.waitForURL(/\/ops\/clients\/cli_hansol/, { timeout: 10000 })
+  const talkOk = await page.getByTestId('talk-sheet').waitFor({ timeout: 10000 }).then(() => true).catch(() => false)
+  check("Y1 '한솔테크 말하기 대본 보여 줘' → 그 업체 화면에서 말하기 대본이 바로 열림", talkOk, page.url())
+  await shot(page, 'deep-talk-390')
+  await page.goto(BASE + '/', { waitUntil: 'networkidle' })
+  await page.getByTestId('home-ask').waitFor()
+  await page.getByTestId('home-ask-input').fill('한솔테크 진단서 뽑아 줘')
+  await page.getByTestId('home-ask-send').click()
+  await page.waitForURL(/\/ops\/clients\/cli_hansol/, { timeout: 10000 })
+  const diagOk = await page.getByTestId('diagnosis-preview').waitFor({ timeout: 10000 }).then(() => true).catch(() => false)
+  check("Y2 '한솔테크 진단서 뽑아 줘' → 맞춤 진단서가 바로 열림", diagOk, page.url())
+
+  // S7 설정 화면 칸
+  await page.goto(BASE + '/settings', { waitUntil: 'networkidle' })
+  await page.getByTestId('settings-speak').scrollIntoViewIfNeeded().catch(() => {})
+  const speakRow = page.getByTestId('settings-speak')
+  await speakRow.locator('[data-testid="settings-speak-option"][data-value="on"]').click()
+  check("S7 설정 › 계정 · 보기 '답 소리로 듣기' [끔 · 켬] — 켜면 기억 · 켰다고 한 번 읽어 줌 · 단추 40px · 넘침 0", (await page.evaluate(() => localStorage.getItem('axmvp.speak.mode'))) === 'on' && (await page.evaluate(() => window.__spoken.length)) >= 1 && ((await speakRow.locator('[data-testid="settings-speak-option"]').first().boundingBox())?.height ?? 0) >= 39.5 && (await overflowX(page)) <= 0)
+  await shot(speakRow, 'settings-speak-390')
+  await speakRow.locator('[data-testid="settings-speak-option"][data-value="off"]').click()
+  check('Q · W · S JS 오류 0', errors.length === 0, errors)
+  await ctx.close()
+}
+
 /* ================= 1440 AI 비서 · 작업판 · 찾기 · 오른쪽 판 · 모듈 대화창 ================= */
 {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'ko-KR', timezoneId: 'Asia/Seoul' })
@@ -391,6 +611,38 @@ setEnv()
   await page.getByTestId('as-send').click()
   await page.waitForURL(/\/ops\/calendar/, { timeout: 8000 }).catch(() => {})
   check("C2 '일정 열어 줘' → 일정 화면(AI 0)", /\/ops\/calendar/.test(page.url()) && chatCalls().length === c0, page.url())
+  // D-767 AI 비서 — 업체 판정 한 장(규칙) 먼저 → AI 가 이어서 설명 · 업체 한 줄은 AI 0
+  await page.goto(BASE + '/assistant', { waitUntil: 'networkidle' })
+  await page.getByTestId('assistant-page').waitFor()
+  {
+    const n0 = chatCalls().length
+    const cmd0 = await page.getByTestId('as-cmd').count()
+    await page.getByTestId('as-input').fill('한솔테크 뭐부터 제안해?')
+    await page.getByTestId('as-send').click()
+    await page.waitForFunction((n) => document.querySelectorAll('[data-testid="as-cmd"]').length > n, cmd0, { timeout: 10000 })
+    const vc = page.getByTestId('as-cmd').last()
+    const kind = await vc.getAttribute('data-kind')
+    await page.waitForFunction(() => !document.querySelector('[data-testid="as-busy"]'), null, { timeout: 20000 }).catch(() => {})
+    const sent = chatCalls().at(-1)?.user ?? ''
+    check("P1 AI 비서 '한솔테크 뭐부터 제안해?' → 판정 한 장(맞춤 추천과 같은 줄 · '도우미') 먼저 → AI 가 이어서(판정 칸은 한 번만 보냄)", kind === 'client-verdict' && chatCalls().length === n0 + 1 && sent.includes('OS 모듈 판정') && !sent.includes('모듈 계산 결과'), { kind, calls: chatCalls().length - n0 })
+    await shot(vc, 'assistant-verdict-1440')
+    const n1 = chatCalls().length
+    const cmd1 = await page.getByTestId('as-cmd').count()
+    await page.getByTestId('as-input').fill('한솔테크 전화번호 뭐야')
+    await page.getByTestId('as-send').click()
+    await page.waitForFunction((n) => document.querySelectorAll('[data-testid="as-cmd"]').length > n, cmd1, { timeout: 10000 })
+    await page.waitForTimeout(800)
+    const ic = page.getByTestId('as-cmd').last()
+    check('P2 AI 비서 업체 한 줄(전화) → 결과 한 장으로 끝 · AI 0(이름 · 전화를 AI 에 보내지 않음)', (await ic.getAttribute('data-kind')) === 'client-info' && (await ic.innerText()).includes('010-2345-6789') && chatCalls().length === n1 && !llm.some((x) => x.user.includes('010-2345-6789')))
+    await page.getByTestId('as-input').fill('글자 크게 해 줘')
+    await page.getByTestId('as-send').click()
+    await page.getByTestId('as-quick').waitFor({ timeout: 8000 })
+    check("P3 AI 비서 '글자 크게 해 줘' → 그 자리에서 바뀜 · AI 0", (await page.evaluate(() => document.documentElement.getAttribute('data-text-scale'))) === 'large' && chatCalls().length === n1)
+    await page.getByTestId('as-input').fill('글자 기본으로 바꿔 줘')
+    await page.getByTestId('as-send').click()
+    await page.waitForFunction(() => document.documentElement.getAttribute('data-text-scale') === 'default', null, { timeout: 8000 }).catch(() => {})
+    await page.getByTestId('as-quick').getByTestId('cmd-close').click().catch(() => {})
+  }
 
   // D. 찾기(Ctrl K) — 맨 위 '바로 하기' · 마이크
   await page.goto(BASE + '/', { waitUntil: 'networkidle' })

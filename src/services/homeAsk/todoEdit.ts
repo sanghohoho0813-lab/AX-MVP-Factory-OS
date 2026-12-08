@@ -39,7 +39,9 @@ const DONE_SAY = /(?:완료|끝냄|끝난\s*걸로|끝낸\s*걸로|한\s*걸로|
 /** 흔한 끝냄 말(말 끝에만) — '끝났어 · 다 했어 · 했어 · 마쳤어 · 보냈어 · 다녀왔어' */
 const DONE_CASUAL = /(?:끝났|끝냈|했|마쳤|보냈|다녀왔|갔다\s*왔|드렸|넣었|끝)(?:어요|어|다|음|네|습니다)?\s*[.!~]*$/
 /** 상담 메모 · 이야기 말 — 흔한 끝냄 말이어도 메모로 둔다 */
-const TALK = /(이래|이래요|래요|대요|더라|던데|는데|한데|했는데|었는데|았는데|라던|라고\s*하|\d+\s*(?:명|억|만|원|%))/
+const TALK = /(이래|이래요|래요|대요|더라|던데|는데|한데|했는데|었는데|았는데|라던|라고\s*하|\d+\s*(?:명|억|만|원|%)|기로\s*했|하기로|할\s*예정|예정이|계획이|할\s*거|한대|있대|없대)/
+/** 앞날을 가리키는 말 — '다음 주 화요일에 미팅 하기로 했어' 는 끝낸 일이 아니라 약속이다 */
+const FUTURE = /(내일|모레|글피|다음\s*주|담주|다음\s*달|[월화수목금토일]요일|\d+\s*(?:일|주)\s*(?:뒤|후)|\d{1,2}\s*월\s*\d{1,2}\s*일)/
 /** 옮기라는 말 */
 const MOVE_SAY = /(미뤄|미루|미룰|미뤄줘|연기|옮겨|옮기|넘겨|넘기|변경해|바꿔)/
 const MOVE_ORDER = /(?:미뤄|미뤄요|미루자|미룰래|미루기|연기\s*(?:해|하자)|옮겨|옮기자|넘겨|넘기자|(?:로|으로)\s*(?:변경\s*해|변경|바꿔))\s*(?:줘요|줘|주세요|줄래|둬|놔|$|[.!~])/
@@ -67,7 +69,7 @@ export function todoEditCommand(text: string, today: string, clients: readonly N
   if (t.length < 4 || t.length > 80 || QUESTION.test(t)) return null
   const move = MOVE_SAY.test(t) && MOVE_ORDER.test(t) && (/미뤄|미루|미룰|연기/.test(t) || TO_DATE.test(t))
   const doneSay = !move && DONE_SAY.test(t)
-  const casual = !move && !doneSay && DONE_CASUAL.test(t) && !TALK.test(t) && t.length <= 40
+  const casual = !move && !doneSay && DONE_CASUAL.test(t) && !TALK.test(t) && !FUTURE.test(t) && t.length <= 40
   if (!move && !doneSay && !casual) return null
   const ids = findClients(t, clients, aliases)
   const clientId = ids.length === 1 ? ids[0] : null

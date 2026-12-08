@@ -25,6 +25,14 @@ export const WHATS_NEW_MAX = 10
 
 export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
   {
+    id: 'voice-ask-write',
+    date: '2026-12-09',
+    title: '말로 묻고 적기 — 오늘 브리핑 · 전화번호 · 메모 · 비용 · 입금',
+    how: "오늘 맨 위 마이크에 '오늘 브리핑해 줘' · '○○ 전화번호 뭐야' · '이번 달 남는 돈 얼마야' 처럼 물으면 기록 그대로 한 장이 와요. '○○ 메모해 줘 …' · '주유비 6만 원 비용으로 적어 줘' 는 바로 적고, '○○ 잔금 받았어' 는 한 번 누르면 입금으로 적어요. 잘못됐으면 '방금 거 취소해 줘'. 무엇을 말할 수 있는지는 '뭐라고 말하면 돼?' 라고 물어보세요.",
+    path: '/',
+    cta: '오늘에서 말해 보기',
+  },
+  {
     id: 'voice-todo-edit',
     date: '2026-12-08',
     title: '말로 할 일 끝내기 · 미루기 · 업체 등록',
@@ -87,12 +95,6 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
     how: "설정 › 요금제 · 결제(또는 설정 맨 위)의 '설문 5개에 답하면 무료 7일 더' 를 누르세요. 한 화면에 한 질문씩, 고르면 바로 다음으로 가요. 한 사람 한 번이에요.",
     path: '/settings?focus=billing',
     cta: '설정 열기',
-  },
-  {
-    id: 'find-sent',
-    date: '2026-12-04',
-    title: '보낸 안내 문구도 찾기에서 다시 찾아요',
-    how: "오늘 [보낼 안내] 에서 [보냈어요] 를 누른 글은 위쪽 찾기(Ctrl K)에 낱말이나 업체 이름을 넣으면 '보낸 안내' 로 나와요. 누르면 그 업체 화면이에요.",
   },
   {
     id: 'client-case',

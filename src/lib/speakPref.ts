@@ -1,0 +1,89 @@
+/**
+ * D-770 말로 시킨 답 소리로 듣기 — 대표(2026-12-08 최종 목표): "음성 하나로 OS 안에서 할 수 있는 모든 것이 컨트롤되게."
+ *  - 켜 두면 말 · 글로 시킨 일의 결과 한 줄(카드 머리 글)을 소리로 읽는다. 브라우저에 있는 읽기 기능만 쓴다(외부로 보내는 것 0 · AI 아님).
+ *  - 기본은 끔(밖에서 갑자기 소리가 나지 않게). 설정 › 계정 · 보기 '답 소리로 듣기' 또는 "답은 소리로 읽어 줘" 라고 말해서 켠다. 이 브라우저에 기억.
+ *  - 사람 이름 · 전화가 든 줄은 읽지 않는다(업체 한 줄은 머리 글에 그 값을 쓰지 않는다 — clientCommand).
+ */
+import { useSyncExternalStore } from 'react'
+
+export type SpeakMode = 'off' | 'on'
+
+const KEY = 'axmvp.speak.mode'
+const EVENT = 'axmvp:speak-mode'
+
+export function readSpeakMode(): SpeakMode {
+  try {
+    return localStorage.getItem(KEY) === 'on' ? 'on' : 'off'
+  } catch {
+    return 'off'
+  }
+}
+
+export function writeSpeakMode(mode: SpeakMode) {
+  try {
+    if (mode === 'on') localStorage.setItem(KEY, 'on')
+    else localStorage.removeItem(KEY)
+  } catch {
+    /* 못 적어도 이번 화면에서는 따른다 */
+  }
+  if (mode === 'off') stopSpeaking()
+  try {
+    window.dispatchEvent(new Event(EVENT))
+  } catch {
+    /* 창이 없으면 넘어간다 */
+  }
+}
+
+export function useSpeakMode(): SpeakMode {
+  return useSyncExternalStore(
+    (l) => {
+      window.addEventListener(EVENT, l)
+      window.addEventListener('storage', l)
+      return () => {
+        window.removeEventListener(EVENT, l)
+        window.removeEventListener('storage', l)
+      }
+    },
+    readSpeakMode,
+    () => 'off',
+  )
+}
+
+/** 이 브라우저가 소리로 읽을 수 있나 */
+export const canSpeak = (): boolean => typeof window !== 'undefined' && 'speechSynthesis' in window && typeof window.SpeechSynthesisUtterance === 'function'
+
+/** 읽기 좋게 — 기호를 쉼으로 · 괄호 안 설명은 그대로 · 200자까지 */
+export function speakable(text: string): string {
+  return String(text ?? '')
+    .replace(/\s*[—–·•]\s*/g, ', ')
+    .replace(/[()[\]'"‘’“”]/g, ' ')
+    .replace(/\s*,\s*(?:,\s*)*/g, ', ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 200)
+}
+
+export function stopSpeaking() {
+  try {
+    if (canSpeak()) window.speechSynthesis.cancel()
+  } catch {
+    /* 읽기 기능이 없으면 넘어간다 */
+  }
+}
+
+/** 켜져 있을 때만 읽는다(force 면 설정과 상관없이 — 단추로 눌렀을 때) */
+export function speakResult(text: string, force = false): boolean {
+  if (!force && readSpeakMode() !== 'on') return false
+  const say = speakable(text)
+  if (!say || !canSpeak()) return false
+  try {
+    window.speechSynthesis.cancel()
+    const u = new window.SpeechSynthesisUtterance(say)
+    u.lang = 'ko-KR'
+    u.rate = 1.05
+    window.speechSynthesis.speak(u)
+    return true
+  } catch {
+    return false
+  }
+}

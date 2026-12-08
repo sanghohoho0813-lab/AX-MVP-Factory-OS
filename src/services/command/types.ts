@@ -23,6 +23,13 @@ export interface CommandText {
   tag?: string
 }
 
+/** D-771 결과 한 장에서 한 번 더 누를 것(입금으로 적기 · 여럿 가운데 고르기) — 저장된 대화에는 남기지 않는다(지난 단추를 다시 누르지 않게) */
+export interface CommandAction {
+  id: string
+  label: string
+  primary?: boolean
+}
+
 export interface CommandResult {
   /** 'salary-ceo' · 'salary-staff' · 'content' · 'schedule' … */
   kind: string
@@ -36,6 +43,12 @@ export interface CommandResult {
   /** 계산 근거 · 조심할 점 */
   notes?: string[]
   links: CommandLink[]
+  /** D-768 이렇게 말해 보세요 — 누르면 질문칸에 들어가는 말 */
+  says?: string[]
+  /** D-767 전화 걸기 단추(업체 한 줄 — 숫자만) */
+  call?: { label: string; tel: string }
+  /** D-771 한 번 더 누를 것 */
+  actions?: CommandAction[]
   /** AI 에게 그대로 넘길 규칙 계산 결과(설명용) — 숫자를 바꾸지 말라는 말과 함께 보낸다 */
   aiText: string
 }
@@ -86,6 +99,8 @@ export function commandOf(v: unknown): CommandResult | null {
       .filter((x): x is Record<string, unknown> => !!x && typeof x.path === 'string' && String(x.path).startsWith('/'))
       .slice(0, 4)
       .map((x) => ({ label: s(x.label, 40), path: s(x.path, 600) })),
+    ...(Array.isArray(r.says) ? { says: arr(r.says).map((x) => s(x, 80)).filter(Boolean).slice(0, 20) } : {}),
+    ...(r.call && typeof r.call === 'object' && /^\+?\d{7,15}$/.test(String((r.call as Record<string, unknown>).tel ?? '')) ? { call: { label: s((r.call as Record<string, unknown>).label, 20) || '전화 걸기', tel: String((r.call as Record<string, unknown>).tel) } } : {}),
     aiText: s(r.aiText, 8000),
   }
 }

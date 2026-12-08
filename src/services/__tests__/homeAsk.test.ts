@@ -37,6 +37,16 @@ import { __resetJobs, hydrateJobs, jobsSnapshot, markJobSeen, runningJobs, start
 import type { JournalEntry } from '../../types/bridge'
 import { matchTodoEdit, todoEditCommand, todoEditDoneText, todoEditPatch } from '../homeAsk/todoEdit'
 import { registerCommand, registerPath, registerPrefill } from '../command/registerCommand'
+import { clientAsk, clientInfoResult, clientTextResult, clientVerdictResult } from '../command/clientCommand'
+import { feeAskResult, feeCommand, feeDoneResult, feeNoneResult, feePickResult, matchFees } from '../command/feeCommand'
+import { briefAsk, briefResult } from '../command/askCommand'
+import { withFee } from '../clientOpsService'
+import { SAY_GROUPS, helpAsk, helpResult, moneyAsk, moneyResult, noticeAsk, noticeResult } from '../command/askCommand'
+import { memoCommand, moneyWrite, settingCommand, spokenWon, undoCommand } from '../command/writeCommand'
+import { forgetUndo, peekUndo, rememberUndo, runLastUndo } from '../command/lastUndo'
+import { cardOnly, runnable } from '../command/runner'
+import { speakable } from '../../lib/speakPref'
+import { monthSummary, DEFAULT_SETTINGS } from '../finance/financeCore'
 
 let passed = 0
 let failed = 0
@@ -364,7 +374,9 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
     ['이번 주 할 일 알려 줘', 'schedule'],
     ['한빛푸드 서류함 열어 줘', 'open'],
     ['내일 오후 3시 대성정밀 미팅 일정에 넣어 줘', 'todo'],
-    ['한빛푸드 정책자금 받을 수 있어?', null],
+    // D-767 업체 판정을 묻는 말은 판정 한 장(오늘 대화창은 원래 하던 답으로 — HomeAsk 가 넘긴다)
+    ['한빛푸드 정책자금 받을 수 있어?', 'client'],
+    ['한빛푸드 정책자금 어떻게 제안할까?', null],
     ['에너지 회사 미팅 뭐 준비해?', null],
     ['내 할 일 가운데 늦은 것 · 오늘 것을 무엇부터 하면 좋을지 순서를 정해 줘', null],
     ['오늘 뭐부터 할까?', null],
@@ -566,6 +578,187 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   const bell2 = unseenFinished(jobsSnapshot()).map((j) => j.label).join(',')
   check('D-766 종에 보일 끝난 작업 — 끝남 · 실패(보고 있던 일 · 내가 멈춘 일은 빼고) · 본 줄은 빠짐', bell1 === '끝날 일,실패할 일' && bell2 === '실패할 일', { bell1, bell2 })
   __resetJobs()
+}
+
+// 23. D-767 ~ D-770 말로 묻기(업체 판정 · 업체 한 줄 · 돈 · 보낼 안내 · 도움말) · 말로 쓰기(메모 · 비용 · 취소 · 설정) · 소리로
+{
+  const T = '2026-12-08'
+  const cs = [{ id: 'c1', companyName: '㈜한빛푸드' }, { id: 'c2', companyName: '대성정밀' }, { id: 'c3', companyName: '한솔테크(주)' }]
+  const pk = (q: string, basic = false) => {
+    const p = planCommand(q, { today: T, clients: cs, basic })
+    if (!p) return 'null'
+    if (p.kind === 'client') return `client:${p.ask.kind}:${p.ask.kind === 'info' ? p.ask.fields.join('+') : p.ask.modules.join('+')}:${p.ask.clientId}`
+    if (p.kind === 'money') return `money:${p.ask.ym}:${p.ask.focus}`
+    if (p.kind === 'setting') return `setting:${p.cmd.key}=${p.cmd.value}`
+    return p.kind
+  }
+  // D-767 업체 묻기
+  check("D-767 업체 한 줄 — 전화 · 대표 · 서류 · 다음 약속 · 받을 돈 · 사업자번호('번호 알려' 를 전화로 읽지 않음) · 한눈에", pk('한빛푸드 전화번호 뭐야') === 'client:info:phone:c1' && pk('한빛푸드 대표님 성함이 뭐였지') === 'client:info:person:c1' && pk('대성정밀 서류 뭐 남았어') === 'client:info:docs:c2' && pk('대성정밀 다음 미팅 언제야') === 'client:info:next:c2' && pk('한빛푸드 받을 돈 얼마야') === 'client:info:money:c1' && pk('한빛푸드 사업자번호 알려 줘') === 'client:info:biz:c1' && pk('한빛푸드 현황 알려 줘') === 'client:info:person+phone+next+docs+money:c1', pk('한빛푸드 사업자번호 알려 줘'))
+  check("D-767 판정 한 장 — '정책자금 돼?' · '연구소 만들 수 있어?' · '창업감면 받을 수 있어?' · '뭐부터 제안해?'(모듈 가리지 않음)", pk('한빛푸드 정책자금 돼?') === 'client:verdict:policy-funding:c1' && pk('대성정밀 연구소 만들 수 있어?') === 'client:verdict:labcare:c2' && pk('한빛푸드 창업감면 받을 수 있어?') === 'client:verdict:startup-tax:c1' && pk('한빛푸드 뭐부터 제안해?') === 'client:verdict::c1', pk('대성정밀 연구소 만들 수 있어?'))
+  check('D-767 풀어 써야 하는 물음 · 모듈 서류 · 숫자 가정 · 들은 말 · 열기 말은 그대로(대화 · 다른 길잡이)', ['한솔테크 정책자금 어떻게 진행하면 좋을까?', '한솔테크 정책자금 한 번 더 정리해 줘', '한솔테크 정책자금 서류 뭐 받아야 해?', '한솔테크 1차 미팅 가는데 정책자금 어떻게 제안할까?', '청년 2명 채용하면 얼마 받아? 한솔테크', '한솔테크 미팅 준비', '한솔테크', '한솔테크 작년 매출 52억이고 직원 18명이래'].every((q) => pk(q) === 'null') && pk('한빛푸드 서류함 열어 줘') === 'open' && pk('한솔테크 가지급금 3억 어떻게 줄여') === 'open')
+  check('D-767 고객 계정(기본 OS) — 판정은 닫힘 · 업체 한 줄은 열림 / 오른쪽 판 · 모듈 대화창은 판정을 가로채지 않음', pk('한빛푸드 정책자금 돼?', true) === 'null' && pk('한빛푸드 전화번호 뭐야', true) === 'client:info:phone:c1' && commandHandoff('한빛푸드 정책자금 돼?', T, { allowAssistant: true, clients: cs, skipVerdict: true }) === null && commandHandoff('한빛푸드 정책자금 돼?', T, { allowAssistant: true, clients: cs })?.path.startsWith('/assistant?ask=') === true)
+  check("D-764 고침 — 앞날 약속('다음 주 화요일에 2차 미팅 하기로 했어')은 끝낸 일이 아님", pk('한솔테크 다음 주 화요일 오후 2시에 2차 미팅 하기로 했어') === 'null' && pk('내일 방문하기로 했어') === 'null' && pk('한빛푸드 통화했어') === 'todo-edit')
+  const rec = normalizeClientOps({
+    id: 'c1',
+    companyName: '㈜한빛푸드',
+    contactName: '이과장',
+    representativeName: '김대표',
+    contactPhone: '010-1234-5678',
+    businessNumber: '123-45-67890',
+    nextAction: '2차 미팅',
+    nextActionDueDate: '2026-12-11',
+    fees: [
+      { id: 'f1', serviceKey: null, kind: 'deposit', label: '착수금', amount: 3_300_000, agentFee: null, agentName: '', agentPaidAt: null, dueDate: '2026-12-01', receivedAt: null, note: '' },
+      { id: 'f2', serviceKey: null, kind: 'deposit', label: '계약금', amount: 1_000_000, agentFee: null, agentName: '', agentPaidAt: null, dueDate: '2026-11-01', receivedAt: '2026-11-02', note: '' },
+    ],
+    docRequests: [{ id: 'r1', sentAt: '2026-12-05', sentAtIso: '2026-12-05T01:00:00Z', title: '서류 요청', items: [{ id: 'i1', label: '재무제표' }, { id: 'i2', label: '4대보험 가입자 명부' }] }],
+  } as never)
+  const info = (q: string) => {
+    const a = clientAsk(q, cs)
+    return a && a.kind === 'info' ? clientInfoResult(a, rec, T) : null
+  }
+  const phone = info('한빛푸드 전화번호 뭐야')!
+  check('D-767 전화 — 값은 줄에만 · 머리 글에는 번호 · 사람 이름 0 · [전화 걸기](숫자만) · AI 로 안 감(aiText 없음)', phone.rows.some((r) => r.label === '전화' && r.value === '010-1234-5678') && !/\d{3}/.test(phone.title) && !phone.title.includes('김대표') && phone.call?.tel === '01012345678' && phone.aiText === '' && commandOf(JSON.parse(JSON.stringify(phone)))?.call?.tel === '01012345678', phone)
+  const person = info('한빛푸드 대표님 성함이 뭐였지')!
+  check('D-767 대표 · 담당 — 대표 이름 · 담당(다르면 따로) · 머리 글에 이름 0', person.rows.map((r) => `${r.label}=${r.value}`).join('|') === '대표=김대표|담당=이과장' && !person.title.includes('김대표') && !person.title.includes('이과장'), person)
+  const docs = info('한빛푸드 서류 뭐 남았어')!
+  check("D-767 서류 — 요청한 서류 '받은 0/2 · 3일째' · 아직 안 받은 서류 2개(이름) · [서류함 열기]", docs.rows.some((r) => r.label === '요청한 서류' && r.value === '받은 0/2 · 3일째') && docs.rows.some((r) => r.value === '재무제표') && docs.title.includes('안 받은 서류 2개') && docs.links[0].path === '/ops/clients/c1?tab=docs', docs.rows)
+  const money = info('한빛푸드 받을 돈 얼마야')!
+  check('D-767 받을 돈 — 수금 탭과 같은 계산(지금 받을 돈 330만 · 지난 돈 · 받은 돈 100만)', money.rows.some((r) => r.label === '지금 받을 돈' && r.value === '3,300,000원') && money.rows.some((r) => r.label === '받은 돈' && r.value === '1,000,000원') && money.title.includes('3,300,000원'), money.rows)
+  const next = info('한빛푸드 다음 미팅 언제야')!
+  check("D-767 다음 할 일 — '12/11 · 2차 미팅'", next.rows[0].value === '12/11 · 2차 미팅', next.rows)
+  const ins = (key: string, label: string, tone: 'good' | 'maybe' | 'need', headline: string, extra: Record<string, unknown> = {}) => ({ key, label, tone, headline, detail: '', missing: [] as string[], openPath: `/tools/${key}?client=c1`, openLabel: `${label} 열기`, action: null, ...extra })
+  const insights = [ins('policy-funding', '정책자금', 'good', '운전자금 1억 안팎 — 중진공 먼저', { amount: '최대 1억원', missing: ['재무제표'] }), ins('employment', '고용지원금', 'maybe', '청년 채용 계획이 있으면 검토'), ins('labcare', '연구소', 'need', '연구 전담 인력 정보가 필요해요')]
+  const vAsk = (q: string) => clientAsk(q, cs) as Extract<NonNullable<ReturnType<typeof clientAsk>>, { kind: 'verdict' }>
+  const v1 = clientVerdictResult(vAsk('한빛푸드 정책자금 돼?'), rec, insights as never)
+  check('D-767 판정 한 장 — 받은 판정 줄 그대로(이름표 · 한 줄 · 금액 · 더 필요한 것) · 모듈 열기 · 맞춤 추천', v1.ok && v1.rows[0].label === '정책자금 · 가능성 높음' && v1.rows[0].value === '운전자금 1억 안팎 — 중진공 먼저' && v1.rows[1].value === '최대 1억원' && (v1.notes ?? []).some((n) => n.includes('재무제표')) && v1.links[0].path === '/tools/policy-funding?client=c1' && v1.links.some((l) => l.path === '/ops/clients/c1?tab=smart') && v1.aiText.includes('운전자금 1억 안팎'), v1)
+  const v2 = clientVerdictResult(vAsk('한빛푸드 뭐부터 제안해?'), rec, insights as never)
+  const v3 = clientVerdictResult(vAsk('한빛푸드 창업감면 받을 수 있어?'), rec, insights as never)
+  check("D-767 '뭐부터 제안해?' = 가능성 있는 것만(자료 부족은 빼고) · 판정 없는 모듈은 지어내지 않음(ok 아님)", v2.rows.filter((r) => r.label.includes(' · ')).length === 2 && !v2.rows.some((r) => r.label.startsWith('연구소')) && !v3.ok && v3.rows.length === 0, { v2: v2.rows, v3: v3.title })
+  // D-768 돈 · 보낼 안내 · 도움말
+  check("D-768 돈 묻기 — 이번 달 · 지난달 · 매출/비용/남는 돈/받을 돈 · '어떻게 늘리지' · 급여 · 적기 말은 아님", pk('이번 달 매출 얼마야') === 'money:2026-12:revenue' && pk('지난달 얼마 벌었어') === 'money:2026-11:revenue' && pk('이번 달 남는 돈 얼마야') === 'money:2026-12:all' && pk('이번 달 비용 얼마 나갔어') === 'money:2026-12:cost' && pk('받을 돈 얼마 남았어') === 'money:2026-12:receivable' && pk('이번 달 매출 어떻게 늘리지') === 'null' && moneyAsk('대표 월급 얼마가 좋아', T) === null && moneyAsk('주유비 6만 원 비용으로 적어 줘', T) === null && moneyAsk('1월에 매출 얼마야', '2026-01-15')?.ym === '2026-01' && moneyAsk('지난달 매출 얼마야', '2026-01-15')?.ym === '2025-12')
+  const sum = monthSummary({ records: [rec], subscriptions: [], expenses: [{ id: 'e1', date: '2026-12-03', name: '주유비', category: 'travel', amount: 60_000, currency: 'KRW', payMethod: '', memo: '', clientId: '', createdAt: '', updatedAt: '' }], settings: DEFAULT_SETTINGS, incomes: [] }, '2026-12', T)
+  const mr = moneyResult(moneyAsk('이번 달 남는 돈 얼마야', T)!, sum)
+  check('D-768 돈 한 장 — 매출 · 비용 화면의 그 달 요약 그대로(들어온 돈 · 들어올 예정 · 나간 돈 6만 · 남는 돈) · [매출 · 비용 열기]', mr.rows.some((r) => r.label === '나간 돈' && r.value === '60,000원') && mr.rows.some((r) => r.label.startsWith('남는 돈') && r.value === `${sum.netSoFar.toLocaleString('ko-KR')}원`) && mr.rows.some((r) => r.label === '들어올 예정' && r.value.startsWith(`${sum.revenue.expected.toLocaleString('ko-KR')}원`)) && mr.links[0].path === '/money', mr.rows)
+  check("D-768 보낼 안내 묻기 — '오늘 보낼 안내 뭐 있어' · '누구한테 연락해야 돼' / 문구를 만들라는 말은 아님", pk('오늘 보낼 안내 뭐 있어') === 'notices' && pk('누구한테 연락해야 돼') === 'notices' && !noticeAsk('서류 요청 안내 문구 만들어 줘'))
+  const nr = noticeResult([{ key: 'k1', kind: 'meet', clientId: 'c1', companyName: '㈜한빛푸드', title: '내일 2차 미팅 · 오후 2시', text: '안녕하세요 김대표님', phone: '010-1234-5678', mark: { type: 'notice', id: 'x' }, rank: 1 }], { meet: '약속 안내' })
+  check('D-768 보낼 안내 한 장 — 업체 · 종류 · 한 줄(문구 · 전화는 싣지 않음) · [보낼 안내 판 열기] · 없으면 없다고', nr.rows[0].label === '㈜한빛푸드 · 약속 안내' && nr.rows[0].value === '내일 2차 미팅 · 오후 2시' && !JSON.stringify(nr).includes('010-1234') && !JSON.stringify(nr).includes('김대표님') && nr.links[0].path === '/?notices=1' && noticeResult([], {}).title.includes('없어요'), nr)
+  check("D-768 도움말 — '뭐라고 말하면 돼?' · '말로 뭘 시킬 수 있어' · '도움말' / '할 일에 어떻게 추가해?' 는 아님", pk('뭐라고 말하면 돼?') === 'help' && pk('말로 뭘 시킬 수 있어') === 'help' && pk('도움말') === 'help' && !helpAsk('할 일에 어떻게 추가해?') && !helpAsk('한솔테크 정책자금 어떻게 진행하면 좋을까?'))
+  const hp = helpResult(false, '한솔테크(주)')
+  const hb = helpResult(true, '한솔테크(주)')
+  const notHeard = [...SAY_GROUPS.flatMap((g) => g.says), ...(hp.says ?? [])].filter((say) => planCommand(say, { today: T, clients: cs }) === null && commandHandoff(say, T, { allowAssistant: true, clients: cs, search: (q) => (/일정/.test(q) ? [{ key: 'calendar', kind: 'screen', label: '일정', sublabel: '', path: '/ops/calendar' }] : []) }) === null)
+  check('D-768 도움말에 적은 말은 길잡이가 전부 알아듣는다(하나라도 못 알아들으면 실패) · 업체 이름을 넣은 보기 · 고객 계정엔 전문 모듈 보기 0', notHeard.length === 0 && (hp.says ?? []).some((x) => x === '한솔테크 전화번호 뭐야') && !(hb.says ?? []).some((x) => /월급|계산기|정책자금/.test(x)) && (hp.says ?? []).length <= 20 && (hp.says ?? []).includes('한솔테크 보낼 문구 줘') && (hp.says ?? []).includes('한솔테크 잔금 받았어') && (hp.says ?? [])[0] === '오늘 브리핑해 줘', { notHeard, says: hp.says })
+  // D-769 말로 쓰기
+  const mm = (q: string) => {
+    const m = memoCommand(q, cs)
+    return m ? `${m.clientId ?? ''}|${m.content}` : 'null'
+  }
+  check("D-769 메모 — 동사 뒤 글 · 동사 앞 글(업체 이름 뗌) · '…라고 기록해 줘' · 업체 없는 메모 / 물음 · 일정 말은 아님", mm('한솔테크 메모해 줘 대표님이 내년에 공장 옮긴대') === 'c3|대표님이 내년에 공장 옮긴대' && mm('한솔테크 대표님이 내년에 공장 옮긴대 메모해 줘') === 'c3|대표님이 내년에 공장 옮긴대' && mm('대성정밀 다음 주에 다시 통화하기로 함이라고 기록해 줘') === 'c2|다음 주에 다시 통화하기로 함' && mm('메모해 줘 은행 서류 챙기기') === '|은행 서류 챙기기' && mm('메모 어떻게 해?') === 'null' && mm('내일 일정에 메모해 줘 은행 가기') === 'null' && pk('한솔테크 메모해 줘 대표님이 내년에 공장 옮긴대') === 'memo', mm('한솔테크 대표님이 내년에 공장 옮긴대 메모해 줘'))
+  const mw = (q: string) => {
+    const w = moneyWrite(normalizeSpoken(q), T, cs)
+    return w ? `${w.kind}|${w.name}|${w.amount}|${w.date}|${w.category}|${w.clientId ?? ''}` : 'null'
+  }
+  check("D-769 비용 · 매출 적기 — 금액('6만 원' · '만 이천 원' · '23,000원' · '9천 원' · '12만 5천 원') · 어제 · 분류 짐작 · 업체 · 매출", mw('주유비 6만 원 비용으로 적어 줘') === 'expense|주유비|60000|2026-12-08|travel|' && mw('어제 점심 만 이천 원 비용 처리해 줘') === 'expense|점심|12000|2026-12-07|meal|' && mw('택시비 23,000원 비용') === 'expense|택시비|23000|2026-12-08|travel|' && mw('한솔테크 미팅 커피값 9천 원 비용으로 넣어 줘') === 'expense|한솔테크 미팅 커피값|9000|2026-12-08|meal|c3' && mw('회식 12만 5천 원 비용으로 넣어 줘') === 'expense|회식|125000|2026-12-08|meal|' && mw('강의료 50만 원 매출로 적어 줘') === 'income|강의료|500000|2026-12-08|lecture|', mw('어제 점심 만 이천 원 비용 처리해 줘'))
+  check("D-769 '오늘 주유비 6만 원 비용으로 적어 줘' 는 할 일이 아니라 비용 · 묻는 말('이번 달 비용 얼마야') · 금액 없는 말은 아님 · 낱말에 붙은 '만' 은 단위 아님", pk('오늘 주유비 6만 원 비용으로 적어 줘') === 'money-write' && pk('이번 달 비용 얼마야') === 'money:2026-12:cost' && mw('비용으로 적어 줘') === 'null' && spokenWon('점심만 2000원')?.won === 2000 && spokenWon('점심 만 2000 원')?.won === 12000 && spokenWon('1억 2천')?.won === 120_000_000 && normalizeSpoken('커피값 9천 원') === '커피값 9천 원')
+  check("D-769 방금 거 취소 — '방금 거 취소해 줘' · '되돌려 줘' · '취소' / 긴 말 · 다른 취소는 아님", undoCommand('방금 거 취소해 줘') && undoCommand('되돌려 줘') && undoCommand('취소') && undoCommand('아까 넣은 거 취소해 줘') && !undoCommand('한솔테크 미팅 취소됐다고 메모해 줘') && !undoCommand('계약 취소하면 위약금이 얼마야') && pk('방금 거 취소해 줘') === 'undo')
+  {
+    forgetUndo()
+    let ran = 0
+    const none = await runLastUndo(1000)
+    rememberUndo('할 일 2개 넣기', async () => void (ran += 1), 1000)
+    const kept = peekUndo(1000 + 4 * 60_000)?.label
+    const label = await runLastUndo(1000 + 4 * 60_000)
+    const again = await runLastUndo(1000 + 4 * 60_000)
+    rememberUndo('옛일', async () => void (ran += 10), 1000)
+    const old = await runLastUndo(1000 + 6 * 60_000)
+    check('D-769 되돌리기 기억 — 마지막 하나 · 한 번만 · 5분 지나면 없음', none === null && kept === '할 일 2개 넣기' && label === '할 일 2개 넣기' && again === null && old === null && ran === 1, { none, kept, label, again, old, ran })
+  }
+  const st = (q: string) => {
+    const c = settingCommand(q)
+    return c ? `${c.key}=${c.value}` : 'null'
+  }
+  check("D-769 설정 말 — 글자 크게/작게/매우 크게/기본 · 할 일 확인 후/바로 · 답 소리 켜기/끄기 / 묻는 말은 아님", st('글자 크게 해 줘') === 'text-scale=up' && st('글자 좀 작게') === 'text-scale=down' && st('글씨 매우 크게 해 줘') === 'text-scale=extra_large' && st('글자 기본으로 바꿔 줘') === 'text-scale=default' && st('할 일은 확인하고 넣어 줘') === 'voice-todo=confirm' && st('할 일은 묻지 말고 바로 넣어 줘') === 'voice-todo=auto' && st('답은 소리로 읽어 줘') === 'speak=on' && st('답 소리 꺼 줘') === 'speak=off' && st('글자 크기 어떻게 바꿔?') === 'null' && st('오늘 할 일 넣어 줘') === 'null')
+  const pl = (q: string) => planCommand(q, { today: T, clients: cs })
+  check('D-767 ~ D-769 실행 갈래 — 묻기는 결과 한 장(runnable) · 업체 한 줄 · 보낼 안내 · 도움말은 AI 로 안 이어짐(cardOnly) · 쓰기 · 취소 · 설정은 그 자리에서(넘기지 않음)', runnable(pl('한빛푸드 전화번호 뭐야')) && cardOnly(pl('한빛푸드 전화번호 뭐야')) && runnable(pl('한빛푸드 정책자금 돼?')) && !cardOnly(pl('한빛푸드 정책자금 돼?')) && cardOnly(pl('오늘 보낼 안내 뭐 있어')) && cardOnly(pl('도움말')) && !cardOnly(pl('이번 달 매출 얼마야')) && !runnable(pl('주유비 6만 원 비용으로 적어 줘')) && commandHandoff('글자 크게 해 줘', T, { allowAssistant: true, clients: cs }) === null && commandHandoff('방금 거 취소해 줘', T, { allowAssistant: true, clients: cs }) === null && commandHandoff('주유비 6만 원 비용으로 적어 줘', T, { allowAssistant: true, clients: cs })?.label.includes('비용 적기') === true)
+  check("D-770 소리로 읽을 글 — 기호는 쉼으로 · 200자까지", speakable('㈜한빛푸드 — 정책자금 가능성 높음 · 외 1개') === '㈜한빛푸드, 정책자금 가능성 높음, 외 1개' && speakable('x'.repeat(300)).length === 200 && speakable("글자 크기를 '크게' 로 바꿨어요") === '글자 크기를 크게 로 바꿨어요', speakable('㈜한빛푸드 — 정책자금 가능성 높음 · 외 1개'))
+}
+
+// 24. D-771 말로 수금 확인 · D-772 오늘 브리핑
+{
+  const T = '2026-12-09'
+  const cs = [{ id: 'c1', companyName: '㈜한빛푸드' }, { id: 'c2', companyName: '대성정밀' }, { id: 'c3', companyName: '한솔테크(주)' }]
+  const pk = (q: string) => {
+    const p = planCommand(q, { today: T, clients: cs })
+    if (!p) return 'null'
+    if (p.kind === 'fee') return `fee:${p.cmd.clientId}:${p.cmd.words.join('+')}:${p.cmd.amount ?? ''}:${p.cmd.sure ? 'sure' : 'ask'}`
+    return p.kind
+  }
+  check("D-771 수금 확인 — '잔금 받았어'(한 번 묻기) · '계약금 입금 처리해 줘'(바로) · '300만 원 들어왔어' · '받았다고 적어 줘' · '입금 확인해 줘'(한 번 묻기)", pk('한솔테크 잔금 받았어') === 'fee:c3:잔금::ask' && pk('한빛푸드 계약금 입금 처리해 줘') === 'fee:c1:계약금::sure' && pk('대성정밀 300만 원 들어왔어') === 'fee:c2::3000000:ask' && pk('한솔테크 성공보수 받았다고 적어 줘') === 'fee:c3:성공보수::sure' && pk('한빛푸드 착수금 입금 확인해 줘') === 'fee:c1:계약금::ask' && pk('한솔테크 잔금 입금됐어요') === 'fee:c3:잔금::ask', [pk('한솔테크 잔금 받았어'), pk('한빛푸드 계약금 입금 처리해 줘'), pk('대성정밀 300만 원 들어왔어'), pk('한솔테크 성공보수 받았다고 적어 줘'), pk('한빛푸드 착수금 입금 확인해 줘'), pk('한솔테크 잔금 입금됐어요')])
+  check("D-771 묻는 말 · 아직 안 받은 말 · 청구하라는 말 · 업체 없는 말 · 돈 말이 없는 말은 수금 확인이 아님", ['한솔테크 잔금 받았나?', '한솔테크 잔금 언제 들어와', '한솔테크 잔금 아직 안 받았어', '한솔테크 잔금 청구해 줘', '잔금 받았어', '한솔테크 서류 받았어', '한솔테크 잔금 받으면 알려 줘', '한솔테크 잔금 다음 주에 받기로 했어', '한솔테크 잔금 받았다고 메모해 줘'].every((q) => !pk(q).startsWith('fee')) && pk('한솔테크 잔금 받았다고 메모해 줘') === 'memo' && pk('한솔테크 받을 돈 얼마야') === 'client', ['한솔테크 잔금 받았나?', '한솔테크 잔금 언제 들어와', '한솔테크 잔금 아직 안 받았어', '한솔테크 잔금 청구해 줘', '잔금 받았어', '한솔테크 서류 받았어', '한솔테크 잔금 받으면 알려 줘', '한솔테크 잔금 다음 주에 받기로 했어', '한솔테크 잔금 받았다고 메모해 줘'].map((q) => `${q} → ${pk(q)}`))
+  const fee = (id: string, kind: string, label: string, amount: number | null, dueDate: string, receivedAt: string | null = null) => ({ id, serviceKey: null, kind, label, amount, agentFee: 500_000, agentName: '박영업', agentPaidAt: null, dueDate, receivedAt, note: '' })
+  const rec = normalizeClientOps({ id: 'c3', companyName: '한솔테크(주)', fees: [fee('f1', 'deposit', '계약금', 1_000_000, '2026-11-01', '2026-11-02'), fee('f2', 'interim', '잔금', 3_000_000, '2026-12-01'), fee('f3', 'success', '정책자금 성공보수', 5_000_000, '')] } as never)
+  const fc = (q: string) => feeCommand(q, cs)!
+  const m1 = matchFees(fc('한솔테크 잔금 받았어'), rec)
+  const m2 = matchFees(fc('한솔테크 돈 들어왔어'), rec)
+  const m3 = matchFees(fc('한솔테크 500만 원 들어왔어'), rec)
+  const m4 = matchFees(fc('한솔테크 계약금 받았어'), rec)
+  const m5 = matchFees(fc('한솔테크 성공보수 입금 처리해 줘'), rec)
+  check('D-771 어느 돈인지 — 이름으로 하나 · 이름 없이 여럿이면 고르기 · 금액으로 하나 · 이미 받은 이름이면 남은 것 가운데 고르기(딱 맞지 않음) · 이름이 글자 그대로 없으면 종류로', m1.picked?.id === 'f2' && m1.exact && m2.picked === null && m2.choices.map((f) => f.id).join() === 'f2,f3' && m3.picked?.id === 'f3' && m3.exact && m4.picked === null && !m4.exact && m4.choices.length === 2 && m5.picked?.id === 'f3' && m5.exact, { m1: m1.picked?.id, m2: m2.choices.map((f) => f.id), m3: m3.picked?.id, m4: [m4.picked?.id, m4.exact, m4.choices.length], m5: m5.picked?.id })
+  const ask = feeAskResult(fc('한솔테크 잔금 받았어'), rec, m1.picked!, T)
+  const pick = feePickResult(fc('한솔테크 돈 들어왔어'), rec, m2.choices, T)
+  const saved = withFee(rec, 'f2', { receivedAt: T })
+  const done = feeDoneResult(saved, m1.picked!, T, '한솔테크(주) 잔금 입금 확인')
+  const allPaid = normalizeClientOps({ id: 'c3', companyName: '한솔테크(주)', fees: [fee('f1', 'deposit', '계약금', 1_000_000, '2026-11-01', '2026-11-02')] } as never)
+  const none = feeNoneResult(fc('한솔테크 잔금 입금 처리해 줘'), allPaid)
+  const flat = (r: { title: string; rows: { label: string; value: string }[]; notes?: string[]; actions?: { label: string }[] }) => [r.title, ...r.rows.map((x) => `${x.label} ${x.value}`), ...(r.notes ?? []), ...(r.actions ?? []).map((a) => a.label)].join(' / ')
+  check("D-771 한 번 묻기 판 — 지금 상태(받을 날 지남) · [오늘(12/9) 입금으로 적기] 하나 · 영업자 이름 · 수수료 0", ask.rows[0].value === '3,000,000원 · 받을 날 12/1 지남' && ask.actions?.length === 1 && ask.actions[0].id === 'f2' && ask.actions[0].label === '오늘(12/9) 입금으로 적기' && ask.actions[0].primary === true && !/박영업|500,000/.test(flat(ask)), flat(ask))
+  check('D-771 고르기 판 — 안 받은 돈마다 단추(이름 · 금액) · 받을 날 미정 · 영업자 이름 0', pick.actions?.map((a) => a.label).join(' | ') === '잔금 3,000,000원 | 정책자금 성공보수 5,000,000원' && pick.rows[1].value === '5,000,000원 · 받을 날 미정' && !/박영업/.test(flat(pick)), flat(pick))
+  check("D-771 적은 뒤 — 업체 기록에 입금 확인 한 줄(돈 탭과 같은 길) · 결과 '오늘 입금으로 적었어요' · 아직 받을 돈 n건 · 합계 / 안 받은 돈이 없으면 그렇게 말함(ok 아님) · 저장된 대화에는 단추가 안 남음", saved.fees.find((f) => f.id === 'f2')?.receivedAt === T && saved.activity.some((a) => a.kind === 'fee_received') && done.title === '한솔테크(주) 잔금 3,000,000원 — 오늘 입금으로 적었어요' && done.rows[1].value === '1건 · 5,000,000원' && none.ok === false && /안 받은 돈이 없어요/.test(none.title) && commandOf(JSON.parse(JSON.stringify(ask)))?.actions === undefined, { done: flat(done), none: none.title })
+  check("D-771 넘기기 — 분명히 시킨 말만 AI 비서로 · '받았어' 는 그 대화창이 그대로(가로채지 않음) · 알아들은 것 한 줄", commandHandoff('한솔테크 잔금 입금 처리해 줘', T, { allowAssistant: true, clients: cs })?.label.includes('입금 확인') === true && commandHandoff('한솔테크 잔금 받았어', T, { allowAssistant: true, clients: cs }) === null && planHeard(planCommand('한솔테크 잔금 받았어', { today: T, clients: cs })!) === '한솔테크(주) 잔금 입금 확인' && !runnable(planCommand('한솔테크 잔금 받았어', { today: T, clients: cs })))
+  check("D-767 고침 — 들은 말('잔금 다음 주에 준대' · '공장 옮긴대' · '미수금 있대')은 업체 물음이 아님(대화가 받아 적음) · 되묻는 말('연락처 뭐더라' · '알려 줄래')은 물음 그대로", pk('한솔테크 대표님이 잔금 다음 주에 준대') === 'null' && pk('한솔테크 미수금 있대') === 'null' && pk('한솔테크 잔금 다음 주에 준다고 했어') === 'null' && pk('한솔테크 연락처 뭐더라') === 'client' && pk('한솔테크 전화번호 알려 줄래요') === 'client' && pk('한솔테크 잔금 들어왔대') === 'fee:c3:잔금::ask', [pk('한솔테크 대표님이 잔금 다음 주에 준대'), pk('한솔테크 미수금 있대'), pk('한솔테크 연락처 뭐더라'), pk('한솔테크 전화번호 알려 줄래요'), pk('한솔테크 잔금 들어왔대')])
+  // D-773 보낼 문구
+  const tk = (q: string) => {
+    const p = planCommand(q, { today: T, clients: cs })
+    return p?.kind === 'client' && p.ask.kind === 'text' ? `text:${p.ask.clientId}:${p.ask.kinds.join('+')}` : p ? p.kind : 'null'
+  }
+  check("D-773 보낼 문구 말 — 약속 · 서류 · 입금 · 첫 인사 · 종류 없이 / '보여 줘' 가 업체 화면 열기로 안 감 · 새로 써야 하는 글(감사 · 견적 · 새해)과 업체 없는 말 · 보냈다는 말 · 메모는 아님", tk('한솔테크 약속 안내 문구 줘') === 'text:c3:meet' && tk('한솔테크 서류 요청 문구 만들어 줘') === 'text:c3:docs+got' && tk('한솔테크 입금 안내 문자 보여 줘') === 'text:c3:fee' && tk('한솔테크 첫 인사 문구') === 'text:c3:hello' && tk('대성정밀 보낼 문구 줘') === 'text:c2:' && tk('대성정밀 카톡 문구 뭐 보내면 돼') === 'text:c2:' && tk('한솔테크 미팅 후 감사 문자 써 줘') === 'null' && tk('한솔테크 견적 안내 문자 써 줘') === 'null' && tk('한솔테크 대표님께 보낼 새해 인사 문자 써 줘') === 'null' && tk('카톡 문구 써 줘') === 'null' && tk('한솔테크 문자 보냈다고 메모해 줘') === 'memo' && !tk('한솔테크 서류 독촉 문자 보냈어').startsWith('text'), [tk('한솔테크 약속 안내 문구 줘'), tk('한솔테크 서류 요청 문구 만들어 줘'), tk('한솔테크 입금 안내 문자 보여 줘'), tk('한솔테크 첫 인사 문구'), tk('대성정밀 보낼 문구 줘'), tk('대성정밀 카톡 문구 뭐 보내면 돼'), tk('한솔테크 미팅 후 감사 문자 써 줘'), tk('한솔테크 문자 보냈다고 메모해 줘')])
+  {
+    const ta = (q: string) => {
+      const a = clientAsk(q, cs)
+      if (a?.kind !== 'text') throw new Error(`문구 물음이 아님: ${q}`)
+      return a
+    }
+    const ns = [
+      { key: 'n1', kind: 'fee', clientId: 'c3', companyName: '한솔테크(주)', title: '잔금 300만원 · 예정일 8일 지남', text: '안녕하세요 김대표님, 잔금 3,000,000원 입금 부탁드립니다.', phone: '010-2345-6789', mark: { type: 'notice', id: 'x' }, rank: 2 },
+      { key: 'n2', kind: 'meet', clientId: 'c3', companyName: '한솔테크(주)', title: '내일 2차 미팅 · 오후 2시', text: '내일 오후 2시에 뵙겠습니다.', phone: '', mark: { type: 'notice', id: 'y' }, rank: 1 },
+      { key: 'n3', kind: 'fee', clientId: 'c1', companyName: '㈜한빛푸드', title: '다른 업체', text: '다른 업체 글', phone: '', mark: { type: 'notice', id: 'z' }, rank: 2 },
+    ] as never[]
+    const KW = { fee: '입금 안내', meet: '약속 안내', docs: '서류 다시 부탁', got: '받았다고 알리기', hello: '첫 인사' }
+    const all = clientTextResult(ta('한솔테크 보낼 문구 줘'), rec, ns, KW, T)
+    const feeOnly = clientTextResult(ta('한솔테크 입금 안내 문자 보여 줘'), rec, ns, KW, T)
+    const noneR = clientTextResult(ta('한솔테크 첫 인사 문구'), rec, ns, KW, T)
+    const docRec = normalizeClientOps({ id: 'c3', companyName: '한솔테크(주)', docRequests: [{ id: 'r1', sentAt: '2026-12-08', sentAtIso: '2026-12-08T01:00:00Z', title: '서류 요청', items: [{ id: 'i1', label: '재무제표' }, { id: 'i2', label: '4대보험 가입자 명부' }] }] } as never)
+    const docsR = clientTextResult(ta('한솔테크 서류 요청 문구 만들어 줘'), docRec, [], KW, T)
+    const noDocs = clientTextResult(ta('한솔테크 서류 요청 문구 만들어 줘'), rec, [], KW, T)
+    check('D-773 보낼 문구 한 장 — 그 업체 것만(다른 업체 글 0) · 종류로 거름 · 글은 보낼 안내 판 그대로 · 머리 글 · AI 에 사람 이름 · 전화 0 · [보낼 안내 판 열기]', all.texts?.length === 2 && feeOnly.texts?.length === 1 && feeOnly.texts[0].body === '안녕하세요 김대표님, 잔금 3,000,000원 입금 부탁드립니다.' && feeOnly.texts[0].tag === '입금 안내' && !/김대표|010/.test(all.title) && all.aiText === '' && all.links[0].path === '/?notices=1' && !JSON.stringify(all).includes('다른 업체 글') && cardOnly(planCommand('한솔테크 보낼 문구 줘', { today: T, clients: cs })), { title: all.title, texts: all.texts?.map((t) => t.title) })
+    check("D-773 보낼 것이 없으면 그렇게 말함(지어내지 않음) · 서류를 물었는데 다시 부탁할 때가 아니면 아직 안 받은 서류로 요청 문구(서류 이름만) · 부탁할 서류도 없으면 없다고", noneR.ok === false && /보낼 안내가 없어요/.test(noneR.title) && docsR.ok && docsR.texts?.length === 1 && /재무제표/.test(docsR.texts[0].body) && /4대보험 가입자 명부/.test(docsR.texts[0].body) && docsR.links[0].label === '서류함 열기' && noDocs.ok === false && /부탁할 서류가 없어요/.test(noDocs.title), { none: noneR.title, docs: docsR.texts?.[0]?.body, noDocs: noDocs.title })
+  }
+  // D-774 업체 화면의 깊은 길
+  const op = (q: string, basic = false) => {
+    const p = planCommand(q, { today: T, clients: cs, basic })
+    return p?.kind === 'open' ? p.path : p ? p.kind : 'null'
+  }
+  check("D-774 깊은 길 — 말하기 대본 · 진단서 · 월간/연간 보고 · 사례로 글/짧은 영상(그 화면이 받는 주소 값 그대로) / 풀어 쓸 물음 · 끝낸 말 · 메모 · 업체 없는 말은 아님 · 고객 계정엔 전문 길 닫힘(사례 글은 열림)", op('한솔테크 말하기 대본 보여 줘') === '/ops/clients/c3?tab=smart&talk=1' && op('한솔테크 진단서 뽑아 줘') === '/ops/clients/c3?tab=smart&diag=1' && op('대성정밀 월간 보고 만들어 줘') === '/ops/clients/c2?tab=portal&make=monthly' && op('대성정밀 연간 보고 만들어 줘') === '/ops/clients/c2?tab=portal&make=annual' && op('한솔테크 사례로 스레드 글 써 줘') === '/marketing/threads?case=c3' && op('한솔테크 사례로 릴스 대본 써 줘') === '/marketing/shorts?case=c3' && op('한솔테크 미팅 대본 어떻게 쓰면 좋을까') === 'null' && op('한솔테크 대본 연습했어') === 'todo-edit' && op('한솔테크 말하기 대본 보여 줘라고 메모해 줘') === 'memo' && op('릴스 대본 써 줘') === 'content' && op('한솔테크 맞춤 추천 열어 줘') === '/ops/clients/c3?tab=smart' && op('한솔테크 진단서 뽑아 줘', true) === 'null' && op('한솔테크 사례로 스레드 글 써 줘', true) === '/marketing/threads?case=c3', [op('한솔테크 말하기 대본 보여 줘'), op('한솔테크 진단서 뽑아 줘'), op('대성정밀 월간 보고 만들어 줘'), op('한솔테크 사례로 릴스 대본 써 줘'), op('한솔테크 미팅 대본 어떻게 쓰면 좋을까'), op('한솔테크 진단서 뽑아 줘', true)])
+  // D-772 오늘 브리핑
+  check("D-772 브리핑 말 — '오늘 브리핑해 줘' · '아침 보고' · '오늘 뭐 있어' · '오늘 현황 알려 줘' / 일정 묻기 · 미팅 준비 · 순서 묻기 · 업체 이름이 있으면 아님", pk('오늘 브리핑해 줘') === 'brief' && pk('아침 보고 해 줘') === 'brief' && pk('오늘 뭐 있어') === 'brief' && pk('오늘 현황 알려 줘') === 'brief' && pk('오늘 일정 브리핑해 줘') === 'schedule' && pk('오늘 일정 뭐 있어') === 'schedule' && pk('오늘 뭐부터 해야 돼') !== 'brief' && pk('한솔테크 미팅 브리핑해 줘') !== 'brief' && pk('한솔테크 브리핑해 줘') !== 'brief' && pk('이번 주 브리핑해 줘') !== 'brief' && pk('오늘 한 일 정리해 줘') !== 'brief' && !briefAsk('오늘 콘텐츠 뭐 있어 만들어 줘') && runnable(planCommand('오늘 브리핑해 줘', { today: T, clients: cs })) && cardOnly(planCommand('오늘 브리핑해 줘', { today: T, clients: cs })), [pk('오늘 브리핑해 줘'), pk('아침 보고 해 줘'), pk('오늘 뭐 있어'), pk('오늘 현황 알려 줘'), pk('오늘 일정 브리핑해 줘'), pk('오늘 뭐부터 해야 돼'), pk('한솔테크 미팅 브리핑해 줘'), pk('한솔테크 브리핑해 줘')])
+  const je = (id: string, content: string, dueDate: string, extra: Partial<JournalEntry> = {}): JournalEntry => ({ id, workspaceId: null, userId: null, entryType: 'follow_up', entryDate: '2026-12-01', content, clientId: null, serviceKey: null, dueDate, completed: false, completedAt: null, pinned: false, createdAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z', ...extra }) as JournalEntry
+  const entries = [je('a', '견적서 보내기', '2026-12-05', { clientId: 'c2' }), je('b', '잔금 청구', '2026-12-09'), je('c', '세무사 통화', '2026-12-09', { completed: true }), je('d', '블로그 글 올리기', '', { pinned: true }), je('e', '다음 주 미팅 준비', '2026-12-15')]
+  const br = briefResult({ today: T, entries, clients: [{ id: 'c1', companyName: '㈜한빛푸드', nextAction: '2차 미팅', nextActionDueDate: T }, { id: 'c2', companyName: '대성정밀' }], notices: [{ key: 'n1', kind: 'meet', companyName: '㈜한빛푸드', title: '약속 안내', rank: 1 } as never, { key: 'n2', kind: 'docs', companyName: '대성정밀', title: '서류', rank: 2 } as never], kindWord: { meet: '약속 안내', docs: '서류 다시 부탁' }, overdue: { count: 1, sum: 3_000_000, first: '한솔테크(주)' } })
+  const quiet = briefResult({ today: T, entries: [], clients: [], notices: [], kindWord: {}, overdue: { count: 0, sum: 0, first: '' } })
+  const doneAll = briefResult({ today: T, entries: [je('c', '세무사 통화', '2026-12-09', { completed: true })], clients: [], notices: [], kindWord: {}, overdue: { count: 0, sum: 0, first: '' } })
+  const onlyLate = briefResult({ today: T, entries: [je('a', '견적서 보내기', '2026-12-05')], clients: [], notices: [], kindWord: {}, overdue: { count: 0, sum: 0, first: '' } })
+  check("D-772 머리 글 — 0개인 것은 말하지 않음('할 일 0개' 없음) · 오늘 것을 다 끝냈으면 그렇게", onlyLate.title === '오늘 — 늦은 것 1개' && doneAll.title === '오늘 할 일은 다 끝냈어요' && doneAll.rows[0].value === '1개 모두 끝냈어요', { onlyLate: onlyLate.title, doneAll: doneAll.title })
+  check('D-772 브리핑 한 장 — 머리 한 줄(할 일 · 늦은 것 · 약속 · 보낼 안내 · 지난 돈) · 줄마다 첫 것 + 외 n · 링크 셋 · AI 로 안 넘김 / 아무것도 없으면 그렇게 말함', br.title === '오늘 — 할 일 1개 · 늦은 것 1개 · 약속 1건 · 보낼 안내 2건 · 받을 날 지난 돈 1곳' && br.rows.map((r) => `${r.label}=${r.value}`).join(' | ') === '늦은 할 일 1개=견적서 보내기 · 대성정밀 | 오늘 할 일 1개 남음=잔금 청구 | 매일 하는 일=1개 남음 — 블로그 글 올리기 | 업체 약속 1건=㈜한빛푸드 · 2차 미팅 | 보낼 안내 2건=㈜한빛푸드 · 약속 안내 외 1건 | 받을 날 지난 돈 1곳=3,000,000원 — 한솔테크(주)' && br.links.length === 3 && br.aiText === '' && quiet.title === '오늘은 잡힌 일이 없어요 — 급한 것도 없어요' && quiet.rows.length === 0 && quiet.links.length === 1, { title: br.title, rows: br.rows.map((r) => `${r.label}=${r.value}`) })
 }
 
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)

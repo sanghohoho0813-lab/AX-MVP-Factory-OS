@@ -13,7 +13,7 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState, type Key
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Brain, Building2, Check, ChevronRight, Download, History, ListIcon, ListTodo, Loader2, MessageSquarePlus, MessageSquareText, Mic, Paperclip, SendHorizontal, Square, X } from 'lucide-react'
 import { planCommand, type CommandPlan } from '../services/command/router'
-import { runCommand, runnable } from '../services/command/runner'
+import { cardOnly, runCommand, runnable } from '../services/command/runner'
 import { commandSection, type CommandResult } from '../services/command/types'
 import { startJob } from '../services/jobs/jobBus'
 import { useLazyScreenSearch, type ScreenSearchFn } from '../components/guide/useLazyScreenSearch'
@@ -25,6 +25,11 @@ import { TodoCommandCard } from '../components/home/TodoCommandCard'
 import { useTodoCommand } from '../components/home/useTodoCommand'
 import { TodoEditCard } from '../components/home/TodoEditCard'
 import { useTodoEdit } from '../components/home/useTodoEdit'
+import { isQuickPlan, useQuickAct } from '../components/home/useQuickAct'
+import { useFeeAct } from '../components/home/useFeeAct'
+import { useClientSaveNews } from '../services/clientSaveNews'
+import { CommandResultCard } from '../components/command/CommandResultCard'
+import { speakResult } from '../lib/speakPref'
 import { homeAliases } from '../services/homeAsk/homeAskStore'
 import { AuthContext } from '../auth/authContext'
 import { useAiAssistAccess } from '../auth/ownerAiAccess'
@@ -41,7 +46,7 @@ import { outboundNotices } from '../services/outbound'
 import { createJournalEntry, listJournal } from '../services/journalService'
 import { AssistError } from '../services/aiAssist/client'
 import { dueFromWhen, todoText } from '../services/aiAssist/actions'
-import { BotBubble, BotRow } from '../components/chat/bubbles'
+import { BotBubble, BotRow, MeBubble } from '../components/chat/bubbles'
 import { AssistantMessage, UserMessage, type AnswerActions } from '../components/assistant/AnswerBlock'
 import { MiniMarkdown } from '../components/assistant/MiniMarkdown'
 import { ActivityPanel, DocPanel, MemoryPanel, activityMeta } from '../components/assistant/SidePanel'
@@ -110,6 +115,8 @@ export function AssistantPage() {
   // D-712 가운데 화면에서 AI 로 한 일(이번 달 + 지난달 · 모든 기기)
   const [activities, setActivities] = useState<ActivityEntry[]>([])
   const [clients, setClients] = useState<ClientOpsRecord[]>([])
+  // D-771 말로 수금 확인 뒤 — 저장된 업체 판을 이 화면 목록에도(다음 물음 · 되돌리기가 최신 판을 보게)
+  useClientSaveNews(setClients)
   const [journal, setJournal] = useState<JournalEntry[]>([])
   const [loaded, setLoaded] = useState(false)
   const [loadError, setLoadError] = useState('')
@@ -342,6 +349,10 @@ export function AssistantPage() {
     onRecorded: () => void listJournal(ws).then(setJournal).catch(() => undefined),
     onMiss: (q) => void sendRef.current(q, [], undefined, true),
   })
+  // D-769 말로 쓰기 — 메모 · 비용/매출 적기 · 방금 거 취소 · 설정 말(오늘 대화창과 같은 길)
+  const quick = useQuickAct({ clientName, onRecorded: () => void listJournal(ws).then(setJournal).catch(() => undefined) })
+  // D-771 말로 수금 확인 — 오늘 대화창과 같은 길
+  const feeAct = useFeeAct({ records: () => clients })
   const send = async (raw: string, attach: ChatAttachment[] = files, base?: Conversation, plain = false) => {
     const question = raw.trim()
     const start = base ?? active
@@ -357,12 +368,31 @@ export function AssistantPage() {
     if (plan?.kind === 'todo') {
       setText('')
       todoEdit.close()
+      feeAct.fold()
       todo.start(question, plan.items, start.clientId)
+      return
+    }
+    // D-771 받았다는 말인데 안 받은 돈이 없으면 가로채지 않는다(보통 물음으로)
+    if (plan?.kind === 'fee' && feeAct.run(question, plan.cmd)) {
+      setText('')
+      todo.fold()
+      todoEdit.fold()
+      quick.fold()
+      return
+    }
+    if (isQuickPlan(plan)) {
+      setText('')
+      todo.fold()
+      todoEdit.fold()
+      feeAct.fold()
+      quick.run(question, plan)
       return
     }
     if (plan?.kind === 'todo-edit') {
       setText('')
       todo.fold()
+      quick.fold()
+      feeAct.fold()
       todoEdit.start(question, plan.cmd)
       return
     }
@@ -379,6 +409,8 @@ export function AssistantPage() {
     }
     todo.fold()
     todoEdit.fold()
+    quick.fold()
+    feeAct.fold()
     const now = nowIso()
     const isNew = !convsRef.current.some((c) => c.id === start.id)
     const userMsg: ChatMessage = { id: `m_${generateId()}`, role: 'user', text: question, at: now, ...(attach.length ? { attachments: attach } : {}) }
@@ -388,6 +420,12 @@ export function AssistantPage() {
     setActiveId(conv.id)
     setText('')
     setFiles([])
+    /** D-748 · D-768 매출 · 비용 화면이 쓰는 자료(물을 때만 읽는다) */
+    const loadMoney = async () => {
+      const f = await import('../services/finance/financeStore')
+      const [subscriptions, expenses, settings, incomes] = await Promise.all([f.listSubscriptions(ws), f.listExpenses(ws), f.loadSettings(ws), f.listIncomes(ws)])
+      return { subscriptions, expenses, settings, incomes }
+    }
     const abort = new AbortController()
     setBusyOf(conv.id, () => ({ convId: conv.id, startedAt: Date.now(), sent: null, abort }))
     const ask = question || '첨부한 글을 정리해 줘'
@@ -395,15 +433,16 @@ export function AssistantPage() {
     let moduleResult: CommandResult | null = null
     if (runnable(plan)) {
       try {
-        moduleResult = await runCommand(plan, { workspaceId: ws, today, clients, loadJournal: async () => journal, source: 'assistant', path: `/assistant?c=${conv.id}`, seenIf: () => mountedRef.current && activeIdRef.current === conv.id && document.visibilityState === 'visible' })
+        moduleResult = await runCommand(plan, { workspaceId: ws, today, clients, records: clients, usable: (k: string) => featureUsable(ent, k), loadMoney, loadJournal: async () => journal, source: 'assistant', path: `/assistant?c=${conv.id}`, seenIf: () => mountedRef.current && activeIdRef.current === conv.id && document.visibilityState === 'visible' })
       } catch {
         moduleResult = null
       }
       if (moduleResult) {
+        speakResult(moduleResult.title)
         conv = withMessage(currentConv(conv.id) ?? conv, { id: `m_${generateId()}`, role: 'assistant', text: moduleResult.title, at: nowIso(), command: moduleResult, note: '모듈 계산(규칙)' }, nowIso())
         putConv(conv)
-        // 일정 묻기 · 계산이 안 된 것은 결과 한 장으로 끝(AI 를 다시 부르지 않는다)
-        if (plan?.kind === 'schedule' || !moduleResult.ok) {
+        // 일정 묻기 · 업체 한 줄(사람 이름 · 전화) · 계산이 안 된 것은 결과 한 장으로 끝(AI 를 다시 부르지 않는다) — 업체 판정은 자료가 모자라도 AI 가 이어서 설명
+        if (cardOnly(plan) || (!moduleResult.ok && plan?.kind !== 'client')) {
           setBusyOf(conv.id, () => undefined)
           return
         }
@@ -424,12 +463,9 @@ export function AssistantPage() {
         activities,
         // D-748 물음이 고객 전체 · 내 돈을 가리킬 때만 — 고객 관리 카드 띠와 같은 권한 · 매출 · 비용 화면과 같은 자료
         usable: (k: string) => featureUsable(ent, k),
-        loadMoney: async () => {
-          const f = await import('../services/finance/financeStore')
-          const [subscriptions, expenses, settings, incomes] = await Promise.all([f.listSubscriptions(ws), f.listExpenses(ws), f.loadSettings(ws), f.listIncomes(ws)])
-          return { subscriptions, expenses, settings, incomes }
-        },
-        extra: moduleResult ? [commandSection(moduleResult)] : undefined,
+        loadMoney,
+        // 업체 판정 · 돈은 '물어본 업체' · '돈' 묶음에 같은 칸이 이미 있다(두 번 보내지 않는다)
+        extra: moduleResult && plan?.kind !== 'client' && plan?.kind !== 'money' ? [commandSection(moduleResult)] : undefined,
       })
       setBusyOf(conv.id, (b) => (b ? { ...b, sent: ctx.sent } : b))
       const res = await runTurn(ctx, moduleResult ? `${ask}\n(위 '모듈 계산 결과' 의 숫자 · 글은 그대로 두고, 무엇부터 하면 좋은지 · 조심할 점만 짧게 덧붙여 줘)` : ask, abort.signal, (t) => setBusyOf(conv.id, (b) => (b ? { ...b, preview: t } : b)))
@@ -576,6 +612,10 @@ export function AssistantPage() {
   }
 
   const act: AnswerActions = {
+    say: (t) => {
+      setText(t)
+      window.setTimeout(() => inputRef.current?.focus(), 0)
+    },
     openDoc: (msgId, index) => setPanel({ kind: 'doc', msgId, index }),
     undoMemory: (msgId, memoryId) => {
       setMemories((list) => list.filter((m) => m.id !== memoryId))
@@ -1034,6 +1074,24 @@ export function AssistantPage() {
               onUndo={() => void todo.undo()}
               onOpenCalendar={() => navigate('/ops/calendar')}
             />
+          </div>
+        ) : null}
+        {quick.state ? (
+          // D-769 말로 쓰기 결과 — 오늘 대화창과 같은 한 장
+          <div className="max-h-[55%] shrink-0 overflow-y-auto border-t border-slate-200 px-3 pt-3 pb-3" data-testid="as-quick" data-busy={quick.state.busy ? '1' : '0'}>
+            <div className="mx-auto flex w-full max-w-3xl flex-col gap-2">
+              <MeBubble>{quick.state.q}</MeBubble>
+              {quick.state.result ? <CommandResultCard result={quick.state.result} testId="home-quick-card" onUndo={quick.state.undo ? quick.undo : undefined} onClose={quick.close} busy={quick.state.busy} /> : <p className="t-sub px-2 text-slate-500">하는 중…</p>}
+            </div>
+          </div>
+        ) : null}
+        {feeAct.state ? (
+          // D-771 말로 수금 확인 — 오늘 대화창과 같은 한 장(한 번 누르기 · 되돌리기)
+          <div className="max-h-[55%] shrink-0 overflow-y-auto border-t border-slate-200 px-3 pt-3 pb-3" data-testid="as-fee" data-busy={feeAct.state.busy ? '1' : '0'}>
+            <div className="mx-auto flex w-full max-w-3xl flex-col gap-2">
+              <MeBubble>{feeAct.state.q}</MeBubble>
+              <CommandResultCard result={feeAct.state.result} testId="home-fee-card" onAction={feeAct.state.undo ? undefined : feeAct.act} onUndo={feeAct.state.undo ? feeAct.undo : undefined} onClose={feeAct.close} busy={feeAct.state.busy} />
+            </div>
           </div>
         ) : null}
         {todoEdit.state ? (

@@ -5,16 +5,46 @@
  */
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ArrowRight, ChevronDown, Copy, MessageSquareText } from 'lucide-react'
+import { ArrowRight, ChevronDown, Copy, MessageSquareText, Phone, X } from 'lucide-react'
 import { BotRow } from '../chat/bubbles'
 import { copyText } from '../../lib/copyText'
 import { useToast } from '../ui/toastContext'
 import type { CommandResult } from '../../services/command/types'
 
-export function CommandResultCard({ result, onContinue, continueLabel = 'AI 비서에서 이어서', bare = false, testId = 'cmd-result' }: { result: CommandResult; onContinue?: () => void; continueLabel?: string; /** 말풍선 프로필 없이(이미 대화 줄 안일 때) */ bare?: boolean; testId?: string }) {
+const SAYS_FIRST = 5
+
+export function CommandResultCard({
+  result,
+  onContinue,
+  continueLabel = 'AI 비서에서 이어서',
+  bare = false,
+  testId = 'cmd-result',
+  onSay,
+  onUndo,
+  onClose,
+  busy = false,
+  onAction,
+}: {
+  result: CommandResult
+  onContinue?: () => void
+  continueLabel?: string
+  /** 말풍선 프로필 없이(이미 대화 줄 안일 때) */
+  bare?: boolean
+  testId?: string
+  /** D-768 '이렇게 말해 보세요' 를 누르면 — 질문칸에 넣는다 */
+  onSay?: (say: string) => void
+  /** D-769 말로 쓴 것 되돌리기 · 판 닫기 */
+  onUndo?: () => void
+  onClose?: () => void
+  busy?: boolean
+  /** D-771 결과 안의 단추(입금으로 적기 · 고르기)를 눌렀을 때 */
+  onAction?: (id: string) => void
+}) {
   const navigate = useNavigate()
   const { showToast } = useToast()
   const [open, setOpen] = useState<number>(0)
+  /** 보기는 처음 다섯 개 — 나머지는 [n개 더 보기](첫 화면은 짧게 · D-627) */
+  const [moreSays, setMoreSays] = useState(false)
   const copy = async (text: string, what: string) => showToast((await copyText(text)) ? `${what}을 복사했어요` : '복사하지 못했어요')
   const body = (
     <div className="flex w-full min-w-0 flex-col gap-2.5 rounded-2xl rounded-tl-md border border-slate-200 bg-white px-3.5 py-3" data-testid={testId} data-kind={result.kind} data-ok={result.ok ? '1' : '0'}>
@@ -59,6 +89,30 @@ export function CommandResultCard({ result, onContinue, continueLabel = 'AI 비�
           ))}
         </ul>
       )}
+      {result.says && result.says.length > 0 && (
+        <ul className="flex flex-wrap gap-1.5" data-testid="cmd-says">
+          {(moreSays ? result.says : result.says.slice(0, SAYS_FIRST)).map((say) => (
+            <li key={say} className="min-w-0">
+              <button
+                type="button"
+                onClick={() => (onSay ? onSay(say) : void copy(say, '이 말'))}
+                className="tap t-sub inline-flex min-h-10 max-w-full items-center rounded-full border border-slate-200 bg-white px-3 text-left break-keep text-slate-800 hover:border-brand-300 hover:bg-slate-50 sm:min-h-9"
+                data-testid="cmd-say"
+              >
+                “{say}”
+              </button>
+            </li>
+          ))}
+          {!moreSays && result.says.length > SAYS_FIRST && (
+            <li>
+              <button type="button" onClick={() => setMoreSays(true)} className="tap t-sub inline-flex min-h-10 items-center gap-1 rounded-full px-3 font-semibold text-slate-600 hover:bg-slate-100 sm:min-h-9" data-testid="cmd-says-more">
+                {result.says.length - SAYS_FIRST}개 더 보기
+                <ChevronDown aria-hidden="true" className="size-4" />
+              </button>
+            </li>
+          )}
+        </ul>
+      )}
       {result.notes && result.notes.length > 0 && (
         <ul className="t-meta flex flex-col gap-0.5 text-slate-500" data-testid="cmd-notes">
           {result.notes.map((n, i) => (
@@ -68,14 +122,43 @@ export function CommandResultCard({ result, onContinue, continueLabel = 'AI 비�
           ))}
         </ul>
       )}
-      {(result.links.length > 0 || onContinue) && (
+      {(result.links.length > 0 || onContinue || result.call || onUndo || onClose || (onAction && result.actions?.length)) && (
         <div className="flex flex-wrap items-center gap-1.5">
+          {onAction &&
+            (result.actions ?? []).map((a) => (
+              <button
+                key={a.id}
+                type="button"
+                onClick={() => onAction(a.id)}
+                disabled={busy}
+                className={`tap t-sub inline-flex min-h-10 max-w-full items-center rounded-full border bg-white px-3.5 text-left font-semibold break-keep sm:min-h-9 ${a.primary ? 'border-brand-300 text-brand-800 hover:bg-brand-50' : 'border-slate-300 text-slate-800 hover:border-brand-300 hover:bg-slate-50'}`}
+                data-testid="cmd-action"
+              >
+                {a.label}
+              </button>
+            ))}
+          {result.call && (
+            <a href={`tel:${result.call.tel}`} className="tap t-sub inline-flex min-h-10 items-center gap-1.5 rounded-full border border-slate-300 bg-white px-3 font-semibold text-slate-800 hover:border-brand-300 hover:bg-slate-50 sm:min-h-9" data-testid="cmd-call">
+              <Phone aria-hidden="true" className="size-4 text-slate-500" />
+              {result.call.label}
+            </a>
+          )}
           {result.links.map((l) => (
             <button key={l.path} type="button" onClick={() => navigate(l.path)} className="tap t-sub inline-flex min-h-10 items-center gap-1 rounded-full border border-slate-300 bg-white px-3 font-semibold text-slate-700 hover:border-brand-300 hover:bg-slate-50 sm:min-h-9" data-testid="cmd-link" data-path={l.path}>
               {l.label}
               <ArrowRight aria-hidden="true" className="size-3.5 text-slate-400" />
             </button>
           ))}
+          {onUndo && result.ok && (
+            <button type="button" onClick={onUndo} disabled={busy} className="tap t-sub inline-flex min-h-10 items-center rounded-full px-3 font-semibold text-slate-600 hover:bg-slate-100 sm:min-h-9" data-testid="cmd-undo">
+              되돌리기
+            </button>
+          )}
+          {onClose && (
+            <button type="button" onClick={onClose} disabled={busy} aria-label="닫기" className="tap ml-auto inline-flex size-10 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 sm:size-8" data-testid="cmd-close">
+              <X aria-hidden="true" className="size-4" />
+            </button>
+          )}
           {onContinue && result.ok && result.aiText && (
             <button type="button" onClick={onContinue} className="tap t-sub inline-flex min-h-10 items-center gap-1 rounded-full px-3 font-semibold text-slate-600 hover:bg-slate-100 sm:min-h-9" data-testid="cmd-continue">
               <MessageSquareText aria-hidden="true" className="size-4" />

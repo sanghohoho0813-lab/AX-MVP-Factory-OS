@@ -24,6 +24,8 @@ export function commandHandoff(
     /** 세금 계산기 대화창 — 급여 · 절세 설계 · 세금 계산기로 가는 말은 그 대화창이 답한다(가로채지 않음) */
     skipTax?: boolean
     skipContent?: boolean
+    /** 그 화면의 대화창이 업체 판정 줄을 스스로 붙인다(업체 화면 AI 도우미 · 모듈 대화창 — D-618 · D-745) — 판정 물음은 가로채지 않는다 */
+    skipVerdict?: boolean
     clients?: readonly NamedClient[]
     /** 고객 계정(기본 OS 만) — 전문 모듈로 가는 길은 열지 않는다 */
     basic?: boolean
@@ -43,6 +45,11 @@ export function commandHandoff(
   if (plan.kind === 'content' && opts.skipContent) return null
   // D-764 '통화했어' 같은 흔한 말은 그 대화창이 그대로 답한다(분명히 '완료해 줘 · 미뤄 줘' 라고 할 때만 AI 비서로)
   if (plan.kind === 'todo-edit' && plan.cmd.casual) return null
+  // D-771 '잔금 받았어' 처럼 묻는 말일 수도 있는 것은 그 대화창이 그대로 답한다(분명히 '입금 처리해 줘' 라고 할 때만 AI 비서로)
+  if (plan.kind === 'fee' && !plan.cmd.sure) return null
+  if (plan.kind === 'client' && plan.ask.kind === 'verdict' && opts.skipVerdict) return null
+  // D-769 방금 거 취소 · 설정 말은 그 자리에서 하는 일 — 다른 화면으로 넘기지 않는다
+  if (plan.kind === 'undo' || plan.kind === 'setting') return null
   if (!opts.allowAssistant) return null
   return { path: `/assistant?ask=${encodeURIComponent(t.slice(0, 1000))}`, toast: 'AI 비서에서 바로 하고 있어요 — 작업판에서 진행이 보여요', label: `AI 비서가 바로 하기 — ${planHeard(plan)}` }
 }

@@ -4,6 +4,8 @@
  * 할 일 넣기 · 화면 열기는 부르는 화면이 판 · 이동으로 처리한다(여기서는 null).
  */
 import type { JournalEntry } from '../../types/bridge'
+import type { ClientOpsRecord } from '../../types/clientOps'
+import type { Expense, FinanceSettings, Income, Subscription } from '../finance/financeCore'
 import { startJob, type Job } from '../jobs/jobBus'
 import { runContentCommand } from './contentCommand'
 import type { CommandPlan } from './router'
@@ -19,18 +21,29 @@ export interface RunEnv {
   source?: Job['source']
   /** 작업판 [보기] 로 돌아올 화면 */
   path?: string
+  /** D-767 업체 묻기 — 업체 기록 전체 · 요금제 권한(맞춤 추천 카드와 같은 값) */
+  records?: readonly ClientOpsRecord[]
+  usable?: (key: string) => boolean
+  /** D-768 돈 한 장 — 매출 · 비용 화면이 쓰는 자료 */
+  loadMoney?: () => Promise<{ subscriptions: Subscription[]; expenses: Expense[]; settings: FinanceSettings; incomes: Income[] }>
   /** 끝난 순간 그 화면을 보고 있나(보고 있으면 작업판에 '끝남' 줄을 남기지 않는다) */
   seenIf?: () => boolean
 }
 
-const JOB_LABEL: Record<string, string> = { salary: '급여 계산', content: '콘텐츠 뽑기', schedule: '일정 보기' }
+const JOB_LABEL: Record<string, string> = { salary: '급여 계산', content: '콘텐츠 뽑기', schedule: '일정 보기', client: '업체 보기', money: '돈 보기', notices: '보낼 안내 보기', help: '말로 시킬 수 있는 것', brief: '오늘 브리핑' }
+
+type RunKind = 'salary' | 'content' | 'schedule' | 'client' | 'money' | 'notices' | 'help' | 'brief'
+const RUN_KINDS: readonly string[] = ['salary', 'content', 'schedule', 'client', 'money', 'notices', 'help', 'brief']
 
 /** 이 계획이 실행할 일인가(판 · 이동이 아니라) */
-export const runnable = (p: CommandPlan | null): p is Extract<CommandPlan, { kind: 'salary' | 'content' | 'schedule' }> => !!p && (p.kind === 'salary' || p.kind === 'content' || p.kind === 'schedule')
+export const runnable = (p: CommandPlan | null): p is Extract<CommandPlan, { kind: RunKind }> => !!p && RUN_KINDS.includes(p.kind)
+
+/** 결과 한 장으로 끝나는 일(AI 로 이어서 설명하지 않는다) — 일정 · 업체 한 줄(사람 이름 · 전화가 들어 있다) */
+export const cardOnly = (p: CommandPlan | null): boolean => !!p && (p.kind === 'schedule' || p.kind === 'notices' || p.kind === 'help' || p.kind === 'brief' || (p.kind === 'client' && (p.ask.kind === 'info' || p.ask.kind === 'text')))
 
 export async function runCommand(plan: CommandPlan, env: RunEnv): Promise<CommandResult | null> {
   if (!runnable(plan)) return null
-  const job = startJob({ label: plan.kind === 'content' ? `콘텐츠 뽑기 · ${plan.cmd.heard[0] ?? ''}` : JOB_LABEL[plan.kind], source: env.source ?? 'command', path: env.path, seenIf: env.seenIf, detail: plan.kind === 'content' ? '뜨는 주제 고르는 중' : '계산하는 중' })
+  const job = startJob({ label: plan.kind === 'content' ? `콘텐츠 뽑기 · ${plan.cmd.heard[0] ?? ''}` : plan.kind === 'client' ? plan.ask.heard : JOB_LABEL[plan.kind], source: env.source ?? 'command', path: env.path, seenIf: env.seenIf, detail: plan.kind === 'content' ? '뜨는 주제 고르는 중' : plan.kind === 'salary' ? '계산하는 중' : '찾는 중' })
   try {
     let result: CommandResult
     if (plan.kind === 'salary') {
@@ -42,6 +55,38 @@ export async function runCommand(plan: CommandPlan, env: RunEnv): Promise<Comman
     } else if (plan.kind === 'content') {
       const { liveContentDeps } = await import('./contentDraft')
       result = await runContentCommand(plan.cmd, liveContentDeps(env.workspaceId, env.today))
+    } else if (plan.kind === 'client') {
+      const record = (env.records ?? []).find((r) => r.id === plan.ask.clientId)
+      const { clientInfoResult, clientVerdictResult } = await import('./clientCommand')
+      if (!record) result = { kind: 'client-info', ok: false, title: '그 업체 기록을 읽지 못했어요 — 고객 관리에서 열어 주세요', heard: [plan.ask.heard], rows: [], links: [{ label: '고객 관리 열기', path: '/ops/clients' }], aiText: '' }
+      else if (plan.ask.kind === 'info') result = clientInfoResult(plan.ask, record, env.today)
+      else if (plan.ask.kind === 'text') {
+        // D-773 보낼 문구 — 보낼 안내 판과 같은 글(그 업체 것만)
+        const [{ clientTextResult }, { outboundNotices, NOTICE_KIND_WORD }] = await Promise.all([import('./clientCommand'), import('../outbound')])
+        result = clientTextResult(plan.ask, record, outboundNotices([record], env.today), NOTICE_KIND_WORD, env.today)
+      } else {
+        const { buildInsights } = await import('../clientInsights')
+        result = clientVerdictResult(plan.ask, record, buildInsights(record, env.today, [], env.usable ?? (() => true)))
+      }
+    } else if (plan.kind === 'money') {
+      const [{ moneyResult }, { monthSummary, DEFAULT_SETTINGS }] = await Promise.all([import('./askCommand'), import('../finance/financeCore')])
+      const m = env.loadMoney ? await env.loadMoney().catch(() => null) : null
+      const summary = monthSummary({ records: env.records ?? [], subscriptions: m?.subscriptions ?? [], expenses: m?.expenses ?? [], settings: m?.settings ?? DEFAULT_SETTINGS, incomes: m?.incomes ?? [] }, plan.ask.ym, env.today)
+      result = moneyResult(plan.ask, summary)
+      if (!m) result = { ...result, notes: [...(result.notes ?? []), '정기 결제 · 쓴 돈 기록은 읽지 못해 계약 수금만 셌어요'] }
+    } else if (plan.kind === 'notices') {
+      const [{ noticeResult }, { outboundNotices, NOTICE_KIND_WORD }] = await Promise.all([import('./askCommand'), import('../outbound')])
+      result = noticeResult(outboundNotices(env.records ?? [], env.today), NOTICE_KIND_WORD)
+    } else if (plan.kind === 'brief') {
+      // D-772 오늘 화면 여러 칸(할 일 · 약속 · 보낼 안내 · 지난 돈)을 한 장으로 — 그 화면들이 쓰는 함수 그대로
+      const [{ briefResult }, { outboundNotices, NOTICE_KIND_WORD }, { moneyPlanOf }] = await Promise.all([import('./askCommand'), import('../outbound'), import('../feeStatus')])
+      const entries = await env.loadJournal().catch(() => [] as JournalEntry[])
+      const live = (env.records ?? []).filter((r) => !r.archivedAt)
+      const late = live.map((r) => ({ name: r.companyName, overdue: moneyPlanOf(r, env.today).overdue })).filter((x) => x.overdue > 0).sort((a, b) => b.overdue - a.overdue)
+      result = briefResult({ today: env.today, entries, clients: env.clients, notices: outboundNotices(env.records ?? [], env.today), kindWord: NOTICE_KIND_WORD, overdue: { count: late.length, sum: late.reduce((s, x) => s + x.overdue, 0), first: late[0]?.name ?? '' } })
+    } else if (plan.kind === 'help') {
+      const { helpResult } = await import('./askCommand')
+      result = helpResult(plan.basic, (env.records ?? []).find((r) => !r.archivedAt)?.companyName ?? '')
     } else {
       const entries = await env.loadJournal().catch(() => [] as JournalEntry[])
       result = scheduleAnswer(plan.query, entries, env.clients, env.today)

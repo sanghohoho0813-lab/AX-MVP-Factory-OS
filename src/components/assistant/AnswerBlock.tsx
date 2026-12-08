@@ -24,6 +24,8 @@ export interface AnswerActions {
   retry: (msgId: string) => void
   /** D-720 마지막 답 [다시 쓰기] — 같은 물음으로 새 답(이 답은 지움) */
   regenerate: (msgId: string) => void
+  /** D-768 '이렇게 말해 보세요' 를 누르면 질문칸에 */
+  say?: (text: string) => void
 }
 
 export function UserMessage({ m, onEdit }: { m: ChatMessage; /** D-720 마지막 물음만 [고치기] */ onEdit?: () => void }) {
@@ -53,7 +55,7 @@ export function UserMessage({ m, onEdit }: { m: ChatMessage; /** D-720 마지막
 export function AssistantMessage({ m, memories, last, act, sentNote }: { m: ChatMessage; memories: readonly Memory[]; last: boolean; act: AnswerActions; sentNote?: string }) {
   const [moreOpen, setMoreOpen] = useState(false)
   // D-761 말로 시킨 모듈 결과(규칙 계산) — 회색 '도우미' 결과 한 장(AI 답은 다음 줄에 따로)
-  if (m.command) return <CommandResultCard result={m.command} testId="as-cmd" />
+  if (m.command) return <CommandResultCard result={m.command} testId="as-cmd" onSay={act.say} />
   if (m.error) {
     return (
       <BotRow name="AI 비서" time={chatTime(m.at)} testId="as-bot-error">

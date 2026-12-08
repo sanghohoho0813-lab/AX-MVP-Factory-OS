@@ -1,0 +1,186 @@
+/**
+ * D-769 말로 쓰기 — 메모 · 비용/매출 적기 · 방금 거 취소 · 설정 말. 오늘 대화창과 AI 비서가 같이 쓴다.
+ * 묻지 않고 바로 하고(D-763 대표: "물어보지 말고 바로") 결과 한 장에 [되돌리기] 를 준다.
+ * 되돌리는 법은 lastUndo 에도 남긴다 — "방금 거 취소해 줘" 가 그것을 부른다.
+ */
+import { useContext, useRef, useState } from 'react'
+import { AuthContext } from '../../auth/authContext'
+import { todayLocalDate } from '../../lib/appClock'
+import { errorText } from '../../lib/errorText'
+import { speakResult, writeSpeakMode } from '../../lib/speakPref'
+import { TEXT_SCALES, TEXT_SCALE_META } from '../../lib/uiTextScale'
+import { writeVoiceTodoMode } from '../../lib/voiceTodoPref'
+import type { CommandPlan } from '../../services/command/router'
+import { forgetUndo, rememberUndo, runLastUndo } from '../../services/command/lastUndo'
+import type { CommandResult } from '../../services/command/types'
+import { won } from '../../services/command/types'
+import { useTextScale } from '../ui/textScale'
+import { useToast } from '../ui/toastContext'
+
+export type QuickPlan = Extract<CommandPlan, { kind: 'memo' | 'money-write' | 'undo' | 'setting' }>
+export const isQuickPlan = (p: CommandPlan | null): p is QuickPlan => !!p && (p.kind === 'memo' || p.kind === 'money-write' || p.kind === 'undo' || p.kind === 'setting')
+
+export interface QuickActState {
+  q: string
+  result: CommandResult | null
+  busy: boolean
+  /** 되돌릴 수 있으면 */
+  undo?: () => Promise<void>
+}
+
+const md = (iso: string) => `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}`
+
+export function useQuickAct(deps: { clientName: (id: string) => string; onRecorded?: () => void }) {
+  const auth = useContext(AuthContext)
+  const { showToast } = useToast()
+  const { scale, setScale } = useTextScale()
+  const [state, setState] = useState<QuickActState | null>(null)
+  const depsRef = useRef(deps)
+  depsRef.current = deps
+  const ws = auth?.currentWorkspaceId ?? null
+  const uid = auth?.session?.user.id ?? null
+
+  const done = (q: string, result: CommandResult, undo?: () => Promise<void>, undoLabel = '') => {
+    setState({ q, result, busy: false, ...(undo ? { undo } : {}) })
+    if (undo) rememberUndo(undoLabel || result.title, undo)
+    speakResult(result.title)
+  }
+  const fail = (q: string, e: unknown, fallback: string) => {
+    const title = errorText(e, fallback)
+    setState({ q, result: { kind: 'write', ok: false, title, heard: [], rows: [], links: [], aiText: '' }, busy: false })
+    showToast(title)
+  }
+
+  const run = async (raw: string, plan: QuickPlan) => {
+    const q = raw.trim()
+    const today = todayLocalDate()
+    if (plan.kind === 'undo') {
+      setState({ q, result: null, busy: true })
+      try {
+        const label = await runLastUndo()
+        depsRef.current.onRecorded?.()
+        done(q, label ? { kind: 'undo', ok: true, title: `되돌렸어요 — ${label}`, heard: ['방금 한 일 되돌리기'], rows: [], links: [], aiText: '' } : { kind: 'undo', ok: false, title: '되돌릴 것이 없어요 — 말로 한 일은 5분 안에만 되돌릴 수 있어요', heard: ['방금 한 일 되돌리기'], rows: [], links: [], aiText: '' })
+      } catch (e) {
+        fail(q, e, '되돌리지 못했어요 — 그 화면에서 직접 고쳐 주세요')
+      }
+      return
+    }
+    if (plan.kind === 'setting') {
+      const c = plan.cmd
+      let title = ''
+      let link = { label: '설정 열기', path: '/settings' }
+      if (c.key === 'text-scale') {
+        const i = TEXT_SCALES.indexOf(scale)
+        const next = c.value === 'up' ? TEXT_SCALES[Math.min(TEXT_SCALES.length - 1, i + 1)] : c.value === 'down' ? TEXT_SCALES[Math.max(0, i - 1)] : c.value
+        if (next === scale) title = `글자 크기는 이미 '${TEXT_SCALE_META[scale].label}' 이에요${c.value === 'up' ? ' — 가장 큰 크기예요' : c.value === 'down' ? ' — 가장 작은 크기예요' : ''}`
+        else {
+          setScale(next)
+          title = `글자 크기를 '${TEXT_SCALE_META[next].label}' 로 바꿨어요`
+        }
+      } else if (c.key === 'voice-todo') {
+        writeVoiceTodoMode(c.value)
+        title = c.value === 'auto' ? "말로 할 일 넣기를 '바로' 로 바꿨어요" : "말로 할 일 넣기를 '확인 후' 로 바꿨어요"
+      } else {
+        writeSpeakMode(c.value)
+        title = c.value === 'on' ? '이제 시킨 일의 답을 소리로 읽어 드려요' : '답을 소리로 읽지 않아요'
+        link = { label: '설정 열기', path: '/settings' }
+      }
+      done(q, { kind: 'setting', ok: true, title, heard: [c.heard], rows: [], notes: ['설정 › 계정 · 보기에서도 바꿀 수 있어요'], links: [link], aiText: '' })
+      return
+    }
+    setState({ q, result: null, busy: true })
+    if (plan.kind === 'memo') {
+      try {
+        const { createJournalEntry, deleteJournalEntry } = await import('../../services/journalService')
+        const entry = await createJournalEntry(ws, uid, { entryType: 'note', entryDate: today, content: plan.cmd.content, clientId: plan.cmd.clientId })
+        depsRef.current.onRecorded?.()
+        const name = plan.cmd.clientId ? depsRef.current.clientName(plan.cmd.clientId) : ''
+        const undo = async () => {
+          await deleteJournalEntry(entry)
+          depsRef.current.onRecorded?.()
+        }
+        done(
+          q,
+          {
+            kind: 'memo',
+            ok: true,
+            title: name ? `${name} 업무 일기에 메모를 남겼어요` : '업무 일기에 메모를 남겼어요',
+            heard: ['메모 남기기'],
+            rows: [...(name ? [{ label: '업체', value: name }] : []), { label: '메모', value: plan.cmd.content, strong: true }],
+            links: [plan.cmd.clientId ? { label: '업체 업무 일기 열기', path: `/ops/clients/${encodeURIComponent(plan.cmd.clientId)}?tab=journal` } : { label: '오늘 열기', path: '/' }],
+            aiText: '',
+          },
+          undo,
+          `메모 — ${plan.cmd.content.slice(0, 24)}`,
+        )
+      } catch (e) {
+        fail(q, e, '메모를 남기지 못했어요 — 잠시 뒤 다시 말해 주세요')
+      }
+      return
+    }
+    // 비용 · 매출 적기
+    try {
+      const c = plan.cmd
+      const f = await import('../../services/finance/financeStore')
+      const { COST_CATEGORY_LABEL, INCOME_CATEGORY_LABEL } = await import('../../services/finance/financeCore')
+      const name = c.clientId ? depsRef.current.clientName(c.clientId) : ''
+      let undo: () => Promise<void>
+      let cat = ''
+      if (c.kind === 'expense') {
+        const saved = await f.saveExpense(ws, { date: c.date, name: c.name, category: c.category as keyof typeof COST_CATEGORY_LABEL, amount: c.amount, currency: 'KRW', payMethod: '', memo: '말로 적음', clientId: c.clientId ?? '' })
+        undo = () => f.removeExpense(ws, saved.id)
+        cat = COST_CATEGORY_LABEL[c.category as keyof typeof COST_CATEGORY_LABEL] ?? '기타'
+      } else {
+        const saved = await f.saveIncome(ws, { date: c.date, name: c.name, category: c.category as keyof typeof INCOME_CATEGORY_LABEL, amount: c.amount, received: true, clientId: c.clientId ?? '', memo: '말로 적음' })
+        undo = () => f.removeIncome(ws, saved.id)
+        cat = INCOME_CATEGORY_LABEL[c.category as keyof typeof INCOME_CATEGORY_LABEL] ?? '기타'
+      }
+      const what = c.kind === 'expense' ? '쓴 돈' : '들어온 돈'
+      done(
+        q,
+        {
+          kind: 'money-write',
+          ok: true,
+          title: `${what}으로 적었어요 — ${c.name} ${won(c.amount)}`,
+          heard: [c.kind === 'expense' ? '비용 적기' : '매출 적기'],
+          rows: [
+            { label: '이름', value: c.name },
+            { label: '금액', value: won(c.amount), strong: true },
+            { label: '날짜 · 분류', value: `${c.date === today ? '오늘' : md(c.date)} · ${cat}` },
+            ...(name ? [{ label: '업체', value: name }] : []),
+          ],
+          notes: ['분류 · 결제 수단은 매출 · 비용 화면에서 고칠 수 있어요'],
+          links: [{ label: '매출 · 비용 열기', path: '/money' }],
+          aiText: '',
+        },
+        undo,
+        `${c.kind === 'expense' ? '비용' : '매출'} 적기 — ${c.name}`,
+      )
+    } catch (e) {
+      fail(q, e, '적지 못했어요 — 잠시 뒤 다시 말해 주세요')
+    }
+  }
+
+  const undo = async () => {
+    const cur = state
+    if (!cur?.undo || cur.busy) return
+    setState({ ...cur, busy: true })
+    try {
+      await cur.undo()
+      forgetUndo(cur.undo)
+      setState(null)
+      showToast('되돌렸어요')
+    } catch (e) {
+      setState({ ...cur, busy: false })
+      showToast(errorText(e, '되돌리지 못했어요 — 그 화면에서 직접 고쳐 주세요'))
+    }
+  }
+
+  return {
+    state,
+    run: (q: string, plan: QuickPlan) => void run(q, plan),
+    undo: () => void undo(),
+    close: () => setState(null),
+    fold: () => setState((s) => (s && !s.busy ? null : s)),
+  }
+}

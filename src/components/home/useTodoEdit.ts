@@ -11,6 +11,8 @@ import { matchTodoEdit, todoEditDoneText, todoEditPatch, type TodoEditCommand } 
 import { nowIso, todayLocalDate } from '../../lib/appClock'
 import { errorText } from '../../lib/errorText'
 import { useToast } from '../ui/toastContext'
+import { speakResult } from '../../lib/speakPref'
+import { forgetUndo, rememberUndo } from '../../services/command/lastUndo'
 import type { JournalEntry } from '../../types/bridge'
 
 export type TodoEditPhase = 'finding' | 'done' | 'choose' | 'none'
@@ -77,6 +79,13 @@ export function useTodoEdit(deps: TodoEditDeps) {
     setState({ ...base, phase: 'done', applied, choices: [], busy: false })
     const head = todoEditDoneText(base.cmd, applied.length, today, applied[0].after.dueDate)
     showToast(failure ? `${head} · ${targets.length - applied.length}개는 못 바꿨어요` : head)
+    speakResult(`${head}. ${applied.map((a) => a.after.content).slice(0, 2).join(', ')}`)
+    // D-769 '방금 거 취소해 줘' — 바꾸기 전으로
+    rememberUndo(head, async () => {
+      await revert(base.cmd.action === 'move', applied)
+      depsRef.current.onRecorded?.()
+      setState(null)
+    })
   }
 
   /** 말 → 찾기 → 바로 바꾸기 / 고르기 / 못 찾음 */
@@ -113,19 +122,26 @@ export function useTodoEdit(deps: TodoEditDeps) {
     void apply(state, [e])
   }
 
-  const undo = async () => {
-    const cur = state
-    if (!cur || cur.busy || !cur.applied.length) return
-    setState({ ...cur, busy: true })
+  /** 바꾸기 전으로 — 못 되돌린 줄을 돌려준다 */
+  const revert = async (move: boolean, applied: TodoEditState['applied']): Promise<TodoEditState['applied']> => {
     const left: TodoEditState['applied'] = []
-    for (const a of cur.applied) {
+    for (const a of applied) {
       try {
         await updateJournalEntry(a.after, { completed: a.before.completed, completedAt: a.before.completedAt, dueDate: a.before.dueDate })
-        if (cur.cmd.action === 'move' && a.after.dueDate) recordMove(a.before.id, a.after.dueDate, todoDay(a.before))
+        if (move && a.after.dueDate) recordMove(a.before.id, a.after.dueDate, todoDay(a.before))
       } catch {
         left.push(a)
       }
     }
+    return left
+  }
+
+  const undo = async () => {
+    const cur = state
+    if (!cur || cur.busy || !cur.applied.length) return
+    setState({ ...cur, busy: true })
+    const left = await revert(cur.cmd.action === 'move', cur.applied)
+    forgetUndo()
     depsRef.current.onRecorded?.()
     if (left.length) {
       setState({ ...cur, applied: left, busy: false })
