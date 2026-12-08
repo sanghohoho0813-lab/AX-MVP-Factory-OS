@@ -427,14 +427,14 @@ export function AssistantPage() {
       const search: ScreenSearchFn | null = screens.search ?? (await screens.ensure().catch(() => null))
       // D-790 화면 쓰는 법을 묻는 말 — 사용법 안내의 그 메뉴 글로 바로(메뉴 안내 글 그대로 · AI 0 · 맞는 화면이 없으면 보통 물음으로)
       const guideOf = guideSubject(question)
-      const guideHit = search && guideOf ? search(guideOf, 3).find((h) => h.kind === 'screen' && !h.path.startsWith('/guide')) : undefined
+      const guideHit = search && guideOf ? search(guideOf, 3).find((h) => h.kind === 'screen' && !h.path.startsWith('/guide') && !h.key.startsWith('extra:')) : undefined
       if (guideHit) {
         setText('')
         navigate(`/guide?m=${encodeURIComponent(guideHit.key)}`)
         showToast(`${guideHit.label} 쓰는 법 — 사용법 안내를 열었어요`)
         return
       }
-      const target = search ? openCommandTarget(question, (q) => search(q, 3).filter((h) => !h.path.startsWith('/guide'))) : null
+      const target = search ? openCommandTarget(question, (q) => search(q, 3).filter((h) => !h.path.startsWith('/guide?'))) : null
       if (target) {
         setText('')
         navigate(target.path)

@@ -220,7 +220,7 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
     // D-790 화면 쓰는 법을 묻는 말('일정 화면은 뭐 하는 곳이야') — 메뉴 안내 글 한 장(이 계정에 보이는 화면만 · 맞는 화면이 없으면 보통 물음으로)
     const subject = guideSubject(raw)
     if (subject && findClients(raw, clients, homeAliases()).length === 0) {
-      const hit = search(subject, 3).find((h) => h.kind === 'screen' && !h.path.startsWith('/guide'))
+      const hit = search(subject, 3).find((h) => h.kind === 'screen' && !h.path.startsWith('/guide') && !h.key.startsWith('extra:'))
       if (hit) {
         const { menuGuide } = await import('../../content/menuGuide')
         const result = guideResult(hit, menuGuide(hit.key, { label: hit.label, basic: customer }))
@@ -231,7 +231,7 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
         return true
       }
     }
-    const target = openCommandTarget(raw, (q) => search(q, 3).filter((h) => !h.path.startsWith('/guide')))
+    const target = openCommandTarget(raw, (q) => search(q, 3).filter((h) => !h.path.startsWith('/guide?')))
     if (!target) return false
     setText('')
     navigate(target.path)

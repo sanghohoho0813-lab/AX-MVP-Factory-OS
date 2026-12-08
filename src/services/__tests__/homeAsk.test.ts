@@ -1175,5 +1175,28 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   check("D-797 · D-798 다른 대화창 — '보냈어 · 받았어' 는 그 대화창이 그대로 답하고, 분명히 시킨 말만 AI 비서로(보고 있는 업체는 이름을 붙여)", commandHandoff('한솔테크 미팅 안내 보냈어', T, { allowAssistant: true, clients: cs }) === null && commandHandoff('한솔테크 사업자등록증 받았어', T, { allowAssistant: true, clients: cs }) === null && /assistant\?ask=/.test(commandHandoff('한솔테크 미팅 안내 보낸 걸로 해 줘', T, { allowAssistant: true, clients: cs })?.path ?? '') && decodeURIComponent(commandHandoff('사업자등록증 받음으로 해 줘', T, { allowAssistant: true, clients: cs, focusClientId: 'c3' })?.path.split('?ask=')[1] ?? '') === '한솔테크(주) 사업자등록증 받음으로 해 줘')
 }
 
+// 31. D-799 말로 여는 화면 넓히기 — 여는 말은 콘텐츠 초안이 아니다 · 홈으로 · '(으)로 가 줘'
+{
+  const T = '2026-12-09'
+  const cs = [{ id: 'c3', companyName: '한솔테크(주)' }]
+  const pk = (q: string) => {
+    const p = planCommand(normalizeSpoken(q), { today: T, clients: cs })
+    return !p ? 'null' : p.kind === 'open' ? `open:${p.path}` : p.kind
+  }
+  check("D-799 화면을 열라는 말은 콘텐츠 초안으로 받지 않는다('스레드 열어 줘' · '릴스 화면 열어 줘' · '내 콘텐츠 보여 줘' → 화면 찾기로) · 만들어 달라는 말은 그대로 콘텐츠", pk('스레드 열어 줘') === 'null' && pk('릴스 화면 열어 줘') === 'null' && pk('내 콘텐츠 보여 줘') === 'null' && pk('블로그 열어 줘') === 'null' && pk('스레드 글 써 줘 주제는 가지급금') === 'content' && pk('릴스 3개 뽑아 줘') === 'content' && pk('오늘 콘텐츠 3개 뽑아 줘') === 'content' && pk('스레드 글 하나 보여 줘') === 'content', [pk('스레드 열어 줘'), pk('릴스 화면 열어 줘'), pk('내 콘텐츠 보여 줘'), pk('스레드 글 써 줘 주제는 가지급금'), pk('릴스 3개 뽑아 줘'), pk('스레드 글 하나 보여 줘')])
+  check("D-799 '홈으로 가 줘' · '첫 화면 열어 줘' → 오늘(한 글자라 화면 찾기가 못 잡는다) · 다른 말에 섞인 '홈' 은 아님 / '남의 인기 영상 열어 줘' 는 뜨는 주제 화면이 아니라 화면 찾기로", pk('홈으로 가 줘') === 'open:/' && pk('홈 열어 줘') === 'open:/' && pk('첫 화면으로 돌아가 줘') === 'open:/' && pk('홈페이지 열어 줘') === 'null' && pk('홈택스 서류 뭐야') === 'null' && pk('남의 인기 영상 열어 줘') === 'null' && pk('이번 주 뜨는 주제 뭐야') === 'open:/marketing/youtube', [pk('홈으로 가 줘'), pk('홈 열어 줘'), pk('첫 화면으로 돌아가 줘'), pk('홈페이지 열어 줘'), pk('남의 인기 영상 열어 줘')])
+  check("D-799 '○○로 가 줘 · ○○으로 이동' — 가자는 말 앞의 '(으)로' 는 화면 이름이 아니다 · 여는 말이 아니면 그대로", commandSubject('스레드로 가 줘') === '스레드' && commandSubject('일정으로 이동') === '일정' && commandSubject('고객 관리로 가자') === '고객 관리' && commandSubject('상담신청함 열어 줘') === '상담신청함' && commandSubject('서류 열어 줘') === '서류', [commandSubject('스레드로 가 줘'), commandSubject('일정으로 이동'), commandSubject('고객 관리로 가자')])
+  {
+    const hits = [
+      { key: 'help', kind: 'screen' as const, label: '사용법 안내', sublabel: '', path: '/guide' },
+      { key: 'fn-search', kind: 'function' as const, label: '찾기', sublabel: '', path: '/guide?m=fn-search' },
+      { key: 'extra:/me', kind: 'screen' as const, label: '내 정보', sublabel: '', path: '/me' },
+    ]
+    const search = (q: string) => hits.filter((h) => h.label.replace(/\s/g, '').includes(q.replace(/\s/g, '')))
+    const ho = (q: string) => commandHandoff(q, T, { allowAssistant: true, clients: cs, search })
+    check("D-799 다른 대화창 — '사용법 안내 열어 줘' 는 그 화면으로(기능 안내 글 주소만 뺀다) · '내 정보 열어 줘' · 딸린 화면은 '뭐 하는 곳이야' 안내 한 장의 대상이 아님", ho('사용법 안내 열어 줘')?.path === '/guide' && ho('내 정보 열어 줘')?.path === '/me' && ho('찾기 열어 줘') === null && ho('내 정보는 뭐 하는 곳이야') === null, [ho('사용법 안내 열어 줘')?.path, ho('내 정보 열어 줘')?.path, ho('찾기 열어 줘'), ho('내 정보는 뭐 하는 곳이야')])
+  }
+}
+
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)

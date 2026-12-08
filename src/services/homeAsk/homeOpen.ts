@@ -10,7 +10,9 @@ const OPEN_TAIL = /\s*(?:화면\s*)?(?:을|를)?\s*(열어|열기|켜\s*줘|가\
 export function commandSubject(raw: string): string | null {
   const t = raw.trim()
   if (!t || t.length > 40 || !OPEN_TAIL.test(t)) return null
-  const subject = t.replace(OPEN_TAIL, '').trim()
+  let subject = t.replace(OPEN_TAIL, '').trim()
+  // D-799 '홈으로 가 줘 · 스레드로 이동' — 가자는 말 앞의 '(으)로' 는 화면 이름이 아니다
+  if (/(가\s*줘|가자|이동)/.test(t)) subject = subject.replace(/(?:으로|로)$/, '').trim()
   return subject.length >= 1 ? subject : null
 }
 

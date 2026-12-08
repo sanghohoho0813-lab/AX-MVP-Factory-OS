@@ -151,6 +151,10 @@ const CLIENT_MODULES: readonly { re: RegExp; path: (id: string) => string; label
 ]
 /** 모듈을 열라는 말(화면 · 모듈 이름 + 열어 · 보여 · 가 줘) 또는 만드는 모듈(홍보 글 · 홈페이지)을 만들어 달라는 말 */
 const MODULE_MAKE = /(홍보\s*글|블로그\s*글|체험단|홈페이지).{0,8}(만들어|써\s*줘|쓰자|만들자|시작)/
+/** D-799 홈으로 */
+const HOME = /^(?:홈|첫\s*화면|메인\s*화면|메인)(?:으로|로)?\s*(?:화면\s*)?(?:가\s*줘|가자|이동|열어\s*줘|열어줘|열기|돌아가\s*줘|돌아가자|보여\s*줘)(?:요)?\s*[.!]*$/
+/** D-799 콘텐츠를 만들어 달라는 말(여는 말과 가르는 데 쓴다) */
+const CONTENT_MAKE = /(뽑아|만들어|써\s*줘|써줘|써\s*주세요|짜\s*줘|짜줘|추천|골라|정해|기획|준비해|\d+\s*(?:개|편|가지)|하나|한\s*(?:개|편))/
 /** D-796 뜨는 주제를 묻는 말 */
 const TREND = /(뜨는|급상승|요즘\s*(?:잘\s*)?(?:나가는|터지는|먹히는)|인기\s*(?:있는)?)\s*(?:주제|키워드|영상|콘텐츠|소재)/
 const TREND_ASK = /(뭐|뭘|알려|보여|열어|있어|어때|볼래|보자)/
@@ -286,11 +290,13 @@ function planAll(raw: string, ctx: PlanContext): CommandPlan | null {
     const path = `/tools/tax?m=plan&goal=${encodeURIComponent(text.slice(0, 120))}${clientId ? `&client=${encodeURIComponent(clientId)}` : ''}`
     return { kind: 'open', path, label: '절세 설계', heard: '절세 설계 — 말한 목표 그대로' }
   }
-  // 4 콘텐츠
-  const content = contentCommand(text)
+  // 4 콘텐츠 — '스레드 열어 줘 · 내 콘텐츠 보여 줘' 처럼 화면을 열라는 말은 받지 않는다(D-799 — 뽑아 · 써 · 만들어 달라는 말만)
+  const content = wantsOpen && !CONTENT_MAKE.test(text) ? null : contentCommand(text)
   if (content) return { kind: 'content', cmd: content }
+  // 4″ 홈(D-799) — '홈으로 가 줘' 는 한 글자라 화면 찾기(두 글자부터)가 못 잡는다
+  if (!named.length && HOME.test(text)) return { kind: 'open', path: '/', label: '오늘', heard: '오늘(홈) 열기', toast: '오늘 화면을 열었어요' }
   // 4′ 뜨는 주제(D-796) — '이번 주 뜨는 주제 뭐야' 는 그 화면으로(받아 온 숫자가 거기 있다 · 뽑아 달라는 말은 위 콘텐츠가 받는다)
-  if (!named.length && text.length <= 30 && TREND.test(text) && TREND_ASK.test(text)) return { kind: 'open', path: '/marketing/youtube', label: '이번 주 뜨는 주제', heard: '이번 주 뜨는 주제 열기', toast: '이번 주 뜨는 주제 화면을 열었어요' }
+  if (!named.length && text.length <= 30 && TREND.test(text) && TREND_ASK.test(text) && !/(남의|다른\s*(?:사람|채널)|참고)/.test(text)) return { kind: 'open', path: '/marketing/youtube', label: '이번 주 뜨는 주제', heard: '이번 주 뜨는 주제 열기', toast: '이번 주 뜨는 주제 화면을 열었어요' }
   // 5 일정 묻기
   const sch = scheduleQuery(text, ctx.today)
   if (sch) return { kind: 'schedule', query: sch }

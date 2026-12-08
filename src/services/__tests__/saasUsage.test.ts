@@ -52,7 +52,7 @@ import { BIO_CHANNELS, bioBlanks, bioDrafts, bioInputFromBrand, josa, type BioIn
 import { consultLint } from '../marketing/consultRules'
 import { normalizeClientOps } from '../clientOpsService'
 import { guideGroupsFor } from '../../content/guideGroups'
-import { searchScreens, squashForSearch } from '../../content/screenSearch'
+import { EXTRA_SCREENS, SCREEN_ALIASES, searchScreens, squashForSearch } from '../../content/screenSearch'
 import { WHATS_NEW, WHATS_NEW_MAX, whatsNewDateLabel, whatsNewFor } from '../../content/whatsNew'
 import { IN_APP_LABEL, externalOpenUrl, hasOneTimeToken, inAppBrowserOf } from '../../lib/inAppBrowser'
 import { CONTACT_PATHS, CONTACT_PATH_AFTER, CONTACT_PATH_NOTE } from '../../content/contactPathHowTo'
@@ -1632,6 +1632,18 @@ async function run() {
         squashForSearch('프로필 소개 · 글(만들기)') === '프로필소개글만들기',
       JSON.stringify({ a: o('스레드').map((h) => h.path), b: o('프로필소개'), c: o('엑셀'), d: o('정산'), e: o('홈 화면'), f: o('찾기'), n: o('서류').length }),
     )
+    // D-799 부르는 다른 이름(대표) — 메뉴 이름과 다르게 불러도 그 화면 · 메뉴에 없는 딸린 화면 · 똑같이 부른 말만(부분 일치로 번지지 않게)
+    const os = (q: string) => o(q).find((h) => h.kind === 'screen')
+    check(
+      'K30a 화면 다른 이름 · 딸린 화면(대표) — 상담신청함 · 도구함 · 캘린더 · 거래처 · 대시보드 · 쇼츠 · 레이더 · 남의 인기 영상 / 내 정보 · 백업 · 업무 일기 · 미팅 준비 · 상품 제안 · 절세 설계 · 기억 창고 · 새 기능 · 예전 찾기는 그대로',
+      os('상담신청함')?.path === '/ops/inbox' && os('도구함')?.path === '/tools' && os('캘린더')?.path === '/ops/calendar' && os('거래처')?.path === '/ops/clients' && os('대시보드')?.path === '/' &&
+        os('쇼츠')?.path === '/marketing/shorts' && os('레이더')?.path === '/marketing/youtube?view=plan' && os('남의 인기 영상')?.path === '/marketing/youtube?view=top' &&
+        os('내 정보')?.path === '/me' && os('백업')?.path === '/settings?tab=data' && os('업무 일기')?.path === '/journal' && os('미팅 준비')?.path === '/sales/meeting' && os('상품 제안')?.path === '/sales/proposal' &&
+        os('절세 설계')?.path === '/tools/tax?m=plan' && os('기억 창고')?.path === '/assistant?mem=' && os('새 기능')?.path === '/guide' && os('고객 화면 보기')?.path === '/customer-view' &&
+        o('스레드')[0]?.path === '/marketing/threads' && o('정산')[0]?.path === '/ops/agents' && o('프로필소개')[0]?.label === '프로필 소개 글 만들기' &&
+        Object.keys(SCREEN_ALIASES).every((k) => owner.some((g) => g.rows.some((r) => r.key === k))) && EXTRA_SCREENS.every((x) => owner.some((g) => g.rows.some((r) => r.key === x.parent))),
+      JSON.stringify({ miss: ['상담신청함', '도구함', '캘린더', '거래처', '대시보드', '쇼츠', '레이더', '남의 인기 영상', '내 정보', '백업', '업무 일기', '미팅 준비', '상품 제안', '절세 설계', '기억 창고', '새 기능', '고객 화면 보기'].map((q) => [q, os(q)?.path ?? null]), noRow: [...Object.keys(SCREEN_ALIASES).filter((k) => !owner.some((g) => g.rows.some((r) => r.key === k))), ...EXTRA_SCREENS.filter((x) => !owner.some((g) => g.rows.some((r) => r.key === x.parent))).map((x) => x.parent)] }),
+    )
     setCustomerAudience(true)
     setPilotMarketingScreens(true)
     const cust = guideGroupsFor({ advanced: false, pilot: true, caps: new Set(), basic: true, pilotMarketing: true })
@@ -1643,6 +1655,16 @@ async function run() {
         c('스레드')[0]?.path === '/marketing/threads' && c('일정')[0]?.path === '/ops/calendar' && c('엑셀')[0]?.path === '/ops/clients' && c('프로필')[0]?.path === '/marketing/basics' &&
         all.length >= 15 && all.every((h) => !isPilotHiddenPath(h.path.split('?')[0])) && all.every((h) => !/모듈|판정|예상 금액/.test(`${h.label} ${h.sublabel}`)),
       JSON.stringify({ closed: ['정책자금', '정산', '체크리스트', '절세', '연구소', '고용지원금', '홈페이지 만들기', '크레탑'].map((q) => [q, c(q).map((h) => h.label)]), bad: all.filter((h) => isPilotHiddenPath(h.path.split('?')[0]) || /모듈|판정|예상 금액/.test(`${h.label} ${h.sublabel}`)) }),
+    )
+    // D-799 부르는 다른 이름 · 메뉴에 없는 딸린 화면 — 고객 계정에는 열린 곳만(닫힌 화면은 다른 이름으로도 0)
+    const cx = (q: string) => c(q).filter((h) => h.kind === 'screen')
+    const custExtras = EXTRA_SCREENS.filter((x) => !x.basicHidden)
+    check(
+      'K30b 화면 다른 이름 · 딸린 화면(고객 계정) — 고객에게 보이는 딸린 화면은 전부 열린 주소 · 설명 글에 모듈 · 판정 · 금액 0 · 닫힌 것(상품 제안 · 영업 전략 · 고객 화면 보기 · 절세 설계 · 기억 창고 · 작업공간 초대)은 이름으로도 0',
+      custExtras.every((x) => !isPilotHiddenPath(x.path.split('?')[0]) && !/모듈|판정|예상 금액/.test(`${x.label} ${x.what}`)) &&
+        ['상품 제안', '영업 전략', '고객 화면 보기', '절세 설계', '기억 창고', '작업공간 설정'].every((q) => cx(q).length === 0) &&
+        cx('내 정보')[0]?.path === '/me' && cx('백업')[0]?.path === '/settings?tab=data' && cx('업무 일기')[0]?.path === '/journal' && c('프로필')[0]?.path === '/marketing/basics',
+      JSON.stringify({ hidden: custExtras.filter((x) => isPilotHiddenPath(x.path.split('?')[0])).map((x) => x.path), closed: ['상품 제안', '영업 전략', '고객 화면 보기', '절세 설계', '기억 창고', '작업공간 설정'].map((q) => [q, cx(q).map((h) => h.path)]), me: cx('내 정보'), backup: cx('백업'), journal: cx('업무 일기') }),
     )
     setCustomerAudience(false)
     setPilotMarketingScreens(false)
