@@ -167,7 +167,9 @@ export function useClientAct(deps: {
       depsRef.current.onSaved?.(r.saved)
       pendingSent.current = null
       const undo = async () => {
-        depsRef.current.onSaved?.(await r.undo())
+        // onSaved 가 없는 화면(오늘 대화창)에서도 되돌리기는 꼭 돈다 — 되돌리기를 onSaved?.( … ) 괄호 안에서 부르면 받는 쪽이 없을 때 되돌리기까지 건너뛴다(test:saasusage K12b)
+        const back = await r.undo()
+        depsRef.current.onSaved?.(back)
       }
       const result = sentDoneResult(r.saved, n, cmd.heard, { closedRequest: r.closedRequest, todoDone: r.todoDone, left: noticesOf(r.saved, today).length })
       setState({ q, result, busy: false, undo })

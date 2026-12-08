@@ -790,6 +790,12 @@ async function run() {
       functionGuidesOf('client-ops').length === CLIENT_DETAIL_TABS.length + 26 /* D-654 녹음해서 적기 · D-667 지금 할 것 · D-680 이 업체 사례로 글 쓰기 · D-681 고객에게 보낼 보고서 · D-689 고객에게 추천 · D-713 이 업체로 AI 비서에게 묻기 */ && functionGuidesOf('client-ops', { pilot: true }).every((x) => !x.key.startsWith('fn-talk-')) && functionGuidesOf('decide').length === 2 && functionGuidesOf('calendar').length === 4 /* D-757 주간 · 월간 · 연간 */ && functionGuidesOf('today').length === 8 /* D-653 보낼 안내 · D-657 받은 서류 · D-681 고객 화면 챙길 것 · D-684 재계약했어요 */ && functionGuidesOf('mk-threads').length === 7 /* D-680 내 고객 사례 넣기 · 고객 이름 가리기 */ && functionGuidesOf('mk-plan').length === 1 && functionGuidesOf('mk-shorts').length === 1 && functionGuidesOf('mk-week').length === 2 && functionGuidesOf('mk-make').length === 2 && functionGuidesOf('mk-top').length === 1 && functionGuidesOf('mk-basics').length === 4 && functionGuidesOf('settings', { pilot: true, basic: true }).some((x) => x.key === 'fn-export') && functionGuidesOf('settings', { pilot: true, basic: true }).some((x) => x.key === 'fn-textscale') && menuGuide('fn-client-smart').what.includes('제도') && !menuGuide('fn-client-smart', { basic: true }).what.includes('제도') && hasMenuGuide('fn-search'),
     `missing=${fnMissing.join()} thin=${fnThin.join()} nomenu=${fnNoMenu.join()} basic=${fnBadBasic.join()} used=${usedFn.size}`,
   )
+  // 받는 쪽이 없으면 일까지 건너뛰는 꼴 — `onSaved?.(await undo())` 는 onSaved 가 없을 때 undo 도 부르지 않는다(말로 한 [보냈어요] 되돌리기가 실제로 안 되던 까닭)
+  {
+    const walkAll = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? (e.name === '__tests__' ? [] : walkAll(join(dir, e.name))) : /\.tsx?$/.test(e.name) ? [join(dir, e.name)] : []))
+    const skipped = walkAll('src').filter((f) => /\?\.\(\s*await\s/.test(readFileSync(f, 'utf8')))
+    check("K12b 받는 쪽이 없을 때 일까지 건너뛰는 꼴 0 — `있을수도?.(await 할일())` 대신 먼저 하고 나서 알린다", skipped.length === 0, skipped.join())
+  }
   const bf = basicFlow(CLIENT_FLOW)
   check(
     'K12 업체 일 순서 안내 — 고객 계정 문장에 모듈 0 · 단계 수 · 순서는 같음 · 원래 문장은 그대로',
