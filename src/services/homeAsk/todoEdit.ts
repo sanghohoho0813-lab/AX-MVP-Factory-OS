@@ -46,7 +46,8 @@ const FUTURE = /(내일|모레|글피|다음\s*주|담주|다음\s*달|[월화�
 /** 옮기라는 말 */
 const MOVE_SAY = /(미뤄|미루|미룰|미뤄줘|연기|옮겨|옮기|넘겨|넘기|변경해|바꿔)/
 const MOVE_ORDER = /(?:미뤄|미뤄요|미루자|미룰래|미루기|연기\s*(?:해|하자)|옮겨|옮기자|넘겨|넘기자|(?:로|으로)\s*(?:변경\s*해|변경|바꿔))\s*(?:줘요|줘|주세요|줄래|둬|놔|$|[.!~])/
-const QUESTION = /(\?|어떻게|방법|될까|할까|뭐야|뭐지|뭐가|있나|있어\?|몇\s*개|언제|왜)/
+// D-817 '방금 뭐 했어 · 누구한테 보냈어 · 어디 다녀왔어 · 얼마 보냈어' 는 묻는 말이다 — 할 일 글에 '뭐' 가 들어 있다고 끝내지 않는다
+const QUESTION = /(\?|어떻게|방법|될까|할까|뭐야|뭐지|뭐가|뭐\s*(?:했|한|보냈|끝났|끝냈|넣었|드렸|마쳤)|뭘|무엇|무슨|누구|누가|어디|얼마(?!\s*전)|있나|있어\?|몇\s*(?:개|시|명|건|번)|언제|왜)/
 const ALL = /(?:^|\s)(?:다|전부|모두|싹|몽땅|모조리)(?=\s|$)|다\s*(?=했|끝|내일|오늘|모레|미뤄|옮겨)/
 const SCOPE_TODAY = /오늘\s*(?:할\s*일|할일|일정|일)/
 const SCOPE_OVERDUE = /(밀린|지난|늦은|못\s*한|안\s*한)\s*(?:할\s*일|할일|일정|일)/
@@ -81,8 +82,8 @@ export function todoEditCommand(text: string, today: string, clients: readonly N
   const to = toM ? dateOfTalk(toM[1], today) : ''
   // '오늘로' 는 오늘 · 그 밖에 지난 날(dateOfTalk 가 '' — 지난 날은 안 읽음)은 옮기지 않는다
   if (move && toM && !to) return null
-  const scope: TodoEditScope = SCOPE_OVERDUE.test(t) ? 'overdue' : SCOPE_TODAY.test(t) ? 'today' : 'any'
-  const all = ALL.test(t) && (scope !== 'any' || /할\s*일|할일|일정/.test(t))
+  const said: TodoEditScope = SCOPE_OVERDUE.test(t) ? 'overdue' : SCOPE_TODAY.test(t) ? 'today' : 'any'
+  const all = ALL.test(t) && (said !== 'any' || /할\s*일|할일|일정/.test(t))
   // 찾는 낱말 — 옮길 날 · 날짜 말 · 할 일 낱말 · 시키는 말 · 군말을 뗀 나머지
   let rest = toM ? t.replace(toM[0], ' ') : t
   rest = rest.replace(SCOPE_OVERDUE, ' ').replace(SCOPE_TODAY, ' ')
@@ -97,6 +98,8 @@ export function todoEditCommand(text: string, today: string, clients: readonly N
     .slice(0, 8)
   // 흔한 말인데 찾을 말이 없으면('다 했어') 하지 않는다 — 무엇을 했는지 모른다
   if (casual && !words.length && !clientId && !all) return null
+  // D-817 무엇인지 · 어느 날인지 말하지 않은 '할 일 다 끝냈어 · 할 일 다 내일로' 는 오늘 것만 — 앞날에 적어 둔 할 일까지 한꺼번에 바꾸지 않는다
+  const scope: TodoEditScope = all && said === 'any' && !words.length && !clientId ? 'today' : said
   const target = to ? `${dayWord(to, today)}로` : '내일로'
   const what = all ? `${scope === 'today' ? '오늘 ' : scope === 'overdue' ? '밀린 ' : ''}할 일 모두` : words.length ? `'${words.join(' ')}'` : scope === 'today' ? '오늘 할 일' : scope === 'overdue' ? '밀린 할 일' : '할 일'
   return { action: move ? 'move' : 'done', words, to, clientId, all, scope, casual, heard: move ? `${what} ${target} 옮기기` : `${what} 끝내기` }

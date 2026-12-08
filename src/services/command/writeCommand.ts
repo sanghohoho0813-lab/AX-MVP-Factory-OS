@@ -81,6 +81,11 @@ const COST_CASUAL = /(?:썼|결제했|냈|지출했|샀|긁었|계산했)(?:어�
 const INCOME_CASUAL = /(?:들어왔|입금\s*됐|입금\s*되었|받았)(?:어요|어|다|음|네|습니다)?\s*[.!~]*$/
 
 const COST_WORD = /(비용|지출|경비)/
+/** D-818 '택시비 2만 원 적어 줘' — '비용으로' 를 붙이지 않아도 이름이 쓴 돈 꼴(…비 · …값 · …요금)이면 쓴 돈으로 알아듣는다(바로 적지 않고 한 번 누르게) */
+const COST_NAME = /(?:^|\s)(?!준비|대비|낭비)[가-힣A-Za-z]{1,8}(?:비|값|요금)(?=\s|$)|(?:^|\s)요금(?=\s|$)|주차료|통행료|이용료|사용료|구독료|배송료/
+/** 앞날 · '…하기' 가 섞인 말('내일 택시비 2만 원 챙기기 넣어 줘')은 할 일이다 */
+const COST_NAME_NOT = /(내일|모레|글피|다음\s*(?:주|달)|담주|[월화수목금토일]요일|\d{1,2}\s*시(?:\s|에|$)|[가-힣]기(?:\s|$))/
+const COST_NAME_ORDER = /(?:적어|넣어|추가해|올려|등록해)\s*(?:해\s*)?(?:줘요|줘|주세요|줄래|둬|놔)\s*[.!~]*$/
 const INCOME_WORD = /(매출|수입)/
 const WRITE_VERB = /(적어|넣어|추가|기록|처리|올려|등록|잡아)\s*(?:해\s*)?(?:줘요|줘|주세요|줄래|둬|놔)?|(?:비용|지출|경비|매출|수입)\s*(?:으로|로)?\s*$/
 const COST_CAT: readonly [CostCategory, RegExp][] = [
@@ -132,7 +137,8 @@ export function moneyWrite(text: string, today: string, clients: readonly NamedC
   const clientId = ids.length === 1 ? ids[0] : null
   const told = WRITE_VERB.test(t) && (COST_WORD.test(t) || INCOME_WORD.test(t))
   // D-778 시킨 말이 아니어도 '주유비 6만 원 썼어' · '강의료 50만 원 들어왔어'(업체 이름 없이 · 80자 안) → 한 번 누르면 적는다
-  const casualCost = !told && ids.length === 0 && t.length <= 80 && COST_CASUAL.test(t)
+  const namedCost = !told && ids.length === 0 && t.length <= 60 && COST_NAME_ORDER.test(t) && COST_NAME.test(t) && !COST_NAME_NOT.test(t) && !INCOME_CAT.some(([, re]) => re.test(t))
+  const casualCost = !told && ids.length === 0 && t.length <= 80 && (COST_CASUAL.test(t) || namedCost)
   const casualIncome = !told && !casualCost && ids.length === 0 && t.length <= 80 && INCOME_CASUAL.test(t)
   const cost = told ? COST_WORD.test(t) : casualCost
   const income = told ? !cost && INCOME_WORD.test(t) : casualIncome
@@ -182,9 +188,15 @@ const UNDO = /^(?:방금|아까|좀\s*전|조금\s*전|마지막)?(?:에)?\s*(?:
 /** '방금 넣은 거 지워 줘' — 방금 말로 한 일을 지우라는 말은 취소다(다른 것을 지우라는 말은 refuseAsk) */
 const UNDO_DELETE = /^(?:방금|아까|좀\s*전|조금\s*전|마지막)(?:에)?\s*(?:넣은|적은|한|만든|등록한|올린|말한)?\s*(?:거|것|건|일|그거|할\s*일|메모|비용|매출)?\s*(?:을|를)?\s*(?:지워|삭제|없애|빼)\s*(?:해\s*)?(?:줘요|줘|주세요|줄래|버려|$)/
 
+const LAST_NOUN_DELETE = /^마지막\s*(?:할\s*일|일정|메모|비용|매출)\s*(?:을|를)?\s*(?:지워|삭제|없애|빼)/
+
 export function undoCommand(text: string): boolean {
   const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim()).replace(/[.!~]+$/, '')
-  return t.length >= 2 && t.length <= 24 && (UNDO.test(t) || UNDO_DELETE.test(t))
+  if (t.length < 2 || t.length > 24) return false
+  // D-817 '마지막 할 일 지워 줘' 는 목록의 마지막 줄일 수도 있다 — 방금 한 일(다른 종류일 수 있다)을 되돌리지 않고 지우는 곳을 알려 준다(refuseAsk)
+  //   '마지막에 넣은 할 일 지워 줘' · '마지막 거 지워 줘' · '방금 할 일 지워 줘' 는 그대로 취소
+  if (LAST_NOUN_DELETE.test(t)) return false
+  return UNDO.test(t) || UNDO_DELETE.test(t)
 }
 
 /* ------------------------------------------------------------------ */

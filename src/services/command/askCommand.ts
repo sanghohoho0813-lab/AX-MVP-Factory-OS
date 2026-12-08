@@ -29,8 +29,10 @@ export interface MoneyAsk {
   focus: 'all' | 'revenue' | 'cost' | 'receivable' | 'subs'
 }
 
-const MONEY = /(매출|수입|들어온\s*돈|번\s*돈|벌었|비용|지출|나간\s*돈|쓴\s*돈|남는\s*돈|남은\s*돈|순이익|이익|받을\s*돈|미수금?|수금)/
+const MONEY = /(매출|수입|들어온\s*돈|번\s*돈|벌었|비용|지출|나간\s*돈|쓴\s*돈|얼마\s*(?:를\s*)?썼|남는\s*돈|남은\s*돈|순이익|이익|받을\s*돈|미수금?|수금)/
 const MONEY_WHAT = /(얼마|어때|알려|정리|보여|몇|현황|요약|브리핑|어떻게\s*돼)/
+/** 한 달을 넘는 기간 — 돈 한 장은 한 달짜리다 */
+const YEAR_SPAN = /(올해|금년|작년|지난\s*해|전년|내년|연간|연\s*매출|한\s*해|\d\s*분기|상반기|하반기|\d{4}\s*년)/
 const MONEY_NOT = /(적어|넣어|추가|기록|등록|처리|올려|줄이|아끼|늘리|방법|어떻게\s*하면|왜|계산기|급여|월급|연봉|세금|법인세|부가세|목표)/
 
 const prevYm = (ym: string): string => {
@@ -41,9 +43,23 @@ const prevYm = (ym: string): string => {
 export function moneyAsk(text: string, today: string): MoneyAsk | null {
   const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim())
   if (t.length < 4 || t.length > 50 || !MONEY.test(t) || !MONEY_WHAT.test(t) || MONEY_NOT.test(t)) return null
+  // D-817 한 해 · 분기를 묻는 말('올해 매출 얼마야')은 이 한 장(한 달)으로 답하지 않는다 — 이번 달 숫자를 그 답처럼 보이지 않게
+  if (YEAR_SPAN.test(t)) return null
+  // '글 얼마 썼어 · AI 얼마 썼어' 는 돈 이야기가 아니다
+  if (/얼마\s*(?:를\s*)?썼/.test(t) && /(AI|에이아이|글|대본|토큰|시간|용량)/i.test(t)) return null
   const last = /(지난\s*달|저번\s*달|전달|전월)/.test(t)
+  // D-817 '11월 매출 얼마야' — 말한 달로(올해 그 달 · 아직 안 온 달이면 지난해)
+  const said = !last ? /(?:^|[^\d])(\d{1,2})\s*월(?!\s*\d)/.exec(t) : null
+  const saidYm = (() => {
+    if (!said) return ''
+    const m = Number(said[1])
+    if (m < 1 || m > 12) return ''
+    const y = Number(today.slice(0, 4)) - (m > Number(today.slice(5, 7)) ? 1 : 0)
+    return `${y}-${String(m).padStart(2, '0')}`
+  })()
+  const focus: MoneyAsk['focus'] = /(받을\s*돈|미수금?|수금)/.test(t) ? 'receivable' : /(비용|지출|나간\s*돈|쓴\s*돈|썼)/.test(t) && !/(매출|수입|남는|이익)/.test(t) ? 'cost' : /(매출|수입|들어온|번\s*돈|벌었)/.test(t) && !/(비용|남는|이익)/.test(t) ? 'revenue' : 'all'
+  if (saidYm && saidYm !== today.slice(0, 7)) return { ym: saidYm, label: `${saidYm.slice(0, 4) === today.slice(0, 4) ? '' : '지난해 '}${Number(saidYm.slice(5))}월`, focus }
   const ym = last ? prevYm(today.slice(0, 7)) : today.slice(0, 7)
-  const focus: MoneyAsk['focus'] = /(받을\s*돈|미수금?|수금)/.test(t) ? 'receivable' : /(비용|지출|나간\s*돈|쓴\s*돈)/.test(t) && !/(매출|수입|남는|이익)/.test(t) ? 'cost' : /(매출|수입|들어온|번\s*돈|벌었)/.test(t) && !/(비용|남는|이익)/.test(t) ? 'revenue' : 'all'
   return { ym, label: `${last ? '지난달' : '이번 달'}(${Number(ym.slice(5))}월)`, focus }
 }
 
