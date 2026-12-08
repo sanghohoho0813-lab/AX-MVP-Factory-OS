@@ -25,7 +25,8 @@ export interface MoneyAsk {
   /** YYYY-MM */
   ym: string
   label: string
-  focus: 'all' | 'revenue' | 'cost' | 'receivable'
+  /** subs = 정기 결제 목록(D-792) */
+  focus: 'all' | 'revenue' | 'cost' | 'receivable' | 'subs'
 }
 
 const MONEY = /(매출|수입|들어온\s*돈|번\s*돈|벌었|비용|지출|나간\s*돈|쓴\s*돈|남는\s*돈|남은\s*돈|순이익|이익|받을\s*돈|미수금?|수금)/
@@ -52,6 +53,16 @@ export interface MoneyInput {
   expenses: readonly Expense[]
   settings: FinanceSettings
   incomes: readonly Income[]
+}
+
+/** D-792 정기 결제 묻기 — '정기 결제 뭐 있어' · '구독료 얼마 나가' · '매달 나가는 돈 뭐 있어' */
+const SUBS = /(정기\s*결제|구독료|매달\s*나가는\s*(?:돈|것|거)|고정\s*(?:비|지출))/
+const SUBS_WHAT = /(뭐|무엇|얼마|있어|있나|나가|알려|보여|정리|몇\s*(?:개|건))/
+
+export function subsAsk(text: string, today: string): MoneyAsk | null {
+  const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim())
+  if (t.length < 4 || t.length > 40 || !SUBS.test(t) || !SUBS_WHAT.test(t) || MONEY_NOT.test(t) || /(해지|취소|끊어|결제\s*수단|카드\s*바꿔)/.test(t)) return null
+  return { ym: today.slice(0, 7), label: '정기 결제', focus: 'subs' }
 }
 
 /** 돈 한 장 — 매출 · 비용 화면의 그 달 요약 그대로 */
@@ -139,14 +150,14 @@ export interface SayGroup {
 
 /** 말로 시킬 수 있는 것 — 명령 길잡이가 실제로 알아듣는 말만 적는다(시험이 하나하나 길잡이에 넣어 본다) */
 export const SAY_GROUPS: readonly SayGroup[] = [
-  { label: '오늘', says: ['오늘 브리핑해 줘', '오늘 일정 뭐 있어', '놓치면 끝나는 기한 뭐 있어'] },
+  { label: '오늘', says: ['오늘 브리핑해 줘', '오늘 일정 뭐 있어', '놓치면 끝나는 기한 뭐 있어', '이번 주 한 일 정리해 줘'] },
   { label: '할 일', says: ['내일 오후 3시 미팅 일정에 넣어 줘', '잔금 청구 금요일로 옮겨 줘', '오늘 할 일 다 내일로 미뤄 줘'] },
   { label: '업체', says: ['새 업체 미래상사 등록해 줘', '서류 덜 받은 업체 어디야', '오늘 보낼 안내 뭐 있어', '미수금 있는 업체 알려 줘', '챙길 고객 누구야', '재계약 챙길 업체 어디야'] },
   { label: '영업', says: ['영업 현황 알려 줘', '2차 미팅 단계 업체 어디야', '우리 고객 몇 곳이야'] },
-  { label: '돈', says: ['이번 달 매출 얼마야', '주유비 6만 원 비용으로 적어 줘', '어제 택시비 2만 원 썼어'] },
+  { label: '돈', says: ['이번 달 매출 얼마야', '주유비 6만 원 비용으로 적어 줘', '어제 택시비 2만 원 썼어', '정기 결제 뭐 있어'] },
   { label: '콘텐츠', says: ['오늘 콘텐츠 3개 뽑아 줘'] },
   { label: '계산 · 판정', says: ['대표 월급 800 세금 20% 안으로 맞춰 줘', '가지급금 3억이면 손실 얼마야', '퇴직금 5억 근속 20년이면 세금 얼마야', '급여 계산기 열어 줘', '연구소 되는 업체 어디야', '맞는 공고 있는 업체 어디야'], pro: true },
-  { label: '화면 · 그 밖에', says: ['일정 열어 줘', '방금 거 취소해 줘', '글자 크게 해 줘'] },
+  { label: '화면 · 그 밖에', says: ['일정 열어 줘', '방금 거 취소해 줘', '일정 화면은 뭐 하는 곳이야', '글자 크게 해 줘'] },
 ]
 
 /** 업체 이름이 있어야 하는 말 — 등록된 첫 업체 이름을 넣어 보여 준다 */
@@ -157,6 +168,8 @@ const CLIENT_SAYS: readonly { say: (name: string) => string; pro?: boolean }[] =
   { say: (n) => `${n} 청년 2명 뽑으면 얼마 받아`, pro: true },
   { say: (n) => `${n}에 맞는 지원사업 뭐 있어`, pro: true },
   { say: (n) => `${n} 서류 뭐 남았어` },
+  { say: (n) => `${n} 직원 몇 명이야` },
+  { say: (n) => `${n} 정책자금 열어 줘`, pro: true },
   { say: (n) => `${n} 잔금 받았어` },
   { say: (n) => `${n} 보낼 문구 줘` },
   { say: (n) => `${n} 보류로 해 줘` },

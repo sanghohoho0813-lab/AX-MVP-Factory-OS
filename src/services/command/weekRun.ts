@@ -1,0 +1,39 @@
+/**
+ * D-791 한 일 한 장 — AI 비서가 '이번 주 한 일' 물음에 같이 보는 기록 칸(weekSection · D-736)과 같은 함수.
+ * 기간 · 고르는 기록(업무 일기 · 그 기간에 끝낸 할 일 · 개인 일정 뺌) · 사람 이름 가리기가 모두 그 함수 것 — 여기서는 줄로 옮기기만.
+ * AI 에는 따로 넘기지 않는다(AI 비서가 같은 칸을 스스로 싣는다 — 두 번 보내지 않게).
+ */
+import type { JournalEntry } from '../../types/bridge'
+import type { ClientOpsRecord } from '../../types/clientOps'
+import { periodOf, weekSection } from '../assistant/turn'
+import type { CommandResult, CommandRow } from './types'
+import type { WeekAsk } from './weekCommand'
+
+const MAX = 8
+const md = (iso: string) => (/^\d{4}-\d{2}-\d{2}/.test(iso) ? `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}` : '')
+
+export function runWeekAsk(ask: WeekAsk, journal: readonly JournalEntry[], records: readonly ClientOpsRecord[], today: string): CommandResult {
+  const period = periodOf(ask.text, today)
+  const link = { label: '일정 열기', path: '/ops/calendar' }
+  const label = period?.label ?? '이번 주'
+  const section = weekSection(journal, records, today, ask.text)
+  const rows = (section?.rows ?? []) as Record<string, string>[]
+  if (!period || !rows.length) {
+    return { kind: 'week', ok: true, title: `${label}에 남긴 기록이 아직 없어요 — 업무 일기에 적거나 할 일을 끝내면 여기에 모여요`, heard: [ask.heard], rows: [], links: [link], aiText: '' }
+  }
+  const total = section?.total ?? rows.length
+  const done = rows.filter((r) => r.상태 === '끝냄').length
+  const clients = new Set(rows.map((r) => r.업체).filter(Boolean)).size
+  // 최근 것부터 8줄
+  const shown: CommandRow[] = [...rows].reverse().slice(0, MAX).map((r, i) => ({ label: `${md(r.날짜)} · ${r.상태 === '끝냄' ? '끝낸 할 일' : r.종류}${r.업체 ? ` · ${r.업체}` : ''}`, value: r.내용, strong: i === 0 }))
+  return {
+    kind: 'week',
+    ok: true,
+    title: `${label} 기록 ${total}건 — 끝낸 할 일 ${done}건${clients ? ` · 업체 ${clients}곳` : ''}`,
+    heard: [ask.heard],
+    rows: shown,
+    notes: [...(total > MAX ? [`그 밖에 ${total - MAX}건 — [일정 열기] 의 전체 기록에서 볼 수 있어요`] : []), `${period.from.slice(5).replace('-', '/')} ~ ${period.to.slice(5).replace('-', '/')} · 업무 일기와 그 기간에 끝낸 할 일이에요(개인 일정은 뺌)`],
+    links: [link],
+    aiText: '',
+  }
+}

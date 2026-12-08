@@ -6,6 +6,7 @@
 import type { ScreenHit } from '../../content/screenSearch'
 import { findClients, type NamedClient } from '../homeAsk/homeAsk'
 import { openCommandTarget } from '../homeAsk/homeOpen'
+import { guideSubject } from './guideCommand'
 import { planCommand, planHeard } from './router'
 
 export interface Handoff {
@@ -44,6 +45,10 @@ export function commandHandoff(
   const focus = opts.focusClientId && findClients(t, clients).length === 0 ? clients.find((c) => c.id === opts.focusClientId) : undefined
   const plan = planCommand(t, { today, clients, basic: opts.basic, focusClientId: focus?.id })
   if (!plan) {
+    // D-790 화면 쓰는 법을 묻는 말 — 사용법 안내의 그 메뉴 글로(업체 이름이 있는 말 · 맞는 화면이 없는 말은 그 대화창이 답한다)
+    const subject = opts.search && findClients(t, clients).length === 0 ? guideSubject(t) : null
+    const guide = subject ? opts.search!(subject).find((h) => h.kind === 'screen' && !h.path.startsWith('/guide')) : undefined
+    if (guide) return { path: `/guide?m=${encodeURIComponent(guide.key)}`, toast: `${guide.label} 쓰는 법 — 사용법 안내를 열었어요`, label: `${guide.label} 쓰는 법 보기` }
     const hit = opts.search ? openCommandTarget(t, (q) => opts.search!(q).filter((h) => !h.path.startsWith('/guide'))) : null
     return hit ? { path: hit.path, toast: `${hit.label} 화면을 열었어요`, label: `${hit.label} 열기` } : null
   }

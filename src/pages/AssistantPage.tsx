@@ -18,6 +18,7 @@ import { commandSection, type CommandResult } from '../services/command/types'
 import { startJob } from '../services/jobs/jobBus'
 import { useLazyScreenSearch, type ScreenSearchFn } from '../components/guide/useLazyScreenSearch'
 import { openCommandTarget } from '../services/homeAsk/homeOpen'
+import { guideSubject } from '../services/command/guideCommand'
 import { useDictation, type DictationEnd } from '../lib/useDictation'
 import { joinSpoken } from '../lib/dictation'
 import { DictationBar } from '../components/chat/DictationBar'
@@ -406,6 +407,15 @@ export function AssistantPage() {
     // D-761 '일정 열어 줘' 처럼 화면 이름을 여는 말 — 오늘 대화창과 같은 규칙(맞는 화면이 분명할 때만 · AI 0)
     if (!plan && !attach.length && !plain) {
       const search: ScreenSearchFn | null = screens.search ?? (await screens.ensure().catch(() => null))
+      // D-790 화면 쓰는 법을 묻는 말 — 사용법 안내의 그 메뉴 글로 바로(메뉴 안내 글 그대로 · AI 0 · 맞는 화면이 없으면 보통 물음으로)
+      const guideOf = guideSubject(question)
+      const guideHit = search && guideOf ? search(guideOf, 3).find((h) => h.kind === 'screen' && !h.path.startsWith('/guide')) : undefined
+      if (guideHit) {
+        setText('')
+        navigate(`/guide?m=${encodeURIComponent(guideHit.key)}`)
+        showToast(`${guideHit.label} 쓰는 법 — 사용법 안내를 열었어요`)
+        return
+      }
       const target = search ? openCommandTarget(question, (q) => search(q, 3).filter((h) => !h.path.startsWith('/guide'))) : null
       if (target) {
         setText('')
@@ -472,7 +482,7 @@ export function AssistantPage() {
         usable: (k: string) => featureUsable(ent, k),
         loadMoney,
         // 업체 판정 · 돈은 '물어본 업체' · '돈' 묶음에 같은 칸이 이미 있다(두 번 보내지 않는다)
-        extra: moduleResult && plan?.kind !== 'client' && plan?.kind !== 'money' ? [commandSection(moduleResult)] : undefined,
+        extra: moduleResult && plan?.kind !== 'client' && plan?.kind !== 'money' && plan?.kind !== 'week' ? [commandSection(moduleResult)] : undefined,
       })
       setBusyOf(conv.id, (b) => (b ? { ...b, sent: ctx.sent } : b))
       const res = await runTurn(ctx, moduleResult ? `${ask}\n(위 '모듈 계산 결과' 의 숫자 · 글은 그대로 두고, 무엇부터 하면 좋은지 · 조심할 점만 짧게 덧붙여 줘)` : ask, abort.signal, (t) => setBusyOf(conv.id, (b) => (b ? { ...b, preview: t } : b)))

@@ -14,6 +14,8 @@ import { SERVICE_KEYS, isServiceStarted } from '../../content/clientOpsCatalog'
 import { clientOpsProgress, missingDocumentsFor } from '../clientOpsAlerts'
 import { openRequests, requestProgress } from '../docRequests'
 import { contractEndText } from '../contractRenewal'
+import { formatWon } from '../customerFacts'
+import { clientFacts } from '../../tools/shared/clientPrefill'
 import { moneyPlanOf } from '../feeStatus'
 import { findClients, intentsOf, INTENT_MODULES, type NamedClient } from '../homeAsk/homeAsk'
 import { docRequestText } from '../homeAsk/homeAsk'
@@ -24,7 +26,7 @@ import { INSIGHT_TONE_LABEL as TONE_LABEL } from '../insightLabels'
 import type { CommandResult, CommandRow } from './types'
 import { won } from './types'
 
-export type ClientField = 'person' | 'phone' | 'biz' | 'address' | 'next' | 'docs' | 'money' | 'contract'
+export type ClientField = 'person' | 'phone' | 'biz' | 'address' | 'next' | 'docs' | 'money' | 'contract' | 'staff' | 'revenue' | 'founded' | 'industry'
 
 export type ClientAsk =
   | { kind: 'verdict'; clientId: string; /** 물어본 모듈 키 — 비면 먼저 제안할 것(위에서 셋) */ modules: string[]; heard: string }
@@ -55,6 +57,10 @@ const FIELD_WORDS: readonly [ClientField, RegExp, string][] = [
   ['person', /(대표(?:님|자|이사)?\s*(?:이름|성함|가\s*누구|는\s*누구|누구)|담당자?\s*(?:이름|성함|누구)|누가\s*대표)/, '대표 · 담당'],
   ['biz', /(사업자\s*(?:등록)?\s*번호)/, '사업자등록번호'],
   ['address', /(주소|어디\s*(?:있|야|에\s*있))/, '주소'],
+  ['staff', /(직원\s*(?:수|이|은|는)?\s*(?:몇|얼마나)|직원\s*수|인원\s*(?:수|이)?\s*(?:몇|얼마)?|몇\s*명\s*(?:이야|이지|이에요|있어|일해|다녀|이나))/, '직원 수'],
+  ['revenue', /(?:연\s*)?매출(?:액)?\s*(?:이|은|는)?\s*(?:얼마|몇|규모|어느\s*정도|알려|어때)/, '매출'],
+  ['founded', /(?:설립일?|창업일?|개업일?|업력)\s*(?:이|은|는)?\s*(?:언제|몇|얼마|알려)|몇\s*년\s*(?:차|됐|된|째)|언제\s*(?:설립|창업|개업|만들)/, '설립일'],
+  ['industry', /(업종|업태)\s*(?:이|은|는)?\s*(?:뭐|무엇|알려|어떻게)|무슨\s*(?:일|사업)\s*하는|뭐\s*하는\s*(?:회사|업체|곳|데)/, '업종'],
   ['contract', /(계약\s*(?:기간|만료|종료|끝)|재계약|계약(?:이|은)?\s*언제\s*(?:끝|까지))/, '계약 기간'],
   ['next', /(다음\s*(?:약속|미팅|할\s*일|일정|연락)|(?:약속|미팅)\s*언제|언제\s*(?:만나|미팅|약속|가))/, '다음 할 일'],
   ['money', /(받을\s*돈|미수금?|잔금|수금|입금|계약금|성공\s*보수|얼마\s*(?:남|받|들어))/, '받을 돈'],
@@ -82,7 +88,9 @@ export function clientAsk(text: string, clients: readonly NamedClient[], aliases
   }
   if (NOT_ASK.test(t) || HEARSAY.test(t)) return null
   const modules = [...new Set(intentsOf(t).flatMap((k) => INTENT_MODULES[k] ?? []))]
-  const fields = FIELD_WORDS.filter(([, re]) => re.test(t))
+  // '이번 달 · 지난달 · 이번 주 매출' 은 내 돈 이야기(돈 한 장)다 — 업체 매출(재무제표의 한 해 매출)로 읽지 않는다(D-792 · 골라 둔 업체가 있어도)
+  const myMoney = /(이번\s*달|지난\s*달|저번\s*달|이번\s*주|지난\s*주|오늘|금월)/.test(t)
+  const fields = FIELD_WORDS.filter(([f, re]) => re.test(t) && !(f === 'revenue' && myMoney))
   // 모듈 서류('정책자금 서류 뭐 받아야 해')는 그 모듈 준비 이야기 — 대화가 답한다
   if (modules.length && fields.some(([f]) => f === 'docs')) return null
   if (!modules.length && fields.length) return { kind: 'info', clientId, fields: fields.map(([f]) => f), heard: `${name} ${fields.map(([, , w]) => w).join(' · ')}` }
@@ -132,6 +140,22 @@ export function clientInfoResult(ask: Extract<ClientAsk, { kind: 'info' }>, reco
     } else if (f === 'address') {
       rows.push({ label: '주소', value: record.businessAddress.trim() || '아직 안 적었어요', strong: only })
       heads.push('주소')
+    } else if (f === 'staff' || f === 'revenue' || f === 'founded' || f === 'industry') {
+      // D-792 회사 정보 — 모듈이 쓰는 값 그대로(clientFacts · 사실 창고에서 확인한 것 먼저). 모르면 모른다고(지어내지 않음)
+      const facts = clientFacts(record, new Date(`${today}T00:00:00`))
+      if (f === 'staff') {
+        rows.push({ label: '직원 수', value: facts.employeeCount !== null ? `${facts.employeeCount}명` : record.employeeCount.trim() || '아직 안 적었어요', strong: only })
+        heads.push(facts.employeeCount !== null ? `직원 ${facts.employeeCount}명` : '직원 수 모름')
+      } else if (f === 'revenue') {
+        rows.push({ label: `매출${facts.revenue?.asOf ? `(${facts.revenue.asOf})` : ''}`, value: facts.revenue ? `${formatWon(facts.revenue.won)}${facts.revenue.estimated ? ' · 예상값' : ''}` : '아직 몰라요 — 재무제표 · 부가세 과세표준증명을 받으면 채워져요', strong: only })
+        heads.push(facts.revenue ? `매출 ${formatWon(facts.revenue.won)}` : '매출 모름')
+      } else if (f === 'founded') {
+        rows.push({ label: '설립일', value: facts.establishedAt ? `${facts.establishedAt}${facts.years !== null ? ` · ${facts.years + 1}년 차` : ''}` : '아직 안 적었어요', strong: only })
+        heads.push(facts.establishedAt ? `설립 ${facts.establishedAt}` : '설립일 모름')
+      } else {
+        rows.push({ label: '업종', value: facts.industryText.trim() || '아직 안 적었어요', strong: only })
+        heads.push(facts.industryText.trim() ? `업종 ${facts.industryText.trim().slice(0, 30)}` : '업종 모름')
+      }
     } else if (f === 'contract') {
       // D-786 계약 칸과 같은 글(끝나는 날 · 남은 날)
       const end = contractEndText(record.contract, today)

@@ -53,6 +53,14 @@ import { forgetUndo, peekUndo, rememberUndo, runLastUndo } from '../command/last
 import { cardOnly, runnable } from '../command/runner'
 import { answerSpeech, speakable } from '../../lib/speakPref'
 import { grantsAsk } from '../command/grantsCommand'
+import { guideResult, guideSubject } from '../command/guideCommand'
+import { weekAsk } from '../command/weekCommand'
+import { runWeekAsk } from '../command/weekRun'
+import { subsResult } from '../command/subsRun'
+import { subsAsk } from '../command/askCommand'
+import { menuGuide } from '../../content/menuGuide'
+import { normalizeSubscription, DEFAULT_SETTINGS as FIN_DEFAULTS } from '../finance/financeCore'
+import { weekSection } from '../assistant/turn'
 import { runGrantsAsk } from '../command/grantsRun'
 import { careList } from '../clientCare'
 import { fitSummary, grantClients, grantIndex } from '../grants/grantView'
@@ -982,6 +990,56 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   }
   // D-788
   check('D-788 답 앞머리 — 꾸밈 기호 · 목록 표시를 빼고 첫 두 문장 · 160자까지 · 전화처럼 보이는 줄은 읽지 않음 · 빈 글은 빈 글', answerSpeech('## 결론\n**한솔테크**는 정책자금부터 제안하세요. 재무제표를 먼저 받으면 좋아요. 세 번째 문장은 읽지 않아요.') === '결론 한솔테크는 정책자금부터 제안하세요. 재무제표를 먼저 받으면 좋아요.' && answerSpeech('- 담당 연락처 010-1234-5678\n- 서류 두 가지를 받으세요.') === '서류 두 가지를 받으세요.' && answerSpeech('가'.repeat(300)).length === 160 && answerSpeech('') === '' && answerSpeech('1. 첫째 할 일입니다.\n2. 둘째 할 일입니다.') === '첫째 할 일입니다. 둘째 할 일입니다.', [answerSpeech('## 결론\n**한솔테크**는 정책자금부터 제안하세요. 재무제표를 먼저 받으면 좋아요. 세 번째 문장은 읽지 않아요.'), answerSpeech('- 담당 연락처 010-1234-5678\n- 서류 두 가지를 받으세요.')])
+}
+
+// 28. D-789 모듈을 그 업체로 · D-790 화면 안내를 말로 · D-791 한 일 돌아보기 · D-792 회사 정보 · 정기 결제
+{
+  const T = '2026-12-09'
+  const cs = [{ id: 'c1', companyName: '㈜한빛푸드' }, { id: 'c2', companyName: '대성정밀' }, { id: 'c3', companyName: '한솔테크(주)' }]
+  const pk = (q: string, basic = false, focus?: string) => {
+    const p = planCommand(normalizeSpoken(q), { today: T, clients: cs, basic, focusClientId: focus })
+    if (!p) return 'null'
+    if (p.kind === 'open') return `open:${p.path}`
+    if (p.kind === 'client') return `client:${p.ask.kind}:${p.ask.kind === 'info' ? p.ask.fields.join('+') : ''}`
+    if (p.kind === 'money') return `money:${p.ask.focus}`
+    return p.kind
+  }
+  // D-789
+  check("D-789 '○○ 정책자금 열어 줘' → 그 모듈이 그 업체로(업체 화면이 아니라) — 정책자금 · 고용지원금 · 연구소 · 창업감면 · 지원사업 · 크레탑 · 미팅 준비 · 홍보 글 · 홈페이지", pk('한솔테크 정책자금 열어 줘') === 'open:/tools/policy-funding?client=c3' && pk('한솔테크 고용지원금 화면 열어 줘') === 'open:/tools/employment?client=c3' && pk('한솔테크 연구소 화면 열어 줘') === 'open:/tools/labcare?client=c3' && pk('한솔테크 창업감면 판정기 열어 줘') === 'open:/tools/startup-tax?client=c3' && pk('한솔테크 지원사업 열어 줘') === 'open:/grants?view=clients&client=c3' && pk('한솔테크 크레탑 열어 줘') === 'open:/tools/cretop?client=c3' && pk('대성정밀 미팅 준비 열어 줘') === 'open:/sales/meeting?client=c2' && pk('한솔테크 홍보 글 만들어 줘') === 'open:/tools/content?client=c3' && pk('한솔테크 홈페이지 만들어 줘') === 'open:/tools/homepage?client=c3', [pk('한솔테크 지원사업 열어 줘'), pk('한솔테크 홍보 글 만들어 줘')])
+  check("D-789 예전 길은 그대로 — 서류함 · 맞춤 추천 · 업체 화면 · 계산기 · 말하기 대본 · 판정 물음 · 문구 / 깊은 길 둘 더(성과 보고서 · 올린 서류) / 골라 둔 업체는 이름 없이", pk('한솔테크 서류함 열어 줘') === 'open:/ops/clients/c3?tab=docs' && pk('한솔테크 맞춤 추천 열어 줘') === 'open:/ops/clients/c3?tab=smart' && pk('한솔테크 열어 줘') === 'open:/ops/clients/c3' && pk('한솔테크 말하기 대본 보여 줘') === 'open:/ops/clients/c3?tab=smart&talk=1' && pk('한솔테크 정책자금 돼?') === 'client:verdict:' && pk('한솔테크 성과 보고서 보여 줘') === 'open:/ops/clients/c3?report=1' && pk('한솔테크 올린 서류 넣어 줘') === 'open:/ops/clients/c3?tab=docs&inbox=1' && pk('정책자금 열어 줘', false, 'c3') === 'open:/tools/policy-funding?client=c3' && pk('정책자금 열어 줘') === 'null' && pk('일정 열어 줘', false, 'c3') === 'null', [pk('한솔테크 열어 줘'), pk('한솔테크 성과 보고서 보여 줘'), pk('한솔테크 올린 서류 넣어 줘'), pk('정책자금 열어 줘', false, 'c3')])
+  check('D-789 고객 계정(기본 OS) — 전문 모듈 · 지원사업은 닫힘(예전처럼 넘어감) · 미팅 준비는 열림', pk('한솔테크 정책자금 열어 줘', true) === 'null' && pk('한솔테크 지원사업 열어 줘', true) === 'null' && pk('대성정밀 미팅 준비 열어 줘', true) === 'open:/sales/meeting?client=c2')
+  // D-790
+  check("D-790 화면 쓰는 법을 묻는 말 — '일정 화면은 뭐 하는 곳이야' · '영업 관리 어떻게 써' · '고객 관리는 뭐 하는 화면이야' · '정책자금 모듈 어떻게 쓰는 거야' · '매출 비용 사용법 알려 줘' / 다른 물음은 아님", guideSubject('일정 화면은 뭐 하는 곳이야') === '일정' && guideSubject('영업 관리 어떻게 써') === '영업 관리' && guideSubject('고객 관리는 뭐 하는 화면이야') === '고객 관리' && guideSubject('정책자금 모듈 어떻게 쓰는 거야') === '정책자금' && guideSubject('매출 비용 사용법 알려 줘') === '매출 비용' && guideSubject('오늘 일정 뭐 있어') === null && guideSubject('가지급금 어떻게 줄여') === null && guideSubject('어떻게 써') === null && guideSubject('한솔테크 정책자금 어떻게 진행하면 좋을까') === null, [guideSubject('정책자금 모듈 어떻게 쓰는 거야'), guideSubject('매출 비용 사용법 알려 줘')])
+  check("D-790 그 말이 일정 묻기 · 다른 길잡이로 새지 않음('일정 화면은 뭐 하는 곳이야' 가 일정 목록이 아님)", pk('일정 화면은 뭐 하는 곳이야') === 'null' && pk('영업 관리 어떻게 써') === 'null' && pk('일정 사용법 알려 줘') === 'null' && pk('오늘 일정 뭐 있어') === 'schedule')
+  const gd = guideResult({ key: 'calendar', label: '일정', path: '/ops/calendar' }, menuGuide('calendar'))
+  check('D-790 안내 한 장 = 메뉴 안내 글 그대로(무엇 · 왜 · 쓰면) · [일정 열기] · [사용법 안내에서 보기]', gd.title.startsWith('일정 — ') && gd.title.includes(menuGuide('calendar').what.slice(0, 20)) && gd.rows[0].value === menuGuide('calendar').why && gd.rows[1].value === menuGuide('calendar').effect && gd.links[0].path === '/ops/calendar' && gd.links[1].path === '/guide?m=calendar' && gd.aiText === '', gd)
+  {
+    const search = (q: string) => (/일정/.test(q) ? [{ key: 'calendar', kind: 'screen' as const, label: '일정', sublabel: '', path: '/ops/calendar' }] : [])
+    const h1 = commandHandoff('일정 화면은 뭐 하는 곳이야', T, { allowAssistant: true, clients: cs, search })
+    check('D-790 오른쪽 판 · 모듈 대화창 · 찾기 — 사용법 안내의 그 메뉴 글로 · 맞는 화면이 없으면 넘기지 않음(그 대화창이 답)', h1?.path === '/guide?m=calendar' && /쓰는 법/.test(h1.toast) && commandHandoff('가지급금 화면은 뭐 하는 곳이야', T, { allowAssistant: true, clients: cs, search }) === null && commandHandoff('일정 열어 줘', T, { allowAssistant: true, clients: cs, search })?.path === '/ops/calendar', h1)
+  }
+  // D-791
+  check("D-791 한 일 말 — '이번 주 한 일 정리해 줘' · '이번 주 뭐 했지' · '지난주 한 일 알려 줘' · '이번 달 한 일 정리해 줘' / 할 일 · 일정 · 돈 · 보고서 · 업체 이름이 있는 말은 아님", pk('이번 주 한 일 정리해 줘') === 'week' && pk('이번 주 뭐 했지') === 'week' && pk('지난주 한 일 알려 줘') === 'week' && pk('이번 달 한 일 정리해 줘') === 'week' && pk('이번 주 할 일 뭐 있어') === 'schedule' && pk('이번 주 일정 정리해 줘') === 'schedule' && pk('이번 달 매출 얼마야') === 'money:revenue' && weekAsk('한솔테크 월간 보고 만들어 줘') === null && pk('한솔테크 이번 주 한 일 정리해 줘') !== 'week', [pk('이번 주 뭐 했지'), pk('한솔테크 이번 주 한 일 정리해 줘')])
+  const wj = (id: string, entryType: JournalEntry['entryType'], content: string, entryDate: string, extra: Partial<JournalEntry> = {}): JournalEntry => ({ id, workspaceId: null, userId: null, entryType, entryDate, content, clientId: null, serviceKey: null, dueDate: null, completed: false, completedAt: null, pinned: false, createdAt: `${entryDate}T01:00:00Z`, updatedAt: `${entryDate}T01:00:00Z`, ...extra }) as JournalEntry
+  const person = normalizeClientOps({ id: 'c3', companyName: '한솔테크(주)', representativeName: '김민수' } as never)
+  const journal = [wj('w1', 'note', '한솔테크 김민수 대표 통화 — 서류 금요일까지', '2026-12-07', { clientId: 'c3' }), wj('w2', 'follow_up', '견적서 보내기', '2026-11-20', { completed: true, completedAt: '2026-12-08T03:00:00Z', dueDate: '2026-12-08' }), wj('w3', 'note', '지난달 메모', '2026-11-10'), wj('w4', 'follow_up', '헬스장', '2026-12-08', { serviceKey: 'personal' as never, completed: true, completedAt: '2026-12-08T10:00:00Z' })]
+  const wk = runWeekAsk(weekAsk('이번 주 한 일 정리해 줘')!, journal, [person], T)
+  const sec = weekSection(journal, [person], T, '이번 주 한 일 정리해 줘')
+  check('D-791 한 일 한 장 = AI 비서가 같이 보는 그 주 기록 칸과 같은 기록(같은 수 · 사람 이름 가림 · 개인 일정 · 기간 밖은 뺌) · 최근 것부터 · 끝낸 할 일 수', wk.ok && sec !== null && wk.rows.length === sec.rows.length && wk.rows.length === 2 && wk.rows[0].label.startsWith('12/8 · 끝낸 할 일') && wk.rows[0].value === '견적서 보내기' && wk.rows[1].label === '12/7 · 메모 · 한솔테크(주)' && !JSON.stringify(wk).includes('김민수') && wk.title === '이번 주 기록 2건 — 끝낸 할 일 1건 · 업체 1곳' && wk.links[0].path === '/ops/calendar' && wk.aiText === '', { title: wk.title, rows: wk.rows })
+  const wkNone = runWeekAsk(weekAsk('지난주 한 일 알려 줘')!, [wj('w9', 'note', '오늘 메모', '2026-12-09')], [], T)
+  check("D-791 그 기간에 기록이 없으면 지어내지 않고 '아직 없어요'", wkNone.ok && wkNone.rows.length === 0 && /지난 주에 남긴 기록이 아직 없어요/.test(wkNone.title), wkNone.title)
+  // D-792
+  check("D-792 업체 한 줄 — 직원 수 · 매출 · 설립일 · 업종 / 들은 말 · 바꾸라는 말은 아님", pk('한솔테크 직원 몇 명이야') === 'client:info:staff' && pk('한솔테크 직원 수 알려 줘') === 'client:info:staff' && pk('한솔테크 매출 얼마야') === 'client:info:revenue' && pk('한솔테크 설립일 언제야') === 'client:info:founded' && pk('한솔테크 몇 년 차야') === 'client:info:founded' && pk('한솔테크 업종 뭐야') === 'client:info:industry' && pk('한솔테크 뭐 하는 회사야') === 'client:info:industry' && pk('한솔테크 작년 매출 52억이고 직원 18명이래') === 'null' && pk('한솔테크 직원 수 15명으로 바꿔 줘') !== 'client:info:staff', [pk('한솔테크 몇 년 차야'), pk('한솔테크 뭐 하는 회사야'), pk('한솔테크 직원 수 15명으로 바꿔 줘')])
+  const full = normalizeClientOps({ id: 'c3', companyName: '한솔테크(주)', establishedAt: '2019-03-02', employeeCount: '12명', industry: '소프트웨어 개발', annualRevenue: '3500000000' } as never)
+  const bare = normalizeClientOps({ id: 'c1', companyName: '㈜한빛푸드' } as never)
+  const fi = (q: string, r: typeof full) => clientInfoResult(clientAsk(q, cs) as never, r, T)
+  check('D-792 회사 정보 = 모듈이 쓰는 값 그대로 — 직원 12명 · 설립 2019-03-02 · 8년 차 · 업종 / 모르면 모른다고(지어내지 않음)', fi('한솔테크 직원 몇 명이야', full).rows[0].value === '12명' && fi('한솔테크 설립일 언제야', full).rows[0].value === '2019-03-02 · 8년 차' && fi('한솔테크 업종 뭐야', full).rows[0].value === '소프트웨어 개발' && fi('한빛푸드 직원 몇 명이야', bare).rows[0].value === '아직 안 적었어요' && /아직 몰라요/.test(fi('한빛푸드 매출 얼마야', bare).rows[0].value) && fi('한빛푸드 설립일 언제야', bare).title === '㈜한빛푸드 — 설립일 모름', { staff: fi('한솔테크 직원 몇 명이야', full).rows, founded: fi('한솔테크 설립일 언제야', full).rows, rev: fi('한솔테크 매출 얼마야', full).rows })
+  check("D-792 정기 결제 말 — '정기 결제 뭐 있어' · '구독료 얼마 나가' · '매달 나가는 돈 뭐 있어' / 해지 · 적는 말은 아님 · '이번 달 비용 얼마야' 는 그대로 돈 한 장", pk('정기 결제 뭐 있어') === 'money:subs' && pk('구독료 얼마 나가') === 'money:subs' && pk('매달 나가는 돈 뭐 있어') === 'money:subs' && pk('이번 달 비용 얼마야') === 'money:cost' && subsAsk('정기 결제 해지해 줘', T) === null && subsAsk('구독 고객 있어?', T) === null, [pk('매달 나가는 돈 뭐 있어'), pk('구독료 얼마 나가')])
+  const subA = normalizeSubscription({ name: 'ChatGPT', category: 'ai', amount: 30000, currency: 'KRW', cycle: 'monthly', billingDay: 15, startDate: '2026-01-15' }, 's1', '2026-01-01T00:00:00Z')!
+  const subB = normalizeSubscription({ name: '도메인', category: 'software', amount: 120000, currency: 'KRW', cycle: 'yearly', billingDay: 3, billingMonth: 3, startDate: '2025-03-03' }, 's2', '2025-03-01T00:00:00Z')!
+  const subEnded = normalizeSubscription({ name: '끊은 것', category: 'software', amount: 9900, currency: 'KRW', cycle: 'monthly', billingDay: 1, startDate: '2026-01-01', endDate: '2026-06-01' }, 's3', '2026-01-01T00:00:00Z')!
+  const sr = subsResult([subB, subA, subEnded], FIN_DEFAULTS, T)
+  check('D-792 정기 결제 한 장 — 지금 쓰는 것만 · 다음 결제일이 가까운 순 · 한 달 합계(해마다는 12로 나눠) · [매출 · 비용 열기] · 없으면 없다고', sr.rows.length === 2 && sr.rows[0].label === 'ChatGPT' && /매달 · 다음 12\/15/.test(sr.rows[0].value) && sr.rows[1].label === '도메인' && /해마다/.test(sr.rows[1].value) && sr.title === '정기 결제 2개 — 한 달 약 40,000원' && sr.links[0].path === '/money' && /없어요/.test(subsResult([subEnded], FIN_DEFAULTS, T).title), { rows: sr.rows, title: sr.title })
 }
 
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)

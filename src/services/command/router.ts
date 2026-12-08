@@ -17,13 +17,14 @@ import { scheduleQuery, type ScheduleQuery } from './scheduleCommand'
 import { normalizeSpoken } from './spoken'
 import { registerCommand, registerPath } from './registerCommand'
 import { clientAsk, type ClientAsk } from './clientCommand'
-import { briefAsk, helpAsk, moneyAsk, noticeAsk, type MoneyAsk } from './askCommand'
+import { briefAsk, helpAsk, moneyAsk, noticeAsk, subsAsk, type MoneyAsk } from './askCommand'
 import { feeCommand, type FeeCommand } from './feeCommand'
 import { clientEditCommand, stageCommand, type ClientEditCommand, type StageCommand } from './clientEdit'
 import { calcCommand, type CalcCommand } from './calcCommand'
 import { designCommand, type DesignCommand } from './designCommand'
 import { listAsk, type ListAsk } from './listCommand'
 import { grantsAsk, type GrantsAsk } from './grantsCommand'
+import { weekAsk, type WeekAsk } from './weekCommand'
 import { memoCommand, moneyWrite, refuseAsk, settingCommand, undoCommand, type MemoCommand, type MoneyWrite, type RefuseCommand, type SettingCommand } from './writeCommand'
 
 export type CommandPlan =
@@ -39,6 +40,8 @@ export type CommandPlan =
   | { kind: 'list'; ask: ListAsk }
   /** D-787 지원사업 묻기 — '○○에 맞는 지원사업 뭐 있어' · '맞는 공고 있는 업체 어디야' */
   | { kind: 'grants'; ask: GrantsAsk }
+  /** D-791 한 일 돌아보기 — '이번 주 한 일 정리해 줘' */
+  | { kind: 'week'; ask: WeekAsk }
   | { kind: 'content'; cmd: ContentCommand }
   | { kind: 'schedule'; query: ScheduleQuery }
   /** D-767 업체 묻기 — 판정 한 장 · 업체 한 줄 */
@@ -108,7 +111,29 @@ const CLIENT_DEEP: readonly { re: RegExp; path: (id: string) => string; label: s
   { re: /연간\s*보고/, path: (id) => `/ops/clients/${id}?tab=portal&make=annual`, label: '연간 보고 만들기', pro: true },
   { re: /월간\s*보고|이번\s*달\s*보고|지난달\s*보고/, path: (id) => `/ops/clients/${id}?tab=portal&make=monthly`, label: '월간 보고 만들기', pro: true },
   { re: /경과\s*보고|진행\s*보고/, path: (id) => `/ops/clients/${id}?tab=portal&make=progress`, label: '경과 보고 만들기', pro: true },
+  // D-789 그 화면이 원래 받는 주소 값 둘 더 — 성과 보고서(?report=1) · 고객이 올린 서류 넣기(?inbox=1 — 올린 것이 없으면 서류함만)
+  { re: /성과\s*보고서?/, path: (id) => `/ops/clients/${id}?report=1`, label: '성과 보고서' },
+  { re: /올린\s*서류|올려\s*준\s*서류|받은\s*서류\s*(?:넣|정리)/, path: (id) => `/ops/clients/${id}?tab=docs&inbox=1`, label: '고객이 올린 서류' },
 ]
+
+/**
+ * D-789 모듈 · 영업 화면을 그 업체로 열기 — '○○ 정책자금 열어 줘' · '○○ 미팅 준비 열어 줘' · '○○ 홍보 글 만들어 줘'
+ * 업체로 연 모듈은 다시 묻지 않는다(D-618 — ?client=). 예전에는 업체 화면만 열려 모듈을 다시 찾아 들어가야 했다.
+ */
+const CLIENT_MODULES: readonly { re: RegExp; path: (id: string) => string; label: string }[] = [
+  { re: /미팅\s*준비/, path: (id) => `/sales/meeting?client=${id}`, label: '미팅 준비' },
+  { re: /정책\s*자금/, path: (id) => `/tools/policy-funding?client=${id}`, label: '정책자금' },
+  { re: /고용\s*지원금|채용\s*진단/, path: (id) => `/tools/employment?client=${id}`, label: '고용지원금' },
+  { re: /연구소|전담\s*부서/, path: (id) => `/tools/labcare?client=${id}`, label: '연구소' },
+  { re: /창업\s*감면/, path: (id) => `/tools/startup-tax?client=${id}`, label: '창업감면' },
+  { re: /절세\s*설계|절세/, path: (id) => `/tools/tax?m=plan&client=${id}`, label: '절세 설계' },
+  { re: /지원\s*사업|맞는\s*공고/, path: (id) => `/grants?view=clients&client=${id}`, label: '맞는 지원사업' },
+  { re: /크레탑/, path: (id) => `/tools/cretop?client=${id}`, label: '크레탑 분석' },
+  { re: /홍보\s*글|블로그\s*글|체험단/, path: (id) => `/tools/content?client=${id}`, label: '홍보 글 만들기' },
+  { re: /홈페이지/, path: (id) => `/tools/homepage?client=${id}`, label: '홈페이지 만들기' },
+]
+/** 모듈을 열라는 말(화면 · 모듈 이름 + 열어 · 보여 · 가 줘) 또는 만드는 모듈(홍보 글 · 홈페이지)을 만들어 달라는 말 */
+const MODULE_MAKE = /(홍보\s*글|블로그\s*글|체험단|홈페이지).{0,8}(만들어|써\s*줘|쓰자|만들자|시작)/
 const DEEP_DO = /(열어|열기|보여|띄워|뽑아|만들어|써\s*줘|쓰자|줘|볼래|보자|준비해)/
 
 /** 세금 계산기 이름 → 번호(세금 계산기 화면 ?c=) — 계산식은 건드리지 않고 여는 것만 */
@@ -184,6 +209,15 @@ function planAll(raw: string, ctx: PlanContext): CommandPlan | null {
       return { kind: 'open', path: deep.path(encodeURIComponent(clientId)), label: `${name} · ${deep.label}`, heard: `${name} ${deep.label}`, toast: `${name} — ${deep.label} 화면을 열었어요`, ...(deep.pro ? { pro: true } : {}) }
     }
   }
+  // 1⁗″ 모듈 · 영업 화면을 그 업체로(D-789) — '○○ 정책자금 열어 줘' 가 업체 화면만 여는 대신 그 모듈이 그 업체로(문구 · 사례 글 말은 위에서 먼저 받는다)
+  if (clientId && text.length <= 50 && (wantsOpen || MODULE_MAKE.test(text)) && !/(문구|문자|카톡|메시지|서류함|맞춤\s*추천|업체\s*화면|계산기|설계서)/.test(text)) {
+    const mod = CLIENT_MODULES.find((m) => m.re.test(text))
+    if (mod) {
+      const name = ctx.clients.find((c) => c.id === clientId)?.companyName ?? '업체'
+      const path = mod.path(encodeURIComponent(clientId))
+      return { kind: 'open', path, label: `${name} · ${mod.label}`, heard: `${name} ${mod.label} 열기`, toast: `${mod.label} — ${name} 자료로 열었어요`, ...(path.startsWith('/tools/') ? {} : path.startsWith('/grants') ? { pro: true } : {}) }
+    }
+  }
   // 1‴ 보낼 문구(D-773) — '○○ 내일 미팅 안내 문자 보여 줘' 가 일정 묻기 · 업체 화면 열기로 가지 않게 그보다 먼저
   const textAsk = clientId ? clientAsk(scoped, ctx.clients, ctx.aliases ?? {}) : null
   if (textAsk?.kind === 'text') return { kind: 'client', ask: textAsk }
@@ -232,7 +266,13 @@ function planAll(raw: string, ctx: PlanContext): CommandPlan | null {
   }
   // 5′ 돈 · 보낼 안내 묻기(D-768) · 오늘 브리핑(D-772) — 말에 업체 이름이 없을 때(있으면 그 업체 한 줄)
   if (!named.length) {
+    // D-791 한 일 돌아보기 — '이번 주 한 일 정리해 줘'(그 주 기록 한 장 · AI 비서는 이어서 정리)
+    const week = weekAsk(text)
+    if (week) return { kind: 'week', ask: week }
     if (briefAsk(text)) return { kind: 'brief' }
+    // D-792 정기 결제 목록 — '정기 결제 뭐 있어' · '구독료 얼마 나가'
+    const subs = subsAsk(text, ctx.today)
+    if (subs) return { kind: 'money', ask: subs }
     const money = moneyAsk(text, ctx.today)
     if (money) return { kind: 'money', ask: money }
     if (noticeAsk(text)) return { kind: 'notices' }
@@ -265,11 +305,11 @@ export function planHeard(p: CommandPlan): string {
   if (p.kind === 'salary') return '급여 계산'
   if (p.kind === 'calc') return p.cmd.calc === 'loan' ? '가지급금 손실 계산' : '퇴직소득세 계산'
   if (p.kind === 'design') return p.cmd.heard
-  if (p.kind === 'list' || p.kind === 'grants') return p.ask.heard
+  if (p.kind === 'list' || p.kind === 'grants' || p.kind === 'week') return p.ask.heard
   if (p.kind === 'content') return p.cmd.heard.join(' · ')
   if (p.kind === 'schedule') return `${p.query.label} 일정`
   if (p.kind === 'client') return p.ask.heard
-  if (p.kind === 'money') return `${p.ask.label} 돈`
+  if (p.kind === 'money') return p.ask.focus === 'subs' ? '정기 결제' : `${p.ask.label} 돈`
   if (p.kind === 'notices') return '오늘 보낼 안내'
   if (p.kind === 'help') return '말로 시킬 수 있는 것'
   if (p.kind === 'brief') return '오늘 브리핑'

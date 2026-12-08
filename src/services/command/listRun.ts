@@ -129,7 +129,8 @@ export function runListAsk(ask: ListAsk, records: readonly ClientOpsRecord[], to
     const what = ask.care === 'renewal' ? '재계약을 챙길' : ask.care === 'anniversary' ? '계약 1주년이 가까운' : ask.care === 'quiet' ? '한 달 넘게 조용한' : '챙길'
     const rows = items.map((i, n) => ({ name: i.companyName, value: i.text.slice(0, 70), rank: -n }))
     const res = listResult(ask, rows, what, { label: '오늘 화면에서 챙기기', path: '/' }, '', ask.care === 'renewal' ? '재계약을 챙길 업체가 지금은 없어요 — 끝나는 날 30일 전부터 보여요' : '지금 따로 챙길 계약 고객이 없어요', ask.care ? '업체' : '계약 고객')
-    return { ...res, notes: [...(res.notes ?? []).filter((n) => !/같은 기준/.test(n)), "오늘 화면 '안부 챙길 계약 고객' 칸과 같은 목록이에요(규칙 계산)"] }
+    // '챙길 고객' 이 오늘 연락할 곳(보낼 안내)을 뜻할 수도 있어 그 판으로 가는 길도 같이
+    return { ...res, links: [...res.links, { label: '보낼 안내 판 열기', path: '/?notices=1' }], notes: [...(res.notes ?? []).filter((n) => !/같은 기준/.test(n)), "오늘 화면 '안부 챙길 계약 고객' 칸과 같은 목록이에요(규칙 계산)"] }
   }
   // D-785 영업 현황 — 영업 보드 칸마다 몇 곳 · 진행 중 · 이번 달 계약
   const g = groupBySalesStage([...live])

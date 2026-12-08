@@ -33,10 +33,10 @@ export interface RunEnv {
   seenIf?: () => boolean
 }
 
-const JOB_LABEL: Record<string, string> = { salary: '급여 계산', content: '콘텐츠 뽑기', schedule: '일정 보기', client: '업체 보기', money: '돈 보기', notices: '보낼 안내 보기', help: '말로 시킬 수 있는 것', brief: '오늘 브리핑', calc: '세금 계산', design: '설계서 만들기', list: '고객 목록 보기', grants: '지원사업 맞춰 보기' }
+const JOB_LABEL: Record<string, string> = { salary: '급여 계산', content: '콘텐츠 뽑기', schedule: '일정 보기', client: '업체 보기', money: '돈 보기', notices: '보낼 안내 보기', help: '말로 시킬 수 있는 것', brief: '오늘 브리핑', calc: '세금 계산', design: '설계서 만들기', list: '고객 목록 보기', grants: '지원사업 맞춰 보기', week: '한 일 돌아보기' }
 
-type RunKind = 'salary' | 'content' | 'schedule' | 'client' | 'money' | 'notices' | 'help' | 'brief' | 'calc' | 'design' | 'list' | 'grants'
-const RUN_KINDS: readonly string[] = ['salary', 'content', 'schedule', 'client', 'money', 'notices', 'help', 'brief', 'calc', 'design', 'list', 'grants']
+type RunKind = 'salary' | 'content' | 'schedule' | 'client' | 'money' | 'notices' | 'help' | 'brief' | 'calc' | 'design' | 'list' | 'grants' | 'week'
+const RUN_KINDS: readonly string[] = ['salary', 'content', 'schedule', 'client', 'money', 'notices', 'help', 'brief', 'calc', 'design', 'list', 'grants', 'week']
 
 /** 이 계획이 실행할 일인가(판 · 이동이 아니라) */
 export const runnable = (p: CommandPlan | null): p is Extract<CommandPlan, { kind: RunKind }> => !!p && RUN_KINDS.includes(p.kind)
@@ -46,7 +46,7 @@ export const cardOnly = (p: CommandPlan | null): boolean => !!p && (p.kind === '
 
 export async function runCommand(plan: CommandPlan, env: RunEnv): Promise<CommandResult | null> {
   if (!runnable(plan)) return null
-  const job = startJob({ label: plan.kind === 'content' ? `콘텐츠 뽑기 · ${plan.cmd.heard[0] ?? ''}` : plan.kind === 'client' || plan.kind === 'list' || plan.kind === 'grants' ? plan.ask.heard : plan.kind === 'design' ? plan.cmd.heard : JOB_LABEL[plan.kind], source: env.source ?? 'command', path: env.path, seenIf: env.seenIf, detail: plan.kind === 'content' ? '뜨는 주제 고르는 중' : plan.kind === 'salary' || plan.kind === 'calc' || plan.kind === 'design' ? '계산하는 중' : '찾는 중' })
+  const job = startJob({ label: plan.kind === 'content' ? `콘텐츠 뽑기 · ${plan.cmd.heard[0] ?? ''}` : plan.kind === 'client' || plan.kind === 'list' || plan.kind === 'grants' || plan.kind === 'week' ? plan.ask.heard : plan.kind === 'design' ? plan.cmd.heard : JOB_LABEL[plan.kind], source: env.source ?? 'command', path: env.path, seenIf: env.seenIf, detail: plan.kind === 'content' ? '뜨는 주제 고르는 중' : plan.kind === 'salary' || plan.kind === 'calc' || plan.kind === 'design' ? '계산하는 중' : '찾는 중' })
   try {
     let result: CommandResult
     if (plan.kind === 'salary') {
@@ -71,6 +71,11 @@ export async function runCommand(plan: CommandPlan, env: RunEnv): Promise<Comman
       // D-784 · D-785 고객 관리 '보기' · 카드 추천 띠 · 영업 보드와 같은 함수로
       const { runListAsk } = await import('./listRun')
       result = runListAsk(plan.ask, env.records ?? [], env.today, env.usable ?? (() => true))
+    } else if (plan.kind === 'week') {
+      // D-791 AI 비서가 같이 보는 그 주 기록 칸과 같은 함수로
+      const { runWeekAsk } = await import('./weekRun')
+      const entries = await env.loadJournal().catch(() => [] as JournalEntry[])
+      result = runWeekAsk(plan.ask, entries, env.records ?? [], env.today)
     } else if (plan.kind === 'grants') {
       // D-787 지원사업 화면 · 고객 카드와 같은 판정(grantIndex)
       const { runGrantsAsk } = await import('./grantsRun')
@@ -95,6 +100,14 @@ export async function runCommand(plan: CommandPlan, env: RunEnv): Promise<Comman
     } else if (plan.kind === 'money') {
       const [{ moneyResult }, { monthSummary, DEFAULT_SETTINGS }] = await Promise.all([import('./askCommand'), import('../finance/financeCore')])
       const m = env.loadMoney ? await env.loadMoney().catch(() => null) : null
+      if (plan.ask.focus === 'subs') {
+        // D-792 정기 결제 목록 — 매출 · 비용 화면의 정기 결제와 같은 목록
+        const { subsResult } = await import('./subsRun')
+        result = m ? subsResult(m.subscriptions, m.settings, env.today) : { kind: 'money', ok: false, title: '정기 결제 기록을 읽지 못했어요 — 매출 · 비용 화면에서 봐 주세요', heard: ['정기 결제'], rows: [], links: [{ label: '매출 · 비용 열기', path: '/money' }], aiText: '' }
+        if (result.ok) job.done({ detail: result.title.slice(0, 60) })
+        else job.fail(result.title)
+        return result
+      }
       const summary = monthSummary({ records: env.records ?? [], subscriptions: m?.subscriptions ?? [], expenses: m?.expenses ?? [], settings: m?.settings ?? DEFAULT_SETTINGS, incomes: m?.incomes ?? [] }, plan.ask.ym, env.today)
       result = moneyResult(plan.ask, summary)
       if (!m) result = { ...result, notes: [...(result.notes ?? []), '정기 결제 · 쓴 돈 기록은 읽지 못해 계약 수금만 셌어요'] }

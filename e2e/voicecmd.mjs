@@ -30,6 +30,7 @@
  *        D-779 '○○ 계약 완료로 옮겨 줘' → 영업 보드 계약 완료 창 · D-780 업체를 골라 두면 '전화번호 뭐야' 가 그 업체 한 줄
  *        D-781 '가지급금 3억이면 손실 얼마야' · '퇴직금 5억 근속 20년 세금' → 세금 계산기 식 그대로 한 장 · [계산기에서 보기] 같은 값
  *        D-786 '놓치면 끝나는 기한 뭐 있어' · '챙길 고객 누구야' · '○○ 계약 언제 끝나' · D-787 '○○에 맞는 지원사업 뭐 있어' · D-788 소리 켠 채 보통 물음의 답 머리도 읽음
+ *        D-789 '○○ 정책자금 열어 줘' → 그 모듈이 그 업체로 · D-790 '일정 화면은 뭐 하는 곳이야' → 화면 안내 한 장 · D-791 '이번 주 한 일 정리해 줘' · D-792 '○○ 직원 몇 명이야' · '정기 결제 뭐 있어'
  *        D-783 '○○ 청년 2명 뽑으면 얼마 받아' → 상황별 설계서 한 장 · [설계서에서 보기] 그 상황 · 사람 수로 · D-784 '받을 돈 있는 업체 어디야' → 목록 한 장 · 고객 관리 그 보기로 · D-785 '영업 현황 알려 줘'
  *  1440  AI 비서 '○○ 뭐부터 제안해?' → 판정 한 장 → AI 설명 · 업체 한 줄은 AI 0
  *
@@ -642,6 +643,36 @@ setEnv()
   check("DT4 '한솔테크에 맞는 지원사업 뭐 있어' → 지원사업 한 장(맞는 공고 n건 · 없으면 없다고 · 공고를 안 받아 왔으면 그렇게) · 지원사업 화면으로 · 금액 0", (await t4.getAttribute('data-kind')) === 'grants' && (/맞는 공고 — 조건 맞음 \d+건/.test(t4title) || /없어요/.test(t4title)) && (await t4.locator('[data-testid="cmd-link"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-path') ?? ''))).some((p) => p.startsWith('/grants')) && !/만원|억원/.test((await t4.getByTestId('cmd-row').allInnerTexts()).join(' ')) && (await overflowX(page)) <= 0, t4title)
   await shot(t4, 'grants-390')
 
+  // FN1 ~ FN6 D-789 모듈을 그 업체로 · D-790 화면 안내를 말로 · D-791 한 일 한 장 · D-792 회사 정보 · 정기 결제
+  const aiFn = aiBodies.length
+  const fn1 = await say('일정 화면은 뭐 하는 곳이야')
+  const fn1title = await fn1.getByTestId('cmd-title').innerText()
+  check("FN1 '일정 화면은 뭐 하는 곳이야' → 일정 목록이 아니라 화면 안내 한 장(메뉴 안내 글 · 왜 · 쓰면) · [일정 열기] · [사용법 안내에서 보기] · AI 0", (await fn1.getAttribute('data-kind')) === 'guide' && fn1title.startsWith('일정 — ') && (await fn1.getByTestId('cmd-row').count()) === 2 && (await fn1.locator('[data-testid="cmd-link"][data-path="/ops/calendar"]').count()) === 1 && (await fn1.locator('[data-testid="cmd-link"][data-path="/guide?m=calendar"]').count()) === 1 && aiBodies.length === aiFn && (await overflowX(page)) <= 0, fn1title)
+  await shot(fn1, 'guide-390')
+  const fn2 = await say('이번 주 한 일 정리해 줘')
+  const fn2title = await fn2.getByTestId('cmd-title').innerText()
+  check("FN2 '이번 주 한 일 정리해 줘' → 그 주 기록 한 장(n건 · 끝낸 할 일 수 또는 '아직 없어요') · AI 0", (await fn2.getAttribute('data-kind')) === 'week' && (/이번 주 기록 \d+건 — 끝낸 할 일 \d+건/.test(fn2title) || /아직 없어요/.test(fn2title)) && aiBodies.length === aiFn, fn2title)
+  const fn3 = await say('한솔테크 직원 몇 명이야')
+  check("FN3 '한솔테크 직원 몇 명이야' → 업체 한 줄(직원 수 — 모듈이 쓰는 값 또는 '안 적었어요')", (await fn3.getAttribute('data-kind')) === 'client-info' && (await fn3.getByTestId('cmd-row').allInnerTexts()).some((r) => r.includes('직원 수')), await fn3.getByTestId('cmd-row').allInnerTexts())
+  const fn4 = await say('정기 결제 뭐 있어')
+  const fn4title = await fn4.getByTestId('cmd-title').innerText()
+  check("FN4 '정기 결제 뭐 있어' → 정기 결제 한 장(n개 · 한 달 합계 또는 '없어요') · [매출 · 비용 열기]", (await fn4.getAttribute('data-kind')) === 'money' && (/정기 결제 \d+개 — 한 달 약 [\d,]+원/.test(fn4title) || /없어요/.test(fn4title)) && (await fn4.locator('[data-testid="cmd-link"][data-path="/money"]').count()) === 1, fn4title)
+  await shot(fn4, 'subs-390')
+  await input.fill('한솔테크 정책자금 열어 줘')
+  await page.getByTestId('home-ask-send').click()
+  await page.waitForURL(/\/tools\/policy-funding\?client=cli_hansol/, { timeout: 10000 }).catch(() => {})
+  await page.waitForTimeout(800)
+  check("FN5 '한솔테크 정책자금 열어 줘' → 업체 화면이 아니라 정책자금 모듈이 그 업체로(등록 · 고르기 창 0 · 업체 이름 보임)", /\/tools\/policy-funding\?client=cli_hansol/.test(page.url()) && (await page.locator('body').innerText()).includes('한솔테크') && (await page.locator('[role="dialog"]').count()) === 0, page.url())
+  await shot(page, 'module-open-390')
+  await page.goto(BASE + '/', { waitUntil: 'networkidle' })
+  await page.getByTestId('home-ask').waitFor()
+  await page.getByTestId('home-ask-input').fill('미래바이오랩 미팅 준비 열어 줘')
+  await page.getByTestId('home-ask-send').click()
+  await page.waitForURL(/\/sales\/meeting\?client=cli_mirae/, { timeout: 10000 }).catch(() => {})
+  check("FN6 '미래바이오랩 미팅 준비 열어 줘' → 영업 › 미팅 준비가 그 업체로", /\/sales\/meeting\?client=cli_mirae/.test(page.url()), page.url())
+  await page.goto(BASE + '/', { waitUntil: 'networkidle' })
+  await page.getByTestId('home-ask').waitFor()
+
   // Y1 ~ Y2 D-774 업체 화면의 깊은 길 — 말하기 대본 · 진단서
   await input.fill('한솔테크 말하기 대본 보여 줘')
   await page.getByTestId('home-ask-send').click()
@@ -874,6 +905,15 @@ setEnv()
   check("E6 업체 화면 AI 도우미 '보류로 해 줘'(이름 없이) → AI 비서가 그 업체 영업 단계를 보류로 · [되돌리기]", /\/assistant/.test(page.url()) && e6 === 'hold' && (await page.getByTestId('as-act').getByTestId('cmd-undo').count()) === 1, { url: page.url(), e6 })
   await page.getByTestId('as-act').getByTestId('cmd-undo').click().catch(() => {})
   await page.waitForFunction(() => (JSON.parse(localStorage.getItem('axmvp.v1.operations_clients') ?? '[]').find((r) => r.id === 'cli_mirae')?.sales?.stage ?? '') !== 'hold', null, { timeout: 10000 }).catch(() => {})
+  // E7 D-790 오른쪽 AI 도우미 — 화면 쓰는 법을 물으면 사용법 안내의 그 메뉴 글로
+  await page.goto(BASE + '/ops/clients', { waitUntil: 'networkidle' })
+  await openTools(page)
+  await page.getByTestId('ai-assist-open').first().click()
+  await page.getByTestId('ai-assist-ask').waitFor({ timeout: 5000 })
+  await page.getByTestId('ai-assist-ask').fill('일정 화면은 뭐 하는 곳이야')
+  await page.getByTestId('ai-assist-ask-send').click()
+  await page.waitForURL(/\/guide\?m=calendar/, { timeout: 8000 }).catch(() => {})
+  check("E7 오른쪽 AI 도우미 '일정 화면은 뭐 하는 곳이야' → 사용법 안내의 일정 글(AI 0)", /\/guide\?m=calendar/.test(page.url()), page.url())
   check('E5 JS 오류 0', errors.length === 0, errors)
   await ctx.close()
 }

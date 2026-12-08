@@ -12,6 +12,7 @@ import { useViewingPilot } from '../../auth/osAccess'
 import { createJournalEntry } from '../../services/journalService'
 import type { TodoCommandItem } from '../../services/homeAsk/todoCommand'
 import { planCommand } from '../../services/command/router'
+import { guideResult, guideSubject } from '../../services/command/guideCommand'
 import { loadGrantNotices, runCommand, runnable } from '../../services/command/runner'
 import { startJob } from '../../services/jobs/jobBus'
 import type { CommandResult } from '../../services/command/types'
@@ -215,6 +216,20 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
     // 아직 못 받았으면 지금 받는다(보통은 이미 받아 둠 — 받지 못하면 열기 말 없이 그냥 묻기로)
     const search: ScreenSearchFn | null = screens.search ?? (await screens.ensure().catch(() => null))
     if (!search) return false
+    // D-790 화면 쓰는 법을 묻는 말('일정 화면은 뭐 하는 곳이야') — 메뉴 안내 글 한 장(이 계정에 보이는 화면만 · 맞는 화면이 없으면 보통 물음으로)
+    const subject = guideSubject(raw)
+    if (subject && findClients(raw, clients, homeAliases()).length === 0) {
+      const hit = search(subject, 3).find((h) => h.kind === 'screen' && !h.path.startsWith('/guide'))
+      if (hit) {
+        const { menuGuide } = await import('../../content/menuGuide')
+        const result = guideResult(hit, menuGuide(hit.key, { label: hit.label, basic: customer }))
+        setText('')
+        setOpen(true)
+        setRuns((cur) => [...cur.slice(-3), { id: `run_${Date.now().toString(36)}`, q: raw.trim(), result }])
+        speakResult(result.title)
+        return true
+      }
+    }
     const target = openCommandTarget(raw, (q) => search(q, 3).filter((h) => !h.path.startsWith('/guide')))
     if (!target) return false
     setText('')
