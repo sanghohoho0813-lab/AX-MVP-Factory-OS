@@ -337,6 +337,34 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
       { replace: true },
     )
   }, [inboxParam, uplFiles, setSearchParams])
+  // D-796 말로 '○○ 서류 올리기 링크 줘' 는 ?uplink=1 로 들어와 링크 판을 바로 연다(링크가 있으면 그 주소 · 없으면 만들기부터 · 로컬 모드 · 0031 전이면 조용히 서류함만)
+  const uplinkParam = searchParams.get('uplink') === '1'
+  const uplReady = !!upl.state
+  const uplHasLink = !!upl.state?.link
+  useEffect(() => {
+    if (!uplinkParam) return
+    const drop = () =>
+      setSearchParams(
+        (cur) => {
+          const next = new URLSearchParams(cur)
+          next.delete('uplink')
+          return next
+        },
+        { replace: true },
+      )
+    if (uplReady) {
+      setUplView(uplFiles ? 'inbox' : uplHasLink ? 'ready' : 'make')
+      drop()
+      return
+    }
+    // 아직 읽는 중이면 잠깐 기다린다 — 끝내 못 읽으면(권한 · 꺼짐) 주소 값만 지운다
+    if (!workspaceId || !canUploadFiles()) {
+      drop()
+      return
+    }
+    const id = window.setTimeout(drop, 4000)
+    return () => window.clearTimeout(id)
+  }, [uplinkParam, uplReady, uplHasLink, uplFiles, workspaceId, setSearchParams])
   // D-154: 성과 보고서 한 장
   // D-155: 오늘 '안부 챙길 계약 고객' 의 [성과 보고서] 는 ?report=1 로 들어와 바로 연다
   const [reportOpen, setReportOpen] = useState(() => searchParams.get('report') === '1')

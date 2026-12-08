@@ -30,6 +30,7 @@
  *        D-779 '○○ 계약 완료로 옮겨 줘' → 영업 보드 계약 완료 창 · D-780 업체를 골라 두면 '전화번호 뭐야' 가 그 업체 한 줄
  *        D-781 '가지급금 3억이면 손실 얼마야' · '퇴직금 5억 근속 20년 세금' → 세금 계산기 식 그대로 한 장 · [계산기에서 보기] 같은 값
  *        D-786 '놓치면 끝나는 기한 뭐 있어' · '챙길 고객 누구야' · '○○ 계약 언제 끝나' · D-787 '○○에 맞는 지원사업 뭐 있어' · D-788 소리 켠 채 보통 물음의 답 머리도 읽음
+ *        D-793 '○○ 최근에 뭐 했어' → 그 업체 기록 한 장 · D-794 '새 상담 신청 있어' · '고객이 올린 서류 뭐 있어' · D-795 '지금 돌아가는 일 뭐 있어' · '지금 몇 시야' · D-796 '○○한테 전화해 줘' · '이번 주 뜨는 주제 뭐야' · '○○ 서류 올리기 링크 줘'
  *        D-789 '○○ 정책자금 열어 줘' → 그 모듈이 그 업체로 · D-790 '일정 화면은 뭐 하는 곳이야' → 화면 안내 한 장 · D-791 '이번 주 한 일 정리해 줘' · D-792 '○○ 직원 몇 명이야' · '정기 결제 뭐 있어'
  *        D-783 '○○ 청년 2명 뽑으면 얼마 받아' → 상황별 설계서 한 장 · [설계서에서 보기] 그 상황 · 사람 수로 · D-784 '받을 돈 있는 업체 어디야' → 목록 한 장 · 고객 관리 그 보기로 · D-785 '영업 현황 알려 줘'
  *  1440  AI 비서 '○○ 뭐부터 제안해?' → 판정 한 장 → AI 설명 · 업체 한 줄은 AI 0
@@ -670,6 +671,44 @@ setEnv()
   await page.getByTestId('home-ask-send').click()
   await page.waitForURL(/\/sales\/meeting\?client=cli_mirae/, { timeout: 10000 }).catch(() => {})
   check("FN6 '미래바이오랩 미팅 준비 열어 줘' → 영업 › 미팅 준비가 그 업체로", /\/sales\/meeting\?client=cli_mirae/.test(page.url()), page.url())
+  await page.goto(BASE + '/', { waitUntil: 'networkidle' })
+  await page.getByTestId('home-ask').waitFor()
+
+  // GN1 ~ GN7 D-793 업체 최근 기록 · D-794 받은 것 · D-795 지금 · D-796 말투 넓히기 · 뜨는 주제 · 올리기 링크
+  const aiGn = aiBodies.length
+  await quickSay('한솔테크 메모해 줘 대표님과 통화했고 재무제표는 금요일까지 주기로 함')
+  const gn1 = await say('한솔테크 최근에 뭐 했어')
+  const gn1title = await gn1.getByTestId('cmd-title').innerText()
+  const gn1rows = await gn1.getByTestId('cmd-row').allInnerTexts()
+  check("GN1 '한솔테크 최근에 뭐 했어' → 할 일 끝내기가 아니라 그 업체 기록 한 장(방금 남긴 메모가 맨 위 · 마지막은 오늘) · [업무 일기 열기] · AI 0", (await gn1.getAttribute('data-kind')) === 'client-history' && /기록 \d+건 — 마지막은 \d+\/\d+\(오늘\)/.test(gn1title) && gn1rows[0].includes('재무제표는 금요일까지') && (await gn1.locator('[data-testid="cmd-link"][data-path="/ops/clients/cli_hansol?tab=journal"]').count()) === 1 && aiBodies.length === aiGn && (await overflowX(page)) <= 0, { gn1title, first: gn1rows[0] })
+  await shot(gn1, 'history-390')
+  const gnUndo = await quickSay('방금 거 취소해 줘')
+  check('GN1b 그 메모는 방금 거 취소로 되돌림(기록을 묻는 말은 되돌릴 것을 바꾸지 않는다)', (await gnUndo.getByTestId('cmd-title').innerText()).includes('되돌렸어요') && !(await page.evaluate(() => JSON.parse(localStorage.getItem('axmvp.v1.ops_journal_entries') ?? '[]').some((e) => String(e.content).includes('재무제표는 금요일까지')))), await gnUndo.getByTestId('cmd-title').innerText())
+  const gn2 = await say('새 상담 신청 있어')
+  const gn2title = await gn2.getByTestId('cmd-title').innerText()
+  check("GN2 '새 상담 신청 있어' → 첫 인사를 기다리는 곳 한 장(n건 또는 없다고) · [상담신청함 열기]", (await gn2.getAttribute('data-kind')) === 'inbox' && (/새 상담 신청 \d+건/.test(gn2title) || /없어요/.test(gn2title)) && (await gn2.locator('[data-testid="cmd-link"][data-path="/ops/inbox"]').count()) === 1, gn2title)
+  const gn3 = await say('고객이 올린 서류 뭐 있어')
+  const gn3title = await gn3.getByTestId('cmd-title').innerText()
+  check("GN3 '고객이 올린 서류 뭐 있어' → 받은 서류 한 장(연습 모드는 올린 것이 없다고 — 지어내지 않음)", (await gn3.getAttribute('data-kind')) === 'inbox' && (/고객이 올린 서류 \d+개/.test(gn3title) || /없어요/.test(gn3title)), gn3title)
+  const gn4 = await say('지금 돌아가는 일 뭐 있어')
+  const gn4title = await gn4.getByTestId('cmd-title').innerText()
+  const gn4b = await say('지금 몇 시야')
+  const gn4btitle = await gn4b.getByTestId('cmd-title').innerText()
+  check("GN4 '지금 돌아가는 일 뭐 있어' → 작업판 줄 한 장 · '지금 몇 시야' → 날짜 · 요일 · 시각(이 기기 시계) · AI 0", (await gn4.getAttribute('data-kind')) === 'now' && /(지금 하는 일 \d+개|방금 끝난 일 \d+개|없어요)/.test(gn4title) && /^\d+월 \d+일 .요일 · 오[전후] \d+시/.test(gn4btitle) && aiBodies.length === aiGn, { gn4title, gn4btitle })
+  await shot(gn4b, 'now-390')
+  const gn5 = await say('한솔테크한테 전화해 줘')
+  check("GN5 '한솔테크한테 전화해 줘' → 업체 한 줄 + [전화 걸기](tel:)", (await gn5.getAttribute('data-kind')) === 'client-info' && /^tel:\d/.test((await gn5.getByTestId('cmd-call').getAttribute('href')) ?? ''), await gn5.getByTestId('cmd-row').allInnerTexts())
+  await input.fill('이번 주 뜨는 주제 뭐야')
+  await page.getByTestId('home-ask-send').click()
+  await page.waitForURL(/\/marketing\/youtube/, { timeout: 10000 }).catch(() => {})
+  check("GN6 '이번 주 뜨는 주제 뭐야' → 유튜브 '이번 주 뜨는 주제' 화면", /\/marketing\/youtube/.test(page.url()), page.url())
+  await page.goto(BASE + '/', { waitUntil: 'networkidle' })
+  await page.getByTestId('home-ask').waitFor()
+  await page.getByTestId('home-ask-input').fill('한솔테크 서류 올리기 링크 줘')
+  await page.getByTestId('home-ask-send').click()
+  await page.waitForURL(/\/ops\/clients\/cli_hansol\?tab=docs/, { timeout: 10000 }).catch(() => {})
+  await page.waitForFunction(() => !/uplink=/.test(location.search), null, { timeout: 8000 }).catch(() => {})
+  check("GN7 '한솔테크 서류 올리기 링크 줘' → 그 업체 서류함(연습 모드는 링크 판 없이 조용히 · 주소 값은 지워짐)", /\/ops\/clients\/cli_hansol/.test(page.url()) && /tab=docs/.test(page.url()) && !/uplink=/.test(page.url()), page.url())
   await page.goto(BASE + '/', { waitUntil: 'networkidle' })
   await page.getByTestId('home-ask').waitFor()
 

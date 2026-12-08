@@ -25,6 +25,9 @@ import { designCommand, type DesignCommand } from './designCommand'
 import { listAsk, type ListAsk } from './listCommand'
 import { grantsAsk, type GrantsAsk } from './grantsCommand'
 import { weekAsk, type WeekAsk } from './weekCommand'
+import { historyAsk, type HistoryAsk } from './historyCommand'
+import { inboxAsk, type InboxAsk } from './inboxCommand'
+import { nowAsk, type NowAsk } from './nowCommand'
 import { memoCommand, moneyWrite, refuseAsk, settingCommand, undoCommand, type MemoCommand, type MoneyWrite, type RefuseCommand, type SettingCommand } from './writeCommand'
 
 export type CommandPlan =
@@ -42,6 +45,12 @@ export type CommandPlan =
   | { kind: 'grants'; ask: GrantsAsk }
   /** D-791 한 일 돌아보기 — '이번 주 한 일 정리해 줘' */
   | { kind: 'week'; ask: WeekAsk }
+  /** D-793 업체 최근 기록 — '○○ 최근에 뭐 했어' · '○○ 마지막 통화 언제였지' */
+  | { kind: 'history'; ask: HistoryAsk }
+  /** D-794 받은 것 묻기 — '새 상담 신청 있어' · '고객이 올린 서류 뭐 있어' */
+  | { kind: 'inbox'; ask: InboxAsk }
+  /** D-795 지금 — '지금 돌아가는 일 뭐 있어' · '지금 몇 시야' */
+  | { kind: 'now'; ask: NowAsk }
   | { kind: 'content'; cmd: ContentCommand }
   | { kind: 'schedule'; query: ScheduleQuery }
   /** D-767 업체 묻기 — 판정 한 장 · 업체 한 줄 */
@@ -113,6 +122,8 @@ const CLIENT_DEEP: readonly { re: RegExp; path: (id: string) => string; label: s
   { re: /경과\s*보고|진행\s*보고/, path: (id) => `/ops/clients/${id}?tab=portal&make=progress`, label: '경과 보고 만들기', pro: true },
   // D-789 그 화면이 원래 받는 주소 값 둘 더 — 성과 보고서(?report=1) · 고객이 올린 서류 넣기(?inbox=1 — 올린 것이 없으면 서류함만)
   { re: /성과\s*보고서?/, path: (id) => `/ops/clients/${id}?report=1`, label: '성과 보고서' },
+  // D-796 서류 올리기 링크 판(?uplink=1 — 링크가 있으면 그 주소 · 없으면 만들기부터 · 클라우드 계정만)
+  { re: /(?:서류\s*)?(?:올리기|올리는|업로드)\s*링크|서류\s*(?:받는|받을)\s*링크|링크로\s*받기/, path: (id) => `/ops/clients/${id}?tab=docs&uplink=1`, label: '서류 올리기 링크' },
   { re: /올린\s*서류|올려\s*준\s*서류|받은\s*서류\s*(?:넣|정리)/, path: (id) => `/ops/clients/${id}?tab=docs&inbox=1`, label: '고객이 올린 서류' },
 ]
 
@@ -134,6 +145,9 @@ const CLIENT_MODULES: readonly { re: RegExp; path: (id: string) => string; label
 ]
 /** 모듈을 열라는 말(화면 · 모듈 이름 + 열어 · 보여 · 가 줘) 또는 만드는 모듈(홍보 글 · 홈페이지)을 만들어 달라는 말 */
 const MODULE_MAKE = /(홍보\s*글|블로그\s*글|체험단|홈페이지).{0,8}(만들어|써\s*줘|쓰자|만들자|시작)/
+/** D-796 뜨는 주제를 묻는 말 */
+const TREND = /(뜨는|급상승|요즘\s*(?:잘\s*)?(?:나가는|터지는|먹히는)|인기\s*(?:있는)?)\s*(?:주제|키워드|영상|콘텐츠|소재)/
+const TREND_ASK = /(뭐|뭘|알려|보여|열어|있어|어때|볼래|보자)/
 const DEEP_DO = /(열어|열기|보여|띄워|뽑아|만들어|써\s*줘|쓰자|줘|볼래|보자|준비해)/
 
 /** 세금 계산기 이름 → 번호(세금 계산기 화면 ?c=) — 계산식은 건드리지 않고 여는 것만 */
@@ -166,6 +180,11 @@ function planAll(raw: string, ctx: PlanContext): CommandPlan | null {
   if (undoCommand(text)) return { kind: 'undo' }
   const setting = settingCommand(text)
   if (setting) return { kind: 'setting', cmd: setting }
+  // 0‴ 지금(D-795) — 작업판에 돌아가는 일 · 날짜와 시각(업체 이름이 없는 짧은 말만)
+  if (!named.length) {
+    const now = nowAsk(text)
+    if (now) return { kind: 'now', ask: now }
+  }
   // 0″ 지우라는 말(D-777) — 말로는 지우지 않는다('방금 … 지워 줘' 는 위에서 취소로)
   const refuse = refuseAsk(text, ctx.clients, ctx.aliases ?? {})
   if (refuse) return { kind: 'refuse', cmd: refuse }
@@ -185,6 +204,14 @@ function planAll(raw: string, ctx: PlanContext): CommandPlan | null {
   if (stage) return { kind: 'stage', cmd: stage }
   const edit0 = clientEditCommand(scoped, ctx.clients, ctx.aliases ?? {})
   if (edit0) return { kind: 'client-edit', cmd: edit0 }
+  // 1′° 업체 최근 기록(D-793) — '○○ 최근에 뭐 했어' 가 할 일 끝내기('…했어')로 읽히지 않게 그보다 먼저(지난 일을 묻는 말만)
+  const hist = historyAsk(scoped, ctx.clients, ctx.aliases ?? {})
+  if (hist) return { kind: 'history', ask: hist }
+  // D-791 한 일 돌아보기 — '이번 주에 뭐 했어' 도 할 일 끝내기('…했어')보다 먼저(그 주 기록 한 장 · AI 비서는 이어서 정리)
+  if (!named.length) {
+    const week = weekAsk(text)
+    if (week) return { kind: 'week', ask: week }
+  }
   // 1′ 할 일 끝내기 · 미루기(D-764) — '○○ 끝났어' · '○○ 내일로 미뤄 줘'
   const edit = todoEditCommand(text, ctx.today, ctx.clients, ctx.aliases ?? {})
   if (edit) return { kind: 'todo-edit', cmd: edit }
@@ -246,6 +273,8 @@ function planAll(raw: string, ctx: PlanContext): CommandPlan | null {
   // 4 콘텐츠
   const content = contentCommand(text)
   if (content) return { kind: 'content', cmd: content }
+  // 4′ 뜨는 주제(D-796) — '이번 주 뜨는 주제 뭐야' 는 그 화면으로(받아 온 숫자가 거기 있다 · 뽑아 달라는 말은 위 콘텐츠가 받는다)
+  if (!named.length && text.length <= 30 && TREND.test(text) && TREND_ASK.test(text)) return { kind: 'open', path: '/marketing/youtube', label: '이번 주 뜨는 주제', heard: '이번 주 뜨는 주제 열기', toast: '이번 주 뜨는 주제 화면을 열었어요' }
   // 5 일정 묻기
   const sch = scheduleQuery(text, ctx.today)
   if (sch) return { kind: 'schedule', query: sch }
@@ -266,9 +295,9 @@ function planAll(raw: string, ctx: PlanContext): CommandPlan | null {
   }
   // 5′ 돈 · 보낼 안내 묻기(D-768) · 오늘 브리핑(D-772) — 말에 업체 이름이 없을 때(있으면 그 업체 한 줄)
   if (!named.length) {
-    // D-791 한 일 돌아보기 — '이번 주 한 일 정리해 줘'(그 주 기록 한 장 · AI 비서는 이어서 정리)
-    const week = weekAsk(text)
-    if (week) return { kind: 'week', ask: week }
+    // D-794 받은 것 — '새 상담 신청 있어' · '고객이 올린 서류 뭐 있어'
+    const inbox = inboxAsk(text)
+    if (inbox) return { kind: 'inbox', ask: inbox }
     if (briefAsk(text)) return { kind: 'brief' }
     // D-792 정기 결제 목록 — '정기 결제 뭐 있어' · '구독료 얼마 나가'
     const subs = subsAsk(text, ctx.today)
@@ -305,7 +334,8 @@ export function planHeard(p: CommandPlan): string {
   if (p.kind === 'salary') return '급여 계산'
   if (p.kind === 'calc') return p.cmd.calc === 'loan' ? '가지급금 손실 계산' : '퇴직소득세 계산'
   if (p.kind === 'design') return p.cmd.heard
-  if (p.kind === 'list' || p.kind === 'grants' || p.kind === 'week') return p.ask.heard
+  if (p.kind === 'list' || p.kind === 'grants' || p.kind === 'week' || p.kind === 'history' || p.kind === 'inbox') return p.ask.heard
+  if (p.kind === 'now') return p.ask.what === 'clock' ? '지금 날짜 · 시각' : '지금 돌아가는 일'
   if (p.kind === 'content') return p.cmd.heard.join(' · ')
   if (p.kind === 'schedule') return `${p.query.label} 일정`
   if (p.kind === 'client') return p.ask.heard

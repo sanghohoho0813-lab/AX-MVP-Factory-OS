@@ -13,7 +13,7 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState, type Key
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Brain, Building2, Check, ChevronRight, Download, History, ListIcon, ListTodo, Loader2, MessageSquarePlus, MessageSquareText, Mic, Paperclip, SendHorizontal, Square, X } from 'lucide-react'
 import { planCommand, type CommandPlan } from '../services/command/router'
-import { cardOnly, loadGrantNotices, runCommand, runnable } from '../services/command/runner'
+import { cardOnly, loadGrantNotices, loadUploadWaiting, runCommand, runnable } from '../services/command/runner'
 import { commandSection, type CommandResult } from '../services/command/types'
 import { startJob } from '../services/jobs/jobBus'
 import { useLazyScreenSearch, type ScreenSearchFn } from '../components/guide/useLazyScreenSearch'
@@ -450,7 +450,7 @@ export function AssistantPage() {
     let moduleResult: CommandResult | null = null
     if (runnable(plan)) {
       try {
-        moduleResult = await runCommand(plan, { workspaceId: ws, today, clients, records: clients, usable: (k: string) => featureUsable(ent, k), loadMoney, loadGrants: () => loadGrantNotices(ws), loadJournal: async () => journal, source: 'assistant', path: `/assistant?c=${conv.id}`, seenIf: () => mountedRef.current && activeIdRef.current === conv.id && document.visibilityState === 'visible' })
+        moduleResult = await runCommand(plan, { workspaceId: ws, today, clients, records: clients, usable: (k: string) => featureUsable(ent, k), loadMoney, loadGrants: () => loadGrantNotices(ws), loadUploads: () => loadUploadWaiting(ws), loadJournal: async () => journal, source: 'assistant', path: `/assistant?c=${conv.id}`, seenIf: () => mountedRef.current && activeIdRef.current === conv.id && document.visibilityState === 'visible' })
       } catch {
         moduleResult = null
       }
@@ -482,7 +482,7 @@ export function AssistantPage() {
         usable: (k: string) => featureUsable(ent, k),
         loadMoney,
         // 업체 판정 · 돈은 '물어본 업체' · '돈' 묶음에 같은 칸이 이미 있다(두 번 보내지 않는다)
-        extra: moduleResult && plan?.kind !== 'client' && plan?.kind !== 'money' && plan?.kind !== 'week' ? [commandSection(moduleResult)] : undefined,
+        extra: moduleResult && plan?.kind !== 'client' && plan?.kind !== 'money' && plan?.kind !== 'week' && plan?.kind !== 'history' ? [commandSection(moduleResult)] : undefined,
       })
       setBusyOf(conv.id, (b) => (b ? { ...b, sent: ctx.sent } : b))
       const res = await runTurn(ctx, moduleResult ? `${ask}\n(위 '모듈 계산 결과' 의 숫자 · 글은 그대로 두고, 무엇부터 하면 좋은지 · 조심할 점만 짧게 덧붙여 줘)` : ask, abort.signal, (t) => setBusyOf(conv.id, (b) => (b ? { ...b, preview: t } : b)))

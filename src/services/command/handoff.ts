@@ -65,7 +65,7 @@ export function commandHandoff(
   // D-769 방금 거 취소 · 설정 말은 그 자리에서 하는 일 — 다른 화면으로 넘기지 않는다
   if (plan.kind === 'undo' || plan.kind === 'setting') return null
   // D-782 보고 있는 업체로 읽은 말 — 묻는 말은 그 대화창이 답한다(바꾸는 말만 넘긴다)
-  if (focus && plan.kind === 'client') return null
+  if (focus && (plan.kind === 'client' || plan.kind === 'history')) return null
   if (!opts.allowAssistant) return null
   // 이름 없이 말한 업체 일은 이름을 붙여 넘긴다(AI 비서 새 대화는 그 업체를 모른다)
   const ask = focus && (plan.kind === 'fee' || plan.kind === 'stage' || plan.kind === 'client-edit' || plan.kind === 'memo' || plan.kind === 'design' || (plan.kind === 'grants' && plan.ask.clientId === focus.id)) ? `${focus.companyName} ${t}` : t

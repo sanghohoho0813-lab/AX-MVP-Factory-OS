@@ -29,24 +29,31 @@ export interface RunEnv {
   loadMoney?: () => Promise<{ subscriptions: Subscription[]; expenses: Expense[]; settings: FinanceSettings; incomes: Income[] }>
   /** D-787 지원사업 공고(직접 넣은 것 + 받아 온 것 — 지원사업 화면과 같은 목록) */
   loadGrants?: () => Promise<GrantNotice[]>
+  /** D-794 고객이 올리고 아직 서류함에 안 넣은 파일 수(업체 id → 수) — 오늘 '받은 서류' 와 같은 서버 값 */
+  loadUploads?: () => Promise<Map<string, number>>
   /** 끝난 순간 그 화면을 보고 있나(보고 있으면 작업판에 '끝남' 줄을 남기지 않는다) */
   seenIf?: () => boolean
 }
 
-const JOB_LABEL: Record<string, string> = { salary: '급여 계산', content: '콘텐츠 뽑기', schedule: '일정 보기', client: '업체 보기', money: '돈 보기', notices: '보낼 안내 보기', help: '말로 시킬 수 있는 것', brief: '오늘 브리핑', calc: '세금 계산', design: '설계서 만들기', list: '고객 목록 보기', grants: '지원사업 맞춰 보기', week: '한 일 돌아보기' }
+const JOB_LABEL: Record<string, string> = { salary: '급여 계산', content: '콘텐츠 뽑기', schedule: '일정 보기', client: '업체 보기', money: '돈 보기', notices: '보낼 안내 보기', help: '말로 시킬 수 있는 것', brief: '오늘 브리핑', calc: '세금 계산', design: '설계서 만들기', list: '고객 목록 보기', grants: '지원사업 맞춰 보기', week: '한 일 돌아보기', history: '업체 기록 보기', inbox: '받은 것 보기' }
 
-type RunKind = 'salary' | 'content' | 'schedule' | 'client' | 'money' | 'notices' | 'help' | 'brief' | 'calc' | 'design' | 'list' | 'grants' | 'week'
-const RUN_KINDS: readonly string[] = ['salary', 'content', 'schedule', 'client', 'money', 'notices', 'help', 'brief', 'calc', 'design', 'list', 'grants', 'week']
+type RunKind = 'salary' | 'content' | 'schedule' | 'client' | 'money' | 'notices' | 'help' | 'brief' | 'calc' | 'design' | 'list' | 'grants' | 'week' | 'history' | 'inbox' | 'now'
+const RUN_KINDS: readonly string[] = ['salary', 'content', 'schedule', 'client', 'money', 'notices', 'help', 'brief', 'calc', 'design', 'list', 'grants', 'week', 'history', 'inbox', 'now']
 
 /** 이 계획이 실행할 일인가(판 · 이동이 아니라) */
 export const runnable = (p: CommandPlan | null): p is Extract<CommandPlan, { kind: RunKind }> => !!p && RUN_KINDS.includes(p.kind)
 
 /** 결과 한 장으로 끝나는 일(AI 로 이어서 설명하지 않는다) — 일정 · 업체 한 줄(사람 이름 · 전화가 들어 있다) */
-export const cardOnly = (p: CommandPlan | null): boolean => !!p && (p.kind === 'schedule' || p.kind === 'notices' || p.kind === 'help' || p.kind === 'brief' || (p.kind === 'client' && (p.ask.kind === 'info' || p.ask.kind === 'text')) || (p.kind === 'list' && (p.ask.key === 'count' || p.ask.key === 'deadline')))
+export const cardOnly = (p: CommandPlan | null): boolean => !!p && (p.kind === 'inbox' || p.kind === 'now' || (p.kind === 'history' && !p.ask.digest) || p.kind === 'schedule' || p.kind === 'notices' || p.kind === 'help' || p.kind === 'brief' || (p.kind === 'client' && (p.ask.kind === 'info' || p.ask.kind === 'text')) || (p.kind === 'list' && (p.ask.key === 'count' || p.ask.key === 'deadline')))
 
 export async function runCommand(plan: CommandPlan, env: RunEnv): Promise<CommandResult | null> {
   if (!runnable(plan)) return null
-  const job = startJob({ label: plan.kind === 'content' ? `콘텐츠 뽑기 · ${plan.cmd.heard[0] ?? ''}` : plan.kind === 'client' || plan.kind === 'list' || plan.kind === 'grants' || plan.kind === 'week' ? plan.ask.heard : plan.kind === 'design' ? plan.cmd.heard : JOB_LABEL[plan.kind], source: env.source ?? 'command', path: env.path, seenIf: env.seenIf, detail: plan.kind === 'content' ? '뜨는 주제 고르는 중' : plan.kind === 'salary' || plan.kind === 'calc' || plan.kind === 'design' ? '계산하는 중' : '찾는 중' })
+  // D-795 지금 — 작업판 줄을 읽는 일이라 자기 줄을 만들지 않는다
+  if (plan.kind === 'now') {
+    const [{ nowResult }, { jobsSnapshot }] = await Promise.all([import('./nowCommand'), import('../jobs/jobBus')])
+    return nowResult(plan.ask, jobsSnapshot(), new Date())
+  }
+  const job = startJob({ label: plan.kind === 'content' ? `콘텐츠 뽑기 · ${plan.cmd.heard[0] ?? ''}` : plan.kind === 'client' || plan.kind === 'list' || plan.kind === 'grants' || plan.kind === 'week' || plan.kind === 'history' || plan.kind === 'inbox' ? plan.ask.heard : plan.kind === 'design' ? plan.cmd.heard : JOB_LABEL[plan.kind], source: env.source ?? 'command', path: env.path, seenIf: env.seenIf, detail: plan.kind === 'content' ? '뜨는 주제 고르는 중' : plan.kind === 'salary' || plan.kind === 'calc' || plan.kind === 'design' ? '계산하는 중' : '찾는 중' })
   try {
     let result: CommandResult
     if (plan.kind === 'salary') {
@@ -76,6 +83,25 @@ export async function runCommand(plan: CommandPlan, env: RunEnv): Promise<Comman
       const { runWeekAsk } = await import('./weekRun')
       const entries = await env.loadJournal().catch(() => [] as JournalEntry[])
       result = runWeekAsk(plan.ask, entries, env.records ?? [], env.today)
+    } else if (plan.kind === 'history') {
+      // D-793 업체 화면 › 업무 일기에 남긴 것 · 끝낸 할 일을 최근 것부터
+      const record = (env.records ?? []).find((r) => r.id === plan.ask.clientId)
+      if (!record) result = { kind: 'client-history', ok: false, title: '그 업체 기록을 읽지 못했어요 — 고객 관리에서 열어 주세요', heard: [plan.ask.heard], rows: [], links: [{ label: '고객 관리 열기', path: '/ops/clients' }], aiText: '' }
+      else {
+        const { runHistoryAsk } = await import('./historyRun')
+        const entries = await env.loadJournal().catch(() => [] as JournalEntry[])
+        result = runHistoryAsk(plan.ask, record, entries, env.today)
+      }
+    } else if (plan.kind === 'inbox') {
+      // D-794 오늘 화면 머리의 두 줄 — 첫 인사를 기다리는 상담 신청 · 고객이 올린 서류
+      const { leadsResult, uploadsResult } = await import('./inboxCommand')
+      if (plan.ask.what === 'leads') {
+        const { outboundNotices } = await import('../outbound')
+        result = leadsResult(outboundNotices(env.records ?? [], env.today))
+      } else {
+        const waiting = env.loadUploads ? await env.loadUploads().catch(() => new Map<string, number>()) : new Map<string, number>()
+        result = uploadsResult(waiting, (env.records ?? []).filter((r) => !r.archivedAt))
+      }
     } else if (plan.kind === 'grants') {
       // D-787 지원사업 화면 · 고객 카드와 같은 판정(grantIndex)
       const { runGrantsAsk } = await import('./grantsRun')
@@ -143,4 +169,10 @@ export async function loadGrantNotices(workspaceId: string | null): Promise<Gran
   const manual = await listNotices(workspaceId).catch(() => [] as GrantNotice[])
   await feed.ensureFeed().catch(() => undefined)
   return feed.mergeNotices(manual, feed.feedSnapshot().notices)
+}
+
+/** D-794 고객이 올리고 아직 안 넣은 파일 수 — 오늘 '받은 서류' 가 읽는 그 서버 값(로컬 모드 · 0031 전이면 빈 목록) */
+export async function loadUploadWaiting(workspaceId: string | null): Promise<Map<string, number>> {
+  const { loadUploadInbox } = await import('../uploadLink')
+  return loadUploadInbox(workspaceId)
 }

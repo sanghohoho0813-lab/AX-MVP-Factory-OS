@@ -26,7 +26,7 @@ import { INSIGHT_TONE_LABEL as TONE_LABEL } from '../insightLabels'
 import type { CommandResult, CommandRow } from './types'
 import { won } from './types'
 
-export type ClientField = 'person' | 'phone' | 'biz' | 'address' | 'next' | 'docs' | 'money' | 'contract' | 'staff' | 'revenue' | 'founded' | 'industry'
+export type ClientField = 'person' | 'phone' | 'biz' | 'address' | 'next' | 'docs' | 'money' | 'contract' | 'staff' | 'revenue' | 'founded' | 'industry' | 'email'
 
 export type ClientAsk =
   | { kind: 'verdict'; clientId: string; /** 물어본 모듈 키 — 비면 먼저 제안할 것(위에서 셋) */ modules: string[]; heard: string }
@@ -53,7 +53,8 @@ const TALKY = /(미팅|준비|대본|어떻게\s*(?:말|제안|진행|하면|설
 /** 들은 말 · 정한 일을 전하는 말('잔금 다음 주에 준대' · '…하기로 했어')은 물음이 아니다 — 대화가 받아 적는다(D-502 말한 업체 사정) */
 const HEARSAY = /(?:[준한온간된있없했판산쓴낸줬]대(?:요)?|[었았였겠]대(?:요)?|(?:이|아니)래(?:요)?|(?<!뭐|뭐였|얼마|얼마였|언제|언제였|누구|누구였|어디|어디였|몇\s?[가-힣]?)더라(?:고요?)?|던데(?:요)?|다네(?:요)?|답니다|기로\s*했[가-힣]*|하기로\s*함|할\s*예정[가-힣]*|[다라]고\s*(?:해|했|함|하더라|하네|하던데)[가-힣]*)\s*[.!~]*$/
 const FIELD_WORDS: readonly [ClientField, RegExp, string][] = [
-  ['phone', /(전화\s*번호|연락처|휴대폰|핸드폰|폰\s*번호|(?<!사업자\s?)(?<!등록\s?)(?<!법인\s?)번호\s*(?:뭐|알려|좀|가)|전화\s*(?:걸|해야|할|좀))/, '전화'],
+  ['phone', /(전화\s*번호|연락처|휴대폰|핸드폰|폰\s*번호|(?<!사업자\s?)(?<!등록\s?)(?<!법인\s?)번호\s*(?:뭐|알려|좀|가)|전화\s*(?:걸|해야|할|좀|해\s*줘|해줘|하자|연결)|(?:한테|에게|께)\s*전화)/, '전화'],
+  ['email', /(이메일|메일\s*주소|e-?mail)/i, '이메일'],
   ['person', /(대표(?:님|자|이사)?\s*(?:이름|성함|가\s*누구|는\s*누구|누구)|담당자?\s*(?:이름|성함|누구)|누가\s*대표)/, '대표 · 담당'],
   ['biz', /(사업자\s*(?:등록)?\s*번호)/, '사업자등록번호'],
   ['address', /(주소|어디\s*(?:있|야|에\s*있))/, '주소'],
@@ -63,7 +64,7 @@ const FIELD_WORDS: readonly [ClientField, RegExp, string][] = [
   ['industry', /(업종|업태)\s*(?:이|은|는)?\s*(?:뭐|무엇|알려|어떻게)|무슨\s*(?:일|사업)\s*하는|뭐\s*하는\s*(?:회사|업체|곳|데)/, '업종'],
   ['contract', /(계약\s*(?:기간|만료|종료|끝)|재계약|계약(?:이|은)?\s*언제\s*(?:끝|까지))/, '계약 기간'],
   ['next', /(다음\s*(?:약속|미팅|할\s*일|일정|연락)|(?:약속|미팅)\s*언제|언제\s*(?:만나|미팅|약속|가))/, '다음 할 일'],
-  ['money', /(받을\s*돈|미수금?|잔금|수금|입금|계약금|성공\s*보수|얼마\s*(?:남|받|들어))/, '받을 돈'],
+  ['money', /(받을\s*돈|미수금?|잔금|수금|입금|계약금|성공\s*보수|얼마\s*(?:남|받|들어)|계약\s*금액|수수료\s*(?:가|는|이)?\s*(?:얼마|어떻게))/, '받을 돈'],
   ['docs', /(서류).{0,12}(남|덜|안\s*받|못\s*받|뭐|무엇|몇|받았|받아야|부족|빠진|현황|상태|다\s*(?:받|왔))|(?:받을|받아야\s*할|안\s*받은|못\s*받은)\s*서류/, '서류'],
 ]
 const ALL_FIELDS: ClientField[] = ['person', 'phone', 'next', 'docs', 'money']
@@ -134,6 +135,9 @@ export function clientInfoResult(ask: Extract<ClientAsk, { kind: 'info' }>, reco
       rows.push({ label: '전화', value: p || '아직 안 적었어요', strong: true })
       if (/\d{7,}/.test(p.replace(/\D/g, ''))) call = p.replace(/[^\d+]/g, '')
       heads.push('전화')
+    } else if (f === 'email') {
+      rows.push({ label: '이메일', value: record.contactEmail.trim() || '아직 안 적었어요', strong: only })
+      heads.push('이메일')
     } else if (f === 'biz') {
       rows.push({ label: '사업자등록번호', value: record.businessNumber.trim() || '아직 안 적었어요', strong: only })
       heads.push('사업자등록번호')

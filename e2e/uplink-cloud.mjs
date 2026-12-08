@@ -528,6 +528,11 @@ await p2.waitForTimeout(400)
 const over = await p2.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
 check('M1 휴대폰 390 — [링크로 받기] 판 옆 넘침 0', over <= 0, String(over))
 if (SHOTS) { await p2.waitForTimeout(900); await p2.screenshot({ path: join(SHOTS, 'uplink-make-390.png') }) }
+// D-796 말로 '○○ 서류 올리기 링크 줘' — ?uplink=1 로 들어오면 링크 판이 바로 열린다(주소 값은 지워짐)
+await p2.goto(`${BASE}/ops/clients/${CID}?tab=docs&uplink=1`, { waitUntil: 'networkidle' })
+await p2.getByTestId('upload-link-sheet').waitFor({ timeout: 6000 }).catch(() => {})
+await p2.waitForFunction(() => !/uplink=/.test(location.search), null, { timeout: 5000 }).catch(() => {})
+check('M1b ?uplink=1 로 들어오면 [링크로 받기] 판이 바로 열림 · 주소 값은 지워짐(서류 탭 그대로)', (await p2.getByTestId('upload-link-sheet').count()) === 1 && !/uplink=/.test(p2.url()) && /tab=docs/.test(p2.url()), p2.url())
 // 휴대폰 한 줄 걷기(390) — 고객이 하나 더 올린 뒤: 오늘 칩 → 판 → 업체 넣기 판 · 고객 카드 알약(옆 넘침 0 · 손가락 크기)
 files[1].status = 'uploaded'
 await p2.goto(`${BASE}/`, { waitUntil: 'networkidle' })
