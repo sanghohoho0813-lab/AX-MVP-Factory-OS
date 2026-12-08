@@ -1,6 +1,7 @@
 /**
  * D-760 '이렇게 넣을게요' 판의 상태 · 넣기 · 되돌리기 — 오늘 대화창과 AI 비서가 같이 쓴다(D-761).
  * 넣기는 업무 일기 할 일(draftFields) · 일부만 넣고 끊기면 못 넣은 줄만 판에 · 되돌리기는 넣은 것 지우고 판이 돌아온다.
+ * D-763 기본은 '바로 넣기' — 판을 열자마자 넣고 넣은 판([되돌리기] · [일정에서 보기])을 보인다. 설정 › 계정 · 보기 '말로 할 일 넣기' 로 '확인하고 넣기'.
  */
 import { useContext, useState } from 'react'
 import { AuthContext } from '../../auth/authContext'
@@ -10,6 +11,7 @@ import { todoCommandSummary, type TodoCommandItem } from '../../services/homeAsk
 import { todayLocalDate } from '../../lib/appClock'
 import { errorText } from '../../lib/errorText'
 import { useToast } from '../ui/toastContext'
+import { readVoiceTodoMode } from '../../lib/voiceTodoPref'
 import type { JournalEntry } from '../../types/bridge'
 import type { CmdItem } from './TodoCommandCard'
 
@@ -25,14 +27,18 @@ export function useTodoCommand(onRecorded?: () => void) {
   const { showToast } = useToast()
   const [cmd, setCmd] = useState<TodoCmdState | null>(null)
 
-  /** 판 열기 — 업체가 안 붙은 업무 줄은 고른 업체(pinned)에 */
+  /** 판 열기 — 업체가 안 붙은 업무 줄은 고른 업체(pinned)에 · 바로 넣기(기본)면 열자마자 넣는다 */
   const start = (q: string, items: readonly TodoCommandItem[], pinned = '') => {
     const stamp = Date.now().toString(36)
-    setCmd({ q: q.trim(), items: items.map((it, i) => ({ ...it, clientId: it.clientId ?? (pinned && it.kind === 'work' ? pinned : null), key: `${stamp}_${i}` })), saved: [], busy: false })
+    const next: TodoCmdState = { q: q.trim(), items: items.map((it, i) => ({ ...it, clientId: it.clientId ?? (pinned && it.kind === 'work' ? pinned : null), key: `${stamp}_${i}` })), saved: [], busy: false }
+    setCmd(next)
+    if (readVoiceTodoMode() === 'auto') void saveState(next)
   }
 
-  const save = async () => {
-    if (!cmd || cmd.busy) return
+  const save = () => (cmd ? saveState(cmd) : Promise.resolve())
+
+  const saveState = async (cmd: TodoCmdState) => {
+    if (cmd.busy) return
     const items = cmd.items.filter((it) => it.content.trim())
     if (items.length === 0) return setCmd(null)
     setCmd({ ...cmd, busy: true })

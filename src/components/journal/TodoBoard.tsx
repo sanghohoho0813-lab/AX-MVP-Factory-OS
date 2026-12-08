@@ -13,6 +13,7 @@
  */
 
 import { shortDay } from '../../services/todoTrail'
+import { spokenTodoCore } from '../../services/homeAsk/todoCommand'
 import { useState, type LiHTMLAttributes } from 'react'
 import { ClientPickerOptions } from '../ops/ClientPickerOptions'
 import { ArrowRight, Check, ChevronDown, Pin, Plus, X } from 'lucide-react'
@@ -99,7 +100,8 @@ export function TodoComposer({
 
   const [busy, setBusy] = useState(false)
   const submit = async () => {
-    const content = text.trim()
+    // D-763 말로 받아 적은 글('듣고 있어 저녁에 등록해 줘 … 저녁 운동 이렇게')이면 핵심만 — 손으로 쓴 글은 그대로
+    const content = spokenTodoCore(text.trim())
     if (content === '' || busy) return
     setBusy(true)
     const k: TodoKind = kinds ? kind : 'work'

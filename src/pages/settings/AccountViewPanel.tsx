@@ -18,6 +18,7 @@ import { useDeviceView } from '../../lib/deviceView'
 import { brand } from '../../brand/brand.config'
 import { useTutorial } from '../../components/tutorial/tutorialContext'
 import { setGuideHoverOn, useGuideHoverOn } from '../../lib/guideHoverPref'
+import { useVoiceTodoMode, writeVoiceTodoMode, type VoiceTodoMode } from '../../lib/voiceTodoPref'
 import { useViewingPilot } from '../../auth/osAccess'
 
 /** D-692(토스처럼 ⑥) 보기 방식 이름 — 줄 오른쪽 '지금 값' */
@@ -73,6 +74,7 @@ export function AccountViewPanel({ children, portal = true }: { children?: React
   const device = useDeviceView()
   const tutorial = useTutorial()
   const guideHover = useGuideHoverOn()
+  const voiceTodo = useVoiceTodoMode()
   const viewing = useViewingPilot()
   return (
     <Panel title="계정 · 보기">
@@ -128,6 +130,33 @@ export function AccountViewPanel({ children, portal = true }: { children?: React
                 data-testid="settings-guide-hover-option"
                 data-value={v ? 'on' : 'off'}
                 className={`h-full rounded-[calc(var(--radius-control)-2px)] px-3 text-[0.875rem] font-semibold ${guideHover === v ? 'bg-white text-slate-900 shadow-(--shadow-card)' : 'text-slate-500 hover:text-slate-800'}`}
+              >
+                {l}
+              </button>
+            ))}
+          </div>
+        </div>
+        {/* D-763 말로 할 일 넣기 — 기본은 바로 넣기(넣은 판에 [되돌리기]) · 확인하고 넣기는 예전 '이렇게 넣을게요' 판 */}
+        <div data-testid="settings-voice-todo" className="flex min-h-13 flex-wrap items-center gap-x-3 gap-y-2 border-b border-slate-100 py-1.5 last:border-0">
+          <HintTip tip="'일정에 … 넣어 줘' 라고 말하면 바로 넣을지, '이렇게 넣을게요' 판에서 보고 넣을지 골라요. 바로 넣어도 [되돌리기] 가 있어요." label="말로 할 일 넣기">
+            <p className="min-w-0 text-[0.9375rem] font-semibold break-keep text-slate-800">말로 할 일 넣기</p>
+          </HintTip>
+          <div role="radiogroup" aria-label="말로 할 일 넣기" className="ml-auto grid h-11 w-36 shrink-0 grid-cols-2 items-center rounded-(--radius-control) bg-slate-100 p-1 max-sm:h-12">
+            {(
+              [
+                ['auto', '바로'],
+                ['confirm', '확인 후'],
+              ] as const satisfies readonly (readonly [VoiceTodoMode, string])[]
+            ).map(([v, l]) => (
+              <button
+                key={v}
+                type="button"
+                role="radio"
+                aria-checked={voiceTodo === v}
+                onClick={() => writeVoiceTodoMode(v)}
+                data-testid="settings-voice-todo-option"
+                data-value={v}
+                className={`h-full rounded-[calc(var(--radius-control)-2px)] px-3 text-[0.875rem] font-semibold whitespace-nowrap ${voiceTodo === v ? 'bg-white text-slate-900 shadow-(--shadow-card)' : 'text-slate-500 hover:text-slate-800'}`}
               >
                 {l}
               </button>

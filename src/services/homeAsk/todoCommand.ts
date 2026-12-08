@@ -10,6 +10,9 @@
  *  - "A 는 B 내용으로" 는 'A — B' 한 줄로 · "그거는 B 내용으로" 는 앞 줄에 붙인다.
  *    업체 이름이 한 곳만 나오면 그 업체에 붙인다(별명 포함 — findClients).
  *  - 묻는 말(어떻게 · 방법 · ? …)은 넣지 않는다 — 대화창이 보통 질문으로 답한다.
+ *  - D-763 말에서 핵심만(대표 2026-12-08: "쓸데없는 말까지 그대로 일정에 — 핵심만 캐치해서"):
+ *    앞 군말('듣고 있어?' · '있잖아') · 중간 군말(그냥 · 막 · 이렇게) · 되풀이('저녁 운동 저녁 운동') · '…하라고' 를 떼고,
+ *    "… 저녁 운동 이렇게" 처럼 짚어 준 말이 있으면 그 말을 쓴다(todoCore). 때 말(아침 · 저녁 · 오후)만 있는 마디는 다음 할 일 앞에 붙인다.
  * 규칙 계산이다 — AI 가 아니다(답 글에 'AI' 라고 쓰지 않는다).
  */
 import { findClients, type NamedClient } from './homeAsk'
@@ -32,6 +35,17 @@ const VERB = /(추가|넣어|넣고|넣자|적어|올려|등록|잡아|메모해
 const TARGET = /(일정|할\s*일|할일|스케줄|달력|캘린더|투두)/
 /** 날짜 말이 있는가(동사만 있고 '일정' 낱말이 없을 때 — '내일 3시 미팅 잡아 줘') */
 const DATE_WORD = /(오늘|내일|모레|글피|[월화수목금토일]요일|\d{1,2}\s*월\s*\d{1,2}\s*일|\d{1,2}\s*\/\s*\d{1,2}|\d+\s*(일|주)\s*(뒤|후)|매일|날마다|다음\s*달\s*\d{1,2}\s*일)/
+/** D-763 때 말(아침 · 저녁 …) — '저녁에 운동 등록해 줘' 도 할 일 말로 */
+const TOD_WORD = /(아침|점심|저녁|밤|새벽|오전|오후|이따가?|퇴근\s*(?:후|하고)|자기\s*전)/
+const TOD_ONLY = /^(?:(?:오늘|내일|모레)\s*)?(?:아침|점심|저녁|밤|새벽|오전|오후|이따가?|퇴근\s*후|자기\s*전)$/
+/** 말 앞의 군말 — '듣고 있어? …' · '있잖아 …' · '비서야 …' */
+const LEAD_FILLER = /^(?:(?:듣고\s*있(?:어요|어|니|냐|지)|여보세요|저기요?|있잖아(?:요)?|(?:AI\s*)?비서(?:야|님)|야|자|어+|음+|아+|그+|흠+)(?=[\s?,.!~]|$)\s*[?,.!~]*\s*)+/
+/** "… X 이렇게" — 짚어 준 말 */
+const CUE = /^(.*?)\s*(?:이렇게|요렇게|이런\s*식으로|이걸로|그렇게)\s*(?:해\s*줘|해|요)?\s*$/
+/** '…하라고 알려 줘' — 알려 달라는 말이어도 할 일(알림)로 */
+const REMIND = /(?:하라고|으라고|라고)\s*(?:알려|말해|알림|리마인드|챙겨)/
+/** 업체 · 고객 등록은 할 일이 아니다 */
+const NOT_TODO_REGISTER = /(업체|고객|거래처|회원|잠재\s*고객)\s*(?:을|를)?\s*(?:새로\s*)?등록/
 /** 묻는 말 — 넣지 않는다 */
 const QUESTION = /(\?|어떻게|방법|되나요|될까|할까|뭐야|뭐지|뭐가|있나|있어요\?|알려|보여|몇\s*개|무슨)/
 
@@ -55,7 +69,8 @@ const DATE_STRIP = [
 ]
 const TARGET_STRIP = /(?:내\s*|개인\s*|업무\s*)?(?:일정|할\s*일|할일|스케줄|달력|캘린더|투두)(?:\s*목록|\s*표)?(?:에다가|에다|에도|에는|에|으로|로)?/g
 const COMPANY_STRIP = /(?:내|우리)\s*회사\s*(?:일|업무)?(?:으로|로|에|은|는)?/g
-const FILLER = /(?:^|\s)(?:좀|그거|이거|저거|그리고|일단|어+|음+|그+|아+|뭐냐|있잖아|하나만|하나)(?=\s|$)/g
+const FILLER = /(?:^|\s)(?:좀|그거|이거|저거|그리고|일단|어+|음+|그+|아+|뭐냐|있잖아|하나만|하나|그냥|막|뭐|이제|혹시|그러니까|그니까|알겠지|알았지|알지|응|네|듣고\s*있어\??)(?=\s|$)/g
+const CUE_WORDS = /(?:^|\s)(?:요렇게|이렇게|이런\s*식으로|이걸로)(?=\s|$)/g
 const TIME = /(오전|오후|아침|저녁|낮|밤)?\s*(\d{1,2})\s*시(?:\s*(반|\d{1,2}\s*분))?(?:으로|로|에|부터|까지|쯤)?/
 /** "그거는 B 내용으로" — 앞 줄에 붙이는 말 */
 const REF_NOTE = /^(?:그거|이거|저거|그건|이건|그것|이것|거기|그\s*일정|그\s*할\s*일|그\s*미팅|내용)(?:은|는|에는|엔)?\s+(.+)$/
@@ -76,7 +91,8 @@ function trimParticles(s: string): string {
     t = t
       .replace(/^(?:은|는|에|에는|에서|도|그리고|또)\s+/, '')
       .replace(/\s*(?:해\s*(?:줘요|줘|주세요|줄래)|하는\s*걸로|으로\s*해|로\s*해)$/, '')
-      .replace(/\s*(?:을|를|은|는|이|가|으로|로|에|도|이랑|랑|하고|해서|해|라고|이라고)$/, '')
+      // '라고' 는 남긴다 — '약 먹으라고' · '은행 가라고' 는 todoCore 가 '약 먹기' · '은행 가기' 로(D-763)
+      .replace(/\s*(?:을|를|은|는|이|가|으로|로|에|도|이랑|랑|하고|해서|해|이라고)$/, '')
       .trim()
   }
   return t
@@ -86,6 +102,82 @@ function trimParticles(s: string): string {
 function noteOf(s: string): string {
   const m = /^(.+?)\s*(?:이라는|라는|하는|한|이란)?\s*내용(?:으로|로|이야|이에요)?$/.exec(trimParticles(s))
   return trimParticles(m ? m[1] : s)
+}
+
+/** 끝이 '도 · 을' 로 끝나는 낱말(떼면 안 되는 것) */
+const KEEP_DO = /(?:정도|제도|속도|지도|태도|용도|강도|각도|온도|습도|한도|연도|년도|시도|포도|인도|보도|매도|진도|고도|경도|빈도|밀도|농도|난이도|만족도|인지도|수도|부도|도도)$/
+const KEEP_EUL = /(?:마을|가을|고을|노을)$/
+/** 'X 가라고' 처럼 움직임 말 + 라고 → 'X 가기' */
+const VERB_STEMS = new Set(['가', '오', '자', '보내', '사', '타', '끝내', '챙기', '마시', '내', '쉬', '보', '나가', '들르', '부치', '맡기', '받', '찾', '읽', '먹', '씻'])
+
+/** 같은 말이 붙어 되풀이되면 하나로 — '저녁 운동 저녁 운동' → '저녁 운동' */
+function dedupeRepeats(words: string[]): string[] {
+  const w = [...words]
+  for (let changed = true; changed; ) {
+    changed = false
+    for (let n = Math.floor(w.length / 2); n >= 1 && !changed; n -= 1) {
+      for (let i = 0; i + 2 * n <= w.length; i += 1) {
+        if (w.slice(i, i + n).join(' ') === w.slice(i + n, i + 2 * n).join(' ')) {
+          w.splice(i + n, n)
+          changed = true
+          break
+        }
+      }
+    }
+  }
+  return w
+}
+
+/** 낱말 끝 토씨(도 · 을 · 를 · 에) — 할 일 이름에는 필요 없다 */
+function dropWordParticle(word: string): string {
+  if (word.length < 3) return word
+  if (/도$/.test(word) && !KEEP_DO.test(word)) return word.slice(0, -1)
+  if (/(?:을|를)$/.test(word) && !KEEP_EUL.test(word)) return word.slice(0, -1)
+  if (/(?:에는|에서)$/.test(word)) return word.slice(0, -2)
+  if (/[에엔]$/.test(word) && !/(?:모레|어제|아래|위에)$/.test(word)) return word.slice(0, -1)
+  return word
+}
+
+/** '…하라고 · …으라고 · …라고' 를 할 일 이름으로 — '운동하라고' → '운동' · '약 먹으라고' → '약 먹기' */
+function dropOrderEnding(t: string): string {
+  return t
+    .replace(/\s*(?:을|를)?\s*하라고$/, '')
+    .replace(/(\S+?)하라고$/, '$1')
+    .replace(/(\S+?)으라고$/, '$1기')
+    .replace(/(\S+?)라고$/, (_all, stem: string) => (VERB_STEMS.has(stem.slice(-2)) || VERB_STEMS.has(stem.slice(-1)) ? `${stem}기` : stem.replace(/이$/, '')))
+    .replace(/\s*(?:해야\s*(?:돼|되|함|해)|할\s*것|하기로|하자고|하래)$/, '')
+    .replace(/(\S+?)하는\s*(?:거|것)$/, '$1')
+    .trim()
+}
+
+/**
+ * D-763 할 일 글에서 핵심만 — 군말 · 되풀이 · 시키는 말을 떼고, "… 이렇게" 로 짚어 준 말이 있으면 그 말.
+ * '저녁에 운동도 하라고 저녁 운동 이렇게' → '저녁 운동'
+ */
+export function todoCore(raw: string): string {
+  let t = ` ${String(raw ?? '').trim().replace(LEAD_FILLER, '')} `.replace(/\s+/g, ' ')
+  // '…하라고 알려 줘' — 알려 달라는 말은 떼고 할 일만
+  t = t.replace(/\s*(?:알려|말해|챙겨|리마인드\s*해)\s*(?:줘요|줘|주세요|줄래)?\s*$/, ' ')
+  // "… X 이렇게(이런 식으로 · 이걸로)" — 마지막에 짚은 말을 쓴다
+  const cue = CUE.exec(t.trim())
+  if (cue && cue[1].trim()) {
+    const parts = cue[1].split(/\s(?:그리고|그래서|그냥|아니)\s|(?:하라고|으라고|이라고|라고|하고|해서)(?:\s|$)|[,]/).map((x) => x.trim()).filter((x) => x.replace(/\s/g, '').length >= 2)
+    if (parts.length) t = ` ${parts[parts.length - 1]} `
+  }
+  t = t.replace(CUE_WORDS, ' ').replace(FILLER, ' ').replace(/\s+/g, ' ').trim()
+  t = dropOrderEnding(trimParticles(t))
+  const words = dedupeRepeats(t.split(' ').filter(Boolean).map(dropWordParticle))
+  return trimParticles(words.join(' ')).replace(/\s+/g, ' ').trim()
+}
+
+/** 할 일 적기 칸 — 말로 받아 적은 글이면(시키는 말 · 군말이 있으면) 핵심만, 아니면 적은 그대로 */
+export function spokenTodoCore(text: string): string {
+  const t = String(text ?? '').replace(/\s+/g, ' ').trim()
+  const spoken = LEAD_FILLER.test(t) || new RegExp(VERB_END.source).test(t) || /(?:이렇게|하라고|으라고)(?:\s|$)/.test(t)
+  if (!spoken) return t
+  const items = todoCommand(t, '2000-01-01')
+  const core = items?.length ? items.map((i) => i.content).join(' · ') : todoCore(t.replace(VERB_END, ' ').replace(TARGET_STRIP, ' '))
+  return core.replace(/\s/g, '').length >= 2 ? core : t
 }
 
 function cleanItem(raw: string): { content: string; time: string } {
@@ -101,26 +193,32 @@ function cleanItem(raw: string): { content: string; time: string } {
   t = trimParticles(t)
   // "A 는 B 내용으로" → "A — B"
   const note = /^(.+?)(?:은|는)\s+(.+?\s*내용(?:으로|로|이야|이에요)?)$/.exec(t)
-  const content = (note ? `${trimParticles(note[1])} — ${noteOf(note[2])}` : t).replace(/^['"‘“]|['"’”]$/g, '').trim()
+  const content = (note ? `${todoCore(note[1])} — ${noteOf(note[2])}` : todoCore(t)).replace(/^['"‘“]|['"’”]$/g, '').trim()
   return { content, time }
 }
 
 /** 이 말이 '할 일 넣어 줘' 인가(묻는 말 · 동사 없는 말은 아님) */
 export function isTodoCommand(text: string): boolean {
-  const t = String(text ?? '').trim()
-  if (t.length < 4 || !VERB.test(t) || QUESTION.test(t)) return false
+  const t = String(text ?? '').replace(LEAD_FILLER, '').trim()
+  if (t.length < 4) return false
+  // D-763 '…하라고 알려 줘' 는 알림 할 일
+  if (REMIND.test(t) && (DATE_WORD.test(t) || TOD_WORD.test(t) || TARGET.test(t))) return true
+  if (!VERB.test(t) || QUESTION.test(t) || NOT_TODO_REGISTER.test(t)) return false
   // '일정 · 할 일' 낱말 · 날짜 말 · 'B 내용으로 올려 줘' 가운데 하나가 같이 있어야(동사만 있는 '새 업체 등록해 줘' 는 아님)
-  return TARGET.test(t) || ((DATE_WORD.test(t) || /내용\s*(?:으로|로)/.test(t)) && /(추가|넣어|잡아|적어|올려)/.test(t))
+  // D-763 때 말(아침 · 저녁 · 오후)과 '등록해 줘' 도 — '저녁에 운동 등록해 줘'
+  return TARGET.test(t) || ((DATE_WORD.test(t) || /내용\s*(?:으로|로)/.test(t)) && /(추가|넣어|잡아|적어|올려)/.test(t)) || (TOD_WORD.test(t) && /(추가|넣어|잡아|적어|올려|등록)/.test(t))
 }
 
 const kindOf = (s: string): TodoKind => (/개인\s*(?:일정|일|적)|개인적으로/.test(s) ? 'personal' : /(?:내|우리)\s*회사/.test(s) ? 'company' : 'work')
+/** D-763 업체가 안 붙은 개인 일(운동 · 병원 · 가족 …)은 개인 일정으로 */
+const PERSONAL_HINT = /(운동|헬스|필라테스|요가|산책|러닝|조깅|등산|수영|병원|치과|한의원|약\s*먹|가족|아이|애들|생일|기념일|장\s*보기|장보기|미용실|이발|데이트|부모님|어머니|아버지|엄마|아빠)/
 
 /**
  * 말 → 넣을 할 일 줄. 할 일 말이 아니거나 넣을 글이 하나도 없으면 null(대화창이 보통 질문으로 다룬다).
  * today 는 YYYY-MM-DD(이 기기 날짜).
  */
 export function todoCommand(text: string, today: string, clients: readonly NamedClient[] = [], aliases: Readonly<Record<string, string>> = {}): TodoCommandItem[] | null {
-  const src = String(text ?? '').replace(/\s+/g, ' ').trim()
+  const src = String(text ?? '').replace(/\s+/g, ' ').trim().replace(LEAD_FILLER, '').replace(/^[?,.!~\s]+/, '')
   if (!isTodoCommand(src)) return null
   // 동사 마디마다 끊는다 — "A 추가해 주고, 내일은 B 넣어 줘" → [A] [내일은 B]
   const segments = src
@@ -130,6 +228,8 @@ export function todoCommand(text: string, today: string, clients: readonly Named
     .filter(Boolean)
   const out: TodoCommandItem[] = []
   let carry = today
+  // D-763 때 말만 있는 마디('저녁에 등록해 줘') — 다음 할 일 앞에 붙인다
+  let tod = ''
   for (const seg of segments) {
     // "그거는 B 내용으로 해 줘" — 앞 줄에 붙인다
     const ref = REF_NOTE.exec(seg.replace(VERB_END, ' ').trim())
@@ -138,6 +238,16 @@ export function todoCommand(text: string, today: string, clients: readonly Named
       const last = out[out.length - 1]
       if (note.length >= 2) last.content = `${last.content.split(' — ')[0]} — ${note}`.slice(0, 200)
       continue
+    }
+    // D-763 "… 넣어 줘 그냥 X 이렇게" — 동사 뒤에 다시 짚어 준 말은 앞 줄 이름을 바꾼다(새 줄 아님)
+    if (out.length && CUE.test(seg.trim()) && !new RegExp(VERB_END.source).test(seg)) {
+      const core = todoCore(seg)
+      if (core.replace(/\s/g, '').length >= 2) {
+        const last = out[out.length - 1]
+        const timeHead = /^(?:(?:오전|오후|아침|저녁|낮|밤)\s)?\d{1,2}시(?:\s(?:반|\d{1,2}분))?\s/.exec(last.content)?.[0] ?? ''
+        last.content = `${timeHead}${core}`.slice(0, 200)
+        continue
+      }
     }
     const pieces = splitItems(seg)
     const own = pieces.map((p) => dateOfTalk(p, today))
@@ -148,10 +258,18 @@ export function todoCommand(text: string, today: string, clients: readonly Named
     pieces.forEach((piece, i) => {
       if (own[i]) run = own[i]
       const daily = /매일|날마다/.test(piece) || dailySeg
-      const { content, time } = cleanItem(piece)
+      const cleaned = cleanItem(piece)
+      let { content } = cleaned
+      const { time } = cleaned
+      if (TOD_ONLY.test(content.replace(/\s+/g, ' ').trim()) && !time) {
+        tod = content.replace(/^(?:오늘|내일|모레)\s*/, '').trim()
+        return
+      }
       if (content.replace(/\s/g, '').length < 2) return
-      const kind = kindOf(piece) === 'work' ? kindOf(seg) : kindOf(piece)
+      if (tod && !time && !TOD_WORD.test(content)) content = `${tod} ${content}`
       const ids = findClients(piece, clients, aliases)
+      const said = kindOf(piece) === 'work' ? kindOf(seg) : kindOf(piece)
+      const kind: TodoKind = said === 'work' && ids.length === 0 && PERSONAL_HINT.test(content) ? 'personal' : said
       const item: TodoCommandItem = {
         content: `${time ? `${time} ` : ''}${content}`.slice(0, 200),
         date: daily ? '' : run,

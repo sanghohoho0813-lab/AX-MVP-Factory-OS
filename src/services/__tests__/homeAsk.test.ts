@@ -21,7 +21,8 @@ import { normalizeClientOps } from '../clientOpsService'
 import { DIAG_REQUEST_TTL_MS, clearDiagnosisRequest, diagnosisRequested, requestDiagnosis } from '../openDiagnosis'
 import { guessNewClientFromDocs } from '../newClientFromDocs'
 import { findClientForCretop } from '../salesCretop'
-import { isTodoCommand, todoCommand, todoCommandSummary } from '../homeAsk/todoCommand'
+import { isTodoCommand, spokenTodoCore, todoCommand, todoCommandSummary, todoCore } from '../homeAsk/todoCommand'
+import { readVoiceTodoMode, writeVoiceTodoMode } from '../../lib/voiceTodoPref'
 import { DICTATION_GRACE_MS, DICTATION_MAX_MS, DICTATION_QUICK_END_LIMIT, clockOf, dictationErrorText, joinSpoken, mergeFinals, shouldRestart } from '../../lib/dictation'
 import { planCommand, planHeard } from '../command/router'
 import { salaryCommand, runSalaryCommand } from '../command/salaryCommand'
@@ -317,7 +318,7 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   check('D-760 "A 는 B 내용으로 올려 줘" → "A — B" · "그거는 B 내용으로 해 줘" → 앞 줄에', line('한빛푸드 미팅은 정책자금 서류 확인하는 내용으로 올려 줘') === '2026-12-08|한빛푸드 미팅 — 정책자금 서류 확인|work|c1' && line('내일 한빛푸드 미팅 일정에 추가해 주고 그거는 2차 제안서 설명하는 내용으로 해 줘') === '2026-12-09|한빛푸드 미팅 — 2차 제안서 설명|work|c1', line('내일 한빛푸드 미팅 일정에 추가해 주고 그거는 2차 제안서 설명하는 내용으로 해 줘'))
   check('D-760 시각은 글 앞에 · 날짜 말(내일 · 다음 주 화요일 · 12월 10일)', line('내일 오후 3시에 대성정밀 미팅 잡아 줘') === '2026-12-09|오후 3시 대성정밀 미팅|work|c2' && line('다음 주 화요일 오후 2시 반 한빛푸드 2차 미팅 일정에 넣어 줘') === '2026-12-15|오후 2시 반 한빛푸드 2차 미팅|work|c1' && line('12월 10일에 부가세 신고 할 일 추가해 줘') === '2026-12-10|부가세 신고|work|', line('다음 주 화요일 오후 2시 반 한빛푸드 2차 미팅 일정에 넣어 줘'))
   check('D-760 날짜 이어받기 — 마디마다 · 한 덩어리 날짜 하나면 전부 · 여럿이면 앞에서', line('오늘 할 일에 세무서 서류 제출 넣어 주고 내일은 한빛푸드 미팅 넣어 줘') === '2026-12-08|세무서 서류 제출|work| / 2026-12-09|한빛푸드 미팅|work|c1' && run('세무서 서류 제출, 은행 방문 내일 일정에 넣어 줘')?.every((i) => i.date === '2026-12-09') === true && run('오늘 일정에 세무서 서류 제출, 은행 방문, 그리고 내일 한빛푸드 미팅 추가해 줘')?.map((i) => i.date).join(',') === '2026-12-08,2026-12-08,2026-12-09', run('오늘 일정에 세무서 서류 제출, 은행 방문, 그리고 내일 한빛푸드 미팅 추가해 줘'))
-  check('D-760 종류 — 개인 일정 · 내 회사 일(업체 안 붙음) · 매일 → 매일 고정', line('개인 일정에 치과 예약 넣어 줘') === '2026-12-08|치과 예약|personal|' && line('내 회사 일로 세금계산서 발행 할 일에 넣어 줘') === '2026-12-08|세금계산서 발행|company|' && line('매일 할 일에 운동 30분 넣어 줘') === '매일|운동 30분|work|', line('매일 할 일에 운동 30분 넣어 줘'))
+  check('D-760 종류 — 개인 일정 · 내 회사 일(업체 안 붙음) · 매일 → 매일 고정(D-763 운동은 개인 일정)', line('개인 일정에 치과 예약 넣어 줘') === '2026-12-08|치과 예약|personal|' && line('내 회사 일로 세금계산서 발행 할 일에 넣어 줘') === '2026-12-08|세금계산서 발행|company|' && line('매일 할 일에 운동 30분 넣어 줘') === '매일|운동 30분|personal|', line('매일 할 일에 운동 30분 넣어 줘'))
   check('D-760 이름 속 낱말은 동사 아님(사업자등록증 · 추가 서류) · 동사가 앞에 와도', line('사업자등록증 받기 할 일에 넣어 줘') === '2026-12-08|사업자등록증 받기|work|' && line('추가 서류 받기 할 일에 넣어 줘') === '2026-12-08|추가 서류 받기|work|' && run('오늘 일정에 추가해 줘 한빛푸드 미팅이랑 은행 방문')?.map((i) => i.content).join(',') === '한빛푸드 미팅,은행 방문')
   check('D-760 묻는 말 · 동사 없는 말 · 일정 말 없는 등록은 넣지 않음(대화창이 보통 질문으로)', ['할 일에 어떻게 추가해?', '일정 추가하는 방법 알려 줘', '한빛푸드 정책자금 받을 수 있어?', '내일 한빛푸드 미팅이야', '새 업체 등록해 줘', '내일 새 업체 등록해 줘', '오늘 할 일 몇 개야', '', '기억해 줘: 한빛푸드는 내년 확장'].every((q) => run(q) === null && !isTodoCommand(q) || q === ''))
   const items = run('오늘 일정에 세무서 서류 제출, 은행 방문, 그리고 내일 한빛푸드 미팅 추가해 줘') ?? []
@@ -453,6 +454,33 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   f.fail('못 했어요')
   check('D-762 실패는 보고 있어도 줄을 남김', jobsSnapshot().find((j) => j.id === f.id)?.seen === false)
   __resetJobs()
+}
+
+// 21. D-763 말에서 핵심만 · 바로 넣기 설정
+{
+  const T = '2026-12-08'
+  const cs = [{ id: 'c1', companyName: '㈜한빛푸드' }, { id: 'c2', companyName: '대성정밀' }]
+  const line = (q: string) => (todoCommand(q, T, cs) ?? []).map((i) => `${i.daily ? '매일' : i.date}|${i.content}|${i.kind}|${i.clientId ?? ''}`).join(' / ')
+  check("D-763 대표가 실제로 한 말 — '듣고 있어 저녁에 등록 해 줘 저녁에 운동도 하라고 저녁 운동 이렇게' → '저녁 운동' 한 줄 · 개인 일정", line('듣고 있어 저녁에 등록 해 줘 저녁에 운동도 하라고 저녁 운동 이렇게') === '2026-12-08|저녁 운동|personal|' && line('듣고 있어? 저녁에 등록해 줘 저녁에 운동도 하라고 저녁 운동 이렇게') === '2026-12-08|저녁 운동|personal|', line('듣고 있어 저녁에 등록 해 줘 저녁에 운동도 하라고 저녁 운동 이렇게'))
+  check("D-763 군말 · '하는 거' 뗌 — '어 오늘 일정에 음 그 한빛푸드 대표님한테 전화하는 거 그거 좀 넣어 줘' → '한빛푸드 대표님한테 전화'", line('어 오늘 일정에 음 그 한빛푸드 대표님한테 전화하는 거 그거 좀 넣어 줘') === '2026-12-08|한빛푸드 대표님한테 전화|work|c1', line('어 오늘 일정에 음 그 한빛푸드 대표님한테 전화하는 거 그거 좀 넣어 줘'))
+  check("D-763 '그냥 X 이렇게' 로 다시 말하면 앞 줄 이름이 바뀜(두 줄 아님)", line('오늘 할 일에 은행 가서 통장 정리하기 넣어 줘 그냥 은행 통장 정리 이렇게') === '2026-12-08|은행 통장 정리|work|', line('오늘 할 일에 은행 가서 통장 정리하기 넣어 줘 그냥 은행 통장 정리 이렇게'))
+  check("D-763 '…하라고 알려 줘' · '…라고 적어 줘' — '아침 약 먹기' · '은행 가기' · '부가세 신고'", line('내일 아침에 약 먹으라고 알려 줘') === '2026-12-09|아침 약 먹기|personal|' && line('오늘 일정에 은행 가라고 넣어 줘') === '2026-12-08|은행 가기|work|' && line("내일 일정에 '부가세 신고'라고 적어 줘") === '2026-12-09|부가세 신고|work|', line('내일 아침에 약 먹으라고 알려 줘'))
+  check("D-763 때 말만 있는 마디는 다음 할 일 앞에 — '저녁에 등록해 줘 산책' → '저녁 산책'", line('저녁에 등록해 줘 산책') === '2026-12-08|저녁 산책|personal|', line('저녁에 등록해 줘 산책'))
+  check('D-763 업체 등록 · 묻는 말은 여전히 할 일 아님', !isTodoCommand('내일 새 업체 등록해 줘') && !isTodoCommand('저녁에 새 업체 등록해 줘') && !isTodoCommand('일정 추가하는 방법 알려 줘') && !isTodoCommand('한빛푸드 정책자금 받을 수 있어?'))
+  check("D-763 되풀이 합치기 · 이름 속 낱말 지킴('1차 미팅 2차 미팅' · '포도' · '마을')", todoCore('저녁 운동 저녁 운동') === '저녁 운동' && todoCore('1차 미팅 2차 미팅') === '1차 미팅 2차 미팅' && todoCore('포도 사기') === '포도 사기' && todoCore('마을 회관 가기') === '마을 회관 가기')
+  check('D-763 할 일 적기 칸 — 말로 받아 적은 글만 핵심으로 · 손으로 쓴 글은 그대로', spokenTodoCore('듣고 있어 저녁에 등록 해 줘 저녁에 운동도 하라고 저녁 운동 이렇게') === '저녁 운동' && spokenTodoCore('부가세 신고 넣어 줘') === '부가세 신고' && spokenTodoCore('세무서 서류 제출') === '세무서 서류 제출' && spokenTodoCore('일정 조율 전화') === '일정 조율 전화', spokenTodoCore('듣고 있어 저녁에 등록 해 줘 저녁에 운동도 하라고 저녁 운동 이렇게'))
+  check('D-763 지켜야 할 예전 말투(D-760) 그대로', line('오후 3시에 대성정밀 미팅 잡아 줘') === '2026-12-08|오후 3시 대성정밀 미팅|work|c2' && line('한빛푸드 미팅은 정책자금 서류 확인하는 내용으로 올려 줘') === '2026-12-08|한빛푸드 미팅 — 정책자금 서류 확인|work|c1')
+  // 바로 넣기 설정(기본 바로 · 이 브라우저)
+  const mem = new Map<string, string>()
+  const g = globalThis as unknown as { localStorage?: Storage; window?: unknown }
+  const hadLs = g.localStorage
+  g.localStorage = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v), removeItem: (k: string) => void mem.delete(k), clear: () => mem.clear(), key: () => null, length: 0 } as Storage
+  const first = readVoiceTodoMode()
+  writeVoiceTodoMode('confirm')
+  const second = readVoiceTodoMode()
+  writeVoiceTodoMode('auto')
+  check("D-763 말로 할 일 넣기 — 기본은 '바로 넣기' · '확인하고 넣기' 로 바꾸면 기억", first === 'auto' && second === 'confirm' && readVoiceTodoMode() === 'auto' && !mem.has('axmvp.voiceTodo.mode'), { first, second })
+  g.localStorage = hadLs
 }
 
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)

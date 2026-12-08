@@ -59,7 +59,7 @@ const NO_SPEECH = `try { delete window.SpeechRecognition; delete window.webkitSp
 const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' })
 const journal = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('axmvp.v1.ops_journal_entries') ?? '[]'))
 
-async function openHome(ctx, init) {
+async function openHome(ctx, init, mode = 'confirm') {
   const page = await ctx.newPage()
   const errors = []
   page.on('pageerror', (e) => errors.push(String(e)))
@@ -69,9 +69,12 @@ async function openHome(ctx, init) {
   await page.clock.install({ time: new Date('2026-12-08T10:00:00+09:00') })
   await page.goto(BASE + '/', { waitUntil: 'domcontentloaded' })
   await page.evaluate(seedScript())
-  await page.evaluate(() => {
+  await page.evaluate((m) => {
     for (const k of Object.keys(localStorage)) if (k.startsWith('axmvp.home.ask')) localStorage.removeItem(k)
-  })
+    // D-763 기본은 '바로 넣기' — 예전 판 흐름을 보는 칸은 '확인 후' 로
+    if (m === 'confirm') localStorage.setItem('axmvp.voiceTodo.mode', 'confirm')
+    else localStorage.removeItem('axmvp.voiceTodo.mode')
+  }, mode)
   await page.goto(BASE + '/', { waitUntil: 'networkidle' })
   await page.getByTestId('home-ask').waitFor()
   return { page, errors }
@@ -179,6 +182,52 @@ async function openHome(ctx, init) {
   await page.waitForTimeout(300)
   check("D-759 마이크 허락 거절 → '마이크 사용을 허락해 주세요' · 듣기 꺼짐 · 영어 원문 0", (await toastText()).includes('마이크 사용을 허락해 주세요') && (await page.getByTestId('home-ask-listening').count()) === 0 && !/not-allowed/.test(await toastText()), await toastText())
   check('390: 넘침 0 · 오류 0', (await ox()) <= 0 && errors.length === 0, { ox: await ox(), errors })
+  await ctx.close()
+}
+
+/* ---------------- D-763 바로 넣기(기본) · 핵심만 · 설정 ---------------- */
+{
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ko-KR', timezoneId: 'Asia/Seoul', deviceScaleFactor: 2, isMobile: true, hasTouch: true })
+  const { page, errors } = await openHome(ctx, FAKE_SPEECH, 'auto')
+  const mic = page.getByTestId('home-ask-mic')
+  await mic.click()
+  await page.getByTestId('home-ask-listening').waitFor({ timeout: 3000 })
+  // 대표가 실제로 한 말 그대로
+  await page.evaluate(() => window.__say('듣고 있어 저녁에 등록 해 줘 저녁에 운동도 하라고 저녁 운동 이렇게', true))
+  await page.waitForTimeout(100)
+  await page.getByTestId('home-ask-send').click()
+  await page.waitForFunction(() => document.querySelector('[data-testid="home-ask-cmd"]')?.getAttribute('data-saved') === '1', null, { timeout: 6000 }).catch(() => {})
+  const card = page.getByTestId('home-ask-cmd')
+  let j = await journal(page)
+  const ex = j.find((e) => e.content === '저녁 운동')
+  check("D-763 바로 넣기(기본) — 묻지 않고 바로 '저녁 운동' 한 줄 · 개인 일정 · 오늘(군말 · 되풀이 0)", (await card.getAttribute('data-saved')) === '1' && !!ex && ex.dueDate === '2026-12-08' && !j.some((e) => /듣고 있어|하라고|이렇게/.test(e.content)) && (await card.getByTestId('home-ask-cmd-save').count()) === 0, { ex, saved: await card.getAttribute('data-saved') })
+  check("D-763 넣은 판 — '할 일 1개를 넣었어요' · [되돌리기] · [일정에서 보기]", (await card.getByTestId('home-ask-cmd-head').innerText()).includes('할 일 1개를 넣었어요') && (await card.getByTestId('home-ask-cmd-undo').isVisible()) && (await card.getByTestId('home-ask-cmd-calendar').isVisible()))
+  await shot(card, 'voice-auto-saved-390')
+  await card.getByTestId('home-ask-cmd-undo').click()
+  await page.waitForFunction(() => document.querySelector('[data-testid="home-ask-cmd"]')?.getAttribute('data-saved') === '0', null, { timeout: 5000 }).catch(() => {})
+  j = await journal(page)
+  check('D-763 [되돌리기] → 지워짐 · 판이 고칠 수 있게 돌아옴', !j.some((e) => e.content === '저녁 운동') && (await card.getByTestId('home-ask-cmd-text').first().inputValue()) === '저녁 운동')
+  // 설정 › 계정 · 보기 — '말로 할 일 넣기' 확인 후
+  await page.goto(BASE + '/settings', { waitUntil: 'networkidle' })
+  await page.waitForTimeout(600)
+  const opt = (v) => page.locator(`[data-testid="settings-voice-todo-option"][data-value="${v}"]`)
+  const def = await opt('auto').getAttribute('aria-checked').catch(() => '')
+  await opt('confirm').click()
+  await page.waitForTimeout(150)
+  const stored = await page.evaluate(() => localStorage.getItem('axmvp.voiceTodo.mode'))
+  check("D-763 설정 '말로 할 일 넣기' — 기본 '바로' · '확인 후' 누르면 기억", def === 'true' && (await opt('confirm').getAttribute('aria-checked')) === 'true' && stored === 'confirm', { def, stored })
+  const sw = await page.getByTestId('settings-voice-todo').boundingBox()
+  check('D-763 설정 줄 390 넘침 0 · 고르개 40px', (await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)) <= 0 && (await opt('confirm').boundingBox()).height >= 39.5, sw)
+  await shot(page.getByTestId('settings-voice-todo'), 'voice-setting-390')
+  await page.goto(BASE + '/', { waitUntil: 'networkidle' })
+  await page.getByTestId('home-ask').waitFor()
+  const n0 = (await journal(page)).length
+  await page.getByTestId('home-ask-input').fill('오늘 일정에 세무서 서류 제출 넣어 줘')
+  await page.getByTestId('home-ask-send').click()
+  await page.getByTestId('home-ask-cmd').waitFor({ timeout: 4000 })
+  await page.waitForTimeout(400)
+  check("D-763 '확인 후' 로 바꾸면 예전처럼 판 → [넣기] 전엔 안 넣음", (await page.getByTestId('home-ask-cmd').getAttribute('data-saved')) === '0' && (await page.getByTestId('home-ask-cmd-save').isVisible()) && (await journal(page)).length === n0)
+  check('D-763 오류 0', errors.length === 0, errors)
   await ctx.close()
 }
 
