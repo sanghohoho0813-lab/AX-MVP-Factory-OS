@@ -7,7 +7,7 @@
  *  - "1주일치" 는 1주일치 화면으로(AI 6갈래는 그 화면에서 확인하고 돌린다).
  * 규칙 계산이다 — AI 가 아니다.
  */
-import { countOf, normalizeSpoken } from './spoken'
+import { countOf, forbids, normalizeSpoken } from './spoken'
 import type { CommandResult, CommandText } from './types'
 
 export type ContentPlatform = 'mix' | 'shorts' | 'threads' | 'long' | 'blog'
@@ -56,6 +56,8 @@ function topicOf(t: string): string {
 export function contentCommand(raw: string): ContentCommand | null {
   const t = normalizeSpoken(raw)
   if (!WHAT.test(t) || !MAKE.test(t) || HOW.test(t)) return null
+  // D-806 뽑지 말라는 말 · 이미 했다는 말('콘텐츠 3개 뽑았어')은 시킨 말이 아니다
+  if (forbids(t) || /(?:뽑았|만들었|썼|올렸|찍었|짰|골랐|정했)(?:어요|어|다|음|네|습니다|는데)?\s*[.!~]*$/.test(t)) return null
   // 고객 · 업체 일(일정에 넣어 줘)은 할 일 쪽이 먼저 — 여기서는 '올릴 · 찍을 · 만들' 말만
   if (/(일정|할\s*일|스케줄)에/.test(t)) return null
   if (/1\s*주일|일주일|한\s*주\s*치|1\s*주\s*치|주간\s*콘텐츠/.test(t)) return { kind: 'week', count: 11, platform: 'mix', hot: true, topic: '', heard: ['1주일치(긴 영상 1 · 릴스 3 · 스레드 7)'] }
