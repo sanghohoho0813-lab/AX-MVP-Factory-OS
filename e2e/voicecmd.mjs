@@ -29,6 +29,7 @@
  *        D-777 '○○ 삭제해 줘' → 지우지 않고 안내 · D-778 '택시비 2만 원 썼어' → [쓴 돈으로 적기] 한 번
  *        D-779 '○○ 계약 완료로 옮겨 줘' → 영업 보드 계약 완료 창 · D-780 업체를 골라 두면 '전화번호 뭐야' 가 그 업체 한 줄
  *        D-781 '가지급금 3억이면 손실 얼마야' · '퇴직금 5억 근속 20년 세금' → 세금 계산기 식 그대로 한 장 · [계산기에서 보기] 같은 값
+ *        D-786 '놓치면 끝나는 기한 뭐 있어' · '챙길 고객 누구야' · '○○ 계약 언제 끝나' · D-787 '○○에 맞는 지원사업 뭐 있어' · D-788 소리 켠 채 보통 물음의 답 머리도 읽음
  *        D-783 '○○ 청년 2명 뽑으면 얼마 받아' → 상황별 설계서 한 장 · [설계서에서 보기] 그 상황 · 사람 수로 · D-784 '받을 돈 있는 업체 어디야' → 목록 한 장 · 고객 관리 그 보기로 · D-785 '영업 현황 알려 줘'
  *  1440  AI 비서 '○○ 뭐부터 제안해?' → 판정 한 장 → AI 설명 · 업체 한 줄은 AI 0
  *
@@ -434,6 +435,21 @@ setEnv()
   check('S4 켠 뒤 시킨 일의 결과 한 줄을 소리로(오늘 일정) — 읽은 글에 전화 · 기호 0', spoken.some((t) => t.includes('오늘')) && !spoken.some((t) => /010-|—|·/.test(t)), spoken)
   await say('한솔테크 전화번호 뭐야')
   check('S5 업체 전화를 물어도 읽는 글에는 번호 0(머리 글만 읽는다)', !(await page.evaluate(() => window.__spoken)).some((t) => /\d{3,4}-\d{4}|2345/.test(t)), await page.evaluate(() => window.__spoken.slice(-1)))
+  // S5b D-788 답도 소리로 — 보통 물음의 답(AI 가 꺼져 있으면 규칙 정리) 머리 한 줄도 읽는다
+  {
+    const turns0 = await page.getByTestId('home-ask-turn').count()
+    const spoken1 = await page.evaluate(() => window.__spoken.length)
+    await input.fill('한솔테크 미팅 준비 어떻게 하면 좋을까')
+    await page.getByTestId('home-ask-send').click()
+    await page.waitForFunction((n) => {
+      const t = [...document.querySelectorAll('[data-testid="home-ask-turn"]')]
+      return t.length > n && t.at(-1)?.getAttribute('data-status') !== 'pending'
+    }, turns0, { timeout: 15000 })
+    await page.waitForTimeout(200)
+    const head = (await page.getByTestId('home-ask-turn').last().getByTestId('home-ask-headline').innerText().catch(() => '')).replace(/[^가-힣a-zA-Z0-9]/g, '')
+    const said = (await page.evaluate((n) => window.__spoken.slice(n), spoken1)).map((t) => t.replace(/[^가-힣a-zA-Z0-9]/g, ''))
+    check('S5b 소리 켠 채 보통 물음 → 답 머리 한 줄을 읽음(읽은 글 = 화면의 답 머리 앞부분 · 전화 0)', head.length >= 6 && said.some((t) => t.length >= 6 && head.startsWith(t.slice(0, 12))) && !said.some((t) => /010\d{7,8}/.test(t)), { head: head.slice(0, 40), said })
+  }
   await quickSay('답 소리 꺼 줘')
   check("S6 '답 소리 꺼 줘' → 끔", (await page.evaluate(() => localStorage.getItem('axmvp.speak.mode'))) === null)
   // F1 ~ F6 D-771 말로 수금 확인 — '받았어' 는 한 번 누르기 · '입금 처리해 줘' 는 바로 · 되돌리기 · 방금 거 취소
@@ -610,6 +626,21 @@ setEnv()
   const d6 = await say('서류 덜 받은 업체 어디야')
   const d6title = await d6.getByTestId('cmd-title').innerText()
   check("DS6 '서류 덜 받은 업체 어디야' → 목록 한 장(있으면 '받은 n/m · k일째' · 없으면 없다고 — 지어내지 않음) · [고객 관리에서 보기] 는 '서류 덜 받음' 보기", (await d6.getAttribute('data-kind')) === 'client-list' && (/서류를 덜 받은 업체 \d+곳/.test(d6title) || /없어요/.test(d6title)) && (await d6.locator('[data-testid="cmd-link"][data-path="/ops/clients?filter=docs"]').count()) === 1, d6title)
+
+  // DT1 ~ DT4 D-786 말로 기한 · 챙길 고객 · 계약 기간 · D-787 지원사업
+  const t1 = await say('놓치면 끝나는 기한 뭐 있어')
+  const t1title = await t1.getByTestId('cmd-title').innerText()
+  check("DT1 '놓치면 끝나는 기한 뭐 있어' → 마감 · 기한 한 장(14일 안 n건 또는 없다고 — 지어내지 않음) · [일정 열기] · AI 0", (await t1.getAttribute('data-kind')) === 'client-list' && (/14일 안 마감 · 기한 \d+건/.test(t1title) || /없어요/.test(t1title)) && (await t1.locator('[data-testid="cmd-link"][data-path="/ops/calendar"]').count()) === 1 && (await overflowX(page)) <= 0, t1title)
+  await shot(t1, 'deadline-390')
+  const t2 = await say('챙길 고객 누구야')
+  const t2title = await t2.getByTestId('cmd-title').innerText()
+  check("DT2 '챙길 고객 누구야' → 오늘 화면 안부 칸과 같은 목록 한 장(n곳 또는 없다고)", (await t2.getAttribute('data-kind')) === 'client-list' && (/챙길 계약 고객 \d+곳/.test(t2title) || /없어요/.test(t2title)), t2title)
+  const t3 = await say('한솔테크 계약 언제 끝나')
+  check("DT3 '한솔테크 계약 언제 끝나' → 업체 한 줄(계약 끝나는 날 — 계약 칸과 같은 글 또는 '안 적었어요')", (await t3.getAttribute('data-kind')) === 'client-info' && (await t3.getByTestId('cmd-row').allInnerTexts()).some((r) => r.includes('계약 끝나는 날')), await t3.getByTestId('cmd-row').allInnerTexts())
+  const t4 = await say('한솔테크에 맞는 지원사업 뭐 있어')
+  const t4title = await t4.getByTestId('cmd-title').innerText()
+  check("DT4 '한솔테크에 맞는 지원사업 뭐 있어' → 지원사업 한 장(맞는 공고 n건 · 없으면 없다고 · 공고를 안 받아 왔으면 그렇게) · 지원사업 화면으로 · 금액 0", (await t4.getAttribute('data-kind')) === 'grants' && (/맞는 공고 — 조건 맞음 \d+건/.test(t4title) || /없어요/.test(t4title)) && (await t4.locator('[data-testid="cmd-link"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-path') ?? ''))).some((p) => p.startsWith('/grants')) && !/만원|억원/.test((await t4.getByTestId('cmd-row').allInnerTexts()).join(' ')) && (await overflowX(page)) <= 0, t4title)
+  await shot(t4, 'grants-390')
 
   // Y1 ~ Y2 D-774 업체 화면의 깊은 길 — 말하기 대본 · 진단서
   await input.fill('한솔테크 말하기 대본 보여 줘')

@@ -23,6 +23,7 @@ import { clientEditCommand, stageCommand, type ClientEditCommand, type StageComm
 import { calcCommand, type CalcCommand } from './calcCommand'
 import { designCommand, type DesignCommand } from './designCommand'
 import { listAsk, type ListAsk } from './listCommand'
+import { grantsAsk, type GrantsAsk } from './grantsCommand'
 import { memoCommand, moneyWrite, refuseAsk, settingCommand, undoCommand, type MemoCommand, type MoneyWrite, type RefuseCommand, type SettingCommand } from './writeCommand'
 
 export type CommandPlan =
@@ -36,6 +37,8 @@ export type CommandPlan =
   | { kind: 'design'; cmd: DesignCommand }
   /** D-784 고객 목록 묻기 · D-785 영업 현황 — '서류 덜 받은 업체 어디야' · '영업 현황 알려 줘' */
   | { kind: 'list'; ask: ListAsk }
+  /** D-787 지원사업 묻기 — '○○에 맞는 지원사업 뭐 있어' · '맞는 공고 있는 업체 어디야' */
+  | { kind: 'grants'; ask: GrantsAsk }
   | { kind: 'content'; cmd: ContentCommand }
   | { kind: 'schedule'; query: ScheduleQuery }
   /** D-767 업체 묻기 — 판정 한 장 · 업체 한 줄 */
@@ -75,7 +78,7 @@ export interface PlanContext {
 }
 
 /** 전문 모듈로 가는 일인가(고객 계정에는 닫힌 곳) */
-const isProModule = (p: CommandPlan): boolean => p.kind === 'salary' || p.kind === 'calc' || p.kind === 'design' || (p.kind === 'list' && p.ask.key === 'module') || (p.kind === 'open' && (p.path.startsWith('/tools/') || p.pro === true)) || (p.kind === 'client' && p.ask.kind === 'verdict')
+const isProModule = (p: CommandPlan): boolean => p.kind === 'salary' || p.kind === 'calc' || p.kind === 'design' || p.kind === 'grants' || (p.kind === 'list' && p.ask.key === 'module') || (p.kind === 'open' && (p.path.startsWith('/tools/') || p.pro === true)) || (p.kind === 'client' && p.ask.kind === 'verdict')
 
 const PAY = /(급여|월급|연봉|보수|실수령|인건비|봉급)/
 const PAY_DO = /(계산|얼마|맞춰|맞추|최적|적정|세금|실수령|세후|%|퍼센트|프로|부담|떼|공제|줄이|줄여|낮춰|낮추|뽑아|구해|원하|정해|짜\s*줘)/
@@ -212,6 +215,11 @@ function planAll(raw: string, ctx: PlanContext): CommandPlan | null {
   // 5 일정 묻기
   const sch = scheduleQuery(text, ctx.today)
   if (sch) return { kind: 'schedule', query: sch }
+  // 5‴ 지원사업 묻기(D-787) — 업체 한 곳(이름 · 고른 업체) 또는 업체마다 · 판정 한 장 · 모듈 목록보다 먼저(공고 목록과 맞춰 봐야 한다)
+  if (!wantsOpen) {
+    const grants = grantsAsk(scoped, ctx.clients, ctx.aliases ?? {})
+    if (grants) return { kind: 'grants', ask: grants }
+  }
   // 5″ 고객 목록 · 영업 현황(D-784 · D-785) — 여러 업체를 묻는 말('미수금 있는 업체 알려 줘')이 돈 한 장 · 고른 업체 한 줄로 가지 않게 그보다 먼저
   if (!named.length) {
     const list = listAsk(text)
@@ -257,7 +265,7 @@ export function planHeard(p: CommandPlan): string {
   if (p.kind === 'salary') return '급여 계산'
   if (p.kind === 'calc') return p.cmd.calc === 'loan' ? '가지급금 손실 계산' : '퇴직소득세 계산'
   if (p.kind === 'design') return p.cmd.heard
-  if (p.kind === 'list') return p.ask.heard
+  if (p.kind === 'list' || p.kind === 'grants') return p.ask.heard
   if (p.kind === 'content') return p.cmd.heard.join(' · ')
   if (p.kind === 'schedule') return `${p.query.label} 일정`
   if (p.kind === 'client') return p.ask.heard

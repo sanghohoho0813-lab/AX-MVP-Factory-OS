@@ -46,12 +46,18 @@ import { refuseAsk, refuseResult } from '../command/writeCommand'
 import { calcCommand } from '../command/calcCommand'
 import { runCalcCommand } from '../command/calcRun'
 import { calculatorOf, defaultValues } from '../taxCalc'
-import { withFee } from '../clientOpsService'
+import { withFee, withToolResult } from '../clientOpsService'
 import { SAY_GROUPS, helpAsk, helpResult, moneyAsk, moneyResult, noticeAsk, noticeResult } from '../command/askCommand'
 import { memoCommand, moneyWrite, settingCommand, spokenWon, undoCommand } from '../command/writeCommand'
 import { forgetUndo, peekUndo, rememberUndo, runLastUndo } from '../command/lastUndo'
 import { cardOnly, runnable } from '../command/runner'
-import { speakable } from '../../lib/speakPref'
+import { answerSpeech, speakable } from '../../lib/speakPref'
+import { grantsAsk } from '../command/grantsCommand'
+import { runGrantsAsk } from '../command/grantsRun'
+import { careList } from '../clientCare'
+import { fitSummary, grantClients, grantIndex } from '../grants/grantView'
+import { normalizeNotice } from '../grants/grantMatch'
+import { contractEndText } from '../contractRenewal'
 import { designCommand } from '../command/designCommand'
 import { runDesignCommand } from '../command/designRun'
 import { listAsk } from '../command/listCommand'
@@ -661,7 +667,7 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   const hp = helpResult(false, '한솔테크(주)')
   const hb = helpResult(true, '한솔테크(주)')
   const notHeard = [...SAY_GROUPS.flatMap((g) => g.says), ...(hp.says ?? [])].filter((say) => planCommand(say, { today: T, clients: cs }) === null && commandHandoff(say, T, { allowAssistant: true, clients: cs, search: (q) => (/일정/.test(q) ? [{ key: 'calendar', kind: 'screen', label: '일정', sublabel: '', path: '/ops/calendar' }] : []) }) === null)
-  check('D-768 도움말에 적은 말은 길잡이가 전부 알아듣는다(하나라도 못 알아들으면 실패) · 업체 이름을 넣은 보기 · 고객 계정엔 전문 모듈 보기 0', notHeard.length === 0 && (hp.says ?? []).some((x) => x === '한솔테크 전화번호 뭐야') && !(hb.says ?? []).some((x) => /월급|계산기|정책자금/.test(x)) && (hp.says ?? []).length <= 24 && (hp.says ?? []).includes('한솔테크 청년 2명 뽑으면 얼마 받아') && (hp.says ?? []).includes('한솔테크 보낼 문구 줘') && (hp.says ?? []).includes('한솔테크 잔금 받았어') && (hp.says ?? [])[0] === '오늘 브리핑해 줘', { notHeard, says: hp.says })
+  check('D-768 도움말에 적은 말은 길잡이가 전부 알아듣는다(하나라도 못 알아들으면 실패) · 업체 이름을 넣은 보기 · 고객 계정엔 전문 모듈 보기 0', notHeard.length === 0 && (hp.says ?? []).some((x) => x === '한솔테크 전화번호 뭐야') && !(hb.says ?? []).some((x) => /월급|계산기|정책자금/.test(x)) && (hp.says ?? []).length <= 28 && (hp.says ?? []).includes('한솔테크에 맞는 지원사업 뭐 있어') && (hp.says ?? []).includes('한솔테크 청년 2명 뽑으면 얼마 받아') && (hp.says ?? []).includes('한솔테크 보낼 문구 줘') && (hp.says ?? []).includes('한솔테크 잔금 받았어') && (hp.says ?? [])[0] === '오늘 브리핑해 줘', { notHeard, says: hp.says })
   // D-769 말로 쓰기
   const mm = (q: string) => {
     const m = memoCommand(q, cs)
@@ -923,6 +929,59 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
     const askOf = (h: ReturnType<typeof ho>) => (h ? decodeURIComponent(h.path.split('?ask=')[1] ?? h.path) : 'null')
     check('D-783 · D-784 오른쪽 판 · 모듈 대화창 · 찾기 — 설계서 · 목록은 AI 비서가 이어서(이름 없이 말한 설계서는 보고 있는 업체 이름을 붙여)', askOf(ho('청년 2명 뽑으면 얼마 받아', { focusClientId: 'c3', skipVerdict: true })) === '한솔테크(주) 청년 2명 뽑으면 얼마 받아' && askOf(ho('서류 덜 받은 업체 어디야', { focusClientId: 'c3', skipVerdict: true })) === '서류 덜 받은 업체 어디야' && ho('한솔테크 청년 2명 뽑으면 얼마 받아')?.label.includes('설계서') === true && ho('한솔테크 청년 2명 뽑으면 얼마 받아', { basic: true }) === null, [askOf(ho('청년 2명 뽑으면 얼마 받아', { focusClientId: 'c3', skipVerdict: true }))])
   }
+}
+
+// 27. D-786 말로 기한 · 챙길 고객 · 계약 기간 · D-787 지원사업 · D-788 답도 소리로
+{
+  const T = '2026-12-09'
+  const cs = [{ id: 'c1', companyName: '㈜한빛푸드' }, { id: 'c2', companyName: '대성정밀' }, { id: 'c3', companyName: '한솔테크(주)' }]
+  const pk = (q: string, basic = false, focus?: string) => {
+    const p = planCommand(normalizeSpoken(q), { today: T, clients: cs, basic, focusClientId: focus })
+    if (!p) return 'null'
+    if (p.kind === 'list') return `list:${p.ask.key}:${p.ask.care ?? p.ask.modules?.join('+') ?? p.ask.stage ?? ''}`
+    if (p.kind === 'grants') return `grants:${p.ask.clientId ?? 'all'}`
+    if (p.kind === 'client') return `client:${p.ask.kind}:${p.ask.kind === 'info' ? p.ask.fields.join('+') : ''}`
+    return p.kind
+  }
+  // D-786
+  check("D-786 기한 말 — '놓치면 끝나는 기한 뭐 있어' · '이번 주 마감 뭐 있어' · '마감 임박한 거 알려 줘' · '서류 만료되는 업체 어디야' / 할 일 · 일정을 묻는 말은 일정 묻기 · '정책자금 마감 언제야' 는 아님", pk('놓치면 끝나는 기한 뭐 있어') === 'list:deadline:' && pk('이번 주 마감 뭐 있어') === 'list:deadline:' && pk('마감 임박한 거 알려 줘') === 'list:deadline:' && pk('서류 만료되는 업체 어디야') === 'list:deadline:' && pk('오늘 마감인 할 일 뭐 있어') === 'schedule' && pk('이번 주 일정 뭐 있어') === 'schedule' && pk('정책자금 마감 언제야') === 'null', [pk('서류 만료되는 업체 어디야'), pk('오늘 마감인 할 일 뭐 있어')])
+  check("D-786 챙길 고객 말 — '챙길 고객 누구야' · '오래 연락 안 한 고객 어디야' · '재계약 챙길 업체 어디야' · '계약 끝나가는 업체 있어?' · '1주년 다가오는 고객' / '누구부터 연락할까'(판단)는 아님", pk('챙길 고객 누구야') === 'list:care:' && pk('오래 연락 안 한 고객 어디야') === 'list:care:quiet' && pk('조용한 고객 어디야') === 'list:care:quiet' && pk('재계약 챙길 업체 어디야') === 'list:care:renewal' && pk('계약 끝나가는 업체 있어?') === 'list:care:renewal' && pk('1주년 다가오는 고객 알려 줘') === 'list:care:anniversary' && pk('누구부터 연락할까') === 'null' && pk('계약 고객 몇 곳이야') === 'list:count:')
+  check("D-786 업체 한 줄 — '○○ 계약 언제 끝나' · '재계약 언제야' · '계약 기간 알려 줘' / '계약 완료로 옮겨 줘' 는 그대로 영업 단계", pk('한솔테크 계약 언제 끝나') === 'client:info:contract' && pk('한솔테크 재계약 언제야') === 'client:info:contract' && pk('한솔테크 계약 기간 알려 줘') === 'client:info:contract' && pk('한솔테크 계약 완료로 옮겨 줘') === 'stage', pk('한솔테크 계약 언제 끝나'))
+  const base = normalizeClientOps({ id: 'c1', companyName: '㈜한빛푸드', representativeName: '김대표', contactPhone: '010-1111-2222', nextAction: '미팅', nextActionDueDate: '2026-12-10' } as never)
+  const withTask = { ...base, services: { ...base.services, patent: { ...base.services.patent, status: 'in_progress' as const, dueDate: '2026-12-15' } } }
+  const hardRec = withToolResult(normalizeClientOps({ id: 'c2', companyName: '대성정밀' } as never), { toolKey: 'employment', title: '청년도약 참여신청', verdict: null, verdictLabel: '', summary: '', data: null, deadlines: [{ date: '2026-12-12', title: '청년일자리도약장려금 참여신청 기한 — 박신입', note: '', hard: true }, { date: '2027-03-01', title: '1회차 신청', note: '' }] })
+  const dl = runListAsk(listAsk('놓치면 끝나는 기한 뭐 있어')!, [withTask, hardRec], T)
+  check('D-786 기한 한 장 — 14일 안 업무 마감 · 도구 기한만(약속 · 먼 기한은 뺌) · 지나면 못 하는 기한(★)이 맨 위 · 머리 글에 수 · [일정 열기]', dl.ok && dl.rows.length === 2 && dl.rows[0].label === '대성정밀 · 12/12(D-3)' && dl.rows[0].value.startsWith('★ 청년일자리도약장려금 참여신청 기한') && dl.rows[1].label === '㈜한빛푸드 · 12/15(D-6)' && dl.title === '14일 안 마감 · 기한 2건 · 놓치면 끝나는 기한 1건' && dl.links[0].path === '/ops/calendar', { rows: dl.rows, title: dl.title })
+  check('D-786 기한 이름에는 사람 이름이 들어갈 수 있어 — AI 에 넘기지 않고(aiText 빈 글) 한 장으로 끝', dl.aiText === '' && cardOnly(planCommand('놓치면 끝나는 기한 뭐 있어', { today: T, clients: cs })) && runListAsk(listAsk('이번 주 마감 뭐 있어')!, [base], T).rows.length === 0 && /없어요/.test(runListAsk(listAsk('이번 주 마감 뭐 있어')!, [base], T).title))
+  const quiet = { ...normalizeClientOps({ id: 'c3', companyName: '한솔테크(주)', contract: { signedAt: '2026-03-01' } } as never), updatedAt: '2026-09-01T00:00:00Z', createdAt: '2026-03-01T00:00:00Z' }
+  const renew = normalizeClientOps({ id: 'c2', companyName: '대성정밀', contract: { signedAt: '2025-12-20', endsAt: '2026-12-19' } } as never)
+  const own = careList([quiet, renew], T)
+  const care = runListAsk(listAsk('챙길 고객 누구야')!, [quiet, renew], T)
+  const careRenew = runListAsk(listAsk('재계약 챙길 업체 어디야')!, [quiet, renew], T)
+  check("D-786 챙길 고객 한 장 = 오늘 화면 '안부 챙길 계약 고객' 목록(같은 업체 · 같은 순서 · 같은 글) · 재계약만 물으면 재계약만", own.length >= 1 && care.rows.map((r) => `${r.label}=${r.value}`).join('|') === own.map((i) => `${i.companyName}=${i.text.slice(0, 70)}`).join('|') && careRenew.rows.length === own.filter((i) => i.reason === 'renewal').length && careRenew.rows.every((r) => /계약 끝/.test(r.value)) && careRenew.title === `재계약을 챙길 업체 ${careRenew.rows.length}곳`, { own: own.map((i) => `${i.companyName}:${i.reason}`), care: care.rows, renew: careRenew.title })
+  const ci = clientInfoResult(clientAsk('대성정밀 계약 언제 끝나', cs) as never, renew, T)
+  check("D-786 '○○ 계약 언제 끝나' → 계약 칸과 같은 글(끝나는 날 · 남은 날) · 안 적었으면 그렇게", ci.rows[0].label === '계약 끝나는 날' && ci.rows[0].value === contractEndText(renew.contract, T)!.text && /10일 남음/.test(ci.rows[0].value) && clientInfoResult(clientAsk('한빛푸드 계약 언제 끝나', cs) as never, base, T).rows[0].value === '끝나는 날을 안 적었어요', ci.rows)
+  // D-787
+  check("D-787 지원사업 말 — '○○에 맞는 지원사업 뭐 있어' · '지원사업 추천해 줘' · '맞는 공고 있는 업체 어디야' · '지원사업 뭐 있어' · 고른 업체로 / 신청 방법 · 서류 · 문구 · 열기 · 채용 공고 · 받아 오기는 아님 · 고객 계정에는 닫힘", pk('한솔테크에 맞는 지원사업 뭐 있어') === 'grants:c3' && pk('한솔테크 지원사업 추천해 줘') === 'grants:c3' && pk('맞는 공고 있는 업체 어디야') === 'grants:all' && pk('지원사업 되는 업체 어디야') === 'grants:all' && pk('지원사업 뭐 있어') === 'grants:all' && pk('맞는 지원사업 뭐 있어', false, 'c3') === 'grants:c3' && pk('지원사업 신청 방법 알려 줘') === 'null' && pk('한솔테크 지원사업 신청 서류 뭐야') === 'null' && pk('채용 공고 써 줘') === 'null' && pk('공고 받아 와 줘') === 'null' && pk('지원사업 열어 줘') === 'null' && pk('한솔테크에 맞는 지원사업 뭐 있어', true) === 'null' && grantsAsk('한솔테크 대성정밀 지원사업 뭐 있어', cs) === null, [pk('맞는 지원사업 뭐 있어', false, 'c3'), pk('지원사업 열어 줘'), pk('한솔테크 지원사업 신청 서류 뭐야')])
+  const seoul = normalizeClientOps({ id: 'c3', companyName: '한솔테크(주)', businessNumber: '123-81-67890', establishedAt: '2022-03-02', employeeCount: '12명', industry: '소프트웨어 개발', businessCategory: '정보통신업', businessAddress: '서울특별시 강남구 테헤란로 1' } as never)
+  const busan = normalizeClientOps({ id: 'c2', companyName: '대성정밀', establishedAt: '2015-03-02', businessCategory: '제조업', businessAddress: '부산광역시 사상구 1' } as never)
+  const notice = (id: string, title: string, regions: string[], applyEnd: string) => normalizeNotice({ title, org: '서울시', applyStart: '2026-12-01', applyEnd, deadlineKind: 'date', rules: { regions }, source: 'manual', url: '', summary: '' }, id, '2026-12-01T00:00:00Z')!
+  const notices = [notice('n1', '서울 창업기업 성장 지원', ['서울'], '2026-12-12'), notice('n2', '서울 수출 바우처', ['서울'], '2026-12-30'), notice('n3', '부산 제조 혁신 지원', ['부산'], '2026-12-20')]
+  const idx = grantIndex(notices, grantClients([seoul, busan], T), T)
+  const ownFit = fitSummary((idx.byClient.get('c3') ?? []).filter((m) => m.verdict === 'fit' || m.verdict === 'check'))
+  const g1 = runGrantsAsk(grantsAsk('한솔테크에 맞는 지원사업 뭐 있어', cs)!, [seoul, busan], notices, T)
+  const gAll = runGrantsAsk(grantsAsk('맞는 공고 있는 업체 어디야', cs)!, [seoul, busan], notices, T)
+  check('D-787 업체 한 곳 — 지원사업 화면과 같은 판정(같은 수) · 다른 지역 공고는 안 나옴 · 마감 급한 순 · [이 업체에 맞는 공고 보기] · 금액 · 가능성 숫자 0', g1.ok && notices.every((n) => n !== null) && g1.rows.length === ownFit.fit + ownFit.check && g1.rows.length === 2 && g1.rows[0].value === '서울 창업기업 성장 지원' && !g1.rows.some((r) => r.value.includes('부산')) && g1.title.startsWith(`한솔테크(주)에 맞는 공고 — 조건 맞음 ${ownFit.fit}건`) && g1.links[0].path === '/grants?view=clients&client=c3' && !/만원|억원|%/.test(JSON.stringify(g1.rows)), { title: g1.title, rows: g1.rows, ownFit })
+  check('D-787 업체마다 — 조건이 맞는 공고가 있는 업체와 그 수 · 7일 안 마감이 있는 곳 먼저 · [업체별로 보기]', gAll.ok && gAll.rows.length === 2 && gAll.rows[0].label === '한솔테크(주)' && /조건 맞음 2건 · 7일 안 마감 1건/.test(gAll.rows[0].value) && gAll.rows[1].label === '대성정밀' && gAll.title === '맞는 공고가 있는 업체 2곳' && gAll.links[0].path === '/grants?view=clients', { rows: gAll.rows, title: gAll.title })
+  const gNone = runGrantsAsk(grantsAsk('맞는 공고 있는 업체 어디야', cs)!, [seoul], [], T)
+  check("D-787 받아 둔 공고가 없으면 지어내지 않고 '공고가 아직 없어요' · 지원사업 화면으로", gNone.ok === false && /공고가 아직 없어요/.test(gNone.title) && gNone.rows.length === 0 && gNone.links[0].path === '/grants')
+  {
+    const ho = (q: string, o: Record<string, unknown> = {}) => commandHandoff(q, T, { allowAssistant: true, clients: cs, ...o })
+    const askOf = (h: ReturnType<typeof ho>) => (h ? decodeURIComponent(h.path.split('?ask=')[1] ?? h.path) : 'null')
+    check('D-787 오른쪽 판 · 모듈 대화창 — 이름 없이 물은 지원사업은 보고 있는 업체 이름을 붙여 AI 비서로 · 기한 · 챙길 고객은 그대로', askOf(ho('맞는 지원사업 뭐 있어', { focusClientId: 'c3', skipVerdict: true })) === '한솔테크(주) 맞는 지원사업 뭐 있어' && askOf(ho('놓치면 끝나는 기한 뭐 있어', { focusClientId: 'c3', skipVerdict: true })) === '놓치면 끝나는 기한 뭐 있어' && askOf(ho('챙길 고객 누구야')) === '챙길 고객 누구야', [askOf(ho('맞는 지원사업 뭐 있어', { focusClientId: 'c3', skipVerdict: true }))])
+  }
+  // D-788
+  check('D-788 답 앞머리 — 꾸밈 기호 · 목록 표시를 빼고 첫 두 문장 · 160자까지 · 전화처럼 보이는 줄은 읽지 않음 · 빈 글은 빈 글', answerSpeech('## 결론\n**한솔테크**는 정책자금부터 제안하세요. 재무제표를 먼저 받으면 좋아요. 세 번째 문장은 읽지 않아요.') === '결론 한솔테크는 정책자금부터 제안하세요. 재무제표를 먼저 받으면 좋아요.' && answerSpeech('- 담당 연락처 010-1234-5678\n- 서류 두 가지를 받으세요.') === '서류 두 가지를 받으세요.' && answerSpeech('가'.repeat(300)).length === 160 && answerSpeech('') === '' && answerSpeech('1. 첫째 할 일입니다.\n2. 둘째 할 일입니다.') === '첫째 할 일입니다. 둘째 할 일입니다.', [answerSpeech('## 결론\n**한솔테크**는 정책자금부터 제안하세요. 재무제표를 먼저 받으면 좋아요. 세 번째 문장은 읽지 않아요.'), answerSpeech('- 담당 연락처 010-1234-5678\n- 서류 두 가지를 받으세요.')])
 }
 
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)

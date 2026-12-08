@@ -10,11 +10,14 @@ import { SALES_STAGE_LABEL, SALES_STAGE_ORDER } from '../../types/clientOps'
 import { SERVICES } from '../../content/clientOpsCatalog'
 import { clientOpsProgress } from '../clientOpsAlerts'
 import { filterClients, type ClientFilterKey } from '../clientOpsFilter'
+import { careList } from '../clientCare'
 import { cardRecoChips } from '../clientInsights'
+import { SCHEDULE_KIND_LABEL, buildAllSchedule, type ScheduleKind } from '../clientOpsSchedule'
 import { requestSummary } from '../docRequests'
 import { moneyPlanOf } from '../feeStatus'
 import { INSIGHT_TONE_LABEL } from '../insightLabels'
 import { daysInStage, groupBySalesStage, isContractClient, isProspect, salesInFlow } from '../salesPipeline'
+import { josa } from '../../lib/josa'
 import type { ListAsk } from './listCommand'
 import type { CommandResult, CommandRow } from './types'
 import { won } from './types'
@@ -25,11 +28,11 @@ const md = (iso: string) => (/^\d{4}-\d{2}-\d{2}/.test(iso) ? `${Number(iso.slic
 
 type Row = { name: string; value: string; rank: number }
 
-function listResult(ask: ListAsk, rows: Row[], what: string, link: { label: string; path: string }, sumText = '', empty = ''): CommandResult {
+function listResult(ask: ListAsk, rows: Row[], what: string, link: { label: string; path: string }, sumText = '', empty = '', noun = '업체'): CommandResult {
   const sorted = [...rows].sort((a, b) => b.rank - a.rank)
-  if (!sorted.length) return { kind: 'client-list', ok: true, title: empty || `${what} 업체가 지금은 없어요`, heard: [ask.heard], rows: [], links: [link], aiText: '' }
+  if (!sorted.length) return { kind: 'client-list', ok: true, title: empty || `${what} ${josa(noun, '이/가')} 지금은 없어요`, heard: [ask.heard], rows: [], links: [link], aiText: '' }
   const shown: CommandRow[] = sorted.slice(0, MAX).map((r, i) => ({ label: r.name, value: r.value, strong: i === 0 }))
-  const title = `${what} 업체 ${sorted.length}곳${sumText ? ` · ${sumText}` : ''}`
+  const title = `${what} ${noun} ${sorted.length}곳${sumText ? ` · ${sumText}` : ''}`
   return {
     kind: 'client-list',
     ok: true,
@@ -119,6 +122,15 @@ export function runListAsk(ask: ListAsk, records: readonly ClientOpsRecord[], to
       aiText: `고객 수(규칙 계산): 계약 고객 ${contract}곳 · 잠재고객 ${prospect}곳 · 모두 ${live.length}곳`,
     }
   }
+  if (ask.key === 'deadline') return deadlineResult(ask, live, today)
+  if (ask.key === 'care') {
+    // D-786 오늘 화면 '안부 챙길 계약 고객' 칸과 같은 목록 · 같은 순서(급한 것 → 재계약 → 1주년 → 조용한 순)
+    const items = careList([...live], today).filter((i) => !ask.care || i.reason === ask.care)
+    const what = ask.care === 'renewal' ? '재계약을 챙길' : ask.care === 'anniversary' ? '계약 1주년이 가까운' : ask.care === 'quiet' ? '한 달 넘게 조용한' : '챙길'
+    const rows = items.map((i, n) => ({ name: i.companyName, value: i.text.slice(0, 70), rank: -n }))
+    const res = listResult(ask, rows, what, { label: '오늘 화면에서 챙기기', path: '/' }, '', ask.care === 'renewal' ? '재계약을 챙길 업체가 지금은 없어요 — 끝나는 날 30일 전부터 보여요' : '지금 따로 챙길 계약 고객이 없어요', ask.care ? '업체' : '계약 고객')
+    return { ...res, notes: [...(res.notes ?? []).filter((n) => !/같은 기준/.test(n)), "오늘 화면 '안부 챙길 계약 고객' 칸과 같은 목록이에요(규칙 계산)"] }
+  }
   // D-785 영업 현황 — 영업 보드 칸마다 몇 곳 · 진행 중 · 이번 달 계약
   const g = groupBySalesStage([...live])
   const flow = salesInFlow([...live])
@@ -142,5 +154,39 @@ export function runListAsk(ask: ListAsk, records: readonly ClientOpsRecord[], to
     notes: ['영업 보드와 같은 기준이에요(보류 · 이탈은 진행 중에서 뺌)'],
     links: [board],
     aiText: [`영업 현황(규칙 계산 · 그대로): ${title}`, ...rows.slice(1).map((r) => `- ${r.label}: ${r.value}`)].join('\n'),
+  }
+}
+
+/** 지나도 30일 동안 늦음으로 보이는 것(오늘 화면 '다가오는 마감' 과 같은 기준 — upcomingAgenda) */
+const LATE_KINDS: ReadonlySet<ScheduleKind> = new Set(['task', 'funding', 'tool'])
+const DEADLINE_DAYS = 14
+
+/**
+ * D-786 다가오는 마감 · 기한 — 달력 · 오늘 화면이 쓰는 일정(buildAllSchedule)에서 업무 마감 · 신청 마감 · 도구 기한 · 서류 만료만.
+ * 약속(일정 묻기) · 받을 돈(돈 묻기)은 뺀다. 지나면 신청할 수 없는 기한(★)이 맨 위.
+ * 기한 이름에 사람 이름이 들어갈 수 있어(직원 참여신청 기한) AI 에는 넘기지 않는다.
+ */
+function deadlineResult(ask: ListAsk, live: readonly ClientOpsRecord[], today: string): CommandResult {
+  const link = { label: '일정 열기', path: '/ops/calendar' }
+  const events = buildAllSchedule([...live], today).filter((e) => {
+    if (e.done || e.daysLeft === null || e.kind === 'next' || e.kind === 'payment') return false
+    if (e.daysLeft > DEADLINE_DAYS) return false
+    return e.daysLeft >= 0 || (LATE_KINDS.has(e.kind) && e.daysLeft >= -30)
+  })
+  if (!events.length) return { kind: 'client-list', ok: true, title: `${DEADLINE_DAYS}일 안에 닥친 마감 · 기한이 없어요`, heard: [ask.heard], rows: [], links: [link], aiText: '' }
+  const hard = (e: (typeof events)[number]) => e.kind === 'tool' && e.hard === true && (e.daysLeft ?? 0) >= 0 && (e.daysLeft ?? 0) <= 7
+  const sorted = [...events].sort((a, b) => Number(hard(b)) - Number(hard(a)) || (a.daysLeft ?? 0) - (b.daysLeft ?? 0) || a.clientName.localeCompare(b.clientName))
+  const when = (d: number) => (d === 0 ? '오늘' : d > 0 ? `D-${d}` : `${-d}일 지남`)
+  const hardCount = sorted.filter(hard).length
+  const lateCount = sorted.filter((e) => (e.daysLeft ?? 0) < 0).length
+  return {
+    kind: 'client-list',
+    ok: true,
+    title: `${DEADLINE_DAYS}일 안 마감 · 기한 ${sorted.length}건${hardCount ? ` · 놓치면 끝나는 기한 ${hardCount}건` : ''}${lateCount ? ` · 지난 것 ${lateCount}건` : ''}`,
+    heard: [ask.heard],
+    rows: sorted.slice(0, MAX).map((e, i) => ({ label: `${e.clientName} · ${md(e.date)}(${when(e.daysLeft ?? 0)})`, value: `${hard(e) ? '★ ' : ''}${e.title}`.slice(0, 80) + ` · ${SCHEDULE_KIND_LABEL[e.kind]}`, strong: i === 0 })),
+    notes: [...(sorted.length > MAX ? [`그 밖에 ${sorted.length - MAX}건 — [${link.label}] 에서 모두 볼 수 있어요`] : []), ...(hardCount ? ['★ 는 지나면 신청할 수 없는 기한이에요'] : []), '달력 · 오늘 화면과 같은 일정이에요(규칙 계산) — 약속 · 받을 돈은 뺐어요'],
+    links: [link],
+    aiText: '',
   }
 }

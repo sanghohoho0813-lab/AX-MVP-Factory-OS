@@ -5,6 +5,7 @@
  * D-517 대화창이 배운 것(업체 별명 · 👍👎 평가)은 작업공간 기록에도 — PC 에서 가르친 별명 · 말투를 휴대폰 대화창도 안다(keyedSync · 별명마다 한 칸).
  *   대화 기록 자체는 이 기기에만 둔다 — 남길 것(업체 사정 · 숫자 · 다음 약속 · 할 일)은 [업체에 기록] · [할 일로] 로 업체 기록에 들어간다(D-502~D-506).
  */
+import { answerSpeech, speakResult } from '../../lib/speakPref'
 import { useSyncExternalStore } from 'react'
 import { callAssist, type AssistAnswer } from '../aiAssist/client'
 import { newRequestId, readChoice } from '../aiAssist/store'
@@ -239,9 +240,11 @@ export async function askHome(plan: AskPlan): Promise<void> {
   if (docs.length) pendingDocs.set(id, [...docs])
   commit((cur) => [...cur, { id, at: new Date().toISOString(), q, clientIds: plan.clientIds, status: 'pending', ...(docs.length ? { docs: { names: docs.map((d) => d.file.name), labels: docs.map((d) => d.label) } } : {}) }])
   set({ busy: true })
-  const finish = (patch: Partial<HomeTurn>) => {
+  const finish = (patch: Partial<HomeTurn>, say = true) => {
     if (liveOwner() !== owner) return
     commit((cur) => cur.map((t) => (t.id === id ? { ...t, ...patch } : t)))
+    // D-788 답도 소리로 — 켜 둔 사람만 · 답 머리 한 줄(AI 가 못 답해도 규칙 정리는 읽는다 · 답을 못 만든 안내는 읽지 않는다)
+    if (say && patch.answer?.headline) speakResult(answerSpeech(patch.answer.headline))
   }
   let rule: RuleAnswer | null = null
   try {
@@ -292,7 +295,7 @@ export async function askHome(plan: AskPlan): Promise<void> {
     finish({ status: 'ai', answer, cut: cut || undefined, links: prep.bundle.links, model: run.servedModel || run.model })
   } catch (e) {
     const why = e instanceof Error && e.message ? e.message : 'AI 연결을 확인해 주세요'
-    finish({ status: 'rule', answer: rule ?? { headline: '답을 만들지 못했어요. 잠시 뒤 다시 물어봐 주세요.', items: [] }, links: rule?.links ?? {}, why })
+    finish({ status: 'rule', answer: rule ?? { headline: '답을 만들지 못했어요. 잠시 뒤 다시 물어봐 주세요.', items: [] }, links: rule?.links ?? {}, why }, rule !== null)
   } finally {
     set({ busy: false, preview: null })
   }

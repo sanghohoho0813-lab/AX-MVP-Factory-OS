@@ -1,6 +1,7 @@
 /**
  * D-784 말로 고객 목록 묻기 — "서류 덜 받은 업체 어디야" · "미수금 있는 곳 알려 줘" · "연구소 되는 업체 어디야" · "2차 미팅 단계 업체"
  * D-785 영업 현황 — "영업 현황 알려 줘" · "잠재고객 몇 곳이야"
+ * D-786 기한 · 챙길 고객 — "놓치면 끝나는 기한 뭐 있어" · "재계약 챙길 업체 어디야" · "오래 연락 안 한 고객 누구야"
  *
  * 대표(최종 목표): "그릇 먼저(규칙) — AI 없이도 기본 결과가 나오게."
  * 여기는 말 읽기만(가볍게). 고르는 조건은 고객 관리 '보기'(clientOpsFilter) · 카드 추천 띠(cardRecoChips) · 영업 보드(groupBySalesStage)와
@@ -15,7 +16,7 @@ import { intentsOf, INTENT_MODULES } from '../homeAsk/homeAsk'
 import { dropLeadFiller } from '../homeAsk/todoCommand'
 import { STAGE_WORDS } from './clientEdit'
 
-export type ListKey = 'docs' | 'unpaid' | 'overdue' | 'late' | 'waiting' | 'module' | 'stage' | 'count' | 'sales'
+export type ListKey = 'docs' | 'unpaid' | 'overdue' | 'late' | 'waiting' | 'module' | 'stage' | 'count' | 'sales' | 'deadline' | 'care'
 
 export interface ListAsk {
   key: ListKey
@@ -23,6 +24,8 @@ export interface ListAsk {
   modules?: string[]
   /** key = stage */
   stage?: SalesStage
+  /** key = care — 재계약 · 1주년 · 오래 조용 가운데 하나만 물었을 때 */
+  care?: 'renewal' | 'anniversary' | 'quiet'
   heard: string
 }
 
@@ -43,6 +46,10 @@ const CRITERIA: readonly [Exclude<ListKey, 'module' | 'stage' | 'count' | 'sales
 /** 모듈이 되는 곳을 묻는 말 */
 const MODULE_FIT = /(되는|돼\??$|되나|될까|가능|받을\s*수|할\s*수|만들\s*수|맞는|해당|추천|제안할|할\s*만한|대상)/
 const MODULE_LABEL: Record<string, string> = { 'policy-funding': '정책자금', employment: '고용지원금', labcare: '연구소', tax: '절세', 'startup-tax': '창업감면', grants: '지원사업' }
+/** D-786 놓치면 끝나는 기한 · 다가오는 마감(업무 마감 · 신청 마감 · 도구 기한 · 서류 만료) */
+const DEADLINE = /놓치면\s*끝나는|(?:마감|기한|만료).{0,14}(?:임박|다가오|다가온|가까운|얼마\s*안|곧|뭐|있어|있나|있지|알려|보여|정리|어디|어느)|(?:임박한|다가오는|급한|곧)\s*(?:마감|기한|만료)|(?:이번\s*주|다음\s*주|이번\s*달)\s*(?:마감|기한|만료)/
+/** D-786 챙길 계약 고객 — 재계약 · 계약 1주년 · 한 달 넘게 조용 */
+const CARE = /(챙길|챙겨야\s*할|안부|오래\s*(?:연락|조용)|연락\s*(?:안\s*한|못\s*한|뜸한|끊긴)|조용한|재계약|계약\s*(?:이\s*)?(?:끝나|만료|종료)|(?:1|일)\s*주년)/
 const SALES = /(영업|파이프라인).{0,6}(현황|상황|요약|정리|어때|어떻게\s*돼|브리핑|단계)|파이프라인\s*(?:알려|보여)/
 const COUNT = /(?:고객|업체|거래처|계약\s*고객|잠재\s*고객)\s*(?:이|가|은|는|수|수가)?\s*(?:모두|전부|총)?\s*몇\s*(?:곳|군데|개|명)/
 
@@ -54,9 +61,16 @@ export function listAsk(text: string): ListAsk | null {
   // 영업 단계 — '2차 미팅 단계 업체 어디야' · '보류한 곳 알려 줘'(잠재고객 · 계약 고객 수는 아래 count 로)
   if (stage && stage[0] !== 'lead' && stage[0] !== 'contracted' && MANY.test(t) && WHICH.test(t)) return { key: 'stage', stage: stage[0], heard: `${SALES_STAGE_LABEL[stage[0]]} 단계 업체` }
   if (COUNT.test(t)) return { key: 'count', heard: '고객 수' }
+  // D-786 기한 — '놓치면 끝나는 기한 뭐 있어' · '이번 주 마감 알려 줘'(할 일 · 일정을 묻는 말은 일정 묻기가 먼저 받는다)
+  if (DEADLINE.test(t) && !/(재계약|계약\s*(?:기간|만료|종료)|할\s*일|할일|일정)/.test(t)) return { key: 'deadline', heard: '다가오는 마감 · 기한' }
   if (!MANY.test(t) || !WHICH.test(t)) return null
   const hit = CRITERIA.find(([, re]) => re.test(t))
   if (hit) return { key: hit[0], heard: hit[2] }
+  // D-786 챙길 계약 고객 — 오늘 화면 '안부 챙길 계약 고객' 칸과 같은 목록
+  if (CARE.test(t)) {
+    const care = /재계약|계약\s*(?:이\s*)?(?:끝나|만료|종료)/.test(t) ? 'renewal' : /주년/.test(t) ? 'anniversary' : /(오래|조용|연락\s*(?:안|못|뜸|끊))/.test(t) ? 'quiet' : undefined
+    return { key: 'care', ...(care ? { care } : {}), heard: care === 'renewal' ? '재계약을 챙길 업체' : care === 'anniversary' ? '계약 1주년이 가까운 업체' : care === 'quiet' ? '오래 조용한 계약 고객' : '챙길 계약 고객' }
+  }
   const modules = [...new Set(intentsOf(t).flatMap((k) => INTENT_MODULES[k] ?? []))]
   if (modules.length && MODULE_FIT.test(t)) return { key: 'module', modules, heard: `${modules.map((m) => MODULE_LABEL[m] ?? m).join(' · ')} 되는 업체` }
   if (stage) return { key: 'stage', stage: stage[0], heard: `${SALES_STAGE_LABEL[stage[0]]} 업체` }

@@ -21,14 +21,14 @@ export function runDesignCommand(cmd: DesignCommand, record: ClientOpsRecord, to
   if (plan.keepWon > plan.firstWon) rows.push({ label: `${plan.keepLabel} ${plan.keepYears}년 합계`, value: `약 ${manwonText(plan.keepWon)}` })
   for (const b of plan.blocks) rows.push({ label: b.label, value: b.headline })
   plan.actions.slice(0, 3).forEach((a, i) => rows.push({ label: `${i + 1}. ${a.when}`, value: a.text }))
-  const missing = [...new Set(plan.blocks.flatMap((b) => b.needs.filter((x) => !x.ok).map((x) => x.label)))]
+  // '회사 주소(수도권 여부)' · '회사 주소(수도권 · 지방 단가)' 처럼 같은 자료는 한 번만
+  const missing = [...new Set(plan.blocks.flatMap((b) => b.needs.filter((x) => !x.ok).map((x) => x.label.replace(/\s*\(.*\)\s*$/, ''))))]
   const notes = [
     ...(plan.fit.kind === 'ask' ? [`먼저 확인 — ${plan.fit.why}`] : plan.fit.kind === 'data' ? [plan.fit.why] : []),
     ...(cmd.guessed ? ['누구를 뽑는지 말하지 않아 청년으로 계산했어요 — "만 60세 이상" · "경력단절 여성" · "장애인" 으로도 말해 보세요'] : []),
     ...(missing.length ? [`더 받으면 정확해져요: ${missing.slice(0, 4).join(' · ')}`] : []),
     ...(plan.blocks.some((b) => b.key === 'policy') ? ['정책자금은 갚는 돈(대출)이라 합계에 넣지 않았어요'] : []),
-    plan.assumptions[0],
-    '업체 화면 상황별 한 장 설계서와 같은 계산이에요(규칙 계산)',
+    '업체 화면 상황별 한 장 설계서와 같은 계산이에요(규칙 계산 · 1차 추정 — 실제 금액은 공고 · 세무사 확인)',
   ].filter(Boolean)
   const first = plan.blocks.find((b) => b.state === 'ok')
   return {

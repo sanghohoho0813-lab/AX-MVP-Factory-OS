@@ -63,6 +63,29 @@ export function speakable(text: string): string {
     .slice(0, 200)
 }
 
+/**
+ * D-788 긴 답(AI · 규칙 정리)에서 소리로 읽을 앞머리 — 꾸밈 기호 · 목록 표시를 빼고 첫 두 문장 · 160자까지.
+ * 전화처럼 보이는 숫자가 든 줄은 읽지 않는다(밖에서 소리로 나가지 않게).
+ */
+export function answerSpeech(text: string, max = 160): string {
+  const lines = String(text ?? '')
+    .replace(/```[\s\S]*?```/g, ' ')
+    .split('\n')
+    .map((l) => l.replace(/^\s*(?:#{1,6}\s*|[-*•·]\s+|\d+[.)]\s+|>\s*)/, '').replace(/\*\*|__|`/g, '').trim())
+    .filter((l) => l && !/\d{2,4}[-.\s]\d{3,4}[-.\s]\d{4}/.test(l))
+  const sentences = lines
+    .join(' ')
+    .split(/(?<=[.!?。])\s+/)
+    .map((x) => x.trim())
+    .filter(Boolean)
+  let out = ''
+  for (const x of sentences.slice(0, 2)) {
+    if (out && out.length + x.length + 1 > max) break
+    out = out ? `${out} ${x}` : x
+  }
+  return out.slice(0, max)
+}
+
 export function stopSpeaking() {
   try {
     if (canSpeak()) window.speechSynthesis.cancel()

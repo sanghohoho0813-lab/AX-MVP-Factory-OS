@@ -139,13 +139,13 @@ export interface SayGroup {
 
 /** 말로 시킬 수 있는 것 — 명령 길잡이가 실제로 알아듣는 말만 적는다(시험이 하나하나 길잡이에 넣어 본다) */
 export const SAY_GROUPS: readonly SayGroup[] = [
-  { label: '오늘', says: ['오늘 브리핑해 줘', '오늘 일정 뭐 있어'] },
+  { label: '오늘', says: ['오늘 브리핑해 줘', '오늘 일정 뭐 있어', '놓치면 끝나는 기한 뭐 있어'] },
   { label: '할 일', says: ['내일 오후 3시 미팅 일정에 넣어 줘', '잔금 청구 금요일로 옮겨 줘', '오늘 할 일 다 내일로 미뤄 줘'] },
-  { label: '업체', says: ['새 업체 미래상사 등록해 줘', '서류 덜 받은 업체 어디야', '오늘 보낼 안내 뭐 있어', '미수금 있는 업체 알려 줘'] },
+  { label: '업체', says: ['새 업체 미래상사 등록해 줘', '서류 덜 받은 업체 어디야', '오늘 보낼 안내 뭐 있어', '미수금 있는 업체 알려 줘', '챙길 고객 누구야', '재계약 챙길 업체 어디야'] },
   { label: '영업', says: ['영업 현황 알려 줘', '2차 미팅 단계 업체 어디야', '우리 고객 몇 곳이야'] },
   { label: '돈', says: ['이번 달 매출 얼마야', '주유비 6만 원 비용으로 적어 줘', '어제 택시비 2만 원 썼어'] },
   { label: '콘텐츠', says: ['오늘 콘텐츠 3개 뽑아 줘'] },
-  { label: '계산 · 판정', says: ['대표 월급 800 세금 20% 안으로 맞춰 줘', '가지급금 3억이면 손실 얼마야', '퇴직금 5억 근속 20년이면 세금 얼마야', '급여 계산기 열어 줘', '연구소 되는 업체 어디야'], pro: true },
+  { label: '계산 · 판정', says: ['대표 월급 800 세금 20% 안으로 맞춰 줘', '가지급금 3억이면 손실 얼마야', '퇴직금 5억 근속 20년이면 세금 얼마야', '급여 계산기 열어 줘', '연구소 되는 업체 어디야', '맞는 공고 있는 업체 어디야'], pro: true },
   { label: '화면 · 그 밖에', says: ['일정 열어 줘', '방금 거 취소해 줘', '글자 크게 해 줘'] },
 ]
 
@@ -155,6 +155,7 @@ const CLIENT_SAYS: readonly { say: (name: string) => string; pro?: boolean }[] =
   { say: (n) => `${n} 정책자금 돼?`, pro: true },
   { say: (n) => `${n} 말하기 대본 보여 줘`, pro: true },
   { say: (n) => `${n} 청년 2명 뽑으면 얼마 받아`, pro: true },
+  { say: (n) => `${n}에 맞는 지원사업 뭐 있어`, pro: true },
   { say: (n) => `${n} 서류 뭐 남았어` },
   { say: (n) => `${n} 잔금 받았어` },
   { say: (n) => `${n} 보낼 문구 줘` },
@@ -166,7 +167,7 @@ export function helpResult(basic: boolean, sampleClient = ''): CommandResult {
   const groups = SAY_GROUPS.filter((g) => !(basic && g.pro))
   const name = sampleClient.replace(/\(주\)|㈜|주식회사/g, '').trim()
   const withClient = name ? CLIENT_SAYS.filter((c) => !(basic && c.pro)).map((c) => c.say(name)) : []
-  const says = [...groups.flatMap((g) => g.says.slice(0, 2)), ...withClient].slice(0, 24)
+  const says = [...groups.flatMap((g) => g.says.slice(0, 2)), ...withClient].slice(0, 28)
   return {
     kind: 'help',
     ok: true,

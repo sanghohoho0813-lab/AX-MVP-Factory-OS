@@ -13,6 +13,7 @@ import type { ClientOpsRecord } from '../../types/clientOps'
 import { SERVICE_KEYS, isServiceStarted } from '../../content/clientOpsCatalog'
 import { clientOpsProgress, missingDocumentsFor } from '../clientOpsAlerts'
 import { openRequests, requestProgress } from '../docRequests'
+import { contractEndText } from '../contractRenewal'
 import { moneyPlanOf } from '../feeStatus'
 import { findClients, intentsOf, INTENT_MODULES, type NamedClient } from '../homeAsk/homeAsk'
 import { docRequestText } from '../homeAsk/homeAsk'
@@ -23,7 +24,7 @@ import { INSIGHT_TONE_LABEL as TONE_LABEL } from '../insightLabels'
 import type { CommandResult, CommandRow } from './types'
 import { won } from './types'
 
-export type ClientField = 'person' | 'phone' | 'biz' | 'address' | 'next' | 'docs' | 'money'
+export type ClientField = 'person' | 'phone' | 'biz' | 'address' | 'next' | 'docs' | 'money' | 'contract'
 
 export type ClientAsk =
   | { kind: 'verdict'; clientId: string; /** 물어본 모듈 키 — 비면 먼저 제안할 것(위에서 셋) */ modules: string[]; heard: string }
@@ -54,6 +55,7 @@ const FIELD_WORDS: readonly [ClientField, RegExp, string][] = [
   ['person', /(대표(?:님|자|이사)?\s*(?:이름|성함|가\s*누구|는\s*누구|누구)|담당자?\s*(?:이름|성함|누구)|누가\s*대표)/, '대표 · 담당'],
   ['biz', /(사업자\s*(?:등록)?\s*번호)/, '사업자등록번호'],
   ['address', /(주소|어디\s*(?:있|야|에\s*있))/, '주소'],
+  ['contract', /(계약\s*(?:기간|만료|종료|끝)|재계약|계약(?:이|은)?\s*언제\s*(?:끝|까지))/, '계약 기간'],
   ['next', /(다음\s*(?:약속|미팅|할\s*일|일정|연락)|(?:약속|미팅)\s*언제|언제\s*(?:만나|미팅|약속|가))/, '다음 할 일'],
   ['money', /(받을\s*돈|미수금?|잔금|수금|입금|계약금|성공\s*보수|얼마\s*(?:남|받|들어))/, '받을 돈'],
   ['docs', /(서류).{0,12}(남|덜|안\s*받|못\s*받|뭐|무엇|몇|받았|받아야|부족|빠진|현황|상태|다\s*(?:받|왔))|(?:받을|받아야\s*할|안\s*받은|못\s*받은)\s*서류/, '서류'],
@@ -130,6 +132,12 @@ export function clientInfoResult(ask: Extract<ClientAsk, { kind: 'info' }>, reco
     } else if (f === 'address') {
       rows.push({ label: '주소', value: record.businessAddress.trim() || '아직 안 적었어요', strong: only })
       heads.push('주소')
+    } else if (f === 'contract') {
+      // D-786 계약 칸과 같은 글(끝나는 날 · 남은 날)
+      const end = contractEndText(record.contract, today)
+      rows.push({ label: '계약 끝나는 날', value: end ? end.text : '끝나는 날을 안 적었어요', strong: only })
+      if (record.contract.signedAt) rows.push({ label: '계약일', value: record.contract.signedAt.slice(0, 10) })
+      heads.push(end ? `계약 ${end.text}` : '계약 끝나는 날 없음')
     } else if (f === 'next') {
       const next = record.nextAction.trim()
       const due = md(record.nextActionDueDate)
