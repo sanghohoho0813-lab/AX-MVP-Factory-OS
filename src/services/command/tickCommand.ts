@@ -14,6 +14,7 @@ import { findClients, type NamedClient } from '../homeAsk/homeAsk'
 import { dropLeadFiller } from '../homeAsk/todoCommand'
 import type { NoticeKind } from '../outbound'
 import { TEXT_KINDS } from './clientCommand'
+import { askish } from './spoken'
 
 export interface SentTick {
   clientId: string
@@ -43,8 +44,10 @@ const SENT_NOT = /(\?|보냈나|보냈는지|보냈을까|보냈니|보낼\s|보
 export function sentTick(text: string, clients: readonly NamedClient[] = [], aliases: Readonly<Record<string, string>> = {}): SentTick | null {
   const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim())
   if (t.length < 6 || t.length > 60) return null
-  const sure = SENT_SURE.test(t)
-  if (!sure && !SENT_CASUAL.test(t)) return null
+  const told = SENT_SURE.test(t)
+  if (!told && !SENT_CASUAL.test(t)) return null
+  // D-807 '보낸 걸로 해도 돼' 는 바로 적지 않는다(한 번 누르게)
+  const sure = told && !askish(t)
   if (!SENT_WORD.test(t) || SENT_NOT.test(t.replace(SENT_SURE, ' '))) return null
   const ids = findClients(t, clients, aliases)
   if (ids.length !== 1) return null
@@ -63,8 +66,9 @@ const DOC_NOT = /(\?|받았나|받았는지|받았을까|받았니|왔나|왔는
 export function docTick(text: string, clients: readonly NamedClient[] = [], aliases: Readonly<Record<string, string>> = {}): DocTick | null {
   const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim())
   if (t.length < 6 || t.length > 60) return null
-  const sure = DOC_SURE.test(t)
-  if (!sure && !DOC_CASUAL.test(t)) return null
+  const told = DOC_SURE.test(t)
+  if (!told && !DOC_CASUAL.test(t)) return null
+  const sure = told && !askish(t)
   if (!DOC_WORD.test(t) || DOC_NOT.test(t.replace(DOC_SURE, ' '))) return null
   const ids = findClients(t, clients, aliases)
   if (ids.length !== 1) return null

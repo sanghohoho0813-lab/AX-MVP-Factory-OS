@@ -14,7 +14,7 @@ import type { CostCategory, IncomeCategory } from '../finance/financeCore'
 import { findClients, type NamedClient } from '../homeAsk/homeAsk'
 import type { CommandResult } from './types'
 import { dropLeadFiller, dropWordParticle } from '../homeAsk/todoCommand'
-import { forbids, negated } from './spoken'
+import { askish, forbids, negated } from './spoken'
 
 const QUESTION = /(\?|어떻게|방법|되나요|될까|뭐야|어디서|왜)/
 
@@ -137,6 +137,8 @@ export function moneyWrite(text: string, today: string, clients: readonly NamedC
   if (!cost && !income) return null
   // D-804 '주유비 6만 원 안 썼어 · 안 들어왔어' 는 적을 돈이 아니다 · 시킨 말이어도 '적지 마' 는 적지 않는다
   if (told ? forbids(t) : negated(t)) return null
+  // D-807 '비용으로 적어도 돼 · 적어야 해' 는 적으라는 말이 아니다
+  if (askish(t)) return null
   if (/(일정|할\s*일|할일|달력|얼마야|얼마\s*(?:썼|들|나갔)|알려|보여|정리)/.test(t)) return null
   if (!told && /(메모|기록해|서류|계약서|견적|자료|연락|전화|문자|메일|답장|회신)/.test(t)) return null
   const found = spokenWon(t)

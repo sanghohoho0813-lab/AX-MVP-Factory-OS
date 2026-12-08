@@ -12,7 +12,7 @@ import { SALES_STAGE_LABEL, type SalesStage } from '../../types/clientOps'
 import { findClients, type NamedClient } from '../homeAsk/homeAsk'
 import { talkNumbers, type TalkNumber } from '../homeAsk/homeTalk'
 import { dropLeadFiller } from '../homeAsk/todoCommand'
-import { negated } from './spoken'
+import { askish, negated } from './spoken'
 
 export interface StageCommand {
   clientId: string
@@ -40,7 +40,7 @@ const NOT_EDIT = /(\?|일정|할\s*일|할일|메모|기록해|어떻게|방법|
 export function stageCommand(text: string, clients: readonly NamedClient[] = [], aliases: Readonly<Record<string, string>> = {}): StageCommand | null {
   const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim())
   // D-804 '…로 옮기지 마' 는 옮기라는 말이 아니다
-  if (t.length < 6 || t.length > 50 || NOT_EDIT.test(t) || HAS_DATE.test(t) || negated(t)) return null
+  if (t.length < 6 || t.length > 50 || NOT_EDIT.test(t) || HAS_DATE.test(t) || negated(t) || askish(t)) return null
   const hit = STAGE_WORDS.find(([, re]) => re.test(t))
   if (!hit) return null
   const soft = (hit[0] === 'hold' || hit[0] === 'lost') && STAGE_SOFT.test(t)
@@ -78,7 +78,7 @@ const STAFF = /(?:직원|인원|종업원|상시\s*근로자|근로자)\s*(?:수
 
 export function clientEditCommand(text: string, clients: readonly NamedClient[] = [], aliases: Readonly<Record<string, string>> = {}, today = ''): ClientEditCommand | null {
   const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim())
-  if (t.length < 8 || t.length > 70 || NOT_EDIT.test(t) || !EDIT_VERB.test(t) || negated(t)) return null
+  if (t.length < 8 || t.length > 70 || NOT_EDIT.test(t) || !EDIT_VERB.test(t) || negated(t) || askish(t)) return null
   const ids = findClients(t, clients, aliases)
   if (ids.length !== 1) return null
   const name = clients.find((c) => c.id === ids[0])?.companyName ?? '업체'

@@ -108,3 +108,14 @@ export function negated(text: string): boolean {
   return FORBID.test(t) || NOT_DONE.test(t)
 }
 
+/**
+ * D-807 해도 되냐 · 해야 한다는 말(말 끝) — '옮겨도 돼' · '바꿔야 해' · '적어야 하나' · '처리해도 될까'.
+ * 허락을 묻거나 할 일이 있다고 말하는 것이지 시킨 말이 아니다 — 바꾸는 길잡이는 바로 하지 않는다
+ * (수금 · 서류 · 보냈어요는 한 번 누르는 판으로 · 나머지는 대화가 답한다).
+ */
+const ASKISH = /(?:도\s*(?:돼|되나|될까|되지|괜찮(?:아|지|을까)?)|야\s*(?:해|하나|할까|하는데|돼|되나|되지|겠어|겠다|하지|함))(?:요)?\s*[?.!~]*$/
+
+export function askish(text: string): boolean {
+  return ASKISH.test(String(text ?? '').trim())
+}
+

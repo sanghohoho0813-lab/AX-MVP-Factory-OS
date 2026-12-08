@@ -12,6 +12,7 @@ import { findClients, type NamedClient } from '../homeAsk/homeAsk'
 import { dropLeadFiller } from '../homeAsk/todoCommand'
 import type { ClientOpsRecord, FeeItem } from '../../types/clientOps'
 import { spokenWon } from './writeCommand'
+import { askish } from './spoken'
 import type { CommandAction, CommandResult, CommandRow } from './types'
 import { won } from './types'
 
@@ -43,8 +44,10 @@ const NOT = /(\?|받았나|받았는지|받았을까|받았니|들어왔나|들�
 export function feeCommand(text: string, clients: readonly NamedClient[] = [], aliases: Readonly<Record<string, string>> = {}): FeeCommand | null {
   const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim())
   if (t.length < 6 || t.length > 60) return null
-  const sure = SURE.test(t)
-  if (!sure && !CASUAL.test(t)) return null
+  const told = SURE.test(t)
+  if (!told && !CASUAL.test(t)) return null
+  // D-807 '입금 처리해도 돼 · 처리해야 해' 는 바로 적지 않는다 — 지금 상태를 보여 주고 한 번 누르게
+  const sure = told && !askish(t)
   if (NOT.test(t.replace(SURE, ' '))) return null
   if (!MONEY_WORD.test(t)) return null
   const ids = findClients(t, clients, aliases)
