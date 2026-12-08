@@ -29,6 +29,7 @@
  *        D-777 '○○ 삭제해 줘' → 지우지 않고 안내 · D-778 '택시비 2만 원 썼어' → [쓴 돈으로 적기] 한 번
  *        D-779 '○○ 계약 완료로 옮겨 줘' → 영업 보드 계약 완료 창 · D-780 업체를 골라 두면 '전화번호 뭐야' 가 그 업체 한 줄
  *        D-781 '가지급금 3억이면 손실 얼마야' · '퇴직금 5억 근속 20년 세금' → 세금 계산기 식 그대로 한 장 · [계산기에서 보기] 같은 값
+ *        D-783 '○○ 청년 2명 뽑으면 얼마 받아' → 상황별 설계서 한 장 · [설계서에서 보기] 그 상황 · 사람 수로 · D-784 '받을 돈 있는 업체 어디야' → 목록 한 장 · 고객 관리 그 보기로 · D-785 '영업 현황 알려 줘'
  *  1440  AI 비서 '○○ 뭐부터 제안해?' → 판정 한 장 → AI 설명 · 업체 한 줄은 AI 0
  *
  *   node e2e/voicecmd.mjs http://localhost:4390 [사진 폴더]
@@ -571,6 +572,45 @@ setEnv()
   check("G11 업체를 골라 둔 채 '전화번호 뭐야' → 그 업체 전화 한 줄 · '이번 달 매출 얼마야' 는 그대로 돈 한 장", (await page.getByTestId('home-ask-run').nth(-2).getByTestId('cmd-row').allInnerTexts()).some((r) => r.includes('010-2345-6789')) && (await g11b.getAttribute('data-kind')) === 'money' && !!g11, await g11b.getByTestId('cmd-title').innerText())
   await page.getByTestId('home-ask-pinned').getByRole('button').click()
 
+  // DS1 ~ DS6 D-783 말로 설계서 · D-784 고객 목록 묻기 · D-785 영업 현황
+  const aiBefore = aiBodies.length
+  const d1 = await say('한솔테크 청년 2명 뽑으면 얼마 받아')
+  const d1title = await d1.getByTestId('cmd-title').innerText()
+  const d1rows = await d1.getByTestId('cmd-row').allInnerTexts()
+  const d1amount = /약 [\d,]+만원/.exec(d1title)?.[0] ?? ''
+  check("DS1 '한솔테크 청년 2명 뽑으면 얼마 받아' → 설계서 한 장(1년 안에 받을 수 있는 돈 · 고용지원금 · 통합고용세액공제 · 진행 순서) · AI 0 · 넘침 0", (await d1.getAttribute('data-kind')) === 'design' && /청년 2명 채용 — 1년 안에 받을 수 있는 돈 약 [\d,]+만원/.test(d1title) && d1rows.some((r) => r.includes('고용지원금')) && d1rows.some((r) => r.includes('통합고용세액공제')) && d1rows.some((r) => /^1\. /.test(r.trim())) && aiBodies.length === aiBefore && (await overflowX(page)) <= 0, { d1title, d1rows })
+  await shot(d1, 'design-390')
+  await d1.locator('[data-testid="cmd-link"][data-path="/ops/clients/cli_hansol?tab=smart&plan=hire-youth&n=2"]').click()
+  await page.waitForURL(/\/ops\/clients\/cli_hansol/, { timeout: 10000 })
+  const planBody = page.locator('[data-testid="plan-body"][data-plan="hire-youth"][data-count="2"]')
+  const planOk = await planBody.waitFor({ timeout: 10000 }).then(() => true).catch(() => false)
+  await page.waitForFunction(() => !location.search.includes('plan='), null, { timeout: 5000 }).catch(() => {})
+  check('DS2 [설계서에서 보기] → 그 업체 화면에서 청년 채용 · 2명 설계서가 펼쳐진 채 · 한 장의 금액 = 화면의 금액 · 주소 값은 지워짐', planOk && d1amount !== '' && (await page.getByTestId('situation-plan').innerText()).includes(d1amount) && !page.url().includes('plan='), { url: page.url(), d1amount })
+  await shot(page, 'design-open-390')
+  await page.goto(BASE + '/', { waitUntil: 'networkidle' })
+  await page.getByTestId('home-ask').waitFor()
+  const d3 = await say('받을 돈 있는 업체 어디야')
+  const d3title = await d3.getByTestId('cmd-title').innerText()
+  const d3rows = await d3.getByTestId('cmd-row').allInnerTexts()
+  check("DS3 '받을 돈 있는 업체 어디야' → 업체 목록 한 장(업체 이름 · 금액 · 합계) · 돈 한 장이 아님 · 사람 이름 · 전화 0", (await d3.getAttribute('data-kind')) === 'client-list' && /받을 돈이 있는 업체 \d+곳 · 모두 [\d,]+원/.test(d3title) && d3rows.length >= 1 && d3rows.every((r) => /원/.test(r)) && !/010-|김대표/.test(await d3.innerText()) && (await overflowX(page)) <= 0, { d3title, d3rows })
+  await shot(d3, 'list-unpaid-390')
+  const d3count = Number(/업체 (\d+)곳/.exec(d3title)?.[1] ?? 0)
+  await d3.locator('[data-testid="cmd-link"][data-path="/ops/clients?filter=unpaid"]').click()
+  await page.waitForURL(/\/ops\/clients\?filter=unpaid/, { timeout: 10000 })
+  await page.waitForFunction(() => document.querySelector('select[aria-label="업체 보기 조건"]')?.value === 'unpaid', null, { timeout: 10000 }).catch(() => {})
+  const viewValue = await page.evaluate(() => document.querySelector('select[aria-label="업체 보기 조건"]')?.value ?? '')
+  const shownCards = await page.getByTestId('client-card').count()
+  check('DS4 [고객 관리에서 보기] → 고객 관리가 그 보기(못 받은 돈 있음)로 열림 · 보이는 업체 수 = 한 장의 수', viewValue === 'unpaid' && (shownCards === 0 || shownCards === d3count), { viewValue, shownCards, d3count })
+  await page.goto(BASE + '/', { waitUntil: 'networkidle' })
+  await page.getByTestId('home-ask').waitFor()
+  const d5 = await say('영업 현황 알려 줘')
+  const d5title = await d5.getByTestId('cmd-title').innerText()
+  check("DS5 '영업 현황 알려 줘' → 진행 중 n곳 · 칸마다 몇 곳 · 이번 달 계약 · [영업 보드 열기]", (await d5.getAttribute('data-kind')) === 'client-list' && /진행 중인 영업 \d+곳 · 이번 달 계약 \d+곳/.test(d5title) && (await d5.locator('[data-testid="cmd-link"][data-path="/sales/board"]').count()) === 1 && (await overflowX(page)) <= 0, d5title)
+  await shot(d5, 'sales-status-390')
+  const d6 = await say('서류 덜 받은 업체 어디야')
+  const d6title = await d6.getByTestId('cmd-title').innerText()
+  check("DS6 '서류 덜 받은 업체 어디야' → 목록 한 장(있으면 '받은 n/m · k일째' · 없으면 없다고 — 지어내지 않음) · [고객 관리에서 보기] 는 '서류 덜 받음' 보기", (await d6.getAttribute('data-kind')) === 'client-list' && (/서류를 덜 받은 업체 \d+곳/.test(d6title) || /없어요/.test(d6title)) && (await d6.locator('[data-testid="cmd-link"][data-path="/ops/clients?filter=docs"]').count()) === 1, d6title)
+
   // Y1 ~ Y2 D-774 업체 화면의 깊은 길 — 말하기 대본 · 진단서
   await input.fill('한솔테크 말하기 대본 보여 줘')
   await page.getByTestId('home-ask-send').click()
@@ -712,10 +752,34 @@ setEnv()
     await page.waitForTimeout(800)
     const ic = page.getByTestId('as-cmd').last()
     check('P2 AI 비서 업체 한 줄(전화) → 결과 한 장으로 끝 · AI 0(이름 · 전화를 AI 에 보내지 않음)', (await ic.getAttribute('data-kind')) === 'client-info' && (await ic.innerText()).includes('010-2345-6789') && chatCalls().length === n1 && !llm.some((x) => x.user.includes('010-2345-6789')))
+    // P4 ~ P5 D-783 · D-784 AI 비서 — 설계서 · 목록 한 장 먼저 → 그 숫자로 AI 가 이어서
+    {
+      const n2 = chatCalls().length
+      const cmd2 = await page.getByTestId('as-cmd').count()
+      await page.getByTestId('as-input').fill('한솔테크 청년 2명 뽑으면 얼마 받아')
+      await page.getByTestId('as-send').click()
+      await page.waitForFunction((n) => document.querySelectorAll('[data-testid="as-cmd"]').length > n, cmd2, { timeout: 10000 })
+      const dc = page.getByTestId('as-cmd').last()
+      const dTitle = await dc.getByTestId('cmd-title').innerText()
+      const amount = /약 [\d,]+만원/.exec(dTitle)?.[0] ?? ''
+      await page.waitForFunction(() => !document.querySelector('[data-testid="as-busy"]'), null, { timeout: 20000 }).catch(() => {})
+      const sentD = chatCalls().at(-1)?.user ?? ''
+      check("P4 AI 비서 '한솔테크 청년 2명 뽑으면 얼마 받아' → 설계서 한 장('도우미') 먼저 → 그 숫자로 AI 설명(보낸 자료에 '모듈 계산 결과' · 같은 금액)", (await dc.getAttribute('data-kind')) === 'design' && amount !== '' && chatCalls().length === n2 + 1 && sentD.includes('모듈 계산 결과') && sentD.includes(amount.replace('약 ', '')), { dTitle, calls: chatCalls().length - n2 })
+      await shot(dc, 'assistant-design-1440')
+      const n3 = chatCalls().length
+      const cmd3 = await page.getByTestId('as-cmd').count()
+      await page.getByTestId('as-input').fill('우리 고객 몇 곳이야')
+      await page.getByTestId('as-send').click()
+      await page.waitForFunction((n) => document.querySelectorAll('[data-testid="as-cmd"]').length > n, cmd3, { timeout: 10000 })
+      await page.waitForTimeout(800)
+      const cc = page.getByTestId('as-cmd').last()
+      check("P5 AI 비서 '우리 고객 몇 곳이야' → 계약 고객 · 잠재고객 수 한 장으로 끝 · AI 0", (await cc.getAttribute('data-kind')) === 'client-list' && /계약 고객 \d+곳 · 잠재고객 \d+곳/.test(await cc.getByTestId('cmd-title').innerText()) && chatCalls().length === n3, await cc.getByTestId('cmd-title').innerText())
+    }
+    const nSet = chatCalls().length
     await page.getByTestId('as-input').fill('글자 크게 해 줘')
     await page.getByTestId('as-send').click()
     await page.getByTestId('as-quick').waitFor({ timeout: 8000 })
-    check("P3 AI 비서 '글자 크게 해 줘' → 그 자리에서 바뀜 · AI 0", (await page.evaluate(() => document.documentElement.getAttribute('data-text-scale'))) === 'large' && chatCalls().length === n1)
+    check("P3 AI 비서 '글자 크게 해 줘' → 그 자리에서 바뀜 · AI 0", (await page.evaluate(() => document.documentElement.getAttribute('data-text-scale'))) === 'large' && chatCalls().length === nSet)
     await page.getByTestId('as-input').fill('글자 기본으로 바꿔 줘')
     await page.getByTestId('as-send').click()
     await page.waitForFunction(() => document.documentElement.getAttribute('data-text-scale') === 'default', null, { timeout: 8000 }).catch(() => {})
@@ -764,6 +828,21 @@ setEnv()
   await page.locator('[data-testid="as-cmd"][data-kind="content"]').waitFor({ timeout: 15000 }).catch(() => {})
   check('E4 모듈 대화창 일 시키기 → AI 비서에서 결과', /\/assistant/.test(page.url()) && (await page.locator('[data-testid="as-cmd"][data-kind="content"]').count()) === 1, page.url())
   await waitIdle(1).catch(() => {})
+  // E6 D-782 업체 화면의 AI 도우미 — 이름을 말하지 않아도 그 업체 일(바꾸는 말은 이름을 붙여 AI 비서로 · 거기서 그 화면 함수로 저장)
+  await page.goto(BASE + '/ops/clients/cli_mirae', { waitUntil: 'networkidle' })
+  await page.waitForTimeout(600)
+  await openTools(page)
+  await page.getByTestId('ai-assist-open').first().click()
+  await page.getByTestId('ai-assist-ask').waitFor({ timeout: 5000 })
+  await page.getByTestId('ai-assist-ask').fill('보류로 해 줘')
+  await page.getByTestId('ai-assist-ask-send').click()
+  await page.waitForURL(/\/assistant/, { timeout: 8000 }).catch(() => {})
+  await page.getByTestId('as-act').waitFor({ timeout: 15000 }).catch(() => {})
+  await page.waitForFunction(() => document.querySelector('[data-testid="as-act"]')?.getAttribute('data-busy') === '0', null, { timeout: 10000 }).catch(() => {})
+  const e6 = await page.evaluate(() => JSON.parse(localStorage.getItem('axmvp.v1.operations_clients') ?? '[]').find((r) => r.id === 'cli_mirae')?.sales?.stage ?? '')
+  check("E6 업체 화면 AI 도우미 '보류로 해 줘'(이름 없이) → AI 비서가 그 업체 영업 단계를 보류로 · [되돌리기]", /\/assistant/.test(page.url()) && e6 === 'hold' && (await page.getByTestId('as-act').getByTestId('cmd-undo').count()) === 1, { url: page.url(), e6 })
+  await page.getByTestId('as-act').getByTestId('cmd-undo').click().catch(() => {})
+  await page.waitForFunction(() => (JSON.parse(localStorage.getItem('axmvp.v1.operations_clients') ?? '[]').find((r) => r.id === 'cli_mirae')?.sales?.stage ?? '') !== 'hold', null, { timeout: 10000 }).catch(() => {})
   check('E5 JS 오류 0', errors.length === 0, errors)
   await ctx.close()
 }

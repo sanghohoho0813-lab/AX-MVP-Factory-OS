@@ -63,6 +63,6 @@ export function commandHandoff(
   if (focus && plan.kind === 'client') return null
   if (!opts.allowAssistant) return null
   // 이름 없이 말한 업체 일은 이름을 붙여 넘긴다(AI 비서 새 대화는 그 업체를 모른다)
-  const ask = focus && (plan.kind === 'fee' || plan.kind === 'stage' || plan.kind === 'client-edit' || plan.kind === 'memo') ? `${focus.companyName} ${t}` : t
+  const ask = focus && (plan.kind === 'fee' || plan.kind === 'stage' || plan.kind === 'client-edit' || plan.kind === 'memo' || plan.kind === 'design') ? `${focus.companyName} ${t}` : t
   return { path: `/assistant?ask=${encodeURIComponent(ask.slice(0, 1000))}`, toast: 'AI 비서에서 바로 하고 있어요 — 작업판에서 진행이 보여요', label: `AI 비서가 바로 하기 — ${planHeard(plan)}` }
 }

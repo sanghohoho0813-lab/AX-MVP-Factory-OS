@@ -382,7 +382,8 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   await tt.locator('[data-testid="home-ask-talk"][data-saved="1"]').waitFor({ timeout: 8000 })
   const decided = await page.evaluate(() => JSON.parse(localStorage.getItem('axmvp.v1.operations_clients') ?? '[]').find((c) => c.id === 'cli_hansol')?.decided ?? {})
   check('D-502 [한솔테크(주)에 기록] → 업체에 답이 남음(청년 채용 예 · 가지급금 예)', decided['scn.hireYouth']?.a === 'yes' && decided['scn.loan']?.a === 'yes', decided)
-  await ask(page, '청년 2명 채용하면 얼마 받아? 한솔테크')
+  // (D-783 '청년 2명 채용하면 얼마 받아?' 는 이제 설계서 한 장 — 금액 · 사람 수를 묻지 않는 가정 물음으로 본다)
+  await ask(page, '한솔테크 청년 채용하면 뭐부터 챙겨야 해?')
   const tt2 = lastTurn(page)
   check('D-502 이미 기록한 사정 · 가정 질문은 다시 기록하자고 안 함', (await tt2.getByTestId('home-ask-talk').count()) === 0)
 

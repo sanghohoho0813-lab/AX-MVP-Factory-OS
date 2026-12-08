@@ -45,7 +45,7 @@ export function ClientSituationPlan({
   today: string
   usable: (module: string) => boolean
   /** 아래 상황 예시에서 '한 장 설계서로' — 그 상황을 골라 펼치고 이 자리로(n 이 바뀔 때마다) */
-  focus?: { id: PlanId; n: number } | null
+  focus?: { id: PlanId; n: number; /** D-783 사람 수까지 정해서 */ count?: number } | null
   /** 대표 답 저장(상황 예시와 같은 칸) — null 이면 지움(답 바꾸기) */
   onAnswer?: (q: QuestionKey, a: 'yes' | 'no' | null) => void | Promise<unknown>
   /** 업체 기록에 붙이기(고른 행동은 할 일로) — 저장되면 새로 건 할 일 수, 못 하면 false */
@@ -68,6 +68,8 @@ export function ClientSituationPlan({
   useEffect(() => {
     if (!focus) return
     setPicked(focus.id)
+    const people = focus.count
+    if (people) setCounts((c) => ({ ...c, [focus.id]: people }))
     openFold('smart.plan')
     requestAnimationFrame(() => boxRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }))
   }, [focus])

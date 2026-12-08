@@ -18,7 +18,7 @@ export interface StageCommand {
   heard: string
 }
 
-const STAGE_WORDS: readonly [SalesStage, RegExp][] = [
+export const STAGE_WORDS: readonly [SalesStage, RegExp][] = [
   ['m1sched', /(?:1|일)\s*차\s*(?:미팅)?\s*예정|첫\s*미팅\s*예정/],
   ['m1done', /(?:1|일)\s*차\s*(?:미팅)?\s*(?:완료|끝)|첫\s*미팅\s*(?:완료|끝)/],
   ['m2', /(?:2|이)\s*차\s*(?:미팅)?/],

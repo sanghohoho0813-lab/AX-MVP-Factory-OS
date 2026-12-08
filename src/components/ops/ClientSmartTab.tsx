@@ -185,7 +185,19 @@ export default function ClientSmartTab({
   // D-366 지난번 드린 진단서와 견준 한 줄
   const diagNote = useMemo(() => diagnosisNote(record, insights, today), [record, insights, today])
   // D-242: 아래 상황 예시 줄의 '한 장 설계서로' → 위 설계서가 그 상황으로 펼쳐진다
-  const [planFocus, setPlanFocus] = useState<{ id: PlanId; n: number } | null>(null)
+  const [planFocus, setPlanFocus] = useState<{ id: PlanId; n: number; count?: number } | null>(null)
+  // D-783 말로 시킨 설계서 [설계서에서 보기] — 주소 ?plan=<상황>&n=<사람 수> 로 그 상황 · 사람 수가 펼쳐진 채(한 번 읽고 주소 값은 지운다)
+  useEffect(() => {
+    const id = params.get('plan')
+    if (id === null) return
+    const def = SITUATION_PLANS.find((d) => d.id === id)
+    const count = Number(params.get('n'))
+    if (def) setPlanFocus((f) => ({ id: def.id, n: (f?.n ?? 0) + 1, ...(Number.isFinite(count) && count > 0 ? { count: Math.min(Math.floor(count), 50) } : {}) }))
+    const next = new URLSearchParams(params)
+    next.delete('plan')
+    next.delete('n')
+    setParams(next, { replace: true })
+  }, [params, setParams])
   const openPlan = (presetId: string) => {
     const def = SITUATION_PLANS.find((d) => d.preset === presetId)
     if (def) setPlanFocus((f) => ({ id: def.id, n: (f?.n ?? 0) + 1 }))

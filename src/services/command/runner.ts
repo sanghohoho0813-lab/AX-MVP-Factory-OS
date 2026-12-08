@@ -30,20 +30,20 @@ export interface RunEnv {
   seenIf?: () => boolean
 }
 
-const JOB_LABEL: Record<string, string> = { salary: '급여 계산', content: '콘텐츠 뽑기', schedule: '일정 보기', client: '업체 보기', money: '돈 보기', notices: '보낼 안내 보기', help: '말로 시킬 수 있는 것', brief: '오늘 브리핑', calc: '세금 계산' }
+const JOB_LABEL: Record<string, string> = { salary: '급여 계산', content: '콘텐츠 뽑기', schedule: '일정 보기', client: '업체 보기', money: '돈 보기', notices: '보낼 안내 보기', help: '말로 시킬 수 있는 것', brief: '오늘 브리핑', calc: '세금 계산', design: '설계서 만들기', list: '고객 목록 보기' }
 
-type RunKind = 'salary' | 'content' | 'schedule' | 'client' | 'money' | 'notices' | 'help' | 'brief' | 'calc'
-const RUN_KINDS: readonly string[] = ['salary', 'content', 'schedule', 'client', 'money', 'notices', 'help', 'brief', 'calc']
+type RunKind = 'salary' | 'content' | 'schedule' | 'client' | 'money' | 'notices' | 'help' | 'brief' | 'calc' | 'design' | 'list'
+const RUN_KINDS: readonly string[] = ['salary', 'content', 'schedule', 'client', 'money', 'notices', 'help', 'brief', 'calc', 'design', 'list']
 
 /** 이 계획이 실행할 일인가(판 · 이동이 아니라) */
 export const runnable = (p: CommandPlan | null): p is Extract<CommandPlan, { kind: RunKind }> => !!p && RUN_KINDS.includes(p.kind)
 
 /** 결과 한 장으로 끝나는 일(AI 로 이어서 설명하지 않는다) — 일정 · 업체 한 줄(사람 이름 · 전화가 들어 있다) */
-export const cardOnly = (p: CommandPlan | null): boolean => !!p && (p.kind === 'schedule' || p.kind === 'notices' || p.kind === 'help' || p.kind === 'brief' || (p.kind === 'client' && (p.ask.kind === 'info' || p.ask.kind === 'text')))
+export const cardOnly = (p: CommandPlan | null): boolean => !!p && (p.kind === 'schedule' || p.kind === 'notices' || p.kind === 'help' || p.kind === 'brief' || (p.kind === 'client' && (p.ask.kind === 'info' || p.ask.kind === 'text')) || (p.kind === 'list' && p.ask.key === 'count'))
 
 export async function runCommand(plan: CommandPlan, env: RunEnv): Promise<CommandResult | null> {
   if (!runnable(plan)) return null
-  const job = startJob({ label: plan.kind === 'content' ? `콘텐츠 뽑기 · ${plan.cmd.heard[0] ?? ''}` : plan.kind === 'client' ? plan.ask.heard : JOB_LABEL[plan.kind], source: env.source ?? 'command', path: env.path, seenIf: env.seenIf, detail: plan.kind === 'content' ? '뜨는 주제 고르는 중' : plan.kind === 'salary' || plan.kind === 'calc' ? '계산하는 중' : '찾는 중' })
+  const job = startJob({ label: plan.kind === 'content' ? `콘텐츠 뽑기 · ${plan.cmd.heard[0] ?? ''}` : plan.kind === 'client' || plan.kind === 'list' ? plan.ask.heard : plan.kind === 'design' ? plan.cmd.heard : JOB_LABEL[plan.kind], source: env.source ?? 'command', path: env.path, seenIf: env.seenIf, detail: plan.kind === 'content' ? '뜨는 주제 고르는 중' : plan.kind === 'salary' || plan.kind === 'calc' || plan.kind === 'design' ? '계산하는 중' : '찾는 중' })
   try {
     let result: CommandResult
     if (plan.kind === 'salary') {
@@ -56,6 +56,18 @@ export async function runCommand(plan: CommandPlan, env: RunEnv): Promise<Comman
       // D-781 세금 계산기 자신의 식으로(가지급금 손실 · 퇴직소득세)
       const { runCalcCommand } = await import('./calcRun')
       result = runCalcCommand(plan.cmd, env.today)
+    } else if (plan.kind === 'design') {
+      // D-783 업체 화면 '상황별 한 장 설계서' 와 같은 함수로
+      const record = (env.records ?? []).find((r) => r.id === plan.cmd.clientId)
+      if (!record) result = { kind: 'design', ok: false, title: '그 업체 기록을 읽지 못했어요 — 고객 관리에서 열어 주세요', heard: [plan.cmd.heard], rows: [], links: [{ label: '고객 관리 열기', path: '/ops/clients' }], aiText: '' }
+      else {
+        const { runDesignCommand } = await import('./designRun')
+        result = runDesignCommand(plan.cmd, record, env.today)
+      }
+    } else if (plan.kind === 'list') {
+      // D-784 · D-785 고객 관리 '보기' · 카드 추천 띠 · 영업 보드와 같은 함수로
+      const { runListAsk } = await import('./listRun')
+      result = runListAsk(plan.ask, env.records ?? [], env.today, env.usable ?? (() => true))
     } else if (plan.kind === 'content') {
       const { liveContentDeps } = await import('./contentDraft')
       result = await runContentCommand(plan.cmd, liveContentDeps(env.workspaceId, env.today))

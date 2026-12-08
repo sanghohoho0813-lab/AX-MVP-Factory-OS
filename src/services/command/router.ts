@@ -5,7 +5,7 @@
  * 어디서 말해도(오늘 대화창 · AI 비서 · 오른쪽 대화 판 · 찾기) 이 함수 하나가 정한다. 순서:
  *   0 도움말 · 방금 거 취소 · 설정 말 · 메모 · 비용/매출 적기(D-768 · D-769) · 수금 확인(D-771) · 보낼 문구(D-773) · 오늘 브리핑(D-772 — 일정 묻기 다음)
  *   1 할 일 넣기(todoCommand) · 1′ 할 일 끝내기 · 미루기(todoEdit — D-764) · 1″ 업체 등록(D-765)  2 급여 계산  3 절세 설계(현금 · 증여 · 상속 · 가지급금 · 퇴직)  4 콘텐츠 뽑기 · 1주일치
- *   5 일정 묻기  6 업체 화면 열기(○○ 서류함 열어 줘) · 5′ 돈 · 보낼 안내 묻기(D-768) · 6′ 업체 묻기(판정 한 장 · 업체 한 줄 — D-767)  7 세금 계산기 열기  → 없으면 null(화면 이름 열기 · AI 에게 묻기는 부르는 쪽이)
+ *   1⁗′ 상황별 설계서(D-783)  5 일정 묻기  6 업체 화면 열기(○○ 서류함 열어 줘) · 5′ 고객 목록 · 영업 현황(D-784 · D-785) · 돈 · 보낼 안내 묻기(D-768) · 6′ 업체 묻기(판정 한 장 · 업체 한 줄 — D-767)  7 세금 계산기 열기  → 없으면 null(화면 이름 열기 · AI 에게 묻기는 부르는 쪽이)
  * 무거운 계산(모듈)은 runCommand(runner.ts)가 그때 불러온다 — 이 파일은 첫 화면을 무겁게 하지 않는다.
  * 새 기능을 만들면 여기에 말로 시키는 길을 같이 둔다(CLAUDE.md '최종 목표').
  */
@@ -21,6 +21,8 @@ import { briefAsk, helpAsk, moneyAsk, noticeAsk, type MoneyAsk } from './askComm
 import { feeCommand, type FeeCommand } from './feeCommand'
 import { clientEditCommand, stageCommand, type ClientEditCommand, type StageCommand } from './clientEdit'
 import { calcCommand, type CalcCommand } from './calcCommand'
+import { designCommand, type DesignCommand } from './designCommand'
+import { listAsk, type ListAsk } from './listCommand'
 import { memoCommand, moneyWrite, refuseAsk, settingCommand, undoCommand, type MemoCommand, type MoneyWrite, type RefuseCommand, type SettingCommand } from './writeCommand'
 
 export type CommandPlan =
@@ -30,6 +32,10 @@ export type CommandPlan =
   | { kind: 'salary'; text: string }
   /** D-781 세금 계산기 돌리기 — 가지급금 손실 · 퇴직소득세(계산기 자신의 식) */
   | { kind: 'calc'; cmd: CalcCommand }
+  /** D-783 상황별 한 장 설계서 — '○○ 청년 2명 뽑으면 얼마 받아?' */
+  | { kind: 'design'; cmd: DesignCommand }
+  /** D-784 고객 목록 묻기 · D-785 영업 현황 — '서류 덜 받은 업체 어디야' · '영업 현황 알려 줘' */
+  | { kind: 'list'; ask: ListAsk }
   | { kind: 'content'; cmd: ContentCommand }
   | { kind: 'schedule'; query: ScheduleQuery }
   /** D-767 업체 묻기 — 판정 한 장 · 업체 한 줄 */
@@ -69,7 +75,7 @@ export interface PlanContext {
 }
 
 /** 전문 모듈로 가는 일인가(고객 계정에는 닫힌 곳) */
-const isProModule = (p: CommandPlan): boolean => p.kind === 'salary' || p.kind === 'calc' || (p.kind === 'open' && (p.path.startsWith('/tools/') || p.pro === true)) || (p.kind === 'client' && p.ask.kind === 'verdict')
+const isProModule = (p: CommandPlan): boolean => p.kind === 'salary' || p.kind === 'calc' || p.kind === 'design' || (p.kind === 'list' && p.ask.key === 'module') || (p.kind === 'open' && (p.path.startsWith('/tools/') || p.pro === true)) || (p.kind === 'client' && p.ask.kind === 'verdict')
 
 const PAY = /(급여|월급|연봉|보수|실수령|인건비|봉급)/
 const PAY_DO = /(계산|얼마|맞춰|맞추|최적|적정|세금|실수령|세후|%|퍼센트|프로|부담|떼|공제|줄이|줄여|낮춰|낮추|뽑아|구해|원하|정해|짜\s*줘)/
@@ -178,6 +184,11 @@ function planAll(raw: string, ctx: PlanContext): CommandPlan | null {
   // 1‴ 보낼 문구(D-773) — '○○ 내일 미팅 안내 문자 보여 줘' 가 일정 묻기 · 업체 화면 열기로 가지 않게 그보다 먼저
   const textAsk = clientId ? clientAsk(scoped, ctx.clients, ctx.aliases ?? {}) : null
   if (textAsk?.kind === 'text') return { kind: 'client', ask: textAsk }
+  // 1⁗′ 상황별 한 장 설계서(D-783) — '○○ 청년 2명 뽑으면 얼마 받아?'('인건비 … 얼마' 가 급여 계산으로 가지 않게 그보다 먼저)
+  if (clientId && (!wantsOpen || /설계서/.test(text))) {
+    const design = designCommand(scoped, ctx.clients, ctx.aliases ?? {})
+    if (design) return { kind: 'design', cmd: design }
+  }
   // 7′ '급여 계산기 열어 줘' 처럼 계산기를 열라는 말은 계산보다 먼저
   if (wantsOpen && /계산기/.test(text)) {
     const c = CALC_WORDS.find(([, re]) => re.test(text))
@@ -201,6 +212,11 @@ function planAll(raw: string, ctx: PlanContext): CommandPlan | null {
   // 5 일정 묻기
   const sch = scheduleQuery(text, ctx.today)
   if (sch) return { kind: 'schedule', query: sch }
+  // 5″ 고객 목록 · 영업 현황(D-784 · D-785) — 여러 업체를 묻는 말('미수금 있는 업체 알려 줘')이 돈 한 장 · 고른 업체 한 줄로 가지 않게 그보다 먼저
+  if (!named.length) {
+    const list = listAsk(text)
+    if (list) return { kind: 'list', ask: list }
+  }
   // 5° 고른 업체가 있으면 업체 한 줄 · 판정을 먼저 본다('받을 돈 얼마야' · '브리핑해 줘' 가 그 업체 것으로 — D-780)
   if (focus && !wantsOpen) {
     const mine = clientAsk(scoped, ctx.clients, ctx.aliases ?? {})
@@ -240,6 +256,8 @@ export function planHeard(p: CommandPlan): string {
   if (p.kind === 'todo-edit') return p.cmd.heard
   if (p.kind === 'salary') return '급여 계산'
   if (p.kind === 'calc') return p.cmd.calc === 'loan' ? '가지급금 손실 계산' : '퇴직소득세 계산'
+  if (p.kind === 'design') return p.cmd.heard
+  if (p.kind === 'list') return p.ask.heard
   if (p.kind === 'content') return p.cmd.heard.join(' · ')
   if (p.kind === 'schedule') return `${p.query.label} 일정`
   if (p.kind === 'client') return p.ask.heard
