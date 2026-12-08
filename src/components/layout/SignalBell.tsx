@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Link } from 'react-router-dom'
 import { Bell } from 'lucide-react'
 import { useDismissable } from '../../lib/useDismissable'
@@ -11,6 +11,7 @@ import { useFeedbackInbox } from '../feedback/useFeedback'
 import { useSupportInbox } from '../support/useSupport'
 import { AuthContext } from '../../auth/authContext'
 import type { AiNotice } from '../../services/aiAccess'
+import { jobsSnapshot, markJobSeen, subscribeJobs, unseenFinished } from '../../services/jobs/jobBus'
 
 /**
  * 헤더 알림 종 — 데모 상수가 아니라 실제 경고(마감·서류·수금)와 열린 고객 이벤트 수를 보여준다.
@@ -164,8 +165,11 @@ function BellContent({ workspaceId }: { workspaceId: string | null }) {
   const { entries: support, unread: supportUnread } = useSupportInbox()
   const supportNew = (support ?? []).filter((m) => !m.readAt)
   const supportText = [supportNew.some((m) => m.kind === 'question') ? `문의 ${supportNew.filter((m) => m.kind === 'question').length}건` : '', supportNew.some((m) => m.kind === 'error') ? `화면 오류 ${supportNew.filter((m) => m.kind === 'error').length}건` : ''].filter(Boolean).join(' · ')
+  // D-766 끝난 작업 — 작업판에서 아직 안 본 '끝남 · 실패' 줄(새로 고쳐도 하루 남음) · 누르면 그 결과 화면
+  const jobList = useSyncExternalStore(subscribeJobs, jobsSnapshot, jobsSnapshot)
+  const finished = useMemo(() => unseenFinished(jobList), [jobList])
   // 종 숫자에는 '지금 멈춘 것'(기간 끝 · 다 씀)만 센다 — 곧 끝남 · 80% 는 줄로만 보인다(달마다 숫자가 떠 있지 않게)
-  const count = critical.length + events.length + feedbackUnread + supportUnread + signupCount + (uploads.files > 0 ? 1 : 0) + (hellos.count > 0 ? 1 : 0) + (aiNote?.tone === 'danger' ? 1 : 0)
+  const count = critical.length + events.length + feedbackUnread + supportUnread + signupCount + (uploads.files > 0 ? 1 : 0) + (hellos.count > 0 ? 1 : 0) + (aiNote?.tone === 'danger' ? 1 : 0) + finished.length
 
   return (
     <div ref={containerRef} className="relative">
@@ -191,6 +195,26 @@ function BellContent({ workspaceId }: { workspaceId: string | null }) {
             <p className="px-4 py-4 text-[0.875rem] text-slate-500">{pilot ? '급한 경고가 없습니다.' : '급한 경고와 새 상담신청이 없습니다.'}</p>
           ) : (
             <ul className="max-h-80 overflow-y-auto">
+              {finished.slice(0, 3).map((j) => (
+                <li key={j.id} className="border-b border-slate-50">
+                  <Link
+                    to={j.path ?? '/'}
+                    onClick={() => {
+                      markJobSeen(j.id)
+                      setOpen(false)
+                    }}
+                    data-testid="bell-job"
+                    data-state={j.state}
+                    className="block px-4 py-2.5 hover:bg-slate-50"
+                  >
+                    <span className={`block text-[0.875rem] font-semibold ${j.state === 'failed' ? 'text-danger-700' : 'text-success-700'}`}>{j.state === 'failed' ? '못 끝낸 작업' : '끝난 작업'}</span>
+                    <span className="block truncate text-[0.875rem] text-slate-700">
+                      {j.label} — {j.detail}
+                    </span>
+                  </Link>
+                </li>
+              ))}
+              {finished.length > 3 && <li className="border-b border-slate-50 px-4 py-2 text-[0.875rem] text-slate-500" data-testid="bell-job-more">끝난 작업 {finished.length - 3}개 더 — 화면 아래 작업판에서</li>}
               {aiNote && (
                 <li className="border-b border-slate-50">
                   <Link to="/settings?focus=usage" onClick={() => setOpen(false)} data-testid="bell-ai" data-key={aiNote.key} className="block px-4 py-2.5 hover:bg-slate-50">

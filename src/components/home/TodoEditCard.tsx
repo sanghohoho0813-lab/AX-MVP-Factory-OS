@@ -1,0 +1,108 @@
+/**
+ * D-764 말로 할 일 끝내기 · 미루기 — 결과 판(오늘 대화창 · AI 비서 같은 모양).
+ *   내 말(오른쪽) → 도우미(규칙 · 회색 프로필): ✓ '할 일 1개를 끝냈어요' · 바꾼 줄 · [일정에서 보기] [되돌리기]
+ *   여럿이 비슷하면 '어느 할 일인가요?' 줄을 누르면 그 줄만 · 못 찾으면 한 줄 + 오늘 남은 할 일에서 고르기.
+ * 규칙으로 찾은 것이라 'AI' 라고 부르지 않는다.
+ */
+import { Check, X } from 'lucide-react'
+import { Button } from '../ui/Button'
+import { BotRow, MeBubble } from '../chat/bubbles'
+import { isDailyTodo } from '../../services/journalKind'
+import { dayWord } from '../../services/homeAsk/todoEdit'
+import { todoDay } from '../../services/todoTrail'
+import type { JournalEntry } from '../../types/bridge'
+import type { TodoEditState } from './useTodoEdit'
+
+export interface TodoEditCardProps {
+  state: TodoEditState
+  today: string
+  clientName: (id: string) => string
+  onPick: (e: JournalEntry) => void
+  onUndo: () => void
+  onClose: () => void
+  onOpenCalendar: () => void
+  testId?: string
+}
+
+const dayOf = (e: JournalEntry, today: string) => (isDailyTodo(e) ? '매일' : dayWord(todoDay(e), today))
+
+export function TodoEditCard({ state, today, clientName, onPick, onUndo, onClose, onOpenCalendar, testId = 'home-todo-edit' }: TodoEditCardProps) {
+  const { cmd, phase, applied, choices, busy } = state
+  const move = cmd.action === 'move'
+  const head =
+    phase === 'finding'
+      ? '할 일을 찾는 중…'
+      : phase === 'done'
+        ? move
+          ? `할 일 ${applied.length}개를 ${dayWord(applied[0]?.after.dueDate || today, today)}로 옮겼어요`
+          : `할 일 ${applied.length}개를 끝냈어요`
+        : phase === 'choose'
+          ? `어느 할 일인가요? — 누르면 ${move ? '옮겨요' : '끝내요'}`
+          : `남은 할 일에서 ${cmd.words.length ? `'${cmd.words.join(' ')}'` : '그 할 일'}을 찾지 못했어요`
+  const meta = (e: JournalEntry) => [dayOf(e, today), e.clientId ? clientName(e.clientId) : ''].filter(Boolean).join(' · ')
+  return (
+    <div className="mx-auto mt-4 flex w-full max-w-3xl flex-col gap-2" data-testid={testId} data-phase={phase}>
+      <MeBubble>{state.q}</MeBubble>
+      <BotRow ai={false}>
+        <div className="flex w-full min-w-0 flex-col gap-2.5 rounded-2xl rounded-tl-md border border-slate-200 bg-white px-3.5 py-3">
+          <p className="t-body font-semibold break-keep text-slate-900" data-testid={`${testId}-head`}>
+            {phase === 'done' ? <Check aria-hidden="true" className="mr-1 inline size-4 align-[-0.15em] text-success-700" /> : null}
+            {head}
+          </p>
+          {phase === 'done' ? (
+            <ul className="flex flex-col divide-y divide-slate-100 rounded-(--radius-control) border border-slate-200">
+              {applied.slice(0, 6).map(({ before, after }) => (
+                <li key={after.id} className="flex min-w-0 flex-col gap-0.5 px-2.5 py-2" data-testid={`${testId}-row`}>
+                  <span className={`t-body break-keep ${move ? 'text-slate-900' : 'text-slate-500 line-through'}`}>{after.content}</span>
+                  <span className="t-meta text-slate-500">{move ? `${dayOf(before, today)} → ${dayOf(after, today)}` : meta(after)}</span>
+                </li>
+              ))}
+              {applied.length > 6 ? <li className="t-meta px-2.5 py-1.5 text-slate-500">그 밖에 {applied.length - 6}개</li> : null}
+            </ul>
+          ) : phase === 'choose' || phase === 'none' ? (
+            choices.length ? (
+              <>
+                {phase === 'none' ? <p className="t-sub break-keep text-slate-600">오늘 남은 할 일에서 고르면 {move ? '옮겨요' : '끝내요'}</p> : null}
+                <ul className="flex flex-col gap-1.5">
+                  {choices.map((e) => (
+                    <li key={e.id}>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => onPick(e)}
+                        className="tap flex min-h-11 w-full min-w-0 flex-col items-start gap-0.5 rounded-(--radius-control) border border-slate-200 bg-white px-3 py-2 text-left hover:border-brand-400 hover:bg-slate-50"
+                        data-testid={`${testId}-pick`}
+                      >
+                        <span className="t-body w-full break-keep text-slate-900">{e.content}</span>
+                        <span className="t-meta text-slate-500">{meta(e)}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : (
+              <p className="t-sub break-keep text-slate-600">할 일 글에 들어 있는 낱말로 말해 주세요 — 예: "잔금 청구 끝났어"</p>
+            )
+          ) : null}
+          {phase !== 'finding' ? (
+            <div className="flex flex-wrap items-center gap-2">
+              {phase === 'done' ? (
+                <>
+                  <Button size="sm" variant="secondary" onClick={onOpenCalendar} data-testid={`${testId}-calendar`}>
+                    일정에서 보기
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={onUndo} disabled={busy} data-testid={`${testId}-undo`}>
+                    되돌리기
+                  </Button>
+                </>
+              ) : null}
+              <button type="button" aria-label="닫기" onClick={onClose} disabled={busy} className="tap ml-auto flex size-10 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 sm:size-8" data-testid={`${testId}-close`}>
+                <X aria-hidden="true" className="size-4" />
+              </button>
+            </div>
+          ) : null}
+        </div>
+      </BotRow>
+    </div>
+  )
+}

@@ -1,0 +1,151 @@
+/**
+ * D-764 말로 할 일 끝내기 · 미루기 · 옮기기 — 오늘 대화창과 AI 비서가 같이 쓴다.
+ * 찾기(규칙 · todoEdit) → 한 줄이 분명하면 묻지 않고 바로 바꾸고 [되돌리기] · 여럿이면 '어느 할 일인가요?' · 없으면 한 줄.
+ * '끝났어 · 했어' 처럼 흔한 말(casual)은 맞는 할 일이 없으면 판 없이 보통 물음으로 넘긴다(onMiss).
+ */
+import { useRef, useState } from 'react'
+import { updateJournalEntry } from '../../services/journalService'
+import { dailyPatch, isDailyTodo, todoDoneOn, touchesDaily } from '../../services/journalKind'
+import { recordMove, todoDay } from '../../services/todoTrail'
+import { matchTodoEdit, todoEditDoneText, todoEditPatch, type TodoEditCommand } from '../../services/homeAsk/todoEdit'
+import { nowIso, todayLocalDate } from '../../lib/appClock'
+import { errorText } from '../../lib/errorText'
+import { useToast } from '../ui/toastContext'
+import type { JournalEntry } from '../../types/bridge'
+
+export type TodoEditPhase = 'finding' | 'done' | 'choose' | 'none'
+
+export interface TodoEditState {
+  q: string
+  cmd: TodoEditCommand
+  phase: TodoEditPhase
+  /** 바꾼 할 일 — 되돌리기용(바꾸기 전 · 뒤) */
+  applied: { before: JournalEntry; after: JournalEntry }[]
+  /** 고르기 · 못 찾았을 때 보여 줄 할 일 */
+  choices: JournalEntry[]
+  busy: boolean
+}
+
+export interface TodoEditDeps {
+  load: () => Promise<JournalEntry[]>
+  clientName: (id: string) => string
+  /** 흔한 말인데 맞는 할 일이 없을 때 — 보통 물음으로 */
+  onMiss?: (q: string) => void
+  onRecorded?: () => void
+}
+
+/** 못 찾았을 때 고를 거리 — 남은 할 일 가운데 오늘 · 밀린 것 먼저(최대 5) */
+function nearestOpen(entries: readonly JournalEntry[], today: string, move: boolean): JournalEntry[] {
+  return entries
+    .filter((e) => e.entryType === 'follow_up' && !todoDoneOn(e, today) && !(move && isDailyTodo(e)))
+    .filter((e) => isDailyTodo(e) || todoDay(e) <= today)
+    .sort((a, b) => todoDay(b).localeCompare(todoDay(a)) || a.createdAt.localeCompare(b.createdAt))
+    .slice(0, 5)
+}
+
+export function useTodoEdit(deps: TodoEditDeps) {
+  const { showToast } = useToast()
+  const [state, setState] = useState<TodoEditState | null>(null)
+  const depsRef = useRef(deps)
+  depsRef.current = deps
+  const seq = useRef(0)
+
+  const apply = async (base: TodoEditState, targets: readonly JournalEntry[]) => {
+    const today = todayLocalDate()
+    setState({ ...base, busy: true })
+    const applied: TodoEditState['applied'] = []
+    let failure: unknown = null
+    for (const e of targets) {
+      try {
+        const raw = todoEditPatch(base.cmd, e, today)
+        const patch = base.cmd.action === 'done' ? dailyPatch(e, raw, today, nowIso()) : raw
+        const after = await updateJournalEntry(e, patch)
+        // 더 나중 날로 옮기면 떠난 날에 흔적(D-486) — 매일 고정은 흔적 없이
+        if (base.cmd.action === 'move' && !touchesDaily(e, patch)) recordMove(e.id, todoDay(e), after.dueDate || todoDay(e))
+        applied.push({ before: e, after })
+      } catch (err) {
+        failure = err
+        break
+      }
+    }
+    if (applied.length) depsRef.current.onRecorded?.()
+    if (!applied.length) {
+      setState({ ...base, busy: false })
+      showToast(errorText(failure, '할 일을 바꾸지 못했어요 — 잠시 뒤 다시 말해 주세요'))
+      return
+    }
+    setState({ ...base, phase: 'done', applied, choices: [], busy: false })
+    const head = todoEditDoneText(base.cmd, applied.length, today, applied[0].after.dueDate)
+    showToast(failure ? `${head} · ${targets.length - applied.length}개는 못 바꿨어요` : head)
+  }
+
+  /** 말 → 찾기 → 바로 바꾸기 / 고르기 / 못 찾음 */
+  const start = async (q: string, cmd: TodoEditCommand) => {
+    const my = ++seq.current
+    const base: TodoEditState = { q: q.trim(), cmd, phase: 'finding', applied: [], choices: [], busy: true }
+    setState(base)
+    let entries: JournalEntry[] = []
+    try {
+      entries = await depsRef.current.load()
+    } catch (e) {
+      if (my !== seq.current) return
+      setState(null)
+      showToast(errorText(e, '할 일 목록을 읽지 못했어요 — 잠시 뒤 다시 말해 주세요'))
+      return
+    }
+    if (my !== seq.current) return
+    const today = todayLocalDate()
+    const m = matchTodoEdit(cmd, entries, today, depsRef.current.clientName)
+    const ready = { ...base, busy: false }
+    if (m.picked.length) return apply(ready, m.picked)
+    if (cmd.casual && !m.choices.length) {
+      // '얘기했어' 처럼 할 일과 상관없는 말 — 판 없이 보통 물음으로
+      setState(null)
+      depsRef.current.onMiss?.(q)
+      return
+    }
+    if (m.choices.length) return setState({ ...ready, phase: 'choose', choices: m.choices })
+    setState({ ...ready, phase: 'none', choices: nearestOpen(entries, today, cmd.action === 'move') })
+  }
+
+  const pick = (e: JournalEntry) => {
+    if (!state || state.busy) return
+    void apply(state, [e])
+  }
+
+  const undo = async () => {
+    const cur = state
+    if (!cur || cur.busy || !cur.applied.length) return
+    setState({ ...cur, busy: true })
+    const left: TodoEditState['applied'] = []
+    for (const a of cur.applied) {
+      try {
+        await updateJournalEntry(a.after, { completed: a.before.completed, completedAt: a.before.completedAt, dueDate: a.before.dueDate })
+        if (cur.cmd.action === 'move' && a.after.dueDate) recordMove(a.before.id, a.after.dueDate, todoDay(a.before))
+      } catch {
+        left.push(a)
+      }
+    }
+    depsRef.current.onRecorded?.()
+    if (left.length) {
+      setState({ ...cur, applied: left, busy: false })
+      showToast('몇 개는 되돌리지 못했어요 — 할 일 목록에서 고쳐 주세요')
+      return
+    }
+    setState(null)
+    showToast('되돌렸어요')
+  }
+
+  return {
+    state,
+    start: (q: string, cmd: TodoEditCommand) => void start(q, cmd),
+    pick,
+    undo: () => void undo(),
+    close: () => {
+      seq.current += 1
+      setState(null)
+    },
+    /** 다른 말을 보내면 접는다(바꾸는 중이면 그대로) */
+    fold: () => setState((s) => (s && !s.busy ? null : s)),
+  }
+}

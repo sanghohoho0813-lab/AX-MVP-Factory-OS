@@ -23,6 +23,8 @@ import { joinSpoken } from '../lib/dictation'
 import { DictationBar } from '../components/chat/DictationBar'
 import { TodoCommandCard } from '../components/home/TodoCommandCard'
 import { useTodoCommand } from '../components/home/useTodoCommand'
+import { TodoEditCard } from '../components/home/TodoEditCard'
+import { useTodoEdit } from '../components/home/useTodoEdit'
 import { homeAliases } from '../services/homeAsk/homeAskStore'
 import { AuthContext } from '../auth/authContext'
 import { useAiAssistAccess } from '../auth/ownerAiAccess'
@@ -332,25 +334,40 @@ export function AssistantPage() {
 
   /** 묻기 — 내 말을 대화에 넣고(바로 저장) → 보낼 자료 묶기 → 서버 → 답 · 기억 · 저장 */
   const todo = useTodoCommand(() => void listJournal(ws).then(setJournal).catch(() => undefined))
-  const send = async (raw: string, attach: ChatAttachment[] = files, base?: Conversation) => {
+  // D-764 '○○ 끝났어' · '○○ 내일로 미뤄 줘' — 오늘 대화창과 같은 길(흔한 말인데 맞는 할 일이 없으면 보통 물음으로)
+  const sendRef = useRef<(q: string, attach: ChatAttachment[], base: Conversation | undefined, plain: boolean) => Promise<void>>(async () => undefined)
+  const todoEdit = useTodoEdit({
+    load: () => listJournal(ws),
+    clientName,
+    onRecorded: () => void listJournal(ws).then(setJournal).catch(() => undefined),
+    onMiss: (q) => void sendRef.current(q, [], undefined, true),
+  })
+  const send = async (raw: string, attach: ChatAttachment[] = files, base?: Conversation, plain = false) => {
     const question = raw.trim()
     const start = base ?? active
     if ((!question && !attach.length) || busyMap[start.id] || access === 'no' || access === 'setup' || viewing) return
     // D-761 말 한 마디로 일 시키기 — 화면 열기 · 할 일 넣기는 바로 · 급여 계산 · 콘텐츠 · 일정은 모듈이 먼저 결과(규칙) → AI 는 그 결과로 설명
-    const plan: CommandPlan | null = attach.length ? null : planCommand(question, { today, clients, aliases: homeAliases() })
+    const plan: CommandPlan | null = attach.length || plain ? null : planCommand(question, { today, clients, aliases: homeAliases() })
     if (plan?.kind === 'open') {
       setText('')
       navigate(plan.path)
-      showToast(`${plan.label} 화면을 열었어요`)
+      showToast(plan.toast ?? `${plan.label} 화면을 열었어요`)
       return
     }
     if (plan?.kind === 'todo') {
       setText('')
+      todoEdit.close()
       todo.start(question, plan.items, start.clientId)
       return
     }
+    if (plan?.kind === 'todo-edit') {
+      setText('')
+      todo.fold()
+      todoEdit.start(question, plan.cmd)
+      return
+    }
     // D-761 '일정 열어 줘' 처럼 화면 이름을 여는 말 — 오늘 대화창과 같은 규칙(맞는 화면이 분명할 때만 · AI 0)
-    if (!plan && !attach.length) {
+    if (!plan && !attach.length && !plain) {
       const search: ScreenSearchFn | null = screens.search ?? (await screens.ensure().catch(() => null))
       const target = search ? openCommandTarget(question, (q) => search(q, 3).filter((h) => !h.path.startsWith('/guide'))) : null
       if (target) {
@@ -361,6 +378,7 @@ export function AssistantPage() {
       }
     }
     todo.fold()
+    todoEdit.fold()
     const now = nowIso()
     const isNew = !convsRef.current.some((c) => c.id === start.id)
     const userMsg: ChatMessage = { id: `m_${generateId()}`, role: 'user', text: question, at: now, ...(attach.length ? { attachments: attach } : {}) }
@@ -467,6 +485,7 @@ export function AssistantPage() {
       setBusyOf(conv.id, () => undefined)
     }
   }
+  sendRef.current = send
 
   const retry = (errorId: string) => {
     const c = active
@@ -1013,6 +1032,20 @@ export function AssistantPage() {
               onSave={() => void todo.save()}
               onCancel={todo.close}
               onUndo={() => void todo.undo()}
+              onOpenCalendar={() => navigate('/ops/calendar')}
+            />
+          </div>
+        ) : null}
+        {todoEdit.state ? (
+          // D-764 'AI 비서야, ○○ 끝났어' — 오늘 대화창과 같은 결과 판
+          <div className="max-h-[55%] shrink-0 overflow-y-auto border-t border-slate-200 px-3 pb-3" data-testid="as-todo-edit">
+            <TodoEditCard
+              state={todoEdit.state}
+              today={today}
+              clientName={clientName}
+              onPick={todoEdit.pick}
+              onUndo={todoEdit.undo}
+              onClose={todoEdit.close}
               onOpenCalendar={() => navigate('/ops/calendar')}
             />
           </div>

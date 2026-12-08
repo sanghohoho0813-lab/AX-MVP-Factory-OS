@@ -99,6 +99,7 @@ import { CLIENT_TYPE_LABEL, CLIENT_TYPE_VIEW_KEY, CLIENT_TYPES, clientTypeOf, is
 import { ClientTypePicker } from '../components/ops/ClientTypePicker'
 import { BulkClientPasteSheet } from '../components/ops/BulkClientPasteSheet'
 import { clientsCsv } from '../services/clientBulkPaste'
+import { registerPrefill } from '../services/command/registerPrefill'
 import { EMPTY_DOCS_READ, applyNewClientGuess, type NewClientDocsRead, type NewClientField, type NewClientGuess } from '../services/newClientGuess'
 import { clearNewClientDocs, handDocsTo, peekNewClientDocs } from '../services/docHandoff'
 import { HintTip, foldAllOpen } from '../components/ui/fold'
@@ -222,7 +223,8 @@ function OperationsHubContent({ workspaceId, myWorkspaces = [] }: { workspaceId:
   const [bulkDocsFor, setBulkDocsFor] = useState<string | null>(null)
   const bulkRecord = bulkDocsFor ? (records.find((r) => r.id === bulkDocsFor) ?? null) : null
   const [showAllAlerts, setShowAllAlerts] = useState(false)
-  const [form, setForm] = useState({ companyName: '', contactName: '', contactPhone: '', businessNumber: '' })
+  // D-765 말로 업체 등록 — '새 업체 ○○ 등록해 줘 대표 홍길동' 이 ?new=1&name=… 으로 열면 그 칸이 채워진 채(주소에서는 지운다)
+  const [form, setForm] = useState(() => (typeof window !== 'undefined' ? registerPrefill(window.location.search) : null) ?? { companyName: '', contactName: '', contactPhone: '', businessNumber: '' })
   // D-187: 서류에서 값을 찾을 때마다 빈 칸을 채운다(사람이 적은 칸은 덮지 않고 '다름' 으로)
   useEffect(() => {
     const res = applyNewClientGuess(form, docsRead.guess, docFilledRef.current, touchedRef.current)
@@ -306,6 +308,14 @@ function OperationsHubContent({ workspaceId, myWorkspaces = [] }: { workspaceId:
   const [newType, setNewType] = useState<ClientType>(initialClientType)
   // D-124: 찾던 말은 주소(?q=)에 — 업체를 열었다가 뒤로 와도 그대로
   const [searchParams, setSearchParams] = useSearchParams()
+  useEffect(() => {
+    if (!['name', 'ceo', 'phone', 'bn'].some((k) => searchParams.has(k))) return
+    const next = new URLSearchParams(searchParams)
+    for (const k of ['name', 'ceo', 'phone', 'bn']) next.delete(k)
+    setSearchParams(next, { replace: true })
+    // 처음 한 번만(말로 연 주소의 값은 창 칸에 이미 들어갔다)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
   const [query, setQuery] = useState(() => searchParams.get('q') ?? '')
   useQueryInUrl(query, searchParams, setSearchParams)
   const [showArchived, setShowArchived] = useState(false)

@@ -15,6 +15,9 @@
  *        → 찾기(Ctrl K): '오늘 콘텐츠 3개 뽑아 줘' → 맨 위 '바로 하기' → Enter → AI 비서에서 결과 · 찾기 마이크 → '급여 계산기 열어 줘' ✓ → 계산기
  *        → 오른쪽 AI 도우미 '급여 계산기 열어 줘' → 계산기 · 모듈 대화창 '오늘 콘텐츠 3개 뽑아 줘' → AI 비서로 넘어가 결과
  *
+ *  390   D-764 '잔금 청구 내일로 미뤄 줘'(말) → 바로 옮김 · [되돌리기] · '…통화했어요' → 끝냄 · 상관없는 '했어' 는 보통 물음 · AI 비서도 같은 판
+ *        D-765 '새 업체 미래상사 등록해 줘 대표는 김민수 전화 …' → 등록 창 칸이 채워진 채(저장은 사람이) · D-766 지난번 안 본 끝난 작업 → 종 → 그 화면
+ *
  *   node e2e/voicecmd.mjs http://localhost:4390 [사진 폴더]
  */
 import { chromium } from 'playwright'
@@ -183,6 +186,117 @@ setEnv()
   check("V11 '오늘 일정 뭐 있어' → 일정 한 장(제목에 '오늘') · [일정에서 보기]", (await sc.getAttribute('data-kind')) === 'schedule' && (await sc.getByTestId('cmd-title').innerText()).includes('오늘') && (await sc.locator('[data-testid="cmd-link"][data-path="/ops/calendar"]').count()) === 1, await sc.getByTestId('cmd-title').innerText())
   check('V12 보고 있는 동안 끝난 일은 작업판에 남지 않음', (await page.getByTestId('job-pill').count()) === 0)
   check('V13 AI 는 끝까지 0 · JS 오류 0', homeAi === 0 && errors.length === 0, { homeAi, errors })
+  await ctx.close()
+}
+
+/* ================= 390 D-764 할 일 끝내기 · 미루기 · D-765 업체 등록 · D-766 끝난 작업 → 종 ================= */
+{
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ko-KR', timezoneId: 'Asia/Seoul', deviceScaleFactor: 2, isMobile: true, hasTouch: true })
+  const page = await ctx.newPage()
+  const errors = []
+  page.on('pageerror', (e) => errors.push(String(e)))
+  let homeAi = 0
+  await page.route('**/api/ai-assist**', (r) => {
+    homeAi++
+    return r.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"off"}' })
+  })
+  await page.addInitScript(FAKE_SPEECH)
+  await page.goto(BASE + '/', { waitUntil: 'domcontentloaded' })
+  await page.evaluate(seedScript())
+  // 오늘 할 일 셋(기기 날짜 기준) + 지난번에 안 본 끝난 작업 한 줄(새로 고쳐도 종에 남는지)
+  const today = await page.evaluate(() => {
+    const d = new Date()
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  })
+  const tomorrow = await page.evaluate(() => {
+    const d = new Date()
+    d.setDate(d.getDate() + 1)
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  })
+  await page.evaluate(({ today }) => {
+    for (const k of Object.keys(localStorage)) if (k.startsWith('axmvp.home.ask')) localStorage.removeItem(k)
+    const base = { workspaceId: null, ownerId: null, entryDate: today, entryType: 'follow_up', projectId: null, serviceKey: null, pinned: false, completed: false, completedAt: null, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }
+    const add = [
+      { ...base, id: 'vt1', content: '잔금 청구 — 다움에너지', clientId: 'cli_daum', dueDate: today },
+      { ...base, id: 'vt2', content: '한솔테크 김대표 통화', clientId: 'cli_hansol', dueDate: today },
+      { ...base, id: 'vt3', content: '저녁 운동', clientId: null, serviceKey: 'personal', dueDate: today },
+    ]
+    const cur = JSON.parse(localStorage.getItem('axmvp.v1.ops_journal_entries') ?? '[]')
+    localStorage.setItem('axmvp.v1.ops_journal_entries', JSON.stringify([...cur, ...add]))
+    localStorage.setItem('axmvp.jobs.unseen', JSON.stringify([{ id: 'job_prev_1', label: 'AI 비서 · 다움에너지 정책자금 정리', detail: '다 했어요', state: 'done', startedAt: Date.now() - 60000, endedAt: Date.now() - 30000, path: '/assistant', source: 'assistant' }]))
+  }, { today })
+  await page.goto(BASE + '/', { waitUntil: 'networkidle' })
+  await page.getByTestId('home-ask').waitFor()
+  const input = page.getByTestId('home-ask-input')
+  const mic = page.getByTestId('home-ask-mic')
+  const entry = (id) => page.evaluate((id) => JSON.parse(localStorage.getItem('axmvp.v1.ops_journal_entries') ?? '[]').find((e) => e.id === id), id)
+  const card = page.getByTestId('home-todo-edit')
+
+  // E1 말로 미루기 — 마이크 → ✓ → 보내기 → 묻지 않고 바로 · 넣은 판
+  await mic.click()
+  await page.getByTestId('home-ask-listening').waitFor({ timeout: 3000 })
+  await page.evaluate(() => window.__say('어 잔금 청구 내일로 미뤄 줘', true))
+  await page.waitForTimeout(150)
+  await mic.click()
+  await page.waitForTimeout(150)
+  await page.getByTestId('home-ask-send').click()
+  await page.waitForFunction(() => document.querySelector('[data-testid="home-todo-edit"]')?.getAttribute('data-phase') === 'done', null, { timeout: 8000 })
+  const head1 = await page.getByTestId('home-todo-edit-head').innerText()
+  const e1 = await entry('vt1')
+  check("T1 '잔금 청구 내일로 미뤄 줘'(말) → 묻지 않고 바로 · '할 일 1개를 내일로 옮겼어요' · 기한 = 내일", head1.includes('내일로 옮겼어요') && e1.dueDate === tomorrow && !e1.completed, { head1, due: e1.dueDate, tomorrow })
+  check('T2 판 — 바꾼 줄 · 오늘 → 내일 · [되돌리기] · [일정에서 보기] · 넘침 0 · 단추 40px', (await page.getByTestId('home-todo-edit-row').count()) === 1 && (await page.getByTestId('home-todo-edit-row').innerText()).includes('오늘 → 내일') && ((await page.getByTestId('home-todo-edit-undo').boundingBox())?.height ?? 0) >= 39.5 && (await overflowX(page)) <= 0)
+  await shot(card, 'todo-edit-move-390')
+  await page.getByTestId('home-todo-edit-undo').click()
+  await page.waitForFunction(() => !document.querySelector('[data-testid="home-todo-edit"]'), null, { timeout: 5000 })
+  check('T3 [되돌리기] → 기한이 다시 오늘 · 판 닫힘', (await entry('vt1')).dueDate === today)
+
+  // E4 끝냈다고 말하기(흔한 말) — 맞는 할 일이 하나라 바로 끝냄
+  await input.fill('한솔테크 김대표 통화했어요')
+  await page.getByTestId('home-ask-send').click()
+  await page.waitForFunction(() => document.querySelector('[data-testid="home-todo-edit"]')?.getAttribute('data-phase') === 'done', null, { timeout: 8000 })
+  const e2 = await entry('vt2')
+  check("T4 '한솔테크 김대표 통화했어요' → 그 할 일 끝냄(완료 · 끝낸 때) · '할 일 1개를 끝냈어요'", e2.completed === true && !!e2.completedAt && (await page.getByTestId('home-todo-edit-head').innerText()).includes('끝냈어요'), e2)
+  await shot(card, 'todo-edit-done-390')
+
+  // E5 할 일과 상관없는 흔한 말 — 판 없이 보통 물음(규칙 답)
+  const turns0 = await page.getByTestId('home-ask-turn').count()
+  await input.fill('대표님한테 그 얘기 했어')
+  await page.getByTestId('home-ask-send').click()
+  await page.waitForFunction((n) => document.querySelectorAll('[data-testid="home-ask-turn"]').length > n, turns0, { timeout: 8000 })
+  check("T5 '대표님한테 그 얘기 했어'(맞는 할 일 없음) → 끝내기 판 0 · 보통 물음으로 답(AI 꺼져 있으면 규칙 답)", (await card.count()) === 0 && (await page.getByTestId('home-ask-turn').count()) === turns0 + 1)
+  check('T6 저녁 운동은 그대로(다른 할 일은 안 건드림)', (await entry('vt3')).completed === false && (await entry('vt3')).dueDate === today)
+
+  // E7 종 — 지난번에 안 본 끝난 작업이 새로 고쳐도 남아 있음 → 누르면 그 화면 · 종에서 빠짐
+  await page.locator('button[aria-label^="챙길 것"]').first().click()
+  await page.getByTestId('bell-job').first().waitFor({ timeout: 5000 })
+  const bellText = await page.getByTestId('bell-job').first().innerText()
+  check("T7 종 '끝난 작업' — 지난번 안 본 일(새로 고쳐도 남음) · 이름 · 끝난 말", bellText.includes('끝난 작업') && bellText.includes('다움에너지 정책자금'), bellText)
+  await shot(page, 'bell-job-390')
+  await page.getByTestId('bell-job').first().click()
+  await page.waitForURL(/\/assistant/, { timeout: 8000 })
+  const left = await page.evaluate(() => localStorage.getItem('axmvp.jobs.unseen'))
+  check('T8 누르면 그 결과 화면(AI 비서) · 본 줄은 지움', !left || !left.includes('job_prev_1'), left)
+
+  // T9 AI 비서에서도 같은 길 — '저녁 운동 완료해 줘'
+  await page.getByTestId('assistant-page').waitFor({ timeout: 8000 })
+  const aiBefore = homeAi
+  await page.getByTestId('as-input').fill('저녁 운동 완료해 줘')
+  await page.getByTestId('as-send').click()
+  await page.waitForFunction(() => document.querySelector('[data-testid="as-todo-edit"] [data-testid="home-todo-edit"]')?.getAttribute('data-phase') === 'done', null, { timeout: 8000 })
+  check("T9 AI 비서 '저녁 운동 완료해 줘' → 같은 판 · 끝냄 · AI 0", (await entry('vt3')).completed === true && homeAi === aiBefore, { homeAi, aiBefore })
+
+  // E10 업체 등록 — 말 한 마디 → 등록 창이 채워진 채로(주소에서는 지움)
+  await page.goto(BASE + '/', { waitUntil: 'networkidle' })
+  await page.getByTestId('home-ask').waitFor()
+  await input.fill('새 업체 미래상사 등록해 줘 대표는 김민수 전화 010-1234-5678')
+  await page.getByTestId('home-ask-send').click()
+  await page.waitForURL(/\/ops\/clients/, { timeout: 8000 })
+  await page.waitForTimeout(1200)
+  const values = await page.locator('input').evaluateAll((els) => els.map((e) => e.value))
+  check("T10 '새 업체 미래상사 등록해 줘 대표는 김민수 전화 …' → 등록 창 · 이름 · 대표 · 전화 채움 · 주소에 값 0", values.includes('미래상사') && values.includes('김민수') && values.includes('010-1234-5678') && !page.url().includes('name='), { values: values.filter(Boolean).slice(0, 6), url: page.url() })
+  check('T11 저장은 아직 0(사람이 [등록] 한 번 — 업체 수 그대로)', await page.evaluate(() => !JSON.parse(localStorage.getItem('axmvp.v1.operations_clients') ?? '[]').some((c) => c.companyName === '미래상사')))
+  await shot(page, 'register-voice-390')
+  check('T12 390 넘침 0 · JS 오류 0', (await overflowX(page)) <= 0 && errors.length === 0, errors)
   await ctx.close()
 }
 

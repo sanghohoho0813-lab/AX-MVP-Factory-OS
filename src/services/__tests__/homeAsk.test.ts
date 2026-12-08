@@ -33,8 +33,10 @@ import { scheduleAnswer, scheduleQuery } from '../command/scheduleCommand'
 import { countOf, moneyOf, normalizeSpoken, percentOf } from '../command/spoken'
 import { commandOf, commandSection } from '../command/types'
 import { commandHandoff } from '../command/handoff'
-import { __resetJobs, jobsSnapshot, markJobSeen, runningJobs, startJob, stopJob } from '../jobs/jobBus'
+import { __resetJobs, hydrateJobs, jobsSnapshot, markJobSeen, runningJobs, startJob, stopJob, unseenFinished } from '../jobs/jobBus'
 import type { JournalEntry } from '../../types/bridge'
+import { matchTodoEdit, todoEditCommand, todoEditDoneText, todoEditPatch } from '../homeAsk/todoEdit'
+import { registerCommand, registerPath, registerPrefill } from '../command/registerCommand'
 
 let passed = 0
 let failed = 0
@@ -481,6 +483,89 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   writeVoiceTodoMode('auto')
   check("D-763 말로 할 일 넣기 — 기본은 '바로 넣기' · '확인하고 넣기' 로 바꾸면 기억", first === 'auto' && second === 'confirm' && readVoiceTodoMode() === 'auto' && !mem.has('axmvp.voiceTodo.mode'), { first, second })
   g.localStorage = hadLs
+}
+
+// 22. D-764 말로 할 일 끝내기 · 미루기 · D-765 말로 업체 등록
+{
+  const T = '2026-12-08'
+  const cs = [{ id: 'c1', companyName: '㈜한빛푸드' }, { id: 'c2', companyName: '대성정밀' }]
+  const ed = (q: string) => todoEditCommand(q, T, cs)
+  const sh = (q: string) => {
+    const c = ed(q)
+    return c ? `${c.action}|${c.words.join(' ')}|${c.to}|${c.clientId ?? ''}|${c.all ? 'all' : ''}|${c.scope}|${c.casual ? 'casual' : ''}` : 'null'
+  }
+  check("D-764 끝내기 — '한빛푸드 통화 완료해 줘' · '김대표 통화 완료 처리해 줘'(앞 군말) · '신청서 초안 쓰기 체크해 줘'", sh('한빛푸드 통화 완료해 줘') === 'done|한빛푸드 통화||c1||any|' && sh('듣고 있어? 김대표 통화 완료 처리해 줘') === 'done|김대표 통화||||any|' && sh('신청서 초안 쓰기 체크해 줘') === 'done|신청서 초안 쓰기||||any|', sh('한빛푸드 통화 완료해 줘'))
+  check("D-764 흔한 끝냄 말 — '저녁 운동했어' · '서류 요청 문자 보냈어' · '계약서 보내기 끝' 은 casual(맞는 할 일이 있을 때만)", sh('저녁 운동했어') === 'done|저녁 운동||||any|casual' && sh('서류 요청 문자 보냈어') === 'done|서류 요청 문자||||any|casual' && sh('계약서 보내기 끝') === 'done|계약서 보내기||||any|casual', sh('저녁 운동했어'))
+  check("D-764 옮기기 — '잔금 청구 다음 주 화요일로 미뤄 줘' → 12/15 · '대성정밀 미팅 금요일로 옮겨 줘' → 12/11 · '접수 12월 15일로 변경해 줘' · '운동 내일로 미뤄'", sh('잔금 청구 다음 주 화요일로 미뤄 줘') === 'move|잔금 청구|2026-12-15|||any|' && sh('대성정밀 미팅 금요일로 옮겨 줘') === 'move|대성정밀 미팅|2026-12-11|c2||any|' && sh('접수 12월 15일로 변경해 줘') === 'move|접수|2026-12-15|||any|' && sh('운동 내일로 미뤄') === 'move|운동|2026-12-09|||any|', sh('대성정밀 미팅 금요일로 옮겨 줘'))
+  check("D-764 '다' — '오늘 할 일 다 내일로 미뤄 줘' · '밀린 할 일 다 오늘로 옮겨 줘' · '오늘 할 일 다 했어'", sh('오늘 할 일 다 내일로 미뤄 줘') === 'move||2026-12-09||all|today|' && sh('밀린 할 일 다 오늘로 옮겨 줘') === 'move||2026-12-08||all|overdue|' && sh('오늘 할 일 다 했어') === 'done||||all|today|casual', sh('오늘 할 일 다 했어'))
+  check("D-764 아닌 말 — 상담 메모('미팅 끝났는데 직원 18명이래') · 물음 · 일정 묻기 · 무엇인지 모르는 '다 했어' · 받은 서류('받았어')", ['한빛푸드 미팅 끝났는데 직원 18명이래', '미팅 끝났어 어떻게 해야 돼?', '오늘 일정 뭐 있어', '다 했어', '사업자등록증 받았어', '내일 3시 미팅 잡아 줘'].every((q) => ed(q) === null))
+  // 찾기
+  const mk = (id: string, content: string, due: string, extra: Partial<JournalEntry> = {}): JournalEntry => ({ id, workspaceId: null, ownerId: null, entryDate: '2026-12-01', entryType: 'follow_up', content, clientId: null, projectId: null, serviceKey: null, dueDate: due, pinned: false, completed: false, completedAt: null, createdAt: `2026-12-01T00:00:0${id.length}Z`, updatedAt: '', ...extra })
+  const list = [
+    mk('a', '한빛푸드 대표님 통화', T, { clientId: 'c1' }),
+    mk('b', '잔금 청구 — 대성정밀', '2026-12-05', { clientId: 'c2' }),
+    mk('c', '저녁 운동', T, { serviceKey: 'personal' }),
+    mk('d', '서류 요청 문자 보내기', T),
+    mk('e', '서류 요청 문자 보내기', '2026-12-10'),
+    mk('f', '물 마시기', '', { pinned: true }),
+    mk('g', '끝난 일', T, { completed: true, completedAt: '2026-12-08T01:00:00Z' }),
+    mk('h', '대성정밀 미팅 준비', '2026-12-09', { clientId: 'c2' }),
+  ]
+  const nm = (id: string) => cs.find((c) => c.id === id)?.companyName ?? ''
+  const ids = (q: string) => {
+    const c = ed(q)
+    if (!c) return 'null'
+    const m = matchTodoEdit(c, list, T, nm)
+    return `${m.picked.map((e) => e.id).join(',')}|${m.choices.map((e) => e.id).join(',')}`
+  }
+  check("D-764 찾기 — 업체 이름 · 글 낱말로 한 줄(바로) · '대표님' 처럼 할 일 글에 없는 낱말이 섞여도", ids('한빛푸드 대표님 통화 끝났어') === 'a|' && ids('한빛푸드 통화했어요') === 'a|' && ids('잔금 청구 다음 주 화요일로 미뤄 줘') === 'b|' && ids('저녁 운동했어') === 'c|', ids('한빛푸드 통화했어요'))
+  check("D-764 같은 글이 둘이면 가까운 날(오늘) 하나 · 끝난 일은 안 찾음 · 매일 고정은 끝내기만(옮기기 0)", ids('서류 요청 문자 보냈어') === 'd|' && ids('끝난 일 완료해 줘') === '|' && ids('물 마시기 했어') === 'f|' && ids('물 마시기 내일로 미뤄 줘') === '|', ids('서류 요청 문자 보냈어'))
+  check("D-764 '다' — 오늘 할 일 모두(매일 고정 '오늘 함' 포함) · 밀린 할 일 모두(오늘 것 · 앞으로 것 빼고)", ids('오늘 할 일 다 내일로 미뤄 줘') === 'a,c,d|' && ids('밀린 할 일 다 오늘로 옮겨 줘') === 'b|' && ids('오늘 할 일 다 했어') === 'a,c,d,f|', ids('오늘 할 일 다 했어'))
+  check("D-764 여럿이면 고르기(가까운 날 먼저) · 없으면 빈 것(흔한 말은 보통 물음으로)", ids('대성정밀 완료해 줘') === '|h,b' && ids('세금계산서 발행 완료해 줘') === '|' && ids('대표님한테 얘기했어') === '|', ids('대성정밀 완료해 줘'))
+  const mv = ed('잔금 청구 미뤄 줘')!
+  const cur = list[1]
+  check("D-764 고친 칸 — 끝내기 = 완료 · 옮기기 = 그날 · 날 없이 '미뤄' = 내일(기한이 더 뒤면 그 다음 날) · 알림 글", JSON.stringify(todoEditPatch(ed('잔금 청구 완료해 줘')!, cur, T)) === '{"completed":true}' && todoEditPatch(mv, cur, T).dueDate === '2026-12-09' && todoEditPatch(mv, list[4], T).dueDate === '2026-12-11' && todoEditDoneText(mv, 1, T, '2026-12-09') === '할 일 1개를 내일로 옮겼어요' && todoEditDoneText(ed('잔금 청구 완료해 줘')!, 2, T) === '할 일 2개를 끝냈어요')
+  const pc = (q: string) => {
+    const p = planCommand(q, { today: T, clients: cs })
+    return p ? `${p.kind}${p.kind === 'open' ? `:${p.path}` : ''}` : 'null'
+  }
+  check("D-764 길잡이 — 끝내기 · 미루기는 todo-edit(넣기보다 뒤 · 다른 일보다 앞) · 넣기 말은 그대로 todo · AI 비서로 넘김은 분명한 말만", pc('잔금 청구 내일로 미뤄 줘') === 'todo-edit' && pc('한빛푸드 통화 완료해 줘') === 'todo-edit' && pc('내일 잔금 청구 일정에 넣어 줘') === 'todo' && planHeard(planCommand('오늘 할 일 다 내일로 미뤄 줘', { today: T, clients: cs })!) === '오늘 할 일 모두 내일로 옮기기' && commandHandoff('잔금 청구 내일로 미뤄 줘', T, { allowAssistant: true, clients: cs })?.path.startsWith('/assistant?ask=') === true && commandHandoff('저녁 운동했어', T, { allowAssistant: true, clients: cs }) === null)
+  // D-765 업체 등록
+  const rg = (q: string) => {
+    const r = registerCommand(q, cs)
+    return r ? `${r.name}|${r.ceo}|${r.phone}|${r.bizNo}|${r.existingId ?? ''}` : 'null'
+  }
+  check("D-765 업체 등록 말 — 이름 · 대표 · 전화 · 사업자번호(앞 군말 · '라는' · '이름은' · '상호는' · 띄어 말한 번호)", rg('새 업체 미래상사 등록해 줘') === '미래상사||||' && rg('미래상사라는 업체 등록해 줘 대표는 김민수 전화 010-1234-5678') === '미래상사|김민수|010-1234-5678||' && rg('업체 등록해 줘 이름은 그린테크 대표 박지훈') === '그린테크|박지훈|||' && rg('고객 하나 추가해 줘 상호는 동해수산 사업자번호 123-45-67890') === '동해수산|||123-45-67890|' && rg('듣고 있어? 새 고객 서울컨설팅 추가해 줘 대표님은 이영희 010 9876 5432') === '서울컨설팅|이영희|010-9876-5432||', rg('미래상사라는 업체 등록해 줘 대표는 김민수 전화 010-1234-5678'))
+  check("D-765 이미 있는 이름이면 그 업체(두 벌 0) · 이름 없이 '새 거래처 등록' 은 빈 창 · 물음 · 일정 말은 아님", rg('한빛푸드 업체 등록해 줘') === '한빛푸드||||c1' && rg('새 거래처 등록') === '||||' && rg('업체 등록 어떻게 해?') === 'null' && rg('내일 업체 서류 받고 일정에 넣어 줘') === 'null')
+  check("D-765 길잡이 — 새 업체 → 등록 창 주소(값이 채워진 채) · 있는 업체 → 그 업체 화면 · 고객 계정도 됨", pc('새 업체 미래상사 등록해 줘 대표 김민수') === `open:/ops/clients?new=1&name=${encodeURIComponent('미래상사')}&ceo=${encodeURIComponent('김민수')}` && pc('한빛푸드 업체 등록해 줘') === 'open:/ops/clients/c1' && planCommand('새 업체 미래상사 등록해 줘', { today: T, clients: cs, basic: true })?.kind === 'open')
+  const pf = registerPrefill(registerPath({ name: '미래상사', ceo: '김민수', phone: '010-1234-5678', bizNo: '123-45-67890', existingId: null }).split('?')[1])
+  check("D-765 등록 창이 받는 칸 — 모양이 맞는 값만(이상한 번호는 버림) · new=1 이 없으면 안 받음", JSON.stringify(pf) === JSON.stringify({ companyName: '미래상사', contactName: '김민수', contactPhone: '010-1234-5678', businessNumber: '123-45-67890' }) && registerPrefill('new=1&name=A상사&phone=12345')?.contactPhone === '' && registerPrefill('name=A상사') === null, pf)
+  // D-766 끝난 작업 → 종
+  const now = Date.parse('2026-12-08T10:00:00Z')
+  const raw = JSON.stringify([
+    { id: 'j1', label: 'AI 비서 · 정책자금', detail: '다 했어요', state: 'done', startedAt: now - 9000, endedAt: now - 5000, path: '/assistant?c=1', source: 'assistant' },
+    { id: 'j2', label: '콘텐츠 뽑기', detail: '못 했어요', state: 'failed', endedAt: now - 1000, path: 'https://evil.example', source: 'x' },
+    { id: 'j3', label: '어제 일', detail: '', state: 'done', endedAt: now - 25 * 3600 * 1000 },
+    { id: 'j4', label: '멈춘 일', state: 'stopped', endedAt: now - 100 },
+    { id: 'j5', label: '돌던 일', state: 'running', endedAt: now - 100 },
+    'x',
+  ])
+  const hy = hydrateJobs(raw, now)
+  check('D-766 안 본 끝난 줄 다시 올리기 — 끝남 · 실패만 · 하루 지난 것 · 멈춤 · 돌던 일 · 이상한 주소는 버림', hy.map((j) => `${j.id}:${j.state}:${j.path ?? '-'}:${j.source}`).join(',') === 'j1:done:/assistant?c=1:assistant,j2:failed:-:command' && hydrateJobs('{', now).length === 0 && hydrateJobs(null, now).length === 0, hy)
+  __resetJobs()
+  const ja = startJob({ label: '끝날 일', source: 'command' })
+  const jb = startJob({ label: '실패할 일', source: 'command' })
+  const jc = startJob({ label: '멈출 일', source: 'command', stop: () => undefined })
+  const jd = startJob({ label: '보고 있던 일', source: 'command', seenIf: () => true })
+  ja.done()
+  jb.fail()
+  stopJob(jc.id)
+  jd.done()
+  const bell1 = unseenFinished(jobsSnapshot()).map((j) => j.label).sort().join(',')
+  markJobSeen(ja.id)
+  const bell2 = unseenFinished(jobsSnapshot()).map((j) => j.label).join(',')
+  check('D-766 종에 보일 끝난 작업 — 끝남 · 실패(보고 있던 일 · 내가 멈춘 일은 빼고) · 본 줄은 빠짐', bell1 === '끝날 일,실패할 일' && bell2 === '실패할 일', { bell1, bell2 })
+  __resetJobs()
 }
 
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)

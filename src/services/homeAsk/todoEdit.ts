@@ -1,0 +1,170 @@
+/**
+ * D-764 말로 할 일 끝내기 · 미루기 · 옮기기 — 대표(2026-12-08): "음성 하나로 OS 안에서 할 수 있는 모든 것이 컨트롤되게 — 진짜 사소한 것까지."
+ *
+ *  - "○○ 전화 끝났어" · "○○ 완료해 줘" · "오늘 할 일 다 했어"  → 남은 할 일에서 찾아 끝냄
+ *  - "○○ 내일로 미뤄 줘" · "○○ 금요일로 옮겨 줘" · "오늘 할 일 다 내일로" · "밀린 할 일 다 오늘로" → 기한을 옮김
+ *  - 찾는 말은 할 일 글 · 업체 이름으로(규칙 · AI 아님). 한 줄로 분명하면 묻지 않고 바로 하고 [되돌리기] 를 준다(D-763 '바로' 와 같게).
+ *    두 줄 넘게 비슷하면 그때만 '어느 할 일인가요?' 한 번(대표: 되묻는 것은 꼭 필요한 한 가지만).
+ *  - '끝났어 · 다 했어' 처럼 흔한 말은(casual) 맞는 할 일이 분명할 때만 한다 — 없으면 보통 물음으로 넘긴다
+ *    ('미팅 끝났는데 직원 18명이래' 같은 상담 메모는 그대로 메모 카드로).
+ * 지우기는 말로 하지 않는다(되돌리기 어려운 일은 화면에서).
+ */
+import { dateOfTalk } from './homeTalk'
+import { findClients, normName, type NamedClient } from './homeAsk'
+import { dropLeadFiller, dropWordParticle, stripTodoWords } from './todoCommand'
+import type { JournalEntry } from '../../types/bridge'
+import { isDailyTodo, todoDoneOn } from '../journalKind'
+
+export type TodoEditAction = 'done' | 'move'
+export type TodoEditScope = 'today' | 'overdue' | 'any'
+
+export interface TodoEditCommand {
+  action: TodoEditAction
+  /** 찾을 낱말(군말 · 날짜 · 시키는 말을 뗀 핵심) — 비면 scope · 업체로만 */
+  words: string[]
+  /** move — 옮길 날(YYYY-MM-DD) · '' 이면 미루기 규칙(내일 · 기한이 더 뒤면 그 다음 날) */
+  to: string
+  clientId: string | null
+  /** '다 · 전부 · 모두' — 찾은 할 일 모두 */
+  all: boolean
+  scope: TodoEditScope
+  /** '끝났어 · 다 했어' 처럼 흔한 말 — 맞는 할 일이 분명할 때만 한다(없으면 보통 물음으로) */
+  casual: boolean
+  /** 화면에 보일 '알아들은 것' */
+  heard: string
+}
+
+/** 분명히 끝내라는 말 — '완료해 줘' · '완료 처리' · '끝난 걸로 해 줘' · '체크해 줘' · '했다고 표시' */
+const DONE_SAY = /(?:완료|끝냄|끝난\s*걸로|끝낸\s*걸로|한\s*걸로|했다고|다\s*했다고|체크)\s*(?:처리|표시|로)?\s*(?:해|해\s*줘|해줘|해\s*주세요|해\s*줄래|해\s*줘요|하기|해\s*놔|해\s*둬|로\s*바꿔|시켜|처리|표시|$)/
+/** 흔한 끝냄 말(말 끝에만) — '끝났어 · 다 했어 · 했어 · 마쳤어 · 보냈어 · 다녀왔어' */
+const DONE_CASUAL = /(?:끝났|끝냈|했|마쳤|보냈|다녀왔|갔다\s*왔|드렸|넣었|끝)(?:어요|어|다|음|네|습니다)?\s*[.!~]*$/
+/** 상담 메모 · 이야기 말 — 흔한 끝냄 말이어도 메모로 둔다 */
+const TALK = /(이래|이래요|래요|대요|더라|던데|는데|한데|했는데|었는데|았는데|라던|라고\s*하|\d+\s*(?:명|억|만|원|%))/
+/** 옮기라는 말 */
+const MOVE_SAY = /(미뤄|미루|미룰|미뤄줘|연기|옮겨|옮기|넘겨|넘기|변경해|바꿔)/
+const MOVE_ORDER = /(?:미뤄|미뤄요|미루자|미룰래|미루기|연기\s*(?:해|하자)|옮겨|옮기자|넘겨|넘기자|(?:로|으로)\s*(?:변경\s*해|변경|바꿔))\s*(?:줘요|줘|주세요|줄래|둬|놔|$|[.!~])/
+const QUESTION = /(\?|어떻게|방법|될까|할까|뭐야|뭐지|뭐가|있나|있어\?|몇\s*개|언제|왜)/
+const ALL = /(?:^|\s)(?:다|전부|모두|싹|몽땅|모조리)(?=\s|$)|다\s*(?=했|끝|내일|오늘|모레|미뤄|옮겨)/
+const SCOPE_TODAY = /오늘\s*(?:할\s*일|할일|일정|일)/
+const SCOPE_OVERDUE = /(밀린|지난|늦은|못\s*한|안\s*한)\s*(?:할\s*일|할일|일정|일)/
+/** 옮길 날 — '내일로 · 금요일로 · 12월 10일로 · 다음 주 화요일로 · 오늘로' (날짜 말 바로 뒤 '(으)로') */
+const TO_DATE = /((?:(?:다다음|다음|이번)\s*주\s*)?[월화수목금토일]요일|담주\s*[월화수목금토일]요일|\d{1,2}\s*월\s*\d{1,2}\s*일|\d{1,2}\s*\/\s*\d{1,2}|다음\s*달\s*\d{1,2}\s*일|\d+\s*(?:일|주)\s*(?:뒤|후)|오늘|내일|모레|글피)\s*(?:으로|로)/
+/** 찾는 말에서 뗄 것 — 시키는 말 · 끝냄 말 · '다 · 전부' */
+const VERB_STRIP =
+  /(?:완료|끝냄|끝난\s*걸로|끝낸\s*걸로|한\s*걸로|했다고|체크|미뤄|미루자|미룰래|미루기|미뤄요|연기|옮겨|옮기자|넘겨|넘기자|변경|바꿔|끝났|끝냈|다\s*했|마쳤|처리했|완료했|보냈|다녀왔|갔다\s*왔|드렸|넣었)\S*|(?:처리|표시)\s*(?:해\S*)?|(?:해\s*)?(?:줘요|줘|주세요|줄래|둬|놔)|(?:^|\s)(?:다|전부|모두|싹|몽땅|모조리|것|거|건|그거|이거|그|저|끝|했어요|했어|했다|했음)(?=\s|$)/g
+
+const plusDay = (d: string, n: number): string => {
+  const x = new Date(`${d}T00:00:00Z`)
+  x.setUTCDate(x.getUTCDate() + n)
+  return x.toISOString().slice(0, 10)
+}
+/** '오늘' · '내일' · '모레' · '12/15' */
+export const dayWord = (d: string, today: string): string => (d === today ? '오늘' : d === plusDay(today, 1) ? '내일' : d === plusDay(today, 2) ? '모레' : `${Number(d.slice(5, 7))}/${Number(d.slice(8))}`)
+
+/** 이 말이 할 일 끝내기 · 옮기기인가 — 아니면 null(다른 길잡이가 본다) */
+export function todoEditCommand(text: string, today: string, clients: readonly NamedClient[] = [], aliases: Readonly<Record<string, string>> = {}): TodoEditCommand | null {
+  const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim()).replace(/^[?,.!~\s]+/, '').trim()
+  if (t.length < 4 || t.length > 80 || QUESTION.test(t)) return null
+  const move = MOVE_SAY.test(t) && MOVE_ORDER.test(t) && (/미뤄|미루|미룰|연기/.test(t) || TO_DATE.test(t))
+  const doneSay = !move && DONE_SAY.test(t)
+  const casual = !move && !doneSay && DONE_CASUAL.test(t) && !TALK.test(t) && t.length <= 40
+  if (!move && !doneSay && !casual) return null
+  const ids = findClients(t, clients, aliases)
+  const clientId = ids.length === 1 ? ids[0] : null
+  const toM = move ? TO_DATE.exec(t) : null
+  const to = toM ? dateOfTalk(toM[1], today) : ''
+  // '오늘로' 는 오늘 · 그 밖에 지난 날(dateOfTalk 가 '' — 지난 날은 안 읽음)은 옮기지 않는다
+  if (move && toM && !to) return null
+  const scope: TodoEditScope = SCOPE_OVERDUE.test(t) ? 'overdue' : SCOPE_TODAY.test(t) ? 'today' : 'any'
+  const all = ALL.test(t) && (scope !== 'any' || /할\s*일|할일|일정/.test(t))
+  // 찾는 낱말 — 옮길 날 · 날짜 말 · 할 일 낱말 · 시키는 말 · 군말을 뗀 나머지
+  let rest = toM ? t.replace(toM[0], ' ') : t
+  rest = rest.replace(SCOPE_OVERDUE, ' ').replace(SCOPE_TODAY, ' ')
+  rest = stripTodoWords(rest).replace(VERB_STRIP, ' ').replace(/[.,!~?]/g, ' ')
+  const words = rest
+    // '운동했어' · '통화했음' — 붙은 '했어' 를 뗀다
+    .replace(/(\S{2,}?)(?:했|하였)(?:어요|어|다|음|네|습니다)?(?=\s|$)/g, '$1')
+    .split(/\s+/)
+    .map((w) => dropWordParticle(w.replace(/(?:은|는|이|가|을|를|도|로|으로|에|에서|하고|랑|이랑)$/, (m) => (w.length - m.length >= 2 ? '' : m))))
+    .map((w) => w.trim())
+    .filter((w) => w.length >= 1 && !/^(?:할|일|일정|하기|해|하|좀|것|거)$/.test(w))
+    .slice(0, 8)
+  // 흔한 말인데 찾을 말이 없으면('다 했어') 하지 않는다 — 무엇을 했는지 모른다
+  if (casual && !words.length && !clientId && !all) return null
+  const target = to ? `${dayWord(to, today)}로` : '내일로'
+  const what = all ? `${scope === 'today' ? '오늘 ' : scope === 'overdue' ? '밀린 ' : ''}할 일 모두` : words.length ? `'${words.join(' ')}'` : scope === 'today' ? '오늘 할 일' : scope === 'overdue' ? '밀린 할 일' : '할 일'
+  return { action: move ? 'move' : 'done', words, to, clientId, all, scope, casual, heard: move ? `${what} ${target} 옮기기` : `${what} 끝내기` }
+}
+
+export interface TodoEditMatch {
+  /** 바로 바꿀 할 일 */
+  picked: JournalEntry[]
+  /** 여럿이 비슷해 고르게 할 것(최대 5) */
+  choices: JournalEntry[]
+}
+
+const flat = (s: string) => normName(s).replace(/\s/g, '')
+
+/** 할 일이 지금 놓인 날(기한, 없으면 적은 날) */
+const dayOf = (e: JournalEntry): string => (/^\d{4}-\d{2}-\d{2}$/.test(e.dueDate) ? e.dueDate : e.entryDate)
+
+/**
+ * 남은 할 일에서 찾기 — 낱말이 글(또는 업체 이름)에 들어 있는 비율로 줄 세운다.
+ * 맨 앞 한 줄이 분명하면 picked 하나 · 비슷한 게 여럿이면 choices · '다' 면 맞는 것 모두.
+ */
+export function matchTodoEdit(cmd: TodoEditCommand, entries: readonly JournalEntry[], today: string, clientName: (id: string) => string = () => ''): TodoEditMatch {
+  let open = entries.filter((e) => e.entryType === 'follow_up' && !todoDoneOn(e, today))
+  // 매일 고정 할 일은 날짜가 없다 — 옮기기에서는 뺀다(끝내기는 '오늘 함')
+  if (cmd.action === 'move') open = open.filter((e) => !isDailyTodo(e))
+  if (cmd.scope === 'today') open = open.filter((e) => isDailyTodo(e) || dayOf(e) === today)
+  else if (cmd.scope === 'overdue') open = open.filter((e) => !isDailyTodo(e) && e.dueDate !== '' && e.dueDate < today)
+  if (cmd.clientId) {
+    const name = flat(clientName(cmd.clientId))
+    open = open.filter((e) => e.clientId === cmd.clientId || (name.length >= 2 && flat(e.content).includes(name)))
+  }
+  const words = cmd.words.map(flat).filter((w) => w.length >= 1)
+  // 업체로 이미 거른 낱말(업체 이름)은 점수에서 뺀다
+  const nameFlat = cmd.clientId ? flat(clientName(cmd.clientId)) : ''
+  const want = words.filter((w) => !(nameFlat && (nameFlat.includes(w) || w.includes(nameFlat))))
+  const rank = (e: JournalEntry): number => {
+    if (!want.length) return 1
+    const hay = flat(`${e.content} ${e.clientId ? clientName(e.clientId) : ''}`)
+    return want.filter((w) => hay.includes(w)).length / want.length
+  }
+  // 가까운 날 먼저(밀린 것 · 오늘 · 앞으로), 같은 날은 먼저 적은 것
+  const near = (e: JournalEntry) => (isDailyTodo(e) ? 0 : Math.abs(Date.parse(`${dayOf(e)}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)))
+  const scored = open
+    .map((e) => ({ e, s: rank(e) }))
+    .filter((x) => x.s >= (want.length >= 3 ? 0.6 : want.length === 2 ? 0.5 : 1))
+    .sort((a, b) => b.s - a.s || near(a.e) - near(b.e) || a.e.createdAt.localeCompare(b.e.createdAt))
+  if (!scored.length) return { picked: [], choices: [] }
+  if (cmd.all) return { picked: scored.slice(0, 30).map((x) => x.e), choices: [] }
+  const top = scored[0]
+  const ties = scored.filter((x) => x.s === top.s)
+  // 낱말이 하나도 없으면(업체 · 오늘로만) 한 줄일 때만 바로
+  if (ties.length === 1 && (want.length > 0 || scored.length === 1)) return { picked: [top.e], choices: [] }
+  // 같은 점수 · 같은 글이 여럿(같은 할 일을 여러 날에 적어 둠) — 가장 가까운 날 하나
+  if (want.length && ties.every((x) => flat(x.e.content) === flat(top.e.content) && x.e.clientId === top.e.clientId)) return { picked: [top.e], choices: [] }
+  // 낱말이 할 일 글과 꼭 같은 줄이 하나면 그 줄
+  const exact = ties.filter((x) => flat(x.e.content) === want.join(''))
+  if (exact.length === 1) return { picked: [exact[0].e], choices: [] }
+  return { picked: [], choices: ties.slice(0, 5).map((x) => x.e) }
+}
+
+/** 미루기 규칙(journalService postponedDue 와 같음 — 길잡이를 가볍게 두려고 여기 한 벌): 내일, 기한이 이미 더 뒤면 그 다음 날 */
+function postponedDue(dueDate: string, today: string): string {
+  return plusDay(/^\d{4}-\d{2}-\d{2}$/.test(dueDate) && dueDate > today ? dueDate : today, 1)
+}
+
+/** 이 할 일에 줄 고친 칸 — 끝내기 · 옮기기 */
+export function todoEditPatch(cmd: Pick<TodoEditCommand, 'action' | 'to'>, e: JournalEntry, today: string): Partial<JournalEntry> {
+  if (cmd.action === 'done') return { completed: true }
+  return { dueDate: cmd.to || postponedDue(e.dueDate, today), completed: false }
+}
+
+/** '끝냈어요' · '내일로 옮겼어요' · '12/12로 옮겼어요' */
+export function todoEditDoneText(cmd: Pick<TodoEditCommand, 'action' | 'to'>, n: number, today: string, firstTo = ''): string {
+  if (cmd.action === 'done') return `할 일 ${n}개를 끝냈어요`
+  const to = cmd.to || firstTo
+  return `할 일 ${n}개를 ${to ? `${dayWord(to, today)}로` : '뒤로'} 옮겼어요`
+}

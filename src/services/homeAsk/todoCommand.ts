@@ -129,7 +129,7 @@ function dedupeRepeats(words: string[]): string[] {
 }
 
 /** 낱말 끝 토씨(도 · 을 · 를 · 에) — 할 일 이름에는 필요 없다 */
-function dropWordParticle(word: string): string {
+export function dropWordParticle(word: string): string {
   if (word.length < 3) return word
   if (/도$/.test(word) && !KEEP_DO.test(word)) return word.slice(0, -1)
   if (/(?:을|를)$/.test(word) && !KEEP_EUL.test(word)) return word.slice(0, -1)
@@ -178,6 +178,15 @@ export function spokenTodoCore(text: string): string {
   const items = todoCommand(t, '2000-01-01')
   const core = items?.length ? items.map((i) => i.content).join(' · ') : todoCore(t.replace(VERB_END, ' ').replace(TARGET_STRIP, ' '))
   return core.replace(/\s/g, '').length >= 2 ? core : t
+}
+
+/** D-764 앞 군말 떼기('듣고 있어? …' · '비서야 …') — 할 일 끝내기 · 미루기(todoEdit)도 같은 규칙 */
+export const dropLeadFiller = (t: string): string => String(t ?? '').replace(LEAD_FILLER, '')
+/** D-764 날짜 말 · 할 일 낱말 · 군말 떼기 — 남은 낱말로 할 일을 찾는다(todoEdit) */
+export function stripTodoWords(t: string): string {
+  let s = ` ${t} `
+  for (const re of DATE_STRIP) s = s.replace(re, ' ')
+  return s.replace(TARGET_STRIP, ' ').replace(FILLER, ' ').replace(CUE_WORDS, ' ').replace(/\s+/g, ' ').trim()
 }
 
 function cleanItem(raw: string): { content: string; time: string } {

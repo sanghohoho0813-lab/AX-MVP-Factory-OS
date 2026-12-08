@@ -3,8 +3,8 @@
  *
  * 시킨 일(AI 비서 답 · 오늘 대화창 답 · 가운데 화면 AI 글 · 말로 시킨 콘텐츠 · 계산 …)은 여기에 한 줄씩 올라간다.
  * 어느 화면에서나 아래 작업판(components/layout/JobDock)이 '돌아가는 중 n · 지난 시간' 을 보여 주고, 끝나면 [보기] 로 그 결과 화면.
- * 이 탭 안에서만(메모리) — 새로 고치면 끝난 줄은 사라진다(결과는 각 화면 · 기록에 그대로 남아 있다).
- * 보낸 자료 · 물음 원문은 싣지 않는다(이름표 한 줄 · 주소만).
+ * 돌아가는 일은 이 탭 안에서만(메모리). D-766 아직 안 본 '끝남 · 실패' 줄은 이 브라우저에 남겨(하루) 새로 고쳐도 작업판 · 종(알림)에 다시 보인다 —
+ * [보기] · [닫기] 로 본 줄은 지운다. 보낸 자료 · 물음 원문은 싣지 않는다(이름표 한 줄 · 주소만).
  */
 export type JobState = 'running' | 'done' | 'failed' | 'stopped'
 
@@ -43,12 +43,64 @@ let snapshot: readonly Job[] = []
 let seq = 0
 /** 끝난 줄은 이만큼까지만 기억(오래된 것부터 빠짐) */
 const KEEP_FINISHED = 8
+/** D-766 안 본 끝난 줄 — 이 브라우저에 하루 */
+const KEEP_KEY = 'axmvp.jobs.unseen'
+const KEEP_MS = 24 * 60 * 60 * 1000
+
+function storage(): Storage | null {
+  try {
+    return typeof localStorage === 'undefined' ? null : localStorage
+  } catch {
+    return null
+  }
+}
+
+/** 안 본 끝난 줄만 남긴다(돌아가던 일은 새로 고치면 끊기므로 남기지 않는다) */
+function persist() {
+  const ls = storage()
+  if (!ls) return
+  try {
+    const keep = [...jobs.values()]
+      .filter((j) => (j.state === 'done' || j.state === 'failed') && !j.seen && (j.endedAt ?? 0) > Date.now() - KEEP_MS)
+      .map((j) => ({ id: j.id, label: j.label, detail: j.detail, state: j.state, startedAt: j.startedAt, endedAt: j.endedAt, path: j.path, source: j.source }))
+    if (keep.length) ls.setItem(KEEP_KEY, JSON.stringify(keep))
+    else ls.removeItem(KEEP_KEY)
+  } catch {
+    /* 저장 공간이 가득 차도 일은 그대로 */
+  }
+}
+
+/** 지난번에 안 본 끝난 줄 — 모양이 맞는 것만(하루 지난 것은 버림) */
+export function hydrateJobs(raw: string | null, now = Date.now()): Job[] {
+  try {
+    const arr: unknown = JSON.parse(raw ?? '[]')
+    if (!Array.isArray(arr)) return []
+    return arr
+      .filter((x): x is Record<string, unknown> => !!x && typeof x === 'object')
+      .filter((x) => typeof x.id === 'string' && typeof x.label === 'string' && (x.state === 'done' || x.state === 'failed') && typeof x.endedAt === 'number' && x.endedAt > now - KEEP_MS)
+      .slice(0, KEEP_FINISHED)
+      .map((x) => ({
+        id: String(x.id).slice(0, 60),
+        label: String(x.label).slice(0, 80),
+        detail: typeof x.detail === 'string' ? x.detail.slice(0, 80) : '',
+        state: x.state as JobState,
+        startedAt: typeof x.startedAt === 'number' ? x.startedAt : (x.endedAt as number),
+        endedAt: x.endedAt as number,
+        ...(typeof x.path === 'string' && x.path.startsWith('/') ? { path: x.path.slice(0, 600) } : {}),
+        source: (['assistant', 'home', 'screen', 'command', 'panel'].includes(String(x.source)) ? x.source : 'command') as Job['source'],
+        seen: false,
+      }))
+  } catch {
+    return []
+  }
+}
 
 function emit() {
   const all = [...jobs.values()]
   const finished = all.filter((j) => j.state !== 'running').sort((a, b) => (b.endedAt ?? 0) - (a.endedAt ?? 0))
   for (const j of finished.slice(KEEP_FINISHED)) jobs.delete(j.id)
   snapshot = [...jobs.values()].sort((a, b) => b.startedAt - a.startedAt)
+  persist()
   for (const f of listeners) {
     try {
       f()
@@ -57,6 +109,22 @@ function emit() {
     }
   }
 }
+
+// 지난번에 안 본 끝난 줄을 다시 올린다(새로 고침 · 다시 열기)
+{
+  const ls = storage()
+  let raw: string | null = null
+  try {
+    raw = ls?.getItem(KEEP_KEY) ?? null
+  } catch {
+    raw = null
+  }
+  for (const j of hydrateJobs(raw)) jobs.set(j.id, j)
+  snapshot = [...jobs.values()].sort((a, b) => b.startedAt - a.startedAt)
+}
+
+/** 종(알림)에 보일 것 — 아직 안 본 끝난 · 실패한 일(새것부터 · 내가 멈춘 일은 빼고) */
+export const unseenFinished = (list: readonly Job[]): Job[] => list.filter((j) => (j.state === 'done' || j.state === 'failed') && !j.seen).sort((a, b) => (b.endedAt ?? 0) - (a.endedAt ?? 0))
 
 export function subscribeJobs(f: () => void): () => void {
   listeners.add(f)

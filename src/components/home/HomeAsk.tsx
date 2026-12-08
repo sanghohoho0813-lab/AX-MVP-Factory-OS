@@ -18,6 +18,8 @@ import type { CommandResult } from '../../services/command/types'
 import { CommandResultCard } from '../command/CommandResultCard'
 import { listJournal } from '../../services/journalService'
 import { TodoCommandCard } from './TodoCommandCard'
+import { TodoEditCard } from './TodoEditCard'
+import { useTodoEdit } from './useTodoEdit'
 import { useTodoCommand } from './useTodoCommand'
 import { useDictation, type DictationEnd } from '../../lib/useDictation'
 import { joinSpoken } from '../../lib/dictation'
@@ -220,7 +222,15 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
   // D-760 '일정 · 할 일에 … 넣어 줘' — AI 에 묻지 않고 '이렇게 넣을게요' 판(규칙으로 나눔 → [넣기] 한 번 · 오늘 대화창 · AI 비서 같은 길)
   const todo = useTodoCommand(onRecorded)
   const cmd = todo.cmd
+  // D-764 '○○ 끝났어' · '○○ 내일로 미뤄 줘' — 남은 할 일에서 찾아 바로 바꾸고 [되돌리기] · 흔한 말인데 맞는 할 일이 없으면 보통 물음으로
+  const todoEdit = useTodoEdit({
+    load: () => listJournal(auth?.currentWorkspaceId ?? null),
+    clientName: (id) => byId.get(id)?.companyName ?? '',
+    onRecorded,
+    onMiss: (q) => void go(q).then((opened) => (opened ? undefined : send(q))),
+  })
   const todoOf = (raw: string, items: readonly TodoCommandItem[]): boolean => {
+    todoEdit.close()
     todo.start(raw, items, pinned)
     setText('')
     setOpen(true)
@@ -233,10 +243,17 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
     const plan = planCommand(raw, { today: todayLocalDate(), clients, aliases: homeAliases(), basic: customer })
     if (!plan) return false
     if (plan.kind === 'todo') return todoOf(raw, plan.items)
+    if (plan.kind === 'todo-edit') {
+      todo.fold()
+      setText('')
+      setOpen(true)
+      todoEdit.start(raw, plan.cmd)
+      return true
+    }
     if (plan.kind === 'open') {
       setText('')
       navigate(plan.path)
-      showToast(`${plan.label} 화면을 열었어요`)
+      showToast(plan.toast ?? `${plan.label} 화면을 열었어요`)
       return true
     }
     if (!runnable(plan)) return false
@@ -264,6 +281,7 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
     if (command(raw)) return
     // 다른 말을 보내면 할 일 판은 접는다(넣은 것은 그대로)
     todo.fold()
+    todoEdit.fold()
     void go(raw).then((opened) => {
       if (!opened) send(raw)
     })
@@ -542,6 +560,17 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
           onSave={() => void todo.save()}
           onCancel={todo.close}
           onUndo={() => void todo.undo()}
+          onOpenCalendar={() => navigate('/ops/calendar')}
+        />
+      )}
+      {todoEdit.state && (
+        <TodoEditCard
+          state={todoEdit.state}
+          today={todayLocalDate()}
+          clientName={(id) => byId.get(id)?.companyName ?? ''}
+          onPick={todoEdit.pick}
+          onUndo={todoEdit.undo}
+          onClose={todoEdit.close}
           onOpenCalendar={() => navigate('/ops/calendar')}
         />
       )}

@@ -1,6 +1,6 @@
 /**
  * D-761 오른쪽 대화 판 · 모듈 대화창에서 말한 명령 — 어디서 말해도 같은 길로.
- *   화면 열기(업체 · 계산기 · 절세 설계)는 바로 그 화면으로, 일 시키기(할 일 · 급여 · 콘텐츠 · 일정)는 AI 비서가 이어서(결과 한 장 + 설명).
+ *   화면 열기(업체 · 계산기 · 절세 설계)는 바로 그 화면으로, 일 시키기(할 일 넣기 · 끝내기 · 미루기 · 급여 · 콘텐츠 · 일정)는 AI 비서가 이어서(결과 한 장 + 설명).
  * 그 화면의 대화창이 원래 잘 답하는 것(세금 계산기 대화창의 급여 · 마케팅 화면의 글 쓰기)은 가로채지 않는다(skipTax · skipContent).
  */
 import type { ScreenHit } from '../../content/screenSearch'
@@ -39,8 +39,10 @@ export function commandHandoff(
     return hit ? { path: hit.path, toast: `${hit.label} 화면을 열었어요`, label: `${hit.label} 열기` } : null
   }
   if (opts.skipTax && (plan.kind === 'salary' || (plan.kind === 'open' && plan.path.startsWith('/tools/tax')))) return null
-  if (plan.kind === 'open') return { path: plan.path, toast: `${plan.label} 화면을 열었어요`, label: `${plan.label} 열기` }
+  if (plan.kind === 'open') return { path: plan.path, toast: plan.toast ?? `${plan.label} 화면을 열었어요`, label: `${plan.label} 열기` }
   if (plan.kind === 'content' && opts.skipContent) return null
+  // D-764 '통화했어' 같은 흔한 말은 그 대화창이 그대로 답한다(분명히 '완료해 줘 · 미뤄 줘' 라고 할 때만 AI 비서로)
+  if (plan.kind === 'todo-edit' && plan.cmd.casual) return null
   if (!opts.allowAssistant) return null
   return { path: `/assistant?ask=${encodeURIComponent(t.slice(0, 1000))}`, toast: 'AI 비서에서 바로 하고 있어요 — 작업판에서 진행이 보여요', label: `AI 비서가 바로 하기 — ${planHeard(plan)}` }
 }

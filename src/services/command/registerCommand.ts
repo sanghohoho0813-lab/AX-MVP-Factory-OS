@@ -1,0 +1,84 @@
+/**
+ * D-765 말로 업체 등록 — "새 업체 한빛푸드 등록해 줘 · 대표는 홍길동 · 전화 010-1234-5678"
+ *   → 고객 관리 '새 업체 등록' 창이 이름 · 대표 · 전화 · 사업자번호가 채워진 채로 열린다(저장은 사람이 [등록] 한 번 — 처음 보는 업체는 한 번 보고 넣는다).
+ *   이미 있는 업체 이름이면 새로 만들지 않고 그 업체 화면을 연다(두 벌 금지).
+ * 규칙(AI 아님) · 고객 계정(기본 OS)도 된다 — 고객사는 네 영역 안.
+ */
+import { findClients, type NamedClient } from '../homeAsk/homeAsk'
+import { dropLeadFiller } from '../homeAsk/todoCommand'
+
+export interface RegisterCommand {
+  name: string
+  ceo: string
+  phone: string
+  bizNo: string
+  /** 이미 있는 업체(이름이 같은 곳) */
+  existingId: string | null
+}
+
+/** 업체를 새로 등록하라는 말 — '업체 · 고객 · 거래처 · 고객사 · 잠재고객' + '등록 · 추가 · 만들어 · 넣어' */
+const WHO = /(새\s*)?(업체|고객사|고객|거래처|잠재\s*고객|회사)/
+const DO = /(등록|추가|만들어|넣어|올려)\s*(?:해\s*줘요|해\s*줘|해줘|해\s*주세요|해\s*줄래|해|하자|할래|줘|주세요|줘요|좀)?/
+const QUESTION = /(\?|어떻게|방법|되나요|될까|할까|뭐야|어디서|몇\s*곳)/
+const PHONE = /(01[016789])[-\s.]?(\d{3,4})[-\s.]?(\d{4})/
+const BIZ = /(\d{3})[-\s]?(\d{2})[-\s]?(\d{5})/
+const CEO = /(?:대표(?:님|자|이사)?|사장(?:님)?|담당(?:자)?(?:님)?)\s*(?:은|는|이름은|이름|이)?\s*([가-힣]{2,4})(?:\s*(?:님|씨|대표|사장))?(?=\s|$|[,.이고야요])/
+/** 이름 뒤에 붙는 말 */
+const NAME_TAIL = /(?:이라는|라는|이란|란|이라고|라고)$/
+
+function cleanName(s: string): string {
+  return s
+    .replace(/^(?:새로|새|신규|이번에|오늘|방금|어제)\s*/, '')
+    .replace(NAME_TAIL, '')
+    .replace(/(?:을|를|은|는|이|가|도|으로|로)$/, '')
+    .replace(/^['"‘“]|['"’”]$/g, '')
+    .trim()
+}
+
+export function registerCommand(text: string, clients: readonly NamedClient[] = [], aliases: Readonly<Record<string, string>> = {}): RegisterCommand | null {
+  const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim())
+  if (t.length < 6 || t.length > 160 || QUESTION.test(t)) return null
+  const who = WHO.exec(t)
+  const act = DO.exec(t)
+  if (!who || !act || act.index < who.index) return null
+  // '업체' 와 '등록' 사이가 멀면(다른 말) 아님 — '업체 서류 받고 일정에 넣어 줘'
+  const between = t.slice(who.index + who[0].length, act.index).trim()
+  if (/(일정|할\s*일|할일|서류|메모|달력|미팅|통화)/.test(between) || /(일정|할\s*일|할일|달력)/.test(t)) return null
+  // 이름 — ① '업체(를) X 로 등록' / '새 업체 X 등록' ② 'X(이라는|라는) 업체 등록' ③ '이름은 X'
+  let name = ''
+  const named = /(?:이름|상호|회사\s*이름|업체\s*이름)\s*(?:은|는|이)?\s*['"‘“]?([^\s,.'"’”]{2,30}(?:\s*[^\s,.'"’”]{1,10})?)/.exec(t)
+  if (named) name = cleanName(named[1].split(/\s+/)[0])
+  if (!name && between) name = cleanName(between.split(/\s+(?:하나|좀)\s*|,/)[0].split(/\s+/).filter((w) => !/^(?:하나|좀|으로|로)$/.test(w)).join(' '))
+  if (!name) {
+    const before = t.slice(0, who.index).trim().split(/\s+/)
+    const last = before[before.length - 1] ?? ''
+    if (last && NAME_TAIL.test(last)) name = cleanName(last)
+    else if (last && !/^(?:새|새로|신규|우리|내|이|그|저|좀)$/.test(last)) name = cleanName(last)
+  }
+  name = name.replace(/\s+(?:대표|사장|담당|전화|번호).*$/, '').trim()
+  if (name.replace(/\s/g, '').length < 2 || /^(?:하나|좀|새로|신규|업체|고객|회사)$/.test(name)) name = ''
+  const ph = PHONE.exec(t)
+  const biz = BIZ.exec(t.replace(PHONE, ' '))
+  const ceo = CEO.exec(t.slice(act.index).concat(' ', t.slice(0, who.index)))
+  const ids = name ? findClients(name, clients, aliases) : []
+  const existing = ids.length === 1 && clients.find((c) => c.id === ids[0] && c.companyName.replace(/\s|㈜|\(주\)|주식회사/g, '') === name.replace(/\s|㈜|\(주\)|주식회사/g, ''))
+  return {
+    name,
+    ceo: ceo ? ceo[1].replace(/(?:님|씨)$/, '') : '',
+    phone: ph ? `${ph[1]}-${ph[2]}-${ph[3]}` : '',
+    bizNo: biz ? `${biz[1]}-${biz[2]}-${biz[3]}` : '',
+    existingId: existing ? existing.id : null,
+  }
+}
+
+/** 등록 창 주소 — /ops/clients?new=1&name=… (창이 한 번 읽고 주소에서 지운다) */
+export function registerPath(c: RegisterCommand): string {
+  const q = new URLSearchParams({ new: '1' })
+  if (c.name) q.set('name', c.name.slice(0, 60))
+  if (c.ceo) q.set('ceo', c.ceo.slice(0, 20))
+  if (c.phone) q.set('phone', c.phone)
+  if (c.bizNo) q.set('bn', c.bizNo)
+  return `/ops/clients?${q.toString()}`
+}
+
+export { registerPrefill } from './registerPrefill'
