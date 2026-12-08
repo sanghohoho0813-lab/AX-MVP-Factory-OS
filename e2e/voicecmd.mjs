@@ -30,6 +30,9 @@
  *        D-779 '○○ 계약 완료로 옮겨 줘' → 영업 보드 계약 완료 창 · D-780 업체를 골라 두면 '전화번호 뭐야' 가 그 업체 한 줄
  *        D-781 '가지급금 3억이면 손실 얼마야' · '퇴직금 5억 근속 20년 세금' → 세금 계산기 식 그대로 한 장 · [계산기에서 보기] 같은 값
  *        D-786 '놓치면 끝나는 기한 뭐 있어' · '챙길 고객 누구야' · '○○ 계약 언제 끝나' · D-787 '○○에 맞는 지원사업 뭐 있어' · D-788 소리 켠 채 보통 물음의 답 머리도 읽음
+ *        D-797 '○○ 입금 안내 보냈어' → [보냈어요] 한 번 → 보낼 안내 판과 같은 기록 · [되돌리기] · D-798 '○○ 사업자등록증 받았어' → [받음으로 표시] 한 번 → 서류함 받음 · [되돌리기]
+ *        D-799 '스레드 열어 줘'(초안이 아니라 화면) · '상담신청함 열어 줘' · '내 정보 열어 줘' · '업무 일기 열어 줘' · AI 비서 '홈으로 가 줘'
+ *        D-800 '○○ 매출 31억으로 적어 줘' → 내 장부가 아니라 그 회사 매출 칸 · [되돌리기] · D-801 '오늘 뭐 했지' → 오늘 기록 한 장 · D-802 '맨 아래로 내려 줘' · 모듈 대화창 '뒤로 가 줘' · D-803 '○○ 언제 계약했어' · '백업 받아 줘' · D-804 · D-807 '○○ 2차 미팅으로 옮기지 마 · 옮겨도 돼' → 옮기지 않음
  *        D-793 '○○ 최근에 뭐 했어' → 그 업체 기록 한 장 · D-794 '새 상담 신청 있어' · '고객이 올린 서류 뭐 있어' · D-795 '지금 돌아가는 일 뭐 있어' · '지금 몇 시야' · D-796 '○○한테 전화해 줘' · '이번 주 뜨는 주제 뭐야' · '○○ 서류 올리기 링크 줘'
  *        D-789 '○○ 정책자금 열어 줘' → 그 모듈이 그 업체로 · D-790 '일정 화면은 뭐 하는 곳이야' → 화면 안내 한 장 · D-791 '이번 주 한 일 정리해 줘' · D-792 '○○ 직원 몇 명이야' · '정기 결제 뭐 있어'
  *        D-783 '○○ 청년 2명 뽑으면 얼마 받아' → 상황별 설계서 한 장 · [설계서에서 보기] 그 상황 · 사람 수로 · D-784 '받을 돈 있는 업체 어디야' → 목록 한 장 · 고객 관리 그 보기로 · D-785 '영업 현황 알려 줘'
@@ -715,6 +718,117 @@ setEnv()
   await page.goto(BASE + '/', { waitUntil: 'networkidle' })
   await page.getByTestId('home-ask').waitFor()
 
+  // HT1 ~ HT6 D-798 말로 서류 받음 · D-797 말로 [보냈어요] — 묻는 말일 수도 있어 한 번 누르게 · 그 화면과 같은 기록 · [되돌리기]
+  const tickSay = async (text) => {
+    await input.fill(text)
+    await page.getByTestId('home-ask-send').click()
+    await page.locator('[data-testid="home-act-card"][data-kind="tick"]').waitFor({ timeout: 10000 })
+    await page.waitForFunction(() => document.querySelector('[data-testid="home-act"]')?.getAttribute('data-busy') === '0', null, { timeout: 10000 })
+    return page.getByTestId('home-act-card')
+  }
+  const docPick = await page.evaluate(() => {
+    const c = JSON.parse(localStorage.getItem('axmvp.v1.operations_clients') ?? '[]').find((r) => r.id === 'cli_hansol')
+    const names = { corporateRegistry: '등기부등본', smeCertificate: '중소기업 확인서', representativeId: '신분증 사본', healthInsurance: '건강보험 득실확인서', businessRegistration: '사업자등록증' }
+    const key = Object.keys(names).find((k) => !c?.documents?.[k]?.received)
+    return key ? { key, say: names[key] } : null
+  })
+  check('HT0 견본 업체에 아직 안 받은 기본 서류 칸이 하나는 있다(시험 준비)', !!docPick, docPick)
+  if (docPick) {
+    const docState = async () => { const c = await clientOf('cli_hansol'); return JSON.stringify({ d: c?.documents?.[docPick.key]?.received ?? false, q: (c?.docRequests ?? []).map((r) => r.items.map((i) => i.doneAt ?? '')) }) }
+    const before = await docState()
+    const h1 = await tickSay(`한솔테크 ${docPick.say} 받았어`)
+    const h1title = await h1.getByTestId('cmd-title').innerText()
+    check("HT1 '한솔테크 ○○ 받았어' → 바로 적지 않고 지금 상태 + [받음으로 표시](아직 저장 0 · AI 0)", /아직 안 받은 서류/.test(h1title) && (await h1.getByTestId('cmd-action').count()) >= 1 && (await docState()) === before && (await overflowX(page)) <= 0, h1title)
+    check('HT1b 단추 40px', ((await h1.getByTestId('cmd-action').first().boundingBox())?.height ?? 0) >= 39.5)
+    await shot(page.getByTestId('home-act'), 'doc-tick-ask-390')
+    await h1.getByTestId('cmd-action').first().click()
+    await page.waitForFunction(() => !!document.querySelector('[data-testid="home-act-card"] [data-testid="cmd-undo"]'), null, { timeout: 10000 })
+    const h2title = await page.getByTestId('home-act-card').getByTestId('cmd-title').innerText()
+    const docAct = (await clientOf('cli_hansol'))?.activity?.[0] ?? null
+    check('HT2 누르면 → 서류함에 받음으로(그 칸 또는 부탁한 줄) · [되돌리기]', /받음으로 표시했어요/.test(h2title) && (await docState()) !== before, { h2title, docAct })
+    await shot(page.getByTestId('home-act'), 'doc-tick-done-390')
+    await page.getByTestId('home-act-card').getByTestId('cmd-undo').click()
+    await page.waitForFunction(() => !document.querySelector('[data-testid="home-act"]'), null, { timeout: 10000 })
+    check('HT3 [되돌리기] → 다시 안 받은 서류', (await docState()) === before, await docState())
+  }
+  const noticeKeys = async (id) => Object.keys((await clientOf(id))?.notices ?? {})
+  const nBefore = await noticeKeys('cli_seon')
+  const h4 = await tickSay('선한식품 입금 안내 보냈어')
+  const h4title = await h4.getByTestId('cmd-title').innerText()
+  check("HT4 '선한식품 입금 안내 보냈어' → 바로 적지 않고 그 안내 한 줄 + [보냈어요](문구 · 전화는 싣지 않음 · 아직 저장 0)", /입금 안내 — 아직 안 보낸 안내/.test(h4title) && (await h4.getByTestId('cmd-action').count()) === 1 && (await h4.getByTestId('cmd-action').innerText()).includes('보냈어요') && !/010-|안녕하세요/.test(await h4.innerText()) && (await noticeKeys('cli_seon')).length === nBefore.length, h4title)
+  await shot(page.getByTestId('home-act'), 'sent-tick-ask-390')
+  await h4.getByTestId('cmd-action').click()
+  await page.waitForFunction(() => !!document.querySelector('[data-testid="home-act-card"] [data-testid="cmd-undo"]'), null, { timeout: 10000 })
+  const seonAfter = await clientOf('cli_seon')
+  const h5title = await page.getByTestId('home-act-card').getByTestId('cmd-title').innerText()
+  check('HT5 누르면 → 보낼 안내 판의 [보냈어요] 와 같은 기록(보낸 날 · 활동 기록 한 줄) · [되돌리기]', /보낸 것으로 적었어요/.test(h5title) && Object.keys(seonAfter?.notices ?? {}).some((k) => k.startsWith('fee:') && !nBefore.includes(k)) && String(seonAfter?.activity?.[0]?.text ?? '').startsWith('고객에게 안내 보냄'), { h5title, notices: seonAfter?.notices })
+  await page.getByTestId('home-act-card').getByTestId('cmd-undo').click()
+  await page.waitForFunction(() => !document.querySelector('[data-testid="home-act"]'), null, { timeout: 10000 })
+  check('HT6 [되돌리기] → 보낼 안내에 다시 · 보낼 안내가 없는 업체의 같은 말은 가로채지 않음(판 0)', (await noticeKeys('cli_seon')).join() === nBefore.join(), await noticeKeys('cli_seon'))
+  await input.fill('미래바이오랩 입금 안내 보냈어')
+  await page.getByTestId('home-ask-send').click()
+  await page.waitForTimeout(1500)
+  check("HT6b '미래바이오랩 입금 안내 보냈어'(보낼 안내 없음) → 보냈어요 판을 띄우지 않음", (await page.locator('[data-testid="home-act-card"][data-kind="tick"]').count()) === 0)
+  await page.goto(BASE + '/', { waitUntil: 'networkidle' })
+  await page.getByTestId('home-ask').waitFor()
+
+  // OP1 ~ OP3 D-799 말로 여는 화면 넓히기 — 초안이 아니라 화면 · 부르는 다른 이름 · 메뉴에 없는 화면
+  const openSay = async (text, re) => {
+    await page.getByTestId('home-ask-input').fill(text)
+    await page.getByTestId('home-ask-send').click()
+    await page.waitForURL(re, { timeout: 10000 }).catch(() => {})
+    const url = page.url()
+    await page.goto(BASE + '/', { waitUntil: 'networkidle' })
+    await page.getByTestId('home-ask').waitFor()
+    return url
+  }
+  const aiOp = aiBodies.length
+  const op1 = await openSay('스레드 열어 줘', /\/marketing\/threads/)
+  check("OP1 '스레드 열어 줘' → 콘텐츠 초안이 아니라 스레드 화면(AI 0)", /\/marketing\/threads/.test(op1) && aiBodies.length === aiOp, op1)
+  const op2 = await openSay('상담신청함 열어 줘', /\/ops\/inbox/)
+  check("OP2 '상담신청함 열어 줘'(메뉴 이름과 다르게 부른 말) → 상담신청함", /\/ops\/inbox/.test(op2), op2)
+  const op3 = await openSay('내 정보 열어 줘', /\/me(?:\?|$)/)
+  check("OP3 '내 정보 열어 줘'(메뉴에 없는 화면) → 내 정보", /\/me(?:\?|$)/.test(op3), op3)
+  const op3b = await openSay('업무 일기 열어 줘', /\/journal/)
+  check("OP3b '업무 일기 열어 줘' → 업무 일기", /\/journal/.test(op3b), op3b)
+
+  // JN1 ~ JN4 D-800 회사 숫자 말로 고치기 · D-801 하루 돌아보기 · D-802 화면 손짓 · D-803 말투 넓히기
+  const elsewhere = (word) => page.evaluate((w) => Object.keys(localStorage).filter((k) => k !== 'axmvp.v1.operations_clients').some((k) => (localStorage.getItem(k) ?? '').includes(w)), word)
+  const aiJn = aiBodies.length
+  const jn1 = await actSay('미래바이오랩 매출 31억으로 적어 줘')
+  const jn1rec = await clientOf('cli_mirae')
+  const jn1title = await jn1.getByTestId('cmd-title').innerText()
+  check("JN1 '미래바이오랩 매출 31억으로 적어 줘' → 내 장부(들어온 돈)가 아니라 그 회사 매출 칸에(상담 메모 출처) · 전에/지금 두 줄 · [되돌리기] · AI 0", /매출을 바꿨어요/.test(jn1title) && jn1rec?.factMeta?.revenue?.source === 'meeting' && JSON.stringify(jn1rec).includes('3100000000') && !(await elsewhere('3100000000')) && (await jn1.getByTestId('cmd-undo').count()) === 1 && (await jn1.getByTestId('cmd-row').allInnerTexts()).some((r) => r.includes('31억')) && aiBodies.length === aiJn && (await overflowX(page)) <= 0, { jn1title, meta: jn1rec?.factMeta?.revenue })
+  await shot(page.getByTestId('home-act'), 'fact-edit-390')
+  await jn1.getByTestId('cmd-undo').click()
+  await page.waitForFunction(() => !document.querySelector('[data-testid="home-act"]'), null, { timeout: 10000 })
+  const jn2rec = await clientOf('cli_mirae')
+  check('JN2 [되돌리기] → 매출 칸이 그때로(상담 메모 값 아님)', jn2rec?.factMeta?.revenue?.source !== 'meeting' && !JSON.stringify(jn2rec?.factValues ?? {}).includes('3100000000'), jn2rec?.factMeta?.revenue ?? null)
+  const jn3 = await say('오늘 뭐 했지')
+  const jn3title = await jn3.getByTestId('cmd-title').innerText()
+  check("JN3 '오늘 뭐 했지' → 오늘 기록 한 장(n건 또는 아직 없다고 — 지어내지 않음) · AI 0", (await jn3.getAttribute('data-kind')) === 'week' && (/^오늘 기록 \d+건/.test(jn3title) || /오늘 남긴 기록이 아직 없어요/.test(jn3title)) && aiBodies.length === aiJn, jn3title)
+  await shot(jn3, 'day-390')
+  const jn3b = await say('한솔테크 언제 계약했어')
+  check("JN3b '한솔테크 언제 계약했어' → 업체 한 줄(계약)", (await jn3b.getAttribute('data-kind')) === 'client-info' && (await jn3b.getByTestId('cmd-row').allInnerTexts()).some((r) => r.includes('계약')), await jn3b.getByTestId('cmd-row').allInnerTexts())
+  const canScroll = await page.evaluate(() => document.documentElement.scrollHeight > window.innerHeight + 200)
+  await input.fill('맨 아래로 내려 줘')
+  await page.getByTestId('home-ask-send').click()
+  await page.waitForFunction(() => window.scrollY > 100, null, { timeout: 5000 }).catch(() => {})
+  const jn4y = await page.evaluate(() => window.scrollY)
+  check("JN4 '맨 아래로 내려 줘' → 판 없이 바로 화면이 내려감 · 알림 한 줄(AI 0 · 질문칸 비움)", (!canScroll || jn4y > 100) && (await page.getByText('맨 아래로 내렸어요').count()) >= 1 && (await input.inputValue()) === '' && aiBodies.length === aiJn, { canScroll, jn4y })
+  const jn4b = await openSay('백업 받아 줘', /\/settings\?tab=data/)
+  check("JN4b '백업 받아 줘' → 설정 › 데이터(백업 내려받기가 있는 곳)", /\/settings\?tab=data/.test(jn4b), jn4b)
+  // JN6 D-804 · D-807 하지 말라는 말 · 해도 되냐는 말은 아무것도 바꾸지 않는다(말한 것과 거꾸로 하지 않게)
+  const jn6before = (await clientOf('cli_mirae'))?.sales?.stage ?? 'lead'
+  for (const q of ['미래바이오랩 2차 미팅으로 옮기지 마', '미래바이오랩 2차 미팅으로 옮겨도 돼']) {
+    await page.getByTestId('home-ask-input').fill(q)
+    await page.getByTestId('home-ask-send').click()
+    await page.waitForTimeout(1200)
+  }
+  check("JN6 '미래바이오랩 2차 미팅으로 옮기지 마' · '…옮겨도 돼' → 옮기지 않음(영업 단계 판 0 · 단계 그대로)", (await page.locator('[data-testid="home-act-card"][data-kind="stage"]').count()) === 0 && ((await clientOf('cli_mirae'))?.sales?.stage ?? 'lead') === jn6before, { before: jn6before, now: (await clientOf('cli_mirae'))?.sales?.stage ?? 'lead' })
+  await page.goto(BASE + '/', { waitUntil: 'networkidle' })
+  await page.getByTestId('home-ask').waitFor()
+
   // Y1 ~ Y2 D-774 업체 화면의 깊은 길 — 말하기 대본 · 진단서
   await input.fill('한솔테크 말하기 대본 보여 줘')
   await page.getByTestId('home-ask-send').click()
@@ -833,6 +947,13 @@ setEnv()
   await page.getByTestId('as-send').click()
   await page.waitForURL(/\/ops\/calendar/, { timeout: 8000 }).catch(() => {})
   check("C2 '일정 열어 줘' → 일정 화면(AI 0)", /\/ops\/calendar/.test(page.url()) && chatCalls().length === c0, page.url())
+  // OP4 D-799 '홈으로 가 줘' — 한 글자 이름이라 찾기가 못 잡던 말
+  await page.goto(BASE + '/assistant', { waitUntil: 'networkidle' })
+  await page.getByTestId('assistant-page').waitFor()
+  await page.getByTestId('as-input').fill('홈으로 가 줘')
+  await page.getByTestId('as-send').click()
+  await page.waitForFunction(() => location.pathname === '/', null, { timeout: 8000 }).catch(() => {})
+  check("OP4 AI 비서 '홈으로 가 줘' → 오늘 화면(AI 0)", new URL(page.url()).pathname === '/' && chatCalls().length === c0, page.url())
   // D-767 AI 비서 — 업체 판정 한 장(규칙) 먼저 → AI 가 이어서 설명 · 업체 한 줄은 AI 0
   await page.goto(BASE + '/assistant', { waitUntil: 'networkidle' })
   await page.getByTestId('assistant-page').waitFor()
@@ -923,6 +1044,13 @@ setEnv()
   await page.getByTestId('ai-assist-ask-send').click()
   await page.waitForURL(/\/tools\/tax\?m=calc&c=t2/, { timeout: 8000 }).catch(() => {})
   check("E2 오른쪽 AI 도우미 '급여 계산기 열어 줘' → 계산기(AI 0)", /\/tools\/tax\?m=calc&c=t2/.test(page.url()), page.url())
+  // JN5 D-802 화면 손짓 — 모듈 대화창에서도 그 자리에서('뒤로 가 줘' → 앞 화면 · AI 비서로 넘기지 않음)
+  await page.goto(BASE + '/tools/policy-funding', { waitUntil: 'networkidle' })
+  await openChat(page)
+  await page.getByTestId('chat-input').fill('뒤로 가 줘')
+  await page.getByTestId('chat-send').click()
+  await page.waitForURL(/\/tools\/tax\?m=calc&c=t2/, { timeout: 8000 }).catch(() => {})
+  check("JN5 모듈 대화창 '뒤로 가 줘' → 앞 화면(세금 계산기)으로 · AI 비서로 안 넘어감", /\/tools\/tax\?m=calc&c=t2/.test(page.url()) && !/\/assistant/.test(page.url()), page.url())
   await page.goto(BASE + '/tools/policy-funding', { waitUntil: 'networkidle' })
   await openChat(page)
   check('E3 모듈 대화창에 마이크', (await page.getByTestId('chat-mic').count()) === 1)
