@@ -59,6 +59,8 @@ export function commandHandoff(
   if (plan.kind === 'todo-edit' && plan.cmd.casual) return null
   // D-771 '잔금 받았어' 처럼 묻는 말일 수도 있는 것은 그 대화창이 그대로 답한다(분명히 '입금 처리해 줘' 라고 할 때만 AI 비서로)
   if (plan.kind === 'fee' && !plan.cmd.sure) return null
+  // D-797 · D-798 '보냈어 · 받았어' 도 같은 원칙 — 그 대화창이 그대로 답하고, 분명히 시킨 말('보낸 걸로 해 줘')만 AI 비서로
+  if ((plan.kind === 'sent-tick' || plan.kind === 'doc-tick') && !plan.cmd.sure) return null
   // D-778 '주유비 6만 원 썼어' 처럼 시킨 말이 아닌 돈 이야기도 그 대화창이 그대로
   if (plan.kind === 'money-write' && plan.cmd.ask) return null
   if (plan.kind === 'client' && plan.ask.kind === 'verdict' && opts.skipVerdict) return null
@@ -68,6 +70,6 @@ export function commandHandoff(
   if (focus && (plan.kind === 'client' || plan.kind === 'history')) return null
   if (!opts.allowAssistant) return null
   // 이름 없이 말한 업체 일은 이름을 붙여 넘긴다(AI 비서 새 대화는 그 업체를 모른다)
-  const ask = focus && (plan.kind === 'fee' || plan.kind === 'stage' || plan.kind === 'client-edit' || plan.kind === 'memo' || plan.kind === 'design' || (plan.kind === 'grants' && plan.ask.clientId === focus.id)) ? `${focus.companyName} ${t}` : t
+  const ask = focus && (plan.kind === 'fee' || plan.kind === 'stage' || plan.kind === 'client-edit' || plan.kind === 'sent-tick' || plan.kind === 'doc-tick' || plan.kind === 'memo' || plan.kind === 'design' || (plan.kind === 'grants' && plan.ask.clientId === focus.id)) ? `${focus.companyName} ${t}` : t
   return { path: `/assistant?ask=${encodeURIComponent(ask.slice(0, 1000))}`, toast: 'AI 비서에서 바로 하고 있어요 — 작업판에서 진행이 보여요', label: `AI 비서가 바로 하기 — ${planHeard(plan)}` }
 }

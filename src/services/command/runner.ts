@@ -29,6 +29,8 @@ export interface RunEnv {
   loadMoney?: () => Promise<{ subscriptions: Subscription[]; expenses: Expense[]; settings: FinanceSettings; incomes: Income[] }>
   /** D-787 지원사업 공고(직접 넣은 것 + 받아 온 것 — 지원사업 화면과 같은 목록) */
   loadGrants?: () => Promise<GrantNotice[]>
+  /** D-797 고객에게 가는 글의 보내는 사람 줄(보낼 안내 판과 같은 글이 되게 — useSenderLine) */
+  sender?: string
   /** D-794 고객이 올리고 아직 서류함에 안 넣은 파일 수(업체 id → 수) — 오늘 '받은 서류' 와 같은 서버 값 */
   loadUploads?: () => Promise<Map<string, number>>
   /** 끝난 순간 그 화면을 보고 있나(보고 있으면 작업판에 '끝남' 줄을 남기지 않는다) */
@@ -118,7 +120,7 @@ export async function runCommand(plan: CommandPlan, env: RunEnv): Promise<Comman
       else if (plan.ask.kind === 'text') {
         // D-773 보낼 문구 — 보낼 안내 판과 같은 글(그 업체 것만)
         const [{ clientTextResult }, { outboundNotices, NOTICE_KIND_WORD }] = await Promise.all([import('./clientCommand'), import('../outbound')])
-        result = clientTextResult(plan.ask, record, outboundNotices([record], env.today), NOTICE_KIND_WORD, env.today)
+        result = clientTextResult(plan.ask, record, outboundNotices([record], env.today, env.sender ?? ''), NOTICE_KIND_WORD, env.today)
       } else {
         const { buildInsights } = await import('../clientInsights')
         result = clientVerdictResult(plan.ask, record, buildInsights(record, env.today, [], env.usable ?? (() => true)))

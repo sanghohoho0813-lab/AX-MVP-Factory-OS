@@ -101,7 +101,7 @@ export function commandOf(v: unknown): CommandResult | null {
       .filter((x): x is Record<string, unknown> => !!x && typeof x.path === 'string' && String(x.path).startsWith('/'))
       .slice(0, 4)
       .map((x) => ({ label: s(x.label, 40), path: s(x.path, 600) })),
-    ...(Array.isArray(r.says) ? { says: arr(r.says).map((x) => s(x, 80)).filter(Boolean).slice(0, 32) } : {}),
+    ...(Array.isArray(r.says) ? { says: arr(r.says).map((x) => s(x, 80)).filter(Boolean).slice(0, 36) } : {}),
     ...(r.call && typeof r.call === 'object' && /^\+?\d{7,15}$/.test(String((r.call as Record<string, unknown>).tel ?? '')) ? { call: { label: s((r.call as Record<string, unknown>).label, 20) || '전화 걸기', tel: String((r.call as Record<string, unknown>).tel) } } : {}),
     aiText: s(r.aiText, 8000),
   }

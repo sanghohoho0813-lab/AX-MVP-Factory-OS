@@ -9,6 +9,7 @@
 import { useContext, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { AuthContext } from '../../auth/authContext'
 import { useViewingPilot } from '../../auth/osAccess'
+import { useSenderLine } from '../layout/useCurrentUser'
 import { createJournalEntry } from '../../services/journalService'
 import type { TodoCommandItem } from '../../services/homeAsk/todoCommand'
 import { planCommand } from '../../services/command/router'
@@ -250,8 +251,13 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
   // D-769 말로 쓰기 — 메모 · 비용/매출 적기 · 방금 거 취소 · 설정 말(바로 하고 결과 한 장에 [되돌리기])
   const quick = useQuickAct({ clientName: (id) => byId.get(id)?.companyName ?? '', onRecorded })
   // D-771 말로 수금 확인 — '○○ 잔금 받았어'(한 번 누르기) · '○○ 계약금 입금 처리해 줘'(바로 · 되돌리기) · D-775 영업 단계 · D-776 업체 정보 고치기. 저장 소식은 오늘 화면이 스스로 받는다(useClientSaveNews)
+  const senderLine = useSenderLine()
   const clientAct = useClientAct({
     records: () => clients,
+    // D-797 [보냈어요] — 보낼 안내 판과 같은 작업공간 · 같은 사람(대표가 팀장 화면을 볼 때는 보낸 글을 적지 않는다) · 같은 보내는 사람 줄
+    workspaceId: () => auth?.currentWorkspaceId ?? null,
+    logOwner: () => (viewingNow ? '' : (auth?.session?.user.id ?? 'local')),
+    sender: () => senderLine,
     onGo: (path, toast) => {
       navigate(path)
       showToast(toast)
@@ -278,7 +284,21 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
   const command = (raw: string): boolean => {
     if (docs.length > 0) return false
     // D-780 [+] 로 업체를 골라 두었으면 이름을 말하지 않아도 그 업체 일로('전화번호 뭐야' · '잔금 받았어')
-    const plan = planCommand(raw, { today: todayLocalDate(), clients, aliases: homeAliases(), basic: customer, focusClientId: pinned || undefined })
+    const planCtx = { today: todayLocalDate(), clients, aliases: homeAliases(), basic: customer, focusClientId: pinned || undefined }
+    let plan = planCommand(raw, planCtx)
+    // D-797 · D-798 '○○ 안내 보냈어' · '○○ 사업자등록증 받았어' — 맞는 안내 · 서류가 없으면 가로채지 않고 그 말의 다음 뜻(할 일 끝내기 · 보통 물음)으로
+    if (plan?.kind === 'sent-tick' || plan?.kind === 'doc-tick') {
+      const took = plan.kind === 'sent-tick' ? clientAct.runSent(raw, plan.cmd) : clientAct.runDoc(raw, plan.cmd)
+      if (took) {
+        todo.fold()
+        todoEdit.fold()
+        quick.fold()
+        setText('')
+        setOpen(true)
+        return true
+      }
+      plan = planCommand(raw, { ...planCtx, skip: ['sent-tick', 'doc-tick'] })
+    }
     if (!plan) return false
     if (plan.kind === 'todo') return todoOf(raw, plan.items)
     if (plan.kind === 'fee' || plan.kind === 'stage' || plan.kind === 'client-edit') {
@@ -324,7 +344,7 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
     setText('')
     setOpen(true)
     setRuns((cur) => [...cur.slice(-3), { id, q, result: null }])
-    void runCommand(plan, { workspaceId: auth?.currentWorkspaceId ?? null, today: todayLocalDate(), clients, records: clients, loadMoney, loadGrants: () => loadGrantNotices(auth?.currentWorkspaceId ?? null), loadUploads: () => loadUploadWaiting(auth?.currentWorkspaceId ?? null), loadJournal: () => listJournal(auth?.currentWorkspaceId ?? null), source: 'home', path: '/', seenIf: watching })
+    void runCommand(plan, { workspaceId: auth?.currentWorkspaceId ?? null, today: todayLocalDate(), clients, records: clients, loadMoney, loadGrants: () => loadGrantNotices(auth?.currentWorkspaceId ?? null), loadUploads: () => loadUploadWaiting(auth?.currentWorkspaceId ?? null), sender: senderLine, loadJournal: () => listJournal(auth?.currentWorkspaceId ?? null), source: 'home', path: '/', seenIf: watching })
       .then((result) => {
         setRuns((cur) => cur.map((r) => (r.id === id ? { ...r, result } : r)))
         // D-770 켜 두었으면 결과 한 줄을 소리로

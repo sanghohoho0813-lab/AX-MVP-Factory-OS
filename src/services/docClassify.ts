@@ -18,6 +18,7 @@ import { looksLikeRealEstateRegistry, parseKoreanDate } from './koreanDocParser'
 import { fixDateNoise } from './ocrNumbers'
 import { bizNoChecksumOk } from './docAutoFill'
 import { editDistance, jamoOf } from './jamo'
+import { BUILTIN_NAME_HINTS } from './docNameHints'
 
 export type ClassifyConfidence = 'sure' | 'maybe' | 'unknown'
 
@@ -105,16 +106,6 @@ const BUILTIN_SIGNALS: Record<string, Signal[]> = {
   ],
 }
 
-/** 파일 이름에서 잡는 힌트 — 글자를 못 읽어도 이름은 있다 */
-const BUILTIN_NAME_HINTS: Record<string, RegExp> = {
-  businessRegistration: /사업자\s*등록증|사업자등록/,
-  corporateRegistry: /등기부|등기사항|등기\s*전부/,
-  representativeId: /신분증|주민등록증|운전면허|여권/,
-  smeCertificate: /중소기업\s*확인/,
-  healthInsurance: /건강보험|득실/,
-  cretopReport: /크레탑|cretop|기업\s*종합\s*보고서|kodata/i,
-  payrollRoster: /가입자|4대\s*보험|피보험자|사원\s*명부|직원\s*명부/,
-}
 
 /**
  * 기본 10종에 없지만 자주 오는 서류.

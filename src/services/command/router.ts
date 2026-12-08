@@ -28,6 +28,7 @@ import { weekAsk, type WeekAsk } from './weekCommand'
 import { historyAsk, type HistoryAsk } from './historyCommand'
 import { inboxAsk, type InboxAsk } from './inboxCommand'
 import { nowAsk, type NowAsk } from './nowCommand'
+import { docTick, sentTick, type DocTick, type SentTick } from './tickCommand'
 import { memoCommand, moneyWrite, refuseAsk, settingCommand, undoCommand, type MemoCommand, type MoneyWrite, type RefuseCommand, type SettingCommand } from './writeCommand'
 
 export type CommandPlan =
@@ -66,6 +67,9 @@ export type CommandPlan =
   /** D-775 영업 단계 옮기기 · D-776 업체 정보 고치기 */
   | { kind: 'stage'; cmd: StageCommand }
   | { kind: 'client-edit'; cmd: ClientEditCommand }
+  /** D-797 말로 [보냈어요] · D-798 말로 서류 받음 — 맞는 안내 · 서류가 없으면 부르는 쪽이 skip 으로 다시 읽는다 */
+  | { kind: 'sent-tick'; cmd: SentTick }
+  | { kind: 'doc-tick'; cmd: DocTick }
   /** D-769 말로 쓰기 — 메모 · 비용/매출 적기 · 방금 거 취소 · 설정 */
   | { kind: 'memo'; cmd: MemoCommand }
   | { kind: 'money-write'; cmd: MoneyWrite }
@@ -77,6 +81,8 @@ export type CommandPlan =
 
 export interface PlanContext {
   today: string
+  /** 이 갈래는 건너뛴다 — '보냈어 · 받았어' 에 맞는 안내 · 서류가 없을 때 그 말의 다음 뜻(할 일 끝내기 · 보통 물음)으로(D-797 · D-798) */
+  skip?: readonly CommandPlan['kind'][]
   clients: readonly NamedClient[]
   aliases?: Readonly<Record<string, string>>
   /** 고객 계정(기본 OS 만 · D-563) — 전문 모듈(급여 계산 · 절세 설계 · 세금 계산기)로 가는 길은 열지 않는다 */
@@ -196,6 +202,11 @@ function planAll(raw: string, ctx: PlanContext): CommandPlan | null {
   // 1 할 일 넣기
   const todos = todoCommand(text, ctx.today, ctx.clients, ctx.aliases ?? {})
   if (todos) return { kind: 'todo', items: todos }
+  // 1°° 서류 받음(D-798) — '○○ 사업자등록증 받았어'(돈 이름 · 금액이 있는 말은 아래 수금 확인이 받는다 · '원천징수영수증' 의 '원' 이 돈으로 읽히지 않게 그보다 먼저)
+  if (!ctx.skip?.includes('doc-tick')) {
+    const doc = docTick(scoped, ctx.clients, ctx.aliases ?? {})
+    if (doc) return { kind: 'doc-tick', cmd: doc }
+  }
   // 1° 수금 확인(D-771) — '○○ 잔금 받았어' · '○○ 계약금 입금 처리해 줘'(할 일 끝내기의 '입금했어' 보다 먼저 · 안 받은 돈이 없으면 부르는 쪽이 보통 물음으로)
   const fee = feeCommand(scoped, ctx.clients, ctx.aliases ?? {})
   if (fee) return { kind: 'fee', cmd: fee }
@@ -204,6 +215,11 @@ function planAll(raw: string, ctx: PlanContext): CommandPlan | null {
   if (stage) return { kind: 'stage', cmd: stage }
   const edit0 = clientEditCommand(scoped, ctx.clients, ctx.aliases ?? {})
   if (edit0) return { kind: 'client-edit', cmd: edit0 }
+  // 1′°° 보냈어요(D-797) — '○○ 미팅 안내 보냈어' 가 할 일 끝내기('…보냈어')로 읽히기 전에(보낼 안내가 없으면 부르는 쪽이 건너뛰고 다시 읽는다)
+  if (!ctx.skip?.includes('sent-tick')) {
+    const sent = sentTick(scoped, ctx.clients, ctx.aliases ?? {})
+    if (sent) return { kind: 'sent-tick', cmd: sent }
+  }
   // 1′° 업체 최근 기록(D-793) — '○○ 최근에 뭐 했어' 가 할 일 끝내기('…했어')로 읽히지 않게 그보다 먼저(지난 일을 묻는 말만)
   const hist = historyAsk(scoped, ctx.clients, ctx.aliases ?? {})
   if (hist) return { kind: 'history', ask: hist }
@@ -343,7 +359,7 @@ export function planHeard(p: CommandPlan): string {
   if (p.kind === 'notices') return '오늘 보낼 안내'
   if (p.kind === 'help') return '말로 시킬 수 있는 것'
   if (p.kind === 'brief') return '오늘 브리핑'
-  if (p.kind === 'fee' || p.kind === 'stage' || p.kind === 'client-edit') return p.cmd.heard
+  if (p.kind === 'fee' || p.kind === 'stage' || p.kind === 'client-edit' || p.kind === 'sent-tick' || p.kind === 'doc-tick') return p.cmd.heard
   if (p.kind === 'memo') return '메모 남기기'
   if (p.kind === 'money-write') return p.cmd.kind === 'expense' ? '비용 적기' : '매출 적기'
   if (p.kind === 'undo') return '방금 한 일 되돌리기'

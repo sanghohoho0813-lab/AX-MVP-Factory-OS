@@ -173,6 +173,8 @@ const CLIENT_SAYS: readonly { say: (name: string) => string; pro?: boolean }[] =
   { say: (n) => `${n} 서류 올리기 링크 줘` },
   { say: (n) => `${n} 정책자금 열어 줘`, pro: true },
   { say: (n) => `${n} 잔금 받았어` },
+  { say: (n) => `${n} 사업자등록증 받았어` },
+  { say: (n) => `${n} 미팅 안내 보냈어` },
   { say: (n) => `${n} 보낼 문구 줘` },
   { say: (n) => `${n} 보류로 해 줘` },
   { say: (n) => `${n} 메모해 줘 다음 주에 다시 통화하기로 함` },
@@ -182,7 +184,7 @@ export function helpResult(basic: boolean, sampleClient = ''): CommandResult {
   const groups = SAY_GROUPS.filter((g) => !(basic && g.pro))
   const name = sampleClient.replace(/\(주\)|㈜|주식회사/g, '').trim()
   const withClient = name ? CLIENT_SAYS.filter((c) => !(basic && c.pro)).map((c) => c.say(name)) : []
-  const says = [...groups.flatMap((g) => g.says.slice(0, 2)), ...withClient].slice(0, 32)
+  const says = [...groups.flatMap((g) => g.says.slice(0, 2)), ...withClient].slice(0, 36)
   return {
     kind: 'help',
     ok: true,

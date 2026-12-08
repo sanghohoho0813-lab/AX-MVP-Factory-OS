@@ -10,9 +10,8 @@ import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
 import { Check, Copy, Send } from 'lucide-react'
 import type { ClientOpsRecord } from '../../types/clientOps'
-import { NOTICE_KIND_WORD, outboundNotices, withNoticeSent, type OutboundNotice } from '../../services/outbound'
-import { listClients, saveClient } from '../../services/clientOpsService'
-import { listJournal, updateJournalEntry } from '../../services/journalService'
+import { NOTICE_KIND_WORD, outboundNotices, type OutboundNotice } from '../../services/outbound'
+import { markNoticeSent } from '../../services/noticeSend'
 import { copyText } from '../consulting/studioParts'
 import { useToast } from '../ui/toastContext'
 import { Button } from '../ui/Button'
@@ -136,21 +135,6 @@ function NoticeSheet({
   const [copied, setCopied] = useState<string | null>(null)
   const shown = all ? items : items.slice(0, SHOW)
 
-  const fresh = async (id: string): Promise<ClientOpsRecord | null> =>
-    (await listClients(workspaceId).catch(() => null))?.find((c) => c.id === id) ?? clients.find((c) => c.id === id) ?? null
-
-  /** 그 할 일을 끝냄 · 다시 엶 — 바뀌었으면 true(못 찾았거나 이미 그 상태 · 실패는 false) */
-  const setTodo = async (id: string, completed: boolean): Promise<boolean> => {
-    try {
-      const todo = (await listJournal(workspaceId)).find((e) => e.id === id)
-      if (!todo || todo.completed === completed) return false
-      await updateJournalEntry(todo, { completed })
-      return true
-    } catch {
-      return false
-    }
-  }
-
   const copy = async (n: OutboundNotice) => {
     const ok = await copyText(n.text)
     setCopied(ok ? n.key : null)
@@ -161,38 +145,15 @@ function NoticeSheet({
     if (busy) return
     setBusy(n.key)
     try {
-      const rec = await fresh(n.clientId)
-      if (!rec) throw new Error('업체를 찾지 못했어요')
-      const { record, undo } = withNoticeSent(rec, n, today)
-      onSaved(await saveClient(record))
-      // D-747 보낸 글 그대로 한 줄(못 적어도 '보냈어요' 는 그대로)
-      const sentAt = new Date().toISOString()
-      const sentId = `${n.key}:${sentAt}`
-      // import(…).then(m => m.함수()) 꼴은 쓰지 않는다(D-743 — 함수 실패를 조각 실패로 본다) · await 로 따로
-      const logged = (async () => {
-        if (!logOwner) return null
-        try {
-          const m = await import('../../services/outboundLog')
-          await m.recordSent(workspaceId, logOwner, { id: sentId, at: sentAt, clientId: n.clientId, companyName: n.companyName, title: n.title, text: n.text, kind: n.kind })
-          return m
-        } catch {
-          return null
-        }
-      })()
-      // D-668 다 받았다고 알렸다 → 그 요청은 끝났으니(withNoticeSent) 그 요청으로 만든 '받았는지 확인' 할 일도 같이 끝낸다(못 끝내도 안내는 보낸 것)
-      const todoDone = n.todoId ? await setTodo(n.todoId, true) : false
-      showToast(`${n.companyName} — 보낸 것으로 적었어요${n.mark.type === 'notice' && n.mark.closeReqId ? ` · 서류 요청을 끝냈어요${todoDone ? '(할 일도 완료)' : ''}` : ''}`, {
+      // D-797 [보냈어요] 한 번은 말로 한 '○○ 안내 보냈어' 와 같은 함수(기록 · 보낸 글 · 요청 끝내기 · 할 일 완료 · 되돌리기)
+      const r = await markNoticeSent(n, { workspaceId, logOwner, today, known: clients })
+      onSaved(r.saved)
+      showToast(`${n.companyName} — 보낸 것으로 적었어요${r.closedRequest ? ` · 서류 요청을 끝냈어요${r.todoDone ? '(할 일도 완료)' : ''}` : ''}`, {
         label: '되돌리기',
         onClick: () => {
           void (async () => {
             try {
-              const now = await fresh(n.clientId)
-              if (!now) throw new Error('missing')
-              onSaved(await saveClient(undo(now)))
-              if (todoDone && n.todoId) await setTodo(n.todoId, false)
-              // D-747 보낸 글 기록도 뺀다
-              const m = await logged
-              if (m && logOwner) await m.removeSent(workspaceId, logOwner, sentId, sentAt).catch(() => undefined)
+              onSaved(await r.undo())
               showToast('되돌렸어요 — 보낼 안내에 다시 보여요')
             } catch {
               showToast('되돌리지 못했어요 — 다시 눌러 주세요')

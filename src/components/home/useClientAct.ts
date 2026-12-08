@@ -6,6 +6,8 @@
  *   받았다는 말인데 안 받은 돈이 없으면 → 가로채지 않는다(보통 물음으로). 저장은 업체 돈 탭 [입금 확인] 과 같은 길(withFee).
  * D-775 영업 단계 — "미래상사 2차 미팅으로 옮겨 줘"(보드와 같은 함수 · 계약 완료는 화면으로 안내)
  * D-776 업체 정보 — "한솔테크 전화번호 010-…로 바꿔 줘" · 담당자 · 대표 · 직원 수 · 이메일
+ * D-797 보냈어요 — "한솔테크 미팅 안내 보냈어"(오늘 [보낼 안내] 판의 [보냈어요] 와 같은 함수 markNoticeSent)
+ * D-798 서류 받음 — "한솔테크 사업자등록증 받았어" · "한솔테크 서류 다 받았어"(서류함 받음 체크 · 요청한 서류 [받았어요] 와 같은 기록)
  */
 import { useRef, useState } from 'react'
 import { todayLocalDate } from '../../lib/appClock'
@@ -16,6 +18,9 @@ import { forgetUndo, rememberUndo } from '../../services/command/lastUndo'
 import type { CommandResult } from '../../services/command/types'
 import type { ClientEditCommand, StageCommand } from '../../services/command/clientEdit'
 import type { ActOutcome } from '../../services/command/clientEditResult'
+import type { DocTick, SentTick } from '../../services/command/tickCommand'
+import { applyDocTargets, DOC_ALL_ACTION, docAlreadyResult, docAskResult, docDoneResult, docNoneResult, docTargets, revertDocTargets, sentActionId, sentAskResult, sentChoices, sentDoneResult, sentNoneResult, sentPickResult, type DocTarget } from '../../services/command/tickRun'
+import { NOTICE_KIND_WORD, outboundNotices, type OutboundNotice } from '../../services/outbound'
 import type { ClientOpsRecord } from '../../types/clientOps'
 import { useToast } from '../ui/toastContext'
 
@@ -27,12 +32,28 @@ export interface ClientActState {
   undo?: () => Promise<void>
 }
 
-export function useClientAct(deps: { records: () => readonly ClientOpsRecord[]; onSaved?: (r: ClientOpsRecord) => void; /** 저장 대신 그 화면으로(계약 완료 창 — D-779) */ onGo?: (path: string, toast: string) => void }) {
+export function useClientAct(deps: {
+  records: () => readonly ClientOpsRecord[]
+  onSaved?: (r: ClientOpsRecord) => void
+  /** 저장 대신 그 화면으로(계약 완료 창 — D-779) */
+  onGo?: (path: string, toast: string) => void
+  /** D-797 [보냈어요] — 누르기 직전 기록을 새로 읽을 작업공간 · 보낸 글을 적을 사람(빈 값이면 안 적음) · 고객에게 가는 글의 보내는 사람 줄 */
+  workspaceId?: () => string | null
+  logOwner?: () => string
+  sender?: () => string
+}) {
   const { showToast } = useToast()
   const [state, setState] = useState<ClientActState | null>(null)
   const depsRef = useRef(deps)
   depsRef.current = deps
   const pending = useRef<{ cmd: FeeCommand; clientId: string } | null>(null)
+  const pendingSent = useRef<{ cmd: SentTick; clientId: string } | null>(null)
+  const pendingDoc = useRef<{ cmd: DocTick; clientId: string; targets: DocTarget[] } | null>(null)
+  const clearPending = () => {
+    pending.current = null
+    pendingSent.current = null
+    pendingDoc.current = null
+  }
   /** 되돌릴 때는 그때의 최신 판에 얹는다 — 그 사이 다른 칸을 고쳤으면(저장 소식으로 이 화면 목록이 더 새것) 그 판을 쓴다 */
   const latestOf = (saved: ClientOpsRecord): ClientOpsRecord => {
     const cur = depsRef.current.records().find((r) => r.id === saved.id)
@@ -73,10 +94,11 @@ export function useClientAct(deps: { records: () => readonly ClientOpsRecord[]; 
     const m = matchFees(cmd, record)
     if (!m.picked && m.choices.length === 0) {
       if (!cmd.sure) return false
-      pending.current = null
+      clearPending()
       setState({ q, result: feeNoneResult(cmd, record), busy: false })
       return true
     }
+    clearPending()
     pending.current = { cmd, clientId: record.id }
     if (m.picked && cmd.sure && m.exact) {
       setState({ q, result: feeAskResult(cmd, record, m.picked, today), busy: true })
@@ -89,7 +111,7 @@ export function useClientAct(deps: { records: () => readonly ClientOpsRecord[]; 
 
   /** D-775 · D-776 영업 단계 · 업체 정보 — 무엇을 할지는 clientEditResult 가 정한다(여기는 저장 · 되돌리기만) */
   const apply = async (q: string, pick: (m: typeof import('../../services/command/clientEditResult')) => ActOutcome) => {
-    pending.current = null
+    clearPending()
     setState({ q, result: null, busy: true })
     try {
       const out = pick(await import('../../services/command/clientEditResult'))
@@ -133,14 +155,125 @@ export function useClientAct(deps: { records: () => readonly ClientOpsRecord[]; 
     return true
   }
 
-  /** 결과 한 장의 단추 — 그 돈을 오늘 입금으로 */
-  const act = (feeId: string) => {
+  /* ---------------- D-797 보냈어요 ---------------- */
+  const noticesOf = (record: ClientOpsRecord, today: string): OutboundNotice[] => outboundNotices([record], today, depsRef.current.sender?.() ?? '')
+
+  const writeSent = async (q: string, cmd: SentTick, n: OutboundNotice) => {
+    const today = todayLocalDate()
+    setState((s) => (s ? { ...s, busy: true } : s))
+    try {
+      const { markNoticeSent } = await import('../../services/noticeSend')
+      const r = await markNoticeSent(n, { workspaceId: depsRef.current.workspaceId?.() ?? null, logOwner: depsRef.current.logOwner?.() ?? '', today, known: depsRef.current.records() })
+      depsRef.current.onSaved?.(r.saved)
+      pendingSent.current = null
+      const undo = async () => {
+        depsRef.current.onSaved?.(await r.undo())
+      }
+      const result = sentDoneResult(r.saved, n, cmd.heard, { closedRequest: r.closedRequest, todoDone: r.todoDone, left: noticesOf(r.saved, today).length })
+      setState({ q, result, busy: false, undo })
+      rememberUndo(`보낸 안내 — ${n.companyName} ${NOTICE_KIND_WORD[n.kind] ?? '안내'}`, undo)
+      speakResult(result.title)
+    } catch (e) {
+      const title = errorText(e, '보낸 것으로 적지 못했어요 — 오늘 [보낼 안내] 에서 눌러 주세요')
+      setState((s) => (s ? { ...s, busy: false } : s))
+      showToast(title)
+    }
+  }
+
+  /** 맡았으면 true — 보냈다는 말인데 그 업체에 보낼 안내가 없으면 false(그 말의 다음 뜻으로) */
+  const runSent = (raw: string, cmd: SentTick): boolean => {
+    const q = raw.trim()
+    const record = depsRef.current.records().find((r) => r.id === cmd.clientId)
+    if (!record) return false
+    const choices = sentChoices(cmd, noticesOf(record, todayLocalDate()))
+    if (!choices.length) {
+      if (!cmd.sure) return false
+      clearPending()
+      setState({ q, result: sentNoneResult(cmd, record), busy: false })
+      return true
+    }
+    clearPending()
+    pendingSent.current = { cmd, clientId: record.id }
+    if (choices.length === 1 && cmd.sure) {
+      setState({ q, result: sentAskResult(cmd, record, choices[0]), busy: true })
+      void writeSent(q, cmd, choices[0])
+      return true
+    }
+    setState({ q, result: choices.length === 1 ? sentAskResult(cmd, record, choices[0]) : sentPickResult(cmd, record, choices), busy: false })
+    return true
+  }
+
+  /* ---------------- D-798 서류 받음 ---------------- */
+  const writeDoc = async (q: string, cmd: DocTick, record: ClientOpsRecord, targets: readonly DocTarget[]) => {
+    const today = todayLocalDate()
+    if (!targets.length) return
+    setState((s) => (s ? { ...s, busy: true } : s))
+    try {
+      const { saveClient, withDocument } = await import('../../services/clientOpsService')
+      const saved = await saveClient(applyDocTargets(record, targets, today, withDocument))
+      depsRef.current.onSaved?.(saved)
+      pendingDoc.current = null
+      const undo = async () => {
+        const back = await saveClient(revertDocTargets(latestOf(saved), targets, withDocument))
+        depsRef.current.onSaved?.(back)
+      }
+      const result = docDoneResult(saved, targets, cmd.heard, today)
+      setState({ q, result, busy: false, undo })
+      rememberUndo(`서류 받음 — ${record.companyName} ${targets[0].label}${targets.length > 1 ? ` 외 ${targets.length - 1}가지` : ''}`, undo)
+      speakResult(result.title)
+    } catch (e) {
+      const title = errorText(e, '받음으로 적지 못했어요 — 서류함에서 직접 눌러 주세요')
+      setState((s) => (s ? { ...s, busy: false } : s))
+      showToast(title)
+    }
+  }
+
+  /** 맡았으면 true — 받았다는 말인데 어느 서류인지 못 찾으면 false(그 말의 다음 뜻으로) */
+  const runDoc = (raw: string, cmd: DocTick): boolean => {
+    const q = raw.trim()
+    const record = depsRef.current.records().find((r) => r.id === cmd.clientId)
+    if (!record) return false
+    const m = docTargets(cmd, record, todayLocalDate())
+    if (!m.targets.length) {
+      if (!m.already.length && !cmd.sure) return false
+      clearPending()
+      setState({ q, result: m.already.length ? docAlreadyResult(cmd, record, m.already) : docNoneResult(cmd, record), busy: false })
+      return true
+    }
+    clearPending()
+    pendingDoc.current = { cmd, clientId: record.id, targets: m.targets }
+    // 분명히 시킨 말이고 어느 서류인지 하나로 정해졌을 때(또는 '다 받았어')만 바로 — 아니면 한 번 누르게
+    if (cmd.sure && !m.guessed && (m.targets.length === 1 || cmd.all)) {
+      setState({ q, result: docAskResult(cmd, record, m.targets), busy: true })
+      void writeDoc(q, cmd, record, m.targets)
+      return true
+    }
+    setState({ q, result: docAskResult(cmd, record, m.targets), busy: false })
+    return true
+  }
+
+  /** 결과 한 장의 단추 — 그 돈을 오늘 입금으로 · 그 안내를 보낸 것으로 · 그 서류를 받음으로 */
+  const act = (id: string) => {
     const cur = state
+    if (!cur || cur.busy) return
+    if (id.startsWith('sent:')) {
+      const p = pendingSent.current
+      const record = p ? depsRef.current.records().find((r) => r.id === p.clientId) : undefined
+      const n = record ? noticesOf(record, todayLocalDate()).find((x) => sentActionId(x) === id) : undefined
+      if (p && n) void writeSent(cur.q, p.cmd, n)
+      return
+    }
+    if (id.startsWith('doc:')) {
+      const p = pendingDoc.current
+      const record = p ? depsRef.current.records().find((r) => r.id === p.clientId) : undefined
+      if (p && record) void writeDoc(cur.q, p.cmd, record, id === DOC_ALL_ACTION ? p.targets : p.targets.filter((t) => t.id === id))
+      return
+    }
     const p = pending.current
-    if (!cur || cur.busy || !p) return
+    if (!p) return
     const record = depsRef.current.records().find((r) => r.id === p.clientId)
     if (!record) return
-    void write(cur.q, p.cmd, record, feeId)
+    void write(cur.q, p.cmd, record, id)
   }
 
   const undo = async () => {
@@ -154,7 +287,7 @@ export function useClientAct(deps: { records: () => readonly ClientOpsRecord[]; 
       showToast('되돌렸어요')
     } catch (e) {
       setState({ ...cur, busy: false })
-      showToast(errorText(e, '되돌리지 못했어요 — 업체 돈 탭에서 직접 고쳐 주세요'))
+      showToast(errorText(e, '되돌리지 못했어요 — 업체 화면에서 직접 고쳐 주세요'))
     }
   }
 
@@ -163,10 +296,12 @@ export function useClientAct(deps: { records: () => readonly ClientOpsRecord[]; 
     runFee: run,
     runStage,
     runEdit,
+    runSent,
+    runDoc,
     act,
     undo: () => void undo(),
     close: () => {
-      pending.current = null
+      clearPending()
       setState(null)
     },
     fold: () => setState((s) => (s && !s.busy ? null : s)),

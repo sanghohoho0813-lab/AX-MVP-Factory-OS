@@ -35,6 +35,7 @@ import { homeAliases } from '../services/homeAsk/homeAskStore'
 import { AuthContext } from '../auth/authContext'
 import { useAiAssistAccess } from '../auth/ownerAiAccess'
 import { useViewingPilot } from '../auth/osAccess'
+import { useSenderLine } from '../components/layout/useCurrentUser'
 import { useToast } from '../components/ui/toastContext'
 import { copyText } from '../lib/copyText'
 import { errorText } from '../lib/errorText'
@@ -353,8 +354,13 @@ export function AssistantPage() {
   // D-769 말로 쓰기 — 메모 · 비용/매출 적기 · 방금 거 취소 · 설정 말(오늘 대화창과 같은 길)
   const quick = useQuickAct({ clientName, onRecorded: () => void listJournal(ws).then(setJournal).catch(() => undefined) })
   // D-771 말로 수금 확인 · D-775 영업 단계 · D-776 업체 정보 — 오늘 대화창과 같은 길
+  const senderLine = useSenderLine()
   const clientAct = useClientAct({
     records: () => clients,
+    // D-797 [보냈어요] — 보낼 안내 판과 같은 작업공간 · 같은 사람 · 같은 보내는 사람 줄
+    workspaceId: () => ws,
+    logOwner: () => (viewing ? '' : owner),
+    sender: () => senderLine,
     onGo: (path, toast) => {
       navigate(path)
       showToast(toast)
@@ -366,7 +372,19 @@ export function AssistantPage() {
     const start = base ?? active
     if ((!question && !attach.length) || busyMap[start.id] || access === 'no' || access === 'setup' || viewing) return
     // D-761 말 한 마디로 일 시키기 — 화면 열기 · 할 일 넣기는 바로 · 급여 계산 · 콘텐츠 · 일정은 모듈이 먼저 결과(규칙) → AI 는 그 결과로 설명
-    const plan: CommandPlan | null = attach.length || plain ? null : planCommand(question, { today, clients, aliases: homeAliases(), focusClientId: start.clientId || undefined })
+    const planCtx = { today, clients, aliases: homeAliases(), focusClientId: start.clientId || undefined }
+    let plan: CommandPlan | null = attach.length || plain ? null : planCommand(question, planCtx)
+    // D-797 · D-798 '보냈어 · 받았어' — 맞는 안내 · 서류가 없으면 가로채지 않고 그 말의 다음 뜻으로
+    if (plan?.kind === 'sent-tick' || plan?.kind === 'doc-tick') {
+      if (plan.kind === 'sent-tick' ? clientAct.runSent(question, plan.cmd) : clientAct.runDoc(question, plan.cmd)) {
+        setText('')
+        todo.fold()
+        todoEdit.fold()
+        quick.fold()
+        return
+      }
+      plan = planCommand(question, { ...planCtx, skip: ['sent-tick', 'doc-tick'] })
+    }
     if (plan?.kind === 'open') {
       setText('')
       navigate(plan.path)
@@ -450,7 +468,7 @@ export function AssistantPage() {
     let moduleResult: CommandResult | null = null
     if (runnable(plan)) {
       try {
-        moduleResult = await runCommand(plan, { workspaceId: ws, today, clients, records: clients, usable: (k: string) => featureUsable(ent, k), loadMoney, loadGrants: () => loadGrantNotices(ws), loadUploads: () => loadUploadWaiting(ws), loadJournal: async () => journal, source: 'assistant', path: `/assistant?c=${conv.id}`, seenIf: () => mountedRef.current && activeIdRef.current === conv.id && document.visibilityState === 'visible' })
+        moduleResult = await runCommand(plan, { workspaceId: ws, today, clients, records: clients, usable: (k: string) => featureUsable(ent, k), loadMoney, loadGrants: () => loadGrantNotices(ws), loadUploads: () => loadUploadWaiting(ws), sender: senderLine, loadJournal: async () => journal, source: 'assistant', path: `/assistant?c=${conv.id}`, seenIf: () => mountedRef.current && activeIdRef.current === conv.id && document.visibilityState === 'visible' })
       } catch {
         moduleResult = null
       }

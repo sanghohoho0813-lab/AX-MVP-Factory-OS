@@ -52,6 +52,11 @@ import { historyAsk } from '../command/historyCommand'
 import { runHistoryAsk } from '../command/historyRun'
 import { inboxAsk, leadsResult, uploadsResult } from '../command/inboxCommand'
 import { nowAsk, nowResult } from '../command/nowCommand'
+import { docTick, sentTick } from '../command/tickCommand'
+import { applyDocTargets, DOC_ALL_ACTION, docAlreadyResult, docAskResult, docDoneResult, docNoneResult, docTargets, docTokens, revertDocTargets, sentActionId, sentAskResult, sentChoices, sentDoneResult, sentNoneResult, sentPickResult } from '../command/tickRun'
+import { openRequests, requestProgress } from '../docRequests'
+import { outboundNotices as obNotices, withNoticeSent } from '../outbound'
+import { withDocument as withDoc } from '../clientOpsService'
 import type { Job } from '../jobs/jobBus'
 import { memoCommand, moneyWrite, settingCommand, spokenWon, undoCommand } from '../command/writeCommand'
 import { forgetUndo, peekUndo, rememberUndo, runLastUndo } from '../command/lastUndo'
@@ -680,7 +685,7 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   const hp = helpResult(false, '한솔테크(주)')
   const hb = helpResult(true, '한솔테크(주)')
   const notHeard = [...SAY_GROUPS.flatMap((g) => g.says), ...(hp.says ?? [])].filter((say) => planCommand(say, { today: T, clients: cs }) === null && commandHandoff(say, T, { allowAssistant: true, clients: cs, search: (q) => (/일정/.test(q) ? [{ key: 'calendar', kind: 'screen', label: '일정', sublabel: '', path: '/ops/calendar' }] : []) }) === null)
-  check('D-768 도움말에 적은 말은 길잡이가 전부 알아듣는다(하나라도 못 알아들으면 실패) · 업체 이름을 넣은 보기 · 고객 계정엔 전문 모듈 보기 0', notHeard.length === 0 && (hp.says ?? []).some((x) => x === '한솔테크 전화번호 뭐야') && !(hb.says ?? []).some((x) => /월급|계산기|정책자금/.test(x)) && (hp.says ?? []).length <= 32 && (hp.says ?? []).includes('한솔테크 메모해 줘 다음 주에 다시 통화하기로 함') && (hp.says ?? []).includes('한솔테크 최근에 뭐 했어') && (hp.says ?? []).includes('한솔테크에 맞는 지원사업 뭐 있어') && (hp.says ?? []).includes('한솔테크 청년 2명 뽑으면 얼마 받아') && (hp.says ?? []).includes('한솔테크 보낼 문구 줘') && (hp.says ?? []).includes('한솔테크 잔금 받았어') && (hp.says ?? [])[0] === '오늘 브리핑해 줘', { notHeard, says: hp.says })
+  check('D-768 도움말에 적은 말은 길잡이가 전부 알아듣는다(하나라도 못 알아들으면 실패) · 업체 이름을 넣은 보기 · 고객 계정엔 전문 모듈 보기 0', notHeard.length === 0 && (hp.says ?? []).some((x) => x === '한솔테크 전화번호 뭐야') && !(hb.says ?? []).some((x) => /월급|계산기|정책자금/.test(x)) && (hp.says ?? []).length <= 36 && (hp.says ?? []).includes('한솔테크 미팅 안내 보냈어') && (hp.says ?? []).includes('한솔테크 사업자등록증 받았어') && (hp.says ?? []).includes('한솔테크 메모해 줘 다음 주에 다시 통화하기로 함') && (hp.says ?? []).includes('한솔테크 최근에 뭐 했어') && (hp.says ?? []).includes('한솔테크에 맞는 지원사업 뭐 있어') && (hp.says ?? []).includes('한솔테크 청년 2명 뽑으면 얼마 받아') && (hp.says ?? []).includes('한솔테크 보낼 문구 줘') && (hp.says ?? []).includes('한솔테크 잔금 받았어') && (hp.says ?? [])[0] === '오늘 브리핑해 줘', { notHeard, says: hp.says })
   // D-769 말로 쓰기
   const mm = (q: string) => {
     const m = memoCommand(q, cs)
@@ -1106,6 +1111,68 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   const em = clientInfoResult(clientAsk('한솔테크 이메일 뭐야', cs) as never, normalizeClientOps({ id: 'c3', companyName: '한솔테크(주)', contactEmail: 'ceo@hansol.example' } as never), T)
   check("D-796 이메일 한 줄 — 업체 기록 그대로 · 안 적었으면 '아직 안 적었어요'", em.rows[0].label === '이메일' && em.rows[0].value === 'ceo@hansol.example' && clientInfoResult(clientAsk('한솔테크 이메일 뭐야', cs) as never, rec, T).rows[0].value === '아직 안 적었어요', em.rows)
   check("D-796 뜨는 주제는 그 화면으로('이번 주 뜨는 주제 뭐야' · '요즘 인기 있는 주제 알려 줘') — 뽑아 달라는 말은 그대로 콘텐츠 / '○○ 서류 올리기 링크 줘' → 서류함의 링크 판(?uplink=1)", pk('이번 주 뜨는 주제 뭐야') === 'open:/marketing/youtube' && pk('요즘 인기 있는 주제 알려 줘') === 'open:/marketing/youtube' && pk('뜨는 주제로 콘텐츠 3개 뽑아 줘') === 'content' && pk('한솔테크 서류 올리기 링크 줘') === 'open:/ops/clients/c3?tab=docs&uplink=1' && pk('한솔테크 서류 올리기 링크 만들어 줘') === 'open:/ops/clients/c3?tab=docs&uplink=1' && pk('한솔테크 서류 요청 문구 줘') === 'client:text:', [pk('이번 주 뜨는 주제 뭐야'), pk('요즘 인기 있는 주제 알려 줘'), pk('뜨는 주제로 콘텐츠 3개 뽑아 줘'), pk('한솔테크 서류 올리기 링크 줘'), pk('한솔테크 서류 요청 문구 줘')])
+}
+
+// 30. D-797 말로 [보냈어요] · D-798 말로 서류 받음
+{
+  const T = '2026-12-09'
+  const cs = [{ id: 'c1', companyName: '㈜한빛푸드' }, { id: 'c2', companyName: '대성정밀' }, { id: 'c3', companyName: '한솔테크(주)' }]
+  const pk = (q: string, skip?: ('sent-tick' | 'doc-tick')[], focus?: string) => {
+    const p = planCommand(normalizeSpoken(q), { today: T, clients: cs, skip, focusClientId: focus })
+    if (!p) return 'null'
+    if (p.kind === 'sent-tick') return `sent:${p.cmd.kinds.join('+')}${p.cmd.sure ? ':sure' : ''}`
+    if (p.kind === 'doc-tick') return `doc${p.cmd.all ? ':all' : ''}${p.cmd.sure ? ':sure' : ''}`
+    if (p.kind === 'client') return `client:${p.ask.kind}`
+    return p.kind
+  }
+  // D-797 말 읽기
+  check("D-797 보냈다는 말 — '○○ 미팅 안내 보냈어' · '○○ 서류 요청 보냈어' · '○○ 입금 안내 카톡 보낸 걸로 해 줘'(분명히 시킨 말) · '○○ 안내 보냈어' · '○○한테 첫 인사 문자 보냈어요'", pk('한솔테크 미팅 안내 보냈어') === 'sent:meet' && pk('한솔테크 서류 요청 보냈어') === 'sent:docs+got' && pk('한솔테크 입금 안내 카톡 보낸 걸로 해 줘') === 'sent:fee:sure' && pk('한솔테크 안내 보냈어') === 'sent:' && pk('한솔테크한테 첫 인사 문자 보냈어요') === 'sent:hello' && pk('한솔테크 안내 문자 보냈다고 적어 줘') === 'sent::sure', [pk('한솔테크 미팅 안내 보냈어'), pk('한솔테크 서류 요청 보냈어'), pk('한솔테크 입금 안내 카톡 보낸 걸로 해 줘'), pk('한솔테크 안내 보냈어'), pk('한솔테크한테 첫 인사 문자 보냈어요'), pk('한솔테크 안내 문자 보냈다고 적어 줘')])
+  check("D-797 아닌 말 — 묻는 말 · 보내 달라는 말 · 문구 달라는 말 · 견적서 · 자료 · 메일을 보냈다는 말은 예전 길 그대로", sentTick('한솔테크 미팅 안내 보냈나', cs) === null && pk('한솔테크 미팅 안내 문자 보내 줘') === 'client:text' && pk('한솔테크 미팅 안내 문구 줘') === 'client:text' && sentTick('한솔테크 견적서 보냈어', cs) === null && sentTick('한솔테크에 자료 보냈어', cs) === null && sentTick('한솔테크 메일 보냈어', cs) === null && sentTick('한솔테크 안내 아직 안 보냈어', cs) === null && sentTick('미팅 안내 보냈어', cs) === null, [pk('한솔테크 미팅 안내 문자 보내 줘'), pk('한솔테크 견적서 보냈어')])
+  check("D-797 맞는 안내가 없을 때는 그 말의 다음 뜻으로(건너뛰고 다시 읽기 — 할 일 끝내기) · 골라 둔 업체는 이름 없이", pk('한솔테크 미팅 안내 보냈어', ['sent-tick', 'doc-tick']) === 'todo-edit' && pk('미팅 안내 보냈어', undefined, 'c3') === 'sent:meet', [pk('한솔테크 미팅 안내 보냈어', ['sent-tick', 'doc-tick']), pk('미팅 안내 보냈어', undefined, 'c3')])
+  // D-797 고르기 · 결과 한 장
+  const rec = normalizeClientOps({
+    id: 'c3', workspaceId: 'w', companyName: '한솔테크(주)', representativeName: '김민수', contactPhone: '010-1234-5678',
+    nextAction: '2차 미팅 · 오후 2시', nextActionDueDate: '2026-12-10',
+    fees: [{ id: 'over', serviceKey: null, kind: 'success', label: '착수금', amount: 3_300_000, agentFee: 0, agentName: '', agentPaidAt: null, dueDate: '2026-12-05', receivedAt: null, note: '' }],
+    createdAt: '2026-11-01T00:00:00Z', updatedAt: '2026-11-01T00:00:00Z',
+  } as never)
+  const ns = obNotices([rec], T, '미래AI랩 김상호 대표')
+  const sMeet = sentTick('한솔테크 미팅 안내 보냈어', cs)!
+  const sAny = sentTick('한솔테크 안내 보냈어', cs)!
+  const meetOnly = sentChoices(sMeet, ns)
+  check('D-797 어느 안내인지 — 그 업체의 보낼 안내(오늘 [보낼 안내] 판과 같은 목록)에서 말한 종류만 · 종류를 말하지 않으면 전부 · 없는 종류는 0', ns.length === 2 && meetOnly.length === 1 && meetOnly[0].kind === 'meet' && sentChoices(sAny, ns).length === 2 && sentChoices({ kinds: ['hello'] }, ns).length === 0, ns.map((n) => n.kind))
+  const sAsk = sentAskResult(sMeet, rec, meetOnly[0])
+  const sPick = sentPickResult(sAny, rec, ns)
+  const flatS = JSON.stringify([sAsk, sPick])
+  check("D-797 한 번 묻기 = 안내 한 줄 + [보냈어요](그 안내의 열쇠) · 여럿이면 고르기 · 문구 · 전화 · 대표 이름은 싣지 않음 · AI 에 안 넘김", sAsk.kind === 'tick' && sAsk.rows[0].label === '약속 안내' && /2차 미팅/.test(sAsk.rows[0].value) && sAsk.actions?.[0].id === sentActionId(meetOnly[0]) && sAsk.actions?.[0].primary === true && sAsk.actions?.[0].label === '보냈어요' && sPick.actions?.length === 2 && sPick.actions[1].label === '입금 안내 보냈어요' && !flatS.includes('010-') && !flatS.includes('김민수') && !flatS.includes('안녕하세요') && sAsk.aiText === '', { ask: sAsk.title, pick: sPick.actions })
+  const marked = withNoticeSent(rec, meetOnly[0], T)
+  const sDone = sentDoneResult(marked.record, meetOnly[0], sMeet.heard, { closedRequest: false, todoDone: false, left: obNotices([marked.record], T).length })
+  check("D-797 적은 뒤 = 판의 [보냈어요] 와 같은 기록(그 안내가 목록에서 빠짐 · 활동 기록 한 줄) · 남은 안내 수 · 되돌리면 다시 보임 / 보낼 것이 없으면(분명히 시킨 말) 없다고", obNotices([marked.record], T).length === 1 && marked.record.activity[0].text.startsWith('고객에게 안내 보냄') && sDone.title === '한솔테크(주) 약속 안내 — 보낸 것으로 적었어요' && sDone.rows[1].value === '1건' && obNotices([marked.undo(marked.record)], T).length === 2 && /서류 요청을 끝냈어요\(할 일도 완료\)/.test(sentDoneResult(rec, meetOnly[0], 'h', { closedRequest: true, todoDone: true, left: 0 }).title) && sentNoneResult(sMeet, rec).ok === false && /보낼 안내가 없어요/.test(sentNoneResult(sMeet, rec).title), { done: sDone.title, rows: sDone.rows })
+  // D-798 말 읽기
+  check("D-798 받았다는 말 — '○○ 사업자등록증 받았어' · '○○ 재무제표 받았어요' · '○○ 서류 다 받았어' · '○○ 등기부등본 받음으로 해 줘'(분명히 시킨 말) · '○○ 신분증 사본 왔어'", pk('한솔테크 사업자등록증 받았어') === 'doc' && pk('한솔테크 재무제표 받았어요') === 'doc' && pk('한솔테크 서류 다 받았어') === 'doc:all' && pk('한솔테크 등기부등본 받음으로 해 줘') === 'doc:sure' && pk('한솔테크 4대보험 명부 받았다고 적어 줘') === 'doc:sure' && pk('한솔테크 신분증 사본 왔어') === 'doc', [pk('한솔테크 사업자등록증 받았어'), pk('한솔테크 서류 다 받았어'), pk('한솔테크 등기부등본 받음으로 해 줘'), pk('한솔테크 신분증 사본 왔어')])
+  check("D-798 돈은 수금 확인 그대로('○○ 잔금 받았어' · '○○ 300만 원 받았어') · '원천징수영수증' 의 '원' 은 돈이 아님 / 묻는 말 · 아직 · 받아야 · 고객이 올린 파일은 예전 길", pk('한솔테크 잔금 받았어') === 'fee' && pk('한솔테크 300만 원 받았어') === 'fee' && pk('한솔테크 원천징수영수증 받았어') === 'doc' && pk('한솔테크 원천징수영수증 받았어', ['doc-tick']) !== 'fee' && pk('한솔테크 서류 받았나') === 'client:info' && pk('한솔테크 서류 아직 안 받았어') === 'client:info' && docTick('한솔테크 사업자등록증 받아야 해', cs) === null && docTick('한솔테크 고객이 서류 올렸어', cs) === null && docTick('사업자등록증 받았어', cs) === null && pk('사업자등록증 받았어', undefined, 'c3') === 'doc', [pk('한솔테크 잔금 받았어'), pk('한솔테크 300만 원 받았어'), pk('한솔테크 원천징수영수증 받았어'), pk('한솔테크 원천징수영수증 받았어', ['doc-tick']), pk('한솔테크 서류 받았나')])
+  // D-798 어느 서류인지
+  const reqText = ['안녕하세요', '', '1. 표준재무제표증명(최근 3년)', '   - 홈택스', '2. 사업자등록증 사본', '   - 가지고 계신 것', '3. 대표님 생년월일', '   - 날짜만'].join('\n')
+  const asked = withDocRequest(rec, newDocRequest(rec, { id: 'q1', title: '서류 요청 문구', text: reqText, today: '2026-12-06', nowIso: '2026-12-06T01:00:00.000Z' })!)
+  const dt = (q: string, all = false) => docTargets({ spoken: q, all }, asked, T)
+  const tBiz = dt('한솔테크 사업자등록증 받았어')
+  const tFin = dt('한솔테크 재무제표 받았어요')
+  const tReg = dt('한솔테크 등기부등본 받았어')
+  check("D-798 말한 서류 → 부탁해 둔 서류 줄이 먼저(이름이 들어 있으면 · 기다린 날) · 부탁하지 않은 것은 서류함 칸(파일 이름 표 · 칸 이름) · 회사 이름 · 흔한 말은 서류 이름이 아님", docTokens('한솔테크 사업자등록증 받았어', '한솔테크(주)').join() === '사업자등록증' && tBiz.targets.length === 1 && tBiz.targets[0].label === '사업자등록증 사본' && !!tBiz.targets[0].req && tBiz.targets[0].days === 3 && tFin.targets[0]?.label === '표준재무제표증명(최근 3년)' && tReg.targets.length === 1 && tReg.targets[0].key === 'corporateRegistry' && !tReg.targets[0].req && dt('한솔테크 4대보험 명부 받았어').targets[0]?.key === 'payrollRoster' && dt('한솔테크 신분증 사본 왔어').targets[0]?.key === 'representativeId' && dt('한솔테크 주주명부 받았어').targets.length === 0, { biz: tBiz.targets, reg: tReg.targets })
+  const tAll = dt('한솔테크 서류 다 받았어', true)
+  const tGuess = dt('한솔테크 서류 받았어')
+  check("D-798 '서류 다 받았어' = 부탁해 둔 서류 전부(서류함의 다른 칸은 건드리지 않음) · 이름 없이 '서류 받았어' 는 부탁한 서류를 보여 주고 고르게(guessed) · 부탁한 것이 없으면 0", tAll.targets.length === 3 && tAll.targets.every((t) => !!t.req) && !tAll.guessed && tGuess.targets.length === 3 && tGuess.guessed && docTargets({ spoken: '한솔테크 서류 다 받았어', all: true }, rec, T).targets.length === 0 && docTargets({ spoken: '한솔테크 서류 받았어', all: false }, rec, T).targets.length === 0, { all: tAll.targets.length, guess: tGuess.guessed })
+  const afterBiz = applyDocTargets(asked, tBiz.targets, T, withDoc)
+  const afterReg = applyDocTargets(asked, tReg.targets, T, withDoc)
+  const prog = (r: typeof asked) => requestProgress(r, openRequests(r)[0], T)
+  check("D-798 적기 = 그 화면과 같은 기록 — 부탁한 줄은 [받았어요](요청 진행 1/3) · 칸은 받음 체크(활동 기록 한 줄) · 되돌리면 그 표시만 거꾸로 · 이미 받은 서류를 또 말하면 '이미 받음'", prog(afterBiz).got === 1 && prog(revertDocTargets(afterBiz, tBiz.targets, withDoc)).got === 0 && afterReg.documents.corporateRegistry.received === true && afterReg.activity[0].kind === 'document' && revertDocTargets(afterReg, tReg.targets, withDoc).documents.corporateRegistry.received === false && docTargets({ spoken: '한솔테크 등기부등본 받았어', all: false }, afterReg, T).already.join() === '법인등기부등본' && docTargets({ spoken: '한솔테크 사업자등록증 받았어', all: false }, afterBiz, T).already.join() === '사업자등록증 사본', { got: prog(afterBiz).got, already: docTargets({ spoken: '한솔테크 등기부등본 받았어', all: false }, afterReg, T).already })
+  const dCmd = docTick('한솔테크 사업자등록증 받았어', cs)!
+  const dAsk1 = docAskResult(dCmd, asked, tBiz.targets)
+  const dAskN = docAskResult(docTick('한솔테크 서류 다 받았어', cs)!, asked, tAll.targets)
+  const dDone = docDoneResult(afterBiz, tBiz.targets, dCmd.heard, T)
+  const dDoneAll = docDoneResult(applyDocTargets(asked, tAll.targets, T, withDoc), tAll.targets, 'h', T)
+  check("D-798 결과 한 장 — 하나면 [받음으로 표시] · 여럿이면 [n가지 모두 받음] + 하나씩 · 적은 뒤 남은 부탁 서류 · 다 받았으면 '받았다고 알리기' 안내 + [보낼 안내 판 열기] · 못 찾으면(분명히 시킨 말) 서류함으로", dAsk1.actions?.length === 1 && dAsk1.actions[0].id === 'doc:0' && dAsk1.actions[0].label === '받음으로 표시' && /3일째/.test(dAsk1.rows[0].value) && dAskN.actions?.[0].id === DOC_ALL_ACTION && dAskN.actions[0].label === '3가지 모두 받음' && dAskN.actions.length === 4 && dDone.title === '한솔테크(주) 사업자등록증 사본 — 받음으로 표시했어요' && /아직 2가지/.test(dDone.rows[1].value) && dDoneAll.title === '한솔테크(주) 서류 3가지 — 받음으로 표시했어요' && dDoneAll.rows.at(-1)?.value === '다 받았어요' && dDoneAll.links.some((l) => l.path === '/?notices=1') && docNoneResult(dCmd, rec).ok === false && docAlreadyResult(dCmd, rec, ['법인등기부등본']).title.includes('이미 받음'), { ask1: dAsk1.actions, askN: dAskN.actions, done: dDone.rows })
+  check("D-797 · D-798 다른 대화창 — '보냈어 · 받았어' 는 그 대화창이 그대로 답하고, 분명히 시킨 말만 AI 비서로(보고 있는 업체는 이름을 붙여)", commandHandoff('한솔테크 미팅 안내 보냈어', T, { allowAssistant: true, clients: cs }) === null && commandHandoff('한솔테크 사업자등록증 받았어', T, { allowAssistant: true, clients: cs }) === null && /assistant\?ask=/.test(commandHandoff('한솔테크 미팅 안내 보낸 걸로 해 줘', T, { allowAssistant: true, clients: cs })?.path ?? '') && decodeURIComponent(commandHandoff('사업자등록증 받음으로 해 줘', T, { allowAssistant: true, clients: cs, focusClientId: 'c3' })?.path.split('?ask=')[1] ?? '') === '한솔테크(주) 사업자등록증 받음으로 해 줘')
 }
 
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)
