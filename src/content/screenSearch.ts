@@ -83,6 +83,8 @@ export const EXTRA_SCREENS: readonly ExtraScreen[] = [
   { parent: 'settings', label: '내 정보', aliases: ['내 회사 정보', '내 브랜드', '내 프로필'], path: '/me', what: '나 · 내 회사 · AI 에게 바라는 것을 적어 두는 곳이에요.' },
   { parent: 'settings', label: '백업 · 데이터', aliases: ['백업', '내보내기', '불러오기', '자료 내려받기'], path: '/settings?tab=data', what: '적어 둔 자료를 내려받고 불러와요.' },
   { parent: 'settings', label: '글자 크기 · 보기 설정', aliases: ['글자 크기', '글씨 크기', '글자 크기 설정', '보기 설정'], path: '/settings', what: '글자 크기와 화면 보기를 바꿔요.' },
+  { parent: 'settings', label: '화면 테마', aliases: ['테마', '테마 설정', '화면 색', '색 바꾸기', '테마 바꾸기'], path: '/settings', what: '화면 색(테마)을 아홉 가지 가운데 골라요.' },
+  { parent: 'settings', label: '시스템 설정', aliases: ['시스템', '연결 상태', '시스템 점검'], path: '/settings?tab=system', what: '저장 · 연결 상태를 확인해요.', basicHidden: true },
   { parent: 'settings', label: '작업공간 · 초대', aliases: ['작업공간 설정', '구성원 초대', '초대'], path: '/settings?tab=workspace', what: '작업공간 이름과 같이 쓰는 사람을 관리해요.', basicHidden: true },
   { parent: 'assistant', label: '기억 창고', aliases: ['AI 비서 기억', '기억한 것'], path: '/assistant?mem=', what: 'AI 비서가 기억해 둔 것을 보고 고쳐요.', basicHidden: true },
   { parent: 'grants', label: '지원사업 신청 준비', aliases: ['신청 준비'], path: '/grants?view=applying', what: '신청하려는 공고의 준비 서류를 챙겨요.', basicHidden: true },

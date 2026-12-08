@@ -126,6 +126,8 @@ const CLIENT_DEEP: readonly { re: RegExp; path: (id: string) => string; label: s
   { re: /사례.{0,8}(?:스레드|글|콘텐츠)|사례로\s*(?:써|쓰)/, path: (id) => `/marketing/threads?case=${id}`, label: '이 업체 사례로 글 쓰기' },
   { re: /말하기\s*대본|미팅\s*대본|상담\s*대본|(?<!릴스\s?)(?<!쇼츠\s?)(?<!영상\s?)(?<!유튜브\s?)대본/, path: (id) => `/ops/clients/${id}?tab=smart&talk=1`, label: '말하기 대본', pro: true },
   { re: /진단서/, path: (id) => `/ops/clients/${id}?tab=smart&diag=1`, label: '맞춤 진단서', pro: true },
+  // D-812 1년 자금 일정표(?year=1 — 맞춤 추천 화면이 원래 받는 주소 값)
+  { re: /(?:1\s*년|일\s*년|연간)\s*(?:자금\s*)?(?:일정표|일정|계획표?)|자금\s*일정표?/, path: (id) => `/ops/clients/${id}?tab=smart&year=1`, label: '1년 자금 일정표', pro: true },
   { re: /연간\s*보고/, path: (id) => `/ops/clients/${id}?tab=portal&make=annual`, label: '연간 보고 만들기', pro: true },
   { re: /월간\s*보고|이번\s*달\s*보고|지난달\s*보고/, path: (id) => `/ops/clients/${id}?tab=portal&make=monthly`, label: '월간 보고 만들기', pro: true },
   { re: /경과\s*보고|진행\s*보고/, path: (id) => `/ops/clients/${id}?tab=portal&make=progress`, label: '경과 보고 만들기', pro: true },
@@ -163,6 +165,10 @@ const CONTENT_MAKE = /(뽑아|만들어|써\s*줘|써줘|써\s*주세요|짜\s*�
 /** D-796 뜨는 주제를 묻는 말 */
 const TREND = /(뜨는|급상승|요즘\s*(?:잘\s*)?(?:나가는|터지는|먹히는)|인기\s*(?:있는)?)\s*(?:주제|키워드|영상|콘텐츠|소재)/
 const TREND_ASK = /(뭐|뭘|알려|보여|열어|있어|어때|볼래|보자)/
+/** D-813 주제를 골라 달라는 말(글 · 대본을 써 달라는 말은 콘텐츠 길이 먼저 받는다) */
+const TOPIC_PICK = /(?:유튜브|영상|콘텐츠)\s*(?:주제|소재|아이템)\s*(?:좀\s*)?(?:추천|골라|정해|뭐가\s*좋|뭐\s*할까|뭘\s*할까)/
+/** D-811 때를 가리키는 말 */
+const SCHED_WHEN = /(오늘|내일|모레|글피|이번\s*주|다음\s*주|담주|금주|주간|요일|\d+\s*월|\d+\s*일)/
 const DEEP_DO = /(열어|열기|보여|띄워|뽑아|만들어|써\s*줘|쓰자|줘|볼래|보자|준비해)/
 
 /** 세금 계산기 이름 → 번호(세금 계산기 화면 ?c=) — 계산식은 건드리지 않고 여는 것만 */
@@ -317,7 +323,16 @@ function planAll(raw: string, ctx: PlanContext): CommandPlan | null {
   if (!named.length && text.length <= 30 && TREND.test(text) && TREND_ASK.test(text) && !/(남의|다른\s*(?:사람|채널)|참고)/.test(text)) return { kind: 'open', path: '/marketing/youtube', label: '이번 주 뜨는 주제', heard: '이번 주 뜨는 주제 열기', toast: '이번 주 뜨는 주제 화면을 열었어요' }
   // 5 일정 묻기
   const sch = scheduleQuery(text, ctx.today)
-  if (sch) return { kind: 'schedule', query: sch }
+  if (sch) {
+    // D-811 업체 이름을 말하고 때를 말하지 않은 말('○○ 할 일 뭐 있어 · ○○ 일정 뭐 있어')은 그 업체에 걸린 남은 할 일 · 다음 약속만(전체 일정이 아니라)
+    if (named.length === 1 && !sch.lateOnly && !SCHED_WHEN.test(text)) {
+      const nm = ctx.clients.find((c) => c.id === named[0])?.companyName ?? '업체'
+      return { kind: 'schedule', query: { ...sch, clientId: named[0], label: nm } }
+    }
+    return { kind: 'schedule', query: sch }
+  }
+  // D-813 '유튜브 주제 추천해 줘 · 영상 소재 뭐가 좋아' — 추천 주제는 이번 주 뜨는 주제 화면에(받아 온 숫자로 고른 목록)
+  if (!named.length && text.length <= 30 && TOPIC_PICK.test(text)) return { kind: 'open', path: '/marketing/youtube', label: '이번 주 뜨는 주제', heard: '이번 주 뜨는 주제 열기', toast: '이번 주 뜨는 주제를 열었어요 — 위에서부터 추천 순서예요' }
   // 5‴ 지원사업 묻기(D-787) — 업체 한 곳(이름 · 고른 업체) 또는 업체마다 · 판정 한 장 · 모듈 목록보다 먼저(공고 목록과 맞춰 봐야 한다)
   if (!wantsOpen) {
     const grants = grantsAsk(scoped, ctx.clients, ctx.aliases ?? {})

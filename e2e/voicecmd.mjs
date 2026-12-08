@@ -34,6 +34,7 @@
  *        D-799 '스레드 열어 줘'(초안이 아니라 화면) · '상담신청함 열어 줘' · '내 정보 열어 줘' · '업무 일기 열어 줘' · AI 비서 '홈으로 가 줘'
  *        D-800 '○○ 매출 31억으로 적어 줘' → 내 장부가 아니라 그 회사 매출 칸 · [되돌리기] · D-801 '오늘 뭐 했지' → 오늘 기록 한 장 · D-802 '맨 아래로 내려 줘' · 모듈 대화창 '뒤로 가 줘' · D-803 '○○ 언제 계약했어' · '백업 받아 줘' · D-804 · D-807 '○○ 2차 미팅으로 옮기지 마 · 옮겨도 돼' → 옮기지 않음
  *        D-808 '○○ 계약했어' → 영업 보드 계약 완료 창(저장은 사람이) · D-809 '알림 뭐 있어' → 지금 챙길 것 한 장
+ *        D-810 '테마 초록으로 바꿔 줘' → 화면 테마 · [되돌리기] · '다크 모드' 는 없다고 안내 · D-811 '밀린 일 뭐야' · '○○ 할 일 뭐 있어' · D-812 '○○ 영업 단계 뭐야'
  *        D-793 '○○ 최근에 뭐 했어' → 그 업체 기록 한 장 · D-794 '새 상담 신청 있어' · '고객이 올린 서류 뭐 있어' · D-795 '지금 돌아가는 일 뭐 있어' · '지금 몇 시야' · D-796 '○○한테 전화해 줘' · '이번 주 뜨는 주제 뭐야' · '○○ 서류 올리기 링크 줘'
  *        D-789 '○○ 정책자금 열어 줘' → 그 모듈이 그 업체로 · D-790 '일정 화면은 뭐 하는 곳이야' → 화면 안내 한 장 · D-791 '이번 주 한 일 정리해 줘' · D-792 '○○ 직원 몇 명이야' · '정기 결제 뭐 있어'
  *        D-783 '○○ 청년 2명 뽑으면 얼마 받아' → 상황별 설계서 한 장 · [설계서에서 보기] 그 상황 · 사람 수로 · D-784 '받을 돈 있는 업체 어디야' → 목록 한 장 · 고객 관리 그 보기로 · D-785 '영업 현황 알려 줘'
@@ -433,6 +434,17 @@ setEnv()
   check("S1 '글자 크게 해 줘' → 글자 한 단계 크게(html data-text-scale=large) · 넘침 0", (await page.evaluate(() => document.documentElement.getAttribute('data-text-scale'))) === 'large' && (await s1.getByTestId('cmd-title').innerText()).includes("'크게'") && (await overflowX(page)) <= 0)
   await quickSay('글자 기본으로 바꿔 줘')
   check("S2 '글자 기본으로 바꿔 줘' → 기본", (await page.evaluate(() => document.documentElement.getAttribute('data-text-scale'))) === 'default')
+  // ST1 ~ ST3 D-810 설정 말 넓히기 — 화면 테마 · 없는 설정(다크 모드)은 없다고
+  const theme0 = await page.evaluate(() => document.documentElement.getAttribute('data-theme'))
+  const st1 = await quickSay('테마 초록으로 바꿔 줘')
+  check("ST1 '테마 초록으로 바꿔 줘' → 화면 테마 에메랄드 골드(html data-theme) · [되돌리기] · 넘침 0", (await page.evaluate(() => document.documentElement.getAttribute('data-theme'))) === 'emerald-gold' && (await st1.getByTestId('cmd-title').innerText()).includes('에메랄드 골드') && (await st1.getByTestId('cmd-undo').count()) === 1 && (await overflowX(page)) <= 0, theme0)
+  await shot(st1, 'theme-390')
+  await st1.getByTestId('cmd-undo').click()
+  await page.waitForFunction(() => document.documentElement.getAttribute('data-theme') !== 'emerald-gold', null, { timeout: 10000 }).catch(() => {})
+  const themeBack = await page.evaluate(() => document.documentElement.getAttribute('data-theme'))
+  check('ST2 [되돌리기] → 바꾸기 전 테마로', themeBack !== 'emerald-gold' && (theme0 === null || themeBack === theme0), `${theme0} → ${themeBack}`)
+  const st3 = await quickSay('다크 모드로 바꿔 줘')
+  check("ST3 '다크 모드로 바꿔 줘' → 없다고 알려 주고 테마 아홉 가지 안내(테마는 그대로) · 넘침 0", (await st3.getByTestId('cmd-title').innerText()).includes('아직 없어요') && (await page.evaluate(() => document.documentElement.getAttribute('data-theme'))) === themeBack && (await overflowX(page)) <= 0)
   const spoken0 = await page.evaluate(() => window.__spoken.length)
   await quickSay('답은 소리로 읽어 줘')
   check("S3 '답은 소리로 읽어 줘' → 켬(이 브라우저에 기억) · 켜기 전에는 한 번도 안 읽음", spoken0 === 0 && (await page.evaluate(() => localStorage.getItem('axmvp.speak.mode'))) === 'on')
@@ -829,6 +841,18 @@ setEnv()
   check("JN6 '미래바이오랩 2차 미팅으로 옮기지 마' · '…옮겨도 돼' → 옮기지 않음(영업 단계 판 0 · 단계 그대로)", (await page.locator('[data-testid="home-act-card"][data-kind="stage"]').count()) === 0 && ((await clientOf('cli_mirae'))?.sales?.stage ?? 'lead') === jn6before, { before: jn6before, now: (await clientOf('cli_mirae'))?.sales?.stage ?? 'lead' })
   await page.goto(BASE + '/', { waitUntil: 'networkidle' })
   await page.getByTestId('home-ask').waitFor()
+
+  // SC1 ~ SC3 D-811 일정 묻기 넓히기(밀린 일 · 업체 한 곳) · D-812 영업 단계 한 줄
+  const sc1 = await say('밀린 일 뭐야')
+  const sc1title = await sc1.getByTestId('cmd-title').innerText()
+  check("SC1 '밀린 일 뭐야' → 밀린 일 한 장(n개 또는 없다고) · 넘침 0", (await sc1.getAttribute('data-kind')) === 'schedule' && /밀린/.test(sc1title) && (await overflowX(page)) <= 0, sc1title)
+  await shot(sc1, 'late-390')
+  const sc2 = await say('선한식품 할 일 뭐 있어')
+  const sc2title = await sc2.getByTestId('cmd-title').innerText()
+  check("SC2 '선한식품 할 일 뭐 있어' → 그 업체에 걸린 할 일 · 약속만 · [업체 화면 열기] · 넘침 0", (await sc2.getAttribute('data-kind')) === 'schedule' && sc2title.startsWith('선한식품') && (await sc2.locator('[data-testid="cmd-link"][data-path="/ops/clients/cli_seon"]').count()) === 1 && (await overflowX(page)) <= 0, sc2title)
+  const sc3 = await say('선한식품 영업 단계 뭐야')
+  const sc3title = await sc3.getByTestId('cmd-title').innerText()
+  check("SC3 '선한식품 영업 단계 뭐야' → 영업 보드의 그 칸 이름 한 줄", (await sc3.getAttribute('data-kind')) === 'client-info' && sc3title.includes('영업 단계'), sc3title)
 
   // MC1 ~ MC2 D-808 '○○ 계약했어' → 계약 완료 창 · D-809 '알림 뭐 있어' → 지금 챙길 것 한 장
   const mc2 = await say('알림 뭐 있어')

@@ -9,6 +9,8 @@
  *
  * 쓰는 일은 묻지 않고 바로 하고 되돌리기를 준다(D-763 대표: "물어보지 말고 바로"). 지우기 · 외부 발송은 말로 하지 않는다.
  */
+import type { UiThemeKey } from '../../types/ui'
+import type { ContentWidth } from '../../lib/contentWidth'
 import { koreanWon } from '../../lib/format'
 import type { CostCategory, IncomeCategory } from '../finance/financeCore'
 import { findClients, type NamedClient } from '../homeAsk/homeAsk'
@@ -239,8 +241,32 @@ export type SettingCommand =
   | { key: 'text-scale'; value: 'up' | 'down' | 'default' | 'large' | 'extra_large'; heard: string }
   | { key: 'voice-todo'; value: 'auto' | 'confirm'; heard: string }
   | { key: 'speak'; value: 'on' | 'off'; heard: string }
+  /** D-810 화면 테마 9가지 — 이름 · 색 말로('테마 초록으로') · 'next' = 다음 테마로 */
+  | { key: 'theme'; value: UiThemeKey | 'next'; heard: string }
+  /** D-810 PC 본문 폭 3단계 */
+  | { key: 'width'; value: ContentWidth; heard: string }
+  /** D-810 마우스 안내 카드 */
+  | { key: 'guide-hover'; value: 'on' | 'off'; heard: string }
+  /** D-810 왼쪽 메뉴 접기 · 펼치기(PC) */
+  | { key: 'nav'; value: 'fold' | 'open'; heard: string }
+  /** D-810 없는 설정을 시킨 말(다크 모드) — 없다고 알려 주고 있는 것을 안내한다 */
+  | { key: 'none'; what: 'dark'; heard: string }
 
 const DO = /(해\s*줘|해줘|바꿔|해\s*주세요|줘|켜|꺼|으로$|로$|하게$|해$|크게$|작게$|키워$|줄여$)/
+/** D-810 테마를 부르는 말 → 테마 열쇠(앞의 것이 먼저 — '네이비 골드' 가 '네이비' 보다 먼저) */
+const THEME_WORDS: readonly [UiThemeKey, RegExp, string][] = [
+  ['navy-gold', /네이비\s*골드|남색\s*(?:에\s*)?금/, '네이비 골드'],
+  ['emerald-gold', /에메랄드|초록|녹색|그린/, '에메랄드 골드'],
+  ['forest-sage', /포레스트|세이지|숲\s*색|숲색/, '포레스트 세이지'],
+  ['deep-teal', /딥\s*틸|청록|틸\s*(?:색|로|으로)/, '딥 틸'],
+  ['burgundy', /버건디|와인|자주|빨간|빨강|붉은/, '버건디 슬레이트'],
+  ['plum-indigo', /플럼|인디고|보라/, '플럼 인디고'],
+  ['steel', /스틸|플래티넘|강철|회색|은색|밝은\s*(?:색|테마|걸로)|옅은\s*(?:색|테마|걸로)/, '스틸 플래티넘'],
+  ['navy-blue', /네이비|남색|파란|파랑|블루/, '딥 네이비 블루'],
+  ['onyx-gold', /오닉스|기본|원래|처음|검정|검은|블랙|무채색/, '오닉스 골드'],
+]
+/** 화면 테마 이야기가 아닌 '테마'(콘텐츠 · 글의 주제) */
+const THEME_NOT = /(콘텐츠|글|영상|주제|마케팅|채널|이번\s*주|다음\s*주|홈페이지|제안서|보고서|대본)/
 
 export function settingCommand(text: string): SettingCommand | null {
   const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim()).replace(/[.!~]+$/, '')
@@ -252,6 +278,31 @@ export function settingCommand(text: string): SettingCommand | null {
     if (/(작게|줄여|더\s*작)/.test(t)) return { key: 'text-scale', value: 'down', heard: '글자 한 단계 작게' }
     return null
   }
+  // D-810 어두운 화면은 없다 — 없는 것을 있는 척하지 않고 알려 준다(테마 9가지 안내)
+  if (/(다크\s*모드|다크모드|야간\s*모드|밤\s*모드|어두운\s*(?:화면|모드|테마|색)|(?:화면|테마|배경)\s*(?:좀\s*)?(?:어둡게|검게|까맣게))/.test(t) && (DO.test(t) || /모드$/.test(t))) return { key: 'none', what: 'dark', heard: '어두운 화면(다크 모드)' }
+  // D-810 화면 테마 — '테마 초록으로 바꿔 줘' · '화면 색 남색으로' · '테마 바꿔 줘'(다음 테마) · '테마 원래대로'
+  if (/(테마|화면\s*색)/.test(t) && !THEME_NOT.test(t) && (DO.test(t) || /(대로|색)$/.test(t))) {
+    const hit = THEME_WORDS.find(([, re]) => re.test(t))
+    if (hit) return { key: 'theme', value: hit[0], heard: `화면 테마 '${hit[2]}'` }
+    if (/(바꿔|바꾸|변경|다른\s*(?:색|테마|걸로)|다음\s*(?:색|테마|걸로))/.test(t)) return { key: 'theme', value: 'next', heard: '화면 테마 다음 것으로' }
+    return null
+  }
+  // D-810 본문 폭(PC) — '화면 넓게 해 줘' · '본문 폭 좁게' · '화면 폭 보통으로'
+  if (/(본문|화면|내용)\s*(?:폭|너비)|^(?:화면|본문)\s*(?:좀\s*)?(?:더\s*)?(?:넓게|좁게)/.test(t) && DO.test(t)) {
+    if (/넓/.test(t)) return { key: 'width', value: 'wide', heard: "본문 폭 '넓게'" }
+    if (/좁/.test(t)) return { key: 'width', value: 'narrow', heard: "본문 폭 '좁게'" }
+    if (/(보통|기본|원래|중간)/.test(t)) return { key: 'width', value: 'normal', heard: "본문 폭 '보통'" }
+    return null
+  }
+  // D-810 마우스 안내 카드 — '안내 카드 꺼 줘' · '마우스 설명 켜 줘'
+  if (/(안내\s*카드|마우스\s*(?:안내|설명))/.test(t)) {
+    if (/(꺼|끄|없애|안\s*뜨게|그만)/.test(t)) return { key: 'guide-hover', value: 'off', heard: '마우스 안내 카드 끔' }
+    if (/(켜|뜨게|보이게|다시)/.test(t)) return { key: 'guide-hover', value: 'on', heard: '마우스 안내 카드 켬' }
+    return null
+  }
+  // D-810 왼쪽 메뉴(PC) — '메뉴 접어 줘' · '사이드바 펼쳐 줘'
+  if (/^(?:왼쪽\s*)?(?:메뉴|사이드바|목차)\s*(?:좀\s*)?(?:접어|접기|줄여|숨겨|아이콘만)/.test(t)) return { key: 'nav', value: 'fold', heard: '왼쪽 메뉴 접기' }
+  if (/^(?:왼쪽\s*)?(?:메뉴|사이드바|목차)\s*(?:좀\s*)?(?:펼쳐|펴\s*줘|펴줘|넓혀|넓게|다시\s*보이게)/.test(t)) return { key: 'nav', value: 'open', heard: '왼쪽 메뉴 펼치기' }
   if (/(할\s*일|할일|일정)/.test(t) && /(확인\s*(?:하고|후|받고)|물어\s*보고|묻고)\s*(?:넣|올|등록)/.test(t)) return { key: 'voice-todo', value: 'confirm', heard: "말로 할 일 넣기 '확인 후'" }
   if (/(할\s*일|할일|일정)/.test(t) && /(바로|묻지\s*말고|물어보지\s*말고|확인\s*없이)\s*(?:넣|올|등록)/.test(t)) return { key: 'voice-todo', value: 'auto', heard: "말로 할 일 넣기 '바로'" }
   // D-805 읽어 주는 중에 짧게 — '그만 읽어' · '읽지 마' · '소리 꺼 줘' · '조용히 해 줘'(읽던 것도 그 자리에서 멈춘다) · '소리 켜 줘'

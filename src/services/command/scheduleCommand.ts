@@ -14,6 +14,10 @@ export interface ScheduleQuery {
   to: string
   /** '오늘' · '내일' · '이번 주' · '12/10' */
   label: string
+  /** D-811 '밀린 일 뭐야' — 기한이 지났는데 안 끝낸 것만 */
+  lateOnly?: boolean
+  /** D-811 '○○ 할 일 뭐 있어' — 그 업체에 걸린 남은 할 일 · 다음 약속만(때를 말하지 않았을 때 — 길잡이가 붙인다) */
+  clientId?: string
 }
 
 const ASK = /(일정|할\s*일|할일|스케줄|약속|미팅|해야\s*(?:할|될)\s*(?:거|것|일))/
@@ -21,6 +25,10 @@ const WHAT = /(뭐|뭘|무엇|있어|있나|있니|있지|알려|보여|정리|�
 const ADD = /(추가|넣어|넣고|적어|올려|등록|잡아)/
 const PREP = /(준비|챙겨|챙길|가져가|자료|어떻게|전략|물어볼|말할|제안|설명|부터|먼저|순서|우선|좋을까|좋을지|추천|정해\s*줘|뭐\s*하는\s*(?:곳|화면|데|메뉴|거|기능)|무슨\s*(?:화면|메뉴|기능)|사용법|쓰는\s*법)/
 const WHEN = /(오늘|내일|모레|이번\s*주|다음\s*주|담주|금주|주간|요일|\d+\s*월|\d+\s*일)/
+/** D-811 '밀린 일 뭐야 · 늦은 거 있어 · 못 끝낸 일 알려 줘' — 기한이 지난 할 일만 */
+const LATE = /(밀린|늦은|늦어진|기한\s*(?:이\s*)?지난|못\s*(?:한|끝낸)|안\s*(?:한|끝낸))\s*(?:할\s*)?(?:일|거|것|업무)/
+/** D-811 때만 말하고 '뭐 있어' 라고 묻는 말 — '금요일에 뭐 있어' · '내일 뭐 있지'(일정 · 할 일이라는 낱말이 없어도 · '오늘 뭐 있어' 는 오늘 브리핑이 받는다) */
+const DAY_WHAT = /^(?:(?:이번\s*주|다음\s*주|담주)\s*)?(?:내일|모레|글피|[월화수목금토일]요일|\d{1,2}\s*월\s*\d{1,2}\s*일)(?:에는|에|은|는|엔|날)?\s*(?:뭐|뭐가|무슨\s*일)\s*(?:있어|있지|있나|있니|있더라|있는지|잡혀\s*있어|잡혔어|잡혀\s*있지)(?:요)?\s*\??$/
 
 function plus(date: string, days: number): string {
   const d = new Date(`${date}T00:00:00Z`)
@@ -31,6 +39,15 @@ function plus(date: string, days: number): string {
 /** 이 말이 일정을 묻는가 */
 export function scheduleQuery(text: string, today: string): ScheduleQuery | null {
   const t = String(text ?? '').trim()
+  // D-811 밀린 일만 — '밀린 일 뭐야'('할 일' 이라는 낱말이 없어도 · 적는 말 · 순서 물음은 아님)
+  if (LATE.test(t) && WHAT.test(t) && !ADD.test(t) && !PREP.test(t) && t.length <= 30) return { from: today, to: today, label: '밀린', lateOnly: true }
+  // D-811 '금요일에 뭐 있어' — 때 + '뭐 있어' 뿐인 말은 그날 일정
+  if (!ASK.test(t) && DAY_WHAT.test(t)) {
+    const d0 = dateOfTalk(t, today)
+    // 날짜로 읽지 못한 말은 받지 않는다(오늘로 잘못 답하지 않게)
+    if (!d0) return null
+    return { from: d0, to: d0, label: d0 === today ? '오늘' : d0 === plus(today, 1) ? '내일' : `${Number(d0.slice(5, 7))}/${Number(d0.slice(8))}` }
+  }
   if (!ASK.test(t) || !WHAT.test(t) || ADD.test(t)) return null
   // '○○ 미팅 뭐 준비해?' · '무엇부터 할까 · 순서 정해 줘' 는 일정 목록이 아니라 준비 · 순서 물음(AI 가 할 일 · 업체 자료를 보고)
   if (PREP.test(t)) return null
@@ -67,6 +84,51 @@ export function scheduleAnswer(q: ScheduleQuery, entries: readonly JournalEntry[
   const day = (d: string) => (q.from === q.to ? '' : `${Number(d.slice(5, 7))}/${Number(d.slice(8))} · `)
   const who = (e: JournalEntry) => (e.clientId && name.get(e.clientId) && !e.content.includes(name.get(e.clientId) ?? '') ? ` · ${name.get(e.clientId)}` : '')
   const todos = entries.filter((e) => e.entryType === 'follow_up' && !isDailyTodo(e))
+  // D-811 업체 한 곳 — 그 업체에 걸린 남은 할 일(늦은 것 먼저 · 기한 없는 것은 뒤) + 다음 약속
+  if (q.clientId) {
+    const c = clients.find((x) => x.id === q.clientId)
+    const cname = c?.companyName ?? '업체'
+    const mine = todos.filter((e) => e.clientId === q.clientId && !e.completed).sort((a, b) => (a.dueDate || '9999').localeCompare(b.dueDate || '9999'))
+    const crow: CommandRow[] = mine.map((e) => ({
+      label: !e.dueDate ? '할 일' : e.dueDate < today ? `늦음 · ${Number(e.dueDate.slice(5, 7))}/${Number(e.dueDate.slice(8))}` : e.dueDate === today ? '오늘' : `${Number(e.dueDate.slice(5, 7))}/${Number(e.dueDate.slice(8))}`,
+      value: e.content,
+      ...(e.dueDate && e.dueDate < today ? { strong: true } : {}),
+    }))
+    const hasNext = !!(c && !c.archivedAt && c.nextAction)
+    if (hasNext) crow.push({ label: c!.nextActionDueDate ? `${Number(c!.nextActionDueDate.slice(5, 7))}/${Number(c!.nextActionDueDate.slice(8))} 다음 약속` : '다음 할 일', value: c!.nextAction ?? '' })
+    return {
+      kind: 'schedule',
+      ok: true,
+      title: crow.length === 0 ? `${cname} — 남은 할 일 · 잡힌 약속이 없어요` : `${cname} — 남은 할 일 ${mine.length}개${hasNext ? ' · 다음 약속 있음' : ''}`,
+      heard: [`${cname} 할 일 · 약속`],
+      rows: crow.slice(0, 20),
+      notes: crow.length > 20 ? [`${crow.length - 20}개 더 있어요 — 업체 화면에서 모두 보세요`] : undefined,
+      links: [
+        { label: '업체 화면 열기', path: `/ops/clients/${encodeURIComponent(q.clientId)}` },
+        { label: '일정에서 보기', path: '/ops/calendar' },
+      ],
+      aiText: [`[${cname} 남은 할 일 · 약속 — OS 기록 그대로]`, ...crow.slice(0, 20).map((r) => `${r.label}: ${r.value}`)].join('\n'),
+    }
+  }
+  // D-811 밀린 일만 — 기한이 지났는데 안 끝낸 할 일(오래된 것부터) · 지난 업체 약속
+  if (q.lateOnly) {
+    const lateTodos = todos.filter((e) => !e.completed && e.dueDate && e.dueDate < today).sort((a, b) => a.dueDate.localeCompare(b.dueDate))
+    const lateMeets = clients.filter((c) => !c.archivedAt && c.nextAction && c.nextActionDueDate && c.nextActionDueDate < today).sort((a, b) => (a.nextActionDueDate ?? '').localeCompare(b.nextActionDueDate ?? ''))
+    const lateRows: CommandRow[] = [
+      ...lateTodos.map((e) => ({ label: `${Number(e.dueDate.slice(5, 7))}/${Number(e.dueDate.slice(8))} 까지였음`, value: `${e.content}${who(e)}`, strong: true })),
+      ...lateMeets.map((c) => ({ label: `${Number((c.nextActionDueDate ?? '').slice(5, 7))}/${Number((c.nextActionDueDate ?? '').slice(8))} 업체 약속`, value: `${c.companyName} · ${c.nextAction}` })),
+    ]
+    return {
+      kind: 'schedule',
+      ok: true,
+      title: lateRows.length === 0 ? '밀린 일이 없어요' : `밀린 할 일 ${lateTodos.length}개${lateMeets.length ? ` · 날짜가 지난 업체 약속 ${lateMeets.length}개` : ''}`,
+      heard: ['밀린 일'],
+      rows: lateRows.slice(0, 20),
+      notes: lateRows.length > 20 ? [`${lateRows.length - 20}개 더 있어요 — 일정에서 모두 보세요`] : lateRows.length ? ["끝낸 일이면 '○○ 끝났어' · 미룰 일이면 '○○ 내일로 미뤄 줘' 라고 말해 보세요"] : undefined,
+      links: [{ label: '일정에서 보기', path: '/ops/calendar' }],
+      aiText: ['[밀린 일 — OS 기록 그대로]', ...lateRows.slice(0, 20).map((r) => `${r.label}: ${r.value}`)].join('\n'),
+    }
+  }
   const late = q.from === today ? todos.filter((e) => !e.completed && e.dueDate && e.dueDate < today) : []
   for (const e of late.slice(0, 5)) rows.push({ label: `늦음 · ${Number(e.dueDate.slice(5, 7))}/${Number(e.dueDate.slice(8))}`, value: `${e.content}${who(e)}`, strong: true })
   const due = todos.filter((e) => e.dueDate && inRange(e.dueDate)).sort((a, b) => a.dueDate.localeCompare(b.dueDate) || Number(a.completed) - Number(b.completed))

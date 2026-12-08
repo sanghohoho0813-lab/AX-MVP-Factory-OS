@@ -17,6 +17,7 @@ import { contractEndText } from '../contractRenewal'
 import { formatWon } from '../customerFacts'
 import { clientFacts } from '../../tools/shared/clientPrefill'
 import { moneyPlanOf } from '../feeStatus'
+import { salesStageLabelOf } from '../salesPipeline'
 import { findClients, intentsOf, INTENT_MODULES, type NamedClient } from '../homeAsk/homeAsk'
 import { docRequestText } from '../homeAsk/homeAsk'
 import { dropLeadFiller } from '../homeAsk/todoCommand'
@@ -26,7 +27,7 @@ import { INSIGHT_TONE_LABEL as TONE_LABEL } from '../insightLabels'
 import type { CommandResult, CommandRow } from './types'
 import { won } from './types'
 
-export type ClientField = 'person' | 'phone' | 'biz' | 'address' | 'next' | 'docs' | 'money' | 'contract' | 'staff' | 'revenue' | 'founded' | 'industry' | 'email'
+export type ClientField = 'person' | 'phone' | 'biz' | 'address' | 'next' | 'docs' | 'money' | 'contract' | 'staff' | 'revenue' | 'founded' | 'industry' | 'email' | 'stage'
 
 export type ClientAsk =
   | { kind: 'verdict'; clientId: string; /** 물어본 모듈 키 — 비면 먼저 제안할 것(위에서 셋) */ modules: string[]; heard: string }
@@ -64,6 +65,8 @@ const FIELD_WORDS: readonly [ClientField, RegExp, string][] = [
   ['founded', /(?:설립일?|창업일?|개업일?|업력)\s*(?:이|은|는)?\s*(?:언제|몇|얼마|알려)|몇\s*년\s*(?:차|됐|된|째)|언제\s*(?:설립|창업|개업|만들)/, '설립일'],
   ['industry', /(업종|업태)\s*(?:이|은|는)?\s*(?:뭐|무엇|알려|어떻게)|무슨\s*(?:일|사업)\s*하는|뭐\s*하는\s*(?:회사|업체|곳|데)/, '업종'],
   ['contract', /(계약\s*(?:기간|만료|종료|끝)|재계약|계약(?:이|은)?\s*언제\s*(?:끝|까지|했|한|됐|된)|언제\s*계약|계약\s*(?:일|날짜|한\s*날)\s*(?:이|은|는)?\s*(?:언제|알려|뭐))/, '계약 기간'],
+  // D-812 영업 단계 — '○○ 영업 단계 뭐야' · '○○ 지금 어느 단계야'(영업 보드의 그 칸 이름 그대로)
+  ['stage', /(영업\s*단계|(?:어느|무슨|몇)\s*단계|단계\s*(?:가|는|이)?\s*(?:뭐|어디|어느|어떻게\s*돼|알려)|보드\s*(?:어디|어느\s*칸))/, '영업 단계'],
   ['next', /(다음\s*(?:약속|미팅|할\s*일|일정|연락)|(?:약속|미팅)\s*언제|언제\s*(?:만나|미팅|약속|가))/, '다음 할 일'],
   ['money', /(받을\s*돈|미수금?|잔금|수금|입금|계약금|성공\s*보수|얼마\s*(?:남|받|들어)|계약\s*금액|수수료\s*(?:가|는|이)?\s*(?:얼마|어떻게))/, '받을 돈'],
   ['docs', /(서류).{0,12}(남|덜|안\s*받|못\s*받|뭐|무엇|몇|받았|받아야|부족|빠진|현황|상태|다\s*(?:받|왔))|(?:받을|받아야\s*할|안\s*받은|못\s*받은)\s*서류/, '서류'],
@@ -167,6 +170,11 @@ export function clientInfoResult(ask: Extract<ClientAsk, { kind: 'info' }>, reco
       rows.push({ label: '계약 끝나는 날', value: end ? end.text : '끝나는 날을 안 적었어요', strong: only })
       if (record.contract.signedAt) rows.push({ label: '계약일', value: record.contract.signedAt.slice(0, 10) })
       heads.push(end ? `계약 ${end.text}` : '계약 끝나는 날 없음')
+    } else if (f === 'stage') {
+      // D-812 영업 보드의 칸 이름 그대로(클로징이면 고른 차수)
+      const label = salesStageLabelOf(record)
+      rows.push({ label: '영업 단계', value: label, strong: only })
+      heads.push(`영업 단계 ${label}`)
     } else if (f === 'next') {
       const next = record.nextAction.trim()
       const due = md(record.nextActionDueDate)
