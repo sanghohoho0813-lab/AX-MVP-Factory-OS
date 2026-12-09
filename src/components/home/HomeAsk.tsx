@@ -440,7 +440,9 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
     // (화면 찾기 표를 아직 못 받았으면 화면을 여는 말은 모두 이어받지 않는다)
     const find = screens.search
     const opensScreen = (s: string) => (find ? !!openCommandTarget(s, (q) => find(q, 3).filter((h) => !h.path.startsWith('/guide?'))) : commandSubject(s) !== null)
-    const follow = docs.length > 0 ? null : followUp(said, lastSay.current, Date.now(), { ...planCtxNow(), opensScreen })
+    // D-863 고쳐 말한 화면 이름('스레드 열어 줘' → '아니 릴스')은 화면 찾기 표에서 실제로 찾아질 때만
+    const findsScreen = (s: string) => !!find && !!openCommandTarget(s, (q) => find(q, 3).filter((h) => !h.path.startsWith('/guide?')))
+    const follow = docs.length > 0 ? null : followUp(said, lastSay.current, Date.now(), { ...planCtxNow(), opensScreen, findsScreen })
     const raw = follow ? follow.text : said
     if (raw.trim()) lastSay.current = { q: raw.trim(), at: Date.now() }
     const parts = docs.length > 0 ? null : compoundParts(raw, planCtxNow())

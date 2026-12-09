@@ -52,6 +52,10 @@ import { openChat, openTools } from './pageTools.mjs'
 const fromRoot = (p) => import(pathToFileURL(path.resolve(p)).href)
 const { default: handler, __resetAiAssistState } = await fromRoot('api/ai-assist.js')
 
+// 화면(브라우저)은 한국 시간으로 돈다 — 시험이 셈하는 날짜도 같은 시계로
+// (시험 기계 시계가 UTC 면 한국 0시 ~ 9시에 하루 어긋나 날짜 시험 T3d · T3f · DW1 이 빨갛게 나왔다 — 제품이 아니라 시험 쪽 시계)
+process.env.TZ = 'Asia/Seoul'
+
 const BASE = process.argv[2] ?? 'http://localhost:4390'
 const SHOTS = process.argv[3] ?? ''
 if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true })
@@ -817,6 +821,33 @@ setEnv()
   await page.goto(BASE + '/', { waitUntil: 'networkidle' })
   await page.getByTestId('home-ask').waitFor()
   check("FU6 업체를 물은 뒤 '설정 열어 줘' → 그 업체 화면이 아니라 설정 화면", /\/settings/.test(fu6) && !/\/ops\/clients\//.test(fu6), fu6)
+
+  // FU7 ~ FU9 D-863 고쳐 말하기 — '아니 다움에너지 · 오늘 말고 내일 · 식비 말고 교통비' 는 앞 물음에서 그것만 고친 말 · '아니 그 번호가 아니야' 는 이어받지 않는다
+  const fxAi = homeAi
+  await say('한솔테크 전화번호 뭐야')
+  const fu7 = await sayAs('아니 다움에너지', '다움에너지 전화번호 뭐야')
+  const fu7Title = await fu7.getByTestId('cmd-title').innerText()
+  check("FU7 '한솔테크 전화번호 뭐야' 다음 '아니 다움에너지' → 내 말풍선 '다움에너지 전화번호 뭐야' · 그 업체 한 줄(AI 0)", fu7Title.includes('다움에너지') && !fu7Title.includes('한솔테크') && homeAi === fxAi, fu7Title)
+  await shot(page, 'fu7-fix-client-390')
+  await say('오늘 일정 뭐 있어')
+  const fu8 = await sayAs('오늘 말고 내일', '내일 일정 뭐 있어')
+  const fu8Kind = await fu8.getAttribute('data-kind')
+  const fu8Title = await fu8.getByTestId('cmd-title').innerText()
+  await say('이번 달 식비 얼마 썼어')
+  const fu8b = await sayAs('식비 말고 교통비', '이번 달 교통비 얼마 썼어')
+  const fu8bKind = await fu8b.getAttribute('data-kind')
+  check("FU8 '오늘 일정 뭐 있어' 다음 '오늘 말고 내일' → 내일 일정 한 장 · '식비 얼마 썼어' 다음 '식비 말고 교통비' → 교통비 돈 한 장(AI 0)", fu8Kind === 'schedule' && /내일/.test(fu8Title) && fu8bKind === 'money' && homeAi === fxAi, `${fu8Kind} · ${fu8Title} · ${fu8bKind}`)
+  // 따지는 말은 고친 말이 아니다 — 앞 업체에 붙여 업체 한 줄을 다시 내지 않는다(전에는 '한솔테크(주) 아니 그 번호가 아니야' 로 이어받았다)
+  await say('한솔테크 전화번호 뭐야')
+  //   규칙 한 장이 아니라 보통 물음으로 간다 — 보낸 물음에 앞 업체 이름이 붙지 않았는지 본다
+  const fu9Sent = aiBodies.length
+  await input.fill('아니 그 번호가 아니야')
+  await page.getByTestId('home-ask-send').click()
+  const fu9Deadline = Date.now() + 15000
+  while (aiBodies.length === fu9Sent && Date.now() < fu9Deadline) await page.waitForTimeout(200)
+  const fu9Body = aiBodies.length > fu9Sent ? aiBodies[aiBodies.length - 1] : ''
+  check("FU9 '아니 그 번호가 아니야' 는 이어받지 않는다 — 한 말 그대로 보통 물음으로(앞 업체 이름을 붙여 업체 한 줄을 다시 내지 않음)", fu9Body.includes('아니 그 번호가 아니야') && !fu9Body.includes('한솔테크(주) 아니'), fu9Body.slice(0, 200) || '보통 물음으로 가지 않음')
+  await page.waitForTimeout(800)
 
   // PL1 ~ PL3 D-835 존댓말도 반말과 똑같이 — '알려 주시겠어요 · 얼마인가요' 는 같은 한 장 · '썼습니다' → 판 → '네 적어 주세요' → 적힘 · '끝났나요?'(묻는 말)는 끝내지 않는다
   const plAi = homeAi

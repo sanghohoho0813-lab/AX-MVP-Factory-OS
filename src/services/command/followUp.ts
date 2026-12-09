@@ -10,6 +10,8 @@
  *  ③ 업체 이어받기 — 업체 이름 없이 그 업체 일을 물으면 앞 말의 업체로('주소는?' = '한솔테크 주소는?')
  *  ④ 갈래만 바꿔 묻기(D-857) — 돈을 물은 뒤 '교통비는? · 매출은? · 남는 돈은?' = 앞 물음의 때 + 그 갈래
  *  ⑤ 숫자만 바꿔 묻기(D-857) — 설계서 · 계산을 물은 뒤 '3명은? · 5억이면?' = 앞 물음의 그 숫자만 바꾼 말
+ *  ⑥ 고쳐 말하기(D-863) — '아니 다움에너지 · 아니 내일 거 말이야 · 오늘 말고 내일 · 식비 말고 교통비' = 앞 물음에서 그것만 고친 말
+ *     (고친 낱말을 '…는?' 꼴로 바꿔 위 ① ~ ⑤ 가 그대로 읽는다 — 새 규칙을 만들지 않는다)
  * 지키는 것:
  *  - **묻는 말만** 이어받는다. 앞 말이 바꾸는 말(수금 처리 · 영업 단계 · 메모 · 할 일)이었으면 ① ② 는 하지 않고,
  *    ③ 도 읽는 답(업체 한 줄 · 보낼 문구 · 최근 기록)으로 읽힐 때만 — 말한 적 없는 업체에 무엇을 적지 않는다.
@@ -30,11 +32,15 @@ export interface LastSay {
 export interface FollowUp {
   /** 온전한 말로 고친 것 */
   text: string
-  why: 'period' | 'client' | 'carry' | 'topic' | 'amount'
+  why: 'period' | 'client' | 'carry' | 'topic' | 'amount' | 'fix'
 }
 
 /** 길잡이 문맥 + 그 말만으로 열리는 메뉴 화면이 있는지(오늘 대화창의 화면 찾기 — 없으면 묻지 않는다) */
-export type FollowContext = PlanContext & { opensScreen?: (said: string) => boolean }
+export type FollowContext = PlanContext & {
+  opensScreen?: (said: string) => boolean
+  /** D-863 그 말로 실제로 찾아지는 메뉴 화면이 있는가(화면 찾기 표를 받은 뒤에만 참 — 고쳐 말한 화면 이름을 확인할 때) */
+  findsScreen?: (said: string) => boolean
+}
 
 const WINDOW_MS = 10 * 60 * 1000
 
@@ -84,10 +90,69 @@ const AMOUNT_IN: Record<'head' | 'money' | 'year' | 'rate', RegExp> = {
   rate: /\d[\d,.]*\s*(?:%|퍼센트|프로)/g,
 }
 
+/* ---------------- D-863 고쳐 말하기 ---------------- */
+/** '아니 …' 로 시작한 말 — '아니 다움에너지 · 아니야 내일 · 아니요 지난달이요' */
+const FIX_LEAD = /^(?:아니(?:야|요|에요)?|아냐|아니다)[,.\s]+(?=\S)/
+/** '… 말고 … · … 아니고 … · …가 아니라 … · … 대신 …' — 뒤쪽이 고친 것 */
+const FIX_OVER = /^(.{1,14}?)\s*(?:말고|아니고|(?:이|가)?\s*아니라|대신(?:에)?)\s+(\S.{0,20})$/
+/** '… 말이야 · … 말한 거야' 로 끝난 말 */
+const FIX_SAY = /^(.{1,16}?)\s*(?:말이야|말이에요|말야|말한\s*거야|말하는\s*거야)\s*[.!?~]*$/
+/** 고친 것이 아니라 그만두는 말 · 따지는 말 — 이어받지 않는다 */
+const FIX_NOT = /^(?:됐어|됐다|괜찮아|그만|취소|몰라|그냥|아니야|아니|말고|그게|그거|이거|다시|응|네|그래|맞아|알았어|알겠어|오케이|잠깐|잠깐만|근데|진짜|정말)$|고마워|고맙|감사|(?:말고|아니고|대신)$|아니야|아닌데|아니라|아니잖|안\s|못\s|없어|없는데|틀렸|잘못|왜|어떻게|뭐야|뭔데|됐어|괜찮/
+/** 시키는 말끝 — 고친 낱말이 아니다 */
+const FIX_VERB = /(?:줘|주세요|해|해라|하자|할게|했어|했다|됐어|놔|둬)$/
+/** 고친 낱말 뒤에 붙는 군말 — '내일 거 · 다움에너지요 · 교통비로 · 지난달 거 말이야' */
+const FIX_TAILS: readonly RegExp[] = [/\s+(?:거|것|걸로|쪽|쪽으로)$/, /(?:이요|요|이야|야)$/, /(?:으로|로)$/]
+
+/** '…은? · …는?' — 받침에 맞춰(고친 말이 내 말풍선에 그대로 보인다) */
+function topicJosa(word: string): string {
+  const code = word.charCodeAt(word.length - 1)
+  if (code < 0xac00 || code > 0xd7a3) return '는'
+  return (code - 0xac00) % 28 === 0 ? '는' : '은'
+}
+
+/** 고쳐 말한 말이면 고친 것의 후보들(앞에서부터 시도) — 아니면 null */
+function fixCores(t: string): string[] | null {
+  let body = t.replace(/[.!?~]+$/, '').trim()
+  let hit = false
+  const lead = FIX_LEAD.exec(body)
+  if (lead) {
+    body = body.slice(lead[0].length).trim()
+    hit = true
+  }
+  const say = FIX_SAY.exec(body)
+  if (say) {
+    body = say[1].trim()
+    hit = true
+  }
+  const over = FIX_OVER.exec(body)
+  // '…지 말고'(넣지 말고 · 보내지 말고)는 고쳐 말한 것이 아니라 하지 말라는 말이다
+  if (over && !/지$/.test(over[1].trim())) {
+    body = over[2].trim()
+    hit = true
+  }
+  if (!hit || body.length < 1) return null
+  const out: string[] = []
+  const push = (x: string) => {
+    const v = x.trim()
+    if (v && !out.includes(v)) out.push(v)
+  }
+  push(body)
+  // 군말을 한 겹씩 떼어 본다('내일 거 말이야' → '내일 거' → '내일')
+  let cur = body
+  for (let i = 0; i < 3; i++) {
+    const next = FIX_TAILS.reduce((acc, re) => (acc === cur ? cur.replace(re, '') : acc), cur).trim()
+    if (next === cur || next.length < 1) break
+    push(next)
+    cur = next
+  }
+  return out
+}
+
 /** 묻는 말(읽기만 하는 답)인가 — 이어받아 다시 물어도 아무것도 바뀌지 않는 갈래 */
 const readOnly = (p: CommandPlan | null): boolean =>
   !!p &&
-  (p.kind === 'schedule' || p.kind === 'money' || p.kind === 'week' || p.kind === 'history' || p.kind === 'inbox' || p.kind === 'notices' || p.kind === 'brief' || p.kind === 'list' || p.kind === 'grants' || p.kind === 'design' || p.kind === 'calc' || (p.kind === 'client' && (p.ask.kind === 'info' || p.ask.kind === 'text')))
+  (p.kind === 'schedule' || p.kind === 'money' || p.kind === 'week' || p.kind === 'history' || p.kind === 'inbox' || p.kind === 'notices' || p.kind === 'brief' || p.kind === 'list' || p.kind === 'grants' || p.kind === 'design' || p.kind === 'calc' || p.kind === 'now' || (p.kind === 'client' && (p.ask.kind === 'info' || p.ask.kind === 'text')))
 
 const sameKind = (a: CommandPlan | null, b: CommandPlan | null): boolean => !!a && !!b && a.kind === b.kind && (a.kind !== 'client' || b.kind !== 'client' || a.ask.kind === b.ask.kind)
 
@@ -101,10 +166,55 @@ function clientToken(q: string, clientId: string, ctx: PlanContext): string | nu
  * 이어 묻는 말이면 온전한 말로 — 아니면 null(그 말 그대로 읽는다).
  * now · last.at 은 ms. ctx 는 그 대화창이 길잡이에 주는 것 그대로.
  */
-export function followUp(raw: string, last: LastSay | null, now: number, ctx: FollowContext): FollowUp | null {
+export function followUp(raw: string, last: LastSay | null, now: number, ctx: FollowContext, depth = 0): FollowUp | null {
   const t = String(raw ?? '').replace(/\s+/g, ' ').trim()
   if (!last || now - last.at > WINDOW_MS || t.length < 2 || t.length > 24) return null
   const lastPlan = planCommand(last.q, ctx)
+
+  // ⑥ (D-863) 고쳐 말하기 — '아니 다움에너지 · 아니 내일 거 말이야 · 오늘 말고 내일 · 식비 말고 교통비 얼마 썼어'
+  //    앞 말이 묻는 말(또는 업체 화면 열기)일 때만 — 바꾸는 말을 다른 업체 · 다른 값으로 다시 하지 않는다
+  const cores = depth === 0 ? fixCores(t) : null
+  if (cores) {
+    const lastOpen = lastPlan?.kind === 'open' || (!lastPlan && !!ctx.findsScreen?.(last.q))
+    if (!(readOnly(lastPlan) || lastOpen)) return null
+    const openIds = lastPlan?.kind === 'open' ? findClients(last.q, ctx.clients, ctx.aliases ?? {}) : []
+    const openClient = openIds.length === 1 ? ctx.clients.find((c) => c.id === openIds[0]) : undefined
+    for (const core of cores) {
+      if (FIX_NOT.test(core)) return null
+      // (가) 고친 말이 그 말만으로 온전한 물음이면 그 말로(읽는 답일 때만 · 앞 물음의 때 말은 이어받는다)
+      const whole = planCommand(core, ctx)
+      const bare = whole?.kind === 'client' && whole.ask.kind === 'info' && whole.ask.bare === true
+      if (whole && readOnly(whole) && !bare) {
+        const when = PERIOD_IN.exec(last.q)?.[0] ?? ''
+        const dated = when && !PERIOD_IN.test(core) && sameKind(whole, lastPlan) ? `${when} ${core}` : ''
+        if (dated && sameKind(planCommand(dated, ctx), whole)) return { text: dated, why: 'fix' }
+        return { text: core, why: 'fix' }
+      }
+      // (나) 낱말 하나 · 한 덩어리면 '…는?' 꼴로 — 위의 이어 묻기가 그대로 읽는다
+      //     (시키는 말 '…해 줘' 는 낱말이 아니다 — 그 말은 길잡이가 그대로 읽는다)
+      if (whole && !readOnly(whole)) continue
+      if (FIX_VERB.test(core)) continue
+      if (core.length <= 14 && core.split(' ').length <= 3) {
+        const again = followUp(`${core}${topicJosa(core)}?`, last, now, ctx, depth + 1)
+        if (again) return { text: again.text, why: 'fix' }
+        // 화면을 열어 달라던 말을 고친 것('스레드 열어 줘' → '아니 릴스') — 여는 것은 아무것도 바꾸지 않는다
+        if (lastOpen) {
+          // 그 업체로 연 모듈을 고친 것이면 업체는 그대로('한솔테크 정책자금 열어 줘' → '아니 고용지원금')
+          //   이름 없이 연 모듈(고른 업체) 뒤에 업체를 말한 것이면 그 업체로 같은 모듈('정책자금 열어 줘' → '아니 다움에너지')
+          const coreIds = findClients(core, ctx.clients, ctx.aliases ?? {})
+          const tries = [...(openClient ? [`${openClient.companyName} ${core} 열어 줘`] : []), ...(coreIds.length === 1 && openIds.length === 0 && lastPlan?.kind === 'open' ? [`${core} ${last.q}`] : []), `${core} 열어 줘`]
+          for (const text of tries) {
+            const plan = planCommand(text, ctx)
+            // 앞에 연 것과 같은 곳이면 고친 것이 아니다(군말이 낀 채 같은 화면을 다시 열지 않는다)
+            const same = plan?.kind === 'open' && lastPlan?.kind === 'open' && plan.path === lastPlan.path
+            if (!same && (plan ? plan.kind === 'open' : !!ctx.findsScreen?.(text))) return { text, why: 'fix' }
+          }
+        }
+      }
+    }
+    // '아니 …' 로 시작했는데 고칠 것을 못 찾았으면 다른 이어 묻기로 읽지 않는다(앞 업체에 엉뚱하게 붙이지 않게)
+    if (FIX_LEAD.test(t)) return null
+  }
   const lastIds = findClients(last.q, ctx.clients, ctx.aliases ?? {})
   const lastClient = lastIds.length === 1 ? ctx.clients.find((c) => c.id === lastIds[0]) : undefined
   const mine = planCommand(t, ctx)
@@ -146,6 +256,19 @@ export function followUp(raw: string, last: LastSay | null, now: number, ctx: Fo
       const text = last.q.replace(token, next.companyName)
       const plan = planCommand(text, ctx)
       if (sameKind(plan, lastPlan) && (lastPlan?.kind !== 'open' || opensFor(plan, named))) return { text, why: 'client' }
+    }
+  }
+
+  // ②-2 (D-863) 고른 업체([+] 로 골라 둔 업체)로 물은 말(이름을 말하지 않음) 뒤에 다른 업체를 말한 것 — 그 이름을 앞에 붙여 같은 물음으로
+  //       ('전화번호 뭐야' ▶ '다움에너지는? · 아니 다움에너지' = '다움에너지 전화번호 뭐야')
+  const focusId = ctx.focusClientId ?? ''
+  if (named && lastIds.length === 0 && focusId && named !== focusId && readOnly(lastPlan) && JSON.stringify(lastPlan).includes(focusId)) {
+    const next = ctx.clients.find((c) => c.id === named)
+    if (next) {
+      const text = `${next.companyName} ${last.q}`
+      const plan = planCommand(text, ctx)
+      const json = JSON.stringify(plan)
+      if (sameKind(plan, lastPlan) && json.includes(named) && !json.includes(focusId)) return { text, why: 'client' }
     }
   }
 
