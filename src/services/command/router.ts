@@ -30,7 +30,7 @@ import { inboxAsk, type InboxAsk } from './inboxCommand'
 import { nowAsk, type NowAsk } from './nowCommand'
 import { navCommand, type NavCommand } from './navCommand'
 import { docTick, sentTick, type DocTick, type SentTick } from './tickCommand'
-import { memoCommand, moneyWrite, refuseAsk, sendAsk, settingCommand, undoCommand, type MemoCommand, type MoneyWrite, type RefuseCommand, type SettingCommand } from './writeCommand'
+import { memoCommand, moneyWrite, refuseAsk, sendAsk, settingCommand, spokenWons, undoCommand, type MemoCommand, type MoneyWrite, type RefuseCommand, type SettingCommand } from './writeCommand'
 import { chatAsk, exportAsk, guideBareAsk, passwordAsk, planAsk, teamAsk, signoutAsk, supportAsk, type AccountAsk } from './accountCommand'
 import { bulkAsk, howAsk, type HowAsk } from './howCommand'
 import { docWhereAsk, type DocWhereAsk } from './docWhereCommand'
@@ -310,6 +310,8 @@ function planAll(raw: string, ctx: PlanContext): CommandPlan | null {
   }
   const mw = moneyWrite(text, ctx.today, ctx.clients, ctx.aliases ?? {})
   if (mw) return { kind: 'money-write', cmd: mw }
+  // D-840 돈 두 가지를 이어 말한 것('택시비 2만 원 적고 점심값 만 원도 적어 줘')은 한 줄로도 · 할 일 두 줄로도 읽지 않는다 — 이어 말하기(compound)가 한 가지씩 나눠 읽는다
+  if (spokenWons(text).length >= 2 && moneyWrite(text, ctx.today, ctx.clients, ctx.aliases ?? {}, true)) return null
   // 1 할 일 넣기
   const todos = todoCommand(text, ctx.today, ctx.clients, ctx.aliases ?? {})
   if (todos) return { kind: 'todo', items: todos }

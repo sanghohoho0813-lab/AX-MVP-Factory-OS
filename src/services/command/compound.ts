@@ -14,6 +14,8 @@
  */
 import { findClients } from '../homeAsk/homeAsk'
 import { planCommand, type CommandPlan, type PlanContext } from './router'
+import { normalizeSpoken } from './spoken'
+import { pastDateOf, spokenWons } from './writeCommand'
 
 export interface CompoundPart {
   /** 그 마디만으로 다시 읽을 수 있는 말(업체 이름을 이어받았으면 붙인 채) */
@@ -41,6 +43,8 @@ const VERB_JOIN: readonly [string, (m: RegExpExecArray) => string][] = [
   ['미루고', () => '미뤄 줘'],
   ['(크게|작게|넓게|좁게)\\s*하고', (m) => `${m[1]} 해 줘`],
   ['(메모|기록|등록|추가|처리|완료|요청)\\s*하고', (m) => `${m[1]}해 줘`],
+  // D-840 했다는 말을 이은 것 — '택시비 2만 원 썼고 점심값 만 원 썼어' · '○○ 잔금 받았고 서류도 받았어'(마디마다 읽힐 때만 나뉜다)
+  ['(썼|냈|샀|받았|들어왔|결제했|나갔)고', (m) => `${m[1]}어`],
 ]
 
 interface Cut {
@@ -64,6 +68,22 @@ function cutsOf(text: string): Cut[] {
       // 바로 뒤에 이어 주는 말이 또 오면('적고 그리고 …') 그것까지 뗀다
       const rest = text.slice(m.index + m[0].length).replace(new RegExp(`^${JOIN_WORD}\\s*,?\\s+`), '')
       out.push({ at: m.index, left: `${text.slice(0, m.index)}${back(m)}`.trim(), right: rest.trim(), verb: true })
+    }
+  }
+  // D-840 돈 두 가지를 이어 말한 것 — '택시비 2만 원이랑 점심값 만 원 썼어' → '택시비 2만 원 썼어' + '점심값 만 원 썼어'
+  //   금액 바로 뒤의 '이랑 · 랑 · 하고 · 과 · 와 · ,' 에서 나누고, 맨 끝 금액 뒤의 말끝('썼어 · 비용으로 적어 줘')을 앞 마디에도 붙인다
+  const norm = normalizeSpoken(text)
+  const wons = spokenWons(norm)
+  if (wons.length >= 2 && wons.length <= 3) {
+    const tail = norm.slice(wons[wons.length - 1].end)
+    for (let i = 0; i < wons.length - 1; i++) {
+      const join = /^\s*(?:이랑|랑|하고|과|와|,|그리고)\s*,?\s+/.exec(norm.slice(wons[i].end))
+      if (!join || !tail.trim()) continue
+      // 맨 앞의 날짜 말('어제 택시비 …, 점심값 …')은 뒤 마디에도 같은 날이다
+      const lead = pastDateOf(norm.slice(0, wons[0].index), '2000-01-15')?.said ?? ''
+      const rest = norm.slice(wons[i].end + join[0].length).trim()
+      const right = lead && !pastDateOf(rest.replace(/\d[\d,]*\s*(?:억|만|천)?[\d,\s억만천]*원/g, ' '), '2000-01-15') ? `${lead} ${rest}` : rest
+      out.push({ at: wons[i].end, left: `${norm.slice(0, wons[i].end)}${tail}`.trim(), right, verb: false })
     }
   }
   return out.sort((a, b) => a.at - b.at)

@@ -103,7 +103,10 @@ export interface MoneyWrite {
 }
 
 /** D-778 적으라는 말은 없지만 돈을 썼다 · 들어왔다는 말(업체 이름이 없을 때만 — 업체 이야기는 그 업체 수금 · 들은 말 길로) */
-const COST_CASUAL = /(?:썼|결제했|냈|지출했|샀|긁었|계산했|나갔)(?:어요|어|다|음|네|습니다)?\s*[.!~]*$/
+const COST_CASUAL = /(?:썼|결제했|(?<!보)냈|지출했|샀|긁었|계산했|나갔|납부했|이체했|송금했|충전했|구매했|구입했|끊었|먹었|마셨)(?:어요|어|다|음|네|습니다)?\s*[.!~]*$|(?:결제|구매|구입|납부)\s*[.!~]*$/
+/** D-840 '줬어 · 보냈어 · 했어' 는 흔한 말끝이라, 무엇에 낸 돈인지가 돈 나가는 이름일 때만('직원 월급 250만 원 줬어 · 축의금 10만 원 보냈어 · 주유 7만 원 했어') */
+const COST_LOOSE = /(?:보냈|줬|했|넣었)(?:어요|어|다|음|네|습니다)?\s*[.!~]*$/
+const PAY_NOUN = /(축의금|부의금|조의금|부조금|경조사|월급|급여|상여|보너스|용돈|회비|기부|후원|월세|임대료|관리비|이자|보험료|세금(?!\s*계산서)|카드값|주유|충전|결제|이체|납부|송금)/
 const INCOME_CASUAL = /(?:들어왔|입금\s*됐|입금\s*되었|받았)(?:어요|어|다|음|네|습니다)?\s*[.!~]*$/
 
 const COST_WORD = /(비용|지출|경비)/
@@ -115,14 +118,14 @@ const COST_NAME_ORDER = /(?:적어|넣어|추가해|올려|등록해)\s*(?:해\s
 const INCOME_WORD = /(매출|수입)/
 const WRITE_VERB = /(적어|넣어|추가|기록|처리|올려|등록|잡아)\s*(?:해\s*)?(?:줘요|줘|주세요|줄래|둬|놔)?|(?:비용|지출|경비|매출|수입)\s*(?:으로|로)?\s*$/
 const COST_CAT: readonly [CostCategory, RegExp][] = [
-  ['travel', /(주유|기름|택시|교통|주차|톨비|통행료|기차|KTX|ktx|버스|지하철|항공|비행기|숙박|출장)/],
-  ['meal', /(점심|저녁|아침|식대|식비|밥|커피|카페|회식|간식|다과)/],
+  ['travel', /(주유|기름|택시|교통|주차|톨비|통행료|하이패스|기차|KTX|ktx|버스|지하철|항공|비행기|숙박|출장|대리운전|세차|정비|타이어|렌트)/],
+  ['meal', /(점심|저녁|아침|식대|식비|밥|커피|카페|회식|간식|다과|접대|도시락|야식|음료)/],
   ['marketing', /(광고|홍보|마케팅|전단|명함|현수막)/],
   ['telecom', /(통신|인터넷|휴대폰\s*요금|전화\s*요금)/],
-  ['office', /(사무|문구|프린터|토너|복사|용지|택배|우편|등기)/],
+  ['office', /(사무|문구|프린터|토너|복사|용지|택배|우편|등기|월세|임대료|임차료|비품|책상|의자|노트북|컴퓨터|모니터)/],
   ['outsourcing', /(외주|용역|디자인\s*비|번역)/],
-  ['tax', /(세금|부가세|원천세|지방세|면허세)/],
-  ['fee', /(수수료|이체\s*수수료|중개)/],
+  ['tax', /(세금|부가세|원천세|지방세|면허세|소득세|법인세|주민세|재산세|자동차세|(?:4대|사대)\s*보험|국민연금|건강보험|고용보험|산재보험|공과금|전기세|전기\s*요금|수도세|수도\s*요금|가스비|가스\s*요금|관리비)/],
+  ['fee', /(수수료|이체\s*수수료|중개|기장료|세무사|노무사|법무사)/],
   ['ai', /(GPT|지피티|클로드|제미나이|AI\s*구독|챗지피티)/i],
   ['software', /(구독|프로그램|소프트웨어|라이선스|도메인|호스팅|서버)/],
 ]
@@ -139,24 +142,85 @@ const minus = (date: string, days: number): string => {
   return d.toISOString().slice(0, 10)
 }
 
+const DOW_IDX: Record<string, number> = { 일: 0, 월: 1, 화: 2, 수: 3, 목: 4, 금: 5, 토: 6 }
+const DAY_COUNT: Record<string, number> = { 하루: 1, 이틀: 2, 사흘: 3, 나흘: 4, 닷새: 5, 엿새: 6, 이레: 7, 열흘: 10, 보름: 15 }
+
+/**
+ * D-840 돈을 쓴 · 받은 날 — **지난 날**을 읽는다. 할 일의 날짜 읽기(`dateOfTalk`)는 앞날을 읽는다 — '금요일' 이 거기서는 다가오는 금요일, 여기서는 지난 금요일.
+ * '어제 · 그저께 · 3일 전 · 사흘 전 · 일주일 전 · 지난주 금요일 · 금요일 · 12월 1일 · 12/1 · 지난달 25일 · 5일에'. 못 읽으면 null(오늘로 적는다).
+ * said 는 이름에서 뗄 말(날짜 말이 쓴 돈의 이름에 남지 않게).
+ */
+export function pastDateOf(text: string, today: string): { date: string; said: string } | null {
+  const dow = new Date(`${today}T00:00:00Z`).getUTCDay()
+  const monday = minus(today, (dow + 6) % 7)
+  const ymd = (y: number, mo: number, d: number): string | null => {
+    const dt = new Date(Date.UTC(y, mo - 1, d))
+    return mo >= 1 && mo <= 12 && d >= 1 && dt.getUTCMonth() === mo - 1 && dt.getUTCDate() === d ? dt.toISOString().slice(0, 10) : null
+  }
+  const Y = Number(today.slice(0, 4))
+  const M = Number(today.slice(5, 7))
+  const lastMonth = (d: number) => (M === 1 ? ymd(Y - 1, 12, d) : ymd(Y, M - 1, d))
+  let m: RegExpExecArray | null
+  if ((m = /엊그저께|엊그제|그저께|그제/.exec(text))) return { date: minus(today, 2), said: m[0] }
+  if ((m = /어저께|어젯밤|어제/.exec(text))) return { date: minus(today, 1), said: m[0] }
+  if ((m = /(\d{1,2})\s*일\s*전/.exec(text))) return { date: minus(today, Number(m[1])), said: m[0] }
+  if ((m = /(하루|이틀|사흘|나흘|닷새|엿새|이레|열흘|보름)\s*전/.exec(text))) return { date: minus(today, DAY_COUNT[m[1]]), said: m[0] }
+  if ((m = /(?:(\d)\s*주(?:일)?|(일주일|한\s*주)|(두\s*주|이\s*주))\s*전/.exec(text))) return { date: minus(today, 7 * (m[1] ? Number(m[1]) : m[3] ? 2 : 1)), said: m[0] }
+  if ((m = /(지지난\s*주|지난\s*주|저번\s*주|이번\s*주)\s*([월화수목금토일])요일(?:날)?/.exec(text))) {
+    const back = /지지난/.test(m[1]) ? 14 : /지난|저번/.test(m[1]) ? 7 : 0
+    const d = minus(monday, back - ((DOW_IDX[m[2]] + 6) % 7))
+    return d <= today ? { date: d, said: m[0] } : null
+  }
+  // 'X요일' 만 — 가장 가까운 지난 그 요일(오늘이 그 요일이면 지난주)
+  if ((m = /(?<![가-힣])([월화수목금토일])요일(?:날)?/.exec(text))) return { date: minus(today, (dow - DOW_IDX[m[1]] + 7) % 7 || 7), said: m[0] }
+  if ((m = /(?:지난\s*달|저번\s*달|전달)\s*(\d{1,2})\s*일(?:날)?/.exec(text))) {
+    const d = lastMonth(Number(m[1]))
+    return d ? { date: d, said: m[0] } : null
+  }
+  if ((m = /(작년\s*|지난해\s*)?(\d{1,2})\s*월\s*(\d{1,2})\s*일(?:날)?/.exec(text)) || (m = /()(?<![\d/.])(\d{1,2})\/(\d{1,2})(?![\d/])/.exec(text))) {
+    let d = ymd(m[1] ? Y - 1 : Y, Number(m[2]), Number(m[3]))
+    // 올해 그날이 아직 안 왔으면 작년 그날
+    if (d && d > today) d = ymd(Y - 1, Number(m[2]), Number(m[3]))
+    return d ? { date: d, said: m[0] } : null
+  }
+  if ((m = /(?<![\d월/.])(?:이번\s*달\s*)?(\d{1,2})\s*일(?:(?:날|자)(?=에?\s|\s*$)|(?=에\s))|(?<![\d월/.])이번\s*달\s*(\d{1,2})\s*일(?:날)?/.exec(text))) {
+    const n = Number(m[1] ?? m[2])
+    let d = ymd(Y, M, n)
+    if (d && d > today) d = lastMonth(n)
+    return d ? { date: d, said: m[0] } : null
+  }
+  return null
+}
+
 /**
  * 말한 돈 한 조각 — '6만 원' · '23,000원' · '9천 원' · '만 2000 원'(만 이천 원) · '1억 2천'.
  * 숫자 · 단위(억 만 천 백 십)가 이어진 덩어리 + '원', 또는 '원' 없이 큰 단위(만 · 억)로 끝나는 덩어리.
  * '점심만 2000원' 의 '만' 처럼 낱말에 붙은 토씨는 단위로 읽지 않는다(앞이 한글이면 거기서 시작하지 않는다).
  */
-export function spokenWon(text: string): { won: number; raw: string } | null {
-  const UNIT = '(?:\\d[\\d,.]*|[억만천백십])'
-  const re = new RegExp(`(?<![가-힣\\d,.])(${UNIT}(?:\\s*${UNIT})*)\\s*원|(?<![가-힣\\d,.])(\\d[\\d,.]*\\s*(?:억|만)(?:\\s*\\d[\\d,.]*\\s*(?:만|천))?)(?![가-힣]*원)`, 'g')
-  for (const m of text.matchAll(re)) {
+const WON_UNIT = '(?:\\d[\\d,.]*|[억만천백십])'
+const wonRe = () => new RegExp(`(?<![가-힣\\d,.])(${WON_UNIT}(?:\\s*${WON_UNIT})*)\\s*원|(?<![가-힣\\d,.])(\\d[\\d,.]*\\s*(?:억|만)(?:\\s*\\d[\\d,.]*\\s*(?:만|천))?)(?![가-힣]*원)`, 'g')
+
+/** 말 안의 돈 조각 전부(차례대로 · 자리와 함께) — 두 가지 돈을 이어 말했는지 볼 때 */
+export function spokenWons(text: string): { won: number; raw: string; index: number; end: number }[] {
+  const out: { won: number; raw: string; index: number; end: number }[] = []
+  for (const m of text.matchAll(wonRe())) {
     const body = (m[1] ?? m[2] ?? '').replace(/\s/g, '')
     if (!/\d|[억만천백]/.test(body)) continue
     const won = koreanWon(body)
-    if (won && won > 0) return { won, raw: m[0].trim() }
+    if (won && won > 0) out.push({ won, raw: m[0].trim(), index: m.index ?? 0, end: (m.index ?? 0) + m[0].length })
   }
-  return null
+  return out
 }
 
-export function moneyWrite(text: string, today: string, clients: readonly NamedClient[] = [], aliases: Readonly<Record<string, string>> = {}): MoneyWrite | null {
+export function spokenWon(text: string): { won: number; raw: string } | null {
+  const first = spokenWons(text)[0]
+  return first ? { won: first.won, raw: first.raw } : null
+}
+
+/**
+ * multi — 돈 두 가지를 이어 말한 것도 첫 금액으로 읽어 본다(길잡이가 '이 말이 돈 적기인가' 만 볼 때 · 결과를 적는 데 쓰지 않는다).
+ */
+export function moneyWrite(text: string, today: string, clients: readonly NamedClient[] = [], aliases: Readonly<Record<string, string>> = {}, multi = false): MoneyWrite | null {
   const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim())
   if (t.length < 6 || t.length > 120 || QUESTION.test(t)) return null
   const ids = findClients(t, clients, aliases)
@@ -165,8 +229,11 @@ export function moneyWrite(text: string, today: string, clients: readonly NamedC
   // D-778 시킨 말이 아니어도 '주유비 6만 원 썼어' · '강의료 50만 원 들어왔어'(업체 이름 없이 · 80자 안) → 한 번 누르면 적는다
   const namedCost = !told && ids.length === 0 && t.length <= 60 && COST_NAME_ORDER.test(t) && COST_NAME.test(t) && !COST_NAME_NOT.test(t) && !INCOME_CAT.some(([, re]) => re.test(t))
   // D-830 '점심값 2만 원' — 말끝 없이 이름(…비 · …값 · …요금) + 금액뿐인 말도 쓴 돈일 수 있다(한 번 누르게)
-  const bareCost = !told && ids.length === 0 && t.length <= 24 && /원\s*$/.test(t) && COST_NAME.test(t) && !COST_NAME_NOT.test(t) && !INCOME_CAT.some(([, re]) => re.test(t))
-  const casualCost = !told && ids.length === 0 && t.length <= 80 && (COST_CASUAL.test(t) || namedCost || bareCost)
+  //   D-840 이름이 …비 꼴이 아니어도 쓴 돈 분류 낱말이면('커피 5천 원 · 주유 7만 원')
+  const bareCost = !told && ids.length === 0 && t.length <= 24 && /원\s*$/.test(t) && (COST_NAME.test(t) || COST_CAT.some(([, re]) => re.test(t))) && !COST_NAME_NOT.test(t) && !INCOME_CAT.some(([, re]) => re.test(t))
+  // D-840 흔한 말끝('줬어 · 보냈어 · 했어')은 돈 나가는 이름이 있을 때만
+  const looseCost = COST_LOOSE.test(t) && (PAY_NOUN.test(t) || COST_NAME.test(t))
+  const casualCost = !told && ids.length === 0 && t.length <= 80 && (COST_CASUAL.test(t) || looseCost || namedCost || bareCost)
   const casualIncome = !told && !casualCost && ids.length === 0 && t.length <= 80 && INCOME_CASUAL.test(t)
   const cost = told ? COST_WORD.test(t) : casualCost
   const income = told ? !cost && INCOME_WORD.test(t) : casualIncome
@@ -176,9 +243,12 @@ export function moneyWrite(text: string, today: string, clients: readonly NamedC
   // D-807 '비용으로 적어도 돼 · 적어야 해' 는 적으라는 말이 아니다
   if (askish(t)) return null
   if (/(일정|할\s*일|할일|달력|얼마야|얼마\s*(?:썼|들|나갔)|알려|보여|정리)/.test(t)) return null
-  if (!told && /(메모|기록해|서류|계약서|견적|자료|연락|전화|문자|메일|답장|회신)/.test(t)) return null
+  if (!told && /(메모|기록해|서류|계약서|견적|자료|연락|전화(?!\s*(?:요금|비))|문자|메일|답장|회신)/.test(t)) return null
   const found = spokenWon(t)
   if (!found) return null
+  // D-840 돈 두 가지를 이어 말한 것('택시비 2만 원이랑 점심값 만 원 썼어')은 한 줄로 적지 않는다 — 첫 금액만 읽고 이름이 뒤섞였다.
+  //   이어 말하기(compound)가 한 가지씩 나눠 다시 읽힌다
+  if (!multi && spokenWons(t).length >= 2) return null
   const amount = found.won
   if (!(amount > 0) || amount > 10_000_000_000) return null
   // D-800 업체 이름과 같이 말한 '매출' 은 그 회사의 매출(회사 정보)일 수 있다 — 해 말(작년 · 올해) · 1억 이상 · '30억으로 · 30억이래' 는
@@ -188,21 +258,30 @@ export function moneyWrite(text: string, today: string, clients: readonly NamedC
     const raw = found.raw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
     if (/(작년|올해|전년|지난해|재작년|\d{4}\s*년|연\s*(?:매출|수입|수익)|매출액)/.test(t) || amount >= 100_000_000 || new RegExp(`${raw}\\s*(?:으로|로|이래|래|이라고|라고|이야|이에요|입니다)`).test(t)) return null
   }
-  const date = /그저께|그제/.test(t) ? minus(today, 2) : /어제/.test(t) ? minus(today, 1) : today
+  // D-840 쓴 · 받은 날 — 지난 날을 읽는다('지난주 금요일 · 12월 1일 · 사흘 전' — 전에는 어제 · 그저께만 읽고 나머지는 오늘로 적었다)
+  const past = pastDateOf(t.replace(found.raw, ' '), today)
+  const date = past?.date ?? today
   // 이름 — 금액 · 날짜 말 · 시키는 말 · '비용으로' 를 뗀 나머지
   let name = t.replace(found.raw, ' ')
+  if (past) name = name.replace(new RegExp(`${past.said.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:에는|에|은|는)?`), ' ')
   name = name
     .replace(/(오늘|어제|그저께|그제|방금|아까)(?:에|는|은)?/g, ' ')
+    .replace(/(?:지지난|지난|저번|이번)\s*(?:주|달)(?:에|는|은)?(?=\s|$)/g, ' ')
+    .replace(/(?<=원|\s)어치(?=\s|$)/g, ' ')
     .replace(/(?:비용|지출|경비|매출|수입)\s*(?:으로|로|에|처리)?/g, ' ')
     .replace(/(?:적어|넣어|추가|기록|처리|올려|등록|잡아)\s*(?:해\s*)?(?:줘요|줘|주세요|줄래|둬|놔)?/g, ' ')
-    .replace(/(?:썼|냈|결제했|긁었|샀|지출했|계산했|들어왔|받았|입금\s*됐|입금\s*되었)(?:어요|어|다|음|네|습니다)?\s*[.!~]*$/g, ' ')
-    .replace(/(?:썼어|썼음|썼다|냈어|냈음|결제했어|긁었어|나갔어|지출했어|들어왔어|받았어|입금됐어)(?:요)?/g, ' ')
+    .replace(/(?:썼|(?<!보)냈|결제했|긁었|샀|지출했|계산했|빠져나갔|나갔|납부했|이체했|송금했|충전했|구매했|구입했|끊었|먹었|마셨|보냈|줬|넣었|했|들어왔|받았|입금\s*됐|입금\s*되었)(?:어요|어|다|음|네|습니다)?\s*[.!~]*$/g, ' ')
+    .replace(/(?:^|\s)(?:결제|구매|구입|납부)\s*[.!~]*$/g, ' ')
+    .replace(/(?:썼어|썼음|썼다|(?<!보)냈어|(?<!보)냈음|결제했어|긁었어|나갔어|지출했어|탔어|들어왔어|받았어|입금됐어)(?:요)?/g, ' ')
+    // D-840 무엇으로 냈는지('법인카드로 · 현금으로 · 계좌이체로')는 이름이 아니다
+    .replace(/(?:법인|개인|회사)?\s*카드(?!\s*(?:값|대금|수수료))(?:으로|로)?(?=\s|$)|현금(?:으로|로)(?=\s|$)|계좌\s*이체(?:로)?(?=\s|$)|(?:카카오|네이버|토스)\s*페이(?:로)?(?=\s|$)/g, ' ')
     .replace(/(?:^|\s)(?:좀|그거|이거|해\s*줘|해줘|줘|으로|로)(?=\s|$)/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
   name = name.split(' ').map(dropWordParticle).join(' ').replace(/(?:으로|로|을|를|이|가|은|는)$/, '').trim()
   // 시킨 말이 아닌데 무엇에 쓴 돈인지도 없으면('5만 원 썼어') 적을 것이 없다 — 대화로
-  if (!told && name.replace(/\s/g, '').length < 2) return null
+  //   D-840 한 글자 이름이어도 물건 이름이면('책 2만 원어치 샀어 · 밥 만 원 먹었어')
+  if (!told && name.replace(/\s/g, '').length < 2 && !/^[책밥술차약옷꽃빵물떡쌀귤껌펜]$/.test(name.trim())) return null
   if (name.replace(/\s/g, '').length < 1) name = cost ? '쓴 돈' : '들어온 돈'
   const category = cost ? (COST_CAT.find(([, re]) => re.test(t))?.[0] ?? 'etc') : (INCOME_CAT.find(([, re]) => re.test(t))?.[0] ?? 'etc')
   return { kind: cost ? 'expense' : 'income', name: name.slice(0, 60), amount, date, category, clientId, ...(told ? {} : { ask: true }) }
