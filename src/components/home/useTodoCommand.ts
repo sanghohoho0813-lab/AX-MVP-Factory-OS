@@ -30,11 +30,12 @@ export function useTodoCommand(onRecorded?: () => void) {
   const [cmd, setCmd] = useState<TodoCmdState | null>(null)
 
   /** 판 열기 — 업체가 안 붙은 업무 줄은 고른 업체(pinned)에 · 바로 넣기(기본)면 열자마자 넣는다 */
-  const start = (q: string, items: readonly TodoCommandItem[], pinned = '') => {
+  /** confirm — 시킨 말이 아닌 것(D-826 말끝 없이 적은 약속)은 설정이 '바로 넣기' 여도 판에서 한 번 누르게 */
+  const start = (q: string, items: readonly TodoCommandItem[], pinned = '', confirm = false) => {
     const stamp = Date.now().toString(36)
     const next: TodoCmdState = { q: q.trim(), items: items.map((it, i) => ({ ...it, clientId: it.clientId ?? (pinned && it.kind === 'work' ? pinned : null), key: `${stamp}_${i}` })), saved: [], busy: false }
     setCmd(next)
-    if (readVoiceTodoMode() === 'auto') void saveState(next)
+    if (!confirm && readVoiceTodoMode() === 'auto') void saveState(next)
   }
 
   const save = () => (cmd ? saveState(cmd) : Promise.resolve())

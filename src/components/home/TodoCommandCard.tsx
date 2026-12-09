@@ -82,7 +82,7 @@ export function TodoCommandCard({ q, items, today, savedCount, busy, clientName,
                         aria-label="언제"
                         value={value}
                         onChange={(e) => (e.target.value === DAILY ? patch(it.key, { daily: true, date: '' }) : patch(it.key, { daily: false, date: e.target.value }))}
-                        className="tap t-sub min-h-10 w-[4.75rem] shrink-0 rounded-full border border-slate-300 bg-white py-1 pr-6 pl-2.5 font-semibold text-slate-800 sm:order-1 sm:min-h-8"
+                        className="tap t-sub min-h-10 w-auto min-w-[4.75rem] shrink-0 rounded-full border border-slate-300 bg-white py-1 pr-7 pl-2.5 font-semibold text-slate-800 sm:order-1 sm:min-h-8"
                         data-testid="home-ask-cmd-day"
                       >
                         {days.map((d) => (

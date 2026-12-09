@@ -395,7 +395,7 @@ export function AssistantPage() {
       setText('')
       todoEdit.close()
       clientAct.fold()
-      todo.start(question, plan.items, start.clientId)
+      todo.start(question, plan.items, start.clientId, plan.ask === true)
       return
     }
     // D-771 받았다는 말인데 안 받은 돈이 없으면 가로채지 않는다(보통 물음으로)

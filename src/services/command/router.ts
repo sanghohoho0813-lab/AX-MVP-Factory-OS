@@ -10,7 +10,7 @@
  * 새 기능을 만들면 여기에 말로 시키는 길을 같이 둔다(CLAUDE.md '최종 목표').
  */
 import { findClients, type NamedClient } from '../homeAsk/homeAsk'
-import { todoCommand, type TodoCommandItem } from '../homeAsk/todoCommand'
+import { todoCommand, type TodoCommandItem, bareTodo } from '../homeAsk/todoCommand'
 import { todoEditCommand, type TodoEditCommand } from '../homeAsk/todoEdit'
 import { contentCommand, type ContentCommand } from './contentCommand'
 import { scheduleQuery, type ScheduleQuery } from './scheduleCommand'
@@ -36,7 +36,8 @@ import { bulkAsk, howAsk, type HowAsk } from './howCommand'
 import { docWhereAsk, type DocWhereAsk } from './docWhereCommand'
 
 export type CommandPlan =
-  | { kind: 'todo'; items: TodoCommandItem[] }
+  /** ask — 시킨 말이 아니라 말끝 없이 적은 약속(D-826) · 바로 넣지 않고 한 번 누르게 */
+  | { kind: 'todo'; items: TodoCommandItem[]; ask?: boolean }
   /** D-764 할 일 끝내기 · 미루기 · 옮기기 */
   | { kind: 'todo-edit'; cmd: TodoEditCommand }
   | { kind: 'salary'; text: string }
@@ -424,6 +425,9 @@ function planAll(raw: string, ctx: PlanContext): CommandPlan | null {
     const c = CALC_WORDS.find(([, re]) => re.test(text))
     if (c) return { kind: 'open', path: `/tools/tax?m=calc&c=${c[0]}${clientId ? `&client=${encodeURIComponent(clientId)}` : ''}`, label: c[2], heard: `${c[2]} 열기` }
   }
+  // 끝″ — 말끝 없이 적은 약속(D-826 · '다음 주 월요일 10시에 한솔테크 방문' · 다른 길잡이가 받지 않은 말만) → 넣을지 한 번 묻는 판
+  const bare = bareTodo(text, ctx.today, ctx.clients, ctx.aliases ?? {})
+  if (bare) return { kind: 'todo', items: bare, ask: true }
   // 끝′ — 보내 달라는 말(D-824 · 다른 길잡이가 받지 않은 말만) → 말로는 밖으로 보내지 않는다 · 보낼 글 만드는 길 안내
   const send = sendAsk(text, ctx.clients, ctx.aliases ?? {})
   if (send) return { kind: 'refuse', cmd: send }

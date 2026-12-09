@@ -69,6 +69,8 @@ export function commandHandoff(
   if (plan.kind === 'content' && opts.skipContent) return null
   // D-764 '통화했어' 같은 흔한 말은 그 대화창이 그대로 답한다(분명히 '완료해 줘 · 미뤄 줘' 라고 할 때만 AI 비서로)
   if (plan.kind === 'todo-edit' && plan.cmd.casual) return null
+  // D-826 말끝 없이 적은 약속은 시킨 말이 아니다 — 그 대화창이 그대로 답한다(한 번 누르는 판은 오늘 대화창 · AI 비서에만)
+  if (plan.kind === 'todo' && plan.ask) return null
   // D-771 '잔금 받았어' 처럼 묻는 말일 수도 있는 것은 그 대화창이 그대로 답한다(분명히 '입금 처리해 줘' 라고 할 때만 AI 비서로)
   if (plan.kind === 'fee' && !plan.cmd.sure) return null
   // D-797 · D-798 '보냈어 · 받았어' 도 같은 원칙 — 그 대화창이 그대로 답하고, 분명히 시킨 말('보낸 걸로 해 줘')만 AI 비서로

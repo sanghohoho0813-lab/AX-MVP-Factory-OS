@@ -1584,5 +1584,47 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   )
 }
 
+// ---------- D-826 말끝 없이 적은 약속 — 넣을지 한 번 묻는 판(시킨 말이 아니라 바로 넣지 않는다) ----------
+{
+  const { bareTodo } = await import('../homeAsk/todoCommand')
+  const { commandHandoff } = await import('../command/handoff')
+  const D = '2026-12-09' // 수요일
+  const cs = [{ id: 'c1', companyName: '한솔테크(주)' }]
+  const p = (q: string) => planCommand(q, { today: D, clients: cs })
+  const show = (q: string) => {
+    const x = p(q)
+    return !x ? 'null' : x.kind === 'todo' ? `todo${x.ask ? '(ask)' : ''}:${x.items.map((i) => `${i.date}|${i.content}|${i.clientId ?? ''}`).join(';')}` : x.kind
+  }
+  const bare: [string, string][] = [
+    ['다음 주 월요일 10시에 한솔테크 방문', 'todo(ask):2026-12-14|10시 한솔테크 방문|c1'],
+    ['내일 3시 미팅', 'todo(ask):2026-12-10|3시 미팅|'],
+    ['금요일 세무사 통화', 'todo(ask):2026-12-11|세무사 통화|'],
+    ['이번 주 금요일까지 제안서 보내기', 'todo(ask):2026-12-11|제안서 보내기|'],
+    ['12월 15일 부가세 신고', 'todo(ask):2026-12-15|부가세 신고|'],
+    ['내일 병원 가기', 'todo(ask):2026-12-10|병원 가기|'],
+    ['내일 한솔테크 서류 받기', 'todo(ask):2026-12-10|한솔테크 서류 받기|c1'],
+  ]
+  const badBare = bare.filter(([q, want]) => show(q) !== want)
+  check("D-826 말끝 없이 적은 약속: '다음 주 월요일 10시에 한솔테크 방문 · 내일 3시 미팅 · 금요일 세무사 통화 · 금요일까지 제안서 보내기 · 내일 병원 가기' → 그날 할 일(업체 붙음 · '까지' 는 내용에 안 남음) · 시킨 말이 아니라는 표시(ask)", badBare.length === 0, badBare.map(([q]) => `${q} → ${show(q)}`))
+  const keep: [string, string][] = [
+    ['내일 3시 미팅 잡아 줘', 'todo:2026-12-10|3시 미팅|'],
+    ['내일 미팅 있어', 'schedule'],
+    ['내일 한솔테크 미팅 언제야', 'client'],
+    ['오늘 한솔테크 통화했어', 'todo-edit'],
+    ['오늘 브리핑', 'brief'],
+  ]
+  const keepNull = ['오늘 미팅 취소됐어', '어제 한솔테크 방문', '한솔테크 대표님이 다음 주 화요일에 미팅 하자고 하셨어', '내일 미팅 준비 뭐 해야 해', '오늘 분위기', '내일 경기', '금요일 이야기', '한솔테크 미팅', '3시 미팅', '오늘 일정', '내일 미팅 할까', '금요일 미팅 취소']
+  check(
+    "D-826 가로채지 않는 말: 시킨 말(바로 넣기 그대로) · 묻는 말 · 이미 한 일 · 들은 말('…하자고 하셨어') · 날짜 없는 말('한솔테크 미팅') · 약속이 아닌 낱말('오늘 분위기 · 금요일 이야기') · 취소",
+    keep.every(([q, want]) => show(q) === want) && keepNull.every((q) => show(q) === 'null') && bareTodo('어제 통화', D, cs) === null,
+    [...keep.filter(([q, want]) => show(q) !== want).map(([q]) => `${q} → ${show(q)}`), ...keepNull.filter((q) => show(q) !== 'null').map((q) => `${q} → ${show(q)}`)],
+  )
+  check(
+    "D-826 다른 대화창(오른쪽 판 · 모듈 대화창 · 찾기)은 말끝 없는 약속을 AI 비서로 넘기지 않는다(그 대화창이 그대로 답한다) · 시킨 말('… 잡아 줘')은 예전처럼 넘긴다",
+    commandHandoff('금요일 세무사 통화', D, { allowAssistant: true }) === null && commandHandoff('금요일 세무사 통화 일정에 넣어 줘', D, { allowAssistant: true })?.path.startsWith('/assistant?ask=') === true,
+    [commandHandoff('금요일 세무사 통화', D, { allowAssistant: true }), commandHandoff('금요일 세무사 통화 일정에 넣어 줘', D, { allowAssistant: true })?.path],
+  )
+}
+
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)

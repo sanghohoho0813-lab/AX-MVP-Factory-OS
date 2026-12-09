@@ -89,7 +89,8 @@ function trimParticles(s: string): string {
   let t = s.trim()
   for (let i = 0; i < 3; i += 1) {
     t = t
-      .replace(/^(?:은|는|에|에는|에서|도|그리고|또)\s+/, '')
+      // D-826 '금요일까지 제안서 보내기' — 날짜를 떼고 남은 '까지' 가 내용 앞에 붙던 것
+      .replace(/^(?:은|는|에|에는|에서|도|까지는|까지|그리고|또)\s+/, '')
       .replace(/\s*(?:해\s*(?:줘요|줘|주세요|줄래)|하는\s*걸로|으로\s*해|로\s*해)$/, '')
       // '라고' 는 남긴다 — '약 먹으라고' · '은행 가라고' 는 todoCore 가 '약 먹기' · '은행 가기' 로(D-763)
       .replace(/\s*(?:을|를|은|는|이|가|으로|로|에|도|이랑|랑|하고|해서|해|이라고)$/, '')
@@ -328,6 +329,22 @@ export function todoDayLabel(it: Pick<TodoCommandItem, 'date' | 'daily'>, today:
 }
 
 /** '오늘 2 · 내일 1 · 매일 1' */
+/**
+ * D-826 말끝 없이 적은 약속 — '다음 주 월요일 10시에 한솔테크 방문' · '내일 3시 미팅' · '금요일까지 제안서 보내기'.
+ * 넣으라는 말은 아니지만 일정 앱에 가장 흔히 적는 꼴이다. 예전에는 받지 못해 AI 로 넘어갔다.
+ * 날짜 말이 있고 · 약속 낱말(미팅 · 방문 · 통화 …)이나 '…하기' 로 끝나고 · 묻는 말 · 들은 말 · 이미 한 일이 아닐 때만.
+ * 시킨 말이 아니므로 바로 넣지 않는다 — 부르는 쪽이 '이렇게 넣을게요' 판으로 한 번 누르게 한다.
+ */
+const BARE_TAIL = /(?:미팅|방문|통화|상담|회의|식사|점심|저녁|약속|마감|제출|면담|교육|세미나|강의|촬영|출장|발송|납부|신고|발표|접수|전화|연락|(?:하|보내|받|내|쓰|만들|챙기|올리|찍|읽|끝내|넘기|뽑|넣|고치|바꾸|가|보)기)$/
+const BARE_NOT = /(\?|언제|뭐|무엇|몇|어디|누구|왜|얼마|어떻게|어때|있어|없어|했|됐|였|한대|된대|더라|던데|같아|할까|하자|할게|갈게|올게|취소|줘|주세요|라고|다고|냐고|자고)/
+const BARE_DATE = /(오늘|내일|모레|글피|[월화수목금토일]요일|\d{1,2}\s*월\s*\d{1,2}\s*일|\d{1,2}\s*\/\s*\d{1,2}|\d+\s*(?:일|주)\s*(?:뒤|후)|다음\s*달\s*\d{1,2}\s*일)/
+export function bareTodo(text: string, today: string, clients: readonly NamedClient[] = [], aliases: Readonly<Record<string, string>> = {}): TodoCommandItem[] | null {
+  const t = String(text ?? '').replace(/\s+/g, ' ').trim().replace(LEAD_FILLER, '').replace(/[.!~]+$/, '').trim()
+  if (t.length < 6 || t.length > 40) return null
+  if (!BARE_DATE.test(t) || !BARE_TAIL.test(t) || BARE_NOT.test(t) || VERB.test(t) || TARGET.test(t)) return null
+  return todoCommand(`${t} 일정에 넣어 줘`, today, clients, aliases)
+}
+
 export function todoCommandSummary(items: readonly TodoCommandItem[], today: string): string {
   const counts = new Map<string, number>()
   for (const it of items) counts.set(todoDayLabel(it, today), (counts.get(todoDayLabel(it, today)) ?? 0) + 1)

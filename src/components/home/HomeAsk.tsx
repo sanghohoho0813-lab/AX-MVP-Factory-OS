@@ -273,11 +273,11 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
       showToast(toast)
     },
   })
-  const todoOf = (raw: string, items: readonly TodoCommandItem[]): boolean => {
+  const todoOf = (raw: string, items: readonly TodoCommandItem[], confirm = false): boolean => {
     todoEdit.close()
     quick.fold()
     clientAct.fold()
-    todo.start(raw, items, pinned)
+    todo.start(raw, items, pinned, confirm)
     setText('')
     setOpen(true)
     return true
@@ -310,7 +310,7 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
       plan = planCommand(raw, { ...planCtx, skip: ['sent-tick', 'doc-tick'] })
     }
     if (!plan) return false
-    if (plan.kind === 'todo') return todoOf(raw, plan.items)
+    if (plan.kind === 'todo') return todoOf(raw, plan.items, plan.ask === true)
     if (plan.kind === 'fee' || plan.kind === 'stage' || plan.kind === 'client-edit') {
       // 받았다는 말인데 안 받은 돈이 없으면 가로채지 않는다(보통 물음으로) · D-775 영업 단계 · D-776 업체 정보도 같은 판
       const took = plan.kind === 'fee' ? clientAct.runFee(raw, plan.cmd) : plan.kind === 'stage' ? clientAct.runStage(raw, plan.cmd) : clientAct.runEdit(raw, plan.cmd)

@@ -208,6 +208,30 @@ async function openHome(ctx, init, mode = 'confirm') {
   await page.waitForFunction(() => document.querySelector('[data-testid="home-ask-cmd"]')?.getAttribute('data-saved') === '0', null, { timeout: 5000 }).catch(() => {})
   j = await journal(page)
   check('D-763 [되돌리기] → 지워짐 · 판이 고칠 수 있게 돌아옴', !j.some((e) => e.content === '저녁 운동') && (await card.getByTestId('home-ask-cmd-text').first().inputValue()) === '저녁 운동')
+  // D-826 말끝 없이 적은 약속 — 시킨 말이 아니라 '바로 넣기' 여도 바로 넣지 않고 판에서 한 번 누르게
+  {
+    const before = (await journal(page)).length
+    await page.getByTestId('home-ask-input').fill('금요일 세무사 통화')
+    await page.getByTestId('home-ask-send').click()
+    await page.waitForFunction(() => (document.querySelector('[data-testid="home-ask-cmd-text"]')?.value ?? '') === '세무사 통화', null, { timeout: 5000 }).catch(() => {})
+    await page.waitForTimeout(500)
+    const c2 = page.getByTestId('home-ask-cmd')
+    const date = await c2.getByTestId('home-ask-cmd-item').first().getAttribute('data-date').catch(() => '')
+    check("D-826 '금요일 세무사 통화'(넣어 줘 없이) → 바로 넣지 않고 '이렇게 넣을게요' 판(세무사 통화 · 금요일) · [넣기] 전엔 할 일 그대로", (await c2.getAttribute('data-saved')) === '0' && (await c2.getByTestId('home-ask-cmd-text').first().inputValue()) === '세무사 통화' && date === '2026-12-11' && (await c2.getByTestId('home-ask-cmd-save').isVisible()) && (await journal(page)).length === before, { date, saved: await c2.getAttribute('data-saved') })
+    await shot(c2, 'bare-todo-390')
+    await c2.getByTestId('home-ask-cmd-save').click()
+    await page.waitForFunction(() => document.querySelector('[data-testid="home-ask-cmd"]')?.getAttribute('data-saved') === '1', null, { timeout: 6000 }).catch(() => {})
+    const made = (await journal(page)).find((e) => e.content === '세무사 통화')
+    check('D-826 [넣기] 한 번 → 금요일 할 일로 들어감 · [되돌리기]', !!made && made.dueDate === '2026-12-11' && (await c2.getByTestId('home-ask-cmd-undo').isVisible()), made)
+    await c2.getByTestId('home-ask-cmd-undo').click()
+    await page.waitForFunction(() => document.querySelector('[data-testid="home-ask-cmd"]')?.getAttribute('data-saved') === '0', null, { timeout: 5000 }).catch(() => {})
+    const after = await journal(page)
+    // 묻는 말 · 이미 한 일은 판을 열지 않는다
+    await page.getByTestId('home-ask-input').fill('금요일 미팅 있어?')
+    await page.getByTestId('home-ask-send').click()
+    await page.locator('[data-testid="home-ask-turn"], [data-testid="home-ask-run"]').first().waitFor({ timeout: 8000 }).catch(() => {})
+    check("D-826 되돌리면 지워짐 · 묻는 말('금요일 미팅 있어?')은 판 없이 답", !after.some((e) => e.content === '세무사 통화') && (await page.getByTestId('home-ask-cmd').count()) === 0 && (await journal(page)).length === after.length)
+  }
   // 설정 › 계정 · 보기 — '말로 할 일 넣기' 확인 후
   await page.goto(BASE + '/settings', { waitUntil: 'networkidle' })
   await page.waitForTimeout(600)
