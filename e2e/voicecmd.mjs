@@ -588,6 +588,54 @@ setEnv()
   await page.waitForFunction(() => !document.querySelector('[data-testid="home-quick"]'), null, { timeout: 10000 })
   check('G11 누르면 적힘 → [되돌리기] → 그 줄 지워짐', g10stored1 && !(await stored('"name":"커피값"')))
 
+  // CP1 ~ CP5 D-831 한 마디에 두 가지 일 — 마디마다 같은 길로 차례로(판이 다르면 같이 보이고 · 같은 판을 또 쓰는 마디는 '이어서 할 말' 로 한 번 누르게)
+  await input.fill('주차비 3천 원 비용으로 적고 내일 오전 10시 세무사 통화 일정에 넣어 줘')
+  await page.getByTestId('home-ask-send').click()
+  await page.waitForFunction(() => {
+    const quick = document.querySelector('[data-testid="home-quick"]')
+    const cmd = document.querySelector('[data-testid="home-ask-cmd"]')
+    return !!quick && quick.getAttribute('data-busy') === '0' && !!quick.querySelector('[data-testid="cmd-undo"]') && !!cmd
+  }, null, { timeout: 10000 })
+  const cpQuick = await page.getByTestId('home-quick').innerText()
+  const cpTodo = await page.getByTestId('home-ask-cmd').innerText()
+  check(
+    "CP1 '주차비 3천 원 비용으로 적고 내일 오전 10시 세무사 통화 일정에 넣어 줘' → 두 판이 같이: 쓴 돈 판(주차비 · 3,000원 · [되돌리기]) + 넣을 할 일 판(세무사 통화) — 할 일에 '주차비' 가 섞이지 않음",
+    cpQuick.includes('주차비 3천 원 비용으로 적어 줘') && cpQuick.includes('3,000원') && (await stored('"name":"주차비"')) && cpTodo.includes('세무사 통화') && !cpTodo.includes('주차비') && (await page.getByTestId('home-ask-queue').count()) === 0,
+    { parts: [cpQuick.includes('주차비 3천 원 비용으로 적어 줘'), cpQuick.includes('3,000원'), await stored('"name":"주차비"'), cpTodo.includes('세무사 통화'), !cpTodo.includes('주차비'), await page.getByTestId('home-ask-queue').count()], cpTodo },
+  )
+  check('CP2 두 판이 떠도 넘침 0', (await overflowX(page)) <= 0)
+  await page.getByTestId('home-quick-card').getByTestId('cmd-undo').click()
+  await page.waitForFunction(() => !document.querySelector('[data-testid="home-quick"]'), null, { timeout: 10000 })
+  if (await page.getByTestId('home-ask-cmd-undo').count()) await page.getByTestId('home-ask-cmd-undo').click()
+  else if (await page.getByTestId('home-ask-cmd-cancel').count()) await page.getByTestId('home-ask-cmd-cancel').click()
+  await page.waitForTimeout(300)
+  // 묻는 말 둘 — 결과 한 장이 두 장
+  const runs0 = await page.getByTestId('home-ask-run').count()
+  await input.fill('오늘 일정 알려 주고 한솔테크 전화번호도 알려 줘')
+  await page.getByTestId('home-ask-send').click()
+  await page.waitForFunction((n) => {
+    const runs = [...document.querySelectorAll('[data-testid="home-ask-run"]')]
+    return runs.length >= Math.min(4, n + 2) && runs.slice(-2).every((r) => !!r.querySelector('[data-testid="cmd-result"]'))
+  }, runs0, { timeout: 10000 })
+  const cpRuns = await page.getByTestId('home-ask-run').allInnerTexts()
+  const cpLast2 = cpRuns.slice(-2)
+  check(
+    "CP3 '오늘 일정 알려 주고 한솔테크 전화번호도 알려 줘' → 결과 두 장(일정 한 장 + 업체 한 줄 010-2345-6789) · 내 말풍선은 마디마다",
+    cpLast2[0].includes('오늘 일정 알려 줘') && cpLast2[1].includes('한솔테크 전화번호') && cpLast2[1].includes('010-2345-6789'),
+    cpLast2.map((x) => x.slice(0, 80)),
+  )
+  // 같은 판을 두 번 써야 하는 말 — 첫 마디만 하고 나머지는 '이어서 할 말'
+  await input.fill('주차비 3천 원 비용으로 적고 통행료 2천 원 비용으로 적어 줘')
+  await page.getByTestId('home-ask-send').click()
+  await page.waitForFunction(() => { const q = document.querySelector('[data-testid="home-quick"]'); return !!q && q.getAttribute('data-busy') === '0' && !!q.querySelector('[data-testid="cmd-undo"]') && !!document.querySelector('[data-testid="home-ask-queue-say"]') }, null, { timeout: 10000 })
+  const nextSay = await page.getByTestId('home-ask-queue-say').innerText()
+  check("CP4 같은 판을 또 쓰는 마디는 '이어서 할 말' 로 남음(주차비는 적힘 · 통행료는 아직)", (await stored('"name":"주차비"')) && !(await stored('"name":"통행료"')) && nextSay.includes('통행료 2천 원 비용으로 적어 줘') && ((await page.getByTestId('home-ask-queue-say').boundingBox())?.height ?? 0) >= 39.5, nextSay)
+  await page.getByTestId('home-ask-queue-say').click()
+  await page.waitForFunction(() => { const q = document.querySelector('[data-testid="home-quick"]'); return !!q && (q.innerText ?? '').includes('통행료') && q.getAttribute('data-busy') === '0' && !!q.querySelector('[data-testid="cmd-undo"]') }, null, { timeout: 10000 })
+  check("CP5 '이어서 할 말' 을 누르면 그 말을 함(통행료 적힘) · 줄은 사라짐", (await stored('"name":"통행료"')) && (await page.getByTestId('home-ask-queue').count()) === 0, { stored: await stored('"name":"통행료"'), next: await page.getByTestId('home-ask-queue').count(), quick: (await page.getByTestId('home-quick').innerText()).slice(0, 200) })
+  await page.getByTestId('home-quick-card').getByTestId('cmd-undo').click()
+  await page.waitForFunction(() => !document.querySelector('[data-testid="home-quick"]'), null, { timeout: 10000 })
+
   // K1 ~ K3 D-781 말로 세금 계산기 돌리기 — 계산기 자신의 식 · 같은 값으로 계산기 열기
   const k1 = await say('가지급금 3억이면 손실 얼마야')
   const k1rows = await k1.getByTestId('cmd-row').allInnerTexts()

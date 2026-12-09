@@ -12,6 +12,7 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Brain, Building2, Check, ChevronRight, Download, History, ListIcon, ListTodo, Loader2, MessageSquarePlus, MessageSquareText, Mic, Paperclip, SendHorizontal, Square, X } from 'lucide-react'
+import { compoundParts } from '../services/command/compound'
 import { planCommand, type CommandPlan } from '../services/command/router'
 import { cardOnly, loadGrantNotices, loadUploadWaiting, runCommand, runnable } from '../services/command/runner'
 import { commandSection, type CommandResult } from '../services/command/types'
@@ -373,6 +374,17 @@ export function AssistantPage() {
     if ((!question && !attach.length) || busyMap[start.id] || access === 'no' || access === 'setup' || viewing) return
     // D-761 말 한 마디로 일 시키기 — 화면 열기 · 할 일 넣기는 바로 · 급여 계산 · 콘텐츠 · 일정은 모듈이 먼저 결과(규칙) → AI 는 그 결과로 설명
     const planCtx = { today, clients, aliases: homeAliases(), focusClientId: start.clientId || undefined }
+    // D-831 한 마디에 여러 일 — 첫 마디를 하고, 나머지는 입력칸에 넣어 둔다(대화는 한 번에 한 턴 — 보내기만 누르면 이어서)
+    if (!attach.length && !plain) {
+      const parts = compoundParts(question, planCtx)
+      if (parts) {
+        const rest = parts.slice(1).map((x) => x.text).join(' 그리고 ')
+        await send(parts[0].text, [], base, false)
+        setText((cur) => (cur.trim() ? cur : rest))
+        showToast('이어서 할 말을 입력칸에 넣어 두었어요 — 보내기를 누르세요')
+        return
+      }
+    }
     let plan: CommandPlan | null = attach.length || plain ? null : planCommand(question, planCtx)
     // D-797 · D-798 '보냈어 · 받았어' — 맞는 안내 · 서류가 없으면 가로채지 않고 그 말의 다음 뜻으로
     if (plan?.kind === 'sent-tick' || plan?.kind === 'doc-tick') {

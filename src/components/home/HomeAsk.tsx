@@ -6,13 +6,14 @@
  *   AI 를 못 부르면(연결 없음 · 오류) 판정 그대로 '먼저 제안할 것 · 확인할 것 · 받아 올 서류' 를 규칙으로 정리해 같은 자리에 — AI 라고 부르지 않는다.
  *   답마다 👍 · 👎(까닭) — 다음 답의 말하기 규칙으로 쌓인다. 화면 꾸미기로 숨길 수 있다(칸 id 'ask').
  */
-import { useContext, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
+import { Fragment, useContext, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { AuthContext } from '../../auth/authContext'
 import { useViewingPilot } from '../../auth/osAccess'
 import { useSenderLine } from '../layout/useCurrentUser'
 import { createJournalEntry } from '../../services/journalService'
 import type { TodoCommandItem } from '../../services/homeAsk/todoCommand'
-import { planCommand } from '../../services/command/router'
+import { compoundParts, type CompoundPart } from '../../services/command/compound'
+import { planCommand, type CommandPlan } from '../../services/command/router'
 import { guideResult, guideSubject } from '../../services/command/guideCommand'
 import { loadGrantNotices, loadUploadWaiting, runCommand, runnable } from '../../services/command/runner'
 import { startJob } from '../../services/jobs/jobBus'
@@ -275,10 +276,12 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
       showToast(toast)
     },
   })
-  const todoOf = (raw: string, items: readonly TodoCommandItem[], confirm = false): boolean => {
-    todoEdit.close()
-    quick.fold()
-    clientAct.fold()
+  const todoOf = (raw: string, items: readonly TodoCommandItem[], confirm = false, keep = false): boolean => {
+    if (!keep) {
+      todoEdit.close()
+      quick.fold()
+      clientAct.fold()
+    }
     todo.start(raw, items, pinned, confirm)
     setText('')
     setOpen(true)
@@ -293,18 +296,21 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
     const [subscriptions, expenses, settings, incomes] = await Promise.all([f.listSubscriptions(wsId), f.listExpenses(wsId), f.loadSettings(wsId), f.listIncomes(wsId)])
     return { subscriptions, expenses, settings, incomes }
   }
-  const command = (raw: string): boolean => {
+  // D-780 [+] 로 업체를 골라 두었으면 이름을 말하지 않아도 그 업체 일로('전화번호 뭐야' · '잔금 받았어')
+  const planCtxNow = () => ({ today: todayLocalDate(), clients, aliases: homeAliases(), basic: customer, focusClientId: pinned || undefined })
+  /** keep — D-831 이어 말한 뒤 마디: 앞 마디가 띄운 판을 접지 않는다(같이 보이게) */
+  const command = (raw: string, keep = false): boolean => {
     if (docs.length > 0) return false
-    // D-780 [+] 로 업체를 골라 두었으면 이름을 말하지 않아도 그 업체 일로('전화번호 뭐야' · '잔금 받았어')
-    const planCtx = { today: todayLocalDate(), clients, aliases: homeAliases(), basic: customer, focusClientId: pinned || undefined }
+    const planCtx = planCtxNow()
+    const foldOthers = (...fs: (() => void)[]) => {
+      if (!keep) for (const f of fs) f()
+    }
     let plan = planCommand(raw, planCtx)
     // D-797 · D-798 '○○ 안내 보냈어' · '○○ 사업자등록증 받았어' — 맞는 안내 · 서류가 없으면 가로채지 않고 그 말의 다음 뜻(할 일 끝내기 · 보통 물음)으로
     if (plan?.kind === 'sent-tick' || plan?.kind === 'doc-tick') {
       const took = plan.kind === 'sent-tick' ? clientAct.runSent(raw, plan.cmd) : clientAct.runDoc(raw, plan.cmd)
       if (took) {
-        todo.fold()
-        todoEdit.fold()
-        quick.fold()
+        foldOthers(todo.fold, todoEdit.fold, quick.fold)
         setText('')
         setOpen(true)
         return true
@@ -312,22 +318,18 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
       plan = planCommand(raw, { ...planCtx, skip: ['sent-tick', 'doc-tick'] })
     }
     if (!plan) return false
-    if (plan.kind === 'todo') return todoOf(raw, plan.items, plan.ask === true)
+    if (plan.kind === 'todo') return todoOf(raw, plan.items, plan.ask === true, keep)
     if (plan.kind === 'fee' || plan.kind === 'stage' || plan.kind === 'client-edit') {
       // 받았다는 말인데 안 받은 돈이 없으면 가로채지 않는다(보통 물음으로) · D-775 영업 단계 · D-776 업체 정보도 같은 판
       const took = plan.kind === 'fee' ? clientAct.runFee(raw, plan.cmd) : plan.kind === 'stage' ? clientAct.runStage(raw, plan.cmd) : clientAct.runEdit(raw, plan.cmd)
       if (!took) return false
-      todo.fold()
-      todoEdit.fold()
-      quick.fold()
+      foldOthers(todo.fold, todoEdit.fold, quick.fold)
       setText('')
       setOpen(true)
       return true
     }
     if (isQuickPlan(plan)) {
-      todo.fold()
-      todoEdit.fold()
-      clientAct.fold()
+      foldOthers(todo.fold, todoEdit.fold, clientAct.fold)
       setText('')
       // D-802 화면 손짓(뒤로 · 맨 위로 …)은 보여 줄 판이 없다 — 대화 칸을 펼치지 않는다
       if (plan.kind !== 'nav') setOpen(true)
@@ -335,9 +337,7 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
       return true
     }
     if (plan.kind === 'todo-edit') {
-      todo.fold()
-      quick.fold()
-      clientAct.fold()
+      foldOthers(todo.fold, quick.fold, clientAct.fold)
       setText('')
       setOpen(true)
       todoEdit.start(raw, plan.cmd)
@@ -353,13 +353,11 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
     // D-767 업체 판정 · 서류 물음은 이 대화창이 원래 하던 답(판정 줄 · 받아 올 서류 · 상황 예시)으로 — 전화 · 대표 · 약속 · 받을 돈 같은 한 줄만 바로 카드로
     // D-822 구독 고객 계정은 서류 물음도 바로 한 장으로(판정 줄이 없는 계정 — AI 양을 쓰지 않고 서류함과 같은 숫자를 바로)
     if (plan.kind === 'client' && (plan.ask.kind === 'verdict' || (!customer && plan.ask.kind === 'info' && plan.ask.fields.every((f) => f === 'docs')))) return false
-    const id = `run_${Date.now().toString(36)}`
+    // 같은 순간에 두 장이 생겨도(D-831 이어 말한 두 물음) 번호가 겹치지 않게
+    const id = `run_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`
     const q = raw.trim()
     // D-825 결과 한 장으로 답하는 말도 '다른 말' 이다 — 앞에 떠 있던 판(넣을 할 일 · 한 번 누르는 판)은 접는다(넣은 것은 그대로 · 예전에는 묻는 말이 AI 로 갈 때만 접혔다)
-    todo.fold()
-    todoEdit.fold()
-    quick.fold()
-    clientAct.fold()
+    foldOthers(todo.fold, todoEdit.fold, quick.fold, clientAct.fold)
     setText('')
     setOpen(true)
     setRuns((cur) => [...cur.slice(-3), { id, q, result: null }])
@@ -382,9 +380,40 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
     }
     navigate('/assistant?seed=1')
   }
-  const submit = (raw: string) => {
+  // D-831 한 마디에 여러 일('택시비 2만 원 비용으로 적고 내일 10시 세무사 통화 일정에 넣어 줘') — 마디마다 같은 길로 차례로.
+  //   판이 서로 다르면(쓴 돈 · 넣을 할 일 · 결과 한 장 …) 같이 보이게 바로 하고, 같은 판을 또 써야 하는 마디부터는 '이어서 할 말' 로 남겨 한 번 누르게 한다(앞 판의 [되돌리기] 가 가려지지 않게).
+  const [nextSays, setNextSays] = useState<string[]>([])
+  /** 판마다 마지막으로 쓴 차례(작을수록 위) */
+  const [panelSeq, setPanelSeq] = useState<Record<string, number>>({})
+  const seqNo = useRef(0)
+  const touchPanel = (panel: string) => {
+    seqNo.current += 1
+    const n = seqNo.current
+    setPanelSeq((cur) => ({ ...cur, [panel]: n }))
+  }
+  const panelOf = (plan: CommandPlan): string | null =>
+    plan.kind === 'todo' ? 'todo' : plan.kind === 'todo-edit' ? 'todo-edit' : plan.kind === 'fee' || plan.kind === 'stage' || plan.kind === 'client-edit' || plan.kind === 'sent-tick' || plan.kind === 'doc-tick' ? 'act' : isQuickPlan(plan) ? 'quick' : runnable(plan) ? 'run' : null
+  const runParts = (parts: readonly CompoundPart[]): boolean => {
+    const used = new Set<string>()
+    let done = 0
+    for (const part of parts) {
+      const panel = panelOf(part.plan)
+      if (!panel || (panel !== 'run' && used.has(panel))) break
+      if (!command(part.text, done > 0)) break
+      touchPanel(panel)
+      used.add(panel)
+      done += 1
+    }
+    if (done === 0) return false
+    setNextSays(parts.slice(done).map((x) => x.text))
+    return true
+  }
+  const submit = (raw: string, keepNext = false) => {
     // D-770 답을 소리로 듣는 중이면 — 누른 이 순간에 소리 길을 열어 둔다(휴대폰은 누른 순간에만 열린다)
     primeSpeech()
+    if (!keepNext) setNextSays([])
+    const parts = docs.length > 0 ? null : compoundParts(raw, planCtxNow())
+    if (parts && runParts(parts)) return
     if (command(raw)) return
     // 다른 말을 보내면 할 일 판은 접는다(넣은 것은 그대로)
     todo.fold()
@@ -648,71 +677,99 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
         </div>
       )}
 
-      {runs.length > 0 && (
-        // D-761 말로 시킨 일 — 내 말 → 도우미(규칙) 결과 한 장 · 하는 동안 점 세 개(작업판에도 한 줄)
-        <div className="mx-auto mt-4 flex w-full max-w-3xl flex-col gap-3" data-testid="home-ask-runs">
-          {runs.map((r) => (
-            <div key={r.id} className="flex flex-col gap-2" data-testid="home-ask-run">
-              <MeBubble testId="home-ask-run-q">{r.q}</MeBubble>
-              {r.result ? (
-                <CommandResultCard result={r.result} onContinue={customer ? undefined : () => continueRun(r.q, r.result as CommandResult)} onSay={(say) => setText(say)} />
-              ) : r.failed ? (
-                <BotRow ai={false}>
-                  <p className="t-sub rounded-2xl rounded-tl-md border border-slate-200 bg-white px-3.5 py-3 text-danger-700">하지 못했어요 — 다시 말해 주세요</p>
-                </BotRow>
-              ) : (
-                <TypingBubble testId="home-ask-run-pending" name="도우미" label="모듈을 돌리는 중" note="모듈을 돌리는 중…" />
-              )}
-            </div>
+      {/* D-831 판은 쓴 차례대로 — 이어 말한 일('…적고 …넣어 줘')이 말한 순서로 보이게(평소에는 한 번에 한 판) */}
+      {(['run', 'todo', 'quick', 'act', 'todo-edit'] as const)
+        .slice()
+        .sort((x, y) => (panelSeq[x] ?? 0) - (panelSeq[y] ?? 0))
+        .map((panel) => (
+          <Fragment key={panel}>
+            {panel === 'run' && runs.length > 0 && (
+              // D-761 말로 시킨 일 — 내 말 → 도우미(규칙) 결과 한 장 · 하는 동안 점 세 개(작업판에도 한 줄)
+              <div className="mx-auto mt-4 flex w-full max-w-3xl flex-col gap-3" data-testid="home-ask-runs">
+                {runs.map((r) => (
+                  <div key={r.id} className="flex flex-col gap-2" data-testid="home-ask-run">
+                    <MeBubble testId="home-ask-run-q">{r.q}</MeBubble>
+                    {r.result ? (
+                      <CommandResultCard result={r.result} onContinue={customer ? undefined : () => continueRun(r.q, r.result as CommandResult)} onSay={(say) => setText(say)} />
+                    ) : r.failed ? (
+                      <BotRow ai={false}>
+                        <p className="t-sub rounded-2xl rounded-tl-md border border-slate-200 bg-white px-3.5 py-3 text-danger-700">하지 못했어요 — 다시 말해 주세요</p>
+                      </BotRow>
+                    ) : (
+                      <TypingBubble testId="home-ask-run-pending" name="도우미" label="모듈을 돌리는 중" note="모듈을 돌리는 중…" />
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+            {panel === 'todo' && cmd && (
+              <TodoCommandCard
+                q={cmd.q}
+                items={cmd.items}
+                today={todayLocalDate()}
+                savedCount={cmd.saved.length}
+                busy={cmd.busy}
+                clientName={(id) => byId.get(id)?.companyName ?? ''}
+                onChange={todo.setItems}
+                onSave={() => void todo.save()}
+                onCancel={todo.close}
+                onUndo={() => void todo.undo()}
+                onOpenCalendar={() => navigate('/ops/calendar')}
+              />
+            )}
+            {panel === 'quick' && quick.state && (
+              <div className="mx-auto mt-4 flex w-full max-w-3xl flex-col gap-2" data-testid="home-quick" data-busy={quick.state.busy ? '1' : '0'}>
+                <MeBubble>{quick.state.q}</MeBubble>
+                {quick.state.result ? (
+                  <CommandResultCard result={quick.state.result} testId="home-quick-card" onAction={quick.state.undo ? undefined : quick.act} onUndo={quick.state.undo ? quick.undo : undefined} onClose={quick.close} busy={quick.state.busy} onSay={(say) => setText(say)} />
+                ) : (
+                  <TypingBubble testId="home-quick-pending" name="도우미" label="하는 중" note="하는 중…" />
+                )}
+              </div>
+            )}
+            {panel === 'act' && clientAct.state && (
+              <div className="mx-auto mt-4 flex w-full max-w-3xl flex-col gap-2" data-testid="home-act" data-busy={clientAct.state.busy ? '1' : '0'}>
+                <MeBubble>{clientAct.state.q}</MeBubble>
+                {clientAct.state.result ? (
+                  <CommandResultCard result={clientAct.state.result} testId="home-act-card" onAction={clientAct.state.undo ? undefined : clientAct.act} onUndo={clientAct.state.undo ? clientAct.undo : undefined} onClose={clientAct.close} busy={clientAct.state.busy} />
+                ) : (
+                  <TypingBubble testId="home-act-pending" name="도우미" label="하는 중" note="하는 중…" />
+                )}
+              </div>
+            )}
+            {panel === 'todo-edit' && todoEdit.state && (
+              <TodoEditCard
+                state={todoEdit.state}
+                today={todayLocalDate()}
+                clientName={(id) => byId.get(id)?.companyName ?? ''}
+                onPick={todoEdit.pick}
+                onUndo={todoEdit.undo}
+                onClose={todoEdit.close}
+                onOpenCalendar={() => navigate('/ops/calendar')}
+              />
+            )}
+          </Fragment>
+        ))}
+
+      {nextSays.length > 0 && (
+        // D-831 이어 말한 것 가운데 아직 안 한 말 — 한 번 누르면 그 말을 한다
+        <div className="mx-auto mt-3 flex w-full max-w-3xl flex-wrap items-center gap-1.5 px-1" data-testid="home-ask-queue">
+          <span className="t-sub text-slate-500">이어서 할 말</span>
+          {nextSays.map((say, i) => (
+            <button
+              key={`${i}|${say}`}
+              type="button"
+              onClick={() => {
+                setNextSays((cur) => cur.filter((_, k) => k !== i))
+                submit(say, true)
+              }}
+              className="tap t-sub inline-flex min-h-10 max-w-full items-center rounded-full border border-slate-200 bg-white px-3 text-left font-semibold break-keep text-slate-700 hover:border-brand-300 hover:bg-slate-50 sm:min-h-9"
+              data-testid="home-ask-queue-say"
+            >
+              {say}
+            </button>
           ))}
         </div>
-      )}
-
-      {cmd && (
-        <TodoCommandCard
-          q={cmd.q}
-          items={cmd.items}
-          today={todayLocalDate()}
-          savedCount={cmd.saved.length}
-          busy={cmd.busy}
-          clientName={(id) => byId.get(id)?.companyName ?? ''}
-          onChange={todo.setItems}
-          onSave={() => void todo.save()}
-          onCancel={todo.close}
-          onUndo={() => void todo.undo()}
-          onOpenCalendar={() => navigate('/ops/calendar')}
-        />
-      )}
-      {quick.state && (
-        <div className="mx-auto mt-4 flex w-full max-w-3xl flex-col gap-2" data-testid="home-quick" data-busy={quick.state.busy ? '1' : '0'}>
-          <MeBubble>{quick.state.q}</MeBubble>
-          {quick.state.result ? (
-            <CommandResultCard result={quick.state.result} testId="home-quick-card" onAction={quick.state.undo ? undefined : quick.act} onUndo={quick.state.undo ? quick.undo : undefined} onClose={quick.close} busy={quick.state.busy} onSay={(say) => setText(say)} />
-          ) : (
-            <TypingBubble testId="home-quick-pending" name="도우미" label="하는 중" note="하는 중…" />
-          )}
-        </div>
-      )}
-      {clientAct.state && (
-        <div className="mx-auto mt-4 flex w-full max-w-3xl flex-col gap-2" data-testid="home-act" data-busy={clientAct.state.busy ? '1' : '0'}>
-          <MeBubble>{clientAct.state.q}</MeBubble>
-          {clientAct.state.result ? (
-            <CommandResultCard result={clientAct.state.result} testId="home-act-card" onAction={clientAct.state.undo ? undefined : clientAct.act} onUndo={clientAct.state.undo ? clientAct.undo : undefined} onClose={clientAct.close} busy={clientAct.state.busy} />
-          ) : (
-            <TypingBubble testId="home-act-pending" name="도우미" label="하는 중" note="하는 중…" />
-          )}
-        </div>
-      )}
-      {todoEdit.state && (
-        <TodoEditCard
-          state={todoEdit.state}
-          today={todayLocalDate()}
-          clientName={(id) => byId.get(id)?.companyName ?? ''}
-          onPick={todoEdit.pick}
-          onUndo={todoEdit.undo}
-          onClose={todoEdit.close}
-          onOpenCalendar={() => navigate('/ops/calendar')}
-        />
       )}
 
       {!expanded ? null : idleBig ? (
