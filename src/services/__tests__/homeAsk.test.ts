@@ -2164,6 +2164,9 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   const cs = [{ id: 'c1', companyName: '한솔테크(주)' }, { id: 'c2', companyName: '다움에너지' }]
   const k = (q: string, extra: Record<string, unknown> = {}) => planCommand(q, { today: '2026-12-09', clients: cs, ...extra })?.kind ?? 'null'
   const advice = ['고객이 계약 망설이면 뭐라고 해야 돼', '대표님한테 뭐라고 말하면 좋을까', '컨설팅 비용 얼마로 하는 게 좋아', '수수료는 보통 얼마 받아', '직원 10명인데 받을 수 있는 지원금 뭐 있어', '견적 얼마로 낼까', '미수금 어떻게 받아']
+  // 이름을 말한 조언 · 까닭 물음도 업체 한 줄이 아니다
+  const adviceNamed = ['한솔테크 잔금 독촉해도 될까', '한솔테크 직원 수가 왜 줄었지', '한솔테크 매출 얼마나 올려야 해', '한솔테크 주소로 뭐 보내면 좋을까', '한솔테크 다음 약속 언제로 잡을까', '한솔테크 다음 미팅 때 뭐 가져가야 해', '한솔테크 대표 성격 어때', '한솔테크 영업 단계 어떻게 올려', '한솔테크 잔금 언제 달라고 해야 해']
+  const keptNamed: [string, string][] = [['한솔테크 전화번호 맞아?', 'client'], ['한솔테크 잔금 얼마 남았어', 'client'], ['한솔테크 직원 몇 명이야', 'client'], ['한솔테크 다음 약속 언제야', 'client'], ['한솔테크 뭐 해야 돼', 'client'], ['한솔테크 서류 뭐 남았어', 'client'], ['한솔테크 어때', 'client']]
   const adviceFocus = ['이번 주에 고객한테 뭐라고 연락하면 좋을까', '수수료는 보통 얼마 받아', '미수금 어떻게 받아', '오늘 회의 내용 요약해 줘', '이 업체 다음에 뭐 하면 돼?']
   // 그대로 규칙이 받아야 하는 말(가까운 꼴)
   const kept: [string, string, Record<string, unknown>?][] = [
@@ -2172,8 +2175,8 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   ]
   check(
     "D-860 조언을 구하는 말('고객이 망설이면 뭐라고 해야 돼 · 비용 얼마로 하는 게 좋아 · 수수료는 보통 얼마 받아 · 미수금 어떻게 받아 · 직원 10명인데 받을 수 있는 지원금')은 도움말 · 돈 · 목록 · 지난 기록 · 업체 한 줄이 가로채지 않는다(고른 업체가 있어도 · 구독 고객도) — 가까운 꼴의 진짜 물음은 그대로",
-    advice.every((q) => k(q) === 'null' && k(q, { basic: true }) === 'null') && adviceFocus.every((q) => k(q, { focusClientId: 'c1' }) === 'null') && kept.every(([q, w, x]) => k(q, x ?? {}) === w),
-    [...advice.filter((q) => k(q) !== 'null').map((q) => `${q} → ${k(q)}`), ...adviceFocus.filter((q) => k(q, { focusClientId: 'c1' }) !== 'null').map((q) => `[고른 업체] ${q} → ${k(q, { focusClientId: 'c1' })}`), ...kept.filter(([q, w, x]) => k(q, x ?? {}) !== w).map(([q, w, x]) => `${q} → ${k(q, x ?? {})}(바라는 것 ${w})`)],
+    advice.every((q) => k(q) === 'null' && k(q, { basic: true }) === 'null') && adviceNamed.every((q) => k(q) === 'null') && keptNamed.every(([q, w]) => k(q) === w) && adviceFocus.every((q) => k(q, { focusClientId: 'c1' }) === 'null') && kept.every(([q, w, x]) => k(q, x ?? {}) === w),
+    [...advice.filter((q) => k(q) !== 'null').map((q) => `${q} → ${k(q)}`), ...adviceNamed.filter((q) => k(q) !== 'null').map((q) => `${q} → ${k(q)}`), ...keptNamed.filter(([q, w]) => k(q) !== w).map(([q]) => `${q} → ${k(q)}`), ...adviceFocus.filter((q) => k(q, { focusClientId: 'c1' }) !== 'null').map((q) => `[고른 업체] ${q} → ${k(q, { focusClientId: 'c1' })}`), ...kept.filter(([q, w, x]) => k(q, x ?? {}) !== w).map(([q, w, x]) => `${q} → ${k(q, x ?? {})}(바라는 것 ${w})`)],
   )
 }
 
