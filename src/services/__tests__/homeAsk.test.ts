@@ -2972,5 +2972,32 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   check(`D-853 채팅체 · 반말 · 바라는 말끝 ${bases.length}문장 × ${ends.length}가지 — '줘여 · 주삼 · 주셈 · 주세용 · 주겠니 · 줬으면 해 · 주길 바라 · 달라고 · 줄 수 있어? · 줘ㅎㅎ · 줘~ · 줘 고마워 · 죠' 도 '줘' 와 같게(전에는 대부분 못 알아들음) · 진짜 물음('끝났죠 · 미뤄도 돼?')은 그대로`, bad.length === 0 && keepBad.length === 0, [bad.slice(0, 12), keepBad])
 }
 
+// ---------- D-854 업체에 대해 묻는 말 넓히기 ----------
+{
+  const T = '2026-12-09'
+  const cs = [{ id: 'c3', companyName: '한솔테크(주)' }]
+  const rd = (q: string) => {
+    const p = planCommand(q, { today: T, clients: cs })
+    return p?.kind === 'client' && p.ask.kind === 'info' ? `info:${p.ask.fields.join(',')}` : p?.kind === 'client' ? `client:${p.ask.kind}` : (p?.kind ?? 'null')
+  }
+  const ALL = 'info:person,phone,next,docs,money'
+  const LEFT = 'info:next,docs,money'
+  const table: [string, string][] = [
+    // 한눈에 — '상황 · 진행 상황 · 근황 · 어떻게 돼 가 · 어디까지 했지'(전에는 규칙 답 없음)
+    ['한솔테크 상황 알려 줘', ALL], ['한솔테크 진행 상황', ALL], ['한솔테크 요즘 어떻게 돼 가', ALL], ['한솔테크 어디까지 했지', ALL], ['한솔테크 어때', ALL], ['한솔테크 현황', ALL],
+    // 남은 것 — 다음 할 일 · 남은 서류 · 받을 돈
+    ['한솔테크 뭐 해야 돼', LEFT], ['한솔테크 다음에 뭐 해야 해', LEFT], ['한솔테크 지금 뭐 하면 돼', LEFT], ['한솔테크 뭐부터 해야 해', LEFT], ['한솔테크 뭐 남았어', LEFT], ['한솔테크 남은 일 뭐야', LEFT],
+    // 무엇을 제안할지는 판정 한 장 그대로 · 모듈을 말하면 대화가
+    ['한솔테크 뭐부터 제안해?', 'client:verdict'],
+    // 묻는 말 — '계약했어?' 는 영업 단계(말한 '계약했어' 는 계약 완료 창) · '얼마 받기로 했지' 는 받을 돈 · '연락한 지 얼마나 됐어 · 지난번에 뭐라고 했지' 는 기록
+    ['한솔테크 계약했어?', 'info:stage'], ['한솔테크 계약한 업체야?', 'info:stage'], ['한솔테크 얼마 받기로 했지', 'info:money'], ['한솔테크 연락한 지 얼마나 됐어', 'history'], ['한솔테크 지난번에 뭐라고 했지', 'history'],
+    // 들은 말 · 정한 일은 물음이 아니다(그대로)
+    ['한솔테크 다음 주에 계약하기로 했어', 'null'], ['한솔테크 잔금 다음 주에 준대', 'null'],
+  ]
+  const bad = table.filter(([q, w]) => rd(q) !== w).map(([q, w]) => `${q} → ${rd(q)}(바라는 것 ${w})`)
+  const said = planCommand('한솔테크 계약했어', { today: T, clients: cs })
+  check(`D-854 업체에 대해 묻는 말 ${table.length}가지 — '○○ 상황 알려 줘 · 어떻게 돼 가' 는 한눈에 · '뭐 해야 돼 · 뭐 남았어' 는 남은 것(다음 할 일 · 서류 · 받을 돈) · '계약했어?' 는 영업 단계(말한 '계약했어' 는 그대로 계약 완료 창) · '얼마 받기로 했지' 는 받을 돈 · 들은 말은 그대로 대화로`, bad.length === 0 && said?.kind !== 'client', [bad, said?.kind])
+}
+
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)

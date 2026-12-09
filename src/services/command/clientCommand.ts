@@ -67,7 +67,8 @@ const FIELD_WORDS: readonly [ClientField, RegExp, string][] = [
   ['industry', /(업종|업태)\s*(?:이|은|는)?\s*(?:뭐|무엇|알려|어떻게)|무슨\s*(?:일|사업)\s*하는|(?:뭐|뭘|무엇을?)\s*(?:하는|만드는|파는)\s*(?:회사|업체|곳|데)/, '업종'],
   ['contract', /(계약\s*(?:기간|만료|종료|끝)|재계약|계약(?:이|은)?\s*언제\s*(?:끝|까지|했|한|됐|된)|언제\s*계약|계약\s*(?:일|날짜|한\s*날)\s*(?:이|은|는)?\s*(?:언제|알려|뭐))/, '계약 기간'],
   // D-812 영업 단계 — '○○ 영업 단계 뭐야' · '○○ 지금 어느 단계야'(영업 보드의 그 칸 이름 그대로)
-  ['stage', /(영업\s*단계|(?:어느|무슨|몇)\s*단계|단계\s*(?:가|는|이)?\s*(?:뭐|어디|어느|어떻게\s*돼|알려)|보드\s*(?:어디|어느\s*칸))/, '영업 단계'],
+  // D-854 '○○ 계약했어? · 계약한 업체야?' 는 묻는 말이다(물음표 · 묻는 말끝) — 영업 단계 한 줄('○○ 계약했어' 라고 말한 것은 계약 완료 창 · D-808)
+  ['stage', /(영업\s*단계|(?:어느|무슨|몇)\s*단계|단계\s*(?:가|는|이)?\s*(?:뭐|어디|어느|어떻게\s*돼|알려)|보드\s*(?:어디|어느\s*칸)|계약\s*(?:했|됐)(?:어요?|나요?|니|는지|습니까)?\s*\?|계약\s*(?:한|된)\s*(?:업체|곳|고객|데)\s*(?:야|이야|니|인가|맞아|맞지|인지))/, '영업 단계'],
   ['next', /(다음\s*(?:약속|미팅|할\s*일|일정|연락)|(?:약속|미팅|방문|상담)\s*(?:이|은|는|일정(?:이|은)?)?\s*언제|언제\s*(?:만나|미팅|약속|가|보기로|뵙기로))/, '다음 할 일'],
   ['money', /(받을\s*돈|미수금?|잔금|수금|입금|계약금|성공\s*보수|돈\s*(?:은|이)?\s*들어왔|얼마\s*(?:남|받|들어)|계약\s*금액|수수료\s*(?:가|는|이)?\s*(?:얼마|어떻게))/, '받을 돈'],
   // D-825 서류 이름으로 물어도('○○ 등기부등본 서류함에 있어 · 사업자등록증 어디 있어') 서류 한 줄 — 예전에는 '어디 있어' 가 주소로 읽혔다
@@ -78,7 +79,13 @@ const ALL_FIELDS: ClientField[] = ['person', 'phone', 'next', 'docs', 'money']
 const VERDICT_ASK = /(돼\??$|돼\?|되나|될까|되는지|가능|(?:받을|만들|세울|설립할|신청할|할)\s*수|해당|맞아\??|판정|자격|대상(?:이야|인가|이 되))/
 /** 모듈을 가리지 않고 '무엇부터' */
 const PROPOSE = /(뭐부터\s*제안|뭘\s*먼저\s*제안|먼저\s*제안할|뭘\s*제안|제안할\s*(?:거|것|게)|뭐가\s*맞|맞는\s*(?:모듈|제도|지원)|받을\s*수\s*있는\s*(?:거|게|것|지원))/
-const GENERAL = /(현황|상태|요약|브리핑|어때\??$|정보|한눈에|어디까지\s*(?:진행|왔|됐|갔))/
+// D-854 '○○ 상황 알려 줘 · 진행 상황 · 근황 · 요즘 어떻게 돼 가' 도 한눈에(전에는 규칙 답 없음)
+const GENERAL = /(현황|상태|요약|브리핑|어때\??$|정보|한눈에|어디까지\s*(?:진행|왔|됐|갔|했)|(?:^|\s)(?:상황|근황)(?=\s|$|[이은는을도])|진행\s*(?:상황|사항)|어떻게\s*(?:돼|되)\s*(?:가|고\s*있|어\s*가))/
+/**
+ * D-854 '○○ 뭐 해야 돼 · 다음에 뭐 해야 해 · 뭐 남았어 · 남은 일 뭐야 · 뭐부터 해야 해' — 그 업체에 남은 것(다음 할 일 · 남은 서류 · 받을 돈).
+ * 무엇을 **제안**할지 묻는 말(PROPOSE)과 모듈을 말한 말('정책자금 뭐부터 해야 해')은 여기가 아니다.
+ */
+const LEFT_ASK = /(?:뭐|뭘|무엇을?)\s*(?:부터\s*)?(?:해야|하면)\s*(?:돼|해|하지|할까|되지|되나|될까|하나)|뭐부터\s*(?:해|하)|(?:뭐|뭐가|무엇이)\s*남았|남은\s*(?:일|거|것|게)\s*(?:이|가|은|는)?\s*(?:뭐|있|알려|보여)|할\s*(?:일|거|것)\s*(?:이|가|은|는)?\s*(?:뭐\s*남|남았)/
 
 /** 이 말이 업체 한 곳에 대한 물음인가 — 아니면 null */
 export function clientAsk(text: string, clients: readonly NamedClient[], aliases: Readonly<Record<string, string>> = {}): ClientAsk | null {
@@ -107,7 +114,9 @@ export function clientAsk(text: string, clients: readonly NamedClient[], aliases
     return { kind: 'text', clientId, kinds: ['docs', 'got'], heard: `${name} 서류 요청 문구` }
   }
   // D-840 '언제 만나기로 했지 · 몇 시에 보기로 했더라' 는 들은 말('…기로 했대')이 아니라 묻는 말이다
-  const asksWhen = /(언제|몇\s*시|며칠|무슨\s*요일)/.test(t) && /기로\s*(?:했지|했더라|했었지|했나|했어|했는지|했죠)\s*\??$/.test(t)
+  // D-854 '얼마 받기로 했지 · 누구 만나기로 했더라' 도 묻는 말('…기로 했어' 는 말한 것일 수 있어 때를 묻는 말에만)
+  const asksWhen =
+    (/(언제|몇\s*시|며칠|무슨\s*요일)/.test(t) && /기로\s*(?:했지|했더라|했었지|했나|했어|했는지|했죠)\s*\??$/.test(t)) || (/(얼마|누구|어디)/.test(t) && /기로\s*(?:했지|했더라|했었지|했나|했는지|했죠)\s*\??$/.test(t))
   if (NOT_ASK.test(t) || (HEARSAY.test(t) && !asksWhen)) return null
   const modules = [...new Set(intentsOf(t).flatMap((k) => INTENT_MODULES[k] ?? []))]
   // '이번 달 · 지난달 · 이번 주 매출' 은 내 돈 이야기(돈 한 장)다 — 업체 매출(재무제표의 한 해 매출)로 읽지 않는다(D-792 · 골라 둔 업체가 있어도)
@@ -121,6 +130,7 @@ export function clientAsk(text: string, clients: readonly NamedClient[], aliases
   if (TALKY.test(t)) return null
   if (modules.length && VERDICT_ASK.test(t) && !/얼마|몇\s*(?:명|억|만)|\d/.test(t)) return { kind: 'verdict', clientId, modules, heard: `${name} 모듈 판정` }
   if (!modules.length && PROPOSE.test(t)) return { kind: 'verdict', clientId, modules: [], heard: `${name} 먼저 제안할 것` }
+  if (!modules.length && LEFT_ASK.test(t)) return { kind: 'info', clientId, fields: ['next', 'docs', 'money'], heard: `${name} 남은 일` }
   if (!modules.length && GENERAL.test(t)) return { kind: 'info', clientId, fields: ALL_FIELDS, heard: `${name} 한눈에` }
   return null
 }

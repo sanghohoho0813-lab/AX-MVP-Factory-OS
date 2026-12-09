@@ -20,7 +20,7 @@ export interface HistoryAsk {
   heard: string
 }
 
-const WHAT = /(뭐\s*했|뭘\s*했|무슨\s*일|한\s*일|했던\s*(?:일|거|것)|기록|메모|일지|일기|통화|전화|미팅|상담|연락|이야기|얘기|진행\s*(?:상황|내역|경과)|이력|경과)/
+const WHAT = /(뭐\s*했|뭘\s*했|뭐라고\s*(?:했|하셨|말했|그랬)|무슨\s*일|한\s*일|했던\s*(?:일|거|것)|기록|메모|일지|일기|통화|전화|미팅|상담|연락|이야기|얘기|진행\s*(?:상황|내역|경과)|이력|경과)/
 const PAST_WORD = /(최근|요즘|지난\s*(?:번|주|달)?|저번\s*(?:주|달)?|마지막|그동안|지금까지|여태|이제까지|예전|이번\s*(?:주|달)|올해|작년)/
 const PAST_TENSE = /(했지|했더라|했었|했나|했어\??$|였지|였어|였더라|였나|나눴|됐지|됐더라)/
 const Q = /(뭐|뭘|무슨|언제|어땠|어떻게\s*됐|몇\s*번)/
@@ -34,7 +34,9 @@ export function historyAsk(text: string, clients: readonly NamedClient[], aliase
   const past = PAST_WORD.test(t)
   // D-812 '○○ 메모 뭐 있어 · 메모 읽어 줘' — 지난 때를 말하지 않아도 적어 둔 메모를 묻는 말('메모 보여 줘' 는 예전대로 업무 일기 화면을 연다)
   const memoAsk = /메모/.test(t) && /(뭐(?:라고)?\s*(?:있|적|남|썼)|있어|있나|읽어|알려|뭐였)/.test(t) && !/보여/.test(t)
-  if (!memoAsk && !((past && (Q.test(t) || TELL.test(t))) || (Q.test(t) && PAST_TENSE.test(t)))) return null
+  // D-854 '○○ 연락한 지 얼마나 됐어 · 통화한 지 며칠 됐지' 도 지난 기록을 묻는 말
+  const sinceAsk = /(연락|통화|전화|미팅|방문|상담)\s*한\s*지\s*(?:얼마|며칠|몇\s*(?:일|주|달))/.test(t)
+  if (!memoAsk && !sinceAsk && !((past && (Q.test(t) || TELL.test(t))) || (Q.test(t) && PAST_TENSE.test(t)))) return null
   const ids = findClients(t, clients, aliases)
   if (ids.length !== 1) return null
   const name = clients.find((c) => c.id === ids[0])?.companyName ?? '업체'
