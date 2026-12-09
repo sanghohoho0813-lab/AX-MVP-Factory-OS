@@ -242,6 +242,7 @@ setEnv()
       { ...base, id: 'vt1', content: '잔금 청구 — 다움에너지', clientId: 'cli_daum', dueDate: today },
       { ...base, id: 'vt2', content: '한솔테크 김대표 통화', clientId: 'cli_hansol', dueDate: today },
       { ...base, id: 'vt3', content: '저녁 운동', clientId: null, serviceKey: 'personal', dueDate: today },
+      { ...base, id: 'vt4', content: '오후 3시 세무사 미팅', clientId: null, dueDate: today },
     ]
     const cur = JSON.parse(localStorage.getItem('axmvp.v1.ops_journal_entries') ?? '[]')
     localStorage.setItem('axmvp.v1.ops_journal_entries', JSON.stringify([...cur, ...add]))
@@ -271,6 +272,29 @@ setEnv()
   await page.getByTestId('home-todo-edit-undo').click()
   await page.waitForFunction(() => !document.querySelector('[data-testid="home-todo-edit"]'), null, { timeout: 5000 })
   check('T3 [되돌리기] → 기한이 다시 오늘 · 판 닫힘', (await entry('vt1')).dueDate === today)
+
+  // T3b ~ T3e D-848 말로 약속 시각 바꾸기 · 날 수로 미루기 — 시각만 바꾸면 날짜는 그대로 · '일주일 미뤄 줘' 는 7일 뒤(전에는 내일)
+  await input.fill('세무사 미팅 4시로 바꿔 줘')
+  await page.getByTestId('home-ask-send').click()
+  await page.waitForFunction(() => document.querySelector('[data-testid="home-todo-edit"]')?.getAttribute('data-phase') === 'done' && /바꿨어요/.test(document.querySelector('[data-testid="home-todo-edit-head"]')?.textContent ?? ''), null, { timeout: 8000 })
+  const e4 = await entry('vt4')
+  check("T3b '세무사 미팅 4시로 바꿔 줘' → '할 일 1개를 4시로 바꿨어요' · 글 맨 앞 시각만 바뀜('4시 세무사 미팅') · 날짜는 그대로(오늘)", (await page.getByTestId('home-todo-edit-head').innerText()).includes('4시로 바꿨어요') && e4.content === '4시 세무사 미팅' && e4.dueDate === today && /전에: 오후 3시 세무사 미팅/.test(await page.getByTestId('home-todo-edit-row').innerText()), { content: e4.content, due: e4.dueDate })
+  await shot(card, 'todo-edit-time-390')
+  await page.getByTestId('home-todo-edit-undo').click()
+  await page.waitForFunction(() => !document.querySelector('[data-testid="home-todo-edit"]'), null, { timeout: 5000 })
+  check('T3c [되돌리기] → 글이 그때로(오후 3시 세무사 미팅)', (await entry('vt4')).content === '오후 3시 세무사 미팅')
+  const in7 = (() => { const d = new Date(); d.setDate(d.getDate() + 7); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` })()
+  await input.fill('세무사 미팅 일주일 미뤄 줘')
+  await page.getByTestId('home-ask-send').click()
+  await page.waitForFunction(() => document.querySelector('[data-testid="home-todo-edit"]')?.getAttribute('data-phase') === 'done', null, { timeout: 8000 })
+  check(`T3d '세무사 미팅 일주일 미뤄 줘' → 7일 뒤(${in7}) — 내일이 아님`, (await entry('vt4')).dueDate === in7, (await entry('vt4')).dueDate)
+  await page.getByTestId('home-todo-edit-undo').click()
+  await page.waitForFunction(() => !document.querySelector('[data-testid="home-todo-edit"]'), null, { timeout: 5000 })
+  const jBefore = await page.evaluate(() => localStorage.getItem('axmvp.v1.ops_journal_entries'))
+  await input.fill('세무사 미팅 30분 미뤄 줘')
+  await page.getByTestId('home-ask-send').click()
+  await page.waitForTimeout(1200)
+  check("T3e '세무사 미팅 30분 미뤄 줘' → 날짜를 옮기지 않는다(전에는 내일로 옮겼다 · 할 일 기록 그대로 · 옮김 판 0)", (await page.evaluate(() => localStorage.getItem('axmvp.v1.ops_journal_entries'))) === jBefore && (await page.getByTestId('home-todo-edit').count()) === 0, (await entry('vt4')).dueDate)
 
   // E4 끝냈다고 말하기(흔한 말) — 맞는 할 일이 하나라 바로 끝냄
   await input.fill('한솔테크 김대표 통화했어요')

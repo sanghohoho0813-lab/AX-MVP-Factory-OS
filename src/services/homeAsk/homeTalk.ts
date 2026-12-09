@@ -438,7 +438,8 @@ export function talkNext(text: string, today: string): TalkNext | null {
     if (!date) continue
     const kind = /통화|전화/.test(c) ? '통화' : /방문|찾아|들르/.test(c) ? '방문' : '미팅'
     const nth = /(\d)\s*차/.exec(c)
-    const tm = /(오전|오후|아침|저녁|낮)?\s*(\d{1,2})\s*시(?:\s*(반|\d{1,2}\s*분))?/.exec(c)
+    // D-847 '1시간 정도 미팅하기로' 의 '시간' 은 시각이 아니다
+    const tm = /(오전|오후|아침|저녁|낮)?\s*(\d{1,2})\s*시(?!간)(?:\s*(반|\d{1,2}\s*분))?/.exec(c)
     const time = tm ? `${tm[1] ? `${tm[1]} ` : ''}${tm[2]}시${tm[3] ? ` ${tm[3].replace(/\s/g, '')}` : ''}` : ''
     out = { text: `${nth ? `${nth[1]}차 ` : ''}${kind}${time ? ` · ${time}` : ''}`, date, phrase: c.slice(0, 60) }
   }

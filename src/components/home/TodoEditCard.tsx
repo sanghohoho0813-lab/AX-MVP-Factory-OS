@@ -8,7 +8,7 @@ import { Check, X } from 'lucide-react'
 import { Button } from '../ui/Button'
 import { BotRow, MeBubble } from '../chat/bubbles'
 import { isDailyTodo } from '../../services/journalKind'
-import { dayWord } from '../../services/homeAsk/todoEdit'
+import { dayWord, todoEditDoneText } from '../../services/homeAsk/todoEdit'
 import { todoDay } from '../../services/todoTrail'
 import type { JournalEntry } from '../../types/bridge'
 import type { TodoEditState } from './useTodoEdit'
@@ -34,10 +34,13 @@ export function TodoEditCard({ state, today, clientName, onPick, onUndo, onClose
       ? '할 일을 찾는 중…'
       : phase === 'done'
         ? move
-          ? `할 일 ${applied.length}개를 ${dayWord(applied[0]?.after.dueDate || today, today)}로 옮겼어요`
+          ? // D-848 시각을 바꾼 말은 '○시로 바꿨어요'(알림 글과 같은 함수)
+            cmd.time
+            ? todoEditDoneText(cmd, applied.length, today)
+            : `할 일 ${applied.length}개를 ${dayWord(applied[0]?.after.dueDate || today, today)}로 옮겼어요`
           : `할 일 ${applied.length}개를 끝냈어요`
         : phase === 'choose'
-          ? `어느 할 일인가요? — 누르면 ${move ? '옮겨요' : '끝내요'}`
+          ? `어느 할 일인가요? — 누르면 ${cmd.time ? '시각을 바꿔요' : move ? '옮겨요' : '끝내요'}`
           : `남은 할 일에서 ${cmd.words.length ? `'${cmd.words.join(' ')}'` : '그 할 일'}을 찾지 못했어요`
   const meta = (e: JournalEntry) => [dayOf(e, today), e.clientId ? clientName(e.clientId) : ''].filter(Boolean).join(' · ')
   return (
@@ -54,7 +57,9 @@ export function TodoEditCard({ state, today, clientName, onPick, onUndo, onClose
               {applied.slice(0, 6).map(({ before, after }) => (
                 <li key={after.id} className="flex min-w-0 flex-col gap-0.5 px-2.5 py-2" data-testid={`${testId}-row`}>
                   <span className={`t-body break-keep ${move ? 'text-slate-900' : 'text-slate-500 line-through'}`}>{after.content}</span>
-                  <span className="t-meta text-slate-500">{move ? `${dayOf(before, today)} → ${dayOf(after, today)}` : meta(after)}</span>
+                  <span className="t-meta break-keep text-slate-500">
+                    {move ? (cmd.time && dayOf(before, today) === dayOf(after, today) ? `전에: ${before.content}` : `${dayOf(before, today)} → ${dayOf(after, today)}`) : meta(after)}
+                  </span>
                 </li>
               ))}
               {applied.length > 6 ? <li className="t-meta px-2.5 py-1.5 text-slate-500">그 밖에 {applied.length - 6}개</li> : null}
@@ -62,7 +67,7 @@ export function TodoEditCard({ state, today, clientName, onPick, onUndo, onClose
           ) : phase === 'choose' || phase === 'none' ? (
             choices.length ? (
               <>
-                {phase === 'none' ? <p className="t-sub break-keep text-slate-600">오늘 남은 할 일에서 고르면 {move ? '옮겨요' : '끝내요'}</p> : null}
+                {phase === 'none' ? <p className="t-sub break-keep text-slate-600">오늘 남은 할 일에서 고르면 {cmd.time ? '시각을 바꿔요' : move ? '옮겨요' : '끝내요'}</p> : null}
                 <ul className="flex flex-col gap-1.5">
                   {choices.map((e) => (
                     <li key={e.id}>

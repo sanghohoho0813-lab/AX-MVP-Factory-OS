@@ -2737,5 +2737,64 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   check(`D-846 설정 말 ${table.length}가지 — '할 일 넣기 전에 확인해 줘'(전에는 **오늘 일정 한 장**으로 읽혔다) · '넣을 때 물어보지 마' · '읽어 주지 마 · 말하지 마' · '화면 좁게' · '메뉴 다시 보여 줘' / '할 일 확인해 줘' 는 일정 그대로`, bad.length === 0, bad)
 }
 
+// ---------- D-847 시각 말 — '3시부터 5시까지' · '2시간 뒤' ----------
+{
+  const T = '2026-12-09'
+  const cs = [{ id: 'c3', companyName: '한솔테크(주)' }]
+  const todo = (q: string) => {
+    const p = planCommand(q, { today: T, clients: cs })
+    return p?.kind === 'todo' ? p.items.map((i) => `${i.date}|${i.content}`).join(' / ') : `(${p?.kind ?? 'null'})`
+  }
+  const table: [string, string][] = [
+    ['내일 3시부터 5시까지 세미나 일정에 넣어 줘', '2026-12-10|3시~5시 세미나'], ['내일 3~5시 세미나 일정에 넣어 줘', '2026-12-10|3시~5시 세미나'], ['내일 오후 2시에서 4시 사이 은행 일정에 넣어 줘', '2026-12-10|오후 2시~4시 은행'],
+    ['내일 오후 1시 반부터 3시까지 워크숍 일정에 넣어 줘', '2026-12-10|오후 1시 반~3시 워크숍'], ['내일 10시-11시 줌 미팅 일정에 넣어 줘', '2026-12-10|10시~11시 줌 미팅'],
+    ['2시간 뒤 은행 가기 할 일에 넣어 줘', '2026-12-09|2시간 뒤 은행 가기'], ['내일 한솔테크 미팅 1시간 일정에 넣어 줘', '2026-12-10|한솔테크 미팅 1시간'], ['3시간짜리 교육 내일 일정에 넣어 줘', '2026-12-10|3시간짜리 교육'],
+    ['내일 3시 정각에 한솔테크 미팅 일정에 넣어 줘', '2026-12-10|3시 한솔테크 미팅'],
+    // 있던 것 그대로
+    ['내일 3시 반 한솔테크 미팅 일정에 넣어 줘', '2026-12-10|3시 반 한솔테크 미팅'], ['내일 오후 세 시에 한솔테크 미팅 일정에 넣어 줘', '2026-12-10|오후 3시 한솔테크 미팅'], ['내일 3시 미팅이랑 5시 통화 일정에 넣어 줘', '2026-12-10|3시 미팅 / 2026-12-10|5시 통화'], ['내일 아침 9시 30분 주간 회의 일정에 넣어 줘', '2026-12-10|아침 9시 30분 주간 회의'],
+  ]
+  const bad = table.filter(([q, w]) => todo(q) !== w).map(([q, w]) => `${q} → ${todo(q)}(바라는 것 ${w})`)
+  check(`D-847 시각 말 ${table.length}가지 — '3시부터 5시까지 · 3~5시 · 2시에서 4시 사이' 가 '3시~5시' 한 덩어리로(전에는 '3시 5시까지 세미나 · 5시 3~ 세미나' 로 깨짐) · '2시간 뒤 · 미팅 1시간' 의 시간은 시각이 아님(전에는 '2시 간 뒤')`, bad.length === 0, bad)
+  const nx = talkNext('한솔테크 대표님이랑 다음 주 화요일에 1시간 정도 미팅하기로 했어', T)
+  check("D-847 들은 약속 — '다음 주 화요일에 1시간 정도 미팅하기로' 의 1시간은 시각이 아니다(다음 할 일이 '미팅 · 1시' 로 읽히던 것)", !!nx && nx.date === '2026-12-15' && !/1시/.test(nx.text), nx)
+}
+
+// ---------- D-848 말로 약속 시각 바꾸기 · 날 수로 미루기 ----------
+{
+  const T = '2026-12-09'
+  const cs = [{ id: 'c3', companyName: '한솔테크(주)' }]
+  const { todoEditPatch: patch, withTodoTime, todoEditDoneText: doneText } = await import('../homeAsk/todoEdit')
+  const mv = (q: string) => {
+    const p = planCommand(q, { today: T, clients: cs })
+    return p?.kind === 'todo-edit' ? `${p.cmd.action}|${p.cmd.to}|${p.cmd.time ?? ''}|${p.cmd.shift ?? ''}|${p.cmd.words.join(' ')}` : `(${p?.kind ?? 'null'})`
+  }
+  const table: [string, string][] = [
+    ['한솔테크 미팅 3시로 바꿔 줘', 'move||3시||한솔테크 미팅'], ['한솔테크 미팅 시간 4시로 바꿔 줘', 'move||4시||한솔테크 미팅'], ['한솔테크 미팅 오후 3시 반으로 바꿔 줘', 'move||오후 3시 반||한솔테크 미팅'],
+    ['한솔테크 미팅 내일 오후 2시로 옮겨 줘', 'move|2026-12-10|오후 2시||한솔테크 미팅'], ['잔금 청구 금요일 3시로 옮겨 줘', 'move|2026-12-11|3시||잔금 청구'],
+    ['한솔테크 미팅 하루 미뤄 줘', 'move|||1|한솔테크 미팅'], ['세무사 통화 이틀 미뤄 줘', 'move|||2|세무사 통화'], ['한솔테크 미팅 일주일 미뤄 줘', 'move|||7|한솔테크 미팅'], ['세무사 통화 2주 미뤄 줘', 'move|||14|세무사 통화'],
+    // 하루보다 짧게 미루라는 말은 날짜 옮기기가 아니다(전에는 내일로 옮겼다)
+    ['세무사 통화 30분 미뤄 줘', '(null)'], ['한솔테크 미팅 한 시간 뒤로 미뤄 줘', '(null)'], ['세무사 통화 오후로 미뤄 줘', '(null)'],
+    // 있던 것 그대로 — 날짜로 옮기기 · 다른 '○○로 바꿔 줘'
+    ['세무사 통화 미뤄 줘', 'move||||세무사 통화'], ['잔금 청구 내일로 미뤄 줘', 'move|2026-12-10|||잔금 청구'], ['한솔테크 미팅 이틀 뒤로 미뤄 줘', 'move|2026-12-11|||한솔테크 미팅'],
+    ['한솔테크 전화번호 010-1111-2222로 바꿔 줘', '(client-edit)'], ['한솔테크 2차 미팅으로 옮겨 줘', '(stage)'], ['테마 초록으로 바꿔 줘', '(setting)'], ['한솔테크 직원 수 3명으로 바꿔 줘', '(client-edit)'],
+  ]
+  const bad = table.filter(([q, w]) => mv(q) !== w).map(([q, w]) => `${q} → ${mv(q)}(바라는 것 ${w})`)
+  check(`D-848 말로 약속 시각 바꾸기 · 날 수로 미루기 ${table.length}가지 — '미팅 4시로 바꿔 줘 · 내일 오후 2시로 옮겨 줘'(전에는 못 알아들음) · '하루 · 이틀 · 일주일 · 2주 미뤄 줘' 는 그만큼(전에는 '일주일' 도 **내일**) · '30분 · 한 시간 · 오후로 미뤄 줘' 는 날짜를 옮기지 않음(전에는 내일로)`, bad.length === 0, bad)
+  const e = { id: 't1', entryType: 'follow_up', content: '오후 3시 한솔테크 미팅', dueDate: '2026-12-12', completed: false } as unknown as JournalEntry
+  const late = { id: 't2', entryType: 'follow_up', content: '세무사 통화', dueDate: '2026-12-05', completed: false } as unknown as JournalEntry
+  const p1 = patch({ action: 'move', to: '', time: '4시' }, e, T)
+  const p2 = patch({ action: 'move', to: '2026-12-10', time: '오후 2시' }, e, T)
+  const p3 = patch({ action: 'move', to: '', shift: 7 }, e, T)
+  const p4 = patch({ action: 'move', to: '', shift: 2 }, late, T)
+  const p5 = patch({ action: 'move', to: '' }, e, T)
+  check(
+    'D-848 바꾸는 칸 — 시각만 바꾸면 글 맨 앞 시각만(날짜 그대로) · 날짜도 말했으면 그날로 · 날 수는 놓인 날에서(지난 할 일은 오늘에서) · 그냥 미루기는 예전 규칙(놓인 날 다음 날) · 시각이 없던 글에는 붙임 · 동안(10시~12시)도 통째로 바꿈',
+    p1.content === '4시 한솔테크 미팅' && p1.dueDate === undefined && p2.content === '오후 2시 한솔테크 미팅' && p2.dueDate === '2026-12-10' && p3.dueDate === '2026-12-19' && p3.content === undefined && p4.dueDate === '2026-12-11' && p5.dueDate === '2026-12-13' &&
+      withTodoTime('세무사 통화', '오후 5시') === '오후 5시 세무사 통화' && withTodoTime('10시~12시 교육', '2시') === '2시 교육' && withTodoTime('아침 9시 30분 주간 회의', '10시') === '10시 주간 회의' &&
+      doneText({ action: 'move', to: '', time: '4시' }, 1, T) === '할 일 1개를 4시로 바꿨어요' && doneText({ action: 'move', to: '2026-12-10', time: '3시 반' }, 1, T) === '할 일 1개를 내일 3시 반으로 바꿨어요',
+    [p1, p2, p3, p4, p5, withTodoTime('10시~12시 교육', '2시'), doneText({ action: 'move', to: '2026-12-10', time: '3시 반' }, 1, T)],
+  )
+}
+
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)

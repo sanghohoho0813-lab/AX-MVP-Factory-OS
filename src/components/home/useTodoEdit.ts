@@ -127,7 +127,8 @@ export function useTodoEdit(deps: TodoEditDeps) {
     const left: TodoEditState['applied'] = []
     for (const a of applied) {
       try {
-        await updateJournalEntry(a.after, { completed: a.before.completed, completedAt: a.before.completedAt, dueDate: a.before.dueDate })
+        // D-848 시각을 바꿨으면 글도 그때로
+        await updateJournalEntry(a.after, { completed: a.before.completed, completedAt: a.before.completedAt, dueDate: a.before.dueDate, ...(a.after.content !== a.before.content ? { content: a.before.content } : {}) })
         if (move && a.after.dueDate) recordMove(a.before.id, a.after.dueDate, todoDay(a.before))
       } catch {
         left.push(a)

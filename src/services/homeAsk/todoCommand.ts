@@ -78,7 +78,11 @@ const TARGET_STRIP = /(?:내\s*|개인\s*|업무\s*)?(?:일정|할\s*일|할일|
 const COMPANY_STRIP = /(?:내|우리)\s*회사\s*(?:일|업무)?(?:으로|로|에|은|는)?/g
 const FILLER = /(?:^|\s)(?:좀|그거|이거|저거|그리고|일단|어+|음+|그+|아+|뭐냐|있잖아|하나만|하나|그냥|막|뭐|이제|혹시|그러니까|그니까|알겠지|알았지|알지|응|네|듣고\s*있어\??)(?=\s|$)/g
 const CUE_WORDS = /(?:^|\s)(?:요렇게|이렇게|이런\s*식으로|이걸로)(?=\s|$)/g
-const TIME = /(오전|오후|아침|저녁|낮|밤|새벽)?\s*(\d{1,2})\s*시(?:\s*(반|\d{1,2}\s*분))?(?:으로|로|에|부터|까지|쯤)?/
+// D-847 '2시간 뒤 · 미팅 1시간' 의 '시간' 은 시각이 아니다('2시 간 뒤' 로 쪼개지던 것)
+const TIME = /(오전|오후|아침|저녁|낮|밤|새벽)?\s*(\d{1,2})\s*시(?!간)(?:\s*(반|\d{1,2}\s*분))?(?:\s*정각)?(?:으로|로|에|부터|까지|쯤)?/
+/** D-847 시각 두 개로 말한 동안 — '3시부터 5시까지 · 3~5시 · 오후 2시에서 4시 사이'(앞 시각만 떼고 뒤가 '5시까지' 로 남던 것) */
+const TIME_RANGE =
+  /(오전|오후|아침|저녁|낮|밤|새벽)?\s*(\d{1,2})\s*(?:시(?!간))?(?:\s*(반|\d{1,2}\s*분))?\s*(?:부터|에서|~|∼|-|–)\s*(?:(오전|오후|아침|저녁|낮|밤|새벽)\s*)?(\d{1,2})\s*시(?!간)(?:\s*(반|\d{1,2}\s*분))?\s*(?:까지|사이(?:에)?)?/
 /** "그거는 B 내용으로" — 앞 줄에 붙이는 말 */
 const REF_NOTE = /^(?:그거|이거|저거|그건|이건|그것|이것|거기|그\s*일정|그\s*할\s*일|그\s*미팅|내용)(?:은|는|에는|엔)?\s+(.+)$/
 
@@ -199,8 +203,14 @@ export function stripTodoWords(t: string): string {
 
 function cleanItem(raw: string): { content: string; time: string } {
   let t = ` ${raw} `
-  const tm = TIME.exec(t)
+  const range = TIME_RANGE.exec(t)
+  const tm = range ? null : TIME.exec(t)
   let time = ''
+  if (range) {
+    const part = (h: string, m?: string) => `${Number(h)}시${m ? ` ${m.replace(/\s/g, '')}` : ''}`
+    time = `${range[1] ? `${range[1]} ` : ''}${part(range[2], range[3])}~${range[4] ? `${range[4]} ` : ''}${part(range[5], range[6])}`
+    t = t.replace(range[0], ' ')
+  }
   if (tm) {
     time = `${tm[1] ? `${tm[1]} ` : ''}${Number(tm[2])}시${tm[3] ? ` ${tm[3].replace(/\s/g, '')}` : ''}`
     t = t.replace(tm[0], ' ')
