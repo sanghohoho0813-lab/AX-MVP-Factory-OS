@@ -69,6 +69,10 @@ const SPEND_CATS: readonly [CostCategory, RegExp][] = [
 ]
 /** '택시비 얼마 썼어 · 커피값 얼마야' — '○○비 · ○○값 · ○○ 요금' 의 ○○ 이 줄 이름에 든 것만 */
 const SPEND_WORD = /([가-힣A-Za-z]{1,8}?)\s*(비|값|요금)(?:은|는|로|으로|를|을|가|이|에)?\s*(?:(?:(?:이번|지난|저번)\s*(?:달|주)|오늘|어제|올해|작년|\d{1,2}\s*월)(?:에|은|는)?\s*)?(?:얼마|몇\s*(?:건|번)|다\s*해서|합쳐서|총)/
+/** D-858 '○○비 · ○○값' 꼴이 아닌 쓴 돈 이름 — '보험료 · 임대료 · 수수료'(두 글자 이상 + 료) · 월세 · 급여 · 인건비 · 월급(이름에 든 낱말로 줄을 찾는다) */
+const SPEND_NAMED = /((?:[가-힣]{2,6})(?=료(?![가-힣]*(?:비|값)))|월세|전세|급여|인건|월급)(?:료|비)?/
+/** 썼다 · 나갔다는 말(받을 돈 · 계산 이야기가 아님을 가리는 말) */
+const SPEND_OUT = /(썼|나갔|나가|지출|냈어|냈지|냈나|들었|줬어|줬지|지급했)/
 /** 쓴 돈 갈래가 아닌 '○○비' — 다른 길잡이가 받는다 */
 const SPEND_WORD_NOT = /^(?:매출|수입|이번|지난|올해|작년|인건|급여|월급|연봉|세|부가세|법인세|관리|컨설팅|자문|성공\s*보수|계약|잔|착수|수임|상담|고정|구독|비|준|대|소|낭|설|장|자|수|예|구|겸|완|방|경|[가-힣]*(?:달|주|월|늘|제|해|년))$/
 const ymd = (d: Date) => `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`
@@ -85,12 +89,18 @@ const monthLast = (y: number, m: number) => `${y}-${String(m).padStart(2, '0')}-
  */
 export function spendAsk(text: string, today: string): SpendAsk | null {
   const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim())
-  if (t.length < 4 || t.length > 40 || MONEY_NOT.test(t) || !/(얼마|몇\s*(?:건|번)|알려|보여|정리)/.test(t)) return null
-  if (/(매출|수입|들어온|들어올|번\s*돈|벌었|남는|순이익|이익|받을\s*돈|미수|수금|보다|대비|비교|늘었|줄었|제일|가장)/.test(t)) return null
+  // D-858 '급여 · 월급 얼마 나갔어' 는 쓴 돈을 묻는 말 — 급여 낱말만으로 돈 물음에서 빼지 않는다(계산 · 세금 이야기는 그대로 급여 계산으로)
+  const paidPay = /(급여|월급)/.test(t) && SPEND_OUT.test(t) && !/(계산|실수령|세후|세금|%|퍼센트|프로|줄이|줄여|낮추|낮춰|적정|맞춰|맞추)/.test(t)
+  if (t.length < 4 || t.length > 40 || MONEY_NOT.test(paidPay ? t.replace(/급여|월급/g, '') : t) || !/(얼마|몇\s*(?:건|번)|알려|보여|정리)/.test(t)) return null
+  // D-858 '접대비' 의 '대비' 는 견주는 말이 아니다(전에는 '접대비 얼마 썼어' 가 이번 달 전체로 답했다)
+  if (/(매출|수입|들어온|들어올|번\s*돈|벌었|남는|순이익|이익|받을\s*돈|미수|수금|보다|(?<!접)대비|비교|늘었|줄었|제일|가장)/.test(t)) return null
   if (/얼마\s*(?:를\s*)?썼/.test(t) && /(AI|에이아이|글|대본|토큰|시간|용량)/i.test(t)) return null
   const cat = SPEND_CATS.find(([, re]) => re.test(t))
   const wm = cat ? null : SPEND_WORD.exec(t)
-  const word = wm && !SPEND_WORD_NOT.test(wm[1].trim()) ? wm[1].trim() : ''
+  // D-858 '보험료 · 임대료 · 수수료 얼마 썼어' · '월세 얼마 나갔어' · '급여 · 인건비 얼마 나갔어' — 썼다 · 나갔다는 말이 있을 때만 그 이름의 줄로
+  //   (전에는 이번 달 전체로 답하거나 · 급여 계산으로 갔다 · '수수료 얼마야' 처럼 받을 돈일 수 있는 말은 그대로)
+  const named = cat || (wm && !SPEND_WORD_NOT.test(wm[1].trim())) || !SPEND_OUT.test(t) ? null : SPEND_NAMED.exec(t)
+  const word = wm && !SPEND_WORD_NOT.test(wm[1].trim()) ? wm[1].trim() : named ? named[1].replace(/\s+/g, '') : ''
   const short = SHORT_SPAN.exec(t)?.[1] ?? ''
   // 기간이 한 달보다 짧거나 · 갈래 · 이름을 짚은 말만 받는다(그 밖의 '이번 달 비용 얼마야' 는 돈 한 장이 그대로)
   if (!cat && !word && !(short && SPENT.test(t))) return null
@@ -119,7 +129,7 @@ export function spendAsk(text: string, today: string): SpendAsk | null {
       ;[from, to, label] = [`${sy}-${String(sm).padStart(2, '0')}-01`, monthLast(sy, sm), `${sy === y ? '' : '지난해 '}${sm}월`]
     }
   }
-  const what = cat ? (cat[1].exec(t)?.[1] ?? '') : wm && word ? `${word}${wm[2]}` : ''
+  const what = cat ? (cat[1].exec(t)?.[1] ?? '') : named && word ? named[0].replace(/\s+/g, '') : wm && word ? `${word}${wm[2]}` : ''
   return { from, to, label, ...(cat ? { category: cat[0] } : {}), ...(word ? { word } : {}), what }
 }
 

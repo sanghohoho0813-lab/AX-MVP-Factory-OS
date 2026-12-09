@@ -278,6 +278,8 @@ function planAll(raw: string, ctx: PlanContext): CommandPlan | null {
   const named = findClients(text, ctx.clients, ctx.aliases ?? {})
   const focus = named.length === 0 && ctx.focusClientId ? ctx.clients.find((c) => c.id === ctx.focusClientId) : undefined
   const scoped = focus ? `${focus.companyName} ${text}` : text
+  // D-857 업체 이름 없이(고른 업체로) 조언을 구한 말('이 업체 다음에 뭐 하면 돼? · 뭐 하면 좋을까')은 남은 일 한 장으로 가로채지 않는다 — 그 업체 자료로 대화가 답한다
+  const adviceAsk = (a: { kind: string; heard: string }): boolean => !!focus && a.kind === 'info' && /남은 일$/.test(a.heard) && /(하면|할까|될까|좋을까)/.test(text)
   // 0 도움말 · 방금 거 취소 · 설정 말(D-768 · D-769) — 짧고 분명한 말만
   if (helpAsk(text)) return { kind: 'help', basic: ctx.basic === true }
   if (undoCommand(text)) {
@@ -431,7 +433,9 @@ function planAll(raw: string, ctx: PlanContext): CommandPlan | null {
     if (first) return { kind: 'content', cmd: first }
   }
   // 2 급여 계산
-  if (PAY.test(text) && PAY_DO.test(text) && !(wantsOpen && !/(얼마|계산해|맞춰|%|퍼센트|프로)/.test(text))) return { kind: 'salary', text }
+  // D-858 '급여 · 인건비 얼마 나갔어 · 월급 얼마 줬어' 는 쓴 돈을 묻는 말이다 — 급여 계산이 아니다(계산 · 실수령 · 세금 낱말이 없을 때)
+  const paidOut = /(나갔|나가\s*\??$|썼어|썼지|썼나|지출했|줬어|줬지|지급했)/.test(text) && !/(계산|맞춰|맞추|실수령|세후|세금|%|퍼센트|프로|줄이|줄여|낮춰|낮추|최적|적정|공제|떼)/.test(text)
+  if (PAY.test(text) && PAY_DO.test(text) && !paidOut && !(wantsOpen && !/(얼마|계산해|맞춰|%|퍼센트|프로)/.test(text))) return { kind: 'salary', text }
   // 2′ 세금 계산기 돌리기(D-781) — 말한 숫자가 그대로 칸이 되는 것만(가지급금 손실 · 퇴직소득세) · 업체 이름이 있으면 절세 설계가(업체 숫자로)
   if (!ids.length && !wantsOpen) {
     const calc = calcCommand(text)
@@ -474,7 +478,7 @@ function planAll(raw: string, ctx: PlanContext): CommandPlan | null {
   // 5° 고른 업체가 있으면 업체 한 줄 · 판정을 먼저 본다('받을 돈 얼마야' · '브리핑해 줘' 가 그 업체 것으로 — D-780)
   if (focus && !wantsOpen) {
     const mine = clientAsk(scoped, ctx.clients, ctx.aliases ?? {})
-    if (mine) return { kind: 'client', ask: mine }
+    if (mine && !adviceAsk(mine)) return { kind: 'client', ask: mine }
   }
   // 5′ 돈 · 보낼 안내 묻기(D-768) · 오늘 브리핑(D-772) — 말에 업체 이름이 없을 때(있으면 그 업체 한 줄)
   if (!named.length) {
@@ -500,7 +504,7 @@ function planAll(raw: string, ctx: PlanContext): CommandPlan | null {
   // 6′ 업체 묻기(D-767) — 판정 한 장 · 업체 한 줄(전화 · 서류 · 약속 · 받을 돈)
   if (!wantsOpen) {
     const ask = clientAsk(scoped, ctx.clients, ctx.aliases ?? {})
-    if (ask) return { kind: 'client', ask }
+    if (ask && !adviceAsk(ask)) return { kind: 'client', ask }
   }
   // 7 세금 계산기 열기
   if (/계산기/.test(text) && (wantsOpen || /(써|쓸래|돌려)/.test(text))) {

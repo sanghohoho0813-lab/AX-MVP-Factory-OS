@@ -794,6 +794,30 @@ setEnv()
   await page.getByTestId('home-quick-card').getByTestId('cmd-undo').click()
   await page.waitForFunction(() => !document.querySelector('[data-testid="home-quick"]'), null, { timeout: 10000 })
 
+  // FU4 ~ FU6 D-857 이어 묻기 넓히기 — 갈래만 · 낱말만 물은 업체 일 · 메뉴 화면을 여는 말은 업체 화면으로 끌고 가지 않는다
+  const fuAi = homeAi
+  // 이어 묻는 말은 내 말풍선에 고친 말로 보인다 — 그 말을 기다린다
+  const sayAs = async (text, shown) => {
+    await input.fill(text)
+    await page.getByTestId('home-ask-send').click()
+    await page.waitForFunction((t) => { const runs = document.querySelectorAll('[data-testid="home-ask-run"]'); const last = runs[runs.length - 1]; return !!last && (last.querySelector('[data-testid="home-ask-run-q"]')?.textContent ?? '').includes(t) && !!last.querySelector('[data-testid="cmd-result"]') }, shown, { timeout: 10000 })
+    return lastRun().getByTestId('cmd-result')
+  }
+  await say('이번 달 식비 얼마 썼어')
+  const fu4 = await sayAs('교통비는?', '이번 달 교통비 얼마 썼어')
+  check("FU4 '이번 달 식비 얼마 썼어' 다음 '교통비는?' → 내 말풍선 '이번 달 교통비 얼마 썼어' · 돈 한 장(AI 0)", (await lastRun().getByTestId('home-ask-run-q').innerText()).includes('이번 달 교통비 얼마 썼어') && (await fu4.getAttribute('data-kind')) === 'money' && homeAi === fuAi, await lastRun().innerText())
+  await say('한솔테크 전화번호 뭐야')
+  const fu5 = await sayAs('돈은?', '한솔테크(주) 받을 돈')
+  check("FU5 '한솔테크 전화번호 뭐야' 다음 '돈은?' → 그 업체 받을 돈 한 줄(AI 0)", (await lastRun().getByTestId('home-ask-run-q').innerText()).includes('한솔테크(주) 받을 돈') && /한솔테크.*받을 돈/.test(await fu5.getByTestId('cmd-title').innerText()) && homeAi === fuAi, await lastRun().innerText())
+  await say('한솔테크 전화번호 뭐야')
+  await input.fill('설정 열어 줘')
+  await page.getByTestId('home-ask-send').click()
+  await page.waitForURL(/\/settings/, { timeout: 10000 }).catch(() => {})
+  const fu6 = page.url()
+  await page.goto(BASE + '/', { waitUntil: 'networkidle' })
+  await page.getByTestId('home-ask').waitFor()
+  check("FU6 업체를 물은 뒤 '설정 열어 줘' → 그 업체 화면이 아니라 설정 화면", /\/settings/.test(fu6) && !/\/ops\/clients\//.test(fu6), fu6)
+
   // PL1 ~ PL3 D-835 존댓말도 반말과 똑같이 — '알려 주시겠어요 · 얼마인가요' 는 같은 한 장 · '썼습니다' → 판 → '네 적어 주세요' → 적힘 · '끝났나요?'(묻는 말)는 끝내지 않는다
   const plAi = homeAi
   const pl1Kind = await (await say('오늘 일정 좀 알려 주시겠어요?')).getAttribute('data-kind')

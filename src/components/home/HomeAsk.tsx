@@ -436,7 +436,11 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
       return
     }
     if (!keepNext) setNextSays([])
-    const follow = docs.length > 0 ? null : followUp(said, lastSay.current, Date.now(), planCtxNow())
+    // D-857 그 말만으로 열리는 메뉴 화면이 있으면('설정 열어 줘') 앞 말의 업체 화면으로 이어받지 않는다
+    // (화면 찾기 표를 아직 못 받았으면 화면을 여는 말은 모두 이어받지 않는다)
+    const find = screens.search
+    const opensScreen = (s: string) => (find ? !!openCommandTarget(s, (q) => find(q, 3).filter((h) => !h.path.startsWith('/guide?'))) : commandSubject(s) !== null)
+    const follow = docs.length > 0 ? null : followUp(said, lastSay.current, Date.now(), { ...planCtxNow(), opensScreen })
     const raw = follow ? follow.text : said
     if (raw.trim()) lastSay.current = { q: raw.trim(), at: Date.now() }
     const parts = docs.length > 0 ? null : compoundParts(raw, planCtxNow())

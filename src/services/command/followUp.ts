@@ -8,6 +8,8 @@
  *  ① 때만 바꿔 묻기 — 앞 물음의 때 말을 바꾼다('오늘 일정 뭐 있어' → '내일은?' = '내일 일정 뭐 있어')
  *  ② 업체만 바꿔 묻기 — 앞 물음의 업체를 바꾼다('한솔테크 전화번호 뭐야' → '다움에너지는?' = '다움에너지 전화번호 뭐야')
  *  ③ 업체 이어받기 — 업체 이름 없이 그 업체 일을 물으면 앞 말의 업체로('주소는?' = '한솔테크 주소는?')
+ *  ④ 갈래만 바꿔 묻기(D-857) — 돈을 물은 뒤 '교통비는? · 매출은? · 남는 돈은?' = 앞 물음의 때 + 그 갈래
+ *  ⑤ 숫자만 바꿔 묻기(D-857) — 설계서 · 계산을 물은 뒤 '3명은? · 5억이면?' = 앞 물음의 그 숫자만 바꾼 말
  * 지키는 것:
  *  - **묻는 말만** 이어받는다. 앞 말이 바꾸는 말(수금 처리 · 영업 단계 · 메모 · 할 일)이었으면 ① ② 는 하지 않고,
  *    ③ 도 읽는 답(업체 한 줄 · 보낼 문구 · 최근 기록)으로 읽힐 때만 — 말한 적 없는 업체에 무엇을 적지 않는다.
@@ -16,6 +18,7 @@
  */
 import { findClients, normName, tokensOf } from '../homeAsk/homeAsk'
 import { planCommand, type CommandPlan, type PlanContext } from './router'
+import { normalizeSpoken } from './spoken'
 
 export interface LastSay {
   /** 앞에 한 말(이어받아 고친 말이면 고친 말) */
@@ -27,8 +30,11 @@ export interface LastSay {
 export interface FollowUp {
   /** 온전한 말로 고친 것 */
   text: string
-  why: 'period' | 'client' | 'carry'
+  why: 'period' | 'client' | 'carry' | 'topic' | 'amount'
 }
+
+/** 길잡이 문맥 + 그 말만으로 열리는 메뉴 화면이 있는지(오늘 대화창의 화면 찾기 — 없으면 묻지 않는다) */
+export type FollowContext = PlanContext & { opensScreen?: (said: string) => boolean }
 
 const WINDOW_MS = 10 * 60 * 1000
 
@@ -37,11 +43,51 @@ const PERIOD = '(?:오늘|내일|모레|글피|어제|그저께|그제|이번\\s
 /** 때만 말한 이어 묻기 — '내일은?' · '지난달은' · '금요일도' */
 const PERIOD_ONLY = new RegExp(`^(?:그럼\\s*|그러면\\s*)?(${PERIOD})(?:은|는|도|엔|에는|에)?(?:요)?\\s*\\??$`)
 const PERIOD_IN = new RegExp(PERIOD)
+/**
+ * D-857 날짜로만 읽히는 때 말 — '다음 주 월요일은? · 15일은? · 주말은?'. 일정 물음만 이 말을 날짜로 읽는다
+ * (돈 물음은 '15일' 을 못 읽고 이번 달로 답한다 — 조용히 다른 답이 되므로 일정에만).
+ */
+const DAY = '(?:(?:이번|다음|지난|저번)\\s*주\\s*[월화수목금토일]요일|담주\\s*[월화수목금토일]요일|(?:이번|다음)\\s*주말|주말|\\d{1,2}\\s*일(?!\\s*(?:동안|간|안|치|째|전|뒤|후|이내|마다|씩)))'
+const DAY_ONLY = new RegExp(`^(?:그럼\\s*|그러면\\s*)?(${DAY})(?:은|는|도|엔|에는|에)?(?:요)?\\s*\\??$`)
+const DAY_IN = new RegExp(`${DAY}|${PERIOD}`)
+/** 앞 물음에 때 말이 없을 때 떼고 붙일 말머리 — '이따 뭐 있어' ▶ '내일은?' = '내일 뭐 있어' */
+const SOON = /^(?:이따가?|좀\s*있다가?|조금\s*있다가?|지금)\s*/
+
+/** D-857 끝에 '은 · 는 · 도' 가 붙은 짧은 낱말 하나 — '교통비는? · 서류는? · 매출도' */
+const TOPIC_ONLY = /^(?:그럼\s*|그러면\s*)?([가-힣A-Za-z][가-힣A-Za-z0-9 ]{0,9}?)\s*(?:은|는|도)(?:요)?\s*\??$/
+/** 갈래로 읽지 않는 말(맞장구 · 가리키는 말) */
+const TOPIC_NOT = /^(?:이건|그건|저건|이거|그거|저거|이것|그것|뭐|왜|진짜|정말|그래|응|아니|나|너|우리|여기|거기|지금|다음|이번|그때|요즘|혹시|근데|하나|전부|모두|나머지|다른\s*거|다른\s*것)$/
+/** 버는 돈 · 남는 돈 쪽 낱말 — '얼마 썼어' 가 아니라 '얼마야' 로 묻는다 */
+const TOPIC_EARN = /(매출|수입|수익|번\s*돈|남는\s*돈|남은\s*돈|순이익|이익|들어온\s*돈|받은\s*돈|정기\s*결제|구독|고정비|비용|지출|쓴\s*돈|나간\s*돈)/
+/** 쓴 돈을 이름으로 묻는 낱말 꼴 — '택시비 · 커피값 · 보험료 · 식대 · 통신 요금 · 월세' */
+const TOPIC_SPEND = /(?:비|값|료|대|요금|세|금)$/
+/** 업체 일을 낱말만으로 물을 때 다르게 부른 말 */
+const CARRY_ALIAS: Record<string, string> = { 돈: '받을 돈', 미수: '받을 돈', 대표: '대표 이름', 대표님: '대표 이름', 담당: '담당자', 직원: '직원 수', 약속: '다음 약속', 일정: '할 일', 연락처: '전화번호', 번호: '전화번호', 메일: '이메일' }
+
+/** 여는 말뿐인 말 — '열어 줘 · 그 화면 띄워 줘 · 보여 줘' */
+const CARRY_OPEN = /^(?:화면\s*)?(?:좀\s*)?(?:열어|띄워|보여|들어가)\s*(?:줘|봐|줄래|보자)?$/
+/** 업체 탭 이름뿐인 여는 말 — '서류함 열어 줘 · 메모 보여 줘 · 맞춤 추천 띄워 줘' */
+const CARRY_TAB = /^(?:서류함?|업무\s*일기|일지|메모|맞춤\s*추천|추천)\s*(?:탭\s*)?(?:을|를|도)?\s*(?:좀\s*)?(?:열어|띄워|보여)\s*(?:줘|봐|줄래)?$/
+
+/** 내가 쓴 글 · 콘텐츠를 가리키는 말 — 업체 화면으로 이어받지 않는다('써 둔 대본 보여 줘' 는 그 업체 말하기 대본이 아니다) */
+const CARRY_MINE = /(써\s*둔|내가\s*쓴|지난번|저번에|릴스|쇼츠|영상|스레드|콘텐츠|블로그)/
+
+/** D-857 숫자만 말한 이어 묻기 — '3명은? · 5억이면? · 그럼 20년은?' */
+const AMOUNT_ONLY = /^(?:그럼\s*|그러면\s*)?(\d[\d,.]*\s*(?:명|억|천만|백만|만|천|원|년|개월|%|퍼센트|프로)(?:\s*\d[\d,.]*\s*(?:천만|백만|만|천)?\s*원?)?)\s*(?:이면|이라면|으로|로|은|는|도|면)?(?:요)?\s*\??$/
+/** 숫자의 단위 갈래 — 같은 갈래끼리만 바꾼다(사람 수 ↔ 사람 수 · 돈 ↔ 돈) */
+const unitOf = (q: string): 'head' | 'money' | 'year' | 'rate' | '' =>
+  /명$/.test(q) ? 'head' : /(?:년|개월)$/.test(q) ? 'year' : /(?:%|퍼센트|프로)$/.test(q) ? 'rate' : /(?:억|만|천|원)$/.test(q) ? 'money' : ''
+const AMOUNT_IN: Record<'head' | 'money' | 'year' | 'rate', RegExp> = {
+  head: /\d[\d,.]*\s*명/g,
+  money: /\d[\d,.]*\s*(?:억|천만|백만|만|천)(?:\s*\d[\d,.]*\s*(?:천만|백만|만|천))*(?:\s*원)?|\d[\d,.]*\s*원/g,
+  year: /\d[\d,.]*\s*(?:년|개월)/g,
+  rate: /\d[\d,.]*\s*(?:%|퍼센트|프로)/g,
+}
 
 /** 묻는 말(읽기만 하는 답)인가 — 이어받아 다시 물어도 아무것도 바뀌지 않는 갈래 */
 const readOnly = (p: CommandPlan | null): boolean =>
   !!p &&
-  (p.kind === 'schedule' || p.kind === 'money' || p.kind === 'week' || p.kind === 'history' || p.kind === 'inbox' || p.kind === 'notices' || p.kind === 'brief' || p.kind === 'list' || p.kind === 'grants' || (p.kind === 'client' && (p.ask.kind === 'info' || p.ask.kind === 'text')))
+  (p.kind === 'schedule' || p.kind === 'money' || p.kind === 'week' || p.kind === 'history' || p.kind === 'inbox' || p.kind === 'notices' || p.kind === 'brief' || p.kind === 'list' || p.kind === 'grants' || p.kind === 'design' || p.kind === 'calc' || (p.kind === 'client' && (p.ask.kind === 'info' || p.ask.kind === 'text')))
 
 const sameKind = (a: CommandPlan | null, b: CommandPlan | null): boolean => !!a && !!b && a.kind === b.kind && (a.kind !== 'client' || b.kind !== 'client' || a.ask.kind === b.ask.kind)
 
@@ -55,7 +101,7 @@ function clientToken(q: string, clientId: string, ctx: PlanContext): string | nu
  * 이어 묻는 말이면 온전한 말로 — 아니면 null(그 말 그대로 읽는다).
  * now · last.at 은 ms. ctx 는 그 대화창이 길잡이에 주는 것 그대로.
  */
-export function followUp(raw: string, last: LastSay | null, now: number, ctx: PlanContext): FollowUp | null {
+export function followUp(raw: string, last: LastSay | null, now: number, ctx: FollowContext): FollowUp | null {
   const t = String(raw ?? '').replace(/\s+/g, ' ').trim()
   if (!last || now - last.at > WINDOW_MS || t.length < 2 || t.length > 24) return null
   const lastPlan = planCommand(last.q, ctx)
@@ -69,29 +115,106 @@ export function followUp(raw: string, last: LastSay | null, now: number, ctx: Pl
 
   // ① 때만 바꿔 묻기 — 앞 물음이 묻는 말이고 때 말이 들어 있을 때
   const period = PERIOD_ONLY.exec(t)
-  if (period && readOnly(lastPlan) && PERIOD_IN.test(last.q)) {
+  if (period && readOnly(lastPlan) && lastPlan?.kind !== 'brief' && PERIOD_IN.test(last.q)) {
     const text = last.q.replace(PERIOD_IN, period[1])
     if (text !== last.q && sameKind(planCommand(text, ctx), lastPlan)) return { text, why: 'period' }
   }
+  // ①-2 (D-857) 일정을 물은 뒤 날짜로만 읽히는 때 말('다음 주 월요일은? · 15일은? · 주말은?') ·
+  //      때 말 없이 물은 일정 · 돈('이따 뭐 있어 · 매출 얼마야') 뒤의 '내일은? · 지난달은?' — 답이 달라질 때만(같은 답을 되풀이하지 않는다)
+  const day = period ?? DAY_ONLY.exec(t)
+  if (day && lastPlan && (lastPlan.kind === 'schedule' || lastPlan.kind === 'brief' || (!!period && (lastPlan.kind === 'money' || lastPlan.kind === 'week')))) {
+    const before = JSON.stringify(lastPlan)
+    const base = last.q.replace(SOON, '')
+    const tries = lastPlan.kind === 'money' || lastPlan.kind === 'week'
+      ? PERIOD_IN.test(base) ? [] : [`${day[1]} ${base}`]
+      : [DAY_IN.test(base) ? base.replace(DAY_IN, day[1]) : `${day[1]} ${base}`, `${day[1]} 일정 뭐 있어`]
+    for (const text of tries) {
+      const plan = planCommand(text, ctx)
+      const same = lastPlan.kind === 'brief' ? plan?.kind === 'schedule' : sameKind(plan, lastPlan)
+      // 업체를 짚어 물은 일정은 그 업체를 잃지 않을 때만
+      const keeps = !(lastPlan.kind === 'schedule' && lastPlan.query.clientId) || (plan?.kind === 'schedule' && plan.query.clientId === lastPlan.query.clientId)
+      if (same && keeps && JSON.stringify(plan) !== before && text !== last.q) return { text, why: 'period' }
+    }
+  }
 
   // ② 업체만 바꿔 묻기 — '다움에너지는?' · '다움에너지도'(끝에 '는 · 도' 가 붙은 업체 이름뿐인 말)
-  if (named && lastClient && readOnly(lastPlan) && named !== lastClient.id) {
+  const opensFor = (p: CommandPlan | null, id: string): boolean => !!p && p.kind === 'open' && (p.path.includes(`/${encodeURIComponent(id)}`) || p.path.includes(`client=${encodeURIComponent(id)}`))
+  if (named && lastClient && (readOnly(lastPlan) || opensFor(lastPlan, lastClient.id)) && named !== lastClient.id) {
     const token = clientToken(last.q, lastClient.id, ctx)
     const next = ctx.clients.find((c) => c.id === named)
     if (token && next) {
       const text = last.q.replace(token, next.companyName)
-      if (sameKind(planCommand(text, ctx), lastPlan)) return { text, why: 'client' }
+      const plan = planCommand(text, ctx)
+      if (sameKind(plan, lastPlan) && (lastPlan?.kind !== 'open' || opensFor(plan, named))) return { text, why: 'client' }
+    }
+  }
+
+  // ⑤ (D-857) 숫자만 바꿔 묻기 — 설계서 · 계산을 물은 뒤 '3명은? · 5억이면?'(앞 말에 같은 갈래의 숫자가 딱 하나일 때)
+  const amount = AMOUNT_ONLY.exec(normalizeSpoken(t))
+  if (amount && lastPlan && (lastPlan.kind === 'design' || lastPlan.kind === 'calc')) {
+    const unit = unitOf(amount[1].trim())
+    const base = normalizeSpoken(last.q)
+    const found = unit ? base.match(AMOUNT_IN[unit]) ?? [] : []
+    if (unit && found.length === 1) {
+      const text = base.replace(found[0], amount[1].trim())
+      const plan = planCommand(text, ctx)
+      if (sameKind(plan, lastPlan) && JSON.stringify(plan) !== JSON.stringify(lastPlan)) return { text, why: 'amount' }
+    }
+  }
+
+  // ④ (D-857) 갈래만 바꿔 묻기 — 돈을 물은 뒤 '교통비는? · 매출은? · 남는 돈은?'(그 말만으로는 안 읽힐 때 · 앞 물음의 때 그대로)
+  const topic = TOPIC_ONLY.exec(t)
+  if (!mine && topic && lastPlan?.kind === 'money' && !TOPIC_NOT.test(topic[1].trim()) && !PERIOD_ONLY.test(t)) {
+    const word = topic[1].trim()
+    const when = PERIOD_IN.exec(last.q)?.[0] ?? ''
+    const earn = TOPIC_EARN.test(word)
+    const tries = earn ? [`${when} ${word} 얼마야`] : TOPIC_SPEND.test(word) ? [`${when} ${word} 얼마 썼어`] : []
+    for (const text0 of tries) {
+      const text = text0.trim()
+      const plan = planCommand(text, ctx)
+      // 쓴 돈 갈래 · 이름으로 읽혔거나(식비 · 택시비) 버는 돈 · 남는 돈으로 읽혔을 때만
+      const took = plan?.kind === 'money' && (earn || !!plan.ask.spend?.category || !!plan.ask.spend?.word)
+      if (took && JSON.stringify(plan) !== JSON.stringify(lastPlan)) return { text, why: 'topic' }
     }
   }
 
   // ③ 업체 이어받기 — 그 말만으로는 안 읽히고 · 업체 이름이 없고 · 앞 말이 업체 한 곳을 말했을 때(읽는 답으로 읽힐 때만)
-  if (!mine && lastClient && !ctx.focusClientId && findClients(t, ctx.clients, ctx.aliases ?? {}).length === 0) {
+  //    (D-857) 그 말만으로 읽혀도 여러 업체 답(목록 · 업체 없는 지원사업)이고 '영업 단계는?' 처럼 낱말만 물은 말이면 앞 말의 업체가 먼저
+  //    — 여러 업체를 묻는 말('서류 덜 받은 업체는? · 영업 현황은?')은 그대로 여러 업체 답
+  const general = !!mine && !!topic && !/(업체|고객|거래처|회사|어디|누구|현황|전체|모두|다들)/.test(t) && (mine.kind === 'list' || (mine.kind === 'grants' && !mine.ask.clientId))
+  //    하는 법 안내로 읽히는 말('서류 올리기 링크 줘')도 앞 말의 업체 화면이 열리면 그쪽이 먼저
+  const howish = mine?.kind === 'how'
+  if ((!mine || general || howish) && lastClient && !ctx.focusClientId && findClients(t, ctx.clients, ctx.aliases ?? {}).length === 0) {
     const said = t.replace(/^(?:그럼|그러면|그리고|또)\s+/, '').replace(/^(?:거기|그\s*업체|그\s*회사|그\s*곳|그쪽)\s*/, '')
-    const text = `${lastClient.companyName} ${said}`
-    const plan = planCommand(text, ctx)
-    // 업체 한 줄 · 보낼 문구 · 최근 기록 · 판정 물음(판정은 그 업체 자료로 대화가 답한다) — 무엇을 적는 말은 이어받지 않는다
-    const readable = !!plan && (plan.kind === 'history' || (plan.kind === 'client' && (plan.ask.kind === 'text' || plan.ask.kind === 'verdict' || (plan.ask.kind === 'info' && !plan.ask.bare))))
-    if (readable && normName(said).length >= 2) return { text, why: 'carry' }
+    // 업체 한 줄 · 보낼 문구 · 최근 기록 · 판정 물음(판정은 그 업체 자료로 대화가 답한다) · 그 업체 지원사업 · 설계서 · 할 일 · 그 업체 화면 열기
+    // — 무엇을 적는 말은 이어받지 않는다
+    const id = lastClient.id
+    // 그 업체 화면 열기 — 업체 이름 + 여는 말은 무엇이든 그 업체 화면을 여는 말로 읽히므로('한솔테크 설정 열어 줘') 좁게 받는다:
+    // 여는 말뿐('열어 줘') → 업체 화면 · 탭 이름뿐('서류함 열어 줘 · 메모 보여 줘') → 그 탭 · 업체로 여는 깊은 길(말하기 대본 · 진단서 · 올리기 링크 · 제안서 · 모듈)
+    // — 그 말만으로 열리는 화면이 있으면(메뉴 화면) 이어받지 않는다
+    const opensCarry = (plan: CommandPlan | null): boolean => {
+      if (!plan || plan.kind !== 'open' || !opensFor(plan, id) || ctx.opensScreen?.(said) || CARRY_MINE.test(said)) return false
+      if (/(?:talk|diag|uplink)=1|[?&]client=/.test(plan.path)) return true
+      if (/[?&]tab=/.test(plan.path)) return CARRY_TAB.test(said)
+      return CARRY_OPEN.test(said)
+    }
+    const readable = (plan: CommandPlan | null): boolean =>
+      !!plan &&
+      (plan.kind === 'history' ||
+        (plan.kind === 'client' && (plan.ask.kind === 'text' || plan.ask.kind === 'verdict' || (plan.ask.kind === 'info' && !plan.ask.bare))) ||
+        (plan.kind === 'grants' && plan.ask.clientId === id) ||
+        (plan.kind === 'design' && plan.cmd.clientId === id) ||
+        (plan.kind === 'schedule' && plan.query.clientId === id) ||
+        opensCarry(plan))
+    const stem = TOPIC_ONLY.exec(said)?.[1].trim() ?? ''
+    const word = CARRY_ALIAS[stem] ?? stem
+    // 낱말만 물은 말('서류는? · 돈은? · 할 일은?')은 묻는 말끝을 붙여 본다
+    const tries = [`${lastClient.companyName} ${said}`, ...(word && !TOPIC_NOT.test(stem) && !PERIOD_ONLY.test(said) && !DAY_ONLY.test(said) ? [`${lastClient.companyName} ${word} 알려 줘`, `${lastClient.companyName} ${word} 뭐 있어`] : [])]
+    if (normName(said).length >= 2)
+      for (const text of general || howish ? tries.slice(0, 1) : tries) {
+        const plan = planCommand(text, ctx)
+        if (howish ? opensCarry(plan) : readable(plan)) return { text, why: 'carry' }
+      }
   }
   return null
 }
