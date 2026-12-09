@@ -234,7 +234,7 @@ export function SearchDialog({ onClose }: { onClose: () => void }) {
     }
     const list = out.slice(0, 24)
     // D-761 말 한 마디로 일 시키기 — 계산 · 콘텐츠 · 일정 · 할 일은 AI 비서가 바로, 업체 · 계산기 · 절세 설계는 그 화면으로(맨 위 · Enter 한 번)
-    const hand = query.trim().length >= 4 ? commandHandoff(query, todayLocalDate(), { allowAssistant: aiOn, clients: opsClients, basic: customer }) : null
+    const hand = query.trim().length >= 4 ? commandHandoff(query, todayLocalDate(), { allowAssistant: aiOn, clients: opsClients, basic: customer, toToday: !aiOn }) : null
     if (hand) {
       const go: Hit = { group: '바로 하기', label: hand.label, sublabel: '말한 대로 바로 해요', onSelect: () => { close(); follow(hand, { quiet: true }) } }
       list.unshift(go)
@@ -255,7 +255,7 @@ export function SearchDialog({ onClose }: { onClose: () => void }) {
   // D-761 찾기 창에서도 말로 — ✓ 를 누르면 그 말대로(일 시키기 · 화면 열기 · 묻기), 아니면 찾은 목록이 보인다
   const mic = useMicInput(query, setQuery, (full) => {
     const said = full.trim()
-    const hand = commandHandoff(said, todayLocalDate(), { allowAssistant: aiOn, clients: opsClients, basic: customer })
+    const hand = commandHandoff(said, todayLocalDate(), { allowAssistant: aiOn, clients: opsClients, basic: customer, toToday: !aiOn })
     if (hand) {
       close()
       follow(hand)

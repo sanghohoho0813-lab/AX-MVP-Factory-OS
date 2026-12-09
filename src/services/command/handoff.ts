@@ -45,6 +45,8 @@ export function commandHandoff(
      * 바꾸는 말(수금 처리 · 영업 단계 · 정보 고치기 · 메모)과 화면 열기만 넘긴다 — 묻는 말은 그 대화창이 그 업체 자료로 답한다.
      */
     focusClientId?: string
+    /** D-829 AI 비서로 넘길 수 없는 계정에서 — 일 시키기 · 묻기(결과 한 장)를 오늘 대화창으로 넘긴다(/?ask=) */
+    toToday?: boolean
     /** 화면 이름 찾기(찾기 창과 같은 표 · 이 계정에 보이는 화면만) — 있으면 '일정 열어 줘' 도 그 화면으로 */
     search?: (q: string) => readonly ScreenHit[]
   },
@@ -91,8 +93,9 @@ export function commandHandoff(
   if (plan.kind === 'setting') return { path: '', toast: '', label: plan.cmd.heard, setting: plan.cmd }
   // D-782 보고 있는 업체로 읽은 말 — 묻는 말은 그 대화창이 답한다(바꾸는 말만 넘긴다)
   if (focus && (plan.kind === 'client' || plan.kind === 'history')) return null
-  if (!opts.allowAssistant) return null
   // 이름 없이 말한 업체 일은 이름을 붙여 넘긴다(AI 비서 새 대화는 그 업체를 모른다)
   const ask = focus && (plan.kind === 'fee' || plan.kind === 'stage' || plan.kind === 'client-edit' || plan.kind === 'sent-tick' || plan.kind === 'doc-tick' || plan.kind === 'memo' || plan.kind === 'design' || (plan.kind === 'grants' && plan.ask.clientId === focus.id)) ? `${focus.companyName} ${t}` : t
+  // D-829 AI 비서가 없는 계정(구독 고객 · 대표가 팀장 화면으로 볼 때)은 오늘 대화창이 받는다 — 어디서 말해도 같은 길(같은 길잡이 · 같은 결과 한 장)
+  if (!opts.allowAssistant) return opts.toToday ? { path: `/?ask=${encodeURIComponent(ask.slice(0, 500))}`, toast: '오늘 대화창에서 바로 해요', label: `오늘에서 바로 하기 — ${planHeard(plan)}` } : null
   return { path: `/assistant?ask=${encodeURIComponent(ask.slice(0, 1000))}`, toast: 'AI 비서에서 바로 하고 있어요 — 작업판에서 진행이 보여요', label: `AI 비서가 바로 하기 — ${planHeard(plan)}` }
 }

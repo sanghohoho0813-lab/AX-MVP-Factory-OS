@@ -67,6 +67,8 @@ export interface HomeAskProps {
   onRecorded?: () => void
   /** D-502 말한 업체 사정을 업체에 기록(성공하면 true) */
   onRecordTalk?: (clientId: string, answers: readonly TalkAnswer[], numbers?: readonly TalkNumber[], next?: TalkNext) => Promise<boolean>
+  /** D-829 다른 대화창(찾기 · 오른쪽 판)에서 넘어온 말 — id 가 바뀔 때마다 한 번, 여기서 적은 것과 같은 길로 */
+  autoAsk?: { id: number; text: string } | null
 }
 
 /** D-638 오늘 대화창 크게 / 한 줄 — 이 기기에 기억(처음은 크게) */
@@ -86,7 +88,7 @@ function saveHomeAskBig(on: boolean) {
   }
 }
 
-export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRecordTalk }: HomeAskProps) {
+export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRecordTalk, autoAsk }: HomeAskProps) {
   // D-563 외부 구독 고객 계정 — 모듈 판정을 약속하는 말을 쓰지 않는다
   const customer = useCustomerAudience()
   // D-730 AI 비서 기억 창고를 같이 쓴다(대표 · 내부 팀장 — 구독 고객 · 대표가 팀장 화면으로 볼 때는 0)
@@ -393,6 +395,17 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
       if (!opened) send(raw)
     })
   }
+
+  // D-829 넘어온 말 — 여기서 적어 보낸 것과 같은 길로(한 번만)
+  const autoAsked = useRef(0)
+  const submitRef = useRef(submit)
+  submitRef.current = submit
+  useEffect(() => {
+    if (!autoAsk || autoAsked.current === autoAsk.id) return
+    autoAsked.current = autoAsk.id
+    setOpen(true)
+    submitRef.current(autoAsk.text)
+  }, [autoAsk])
 
   // D-759 말로 적기 — 조용해도 3분까지 기다린다(GPT · Claude 처럼) · 듣는 동안 파동 · [✓] 로 끝 · [✕] 로 버림 · 듣는 중 [보내기] = 끝 + 보내기
   const [micBase, setMicBase] = useState('')

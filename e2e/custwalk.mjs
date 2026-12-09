@@ -428,6 +428,28 @@ try {
       await sayPage.keyboard.press('Escape').catch(() => {})
       if (r.moved) await sayPage.goto(BASE + '/', { waitUntil: 'networkidle' }).catch(() => {})
     }
+    // ============================== 3′. 찾기(Ctrl K)에서 한 말 — 오늘 대화창이 받아 바로(D-829 · 고객 계정에는 AI 비서가 없다) ==============================
+    {
+      const p = pc.page
+      await p.goto(BASE + '/ops/clients', { waitUntil: 'networkidle' })
+      await p.waitForTimeout(500)
+      await p.keyboard.press('Control+k')
+      await p.getByTestId('search-input').waitFor({ timeout: 5000 }).catch(() => {})
+      await p.getByTestId('search-input').fill('오늘 일정 뭐 있어').catch(() => {})
+      await p.waitForTimeout(500)
+      const group = (await p.getByTestId('search-group').first().innerText().catch(() => '')).trim()
+      const aiBefore = aiCalls.length
+      await p.keyboard.press('Enter')
+      await p.waitForURL((u) => new URL(u).pathname === '/', { timeout: 6000 }).catch(() => {})
+      const card = p.locator('[data-testid="home-ask-run"] [data-testid="cmd-result"]')
+      await card.first().waitFor({ timeout: 8000 }).catch(() => {})
+      await p.waitForTimeout(700)
+      const kind = (await card.last().getAttribute('data-kind').catch(() => '')) ?? ''
+      const url = new URL(p.url())
+      check("D-829 찾기에서 '오늘 일정 뭐 있어' → 맨 위 '바로 하기' → Enter → 오늘 대화창에 일정 한 장(주소에 말이 남지 않음 · AI 0)", group === '바로 하기' && url.pathname === '/' && !url.searchParams.has('ask') && kind === 'schedule' && aiCalls.length === aiBefore, { group, url: url.pathname + url.search, kind, ai: aiCalls.length - aiBefore })
+      if (SHOTS) await p.screenshot({ path: `${SHOTS}/search-to-today-1440.png` })
+    }
+
     // ============================== 4. AI 회사가 꺼졌을 때 — 답이 비지 않는가 ==============================
     aiMode = 'off'
     // D-825 발급처 물음은 이제 규칙이 답한다(AI 가 꺼져도 답이 나온다) — '못 답했어요' 는 AI 만 답할 수 있는 물음으로 본다

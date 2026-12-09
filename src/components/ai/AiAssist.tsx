@@ -850,7 +850,7 @@ function AssistPanel({
     // D-782 업체 화면의 AI 도우미 — 이름을 말하지 않아도 이 업체 일로('2차 미팅으로 옮겨 줘' · '전화번호 …로 바꿔 줘'). 묻는 말은 이 판이 그대로 답한다
     const focusId = page === 'client' && scope.startsWith('client:') ? scope.slice('client:'.length) : ''
     const focusOpts = focusId && title ? { clients: [{ id: focusId, companyName: title }], focusClientId: focusId } : {}
-    const hand = files.length ? null : commandHandoff(text, todayLocalDate(), { search: screens.search ? (q) => screens.search!(q, 3) : undefined, allowAssistant: !customerAud && !viewingPilot, basic: customerAud, skipVerdict: true, skipContent: typeof window !== 'undefined' && window.location.pathname.startsWith('/marketing'), ...focusOpts })
+    const hand = files.length ? null : commandHandoff(text, todayLocalDate(), { search: screens.search ? (q) => screens.search!(q, 3) : undefined, allowAssistant: !customerAud && !viewingPilot, toToday: customerAud || viewingPilot, basic: customerAud, skipVerdict: true, skipContent: typeof window !== 'undefined' && window.location.pathname.startsWith('/marketing'), ...focusOpts })
     if (hand) {
       setAsk('')
       follow(hand)

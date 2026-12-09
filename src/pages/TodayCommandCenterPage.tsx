@@ -359,6 +359,22 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
   const trail = useTodoTrail()
   const [events, setEvents] = useState<CustomerEvent[]>([])
   const [loading, setLoading] = useState(true)
+  // D-829 찾기 · 오른쪽 대화 판에서 넘어온 말(/?ask=) — 업체 목록을 다 읽은 뒤 오늘 대화창이 한 번만 받는다(받고 나면 주소에서 뺀다 — 새로 고쳐도 또 하지 않게)
+  const askParam = searchParams.get('ask')
+  const [autoAsk, setAutoAsk] = useState<{ id: number; text: string } | null>(null)
+  useEffect(() => {
+    if (askParam === null || loading) return
+    const q = askParam.trim().slice(0, 500)
+    if (q) setAutoAsk((cur) => ({ id: (cur?.id ?? 0) + 1, text: q }))
+    setSearchParams(
+      (cur) => {
+        const next = new URLSearchParams(cur)
+        next.delete('ask')
+        return next
+      },
+      { replace: true },
+    )
+  }, [askParam, loading, setSearchParams])
   const [summaryOpen, setSummaryOpen] = useState(false)
   const [linking, setLinking] = useState<{ event: CustomerEvent; tab: 'existing' | 'new' } | null>(null)
   /** 눌러서 연 할 일 — 무엇을 할지 시트에서 고른다 */
@@ -902,7 +918,7 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
         {/* D-497 맨 위 대화창 — 처음엔 보이고, 화면 꾸미기로 숨길 수 있다(대표 · 팀장 — AI 도우미와 같은 자격) */}
         {assistOn(aiAccess) && (
           <ArrangeItem id="ask" label="무엇이든 물어보기(대화창)" hint="업체 이름과 함께 물으면 그 업체 판정 · 서류로 답해요">
-            <HomeAsk clients={clients} suggestions={homeTips} canAI={assistOn(aiAccess)} prepare={homePrepare} onRecordTalk={recordTalk} onRecorded={() => void listJournal(workspaceId).then(setJournal).catch(() => undefined)} />
+            <HomeAsk clients={clients} suggestions={homeTips} canAI={assistOn(aiAccess)} prepare={homePrepare} autoAsk={autoAsk} onRecordTalk={recordTalk} onRecorded={() => void listJournal(workspaceId).then(setJournal).catch(() => undefined)} />
           </ArrangeItem>
         )}
         {phone && (

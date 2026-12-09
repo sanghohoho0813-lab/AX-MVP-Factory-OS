@@ -1716,5 +1716,25 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   )
 }
 
+// ---------- D-829 AI 비서가 없는 계정도 어디서 말해도 같은 길 — 찾기 · 오른쪽 판의 말을 오늘 대화창이 받는다 ----------
+{
+  const { commandHandoff } = await import('../command/handoff')
+  const D = '2026-12-09'
+  const cs = [{ id: 'c1', companyName: '한솔테크(주)' }]
+  const cust = (q: string) => commandHandoff(q, D, { allowAssistant: false, basic: true, toToday: true, clients: cs })
+  const says = ['오늘 일정 뭐 있어', '이번 달 매출 얼마야', '한솔테크 전화번호 뭐야', '내일 오후 3시 한솔테크 미팅 일정에 넣어 줘', '사업자등록증은 어디서 떼', '100만 원의 10%는 얼마야', '뭐라고 말하면 돼?', '서류 덜 받은 업체 어디야', '택시비 2만 원 비용으로 적어 줘']
+  const bad = says.filter((q) => {
+    const h = cust(q)
+    return !h || !h.path.startsWith('/?ask=') || decodeURIComponent(h.path.slice('/?ask='.length)) !== q || !h.label.startsWith('오늘에서 바로 하기')
+  })
+  check("D-829 구독 고객이 찾기 · 오른쪽 판에서 한 말(일정 · 돈 · 업체 한 줄 · 할 일 넣기 · 발급처 · 셈 · 도움말 · 목록 · 비용 적기) → 오늘 대화창으로 넘김(/?ask=말 그대로 · '오늘에서 바로 하기')", bad.length === 0, bad.map((q) => `${q} → ${JSON.stringify(cust(q))}`))
+  check(
+    "D-829 넘기지 않는 것은 예전 그대로: 넘길 곳을 안 준 대화창(toToday 없음)은 그 자리에서 답 · 화면 열기는 그 화면으로 · 인사 · 말끝 없는 약속 · 묻는 꼴의 수금은 그 대화창이 · 대표 계정은 AI 비서로",
+    commandHandoff('오늘 일정 뭐 있어', D, { allowAssistant: false, basic: true, clients: cs }) === null && cust('문의하고 싶어')?.path === '/support' && cust('안녕') === null && cust('금요일 세무사 통화') === null && cust('한솔테크 잔금 받았어') === null &&
+      commandHandoff('오늘 일정 뭐 있어', D, { allowAssistant: true, toToday: false, clients: cs })?.path.startsWith('/assistant?ask=') === true && cust('글자 크게 해 줘')?.setting?.key === 'text-scale',
+    [cust('문의하고 싶어')?.path, cust('안녕'), cust('금요일 세무사 통화'), cust('한솔테크 잔금 받았어')],
+  )
+}
+
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)
