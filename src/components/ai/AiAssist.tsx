@@ -46,7 +46,7 @@ import { AssistError, PROVIDER_NAME, assistMessage, callAssist, cutOff, fetchAss
 import type { AssistAnswer, AssistItem, AssistRun, AssistStatus, ModelInfo, ProviderId } from '../../services/aiAssist/client'
 import { ASK_MAX_CHAT, aliasText, normRef, safeText } from '../../services/aiAssist/context'
 import type { AssistBundle } from '../../services/aiAssist/context'
-import { askPresetOf, presetsFor } from '../../services/aiAssist/presets'
+import { askPresetOf, presetsFor, presetsShown } from '../../services/aiAssist/presets'
 import type { AssistPage, AssistPreset } from '../../services/aiAssist/presets'
 import { CHOICE_EVENT, contextHash, historyOf, markDone, newRequestId, readChoice, saveChoice, allowedProviders, isCheapOnly, addPending, removePending, pendingFor, pushHistoryIfOwner, currentOwner, autoUpgradeAllowed } from '../../services/aiAssist/store'
 import { resumeOnce } from '../../services/aiAssist/resume'
@@ -166,7 +166,9 @@ export function AiAssist(props: AiAssistProps) {
 const ASK_FIRST = '__ask'
 
 function AiAssistInner({ page, scope, title, presets, build, variant = 'bar', quick = 3, label = 'AI 도우미', className = '', onSaveItem, itemActions, resultActions, record, onRecorded, defaultClientId, pin, inline = false, dock }: AiAssistProps) {
-  const list = useMemo(() => presetsFor(presets), [presets])
+  // D-823 구독 고객에게는 모듈 판정이 있어야 뜻이 있는 단추를 내지 않는다
+  const customerAud = useCustomerAudience()
+  const list = useMemo(() => presetsShown(presets, customerAud), [presets, customerAud])
   const key = scope ?? page
   const [open, setOpen] = useState(false)
   // D-628 오른쪽 판에 알리는 번호 · 판 안에서 단추로 다시 열 때마다 올리는 수(같은 판이 살아 있어도 고른 질문을 다시 받게)

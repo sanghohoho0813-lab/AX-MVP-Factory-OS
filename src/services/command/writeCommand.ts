@@ -205,7 +205,7 @@ export function undoCommand(text: string): boolean {
 
 export interface RefuseCommand {
   /** 무엇을 지우라는 말인가(갈 화면을 고른다) */
-  target: 'client' | 'todo' | 'money' | 'memo' | 'other'
+  target: 'client' | 'todo' | 'money' | 'memo' | 'other' | 'send'
   clientId: string | null
 }
 
@@ -222,8 +222,36 @@ export function refuseAsk(text: string, clients: readonly NamedClient[] = [], al
   return { target, clientId }
 }
 
+const SEND = /(문자|카톡|카카오톡|메일|이메일|알림톡|메시지|메세지)\s*(?:를|을|로|으로|좀)?\s*(?:하나\s*)?(?:보내|전송|발송|날려)\s*(?:줘요|줘|주세요|줄래|하자|해|$)/
+const SEND_NOT = /(\?|어떻게|방법|보냈|문구|글|써\s*줘|보여|라고|다고|일정에|할\s*일)/
+
+/**
+ * D-824 보내 달라는 말('고객한테 문자 보내 줘' · '카톡으로 보내 줘') — 말로는 밖으로 보내지 않는다(외부 발송은 사람이 누른다).
+ * 보낼 글을 만들어 주는 길을 알려 준다. 다른 길잡이(보낼 문구 · 서류 요청 문구)가 받지 않은 말만 여기로 온다.
+ */
+export function sendAsk(text: string, clients: readonly NamedClient[] = [], aliases: Readonly<Record<string, string>> = {}): RefuseCommand | null {
+  const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim()).replace(/[.!~]+$/, '')
+  if (t.length < 5 || t.length > 40 || !SEND.test(t) || SEND_NOT.test(t) || negated(t) || askish(t)) return null
+  const ids = findClients(t, clients, aliases)
+  return { target: 'send', clientId: ids.length === 1 ? ids[0] : null }
+}
+
 /** 지우기 안내 한 장 */
 export function refuseResult(cmd: RefuseCommand, clientName = ''): CommandResult {
+  if (cmd.target === 'send') {
+    const who = clientName || '○○'
+    return {
+      kind: 'refuse',
+      ok: false,
+      title: '문자 · 카톡은 여기서 직접 보내지 않아요 — 보낼 글을 만들어 드리면 복사해서 보내세요',
+      heard: ['보내기'],
+      rows: [],
+      notes: ['보낸 뒤 [보냈어요] 를 누르면 그 업체 기록에 남아요'],
+      says: [`${who} 입금 안내 문자 보여 줘`, `${who} 서류 요청해 줘`, '오늘 보낼 안내 뭐 있어'],
+      links: cmd.clientId ? [{ label: '업체 화면 열기', path: `/ops/clients/${encodeURIComponent(cmd.clientId)}` }] : [],
+      aiText: '',
+    }
+  }
   const link =
     cmd.target === 'todo'
       ? { label: '일정에서 보기', path: '/ops/calendar' }
@@ -283,6 +311,9 @@ const THEME_NOT = /(콘텐츠|글|영상|주제|마케팅|채널|이번\s*주|�
 export function settingCommand(text: string): SettingCommand | null {
   const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim()).replace(/[.!~]+$/, '')
   if (t.length < 4 || t.length > 40 || QUESTION.test(t)) return null
+  // D-824 불편하다는 말도 시킨 말로 — '글자가 너무 작아' · '글씨가 안 보여' → 한 단계 크게 · '글자가 너무 커' → 한 단계 작게([되돌리기] 가 같이 나온다)
+  if (/^(?:화면\s*)?(?:글자|글씨|폰트)(?:가|는|이)?\s*(?:너무|좀|많이|조금)?\s*(?:작아(?:요|서)?|작다|작네(?:요)?|안\s*보여(?:요)?|잘\s*안\s*보여(?:요)?|침침해(?:요)?)$/.test(t)) return { key: 'text-scale', value: 'up', heard: '글자 한 단계 크게' }
+  if (/^(?:화면\s*)?(?:글자|글씨|폰트)(?:가|는|이)?\s*(?:너무|좀|많이|조금)?\s*(?:커(?:요|서)?|크다|크네(?:요)?)$/.test(t)) return { key: 'text-scale', value: 'down', heard: '글자 한 단계 작게' }
   if (/(글자|글씨|폰트)/.test(t) && DO.test(t)) {
     if (/(매우|아주|제일|가장|엄청|최대)\s*(크게|키워)/.test(t)) return { key: 'text-scale', value: 'extra_large', heard: "글자 '매우 크게'" }
     if (/(기본|원래|보통|표준)/.test(t)) return { key: 'text-scale', value: 'default', heard: "글자 '기본'" }

@@ -183,3 +183,14 @@ export function askPresetOf(page: AssistPage): AssistPreset | undefined {
 export function presetsFor(ids: readonly string[]): AssistPreset[] {
   return ids.map((id) => presetOf(id)).filter((p): p is AssistPreset => !!p)
 }
+
+/**
+ * D-823 외부 구독 고객 계정에는 내지 않는 단추 — 모듈 판정 · 모듈 추천이 있어야 뜻이 있는 것.
+ * 그 계정에는 전문 모듈이 닫혀 있어(D-562) 단추 이름('제안할 모듈과 말할 순서')부터 없는 것을 약속한다.
+ */
+export const BASIC_HIDDEN_PRESETS: ReadonlySet<string> = new Set(['client.pitch', 'clients.reco'])
+
+/** 화면에 늘어놓을 단추 — 구독 고객(basic)에게는 위 단추를 뺀다. 이름을 찾는 일(지난 기록)은 `presetsFor` 그대로 */
+export function presetsShown(ids: readonly string[], basic: boolean): AssistPreset[] {
+  return presetsFor(basic ? ids.filter((id) => !BASIC_HIDDEN_PRESETS.has(id)) : ids)
+}

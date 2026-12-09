@@ -945,7 +945,7 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   // D-784 · D-785
   check("D-784 목록 말 — 서류 덜 받은 · 미수금 · 받을 날 지난 · 약속 지난 · 회신 기다리는 · 모듈 되는 · 영업 단계", pk('서류 덜 받은 업체 어디야') === 'list:docs:' && pk('서류 안 낸 업체 알려 줘') === 'list:docs:' && pk('미수금 있는 업체 알려 줘') === 'list:unpaid:' && pk('받을 돈 있는 곳 어디야') === 'list:unpaid:' && pk('받을 날 지난 업체 어디야') === 'list:overdue:' && pk('잔금 밀린 업체 있어?') === 'list:overdue:' && pk('약속 지난 업체 어디야') === 'list:late:' && pk('회신 기다리는 업체 어디야') === 'list:waiting:' && pk('연구소 되는 업체 어디야') === 'list:module:labcare' && pk('어느 업체가 정책자금 돼?') === 'list:module:policy-funding' && pk('2차 미팅 단계 업체 어디야') === 'list:stage:m2' && pk('보류한 업체 알려 줘') === 'list:stage:hold', [pk('어느 업체가 정책자금 돼?'), pk('잔금 밀린 업체 있어?'), pk('보류한 업체 알려 줘')])
   check("D-785 영업 현황 · 고객 수 — '영업 현황 알려 줘' · '파이프라인 어때' · '잠재고객 몇 곳이야' · '우리 고객 몇 곳이야'", pk('영업 현황 알려 줘') === 'list:sales:' && pk('파이프라인 어때') === 'list:sales:' && pk('잠재고객 몇 곳이야') === 'list:count:' && pk('우리 고객 몇 곳이야') === 'list:count:')
-  check("D-784 돈 한 장 · 업체 한 줄 · 판단을 묻는 말 · 쓰는 말 · 보내라는 말은 그대로 / 고객 계정은 모듈 목록만 닫힘", pk('미수금 얼마야') === 'money:receivable' && pk('이번 달 매출 얼마야') === 'money:revenue' && pk('한솔테크 미수금 있어?') === 'client:info' && pk('우리 고객 중 어디부터 연락할까') === 'null' && pk('영업 전략 어떻게 짜면 좋을까') === 'null' && pk('서류 덜 받은 업체에 문자 보내 줘') === 'null' && pk('연구소 되는 업체 어디야', true) === 'null' && pk('서류 덜 받은 업체 어디야', true) === 'list:docs:' && listAsk('영업 관리 화면 열어 줘') === null, [pk('미수금 얼마야'), pk('한솔테크 미수금 있어?'), pk('서류 덜 받은 업체에 문자 보내 줘')])
+  check("D-784 돈 한 장 · 업체 한 줄 · 판단을 묻는 말 · 쓰는 말은 그대로 · 보내라는 말은 목록이 아니라 보내기 안내(D-824) / 고객 계정은 모듈 목록만 닫힘", pk('미수금 얼마야') === 'money:receivable' && pk('이번 달 매출 얼마야') === 'money:revenue' && pk('한솔테크 미수금 있어?') === 'client:info' && pk('우리 고객 중 어디부터 연락할까') === 'null' && pk('영업 전략 어떻게 짜면 좋을까') === 'null' && pk('서류 덜 받은 업체에 문자 보내 줘') === 'refuse' && pk('연구소 되는 업체 어디야', true) === 'null' && pk('서류 덜 받은 업체 어디야', true) === 'list:docs:' && listAsk('영업 관리 화면 열어 줘') === null, [pk('미수금 얼마야'), pk('한솔테크 미수금 있어?'), pk('서류 덜 받은 업체에 문자 보내 줘')])
   const fee = (id: string, label: string, amount: number, dueDate: string, receivedAt: string | null = null) => ({ id, serviceKey: null, kind: 'interim', label, amount, agentFee: 0, agentName: '', agentPaidAt: null, dueDate, receivedAt, note: '' })
   const a0 = normalizeClientOps({ id: 'c1', companyName: '㈜한빛푸드', representativeName: '김대표', contactPhone: '010-1111-2222', fees: [fee('f1', '잔금', 3_000_000, '2026-12-01')], nextAction: '서류 독촉', nextActionDueDate: '2026-12-05' } as never)
   const req = newDocRequest(a0, { id: 'rq1', title: '서류 2가지', text: '1. 사업자등록증\n2. 재무제표', today: '2026-12-05', nowIso: '2026-12-05T01:00:00Z' })
@@ -1455,6 +1455,66 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
     "D-822 계정 말 넓히기(고객 계정만): '가격 얼마야 · 한 달 요금 얼마야' → 이용 기간 한 장('컨설팅 가격 얼마로 할까' 는 아님) · '직원 초대하고 싶어 · 다른 사람도 같이 쓸 수 있어' → 아직 열려 있지 않아요",
     ['가격 얼마야', '이거 가격 얼마야', '한 달 요금 얼마야'].every((q) => kindOf(q, true) === 'account:plan' && kindOf(q) === 'null') && kindOf('컨설팅 가격 얼마로 할까', true) === 'null' && ['직원 초대하고 싶어', '다른 사람도 같이 쓸 수 있어', '팀원 추가하고 싶어'].every((q) => kindOf(q, true) === 'account:closed'),
     ['가격 얼마야', '컨설팅 가격 얼마로 할까', '직원 초대하고 싶어', '팀원 추가하고 싶어'].map((q) => `${q} → ${kindOf(q, true)}`),
+  )
+}
+
+// ---------- D-824 구독 고객이 흔히 하는 말 — 빈칸 메우기(문의 · 요금제 · 보내 달라는 말 · 불편하다는 말 · 인스타 · 내 정보) ----------
+{
+  const { sendAsk, refuseResult, settingCommand } = await import('../command/writeCommand')
+  const { helloResult, supportAsk } = await import('../command/accountCommand')
+  const { contentCommand } = await import('../command/contentCommand')
+  const D = '2026-12-09'
+  const cs = [{ id: 'c1', companyName: '한솔테크(주)' }]
+  const kindOf = (q: string, basic = false) => {
+    const p = planCommand(q, { today: D, clients: cs, basic })
+    return !p ? 'null' : p.kind === 'how' ? `how:${p.ask.key}` : p.kind === 'open' ? `open:${p.path}` : p.kind === 'account' ? `account:${p.ask.kind}` : p.kind === 'refuse' ? `refuse:${p.cmd.target}` : p.kind === 'setting' ? `setting:${p.cmd.key}:${'value' in p.cmd ? p.cmd.value : ''}` : p.kind
+  }
+  const both = (q: string, want: string) => kindOf(q) === want && kindOf(q, true) === want
+  check(
+    "D-824 사람을 찾는 말 · 고쳐 달라는 말 · 안 된다는 말 → 문의하기: '상담원 연결해 줘 · 사람이랑 연결해 줘 · 기능 제안하고 싶어 · 화면이 이상해 · 앱이 자꾸 멈춰 · 로그인이 안 돼 · 저장이 안 돼'",
+    ['상담원 연결해 줘', '사람이랑 연결해 줘', '기능 제안하고 싶어', '의견 보내고 싶어', '화면이 이상해', '앱이 자꾸 멈춰', '로그인이 안 돼', '저장이 안 돼'].every((q) => both(q, 'open:/support')),
+    ['상담원 연결해 줘', '기능 제안하고 싶어', '화면이 이상해', '저장이 안 돼'].map((q) => `${q} → ${kindOf(q, true)}`),
+  )
+  check(
+    "D-824 문의로 가로채지 않는 말: 되는지 묻는 말('이거 저장 안 돼?') · 업체 일('한솔테크 사람이랑 통화했어') · 받은 것 묻기('받은 피드백 뭐 있어' · '상담 신청 들어왔어?')",
+    !supportAsk('이거 저장 안 돼?') && !supportAsk('휴대폰에서 로그인 안 돼?') && !supportAsk('받은 피드백 뭐 있어') && !supportAsk('거래처 사람이랑 연결해 줘') && kindOf('한솔테크 사람이랑 통화했어') !== 'open:/support' && kindOf('상담 신청 들어왔어?') !== 'open:/support',
+    ['이거 저장 안 돼?', '받은 피드백 뭐 있어', '한솔테크 사람이랑 통화했어'].map((q) => `${q} → ${kindOf(q, true)}`),
+  )
+  check(
+    "D-824 요금제 말 넓히기(고객 계정만): '요금제 뭐 있어 · 무료 체험 있어? · 영수증 받고 싶어' → 이용 기간 한 장 · 내 장부 말('택시비 영수증 2만 원 적어 줘' · '정기 결제 뭐 있어')은 예전 길",
+    ['요금제 뭐 있어', '무료 체험 있어?', '영수증 받고 싶어', '결제 영수증 어디서 받아'].every((q) => kindOf(q, true) === 'account:plan' && kindOf(q) !== 'account:plan') && kindOf('택시비 영수증 2만 원 적어 줘', true) === 'money-write' && kindOf('정기 결제 뭐 있어', true) !== 'account:plan' && kindOf('영수증 적어 줘', true) !== 'account:plan',
+    ['요금제 뭐 있어', '영수증 받고 싶어', '택시비 영수증 2만 원 적어 줘', '정기 결제 뭐 있어'].map((q) => `${q} → ${kindOf(q, true)}`),
+  )
+  const who = helloResult('who', true)
+  check(
+    "D-824 '너 누구야 · 넌 뭐야 · 네 이름이 뭐야'(고객 계정) → 자기소개 한 줄 + 해 볼 말(AI 0) · 그냥 '누구야 · 이름이 뭐야'(앞 말을 가리킬 수 있다)는 받지 않음",
+    ['너 누구야', '넌 누구야', '넌 뭐야', '네 이름이 뭐야', '누구세요'].every((q) => kindOf(q, true) === 'account:who') && kindOf('누구야', true) === 'null' && kindOf('이름이 뭐야', true) === 'null' && who.title.includes('도우미') && (who.says?.length ?? 0) >= 2 && who.aiText === '',
+    { who: who.title, k: ['너 누구야', '누구야', '이름이 뭐야'].map((q) => kindOf(q, true)) },
+  )
+  const sendCard = refuseResult({ target: 'send', clientId: null })
+  check(
+    "D-824 보내 달라는 말: '고객한테 문자 보내 줘 · 카톡으로 보내 줘 · 메일 보내 줘' → 보내지 않고 안내 한 장(보낼 글 만드는 말 3개) · 업체를 말하면 예전처럼 보낼 글 한 장 · '문자 어떻게 보내 · 문자 보냈어 · 보내지 마' 는 아님",
+    ['고객한테 문자 보내 줘', '카톡으로 보내 줘', '메일 보내 줘', '모든 업체에 문자 보내 줘'].every((q) => both(q, 'refuse:send')) && kindOf('한솔테크한테 문자 보내 줘') === 'client' && !sendAsk('문자 어떻게 보내') && !sendAsk('고객한테 문자 보냈어') && !sendAsk('문자 보내지 마') && !sendAsk('문자 문구 써 줘') &&
+      sendCard.ok === false && sendCard.title.includes('직접 보내지 않아요') && sendCard.says?.length === 3 && sendCard.aiText === '',
+    { k: ['고객한테 문자 보내 줘', '한솔테크한테 문자 보내 줘', '문자 어떻게 보내'].map((q) => kindOf(q)), title: sendCard.title },
+  )
+  check(
+    "D-824 불편하다는 말도 시킨 말로: '글자가 너무 작아 · 글씨가 안 보여' → 한 단계 크게 · '글자가 너무 커' → 한 단계 작게 · 묻는 말('글자 왜 이렇게 작아?')은 아님",
+    ['글자가 너무 작아', '글씨가 안 보여', '글자 좀 작네요', '글씨가 잘 안 보여요'].every((q) => both(q, 'setting:text-scale:up')) && both('글자가 너무 커', 'setting:text-scale:down') && settingCommand('글자 왜 이렇게 작아?') === null && settingCommand('글자가 작아서 고객이 못 읽는대') === null,
+    ['글자가 너무 작아', '글씨가 안 보여', '글자가 너무 커'].map((q) => `${q} → ${kindOf(q)}`),
+  )
+  const insta = contentCommand('인스타 글 하나 써 줘')
+  check(
+    "D-824 콘텐츠 말 넓히기: '인스타 글 하나 써 줘'(짧은 글 틀 1개 · 알아들은 것에 '인스타') · '인스타 릴스 대본 써 줘'(릴스) · '홍보 글 · SNS 글 · 마케팅 글 써 줘' · '이번 주에 뭐 올릴까 · 오늘 뭐 찍을까' → 초안 · '블로그 어떻게 써 · 인스타 글 올렸어' 는 아님",
+    insta?.platform === 'threads' && insta.count === 1 && insta.heard[0].includes('인스타') && contentCommand('인스타 릴스 대본 써 줘')?.platform === 'shorts' && ['홍보 글 써 줘', 'SNS 글 써 줘', '마케팅 글 3개 써 줘', '이번 주에 뭐 올릴까', '오늘 뭐 찍을까'].every((q) => both(q, 'content')) && contentCommand('블로그 어떻게 써') === null && contentCommand('인스타 글 올렸어') === null && contentCommand('뭐 올릴지 일정에 넣어 줘') === null,
+    { insta, k: ['홍보 글 써 줘', '이번 주에 뭐 올릴까', '블로그 어떻게 써'].map((q) => kindOf(q)) },
+  )
+  check(
+    "D-824 짧은 말 · 이름 없이 시킨 말: '고객 추가 · 업체 등록' → 등록 창 · '내 정보 바꾸고 싶어 · 회사 이름 바꾸고 싶어 · 상호 바꾸고 싶어' → 내 정보 · '엑셀로 내보내고 싶어' → 설정 › 데이터 · '서류 올리기 링크 만들어 줘 · 프로필 소개 글 만들어 줘 · 고객 사례로 글 써 줘 · 홈 화면에 추가하는 법' → 그 기능 안내 한 장",
+    both('고객 추가', 'open:/ops/clients?new=1') && both('업체 등록', 'open:/ops/clients?new=1') && ['내 정보 바꾸고 싶어', '회사 이름 바꾸고 싶어', '상호 바꾸고 싶어'].every((q) => both(q, 'open:/me')) && both('엑셀로 내보내고 싶어', 'open:/settings?tab=data') &&
+      both('서류 올리기 링크 만들어 줘', 'how:fn-docs-uplink') && both('프로필 소개 글 만들어 줘', 'how:fn-mk-bio') && both('내 소개 글 써 줘', 'how:fn-mk-bio') && both('고객 사례로 글 써 줘', 'how:fn-mk-case') && both('홈 화면에 추가하는 법', 'how:fn-home-howto') &&
+      kindOf('한솔테크 서류 올리기 링크 만들어 줘').startsWith('open:/ops/clients/c1') && kindOf('한솔테크 사례로 글 써 줘') === 'open:/marketing/threads?case=c1' && kindOf('한솔테크 회사 이름 바꿔 줘') !== 'open:/me',
+    ['고객 추가', '내 정보 바꾸고 싶어', '엑셀로 내보내고 싶어', '서류 올리기 링크 만들어 줘', '프로필 소개 글 만들어 줘', '고객 사례로 글 써 줘', '홈 화면에 추가하는 법', '한솔테크 회사 이름 바꿔 줘'].map((q) => `${q} → ${kindOf(q)}`),
   )
 }
 

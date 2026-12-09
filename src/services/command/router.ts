@@ -30,7 +30,7 @@ import { inboxAsk, type InboxAsk } from './inboxCommand'
 import { nowAsk, type NowAsk } from './nowCommand'
 import { navCommand, type NavCommand } from './navCommand'
 import { docTick, sentTick, type DocTick, type SentTick } from './tickCommand'
-import { memoCommand, moneyWrite, refuseAsk, settingCommand, undoCommand, type MemoCommand, type MoneyWrite, type RefuseCommand, type SettingCommand } from './writeCommand'
+import { memoCommand, moneyWrite, refuseAsk, sendAsk, settingCommand, undoCommand, type MemoCommand, type MoneyWrite, type RefuseCommand, type SettingCommand } from './writeCommand'
 import { chatAsk, exportAsk, guideBareAsk, passwordAsk, planAsk, teamAsk, signoutAsk, supportAsk, type AccountAsk } from './accountCommand'
 import { bulkAsk, howAsk, type HowAsk } from './howCommand'
 
@@ -222,6 +222,9 @@ function planAll(raw: string, ctx: PlanContext): CommandPlan | null {
     if (supportAsk(text)) return { kind: 'open', path: '/support', label: '문의하기', heard: '문의하기 열기', toast: '문의하기를 열었어요 — 적어 보내면 운영자가 답해 드려요' }
     if (passwordAsk(text)) return { kind: 'open', path: '/settings?pw=1', label: '비밀번호 바꾸기', heard: '비밀번호 바꾸는 곳 열기', toast: '설정을 열었어요 — 새 비밀번호를 두 번 적고 [바꾸기] 를 누르세요' }
     if (guideBareAsk(text)) return { kind: 'open', path: '/guide', label: '사용법 안내', heard: '사용법 안내 열기' }
+    // D-824 '내 정보 바꾸고 싶어 · 회사 이름 바꾸고 싶어 · 내 이름 바꿔 줘' — 내 정보 화면(나 · 내 회사)
+    if (text.length <= 24 && !negated(text) && /^(?:내\s*(?:정보|프로필|회사\s*(?:정보|이름)?|이름|상호|브랜드)|(?:우리\s*)?회사\s*이름|상호)\s*(?:를|을|은|는|좀)?\s*(?:어디서\s*|어떻게\s*)?(?:바꾸|바꿔|수정|변경|고치|고쳐|적어|적고|입력)/.test(text))
+      return { kind: 'open', path: '/me', label: '내 정보', heard: '내 정보 열기', toast: '내 정보를 열었어요 — 고치고 [저장] 을 누르세요' }
     if (exportAsk(text)) return { kind: 'open', path: '/settings?tab=data', label: '내 자료 내려받기', heard: '자료 내려받는 곳 열기', toast: '설정 › 데이터를 열었어요 — [전체 내려받기] 를 누르세요' }
     const out = signoutAsk(text)
     if (out) return { kind: 'account', ask: out }
@@ -415,6 +418,9 @@ function planAll(raw: string, ctx: PlanContext): CommandPlan | null {
     const c = CALC_WORDS.find(([, re]) => re.test(text))
     if (c) return { kind: 'open', path: `/tools/tax?m=calc&c=${c[0]}${clientId ? `&client=${encodeURIComponent(clientId)}` : ''}`, label: c[2], heard: `${c[2]} 열기` }
   }
+  // 끝′ — 보내 달라는 말(D-824 · 다른 길잡이가 받지 않은 말만) → 말로는 밖으로 보내지 않는다 · 보낼 글 만드는 길 안내
+  const send = sendAsk(text, ctx.clients, ctx.aliases ?? {})
+  if (send) return { kind: 'refuse', cmd: send }
   // 끝 — 하는 법을 묻는 말(D-822 · 다른 길잡이가 받지 않은 말만 · 업체 이름이 없는 말만) → 기능 안내 글 그대로 한 장
   if (!named.length && !ctx.skip?.includes('how')) {
     const how = howAsk(text)
@@ -444,7 +450,7 @@ export function planHeard(p: CommandPlan): string {
   if (p.kind === 'money-write') return p.cmd.kind === 'expense' ? '비용 적기' : '매출 적기'
   if (p.kind === 'undo') return '방금 한 일 되돌리기'
   if (p.kind === 'setting' || p.kind === 'nav') return p.cmd.heard
-  if (p.kind === 'refuse') return '지우기(말로는 안 해요)'
+  if (p.kind === 'refuse') return p.cmd.target === 'send' ? '보내기(말로는 안 해요)' : '지우기(말로는 안 해요)'
   if (p.kind === 'account' || p.kind === 'how') return p.ask.heard
   return p.heard
 }

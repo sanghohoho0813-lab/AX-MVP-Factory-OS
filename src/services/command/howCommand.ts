@@ -48,7 +48,11 @@ interface Topic {
 }
 
 const TOPICS: readonly Topic[] = [
-  { key: 'fn-home-howto', path: '/guide', heard: '휴대폰에서 쓰는 법', re: /(휴대폰|핸드폰|스마트폰|모바일|아이폰|갤럭시|폰|앱|어플).{0,12}(돼|되나|되는|쓸\s*수|써도|쓰려면|쓰는\s*법|있어|있나|설치|깔|넣|가능)/, bare: true },
+  { key: 'fn-home-howto', path: '/guide', heard: '휴대폰에서 쓰는 법', re: /(휴대폰|핸드폰|스마트폰|모바일|아이폰|갤럭시|폰|앱|어플).{0,12}(돼|되나|되는|쓸\s*수|써도|쓰려면|쓰는\s*법|있어|있나|설치|깔|넣|가능)|홈\s*화면에?\s*(?:추가|넣|깔|설치|바로\s*가기)/, bare: true },
+  // D-824 업체 이름 없이 시킨 말 — 무엇을 누르면 되는지 · 말로는 어떻게 하는지 한 장으로
+  { key: 'fn-docs-uplink', path: '/ops/clients', heard: '서류 올리기 링크 만드는 법', re: /(?:올리기|업로드|제출)\s*(?:링크|주소).{0,8}(?:만들|줘|주세요|보내|복사|어디|어떻게)/, says: ['○○ 서류 올리기 링크 줘'], bare: true },
+  { key: 'fn-mk-bio', path: '/marketing/basics', heard: '프로필 소개 글 만드는 법', re: /(?:프로필|내\s*소개|자기\s*소개|채널\s*소개)\s*(?:글|문구)?.{0,6}(?:써|쓰|만들|작성|짜)/, bare: true },
+  { key: 'fn-mk-case', path: '/marketing/threads', heard: '고객 사례로 글 쓰는 법', re: /(?:고객|업체|거래처)\s*사례.{0,10}(?:글|써|쓰|올리|넣|만들)/, bare: true },
   { key: 'fn-sales-add', path: '/sales/board', heard: '잠재고객 등록하는 법', re: /(잠재\s*고객|가망\s*고객|영업\s*(?:대상|건)).{0,10}(등록|추가|넣|적)/ },
   { key: 'fn-clients-add', path: '/ops/clients?new=1', heard: '업체 등록하는 법', re: /(업체|고객|거래처|회사).{0,8}(등록|추가)/, says: ['새 업체 ○○ 등록해 줘'] },
   { key: 'fn-docs-request', path: '/ops/clients', heard: '서류 요청하는 법', re: /서류.{0,12}(요청|부탁|달라)/, says: ['○○ 서류 요청해 줘'] },

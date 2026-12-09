@@ -39,7 +39,8 @@ function cleanName(s: string): string {
 export function registerCommand(text: string, clients: readonly NamedClient[] = [], aliases: Readonly<Record<string, string>> = {}): RegisterCommand | null {
   const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim())
   // D-804 '새 업체 등록하지 마' 는 등록 창을 열라는 말이 아니다
-  if (t.length < 6 || t.length > 160 || QUESTION.test(t) || forbids(t)) return null
+  // D-824 '고객 추가' · '업체 등록' 처럼 다섯 글자 말도 받는다
+  if (t.length < 5 || t.length > 160 || QUESTION.test(t) || forbids(t)) return null
   const who = WHO.exec(t)
   const act = DO.exec(t)
   if (!who || !act || act.index < who.index) return null

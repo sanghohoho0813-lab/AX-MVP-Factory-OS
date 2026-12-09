@@ -15,7 +15,7 @@ import { billingSummary, showBillingPanel, type BillingState } from '../billing'
 import type { CommandResult } from './types'
 import { askish, negated } from './spoken'
 
-export type AccountKind = 'plan' | 'signout' | 'hello' | 'thanks' | 'closed'
+export type AccountKind = 'plan' | 'signout' | 'hello' | 'thanks' | 'who' | 'closed'
 
 export interface AccountAsk {
   kind: AccountKind
@@ -35,12 +35,15 @@ const PLAN_NOT = /(정기\s*결제|결제일|매출|비용|수금|입금|고객|
 /** D-822 '가격 얼마야 · 한 달 요금 얼마야' — 말 앞에 다른 것(컨설팅 · 상품 …)이 붙지 않은 이 서비스 값 물음만 */
 const PRICE_ASK = /^(?:이거|여기|이\s*(?:서비스|프로그램|앱)|서비스|프로그램|한\s*달|월)?\s*(?:가격|요금|이용\s*요금|사용료|구독\s*(?:료|비|요금))\s*(?:이|은|는|가)?\s*(?:얼마|얼만|어떻게|알려|뭐야)/
 
+/** D-824 '요금제 뭐 있어 · 무료 체험 있어 · 영수증 받고 싶어' — 요금제 낱말이 분명한 말만(내가 내는 정기 결제 묻기 D-792 와 섞이지 않게) */
+const PLAN_LIST = /(?:요금제|무료\s*(?:기간|체험)|체험\s*기간).{0,6}(?:뭐\s*있|종류|있어|있나)|^(?:결제\s*)?영수증\s*(?:좀\s*)?(?:받고|받을|발급|출력|뽑|어디|줘|주세요)/
+
 /** 이 말이 요금제 · 이용 기간을 묻는가(고객 계정만 — 대표 · 팀장 계정에는 요금제가 없다) */
 export function planAsk(text: string): AccountAsk | null {
   const t = clean(text)
   if (t.length < 3 || t.length > 30) return null
   if (PLAN_NOT.test(t)) return null
-  if (PRICE_ASK.test(t)) return { kind: 'plan', heard: '요금제 · 이용 기간' }
+  if (PRICE_ASK.test(t) || PLAN_LIST.test(t)) return { kind: 'plan', heard: '요금제 · 이용 기간' }
   if (!PLAN_WORD.test(t) || !PLAN_ASK.test(t)) return null
   return { kind: 'plan', heard: '요금제 · 이용 기간' }
 }
@@ -61,6 +64,8 @@ export function signoutAsk(text: string): AccountAsk | null {
   return SIGNOUT.test(t) ? { kind: 'signout', heard: '로그아웃' } : null
 }
 
+/** D-824 '너 누구야 · 넌 뭐 하는 애야 · 이름이 뭐야' — 자기소개 한 줄(AI 를 부르지 않는다) */
+const WHO_ARE = /^(?:너|넌|당신|얘)\s*(?:는|은)?\s*(?:누구|정체가\s*뭐)(?:야|니|세요|예요|냐|임|신가요)?$|^(?:너|넌|당신)\s*(?:는|은)?\s*뭐(?:야|니|예요|하는\s*(?:애|거)야?)$|^(?:네|너|니)\s*이름(?:이|은)?\s*뭐(?:야|니|예요)$|^누구세요$/
 const HELLO = /^(?:안녕(?:하세요|하십니까)?|하이|헬로|hello|hi|반가워(?:요)?|반갑습니다|좋은\s*(?:아침|저녁|오후)(?:이에요|입니다)?|굿\s*모닝)$/i
 const THANKS = /^(?:고마워(?:요)?|고맙습니다|감사(?:해요|합니다)?|수고(?:했어|했어요|하셨어요|하세요)?|땡큐|잘\s*했어(?:요)?|좋아(?:요)?|오케이|ㅇㅋ|ok)$/i
 /** 인사 · 고맙다는 말 — AI 를 부르지 않고 한 줄로(이번 달 AI 양을 쓰지 않는다) */
@@ -69,15 +74,20 @@ export function chatAsk(text: string): AccountAsk | null {
   if (t.length < 2 || t.length > 12) return null
   if (HELLO.test(t)) return { kind: 'hello', heard: '인사' }
   if (THANKS.test(t)) return { kind: 'thanks', heard: '인사' }
+  if (WHO_ARE.test(t)) return { kind: 'who', heard: '누구인지' }
   return null
 }
 
 /** 문의하기 — '문의하고 싶어' · '고객센터 어디야' · '오류 신고할래'('상담 신청' · '받은 문의' 는 받은 것 묻기 · D-794) */
 const SUPPORT = /(문의\s*(?:하고\s*싶|할래|하기|하려면|할게|좀|드리|남기|보내|는\s*어디|어디|어떻게)|문의하기|고객\s*센터|운영자(?:에게|한테)|(?:오류|버그|에러|불편)\s*(?:신고|제보|알리|났|나요|가\s*나|있어)|건의\s*(?:하고|할|사항))/
-const SUPPORT_NOT = /(상담\s*신청|받은\s*문의|문의\s*(?:온|들어온|받은|있어|왔)|고객\s*문의|업체|견적)/
+/** D-824 사람을 찾는 말 · 고쳐 달라는 말 · 안 된다는 말 — 모두 문의하기로(운영자가 답한다) */
+const SUPPORT_MORE = /(상담(?:원|사)\s*(?:좀\s*)?(?:연결|바꿔|불러|통화|있어|부탁)|(?:사람|담당자|직원)\s*(?:이랑|과|하고|좀)?\s*연결\s*(?:해|좀|부탁|되|돼)|(?:기능|개선)\s*(?:을|를|좀)?\s*(?:제안|요청|건의)|(?:의견|피드백)\s*(?:을|를|좀)?\s*(?:보내|남기|주고|드리)|(?:화면|앱|프로그램|사이트|페이지)(?:이|가)?\s*(?:좀\s*|자꾸\s*)?(?:이상해|이상하|멈췄|멈춰|먹통|안\s*열려|안\s*떠|하얗게|깨져|깨졌|안\s*움직)|(?:로그인|저장|결제)(?:이|은|가)?\s*(?:자꾸\s*)?안\s*(?:돼|되네|돼요|됨|됩니다))/
+const SUPPORT_NOT = /(상담\s*신청|받은\s*(?:문의|피드백)|(?:문의|피드백)\s*(?:온|들어온|받은|있어|왔)|고객\s*문의|업체|견적|거래처|대표님)/
 export function supportAsk(text: string): boolean {
   const t = clean(text)
-  return t.length >= 3 && t.length <= 30 && SUPPORT.test(t) && !SUPPORT_NOT.test(t) && !negated(t)
+  // '이거 저장 안 돼?' 처럼 되는지 묻는 말은 고장 신고가 아니다 — 넓힌 말(D-824)은 묻는 꼴이 아닐 때만
+  const more = SUPPORT_MORE.test(t) && !/\?\s*$/.test(String(text ?? '').trim())
+  return t.length >= 3 && t.length <= 30 && (SUPPORT.test(t) || more) && !SUPPORT_NOT.test(t) && !negated(t)
 }
 
 /** 비밀번호 바꾸기 */
@@ -95,7 +105,7 @@ export function guideBareAsk(text: string): boolean {
 }
 
 /** 내 자료 내려받기 — '내 자료 내려받고 싶어' · '자료 내보내 줘'('백업 받아 줘' 는 D-803) */
-const EXPORT = /^(?:내\s*)?(?:자료|데이터|기록)\s*(?:를|을|좀|전부|전체|모두|다)?\s*(?:내려\s*받|내려받|내보내|다운\s*로드|다운로드|다운\s*받|엑셀로\s*(?:받|내보내|저장))/
+const EXPORT = /^(?:내\s*)?(?:자료|데이터|기록)\s*(?:를|을|좀|전부|전체|모두|다)?\s*(?:내려\s*받|내려받|내보내|다운\s*로드|다운로드|다운\s*받|엑셀로\s*(?:받|내보내|저장))|^(?:엑셀|파일)로\s*(?:좀\s*)?(?:내보내|내려\s*받|내려받|받고|받을|저장|뽑)/
 export function exportAsk(text: string): boolean {
   const t = clean(text)
   return t.length >= 5 && t.length <= 26 && EXPORT.test(t) && !negated(t)
@@ -154,15 +164,15 @@ export function closedResult(label: string): CommandResult {
   }
 }
 
-/** 인사 · 고맙다는 말 — 바로 해 볼 말 두세 개 */
-export function helloResult(kind: 'hello' | 'thanks', hasClients: boolean): CommandResult {
+/** 인사 · 고맙다는 말 · 누구냐는 말(D-824) — 바로 해 볼 말 두세 개 */
+export function helloResult(kind: 'hello' | 'thanks' | 'who', hasClients: boolean): CommandResult {
   return {
     kind: 'account-hello',
     ok: true,
-    title: kind === 'hello' ? '안녕하세요 — 말로 시키거나 물어보세요' : '천만에요 — 또 말씀하세요',
+    title: kind === 'who' ? '이 화면 안의 도우미예요 — 말로 시키면 일을 하고, 물으면 찾아서 답해요' : kind === 'hello' ? '안녕하세요 — 말로 시키거나 물어보세요' : '천만에요 — 또 말씀하세요',
     heard: [],
     rows: [],
-    says: kind === 'hello' ? (hasClients ? ['오늘 브리핑해 줘', '밀린 일 뭐야', '뭐라고 말하면 돼?'] : ['새 업체 미래상사 등록해 줘', '내일 오후 3시 미팅 일정에 넣어 줘', '뭐라고 말하면 돼?']) : [],
+    says: kind !== 'thanks' ? (hasClients ? ['오늘 브리핑해 줘', '밀린 일 뭐야', '뭐라고 말하면 돼?'] : ['새 업체 미래상사 등록해 줘', '내일 오후 3시 미팅 일정에 넣어 줘', '뭐라고 말하면 돼?']) : [],
     links: [],
     aiText: '',
   }

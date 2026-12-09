@@ -173,8 +173,9 @@ async function openHome(ctx, init, mode = 'confirm') {
   const n0 = (await journal(page)).length
   await input.fill('할 일에 어떻게 추가해?')
   await page.getByTestId('home-ask-send').click()
-  await page.getByTestId('home-ask-turn').first().waitFor({ timeout: 8000 }).catch(() => {})
-  check('D-760 묻는 말은 판 없이 보통 질문으로 · 앞 판은 접힘 · 할 일 안 늘어남', (await page.getByTestId('home-ask-cmd').count()) === 0 && (await page.getByTestId('home-ask-turn').count()) >= 1 && (await journal(page)).length === n0)
+  // D-822 하는 법을 묻는 말은 기능 안내 한 장으로 답한다(할 일 넣는 판 · 할 일은 그대로 0)
+  await page.locator('[data-testid="home-ask-turn"], [data-testid="home-ask-run"]').first().waitFor({ timeout: 8000 }).catch(() => {})
+  check('D-760 묻는 말은 판 없이 답(하는 법 한 장 · D-822)으로 · 앞 판은 접힘 · 할 일 안 늘어남', (await page.getByTestId('home-ask-cmd').count()) === 0 && (await page.locator('[data-testid="home-ask-turn"], [data-testid="home-ask-run"]').count()) >= 1 && (await journal(page)).length === n0)
 
   // 마이크 허락 거절 → 사람 말
   await page.evaluate(() => { window.__sr.deny = true })

@@ -70,7 +70,7 @@ export function useQuickAct(deps: { clientName: (id: string) => string; onRecord
         speakResult(result.title)
         return
       }
-      if (plan.ask.kind === 'hello' || plan.ask.kind === 'thanks') {
+      if (plan.ask.kind === 'hello' || plan.ask.kind === 'thanks' || plan.ask.kind === 'who') {
         setState({ q, result: a.helloResult(plan.ask.kind, depsRef.current.hasClients?.() ?? true), busy: false })
         return
       }

@@ -24,7 +24,9 @@ export interface ContentCommand {
   heard: string[]
 }
 
-const WHAT = /(콘텐츠|컨텐츠|글감|소재|영상|릴스|쇼츠|숏츠|틱톡|스레드|쓰레드|블로그|포스팅|게시물|대본|카드\s*뉴스|올릴\s*거|올릴\s*것|찍을\s*거|찍을\s*것)/
+const WHAT = /(콘텐츠|컨텐츠|글감|소재|영상|릴스|쇼츠|숏츠|틱톡|스레드|쓰레드|블로그|포스팅|게시물|대본|카드\s*뉴스|올릴\s*거|올릴\s*것|찍을\s*거|찍을\s*것|인스타(?:그램)?|SNS|에스엔에스|홍보\s*글|마케팅\s*글|올릴\s*글)/i
+/** D-824 '이번 주에 뭐 올릴까 · 오늘 뭐 찍을까' — 시킨 말은 아니지만 답은 같다(이번 주 뜨는 주제로 초안) */
+const WHAT_NEXT = /(?:뭐|뭘|무엇을?|어떤\s*(?:거|걸|글|영상))\s*(?:올릴까|올리지|올리면\s*(?:좋|될)|찍을까|찍지|찍으면\s*(?:좋|될))/
 const MAKE = /(뽑아|만들어|써\s*줘|써줘|써\s*주세요|짜\s*줘|짜줘|추천|골라|정해|기획|준비해|만들|뽑|줘)/
 const HOW = /(어떻게|방법|왜\s|뭐가\s*좋|어디서|얼마나\s*자주|몇\s*시에)/
 const HOT = /(잘\s*터지|터질|터지는|뜨는|뜰|인기|조회수|반응|핫한|대박|트렌드|유행|요즘|잘\s*나가|잘\s*먹히|잘\s*되는|떡상)/
@@ -35,6 +37,8 @@ export const contentPlatformLabel = (p: ContentPlatform) => PLATFORM_LABEL[p]
 function platformOf(t: string): ContentPlatform {
   if (/스레드|쓰레드/.test(t)) return 'threads'
   if (/릴스|쇼츠|숏츠|틱톡|짧은\s*영상|숏폼/.test(t)) return 'shorts'
+  // D-824 인스타 — 글 · 게시물이면 짧은 글 틀(스레드와 같은 틀), 그 밖에는 릴스 대본
+  if (/인스타/.test(t)) return /(글|게시물|피드|캡션|문구)/.test(t) ? 'threads' : 'shorts'
   if (/긴\s*영상|롱폼|유튜브\s*영상|유튜브\s*대본/.test(t)) return 'long'
   if (/블로그|포스팅/.test(t)) return 'blog'
   return 'mix'
@@ -56,7 +60,9 @@ function topicOf(t: string): string {
 /** 이 말이 콘텐츠를 뽑아 달라는 말인가 */
 export function contentCommand(raw: string): ContentCommand | null {
   const t = normalizeSpoken(raw)
-  if (!WHAT.test(t) || !MAKE.test(t) || HOW.test(t)) return null
+  const next = WHAT_NEXT.test(t)
+  if (!(WHAT.test(t) && MAKE.test(t)) && !next) return null
+  if (HOW.test(t)) return null
   // D-806 뽑지 말라는 말 · 이미 했다는 말('콘텐츠 3개 뽑았어')은 시킨 말이 아니다
   if (forbids(t) || /(?:뽑았|만들었|썼|올렸|찍었|짰|골랐|정했)(?:어요|어|다|음|네|습니다|는데)?\s*[.!~]*$/.test(t)) return null
   // 고객 · 업체 일(일정에 넣어 줘)은 할 일 쪽이 먼저 — 여기서는 '올릴 · 찍을 · 만들' 말만
@@ -66,7 +72,9 @@ export function contentCommand(raw: string): ContentCommand | null {
   const count = Math.min(10, Math.max(1, countOf(t) ?? (/(하나|한\s*개|한\s*편)/.test(t) ? 1 : 3)))
   const hot = HOT.test(t)
   const topic = topicOf(t)
-  const heard = [`${PLATFORM_LABEL[platform]} ${count}개`, topic ? `주제 '${topic}'` : '이번 주 가장 뜨는 주제부터']
+  // 인스타에 올릴 글은 스레드 글과 같은 틀로 쓴다 — 무엇으로 알아들었는지 그대로 보여 준다
+  const what = /인스타/.test(t) && platform === 'threads' ? '인스타에 올릴 짧은 글' : PLATFORM_LABEL[platform]
+  const heard = [`${what} ${count}개`, topic ? `주제 '${topic}'` : '이번 주 가장 뜨는 주제부터']
   return { kind: 'make', count, platform, hot: hot || !topic, topic, heard }
 }
 

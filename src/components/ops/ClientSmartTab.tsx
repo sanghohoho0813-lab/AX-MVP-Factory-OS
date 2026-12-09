@@ -239,9 +239,11 @@ export default function ClientSmartTab({
       <FactInboxCard record={record} now={nowIso()} onCommit={onCommit} preview={acceptPreview} />
       {/* D-627 글자 수 한도 — 맞춤 추천 첫 화면은 '먼저 제안할 것' · '확인할 정보' 만. 나머지(서류 올리기 · 다음 행동 · 설계서 · 상황 예시 · 맞춤 상담 · 모듈별 판정 · 지금 챙길 것 · 지원사업)는 한 번 누르면(기억 · [모두 펼치기] 따름) */}
       {/* D-563 고객 계정에는 닫힌 칸 이름(설계서 · 상황 예시 · 판정 …)을 ⓘ 설명에도 쓰지 않는다 — 고객에게 보이는 칸만 */}
+      {/* D-823 구독 고객 계정 — 맨 위 '먼저 제안할 것' 카드가 없는 계정이라 접어 두면 탭이 비어 보인다. 처음부터 펼쳐 두고(닫으면 기억) 이름도 무엇이 있는지로 */}
       <Fold
         id="smart.more"
-        title="더 보기"
+        title={customer ? '이 업체에서 할 일' : '더 보기'}
+        defaultOpen={customer}
         testId="fold-smart-more"
         hint={customer ? '서류 올리기 · 다음 행동 · 지금 챙길 것' : '서류 올리기 · 다음 행동 · 상황별 설계서 · 상황 예시 · 맞춤 상담 · 모듈별 판정 · 지금 챙길 것 · 맞는 지원사업'}
       >
