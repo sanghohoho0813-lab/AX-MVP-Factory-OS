@@ -45,6 +45,19 @@ export function scheduleQuery(text: string, today: string): ScheduleQuery | null
   if (/(매일|날마다|맨날)\s*(?:하는|해야\s*하는|고정|고정된)?\s*(?:할\s*)?(?:일|거|것|업무|루틴)/.test(t) && (WHAT.test(t) || /(다\s*했|했나|했어\??$)/.test(t)) && !ADD.test(t) && !PREP.test(t) && t.length <= 30) return { from: today, to: today, label: '매일', dailyOnly: true }
   // D-811 밀린 일만 — '밀린 일 뭐야'('할 일' 이라는 낱말이 없어도 · 적는 말 · 순서 물음은 아님)
   if (LATE.test(t) && WHAT.test(t) && !ADD.test(t) && !PREP.test(t) && t.length <= 30) return { from: today, to: today, label: '밀린', lateOnly: true }
+  // D-828 '오늘 뭐 남았어 · 남은 일 뭐야 · 할 거 뭐 남았지' — 오늘 남은 일(일정 · 할 일이라는 낱말이 없어도 · 서류 · 돈이 남았냐는 말은 아님)
+  if (t.length <= 22 && /^(?:오늘\s*)?(?:(?:할\s*(?:일|거)\s*)?(?:뭐|뭐가|몇\s*개)\s*남았(?:어요?|지|나|니)?|남은\s*(?:할\s*)?(?:일|거|것)\s*(?:은|는|이|가)?\s*(?:뭐|뭐야|뭐\s*있어|있어|알려\s*줘|보여\s*줘|몇\s*개(?:야)?))\s*\??$/.test(t)) return { from: today, to: today, label: '오늘' }
+  // D-828 '오후에 뭐 있어 · 저녁에 뭐 있어' — 오늘 일정
+  if (/^(?:오늘\s*)?(?:오전|오후|저녁|아침|점심|밤)(?:에는|에|엔)?\s*(?:뭐|뭐가|무슨\s*일)\s*(?:있어|있지|있나|있니|잡혀\s*있어)\s*\??$/.test(t)) return { from: today, to: today, label: '오늘' }
+  // D-828 '주말에 뭐 있어 · 이번 주말 일정 · 다음 주말 약속 있어' — 토 · 일 이틀
+  if (/주말/.test(t) && (WHAT.test(t) || ASK.test(t)) && !ADD.test(t) && !PREP.test(t) && t.length <= 24) {
+    const dow = new Date(`${today}T00:00:00Z`).getUTCDay()
+    const sat = plus(today, (6 - dow + 7) % 7 + (/다음\s*주말|담주\s*주말/.test(t) ? 7 : 0))
+    // 오늘이 일요일이면 '주말' 은 오늘(어제 토요일은 지났다)
+    return dow === 0 && !/다음\s*주말|담주\s*주말/.test(t) ? { from: today, to: today, label: '주말' } : { from: sat, to: plus(sat, 1), label: /다음\s*주말|담주\s*주말/.test(t) ? '다음 주말' : '주말' }
+  }
+  // D-828 '다음 미팅 언제야 · 다음 약속 뭐야'(업체 이름 없이) — 앞으로 2주
+  if (/^다음\s*(?:미팅|약속|일정)\s*(?:은|는|이|가)?\s*(?:언제|뭐|누구)/.test(t) && t.length <= 20) return { from: today, to: plus(today, 14), label: '앞으로 2주' }
   // D-811 '금요일에 뭐 있어' — 때 + '뭐 있어' 뿐인 말은 그날 일정
   if (!ASK.test(t) && DAY_WHAT.test(t)) {
     const d0 = dateOfTalk(t, today)

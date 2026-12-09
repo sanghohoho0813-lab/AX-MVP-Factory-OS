@@ -1678,5 +1678,43 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   )
 }
 
+// ---------- D-828 일정 · 돈 묻는 말 넓히기 — 남은 일 · 끝낸 일 · 주말 · 오후 · 들어올 돈 ----------
+{
+  const { scheduleQuery } = await import('../command/scheduleCommand')
+  const { weekAsk } = await import('../command/weekCommand')
+  const D = '2026-12-09' // 수요일
+  const cs = [{ id: 'c1', companyName: '한솔테크(주)' }]
+  const k = (q: string) => {
+    const p = planCommand(q, { today: D, clients: cs })
+    return !p ? 'null' : p.kind === 'client' ? `client:${p.ask.kind}` : p.kind
+  }
+  const left = ['오늘 뭐 남았어', '남은 일 뭐야', '오늘 할 거 뭐 남았지', '뭐 남았어', '오후에 뭐 있어', '저녁에 뭐 있어'].map((q) => [q, scheduleQuery(q, D)] as const)
+  check(
+    "D-828 남은 일 · 오늘 안의 때: '오늘 뭐 남았어 · 남은 일 뭐야 · 할 거 뭐 남았지 · 오후에 뭐 있어' → 오늘 일정 한 장 · '○○ 서류 뭐 남았어 · 잔금 얼마 남았어' 는 그 업체 한 줄 그대로",
+    left.every(([, x]) => x?.from === D && x.to === D && x.label === '오늘') && k('오늘 뭐 남았어') === 'schedule' && k('한솔테크 서류 뭐 남았어') === 'client:info' && k('한솔테크 잔금 얼마 남았어') === 'client:info',
+    left.filter(([, x]) => x?.label !== '오늘').map(([q]) => q),
+  )
+  const wk = scheduleQuery('주말에 뭐 있어', D)
+  const nwk = scheduleQuery('다음 주말 약속 있어?', D)
+  const sun = scheduleQuery('주말에 뭐 있어', '2026-12-13')
+  const next = scheduleQuery('다음 미팅 언제야', D)
+  check(
+    "D-828 주말 · 다음 약속: '주말에 뭐 있어'(토 · 일 이틀 — 일요일에 물으면 오늘) · '다음 주말 약속 있어?' · '다음 미팅 언제야'(앞으로 2주) · 시킨 말('주말에 … 미팅 잡아 줘') · 순서 물음('주말에 뭐 하면 좋을까')은 아님",
+    wk?.from === '2026-12-12' && wk.to === '2026-12-13' && nwk?.from === '2026-12-19' && nwk.to === '2026-12-20' && sun?.from === '2026-12-13' && sun.to === '2026-12-13' && next?.from === D && next.to === '2026-12-23' &&
+      scheduleQuery('주말에 한솔테크 미팅 잡아 줘', D) === null && scheduleQuery('주말에 뭐 하면 좋을까', D) === null,
+    { wk, nwk, sun, next },
+  )
+  check(
+    "D-828 끝낸 일: '끝난 일 보여 줘 · 오늘 끝낸 일 뭐야 · 오늘 몇 개 했어 · 어제 끝낸 거 알려 줘' → 그날 한 일 한 장 · '끝난 일 지워 줘' 는 지우기 안내 그대로",
+    weekAsk('끝난 일 보여 줘')?.dayBack === 0 && weekAsk('오늘 끝낸 일 뭐야')?.dayBack === 0 && weekAsk('오늘 몇 개 했어')?.dayBack === 0 && weekAsk('어제 끝낸 거 알려 줘')?.dayBack === 1 && k('끝난 일 지워 줘') === 'refuse' && weekAsk('몇 개 했어') === null,
+    ['끝난 일 보여 줘', '오늘 몇 개 했어', '어제 끝낸 거 알려 줘', '끝난 일 지워 줘'].map((q) => `${q} → ${k(q)}`),
+  )
+  check(
+    "D-828 돈: '이번 달 들어올 돈 얼마야 · 이번 달 나갈 돈 얼마야 · 다음 주 들어올 돈 얼마야' → 돈 한 장",
+    ['이번 달 들어올 돈 얼마야', '이번 달 나갈 돈 얼마야', '다음 주 들어올 돈 얼마야'].every((q) => k(q) === 'money'),
+    ['이번 달 들어올 돈 얼마야', '이번 달 나갈 돈 얼마야'].map((q) => `${q} → ${k(q)}`),
+  )
+}
+
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)

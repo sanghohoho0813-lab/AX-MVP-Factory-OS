@@ -25,6 +25,11 @@ const NOT = /(할\s*일|할일|일정|매출|비용|수금|돈|콘텐츠|글\s*�
 
 export function weekAsk(text: string): WeekAsk | null {
   const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim())
+  // D-828 '끝난 일 보여 줘 · 오늘 끝낸 일 뭐야 · 오늘 몇 개 했어 · 어제 끝낸 거 알려 줘' — 하루 돌아보기와 같은 한 장('한 일' 이라는 낱말이 없어도)
+  if (t.length <= 24 && /^(?:(?:오늘|어제|그저께|그제)\s*)?(?:(?:끝난|끝낸|마친|완료한|다\s*한)\s*(?:할\s*)?(?:일|거|것|업무)\s*(?:은|는|이|가)?\s*(?:뭐|뭐야|뭐\s*있어|보여\s*줘|알려\s*줘|몇\s*개)|(?:몇\s*개|몇\s*건|얼마나)\s*(?:했|끝냈|끝났)(?:어|지|나|니)?)\s*\??$/.test(t) && (DAY.test(t) || /^(?:끝난|끝낸|마친|완료한)/.test(t))) {
+    const dayBack = /그저께|그제/.test(t) ? 2 : /어제/.test(t) ? 1 : 0
+    return { text: t, heard: `${dayBack === 2 ? '그저께' : dayBack === 1 ? '어제' : '오늘'} 한 일`, dayBack }
+  }
   if (t.length < 5 || t.length > 40 || !DID.test(t) || !WHAT.test(t) || NOT.test(t)) return null
   if (!PERIOD.test(t)) {
     // D-801 하루 돌아보기 — '오늘 뭐 했지' · '어제 한 일 알려 줘'('오늘 통화 기록해 줘' 처럼 적으라는 말은 WHAT 에서 걸러진다)
