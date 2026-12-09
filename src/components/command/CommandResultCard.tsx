@@ -58,12 +58,16 @@ export function CommandResultCard({
       )}
       {result.rows.length > 0 && (
         <dl className="flex flex-col divide-y divide-slate-100 rounded-(--radius-control) border border-slate-200" data-testid="cmd-rows">
-          {result.rows.map((r, i) => (
-            <div key={`${r.label}-${i}`} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 px-3 py-2" data-testid="cmd-row">
-              <dt className="t-sub min-w-0 break-keep text-slate-600">{r.label}</dt>
-              <dd className={`t-body min-w-0 text-right break-keep tabular-nums ${r.strong ? 'font-bold text-slate-900' : 'text-slate-800'}`}>{r.value}</dd>
-            </div>
-          ))}
+          {result.rows.map((r, i) => {
+            // D-827 긴 글(발급처 · 안내 글)은 이름 아래에 왼쪽으로 — 오른쪽 맞춤 그대로면 여러 줄이 들쭉날쭉해 읽기 어렵다(숫자 · 짧은 값은 예전처럼 오른쪽)
+            const long = r.value.length > 18
+            return (
+              <div key={`${r.label}-${i}`} className={long ? 'flex flex-col gap-0.5 px-3 py-2' : 'flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 px-3 py-2'} data-testid="cmd-row">
+                <dt className="t-sub min-w-0 break-keep text-slate-600">{r.label}</dt>
+                <dd className={`t-body min-w-0 break-keep tabular-nums ${long ? 'text-left' : 'text-right'} ${r.strong ? 'font-bold text-slate-900' : 'text-slate-800'}`}>{r.value}</dd>
+              </div>
+            )
+          })}
         </dl>
       )}
       {result.texts && result.texts.length > 0 && (
