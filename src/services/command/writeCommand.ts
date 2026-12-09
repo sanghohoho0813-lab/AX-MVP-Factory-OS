@@ -183,9 +183,10 @@ export function moneyWrite(text: string, today: string, clients: readonly NamedC
   if (!(amount > 0) || amount > 10_000_000_000) return null
   // D-800 업체 이름과 같이 말한 '매출' 은 그 회사의 매출(회사 정보)일 수 있다 — 해 말(작년 · 올해) · 1억 이상 · '30억으로 · 30억이래' 는
   // 내 장부에 들어온 돈으로 적지 않는다(업체 정보 고치기 clientEdit · 상담 메모 카드가 받는다). '○○ 강의료 50만 원 매출로 적어 줘' 는 그대로.
-  if (clientId && income && /매출/.test(t) && !/(수수료|컨설팅|자문|강의|착수금|성공\s*보수|입금|받았|들어왔)/.test(t)) {
+  // D-836 '○○ 수입 30억으로 적어 줘 · 수익 30억' 도 같다 — 그 회사의 숫자를 내 장부에 들어온 돈으로 적지 않는다
+  if (clientId && income && /(매출|수입|수익)/.test(t) && !/(수수료|컨설팅|자문|강의|착수금|성공\s*보수|입금|받았|들어왔)/.test(t)) {
     const raw = found.raw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-    if (/(작년|올해|전년|지난해|재작년|\d{4}\s*년|연\s*매출|매출액)/.test(t) || amount >= 100_000_000 || new RegExp(`${raw}\\s*(?:으로|로|이래|래|이라고|라고|이야|이에요|입니다)`).test(t)) return null
+    if (/(작년|올해|전년|지난해|재작년|\d{4}\s*년|연\s*(?:매출|수입|수익)|매출액)/.test(t) || amount >= 100_000_000 || new RegExp(`${raw}\\s*(?:으로|로|이래|래|이라고|라고|이야|이에요|입니다)`).test(t)) return null
   }
   const date = /그저께|그제/.test(t) ? minus(today, 2) : /어제/.test(t) ? minus(today, 1) : today
   // 이름 — 금액 · 날짜 말 · 시키는 말 · '비용으로' 를 뗀 나머지

@@ -14,7 +14,7 @@ import { todoCommand, type TodoCommandItem, bareTodo } from '../homeAsk/todoComm
 import { todoEditCommand, type TodoEditCommand } from '../homeAsk/todoEdit'
 import { contentCommand, type ContentCommand } from './contentCommand'
 import { scheduleQuery, type ScheduleQuery } from './scheduleCommand'
-import { askForms, askish, negated, normalizeSpoken, lookForms, plainSpeech, pleaseForms, rephrasings, wishForms } from './spoken'
+import { askForms, askish, negated, normalizeSpoken, lookForms, plainSpeech, plainWords, pleaseForms, rephrasings, trimFillers, wishForms, wordForms } from './spoken'
 import { registerCommand, registerPath } from './registerCommand'
 import { clientAsk, type ClientAsk } from './clientCommand'
 import { briefAsk, helpAsk, moneyAsk, noticeAsk, subsAsk, type MoneyAsk } from './askCommand'
@@ -208,7 +208,8 @@ const LOOK_KINDS: ReadonlySet<CommandPlan['kind']> = new Set<CommandPlan['kind']
 
 export function planCommand(raw: string, ctx: PlanContext): CommandPlan | null {
   // D-835 존댓말 끝말은 반말과 같게(plainSpeech) · 그래도 안 읽히면 뜻이 같은 다른 말끝으로 한 번 더(rephrasings — 처음 읽히는 것)
-  const said = plainSpeech(normalizeSpoken(raw))
+  // D-836 앞뒤 군말을 떼고('음 … 좀') · 때를 이르는 다른 말('금일 · 명일 · 담주')을 아는 말로 — 그다음 말끝
+  const said = plainSpeech(trimFillers(plainWords(normalizeSpoken(raw))))
   let plan: CommandPlan | null = null
   for (const alt of [...pleaseForms(said), ...wishForms(said), said, ...rephrasings(said)]) {
     plan = planAll(plainSpeech(alt), ctx)
@@ -222,8 +223,9 @@ export function planCommand(raw: string, ctx: PlanContext): CommandPlan | null {
     }
   }
   // '○○이 어떻게 되나요 · ○○ 확인해 주세요 · ○○요' — 돌려 묻는 꼴은 읽기만 하는 답으로 읽힐 때만
+  // D-836 다르게 부른 낱말('수익 · 문서 · 회의 · 사장님 · 고객사')도 읽기만 하는 답으로 읽힐 때만
   if (!plan) {
-    for (const alt of askForms(said)) {
+    for (const alt of [...askForms(said), ...wordForms(said)]) {
       const p = planAll(alt, ctx)
       // '○○ 확인해 주세요' 가 '○○ 보여 줘' 로 읽혀 그 화면을 여는 것까지는 받는다(읽기만 — 무엇을 바꾸지 않는다)
       if (p && (LOOK_KINDS.has(p.kind) || p.kind === 'client' || (p.kind === 'open' && /보여 줘[\s?.!~…]*$/.test(alt)))) {

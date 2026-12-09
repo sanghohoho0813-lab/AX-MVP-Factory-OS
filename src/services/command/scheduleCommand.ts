@@ -66,6 +66,8 @@ export function scheduleQuery(text: string, today: string): ScheduleQuery | null
     return { from: d0, to: d0, label: d0 === today ? '오늘' : d0 === plus(today, 1) ? '내일' : `${Number(d0.slice(5, 7))}/${Number(d0.slice(8))}` }
   }
   if (!ASK.test(t) || !WHAT.test(t) || ADD.test(t)) return null
+  // D-836 '오늘 미팅 메모 정리해 줘 · 회의 내용 요약해 줘' 는 일정 목록이 아니라 적어 둔 글을 정리해 달라는 말(대화가 답한다)
+  if (/(?:미팅|회의|약속|상담|통화|면담)\s*(?:메모|회의록|내용|녹음|결과|후기|기록)/.test(t)) return null
   // '○○ 미팅 뭐 준비해?' · '무엇부터 할까 · 순서 정해 줘' 는 일정 목록이 아니라 준비 · 순서 물음(AI 가 할 일 · 업체 자료를 보고)
   if (PREP.test(t)) return null
   // '미팅 · 약속' 만 있고 때(오늘 · 내일 · 이번 주 · 요일 · 날짜)가 없으면 일정 묻기로 보지 않는다
