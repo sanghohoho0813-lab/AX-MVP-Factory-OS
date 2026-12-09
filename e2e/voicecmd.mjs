@@ -700,6 +700,33 @@ setEnv()
   const plTodosAfter = await page.evaluate(() => JSON.stringify(Object.keys(localStorage).filter((k) => /journal/i.test(k)).map((k) => localStorage.getItem(k))))
   check("PL3 '잔금 청구 끝났나요?'(묻는 말) → 할 일을 끝내지 않는다(기록 그대로 · 끝냄 판 0)", plTodos === plTodosAfter && (await page.getByTestId('todo-edit-card').count()) === 0, plTodosAfter.slice(0, 200))
 
+  // DW1 · DW2 D-837 말로 넣은 할 일이 맞는 날짜로 — '사흘 뒤 …' · '20일(다음 달일 수도) …' 이 오늘이 아니라 그날로
+  {
+    const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+    const nowD = new Date()
+    const in3 = iso(new Date(nowD.getFullYear(), nowD.getMonth(), nowD.getDate() + 3))
+    const d17 = nowD.getDate() <= 17 ? new Date(nowD.getFullYear(), nowD.getMonth(), 17) : new Date(nowD.getFullYear(), nowD.getMonth() + 1, 17)
+    const dueOf = (word) => page.evaluate((w) => (JSON.parse(localStorage.getItem('axmvp.v1.ops_journal_entries') ?? '[]').find((e) => String(e.content ?? '').includes(w)) ?? {}).dueDate ?? '', word)
+    const putTodo = async (text) => {
+      await input.fill(text)
+      await page.getByTestId('home-ask-send').click()
+      await page.waitForFunction(() => !!document.querySelector('[data-testid="home-ask-cmd-save"], [data-testid="home-ask-cmd-undo"]'), null, { timeout: 10000 })
+      if (await page.getByTestId('home-ask-cmd-save').count()) await page.getByTestId('home-ask-cmd-save').click()
+      await page.getByTestId('home-ask-cmd-undo').waitFor({ timeout: 10000 })
+    }
+    await putTodo('사흘 뒤 은행 다녀오기 일정에 넣어 줘')
+    const due1 = await dueOf('은행 다녀오기')
+    check(`DW1 '사흘 뒤 은행 다녀오기 일정에 넣어 줘' → 기한 = 사흘 뒤(${in3}) · 오늘로 들어가지 않는다 · 내용에 '사흘 뒤' 가 남지 않는다`, due1 === in3 && !(await stored('사흘 뒤 은행')), due1)
+    await page.getByTestId('home-ask-cmd-undo').click()
+    await page.waitForTimeout(400)
+    await putTodo('17일에 보험 서류 내기 넣어 줘')
+    const due2 = await dueOf('보험 서류 내기')
+    check(`DW2 '17일에 보험 서류 내기 넣어 줘' → 기한 = 다가오는 17일(${iso(d17)})`, due2 === iso(d17), due2)
+    await page.getByTestId('home-ask-cmd-undo').click()
+    await page.waitForTimeout(400)
+    if (await page.getByTestId('home-ask-cmd-cancel').count()) await page.getByTestId('home-ask-cmd-cancel').click()
+  }
+
   // K1 ~ K3 D-781 말로 세금 계산기 돌리기 — 계산기 자신의 식 · 같은 값으로 계산기 열기
   const k1 = await say('가지급금 3억이면 손실 얼마야')
   const k1rows = await k1.getByTestId('cmd-row').allInnerTexts()

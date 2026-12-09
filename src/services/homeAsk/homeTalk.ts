@@ -283,8 +283,52 @@ export function dateOfTalk(clause: string, today: string): string {
       const m = Number(today.slice(5, 7))
       d = m === 12 ? realIso(y + 1, 1, Number(nextMonth[1])) : realIso(y, m + 1, Number(nextMonth[1]))
     } else if (after) d = plus(today, Number(after[1]) * (after[2] === '주' ? 7 : 1))
+    else d = looseDate(c, today, monday, dow)
   }
   return d && d >= today ? d : ''
+}
+
+/** 그 달의 마지막 날 */
+const lastDayOf = (y: number, m: number): number => new Date(Date.UTC(y, m, 0)).getUTCDate()
+
+/** D-837 느슨한 날짜 말 — 위의 분명한 말(요일 · 내일 · 12월 20일 · 3일 뒤)이 없을 때만 읽는다 */
+export const LOOSE_DATE =
+  /(?:\d{1,2}|한|두|세|석|네|넉)\s*달\s*(?:뒤|후)|다음\s*주말|담주\s*주말|주말|다음\s*주\s*초|담주\s*초|다음\s*달\s*(?:초|말)|월초|월말|말일|(?:이번\s*달|이달)\s*말|연말(?!\s*정산)|(?:이번\s*달|이달)\s*\d{1,2}\s*일|(?<![\d월/.])(?<!(?:주|총|약|연|매달|한\s*달에)\s?)(?:[12]\d|3[01]|[1-9])\s*일(?=날|에|까지|부터|자|은|는|로|\s|$)(?!\s*(?:뒤|후|동안|간|치|째|차|분|이내|내에|안에|안으로|연속|전|마다|만에|만\s|정도|가량|쯤|씩|넘|걸|남|지나|이상|이하|밖에|짜리|근무|출근|휴가|연차|쉬))/
+/**
+ * '20일'(이번 달 · 지났으면 다음 달) · '이번 달 20일' · '한 달 뒤' · '월말 · 이달 말 · 연말' · '다음 달 초 · 말' · '다음 주 초' · '주말 · 다음 주말'.
+ * 예전에는 이런 말이 날짜로 읽히지 않아 '20일 미팅 일정에 넣어 줘' 가 **오늘**로 들어갔다(날짜 말은 내용에 남은 채).
+ */
+function looseDate(c: string, today: string, monday: string, dow: number): string {
+  const y = Number(today.slice(0, 4))
+  const m = Number(today.slice(5, 7))
+  const day = Number(today.slice(8, 10))
+  const monthsAfter = /(\d{1,2}|한|두|세|석|네|넉)\s*달\s*(?:뒤|후)/.exec(c)
+  if (monthsAfter) {
+    const n = /^\d/.test(monthsAfter[1]) ? Number(monthsAfter[1]) : ({ 한: 1, 두: 2, 세: 3, 석: 3, 네: 4, 넉: 4 } as Record<string, number>)[monthsAfter[1]]
+    const total = m - 1 + n
+    const ty = y + Math.floor(total / 12)
+    const tm = (total % 12) + 1
+    return realIso(ty, tm, Math.min(day, lastDayOf(ty, tm)))
+  }
+  if (/다음\s*주말|담주\s*주말/.test(c)) return plus(monday, 12)
+  if (/주말/.test(c)) return dow === 0 ? today : plus(monday, 5)
+  if (/다음\s*주\s*초|담주\s*초/.test(c)) return plus(monday, 7)
+  const next = m === 12 ? { y: y + 1, m: 1 } : { y, m: m + 1 }
+  if (/다음\s*달\s*초|월초/.test(c)) return realIso(next.y, next.m, 1)
+  if (/다음\s*달\s*말/.test(c)) return realIso(next.y, next.m, lastDayOf(next.y, next.m))
+  if (/월말|말일|(?:이번\s*달|이달)\s*말/.test(c)) return realIso(y, m, lastDayOf(y, m))
+  if (/연말(?!\s*정산)/.test(c)) return realIso(y, 12, 31)
+  const thisMonth = /(?:이번\s*달|이달)\s*(\d{1,2})\s*일/.exec(c)
+  if (thisMonth) return realIso(y, m, Number(thisMonth[1]))
+  const only = /(?<![\d월/.])(?<!(?:주|총|약|연|매달|한\s*달에)\s?)([12]\d|3[01]|[1-9])\s*일(?=날|에|까지|부터|자|은|는|로|\s|$)(?!\s*(?:뒤|후|동안|간|치|째|차|분|이내|내에|안에|안으로|연속|전|마다|만에|만\s|정도|가량|쯤|씩|넘|걸|남|지나|이상|이하|밖에|짜리|근무|출근|휴가|연차|쉬))/.exec(c)
+  if (only) {
+    const n = Number(only[1])
+    if (n < 1 || n > 31) return ''
+    // 이번 달 그날이 지났으면 다음 달 그날
+    const here = realIso(y, m, n)
+    return here && here >= today ? here : realIso(next.y, next.m, n)
+  }
+  return ''
 }
 
 /** 말에서 다음 약속 읽기 — 약속 낱말 + 날짜가 한 마디에 있을 때만. 물음표 마디는 빼고, 여러 번이면 마지막 말 */

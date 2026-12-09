@@ -16,7 +16,8 @@
  * 규칙 계산이다 — AI 가 아니다(답 글에 'AI' 라고 쓰지 않는다).
  */
 import { findClients, type NamedClient } from './homeAsk'
-import { dateOfTalk } from './homeTalk'
+import { LOOSE_DATE, dateOfTalk } from './homeTalk'
+import { plainWords } from '../command/spoken'
 import type { TodoKind } from '../journalKind'
 
 export interface TodoCommandItem {
@@ -34,7 +35,9 @@ const VERB = /(추가|넣어|넣고|넣자|적어|올려|등록|잡아|메모해
 /** 어디에 — 일정 · 할 일 */
 const TARGET = /(일정|할\s*일|할일|스케줄|달력|캘린더|투두)/
 /** 날짜 말이 있는가(동사만 있고 '일정' 낱말이 없을 때 — '내일 3시 미팅 잡아 줘') */
-const DATE_WORD = /(오늘|내일|모레|글피|[월화수목금토일]요일|\d{1,2}\s*월\s*\d{1,2}\s*일|\d{1,2}\s*\/\s*\d{1,2}|\d+\s*(일|주)\s*(뒤|후)|매일|날마다|다음\s*달\s*\d{1,2}\s*일)/
+const STRONG_DATE = /(오늘|내일|모레|글피|[월화수목금토일]요일|\d{1,2}\s*월\s*\d{1,2}\s*일|\d{1,2}\s*\/\s*\d{1,2}|\d+\s*(일|주)\s*(뒤|후)|매일|날마다|다음\s*달\s*\d{1,2}\s*일)/
+/** D-837 느슨한 날짜 말('20일 · 월말 · 주말 · 한 달 뒤')도 날짜 말이다 */
+const DATE_WORD = new RegExp(`${STRONG_DATE.source}|${LOOSE_DATE.source}`)
 /** D-763 때 말(아침 · 저녁 …) — '저녁에 운동 등록해 줘' 도 할 일 말로 */
 const TOD_WORD = /(아침|점심|저녁|밤|새벽|오전|오후|이따가?|퇴근\s*(?:후|하고)|자기\s*전)/
 const TOD_ONLY = /^(?:(?:오늘|내일|모레)\s*)?(?:아침|점심|저녁|밤|새벽|오전|오후|이따가?|퇴근\s*후|자기\s*전)$/
@@ -198,6 +201,8 @@ function cleanItem(raw: string): { content: string; time: string } {
     time = `${tm[1] ? `${tm[1]} ` : ''}${Number(tm[2])}시${tm[3] ? ` ${tm[3].replace(/\s/g, '')}` : ''}`
     t = t.replace(tm[0], ' ')
   }
+  // D-837 느슨한 날짜 말('20일 · 월말 · 주말')은 그 말로 날짜를 읽었을 때만 내용에서 뗀다 — 분명한 날짜 말이 따로 있으면 내용이다('내일 월말 결산 준비')
+  if (!STRONG_DATE.test(t)) t = t.replace(new RegExp(`(?:${LOOSE_DATE.source})(?:날)?(?:에는|에|까지|은|는|엔)?`, 'g'), ' ')
   for (const re of DATE_STRIP) t = t.replace(re, ' ')
   t = t.replace(TARGET_STRIP, ' ').replace(COMPANY_STRIP, ' ').replace(VERB_END, ' ').replace(FILLER, ' ').replace(/\s+/g, ' ')
   t = trimParticles(t)
@@ -261,7 +266,8 @@ function leadTodo(src: string): string {
 }
 
 export function todoCommand(text: string, today: string, clients: readonly NamedClient[] = [], aliases: Readonly<Record<string, string>> = {}): TodoCommandItem[] | null {
-  const src = leadTodo(String(text ?? '').replace(/\s+/g, ' ').trim().replace(LEAD_FILLER, '').replace(/^[?,.!~\s]+/, ''))
+  // D-836 · D-837 때를 이르는 다른 말('명일 · 사흘 뒤 · 금욜')은 먼저 아는 말로 — 어디서 불러도 같은 날짜로
+  const src = leadTodo(plainWords(String(text ?? '')).replace(/\s+/g, ' ').trim().replace(LEAD_FILLER, '').replace(/^[?,.!~\s]+/, ''))
   if (!isTodoCommand(src)) return null
   // 동사 마디마다 끊는다 — "A 추가해 주고, 내일은 B 넣어 줘" → [A] [내일은 B]
   const segments = src
@@ -350,7 +356,9 @@ const BARE_DATE = /(오늘|내일|모레|글피|[월화수목금토일]요일|\d
 export function bareTodo(text: string, today: string, clients: readonly NamedClient[] = [], aliases: Readonly<Record<string, string>> = {}): TodoCommandItem[] | null {
   const t = String(text ?? '').replace(/\s+/g, ' ').trim().replace(LEAD_FILLER, '').replace(/[.!~]+$/, '').trim()
   if (t.length < 6 || t.length > 40) return null
-  if (!BARE_DATE.test(t) || !BARE_TAIL.test(t) || BARE_NOT.test(t) || VERB.test(t) || TARGET.test(t)) return null
+  // D-837 느슨한 날짜 말('20일 한솔테크 미팅 · 월말 결산 미팅')로 시작한 말도 — 맨 앞에 있을 때만(가운데의 '3일' 은 날 수일 수 있다)
+  const loose = new RegExp(`^(?:${LOOSE_DATE.source})`).test(t)
+  if ((!BARE_DATE.test(t) && !loose) || !BARE_TAIL.test(t) || BARE_NOT.test(t) || VERB.test(t) || TARGET.test(t)) return null
   return todoCommand(`${t} 일정에 넣어 줘`, today, clients, aliases)
 }
 
