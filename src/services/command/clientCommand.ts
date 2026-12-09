@@ -103,7 +103,7 @@ export function clientAsk(text: string, clients: readonly NamedClient[], aliases
   }
   // D-814 '○○ 서류 요청해 줘 · 서류 달라고 해 줘' — 보내는 것은 사람이라, 보낼 문구 한 장을 준다(보낼 안내 판과 같은 글 · 모듈 서류 이야기는 대화가)
   //   D-825 서류 이름으로 시켜도('○○ 사업자등록증 요청해 줘 · 등기부등본 달라고 해 줘') 같은 요청 문구 한 장
-  if (/(?:서류|등기부(?:등본)?|등본|증명서?|등록증|명부|재무제표|확인서|인정서)\s*(?:도|를|을|좀)?\s*(?:좀\s*)?(?:요청|부탁|달라고|보내\s*달라고)\s*(?:좀\s*)?(?:해\s*줘|해줘|해\s*주세요|하자|할래|해야겠)/.test(t) && !/(할\s*일|일정에|메모)/.test(t) && intentsOf(t).flatMap((k) => INTENT_MODULES[k] ?? []).length === 0) {
+  if (/(?:서류|등기부(?:등본)?|등본|증명서?|등록증|명부|재무제표|확인서|인정서)\s*(?:도|를|을|좀)?\s*(?:좀\s*)?(?:(?:다시|또|한\s*번\s*더)\s*)?(?:요청|부탁|달라고|보내\s*달라고)\s*(?:좀\s*)?(?:해\s*줘|해줘|해\s*주세요|하자|할래|해야겠)/.test(t) && !/(할\s*일|일정에|메모)/.test(t) && intentsOf(t).flatMap((k) => INTENT_MODULES[k] ?? []).length === 0) {
     return { kind: 'text', clientId, kinds: ['docs', 'got'], heard: `${name} 서류 요청 문구` }
   }
   if (NOT_ASK.test(t) || HEARSAY.test(t)) return null

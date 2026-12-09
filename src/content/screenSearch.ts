@@ -59,6 +59,7 @@ export const SCREEN_ALIASES: Readonly<Record<string, readonly string[]>> = {
   decide: ['확인할 일', '결정할 것'],
   'mk-plan': ['콘텐츠 레이더', '레이더', '뜨는 주제', '이번 주 주제', '유튜브'],
   'mk-top': ['남의 인기 영상', '인기 영상'],
+  'mk-make': ['내가 쓴 글', '쓴 글', '써 둔 글', '써 둔 대본', '지난번에 쓴 글', '만든 콘텐츠'],
   'mk-shorts': ['릴스', '틱톡', '쇼츠', '짧은 영상'],
   'mk-threads': ['쓰레드'],
   'mk-week': ['1주일치', '일주일치'],

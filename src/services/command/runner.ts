@@ -161,8 +161,15 @@ export async function runCommand(plan: CommandPlan, env: RunEnv): Promise<Comman
         else job.fail(result.title)
         return result
       }
-      const summary = monthSummary({ records: env.records ?? [], subscriptions: m?.subscriptions ?? [], expenses: m?.expenses ?? [], settings: m?.settings ?? DEFAULT_SETTINGS, incomes: m?.incomes ?? [] }, plan.ask.ym, env.today)
-      result = moneyResult(plan.ask, summary)
+      const moneyInput = { records: env.records ?? [], subscriptions: m?.subscriptions ?? [], expenses: m?.expenses ?? [], settings: m?.settings ?? DEFAULT_SETTINGS, incomes: m?.incomes ?? [] }
+      if (plan.ask.year) {
+        // D-832 한 해 — 그 해 열두 달의 달 요약을 더한 한 장(매출 · 비용 화면과 같은 함수)
+        const { moneyYearResult } = await import('./askCommand')
+        const y = plan.ask.year
+        result = moneyYearResult(plan.ask, Array.from({ length: 12 }, (_, i) => monthSummary(moneyInput, `${y}-${String(i + 1).padStart(2, '0')}`, env.today)), env.today)
+      } else {
+        result = moneyResult(plan.ask, monthSummary(moneyInput, plan.ask.ym, env.today))
+      }
       if (!m) result = { ...result, notes: [...(result.notes ?? []), '정기 결제 · 쓴 돈 기록은 읽지 못해 계약 수금만 셌어요'] }
     } else if (plan.kind === 'notices') {
       const [{ noticeResult }, { outboundNotices, NOTICE_KIND_WORD }] = await Promise.all([import('./askCommand'), import('../outbound')])

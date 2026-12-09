@@ -5,7 +5,7 @@
  * 기간 · 고르는 기록 · 이름 가리기는 AI 에 보내는 칸(assistant/turn weekSection)과 같은 함수 — 따로 만들지 않는다(weekRun.ts).
  * 여기는 말 읽기만(가볍게).
  */
-import { dropLeadFiller } from '../homeAsk/todoCommand'
+import { DID_LOOKBACK, dropLeadFiller } from '../homeAsk/todoCommand'
 
 export interface WeekAsk {
   /** 기간을 읽을 말 그대로(periodOf 가 읽는다) */
@@ -24,7 +24,9 @@ const WHAT = /(정리|알려|보여|뭐\s*했|뭘\s*했|요약|돌아보|회고|
 const NOT = /(할\s*일|할일|일정|매출|비용|수금|돈|콘텐츠|글\s*써|보고서|월간\s*보고|연간\s*보고|넣어|적어|등록|계획|목표|업체|고객|거래처|회사)/
 
 export function weekAsk(text: string): WeekAsk | null {
-  const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim())
+  const t0 = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim())
+  // D-832 '오늘 한 일 적어 줘 · 써 줘' — 적어 달라는 말이지만 뜻은 '한 일 정리해 줘' 다
+  const t = DID_LOOKBACK.test(t0) ? t0.replace(/(?:정리해서\s*)?(?:적어|써|올려)\s*(?:줘요?|주세요|줄래)\s*[.!~]*$/, '정리해 줘') : t0
   // D-828 '끝난 일 보여 줘 · 오늘 끝낸 일 뭐야 · 오늘 몇 개 했어 · 어제 끝낸 거 알려 줘' — 하루 돌아보기와 같은 한 장('한 일' 이라는 낱말이 없어도)
   if (t.length <= 24 && /^(?:(?:오늘|어제|그저께|그제)\s*)?(?:(?:끝난|끝낸|마친|완료한|다\s*한)\s*(?:할\s*)?(?:일|거|것|업무)\s*(?:은|는|이|가)?\s*(?:뭐|뭐야|뭐\s*있어|보여\s*줘|알려\s*줘|몇\s*개)|(?:몇\s*개|몇\s*건|얼마나)\s*(?:했|끝냈|끝났)(?:어|지|나|니)?)\s*\??$/.test(t) && (DAY.test(t) || /^(?:끝난|끝낸|마친|완료한)/.test(t))) {
     const dayBack = /그저께|그제/.test(t) ? 2 : /어제/.test(t) ? 1 : 0

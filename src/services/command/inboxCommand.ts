@@ -28,6 +28,8 @@ const NOT = /(링크|주소|만들어|보내\s*줘|보낼|문구|문자|카톡|�
 export function inboxAsk(text: string): InboxAsk | null {
   const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim())
   if (t.length >= 4 && t.length <= 24 && ALERTS.test(t) && !ALERTS_NOT.test(t)) return { what: 'alerts', heard: '지금 챙길 알림' }
+  // D-832 '올린 서류 넣어 줘 · 받은 서류 서류함에 넣어 줘' — 넣는 것은 사람이 누른다(어느 칸인지 고른다) · 어디에 몇 개 와 있는지 한 장으로
+  if (t.length <= 30 && /^(?:(?:고객|업체)(?:이|가)?\s*)?(?:올린|올려\s*준|받은|들어온|올라온)\s*(?:서류|파일)\s*(?:를|을|좀)?\s*(?:서류함에\s*)?(?:넣어|정리해|옮겨)\s*(?:줘요?|주세요|줄래)\s*[.!~]*$/.test(t)) return { what: 'uploads', heard: '고객이 올린 서류' }
   if (t.length < 5 || t.length > 40 || !ASK.test(t) || NOT.test(t)) return null
   if (LEADS.test(t)) return { what: 'leads', heard: '새 상담 신청' }
   if (UPLOADS.test(t)) return { what: 'uploads', heard: '고객이 올린 서류' }

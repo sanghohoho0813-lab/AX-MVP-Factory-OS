@@ -4,7 +4,7 @@
  */
 import type { ScreenHit } from '../../content/screenSearch'
 
-const OPEN_TAIL = /\s*(?:화면\s*)?(?:을|를)?\s*(열어|열기|켜\s*줘|가\s*줘|가자|이동|보여\s*줘|화면)\s*(줘|주세요|줄래|해\s*줘|해\s*주세요)?\s*[.!?]*$/
+const OPEN_TAIL = /\s*(?:화면\s*)?(?:을|를)?\s*(열어|열기|켜\s*줘|가\s*줘|가자|이동|보여\s*줘|화면|어디\s*(?:있어|있지|있나|야|서\s*봐)|어디에\s*있어)\s*(줘|주세요|줄래|해\s*줘|해\s*주세요)?\s*[.!?]*$/
 
 /** '○○ 열어 줘' 의 ○○ — 화면을 여는 말이 아니면 null */
 export function commandSubject(raw: string): string | null {

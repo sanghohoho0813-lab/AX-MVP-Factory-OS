@@ -680,7 +680,7 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   check("D-767 '뭐부터 제안해?' = 가능성 있는 것만(자료 부족은 빼고) · 판정 없는 모듈은 지어내지 않음(ok 아님)", v2.rows.filter((r) => r.label.includes(' · ')).length === 2 && !v2.rows.some((r) => r.label.startsWith('연구소')) && !v3.ok && v3.rows.length === 0, { v2: v2.rows, v3: v3.title })
   // D-768 돈 · 보낼 안내 · 도움말
   check("D-768 돈 묻기 — 이번 달 · 지난달 · 매출/비용/남는 돈/받을 돈 · '어떻게 늘리지' · 급여 · 적기 말은 아님", pk('이번 달 매출 얼마야') === 'money:2026-12:revenue' && pk('지난달 얼마 벌었어') === 'money:2026-11:revenue' && pk('이번 달 남는 돈 얼마야') === 'money:2026-12:all' && pk('이번 달 비용 얼마 나갔어') === 'money:2026-12:cost' && pk('받을 돈 얼마 남았어') === 'money:2026-12:receivable' && pk('이번 달 매출 어떻게 늘리지') === 'null' && moneyAsk('대표 월급 얼마가 좋아', T) === null && moneyAsk('주유비 6만 원 비용으로 적어 줘', T) === null && moneyAsk('1월에 매출 얼마야', '2026-01-15')?.ym === '2026-01' && moneyAsk('지난달 매출 얼마야', '2026-01-15')?.ym === '2025-12')
-  check("D-817 돈 묻기 — 한 해 · 분기를 묻는 말은 이번 달 숫자로 답하지 않는다(올해 · 작년 · 3분기 · 상반기) · '11월 매출 얼마야' 는 그 달로(아직 안 온 달은 지난해) · '이번 달 얼마 썼어' 는 쓴 돈 / 'AI 얼마 썼어 · 글 얼마 썼어' 는 돈이 아님", moneyAsk('올해 매출 얼마야', T) === null && moneyAsk('작년 매출 얼마였어', T) === null && moneyAsk('3분기 매출 얼마야', T) === null && moneyAsk('상반기 비용 얼마야', T) === null && moneyAsk('11월 매출 얼마야', T)?.ym === '2026-11' && moneyAsk('11월 매출 얼마야', T)?.label === '11월' && moneyAsk('3월 비용 얼마야', T)?.ym === '2026-03' && moneyAsk('12월 매출 얼마야', T)?.label === '이번 달(12월)' && moneyAsk('이번 달 얼마 썼어', T)?.focus === 'cost' && moneyAsk('지난달 얼마 썼어', T)?.ym === '2026-11' && moneyAsk('AI 얼마 썼어', T) === null && moneyAsk('글 얼마 썼어', T) === null && moneyAsk('이번 달 매출 얼마야', T)?.label === '이번 달(12월)', [moneyAsk('올해 매출 얼마야', T), moneyAsk('11월 매출 얼마야', T), moneyAsk('이번 달 얼마 썼어', T), moneyAsk('AI 얼마 썼어', T)])
+  check("D-817 돈 묻기 — 한 해 · 분기를 묻는 말은 이번 달 숫자로 답하지 않는다(올해 · 작년 · 3분기 · 상반기) · '11월 매출 얼마야' 는 그 달로(아직 안 온 달은 지난해) · '이번 달 얼마 썼어' 는 쓴 돈 / 'AI 얼마 썼어 · 글 얼마 썼어' 는 돈이 아님", moneyAsk('올해 매출 얼마야', T)?.year === 2026 && moneyAsk('작년 매출 얼마였어', T)?.year === 2025 && moneyAsk('3분기 매출 얼마야', T) === null && moneyAsk('상반기 비용 얼마야', T) === null && moneyAsk('11월 매출 얼마야', T)?.ym === '2026-11' && moneyAsk('11월 매출 얼마야', T)?.label === '11월' && moneyAsk('3월 비용 얼마야', T)?.ym === '2026-03' && moneyAsk('12월 매출 얼마야', T)?.label === '이번 달(12월)' && moneyAsk('이번 달 얼마 썼어', T)?.focus === 'cost' && moneyAsk('지난달 얼마 썼어', T)?.ym === '2026-11' && moneyAsk('AI 얼마 썼어', T) === null && moneyAsk('글 얼마 썼어', T) === null && moneyAsk('이번 달 매출 얼마야', T)?.label === '이번 달(12월)', [moneyAsk('올해 매출 얼마야', T), moneyAsk('11월 매출 얼마야', T), moneyAsk('이번 달 얼마 썼어', T), moneyAsk('AI 얼마 썼어', T)])
   check("D-817 아직 안 온 달 — 1월에 '12월 매출 얼마야' 는 지난해 12월", moneyAsk('12월 매출 얼마야', '2027-01-05')?.ym === '2026-12' && moneyAsk('12월 매출 얼마야', '2027-01-05')?.label === '지난해 12월', moneyAsk('12월 매출 얼마야', '2027-01-05'))
   const sum = monthSummary({ records: [rec], subscriptions: [], expenses: [{ id: 'e1', date: '2026-12-03', name: '주유비', category: 'travel', amount: 60_000, currency: 'KRW', payMethod: '', memo: '', clientId: '', createdAt: '', updatedAt: '' }], settings: DEFAULT_SETTINGS, incomes: [] }, '2026-12', T)
   const mr = moneyResult(moneyAsk('이번 달 남는 돈 얼마야', T)!, sum)
@@ -1871,6 +1871,58 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
     show('오늘 일정 알려 주고 한솔테크 전화번호도 알려 줘', true) === 'schedule:오늘 일정 알려 줘 | client:한솔테크 전화번호도 알려 줘' && cp('오늘 일정 알려 주고 급여 계산기 열어 줘', true) === null &&
       show('한솔테크 메모해 줘 대표님 부재중 그리고 내일 다시 전화하기 일정에 넣어 줘') === 'memo:한솔테크 메모해 줘 대표님 부재중 | todo:내일 다시 전화하기 일정에 넣어 줘',
     [show('오늘 일정 알려 주고 한솔테크 전화번호도 알려 줘', true), show('한솔테크 메모해 줘 대표님 부재중 그리고 내일 다시 전화하기 일정에 넣어 줘')],
+  )
+}
+
+// ---------- D-832 한 해 돈 한 장 · 마케팅 · 영업 · 서류 말 빈칸 ----------
+{
+  const { moneyYearResult } = await import('../command/askCommand')
+  const { commandSubject } = await import('../homeAsk/homeOpen')
+  const { searchScreens, SCREEN_ALIASES } = await import('../../content/screenSearch')
+  const D = '2026-12-09'
+  const cs = [{ id: 'c1', companyName: '한솔테크(주)' }]
+  const p = (q: string, basic = false) => planCommand(q, { today: D, clients: cs, basic })
+  const k = (q: string, basic = false) => {
+    const x = p(q, basic)
+    return !x ? 'null' : x.kind === 'client' ? `client:${x.ask.kind}` : x.kind === 'open' ? `open:${x.path}` : x.kind === 'list' ? `list:${x.ask.key}` : x.kind
+  }
+  const exp = (date: string, amount: number) => ({ id: `e${date}`, date, name: '쓴 돈', category: 'etc' as const, amount, currency: 'KRW' as const, payMethod: '', memo: '', clientId: '', createdAt: '', updatedAt: '' })
+  const inc = (date: string, amount: number) => ({ id: `i${date}`, date, name: '강의료', category: 'lecture' as const, amount, received: true, memo: '', clientId: '', createdAt: '', updatedAt: '' })
+  const input = { records: [], subscriptions: [], expenses: [exp('2026-03-05', 100_000), exp('2026-11-20', 50_000), exp('2025-07-01', 70_000)], settings: DEFAULT_SETTINGS, incomes: [inc('2026-03-10', 1_000_000), inc('2026-12-01', 500_000), inc('2025-08-08', 300_000)] }
+  const months = (y: number) => Array.from({ length: 12 }, (_, i) => monthSummary(input, `${y}-${String(i + 1).padStart(2, '0')}`, D))
+  const a26 = moneyAsk('올해 얼마 벌었어', D)
+  const a25 = moneyAsk('작년 매출 얼마였어', D)
+  const r26 = a26 ? moneyYearResult(a26, months(2026), D) : null
+  const r25 = a25 ? moneyYearResult(a25, months(2025), D) : null
+  const rAll = moneyYearResult(moneyAsk('올해 남는 돈 얼마야', D)!, months(2026), D)
+  const sumRecv = months(2026).reduce((s, m) => s + m.revenue.received, 0)
+  check(
+    "D-832 한 해 돈 한 장: '올해 얼마 벌었어' → 올해(2026년) · 12월까지 · 들어온 돈 = 달 요약을 더한 값(150만) · 숫자 있는 달만 한 줄씩 · '작년 매출 얼마였어' → 작년(2025년) 30만 · '올해 남는 돈' = 들어온 돈 − 나간 돈",
+    a26?.year === 2026 && a26.focus === 'revenue' && r26?.title === '올해(2026년) · 12월까지 — 들어온 돈 1,500,000원' && sumRecv === 1_500_000 && r26.rows.filter((r) => /^\d+월$/.test(r.label)).map((r) => r.label).join() === '12월,3월' &&
+      a25?.year === 2025 && r25?.title === '작년(2025년) — 들어온 돈 300,000원' && rAll.rows.some((r) => r.label.startsWith('남는 돈') && r.value === '1,350,000원') && rAll.links[0].path === '/money' && /달마다 숫자를 더했어요/.test((rAll.notes ?? []).join(' ')),
+    [r26?.title, r25?.title, rAll.rows],
+  )
+  check(
+    "D-832 한 해로 답하지 않는 말은 예전 그대로(대화가): 분기 · 반기 · 내년 · 견주는 말('작년보다 늘었어') · 업체 이름이 있으면 그 회사 매출('○○ 올해 매출 얼마야')",
+    moneyAsk('3분기 매출 얼마야', D) === null && moneyAsk('상반기 비용 얼마야', D) === null && moneyAsk('내년 매출 얼마야', D) === null && moneyAsk('작년보다 매출 얼마나 늘었어', D) === null && k('한솔테크 올해 매출 얼마야') === 'client:info' && moneyAsk('2025년 매출 얼마야', D)?.year === 2025 && moneyAsk('2031년 매출 얼마야', D) === null && moneyAsk('이번 달 매출 얼마야', D)?.year === undefined,
+    [moneyAsk('3분기 매출 얼마야', D), k('한솔테크 올해 매출 얼마야')],
+  )
+  check(
+    "D-832 잘못 알아듣던 말: '오늘 한 일 적어 줘 · 써 줘' 는 '한 일' 이라는 할 일을 만들지 않고 오늘 한 일 한 장 · '오늘 할 일 적어 줘' 는 예전 그대로 · '○○ 서류 다시 요청해 줘' → 요청 문구 · '올린 서류 넣어 줘' → 고객이 올린 서류 한 장",
+    k('오늘 한 일 적어 줘') === 'week' && k('어제 한 일 써 줘') === 'week' && k('오늘 한 일 정리해서 적어 줘') === 'week' && k('오늘 할 일 적어 줘') !== 'week' && k('오늘 통화한 일 적어 줘') !== 'week' && k('한솔테크 서류 다시 요청해 줘') === 'client:text' && k('한솔테크 서류 한 번 더 요청해 줘') === 'client:text' &&
+      k('올린 서류 넣어 줘') === 'inbox' && k('받은 서류 서류함에 넣어 줘') === 'inbox' && k('한솔테크 서류 넣어 줘') !== 'inbox',
+    ['오늘 한 일 적어 줘', '오늘 할 일 적어 줘', '한솔테크 서류 다시 요청해 줘', '올린 서류 넣어 줘'].map((q) => `${q} → ${k(q)}`),
+  )
+  check(
+    "D-832 이름으로 부르지 않는 곳: '고객 모으는 법 알려 줘 · 마케팅 뭐부터 해야 해' → 기초 7가지 · '내 분야는 세무 컨설팅이야 · 내 채널 알려 주고 싶어' → 내 정보('○○ 분야는 …' 는 아님) · '잘 터지는 주제 뭐야' → 뜨는 주제 화면 · '계약한 업체 어디야' → 계약 고객 목록 · '비용 뭐가 제일 많아' → 돈 한 장",
+    k('고객 모으는 법 알려 줘') === 'open:/marketing/basics' && k('마케팅 뭐부터 해야 해') === 'open:/marketing/basics' && k('내 분야는 세무 컨설팅이야') === 'open:/me' && k('내 채널 알려 주고 싶어') === 'open:/me' && k('한솔테크 분야는 제조업이야') === 'null' &&
+      k('잘 터지는 주제 뭐야') === 'open:/marketing/youtube' && k('계약한 업체 어디야') === 'list:stage' && k('계약한 고객 보여 줘') === 'list:stage' && k('비용 뭐가 제일 많아') === 'money' && k('고객 모으는 법 알려 줘', true) === 'open:/marketing/basics',
+    ['고객 모으는 법 알려 줘', '내 분야는 세무 컨설팅이야', '잘 터지는 주제 뭐야', '계약한 업체 어디야'].map((q) => `${q} → ${k(q)}`),
+  )
+  check(
+    "D-832 화면 찾기: '내가 쓴 글 어디 있어 · 써 둔 대본 보여 줘' → 내 콘텐츠(다르게 부르는 말 · '어디 있어' 도 여는 말)",
+    commandSubject('내가 쓴 글 어디 있어') === '내가 쓴 글' && commandSubject('써 둔 대본 보여 줘') === '써 둔 대본' && commandSubject('상담신청함 어디 있어') === '상담신청함' && commandSubject('이 서류 어디서 떼') === null && (SCREEN_ALIASES['mk-make'] ?? []).includes('내가 쓴 글') && typeof searchScreens === 'function',
+    [commandSubject('내가 쓴 글 어디 있어'), commandSubject('써 둔 대본 보여 줘')],
   )
 }
 

@@ -27,12 +27,16 @@ export interface MoneyAsk {
   label: string
   /** subs = 정기 결제 목록(D-792) */
   focus: 'all' | 'revenue' | 'cost' | 'receivable' | 'subs'
+  /** D-832 한 해를 물었으면 그 해(달 요약을 달마다 더한 한 장 — ym 은 그 해 1월) */
+  year?: number
 }
 
 const MONEY = /(매출|수입|들어온\s*돈|들어올\s*돈|들어오는\s*돈|번\s*돈|벌었|비용|지출|나간\s*돈|나갈\s*돈|나가는\s*돈|쓴\s*돈|얼마\s*(?:를\s*)?썼|남는\s*돈|남은\s*돈|순이익|이익|받을\s*돈|미수금?|수금)/
-const MONEY_WHAT = /(얼마|어때|알려|정리|보여|몇|현황|요약|브리핑|어떻게\s*돼)/
+const MONEY_WHAT = /(얼마|어때|알려|정리|보여|몇|현황|요약|브리핑|어떻게\s*돼|뭐가\s*(?:제일|가장)|어디에\s*(?:제일|가장))/
 /** 한 달을 넘는 기간 — 돈 한 장은 한 달짜리다 */
 const YEAR_SPAN = /(올해|금년|작년|지난\s*해|전년|내년|연간|연\s*매출|한\s*해|\d\s*분기|상반기|하반기|\d{4}\s*년)/
+/** D-832 한 해 한 장으로 답할 수 있는 말 — 올해 · 작년 · 2025년(분기 · 반기 · 내년은 달 요약을 더해서 답할 수 없어 예전처럼 대화가) */
+const YEAR_NOT = /(내년|\d\s*분기|상반기|하반기|재작년|보다|대비|비교|늘었|줄었)/
 const MONEY_NOT = /(적어|넣어|추가|기록|등록|처리|올려|줄이|아끼|늘리|방법|어떻게\s*하면|왜|계산기|급여|월급|연봉|세금|법인세|부가세|목표)/
 
 const prevYm = (ym: string): string => {
@@ -43,8 +47,17 @@ const prevYm = (ym: string): string => {
 export function moneyAsk(text: string, today: string): MoneyAsk | null {
   const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim())
   if (t.length < 4 || t.length > 50 || !MONEY.test(t) || !MONEY_WHAT.test(t) || MONEY_NOT.test(t)) return null
-  // D-817 한 해 · 분기를 묻는 말('올해 매출 얼마야')은 이 한 장(한 달)으로 답하지 않는다 — 이번 달 숫자를 그 답처럼 보이지 않게
-  if (YEAR_SPAN.test(t)) return null
+  // D-817 한 해 · 분기를 묻는 말('올해 매출 얼마야')은 한 달 숫자로 답하지 않는다 — 이번 달 숫자를 그 답처럼 보이지 않게.
+  // D-832 올해 · 작년 · 20XX년은 달 요약을 달마다 더한 한 해 한 장으로(분기 · 반기 · 내년 · 견주는 말은 예전처럼 대화가)
+  if (YEAR_SPAN.test(t)) {
+    if (YEAR_NOT.test(t)) return null
+    const thisYear = Number(today.slice(0, 4))
+    const said4 = /(?:^|[^\d])(20\d{2})\s*년/.exec(t)
+    const year = said4 ? Number(said4[1]) : /(작년|지난\s*해|전년)/.test(t) ? thisYear - 1 : thisYear
+    if (year > thisYear || year < thisYear - 5) return null
+    const yFocus: MoneyAsk['focus'] = /(받을\s*돈|미수금?|수금)/.test(t) ? 'receivable' : /(비용|지출|나간\s*돈|쓴\s*돈|썼)/.test(t) && !/(매출|수입|남는|이익)/.test(t) ? 'cost' : /(매출|수입|들어온|번\s*돈|벌었)/.test(t) && !/(비용|남는|이익)/.test(t) ? 'revenue' : 'all'
+    return { ym: `${year}-01`, label: year === thisYear ? `올해(${year}년)` : year === thisYear - 1 ? `작년(${year}년)` : `${year}년`, focus: yFocus === 'receivable' ? 'all' : yFocus, year }
+  }
   // '글 얼마 썼어 · AI 얼마 썼어' 는 돈 이야기가 아니다
   if (/얼마\s*(?:를\s*)?썼/.test(t) && /(AI|에이아이|글|대본|토큰|시간|용량)/i.test(t)) return null
   const last = /(지난\s*달|저번\s*달|전달|전월)/.test(t)
@@ -116,6 +129,46 @@ export function moneyResult(ask: MoneyAsk, s: MonthSummary): CommandResult {
   }
 }
 
+/**
+ * D-832 한 해 돈 한 장 — 매출 · 비용 화면의 달 요약(monthSummary)을 달마다 더한다(새 계산을 만들지 않는다).
+ * months = 그 해 1월 ~ 12월의 달 요약(순서대로). 올해면 아직 안 온 달은 '들어올 예정' 에만 들어간다.
+ */
+export function moneyYearResult(ask: MoneyAsk, months: readonly MonthSummary[], today: string): CommandResult {
+  const year = ask.year ?? Number(today.slice(0, 4))
+  const nowYm = today.slice(0, 7)
+  const past = months.filter((m) => m.ym <= nowYm)
+  const received = past.reduce((s, m) => s + m.revenue.received, 0)
+  const spent = past.reduce((s, m) => s + m.cost.total, 0)
+  const expected = months.reduce((s, m) => s + m.revenue.expected, 0)
+  const net = received - spent
+  const rows: CommandRow[] = []
+  if (ask.focus !== 'cost') rows.push({ label: '들어온 돈', value: won(received), strong: ask.focus === 'revenue' })
+  if (ask.focus !== 'cost' && expected > 0) rows.push({ label: '들어올 예정', value: won(expected) })
+  if (ask.focus !== 'revenue') rows.push({ label: '나간 돈', value: won(spent), strong: ask.focus === 'cost' })
+  if (ask.focus === 'all') rows.push({ label: '남는 돈(들어온 돈 − 나간 돈)', value: won(net), strong: true })
+  // 달마다 — 숫자가 있는 달만(가장 최근 달부터 여섯 달)
+  const live = past.filter((m) => (ask.focus === 'cost' ? m.cost.total > 0 : ask.focus === 'revenue' ? m.revenue.received > 0 : m.revenue.received > 0 || m.cost.total > 0)).reverse()
+  for (const m of live.slice(0, 6)) {
+    rows.push({ label: `${Number(m.ym.slice(5))}월`, value: ask.focus === 'cost' ? won(m.cost.total) : ask.focus === 'revenue' ? won(m.revenue.received) : `들어온 ${won(m.revenue.received)} · 나간 ${won(m.cost.total)}` })
+  }
+  const head = ask.focus === 'cost' ? `나간 돈 ${won(spent)}` : ask.focus === 'revenue' ? `들어온 돈 ${won(received)}` : `남는 돈 ${won(net)} (들어온 돈 ${won(received)} − 나간 돈 ${won(spent)})`
+  const through = year === Number(today.slice(0, 4)) ? ` · ${Number(nowYm.slice(5))}월까지` : ''
+  return {
+    kind: 'money',
+    ok: true,
+    title: `${ask.label}${through} — ${head}`,
+    heard: [`${ask.label} 돈`],
+    rows,
+    notes: [
+      '매출 · 비용 화면의 달마다 숫자를 더했어요(계약 수금 · 직접 적은 매출 · 정기 결제 · 쓴 돈)',
+      ...(live.length > 6 ? [`달마다 숫자는 최근 여섯 달만 보여요 — 나머지는 매출 · 비용 화면에서`] : []),
+      ...(live.length === 0 ? ['이 해에 적힌 돈이 아직 없어요'] : []),
+    ],
+    links: [{ label: '매출 · 비용 열기', path: '/money' }],
+    aiText: [`${ask.label} 돈(규칙 계산 · 달 요약을 더한 숫자 그대로)`, ...rows.map((x) => `- ${x.label}: ${x.value}`)].join('\n'),
+  }
+}
+
 /* ------------------------------------------------------------------ */
 /* 보낼 안내                                                              */
 /* ------------------------------------------------------------------ */
@@ -172,7 +225,7 @@ export const SAY_GROUPS: readonly SayGroup[] = [
   { label: '할 일', says: ['내일 오후 3시 미팅 일정에 넣어 줘', '잔금 청구 금요일로 옮겨 줘', '오늘 할 일 다 내일로 미뤄 줘', '새 할 일 내일 세무사 통화', '금요일 세무사 통화', '3시에 세무사 통화 넣어 줘'] },
   { label: '업체', says: ['새 업체 미래상사 등록해 줘', '서류 덜 받은 업체 어디야', '오늘 보낼 안내 뭐 있어', '미수금 있는 업체 알려 줘', '챙길 고객 누구야', '재계약 챙길 업체 어디야', '새 상담 신청 있어', '고객이 올린 서류 뭐 있어'] },
   { label: '영업', says: ['영업 현황 알려 줘', '2차 미팅 단계 업체 어디야', '우리 고객 몇 곳이야'] },
-  { label: '돈', says: ['이번 달 매출 얼마야', '주유비 6만 원 비용으로 적어 줘', '어제 택시비 2만 원 썼어', '정기 결제 뭐 있어', '100만 원의 10%는 얼마야', '110만 원에서 부가세 빼면 얼마야', '점심값 2만 원'] },
+  { label: '돈', says: ['이번 달 매출 얼마야', '주유비 6만 원 비용으로 적어 줘', '어제 택시비 2만 원 썼어', '정기 결제 뭐 있어', '100만 원의 10%는 얼마야', '110만 원에서 부가세 빼면 얼마야', '점심값 2만 원', '올해 얼마 벌었어'] },
   { label: '콘텐츠', says: ['오늘 콘텐츠 3개 뽑아 줘', '이번 주 뜨는 주제 뭐야', '인스타 글 하나 써 줘', '이번 주에 뭐 올릴까'] },
   { label: '계산 · 판정', says: ['대표 월급 800 세금 20% 안으로 맞춰 줘', '가지급금 3억이면 손실 얼마야', '퇴직금 5억 근속 20년이면 세금 얼마야', '급여 계산기 열어 줘', '연구소 되는 업체 어디야', '맞는 공고 있는 업체 어디야'], pro: true },
   // D-822 하는 법을 묻는 말 — 기능 안내 글 그대로 한 장(howCommand)
