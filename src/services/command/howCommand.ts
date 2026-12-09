@@ -19,10 +19,12 @@ export interface HowAsk {
   heard: string
   /** 말로 하는 길(누르면 질문칸에 들어간다) */
   says?: string[]
+  /** 메뉴 안내 글을 쓰는 갈래의 화면 이름('설정' · '마케팅') — 기능 안내 글이면 그 글의 이름을 쓴다 */
+  label?: string
 }
 
 /** 하는 법 · 되는지를 묻는 꼬리 */
-const HOW = /(어떻게|어떡해|어떡하|하는\s*법|는\s*법|방법|하려면|려면|할\s*수\s*있|쓸\s*수\s*있|어디서|어디에서|어디에|어디다|어디\s*있|되나|돼\s*\??$|되는\s*거|가능해|가능한가)/
+const HOW = /(어떻게|어떡해|어떡하|하는\s*법|는\s*법|방법|하려면|려면|할\s*수\s*있|쓸\s*수\s*있|[릴을]\s*수\s*있|어디서|어디에서|어디에|어디다|어디\s*있|되나|돼\s*\??$|되는\s*거|가능해|가능한가)/
 
 /** 제도 · 전문 모듈 이야기 — 이 한 장으로 답하지 않는다 */
 const MODULE_TALK = /(정책\s*자금|지원금|지원\s*사업|보조금|대출|보증|연구소|인증|벤처|세금|세무|법인세|부가세|절세|감면|특허|공고)/
@@ -41,26 +43,66 @@ interface Topic {
   heard: string
   re: RegExp
   says?: string[]
+  /** 메뉴 안내 글을 쓰는 갈래의 화면 이름 */
+  label?: string
   /** 묻는 꼬리가 없어도 받는 말(되는지를 묻는 말 자체가 물음) */
   bare?: boolean
   /** 이 말이 있으면 받지 않는다(구체적인 일 하나를 말한 것 — 하는 법을 물은 것이 아니다) */
   not?: RegExp
+  /** D-843 넓힌 갈래 — 해도 되냐('바꿔도 돼') · 하면 어떻게 되냐('접으면 어떻게 돼')는 하는 법이 아니다(D-807 · D-835 — 대화로) */
+  strict?: boolean
+  /** 어디서 하는지를 물을 때만 — '글 어떻게 써' 는 짓는 법을 묻는 말이라 받지 않는다(D-822 · D-816) */
+  where?: boolean
 }
 
+/** 해도 되냐 · 하면 어떻게 되냐 — 하는 법을 묻는 말이 아니다 */
+const PERMIT = /\S도\s*(?:돼|되나|되니|될까|되는\s*(?:거|건)|괜찮)|면\s*어떻게\s*(?:돼|되)/
+/** 어디서 하는지를 묻는 말 */
+const WHERE = /어디|어느\s*(?:화면|메뉴|곳)/
+/** 금액 · 날짜를 말했으면 구체적인 일 하나다 */
+const ONE_THING = /\d|[일이삼사오육칠팔구십백천만]+\s*(?:원|만\s*원)/
+
 const TOPICS: readonly Topic[] = [
-  { key: 'fn-home-howto', path: '/guide', heard: '휴대폰에서 쓰는 법', re: /(휴대폰|핸드폰|스마트폰|모바일|아이폰|갤럭시|폰|앱|어플).{0,12}(돼|되나|되는|쓸\s*수|써도|쓰려면|쓰는\s*법|있어|있나|설치|깔|넣|가능)|홈\s*화면에?\s*(?:추가|넣|깔|설치|바로\s*가기)/, bare: true },
+  { key: 'fn-home-howto', path: '/guide', heard: '휴대폰에서 쓰는 법', re: /(휴대폰|핸드폰|스마트폰|모바일|아이폰|갤럭시|폰|앱|어플).{0,12}(돼|되나|되는|쓸\s*수|써도|쓰려면|쓰는\s*법|어떻게\s*(?:써|쓰|사용)|있어|있나|설치|깔|넣|가능)|홈\s*화면에?\s*(?:어떻게\s*)?(?:추가|넣|깔|설치|바로\s*가기)/, bare: true },
   // D-824 업체 이름 없이 시킨 말 — 무엇을 누르면 되는지 · 말로는 어떻게 하는지 한 장으로
   { key: 'fn-docs-uplink', path: '/ops/clients', heard: '서류 올리기 링크 만드는 법', re: /(?:올리기|업로드|제출)\s*(?:링크|주소).{0,8}(?:만들|줘|주세요|보내|복사|어디|어떻게)/, says: ['○○ 서류 올리기 링크 줘'], bare: true },
   { key: 'fn-mk-bio', path: '/marketing/basics', heard: '프로필 소개 글 만드는 법', re: /(?:프로필|내\s*소개|자기\s*소개|채널\s*소개)\s*(?:글|문구)?.{0,6}(?:써|쓰|만들|작성|짜)/, bare: true },
   { key: 'fn-mk-case', path: '/marketing/threads', heard: '고객 사례로 글 쓰는 법', re: /(?:고객|업체|거래처)\s*사례.{0,10}(?:글|써|쓰|올리|넣|만들)/, bare: true },
+  // D-843 처음 쓰는 사람이 묻는 '어떻게 해 · 어디서 해' 넓히기 — 있는 안내 글에 잇기만 한다(새 글을 짓지 않는다 · 구독 고객에게도 열린 기능만)
+  { key: 'fn-sales-tab-board', path: '/sales/board', heard: '영업 단계 옮기는 법', re: /(영업\s*단계|단계|보드\s*칸).{0,8}(바꾸|바꿔|바꿀|옮기|옮겨|옮길|넘기|이동)|계약\s*(?:하면|되면|했으면|따면|성사되면)/, says: ['○○ 2차 미팅으로 옮겨 줘', '○○ 계약했어'], strict: true },
+  { key: 'fn-client-docs', path: '/ops/clients', heard: '서류 보는 곳 · 원본 내려받기', re: /서류(?:함)?(?:은|는|를|을)?\s*.{0,6}(어디서\s*(?:봐|보|확인|찾)|어디\s*있|보려면|확인하려면|찾으려면)|서류.{0,10}(내려받|다운|원본)/, says: ['○○ 서류 뭐 남았어'], strict: true },
+  { key: 'fn-client-overview', path: '/ops/clients', heard: '업체 정보 고치는 법', re: /(업체|고객|거래처|회사)\s*(?:의\s*)?(?:정보|이름|전화(?:번호)?|주소|연락처|대표|담당자?)?(?:은|는|을|를)?\s*.{0,4}(고치|고쳐|고칠|바꾸|바꿔|바꿀|수정|변경)/, says: ['○○ 전화번호 010-1234-5678로 바꿔 줘', '○○ 업종 식품 제조로 바꿔 줘'], strict: true },
   { key: 'fn-sales-add', path: '/sales/board', heard: '잠재고객 등록하는 법', re: /(잠재\s*고객|가망\s*고객|영업\s*(?:대상|건)).{0,10}(등록|추가|넣|적)/ },
   { key: 'fn-clients-add', path: '/ops/clients?new=1', heard: '업체 등록하는 법', re: /(업체|고객|거래처|회사).{0,8}(등록|추가)/, says: ['새 업체 ○○ 등록해 줘'] },
   { key: 'fn-docs-request', path: '/ops/clients', heard: '서류 요청하는 법', re: /서류.{0,12}(요청|부탁|달라)/, says: ['○○ 서류 요청해 줘'] },
   { key: 'fn-docs-uplink', path: '/ops/clients', heard: '고객에게 서류 받는 법', re: /서류.{0,12}(받|모으|걷)/, says: ['○○ 서류 올리기 링크 줘'] },
-  { key: 'fn-docs-upload', path: '/ops/clients', heard: '서류 올리는 법', re: /서류.{0,12}(올리|올려|넣|등록|저장)/ },
+  { key: 'fn-docs-upload', path: '/ops/clients', heard: '서류 올리는 법', re: /서류.{0,12}(올리|올려|올릴|넣|등록|저장|찍어)/ },
   { key: 'fn-mk-intake', path: '/marketing/basics', heard: '상담 신청 받는 법', re: /(상담\s*신청|문의).{0,12}(받|링크|주소|만들)/, says: ['상담 신청 링크 줘'] },
+  { key: 'fn-calendar-add', path: '/ops/calendar', heard: '반복 일정 · 매일 하는 일 넣는 법', re: /(반복|매주|매달|매일|매월|정기(?:적)?)\s*(?:하는\s*)?(?:일정|할\s*일|일|약속|업무).{0,10}(만들|넣|등록|적|추가|잡|설정)/, says: ['매일 아침 9시 블로그 올리기 고정해 줘', '매일 하는 일 뭐야'], strict: true },
+  { key: 'fn-today-capture', path: '/', heard: '할 일 미루는 법', re: /(할\s*일|일정|약속|미팅).{0,6}(미루|미뤄|미룰|옮기|옮겨|옮길|연기)/, says: ['잔금 청구 내일로 미뤄 줘', '오늘 할 일 다 내일로 미뤄 줘'], strict: true },
+  { key: 'fn-today-wrap', path: '/', heard: '끝낸 일 보는 법', re: /(끝낸|끝난|완료한|완료된|다\s*한|처리한)\s*(?:할\s*)?(?:일|것|일정|업무)/, says: ['끝난 일 보여 줘', '오늘 뭐 했지'], strict: true },
   { key: 'fn-today-capture', path: '/', heard: '할 일 · 약속 적는 법', re: /(할\s*일|일정|약속|미팅).{0,10}(적|넣|추가|등록|잡|기록)/, not: /(오늘|내일|모레|글피|다음\s*주|이번\s*주|\d+\s*(?:시|일|월)|요일|오전|오후)/, says: ['내일 오후 3시 ○○ 미팅 일정에 넣어 줘'] },
   { key: 'fn-client-fees', path: '/ops/clients', heard: '받을 돈 적는 법', re: /(받을\s*돈|수금|입금|미수금|계약금|잔금).{0,10}(적|넣|기록|관리|등록|확인)/, says: ['○○ 잔금 받았어'] },
+  { key: 'fn-money-subs', path: '/money', heard: '정기 결제 적는 법', re: /(정기\s*결제|구독료|고정\s*(?:비|지출)|달마다\s*나가는).{0,10}(적|넣|등록|기록|추가|관리)/, says: ['정기 결제 뭐 있어'], strict: true, not: ONE_THING },
+  { key: 'fn-money-cost', path: '/money', heard: '쓴 돈 적는 법', re: /(비용|지출|경비|쓴\s*돈|나간\s*돈|영수증).{0,10}(적|넣|등록|기록|추가|관리)/, says: ['주유비 6만 원 비용으로 적어 줘', '어제 택시비 2만 원 썼어'], strict: true, not: ONE_THING },
+  { key: 'fn-money-revenue', path: '/money', heard: '들어온 돈 적는 법', re: /(매출|수입|들어온\s*돈|번\s*돈).{0,10}(적|넣|등록|기록|추가|관리)/, says: ['강의료 50만 원 매출로 적어 줘', '이번 달 매출 얼마야'], strict: true, not: ONE_THING },
+  { key: 'fn-mk-script', path: '/marketing/shorts', heard: '짧은 영상 대본 만드는 법', re: /(릴스|쇼츠|틱톡|짧은\s*영상|숏폼).{0,10}(대본|글|만들|쓰|써|짜)/, strict: true, where: true },
+  { key: 'fn-mk-week-run', path: '/marketing', heard: '1주일치 한 번에 만드는 법', re: /(1\s*주일\s*치|일주일\s*치|한\s*주\s*치|이번\s*주\s*(?:올릴|콘텐츠)).{0,10}(만들|쓰|써|뽑|짜)/, strict: true, where: true },
+  { key: 'fn-mk-write', path: '/marketing/threads', heard: '올릴 글 쓰는 법', re: /(스레드|인스타|올릴|SNS|sns|게시)\s*글?.{0,10}(쓰|써|만들|작성|짜)|글(?:은|을|이)?\s*(?:어떻게|어디서|어디에서|어디다|어디에)\s*(?:써|쓰|만들|올리|올려)/, says: ['인스타 글 하나 써 줘'], strict: true, where: true },
+  { key: 'fn-mk-start', path: '/marketing', heard: '내 채널 · 분야 정하는 곳', re: /(내\s*채널|내\s*분야|채널\s*(?:설정|정보)|분야).{0,10}(정하|정해|바꾸|바꿔|고치|고쳐|적|설정)/, strict: true },
+  { key: 'marketing', label: '마케팅 · 브랜딩', path: '/marketing', heard: '콘텐츠 뽑는 법', re: /(콘텐츠|컨텐츠|올릴\s*주제|주제).{0,10}뽑/, says: ['오늘 콘텐츠 3개 뽑아 줘', '이번 주 뜨는 주제 뭐야'], strict: true },
+  { key: 'marketing', label: '마케팅 · 브랜딩', path: '/marketing', heard: '콘텐츠 만드는 곳', re: /(콘텐츠|컨텐츠|올릴\s*주제|주제).{0,10}(만들|짜|정하|찾|추천|고르)/, says: ['오늘 콘텐츠 3개 뽑아 줘', '이번 주 뜨는 주제 뭐야'], strict: true, where: true },
+  { key: 'fn-textscale', path: '/settings', heard: '글자 크기 바꾸는 법', re: /(글자|글씨|폰트).{0,8}(크기|크게|작게|키우|줄이|바꾸|바꿔)/, says: ['글자 크게 해 줘'], strict: true },
+  { key: 'settings', label: '설정', path: '/settings', heard: '화면 테마 바꾸는 법', re: /(테마|화면\s*색|색깔|색상).{0,8}(바꾸|바꿔|바꿀|고르|설정)/, says: ['테마 초록으로 바꿔 줘'], strict: true },
+  { key: 'settings', label: '설정', path: '/settings', heard: '메뉴 접는 법', re: /메뉴.{0,6}(접|숨기|넓히|줄이)/, says: ['메뉴 접어 줘'], strict: true },
+  { key: 'fn-arrange', path: '/', heard: '화면 꾸미는 법', re: /(화면\s*꾸미|칸\s*순서|칸\s*숨기|배치).{0,10}(어떻게|하려면|법|바꾸|해|하나)/, strict: true },
+  { key: 'fn-export', path: '/settings', heard: '내 자료 내려받는 법', re: /(내\s*자료|자료|데이터|백업).{0,10}(내려받|다운|받으려|받아|저장|내보내)|백업.{0,8}(어떻게|하려면|법|해)/, says: ['백업 받아 줘'], strict: true },
+  { key: 'fn-search', path: '/', heard: '찾는 법', re: /(찾기|검색).{0,8}(어떻게|하려면|법|어디|하나|해)/, strict: true },
+  { key: 'fn-bell', path: '/', heard: '알림 보는 곳', re: /알림.{0,8}(어디|보려|봐|확인|보나)/, says: ['알림 뭐 있어'], strict: true },
+  { key: 'fn-today-notices', path: '/?notices=1', heard: '고객에게 보낼 안내', re: /(보낼\s*안내|안내\s*문자)(?:은|는|를|을)?\s*.{0,10}(어디|보려|봐|확인|어떻게)|(?:고객|업체|대표님?)(?:한테|에게|께)\s*(?:문자|카톡|연락|안내).{0,8}(어떻게|하려면|법)/, says: ['오늘 보낼 안내 뭐 있어', '○○ 보낼 문구 줘'], strict: true },
+  { key: 'fn-ask-voice', path: '/', heard: '답을 소리로 듣는 법', re: /(소리로|읽어\s*주|음성으로\s*듣).{0,10}(켜|어떻게|하려면|법|듣|끄)/, says: ['답은 소리로 읽어 줘'], strict: true },
+  { key: 'fn-ask-voice', path: '/', heard: '방금 한 일 되돌리는 법', re: /(되돌리|되돌려|실수로\s*(?:했|눌렀|적었)|잘못\s*(?:적|넣|눌)).{0,12}(어떻게|하려면|법|할\s*수|돼)/, says: ['방금 거 취소해 줘'], strict: true },
+  { key: 'fn-ai-assist', path: '/', heard: 'AI 도우미 쓰는 법', re: /(AI|에이아이|인공지능)\s*(?:도우미)?(?:는|은|를|을)?\s*.{0,6}(어떻게\s*(?:써|쓰|사용)|쓰는\s*법|사용법|쓰려면)/i, strict: true },
   { key: 'fn-ask-voice', path: '/', heard: '말로 시키는 법', re: /(말로|음성으로|목소리로|마이크).{0,12}(돼|되나|되는|쓸|써|시키|어떻게|할\s*수|가능)/, says: ['뭐라고 말하면 돼?'], bare: true },
 ]
 
@@ -73,7 +115,9 @@ export function howAsk(text: string): HowAsk | null {
     if (!x.re.test(t)) continue
     if (!asks && !x.bare) continue
     if (x.not?.test(t)) continue
-    return { key: x.key, path: x.path, heard: x.heard, ...(x.says ? { says: x.says } : {}) }
+    if (x.strict && PERMIT.test(t)) continue
+    if (x.where && !WHERE.test(t)) continue
+    return { key: x.key, path: x.path, heard: x.heard, ...(x.says ? { says: x.says } : {}), ...(x.label ? { label: x.label } : {}) }
   }
   return null
 }

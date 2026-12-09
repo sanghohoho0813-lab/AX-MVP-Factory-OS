@@ -126,7 +126,7 @@ export async function runCommand(plan: CommandPlan, env: RunEnv): Promise<Comman
     } else if (plan.kind === 'how') {
       // D-822 하는 법 — 기능 안내 글(functionGuide) 그대로 한 장(새 글을 짓지 않는다) · 말로 하는 길이 있으면 같이
       const [{ FUNCTION_GUIDES }, { menuGuide }, { guideResult }] = await Promise.all([import('../../content/functionGuide'), import('../../content/menuGuide'), import('./guideCommand')])
-      const label = FUNCTION_GUIDES[plan.ask.key]?.label ?? plan.ask.heard
+      const label = FUNCTION_GUIDES[plan.ask.key]?.label ?? plan.ask.label ?? plan.ask.heard
       const base = guideResult({ key: plan.ask.key, label, path: plan.ask.path }, menuGuide(plan.ask.key, { basic: plan.basic }))
       result = { ...base, heard: [plan.ask.heard], ...(plan.ask.says ? { says: plan.ask.says } : {}) }
     } else if (plan.kind === 'grants') {

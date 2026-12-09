@@ -1335,7 +1335,7 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
       return p.kind
     }
     check("D-810 테마 말 — 이름 · 색 말로 아홉 가지 · '바꿔 줘' 는 다음 것 · '원래대로' 는 기본 / 콘텐츠 '테마' 는 아님 · 어두운 화면은 없다고 안내", sk('테마 초록으로 바꿔 줘') === 'setting:theme:emerald-gold' && sk('테마 남색으로') === 'setting:theme:navy-blue' && sk('테마 네이비 골드로 바꿔 줘') === 'setting:theme:navy-gold' && sk('화면 색 보라로 바꿔 줘') === 'setting:theme:plum-indigo' && sk('테마 와인색으로 해 줘') === 'setting:theme:burgundy' && sk('테마 청록으로 바꿔 줘') === 'setting:theme:deep-teal' && sk('테마 회색으로 바꿔 줘') === 'setting:theme:steel' && sk('테마 숲색으로 바꿔 줘') === 'setting:theme:forest-sage' && sk('테마 원래대로') === 'setting:theme:onyx-gold' && sk('테마 바꿔 줘') === 'setting:theme:next' && sk('이번 주 콘텐츠 테마 바꿔 줘') !== 'setting:theme:next' && sk('테마 뭐 있어') === 'null' && sk('다크 모드로 바꿔 줘') === 'setting:none:dark' && sk('화면 어둡게 해 줘') === 'setting:none:dark' && sk('테마 어둡게 바꿔 줘') === 'setting:none:dark', [sk('테마 초록으로 바꿔 줘'), sk('테마 네이비 골드로 바꿔 줘'), sk('테마 바꿔 줘'), sk('이번 주 콘텐츠 테마 바꿔 줘'), sk('테마 어둡게 바꿔 줘')])
-    check("D-810 보기 설정 말 — 본문 폭 넓게 · 좁게 · 보통 · 마우스 안내 카드 켜고 끄기 · 왼쪽 메뉴 접기 · 펼치기 / 글자 크기는 예전 그대로 · 묻는 말은 아님", sk('화면 넓게 해 줘') === 'setting:width:wide' && sk('본문 폭 좁게 해 줘') === 'setting:width:narrow' && sk('화면 폭 보통으로') === 'setting:width:normal' && sk('안내 카드 꺼 줘') === 'setting:guide-hover:off' && sk('마우스 설명 켜 줘') === 'setting:guide-hover:on' && sk('메뉴 접어 줘') === 'setting:nav:fold' && sk('사이드바 펼쳐 줘') === 'setting:nav:open' && sk('글자 크게 해 줘') === 'setting:text-scale:up' && sk('메뉴 어떻게 접어') === 'null' && sk('메뉴 뭐 있어') !== 'setting:nav:fold', [sk('화면 넓게 해 줘'), sk('안내 카드 꺼 줘'), sk('메뉴 접어 줘'), sk('사이드바 펼쳐 줘')])
+    check("D-810 보기 설정 말 — 본문 폭 넓게 · 좁게 · 보통 · 마우스 안내 카드 켜고 끄기 · 왼쪽 메뉴 접기 · 펼치기 / 글자 크기는 예전 그대로 · 묻는 말은 아님", sk('화면 넓게 해 줘') === 'setting:width:wide' && sk('본문 폭 좁게 해 줘') === 'setting:width:narrow' && sk('화면 폭 보통으로') === 'setting:width:normal' && sk('안내 카드 꺼 줘') === 'setting:guide-hover:off' && sk('마우스 설명 켜 줘') === 'setting:guide-hover:on' && sk('메뉴 접어 줘') === 'setting:nav:fold' && sk('사이드바 펼쳐 줘') === 'setting:nav:open' && sk('글자 크게 해 줘') === 'setting:text-scale:up' && sk('메뉴 어떻게 접어') === 'how' && sk('메뉴 뭐 있어') !== 'setting:nav:fold', [sk('화면 넓게 해 줘'), sk('안내 카드 꺼 줘'), sk('메뉴 접어 줘'), sk('사이드바 펼쳐 줘')])
     check("D-811 일정 묻기 넓히기 — '금요일에 뭐 있어 · 내일 뭐 있지 · 다음 주 화요일에 뭐 있어' 는 그날 일정 · '오늘 뭐 있어' 는 오늘 브리핑 그대로 · 달 없는 '15일에 뭐 있어' 는 이번 달 15일(D-837) · '오늘 뭐 했지 · 뭐부터 해' 는 아님", sk('금요일에 뭐 있어') === 'schedule:12/11' && sk('내일 뭐 있지') === 'schedule:내일' && sk('다음 주 화요일에 뭐 있어') === 'schedule:12/15' && sk('12월 20일에 뭐 있어') === 'schedule:12/20' && sk('오늘 뭐 있어') === 'brief' && sk('15일에 뭐 있어') === 'schedule:12/15' && sk('오늘 뭐 했지') === 'week' && sk('내일 뭐부터 해') === 'null' && sk('내일 뭐 먹지') === 'null', [sk('금요일에 뭐 있어'), sk('내일 뭐 있지'), sk('다음 주 화요일에 뭐 있어'), sk('오늘 뭐 있어'), sk('15일에 뭐 있어')])
     check("D-811 밀린 일만 — '밀린 일 뭐야 · 밀린 거 있어 · 못 끝낸 일 뭐 있어 · 늦은 할 일 알려 줘' / 적는 말 · 순서 물음은 아님", sk('밀린 일 뭐야') === 'schedule:late' && sk('밀린 거 있어') === 'schedule:late' && sk('못 끝낸 일 뭐 있어') === 'schedule:late' && sk('늦은 할 일 알려 줘') === 'schedule:late' && sk('밀린 일부터 뭐 하면 좋을까') !== 'schedule:late' && sk('밀린 일 정리 할 일에 넣어 줘') !== 'schedule:late', [sk('밀린 일 뭐야'), sk('못 끝낸 일 뭐 있어'), sk('밀린 일부터 뭐 하면 좋을까')])
     {
@@ -1374,7 +1374,7 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
     }
   }
   // D-803
-  check("D-803 말투 넓히기 — '○○ 언제 계약했어 · 계약일 언제야' → 계약 한 줄 · '백업 받아 줘' → 설정 › 데이터(묻는 말은 아님) · '새 할 일 …' · '할 일: …' → 할 일 넣기(묻는 말 · 한 낱말은 아님)", pk('한솔테크 언제 계약했어') === 'client:info:contract' && pk('한솔테크 계약일 언제야') === 'client:info:contract' && pk('한솔테크 계약 언제 끝나') === 'client:info:contract' && pk('백업 받아 줘') === 'open:/settings?tab=data' && pk('자료 백업 좀 받아 줘') === 'open:/settings?tab=data' && pk('백업 어떻게 해') === 'null' && pk('새 할 일 내일 세무사 통화') === 'todo' && pk('할 일: 금요일 견적서 보내기') === 'todo' && pk('새 일정 뭐 있어') === 'schedule' && pk('새 일정 잡혔어') === 'null' && pk('새 업체 미래상사 등록해 줘').startsWith('open:/ops/clients?new=1'), [pk('한솔테크 언제 계약했어'), pk('백업 받아 줘'), pk('새 할 일 내일 세무사 통화'), pk('할 일: 금요일 견적서 보내기'), pk('새 일정 잡혔어')])
+  check("D-803 말투 넓히기 — '○○ 언제 계약했어 · 계약일 언제야' → 계약 한 줄 · '백업 받아 줘' → 설정 › 데이터(묻는 말은 아님) · '새 할 일 …' · '할 일: …' → 할 일 넣기(묻는 말 · 한 낱말은 아님)", pk('한솔테크 언제 계약했어') === 'client:info:contract' && pk('한솔테크 계약일 언제야') === 'client:info:contract' && pk('한솔테크 계약 언제 끝나') === 'client:info:contract' && pk('백업 받아 줘') === 'open:/settings?tab=data' && pk('자료 백업 좀 받아 줘') === 'open:/settings?tab=data' && pk('백업 어떻게 해') === 'how' && pk('새 할 일 내일 세무사 통화') === 'todo' && pk('할 일: 금요일 견적서 보내기') === 'todo' && pk('새 일정 뭐 있어') === 'schedule' && pk('새 일정 잡혔어') === 'null' && pk('새 업체 미래상사 등록해 줘').startsWith('open:/ops/clients?new=1'), [pk('한솔테크 언제 계약했어'), pk('백업 받아 줘'), pk('새 할 일 내일 세무사 통화'), pk('할 일: 금요일 견적서 보내기'), pk('새 일정 잡혔어')])
   {
     const items = todoCommand('새 할 일 내일 세무사 통화', T, cs) ?? []
     const items2 = todoCommand('할 일: 금요일 견적서 보내기', T, cs) ?? []
@@ -1435,9 +1435,12 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   const keepCmd: [string, string][] = [['새 업체 한솔 등록해 줘', 'open:/ops/clients?new=1'], ['내일 3시 미팅 일정에 넣어 줘', 'todo'], ['한솔테크 서류 올리기 링크 줘', 'open:'], ['상담 신청 링크 줘', 'open:/marketing/basics']]
   const stolen = [...keepNull.filter((q) => kindOf(q).startsWith('how')), ...keepCmd.filter(([q, k]) => !kindOf(q).startsWith(k)).map(([q]) => q)]
   check("D-822 하는 법이 가로채지 않는 말: 제도 · 모듈 물음('정책자금 서류는 어떻게 받아') · 화면 쓰는 법('일정 화면 어떻게 써') · 글 짓는 법 · 구체적인 일 하나('내일 미팅 일정에 넣어도 돼') · 시킨 말은 예전 길 그대로", stolen.length === 0, stolen.map((q) => `${q} → ${kindOf(q)}`))
+  // D-843 메뉴 안내 글도 쓴다 — 구독 고객에게 열린 화면 둘(마케팅 · 설정)만
+  const OPEN_MENUS = ['marketing', 'settings']
   const guideBad = HOW_KEYS.filter((k) => {
     const g = FUNCTION_GUIDES[k]
-    return !g || g.basicHidden || g.onlyOwner || g.hiddenForPilot || !menuGuide(k, { basic: true }).what
+    if (!g) return !OPEN_MENUS.includes(k) || !menuGuide(k, { basic: true }).what
+    return g.basicHidden || g.onlyOwner || g.hiddenForPilot || !menuGuide(k, { basic: true }).what
   })
   const card = guideResult({ key: 'fn-docs-uplink', label: FUNCTION_GUIDES['fn-docs-uplink'].label, path: '/ops/clients' }, menuGuide('fn-docs-uplink', { basic: true }))
   check('D-822 하는 법이 쓰는 안내 글은 모두 있고 구독 고객에게도 열린 기능뿐(닫힌 화면을 권하지 않는다) · 한 장 = 기능 안내 글 그대로(새 글 0)', guideBad.length === 0 && card.title.includes(FUNCTION_GUIDES['fn-docs-uplink'].what.slice(0, 20)) && card.links?.[0]?.path === '/ops/clients' && card.links?.[1]?.path === '/guide?m=fn-docs-uplink', { guideBad, title: card.title })
@@ -2500,8 +2503,13 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   const everyCap = new Set<string>()
   everyCap.has = () => true
   const forms = [(n: string) => `${n} 열어 줘`, (n: string) => `${n} 화면`, (n: string) => `${n} 화면으로 가 줘`, (n: string) => `${n} 켜 줘`, (n: string) => `${n} 좀 열어 주세요`, (n: string) => `${n} 어디 있어`, (n: string) => `${n} 열어 볼래`, (n: string) => `${n} 들어가 줘`, (n: string) => `${n} 띄워 줘`]
+  const { setCustomerAudience } = await import('../../config/customerAudience')
+  const { setPilotMarketingScreens } = await import('../../config/pilotMarketing')
   const walk = (basic: boolean) => {
     const opts = basic ? { advanced: false, pilot: true, caps: new Set<string>(), basic: true, pilotMarketing: true } : { advanced: true, pilot: false, caps: everyCap, basic: false, pilotMarketing: true }
+    // 구독 고객의 메뉴는 화면이 쓰는 스위치 그대로(전문 모듈 묶음 없음 · 마케팅 화면 열림 — D-562 · D-564)
+    setCustomerAudience(basic)
+    setPilotMarketingScreens(basic)
     const groups = guideGroupsFor(opts)
     const search = (q: string) => searchScreens(q, groups, { pilot: opts.pilot, basic: opts.basic })
     const wrong: string[] = []
@@ -2520,12 +2528,49 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
         }
       }
     }
-    return { n, screens: seen.size, wrong }
+    return { n, screens: seen.size, wrong, labels: [...seen] }
   }
   const owner = walk(false)
   const guest = walk(true)
+  setCustomerAudience(false)
+  setPilotMarketingScreens(false)
   check(`D-842 대표 화면 ${owner.screens}곳 × 여는 말 ${forms.length}꼴 = ${owner.n}번 — 모두 그 화면으로(다른 갈래로 읽히거나 안 열리는 말 0)`, owner.screens >= 40 && owner.wrong.length === 0, owner.wrong.slice(0, 8))
-  check(`D-842 구독 고객 화면 ${guest.screens}곳 × 여는 말 ${forms.length}꼴 = ${guest.n}번 — 모두 그 화면으로`, guest.screens >= 15 && guest.wrong.length === 0, guest.wrong.slice(0, 8))
+  check(`D-842 구독 고객 화면 ${guest.screens}곳 × 여는 말 ${forms.length}꼴 = ${guest.n}번 — 모두 그 화면으로(전문 모듈 묶음은 표에 없다)`, guest.screens >= 12 && guest.wrong.length === 0 && !guest.labels.some((l) => /정책자금|세금 계산기|AI 비서/.test(l)) && guest.labels.some((l) => /스레드|마케팅/.test(l)), [...guest.wrong.slice(0, 8), guest.labels.join(' · ')])
+}
+
+// ---------- D-843 '어떻게 해 · 어디서 해' — 있는 기능 안내 글에 잇기 ----------
+{
+  const T = '2026-12-09'
+  const cs = [{ id: 'c1', companyName: '한솔테크(주)' }]
+  const how = (q: string, basic = true) => {
+    const p = planCommand(q, { today: T, clients: cs, basic })
+    return p?.kind === 'how' ? p.ask.key : p?.kind === 'refuse' ? `refuse:${p.cmd.target}` : `(${p?.kind ?? 'null'})`
+  }
+  const want: [string, string][] = [
+    ['업체 정보는 어떻게 고쳐', 'fn-client-overview'], ['업체 이름 바꾸려면 어떻게 해', 'fn-client-overview'], ['서류는 어디서 봐', 'fn-client-docs'], ['서류 원본은 어떻게 내려받아', 'fn-client-docs'], ['사진으로 서류 올릴 수 있어', 'fn-docs-upload'],
+    ['반복 일정은 어떻게 만들어', 'fn-calendar-add'], ['매일 하는 일은 어떻게 등록해', 'fn-calendar-add'], ['할 일 미루려면 어떻게 해', 'fn-today-capture'], ['끝낸 일은 어디서 봐', 'fn-today-wrap'],
+    ['매출은 어떻게 적어', 'fn-money-revenue'], ['비용은 어디서 적어', 'fn-money-cost'], ['쓴 돈은 어떻게 기록해', 'fn-money-cost'], ['정기 결제는 어떻게 등록해', 'fn-money-subs'],
+    ['글은 어디서 써', 'fn-mk-write'], ['스레드 글은 어디서 만들어', 'fn-mk-write'], ['릴스 대본은 어디서 만들어', 'fn-mk-script'], ['콘텐츠는 어떻게 뽑아', 'marketing'], ['콘텐츠는 어디서 만들어', 'marketing'], ['내 채널은 어디서 정해', 'fn-mk-start'], ['내 분야는 어디서 바꿔', 'fn-mk-start'],
+    ['영업 단계는 어떻게 바꿔', 'fn-sales-tab-board'], ['계약하면 어떻게 해야 해', 'fn-sales-tab-board'], ['글자 크기는 어떻게 바꿔', 'fn-textscale'], ['테마는 어떻게 바꿔', 'settings'], ['화면 꾸미기는 어떻게 해', 'fn-arrange'], ['메뉴는 어떻게 접어', 'settings'],
+    ['내 자료는 어떻게 내려받아', 'fn-export'], ['백업은 어떻게 해', 'fn-export'], ['휴대폰에서는 어떻게 써', 'fn-home-howto'], ['홈 화면에 어떻게 넣어', 'fn-home-howto'], ['찾기는 어떻게 해', 'fn-search'], ['알림은 어디서 봐', 'fn-bell'],
+    ['고객한테 문자는 어떻게 보내', 'fn-today-notices'], ['소리로 듣는 건 어떻게 켜', 'fn-ask-voice'], ['되돌리기는 어떻게 해', 'fn-ask-voice'], ['AI 는 어떻게 써', 'fn-ai-assist'],
+    ['업체 삭제는 어떻게 해', 'refuse:client'], ['할 일은 어떻게 지워', 'refuse:todo'],
+    // 있던 것 그대로
+    ['업체 등록은 어떻게 해', 'fn-clients-add'], ['서류는 어떻게 올려', 'fn-docs-upload'], ['고객한테 서류 어떻게 받아', 'fn-docs-uplink'], ['할 일은 어떻게 적어', 'fn-today-capture'], ['상담 신청 링크는 어떻게 만들어', 'fn-mk-intake'], ['말로 어떻게 시켜', 'fn-ask-voice'],
+  ]
+  const wrong = want.filter(([q, k]) => how(q) !== k).map(([q, k]) => `${q} → ${how(q)}(바라는 것 ${k})`)
+  check(`D-843 하는 법을 묻는 말 ${want.length}가지(구독 고객) — 있는 기능 안내 글 한 장으로(전에는 37가지가 규칙 답 없이 AI 로 넘어갔다 — AI 가 꺼지면 '못 답했어요') · 지우는 법은 지우는 곳 안내`, wrong.length === 0, wrong.slice(0, 8))
+  const kindOf = (q: string) => planCommand(q, { today: T, clients: cs, basic: true })?.kind ?? 'null'
+  check(
+    "D-843 하는 법 한 장이 가로채지 않는 것 — 시킨 말('글자 크게 해 줘 · 백업 받아 줘 · 주유비 6만 원 비용으로 적어 줘 · 테마 초록으로 바꿔 줘 · 새 업체 미래상사 등록해 줘')은 그 일 그대로 · 업체 이름이 있는 말 · 제도 이야기('정책자금은 어떻게 받아')는 받지 않음 · '보낼 안내는 어디서 봐' 는 보낼 안내 한 장",
+    kindOf('글자 크게 해 줘') === 'setting' && kindOf('백업 받아 줘') !== 'how' && kindOf('주유비 6만 원 비용으로 적어 줘') === 'money-write' && kindOf('테마 초록으로 바꿔 줘') === 'setting' && kindOf('새 업체 미래상사 등록해 줘') === 'open' &&
+      kindOf('한솔테크 전화번호 010-1111-2222로 바꿔 줘') === 'client-edit' && kindOf('정책자금은 어떻게 받아') !== 'how' && kindOf('보낼 안내는 어디서 봐') === 'notices' && kindOf('오늘 할 일 다 내일로 미뤄 줘') === 'todo-edit' && kindOf('끝난 일 보여 줘') !== 'how',
+    ['글자 크게 해 줘', '백업 받아 줘', '주유비 6만 원 비용으로 적어 줘', '정책자금은 어떻게 받아', '보낼 안내는 어디서 봐', '끝난 일 보여 줘'].map(kindOf),
+  )
+  // 예전 결정 그대로 — 짓는 법('글 어떻게 써') · 해도 되냐 · 하면 어떻게 되냐는 하는 법 한 장이 아니다(대화로)
+  const keep = ['스레드 글 어떻게 써', '글은 어떻게 써', '릴스 대본은 어떻게 만들어', '콘텐츠는 어떻게 만들어', '글자 크게 해도 돼', '글자 크게 하면 어떻게 돼', '메뉴 접어도 돼', '메뉴 접으면 어떻게 돼', '테마 초록으로 바꿔도 돼', '주유비 6만 원 비용으로 적어도 돼', '백업 받아도 돼', '할 일 미뤄도 돼']
+  const stolen = keep.filter((q) => kindOf(q) === 'how')
+  check("D-843 예전 결정 그대로 — 짓는 법을 묻는 말('스레드 글 어떻게 써 · 콘텐츠는 어떻게 만들어') · 해도 되냐('바꿔도 돼 · 접어도 돼 · 적어도 돼') · 하면 어떻게 되냐는 하는 법 한 장이 가로채지 않는다(대화로)", stolen.length === 0, stolen)
 }
 
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)

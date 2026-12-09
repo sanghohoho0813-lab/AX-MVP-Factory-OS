@@ -317,6 +317,8 @@ export interface RefuseCommand {
   clientId: string | null
   /** D-830 '내일 미팅 취소해 줘 · ○○ 미팅 취소됐어' — 잡아 둔 약속을 없애 달라는 말(지우기와 같은 안내 · 말만 '취소') */
   cancel?: boolean
+  /** D-843 지우는 법을 물은 말 — 같은 안내 한 장이지만 머리 글은 '어디서 지우는지' 부터 */
+  how?: boolean
 }
 
 const DELETE = /(?:삭제|지워|지우|없애|제거)\s*(?:해\s*)?(?:줘요|줘|주세요|줄래|버려|하자|해|$)/
@@ -338,6 +340,15 @@ export function refuseAsk(text: string, clients: readonly NamedClient[] = [], al
   const clientId = ids.length === 1 ? ids[0] : null
   const target = /(할\s*일|할일|일정|약속|스케줄)/.test(t) ? 'todo' : /(비용|매출|지출|수입|결제|구독)/.test(t) ? 'money' : /메모|일기/.test(t) ? 'memo' : clientId ? 'client' : 'other'
   return { target, clientId }
+}
+
+/** D-843 지우는 법을 묻는 말('할 일은 어떻게 지워 · 업체 삭제는 어떻게 해 · 어디서 지워') — 지우라는 말과 같은 안내 한 장(어디서 지우는지) */
+const DELETE_HOW = /(?:삭제|지우|지워|없애|제거).{0,8}(?:어떻게|방법|하려면|려면|어디서|어디에서|는\s*법|할\s*수)|(?:어떻게|어디서|어디에서)\s*(?:삭제|지우|지워|없애)/
+export function deleteHowAsk(text: string): RefuseCommand | null {
+  const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim()).replace(/[.!~?]+$/, '')
+  if (t.length < 4 || t.length > 40 || !DELETE_HOW.test(t) || /(지웠|삭제했|지워지|삭제\s*(?:되|돼|됐)|메모해|기록해|라고|다고)/.test(t)) return null
+  const target = /(할\s*일|할일|일정|약속|스케줄)/.test(t) ? 'todo' : /(비용|매출|지출|수입|결제|구독)/.test(t) ? 'money' : /메모|일기/.test(t) ? 'memo' : /(업체|고객|거래처|회사)/.test(t) ? 'client' : 'other'
+  return { target, clientId: null, how: true }
 }
 
 const SEND = /(문자|카톡|카카오톡|메일|이메일|알림톡|메시지|메세지)\s*(?:를|을|로|으로|좀)?\s*(?:하나\s*)?(?:보내|전송|발송|날려)\s*(?:줘요|줘|주세요|줄래|하자|해|$)/
@@ -377,12 +388,14 @@ export function refuseResult(cmd: RefuseCommand, clientName = ''): CommandResult
         ? { label: '매출 · 비용 열기', path: '/money' }
         : cmd.target === 'client' && cmd.clientId
           ? { label: '업체 화면 열기', path: `/ops/clients/${encodeURIComponent(cmd.clientId)}` }
-          : { label: '오늘 열기', path: '/' }
+          : cmd.target === 'client'
+            ? { label: '고객 관리 열기', path: '/ops/clients' }
+            : { label: '오늘 열기', path: '/' }
   const where = cmd.target === 'todo' ? '할 일을 눌러 연 창' : cmd.target === 'money' ? '매출 · 비용 화면의 그 줄' : cmd.target === 'client' ? `${clientName || '업체'} 화면의 [더보기]` : cmd.target === 'memo' ? '업무 일기의 그 줄' : '그 화면'
   return {
     kind: 'refuse',
     ok: false,
-    title: cmd.cancel ? '잡아 둔 약속은 말로 지우지 않아요 — 잘못 알아들으면 되돌릴 수 없어서요' : '지우기는 말로 하지 않아요 — 잘못 알아들으면 되돌릴 수 없어서요',
+    title: cmd.how ? `지우기는 ${where}에서 해요 — 말로는 지우지 않아요(잘못 알아들으면 되돌릴 수 없어서요)` : cmd.cancel ? '잡아 둔 약속은 말로 지우지 않아요 — 잘못 알아들으면 되돌릴 수 없어서요' : '지우기는 말로 하지 않아요 — 잘못 알아들으면 되돌릴 수 없어서요',
     heard: [cmd.cancel ? '약속 취소' : '지우기'],
     rows: [{ label: '지우는 곳', value: where }],
     notes: [cmd.cancel ? "날짜만 바뀐 것이면 '○○ 미팅 금요일로 옮겨 줘' 라고 말해 보세요" : cmd.target === 'todo' ? "끝낸 일이면 '○○ 끝났어' · 미룰 일이면 '○○ 내일로 미뤄 줘' 라고 말해 보세요" : "방금 말로 한 일은 '방금 거 취소해 줘' 로 되돌릴 수 있어요"],

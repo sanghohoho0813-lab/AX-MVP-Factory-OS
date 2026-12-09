@@ -30,7 +30,7 @@ import { inboxAsk, type InboxAsk } from './inboxCommand'
 import { nowAsk, type NowAsk } from './nowCommand'
 import { navCommand, type NavCommand } from './navCommand'
 import { docTick, sentTick, type DocTick, type SentTick } from './tickCommand'
-import { memoCommand, moneyWrite, refuseAsk, sendAsk, settingCommand, spokenWons, undoCommand, type MemoCommand, type MoneyWrite, type RefuseCommand, type SettingCommand } from './writeCommand'
+import { deleteHowAsk, memoCommand, moneyWrite, refuseAsk, sendAsk, settingCommand, spokenWons, undoCommand, type MemoCommand, type MoneyWrite, type RefuseCommand, type SettingCommand } from './writeCommand'
 import { chatAsk, exportAsk, guideBareAsk, passwordAsk, planAsk, teamAsk, signoutAsk, supportAsk, type AccountAsk } from './accountCommand'
 import { bulkAsk, howAsk, type HowAsk } from './howCommand'
 import { docWhereAsk, type DocWhereAsk } from './docWhereCommand'
@@ -210,8 +210,8 @@ const LOOK_KINDS: ReadonlySet<CommandPlan['kind']> = new Set<CommandPlan['kind']
 const WHERE_SCREEN = /(?:어디\s*(?:있어|있지|있나|야|지|서\s*(?:봐|해|하지|찾아))|어디에\s*있어|어디로\s*(?:가|들어가))\s*[?.!~]*$/
 /** 어느 업체냐고 묻는 '어디야' — 화면이 어디 있냐는 말이 아니다 */
 const WHICH_CLIENT = /(?:업체|고객(?:사)?|거래처|회사|곳|데|군데)\s*(?:은|는|이|가|들)?\s*어디/
-/** 그 말이 일을 시작하는 갈래로 읽혔으면 받지 않는다(한 장을 내거나 무엇을 만드는 갈래) */
-const WHERE_DROP: ReadonlySet<CommandPlan['kind']> = new Set<CommandPlan['kind']>(['content', 'grants', 'schedule', 'list', 'money', 'week', 'brief', 'todo', 'design', 'calc', 'salary', 'notices', 'inbox', 'history'])
+/** 그 말이 일을 시작하는 갈래로 읽혔으면 받지 않는다(한 장을 내거나 무엇을 만드는 갈래 — 메뉴에 화면이 따로 없는 '보낼 안내 · 받은 것' 은 그 한 장이 답이라 그대로) */
+const WHERE_DROP: ReadonlySet<CommandPlan['kind']> = new Set<CommandPlan['kind']>(['content', 'grants', 'schedule', 'list', 'money', 'week', 'brief', 'todo', 'design', 'calc', 'salary', 'history'])
 
 export function planCommand(raw: string, ctx: PlanContext): CommandPlan | null {
   // D-835 존댓말 끝말은 반말과 같게(plainSpeech) · 그래도 안 읽히면 뜻이 같은 다른 말끝으로 한 번 더(rephrasings — 처음 읽히는 것)
@@ -489,6 +489,9 @@ function planAll(raw: string, ctx: PlanContext): CommandPlan | null {
   if (send) return { kind: 'refuse', cmd: send }
   // 끝 — 하는 법을 묻는 말(D-822 · 다른 길잡이가 받지 않은 말만 · 업체 이름이 없는 말만) → 기능 안내 글 그대로 한 장
   if (!named.length && !ctx.skip?.includes('how')) {
+    // D-843 지우는 법을 묻는 말 — 지우라는 말(D-777)과 같은 안내 한 장(어디서 지우는지 · 말로는 지우지 않는다)
+    const del = deleteHowAsk(text)
+    if (del) return { kind: 'refuse', cmd: del }
     const how = howAsk(text)
     if (how) return { kind: 'how', ask: how, basic: ctx.basic === true }
   }
