@@ -2212,6 +2212,66 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   )
 }
 
+// ---------- D-862 쉬는 날 묻기 · '…원 나왔어' · '이번 달 얼마 남았어' ----------
+{
+  const { planCommand } = await import('../command/router')
+  const { nowResult } = await import('../command/nowCommand')
+  const ctx = { today: '2026-12-09', clients: [{ id: 'c1', companyName: '한솔테크(주)' }] }
+  const k = (q: string) => {
+    const p = planCommand(q, ctx)
+    if (!p) return 'null'
+    if (p.kind === 'now') return p.ask.what === 'date' ? `date:${p.ask.iso}${p.ask.rest ? ':rest' : ''}` : p.ask.what === 'holidays' ? `hol:${p.ask.from}~${p.ask.to}` : p.ask.what
+    if (p.kind === 'money-write') return `write:${p.cmd.kind}:${p.cmd.name}:${p.cmd.amount}:${p.cmd.date}:${p.cmd.ask ? 'ask' : 'now'}`
+    if (p.kind === 'money') return `money:${p.ask.ym}:${p.ask.focus}`
+    return p.kind
+  }
+  const title = (q: string) => {
+    const p = planCommand(q, ctx)
+    return p?.kind === 'now' ? nowResult(p.ask, [], new Date(2026, 11, 9, 10, 0)).title : ''
+  }
+  const rest: [string, string][] = [
+    ['내일 쉬는 날이야', 'date:2026-12-10:rest'], ['내일 공휴일이야', 'date:2026-12-10:rest'], ['25일 빨간 날이야', 'date:2026-12-25:rest'], ['크리스마스 쉬어', 'date:2026-12-25:rest'],
+    ['토요일 쉬나', 'date:2026-12-12:rest'], ['오늘 무슨 날이야', 'date:2026-12-09:rest'], ['내일 쉬어?', 'date:2026-12-10:rest'],
+    ['이번 주에 쉬는 날 있어', 'hol:2026-12-07~2026-12-13'], ['이번 달 공휴일 뭐 있어', 'hol:2026-12-01~2026-12-31'], ['다음 달 공휴일 뭐 있어', 'hol:2027-01-01~2027-01-31'], ['내년 공휴일 뭐 있어', 'hol:2027-01-01~2027-12-31'],
+  ]
+  // 쉰다는 말 · 업체 · 일을 묻는 말 · 앞서 있던 날짜 물음은 그대로
+  const restKept: [string, string][] = [['내일 쉬어', 'null'], ['한솔테크 쉬는 날이야', 'null'], ['내일 휴가야', 'null'], ['내일 미팅 쉬어', 'null'], ['다음 공휴일 언제야', 'date:2026-12-25'], ['이번 주 금요일이 며칠이야', 'date:2026-12-11']]
+  check(
+    "D-862 쉬는 날 묻기: '내일 쉬는 날이야 · 25일 빨간 날이야 · 크리스마스 쉬어 · 토요일 쉬나 · 오늘 무슨 날이야' → 그 날 한 장 · '이번 주에 쉬는 날 있어 · 이번 달 공휴일 뭐 있어 · 내년 공휴일' → 그 기간 공휴일 · '내일 쉬어'(쉰다는 말) · 업체 · 휴가는 받지 않음",
+    rest.every(([q, w]) => k(q) === w) && restKept.every(([q, w]) => k(q) === w),
+    [...rest, ...restKept].filter(([q, w]) => k(q) !== w).map(([q]) => `${q} → ${k(q)}`),
+  )
+  check(
+    "D-862 쉬는 날 답 글: '12월 10일 목요일 — 평일이에요(공휴일 아님)' · '12월 25일 금요일 · 성탄절 — 공휴일이에요(쉬는 날)' · '12월 12일 토요일 — 주말이에요' · '이번 달 공휴일 1일 — …성탄절' · '이번 주 공휴일은 없어요 — 다음은 …'",
+    title('내일 쉬는 날이야') === '12월 10일 목요일 — 평일이에요(공휴일 아님)' &&
+      title('크리스마스 쉬어') === '12월 25일 금요일 · 성탄절 — 공휴일이에요(쉬는 날)' &&
+      title('토요일 쉬나') === '12월 12일 토요일 — 주말이에요' &&
+      title('이번 달 공휴일 뭐 있어') === '이번 달 공휴일 1일 — 12월 25일 금요일 · 성탄절' &&
+      title('이번 주에 쉬는 날 있어') === '이번 주 공휴일은 없어요 — 다음은 12월 25일 금요일 · 성탄절',
+    [title('내일 쉬는 날이야'), title('크리스마스 쉬어'), title('토요일 쉬나'), title('이번 달 공휴일 뭐 있어'), title('이번 주에 쉬는 날 있어')],
+  )
+  const bill: [string, string][] = [
+    ['택시비 2만 원 나왔어', 'write:expense:택시비:20000:2026-12-09:ask'], ['어제 택시비 2만 원 나왔어', 'write:expense:택시비:20000:2026-12-08:ask'],
+    ['수리비 30만 원 들었어', 'write:expense:수리비:300000:2026-12-09:ask'], ['점심값 만 원 나왔어', 'write:expense:점심값:10000:2026-12-09:ask'],
+  ]
+  const billKept: [string, string][] = [['견적 300만 원 나왔어', 'null'], ['세금 300만 원 나왔어', 'null'], ['매출 500만 원 나왔어', 'null'], ['결과 나왔어', 'null'], ['내일 택시비 2만 원 나왔어', 'null']]
+  check(
+    "D-862 '택시비 2만 원 나왔어 · 수리비 30만 원 들었어' → [쓴 돈으로 적기] 한 번(바로 적지 않음) · 견적 · 세금 · 매출 · 결과가 '나왔다' 는 말은 쓴 돈이 아님",
+    bill.every(([q, w]) => k(q) === w) && billKept.every(([q, w]) => k(q) === w),
+    [...bill, ...billKept].filter(([q, w]) => k(q) !== w).map(([q]) => `${q} → ${k(q)}`),
+  )
+  const left: [string, string][] = [
+    ['이번 달 얼마 남았어', 'money:2026-12:all'], ['지난달 얼마 남았지', 'money:2026-11:all'], ['이번 달 돈 얼마 남았어', 'money:2026-12:all'], ['이번 달 남는 게 얼마야', 'money:2026-12:all'], ['11월 얼마 남았어', 'money:2026-11:all'],
+    ['받을 돈 얼마 남았어', 'money:2026-12:receivable'],
+  ]
+  const leftKept: [string, string][] = [['이번 달 얼마나 남았어', 'null'], ['이번 달 서류 얼마 남았어', 'null'], ['무료 기간 얼마 남았어', 'null'], ['얼마 남았어', 'null'], ['올해 얼마 남았어', 'null'], ['이번 달 할 일 얼마 남았어', 'null']]
+  check(
+    "D-862 '이번 달 얼마 남았어 · 지난달 얼마 남았지 · 이번 달 남는 게 얼마야' → 남는 돈 한 장 · 무엇이 남았는지 다른 이름이 있거나('서류 · 무료 기간 · 할 일') '얼마나 남았어' 는 받지 않음",
+    left.every(([q, w]) => k(q) === w) && leftKept.every(([q, w]) => k(q) === w),
+    [...left, ...leftKept].filter(([q, w]) => k(q) !== w).map(([q]) => `${q} → ${k(q)}`),
+  )
+}
+
 // ---------- D-834 말로 끝까지 — 한 번 누르는 판에 '응 · 아니' ----------
 {
   const { confirmSay } = await import('../command/confirmSay')

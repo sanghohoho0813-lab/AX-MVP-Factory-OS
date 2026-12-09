@@ -108,6 +108,12 @@ export interface MoneyWrite {
 const COST_CASUAL = /(?:썼|결제했|(?<!보)냈|지출했|샀|긁었|계산했|나갔|납부했|이체했|송금했|충전했|구매했|구입했|끊었|먹었|마셨)(?:어요|어|다|음|네|습니다)?\s*[.!~]*$|(?:결제|구매|구입|납부)\s*[.!~]*$/
 /** D-840 '줬어 · 보냈어 · 했어' 는 흔한 말끝이라, 무엇에 낸 돈인지가 돈 나가는 이름일 때만('직원 월급 250만 원 줬어 · 축의금 10만 원 보냈어 · 주유 7만 원 했어') */
 const COST_LOOSE = /(?:보냈|줬|했|넣었)(?:어요|어|다|음|네|습니다)?\s*[.!~]*$/
+/** D-862 '택시비 2만 원 나왔어 · 수리비 30만 원 들었어' — 값이 얼마 나왔다는 말도 쓴 돈일 수 있다(이름이 쓴 돈 꼴일 때만 · 한 번 누르게).
+ *  견적 · 매출 · 세금 · 결과가 '나왔다' 는 말은 쓴 돈이 아니다 */
+const COST_BILL = /(?:나왔|들었)(?:어요|어|다|음|네|습니다)?\s*[.!~]*$/
+/** '택시비가 2만 원 나왔어' 처럼 이름에 조사가 붙어도 */
+const COST_BILL_NAME = /(?:^|\s)(?!준비|대비|낭비)[가-힣A-Za-z]{1,8}(?:비|값|요금)(?:가|이|은|는|로)?(?=\s|$)|주차료|통행료|이용료|사용료|구독료|배송료|수수료/
+const COST_BILL_NOT = /(견적|매출|수익|이익|순익|환급|결과|점수|판정|세금|보험금|지원금|대출|한도|계산|예상|얘기|이야기|말씀|소식|연락)/
 const PAY_NOUN = /(축의금|부의금|조의금|부조금|경조사|월급|급여|상여|보너스|용돈|회비|기부|후원|월세|임대료|관리비|이자|보험료|세금(?!\s*계산서)|카드값|주유|충전|결제|이체|납부|송금)/
 const INCOME_CASUAL = /(?:들어왔|입금\s*됐|입금\s*되었|받았)(?:어요|어|다|음|네|습니다)?\s*[.!~]*$/
 
@@ -235,7 +241,9 @@ export function moneyWrite(text: string, today: string, clients: readonly NamedC
   const bareCost = !told && ids.length === 0 && t.length <= 24 && /원\s*$/.test(t) && (COST_NAME.test(t) || COST_CAT.some(([, re]) => re.test(t))) && !COST_NAME_NOT.test(t) && !INCOME_CAT.some(([, re]) => re.test(t))
   // D-840 흔한 말끝('줬어 · 보냈어 · 했어')은 돈 나가는 이름이 있을 때만
   const looseCost = COST_LOOSE.test(t) && (PAY_NOUN.test(t) || COST_NAME.test(t))
-  const casualCost = !told && ids.length === 0 && t.length <= 80 && (COST_CASUAL.test(t) || looseCost || namedCost || bareCost)
+  // D-862 '택시비 2만 원 나왔어 · 수리비 30만 원 들었어'
+  const billCost = COST_BILL.test(t) && COST_BILL_NAME.test(t) && !COST_BILL_NOT.test(t) && !COST_NAME_NOT.test(t)
+  const casualCost = !told && ids.length === 0 && t.length <= 80 && (COST_CASUAL.test(t) || looseCost || namedCost || bareCost || billCost)
   const casualIncome = !told && !casualCost && ids.length === 0 && t.length <= 80 && INCOME_CASUAL.test(t)
   const cost = told ? COST_WORD.test(t) : casualCost
   const income = told ? !cost && INCOME_WORD.test(t) : casualIncome
@@ -272,7 +280,7 @@ export function moneyWrite(text: string, today: string, clients: readonly NamedC
     .replace(/(?<=원|\s)어치(?=\s|$)/g, ' ')
     .replace(/(?:비용|지출|경비|매출|수입)\s*(?:으로|로|에|처리)?/g, ' ')
     .replace(/(?:적어|넣어|추가|기록|처리|올려|등록|잡아)\s*(?:해\s*)?(?:줘요|줘|주세요|줄래|둬|놔)?/g, ' ')
-    .replace(/(?:썼|(?<!보)냈|결제했|긁었|샀|지출했|계산했|빠져나갔|나갔|납부했|이체했|송금했|충전했|구매했|구입했|끊었|먹었|마셨|보냈|줬|넣었|했|들어왔|받았|입금\s*됐|입금\s*되었)(?:어요|어|다|음|네|습니다)?\s*[.!~]*$/g, ' ')
+    .replace(/(?:썼|(?<!보)냈|결제했|긁었|샀|지출했|계산했|빠져나갔|나갔|납부했|이체했|송금했|충전했|구매했|구입했|끊었|먹었|마셨|보냈|줬|넣었|했|들어왔|받았|입금\s*됐|입금\s*되었|나왔|들었)(?:어요|어|다|음|네|습니다)?\s*[.!~]*$/g, ' ')
     .replace(/(?:^|\s)(?:결제|구매|구입|납부)\s*[.!~]*$/g, ' ')
     .replace(/(?:썼어|썼음|썼다|(?<!보)냈어|(?<!보)냈음|결제했어|긁었어|나갔어|지출했어|탔어|들어왔어|받았어|입금됐어)(?:요)?/g, ' ')
     // D-840 무엇으로 냈는지('법인카드로 · 현금으로 · 계좌이체로')는 이름이 아니다

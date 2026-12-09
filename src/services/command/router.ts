@@ -546,7 +546,7 @@ export function planHeard(p: CommandPlan): string {
   if (p.kind === 'calc') return p.cmd.calc === 'loan' ? '가지급금 손실 계산' : '퇴직소득세 계산'
   if (p.kind === 'design') return p.cmd.heard
   if (p.kind === 'list' || p.kind === 'grants' || p.kind === 'week' || p.kind === 'history' || p.kind === 'inbox') return p.ask.heard
-  if (p.kind === 'now') return p.ask.what === 'clock' ? '지금 날짜 · 시각' : p.ask.what === 'date' ? `${p.ask.said} 날짜` : '지금 돌아가는 일'
+  if (p.kind === 'now') return p.ask.what === 'clock' ? '지금 날짜 · 시각' : p.ask.what === 'date' ? `${p.ask.said} ${p.ask.rest ? '쉬는 날인지' : '날짜'}` : p.ask.what === 'holidays' ? `${p.ask.label} 공휴일` : '지금 돌아가는 일'
   if (p.kind === 'content') return p.cmd.heard.join(' · ')
   if (p.kind === 'schedule') return `${p.query.label} 일정`
   if (p.kind === 'client') return p.ask.heard

@@ -15,7 +15,9 @@ export type NowAsk =
   | { what: 'jobs' }
   | { what: 'clock' }
   /** D-861 날짜를 묻는 말 — iso = 그 날 · said = 물은 말('이번 주 금요일') · until = '…까지 며칠 남았어' · name = 공휴일 이름 */
-  | { what: 'date'; iso: string; said: string; until?: boolean; name?: string }
+  | { what: 'date'; iso: string; said: string; until?: boolean; name?: string; rest?: boolean }
+  /** D-862 그 기간의 공휴일 — '이번 달 공휴일 뭐 있어 · 이번 주에 쉬는 날 있어'(공휴일 표 그대로) */
+  | { what: 'holidays'; from: string; to: string; label: string }
 
 const JOBS = /(작업판|돌아가는\s*(?:일|작업|거|것)|(?:하고|돌리고|쓰고)\s*있는\s*(?:일|작업|거|것)|진행\s*중인\s*(?:일|작업|거|것)|(?:아까|방금|좀\s*전에)?\s*시킨\s*(?:일|거|것|작업))/
 const JOBS_ASK = /(뭐|있어|있나|보여|알려|열어|끝났|다\s*됐|됐어|됐나|어떻게|얼마나|어디까지|몇\s*개)/
@@ -40,6 +42,12 @@ const DATE_Q = /^(.{1,16}?)\s*(?:이|가|은|는)?\s*(?:(?:몇\s*월\s*)?(?:며�
 const UNTIL_Q = /^(.{1,16}?)\s*까지\s*(?:며칠|몇\s*일|얼마나)\s*(?:남았|남아|남은)/
 // '이번 달 얼마나 남았어' 는 돈을 묻는 말일 수도 있다 — 날 수를 짚은 말('며칠 · 몇 일')만 받는다('…까지 얼마나 남았어' 는 UNTIL_Q)
 const LEFT_Q = /^(올해|이번\s*달|이번\s*주)\s*(?:가|이|은|는)?\s*(?:며칠|몇\s*일)\s*남았/
+/** D-862 쉬는 날인지 묻는 말 — '내일 쉬는 날이야 · 25일 빨간 날이야 · 크리스마스 쉬어 · 오늘 무슨 날이야' */
+const REST_Q =
+  /^(.{1,16}?)\s*(?:이|가|은|는|도|에|에는|에도)?\s*(?:(?:쉬는\s*날|공휴일|빨간\s*날|휴일)(?:이야|야|이지|지|인가|이에요|예요|이니|니|맞아|맞지|인지)?|쉬어|쉬나|쉬니|쉬지|쉬는\s*거야|쉬는\s*거지|쉬는지|무슨\s*날(?:이야|이지|인가|이에요|이니|인지)?)(?:\s*(?:알려|말해)\s*(?:줘|줄래))?\s*\??$/
+/** D-862 기간의 공휴일을 묻는 말 — '이번 달 공휴일 뭐 있어 · 이번 주에 쉬는 날 있어 · 올해 남은 공휴일 알려 줘' */
+const HOLIDAYS_Q =
+  /^(이번\s*주|다음\s*주|이번\s*달|이달|다음\s*달|올해|내년)(?:에는|에|은|는)?\s*(?:남은\s*)?(?:공휴일|쉬는\s*날|빨간\s*날|휴일)\s*(?:은|는|이|가)?\s*(?:뭐\s*있|뭐가\s*있|있어|있나|있지|있니|언제|며칠|몇\s*(?:개|번|일)|알려|보여)/
 const NEXT_HOLIDAY = /^(?:다음|다가오는|이번\s*달|가장\s*가까운)?\s*(?:공휴일|쉬는\s*날|빨간\s*날)\s*(?:은|는|이|가)?\s*(?:언제|며칠|뭐\s*있)/
 /** 날짜가 아니라 일을 묻는 말 — 일정 · 업체 · 돈 길잡이가 받는다 */
 /** 날짜 말 낱말 — 한 낱말이 이것들만으로 이루어졌을 때('다음주 · 12월 · 25일 · 금요일 · 사흘 · 뒤') */
@@ -55,6 +63,31 @@ export function dateAsk(text: string, today: string): NowAsk | null {
   if (t.length < 4 || t.length > 30 || NOT_DATE.test(t)) return null
   const y = Number(today.slice(0, 4))
   const m = Number(today.slice(5, 7))
+  const span = HOLIDAYS_Q.exec(t)
+  if (span) {
+    const w = span[1].replace(/\s+/g, '')
+    const day0 = new Date(`${today}T00:00:00Z`)
+    const iso = (d: Date) => isoOf(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate())
+    if (w === '이번주' || w === '다음주') {
+      // 월요일 ~ 일요일(날짜 말 읽기와 같은 주)
+      const mon = new Date(day0)
+      mon.setUTCDate(mon.getUTCDate() - ((mon.getUTCDay() + 6) % 7) + (w === '다음주' ? 7 : 0))
+      const sun = new Date(mon)
+      sun.setUTCDate(sun.getUTCDate() + 6)
+      return { what: 'holidays', from: iso(mon), to: iso(sun), label: w === '다음주' ? '다음 주' : '이번 주' }
+    }
+    if (w === '올해' || w === '내년') {
+      const yy = w === '내년' ? y + 1 : y
+      if (!KR_PUBLIC_HOLIDAYS[yy]) return null
+      // '올해' 는 오늘부터 남은 것만
+      return { what: 'holidays', from: w === '올해' ? today : `${yy}-01-01`, to: `${yy}-12-31`, label: w === '올해' ? '올해 남은' : '내년' }
+    }
+    const next = w === '다음달'
+    const my = next && m === 12 ? y + 1 : y
+    const mm = next ? (m % 12) + 1 : m
+    if (!KR_PUBLIC_HOLIDAYS[my]) return null
+    return { what: 'holidays', from: isoOf(my, mm, 1), to: isoOf(my, mm, new Date(Date.UTC(my, mm, 0)).getUTCDate()), label: next ? '다음 달' : '이번 달' }
+  }
   if (NEXT_HOLIDAY.test(t)) {
     const next = [...(KR_PUBLIC_HOLIDAYS[y] ?? []), ...(KR_PUBLIC_HOLIDAYS[y + 1] ?? [])].find((h) => h.date >= today)
     return next ? { what: 'date', iso: next.date, said: '다음 공휴일', name: next.name } : null
@@ -69,11 +102,12 @@ export function dateAsk(text: string, today: string): NowAsk | null {
     return { what: 'date', iso: isoOf(sun.getUTCFullYear(), sun.getUTCMonth() + 1, sun.getUTCDate()), said: '이번 주 일요일', until: true }
   }
   const until = UNTIL_Q.exec(t)
-  const hit = until ?? DATE_Q.exec(t)
+  const rest = until ? null : REST_Q.exec(t)
+  const hit = until ?? rest ?? DATE_Q.exec(t)
   if (!hit) return null
   const said = hit[1].trim()
-  // '오늘 며칠이야 · 지금 몇 시야' 는 시계 한 장이 받는다
-  if (/^(?:오늘|지금|현재)$/.test(said)) return null
+  // '오늘 며칠이야 · 지금 몇 시야' 는 시계 한 장이 받는다(쉬는 날인지는 오늘도 답한다)
+  if (!rest && /^(?:오늘|지금|현재)$/.test(said)) return null
   const year = /내년/.test(said) ? y + 1 : /올해/.test(said) ? y : 0
   const bare = said.replace(/^(?:올해|내년|이번)\s*/, '')
   // 날짜 말만으로 된 것만 — '금요일 회식 언제야 · 내일 병원 언제야' 는 날짜가 아니라 그 일을 묻는 말이다
@@ -85,7 +119,11 @@ export function dateAsk(text: string, today: string): NowAsk | null {
   if (extra && !(name && !extra.includes(' ') && holidayName(dateOfTalk(`${extra}에`, today) || '') === name)) return null
   // '올해 설날 · 내년 추석' 처럼 해를 짚었으면 그해의 같은 공휴일로
   if (year && name) iso = KR_PUBLIC_HOLIDAYS[year]?.find((h) => h.name === name)?.date ?? iso
-  return { what: 'date', iso, said, ...(until ? { until: true } : {}), ...(name ? { name } : {}) }
+  // 쉬는 날인지는 공휴일 표가 있는 해만 답한다(표에 없는 해를 '평일' 이라고 하지 않게)
+  if (rest && !KR_PUBLIC_HOLIDAYS[Number(iso.slice(0, 4))]) return null
+  // '내일 쉬어' 는 묻는 말이 아닐 수 있다(쉰다는 말) — 물음표가 있거나 공휴일 이름을 짚었을 때만
+  if (rest && /쉬어\s*$/.test(t) && !name) return null
+  return { what: 'date', iso, said, ...(until ? { until: true } : {}), ...(rest ? { rest: true } : {}), ...(name ? { name } : {}) }
 }
 
 const WEEKDAY = ['일', '월', '화', '수', '목', '금', '토']
@@ -94,6 +132,28 @@ const STATE_WORD: Record<Job['state'], string> = { running: '하는 중', done: 
 const RECENT_MS = 30 * 60 * 1000
 
 export function nowResult(ask: NowAsk, jobs: readonly Job[], now: Date): CommandResult {
+  if (ask.what === 'holidays') {
+    const dayText = (iso: string) => {
+      const d = new Date(`${iso}T00:00:00`)
+      return `${d.getFullYear() !== now.getFullYear() ? `${d.getFullYear()}년 ` : ''}${d.getMonth() + 1}월 ${d.getDate()}일 ${WEEKDAY[d.getDay()]}요일`
+    }
+    const all = [...(KR_PUBLIC_HOLIDAYS[Number(ask.from.slice(0, 4))] ?? []), ...(ask.to.slice(0, 4) !== ask.from.slice(0, 4) ? (KR_PUBLIC_HOLIDAYS[Number(ask.to.slice(0, 4))] ?? []) : [])]
+    const inSpan = all.filter((h) => h.date >= ask.from && h.date <= ask.to)
+    const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+    const next = [...(KR_PUBLIC_HOLIDAYS[now.getFullYear()] ?? []), ...(KR_PUBLIC_HOLIDAYS[now.getFullYear() + 1] ?? [])].find((h) => h.date >= todayIso && h.date > ask.to)
+    const rows: CommandRow[] = inSpan.slice(0, 20).map((h) => ({ label: dayText(h.date), value: h.name }))
+    const title = inSpan.length
+      ? `${ask.label} 공휴일 ${inSpan.length}일 — ${inSpan.length === 1 ? `${dayText(inSpan[0].date)} · ${inSpan[0].name}` : `${dayText(inSpan[0].date)}부터`}`
+      : `${ask.label} 공휴일은 없어요${next ? ` — 다음은 ${dayText(next.date)} · ${next.name}` : ''}`
+    return { kind: 'now', ok: true, title, heard: [`${ask.label} 공휴일`], rows, notes: ['법정 공휴일 표로 본 것이에요(주말 · 따로 정한 쉬는 날은 빼고)'], links: [{ label: '일정 열기', path: '/ops/calendar' }], aiText: '' }
+  }
+  if (ask.what === 'date' && ask.rest) {
+    const d = new Date(`${ask.iso}T00:00:00`)
+    const day = `${d.getFullYear() !== now.getFullYear() ? `${d.getFullYear()}년 ` : ''}${d.getMonth() + 1}월 ${d.getDate()}일 ${WEEKDAY[d.getDay()]}요일`
+    const weekend = d.getDay() === 0 || d.getDay() === 6
+    const title = ask.name ? `${day} · ${ask.name} — 공휴일이에요(쉬는 날)` : weekend ? `${day} — 주말이에요` : `${day} — 평일이에요(공휴일 아님)`
+    return { kind: 'now', ok: true, title, heard: [`${ask.said} 쉬는 날인지`], rows: [], notes: ['법정 공휴일 표 · 주말로 본 것이에요(따로 정한 쉬는 날은 일정 화면에)'], links: [{ label: '일정 열기', path: '/ops/calendar' }], aiText: '' }
+  }
   if (ask.what === 'date') {
     const d = new Date(`${ask.iso}T00:00:00`)
     const today0 = new Date(now.getFullYear(), now.getMonth(), now.getDate())
