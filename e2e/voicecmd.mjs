@@ -1124,6 +1124,16 @@ setEnv()
     await page.getByTestId('as-send').click()
     await page.waitForFunction(() => document.documentElement.getAttribute('data-text-scale') === 'default', null, { timeout: 8000 }).catch(() => {})
     await page.getByTestId('as-quick').getByTestId('cmd-close').click().catch(() => {})
+    // CP6 D-831 AI 비서 — 이어 말하면 첫 마디를 하고 나머지는 입력칸에(대화는 한 번에 한 턴)
+    await page.getByTestId('as-input').fill('글자 크게 하고 테마 초록으로 바꿔 줘')
+    await page.getByTestId('as-send').click()
+    await page.waitForFunction(() => document.documentElement.getAttribute('data-text-scale') === 'large' && (document.querySelector('[data-testid="as-input"]')?.value ?? '').includes('테마'), null, { timeout: 8000 }).catch(() => {})
+    const cp6 = await page.getByTestId('as-input').inputValue()
+    check("CP6 AI 비서 '글자 크게 하고 테마 초록으로 바꿔 줘' → 글자는 바로 커지고 · 나머지('테마 초록으로 바꿔 줘')는 입력칸에 · AI 0", (await page.evaluate(() => document.documentElement.getAttribute('data-text-scale'))) === 'large' && cp6 === '테마 초록으로 바꿔 줘' && chatCalls().length === nSet, cp6)
+    await page.getByTestId('as-input').fill('글자 기본으로 바꿔 줘')
+    await page.getByTestId('as-send').click()
+    await page.waitForFunction(() => document.documentElement.getAttribute('data-text-scale') === 'default', null, { timeout: 8000 }).catch(() => {})
+    await page.getByTestId('as-quick').getByTestId('cmd-close').click().catch(() => {})
   }
 
   // D. 찾기(Ctrl K) — 맨 위 '바로 하기' · 마이크

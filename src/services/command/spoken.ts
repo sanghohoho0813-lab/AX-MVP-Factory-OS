@@ -11,6 +11,15 @@ const DIGIT: Record<string, number> = { 일: 1, 이: 2, 삼: 3, 사: 4, 오: 5, 
 const SMALL: Record<string, number> = { 십: 10, 백: 100, 천: 1000 }
 const HOUR: Record<string, number> = { 한: 1, 두: 2, 세: 3, 네: 4, 다섯: 5, 여섯: 6, 일곱: 7, 여덟: 8, 아홉: 9, 열: 10, 열한: 11, 열두: 12 }
 const NATIVE: Record<string, number> = { 한: 1, 하나: 1, 두: 2, 둘: 2, 세: 3, 셋: 3, 네: 4, 넷: 4, 다섯: 5, 여섯: 6, 일곱: 7, 여덟: 8, 아홉: 9, 열: 10 }
+const TENS: Record<string, number> = { 열: 10, 스물: 20, 스무: 20, 서른: 30, 마흔: 40, 쉰: 50, 예순: 60, 일흔: 70, 여든: 80, 아흔: 90 }
+const NATIVE_TENS = '(?:열|스물|스무|서른|마흔|쉰|예순|일흔|여든|아흔)'
+const NATIVE_UNITS = '하나|둘|셋|넷|다섯|여섯|일곱|여덟|아홉|한|두|세|네'
+/** '열다섯' → 15 · '스무' → 20 · '스물두' → 22 · '세' → 3 */
+function nativeNum(w: string): number | null {
+  const m = new RegExp(`^(${NATIVE_TENS})?\\s?(${NATIVE_UNITS})?$`).exec(w.trim())
+  if (!m || (!m[1] && !m[2])) return null
+  return (m[1] ? TENS[m[1]] : 0) + (m[2] ? (NATIVE[m[2]] ?? 0) : 0)
+}
 
 /** '육백' → 600 · '이십' → 20 · '천' → 1000 (만 · 억 없는 조각) */
 function smallHangul(s: string): number | null {
@@ -59,8 +68,14 @@ export function normalizeSpoken(text: string): string {
   })
   // D-830 고유어 시각: '세 시에' · '열두 시 반' · '두 시간' → '3시에' · '12시 반' · '2시간'('한시도' 처럼 뒤가 다른 말이면 그대로)
   t = t.replace(/(^|[^가-힣])(열한|열두|한|두|세|네|다섯|여섯|일곱|여덟|아홉|열)\s*시(?=\s|$|에|까지|부터|반|쯤|로|간|[,.?!])/g, (_all, pre: string, w: string) => `${pre}${HOUR[w]}시`)
-  // 고유어 수 + 세는 말: '세 개' · '다섯 개' · '두 명' · '열 개'
-  t = t.replace(/(^|[^가-힣])(하나|둘|셋|넷|다섯|여섯|일곱|여덟|아홉|열|한|두|세|네)\s*(?=(?:개|명|가지|편|건|개씩|꼭지)(?:[^가-힣]|$|씩|만|만큼|정도|쯤|을|를|이|가|는|은|로|으로|짜리|뽑|만들|써|올|찍))/g, (_all, pre: string, w: string) => `${pre}${NATIVE[w] ?? w}`)
+  // 고유어 수 + 세는 말: '세 개' · '다섯 개' · '두 명' · '열 개' · D-832 '열다섯 명' · '스무 명' · '스물두 명'(열 · 스물 … 아흔 + 낱 수)
+  t = t.replace(
+    new RegExp(`(^|[^가-힣])(${NATIVE_TENS}\\s?(?:${NATIVE_UNITS})?|${NATIVE_UNITS})\\s*(?=(?:개|명|가지|편|건|개씩|꼭지)(?:[^가-힣]|$|씩|만|만큼|정도|쯤|을|를|이|가|는|은|로|으로|짜리|뽑|만들|써|올|찍))`, 'g'),
+    (all, pre: string, w: string) => {
+      const n = nativeNum(w)
+      return n === null ? all : `${pre}${n}`
+    },
+  )
   return t
 }
 

@@ -1919,6 +1919,16 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
       k('잘 터지는 주제 뭐야') === 'open:/marketing/youtube' && k('계약한 업체 어디야') === 'list:stage' && k('계약한 고객 보여 줘') === 'list:stage' && k('비용 뭐가 제일 많아') === 'money' && k('고객 모으는 법 알려 줘', true) === 'open:/marketing/basics',
     ['고객 모으는 법 알려 줘', '내 분야는 세무 컨설팅이야', '잘 터지는 주제 뭐야', '계약한 업체 어디야'].map((q) => `${q} → ${k(q)}`),
   )
+  {
+    const { normalizeSpoken } = await import('../command/spoken')
+    const edit = p('한솔테크 직원 수 열다섯 명으로 바꿔 줘')
+    check(
+      "D-832 우리말 수: '열다섯 명 · 스무 명 · 스물두 명 · 열두 명' → 15명 · 20명 · 22명 · 12명('세 명 · 다섯 개' 는 예전 그대로 · 세는 말이 없으면 그대로) · '○○ 직원 수 열다섯 명으로 바꿔 줘' → 15명",
+      normalizeSpoken('직원 열다섯 명') === '직원 15명' && normalizeSpoken('스무 명 뽑으면') === '20명 뽑으면' && normalizeSpoken('직원 스물두 명으로 바꿔 줘') === '직원 22명으로 바꿔 줘' && normalizeSpoken('열두 명') === '12명' && normalizeSpoken('청년 세 명 뽑으면') === '청년 3명 뽑으면' &&
+        normalizeSpoken('콘텐츠 다섯 개 뽑아 줘') === '콘텐츠 5개 뽑아 줘' && normalizeSpoken('서른 즈음에') === '서른 즈음에' && normalizeSpoken('열심히 한 명') === '열심히 1명' && edit?.kind === 'client-edit' && JSON.stringify(edit.cmd).includes('15'),
+      [normalizeSpoken('직원 열다섯 명'), normalizeSpoken('열심히 한 명'), edit],
+    )
+  }
   check(
     "D-832 화면 찾기: '내가 쓴 글 어디 있어 · 써 둔 대본 보여 줘' → 내 콘텐츠(다르게 부르는 말 · '어디 있어' 도 여는 말)",
     commandSubject('내가 쓴 글 어디 있어') === '내가 쓴 글' && commandSubject('써 둔 대본 보여 줘') === '써 둔 대본' && commandSubject('상담신청함 어디 있어') === '상담신청함' && commandSubject('이 서류 어디서 떼') === null && (SCREEN_ALIASES['mk-make'] ?? []).includes('내가 쓴 글') && typeof searchScreens === 'function',
