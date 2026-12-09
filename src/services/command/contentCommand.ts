@@ -47,7 +47,7 @@ function platformOf(t: string): ContentPlatform {
 /** '정책자금 주제로' · '고용지원금 관련해서' · '세금에 대해' · '주제는 가업승계' */
 function topicOf(t: string): string {
   const m =
-    /주제는\s*([^,.]{2,30}?)(?:\s*(?:으로|로|이고|이야|요))?(?:[,.]|$)/.exec(t) ??
+    /주제는\s*([^,.]{2,30}?)(?:\s*(?:으로|로|이고|이야|이에요|예요|입니다|야|요))?(?:[,.]|$)/.exec(t) ??
     /([가-힣A-Za-z0-9·\s]{2,30}?)\s*(?:주제로|주제\s*로|관련(?:해서|으로|된)?|에\s*대해(?:서)?|에\s*대한|에\s*관한|얘기로|이야기로|내용으로)/.exec(t) ??
     // D-844 '가지급금으로 글 써 줘' — '(으)로 글' 앞의 말이 주제
     /([가-힣A-Za-z0-9·\s]{2,30}?)(?:으로|로)\s*글\s*(?:하나|한\s*편|\d{1,2}\s*개)?\s*(?:만\s*)?(?:써|만들어|짜)/.exec(t)
@@ -55,10 +55,25 @@ function topicOf(t: string): string {
   // '제일 잘 터질 주제로' 는 주제가 아니라 잘 터지는 것을 달라는 말
   if (HOT.test(m[1])) return ''
   return m[1]
+    // D-852 시킨 말 뒤에 주제를 붙인 말('릴스 대본 써 줘 정책자금 주제로') — 시킨 말까지 주제로 읽지 않는다(전에는 주제가 '릴스 대본 써 줘 정책자금')
+    .replace(/^.*(?:줘요|줘|주세요|줄래)\s+/, '')
     .replace(/^(?:오늘|내일|이번\s*주|요즘|좀|그|어|음)\s*/g, '')
     .replace(/\s*(?:콘텐츠|컨텐츠|릴스|쇼츠|스레드|블로그|영상)\s*$/g, '')
     .trim()
     .slice(0, 30)
+}
+
+/**
+ * D-852 시킨 말 뒤에 붙인 주제 — '스레드 글 하나 써 줘 고용지원금으로' · '인스타 글 써 줘 우리 회사 소개'.
+ * 전에는 주제를 못 읽어 이번 주 뜨는 주제로 뽑았다. 부탁 · 재촉 · 개수 · 잘 터지는 것을 달라는 말은 주제가 아니다.
+ */
+const TAIL_NOT = /^(?:부탁|고마|감사|빨리|얼른|지금|바로|당장|다시|좀|하나|한\s*(?:개|편)|\d+\s*(?:개|편)|오늘|내일|이번\s*주|알아서|아무거나|적당히|짧게|길게|쉽게|재밌게)|(?:해|줘|요|까|지|네|어|다)$/
+function tailTopic(t: string): string {
+  const m = /(?:써|만들어|뽑아|짜|적어)\s*(?:줘요|줘|주세요|줄래)\s+([가-힣A-Za-z0-9·\s]{2,24})$/.exec(t.replace(/[.!~?]+$/, '').trim())
+  if (!m) return ''
+  const x = m[1].replace(/\s*(?:으로|로|관련|주제)$/, '').trim()
+  if (x.length < 2 || HOT.test(x) || TAIL_NOT.test(x) || NOUN.test(x)) return ''
+  return x.slice(0, 24)
 }
 
 /** 콘텐츠 이름씨(무엇을 만드나) — 이 말 앞에 놓인 글이 주제일 수 있다 */
@@ -108,7 +123,7 @@ export function contentCommand(raw: string): ContentCommand | null {
   const platform = platformOf(t)
   const count = Math.min(10, Math.max(1, countOf(t) ?? (/(하나|한\s*개|한\s*편)/.test(t) ? 1 : 3)))
   const hot = HOT.test(t)
-  const topic = topicOf(t) || headTopic(t)
+  const topic = topicOf(t) || headTopic(t) || tailTopic(t)
   // 인스타에 올릴 글은 스레드 글과 같은 틀로 쓴다 — 무엇으로 알아들었는지 그대로 보여 준다
   const what = /인스타/.test(t) && platform === 'threads' ? '인스타에 올릴 짧은 글' : PLATFORM_LABEL[platform]
   const heard = [`${what} ${count}개`, topic ? `주제 '${topic}'` : '이번 주 가장 뜨는 주제부터']

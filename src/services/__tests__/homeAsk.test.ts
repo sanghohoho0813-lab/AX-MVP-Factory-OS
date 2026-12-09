@@ -2893,5 +2893,61 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   )
 }
 
+// ---------- D-851 띄어쓰기 없이 적은 말 ----------
+{
+  const T = '2026-12-09'
+  const cs = [{ id: 'c3', companyName: '한솔테크(주)' }, { id: 'c1', companyName: '㈜한빛푸드' }]
+  const { respace } = await import('../command/spoken')
+  const names = ['한솔테크', '한빛푸드']
+  const kindOf = (q: string) => planCommand(q, { today: T, clients: cs })?.kind ?? 'null'
+  // 띄어 쓴 말과 붙여 쓴 말이 같은 갈래로 읽힌다
+  const pairs = [
+    '택시비 2만 원 적어 줘', '어제 택시비 2만 원 썼어', '점심값 만 이천 원 썼어', '강의료 50만 원 받았어', '3시에 한빛푸드 통화 넣어 줘', '두 시 반에 한솔테크 통화 넣어 줘', '오늘 한 일 정리해 줘', '몇 시야', '소리 꺼', '읽지 마', '업체 등록', '좀 뒤로 가 줘',
+    '한솔테크 미팅 취소됐다고 메모해 줘', '메모: 견적서 금요일까지 보내기', '오늘 일정 알려 줘', '한솔테크 전화번호 뭐야', '이번 달 매출 얼마야', '내일 오후 3시 미팅 일정에 넣어 줘', '한솔테크 2차 미팅으로 옮겨 줘', '세무사 통화 4시로 바꿔 줘', '할 일 다 끝냈어', '오늘 할 일 다 끝냈어', '세무사 통화 내일로 미뤄 줘',
+    '음 내일 세 시에 한솔테크 미팅 잡아 줘', '한솔테크 매출 300만 원 적어 줘', '주차비 3천 원 적어 줘', '세무사 통화 중요 표시해 줘', '글자 크게 해 줘', '도움말',
+  ]
+  const badKind = pairs.filter((q) => kindOf(q.replace(/\s+/g, '')) !== kindOf(q) || kindOf(q) === 'null').map((q) => `${q.replace(/\s+/g, '')} → ${kindOf(q.replace(/\s+/g, ''))}(띄어 쓰면 ${kindOf(q)})`)
+  const m1 = planCommand('어제택시비2만원썼어', { today: T, clients: cs })
+  const m2 = planCommand('점심값만이천원썼어', { today: T, clients: cs })
+  const t1 = planCommand('내일오후3시미팅일정에넣어줘', { today: T, clients: cs })
+  const d1 = planCommand('오늘할일다끝냈어', { today: T, clients: cs })
+  const d2 = planCommand('할일다끝냈어', { today: T, clients: cs })
+  const memo = planCommand('한솔테크미팅취소됐다고메모해줘', { today: T, clients: cs })
+  check(
+    `D-851 띄어쓰기 없이 적은 말 ${pairs.length}가지 — 띄어 쓴 말과 같은 갈래로 읽힘(전에는 '택시비2만원적어줘 · 3시에한빛푸드통화넣어줘 · 몇시야 · 소리꺼' 를 못 알아들음) · 금액 · 날짜 · 업체도 같게 · '할일다끝냈어' 의 '다' 가 찾는 낱말이 되지 않음(글에 '다' 가 든 할 일을 끝내지 않게)`,
+    badKind.length === 0 &&
+      m1?.kind === 'money-write' && m1.cmd.amount === 20000 && m1.cmd.date === '2026-12-08' && m1.cmd.name === '택시비' && m2?.kind === 'money-write' && m2.cmd.amount === 12000 && m2.cmd.name === '점심값' &&
+      t1?.kind === 'todo' && t1.items[0].date === '2026-12-10' && t1.items[0].content === '오후 3시 미팅' &&
+      d1?.kind === 'todo-edit' && d1.cmd.all && d1.cmd.words.length === 0 && d1.cmd.scope === 'today' && d2?.kind === 'todo-edit' && d2.cmd.all && d2.cmd.words.length === 0 && memo?.kind === 'memo' && memo.cmd.clientId === 'c3',
+    [badKind, m1, m2, t1, d1, d2, memo],
+  )
+  check(
+    "D-851 고치는 범위 — 조금이라도 띄어 쓴 말 · 짧은 말(2자) · 업체 이름만 적은 말은 그대로(이미 같게 읽힌다) · 맨 앞 업체 이름 · 때 말 · 숫자 · 금액 · 시각 뒤 · 시키는 말끝 앞만 띄운다",
+    respace('택시비 2만원 적어줘', names) === '택시비 2만원 적어줘' && respace('일정', names) === '일정' && respace('한솔테크', names) === '한솔테크' && respace('택시비2만원적어줘', names) === '택시비 2만 원 적어줘' && respace('한솔테크매출300만원적어줘', names) === '한솔테크 매출 300만 원 적어줘' &&
+      respace('3시에한빛푸드통화넣어줘', names) === '3시에 한빛푸드통화 넣어줘' && respace('내일오후3시미팅일정에넣어줘', names) === '내일 오후 3시 미팅일정에 넣어줘' && respace('몇시야', names) === '몇 시야' && respace('읽지마', names) === '읽지 마' && respace('오늘할일다끝냈어', names) === '오늘 할 일 다 끝냈어',
+    [respace('택시비2만원적어줘', names), respace('한솔테크매출300만원적어줘', names), respace('3시에한빛푸드통화넣어줘', names), respace('내일오후3시미팅일정에넣어줘', names), respace('오늘할일다끝냈어', names)],
+  )
+}
+
+// ---------- D-852 시킨 말 뒤에 붙인 주제 ----------
+{
+  const T = '2026-12-09'
+  const tp = (q: string) => {
+    const p = planCommand(q, { today: T, clients: [] })
+    return p?.kind === 'content' && p.cmd.kind === 'make' ? `${p.cmd.topic}|${p.cmd.hot ? 'hot' : ''}` : `(${p?.kind ?? 'null'})`
+  }
+  const table: [string, string][] = [
+    // 전에는 시킨 말까지 주제로 읽거나('릴스 대본 써 줘 정책자금') 주제를 못 읽어 이번 주 뜨는 주제로 뽑았다
+    ['릴스 대본 써 줘 정책자금 주제로', '정책자금|'], ['콘텐츠 뽑아 줘 정책자금 관련으로', '정책자금|'], ['스레드 글 하나 써 줘 고용지원금으로', '고용지원금|'], ['릴스 써 줘 주제는 퇴직금 절세야', '퇴직금 절세|'],
+    ['인스타 글 써 줘 우리 회사 소개', '우리 회사 소개|'], ['블로그 글 써 줘 정책자금 받는 법', '정책자금 받는 법|'],
+    // 주제가 아닌 뒷말 — 재촉 · 부탁 · 개수 · 잘 터지는 것
+    ['릴스 대본 써 줘 빨리', '|hot'], ['블로그 글 써 줘 부탁해', '|hot'], ['스레드 글 써 줘 고마워', '|hot'], ['릴스 대본 써 줘 하나만', '|hot'], ['콘텐츠 3개 뽑아 줘 제일 잘 터지는 걸로', '|hot'], ['콘텐츠 뽑아 줘 오늘', '|hot'],
+    // 있던 것 그대로
+    ['정책자금 주제로 릴스 대본 써 줘', '정책자금|'], ['블로그 글 써 줘 주제는 정책자금', '정책자금|'], ['퇴직금 절세 릴스 대본 써 줘', '퇴직금 절세|'], ['릴스 대본 써 줘', '|hot'],
+  ]
+  const bad = table.filter(([q, w]) => tp(q) !== w).map(([q, w]) => `${q} → ${tp(q)}(바라는 것 ${w})`)
+  check(`D-852 시킨 말 뒤에 붙인 주제 ${table.length}가지 — '릴스 대본 써 줘 정책자금 주제로' 의 주제는 '정책자금'(전에는 '릴스 대본 써 줘 정책자금') · '… 써 줘 고용지원금으로 · … 써 줘 우리 회사 소개' 도 주제로(전에는 말한 주제가 사라지고 이번 주 뜨는 주제) · 재촉 · 부탁 · 개수는 주제가 아님`, bad.length === 0, bad)
+}
+
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)

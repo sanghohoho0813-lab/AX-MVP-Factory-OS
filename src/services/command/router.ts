@@ -15,7 +15,7 @@ import { todoEditCommand, type TodoEditCommand } from '../homeAsk/todoEdit'
 import type { UndoNoun } from './lastUndo'
 import { contentCommand, type ContentCommand } from './contentCommand'
 import { scheduleQuery, type ScheduleQuery } from './scheduleCommand'
-import { askForms, askish, negated, normalizeSpoken, lookForms, plainSpeech, plainWords, pleaseForms, rephrasings, trimFillers, wishForms, wordForms } from './spoken'
+import { askForms, askish, negated, normalizeSpoken, lookForms, plainSpeech, plainWords, pleaseForms, rephrasings, respace, trimFillers, wishForms, wordForms } from './spoken'
 import { registerCommand, registerPath } from './registerCommand'
 import { clientAsk, type ClientAsk } from './clientCommand'
 import { briefAsk, helpAsk, moneyAsk, noticeAsk, subsAsk, type MoneyAsk } from './askCommand'
@@ -217,6 +217,16 @@ const WHICH_CLIENT = /(?:업체|고객(?:사)?|거래처|회사|곳|데|군데)\
 const WHERE_DROP: ReadonlySet<CommandPlan['kind']> = new Set<CommandPlan['kind']>(['content', 'grants', 'schedule', 'list', 'money', 'week', 'brief', 'todo', 'design', 'calc', 'salary', 'history'])
 
 export function planCommand(raw: string, ctx: PlanContext): CommandPlan | null {
+  // D-851 띄어쓰기 없이 적은 말('택시비2만원적어줘') — 띄어 쓴 꼴로 고쳐 먼저 읽고, 안 읽히면 적은 그대로
+  const spaced = respace(raw, ctx.clients.map((c) => c.companyName.replace(/\(주\)|㈜|주식회사|\s/g, '')))
+  if (spaced !== String(raw ?? '').trim()) {
+    const p = planSpoken(spaced, ctx)
+    if (p) return p
+  }
+  return planSpoken(raw, ctx)
+}
+
+function planSpoken(raw: string, ctx: PlanContext): CommandPlan | null {
   // D-835 존댓말 끝말은 반말과 같게(plainSpeech) · 그래도 안 읽히면 뜻이 같은 다른 말끝으로 한 번 더(rephrasings — 처음 읽히는 것)
   // D-836 앞뒤 군말을 떼고('음 … 좀') · 때를 이르는 다른 말('금일 · 명일 · 담주')을 아는 말로 — 그다음 말끝
   const said = plainSpeech(trimFillers(plainWords(normalizeSpoken(raw))))
