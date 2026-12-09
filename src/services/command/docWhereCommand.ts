@@ -40,7 +40,7 @@ const DOCS: readonly [DocWhereKey, RegExp][] = [
   ['vat', /부가(?:가치)?세\s*과세\s*표준|과세\s*표준\s*증명|부가세\s*증명/],
   ['localTax', /지방세/],
   ['insurancePaid', /(?:4대|사대)\s*보험\s*완납|완납\s*증명/],
-  ['taxClear', /납세\s*증명|국세\s*완납/],
+  ['taxClear', /납세\s*증명|국세\s*(?:(?:및|와|과|랑|하고|·|,)?\s*지방세\s*)?완납/],
   ['insuranceList', /(?:4대|사대)\s*보험.{0,8}명부|가입자\s*명부/],
   ['healthInsurance', /건강\s*보험.{0,8}(?:득실|자격)|득실\s*확인/],
   ['ownDeed', /(?:건물|부동산|토지)\s*등기/],
@@ -70,7 +70,11 @@ export function docWhereAsk(text: string): DocWhereAsk | null {
     if (keys.includes(narrow) && keys.includes(wide)) keys.splice(keys.indexOf(wide), 1)
   }
   drop('ownDeed', 'corpRegistry')
-  drop('localTax', 'taxClear')
+  // D-839 '국세 완납증명서' 는 납세증명서 · '지방세 완납증명서' 는 지방세 납세증명서다 — 4대보험을 말하지 않았으면 4대보험 완납증명서가 아니다
+  //   (전에는 '완납 증명' 만 보고 4대보험 발급처를 답했다 — 틀린 발급처를 알려 주던 것)
+  if (/국세|지방세/.test(t) && !/(?:4대|사대|건강|연금|고용|산재)\s*보험/.test(t) && keys.includes('insurancePaid')) keys.splice(keys.indexOf('insurancePaid'), 1)
+  // 국세를 따로 말했으면('국세 · 지방세 완납증명서') 둘 다 남긴다
+  if (!/국세/.test(t)) drop('localTax', 'taxClear')
   drop('insurancePaid', 'taxClear')
   if (keys.length === 0) return null
   return { keys: keys.slice(0, 4), heard: '서류 발급처' }

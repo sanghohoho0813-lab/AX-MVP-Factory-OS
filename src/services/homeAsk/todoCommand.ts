@@ -74,7 +74,7 @@ const TARGET_STRIP = /(?:내\s*|개인\s*|업무\s*)?(?:일정|할\s*일|할일|
 const COMPANY_STRIP = /(?:내|우리)\s*회사\s*(?:일|업무)?(?:으로|로|에|은|는)?/g
 const FILLER = /(?:^|\s)(?:좀|그거|이거|저거|그리고|일단|어+|음+|그+|아+|뭐냐|있잖아|하나만|하나|그냥|막|뭐|이제|혹시|그러니까|그니까|알겠지|알았지|알지|응|네|듣고\s*있어\??)(?=\s|$)/g
 const CUE_WORDS = /(?:^|\s)(?:요렇게|이렇게|이런\s*식으로|이걸로)(?=\s|$)/g
-const TIME = /(오전|오후|아침|저녁|낮|밤)?\s*(\d{1,2})\s*시(?:\s*(반|\d{1,2}\s*분))?(?:으로|로|에|부터|까지|쯤)?/
+const TIME = /(오전|오후|아침|저녁|낮|밤|새벽)?\s*(\d{1,2})\s*시(?:\s*(반|\d{1,2}\s*분))?(?:으로|로|에|부터|까지|쯤)?/
 /** "그거는 B 내용으로" — 앞 줄에 붙이는 말 */
 const REF_NOTE = /^(?:그거|이거|저거|그건|이건|그것|이것|거기|그\s*일정|그\s*할\s*일|그\s*미팅|내용)(?:은|는|에는|엔)?\s+(.+)$/
 
@@ -293,7 +293,7 @@ export function todoCommand(text: string, today: string, clients: readonly Named
       const core = todoCore(seg)
       if (core.replace(/\s/g, '').length >= 2) {
         const last = out[out.length - 1]
-        const timeHead = /^(?:(?:오전|오후|아침|저녁|낮|밤)\s)?\d{1,2}시(?:\s(?:반|\d{1,2}분))?\s/.exec(last.content)?.[0] ?? ''
+        const timeHead = /^(?:(?:오전|오후|아침|저녁|낮|밤|새벽)\s)?\d{1,2}시(?:\s(?:반|\d{1,2}분))?\s/.exec(last.content)?.[0] ?? ''
         last.content = `${timeHead}${core}`.slice(0, 200)
         continue
       }

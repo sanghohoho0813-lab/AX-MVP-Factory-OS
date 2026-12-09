@@ -73,6 +73,8 @@ export function todoEditCommand(text: string, today: string, clients: readonly N
   // D-804 '안 끝났어 · 아직 못 했어 · 미루지 마' 는 끝내라 · 옮기라는 말이 아니다('못 한 할 일 다 오늘로' 의 '못 한' 은 꾸미는 말이라 그대로)
   // D-807 '완료해도 돼 · 미뤄야 해' 도 시킨 말이 아니다
   if (negated(t) || askish(t)) return null
+  // D-839 '○○ 설립일 3월 5일로 바꿔 줘' 는 회사 정보를 고치라는 말이다 — 할 일 옮기기가 아니다(해를 말했으면 업체 정보 고치기가 먼저 받는다)
+  if (/(?:설립일|개업일|창립일|사업자\s*(?:등록)?\s*번호)/.test(t) && /(?:바꿔|고쳐|수정|변경|정정)/.test(t)) return null
   const move = MOVE_SAY.test(t) && MOVE_ORDER.test(t) && (/미뤄|미루|미룰|연기/.test(t) || TO_DATE.test(t))
   const doneSay = !move && DONE_SAY.test(t)
   const casual = !move && !doneSay && DONE_CASUAL.test(t) && !TALK.test(t) && !FUTURE.test(t) && t.length <= 40

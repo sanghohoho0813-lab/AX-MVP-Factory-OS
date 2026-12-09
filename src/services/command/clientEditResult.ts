@@ -72,7 +72,9 @@ function factOutcome(cmd: ClientEditCommand, record: ClientOpsRecord, now: strin
   const shown = (display: string, asOf: string) => `${display}${asOf ? `(${asOf})` : ''}`
   const base = { kind: 'client-edit', heard: [cmd.heard], aiText: '' }
   const link = { label: '업체 화면 열기', path: clientPath(record.id) }
-  const same = !!before?.value && Number(before.value.replace(/[^\d.-]/g, '')) === Number(f.value) && (before.asOf || '') === (f.asOf || '')
+  // D-839 글자 칸(주소 · 설립일 · 사업자등록번호)은 글자가 같으면 같은 값 · 숫자 칸은 숫자가 같으면
+  const numeric = /^-?[\d.]+$/.test(f.value)
+  const same = !!before?.value && (numeric ? Number(before.value.replace(/[^\d.-]/g, '')) === Number(f.value) : before.value.trim() === f.value.trim()) && (before.asOf || '') === (f.asOf || '')
   if (same) {
     return { type: 'info', result: { ...base, ok: true, title: `${name} ${f.label} — 이미 그렇게 적혀 있어요`, rows: [{ label: f.label, value: shown(f.display, f.asOf), strong: true }], links: [link] } }
   }
@@ -96,7 +98,7 @@ function factOutcome(cmd: ClientEditCommand, record: ClientOpsRecord, now: strin
         { label: '전에', value: before?.value ? shown(before.display, before.asOf) : '비어 있었어요' },
         { label: '지금', value: `${shown(f.display, f.asOf)} · 상담 메모`, strong: true },
       ],
-      notes: ['회사 정보의 숫자 칸에 들어가요 — 맞춤 추천 · 모듈이 이 값으로 다시 판정해요'],
+      notes: [numeric ? '회사 정보의 숫자 칸에 들어가요 — 맞춤 추천 · 모듈이 이 값으로 다시 판정해요' : '회사 정보 칸에 들어가요 — 맞춤 추천 · 모듈이 이 값으로 다시 판정해요'],
       links: [link],
     },
   }

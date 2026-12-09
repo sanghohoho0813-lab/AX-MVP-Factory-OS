@@ -865,7 +865,7 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
     check('D-775 되돌리기 — 영업 칸 · 계약 상태 · 다음 약속만 그때로(그 사이 고친 다른 칸은 그대로) · 활동 기록에 되돌림 한 줄 / 이탈로 닫힌 다음 약속도 되살림', back.sales === lead.sales && back.status === 'waiting' && back.notes === '그 사이 고친 메모' && back.activity[0].text.includes('되돌림') && lostOut.next.nextAction === '' && lostOut.result.notes?.[0].includes('다음 약속은 닫았어요') === true && lostBack.nextAction === '1차 미팅' && lostBack.nextActionDueDate === '2026-12-01', { back: back.activity[0].text, lost: lostOut.next.nextAction, lostBack: lostBack.nextAction })
   } else check('D-775 되돌리기', false, { mv: mv.type, lost: lostOut.type })
   // D-776
-  check("D-776 업체 정보 말 — 전화 · 담당자(직함 포함) · 대표 · 직원 수 · 이메일 / 사업자번호 · 묻는 말 · 들은 말은 아님(물음 카드로도 안 감)", pk('한솔테크 전화번호 010-1111-2222로 바꿔 줘') === 'edit:c3:contactPhone=010-1111-2222' && pk('한솔테크 연락처 02-123-4567로 변경해 줘') === 'edit:c3:contactPhone=02-123-4567' && pk('한솔테크 담당자 이과장으로 바꿔 줘') === 'edit:c3:contactName=이과장' && pk('한솔테크 담당자 김민수 대리로 바꿔 줘') === 'edit:c3:contactName=김민수 대리' && pk('대성정밀 대표 이름 박영희로 고쳐 줘') === 'edit:c2:representativeName=박영희' && pk('대성정밀 직원 수 12명으로 고쳐 줘') === 'edit:c2:employeeCount=12명' && pk('한솔테크 이메일 ceo@hansol.co.kr로 바꿔 줘') === 'edit:c3:contactEmail=ceo@hansol.co.kr' && pk('한솔테크 사업자번호 123-45-67890으로 바꿔 줘') === 'null' && pk('한솔테크 전화번호 어떻게 바꿔') === 'null' && pk('한솔테크 담당자 바뀌었대') === 'null' && pk('글자 크기 크게 바꿔 줘') === 'setting', [pk('한솔테크 전화번호 010-1111-2222로 바꿔 줘'), pk('한솔테크 담당자 이과장으로 바꿔 줘'), pk('한솔테크 담당자 김민수 대리로 바꿔 줘'), pk('대성정밀 대표 이름 박영희로 고쳐 줘'), pk('한솔테크 사업자번호 123-45-67890으로 바꿔 줘'), pk('한솔테크 전화번호 어떻게 바꿔')])
+  check("D-776 업체 정보 말 — 전화 · 담당자(직함 포함) · 대표 · 직원 수 · 이메일 · 사업자등록번호(D-839 — 회사 정보 칸) / 묻는 말 · 들은 말은 아님(물음 카드로도 안 감)", pk('한솔테크 전화번호 010-1111-2222로 바꿔 줘') === 'edit:c3:contactPhone=010-1111-2222' && pk('한솔테크 연락처 02-123-4567로 변경해 줘') === 'edit:c3:contactPhone=02-123-4567' && pk('한솔테크 담당자 이과장으로 바꿔 줘') === 'edit:c3:contactName=이과장' && pk('한솔테크 담당자 김민수 대리로 바꿔 줘') === 'edit:c3:contactName=김민수 대리' && pk('대성정밀 대표 이름 박영희로 고쳐 줘') === 'edit:c2:representativeName=박영희' && pk('대성정밀 직원 수 12명으로 고쳐 줘') === 'edit:c2:employeeCount=12명' && pk('한솔테크 이메일 ceo@hansol.co.kr로 바꿔 줘') === 'edit:c3:contactEmail=ceo@hansol.co.kr' && pk('한솔테크 사업자번호 123-45-67890으로 바꿔 줘') === 'edit:c3:fact=123-45-67890' && pk('한솔테크 전화번호 어떻게 바꿔') === 'null' && pk('한솔테크 담당자 바뀌었대') === 'null' && pk('글자 크기 크게 바꿔 줘') === 'setting', [pk('한솔테크 전화번호 010-1111-2222로 바꿔 줘'), pk('한솔테크 담당자 이과장으로 바꿔 줘'), pk('한솔테크 담당자 김민수 대리로 바꿔 줘'), pk('대성정밀 대표 이름 박영희로 고쳐 줘'), pk('한솔테크 사업자번호 123-45-67890으로 바꿔 줘'), pk('한솔테크 전화번호 어떻게 바꿔')])
   const ed = editOutcome(clientEditCommand('한솔테크 전화번호 010-1111-2222로 바꿔 줘', cs)!, lead)
   const edSame = editOutcome(clientEditCommand('한솔테크 전화번호 010-2345-6789로 바꿔 줘', cs)!, lead)
   const edName = editOutcome(clientEditCommand('한솔테크 담당자 김민수 대리로 바꿔 줘', cs)!, lead)
@@ -2291,6 +2291,74 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
     "D-838 금액 조각 읽기: '2천5백만 원' 은 한 덩어리(5백만만 읽지 않는다) · '매출 30억 직원 20명' 의 20 은 돈이 아니다 · '3천 명 · 20% · 3시' 는 돈이 아니다 · '월급 1천2백만 원인데 세금 20% 안으로' · '가지급금 3천만 원이면'",
     JSON.stringify(of('2천5백만 원')) === '[25000000]' && JSON.stringify(of('매출 30억 직원 20명')) === '[3000000000]' && of('직원 3천 명 20% 3시').length === 0 && JSON.stringify(of('월급 1천2백만 원인데 세금 20% 안으로')) === '[12000000]' && JSON.stringify(of('가지급금 3천만 원이면 손실 얼마야')) === '[30000000]' && JSON.stringify(of('1억 2천 5백만 원')) === '[125000000]' && JSON.stringify(of('3만 5천 원이랑 2만 원')) === '[35000,20000]',
     [of('2천5백만 원'), of('매출 30억 직원 20명'), of('직원 3천 명 20% 3시'), of('월급 1천2백만 원인데 세금 20% 안으로'), of('3만 5천 원이랑 2만 원')].map((x) => JSON.stringify(x)),
+  )
+}
+
+// ---------- D-839 업체 기본 정보도 말로 · 틀리게 읽히던 것(완납증명서 발급처 · 설립일 · '주식회사') ----------
+{
+  const cs = [{ id: 'c1', companyName: '한솔테크(주)' }, { id: 'c2', companyName: '다움에너지' }]
+  const ctx = { today: '2026-12-09', clients: cs }
+  const where = (q: string) => {
+    const p = planCommand(q, ctx)
+    return p?.kind === 'doc-where' ? p.ask.keys.join('+') : `(${p?.kind ?? 'null'})`
+  }
+  check(
+    "D-839 완납증명서 발급처 — '국세 완납증명서' 는 납세증명서 · '지방세 완납증명서' 는 지방세만 · 둘 다 말하면 둘 다 · 4대보험을 말했을 때(또는 그냥 '완납증명서')만 4대보험 완납증명서(전에는 국세 · 지방세에도 4대보험 발급처를 답했다)",
+    where('국세 완납증명서는 어디서 발급받아') === 'taxClear' && where('지방세 완납증명서 어디서 떼') === 'localTax' && where('국세 지방세 완납증명서 어디서 떼') === 'localTax+taxClear' &&
+      where('4대보험 완납증명서 어디서 떼') === 'insurancePaid' && where('완납증명서 어디서 떼') === 'insurancePaid' && where('건강보험 완납증명서 어디서 발급해') === 'insurancePaid' && where('납세증명서 어디서 발급해') === 'taxClear',
+    [where('국세 완납증명서는 어디서 발급받아'), where('지방세 완납증명서 어디서 떼'), where('국세 지방세 완납증명서 어디서 떼'), where('완납증명서 어디서 떼')],
+  )
+  const ed = (q: string) => {
+    const p = planCommand(q, ctx)
+    return p?.kind === 'client-edit' ? `${p.cmd.fact ? p.cmd.fact.key : p.cmd.field}=${p.cmd.value}` : `(${p?.kind ?? 'null'})`
+  }
+  check(
+    "D-839 업체 기본 정보 말 — 주소('판교로 12로' 의 주소는 '판교로 12') · 업종('제조업에서 도소매로' 는 도소매) · 설립일(해 · 달 · 날 — 없는 날은 안 받음) · 사업자등록번호",
+    ed('한솔테크 주소 서울시 강남구 테헤란로 123으로 바꿔 줘') === 'businessAddress=서울시 강남구 테헤란로 123' && ed('한솔테크 주소를 경기도 성남시 분당구 판교로 12로 바꿔 줘') === 'businessAddress=경기도 성남시 분당구 판교로 12' &&
+      ed('한솔테크 업종 금속 가공으로 바꿔 줘') === 'industry=금속 가공' && ed('한솔테크 업종을 제조업에서 도소매로 바꿔 줘') === 'industry=도소매' &&
+      ed('한솔테크 설립일 2018년 3월 5일로 바꿔 줘') === 'establishedAt=2018-03-05' && ed('한솔테크 개업일 2020.1.15로 고쳐 줘') === 'establishedAt=2020-01-15' && ed('한솔테크 설립일 2019년 2월 30일로 바꿔 줘') === '(null)' &&
+      ed('한솔테크 사업자번호 123-45-67890으로 바꿔 줘') === 'businessNumber=123-45-67890' && ed('한솔테크 사업자등록번호 1234567890으로 바꿔 줘') === 'businessNumber=123-45-67890',
+    [ed('한솔테크 주소를 경기도 성남시 분당구 판교로 12로 바꿔 줘'), ed('한솔테크 업종을 제조업에서 도소매로 바꿔 줘'), ed('한솔테크 설립일 2018년 3월 5일로 바꿔 줘'), ed('한솔테크 사업자등록번호 1234567890으로 바꿔 줘')],
+  )
+  const kind = (q: string) => planCommand(q, ctx)?.kind ?? 'null'
+  check(
+    "D-839 고치라는 말이 아닌 것 — 묻는 말('주소 알려 줘 · 업종 뭐야 · 설립일 언제야')은 업체 한 줄 그대로 · '주소 그걸로 바꿔 줘'(주소가 아님) · 해 없는 '설립일 3월 5일로 바꿔 줘' 는 할 일 옮기기가 아니다 · '주소 변경 신고 내일로 미뤄 줘' 는 할 일 옮기기 그대로",
+    kind('한솔테크 주소 알려 줘') === 'client' && kind('한솔테크 업종 뭐야') === 'client' && kind('한솔테크 설립일 언제야') === 'client' && kind('한솔테크 주소 그걸로 바꿔 줘') === 'null' &&
+      kind('한솔테크 설립일 3월 5일로 바꿔 줘') === 'null' && kind('주소 변경 신고 내일로 미뤄 줘') === 'todo-edit' && kind('한솔테크 주소 바뀌었대') === 'null',
+    ['한솔테크 주소 알려 줘', '한솔테크 주소 그걸로 바꿔 줘', '한솔테크 설립일 3월 5일로 바꿔 줘', '주소 변경 신고 내일로 미뤄 줘'].map(kind),
+  )
+  // 저장 — 주소 · 설립일은 사실 창고 칸(출처 '상담 메모') · 업종은 업체 칸 · 되돌리기는 그 칸만
+  const rec = normalizeClientOps({ id: 'c1', companyName: '한솔테크(주)', businessAddress: '서울시 중구 세종대로 1', industry: '제조업', notes: '메모' } as never)
+  const addr = editOutcome(clientEditCommand('한솔테크 주소 서울시 강남구 테헤란로 123으로 바꿔 줘', cs)!, rec, '2026-12-09T01:00:00Z')
+  const addrSame = editOutcome(clientEditCommand('한솔테크 주소 서울시 중구 세종대로 1로 바꿔 줘', cs)!, rec, '2026-12-09T01:00:00Z')
+  const indu = editOutcome(clientEditCommand('한솔테크 업종 금속 가공으로 바꿔 줘', cs)!, rec, '2026-12-09T01:00:00Z')
+  const okAddr = addr.type === 'write' && addr.next.businessAddress === '서울시 강남구 테헤란로 123' && readFact(addr.next, 'businessAddress')?.source === 'meeting' && addr.next.notes === '메모' &&
+    addr.result.title === '한솔테크(주) 주소를 바꿨어요' && addr.result.rows[0].value === '서울시 중구 세종대로 1' && !addr.result.title.includes('테헤란') && (addr.result.notes?.[0] ?? '').startsWith('회사 정보 칸에')
+  const backAddr = addr.type === 'write' ? addr.revert({ ...addr.next, notes: '그 사이 고친 메모' }) : null
+  check(
+    "D-839 고치기 — 주소는 회사 정보 칸에(출처 상담 메모) · 머리 글에 주소를 쓰지 않는다 · 전에/지금 두 줄 · 되돌리면 그 칸만 그때로(그 사이 고친 메모는 그대로) · 같은 주소면 저장 없이 '이미 그렇게' · 업종은 업체 칸",
+    okAddr && backAddr?.businessAddress === '서울시 중구 세종대로 1' && backAddr?.notes === '그 사이 고친 메모' && addrSame.type === 'info' && indu.type === 'write' && indu.next.industry === '금속 가공' && indu.result.title === '한솔테크(주) 업종을 바꿨어요',
+    { addr: addr.type, title: addr.type === 'write' ? addr.result.title : '', same: addrSame.type, indu: indu.type },
+  )
+  const st = (q: string) => {
+    const p = planCommand(q, ctx)
+    return p?.kind === 'stage' ? p.cmd.stage : `(${p?.kind ?? 'null'})`
+  }
+  check(
+    "D-839 영업 단계 말 — '1차 미팅으로 옮겨 줘 · 미팅 잡힘으로 바꿔 줘' 는 '1차 미팅 예정' · '실패로 옮겨 줘 · 드랍 처리해 줘' 는 '이탈' / 날짜가 있으면 할 일 옮기기 · 하지 말라는 말 · 됐다는 말('무산됐어')은 아님 · 목록 묻기('1차 미팅 한 업체 어디야')는 예정 칸으로 읽지 않는다",
+    st('한솔테크 1차 미팅으로 옮겨 줘') === 'm1sched' && st('한솔테크 미팅 잡힘으로 바꿔 줘') === 'm1sched' && st('한솔테크 실패로 옮겨 줘') === 'lost' && st('한솔테크 드랍 처리해 줘') === 'lost' && st('한솔테크 2차 미팅으로 옮겨 줘') === 'm2' &&
+      st('한솔테크 1차 미팅 내일로 옮겨 줘') === '(todo-edit)' && st('한솔테크 1차 미팅으로 옮기지 마') === '(null)' && st('한솔테크 미팅 무산됐어') === '(null)' && st('한솔테크 실패 원인 정리해 줘') === '(null)' &&
+      listAsk('1차 미팅 한 업체 어디야')?.key !== 'stage',
+    [st('한솔테크 1차 미팅으로 옮겨 줘'), st('한솔테크 드랍 처리해 줘'), st('한솔테크 1차 미팅 내일로 옮겨 줘'), st('한솔테크 미팅 무산됐어'), String(listAsk('1차 미팅 한 업체 어디야')?.key)],
+  )
+  const open = (q: string) => {
+    const p = planCommand(q, ctx)
+    return p?.kind === 'open' ? p.path : `(${p?.kind ?? 'null'})`
+  }
+  check(
+    "D-839 회사 이름의 '주식회사' 는 '새 회사' 가 아니다 — '주식회사 한솔테크 제안서 만들어 줘' 는 그 업체 제안서(새 업체 등록 창이 아님) · '회사 소개서 만들어 줘' 는 등록이 아님 · '주식회사 미래상사 등록해 줘 · 새 업체 미래상사 등록해 줘' 는 등록 창",
+    open('주식회사 한솔테크 제안서 만들어 줘') === '/sales/proposal?client=c1' && !open('회사 소개서 만들어 줘').includes('new=1') && open('주식회사 미래상사 등록해 줘').startsWith('/ops/clients?new=1') && open('새 업체 미래상사 등록해 줘').startsWith('/ops/clients?new=1') && !open('우리 회사 등록해 줘').includes('new=1'),
+    [open('주식회사 한솔테크 제안서 만들어 줘'), open('회사 소개서 만들어 줘'), open('주식회사 미래상사 등록해 줘'), open('우리 회사 등록해 줘')],
   )
 }
 

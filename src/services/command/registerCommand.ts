@@ -18,7 +18,8 @@ export interface RegisterCommand {
 }
 
 /** 업체를 새로 등록하라는 말 — '업체 · 고객 · 거래처 · 고객사 · 잠재고객' + '등록 · 추가 · 만들어 · 넣어' */
-const WHO = /(새\s*)?(업체|고객사|고객|거래처|잠재\s*고객|회사)/
+/** '주식회사 한솔테크 제안서 만들어 줘' 의 '회사' 는 등록할 업체를 이르는 말이 아니다(D-839 — 회사 이름의 일부 · '우리 회사 · 내 회사') */
+const WHO = /(새\s*)?(업체|고객사|고객|거래처|잠재\s*고객|(?<!주식|유한|합자|합명|우리\s?|내\s?|저희\s?)회사)/
 const DO = /(등록|추가|만들어|넣어|올려)\s*(?:해\s*줘요|해\s*줘|해줘|해\s*주세요|해\s*줄래|해|하자|할래|줘|주세요|줘요|좀)?/
 const QUESTION = /(\?|어떻게|방법|되나요|될까|할까|뭐야|어디서|몇\s*곳)/
 const PHONE = /(01[016789])[-\s.]?(\d{3,4})[-\s.]?(\d{4})/
@@ -37,13 +38,18 @@ function cleanName(s: string): string {
 }
 
 export function registerCommand(text: string, clients: readonly NamedClient[] = [], aliases: Readonly<Record<string, string>> = {}): RegisterCommand | null {
-  const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim())
+  const said = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim())
+  // D-839 '주식회사 미래상사 등록해 줘' — 회사 이름으로 시작해 '등록 · 추가' 라고 한 말은 새 업체 등록('업체' 낱말이 없어도)
+  const corp = /^(?:(?:주식회사|유한회사|\(주\)|㈜)\s*[^\s,]{2,20}|[^\s,]{2,20}\s*(?:주식회사|\(주\)|㈜))\s*(?:을|를)?\s*(?:새로\s*)?(?:등록|추가)\s*(?:해|좀|$)/.test(said)
+  const t = corp ? `새 업체 ${said}` : said
   // D-804 '새 업체 등록하지 마' 는 등록 창을 열라는 말이 아니다
   // D-824 '고객 추가' · '업체 등록' 처럼 다섯 글자 말도 받는다
   if (t.length < 5 || t.length > 160 || QUESTION.test(t) || forbids(t)) return null
   const who = WHO.exec(t)
   const act = DO.exec(t)
   if (!who || !act || act.index < who.index) return null
+  // D-839 '회사 소개서 만들어 줘 · 회사 자료 올려 줘' 는 업체 등록이 아니다 — '회사' 는 '새 회사' 이거나 '등록 · 추가' 라고 말했을 때만
+  if (who[2] === '회사' && !who[1] && !/등록|추가/.test(act[1])) return null
   // '업체' 와 '등록' 사이가 멀면(다른 말) 아님 — '업체 서류 받고 일정에 넣어 줘'
   const between = t.slice(who.index + who[0].length, act.index).trim()
   if (/(일정|할\s*일|할일|서류|메모|달력|미팅|통화)/.test(between) || /(일정|할\s*일|할일|달력)/.test(t)) return null

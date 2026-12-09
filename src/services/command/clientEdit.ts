@@ -10,7 +10,7 @@
  */
 import { SALES_STAGE_LABEL, type SalesStage } from '../../types/clientOps'
 import { findClients, type NamedClient } from '../homeAsk/homeAsk'
-import { talkNumbers, type TalkNumber } from '../homeAsk/homeTalk'
+import { talkNumbers } from '../homeAsk/homeTalk'
 import { dropLeadFiller } from '../homeAsk/todoCommand'
 import { askish, negated } from './spoken'
 
@@ -30,10 +30,18 @@ export const STAGE_WORDS: readonly [SalesStage, RegExp][] = [
   ['lost', /이탈/],
   ['lead', /잠재\s*고객|잠재/],
 ]
+/**
+ * D-839 단계 이름을 다르게 부른 말 — 옮기라는 말에서만 읽는다(목록 묻기 `listCommand` 는 위 표만 — '1차 미팅 한 업체' 가 '예정' 으로 읽히지 않게).
+ * '1차 미팅으로' 는 보드의 첫 미팅 칸('1차 미팅 예정') · '실패 · 드랍 · 무산' 은 '이탈'.
+ */
+const STAGE_LOOSE: readonly [SalesStage, RegExp][] = [
+  ['m1sched', /(?:1|일)\s*차\s*미팅|첫\s*미팅|미팅\s*(?:잡힘|예정)/],
+  ['lost', /실패|드랍|드롭|무산/],
+]
 /** 단계 · 칸이라고 했거나 '…(으)로 옮겨 · 바꿔' 처럼 가는 곳을 말했을 때만 */
 const STAGE_MOVE = /(?:단계|칸)\s*(?:로|으로)?\s*(?:옮겨|옮기|바꿔|변경|이동|넘겨|해\s*줘|해줘|해\s*주세요|처리|표시)|(?:로|으로)\s*(?:옮겨|옮기|바꿔|변경해|이동|넘겨|되돌려|돌려\s*놔)|(?:단계|칸)(?:로|으로)\s*$/
 /** 보류 · 이탈은 '…로 해 줘 · 처리해 줘' 도(같은 이름의 할 일이 있을 일이 없다) */
-const STAGE_SOFT = /(?:보류|장기\s*관리|이탈)\s*(?:로|으로)?\s*(?:해\s*줘|해줘|해\s*주세요|처리|표시|돌려)/
+const STAGE_SOFT = /(?:보류|장기\s*관리|이탈|드랍|드롭)\s*(?:로|으로)?\s*(?:해\s*줘|해줘|해\s*주세요|처리|표시|돌려)/
 /**
  * D-808 '○○ 계약했어 · 계약 됐어 · 계약 따냈어' — 영업 보드의 계약 완료 창을 연다(계약 금액 · 받을 돈은 그 창에서 사람이 확인하고 저장 · D-779 와 같은 길).
  * 말 끝의 끝난 말만 — '계약했대'(들은 말) · '계약하기로 했어'(앞일) · 계약서 · 계약금 · 재계약 이야기는 아니다.
@@ -55,7 +63,7 @@ export function stageCommand(text: string, clients: readonly NamedClient[] = [],
     return { clientId: who[0], stage: 'contracted', heard: `${nm} 계약 완료` }
   }
   if (HAS_DATE.test(t)) return null
-  const hit = STAGE_WORDS.find(([, re]) => re.test(t))
+  const hit = STAGE_WORDS.find(([, re]) => re.test(t)) ?? STAGE_LOOSE.find(([, re]) => re.test(t))
   if (!hit) return null
   const soft = (hit[0] === 'hold' || hit[0] === 'lost') && STAGE_SOFT.test(t)
   if (!STAGE_MOVE.test(t) && !soft) return null
@@ -65,7 +73,17 @@ export function stageCommand(text: string, clients: readonly NamedClient[] = [],
   return { clientId: ids[0], stage: hit[0], heard: `${name} 영업 단계 → ${SALES_STAGE_LABEL[hit[0]]}` }
 }
 
-export type EditField = 'contactPhone' | 'contactName' | 'representativeName' | 'employeeCount' | 'contactEmail'
+export type EditField = 'contactPhone' | 'contactName' | 'representativeName' | 'employeeCount' | 'contactEmail' | 'industry'
+
+/** 사실 창고 칸에 적는 값 — 회사 숫자(D-800 `TalkNumber`)와 회사 기본 정보(D-839 주소 · 설립일 · 사업자등록번호) */
+export interface EditFact {
+  /** 사실 창고의 열쇠(`customerFacts FACT_DEFS`) */
+  key: string
+  value: string
+  display: string
+  asOf: string
+  label: string
+}
 
 export interface ClientEditCommand {
   clientId: string
@@ -77,10 +95,10 @@ export interface ClientEditCommand {
    * D-800 회사 숫자(매출 · 영업이익 · 순이익 · 자산 · 부채) — '○○ 매출 30억으로 적어 줘'.
    * 오늘 대화창의 '말한 숫자 → [기록]'(D-503)과 같은 읽기(talkNumbers) · 같은 칸(사실 창고 · 출처 '상담 메모').
    */
-  fact?: TalkNumber
+  fact?: EditFact
 }
 
-export const EDIT_FIELD_LABEL: Record<EditField, string> = { contactPhone: '전화', contactName: '담당자', representativeName: '대표', employeeCount: '직원 수', contactEmail: '이메일' }
+export const EDIT_FIELD_LABEL: Record<EditField, string> = { contactPhone: '전화', contactName: '담당자', representativeName: '대표', employeeCount: '직원 수', contactEmail: '이메일', industry: '업종' }
 
 const EDIT_VERB = /(바꿔|고쳐|수정|변경|정정|업데이트|(?:로|으로)\s*(?:해\s*줘|해줘|해\s*주세요|적어|넣어))/
 const PHONE = /(0\d{1,2})[-\s.]?(\d{3,4})[-\s.]?(\d{4})/
@@ -89,6 +107,14 @@ const TITLE = '(?:과장|대리|부장|팀장|실장|이사|주임|차장|사원
 const PERSON = new RegExp(`담당(?:자)?(?:\\s*(?:이름|성함))?\\s*(?:을|를|은|는)?\\s*([가-힣]{2,4}?(?:\\s?${TITLE})?)\\s*(?:님|씨)?\\s*(?:으로|로)\\s`)
 const CEO = /대표(?:님|자|이사)?(?:\s*(?:이름|성함))?\s*(?:을|를|은|는)?\s*([가-힣]{2,4}?)\s*(?:님|씨|대표)?\s*(?:으로|로)\s/
 const STAFF = /(?:직원|인원|종업원|상시\s*근로자|근로자)\s*(?:수|숫자)?\s*(?:을|를|은|는)?\s*(\d{1,5})\s*명/
+/** D-839 '…(으)로 바꿔 줘' 의 꼬리 — 값은 이 앞까지('판교로 12로 바꿔 줘' 의 주소는 '판교로 12') */
+const TO_TAIL = '\\s*(?:으로|로)\\s*(?:바꿔|고쳐|수정|변경|정정|업데이트|해\\s*줘|해줘|해\\s*주세요|적어|넣어)'
+const ADDRESS = new RegExp(`주소(?:지)?\\s*(?:을|를|은|는)?\\s*(.{5,50}?)${TO_TAIL}`)
+/** 주소처럼 생긴 말만 — 시 · 도 · 구 · 군 · 읍 · 면 · 동 · 로 · 길 가운데 하나는 있어야 한다('주소 그걸로 바꿔 줘' 는 아니다) */
+const ADDRESS_LIKE = /[가-힣](?:특별시|광역시|시|도|구|군|읍|면|동|로|길)(?:\s|\d|$)/
+const INDUSTRY = new RegExp(`업종\\s*(?:을|를|은|는)?\\s*([가-힣A-Za-z0-9·,/\\s]{2,24}?)${TO_TAIL}`)
+const BIZ_NO = /사업자\s*(?:등록)?\s*번호\s*(?:을|를|은|는)?\s*(\d{3})[-\s]?(\d{2})[-\s]?(\d{5})(?!\d)/
+const FOUNDED = /(?:설립일|개업일|창립일|(?:설립|개업|창립)\s*(?:연월일|날짜|일자))\s*(?:을|를|은|는)?\s*((?:19|20)\d{2})\s*(?:년|[-./])\s*(\d{1,2})\s*(?:월|[-./])\s*(\d{1,2})\s*일?/
 
 export function clientEditCommand(text: string, clients: readonly NamedClient[] = [], aliases: Readonly<Record<string, string>> = {}, today = ''): ClientEditCommand | null {
   const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim())
@@ -107,6 +133,29 @@ export function clientEditCommand(text: string, clients: readonly NamedClient[] 
   if (person) return mk('contactName', person[1].replace(/\s+/g, ' ').trim())
   const ceo = CEO.exec(t)
   if (ceo) return mk('representativeName', ceo[1])
+  // D-839 회사 기본 정보 — 주소 · 설립일 · 사업자등록번호는 사실 창고 칸(출처 '상담 메모' · 회사 숫자와 같은 길) · 업종은 업체 칸
+  const fact = (key: string, label: string, value: string): ClientEditCommand => ({ clientId: ids[0], field: 'fact', value, heard: `${name} ${label} 고치기`, fact: { key, label, value, display: value, asOf: '' } })
+  const founded = FOUNDED.exec(t)
+  if (founded) {
+    const [y, m, d] = [Number(founded[1]), Number(founded[2]), Number(founded[3])]
+    // 없는 날(13월 · 2월 30일)은 받지 않는다
+    const real = new Date(Date.UTC(y, m - 1, d))
+    if (m < 1 || m > 12 || real.getUTCMonth() !== m - 1 || real.getUTCDate() !== d) return null
+    return fact('establishedAt', '설립일', `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`)
+  }
+  const biz = BIZ_NO.exec(t)
+  if (biz) return fact('businessNumber', '사업자등록번호', `${biz[1]}-${biz[2]}-${biz[3]}`)
+  const addr = ADDRESS.exec(t)
+  if (addr) {
+    const value = addr[1].replace(/\s+/g, ' ').trim()
+    return ADDRESS_LIKE.test(`${value} `) ? fact('businessAddress', '주소', value) : null
+  }
+  const ind = INDUSTRY.exec(t)
+  if (ind) {
+    // '제조업에서 도소매로 바꿔 줘' — 바꿀 값은 '에서' 뒤
+    const value = ind[1].replace(/^.{1,14}?에서\s+/, '').replace(/\s+/g, ' ').trim()
+    return value.length >= 2 ? mk('industry', value) : null
+  }
   // D-800 회사 숫자 — 한 가지를 분명히 말했을 때만(둘 넘게 말하면 상담 메모 카드가 한 번에 받는다)
   const year = Number(today.slice(0, 4)) || new Date().getFullYear()
   const nums = talkNumbers(t, year).filter((n) => n.key !== 'employeeCount')

@@ -562,6 +562,22 @@ setEnv()
   await shot(page.getByTestId('home-act'), 'client-edit-390')
   const u4 = await quickSay('방금 거 취소해 줘')
   check("G5 '방금 거 취소해 줘' → 전화가 그때 값으로", (await u4.getByTestId('cmd-title').innerText()).includes('되돌렸어요') && ((await clientOf('cli_mirae'))?.contactPhone ?? '') === phoneBefore, { now: (await clientOf('cli_mirae'))?.contactPhone, phoneBefore })
+  // D-839 업체 기본 정보도 말로 — 주소는 회사 정보 칸(출처 상담 메모) · 머리 글에 주소 0 · '방금 거 취소' 로 그때 값
+  const addrBefore = (await clientOf('cli_mirae'))?.businessAddress ?? ''
+  const g5b = await actSay('미래바이오랩 주소 서울시 강남구 테헤란로 123으로 바꿔 줘')
+  const g5bTitle = await g5b.getByTestId('cmd-title').innerText()
+  const g5bRec = await clientOf('cli_mirae')
+  check("G5b '미래바이오랩 주소 서울시 강남구 테헤란로 123으로 바꿔 줘' → 주소 칸만 바뀜(출처 상담 메모) · 전에/지금 두 줄 · 머리 글에 주소 0", g5bRec?.businessAddress === '서울시 강남구 테헤란로 123' && g5bRec?.factMeta?.businessAddress?.source === 'meeting' && !g5bTitle.includes('테헤란') && g5bTitle.includes('주소를 바꿨어요') && (await g5b.getByTestId('cmd-row').allInnerTexts()).some((r) => r.includes('테헤란로 123')), { g5bTitle, addr: g5bRec?.businessAddress, meta: g5bRec?.factMeta?.businessAddress })
+  await shot(page.getByTestId('home-act'), 'client-address-390')
+  const u5b = await quickSay('방금 거 취소해 줘')
+  check("G5c '방금 거 취소해 줘' → 주소가 그때 값으로", (await u5b.getByTestId('cmd-title').innerText()).includes('되돌렸어요') && ((await clientOf('cli_mirae'))?.businessAddress ?? '') === addrBefore, { now: (await clientOf('cli_mirae'))?.businessAddress, addrBefore })
+  const stageBefore5 = (await clientOf('cli_mirae'))?.sales?.stage ?? 'lead'
+  const g5d = await actSay('미래바이오랩 1차 미팅으로 옮겨 줘')
+  const g5dStage = (await clientOf('cli_mirae'))?.sales?.stage
+  check("G5d '미래바이오랩 1차 미팅으로 옮겨 줘' → 영업 단계 '1차 미팅 예정'(전에는 못 알아들음) · [되돌리기]", g5dStage === 'm1sched' && (await g5d.getByTestId('cmd-title').innerText()).includes('1차 미팅 예정') && (await g5d.getByTestId('cmd-undo').count()) === 1, { g5dStage, title: await g5d.getByTestId('cmd-title').innerText() })
+  await g5d.getByTestId('cmd-undo').click()
+  await page.waitForFunction(() => !document.querySelector('[data-testid="home-act"]'), null, { timeout: 10000 })
+  check('G5e [되돌리기] → 영업 단계가 그때로', ((await clientOf('cli_mirae'))?.sales?.stage ?? 'lead') === stageBefore5, { now: (await clientOf('cli_mirae'))?.sales?.stage, stageBefore5 })
   const g6 = await quickSay('한솔테크 삭제해 줘')
   check("G6 '한솔테크 삭제해 줘' → 지우지 않고 '지우기는 말로 하지 않아요' · 어디서 지우는지 · 업체는 그대로", (await g6.getAttribute('data-kind')) === 'refuse' && /말로 하지 않아요/.test(await g6.getByTestId('cmd-title').innerText()) && !!(await clientOf('cli_hansol')) && (await g6.locator('[data-testid="cmd-link"][data-path="/ops/clients/cli_hansol"]').count()) === 1, await g6.innerText())
   await shot(page.getByTestId('home-quick'), 'refuse-390')
