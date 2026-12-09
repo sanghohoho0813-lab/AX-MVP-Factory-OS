@@ -32,11 +32,37 @@ export interface MemoCommand {
 const MEMO_VERB = /(?:(?:이라고|라고|고)\s*)?(?:메모|기록)\s*(?:해\s*(?:줘요|줘|주세요|줄래|둬|놔|놓아)?|(?:로\s*)?(?:남겨|적어)\s*(?:줘요|줘|주세요|줄래|둬|놔)?|해$)/
 const MEMO_NOT = /(일정|할\s*일|할일|달력|스케줄|비용|매출|지출)/
 
+/**
+ * D-830 '○○ 메모 대표님이 다음 달에 다시 연락 달라고 하심' · '메모: 견적서 금요일까지' — 말끝 없이 '메모' 뒤에 적을 말을 붙인 꼴.
+ * '메모' 앞은 비었거나 업체 이름뿐일 때만 · 메모를 보여 달라 · 묻는 말('○○ 메모 뭐 있어')은 아니다.
+ */
+const MEMO_PRE = /^(.{0,24}?)\s*메모\s*[:：]?\s+(.+)$/
+const MEMO_PRE_NOT = /^(?:좀\s*)?(?:보여|알려|찾아|열어|뭐|무엇|있|없|어디|지워|삭제|목록|내용|확인|읽어|몇|어떻게|남겨|남길|남기|적어|적을|해\s*(?:줘|주세요|둬|놔)|해줘|쓰는|하는|기능|화면|칸|앱|장)|(?:\?|있어|있나|없어|돼|되나|뭐야|어때|할까|줄래)\s*$/
+function memoPrefix(t: string, clients: readonly NamedClient[], aliases: Readonly<Record<string, string>>): MemoCommand | null {
+  const m = MEMO_PRE.exec(t)
+  if (!m) return null
+  const head = m[1].trim()
+  const body = m[2].trim()
+  if (body.replace(/\s/g, '').length < 4 || MEMO_PRE_NOT.test(body) || MEMO_NOT.test(head)) return null
+  let clientId: string | null = null
+  if (head) {
+    // '메모' 앞 말은 업체 이름 하나뿐이어야 한다('오늘 회의 메모 …' 같은 말은 받지 않는다)
+    const ids = findClients(head, clients, aliases)
+    if (ids.length !== 1 || head.includes(' ') && !findClients(head.split(' ')[0] ?? '', clients, aliases).includes(ids[0])) return null
+    const name = clients.find((c) => c.id === ids[0])?.companyName ?? ''
+    const bare = head.replace(/(?:에|은|는|의)$/, '').replace(/\s|\(주\)|주식회사|㈜/g, '')
+    if (bare.length > name.replace(/\s|\(주\)|주식회사|㈜/g, '').length) return null
+    clientId = ids[0]
+  }
+  return { content: body.slice(0, 500), clientId }
+}
+
 export function memoCommand(text: string, clients: readonly NamedClient[] = [], aliases: Readonly<Record<string, string>> = {}): MemoCommand | null {
   const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim())
   if (t.length < 6 || t.length > 400) return null
   const m = MEMO_VERB.exec(t)
-  if (!m || MEMO_NOT.test(t.slice(0, m.index + m[0].length + 4))) return null
+  if (!m) return memoPrefix(t, clients, aliases)
+  if (MEMO_NOT.test(t.slice(0, m.index + m[0].length + 4))) return null
   const before = t.slice(0, m.index).trim()
   const after = t.slice(m.index + m[0].length).trim().replace(/^[:,\-—·]\s*/, '')
   // 물음('메모 어떻게 해?')은 아님 — 메모 글 안의 물음표는 괜찮다
@@ -138,7 +164,9 @@ export function moneyWrite(text: string, today: string, clients: readonly NamedC
   const told = WRITE_VERB.test(t) && (COST_WORD.test(t) || INCOME_WORD.test(t))
   // D-778 시킨 말이 아니어도 '주유비 6만 원 썼어' · '강의료 50만 원 들어왔어'(업체 이름 없이 · 80자 안) → 한 번 누르면 적는다
   const namedCost = !told && ids.length === 0 && t.length <= 60 && COST_NAME_ORDER.test(t) && COST_NAME.test(t) && !COST_NAME_NOT.test(t) && !INCOME_CAT.some(([, re]) => re.test(t))
-  const casualCost = !told && ids.length === 0 && t.length <= 80 && (COST_CASUAL.test(t) || namedCost)
+  // D-830 '점심값 2만 원' — 말끝 없이 이름(…비 · …값 · …요금) + 금액뿐인 말도 쓴 돈일 수 있다(한 번 누르게)
+  const bareCost = !told && ids.length === 0 && t.length <= 24 && /원\s*$/.test(t) && COST_NAME.test(t) && !COST_NAME_NOT.test(t) && !INCOME_CAT.some(([, re]) => re.test(t))
+  const casualCost = !told && ids.length === 0 && t.length <= 80 && (COST_CASUAL.test(t) || namedCost || bareCost)
   const casualIncome = !told && !casualCost && ids.length === 0 && t.length <= 80 && INCOME_CASUAL.test(t)
   const cost = told ? COST_WORD.test(t) : casualCost
   const income = told ? !cost && INCOME_WORD.test(t) : casualIncome
@@ -207,14 +235,24 @@ export interface RefuseCommand {
   /** 무엇을 지우라는 말인가(갈 화면을 고른다) */
   target: 'client' | 'todo' | 'money' | 'memo' | 'other' | 'send'
   clientId: string | null
+  /** D-830 '내일 미팅 취소해 줘 · ○○ 미팅 취소됐어' — 잡아 둔 약속을 없애 달라는 말(지우기와 같은 안내 · 말만 '취소') */
+  cancel?: boolean
 }
 
 const DELETE = /(?:삭제|지워|지우|없애|제거)\s*(?:해\s*)?(?:줘요|줘|주세요|줄래|버려|하자|해|$)/
 const DELETE_NOT = /(\?|어떻게|방법|되나|돼요|될까|지워지|삭제\s*되|삭제\s*돼|지웠|삭제했|메모해|기록해|라고|다고|달라고|일정에|넣어)/
 
 /** 지우라는 말 — 말로는 지우지 않는다(잘못 알아들으면 되돌릴 수 없다). 어디서 지우는지만 알려 준다 */
+/** D-830 잡아 둔 약속을 취소해 달라는 말 · 취소됐다는 말 — '방금 거 취소'(되돌리기)와 다르다 */
+const CANCEL_MEET = /(미팅|약속|일정|방문|통화|상담|회의|식사|점심|저녁|교육|강의|세미나|촬영|출장)\s*(?:이|가|은|는|을|를|도)?\s*(?:취소|캔슬)\s*(?:해\s*(?:줘요?|주세요|줄래)|해줘|시켜\s*줘|됐어요?|됐대요?|됐음|됨|되었어요?|됐습니다|$)/
+const CANCEL_NOT = /(\?|어떻게|방법|되나|될까|해도|하면|할까|취소했|라고|다고|달라고|일정에|넣어|메모|기록)/
+
 export function refuseAsk(text: string, clients: readonly NamedClient[] = [], aliases: Readonly<Record<string, string>> = {}): RefuseCommand | null {
   const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim()).replace(/[.!~]+$/, '')
+  if (t.length >= 5 && t.length <= 40 && CANCEL_MEET.test(t) && !CANCEL_NOT.test(t) && !/^(?:방금|아까|좀\s*전|조금\s*전)/.test(t)) {
+    const cids = findClients(t, clients, aliases)
+    return { target: 'todo', clientId: cids.length === 1 ? cids[0] : null, cancel: true }
+  }
   if (t.length < 4 || t.length > 40 || !DELETE.test(t) || DELETE_NOT.test(t)) return null
   const ids = findClients(t, clients, aliases)
   const clientId = ids.length === 1 ? ids[0] : null
@@ -264,10 +302,10 @@ export function refuseResult(cmd: RefuseCommand, clientName = ''): CommandResult
   return {
     kind: 'refuse',
     ok: false,
-    title: '지우기는 말로 하지 않아요 — 잘못 알아들으면 되돌릴 수 없어서요',
-    heard: ['지우기'],
+    title: cmd.cancel ? '잡아 둔 약속은 말로 지우지 않아요 — 잘못 알아들으면 되돌릴 수 없어서요' : '지우기는 말로 하지 않아요 — 잘못 알아들으면 되돌릴 수 없어서요',
+    heard: [cmd.cancel ? '약속 취소' : '지우기'],
     rows: [{ label: '지우는 곳', value: where }],
-    notes: [cmd.target === 'todo' ? "끝낸 일이면 '○○ 끝났어' · 미룰 일이면 '○○ 내일로 미뤄 줘' 라고 말해 보세요" : "방금 말로 한 일은 '방금 거 취소해 줘' 로 되돌릴 수 있어요"],
+    notes: [cmd.cancel ? "날짜만 바뀐 것이면 '○○ 미팅 금요일로 옮겨 줘' 라고 말해 보세요" : cmd.target === 'todo' ? "끝낸 일이면 '○○ 끝났어' · 미룰 일이면 '○○ 내일로 미뤄 줘' 라고 말해 보세요" : "방금 말로 한 일은 '방금 거 취소해 줘' 로 되돌릴 수 있어요"],
     links: [link],
     aiText: '',
   }
@@ -314,6 +352,9 @@ export function settingCommand(text: string): SettingCommand | null {
   // D-824 불편하다는 말도 시킨 말로 — '글자가 너무 작아' · '글씨가 안 보여' → 한 단계 크게 · '글자가 너무 커' → 한 단계 작게([되돌리기] 가 같이 나온다)
   if (/^(?:화면\s*)?(?:글자|글씨|폰트)(?:가|는|이)?\s*(?:너무|좀|많이|조금)?\s*(?:작아(?:요|서)?|작다|작네(?:요)?|안\s*보여(?:요)?|잘\s*안\s*보여(?:요)?|침침해(?:요)?)$/.test(t)) return { key: 'text-scale', value: 'up', heard: '글자 한 단계 크게' }
   if (/^(?:화면\s*)?(?:글자|글씨|폰트)(?:가|는|이)?\s*(?:너무|좀|많이|조금)?\s*(?:커(?:요|서)?|크다|크네(?:요)?)$/.test(t)) return { key: 'text-scale', value: 'down', heard: '글자 한 단계 작게' }
+  // D-830 '화면이 너무 좁아 · 본문이 너무 넓어' — 본문 폭(PC)
+  if (/^(?:화면|본문|내용)(?:이|은|는|\s*폭이)?\s*(?:너무|좀|많이|조금)\s*(?:좁아(?:요)?|좁다|좁네(?:요)?|답답해(?:요)?)$/.test(t)) return { key: 'width', value: 'wide', heard: "본문 폭 '넓게'" }
+  if (/^(?:화면|본문|내용)(?:이|은|는|\s*폭이)?\s*(?:너무|좀|많이|조금)\s*(?:넓어(?:요)?|넓다|넓네(?:요)?|휑해(?:요)?)$/.test(t)) return { key: 'width', value: 'narrow', heard: "본문 폭 '좁게'" }
   if (/(글자|글씨|폰트)/.test(t) && DO.test(t)) {
     if (/(매우|아주|제일|가장|엄청|최대)\s*(크게|키워)/.test(t)) return { key: 'text-scale', value: 'extra_large', heard: "글자 '매우 크게'" }
     if (/(기본|원래|보통|표준)/.test(t)) return { key: 'text-scale', value: 'default', heard: "글자 '기본'" }

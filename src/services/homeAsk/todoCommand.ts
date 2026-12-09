@@ -215,6 +215,8 @@ function cleanItem(raw: string): { content: string; time: string } {
 const NOT_ORDER =
   /(?:넣|적|올리|잡|추가하|등록하)지\s*(?:마|말)|(?:넣어|적어|올려|잡아|추가해|등록해)(?:도\s*(?:돼|되나|될까|괜찮)|야\s*(?:해|하나|할까|하는데|돼|되나|겠))|(?:추가|등록)\s*하는\s*(?:법|방법)|(?:넣는|적는|올리는)\s*(?:법|방법)|(?:넣었|적었|올렸|잡았|추가했|등록했|(?:넣어|적어|올려|잡아|추가해|등록해)\s*(?:놨|뒀|놓았|두었))(?:어요|어|다|음|네|습니다|는데|지)?\s*[.!~]*$/
 
+const CLOCK_WORD = /(?:^|\s)\d{1,2}\s*시(?:\s*(?:반|\d{1,2}\s*분))?(?:에|까지|부터|쯤)?(?=\s)/
+
 /** 이 말이 '할 일 넣어 줘' 인가(묻는 말 · 동사 없는 말은 아님) */
 export function isTodoCommand(text: string): boolean {
   const t = String(text ?? '').replace(LEAD_FILLER, '').trim()
@@ -226,6 +228,8 @@ export function isTodoCommand(text: string): boolean {
   // D-763 때 말(아침 · 저녁 · 오후)과 '등록해 줘' 도 — '저녁에 운동 등록해 줘'
   // '매일 스트레칭 고정해 줘' — 고정은 '매일' 과 같이 올 때만(D-752 매일 고정 할 일)
   if (/고정\s*해/.test(t) && !/(추가|넣어|잡아|적어|올려|등록)/.test(t)) return /매일|날마다/.test(t)
+  // D-830 시각만 말해도('3시에 ○○ 통화 넣어 줘') 오늘 할 일 — '…다고 적어 줘' 같은 받아 적기는 아님
+  if (CLOCK_WORD.test(t) && /(추가|넣어|잡아|올려)/.test(t) && !/[다라]고\s/.test(t)) return true
   return TARGET.test(t) || ((DATE_WORD.test(t) || /내용\s*(?:으로|로)/.test(t)) && /(추가|넣어|잡아|적어|올려)/.test(t)) || (TOD_WORD.test(t) && /(추가|넣어|잡아|적어|올려|등록)/.test(t))
 }
 

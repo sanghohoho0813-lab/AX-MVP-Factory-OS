@@ -19,7 +19,7 @@ import { formatWon } from '../customerFacts'
 import { clientFacts } from '../../tools/shared/clientPrefill'
 import { moneyPlanOf } from '../feeStatus'
 import { salesStageLabelOf } from '../salesPipeline'
-import { findClients, intentsOf, INTENT_MODULES, type NamedClient } from '../homeAsk/homeAsk'
+import { findClients, intentsOf, INTENT_MODULES, normName, type NamedClient } from '../homeAsk/homeAsk'
 import { docRequestText } from '../homeAsk/homeAsk'
 import { dropLeadFiller } from '../homeAsk/todoCommand'
 import type { NoticeKind, OutboundNotice } from '../outbound'
@@ -32,7 +32,7 @@ export type ClientField = 'person' | 'phone' | 'biz' | 'address' | 'next' | 'doc
 
 export type ClientAsk =
   | { kind: 'verdict'; clientId: string; /** 물어본 모듈 키 — 비면 먼저 제안할 것(위에서 셋) */ modules: string[]; heard: string }
-  | { kind: 'info'; clientId: string; fields: ClientField[]; heard: string }
+  | { kind: 'info'; clientId: string; fields: ClientField[]; heard: string; /** D-830 업체 이름만 말한 것 — 찾기 · 다른 대화창은 가로채지 않는다(오늘 대화창 · AI 비서만 한 장) */ bare?: true }
   /** D-773 보낼 문구 — '○○ 약속 안내 문구 줘' · '○○ 서류 요청 문구 만들어 줘'(보낼 안내 판과 같은 글 · 보내는 것은 사람이) */
   | { kind: 'text'; clientId: string; /** 물어본 안내 종류 — 비면 그 업체에 보낼 것 전부 */ kinds: NoticeKind[]; heard: string }
 
@@ -83,11 +83,19 @@ const GENERAL = /(현황|상태|요약|브리핑|어때\??$|정보|한눈에)/
 /** 이 말이 업체 한 곳에 대한 물음인가 — 아니면 null */
 export function clientAsk(text: string, clients: readonly NamedClient[], aliases: Readonly<Record<string, string>> = {}): ClientAsk | null {
   const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim())
-  if (t.length < 4 || t.length > 60) return null
+  if (t.length < 2 || t.length > 60) return null
   const ids = findClients(t, clients, aliases)
   if (ids.length !== 1) return null
   const clientId = ids[0]
   const name = clients.find((c) => c.id === clientId)?.companyName ?? '업체'
+  // D-830 업체 이름만 말해도('한솔테크' · '한솔테크는?') — 그 업체 한눈에(이름 전체 · 배운 별명 · 세 글자 이상 앞부분)
+  const said = normName(t.replace(/[?.!~\s]+$/, ''))
+  const full = normName(name)
+  const isName = (s: string) => s.length >= 2 && (s === full || (s.length >= 3 && full.startsWith(s)) || Object.entries(aliases).some(([a, id]) => id === clientId && normName(a) === s))
+  if (isName(said) || isName(said.replace(/(?:은|는|요|이요)$/, ''))) return { kind: 'info', clientId, fields: ALL_FIELDS, heard: `${name} 한눈에`, bare: true }
+  if (t.length < 4) return null
+  // D-830 '○○ 어떤 회사야' — 회사 정보(업종 · 직원 수 · 설립일 · 영업 단계)
+  if (/(?:어떤|무슨)\s*(?:회사|업체|곳|데)(?:야|지|예요|에요|인가|였지|더라)?\s*\??$/.test(t)) return { kind: 'info', clientId, fields: ['industry', 'staff', 'founded', 'stage'], heard: `${name} 어떤 회사` }
   // D-773 보낼 문구 — 정해진 안내(약속 · 서류 · 입금 · 첫 인사)나 '보낼 문구' 를 달라는 말만(새로 써야 하는 글은 AI 가)
   if (TEXT_WORD.test(t) && TEXT_DO.test(t) && !TEXT_FREE.test(t) && !/메모|기록해|일정에|할\s*일/.test(t)) {
     const hit = TEXT_KINDS.filter(([, re]) => re.test(t))

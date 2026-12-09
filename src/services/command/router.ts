@@ -250,7 +250,7 @@ function planAll(raw: string, ctx: PlanContext): CommandPlan | null {
   // D-814 이름으로 부르지 않는 두 곳 — '팀장 초대해 줘'(설정 › 작업공간 — 초대는 사람이 누른다) · '상담 신청 링크 줘'(마케팅 › 기초 7가지에 그 주소 · 복사 단추)
   if (!named.length && text.length <= 24 && !negated(text) && !askish(text)) {
     if (/(팀장|구성원|직원|동료|사람)\s*(?:을|를|좀)?\s*초대\s*(?:좀\s*)?(?:해\s*줘|해줘|해\s*주세요|하자|할래|하고\s*싶어|보내\s*줘)/.test(text)) return { kind: 'open', path: '/settings?tab=workspace', label: '작업공간 · 초대', heard: '초대하는 곳 열기', toast: '설정 › 작업공간을 열었어요 — 이메일을 적고 [초대 보내기] 를 누르세요', pro: true }
-    if (/상담\s*신청\s*(?:링크|주소)\s*(?:좀\s*)?(?:줘|주세요|알려|복사|보여|뭐야|어디)/.test(text)) return { kind: 'open', path: '/marketing/basics', label: '고객 모으기 기초 7가지', heard: '상담 신청 링크 있는 곳 열기', toast: '기초 7가지를 열었어요 — 상담 신청 링크를 여기서 만들고 복사해요' }
+    if (/(?:상담\s*신청|내\s*상담)\s*(?:링크|주소)\s*(?:가|는|이|좀)?\s*(?:줘|주세요|알려|복사|보여|뭐야|뭐지|뭐였지|어디)/.test(text)) return { kind: 'open', path: '/marketing/basics', label: '고객 모으기 기초 7가지', heard: '상담 신청 링크 있는 곳 열기', toast: '기초 7가지를 열었어요 — 상담 신청 링크를 여기서 만들고 복사해요' }
   }
   // 0‴ 지금(D-795) — 작업판에 돌아가는 일 · 날짜와 시각(업체 이름이 없는 짧은 말만)
   if (!named.length) {

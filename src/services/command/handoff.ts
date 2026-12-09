@@ -80,6 +80,8 @@ export function commandHandoff(
   // D-778 '주유비 6만 원 썼어' 처럼 시킨 말이 아닌 돈 이야기도 그 대화창이 그대로
   if (plan.kind === 'money-write' && plan.cmd.ask) return null
   if (plan.kind === 'client' && plan.ask.kind === 'verdict' && opts.skipVerdict) return null
+  // D-830 업체 이름만 적은 말은 찾기 · 그 대화창의 것 — 가로채지 않는다(찾기는 그 업체 화면으로 · 대화창은 그 업체 이야기로)
+  if (plan.kind === 'client' && plan.ask.kind === 'info' && plan.ask.bare) return null
   // D-769 방금 거 취소 · 설정 말은 그 자리에서 하는 일 — 다른 화면으로 넘기지 않는다(D-815 받는 대화창이 그 자리에서 하게 그대로 건넨다)
   if (plan.kind === 'undo') return { path: '', toast: '', label: '방금 한 일 되돌리기', undo: true }
   // D-819 계정 말 — 요금제 · 로그아웃은 설정으로 데려간다(한 번 누르는 판은 오늘 대화창에) · 인사 · 닫힌 화면은 그 대화창이 그대로 답한다

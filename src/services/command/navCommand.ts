@@ -18,7 +18,7 @@ export interface NavCommand {
 const GO = '(?:가\\s*줘요?|가줘|가\\s*주세요|가자|가기|이동\\s*해\\s*줘|이동|돌아가\\s*줘|돌아가자|돌아가|가)'
 const DO = '(?:해\\s*줘요?|해줘|해\\s*주세요|하자|해)'
 const RULES: readonly [NavAct, RegExp, string][] = [
-  ['back', new RegExp(`^(?:뒤로|이전\\s*(?:화면|페이지)(?:으로)?|전\\s*(?:화면|페이지)(?:으로)?|방금\\s*(?:전\\s*)?(?:화면|페이지)(?:으로)?)\\s*${GO}$`), '뒤로 가기'],
+  ['back', new RegExp(`^(?:뒤로|이전\\s*(?:화면|페이지)(?:으로)?|전\\s*(?:화면|페이지)(?:으로)?|방금\\s*(?:전\\s*)?(?:화면|페이지)(?:으로)?)\\s*${GO}$|^뒤로$`), '뒤로 가기'],
   ['forward', new RegExp(`^(?:앞으로|다음\\s*(?:화면|페이지)(?:으로)?)\\s*${GO}$`), '앞으로 가기'],
   ['reload', new RegExp(`^(?:화면\\s*)?(?:새로\\s*고침|리로드|다시\\s*불러\\s*와|다시\\s*읽어\\s*와)\\s*(?:${DO}|줘)?$`), '새로 고침'],
   ['print', new RegExp(`^(?:이\\s*화면\\s*|지금\\s*화면\\s*|화면\\s*)?(?:인쇄|프린트|출력)\\s*${DO}$`), '이 화면 인쇄'],
@@ -32,7 +32,7 @@ export function navCommand(text: string): NavCommand | null {
     .replace(/(?:^|\s)(?:좀|한\s*번)(?=\s|$)/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
-  if (t.length < 3 || t.length > 18) return null
+  if (t.length < 2 || t.length > 18) return null
   const hit = RULES.find(([, re]) => re.test(t))
   return hit ? { act: hit[0], heard: hit[2] } : null
 }

@@ -43,6 +43,8 @@ export function planAsk(text: string): AccountAsk | null {
   const t = clean(text)
   if (t.length < 3 || t.length > 30) return null
   if (PLAN_NOT.test(t)) return null
+  // D-830 '언제까지 쓸 수 있어 · 얼마나 더 쓸 수 있어' — 이용 기간을 묻는 말(무엇을 쓰는지 다른 낱말이 붙지 않았을 때만)
+  if (/^(?:나|저|내\s*계정|이거|여기)?\s*(?:언제까지|며칠\s*(?:더|동안)?|얼마나\s*(?:더|오래))\s*(?:더\s*)?(?:쓸|사용할|이용할)\s*수\s*있(?:어요?|나요?|지|니)\s*\??$/.test(t)) return { kind: 'plan', heard: '요금제 · 이용 기간' }
   if (PRICE_ASK.test(t) || PLAN_LIST.test(t)) return { kind: 'plan', heard: '요금제 · 이용 기간' }
   if (!PLAN_WORD.test(t) || !PLAN_ASK.test(t)) return null
   return { kind: 'plan', heard: '요금제 · 이용 기간' }
@@ -98,7 +100,7 @@ export function passwordAsk(text: string): boolean {
 }
 
 /** 주제 없이 쓰는 법을 묻는 말 — '사용법 알려 줘' · '어떻게 쓰는 거야' · '처음인데 뭐부터 해'('○○ 화면 어떻게 써' 는 화면 안내 · D-790) */
-const GUIDE_BARE = /^(?:(?:이거|이\s*프로그램|이\s*앱|여기|OS|오에스)\s*)?(?:사용법|사용\s*방법|쓰는\s*법|쓰는\s*방법|이용\s*방법|매뉴얼|설명서|튜토리얼)\s*(?:좀\s*)?(?:알려\s*(?:줘|주세요)|보여\s*(?:줘|주세요)|열어\s*(?:줘|주세요)|뭐야|어디\s*(?:있어|서\s*봐))?$|^(?:이거|이\s*프로그램|이\s*앱|여기)\s*어떻게\s*(?:써|쓰는\s*거야|쓰나요|쓰지|사용해)$|^처음(?:인데|이라)?\s*(?:뭐|뭘|무엇)(?:부터)?\s*(?:해|하면\s*돼|해야\s*(?:해|돼)|하지)$/i
+const GUIDE_BARE = /^(?:(?:이거|이\s*프로그램|이\s*앱|여기|OS|오에스)\s*)?(?:사용법|사용\s*방법|쓰는\s*법|쓰는\s*방법|이용\s*방법|매뉴얼|설명서|튜토리얼)\s*(?:좀\s*)?(?:알려\s*(?:줘|주세요)|보여\s*(?:줘|주세요)|열어\s*(?:줘|주세요)|뭐야|어디\s*(?:있어|서\s*봐))?$|^(?:이거|이\s*프로그램|이\s*앱|여기)\s*어떻게\s*(?:써|쓰는\s*거야|쓰나요|쓰지|사용해)$|^처음(?:인데|이라)?\s*(?:뭐|뭘|무엇)(?:부터)?\s*(?:해|하면\s*돼|해야\s*(?:해|돼)|하지)$|^(?:시작하는\s*(?:법|방법)|시작\s*방법|어떻게\s*시작(?:해|하면\s*돼|하지|해야\s*(?:해|돼)))\s*(?:좀\s*)?(?:알려\s*(?:줘|주세요))?$/i
 export function guideBareAsk(text: string): boolean {
   const t = clean(text)
   return t.length >= 3 && t.length <= 24 && GUIDE_BARE.test(t)

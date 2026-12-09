@@ -638,7 +638,7 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   // D-767 업체 묻기
   check("D-767 업체 한 줄 — 전화 · 대표 · 서류 · 다음 약속 · 받을 돈 · 사업자번호('번호 알려' 를 전화로 읽지 않음) · 한눈에", pk('한빛푸드 전화번호 뭐야') === 'client:info:phone:c1' && pk('한빛푸드 대표님 성함이 뭐였지') === 'client:info:person:c1' && pk('대성정밀 서류 뭐 남았어') === 'client:info:docs:c2' && pk('대성정밀 다음 미팅 언제야') === 'client:info:next:c2' && pk('한빛푸드 받을 돈 얼마야') === 'client:info:money:c1' && pk('한빛푸드 사업자번호 알려 줘') === 'client:info:biz:c1' && pk('한빛푸드 현황 알려 줘') === 'client:info:person+phone+next+docs+money:c1', pk('한빛푸드 사업자번호 알려 줘'))
   check("D-767 판정 한 장 — '정책자금 돼?' · '연구소 만들 수 있어?' · '창업감면 받을 수 있어?' · '뭐부터 제안해?'(모듈 가리지 않음)", pk('한빛푸드 정책자금 돼?') === 'client:verdict:policy-funding:c1' && pk('대성정밀 연구소 만들 수 있어?') === 'client:verdict:labcare:c2' && pk('한빛푸드 창업감면 받을 수 있어?') === 'client:verdict:startup-tax:c1' && pk('한빛푸드 뭐부터 제안해?') === 'client:verdict::c1', pk('대성정밀 연구소 만들 수 있어?'))
-  check('D-767 풀어 써야 하는 물음 · 모듈 서류 · 숫자 가정 · 들은 말 · 열기 말은 그대로(대화 · 다른 길잡이)', ['한솔테크 정책자금 어떻게 진행하면 좋을까?', '한솔테크 정책자금 한 번 더 정리해 줘', '한솔테크 정책자금 서류 뭐 받아야 해?', '한솔테크 1차 미팅 가는데 정책자금 어떻게 제안할까?', '한솔테크 청년 채용하면 뭐부터 챙겨야 해?', '한솔테크 미팅 준비', '한솔테크', '한솔테크 작년 매출 52억이고 직원 18명이래'].every((q) => pk(q) === 'null') && pk('한빛푸드 서류함 열어 줘') === 'open' && pk('한솔테크 가지급금 3억 어떻게 줄여') === 'open')
+  check('D-767 풀어 써야 하는 물음 · 모듈 서류 · 숫자 가정 · 들은 말 · 열기 말은 그대로(대화 · 다른 길잡이)', ['한솔테크 정책자금 어떻게 진행하면 좋을까?', '한솔테크 정책자금 한 번 더 정리해 줘', '한솔테크 정책자금 서류 뭐 받아야 해?', '한솔테크 1차 미팅 가는데 정책자금 어떻게 제안할까?', '한솔테크 청년 채용하면 뭐부터 챙겨야 해?', '한솔테크 미팅 준비', '한솔테크 작년 매출 52억이고 직원 18명이래'].every((q) => pk(q) === 'null') && pk('한솔테크') === 'client:info:person+phone+next+docs+money:c3' && pk('한빛푸드 서류함 열어 줘') === 'open' && pk('한솔테크 가지급금 3억 어떻게 줄여') === 'open')
   check('D-767 고객 계정(기본 OS) — 판정은 닫힘 · 업체 한 줄은 열림 / 오른쪽 판 · 모듈 대화창은 판정을 가로채지 않음', pk('한빛푸드 정책자금 돼?', true) === 'null' && pk('한빛푸드 전화번호 뭐야', true) === 'client:info:phone:c1' && commandHandoff('한빛푸드 정책자금 돼?', T, { allowAssistant: true, clients: cs, skipVerdict: true }) === null && commandHandoff('한빛푸드 정책자금 돼?', T, { allowAssistant: true, clients: cs })?.path.startsWith('/assistant?ask=') === true)
   check("D-764 고침 — 앞날 약속('다음 주 화요일에 2차 미팅 하기로 했어')은 끝낸 일이 아님", pk('한솔테크 다음 주 화요일 오후 2시에 2차 미팅 하기로 했어') === 'null' && pk('내일 방문하기로 했어') === 'null' && pk('한빛푸드 통화했어') === 'todo-edit')
   const rec = normalizeClientOps({
@@ -1280,7 +1280,7 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   }
   // D-802
   check("D-802 화면 손짓 — 뒤로 · 앞으로 · 새로 고침 · 인쇄 · 맨 위 · 맨 아래(그 말뿐일 때만 · 군말 '좀' 은 괜찮다)", pk('뒤로 가 줘') === 'nav:back' && pk('이전 화면으로 가 줘') === 'nav:back' && pk('좀 뒤로 가 줘') === 'nav:back' && pk('앞으로 가 줘') === 'nav:forward' && pk('새로 고침 해 줘') === 'nav:reload' && pk('새로고침') === 'nav:reload' && pk('인쇄해 줘') === 'nav:print' && pk('이 화면 인쇄해 줘') === 'nav:print' && pk('맨 위로') === 'nav:top' && pk('맨 위로 가 줘') === 'nav:top' && pk('맨 아래로 내려 줘') === 'nav:bottom', [pk('뒤로 가 줘'), pk('좀 뒤로 가 줘'), pk('새로고침'), pk('맨 위로'), pk('맨 아래로 내려 줘')])
-  check("D-802 다른 낱말이 섞인 말은 손짓이 아니다 — '○○ 진단서 인쇄해 줘'(그 진단서를 연다) · '앞으로 할 일 뭐야' · '뒤로 미뤄 줘' · '맨 위에 있는 할 일 끝냈어' · '새로 고침이 안 돼'", pk('한솔테크 진단서 인쇄해 줘') === 'open:/ops/clients/c3?tab=smart&diag=1' && pk('앞으로 할 일 뭐야') === 'schedule' && navCommand('뒤로 미뤄 줘') === null && navCommand('맨 위에 있는 할 일 끝냈어') === null && navCommand('새로 고침이 안 돼') === null && navCommand('뒤로') === null && navCommand('인쇄') === null, [pk('한솔테크 진단서 인쇄해 줘'), pk('앞으로 할 일 뭐야'), navCommand('맨 위에 있는 할 일 끝냈어')])
+  check("D-802 다른 낱말이 섞인 말은 손짓이 아니다 — '○○ 진단서 인쇄해 줘'(그 진단서를 연다) · '앞으로 할 일 뭐야' · '뒤로 미뤄 줘' · '맨 위에 있는 할 일 끝냈어' · '새로 고침이 안 돼'", pk('한솔테크 진단서 인쇄해 줘') === 'open:/ops/clients/c3?tab=smart&diag=1' && pk('앞으로 할 일 뭐야') === 'schedule' && navCommand('뒤로 미뤄 줘') === null && navCommand('맨 위에 있는 할 일 끝냈어') === null && navCommand('새로 고침이 안 돼') === null && navCommand('뒤로')?.act === 'back' && navCommand('앞으로') === null && navCommand('인쇄') === null, [pk('한솔테크 진단서 인쇄해 줘'), pk('앞으로 할 일 뭐야'), navCommand('맨 위에 있는 할 일 끝냈어')])
   {
     const h = commandHandoff('뒤로 가 줘', T, { allowAssistant: false, clients: cs, basic: true })
     check('D-802 다른 대화창(오른쪽 판 · 모듈 대화창 · 찾기) — 손짓은 그 자리에서(AI 비서로 넘기지 않음 · 고객 계정 · AI 가 꺼져 있어도) · 오늘 대화창 · AI 비서는 quick 갈래', h?.nav === 'back' && h.path === '' && /돌아갔어요/.test(h.toast) && commandHandoff('맨 위로', T, { allowAssistant: true, clients: cs })?.nav === 'top' && !runnable(planCommand('뒤로 가 줘', { today: T, clients: cs })), h)
@@ -1613,10 +1613,10 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
     ['오늘 한솔테크 통화했어', 'todo-edit'],
     ['오늘 브리핑', 'brief'],
   ]
-  const keepNull = ['오늘 미팅 취소됐어', '어제 한솔테크 방문', '한솔테크 대표님이 다음 주 화요일에 미팅 하자고 하셨어', '내일 미팅 준비 뭐 해야 해', '오늘 분위기', '내일 경기', '금요일 이야기', '한솔테크 미팅', '3시 미팅', '오늘 일정', '내일 미팅 할까', '금요일 미팅 취소']
+  const keepNull = ['어제 한솔테크 방문', '한솔테크 대표님이 다음 주 화요일에 미팅 하자고 하셨어', '내일 미팅 준비 뭐 해야 해', '오늘 분위기', '내일 경기', '금요일 이야기', '한솔테크 미팅', '3시 미팅', '오늘 일정', '내일 미팅 할까']
   check(
     "D-826 가로채지 않는 말: 시킨 말(바로 넣기 그대로) · 묻는 말 · 이미 한 일 · 들은 말('…하자고 하셨어') · 날짜 없는 말('한솔테크 미팅') · 약속이 아닌 낱말('오늘 분위기 · 금요일 이야기') · 취소",
-    keep.every(([q, want]) => show(q) === want) && keepNull.every((q) => show(q) === 'null') && bareTodo('어제 통화', D, cs) === null,
+    keep.every(([q, want]) => show(q) === want) && keepNull.every((q) => show(q) === 'null') && bareTodo('어제 통화', D, cs) === null && ['오늘 미팅 취소됐어', '금요일 미팅 취소'].every((q) => show(q) === 'refuse' && bareTodo(q, D, cs) === null),
     [...keep.filter(([q, want]) => show(q) !== want).map(([q]) => `${q} → ${show(q)}`), ...keepNull.filter((q) => show(q) !== 'null').map((q) => `${q} → ${show(q)}`)],
   )
   check(
@@ -1733,6 +1733,75 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
     commandHandoff('오늘 일정 뭐 있어', D, { allowAssistant: false, basic: true, clients: cs }) === null && cust('문의하고 싶어')?.path === '/support' && cust('안녕') === null && cust('금요일 세무사 통화') === null && cust('한솔테크 잔금 받았어') === null &&
       commandHandoff('오늘 일정 뭐 있어', D, { allowAssistant: true, toToday: false, clients: cs })?.path.startsWith('/assistant?ask=') === true && cust('글자 크게 해 줘')?.setting?.key === 'text-scale',
     [cust('문의하고 싶어')?.path, cust('안녕'), cust('금요일 세무사 통화'), cust('한솔테크 잔금 받았어')],
+  )
+}
+
+// ---------- D-830 음성 말투 빈칸 — 한글로 말한 금액 · 시각 · 업체 이름만 · 약속 취소 · 말끝 없는 메모 · 지출 ----------
+{
+  const { normalizeSpoken, moneyOf } = await import('../command/spoken')
+  const { commandHandoff } = await import('../command/handoff')
+  const D = '2026-12-09' // 수요일
+  const cs = [{ id: 'c1', companyName: '한솔테크(주)' }, { id: 'c2', companyName: '다움에너지' }]
+  const p = (q: string, basic = false) => planCommand(q, { today: D, clients: cs, basic })
+  const k = (q: string, basic = false) => {
+    const x = p(q, basic)
+    return !x ? 'null' : x.kind === 'client' ? `client:${x.ask.kind}` : x.kind === 'open' ? `open:${x.path}` : x.kind === 'account' ? `account:${x.ask.kind}` : x.kind
+  }
+  const won = (q: string) => moneyOf(normalizeSpoken(q)).map((m) => m.won)
+  const mw = (q: string) => {
+    const x = p(q)
+    return x?.kind === 'money-write' ? x.cmd : null
+  }
+  check(
+    "D-830 한글로 말한 금액: '만 오천 원' = 15,000 · '만오천원' · '삼만 오천 원' = 35,000(예전에는 3만 · 5천 두 조각) · '만 원' = 10,000 · '이것만 원해' 는 그대로 · '2만 5천 원' 그대로",
+    won('택시비 만 오천 원 썼어').join() === '15000' && won('만오천원').join() === '15000' && won('택시비 삼만 오천 원 썼어').join() === '35000' && won('커피 만 원 썼어').join() === '10000' && won('이것만 원해').length === 0 && won('2만 5천 원').join() === '25000' && won('주유비 육만 원').join() === '60000',
+    ['택시비 만 오천 원 썼어', '만오천원', '택시비 삼만 오천 원 썼어', '커피 만 원 썼어', '이것만 원해'].map((q) => `${q} → ${won(q).join('+')}`),
+  )
+  check(
+    "D-830 쓴 돈: '택시비 만오천원 썼어' → 15,000원 한 번 누르게 · 말끝 없는 '점심값 2만 원 · 회비 3만원' 도 한 번 누르게(바로 적지 않음) · '컨설팅비 300만 원 · 월급 600만 원' 은 쓴 돈으로 읽지 않음",
+    mw('택시비 만오천원 썼어')?.amount === 15000 && mw('택시비 만오천원 썼어')?.ask === true && mw('점심값 2만 원')?.amount === 20000 && mw('점심값 2만 원')?.ask === true && mw('점심값 2만 원')?.kind === 'expense' && mw('회비 3만원')?.ask === true && mw('컨설팅비 300만 원') === null && mw('월급 600만 원') === null &&
+      commandHandoff('점심값 2만 원', D, { allowAssistant: true, clients: cs }) === null,
+    [mw('택시비 만오천원 썼어'), mw('점심값 2만 원'), mw('컨설팅비 300만 원')],
+  )
+  const t3 = p('음 내일 세 시에 한솔테크 미팅 잡아 줘')
+  const t12 = p('내일 열두 시 점심 약속')
+  const tc = p('3시에 다움에너지 통화 넣어 줘')
+  check(
+    "D-830 시각: '세 시에 · 열두 시 · 두 시 반' → 3시 · 12시 · 2시 반(한시도 · 임시는 그대로) · 날짜 없이 시각만 말한 '3시에 ○○ 통화 넣어 줘' 는 오늘 할 일 · '…다고 적어 줘' 는 아님",
+    normalizeSpoken('내일 세 시에 미팅') === '내일 3시에 미팅' && normalizeSpoken('두 시 반에 통화') === '2시 반에 통화' && normalizeSpoken('열두 시 점심') === '12시 점심' && normalizeSpoken('한시도 못 쉬었어') === '한시도 못 쉬었어' && normalizeSpoken('임시 저장') === '임시 저장' &&
+      t3?.kind === 'todo' && t3.items[0].content === '3시 한솔테크 미팅' && t3.items[0].date === '2026-12-10' && t12?.kind === 'todo' && t12.ask === true && t12.items[0].content.startsWith('12시') &&
+      tc?.kind === 'todo' && !tc.ask && tc.items[0].date === D && tc.items[0].content === '3시 다움에너지 통화' && k('한솔테크 대표님이 3시에 전화 달라고 하셨다고 적어 줘') !== 'todo',
+    [t3, t12, tc],
+  )
+  const bare = p('한솔테크')
+  const what = p('한솔테크 어떤 회사야')
+  check(
+    "D-830 업체 이름만: '한솔테크 · 한솔테크는? · 다움에너지요' → 그 업체 한눈에 한 장(전화 · 다음 할 일 · 서류 · 돈) · 두 글자 앞부분('한솔')은 받지 않음 · 찾기 · 다른 대화창은 가로채지 않음 · '○○ 어떤 회사야' → 업종 · 직원 수 · 설립일 · 영업 단계",
+    bare?.kind === 'client' && bare.ask.kind === 'info' && bare.ask.bare === true && bare.ask.fields.includes('phone') && k('한솔테크는?') === 'client:info' && k('다움에너지요') === 'client:info' && k('한솔') === 'null' &&
+      commandHandoff('한솔테크', D, { allowAssistant: true, clients: cs }) === null && commandHandoff('한솔테크', D, { allowAssistant: false, basic: true, toToday: true, clients: cs }) === null &&
+      what?.kind === 'client' && what.ask.kind === 'info' && what.ask.fields.join() === 'industry,staff,founded,stage' && !what.ask.bare,
+    [bare, what],
+  )
+  const c1 = p('내일 미팅 취소해 줘')
+  const c2 = p('한솔테크 미팅 취소됐어')
+  check(
+    "D-830 약속 취소: '내일 미팅 취소해 줘 · ○○ 미팅 취소됐어' → 지우지 않고 지우는 곳 안내(일정) · '방금 거 취소해 줘' 는 되돌리기 그대로 · '미팅 취소해도 돼?' · '취소됐다고 메모해 줘' 는 아님",
+    c1?.kind === 'refuse' && c1.cmd.cancel === true && c1.cmd.target === 'todo' && c2?.kind === 'refuse' && c2.cmd.clientId === 'c1' && k('방금 거 취소해 줘') === 'undo' && k('미팅 취소해도 돼?') === 'null' && k('한솔테크 미팅 취소됐다고 메모해 줘') === 'memo',
+    [c1, c2, k('미팅 취소해도 돼?')],
+  )
+  const m1 = p('한솔테크 메모 대표님이 다음 달에 다시 연락 달라고 하심')
+  const m2 = p('메모: 견적서 금요일까지 보내기')
+  check(
+    "D-830 말끝 없는 메모: '○○ 메모 …' · '메모: …' → 메모('메모' 앞은 업체 이름뿐일 때만) · '○○ 메모 뭐 있어 · 메모 보여 줘 · 메모 기능 있어 · 오늘 회의 메모 정리해 줘' 는 아님",
+    m1?.kind === 'memo' && m1.cmd.clientId === 'c1' && m1.cmd.content === '대표님이 다음 달에 다시 연락 달라고 하심' && m2?.kind === 'memo' && m2.cmd.clientId === null && m2.cmd.content === '견적서 금요일까지 보내기' &&
+      k('한솔테크 메모 뭐 있어') !== 'memo' && k('한솔테크 메모 보여 줘') !== 'memo' && k('메모 기능 있어') !== 'memo' && k('오늘 회의 메모 정리해 줘') !== 'memo',
+    [m1, m2, k('한솔테크 메모 뭐 있어'), k('오늘 회의 메모 정리해 줘')],
+  )
+  check(
+    "D-830 그 밖의 흔한 말: '내일 오전에 뭐 있어 · 금요일 오후에 뭐 있지' → 그날 일정 · '뒤로' → 뒤로 가기 · '화면이 너무 좁아 / 넓어' → 본문 폭 · '무슨 기능 있어' → 도움말 · '시작하는 법 알려 줘' → 사용법 안내 · '내 상담 링크 뭐야' → 기초 7가지 · 고객 계정 '언제까지 쓸 수 있어' → 이용 기간(대표 계정은 보통 물음)",
+    k('내일 오전에 뭐 있어') === 'schedule' && k('금요일 오후에 뭐 있지') === 'schedule' && k('뒤로') === 'nav' && k('화면이 너무 좁아') === 'setting' && k('화면이 너무 넓어') === 'setting' && k('무슨 기능 있어') === 'help' && k('시작하는 법 알려 줘') === 'open:/guide' &&
+      k('내 상담 링크 뭐야') === 'open:/marketing/basics' && k('언제까지 쓸 수 있어', true) === 'account:plan' && k('언제까지 쓸 수 있어') === 'null' && k('앞으로') === 'null',
+    ['내일 오전에 뭐 있어', '뒤로', '화면이 너무 좁아', '무슨 기능 있어', '시작하는 법 알려 줘', '내 상담 링크 뭐야'].map((q) => `${q} → ${k(q)}`),
   )
 }
 
