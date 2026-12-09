@@ -636,6 +636,22 @@ setEnv()
   await page.getByTestId('home-quick-card').getByTestId('cmd-undo').click()
   await page.waitForFunction(() => !document.querySelector('[data-testid="home-quick"]'), null, { timeout: 10000 })
 
+  // FU1 ~ FU3 D-833 이어 묻기 — 앞 말의 업체 · 때를 이어받는다(내 말풍선에 온전한 말로 보인다)
+  await say('한솔테크 전화번호 뭐야')
+  const fu1 = await say('주소는?')
+  check("FU1 '한솔테크 전화번호 뭐야' 다음 '주소는?' → 내 말풍선 '한솔테크(주) 주소는?' · 그 업체 주소 한 줄", (await lastRun().getByTestId('home-ask-run-q').innerText()).includes('한솔테크(주) 주소는?') && (await fu1.getByTestId('cmd-title').innerText()).includes('한솔테크') && (await fu1.getByTestId('cmd-row').allInnerTexts()).some((r) => r.includes('주소')), await fu1.innerText())
+  await say('오늘 일정 뭐 있어')
+  await input.fill('내일은?')
+  await page.getByTestId('home-ask-send').click()
+  await page.waitForFunction(() => { const runs = document.querySelectorAll('[data-testid="home-ask-run"]'); const last = runs[runs.length - 1]; return !!last && (last.querySelector('[data-testid="home-ask-run-q"]')?.textContent ?? '').includes('내일 일정 뭐 있어') && !!last.querySelector('[data-testid="cmd-result"]') }, null, { timeout: 10000 })
+  check("FU2 '오늘 일정 뭐 있어' 다음 '내일은?' → '내일 일정 뭐 있어' 로 일정 한 장", (await lastRun().getByTestId('cmd-result').getAttribute('data-kind')) === 'schedule' && /내일/.test(await lastRun().getByTestId('cmd-title').innerText()), await lastRun().innerText())
+  // 바꾸는 말은 이어받지 않는다 — '한솔테크 전화번호 뭐야' 다음 '메모해 줘 …' 는 업체 없는 메모
+  await say('한솔테크 전화번호 뭐야')
+  const fu3 = await quickSay('메모해 줘 내일 은행 가기')
+  check("FU3 묻는 말 다음의 '메모해 줘 …' 는 그 업체에 적지 않는다(업체 없는 메모)", !(await fu3.innerText()).includes('한솔테크'), await fu3.innerText())
+  await page.getByTestId('home-quick-card').getByTestId('cmd-undo').click()
+  await page.waitForFunction(() => !document.querySelector('[data-testid="home-quick"]'), null, { timeout: 10000 })
+
   // K1 ~ K3 D-781 말로 세금 계산기 돌리기 — 계산기 자신의 식 · 같은 값으로 계산기 열기
   const k1 = await say('가지급금 3억이면 손실 얼마야')
   const k1rows = await k1.getByTestId('cmd-row').allInnerTexts()

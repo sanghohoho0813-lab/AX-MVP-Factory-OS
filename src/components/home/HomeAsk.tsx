@@ -13,6 +13,7 @@ import { useSenderLine } from '../layout/useCurrentUser'
 import { createJournalEntry } from '../../services/journalService'
 import type { TodoCommandItem } from '../../services/homeAsk/todoCommand'
 import { compoundParts, type CompoundPart } from '../../services/command/compound'
+import { followUp, type LastSay } from '../../services/command/followUp'
 import { planCommand, type CommandPlan } from '../../services/command/router'
 import { guideResult, guideSubject } from '../../services/command/guideCommand'
 import { loadGrantNotices, loadUploadWaiting, runCommand, runnable } from '../../services/command/runner'
@@ -408,10 +409,15 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
     setNextSays(parts.slice(done).map((x) => x.text))
     return true
   }
-  const submit = (raw: string, keepNext = false) => {
+  // D-833 이어 묻기 — 앞에 한 말(10분 안)을 이어받아 '주소는?' · '내일은?' · '다움에너지는?' 을 온전한 말로 고쳐 같은 길로(묻는 말만 이어받는다)
+  const lastSay = useRef<LastSay | null>(null)
+  const submit = (said: string, keepNext = false) => {
     // D-770 답을 소리로 듣는 중이면 — 누른 이 순간에 소리 길을 열어 둔다(휴대폰은 누른 순간에만 열린다)
     primeSpeech()
     if (!keepNext) setNextSays([])
+    const follow = docs.length > 0 ? null : followUp(said, lastSay.current, Date.now(), planCtxNow())
+    const raw = follow ? follow.text : said
+    if (raw.trim()) lastSay.current = { q: raw.trim(), at: Date.now() }
     const parts = docs.length > 0 ? null : compoundParts(raw, planCtxNow())
     if (parts && runParts(parts)) return
     if (command(raw)) return

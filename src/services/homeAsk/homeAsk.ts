@@ -43,7 +43,7 @@ function stripParticle(t: string): string {
   return t.replace(/(에서|에게|한테|께서|으로|이랑|하고|까지|부터|이나|라도|은|는|이|가|을|를|에|의|와|과|랑|로|도|만|께)$/u, '')
 }
 
-function tokensOf(text: string): string[] {
+export function tokensOf(text: string): string[] {
   return String(text ?? '')
     .split(/[^0-9A-Za-z가-힣㈜]+/u)
     .map((t) => stripParticle(t.trim()))
