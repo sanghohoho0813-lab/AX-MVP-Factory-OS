@@ -31,7 +31,9 @@ export function TodoEditCard({ state, today, clientName, onPick, onUndo, onClose
   const move = cmd.action === 'move'
   // D-849 다시 열기(끝낸 할 일 → 남은 할 일)
   const reopen = cmd.action === 'reopen'
-  const doing = cmd.time ? '시각을 바꿔요' : move ? '옮겨요' : reopen ? '다시 열어요' : '끝내요'
+  // D-850 중요 표시(꼬리표) 달기 · 빼기
+  const mark = cmd.action === 'mark'
+  const doing = cmd.time ? '시각을 바꿔요' : move ? '옮겨요' : reopen ? '다시 열어요' : mark ? (cmd.mark ? '표시를 달아요' : '표시를 빼요') : '끝내요'
   const head =
     phase === 'finding'
       ? '할 일을 찾는 중…'
@@ -55,7 +57,7 @@ export function TodoEditCard({ state, today, clientName, onPick, onUndo, onClose
             <ul className="flex flex-col divide-y divide-slate-100 rounded-(--radius-control) border border-slate-200">
               {applied.slice(0, 6).map(({ before, after }) => (
                 <li key={after.id} className="flex min-w-0 flex-col gap-0.5 px-2.5 py-2" data-testid={`${testId}-row`}>
-                  <span className={`t-body break-keep ${move || reopen ? 'text-slate-900' : 'text-slate-500 line-through'}`}>{after.content}</span>
+                  <span className={`t-body break-keep ${move || reopen || mark ? 'text-slate-900' : 'text-slate-500 line-through'}`}>{after.content}</span>
                   <span className="t-meta break-keep text-slate-500">
                     {move ? (cmd.time && dayOf(before, today) === dayOf(after, today) ? `전에: ${before.content}` : `${dayOf(before, today)} → ${dayOf(after, today)}`) : meta(after)}
                   </span>

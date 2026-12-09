@@ -332,6 +332,25 @@ setEnv()
   check("T5 '대표님한테 그 얘기 했어'(맞는 할 일 없음) → 끝내기 판 0 · 보통 물음으로 답(AI 꺼져 있으면 규칙 답)", (await card.count()) === 0 && (await page.getByTestId('home-ask-turn').count()) === turns0 + 1)
   check('T6 저녁 운동은 그대로(다른 할 일은 안 건드림)', (await entry('vt3')).completed === false && (await entry('vt3')).dueDate === today)
 
+  // T7 D-850 말로 중요 표시(꼬리표) — '○○ 중요 표시해 줘' → 그 할 일에 빨강 표시(할 일 창의 색 고르기와 같은 창고) · [되돌리기] · '파란색으로 표시해 줘' · '표시 빼 줘'
+  const markOf = (id) => page.evaluate((id) => { for (const k of Object.keys(localStorage)) { if (!k.includes('todo.marks')) continue; try { const v = JSON.parse(localStorage.getItem(k) ?? '{}'); if (v && v[id]) return v[id].color ?? null } catch { /* 다음 키 */ } } return null }, id)
+  const sayEdit = async (text, re) => {
+    await input.fill(text)
+    await page.getByTestId('home-ask-send').click()
+    await page.waitForFunction((src) => document.querySelector('[data-testid="home-todo-edit"]')?.getAttribute('data-phase') === 'done' && new RegExp(src).test(document.querySelector('[data-testid="home-todo-edit-head"]')?.textContent ?? ''), re.source, { timeout: 8000 })
+  }
+  await sayEdit('저녁 운동 중요 표시해 줘', /빨강 표시를 달았어요/)
+  check("T7 '저녁 운동 중요 표시해 줘' → 그 할 일에 빨강 표시 · '할 일 1개에 빨강 표시를 달았어요' · 할 일 글 · 기한 · 완료는 그대로", (await markOf('vt3')) === 'red' && (await entry('vt3')).completed === false && (await entry('vt3')).dueDate === today && (await entry('vt3')).content === '저녁 운동', await markOf('vt3'))
+  await shot(card, 'todo-edit-mark-390')
+  await page.getByTestId('home-todo-edit-undo').click()
+  await page.waitForFunction(() => !document.querySelector('[data-testid="home-todo-edit"]'), null, { timeout: 5000 })
+  check('T7b [되돌리기] → 표시가 다시 없음', (await markOf('vt3')) === null, await markOf('vt3'))
+  await sayEdit('저녁 운동 파란색으로 표시해 줘', /파랑 표시를 달았어요/)
+  const blue = await markOf('vt3')
+  await sayEdit('저녁 운동 표시 빼 줘', /표시를 뺐어요/)
+  check("T7c '저녁 운동 파란색으로 표시해 줘' → 파랑 · '저녁 운동 표시 빼 줘' → 표시 없음", blue === 'blue' && (await markOf('vt3')) === null, [blue, await markOf('vt3')])
+  await page.getByTestId('home-todo-edit-close').click()
+
   // E7 종 — 지난번에 안 본 끝난 작업이 새로 고쳐도 남아 있음 → 누르면 그 화면 · 종에서 빠짐
   await page.locator('button[aria-label^="챙길 것"]').first().click()
   await page.getByTestId('bell-job').first().waitFor({ timeout: 5000 })

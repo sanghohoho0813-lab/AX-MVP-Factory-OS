@@ -17,7 +17,10 @@ import type { JournalEntry } from '../../types/bridge'
 import { isDailyTodo, todoDoneOn } from '../journalKind'
 import { askish, negated } from '../command/spoken'
 
-export type TodoEditAction = 'done' | 'move' | 'reopen'
+export type TodoEditAction = 'done' | 'move' | 'reopen' | 'mark'
+/** D-850 중요 표시 색 — services/todoMarks 의 MarkColor 와 같은 값(길잡이를 가볍게 두려고 여기 한 벌 · 시험이 같은지 본다) */
+export type TodoMarkColor = 'red' | 'orange' | 'blue' | 'green'
+export const TODO_MARK_WORD: Record<TodoMarkColor, string> = { red: '빨강', orange: '주황', blue: '파랑', green: '초록' }
 export type TodoEditScope = 'today' | 'tomorrow' | 'overdue' | 'any'
 
 export interface TodoEditCommand {
@@ -30,6 +33,8 @@ export interface TodoEditCommand {
   shift?: number
   /** D-849 '방금 넣은 거 · 아까 넣은 할 일 · 마지막에 넣은 거' — 낱말 대신 가장 최근에 넣은 할 일 하나 */
   recent?: boolean
+  /** D-850 mark — 달 색('중요 · 급한 · 별표' 는 빨강) · null 이면 표시를 뺀다 */
+  mark?: TodoMarkColor | null
   /** D-848 move — 바꿀 시각('오후 4시' · '3시 반') — 할 일 글 맨 앞의 시각을 바꾼다(날짜는 `to` 가 있을 때만) */
   time?: string
   clientId: string | null
@@ -114,6 +119,17 @@ const REOPEN_NOT = /(계약\s*완료|입금|수금|결제|받음|보냄|보냈�
 const REOPEN_PHRASE =
   /(?:완료|끝낸\s*(?:거|것)|끝난\s*(?:거|것)|끝냄|체크)\s*(?:를|을|한\s*(?:거|것))?\s*(?:취소|해제|풀어|빼)\S*|다시\s*(?:살려|되살려)\S*|(?:미완료|진행\s*중|안\s*끝난\s*(?:걸|것으)|아직\s*안\s*(?:한|끝난)\s*(?:걸|것으)|안\s*한\s*(?:걸|것으))로\s*(?:해|바꿔|돌려|표시)\S*|(?:아직\s*)?(?:안|못)\s*(?:끝났|끝냈|했|마쳤)\S*/g
 const REOPEN_FILLER = /(?:해\s*)?(?:줘요|줘|주세요|줄래|둬|놔)(?=\s|$)|(?:^|\s)(?:다시|그거|이거|것|거|건|아직)(?=\s|$)/g
+/**
+ * D-850 중요 표시(D-755 꼬리표)를 말로 — '○○ 중요 표시해 줘 · 급한 걸로 표시해 줘 · 별표 해 줘 · 빨간색으로 표시해 줘 · 초록색 꼬리표 달아 줘'.
+ * '표시 · 별표 · 꼬리표' 가 있어야 한다('테마 초록으로 해 줘 · 중요해' 는 아니다) · '체크 표시 · 했다고 표시' 는 끝내기(DONE_SAY).
+ */
+const MARK_HEAD = '(?:(?:중요|급한\\s*(?:걸|거|일|것)?|긴급|우선(?:순위)?)\\s*(?:으로|로|하다고)?\\s*(?:표시|마크|꼬리표)|별표|(?:빨간|주황|파란|초록|노란)\\s*색?\\s*(?:으로|로)?\\s*(?:표시|꼬리표|마크|점)|(?:빨강|파랑|녹색|주황)\\s*(?:으로|로)?\\s*(?:표시|꼬리표|마크|점))'
+const MARK_SAY = new RegExp(`${MARK_HEAD}\\s*(?:를|을)?\\s*(?:해|달아|붙여|쳐|찍어|해\\s*놔|해\\s*둬)?\\s*(?:줘요|줘|주세요|줄래|놔|둬)`)
+const MARK_OFF = /(?:중요\s*표시|중요|별표|표시|꼬리표|마크)\s*(?:를|을)?\s*(?:빼|풀어|해제|없애|떼)\s*(?:해\s*)?(?:줘요|줘|주세요|줄래|놔|둬|$)/
+const MARK_COLOR: readonly [RegExp, TodoMarkColor][] = [[/주황/, 'orange'], [/파란|파랑/, 'blue'], [/초록|녹색/, 'green'], [/빨간|빨강/, 'red']]
+/** 표시 말에서 뗄 것 — 먼저 말 덩어리('중요 표시 빼 · 빨간색으로 표시해'), 그다음 말끝 · 군말 */
+const MARK_PHRASE = new RegExp(`(?:중요\\s*표시|중요|별표|표시|꼬리표|마크)\\s*(?:를|을)?\\s*(?:빼|풀어|해제|없애|떼)\\S*|${MARK_HEAD}\\S*`, 'g')
+const MARK_FILLER = /(?:(?:해|달아|붙여|쳐|찍어)\s*)?(?:줘요|줘|주세요|줄래|둬|놔)(?=\s|$)|(?:^|\s)(?:좀|것|거|건|그거|이거)(?=\s|$)/g
 /** D-849 '방금 넣은 거 · 아까 적은 할 일 · 마지막에 넣은 거 · 방금 거' — 가장 최근에 넣은 할 일('마지막 할 일' 은 목록의 끝 줄일 수도 있어 받지 않는다 · D-817) */
 const RECENT =
   /(?:^|\s)(?:(?:방금|아까|좀\s*전에?|조금\s*전에?)\s*(?:(?:넣은|적은|추가한|등록한|만든|올린|말한)\s*)?|(?:마지막에|마지막으로|맨\s*나중에|제일\s*나중에)\s*(?:넣은|적은|추가한|등록한|만든|올린)\s*)(?:거|것|건|할\s*일|일정|약속|그거)(?:을|를|은|는|도)?(?=\s|$)/
@@ -150,6 +166,17 @@ export function todoEditCommand(text: string, today: string, clients: readonly N
     return { action: 'reopen', words: rw, to: '', clientId: rid, all: false, scope: 'any', casual: false, heard: `${rw.length ? `'${rw.join(' ')}'` : '그 업체 할 일'} 다시 열기` }
   }
   if (negated(t)) return null
+  // D-850 중요 표시 달기 · 빼기 — 무엇에 달지 말하지 않았으면 하지 않는다
+  const markOff = MARK_OFF.test(t) && !/(?:체크|완료)\s*(?:표시)?\s*(?:를|을)?\s*(?:빼|풀어|해제)/.test(t)
+  if (markOff || MARK_SAY.test(t)) {
+    const mids = findClients(t, clients, aliases)
+    const mid = mids.length === 1 ? mids[0] : null
+    const mw = wordsOf(stripTodoWords(t.replace(MARK_PHRASE, ' ')).replace(MARK_FILLER, ' ').replace(/[.,!~?]/g, ' '))
+    if (!mw.length && !mid) return null
+    const mark: TodoMarkColor | null = markOff ? null : (MARK_COLOR.find(([re]) => re.test(t))?.[1] ?? 'red')
+    const what = mw.length ? `'${mw.join(' ')}'` : '그 업체 할 일'
+    return { action: 'mark', words: mw, to: '', clientId: mid, all: false, scope: 'any', casual: false, mark, heard: mark ? `${what} ${TODO_MARK_WORD[mark]} 표시` : `${what} 표시 빼기` }
+  }
   // D-839 '○○ 설립일 3월 5일로 바꿔 줘' 는 회사 정보를 고치라는 말이다 — 할 일 옮기기가 아니다(해를 말했으면 업체 정보 고치기가 먼저 받는다)
   if (/(?:설립일|개업일|창립일|사업자\s*(?:등록)?\s*번호)/.test(t) && /(?:바꿔|고쳐|수정|변경|정정)/.test(t)) return null
   // D-848 하루보다 짧게 미루라는 말('30분 미뤄 줘 · 한 시간 뒤로 · 오후로 미뤄 줘')은 날짜를 옮기라는 말이 아니다 — 전에는 **내일**로 옮겼다(대화가 받는다)
@@ -277,9 +304,11 @@ function postponedDue(dueDate: string, today: string): string {
 }
 
 /** 이 할 일에 줄 고친 칸 — 끝내기 · 옮기기 */
-export function todoEditPatch(cmd: Pick<TodoEditCommand, 'action' | 'to' | 'shift' | 'time'>, e: JournalEntry, today: string): Partial<JournalEntry> {
+export function todoEditPatch(cmd: Pick<TodoEditCommand, 'action' | 'to' | 'shift' | 'time' | 'mark'>, e: JournalEntry, today: string): Partial<JournalEntry> {
   if (cmd.action === 'done') return { completed: true }
   if (cmd.action === 'reopen') return { completed: false }
+  // D-850 중요 표시는 업무 일기 표가 아니라 표시 창고(todoMarks)에 — 여기서 고칠 칸은 없다
+  if (cmd.action === 'mark') return {}
   // D-848 시각만 바꾸는 말은 날짜를 건드리지 않는다(전에는 못 알아들었다) · 날짜도 말했으면 그날로
   if (cmd.time) return { content: withTodoTime(e.content, cmd.time), ...(cmd.to ? { dueDate: cmd.to } : {}), completed: false }
   // D-848 날 수로 미루기 — 놓인 날(지났으면 오늘)에서 그만큼 뒤
@@ -292,7 +321,8 @@ export function todoEditPatch(cmd: Pick<TodoEditCommand, 'action' | 'to' | 'shif
 }
 
 /** '끝냈어요' · '내일로 옮겼어요' · '12/12로 옮겼어요' */
-export function todoEditDoneText(cmd: Pick<TodoEditCommand, 'action' | 'to' | 'time'>, n: number, today: string, firstTo = ''): string {
+export function todoEditDoneText(cmd: Pick<TodoEditCommand, 'action' | 'to' | 'time' | 'mark'>, n: number, today: string, firstTo = ''): string {
+  if (cmd.action === 'mark') return cmd.mark ? `할 일 ${n}개에 ${TODO_MARK_WORD[cmd.mark]} 표시를 달았어요` : `할 일 ${n}개의 표시를 뺐어요`
   if (cmd.action === 'done') return `할 일 ${n}개를 끝냈어요`
   if (cmd.action === 'reopen') return `할 일 ${n}개를 다시 열었어요`
   if (cmd.time) return `할 일 ${n}개를 ${cmd.to ? `${dayWord(cmd.to, today)} ` : ''}${josa(cmd.time, '으로/로')} 바꿨어요`

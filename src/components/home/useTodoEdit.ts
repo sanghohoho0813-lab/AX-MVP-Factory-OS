@@ -7,6 +7,7 @@ import { useRef, useState } from 'react'
 import { updateJournalEntry } from '../../services/journalService'
 import { dailyPatch, isDailyTodo, todoDoneOn, touchesDaily } from '../../services/journalKind'
 import { recordMove, todoDay } from '../../services/todoTrail'
+import { markOf, readMarks, setMark, type MarkColor } from '../../services/todoMarks'
 import { matchTodoEdit, todoEditDoneText, todoEditPatch, type TodoEditCommand } from '../../services/homeAsk/todoEdit'
 import { nowIso, todayLocalDate } from '../../lib/appClock'
 import { errorText } from '../../lib/errorText'
@@ -21,8 +22,8 @@ export interface TodoEditState {
   q: string
   cmd: TodoEditCommand
   phase: TodoEditPhase
-  /** 바꾼 할 일 — 되돌리기용(바꾸기 전 · 뒤) */
-  applied: { before: JournalEntry; after: JournalEntry }[]
+  /** 바꾼 할 일 — 되돌리기용(바꾸기 전 · 뒤) · D-850 중요 표시를 바꿨으면 전의 색(없었으면 null) */
+  applied: { before: JournalEntry; after: JournalEntry; prevMark?: MarkColor | null }[]
   /** 고르기 · 못 찾았을 때 보여 줄 할 일 */
   choices: JournalEntry[]
   busy: boolean
@@ -65,6 +66,13 @@ export function useTodoEdit(deps: TodoEditDeps) {
     let failure: unknown = null
     for (const e of targets) {
       try {
+        // D-850 중요 표시 — 업무 일기 표가 아니라 표시 창고(할 일 창의 색 고르기와 같은 함수)
+        if (base.cmd.action === 'mark') {
+          const prevMark = markOf(readMarks(), e.id)
+          setMark(e.id, base.cmd.mark ?? null)
+          applied.push({ before: e, after: e, prevMark })
+          continue
+        }
         const raw = todoEditPatch(base.cmd, e, today)
         const patch = base.cmd.action === 'done' ? dailyPatch(e, raw, today, nowIso()) : raw
         const after = await updateJournalEntry(e, patch)
@@ -133,6 +141,11 @@ export function useTodoEdit(deps: TodoEditDeps) {
     const left: TodoEditState['applied'] = []
     for (const a of applied) {
       try {
+        // D-850 중요 표시는 전의 색으로
+        if (a.prevMark !== undefined) {
+          setMark(a.before.id, a.prevMark)
+          continue
+        }
         // D-848 시각을 바꿨으면 글도 그때로
         await updateJournalEntry(a.after, { completed: a.before.completed, completedAt: a.before.completedAt, dueDate: a.before.dueDate, ...(a.after.content !== a.before.content ? { content: a.before.content } : {}) })
         if (move && a.after.dueDate) recordMove(a.before.id, a.after.dueDate, todoDay(a.before))

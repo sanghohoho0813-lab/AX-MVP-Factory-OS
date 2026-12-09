@@ -2861,5 +2861,37 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   check("D-849 '방금 넣은 할 일 지워 줘' — 방금 한 일이 비용 적기면 되돌리지 않고 무엇인지 알려 준다(전에는 그 비용을 되돌렸다) · 종류가 같거나 말하지 않았으면 그대로 되돌린다", other === '비용 적기 — 할 일 관리 앱' && same === '' && none === '' && todoOk === '' && ran === 10, [other, same, none, todoOk, ran])
 }
 
+// ---------- D-850 말로 할 일 중요 표시(꼬리표) 달기 · 빼기 ----------
+{
+  const T = '2026-12-09'
+  const cs = [{ id: 'c3', companyName: '한솔테크(주)' }]
+  const { TODO_MARK_WORD, todoEditPatch: patch, todoEditDoneText: doneText, matchTodoEdit: match } = await import('../homeAsk/todoEdit')
+  const { MARK_LABEL } = await import('../todoMarks')
+  const rd = (q: string) => {
+    const p = planCommand(q, { today: T, clients: cs })
+    return p?.kind === 'todo-edit' ? `${p.cmd.action}|${p.cmd.action === 'mark' ? String(p.cmd.mark) : ''}|${p.cmd.words.join(' ')}` : `(${p?.kind ?? 'null'})`
+  }
+  const table: [string, string][] = [
+    ['세무사 통화 중요 표시해 줘', 'mark|red|세무사 통화'], ['세무사 통화 중요로 표시해 줘', 'mark|red|세무사 통화'], ['세무사 통화 급한 걸로 표시해 줘', 'mark|red|세무사 통화'], ['세무사 통화 별표 해 줘', 'mark|red|세무사 통화'], ['세무사 통화에 별표 쳐 줘', 'mark|red|세무사 통화'],
+    ['세무사 통화 빨간색으로 표시해 줘', 'mark|red|세무사 통화'], ['세무사 통화 주황색 표시해 줘', 'mark|orange|세무사 통화'], ['세무사 통화 파란색으로 표시해 줘', 'mark|blue|세무사 통화'], ['세무사 통화 초록색 꼬리표 달아 줘', 'mark|green|세무사 통화'],
+    ['세무사 통화 중요 표시 빼 줘', 'mark|null|세무사 통화'], ['세무사 통화 별표 빼 줘', 'mark|null|세무사 통화'], ['세무사 통화 표시 풀어 줘', 'mark|null|세무사 통화'], ['세무사 통화 중요 표시 해제해 줘', 'mark|null|세무사 통화'],
+    // 받지 않는 것 — 무엇에 달지 안 말함 · 해도 되냐 · 하지 마 · 표시라는 말이 없음
+    ['중요 표시해 줘', '(null)'], ['세무사 통화 중요 표시해도 돼?', '(null)'], ['세무사 통화 중요 표시하지 마', '(null)'], ['테마 초록으로 바꿔 줘', '(setting)'],
+    // 있던 것 그대로 — '체크 표시 · 했다고 표시' 는 끝내기
+    ['세무사 통화 체크 표시해 줘', 'done||세무사 통화'], ['세무사 통화 했다고 표시해 줘', 'done||세무사 통화'],
+  ]
+  const bad = table.filter(([q, w]) => rd(q) !== w).map(([q, w]) => `${q} → ${rd(q)}(바라는 것 ${w})`)
+  const notMark = ['중요한 할 일 뭐 있어', '세무사 통화 중요해', '한솔테크 중요 고객으로 표시해 줘', '테마 초록색으로 해 줘'].filter((q) => { const p = planCommand(q, { today: T, clients: cs }); return p?.kind === 'todo-edit' && p.cmd.action === 'mark' })
+  const je = (id: string, content: string) => ({ id, entryType: 'follow_up', content, dueDate: T, entryDate: T, completed: false, completedAt: null, pinned: false, clientId: null, createdAt: '2026-12-01T00:00:00.000Z' }) as unknown as JournalEntry
+  const list = [je('a', '세무사 통화'), je('b', '잔금 청구')]
+  const cmd = (planCommand('세무사 통화 중요 표시해 줘', { today: T, clients: cs }) as { cmd: Parameters<typeof match>[0] }).cmd
+  check(
+    `D-850 말로 중요 표시 ${table.length}가지 — '○○ 중요 표시해 줘 · 별표 해 줘'(빨강) · '파란색으로 표시해 줘'(그 색) · '표시 빼 줘'(지움) · 무엇인지 안 말했거나 '표시' 가 없으면 받지 않음 · '체크 표시 · 했다고 표시' 는 끝내기 그대로 · 색 이름은 할 일 창과 같은 말 · 고칠 칸 없음(표시 창고에)`,
+    bad.length === 0 && notMark.length === 0 && JSON.stringify(TODO_MARK_WORD) === JSON.stringify(MARK_LABEL) && match(cmd, list, T).picked.map((e) => e.id).join() === 'a' && Object.keys(patch({ action: 'mark', to: '', mark: 'red' }, list[0], T)).length === 0 &&
+      doneText({ action: 'mark', to: '', mark: 'red' }, 1, T) === '할 일 1개에 빨강 표시를 달았어요' && doneText({ action: 'mark', to: '', mark: null }, 2, T) === '할 일 2개의 표시를 뺐어요',
+    [bad, notMark, TODO_MARK_WORD],
+  )
+}
+
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)
