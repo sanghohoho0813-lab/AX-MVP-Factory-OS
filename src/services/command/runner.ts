@@ -162,7 +162,14 @@ export async function runCommand(plan: CommandPlan, env: RunEnv): Promise<Comman
         return result
       }
       const moneyInput = { records: env.records ?? [], subscriptions: m?.subscriptions ?? [], expenses: m?.expenses ?? [], settings: m?.settings ?? DEFAULT_SETTINGS, incomes: m?.incomes ?? [] }
-      if (plan.ask.year) {
+      if (plan.ask.spend) {
+        // D-845 쓴 돈을 기간 · 갈래로 — 매출 · 비용 화면의 줄(costInMonth lines)을 그 기간의 달마다 모아 걸러 더한다(새 계산 0)
+        const [{ spendResult }, { costInMonth }] = await Promise.all([import('./askCommand'), import('../finance/financeCore')])
+        const sp = plan.ask.spend
+        const yms: string[] = []
+        for (let [yy, mm] = sp.from.slice(0, 7).split('-').map(Number); `${yy}-${String(mm).padStart(2, '0')}` <= sp.to.slice(0, 7) && yms.length < 24; mm === 12 ? ((yy += 1), (mm = 1)) : (mm += 1)) yms.push(`${yy}-${String(mm).padStart(2, '0')}`)
+        result = spendResult(sp, yms.flatMap((ym) => costInMonth(moneyInput, ym).lines))
+      } else if (plan.ask.year) {
         // D-832 한 해 — 그 해 열두 달의 달 요약을 더한 한 장(매출 · 비용 화면과 같은 함수)
         const { moneyYearResult } = await import('./askCommand')
         const y = plan.ask.year

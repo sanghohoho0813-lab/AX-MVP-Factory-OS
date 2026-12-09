@@ -2680,5 +2680,62 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   check('D-844 명절 날짜는 공휴일 표 그대로(새 사실을 짓지 않는다) — 설날 · 추석 · 표에 없는 해는 읽지 않음', dot('설날에', T) === seol && dot('추석에', T) === chu && dot('설날에', '2028-01-05') === '' && dot('광복절에', T) === '2027-08-15' && dot('어린이날에', '2026-03-01') === '2026-05-05', [dot('설날에', T), seol, dot('추석에', T), chu, dot('설날에', '2028-01-05')])
 }
 
+// ---------- D-845 쓴 돈을 기간 · 갈래로 묻기 · 못 받은 돈 · 다음 달 ----------
+{
+  const T = '2026-12-09' // 수요일
+  const cs = [{ id: 'c3', companyName: '한솔테크(주)' }]
+  const { spendResult } = await import('../command/askCommand')
+  const mk = (q: string) => {
+    const p = planCommand(q, { today: T, clients: cs })
+    if (p?.kind !== 'money') return `(${p?.kind ?? 'null'})`
+    const sp = p.ask.spend
+    return sp ? `spend:${sp.from}~${sp.to}:${sp.category ?? ''}:${sp.word ?? ''}` : `${p.ask.ym}:${p.ask.focus}${p.ask.year ? `:y${p.ask.year}` : ''}`
+  }
+  const table: [string, string][] = [
+    ['오늘 쓴 돈 얼마야', 'spend:2026-12-09~2026-12-09::'], ['어제 얼마 썼어', 'spend:2026-12-08~2026-12-08::'], ['이번 주 쓴 돈 얼마야', 'spend:2026-12-07~2026-12-09::'], ['지난주 지출 얼마야', 'spend:2026-11-30~2026-12-06::'],
+    ['이번 달 식비 얼마 썼어', 'spend:2026-12-01~2026-12-31:meal:'], ['이번 달 교통비 얼마야', 'spend:2026-12-01~2026-12-31:travel:'], ['택시비 얼마 썼어', 'spend:2026-12-01~2026-12-31::택시'], ['커피값 얼마 썼어', 'spend:2026-12-01~2026-12-31::커피'],
+    ['주유비 이번 달 얼마야', 'spend:2026-12-01~2026-12-31::주유'], ['11월 택시비 얼마 썼어', 'spend:2026-11-01~2026-11-30::택시'], ['올해 식비 얼마 썼어', 'spend:2026-01-01~2026-12-09:meal:'], ['지난달 식비 얼마야', 'spend:2026-11-01~2026-11-30:meal:'],
+    ['못 받은 돈 얼마야', '2026-12:receivable'], ['다음 달 들어올 돈 얼마야', '2027-01:all'], ['다음 달 예상 매출 얼마야', '2027-01:revenue'],
+    // 한 달 숫자로 답하지 않는 것 — 짧은 기간의 매출 · 숫자 없는 분기
+    ['이번 주 매출 얼마야', '(null)'], ['오늘 얼마 벌었어', '(null)'], ['지난 분기 매출 얼마야', '(null)'],
+    // 있던 것 그대로
+    ['이번 달 비용 얼마야', '2026-12:cost'], ['이번 달 매출 얼마야', '2026-12:revenue'], ['지난달 비용 얼마 썼어', '2026-11:cost'], ['올해 매출 얼마야', '2026-01:revenue:y2026'], ['받을 돈 얼마야', '2026-12:receivable'],
+    ['한솔테크 계약금 얼마야', '(client)'], ['월급 600이면 세금 얼마야', '(salary)'], ['택시비 2만 원 적어 줘', '(money-write)'], ['회식비 20만 원 썼어', '(money-write)'], ['준비 얼마나 됐어', '(null)'], ['AI 얼마 썼어', '(null)'],
+  ]
+  const bad = table.filter(([q, w]) => mk(q) !== w).map(([q, w]) => `${q} → ${mk(q)}(바라는 것 ${w})`)
+  check(`D-845 돈 묻기 ${table.length}가지 — '오늘 · 어제 · 이번 주 · 지난주 쓴 돈' · '식비 · 교통비 · 택시비 · 커피값 얼마 썼어' 가 그 기간 · 갈래로(전에는 모두 **이번 달 전체** 나간 돈) · '못 받은 돈' · '다음 달 들어올 돈'(전에는 이번 달) / 짧은 기간의 매출 · 숫자 없는 분기는 한 달 숫자로 답하지 않음`, bad.length === 0, bad.slice(0, 8))
+  const line = (date: string, name: string, category: string, krw: number) => ({ id: `${date}${name}`, source: 'expense', date, name, category, krw, amount: krw, currency: 'KRW', payMethod: '', memo: '', clientId: '' }) as never
+  const lines = [line('2026-12-01', '점심', 'meal', 12000), line('2026-12-07', '택시비', 'travel', 20000), line('2026-12-08', '커피', 'meal', 5000), line('2026-12-09', '주유비', 'travel', 60000), line('2026-12-09', '택시', 'travel', 8000), line('2026-12-20', 'AI 구독', 'ai', 30000)]
+  const ask = (q: string) => { const p = planCommand(q, { today: T, clients: cs }); return p?.kind === 'money' && p.ask.spend ? spendResult(p.ask.spend, lines) : null }
+  const week = ask('이번 주 쓴 돈 얼마야')
+  const taxi = ask('택시비 얼마 썼어')
+  const meal = ask('이번 달 식비 얼마 썼어')
+  const none = ask('어제 통신비 얼마 썼어')
+  check(
+    'D-845 쓴 돈 한 장 — 매출 · 비용 화면의 줄을 걸러 더한 것(새 계산 0): 이번 주 93,000원 4건 · 택시비 28,000원 2건(이름에 든 낱말) · 식비 17,000원 2건(갈래) · 없으면 없다고 · AI 에 가는 글에 줄 이름 0',
+    !!week && week.title.startsWith('이번 주 쓴 돈 93,000원 — 4건') && week.rows.length === 4 && !!taxi && taxi.title.startsWith('이번 달(12월) 택시비 28,000원 — 2건') && !!meal && meal.title.startsWith('이번 달(12월) 식비 17,000원 — 2건') &&
+      !!none && /적힌 것이 없어요/.test(none.title) && none.rows.length === 0 && !/(택시|주유|점심|커피)/.test(week.aiText) && week.links?.[0]?.path === '/money',
+    [week?.title, taxi?.title, meal?.title, none?.title, week?.aiText],
+  )
+}
+
+// ---------- D-846 설정 말 빈칸 — 넣는 방식 · 소리 끄기 · 화면 폭 · 메뉴 ----------
+{
+  const T = '2026-12-09'
+  const st = (q: string) => {
+    const p = planCommand(q, { today: T, clients: [{ id: 'c3', companyName: '한솔테크(주)' }] })
+    return p?.kind === 'setting' ? `${p.cmd.key}=${'value' in p.cmd ? p.cmd.value : p.cmd.what}` : `(${p?.kind ?? 'null'})`
+  }
+  const table: [string, string][] = [
+    ['할 일 넣기 전에 확인해 줘', 'voice-todo=confirm'], ['할 일 넣을 때 물어봐 줘', 'voice-todo=confirm'], ['일정 넣기 전에 꼭 물어봐', 'voice-todo=confirm'],
+    ['할 일 넣을 때 물어보지 마', 'voice-todo=auto'], ['할 일 넣기 전에 확인하지 마', 'voice-todo=auto'],
+    ['읽어 주지 마', 'speak=off'], ['말하지 마', 'speak=off'], ['읽어 주지 마세요', 'speak=off'], ['화면 좁게', 'width=narrow'], ['화면 넓게', 'width=wide'], ['메뉴 다시 보여 줘', 'nav=open'],
+    // 있던 것 그대로 · 다른 말에 섞이면 아님
+    ['할 일 확인해 줘', '(schedule)'], ['오늘 할 일 확인해 줘', '(schedule)'], ['한솔테크에 말하지 마', '(null)'], ['글자 크게 해 줘', 'text-scale=up'], ['소리 꺼 줘', 'speak=off'], ['메뉴 접어 줘', 'nav=fold'], ['화면 넓게 하지 마', '(null)'],
+  ]
+  const bad = table.filter(([q, w]) => st(q) !== w).map(([q, w]) => `${q} → ${st(q)}(바라는 것 ${w})`)
+  check(`D-846 설정 말 ${table.length}가지 — '할 일 넣기 전에 확인해 줘'(전에는 **오늘 일정 한 장**으로 읽혔다) · '넣을 때 물어보지 마' · '읽어 주지 마 · 말하지 마' · '화면 좁게' · '메뉴 다시 보여 줘' / '할 일 확인해 줘' 는 일정 그대로`, bad.length === 0, bad)
+}
+
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)

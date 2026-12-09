@@ -469,7 +469,7 @@ export function settingCommand(text: string): SettingCommand | null {
     return null
   }
   // D-810 본문 폭(PC) — '화면 넓게 해 줘' · '본문 폭 좁게' · '화면 폭 보통으로'
-  if (/(본문|화면|내용)\s*(?:폭|너비)|^(?:화면|본문)\s*(?:좀\s*)?(?:더\s*)?(?:넓게|좁게)/.test(t) && DO.test(t)) {
+  if ((/(본문|화면|내용)\s*(?:폭|너비)|^(?:화면|본문)\s*(?:좀\s*)?(?:더\s*)?(?:넓게|좁게)/.test(t) && DO.test(t)) || /^(?:화면|본문)\s*(?:폭\s*)?(?:좀\s*)?(?:더\s*)?(?:넓게|좁게)$/.test(t)) {
     if (/넓/.test(t)) return { key: 'width', value: 'wide', heard: "본문 폭 '넓게'" }
     if (/좁/.test(t)) return { key: 'width', value: 'narrow', heard: "본문 폭 '좁게'" }
     if (/(보통|기본|원래|중간)/.test(t)) return { key: 'width', value: 'normal', heard: "본문 폭 '보통'" }
@@ -483,11 +483,15 @@ export function settingCommand(text: string): SettingCommand | null {
   }
   // D-810 왼쪽 메뉴(PC) — '메뉴 접어 줘' · '사이드바 펼쳐 줘'
   if (/^(?:왼쪽\s*)?(?:메뉴|사이드바|목차)\s*(?:좀\s*)?(?:접어|접기|줄여|숨겨|아이콘만)/.test(t)) return { key: 'nav', value: 'fold', heard: '왼쪽 메뉴 접기' }
-  if (/^(?:왼쪽\s*)?(?:메뉴|사이드바|목차)\s*(?:좀\s*)?(?:펼쳐|펴\s*줘|펴줘|넓혀|넓게|다시\s*보이게)/.test(t)) return { key: 'nav', value: 'open', heard: '왼쪽 메뉴 펼치기' }
+  if (/^(?:왼쪽\s*)?(?:메뉴|사이드바|목차)\s*(?:좀\s*)?(?:펼쳐|펴\s*줘|펴줘|넓혀|넓게|다시\s*보이게|다시\s*(?:보여|열어|꺼내)\s*(?:줘|주세요))/.test(t)) return { key: 'nav', value: 'open', heard: '왼쪽 메뉴 펼치기' }
   if (/(할\s*일|할일|일정)/.test(t) && /(확인\s*(?:하고|후|받고)|물어\s*보고|묻고)\s*(?:넣|올|등록)/.test(t)) return { key: 'voice-todo', value: 'confirm', heard: "말로 할 일 넣기 '확인 후'" }
   if (/(할\s*일|할일|일정)/.test(t) && /(바로|묻지\s*말고|물어보지\s*말고|확인\s*없이)\s*(?:넣|올|등록)/.test(t)) return { key: 'voice-todo', value: 'auto', heard: "말로 할 일 넣기 '바로'" }
+  // D-846 '할 일 넣기 전에 확인해 줘 · 넣을 때 물어봐 줘' / '넣을 때 물어보지 마 · 묻지 말고 바로' — 넣는 방식을 바꾸라는 말(앞의 것은 오늘 일정 한 장으로 읽혔다)
+  if (/(할\s*일|할일|일정)\s*(?:을|를)?\s*(?:넣기\s*전에?|넣을\s*때(?:는|마다)?|올리기\s*전에?|올릴\s*때(?:는|마다)?)\s*(?:꼭\s*|한\s*번\s*|먼저\s*)?(?:확인|물어)/.test(t)) {
+    return /(?:지\s*마|지\s*말|안\s*해도|필요\s*없)/.test(t) ? { key: 'voice-todo', value: 'auto', heard: "말로 할 일 넣기 '바로'" } : { key: 'voice-todo', value: 'confirm', heard: "말로 할 일 넣기 '확인 후'" }
+  }
   // D-805 읽어 주는 중에 짧게 — '그만 읽어' · '읽지 마' · '소리 꺼 줘' · '조용히 해 줘'(읽던 것도 그 자리에서 멈춘다) · '소리 켜 줘'
-  if (/^(?:이제\s*)?(?:그만\s*읽어(?:\s*줘)?|읽지\s*마(?:세요)?|(?:소리|음성|목소리)\s*(?:좀\s*)?(?:꺼|끄)\s*(?:줘|주세요)?|조용히\s*(?:좀\s*)?해\s*(?:줘|주세요)?)$/.test(t)) return { key: 'speak', value: 'off', heard: '답 소리로 읽기 끔' }
+  if (/^(?:이제\s*)?(?:그만\s*읽어(?:\s*줘)?|읽지\s*마(?:세요)?|읽어\s*주지\s*마(?:세요)?|(?:소리\s*내서\s*)?말하지\s*마(?:세요)?|(?:소리|음성|목소리)\s*(?:좀\s*)?(?:꺼|끄)\s*(?:줘|주세요)?|조용히\s*(?:좀\s*)?해\s*(?:줘|주세요)?)$/.test(t)) return { key: 'speak', value: 'off', heard: '답 소리로 읽기 끔' }
   if (/^(?:소리|음성|목소리)\s*(?:좀\s*)?켜\s*(?:줘|주세요)?$/.test(t)) return { key: 'speak', value: 'on', heard: '답 소리로 읽기 켬' }
   if (/(소리|음성|목소리|읽어)/.test(t) && /(답|결과|대답)/.test(t)) {
     if (/(꺼|끄|하지\s*마|읽지\s*마|그만|안\s*읽|조용)/.test(t)) return { key: 'speak', value: 'off', heard: '답 소리로 읽기 끔' }
