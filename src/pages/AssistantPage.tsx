@@ -13,6 +13,7 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState, type Key
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Brain, Building2, Check, ChevronRight, Download, History, ListIcon, ListTodo, Loader2, MessageSquarePlus, MessageSquareText, Mic, Paperclip, SendHorizontal, Square, X } from 'lucide-react'
 import { compoundParts } from '../services/command/compound'
+import { confirmSay } from '../services/command/confirmSay'
 import { planCommand, type CommandPlan } from '../services/command/router'
 import { cardOnly, loadGrantNotices, loadUploadWaiting, runCommand, runnable } from '../services/command/runner'
 import { commandSection, type CommandResult } from '../services/command/types'
@@ -372,6 +373,25 @@ export function AssistantPage() {
     const question = raw.trim()
     const start = base ?? active
     if ((!question && !attach.length) || busyMap[start.id] || access === 'no' || access === 'setup' || viewing) return
+    // D-834 말로 끝까지 — 한 번 누르는 판이 하나만 떠 있으면 '응 · 적어 줘' 는 그 단추 · '아니 · 취소' 는 판 닫기(오늘 대화창과 같은 규칙)
+    const answer = attach.length || plain ? null : confirmSay(question)
+    if (answer) {
+      const waiting: { yes: () => void; no: () => void }[] = []
+      const c = todo.cmd
+      if (c && !c.busy && c.saved.length === 0 && c.items.length > 0) waiting.push({ yes: () => void todo.save(), no: todo.close })
+      if (quick.state && !quick.state.busy && !quick.state.undo && quick.state.result?.actions?.length === 1) waiting.push({ yes: quick.act, no: quick.close })
+      const act = clientAct.state
+      if (act && !act.busy && !act.undo && act.result?.actions?.length === 1) {
+        const id = act.result.actions[0].id
+        waiting.push({ yes: () => clientAct.act(id), no: clientAct.close })
+      }
+      if (waiting.length === 1) {
+        setText('')
+        if (answer === 'yes') waiting[0].yes()
+        else waiting[0].no()
+        return
+      }
+    }
     // D-761 말 한 마디로 일 시키기 — 화면 열기 · 할 일 넣기는 바로 · 급여 계산 · 콘텐츠 · 일정은 모듈이 먼저 결과(규칙) → AI 는 그 결과로 설명
     const planCtx = { today, clients, aliases: homeAliases(), focusClientId: start.clientId || undefined }
     // D-831 한 마디에 여러 일 — 첫 마디를 하고, 나머지는 입력칸에 넣어 둔다(대화는 한 번에 한 턴 — 보내기만 누르면 이어서)

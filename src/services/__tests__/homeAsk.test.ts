@@ -2000,5 +2000,18 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   )
 }
 
+// ---------- D-834 말로 끝까지 — 한 번 누르는 판에 '응 · 아니' ----------
+{
+  const { confirmSay } = await import('../command/confirmSay')
+  const yes = ['응', '네', '그래', '좋아', '응 적어 줘', '적어 줘', '넣어 줘', '그렇게 해 줘', '네 해 주세요', '확인', '오케이', '부탁해', '응.']
+  const no = ['아니', '아니야', '됐어', '취소', '그만', '하지 마', '적지 마', '괜찮아']
+  const neither = ['', '?', '응 근데 3만 원이야', '택시비 2만 원 썼어', '오늘 일정 뭐 있어', '아니 내일로 옮겨 줘', '한솔테크', '주소는?', '적어 줘 주차비 3천 원', '네이버']
+  check(
+    "D-834 대답으로 읽는 말: '응 · 네 · 그래 · 적어 줘 · 그렇게 해 줘' → 예 · '아니 · 됐어 · 취소 · 하지 마' → 아니요 · 다른 말이 섞인 말('응 근데 3만 원이야' · '아니 내일로 옮겨 줘')은 대답이 아니다",
+    yes.every((q) => confirmSay(q) === 'yes') && no.every((q) => confirmSay(q) === 'no') && neither.every((q) => confirmSay(q) === null),
+    [...yes.filter((q) => confirmSay(q) !== 'yes'), ...no.filter((q) => confirmSay(q) !== 'no'), ...neither.filter((q) => confirmSay(q) !== null)],
+  )
+}
+
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)

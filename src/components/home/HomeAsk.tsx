@@ -13,6 +13,7 @@ import { useSenderLine } from '../layout/useCurrentUser'
 import { createJournalEntry } from '../../services/journalService'
 import type { TodoCommandItem } from '../../services/homeAsk/todoCommand'
 import { compoundParts, type CompoundPart } from '../../services/command/compound'
+import { confirmSay } from '../../services/command/confirmSay'
 import { followUp, type LastSay } from '../../services/command/followUp'
 import { planCommand, type CommandPlan } from '../../services/command/router'
 import { guideResult, guideSubject } from '../../services/command/guideCommand'
@@ -411,9 +412,29 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
   }
   // D-833 이어 묻기 — 앞에 한 말(10분 안)을 이어받아 '주소는?' · '내일은?' · '다움에너지는?' 을 온전한 말로 고쳐 같은 길로(묻는 말만 이어받는다)
   const lastSay = useRef<LastSay | null>(null)
+  // D-834 말로 끝까지 — 한 번 누르는 판(넣을 할 일 · 쓴 돈으로 적기 · 입금으로 적기 …)이 하나만 떠 있으면 '응 · 적어 줘' 는 그 단추 · '아니 · 취소' 는 판 닫기
+  const pendingAsk = (): { yes: () => void; no: () => void } | null => {
+    const list: { yes: () => void; no: () => void }[] = []
+    if (cmd && !cmd.busy && cmd.saved.length === 0 && cmd.items.length > 0) list.push({ yes: () => void todo.save(), no: todo.close })
+    if (quick.state && !quick.state.busy && !quick.state.undo && quick.state.result?.actions?.length === 1) list.push({ yes: quick.act, no: quick.close })
+    const act = clientAct.state
+    if (act && !act.busy && !act.undo && act.result?.actions?.length === 1) {
+      const id = act.result.actions[0].id
+      list.push({ yes: () => clientAct.act(id), no: clientAct.close })
+    }
+    return list.length === 1 ? list[0] : null
+  }
   const submit = (said: string, keepNext = false) => {
     // D-770 답을 소리로 듣는 중이면 — 누른 이 순간에 소리 길을 열어 둔다(휴대폰은 누른 순간에만 열린다)
     primeSpeech()
+    const answer = docs.length > 0 ? null : confirmSay(said)
+    const waiting = answer ? pendingAsk() : null
+    if (answer && waiting) {
+      setText('')
+      if (answer === 'yes') waiting.yes()
+      else waiting.no()
+      return
+    }
     if (!keepNext) setNextSays([])
     const follow = docs.length > 0 ? null : followUp(said, lastSay.current, Date.now(), planCtxNow())
     const raw = follow ? follow.text : said
