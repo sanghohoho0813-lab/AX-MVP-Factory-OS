@@ -152,11 +152,14 @@ const wordsOf = (rest: string): string[] =>
 /** 이 말이 할 일 끝내기 · 옮기기인가 — 아니면 null(다른 길잡이가 본다) */
 /** D-862 고맙다는 인사('수고했어 · 고생했어 · 애썼어')는 끝낸 일이 아니다 — '수고' 가 든 할 일을 끝낸 것으로 읽지 않게 */
 const THANKS = /^(?:오늘(?:도)?\s*|정말\s*|진짜\s*|너무\s*|덕분에\s*)*(?:수고|고생|애)\s*(?:많이\s*)?(?:많았|했|하셨|썼|쓰셨)[가-힣]{0,6}\s*[.!~]*$/
+/** D-862 내 상태 · 기분을 말한 한 마디('퇴근했어 · 피곤했어 · 도착했어 · 깜빡했어')도 끝낸 할 일이 아니다 — 그 낱말이 든 할 일을 끝내지 않게.
+ *  '신고했어 · 제출했어 · 입금했어' 처럼 한 일을 말한 것은 그대로 */
+const MOOD = /^(?:오늘(?:도)?\s*|방금\s*|이제\s*|막\s*|지금\s*|나\s*|저\s*)*(?:피곤|깜빡|실수|걱정|후회|착각|긴장|당황|감동|실망|만족|지각|야근|퇴근|출근|도착|고민|생각|감사|미안|죄송)\s*(?:했|하셨)[가-힣]{0,4}\s*[.!~]*$/
 
 export function todoEditCommand(text: string, today: string, clients: readonly NamedClient[] = [], aliases: Readonly<Record<string, string>> = {}): TodoEditCommand | null {
   const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim()).replace(/^[?,.!~\s]+/, '').trim()
   if (t.length < 4 || t.length > 80 || QUESTION.test(t)) return null
-  if (THANKS.test(t)) return null
+  if (THANKS.test(t) || MOOD.test(t)) return null
   // D-804 '안 끝났어 · 아직 못 했어 · 미루지 마' 는 끝내라 · 옮기라는 말이 아니다('못 한 할 일 다 오늘로' 의 '못 한' 은 꾸미는 말이라 그대로)
   // D-807 '완료해도 돼 · 미뤄야 해' 도 시킨 말이 아니다
   // D-849 끝낸 할 일을 다시 여는 말은 부정문이 아니다('안 끝난 걸로 해 줘 · 완료 취소해 줘') — 부정문 검사보다 먼저 본다
