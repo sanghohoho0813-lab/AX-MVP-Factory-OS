@@ -3,12 +3,14 @@
  * 규칙 계산이다 — AI 가 아니다. 맞는 화면은 찾기(D-592)와 같은 표(이 계정에 보이는 화면만)에서.
  */
 import type { ScreenHit } from '../../content/screenSearch'
+import { plainSpeech } from '../command/spoken'
 
-const OPEN_TAIL = /\s*(?:화면\s*)?(?:을|를)?\s*(열어|열기|켜\s*줘|가\s*줘|가자|이동|보여\s*줘|화면|어디\s*(?:있어|있지|있나|야|서\s*봐)|어디에\s*있어)\s*(줘|주세요|줄래|해\s*줘|해\s*주세요)?\s*[.!?]*$/
+const OPEN_TAIL = /\s*(?:화면\s*)?(?:을|를)?\s*(?:좀\s*)?(열어|열기|켜\s*줘|가\s*줘|가자|이동|보여\s*줘|화면|어디\s*(?:있어|있지|있나|야|서\s*봐)|어디에\s*있어)\s*(줘|주세요|줄래|해\s*줘|해\s*주세요)?\s*[.!?]*$/
 
 /** '○○ 열어 줘' 의 ○○ — 화면을 여는 말이 아니면 null */
 export function commandSubject(raw: string): string | null {
-  const t = raw.trim()
+  // D-835 존댓말('열어 주세요 · 열어 주시겠어요 · 어디 있나요')도 같은 말 — 말끝만 반말로 읽는다
+  const t = plainSpeech(raw.trim())
   if (!t || t.length > 40 || !OPEN_TAIL.test(t)) return null
   let subject = t.replace(OPEN_TAIL, '').trim()
   // D-799 '홈으로 가 줘 · 스레드로 이동' — 가자는 말 앞의 '(으)로' 는 화면 이름이 아니다

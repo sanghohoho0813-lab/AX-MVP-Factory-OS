@@ -678,6 +678,28 @@ setEnv()
   await page.getByTestId('home-quick-card').getByTestId('cmd-undo').click()
   await page.waitForFunction(() => !document.querySelector('[data-testid="home-quick"]'), null, { timeout: 10000 })
 
+  // PL1 ~ PL3 D-835 존댓말도 반말과 똑같이 — '알려 주시겠어요 · 얼마인가요' 는 같은 한 장 · '썼습니다' → 판 → '네 적어 주세요' → 적힘 · '끝났나요?'(묻는 말)는 끝내지 않는다
+  const plAi = homeAi
+  const pl1Kind = await (await say('오늘 일정 좀 알려 주시겠어요?')).getAttribute('data-kind')
+  const pl1b = await say('한솔테크 전화번호가 뭔가요')
+  check("PL1 '오늘 일정 좀 알려 주시겠어요?' → 일정 한 장 · '한솔테크 전화번호가 뭔가요' → 그 업체 한 줄(AI 0)", pl1Kind === 'schedule' && (await pl1b.getByTestId('cmd-title').innerText()).includes('한솔테크') && homeAi === plAi, `${pl1Kind} · ${await pl1b.innerText()}`)
+  await quickSay('세차비 만 오천 원 썼습니다')
+  const plBefore = await stored('"name":"세차비"')
+  await input.fill('네 적어 주세요')
+  await page.getByTestId('home-ask-send').click()
+  await page.waitForFunction(() => !!document.querySelector('[data-testid="home-quick-card"] [data-testid="cmd-undo"]'), null, { timeout: 10000 })
+  check("PL2 '세차비 만 오천 원 썼습니다' → [쓴 돈으로 적기] 판 → '네 적어 주세요' → 15,000원 적힘(AI 0)", !plBefore && (await stored('"name":"세차비"')) && (await stored('"amount":15000')) && homeAi === plAi)
+  await page.getByTestId('home-quick-card').getByTestId('cmd-undo').click()
+  await page.waitForFunction(() => !document.querySelector('[data-testid="home-quick"]'), null, { timeout: 10000 })
+  const plTodos = await page.evaluate(() => JSON.stringify(Object.keys(localStorage).filter((k) => /journal/i.test(k)).map((k) => localStorage.getItem(k))))
+  const plTurns = await page.getByTestId('home-ask-turn').count()
+  await input.fill('잔금 청구 끝났나요?')
+  await page.getByTestId('home-ask-send').click()
+  await page.waitForFunction((n) => document.querySelectorAll('[data-testid="home-ask-turn"]').length > n, plTurns, { timeout: 15000 }).catch(() => {})
+  await page.waitForTimeout(600)
+  const plTodosAfter = await page.evaluate(() => JSON.stringify(Object.keys(localStorage).filter((k) => /journal/i.test(k)).map((k) => localStorage.getItem(k))))
+  check("PL3 '잔금 청구 끝났나요?'(묻는 말) → 할 일을 끝내지 않는다(기록 그대로 · 끝냄 판 0)", plTodos === plTodosAfter && (await page.getByTestId('todo-edit-card').count()) === 0, plTodosAfter.slice(0, 200))
+
   // K1 ~ K3 D-781 말로 세금 계산기 돌리기 — 계산기 자신의 식 · 같은 값으로 계산기 열기
   const k1 = await say('가지급금 3억이면 손실 얼마야')
   const k1rows = await k1.getByTestId('cmd-row').allInnerTexts()

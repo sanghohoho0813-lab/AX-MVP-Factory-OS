@@ -79,6 +79,147 @@ export function normalizeSpoken(text: string): string {
   return t
 }
 
+/** 한글 글자의 받침 번호(없으면 0 · 한글이 아니면 -1) — ㅆ = 20 · ㅄ = 18 */
+function jong(ch: string): number {
+  const c = (ch ?? '').charCodeAt(0) - 0xac00
+  return c < 0 || c > 11171 ? -1 : c % 28
+}
+
+const ASK_NOUN = '뭐|얼마|어디|언제|누구|며칠|몇\\s*시|몇\\s*명|몇\\s*개|몇\\s*곳|몇\\s*건|무슨\\s*요일'
+const SHORT_ASK: Record<string, string> = { 뭔가요: '뭐야', 뭡니까: '뭐야', 뭘까요: '뭐야', 뭘까: '뭐야', 어딘가요: '어디야', 어딥니까: '어디야', 누군가요: '누구야', 누굽니까: '누구야', 언젠가요: '언제야', 언젭니까: '언제야', 얼만가요: '얼마야', 얼맙니까: '얼마야' }
+
+/**
+ * D-835 존댓말 · 돌려 말한 끝말을 길잡이가 아는 반말 끝으로 — '알려 주세요 · 주실래요 · 주시겠어요 · 줄래' → '알려 줘',
+ * '뭐예요 · 뭔가요 · 뭡니까' → '뭐야', '있나요 · 있습니까' → '있어', '했습니다' → '했어', '되나요' → '돼', '하지 마세요' → '하지 마'.
+ * **말 맨 끝에서만** 바꾼다(가운데 글 · 메모 내용은 그대로) — 뜻이 같은 말끝만 · 새 규칙을 만들지 않는다(길잡이마다 존댓말을 따로 읽지 않게).
+ */
+export function plainSpeech(text: string): string {
+  const all = String(text ?? '')
+  const tail = (/[\s?.!~…]*$/.exec(all) ?? [''])[0]
+  let t = all.slice(0, all.length - tail.length)
+  if (t.length < 2) return all
+  const swap = (re: RegExp, to: string | ((...m: string[]) => string)): boolean => {
+    const next = t.replace(re, to as never)
+    if (next === t) return false
+    t = next
+    return true
+  }
+  // 하지 말라는 말: '마세요 · 마십시오 · 마요 · 말아요'
+  swap(/(?:마세요|마셔요|마십시오|마요|말아요)$/, '마')
+  // 시키는 말: 주세요 · 주실래요 · 주시겠어요 · 주십시오 · 줄래(요) · 줘요 · 주시면 돼요 · 줘 봐
+  swap(/(?:주세요|주셔요|주실래요|주시겠어요|주시겠습니까|주십시오|주시죠|주시지요|줄래요|줄래|줘요|줘라|주라|주렴|줘\s*봐요?|줘\s*보세요|주시면\s*(?:돼요|됩니다|좋겠어요|좋겠습니다|감사하겠습니다)|주면\s*(?:돼요?|좋겠어요?))$/, '줘')
+  // '알려 줄 수 있어요?' 도 시키는 말 — 무엇을 해 줄 수 있냐는 물음('뭘 도와줄 수 있어')은 그대로 둔다
+  if (!/(?:무엇|뭘|뭐|어떤|어떻게|언제|어디|누가|누구|왜|얼마|몇)/.test(t)) swap(/(?:줄\s*수\s*있(?:어요?|나요?|을까요?|니|습니까)|주실\s*수\s*있(?:어요|나요|을까요|습니까|으세요|으신가요))$/, '줘')
+  // 뜻이 같은 시키는 말끝: '가르쳐 줘' = '알려 줘' · '적어 놔(둬) 줘' = '적어 줘' · '기록해 줘' = '적어 줘'
+  swap(/가르쳐\s*줘$/, '알려 줘')
+  swap(/(적어|넣어|잡아|메모해|기록해|올려|옮겨|미뤄|바꿔|저장해|표시해|체크해)\s*(?:놔|놓아|둬|두어)(?:\s*줘)?$/, '$1 줘')
+  // '기록해 줘' 는 금액을 말했을 때만 '적어 줘' 와 같게('택시비 2만 원 기록해 줘' — 금액이 없으면 예전처럼 메모)
+  if (/\d\s*(?:원|만|억|천)/.test(normalizeSpoken(t))) swap(/기록해\s*줘$/, '적어 줘')
+  // 묻는 말: '뭐예요 · 뭐죠 · 뭐지' · '얼마인가요' · '어디입니까' · '몇 시예요' → '…야 / …이야'
+  if (!swap(new RegExp(`(${Object.keys(SHORT_ASK).join('|')})$`), (m: string) => SHORT_ASK[m] ?? m))
+    swap(new RegExp(`(${ASK_NOUN})(?:예요|에요|이에요|이예요|인가요|입니까|죠|지요|지|니|일까요|일까|인지요|였죠|였지|였어요|였나요)$`), (_m: string, w: string) => `${w}${jong(w.slice(-1)) > 0 ? '이야' : '야'}`)
+  // 돼요 · 되나요 · 됩니까 · 될까요
+  swap(/(?:돼요|되요|되나요|됩니까|되죠|되지요|될까요|되나|되니|됩니다|되는지요|되세요|되시나요|되십니까|되시죠|되는\s*(?:거죠|건가요|거예요|거야))$/, '돼')
+  // 없어요 · 없습니다 · 없나요
+  swap(/없(?:어요|습니다|습니까|나요|죠|지요|니|나|네요)$/, '없어')
+  // 있어요 · 있습니까 · 있나요 · 있죠 → 있어('있어' 는 그대로 묻는 말이기도 하다)
+  if (!swap(/있(?:어요|습니다|습니까|나요|나|니|죠|지요|는지요|네요)$/, '있어'))
+    // 했어요 · 했습니다 · 받았어요 · 끝났습니다 → 했어 · 받았어 · 끝났어 — **말한 것(평서)만**. '했나요 · 받았나 · 끝났습니까 · 했죠' 는 묻는 말이라 그대로 둔다
+    // (물음을 '했어' 로 바꾸면 '세무사 통화 끝났나' 가 할 일을 끝낸다 — 말한 것과 다르게 하지 않는다)
+    swap(/([가-힣])(?:어요|습니다|음|네요)$/, (m: string, ch: string) => (jong(ch) === 20 ? `${ch}어` : m))
+  // 이에요 · 인가요 · 입니까 · 입니다 → 이야 / 야 · 예요 · 에요 → 야
+  if (!swap(/([가-힣\d])\s*(?:이에요|이예요|인가요|입니까|이죠|이지요|인지요|입니다)$/, (_m: string, ch: string) => `${ch}${jong(ch) === 0 ? '야' : '이야'}`))
+    swap(/([가-힣])(?:예요|에요)$/, (m: string, ch: string) => (jong(ch) === 0 ? `${ch}야` : m))
+  return t + tail
+}
+
+/**
+ * D-835 뜻은 같고 말만 다른 시키는 말끝 — 그대로는 안 읽힐 때만 길잡이에 한 번 더 넣어 볼 꼴들(차례대로 · 처음 읽히는 것).
+ * '켜 줘 · 띄워 줘' → '열어 줘' · '고쳐 줘 · 수정해 줘 · 변경해 줘' → '바꿔 줘' · '말해 줘' → '알려 줘' · '보고 싶어 · 봅시다' → '보여 줘' ·
+ * '알고 싶어 · 궁금해' → '알려 줘' · '연기해 줘' → '미뤄 줘' · '추가해 줘' → '넣어 줘' · '써 줘' → '적어 줘' · '…해요' → '…해 줘'.
+ */
+export function rephrasings(text: string): string[] {
+  const all = String(text ?? '')
+  const tail = (/[\s?.!~…]*$/.exec(all) ?? [''])[0]
+  const t = all.slice(0, all.length - tail.length)
+  const out: string[] = []
+  const add = (re: RegExp, ...tos: string[]) => {
+    if (!re.test(t)) return
+    for (const to of tos) out.push(t.replace(re, to).replace(/\s+/g, ' ').trim() + tail)
+  }
+  add(/(?:켜|띄워|틀어|이동해|들어가|가)\s*줘$/, '열어 줘')
+  add(/(?:고쳐|수정해|변경해)\s*줘$/, '바꿔 줘')
+  add(/(?:말해|얘기해|이야기해|불러|읊어)\s*줘$/, '알려 줘')
+  add(/연기해\s*줘$/, '미뤄 줘')
+  add(/추가해\s*줘$/, '넣어 줘')
+  add(/써\s*줘$/, '적어 줘')
+  add(/(?:이|가)?\s*필요(?:해요?|합니다|한데요?)$/, ' 줘')
+  add(/해요$/, '해 줘')
+  return out.filter((v) => v !== all)
+}
+
+/**
+ * D-835 '○○ 봅시다 · 볼까요 · 볼래요 · 보자' — 보여 달라는 말일 수 있다('다음 주 일정 봅시다').
+ * 만나자는 말('대표님 내일 봅시다')일 수도 있어서 — 길잡이는 이 꼴이 **한 장으로 답하는 물음**으로 읽힐 때만 받는다(화면을 열거나 바꾸는 일로는 받지 않는다).
+ */
+export function lookForms(text: string): string[] {
+  const all = String(text ?? '')
+  const tail = (/[\s?.!~…]*$/.exec(all) ?? [''])[0]
+  const t = all.slice(0, all.length - tail.length)
+  const m = /^(.{2,}?)(?:을|를|좀)?\s*(?:볼래요?|볼게요?|볼까요?|봅시다|보자)$/.exec(t)
+  return m ? [`${m[1].trim()} 보여 줘${tail}`] : []
+}
+
+/**
+ * D-835 돌려 묻는 꼴 — '오늘 일정이 어떻게 되나요'(= 어떻게 돼) · '이번 달 매출 확인해 주세요' · '오늘 일정이요 · 한솔테크 전화번호요'.
+ * 알려 달라는 말로 한 번 더 읽어 본다. 길잡이는 이 꼴이 **읽기만 하는 답**으로 읽힐 때만 받는다
+ * ('글자 크게 하면 어떻게 돼' 가 글자를 키우지 않게 — 무엇을 바꾸거나 화면을 옮기는 일로는 받지 않는다).
+ */
+export function askForms(text: string): string[] {
+  const all = String(text ?? '')
+  const tail = (/[\s?.!~…]*$/.exec(all) ?? [''])[0]
+  const t = all.slice(0, all.length - tail.length)
+  const out: string[] = []
+  const how = /^(.{2,}?)(?:이|가|은|는)?\s*어떻게\s*돼$/.exec(t)
+  if (how && !/(?:하면|으면|라면|다면|[가-힣]면)$/.test(how[1].trim())) out.push(`${how[1].trim()} 알려 줘${tail}`)
+  const check = /^(.{2,}?)(?:을|를)?\s*(?:확인|조회|체크)\s*(?:좀\s*)?해\s*줘$/.exec(t)
+  if (check) out.push(`${check[1].trim()} 알려 줘${tail}`, `${check[1].trim()} 보여 줘${tail}`)
+  // 이름 뒤에 '요' 만 붙인 말(말끝 '해요 · 세요 · 어요' 는 아니다)
+  const yo = /^(.{2,}?[가-힣\d])이요$/.exec(t) ?? /^(.{1,}?[^해세어아여워와줘죠네데게지까나래서요\s])요$/.exec(t)
+  if (yo) out.push(`${yo[1].trim()}${tail}`, `${yo[1].trim()} 알려 줘${tail}`)
+  return out.filter((v) => v !== all)
+}
+
+/**
+ * D-835 '○○ 부탁해요 · 부탁드립니다' — 시킨 말이다: '○○해 줘'(메모 · 취소 · 인쇄 · 처리 …) → '○○ 알려 줘' → '○○ 보여 줘' 차례로 먼저 읽어 본다.
+ * 하지 말라는 말이 섞였으면('넣지 말고 메모만 부탁해요') 알려 줘 · 보여 줘 로 바꿔 읽지 않는다.
+ */
+export function pleaseForms(text: string): string[] {
+  const all = String(text ?? '')
+  const tail = (/[\s?.!~…]*$/.exec(all) ?? [''])[0]
+  const t = all.slice(0, all.length - tail.length)
+  const m = /^(.*?)(?:을|를|좀)?\s*부탁(?:해요?|합니다|드려요|드립니다|드릴게요|해\s*줘)$/.exec(t)
+  const head = m?.[1]?.trim()
+  if (!head || head.length < 2) return []
+  const out = [`${head}해 줘${tail}`]
+  if (!/말고|지\s*마|지\s*말|않/.test(head)) out.push(`${head} 알려 줘${tail}`, `${head} 보여 줘${tail}`)
+  return out
+}
+
+/**
+ * D-835 '○○ 보고 싶어요' · '○○ 알고 싶어요 · 궁금해요' — 보여 달라 · 알려 달라는 말이다(먼저 읽어 본다 —
+ * '한솔테크 메모 보고 싶어요' 가 '보고 싶어요' 라는 메모로 적히지 않게).
+ */
+export function wishForms(text: string): string[] {
+  const all = String(text ?? '')
+  const tail = (/[\s?.!~…]*$/.exec(all) ?? [''])[0]
+  const t = all.slice(0, all.length - tail.length)
+  const see = /^(.{2,}?)(?:을|를|이|가|좀)?\s*(?:보고\s*싶(?:어요?|습니다|은데요?|네요?)|볼\s*수\s*있(?:을까요?|어요?|나요?|습니까|어))$/.exec(t)
+  if (see) return [`${see[1].trim()} 보여 줘${tail}`]
+  const know = /^(.{2,}?)(?:이|가|을|를|좀)?\s*(?:알고\s*싶(?:어요?|습니다|은데요?|네요?)|궁금(?:해요?|합니다|한데요?|하네요?))$/.exec(t)
+  return know ? [`${know[1].trim()} 알려 줘${tail}`] : []
+}
+
 /** 글 속 금액 조각들(원 · 나온 순서) — '월급 800만 원' → [8000000]. 단위 없는 숫자는 뺀다 */
 export function moneyOf(text: string): { won: number; at: number; raw: string }[] {
   const out: { won: number; at: number; raw: string }[] = []

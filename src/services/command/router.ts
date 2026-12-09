@@ -14,7 +14,7 @@ import { todoCommand, type TodoCommandItem, bareTodo } from '../homeAsk/todoComm
 import { todoEditCommand, type TodoEditCommand } from '../homeAsk/todoEdit'
 import { contentCommand, type ContentCommand } from './contentCommand'
 import { scheduleQuery, type ScheduleQuery } from './scheduleCommand'
-import { askish, negated, normalizeSpoken } from './spoken'
+import { askForms, askish, negated, normalizeSpoken, lookForms, plainSpeech, pleaseForms, rephrasings, wishForms } from './spoken'
 import { registerCommand, registerPath } from './registerCommand'
 import { clientAsk, type ClientAsk } from './clientCommand'
 import { briefAsk, helpAsk, moneyAsk, noticeAsk, subsAsk, type MoneyAsk } from './askCommand'
@@ -203,12 +203,39 @@ const CALC_WORDS: readonly [string, RegExp, string][] = [
   ['t9', /양도|종합\s*소득|소득세/, '소득세 계산기'],
 ]
 
+/** D-835 '○○ 봅시다' 꼴이 받아도 되는 갈래 — 읽기만 하고 한 장으로 답하는 물음 */
+const LOOK_KINDS: ReadonlySet<CommandPlan['kind']> = new Set<CommandPlan['kind']>(['schedule', 'money', 'week', 'history', 'inbox', 'notices', 'brief', 'list', 'grants', 'now'])
+
 export function planCommand(raw: string, ctx: PlanContext): CommandPlan | null {
-  const plan = planAll(raw, ctx)
+  // D-835 존댓말 끝말은 반말과 같게(plainSpeech) · 그래도 안 읽히면 뜻이 같은 다른 말끝으로 한 번 더(rephrasings — 처음 읽히는 것)
+  const said = plainSpeech(normalizeSpoken(raw))
+  let plan: CommandPlan | null = null
+  for (const alt of [...pleaseForms(said), ...wishForms(said), said, ...rephrasings(said)]) {
+    plan = planAll(plainSpeech(alt), ctx)
+    if (plan) break
+  }
+  // '○○ 봅시다 · 볼까요' 는 한 장으로 답하는 물음으로 읽힐 때만(만나자는 말일 수 있다 — 화면을 열거나 무엇을 바꾸지 않는다)
+  if (!plan) {
+    for (const alt of lookForms(said)) {
+      const p = planAll(alt, ctx)
+      if (p && LOOK_KINDS.has(p.kind)) plan = p
+    }
+  }
+  // '○○이 어떻게 되나요 · ○○ 확인해 주세요 · ○○요' — 돌려 묻는 꼴은 읽기만 하는 답으로 읽힐 때만
+  if (!plan) {
+    for (const alt of askForms(said)) {
+      const p = planAll(alt, ctx)
+      // '○○ 확인해 주세요' 가 '○○ 보여 줘' 로 읽혀 그 화면을 여는 것까지는 받는다(읽기만 — 무엇을 바꾸지 않는다)
+      if (p && (LOOK_KINDS.has(p.kind) || p.kind === 'client' || (p.kind === 'open' && /보여 줘[\s?.!~…]*$/.test(alt)))) {
+        plan = p
+        break
+      }
+    }
+  }
   if (!plan || !ctx.basic || !isProModule(plan)) return plan
   // D-819 고객 계정에 닫힌 화면을 '열어 줘 · 만들어 줘' 라고 하면 — 엉뚱한 AI 답 대신 '아직 열려 있지 않아요' 한 장(묻는 말 · 계산은 예전처럼 보통 물음으로)
   // 시킨 말일 때만 — '가지급금 정리에 관심 있다고 하심' 같은 메모 · 묻는 말은 예전처럼 보통 물음으로(닫힌 화면 안내로 가로채지 않는다)
-  return plan.kind === 'open' && CLOSED_VERB.test(normalizeSpoken(raw)) ? { kind: 'account', ask: { kind: 'closed', heard: plan.heard, label: plan.label } } : null
+  return plan.kind === 'open' && CLOSED_VERB.test(said) ? { kind: 'account', ask: { kind: 'closed', heard: plan.heard, label: plan.label } } : null
 }
 
 function planAll(raw: string, ctx: PlanContext): CommandPlan | null {
