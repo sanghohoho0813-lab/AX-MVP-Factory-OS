@@ -3018,5 +3018,23 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   check(`D-855 일정 묻는 말 ${table.length}가지 — '이따 뭐 있어 · 3시에 뭐 있어 · 오늘 뭐 해야 돼'(오늘) · '이번 주 뭐 있어 · 이번 주 바빠?'(그 주) · '금요일 비어? · 내일 한가해?'(그날) · '빠뜨린 거 있어'(밀린 일) · '급한 거 뭐야'(오늘 브리핑) — 전에는 규칙 답 없음 · 순서를 묻는 '뭐부터' 는 그대로 대화로`, bad.length === 0, bad)
 }
 
+// ---------- D-856 마케팅 말 빈칸 ----------
+{
+  const T = '2026-12-09'
+  const rd = (q: string) => {
+    const p = planCommand(q, { today: T, clients: [] })
+    return p?.kind === 'content' && p.cmd.kind === 'make' ? `make:${p.cmd.topic}|${p.cmd.hot ? 'hot' : ''}` : p?.kind === 'open' ? `open:${p.path}` : (p?.kind ?? 'null')
+  }
+  const table: [string, string][] = [
+    ['요즘 뭐가 뜨고 있어', 'open:/marketing/youtube'], ['요즘 유행하는 주제 알려 줘', 'open:/marketing/youtube'], ['이번 주 뜨는 주제 뭐야', 'open:/marketing/youtube'],
+    // 기간 말은 주제가 아니다(전에는 주제가 '한 달')
+    ['한 달 콘텐츠 계획 짜 줘', 'make:|hot'], ['이번 주 콘텐츠 계획 짜 줘', 'make:|hot'],
+    // 그대로
+    ['오늘 뭐 올리지', 'make:|hot'], ['정책자금으로 글 써 줘', 'make:정책자금|'], ['퇴직금 절세 릴스 대본 써 줘', 'make:퇴직금 절세|'],
+  ]
+  const bad = table.filter(([q, w]) => rd(q) !== w).map(([q, w]) => `${q} → ${rd(q)}(바라는 것 ${w})`)
+  check(`D-856 마케팅 말 ${table.length}가지 — '요즘 뭐가 뜨고 있어 · 요즘 유행하는 주제 알려 줘' → 이번 주 뜨는 주제 화면(전에는 규칙 답 없음) · '한 달 콘텐츠 계획 짜 줘' 의 '한 달' 은 주제가 아님`, bad.length === 0, bad)
+}
+
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)
