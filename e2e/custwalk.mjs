@@ -529,7 +529,7 @@ try {
       const how2 = [['매출은 어떻게 적어', /매출/], ['글자 크기는 어떻게 바꿔', /글자 크기/], ['영업 단계는 어떻게 바꿔', /영업 보드/], ['테마는 어떻게 바꿔', /설정/]]
       check(
         "D-843 하는 법 넓히기: '매출은 어떻게 적어 · 글자 크기는 어떻게 바꿔 · 영업 단계는 어떻게 바꿔 · 테마는 어떻게 바꿔' → 그 안내 한 장(AI 0) · '업체 삭제는 어떻게 해' → 지우는 곳 안내(지우지 않음) · '스레드 글 어떻게 써' 는 안내 한 장이 아님(대화로)",
-        how2.every(([q, re]) => of(q).kind === 'run:guide' && of(q).ai === 0 && re.test(of(q).fresh)) && of('업체 삭제는 어떻게 해').kind === 'run:refuse' && of('업체 삭제는 어떻게 해').ai === 0 && of('스레드 글 어떻게 써').kind !== 'run:guide',
+        how2.every(([q, re]) => of(q).kind === 'run:guide' && of(q).ai === 0 && re.test(of(q).fresh)) && of('업체 삭제는 어떻게 해').kind === 'quick:refuse' && of('업체 삭제는 어떻게 해').ai === 0 && of('스레드 글 어떻게 써').kind !== 'run:guide',
         [...how2.map(([q]) => q), '업체 삭제는 어떻게 해', '스레드 글 어떻게 써'].map((q) => `${q} → ${of(q).kind} ai${of(q).ai} ${of(q).fresh.slice(0, 70)}`),
       )
     }

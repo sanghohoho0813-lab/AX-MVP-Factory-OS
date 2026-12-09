@@ -300,6 +300,16 @@ const UNDO_DELETE = /^(?:방금|아까|좀\s*전|조금\s*전|마지막)(?:에)?
 
 const LAST_NOUN_DELETE = /^마지막\s*(?:할\s*일|일정|메모|비용|매출)\s*(?:을|를)?\s*(?:지워|삭제|없애|빼)/
 
+/** D-849 무엇을 되돌리라는 말인가 — '방금 넣은 할 일 지워 줘 · 방금 메모 지워 줘 · 아까 비용 삭제해 줘'(말하지 않았으면 '') */
+export function undoNoun(text: string): 'todo' | 'memo' | 'cost' | 'income' | '' {
+  const t = String(text ?? '')
+  if (/할\s*일|일정|약속/.test(t)) return 'todo'
+  if (/메모/.test(t)) return 'memo'
+  if (/비용|쓴\s*돈|지출/.test(t)) return 'cost'
+  if (/매출|받은\s*돈|들어온\s*돈|수입/.test(t)) return 'income'
+  return ''
+}
+
 export function undoCommand(text: string): boolean {
   const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim()).replace(/[.!~]+$/, '')
   if (t.length < 2 || t.length > 24) return false

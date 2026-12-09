@@ -12,6 +12,7 @@
 import { findClients, type NamedClient } from '../homeAsk/homeAsk'
 import { todoCommand, type TodoCommandItem, bareTodo } from '../homeAsk/todoCommand'
 import { todoEditCommand, type TodoEditCommand } from '../homeAsk/todoEdit'
+import type { UndoNoun } from './lastUndo'
 import { contentCommand, type ContentCommand } from './contentCommand'
 import { scheduleQuery, type ScheduleQuery } from './scheduleCommand'
 import { askForms, askish, negated, normalizeSpoken, lookForms, plainSpeech, plainWords, pleaseForms, rephrasings, trimFillers, wishForms, wordForms } from './spoken'
@@ -30,7 +31,7 @@ import { inboxAsk, type InboxAsk } from './inboxCommand'
 import { nowAsk, type NowAsk } from './nowCommand'
 import { navCommand, type NavCommand } from './navCommand'
 import { docTick, sentTick, type DocTick, type SentTick } from './tickCommand'
-import { deleteHowAsk, memoCommand, moneyWrite, refuseAsk, sendAsk, settingCommand, spokenWons, undoCommand, type MemoCommand, type MoneyWrite, type RefuseCommand, type SettingCommand } from './writeCommand'
+import { deleteHowAsk, memoCommand, moneyWrite, refuseAsk, sendAsk, settingCommand, spokenWons, undoCommand, undoNoun, type MemoCommand, type MoneyWrite, type RefuseCommand, type SettingCommand } from './writeCommand'
 import { chatAsk, exportAsk, guideBareAsk, passwordAsk, planAsk, teamAsk, signoutAsk, supportAsk, type AccountAsk } from './accountCommand'
 import { bulkAsk, howAsk, type HowAsk } from './howCommand'
 import { docWhereAsk, type DocWhereAsk } from './docWhereCommand'
@@ -79,7 +80,7 @@ export type CommandPlan =
   /** D-769 말로 쓰기 — 메모 · 비용/매출 적기 · 방금 거 취소 · 설정 */
   | { kind: 'memo'; cmd: MemoCommand }
   | { kind: 'money-write'; cmd: MoneyWrite }
-  | { kind: 'undo' }
+  | { kind: 'undo'; noun?: UndoNoun }
   | { kind: 'setting'; cmd: SettingCommand }
   /** D-802 화면 손짓 — '뒤로 가 줘' · '새로 고침 해 줘' · '맨 위로' · '인쇄해 줘' */
   | { kind: 'nav'; cmd: NavCommand }
@@ -268,7 +269,11 @@ function planAll(raw: string, ctx: PlanContext): CommandPlan | null {
   const scoped = focus ? `${focus.companyName} ${text}` : text
   // 0 도움말 · 방금 거 취소 · 설정 말(D-768 · D-769) — 짧고 분명한 말만
   if (helpAsk(text)) return { kind: 'help', basic: ctx.basic === true }
-  if (undoCommand(text)) return { kind: 'undo' }
+  if (undoCommand(text)) {
+    // D-849 무엇인지 말했으면('방금 넣은 할 일 지워 줘') 같이 넘긴다 — 방금 한 일이 다른 종류면 되돌리지 않는다
+    const noun = undoNoun(text)
+    return noun ? { kind: 'undo', noun } : { kind: 'undo' }
+  }
   const setting = settingCommand(text)
   if (setting) return { kind: 'setting', cmd: setting }
   // 0⁗′ 계정 말(D-819) — 문의 · 비밀번호 · 쓰는 법 · 내 자료 내려받기는 그 화면을 열고, 로그아웃은 한 번 누르게. 요금제 · 인사는 고객 계정만(대표 · 팀장 계정에는 요금제가 없고 AI 비서가 있다)

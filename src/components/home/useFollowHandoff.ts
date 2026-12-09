@@ -7,7 +7,7 @@ import { errorText } from '../../lib/errorText'
 import { followHandoff } from '../../lib/navAct'
 import { speakResult } from '../../lib/speakPref'
 import type { Handoff } from '../../services/command/handoff'
-import { rememberUndo, runLastUndo } from '../../services/command/lastUndo'
+import { rememberUndo, runLastUndo, undoOther } from '../../services/command/lastUndo'
 import { useToast } from '../ui/toastContext'
 import { useSettingAct } from './useSettingAct'
 
@@ -23,6 +23,12 @@ export function useFollowHandoff(navigate: (path: string) => void): (hand: Hando
       return
     }
     if (hand.undo) {
+      // D-849 말한 종류('할 일')와 방금 한 일이 다르면 되돌리지 않는다
+      const other = undoOther(hand.undoNoun)
+      if (other) {
+        showToast(`방금 한 일은 '${other}' 예요 — 되돌리려면 "방금 거 취소해 줘" 라고 말해 주세요`)
+        return
+      }
       void runLastUndo().then(
         (label) => showToast(label ? `되돌렸어요 — ${label}` : '되돌릴 것이 없어요 — 말로 한 일은 5분 안에만 되돌릴 수 있어요'),
         (e) => showToast(errorText(e, '되돌리지 못했어요 — 그 화면에서 직접 고쳐 주세요')),

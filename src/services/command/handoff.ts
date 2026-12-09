@@ -3,6 +3,7 @@
  *   화면 열기(업체 · 계산기 · 절세 설계)는 바로 그 화면으로, 일 시키기(할 일 넣기 · 끝내기 · 미루기 · 급여 · 콘텐츠 · 일정)는 AI 비서가 이어서(결과 한 장 + 설명).
  * 그 화면의 대화창이 원래 잘 답하는 것(세금 계산기 대화창의 급여 · 마케팅 화면의 글 쓰기)은 가로채지 않는다(skipTax · skipContent).
  */
+import type { UndoNoun } from './lastUndo'
 import type { ScreenHit } from '../../content/screenSearch'
 import { findClients, type NamedClient } from '../homeAsk/homeAsk'
 import { openCommandTarget } from '../homeAsk/homeOpen'
@@ -23,6 +24,8 @@ export interface Handoff {
   setting?: SettingCommand
   /** D-815 '방금 거 취소해 줘' — 그 자리에서 되돌린다 */
   undo?: true
+  /** D-849 무엇을 되돌리라고 했는지('할 일 · 메모 · 비용 · 매출') — 방금 한 일이 다른 종류면 되돌리지 않는다 */
+  undoNoun?: UndoNoun
 }
 
 export function commandHandoff(
@@ -83,7 +86,7 @@ export function commandHandoff(
   // D-830 업체 이름만 적은 말은 찾기 · 그 대화창의 것 — 가로채지 않는다(찾기는 그 업체 화면으로 · 대화창은 그 업체 이야기로)
   if (plan.kind === 'client' && plan.ask.kind === 'info' && plan.ask.bare) return null
   // D-769 방금 거 취소 · 설정 말은 그 자리에서 하는 일 — 다른 화면으로 넘기지 않는다(D-815 받는 대화창이 그 자리에서 하게 그대로 건넨다)
-  if (plan.kind === 'undo') return { path: '', toast: '', label: '방금 한 일 되돌리기', undo: true }
+  if (plan.kind === 'undo') return { path: '', toast: '', label: '방금 한 일 되돌리기', undo: true, ...(plan.noun ? { undoNoun: plan.noun } : {}) }
   // D-819 계정 말 — 요금제 · 로그아웃은 설정으로 데려간다(한 번 누르는 판은 오늘 대화창에) · 인사 · 닫힌 화면은 그 대화창이 그대로 답한다
   if (plan.kind === 'account') {
     if (plan.ask.kind === 'plan') return { path: '/settings', toast: '설정을 열었어요 — 이용 기간 · AI 사용량은 여기서 봐요', label: '요금제 · 이용 기간 보기' }

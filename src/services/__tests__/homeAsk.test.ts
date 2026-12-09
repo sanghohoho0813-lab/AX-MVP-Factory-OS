@@ -2796,5 +2796,70 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   )
 }
 
+// ---------- D-849 방금 넣은 할 일 고치기 · 당기기 · 끝낸 할 일 다시 열기 · 다른 것을 되돌리지 않기 ----------
+{
+  const T = '2026-12-09'
+  const cs = [{ id: 'c3', companyName: '한솔테크(주)' }]
+  const { matchTodoEdit: match, todoEditPatch: patch, todoEditDoneText: doneText } = await import('../homeAsk/todoEdit')
+  const { rememberUndo: remember, undoOther, runLastUndo: runUndo } = await import('../command/lastUndo')
+  const rd = (q: string) => {
+    const p = planCommand(q, { today: T, clients: cs })
+    if (p?.kind === 'undo') return `undo:${p.noun ?? ''}`
+    return p?.kind === 'todo-edit' ? `${p.cmd.action}|${p.cmd.to}|${p.cmd.shift ?? ''}|${p.cmd.recent ? 'recent' : p.cmd.scope === 'any' ? '' : p.cmd.scope}|${p.cmd.words.join(' ')}` : `(${p?.kind ?? 'null'})`
+  }
+  const table: [string, string][] = [
+    // 방금 넣은 것 — 낱말 대신 가장 최근에 넣은 할 일
+    ['방금 넣은 거 내일로 옮겨 줘', 'move|2026-12-10||recent|'], ['방금 넣은 할 일 금요일로 옮겨 줘', 'move|2026-12-11||recent|'], ['마지막에 넣은 할 일 내일로 미뤄 줘', 'move|2026-12-10||recent|'], ['방금 거 내일로 미뤄 줘', 'move|2026-12-10||recent|'],
+    ['방금 넣은 세무사 통화 내일로 옮겨 줘', 'move|2026-12-10|||세무사 통화'], ['마지막 할 일 내일로 옮겨 줘', 'move|2026-12-10|||마지막'],
+    // 당기기 — 어디로(날짜 · 날 수)를 말했을 때만
+    ['세무사 통화 오늘로 당겨 줘', 'move|2026-12-09|||세무사 통화'], ['세무사 통화 하루 당겨 줘', 'move||-1||세무사 통화'], ['세무사 통화 이틀 앞당겨 줘', 'move||-2||세무사 통화'], ['세무사 통화 금요일로 앞당겨 줘', 'move|2026-12-11|||세무사 통화'],
+    ['세무사 통화 앞당겨 줘', '(null)'], ['내일 할 일 오늘로 당겨 줘', 'move|2026-12-09||tomorrow|'], ['내일 할 일 다 모레로 미뤄 줘', 'move|2026-12-11||tomorrow|'],
+    // 끝낸 할 일 다시 열기 — 계약 · 입금을 되돌리라는 말은 아니다
+    ['세무사 통화 완료 취소해 줘', 'reopen||||세무사 통화'], ['세무사 통화 체크 풀어 줘', 'reopen||||세무사 통화'], ['세무사 통화 다시 살려 줘', 'reopen||||세무사 통화'], ['세무사 통화 안 끝났어 다시 살려 줘', 'reopen||||세무사 통화'],
+    ['세무사 통화 미완료로 바꿔 줘', 'reopen||||세무사 통화'], ['세무사 통화 안 끝난 걸로 해 줘', 'reopen||||세무사 통화'], ['완료 취소해 줘', '(null)'], ['한솔테크 계약 완료 취소해 줘', '(null)'], ['세무사 통화 완료 취소해도 돼?', '(null)'], ['세무사 통화 안 끝났어', '(null)'],
+    // 끝내라는 말 — '끝내 줘 · 마무리해 줘'(전에는 못 알아들음) · '계약 끝내 줘' 는 할 일이 아니다
+    ['세무사 통화 끝내 줘', 'done||||세무사 통화'], ['세무사 통화 마무리해 줘', 'done||||세무사 통화'], ['세무사 통화 마무리했어', 'done||||세무사 통화'], ['한솔테크 계약서 검토 끝내 줘', 'done||||한솔테크 계약서 검토'],
+    // 되돌리기 — 무엇인지 말했으면 같이 넘긴다
+    ['방금 넣은 할 일 지워 줘', 'undo:todo'], ['방금 메모 지워 줘', 'undo:memo'], ['아까 비용 삭제해 줘', 'undo:cost'], ['방금 거 취소해 줘', 'undo:'], ['방금 넣은 거 취소해 줘', 'undo:'],
+  ]
+  const bad = table.filter(([q, w]) => rd(q) !== w).map(([q, w]) => `${q} → ${rd(q)}(바라는 것 ${w})`)
+  const notTodo = planCommand('한솔테크 계약 끝내 줘', { today: T, clients: cs })
+  check(`D-849 할 일 고치는 말 ${table.length}가지 — '방금 넣은 거 내일로'(가장 최근에 넣은 할 일) · '오늘로 당겨 줘 · 하루 당겨 줘' · '완료 취소해 줘 · 다시 살려 줘'(끝낸 할 일 다시 열기) · '끝내 줘 · 마무리해 줘' · '방금 넣은 할 일 지워 줘' 는 종류를 같이 · '계약 끝내 줘' 는 할 일 끝내기가 아님`, bad.length === 0 && notTodo?.kind !== 'todo-edit', [bad, notTodo?.kind])
+
+  const je = (id: string, content: string, dueDate: string, extra: Partial<JournalEntry> = {}) => ({ id, entryType: 'follow_up', content, dueDate, entryDate: '2026-12-01', completed: false, completedAt: null, pinned: false, clientId: null, createdAt: '2026-12-01T00:00:00.000Z', ...extra }) as unknown as JournalEntry
+  const NOW = Date.parse('2026-12-09T03:00:00.000Z')
+  const list = [
+    je('a', '세무사 통화', T),
+    je('b', '잔금 청구', '2026-12-10', { createdAt: '2026-12-09T02:50:00.000Z' }),
+    je('c', '견적서 보내기', T, { completed: true, completedAt: '2026-12-09T01:00:00.000Z' }),
+    je('d', '견적서 검토', '2026-12-01', { completed: true, completedAt: '2026-10-01T01:00:00.000Z' }),
+    je('e', '블로그 글', '2026-12-10'),
+  ]
+  const cmdOf = (q: string) => (planCommand(q, { today: T, clients: cs }) as { cmd: Parameters<typeof match>[0] }).cmd
+  const recent = match(cmdOf('방금 넣은 거 금요일로 옮겨 줘'), list, T, () => '', NOW)
+  const stale = match(cmdOf('방금 넣은 거 금요일로 옮겨 줘'), list.map((e) => ({ ...e, createdAt: '2026-12-01T00:00:00.000Z' })), T, () => '', NOW)
+  const re1 = match(cmdOf('견적서 완료 취소해 줘'), list, T, () => '', NOW)
+  const re2 = match(cmdOf('세무사 통화 완료 취소해 줘'), list, T, () => '', NOW)
+  const tm = match(cmdOf('내일 할 일 다 모레로 미뤄 줘'), list, T, () => '', NOW)
+  const back = patch({ action: 'move', to: '', shift: -1 }, list[1], T)
+  const backToday = patch({ action: 'move', to: '', shift: -3 }, list[1], T)
+  check(
+    "D-849 찾기 · 바꾸는 칸 — '방금 넣은 거' 는 가장 최근에 넣은 할 일 하나(하루 넘게 지났으면 고르게) · 다시 열기는 끝낸 할 일에서만(30일 넘은 것 · 안 끝낸 것은 안 찾음) · '내일 할 일 다' 는 내일 것만 · 당기기는 오늘보다 앞으로 안 감 · '다시 열었어요'",
+    recent.picked.map((e) => e.id).join() === 'b' && stale.picked.length === 0 && re1.picked.map((e) => e.id).join() === 'c' && re2.picked.length === 0 && re2.choices.length === 0 && tm.picked.map((e) => e.id).sort().join() === 'b,e' &&
+      back.dueDate === T && backToday.dueDate === T && patch({ action: 'reopen', to: '' }, list[2], T).completed === false && doneText({ action: 'reopen', to: '' }, 1, T) === '할 일 1개를 다시 열었어요',
+    [recent.picked.map((e) => e.id), stale.picked.length, re1.picked.map((e) => e.id), re2, tm.picked.map((e) => e.id), back, backToday],
+  )
+  // 되돌리기 — 말한 종류와 방금 한 일이 다르면 되돌리지 않는다
+  let ran = 0
+  remember('비용 적기 — 할 일 관리 앱', async () => void (ran += 1))
+  const other = undoOther('todo')
+  const same = undoOther('cost')
+  const none = undoOther('')
+  remember('할 일 1개 넣기', async () => void (ran += 10))
+  const todoOk = undoOther('todo')
+  await runUndo()
+  check("D-849 '방금 넣은 할 일 지워 줘' — 방금 한 일이 비용 적기면 되돌리지 않고 무엇인지 알려 준다(전에는 그 비용을 되돌렸다) · 종류가 같거나 말하지 않았으면 그대로 되돌린다", other === '비용 적기 — 할 일 관리 앱' && same === '' && none === '' && todoOk === '' && ran === 10, [other, same, none, todoOk, ran])
+}
+
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)

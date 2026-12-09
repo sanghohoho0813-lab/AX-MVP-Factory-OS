@@ -242,7 +242,8 @@ setEnv()
       { ...base, id: 'vt1', content: '잔금 청구 — 다움에너지', clientId: 'cli_daum', dueDate: today },
       { ...base, id: 'vt2', content: '한솔테크 김대표 통화', clientId: 'cli_hansol', dueDate: today },
       { ...base, id: 'vt3', content: '저녁 운동', clientId: null, serviceKey: 'personal', dueDate: today },
-      { ...base, id: 'vt4', content: '오후 3시 세무사 미팅', clientId: null, dueDate: today },
+      // D-849 '방금 넣은 거' — 가장 나중에 넣은 할 일(만든 때가 가장 늦다)
+      { ...base, id: 'vt4', content: '오후 3시 세무사 미팅', clientId: null, dueDate: today, createdAt: new Date(Date.now() + 60000).toISOString() },
     ]
     const cur = JSON.parse(localStorage.getItem('axmvp.v1.ops_journal_entries') ?? '[]')
     localStorage.setItem('axmvp.v1.ops_journal_entries', JSON.stringify([...cur, ...add]))
@@ -296,6 +297,15 @@ setEnv()
   await page.waitForTimeout(1200)
   check("T3e '세무사 미팅 30분 미뤄 줘' → 날짜를 옮기지 않는다(전에는 내일로 옮겼다 · 할 일 기록 그대로 · 옮김 판 0)", (await page.evaluate(() => localStorage.getItem('axmvp.v1.ops_journal_entries'))) === jBefore && (await page.getByTestId('home-todo-edit').count()) === 0, (await entry('vt4')).dueDate)
 
+  // T3f D-849 '방금 넣은 거 내일로 옮겨 줘' — 낱말 없이도 가장 최근에 넣은 할 일을 옮긴다(전에는 '방금 넣은' 이라는 글자를 찾다 못 찾음)
+  await input.fill('방금 넣은 거 내일로 옮겨 줘')
+  await page.getByTestId('home-ask-send').click()
+  await page.waitForFunction(() => document.querySelector('[data-testid="home-todo-edit"]')?.getAttribute('data-phase') === 'done', null, { timeout: 8000 })
+  const tomorrow849 = (() => { const d = new Date(); d.setDate(d.getDate() + 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` })()
+  check("T3f '방금 넣은 거 내일로 옮겨 줘' → 가장 최근에 넣은 할 일(세무사 미팅)이 내일로 · '내일로 옮겼어요' · 다른 할 일은 그대로", (await entry('vt4')).dueDate === tomorrow849 && (await entry('vt1')).dueDate === today && (await page.getByTestId('home-todo-edit-head').innerText()).includes('내일로 옮겼어요'), (await entry('vt4')).dueDate)
+  await page.getByTestId('home-todo-edit-undo').click()
+  await page.waitForFunction(() => !document.querySelector('[data-testid="home-todo-edit"]'), null, { timeout: 5000 })
+
   // E4 끝냈다고 말하기(흔한 말) — 맞는 할 일이 하나라 바로 끝냄
   await input.fill('한솔테크 김대표 통화했어요')
   await page.getByTestId('home-ask-send').click()
@@ -303,6 +313,16 @@ setEnv()
   const e2 = await entry('vt2')
   check("T4 '한솔테크 김대표 통화했어요' → 그 할 일 끝냄(완료 · 끝낸 때) · '할 일 1개를 끝냈어요'", e2.completed === true && !!e2.completedAt && (await page.getByTestId('home-todo-edit-head').innerText()).includes('끝냈어요'), e2)
   await shot(card, 'todo-edit-done-390')
+  // T4b D-849 끝낸 할 일 다시 열기 — '○○ 완료 취소해 줘'(전에는 못 알아들음) → 남은 할 일로 · [되돌리기] 는 다시 끝낸 것으로
+  await input.fill('한솔테크 김대표 통화 완료 취소해 줘')
+  await page.getByTestId('home-ask-send').click()
+  await page.waitForFunction(() => document.querySelector('[data-testid="home-todo-edit"]')?.getAttribute('data-phase') === 'done' && /다시 열었어요/.test(document.querySelector('[data-testid="home-todo-edit-head"]')?.textContent ?? ''), null, { timeout: 8000 })
+  const e2b = await entry('vt2')
+  check("T4b '한솔테크 김대표 통화 완료 취소해 줘' → 끝낸 그 할 일이 다시 남은 할 일로(완료 풀림 · 끝낸 때 지움) · '할 일 1개를 다시 열었어요'", e2b.completed === false && !e2b.completedAt, e2b)
+  await shot(card, 'todo-edit-reopen-390')
+  await page.getByTestId('home-todo-edit-undo').click()
+  await page.waitForFunction(() => !document.querySelector('[data-testid="home-todo-edit"]'), null, { timeout: 5000 })
+  check('T4c [되돌리기] → 다시 끝낸 것으로', (await entry('vt2')).completed === true)
 
   // E5 할 일과 상관없는 흔한 말 — 판 없이 보통 물음(규칙 답)
   const turns0 = await page.getByTestId('home-ask-turn').count()
@@ -625,6 +645,9 @@ setEnv()
   await g7.getByTestId('cmd-action').click()
   await page.waitForFunction(() => !!document.querySelector('[data-testid="home-quick-card"] [data-testid="cmd-undo"]'), null, { timeout: 10000 })
   check('G8 누르면 → 쓴 돈 한 줄(택시비 · 20,000원) · [되돌리기]', (await stored('"name":"택시비"')) && (await page.getByTestId('home-quick-card').getByTestId('cmd-title').innerText()).includes('쓴 돈으로 적었어요'))
+  // G8a D-849 '방금 넣은 할 일 지워 줘' — 방금 한 일은 비용 적기다 → 그 비용을 되돌리지 않고 무엇인지 알려 준다(전에는 택시비 줄이 지워졌다)
+  const g8a = await quickSay('방금 넣은 할 일 지워 줘')
+  check("G8a '방금 넣은 할 일 지워 줘'(방금 한 일은 비용 적기) → 택시비 줄 그대로 · \"방금 한 일은 '비용 적기 — 택시비' 예요\" 안내", (await stored('"name":"택시비"')) && /방금 한 일은 '비용 적기 — 택시비' 예요/.test(await g8a.getByTestId('cmd-title').innerText()), await g8a.getByTestId('cmd-title').innerText())
   // G8b D-845 쓴 돈을 기간 · 이름으로 묻기 — 방금 적은 택시비가 '어제 택시비' 한 장에(전에는 이번 달 전체 나간 돈)
   const g8b = await say('어제 택시비 얼마 썼어')
   const g8bTitle = await g8b.getByTestId('cmd-title').innerText()

@@ -27,6 +27,20 @@ export function peekUndo(now = Date.now()): UndoEntry | null {
   return last
 }
 
+/** D-849 되돌릴 것의 종류 — '방금 넣은 **할 일** 지워 줘' 처럼 무엇인지 말했을 때 */
+export type UndoNoun = 'todo' | 'memo' | 'cost' | 'income'
+/** 되돌릴 일의 이름표 머리 — '할 일 2개 넣기 · 할 일 1개를 내일로 옮겼어요' · '… 업무 일기에 메모를 남겼어요' · '비용 적기 — 택시비' · '매출 적기 — …'(이름에 든 낱말로 헷갈리지 않게 머리만 본다) */
+const NOUN_LABEL: Record<UndoNoun, RegExp> = { todo: /^할 일 \d+개/, memo: /메모를 남겼어요$|^메모/, cost: /^비용 적기/, income: /^매출 적기|^입금 확인/ }
+
+/**
+ * D-849 말한 종류와 방금 한 일이 다르면 그 일의 이름 — 같거나 · 종류를 말하지 않았거나 · 되돌릴 것이 없으면 ''.
+ * '방금 넣은 할 일 지워 줘' 라고 했는데 방금 한 일이 비용 적기면 그 비용을 되돌리지 않는다(말한 것과 다른 것을 지우지 않게).
+ */
+export function undoOther(noun: UndoNoun | '' | undefined, now = Date.now()): string {
+  const e = peekUndo(now)
+  return e && noun && !NOUN_LABEL[noun].test(e.label) ? e.label : ''
+}
+
 /** 되돌리고 무엇을 되돌렸는지 돌려준다 — 없으면 null */
 export async function runLastUndo(now = Date.now()): Promise<string | null> {
   const e = peekUndo(now)

@@ -37,7 +37,13 @@ export interface TodoEditDeps {
 }
 
 /** 못 찾았을 때 고를 거리 — 남은 할 일 가운데 오늘 · 밀린 것 먼저(최대 5) */
-function nearestOpen(entries: readonly JournalEntry[], today: string, move: boolean): JournalEntry[] {
+function nearestOpen(entries: readonly JournalEntry[], today: string, move: boolean, reopen = false): JournalEntry[] {
+  // D-849 다시 열기 — 최근에 끝낸 할 일에서 고른다
+  if (reopen)
+    return entries
+      .filter((e) => e.entryType === 'follow_up' && todoDoneOn(e, today))
+      .sort((a, b) => String(b.completedAt ?? '').localeCompare(String(a.completedAt ?? '')))
+      .slice(0, 5)
   return entries
     .filter((e) => e.entryType === 'follow_up' && !todoDoneOn(e, today) && !(move && isDailyTodo(e)))
     .filter((e) => isDailyTodo(e) || todoDay(e) <= today)
@@ -104,7 +110,7 @@ export function useTodoEdit(deps: TodoEditDeps) {
     }
     if (my !== seq.current) return
     const today = todayLocalDate()
-    const m = matchTodoEdit(cmd, entries, today, depsRef.current.clientName)
+    const m = matchTodoEdit(cmd, entries, today, depsRef.current.clientName, Date.parse(nowIso()))
     const ready = { ...base, busy: false }
     if (m.picked.length) return apply(ready, m.picked)
     if (cmd.casual && !m.choices.length) {
@@ -114,7 +120,7 @@ export function useTodoEdit(deps: TodoEditDeps) {
       return
     }
     if (m.choices.length) return setState({ ...ready, phase: 'choose', choices: m.choices })
-    setState({ ...ready, phase: 'none', choices: nearestOpen(entries, today, cmd.action === 'move') })
+    setState({ ...ready, phase: 'none', choices: nearestOpen(entries, today, cmd.action === 'move', cmd.action === 'reopen') })
   }
 
   const pick = (e: JournalEntry) => {

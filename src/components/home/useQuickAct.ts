@@ -10,7 +10,7 @@ import { errorText } from '../../lib/errorText'
 import { runNavAct } from '../../lib/navAct'
 import { speakResult } from '../../lib/speakPref'
 import type { CommandPlan } from '../../services/command/router'
-import { forgetUndo, rememberUndo, runLastUndo } from '../../services/command/lastUndo'
+import { forgetUndo, rememberUndo, runLastUndo, undoOther } from '../../services/command/lastUndo'
 import { NAV_DONE } from '../../services/command/navCommand'
 import type { CommandResult } from '../../services/command/types'
 import { won } from '../../services/command/types'
@@ -135,6 +135,12 @@ export function useQuickAct(deps: { clientName: (id: string) => string; onRecord
       return
     }
     if (plan.kind === 'undo') {
+      // D-849 '방금 넣은 할 일 지워 줘' 라고 했는데 방금 한 일이 다른 종류(비용 적기 · 메모)면 그것을 되돌리지 않는다 — 무엇인지 알려 주고 묻는다
+      const other = undoOther(plan.noun)
+      if (other) {
+        done(q, { kind: 'undo', ok: false, title: `방금 한 일은 '${other}' 예요 — 되돌리려면 "방금 거 취소해 줘" 라고 말해 주세요`, heard: ['방금 한 일 되돌리기'], rows: [], links: [], aiText: '' })
+        return
+      }
       setState({ q, result: null, busy: true })
       try {
         const label = await runLastUndo()
