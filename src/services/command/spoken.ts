@@ -231,6 +231,8 @@ export function rephrasings(text: string): string[] {
     for (const to of tos) out.push(t.replace(re, to).replace(/\s+/g, ' ').trim() + tail)
   }
   add(/(?:켜|띄워|틀어|이동해|들어가|가)\s*줘$/, '열어 줘')
+  // D-842 '○○ 열어 볼래 · 열어 봐 · 열어 보자' 도 여는 말('볼래' 를 보여 달라는 말로 읽어 한 장을 내지 않게)
+  add(/열어\s*(?:볼래|볼까|봐|보자|볼게)(?:요)?$/, '열어 줘')
   add(/(?:고쳐|수정해|변경해)\s*줘$/, '바꿔 줘')
   add(/(?:말해|얘기해|이야기해|불러|읊어)\s*줘$/, '알려 줘')
   add(/연기해\s*줘$/, '미뤄 줘')
@@ -249,6 +251,8 @@ export function lookForms(text: string): string[] {
   const all = String(text ?? '')
   const tail = (/[\s?.!~…]*$/.exec(all) ?? [''])[0]
   const t = all.slice(0, all.length - tail.length)
+  // D-842 '○○ 열어 볼래 · 가 볼래 · 들어가 보자' 는 그 화면을 열라는 말이다 — 보여 달라는 말(한 장)로 읽지 않는다
+  if (/(?:열어|가|들어가|켜)\s*(?:볼래요?|볼게요?|볼까요?|봅시다|보자)$/.test(t)) return []
   const m = /^(.{2,}?)(?:을|를|좀)?\s*(?:볼래요?|볼게요?|볼까요?|봅시다|보자)$/.exec(t)
   return m ? [`${m[1].trim()} 보여 줘${tail}`] : []
 }

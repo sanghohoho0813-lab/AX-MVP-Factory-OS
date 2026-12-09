@@ -2475,5 +2475,58 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   check("D-841 업체가 보냈다는 돈 — 금액을 읽고 바로 적지 않는다(한 번 누르게)", feeP?.kind === 'fee' && feeP.cmd.amount === 30_000_000 && feeP.cmd.sure === false, feeP?.kind === 'fee' ? feeP.cmd : null)
 }
 
+// ---------- D-842 화면 여는 말 — 메뉴의 모든 화면 × 말투 · '어디 있어' 는 일을 시작하지 않는다 ----------
+{
+  const T = '2026-12-09'
+  const cs = [{ id: 'c1', companyName: '한솔테크(주)' }]
+  const ctx = { today: T, clients: cs }
+  check(
+    "D-842 여는 말끝 — '설정 화면으로 가 줘 · 고객 관리 들어가 줘 · 영업 보드 띄워 줘 · 일정 열어 볼래 · 매출 열어 봐' 에서 화면 이름을 읽는다(전에는 화면 찾기 표로만 열리는 화면이 이 말끝으로는 안 열렸다) · 있던 말끝은 그대로",
+    commandSubject('설정 화면으로 가 줘') === '설정' && commandSubject('고객 관리 들어가 줘') === '고객 관리' && commandSubject('영업 보드 띄워 줘') === '영업 보드' && commandSubject('일정 열어 볼래') === '일정' && commandSubject('매출 열어 봐') === '매출' &&
+      commandSubject('일정 열어 줘') === '일정' && commandSubject('스레드로 이동') === '스레드' && commandSubject('홈으로 가 줘') === '홈' && commandSubject('일정 좀 열어 주세요') === '일정' && commandSubject('오늘 뭐 해야 해') === null,
+    ['설정 화면으로 가 줘', '고객 관리 들어가 줘', '영업 보드 띄워 줘', '일정 열어 볼래', '스레드로 이동'].map((q) => String(commandSubject(q))),
+  )
+  const kind = (q: string) => planCommand(q, ctx)?.kind ?? 'null'
+  check(
+    "D-842 '○○ 어디 있어' 는 그 이름으로 일을 시작하지 않는다 — '블로그 홍보 글 만들기 어디 있어' 가 콘텐츠 초안을 뽑고 '지원사업 알림 어디 있어' 가 판정을 돌리던 것(화면 찾기가 받게 비워 둔다) · '일정 열어 볼래' 는 일정 한 장이 아니라 화면 / 어느 업체냐는 '어디야' · 업체 · 서류 이야기 · '다음 주 일정 볼래' 는 그대로",
+    kind('블로그 · 플레이스 홍보 글 만들기 어디 있어') === 'null' && kind('지원사업 알림 어디 있어') === 'null' && kind('일정 어디 있어') === 'null' && kind('일정 열어 볼래') === 'null' && kind('매출 · 비용 열어 볼래') === 'null' &&
+      kind('계약한 업체 어디야') === 'list' && kind('서류 덜 받은 업체 어디야') === 'list' && kind('한솔테크 어디 있어') === 'client' && kind('한솔테크 사업자등록증 어디 있어') === 'client' && kind('다음 주 일정 볼래') === 'schedule' && kind('오늘 일정 뭐 있어') === 'schedule',
+    ['블로그 · 플레이스 홍보 글 만들기 어디 있어', '지원사업 알림 어디 있어', '일정 열어 볼래', '계약한 업체 어디야', '한솔테크 어디 있어', '다음 주 일정 볼래'].map(kind),
+  )
+  // 메뉴에 보이는 모든 화면 × 여는 말 아홉 꼴 — 계정마다(대표 · 구독 고객). 새 화면이 생기면 저절로 들어온다.
+  //   길: 길잡이(planCommand)가 열면 그 화면 · 비워 두면 화면 찾기(openCommandTarget — Ctrl K 와 같은 표). 다른 갈래로 읽히면 틀린 것.
+  const { guideGroupsFor } = await import('../../content/guideGroups')
+  const { searchScreens } = await import('../../content/screenSearch')
+  const everyCap = new Set<string>()
+  everyCap.has = () => true
+  const forms = [(n: string) => `${n} 열어 줘`, (n: string) => `${n} 화면`, (n: string) => `${n} 화면으로 가 줘`, (n: string) => `${n} 켜 줘`, (n: string) => `${n} 좀 열어 주세요`, (n: string) => `${n} 어디 있어`, (n: string) => `${n} 열어 볼래`, (n: string) => `${n} 들어가 줘`, (n: string) => `${n} 띄워 줘`]
+  const walk = (basic: boolean) => {
+    const opts = basic ? { advanced: false, pilot: true, caps: new Set<string>(), basic: true, pilotMarketing: true } : { advanced: true, pilot: false, caps: everyCap, basic: false, pilotMarketing: true }
+    const groups = guideGroupsFor(opts)
+    const search = (q: string) => searchScreens(q, groups, { pilot: opts.pilot, basic: opts.basic })
+    const wrong: string[] = []
+    const seen = new Set<string>()
+    let n = 0
+    for (const g of groups) {
+      for (const r of g.rows) {
+        if (!r.path || r.noLink || r.soon || seen.has(r.label)) continue
+        seen.add(r.label)
+        for (const f of forms) {
+          const q = f(r.label)
+          n += 1
+          const p = planCommand(q, { today: T, clients: cs, basic })
+          const got = p?.kind === 'open' ? p.path : p ? `(${p.kind})` : (openCommandTarget(q, search)?.path ?? 'null')
+          if (got.split('?')[0] !== r.path.split('?')[0]) wrong.push(`${q} → ${got}(바라는 화면 ${r.path})`)
+        }
+      }
+    }
+    return { n, screens: seen.size, wrong }
+  }
+  const owner = walk(false)
+  const guest = walk(true)
+  check(`D-842 대표 화면 ${owner.screens}곳 × 여는 말 ${forms.length}꼴 = ${owner.n}번 — 모두 그 화면으로(다른 갈래로 읽히거나 안 열리는 말 0)`, owner.screens >= 40 && owner.wrong.length === 0, owner.wrong.slice(0, 8))
+  check(`D-842 구독 고객 화면 ${guest.screens}곳 × 여는 말 ${forms.length}꼴 = ${guest.n}번 — 모두 그 화면으로`, guest.screens >= 15 && guest.wrong.length === 0, guest.wrong.slice(0, 8))
+}
+
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)

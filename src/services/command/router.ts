@@ -206,6 +206,13 @@ const CALC_WORDS: readonly [string, RegExp, string][] = [
 /** D-835 '○○ 봅시다' 꼴이 받아도 되는 갈래 — 읽기만 하고 한 장으로 답하는 물음 */
 const LOOK_KINDS: ReadonlySet<CommandPlan['kind']> = new Set<CommandPlan['kind']>(['schedule', 'money', 'week', 'history', 'inbox', 'notices', 'brief', 'list', 'grants', 'now'])
 
+/** D-842 화면 · 기능이 어디 있는지 묻는 말끝 */
+const WHERE_SCREEN = /(?:어디\s*(?:있어|있지|있나|야|지|서\s*(?:봐|해|하지|찾아))|어디에\s*있어|어디로\s*(?:가|들어가))\s*[?.!~]*$/
+/** 어느 업체냐고 묻는 '어디야' — 화면이 어디 있냐는 말이 아니다 */
+const WHICH_CLIENT = /(?:업체|고객(?:사)?|거래처|회사|곳|데|군데)\s*(?:은|는|이|가|들)?\s*어디/
+/** 그 말이 일을 시작하는 갈래로 읽혔으면 받지 않는다(한 장을 내거나 무엇을 만드는 갈래) */
+const WHERE_DROP: ReadonlySet<CommandPlan['kind']> = new Set<CommandPlan['kind']>(['content', 'grants', 'schedule', 'list', 'money', 'week', 'brief', 'todo', 'design', 'calc', 'salary', 'notices', 'inbox', 'history'])
+
 export function planCommand(raw: string, ctx: PlanContext): CommandPlan | null {
   // D-835 존댓말 끝말은 반말과 같게(plainSpeech) · 그래도 안 읽히면 뜻이 같은 다른 말끝으로 한 번 더(rephrasings — 처음 읽히는 것)
   // D-836 앞뒤 군말을 떼고('음 … 좀') · 때를 이르는 다른 말('금일 · 명일 · 담주')을 아는 말로 — 그다음 말끝
@@ -215,6 +222,11 @@ export function planCommand(raw: string, ctx: PlanContext): CommandPlan | null {
     plan = planAll(plainSpeech(alt), ctx)
     if (plan) break
   }
+  // D-842 '○○ 어디 있어 · 어디야' — 화면 · 기능이 어디 있는지 묻는 말이다. 그 이름으로 일을 시작하지 않는다
+  //   ('블로그 홍보 글 만들기 어디 있어' 가 콘텐츠 초안을 뽑고 · '지원사업 알림 어디 있어' 가 지원사업 판정을 돌렸다) — 화면 찾기가 받게 비워 둔다.
+  //   업체 · 서류 이야기('한솔테크 어디 있어 · 사업자등록증 어디 있어')는 그대로.
+  //   어느 업체냐는 물음('계약한 업체 어디야 · 서류 덜 받은 곳 어디야')도 그대로.
+  if (plan && WHERE_SCREEN.test(said) && !WHICH_CLIENT.test(said) && WHERE_DROP.has(plan.kind) && findClients(said, ctx.clients, ctx.aliases ?? {}).length === 0 && !ctx.focusClientId) return null
   // '○○ 봅시다 · 볼까요' 는 한 장으로 답하는 물음으로 읽힐 때만(만나자는 말일 수 있다 — 화면을 열거나 무엇을 바꾸지 않는다)
   if (!plan) {
     for (const alt of lookForms(said)) {

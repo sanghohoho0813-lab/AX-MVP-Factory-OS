@@ -5,7 +5,8 @@
 import type { ScreenHit } from '../../content/screenSearch'
 import { plainSpeech } from '../command/spoken'
 
-const OPEN_TAIL = /\s*(?:화면\s*)?(?:을|를)?\s*(?:좀\s*)?(열어|열기|켜\s*줘|가\s*줘|가자|이동|보여\s*줘|화면|어디\s*(?:있어|있지|있나|야|서\s*봐)|어디에\s*있어)\s*(줘|주세요|줄래|해\s*줘|해\s*주세요)?\s*[.!?]*$/
+// D-842 '○○ 화면으로 가 줘 · 들어가 줘 · 띄워 줘 · 열어 볼래 · 열어 봐' 도 여는 말(전에는 화면 찾기 표로만 열리는 화면이 이 말끝으로는 안 열렸다)
+const OPEN_TAIL = /\s*(?:화면\s*)?(?:을|를|으로|로)?\s*(?:좀\s*)?(열어|열기|켜\s*줘|가\s*줘|가자|가\s*볼래|가\s*보자|들어가\s*줘|들어가자|들어갈래|이동|띄워|틀어\s*줘|보여\s*줘|보여\s*줄래|화면|어디\s*(?:있어|있지|있나|야|서\s*봐)|어디에\s*있어)\s*(줘|주세요|줄래|해\s*줘|해\s*주세요|볼래|볼까|봐|보자)?\s*[.!?]*$/
 
 /** '○○ 열어 줘' 의 ○○ — 화면을 여는 말이 아니면 null */
 export function commandSubject(raw: string): string | null {
@@ -14,7 +15,7 @@ export function commandSubject(raw: string): string | null {
   if (!t || t.length > 40 || !OPEN_TAIL.test(t)) return null
   let subject = t.replace(OPEN_TAIL, '').trim()
   // D-799 '홈으로 가 줘 · 스레드로 이동' — 가자는 말 앞의 '(으)로' 는 화면 이름이 아니다
-  if (/(가\s*줘|가자|이동)/.test(t)) subject = subject.replace(/(?:으로|로)$/, '').trim()
+  if (/(가\s*줘|가자|가\s*볼래|가\s*보자|들어가|이동)/.test(t)) subject = subject.replace(/(?:으로|로)$/, '').replace(/\s*화면$/, '').trim()
   return subject.length >= 1 ? subject : null
 }
 
