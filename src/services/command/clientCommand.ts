@@ -118,6 +118,8 @@ export function clientAsk(text: string, clients: readonly NamedClient[], aliases
   const asksWhen =
     (/(언제|몇\s*시|며칠|무슨\s*요일)/.test(t) && /기로\s*(?:했지|했더라|했었지|했나|했어|했는지|했죠)\s*\??$/.test(t)) || (/(얼마|누구|어디)/.test(t) && /기로\s*(?:했지|했더라|했었지|했나|했는지|했죠)\s*\??$/.test(t))
   if (NOT_ASK.test(t) || (HEARSAY.test(t) && !asksWhen)) return null
+  // D-860 방법 · 시세를 묻는 조언('미수금 어떻게 받아 · 수수료는 보통 얼마 받아')과 다른 것을 요약해 달라는 말('오늘 회의 내용 요약해 줘')은 업체 한 줄이 아니다 — 대화로
+  if (/(어떻게\s*(?:받|해야|하면|하지|할까|풀|정리|대응|답)|보통\s*(?:얼마|어떻게|몇)|(?:받는|하는|내는)\s*(?:게|것이)\s*(?:좋|적당|맞)|(?:회의|미팅|통화|강의|영상|글|문서|내용|자료|대화)\s*(?:내용\s*)?(?:을|를|좀)?\s*(?:요약|정리))/.test(t)) return null
   const modules = [...new Set(intentsOf(t).flatMap((k) => INTENT_MODULES[k] ?? []))]
   // '이번 달 · 지난달 · 이번 주 매출' 은 내 돈 이야기(돈 한 장)다 — 업체 매출(재무제표의 한 해 매출)로 읽지 않는다(D-792 · 골라 둔 업체가 있어도)
   const myMoney = /(이번\s*달|지난\s*달|저번\s*달|이번\s*주|지난\s*주|오늘|금월)/.test(t)

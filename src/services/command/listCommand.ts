@@ -72,7 +72,8 @@ export function listAsk(text: string): ListAsk | null {
     return { key: 'care', ...(care ? { care } : {}), heard: care === 'renewal' ? '재계약을 챙길 업체' : care === 'anniversary' ? '계약 1주년이 가까운 업체' : care === 'quiet' ? '오래 조용한 계약 고객' : '챙길 계약 고객' }
   }
   const modules = [...new Set(intentsOf(t).flatMap((k) => INTENT_MODULES[k] ?? []))]
-  if (modules.length && MODULE_FIT.test(t)) return { key: 'module', modules, heard: `${modules.map((m) => MODULE_LABEL[m] ?? m).join(' · ')} 되는 업체` }
+  // D-860 사정을 말하며 제도를 묻는 말('직원 10명인데 받을 수 있는 지원금 뭐 있어')은 업체 목록을 묻는 말이 아니다 — 업체 · 고객 · 어디 · 누구를 말했을 때만
+  if (modules.length && MODULE_FIT.test(t) && (/(업체|고객|거래처|회사|곳|어디|누구|누가|몇\s*(?:곳|군데|개))/.test(t) || !/(인데|이면|라면|\d+\s*(?:명|억|만|년))/.test(t))) return { key: 'module', modules, heard: `${modules.map((m) => MODULE_LABEL[m] ?? m).join(' · ')} 되는 업체` }
   if (stage) return { key: 'stage', stage: stage[0], heard: `${SALES_STAGE_LABEL[stage[0]]} 업체` }
   return null
 }

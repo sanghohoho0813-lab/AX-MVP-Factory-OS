@@ -2158,6 +2158,25 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   )
 }
 
+// ---------- D-860 조언을 구하는 말은 규칙 한 장이 가로채지 않는다(대화로) ----------
+{
+  const { planCommand } = await import('../command/router')
+  const cs = [{ id: 'c1', companyName: '한솔테크(주)' }, { id: 'c2', companyName: '다움에너지' }]
+  const k = (q: string, extra: Record<string, unknown> = {}) => planCommand(q, { today: '2026-12-09', clients: cs, ...extra })?.kind ?? 'null'
+  const advice = ['고객이 계약 망설이면 뭐라고 해야 돼', '대표님한테 뭐라고 말하면 좋을까', '컨설팅 비용 얼마로 하는 게 좋아', '수수료는 보통 얼마 받아', '직원 10명인데 받을 수 있는 지원금 뭐 있어', '견적 얼마로 낼까', '미수금 어떻게 받아']
+  const adviceFocus = ['이번 주에 고객한테 뭐라고 연락하면 좋을까', '수수료는 보통 얼마 받아', '미수금 어떻게 받아', '오늘 회의 내용 요약해 줘', '이 업체 다음에 뭐 하면 돼?']
+  // 그대로 규칙이 받아야 하는 말(가까운 꼴)
+  const kept: [string, string, Record<string, unknown>?][] = [
+    ['뭐라고 말하면 돼?', 'help'], ['여기서 뭐라고 시키면 돼', 'help'], ['이번 달 비용 얼마야', 'money'], ['고용지원금 되는 업체 어디야', 'list'], ['정책자금 받을 수 있는 곳 어디야', 'list'],
+    ['한솔테크 대표가 지난번에 뭐라고 말했어', 'history'], ['한솔테크 최근에 뭐 했어', 'history'], ['한솔테크 미수금 얼마야', 'client'], ['한솔테크 상황 요약해 줘', 'client'], ['받을 돈 얼마야', 'client', { focusClientId: 'c1' }],
+  ]
+  check(
+    "D-860 조언을 구하는 말('고객이 망설이면 뭐라고 해야 돼 · 비용 얼마로 하는 게 좋아 · 수수료는 보통 얼마 받아 · 미수금 어떻게 받아 · 직원 10명인데 받을 수 있는 지원금')은 도움말 · 돈 · 목록 · 지난 기록 · 업체 한 줄이 가로채지 않는다(고른 업체가 있어도 · 구독 고객도) — 가까운 꼴의 진짜 물음은 그대로",
+    advice.every((q) => k(q) === 'null' && k(q, { basic: true }) === 'null') && adviceFocus.every((q) => k(q, { focusClientId: 'c1' }) === 'null') && kept.every(([q, w, x]) => k(q, x ?? {}) === w),
+    [...advice.filter((q) => k(q) !== 'null').map((q) => `${q} → ${k(q)}`), ...adviceFocus.filter((q) => k(q, { focusClientId: 'c1' }) !== 'null').map((q) => `[고른 업체] ${q} → ${k(q, { focusClientId: 'c1' })}`), ...kept.filter(([q, w, x]) => k(q, x ?? {}) !== w).map(([q, w, x]) => `${q} → ${k(q, x ?? {})}(바라는 것 ${w})`)],
+  )
+}
+
 // ---------- D-834 말로 끝까지 — 한 번 누르는 판에 '응 · 아니' ----------
 {
   const { confirmSay } = await import('../command/confirmSay')

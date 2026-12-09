@@ -31,6 +31,8 @@ const NOT = /(적어|메모해|기록해|남겨|넣어|등록|미뤄|옮겨|바�
 export function historyAsk(text: string, clients: readonly NamedClient[], aliases: Readonly<Record<string, string>> = {}): HistoryAsk | null {
   const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim())
   if (t.length < 6 || t.length > 50 || !WHAT.test(t) || NOT.test(t)) return null
+  // D-860 앞으로 할 말 · 할 일을 묻는 조언('이번 주에 고객한테 뭐라고 연락하면 좋을까')은 지난 기록을 묻는 말이 아니다
+  if (/(하면\s*(?:좋|될|돼)|할까|좋을까|좋을지|뭐라고\s*(?:연락하면|말하면|보내면|해야|하면))/.test(t)) return null
   const past = PAST_WORD.test(t)
   // D-812 '○○ 메모 뭐 있어 · 메모 읽어 줘' — 지난 때를 말하지 않아도 적어 둔 메모를 묻는 말('메모 보여 줘' 는 예전대로 업무 일기 화면을 연다)
   const memoAsk = /메모/.test(t) && /(뭐(?:라고)?\s*(?:있|적|남|썼)|있어|있나|읽어|알려|뭐였)/.test(t) && !/보여/.test(t)
