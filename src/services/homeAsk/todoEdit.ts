@@ -9,7 +9,7 @@
  *    ('미팅 끝났는데 직원 18명이래' 같은 상담 메모는 그대로 메모 카드로).
  * 지우기는 말로 하지 않는다(되돌리기 어려운 일은 화면에서).
  */
-import { dateOfTalk } from './homeTalk'
+import { dateOfTalk, NAMED_DAY_SRC } from './homeTalk'
 import { findClients, normName, type NamedClient } from './homeAsk'
 import { dropLeadFiller, dropWordParticle, stripTodoWords } from './todoCommand'
 import type { JournalEntry } from '../../types/bridge'
@@ -70,7 +70,13 @@ const SCOPE_TODAY = /오늘\s*(?:할\s*일|할일|일정|일|거|것|꺼)(?=\s|$
 const SCOPE_OVERDUE = /(밀린|지난|늦은|못\s*한|안\s*한)\s*(?:할\s*일|할일|일정|일)/
 /** 옮길 날 — '내일로 · 금요일로 · 12월 10일로 · 다음 주 화요일로 · 오늘로' (날짜 말 바로 뒤 '(으)로') */
 // D-837 '20일로 · 월말로 · 주말로 · 다음 주 초로 · 한 달 뒤로' 도 옮길 날
-const TO_DATE = /((?:(?:다다음|다음|이번)\s*주\s*)?[월화수목금토일]요일|담주\s*[월화수목금토일]요일|\d{1,2}\s*월\s*\d{1,2}\s*일|\d{1,2}\s*\/\s*\d{1,2}|다음\s*달\s*\d{1,2}\s*일|\d+\s*(?:일|주)\s*(?:뒤|후)|(?:\d{1,2}|한|두|세|석)\s*달\s*(?:뒤|후)|다음\s*주말|주말|다음\s*주\s*초|다음\s*달\s*(?:초|말)|월초|월말|말일|(?:이번\s*달|이달)\s*말|연말|(?:이번\s*달|이달)\s*\d{1,2}\s*일|(?<![\d월/.])(?:[12]\d|3[01]|[1-9])\s*일|오늘|내일|모레|글피)\s*(?:으로|로)/
+/**
+ * 옮길 날 — '…(으)로'. D-844 'N월 말 · 다음 달 중순 · 크리스마스 · 다음 주 · 다음 달 · 3월' 도(전에는 못 읽어 '다음 주로 미뤄 줘' 가 **내일**로 읽혔다).
+ * 짧은 말('다음 주 · 다음 달 · N월')은 긴 말(다음 주 초 · 다음 달 5일 · N월 N일) 뒤에 둔다.
+ */
+const TO_DATE = new RegExp(
+  `((?:(?:다다음|다음|이번)\\s*주\\s*)?[월화수목금토일]요일|담주\\s*[월화수목금토일]요일|(?:(?:내년|명년)\\s*)?\\d{1,2}\\s*월\\s*\\d{1,2}\\s*일|\\d{1,2}\\s*\\/\\s*\\d{1,2}|다음\\s*달\\s*\\d{1,2}\\s*일|\\d+\\s*(?:일|주)\\s*(?:뒤|후)|(?:\\d{1,2}|한|두|세|석)\\s*달\\s*(?:뒤|후)|다음\\s*주말|주말|다음\\s*주\\s*초|다음\\s*달\\s*(?:초|말)|월초|월말|말일|(?:이번\\s*달|이달)\\s*말|연말|(?:이번\\s*달|이달)\\s*\\d{1,2}\\s*일|(?<![\\d월/.])(?:[12]\\d|3[01]|[1-9])\\s*일|오늘|내일|모레|글피|(?:(?:내년|명년)\\s*)?\\d{1,2}\\s*월\\s*(?:초순|초|중순|하순|말)|다음\\s*달\\s*중순|(?:이번\\s*달|이달)\\s*중순|${NAMED_DAY_SRC}|(?:(?:내년|명년)\\s*)?(?<![\\d/.])\\d{1,2}\\s*월|다다음\\s*주|다음\\s*주|담주|이번\\s*주|금주|다음\\s*달|이번\\s*달|이달)\\s*(?:으로|로)`,
+)
 /** 찾는 말에서 뗄 것 — 시키는 말 · 끝냄 말 · '다 · 전부' */
 const VERB_STRIP =
   /(?:완료|끝냄|끝난\s*걸로|끝낸\s*걸로|한\s*걸로|했다고|체크|미뤄|미루자|미룰래|미루기|미뤄요|연기|옮겨|옮기자|넘겨|넘기자|변경|바꿔|끝났|끝냈|다\s*했|마쳤|처리했|완료했|보냈|다녀왔|갔다\s*왔|드렸|넣었|올렸|썼|끊었|만났|만들었|고쳤|챙겼)\S*|(?:처리|표시)\s*(?:해\S*)?|(?:해\s*)?(?:줘요|줘|주세요|줄래|둬|놔)|(?:^|\s)(?:다|전부|모두|싹|몽땅|모조리|것|거|건|그거|이거|그|저|끝|했어요|했어|했다|했음)(?=\s|$)/g
@@ -101,7 +107,8 @@ export function todoEditCommand(text: string, today: string, clients: readonly N
   const casual = !move && !doneSay && DONE_CASUAL.test(t) && !TALK.test(t) && !FUTURE.test(t) && t.length <= 40 && !OTHER_DID.test(t) && !clientDid
   if (!move && !doneSay && !casual) return null
   const toM = move ? TO_DATE.exec(t) : null
-  const to = toM ? dateOfTalk(toM[1], today) : ''
+  // 짧은 말('다음 주 · 다음 달 · 크리스마스 · 3월')은 '에' 를 붙여 읽는다(날짜 읽는 곳이 그 꼴로 안다)
+  const to = toM ? dateOfTalk(toM[1], today) || dateOfTalk(`${toM[1]}에`, today) : ''
   // '오늘로' 는 오늘 · 그 밖에 지난 날(dateOfTalk 가 '' — 지난 날은 안 읽음)은 옮기지 않는다
   if (move && toM && !to) return null
   const said: TodoEditScope = SCOPE_OVERDUE.test(t) ? 'overdue' : SCOPE_TODAY.test(t) ? 'today' : 'any'

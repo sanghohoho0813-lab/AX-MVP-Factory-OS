@@ -16,7 +16,7 @@
  * 규칙 계산이다 — AI 가 아니다(답 글에 'AI' 라고 쓰지 않는다).
  */
 import { findClients, type NamedClient } from './homeAsk'
-import { LOOSE_DATE, dateOfTalk } from './homeTalk'
+import { LOOSE_DATE, SOFT_DATE, dateOfTalk } from './homeTalk'
 import { plainWords } from '../command/spoken'
 import type { TodoKind } from '../journalKind'
 
@@ -59,15 +59,19 @@ const QUESTION = /(\?|어떻게|방법|되나요|될까|할까|뭐야|뭐지|뭐
  */
 const VERB_END = /(?:(?:을|를)\s*)?(?:(?:추가|등록|메모|고정)\s*(?:해서|해|하고|하자|할래|하기)|넣고|적고|넣자|(?:넣어|적어|올려|잡아)(?=\s*(?:줘|주|줄|둬|두|놔|놓|$|[.,!|\n])))(?:\s*(?:줘요|줘라|줘|주세요|줄래요|줄래|줄\s*수\s*있(?:어요|어|니|나)|주면\s*(?:좋겠어요|좋겠어|좋겠다)|주라|주고요|주고|둬|두고|놔줘|놔|놓고|놓아))?(?:\s*(?:줘|주세요|줘요))?/g
 
+/** 날짜 말 뒤에 붙는 말 — '수요일쯤 · 내일부터 · 금요일까지'(D-844 '쯤 · 경 · 부터' 가 내용에 남던 것) */
+const DATE_TAIL = '(?:쯤|경)?(?:에는|에|은|는|엔|까지|부터|도)?'
 const DATE_STRIP = [
-  /(?:다다음|다음|이번)\s*주\s*[월화수목금토일]요일(?:에는|에|은|는|엔)?/g,
-  /담주\s*[월화수목금토일]요일(?:에는|에|은|는|엔)?/g,
-  /[월화수목금토일]요일(?:에는|에|은|는|엔)?/g,
-  /\d{1,2}\s*월\s*\d{1,2}\s*일(?:에는|에|은|는|엔)?/g,
-  /(?<![\d/])\d{1,2}\s*\/\s*\d{1,2}(?![\d/])(?:에는|에|은|는|엔)?/g,
-  /다음\s*달\s*\d{1,2}\s*일(?:에는|에|은|는|엔)?/g,
-  /\d+\s*(?:일|주)\s*(?:뒤|후)(?:에는|에|엔)?/g,
-  /(?:오늘|내일|모레|글피)(?:에는|은|는|에|엔|도)?/g,
+  new RegExp(`(?:다다음|다음|이번)\\s*주\\s*[월화수목금토일]요일${DATE_TAIL}`, 'g'),
+  new RegExp(`담주\\s*[월화수목금토일]요일${DATE_TAIL}`, 'g'),
+  new RegExp(`[월화수목금토일]요일${DATE_TAIL}`, 'g'),
+  // D-844 '내년 1월 2일' 의 '내년' 도 날짜 말이다
+  new RegExp(`(?:(?:내년|명년|올해|금년)\\s*)?\\d{1,2}\\s*월\\s*\\d{1,2}\\s*일${DATE_TAIL}`, 'g'),
+  new RegExp(`(?<![\\d/])\\d{1,2}\\s*\\/\\s*\\d{1,2}(?![\\d/])${DATE_TAIL}`, 'g'),
+  new RegExp(`다음\\s*달\\s*\\d{1,2}\\s*일${DATE_TAIL}`, 'g'),
+  /\d+\s*(?:일|주)\s*(?:뒤|후)(?:쯤)?(?:에는|에|엔)?/g,
+  // D-844 '오늘 중으로 · 오늘 안에 · 내일 내로' — 기한 말까지 뗀다('중으로 견적서 보내기' 로 남던 것)
+  new RegExp(`(?:오늘|내일|모레|글피)(?:\\s*(?:중으로|중에|안으로|안에|내로|내에))?${DATE_TAIL}`, 'g'),
   /(?:매일|날마다)\s*(?:고정)?(?:으로|로|은|는|에)?/g,
 ]
 const TARGET_STRIP = /(?:내\s*|개인\s*|업무\s*)?(?:일정|할\s*일|할일|스케줄|달력|캘린더|투두)(?:\s*목록|\s*표)?(?:에다가|에다|에도|에는|에|으로|로)?/g
@@ -202,7 +206,11 @@ function cleanItem(raw: string): { content: string; time: string } {
     t = t.replace(tm[0], ' ')
   }
   // D-837 느슨한 날짜 말('20일 · 월말 · 주말')은 그 말로 날짜를 읽었을 때만 내용에서 뗀다 — 분명한 날짜 말이 따로 있으면 내용이다('내일 월말 결산 준비')
-  if (!STRONG_DATE.test(t)) t = t.replace(new RegExp(`(?:${LOOSE_DATE.source})(?:날)?(?:에는|에|까지|은|는|엔)?`, 'g'), ' ')
+  if (!STRONG_DATE.test(t)) {
+    if (LOOSE_DATE.test(t)) t = t.replace(new RegExp(`(?:${LOOSE_DATE.source})(?:날)?(?:쯤)?(?:에는|에|까지|은|는|엔)?`, 'g'), ' ')
+    // D-844 느슨한 기한 말('이번 주 안에 · 다음 달에 · 3월에')은 다른 날짜 말이 하나도 없을 때만 날짜로 읽힌다 — 그때만 뗀다
+    else t = t.replace(new RegExp(`(?:${SOFT_DATE.source})(?:에는|에|까지|엔)?`, 'g'), ' ')
+  }
   for (const re of DATE_STRIP) t = t.replace(re, ' ')
   t = t.replace(TARGET_STRIP, ' ').replace(COMPANY_STRIP, ' ').replace(VERB_END, ' ').replace(FILLER, ' ').replace(/\s+/g, ' ')
   t = trimParticles(t)

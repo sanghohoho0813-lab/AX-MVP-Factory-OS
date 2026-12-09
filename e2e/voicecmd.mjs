@@ -769,7 +769,30 @@ setEnv()
     check(`DW2 '17일에 보험 서류 내기 넣어 줘' → 기한 = 다가오는 17일(${iso(d17)})`, due2 === iso(d17), due2)
     await page.getByTestId('home-ask-cmd-undo').click()
     await page.waitForTimeout(400)
+    // DW3 D-844 이름으로 부르는 날 · 달 끝 — '크리스마스에 …' · '다음 달 말에 …' 이 오늘이 아니라 그날로(날짜 말은 내용에 안 남음)
+    const xmas = nowD.getMonth() === 11 && nowD.getDate() > 25 ? `${nowD.getFullYear() + 1}-12-25` : `${nowD.getFullYear()}-12-25`
+    await putTodo('크리스마스에 가족 모임 일정에 넣어 줘')
+    const due3 = await dueOf('가족 모임')
+    check(`DW3 '크리스마스에 가족 모임 일정에 넣어 줘' → 기한 = 다가오는 12월 25일(${xmas}) · 내용에 '크리스마스' 가 남지 않는다(전에는 오늘로 들어감)`, due3 === xmas && !(await stored('크리스마스 가족 모임')), due3)
+    await page.getByTestId('home-ask-cmd-undo').click()
+    await page.waitForTimeout(400)
+    const nextEnd = iso(new Date(nowD.getFullYear(), nowD.getMonth() + 2, 0))
+    await putTodo('다음 달 말에 분기 결산 일정에 넣어 줘')
+    const due4 = await dueOf('분기 결산')
+    check(`DW4 '다음 달 말에 분기 결산 일정에 넣어 줘' → 기한 = 다음 달 마지막 날(${nextEnd})`, due4 === nextEnd, due4)
+    await page.getByTestId('home-ask-cmd-undo').click()
+    await page.waitForTimeout(400)
     if (await page.getByTestId('home-ask-cmd-cancel').count()) await page.getByTestId('home-ask-cmd-cancel').click()
+  }
+
+  // CT1 · SC1 D-844 세금 낱말이 주제인 콘텐츠 → 절세 설계 화면이 아니라 그 주제의 초안 · '이번 달 일정' → 이번 달(오늘만이 아님)
+  {
+    const ct1 = await say('퇴직금 절세 릴스 대본 써 줘')
+    const ct1text = await ct1.innerText()
+    check("CT1 '퇴직금 절세 릴스 대본 써 줘' → 절세 설계 화면으로 가지 않고 그 주제의 초안 한 장(알아들은 것에 주제 '퇴직금 절세')", (await ct1.getAttribute('data-kind')) === 'content' && /퇴직금 절세/.test(ct1text) && !/\/tools\/tax/.test(page.url()), ct1text.slice(0, 200))
+    await shot(lastRun(), 'content-taxtopic-390')
+    const sc1 = await say('이번 달 일정 보여 줘')
+    check("SC1 '이번 달 일정 보여 줘' → 일정 한 장(제목에 '이번 달' — 전에는 오늘 일정)", (await sc1.getAttribute('data-kind')) === 'schedule' && (await sc1.getByTestId('cmd-title').innerText()).includes('이번 달'), await sc1.getByTestId('cmd-title').innerText())
   }
 
   // K1 ~ K3 D-781 말로 세금 계산기 돌리기 — 계산기 자신의 식 · 같은 값으로 계산기 열기

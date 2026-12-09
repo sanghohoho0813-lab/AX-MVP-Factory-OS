@@ -12,6 +12,7 @@
  *  - 저장은 대표가 [기록] 을 누를 때만(최종 확인 한 번).
  */
 import type { QuestionKey } from '../scenarioAnswers'
+import { KR_PUBLIC_HOLIDAYS } from '../krHolidays'
 
 export type TalkMode = 'fact' | 'if'
 
@@ -277,8 +278,10 @@ export function dateOfTalk(clause: string, today: string): string {
     const after = /(\d{1,2})\s*(일|주)\s*(뒤|후)/.exec(c)
     const y = Number(today.slice(0, 4))
     if (md) {
-      d = realIso(y, Number(md[1]), Number(md[2]))
-      if (d && d < today) d = realIso(y + 1, Number(md[1]), Number(md[2]))
+      // D-844 '내년 12월 20일' — 올해 그날이 아직 안 왔어도 내년이다
+      const nextYear = /(?:내년|명년)\s*\d{1,2}\s*월\s*\d{1,2}\s*일/.test(c)
+      d = realIso(nextYear ? y + 1 : y, Number(md[1]), Number(md[2]))
+      if (!nextYear && d && d < today) d = realIso(y + 1, Number(md[1]), Number(md[2]))
     } else if (nextMonth) {
       const m = Number(today.slice(5, 7))
       d = m === 12 ? realIso(y + 1, 1, Number(nextMonth[1])) : realIso(y, m + 1, Number(nextMonth[1]))
@@ -292,8 +295,45 @@ export function dateOfTalk(clause: string, today: string): string {
 const lastDayOf = (y: number, m: number): number => new Date(Date.UTC(y, m, 0)).getUTCDate()
 
 /** D-837 느슨한 날짜 말 — 위의 분명한 말(요일 · 내일 · 12월 20일 · 3일 뒤)이 없을 때만 읽는다 */
-export const LOOSE_DATE =
-  /(?:\d{1,2}|한|두|세|석|네|넉)\s*달\s*(?:뒤|후)|다음\s*주말|담주\s*주말|주말|다음\s*주\s*초|담주\s*초|다음\s*달\s*(?:초|말)|월초|월말|말일|(?:이번\s*달|이달)\s*말|연말(?!\s*정산)|(?:이번\s*달|이달)\s*\d{1,2}\s*일|(?<![\d월/.])(?<!(?:주|총|약|연|매달|한\s*달에)\s?)(?:[12]\d|3[01]|[1-9])\s*일(?=날|에|까지|부터|자|은|는|로|\s|$)(?!\s*(?:뒤|후|동안|간|치|째|차|분|이내|내에|안에|안으로|연속|전|마다|만에|만\s|정도|가량|쯤|씩|넘|걸|남|지나|이상|이하|밖에|짜리|근무|출근|휴가|연차|쉬))/
+/** D-844 이름으로 부르는 날 — 날짜가 늘 같은 것은 달 · 날, 음력 명절은 공휴일 표(쉬는 날과 같은 표 `krHolidays.ts`)에서 */
+const NAMED_DAYS: readonly { re: RegExp; md?: [number, number]; holiday?: string }[] = [
+  { re: /크리스마스\s*이브/, md: [12, 24] },
+  { re: /크리스마스|성탄절/, md: [12, 25] },
+  { re: /새해\s*첫\s*날|신정/, md: [1, 1] },
+  { re: /삼일절/, md: [3, 1] },
+  { re: /어린이\s*날/, md: [5, 5] },
+  { re: /어버이\s*날/, md: [5, 8] },
+  { re: /현충일/, md: [6, 6] },
+  { re: /광복절/, md: [8, 15] },
+  { re: /개천절/, md: [10, 3] },
+  { re: /한글날/, md: [10, 9] },
+  { re: /근로자의\s*날|노동절/, md: [5, 1] },
+  { re: /설날|구정/, holiday: '설날' },
+  { re: /추석|한가위/, holiday: '추석' },
+  { re: /부처님\s*오신\s*날|석가\s*탄신일/, holiday: '부처님오신날' },
+]
+export const NAMED_DAY_SRC = '(?:크리스마스\\s*이브|크리스마스|성탄절|새해\\s*첫\\s*날|신정|삼일절|어린이\\s*날|어버이\\s*날|현충일|광복절|개천절|한글날|근로자의\\s*날|노동절|설날|구정|추석|한가위|부처님\\s*오신\\s*날|석가\\s*탄신일)'
+/**
+ * 이름으로 부른 날이 **날짜로 쓰인 자리** — 뒤에 '에 · 당일 · 까지' 가 붙거나 일정을 묻는 말일 때만('추석 선물 보내기' 의 추석은 날짜가 아니다).
+ * '크리스마스 이브 · 새해 첫날' 은 그 자체로 하루를 이르는 말이라 토씨 없이도.
+ */
+const NAMED_DATE_SRC = `(?:크리스마스\\s*이브|새해\\s*첫\\s*날)|${NAMED_DAY_SRC}(?:\\s*연휴)?(?:\\s*당일|(?=에는|에|엔|까지|\\s+(?:일정|약속|스케줄)))`
+const NAMED_DATE = new RegExp(NAMED_DATE_SRC)
+/** D-844 'N월 초 · 중순 · 말'(내년 N월 …) · 'N월에 · N월 안에' — 달만 말한 날짜 */
+const MONTH_PART_SRC = '(?:(?:내년|명년)\\s*)?(?<![\\d/.])\\d{1,2}\\s*월\\s*(?:초순|초|중순|하순|말)(?!\\s*\\d)'
+const MONTH_ONLY_SRC = '(?:(?:내년|명년)\\s*)?(?<![\\d/.])\\d{1,2}\\s*월(?:\\s*(?:중에|중으로|안에|안으로|내로)|(?=에는|에|엔|까지))'
+const MID_SRC = '다음\\s*달\\s*중순|(?:이번\\s*달|이달)\\s*중순|(?<![월\\d]\\s?)중순(?=에|엔|까지|쯤)'
+/**
+ * D-844 느슨한 기한 말 — '이번 주 안에 · 이번 주에 · 다음 주에 · 이번 달 안에 · 다음 달에 · 올해 안에 · 3월에'.
+ * 넣으라는 말인 것이 이미 분명할 때만 날짜로 읽고 내용에서 뗀다(이 말만으로 할 일 말이라고 보지 않는다 — `todoCommand DATE_WORD` 는 LOOSE_DATE 까지만).
+ */
+export const SOFT_DATE = new RegExp(
+  `(?:이번\\s*주|금주)\\s*(?:안에|안으로|내로|내에|중에|중으로|에|까지)(?!\\s*[월화수목금토일]요일)|(?:다음\\s*주|담주)\\s*(?:안에|안으로|내로|내에|중에|중으로|에|까지)(?!\\s*[월화수목금토일]요일)|(?:이번\\s*달|이달)\\s*(?:안에|안으로|내로|내에|중에|중으로|에|까지)|다음\\s*달\\s*(?:안에|안으로|내로|내에|중에|중으로|에|까지)|(?:올해|금년)\\s*(?:안에|안으로|내로|내에|까지)|연내|${MONTH_ONLY_SRC}`,
+)
+const LOOSE_BASE =
+  /(?:\d{1,2}|한|두|세|석|네|넉)\s*달\s*(?:뒤|후)|다음\s*주말|담주\s*주말|(?:이번\s*)?주말|다음\s*주\s*초|담주\s*초|다음\s*달\s*(?:초|말)|월초|월말|말일|(?:이번\s*달|이달)\s*말|연말(?!\s*정산)|(?:이번\s*달|이달)\s*\d{1,2}\s*일|(?<![\d월/.])(?<!(?:주|총|약|연|매달|한\s*달에)\s?)(?:[12]\d|3[01]|[1-9])\s*일(?=날|에|까지|부터|자|은|는|로|\s|$)(?!\s*(?:뒤|후|동안|간|치|째|차|분|이내|내에|안에|안으로|연속|전|마다|만에|만\s|정도|가량|쯤|씩|넘|걸|남|지나|이상|이하|밖에|짜리|근무|출근|휴가|연차|쉬))/
+/** D-837 느슨한 날짜 말 + D-844 이름으로 부르는 날 · 'N월 초 · 중순 · 말' · '중순' */
+export const LOOSE_DATE = new RegExp(`${LOOSE_BASE.source}|${NAMED_DATE_SRC}|${MONTH_PART_SRC}|${MID_SRC}`)
 /**
  * '20일'(이번 달 · 지났으면 다음 달) · '이번 달 20일' · '한 달 뒤' · '월말 · 이달 말 · 연말' · '다음 달 초 · 말' · '다음 주 초' · '주말 · 다음 주말'.
  * 예전에는 이런 말이 날짜로 읽히지 않아 '20일 미팅 일정에 넣어 줘' 가 **오늘**로 들어갔다(날짜 말은 내용에 남은 채).
@@ -314,6 +354,37 @@ function looseDate(c: string, today: string, monday: string, dow: number): strin
   if (/주말/.test(c)) return dow === 0 ? today : plus(monday, 5)
   if (/다음\s*주\s*초|담주\s*초/.test(c)) return plus(monday, 7)
   const next = m === 12 ? { y: y + 1, m: 1 } : { y, m: m + 1 }
+  // D-844 이름으로 부르는 날 — '크리스마스에 · 설날에 · 추석 당일'
+  const named = NAMED_DATE.exec(c)
+  if (named) {
+    const hit = NAMED_DAYS.find((n) => n.re.test(named[0]))
+    if (hit?.md) {
+      const here = realIso(y, hit.md[0], hit.md[1])
+      return here >= today ? here : realIso(y + 1, hit.md[0], hit.md[1])
+    }
+    if (hit?.holiday) {
+      for (const yy of [y, y + 1]) {
+        const day0 = (KR_PUBLIC_HOLIDAYS[yy] ?? []).find((h) => h.name === hit.holiday)?.date
+        if (day0 && day0 >= today) return day0
+      }
+      return ''
+    }
+  }
+  // D-844 'N월 초 · 중순 · 말'(내년 N월 …) — 그 달 1일 · 15일 · 마지막 날. 지난 달이면 다음 해 · 이번 달인데 그날이 지났으면 읽지 않는다
+  const part = /(?:(내년|명년)\s*)?(?<![\d/.])(\d{1,2})\s*월\s*(초순|초|중순|하순|말)(?!\s*\d)/.exec(c)
+  if (part) {
+    const mm = Number(part[2])
+    if (mm < 1 || mm > 12) return ''
+    const yy = part[1] ? y + 1 : mm < m ? y + 1 : y
+    const dd = part[3].startsWith('초') ? 1 : part[3] === '중순' ? 15 : part[3] === '하순' ? 21 : lastDayOf(yy, mm)
+    const iso = realIso(yy, mm, dd)
+    return iso >= today ? iso : ''
+  }
+  if (/다음\s*달\s*중순/.test(c)) return realIso(next.y, next.m, 15)
+  if (/(?:이번\s*달|이달)\s*중순|(?<![월\d]\s?)중순(?=에|엔|까지|쯤)/.test(c)) {
+    const iso = realIso(y, m, 15)
+    return iso >= today ? iso : ''
+  }
   if (/다음\s*달\s*초|월초/.test(c)) return realIso(next.y, next.m, 1)
   if (/다음\s*달\s*말/.test(c)) return realIso(next.y, next.m, lastDayOf(next.y, next.m))
   if (/월말|말일|(?:이번\s*달|이달)\s*말/.test(c)) return realIso(y, m, lastDayOf(y, m))
@@ -327,6 +398,33 @@ function looseDate(c: string, today: string, monday: string, dow: number): strin
     // 이번 달 그날이 지났으면 다음 달 그날
     const here = realIso(y, m, n)
     return here && here >= today ? here : realIso(next.y, next.m, n)
+  }
+  // D-844 '매달 25일 급여 이체' — 다가오는 그날(되풀이는 달력에서 · 내용에 '매달 25일' 이 남는다)
+  const monthly = /매(?:달|월)\s*(\d{1,2})\s*일/.exec(c)
+  if (monthly) {
+    const n = Number(monthly[1])
+    const here = realIso(y, m, n)
+    return here && here >= today ? here : realIso(next.y, next.m, n)
+  }
+  // D-844 느슨한 기한 말 — 이번 주(금요일 · 지났으면 일요일) · 다음 주(월요일 · '안에' 는 금요일) · 이번 달(말일) · 다음 달(1일 · '안에' 는 말일) · 올해(12/31)
+  if (/(?:이번\s*주|금주)\s*(?:안에|안으로|내로|내에|중에|중으로|에|까지)(?!\s*[월화수목금토일]요일)/.test(c)) {
+    const fri = plus(monday, 4)
+    return fri >= today ? fri : plus(monday, 6)
+  }
+  if (/(?:다음\s*주|담주)\s*(?:안에|안으로|내로|내에|까지)(?!\s*[월화수목금토일]요일)/.test(c)) return plus(monday, 11)
+  if (/(?:다음\s*주|담주)\s*(?:중에|중으로|에)(?!\s*[월화수목금토일]요일)/.test(c)) return plus(monday, 7)
+  if (/(?:이번\s*달|이달)\s*(?:안에|안으로|내로|내에|중에|중으로|에|까지)/.test(c)) return realIso(y, m, lastDayOf(y, m))
+  if (/다음\s*달\s*(?:안에|안으로|내로|내에|까지)/.test(c)) return realIso(next.y, next.m, lastDayOf(next.y, next.m))
+  if (/다음\s*달\s*(?:중에|중으로|에)/.test(c)) return realIso(next.y, next.m, 1)
+  if (/(?:올해|금년)\s*(?:안에|안으로|내로|내에|까지)|연내/.test(c)) return realIso(y, 12, 31)
+  // 'N월에 · N월 안에'(내년 N월 …) — 그 달 1일('안에 · 까지' 는 말일). 이번 달은 읽지 않는다(며칠인지 모른다)
+  const monthOnly = /(?:(내년|명년)\s*)?(?<![\d/.])(\d{1,2})\s*월(?:\s*(중에|중으로|안에|안으로|내로)|(?=(에는|에|엔|까지)))/.exec(c)
+  if (monthOnly) {
+    const mm = Number(monthOnly[2])
+    if (mm < 1 || mm > 12 || (!monthOnly[1] && mm === m)) return ''
+    const yy = monthOnly[1] ? y + 1 : mm < m ? y + 1 : y
+    const by = /안에|안으로|내로/.test(monthOnly[3] ?? '') || monthOnly[4] === '까지'
+    return realIso(yy, mm, by ? lastDayOf(yy, mm) : 1)
   }
   return ''
 }

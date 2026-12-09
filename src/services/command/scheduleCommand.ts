@@ -7,6 +7,7 @@
 import type { JournalEntry } from '../../types/bridge'
 import { dailyDoneOn, isDailyTodo } from '../journalKind'
 import { dateOfTalk } from '../homeAsk/homeTalk'
+import { josa } from '../../lib/josa'
 import type { CommandResult, CommandRow } from './types'
 
 export interface ScheduleQuery {
@@ -30,7 +31,11 @@ const WHEN = /(오늘|내일|모레|이번\s*주|다음\s*주|담주|금주|주�
 /** D-811 '밀린 일 뭐야 · 늦은 거 있어 · 못 끝낸 일 알려 줘' — 기한이 지난 할 일만 */
 const LATE = /(밀린|늦은|늦어진|기한\s*(?:이\s*)?지난|못\s*(?:한|끝낸)|안\s*(?:한|끝낸))\s*(?:할\s*)?(?:일|거|것|업무)/
 /** D-811 때만 말하고 '뭐 있어' 라고 묻는 말 — '금요일에 뭐 있어' · '내일 뭐 있지'(일정 · 할 일이라는 낱말이 없어도 · '오늘 뭐 있어' 는 오늘 브리핑이 받는다) */
-const DAY_WHAT = /^(?:(?:이번\s*주|다음\s*주|담주)\s*)?(?:내일|모레|글피|[월화수목금토일]요일|\d{1,2}\s*월\s*\d{1,2}\s*일|(?:[12]\d|3[01]|[1-9])\s*일|\d+\s*(?:일|주)\s*(?:뒤|후)|월말|말일|연말)(?:에는|에|은|는|엔|날)?\s*(?:(?:오전|오후|저녁|아침|점심|밤)(?:에는|에|엔)?\s*)?(?:(?:뭐|뭐가|무슨\s*일)\s*(?:있어|있지|있나|있니|있더라|있는지|잡혀\s*있어|잡혔어|잡혀\s*있지)|(?:뭐|뭘)\s*해야\s*(?:해|돼|하지|되지|하나|하더라))(?:요)?\s*\??$/
+const DAY_WHAT = /^(?:(?:이번\s*주|다음\s*주|담주)\s*)?(?:내일|모레|글피|[월화수목금토일]요일|\d{1,2}\s*월\s*\d{1,2}\s*일|(?:[12]\d|3[01]|[1-9])\s*일|\d+\s*(?:일|주)\s*(?:뒤|후)|월말|말일|연말|크리스마스(?:\s*이브)?|성탄절|설날|추석|새해\s*첫\s*날|어린이\s*날|어버이\s*날|현충일|광복절|개천절|한글날|삼일절)(?:에는|에|은|는|엔|날)?\s*(?:(?:오전|오후|저녁|아침|점심|밤)(?:에는|에|엔)?\s*)?(?:(?:뭐|뭐가|무슨\s*일)\s*(?:있어|있지|있나|있니|있더라|있는지|잡혀\s*있어|잡혔어|잡혀\s*있지)|(?:뭐|뭘)\s*해야\s*(?:해|돼|하지|되지|하나|하더라)|(?:일정\s*)?(?:비어\s*있(?:어|나|니|지)|비었(?:어|나|니|지)|한가(?:해|한가|하지)|시간\s*(?:돼|되나|되지|있어|있나|괜찮아)|여유\s*있(?:어|나|지)))(?:요)?\s*\??$/
+
+/** D-844 말끝 없이 '때 + 일정' 뿐인 말의 '때' 조각들 */
+const BARE_WHEN =
+  /오늘|내일|모레|글피|다다음\s*주|다음\s*주|담주|이번\s*주|금주|이번\s*달|이달|다음\s*달|내년|주말|월말|말일|연말|\d+\s*(?:일|주)\s*(?:뒤|후)|\d{1,2}\s*월|\d{1,2}\s*일|[월화수목금토일]요일|초순|중순|하순|오전|오후|아침|저녁|크리스마스(?:\s*이브)?|성탄절|설날|추석|새해\s*첫\s*날|어린이\s*날|어버이\s*날|현충일|광복절|개천절|한글날|삼일절|까지|쯤|에|의|초|말/g
 
 function plus(date: string, days: number): string {
   const d = new Date(`${date}T00:00:00Z`)
@@ -65,7 +70,13 @@ export function scheduleQuery(text: string, today: string): ScheduleQuery | null
     if (!d0) return null
     return { from: d0, to: d0, label: d0 === today ? '오늘' : d0 === plus(today, 1) ? '내일' : `${Number(d0.slice(5, 7))}/${Number(d0.slice(8))}` }
   }
-  if (!ASK.test(t) || !WHAT.test(t) || ADD.test(t)) return null
+  // D-844 말끝 없이 때 + '일정' 뿐인 말('모레 일정 · 12월 15일 일정 · 다음 달 일정')도 일정을 묻는 말이다(약속 · 미팅으로 끝나는 말은 넣을 약속일 수 있어 받지 않는다)
+  const bareHead = t.replace(/(?:일정|스케줄)\s*(?:은|는)?\s*\??$/, '')
+  const bare =
+    t.length <= 20 && bareHead !== t && bareHead.trim().length >= 2 && !ADD.test(t) &&
+    // 때 말을 다 떼면 남는 것이 없어야 한다('이번 달 세금 일정' 은 내 일정이 아니라 세금 신고 날짜를 묻는 말 — 대화가 답한다)
+    bareHead.replace(BARE_WHEN, '').replace(/[\s]/g, '') === ''
+  if (!ASK.test(t) || (!WHAT.test(t) && !bare) || ADD.test(t)) return null
   // D-836 '오늘 미팅 메모 정리해 줘 · 회의 내용 요약해 줘' 는 일정 목록이 아니라 적어 둔 글을 정리해 달라는 말(대화가 답한다)
   if (/(?:미팅|회의|약속|상담|통화|면담)\s*(?:메모|회의록|내용|녹음|결과|후기|기록)/.test(t)) return null
   // '○○ 미팅 뭐 준비해?' · '무엇부터 할까 · 순서 정해 줘' 는 일정 목록이 아니라 준비 · 순서 물음(AI 가 할 일 · 업체 자료를 보고)
@@ -82,8 +93,29 @@ export function scheduleQuery(text: string, today: string): ScheduleQuery | null
     const monday = plus(today, 7 - ((dow + 6) % 7))
     return { from: monday, to: plus(monday, 6), label: '다음 주' }
   }
-  const d = dateOfTalk(t, today) || today
+  // D-844 달을 물은 말 — '이번 달 일정 · 다음 달 일정 뭐 있어 · 1월 일정 보여 줘'(전에는 못 읽고 **오늘** 일정을 냈다)
+  const y = Number(today.slice(0, 4))
+  const m = Number(today.slice(5, 7))
+  const p2 = (n: number) => String(n).padStart(2, '0')
+  const monthEnd = (yy: number, mm: number) => `${yy}-${p2(mm)}-${p2(new Date(Date.UTC(yy, mm, 0)).getUTCDate())}`
+  if (/(?:이번\s*달|이달)(?!\s*(?:말|초|중순|\d))/.test(t)) return { from: today, to: monthEnd(y, m), label: '이번 달' }
+  if (/다음\s*달(?!\s*(?:말|초|중순|\d))/.test(t)) {
+    const n = m === 12 ? { y: y + 1, m: 1 } : { y, m: m + 1 }
+    return { from: `${n.y}-${p2(n.m)}-01`, to: monthEnd(n.y, n.m), label: '다음 달' }
+  }
+  const mo = /(?:(내년)\s*)?(?<![\d/.])(\d{1,2})\s*월(?!\s*(?:\d|말|초|중순|하순))/.exec(t)
+  if (mo && Number(mo[2]) >= 1 && Number(mo[2]) <= 12) {
+    const mm = Number(mo[2])
+    const yy = mo[1] ? y + 1 : mm < m ? y + 1 : y
+    return { from: yy === y && mm === m ? today : `${yy}-${p2(mm)}-01`, to: monthEnd(yy, mm), label: `${mm}월` }
+  }
+  const d0 = dateOfTalk(t, today)
+  // 못 읽은 때 말(어제 · 지난주 · 올해 · 분기 …)이 있으면 오늘로 답하지 않는다(대화 · 돌아보기가 받는다)
+  if (!d0 && /(지난|작년|어제|그저께|그제|엊그제|올해|금년|내년|분기|반기|연초)/.test(t)) return null
+  const d = d0 || today
   const label = d === today ? '오늘' : d === plus(today, 1) ? '내일' : `${Number(d.slice(5, 7))}/${Number(d.slice(8))}`
+  // '연말까지 일정 뭐 남았어 · 금요일까지 할 일' — 오늘부터 그날까지
+  if (d > today && /까지/.test(t)) return { from: today, to: d, label: `${label}까지` }
   return { from: d, to: d, label }
 }
 
@@ -176,7 +208,8 @@ export function scheduleAnswer(q: ScheduleQuery, entries: readonly JournalEntry[
   const open = due.filter((e) => !e.completed).length + meets.length
   const title =
     rows.length === 0
-      ? `${q.label}은 잡힌 일정이 없어요`
+      ? // 날짜 꼴('12/25')은 '…일' 로 읽으니 늘 '은' · 그 밖('이번 주 · 12/31까지')은 받침을 보고(D-844 — '이번 주은 · 다음 주은' 으로 나오던 것)
+        `${/\d$/.test(q.label) ? `${q.label}은` : josa(q.label, '은/는')} 잡힌 일정이 없어요`
       : `${q.label} 할 일 ${due.filter((e) => !e.completed).length}개 · 업체 약속 ${meets.length}개${late.length ? ` · 늦은 할 일 ${late.length}개` : ''}`
   return {
     kind: 'schedule',

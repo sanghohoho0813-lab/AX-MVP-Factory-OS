@@ -180,6 +180,8 @@ const BACKUP = /^(?:(?:자료|데이터|전체|내\s*자료)\s*)?백업\s*(?:파
 /** D-799 홈으로 */
 const HOME = /^(?:홈|첫\s*화면|메인\s*화면|메인)(?:으로|로)?\s*(?:화면\s*)?(?:가\s*줘|가자|이동|열어\s*줘|열어줘|열기|돌아가\s*줘|돌아가자|보여\s*줘)(?:요)?\s*[.!]*$/
 /** D-799 콘텐츠를 만들어 달라는 말(여는 말과 가르는 데 쓴다) */
+/** D-844 무엇을 만들라는지가 분명한 콘텐츠 낱말('영상 · 소재' 처럼 다른 뜻으로도 쓰는 말은 뺀다) */
+const CONTENT_NOUN = /(릴스|쇼츠|숏츠|틱톡|스레드|쓰레드|블로그|포스팅|대본|콘텐츠|컨텐츠|카드\s*뉴스|게시물|인스타|홍보\s*글|올릴\s*글)/
 const CONTENT_MAKE = /(뽑아|만들어|써\s*줘|써줘|써\s*주세요|짜\s*줘|짜줘|추천|골라|정해|기획|준비해|\d+\s*(?:개|편|가지)|하나|한\s*(?:개|편))/
 /** D-796 뜨는 주제를 묻는 말 */
 const TREND = /(뜨는|급상승|(?:요즘\s*)?(?:잘\s*)?(?:나가는|터지는|먹히는)|인기\s*(?:있는)?)\s*(?:주제|키워드|영상|콘텐츠|소재)/
@@ -221,6 +223,11 @@ export function planCommand(raw: string, ctx: PlanContext): CommandPlan | null {
   for (const alt of [...pleaseForms(said), ...wishForms(said), said, ...rephrasings(said)]) {
     plan = planAll(plainSpeech(alt), ctx)
     if (plan) break
+  }
+  // D-844 메모 글은 사람이 한 말 그대로 — 말끝을 반말로 고친 것(plainSpeech '보냈습니다 → 보냈어 · 있음 → 있어')은 알아듣는 데만 쓰고 적는 글에는 쓰지 않는다
+  if (plan?.kind === 'memo') {
+    const kept = memoCommand(trimFillers(plainWords(normalizeSpoken(raw))), ctx.clients, ctx.aliases ?? {})
+    if (kept && kept.content.length >= plan.cmd.content.length - 2) plan = { kind: 'memo', cmd: { ...plan.cmd, content: kept.content } }
   }
   // D-842 '○○ 어디 있어 · 어디야' — 화면 · 기능이 어디 있는지 묻는 말이다. 그 이름으로 일을 시작하지 않는다
   //   ('블로그 홍보 글 만들기 어디 있어' 가 콘텐츠 초안을 뽑고 · '지원사업 알림 어디 있어' 가 지원사업 판정을 돌렸다) — 화면 찾기가 받게 비워 둔다.
@@ -401,6 +408,12 @@ function planAll(raw: string, ctx: PlanContext): CommandPlan | null {
     const c = CALC_WORDS.find(([, re]) => re.test(text))
     if (c) return { kind: 'open', path: `/tools/tax?m=calc&c=${c[0]}${clientId ? `&client=${encodeURIComponent(clientId)}` : ''}`, label: c[2], heard: `${c[2]} 열기` }
   }
+  // D-844 콘텐츠를 만들어 달라는 말이 세금 낱말(퇴직금 · 가지급금 · 증여 · 배당)을 **주제로** 품고 있으면 계산 · 절세 설계가 아니라 콘텐츠다
+  // ('퇴직금 절세 릴스 대본 써 줘 · 가지급금 정리 방법 블로그 글 써 줘' 가 절세 설계 화면을 열던 것 — 컨설턴트가 올리는 글의 주제가 바로 이런 말이다)
+  if (!wantsOpen && CONTENT_NOUN.test(text)) {
+    const first = contentCommand(text)
+    if (first) return { kind: 'content', cmd: first }
+  }
   // 2 급여 계산
   if (PAY.test(text) && PAY_DO.test(text) && !(wantsOpen && !/(얼마|계산해|맞춰|%|퍼센트|프로)/.test(text))) return { kind: 'salary', text }
   // 2′ 세금 계산기 돌리기(D-781) — 말한 숫자가 그대로 칸이 되는 것만(가지급금 손실 · 퇴직소득세) · 업체 이름이 있으면 절세 설계가(업체 숫자로)
@@ -409,7 +422,7 @@ function planAll(raw: string, ctx: PlanContext): CommandPlan | null {
     if (calc) return { kind: 'calc', cmd: calc }
   }
   // 3 절세 설계 — 업체 숫자가 필요한 목표는 절세 설계 화면에서(그 업체로 · 목표 글 그대로)
-  if (TAX_GOAL.test(text) && TAX_DO.test(text) && !/계산기/.test(text)) {
+  if (TAX_GOAL.test(text) && TAX_DO.test(text) && !/계산기/.test(text) && !CONTENT_NOUN.test(text)) {
     const path = `/tools/tax?m=plan&goal=${encodeURIComponent(text.slice(0, 120))}${clientId ? `&client=${encodeURIComponent(clientId)}` : ''}`
     return { kind: 'open', path, label: '절세 설계', heard: '절세 설계 — 말한 목표 그대로' }
   }

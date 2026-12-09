@@ -48,8 +48,12 @@ function platformOf(t: string): ContentPlatform {
 function topicOf(t: string): string {
   const m =
     /주제는\s*([^,.]{2,30}?)(?:\s*(?:으로|로|이고|이야|요))?(?:[,.]|$)/.exec(t) ??
-    /([가-힣A-Za-z0-9·\s]{2,30}?)\s*(?:주제로|주제\s*로|관련(?:해서|으로|된)?|에\s*대해(?:서)?|에\s*관한|얘기로|이야기로|내용으로)/.exec(t)
+    /([가-힣A-Za-z0-9·\s]{2,30}?)\s*(?:주제로|주제\s*로|관련(?:해서|으로|된)?|에\s*대해(?:서)?|에\s*대한|에\s*관한|얘기로|이야기로|내용으로)/.exec(t) ??
+    // D-844 '가지급금으로 글 써 줘' — '(으)로 글' 앞의 말이 주제
+    /([가-힣A-Za-z0-9·\s]{2,30}?)(?:으로|로)\s*글\s*(?:하나|한\s*편|\d{1,2}\s*개)?\s*(?:만\s*)?(?:써|만들어|짜)/.exec(t)
   if (!m) return ''
+  // '제일 잘 터질 주제로' 는 주제가 아니라 잘 터지는 것을 달라는 말
+  if (HOT.test(m[1])) return ''
   return m[1]
     .replace(/^(?:오늘|내일|이번\s*주|요즘|좀|그|어|음)\s*/g, '')
     .replace(/\s*(?:콘텐츠|컨텐츠|릴스|쇼츠|스레드|블로그|영상)\s*$/g, '')
@@ -57,12 +61,45 @@ function topicOf(t: string): string {
     .slice(0, 30)
 }
 
+/** 콘텐츠 이름씨(무엇을 만드나) — 이 말 앞에 놓인 글이 주제일 수 있다 */
+const NOUN = /(콘텐츠|컨텐츠|글감|소재|영상|릴스|쇼츠|숏츠|틱톡|스레드|쓰레드|블로그|포스팅|게시물|대본|카드\s*뉴스|인스타(?:그램)?|홍보\s*글|마케팅\s*글|올릴\s*글|올릴\s*거|올릴\s*것|찍을\s*거|찍을\s*것)/
+/** 주제가 아닌 앞말 — 때 · 꾸미는 말 · 곳 이름 · 부탁하는 말 */
+const HEAD_DROP = /(?:^|\s)(?:오늘|내일|모레|이번\s*주|다음\s*주|이번\s*달|요즘|지금|당장|빨리|얼른|다시|또|좀|한번|그냥|아무거나|알아서|적당히|간단히|짧게|길게|재밌게|쉽게|새로운?|짧은|긴|좋은|괜찮은|올릴|찍을|쓸|만들|나\s*대신|내\s*대신|우리|저희|내|제|회사|가게|사업|채널|브랜드|네이버|유튜브|페이스북|페북|티스토리|브런치|카카오|구글|SNS|에스엔에스|용|의)(?=\s|$)/gi
+/**
+ * D-844 주제 표시('주제로 · 관련 · 에 대해') 없이 앞에 놓인 주제 — '퇴직금 절세 릴스 대본 써 줘' · '가지급금 정리 방법 블로그 글 써 줘'.
+ * 전에는 주제를 못 읽어 이번 주 뜨는 주제로 뽑았다(말한 주제가 사라졌다). 잘 터지는 것을 달라는 말 · 때 · 꾸미는 말은 주제가 아니다.
+ */
+function headTopic(t: string): string {
+  const m = NOUN.exec(t)
+  if (!m || m.index < 2) return ''
+  let head = t.slice(0, m.index)
+  // 잘 터지는 것을 달라는 말 · 다른 일을 같이 시킨 말('오늘 할 일 알려 주고 콘텐츠도 …')의 앞마디는 주제가 아니다
+  if (HOT.test(head) || /[?？,]/.test(head) || /(알려|보여|해\s*줘|넣어|적어|열어|주고|하고|그리고|다음에|한\s*다음|한\s*뒤|부터\s*하|줘|주세요)/.test(head) || head.trim().split(/\s+/).length > 5) return ''
+  for (let i = 0; i < 3; i++) head = ` ${head} `.replace(HEAD_DROP, ' ').replace(/\s+/g, ' ').trim()
+  head = head.replace(/\s*(?:으로|로|에\s*대한|에\s*관한|관련|주제|에|을|를|은|는|이|가)$/, '').trim()
+  // 한 글자 · 숫자뿐 · 세는 말은 주제가 아니다
+  if (head.replace(/\s/g, '').length < 2 || /^[\d\s]+(?:개|편|가지)?$/.test(head) || /^(?:하나|한\s*(?:개|편)|두\s*개|세\s*개|몇\s*개|여러\s*개)$/.test(head)) return ''
+  return head.slice(0, 30)
+}
+
+/** 분명히 시킨 말끝 — 주제에 '방법 · 어떻게' 가 들어 있어도('○○ 방법 블로그 글 써 줘') 만들어 달라는 말이다 */
+const CMD_TAIL = /(?:써|만들어|뽑아|짜)\s*(?:줘요|줘|주세요|줄래요?)\s*[.!~]*$/
+/** 세는 말로 끝난 말 — '릴스 대본 5개 · 스레드 글 하나'(말끝 없이도 만들어 달라는 말) */
+const COUNT_TAIL = /(?:대본|글|콘텐츠|컨텐츠|게시물|포스팅|릴스|쇼츠|스레드)\s*(?:\d{1,2}\s*(?:개|편)|하나|한\s*(?:개|편))(?:만)?\s*[.!~]*$/
+const BARE_TAIL = /(?:릴스|쇼츠|숏츠|틱톡|스레드|쓰레드|블로그|인스타)\s*(?:대본|글|게시물|포스팅)\s*[.!~]*$/
+/** D-844 '○○ 주제로 글 써 줘 · ○○에 대한 글 써 줘 · ○○(으)로 글 써 줘' — 곳 이름 없이 '글' 만 말해도 주제를 짚었으면 올릴 글이다(보낼 글 · 문자 · 편지는 아님) */
+const TOPIC_GEUL = /(?:주제로|주제\s*로|관련(?:해서|으로|된)?|에\s*대해(?:서)?|에\s*대한|에\s*관한|[가-힣]{2,}(?:으로|로))\s*글\s*(?:하나|한\s*편|\d{1,2}\s*개)?\s*(?:만\s*)?(?:써|만들어|짜)\s*(?:줘요|줘|주세요|줄래요?)/
+const NOT_POST = /(사례|보낼|보내는|보내\s*줄|문자|카톡|메일|편지|답장|공문|사과|감사|인사말|축사|자기\s*소개|이력서|계약서|제안서|보고서|사업계획서|명세서|반말로|존댓말로|한글로|영어로|말로|글로|손으로)/
+
 /** 이 말이 콘텐츠를 뽑아 달라는 말인가 */
 export function contentCommand(raw: string): ContentCommand | null {
   const t = normalizeSpoken(raw)
   const next = WHAT_NEXT.test(t)
-  if (!(WHAT.test(t) && MAKE.test(t)) && !next) return null
-  if (HOW.test(t)) return null
+  const geul = !WHAT.test(t) && TOPIC_GEUL.test(t) && !NOT_POST.test(t)
+  // 말끝 없이 '주제 + 릴스 대본 · 블로그 글' 로 끝난 말('퇴직금 절세 릴스 대본')도 만들어 달라는 말 — 주제가 있을 때만('릴스 대본' 만은 아님)
+  const bareTopic = BARE_TAIL.test(t) && !!headTopic(t)
+  if (!(WHAT.test(t) && (MAKE.test(t) || COUNT_TAIL.test(t) || bareTopic)) && !next && !geul) return null
+  if (HOW.test(t) && !(CMD_TAIL.test(t) && !/(?:어떻게|어디서)\s*(?:써|쓰|만들|뽑|짜|해)/.test(t))) return null
   // D-806 뽑지 말라는 말 · 이미 했다는 말('콘텐츠 3개 뽑았어')은 시킨 말이 아니다
   if (forbids(t) || /(?:뽑았|만들었|썼|올렸|찍었|짰|골랐|정했)(?:어요|어|다|음|네|습니다|는데)?\s*[.!~]*$/.test(t)) return null
   // 고객 · 업체 일(일정에 넣어 줘)은 할 일 쪽이 먼저 — 여기서는 '올릴 · 찍을 · 만들' 말만
@@ -71,7 +108,7 @@ export function contentCommand(raw: string): ContentCommand | null {
   const platform = platformOf(t)
   const count = Math.min(10, Math.max(1, countOf(t) ?? (/(하나|한\s*개|한\s*편)/.test(t) ? 1 : 3)))
   const hot = HOT.test(t)
-  const topic = topicOf(t)
+  const topic = topicOf(t) || headTopic(t)
   // 인스타에 올릴 글은 스레드 글과 같은 틀로 쓴다 — 무엇으로 알아들었는지 그대로 보여 준다
   const what = /인스타/.test(t) && platform === 'threads' ? '인스타에 올릴 짧은 글' : PLATFORM_LABEL[platform]
   const heard = [`${what} ${count}개`, topic ? `주제 '${topic}'` : '이번 주 가장 뜨는 주제부터']
