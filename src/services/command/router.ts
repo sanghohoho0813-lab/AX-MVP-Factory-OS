@@ -33,6 +33,7 @@ import { docTick, sentTick, type DocTick, type SentTick } from './tickCommand'
 import { memoCommand, moneyWrite, refuseAsk, sendAsk, settingCommand, undoCommand, type MemoCommand, type MoneyWrite, type RefuseCommand, type SettingCommand } from './writeCommand'
 import { chatAsk, exportAsk, guideBareAsk, passwordAsk, planAsk, teamAsk, signoutAsk, supportAsk, type AccountAsk } from './accountCommand'
 import { bulkAsk, howAsk, type HowAsk } from './howCommand'
+import { docWhereAsk, type DocWhereAsk } from './docWhereCommand'
 
 export type CommandPlan =
   | { kind: 'todo'; items: TodoCommandItem[] }
@@ -86,6 +87,8 @@ export type CommandPlan =
   | { kind: 'account'; ask: AccountAsk }
   /** D-822 하는 법을 묻는 말 — 기능 안내 글 그대로 한 장(basic = 구독 고객용 글) */
   | { kind: 'how'; ask: HowAsk; basic: boolean }
+  /** D-825 서류 발급처 묻기('사업자등록증은 어디서 떼') — 있는 발급처 표 그대로 한 장 */
+  | { kind: 'doc-where'; ask: DocWhereAsk }
   | { kind: 'open'; path: string; label: string; heard: string; /** 열고 나서 알림 한 줄(없으면 '○○ 화면을 열었어요') */ toast?: string; /** 전문 모듈에서 나오는 화면(고객 계정에는 닫힘) */ pro?: boolean }
 
 export interface PlanContext {
@@ -250,6 +253,9 @@ function planAll(raw: string, ctx: PlanContext): CommandPlan | null {
     const now = nowAsk(text)
     if (now) return { kind: 'now', ask: now }
   }
+  // 0‴′ 서류 발급처(D-825) — '사업자등록증은 어디서 떼 · 납세증명서 어디서 발급받아'(서류 이름 + 묻는 꼬리가 둘 다 있을 때만 · 업체 이름이 있어도 답은 같다)
+  const where = docWhereAsk(text)
+  if (where) return { kind: 'doc-where', ask: where }
   // 0″ 지우라는 말(D-777) — 말로는 지우지 않는다('방금 … 지워 줘' 는 위에서 취소로)
   const refuse = refuseAsk(text, ctx.clients, ctx.aliases ?? {})
   if (refuse) return { kind: 'refuse', cmd: refuse }
@@ -451,6 +457,6 @@ export function planHeard(p: CommandPlan): string {
   if (p.kind === 'undo') return '방금 한 일 되돌리기'
   if (p.kind === 'setting' || p.kind === 'nav') return p.cmd.heard
   if (p.kind === 'refuse') return p.cmd.target === 'send' ? '보내기(말로는 안 해요)' : '지우기(말로는 안 해요)'
-  if (p.kind === 'account' || p.kind === 'how') return p.ask.heard
+  if (p.kind === 'account' || p.kind === 'how' || p.kind === 'doc-where') return p.ask.heard
   return p.heard
 }

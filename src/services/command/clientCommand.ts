@@ -50,7 +50,7 @@ export const TEXT_KINDS: readonly [NoticeKind[], RegExp, string][] = [
 ]
 
 /** 쓰는 말 · 다른 길잡이의 말 — 여기서는 받지 않는다 */
-const NOT_ASK = /(등록|추가해|넣어|적어|메모해|기록해|남겨|미뤄|옮겨|완료|열어|열기|켜\s*줘|보여\s*줘|써\s*줘|만들어|작성|뽑아|바꿔|바꾸|고쳐|수정|변경|삭제|지워)/
+const NOT_ASK = /((?<!사업자\s?)등록(?!\s?(?:증|번호))|추가해|넣어|적어|메모해|기록해|남겨|미뤄|옮겨|완료|열어|열기|켜\s*줘|보여\s*줘|써\s*줘|만들어|작성|뽑아|바꿔|바꾸|고쳐|수정|변경|삭제|지워)/
 /** 미팅 준비 · 말하기처럼 풀어 써야 하는 물음은 대화(AI · 규칙 정리)가 답한다 */
 const TALKY = /(미팅|준비|대본|어떻게\s*(?:말|제안|진행|하면|설명)|왜|이유|차이|비교|전략|순서|방법)/
 /** 들은 말 · 정한 일을 전하는 말('잔금 다음 주에 준대' · '…하기로 했어')은 물음이 아니다 — 대화가 받아 적는다(D-502 말한 업체 사정) */
@@ -70,7 +70,8 @@ const FIELD_WORDS: readonly [ClientField, RegExp, string][] = [
   ['stage', /(영업\s*단계|(?:어느|무슨|몇)\s*단계|단계\s*(?:가|는|이)?\s*(?:뭐|어디|어느|어떻게\s*돼|알려)|보드\s*(?:어디|어느\s*칸))/, '영업 단계'],
   ['next', /(다음\s*(?:약속|미팅|할\s*일|일정|연락)|(?:약속|미팅)\s*언제|언제\s*(?:만나|미팅|약속|가))/, '다음 할 일'],
   ['money', /(받을\s*돈|미수금?|잔금|수금|입금|계약금|성공\s*보수|돈\s*(?:은|이)?\s*들어왔|얼마\s*(?:남|받|들어)|계약\s*금액|수수료\s*(?:가|는|이)?\s*(?:얼마|어떻게))/, '받을 돈'],
-  ['docs', /(서류).{0,12}(남|덜|안\s*받|못\s*받|뭐|무엇|몇|받았|받아야|부족|빠진|현황|상태|다\s*(?:받|왔))|(?:받을|받아야\s*할|안\s*받은|못\s*받은)\s*서류/, '서류'],
+  // D-825 서류 이름으로 물어도('○○ 등기부등본 서류함에 있어 · 사업자등록증 어디 있어') 서류 한 줄 — 예전에는 '어디 있어' 가 주소로 읽혔다
+  ['docs', /(서류).{0,12}(남|덜|안\s*받|못\s*받|뭐|무엇|몇|받았|받아야|부족|빠진|현황|상태|다\s*(?:받|왔))|(?:받을|받아야\s*할|안\s*받은|못\s*받은)\s*서류|(?:서류|등기부|등본|증명서|등록증|명부|재무제표|확인서|인정서).{0,10}(?:어디\s*(?:있|에\s*있)|있어\??$|있나\??$|들어왔|올라왔)/, '서류'],
 ]
 const ALL_FIELDS: ClientField[] = ['person', 'phone', 'next', 'docs', 'money']
 /** 판정을 묻는 말 */
@@ -93,14 +94,17 @@ export function clientAsk(text: string, clients: readonly NamedClient[], aliases
     if (hit.length || /보낼|보내|안내/.test(t)) return { kind: 'text', clientId, kinds: [...new Set(hit.flatMap(([k]) => k))], heard: `${name} ${hit.length ? hit.map(([, , w]) => w).join(' · ') : '보낼'} 문구` }
   }
   // D-814 '○○ 서류 요청해 줘 · 서류 달라고 해 줘' — 보내는 것은 사람이라, 보낼 문구 한 장을 준다(보낼 안내 판과 같은 글 · 모듈 서류 이야기는 대화가)
-  if (/서류\s*(?:좀\s*)?(?:요청|부탁|달라고|보내\s*달라고)\s*(?:좀\s*)?(?:해\s*줘|해줘|해\s*주세요|하자|할래|해야겠)/.test(t) && !/(할\s*일|일정에|메모)/.test(t) && intentsOf(t).flatMap((k) => INTENT_MODULES[k] ?? []).length === 0) {
+  //   D-825 서류 이름으로 시켜도('○○ 사업자등록증 요청해 줘 · 등기부등본 달라고 해 줘') 같은 요청 문구 한 장
+  if (/(?:서류|등기부(?:등본)?|등본|증명서?|등록증|명부|재무제표|확인서|인정서)\s*(?:도|를|을|좀)?\s*(?:좀\s*)?(?:요청|부탁|달라고|보내\s*달라고)\s*(?:좀\s*)?(?:해\s*줘|해줘|해\s*주세요|하자|할래|해야겠)/.test(t) && !/(할\s*일|일정에|메모)/.test(t) && intentsOf(t).flatMap((k) => INTENT_MODULES[k] ?? []).length === 0) {
     return { kind: 'text', clientId, kinds: ['docs', 'got'], heard: `${name} 서류 요청 문구` }
   }
   if (NOT_ASK.test(t) || HEARSAY.test(t)) return null
   const modules = [...new Set(intentsOf(t).flatMap((k) => INTENT_MODULES[k] ?? []))]
   // '이번 달 · 지난달 · 이번 주 매출' 은 내 돈 이야기(돈 한 장)다 — 업체 매출(재무제표의 한 해 매출)로 읽지 않는다(D-792 · 골라 둔 업체가 있어도)
   const myMoney = /(이번\s*달|지난\s*달|저번\s*달|이번\s*주|지난\s*주|오늘|금월)/.test(t)
-  const fields = FIELD_WORDS.filter(([f, re]) => re.test(t) && !(f === 'revenue' && myMoney))
+  // D-825 서류가 어디 있냐는 말은 주소가 아니다
+  const docTalk = /(서류|등기부|등본|증명서|등록증|명부|재무제표|확인서|인정서|서류함|폴더|파일)/.test(t)
+  const fields = FIELD_WORDS.filter(([f, re]) => re.test(t) && !(f === 'revenue' && myMoney) && !(f === 'address' && docTalk))
   // 모듈 서류('정책자금 서류 뭐 받아야 해')는 그 모듈 준비 이야기 — 대화가 답한다
   if (modules.length && fields.some(([f]) => f === 'docs')) return null
   if (!modules.length && fields.length) return { kind: 'info', clientId, fields: fields.map(([f]) => f), heard: `${name} ${fields.map(([, , w]) => w).join(' · ')}` }

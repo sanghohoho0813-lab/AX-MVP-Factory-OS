@@ -366,8 +366,8 @@ setEnv()
   const quickSay = async (text) => {
     await input.fill(text)
     await page.getByTestId('home-ask-send').click()
-    await page.getByTestId('home-quick-card').waitFor({ timeout: 10000 })
-    await page.waitForFunction(() => document.querySelector('[data-testid="home-quick"]')?.getAttribute('data-busy') === '0', null, { timeout: 10000 })
+    // 앞 말의 결과 판이 아직 떠 있을 수 있다 — 지금 보낸 말의 판(내 말풍선에 그 글)이 뜰 때까지 기다린다(느린 기계에서 앞 판을 읽던 것)
+    await page.waitForFunction((q) => { const box = document.querySelector('[data-testid="home-quick"]'); return !!box && (box.innerText ?? '').includes(q) && box.getAttribute('data-busy') === '0' && !!box.querySelector('[data-testid="home-quick-card"]') }, text, { timeout: 10000 })
     return page.getByTestId('home-quick-card')
   }
   const stored = (word) => page.evaluate((w) => Object.keys(localStorage).some((k) => (localStorage.getItem(k) ?? '').includes(w)), word)

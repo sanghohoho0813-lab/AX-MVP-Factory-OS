@@ -303,8 +303,8 @@ function dueLine(app: FundingApplication, today: string): string {
   return `${m}월 ${d}일(${dow})${app.applyDueTime ? ` ${app.applyDueTime}` : ''}${dday}`
 }
 
-/** 발급처 — 흔한 것만. 모르면 적지 않는다 */
-const WHERE: Record<string, string> = {
+/** 발급처 — 흔한 것만. 모르면 적지 않는다(D-825 발급처 한 장도 이 표를 읽는다) */
+export const GRANT_DOC_WHERE: Readonly<Record<string, string>> = {
   국세납세증명서: '홈택스',
   지방세납세증명서: '위택스 · 정부24',
   '4대보험가입자명부': '4대사회보험 정보연계센터',
@@ -328,7 +328,7 @@ export function grantDocRequestMessage(record: ClientOpsRecord, app: FundingAppl
     return [...head, '', '필요한 서류는 모두 받았습니다. 신청서 작성이 끝나면 다시 연락드리겠습니다.'].join('\n')
   }
   const lines = r.needFromClient.map((v, i) => {
-    const where = WHERE[docIdentity(v.label)]
+    const where = GRANT_DOC_WHERE[docIdentity(v.label)]
     const why = v.state === 'expires_before_due' ? ' — 마감 전에 유효기간이 끝나 새로 발급이 필요합니다' : v.state === 'expired' ? ' — 갖고 있는 것이 만료되어 새로 발급이 필요합니다' : ''
     return `${i + 1}. ${v.label}${where ? ` (발급: ${where})` : ''}${why}`
   })

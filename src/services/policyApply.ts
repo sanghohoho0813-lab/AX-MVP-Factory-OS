@@ -40,6 +40,12 @@ const ASK: Record<string, { label: string; where: string; ours?: boolean }> = {
   salesEvidence: { label: '최근 매출 증빙', where: '카드 매출 · 세금계산서 내역(홈택스) 또는 POS 정산 화면' },
 }
 
+/** D-825 발급처 한 장('○○ 어디서 떼')이 같은 표를 쓴다 — 고객에게 받을 이름 · 어디서(저희가 준비하는 것은 없음) */
+export function policyDocWhere(key: string): { label: string; where: string } | null {
+  const x = ASK[key]
+  return x && !x.ours && x.where ? { label: x.label, where: x.where } : null
+}
+
 const keyOf = (label: string) => LIB.find((d) => d.label === label)?.key ?? ''
 
 export interface PolicyApplyAsk {

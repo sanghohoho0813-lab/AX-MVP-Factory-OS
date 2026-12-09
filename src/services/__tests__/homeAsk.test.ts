@@ -1518,5 +1518,71 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   )
 }
 
+// ---------- D-825 서류 발급처 묻기 — 있는 발급처 표 그대로 한 장(AI 0 · 새 사실 0) ----------
+{
+  const { docWhereAsk, DOC_WHERE_KEYS } = await import('../command/docWhereCommand')
+  const { docWhereResult, docWhereOf } = await import('../command/docWhereRun')
+  const { policyDocWhere } = await import('../policyApply')
+  const { GRANT_DOC_WHERE } = await import('../grants/grantApply')
+  const D = '2026-12-09'
+  const cs = [{ id: 'c1', companyName: '한솔테크(주)' }]
+  const kindOf = (q: string, basic = false) => {
+    const p = planCommand(q, { today: D, clients: cs, basic })
+    return !p ? 'null' : p.kind === 'doc-where' ? `where:${p.ask.keys.join('+')}` : p.kind === 'how' ? `how:${p.ask.key}` : p.kind
+  }
+  const asks: [string, string][] = [
+    ['사업자등록증은 어디서 떼', 'bizReg'],
+    ['사업자등록증 어디서 발급받아', 'bizReg'],
+    ['납세증명서 어디서 떼', 'taxClear'],
+    ['지방세 납세증명서 어디서 발급해', 'localTax'],
+    ['4대보험 완납증명서는 어디서 받아', 'insurancePaid'],
+    ['4대보험 가입자 명부 어디서 뽑아', 'insuranceList'],
+    ['법인 등기부등본 어떻게 떼', 'corpRegistry'],
+    ['등기부등본 떼는 법', 'corpRegistry'],
+    ['건물 등기부등본 어디서 떼', 'ownDeed'],
+    ['재무제표 증명 어디서 받아', 'financial'],
+    ['부가세 과세표준증명 발급 방법', 'vat'],
+    ['중소기업확인서 발급처 알려 줘', 'smeCertificate'],
+    ['벤처기업확인서 어디서 발급받아', 'ventureCert'],
+    ['주주명부 어디서 구해', 'shareholders'],
+    ['건강보험 자격득실확인서 어디서 떼', 'healthInsurance'],
+    ['한솔테크 사업자등록증 어디서 떼', 'bizReg'],
+    ['사업자등록증이랑 납세증명서 어디서 떼', 'bizReg+taxClear'],
+  ]
+  const badAsk = asks.filter(([q, k]) => kindOf(q) !== `where:${k}` || kindOf(q, true) !== `where:${k}`)
+  check("D-825 발급처 묻기: '사업자등록증은 어디서 떼 · 납세증명서 어디서 떼 · 등기부등본 떼는 법 · 중소기업확인서 발급처 알려 줘' … → 그 서류(대표 · 고객 계정 같은 길 · 업체 이름이 있어도 같은 답 · 두 가지를 물으면 둘 다)", badAsk.length === 0, badAsk.map(([q]) => `${q} → ${kindOf(q)}`))
+  const keep: [string, string][] = [
+    ['서류 어디서 올려', 'how:fn-docs-upload'],
+    ['서류는 어떻게 받아', 'how:fn-docs-uplink'],
+    ['한솔테크 사업자등록증 받았어', 'doc-tick'],
+  ]
+  const keepNull = ['가족관계증명서 어디서 떼', '사업자등록증 어디에 올려', '정책자금 어디서 받아', '사업자등록증 발급일이 언제야', '사업자등록증 올려 줘', '한솔테크 등기부등본 서류함에 어디 있어', '납세증명서 받았어 어디서 올려']
+  check(
+    "D-825 발급처가 가로채지 않는 말: 표에 없는 서류('가족관계증명서 어디서 떼' — 지어내지 않는다) · 우리 서류함 이야기('어디에 올려') · 받았다는 말 · 시킨 말 · 하는 법은 예전 길",
+    keep.every(([q, k]) => kindOf(q) === k) && keepNull.every((q) => !kindOf(q).startsWith('where')) && docWhereAsk('서류 어디서 떼') === null,
+    [...keep.map(([q]) => `${q} → ${kindOf(q)}`), ...keepNull.map((q) => `${q} → ${kindOf(q)}`)],
+  )
+  // 업체 서류를 이름으로 묻고 시키는 말 — 예전에는 '사업자등록증' 의 '등록' 이 쓰는 말로 읽혀 받지 못했고, '어디 있어' 는 주소로 읽혔다
+  const cOf = (q: string) => {
+    const p = planCommand(q, { today: D, clients: cs })
+    return !p ? 'null' : p.kind === 'client' ? `client:${p.ask.kind}:${p.ask.kind === 'info' ? p.ask.fields.join('+') : ''}` : p.kind
+  }
+  check(
+    "D-825 업체 서류를 이름으로: '한솔테크 사업자등록증 요청해 줘 · 등기부등본 달라고 해 줘' → 서류 요청 문구 한 장 · '사업자등록증 있어? · 등기부등본 서류함에 어디 있어 · 재무제표 들어왔어?' → 서류 한 줄(주소 아님) · '사업자등록번호 뭐야' → 번호 · 주소 · 등록 · 할 일 · 모듈 서류는 예전 길",
+    cOf('한솔테크 사업자등록증 요청해 줘') === 'client:text:' && cOf('한솔테크 등기부등본 달라고 해 줘') === 'client:text:' && cOf('한솔테크 사업자등록증 있어?') === 'client:info:docs' && cOf('한솔테크 등기부등본 서류함에 어디 있어') === 'client:info:docs' && cOf('한솔테크 재무제표 들어왔어?') === 'client:info:docs' &&
+      cOf('한솔테크 사업자등록번호 뭐야') === 'client:info:biz' && cOf('한솔테크 어디 있어') === 'client:info:address' && cOf('한솔테크 주소 뭐야') === 'client:info:address' && cOf('한솔테크 사업자등록증 받았어') === 'doc-tick' && cOf('한솔테크 사업자등록증 요청하는 거 할 일에 넣어 줘') === 'todo' && cOf('한솔테크 정책자금 서류 요청해 줘') === 'null' && cOf('한솔테크 새로 등록해 줘') === 'null',
+    ['한솔테크 사업자등록증 요청해 줘', '한솔테크 사업자등록증 있어?', '한솔테크 등기부등본 서류함에 어디 있어', '한솔테크 사업자등록번호 뭐야', '한솔테크 어디 있어', '한솔테크 정책자금 서류 요청해 줘'].map((q) => `${q} → ${cOf(q)}`),
+  )
+  const one = docWhereResult(['bizReg'])
+  const two = docWhereResult(['bizReg', 'taxClear'])
+  const missing = DOC_WHERE_KEYS.filter((k) => !docWhereOf(k))
+  check(
+    'D-825 한 장 = 있는 발급처 표 그대로(정책자금 · 지원사업 신청 서류 · 서류 요청 문구가 쓰는 글 · 새 글 0): 하나면 머리 글에 · 여럿이면 줄마다 · 열쇠마다 글이 있다 · AI 에 넘기지 않는다 · 요청 문구로 이어지는 말',
+    one.ok && one.title === `${policyDocWhere('bizReg')!.label} — ${policyDocWhere('bizReg')!.where}` && one.rows.length === 0 && two.rows.length === 2 && two.rows[1].value === policyDocWhere('taxClear')!.where && missing.length === 0 &&
+      docWhereOf('localTax')!.where === GRANT_DOC_WHERE['지방세납세증명서'] && one.aiText === '' && two.aiText === '' && (one.says ?? []).some((x) => /서류 요청해 줘/.test(x)),
+    { one: one.title, two: two.rows, missing },
+  )
+}
+
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)

@@ -353,6 +353,11 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
     if (plan.kind === 'client' && (plan.ask.kind === 'verdict' || (!customer && plan.ask.kind === 'info' && plan.ask.fields.every((f) => f === 'docs')))) return false
     const id = `run_${Date.now().toString(36)}`
     const q = raw.trim()
+    // D-825 결과 한 장으로 답하는 말도 '다른 말' 이다 — 앞에 떠 있던 판(넣을 할 일 · 한 번 누르는 판)은 접는다(넣은 것은 그대로 · 예전에는 묻는 말이 AI 로 갈 때만 접혔다)
+    todo.fold()
+    todoEdit.fold()
+    quick.fold()
+    clientAct.fold()
     setText('')
     setOpen(true)
     setRuns((cur) => [...cur.slice(-3), { id, q, result: null }])

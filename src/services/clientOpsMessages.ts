@@ -18,7 +18,7 @@ import {
 import { documentStatus, documentsWithExpiry, dueText, daysLeftFrom } from './clientOpsAlerts'
 
 /** 서류별 "어디서 떼는지" 한 줄 안내 */
-const WHERE_TO_GET: Record<DocumentKey, string> = {
+export const WHERE_TO_GET: Readonly<Record<DocumentKey, string>> = {
   businessRegistration: '홈택스 또는 세무서에서 발급',
   corporateRegistry: '인터넷등기소 또는 등기소에서 발급 (3개월 이내 발급본)',
   representativeId: '주민등록번호 뒷자리를 가린 사본',
