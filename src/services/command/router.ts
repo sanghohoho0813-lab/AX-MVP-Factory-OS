@@ -28,7 +28,7 @@ import { grantsAsk, type GrantsAsk } from './grantsCommand'
 import { weekAsk, type WeekAsk } from './weekCommand'
 import { historyAsk, type HistoryAsk } from './historyCommand'
 import { inboxAsk, type InboxAsk } from './inboxCommand'
-import { nowAsk, type NowAsk } from './nowCommand'
+import { dateAsk, nowAsk, type NowAsk } from './nowCommand'
 import { navCommand, type NavCommand } from './navCommand'
 import { docTick, sentTick, type DocTick, type SentTick } from './tickCommand'
 import { deleteHowAsk, memoCommand, moneyWrite, refuseAsk, sendAsk, settingCommand, spokenWons, undoCommand, undoNoun, type MemoCommand, type MoneyWrite, type RefuseCommand, type SettingCommand } from './writeCommand'
@@ -329,6 +329,9 @@ function planAll(raw: string, ctx: PlanContext): CommandPlan | null {
   if (!named.length) {
     const now = nowAsk(text)
     if (now) return { kind: 'now', ask: now }
+    // D-861 날짜를 묻는 말('이번 주 금요일이 며칠이야 · 설날까지 며칠 남았어') — 날짜 말 읽기 · 공휴일 표 그대로 한 장
+    const date = dateAsk(text, ctx.today)
+    if (date) return { kind: 'now', ask: date }
   }
   // 0‴′ 서류 발급처(D-825) — '사업자등록증은 어디서 떼 · 납세증명서 어디서 발급받아'(서류 이름 + 묻는 꼬리가 둘 다 있을 때만 · 업체 이름이 있어도 답은 같다)
   const where = docWhereAsk(text)
@@ -543,7 +546,7 @@ export function planHeard(p: CommandPlan): string {
   if (p.kind === 'calc') return p.cmd.calc === 'loan' ? '가지급금 손실 계산' : '퇴직소득세 계산'
   if (p.kind === 'design') return p.cmd.heard
   if (p.kind === 'list' || p.kind === 'grants' || p.kind === 'week' || p.kind === 'history' || p.kind === 'inbox') return p.ask.heard
-  if (p.kind === 'now') return p.ask.what === 'clock' ? '지금 날짜 · 시각' : '지금 돌아가는 일'
+  if (p.kind === 'now') return p.ask.what === 'clock' ? '지금 날짜 · 시각' : p.ask.what === 'date' ? `${p.ask.said} 날짜` : '지금 돌아가는 일'
   if (p.kind === 'content') return p.cmd.heard.join(' · ')
   if (p.kind === 'schedule') return `${p.query.label} 일정`
   if (p.kind === 'client') return p.ask.heard
