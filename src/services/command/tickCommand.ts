@@ -12,6 +12,7 @@
  */
 import { findClients, type NamedClient } from '../homeAsk/homeAsk'
 import { dropLeadFiller } from '../homeAsk/todoCommand'
+import { clientIsSubject } from '../homeAsk/todoEdit'
 import type { NoticeKind } from '../outbound'
 import { TEXT_KINDS } from './clientCommand'
 import { askish } from './spoken'
@@ -67,10 +68,12 @@ export function docTick(text: string, clients: readonly NamedClient[] = [], alia
   const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim())
   if (t.length < 6 || t.length > 60) return null
   const told = DOC_SURE.test(t)
-  if (!told && !DOC_CASUAL.test(t)) return null
+  const ids = findClients(t, clients, aliases)
+  // D-841 '○○가 사업자등록증 보냈어 · ○○에서 등기부등본 보냈어' — 업체가 보냈다는 말은 받았다는 말이다(전에는 할 일 끝내기로 읽혔다)
+  const theySent = !told && /보냈(?:어요|어|다|음|네|습니다)?\s*[.!~]*$/.test(t) && !/(?:내|제|우리|저희)가\s/.test(t) && (clientIsSubject(t, clients, ids) || /[가-힣A-Za-z0-9)](?:측에서|쪽에서|에서)\s/.test(t))
+  if (!told && !DOC_CASUAL.test(t) && !theySent) return null
   const sure = told && !askish(t)
   if (!DOC_WORD.test(t) || DOC_NOT.test(t.replace(DOC_SURE, ' '))) return null
-  const ids = findClients(t, clients, aliases)
   if (ids.length !== 1) return null
   const name = clients.find((c) => c.id === ids[0])?.companyName ?? '업체'
   const all = /(?:서류|자료)\s*(?:는|은|를|을)?\s*(?:다|전부|모두|싹|전체)\s*(?:받|들어|왔|도착|줬|보내|수령|챙)/.test(t)

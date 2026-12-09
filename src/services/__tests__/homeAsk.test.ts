@@ -2442,5 +2442,38 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   )
 }
 
+// ---------- D-841 할 일 끝내기 말 넓히기 · 남이 한 일은 끝내지 않는다 · 업체가 보냈다는 말 ----------
+{
+  const T = '2026-12-09'
+  const cs = [{ id: 'c1', companyName: '한솔테크(주)' }, { id: 'c2', companyName: '다움에너지' }]
+  const ctx = { today: T, clients: cs }
+  const E = (id: string, content: string, due: string, clientId = ''): JournalEntry =>
+    ({ id, entryType: 'follow_up', content, dueDate: due, entryDate: due || T, clientId, status: 'open', createdAt: `2026-12-01T00:00:0${id.length}Z`, kind: 'work', pinned: false }) as never
+  const todos = [E('a', '세무사 통화', T), E('b', '견적서 보내기', T, 'c1'), E('d', '블로그 글 올리기', T), E('f', '운동', T), E('g', '사업계획서 초안 쓰기', '2026-12-10'), E('h', '은행 방문', T), E('j', '세금계산서 발행', '2026-12-07', 'c1')]
+  const nameOf = (id: string) => cs.find((c) => c.id === id)?.companyName ?? ''
+  const pick = (q: string) => {
+    const p = planCommand(q, ctx)
+    if (p?.kind !== 'todo-edit') return `(${p?.kind ?? 'null'})`
+    const m = matchTodoEdit(p.cmd, todos, T, nameOf)
+    return `${p.cmd.action}${p.cmd.all ? ':all' : ''}[${m.picked.map((e) => e.content).join('|')}]`
+  }
+  check(
+    "D-841 끝냈다는 말 넓히기 — '블로그 글 올렸어 · 사업계획서 초안 썼어 · 세금계산서 끊었어' 가 그 할 일 끝내기(전에는 못 알아들음) · '오늘 거 다 했어' 는 오늘 것 전부 · 있던 말('세무사 통화했어 · 은행 다녀왔어 · 한솔테크 견적서 보냈어')은 그대로",
+    pick('블로그 글 올렸어') === 'done[블로그 글 올리기]' && pick('사업계획서 초안 썼어') === 'done[사업계획서 초안 쓰기]' && pick('세금계산서 끊었어') === 'done[세금계산서 발행]' && pick('오늘 거 다 했어').startsWith('done:all[') &&
+      pick('세무사 통화했어') === 'done[세무사 통화]' && pick('은행 다녀왔어') === 'done[은행 방문]' && pick('한솔테크 견적서 보냈어') === 'done[견적서 보내기]' && pick('운동했어') === 'done[운동]',
+    [pick('블로그 글 올렸어'), pick('사업계획서 초안 썼어'), pick('세금계산서 끊었어'), pick('오늘 거 다 했어')],
+  )
+  const kind = (q: string) => planCommand(q, ctx)?.kind ?? 'null'
+  check(
+    "D-841 남이 한 일은 내가 끝낸 할 일이 아니다 — '고객이 서류 올렸어 · 직원이 보고서 올렸어 · 대표님이 전화했어' 는 할 일 끝내기가 아님 · '한솔테크가 사업자등록증 보냈어 · 한솔테크에서 등기부등본 보냈어 · 한솔테크 대표님이 계약서 보냈어' 는 서류 받음 판(전에는 할 일 끝내기) · '한솔테크가 잔금 보냈어 · 한솔테크에서 3천만 원 보냈어' 는 입금 판 / 내가 보낸 말('한솔테크에 견적서 보냈어 · 내가 한솔테크에 견적서 보냈어')은 그대로 할 일 끝내기",
+    kind('고객이 서류 올렸어') !== 'todo-edit' && kind('직원이 보고서 올렸어') !== 'todo-edit' && kind('대표님이 전화했어') !== 'todo-edit' &&
+      kind('한솔테크가 사업자등록증 보냈어') === 'doc-tick' && kind('한솔테크에서 등기부등본 보냈어') === 'doc-tick' && kind('한솔테크 대표님이 계약서 보냈어') === 'doc-tick' &&
+      kind('한솔테크가 잔금 보냈어') === 'fee' && kind('한솔테크에서 3천만 원 보냈어') === 'fee' && kind('한솔테크에 견적서 보냈어') === 'todo-edit' && kind('내가 한솔테크에 견적서 보냈어') === 'todo-edit' && kind('한솔테크 사업자등록증 받았어') === 'doc-tick',
+    ['고객이 서류 올렸어', '한솔테크가 사업자등록증 보냈어', '한솔테크 대표님이 계약서 보냈어', '한솔테크가 잔금 보냈어', '한솔테크에서 3천만 원 보냈어', '한솔테크에 견적서 보냈어'].map(kind),
+  )
+  const feeP = planCommand('한솔테크에서 3천만 원 보냈어', ctx)
+  check("D-841 업체가 보냈다는 돈 — 금액을 읽고 바로 적지 않는다(한 번 누르게)", feeP?.kind === 'fee' && feeP.cmd.amount === 30_000_000 && feeP.cmd.sure === false, feeP?.kind === 'fee' ? feeP.cmd : null)
+}
+
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)

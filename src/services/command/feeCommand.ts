@@ -10,6 +10,7 @@
  */
 import { findClients, type NamedClient } from '../homeAsk/homeAsk'
 import { dropLeadFiller } from '../homeAsk/todoCommand'
+import { clientIsSubject } from '../homeAsk/todoEdit'
 import type { ClientOpsRecord, FeeItem } from '../../types/clientOps'
 import { spokenWon } from './writeCommand'
 import { askish } from './spoken'
@@ -45,7 +46,10 @@ export function feeCommand(text: string, clients: readonly NamedClient[] = [], a
   const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim())
   if (t.length < 6 || t.length > 60) return null
   const told = SURE.test(t)
-  if (!told && !CASUAL.test(t)) return null
+  // D-841 '○○가 잔금 보냈어 · ○○에서 300만 원 보냈어' — 업체가 보냈다는 말은 들어왔다는 말이다(전에는 할 일 끝내기로 읽히거나 못 알아들었다 · 한 번 누르게)
+  const who = findClients(t, clients, aliases)
+  const theySent = !told && /(?:보냈|줬|이체했)(?:어요|어|다|음|네|습니다)?\s*[.!~]*$/.test(t) && !/(?:내|제|우리|저희)가\s/.test(t) && (clientIsSubject(t, clients, who) || /[가-힣A-Za-z0-9)](?:측에서|쪽에서|에서)\s/.test(t))
+  if (!told && !CASUAL.test(t) && !theySent) return null
   // D-807 '입금 처리해도 돼 · 처리해야 해' 는 바로 적지 않는다 — 지금 상태를 보여 주고 한 번 누르게
   const sure = told && !askish(t)
   if (NOT.test(t.replace(SURE, ' '))) return null
