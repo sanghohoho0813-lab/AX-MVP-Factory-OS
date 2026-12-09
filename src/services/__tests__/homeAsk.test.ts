@@ -1626,5 +1626,57 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   )
 }
 
+// ---------- D-827 간단한 셈 — 퍼센트 · 부가세 10% · 네 가지 셈(규칙 한 장 · AI 0 · 세금 계산기와는 다른 것) ----------
+{
+  const { mathCommand, mathResult } = await import('../command/mathCommand')
+  const D = '2026-12-09'
+  const cs = [{ id: 'c1', companyName: '한솔테크(주)' }]
+  const k = (q: string, basic = false) => planCommand(q, { today: D, clients: cs, basic })?.kind ?? 'null'
+  const title = (q: string) => {
+    const c = mathCommand(q)
+    return c ? mathResult(c).title : 'null'
+  }
+  const sums: [string, string][] = [
+    ['100만 원의 10%는 얼마야', '1,000,000원의 10%는 100,000원'],
+    ['250만 원의 3.3%', '2,500,000원의 3.3%는 82,500원'],
+    ['300만 원에서 3.3% 떼면 얼마야', '3.3%를 빼면 2,901,000원'],
+    ['500만 원에 15% 더하면', '15%를 더하면 5,750,000원'],
+    ['3000의 15%', '3,000의 15%는 450'],
+    ['30만 원은 200만 원의 몇 퍼센트야', '15%'],
+    ['100만 원에 부가세 포함하면 얼마야', '부가세를 더하면 1,100,000원'],
+    ['110만 원에서 부가세 빼면 얼마야', '부가세를 빼면 1,000,000원'],
+    ['330만 원 부가세 포함인데 공급가 얼마야', '부가세를 빼면 3,000,000원'],
+    ['100만 원 부가세 얼마야', '부가세는 100,000원'],
+    ['250만 원 곱하기 12', '30,000,000원'],
+    ['1억 2천 나누기 12', '10,000,000원'],
+    ['300만 원 더하기 150만 원', '4,500,000원'],
+    ['500만 원 빼기 120만 원은 얼마야', '3,800,000원'],
+    ['1200만 원을 12개월로 나누면', '1,000,000원'],
+    ['12 곱하기 30', '360'],
+    ['100 - 30', '70'],
+  ]
+  const badSum = sums.filter(([q, want]) => title(q) !== want || k(q) !== 'math' || k(q, true) !== 'math')
+  check("D-827 셈: '100만 원의 10% · 300만 원에서 3.3% 떼면 · 30만 원은 200만 원의 몇 % · 부가세 포함하면/빼면 · 곱하기 12 · 12개월로 나누면' → 답이 머리 글에(대표 · 고객 계정 같은 길)", badSum.length === 0, badSum.map(([q, want]) => `${q} → ${title(q)} (기대 ${want}) ${k(q)}`))
+  const split = mathResult(mathCommand('110만 원에서 부가세 빼면 얼마야')!)
+  check(
+    'D-827 부가세 한 장: 합계 · 공급가액 · 부가세 세 줄(더하면 다시 합계) · 10% 기준이라고 밝힘 · AI 에 넘기지 않음',
+    split.rows.length === 3 && split.rows[1].value === '1,000,000원' && split.rows[2].value === '100,000원' && (split.notes ?? []).some((n) => n.includes('10%')) && split.aiText === '' && split.kind === 'math',
+    split,
+  )
+  const keep: [string, string][] = [
+    ['월급 600인데 세금 20% 안으로', 'salary'],
+    ['가지급금 3억이면 손실 얼마야', 'calc'],
+    ['택시비 2만 원 적어 줘', 'money-write'],
+    ['이번 달 매출 얼마야', 'money'],
+    ['한솔테크 계약금 30% 받았어', 'fee'],
+  ]
+  const keepNull = ['수수료 10% 받기로 했어', '법인세 10%면 얼마야 2억에서', '20% 할인 이벤트 글 써 줘', '매출 10% 올리는 방법', '3.3% 떼는 거 뭐야', '100만 원', '부가세 신고 언제야', '퇴직금 5억의 10%는 얼마야', '20261001-0001', '260315-00123', '010-1234-5678', '12/15', '100-30', '2026-12-15']
+  check(
+    "D-827 셈이 가로채지 않는 말: 급여 · 세금 계산기 · 돈 적기 · 수금은 예전 길 · 세법 판단이 드는 말('법인세 10%면' · '퇴직금 …의 10%')은 받지 않음 · 번호 · 전화 · 날짜('20261001-0001' · '12/15')는 셈이 아님 · 들은 말 · 글 쓰기 · 방법 물음",
+    keep.every(([q, want]) => k(q) === want) && keepNull.every((q) => mathCommand(q) === null && k(q) !== 'math'),
+    [...keep.filter(([q, want]) => k(q) !== want).map(([q]) => `${q} → ${k(q)}`), ...keepNull.filter((q) => mathCommand(q) !== null).map((q) => `${q} → ${JSON.stringify(mathCommand(q))}`)],
+  )
+}
+
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)

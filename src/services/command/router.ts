@@ -34,6 +34,7 @@ import { memoCommand, moneyWrite, refuseAsk, sendAsk, settingCommand, undoComman
 import { chatAsk, exportAsk, guideBareAsk, passwordAsk, planAsk, teamAsk, signoutAsk, supportAsk, type AccountAsk } from './accountCommand'
 import { bulkAsk, howAsk, type HowAsk } from './howCommand'
 import { docWhereAsk, type DocWhereAsk } from './docWhereCommand'
+import { mathCommand, type MathCommand } from './mathCommand'
 
 export type CommandPlan =
   /** ask — 시킨 말이 아니라 말끝 없이 적은 약속(D-826) · 바로 넣지 않고 한 번 누르게 */
@@ -90,6 +91,8 @@ export type CommandPlan =
   | { kind: 'how'; ask: HowAsk; basic: boolean }
   /** D-825 서류 발급처 묻기('사업자등록증은 어디서 떼') — 있는 발급처 표 그대로 한 장 */
   | { kind: 'doc-where'; ask: DocWhereAsk }
+  /** D-827 간단한 셈('100만 원의 10%' · '부가세 빼면' · '곱하기 12') — 규칙 한 장 */
+  | { kind: 'math'; cmd: MathCommand }
   | { kind: 'open'; path: string; label: string; heard: string; /** 열고 나서 알림 한 줄(없으면 '○○ 화면을 열었어요') */ toast?: string; /** 전문 모듈에서 나오는 화면(고객 계정에는 닫힘) */ pro?: boolean }
 
 export interface PlanContext {
@@ -425,6 +428,9 @@ function planAll(raw: string, ctx: PlanContext): CommandPlan | null {
     const c = CALC_WORDS.find(([, re]) => re.test(text))
     if (c) return { kind: 'open', path: `/tools/tax?m=calc&c=${c[0]}${clientId ? `&client=${encodeURIComponent(clientId)}` : ''}`, label: c[2], heard: `${c[2]} 열기` }
   }
+  // 끝‴ — 간단한 셈(D-827 · 다른 길잡이가 받지 않은 말만 — 급여 · 세금 계산기 · 돈 적기가 먼저 본다)
+  const math = mathCommand(text)
+  if (math) return { kind: 'math', cmd: math }
   // 끝″ — 말끝 없이 적은 약속(D-826 · '다음 주 월요일 10시에 한솔테크 방문' · 다른 길잡이가 받지 않은 말만) → 넣을지 한 번 묻는 판
   const bare = bareTodo(text, ctx.today, ctx.clients, ctx.aliases ?? {})
   if (bare) return { kind: 'todo', items: bare, ask: true }
@@ -462,5 +468,6 @@ export function planHeard(p: CommandPlan): string {
   if (p.kind === 'setting' || p.kind === 'nav') return p.cmd.heard
   if (p.kind === 'refuse') return p.cmd.target === 'send' ? '보내기(말로는 안 해요)' : '지우기(말로는 안 해요)'
   if (p.kind === 'account' || p.kind === 'how' || p.kind === 'doc-where') return p.ask.heard
+  if (p.kind === 'math') return '셈'
   return p.heard
 }

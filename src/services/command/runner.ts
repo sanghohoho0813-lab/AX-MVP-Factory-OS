@@ -37,16 +37,16 @@ export interface RunEnv {
   seenIf?: () => boolean
 }
 
-const JOB_LABEL: Record<string, string> = { salary: '급여 계산', content: '콘텐츠 뽑기', schedule: '일정 보기', client: '업체 보기', money: '돈 보기', notices: '보낼 안내 보기', help: '말로 시킬 수 있는 것', how: '하는 법 보기', 'doc-where': '서류 발급처 보기', brief: '오늘 브리핑', calc: '세금 계산', design: '설계서 만들기', list: '고객 목록 보기', grants: '지원사업 맞춰 보기', week: '한 일 돌아보기', history: '업체 기록 보기', inbox: '받은 것 보기' }
+const JOB_LABEL: Record<string, string> = { salary: '급여 계산', content: '콘텐츠 뽑기', schedule: '일정 보기', client: '업체 보기', money: '돈 보기', notices: '보낼 안내 보기', help: '말로 시킬 수 있는 것', how: '하는 법 보기', 'doc-where': '서류 발급처 보기', math: '셈', brief: '오늘 브리핑', calc: '세금 계산', design: '설계서 만들기', list: '고객 목록 보기', grants: '지원사업 맞춰 보기', week: '한 일 돌아보기', history: '업체 기록 보기', inbox: '받은 것 보기' }
 
-type RunKind = 'salary' | 'content' | 'schedule' | 'client' | 'money' | 'notices' | 'help' | 'brief' | 'calc' | 'design' | 'list' | 'grants' | 'week' | 'history' | 'inbox' | 'now' | 'how' | 'doc-where'
-const RUN_KINDS: readonly string[] = ['salary', 'content', 'schedule', 'client', 'money', 'notices', 'help', 'brief', 'calc', 'design', 'list', 'grants', 'week', 'history', 'inbox', 'now', 'how', 'doc-where']
+type RunKind = 'salary' | 'content' | 'schedule' | 'client' | 'money' | 'notices' | 'help' | 'brief' | 'calc' | 'design' | 'list' | 'grants' | 'week' | 'history' | 'inbox' | 'now' | 'how' | 'doc-where' | 'math'
+const RUN_KINDS: readonly string[] = ['salary', 'content', 'schedule', 'client', 'money', 'notices', 'help', 'brief', 'calc', 'design', 'list', 'grants', 'week', 'history', 'inbox', 'now', 'how', 'doc-where', 'math']
 
 /** 이 계획이 실행할 일인가(판 · 이동이 아니라) */
 export const runnable = (p: CommandPlan | null): p is Extract<CommandPlan, { kind: RunKind }> => !!p && RUN_KINDS.includes(p.kind)
 
 /** 결과 한 장으로 끝나는 일(AI 로 이어서 설명하지 않는다) — 일정 · 업체 한 줄(사람 이름 · 전화가 들어 있다) */
-export const cardOnly = (p: CommandPlan | null): boolean => !!p && (p.kind === 'inbox' || p.kind === 'now' || p.kind === 'how' || p.kind === 'doc-where' || (p.kind === 'history' && !p.ask.digest) || (p.kind === 'week' && p.ask.dayBack !== undefined) || p.kind === 'schedule' || p.kind === 'notices' || p.kind === 'help' || p.kind === 'brief' || (p.kind === 'client' && (p.ask.kind === 'info' || p.ask.kind === 'text')) || (p.kind === 'list' && (p.ask.key === 'count' || p.ask.key === 'deadline')))
+export const cardOnly = (p: CommandPlan | null): boolean => !!p && (p.kind === 'inbox' || p.kind === 'now' || p.kind === 'how' || p.kind === 'doc-where' || p.kind === 'math' || (p.kind === 'history' && !p.ask.digest) || (p.kind === 'week' && p.ask.dayBack !== undefined) || p.kind === 'schedule' || p.kind === 'notices' || p.kind === 'help' || p.kind === 'brief' || (p.kind === 'client' && (p.ask.kind === 'info' || p.ask.kind === 'text')) || (p.kind === 'list' && (p.ask.key === 'count' || p.ask.key === 'deadline')))
 
 export async function runCommand(plan: CommandPlan, env: RunEnv): Promise<CommandResult | null> {
   if (!runnable(plan)) return null
@@ -115,6 +115,10 @@ export async function runCommand(plan: CommandPlan, env: RunEnv): Promise<Comman
         const waiting = env.loadUploads ? await env.loadUploads().catch(() => new Map<string, number>()) : new Map<string, number>()
         result = uploadsResult(waiting, (env.records ?? []).filter((r) => !r.archivedAt))
       }
+    } else if (plan.kind === 'math') {
+      // D-827 간단한 셈 — 퍼센트 · 부가세 10% · 네 가지 셈(세금 계산기와는 다른 것)
+      const { mathResult } = await import('./mathCommand')
+      result = mathResult(plan.cmd)
     } else if (plan.kind === 'doc-where') {
       // D-825 서류 발급처 — 서류 요청 문구 · 신청 서류가 쓰는 발급처 표 그대로(새 사실을 짓지 않는다)
       const { docWhereResult } = await import('./docWhereRun')
