@@ -47,7 +47,7 @@ export function liveContentDeps(workspaceId: string | null, today: string): Cont
       brief = got.brief
       for (const o of got.picks) byKey.set(o.key, o)
       const picks: ContentPick[] = got.picks.map((o) => ({ key: o.key, topic: o.topic, strength: STRENGTH_LABEL[o.strength] ?? '', why: o.summary }))
-      return { picks, sample: got.sample, fetchedAt: got.fetchedAt }
+      return { picks, sample: got.sample, fetchedAt: got.fetchedAt, needsStart: got.needsStart }
     },
     draft: (pick, platform, variant) => {
       const o = byKey.get(pick.key)

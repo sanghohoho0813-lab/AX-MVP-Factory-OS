@@ -572,7 +572,7 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
       .map((c) => ({ clientId: c.id, clientName: c.companyName, labels: (reco.chips.get(c.id) ?? []).map((ch) => ch.label), score: reco.scores.get(c.id) ?? 0 }))
       .filter((r) => r.labels.length > 0)
       .sort((a, b) => b.score - a.score || b.labels.length - a.labels.length)
-    return homeSuggestions({ appointments: appointments.map((e) => ({ clientId: e.clientId ?? null, clientName: e.clientName, daysLeft: e.daysLeft })), freshDocs, recos, overdueMoney: money.overdue.count, hasTodos: todoCount > 0, basic: customer })
+    return homeSuggestions({ appointments: appointments.map((e) => ({ clientId: e.clientId ?? null, clientName: e.clientName, daysLeft: e.daysLeft })), freshDocs, recos, overdueMoney: money.overdue.count, hasTodos: todoCount > 0, basic: customer, noClients: active.length === 0 })
   }, [active, today, reco, appointments, money, todoCount, customer])
   const homePrepare = useCallback(
     async (question: string, ids: string[], intents: HomeIntent[], docs: readonly ChatDoc[] = []) => {

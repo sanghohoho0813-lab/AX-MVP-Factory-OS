@@ -7,7 +7,7 @@
  */
 import handler, { PILOT_BLOCKED_PAGES, __resetAiAssistState } from '../../../api/ai-assist.js'
 import { ASSISTS, assistSystem } from '../../../api/_ai/assists.js'
-import { BRAND_LIMITS, CUSTOMER_NOTE, OWNER_IDENTITY_WORDS, brandBlock, brandIdentity, cleanBrand, customerize } from '../../../api/_ai/brand.js'
+import { BASIC_NOTE, BRAND_LIMITS, CUSTOMER_NOTE, OWNER_IDENTITY_WORDS, brandBlock, brandIdentity, cleanBrand, customerize } from '../../../api/_ai/brand.js'
 import { BRAND_FIELDS, __setBrandForTest, brandFilled, brandSummary, emptyBrand, isBrandEmpty, normalizeBrand } from '../brandProfile'
 import { callAssist } from '../aiAssist/client'
 
@@ -128,6 +128,19 @@ async function run() {
   /* ---- 3. 대표 계정은 그대로 ---- */
   const t = ASSISTS['today.top3']
   check('B13 대표 지시문은 예전과 같다(설정 옵션 없을 때 = 예전 호출) · 첫 줄에 대표 업무 비서', assistSystem(t) === assistSystem(t, {}) && assistSystem(t).includes('김상호 대표의 업무 비서') && !assistSystem(t).includes(CUSTOMER_NOTE))
+
+  /* ---- 3b. D-821 외부 구독 고객(전문 모듈이 닫힌 계정) — 닫힌 화면을 권하지 않게 한 줄 ---- */
+  {
+    const home = ASSISTS['home.chat']
+    const threads = Object.values(ASSISTS).find((a) => a.page === 'threads')!
+    const basicSys = assistSystem(home, { customer: { brand: cleanBrand(BRAND), basic: true } })
+    const leadSys = assistSystem(home, { customer: { brand: cleanBrand(BRAND) } })
+    check(
+      "B13b 외부 구독 고객의 대화창 지시문에 '[이 계정]' 한 줄(닫힌 화면 · 모듈 판정을 권하지 않음 · 되는 일로 다음 걸음) — 내부 팀장 · 대표 지시문은 그대로 · 마케팅 단추에는 안 붙음",
+      basicSys.includes(BASIC_NOTE) && basicSys.includes('[이 계정]') && basicSys.indexOf(BASIC_NOTE) > basicSys.indexOf(CUSTOMER_NOTE) && !leadSys.includes('[이 계정]') && basicSys.replace(`\n${BASIC_NOTE}`, '') === leadSys && !assistSystem(home).includes('[이 계정]') && !assistSystem(threads, { customer: { brand: cleanBrand(BRAND), basic: true } }).includes('[이 계정]'),
+      { basic: basicSys.includes(BASIC_NOTE), lead: leadSys.includes('[이 계정]') },
+    )
+  }
 
   /* ---- 4. 서버 함수 끝까지 ---- */
   setEnv()

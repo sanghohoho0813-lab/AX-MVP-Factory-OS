@@ -49,6 +49,7 @@ import { runCalcCommand } from '../command/calcRun'
 import { calculatorOf, defaultValues } from '../taxCalc'
 import { withFee, withToolResult } from '../clientOpsService'
 import { SAY_GROUPS, helpAsk, helpResult, moneyAsk, moneyResult, noticeAsk, noticeResult } from '../command/askCommand'
+import { closedResult, helloResult, planResult, signoutResult } from '../command/accountCommand'
 import { historyAsk } from '../command/historyCommand'
 import { runHistoryAsk } from '../command/historyRun'
 import { alertsResult, inboxAsk, leadsResult, uploadsResult } from '../command/inboxCommand'
@@ -690,8 +691,34 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   check("D-768 도움말 — '뭐라고 말하면 돼?' · '말로 뭘 시킬 수 있어' · '도움말' / '할 일에 어떻게 추가해?' 는 아님", pk('뭐라고 말하면 돼?') === 'help' && pk('말로 뭘 시킬 수 있어') === 'help' && pk('도움말') === 'help' && !helpAsk('할 일에 어떻게 추가해?') && !helpAsk('한솔테크 정책자금 어떻게 진행하면 좋을까?'))
   const hp = helpResult(false, '한솔테크(주)')
   const hb = helpResult(true, '한솔테크(주)')
-  const notHeard = [...SAY_GROUPS.flatMap((g) => g.says), ...(hp.says ?? [])].filter((say) => planCommand(say, { today: T, clients: cs }) === null && commandHandoff(say, T, { allowAssistant: true, clients: cs, search: (q) => (/일정/.test(q) ? [{ key: 'calendar', kind: 'screen', label: '일정', sublabel: '', path: '/ops/calendar' }] : []) }) === null)
-  check('D-768 도움말에 적은 말은 길잡이가 전부 알아듣는다(하나라도 못 알아들으면 실패) · 업체 이름을 넣은 보기 · 고객 계정엔 전문 모듈 보기 0', notHeard.length === 0 && (hp.says ?? []).some((x) => x === '한솔테크 전화번호 뭐야') && !(hb.says ?? []).some((x) => /월급|계산기|정책자금/.test(x)) && (hp.says ?? []).length <= 36 && (hp.says ?? []).includes('한솔테크 미팅 안내 보냈어') && (hp.says ?? []).includes('한솔테크 사업자등록증 받았어') && (hp.says ?? []).includes('한솔테크 메모해 줘 다음 주에 다시 통화하기로 함') && (hp.says ?? []).includes('한솔테크 최근에 뭐 했어') && (hp.says ?? []).includes('한솔테크에 맞는 지원사업 뭐 있어') && (hp.says ?? []).includes('한솔테크 청년 2명 뽑으면 얼마 받아') && (hp.says ?? []).includes('한솔테크 보낼 문구 줘') && (hp.says ?? []).includes('한솔테크 잔금 받았어') && (hp.says ?? [])[0] === '오늘 브리핑해 줘', { notHeard, says: hp.says })
+  const notHeard = [...SAY_GROUPS.filter((g) => !g.basicOnly).flatMap((g) => g.says), ...(hp.says ?? [])].filter((say) => planCommand(say, { today: T, clients: cs }) === null && commandHandoff(say, T, { allowAssistant: true, clients: cs, search: (q) => (/일정/.test(q) ? [{ key: 'calendar', kind: 'screen', label: '일정', sublabel: '', path: '/ops/calendar' }] : []) }) === null)
+  check('D-768 도움말에 적은 말은 길잡이가 전부 알아듣는다(하나라도 못 알아들으면 실패) · 업체 이름을 넣은 보기 · 고객 계정엔 전문 모듈 보기 0', notHeard.length === 0 && (hp.says ?? []).some((x) => x === '한솔테크 전화번호 뭐야') && !(hb.says ?? []).some((x) => /월급|계산기|정책자금/.test(x)) && (hp.says ?? []).length <= 38 && (hp.says ?? []).includes('한솔테크 미팅 안내 보냈어') && (hp.says ?? []).includes('한솔테크 사업자등록증 받았어') && (hp.says ?? []).includes('한솔테크 메모해 줘 다음 주에 다시 통화하기로 함') && (hp.says ?? []).includes('한솔테크 최근에 뭐 했어') && (hp.says ?? []).includes('한솔테크에 맞는 지원사업 뭐 있어') && (hp.says ?? []).includes('한솔테크 청년 2명 뽑으면 얼마 받아') && (hp.says ?? []).includes('한솔테크 보낼 문구 줘') && (hp.says ?? []).includes('한솔테크 잔금 받았어') && (hp.says ?? [])[0] === '오늘 브리핑해 줘', { notHeard, says: hp.says })
+  // D-819 계정 말 · 닫힌 화면
+  {
+    const ak = (q: string, basic = true) => {
+      const p = planCommand(q, { today: T, clients: cs, basic })
+      if (!p) return 'null'
+      if (p.kind === 'account') return `account:${p.ask.kind}${p.ask.label ? ':' + p.ask.label : ''}`
+      if (p.kind === 'open') return `open:${p.path}`
+      return p.kind
+    }
+    const basicNotHeard = [...SAY_GROUPS.filter((g) => !g.pro).flatMap((g) => g.says), ...(hb.says ?? [])].filter((say) => planCommand(say, { today: T, clients: cs, basic: true }) === null && commandHandoff(say, T, { allowAssistant: false, basic: true, clients: cs, search: (q) => (/일정/.test(q) ? [{ key: 'calendar', kind: 'screen', label: '일정', sublabel: '', path: '/ops/calendar' }] : []) }) === null)
+    check('D-819 고객 계정 도움말에 적은 말은 고객 계정 길잡이가 전부 알아듣는다 · 계정 보기(이용 기간 · 문의)가 들어 있다 · AI 비서를 말하지 않는다(고객에게 닫힌 화면) / 대표 도움말에는 계정 보기 없음', basicNotHeard.length === 0 && (hb.says ?? []).includes('이용 기간 언제까지야') && (hb.says ?? []).includes('문의하고 싶어') && !(hb.notes ?? []).join(' ').includes('AI 비서') && (hp.notes ?? []).join(' ').includes('AI 비서') && !(hp.says ?? []).includes('이용 기간 언제까지야'), basicNotHeard)
+    check("D-819 요금제 · 이용 기간(고객 계정만) — '요금제 얼마야 · 결제는 어떻게 해 · 무료 기간 언제까지야 · 이용 기간 언제까지야 · AI 사용량 얼마나 남았어' / 대표 계정은 아님 · '정기 결제 뭐 있어' 는 내 구독 목록 · 업체 돈 이야기는 아님", ['요금제 얼마야', '결제는 어떻게 해', '무료 기간 언제까지야', '이용 기간 언제까지야', 'AI 사용량 얼마나 남았어', '해지하고 싶어', '카드 바꾸고 싶어'].every((q) => ak(q) === 'account:plan') && ak('요금제 얼마야', false) === 'null' && ak('정기 결제 뭐 있어') === 'money' && ak('한솔테크 결제 언제 해') !== 'account:plan' && ak('이번 달 매출 얼마야') === 'money', ['요금제 얼마야', '결제는 어떻게 해', '무료 기간 언제까지야', '이용 기간 언제까지야', 'AI 사용량 얼마나 남았어', '해지하고 싶어', '카드 바꾸고 싶어'].map((q) => ak(q)))
+    check("D-819 문의 · 비밀번호 · 쓰는 법 · 내 자료 — '문의하고 싶어 · 고객센터 어디야 · 오류 신고할래' → 문의하기 · '비밀번호 바꾸고 싶어 · 비번 변경' → 설정(그 칸 펼친 채) · '사용법 알려 줘' → 사용법 안내 · '내 자료 내려받고 싶어' → 설정 › 데이터 / '새 상담 신청 있어 · 받은 문의 있어' 는 받은 것 묻기 · '도와줘' 는 도움말(대표 계정도 같음)", ak('문의하고 싶어') === 'open:/support' && ak('고객센터 어디야') === 'open:/support' && ak('오류 신고할래') === 'open:/support' && ak('문의하고 싶어', false) === 'open:/support' && ak('비밀번호 바꾸고 싶어') === 'open:/settings?pw=1' && ak('비번 변경하고 싶어') === 'open:/settings?pw=1' && ak('사용법 알려 줘') === 'open:/guide' && ak('내 자료 내려받고 싶어') === 'open:/settings?tab=data' && ak('새 상담 신청 있어') === 'inbox' && ak('도와줘') === 'help' && ak('도와줘', false) === 'help' && ak('백업 받아 줘') === 'open:/settings?tab=data', [ak('문의하고 싶어'), ak('고객센터 어디야'), ak('오류 신고할래'), ak('비밀번호 바꾸고 싶어'), ak('사용법 알려 줘'), ak('내 자료 내려받고 싶어'), ak('새 상담 신청 있어'), ak('도와줘')])
+    check("D-819 로그아웃은 한 번 누르게(바로 안 함) · '로그아웃 하지 마 · 로그아웃 해도 돼' 는 아님 / 인사 · 고맙다는 말은 고객 계정에서 AI 를 부르지 않는다(대표 계정은 예전처럼 보통 물음)", ak('로그아웃 해 줘') === 'account:signout' && ak('로그아웃', false) === 'account:signout' && ak('로그아웃 하지 마') === 'null' && ak('로그아웃 해도 돼') === 'null' && ak('안녕') === 'account:hello' && ak('안녕하세요') === 'account:hello' && ak('고마워') === 'account:thanks' && ak('안녕', false) === 'null' && ak('안녕하세요 한솔테크 미팅 뭐 준비해') !== 'account:hello', [ak('로그아웃 해 줘'), ak('로그아웃 하지 마'), ak('안녕'), ak('고마워'), ak('안녕', false)])
+    check("D-819 고객 계정에 닫힌 화면을 열어 달라는 말 — '○○ 정책자금 열어 줘 · ○○ 진단서 뽑아 줘 · ○○ 제안서 만들어 줘 · 퇴직금 계산기 열어 줘' → '아직 열려 있지 않아요' 한 장(AI 로 넘기지 않음 · 메뉴 이름만 부른 말은 화면 찾기 표가 같은 한 장으로) / 묻는 말 · 계산('가지급금 3억이면 손실 얼마야 · ○○ 정책자금 돼')은 예전처럼 보통 물음 · 대표 계정은 그대로 열림", ak('한솔테크 정책자금 열어 줘').startsWith('account:closed') && ak('한솔테크 진단서 뽑아 줘').startsWith('account:closed') && ak('한솔테크 제안서 만들어 줘').startsWith('account:closed') && ak('퇴직금 계산기 열어 줘').startsWith('account:closed') && ak('가지급금 3억이면 손실 얼마야') === 'null' && ak('한솔테크 정책자금 돼') === 'null' && ak('한솔테크 정책자금 열어 줘', false).startsWith('open:') && ak('퇴직금 계산기 열어 줘', false).startsWith('open:/tools/tax'), [ak('한솔테크 정책자금 열어 줘'), ak('한솔테크 진단서 뽑아 줘'), ak('한솔테크 제안서 만들어 줘'), ak('퇴직금 계산기 열어 줘'), ak('가지급금 3억이면 손실 얼마야'), ak('한솔테크 정책자금 열어 줘', false), ak('퇴직금 계산기 열어 줘', false)])
+    {
+      const NOW = Date.parse('2026-12-09T03:00:00Z')
+      const acc = { kind: 'customer' as const, active: true, marketing: true, used: 120, limit: 600, month: '2026-12', activeUntil: '2026-12-23T15:00:00Z' }
+      const r1 = planResult(null, acc, NOW)
+      const r2 = planResult(null, { ...acc, active: false, activeUntil: '2026-12-01T00:00:00Z' }, NOW)
+      const r3 = planResult(null, null, NOW)
+      check('D-819 요금제 한 장 — 결제 칸이 없는 계정: 설정 칸과 같은 이용 기한 글 · 이번 달 AI 사용량(20% · 남은 480) · 금액은 말하지 않는다 · [설정에서 보기] [문의하기] / 기간이 끝났으면 끝났다고 / 아무것도 모르면 설정으로', r1.title.includes('12월 24일까지') && r1.title.includes('남음') && r1.rows.some((x) => x.label === '이번 달 AI 사용량' && x.value.includes('20%') && x.value.includes('480')) && !/원|₩/.test(JSON.stringify(r1)) && r1.links.some((l) => l.path === '/settings') && r1.links.some((l) => l.path === '/support') && r2.title.startsWith('이용 기간이 끝났어요') && r3.title.includes('설정에서'), { t1: r1.title, rows: r1.rows, t2: r2.title, t3: r3.title })
+      const cl = closedResult('정책자금 화면')
+      check("D-819 닫힌 화면 한 장 — 이름 그대로 · 지금 쓸 수 있는 것 · [문의하기] · 판정 · 금액 말 없음 / 인사 한 줄은 등록된 업체가 없으면 '새 업체 … 등록해 줘' 부터 / 로그아웃은 단추 하나", cl.title === "'정책자금' 화면은 이 계정에 아직 열려 있지 않아요" && cl.links[0].path === '/support' && !/판정|예상|지원금/.test(JSON.stringify(cl)) && (helloResult('hello', false).says ?? [])[0].includes('등록해 줘') && (helloResult('hello', true).says ?? [])[0] === '오늘 브리핑해 줘' && signoutResult().actions?.length === 1 && helloResult('hello', false).says!.every((say) => planCommand(say, { today: T, clients: [], basic: true }) !== null), { cl: cl.title, hello: helloResult('hello', false).says })
+    }
+  }
   // D-769 말로 쓰기
   const mm = (q: string) => {
     const m = memoCommand(q, cs)
@@ -792,7 +819,7 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
     const p = planCommand(q, { today: T, clients: cs, basic })
     return p?.kind === 'open' ? p.path : p ? p.kind : 'null'
   }
-  check("D-774 깊은 길 — 말하기 대본 · 진단서 · 월간/연간 보고 · 사례로 글/짧은 영상(그 화면이 받는 주소 값 그대로) / 풀어 쓸 물음 · 끝낸 말 · 메모 · 업체 없는 말은 아님 · 고객 계정엔 전문 길 닫힘(사례 글은 열림)", op('한솔테크 말하기 대본 보여 줘') === '/ops/clients/c3?tab=smart&talk=1' && op('한솔테크 진단서 뽑아 줘') === '/ops/clients/c3?tab=smart&diag=1' && op('대성정밀 월간 보고 만들어 줘') === '/ops/clients/c2?tab=portal&make=monthly' && op('대성정밀 연간 보고 만들어 줘') === '/ops/clients/c2?tab=portal&make=annual' && op('한솔테크 사례로 스레드 글 써 줘') === '/marketing/threads?case=c3' && op('한솔테크 사례로 릴스 대본 써 줘') === '/marketing/shorts?case=c3' && op('한솔테크 미팅 대본 어떻게 쓰면 좋을까') === 'null' && op('한솔테크 대본 연습했어') === 'todo-edit' && op('한솔테크 말하기 대본 보여 줘라고 메모해 줘') === 'memo' && op('릴스 대본 써 줘') === 'content' && op('한솔테크 맞춤 추천 열어 줘') === '/ops/clients/c3?tab=smart' && op('한솔테크 진단서 뽑아 줘', true) === 'null' && op('한솔테크 사례로 스레드 글 써 줘', true) === '/marketing/threads?case=c3', [op('한솔테크 말하기 대본 보여 줘'), op('한솔테크 진단서 뽑아 줘'), op('대성정밀 월간 보고 만들어 줘'), op('한솔테크 사례로 릴스 대본 써 줘'), op('한솔테크 미팅 대본 어떻게 쓰면 좋을까'), op('한솔테크 진단서 뽑아 줘', true)])
+  check("D-774 깊은 길 — 말하기 대본 · 진단서 · 월간/연간 보고 · 사례로 글/짧은 영상(그 화면이 받는 주소 값 그대로) / 풀어 쓸 물음 · 끝낸 말 · 메모 · 업체 없는 말은 아님 · 고객 계정엔 전문 길 닫힘(사례 글은 열림)", op('한솔테크 말하기 대본 보여 줘') === '/ops/clients/c3?tab=smart&talk=1' && op('한솔테크 진단서 뽑아 줘') === '/ops/clients/c3?tab=smart&diag=1' && op('대성정밀 월간 보고 만들어 줘') === '/ops/clients/c2?tab=portal&make=monthly' && op('대성정밀 연간 보고 만들어 줘') === '/ops/clients/c2?tab=portal&make=annual' && op('한솔테크 사례로 스레드 글 써 줘') === '/marketing/threads?case=c3' && op('한솔테크 사례로 릴스 대본 써 줘') === '/marketing/shorts?case=c3' && op('한솔테크 미팅 대본 어떻게 쓰면 좋을까') === 'null' && op('한솔테크 대본 연습했어') === 'todo-edit' && op('한솔테크 말하기 대본 보여 줘라고 메모해 줘') === 'memo' && op('릴스 대본 써 줘') === 'content' && op('한솔테크 맞춤 추천 열어 줘') === '/ops/clients/c3?tab=smart' && op('한솔테크 진단서 뽑아 줘', true) === 'account' && op('한솔테크 사례로 스레드 글 써 줘', true) === '/marketing/threads?case=c3', [op('한솔테크 말하기 대본 보여 줘'), op('한솔테크 진단서 뽑아 줘'), op('대성정밀 월간 보고 만들어 줘'), op('한솔테크 사례로 릴스 대본 써 줘'), op('한솔테크 미팅 대본 어떻게 쓰면 좋을까'), op('한솔테크 진단서 뽑아 줘', true)])
   // D-772 오늘 브리핑
   check("D-772 브리핑 말 — '오늘 브리핑해 줘' · '아침 보고' · '오늘 뭐 있어' · '오늘 현황 알려 줘' / 일정 묻기 · 미팅 준비 · 순서 묻기 · 업체 이름이 있으면 아님", pk('오늘 브리핑해 줘') === 'brief' && pk('아침 보고 해 줘') === 'brief' && pk('오늘 뭐 있어') === 'brief' && pk('오늘 현황 알려 줘') === 'brief' && pk('오늘 일정 브리핑해 줘') === 'schedule' && pk('오늘 일정 뭐 있어') === 'schedule' && pk('오늘 뭐부터 해야 돼') !== 'brief' && pk('한솔테크 미팅 브리핑해 줘') !== 'brief' && pk('한솔테크 브리핑해 줘') !== 'brief' && pk('이번 주 브리핑해 줘') !== 'brief' && pk('오늘 한 일 정리해 줘') !== 'brief' && !briefAsk('오늘 콘텐츠 뭐 있어 만들어 줘') && runnable(planCommand('오늘 브리핑해 줘', { today: T, clients: cs })) && cardOnly(planCommand('오늘 브리핑해 줘', { today: T, clients: cs })), [pk('오늘 브리핑해 줘'), pk('아침 보고 해 줘'), pk('오늘 뭐 있어'), pk('오늘 현황 알려 줘'), pk('오늘 일정 브리핑해 줘'), pk('오늘 뭐부터 해야 돼'), pk('한솔테크 미팅 브리핑해 줘'), pk('한솔테크 브리핑해 줘')])
   const je = (id: string, content: string, dueDate: string, extra: Partial<JournalEntry> = {}): JournalEntry => ({ id, workspaceId: null, userId: null, entryType: 'follow_up', entryDate: '2026-12-01', content, clientId: null, serviceKey: null, dueDate, completed: false, completedAt: null, pinned: false, createdAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z', ...extra }) as JournalEntry
@@ -1025,7 +1052,7 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   // D-789
   check("D-789 '○○ 정책자금 열어 줘' → 그 모듈이 그 업체로(업체 화면이 아니라) — 정책자금 · 고용지원금 · 연구소 · 창업감면 · 지원사업 · 크레탑 · 미팅 준비 · 홍보 글 · 홈페이지", pk('한솔테크 정책자금 열어 줘') === 'open:/tools/policy-funding?client=c3' && pk('한솔테크 고용지원금 화면 열어 줘') === 'open:/tools/employment?client=c3' && pk('한솔테크 연구소 화면 열어 줘') === 'open:/tools/labcare?client=c3' && pk('한솔테크 창업감면 판정기 열어 줘') === 'open:/tools/startup-tax?client=c3' && pk('한솔테크 지원사업 열어 줘') === 'open:/grants?view=clients&client=c3' && pk('한솔테크 크레탑 열어 줘') === 'open:/tools/cretop?client=c3' && pk('대성정밀 미팅 준비 열어 줘') === 'open:/sales/meeting?client=c2' && pk('한솔테크 홍보 글 만들어 줘') === 'open:/tools/content?client=c3' && pk('한솔테크 홈페이지 만들어 줘') === 'open:/tools/homepage?client=c3', [pk('한솔테크 지원사업 열어 줘'), pk('한솔테크 홍보 글 만들어 줘')])
   check("D-789 예전 길은 그대로 — 서류함 · 맞춤 추천 · 업체 화면 · 계산기 · 말하기 대본 · 판정 물음 · 문구 / 깊은 길 둘 더(성과 보고서 · 올린 서류) / 골라 둔 업체는 이름 없이", pk('한솔테크 서류함 열어 줘') === 'open:/ops/clients/c3?tab=docs' && pk('한솔테크 맞춤 추천 열어 줘') === 'open:/ops/clients/c3?tab=smart' && pk('한솔테크 열어 줘') === 'open:/ops/clients/c3' && pk('한솔테크 말하기 대본 보여 줘') === 'open:/ops/clients/c3?tab=smart&talk=1' && pk('한솔테크 정책자금 돼?') === 'client:verdict:' && pk('한솔테크 성과 보고서 보여 줘') === 'open:/ops/clients/c3?report=1' && pk('한솔테크 올린 서류 넣어 줘') === 'open:/ops/clients/c3?tab=docs&inbox=1' && pk('정책자금 열어 줘', false, 'c3') === 'open:/tools/policy-funding?client=c3' && pk('정책자금 열어 줘') === 'null' && pk('일정 열어 줘', false, 'c3') === 'null', [pk('한솔테크 열어 줘'), pk('한솔테크 성과 보고서 보여 줘'), pk('한솔테크 올린 서류 넣어 줘'), pk('정책자금 열어 줘', false, 'c3')])
-  check('D-789 고객 계정(기본 OS) — 전문 모듈 · 지원사업은 닫힘(예전처럼 넘어감) · 미팅 준비는 열림', pk('한솔테크 정책자금 열어 줘', true) === 'null' && pk('한솔테크 지원사업 열어 줘', true) === 'null' && pk('대성정밀 미팅 준비 열어 줘', true) === 'open:/sales/meeting?client=c2')
+  check('D-789 고객 계정(기본 OS) — 전문 모듈 · 지원사업은 닫힘(D-819 열려 있지 않다는 한 장) · 미팅 준비는 열림', pk('한솔테크 정책자금 열어 줘', true) === 'account' && pk('한솔테크 지원사업 열어 줘', true) === 'account' && pk('대성정밀 미팅 준비 열어 줘', true) === 'open:/sales/meeting?client=c2')
   // D-790
   check("D-790 화면 쓰는 법을 묻는 말 — '일정 화면은 뭐 하는 곳이야' · '영업 관리 어떻게 써' · '고객 관리는 뭐 하는 화면이야' · '정책자금 모듈 어떻게 쓰는 거야' · '매출 비용 사용법 알려 줘' / 다른 물음은 아님", guideSubject('일정 화면은 뭐 하는 곳이야') === '일정' && guideSubject('영업 관리 어떻게 써') === '영업 관리' && guideSubject('고객 관리는 뭐 하는 화면이야') === '고객 관리' && guideSubject('정책자금 모듈 어떻게 쓰는 거야') === '정책자금' && guideSubject('매출 비용 사용법 알려 줘') === '매출 비용' && guideSubject('오늘 일정 뭐 있어') === null && guideSubject('가지급금 어떻게 줄여') === null && guideSubject('어떻게 써') === null && guideSubject('한솔테크 정책자금 어떻게 진행하면 좋을까') === null, [guideSubject('정책자금 모듈 어떻게 쓰는 거야'), guideSubject('매출 비용 사용법 알려 줘')])
   check("D-790 그 말이 일정 묻기 · 다른 길잡이로 새지 않음('일정 화면은 뭐 하는 곳이야' 가 일정 목록이 아님)", pk('일정 화면은 뭐 하는 곳이야') === 'null' && pk('영업 관리 어떻게 써') === 'null' && pk('일정 사용법 알려 줘') === 'null' && pk('오늘 일정 뭐 있어') === 'schedule')
@@ -1338,7 +1365,7 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
     const tk = (q: string) => { const p = planCommand(normalizeSpoken(q), { today: T, clients: cs }); return p?.kind === 'client' && p.ask.kind === 'text' ? `text:${p.ask.kinds.join('+')}` : sk(q) }
     check("D-814 보기 설정 말도 거꾸로 하지 않는다 — '테마 바꾸지 마 · 메뉴 접지 마 · 화면 넓게 하지 마 · 안내 카드 끄지 마' · '바꿔도 돼 · 접어도 돼' 는 바꾸지 않음 / 소리 끄는 말 '읽지 마 · 그만 읽어' 는 그대로", sk('테마 바꾸지 마') === 'null' && sk('테마 초록으로 바꾸지 마') === 'null' && sk('테마 초록으로 바꿔도 돼') === 'null' && sk('메뉴 접지 마') === 'null' && sk('메뉴 접어도 돼') === 'null' && sk('화면 넓게 하지 마') === 'null' && sk('화면 넓게 해도 돼') === 'null' && sk('안내 카드 끄지 마') === 'null' && sk('읽지 마') === 'setting:speak:off' && sk('그만 읽어') === 'setting:speak:off' && sk('테마 초록으로 바꿔 줘') === 'setting:theme:emerald-gold' && sk('메뉴 접어 줘') === 'setting:nav:fold', [sk('테마 바꾸지 마'), sk('테마 초록으로 바꿔도 돼'), sk('메뉴 접어도 돼'), sk('안내 카드 끄지 마'), sk('읽지 마')])
     check("D-814 '○○ 서류 요청해 줘 · 서류 좀 달라고 해 줘' → 서류 요청 문구 한 장(보내는 것은 사람이) / 할 일로 넣으라는 말 · 모듈 서류 이야기는 아님", tk('한솔테크 서류 요청해 줘') === 'text:docs+got' && tk('한솔테크 서류 좀 달라고 해 줘') === 'text:docs+got' && tk('한솔테크 서류 요청 할 일에 넣어 줘') === 'todo' && tk('한솔테크 정책자금 서류 요청해 줘') !== 'text:docs+got', [tk('한솔테크 서류 요청해 줘'), tk('한솔테크 서류 요청 할 일에 넣어 줘'), tk('한솔테크 정책자금 서류 요청해 줘')])
-    check("D-814 여는 길 — '○○ 제안서 만들어 줘' → 상품 · 제안이 그 업체로(고객 계정에는 닫힘) · '○○ 보고서 만들어 줘' → 고객 플랫폼 탭(성과 · 월간은 예전 그대로) · '팀장 초대해 줘' → 설정 › 작업공간 · '상담 신청 링크 줘' → 기초 7가지 / 하지 말라는 말 · 받은 것을 묻는 말은 아님", sk('한솔테크 제안서 만들어 줘') === 'open:/sales/proposal?client=c3' && sk('한솔테크 제안서 열어 줘') === 'open:/sales/proposal?client=c3' && planCommand('한솔테크 제안서 만들어 줘', { today: T, clients: cs, basic: true }) === null && sk('한솔테크 보고서 만들어 줘') === 'open:/ops/clients/c3?tab=portal' && sk('한솔테크 성과 보고서 만들어 줘') === 'open:/ops/clients/c3?report=1' && sk('한솔테크 월간 보고 써 줘') === 'open:/ops/clients/c3?tab=portal&make=monthly' && sk('팀장 초대해 줘') === 'open:/settings?tab=workspace' && sk('직원 초대하고 싶어') === 'open:/settings?tab=workspace' && sk('팀장 초대하지 마') === 'null' && planCommand('팀장 초대해 줘', { today: T, clients: cs, basic: true }) === null && sk('상담 신청 링크 줘') === 'open:/marketing/basics' && sk('상담 신청 링크 복사해 줘') === 'open:/marketing/basics' && sk('새 상담 신청 있어') === 'inbox', [sk('한솔테크 제안서 만들어 줘'), sk('한솔테크 보고서 만들어 줘'), sk('팀장 초대해 줘'), sk('상담 신청 링크 줘'), sk('새 상담 신청 있어')])
+    check("D-814 여는 길 — '○○ 제안서 만들어 줘' → 상품 · 제안이 그 업체로(고객 계정에는 닫힘) · '○○ 보고서 만들어 줘' → 고객 플랫폼 탭(성과 · 월간은 예전 그대로) · '팀장 초대해 줘' → 설정 › 작업공간 · '상담 신청 링크 줘' → 기초 7가지 / 하지 말라는 말 · 받은 것을 묻는 말은 아님", sk('한솔테크 제안서 만들어 줘') === 'open:/sales/proposal?client=c3' && sk('한솔테크 제안서 열어 줘') === 'open:/sales/proposal?client=c3' && planCommand('한솔테크 제안서 만들어 줘', { today: T, clients: cs, basic: true })?.kind === 'account' && sk('한솔테크 보고서 만들어 줘') === 'open:/ops/clients/c3?tab=portal' && sk('한솔테크 성과 보고서 만들어 줘') === 'open:/ops/clients/c3?report=1' && sk('한솔테크 월간 보고 써 줘') === 'open:/ops/clients/c3?tab=portal&make=monthly' && sk('팀장 초대해 줘') === 'open:/settings?tab=workspace' && sk('직원 초대하고 싶어') === 'open:/settings?tab=workspace' && sk('팀장 초대하지 마') === 'null' && planCommand('팀장 초대해 줘', { today: T, clients: cs, basic: true })?.kind === 'account' && sk('상담 신청 링크 줘') === 'open:/marketing/basics' && sk('상담 신청 링크 복사해 줘') === 'open:/marketing/basics' && sk('새 상담 신청 있어') === 'inbox', [sk('한솔테크 제안서 만들어 줘'), sk('한솔테크 보고서 만들어 줘'), sk('팀장 초대해 줘'), sk('상담 신청 링크 줘'), sk('새 상담 신청 있어')])
     {
       const je = (id: string, content: string, extra: Partial<JournalEntry> = {}) => ({ id, entryType: 'follow_up', content, dueDate: '', completed: false, completedAt: null, pinned: true, clientId: null, ...extra }) as unknown as JournalEntry
       const es = [je('a', '아침 메일 확인', { completed: true, completedAt: `${T}T01:00:00.000Z` }), je('b', '블로그 글 하나'), je('c', '기한 있는 일', { pinned: false, dueDate: T })]
@@ -1353,6 +1380,82 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
     const items2 = todoCommand('할 일: 금요일 견적서 보내기', T, cs) ?? []
     check("D-803 '새 할 일 내일 세무사 통화' → 내일 · '세무사 통화'('새 · 할 일' 은 내용에 안 남음) · '할 일: 금요일 견적서 보내기' → 금요일", items.length === 1 && items[0].date === '2026-12-10' && items[0].content === '세무사 통화' && items2.length === 1 && items2[0].date === '2026-12-11' && /견적서 보내기/.test(items2[0].content), { items, items2 })
   }
+}
+
+// ---------- D-820 못 답한 것을 답인 척하지 않기 · 빈 계정 보기 · 내 분야를 안 알려 준 계정의 콘텐츠 ----------
+{
+  const day = { overdue: 1, todos: ['한솔 전화'], hardDue: [], appointments: [] }
+  const off = ruleAnswer({ question: '사업자등록증은 어디서 떼', intents: ['docs'], focus: [], today: day, nearNames: [] })
+  const on = ruleAnswer({ question: '뭐부터 해야 돼', intents: [], focus: [], today: day, nearNames: [] })
+  const none = ruleAnswer({ question: '부가세 신고 언제야', intents: [], focus: [], today: { overdue: 0, todos: [], hardDue: [], appointments: [] }, nearNames: [] })
+  const quiet = ruleAnswer({ question: '오늘 뭐 있어', intents: ['today'], focus: [], today: { overdue: 0, todos: [], hardDue: [], appointments: [] }, nearNames: [], basic: true })
+  check("D-820 규칙 답: 오늘 이야기가 아닌 물음 → '이 물음은 지금 답하지 못했어요 — 대신 오늘 챙길 것 n가지' · 다음 걸음에 '뭐라고 말하면 돼?' · 오늘을 묻는 말('뭐부터 해야 돼')은 예전처럼 '오늘 챙길 것 n가지'", off.headline.startsWith('이 물음은 지금 답하지 못했어요 — 대신 오늘 챙길 것 1가지') && off.items.length === 1 && (off.next ?? []).some((n) => n.includes('뭐라고 말하면 돼')) && on.headline.startsWith('오늘 챙길 것 1가지') && !(on.next ?? []).some((n) => n.includes('뭐라고 말하면 돼')), [off.headline, on.headline])
+  check("D-820 규칙 답: 줄 것이 없으면 '이 물음은 지금 답하지 못했어요. 잠시 뒤 다시 …' · 고객 계정의 '오늘은 급한 일이 없어요' 에는 '판정' 을 쓰지 않음", none.headline.startsWith('이 물음은 지금 답하지 못했어요.') && quiet.headline.startsWith('오늘은 급한 일이 없어요') && !quiet.headline.includes('판정'), [none.headline, quiet.headline])
+  const emptyTips = homeSuggestions({ appointments: [], freshDocs: [], recos: [], overdueMoney: 0, hasTodos: false, basic: true, noClients: true })
+  const fullTips = homeSuggestions({ appointments: [], freshDocs: [], recos: [], overdueMoney: 0, hasTodos: false, basic: true })
+  check("D-820 보기 칩: 업체가 없는 계정은 '먼저 연락할 업체' 대신 '뭐라고 말하면 돼?'(말로 시키는 길 · say) · 업체가 있으면 예전 그대로", !emptyTips.some((t) => t.text.includes('연락할 업체')) && emptyTips.some((t) => t.text === '뭐라고 말하면 돼?' && t.say === true) && fullTips.some((t) => t.text.includes('연락할 업체')) && !fullTips.some((t) => t.say), [emptyTips.map((t) => t.text).join(' | '), fullTips.map((t) => t.text).join(' | ')])
+  check("D-820 보기 칩의 '뭐라고 말하면 돼?' 는 길잡이가 도움말로 받는다(AI 로 안 감)", planCommand('뭐라고 말하면 돼?', { today: '2026-12-08', clients: [], basic: true })?.kind === 'help')
+  const cc = contentCommand('콘텐츠 3개 뽑아 줘')
+  const picks: ContentPick[] = [{ key: 'a', topic: '가업승계', strength: '신호 강함', why: '' }]
+  const draft = () => ({ title: '제목', body: '본문' })
+  const start = cc ? await runContentCommand(cc, { now: 0, draft, picks: async () => ({ picks, sample: true, fetchedAt: 0, needsStart: true }) }) : null
+  const known = cc ? await runContentCommand(cc, { now: 0, draft, picks: async () => ({ picks, sample: true, fetchedAt: 0, needsStart: false }) }) : null
+  check("D-820 콘텐츠 말: 내 분야를 아직 안 알려 준 계정 → 맨 위 '누구에게나 같은 주제예요' 한 줄 + 맨 앞 [내 분야 알려 주기](/marketing) · 알려 준 계정은 예전 그대로", !!start && (start.notes ?? [])[0]?.includes('누구에게나 같은 주제') === true && start.links?.[0]?.label === '내 분야 알려 주기' && start.links?.[0]?.path === '/marketing' && !!known && !(known.notes ?? []).some((n) => n.includes('누구에게나')) && known.links?.[0]?.label !== '내 분야 알려 주기', [start?.notes, known?.links])
+}
+
+// ---------- D-822 하는 법을 묻는 말 — 기능 안내 글 그대로 한 장 · 여러 업체 등록 · 닫힌 화면 안내는 시킨 말만 ----------
+{
+  const { howAsk, bulkAsk, HOW_KEYS } = await import('../command/howCommand')
+  const { FUNCTION_GUIDES } = await import('../../content/functionGuide')
+  const { menuGuide } = await import('../../content/menuGuide')
+  const { guideResult } = await import('../command/guideCommand')
+  const D = '2026-12-09'
+  const cs = [{ id: 'c1', companyName: '한솔테크(주)' }]
+  const kindOf = (q: string, basic = false) => {
+    const p = planCommand(q, { today: D, clients: cs, basic })
+    return !p ? 'null' : p.kind === 'how' ? `how:${p.ask.key}` : p.kind === 'open' ? `open:${p.path}` : p.kind === 'account' ? `account:${p.ask.kind}` : p.kind
+  }
+  const hows: [string, string][] = [
+    ['업체 등록은 어떻게 해', 'fn-clients-add'],
+    ['서류는 어떻게 받아', 'fn-docs-uplink'],
+    ['고객한테 서류 받는 법', 'fn-docs-uplink'],
+    ['서류 요청은 어떻게 해', 'fn-docs-request'],
+    ['서류 어디서 올려', 'fn-docs-upload'],
+    ['상담 신청은 어떻게 받아', 'fn-mk-intake'],
+    ['할 일은 어떻게 적어', 'fn-today-capture'],
+    ['받을 돈은 어디에 적어', 'fn-client-fees'],
+    ['잠재고객 등록은 어떻게 해', 'fn-sales-add'],
+    ['휴대폰에서도 돼?', 'fn-home-howto'],
+    ['앱 있어?', 'fn-home-howto'],
+    ['말로도 돼?', 'fn-ask-voice'],
+  ]
+  const badHow = hows.filter(([q, k]) => kindOf(q) !== `how:${k}` || kindOf(q, true) !== `how:${k}`)
+  check("D-822 하는 법: '업체 등록은 어떻게 해 · 서류는 어떻게 받아 · 상담 신청은 어떻게 받아 · 휴대폰에서도 돼?' … → 그 기능 안내(대표 · 고객 계정 같은 길)", badHow.length === 0, badHow.map(([q]) => `${q} → ${kindOf(q)} / ${kindOf(q, true)}`))
+  const keepNull = ['정책자금 서류는 어떻게 받아', '일정 화면 어떻게 써', '서류함 어떻게 써', '스레드 글 어떻게 써', '사업계획서 어떻게 써', '부가세 신고 언제야', '내일 미팅 일정에 넣어도 돼']
+  const keepCmd: [string, string][] = [['새 업체 한솔 등록해 줘', 'open:/ops/clients?new=1'], ['내일 3시 미팅 일정에 넣어 줘', 'todo'], ['한솔테크 서류 올리기 링크 줘', 'open:'], ['상담 신청 링크 줘', 'open:/marketing/basics']]
+  const stolen = [...keepNull.filter((q) => kindOf(q).startsWith('how')), ...keepCmd.filter(([q, k]) => !kindOf(q).startsWith(k)).map(([q]) => q)]
+  check("D-822 하는 법이 가로채지 않는 말: 제도 · 모듈 물음('정책자금 서류는 어떻게 받아') · 화면 쓰는 법('일정 화면 어떻게 써') · 글 짓는 법 · 구체적인 일 하나('내일 미팅 일정에 넣어도 돼') · 시킨 말은 예전 길 그대로", stolen.length === 0, stolen.map((q) => `${q} → ${kindOf(q)}`))
+  const guideBad = HOW_KEYS.filter((k) => {
+    const g = FUNCTION_GUIDES[k]
+    return !g || g.basicHidden || g.onlyOwner || g.hiddenForPilot || !menuGuide(k, { basic: true }).what
+  })
+  const card = guideResult({ key: 'fn-docs-uplink', label: FUNCTION_GUIDES['fn-docs-uplink'].label, path: '/ops/clients' }, menuGuide('fn-docs-uplink', { basic: true }))
+  check('D-822 하는 법이 쓰는 안내 글은 모두 있고 구독 고객에게도 열린 기능뿐(닫힌 화면을 권하지 않는다) · 한 장 = 기능 안내 글 그대로(새 글 0)', guideBad.length === 0 && card.title.includes(FUNCTION_GUIDES['fn-docs-uplink'].what.slice(0, 20)) && card.links?.[0]?.path === '/ops/clients' && card.links?.[1]?.path === '/guide?m=fn-docs-uplink', { guideBad, title: card.title })
+  check(
+    "D-822 여러 업체 한 번에: '고객 한꺼번에 등록하고 싶어 · 엑셀로 고객 올리고 싶어 · 업체 한꺼번에 등록할 수 있어' → 엑셀 목록 붙여넣기 창(?bulk=1 — 이름이 '한꺼번에' 인 새 업체 창이 아님) · '업체 목록 엑셀로 받고 싶어'(내려받기)는 아님",
+    ['고객 한꺼번에 등록하고 싶어', '엑셀로 고객 올리고 싶어', '업체 한꺼번에 등록할 수 있어', '엑셀 목록 올리고 싶어'].every((q) => kindOf(q) === 'open:/ops/clients?bulk=1' && kindOf(q, true) === 'open:/ops/clients?bulk=1') && !bulkAsk('업체 목록 엑셀로 받고 싶어') && !bulkAsk('새 업체 한솔 등록해 줘') && howAsk('새 업체 한솔 등록해 줘') === null,
+    ['고객 한꺼번에 등록하고 싶어', '엑셀로 고객 올리고 싶어'].map((q) => kindOf(q)),
+  )
+  check(
+    "D-822 닫힌 화면 안내는 시킨 말만: 고객 계정의 '가지급금 정리에 관심 있다고 하심 · 가지급금 3억 정리 · 퇴직금 절세'(메모 · 묻는 말)는 예전처럼 보통 물음 · '세금 계산기 열어 줘 · 한솔테크 진단서 뽑아 줘 · 팀장 초대해 줘' 는 안내 한 장",
+    ['가지급금 정리에 관심 있고 재무제표 보내 주기로 함', '가지급금 3억 정리', '퇴직금 절세', '퇴직금 얼마까지 되나'].every((q) => kindOf(q, true) === 'null') && ['퇴직금 계산기 열어 줘', '한솔테크 진단서 뽑아 줘', '팀장 초대해 줘', '한솔테크 제안서 만들어 줘'].every((q) => kindOf(q, true) === 'account:closed'),
+    ['가지급금 3억 정리', '퇴직금 절세', '퇴직금 계산기 열어 줘', '팀장 초대해 줘'].map((q) => `${q} → ${kindOf(q, true)}`),
+  )
+  check(
+    "D-822 계정 말 넓히기(고객 계정만): '가격 얼마야 · 한 달 요금 얼마야' → 이용 기간 한 장('컨설팅 가격 얼마로 할까' 는 아님) · '직원 초대하고 싶어 · 다른 사람도 같이 쓸 수 있어' → 아직 열려 있지 않아요",
+    ['가격 얼마야', '이거 가격 얼마야', '한 달 요금 얼마야'].every((q) => kindOf(q, true) === 'account:plan' && kindOf(q) === 'null') && kindOf('컨설팅 가격 얼마로 할까', true) === 'null' && ['직원 초대하고 싶어', '다른 사람도 같이 쓸 수 있어', '팀원 추가하고 싶어'].every((q) => kindOf(q, true) === 'account:closed'),
+    ['가격 얼마야', '컨설팅 가격 얼마로 할까', '직원 초대하고 싶어', '팀원 추가하고 싶어'].map((q) => `${q} → ${kindOf(q, true)}`),
+  )
 }
 
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)

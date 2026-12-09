@@ -150,6 +150,8 @@ export interface HomeSuggestion {
   text: string
   /** 이 질문이 가리키는 업체(있으면 대화창에 업체를 같이 건다) */
   clientId?: string
+  /** D-820 말로 시키는 길(명령 길잡이)을 먼저 지나는 줄 — 규칙으로 바로 답이 나오는 말 */
+  say?: boolean
 }
 
 export interface SuggestInput {
@@ -163,6 +165,8 @@ export interface SuggestInput {
   hasTodos: boolean
   /** D-563 전문 모듈이 없는 계정(외부 구독 고객) — 판정 · 제안을 약속하는 질문을 권하지 않는다 */
   basic?: boolean
+  /** D-820 등록한 업체가 아직 없는 계정 — 업체를 묻는 질문 대신 지금 바로 되는 말을 권한다 */
+  noClients?: boolean
 }
 
 /** 지금 자료에 맞춘 질문 세 줄 — 약속 → 새 서류 → 추천 많은 업체, 모자라면 오늘 · 돈 · 연락 */
@@ -184,7 +188,8 @@ export function homeSuggestions(i: SuggestInput): HomeSuggestion[] {
   const fill: HomeSuggestion[] = [
     { icon: 'today', text: i.hasTodos ? '오늘 제일 중요한 것 3개만 골라 줘' : '오늘 무엇부터 하면 좋을까?' },
     ...(i.overdueMoney > 0 ? [{ icon: 'money' as const, text: '받을 날 지난 돈 — 어디부터 연락할까?' }] : []),
-    { icon: 'call', text: '이번 주 먼저 연락할 업체 3곳은?' },
+    // D-820 업체가 하나도 없으면 '먼저 연락할 업체' 는 답할 것이 없다 — 말로 되는 것 보기(규칙 한 장)를 권한다
+    i.noClients ? { icon: 'today', text: '뭐라고 말하면 돼?', say: true } : { icon: 'call', text: '이번 주 먼저 연락할 업체 3곳은?' },
   ]
   for (const f of fill) if (out.length < 3) out.push(f)
   return out.slice(0, 3)
@@ -347,6 +352,9 @@ export interface RuleAnswer extends AssistAnswer {
  * 규칙으로 정리한 답 — 판정 · 금액은 OS 가 계산한 그대로(지어내지 않음). 'AI' 라고 쓰지 않는다.
  * 업체가 있으면 먼저 제안할 것 · 물어볼 것 · 받을 서류, 없으면 오늘 할 일 · 기한 · 약속.
  */
+/** D-820 오늘 · 이번 주 · 일정을 묻는 말 — 규칙 답('오늘 챙길 것')이 그대로 답이 되는 물음 */
+const TODAYISH = /오늘|이번\s*주|내일|뭐부터|무엇부터|뭘\s*먼저|먼저\s*(?:할|하면|연락)|할\s*일|일정|약속|마감|기한|급한|챙길|브리핑|보낼\s*안내|받은\s*서류/
+
 export function ruleAnswer(i: RuleInput): RuleAnswer {
   const links: Record<string, string> = {}
   if (i.focus.length > 0) {
@@ -384,13 +392,23 @@ export function ruleAnswer(i: RuleInput): RuleAnswer {
   for (const t of uploads.slice(0, 2)) items.push({ title: t, tag: '받은 서류' })
   for (const t of notices.slice(0, 3)) items.push({ title: t, tag: '연락' })
   for (const t of i.today.todos.slice(0, 3)) items.push({ title: t, tag: '할 일' })
+  // D-820 오늘 이야기가 아닌 물음에 '오늘 챙길 것' 을 답인 척 내지 않는다 — 못 답했다고 먼저 말하고, 대신 줄 수 있는 것을 준다
+  const aboutToday = !i.question.trim() || i.intents.includes('today') || TODAYISH.test(i.question)
+  const count = `오늘 챙길 것 ${items.length}가지${i.today.overdue > 0 ? ` · 밀린 할 일 ${i.today.overdue}건` : ''}`
   const head = i.nearNames.length
     ? `등록된 업체에서 그 이름을 찾지 못했어요 — 혹시 ${i.nearNames.join(' · ')} 인가요?`
-    : items.length
-      ? `오늘 챙길 것 ${items.length}가지${i.today.overdue > 0 ? ` · 밀린 할 일 ${i.today.overdue}건` : ''}`
-      : '오늘은 급한 일이 없어요. 업체 이름과 함께 물어보면 그 업체 판정 · 서류로 정리해요.'
+    : !aboutToday
+      ? items.length
+        ? `이 물음은 지금 답하지 못했어요 — 대신 ${count}를 정리했어요.`
+        : '이 물음은 지금 답하지 못했어요. 잠시 뒤 다시 물어봐 주세요.'
+      : items.length
+        ? count
+        : i.basic
+          ? '오늘은 급한 일이 없어요. 업체 이름과 함께 물어보면 그 업체 서류 · 할 일로 정리해요.'
+          : '오늘은 급한 일이 없어요. 업체 이름과 함께 물어보면 그 업체 판정 · 서류로 정리해요.'
   const hub = [uploads.length ? '오늘 맨 위 [받은 서류] 에서 칸에 넣기' : '', notices.length ? '오늘 맨 위 [보낼 안내] 에서 문구 복사 → 보내고 [보냈어요]' : ''].filter(Boolean)
-  return { headline: head, items, next: i.nearNames.length ? ['[+] 에서 업체를 고르고 다시 물어보기'] : [...hub, '업체 이름을 넣어 물어보기(예: ○○ 미팅 준비)'], links }
+  const tail = aboutToday ? ['업체 이름을 넣어 물어보기(예: ○○ 미팅 준비)'] : ['"뭐라고 말하면 돼?" 라고 물으면 지금 바로 되는 말을 보여 줘요', '업체 이름을 넣어 물어보기(예: ○○ 미팅 준비)']
+  return { headline: head, items, next: i.nearNames.length ? ['[+] 에서 업체를 고르고 다시 물어보기'] : [...hub, ...tail], links }
 }
 
 /** 못 찾은 이름과 비슷한 업체 — 두 글자 이상 겹치는 이름(최대 3) */

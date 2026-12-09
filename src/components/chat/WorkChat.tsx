@@ -332,7 +332,7 @@ export function WorkChat(p: WorkChatProps) {
     const q = (override ?? text).trim()
     if (!q || busy || !p.ready) return
     // D-761 말 한 마디로 일 시키기 — 화면 열기는 바로 · 할 일 · 콘텐츠 · 일정 · 급여(세금 대화창 밖)는 AI 비서가 이어서
-    const hand = commandHandoff(q, todayLocalDate(), { search: screens.search ? (s) => screens.search!(s, 3) : undefined, allowAssistant: !customerAud, basic: customerAud, skipTax: p.module === 'tax', skipVerdict: true, clients: p.clients ?? [], focusClientId: p.clientId || undefined })
+    const hand = commandHandoff(q, todayLocalDate(), { search: screens.search ? (s) => screens.search!(s, 3) : undefined, allowAssistant: !customerAud, basic: customerAud, skipTax: p.module === 'tax', skipVerdict: true, skipHow: true, clients: p.clients ?? [], focusClientId: p.clientId || undefined })
     if (hand) {
       setText('')
       follow(hand)

@@ -17,8 +17,8 @@ import { won } from '../../services/command/types'
 import { useToast } from '../ui/toastContext'
 import { useSettingAct } from './useSettingAct'
 
-export type QuickPlan = Extract<CommandPlan, { kind: 'memo' | 'money-write' | 'undo' | 'setting' | 'refuse' | 'nav' }>
-export const isQuickPlan = (p: CommandPlan | null): p is QuickPlan => !!p && (p.kind === 'memo' || p.kind === 'money-write' || p.kind === 'undo' || p.kind === 'setting' || p.kind === 'refuse' || p.kind === 'nav')
+export type QuickPlan = Extract<CommandPlan, { kind: 'memo' | 'money-write' | 'undo' | 'setting' | 'refuse' | 'nav' | 'account' }>
+export const isQuickPlan = (p: CommandPlan | null): p is QuickPlan => !!p && (p.kind === 'memo' || p.kind === 'money-write' || p.kind === 'undo' || p.kind === 'setting' || p.kind === 'refuse' || p.kind === 'nav' || p.kind === 'account')
 
 export interface QuickActState {
   q: string
@@ -30,7 +30,7 @@ export interface QuickActState {
 
 const md = (iso: string) => `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}`
 
-export function useQuickAct(deps: { clientName: (id: string) => string; onRecorded?: () => void }) {
+export function useQuickAct(deps: { clientName: (id: string) => string; onRecorded?: () => void; /** D-819 등록된 업체가 있는가(인사 한 줄의 보기 말이 달라진다) */ hasClients?: () => boolean }) {
   const auth = useContext(AuthContext)
   const { showToast } = useToast()
   const settingAct = useSettingAct()
@@ -53,11 +53,46 @@ export function useQuickAct(deps: { clientName: (id: string) => string; onRecord
 
   /** D-778 한 번 누르면 적을 것('주유비 6만 원 썼어') */
   const pending = useRef<Extract<QuickPlan, { kind: 'money-write' }>['cmd'] | null>(null)
+  /** D-819 한 번 누르면 할 것(로그아웃) */
+  const pendingAct = useRef<(() => Promise<void>) | null>(null)
 
   const run = async (raw: string, plan: QuickPlan) => {
     const q = raw.trim()
     const today = todayLocalDate()
     pending.current = null
+    pendingAct.current = null
+    if (plan.kind === 'account') {
+      // D-819 계정 말 — 요금제 · 이용 기간은 설정 칸이 쓰는 함수 그대로 · 로그아웃은 한 번 누르게 · 인사는 AI 를 부르지 않는다
+      const a = await import('../../services/command/accountCommand')
+      if (plan.ask.kind === 'closed') {
+        const result = a.closedResult(plan.ask.label ?? '')
+        setState({ q, result, busy: false })
+        speakResult(result.title)
+        return
+      }
+      if (plan.ask.kind === 'hello' || plan.ask.kind === 'thanks') {
+        setState({ q, result: a.helloResult(plan.ask.kind, depsRef.current.hasClients?.() ?? true), busy: false })
+        return
+      }
+      if (plan.ask.kind === 'signout') {
+        pendingAct.current = async () => {
+          await auth?.signOut()
+        }
+        setState({ q, result: a.signoutResult(), busy: false })
+        return
+      }
+      setState({ q, result: null, busy: true })
+      try {
+        const [{ loadBillingState }, { loadAiAccess }] = await Promise.all([import('../../services/billing'), import('../../services/aiAccess')])
+        const [billing, access] = await Promise.all([loadBillingState().catch(() => null), loadAiAccess(uid).catch(() => null)])
+        const result = a.planResult(billing, access)
+        setState({ q, result, busy: false })
+        speakResult(result.title)
+      } catch (e) {
+        fail(q, e, '지금은 읽지 못했어요 — 설정에서 볼 수 있어요')
+      }
+      return
+    }
     if (plan.kind === 'nav') {
       // D-802 화면 손짓 — 판 없이 바로(뒤로 가면 이 화면이 없어진다) · 저장하는 것이 없어 되돌리기도 없다
       setState(null)
@@ -196,6 +231,13 @@ export function useQuickAct(deps: { clientName: (id: string) => string; onRecord
   const act = () => {
     const c = pending.current
     const cur = state
+    const other = pendingAct.current
+    if (other && cur && !cur.busy) {
+      pendingAct.current = null
+      setState({ ...cur, busy: true })
+      void other().catch((e) => fail(cur.q, e, '하지 못했어요 — 잠시 뒤 다시 해 주세요'))
+      return
+    }
     if (!c || !cur || cur.busy) return
     pending.current = null
     setState({ ...cur, busy: true })

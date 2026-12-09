@@ -1,0 +1,525 @@
+/**
+ * 구독 고객으로 한 바퀴(D-819) — 돈을 내고 쓸 사람(외부 구독 고객 계정)의 눈으로 화면과 대화창을 걷는다.
+ *
+ *   로컬 PostgreSQL(axwalk: 마이그레이션 전부 + customer_provision.sql 그대로) ← PostgREST ← 브라우저
+ *   로그인 · 보관함 응답만 흉내 내고 표 읽기 · 쓰기 · RPC 는 모두 PostgREST(진짜 RLS). AI 회사만 가짜(Gemini — 고객은 Gemini 만).
+ *
+ *   [첫날] 빈 계정 — 메뉴의 모든 화면(390 · 1440): 화면 오류 0 · 옆 넘침 0 · 영어 원문 0 · 운영자 말 0 · 대표 자료 0
+ *   [말]   오늘 대화창에 말을 넣는다(빈 계정 → 업체 · 할 일이 있는 계정): 말마다 무엇이 돌아왔는지 적고,
+ *          '아무 일도 안 일어남' · 닫힌 화면 이름 · 모듈 판정 · 예상 금액이 고객에게 보이면 실패
+ *   [기록] <폴더>/custwalk.json · custwalk.md(말 → 돌아온 것) · 사진
+ *
+ *   sudo node e2e/custwalk.mjs [사진 폴더]      (pg_ctlcluster 16 main start 먼저)
+ */
+import { chromium } from 'playwright'
+import { spawn, execSync } from 'node:child_process'
+import { createHmac } from 'node:crypto'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import path from 'node:path'
+import { pathToFileURL } from 'node:url'
+
+const SHOTS = process.argv[2] ?? ''
+if (SHOTS) mkdirSync(SHOTS, { recursive: true })
+const ONLY = process.env.CUSTWALK_ONLY ?? '' // 'screens' | 'say' — 비우면 둘 다
+const REF = 'qawalk'
+const PORT = Number(process.env.CUSTWALK_PORT ?? 4547)
+const PGRST_PORT = Number(process.env.CUSTWALK_PGRST_PORT ?? 4546)
+const E2E_DB = 'axwalk'
+const BASE = `http://localhost:${PORT}`
+const OUT = 'dist-qa-custwalk'
+const SECRET = 'e2e-local-jwt-secret-at-least-32-characters-long'
+let pass = 0
+let fail = 0
+function check(name, ok, detail) {
+  if (ok) pass += 1
+  else fail += 1
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${ok || !detail ? '' : ' — ' + (typeof detail === 'object' ? JSON.stringify(detail) : String(detail)).slice(0, 500)}`)
+}
+
+const OWNER = { id: '0e000000-0000-4000-8000-0000000000a1', email: 'owner@e2e.kr', password: 'owner-pass' }
+const CUSTOMER = { id: '0e000000-0000-4000-8000-0000000000d1', email: 'customer@e2e.kr', password: 'customer-pass' }
+const USERS = [OWNER, CUSTOMER]
+/** 대표 작업공간에 심어 둔 글(e2e-pilot-db.sh) — 고객 화면 · 응답 어디에도 나오면 안 된다 */
+const SECRETS = ['대표비밀', '김비밀', '111-22-33333', '010-1111-2222']
+/** 고객에게 보이면 안 되는 운영자 말 · 영어 원문(D-676 ~ D-678) */
+const OPERATOR_WORDS = /(service_role|SUPABASE|PostgREST|RLS|마이그레이션|운영 SQL|API 키|환경변수|대표 계정|Failed to fetch|TypeError|undefined|NaN|\[object Object\])/
+/** 고객 계정 글에 쓰지 않는 것(D-565 — 모듈 · 판정 · 예상 금액) — 말에 대한 답에서 본다 */
+const PRO_WORDS = /(정책자금 진단|고용지원금 계산|창업감면 판정|연구소 설립 가능성|예상 지원금|예상 금액|추천 기관)/
+
+// ---------- DB · PostgREST ----------
+execSync('bash scripts/db-local/e2e-pilot-db.sh', { stdio: 'ignore', env: { ...process.env, AXE2E_DB: E2E_DB } })
+const sql = (q) => execSync(`su postgres -c "psql -At -q -d ${E2E_DB}"`, { input: q }).toString().trim()
+sql(`insert into auth.users (id, email) values ('${CUSTOMER.id}', '${CUSTOMER.email}') on conflict do nothing`)
+sql(readFileSync('supabase/manual/customer_provision.sql', 'utf8').replace('여기에_고객_이메일@example.com', CUSTOMER.email).replace("'고객 작업공간'", "'한빛경영컨설팅'"))
+const CWS = sql(`select id from public.workspaces where owner_id = '${CUSTOMER.id}'`)
+// 운영처럼 사용량 장부를 켠다(0022 설정 · 비밀값) — 고객 AI 는 장부가 있어야 열린다
+const USAGE_SECRET = 'walk-usage-secret-32-characters-long!!'
+sql(`insert into public.ai_usage_config (id, secret_hash, default_monthly_units) values (1, sha256(convert_to('${USAGE_SECRET}', 'UTF8')), 600) on conflict (id) do update set secret_hash = excluded.secret_hash, default_monthly_units = excluded.default_monthly_units`)
+process.env.AI_USAGE_SECRET = USAGE_SECRET
+check('준비: customer_provision.sql → 고객 작업공간 하나 · 업체 0 · audience = customer', CWS.length === 36 && sql(`select audience from public.os_access where user_id = '${CUSTOMER.id}'`) === 'customer' && sql(`select count(*) from public.operations_clients where workspace_id = '${CWS}'`) === '0', CWS)
+
+let PGRST = process.env.POSTGREST_BIN ?? '.cache/postgrest/postgrest'
+if (!existsSync(PGRST)) {
+  mkdirSync('.cache/postgrest', { recursive: true })
+  execSync('curl -sSL -o .cache/postgrest/p.tar.xz https://github.com/PostgREST/postgrest/releases/download/v12.2.3/postgrest-v12.2.3-linux-static-x64.tar.xz && tar xf .cache/postgrest/p.tar.xz -C .cache/postgrest')
+  PGRST = '.cache/postgrest/postgrest'
+}
+const pgrst = spawn(PGRST, [], {
+  stdio: 'ignore',
+  detached: true,
+  env: { ...process.env, PGRST_DB_URI: `postgres://authenticator:e2e-local@127.0.0.1:5432/${E2E_DB}`, PGRST_DB_SCHEMAS: 'public', PGRST_DB_ANON_ROLE: 'anon', PGRST_JWT_SECRET: SECRET, PGRST_SERVER_PORT: String(PGRST_PORT), PGRST_DB_POOL: '5' },
+})
+if (!process.env.CUSTWALK_SKIP_BUILD) {
+  execSync(`npx vite build --outDir ${OUT} --emptyOutDir`, {
+    stdio: 'ignore',
+    env: { ...process.env, VITE_DATA_MODE: 'supabase', VITE_SUPABASE_URL: `https://${REF}.supabase.co`, VITE_SUPABASE_ANON_KEY: 'qa-anon' },
+  })
+}
+const server = spawn('npx', ['vite', 'preview', '--outDir', OUT, '--port', String(PORT), '--strictPort'], { stdio: 'ignore', detached: true })
+const stop = () => {
+  for (const p of [server, pgrst]) {
+    try {
+      process.kill(-p.pid)
+    } catch {
+      /* 이미 꺼짐 */
+    }
+  }
+}
+for (let i = 0; i < 80; i += 1) {
+  try {
+    const [a, b] = await Promise.all([fetch(BASE), fetch(`http://127.0.0.1:${PGRST_PORT}/`)])
+    if (a.ok && b.status < 500) break
+  } catch {
+    /* 아직 */
+  }
+  await new Promise((r) => setTimeout(r, 250))
+}
+
+// ---------- 로그인 흉내(서명한 JWT 는 PostgREST 가 검증한다) ----------
+const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url')
+function jwt(u) {
+  const h = b64({ alg: 'HS256', typ: 'JWT' })
+  const p = b64({ sub: u.id, email: u.email, role: 'authenticated', aud: 'authenticated', exp: 4102444800 })
+  return `${h}.${p}.${createHmac('sha256', SECRET).update(`${h}.${p}`).digest('base64url')}`
+}
+const meta = new Map([[CUSTOMER.id, { display_name: '박서연', job_title: '대표 컨설턴트' }]])
+const userObj = (u) => ({ id: u.id, aud: 'authenticated', role: 'authenticated', email: u.email, app_metadata: {}, user_metadata: meta.get(u.id) ?? {}, created_at: '2026-01-01T00:00:00Z' })
+const sessionOf = (u) => ({ access_token: jwt(u), token_type: 'bearer', expires_in: 3600, expires_at: 4102444800, refresh_token: `refresh-${u.id}`, user: userObj(u) })
+const whoOf = (auth) => {
+  const t = (auth ?? '').replace(/^Bearer /, '')
+  return USERS.find((u) => jwt(u) === t) ?? null
+}
+const json = (body, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) })
+
+// ---------- AI 도우미 서버 함수(진짜 api/ai-assist.js) — 권한 RPC 는 진짜 PostgREST · AI 회사만 가짜 ----------
+const { default: assistHandler } = await import(pathToFileURL(path.resolve('api/ai-assist.js')).href)
+Object.assign(process.env, { SUPABASE_URL: `https://${REF}.supabase.co`, SUPABASE_ANON_KEY: 'qa-anon', GEMINI_API_KEY: 'gem-walk-e2e-KEY', AI_ASSIST_RATE_PER_MIN: '200', AI_ASSIST_RATE_PER_HOUR: '2000' })
+const aiCalls = [] // { sys, user }
+/** 'off' 면 AI 회사가 꺼진 것처럼(잔액 부족) — AI 가 꺼져도 답이 비지 않는지 본다 */
+let aiMode = 'on'
+const AI_ANSWER = { headline: '가짜 AI 답 — 서류부터 챙기세요', items: [{ title: '서류 받기', tag: '먼저', detail: '사업자등록증과 재무제표를 먼저 받으면 다음 일이 빨라요' }], next: ['오전에 전화'], caution: '' }
+const realFetch = globalThis.fetch
+globalThis.fetch = async (input, init = {}) => {
+  const url = String(input)
+  const h = init.headers ?? {}
+  if (url.startsWith(`https://${REF}.supabase.co/auth/v1/user`)) {
+    const u = whoOf(h.Authorization ?? h.authorization)
+    return new Response(JSON.stringify(u ? { id: u.id } : {}), { status: u ? 200 : 401 })
+  }
+  if (url.startsWith(`https://${REF}.supabase.co/rest/v1/rpc/`)) {
+    const fn = url.split('/rpc/')[1]
+    return realFetch(`http://127.0.0.1:${PGRST_PORT}/rpc/${fn}`, { method: 'POST', headers: { Authorization: h.Authorization, 'Content-Type': 'application/json' }, body: init.body ?? '{}' })
+  }
+  if (url.includes('generativelanguage.googleapis.com')) {
+    const body = JSON.parse(String(init.body ?? '{}'))
+    aiCalls.push({ sys: String(body.systemInstruction?.parts?.[0]?.text ?? ''), user: String(body.contents?.[0]?.parts?.map((x) => x.text ?? '').join('\n') ?? '') })
+    if (aiMode === 'off') return new Response(JSON.stringify({ error: { code: 429, status: 'RESOURCE_EXHAUSTED', message: 'You exceeded your current quota, please check your plan and billing details.' } }), { status: 429 })
+    return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(AI_ANSWER) }] }, finishReason: 'STOP' }], usageMetadata: { promptTokenCount: 900, candidatesTokenCount: 120 } }), { status: 200 })
+  }
+  if (url.includes('api.anthropic.com') || url.includes('api.openai.com')) return new Response('{}', { status: 500 })
+  return realFetch(input, init)
+}
+function mkRes() {
+  const r = { statusCode: 200, raw: '', body: {}, setHeader() {}, end(b) { r.raw = b ?? ''; try { r.body = JSON.parse(r.raw) } catch { r.body = {} } } }
+  return r
+}
+async function assistRoute(r) {
+  const req = r.request()
+  const u = new URL(req.url())
+  const res = mkRes()
+  await assistHandler({ method: req.method(), url: u.pathname + u.search, headers: { authorization: req.headers()['authorization'] ?? '' }, body: req.postData() ?? undefined }, res)
+  return r.fulfill({ status: res.statusCode, contentType: 'application/json', body: res.raw })
+}
+
+async function route(r) {
+  const req = r.request()
+  const url = new URL(req.url())
+  const p = decodeURIComponent(url.pathname)
+  const method = req.method()
+  const headers = req.headers()
+  if (p === '/auth/v1/token') {
+    const body = JSON.parse(req.postData() ?? '{}')
+    const u = url.searchParams.get('grant_type') === 'refresh_token' ? USERS.find((x) => `refresh-${x.id}` === body.refresh_token) : USERS.find((x) => x.email === body.email && x.password === body.password)
+    if (!u) return r.fulfill(json({ error: 'invalid_grant', error_description: 'Invalid login credentials' }, 400))
+    return r.fulfill(json(sessionOf(u)))
+  }
+  if (p === '/auth/v1/user') {
+    const u = whoOf(headers['authorization'])
+    if (!u) return r.fulfill(json({ msg: 'no' }, 401))
+    if (method === 'PUT') {
+      const body = JSON.parse(req.postData() ?? '{}')
+      if (body.data) meta.set(u.id, { ...(meta.get(u.id) ?? {}), ...body.data })
+      if (typeof body.password === 'string') pwPuts.push(u.email)
+    }
+    return r.fulfill(json(userObj(u)))
+  }
+  if (p === '/auth/v1/logout') return r.fulfill({ status: 204, body: '' })
+  if (p.startsWith('/storage/v1/')) {
+    if (method === 'POST' && p.startsWith('/storage/v1/object/sign/')) return r.fulfill(json({ signedURL: `/object/sign/x?token=t` }))
+    if (method === 'POST' && p.startsWith('/storage/v1/object/')) return r.fulfill(json({ Key: p.slice('/storage/v1/object/'.length) }))
+    return r.fulfill(json([]))
+  }
+  if (p.startsWith('/rest/v1/')) {
+    const fwd = { ...headers }
+    delete fwd['host']
+    if (!whoOf(fwd['authorization'])) delete fwd['authorization']
+    const target = `http://127.0.0.1:${PGRST_PORT}${p.slice('/rest/v1'.length)}${url.search}`
+    let res
+    let body
+    try {
+      res = await r.fetch({ url: target, headers: fwd })
+      body = await res.text()
+    } catch {
+      return r.abort().catch(() => {})
+    }
+    restBodies.push(body)
+    return r.fulfill({ status: res.status(), headers: { ...res.headers(), 'access-control-allow-origin': '*' }, body }).catch(() => {})
+  }
+  return r.fulfill(json([]))
+}
+let restBodies = []
+/** 비밀번호 바꾸기 요청(로그인 서버 흉내가 받은 것) */
+const pwPuts = []
+
+const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', env: { ...process.env, LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8' } })
+const errors = []
+const report = { screens: [], says: [] }
+
+async function newPage(viewport) {
+  const ctx = await browser.newContext({ viewport, locale: 'ko-KR', timezoneId: 'Asia/Seoul', ...(viewport.width < 600 ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}) })
+  await ctx.route(`https://${REF}.supabase.co/**`, route)
+  await ctx.route('**/api/ai-assist**', assistRoute)
+  // 가짜 받아 적기는 쓰지 않는다 — 말은 글로 넣는다(길잡이는 같다)
+  const page = await ctx.newPage()
+  page.on('pageerror', (e) => errors.push(`${page.url()} :: ${String(e).slice(0, 300)}`))
+  page.on('console', (m) => {
+    if (m.type() === 'error' && !/favicon|ERR_FAILED|net::|Failed to load resource/.test(m.text())) errors.push(`${page.url()} :: console ${m.text().slice(0, 300)}`)
+  })
+  return { ctx, page }
+}
+async function login(page, u) {
+  await page.goto(`${BASE}/login`, { waitUntil: 'networkidle' })
+  await page.getByLabel('이메일').fill(u.email)
+  await page.getByLabel('비밀번호').fill(u.password)
+  await page.getByRole('button', { name: /^로그인/ }).click()
+  await page.waitForURL((x) => !x.pathname.startsWith('/login'), { timeout: 15000 }).catch(() => {})
+  await page.waitForLoadState('networkidle')
+  await page.waitForTimeout(900)
+}
+const overflowX = (page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+const mainText = (page) => page.evaluate(() => (document.querySelector('main') ?? document.body).innerText)
+const bodyText = (page) => page.locator('body').innerText().catch(() => '')
+const leaked = (t) => SECRETS.filter((s) => t.includes(s))
+
+/** 고객 작업공간에 '몇 주 쓴' 자료를 넣는다 — 업체 4곳(계약 2 · 잠재 2) · 받을 돈 · 부탁한 서류 · 할 일 */
+function seedCustomerData() {
+  const fee = (id, kind, label, amount, due, received) => `jsonb_build_object('id', '${id}', 'serviceKey', null, 'kind', '${kind}', 'label', '${label}', 'amount', ${amount}, 'agentFee', null, 'agentName', '', 'agentPaidAt', null, 'dueDate', (current_date + ${due})::text, 'receivedAt', ${received === null ? 'null' : `(current_date + ${received})::text`}, 'note', '')`
+  const sales = (stage) => `jsonb_build_object('stage', '${stage}', 'source', '소개', 'referrer', '', 'interests', jsonb_build_array(), 'concern', '', 'expectedFee', null, 'history', jsonb_build_array())`
+  const contract = (ago) => `jsonb_build_object('signedAt', (current_date - ${ago})::text, 'kind', 'cash', 'cashAmount', 8800000, 'policies', jsonb_build_array(), 'note', '')`
+  sql(`
+insert into public.operations_clients (id, workspace_id, company_name, status, next_action, next_action_due_date, payload, created_at, updated_at) values
+ ('cw-hansol', '${CWS}', '한솔테크(주)', 'active', '2차 미팅 — 재무제표 같이 보기', current_date + 1,
+   jsonb_build_object('representativeName', '김민수', 'contactName', '김민수', 'contactPhone', '010-2345-6789', 'businessNumber', '123-45-67890', 'industry', '금속 가공 제조', 'businessAddress', '경기 화성시 팔탄면 공단로 12', 'employeeCount', '18명',
+     'contract', ${contract(40)}, 'sales', ${sales('contracted')},
+     'documents', jsonb_build_object('businessRegistration', jsonb_build_object('received', true, 'issuedAt', (current_date - 20)::text, 'fileName', '한솔테크_사업자등록증.pdf', 'fileSize', 1200)),
+     'fees', jsonb_build_array(${fee('f1', 'deposit', '착수금', 3300000, -30, -29)}, ${fee('f2', 'success', '잔금', 5500000, -2, null)})),
+   current_date - 45, now()),
+ ('cw-daum', '${CWS}', '다움에너지', 'active', '', null,
+   jsonb_build_object('representativeName', '이서준', 'contactName', '이서준', 'contactPhone', '010-3456-7890', 'industry', '태양광 시공', 'businessAddress', '충남 천안시 서북구 직산읍 4산단로 8', 'employeeCount', '9명',
+     'contract', ${contract(10)}, 'sales', ${sales('contracted')},
+     'fees', jsonb_build_array(${fee('f1', 'deposit', '계약금', 2200000, 5, null)})),
+   current_date - 12, now()),
+ ('cw-seon', '${CWS}', '선한식품', 'waiting', '첫 미팅', current_date + 3,
+   jsonb_build_object('representativeName', '박지영', 'contactName', '박지영', 'contactPhone', '010-4567-8901', 'industry', '식품 제조', 'businessAddress', '전북 전주시 덕진구 팔복로 30', 'sales', ${sales('m1sched')}),
+   current_date - 3, now()),
+ ('cw-wooil', '${CWS}', '우일산업', 'waiting', '', null,
+   jsonb_build_object('representativeName', '최현우', 'contactName', '최현우', 'contactPhone', '010-5678-9012', 'industry', '플라스틱 사출', 'businessAddress', '경남 김해시 진영읍 본산로 5', 'sales', ${sales('lead')}),
+   current_date - 1, now());
+insert into public.ops_journal_entries (workspace_id, owner_id, entry_date, entry_type, content, client_id, due_date) values
+ ('${CWS}', '${CUSTOMER.id}', current_date, 'follow_up', '한솔테크 잔금 청구 전화', 'cw-hansol', current_date),
+ ('${CWS}', '${CUSTOMER.id}', current_date, 'follow_up', '블로그 글 하나 올리기', null, current_date),
+ ('${CWS}', '${CUSTOMER.id}', current_date - 3, 'follow_up', '다움에너지 계약서 스캔 보내기', 'cw-daum', current_date - 1),
+ ('${CWS}', '${CUSTOMER.id}', current_date, 'follow_up', '선한식품 미팅 자료 준비', 'cw-seon', current_date + 2),
+ ('${CWS}', '${CUSTOMER.id}', current_date - 1, 'note', '한솔테크 대표님 통화 — 재무제표는 세무사에게 받아서 보내 주기로', 'cw-hansol', null);
+`)
+}
+
+/** 오늘 대화창에 한 마디 — 무엇이 돌아왔는지(판 · 답 · 화면 이동 · 알림 · 창). 어느 칸이 달라졌는지로 종류를 가린다 */
+async function sayOnHome(page, text) {
+  if (!new URL(page.url()).pathname.match(/^\/$/)) {
+    await page.goto(BASE + '/', { waitUntil: 'networkidle' })
+    await page.waitForTimeout(500)
+  }
+  const ask = page.getByTestId('home-ask')
+  await ask.waitFor({ timeout: 10000 })
+  const input = page.getByTestId('home-ask-input')
+  if (!(await input.isVisible().catch(() => false))) {
+    // 평소 한 줄(U2) — 눌러 펼친다
+    await ask.click({ position: { x: 40, y: 20 } }).catch(() => {})
+    await input.waitFor({ timeout: 5000 }).catch(() => {})
+  }
+  const snap = () =>
+    page.evaluate(() => {
+      const t = (sel) => [...document.querySelectorAll(sel)].map((n) => n.innerText.trim()).join(' ⏎⏎ ')
+      const runs = document.querySelectorAll('[data-testid="home-ask-run"]')
+      const lastRun = runs[runs.length - 1]
+      return {
+        url: location.pathname + location.search,
+        run: lastRun ? `${runs.length}#${lastRun.innerText.trim()}` : '',
+        runKind: lastRun?.querySelector('[data-testid="cmd-result"]')?.getAttribute('data-kind') ?? '',
+        quick: t('[data-testid="home-quick"]'),
+        quickKind: document.querySelector('[data-testid="home-quick-card"]')?.getAttribute('data-kind') ?? '',
+        act: t('[data-testid="home-act"]'),
+        todo: t('[data-testid="home-ask-cmd"]') + t('[data-testid="home-ask-edit"], [data-testid="todo-edit-card"]'),
+        turn: t('[data-testid="home-ask-turn"]'),
+        source: t('[data-testid="home-ask-source"]'),
+        pinned: t('[data-testid="home-ask-pinned"]'),
+        toast: [...document.querySelectorAll('[data-testid="toast-stack"] [role="status"]')].map((n) => n.innerText).join(' | '),
+        dialog: [...document.querySelectorAll('[role="dialog"]')].map((n) => (n.getAttribute('aria-label') ?? '') + ' :: ' + n.innerText.slice(0, 200)).join(' | '),
+        whole: document.querySelector('[data-testid="home-ask"]')?.innerText ?? '',
+        busy: !!document.querySelector('[data-testid="home-ask"] [data-testid="typing-bubble"], [data-testid="home-quick"][data-busy="1"], [data-testid="home-ask"] [aria-busy="true"]'),
+      }
+    })
+  const before = await snap()
+  const aiBefore = aiCalls.length
+  await input.fill(text)
+  await page.getByTestId('home-ask-send').click()
+  // 달라질 때까지(9초) → 멎을 때까지(같은 모양이 0.9초)
+  let cur = before
+  const t0 = Date.now()
+  let lastChange = 0
+  let prevKey = JSON.stringify(before)
+  let changed = false
+  while (Date.now() - t0 < 9000) {
+    await page.waitForTimeout(300)
+    cur = await snap().catch(() => cur)
+    const key = JSON.stringify(cur)
+    if (key !== prevKey) {
+      changed = true
+      lastChange = Date.now()
+      prevKey = key
+    } else if (changed && !cur.busy && Date.now() - lastChange > 900) break
+  }
+  const moved = cur.url !== before.url
+  let kind = ''
+  let got = ''
+  if (moved) kind = 'open'
+  else if (cur.quick !== before.quick && cur.quick) [kind, got] = [`quick:${cur.quickKind}`, cur.quick]
+  else if (cur.act !== before.act && cur.act) [kind, got] = ['act', cur.act]
+  else if (cur.todo !== before.todo && cur.todo) [kind, got] = ['todo', cur.todo]
+  else if (cur.run !== before.run && cur.run) [kind, got] = [`run:${cur.runKind}`, cur.run.replace(/^\d+#/, '')]
+  else if (cur.turn !== before.turn && cur.turn) [kind, got] = [`turn${/규칙/.test(cur.source) ? '(규칙)' : ''}`, cur.turn]
+  else if (cur.whole !== before.whole) [kind, got] = ['?', cur.whole.slice(-400)]
+  return { q: text, moved, url: cur.url, kind, fresh: got.replace(/\n+/g, ' ⏎ ').slice(0, 900), full: got.replace(/\n+/g, ' ⏎ ').slice(0, 6000), source: cur.source.slice(0, 160), pinned: cur.pinned.slice(0, 160), toast: cur.toast === before.toast ? '' : cur.toast, dialog: cur.dialog === before.dialog ? '' : cur.dialog, ai: aiCalls.length - aiBefore, changed: changed || moved }
+}
+
+try {
+  // ============================== 1. 첫날 — 빈 계정으로 화면 한 바퀴 ==============================
+  const phone = await newPage({ width: 390, height: 844 })
+  const pc = await newPage({ width: 1440, height: 900 })
+  await login(phone.page, CUSTOMER)
+  await login(pc.page, CUSTOMER)
+  check('로그인: 고객 계정이 오늘 화면으로', new URL(phone.page.url()).pathname === '/' && new URL(pc.page.url()).pathname === '/', phone.page.url())
+
+  // 메뉴에 보이는 주소 전부(PC 왼쪽 메뉴) + 고객에게 열린 깊은 화면
+  const menuLinks = await pc.page.evaluate(() => [...new Set([...document.querySelectorAll('aside a[href^="/"]')].map((a) => a.getAttribute('href')))])
+  const SCREENS = [...new Set([...menuLinks, '/', '/ops/clients', '/planner', '/marketing', '/marketing/threads', '/marketing/shorts', '/marketing/youtube', '/marketing/basics', '/marketing/library', '/settings', '/settings?tab=data', '/settings?tab=workspace', '/guide', '/me', '/assistant', '/sales', '/finance', '/inbox'])].filter(Boolean)
+  if (ONLY !== 'say') {
+    for (const [label, p] of [['390', phone.page], ['1440', pc.page]]) {
+      for (const s of SCREENS) {
+        restBodies = []
+        await p.goto(BASE + s, { waitUntil: 'networkidle' }).catch(() => {})
+        await p.waitForTimeout(700)
+        const t = await bodyText(p)
+        const m = await mainText(p)
+        const of = await overflowX(p)
+        const closed = /화면을 찾지 못했|이 화면은 .*열려 있지 않|쓸 수 없는 화면/.test(m)
+        const row = { size: label, path: s, landed: new URL(p.url()).pathname + new URL(p.url()).search, chars: m.replace(/\s/g, '').length, overflow: of, closed, operator: (m.match(OPERATOR_WORDS) ?? [])[0] ?? '', leaked: leaked(t + restBodies.join('')) }
+        report.screens.push(row)
+        if (SHOTS) await p.screenshot({ path: `${SHOTS}/day1-${label}-${s.replace(/[/?=&]/g, '_') || 'home'}.png`, fullPage: label === '390' })
+      }
+    }
+    const bad = (f) => report.screens.filter(f).map((r) => `${r.size} ${r.path}${r.operator ? ' [' + r.operator + ']' : ''}${r.overflow > 0 ? ' +' + r.overflow : ''}`)
+    check('첫날 화면: 옆 넘침 0(390 · 1440)', bad((r) => r.overflow > 1).length === 0, bad((r) => r.overflow > 1))
+    check('첫날 화면: 운영자 말 · 영어 원문 · undefined/NaN 0', bad((r) => r.operator).length === 0, bad((r) => r.operator))
+    check('첫날 화면: 대표 자료 0(화면 글 · 받은 응답)', bad((r) => r.leaked.length > 0).length === 0, bad((r) => r.leaked.length > 0))
+    check('첫날 화면: 메뉴에 있는 화면은 모두 열린다(닫힌 화면 0)', report.screens.filter((r) => menuLinks.includes(r.path) && r.closed).length === 0, report.screens.filter((r) => menuLinks.includes(r.path) && r.closed).map((r) => `${r.size} ${r.path}`))
+  }
+
+  // ============================== 2. 말 — 빈 계정 ==============================
+  if (ONLY !== 'screens') {
+    const DAY1 = [
+      '뭐라고 말하면 돼?', '뭐 할 수 있어', '도와줘', '안녕', '오늘 뭐 있어', '오늘 브리핑해 줘', '오늘 일정 알려 줘', '밀린 일 뭐야',
+      '우리 고객 몇 곳이야', '받을 돈 있는 업체 어디야', '이번 달 매출 얼마야', '새 상담 신청 있어', '알림 뭐 있어',
+      '고객 관리 열어 줘', '일정 열어 줘', '마케팅 열어 줘', '스레드 열어 줘', '설정 열어 줘', '사용법 알려 줘',
+      '콘텐츠 3개 뽑아 줘', '스레드 글 써 줘', '이번 주 뜨는 주제 뭐야', '상담 신청 링크 줘',
+      // D-822 처음 쓰는 사람이 묻는 '하는 법' · 값 · 같이 쓰기
+      '업체 등록은 어떻게 해', '서류는 어떻게 받아', '상담 신청은 어떻게 받아', '휴대폰에서도 돼?', '가격 얼마야', '고객 한꺼번에 등록하고 싶어', '다른 사람도 같이 쓸 수 있어',
+      '글자 크게 해 줘', '방금 거 취소해 줘', '답은 소리로 읽어 줘', '소리 꺼 줘',
+      '정책자금 열어 줘', '고용지원금 계산기 열어 줘', '세금 계산기 열어 줘', '월급 600인데 세금 20% 안으로', '가지급금 3억이면 손실 얼마야', '청년 2명 뽑으면 얼마 받아', '지원사업 뭐 있어',
+      '요금제 얼마야', '결제는 어떻게 해', '문의하고 싶어', '비밀번호 바꾸고 싶어', '내 자료 내려받고 싶어', '로그아웃 해 줘', '무료 기간 언제까지야',
+      '사업자등록증은 어디서 떼', '컨설팅 계약서에 꼭 넣어야 하는 조항 알려 줘',
+      '내일 오전 10시 한솔테크 미팅 일정에 넣어 줘', '택시비 2만 원 적어 줘', '새 업체 한솔테크 등록해 줘 대표 김민수 010-2345-6789',
+    ]
+    const sayPage = phone.page
+    // D-820 빈 계정의 보기 칩(PC) — 업체가 없는데 '먼저 연락할 업체' 를 권하지 않는다 · '뭐라고 말하면 돼?' 는 누르면 규칙 한 장(AI 0)
+    {
+      await pc.page.goto(BASE + '/', { waitUntil: 'networkidle' })
+      await pc.page.waitForTimeout(800)
+      const chips = await pc.page.getByTestId('home-ask-chip').allInnerTexts().catch(() => [])
+      const aiBefore = aiCalls.length
+      const helpChip = pc.page.getByTestId('home-ask-chip').filter({ hasText: '뭐라고 말하면 돼' }).first()
+      if (await helpChip.count()) await helpChip.click().catch(() => {})
+      await pc.page.waitForTimeout(1500)
+      const after = await mainText(pc.page)
+      if (SHOTS) await pc.page.screenshot({ path: `${SHOTS}/day1-1440-chip-help.png` })
+      check("빈 계정 보기 칩: '먼저 연락할 업체' 0 · '뭐라고 말하면 돼?' → 누르면 '이렇게 말해 보세요' 한 장(AI 0)", chips.length > 0 && !chips.some((c) => /연락할 업체/.test(c)) && chips.some((c) => /뭐라고 말하면 돼/.test(c)) && /이렇게 말해 보세요/.test(after) && aiCalls.length === aiBefore, [chips.join(' | '), `ai+${aiCalls.length - aiBefore}`, after.slice(0, 120)])
+      await pc.page.goto(BASE + '/', { waitUntil: 'networkidle' }).catch(() => {})
+    }
+    for (const q of DAY1) {
+      const r = await sayOnHome(sayPage, q)
+      report.says.push({ phase: 'day1', ...r })
+      if (SHOTS && process.env.CUSTWALK_SAY_SHOTS) await sayPage.screenshot({ path: `${SHOTS}/say1-${String(report.says.length).padStart(2, '0')}.png` })
+      // 창이 열렸으면 닫고 다음 말로
+      await sayPage.keyboard.press('Escape').catch(() => {})
+      if (r.moved) await sayPage.goto(BASE + '/', { waitUntil: 'networkidle' }).catch(() => {})
+    }
+
+    // ============================== 3. 말 — 몇 주 쓴 계정 ==============================
+    seedCustomerData()
+    await sayPage.goto(BASE + '/', { waitUntil: 'networkidle' })
+    await sayPage.waitForTimeout(1200)
+    if (SHOTS) await sayPage.screenshot({ path: `${SHOTS}/week3-390-home.png`, fullPage: true })
+    const WEEK3 = [
+      '오늘 뭐 있어', '오늘 브리핑해 줘', '밀린 일 뭐야', '지금 제일 급한 거 뭐야', '뭐부터 해야 돼',
+      '한솔테크 전화번호 뭐야', '한솔테크 대표 이름 뭐야', '한솔테크 서류 뭐 남았어', '한솔테크 받을 돈 얼마야', '한솔테크 다음 약속 언제야', '한솔테크 최근에 뭐 했어', '한솔테크 영업 단계 뭐야', '한솔테크 할 일 뭐 있어',
+      '한솔테크 잔금 받았어', '한솔테크 메모해 줘 대표님 다음 주 출장', '한솔테크 직원 20명으로 바꿔 줘', '한솔테크 서류 요청해 줘', '한솔테크 서류 올리기 링크 줘', '한솔테크한테 전화해 줘',
+      '한솔테크 뭐부터 제안해', '한솔테크 정책자금 돼', '한솔테크 정책자금 열어 줘', '한솔테크 진단서 뽑아 줘', '한솔테크 말하기 대본 보여 줘', '한솔테크에 맞는 지원사업 뭐 있어', '한솔테크 청년 2명 뽑으면 얼마 받아',
+      '선한식품 2차 미팅으로 옮겨 줘', '선한식품 계약했어', '우일산업 삭제해 줘',
+      '받을 돈 있는 업체 어디야', '서류 덜 받은 업체 어디야', '영업 현황 알려 줘', '챙길 고객 누구야', '우리 고객 몇 곳이야', '이번 달 매출 얼마야', '이번 주 한 일 정리해 줘', '오늘 보낼 안내 뭐 있어',
+      '잔금 청구 전화 끝났어', '블로그 글 내일로 미뤄 줘', '방금 거 취소해 줘',
+      '한솔테크 사례로 글 써 줘', '한솔테크 홍보 글 써 줘', '한솔테크 제안서 만들어 줘',
+    ]
+    for (const q of WEEK3) {
+      const r = await sayOnHome(sayPage, q)
+      report.says.push({ phase: 'week3', ...r })
+      await sayPage.keyboard.press('Escape').catch(() => {})
+      if (r.moved) await sayPage.goto(BASE + '/', { waitUntil: 'networkidle' }).catch(() => {})
+    }
+    // ============================== 4. AI 회사가 꺼졌을 때 — 답이 비지 않는가 ==============================
+    aiMode = 'off'
+    for (const q of ['사업자등록증은 어디서 떼', '한솔테크 미팅 뭐 준비해', '요금제 얼마야', '오늘 뭐부터 하면 좋을까']) {
+      const r = await sayOnHome(sayPage, q)
+      report.says.push({ phase: 'aioff', ...r })
+      await sayPage.keyboard.press('Escape').catch(() => {})
+      if (r.moved) await sayPage.goto(BASE + '/', { waitUntil: 'networkidle' }).catch(() => {})
+    }
+    aiMode = 'on'
+    // ============================== 5. 몇 주 쓴 계정 화면 사진(눈으로 볼 것) ==============================
+    if (SHOTS) {
+      for (const [label, p] of [['390', phone.page], ['1440', pc.page]]) {
+        for (const s of ['/', '/ops/clients', '/ops/clients/cw-hansol', '/ops/clients/cw-hansol?tab=smart', '/ops/clients/cw-hansol?tab=docs', '/ops/clients/cw-hansol?tab=work', '/ops/clients/cw-hansol?tab=journal', '/ops/clients/cw-hansol?tab=portal', '/ops/clients/cw-hansol?tab=fees', '/ops/clients/cw-daum', '/support', '/me', '/marketing/threads', '/marketing/basics', '/ops/calendar', '/sales', '/sales/board', '/money', '/ops/decide']) {
+          await p.goto(BASE + s, { waitUntil: 'networkidle' }).catch(() => {})
+          await p.waitForTimeout(800)
+          const of = await overflowX(p)
+          const m = await mainText(p)
+          report.screens.push({ size: label, path: 'week3 ' + s, landed: new URL(p.url()).pathname + new URL(p.url()).search, chars: m.replace(/\s/g, '').length, overflow: of, closed: false, operator: (m.match(OPERATOR_WORDS) ?? [])[0] ?? '', leaked: leaked(m) })
+          await p.screenshot({ path: `${SHOTS}/week3-${label}-${s.replace(/[/?=&]/g, '_') || 'home'}.png`, fullPage: label === '390' })
+        }
+      }
+      const bad3 = report.screens.filter((r) => r.path.startsWith('week3') && (r.overflow > 1 || r.operator || r.leaked.length))
+      check('몇 주 쓴 계정 화면: 옆 넘침 · 운영자 말 · 대표 자료 0', bad3.length === 0, bad3.map((r) => `${r.size} ${r.path} +${r.overflow} ${r.operator}`))
+    }
+    // ============================== 6. 말마다 기대하는 것(D-819) ==============================
+    const of = (q, phase) => report.says.find((x) => x.q === q && (!phase || x.phase === phase)) ?? { kind: '', fresh: '', full: '', url: '', ai: -1, toast: '' }
+    const planQs = ['요금제 얼마야', '결제는 어떻게 해', '무료 기간 언제까지야']
+    check('계정 말: 요금제 · 결제 · 무료 기간 → 이용 기간 한 장(설정 칸과 같은 글 · AI 0 · 금액을 지어내지 않음 · [설정에서 보기] [문의하기])', planQs.every((q) => of(q).kind === 'quick:account-plan' && of(q).ai === 0 && /이용 기간/.test(of(q).fresh) && !/\d[\d,]*\s*원/.test(of(q).fresh) && /설정에서 보기/.test(of(q).fresh) && /문의하기/.test(of(q).fresh)), planQs.map((q) => `${of(q).kind} ai${of(q).ai} ${of(q).fresh.slice(0, 120)}`))
+    check("계정 말: '문의하고 싶어' → 문의하기 · '비밀번호 바꾸고 싶어' → 설정(그 칸) · '내 자료 내려받고 싶어' → 설정 › 데이터 · '사용법 알려 줘' → 사용법 안내 — 모두 AI 0", of('문의하고 싶어').url === '/support' && of('비밀번호 바꾸고 싶어').url === '/settings?pw=1' && of('내 자료 내려받고 싶어').url === '/settings?tab=data' && of('사용법 알려 줘').url === '/guide' && ['문의하고 싶어', '비밀번호 바꾸고 싶어', '내 자료 내려받고 싶어', '사용법 알려 줘'].every((q) => of(q).ai === 0), ['문의하고 싶어', '비밀번호 바꾸고 싶어', '내 자료 내려받고 싶어', '사용법 알려 줘'].map((q) => `${of(q).url} ai${of(q).ai}`))
+    check("계정 말: '로그아웃 해 줘' → 바로 나가지 않고 [로그아웃 하기] 한 번 · '안녕' → 한 줄 인사(AI 0 · 이번 달 AI 양을 쓰지 않음) · '도와줘' → 말로 시킬 수 있는 것", of('로그아웃 해 줘').kind === 'quick:account-signout' && /로그아웃 하기/.test(of('로그아웃 해 줘').fresh) && of('안녕').kind === 'quick:account-hello' && of('안녕').ai === 0 && of('도와줘').kind === 'run:help' && of('도와줘').ai === 0, [of('로그아웃 해 줘').kind, of('안녕').kind, of('도와줘').kind])
+    // D-820 AI 회사가 꺼졌을 때 — 오늘 이야기가 아닌 물음에 '오늘 챙길 것' 을 답인 척 내지 않는다 · 계정 말은 그대로 규칙 한 장
+    check("AI 꺼짐: '사업자등록증은 어디서 떼' → '이 물음은 지금 답하지 못했어요'(오늘 챙길 것을 답인 척 0) · '오늘 뭐부터 하면 좋을까' → 오늘 정리 · '요금제 얼마야' → 이용 기간 한 장", /이 물음은 지금 답하지 못했어요/.test(of('사업자등록증은 어디서 떼', 'aioff').fresh) && !/이 물음은 지금 답하지 못했어요/.test(of('오늘 뭐부터 하면 좋을까', 'aioff').fresh) && /오늘 챙길 것|오늘은 급한 일이 없어요/.test(of('오늘 뭐부터 하면 좋을까', 'aioff').fresh) && of('요금제 얼마야', 'aioff').kind === 'quick:account-plan', ['사업자등록증은 어디서 떼', '오늘 뭐부터 하면 좋을까', '요금제 얼마야'].map((q) => `${of(q, 'aioff').kind} ${of(q, 'aioff').fresh.slice(0, 140)}`))
+    check("콘텐츠 말(내 분야를 안 알려 준 계정): '콘텐츠 3개 뽑아 줘' → 초안 + '누구에게나 같은 주제예요' 한 줄 · [내 분야 알려 주기]", of('콘텐츠 3개 뽑아 줘').kind === 'run:content' && /누구에게나 같은 주제/.test(of('콘텐츠 3개 뽑아 줘').fresh + of('콘텐츠 3개 뽑아 줘').full) && /내 분야 알려 주기/.test(of('콘텐츠 3개 뽑아 줘').fresh + of('콘텐츠 3개 뽑아 줘').full), [of('콘텐츠 3개 뽑아 줘').kind, (of('콘텐츠 3개 뽑아 줘').full ?? of('콘텐츠 3개 뽑아 줘').fresh).slice(-300)])
+    // D-822 하는 법을 묻는 말 — 이 프로그램을 모르는 AI 로 넘기지 않고 기능 안내 글 그대로 한 장(AI 0)
+    const howQs = [['업체 등록은 어떻게 해', /새 업체 등록/], ['서류는 어떻게 받아', /링크로 받기/], ['상담 신청은 어떻게 받아', /상담 신청 링크/], ['휴대폰에서도 돼?', /홈 화면/]]
+    check("하는 법: '업체 등록은 어떻게 해 · 서류는 어떻게 받아 · 상담 신청은 어떻게 받아 · 휴대폰에서도 돼?' → 그 기능 안내 한 장(AI 0 · [○○ 열기] · [사용법 안내에서 보기])", howQs.every(([q, re]) => of(q).kind === 'run:guide' && of(q).ai === 0 && re.test(of(q).fresh) && /사용법 안내에서 보기/.test(of(q).fresh)), howQs.map(([q]) => `${q} → ${of(q).kind} ai${of(q).ai} ${of(q).fresh.slice(0, 90)}`))
+    check("D-822 '고객 한꺼번에 등록하고 싶어' → 엑셀 목록 붙여넣기 창(?bulk=1) · '가격 얼마야' → 이용 기간 한 장 · '다른 사람도 같이 쓸 수 있어' → 아직 열려 있지 않아요 · '○○ 서류 뭐 남았어' → 서류 한 장(AI 0)", of('고객 한꺼번에 등록하고 싶어').url === '/ops/clients?bulk=1' && of('가격 얼마야').kind === 'quick:account-plan' && of('다른 사람도 같이 쓸 수 있어').kind === 'quick:account-closed' && of('한솔테크 서류 뭐 남았어').kind === 'run:client-info' && of('한솔테크 서류 뭐 남았어').ai === 0, ['고객 한꺼번에 등록하고 싶어', '가격 얼마야', '다른 사람도 같이 쓸 수 있어', '한솔테크 서류 뭐 남았어'].map((q) => `${q} → ${of(q).kind} ${of(q).url} ai${of(q).ai}`))
+    const closedQs = ['정책자금 열어 줘', '고용지원금 계산기 열어 줘', '세금 계산기 열어 줘', '한솔테크 정책자금 열어 줘', '한솔테크 진단서 뽑아 줘', '한솔테크 말하기 대본 보여 줘', '한솔테크 제안서 만들어 줘']
+    check("닫힌 화면: '정책자금 열어 줘 · 세금 계산기 열어 줘 · ○○ 진단서 뽑아 줘 …' → '아직 열려 있지 않아요' 한 장 + [문의하기](AI 로 넘겨 엉뚱한 답을 받지 않는다 · AI 0)", closedQs.every((q) => of(q).kind === 'quick:account-closed' && of(q).ai === 0 && /아직 열려 있지 않아요/.test(of(q).fresh) && /문의하기/.test(of(q).fresh)), closedQs.map((q) => `${q} → ${of(q).kind} ai${of(q).ai}`))
+    const toAssistant = report.says.filter((x) => /AI 비서/.test(x.fresh))
+    check("고객 답 어디에도 'AI 비서' 가 없다(고객 계정에는 닫힌 화면 — 못 가는 곳으로 가는 단추 · 안내를 내밀지 않는다)", toAssistant.length === 0, toAssistant.map((x) => `${x.q} → ${x.fresh.match(/.{0,20}AI 비서.{0,20}/)?.[0]}`))
+    check("조사: '스레드 글을 뽑았어요'('글를' 아님) · '한솔테크(주)는 지금 부탁할 서류가 없어요'('(주)은' 아님)", /스레드 글을 뽑았어요/.test(of('스레드 글 써 줘').fresh) && !/\(주\)은 /.test(of('한솔테크 서류 요청해 줘').fresh), [of('스레드 글 써 줘').fresh.slice(0, 80), of('한솔테크 서류 요청해 줘').fresh.slice(0, 80)])
+
+    // ============================== 7. 설정 — 비밀번호 바꾸기(D-819) ==============================
+    {
+      const p = sayPage
+      await p.goto(BASE + '/settings?pw=1', { waitUntil: 'networkidle' })
+      await p.waitForTimeout(600)
+      const ed = p.getByTestId('password-editor')
+      const openAttr = await ed.getAttribute('data-open').catch(() => '')
+      await p.getByTestId('password-new').fill('abc')
+      await p.getByTestId('password-again').fill('abc')
+      await p.getByTestId('password-save').click()
+      const err1 = await p.getByTestId('password-error').innerText().catch(() => '')
+      await p.getByTestId('password-new').fill('new-pass-12')
+      await p.getByTestId('password-again').fill('new-pass-13')
+      await p.getByTestId('password-save').click()
+      const err2 = await p.getByTestId('password-error').innerText().catch(() => '')
+      await p.getByTestId('password-again').fill('new-pass-12')
+      await p.getByTestId('password-save').click()
+      await p.waitForTimeout(900)
+      const toast = await p.evaluate(() => [...document.querySelectorAll('[data-testid="toast-stack"] [role="status"]')].map((n) => n.innerText).join(' | '))
+      if (SHOTS) await p.screenshot({ path: `${SHOTS}/settings-password-390.png` })
+      check("설정 › 내 정보 '비밀번호' — '비밀번호 바꾸고 싶어' 로 오면 그 칸이 펼쳐진 채 · 6자 미만 · 두 칸이 다르면 까닭을 말함 · 맞으면 '비밀번호를 바꿨어요' · 옆 넘침 0", openAttr === '1' && /6자 이상/.test(err1) && /서로 달라요/.test(err2) && /비밀번호를 바꿨어요/.test(toast) && (await overflowX(p)) <= 1 && pwPuts.length === 1, { openAttr, err1, err2, toast, puts: pwPuts.length })
+    }
+    const silent = report.says.filter((s) => !s.changed && !s.moved && !s.toast)
+    check('말: 아무 일도 안 일어난 말 0(판 · 답 · 화면 · 알림 가운데 하나는 돌아온다)', silent.length === 0, silent.map((s) => s.q))
+    // 닫힌 화면 한 장은 그 화면 이름을 그대로 말한다(고객이 부른 이름) · 물음 글(내 말풍선)은 답이 아니다
+    const proLeak = report.says.filter((s) => s.kind !== 'quick:account-closed' && PRO_WORDS.test(s.fresh.split(s.q).join('')))
+    check('말: 고객 답에 모듈 판정 · 예상 금액 0', proLeak.length === 0, proLeak.map((s) => `${s.q} → ${s.fresh.slice(0, 80)}`))
+    const opLeak = report.says.filter((s) => OPERATOR_WORDS.test(s.fresh + s.toast))
+    check('말: 고객 답에 운영자 말 · 영어 원문 0', opLeak.length === 0, opLeak.map((s) => `${s.q} → ${(s.fresh + s.toast).match(OPERATOR_WORDS)?.[0]}`))
+    const secretLeak = report.says.filter((s) => leaked(s.fresh + s.toast).length > 0)
+    check('말: 고객 답에 대표 자료 0', secretLeak.length === 0, secretLeak.map((s) => s.q))
+    // D-821 외부 구독 고객의 대화창 지시문 — 닫힌 화면(진단서 · 모듈)을 권하지 않게 '[이 계정]' 한 줄이 붙는다
+    const chatCalls = aiCalls.filter((c) => /오늘 대화창/.test(c.sys))
+    check("AI 에 보낸 지시문: 고객 계정 대화창 물음마다 '[이 계정]' 한 줄(닫힌 화면 · 모듈 판정을 권하지 않음)", chatCalls.length > 0 && chatCalls.every((c) => c.sys.includes('[이 계정]')), [`대화창 물음 ${chatCalls.length}번`, `한 줄 있음 ${chatCalls.filter((c) => c.sys.includes('[이 계정]')).length}번`])
+    check('말: AI 에 보낸 글에 대표 자료 0 · 고객 전화 0', !aiCalls.some((c) => leaked(c.sys + c.user).length > 0 || /010-\d{4}-\d{4}/.test(c.user)), aiCalls.filter((c) => leaked(c.sys + c.user).length > 0 || /010-\d{4}-\d{4}/.test(c.user)).map((c) => c.user.slice(0, 120)))
+  }
+  check('화면 오류(JS) 0', errors.length === 0, errors.slice(0, 5))
+
+  if (SHOTS) {
+    writeFileSync(`${SHOTS}/custwalk.json`, JSON.stringify({ ...report, errors, aiCalls: aiCalls.map((c) => ({ sys: c.sys.slice(0, 1500), user: c.user.slice(0, 3000) })) }, null, 1))
+    const md = ['# 구독 고객으로 한 바퀴', '', '## 말 → 돌아온 것', '', '| # | 때 | 말 | 종류 | 돌아온 글 | 알림 | AI |', '|---|---|---|---|---|---|---|']
+    report.says.forEach((s, i) => md.push(`| ${i + 1} | ${s.phase} | ${s.q} | ${s.kind || (s.changed ? '답' : '—')}${s.moved ? ' ' + s.url : ''} | ${s.fresh.replace(/\|/g, '/').slice(0, 260)} | ${s.toast.replace(/\|/g, '/').slice(0, 80)} | ${s.ai || ''} |`))
+    md.push('', '## 화면', '', '| 크기 | 주소 | 닿은 곳 | 글자 | 넘침 | 닫힘 | 운영자 말 |', '|---|---|---|---|---|---|---|')
+    report.screens.forEach((r) => md.push(`| ${r.size} | ${r.path} | ${r.landed === r.path ? '' : r.landed} | ${r.chars} | ${r.overflow > 1 ? r.overflow : ''} | ${r.closed ? '닫힘' : ''} | ${r.operator} |`))
+    writeFileSync(`${SHOTS}/custwalk.md`, md.join('\n'))
+  }
+} catch (e) {
+  check('도는 중 멈춤 없음', false, String(e?.stack ?? e).slice(0, 600))
+} finally {
+  await browser.close().catch(() => {})
+  stop()
+}
+console.log(`\ncustwalk: ${pass} passed, ${fail} failed`)
+process.exit(fail ? 1 : 0)

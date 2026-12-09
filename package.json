@@ -143,6 +143,7 @@
     "qa:cert": "node e2e/cert.mjs",
     "qa:money": "node e2e/money.mjs",
     "qa:pilot": "node e2e/pilot.mjs",
+    "qa:custwalk": "node e2e/custwalk.mjs",
     "qa:voicetodo": "node e2e/voicetodo.mjs",
     "qa:voicecmd": "node e2e/voicecmd.mjs",
     "qa:homeask": "node e2e/homeask.mjs",

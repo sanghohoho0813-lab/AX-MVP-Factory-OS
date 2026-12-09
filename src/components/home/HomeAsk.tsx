@@ -41,7 +41,8 @@ import { CHAT_DOC_MAX, defaultDocQuestion, labelOfDoc, type ChatDoc, type DocCom
 import { ModelPicker } from '../ai/ModelPicker'
 import { ChatTextSize } from '../chat/ChatTextSize'
 import { useLazyScreenSearch, type ScreenSearchFn } from '../guide/useLazyScreenSearch'
-import { openCommandTarget } from '../../services/homeAsk/homeOpen'
+import { commandSubject, openCommandTarget } from '../../services/homeAsk/homeOpen'
+import { customerClosedLabel } from '../../config/moduleRegistry'
 import { ClientPickerOptions } from '../ops/ClientPickerOptions'
 import { useToast } from '../ui/toastContext'
 import { useIsPhone } from '../../lib/useIsPhone'
@@ -232,7 +233,16 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
       }
     }
     const target = openCommandTarget(raw, (q) => search(q, 3).filter((h) => !h.path.startsWith('/guide?')))
-    if (!target) return false
+    if (!target) {
+      // D-819 고객 계정 — 메뉴에 없는(이 계정에 닫힌) 화면을 열어 달라는 말이면 엉뚱한 AI 답 대신 '아직 열려 있지 않아요' 한 장
+      const subject = customer && findClients(raw, clients, homeAliases()).length === 0 ? commandSubject(raw) : null
+      const closed = subject ? customerClosedLabel(subject) : null
+      if (!closed) return false
+      setText('')
+      setOpen(true)
+      quick.run(raw, { kind: 'account', ask: { kind: 'closed', heard: `${closed} 열기`, label: closed } })
+      return true
+    }
     setText('')
     navigate(target.path)
     showToast(`${target.label} 화면을 열었어요`)
@@ -249,7 +259,7 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
     onMiss: (q) => void go(q).then((opened) => (opened ? undefined : send(q))),
   })
   // D-769 말로 쓰기 — 메모 · 비용/매출 적기 · 방금 거 취소 · 설정 말(바로 하고 결과 한 장에 [되돌리기])
-  const quick = useQuickAct({ clientName: (id) => byId.get(id)?.companyName ?? '', onRecorded })
+  const quick = useQuickAct({ clientName: (id) => byId.get(id)?.companyName ?? '', onRecorded, hasClients: () => clients.length > 0 })
   // D-771 말로 수금 확인 — '○○ 잔금 받았어'(한 번 누르기) · '○○ 계약금 입금 처리해 줘'(바로 · 되돌리기) · D-775 영업 단계 · D-776 업체 정보 고치기. 저장 소식은 오늘 화면이 스스로 받는다(useClientSaveNews)
   const senderLine = useSenderLine()
   const clientAct = useClientAct({
@@ -339,7 +349,8 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
     }
     if (!runnable(plan)) return false
     // D-767 업체 판정 · 서류 물음은 이 대화창이 원래 하던 답(판정 줄 · 받아 올 서류 · 상황 예시)으로 — 전화 · 대표 · 약속 · 받을 돈 같은 한 줄만 바로 카드로
-    if (plan.kind === 'client' && (plan.ask.kind === 'verdict' || (plan.ask.kind === 'info' && plan.ask.fields.every((f) => f === 'docs')))) return false
+    // D-822 구독 고객 계정은 서류 물음도 바로 한 장으로(판정 줄이 없는 계정 — AI 양을 쓰지 않고 서류함과 같은 숫자를 바로)
+    if (plan.kind === 'client' && (plan.ask.kind === 'verdict' || (!customer && plan.ask.kind === 'info' && plan.ask.fields.every((f) => f === 'docs')))) return false
     const id = `run_${Date.now().toString(36)}`
     const q = raw.trim()
     setText('')
@@ -584,7 +595,7 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
               setTouched(true)
             }}
             // 휴대폰은 칸이 좁아 긴 예시가 두 줄로 잘린다 — 짧게
-            placeholder={listening ? (phone ? '말씀하세요 — 듣고 있어요' : '말씀하세요 — 예: 내일 오후 3시 ○○ 미팅 일정에 넣어 줘') : !expanded && !phone ? '무엇이든 물어보세요 · 업체 이름과 함께' : readyDocs.length && !phone ? '서류만 보내도 돼요 — 무엇을 제안할지 정리해요' : pinnedName ? (phone ? '무엇이 궁금하세요?' : `${pinnedName} — 무엇이 궁금하세요?`) : phone ? '무엇이든 물어보세요' : '예: ○○ 1차 미팅 — 무엇을 제안할까?'}
+            placeholder={listening ? (phone ? '말씀하세요 — 듣고 있어요' : '말씀하세요 — 예: 내일 오후 3시 ○○ 미팅 일정에 넣어 줘') : !expanded && !phone ? '무엇이든 물어보세요 · 업체 이름과 함께' : readyDocs.length && !phone ? '서류만 보내도 돼요 — 무엇을 제안할지 정리해요' : pinnedName ? (phone ? '무엇이 궁금하세요?' : `${pinnedName} — 무엇이 궁금하세요?`) : phone ? '무엇이든 물어보세요' : customer ? '예: 내일 오후 3시 ○○ 미팅 일정에 넣어 줘' : '예: ○○ 1차 미팅 — 무엇을 제안할까?'}
             aria-label="질문"
             // G8 빈 칸의 안내 글은 한 줄로(넘치면 … ) — 큰 글자 휴대폰에서 두 줄째가 칸 밖으로 잘렸다
             className={`t-body min-h-10 w-full resize-none ${liveText ? 'overflow-y-auto' : 'overflow-hidden placeholder-shown:text-ellipsis placeholder-shown:whitespace-nowrap'} bg-transparent px-1.5 py-2 leading-snug text-slate-900 outline-none placeholder:text-slate-400`}
@@ -626,7 +637,7 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
             <div key={r.id} className="flex flex-col gap-2" data-testid="home-ask-run">
               <MeBubble testId="home-ask-run-q">{r.q}</MeBubble>
               {r.result ? (
-                <CommandResultCard result={r.result} onContinue={() => continueRun(r.q, r.result as CommandResult)} onSay={(say) => setText(say)} />
+                <CommandResultCard result={r.result} onContinue={customer ? undefined : () => continueRun(r.q, r.result as CommandResult)} onSay={(say) => setText(say)} />
               ) : r.failed ? (
                 <BotRow ai={false}>
                   <p className="t-sub rounded-2xl rounded-tl-md border border-slate-200 bg-white px-3.5 py-3 text-danger-700">하지 못했어요 — 다시 말해 주세요</p>
@@ -658,7 +669,7 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
         <div className="mx-auto mt-4 flex w-full max-w-3xl flex-col gap-2" data-testid="home-quick" data-busy={quick.state.busy ? '1' : '0'}>
           <MeBubble>{quick.state.q}</MeBubble>
           {quick.state.result ? (
-            <CommandResultCard result={quick.state.result} testId="home-quick-card" onAction={quick.state.undo ? undefined : quick.act} onUndo={quick.state.undo ? quick.undo : undefined} onClose={quick.close} busy={quick.state.busy} />
+            <CommandResultCard result={quick.state.result} testId="home-quick-card" onAction={quick.state.undo ? undefined : quick.act} onUndo={quick.state.undo ? quick.undo : undefined} onClose={quick.close} busy={quick.state.busy} onSay={(say) => setText(say)} />
           ) : (
             <TypingBubble testId="home-quick-pending" name="도우미" label="하는 중" note="하는 중…" />
           )}
@@ -693,7 +704,7 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
             const Icon = ICON[s.icon]
             return (
               <li key={s.text} className="shrink-0">
-                <button type="button" onClick={() => send(s.text, s.clientId)} disabled={busy} className="tap t-sub inline-flex min-h-10 max-w-[18rem] items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 text-left text-slate-700 hover:border-brand-300 hover:bg-slate-50 sm:min-h-9" data-testid="home-ask-chip" data-icon={s.icon}>
+                <button type="button" onClick={() => (s.say ? submit(s.text) : send(s.text, s.clientId))} disabled={busy} className="tap t-sub inline-flex min-h-10 max-w-[18rem] items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 text-left text-slate-700 hover:border-brand-300 hover:bg-slate-50 sm:min-h-9" data-testid="home-ask-chip" data-icon={s.icon}>
                   <Icon aria-hidden="true" className="size-4 shrink-0 text-slate-500" />
                   <span className="truncate">{s.text}</span>
                 </button>
@@ -707,7 +718,7 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
             const Icon = ICON[s.icon]
             return (
               <li key={s.text}>
-                <button type="button" onClick={() => send(s.text, s.clientId)} disabled={busy} className="tap t-body flex w-full items-center gap-2.5 rounded-(--radius-control) px-3 py-2 text-left break-keep text-slate-700 hover:bg-slate-50" data-testid="home-ask-chip" data-icon={s.icon}>
+                <button type="button" onClick={() => (s.say ? submit(s.text) : send(s.text, s.clientId))} disabled={busy} className="tap t-body flex w-full items-center gap-2.5 rounded-(--radius-control) px-3 py-2 text-left break-keep text-slate-700 hover:bg-slate-50" data-testid="home-ask-chip" data-icon={s.icon}>
                   <Icon aria-hidden="true" className="size-4.5 shrink-0 text-slate-500" />
                   <span className="min-w-0 flex-1">{s.text}</span>
                 </button>

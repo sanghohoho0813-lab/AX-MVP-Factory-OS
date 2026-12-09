@@ -162,6 +162,8 @@ export interface SayGroup {
   says: string[]
   /** 전문 모듈 — 고객 계정(기본 OS)에는 안 보인다 */
   pro?: boolean
+  /** D-819 고객 계정에만 보이는 보기(요금제 · 이용 기간 — 대표 · 팀장 계정에는 없다) */
+  basicOnly?: boolean
 }
 
 /** 말로 시킬 수 있는 것 — 명령 길잡이가 실제로 알아듣는 말만 적는다(시험이 하나하나 길잡이에 넣어 본다) */
@@ -173,6 +175,9 @@ export const SAY_GROUPS: readonly SayGroup[] = [
   { label: '돈', says: ['이번 달 매출 얼마야', '주유비 6만 원 비용으로 적어 줘', '어제 택시비 2만 원 썼어', '정기 결제 뭐 있어'] },
   { label: '콘텐츠', says: ['오늘 콘텐츠 3개 뽑아 줘', '이번 주 뜨는 주제 뭐야'] },
   { label: '계산 · 판정', says: ['대표 월급 800 세금 20% 안으로 맞춰 줘', '가지급금 3억이면 손실 얼마야', '퇴직금 5억 근속 20년이면 세금 얼마야', '급여 계산기 열어 줘', '연구소 되는 업체 어디야', '맞는 공고 있는 업체 어디야'], pro: true },
+  // D-822 하는 법을 묻는 말 — 기능 안내 글 그대로 한 장(howCommand)
+  { label: '하는 법', says: ['업체 등록은 어떻게 해', '서류는 어떻게 받아', '상담 신청은 어떻게 받아', '휴대폰에서도 돼?', '고객 한꺼번에 등록하고 싶어'] },
+  { label: '계정', says: ['이용 기간 언제까지야', '문의하고 싶어', '비밀번호 바꾸고 싶어', '로그아웃 해 줘'], basicOnly: true },
   { label: '화면 · 그 밖에', says: ['일정 열어 줘', '방금 거 취소해 줘', '일정 화면은 뭐 하는 곳이야', '글자 크게 해 줘', '뒤로 가 줘', '맨 위로 가 줘', '새로 고침 해 줘', '백업 받아 줘', '테마 초록으로 바꿔 줘', '화면 넓게 해 줘', '메뉴 접어 줘'] },
 ]
 
@@ -200,10 +205,10 @@ const CLIENT_SAYS: readonly { say: (name: string) => string; pro?: boolean }[] =
 ]
 
 export function helpResult(basic: boolean, sampleClient = ''): CommandResult {
-  const groups = SAY_GROUPS.filter((g) => !(basic && g.pro))
+  const groups = SAY_GROUPS.filter((g) => !(basic && g.pro) && !(!basic && g.basicOnly))
   const name = sampleClient.replace(/\(주\)|㈜|주식회사/g, '').trim()
   const withClient = name ? CLIENT_SAYS.filter((c) => !(basic && c.pro)).map((c) => c.say(name)) : []
-  const says = [...groups.flatMap((g) => g.says.slice(0, 2)), ...withClient].slice(0, 36)
+  const says = [...groups.flatMap((g) => g.says.slice(0, 2)), ...withClient].slice(0, 38)
   return {
     kind: 'help',
     ok: true,
@@ -211,7 +216,7 @@ export function helpResult(basic: boolean, sampleClient = ''): CommandResult {
     heard: ['말로 시킬 수 있는 것'],
     rows: [],
     says,
-    notes: ['오늘 맨 위 · AI 비서 · 찾기 · 오른쪽 대화 판 어디서 말해도 같은 길이에요', '업체 이름을 같이 말하면 그 업체 일로 알아들어요'],
+    notes: [basic ? '오늘 맨 위 · 찾기 · 오른쪽 대화 판 어디서 말해도 같은 길이에요' : '오늘 맨 위 · AI 비서 · 찾기 · 오른쪽 대화 판 어디서 말해도 같은 길이에요', '업체 이름을 같이 말하면 그 업체 일로 알아들어요'],
     links: [{ label: '사용법 안내 열기', path: '/guide' }],
     aiText: '',
   }

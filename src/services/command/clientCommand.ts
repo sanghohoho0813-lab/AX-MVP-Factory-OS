@@ -10,6 +10,7 @@
  * 전문 모듈 판정은 고객 계정(기본 OS)에 닫는다(길잡이가 막는다 — D-563).
  */
 import type { ClientOpsRecord } from '../../types/clientOps'
+import { josa } from '../../lib/josa'
 import { SERVICE_KEYS, isServiceStarted } from '../../content/clientOpsCatalog'
 import { clientOpsProgress, missingDocumentsFor } from '../clientOpsAlerts'
 import { openRequests, requestProgress } from '../docRequests'
@@ -276,7 +277,7 @@ export function clientTextResult(ask: Extract<ClientAsk, { kind: 'text' }>, reco
     return {
       kind: 'client-text',
       ok: false,
-      title: ask.kinds.includes('docs') ? `${name}은 지금 부탁할 서류가 없어요` : `${name}에 지금 보낼 안내가 없어요 — 약속 전날 · 서류를 부탁한 지 3일 · 받을 날 즈음에 저절로 생겨요`,
+      title: ask.kinds.includes('docs') ? `${josa(name, '은/는')} 지금 부탁할 서류가 없어요` : `${name}에 지금 보낼 안내가 없어요 — 약속 전날 · 서류를 부탁한 지 3일 · 받을 날 즈음에 저절로 생겨요`,
       heard: [ask.heard],
       rows: [],
       links: [client],

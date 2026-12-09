@@ -13,7 +13,7 @@ import { MK_KNOWLEDGE, MK_KNOWLEDGE_META } from './mkKnowledge.js'
 import { finalRules, ideaJudgeBlock, judgeBlock } from './judge.js'
 import { SPEC_SAMPLES, SPEC_SAMPLES_META } from './specSamples.js'
 import { CONFIDENTIAL_RULES, sanitizeKnowledge, scrubBrand } from './guard.js'
-import { brandBlock, brandIdentity, CUSTOMER_NOTE, customerize, ownerBrandBlock } from './brand.js'
+import { BASIC_NOTE, brandBlock, brandIdentity, CUSTOMER_NOTE, customerize, ownerBrandBlock } from './brand.js'
 import { CUSTOMER_KB_EXCLUDE, customerChannelRules, customerInstruction, customerLabel, customerNoAx, customerPack, customerRadarRules } from './customerMarketing.js'
 
 /** SAAS-2 마케팅 · 브랜딩 화면(고객판 단추 지시 · 이름을 쓰는 곳) — ai-assist.js MARKETING_PAGES 와 같다 */
@@ -775,7 +775,7 @@ export const AUDIO_RULES = [
  */
 export function assistSystem(assist, opts = {}) {
   // SAAS-1 대표가 아닌 계정(팀장 · 구독 고객) — 그 사람 설정으로(대표 계정은 아래 그대로)
-  const customer = opts.customer ? { brand: opts.customer.brand || null } : null
+  const customer = opts.customer ? { brand: opts.customer.brand || null, basic: opts.customer.basic === true } : null
   // D-633 마케팅 채널 단추(레이더 · 스레드 · 릴스/틱톡 — 영상 받아 적기는 들린 그대로라 빼고)는 성공 공식 먼저 · 업은 이해만 · 나머지 자유
   const marketingFree = !assist.video && ['radar', 'threads', 'shorts'].includes(assist.page)
   const formulaOf = (radar, threads, shorts) => (assist.page === 'radar' ? radar : assist.page === 'threads' ? threads : shorts)
@@ -820,7 +820,9 @@ export function assistSystem(assist, opts = {}) {
     // D-555 AX 칸 · 줄을 빼고 나서 첫 줄(그 사람 이름 · 회사)을 넣는다 — 그 사람이 적은 글은 건드리지 않게
     const server = customerNoAx(customerize(body.join('\n'), customer.brand)).replace(ID, () => brandIdentity(customer.brand))
     const brand = brandBlock(customer.brand)
-    return scrubBrand([server, ...(brand.length ? ['', ...brand] : []), '', CUSTOMER_NOTE, ...tail].join('\n'))
+    // D-821 외부 구독 고객(전문 모듈이 닫힌 계정) — 닫힌 화면을 권하지 않게 한 줄(마케팅 단추는 고객판 규칙이 따로 있어 빼고)
+    const basicNote = customer.basic && !marketing ? [BASIC_NOTE] : []
+    return scrubBrand([server, ...(brand.length ? ['', ...brand] : []), '', CUSTOMER_NOTE, ...basicNote, ...tail].join('\n'))
   }
   // D-264 비공개 규칙이 맨 앞 · 마지막으로 쓰지 않는 이름 · 출처 이름을 한 번 더 지운다(대표 기준 글 포함)
   // D-754 대표가 내 정보 화면에 적은 것 — 지금 지시문 끝(출력 형식 앞)에 [내 정보] 로 더한다(적은 것이 없으면 예전과 같다)

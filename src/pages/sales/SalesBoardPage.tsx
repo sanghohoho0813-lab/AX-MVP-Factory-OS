@@ -748,7 +748,7 @@ function BoardContent({ workspaceId }: { workspaceId: string | null }) {
             <p className="mt-3 text-[1.2rem] font-bold text-slate-900">아직 영업 중인 업체가 없습니다</p>
             <p className="mx-auto mt-2 max-w-xl text-[1rem] break-keep text-slate-600">
               처음 연락한 업체를 <strong className="font-semibold">새 잠재고객</strong>으로 등록하면 여기서 미팅 · 제안 · 계약까지 단계를 옮기며 봅니다.
-              홈페이지 상담신청에서 만든 업체도 자동으로 '잠재 고객' 칸에 들어옵니다.
+              {customer ? "내 상담 신청 링크로 들어온 곳도 저절로 '잠재 고객' 칸에 들어옵니다." : "홈페이지 상담신청에서 만든 업체도 자동으로 '잠재 고객' 칸에 들어옵니다."}
             </p>
             <Button variant="primary" className="mt-5" onClick={() => setFormOpen(true)}>
               <CirclePlus aria-hidden="true" className="size-4" />첫 잠재고객 등록

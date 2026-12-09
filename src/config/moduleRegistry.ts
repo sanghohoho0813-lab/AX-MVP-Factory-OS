@@ -350,6 +350,27 @@ export function isCustomerHiddenPath(pathname: string): boolean {
   return MODULES.some((m) => m.enabled && CUSTOMER_HIDDEN_GROUPS.has(m.group) && moduleMatchLength(m, pathname) > 0)
 }
 
+/**
+ * D-819 고객 계정에 닫힌 화면을 부른 이름인가 — '정책자금' · '세금 계산기' · 'AI 비서' → 그 화면 이름(아니면 null).
+ * 메뉴와 같은 표에서 찾는다(닫힌 이름을 따로 적어 두지 않는다). 이름이 같거나, 세 글자 넘는 말이 서로를 품거나, 세 글자 넘는 첫 낱말이 같을 때만.
+ */
+export function customerClosedLabel(subject: string): string | null {
+  const squash = (v: string) => v.replace(/[\s·]+/g, '').toLowerCase()
+  const head = (v: string) => (v.trim().split(/[\s·]+/)[0] ?? '').toLowerCase()
+  const q = squash(subject)
+  if ([...q].length < 2) return null
+  let best: { label: string; score: number } | null = null
+  for (const m of MODULES) {
+    if (!m.enabled || !m.path || !isCustomerHiddenPath(m.path)) continue
+    const l = squash(m.label)
+    // 첫 낱말이 같은 것도 같은 화면으로('고용지원금 계산기' ↔ '고용지원금 관리') — 세 글자 넘는 낱말만
+    const lead = head(m.label)
+    const score = l === q ? 4 : [...q].length >= 3 && l.includes(q) ? 3 : [...l].length >= 3 && q.includes(l) ? 2 : [...lead].length >= 3 && lead === head(subject) ? 1 : 0
+    if (score > (best?.score ?? 0)) best = { label: m.label, score }
+  }
+  return best?.label ?? null
+}
+
 export function isPilotHiddenPath(pathname: string): boolean {
   // D-564 팀장 등급 계정(내부 팀장 · 구독 고객)에게는 마케팅 화면 — 레이더 · 스레드 · 릴스/틱톡 주소만 연다(config/pilotMarketing · AI 단추는 서버 권한대로)
   if (pilotMarketingScreens() && isCustomerMarketingPath(pathname)) return false

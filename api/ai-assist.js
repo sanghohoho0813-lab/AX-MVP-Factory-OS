@@ -198,7 +198,7 @@ class UsageError extends Error {
   }
 }
 
-async function runOnce(assist, choice, body, role, video = null, deadline = Date.now() + maxDurationMs() - AFTER_AI_MS, audio = null, onPreview = null, previewMode = 'head') {
+async function runOnce(assist, choice, body, role, video = null, deadline = Date.now() + maxDurationMs() - AFTER_AI_MS, audio = null, onPreview = null, previewMode = 'head', basic = false) {
   const key = providerKey(choice.provider)
   const base = providerBase(choice.provider)
   // D-264 화면 자료 · 물음 · 대표 기준에서도 쓰지 않는 이름 · 출처 이름을 지우고 보낸다
@@ -215,7 +215,7 @@ async function runOnce(assist, choice, body, role, video = null, deadline = Date
   const topicText = !assist.topicKb ? '' : topicPacks(ask).length ? ask : JSON.stringify(prev?.rows ?? '').slice(-2000)
   // SAAS-1 대표가 아닌 계정은 그 사람 브랜드 · AI 설정으로(대표 개인 정보 없이) — 예전 '팀장이 보냈다' 한 줄도 이 안에
   // D-754 대표 계정도 내 정보 화면에 적은 것을 [내 정보] 로 더한다(지금 지시문은 그대로)
-  const system = assistSystem(assist, { skill, topicText, customer: role === 'pilot' ? { brand } : null, owner: role === 'owner' ? { brand: cleanBrand(body.brand) } : null })
+  const system = assistSystem(assist, { skill, topicText, customer: role === 'pilot' ? { brand, basic } : null, owner: role === 'owner' ? { brand: cleanBrand(body.brand) } : null })
   // SAAS-2 고객 마케팅 — [요청] 줄의 단추 이름도 고객판('미래AI랩 맞춤' → '내 채널 맞춤')
   const built = buildAssistPrompt(customerMk ? { ...assist, label: customerLabel(assist.label, brand) } : assist, context, ask)
   const { sent } = built
@@ -507,7 +507,8 @@ export default async function handler(req, res) {
     }
     let run
     try {
-      run = await runOnce(assist, choice, body, who.role, video, deadline, audio, onPreview, previewMode)
+      // D-821 외부 구독 고객(팀장 등급인데 내부 팀장이 아님)에게는 '이 계정에서 되는 일' 안내를 지시문에 더한다
+      run = await runOnce(assist, choice, body, who.role, video, deadline, audio, onPreview, previewMode, pilot && !internal)
     } catch (e) {
       // AI 가 실패하면 센 것을 돌려준다 — 같은 요청 번호로 다시 해도 한 번만 센다
       if (charged) await releaseUsage(token, body.requestId)

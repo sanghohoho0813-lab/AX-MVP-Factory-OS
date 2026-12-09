@@ -8,6 +8,7 @@
  * 규칙 계산이다 — AI 가 아니다.
  */
 import { countOf, forbids, normalizeSpoken } from './spoken'
+import { josa } from '../../lib/josa'
 import type { CommandResult, CommandText } from './types'
 
 export type ContentPlatform = 'mix' | 'shorts' | 'threads' | 'long' | 'blog'
@@ -84,7 +85,7 @@ export interface ContentPick {
 
 export interface ContentDraftDeps {
   /** 뜨는 주제(강한 신호부터) */
-  picks: () => Promise<{ picks: ContentPick[]; sample: boolean; fetchedAt: number }>
+  picks: () => Promise<{ picks: ContentPick[]; sample: boolean; fetchedAt: number; needsStart?: boolean }>
   /** 주제 하나 → 형식별 규칙 초안 */
   draft: (pick: ContentPick, platform: Exclude<ContentPlatform, 'mix'> | 'mix', variant: number) => { title: string; body: string }
   now: number
@@ -110,11 +111,14 @@ export async function runContentCommand(cmd: ContentCommand, deps: ContentDraftD
   }
   let pool: ContentPick[]
   let note = ''
+  // D-820 내 분야를 아직 안 알려 준 계정(팀장 · 구독 고객) — 모두에게 같은 주제라고 먼저 말하고 알려 주는 길을 맨 앞에
+  let needsStart = false
   if (cmd.topic) {
     pool = [{ key: `custom:${cmd.topic}`, topic: cmd.topic, strength: '', why: '말씀하신 주제예요.' }]
   } else {
     const got = await deps.picks()
     pool = got.picks
+    needsStart = got.needsStart === true
     note = got.sample ? '유튜브 자료를 아직 못 받아 견본 자료로 골랐어요 — 콘텐츠 레이더를 한 번 열면 진짜 자료로 바뀌어요' : `${agoText(got.fetchedAt, deps.now)} 유튜브 자료 · 신호 강한 순`
   }
   if (pool.length === 0) {
@@ -132,12 +136,13 @@ export async function runContentCommand(cmd: ContentCommand, deps: ContentDraftD
   return {
     kind: 'content',
     ok: texts.length > 0,
-    title: cmd.topic ? `'${cmd.topic}' 로 ${PLATFORM_LABEL[cmd.platform]} ${texts.length}개를 뽑았어요` : `이번 주 가장 잘 뜨는 주제 ${texts.length}개로 ${PLATFORM_LABEL[cmd.platform]}를 뽑았어요${short ? ` — 뜨는 주제가 ${texts.length}개뿐이에요` : ''}`,
+    title: cmd.topic ? `'${cmd.topic}' 로 ${PLATFORM_LABEL[cmd.platform]} ${texts.length}개를 뽑았어요` : `이번 주 가장 잘 뜨는 주제 ${texts.length}개로 ${josa(PLATFORM_LABEL[cmd.platform], '을/를')} 뽑았어요${short ? ` — 뜨는 주제가 ${texts.length}개뿐이에요` : ''}`,
     heard: cmd.heard,
     rows: cmd.topic ? [] : pool.slice(0, texts.length).map((p, i) => ({ label: `${i + 1}위 · ${p.strength || '주제'}`, value: p.topic })),
     texts,
-    notes: [...(note ? [note] : []), '규칙으로 만든 초안이에요 — [대괄호] 칸은 공식 자료 · 실제 사례로 채운 뒤 올리세요'],
+    notes: [...(needsStart ? ['아직 내 분야를 안 알려 주셔서 누구에게나 같은 주제예요 — 이름 · 분야만 적으면 내 일에 맞는 주제로 바뀌어요'] : []), ...(note ? [note] : []), '규칙으로 만든 초안이에요 — [대괄호] 칸은 공식 자료 · 실제 사례로 채운 뒤 올리세요'],
     links: [
+      ...(needsStart ? [{ label: '내 분야 알려 주기', path: '/marketing' }] : []),
       ...(cmd.topic ? [{ label: '콘텐츠 묶음에서 열기', path: `/marketing?view=plan&pack=${encodeURIComponent(`custom:${cmd.topic}`)}` }] : pool[0] ? [{ label: '1위 묶음 열기', path: `/marketing?view=plan&pack=${encodeURIComponent(pool[0].key)}` }] : []),
       { label: '콘텐츠 레이더', path: '/marketing?view=plan' },
     ],

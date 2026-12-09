@@ -33,6 +33,8 @@ export function commandHandoff(
     /** 세금 계산기 대화창 — 급여 · 절세 설계 · 세금 계산기로 가는 말은 그 대화창이 답한다(가로채지 않음) */
     skipTax?: boolean
     skipContent?: boolean
+    /** D-822 모듈 · 작업 대화창 — 하는 법을 묻는 말('서류는 어떻게 올려')은 그 대화창이 그 모듈 이야기로 답한다(사용법 안내로 데려가지 않음) */
+    skipHow?: boolean
     /** 그 화면의 대화창이 업체 판정 줄을 스스로 붙인다(업체 화면 AI 도우미 · 모듈 대화창 — D-618 · D-745) — 판정 물음은 가로채지 않는다 */
     skipVerdict?: boolean
     clients?: readonly NamedClient[]
@@ -76,6 +78,14 @@ export function commandHandoff(
   if (plan.kind === 'client' && plan.ask.kind === 'verdict' && opts.skipVerdict) return null
   // D-769 방금 거 취소 · 설정 말은 그 자리에서 하는 일 — 다른 화면으로 넘기지 않는다(D-815 받는 대화창이 그 자리에서 하게 그대로 건넨다)
   if (plan.kind === 'undo') return { path: '', toast: '', label: '방금 한 일 되돌리기', undo: true }
+  // D-819 계정 말 — 요금제 · 로그아웃은 설정으로 데려간다(한 번 누르는 판은 오늘 대화창에) · 인사 · 닫힌 화면은 그 대화창이 그대로 답한다
+  if (plan.kind === 'account') {
+    if (plan.ask.kind === 'plan') return { path: '/settings', toast: '설정을 열었어요 — 이용 기간 · AI 사용량은 여기서 봐요', label: '요금제 · 이용 기간 보기' }
+    if (plan.ask.kind === 'signout') return { path: '/settings', toast: '로그아웃은 화면 왼쪽 아래(휴대폰은 더보기)의 [로그아웃] 을 눌러요', label: '로그아웃하는 곳' }
+    return null
+  }
+  // D-822 하는 법 — 다른 대화창에서는 사용법 안내의 그 기능 글로 데려간다(오늘 대화창 · AI 비서는 그 자리에서 한 장)
+  if (plan.kind === 'how') return opts.skipHow ? null : { path: `/guide?m=${encodeURIComponent(plan.ask.key)}`, toast: `${plan.ask.heard} — 사용법 안내를 열었어요`, label: `${plan.ask.heard} 보기` }
   if (plan.kind === 'setting') return { path: '', toast: '', label: plan.cmd.heard, setting: plan.cmd }
   // D-782 보고 있는 업체로 읽은 말 — 묻는 말은 그 대화창이 답한다(바꾸는 말만 넘긴다)
   if (focus && (plan.kind === 'client' || plan.kind === 'history')) return null

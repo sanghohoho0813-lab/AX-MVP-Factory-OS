@@ -3,7 +3,7 @@
  */
 
 import { useIsPilot, useViewingPilot } from '../../auth/osAccess'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { PageHeader } from '../../components/ui/PageHeader'
 import { Panel } from '../../components/ui/Panel'
@@ -29,7 +29,7 @@ import { TabNav, SettingRow, AppearancePanel, TextScalePanel, ModuleStartPanel, 
 import { SupabaseHealthPanel } from './SupabaseHealthPanel'
 import { GrowthStatusPanel } from './GrowthStatusPanel'
 import { GrowthCenterEntry } from './GrowthCenterEntry'
-import { updateMyName } from '../../auth/authService'
+import { updateMyName, updatePassword } from '../../auth/authService'
 import { AccountViewPanel, AccountViewRow } from './AccountViewPanel'
 import { BrandSettingsPanel } from './BrandSettingsPanel'
 import { AiUsagePanel } from './AiUsagePanel'
@@ -84,6 +84,79 @@ function NameEditor() {
       <Button variant="primary" onClick={() => void save()} disabled={saving} data-testid="name-save">
         {saving ? '저장 중…' : '이름 저장'}
       </Button>
+    </div>
+  )
+}
+
+/**
+ * D-819 비밀번호 바꾸기 — 로그인한 채로 바꾼다(예전에는 로그아웃해서 '비밀번호를 잊으셨나요' 로 메일을 받아야만 했다).
+ * 평소에는 한 줄(비밀번호 · [바꾸기]) — 누르면 새 비밀번호 두 칸. 규칙은 재설정 화면과 같다(6자 이상 · 두 칸이 같게).
+ * 대표가 팀장 화면을 보는 중에는 그리지 않는다(여기서 바꾸면 대표 계정 비밀번호가 바뀐다).
+ */
+function PasswordEditor({ open: openFirst = false }: { open?: boolean }) {
+  const { showToast } = useToast()
+  const viewing = useViewingPilot()
+  const [open, setOpen] = useState(openFirst)
+  const [pw, setPw] = useState('')
+  const [again, setAgain] = useState('')
+  const [error, setError] = useState('')
+  const [saving, setSaving] = useState(false)
+  const box = useRef<HTMLDivElement | null>(null)
+  useEffect(() => {
+    if (openFirst) {
+      setOpen(true)
+      box.current?.scrollIntoView({ block: 'center' })
+    }
+  }, [openFirst])
+  if (viewing) return null
+  const save = async () => {
+    if (pw.length < 6) return setError('비밀번호는 6자 이상으로 적어 주세요.')
+    if (pw !== again) return setError('두 칸이 서로 달라요 — 같은 비밀번호를 두 번 적어 주세요.')
+    setError('')
+    setSaving(true)
+    const r = await updatePassword(pw)
+    setSaving(false)
+    if (!r.ok) return setError(r.errorMessage ?? '바꾸지 못했어요 — 잠시 뒤 다시 해 주세요.')
+    setPw('')
+    setAgain('')
+    setOpen(false)
+    showToast('비밀번호를 바꿨어요 — 다음 로그인부터 새 비밀번호를 쓰세요.')
+  }
+  const input = 'mt-1 w-full rounded-(--radius-control) border border-slate-300 px-3 py-2.5 text-[1rem]'
+  return (
+    <div ref={box} className="flex flex-col gap-3 border-b border-slate-50 py-2.5 last:border-0" data-testid="password-editor" data-open={open ? '1' : '0'}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-[0.875rem] text-slate-500">비밀번호</span>
+        <button type="button" onClick={() => { setOpen((v) => !v); setError('') }} aria-expanded={open} className="tap inline-flex min-h-10 items-center rounded-full px-3 text-[0.875rem] font-semibold text-brand-700 hover:bg-slate-100" data-testid="password-toggle">
+          {open ? '닫기' : '바꾸기'}
+        </button>
+      </div>
+      {open && (
+        <form
+          className="flex flex-wrap items-end gap-3"
+          onSubmit={(e) => {
+            e.preventDefault()
+            void save()
+          }}
+        >
+          <label className="min-w-[10rem] flex-1 text-[0.875rem] text-slate-500">
+            새 비밀번호
+            <input type="password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} placeholder="6자 이상" className={input} data-testid="password-new" />
+          </label>
+          <label className="min-w-[10rem] flex-1 text-[0.875rem] text-slate-500">
+            한 번 더
+            <input type="password" autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} placeholder="같은 비밀번호" className={input} data-testid="password-again" />
+          </label>
+          <Button variant="primary" type="submit" disabled={saving || !pw || !again} data-testid="password-save">
+            {saving ? '바꾸는 중…' : '바꾸기'}
+          </Button>
+          {error && (
+            <p className="t-sub w-full text-danger-700" role="alert" data-testid="password-error">
+              {error}
+            </p>
+          )}
+        </form>
+      )}
     </div>
   )
 }
@@ -282,6 +355,8 @@ export function SupabaseSettingsView() {
   // D-550 알림 줄이 ?tab=data&focus=overwritten 으로 데려온다 — 처음 탭만 정하고 그 뒤는 누른 탭
   const [params] = useSearchParams()
   const focus = params.get('focus') ?? ''
+  // D-819 '비밀번호 바꾸고 싶어'(말) 는 ?pw=1 로 데려온다 — 그 칸을 펼친 채
+  const wantPw = params.get('pw') === '1'
   // D-635 종 '가입 신청' 은 ?tab=workspace&focus=signup 으로 데려온다
   // D-690 ?tab=system — 고객 화면 켜짐 점검(운영 SQL 뒤 안내서에서 바로 오게)
   const [tab, setTab] = useState<TabKey>(() => (params.get('tab') === 'data' ? 'data' : params.get('tab') === 'workspace' ? 'workspace' : params.get('tab') === 'system' ? 'system' : 'me'))
@@ -311,6 +386,7 @@ export function SupabaseSettingsView() {
         <Panel title="내 정보">
           <NameEditor />
           <SettingRow label="이메일">{session?.user.email ?? '—'}</SettingRow>
+          <PasswordEditor open={wantPw} />
           <SettingRow label="작업공간">{current?.workspace?.name ?? '—'}</SettingRow>
         </Panel>
         {/* L-27 · D-608 대표님의 내 고객 자료 보기 — 허락 · 닫기 · 거절 · 지난 기록(대표 계정이 구성원일 때만 · 서버 0026 뒤) */}
@@ -335,6 +411,7 @@ export function SupabaseSettingsView() {
           <Panel title="내 정보">
             <NameEditor />
             <SettingRow label="이메일">{session?.user.email ?? '—'}</SettingRow>
+            <PasswordEditor open={wantPw} />
             <SettingRow label="현재 작업공간">{current?.workspace?.name ?? '—'}</SettingRow>
             <SettingRow label="내 역할">{current ? roleLabel[current.role] : '—'}</SettingRow>
           </Panel>

@@ -31,6 +31,8 @@ import { nowAsk, type NowAsk } from './nowCommand'
 import { navCommand, type NavCommand } from './navCommand'
 import { docTick, sentTick, type DocTick, type SentTick } from './tickCommand'
 import { memoCommand, moneyWrite, refuseAsk, settingCommand, undoCommand, type MemoCommand, type MoneyWrite, type RefuseCommand, type SettingCommand } from './writeCommand'
+import { chatAsk, exportAsk, guideBareAsk, passwordAsk, planAsk, teamAsk, signoutAsk, supportAsk, type AccountAsk } from './accountCommand'
+import { bulkAsk, howAsk, type HowAsk } from './howCommand'
 
 export type CommandPlan =
   | { kind: 'todo'; items: TodoCommandItem[] }
@@ -80,6 +82,10 @@ export type CommandPlan =
   | { kind: 'nav'; cmd: NavCommand }
   /** D-777 말로 하지 않는 일(지우기) — 어디서 하는지만 알려 준다 */
   | { kind: 'refuse'; cmd: RefuseCommand }
+  /** D-819 계정 말 — 요금제 · 이용 기간 · 로그아웃(한 번 누르기) · 인사 · 이 계정에 닫힌 화면 */
+  | { kind: 'account'; ask: AccountAsk }
+  /** D-822 하는 법을 묻는 말 — 기능 안내 글 그대로 한 장(basic = 구독 고객용 글) */
+  | { kind: 'how'; ask: HowAsk; basic: boolean }
   | { kind: 'open'; path: string; label: string; heard: string; /** 열고 나서 알림 한 줄(없으면 '○○ 화면을 열었어요') */ toast?: string; /** 전문 모듈에서 나오는 화면(고객 계정에는 닫힘) */ pro?: boolean }
 
 export interface PlanContext {
@@ -99,6 +105,8 @@ export interface PlanContext {
 }
 
 /** 전문 모듈로 가는 일인가(고객 계정에는 닫힌 곳) */
+/** D-819 닫힌 화면 안내를 내는 말 — 분명히 열어 · 만들어 · 보여 달라고 한 말만 */
+const CLOSED_VERB = /(열어|열기|켜\s*줘|가\s*줘|가자|이동|보여\s*줘|보여\s*주세요|띄워|만들어|뽑아|써\s*줘|써\s*주세요|작성해|인쇄|출력|보내\s*줘|계산해|초대해|초대하고)/
 const isProModule = (p: CommandPlan): boolean => p.kind === 'salary' || p.kind === 'calc' || p.kind === 'design' || p.kind === 'grants' || (p.kind === 'list' && p.ask.key === 'module') || (p.kind === 'open' && (p.path.startsWith('/tools/') || p.pro === true)) || (p.kind === 'client' && p.ask.kind === 'verdict')
 
 const PAY = /(급여|월급|연봉|보수|실수령|인건비|봉급)/
@@ -190,7 +198,10 @@ const CALC_WORDS: readonly [string, RegExp, string][] = [
 
 export function planCommand(raw: string, ctx: PlanContext): CommandPlan | null {
   const plan = planAll(raw, ctx)
-  return plan && ctx.basic && isProModule(plan) ? null : plan
+  if (!plan || !ctx.basic || !isProModule(plan)) return plan
+  // D-819 고객 계정에 닫힌 화면을 '열어 줘 · 만들어 줘' 라고 하면 — 엉뚱한 AI 답 대신 '아직 열려 있지 않아요' 한 장(묻는 말 · 계산은 예전처럼 보통 물음으로)
+  // 시킨 말일 때만 — '가지급금 정리에 관심 있다고 하심' 같은 메모 · 묻는 말은 예전처럼 보통 물음으로(닫힌 화면 안내로 가로채지 않는다)
+  return plan.kind === 'open' && CLOSED_VERB.test(normalizeSpoken(raw)) ? { kind: 'account', ask: { kind: 'closed', heard: plan.heard, label: plan.label } } : null
 }
 
 function planAll(raw: string, ctx: PlanContext): CommandPlan | null {
@@ -205,6 +216,20 @@ function planAll(raw: string, ctx: PlanContext): CommandPlan | null {
   if (undoCommand(text)) return { kind: 'undo' }
   const setting = settingCommand(text)
   if (setting) return { kind: 'setting', cmd: setting }
+  // 0⁗′ 계정 말(D-819) — 문의 · 비밀번호 · 쓰는 법 · 내 자료 내려받기는 그 화면을 열고, 로그아웃은 한 번 누르게. 요금제 · 인사는 고객 계정만(대표 · 팀장 계정에는 요금제가 없고 AI 비서가 있다)
+  if (!named.length) {
+    if (/^(?:좀\s*)?도와\s*(?:줘요?|주세요)$|^헬프$|^help$/i.test(text)) return { kind: 'help', basic: ctx.basic === true }
+    if (supportAsk(text)) return { kind: 'open', path: '/support', label: '문의하기', heard: '문의하기 열기', toast: '문의하기를 열었어요 — 적어 보내면 운영자가 답해 드려요' }
+    if (passwordAsk(text)) return { kind: 'open', path: '/settings?pw=1', label: '비밀번호 바꾸기', heard: '비밀번호 바꾸는 곳 열기', toast: '설정을 열었어요 — 새 비밀번호를 두 번 적고 [바꾸기] 를 누르세요' }
+    if (guideBareAsk(text)) return { kind: 'open', path: '/guide', label: '사용법 안내', heard: '사용법 안내 열기' }
+    if (exportAsk(text)) return { kind: 'open', path: '/settings?tab=data', label: '내 자료 내려받기', heard: '자료 내려받는 곳 열기', toast: '설정 › 데이터를 열었어요 — [전체 내려받기] 를 누르세요' }
+    const out = signoutAsk(text)
+    if (out) return { kind: 'account', ask: out }
+    if (ctx.basic) {
+      const acct = planAsk(text) ?? teamAsk(text) ?? chatAsk(text)
+      if (acct) return { kind: 'account', ask: acct }
+    }
+  }
   // 0⁗ 화면 손짓(D-802) — '뒤로 가 줘' · '새로 고침 해 줘' · '맨 위로' · '인쇄해 줘'(그 말뿐일 때만)
   if (!named.length) {
     const nav = navCommand(text)
@@ -268,6 +293,8 @@ function planAll(raw: string, ctx: PlanContext): CommandPlan | null {
   // 1′ 할 일 끝내기 · 미루기(D-764) — '○○ 끝났어' · '○○ 내일로 미뤄 줘'
   const edit = todoEditCommand(text, ctx.today, ctx.clients, ctx.aliases ?? {})
   if (edit) return { kind: 'todo-edit', cmd: edit }
+  // 1″′ 여러 업체를 한 번에(D-822) — '고객 한꺼번에 등록하고 싶어' 가 이름이 '한꺼번에' 인 새 업체 창을 열던 것 · 엑셀 목록 붙여넣기 창으로
+  if (!named.length && bulkAsk(text) && !negated(text)) return { kind: 'open', path: '/ops/clients?bulk=1', label: '여러 업체 한 번에 등록', heard: '여러 업체 한 번에 등록', toast: '여러 업체 등록 창을 열었어요 — 엑셀에서 목록을 복사해 붙여넣으세요' }
   // 1″ 업체 등록(D-765) — 등록 창이 이름 · 대표 · 전화가 채워진 채로 · 이미 있는 이름이면 그 업체 화면
   const reg = registerCommand(text, ctx.clients, ctx.aliases ?? {})
   if (reg) {
@@ -388,6 +415,11 @@ function planAll(raw: string, ctx: PlanContext): CommandPlan | null {
     const c = CALC_WORDS.find(([, re]) => re.test(text))
     if (c) return { kind: 'open', path: `/tools/tax?m=calc&c=${c[0]}${clientId ? `&client=${encodeURIComponent(clientId)}` : ''}`, label: c[2], heard: `${c[2]} 열기` }
   }
+  // 끝 — 하는 법을 묻는 말(D-822 · 다른 길잡이가 받지 않은 말만 · 업체 이름이 없는 말만) → 기능 안내 글 그대로 한 장
+  if (!named.length && !ctx.skip?.includes('how')) {
+    const how = howAsk(text)
+    if (how) return { kind: 'how', ask: how, basic: ctx.basic === true }
+  }
   return null
 }
 
@@ -413,5 +445,6 @@ export function planHeard(p: CommandPlan): string {
   if (p.kind === 'undo') return '방금 한 일 되돌리기'
   if (p.kind === 'setting' || p.kind === 'nav') return p.cmd.heard
   if (p.kind === 'refuse') return '지우기(말로는 안 해요)'
+  if (p.kind === 'account' || p.kind === 'how') return p.ask.heard
   return p.heard
 }

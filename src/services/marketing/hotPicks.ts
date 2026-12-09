@@ -16,6 +16,7 @@ import { EMPTY_PREFS, briefOf, loadPrefs, type ChannelBrief, type RadarPrefs } f
 import { FIXED_TOPIC_IDS } from './noticeKeywords'
 import { interestTopics, wantsAi } from './interests'
 import { isMarketingCustomer } from './persona'
+import { isBrandEmpty, loadBrand } from '../brandProfile'
 
 /** 꺼 둔 채널은 계산에서 뺀다(내 채널은 끌 수 없다) */
 export function withoutDisabled(feed: YtFeed, overrides: Readonly<Record<string, { enabled?: boolean }>>): YtFeed {
@@ -61,6 +62,8 @@ export interface HotPicks {
   sample: boolean
   /** 자료를 받은 때(ms · 견본이면 0) */
   fetchedAt: number
+  /** D-820 팀장 · 구독 고객이 아직 내 분야 · 관심 분야를 안 알려 줬나(마케팅 첫 화면의 '내 채널부터' 칸과 같은 조건) */
+  needsStart: boolean
 }
 
 /** 지금 '이번 주 뜨는 주제'(강한 신호부터 최대 10개) */
@@ -74,6 +77,8 @@ export async function hotPicksNow(workspaceId: string | null): Promise<HotPicks>
   }
   const groups = Object.fromEntries((p.added ?? []).map((a) => [a.id, a.group]))
   const feed = cache ? mergeFeeds(cache.feed, readExtraFeed(), groups) : sampleFeed()
-  const { picks, brief } = rankHotPicks(feed, p, isMarketingCustomer(), readBrandChoice())
-  return { picks, brief, sample: !cache, fetchedAt: cache?.fetchedAt ?? 0 }
+  const customer = isMarketingCustomer()
+  const { picks, brief } = rankHotPicks(feed, p, customer, readBrandChoice())
+  const needsStart = customer && (p.interests ?? []).length === 0 && isBrandEmpty(await loadBrand(workspaceId).catch(() => null))
+  return { picks, brief, sample: !cache, fetchedAt: cache?.fetchedAt ?? 0, needsStart }
 }
