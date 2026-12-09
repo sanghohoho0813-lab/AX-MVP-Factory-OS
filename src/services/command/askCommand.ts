@@ -11,6 +11,7 @@
 import type { JournalEntry } from '../../types/bridge'
 import type { ClientOpsRecord } from '../../types/clientOps'
 import type { CostCategory, CostLine, Expense, FinanceSettings, Income, MonthSummary, Subscription } from '../finance/financeCore'
+import { particle, quoted } from '../../lib/josa'
 import { dropLeadFiller } from '../homeAsk/todoCommand'
 import { dailyDoneOn, isDailyTodo } from '../journalKind'
 import type { OutboundNotice } from '../outbound'
@@ -144,12 +145,13 @@ export function spendResult(ask: SpendAsk, lines: readonly CostLine[]): CommandR
   return {
     kind: 'money',
     ok: true,
-    title: hit.length ? `${ask.label} ${what} ${won(sum)} — ${hit.length}건` : `${ask.label} ${what}${ask.what ? '로' : '으로'} 적힌 것이 없어요`,
+    // D-858 조사는 받침을 보고('커피값으로 · 월급으로 · 택시비로 · 월세로')
+    title: hit.length ? `${ask.label} ${what} ${won(sum)} — ${hit.length}건` : `${ask.label} ${what}${particle(what, '으로/로')} 적힌 것이 없어요`,
     heard: [`${ask.label} ${what}`],
     rows,
     notes: [
       ...(hit.length > 8 ? [`${hit.length - 8}건 더 있어요 — 매출 · 비용 화면에서 모두 보세요`] : []),
-      ask.word ? `이름에 '${ask.word}' 가 든 줄만 셌어요` : '매출 · 비용 화면의 줄 그대로예요(직접 적은 쓴 돈 · 정기 결제)',
+      ask.word ? `이름에 ${quoted(ask.word, '이/가')} 든 줄만 셌어요` : '매출 · 비용 화면의 줄 그대로예요(직접 적은 쓴 돈 · 정기 결제)',
       ...(hit.length === 0 ? ["쓴 돈은 '택시비 2만 원 썼어' 처럼 말하면 적혀요"] : []),
     ],
     links: [{ label: '매출 · 비용 열기', path: '/money' }],
@@ -400,7 +402,7 @@ export function helpResult(basic: boolean, sampleClient = ''): CommandResult {
     heard: ['말로 시킬 수 있는 것'],
     rows: [],
     says,
-    notes: [basic ? '오늘 맨 위 · 찾기 · 오른쪽 대화 판 어디서 말해도 같은 길이에요' : '오늘 맨 위 · AI 비서 · 찾기 · 오른쪽 대화 판 어디서 말해도 같은 길이에요', '업체 이름을 같이 말하면 그 업체 일로 알아들어요'],
+    notes: [basic ? '오늘 맨 위 · 찾기 · 오른쪽 대화 판 어디서 말해도 같은 길이에요' : '오늘 맨 위 · AI 비서 · 찾기 · 오른쪽 대화 판 어디서 말해도 같은 길이에요', '업체 이름을 같이 말하면 그 업체 일로 알아들어요', "이어서 짧게 물어도 돼요 — '내일은? · 교통비는? · 서류는?'"],
     links: [{ label: '사용법 안내 열기', path: '/guide' }],
     aiText: '',
   }

@@ -19,6 +19,8 @@ export interface ScheduleQuery {
   lateOnly?: boolean
   /** D-811 '○○ 할 일 뭐 있어' — 그 업체에 걸린 남은 할 일 · 다음 약속만(때를 말하지 않았을 때 — 길잡이가 붙인다) */
   clientId?: string
+  /** D-859 업체와 때를 같이 말한 말('내일 ○○ 할 일 뭐 있어 · 이번 주 ○○ 일정') — 그 업체 것 가운데 그 기간(from ~ to) 것만 */
+  dated?: boolean
   /** D-814 '매일 하는 일 뭐야' — 매일 고정 할 일만(오늘 했는지 같이) */
   dailyOnly?: boolean
 }
@@ -176,19 +178,26 @@ export function scheduleAnswer(q: ScheduleQuery, entries: readonly JournalEntry[
   if (q.clientId) {
     const c = clients.find((x) => x.id === q.clientId)
     const cname = c?.companyName ?? '업체'
-    const mine = todos.filter((e) => e.clientId === q.clientId && !e.completed).sort((a, b) => (a.dueDate || '9999').localeCompare(b.dueDate || '9999'))
+    // D-859 때를 같이 말했으면 그 기간 것만 · '밀린' 이면 기한이 지난 것만(전에는 업체를 잊고 그날 · 밀린 전체를 보여 줬다)
+    const inSpan = (d: string | undefined | null) => !!d && d >= q.from && d <= q.to
+    const mine = todos
+      .filter((e) => e.clientId === q.clientId && !e.completed && (q.lateOnly ? !!e.dueDate && e.dueDate < today : q.dated ? inSpan(e.dueDate) : true))
+      .sort((a, b) => (a.dueDate || '9999').localeCompare(b.dueDate || '9999'))
     const crow: CommandRow[] = mine.map((e) => ({
       label: !e.dueDate ? '할 일' : e.dueDate < today ? `늦음 · ${Number(e.dueDate.slice(5, 7))}/${Number(e.dueDate.slice(8))}` : e.dueDate === today ? '오늘' : `${Number(e.dueDate.slice(5, 7))}/${Number(e.dueDate.slice(8))}`,
       value: e.content,
       ...(e.dueDate && e.dueDate < today ? { strong: true } : {}),
     }))
-    const hasNext = !!(c && !c.archivedAt && c.nextAction)
+    const hasNext = !!(c && !c.archivedAt && c.nextAction) && !q.lateOnly && (!q.dated || inSpan(c!.nextActionDueDate))
+    const span = q.lateOnly ? '밀린 일' : q.dated ? q.label : ''
     if (hasNext) crow.push({ label: c!.nextActionDueDate ? `${Number(c!.nextActionDueDate.slice(5, 7))}/${Number(c!.nextActionDueDate.slice(8))} 다음 약속` : '다음 할 일', value: c!.nextAction ?? '' })
     return {
       kind: 'schedule',
       ok: true,
-      title: crow.length === 0 ? `${cname} — 남은 할 일 · 잡힌 약속이 없어요` : `${cname} — 남은 할 일 ${mine.length}개${hasNext ? ' · 다음 약속 있음' : ''}`,
-      heard: [`${cname} 할 일 · 약속`],
+      title: span
+        ? crow.length === 0 ? `${cname} — ${span}${q.lateOnly ? '이' : ' 잡힌 일이'} 없어요` : `${cname} — ${span} ${q.lateOnly ? `${mine.length}개` : `할 일 ${mine.length}개${hasNext ? ' · 약속 있음' : ''}`}`
+        : crow.length === 0 ? `${cname} — 남은 할 일 · 잡힌 약속이 없어요` : `${cname} — 남은 할 일 ${mine.length}개${hasNext ? ' · 다음 약속 있음' : ''}`,
+      heard: [span ? `${cname} ${span}` : `${cname} 할 일 · 약속`],
       rows: crow.slice(0, 20),
       notes: crow.length > 20 ? [`${crow.length - 20}개 더 있어요 — 업체 화면에서 모두 보세요`] : undefined,
       links: [

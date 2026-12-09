@@ -1345,7 +1345,18 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
       const late = scheduleAnswer({ from: T, to: T, label: '밀린', lateOnly: true }, entries, clients, T)
       check('D-811 밀린 일 한 장 — 기한 지난 안 끝낸 할 일만(오래된 것부터 · 끝낸 것 · 앞날 것은 안 셈) + 날짜가 지난 업체 약속 · 없으면 없다고', late.title === '밀린 할 일 2개 · 날짜가 지난 업체 약속 1개' && late.rows.length === 3 && late.rows[0].value === '세무사 통화' && late.rows[1].value.startsWith('견적서 보내기') && late.rows[2].value.includes('한빛푸드') && !late.rows.some((r) => /끝낸 일|은행 방문/.test(r.value)) && scheduleAnswer({ from: T, to: T, label: '밀린', lateOnly: true }, [], [], T).title === '밀린 일이 없어요', { title: late.title, rows: late.rows })
       const mine = scheduleAnswer({ from: T, to: T, label: '한솔테크(주)', clientId: 'c3' }, entries, clients, T)
-      check("D-811 '○○ 할 일 뭐 있어' — 그 업체에 걸린 남은 할 일만(늦은 것 먼저 · 기한 없는 것은 뒤 · 다른 업체 것 0) + 다음 약속 · [업체 화면 열기]", sk('한솔테크 할 일 뭐 있어') === 'schedule:client:c3' && sk('한솔테크 일정 뭐 있어') === 'schedule:client:c3' && sk('한솔테크 다음 할 일 뭐야') === 'schedule:client:c3' && sk('한솔테크 내일 일정 뭐 있어') === 'schedule:내일' && sk('한솔테크 다음 약속 언제야') === 'client:info:next' && mine.title === '한솔테크(주) — 남은 할 일 3개 · 다음 약속 있음' && mine.rows.length === 4 && mine.rows[0].label.startsWith('늦음') && mine.rows[0].value === '견적서 보내기' && mine.rows[2].value === '계약서 초안' && mine.rows[3].label === '12/15 다음 약속' && !mine.rows.some((r) => /남의 일|세무사/.test(r.value)) && mine.links[0].path === '/ops/clients/c3', { a: sk('한솔테크 할 일 뭐 있어'), b: sk('한솔테크 내일 일정 뭐 있어'), title: mine.title, rows: mine.rows })
+      check("D-811 '○○ 할 일 뭐 있어' — 그 업체에 걸린 남은 할 일만(늦은 것 먼저 · 기한 없는 것은 뒤 · 다른 업체 것 0) + 다음 약속 · [업체 화면 열기]", sk('한솔테크 할 일 뭐 있어') === 'schedule:client:c3' && sk('한솔테크 일정 뭐 있어') === 'schedule:client:c3' && sk('한솔테크 다음 할 일 뭐야') === 'schedule:client:c3' && sk('한솔테크 내일 일정 뭐 있어') === 'schedule:client:c3' && sk('한솔테크 다음 약속 언제야') === 'client:info:next' && mine.title === '한솔테크(주) — 남은 할 일 3개 · 다음 약속 있음' && mine.rows.length === 4 && mine.rows[0].label.startsWith('늦음') && mine.rows[0].value === '견적서 보내기' && mine.rows[2].value === '계약서 초안' && mine.rows[3].label === '12/15 다음 약속' && !mine.rows.some((r) => /남의 일|세무사/.test(r.value)) && mine.links[0].path === '/ops/clients/c3', { a: sk('한솔테크 할 일 뭐 있어'), b: sk('한솔테크 내일 일정 뭐 있어'), title: mine.title, rows: mine.rows })
+      // D-859 업체와 때를 같이 말한 말 — 그 업체 것 가운데 그때 것만(전에는 업체를 잊고 그날 전체 · 밀린 전체)
+      const qOf = (q: string) => { const p = planCommand(normalizeSpoken(q), { today: T, clients: cs }); return p?.kind === 'schedule' ? p.query : null }
+      const week = scheduleAnswer({ from: '2026-12-09', to: '2026-12-13', label: '이번 주', clientId: 'c3', dated: true }, entries, clients, T)
+      const tomorrow = scheduleAnswer({ from: '2026-12-10', to: '2026-12-10', label: '내일', clientId: 'c3', dated: true }, entries, clients, T)
+      const lateMine = scheduleAnswer({ from: T, to: T, label: '밀린', lateOnly: true, clientId: 'c3' }, entries, clients, T)
+      check(
+        "D-859 '내일 ○○ 할 일 뭐 있어 · 이번 주 ○○ 일정 · ○○ 밀린 일 뭐야' — 그 업체 것 가운데 그때 것만 · 없으면 없다고(다른 업체 것 · 다른 날 것 0)",
+        qOf('내일 한솔테크 할 일 뭐 있어')?.clientId === 'c3' && qOf('내일 한솔테크 할 일 뭐 있어')?.dated === true && qOf('내일 한솔테크 할 일 뭐 있어')?.from === '2026-12-10' && qOf('한솔테크 이번 주 일정 뭐 있어')?.clientId === 'c3' && qOf('한솔테크 밀린 일 뭐야')?.clientId === 'c3' && qOf('한솔테크 밀린 일 뭐야')?.lateOnly === true && qOf('한솔테크 할 일 뭐 있어')?.dated !== true && qOf('내일 일정 뭐 있어')?.clientId === undefined &&
+          week.title === '한솔테크(주) — 이번 주 할 일 1개' && week.rows.length === 1 && week.rows[0].value === '은행 방문' && tomorrow.title === '한솔테크(주) — 내일 잡힌 일이 없어요' && tomorrow.rows.length === 0 && lateMine.title === '한솔테크(주) — 밀린 일 1개' && lateMine.rows.length === 1 && lateMine.rows[0].value === '견적서 보내기',
+        { week: week.title, tomorrow: tomorrow.title, late: lateMine.title, q: qOf('내일 한솔테크 할 일 뭐 있어') },
+      )
     }
     {
       const rec = normalizeClientOps({ id: 'c3', companyName: '한솔테크(주)', status: 'waiting', sales: { stage: 'm2done' } } as never)
@@ -2132,6 +2143,14 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
     ['월급 600인데 세금 얼마 나가', 'salary'], ['급여 얼마 줘야 해', 'salary'], ['대표 급여 얼마가 좋아', 'salary'], ['이번 달 월급 얼마야', 'salary'],
     ['수수료 얼마야', 'null'], ['이번 달 비용 얼마야', '(전체)'], ['이번 달 얼마 썼어', '(전체)'], ['음료 얼마 썼어', '(전체)'], ['월급 300만 원 줬어', 'money-write'], ['급여 300만 원 비용으로 적어 줘', 'money-write'],
   ]
+  // 없을 때의 글 — 조사는 받침을 보고('커피값으로 · 월급으로 · 택시비로 · 월세로') · 따옴표 낱말 뒤 '이/가'
+  const { spendAsk, spendResult, helpResult } = await import('../command/askCommand')
+  const none = (q: string) => spendResult(spendAsk(q, '2026-12-09')!, [])
+  check(
+    "D-858 쓴 돈이 없을 때의 글: '커피값으로 · 월급으로 · 택시비로 · 월세로 적힌 것이 없어요'(전에는 '커피값로') · \"이름에 '보험'이 든 줄만\" · 도움말에 이어 묻기 한 줄",
+    /커피값으로 적힌/.test(none('커피값 얼마 썼어').title) && /월급으로 적힌/.test(none('지난달 월급 얼마 줬어').title) && /택시비로 적힌/.test(none('택시비 얼마 썼어').title) && /월세로 적힌/.test(none('월세 얼마 나갔어').title) && none('보험료 얼마 썼어').notes?.some((n) => n.includes("'보험'이 든 줄만")) === true && none('택시비 얼마 썼어').notes?.some((n) => n.includes("'택시'가 든 줄만")) === true && helpResult(true).notes?.some((n) => n.includes('이어서 짧게')) === true,
+    [none('커피값 얼마 썼어').title, none('지난달 월급 얼마 줬어').title, none('보험료 얼마 썼어').notes],
+  )
   check(
     "D-858 쓴 돈 이름: '보험료 · 임대료 · 수수료 얼마 썼어' · '월세 얼마 나갔어' · '접대비 얼마 썼어'(대비 ≠ 견주는 말) · '급여 · 인건비 · 월급 얼마 나갔어' → 그 이름의 줄만(전에는 이번 달 전체 · 급여 계산) · 급여 계산('월급 600인데 세금') · 받을 돈일 수 있는 '수수료 얼마야' · 돈 적기는 그대로",
     named.every(([q, w]) => wordOf(q) === w) && kept.every(([q, w]) => wordOf(q) === w),
