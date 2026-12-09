@@ -150,9 +150,13 @@ const wordsOf = (rest: string): string[] =>
     .slice(0, 8)
 
 /** 이 말이 할 일 끝내기 · 옮기기인가 — 아니면 null(다른 길잡이가 본다) */
+/** D-862 고맙다는 인사('수고했어 · 고생했어 · 애썼어')는 끝낸 일이 아니다 — '수고' 가 든 할 일을 끝낸 것으로 읽지 않게 */
+const THANKS = /^(?:오늘(?:도)?\s*|정말\s*|진짜\s*|너무\s*|덕분에\s*)*(?:수고|고생|애)\s*(?:많이\s*)?(?:많았|했|하셨|썼|쓰셨)[가-힣]{0,6}\s*[.!~]*$/
+
 export function todoEditCommand(text: string, today: string, clients: readonly NamedClient[] = [], aliases: Readonly<Record<string, string>> = {}): TodoEditCommand | null {
   const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim()).replace(/^[?,.!~\s]+/, '').trim()
   if (t.length < 4 || t.length > 80 || QUESTION.test(t)) return null
+  if (THANKS.test(t)) return null
   // D-804 '안 끝났어 · 아직 못 했어 · 미루지 마' 는 끝내라 · 옮기라는 말이 아니다('못 한 할 일 다 오늘로' 의 '못 한' 은 꾸미는 말이라 그대로)
   // D-807 '완료해도 돼 · 미뤄야 해' 도 시킨 말이 아니다
   // D-849 끝낸 할 일을 다시 여는 말은 부정문이 아니다('안 끝난 걸로 해 줘 · 완료 취소해 줘') — 부정문 검사보다 먼저 본다
