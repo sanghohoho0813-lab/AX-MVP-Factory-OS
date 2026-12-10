@@ -115,7 +115,7 @@ globalThis.fetch = async (input, init = {}) => {
     if (slow) await new Promise((r) => setTimeout(r, slow))
     // 지금 물은 말([대표가 더 묻는 것] 뒤)로만 답을 고른다 — 앞선 대화에 나온 말에 끌려가지 않게
     const asked = user.split('[대표가 더 묻는 것]').at(-1) ?? ''
-    const ans = sys.includes('(threads.write') ? ANSWER_THREADS : sys.includes('(client.ask') ? ANSWER_CLIENT_ASK : !sys.includes('(assistant.chat') ? { headline: '다른 단추', items: [] } : asked.includes('어떻게 됐어') ? ANSWER_CLAIM : asked.includes('녹취') ? ANSWER_ATT : asked.includes('정책자금') ? ANSWER_MAIN : ANSWER_PLAIN
+    const ans = sys.includes('(threads.write') ? ANSWER_THREADS : sys.includes('(client.ask') ? ANSWER_CLIENT_ASK : !sys.includes('(assistant.chat') ? { headline: '다른 단추', items: [] } : asked.includes('어떻게 됐어') ? ANSWER_CLAIM : asked.includes('할일제안') ? { headline: '통화 내용을 정리했어요. 다음 주 미팅을 할 일로 넣을까요?', items: [], next: ['할 일로 넣어 줘'] } : asked.includes('녹취') ? ANSWER_ATT : asked.includes('정책자금') ? ANSWER_MAIN : ANSWER_PLAIN
     return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(ans) }] }, finishReason: 'STOP' }], usageMetadata: { promptTokenCount: 3100, candidatesTokenCount: 420 } }), { status: 200 })
   }
   if (/\/models(\?|$)/.test(url)) return new Response(JSON.stringify({ models: [], data: [] }), { status: 200 })
@@ -631,6 +631,16 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   const y2 = await page.getByTestId('as-cmd').last().innerText().catch(() => '')
   check("Y2 열린 창에서 파일을 고르면 '한솔테크(주) 서류함에 넣었어요' · 이 대화가 그 업체에 묶임 · AI 부름 0", y2.includes('한솔테크(주) 서류함에 넣었어요') && y2.includes('벤처기업확인서_오후.txt') && (await page.getByTestId('as-client').innerText()).includes('한솔테크') && chatCalls() === cY, y2.slice(0, 200))
   await shot(page, 'pc-vault-later')
+  // 앞 답이 '할 일로 넣을까요' 였으면 "넣어줘" 는 그 이야기다 — 파일을 붙인 대화여도 서류함으로 읽지 않는다(예전처럼 대화로)
+  await page.getByTestId('as-new').click()
+  await page.getByTestId('as-file-input').setInputFiles({ name: '통화메모.txt', mimeType: 'text/plain', buffer: Buffer.from('통화 메모\n다음 주 화요일에 다시 미팅하기로 함.', 'utf8') })
+  await page.waitForFunction(() => /통화메모/.test(document.querySelector('[data-testid="as-files"]')?.textContent ?? ''), null, { timeout: 15000 }).catch(() => undefined)
+  await send(page, '할일제안 정리해줘')
+  const cZ = chatCalls()
+  const nZ = await page.getByTestId('as-cmd').count()
+  await send(page, '넣어줘').catch(() => undefined)
+  const zThread = await page.getByTestId('as-thread').innerText()
+  check('Y3 앞 답이 "할 일로 넣을까요" 였으면 "넣어줘" 는 서류함이 아님 — 서류 올리기 창 0 · 서류함 카드 0 · 대화가 받음', (await page.getByTestId('bulk-drop').count()) === 0 && (await page.getByTestId('as-cmd').count()) === nZ && !zThread.includes('어느 업체 서류인지') && chatCalls() === cZ + 1, { calls: chatCalls() - cZ, cmds: (await page.getByTestId('as-cmd').count()) - nZ })
 
   // D-715 녹취록 · 서류 아무 형식이나 — 워드(서류함과 같은 읽기 부품) · 자막(번호 · 시각 줄 빼고) · 녹음 파일은 안내 한 줄
   await page.getByTestId('as-new').click()

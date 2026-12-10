@@ -540,10 +540,11 @@ export function AssistantPage() {
     const lastBot = [...start.messages].reverse().find((m) => m.role === 'assistant' && !m.old)
     const pend0 = pendingVault.current[start.id]
     const pend = pend0 && Date.now() - pend0.at < PENDING_VAULT_MS ? pend0 : null
-    const botText = lastBot?.text ?? ''
+    const botText = `${lastBot?.text ?? ''} ${(lastBot?.answer?.next ?? []).join(' ')}`
+    // 앞 답이 다른 곳에 넣자고 한 것이면('할 일로 넣을까요 · 일정에 추가') '넣어줘' 는 그 이야기다 — 서류함으로 읽지 않는다(예전처럼 대화로)
+    const elsewhere = /(할\s*일|일정|기억|메모|캘린더)[^.\n]{0,16}(넣|추가|등록|저장)/.test(botText)
     const recent =
-      !!lastWith &&
-      (lastMine === lastWith || !!pend || (!!lastMine && fileAsk(lastMine.text, { hasEarlier: true }) !== null) || (/(서류\s*함|서류\s*올리기|첨부)/.test(botText) && !/(할\s*일|일정|기억|메모)[^.\n]{0,12}(넣|추가|등록|저장)/.test(botText)))
+      !!lastWith && (!!pend || (!elsewhere && (lastMine === lastWith || (!!lastMine && fileAsk(lastMine.text, { hasEarlier: true }) !== null) || /(서류\s*함|서류\s*올리기|첨부)/.test(botText))))
     let asked = !plain && question ? fileAsk(question, { hasFile: attach.length > 0, hasEarlier: !!lastWith, recent }) : null
     if (!asked && !plain && pend && attach.length > 0 && (!question || REATTACHED.test(question))) asked = 'vault'
     if (asked) {
