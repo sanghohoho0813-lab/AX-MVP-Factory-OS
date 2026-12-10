@@ -295,6 +295,8 @@ export function matchTodoEdit(cmd: TodoEditCommand, entries: readonly JournalEnt
   if (cmd.all) return { picked: scored.slice(0, 30).map((x) => x.e), choices: [] }
   const top = scored[0]
   const ties = scored.filter((x) => x.s === top.s)
+  // D-866 무엇인지 하나도 말하지 않은 끝내기('완료해 줘 · 끝내 줘 · 체크해 줘' — 낱말 · 업체 · 날 없음)는 남은 할 일이 하나뿐이어도 바로 끝내지 않는다 — 한 번 누르게
+  if (cmd.action === 'done' && !want.length && !cmd.clientId && cmd.scope === 'any') return { picked: [], choices: ties.slice(0, 5).map((x) => x.e) }
   // 낱말이 하나도 없으면(업체 · 오늘로만) 한 줄일 때만 바로
   if (ties.length === 1 && (want.length > 0 || scored.length === 1)) return { picked: [top.e], choices: [] }
   // 같은 점수 · 같은 글이 여럿(같은 할 일을 여러 날에 적어 둠) — 가장 가까운 날 하나

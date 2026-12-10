@@ -210,7 +210,15 @@ export async function runCommand(plan: CommandPlan, env: RunEnv): Promise<Comman
       const entries = await env.loadJournal().catch(() => [] as JournalEntry[])
       const live = (env.records ?? []).filter((r) => !r.archivedAt)
       const late = live.map((r) => ({ name: r.companyName, overdue: moneyPlanOf(r, env.today).overdue })).filter((x) => x.overdue > 0).sort((a, b) => b.overdue - a.overdue)
-      result = briefResult({ today: env.today, entries, clients: env.clients, notices: outboundNotices(env.records ?? [], env.today), kindWord: NOTICE_KIND_WORD, overdue: { count: late.length, sum: late.reduce((s, x) => s + x.overdue, 0), first: late[0]?.name ?? '' } })
+      const brief = { today: env.today, entries, clients: env.clients, notices: outboundNotices(env.records ?? [], env.today), kindWord: NOTICE_KIND_WORD, overdue: { count: late.length, sum: late.reduce((s, x) => s + x.overdue, 0), first: late[0]?.name ?? '' } }
+      if (plan.wrap) {
+        // D-866 하루 마무리 — 오늘 한 것은 한 일 돌아보기(D-801 · weekSection)와 같은 줄에서 끝낸 할 일 · 남긴 기록만(아직 안 끝낸 할 일은 '남은 것' 쪽)
+        const [{ wrapResult }, { weekSection }] = await Promise.all([import('./askCommand'), import('../assistant/turn')])
+        const rows = ((weekSection(entries, env.records ?? [], env.today, '오늘 한 일', { from: env.today, to: env.today, label: '오늘' })?.rows ?? []) as Record<string, string>[]).filter((r) => r.상태 === '끝냄' || r.상태 === '')
+        const t = new Date(`${env.today}T00:00:00Z`)
+        t.setUTCDate(t.getUTCDate() + 1)
+        result = wrapResult({ ...brief, did: { total: rows.length, finished: rows.filter((r) => r.상태 === '끝냄').length, latest: rows[rows.length - 1]?.내용 ?? '' }, tomorrow: t.toISOString().slice(0, 10) })
+      } else result = briefResult(brief)
     } else if (plan.kind === 'help') {
       const { helpResult } = await import('./askCommand')
       result = helpResult(plan.basic, (env.records ?? []).find((r) => !r.archivedAt)?.companyName ?? '')

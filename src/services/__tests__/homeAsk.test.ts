@@ -2452,6 +2452,74 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   )
 }
 
+// ---------- D-866 하루 마무리 한 장 — 무엇인지 안 말한 '마무리' 는 할 일 끝내기가 아니다 ----------
+{
+  const { planCommand } = await import('../command/router')
+  const { wrapResult } = await import('../command/askCommand')
+  const { matchTodoEdit, todoEditCommand } = await import('../homeAsk/todoEdit')
+  const D = '2026-12-10'
+  const cs = [{ id: 'c1', companyName: '한솔테크(주)' }]
+  const rd = (q: string) => {
+    const x = planCommand(q, { today: D, clients: cs })
+    return x?.kind === 'brief' ? (x.wrap ? 'wrap' : 'brief') : x?.kind === 'todo-edit' ? `edit:${x.cmd.action}:${x.cmd.words.join(' ')}` : (x?.kind ?? 'null')
+  }
+  const wraps = [
+    '오늘 마무리해 줘', '하루 마무리해 줘', '오늘 하루 마무리해 줘', '오늘 하루 마무리', '하루 마무리', '오늘 업무 마무리해 줘', '오늘 일 마무리해 줘', '오늘 일과 마무리해 줘', '이제 마무리해 줘', '슬슬 마무리해 줘', '마무리해 줘',
+    '퇴근 전에 정리해 줘', '퇴근 전에 뭐 남았어', '퇴근 전 정리', '퇴근해도 돼?', '오늘 마감해 줘', '하루 정리해 줘', '오늘 다 했어?', '오늘 일 다 끝났어?', '마무리 브리핑해 줘', '저녁 브리핑해 줘', '퇴근 브리핑',
+    '오늘 마무리 좀 해 줄래', '오늘 마무리 부탁해요', '오늘 마무리해 주세요', '오늘은 여기까지 마무리하자', '오늘은 여기까지', '오늘 하루 어땠어',
+  ]
+  const badWrap = wraps.filter((q) => rd(q) !== 'wrap').map((q) => `${q} → ${rd(q)}`)
+  check(`D-866 하루 마무리 ${wraps.length}문장 — '오늘 마무리해 줘 · 하루 마무리 · 퇴근 전에 정리해 줘 · 퇴근해도 돼?' 는 보기만 하는 한 장(전에는 할 일 끝내기로 읽혀 하나 남은 할 일을 끝냈다)`, badWrap.length === 0, badWrap)
+  // 그대로 — 무엇을 마무리하는지 말한 것은 그 할 일 끝내기 · 글 쓰기 · 브리핑 · 일정 · 기한 목록 · 안 했다는 말
+  const kept: [string, string][] = [
+    ['세무사 통화 마무리해 줘', 'edit:done:세무사 통화'], ['한솔테크 견적 마무리해 줘', 'edit:done:한솔테크 견적'], ['글 마무리해 줘', 'edit:done:글'], ['회의 마무리했어', 'edit:done:회의'],
+    ['오늘 할 일 다 끝내 줘', 'edit:done:'], ['오늘 할 일 다 내일로 미뤄 줘', 'edit:move:'], ['마무리 작업 내일로 미뤄 줘', 'edit:move:마무리 작업'],
+    ['오늘 정리해 줘', 'brief'], ['오늘 하루 정리해 줘', 'brief'], ['오늘 브리핑해 줘', 'brief'], ['오늘 뭐 했지', 'week'], ['오늘 남은 일 뭐야', 'schedule'], ['오늘 마감 정리해 줘', 'list'],
+    ['마무리 인사 써 줘', 'null'], ['보고서 마무리 언제야', 'null'], ['오늘 마무리 못 했어', 'null'], ['마무리하지 마', 'null'], ['퇴근했어', 'null'], ['수고했어', 'null'], ['연말 마무리 어떻게 해', 'null'], ['프로젝트 마무리 보고서 써 줘', 'null'],
+  ]
+  const badKept = kept.filter(([q, w]) => rd(q) !== w).map(([q, w]) => `${q} → ${rd(q)}(바라는 것 ${w})`)
+  check(`D-866 그대로 ${kept.length}문장 — '세무사 통화 마무리해 줘'(그 할 일 끝내기) · '오늘 정리해 줘'(브리핑) · '마무리 인사 써 줘 · 오늘 마무리 못 했어'(받지 않음)`, badKept.length === 0, badKept)
+  // 무엇인지 하나도 안 말한 끝내기 — 하나 남아 있어도 바로 끝내지 않고 고르게 · 무엇인지 말했으면 예전대로 바로
+  const mk = (id: string, content: string, due: string, o: Partial<JournalEntry> = {}): JournalEntry => ({ id, entryType: 'follow_up', content, dueDate: due, entryDate: due, clientId: '', createdAt: `${due}T01:00:00.000Z`, completed: false, completedAt: null, ...o }) as JournalEntry
+  const one = [mk('a', '세무사 통화', D)]
+  const m = (q: string, list: JournalEntry[]) => {
+    const c = todoEditCommand(q, D, cs, {})
+    if (!c) return 'null'
+    const r = matchTodoEdit(c, list, D, (id) => cs.find((x) => x.id === id)?.companyName ?? '')
+    return `${r.picked.map((e) => e.id).join(',')}|${r.choices.map((e) => e.id).join(',')}`
+  }
+  check(
+    "D-866 무엇인지 안 말한 '완료해 줘 · 끝내 줘 · 체크해 줘' — 남은 할 일이 하나뿐이어도 바로 끝내지 않고 한 번 누르게(전에는 그 하나를 끝냄) · 무엇인지 말한 것 · 오늘 것 · 옮기기는 그대로 바로",
+    m('완료해 줘', one) === '|a' && m('끝내 줘', one) === '|a' && m('체크해 줘', one) === '|a' && m('이제 끝내 줘', one) === '|a' &&
+      m('세무사 통화 완료해 줘', one) === 'a|' && m('오늘 할 일 완료해 줘', one) === 'a|' && m('오늘 할 일 다 끝내 줘', one) === 'a|' && m('내일로 미뤄 줘', one) === 'a|',
+    [m('완료해 줘', one), m('끝내 줘', one), m('체크해 줘', one), m('이제 끝내 줘', one), m('세무사 통화 완료해 줘', one), m('오늘 할 일 완료해 줘', one), m('오늘 할 일 다 끝내 줘', one), m('내일로 미뤄 줘', one)],
+  )
+  // 한 장 — 오늘 브리핑 · 일정과 같은 값(남은 것 · 늦은 것 · 안 보낸 안내 · 오늘 한 것 · 내일) · 쓰는 일 0 · 옮기는 것은 말 한 번
+  const T = '2026-12-11'
+  const base = { today: D, tomorrow: T, kindWord: { money: '입금 안내' }, overdue: { count: 0, sum: 0, first: '' } }
+  const full = wrapResult({
+    ...base,
+    clients: [{ id: 'c1', companyName: '한솔테크(주)', nextAction: '2차 미팅', nextActionDueDate: T }],
+    entries: [mk('a', '세무사 통화', D), mk('b', '견적 보내기', D, { clientId: 'c1' }), mk('c', '블로그 글', D, { completed: true, completedAt: `${D}T05:00:00.000Z` }), mk('d', '잔금 청구', '2026-12-08'), mk('e', '계약서 검토', T)],
+    notices: [{ companyName: '다움에너지', kind: 'money' }] as never,
+    did: { total: 3, finished: 1, latest: '블로그 글' },
+  })
+  const clean = wrapResult({ ...base, clients: [], entries: [mk('c', '블로그 글', D, { completed: true, completedAt: `${D}T05:00:00.000Z` })], notices: [], did: { total: 1, finished: 1, latest: '블로그 글' } })
+  const empty = wrapResult({ ...base, clients: [], entries: [], notices: [], did: { total: 0, finished: 0, latest: '' } })
+  check(
+    "D-866 하루 마무리 한 장 — 머리 '오늘 마무리 — 남은 할 일 2개 · 늦은 것 1개 · 안 보낸 안내 1건' · 줄(남은 것 ★ · 늦은 것 · 안내 · 오늘 한 것 · 내일) · '오늘 할 일 다 내일로 미뤄 줘' 는 누르는 말로만(바로 옮기지 않음) · 다 끝냈으면 그렇게 · 빈 계정",
+    full.kind === 'wrap' && full.title === '오늘 마무리 — 남은 할 일 2개 · 늦은 것 1개 · 안 보낸 안내 1건' &&
+      full.rows.map((r) => r.label).join('|') === '오늘 남은 할 일 2개|늦은 할 일 1개|아직 안 보낸 안내 1건|오늘 한 것 3건|내일 할 일 1개 · 약속 1건' && full.rows[0].strong === true && full.rows[0].value === '세무사 통화 외 1개' &&
+      full.rows[3].value === '끝낸 할 일 1건 — 블로그 글' && full.says?.[0] === '오늘 할 일 다 내일로 미뤄 줘' && !full.actions && full.aiText === '' &&
+      clean.title === '오늘 할 일은 다 끝냈어요 — 오늘 한 것 1건' && !clean.says?.includes('오늘 할 일 다 내일로 미뤄 줘') &&
+      empty.title === '오늘은 남은 일도 남긴 기록도 없어요 — 편히 마무리하세요' && empty.rows.length === 0,
+    [full.title, full.rows, full.says, clean.title, empty.title],
+  )
+  // 한 장이 내미는 말은 길잡이가 그대로 읽는다(누르면 그 일이 된다)
+  const saysOk = (full.says ?? []).every((q) => planCommand(q, { today: D, clients: cs }) !== null)
+  check("D-866 한 장이 내미는 말('오늘 할 일 다 내일로 미뤄 줘 · 오늘 뭐 했지 · 내일 일정 뭐 있어')은 길잡이가 그대로 읽는다", saysOk && rd('오늘 할 일 다 내일로 미뤄 줘') === 'edit:move:', full.says)
+}
+
 // ---------- D-834 말로 끝까지 — 한 번 누르는 판에 '응 · 아니' ----------
 {
   const { confirmSay } = await import('../command/confirmSay')

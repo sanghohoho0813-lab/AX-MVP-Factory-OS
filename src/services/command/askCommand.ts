@@ -372,7 +372,7 @@ export interface SayGroup {
 
 /** 말로 시킬 수 있는 것 — 명령 길잡이가 실제로 알아듣는 말만 적는다(시험이 하나하나 길잡이에 넣어 본다) */
 export const SAY_GROUPS: readonly SayGroup[] = [
-  { label: '오늘', says: ['오늘 브리핑해 줘', '오늘 일정 뭐 있어', '놓치면 끝나는 기한 뭐 있어', '이번 주 한 일 정리해 줘', '지금 돌아가는 일 뭐 있어', '어제 뭐 했어', '알림 뭐 있어', '금요일에 뭐 있어', '밀린 일 뭐야', '매일 하는 일 뭐야', '오늘 뭐 남았어', '주말에 뭐 있어', '끝난 일 보여 줘', '오늘 일정 알려 주고 이번 달 매출도 알려 줘', '이번 주 금요일이 며칠이야', '설날까지 며칠 남았어', '내일 쉬는 날이야', '이번 달 공휴일 뭐 있어'] },
+  { label: '오늘', says: ['오늘 브리핑해 줘', '오늘 일정 뭐 있어', '놓치면 끝나는 기한 뭐 있어', '이번 주 한 일 정리해 줘', '지금 돌아가는 일 뭐 있어', '어제 뭐 했어', '알림 뭐 있어', '금요일에 뭐 있어', '밀린 일 뭐야', '매일 하는 일 뭐야', '오늘 뭐 남았어', '주말에 뭐 있어', '끝난 일 보여 줘', '오늘 일정 알려 주고 이번 달 매출도 알려 줘', '이번 주 금요일이 며칠이야', '설날까지 며칠 남았어', '내일 쉬는 날이야', '이번 달 공휴일 뭐 있어', '오늘 마무리해 줘'] },
   { label: '할 일', says: ['내일 오후 3시 미팅 일정에 넣어 줘', '잔금 청구 금요일로 옮겨 줘', '세무사 미팅 4시로 바꿔 줘', '세무사 통화 중요 표시해 줘', '오늘 할 일 다 내일로 미뤄 줘', '새 할 일 내일 세무사 통화', '금요일 세무사 통화', '3시에 세무사 통화 넣어 줘'] },
   { label: '업체', says: ['새 업체 미래상사 등록해 줘', '서류 덜 받은 업체 어디야', '오늘 보낼 안내 뭐 있어', '미수금 있는 업체 알려 줘', '챙길 고객 누구야', '재계약 챙길 업체 어디야', '새 상담 신청 있어', '고객이 올린 서류 뭐 있어'] },
   { label: '영업', says: ['영업 현황 알려 줘', '2차 미팅 단계 업체 어디야', '우리 고객 몇 곳이야'] },
@@ -488,6 +488,90 @@ export function briefResult(inp: BriefInput): CommandResult {
       { label: '일정에서 보기', path: '/ops/calendar' },
       ...(inp.notices.length ? [{ label: '보낼 안내 판 열기', path: '/?notices=1' }] : []),
       ...(inp.overdue.count ? [{ label: '매출 · 비용 열기', path: '/money' }] : []),
+    ],
+    aiText: '',
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* D-866 하루 마무리 — 오늘 한 것 · 남은 것 · 내일 것을 한 장으로               */
+/* ------------------------------------------------------------------ */
+
+/**
+ * '오늘 마무리해 줘 · 하루 마무리 · 퇴근 전에 정리해 줘 · 퇴근해도 돼?' — 무엇인지 말하지 않은 '마무리' 는 할 일을 끝내라는 말이 아니다.
+ * 전에는 할 일 끝내기로 읽혀, 남은 할 일이 하나뿐이면 그 할 일을 끝내 버렸다.
+ * 무엇을 마무리하는지 말한 것('세무사 통화 마무리해 줘 · 글 마무리해 줘')은 받지 않는다 — 맨 앞부터 맨 끝까지 이 꼴일 때만.
+ */
+const WRAP_LEAD = '(?:이제|슬슬|그만|그럼|자)?\\s*(?:오늘은?|하루|오늘\\s*하루|퇴근\\s*(?:하기\\s*)?전에?)?\\s*(?:(?:업무|일|일과|하루)(?:를|을|는|은)?\\s*)?(?:여기까지(?:만)?\\s*)?'
+const WRAP_TAIL = '(?:해\\s*줘|해\\s*줄래|해\\s*볼까|지어\\s*줘|하자|할게|할래|부탁해?|정리(?:\\s*해\\s*줘)?|브리핑(?:\\s*해\\s*줘)?)?'
+const WRAP: readonly RegExp[] = [
+  // '오늘 마무리해 줘 · 하루 마무리 · 이제 마무리하자 · 오늘 업무 마감해 줘 · 오늘은 여기까지 마무리하자'
+  new RegExp(`^${WRAP_LEAD}(?:마무리|마감)\\s*(?:좀\\s*)?${WRAP_TAIL}$`),
+  // '하루 정리해 줘'('오늘 정리해 줘 · 오늘 하루 정리해 줘' 는 오늘 브리핑이 그대로 받는다)
+  /^(?:이제\s*)?하루\s*(?:를\s*)?정리\s*(?:좀\s*)?(?:해\s*줘|해\s*줄래|하자|할게)?$/,
+  // '퇴근 전에 정리해 줘 · 퇴근 전에 뭐 남았어 · 퇴근 전 할 일'
+  /^퇴근\s*(?:하기\s*)?전(?:에)?\s*(?:정리|마무리|체크|확인|브리핑|뭐\s*남았|남은\s*(?:일|거|것)|할\s*(?:일|거|것)|뭐\s*(?:해야|하면))/,
+  // '퇴근해도 돼? · 이제 퇴근해도 될까'
+  /^(?:이제\s*)?퇴근\s*해도\s*(?:돼|되나|되니|되지|될까|괜찮)/,
+  // '마무리 브리핑해 줘 · 저녁 브리핑 · 퇴근 브리핑'
+  /^(?:오늘\s*)?(?:마무리|마감|저녁|퇴근)\s*브리핑\s*(?:좀\s*)?(?:해\s*줘|해\s*줄래|부탁해?)?$/,
+  // '오늘은 여기까지 · 오늘은 여기까지 할게'
+  /^오늘은?\s*여기까지(?:만)?\s*(?:할게|하자|할래|하고\s*퇴근(?:할게)?)?$/,
+  // 물음표를 붙여 물은 '오늘 다 했어? · 오늘 일 다 끝났어?'(물음표 없는 '오늘 할 일 다 했어' 는 끝냈다는 말이다) · '오늘 하루 어땠어'
+  /^오늘\s*(?:할\s*일|일|업무)?\s*(?:은|는)?\s*다\s*(?:했|끝났|끝냈)(?:어|나|니|지)\s*\?+$/,
+  /^오늘\s*(?:하루)?\s*어땠(?:어|나|니|지)\s*\??$/,
+]
+
+export function wrapAsk(text: string): boolean {
+  const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim()).replace(/[.!~]+$/, '').trim()
+  // '오늘 마감 정리해 줘' 는 다가오는 기한 목록이 그대로 받는다(D-786)
+  if (t.length < 4 || t.length > 30 || /마감\s*정리/.test(t)) return false
+  return WRAP.some((re) => re.test(t))
+}
+
+export interface WrapInput extends BriefInput {
+  /** 오늘 한 것 — 한 일 돌아보기(D-801)와 같은 줄에서 끝낸 할 일 · 남긴 기록만(이름은 그 함수가 가린 채) */
+  did: { total: number; finished: number; latest: string }
+  /** 내일(YYYY-MM-DD) */
+  tomorrow: string
+}
+
+/** 하루 마무리 한 장 — 오늘 브리핑 · 한 일 돌아보기 · 일정이 쓰는 값 그대로(새 계산 없음 · 쓰는 일 0 — 남은 것을 옮기는 것은 말 한 번으로) */
+export function wrapResult(inp: WrapInput): CommandResult {
+  const { today, tomorrow, did } = inp
+  const name = new Map(inp.clients.map((c) => [c.id, c.companyName]))
+  const who = (e: JournalEntry) => (e.clientId && name.get(e.clientId) && !e.content.includes(name.get(e.clientId) ?? '') ? ` · ${name.get(e.clientId)}` : '')
+  const todos = inp.entries.filter((e) => e.entryType === 'follow_up' && !isDailyTodo(e))
+  const late = todos.filter((e) => !e.completed && e.dueDate && e.dueDate < today).sort((a, b) => a.dueDate.localeCompare(b.dueDate))
+  const dueToday = todos.filter((e) => e.dueDate === today)
+  const open = dueToday.filter((e) => !e.completed)
+  const daily = inp.entries.filter(isDailyTodo)
+  const dailyOpen = daily.filter((e) => !dailyDoneOn(e, today))
+  const next = todos.filter((e) => !e.completed && e.dueDate === tomorrow)
+  const meets = inp.clients.filter((c) => !c.archivedAt && c.nextAction && c.nextActionDueDate === tomorrow)
+  const more = (n: number, unit: string) => (n > 1 ? ` 외 ${n - 1}${unit}` : '')
+  const rows: CommandRow[] = []
+  if (open.length) rows.push({ label: `오늘 남은 할 일 ${open.length}개`, value: `${open[0].content}${who(open[0])}${more(open.length, '개')}`, strong: true })
+  else if (dueToday.length) rows.push({ label: '오늘 할 일', value: `${dueToday.length}개 모두 끝냈어요` })
+  if (late.length) rows.push({ label: `늦은 할 일 ${late.length}개`, value: `${late[0].content}${who(late[0])}${more(late.length, '개')}` })
+  if (daily.length) rows.push({ label: '매일 하는 일', value: dailyOpen.length ? `${dailyOpen.length}개 남음 — ${dailyOpen[0].content}` : '오늘 치 다 했어요' })
+  if (inp.notices.length) rows.push({ label: `아직 안 보낸 안내 ${inp.notices.length}건`, value: `${inp.notices[0].companyName} · ${inp.kindWord[inp.notices[0].kind] ?? '안내'}${more(inp.notices.length, '건')}` })
+  if (did.total) rows.push({ label: `오늘 한 것 ${did.total}건`, value: `${did.finished ? `끝낸 할 일 ${did.finished}건` : '남긴 기록'}${did.latest ? ` — ${did.latest}` : ''}` })
+  if (next.length || meets.length) rows.push({ label: `내일 ${[next.length ? `할 일 ${next.length}개` : '', meets.length ? `약속 ${meets.length}건` : ''].filter(Boolean).join(' · ')}`, value: next.length ? `${next[0].content}${who(next[0])}${more(next.length, '개')}` : `${meets[0].companyName} · ${meets[0].nextAction}${more(meets.length, '건')}` })
+  const left = [open.length ? `남은 할 일 ${open.length}개` : '', late.length ? `늦은 것 ${late.length}개` : '', dailyOpen.length ? `매일 하는 일 ${dailyOpen.length}개` : '', inp.notices.length ? `안 보낸 안내 ${inp.notices.length}건` : ''].filter(Boolean)
+  const quiet = rows.length === 0
+  const says = [...(open.length ? ['오늘 할 일 다 내일로 미뤄 줘'] : []), ...(did.total ? ['오늘 뭐 했지'] : []), '내일 일정 뭐 있어']
+  return {
+    kind: 'wrap',
+    ok: true,
+    title: quiet ? '오늘은 남은 일도 남긴 기록도 없어요 — 편히 마무리하세요' : left.length ? `오늘 마무리 — ${left.join(' · ')}` : `오늘 할 일은 다 끝냈어요${did.total ? ` — 오늘 한 것 ${did.total}건` : ''}`,
+    heard: ['하루 마무리'],
+    rows,
+    notes: quiet ? undefined : [open.length ? '보기만 했어요 — 남은 것은 아래 말 한 번으로 내일로 옮길 수 있어요' : '오늘 화면 · 일정과 같은 기록이에요(보기만 했어요)'],
+    says,
+    links: [
+      { label: '일정에서 보기', path: '/ops/calendar' },
+      ...(inp.notices.length ? [{ label: '보낼 안내 판 열기', path: '/?notices=1' }] : []),
     ],
     aiText: '',
   }

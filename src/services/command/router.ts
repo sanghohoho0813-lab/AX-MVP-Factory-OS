@@ -18,7 +18,7 @@ import { scheduleQuery, type ScheduleQuery } from './scheduleCommand'
 import { askForms, askish, negated, normalizeSpoken, lookForms, plainSpeech, plainWords, pleaseForms, rephrasings, respace, trimFillers, wishForms, wordForms } from './spoken'
 import { registerCommand, registerPath } from './registerCommand'
 import { clientAsk, type ClientAsk } from './clientCommand'
-import { briefAsk, helpAsk, moneyAsk, noticeAsk, spendAsk, subsAsk, type MoneyAsk } from './askCommand'
+import { briefAsk, helpAsk, moneyAsk, noticeAsk, spendAsk, subsAsk, wrapAsk, type MoneyAsk } from './askCommand'
 import { compareAsk, topSpendAsk } from './moneyCompare'
 import { feeCommand, type FeeCommand } from './feeCommand'
 import { clientEditCommand, stageCommand, type ClientEditCommand, type StageCommand } from './clientEdit'
@@ -69,7 +69,8 @@ export type CommandPlan =
   | { kind: 'notices' }
   | { kind: 'help'; basic: boolean }
   /** D-772 오늘 브리핑 — 할 일 · 약속 · 보낼 안내 · 지난 돈을 한 장으로 */
-  | { kind: 'brief' }
+  /** wrap — D-866 하루 마무리 한 장('오늘 마무리해 줘') */
+  | { kind: 'brief'; wrap?: boolean }
   /** D-771 말로 수금 확인 — '○○ 잔금 받았어' */
   | { kind: 'fee'; cmd: FeeCommand }
   /** D-775 영업 단계 옮기기 · D-776 업체 정보 고치기 */
@@ -381,6 +382,8 @@ function planAll(raw: string, ctx: PlanContext): CommandPlan | null {
   if (!named.length) {
     const week = weekAsk(text)
     if (week) return { kind: 'week', ask: week }
+    // D-866 하루 마무리 — '오늘 마무리해 줘' 가 할 일 끝내기('마무리해 줘')로 읽혀 하나 남은 할 일을 끝내 버리던 것 · 보기만 하는 한 장으로
+    if (wrapAsk(text) && !negated(text)) return { kind: 'brief', wrap: true }
   }
   // 1′ 할 일 끝내기 · 미루기(D-764) — '○○ 끝났어' · '○○ 내일로 미뤄 줘'
   const edit = todoEditCommand(text, ctx.today, ctx.clients, ctx.aliases ?? {})
@@ -559,7 +562,7 @@ export function planHeard(p: CommandPlan): string {
   if (p.kind === 'money') return p.ask.focus === 'subs' ? '정기 결제' : `${p.ask.label} 돈`
   if (p.kind === 'notices') return '오늘 보낼 안내'
   if (p.kind === 'help') return '말로 시킬 수 있는 것'
-  if (p.kind === 'brief') return '오늘 브리핑'
+  if (p.kind === 'brief') return p.wrap ? '하루 마무리' : '오늘 브리핑'
   if (p.kind === 'fee' || p.kind === 'stage' || p.kind === 'client-edit' || p.kind === 'sent-tick' || p.kind === 'doc-tick') return p.cmd.heard
   if (p.kind === 'memo') return '메모 남기기'
   if (p.kind === 'money-write') return p.cmd.kind === 'expense' ? '비용 적기' : '매출 적기'
