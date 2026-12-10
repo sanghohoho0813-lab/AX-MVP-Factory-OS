@@ -18,7 +18,9 @@ import { STAGE_WORDS } from './clientEdit'
 
 export type ListKey = 'docs' | 'unpaid' | 'overdue' | 'late' | 'waiting' | 'module' | 'stage' | 'count' | 'sales' | 'deadline' | 'care' | 'rank'
 /** D-868 줄 세우는 기준 — 계약 금액 · 받은 돈 · 그 회사 매출 · 직원 수 · 계약한 지 오래된/최근 · 받을 날이 가장 오래 지난 돈 */
-export type RankBy = 'contract' | 'received' | 'revenue' | 'staff' | 'oldest' | 'newest' | 'overdueAge'
+export type RankBy = 'contract' | 'received' | 'revenue' | 'staff' | 'oldest' | 'newest' | 'overdueAge' | 'signedIn' | 'addedIn'
+/** D-871 그 기간에 계약한 · 새로 등록한 업체 — 기간 낱말만(날짜는 실행할 때 오늘로 센다) */
+export type ListSpan = 'week' | 'lastWeek' | 'month' | 'lastMonth' | 'year' | 'lastYear' | 'recent'
 
 export interface ListAsk {
   key: ListKey
@@ -30,6 +32,8 @@ export interface ListAsk {
   care?: 'renewal' | 'anniversary' | 'quiet'
   /** key = rank */
   by?: RankBy
+  /** key = rank · by = signedIn | addedIn */
+  span?: ListSpan
   heard: string
 }
 
@@ -80,9 +84,41 @@ export function rankAsk(t: string): ListAsk | null {
   return hit ? { key: 'rank', by: hit[0], heard: hit[2] } : null
 }
 
+/**
+ * D-871 '이번 달 계약 몇 건 했어 · 올해 계약한 업체 어디야 · 이번 주 새로 들어온 고객 있어 · 최근에 등록한 업체 어디야' —
+ * 계약 칸의 계약일 · 업체를 등록한 날로 그 기간 것만 거른다(새 계산 0 · 전에는 답이 없거나 계약 고객 전체 · 고객 수 전체를 냈다).
+ */
+const SPAN_WORDS: readonly [ListSpan, RegExp, string][] = [
+  ['lastWeek', /(지난\s*주|저번\s*주)/, '지난주'],
+  ['week', /(이번\s*주|금주)/, '이번 주'],
+  ['lastMonth', /(지난\s*달|저번\s*달|전달)/, '지난달'],
+  ['month', /(이번\s*달|이달|금월)/, '이번 달'],
+  ['lastYear', /(작년|지난\s*해)/, '작년'],
+  ['year', /(올해|금년)/, '올해'],
+  ['recent', /(최근|요즘|요새)/, '최근 30일'],
+]
+const SIGNED_IN =
+  /(?:새로\s*|신규\s*)?(?:계약\s*(?:을|를)?\s*(?:한|된|했|맺은|체결한)?\s*(?:업체|고객|곳|회사|거래처|데|건)?|새\s*계약|신규\s*계약)\s*(?:은|는|이|가|을)?\s*(?:몇\s*(?:건|곳|개|군데)|어디|누구|있어|있나|있지|알려|보여|뭐\s*있)|몇\s*(?:건|곳|군데)\s*(?:이나\s*)?계약\s*(?:했|됐|한|된)/
+const ADDED_IN =
+  /(?:새(?:로)?\s*(?:들어온|생긴|등록한|등록된|온|받은)?\s*|신규\s*)(?:잠재\s*)?(?:고객|업체|거래처|회사)(?:사)?\s*(?:은|는|이|가|수)?\s*(?:몇\s*(?:곳|군데|개|명|건)|어디|누구|있어|있나|있지|알려|보여|뭐\s*있)|(?:등록한|등록된|추가한|들어온)\s*(?:잠재\s*)?(?:고객|업체|거래처|회사)\s*(?:은|는|이|가)?\s*(?:몇|어디|누구|있어|있나|알려|보여|뭐)/
+const SPAN_NOT = /(등록해|추가해|넣어|적어|메모|기록해|미뤄|옮겨|바꿔|고쳐|삭제|지워|문구|문자|카톡|써\s*줘|글|콘텐츠|주제|왜|어떻게|방법|전략|우선\s*순위|열어|화면|끝나|끝난|만료|종료|계약금|목표|제일|가장|젤|상담\s*신청|문의|할까|될까)/
+
+function spanAsk(t: string): ListAsk | null {
+  if (SPAN_NOT.test(t)) return null
+  const span = SPAN_WORDS.find(([, re]) => re.test(t))
+  if (!span) return null
+  if (SIGNED_IN.test(t)) return { key: 'rank', by: 'signedIn', span: span[0], heard: `${span[2]} 계약한 업체` }
+  if (ADDED_IN.test(t)) return { key: 'rank', by: 'addedIn', span: span[0], heard: `${span[2]} 새로 등록한 업체` }
+  return null
+}
+
 export function listAsk(text: string): ListAsk | null {
   const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim())
-  if (t.length < 5 || t.length > 50 || NOT.test(t)) return null
+  if (t.length < 5 || t.length > 50) return null
+  // D-871 기간에 계약한 · 새로 등록한 업체('등록한' 은 시키는 말이 아니다 — 아래 NOT 보다 먼저)
+  const span = spanAsk(t)
+  if (span) return span
+  if (NOT.test(t)) return null
   if (SALES.test(t)) return { key: 'sales', heard: '영업 현황' }
   // D-868 순위 · 최고 — '제일 최근에 계약한 업체' 가 계약 완료 목록으로만 읽히기 전에
   const rank = rankAsk(t)

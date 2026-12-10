@@ -20,7 +20,7 @@ import { formatWon } from '../customerFacts'
 import { INSIGHT_TONE_LABEL } from '../insightLabels'
 import { daysInStage, groupBySalesStage, isContractClient, isProspect, salesInFlow } from '../salesPipeline'
 import { josa } from '../../lib/josa'
-import type { ListAsk } from './listCommand'
+import type { ListAsk, ListSpan } from './listCommand'
 import type { CommandResult, CommandRow } from './types'
 import { won } from './types'
 
@@ -51,7 +51,57 @@ function listResult(ask: ListAsk, rows: Row[], what: string, link: { label: stri
  * D-868 순위 한 장 — 있는 숫자를 줄 세우기만 한다(새 계산 0).
  *  계약 금액 · 받은 돈 = 돈 탭(moneyPlanOf) · 회사 매출 · 직원 수 = 모듈이 쓰는 회사 정보(clientFacts) · 계약일 = 계약 칸 · 받을 날 = 수금 항목(feeStateOf 가 '지남' 이라 한 것)
  */
+/** D-871 기간 낱말 → 날짜 범위(오늘까지) */
+function spanRange(span: ListSpan, today: string): { from: string; to: string } {
+  const p2 = (n: number) => String(n).padStart(2, '0')
+  const plus = (d: string, n: number) => {
+    const t = new Date(`${d}T00:00:00Z`)
+    t.setUTCDate(t.getUTCDate() + n)
+    return t.toISOString().slice(0, 10)
+  }
+  const y = Number(today.slice(0, 4))
+  const m = Number(today.slice(5, 7))
+  const monday = plus(today, -((new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7))
+  if (span === 'week') return { from: monday, to: today }
+  if (span === 'lastWeek') return { from: plus(monday, -7), to: plus(monday, -1) }
+  if (span === 'month') return { from: `${y}-${p2(m)}-01`, to: today }
+  if (span === 'lastMonth') {
+    const [ly, lm] = m === 1 ? [y - 1, 12] : [y, m - 1]
+    return { from: `${ly}-${p2(lm)}-01`, to: plus(`${y}-${p2(m)}-01`, -1) }
+  }
+  if (span === 'year') return { from: `${y}-01-01`, to: today }
+  if (span === 'lastYear') return { from: `${y - 1}-01-01`, to: `${y - 1}-12-31` }
+  return { from: plus(today, -30), to: today }
+}
+
+/** 적힌 때(ISO) → 이 기기의 날짜(YYYY-MM-DD) — 날짜만 적힌 값은 그대로 */
+function localDay(iso: string): string {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso
+  const t = new Date(iso)
+  if (Number.isNaN(t.getTime())) return ''
+  return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`
+}
+
+/** D-871 그 기간에 계약한 · 새로 등록한 업체 — 계약 칸의 계약일 · 업체를 등록한 날로 거르기만 */
+function spanResult(ask: ListAsk, live: readonly ClientOpsRecord[], today: string): CommandResult {
+  const { from, to } = spanRange(ask.span ?? 'month', today)
+  const signed = ask.by === 'signedIn'
+  const rows: Row[] = []
+  for (const r of live) {
+    const d = signed ? (isContractClient(r) ? (r.contract.signedAt ?? '').slice(0, 10) : '') : localDay(r.createdAt ?? '')
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || d < from || d > to) continue
+    rows.push({ name: r.companyName, value: signed ? `계약일 ${md(d)}` : `${md(d)} 등록 · ${isContractClient(r) ? '계약 고객' : '잠재고객'}`, rank: Date.parse(`${d}T00:00:00Z`) })
+  }
+  const link = signed ? { label: '영업 보드 열기', path: '/sales/board' } : { label: '고객 관리 열기', path: '/ops/clients' }
+  const range = `${md(from)} ~ ${md(to)}`
+  const res = listResult(ask, rows, `${ask.heard} —`, link, '', `${ask.heard}가 없어요 (${range})`)
+  const basis = signed ? `계약 칸의 계약일이 ${range} 인 계약 고객이에요` : `업체를 등록한 날이 ${range} 인 곳이에요(보관한 업체는 뺌)`
+  if (!rows.length) return { ...res, notes: [signed ? '계약일은 업체 화면 › 계약 칸에 적은 날로 세요' : '업체를 등록한 날로 세요'] }
+  return { ...res, title: `${ask.heard} ${rows.length}곳`, notes: [...(res.notes ?? []).filter((n) => !n.startsWith('고객 관리 · 영업 보드와')), basis], aiText: [`${ask.heard} ${rows.length}곳(규칙 계산 · 그대로 · ${range})`, ...res.rows.map((x) => `- ${x.label}: ${x.value}`)].join('\n') }
+}
+
 function rankResult(ask: ListAsk, live: readonly ClientOpsRecord[], today: string): CommandResult {
+  if (ask.by === 'signedIn' || ask.by === 'addedIn') return spanResult(ask, live, today)
   const by = ask.by ?? 'contract'
   const link = by === 'overdueAge' ? { label: '고객 관리에서 보기', path: '/ops/clients?filter=overdue' } : { label: '고객 관리 열기', path: '/ops/clients' }
   const rows: Row[] = []

@@ -23,6 +23,8 @@ const WHAT = /(정리|알려|보여|뭐\s*했|뭘\s*했|요약|돌아보|회고|
 /** 앞으로 할 일 · 돈 · 글 쓰기 · 보고서 만들기 · 업체 한 곳의 일('이 업체 지난달에 뭐 했어?' — 그 화면의 대화창이 답한다)은 여기가 아니다 */
 const NOT = /(할\s*일|할일|일정|매출|비용|수금|돈|콘텐츠|글\s*써|보고서|월간\s*보고|연간\s*보고|넣어|적어|등록|계획|목표|업체|고객|거래처|회사)/
 
+const DONE_SAY = /(?:끝난|끝낸|마친|완료한|다\s*한|해치운)\s*(?:할\s*)?(?:일|거|것|업무)/
+
 export function weekAsk(text: string): WeekAsk | null {
   const t0 = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim())
   // D-832 '오늘 한 일 적어 줘 · 써 줘' — 적어 달라는 말이지만 뜻은 '한 일 정리해 줘' 다
@@ -32,7 +34,9 @@ export function weekAsk(text: string): WeekAsk | null {
     const dayBack = /그저께|그제/.test(t) ? 2 : /어제/.test(t) ? 1 : 0
     return { text: t, heard: `${dayBack === 2 ? '그저께' : dayBack === 1 ? '어제' : '오늘'} 한 일`, dayBack }
   }
-  if (t.length < 5 || t.length > 40 || !DID.test(t) || !WHAT.test(t) || NOT.test(t)) return null
+  // D-871 '이번 주에 끝낸 일 뭐야 · 지난주 끝낸 일 몇 개야 · 오늘 끝낸 일 몇 개야' — '끝낸 일' 도 한 일이다(전에는 때 없이 맨 앞에 올 때만 알았다)
+  const doneSay = DONE_SAY.test(t) && /(뭐|몇|알려|보여|정리|있어|있나)/.test(t)
+  if (t.length < 5 || t.length > 40 || !(DID.test(t) || doneSay) || !(WHAT.test(t) || doneSay) || NOT.test(doneSay ? t.replace(DONE_SAY, '끝낸 것') : t)) return null
   if (!PERIOD.test(t)) {
     // D-801 하루 돌아보기 — '오늘 뭐 했지' · '어제 한 일 알려 줘'('오늘 통화 기록해 줘' 처럼 적으라는 말은 WHAT 에서 걸러진다)
     if (!DAY.test(t)) return null

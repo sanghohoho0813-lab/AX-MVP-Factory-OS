@@ -100,6 +100,8 @@ export function scheduleQuery(text: string, today: string): ScheduleQuery | null
   if (/(매일|날마다|맨날)\s*(?:하는|해야\s*하는|고정|고정된)?\s*(?:할\s*)?(?:일|거|것|업무|루틴)/.test(t) && (WHAT.test(t) || /(다\s*했|했나|했어\??$)/.test(t)) && !ADD.test(t) && !PREP.test(t) && t.length <= 30) return { from: today, to: today, label: '매일', dailyOnly: true }
   // D-811 밀린 일만 — '밀린 일 뭐야'('할 일' 이라는 낱말이 없어도 · 적는 말 · 순서 물음은 아님)
   if (LATE.test(t) && WHAT.test(t) && !ADD.test(t) && !PREP.test(t) && t.length <= 30) return { from: today, to: today, label: '밀린', lateOnly: true }
+  // D-871 '제일 오래된 할 일 뭐야 · 가장 오래 밀린 일 뭐야' — 밀린 일 한 장(전에는 오늘 일정을 냈다)
+  if (/(?:제일|가장|젤)\s*(?:오래된|오래\s*(?:된|밀린|묵은|안\s*한|미룬))\s*(?:할\s*)?(?:일|거|것|업무)/.test(t) && WHAT.test(t) && !ADD.test(t) && t.length <= 30) return { from: today, to: today, label: '밀린', lateOnly: true }
   // D-828 '오늘 뭐 남았어 · 남은 일 뭐야 · 할 거 뭐 남았지' — 오늘 남은 일(일정 · 할 일이라는 낱말이 없어도 · 서류 · 돈이 남았냐는 말은 아님)
   if (t.length <= 22 && /^(?:오늘\s*)?(?:(?:할\s*(?:일|거)\s*)?(?:뭐|뭐가|몇\s*개)\s*남았(?:어요?|지|나|니)?|남은\s*(?:할\s*)?(?:일|거|것)\s*(?:은|는|이|가)?\s*(?:뭐|뭐야|뭐\s*있어|있어|알려\s*줘|보여\s*줘|몇\s*개(?:야)?))\s*\??$/.test(t)) return { from: today, to: today, label: '오늘' }
   // D-828 '오후에 뭐 있어 · 저녁에 뭐 있어' — 오늘 일정
@@ -118,9 +120,12 @@ export function scheduleQuery(text: string, today: string): ScheduleQuery | null
     const wk = /^(이번|다음)\s*주(?:에는|에|는|엔)?\s*(?:뭐|뭐가|무슨\s*일)\s*(?:있어|있지|있나|있니|잡혀\s*있어)\s*\??$/.exec(t)
     if (wk) return weekOf(wk[1] === '다음')
     const busy = /^(오늘|내일|모레|(?:(?:이번|다음)\s*주\s*)?[월화수목금토일]요일|이번\s*주|다음\s*주)(?:에는|에|은|는|엔)?\s*(?:많이\s*|좀\s*)?(?:바빠|바쁘지|바쁜가|한가해|한가하지|한가한가|비어|비었어|비어\s*있어|시간\s*(?:돼|되나|있어|괜찮아))\s*\??$/.exec(t)
-    if (busy) {
-      if (/^(?:이번|다음)\s*주$/.test(busy[1])) return weekOf(busy[1].startsWith('다음'))
-      const d0 = busy[1] === '오늘' ? today : dateOfTalk(`${busy[1]}에`, today)
+    // D-871 '오늘 누구 만나 · 내일 누구 만나지 · 이번 주 약속 누구누구야 · 금요일 누구랑 미팅이야' — 그날 · 그 주 일정(약속이 누구와인지는 일정 줄에 있다)
+    const meet = /^(오늘|내일|모레|(?:(?:이번|다음)\s*주\s*)?[월화수목금토일]요일|이번\s*주|다음\s*주)(?:에는|에|은|는|엔)?\s*(?:누구(?:누구)?\s*(?:를|랑|하고|와)?\s*(?:만나|보기로|뵙기로|만나기로|미팅|약속)[가-힣]{0,5}(?:\s*했[가-힣]{0,3})?|(?:약속|미팅|만날\s*사람|만나는\s*사람)\s*(?:은|는|이|가)?\s*누구(?:누구)?[가-힣]{0,4})\s*\??$/.exec(t)
+    const when = (busy ?? meet)?.[1]
+    if (when) {
+      if (/^(?:이번|다음)\s*주$/.test(when)) return weekOf(when.startsWith('다음'))
+      const d0 = when === '오늘' ? today : dateOfTalk(`${when}에`, today)
       if (d0) return { from: d0, to: d0, label: d0 === today ? '오늘' : d0 === plus(today, 1) ? '내일' : `${Number(d0.slice(5, 7))}/${Number(d0.slice(8))}` }
     }
   }

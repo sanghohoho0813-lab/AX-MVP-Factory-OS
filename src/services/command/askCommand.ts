@@ -17,6 +17,7 @@ import { dailyDoneOn, isDailyTodo } from '../journalKind'
 import type { OutboundNotice } from '../outbound'
 import type { BestMonthAsk, CompareAsk, TopSpendAsk } from './moneyCompare'
 import type { CommandResult, CommandRow } from './types'
+import { spanOfPeriod } from './moneyCompare'
 import { won } from './types'
 
 /* ------------------------------------------------------------------ */
@@ -31,6 +32,8 @@ export interface MoneyAsk {
   focus: 'all' | 'revenue' | 'cost' | 'receivable' | 'subs'
   /** D-832 한 해를 물었으면 그 해(달 요약을 달마다 더한 한 장 — ym 은 그 해 1월) */
   year?: number
+  /** D-871 분기 · 반기 — 그 기간의 달들(YYYY-MM · 달 요약을 더한 한 장) */
+  months?: string[]
   /** D-845 쓴 돈을 한 달보다 짧은 기간 · 갈래로 물었으면('이번 주 쓴 돈 · 식비 얼마 썼어') — 매출 · 비용 화면의 줄을 그대로 걸러 더한 한 장 */
   spend?: SpendAsk
   /** D-865 두 기간을 견준 물음('지난달보다 매출 늘었어') — 두 기간의 달 요약을 나란히 */
@@ -111,6 +114,8 @@ export function spendAsk(text: string, today: string): SpendAsk | null {
   const named = cat || (wm && !SPEND_WORD_NOT.test(wm[1].trim())) || !SPEND_OUT.test(t) ? null : SPEND_NAMED.exec(t)
   const word = wm && !SPEND_WORD_NOT.test(wm[1].trim()) ? wm[1].trim() : named ? named[1].replace(/\s+/g, '') : ''
   const short = SHORT_SPAN.exec(t)?.[1] ?? ''
+  // D-871 달 요약 · 줄로 답할 수 없는 기간('다음 분기 · 분기별 · 내년 식비')은 이번 달로 답하지 않는다
+  if (/(다음\s*분기|분기\s*별|반기\s*별|월\s*별|내년|재작년)/.test(t)) return null
   // 기간이 한 달보다 짧거나 · 갈래 · 이름을 짚은 말만 받는다(그 밖의 '이번 달 비용 얼마야' 는 돈 한 장이 그대로)
   if (!cat && !word && !(short && SPENT.test(t))) return null
   const y = Number(today.slice(0, 4))
@@ -128,6 +133,10 @@ export function spendAsk(text: string, today: string): SpendAsk | null {
   else if (/(지난\s*달|저번\s*달|전달|전월)/.test(t)) {
     const [py, pm] = m === 1 ? [y - 1, 12] : [y, m - 1]
     ;[from, to, label] = [`${py}-${String(pm).padStart(2, '0')}-01`, monthLast(py, pm), `지난달(${pm}월)`]
+  } else if (spanOfPeriod(t, today)) {
+    // D-871 분기 · 반기 · 작년 달('3분기 식비 얼마 썼어 · 작년 11월 택시비') — 그 기간의 줄만(전에는 이번 달 · 작년 전체로 답했다)
+    const sp = spanOfPeriod(t, today)!
+    ;[from, to, label] = [sp.from, sp.to > today ? today : sp.to, sp.label]
   } else if (/(올해|금년)/.test(t)) [from, to, label] = [`${y}-01-01`, today, `올해(${y}년)`]
   else if (/(작년|지난\s*해|전년)/.test(t)) [from, to, label] = [`${y - 1}-01-01`, `${y - 1}-12-31`, `작년(${y - 1}년)`]
   else {
@@ -191,11 +200,15 @@ export function moneyAsk(text: string, today: string): MoneyAsk | null {
   if (/(보다|(?<!접)대비|비교)/.test(t) && !/(받을\s*돈|못\s*받은|미수금?|밀린\s*돈)/.test(t)) return null
   // D-868 순위 · 등수를 묻는 말('고객 매출 순위 · 매출 몇 등')은 한 기간의 숫자로 답하지 않는다(전에는 이번 달 매출 한 장을 냈다)
   if (/(순위|랭킹|몇\s*등)/.test(t)) return null
+  // D-871 평균을 묻는 말('월평균 지출 얼마야 · 이번 달 평균 매출')은 한 달 숫자로 답하지 않는다(전에는 이번 달 숫자를 평균처럼 냈다 — 대화로)
+  if (/평균/.test(t)) return null
   // D-845 한 달보다 짧은 기간의 매출 · 남는 돈('오늘 얼마 벌었어 · 이번 주 매출')은 한 달 숫자로 답하지 않는다(D-817 과 같은 까닭 — 대화가 받는다)
   if (SHORT_SPAN.test(t) && !/(받을\s*돈|못\s*받은|미수금?|밀린\s*돈)/.test(t)) return null
   // D-817 한 해 · 분기를 묻는 말('올해 매출 얼마야')은 한 달 숫자로 답하지 않는다 — 이번 달 숫자를 그 답처럼 보이지 않게.
   // D-832 올해 · 작년 · 20XX년은 달 요약을 달마다 더한 한 해 한 장으로(분기 · 반기 · 내년 · 견주는 말은 예전처럼 대화가)
-  if (YEAR_SPAN.test(t)) {
+  // D-871 '누적 매출 얼마야 · 지금까지 얼마 벌었어' 는 올해 1월부터 더한 한 해 한 장(전에는 이번 달 숫자를 냈다 · 달을 말했으면 그 달 그대로)
+  const cumul = /(누적|지금까지|여태|이제까지)/.test(t) && !/(이번\s*달|이달|지난\s*달|저번\s*달|다음\s*달|\d{1,2}\s*월)/.test(t)
+  if (YEAR_SPAN.test(t) || cumul) {
     if (YEAR_NOT.test(t)) return null
     const thisYear = Number(today.slice(0, 4))
     const said4 = /(?:^|[^\d])(20\d{2})\s*년/.exec(t)
@@ -304,7 +317,8 @@ export function moneyYearResult(ask: MoneyAsk, months: readonly MonthSummary[], 
     rows.push({ label: `${Number(m.ym.slice(5))}월`, value: ask.focus === 'cost' ? won(m.cost.total) : ask.focus === 'revenue' ? won(m.revenue.received) : `들어온 ${won(m.revenue.received)} · 나간 ${won(m.cost.total)}` })
   }
   const head = ask.focus === 'cost' ? `나간 돈 ${won(spent)}` : ask.focus === 'revenue' ? `들어온 돈 ${won(received)}` : `남는 돈 ${won(net)} (들어온 돈 ${won(received)} − 나간 돈 ${won(spent)})`
-  const through = year === Number(today.slice(0, 4)) ? ` · ${Number(nowYm.slice(5))}월까지` : ''
+  // D-871 분기 · 반기는 그 기간이 아직 안 끝났을 때만 '○월 ○일까지'
+  const through = ask.months ? (months.some((m) => m.ym === nowYm) ? ` · ${Number(nowYm.slice(5))}월 ${Number(today.slice(8, 10))}일까지` : '') : year === Number(today.slice(0, 4)) ? ` · ${Number(nowYm.slice(5))}월까지` : ''
   return {
     kind: 'money',
     ok: true,
@@ -314,7 +328,7 @@ export function moneyYearResult(ask: MoneyAsk, months: readonly MonthSummary[], 
     notes: [
       '매출 · 비용 화면의 달마다 숫자를 더했어요(계약 수금 · 직접 적은 매출 · 정기 결제 · 쓴 돈)',
       ...(live.length > 6 ? [`달마다 숫자는 최근 여섯 달만 보여요 — 나머지는 매출 · 비용 화면에서`] : []),
-      ...(live.length === 0 ? ['이 해에 적힌 돈이 아직 없어요'] : []),
+      ...(live.length === 0 ? [ask.months ? '이 기간에 적힌 돈이 아직 없어요' : '이 해에 적힌 돈이 아직 없어요'] : []),
     ],
     links: [{ label: '매출 · 비용 열기', path: '/money' }],
     aiText: [`${ask.label} 돈(규칙 계산 · 달 요약을 더한 숫자 그대로)`, ...rows.map((x) => `- ${x.label}: ${x.value}`)].join('\n'),
@@ -376,11 +390,11 @@ export interface SayGroup {
 
 /** 말로 시킬 수 있는 것 — 명령 길잡이가 실제로 알아듣는 말만 적는다(시험이 하나하나 길잡이에 넣어 본다) */
 export const SAY_GROUPS: readonly SayGroup[] = [
-  { label: '오늘', says: ['오늘 브리핑해 줘', '오늘 일정 뭐 있어', '놓치면 끝나는 기한 뭐 있어', '이번 주 한 일 정리해 줘', '지금 돌아가는 일 뭐 있어', '어제 뭐 했어', '알림 뭐 있어', '금요일에 뭐 있어', '밀린 일 뭐야', '매일 하는 일 뭐야', '오늘 뭐 남았어', '주말에 뭐 있어', '끝난 일 보여 줘', '오늘 일정 알려 주고 이번 달 매출도 알려 줘', '이번 주 금요일이 며칠이야', '설날까지 며칠 남았어', '내일 쉬는 날이야', '이번 달 공휴일 뭐 있어', '오늘 마무리해 줘', '내일 준비해 줘'] },
+  { label: '오늘', says: ['오늘 브리핑해 줘', '오늘 일정 뭐 있어', '놓치면 끝나는 기한 뭐 있어', '이번 주 한 일 정리해 줘', '지금 돌아가는 일 뭐 있어', '어제 뭐 했어', '알림 뭐 있어', '금요일에 뭐 있어', '밀린 일 뭐야', '매일 하는 일 뭐야', '오늘 뭐 남았어', '주말에 뭐 있어', '오늘 누구 만나', '끝난 일 보여 줘', '오늘 일정 알려 주고 이번 달 매출도 알려 줘', '이번 주 금요일이 며칠이야', '설날까지 며칠 남았어', '내일 쉬는 날이야', '이번 달 공휴일 뭐 있어', '오늘 마무리해 줘', '내일 준비해 줘'] },
   { label: '할 일', says: ['내일 오후 3시 미팅 일정에 넣어 줘', '잔금 청구 금요일로 옮겨 줘', '세무사 미팅 4시로 바꿔 줘', '세무사 통화 중요 표시해 줘', '오늘 할 일 다 내일로 미뤄 줘', '새 할 일 내일 세무사 통화', '금요일 세무사 통화', '3시에 세무사 통화 넣어 줘'] },
   { label: '업체', says: ['새 업체 미래상사 등록해 줘', '서류 덜 받은 업체 어디야', '오늘 보낼 안내 뭐 있어', '미수금 있는 업체 알려 줘', '챙길 고객 누구야', '재계약 챙길 업체 어디야', '새 상담 신청 있어', '고객이 올린 서류 뭐 있어'] },
-  { label: '영업', says: ['영업 현황 알려 줘', '2차 미팅 단계 업체 어디야', '우리 고객 몇 곳이야', '제일 큰 고객 누구야'] },
-  { label: '돈', says: ['이번 달 매출 얼마야', '주유비 6만 원 비용으로 적어 줘', '어제 택시비 2만 원 썼어', '정기 결제 뭐 있어', '100만 원의 10%는 얼마야', '110만 원에서 부가세 빼면 얼마야', '점심값 2만 원', '올해 얼마 벌었어', '이번 주 얼마 썼어', '이번 달 식비 얼마 썼어', '지난달보다 매출 늘었어', '이번 달 어디에 제일 많이 썼어', '올해 매출 제일 많은 달 언제야'] },
+  { label: '영업', says: ['영업 현황 알려 줘', '2차 미팅 단계 업체 어디야', '우리 고객 몇 곳이야', '제일 큰 고객 누구야', '이번 달 계약 몇 건이야', '이번 주 새로 들어온 고객 있어'] },
+  { label: '돈', says: ['이번 달 매출 얼마야', '주유비 6만 원 비용으로 적어 줘', '어제 택시비 2만 원 썼어', '정기 결제 뭐 있어', '100만 원의 10%는 얼마야', '110만 원에서 부가세 빼면 얼마야', '점심값 2만 원', '올해 얼마 벌었어', '이번 분기 매출 얼마야', '이번 주 얼마 썼어', '이번 달 식비 얼마 썼어', '지난달보다 매출 늘었어', '이번 달 어디에 제일 많이 썼어', '올해 매출 제일 많은 달 언제야'] },
   { label: '콘텐츠', says: ['오늘 콘텐츠 3개 뽑아 줘', '이번 주 뜨는 주제 뭐야', '인스타 글 하나 써 줘', '이번 주에 뭐 올릴까'] },
   { label: '계산 · 판정', says: ['대표 월급 800 세금 20% 안으로 맞춰 줘', '가지급금 3억이면 손실 얼마야', '퇴직금 5억 근속 20년이면 세금 얼마야', '급여 계산기 열어 줘', '연구소 되는 업체 어디야', '맞는 공고 있는 업체 어디야'], pro: true },
   // D-822 하는 법을 묻는 말 — 기능 안내 글 그대로 한 장(howCommand)

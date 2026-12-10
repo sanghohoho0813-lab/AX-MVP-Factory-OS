@@ -202,6 +202,10 @@ export async function runCommand(plan: CommandPlan, env: RunEnv): Promise<Comman
         const yms: string[] = []
         for (let [yy, mm] = sp.from.slice(0, 7).split('-').map(Number); `${yy}-${String(mm).padStart(2, '0')}` <= sp.to.slice(0, 7) && yms.length < 24; mm === 12 ? ((yy += 1), (mm = 1)) : (mm += 1)) yms.push(`${yy}-${String(mm).padStart(2, '0')}`)
         result = spendResult(sp, yms.flatMap((ym) => costInMonth(moneyInput, ym).lines))
+      } else if (plan.ask.months) {
+        // D-871 분기 · 반기 — 그 기간 달들의 달 요약을 더한 한 장(한 해 한 장과 같은 함수)
+        const { moneyYearResult } = await import('./askCommand')
+        result = moneyYearResult(plan.ask, plan.ask.months.map((ym) => monthSummary(moneyInput, ym, env.today)), env.today)
       } else if (plan.ask.year) {
         // D-832 한 해 — 그 해 열두 달의 달 요약을 더한 한 장(매출 · 비용 화면과 같은 함수)
         const { moneyYearResult } = await import('./askCommand')

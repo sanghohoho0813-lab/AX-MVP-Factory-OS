@@ -596,11 +596,12 @@ if (SHOTS) await mp.screenshot({ path: `${SHOTS}/guide-13-bio-390.png`, fullPage
   )
   if (SHOTS) await mp.screenshot({ path: `${SHOTS}/guide-19-whatsnew-390.png` }).catch(() => {})
   // D-638 목록은 열 개까지(오래된 줄은 아래에서 빠짐) — 맨 위 줄 단추로 그 화면이 바로 열리는지
-  const homeGo = mp.locator('[data-testid="whats-new-item"][data-key="daily-todo"]').getByTestId('whats-new-go')
+  //   줄 이름을 못 박지 않는다(D-871 — 열 개가 넘어 그 줄이 빠지면 시험이 멈췄다) · 오늘 화면으로 가는 단추가 있는 첫 줄
+  const homeGo = mp.getByTestId('whats-new-go').filter({ hasText: '오늘' }).first()
   const goText = ((await homeGo.innerText().catch(() => '')) ?? '').trim()
   await homeGo.click()
   await mp.waitForTimeout(1200)
-  check('G19 새로 생긴 것 › [오늘 열기] → 오늘 화면 · 맨 위 대화창', goText.includes('오늘 열기') && new URL(mp.url()).pathname === '/' && (await mp.getByTestId('home-ask').count()) === 1, `${goText} ${mp.url()}`)
+  check('G19 새로 생긴 것 › [오늘 …] 단추 → 오늘 화면 · 맨 위 대화창', goText.includes('오늘') && new URL(mp.url()).pathname === '/' && (await mp.getByTestId('home-ask').count()) === 1, `${goText} ${mp.url()}`)
   await mp.keyboard.press('Escape').catch(() => {})
   // PC — 접힌 줄에 마우스 → 기능 안내 카드
   const wp = await ctx.newPage()

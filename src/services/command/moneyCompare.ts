@@ -125,6 +125,40 @@ function partnerOf(p: PeriodRef, today: string): PeriodRef {
   return { kind: 'month', key: thisYm, label: `이번 달(${Number(thisYm.slice(5))}월)` }
 }
 
+/** D-871 말에 든 분기 · 반기 · 작년 달 하나 → 날짜 범위(쓴 돈을 갈래 · 이름으로 물은 말이 그 기간의 줄만 거르게 — 전에는 '3분기 식비' 가 이번 달로 답했다) */
+export function spanOfPeriod(text: string, today: string): { from: string; to: string; label: string } | null {
+  const ps = periodsIn(text, today)
+  if (ps.length !== 1) return null
+  const p = ps[0]
+  if (p.kind === 'year' || (p.kind === 'month' && (!/(작년|지난\s*해|전년)/.test(text) || p.key.slice(0, 4) === today.slice(0, 4)))) return null
+  const ms = monthsOf(p)
+  const last = ms[ms.length - 1]
+  const [yy, mm] = last.split('-').map(Number)
+  return { from: `${ms[0]}-01`, to: `${last}-${pad(new Date(Date.UTC(yy, mm, 0)).getUTCDate())}`, label: p.label }
+}
+
+/**
+ * D-871 한 기간의 돈 — '이번 분기 매출 얼마야 · 상반기 얼마 벌었어 · 3분기 지출 알려 줘 · 작년 12월 매출 얼마야 · 작년 같은 달 매출'.
+ * 분기 · 반기는 달 요약을 석 달 · 여섯 달 더한 한 장 · 작년 달은 그 달 한 장(전에는 답이 없거나 '작년 12월' 을 작년 전체로 답했다).
+ * 한 해 · 이번 달 · 지난달 · 올해의 달은 예전대로 moneyAsk 가 받는다.
+ */
+export function periodMoneyAsk(text: string, today: string, spendOf: (said: string, today: string) => SpendAsk | null): { period: PeriodRef; focus: 'revenue' | 'cost' | 'all' } | null {
+  const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim())
+  if (t.length < 6 || t.length > 40 || COMPARE.test(t.replace(/접대비/g, '')) || NOT_ASK.test(t) || PERIOD_NOT.test(t)) return null
+  if (!/(얼마|알려|보여|어때|정리|몇|현황|요약)/.test(t) || /(평균|순위|랭킹|몇\s*등|고객|업체|거래처|받을\s*돈|못\s*받은|미수금?|밀린\s*돈|제일|가장)/.test(t)) return null
+  if (!(REVENUE.test(t) || COST.test(t) || NET.test(t) || /(?:^|\s)돈(?:\s|은|이|$)/.test(t))) return null
+  const ps = periodsIn(t, today)
+  if (ps.length !== 1) return null
+  const p = ps[0]
+  if (p.kind === 'year') return null
+  // 달은 '작년 …' 이라고 말한 것만(이번 달 · 지난달 · '11월' 은 moneyAsk)
+  if (p.kind === 'month' && (!/(작년|지난\s*해|전년)/.test(t) || p.key.slice(0, 4) === today.slice(0, 4))) return null
+  // 갈래 · 이름을 짚은 쓴 돈('3분기 식비 얼마 썼어')은 받지 않는다 — 기간이 다른 답이 되지 않게(대화로)
+  if (spendOf(t, today)) return null
+  const focus = COST.test(t) && !REVENUE.test(t) && !NET.test(t) ? 'cost' : REVENUE.test(t) && !COST.test(t) && !NET.test(t) ? 'revenue' : 'all'
+  return { period: p, focus }
+}
+
 /**
  * 견주어 묻는 말인가 — 아니면 null.
  * spendOf = 쓴 돈 갈래 · 이름 읽기(askCommand spendAsk — 같은 읽기를 쓴다 · 새 규칙을 만들지 않는다)

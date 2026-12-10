@@ -20,9 +20,9 @@ export interface HistoryAsk {
   heard: string
 }
 
-const WHAT = /(뭐\s*했|뭘\s*했|뭐라고\s*(?:했|하셨|말했|그랬)|무슨\s*일|한\s*일|했던\s*(?:일|거|것)|기록|메모|일지|일기|통화|전화|미팅|상담|연락|이야기|얘기|진행\s*(?:상황|내역|경과)|이력|경과)/
+const WHAT = /(만났|만난\s*(?:게|지|날)|뭐\s*했|뭘\s*했|뭐라고\s*(?:했|하셨|말했|그랬)|무슨\s*일|한\s*일|했던\s*(?:일|거|것)|기록|메모|일지|일기|통화|전화|미팅|상담|연락|이야기|얘기|진행\s*(?:상황|내역|경과)|이력|경과)/
 const PAST_WORD = /(최근|요즘|지난\s*(?:번|주|달)?|저번\s*(?:주|달)?|마지막|그동안|지금까지|여태|이제까지|예전|이번\s*(?:주|달)|올해|작년)/
-const PAST_TENSE = /(했지|했더라|했었|했나|했어\??$|였지|였어|였더라|였나|나눴|됐지|됐더라)/
+const PAST_TENSE = /(만났지|만났더라|만났었|만났나|만났어\??$|만난\s*게|했지|했더라|했었|했나|했어\??$|였지|였어|였더라|였나|나눴|됐지|됐더라)/
 const Q = /(뭐|뭘|무슨|언제|어땠|어떻게\s*됐|몇\s*번)/
 const TELL = /(알려|보여|정리|요약|있어|있나|말해|읽어)/
 /** 적는 말 · 앞으로의 일 · 다른 길잡이의 말 */
@@ -42,7 +42,7 @@ export function historyAsk(text: string, clients: readonly NamedClient[], aliase
   const ids = findClients(t, clients, aliases)
   if (ids.length !== 1) return null
   const name = clients.find((c) => c.id === ids[0])?.companyName ?? '업체'
-  const focus: HistoryFocus = /(통화|전화)/.test(t) ? 'call' : /(미팅|상담|방문|회의)/.test(t) ? 'meet' : /메모/.test(t) && !/(뭐\s*했|한\s*일)/.test(t) ? 'memo' : 'all'
+  const focus: HistoryFocus = /(통화|전화)/.test(t) ? 'call' : /(미팅|상담|방문|회의|만났|만난)/.test(t) ? 'meet' : /메모/.test(t) && !/(뭐\s*했|한\s*일)/.test(t) ? 'memo' : 'all'
   const word = focus === 'call' ? '통화 기록' : focus === 'meet' ? '미팅 기록' : focus === 'memo' ? '메모' : '최근 기록'
   return { kind: 'history', clientId: ids[0], focus, text: t, digest: /(정리|요약)/.test(t), heard: `${name} ${word}` }
 }

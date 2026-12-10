@@ -19,7 +19,7 @@ import { askForms, askish, negated, normalizeSpoken, lookForms, plainSpeech, pla
 import { registerCommand, registerPath } from './registerCommand'
 import { clientAsk, type ClientAsk } from './clientCommand'
 import { briefAsk, helpAsk, moneyAsk, noticeAsk, spendAsk, subsAsk, wrapAsk, type MoneyAsk } from './askCommand'
-import { bestMonthAsk, compareAsk, topSpendAsk } from './moneyCompare'
+import { bestMonthAsk, compareAsk, monthsOf, periodMoneyAsk, topSpendAsk } from './moneyCompare'
 import { feeCommand, type FeeCommand } from './feeCommand'
 import { clientEditCommand, stageCommand, type ClientEditCommand, type StageCommand } from './clientEdit'
 import { calcCommand, type CalcCommand } from './calcCommand'
@@ -515,6 +515,9 @@ function planAll(raw: string, ctx: PlanContext): CommandPlan | null {
     if (cmp) return { kind: 'money', ask: { ym: cmp.b.kind === 'month' ? cmp.b.key : `${cmp.b.key}-01`, label: `${cmp.a.label} ↔ ${cmp.b.label}`, focus: cmp.focus === 'revenue' ? 'revenue' : cmp.focus === 'cost' ? 'cost' : 'all', compare: cmp } }
     const top = topSpendAsk(text, ctx.today)
     if (top) return { kind: 'money', ask: { ym: top.period.kind === 'month' ? top.period.key : `${top.period.key}-01`, label: top.period.label, focus: 'cost', top } }
+    // D-871 한 기간의 돈 — 분기 · 반기(달 요약을 더한 한 장) · 작년 달('작년 12월 매출' 이 작년 전체로 읽히기 전에)
+    const span = periodMoneyAsk(text, ctx.today, spendAsk)
+    if (span) return { kind: 'money', ask: span.period.kind === 'month' ? { ym: span.period.key, label: span.period.label, focus: span.focus } : { ym: monthsOf(span.period)[0], label: span.period.label, focus: span.focus, months: monthsOf(span.period) } }
     const money = moneyAsk(text, ctx.today)
     if (money) return { kind: 'money', ask: money }
     if (noticeAsk(text)) return { kind: 'notices' }

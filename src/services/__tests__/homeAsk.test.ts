@@ -2698,7 +2698,7 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   ]
   const bad = table.filter(([q, w]) => rd(q) !== w).map(([q, w]) => `${q} → ${rd(q)}(바라는 것 ${w})`)
   check(`D-870 견주기 ${table.length}문장 — 분기('지난 분기보다 · 3분기 대비 4분기 · 작년 같은 분기') · 반기('상반기보다 하반기') · '작년 같은 달 · 작년 이맘때 · 전년 동월 · 작년 12월'(전에는 작년 전체 ↔ 올해로 읽히거나 규칙 답 없음) · 있던 달 · 해 견주기는 그대로`, bad.length === 0, bad)
-  const kept = ['지난 분기 매출 왜 줄었어', '다음 분기 매출 예상해 줘', '분기별 매출 알려 줘', '이번 분기 목표 얼마야', '지난주보다 매출 늘었어', '재작년보다 매출 늘었어', '작년 같은 달에 뭐 했어', '작년 이맘때 뭐 했지', '지난 분기 부가세 얼마야', '3분기 부가세 신고 언제야', '상반기 매출 얼마야']
+  const kept = ['지난 분기 매출 왜 줄었어', '다음 분기 매출 예상해 줘', '분기별 매출 알려 줘', '이번 분기 목표 얼마야', '지난주보다 매출 늘었어', '재작년보다 매출 늘었어', '작년 같은 달에 뭐 했어', '작년 이맘때 뭐 했지', '지난 분기 부가세 얼마야', '3분기 부가세 신고 언제야']
   const badKept = kept.filter((q) => rd(q) !== 'null').map((q) => `${q} → ${rd(q)}`)
   check(`D-870 받지 않는 말 ${kept.length}문장 — 까닭 · 예상 · 목표 · '분기별' · 주 · 재작년 · 한 일 · 세금 신고(대화 · 다른 길잡이가 그대로)`, badKept.length === 0, badKept)
   const x = planCommand('작년 3월보다 올해 3월 매출 늘었어', { today: D, clients: [] })
@@ -2712,6 +2712,83 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
       cmp?.a.label === '작년 3월' && cmp?.b.label === '올해 3월' && qc.a.label === '지난 분기(3분기)' && qc.b.label === '이번 분기(4분기)' &&
       res?.title === '들어온 돈 — 지난 분기(3분기) 9,000,000원 → 이번 분기(4분기) 12,000,000원 · 3,000,000원 늘었어요 (+33.3%)' && /이번 분기는 아직 12월 10일까지예요/.test((res.notes ?? []).join(' ')),
     [qc && monthsOf(qc.a), cmp?.a.label, cmp?.b.label, res?.title, res?.notes],
+  )
+}
+
+// ---------- D-871 표로 검사 한 바퀴 — 분기 · 반기 돈 한 장 · 그 기간 계약 · 새 고객 · 누구 만나 · 끝낸 일 ----------
+{
+  const { planCommand } = await import('../command/router')
+  const { runListAsk } = await import('../command/listRun')
+  const { moneyYearResult } = await import('../command/askCommand')
+  const D = '2026-12-10'
+  const clients = [{ id: 'cli_hansol', companyName: '한솔테크(주)' }]
+  const rd = (q: string) => {
+    const x = planCommand(q, { today: D, clients })
+    if (!x) return 'null'
+    if (x.kind === 'money') return x.ask.spend ? `spend:${x.ask.spend.from}~${x.ask.spend.to}` : x.ask.months ? `months:${x.ask.months[0]}+${x.ask.months.length}:${x.ask.focus}` : x.ask.year ? `year:${x.ask.year}:${x.ask.focus}` : `month:${x.ask.ym}:${x.ask.focus}`
+    if (x.kind === 'list') return `list:${x.ask.by ?? x.ask.key}${x.ask.span ? `:${x.ask.span}` : ''}`
+    if (x.kind === 'schedule') return `schedule:${x.query.label}`
+    if (x.kind === 'client') return x.ask.kind === 'info' ? `info:${x.ask.fields.join('+')}` : x.ask.kind
+    if (x.kind === 'history') return `history:${x.ask.focus}`
+    if (x.kind === 'week') return `week:${x.ask.heard}`
+    return x.kind
+  }
+  const table: [string, string][] = [
+    // 한 기간의 돈 — 분기 · 반기(전에는 규칙 답 없음) · 작년 달(전에는 작년 전체로 답했다)
+    ['이번 분기 매출 얼마야', 'months:2026-10+3:revenue'], ['3분기 매출 알려 줘', 'months:2026-07+3:revenue'], ['지난 분기 얼마 벌었어', 'months:2026-07+3:revenue'], ['이번 분기 얼마 썼어', 'months:2026-10+3:cost'],
+    ['상반기 매출 얼마야', 'months:2026-01+6:revenue'], ['하반기 얼마 벌었어', 'months:2026-07+6:revenue'], ['작년 상반기 매출 알려 줘', 'months:2025-01+6:revenue'], ['작년 4분기 비용 얼마야', 'months:2025-10+3:cost'], ['이번 분기 남는 돈 얼마야', 'months:2026-10+3:all'],
+    ['작년 12월 매출 얼마야', 'month:2025-12:revenue'], ['작년 같은 달 매출 얼마였어', 'month:2025-12:revenue'], ['작년 이맘때 매출 얼마였어', 'month:2025-12:revenue'], ['작년 11월 얼마 썼어', 'month:2025-11:cost'],
+    // 갈래 · 이름으로 물은 쓴 돈도 그 기간으로(전에는 이번 달로 답했다)
+    ['3분기 식비 얼마 썼어', 'spend:2026-07-01~2026-09-30'], ['상반기 교통비 얼마 썼어', 'spend:2026-01-01~2026-06-30'], ['작년 11월 택시비 얼마 썼어', 'spend:2025-11-01~2025-11-30'],
+    // 누적 = 올해 1월부터(전에는 이번 달 숫자)
+    ['누적 매출 얼마야', 'year:2026:revenue'], ['지금까지 얼마 벌었어', 'year:2026:revenue'], ['이번 달 지금까지 매출 얼마야', 'month:2026-12:revenue'],
+    // 그 기간에 계약한 · 새로 등록한 업체
+    ['이번 달 계약 몇 건 했어', 'list:signedIn:month'], ['올해 계약 몇 건이야', 'list:signedIn:year'], ['이번 달 계약한 업체 어디야', 'list:signedIn:month'], ['지난달 계약한 곳 알려 줘', 'list:signedIn:lastMonth'], ['올해 몇 곳 계약했어', 'list:signedIn:year'],
+    ['이번 달 새 고객 몇 곳이야', 'list:addedIn:month'], ['이번 주 새로 들어온 고객 있어', 'list:addedIn:week'], ['최근에 등록한 업체 어디야', 'list:addedIn:recent'], ['지난주 새로 등록한 업체 어디야', 'list:addedIn:lastWeek'],
+    // 누구 만나 · 가장 오래된 할 일 · 끝낸 일
+    ['오늘 누구 만나', 'schedule:오늘'], ['내일 누구 만나', 'schedule:내일'], ['이번 주 약속 누구누구야', 'schedule:이번 주'], ['금요일 누구 만나기로 했지', 'schedule:내일'], ['다음 주 약속 누구야', 'schedule:다음 주'],
+    ['제일 오래된 할 일 뭐야', 'schedule:밀린'], ['가장 오래 밀린 일 뭐야', 'schedule:밀린'],
+    ['오늘 끝낸 일 몇 개야', 'week:오늘 한 일'], ['이번 주에 끝낸 일 뭐야', 'week:이번 주 한 일'], ['지난주에 끝낸 일 몇 개야', 'week:지난 주 한 일'], ['이번 달 완료한 일 알려 줘', 'week:이번 달 한 일'],
+    // 업체 한 줄 — 묻는 말이 쓰는 일 · 답 없음이 되지 않게
+    ['한솔테크 무슨 서류 받았어', 'info:docs'], ['한솔테크 어떤 서류 받았어', 'info:docs'], ['한솔테크가 준 돈 얼마야', 'info:money'], ['한솔테크 언제 돈 준대', 'info:money'], ['한솔테크 잔금 언제 준대', 'info:money'],
+    ['한솔테크 계약 며칠 남았어', 'info:contract'], ['한솔테크 계약 몇 달 남았지', 'info:contract'], ['한솔테크랑 언제 만났지', 'history:meet'], ['한솔테크 마지막으로 만난 게 언제야', 'history:meet'],
+  ]
+  const bad = table.filter(([q, w]) => rd(q) !== w).map(([q, w]) => `${q} → ${rd(q)}(바라는 것 ${w})`)
+  check(`D-871 새로 읽는 말 ${table.length}문장 — 분기 · 반기 돈 한 장 · 작년 달 · 그 기간 쓴 돈 · 누적 · 그 기간 계약 · 새 고객 · 누구 만나 · 가장 오래된 할 일 · 끝낸 일 · 업체 한 줄('무슨 서류 받았어' 는 받음 표시가 아니라 묻는 말)`, bad.length === 0, bad)
+  // 그대로여야 하는 말 — 평균 · 까닭 · 목표 · 다음 분기 · 시키는 말 · 들은 말
+  const kept: [string, string][] = [
+    ['이번 달 평균 매출 얼마야', 'null'], ['월평균 지출 얼마야', 'null'], ['다음 분기 매출 얼마야', 'null'], ['분기별 매출 알려 줘', 'null'], ['이번 분기 매출 왜 줄었어', 'null'], ['이번 분기 목표 매출 얼마로 잡을까', 'null'], ['다음 분기 식비 얼마야', 'null'],
+    ['이번 달 매출 얼마야', 'month:2026-12:revenue'], ['올해 매출 얼마야', 'year:2026:revenue'], ['11월 매출 얼마야', 'month:2026-11:revenue'], ['이번 달 식비 얼마 썼어', 'spend:2026-12-01~2026-12-31'],
+    ['이번 달 계약 끝나는 업체 어디야', 'list:care'], ['제일 최근에 계약한 업체 어디야', 'list:newest'], ['이번 달 새 상담 신청 있어', 'inbox'], ['새 업체 등록해 줘', 'open'], ['이번 달 새 고객 어떻게 늘려', 'null'], ['우리 고객 몇 곳이야', 'list:count'],
+    ['내일 누구 만나면 좋을까', 'null'], ['제일 오래된 할 일 내일로 미뤄 줘', 'todo-edit'], ['제일 오래된 고객 누구야', 'list:oldest'], ['끝낸 일 지워 줘', 'refuse'],
+    ['한솔테크 사업자등록증 받았어', 'doc-tick'], ['한솔테크 내일 돈 준대', 'null'], ['한솔테크 언제 만나', 'info:next'],
+  ]
+  const badKept = kept.filter(([q, w]) => rd(q) !== w).map(([q, w]) => `${q} → ${rd(q)}(바라는 것 ${w})`)
+  check(`D-871 그대로인 말 ${kept.length}문장 — 평균 · 다음 분기 · 분기별 · 까닭 · 목표는 대화로 · 있던 돈 한 장 · 목록 · 시키는 말 · 들은 말('○○ 내일 돈 준대')은 예전 그대로`, badKept.length === 0, badKept)
+  // 실행 — 계약일 · 등록한 날로 거르기만
+  const mk = (id: string, name: string, status: string, createdAt: string, signedAt: string) => normalizeClientOps({ id, companyName: name, status, createdAt, contract: { signedAt } } as never)
+  const recs = [mk('c1', '한솔테크(주)', 'active', '2025-03-01T03:00:00.000Z', '2025-03-02'), mk('c2', '다움에너지', 'active', '2026-12-01T03:00:00.000Z', '2026-12-03'), mk('c3', '선한식품', 'waiting', '2026-12-08T03:00:00.000Z', '')]
+  const signedMonth = runListAsk({ key: 'rank', by: 'signedIn', span: 'month', heard: '이번 달 계약한 업체' }, recs, D)
+  const signedLast = runListAsk({ key: 'rank', by: 'signedIn', span: 'lastMonth', heard: '지난달 계약한 업체' }, recs, D)
+  const addedWeek = runListAsk({ key: 'rank', by: 'addedIn', span: 'week', heard: '이번 주 새로 등록한 업체' }, recs, D)
+  const addedRecent = runListAsk({ key: 'rank', by: 'addedIn', span: 'recent', heard: '최근 30일 새로 등록한 업체' }, recs, D)
+  check(
+    "D-871 그 기간 계약 · 새 고객 한 장 — 계약 칸의 계약일 · 등록한 날로 거르기만(이번 달 1곳 · 지난달 0곳 '없어요 (11/1 ~ 11/30)' · 이번 주 새 업체 1곳(잠재고객) · 최근 30일 2곳 최근 것부터)",
+    signedMonth.title === '이번 달 계약한 업체 1곳' && signedMonth.rows[0]?.label === '다움에너지' && signedMonth.rows[0]?.value === '계약일 12/3' &&
+      signedLast.title === '지난달 계약한 업체가 없어요 (11/1 ~ 11/30)' && signedLast.rows.length === 0 &&
+      addedWeek.title === '이번 주 새로 등록한 업체 1곳' && /선한식품/.test(addedWeek.rows[0]?.label ?? '') && /잠재고객/.test(addedWeek.rows[0]?.value ?? '') &&
+      addedRecent.rows.map((r) => r.label).join(',') === '선한식품,다움에너지',
+    [signedMonth.title, signedMonth.rows, signedLast.title, addedWeek.title, addedWeek.rows, addedRecent.rows],
+  )
+  // 분기 한 장 — 한 해 한 장과 같은 함수에 그 기간 달 요약만
+  const ms = (ym: string, received: number, total: number) => ({ ym, revenue: { received, expected: 0, overdue: 0 }, cost: { total, subscriptions: 0, expenses: total, agent: 0 }, netSoFar: received - total, netExpected: received - total }) as never
+  const q = moneyYearResult({ ym: '2026-10', label: '이번 분기(4분기)', focus: 'revenue', months: ['2026-10', '2026-11', '2026-12'] }, [ms('2026-10', 2_000_000, 100_000), ms('2026-11', 3_000_000, 0), ms('2026-12', 5_000_000, 0)], D)
+  const q3 = moneyYearResult({ ym: '2026-07', label: '지난 분기(3분기)', focus: 'all', months: ['2026-07', '2026-08', '2026-09'] }, [ms('2026-07', 0, 0), ms('2026-08', 8_000_000, 500_000), ms('2026-09', 0, 0)], D)
+  check(
+    "D-871 분기 돈 한 장 — 달 요약을 석 달 더하기만(이번 분기는 '· 12월 10일까지' · 끝난 분기는 없음 · 달마다 줄)",
+    q.title === '이번 분기(4분기) · 12월 10일까지 — 들어온 돈 10,000,000원' && q.rows.map((r) => r.label).join(',') === '들어온 돈,12월,11월,10월' &&
+      q3.title === '지난 분기(3분기) — 남는 돈 7,500,000원 (들어온 돈 8,000,000원 − 나간 돈 500,000원)',
+    [q.title, q.rows, q3.title],
   )
 }
 
@@ -3408,7 +3485,9 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
     ['주유비 이번 달 얼마야', 'spend:2026-12-01~2026-12-31::주유'], ['11월 택시비 얼마 썼어', 'spend:2026-11-01~2026-11-30::택시'], ['올해 식비 얼마 썼어', 'spend:2026-01-01~2026-12-09:meal:'], ['지난달 식비 얼마야', 'spend:2026-11-01~2026-11-30:meal:'],
     ['못 받은 돈 얼마야', '2026-12:receivable'], ['다음 달 들어올 돈 얼마야', '2027-01:all'], ['다음 달 예상 매출 얼마야', '2027-01:revenue'],
     // 한 달 숫자로 답하지 않는 것 — 짧은 기간의 매출 · 숫자 없는 분기
-    ['이번 주 매출 얼마야', '(null)'], ['오늘 얼마 벌었어', '(null)'], ['지난 분기 매출 얼마야', '(null)'],
+    ['이번 주 매출 얼마야', '(null)'], ['오늘 얼마 벌었어', '(null)'],
+    // D-871 분기는 달 요약 석 달을 더한 한 장으로(이번 달 숫자로 답하지 않는 것은 그대로)
+    ['지난 분기 매출 얼마야', '2026-07:revenue'],
     // 있던 것 그대로
     ['이번 달 비용 얼마야', '2026-12:cost'], ['이번 달 매출 얼마야', '2026-12:revenue'], ['지난달 비용 얼마 썼어', '2026-11:cost'], ['올해 매출 얼마야', '2026-01:revenue:y2026'], ['받을 돈 얼마야', '2026-12:receivable'],
     ['한솔테크 계약금 얼마야', '(client)'], ['월급 600이면 세금 얼마야', '(salary)'], ['택시비 2만 원 적어 줘', '(money-write)'], ['회식비 20만 원 썼어', '(money-write)'], ['준비 얼마나 됐어', '(null)'], ['AI 얼마 썼어', '(null)'],
