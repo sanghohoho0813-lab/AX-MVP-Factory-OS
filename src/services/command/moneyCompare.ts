@@ -17,9 +17,9 @@ import type { SpendAsk } from './askCommand'
 import type { CommandResult, CommandRow } from './types'
 import { won } from './types'
 
-/** 견줄 기간 하나 — 달(YYYY-MM) 또는 해(YYYY) */
+/** 견줄 기간 하나 — 달(YYYY-MM) · 해(YYYY) · 분기(YYYY-Qn) · 반기(YYYY-Hn · D-870) */
 export interface PeriodRef {
-  kind: 'month' | 'year'
+  kind: 'month' | 'year' | 'quarter' | 'half'
   key: string
   label: string
 }
@@ -45,9 +45,11 @@ export interface PeriodTotals {
   net: number
 }
 
-const PERIOD_TOKEN = /(이번\s*달|이달|금월|당월|지난\s*달|저번\s*달|전달(?![해하받드되])|전월|올해|금년|작년|지난\s*해|전년|(?<!\d)\d{1,2}\s*월(?!\s*\d))/g
+/** 긴 말부터(D-870 '작년 같은 달 · 작년 12월 · 지난 분기 · 3분기 · 상반기' — 전에는 '작년 같은 달보다' 가 작년 전체 ↔ 올해로 읽혔다) */
+const PERIOD_TOKEN =
+  /((?:작년|지난\s*해|전년)\s*(?:같은\s*달|이\s*맘\s*때|이번\s*달|이\s*달|동월|같은\s*기간)|(?:작년|지난\s*해|전년|올해|금년)\s*\d{1,2}\s*월(?!\s*\d)|(?:작년|지난\s*해|전년)\s*(?:같은|동)\s*분기|(?:(?:작년|지난\s*해|전년|올해|금년)\s*)?[1-4]\s*분기|(?:이번|금|지난|저번|직전|전)\s*분기|(?:(?:작년|지난\s*해|전년|올해|금년)\s*)?(?:상반기|하반기)|이번\s*달|이달|금월|당월|지난\s*달|저번\s*달|전달(?![해하받드되])|전월|올해|금년|작년|지난\s*해|전년|(?<!\d)\d{1,2}\s*월(?!\s*\d))/g
 /** 달 요약을 더해서 답할 수 없는 기간 — 받지 않는다 */
-const PERIOD_NOT = /(재작년|내년|후년|분기|반기|다음\s*달|내달|이번\s*주|지난\s*주|저번\s*주|다음\s*주|오늘|어제|내일|\d{4}\s*년)/
+const PERIOD_NOT = /(재작년|내년|후년|다음\s*분기|분기\s*별|반기\s*별|월\s*별|다음\s*달|내달|이번\s*주|지난\s*주|저번\s*주|다음\s*주|오늘|어제|내일|\d{4}\s*년)/
 const COMPARE = /(보다|대비|비교|견줘|견주|차이)/
 /** 까닭 · 방법 · 바라는 것 · 적는 말 — 견준 숫자 한 장이 아니다 */
 const NOT_ASK = /(왜|어떻게\s*하면|방법|늘리|늘려|줄이|줄여|아끼|올려\s*줘|올리고|목표|적어|넣어|기록|등록|메모|계산기|세금|급여|월급|연봉|표\s*(?:로)?\s*만들|그래프|차트|늘까|줄까|될까|예상|전망|좋을까|해야)/
@@ -66,32 +68,59 @@ function periodsIn(t: string, today: string): PeriodRef[] {
   const thisYm = today.slice(0, 7)
   const y = Number(today.slice(0, 4))
   const m = Number(today.slice(5, 7))
+  const q = Math.ceil(m / 3)
+  const h = m <= 6 ? 1 : 2
+  const lastY = (w: string) => /^(작년|지난해|전년)/.test(w)
+  const monthRef = (yy: number, mm: number): PeriodRef => {
+    const key = `${yy}-${pad(mm)}`
+    return { kind: 'month', key, label: key === thisYm ? `이번 달(${mm}월)` : key === prevYm(thisYm) ? `지난달(${mm}월)` : `${yy === y ? '' : yy === y - 1 ? '작년 ' : `${yy}년 `}${mm}월` }
+  }
+  const quarterRef = (yy: number, qq: number): PeriodRef => ({ kind: 'quarter', key: `${yy}-Q${qq}`, label: yy === y && qq === q ? `이번 분기(${qq}분기)` : (yy === y && qq === q - 1) || (q === 1 && yy === y - 1 && qq === 4) ? `지난 분기(${qq}분기)` : `${yy === y ? '' : '작년 '}${qq}분기` })
+  const halfRef = (yy: number, hh: number): PeriodRef => ({ kind: 'half', key: `${yy}-H${hh}`, label: `${yy === y ? '' : '작년 '}${hh === 1 ? '상반기' : '하반기'}` })
   const out: PeriodRef[] = []
   for (const hit of t.matchAll(PERIOD_TOKEN)) {
     const w = hit[1].replace(/\s+/g, '')
     let p: PeriodRef | null = null
-    if (/^(이번달|이달|금월|당월)$/.test(w)) p = { kind: 'month', key: thisYm, label: `이번 달(${m}월)` }
-    else if (/^(지난달|저번달|전달|전월)$/.test(w)) p = { kind: 'month', key: prevYm(thisYm), label: `지난달(${Number(prevYm(thisYm).slice(5))}월)` }
+    if (/^(작년|지난해|전년)(같은달|이맘때|이번달|이달|동월|같은기간)$/.test(w)) p = monthRef(y - 1, m)
+    else if (/^(작년|지난해|전년|올해|금년)\d{1,2}월$/.test(w)) {
+      const mm = Number(w.replace(/\D/g, ''))
+      if (mm >= 1 && mm <= 12) p = monthRef(lastY(w) ? y - 1 : y, mm)
+    } else if (/^(작년|지난해|전년)(같은|동)분기$/.test(w)) p = quarterRef(y - 1, q)
+    else if (/[1-4]분기$/.test(w)) {
+      const qq = Number(w.replace(/\D/g, ''))
+      // 해를 안 말한 분기는 올해 — 아직 안 온 분기면 지난해 것
+      p = quarterRef(lastY(w) ? y - 1 : /^(올해|금년)/.test(w) || qq <= q ? y : y - 1, qq)
+    } else if (/^(이번|금)분기$/.test(w)) p = quarterRef(y, q)
+    else if (/^(지난|저번|직전|전)분기$/.test(w)) p = q === 1 ? quarterRef(y - 1, 4) : quarterRef(y, q - 1)
+    else if (/(상반기|하반기)$/.test(w)) {
+      const hh = /상반기$/.test(w) ? 1 : 2
+      p = halfRef(lastY(w) ? y - 1 : /^(올해|금년)/.test(w) || hh <= h ? y : y - 1, hh)
+    } else if (/^(이번달|이달|금월|당월)$/.test(w)) p = monthRef(y, m)
+    else if (/^(지난달|저번달|전달|전월)$/.test(w)) p = monthRef(Number(prevYm(thisYm).slice(0, 4)), Number(prevYm(thisYm).slice(5)))
     else if (/^(올해|금년)$/.test(w)) p = { kind: 'year', key: String(y), label: `올해(${y}년)` }
     else if (/^(작년|지난해|전년)$/.test(w)) p = { kind: 'year', key: String(y - 1), label: `작년(${y - 1}년)` }
     else {
       const mm = Number(w.replace('월', ''))
-      if (mm >= 1 && mm <= 12) {
-        const yy = mm > m ? y - 1 : y
-        const key = `${yy}-${pad(mm)}`
-        p = { kind: 'month', key, label: key === thisYm ? `이번 달(${mm}월)` : key === prevYm(thisYm) ? `지난달(${mm}월)` : `${yy === y ? '' : '지난해 '}${mm}월` }
-      }
+      // 해를 안 말한 달은 올해 — 아직 안 온 달이면 지난해 것
+      if (mm >= 1 && mm <= 12) p = monthRef(mm > m ? y - 1 : y, mm)
     }
     if (p && !out.some((x) => x.key === p!.key)) out.push(p)
   }
   return out
 }
 
-/** 한 기간만 말했으면 견줄 짝 — 지난달 ↔ 이번 달 · 작년 ↔ 올해 */
+/** 한 기간만 말했으면 견줄 짝 — 지난달 ↔ 이번 달 · 작년 ↔ 올해 · 지난 분기 ↔ 이번 분기 · 지난 반기 ↔ 이번 반기(지난 것을 말했으면 지금 것과 · 지금 것을 말했으면 바로 앞 것과) */
 function partnerOf(p: PeriodRef, today: string): PeriodRef {
   const thisYm = today.slice(0, 7)
   const y = Number(today.slice(0, 4))
+  const m = Number(today.slice(5, 7))
+  const said = (text: string) => periodsIn(text, today)[0]
   if (p.kind === 'year') return p.key === String(y) ? { kind: 'year', key: String(y - 1), label: `작년(${y - 1}년)` } : { kind: 'year', key: String(y), label: `올해(${y}년)` }
+  if (p.kind === 'quarter') return p.key === `${y}-Q${Math.ceil(m / 3)}` ? said('지난 분기') : said('이번 분기')
+  if (p.kind === 'half') {
+    const h = m <= 6 ? 1 : 2
+    return p.key === `${y}-H${h}` ? said(h === 2 ? '상반기' : '작년 하반기') : said(h === 1 ? '상반기' : '하반기')
+  }
   if (p.key === thisYm) return { kind: 'month', key: prevYm(thisYm), label: `지난달(${Number(prevYm(thisYm).slice(5))}월)` }
   return { kind: 'month', key: thisYm, label: `이번 달(${Number(thisYm.slice(5))}월)` }
 }
@@ -111,7 +140,9 @@ export function compareAsk(text: string, today: string, spendOf: (said: string, 
   if (found.length === 0 || found.length > 2) return null
   const pair = found.length === 2 ? found : [found[0], partnerOf(found[0], today)]
   if (pair[0].kind !== pair[1].kind || pair[0].key === pair[1].key) return null
-  const [a, b] = [...pair].sort((x, y) => x.key.localeCompare(y.key))
+  const [a, b0] = [...pair].sort((x, y) => x.key.localeCompare(y.key))
+  // D-870 해가 다른 두 기간이면 올해 것에 '올해' 를 붙인다('작년 3월 ↔ 올해 3월 · 작년 하반기 ↔ 올해 하반기')
+  const b = a.key.slice(0, 4) !== b0.key.slice(0, 4) && b0.kind !== 'year' && !/^(이번|지난|올해|작년)/.test(b0.label) ? { ...b0, label: `올해 ${b0.label}` } : b0
   // 쓴 돈 갈래 · 이름('식비 · 택시비')을 짚었나 — 기간 · 견주는 말을 뗀 나머지를 같은 읽기로
   const rest = t.replace(PERIOD_TOKEN, ' ').replace(/(보다|(?<!접)대비|비교해\s*(?:줘|주세요|봐)?|비교하면|비교|견줘\s*(?:줘|봐)?|차이)/g, ' ').replace(/(이랑|랑|하고|와|과)(?=\s)/g, ' ').replace(/(늘었[가-힣]*|줄었[가-힣]*|많이|적게|더|덜|얼마나|어때|어떻[가-힣]*)/g, ' ').replace(/\s+/g, ' ').trim()
   //   ('접대비 많이 썼어?' 의 '썼어' 를 떼고 '이번 달 접대비 얼마 썼어' 로 읽힌다 — 이름 바로 뒤에 '얼마' 가 와야 이름으로 읽는다)
@@ -145,6 +176,13 @@ export function topSpendAsk(text: string, today: string): TopSpendAsk | null {
 /** 그 기간에 드는 달들(YYYY-MM) — 해는 1월 ~ upTo월 */
 export function monthsOf(p: PeriodRef, upTo = 12): string[] {
   if (p.kind === 'month') return [p.key]
+  if (p.kind === 'quarter' || p.kind === 'half') {
+    // D-870 분기 = 석 달 · 반기 = 여섯 달(달 요약을 더하기만)
+    const [yy, tag] = p.key.split('-')
+    const n = Number(tag.slice(1))
+    const [from, len] = p.kind === 'quarter' ? [(n - 1) * 3 + 1, 3] : [(n - 1) * 6 + 1, 6]
+    return Array.from({ length: len }, (_, i) => `${yy}-${pad(from + i)}`)
+  }
   return Array.from({ length: Math.max(1, Math.min(12, upTo)) }, (_, i) => `${p.key}-${pad(i + 1)}`)
 }
 
@@ -169,6 +207,7 @@ function partialNote(ask: { a: PeriodRef; b: PeriodRef }, today: string, upTo: n
   const out: string[] = []
   const day = Number(today.slice(8, 10))
   if (ask.b.kind === 'month' && ask.b.key === today.slice(0, 7)) out.push(`이번 달은 아직 ${day}일까지예요 — 달이 끝나면 달라져요`)
+  if ((ask.b.kind === 'quarter' || ask.b.kind === 'half') && monthsOf(ask.b).includes(today.slice(0, 7))) out.push(`${ask.b.kind === 'quarter' ? '이번 분기' : '이번 반기'}는 아직 ${Number(today.slice(5, 7))}월 ${day}일까지예요 — 끝나면 달라져요`)
   if (ask.b.kind === 'year' && ask.b.key === today.slice(0, 4)) out.push(upTo < 12 ? `올해가 아직 ${upTo}월이라 두 해 모두 1 ~ ${upTo}월로 견줬어요` : `올해 12월은 아직 ${day}일까지예요`)
   return out
 }

@@ -2397,7 +2397,7 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   // 받지 않는 말 — 까닭 · 방법 · 바라는 것 · 돈 이야기가 아닌 것 · 달 요약으로 못 더하는 기간 · 업체 이름이 든 말 / 한 기간을 묻는 말은 그대로
   const kept: [string, string][] = [
     ['지난달보다 매출이 왜 줄었어', 'null'], ['매출 어떻게 늘려', 'null'], ['지난달보다 매출 늘리고 싶어', 'null'], ['매출 목표 지난달보다 올려 줘', 'null'], ['지난달보다 일이 늘었어', 'null'], ['작년보다 직원 늘었어', 'null'], ['지난달보다 고객 늘었어?', 'null'],
-    ['지난달이랑 비교해 줘', 'null'], ['3분기랑 4분기 매출 비교해 줘', 'null'], ['재작년보다 매출 늘었어', 'null'], ['내년 매출 올해보다 늘까', 'null'], ['이번 달 매출 작년 같은 달보다 늘었어?', 'null'], ['한솔테크 작년보다 매출 늘었어', 'null'],
+    ['지난달이랑 비교해 줘', 'null'], ['재작년보다 매출 늘었어', 'null'], ['내년 매출 올해보다 늘까', 'null'], ['한솔테크 작년보다 매출 늘었어', 'null'],
     ['제일 많이 쓴 기능이 뭐야', 'null'], ['제일 많이 쓴 AI 가 뭐야', 'null'], ['지난달보다 글 많이 썼어?', 'null'], ['지난달보다 AI 많이 썼어?', 'null'], ['가장 큰 비용은 정기 결제입니다', 'null'],
     ['이번 달 매출 얼마야', 'money:2026-12:revenue'], ['지난달 비용 얼마야', 'money:2026-11:cost'], ['이번 달 남는 돈 얼마야', 'money:2026-12:all'], ['올해 매출 얼마야', 'money:2026-01:revenue:year'], ['이번 달 식비 얼마 썼어', 'money:2026-12:cost:spend'], ['접대비 얼마 썼어', 'money:2026-12:cost:spend'],
     ['제일 급한 게 뭐야', 'brief'], ['가장 오래 연락 안 한 업체 어디야', 'list'],
@@ -2510,7 +2510,7 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
     "D-866 하루 마무리 한 장 — 머리 '오늘 마무리 — 남은 할 일 2개 · 늦은 것 1개 · 안 보낸 안내 1건' · 줄(남은 것 ★ · 늦은 것 · 안내 · 오늘 한 것 · 내일) · '오늘 할 일 다 내일로 미뤄 줘' 는 누르는 말로만(바로 옮기지 않음) · 다 끝냈으면 그렇게 · 빈 계정",
     full.kind === 'wrap' && full.title === '오늘 마무리 — 남은 할 일 2개 · 늦은 것 1개 · 안 보낸 안내 1건' &&
       full.rows.map((r) => r.label).join('|') === '오늘 남은 할 일 2개|늦은 할 일 1개|아직 안 보낸 안내 1건|오늘 한 것 3건|내일 할 일 1개 · 약속 1건' && full.rows[0].strong === true && full.rows[0].value === '세무사 통화 외 1개' &&
-      full.rows[3].value === '끝낸 할 일 1건 — 블로그 글' && full.says?.[0] === '오늘 할 일 다 내일로 미뤄 줘' && !full.actions && full.aiText === '' &&
+      full.rows[3].value === '끝낸 할 일 1건 — 블로그 글' && full.says?.[0] === '오늘 할 일 다 내일로 미뤄 줘' && full.says?.[1] === '밀린 할 일 다 내일로 미뤄 줘' && !full.actions && full.aiText === '' &&
       clean.title === '오늘 할 일은 다 끝냈어요 — 오늘 한 것 1건' && !clean.says?.includes('오늘 할 일 다 내일로 미뤄 줘') &&
       empty.title === '오늘은 남은 일도 남긴 기록도 없어요 — 편히 마무리하세요' && empty.rows.length === 0,
     [full.title, full.rows, full.says, clean.title, empty.title],
@@ -2672,6 +2672,47 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   const same = lastSaid()
   forgetSaid()
   check("D-869 앞 말 기억 — 넘긴 말만 기억(빈 말은 안 덮음) · 잊으면 비움 · 이 탭 안에서만(저장하지 않음)", empty === null && kept?.q === '오늘 일정 뭐 있어' && kept.at === 5 && same?.q === '오늘 일정 뭐 있어' && lastSaid() === null, [empty, kept, same])
+}
+
+// ---------- D-870 견주기 넓히기 — 분기 · 반기 · 작년 같은 달 ----------
+{
+  const { planCommand } = await import('../command/router')
+  const { compareResult, monthsOf } = await import('../command/moneyCompare')
+  const D = '2026-12-10'
+  const rd = (q: string) => {
+    const x = planCommand(q, { today: D, clients: [] })
+    return x?.kind === 'money' && x.ask.compare ? `${x.ask.compare.a.key}>${x.ask.compare.b.key}:${x.ask.compare.focus}${x.ask.compare.spend ? `:${x.ask.compare.spend.what}` : ''}` : x?.kind === 'money' ? 'money' : (x?.kind ?? 'null')
+  }
+  const table: [string, string][] = [
+    ['지난 분기보다 매출 늘었어', '2026-Q3>2026-Q4:revenue'], ['이번 분기 매출 지난 분기랑 비교해 줘', '2026-Q3>2026-Q4:revenue'], ['3분기 대비 4분기 매출 어때', '2026-Q3>2026-Q4:revenue'], ['전 분기 대비 매출 늘었어', '2026-Q3>2026-Q4:revenue'],
+    ['작년 4분기보다 매출 늘었어', '2025-Q4>2026-Q4:revenue'], ['작년 같은 분기보다 매출 늘었어', '2025-Q4>2026-Q4:revenue'], ['지난 분기보다 비용 줄었어', '2026-Q3>2026-Q4:cost'], ['지난 분기보다 남는 돈 늘었어', '2026-Q3>2026-Q4:net'],
+    ['상반기보다 하반기 매출 늘었어', '2026-H1>2026-H2:revenue'], ['상반기랑 하반기 비교해 줘 매출', '2026-H1>2026-H2:revenue'], ['작년 하반기보다 매출 늘었어', '2025-H2>2026-H2:revenue'],
+    // 전에는 '작년 같은 달보다' 가 작년 전체 ↔ 올해 전체로 읽혔다(조용히 다른 답)
+    ['작년 같은 달보다 매출 늘었어', '2025-12>2026-12:revenue'], ['작년 이맘때보다 매출 늘었어', '2025-12>2026-12:revenue'], ['전년 동월 대비 매출 어때', '2025-12>2026-12:revenue'], ['작년 이맘때랑 비교하면 매출 어때', '2025-12>2026-12:revenue'],
+    ['작년 같은 달보다 비용 늘었어', '2025-12>2026-12:cost'], ['작년 12월보다 매출 늘었어', '2025-12>2026-12:revenue'], ['작년 12월이랑 올해 12월 매출 비교해 줘', '2025-12>2026-12:revenue'],
+    ['작년 11월보다 지난달 매출 늘었어', '2025-11>2026-11:revenue'], ['작년 3월보다 올해 3월 매출 늘었어', '2025-03>2026-03:revenue'], ['작년 같은 달보다 식비 많이 썼어?', '2025-12>2026-12:cost:식비'], ['지난 분기보다 식비 많이 썼어?', '2026-Q3>2026-Q4:cost:식비'],
+      // D-865 때는 받지 않던 두 문장(분기 · 작년 같은 달)
+    ['3분기랑 4분기 매출 비교해 줘', '2026-Q3>2026-Q4:revenue'], ['이번 달 매출 작년 같은 달보다 늘었어?', '2025-12>2026-12:revenue'],
+  // 그대로
+    ['지난달보다 매출 늘었어', '2026-11>2026-12:revenue'], ['작년보다 매출 늘었어', '2025>2026:revenue'], ['10월보다 매출 늘었어', '2026-10>2026-12:revenue'],
+  ]
+  const bad = table.filter(([q, w]) => rd(q) !== w).map(([q, w]) => `${q} → ${rd(q)}(바라는 것 ${w})`)
+  check(`D-870 견주기 ${table.length}문장 — 분기('지난 분기보다 · 3분기 대비 4분기 · 작년 같은 분기') · 반기('상반기보다 하반기') · '작년 같은 달 · 작년 이맘때 · 전년 동월 · 작년 12월'(전에는 작년 전체 ↔ 올해로 읽히거나 규칙 답 없음) · 있던 달 · 해 견주기는 그대로`, bad.length === 0, bad)
+  const kept = ['지난 분기 매출 왜 줄었어', '다음 분기 매출 예상해 줘', '분기별 매출 알려 줘', '이번 분기 목표 얼마야', '지난주보다 매출 늘었어', '재작년보다 매출 늘었어', '작년 같은 달에 뭐 했어', '작년 이맘때 뭐 했지', '지난 분기 부가세 얼마야', '3분기 부가세 신고 언제야', '상반기 매출 얼마야']
+  const badKept = kept.filter((q) => rd(q) !== 'null').map((q) => `${q} → ${rd(q)}`)
+  check(`D-870 받지 않는 말 ${kept.length}문장 — 까닭 · 예상 · 목표 · '분기별' · 주 · 재작년 · 한 일 · 세금 신고(대화 · 다른 길잡이가 그대로)`, badKept.length === 0, badKept)
+  const x = planCommand('작년 3월보다 올해 3월 매출 늘었어', { today: D, clients: [] })
+  const cmp = x?.kind === 'money' ? x.ask.compare : undefined
+  const q4 = planCommand('지난 분기보다 매출 늘었어', { today: D, clients: [] })
+  const qc = q4?.kind === 'money' ? q4.ask.compare : undefined
+  const res = qc ? compareResult(qc, { received: 9_000_000, spent: 1_000_000, net: 8_000_000 }, { received: 12_000_000, spent: 2_000_000, net: 10_000_000 }, D, 12) : null
+  check(
+    "D-870 기간 읽기 — 분기 = 석 달 · 반기 = 여섯 달(달 요약을 더하기만) · 해가 다른 두 달은 '작년 3월 ↔ 올해 3월' · 이번 분기가 안 끝났으면 한 줄 · 견준 한 장은 같은 모양",
+    !!qc && monthsOf(qc.a).join(',') === '2026-07,2026-08,2026-09' && monthsOf(qc.b).join(',') === '2026-10,2026-11,2026-12' && monthsOf({ kind: 'half', key: '2026-H1', label: '상반기' }).length === 6 &&
+      cmp?.a.label === '작년 3월' && cmp?.b.label === '올해 3월' && qc.a.label === '지난 분기(3분기)' && qc.b.label === '이번 분기(4분기)' &&
+      res?.title === '들어온 돈 — 지난 분기(3분기) 9,000,000원 → 이번 분기(4분기) 12,000,000원 · 3,000,000원 늘었어요 (+33.3%)' && /이번 분기는 아직 12월 10일까지예요/.test((res.notes ?? []).join(' ')),
+    [qc && monthsOf(qc.a), cmp?.a.label, cmp?.b.label, res?.title, res?.notes],
+  )
 }
 
 // ---------- D-834 말로 끝까지 — 한 번 누르는 판에 '응 · 아니' ----------

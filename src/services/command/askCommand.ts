@@ -564,14 +564,15 @@ export function wrapResult(inp: WrapInput): CommandResult {
   if (next.length || meets.length) rows.push({ label: `내일 ${[next.length ? `할 일 ${next.length}개` : '', meets.length ? `약속 ${meets.length}건` : ''].filter(Boolean).join(' · ')}`, value: next.length ? `${next[0].content}${who(next[0])}${more(next.length, '개')}` : `${meets[0].companyName} · ${meets[0].nextAction}${more(meets.length, '건')}` })
   const left = [open.length ? `남은 할 일 ${open.length}개` : '', late.length ? `늦은 것 ${late.length}개` : '', dailyOpen.length ? `매일 하는 일 ${dailyOpen.length}개` : '', inp.notices.length ? `안 보낸 안내 ${inp.notices.length}건` : ''].filter(Boolean)
   const quiet = rows.length === 0
-  const says = [...(open.length ? ['오늘 할 일 다 내일로 미뤄 줘'] : []), ...(did.total ? ['오늘 뭐 했지'] : []), '내일 일정 뭐 있어']
+  // D-870 늦은 할 일도 말 한 번으로 옮길 수 있게('밀린 할 일 다 내일로 미뤄 줘' — 있던 길잡이가 읽는다)
+  const says = [...(open.length ? ['오늘 할 일 다 내일로 미뤄 줘'] : []), ...(late.length ? ['밀린 할 일 다 내일로 미뤄 줘'] : []), ...(did.total ? ['오늘 뭐 했지'] : []), '내일 일정 뭐 있어']
   return {
     kind: 'wrap',
     ok: true,
     title: quiet ? '오늘은 남은 일도 남긴 기록도 없어요 — 편히 마무리하세요' : left.length ? `오늘 마무리 — ${left.join(' · ')}` : `오늘 할 일은 다 끝냈어요${did.total ? ` — 오늘 한 것 ${did.total}건` : ''}`,
     heard: ['하루 마무리'],
     rows,
-    notes: quiet ? undefined : [open.length ? '보기만 했어요 — 남은 것은 아래 말 한 번으로 내일로 옮길 수 있어요' : '오늘 화면 · 일정과 같은 기록이에요(보기만 했어요)'],
+    notes: quiet ? undefined : [open.length || late.length ? '보기만 했어요 — 남은 것 · 늦은 것은 아래 말 한 번으로 내일로 옮길 수 있어요' : '오늘 화면 · 일정과 같은 기록이에요(보기만 했어요)'],
     says,
     links: [
       { label: '일정에서 보기', path: '/ops/calendar' },
