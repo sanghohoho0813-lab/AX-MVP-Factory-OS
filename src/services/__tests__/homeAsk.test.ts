@@ -1073,6 +1073,19 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   check('D-791 한 일 한 장 = AI 비서가 같이 보는 그 주 기록 칸과 같은 기록(같은 수 · 사람 이름 가림 · 개인 일정 · 기간 밖은 뺌) · 최근 것부터 · 끝낸 할 일 수', wk.ok && sec !== null && wk.rows.length === sec.rows.length && wk.rows.length === 2 && wk.rows[0].label.startsWith('12/8 · 끝낸 할 일') && wk.rows[0].value === '견적서 보내기' && wk.rows[1].label === '12/7 · 메모 · 한솔테크(주)' && !JSON.stringify(wk).includes('김민수') && wk.title === '이번 주 기록 2건 — 끝낸 할 일 1건 · 업체 1곳' && wk.links[0].path === '/ops/calendar' && wk.aiText === '', { title: wk.title, rows: wk.rows })
   const wkNone = runWeekAsk(weekAsk('지난주 한 일 알려 줘')!, [wj('w9', 'note', '오늘 메모', '2026-12-09')], [], T)
   check("D-791 그 기간에 기록이 없으면 지어내지 않고 '아직 없어요'", wkNone.ok && wkNone.rows.length === 0 && /지난 주에 남긴 기록이 아직 없어요/.test(wkNone.title), wkNone.title)
+  // D-879 그 기간의 통화 · 미팅 횟수
+  {
+    const wkCall = runWeekAsk(weekAsk('이번 주 통화 몇 번 했어')!, [...journal, wj('w7', 'call', '다움에너지 대표와 일정 확인', '2026-12-08'), wj('w8', 'follow_up', '선한식품 미팅', '2026-12-05', { completed: true, completedAt: '2026-12-07T03:00:00Z' }), wj('w10', 'follow_up', '한솔테크 통화하기', '2026-12-08')], [person], T)
+    const wkMeet = runWeekAsk(weekAsk('이번 주 미팅 몇 번 했어')!, [...journal, wj('w8', 'follow_up', '선한식품 미팅', '2026-12-05', { completed: true, completedAt: '2026-12-07T03:00:00Z' })], [person], T)
+    const wkNoCall = runWeekAsk(weekAsk('지난주 통화 몇 번 했어')!, [wj('w9', 'note', '오늘 메모', '2026-12-08')], [], T)
+    check(
+      "D-879 통화 · 미팅 횟수 — '이번 주 통화 몇 번 했어 · 이번 달 미팅 몇 번 했어 · 오늘 통화 몇 건 했어' → 그 기간 기록 가운데 통화(종류 · 낱말) · 미팅(낱말)만 센 한 장(아직 안 끝낸 할 일은 빼고) · 없으면 없다고 / 때를 안 말한 말 · 업체를 말한 말 · 까닭은 아님",
+      pk('이번 주 통화 몇 번 했어') === 'week' && pk('이번 달 미팅 몇 번 했어') === 'week' && pk('오늘 통화 몇 건 했어') === 'week' && pk('어제 전화 몇 통 했어') === 'week' && pk('통화 몇 번 했어') !== 'week' && pk('이번 주 통화 왜 이렇게 많이 했어') !== 'week' && pk('이번 주 고객 미팅 몇 번 했어') !== 'week' &&
+        weekAsk('이번 주 통화 몇 번 했어')?.word === 'call' && weekAsk('이번 주 상담 몇 번 했어')?.word === 'meet' && weekAsk('이번 주 한 일 정리해 줘')?.word === undefined &&
+        wkCall.title === '이번 주 통화 기록 2건 · 업체 1곳' && !wkCall.rows.some((r) => /통화하기/.test(r.value)) && wkMeet.title === '이번 주 미팅 기록 1건' && /선한식품 미팅/.test(wkMeet.rows[0]?.value ?? '') && wkNoCall.title === '지난 주 통화 기록이 없어요' && wkCall.aiText === '',
+      [wkCall.title, wkCall.rows, wkMeet.title, wkMeet.rows, wkNoCall.title],
+    )
+  }
   // D-792
   check("D-792 업체 한 줄 — 직원 수 · 매출 · 설립일 · 업종 / 들은 말 · 바꾸라는 말은 아님", pk('한솔테크 직원 몇 명이야') === 'client:info:staff' && pk('한솔테크 직원 수 알려 줘') === 'client:info:staff' && pk('한솔테크 매출 얼마야') === 'client:info:revenue' && pk('한솔테크 설립일 언제야') === 'client:info:founded' && pk('한솔테크 몇 년 차야') === 'client:info:founded' && pk('한솔테크 업종 뭐야') === 'client:info:industry' && pk('한솔테크 뭐 하는 회사야') === 'client:info:industry' && pk('한솔테크 작년 매출 52억이고 직원 18명이래') === 'null' && pk('한솔테크 직원 수 15명으로 바꿔 줘') !== 'client:info:staff', [pk('한솔테크 몇 년 차야'), pk('한솔테크 뭐 하는 회사야'), pk('한솔테크 직원 수 15명으로 바꿔 줘')])
   const full = normalizeClientOps({ id: 'c3', companyName: '한솔테크(주)', establishedAt: '2019-03-02', employeeCount: '12명', industry: '소프트웨어 개발', annualRevenue: '3500000000' } as never)

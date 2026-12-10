@@ -13,6 +13,8 @@ export interface WeekAsk {
   heard: string
   /** D-801 하루 — '오늘 뭐 했지' · '어제 뭐 했어'(며칠 전인가 · 0 = 오늘). 있으면 그 하루만 */
   dayBack?: number
+  /** D-879 그 기간의 통화 · 미팅 기록만('이번 주 통화 몇 번 했어') */
+  word?: 'call' | 'meet'
 }
 
 const PERIOD = /(이번\s*주|금주|지난\s*주|저번\s*주|이번\s*달|금월|지난\s*달|저번\s*달)/
@@ -27,6 +29,18 @@ const DONE_SAY = /(?:끝난|끝낸|마친|완료한|다\s*한|해치운)\s*(?:�
 
 export function weekAsk(text: string): WeekAsk | null {
   const t0 = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim())
+  // D-879 '이번 주 통화 몇 번 했어 · 이번 달 미팅 몇 번 했어 · 오늘 통화 몇 건 했어' — 그 기간 기록 가운데 통화 · 미팅만 세는 한 장(전에는 규칙 답 없음 · 때를 안 말했으면 받지 않는다)
+  const act = /(통화|전화|미팅|상담|방문|회의)\s*(?:를|은|는)?\s*(?:몇\s*(?:번|건|회|통)|얼마나)\s*(?:이나\s*)?(?:했|나눴|가졌|다녀왔|있었)/.exec(t0)
+  if (act && t0.length <= 30 && (PERIOD.test(t0) || DAY.test(t0)) && !/(업체|고객|거래처|회사|왜|어떻게)/.test(t0)) {
+    const word = /통화|전화/.test(act[1]) ? 'call' : 'meet'
+    const name = word === 'call' ? '통화' : '미팅'
+    if (!PERIOD.test(t0)) {
+      const dayBack = /그저께|그제/.test(t0) ? 2 : /어제/.test(t0) ? 1 : 0
+      return { text: t0, heard: `${dayBack === 2 ? '그저께' : dayBack === 1 ? '어제' : '오늘'} ${name} 기록`, dayBack, word }
+    }
+    const label = /지난\s*주|저번\s*주/.test(t0) ? '지난 주' : /이번\s*달|금월/.test(t0) ? '이번 달' : /지난\s*달|저번\s*달/.test(t0) ? '지난달' : '이번 주'
+    return { text: t0, heard: `${label} ${name} 기록`, word }
+  }
   // D-832 '오늘 한 일 적어 줘 · 써 줘' — 적어 달라는 말이지만 뜻은 '한 일 정리해 줘' 다
   const t = DID_LOOKBACK.test(t0) ? t0.replace(/(?:정리해서\s*)?(?:적어|써|올려)\s*(?:줘요?|주세요|줄래)\s*[.!~]*$/, '정리해 줘') : t0
   // D-828 '끝난 일 보여 줘 · 오늘 끝낸 일 뭐야 · 오늘 몇 개 했어 · 어제 끝낸 거 알려 줘' — 하루 돌아보기와 같은 한 장('한 일' 이라는 낱말이 없어도)

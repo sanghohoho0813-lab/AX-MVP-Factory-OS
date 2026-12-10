@@ -24,7 +24,26 @@ export function runWeekAsk(ask: WeekAsk, journal: readonly JournalEntry[], recor
   const link = { label: '일정 열기', path: '/ops/calendar' }
   const label = period?.label ?? '이번 주'
   const section = weekSection(journal, records, today, ask.text, period ?? undefined)
-  const rows = (section?.rows ?? []) as Record<string, string>[]
+  const all = (section?.rows ?? []) as Record<string, string>[]
+  // D-879 통화 · 미팅만 — 업무 일기의 종류(통화)와 글에 든 낱말로 거르기만(아직 안 끝낸 할 일은 뺀다)
+  const wordRe = ask.word === 'call' ? /통화|전화/ : /미팅|상담|방문|회의|면담/
+  const rows = ask.word ? all.filter((r) => r.상태 !== '할 일' && ((ask.word === 'call' && r.종류 === '통화') || wordRe.test(r.내용))) : all
+  if (ask.word) {
+    const name = ask.word === 'call' ? '통화' : '미팅'
+    const who = new Set(rows.map((r) => r.업체).filter(Boolean)).size
+    const shownW: CommandRow[] = [...rows].reverse().slice(0, MAX).map((r, i) => ({ label: `${md(r.날짜)}${r.업체 ? ` · ${r.업체}` : ''}`, value: r.내용, strong: i === 0 }))
+    const basis = ask.word === 'call' ? "업무 일기에 '통화' 로 적었거나 글에 통화 · 전화가 든 기록이에요(끝낸 할 일 포함)" : '글에 미팅 · 상담 · 방문 · 회의가 든 기록 · 끝낸 할 일이에요'
+    return {
+      kind: 'week',
+      ok: true,
+      title: rows.length ? `${label} ${name} 기록 ${rows.length}건${who ? ` · 업체 ${who}곳` : ''}` : `${label} ${name} 기록이 없어요`,
+      heard: [ask.heard],
+      rows: shownW,
+      notes: [...(rows.length > MAX ? [`그 밖에 ${rows.length - MAX}건 — [일정 열기] 의 전체 기록에서 볼 수 있어요`] : []), basis, ...((section?.total ?? 0) > all.length ? ['기록이 많아 최근 80건 안에서 셌어요'] : [])],
+      links: [link],
+      aiText: '',
+    }
+  }
   if (!period || !rows.length) {
     return { kind: 'week', ok: true, title: `${label}${day ? '' : '에'} 남긴 기록이 아직 없어요 — 업무 일기에 적거나 할 일을 끝내면 여기에 모여요`, heard: [ask.heard], rows: [], links: [link], aiText: '' }
   }
