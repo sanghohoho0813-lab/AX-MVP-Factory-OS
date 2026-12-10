@@ -29,6 +29,10 @@ export interface ListSeg {
   staff?: { op: SegOp; n: number }
   revenue?: { op: SegOp; won: number }
   missing?: MissingField
+  /** D-874 업력(설립한 지 n년 — 꽉 찬 해) */
+  years?: { op: SegOp; n: number }
+  /** D-874 대표 생일이 든 달(1 ~ 12) — 실행할 때 오늘로 '이번 달 · 다음 달' 을 센다 */
+  birthday?: 'month' | 'nextMonth' | 'week'
 }
 /** D-868 줄 세우는 기준 — 계약 금액 · 받은 돈 · 그 회사 매출 · 직원 수 · 계약한 지 오래된/최근 · 받을 날이 가장 오래 지난 돈 */
 export type RankBy = 'contract' | 'received' | 'revenue' | 'staff' | 'oldest' | 'newest' | 'overdueAge' | 'signedIn' | 'addedIn'
@@ -146,6 +150,10 @@ const SEG_MISSING_WORDS: readonly [MissingField, RegExp, string][] = [
   ['staff', /직원\s*수/, '직원 수'],
 ]
 const SEG_MISSING = /(전화\s*번호|연락처|휴대폰|핸드폰|이메일|메일\s*주소|메일|사업자\s*(?:등록)?\s*번호|주소|(?:다음\s*)?할\s*일|계약\s*(?:일|날짜)|(?:담당자?|대표자?)\s*(?:이름|성함)?|업종|직원\s*수)\s*(?:가|이|을|를|는|은|도)?\s*(?:아직\s*)?(?:없는|안\s*적은|안\s*적힌|안\s*넣은|안\s*들어간|빈|비어\s*있는|비어있는|모르는|빠진)\s*(?:업체|고객|회사|거래처|곳|데)/
+/** D-874 업력 — '설립 3년 안 된 업체 · 업력 7년 넘은 업체 · 창업 5년 이내 고객' */
+const SEG_YEARS = /(?:업력|설립|창업|개업)\s*(?:한\s*지\s*|된\s*지\s*)?(\d+)\s*년\s*(?:이\s*)?(이상|넘는|넘은|초과|지난|이하|이내|미만|안\s*되는|안\s*된|안\s*지난|안\s*넘은|못\s*된)/
+/** D-874 대표 생일 — '이번 달 생일인 대표님 있어 · 다음 달 생일인 고객 누구야 · 이번 주 생일인 대표 있어' */
+const SEG_BIRTHDAY = /(이번\s*달|이달|다음\s*달|내달|이번\s*주|금주)(?:에)?\s*생일\s*(?:인|이신|맞는|맞이하는|있는)?\s*(?:대표(?:님|자)?|고객|업체|사장님?|분|사람)/
 const SEG_NOT = /(등록해|추가해|넣어|적어|메모|기록해|미뤄|옮겨|바꿔|고쳐|삭제|지워|문구|문자|카톡|써\s*줘|글|콘텐츠|주제|왜|어떻게|방법|전략|우선\s*순위|열어|화면|공고|지원\s*사업|평균|제일|가장|젤|순위|비교|가는\s*길|날씨|할까|될까|좋을까|추천)/
 const SEG_UNIT: Record<string, number> = { 억: 100_000_000, 천만: 10_000_000, 백만: 1_000_000, 만: 10_000 }
 
@@ -161,6 +169,12 @@ function segAsk(t: string): ListAsk | null {
       seg.missing = hit[0]
       return { key: 'seg', seg, heard: `${hit[2]}${/[가-힣]$/.test(hit[2]) && (hit[2].charCodeAt(hit[2].length - 1) - 0xac00) % 28 ? '이' : '가'} 없는 업체` }
     }
+  }
+  const bday = SEG_BIRTHDAY.exec(t)
+  if (bday) {
+    const when = bday[1].replace(/\s+/g, '')
+    seg.birthday = /^(다음달|내달)$/.test(when) ? 'nextMonth' : /^(이번주|금주)$/.test(when) ? 'week' : 'month'
+    return { key: 'seg', seg, heard: `${seg.birthday === 'nextMonth' ? '다음 달' : seg.birthday === 'week' ? '이번 주' : '이번 달'} 대표 생일인 업체` }
   }
   if (!MANY.test(t)) return null
   const region = SEG_REGION.exec(t)
@@ -189,6 +203,12 @@ function segAsk(t: string): ListAsk | null {
   if (rev) {
     seg.revenue = { op: opOf(rev[3]), won: Math.round(Number(rev[1]) * (SEG_UNIT[rev[2]] ?? 1)) }
     heard.push(`매출 ${rev[1]}${rev[2]} ${rev[3].replace(/\s+/g, ' ')}`)
+  }
+  const yrs = SEG_YEARS.exec(t)
+  if (yrs) {
+    const w = yrs[2].replace(/\s+/g, ' ')
+    seg.years = { op: /^(이상)/.test(w) ? 'gte' : /^(넘는|넘은|초과|지난)/.test(w) ? 'gt' : /^(이하|이내)/.test(w) ? 'lte' : 'lt', n: Number(yrs[1]) }
+    heard.push(`업력 ${yrs[1]}년 ${w}`)
   }
   if (!heard.length) return null
   return { key: 'seg', seg, heard: `${heard.join(' · ')} 업체` }

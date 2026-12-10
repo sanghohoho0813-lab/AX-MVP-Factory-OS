@@ -2915,6 +2915,45 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   )
 }
 
+// ---------- D-874 조건 더하기 — 업력('설립 3년 안 된 업체') · 대표 생일('이번 달 생일인 대표님') ----------
+{
+  const { planCommand } = await import('../command/router')
+  const { runListAsk } = await import('../command/listRun')
+  const { listAsk } = await import('../command/listCommand')
+  const D = '2026-12-10'
+  const clients = [{ id: 'cli_hansol', companyName: '한솔테크(주)' }]
+  const rd = (q: string) => {
+    const x = planCommand(q, { today: D, clients })
+    if (!x) return 'null'
+    if (x.kind !== 'list' || !x.ask.seg) return x.kind
+    const g = x.ask.seg
+    return `seg:${[g.region, g.years && `years${g.years.op}${g.years.n}`, g.birthday && `bday-${g.birthday}`].filter(Boolean).join('+')}`
+  }
+  const table: [string, string][] = [
+    ['설립 3년 안 된 업체 어디야', 'seg:yearslt3'], ['설립한 지 3년 안 된 업체 어디야', 'seg:yearslt3'], ['업력 7년 넘은 업체 알려 줘', 'seg:yearsgt7'], ['창업 5년 이내 고객 몇 곳이야', 'seg:yearslte5'], ['업력 10년 이상 업체 있어', 'seg:yearsgte10'], ['서울 업력 3년 미만 업체 어디야', 'seg:서울+yearslt3'],
+    ['이번 달 생일인 대표님 있어', 'seg:bday-month'], ['이번 달 생일인 고객 알려 줘', 'seg:bday-month'], ['다음 달 생일인 대표 누구야', 'seg:bday-nextMonth'], ['이번 주 생일인 고객 있어', 'seg:bday-week'],
+    // 사정을 말한 물음 · 글 써 달라는 말 · 내 생일은 받지 않는다
+    ['설립 3년 안 됐는데 창업감면 돼?', 'null'], ['업력 7년 넘으면 어떻게 돼', 'null'], ['창업 5년 이내면 받을 수 있는 지원금 뭐 있어', 'null'], ['내 생일 언제야', 'null'], ['이번 달 생일 선물 뭐가 좋아', 'null'], ['생일 축하 문자 써 줘', 'null'], ['한솔테크 설립일 언제야', 'client'],
+  ]
+  const bad = table.filter(([q, w]) => rd(q) !== w).map(([q, w]) => `${q} → ${rd(q)}(바라는 것 ${w})`)
+  check(`D-874 업력 · 대표 생일 ${table.length}문장 — '설립 3년 안 된 · 업력 7년 넘은 · 창업 5년 이내' · '이번 달 · 다음 달 · 이번 주 생일인 대표님'(사정을 말한 물음 · 선물 · 축하 글은 대화로)`, bad.length === 0, bad)
+  const mk = (id: string, name: string, establishedAt: string, representativeBirth: string) => normalizeClientOps({ id, companyName: name, status: 'active', establishedAt, representativeBirth, representativeName: '홍길동' } as never)
+  const recs = [mk('c1', '한솔테크(주)', '2015-03-02', '1970-12-24'), mk('c2', '다움에너지', '2024-06-01', '1982-01-05'), mk('c3', '선한식품', '2025-11-20', '1975-12-11'), mk('c4', '미래상사', '', '')]
+  const run = (q: string) => runListAsk(listAsk(q)!, recs, D)
+  const young = run('설립 3년 안 된 업체 어디야')
+  const old = run('업력 7년 넘은 업체 알려 줘')
+  const month = run('이번 달 생일인 대표님 있어')
+  const next = run('다음 달 생일인 대표 누구야')
+  const week = run('이번 주 생일인 고객 있어')
+  check(
+    "D-874 한 장 — 업력은 설립일로 센 꽉 찬 해(3년 안 된 2곳 · 7년 넘은 1곳 · 설립일 없는 1곳은 빼고 한 줄) · 생일은 달 · 날만(해 · 나이 · 사람 이름 0 · 이른 날부터 · 12월 다음 달은 1월) · AI 에는 안 넘김",
+    young.rows.map((r) => r.label).sort().join(',') === '다움에너지,선한식품' && /볼 수 없는 업체 1곳/.test((young.notes ?? []).join(' ')) && old.rows.length === 1 && old.rows[0]?.label === '한솔테크(주)' && /업력 11년/.test(old.rows[0]?.value ?? '') &&
+      month.title === '이번 달 대표 생일인 업체 2곳' && month.rows.map((r) => r.label).join(',') === '선한식품,한솔테크(주)' && month.rows[0]?.value === '대표 생일 12월 11일 · 계약 고객' &&
+      !/19\d\d|홍길동|살/.test(JSON.stringify(month.rows)) && month.aiText === '' && next.rows[0]?.label === '다움에너지' && week.rows.map((r) => r.label).join(',') === '선한식품',
+    [young.rows, young.notes, old.rows, month.title, month.rows, month.aiText, next.rows, week.rows],
+  )
+}
+
 // ---------- D-834 말로 끝까지 — 한 번 누르는 판에 '응 · 아니' ----------
 {
   const { confirmSay } = await import('../command/confirmSay')

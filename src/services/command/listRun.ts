@@ -131,6 +131,32 @@ function segResult(ask: ListAsk, live: readonly ClientOpsRecord[], today: string
       if (!String(v ?? '').trim()) rows.push({ name: r.companyName, value: kind, rank: 0 })
       continue
     }
+    if (seg.birthday) {
+      // D-874 대표 생일 — 생년월일 칸의 달 · 날만 본다(나이 · 해는 쓰지 않는다 · 사람 이름은 줄에 넣지 않는다)
+      const b = r.representativeBirth || f.representativeBirth || ''
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(b)) {
+        unknown += 1
+        continue
+      }
+      const md0 = b.slice(5)
+      const m = Number(today.slice(5, 7))
+      let hit = false
+      if (seg.birthday === 'week') {
+        const t0 = new Date(`${today}T00:00:00Z`)
+        const mon = new Date(t0)
+        mon.setUTCDate(t0.getUTCDate() - ((t0.getUTCDay() + 6) % 7))
+        for (let i = 0; i < 7; i += 1) {
+          const d = new Date(mon)
+          d.setUTCDate(mon.getUTCDate() + i)
+          if (d.toISOString().slice(5, 10) === md0) hit = true
+        }
+      } else {
+        const want = seg.birthday === 'nextMonth' ? (m === 12 ? 1 : m + 1) : m
+        hit = Number(b.slice(5, 7)) === want
+      }
+      if (hit) rows.push({ name: r.companyName, value: `대표 생일 ${Number(b.slice(5, 7))}월 ${Number(b.slice(8, 10))}일 · ${kind}`, rank: -(Number(b.slice(5, 7)) * 100 + Number(b.slice(8, 10))) })
+      continue
+    }
     const bits: string[] = []
     let ok = true
     let blank = false
@@ -156,6 +182,11 @@ function segResult(ask: ListAsk, live: readonly ClientOpsRecord[], today: string
       else if (!cmp(f.employeeCount, seg.staff.op, seg.staff.n)) ok = false
       else bits.push(`직원 ${f.employeeCount}명`)
     }
+    if (seg.years) {
+      if (f.years === null) blank = true
+      else if (!cmp(f.years, seg.years.op, seg.years.n)) ok = false
+      else bits.push(`업력 ${f.years}년`)
+    }
     if (seg.revenue) {
       if (!f.revenue || !(f.revenue.won > 0)) blank = true
       else if (!cmp(f.revenue.won, seg.revenue.op, seg.revenue.won)) ok = false
@@ -166,13 +197,14 @@ function segResult(ask: ListAsk, live: readonly ClientOpsRecord[], today: string
       unknown += 1
       continue
     }
-    rows.push({ name: r.companyName, value: `${bits.join(' · ')} · ${kind}`, rank: seg.staff ? (f.employeeCount ?? 0) : seg.revenue ? (f.revenue?.won ?? 0) : 0 })
+    rows.push({ name: r.companyName, value: `${bits.join(' · ')} · ${kind}`, rank: seg.staff ? (f.employeeCount ?? 0) : seg.revenue ? (f.revenue?.won ?? 0) : seg.years ? (f.years ?? 0) : 0 })
   }
   const blankNote = unknown > 0 ? [`그 칸이 비어 있어 볼 수 없는 업체 ${unknown}곳은 뺐어요 — 회사 정보를 채우면 같이 나와요`] : []
-  const basis = seg.missing ? '업체 기록의 그 칸이 비어 있는 곳이에요(보관한 업체는 뺌)' : '회사 정보에 적힌 값으로 걸렀어요(주소 · 업종 · 직원 수 · 매출 — 보관한 업체는 뺌)'
+  const basis = seg.birthday ? '회사 정보의 대표자 생년월일 칸에서 달 · 날만 봤어요(보관한 업체는 뺌)' : seg.missing ? '업체 기록의 그 칸이 비어 있는 곳이에요(보관한 업체는 뺌)' : '회사 정보에 적힌 값으로 걸렀어요(주소 · 업종 · 직원 수 · 매출 — 보관한 업체는 뺌)'
   const res = listResult(ask, rows, `${ask.heard} —`, link, '', seg.missing ? `${ask.heard}가 없어요 — 모두 채워져 있어요` : `${ask.heard}가 없어요`)
   if (!rows.length) return { ...res, notes: [...blankNote, basis] }
-  return { ...res, title: `${ask.heard} ${rows.length}곳`, notes: [...(res.notes ?? []).filter((n) => !n.startsWith('고객 관리 · 영업 보드와')), ...blankNote, basis] }
+  // 생일은 사람의 정보다 — AI 에는 넘기지 않는다(줄에만)
+  return { ...res, title: `${ask.heard} ${rows.length}곳`, notes: [...(res.notes ?? []).filter((n) => !n.startsWith('고객 관리 · 영업 보드와')), ...blankNote, basis], ...(seg.birthday ? { aiText: '' } : {}) }
 }
 
 function rankResult(ask: ListAsk, live: readonly ClientOpsRecord[], today: string): CommandResult {
