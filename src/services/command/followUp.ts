@@ -20,6 +20,7 @@
  */
 import { findClients, normName, tokensOf } from '../homeAsk/homeAsk'
 import { planCommand, type CommandPlan, type PlanContext } from './router'
+import { segSwap } from './listCommand'
 import { normalizeSpoken } from './spoken'
 
 export interface LastSay {
@@ -306,6 +307,14 @@ export function followUp(raw: string, last: LastSay | null, now: number, ctx: Fo
 
   // ④ (D-857) 갈래만 바꿔 묻기 — 돈을 물은 뒤 '교통비는? · 매출은? · 남는 돈은?'(그 말만으로는 안 읽힐 때 · 앞 물음의 때 그대로)
   const topic = TOPIC_ONLY.exec(t)
+  // ④′ (D-877) 조건만 바꿔 묻기 — 조건으로 업체를 찾은 뒤 '건설업은? · 경기는? · 20명은? · 이메일은?'(같은 갈래 조건을 바꿔 끼운다 · 읽는 답일 때만)
+  if (!mine && lastPlan?.kind === 'list' && lastPlan.ask.key === 'seg') {
+    const said = (topic?.[1] ?? AMOUNT_ONLY.exec(normalizeSpoken(t))?.[1] ?? '').trim()
+    for (const text of said ? segSwap(last.q, said) : []) {
+      const plan = planCommand(text, ctx)
+      if (plan?.kind === 'list' && plan.ask.key === 'seg' && JSON.stringify(plan.ask.seg) !== JSON.stringify(lastPlan.ask.seg)) return { text, why: 'topic' }
+    }
+  }
   if (!mine && topic && lastPlan?.kind === 'money' && !TOPIC_NOT.test(topic[1].trim()) && !PERIOD_ONLY.test(t)) {
     const word = topic[1].trim()
     // D-876 견준 말 뒤에는 견준 답으로 — '지난달보다 매출 늘었어' ▶ '비용은? · 식비는?' → '지난달보다 비용 늘었어'

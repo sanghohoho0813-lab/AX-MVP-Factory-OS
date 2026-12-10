@@ -1164,6 +1164,22 @@ setEnv()
   const wk2 = await say('한솔테크 법인이야?')
   const wk2Title = await wk2.getByTestId('cmd-title').innerText()
   check("WK2 '한솔테크 법인이야?' → 사업자 형태 한 줄 · AI 0", (await wk2.getAttribute('data-kind')) === 'client-info' && /— (?:법인|개인사업자|사업자 형태 모름)$/.test(wk2Title) && homeAi === cmAi, wk2Title)
+  // FQ1 · FQ2 D-876 · D-877 이어 묻기 — '이번 분기 매출 얼마야' ▶ '비용은?'(그 분기의 나간 돈 — 전에는 이번 달) · '제조업 고객 몇 곳이야' ▶ '건설업은?'
+  //   이어받은 말은 말풍선이 고쳐 쓴 말로 바뀐다 — 그 말로 기다린다
+  const sayThen = async (text, becomes) => {
+    await input.fill(text)
+    await page.getByTestId('home-ask-send').click()
+    await page.waitForFunction((t) => { const runs = document.querySelectorAll('[data-testid="home-ask-run"]'); const last = runs[runs.length - 1]; return !!last && (last.querySelector('[data-testid="home-ask-run-q"]')?.textContent ?? '').includes(t) && !!last.querySelector('[data-testid="cmd-result"]') }, becomes, { timeout: 10000 })
+    return lastRun().getByTestId('cmd-result')
+  }
+  await say('이번 분기 매출 얼마야')
+  const fq1 = await sayThen('비용은?', '이번 분기 비용 얼마야')
+  const fq1Title = await fq1.getByTestId('cmd-title').innerText()
+  check("FQ1 '이번 분기 매출 얼마야' ▶ '비용은?' → 그 분기의 나간 돈 한 장(이번 달이 아님) · AI 0", (await fq1.getAttribute('data-kind')) === 'money' && /^이번 분기\(\d분기\) · \d+월 \d+일까지 — 나간 돈 [\d,]+원$/.test(fq1Title) && homeAi === cmAi, fq1Title)
+  await say('제조업 고객 몇 곳이야')
+  const fq2 = await sayThen('건설업은?', '건설업 고객 몇 곳이야')
+  const fq2Title = await fq2.getByTestId('cmd-title').innerText()
+  check("FQ2 '제조업 고객 몇 곳이야' ▶ '건설업은?' → 건설업 업체 한 장 · AI 0", (await fq2.getAttribute('data-kind')) === 'client-list' && /^건설업 업체(?: \d+곳|가 없어요)$/.test(fq2Title) && homeAi === cmAi, fq2Title)
   // GN4c D-851 띄어쓰기 없이 적은 말 — '몇시야 · 오늘일정알려줘 · 한솔테크전화번호뭐야' 도 띄어 쓴 말과 같은 한 장(전에는 '몇시야' 를 못 알아들음)
   const gn4c = await say('몇시야')
   const gn4cTitle = await gn4c.getByTestId('cmd-title').innerText()

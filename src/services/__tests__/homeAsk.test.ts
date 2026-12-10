@@ -3044,6 +3044,29 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   check(`D-876 이어 묻기 ${table.length}쌍 — 분기 · 반기 · 작년 달도 때 말('지난 분기는? · 상반기는?') · 갈래만 바꿔도 그 기간 그대로('비용은?' 이 이번 달로 답하지 않음) · 견준 말 뒤에는 견준 답('지난달보다 매출 늘었어' ▶ '비용은?' → 지난달 ↔ 이번 달 비용)`, bad.length === 0, bad)
 }
 
+// ---------- D-877 조건만 바꿔 묻기 — '제조업 고객 몇 곳이야' ▶ '건설업은? · 서울은?' ----------
+{
+  const { planCommand } = await import('../command/router')
+  const { followUp } = await import('../command/followUp')
+  const ctx = { today: '2026-12-10', clients: [{ id: 'cli_hansol', companyName: '한솔테크(주)' }] }
+  const fu = (prev: string, now: string) => {
+    const f = followUp(now, { q: prev, at: 0 }, 1000, ctx)
+    if (!f) return '(이어받지 않음)'
+    const p = planCommand(f.text, ctx)
+    return p?.kind === 'list' && p.ask.seg ? JSON.stringify(p.ask.seg) : (p?.kind ?? 'null')
+  }
+  const table: [string, string, string][] = [
+    ['제조업 고객 몇 곳이야', '건설업은?', '{"industry":"건설"}'], ['제조업 고객 몇 곳이야', 'IT는?', '{"industry":"IT"}'], ['제조업 고객 몇 곳이야', '서울은?', '{"region":"서울"}'],
+    ['서울에 있는 업체 어디야', '경기는?', '{"region":"경기"}'], ['서울 제조업 업체 어디야', '경기는?', '{"region":"경기","industry":"제조"}'], ['서울 제조업 업체 어디야', '건설업은?', '{"region":"서울","industry":"건설"}'],
+    ['직원 10명 넘는 업체 어디야', '20명은?', '{"staff":{"op":"gt","n":20}}'], ['매출 10억 넘는 업체 어디야', '50억은?', '{"revenue":{"op":"gt","won":5000000000}}'], ['설립 3년 안 된 업체 어디야', '5년은?', '{"years":{"op":"lt","n":5}}'],
+    ['전화번호 없는 업체 어디야', '이메일은?', '{"missing":"email"}'], ['전화번호 없는 업체 어디야', '주소는?', '{"missing":"address"}'], ['법인 고객 몇 곳이야', '개인사업자는?', '{"biz":"individual"}'],
+    // 이어받지 않는 것 — 업체 이름 · 까닭 · 다른 이야기 · 앞 말이 조건 목록이 아닐 때
+    ['제조업 고객 몇 곳이야', '한솔테크는?', '(이어받지 않음)'], ['제조업 고객 몇 곳이야', '왜?', '(이어받지 않음)'], ['제조업 고객 몇 곳이야', '매출은?', '(이어받지 않음)'], ['서울에 있는 업체 어디야', '날씨는?', '(이어받지 않음)'], ['오늘 일정 뭐 있어', '서울은?', '(이어받지 않음)'],
+  ]
+  const bad = table.filter(([a, b, w]) => fu(a, b) !== w).map(([a, b, w]) => `${a} ▶ ${b} ⇒ ${fu(a, b)}(바라는 것 ${w})`)
+  check(`D-877 조건만 바꿔 묻기 ${table.length}쌍 — 업종 · 지역 · 직원 수 · 매출 · 업력 · 빈 칸 · 법인/개인을 같은 갈래끼리 바꿔 끼움('서울 제조업' ▶ '경기는?' → 경기 + 제조업) · 업체 이름 · 까닭 · 다른 이야기는 이어받지 않음`, bad.length === 0, bad)
+}
+
 // ---------- D-834 말로 끝까지 — 한 번 누르는 판에 '응 · 아니' ----------
 {
   const { confirmSay } = await import('../command/confirmSay')

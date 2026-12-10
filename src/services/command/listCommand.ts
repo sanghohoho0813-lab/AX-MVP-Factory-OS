@@ -157,6 +157,46 @@ const SEG_BIRTHDAY = /(이번\s*달|이달|다음\s*달|내달|이번\s*주|금�
 const SEG_NOT = /(등록해|추가해|넣어|적어|메모|기록해|미뤄|옮겨|바꿔|고쳐|삭제|지워|문구|문자|카톡|써\s*줘|글|콘텐츠|주제|왜|어떻게|방법|전략|우선\s*순위|열어|화면|공고|지원\s*사업|평균|제일|가장|젤|순위|비교|가는\s*길|날씨|할까|될까|좋을까|추천)/
 const SEG_UNIT: Record<string, number> = { 억: 100_000_000, 천만: 10_000_000, 백만: 1_000_000, 만: 10_000 }
 
+/**
+ * D-877 조건만 바꿔 묻기 — '제조업 고객 몇 곳이야' ▶ '건설업은?' · '서울에 있는 업체 어디야' ▶ '경기는?' · '직원 10명 넘는 업체' ▶ '20명은?' · '전화번호 없는 업체' ▶ '이메일은?'.
+ * 앞 말(lastQ)의 **같은 갈래** 조건을 새 낱말로 바꾼 말을 먼저, 그 갈래가 없으면 그 조건만으로 묻는 말을 준다(읽히는지는 부르는 쪽이 길잡이로 다시 본다).
+ */
+export function segSwap(lastQ: string, word: string): string[] {
+  const w = word.trim()
+  const out: string[] = []
+  const tail = /(몇\s*(?:곳|군데|개|명)[가-힣]*|어디[가-힣]*|누구[가-힣]*|알려\s*줘|보여\s*줘|있어|있나)\s*\??$/.exec(lastQ)?.[1] ?? '어디야'
+  const region = /^(서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|전북|전남|경북|경남|제주|충청|전라|경상)(?:특별자치도|특별자치시|특별시|광역시|도|시|권|\s*지역|\s*쪽)?$/.exec(w)
+  if (region) {
+    const had = SEG_REGION.exec(lastQ)
+    if (had) out.push(lastQ.replace(had[0], region[1]))
+    out.push(`${region[1]} 업체 ${tail}`)
+  }
+  const ind = new RegExp(`^(${SEG_INDUSTRY.source.slice(1, SEG_INDUSTRY.source.indexOf(')'))})(?:업종|업계|업)?$`, 'i').exec(w)
+  if (ind) {
+    const had = SEG_INDUSTRY.exec(lastQ)
+    if (had) out.push(lastQ.replace(had[1], ind[1]))
+    out.push(`${/^it$/i.test(ind[1]) ? 'IT' : `${ind[1]}업`} 업체 ${tail}`)
+  }
+  const biz = /^(법인|개인\s*사업자?)$/.exec(w)
+  if (biz) {
+    const had = SEG_BIZ.exec(lastQ)
+    if (had) out.push(lastQ.replace(had[1], biz[1]))
+    out.push(`${biz[1]} 고객 ${tail}`)
+  }
+  const staff = /^(\d+)\s*(?:명|인)$/.exec(w)
+  const hadStaff = SEG_STAFF.exec(lastQ)
+  if (staff && hadStaff) out.push(lastQ.replace(hadStaff[0], hadStaff[0].replace(/\d+/, staff[1])))
+  const rev = /^(\d+(?:\.\d+)?)\s*(억|천만|백만|만)(?:\s*원)?$/.exec(w)
+  const hadRev = SEG_REVENUE.exec(lastQ)
+  if (rev && hadRev) out.push(lastQ.replace(hadRev[0], hadRev[0].replace(/\d+(?:\.\d+)?\s*(?:억|천만|백만|만)/, `${rev[1]}${rev[2]}`)))
+  const yrs = /^(\d+)\s*년$/.exec(w)
+  const hadYrs = SEG_YEARS.exec(lastQ)
+  if (yrs && hadYrs) out.push(lastQ.replace(hadYrs[0], hadYrs[0].replace(/\d+/, yrs[1])))
+  const hadMiss = SEG_MISSING.exec(lastQ)
+  if (hadMiss && SEG_MISSING_WORDS.some(([, re]) => re.test(w))) out.push(lastQ.replace(hadMiss[1], w))
+  return [...new Set(out)].filter((x) => x !== lastQ)
+}
+
 function segAsk(t: string): ListAsk | null {
   if (SEG_NOT.test(t) || !WHICH.test(t)) return null
   const opOf = (w: string): SegOp => SEG_OP.find(([, re]) => re.test(w))?.[0] ?? 'gte'
