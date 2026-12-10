@@ -9,6 +9,7 @@ import { findClients, type NamedClient } from '../homeAsk/homeAsk'
 import { openCommandTarget } from '../homeAsk/homeOpen'
 import { guideSubject } from './guideCommand'
 import { NAV_DONE, type NavAct } from './navCommand'
+import { followUp, type LastSay } from './followUp'
 import { planCommand, planHeard } from './router'
 import type { SettingCommand } from './writeCommand'
 
@@ -26,6 +27,8 @@ export interface Handoff {
   undo?: true
   /** D-849 무엇을 되돌리라고 했는지('할 일 · 메모 · 비용 · 매출') — 방금 한 일이 다른 종류면 되돌리지 않는다 */
   undoNoun?: UndoNoun
+  /** D-869 넘긴 말(이어받아 고친 온전한 말) — 따라간 뒤 앞 말로 기억해 둔다(다음 '내일은? · 아니 릴스' 가 이어받게) */
+  said?: string
 }
 
 export function commandHandoff(
@@ -52,11 +55,18 @@ export function commandHandoff(
     toToday?: boolean
     /** 화면 이름 찾기(찾기 창과 같은 표 · 이 계정에 보이는 화면만) — 있으면 '일정 열어 줘' 도 그 화면으로 */
     search?: (q: string) => readonly ScreenHit[]
+    /** D-869 앞에 넘긴 말(10분 안 · followUp.lastSaid) — 있으면 '내일은? · 주소는? · 아니 다움에너지' 를 이어받아 온전한 말로 고쳐 읽는다(묻는 말 · 여는 말만) */
+    last?: LastSay | null
+    now?: number
   },
 ): Handoff | null {
-  const t = String(text ?? '').trim()
-  if (t.length < 4) return null
+  const raw = String(text ?? '').trim()
   const clients = opts.clients ?? []
+  // D-869 이어 묻기 · 고쳐 말하기 — 오늘 대화창 · AI 비서와 같은 함수로(따로 만들지 않는다)
+  const finds = opts.search ? (said: string) => !!openCommandTarget(said, (q) => opts.search!(q).filter((h) => !h.path.startsWith('/guide?'))) : undefined
+  const follow = opts.last && raw.length >= 2 ? followUp(raw, opts.last, opts.now ?? Date.now(), { today, clients, basic: opts.basic, ...(finds ? { opensScreen: finds, findsScreen: finds } : {}) }) : null
+  const t = follow ? follow.text : raw
+  if (t.length < 4) return null
   const focus = opts.focusClientId && findClients(t, clients).length === 0 ? clients.find((c) => c.id === opts.focusClientId) : undefined
   const plan = planCommand(t, { today, clients, basic: opts.basic, focusClientId: focus?.id })
   if (!plan) {
@@ -65,10 +75,10 @@ export function commandHandoff(
     const guide = subject ? opts.search!(subject).find((h) => h.kind === 'screen' && !h.path.startsWith('/guide') && !h.key.startsWith('extra:')) : undefined
     if (guide) return { path: `/guide?m=${encodeURIComponent(guide.key)}`, toast: `${guide.label} 쓰는 법 — 사용법 안내를 열었어요`, label: `${guide.label} 쓰는 법 보기` }
     const hit = opts.search ? openCommandTarget(t, (q) => opts.search!(q).filter((h) => !h.path.startsWith('/guide?'))) : null
-    return hit ? { path: hit.path, toast: `${hit.label} 화면을 열었어요`, label: `${hit.label} 열기` } : null
+    return hit ? { path: hit.path, toast: `${hit.label} 화면을 열었어요`, label: `${hit.label} 열기`, said: t } : null
   }
   if (opts.skipTax && (plan.kind === 'salary' || plan.kind === 'calc' || (plan.kind === 'open' && plan.path.startsWith('/tools/tax')))) return null
-  if (plan.kind === 'open') return { path: plan.path, toast: plan.toast ?? `${plan.label} 화면을 열었어요`, label: `${plan.label} 열기` }
+  if (plan.kind === 'open') return { path: plan.path, toast: plan.toast ?? `${plan.label} 화면을 열었어요`, label: `${plan.label} 열기`, said: t }
   // D-802 화면 손짓은 어느 대화창에서 말해도 그 자리에서
   if (plan.kind === 'nav') return { path: '', toast: NAV_DONE[plan.cmd.act], label: plan.cmd.heard, nav: plan.cmd.act }
   if (plan.kind === 'content' && opts.skipContent) return null
@@ -101,6 +111,6 @@ export function commandHandoff(
   // 이름 없이 말한 업체 일은 이름을 붙여 넘긴다(AI 비서 새 대화는 그 업체를 모른다)
   const ask = focus && (plan.kind === 'fee' || plan.kind === 'stage' || plan.kind === 'client-edit' || plan.kind === 'sent-tick' || plan.kind === 'doc-tick' || plan.kind === 'memo' || plan.kind === 'design' || (plan.kind === 'grants' && plan.ask.clientId === focus.id)) ? `${focus.companyName} ${t}` : t
   // D-829 AI 비서가 없는 계정(구독 고객 · 대표가 팀장 화면으로 볼 때)은 오늘 대화창이 받는다 — 어디서 말해도 같은 길(같은 길잡이 · 같은 결과 한 장)
-  if (!opts.allowAssistant) return opts.toToday ? { path: `/?ask=${encodeURIComponent(ask.slice(0, 500))}`, toast: '오늘 대화창에서 바로 해요', label: `오늘에서 바로 하기 — ${planHeard(plan)}` } : null
-  return { path: `/assistant?ask=${encodeURIComponent(ask.slice(0, 1000))}`, toast: 'AI 비서에서 바로 하고 있어요 — 작업판에서 진행이 보여요', label: `AI 비서가 바로 하기 — ${planHeard(plan)}` }
+  if (!opts.allowAssistant) return opts.toToday ? { path: `/?ask=${encodeURIComponent(ask.slice(0, 500))}`, toast: '오늘 대화창에서 바로 해요', label: `오늘에서 바로 하기 — ${planHeard(plan)}`, said: ask } : null
+  return { path: `/assistant?ask=${encodeURIComponent(ask.slice(0, 1000))}`, toast: 'AI 비서에서 바로 하고 있어요 — 작업판에서 진행이 보여요', label: `AI 비서가 바로 하기 — ${planHeard(plan)}`, said: ask }
 }

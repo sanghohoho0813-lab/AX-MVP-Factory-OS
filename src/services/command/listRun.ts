@@ -14,7 +14,9 @@ import { careList } from '../clientCare'
 import { cardRecoChips } from '../clientInsights'
 import { SCHEDULE_KIND_LABEL, buildAllSchedule, type ScheduleKind } from '../clientOpsSchedule'
 import { requestSummary } from '../docRequests'
-import { moneyPlanOf } from '../feeStatus'
+import { feeStateOf, fundingFactsOf, moneyPlanOf } from '../feeStatus'
+import { clientFacts } from '../../tools/shared/clientPrefill'
+import { formatWon } from '../customerFacts'
 import { INSIGHT_TONE_LABEL } from '../insightLabels'
 import { daysInStage, groupBySalesStage, isContractClient, isProspect, salesInFlow } from '../salesPipeline'
 import { josa } from '../../lib/josa'
@@ -43,6 +45,65 @@ function listResult(ask: ListAsk, rows: Row[], what: string, link: { label: stri
     links: [link],
     aiText: [`${title}(규칙 계산 · 그대로)`, ...sorted.slice(0, 20).map((r) => `- ${r.name}: ${r.value}`)].join('\n'),
   }
+}
+
+/**
+ * D-868 순위 한 장 — 있는 숫자를 줄 세우기만 한다(새 계산 0).
+ *  계약 금액 · 받은 돈 = 돈 탭(moneyPlanOf) · 회사 매출 · 직원 수 = 모듈이 쓰는 회사 정보(clientFacts) · 계약일 = 계약 칸 · 받을 날 = 수금 항목(feeStateOf 가 '지남' 이라 한 것)
+ */
+function rankResult(ask: ListAsk, live: readonly ClientOpsRecord[], today: string): CommandResult {
+  const by = ask.by ?? 'contract'
+  const link = by === 'overdueAge' ? { label: '고객 관리에서 보기', path: '/ops/clients?filter=overdue' } : { label: '고객 관리 열기', path: '/ops/clients' }
+  const rows: Row[] = []
+  let what = ''
+  let empty = ''
+  let basis = ''
+  if (by === 'contract' || by === 'received') {
+    for (const r of live) {
+      const m = moneyPlanOf(r, today)
+      const n = by === 'contract' ? m.contract : m.received
+      if (n > 0) rows.push({ name: r.companyName, value: by === 'contract' ? `계약 ${won(m.contract)} · 받은 돈 ${won(m.received)}` : `받은 돈 ${won(m.received)} · 계약 ${won(m.contract)}`, rank: n })
+    }
+    what = by === 'contract' ? '계약 금액이 큰 순서 —' : '받은 돈이 많은 순서 —'
+    empty = '계약 금액 · 수금 항목을 적은 업체가 아직 없어요 — 업체 화면 › 돈 탭에 적으면 줄 세워 드려요'
+    basis = by === 'contract' ? '돈 탭의 계약 금액 순서예요(그 회사의 매출이 아니라 나와 맺은 계약)' : '돈 탭에서 받았다고 적은 돈 순서예요'
+  } else if (by === 'revenue' || by === 'staff') {
+    const now = new Date(`${today}T00:00:00`)
+    for (const r of live) {
+      const f = clientFacts(r, now)
+      if (by === 'revenue' && f.revenue && f.revenue.won > 0) rows.push({ name: r.companyName, value: `매출 ${formatWon(f.revenue.won)}${f.revenue.asOf ? ` (${f.revenue.asOf})` : ''}${f.revenue.estimated ? ' · 예상값' : ''}`, rank: f.revenue.won })
+      if (by === 'staff' && f.employeeCount !== null && f.employeeCount > 0) rows.push({ name: r.companyName, value: `직원 ${f.employeeCount}명`, rank: f.employeeCount })
+    }
+    what = by === 'revenue' ? '회사 매출이 큰 순서 —' : '직원이 많은 순서 —'
+    empty = by === 'revenue' ? '매출을 아는 업체가 아직 없어요 — 재무제표 · 부가세 과세표준증명을 받으면 채워져요' : '직원 수를 아는 업체가 아직 없어요 — 회사 정보에 적거나 4대보험 명부를 받으면 채워져요'
+    basis = by === 'revenue' ? '업체 회사 정보에 있는 그 회사의 매출 순서예요(내가 받은 돈이 아니에요)' : '업체 회사 정보의 직원 수 순서예요'
+  } else if (by === 'oldest' || by === 'newest') {
+    for (const r of live) {
+      const d = (r.contract.signedAt ?? '').slice(0, 10)
+      if (!isContractClient(r) || !/^\d{4}-\d{2}-\d{2}$/.test(d)) continue
+      const t = Date.parse(`${d}T00:00:00Z`)
+      rows.push({ name: r.companyName, value: `계약일 ${d}`, rank: by === 'oldest' ? -t : t })
+    }
+    what = by === 'oldest' ? '계약한 지 오래된 순서 —' : '최근에 계약한 순서 —'
+    empty = '계약일을 적은 계약 고객이 아직 없어요 — 업체 화면 › 계약 칸에 적으면 줄 세워 드려요'
+    basis = '계약 칸의 계약일 순서예요'
+  } else {
+    for (const r of live) {
+      const facts = fundingFactsOf(r.fundingApplications)
+      const late = r.fees.filter((f) => feeStateOf(f, today, facts) === 'overdue' && /^\d{4}-\d{2}-\d{2}$/.test(f.dueDate ?? '')).sort((a, b) => (a.dueDate ?? '').localeCompare(b.dueDate ?? ''))
+      if (!late.length) continue
+      const first = late[0]
+      const days = Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${first.dueDate}T00:00:00Z`)) / 86400000)
+      rows.push({ name: r.companyName, value: `${first.label || '수금'} ${first.amount ? won(first.amount) : '금액 미정'} · 받을 날 ${md(first.dueDate ?? '')} · ${days}일 지남`, rank: days })
+    }
+    what = '받을 날이 오래 지난 순서 —'
+    empty = '받을 날이 지난 돈이 있는 업체가 없어요'
+    basis = '돈 탭에서 받을 날이 지났다고 뜨는 수금 항목 순서예요'
+  }
+  const res = listResult(ask, rows, what, link, '', empty)
+  if (!rows.length) return res
+  const top = [...rows].sort((a, b) => b.rank - a.rank)[0]
+  return { ...res, title: `${ask.heard} — ${top.name}(${top.value.split(' · ')[0]})${rows.length > 1 ? ` · 모두 ${rows.length}곳` : ''}`, rows: res.rows.map((r, i) => ({ ...r, label: `${i + 1}. ${r.label}` })), notes: [...(res.notes ?? []).filter((n) => !/같은 기준/.test(n)), `${basis}(규칙 계산)`] }
 }
 
 export function runListAsk(ask: ListAsk, records: readonly ClientOpsRecord[], today: string, usable: (key: string) => boolean = () => true): CommandResult {
@@ -123,6 +184,7 @@ export function runListAsk(ask: ListAsk, records: readonly ClientOpsRecord[], to
     }
   }
   if (ask.key === 'deadline') return deadlineResult(ask, live, today)
+  if (ask.key === 'rank') return rankResult(ask, live, today)
   if (ask.key === 'care') {
     // D-786 오늘 화면 '안부 챙길 계약 고객' 칸과 같은 목록 · 같은 순서(급한 것 → 재계약 → 1주년 → 조용한 순)
     const items = careList([...live], today).filter((i) => !ask.care || i.reason === ask.care)

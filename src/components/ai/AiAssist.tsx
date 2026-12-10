@@ -26,6 +26,7 @@ import type { ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { commandHandoff } from '../../services/command/handoff'
+import { forgetSaid, lastSaid } from '../../services/command/followUp'
 import { useFollowHandoff } from '../home/useFollowHandoff'
 import { useLazyScreenSearch } from '../guide/useLazyScreenSearch'
 import { useMicInput } from '../../lib/useMicInput'
@@ -850,12 +851,14 @@ function AssistPanel({
     // D-782 업체 화면의 AI 도우미 — 이름을 말하지 않아도 이 업체 일로('2차 미팅으로 옮겨 줘' · '전화번호 …로 바꿔 줘'). 묻는 말은 이 판이 그대로 답한다
     const focusId = page === 'client' && scope.startsWith('client:') ? scope.slice('client:'.length) : ''
     const focusOpts = focusId && title ? { clients: [{ id: focusId, companyName: title }], focusClientId: focusId } : {}
-    const hand = files.length ? null : commandHandoff(text, todayLocalDate(), { search: screens.search ? (q) => screens.search!(q, 3) : undefined, allowAssistant: !customerAud && !viewingPilot, toToday: customerAud || viewingPilot, basic: customerAud, skipVerdict: true, skipContent: typeof window !== 'undefined' && window.location.pathname.startsWith('/marketing'), ...focusOpts })
+    const hand = files.length ? null : commandHandoff(text, todayLocalDate(), { search: screens.search ? (q) => screens.search!(q, 3) : undefined, allowAssistant: !customerAud && !viewingPilot, toToday: customerAud || viewingPilot, basic: customerAud, skipVerdict: true, skipContent: typeof window !== 'undefined' && window.location.pathname.startsWith('/marketing'), last: lastSaid(), ...focusOpts })
     if (hand) {
       setAsk('')
       follow(hand)
       return
     }
+    // D-869 이 판이 스스로 답하는 말 뒤에는 앞 말을 잊는다(사이에 다른 이야기를 했으면 이어받지 않는다)
+    forgetSaid()
     const p = askPreset === DIRECT ? askDirect : (presets.find((x) => x.id === askPreset) ?? presets[0])
     if (!p) return
     // 카카오톡처럼 — 보내면 질문창은 비고 내 말풍선으로 올라간다(못 받으면 그 말풍선 옆 [다시 보내기])

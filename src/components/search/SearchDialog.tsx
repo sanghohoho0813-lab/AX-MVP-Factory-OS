@@ -31,6 +31,7 @@ import type { ActivityEntry } from '../../services/assistant/activity'
 import type { Conversation, Memory } from '../../services/assistant/model'
 import { searchSent, type SentEntry } from '../../services/outboundLog'
 import { commandHandoff } from '../../services/command/handoff'
+import { lastSaid } from '../../services/command/followUp'
 import { useFollowHandoff } from '../home/useFollowHandoff'
 import { todayLocalDate } from '../../lib/appClock'
 import { useMicInput } from '../../lib/useMicInput'
@@ -234,7 +235,7 @@ export function SearchDialog({ onClose }: { onClose: () => void }) {
     }
     const list = out.slice(0, 24)
     // D-761 말 한 마디로 일 시키기 — 계산 · 콘텐츠 · 일정 · 할 일은 AI 비서가 바로, 업체 · 계산기 · 절세 설계는 그 화면으로(맨 위 · Enter 한 번)
-    const hand = query.trim().length >= 4 ? commandHandoff(query, todayLocalDate(), { allowAssistant: aiOn, clients: opsClients, basic: customer, toToday: !aiOn }) : null
+    const hand = query.trim().length >= 3 ? commandHandoff(query, todayLocalDate(), { allowAssistant: aiOn, clients: opsClients, basic: customer, toToday: !aiOn, last: lastSaid() }) : null
     if (hand) {
       const go: Hit = { group: '바로 하기', label: hand.label, sublabel: '말한 대로 바로 해요', onSelect: () => { close(); follow(hand, { quiet: true }) } }
       list.unshift(go)
@@ -255,7 +256,7 @@ export function SearchDialog({ onClose }: { onClose: () => void }) {
   // D-761 찾기 창에서도 말로 — ✓ 를 누르면 그 말대로(일 시키기 · 화면 열기 · 묻기), 아니면 찾은 목록이 보인다
   const mic = useMicInput(query, setQuery, (full) => {
     const said = full.trim()
-    const hand = commandHandoff(said, todayLocalDate(), { allowAssistant: aiOn, clients: opsClients, basic: customer, toToday: !aiOn })
+    const hand = commandHandoff(said, todayLocalDate(), { allowAssistant: aiOn, clients: opsClients, basic: customer, toToday: !aiOn, last: lastSaid() })
     if (hand) {
       close()
       follow(hand)
@@ -334,6 +335,7 @@ export function SearchDialog({ onClose }: { onClose: () => void }) {
                         onMouseEnter={() => setActive(index)}
                         onClick={hit.onSelect}
                         className={`flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2.5 text-left ${active === index ? 'bg-brand-50' : 'hover:bg-slate-50'}`}
+                        data-testid="search-hit"
                       >
                         <span className="min-w-0">
                           <span className="block truncate text-[1rem] font-medium text-slate-800">{hit.label}</span>

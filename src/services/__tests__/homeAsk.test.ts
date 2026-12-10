@@ -2520,6 +2520,160 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   check("D-866 한 장이 내미는 말('오늘 할 일 다 내일로 미뤄 줘 · 오늘 뭐 했지 · 내일 일정 뭐 있어')은 길잡이가 그대로 읽는다", saysOk && rd('오늘 할 일 다 내일로 미뤄 줘') === 'edit:move:', full.says)
 }
 
+// ---------- D-867 그날 준비 한 장 — '내일 준비해 줘 · 내일 뭐 챙겨야 돼' ----------
+{
+  const { planCommand } = await import('../command/router')
+  const { prepResult } = await import('../command/prepRun')
+  const { outboundNotices } = await import('../outbound')
+  const { followUp } = await import('../command/followUp')
+  const D = '2026-12-10'
+  const T = '2026-12-11'
+  const cs = [{ id: 'c1', companyName: '한솔테크(주)' }, { id: 'c2', companyName: '다움에너지' }]
+  const rd = (q: string, basic = false) => {
+    const x = planCommand(q, { today: D, clients: cs, ...(basic ? { basic: true } : {}) })
+    return x?.kind === 'schedule' ? (x.query.prep ? `prep:${x.query.from}:${x.query.label}${x.query.basic ? ':basic' : ''}` : `schedule:${x.query.from}`) : (x?.kind ?? 'null')
+  }
+  const table: [string, string][] = [
+    ['내일 준비해 줘', `prep:${T}:내일`], ['내일 뭐 준비해야 돼', `prep:${T}:내일`], ['내일 뭐 준비해야 해', `prep:${T}:내일`], ['내일 준비할 거 뭐야', `prep:${T}:내일`], ['내일 준비할 것 알려 줘', `prep:${T}:내일`],
+    ['내일 미팅 준비해 줘', `prep:${T}:내일`], ['내일 미팅 뭐 준비해야 돼', `prep:${T}:내일`], ['내일 챙길 거 뭐야', `prep:${T}:내일`], ['내일 뭐 챙겨야 돼', `prep:${T}:내일`], ['내일 가져갈 거 뭐야', `prep:${T}:내일`],
+    ['내일 필요한 거 뭐야', `prep:${T}:내일`], ['내일 준비물 뭐야', `prep:${T}:내일`], ['내일 일정 준비해 줘', `prep:${T}:내일`], ['내일 약속 준비해 줘', `prep:${T}:내일`], ['내일 브리핑해 줘', `prep:${T}:내일`],
+    ['내일 미리 알려 줘', `prep:${T}:내일`], ['내일 거 미리 챙겨 줘', `prep:${T}:내일`], ['내일 대비해 줘', `prep:${T}:내일`], ['모레 준비해 줘', 'prep:2026-12-12:모레'], ['모레 뭐 준비해야 돼', 'prep:2026-12-12:모레'],
+    ['금요일 준비해 줘', `prep:${T}:내일`], ['다음 주 월요일 미팅 준비해 줘', 'prep:2026-12-14:12/14'], ['오늘 미팅 준비해 줘', `prep:${D}:오늘`], ['내일 미팅 준비해 주세요', `prep:${T}:내일`],
+  ]
+  const bad = table.filter(([q, w]) => rd(q) !== w).map(([q, w]) => `${q} → ${rd(q)}(바라는 것 ${w})`)
+  check(`D-867 그날 준비 ${table.length}문장 — '내일 준비해 줘 · 내일 뭐 준비해야 돼 · 내일 챙길 거 뭐야 · 금요일 준비해 줘' → 그날 준비 한 장(전에는 규칙 답 없음) · 구독 고객은 닫힌 길을 안 내밀게 표시`, bad.length === 0 && rd('내일 준비해 줘', true) === `prep:${T}:내일:basic`, bad)
+  // 그대로 — 업체를 말한 미팅 준비(대화가 판정과 함께 답한다) · 일정 묻기 · 할 일 넣기 · 방법 · 했다는 말 · 알림 이름과 겹치는 '오늘 챙길 것'
+  const kept: [string, string][] = [
+    ['한솔테크 미팅 준비해 줘', 'null'], ['내일 한솔테크 미팅 준비해 줘', 'null'], ['내일 일정 뭐 있어', `schedule:${T}`], ['내일 뭐 있어', `schedule:${T}`], ['내일 뭐 해야 돼', `schedule:${T}`],
+    ['내일 뭐부터 하지', 'null'], ['내일 미팅 준비 할 일로 넣어 줘', 'todo'], ['내일 준비 다 했어', 'null'], ['내일 발표 준비 어떻게 해', 'null'], ['내일 미팅 자료 만들어 줘', 'null'],
+    ['오늘 챙길 것', 'null'], ['오늘 챙길 거 뭐야', 'null'], ['오늘 브리핑해 줘', 'brief'], ['미팅 준비해 줘', 'null'], ['어제 준비해 줘', 'null'],
+  ]
+  const badKept = kept.filter(([q, w]) => rd(q) !== w).map(([q, w]) => `${q} → ${rd(q)}(바라는 것 ${w})`)
+  check(`D-867 그대로 ${kept.length}문장 — '○○ 미팅 준비해 줘'(대화) · '내일 일정 뭐 있어'(일정) · '준비 할 일로 넣어 줘'(할 일 넣기) · '준비 어떻게 해 · 자료 만들어 줘 · 준비 다 했어'(받지 않음) · '오늘 챙길 것'(알림 이름)`, badKept.length === 0, badKept)
+  // 한 장 — 그날 약속(챙길 것이 있는 업체 먼저) · 할 일 · 업체 한 줄 · 돈 탭 · 보낼 안내 판과 같은 값
+  const fee = (id: string, label: string, amount: number, dueDate: string) => ({ id, serviceKey: null, kind: 'interim', label, amount, agentFee: 0, agentName: '', agentPaidAt: null, dueDate, receivedAt: null, note: '' })
+  const a = normalizeClientOps({ id: 'c1', companyName: '한솔테크(주)', nextAction: '오후 2시 2차 미팅', nextActionDueDate: T, fees: [fee('f2', '잔금', 3_000_000, '2026-12-01')] } as never)
+  const b = normalizeClientOps({ id: 'c2', companyName: '다움에너지', nextAction: '서류 확인 통화', nextActionDueDate: T } as never)
+  const mk = (id: string, content: string, due: string, o: Partial<JournalEntry> = {}): JournalEntry => ({ id, entryType: 'follow_up', content, dueDate: due, entryDate: due, clientId: '', createdAt: `${due}T01:00:00.000Z`, completed: false, completedAt: null, ...o }) as JournalEntry
+  const entries = [mk('a', '세무사 통화', T), mk('b', '견적 보내기', T, { clientId: 'c1' }), mk('x', '오늘 것', D), mk('y', '끝낸 것', T, { completed: true })]
+  const q = { from: T, to: T, label: '내일', prep: true }
+  const ns = outboundNotices([a, b], D)
+  const full = prepResult(q, entries, [a, b], ns, D)
+  const basic = prepResult({ ...q, basic: true }, entries, [a, b], ns, D)
+  const none = prepResult({ from: '2026-12-12', to: '2026-12-12', label: '모레', prep: true }, entries, [a, b], ns, D)
+  check(
+    "D-867 그날 준비 한 장 — 머리 '내일 준비 — 약속 2건 · 할 일 2개 · 챙길 것 2가지' · 챙길 것이 있는 업체 먼저(받을 날 지난 돈 · 약속 안내 아직 안 보냄) · 그날 남은 할 일만 · 말하기 대본은 만나는 약속 + 대표 계정에만 · 없으면 없다고 · AI 에 안 넘김",
+    full.kind === 'prep' && full.title === '내일 준비 — 약속 2건 · 할 일 2개 · 챙길 것 2가지' && full.rows[0].label === '약속 · 한솔테크(주)' && full.rows[0].value === '오후 2시 2차 미팅 — 받을 날 지난 돈 300만원 · 약속 안내 아직 안 보냄' && full.rows[0].strong === true &&
+      full.rows[1].label === '약속 · 다움에너지' && full.rows[1].value === '서류 확인 통화' && full.rows.filter((r) => r.label === '할 일').map((r) => r.value).join('|') === '세무사 통화|견적 보내기 · 한솔테크(주)' &&
+      full.says?.join('|') === '한솔테크 말하기 대본 보여 줘|오늘 보낼 안내 뭐 있어' && basic.says?.join('|') === '오늘 보낼 안내 뭐 있어' && full.aiText === '' && !full.actions &&
+      none.title === '모레는 잡힌 약속 · 할 일이 없어요 — 준비할 것이 없어요' && none.rows.length === 0,
+    [full.title, full.rows, full.says, basic.says, none.title],
+  )
+  // 한 장이 내미는 말은 길잡이가 그대로 읽고 · 이어 묻기('모레는?')도 준비 장으로
+  const saysOk = (full.says ?? []).every((x) => planCommand(x, { today: D, clients: cs }) !== null)
+  const fu = followUp('모레는?', { q: '내일 준비해 줘', at: 1000 }, 2000, { today: D, clients: cs })
+  check("D-867 한 장이 내미는 말은 길잡이가 읽는다 · '내일 준비해 줘' 다음 '모레는?' → '모레 준비해 줘'(이어 묻기)", saysOk && fu?.text === '모레 준비해 줘' && rd(fu?.text ?? '') === 'prep:2026-12-12:모레', [full.says, fu])
+}
+
+// ---------- D-868 순위 · 최고 묻기 — 있는 숫자를 줄 세우기만 ----------
+{
+  const { planCommand } = await import('../command/router')
+  const { runListAsk } = await import('../command/listRun')
+  const { bestMonthResult } = await import('../command/moneyCompare')
+  const D = '2026-12-10'
+  const cs = [{ id: 'c1', companyName: '한솔테크(주)' }]
+  const rd = (q: string) => {
+    const x = planCommand(q, { today: D, clients: cs })
+    if (x?.kind === 'list') return x.ask.key === 'rank' ? `rank:${x.ask.by}` : `list:${x.ask.key}`
+    if (x?.kind === 'money') return x.ask.best ? `best:${x.ask.best.year}:${x.ask.best.focus}${x.ask.best.worst ? ':worst' : ''}` : x.ask.top ? 'top' : x.ask.compare ? 'compare' : 'money'
+    return x?.kind ?? 'null'
+  }
+  const table: [string, string][] = [
+    ['제일 큰 고객 누구야', 'rank:contract'], ['가장 큰 고객 어디야', 'rank:contract'], ['계약 금액 제일 큰 업체 어디야', 'rank:contract'], ['우리 고객 순위 알려 줘', 'rank:contract'], ['고객 매출 순위 알려 줘', 'rank:contract'],
+    ['제일 많이 받은 업체 어디야', 'rank:received'], ['돈 제일 많이 준 고객 어디야', 'rank:received'], ['매출 제일 큰 업체 어디야', 'rank:revenue'], ['매출 제일 큰 회사 어디야', 'rank:revenue'], ['직원 제일 많은 업체 어디야', 'rank:staff'],
+    ['가장 오래된 고객 누구야', 'rank:oldest'], ['제일 오래된 고객 어디야', 'rank:oldest'], ['제일 최근에 계약한 업체 어디야', 'rank:newest'], ['가장 최근 계약 어디야', 'rank:newest'],
+    ['가장 오래된 미수금 뭐야', 'rank:overdueAge'], ['제일 오래 밀린 돈 어디야', 'rank:overdueAge'],
+    ['매출 제일 많은 달 언제야', 'best:2026:revenue'], ['올해 매출 제일 많았던 달 언제야', 'best:2026:revenue'], ['가장 많이 번 달 언제야', 'best:2026:revenue'], ['제일 잘 번 달이 언제야', 'best:2026:revenue'],
+    ['올해 제일 많이 쓴 달 언제야', 'best:2026:cost'], ['지출 제일 많았던 달 언제야', 'best:2026:cost'], ['작년에 제일 많이 번 달 언제야', 'best:2025:revenue'], ['올해 매출 제일 적은 달 언제야', 'best:2026:revenue:worst'],
+  ]
+  const bad = table.filter(([q, w]) => rd(q) !== w).map(([q, w]) => `${q} → ${rd(q)}(바라는 것 ${w})`)
+  check(`D-868 순위 · 최고 ${table.length}문장 — '제일 큰 고객 · 계약 금액 제일 큰 업체 · 매출 제일 큰 회사 · 직원 제일 많은 업체 · 가장 오래된 고객 · 가장 오래된 미수금'(줄 세운 한 장) · '매출 제일 많은 달 언제야 · 제일 많이 쓴 달'(그 해 달 순위) — 전에는 규칙 답 없음`, bad.length === 0, bad)
+  // 그대로 — 받을 돈 목록(큰 순서로 나옴) · 판단('급한 · 중요한 · 좋은') · 쓴 돈 갈래 · 견주기 · 한 기간 돈 · 업체 한 줄 · 순위를 올리는 법 · 적는 말
+  const kept: [string, string][] = [
+    ['미수금 제일 많은 업체 어디야', 'list:unpaid'], ['미수금 제일 큰 곳 어디야', 'list:unpaid'], ['받을 돈 제일 많은 업체 어디야', 'list:unpaid'], ['제일 오래 연락 안 한 고객 누구야', 'list:care'], ['서류 제일 많이 밀린 업체 어디야', 'list:docs'],
+    ['제일 급한 업체 어디야', 'null'], ['제일 중요한 고객 누구야', 'null'], ['제일 좋은 고객 누구야', 'null'], ['할 일 제일 많은 업체 어디야', 'null'], ['제일 많이 쓴 기능 뭐야', 'null'],
+    ['이번 달 어디에 제일 많이 썼어', 'top'], ['가장 큰 비용이 뭐야', 'top'], ['지난달보다 매출 늘었어', 'compare'], ['올해 얼마 벌었어', 'money'], ['한솔테크 매출 얼마야', 'client'],
+    ['고객 순위 어떻게 올려', 'null'], ['매출 제일 많은 달 왜 그래', 'null'], ['제일 큰 고객한테 문자 써 줘', 'null'], ['우리 회사 매출 순위 몇 등이야', 'null'], ['제일 먼저 뭐 해야 돼', 'null'],
+  ]
+  const badKept = kept.filter(([q, w]) => rd(q) !== w).map(([q, w]) => `${q} → ${rd(q)}(바라는 것 ${w})`)
+  check(`D-868 그대로 ${kept.length}문장 — '미수금 제일 많은 업체'(받을 돈 목록) · '제일 급한 · 중요한 고객'(판단 — 대화로) · '어디에 제일 많이 썼어'(쓴 돈 갈래) · '매출 순위 몇 등'(전에는 이번 달 매출 한 장 — 이제 받지 않음)`, badKept.length === 0, badKept)
+  // 고객 순위 한 장 — 돈 탭 · 계약 칸 · 수금 항목의 값을 줄 세우기만
+  const fee = (id: string, label: string, amount: number, dueDate: string, receivedAt: string | null = null) => ({ id, serviceKey: null, kind: 'interim', label, amount, agentFee: 0, agentName: '', agentPaidAt: null, dueDate, receivedAt, note: '' })
+  const a = normalizeClientOps({ id: 'c1', companyName: '한솔테크(주)', status: 'active', employeeCount: '18명', contract: { signedAt: '2025-03-02' }, fees: [fee('f1', '계약금', 2_000_000, '2026-10-01', '2026-10-02'), fee('f2', '잔금', 3_000_000, '2026-11-20')] } as never)
+  const b = normalizeClientOps({ id: 'c2', companyName: '다움에너지', status: 'active', employeeCount: '42명', contract: { signedAt: '2026-09-15' }, fees: [fee('f1', '착수금', 8_000_000, '2026-09-20', '2026-09-21'), fee('f2', '중도금', 4_000_000, '2026-12-01')] } as never)
+  const c = normalizeClientOps({ id: 'c3', companyName: '선한식품', status: 'lead' } as never)
+  const run = (by: string, heard: string, recs = [a, b, c]) => runListAsk({ key: 'rank', by, heard } as never, recs, D)
+  const r1 = run('contract', '계약 금액이 큰 업체')
+  const r2 = run('received', '받은 돈이 많은 업체')
+  const r3 = run('staff', '직원이 많은 업체')
+  const r4 = run('oldest', '가장 오래된 계약 고객')
+  const r5 = run('overdueAge', '받을 날이 가장 오래 지난 돈')
+  const r0 = run('contract', '계약 금액이 큰 업체', [c])
+  check(
+    "D-868 고객 순위 한 장 — 계약 금액(다움에너지 1,200만 → 한솔테크 500만) · 받은 돈 · 직원 수 · 계약일 오래된 순서 · 받을 날이 오래 지난 돈(한솔테크 20일 → 다움에너지 9일) · 번호 붙은 줄 · 없으면 무엇을 적으면 되는지",
+    r1.title === '계약 금액이 큰 업체 — 다움에너지(계약 12,000,000원) · 모두 2곳' && r1.rows.map((r) => r.label).join('|') === '1. 다움에너지|2. 한솔테크(주)' && r1.rows[0].value === '계약 12,000,000원 · 받은 돈 8,000,000원' &&
+      r2.rows[0].value === '받은 돈 8,000,000원 · 계약 12,000,000원' && r3.rows.map((r) => r.value).join('|') === '직원 42명|직원 18명' && r4.rows[0].label === '1. 한솔테크(주)' && r4.rows[0].value === '계약일 2025-03-02' &&
+      r5.rows.map((r) => r.value).join('|') === '잔금 3,000,000원 · 받을 날 11/20 · 20일 지남|중도금 4,000,000원 · 받을 날 12/1 · 9일 지남' && r5.links[0].path === '/ops/clients?filter=overdue' &&
+      /돈 탭에 적으면/.test(r0.title) && r0.rows.length === 0,
+    [r1.title, r1.rows, r2.rows[0], r3.rows, r4.rows[0], r5.rows, r0.title],
+  )
+  // 달 순위 한 장 — 그 해 달마다의 달 요약을 줄 세우기만
+  const months = Array.from({ length: 12 }, (_, i) => ({ received: [0, 0, 12, 5, 0, 7, 0, 3, 20, 8, 2, 1][i] * 1_000_000, spent: (i + 1) * 100_000, net: 0 }))
+  const m1 = bestMonthResult({ year: 2026, label: '올해', focus: 'revenue' }, months, D)
+  const m2 = bestMonthResult({ year: 2025, label: '작년', focus: 'cost' }, months, D)
+  const m0 = bestMonthResult({ year: 2026, label: '올해', focus: 'revenue' }, months.map(() => ({ received: 0, spent: 0, net: 0 })), D)
+  check(
+    "D-868 달 순위 한 장 — '올해 들어온 돈이 가장 많은 달 — 9월 20,000,000원' · 큰 순서 다섯 달 · 올해면 '아직 10일까지' 한 줄 · 작년 나간 돈 · 적힌 돈이 없으면 없다고",
+    m1.title === '올해 들어온 돈이 가장 많은 달 — 9월 20,000,000원' && m1.rows.map((r) => r.label).join('|') === '1. 9월|2. 3월|3. 10월|4. 6월|5. 4월' && m1.rows[0].strong === true && /아직 10일까지/.test((m1.notes ?? []).join(' ')) &&
+      m2.title === '작년 나간 돈이 가장 많은 달 — 12월 1,200,000원' && !/아직/.test((m2.notes ?? []).join(' ')) && /아직 적힌 돈이 없어요/.test(m0.title) && m0.rows.length === 0,
+    [m1.title, m1.rows, m1.notes, m2.title, m0.title],
+  )
+}
+
+// ---------- D-869 찾기 · 오른쪽 판 · 모듈 대화창에서도 이어 묻기 · 고쳐 말하기 ----------
+{
+  const { commandHandoff } = await import('../command/handoff')
+  const { rememberSaid, lastSaid, forgetSaid } = await import('../command/followUp')
+  const D = '2026-12-10'
+  const cs = [{ id: 'c1', companyName: '한솔테크(주)' }, { id: 'c2', companyName: '다움에너지' }]
+  const now = 1_000_000
+  const ask = (said: string, last: string | null, o: Record<string, unknown> = {}, ago = 1000) => {
+    const h = commandHandoff(said, D, { allowAssistant: true, clients: cs, last: last ? { q: last, at: now - ago } : null, now, ...o })
+    return h ? `${h.path.startsWith('/assistant?ask=') ? 'ai' : h.path.startsWith('/?ask=') ? 'today' : h.path}:${h.said ?? ''}` : 'null'
+  }
+  const table: [string, string | null, string][] = [
+    ['내일은?', '오늘 일정 뭐 있어', 'ai:내일 일정 뭐 있어'], ['모레는?', '오늘 일정 뭐 있어', 'ai:모레 일정 뭐 있어'], ['지난달은?', '이번 달 매출 얼마야', 'ai:지난달 매출 얼마야'],
+    ['주소는?', '한솔테크 전화번호 뭐야', 'ai:한솔테크(주) 주소는?'], ['다움에너지는?', '한솔테크 전화번호 뭐야', 'ai:다움에너지 전화번호 뭐야'], ['아니 다움에너지', '한솔테크 전화번호 뭐야', 'ai:다움에너지 전화번호 뭐야'],
+    ['아니 내일', '오늘 일정 뭐 있어', 'ai:내일 일정 뭐 있어'], ['교통비는?', '이번 달 식비 얼마 썼어', 'ai:이번 달 교통비 얼마 썼어'], ['모레는?', '내일 준비해 줘', 'ai:모레 준비해 줘'],
+  ]
+  const bad = table.filter(([said, last, want]) => ask(said, last) !== want).map(([said, last, want]) => `${last} ▶ ${said} → ${ask(said, last)}(바라는 것 ${want})`)
+  check(`D-869 다른 대화창의 이어 묻기 ${table.length}쌍 — '오늘 일정' 다음 '내일은?' · '○○ 전화번호' 다음 '주소는? · 아니 다움에너지' · '식비 얼마 썼어' 다음 '교통비는?' 이 온전한 말로 넘어간다(오늘 대화창 · AI 비서와 같은 함수)`, bad.length === 0, bad)
+  check(
+    "D-869 이어받지 않는 것 — 앞 말이 없으면 그대로 · 10분이 지났으면 그대로 · 앞 말이 쓰는 일이면 다시 하지 않음 · 구독 고객은 오늘 대화창으로",
+    ask('내일은?', null) === 'null' && ask('내일은?', '오늘 일정 뭐 있어', {}, 11 * 60 * 1000) === 'null' && !/적어|넣어/.test(ask('3만 원은?', '택시비 2만 원 적어 줘')) &&
+      ask('내일은?', '오늘 일정 뭐 있어', { allowAssistant: false, toToday: true, basic: true }) === 'today:내일 일정 뭐 있어' && ask('오늘 일정 뭐 있어', null) === 'ai:오늘 일정 뭐 있어',
+    [ask('내일은?', null), ask('내일은?', '오늘 일정 뭐 있어', {}, 11 * 60 * 1000), ask('3만 원은?', '택시비 2만 원 적어 줘'), ask('내일은?', '오늘 일정 뭐 있어', { allowAssistant: false, toToday: true, basic: true })],
+  )
+  forgetSaid()
+  const empty = lastSaid()
+  rememberSaid('  오늘 일정 뭐 있어 ', 5)
+  const kept = lastSaid()
+  rememberSaid('')
+  const same = lastSaid()
+  forgetSaid()
+  check("D-869 앞 말 기억 — 넘긴 말만 기억(빈 말은 안 덮음) · 잊으면 비움 · 이 탭 안에서만(저장하지 않음)", empty === null && kept?.q === '오늘 일정 뭐 있어' && kept.at === 5 && same?.q === '오늘 일정 뭐 있어' && lastSaid() === null, [empty, kept, same])
+}
+
 // ---------- D-834 말로 끝까지 — 한 번 누르는 판에 '응 · 아니' ----------
 {
   const { confirmSay } = await import('../command/confirmSay')

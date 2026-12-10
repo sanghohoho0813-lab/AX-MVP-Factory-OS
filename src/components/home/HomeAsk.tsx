@@ -14,7 +14,7 @@ import { createJournalEntry } from '../../services/journalService'
 import type { TodoCommandItem } from '../../services/homeAsk/todoCommand'
 import { compoundParts, type CompoundPart } from '../../services/command/compound'
 import { confirmSay } from '../../services/command/confirmSay'
-import { followUp, type LastSay } from '../../services/command/followUp'
+import { followUp, rememberSaid, type LastSay } from '../../services/command/followUp'
 import { planCommand, type CommandPlan } from '../../services/command/router'
 import { guideResult, guideSubject } from '../../services/command/guideCommand'
 import { loadGrantNotices, loadUploadWaiting, runCommand, runnable } from '../../services/command/runner'
@@ -444,7 +444,11 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
     const findsScreen = (s: string) => !!find && !!openCommandTarget(s, (q) => find(q, 3).filter((h) => !h.path.startsWith('/guide?')))
     const follow = docs.length > 0 ? null : followUp(said, lastSay.current, Date.now(), { ...planCtxNow(), opensScreen, findsScreen })
     const raw = follow ? follow.text : said
-    if (raw.trim()) lastSay.current = { q: raw.trim(), at: Date.now() }
+    if (raw.trim()) {
+      lastSay.current = { q: raw.trim(), at: Date.now() }
+      // D-869 찾기 · 오른쪽 판에서 이어 물어도 이 말을 이어받게
+      rememberSaid(raw.trim())
+    }
     const parts = docs.length > 0 ? null : compoundParts(raw, planCtxNow())
     if (parts && runParts(parts)) return
     if (command(raw)) return

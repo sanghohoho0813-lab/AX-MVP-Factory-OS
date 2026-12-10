@@ -23,6 +23,10 @@ export interface ScheduleQuery {
   dated?: boolean
   /** D-814 '매일 하는 일 뭐야' — 매일 고정 할 일만(오늘 했는지 같이) */
   dailyOnly?: boolean
+  /** D-867 '내일 준비해 줘 · 내일 뭐 챙겨야 돼' — 그날 약속 · 할 일 + 약속 있는 업체의 덜 받은 서류 · 지난 돈 · 안 보낸 안내(prepRun) */
+  prep?: boolean
+  /** D-867 구독 고객이면 닫힌 길(말하기 대본)을 내밀지 않는다 — 길잡이가 붙인다 */
+  basic?: boolean
 }
 
 const ASK = /(일정|할\s*일|할일|스케줄|약속|미팅|해야\s*(?:할|될)\s*(?:거|것|일))/
@@ -44,6 +48,49 @@ function plus(date: string, days: number): string {
   const d = new Date(`${date}T00:00:00Z`)
   d.setUTCDate(d.getUTCDate() + days)
   return d.toISOString().slice(0, 10)
+}
+
+/* ------------------------------------------------------------------ */
+/* D-867 그날 준비 — '내일 준비해 줘 · 내일 뭐 준비해야 돼 · 금요일 미팅 뭐 챙겨야 돼' */
+/* ------------------------------------------------------------------ */
+
+const PREP_DAY = '(오늘|내일|모레|글피|(?:(?:이번\\s*주|다음\\s*주|담주)\\s*)?[월화수목금토일]요일|\\d{1,2}\\s*월\\s*\\d{1,2}\\s*일|(?:[12]\\d|3[01]|[1-9])\\s*일)'
+const PREP_WHAT = '(?:뭐야|뭐\\s*있어|뭐가\\s*있어|있어|알려\\s*줘|정리해\\s*줘|보여\\s*줘)'
+/**
+ * 맨 앞부터 맨 끝까지 '때 + (미팅 · 약속 · 일정) + 준비 · 챙길 것' 꼴일 때만 — 무엇을 어떻게 준비할지 묻는 말('발표 준비 어떻게 해 · 미팅 자료 만들어 줘')·
+ * 적는 말('미팅 준비 할 일로 넣어 줘') · 했다는 말('준비 다 했어')은 받지 않는다(대화 · 할 일 넣기가 그대로).
+ */
+const PREP_SAY = new RegExp(
+  `^${PREP_DAY}(?:에는|에|은|는|의)?\\s*(?:(?:거|것|꺼)\\s*)?(?:(?:미팅|약속|일정|상담|회의|방문|외근|일)(?:들)?(?:을|를|은|는|에|이|가)?\\s*)?(?:미리\\s*)?(?:(?:뭐|뭘|뭐를|무엇을?)\\s*)?(?:` +
+    [
+      '준비\\s*(?:좀\\s*)?(?:해\\s*줘|해\\s*줄래|시켜\\s*줘)',
+      `준비\\s*할\\s*(?:거|것|게)(?:\\s*(?:좀\\s*)?${PREP_WHAT})?`,
+      '준비\\s*해야\\s*(?:돼|해|하지|할까|하나|되지|되나|하더라)',
+      `준비물(?:이|은)?\\s*${PREP_WHAT}`,
+      `챙길\\s*(?:거|것|게)(?:\\s*(?:좀\\s*)?${PREP_WHAT})?`,
+      '챙겨야\\s*(?:돼|해|하지|할까|하나|되지|되나)',
+      '(?:미리\\s*)?챙겨\\s*줘',
+      `가져갈\\s*(?:거|것|게)\\s*${PREP_WHAT}`,
+      `필요한\\s*(?:거|것|게)\\s*${PREP_WHAT}`,
+      '대비\\s*해\\s*줘',
+      '미리\\s*알려\\s*줘',
+      '브리핑\\s*(?:좀\\s*)?(?:해\\s*줘|해\\s*줄래)?',
+    ].join('|') +
+    `)\\s*\\??$`,
+)
+
+export function prepQuery(text: string, today: string): ScheduleQuery | null {
+  const t = String(text ?? '').replace(/\s+/g, ' ').trim().replace(/[.!~]+$/, '').trim()
+  if (t.length < 5 || t.length > 30) return null
+  const m = PREP_SAY.exec(t)
+  if (!m) return null
+  const word = m[1].replace(/\s+/g, ' ')
+  // '오늘 브리핑해 줘' 는 오늘 브리핑이 그대로 받는다 · '오늘 챙길 것' 은 알림(챙길 것) 이름과 겹친다 — 오늘은 '준비' 라고 말했을 때만
+  if (word === '오늘' && !/준비/.test(t)) return null
+  const day = word === '오늘' ? today : dateOfTalk(word, today) || dateOfTalk(`${word}에`, today)
+  if (!day || day < today) return null
+  const label = day === today ? '오늘' : day === plus(today, 1) ? '내일' : day === plus(today, 2) ? '모레' : `${Number(day.slice(5, 7))}/${Number(day.slice(8))}`
+  return { from: day, to: day, label, prep: true }
 }
 
 /** 이 말이 일정을 묻는가 */

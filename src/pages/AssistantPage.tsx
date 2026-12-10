@@ -20,7 +20,7 @@ import { commandSection, type CommandResult } from '../services/command/types'
 import { startJob } from '../services/jobs/jobBus'
 import { useLazyScreenSearch, type ScreenSearchFn } from '../components/guide/useLazyScreenSearch'
 import { commandSubject, openCommandTarget } from '../services/homeAsk/homeOpen'
-import { followUp, type LastSay } from '../services/command/followUp'
+import { followUp, rememberSaid, type LastSay } from '../services/command/followUp'
 import { guideSubject } from '../services/command/guideCommand'
 import { useDictation, type DictationEnd } from '../lib/useDictation'
 import { joinSpoken } from '../lib/dictation'
@@ -405,6 +405,8 @@ export function AssistantPage() {
       const follow = followUp(question, lastSay.current[start.id] ?? null, Date.now(), { ...planCtx, opensScreen: (said) => (find ? findsScreen(said) : commandSubject(said) !== null), findsScreen })
       if (follow) question = follow.text
       lastSay.current[start.id] = { q: question, at: Date.now() }
+      // D-869 찾기 · 오른쪽 판에서 이어 물어도 이 말을 이어받게
+      rememberSaid(question)
     }
     // D-831 한 마디에 여러 일 — 첫 마디를 하고, 나머지는 입력칸에 넣어 둔다(대화는 한 번에 한 턴 — 보내기만 누르면 이어서)
     if (!attach.length && !plain) {

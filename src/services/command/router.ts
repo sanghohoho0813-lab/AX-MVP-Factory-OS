@@ -14,12 +14,12 @@ import { todoCommand, type TodoCommandItem, bareTodo } from '../homeAsk/todoComm
 import { todoEditCommand, type TodoEditCommand } from '../homeAsk/todoEdit'
 import type { UndoNoun } from './lastUndo'
 import { contentCommand, type ContentCommand } from './contentCommand'
-import { scheduleQuery, type ScheduleQuery } from './scheduleCommand'
+import { prepQuery, scheduleQuery, type ScheduleQuery } from './scheduleCommand'
 import { askForms, askish, negated, normalizeSpoken, lookForms, plainSpeech, plainWords, pleaseForms, rephrasings, respace, trimFillers, wishForms, wordForms } from './spoken'
 import { registerCommand, registerPath } from './registerCommand'
 import { clientAsk, type ClientAsk } from './clientCommand'
 import { briefAsk, helpAsk, moneyAsk, noticeAsk, spendAsk, subsAsk, wrapAsk, type MoneyAsk } from './askCommand'
-import { compareAsk, topSpendAsk } from './moneyCompare'
+import { bestMonthAsk, compareAsk, topSpendAsk } from './moneyCompare'
 import { feeCommand, type FeeCommand } from './feeCommand'
 import { clientEditCommand, stageCommand, type ClientEditCommand, type StageCommand } from './clientEdit'
 import { calcCommand, type CalcCommand } from './calcCommand'
@@ -247,7 +247,9 @@ function planSpoken(raw: string, ctx: PlanContext): CommandPlan | null {
   //   ('블로그 홍보 글 만들기 어디 있어' 가 콘텐츠 초안을 뽑고 · '지원사업 알림 어디 있어' 가 지원사업 판정을 돌렸다) — 화면 찾기가 받게 비워 둔다.
   //   업체 · 서류 이야기('한솔테크 어디 있어 · 사업자등록증 어디 있어')는 그대로.
   //   어느 업체냐는 물음('계약한 업체 어디야 · 서류 덜 받은 곳 어디야')도 그대로.
-  if (plan && WHERE_SCREEN.test(said) && !WHICH_CLIENT.test(said) && WHERE_DROP.has(plan.kind) && findClients(said, ctx.clients, ctx.aliases ?? {}).length === 0 && !ctx.focusClientId) return null
+  // D-868 순위를 묻는 말('가장 오래된 미수금 어디야 · 가장 최근 계약 어디야')의 '어디' 는 화면이 아니라 업체다
+  const ranks = plan?.kind === 'list' && plan.ask.key === 'rank'
+  if (plan && !ranks && WHERE_SCREEN.test(said) && !WHICH_CLIENT.test(said) && WHERE_DROP.has(plan.kind) && findClients(said, ctx.clients, ctx.aliases ?? {}).length === 0 && !ctx.focusClientId) return null
   // '○○ 봅시다 · 볼까요' 는 한 장으로 답하는 물음으로 읽힐 때만(만나자는 말일 수 있다 — 화면을 열거나 무엇을 바꾸지 않는다)
   if (!plan) {
     for (const alt of lookForms(said)) {
@@ -460,6 +462,11 @@ function planAll(raw: string, ctx: PlanContext): CommandPlan | null {
   if (!named.length && HOME.test(text)) return { kind: 'open', path: '/', label: '오늘', heard: '오늘(홈) 열기', toast: '오늘 화면을 열었어요' }
   // 4′ 뜨는 주제(D-796) — '이번 주 뜨는 주제 뭐야' 는 그 화면으로(받아 온 숫자가 거기 있다 · 뽑아 달라는 말은 위 콘텐츠가 받는다)
   if (!named.length && text.length <= 30 && TREND.test(text) && TREND_ASK.test(text) && !/(남의|다른\s*(?:사람|채널)|참고)/.test(text)) return { kind: 'open', path: '/marketing/youtube', label: '이번 주 뜨는 주제', heard: '이번 주 뜨는 주제 열기', toast: '이번 주 뜨는 주제 화면을 열었어요' }
+  // 5° 그날 준비(D-867) — '내일 준비해 줘 · 내일 뭐 챙겨야 돼' → 그날 약속 · 할 일 + 약속 있는 업체의 덜 받은 서류 · 지난 돈 · 안 보낸 안내(업체 이름을 말한 '○○ 미팅 준비해 줘' 는 대화가 그대로)
+  if (!named.length) {
+    const prep = prepQuery(text, ctx.today)
+    if (prep) return { kind: 'schedule', query: ctx.basic ? { ...prep, basic: true } : prep }
+  }
   // 5 일정 묻기
   const sch = scheduleQuery(text, ctx.today)
   if (sch) {
@@ -500,6 +507,9 @@ function planAll(raw: string, ctx: PlanContext): CommandPlan | null {
     // D-792 정기 결제 목록 — '정기 결제 뭐 있어' · '구독료 얼마 나가'
     const subs = subsAsk(text, ctx.today)
     if (subs) return { kind: 'money', ask: subs }
+    // D-868 가장 많이 번 · 쓴 달('매출 제일 많은 달 언제야') — 그 해의 달 요약을 줄 세운 한 장
+    const best = bestMonthAsk(text, ctx.today)
+    if (best) return { kind: 'money', ask: { ym: `${best.year}-01`, label: `${best.label} 달 순위`, focus: best.focus === 'cost' ? 'cost' : best.focus === 'revenue' ? 'revenue' : 'all', best } }
     // D-865 견주어 묻기('지난달보다 매출 늘었어') · 가장 많이 쓴 곳('어디에 제일 많이 썼어') — 한 기간의 돈 한 장보다 먼저
     const cmp = compareAsk(text, ctx.today, spendAsk)
     if (cmp) return { kind: 'money', ask: { ym: cmp.b.kind === 'month' ? cmp.b.key : `${cmp.b.key}-01`, label: `${cmp.a.label} ↔ ${cmp.b.label}`, focus: cmp.focus === 'revenue' ? 'revenue' : cmp.focus === 'cost' ? 'cost' : 'all', compare: cmp } }
@@ -557,7 +567,7 @@ export function planHeard(p: CommandPlan): string {
   if (p.kind === 'list' || p.kind === 'grants' || p.kind === 'week' || p.kind === 'history' || p.kind === 'inbox') return p.ask.heard
   if (p.kind === 'now') return p.ask.what === 'clock' ? '지금 날짜 · 시각' : p.ask.what === 'date' ? `${p.ask.said} ${p.ask.rest ? '쉬는 날인지' : '날짜'}` : p.ask.what === 'holidays' ? `${p.ask.label} 공휴일` : '지금 돌아가는 일'
   if (p.kind === 'content') return p.cmd.heard.join(' · ')
-  if (p.kind === 'schedule') return `${p.query.label} 일정`
+  if (p.kind === 'schedule') return p.query.prep ? `${p.query.label} 준비` : `${p.query.label} 일정`
   if (p.kind === 'client') return p.ask.heard
   if (p.kind === 'money') return p.ask.focus === 'subs' ? '정기 결제' : `${p.ask.label} 돈`
   if (p.kind === 'notices') return '오늘 보낼 안내'

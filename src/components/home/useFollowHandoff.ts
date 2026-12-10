@@ -6,6 +6,7 @@
 import { errorText } from '../../lib/errorText'
 import { followHandoff } from '../../lib/navAct'
 import { speakResult } from '../../lib/speakPref'
+import { rememberSaid } from '../../services/command/followUp'
 import type { Handoff } from '../../services/command/handoff'
 import { rememberUndo, runLastUndo, undoOther } from '../../services/command/lastUndo'
 import { useToast } from '../ui/toastContext'
@@ -35,6 +36,8 @@ export function useFollowHandoff(navigate: (path: string) => void): (hand: Hando
       )
       return
     }
+    // D-869 넘긴 말을 앞 말로 기억 — 다음에 어느 대화창에서 '내일은? · 아니 릴스' 라고 해도 이어받게
+    if (hand.said) rememberSaid(hand.said)
     followHandoff(hand, navigate)
     if (!opts?.quiet && hand.toast) showToast(hand.toast)
   }

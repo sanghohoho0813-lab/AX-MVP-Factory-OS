@@ -12,6 +12,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { commandHandoff } from '../../services/command/handoff'
+import { forgetSaid, lastSaid } from '../../services/command/followUp'
 import { useFollowHandoff } from '../home/useFollowHandoff'
 import { useLazyScreenSearch } from '../guide/useLazyScreenSearch'
 import { useMicInput } from '../../lib/useMicInput'
@@ -332,12 +333,14 @@ export function WorkChat(p: WorkChatProps) {
     const q = (override ?? text).trim()
     if (!q || busy || !p.ready) return
     // D-761 말 한 마디로 일 시키기 — 화면 열기는 바로 · 할 일 · 콘텐츠 · 일정 · 급여(세금 대화창 밖)는 AI 비서가 이어서
-    const hand = commandHandoff(q, todayLocalDate(), { search: screens.search ? (s) => screens.search!(s, 3) : undefined, allowAssistant: !customerAud, basic: customerAud, skipTax: p.module === 'tax', skipVerdict: true, skipHow: true, clients: p.clients ?? [], focusClientId: p.clientId || undefined })
+    const hand = commandHandoff(q, todayLocalDate(), { search: screens.search ? (s) => screens.search!(s, 3) : undefined, allowAssistant: !customerAud, basic: customerAud, skipTax: p.module === 'tax', skipVerdict: true, skipHow: true, clients: p.clients ?? [], focusClientId: p.clientId || undefined, last: lastSaid() })
     if (hand) {
       setText('')
       follow(hand)
       return
     }
+    // D-869 이 대화창이 스스로 답하는 말 뒤에는 앞 말을 잊는다
+    forgetSaid()
     setText('')
     if (aiReady) void askAi(q)
     else ruleTurn(q, p.ruleAnswer({ text: q }))

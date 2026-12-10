@@ -245,3 +245,59 @@ export function topSpendResult(ask: TopSpendAsk, lines: readonly CostLine[], lab
     aiText: [`${label} 갈래별 나간 돈(규칙 계산 · 숫자 그대로) — 모두 ${won(total)}`, ...cats.slice(0, 5).map(([c, v]) => `- ${labelOf(c)}: ${won(v)} (${share(v)})`)].join('\n'),
   }
 }
+
+/* ------------------------------------------------------------------ */
+/* D-868 가장 많이 번 · 쓴 달 — 그 해의 달 요약을 줄 세우기만              */
+/* ------------------------------------------------------------------ */
+
+export interface BestMonthAsk {
+  year: number
+  /** '올해' · '작년' */
+  label: string
+  focus: 'revenue' | 'cost' | 'net'
+  /** '제일 적게 번 달 · 매출 제일 낮은 달' */
+  worst?: boolean
+}
+
+const BEST = /(제일|가장|젤|최고로)\s*(?:많이|많은|많았던|큰|컸던|잘|높은|높았던|적게|적은|적었던|낮은|낮았던|못)|(?:최고|최대|최저)\s*(?:매출|수입|지출|비용)/
+/** 달을 묻는 꼴 — '…달 언제야 · …달이 몇 월이야 · 어느 달에 … · 몇 월에 …' */
+const BEST_MONTH = /(?:달|월)(?:이|은|는|을)?\s*(?:언제|몇\s*월|어느|어떤|뭐|알려|인지)|어느\s*달|몇\s*월(?:에|이|달)|(?:달|월)\s*(?:순위|랭킹)/
+const BEST_NOT = /(왜|어떻게|방법|고객|업체|거래처|회사|이번\s*달|지난\s*달|저번\s*달|다음\s*달|재작년|내년|분기|반기|예상|목표|계획|세금|급여|월급)/
+
+export function bestMonthAsk(text: string, today: string): BestMonthAsk | null {
+  const t = String(text ?? '').replace(/\s+/g, ' ').trim()
+  if (t.length < 6 || t.length > 30 || !BEST.test(t) || !BEST_MONTH.test(t) || BEST_NOT.test(t)) return null
+  const focus: BestMonthAsk['focus'] | null = /(쓴|썼|지출|비용|나간|나갔)/.test(t) ? 'cost' : /(남은|남긴|남았|남는|이익|흑자)/.test(t) ? 'net' : /(매출|수입|번\s|번$|벌|들어온|수금|입금|장사|잘\s*된)/.test(t) ? 'revenue' : null
+  if (!focus) return null
+  const y = Number(today.slice(0, 4))
+  const last = /(작년|지난\s*해|전년)/.test(t)
+  const worst = /(적게|적은|적었|낮은|낮았|못\s*번|최저)/.test(t)
+  return { year: last ? y - 1 : y, label: last ? '작년' : '올해', focus, ...(worst ? { worst: true } : {}) }
+}
+
+/** 달마다의 합계(1월부터 — 올해는 이번 달까지)를 받아 줄 세운 한 장 */
+export function bestMonthResult(ask: BestMonthAsk, months: readonly PeriodTotals[], today: string): CommandResult {
+  const metric = METRIC[ask.focus]
+  const what = `${ask.label} ${metric.label}이 가장 ${ask.worst ? '적은' : '많은'} 달`
+  const link = { label: '매출 · 비용 열기', path: '/money' }
+  const list = months.map((t, i) => ({ month: i + 1, value: metric.of(t), any: t.received !== 0 || t.spent !== 0 }))
+  if (!list.some((x) => x.any)) return { kind: 'money', ok: true, title: `${ask.label}${ask.label === '올해' ? '는' : '은'} 아직 적힌 돈이 없어요 — 줄 세울 달이 없어요`, heard: [what], rows: [], links: [link], aiText: '' }
+  const sorted = [...list].sort((a, b) => (ask.worst ? a.value - b.value : b.value - a.value) || a.month - b.month)
+  const top = sorted[0]
+  const thisYear = ask.year === Number(today.slice(0, 4))
+  const rows: CommandRow[] = sorted.slice(0, 5).map((x, i) => ({ label: `${i + 1}. ${x.month}월`, value: won(x.value), ...(i === 0 ? { strong: true } : {}) }))
+  const notes = [
+    ...(thisYear ? [`올해는 1 ~ ${months.length}월 가운데서 골랐어요 · ${months.length}월은 아직 ${Number(today.slice(8, 10))}일까지예요`] : []),
+    `매출 · 비용 화면의 달 숫자 그대로예요(${ask.focus === 'cost' ? '나간 돈' : ask.focus === 'net' ? '들어온 돈 − 나간 돈' : '받았다고 적은 돈 기준'})`,
+  ]
+  return {
+    kind: 'money',
+    ok: true,
+    title: `${what} — ${top.month}월 ${won(top.value)}`,
+    heard: [what],
+    rows,
+    notes,
+    links: [link],
+    aiText: [`[${what} — 매출 · 비용 화면의 달 숫자 그대로]`, ...sorted.map((x) => `${ask.year}년 ${x.month}월 ${metric.label}: ${won(x.value)}`)].join('\n'),
+  }
+}

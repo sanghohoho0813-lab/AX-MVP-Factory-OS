@@ -162,7 +162,17 @@ export async function runCommand(plan: CommandPlan, env: RunEnv): Promise<Comman
         return result
       }
       const moneyInput = { records: env.records ?? [], subscriptions: m?.subscriptions ?? [], expenses: m?.expenses ?? [], settings: m?.settings ?? DEFAULT_SETTINGS, incomes: m?.incomes ?? [] }
-      if (plan.ask.compare) {
+      if (plan.ask.best) {
+        // D-868 가장 많이 번 · 쓴 달 — 그 해 달마다의 달 요약(매출 · 비용 화면과 같은 함수)을 줄 세우기만(올해는 이번 달까지)
+        const { bestMonthResult } = await import('./moneyCompare')
+        const b = plan.ask.best
+        const upTo = b.year === Number(env.today.slice(0, 4)) ? Number(env.today.slice(5, 7)) : 12
+        const months = Array.from({ length: upTo }, (_, i) => {
+          const x = monthSummary(moneyInput, `${b.year}-${String(i + 1).padStart(2, '0')}`, env.today)
+          return { received: x.revenue.received, spent: x.cost.total, net: x.revenue.received - x.cost.total }
+        })
+        result = bestMonthResult(b, months, env.today)
+      } else if (plan.ask.compare) {
         // D-865 견주어 묻기 — 두 기간의 달 요약(매출 · 비용 화면과 같은 함수)을 나란히(새 계산 0 · 해는 같은 달까지 더한다)
         const [{ compareResult, compareSpendResult, monthsOf }, { costInMonth }] = await Promise.all([import('./moneyCompare'), import('../finance/financeCore')])
         const cmp = plan.ask.compare
@@ -222,6 +232,11 @@ export async function runCommand(plan: CommandPlan, env: RunEnv): Promise<Comman
     } else if (plan.kind === 'help') {
       const { helpResult } = await import('./askCommand')
       result = helpResult(plan.basic, (env.records ?? []).find((r) => !r.archivedAt)?.companyName ?? '')
+    } else if (plan.query.prep) {
+      // D-867 그날 준비 — 일정 · 업체 한 줄(서류 · 돈) · 보낼 안내 판이 쓰는 값을 한 장에(새 계산 없음)
+      const [{ prepResult }, { outboundNotices }] = await Promise.all([import('./prepRun'), import('../outbound')])
+      const entries = await env.loadJournal().catch(() => [] as JournalEntry[])
+      result = prepResult(plan.query, entries, env.records ?? [], outboundNotices(env.records ?? [], env.today), env.today)
     } else {
       const entries = await env.loadJournal().catch(() => [] as JournalEntry[])
       result = scheduleAnswer(plan.query, entries, env.clients, env.today)

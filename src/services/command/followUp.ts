@@ -163,6 +163,23 @@ function clientToken(q: string, clientId: string, ctx: PlanContext): string | nu
 }
 
 /**
+ * D-869 어느 대화창에서 이어 물어도 같은 앞 말 — 찾기 · 오른쪽 대화 판 · 모듈 대화창은 일을 다른 화면(AI 비서 · 오늘 대화창)으로 넘기고 닫힌다.
+ * 그래서 넘긴 말을 이 탭 안에서만 잠깐 기억해 두고(저장하지 않는다 · 10분은 followUp 이 잰다), 다음에 어느 대화창에서 '내일은? · 아니 다움에너지' 라고 해도 이어받는다.
+ * 그 대화창이 스스로 답한 말 뒤에는 잊는다(forgetSaid — 사이에 다른 이야기를 했으면 이어받지 않는다).
+ */
+let sharedSay: LastSay | null = null
+export function rememberSaid(q: string, at = Date.now()): void {
+  const text = String(q ?? '').trim()
+  if (text) sharedSay = { q: text, at }
+}
+export function forgetSaid(): void {
+  sharedSay = null
+}
+export function lastSaid(): LastSay | null {
+  return sharedSay
+}
+
+/**
  * 이어 묻는 말이면 온전한 말로 — 아니면 null(그 말 그대로 읽는다).
  * now · last.at 은 ms. ctx 는 그 대화창이 길잡이에 주는 것 그대로.
  */
@@ -240,7 +257,8 @@ export function followUp(raw: string, last: LastSay | null, now: number, ctx: Fo
       : [DAY_IN.test(base) ? base.replace(DAY_IN, day[1]) : `${day[1]} ${base}`, `${day[1]} 일정 뭐 있어`]
     for (const text of tries) {
       const plan = planCommand(text, ctx)
-      const same = lastPlan.kind === 'brief' ? plan?.kind === 'schedule' : sameKind(plan, lastPlan)
+      // 브리핑 뒤의 '내일은?' 은 그날 일정(D-857) — 그날 준비 장(D-867 '내일 브리핑해 줘')으로 바꾸지 않는다
+      const same = lastPlan.kind === 'brief' ? plan?.kind === 'schedule' && !plan.query.prep : sameKind(plan, lastPlan)
       // 업체를 짚어 물은 일정은 그 업체를 잃지 않을 때만
       const keeps = !(lastPlan.kind === 'schedule' && lastPlan.query.clientId) || (plan?.kind === 'schedule' && plan.query.clientId === lastPlan.query.clientId)
       if (same && keeps && JSON.stringify(plan) !== before && text !== last.q) return { text, why: 'period' }

@@ -16,7 +16,9 @@ import { intentsOf, INTENT_MODULES } from '../homeAsk/homeAsk'
 import { dropLeadFiller } from '../homeAsk/todoCommand'
 import { STAGE_WORDS } from './clientEdit'
 
-export type ListKey = 'docs' | 'unpaid' | 'overdue' | 'late' | 'waiting' | 'module' | 'stage' | 'count' | 'sales' | 'deadline' | 'care'
+export type ListKey = 'docs' | 'unpaid' | 'overdue' | 'late' | 'waiting' | 'module' | 'stage' | 'count' | 'sales' | 'deadline' | 'care' | 'rank'
+/** D-868 줄 세우는 기준 — 계약 금액 · 받은 돈 · 그 회사 매출 · 직원 수 · 계약한 지 오래된/최근 · 받을 날이 가장 오래 지난 돈 */
+export type RankBy = 'contract' | 'received' | 'revenue' | 'staff' | 'oldest' | 'newest' | 'overdueAge'
 
 export interface ListAsk {
   key: ListKey
@@ -26,6 +28,8 @@ export interface ListAsk {
   stage?: SalesStage
   /** key = care — 재계약 · 1주년 · 오래 조용 가운데 하나만 물었을 때 */
   care?: 'renewal' | 'anniversary' | 'quiet'
+  /** key = rank */
+  by?: RankBy
   heard: string
 }
 
@@ -53,10 +57,36 @@ const CARE = /(챙길|챙겨야\s*할|안부|오래\s*(?:연락|조용)|연락\s
 const SALES = /(영업|파이프라인).{0,6}(현황|상황|요약|정리|어때|어떻게\s*돼|브리핑|단계)|파이프라인\s*(?:알려|보여)/
 const COUNT = /(?:고객|업체|거래처|계약\s*고객|잠재\s*고객)\s*(?:이|가|은|는|수|수가)?\s*(?:모두|전부|총)?\s*몇\s*(?:곳|군데|개|명)/
 
+/* D-868 순위 · 최고를 묻는 말 — '제일 큰 고객 누구야 · 계약 금액 제일 큰 업체 · 매출 제일 큰 회사 · 직원 제일 많은 업체 · 가장 오래된 고객 · 가장 오래된 미수금' */
+const SUPER = /(제일|가장|젤|최고로)\s*(?:큰|많이|많은|오래된|오래|최근|먼저|처음)|순위|랭킹|(?:1|일)\s*등|톱\s*\d|top\s*\d/i
+/** 달을 묻는 말('매출 제일 많은 달') · 쓴 돈 갈래('제일 많이 쓴') · 판단('제일 급한 · 중요한') · 내 일('할 일 제일 많은')은 여기가 아니다 */
+const RANK_NOT = /((?:달|월)(?:이|은|는)?\s*(?:언제|몇|어느)|어느\s*달|몇\s*월|많이\s*(?:쓴|썼|나간)|급한|중요한|좋은|할\s*일|서류|콘텐츠|글|영상|주제|연락)/
+const RANK_BY: readonly [RankBy, RegExp, string][] = [
+  ['overdueAge', /(?:오래된|오래\s*(?:된|밀린|안\s*들어온|못\s*받은))\s*(?:미수금?|돈|잔금|수금)|(?:미수금?|돈|잔금)\s*(?:중에?\s*)?(?:제일|가장)\s*오래/, '받을 날이 가장 오래 지난 돈'],
+  ['staff', /(?:직원|사람|인원|종업원)\s*(?:이|가|수|수가)?\s*(?:제일|가장|젤)\s*많/, '직원이 많은 업체'],
+  ['revenue', /(?:매출)\s*(?:이|가|액이)?\s*(?:제일|가장|젤)\s*(?:큰|많은|높은)\s*(?:회사|업체|기업|곳|데)|(?:제일|가장|젤)\s*(?:큰|규모가?\s*큰)\s*(?:회사|기업)/, '매출이 큰 회사'],
+  ['received', /(?:제일|가장|젤)\s*많이\s*(?:받은|준|낸|입금)|(?:돈|수금)\s*(?:을\s*)?(?:제일|가장|젤)\s*많이\s*(?:받은|준|낸)/, '받은 돈이 많은 업체'],
+  ['oldest', /(?:제일|가장|젤)\s*(?:오래된|오래\s*(?:된|거래한|함께한|같이\s*한)|먼저\s*계약한|처음\s*계약한)\s*(?:고객|업체|거래처|회사|곳)/, '가장 오래된 계약 고객'],
+  ['newest', /(?:제일|가장|젤)\s*최근(?:에)?\s*(?:계약한|계약|들어온|생긴)?\s*(?:고객|업체|거래처|회사|곳|계약)/, '가장 최근에 계약한 업체'],
+  ['contract', /(?:제일|가장|젤)\s*큰\s*(?:고객|업체|거래처|곳|계약)|계약\s*(?:금액|금|규모)(?:이|가)?\s*(?:제일|가장|젤)\s*(?:큰|많은|높은)|(?:고객|업체|거래처)\s*(?:별\s*)?(?:매출\s*)?(?:순위|랭킹)|매출\s*(?:이|가)?\s*(?:제일|가장|젤)\s*(?:큰|많은)\s*(?:고객|거래처)/, '계약 금액이 큰 업체'],
+]
+
+export function rankAsk(t: string): ListAsk | null {
+  if (t.length > 30 || !SUPER.test(t) || RANK_NOT.test(t)) return null
+  if (!/(어디|어느|누구|뭐야|뭐지|알려|보여|정리|순위|랭킹|\?$|(?:고객|업체|회사|거래처|곳)(?:은|는)?$)/.test(t)) return null
+  const hit = RANK_BY.find(([, re]) => re.test(t))
+  // '미수금 제일 큰 곳 · 받을 돈 제일 많은 업체' 는 받을 돈 목록이 그대로 받는다(큰 순서로 나온다) — 오래된 순서를 물었을 때만 여기
+  if (hit && hit[0] !== 'overdueAge' && /(미수금?|받을\s*돈|못\s*받은|안\s*받은|잔금)/.test(t)) return null
+  return hit ? { key: 'rank', by: hit[0], heard: hit[2] } : null
+}
+
 export function listAsk(text: string): ListAsk | null {
   const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim())
   if (t.length < 5 || t.length > 50 || NOT.test(t)) return null
   if (SALES.test(t)) return { key: 'sales', heard: '영업 현황' }
+  // D-868 순위 · 최고 — '제일 최근에 계약한 업체' 가 계약 완료 목록으로만 읽히기 전에
+  const rank = rankAsk(t)
+  if (rank) return rank
   const stage = STAGE_WORDS.find(([, re]) => re.test(t))
   // 영업 단계 — '2차 미팅 단계 업체 어디야' · '보류한 곳 알려 줘'(잠재고객 · 계약 고객 수는 아래 count 로)
   if (stage && stage[0] !== 'lead' && stage[0] !== 'contracted' && MANY.test(t) && WHICH.test(t)) return { key: 'stage', stage: stage[0], heard: `${SALES_STAGE_LABEL[stage[0]]} 단계 업체` }
