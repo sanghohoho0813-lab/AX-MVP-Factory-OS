@@ -4536,5 +4536,69 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   )
 }
 
+// ---------- D-891 말로 서류 날짜 적기 — '○○ 벤처확인서 유효기간 2029년 12월 9일로 적어 줘'(전에는 엉뚱한 날의 할 일이 생겼다) ----------
+{
+  const { planCommand: plan } = await import('../command/router')
+  const { applyDocDate, revertDocDate, docDateTargets, docDateAskResult, docDateDoneResult, docDateNoneResult } = await import('../command/tickRun')
+  const { withDocument } = await import('../clientOpsService')
+  const cs = [{ id: 'c1', companyName: '한솔테크(주)' }, { id: 'c2', companyName: '다움에너지' }]
+  const k = (q: string, focus = false) => {
+    const p = plan(q, { today: '2026-12-10', clients: cs, ...(focus ? { focusClientId: 'c1' } : {}) }) as { kind: string; cmd?: { field?: string; date?: string; sure?: boolean } } | null
+    return !p ? 'null' : p.kind === 'doc-date' ? `doc-date:${p.cmd?.field}:${p.cmd?.date}:${p.cmd?.sure ? 'sure' : 'ask'}` : p.kind
+  }
+  const table: [string, string][] = [
+    ['한솔테크 벤처확인서 유효기간 2029년 12월 9일로 적어 줘', 'doc-date:validUntil:2029-12-09:sure'],
+    ['한솔테크 벤처확인서 만료일 2029-12-09로 바꿔 줘', 'doc-date:validUntil:2029-12-09:sure'],
+    ['한솔테크 벤처기업확인서 유효기간 2029.12.9까지로 수정해 줘', 'doc-date:validUntil:2029-12-09:sure'],
+    ['한솔테크 납세증명서 발급일 2026년 12월 1일로 고쳐 줘', 'doc-date:issuedAt:2026-12-01:sure'],
+    // 해를 말하지 않으면 짐작 — 유효기간은 다가오는 그날 · 발급일은 지난 그날 · 한 번 누르게
+    ['한솔테크 납세증명서 유효기간 12월 31일로 해 줘', 'doc-date:validUntil:2026-12-31:ask'],
+    ['한솔테크 납세증명서 유효기간 3월 31일로 해 줘', 'doc-date:validUntil:2027-03-31:ask'],
+    ['한솔테크 사업자등록증 발급일 12월 1일로 적어 줘', 'doc-date:issuedAt:2026-12-01:ask'],
+    ['한솔테크 사업자등록증 발급일 12월 20일로 적어 줘', 'doc-date:issuedAt:2025-12-20:ask'],
+    // 그 꼴인데 못 읽은 말(없는 날짜 · 업체 이름 없음)은 할 일로 넣지 않는다 — 대화로
+    ['한솔테크 벤처확인서 유효기간 2029년 2월 30일로 적어 줘', 'null'],
+    ['벤처확인서 유효기간 2029년 12월 9일로 적어 줘', 'null'],
+    // 묻는 말 · 하지 말라는 말 · 서류가 아닌 것 · 진짜 할 일은 예전 그대로
+    ['한솔테크 벤처확인서 유효기간 언제야', 'client'],
+    ['한솔테크 벤처확인서 유효기간 2029년 12월 9일로 바꾸지 마', 'null'],
+    ['한솔테크 미팅 12월 15일로 옮겨 줘', 'todo-edit'],
+    ['12월 9일에 한솔테크 벤처확인서 갱신 신청하기 할 일로 넣어 줘', 'todo'],
+    // '발급' 만 말한 것은 떼러 갈 날(할 일)일 수 있다 — 서류 날짜로 읽지 않는다
+    ['한솔테크 납세증명서 발급 2026년 12월 15일로 넣어 줘', 'todo'],
+    ['한솔테크 벤처확인서 갱신 12월 20일에 하기로 했어 일정에 넣어 줘', 'todo'],
+  ]
+  const bad = table.filter(([q, want]) => k(q) !== want).map(([q, want]) => `${q} → ${k(q)} (기대 ${want})`)
+  check(`D-891 서류 날짜 적기 ${table.length}문장 — 유효기간 · 발급일을 서류함 칸으로(전에는 할 일 넣기 · 옮기기로 읽힘) · 해 없는 날짜는 한 번 누르게 · 못 읽으면 할 일로 넣지 않음 · 진짜 할 일은 그대로`, bad.length === 0, bad)
+  check("D-891 고른 업체(묶인 대화)에서는 이름 없이 '벤처확인서 유효기간 2029년 12월 9일로 적어 줘' 도 그 업체 것", k('벤처확인서 유효기간 2029년 12월 9일로 적어 줘', true) === 'doc-date:validUntil:2029-12-09:sure', k('벤처확인서 유효기간 2029년 12월 9일로 적어 줘', true))
+
+  const rec = normalizeClientOps({ id: 'c1', companyName: '한솔테크(주)', documents: { businessRegistration: { received: true, issuedAt: '2026-11-01', validUntil: '2027-01-31', fileName: '사업자등록증.pdf' } } })
+  const cmdV = { clientId: 'c1', spoken: '한솔테크 사업자등록증 유효기간 2029년 12월 9일로 적어 줘', field: 'validUntil' as const, date: '2029-12-09', sure: true, heard: '한솔테크(주) 서류 유효기간 적기' }
+  const cmdI = { ...cmdV, spoken: '한솔테크 사업자등록증 발급일 2026년 12월 1일로 적어 줘', field: 'issuedAt' as const, date: '2026-12-01', heard: '한솔테크(주) 서류 발급일 적기' }
+  const targets = docDateTargets(cmdV, rec)
+  const before = { issuedAt: rec.documents.businessRegistration.issuedAt, validUntil: rec.documents.businessRegistration.validUntil }
+  const v = applyDocDate(rec, 'businessRegistration', cmdV, withDocument)
+  const i = applyDocDate(rec, 'businessRegistration', cmdI, withDocument)
+  const back = revertDocDate(i, 'businessRegistration', before, withDocument)
+  const done = docDateDoneResult(i, targets[0], cmdI, before)
+  const ask = docDateAskResult({ ...cmdI, sure: false }, rec, targets)
+  const none = docDateNoneResult({ ...cmdV, spoken: '한솔테크 수출실적증명서 유효기간 2029년 12월 9일로 적어 줘' }, rec)
+  check(
+    'D-891 적기 — 서류함 칸에서 손으로 고칠 때와 같다: 유효기간만 바뀌고(받음 · 발급일 · 파일 그대로) · 발급일을 고치면 읽어 둔 유효기간은 지움 · 되돌리면 두 날짜 다 예전 값',
+    targets.length === 1 && targets[0].key === 'businessRegistration' &&
+      v.documents.businessRegistration.validUntil === '2029-12-09' && v.documents.businessRegistration.issuedAt === '2026-11-01' && v.documents.businessRegistration.received === true && v.documents.businessRegistration.fileName === '사업자등록증.pdf' &&
+      i.documents.businessRegistration.issuedAt === '2026-12-01' && i.documents.businessRegistration.validUntil === undefined &&
+      back.documents.businessRegistration.issuedAt === '2026-11-01' && back.documents.businessRegistration.validUntil === '2027-01-31',
+    { targets, v: v.documents.businessRegistration, i: i.documents.businessRegistration, back: back.documents.businessRegistration },
+  )
+  check(
+    "D-891 한 장 — 적은 뒤 '○○ 사업자등록증 발급일 — 2026년 12월 1일로 적었어요 · 전에는 …' + 유효기간을 지웠다는 한 줄 · 해 없는 날짜는 '…로 적을까요?' + 단추 하나 · 칸을 못 찾으면 '찾지 못했어요'(적지 않음)",
+    /사업자등록증 발급일 — 2026년 12월 1일로 적었어요/.test(done.title) && done.rows[1]?.value === '2026년 11월 1일' && (done.notes ?? []).some((n) => /유효기간은 지웠어요/.test(n)) &&
+      /발급일 — 2026년 12월 1일로 적을까요/.test(ask.title) && ask.actions?.length === 1 && ask.actions[0].id === 'docdate:businessRegistration' && /짐작한 날짜/.test((ask.notes ?? []).join(' ')) &&
+      /찾지 못했어요/.test(none.title) && !none.actions,
+    { done: [done.title, done.rows, done.notes], ask: [ask.title, ask.actions, ask.notes], none: none.title },
+  )
+}
+
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)

@@ -15,7 +15,7 @@ import { dropLeadFiller } from '../homeAsk/todoCommand'
 import { clientIsSubject } from '../homeAsk/todoEdit'
 import type { NoticeKind } from '../outbound'
 import { TEXT_KINDS } from './clientCommand'
-import { askish } from './spoken'
+import { askish, negated } from './spoken'
 
 export interface SentTick {
   clientId: string
@@ -79,3 +79,65 @@ export function docTick(text: string, clients: readonly NamedClient[] = [], alia
   const all = /(?:서류|자료)\s*(?:는|은|를|을)?\s*(?:다|전부|모두|싹|전체)\s*(?:받|들어|왔|도착|줬|보내|수령|챙)/.test(t)
   return { clientId: ids[0], spoken: t, all, sure, heard: `${name} 서류 받음` }
 }
+
+/*
+ * D-891 말로 서류 날짜 적기 — "한솔테크 벤처확인서 유효기간 2029년 12월 9일로 적어 줘" · "한솔테크 사업자등록증 발급일 2026-12-01로 바꿔 줘".
+ * 전에는 이 말이 할 일 넣기로 읽혀 **엉뚱한 날(그 달 · 그 날의 다음 해)에 깨진 글의 할 일**이 생겼다(쓰는 일이라 묻지도 않고).
+ * 서류함 칸의 날짜를 그 화면이 쓰는 함수(withDocument)로 고친다 — 발급일을 고치면 읽어 둔 유효기간은 지운다(서류함 칸에서 손으로 고칠 때와 같다).
+ * 해를 말하지 않은 날짜('12월 9일')는 짐작한 해라 바로 적지 않고 한 번 누르게 한다. 어느 칸인지는 그 업체 기록에서 찾는다(tickRun).
+ */
+export interface DocDate {
+  clientId: string
+  spoken: string
+  /** validUntil 유효기간(끝나는 날) · issuedAt 발급일 */
+  field: 'validUntil' | 'issuedAt'
+  /** YYYY-MM-DD */
+  date: string
+  /** 해까지 말했고 분명히 시킨 말인가 — 아니면 한 번 누르게 */
+  sure: boolean
+  heard: string
+}
+
+const DD_VALID = /(유효\s*기간|유효\s*기한|유효\s*일|만료\s*일(?:자)?|만료\s*날짜|만료|끝나는\s*날)/
+/** '발급' 만으로는 받지 않는다 — '납세증명서 발급 12월 15일로 넣어 줘' 는 떼러 갈 날(할 일)일 수 있다 */
+const DD_ISSUED = /(발급\s*일(?:자)?|발급\s*날짜|발행\s*일(?:자)?|발급한\s*날|뗀\s*날)/
+const DD_DO = /(?:적어|바꿔|고쳐|수정해|변경해|넣어|입력해|맞춰|기록해|저장해|해)\s*(?:줘|주세요|줘요|놔|둬|줄래)\s*[.!~]*$/
+/** 서류가 아닌 것의 날짜(계약 · 보험 · 구독 · 할 일 · 약속)는 여기가 아니다 */
+const DD_NOT = /(계약|보험|임대|구독|결제|회원|멤버십|도메인|할\s*일|일정|알림|미팅|약속|통화)/
+const realDate = (y: number, m: number, d: number): string => {
+  const dt = new Date(Date.UTC(y, m - 1, d))
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d ? `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}` : ''
+}
+
+/**
+ * 서류 날짜를 적으라는 말의 꼴인가(서류 이름 + 유효기간 · 발급일 + 적어 줘) — 업체 · 날짜를 못 읽어 적지 못해도 **할 일로는 넣지 않는다**
+ * (없는 날짜 '2월 30일' · 업체 이름이 빠진 말이 엉뚱한 날의 할 일이 되지 않게 — 대화가 받는다).
+ */
+export function docDateLike(text: string): boolean {
+  const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim())
+  return t.length >= 10 && t.length <= 70 && !askish(t) && !negated(t) && DD_DO.test(t) && DOC_WORD.test(t) && !DD_NOT.test(t) && (DD_VALID.test(t) || DD_ISSUED.test(t)) && /\d/.test(t)
+}
+
+export function docDate(text: string, clients: readonly NamedClient[] = [], aliases: Readonly<Record<string, string>> = {}, today = ''): DocDate | null {
+  const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim())
+  if (t.length < 10 || t.length > 70 || askish(t) || negated(t)) return null
+  if (!DD_DO.test(t) || !DOC_WORD.test(t) || DD_NOT.test(t)) return null
+  const field = DD_VALID.test(t) ? 'validUntil' : DD_ISSUED.test(t) ? 'issuedAt' : null
+  if (!field) return null
+  const ids = findClients(t, clients, aliases)
+  if (ids.length !== 1) return null
+  const full = /(\d{4})\s*(?:년|[-./])\s*(\d{1,2})\s*(?:월|[-./])\s*(\d{1,2})\s*일?/.exec(t)
+  const short = full ? null : /(?<![\d.-])(\d{1,2})\s*월\s*(\d{1,2})\s*일/.exec(t)
+  let date = ''
+  if (full) date = realDate(Number(full[1]), Number(full[2]), Number(full[3]))
+  else if (short && /^\d{4}-\d{2}-\d{2}$/.test(today)) {
+    // 해를 말하지 않았다 — 유효기간은 다가오는 그날 · 발급일은 지난 그날(짐작이라 한 번 누르게 한다)
+    const y0 = Number(today.slice(0, 4))
+    const same = realDate(y0, Number(short[1]), Number(short[2]))
+    if (same) date = field === 'validUntil' ? (same >= today ? same : realDate(y0 + 1, Number(short[1]), Number(short[2]))) : same <= today ? same : realDate(y0 - 1, Number(short[1]), Number(short[2]))
+  }
+  if (!date) return null
+  const name = clients.find((c) => c.id === ids[0])?.companyName ?? '업체'
+  return { clientId: ids[0], spoken: t, field, date, sure: !!full, heard: `${name} 서류 ${field === 'validUntil' ? '유효기간' : '발급일'} 적기` }
+}
+

@@ -18,10 +18,10 @@ import { forgetUndo, rememberUndo } from '../../services/command/lastUndo'
 import type { CommandResult } from '../../services/command/types'
 import type { ClientEditCommand, StageCommand } from '../../services/command/clientEdit'
 import type { ActOutcome } from '../../services/command/clientEditResult'
-import type { DocTick, SentTick } from '../../services/command/tickCommand'
-import { applyDocTargets, DOC_ALL_ACTION, docAlreadyResult, docAskResult, docDoneResult, docNoneResult, docTargets, revertDocTargets, sentActionId, sentAskResult, sentChoices, sentDoneResult, sentNoneResult, sentPickResult, type DocTarget } from '../../services/command/tickRun'
+import type { DocTick, SentTick, DocDate } from '../../services/command/tickCommand'
+import { applyDocDate, docDateAskResult, docDateDoneResult, docDateNoneResult, docDateTargets, revertDocDate, applyDocTargets, DOC_ALL_ACTION, docAlreadyResult, docAskResult, docDoneResult, docNoneResult, docTargets, revertDocTargets, sentActionId, sentAskResult, sentChoices, sentDoneResult, sentNoneResult, sentPickResult, type DocTarget } from '../../services/command/tickRun'
 import { NOTICE_KIND_WORD, outboundNotices, type OutboundNotice } from '../../services/outbound'
-import type { ClientOpsRecord } from '../../types/clientOps'
+import type { ClientOpsRecord, DocumentKey } from '../../types/clientOps'
 import { useToast } from '../ui/toastContext'
 
 export interface ClientActState {
@@ -49,10 +49,12 @@ export function useClientAct(deps: {
   const pending = useRef<{ cmd: FeeCommand; clientId: string } | null>(null)
   const pendingSent = useRef<{ cmd: SentTick; clientId: string } | null>(null)
   const pendingDoc = useRef<{ cmd: DocTick; clientId: string; targets: DocTarget[] } | null>(null)
+  const pendingDate = useRef<{ cmd: DocDate; clientId: string } | null>(null)
   const clearPending = () => {
     pending.current = null
     pendingSent.current = null
     pendingDoc.current = null
+    pendingDate.current = null
   }
   /** 되돌릴 때는 그때의 최신 판에 얹는다 — 그 사이 다른 칸을 고쳤으면(저장 소식으로 이 화면 목록이 더 새것) 그 판을 쓴다 */
   const latestOf = (saved: ClientOpsRecord): ClientOpsRecord => {
@@ -254,10 +256,64 @@ export function useClientAct(deps: {
     return true
   }
 
+  /* ---------------- D-891 서류 날짜 적기(발급일 · 유효기간) ---------------- */
+  const writeDate = async (q: string, cmd: DocDate, record: ClientOpsRecord, target: { key: DocumentKey; label: string }) => {
+    setState((s) => (s ? { ...s, busy: true } : s))
+    try {
+      const { saveClient, withDocument } = await import('../../services/clientOpsService')
+      const prev = record.documents[target.key]
+      const before = { issuedAt: prev?.issuedAt ?? '', validUntil: prev?.validUntil }
+      const saved = await saveClient(applyDocDate(record, target.key, cmd, withDocument))
+      depsRef.current.onSaved?.(saved)
+      pendingDate.current = null
+      const undo = async () => {
+        const back = await saveClient(revertDocDate(latestOf(saved), target.key, before, withDocument))
+        depsRef.current.onSaved?.(back)
+      }
+      const result = docDateDoneResult(saved, target, cmd, before)
+      setState({ q, result, busy: false, undo })
+      rememberUndo(`서류 날짜 — ${record.companyName} ${target.label} ${cmd.field === 'validUntil' ? '유효기간' : '발급일'}`, undo)
+      speakResult(result.title)
+    } catch (e) {
+      const title = errorText(e, '서류 날짜를 적지 못했어요 — 서류함에서 직접 고쳐 주세요')
+      setState((s) => (s ? { ...s, busy: false } : s))
+      showToast(title)
+    }
+  }
+
+  /** 늘 맡는다(할 일로 넘기지 않는다) — 칸을 못 찾으면 못 찾았다고 알려 준다 */
+  const runDate = (raw: string, cmd: DocDate): boolean => {
+    const q = raw.trim()
+    const record = depsRef.current.records().find((r) => r.id === cmd.clientId)
+    if (!record) return false
+    const targets = docDateTargets(cmd, record)
+    clearPending()
+    if (!targets.length) {
+      setState({ q, result: docDateNoneResult(cmd, record), busy: false })
+      return true
+    }
+    pendingDate.current = { cmd, clientId: record.id }
+    // 해까지 말했고 칸이 하나로 정해졌을 때만 바로 — 아니면 한 번 누르게
+    if (cmd.sure && targets.length === 1) {
+      setState({ q, result: docDateAskResult(cmd, record, targets), busy: true })
+      void writeDate(q, cmd, record, targets[0])
+      return true
+    }
+    setState({ q, result: docDateAskResult(cmd, record, targets), busy: false })
+    return true
+  }
+
   /** 결과 한 장의 단추 — 그 돈을 오늘 입금으로 · 그 안내를 보낸 것으로 · 그 서류를 받음으로 */
   const act = (id: string) => {
     const cur = state
     if (!cur || cur.busy) return
+    if (id.startsWith('docdate:')) {
+      const p = pendingDate.current
+      const record = p ? depsRef.current.records().find((r) => r.id === p.clientId) : undefined
+      const target = p && record ? docDateTargets(p.cmd, record).find((t) => `docdate:${t.key}` === id) : undefined
+      if (p && record && target) void writeDate(cur.q, p.cmd, record, target)
+      return
+    }
     if (id.startsWith('sent:')) {
       const p = pendingSent.current
       const record = p ? depsRef.current.records().find((r) => r.id === p.clientId) : undefined
@@ -300,6 +356,7 @@ export function useClientAct(deps: {
     runEdit,
     runSent,
     runDoc,
+    runDate,
     act,
     undo: () => void undo(),
     close: () => {

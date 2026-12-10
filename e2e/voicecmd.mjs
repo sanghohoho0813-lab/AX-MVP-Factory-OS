@@ -1296,6 +1296,39 @@ setEnv()
   await page.goto(BASE + '/', { waitUntil: 'networkidle' })
   await page.getByTestId('home-ask').waitFor()
 
+  // DD1 ~ DD4 D-891 말로 서류 날짜 적기 — 전에는 이 말이 할 일 넣기로 읽혀 엉뚱한 날(그 달 · 그 날의 다음 해)에 깨진 글의 할 일이 생겼다
+  {
+    const docOf = async () => (await clientOf('cli_hansol'))?.documents?.businessRegistration ?? {}
+    const jCount = () => page.evaluate(() => JSON.parse(localStorage.getItem('axmvp.v1.ops_journal_entries') ?? '[]').length)
+    const d0 = await docOf()
+    const j0 = await jCount()
+    const dd1 = await tickSay('한솔테크 사업자등록증 유효기간 2029년 12월 9일로 적어 줘')
+    await page.waitForFunction(() => !!document.querySelector('[data-testid="home-act-card"] [data-testid="cmd-undo"]'), null, { timeout: 10000 })
+    const dd1title = await page.getByTestId('home-act-card').getByTestId('cmd-title').innerText()
+    const d1 = await docOf()
+    check("DD1 '한솔테크 사업자등록증 유효기간 2029년 12월 9일로 적어 줘' → 서류함 그 칸의 유효기간이 바뀜 · 받음 표시는 그대로 · 할 일은 안 생김 · [되돌리기] · 넘침 0", /사업자등록증 유효기간 — 2029년 12월 9일로 적었어요/.test(dd1title) && d1.validUntil === '2029-12-09' && !!d1.received === !!d0.received && (await jCount()) === j0 && (await overflowX(page)) <= 0, { dd1title, d1: { v: d1.validUntil, r: d1.received }, todos: (await jCount()) - j0 })
+    await shot(page.getByTestId('home-act'), 'doc-date-390')
+    await page.getByTestId('home-act-card').getByTestId('cmd-undo').click()
+    await page.waitForFunction(() => !document.querySelector('[data-testid="home-act"]'), null, { timeout: 10000 })
+    const d2 = await docOf()
+    check('DD2 [되돌리기] → 그 칸의 유효기간이 예전 값으로', (d2.validUntil ?? '') === (d0.validUntil ?? '') && (d2.issuedAt ?? '') === (d0.issuedAt ?? ''), { before: d0.validUntil ?? '', after: d2.validUntil ?? '' })
+    // 해를 말하지 않으면 짐작한 날짜라 한 번 누르게 — 누르기 전에는 저장 0
+    const dd3 = await tickSay('한솔테크 사업자등록증 발급일 12월 1일로 적어 줘')
+    const dd3title = await dd3.getByTestId('cmd-title').innerText()
+    const d3 = await docOf()
+    check("DD3 '… 발급일 12월 1일로 적어 줘'(해 없음) → 바로 적지 않고 '2026년 12월 1일로 적을까요?' + [발급일 적기](아직 저장 0)", /발급일 — 2026년 12월 1일로 적을까요/.test(dd3title) && (await dd3.getByTestId('cmd-action').count()) === 1 && (d3.issuedAt ?? '') === (d0.issuedAt ?? ''), { dd3title, issuedAt: d3.issuedAt })
+    await dd3.getByTestId('cmd-action').first().click()
+    await page.waitForFunction(() => !!document.querySelector('[data-testid="home-act-card"] [data-testid="cmd-undo"]'), null, { timeout: 10000 })
+    const d4 = await docOf()
+    check('DD4 누르면 → 발급일이 그 날짜로 · 할 일은 여전히 안 생김 · [되돌리기] 로 예전 값', d4.issuedAt === '2026-12-01' && (await jCount()) === j0, { issuedAt: d4.issuedAt, todos: (await jCount()) - j0 })
+    await page.getByTestId('home-act-card').getByTestId('cmd-undo').click()
+    await page.waitForFunction(() => !document.querySelector('[data-testid="home-act"]'), null, { timeout: 10000 })
+    const d5 = await docOf()
+    check('DD4b 되돌린 뒤 발급일 · 유효기간이 처음 그대로', (d5.issuedAt ?? '') === (d0.issuedAt ?? '') && (d5.validUntil ?? '') === (d0.validUntil ?? ''), { issuedAt: d5.issuedAt, validUntil: d5.validUntil })
+  }
+  await page.goto(BASE + '/', { waitUntil: 'networkidle' })
+  await page.getByTestId('home-ask').waitFor()
+
   // OP1 ~ OP3 D-799 말로 여는 화면 넓히기 — 초안이 아니라 화면 · 부르는 다른 이름 · 메뉴에 없는 화면
   const openSay = async (text, re) => {
     await page.getByTestId('home-ask-input').fill(text)

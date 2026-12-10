@@ -11,7 +11,7 @@ import { allDocumentMetas } from '../clientOpsDocuments'
 import { BUILTIN_NAME_HINTS } from '../docNameHints'
 import { openRequests, requestProgress, withItemDone } from '../docRequests'
 import { NOTICE_KIND_WORD, type OutboundNotice } from '../outbound'
-import type { DocTick, SentTick } from './tickCommand'
+import type { DocDate, DocTick, SentTick } from './tickCommand'
 import type { CommandAction, CommandResult, CommandRow } from './types'
 
 const docsPath = (id: string) => `/ops/clients/${encodeURIComponent(id)}?tab=docs`
@@ -284,3 +284,79 @@ export function docNoneResult(cmd: DocTick, record: ClientOpsRecord): CommandRes
     aiText: '',
   }
 }
+
+/* ------------------------------------------------------------------ */
+/* D-891 말로 서류 날짜 적기 — 서류함 칸의 발급일 · 유효기간                  */
+/* ------------------------------------------------------------------ */
+
+export const docDateActionId = (key: DocumentKey) => `docdate:${key}`
+const fieldWord = (cmd: Pick<DocDate, 'field'>) => (cmd.field === 'validUntil' ? '유효기간' : '발급일')
+const dateWord = (d: string) => (/^\d{4}-\d{2}-\d{2}$/.test(d) ? `${Number(d.slice(0, 4))}년 ${Number(d.slice(5, 7))}월 ${Number(d.slice(8, 10))}일` : '적지 않음')
+
+/** 어느 칸인가 — 말한 서류 이름으로 그 업체 서류함 칸을 찾는다(받음 표시 · 유효기간 묻기와 같은 찾기) */
+export function docDateTargets(cmd: Pick<DocDate, 'spoken'>, record: ClientOpsRecord): { key: DocumentKey; label: string }[] {
+  return docsNamed(cmd.spoken, record)
+}
+
+/** 적기 — 서류함 칸에서 손으로 고칠 때와 같다(발급일을 고치면 읽어 둔 유효기간은 지운다 · 받음 표시는 건드리지 않는다) */
+export function applyDocDate(record: ClientOpsRecord, key: DocumentKey, cmd: Pick<DocDate, 'field' | 'date'>, withDocument: WithDocument): ClientOpsRecord {
+  return withDocument(record, key, cmd.field === 'validUntil' ? { validUntil: cmd.date } : { issuedAt: cmd.date, validUntil: undefined })
+}
+
+/** 되돌리기 — 그때의 최신 기록에 이 칸의 두 날짜만 예전 값으로 */
+export function revertDocDate(latest: ClientOpsRecord, key: DocumentKey, before: { issuedAt: string; validUntil?: string }, withDocument: WithDocument): ClientOpsRecord {
+  return withDocument(latest, key, { issuedAt: before.issuedAt, validUntil: before.validUntil })
+}
+
+const beforeRow = (record: ClientOpsRecord, key: DocumentKey, cmd: Pick<DocDate, 'field'>): CommandRow => {
+  const st = record.documents[key]
+  return { label: `지금 ${fieldWord(cmd)}`, value: dateWord((cmd.field === 'validUntil' ? st?.validUntil : st?.issuedAt) ?? '') }
+}
+
+/** 한 번 누르기 · 고르기 — 해를 말하지 않았거나 칸이 여럿일 때 */
+export function docDateAskResult(cmd: DocDate, record: ClientOpsRecord, targets: readonly { key: DocumentKey; label: string }[]): CommandResult {
+  const one = targets.length === 1
+  const shown = targets.slice(0, 4)
+  return {
+    kind: 'tick',
+    ok: true,
+    title: one ? `${record.companyName} ${targets[0].label} ${fieldWord(cmd)} — ${dateWord(cmd.date)}로 적을까요?` : `${record.companyName} — 어느 서류의 ${fieldWord(cmd)}인가요? (${dateWord(cmd.date)})`,
+    heard: [cmd.heard],
+    rows: one ? [beforeRow(record, targets[0].key, cmd), { label: `바꿀 ${fieldWord(cmd)}`, value: dateWord(cmd.date), strong: true }] : shown.map((t) => ({ label: t.label, value: `지금 ${dateWord((cmd.field === 'validUntil' ? record.documents[t.key]?.validUntil : record.documents[t.key]?.issuedAt) ?? '')}` })),
+    notes: [one ? (cmd.sure ? '맞으면 아래 단추를 누르세요 — 서류함 그 칸에 적어요' : '해를 말하지 않아 짐작한 날짜예요 — 맞으면 아래 단추를 누르세요') : '적을 서류를 누르세요 — 서류함 그 칸에 적어요'],
+    actions: one ? [{ id: docDateActionId(targets[0].key), label: `${fieldWord(cmd)} 적기`, primary: true }] : shown.map((t, i): CommandAction => ({ id: docDateActionId(t.key), label: t.label.slice(0, 16), ...(i === 0 ? { primary: true } : {}) })),
+    links: [{ label: '서류함 열기', path: docsPath(record.id) }],
+    aiText: '',
+  }
+}
+
+/** 적은 뒤 — saved 는 저장된 기록 */
+export function docDateDoneResult(saved: ClientOpsRecord, target: { key: DocumentKey; label: string }, cmd: DocDate, before: { issuedAt: string; validUntil?: string }): CommandResult {
+  const was = cmd.field === 'validUntil' ? (before.validUntil ?? '') : before.issuedAt
+  const cleared = cmd.field === 'issuedAt' && !!before.validUntil
+  return {
+    kind: 'tick',
+    ok: true,
+    title: `${saved.companyName} ${target.label} ${fieldWord(cmd)} — ${dateWord(cmd.date)}로 적었어요`,
+    heard: [cmd.heard],
+    rows: [{ label: fieldWord(cmd), value: dateWord(cmd.date), strong: true }, { label: '전에는', value: dateWord(was) }],
+    ...(cleared ? { notes: ['발급일을 고쳐서, 서류에서 읽어 둔 유효기간은 지웠어요(서류함 칸에서 고칠 때와 같아요) — 유효기간도 말로 적을 수 있어요.'] } : {}),
+    links: [{ label: '서류함 열기', path: docsPath(saved.id) }],
+    aiText: '',
+  }
+}
+
+/** 말한 서류 칸을 못 찾음 — 적지 않고 알려 준다(할 일로 넣지 않는다) */
+export function docDateNoneResult(cmd: DocDate, record: ClientOpsRecord): CommandResult {
+  return {
+    kind: 'tick',
+    ok: true,
+    title: `${record.companyName} 서류함에서 그 서류 칸을 찾지 못했어요`,
+    heard: [cmd.heard],
+    rows: [{ label: `적으려던 ${fieldWord(cmd)}`, value: dateWord(cmd.date) }],
+    notes: ['서류 이름을 서류함 칸 이름대로 말해 주세요(예: "벤처기업확인서 유효기간 …") — 아직 적지 않았어요.'],
+    links: [{ label: '서류함 열기', path: docsPath(record.id) }],
+    aiText: '',
+  }
+}
+

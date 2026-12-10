@@ -31,7 +31,7 @@ import { historyAsk, type HistoryAsk } from './historyCommand'
 import { inboxAsk, type InboxAsk } from './inboxCommand'
 import { dateAsk, nowAsk, type NowAsk } from './nowCommand'
 import { navCommand, type NavCommand } from './navCommand'
-import { docTick, sentTick, type DocTick, type SentTick } from './tickCommand'
+import { docTick, sentTick, type DocTick, type SentTick, docDate, docDateLike, type DocDate } from './tickCommand'
 import { deleteHowAsk, memoCommand, moneyWrite, refuseAsk, sendAsk, settingCommand, spokenWons, undoCommand, undoNoun, type MemoCommand, type MoneyWrite, type RefuseCommand, type SettingCommand } from './writeCommand'
 import { chatAsk, exportAsk, guideBareAsk, passwordAsk, planAsk, teamAsk, signoutAsk, supportAsk, type AccountAsk } from './accountCommand'
 import { bulkAsk, howAsk, type HowAsk } from './howCommand'
@@ -79,6 +79,8 @@ export type CommandPlan =
   /** D-797 말로 [보냈어요] · D-798 말로 서류 받음 — 맞는 안내 · 서류가 없으면 부르는 쪽이 skip 으로 다시 읽는다 */
   | { kind: 'sent-tick'; cmd: SentTick }
   | { kind: 'doc-tick'; cmd: DocTick }
+  /** D-891 말로 서류 날짜 적기 — '○○ 벤처확인서 유효기간 2029년 12월 9일로 적어 줘'(서류함 칸의 발급일 · 유효기간) */
+  | { kind: 'doc-date'; cmd: DocDate }
   /** D-769 말로 쓰기 — 메모 · 비용/매출 적기 · 방금 거 취소 · 설정 */
   | { kind: 'memo'; cmd: MemoCommand }
   | { kind: 'money-write'; cmd: MoneyWrite }
@@ -357,6 +359,13 @@ function planAll(raw: string, ctx: PlanContext): CommandPlan | null {
   if (mw) return { kind: 'money-write', cmd: mw }
   // D-840 돈 두 가지를 이어 말한 것('택시비 2만 원 적고 점심값 만 원도 적어 줘')은 한 줄로도 · 할 일 두 줄로도 읽지 않는다 — 이어 말하기(compound)가 한 가지씩 나눠 읽는다
   if (spokenWons(text).length >= 2 && moneyWrite(text, ctx.today, ctx.clients, ctx.aliases ?? {}, true)) return null
+  // 1⁻ 서류 날짜 적기(D-891) — '○○ 벤처확인서 유효기간 2029년 12월 9일로 적어 줘' 가 할 일로 가지 않게 그보다 먼저(전에는 엉뚱한 날의 할 일이 생겼다)
+  if (!ctx.skip?.includes('doc-date')) {
+    const dd = docDate(scoped, ctx.clients, ctx.aliases ?? {}, ctx.today)
+    if (dd) return { kind: 'doc-date', cmd: dd }
+    // 그 꼴인데 업체 · 날짜를 못 읽었으면(없는 날짜 · 업체 이름 없음) 할 일로 넣지 않는다 — 대화가 받는다
+    if (docDateLike(scoped)) return null
+  }
   // 1 할 일 넣기
   const todos = todoCommand(text, ctx.today, ctx.clients, ctx.aliases ?? {})
   if (todos) return { kind: 'todo', items: todos }
@@ -594,7 +603,7 @@ export function planHeard(p: CommandPlan): string {
   if (p.kind === 'notices') return '오늘 보낼 안내'
   if (p.kind === 'help') return '말로 시킬 수 있는 것'
   if (p.kind === 'brief') return p.wrap ? '하루 마무리' : '오늘 브리핑'
-  if (p.kind === 'fee' || p.kind === 'stage' || p.kind === 'client-edit' || p.kind === 'sent-tick' || p.kind === 'doc-tick') return p.cmd.heard
+  if (p.kind === 'fee' || p.kind === 'stage' || p.kind === 'client-edit' || p.kind === 'sent-tick' || p.kind === 'doc-tick' || p.kind === 'doc-date') return p.cmd.heard
   if (p.kind === 'memo') return '메모 남기기'
   if (p.kind === 'money-write') return p.cmd.kind === 'expense' ? '비용 적기' : '매출 적기'
   if (p.kind === 'undo') return '방금 한 일 되돌리기'

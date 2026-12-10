@@ -324,6 +324,16 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
       }
       plan = planCommand(raw, { ...planCtx, skip: ['sent-tick', 'doc-tick'] })
     }
+    // D-891 '○○ 벤처확인서 유효기간 2029년 12월 9일로 적어 줘' — 서류함 그 칸의 날짜(전에는 엉뚱한 날의 할 일이 생겼다)
+    if (plan?.kind === 'doc-date') {
+      if (clientAct.runDate(raw, plan.cmd)) {
+        foldOthers(todo.fold, todoEdit.fold, quick.fold)
+        setText('')
+        setOpen(true)
+        return true
+      }
+      plan = planCommand(raw, { ...planCtx, skip: ['doc-date'] })
+    }
     if (!plan) return false
     if (plan.kind === 'todo') return todoOf(raw, plan.items, plan.ask === true, keep)
     if (plan.kind === 'fee' || plan.kind === 'stage' || plan.kind === 'client-edit') {

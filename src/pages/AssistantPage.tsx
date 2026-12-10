@@ -705,6 +705,17 @@ export function AssistantPage() {
       }
       plan = planCommand(question, { ...planCtx, skip: ['sent-tick', 'doc-tick'] })
     }
+    // D-891 서류 날짜 적기 — 서류함 그 칸의 발급일 · 유효기간(오늘 대화창과 같은 판)
+    if (plan?.kind === 'doc-date') {
+      if (clientAct.runDate(question, plan.cmd)) {
+        setText('')
+        todo.fold()
+        todoEdit.fold()
+        quick.fold()
+        return
+      }
+      plan = planCommand(question, { ...planCtx, skip: ['doc-date'] })
+    }
     if (plan?.kind === 'open') {
       setText('')
       navigate(plan.path)
