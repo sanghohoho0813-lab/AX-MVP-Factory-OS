@@ -4627,5 +4627,31 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   check(`D-892 서류 이름으로 열기 · 내려받기 말 ${table.length}문장 — 그 업체 서류함으로(전에는 업체 첫 화면 · 규칙 답 없음) · 다른 탭 낱말 · 묻는 말 · 받았다는 말은 예전 그대로`, bad.length === 0, bad)
 }
 
+// ---------- D-894 해까지 말한 날짜 — 날짜 읽기가 해를 못 읽는다 · 틀린 날에 말없이 넣지 않게 한 번 누르게(옮기기는 하지 않음) ----------
+{
+  const { planCommand: plan } = await import('../command/router')
+  const k = (q: string) => {
+    const p = plan(q, { today: '2026-12-10', clients: [] }) as { kind: string; ask?: boolean; cmd?: { action?: string } } | null
+    return !p ? 'null' : p.kind === 'todo' ? `todo:${p.ask ? 'ask' : 'now'}` : p.kind === 'todo-edit' ? `todo-edit:${p.cmd?.action}` : p.kind
+  }
+  const table: [string, string][] = [
+    // 해까지 말한 날짜 — 바로 넣지 않고 '넣을 할 일' 판에서 한 번(날짜를 고칠 수 있다)
+    ['2028년 3월 2일 세무사 미팅 일정에 넣어 줘', 'todo:ask'],
+    ['2027년 1월 5일 세무사 미팅 일정에 넣어 줘', 'todo:ask'],
+    ['2026-12-20 세무사 미팅 일정에 넣어 줘', 'todo:ask'],
+    ['2027.3.2 세무사 미팅 일정에 넣어 줘', 'todo:ask'],
+    // 해까지 말한 날짜로 옮기라는 말은 틀린 해로 옮기지 않는다
+    ['세무사 미팅 2028년 3월 2일로 옮겨 줘', 'null'],
+    // 예전 그대로 — 해를 말하지 않은 날짜 · '내년' · 날짜가 아닌 '2026년' · 끝내기
+    ['12월 20일 세무사 미팅 일정에 넣어 줘', 'todo:now'],
+    ['내년 3월 2일 세무사 미팅 일정에 넣어 줘', 'todo:now'],
+    ['2026년 매출 정리하기 내일 할 일로 넣어 줘', 'todo:now'],
+    ['12월 20일로 세무사 미팅 옮겨 줘', 'todo-edit:move'],
+    ['세무사 미팅 끝났어', 'todo-edit:done'],
+  ]
+  const bad = table.filter(([q, want]) => k(q) !== want).map(([q, want]) => `${q} → ${k(q)} (기대 ${want})`)
+  check(`D-894 해까지 말한 날짜 ${table.length}문장 — 넣기는 한 번 누르게 · 옮기기는 하지 않음(틀린 해로 말없이 쓰지 않는다) · 해 없는 날짜 · '내년' · 끝내기는 예전 그대로`, bad.length === 0, bad)
+}
+
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)

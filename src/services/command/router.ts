@@ -129,6 +129,8 @@ const TAX_GOAL = /(가지급금|증여|물려|승계|상속|자사주|이익\s*�
 const TAX_DO = /(계산|얼마|최적|줄이|줄여|아끼|절세|방법|어떻게\s*하면|설계|짜\s*줘|정리|비교|가져오|가져가|빼려|물려주|넘기|넘겨)/
 
 /** 업체 상세 탭 — '서류함' → docs */
+/** D-894 해까지 말한 날짜 — '2028년 3월 2일' · '2026-12-20' · '2027.3.2' */
+const YEAR_DATE = /(?<!\d)(?:19|20)\d{2}\s*년\s*\d{1,2}\s*월\s*\d{1,2}\s*일|(?<![\d.\-/])(?:19|20)\d{2}\s*[-./]\s*\d{1,2}\s*[-./]\s*\d{1,2}(?!\d)/
 /** 서류 이름 낱말 — 서류함 칸으로 흔히 있는 것만(계약서 · 보고서처럼 다른 화면과 겹치는 말은 뺀다) */
 const DOC_NAME = /(증명서|확인서|등본|등기부|주주\s*명부|신분증|인증서|재무제표|사업자\s*등록증|특허증|정관)/
 const CLIENT_TABS: readonly [RegExp, string, string][] = [
@@ -372,7 +374,9 @@ function planAll(raw: string, ctx: PlanContext): CommandPlan | null {
   }
   // 1 할 일 넣기
   const todos = todoCommand(text, ctx.today, ctx.clients, ctx.aliases ?? {})
-  if (todos) return { kind: 'todo', items: todos }
+  // D-894 해까지 말한 날짜('2028년 3월 2일 · 2026-12-20 · 2027.3.2')는 날짜 읽기가 아직 해를 못 읽는다(그 달 · 그 날의 다가오는 날로 읽힌다) —
+  //   틀린 날에 말없이 넣지 않게 '넣을 할 일' 판에서 한 번 누르게 한다(날짜를 고칠 수 있다)
+  if (todos) return YEAR_DATE.test(text) ? { kind: 'todo', items: todos, ask: true } : { kind: 'todo', items: todos }
   // 1°° 서류 받음(D-798) — '○○ 사업자등록증 받았어'(돈 이름 · 금액이 있는 말은 아래 수금 확인이 받는다 · '원천징수영수증' 의 '원' 이 돈으로 읽히지 않게 그보다 먼저)
   if (!ctx.skip?.includes('doc-tick')) {
     const doc = docTick(scoped, ctx.clients, ctx.aliases ?? {})
@@ -403,6 +407,8 @@ function planAll(raw: string, ctx: PlanContext): CommandPlan | null {
   }
   // 1′ 할 일 끝내기 · 미루기(D-764) — '○○ 끝났어' · '○○ 내일로 미뤄 줘'
   const edit = todoEditCommand(text, ctx.today, ctx.clients, ctx.aliases ?? {})
+  // D-894 해까지 말한 날짜로 옮기라는 말은 틀린 해로 옮기지 않는다 — 대화가 받는다(끝내기 · 표시는 그대로)
+  if (edit && edit.action === 'move' && YEAR_DATE.test(text)) return null
   if (edit) return { kind: 'todo-edit', cmd: edit }
   // 1″′ 여러 업체를 한 번에(D-822) — '고객 한꺼번에 등록하고 싶어' 가 이름이 '한꺼번에' 인 새 업체 창을 열던 것 · 엑셀 목록 붙여넣기 창으로
   if (!named.length && bulkAsk(text) && !negated(text)) return { kind: 'open', path: '/ops/clients?bulk=1', label: '여러 업체 한 번에 등록', heard: '여러 업체 한 번에 등록', toast: '여러 업체 등록 창을 열었어요 — 엑셀에서 목록을 복사해 붙여넣으세요' }
