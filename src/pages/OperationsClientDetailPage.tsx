@@ -169,7 +169,7 @@ import { DocRequestPanel } from '../components/ops/DocRequestPanel'
 import { requestFollowUpText } from '../services/recoFollowUp'
 import { addDaysLocal } from '../services/clientOpsNextAction'
 import { FundingSection } from '../components/ops/FundingSection'
-import { takeHandedDocs, type HandoffDoc } from '../services/docHandoff'
+import { HANDED_EVENT, takeHandedDocs, type HandoffDoc } from '../services/docHandoff'
 import { netAmountOf } from '../services/feeMath'
 import { fundingFactsOf, isWaiting } from '../services/feeStatus'
 import { withActivity } from '../services/clientOpsActivity'
@@ -515,11 +515,20 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
   // D-187: 등록 창에서 넘겨받은 서류가 있으면 업체를 읽은 뒤 바로 '서류 올리기' 를 연다(한 번만 꺼낸다)
   useEffect(() => {
     if (!record || record.id !== clientId) return
-    const docs = takeHandedDocs(clientId)
-    if (docs.length === 0) return
-    setHandedDocs(docs)
-    setAutoUploadOpen(true)
-    setUploadShow((n) => n + 1)
+    const take = () => {
+      const docs = takeHandedDocs(clientId)
+      if (docs.length === 0) return
+      setHandedDocs(docs)
+      setAutoUploadOpen(true)
+      setUploadShow((n) => n + 1)
+    }
+    take()
+    // D-893 이 화면이 열려 있는 동안 맡겨진 서류(오른쪽 AI 도우미에 붙이고 '서류함에 넣어 줘')도 바로 받는다
+    const onHanded = (e: Event) => {
+      if ((e as CustomEvent<string>).detail === clientId) take()
+    }
+    window.addEventListener(HANDED_EVENT, onHanded)
+    return () => window.removeEventListener(HANDED_EVENT, onHanded)
   }, [record, clientId])
 
   // D-627 고객 플랫폼 연결 여부 칩은 머리에서 뺐다(고객 플랫폼 탭이 그대로 보여 준다) — 헤더용으로 따로 읽지 않는다

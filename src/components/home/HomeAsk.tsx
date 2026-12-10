@@ -40,10 +40,9 @@ import { ArrowRight, ArrowUp, Brain, Building2, Calculator, CalendarClock, Check
 import { Button } from '../ui/Button'
 import { BotRow, CutLine, MeBubble, StreamBubble, TypingBubble } from '../chat/bubbles'
 import { handDocsTo, handNewClientDocs } from '../../services/docHandoff'
-import { docCompanyFrom } from '../../services/docTarget'
 import { docsNamed } from '../../services/command/tickRun'
 import { josa } from '../../lib/josa'
-import { fileAsk, vaultTarget } from '../../services/assistant/vault'
+import { fileAsk } from '../../services/assistant/vault'
 import { CLAIM_NOTE, claimsAction } from '../../services/assistant/claim'
 import { CHAT_DOC_MAX, defaultDocQuestion, labelOfDoc, type ChatDoc, type DocCompany } from '../../services/homeAsk/homeDocs'
 import { ModelPicker } from '../ai/ModelPicker'
@@ -447,32 +446,33 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
   /** D-884 지금 올려 둔 서류를 그 업체 서류 올리기(또는 새 업체 등록 창)로 — 어느 업체인지는 말한 이름 · [+] 로 고른 업체 · 서류 속 회사(번호 · 이름) */
   const putDocs = async (ask: 'vault' | 'new', said: string) => {
     const sent = readyDocs
-    const co = await docCompanyFrom(sent.map((d) => ({ fileName: d.file.name, text: d.text, method: d.method })), clients).catch(() => null)
-    const target = vaultTarget(said, pinned ?? '', sent.map((d) => `${d.file.name}\n${d.text}`).join('\n'), clients, homeAliases(), co?.clientId ?? '')
+    // D-893 갈 곳 정하기는 한 곳(services/docPut — 오른쪽 AI 도우미와 같은 함수)
+    const { docPutOf } = await import('../../services/docPut')
+    const put = await docPutOf(ask, said, pinned ?? '', sent.map((d) => ({ fileName: d.file.name, text: d.text, method: d.method })), clients, homeAliases())
     const nameOf = (id: string) => byId.get(id)?.companyName ?? '업체'
-    if (target.by === 'many') {
-      showToast(`어느 업체 서류인지 정하지 못했어요(${target.candidates.map(nameOf).join(' · ')}) — 업체 이름을 같이 말해 주세요`)
+    if (put.to === 'many') {
+      showToast(`어느 업체 서류인지 정하지 못했어요(${put.candidates.map(nameOf).join(' · ')}) — 업체 이름을 같이 말해 주세요`)
       return
     }
-    if (ask === 'new' && target.clientId) {
-      showToast(`${josa(nameOf(target.clientId), '은/는')} 이미 등록된 업체예요 — "${nameOf(target.clientId)} 서류함에 넣어 줘" 라고 말해 주세요`)
+    if (put.to === 'exists') {
+      showToast(`${josa(nameOf(put.clientId), '은/는')} 이미 등록된 업체예요 — "${nameOf(put.clientId)} 서류함에 넣어 줘" 라고 말해 주세요`)
       return
     }
     // 어느 회사 서류인지 서류에서도 읽지 못했으면(회의 메모 · 번호 없는 글) 새 업체 등록 창으로 넘기지 않고 묻는다 — AI 비서와 같은 갈래(D-884)
-    if (ask === 'vault' && !target.clientId && !co?.name) {
+    if (put.to === 'unknown') {
       showToast('어느 업체 서류인지 찾지 못했어요 — 업체 이름을 같이 말해 주세요(예: "○○ 서류함에 넣어 줘")')
       return
     }
     const handed = sent.map((d) => ({ file: d.file, text: d.text, method: d.method }))
     setText('')
     setDocs([])
-    if (ask === 'vault' && target.clientId) {
-      handDocsTo(target.clientId, handed)
-      showToast(`${nameOf(target.clientId)} 서류 올리기로 넘겼어요 — 그 화면에서 서류함에 저장해요`)
-      navigate(`/ops/clients/${encodeURIComponent(target.clientId)}`)
+    if (put.to === 'client') {
+      handDocsTo(put.clientId, handed)
+      showToast(`${nameOf(put.clientId)} 서류 올리기로 넘겼어요 — 그 화면에서 서류함에 저장해요`)
+      navigate(`/ops/clients/${encodeURIComponent(put.clientId)}`)
     } else {
       handNewClientDocs(handed)
-      showToast(co?.name ? `등록된 업체가 아니에요(${co.name}) — 새 업체 등록 창으로 넘겼어요` : '새 업체 등록 창으로 넘겼어요 — 서류로 칸을 채워요')
+      showToast(put.name ? `등록된 업체가 아니에요(${put.name}) — 새 업체 등록 창으로 넘겼어요` : '새 업체 등록 창으로 넘겼어요 — 서류로 칸을 채워요')
       navigate('/ops/clients?new=1')
     }
   }

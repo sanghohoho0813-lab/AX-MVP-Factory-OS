@@ -509,6 +509,18 @@ await page.keyboard.press('Escape')
       const claimTxt = await page.getByTestId('ai-assist-claim').last().innerText().catch(() => '')
       check("G D-888 직접 물어본 것에 AI 가 '서류함에 넣었습니다' 라고 답하면 바로 아래 '실제로는 바뀌지 않았어요' · 지시문에 '직접 바꾸지 못한다'", llm.length > n2 && claimTxt.includes('실제로는 바뀌지 않았어요') && (llm.at(-1)?.sys ?? '').includes('직접 바꾸지 못한다'), { claimTxt, sys: (llm.at(-1)?.sys ?? '').includes('직접 바꾸지 못한다') })
       await shot(page, 'G-ask-claim')
+      // D-893 업체 화면의 AI 도우미에 파일을 붙이고 "서류함에 넣어줘" → AI 로 가지 않고(자료를 못 바꾼다) 그 자리에서 이 업체 서류 올리기 → 서류함에 그 파일
+      const n3 = llm.length
+      const urlBefore = page.url()
+      await page.getByTestId('ai-assist-file-input').setInputFiles({ name: '납세증명서_도우미.txt', mimeType: 'text/plain', buffer: Buffer.from('납세증명서\n상호: 한솔테크(주)\n유효기간: 2026-12-31', 'utf8') })
+      await page.waitForFunction(() => /납세증명서_도우미/.test(document.querySelector('[data-testid="ai-assist-files"]')?.textContent ?? ''), null, { timeout: 15000 }).catch(() => {})
+      await page.getByTestId('ai-assist-ask').fill('서류함에 넣어줘')
+      await page.getByTestId('ai-assist-ask-send').click()
+      const inVault = () => page.evaluate(() => JSON.stringify(JSON.parse(localStorage.getItem('axmvp.v1.operations_clients') ?? '[]').find((r) => r.id === 'cli_hansol')?.documents ?? {}).includes('납세증명서_도우미.txt'))
+      for (let i = 0; i < 120 && !(await inVault()); i++) await page.waitForTimeout(250)
+      await page.waitForTimeout(400)
+      check('G D-893 업체 화면 AI 도우미: 파일 + "서류함에 넣어줘" → AI 부름 0 · 이 업체 화면 그대로(올린 뒤 맞춤 추천 탭으로 — 서류 올리기의 원래 동작) · 이 업체 서류함에 그 파일 · 붙인 칩은 비워짐', llm.length === n3 && (await inVault()) && page.url().includes('/ops/clients/cli_hansol') && urlBefore.includes('/ops/clients/cli_hansol') && (await page.getByTestId('ai-assist-files').count()) === 0, { calls: llm.length - n3, inVault: await inVault(), url: page.url(), chips: await page.getByTestId('ai-assist-files').count() })
+      await shot(page, 'G-ask-vault')
     }
   }
   await page.keyboard.press('Escape')

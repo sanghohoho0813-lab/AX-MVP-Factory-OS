@@ -50,5 +50,14 @@ export async function readPanelFile(f: File, onProgress?: (ratio: number, label:
   }
   const t = cleanAttachText(raw, f.name)
   if (!t) throw new Error('읽을 글이 없어요. 글이 든 파일인지 확인해 주세요.')
-  return { name: f.name.slice(0, 120), chars: t.length, text: t.slice(0, PANEL_FILE_MAX * 2) }
+  const out: PanelFile = { name: f.name.slice(0, 120), chars: t.length, text: t.slice(0, PANEL_FILE_MAX * 2) }
+  // D-893 원본은 이 탭의 메모리에만(저장 · 올리기 0) — '서류함에 넣어 줘' 라고 하면 그 업체 서류 올리기로 넘길 때 쓴다
+  ORIGINALS.set(out, f)
+  return out
+}
+
+const ORIGINALS = new WeakMap<PanelFile, File>()
+/** 붙인 파일의 원본 — 이 탭에서 방금 붙인 것만 있다 */
+export function panelOriginal(f: PanelFile): File | undefined {
+  return ORIGINALS.get(f)
 }

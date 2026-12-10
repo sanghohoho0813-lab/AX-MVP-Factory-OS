@@ -65,7 +65,10 @@ import { chatDay, chatDayKey, chatDayLine, chatStamp, chatTime } from '../../lib
 import { ChatTextSize } from '../chat/ChatTextSize'
 import { useChatAutoOpen } from '../../lib/useChatFirst'
 import { HISTORY_EVENT, SCREEN_PREFIX, currentPath, emitPanelAi, liveScreenAi, onScreenAi } from '../../services/aiAssist/screenBus'
-import { PANEL_FILE_ACCEPT, PANEL_FILES_MAX, panelFileSection, readPanelFile, type PanelFile } from '../../services/aiAssist/panelFiles'
+import { PANEL_FILE_ACCEPT, PANEL_FILES_MAX, panelFileSection, panelOriginal, readPanelFile, type PanelFile } from '../../services/aiAssist/panelFiles'
+import { fileAsk } from '../../services/assistant/vault'
+import { handDocsTo, handNewClientDocs } from '../../services/docHandoff'
+import { errorText } from '../../lib/errorText'
 import { attachFailText } from '../../services/assistant/attach'
 import { CLAIM_NOTE, claimsAction } from '../../services/assistant/claim'
 
@@ -844,10 +847,52 @@ function AssistPanel({
   // D-626 다음 질문에 같이 갈 앞 질문 수(이 화면 · 6시간 안 · [새로 묻기] 뒤)
   const carryCount = useMemo(() => askCarry(history, carryFrom).length, [history, carryFrom])
 
+  /**
+   * D-893 붙인 파일을 '서류함에 넣어 줘 · 올려 줘 · 이 서류로 업체 등록해 줘' — AI 는 자료를 바꾸지 못한다(전에는 이 말이 AI 로 가서 "직접 할 수 없습니다" 만 했다).
+   * 오늘 대화창과 같은 길(fileAsk → docPutOf → 그 업체 서류 올리기 · 새 업체 등록 창) — 보고 있는 업체 화면이면 화면을 옮기지 않고 그 자리에서 서류 올리기가 열린다.
+   */
+  const putPanelFiles = async (asked: 'vault' | 'new', said: string, focusId: string) => {
+    const sent = files
+    const originals = sent.map((f) => panelOriginal(f)).filter((f): f is File => !!f)
+    if (originals.length !== sent.length) return
+    try {
+      const [{ listClients }, { docPutOf }] = await Promise.all([import('../../services/clientOpsService'), import('../../services/docPut')])
+      const clients = await listClients(auth?.currentWorkspaceId ?? null)
+      const put = await docPutOf(asked, said, focusId, sent.map((f) => ({ fileName: f.name, text: f.text })), clients)
+      const nameOf = (id: string) => clients.find((c) => c.id === id)?.companyName ?? '업체'
+      if (put.to === 'many') return showToast(`어느 업체 서류인지 정하지 못했어요(${put.candidates.map(nameOf).join(' · ')}) — 업체 이름을 같이 말해 주세요`)
+      if (put.to === 'exists') return showToast(`${josa(nameOf(put.clientId), '은/는')} 이미 등록된 업체예요 — "${nameOf(put.clientId)} 서류함에 넣어 줘" 라고 말해 주세요`)
+      if (put.to === 'unknown') return showToast('어느 업체 서류인지 찾지 못했어요 — 업체 이름을 같이 말해 주세요(예: "○○ 서류함에 넣어 줘")')
+      const handed = originals.map((file) => ({ file }))
+      setAsk('')
+      setFiles([])
+      if (put.to === 'client') {
+        // 맡기면 그 업체 화면이 서류 올리기를 연다 — 지금 그 화면이면 그 자리에서, 아니면 그 화면으로 간다
+        handDocsTo(put.clientId, handed)
+        showToast(`${nameOf(put.clientId)} 서류 올리기로 넘겼어요 — 서류함에 저장해요`)
+        if (put.clientId !== focusId) navigate(`/ops/clients/${encodeURIComponent(put.clientId)}`)
+      } else {
+        handNewClientDocs(handed)
+        showToast(put.name ? `등록된 업체가 아니에요(${put.name}) — 새 업체 등록 창으로 넘겼어요` : '새 업체 등록 창으로 넘겼어요 — 서류로 칸을 채워요')
+        navigate('/ops/clients?new=1')
+      }
+    } catch (e) {
+      showToast(errorText(e, '서류를 넘기지 못했어요 — 업체 화면의 [서류 올리기] 로 넣어 주세요'))
+    }
+  }
+
   const sendAsk = (override?: string) => {
     // D-743 파일만 넣고 보내도 — 이 화면 자료와 함께 정리해 달라는 물음으로
     const text = (override ?? ask).trim() || (files.length ? '넣은 파일을 이 화면 자료와 함께 핵심만 정리해 줘' : '')
     if (!text || running || readingFile) return
+    // D-893 붙인 파일을 서류함에 · 새 업체로 — 규칙이 받는다(대표가 팀장 화면으로 볼 때는 저장 0 이라 예전처럼 대화가 답한다)
+    if (files.length && !viewingPilot && (override ?? ask).trim()) {
+      const asked = fileAsk(text, { hasFile: true })
+      if (asked && files.every((f) => !!panelOriginal(f))) {
+        void putPanelFiles(asked, text, page === 'client' && scope.startsWith('client:') ? scope.slice('client:'.length) : '')
+        return
+      }
+    }
     // D-761 말 한 마디로 일 시키기 — 화면 열기는 바로 · 할 일 · 급여 · 일정(· 마케팅 화면 밖에서는 콘텐츠)은 AI 비서가 이어서
     // D-782 업체 화면의 AI 도우미 — 이름을 말하지 않아도 이 업체 일로('2차 미팅으로 옮겨 줘' · '전화번호 …로 바꿔 줘'). 묻는 말은 이 판이 그대로 답한다
     const focusId = page === 'client' && scope.startsWith('client:') ? scope.slice('client:'.length) : ''

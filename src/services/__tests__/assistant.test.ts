@@ -728,5 +728,30 @@ const mem = (id: string, text: string, extra: Partial<Memory> = {}): Memory => (
   )
 }
 
+// ---------- D-893 붙인 서류를 어디로 — 오늘 대화창 · 오른쪽 AI 도우미가 같이 쓰는 한 함수(docPutOf) ----------
+{
+  const { docPutOf } = await import('../docPut')
+  const { normalizeClientOps } = await import('../clientOpsService')
+  const cl = [
+    normalizeClientOps({ id: 'h1', companyName: '하나정보통신', businessNumber: '313-81-12508' }),
+    normalizeClientOps({ id: 'd1', companyName: '다움에너지' }),
+  ]
+  const venture = [{ fileName: '벤처기업확인서_261210.pdf', text: '벤처기업확인서\n기업명: 주식회사 하나정보통신\n사업자등록번호: 313-81-12508\n유효기간: 2026-12-10 ~ 2029-12-09' }]
+  const memo = [{ fileName: '회의메모.txt', text: '회의 메모\n다음 주에 다시 이야기하기로 함.' }]
+  const two = [{ fileName: '묶음.txt', text: '하나정보통신 과 다움에너지 공동 사업 계획' }]
+  const a = await docPutOf('vault', '서류함에 넣어줘 해당회사', '', venture, cl)
+  const b = await docPutOf('vault', '올려줘', 'd1', memo, cl)
+  const c = await docPutOf('vault', '올려줘', '', memo, cl)
+  const d = await docPutOf('new', '이 서류로 업체 등록해줘', '', venture, cl)
+  const e = await docPutOf('new', '새 업체로 등록해줘', '', memo, cl)
+  const f = await docPutOf('vault', '서류함에 넣어줘', '', two, cl)
+  const g = await docPutOf('vault', '다움에너지 서류함에 넣어줘', '', venture, cl)
+  check(
+    'D-893 갈 곳 — 서류 속 회사(번호)로 그 업체 · 보고 있는 업체 · 말한 이름이 먼저 · 회사를 못 읽으면 묻기(unknown) · 새로 등록해 달라는데 이미 있으면 exists · 새 업체는 new · 여럿이면 many',
+    a.to === 'client' && a.clientId === 'h1' && b.to === 'client' && b.clientId === 'd1' && c.to === 'unknown' && d.to === 'exists' && d.clientId === 'h1' && e.to === 'new' && f.to === 'many' && g.to === 'client' && g.clientId === 'd1',
+    { a, b, c, d, e, f, g },
+  )
+}
+
 console.log(`\nassistant: ${passed} passed, ${failed} failed`)
 if (failed > 0) process.exit(1)

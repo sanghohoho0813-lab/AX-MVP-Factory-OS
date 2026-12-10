@@ -22,7 +22,12 @@ const pending = new Map<string, HandoffDoc[]>()
 export function handDocsTo(clientId: string, docs: readonly HandoffDoc[]): void {
   if (!clientId || docs.length === 0) return
   pending.set(clientId, [...(pending.get(clientId) ?? []), ...docs])
+  // D-893 그 업체 화면이 이미 열려 있으면(오른쪽 AI 도우미에서 넘긴 것) 화면을 옮기지 않고 바로 받게 알린다 — 듣는 화면이 없으면 예전처럼 그 화면이 열릴 때 꺼낸다
+  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(HANDED_EVENT, { detail: clientId }))
 }
+
+/** 서류를 맡겼다는 신호 — detail = 업체 id */
+export const HANDED_EVENT = 'axmvp:docs-handed'
 
 /** 맡긴 서류가 있나 — 꺼내지 않는다 */
 export function peekHandedDocs(clientId: string): HandoffDoc[] {
