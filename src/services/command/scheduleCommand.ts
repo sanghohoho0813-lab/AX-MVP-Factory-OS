@@ -96,6 +96,8 @@ export function prepQuery(text: string, today: string): ScheduleQuery | null {
 /** 이 말이 일정을 묻는가 */
 export function scheduleQuery(text: string, today: string): ScheduleQuery | null {
   const t = String(text ?? '').trim()
+  // D-873 '할 일 없는 업체 있어 · 다음 할 일 없는 고객 어디야' 는 내 일정이 아니라 업체 목록을 묻는 말이다(전에는 오늘 일정을 냈다)
+  if (/없는\s*(?:업체|고객|회사|거래처)/.test(t)) return null
   // D-814 매일 고정 할 일만 — '매일 하는 일 뭐야 · 매일 고정 할 일 뭐 있어 · 매일 할 일 다 했어?'
   if (/(매일|날마다|맨날)\s*(?:하는|해야\s*하는|고정|고정된)?\s*(?:할\s*)?(?:일|거|것|업무|루틴)/.test(t) && (WHAT.test(t) || /(다\s*했|했나|했어\??$)/.test(t)) && !ADD.test(t) && !PREP.test(t) && t.length <= 30) return { from: today, to: today, label: '매일', dailyOnly: true }
   // D-811 밀린 일만 — '밀린 일 뭐야'('할 일' 이라는 낱말이 없어도 · 적는 말 · 순서 물음은 아님)

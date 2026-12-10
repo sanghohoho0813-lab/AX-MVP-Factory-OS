@@ -35,8 +35,10 @@ export function weekAsk(text: string): WeekAsk | null {
     return { text: t, heard: `${dayBack === 2 ? '그저께' : dayBack === 1 ? '어제' : '오늘'} 한 일`, dayBack }
   }
   // D-871 '이번 주에 끝낸 일 뭐야 · 지난주 끝낸 일 몇 개야 · 오늘 끝낸 일 몇 개야' — '끝낸 일' 도 한 일이다(전에는 때 없이 맨 앞에 올 때만 알았다)
-  const doneSay = DONE_SAY.test(t) && /(뭐|몇|알려|보여|정리|있어|있나)/.test(t)
-  if (t.length < 5 || t.length > 40 || !(DID.test(t) || doneSay) || !(WHAT.test(t) || doneSay) || NOT.test(doneSay ? t.replace(DONE_SAY, '끝낸 것') : t)) return null
+  // D-873 '이번 주 할 일 몇 개 끝냈어 · 오늘 몇 건 끝냈어' — 끝낸 수를 묻는 말도 한 일 돌아보기(전에는 남은 일정을 냈다)
+  const doneCount = /(?:몇\s*(?:개|건)|얼마나)\s*(?:나\s*)?(?:끝냈|마쳤|끝났|완료했|해치웠)/.test(t)
+  const doneSay = doneCount || (DONE_SAY.test(t) && /(뭐|몇|알려|보여|정리|있어|있나)/.test(t))
+  if (t.length < 5 || t.length > 40 || !(DID.test(t) || doneSay) || !(WHAT.test(t) || doneSay) || NOT.test(doneSay ? t.replace(DONE_SAY, '끝낸 것').replace(doneCount ? /할\s*일|할일/ : /^$/, '') : t)) return null
   if (!PERIOD.test(t)) {
     // D-801 하루 돌아보기 — '오늘 뭐 했지' · '어제 한 일 알려 줘'('오늘 통화 기록해 줘' 처럼 적으라는 말은 WHAT 에서 걸러진다)
     if (!DAY.test(t)) return null

@@ -28,7 +28,7 @@ import { INSIGHT_TONE_LABEL as TONE_LABEL } from '../insightLabels'
 import type { CommandResult, CommandRow } from './types'
 import { won } from './types'
 
-export type ClientField = 'person' | 'phone' | 'biz' | 'address' | 'next' | 'docs' | 'money' | 'contract' | 'staff' | 'revenue' | 'founded' | 'industry' | 'email' | 'stage'
+export type ClientField = 'person' | 'phone' | 'biz' | 'corp' | 'address' | 'next' | 'docs' | 'money' | 'contract' | 'staff' | 'revenue' | 'founded' | 'industry' | 'email' | 'stage'
 
 export type ClientAsk =
   | { kind: 'verdict'; clientId: string; /** 물어본 모듈 키 — 비면 먼저 제안할 것(위에서 셋) */ modules: string[]; heard: string }
@@ -56,11 +56,13 @@ const TALKY = /(미팅|준비|대본|어떻게\s*(?:말|제안|진행|하면|설
 /** 들은 말 · 정한 일을 전하는 말('잔금 다음 주에 준대' · '…하기로 했어')은 물음이 아니다 — 대화가 받아 적는다(D-502 말한 업체 사정) */
 const HEARSAY = /(?:[준한온간된있없했판산쓴낸줬]대(?:요)?|[었았였겠]대(?:요)?|(?:이|아니)래(?:요)?|(?<!뭐|뭐였|얼마|얼마였|언제|언제였|누구|누구였|어디|어디였|몇\s?[가-힣]?)더라(?:고요?)?|던데(?:요)?|다네(?:요)?|답니다|기로\s*했[가-힣]*|하기로\s*함|할\s*예정[가-힣]*|[다라]고\s*(?:해|했|함|하더라|하네|하던데)[가-힣]*)\s*[.!~]*$/
 const FIELD_WORDS: readonly [ClientField, RegExp, string][] = [
-  ['phone', /(전화\s*번호|연락처|휴대폰|핸드폰|폰\s*번호|(?<!사업자\s?)(?<!등록\s?)(?<!법인\s?)번호\s*(?:뭐|알려|좀|가)|전화\s*(?:걸|해야|할|좀|해\s*줘|해줘|하자|연결)|(?:한테|에게|께)\s*전화|전화\s*(?:가|는)?\s*몇\s*번)/, '전화'],
+  ['phone', /(전화\s*번호|연락처|휴대폰|핸드폰|폰\s*번호|(?<!사업자\s?)(?<!등록\s?)(?<!법인\s?)(?<!팩스\s?)(?<!계좌\s?)번호\s*(?:뭐|알려|좀|가)|전화\s*(?:걸|해야|할|좀|해\s*줘|해줘|하자|연결)|(?:한테|에게|께)\s*전화|전화\s*(?:가|는)?\s*몇\s*번)/, '전화'],
   ['email', /(이메일|메일\s*주소|e-?mail)/i, '이메일'],
   ['person', /(대표(?:님|자|이사)?\s*(?:이름|성함|가\s*누구|는\s*누구|누구)|담당자?\s*(?:이름|성함|누구)|누가\s*대표)/, '대표 · 담당'],
   ['biz', /(사업자\s*(?:등록)?\s*번호)/, '사업자등록번호'],
-  ['address', /((?<!메일\s?)주소|어디\s*(?:있|야|에\s*있))/, '주소'],
+  // D-873 '○○ 법인번호 뭐야' — 회사 정보의 법인등록번호 칸
+  ['corp', /(법인\s*(?:등록)?\s*번호)/, '법인등록번호'],
+  ['address', /((?<!메일\s?)(?<!홈페이지\s?)(?<!사이트\s?)(?<!블로그\s?)(?<!링크\s?)(?<!웹\s?)주소|어디\s*(?:있|야|에\s*있))/, '주소'],
   ['staff', /(직원\s*(?:수|이|은|는)?\s*(?:몇|얼마나)|직원\s*수|인원\s*(?:수|이)?\s*(?:몇|얼마)?|몇\s*명\s*(?:이야|이지|이에요|있어|일해|다녀|이나)|(?<!매출\s?)규모\s*(?:가|는|이)?\s*(?:어떻게|어느|얼마|어때|알려))/, '직원 수'],
   ['revenue', /(?:연\s*)?매출(?:액)?\s*(?:이|은|는)?\s*(?:얼마|몇|규모|어느\s*정도|알려|어때)|(?<!직원\s?)(?<!인원\s?)규모\s*(?:가|는|이)?\s*(?:어떻게|어느|얼마|어때|알려)/, '매출'],
   ['founded', /(?:설립일?|창업일?|개업일?|업력)\s*(?:이|은|는)?\s*(?:언제|몇|얼마|알려)|몇\s*년\s*(?:차|됐|된|째)|언제\s*(?:설립|창업|개업|만들|생긴|생겼|세운|세웠|시작한\s*(?:회사|업체|곳))|(?:설립|창업|개업)\s*(?:한|된)\s*지\s*(?:얼마|몇)/, '설립일'],
@@ -180,6 +182,9 @@ export function clientInfoResult(ask: Extract<ClientAsk, { kind: 'info' }>, reco
     } else if (f === 'biz') {
       rows.push({ label: '사업자등록번호', value: record.businessNumber.trim() || '아직 안 적었어요', strong: only })
       heads.push('사업자등록번호')
+    } else if (f === 'corp') {
+      rows.push({ label: '법인등록번호', value: record.corporateNumber.trim() || '아직 안 적었어요', strong: only })
+      heads.push('법인등록번호')
     } else if (f === 'address') {
       rows.push({ label: '주소', value: record.businessAddress.trim() || '아직 안 적었어요', strong: only })
       heads.push('주소')

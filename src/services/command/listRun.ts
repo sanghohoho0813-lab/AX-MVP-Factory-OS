@@ -20,7 +20,7 @@ import { formatWon } from '../customerFacts'
 import { INSIGHT_TONE_LABEL } from '../insightLabels'
 import { daysInStage, groupBySalesStage, isContractClient, isProspect, salesInFlow } from '../salesPipeline'
 import { josa } from '../../lib/josa'
-import type { ListAsk, ListSpan } from './listCommand'
+import type { ListAsk, ListSeg, ListSpan, SegOp } from './listCommand'
 import type { CommandResult, CommandRow } from './types'
 import { won } from './types'
 
@@ -98,6 +98,81 @@ function spanResult(ask: ListAsk, live: readonly ClientOpsRecord[], today: strin
   const basis = signed ? `계약 칸의 계약일이 ${range} 인 계약 고객이에요` : `업체를 등록한 날이 ${range} 인 곳이에요(보관한 업체는 뺌)`
   if (!rows.length) return { ...res, notes: [signed ? '계약일은 업체 화면 › 계약 칸에 적은 날로 세요' : '업체를 등록한 날로 세요'] }
   return { ...res, title: `${ask.heard} ${rows.length}곳`, notes: [...(res.notes ?? []).filter((n) => !n.startsWith('고객 관리 · 영업 보드와')), basis], aiText: [`${ask.heard} ${rows.length}곳(규칙 계산 · 그대로 · ${range})`, ...res.rows.map((x) => `- ${x.label}: ${x.value}`)].join('\n') }
+}
+
+/** 주소 글 → 시 · 도 두 글자('서울특별시 강남구' → '서울' · '충청북도 청주시' → '충북') — 못 읽으면 '' */
+function regionOf(address: string): string {
+  const a = address.trim()
+  const long: Record<string, string> = { 충청북도: '충북', 충청남도: '충남', 전라북도: '전북', 전북특별자치도: '전북', 전라남도: '전남', 경상북도: '경북', 경상남도: '경남', 강원특별자치도: '강원', 제주특별자치도: '제주', 세종특별자치시: '세종' }
+  for (const [k, v] of Object.entries(long)) if (a.startsWith(k)) return v
+  const m = /^(서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|전북|전남|경북|경남|제주)/.exec(a)
+  return m ? m[1] : ''
+}
+const REGION_GROUP: Record<string, string[]> = { 충청: ['충북', '충남', '대전', '세종'], 전라: ['전북', '전남', '광주'], 경상: ['경북', '경남', '대구', '부산', '울산'] }
+const cmp = (v: number, op: SegOp, n: number) => (op === 'gte' ? v >= n : op === 'gt' ? v > n : op === 'lte' ? v <= n : v < n)
+
+/** D-873 조건으로 업체 찾기 — 회사 정보(주소 · 업종 · 법인/개인 · 직원 수 · 매출)와 빈 칸으로 거르기만 */
+function segResult(ask: ListAsk, live: readonly ClientOpsRecord[], today: string): CommandResult {
+  const seg: ListSeg = ask.seg ?? {}
+  const now = new Date(`${today}T00:00:00`)
+  const link = { label: '고객 관리 열기', path: '/ops/clients' }
+  const rows: Row[] = []
+  // 그 칸이 비어 조건을 볼 수 없는 업체 수
+  let unknown = 0
+  const sorted = [...live].sort((a, b) => a.companyName.localeCompare(b.companyName, 'ko'))
+  for (const r of sorted) {
+    const f = clientFacts(r, now)
+    const kind = isContractClient(r) ? '계약 고객' : '잠재고객'
+    if (seg.missing) {
+      const v =
+        seg.missing === 'phone' ? r.contactPhone : seg.missing === 'email' ? r.contactEmail : seg.missing === 'biz' ? r.businessNumber : seg.missing === 'address' ? r.businessAddress || f.address
+        : seg.missing === 'next' ? r.nextAction : seg.missing === 'signed' ? (isContractClient(r) ? r.contract.signedAt || '' : '-') : seg.missing === 'person' ? r.representativeName || r.contactName
+        : seg.missing === 'industry' ? r.industry || f.industryText : f.employeeCount === null ? '' : String(f.employeeCount)
+      if (!String(v ?? '').trim()) rows.push({ name: r.companyName, value: kind, rank: 0 })
+      continue
+    }
+    const bits: string[] = []
+    let ok = true
+    let blank = false
+    if (seg.region) {
+      const reg = regionOf(r.businessAddress || f.address || '')
+      if (!reg) blank = true
+      else if (!(REGION_GROUP[seg.region] ?? [seg.region]).includes(reg)) ok = false
+      else bits.push(reg)
+    }
+    if (seg.industry) {
+      const text = `${r.industry ?? ''} ${f.industryText ?? ''}`.trim()
+      if (!text) blank = true
+      else if (!text.toLowerCase().includes(seg.industry.toLowerCase())) ok = false
+      else bits.push((r.industry || f.industryText).trim().slice(0, 14))
+    }
+    if (seg.biz) {
+      if (!f.businessType) blank = true
+      else if (f.businessType !== seg.biz) ok = false
+      else bits.push(seg.biz === 'corporation' ? '법인' : '개인사업자')
+    }
+    if (seg.staff) {
+      if (f.employeeCount === null) blank = true
+      else if (!cmp(f.employeeCount, seg.staff.op, seg.staff.n)) ok = false
+      else bits.push(`직원 ${f.employeeCount}명`)
+    }
+    if (seg.revenue) {
+      if (!f.revenue || !(f.revenue.won > 0)) blank = true
+      else if (!cmp(f.revenue.won, seg.revenue.op, seg.revenue.won)) ok = false
+      else bits.push(`매출 ${formatWon(f.revenue.won)}`)
+    }
+    if (!ok) continue
+    if (blank) {
+      unknown += 1
+      continue
+    }
+    rows.push({ name: r.companyName, value: `${bits.join(' · ')} · ${kind}`, rank: seg.staff ? (f.employeeCount ?? 0) : seg.revenue ? (f.revenue?.won ?? 0) : 0 })
+  }
+  const blankNote = unknown > 0 ? [`그 칸이 비어 있어 볼 수 없는 업체 ${unknown}곳은 뺐어요 — 회사 정보를 채우면 같이 나와요`] : []
+  const basis = seg.missing ? '업체 기록의 그 칸이 비어 있는 곳이에요(보관한 업체는 뺌)' : '회사 정보에 적힌 값으로 걸렀어요(주소 · 업종 · 직원 수 · 매출 — 보관한 업체는 뺌)'
+  const res = listResult(ask, rows, `${ask.heard} —`, link, '', seg.missing ? `${ask.heard}가 없어요 — 모두 채워져 있어요` : `${ask.heard}가 없어요`)
+  if (!rows.length) return { ...res, notes: [...blankNote, basis] }
+  return { ...res, title: `${ask.heard} ${rows.length}곳`, notes: [...(res.notes ?? []).filter((n) => !n.startsWith('고객 관리 · 영업 보드와')), ...blankNote, basis] }
 }
 
 function rankResult(ask: ListAsk, live: readonly ClientOpsRecord[], today: string): CommandResult {
@@ -235,6 +310,7 @@ export function runListAsk(ask: ListAsk, records: readonly ClientOpsRecord[], to
   }
   if (ask.key === 'deadline') return deadlineResult(ask, live, today)
   if (ask.key === 'rank') return rankResult(ask, live, today)
+  if (ask.key === 'seg') return segResult(ask, live, today)
   if (ask.key === 'care') {
     // D-786 오늘 화면 '안부 챙길 계약 고객' 칸과 같은 목록 · 같은 순서(급한 것 → 재계약 → 1주년 → 조용한 순)
     const items = careList([...live], today).filter((i) => !ask.care || i.reason === ask.care)

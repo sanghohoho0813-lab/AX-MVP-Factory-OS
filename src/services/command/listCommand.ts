@@ -16,7 +16,20 @@ import { intentsOf, INTENT_MODULES } from '../homeAsk/homeAsk'
 import { dropLeadFiller } from '../homeAsk/todoCommand'
 import { STAGE_WORDS } from './clientEdit'
 
-export type ListKey = 'docs' | 'unpaid' | 'overdue' | 'late' | 'waiting' | 'module' | 'stage' | 'count' | 'sales' | 'deadline' | 'care' | 'rank'
+export type ListKey = 'docs' | 'unpaid' | 'overdue' | 'late' | 'waiting' | 'module' | 'stage' | 'count' | 'sales' | 'deadline' | 'care' | 'rank' | 'seg'
+/** D-873 조건으로 업체 찾기 — 지역 · 업종 · 법인/개인 · 직원 수 · 매출 · 빈 칸(회사 정보에 적힌 값으로 거르기만) */
+export type MissingField = 'phone' | 'email' | 'biz' | 'address' | 'next' | 'signed' | 'person' | 'industry' | 'staff'
+export type SegOp = 'gte' | 'gt' | 'lte' | 'lt'
+export interface ListSeg {
+  /** '서울' · '경기' · '충청' … */
+  region?: string
+  /** 말한 업종 낱말('제조') */
+  industry?: string
+  biz?: 'corporation' | 'individual'
+  staff?: { op: SegOp; n: number }
+  revenue?: { op: SegOp; won: number }
+  missing?: MissingField
+}
 /** D-868 줄 세우는 기준 — 계약 금액 · 받은 돈 · 그 회사 매출 · 직원 수 · 계약한 지 오래된/최근 · 받을 날이 가장 오래 지난 돈 */
 export type RankBy = 'contract' | 'received' | 'revenue' | 'staff' | 'oldest' | 'newest' | 'overdueAge' | 'signedIn' | 'addedIn'
 /** D-871 그 기간에 계약한 · 새로 등록한 업체 — 기간 낱말만(날짜는 실행할 때 오늘로 센다) */
@@ -34,6 +47,8 @@ export interface ListAsk {
   by?: RankBy
   /** key = rank · by = signedIn | addedIn */
   span?: ListSpan
+  /** key = seg */
+  seg?: ListSeg
   heard: string
 }
 
@@ -103,6 +118,82 @@ const ADDED_IN =
   /(?:새(?:로)?\s*(?:들어온|생긴|등록한|등록된|온|받은)?\s*|신규\s*)(?:잠재\s*)?(?:고객|업체|거래처|회사)(?:사)?\s*(?:은|는|이|가|수)?\s*(?:몇\s*(?:곳|군데|개|명|건)|어디|누구|있어|있나|있지|알려|보여|뭐\s*있)|(?:등록한|등록된|추가한|들어온)\s*(?:잠재\s*)?(?:고객|업체|거래처|회사)\s*(?:은|는|이|가)?\s*(?:몇|어디|누구|있어|있나|알려|보여|뭐)/
 const SPAN_NOT = /(등록해|추가해|넣어|적어|메모|기록해|미뤄|옮겨|바꿔|고쳐|삭제|지워|문구|문자|카톡|써\s*줘|글|콘텐츠|주제|왜|어떻게|방법|전략|우선\s*순위|열어|화면|끝나|끝난|만료|종료|계약금|목표|제일|가장|젤|상담\s*신청|문의|할까|될까)/
 
+/**
+ * D-873 '제조업 고객 몇 곳이야 · 서울에 있는 업체 어디야 · 직원 10명 넘는 업체 · 매출 10억 넘는 업체 · 법인 고객 몇 곳 · 전화번호 없는 업체 어디야' —
+ * 회사 정보에 적힌 주소 · 업종 · 직원 수 · 매출 · 빈 칸으로 거르기만(새 계산 0). 전에는 답이 없거나 조건을 버리고 **고객 수 전체**를 냈다.
+ */
+const SEG_REGION = /(서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|전북|전남|경북|경남|제주|충청|전라|경상)(?:특별자치도|특별자치시|특별시|광역시|도|시)?(?=\s*(?:에|의|쪽|지역|권|소재|\s|업체|고객|회사|거래처))/
+const SEG_INDUSTRY =
+  /(제조|도소매|도매|소매|건설|서비스|IT|정보통신|소프트웨어|음식점|식당|음식|외식|숙박|운수|물류|운송|부동산|교육|의료|병원|농업|유통|무역|디자인|광고|출판|식품|화장품|기계|전자|금속|화학|섬유|자동차|에너지|바이오|게임|인쇄|가구|환경|미용|학원)(?:업종|업계|업)?\s*(?:분야|쪽)?\s*(?:을|를)?\s*(?:하는\s*|인\s*)?(?:고객|업체|회사|거래처|곳)/i
+const SEG_BIZ = /(법인|개인\s*사업자?|개인)\s*(?:인\s*)?(?:고객|업체|회사|거래처)/
+const SEG_OP: readonly [SegOp, RegExp][] = [
+  ['gte', /^(?:이상|부터)/],
+  ['gt', /^(?:넘는|넘은|초과|보다\s*(?:많은|큰)|넘어가는)/],
+  ['lte', /^(?:이하|까지)/],
+  ['lt', /^(?:미만|안\s*되는|보다\s*(?:적은|작은)|못\s*미치는)/],
+]
+const SEG_STAFF = /(?:직원|인원|종업원|근로자)\s*(?:수\s*)?(?:이|가)?\s*(\d+)\s*(?:명|인)\s*(이상|부터|넘는|넘은|초과|보다\s*(?:많은|큰)|넘어가는|이하|까지|미만|안\s*되는|보다\s*(?:적은|작은)|못\s*미치는)/
+const SEG_REVENUE = /매출\s*(?:액)?\s*(?:이|가)?\s*(\d+(?:\.\d+)?)\s*(억|천만|백만|만)\s*(?:원)?\s*(이상|부터|넘는|넘은|초과|보다\s*(?:많은|큰)|넘어가는|이하|까지|미만|안\s*되는|보다\s*(?:적은|작은)|못\s*미치는)/
+const SEG_MISSING_WORDS: readonly [MissingField, RegExp, string][] = [
+  ['phone', /(?:전화\s*번호|연락처|휴대폰|핸드폰)/, '전화번호'],
+  ['email', /(?:이메일|메일\s*주소|메일)/, '이메일'],
+  ['biz', /사업자\s*(?:등록)?\s*번호/, '사업자등록번호'],
+  ['address', /주소/, '주소'],
+  ['next', /(?:다음\s*)?할\s*일/, '다음 할 일'],
+  ['signed', /계약\s*(?:일|날짜)/, '계약일'],
+  ['person', /(?:담당자?|대표자?)\s*(?:이름|성함)?/, '대표 · 담당자 이름'],
+  ['industry', /업종/, '업종'],
+  ['staff', /직원\s*수/, '직원 수'],
+]
+const SEG_MISSING = /(전화\s*번호|연락처|휴대폰|핸드폰|이메일|메일\s*주소|메일|사업자\s*(?:등록)?\s*번호|주소|(?:다음\s*)?할\s*일|계약\s*(?:일|날짜)|(?:담당자?|대표자?)\s*(?:이름|성함)?|업종|직원\s*수)\s*(?:가|이|을|를|는|은|도)?\s*(?:아직\s*)?(?:없는|안\s*적은|안\s*적힌|안\s*넣은|안\s*들어간|빈|비어\s*있는|비어있는|모르는|빠진)\s*(?:업체|고객|회사|거래처|곳|데)/
+const SEG_NOT = /(등록해|추가해|넣어|적어|메모|기록해|미뤄|옮겨|바꿔|고쳐|삭제|지워|문구|문자|카톡|써\s*줘|글|콘텐츠|주제|왜|어떻게|방법|전략|우선\s*순위|열어|화면|공고|지원\s*사업|평균|제일|가장|젤|순위|비교|가는\s*길|날씨|할까|될까|좋을까|추천)/
+const SEG_UNIT: Record<string, number> = { 억: 100_000_000, 천만: 10_000_000, 백만: 1_000_000, 만: 10_000 }
+
+function segAsk(t: string): ListAsk | null {
+  if (SEG_NOT.test(t) || !WHICH.test(t)) return null
+  const opOf = (w: string): SegOp => SEG_OP.find(([, re]) => re.test(w))?.[0] ?? 'gte'
+  const seg: ListSeg = {}
+  const heard: string[] = []
+  const miss = SEG_MISSING.exec(t)
+  if (miss) {
+    const hit = SEG_MISSING_WORDS.find(([, re]) => re.test(miss[1]))
+    if (hit) {
+      seg.missing = hit[0]
+      return { key: 'seg', seg, heard: `${hit[2]}${/[가-힣]$/.test(hit[2]) && (hit[2].charCodeAt(hit[2].length - 1) - 0xac00) % 28 ? '이' : '가'} 없는 업체` }
+    }
+  }
+  if (!MANY.test(t)) return null
+  const region = SEG_REGION.exec(t)
+  if (region) {
+    seg.region = region[1]
+    heard.push(region[1])
+  }
+  const ind = SEG_INDUSTRY.exec(t)
+  if (ind) {
+    // '음식점 · 식당' 은 업종 글의 '음식' 으로 찾는다
+    const word = /^(음식점|식당)$/.test(ind[1]) ? '음식' : ind[1]
+    seg.industry = word
+    heard.push(/^it$/i.test(word) ? 'IT' : `${word}업`)
+  }
+  const biz = SEG_BIZ.exec(t)
+  if (biz) {
+    seg.biz = biz[1].startsWith('법인') ? 'corporation' : 'individual'
+    heard.push(seg.biz === 'corporation' ? '법인' : '개인사업자')
+  }
+  const staff = SEG_STAFF.exec(t)
+  if (staff) {
+    seg.staff = { op: opOf(staff[2]), n: Number(staff[1]) }
+    heard.push(`직원 ${staff[1]}명 ${staff[2].replace(/\s+/g, ' ')}`)
+  }
+  const rev = SEG_REVENUE.exec(t)
+  if (rev) {
+    seg.revenue = { op: opOf(rev[3]), won: Math.round(Number(rev[1]) * (SEG_UNIT[rev[2]] ?? 1)) }
+    heard.push(`매출 ${rev[1]}${rev[2]} ${rev[3].replace(/\s+/g, ' ')}`)
+  }
+  if (!heard.length) return null
+  return { key: 'seg', seg, heard: `${heard.join(' · ')} 업체` }
+}
+
 function spanAsk(t: string): ListAsk | null {
   if (SPAN_NOT.test(t)) return null
   const span = SPAN_WORDS.find(([, re]) => re.test(t))
@@ -118,6 +209,9 @@ export function listAsk(text: string): ListAsk | null {
   // D-871 기간에 계약한 · 새로 등록한 업체('등록한' 은 시키는 말이 아니다 — 아래 NOT 보다 먼저)
   const span = spanAsk(t)
   if (span) return span
+  // D-873 조건으로 업체 찾기 — 조건을 버리고 고객 수 전체를 내기 전에
+  const seg = segAsk(t)
+  if (seg) return seg
   if (NOT.test(t)) return null
   if (SALES.test(t)) return { key: 'sales', heard: '영업 현황' }
   // D-868 순위 · 최고 — '제일 최근에 계약한 업체' 가 계약 완료 목록으로만 읽히기 전에

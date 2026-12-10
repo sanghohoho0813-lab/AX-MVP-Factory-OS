@@ -2847,6 +2847,74 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   check("D-872 이어 묻기 — '오늘 얼마 들어왔어' ▶ '어제는?' · '이번 주 얼마 썼어' ▶ '매출은?' 이 그 기간의 들어온 돈으로", !!f1 && rd(f1.text) === 'in:2026-12-09~2026-12-09' && !!f2 && rd(f2.text) === 'in:2026-12-07~2026-12-10', [f1?.text, f2?.text])
 }
 
+// ---------- D-873 조건으로 업체 찾기 — '제조업 고객 몇 곳 · 서울에 있는 업체 · 직원 10명 넘는 업체 · 전화번호 없는 업체' ----------
+{
+  const { planCommand } = await import('../command/router')
+  const { runListAsk } = await import('../command/listRun')
+  const { listAsk } = await import('../command/listCommand')
+  const D = '2026-12-10'
+  const clients = [{ id: 'cli_hansol', companyName: '한솔테크(주)' }]
+  const rd = (q: string) => {
+    const x = planCommand(q, { today: D, clients })
+    if (!x) return 'null'
+    if (x.kind === 'list') {
+      const g = x.ask.seg
+      if (!g) return `list:${x.ask.by ?? x.ask.key}`
+      return `seg:${[g.region, g.industry, g.biz, g.staff && `staff${g.staff.op}${g.staff.n}`, g.revenue && `rev${g.revenue.op}${g.revenue.won / 100_000_000}억`, g.missing && `no-${g.missing}`].filter(Boolean).join('+')}`
+    }
+    if (x.kind === 'client') return x.ask.kind === 'info' ? `info:${x.ask.fields.join('+')}` : x.ask.kind
+    if (x.kind === 'week') return `week:${x.ask.heard}`
+    return x.kind
+  }
+  const table: [string, string][] = [
+    // 전에는 조건을 버리고 고객 수 전체를 내거나(몇 곳) 규칙 답이 없었다
+    ['제조업 고객 몇 곳이야', 'seg:제조'], ['제조업 업체 어디야', 'seg:제조'], ['건설업 고객 알려 줘', 'seg:건설'], ['IT 회사 몇 곳이야', 'seg:IT'], ['음식점 하는 고객 있어', 'seg:음식'],
+    ['서울에 있는 업체 어디야', 'seg:서울'], ['서울 고객 몇 곳이야', 'seg:서울'], ['경기도 업체 알려 줘', 'seg:경기'], ['부산 지역 고객 있어', 'seg:부산'], ['충청권 업체 어디야', 'seg:충청'], ['서울 제조업 업체 어디야', 'seg:서울+제조'],
+    ['법인 고객 몇 곳이야', 'seg:corporation'], ['개인사업자 고객 몇 곳이야', 'seg:individual'],
+    ['직원 10명 넘는 업체 어디야', 'seg:staffgt10'], ['직원 5명 이상 업체 알려 줘', 'seg:staffgte5'], ['직원 5인 미만 고객 몇 곳이야', 'seg:stafflt5'],
+    ['매출 10억 넘는 업체 어디야', 'seg:revgt10억'], ['매출 5억 이하 고객 알려 줘', 'seg:revlte5억'], ['매출 100억 이상 업체 있어', 'seg:revgte100억'],
+    // 빈 칸 목록
+    ['전화번호 없는 업체 어디야', 'seg:no-phone'], ['연락처 안 적은 업체 있어', 'seg:no-phone'], ['이메일 없는 업체 알려 줘', 'seg:no-email'], ['사업자번호 없는 업체 어디야', 'seg:no-biz'], ['다음 할 일 없는 업체 어디야', 'seg:no-next'],
+    ['할 일 없는 업체 있어', 'seg:no-next'], ['계약일 안 적은 업체 있어', 'seg:no-signed'], ['주소 없는 업체 어디야', 'seg:no-address'], ['업종 안 적은 고객 어디야', 'seg:no-industry'], ['직원 수 모르는 업체 알려 줘', 'seg:no-staff'],
+    // 같이 고친 것 — 끝낸 수 · 법인번호
+    ['이번 주 할 일 몇 개 끝냈어', 'week:이번 주 한 일'], ['오늘 몇 건 끝냈어', 'week:오늘 한 일'], ['한솔테크 법인번호 뭐야', 'info:corp'], ['한솔테크 법인등록번호 알려 줘', 'info:corp'],
+    // 다른 답을 내던 것은 대화로(전: 할 일 끝내기 · 전화번호 · 사업장 주소)
+    ['지난주에 뭐 올렸어', 'null'], ['한솔테크 팩스 번호 뭐야', 'null'], ['한솔테크 홈페이지 주소 뭐야', 'null'],
+  ]
+  const bad = table.filter(([q, w]) => rd(q) !== w).map(([q, w]) => `${q} → ${rd(q)}(바라는 것 ${w})`)
+  check(`D-873 조건으로 업체 찾기 ${table.length}문장 — 업종 · 지역 · 법인/개인 · 직원 수 · 매출 · 빈 칸(전에는 조건을 버리고 고객 수 전체 · 오늘 일정 · 이번 달 매출을 냈다) · 끝낸 수 · 법인번호 · 팩스 · 홈페이지 주소는 전화번호 · 사업장 주소로 답하지 않음`, bad.length === 0, bad)
+  const kept: [string, string][] = [
+    ['우리 고객 몇 곳이야', 'list:count'], ['계약 고객 몇 곳이야', 'list:count'], ['서류 덜 받은 업체 어디야', 'list:docs'], ['미수금 있는 업체 알려 줘', 'list:unpaid'], ['제조업 고객 제일 큰 곳 어디야', 'list:contract'],
+    ['제조업 고객 어떻게 늘려', 'null'], ['제조업 지원사업 뭐 있어', 'grants'], ['서울 날씨 어때', 'null'], ['서울 가는 길 알려 줘', 'null'], ['직원 10명인데 받을 수 있는 지원금 뭐 있어', 'null'], ['직원 10명 넘으면 어떻게 돼', 'null'], ['매출 10억 넘으면 세금 얼마야', 'null'],
+    ['제조업 업체 등록해 줘', 'open'], ['광고 업체 추천해 줘', 'null'], ['전화번호 없는 업체에 뭐라고 해', 'null'], ['할 일 없는 날 언제야', 'null'], ['오늘 할 일 뭐 있어', 'schedule'],
+    ['한솔테크 전화번호 뭐야', 'info:phone'], ['한솔테크 주소 뭐야', 'info:address'], ['한솔테크 사업자번호 뭐야', 'info:biz'], ['한솔테크 메일 주소 뭐야', 'info:email'],
+  ]
+  const badKept = kept.filter(([q, w]) => rd(q) !== w).map(([q, w]) => `${q} → ${rd(q)}(바라는 것 ${w})`)
+  check(`D-873 그대로인 말 ${kept.length}문장 — 조건 없는 고객 수 · 있던 목록 · 순위 · 방법 · 지원사업 · 사정을 말한 물음 · 등록 · 추천 · 업체 한 줄은 예전 그대로`, badKept.length === 0, badKept)
+  // 실행 — 회사 정보에 적힌 값으로 거르기만
+  const a = normalizeClientOps({ id: 'c1', companyName: '한솔테크(주)', status: 'active', industry: '제조업(전자부품)', businessAddress: '서울특별시 금천구 가산디지털1로 1', employeeCount: '18명', contactPhone: '010-1111-2222', corporateNumber: '110111-1234567', nextAction: '잔금 청구', contract: { signedAt: '2025-03-02' } } as never)
+  const b = normalizeClientOps({ id: 'c2', companyName: '다움에너지', status: 'active', industry: '건설업', businessAddress: '경기도 성남시 분당구 판교로 1', employeeCount: '42명', contactPhone: '', contract: { signedAt: '' } } as never)
+  const c = normalizeClientOps({ id: 'c3', companyName: '선한식품', status: 'waiting', industry: '식품 제조', businessAddress: '충청북도 청주시 흥덕구', employeeCount: '4명', contactPhone: '010-3333-4444' } as never)
+  const d = normalizeClientOps({ id: 'c4', companyName: '미래상사', status: 'waiting' } as never)
+  const run = (q: string) => runListAsk(listAsk(q)!, [a, b, c, d], D)
+  const mfg = run('제조업 고객 몇 곳이야')
+  const seoul = run('서울 제조업 업체 어디야')
+  const cc = run('충청권 업체 어디야')
+  const staff = run('직원 10명 넘는 업체 어디야')
+  const noPhone = run('전화번호 없는 업체 어디야')
+  const noSigned = run('계약일 안 적은 업체 있어')
+  const busan = run('부산 지역 고객 있어')
+  check(
+    "D-873 한 장 — 업종 글 · 주소 시도 · 직원 수로 거르기만(제조 2곳 · 서울 + 제조 1곳 · 충청권 = 충북 · 직원 많은 순) · 그 칸이 빈 업체는 빼고 몇 곳인지 한 줄 · 빈 칸 목록(전화번호 2곳 · 계약일은 계약 고객만) · 없으면 없다고",
+    mfg.title === '제조업 업체 2곳' && mfg.rows.map((r) => r.label).join(',') === '선한식품,한솔테크(주)' && /볼 수 없는 업체 1곳/.test((mfg.notes ?? []).join(' ')) &&
+      seoul.title === '서울 · 제조업 업체 1곳' && seoul.rows[0]?.value === '서울 · 제조업(전자부품) · 계약 고객' && cc.rows[0]?.label === '선한식품' && /충북/.test(cc.rows[0]?.value ?? '') &&
+      staff.rows.map((r) => r.label).join(',') === '다움에너지,한솔테크(주)' && staff.rows[0]?.value === '직원 42명 · 계약 고객' &&
+      noPhone.title === '전화번호가 없는 업체 2곳' && noPhone.rows.map((r) => r.label).join(',') === '다움에너지,미래상사' && noSigned.title === '계약일이 없는 업체 1곳' && noSigned.rows[0]?.label === '다움에너지' &&
+      busan.title === '부산 업체가 없어요' && busan.rows.length === 0,
+    [mfg.title, mfg.rows, mfg.notes, seoul.title, seoul.rows, cc.rows, staff.rows, noPhone.title, noPhone.rows, noSigned.title, busan.title],
+  )
+}
+
 // ---------- D-834 말로 끝까지 — 한 번 누르는 판에 '응 · 아니' ----------
 {
   const { confirmSay } = await import('../command/confirmSay')
