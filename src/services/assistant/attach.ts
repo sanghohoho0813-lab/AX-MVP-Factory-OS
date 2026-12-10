@@ -52,5 +52,13 @@ export function attachFailText(name: string, cause: unknown): string {
   return `${name} — 글로 읽지 못했어요${why || '. 글만 복사해 붙여 넣어도 돼요.'}`
 }
 
+/**
+ * D-890 글을 못 읽어도 붙여 둘 수 있는 파일인가 — 서류함이 받는 서류 꼴(PDF · 사진 · 한글 · 워드 · 엑셀 · 파워포인트).
+ * 암호가 걸린 PDF(은행 거래내역 · 4대보험 명부) · 글자 인식이 안 된 스캔 · 사진은 내용으로 답할 수는 없어도 원본은 서류함에 넣을 수 있다.
+ */
+export function keepableUnread(file: { name: string; type: string }): boolean {
+  return /\.(pdf|hwp|hwpx|docx?|xlsx?|pptx?|jpe?g|png|gif|webp|bmp|tiff?|heic|heif)$/i.test(file.name) || file.type === 'application/pdf' || file.type.startsWith('image/')
+}
+
 /** 소리 · 영상 파일을 넣었을 때 */
 export const AUDIO_HINT = '녹음 파일은 아직 바로 못 넣어요 — 받아 적은 글(녹취록 .txt · 자막 .srt)이나 PDF 로 넣어 주세요.'

@@ -710,5 +710,23 @@ const mem = (id: string, text: string, extra: Partial<Memory> = {}): Memory => (
   )
 }
 
+// ---------- D-890 글을 못 읽은 파일도 붙여 둔다 — 서류함에는 넣을 수 있고 · AI 에는 '읽지 못했다' 한 줄만 간다 ----------
+{
+  const { keepableUnread } = await import('../assistant/attach')
+  const { UNREAD_ATTACH_TEXT, attachmentSection, conversationOf: convOf } = await import('../assistant/model')
+  const yes = [{ name: '거래내역.pdf', type: 'application/pdf' }, { name: 'IMG_1234.JPG', type: 'image/jpeg' }, { name: '사진', type: 'image/heic' }, { name: '명부.xlsx', type: '' }, { name: '계약서.hwp', type: '' }, { name: '스캔.tiff', type: '' }]
+  const no = [{ name: '녹음.m4a', type: 'audio/mp4' }, { name: '묶음.zip', type: 'application/zip' }, { name: '설치.exe', type: '' }, { name: '메모.txt', type: 'text/plain' }]
+  check('D-890 못 읽어도 붙여 둘 파일 — 서류 꼴(PDF · 사진 · 한글 · 엑셀)만 · 녹음 · 압축 · 실행 파일 · 글자 파일은 아님', yes.every(keepableUnread) && !no.some(keepableUnread))
+  const sec = attachmentSection([{ name: '스캔.pdf', chars: 0, text: UNREAD_ATTACH_TEXT, fid: 'f_1', unread: true }], [])
+  const row = (sec?.rows ?? [])[0] as { 이름?: string; 내용?: string } | undefined
+  const conv = convOf({ title: 't', messages: [{ id: 'm1', role: 'user', text: '올려줘', at: '2026-12-11T00:00:00.000Z', attachments: [{ name: '스캔.pdf', chars: 0, text: UNREAD_ATTACH_TEXT, fid: 'f_1', unread: true }] }] }, { id: 'c1' }, '2026-12-11T00:00:00.000Z')
+  const kept = conv?.messages[0]?.attachments?.[0]
+  check(
+    "D-890 못 읽은 첨부 — AI 에는 '읽지 못했다 · 내용은 알 수 없다' 한 줄만 · 저장 · 다시 읽기에 표시(unread)와 원본 번호가 남는다",
+    row?.이름 === '스캔.pdf' && /읽지 못했어요/.test(row?.내용 ?? '') && /내용은 알 수 없어요/.test(row?.내용 ?? '') && kept?.unread === true && kept?.fid === 'f_1' && kept?.chars === 0,
+    { row, kept },
+  )
+}
+
 console.log(`\nassistant: ${passed} passed, ${failed} failed`)
 if (failed > 0) process.exit(1)

@@ -570,6 +570,40 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   check("W2 그 뒤 파일을 붙이기만 하면(말 · 보내기 없이) → 서류 속 회사(한솔테크) 서류 올리기 → '서류함에 넣었어요' · AI 부름 0", wAll.includes('한솔테크(주) 서류 올리기를 열었어요') && wAll.includes('한솔테크(주) 서류함에 넣었어요') && wAll.includes('벤처기업확인서_재발급.txt') && chatCalls() === cW, { calls: chatCalls() - cW, tail: wAll.slice(-200) })
   await shot(page, 'pc-vault-reattach')
 
+  // D-890 글을 못 읽은 파일(깨진 · 암호 PDF · 스캔)도 붙여 둔다 — 내용을 물으면 AI 로 보내지 않고(지어내지 않게) · 서류함에는 넣을 수 있다
+  await page.getByTestId('as-new').click()
+  const cX = chatCalls()
+  await page.getByTestId('as-file-input').setInputFiles({ name: '스캔_확인서.pdf', mimeType: 'application/pdf', buffer: Buffer.from('이것은 PDF 가 아닙니다 — 받다가 끊긴 파일', 'utf8') })
+  await page.waitForFunction(() => /스캔_확인서\.pdf/.test(document.querySelector('[data-testid="as-files"]')?.textContent ?? ''), null, { timeout: 30000 }).catch(() => undefined)
+  const xChip = await page.getByTestId('as-files').innerText().catch(() => '')
+  const xToast = await page.getByTestId('toast-stack').innerText().catch(() => '')
+  check("X1 글을 못 읽은 PDF 도 칩으로 붙음('글 못 읽음') · 알림에 '서류함에는 넣을 수 있어요'", xChip.includes('스캔_확인서.pdf') && xChip.includes('글 못 읽음') && xToast.includes('서류함에는 넣을 수 있어요'), { xChip, xToast: xToast.slice(0, 160) })
+  await page.getByTestId('as-input').fill('이거 요약해줘')
+  await page.getByTestId('as-send').click()
+  await page.getByTestId('as-cmd').first().waitFor({ timeout: 15000 })
+  const x2 = await page.getByTestId('as-cmd').first().innerText()
+  check("X2 못 읽은 파일 + \"이거 요약해줘\" → '글을 읽지 못했어요 — 내용으로는 답할 수 없어요'(AI 로 보내지 않음 · AI 부름 0)", x2.includes('이 파일은 글을 읽지 못했어요') && x2.includes('서류함에는 넣을 수 있어요') && chatCalls() === cX, x2.slice(0, 200))
+  await page.getByTestId('as-input').fill('한솔테크 서류함에 넣어 줘')
+  await page.getByTestId('as-send').click()
+  await page.waitForFunction(() => [...document.querySelectorAll('[data-testid="as-cmd"]')].some((e) => (e.textContent ?? '').includes('서류함에 넣었어요')), null, { timeout: 60000 }).catch(() => undefined)
+  await page.waitForTimeout(400)
+  const x3 = await page.getByTestId('as-thread').innerText()
+  check("X3 이어서 \"한솔테크 서류함에 넣어 줘\" → 그 파일 원본이 한솔테크 서류함에('넣었어요 · 어느 칸') · AI 부름 0", x3.includes('한솔테크(주) 서류 올리기를 열었어요 — 파일 1개') && x3.includes('한솔테크(주) 서류함에 넣었어요') && chatCalls() === cX, { calls: chatCalls() - cX, tail: x3.slice(-260) })
+  await shot(page, 'pc-vault-unread')
+  // 빈 창을 열어 줬는데 닫고 대화에 파일을 붙이면 — 이어서 그 업체 서류함으로
+  await page.getByTestId('as-new').click()
+  await page.getByTestId('as-input').fill('한솔테크 서류 올리기 창 열어 줘')
+  await page.getByTestId('as-send').click()
+  await page.getByTestId('bulk-drop').waitFor({ timeout: 15000 }).catch(() => undefined)
+  const x4open = (await page.getByTestId('bulk-drop').count()) === 1
+  await page.getByTestId('bulk-close').click()
+  await page.waitForFunction(() => !document.querySelector('[data-testid="bulk-drop"]'), null, { timeout: 8000 }).catch(() => undefined)
+  await page.getByTestId('as-file-input').setInputFiles({ name: '납세증명서_한솔.txt', mimeType: 'text/plain', buffer: Buffer.from('납세증명서\n상호: 한솔테크(주)\n유효기간: 2026-12-31', 'utf8') })
+  await page.waitForFunction(() => [...document.querySelectorAll('[data-testid="as-cmd"]')].some((e) => (e.textContent ?? '').includes('서류함에 넣었어요')), null, { timeout: 40000 }).catch(() => undefined)
+  await page.waitForTimeout(400)
+  const x4 = await page.getByTestId('as-thread').innerText()
+  check("X4 파일 없이 \"한솔테크 서류 올리기 창 열어 줘\" → 빈 창 → 닫고 대화에 파일을 붙이기만 하면 이어서 '넣었어요' · AI 부름 0", x4open && x4.includes('서류함에 넣지 않았어요') && x4.includes('한솔테크(주) 서류함에 넣었어요') && x4.includes('납세증명서_한솔.txt') && chatCalls() === cX, { x4open, calls: chatCalls() - cX, tail: x4.slice(-240) })
+
   // D-715 녹취록 · 서류 아무 형식이나 — 워드(서류함과 같은 읽기 부품) · 자막(번호 · 시각 줄 빼고) · 녹음 파일은 안내 한 줄
   await page.getByTestId('as-new').click()
   await page.getByTestId('as-file-input').setInputFiles([

@@ -39,7 +39,7 @@ export function UserMessage({ m, onEdit }: { m: ChatMessage; /** D-720 마지막
           {m.attachments.map((a, i) => (
             <span key={i} className="t-meta inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-slate-700" data-testid="as-me-attach">
               <Paperclip aria-hidden="true" className="size-3.5" />
-              {a.name} · {a.chars.toLocaleString('ko-KR')}자
+              {a.name} · {a.unread ? '글 못 읽음' : `${a.chars.toLocaleString('ko-KR')}자`}
             </span>
           ))}
         </div>

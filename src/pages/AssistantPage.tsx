@@ -61,7 +61,7 @@ import { ConversationList } from '../components/assistant/ConversationList'
 import { ModelPicker } from '../components/ai/ModelPicker'
 import type { ClientOpsRecord } from '../types/clientOps'
 import type { JournalEntry } from '../types/bridge'
-import { MAX_ATTACH, SEED_KEY, conversationFromSeed, seedOf, type ChatSeed, conversationMarkdown, docFileName, explicitMemory, freshMemories, replaceMessage, splitAnswer, titleFrom, withMessage, type ChatAttachment, type ChatMessage, type Conversation, type Memory } from '../services/assistant/model'
+import { MAX_ATTACH, UNREAD_ATTACH_TEXT, SEED_KEY, conversationFromSeed, seedOf, type ChatSeed, conversationMarkdown, docFileName, explicitMemory, freshMemories, replaceMessage, splitAnswer, titleFrom, withMessage, type ChatAttachment, type ChatMessage, type Conversation, type Memory } from '../services/assistant/model'
 import { loadConversations, loadMemories, removeConversation, removeMemory, saveConversation, saveMemory } from '../services/assistant/store'
 import type { TurnSent } from '../services/assistant/turn'
 import { overviewLabel } from '../services/assistant/overview'
@@ -69,7 +69,7 @@ import { josa } from '../lib/josa'
 import { featureUsable, useEntitlements } from '../lib/entitlementsStore'
 import { briefChips, suggestFor, type BriefChip } from '../services/assistant/brief'
 import { AUDIO_FILE_MAX_BYTES, AUDIO_FILE_MAX_SEC, audioCostOf, audioDurationOf } from '../services/assistant/audioFile'
-import { ATTACH_ACCEPT, ATTACH_MAX_BYTES, ATTACH_PDF_PAGES, AUDIO_HINT, attachFailText, attachReadOf, cleanAttachText } from '../services/assistant/attach'
+import { keepableUnread, ATTACH_ACCEPT, ATTACH_MAX_BYTES, ATTACH_PDF_PAGES, AUDIO_HINT, attachFailText, attachReadOf, cleanAttachText } from '../services/assistant/attach'
 import { attachFileOf, keepAttachFile } from '../services/assistant/attachFiles'
 import { claimsAction, fileAsk, vaultTarget } from '../services/assistant/vault'
 import { handNewClientDocs, type HandoffDoc } from '../services/docHandoff'
@@ -461,6 +461,8 @@ export function AssistantPage() {
     const v = vaultRef.current
     setVault(null)
     if (!v || vaultSaved.current) return
+    // D-890 빈 창을 열어 줬는데 파일을 고르지 않고 닫았다 — 이어서 대화에 파일을 붙이면 그 업체 서류함으로 이어서 넣는다(15분 안)
+    if (v.docs.length === 0) pendingVault.current[v.convId] = { said: `${clientName(v.clientId)} 서류함에 넣어 줘`, at: Date.now() }
     const c = currentConv(v.convId)
     if (!c) return
     putConv(
@@ -468,7 +470,7 @@ export function AssistantPage() {
         c,
         vaultCard('서류함에 넣지 않았어요 — 서류 올리기 창이 저장 없이 닫혔어요', {
           heard: ['서류함 저장을 확인했어요'],
-          notes: [v.docs.length ? '다시 하려면 "서류함에 넣어 줘" 라고 말해 주세요 — 붙인 파일은 이 화면에 그대로 있어요.' : '다시 하려면 "서류함에 넣어 줘" 라고 말해 주세요 — 그 업체 서류 올리기 창이 다시 열려요.'],
+          notes: [v.docs.length ? '다시 하려면 "서류함에 넣어 줘" 라고 말해 주세요 — 붙인 파일은 이 화면에 그대로 있어요.' : '아래 [파일 넣기] 로 서류를 붙이기만 해도 이어서 넣어요 — "서류함에 넣어 줘" 라고 말하면 그 업체 서류 올리기 창이 다시 열려요.'],
           says: ['서류함에 넣어 줘'],
         }),
         nowIso(),
@@ -552,9 +554,9 @@ export function AssistantPage() {
       const atts = attach.length ? attach : (lastWith?.attachments ?? [])
       const keptFiles = atts.map((a) => attachFileOf(a.fid)).filter((k): k is NonNullable<ReturnType<typeof attachFileOf>> => !!k)
       // 서류의 회사 — 오늘 대화창과 같은 함수(사업자등록번호가 맞으면 번호 · 아니면 이름 · 저장하지 않는다)
-      const docCo = await docCompanyFrom(atts.map((a) => ({ fileName: a.name, text: attachFileOf(a.fid)?.text || a.text })), clients).catch(() => null)
+      const docCo = await docCompanyFrom(atts.map((a) => ({ fileName: a.name, text: a.unread ? '' : attachFileOf(a.fid)?.text || a.text })), clients).catch(() => null)
       // 앞에서 시킨 말('○○ 서류함에 넣어 줘')을 이어서 하는 것이면 그 말의 업체 이름도 같이 읽는다
-      const target = vaultTarget(pend?.said ? `${pend.said} ${question}` : question, start.clientId, atts.map((a) => `${a.name}\n${a.text}`).join('\n'), clients, homeAliases(), docCo?.clientId ?? '')
+      const target = vaultTarget(pend?.said ? `${pend.said} ${question}` : question, start.clientId, atts.map((a) => `${a.name}\n${a.unread ? '' : a.text}`).join('\n'), clients, homeAliases(), docCo?.clientId ?? '')
       const userMsg0: ChatMessage = { id: `m_${generateId()}`, role: 'user', text: question, at: now0, ...(attach.length ? { attachments: attach } : {}) }
       // 대화 이름에 파일 이름을 같이('올려줘' 만으로는 나중에 무슨 대화인지 모른다)
       let conv0 = withMessage(isNew0 ? { ...start, title: titleFrom(atts[0] ? `${question} — ${atts[0].name}` : question, attach), createdAt: now0 } : start, userMsg0, now0)
@@ -639,6 +641,28 @@ export function AssistantPage() {
       setFiles([])
       if (openVault) setVault(openVault)
       if (go) navigate(go)
+      return
+    }
+    // D-890 글을 못 읽은 파일만 붙이고 다른 것을 물으면(요약해 줘 · 이거 뭐야) — AI 가 모르는 내용을 지어내지 않게 규칙이 답한다. 서류함에 넣기는 된다
+    if (!plain && attach.length > 0 && attach.every((a) => a.unread)) {
+      const now1 = nowIso()
+      const isNew1 = !convsRef.current.some((c) => c.id === start.id)
+      const userMsg1: ChatMessage = { id: `m_${generateId()}`, role: 'user', text: question, at: now1, attachments: attach }
+      const bound = start.clientId ? clientName(start.clientId) : ''
+      const conv1 = withMessage(
+        withMessage(isNew1 ? { ...start, title: titleFrom(question ? `${question} — ${attach[0].name}` : attach[0].name, attach), createdAt: now1 } : start, userMsg1, now1),
+        vaultCard('이 파일은 글을 읽지 못했어요 — 내용으로는 답할 수 없어요', {
+          heard: ['붙인 파일'],
+          rows: [{ label: '파일', value: attach.map((a) => a.name).join(' · ') }],
+          notes: ['암호가 걸렸거나 글자 인식이 안 된 스캔 · 사진일 수 있어요 — 내용을 지어내지 않으려고 AI 에 보내지 않았어요.', '서류함에는 넣을 수 있어요 — 아래 말을 누르거나 "○○ 서류함에 넣어 줘" 라고 말해 주세요(업체 화면의 서류 올리기와 같은 창이 열려요).'],
+          says: [bound ? `${bound} 서류함에 넣어 줘` : '서류함에 넣어 줘'],
+        }),
+        nowIso(),
+      )
+      putConv(conv1)
+      setActiveId(conv1.id)
+      setText('')
+      setFiles([])
       return
     }
     // D-761 말 한 마디로 일 시키기 — 화면 열기 · 할 일 넣기는 바로 · 급여 계산 · 콘텐츠 · 일정은 모듈이 먼저 결과(규칙) → AI 는 그 결과로 설명
@@ -1091,6 +1115,12 @@ export function AssistantPage() {
   const addFiles = async (list: FileList | null) => {
     if (!list) return
     const next: ChatAttachment[] = []
+    const keepUnread = (f: File, why: string) => {
+      const fid = `f_${generateId()}`
+      keepAttachFile(fid, { file: f, text: '' })
+      next.push({ name: f.name.slice(0, 120), chars: 0, text: UNREAD_ATTACH_TEXT, fid, unread: true })
+      showToast(`${f.name} — ${why}. 내용으로 답할 수는 없지만 서류함에는 넣을 수 있어요("○○ 서류함에 넣어 줘").`)
+    }
     for (const f of Array.from(list).slice(0, 3)) {
       const how = attachReadOf(f)
       if (how === 'audio') {
@@ -1127,7 +1157,9 @@ export function AssistantPage() {
         }
         const t = cleanAttachText(raw, f.name)
         if (!t) {
-          showToast(`${f.name} — 읽을 글이 없어요. 글이 든 파일인지 확인해 주세요.`)
+          // D-890 글을 못 읽은 서류(스캔 · 사진)도 붙여 둔다 — 내용으로 답할 수는 없지만 서류함에는 넣을 수 있다
+          if (keepableUnread(f)) keepUnread(f, '글자를 읽지 못했어요(스캔 · 사진일 수 있어요)')
+          else showToast(`${f.name} — 읽을 글이 없어요. 글이 든 파일인지 확인해 주세요.`)
           continue
         }
         // D-883 원본 파일은 이 탭의 메모리에 — '서류함에 넣어 줘' 가 그 업체 서류 올리기로 넘길 때 쓴다(저장하지 않는다)
@@ -1135,7 +1167,11 @@ export function AssistantPage() {
         keepAttachFile(fid, { file: f, text: raw })
         next.push({ name: f.name.slice(0, 120), chars: t.length, text: t.slice(0, MAX_ATTACH), fid })
       } catch (e) {
-        showToast(attachFailText(f.name, e))
+        // D-890 암호가 걸린 PDF · 깨진 파일 · 글자 인식 실패 — 까닭을 알리고, 서류 꼴이면 붙여 둔다(서류함에는 넣을 수 있다)
+        if (keepableUnread(f)) {
+          const msg = e instanceof Error && /[가-힣]/.test(e.message) ? e.message.replace(/[.\s]+$/, '') : '글자를 읽지 못했어요'
+          keepUnread(f, msg)
+        } else showToast(attachFailText(f.name, e))
       } finally {
         setReading(null)
       }
@@ -1524,7 +1560,7 @@ export function AssistantPage() {
               {files.map((f, i) => (
                 <span key={i} className="t-meta inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white py-1 pr-1 pl-2.5 text-slate-700">
                   <Paperclip aria-hidden="true" className="size-3.5" />
-                  {f.name} · {f.chars.toLocaleString('ko-KR')}자
+                  {f.name} · {f.unread ? '글 못 읽음' : `${f.chars.toLocaleString('ko-KR')}자`}
                   <button type="button" aria-label={`${f.name} 빼기`} onClick={() => setFiles((cur) => cur.filter((_, j) => j !== i))} className="tap rounded-full p-1 hover:bg-slate-100">
                     <X aria-hidden="true" className="size-3.5" />
                   </button>

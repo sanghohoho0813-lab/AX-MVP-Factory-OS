@@ -36,7 +36,15 @@ export interface ChatAttachment {
   /** 원래 글자 수(잘리기 전) */
   chars: number
   text: string
+  /**
+   * D-890 글을 읽지 못한 파일(암호가 걸린 PDF · 글자 인식이 안 된 스캔 · 사진) — 내용으로는 답할 수 없지만 원본은 서류함에 넣을 수 있다.
+   * text 에는 '읽지 못했다' 는 한 줄만 든다(AI 가 내용을 지어내지 않게).
+   */
+  unread?: true
 }
+
+/** D-890 글을 읽지 못한 첨부의 text — AI 에 이 줄이 간다(내용을 지어내지 않게) */
+export const UNREAD_ATTACH_TEXT = '(이 파일은 글을 읽지 못했어요 — 암호가 걸렸거나 글자 인식이 안 된 스캔 · 사진이에요. 내용은 알 수 없어요.)'
 
 export interface ChatMessage {
   id: string
@@ -102,7 +110,7 @@ function attachmentsOf(v: unknown): ChatAttachment[] | undefined {
   if (!Array.isArray(v)) return undefined
   const out = v
     .filter((a): a is Record<string, unknown> => !!a && typeof a === 'object')
-    .map((a) => ({ name: str(a.name, 120) || '첨부', chars: typeof a.chars === 'number' && a.chars >= 0 ? a.chars : str(a.text, MAX_ATTACH).length, text: str(a.text, MAX_ATTACH), ...(typeof a.fid === 'string' && a.fid ? { fid: a.fid.slice(0, 60) } : {}) }))
+    .map((a) => ({ name: str(a.name, 120) || '첨부', chars: typeof a.chars === 'number' && a.chars >= 0 ? a.chars : str(a.text, MAX_ATTACH).length, text: str(a.text, MAX_ATTACH), ...(typeof a.fid === 'string' && a.fid ? { fid: a.fid.slice(0, 60) } : {}), ...(a.unread === true ? { unread: true as const } : {}) }))
     .filter((a) => a.text)
     .slice(0, 5)
   return out.length ? out : undefined
