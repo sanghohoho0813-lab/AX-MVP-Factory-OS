@@ -129,6 +129,8 @@ const TAX_GOAL = /(가지급금|증여|물려|승계|상속|자사주|이익\s*�
 const TAX_DO = /(계산|얼마|최적|줄이|줄여|아끼|절세|방법|어떻게\s*하면|설계|짜\s*줘|정리|비교|가져오|가져가|빼려|물려주|넘기|넘겨)/
 
 /** 업체 상세 탭 — '서류함' → docs */
+/** 서류 이름 낱말 — 서류함 칸으로 흔히 있는 것만(계약서 · 보고서처럼 다른 화면과 겹치는 말은 뺀다) */
+const DOC_NAME = /(증명서|확인서|등본|등기부|주주\s*명부|신분증|인증서|재무제표|사업자\s*등록증|특허증|정관)/
 const CLIENT_TABS: readonly [RegExp, string, string][] = [
   [/서류/, 'docs', '서류함'],
   [/맞춤\s*추천|추천|판정|제안/, 'smart', '맞춤 추천'],
@@ -136,6 +138,8 @@ const CLIENT_TABS: readonly [RegExp, string, string][] = [
   [/할\s*일|업무|일정|진행/, 'work', '업무'],
   [/수수료|돈|입금|계약금|청구/, 'fees', '돈'],
   [/고객\s*(?:화면|플랫폼)|포털/, 'portal', '고객 화면'],
+  // D-892 서류 이름으로 열기 — '○○ 벤처확인서 열어 줘 · 사업자등록증 보여 줘' 는 그 업체 서류함(전에는 업체 첫 화면만 열렸다 · 위 탭 낱말이 없을 때만)
+  [DOC_NAME, 'docs', '서류함'],
 ]
 
 /**
@@ -548,6 +552,11 @@ function planAll(raw: string, ctx: PlanContext): CommandPlan | null {
     const money = moneyAsk(text, ctx.today)
     if (money) return { kind: 'money', ask: money }
     if (noticeAsk(text)) return { kind: 'notices' }
+  }
+  // 6⁻ 서류 파일을 내려받아 달라는 말(D-892) — 말로 내려받지는 않고 그 업체 서류함을 연다(그 칸의 [내려받기] · [원본 내려받기] 가 거기 있다)
+  if (clientId && named.length === 1 && !negated(text) && !askish(text) && /(내려\s*받|다운\s*로드|다운\s*받)/.test(text) && (DOC_NAME.test(text) || /서류|원본|파일/.test(text))) {
+    const name = ctx.clients.find((c) => c.id === clientId)?.companyName ?? '업체'
+    return { kind: 'open', path: `/ops/clients/${encodeURIComponent(clientId)}?tab=docs`, label: `${name} · 서류함`, heard: `${name} 서류함 열기`, toast: `${name} 서류함을 열었어요 — 그 칸의 [내려받기] 를 누르세요(여러 개는 [원본 내려받기])` }
   }
   // 6 업체 화면 열기
   // 고른 업체(이름을 말하지 않음)는 그 업체 탭이 분명한 말만 — '일정 열어 줘' · '설정 열어 줘' 는 그 화면으로 가야 한다(D-780)

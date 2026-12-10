@@ -4600,5 +4600,32 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   )
 }
 
+// ---------- D-892 서류 이름으로 그 업체 서류함 열기 · 내려받아 달라는 말 ----------
+{
+  const { planCommand: plan } = await import('../command/router')
+  const cs = [{ id: 'c1', companyName: '한솔테크(주)' }, { id: 'c2', companyName: '다움에너지' }]
+  const k = (q: string) => {
+    const p = plan(q, { today: '2026-12-10', clients: cs }) as { kind: string; path?: string } | null
+    return !p ? 'null' : p.kind === 'open' ? `open:${p.path}` : p.kind
+  }
+  const table: [string, string][] = [
+    ['한솔테크 벤처확인서 열어 줘', 'open:/ops/clients/c1?tab=docs'],
+    ['한솔테크 사업자등록증 보여 줘', 'open:/ops/clients/c1?tab=docs'],
+    ['한솔테크 사업자등록증 내려받아 줘', 'open:/ops/clients/c1?tab=docs'],
+    ['한솔테크 서류 원본 내려받아 줘', 'open:/ops/clients/c1?tab=docs'],
+    ['한솔테크 재무제표 다운로드해 줘', 'open:/ops/clients/c1?tab=docs'],
+    // 예전 그대로 — 다른 탭 낱말이 먼저 · 이름만 · 묻는 말 · 받았다는 말 · 해도 되냐
+    ['한솔테크 서류함 열어 줘', 'open:/ops/clients/c1?tab=docs'],
+    ['한솔테크 열어 줘', 'open:/ops/clients/c1'],
+    ['한솔테크 맞춤 추천 열어 줘', 'open:/ops/clients/c1?tab=smart'],
+    ['한솔테크 벤처확인서 판정 보여 줘', 'open:/ops/clients/c1?tab=smart'],
+    ['한솔테크 벤처확인서 언제 만료돼', 'client'],
+    ['한솔테크 사업자등록증 받았어', 'doc-tick'],
+    ['한솔테크 사업자등록증 내려받아도 돼?', 'null'],
+  ]
+  const bad = table.filter(([q, want]) => k(q) !== want).map(([q, want]) => `${q} → ${k(q)} (기대 ${want})`)
+  check(`D-892 서류 이름으로 열기 · 내려받기 말 ${table.length}문장 — 그 업체 서류함으로(전에는 업체 첫 화면 · 규칙 답 없음) · 다른 탭 낱말 · 묻는 말 · 받았다는 말은 예전 그대로`, bad.length === 0, bad)
+}
+
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)
