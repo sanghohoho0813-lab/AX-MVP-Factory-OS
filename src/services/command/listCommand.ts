@@ -15,11 +15,14 @@ import { SALES_STAGE_LABEL } from '../../types/clientOps'
 import { intentsOf, INTENT_MODULES } from '../homeAsk/homeAsk'
 import { dropLeadFiller } from '../homeAsk/todoCommand'
 import { STAGE_WORDS } from './clientEdit'
+import { SERVICES } from '../../content/clientOpsCatalog'
 
-export type ListKey = 'docs' | 'unpaid' | 'overdue' | 'late' | 'waiting' | 'module' | 'stage' | 'count' | 'sales' | 'deadline' | 'care' | 'rank' | 'seg'
+export type ListKey = 'docs' | 'unpaid' | 'overdue' | 'late' | 'waiting' | 'module' | 'stage' | 'count' | 'sales' | 'deadline' | 'care' | 'rank' | 'seg' | 'work'
 /** D-873 조건으로 업체 찾기 — 지역 · 업종 · 법인/개인 · 직원 수 · 매출 · 빈 칸(회사 정보에 적힌 값으로 거르기만) */
 export type MissingField = 'phone' | 'email' | 'biz' | 'address' | 'next' | 'signed' | 'person' | 'industry' | 'staff'
 export type SegOp = 'gte' | 'gt' | 'lte' | 'lt'
+/** D-878 업무 상태로 묻기 — 진행 중 · 완료 · 고객 회신 대기 · 보류 · 시작 전 · 상관없이 */
+export type WorkStatusAsk = 'doing' | 'done' | 'waiting' | 'hold' | 'not_started' | 'any'
 export interface ListSeg {
   /** '서울' · '경기' · '충청' … */
   region?: string
@@ -53,6 +56,8 @@ export interface ListAsk {
   span?: ListSpan
   /** key = seg */
   seg?: ListSeg
+  /** key = work — 업무 탭의 칸으로 여러 업체를(D-878) */
+  work?: { /** 말한 업무 낱말('정책자금') — 없으면 모든 업무 */ service?: string; status: WorkStatusAsk }
   heard: string
 }
 
@@ -252,6 +257,50 @@ function segAsk(t: string): ListAsk | null {
   }
   if (!heard.length) return null
   return { key: 'seg', seg, heard: `${heard.join(' · ')} 업체` }
+}
+
+/**
+ * D-878 업무로 여러 업체 묻기 — '정책자금 진행 중인 업체 어디야 · 진행 중인 업무 뭐 있어 · 회신 대기 중인 업무 · 벤처인증 끝난 업체 · 업무 몇 개 진행 중이야'.
+ * 업체 화면 › 업무 탭의 칸(상태)으로 거르기만(새 계산 0). 전에는 답이 없거나 **오늘 일정** · **고객 수 전체**를 냈다.
+ * 업체 이름을 말하면 그 업체 한 줄(D-875) · 판정('정책자금 되는 업체')은 모듈 목록 · 기간을 말한 '이번 달 끝낸 업무' 는 한 일 돌아보기가 그대로.
+ */
+const WORK_STATUS: readonly [WorkStatusAsk, RegExp, string][] = [
+  ['waiting', /(회신\s*(?:을\s*)?(?:대기|기다리)|답(?:장)?\s*기다리|고객\s*(?:답|회신)\s*(?:을\s*)?기다)/, '고객 회신 대기 중인'],
+  ['hold', /보류/, '보류한'],
+  ['not_started', /(시작\s*(?:도\s*)?(?:안|못)\s*한|시작\s*전(?:인)?|아직\s*안\s*한|손\s*(?:도\s*)?(?:안|못)\s*댄)/, '시작 전인'],
+  ['done', /(끝난|끝낸|완료한|완료된|마친|마무리한|마무리된)/, '완료한'],
+  ['doing', /(진행\s*중|진행하는|진행하고\s*있는|하고\s*있는|하는\s*중|맡고\s*있는|진행\s*(?:상황|현황))/, '진행 중인'],
+]
+const WORK_NOT = /(등록|추가해|넣어|적어|메모|기록해|미뤄|옮겨|바꿔|고쳐|삭제|지워|문구|문자|카톡|써\s*줘|글|콘텐츠|주제|왜|어떻게\s*(?:하|해)|방법|전략|우선\s*순위|부터|먼저|열어|화면|되는|가능|받을\s*수|자격|대상|이번\s*(?:주|달)|지난\s*(?:주|달)|오늘|어제|올해|작년|마감|기한)/
+
+/** 말에 든 업무 이름 — 업무 탭 목록(SERVICES · 직접 만든 항목 포함)의 이름 조각으로 찾는다 */
+function serviceWordIn(t: string): string {
+  const flat = t.replace(/\s+/g, '')
+  for (const m of SERVICES) {
+    for (const piece of `${m.shortLabel}·${m.label}`.split(/[·/(),\s]+/)) {
+      const w = piece.trim()
+      if (w.length >= 2 && !/^(및|추가|기획|개발|신청|출원)$/.test(w) && flat.includes(w)) return w
+    }
+  }
+  return ''
+}
+
+export function workListAsk(text: string): ListAsk | null {
+  const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim())
+  if (t.length < 5 || t.length > 40 || WORK_NOT.test(t)) return null
+  const service = serviceWordIn(t)
+  const saysWork = /업무/.test(t)
+  if (!service && !saysWork) return null
+  const st = WORK_STATUS.find(([, re]) => re.test(t))
+  // 업무 이름만 말하고 '어디까지 했어 · 하는 업체' 처럼 물으면 상태를 가리지 않는다
+  const anyAsk = !!service && /(어디까지\s*(?:했|됐|왔|갔|진행)|(?:하는|맡은|진행하는)\s*(?:업체|고객|회사|거래처|곳))/.test(t)
+  if (!st && !anyAsk) return null
+  if (!/(어디|어느|누구|뭐|무엇|몇|알려|보여|있어|있나|목록|현황|\?$)/.test(t)) return null
+  // 대상이 있어야 한다 — 업체들을 묻거나 · 업무를 묻거나 · 업무 이름 + 어디까지
+  if (!MANY.test(t) && !saysWork && !anyAsk) return null
+  const status: WorkStatusAsk = st ? st[0] : 'any'
+  const label = st ? st[2] : ''
+  return { key: 'work', work: { ...(service ? { service } : {}), status }, heard: `${service ? `${service} ` : ''}${label ? `${label} ` : ''}업무`.replace(/\s+/g, ' ').trim() }
 }
 
 function spanAsk(t: string): ListAsk | null {

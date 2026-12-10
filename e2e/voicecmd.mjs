@@ -1164,14 +1164,24 @@ setEnv()
   const wk2 = await say('한솔테크 법인이야?')
   const wk2Title = await wk2.getByTestId('cmd-title').innerText()
   check("WK2 '한솔테크 법인이야?' → 사업자 형태 한 줄 · AI 0", (await wk2.getAttribute('data-kind')) === 'client-info' && /— (?:법인|개인사업자|사업자 형태 모름)$/.test(wk2Title) && homeAi === cmAi, wk2Title)
-  // FQ1 · FQ2 D-876 · D-877 이어 묻기 — '이번 분기 매출 얼마야' ▶ '비용은?'(그 분기의 나간 돈 — 전에는 이번 달) · '제조업 고객 몇 곳이야' ▶ '건설업은?'
-  //   이어받은 말은 말풍선이 고쳐 쓴 말로 바뀐다 — 그 말로 기다린다
+  // 이어받은 말은 말풍선이 고쳐 쓴 말로 바뀐다 — 그 말로 기다린다
   const sayThen = async (text, becomes) => {
     await input.fill(text)
     await page.getByTestId('home-ask-send').click()
     await page.waitForFunction((t) => { const runs = document.querySelectorAll('[data-testid="home-ask-run"]'); const last = runs[runs.length - 1]; return !!last && (last.querySelector('[data-testid="home-ask-run-q"]')?.textContent ?? '').includes(t) && !!last.querySelector('[data-testid="cmd-result"]') }, becomes, { timeout: 10000 })
     return lastRun().getByTestId('cmd-result')
   }
+  // WL1 · WL2 D-878 업무로 여러 업체 묻기 — '정책자금 진행 중인 업체 어디야'(업무 탭의 상태로 거름 · 전에는 규칙 답 없음)
+  //   바로 앞에서 한솔테크를 물었으니 '진행 중인 업무 뭐 있어' 는 그 업체 업무로 이어진다(업체들을 물은 말은 목록 그대로)
+  const wl2 = await sayThen('진행 중인 업무 뭐 있어', '한솔테크(주) 진행 중인 업무 뭐 있어')
+  check("WL2 '한솔테크 법인이야?' ▶ '진행 중인 업무 뭐 있어' → 그 업체 업무 한 장(여러 업체 목록이 아님)", (await wl2.getAttribute('data-kind')) === 'client-info' && /^한솔테크\(주\) — /.test(await wl2.getByTestId('cmd-title').innerText()))
+  const wl1 = await say('정책자금 진행 중인 업체 어디야')
+  const wl1Title = await wl1.getByTestId('cmd-title').innerText()
+  await shot(wl1, 'work-list-390')
+  const wl1Over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+  check("WL1 '정책자금 진행 중인 업체 어디야' → 여러 업체의 진행 중인 업무 한 장(n건 · 업체 n곳 — 없으면 없다고) · AI 0 · 넘침 0", (await wl1.getAttribute('data-kind')) === 'client-list' && /^정책자금 진행 중인 업무(?: \d+건 · 업체 \d+곳|가 없어요)/.test(wl1Title) && homeAi === cmAi && wl1Over <= 1, { wl1Title, wl1Over })
+  // FQ1 · FQ2 D-876 · D-877 이어 묻기 — '이번 분기 매출 얼마야' ▶ '비용은?'(그 분기의 나간 돈 — 전에는 이번 달) · '제조업 고객 몇 곳이야' ▶ '건설업은?'
+  //   이어받은 말은 말풍선이 고쳐 쓴 말로 바뀐다 — 그 말로 기다린다
   await say('이번 분기 매출 얼마야')
   const fq1 = await sayThen('비용은?', '이번 분기 비용 얼마야')
   const fq1Title = await fq1.getByTestId('cmd-title').innerText()

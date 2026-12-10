@@ -342,7 +342,9 @@ export function followUp(raw: string, last: LastSay | null, now: number, ctx: Fo
   const general = !!mine && !!topic && !/(업체|고객|거래처|회사|어디|누구|현황|전체|모두|다들)/.test(t) && (mine.kind === 'list' || (mine.kind === 'grants' && !mine.ask.clientId))
   //    하는 법 안내로 읽히는 말('서류 올리기 링크 줘')도 앞 말의 업체 화면이 열리면 그쪽이 먼저
   const howish = mine?.kind === 'how'
-  if ((!mine || general || howish) && lastClient && !ctx.focusClientId && findClients(t, ctx.clients, ctx.aliases ?? {}).length === 0) {
+  //    (D-878) 업무를 묻는 말('정책자금 어디까지 했어 · 진행 중인 업무 뭐 있어')도 업체들을 묻지 않았으면 앞 말의 업체가 먼저(여러 업체 목록보다)
+  const workish = mine?.kind === 'list' && mine.ask.key === 'work' && !/(업체|고객|거래처|회사|어디(?!까지)|누구|전체|모두|다들|우리)/.test(t)
+  if ((!mine || general || howish || workish) && lastClient && !ctx.focusClientId && findClients(t, ctx.clients, ctx.aliases ?? {}).length === 0) {
     const said = t.replace(/^(?:그럼|그러면|그리고|또)\s+/, '').replace(/^(?:거기|그\s*업체|그\s*회사|그\s*곳|그쪽)\s*/, '')
     // 업체 한 줄 · 보낼 문구 · 최근 기록 · 판정 물음(판정은 그 업체 자료로 대화가 답한다) · 그 업체 지원사업 · 설계서 · 할 일 · 그 업체 화면 열기
     // — 무엇을 적는 말은 이어받지 않는다

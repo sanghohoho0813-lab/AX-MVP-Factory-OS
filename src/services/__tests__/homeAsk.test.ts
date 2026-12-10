@@ -3067,6 +3067,59 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   check(`D-877 조건만 바꿔 묻기 ${table.length}쌍 — 업종 · 지역 · 직원 수 · 매출 · 업력 · 빈 칸 · 법인/개인을 같은 갈래끼리 바꿔 끼움('서울 제조업' ▶ '경기는?' → 경기 + 제조업) · 업체 이름 · 까닭 · 다른 이야기는 이어받지 않음`, bad.length === 0, bad)
 }
 
+// ---------- D-878 업무로 여러 업체 묻기 — '정책자금 진행 중인 업체 어디야 · 진행 중인 업무 뭐 있어' ----------
+{
+  const { planCommand } = await import('../command/router')
+  const { runListAsk } = await import('../command/listRun')
+  const { workListAsk } = await import('../command/listCommand')
+  const { followUp } = await import('../command/followUp')
+  const D = '2026-12-10'
+  const ctx = { today: D, clients: [{ id: 'cli_hansol', companyName: '한솔테크(주)' }, { id: 'cli_daum', companyName: '다움에너지' }] }
+  const rd = (q: string) => {
+    const x = planCommand(q, ctx)
+    if (!x) return 'null'
+    if (x.kind === 'list') return x.ask.work ? `work:${x.ask.work.service ?? ''}:${x.ask.work.status}` : `list:${x.ask.key}`
+    if (x.kind === 'client') return x.ask.kind === 'info' ? `info:${x.ask.fields.join('+')}` : x.ask.kind
+    if (x.kind === 'now') return `now:${x.ask.what}`
+    return x.kind
+  }
+  const table: [string, string][] = [
+    // 전에는 규칙 답 없음 · 고객 수 전체 · 오늘 일정 · 밀린 일 · 영업 단계 보류로 읽혔다
+    ['정책자금 진행 중인 업체 어디야', 'work:정책자금:doing'], ['정책자금 하고 있는 업체 몇 곳이야', 'work:정책자금:doing'], ['특허 진행 중인 업체 알려 줘', 'work:특허:doing'], ['벤처인증 끝난 업체 어디야', 'work:벤처인증:done'], ['정책자금 완료한 업체 어디야', 'work:정책자금:done'],
+    ['업무 진행 중인 업체 어디야', 'work::doing'], ['진행 중인 업무 뭐 있어', 'work::doing'], ['업무 몇 개 진행 중이야', 'work::doing'], ['진행 중인 업무 몇 개야', 'work::doing'], ['회신 대기 중인 업무 뭐 있어', 'work::waiting'],
+    ['보류한 업무 있는 업체 어디야', 'work::hold'], ['아직 시작 안 한 업무 뭐 있어', 'work::not_started'], ['정책자금 어디까지 했어', 'work:정책자금:any'], ['법인설립 하는 업체 어디야', 'work:법인설립:any'],
+    // 그대로 — 판정 목록 · 회신 기다리는 업체 · 마감 · 한 일 돌아보기 · 작업판 · 업체 한 줄 · 시키는 말 · 방법
+    ['정책자금 되는 업체 어디야', 'list:module'], ['고객 회신 기다리는 업체 어디야', 'list:waiting'], ['업무 마감 지난 업체 어디야', 'list:deadline'], ['이번 주 마감인 업무 뭐 있어', 'list:deadline'], ['이번 달 끝낸 업무 뭐야', 'week'],
+    ['지금 진행 중인 일 뭐야', 'now:jobs'], ['오늘 할 일 뭐 있어', 'schedule'], ['한솔테크 업무 뭐 하고 있어', 'info:work'], ['한솔테크 정책자금 어디까지 했어', 'info:work'], ['업무 추가해 줘', 'null'], ['정책자금 진행 방법 알려 줘', 'null'], ['특허 출원 어떻게 해', 'null'],
+  ]
+  const bad = table.filter(([q, w]) => rd(q) !== w).map(([q, w]) => `${q} → ${rd(q)}(바라는 것 ${w})`)
+  check(`D-878 업무로 여러 업체 ${table.length}문장 — 업무 이름 · 상태(진행 중 · 완료 · 회신 대기 · 보류 · 시작 전)로 · 판정 목록 · 마감 · 한 일 돌아보기 · 업체 한 줄은 예전 그대로`, bad.length === 0, bad)
+  const st = (status: string, dueDate = '', nextStep = '') => ({ status, dueDate, nextStep, note: '', startedAt: null, completedAt: null, waitingSince: null })
+  const a = normalizeClientOps({ id: 'c1', companyName: '한솔테크(주)', status: 'active', services: { policyFund: st('in_progress', '2026-12-20', '김대표에게 초안 보내기'), patent: st('done'), venture: st('waiting_client', '', '확인서 사본 받기') } } as never)
+  const b = normalizeClientOps({ id: 'c2', companyName: '다움에너지', status: 'active', services: { policyFund: st('in_progress', '2026-12-15') } } as never)
+  const c = normalizeClientOps({ id: 'c3', companyName: '선한식품', status: 'active' } as never)
+  const run = (q: string) => runListAsk(workListAsk(q)!, [a, b, c], D)
+  const doing = run('정책자금 진행 중인 업체 어디야')
+  const all = run('진행 중인 업무 뭐 있어')
+  const done = run('특허 끝난 업체 어디야')
+  const none = run('보류한 업무 있는 업체 어디야')
+  check(
+    "D-878 한 장 — 업무 탭의 상태 · 목표일 · 다음 할 일 그대로(목표일 이른 것부터 · 'n건 · 업체 n곳') · 적어 둔 업무만 · 없으면 없다고 · AI 에는 업체 · 업무 · 상태만(다음 할 일 글 0)",
+    doing.title === '정책자금 진행 중인 업무 2건 · 업체 2곳' && doing.rows.map((r) => r.label).join(',') === '다움에너지,한솔테크(주)' && doing.rows[1]?.value === '정책자금 진행 중 · 목표 12/20 · 다음: 김대표에게 초안 보내기' &&
+      all.title === '진행 중인 업무 3건 · 업체 2곳' && done.title === '특허 완료한 업무 1건 · 업체 1곳' && none.rows.length === 0 && /없어요/.test(none.title) &&
+      !/김대표/.test(doing.aiText ?? '') && /한솔테크\(주\): 정책자금 진행 중 · 목표 12\/20/.test(doing.aiText ?? ''),
+    [doing.title, doing.rows, all.title, done.title, none.title, doing.aiText],
+  )
+  // 앞에서 업체를 말했으면 업무 물음은 그 업체 것이 먼저(업체들을 물은 말은 그대로 목록)
+  const fu = (prev: string, now: string) => followUp(now, { q: prev, at: 0 }, 1000, ctx)?.text ?? '(이어받지 않음)'
+  check(
+    "D-878 이어 묻기 — '한솔테크 전화번호 뭐야' ▶ '정책자금 어디까지 했어 · 진행 중인 업무 뭐 있어' 는 그 업체 업무로 · '정책자금 진행 중인 업체 어디야' 는 여러 업체 목록 그대로",
+    fu('한솔테크 전화번호 뭐야', '정책자금 어디까지 했어') === '한솔테크(주) 정책자금 어디까지 했어' && fu('한솔테크 전화번호 뭐야', '진행 중인 업무 뭐 있어') === '한솔테크(주) 진행 중인 업무 뭐 있어' &&
+      fu('한솔테크 전화번호 뭐야', '정책자금 진행 중인 업체 어디야') === '(이어받지 않음)' && fu('오늘 일정 뭐 있어', '진행 중인 업무 뭐 있어') === '(이어받지 않음)',
+    [fu('한솔테크 전화번호 뭐야', '정책자금 어디까지 했어'), fu('한솔테크 전화번호 뭐야', '진행 중인 업무 뭐 있어'), fu('한솔테크 전화번호 뭐야', '정책자금 진행 중인 업체 어디야')],
+  )
+}
+
 // ---------- D-834 말로 끝까지 — 한 번 누르는 판에 '응 · 아니' ----------
 {
   const { confirmSay } = await import('../command/confirmSay')

@@ -24,7 +24,7 @@ import { feeCommand, type FeeCommand } from './feeCommand'
 import { clientEditCommand, stageCommand, type ClientEditCommand, type StageCommand } from './clientEdit'
 import { calcCommand, type CalcCommand } from './calcCommand'
 import { designCommand, type DesignCommand } from './designCommand'
-import { listAsk, type ListAsk } from './listCommand'
+import { listAsk, type ListAsk, workListAsk } from './listCommand'
 import { grantsAsk, type GrantsAsk } from './grantsCommand'
 import { weekAsk, type WeekAsk } from './weekCommand'
 import { historyAsk, type HistoryAsk } from './historyCommand'
@@ -468,6 +468,11 @@ function planAll(raw: string, ctx: PlanContext): CommandPlan | null {
   if (!named.length) {
     const prep = prepQuery(text, ctx.today)
     if (prep) return { kind: 'schedule', query: ctx.basic ? { ...prep, basic: true } : prep }
+  }
+  // 5°′ 업무로 여러 업체 묻기(D-878) — '진행 중인 업무 뭐 있어 · 정책자금 진행 중인 업체 어디야' 가 오늘 일정 · 고객 수 전체로 읽히기 전에
+  if (!named.length && !wantsOpen) {
+    const work = workListAsk(text)
+    if (work) return { kind: 'list', ask: work }
   }
   // 5 일정 묻기
   const sch = scheduleQuery(text, ctx.today)

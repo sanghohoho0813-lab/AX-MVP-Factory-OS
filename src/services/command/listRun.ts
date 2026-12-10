@@ -7,7 +7,7 @@
  */
 import type { ClientOpsRecord, SalesStage } from '../../types/clientOps'
 import { SALES_STAGE_LABEL, SALES_STAGE_ORDER } from '../../types/clientOps'
-import { SERVICES } from '../../content/clientOpsCatalog'
+import { SERVICES, SERVICE_STATUS_LABEL, isServiceTouched } from '../../content/clientOpsCatalog'
 import { clientOpsProgress } from '../clientOpsAlerts'
 import { filterClients, type ClientFilterKey } from '../clientOpsFilter'
 import { careList } from '../clientCare'
@@ -207,6 +207,42 @@ function segResult(ask: ListAsk, live: readonly ClientOpsRecord[], today: string
   return { ...res, title: `${ask.heard} ${rows.length}곳`, notes: [...(res.notes ?? []).filter((n) => !n.startsWith('고객 관리 · 영업 보드와')), ...blankNote, basis], ...(seg.birthday ? { aiText: '' } : {}) }
 }
 
+/** D-878 업무로 여러 업체 — 업무 탭의 칸(상태 · 목표일 · 다음 할 일) 그대로 · 적어 둔 업무만 */
+function workResult(ask: ListAsk, live: readonly ClientOpsRecord[]): CommandResult {
+  const w = ask.work ?? { status: 'any' as const }
+  const link = { label: '고객 관리 열기', path: '/ops/clients' }
+  const want = (st: string) => (w.status === 'any' ? st !== 'not_applicable' : w.status === 'doing' ? st === 'in_progress' || st === 'waiting_client' : w.status === 'done' ? st === 'done' : w.status === 'waiting' ? st === 'waiting_client' : w.status === 'hold' ? st === 'on_hold' : st === 'not_started')
+  const named = (m: { label: string; shortLabel: string }) => !w.service || `${m.shortLabel}·${m.label}`.replace(/\s+/g, '').includes(w.service)
+  const rows: (Row & { ai: string })[] = []
+  const clients = new Set<string>()
+  for (const r of [...live].sort((a, b) => a.companyName.localeCompare(b.companyName, 'ko'))) {
+    for (const m of SERVICES) {
+      const st = r.services?.[m.key]
+      if (!st || !named(m) || !isServiceTouched(st) || !want(st.status)) continue
+      const due = md(st.dueDate)
+      clients.add(r.id)
+      rows.push({
+        name: r.companyName,
+        value: `${m.shortLabel || m.label} ${SERVICE_STATUS_LABEL[st.status]}${due ? ` · 목표 ${due}` : ''}${st.nextStep.trim() ? ` · 다음: ${st.nextStep.trim().slice(0, 24)}` : ''}`,
+        // 목표일이 이른 것부터(없는 것은 뒤)
+        rank: /^\d{4}-\d{2}-\d{2}$/.test(st.dueDate) ? -Date.parse(`${st.dueDate}T00:00:00Z`) : -8e15,
+        ai: `${m.shortLabel || m.label} ${SERVICE_STATUS_LABEL[st.status]}${due ? ` · 목표 ${due}` : ''}`,
+      })
+    }
+  }
+  const res = listResult(ask, rows, `${ask.heard} —`, link, '', `${ask.heard}${/[가-힣]$/.test(ask.heard) ? '가' : ''} 없어요 — 업체 화면 › 업무 탭에 적어 둔 것만 세요`)
+  if (!rows.length) return res
+  const title = `${ask.heard} ${rows.length}건 · 업체 ${clients.size}곳`
+  const sorted = [...rows].sort((a, b) => b.rank - a.rank)
+  return {
+    ...res,
+    title,
+    notes: [...(res.notes ?? []).filter((n) => !n.startsWith('고객 관리 · 영업 보드와')), '업체 화면 › 업무 탭에 적어 둔 상태 그대로예요(보관한 업체는 뺌)'],
+    // 다음 할 일 글에는 사람 이름이 들 수 있다 — AI 에는 업체 · 업무 · 상태만
+    aiText: [`${title}(규칙 계산 · 그대로)`, ...sorted.slice(0, 20).map((x) => `- ${x.name}: ${x.ai}`)].join('\n'),
+  }
+}
+
 function rankResult(ask: ListAsk, live: readonly ClientOpsRecord[], today: string): CommandResult {
   if (ask.by === 'signedIn' || ask.by === 'addedIn') return spanResult(ask, live, today)
   const by = ask.by ?? 'contract'
@@ -343,6 +379,7 @@ export function runListAsk(ask: ListAsk, records: readonly ClientOpsRecord[], to
   if (ask.key === 'deadline') return deadlineResult(ask, live, today)
   if (ask.key === 'rank') return rankResult(ask, live, today)
   if (ask.key === 'seg') return segResult(ask, live, today)
+  if (ask.key === 'work') return workResult(ask, live)
   if (ask.key === 'care') {
     // D-786 오늘 화면 '안부 챙길 계약 고객' 칸과 같은 목록 · 같은 순서(급한 것 → 재계약 → 1주년 → 조용한 순)
     const items = careList([...live], today).filter((i) => !ask.care || i.reason === ask.care)
