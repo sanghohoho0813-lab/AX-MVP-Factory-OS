@@ -128,6 +128,8 @@ await ctx.route(`https://${REF}.supabase.co/**`, async (route) => {
   if (path.endsWith('/auth/v1/user')) return route.fulfill(json(session.user))
   // D-162: 내부 OS 접근 등급 — 대표(full)
   if (path.endsWith('/rest/v1/rpc/my_os_access')) return route.fulfill(json('full'))
+  // D-889 AI 비서(대표 권한) — 붙인 파일을 서류함에 넣는 길을 클라우드 모드에서도 본다
+  if (path.endsWith('/rest/v1/rpc/my_capabilities')) return route.fulfill(json(['can_use_owner_ai_workspace']))
   if (path.includes('/storage/v1/object/public/')) {
     publicHits.push(path)
     return route.fulfill({ status: 400, body: 'private bucket' })
@@ -383,6 +385,47 @@ if (await shareBtn.count()) {
   await page.waitForTimeout(800)
 }
 check('D-212 고객에게 공유: 고객 화면 제목 = 현장 사진', shared.length === 1 && shared[0]?.title === '현장 사진', JSON.stringify(shared))
+
+// D-889 · D-883 AI 비서에 붙인 파일 → "서류함에 넣어줘 해당회사" — 클라우드 모드에서 원본이 실제로 저장소에 올라가고 업체 기록(payload)에 칸이 생기는지
+//   (대표가 겪은 것: AI 비서가 "옮겼습니다" 라고만 하고 서류함에는 없었다 — 이 길은 AI 를 부르지 않는다)
+{
+  const pa = await ctx.newPage()
+  const paErrors = []
+  pa.on('pageerror', (e) => paErrors.push(String(e)))
+  const upBefore = uploads.length
+  const patchBefore = patches.length
+  await pa.goto(`${BASE}/assistant`, { waitUntil: 'networkidle' })
+  await pa.getByTestId('assistant-page').waitFor({ timeout: 15000 }).catch(() => {})
+  await pa.waitForTimeout(600)
+  await pa.getByTestId('as-file-input').setInputFiles({ name: '벤처기업확인서_클라우드.txt', mimeType: 'text/plain', buffer: Buffer.from('벤처기업확인서\n기업명: 주식회사 클라우드정밀\n사업자등록번호: 123-45-67890\n확인유형: 혁신성장유형\n유효기간: 2026-12-10 ~ 2029-12-09', 'utf8') })
+  await pa.waitForFunction(() => /벤처기업확인서_클라우드/.test(document.querySelector('[data-testid="as-files"]')?.textContent ?? ''), null, { timeout: 15000 }).catch(() => {})
+  await pa.getByTestId('as-input').fill('서류함에 넣어줘 해당회사')
+  await pa.getByTestId('as-send').click()
+  await pa.waitForFunction(() => [...document.querySelectorAll('[data-testid="as-cmd"]')].some((e) => (e.textContent ?? '').includes('서류함에 넣었어요')), null, { timeout: 60000 }).catch(() => {})
+  await pa.waitForTimeout(500)
+  const thread = (await pa.getByTestId('as-thread').innerText().catch(() => '')) ?? ''
+  const upNew = uploads.slice(upBefore)
+  const savedDoc = Object.entries(row.payload?.documents ?? {}).find(([, d]) => d?.fileName === '벤처기업확인서_클라우드.txt')
+  check('D-889 클라우드: AI 비서 파일 + "서류함에 넣어줘 해당회사" → 서류 속 회사(클라우드정밀)로 서류 올리기 → 저장 뒤 \'넣었어요\'', thread.includes('클라우드정밀(주) 서류 올리기를 열었어요') && thread.includes('클라우드정밀(주) 서류함에 넣었어요'), thread.slice(-300))
+  check('D-889 클라우드: 원본이 저장소에 실제로 올라감(그 업체 폴더) · 업체 기록에 그 칸 · 저장 경로', upNew.length === 1 && upNew[0].startsWith(`${WS}/${CID}/`) && patches.length > patchBefore && !!savedDoc?.[1]?.storagePath && savedDoc[1].received === true, JSON.stringify({ upNew, savedDoc }))
+  check("D-889 클라우드: '원본은 클라우드 연결 뒤에 보관' 안내가 없음(실제로 보관했으므로) · 화면은 AI 비서 그대로", !thread.includes('클라우드 연결 뒤에 보관') && pa.url().includes('/assistant'), pa.url())
+  // 파일 없이 "○○ 서류 올리기 창 열어 줘"(AI 가 내미는 말) → 그 업체 서류 올리기 창이 그 자리에서 열리고, 창에서 고른 파일이 저장소에 올라간다
+  //   (원본이 사라진 대화에서 "넣어줘" 라고 했을 때 열리는 창과 같은 창이다 — e2e/assistant.mjs V4 · V4c)
+  await pa.getByTestId('as-new').click()
+  const up2 = uploads.length
+  await pa.getByTestId('as-input').fill('클라우드정밀 서류 올리기 창 열어 줘')
+  await pa.getByTestId('as-send').click()
+  await pa.getByTestId('bulk-drop').waitFor({ timeout: 15000 }).catch(() => {})
+  const opened = (await pa.getByTestId('bulk-drop').count()) === 1
+  await pa.getByLabel('서류 파일 고르기').setInputFiles({ name: '납세증명서_클라우드.txt', mimeType: 'text/plain', buffer: Buffer.from('납세증명서\n상호: 주식회사 클라우드정밀\n유효기간: 2026-12-31', 'utf8') }).catch(() => {})
+  await pa.waitForFunction(() => [...document.querySelectorAll('[data-testid="as-cmd"]')].some((e) => (e.textContent ?? '').includes('서류함에 넣었어요')), null, { timeout: 60000 }).catch(() => {})
+  await pa.waitForTimeout(500)
+  const t2 = (await pa.getByTestId('as-thread').innerText().catch(() => '')) ?? ''
+  check("D-889 클라우드: \"클라우드정밀 서류 올리기 창 열어 줘\" → 빈 창이 그 자리에서 열림 → 창에서 고른 파일이 저장소에 올라감 · '넣었어요'", opened && uploads.length === up2 + 1 && t2.includes('클라우드정밀(주) 서류함에 넣었어요') && t2.includes('납세증명서_클라우드.txt'), JSON.stringify({ opened, n: uploads.length - up2, tail: t2.slice(-200) }))
+  const paReal = paErrors.filter((e) => !/tesseract\.js@.*worker\.min\.js/.test(e))
+  check('D-889 클라우드: AI 비서 화면 JS 오류 0', paReal.length === 0, paReal.join(' | '))
+  await pa.close()
+}
 
 check('비공개 저장소: 공개 주소를 한 번도 쓰지 않았다', publicHits.length === 0, publicHits.join(' | '))
 // 이 시험 환경은 바깥 CDN 에 못 나간다 — 사진 글자 인식(tesseract) 일꾼을 못 받아 생기는 오류만 뺀다(실제 사용자 PC 는 받는다).

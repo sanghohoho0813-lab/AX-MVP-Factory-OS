@@ -604,6 +604,34 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   const x4 = await page.getByTestId('as-thread').innerText()
   check("X4 파일 없이 \"한솔테크 서류 올리기 창 열어 줘\" → 빈 창 → 닫고 대화에 파일을 붙이기만 하면 이어서 '넣었어요' · AI 부름 0", x4open && x4.includes('서류함에 넣지 않았어요') && x4.includes('한솔테크(주) 서류함에 넣었어요') && x4.includes('납세증명서_한솔.txt') && chatCalls() === cX, { x4open, calls: chatCalls() - cX, tail: x4.slice(-240) })
 
+  // D-889 대표가 겪은 그대로 — 파일을 붙여 물어본 대화(어느 업체에도 묶이지 않음)를 나중에 다시 열어(원본 없음) "넣어줘" 한 마디:
+  //   AI 로 가지 않고, 서류 글 속 회사(한솔테크)로 그 업체 서류 올리기 창을 바로 연다 → 창에서 파일을 고르면 저장
+  await page.getByTestId('as-new').click()
+  await page.getByTestId('as-file-input').setInputFiles({ name: '벤처기업확인서_오후.txt', mimeType: 'text/plain', buffer: Buffer.from('벤처기업확인서\n기업명: 한솔테크(주)\n확인유형: 혁신성장유형\n유효기간: 2026-12-10 ~ 2029-12-09', 'utf8') })
+  await page.waitForFunction(() => /벤처기업확인서_오후/.test(document.querySelector('[data-testid="as-files"]')?.textContent ?? ''), null, { timeout: 15000 }).catch(() => undefined)
+  await send(page, '이 확인서 유효기간이 어떻게 돼')
+  const yUrl = page.url()
+  await page.goto(yUrl.includes('?c=') ? yUrl : BASE + '/assistant', { waitUntil: 'networkidle' })
+  await page.getByTestId('assistant-page').waitFor()
+  await page.waitForTimeout(500)
+  await openList(page)
+  await page.getByTestId('as-list-row').filter({ hasText: '유효기간이 어떻게' }).first().click()
+  await page.waitForTimeout(400)
+  const cY = chatCalls()
+  const nY = await page.getByTestId('as-cmd').count()
+  await page.getByTestId('as-input').fill('넣어줘')
+  await page.getByTestId('as-send').click()
+  await page.waitForFunction((n) => document.querySelectorAll('[data-testid="as-cmd"]').length > n, nY, { timeout: 15000 }).catch(() => undefined)
+  await page.getByTestId('bulk-drop').waitFor({ timeout: 8000 }).catch(() => undefined)
+  const y1 = await page.getByTestId('as-cmd').last().innerText().catch(() => '')
+  check('Y1 파일을 붙여 물어본 대화를 다시 열어(원본 없음 · 묶인 업체 없음) "넣어줘" → 서류 글 속 회사(한솔테크)의 서류 올리기 창이 바로 열림 · AI 부름 0', y1.includes('한솔테크(주) 서류 올리기를 열었어요 — 창에서 파일을 골라 주세요') && y1.includes('서류 속 회사로 찾음') && (await page.getByTestId('bulk-drop').count()) === 1 && chatCalls() === cY, { y1: y1.slice(0, 200), calls: chatCalls() - cY })
+  await page.getByLabel('서류 파일 고르기').setInputFiles({ name: '벤처기업확인서_오후.txt', mimeType: 'text/plain', buffer: Buffer.from('벤처기업확인서\n기업명: 한솔테크(주)\n확인유형: 혁신성장유형\n유효기간: 2026-12-10 ~ 2029-12-09', 'utf8') })
+  await page.waitForFunction(() => [...document.querySelectorAll('[data-testid="as-cmd"]')].at(-1)?.textContent?.includes('서류함에 넣었어요'), null, { timeout: 40000 }).catch(() => undefined)
+  await page.waitForTimeout(400)
+  const y2 = await page.getByTestId('as-cmd').last().innerText().catch(() => '')
+  check("Y2 열린 창에서 파일을 고르면 '한솔테크(주) 서류함에 넣었어요' · 이 대화가 그 업체에 묶임 · AI 부름 0", y2.includes('한솔테크(주) 서류함에 넣었어요') && y2.includes('벤처기업확인서_오후.txt') && (await page.getByTestId('as-client').innerText()).includes('한솔테크') && chatCalls() === cY, y2.slice(0, 200))
+  await shot(page, 'pc-vault-later')
+
   // D-715 녹취록 · 서류 아무 형식이나 — 워드(서류함과 같은 읽기 부품) · 자막(번호 · 시각 줄 빼고) · 녹음 파일은 안내 한 줄
   await page.getByTestId('as-new').click()
   await page.getByTestId('as-file-input').setInputFiles([
