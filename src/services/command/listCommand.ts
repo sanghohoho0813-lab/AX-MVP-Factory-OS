@@ -312,6 +312,14 @@ function spanAsk(t: string): ListAsk | null {
   return null
 }
 
+/** '고객 몇 곳이야' 앞에 조건(꾸미는 말)이 없는가 — '우리 · 전체 · 지금 · 총' 같은 말만 있으면 조건이 없는 것 */
+function plainCount(t: string): boolean {
+  const m = COUNT.exec(t)
+  if (!m) return false
+  const head = t.slice(0, m.index).replace(/(우리|저희|내|전체|모든|모두|전부|총|지금|현재|요즘|오늘|등록된|등록한|관리하는|관리\s*중인|있는|회사|의|은|는|이|가|,)/g, '').replace(/\s+/g, '')
+  return head.length === 0
+}
+
 export function listAsk(text: string): ListAsk | null {
   const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim())
   if (t.length < 5 || t.length > 50) return null
@@ -329,7 +337,9 @@ export function listAsk(text: string): ListAsk | null {
   const stage = STAGE_WORDS.find(([, re]) => re.test(t))
   // 영업 단계 — '2차 미팅 단계 업체 어디야' · '보류한 곳 알려 줘'(잠재고객 · 계약 고객 수는 아래 count 로)
   if (stage && stage[0] !== 'lead' && stage[0] !== 'contracted' && MANY.test(t) && WHICH.test(t)) return { key: 'stage', stage: stage[0], heard: `${SALES_STAGE_LABEL[stage[0]]} 단계 업체` }
-  if (COUNT.test(t)) return { key: 'count', heard: '고객 수' }
+  // D-880 조건이 붙은 '… 업체 몇 곳이야'('서류 덜 받은 업체 몇 곳 · 미수금 있는 업체 몇 곳 · 주주명부 있는 업체 몇 곳')는 고객 수 전체가 아니다 —
+  //   전에는 조건을 버리고 전체 수를 냈다. 꾸미는 말이 없을 때만 고객 수 · 있으면 아래 조건 목록(제목에 n곳)으로 · 모르는 조건이면 받지 않는다(대화로)
+  if (COUNT.test(t) && plainCount(t)) return { key: 'count', heard: '고객 수' }
   // D-786 기한 — '놓치면 끝나는 기한 뭐 있어' · '이번 주 마감 알려 줘'(할 일 · 일정을 묻는 말은 일정 묻기가 먼저 받는다)
   if (DEADLINE.test(t) && !/(재계약|계약\s*(?:기간|만료|종료)|할\s*일|할일|일정)/.test(t)) return { key: 'deadline', heard: '다가오는 마감 · 기한' }
   if (!MANY.test(t) || !WHICH.test(t)) return null

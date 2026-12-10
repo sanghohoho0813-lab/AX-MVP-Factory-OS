@@ -55,6 +55,8 @@ export interface IncomeAsk {
   label: string
   /** 들어올 돈(받기로 한 날이 그 기간) — 아니면 들어온 돈(입금한 날이 그 기간) */
   due?: boolean
+  /** D-881 이름으로 거르기('계약금 · 성공보수 · 강의료') — 매출 줄의 이름에 그 낱말이 든 것만 */
+  word?: string
 }
 
 export interface SpendAsk {
@@ -195,6 +197,8 @@ export function spendResult(ask: SpendAsk, lines: readonly CostLine[]): CommandR
  * 전에는 규칙 답이 없거나('이번 주 매출') 이번 달 숫자로 답했다('다음 주 들어올 돈 · 이번 주 받을 돈'). 새 계산은 없다 —
  * 매출 · 비용 화면의 매출 줄(입금한 날 · 받기로 한 날)을 그 기간으로 걸러 더한다(쓴 돈 D-845 와 같은 방법).
  */
+/** D-881 수금 항목 · 매출 이름 + 받았다는 말('계약금 얼마 들어왔어 · 성공보수 얼마 받았어 · 강의료 얼마 입금됐어') */
+const INCOME_LABEL = /(계약금|착수금|선금|중도금|잔금|성공\s*보수|[가-힣]{2,6}(?:료|비))\s*(?:는|은|이|가|를|을|로|도)?\s*(?:얼마|몇\s*건)\s*(?:나\s*)?(?:들어왔|받았|입금\s*(?:됐|되었|됨)|벌었)/
 const INCOME_SPAN = /(오늘|어제|그저께|그제|엊그제|내일|모레|이번\s*주|금주|지난\s*주|저번\s*주|다음\s*주|담주)/
 const INCOME_WORD = /(매출|수입|들어온\s*(?:돈|거|것|게)|들어왔|벌었|번\s*돈|입금|수금|들어올\s*(?:돈|거|것|게)|들어오는\s*(?:돈|거|것|게)|받을\s*돈|받기로\s*한\s*돈)/
 const INCOME_ASKS = /(얼마|있어|있나|있지|뭐|알려|보여|내역|정리|몇\s*건)/
@@ -202,6 +206,28 @@ const INCOME_NOT = /(썼|쓴\s*돈|비용|지출|나간|나갈|서류|상담|신
 
 export function incomeAsk(text: string, today: string): IncomeAsk | null {
   const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim())
+  // D-881 이름으로 물은 받은 돈 — '계약금 얼마 들어왔어 · 이번 달 성공보수 얼마 받았어 · 강의료 얼마 들어왔어'(전에는 규칙 답 없음 · '성공보수' 는 급여 계산으로 갔다)
+  //   매출 줄(수금 항목 이름 · 직접 적은 매출 이름)에 그 낱말이 든 것만 거른다 · 기간은 말한 대로(안 말했으면 이번 달)
+  const lab = INCOME_LABEL.exec(t)
+  if (lab && t.length <= 40 && !MONEY_NOT.test(t) && !/(썼|쓴\s*돈|지출|나갔|냈어|줬어|보다|(?<!접)대비|비교|평균|왜|못\s*받은|안\s*들어온|미수금?|밀린|들어올|받을|예정)/.test(t)) {
+    const word = lab[1].replace(/\s+/g, '')
+    const y0 = Number(today.slice(0, 4))
+    const m0 = Number(today.slice(5, 7))
+    const dow0 = new Date(`${today}T00:00:00Z`).getUTCDay()
+    const mon0 = addDays(today, -((dow0 + 6) % 7))
+    if (/오늘/.test(t)) return { from: today, to: today, label: '오늘', word }
+    if (/어제/.test(t)) return { from: addDays(today, -1), to: addDays(today, -1), label: '어제', word }
+    if (/(이번\s*주|금주)/.test(t)) return { from: mon0, to: today, label: '이번 주', word }
+    if (/(지난\s*주|저번\s*주)/.test(t)) return { from: addDays(mon0, -7), to: addDays(mon0, -1), label: '지난주', word }
+    if (/(지난\s*달|저번\s*달|전달|전월)/.test(t)) {
+      const [py, pm] = m0 === 1 ? [y0 - 1, 12] : [y0, m0 - 1]
+      return { from: `${py}-${String(pm).padStart(2, '0')}-01`, to: monthLast(py, pm), label: `지난달(${pm}월)`, word }
+    }
+    if (/(올해|금년)/.test(t)) return { from: `${y0}-01-01`, to: today, label: `올해(${y0}년)`, word }
+    if (/(작년|지난\s*해|전년)/.test(t)) return { from: `${y0 - 1}-01-01`, to: `${y0 - 1}-12-31`, label: `작년(${y0 - 1}년)`, word }
+    if (/(분기|반기|다음\s*달|내년|\d{1,2}\s*월)/.test(t)) return null
+    return { from: `${today.slice(0, 7)}-01`, to: today, label: `이번 달(${m0}월)`, word }
+  }
   if (t.length < 6 || t.length > 40 || MONEY_NOT.test(t) || INCOME_NOT.test(t)) return null
   const span = INCOME_SPAN.exec(t)?.[1].replace(/\s+/g, '') ?? ''
   if (!span || !INCOME_WORD.test(t) || !INCOME_ASKS.test(t)) return null
@@ -229,7 +255,7 @@ export function incomeResult(ask: IncomeAsk, lines: readonly { kind: 'received' 
   const want = ask.due ? 'expected' : 'received'
   const seen = new Set<string>()
   const hit = lines
-    .filter((l) => l.kind === want && l.date >= ask.from && l.date <= ask.to)
+    .filter((l) => l.kind === want && l.date >= ask.from && l.date <= ask.to && (!ask.word || l.label.replace(/\s+/g, '').includes(ask.word)))
     // 두 달에 걸친 기간이면 같은 줄이 두 번 읽힐 수 있다 — 한 번만
     .filter((l) => {
       const k = `${l.date}|${l.clientName}|${l.label}|${l.amount}`
@@ -239,17 +265,17 @@ export function incomeResult(ask: IncomeAsk, lines: readonly { kind: 'received' 
     })
     .sort((a, b) => (ask.due ? a.date.localeCompare(b.date) : b.date.localeCompare(a.date)))
   const sum = hit.reduce((acc, l) => acc + l.amount, 0)
-  const what = ask.due ? '들어올 돈' : '들어온 돈'
+  const what = ask.word ? `들어온 ${ask.word}` : ask.due ? '들어올 돈' : '들어온 돈'
   const rows: CommandRow[] = hit.slice(0, 8).map((l) => ({ label: `${Number(l.date.slice(5, 7))}/${Number(l.date.slice(8))}`, value: `${[l.clientName, l.label].filter(Boolean).join(' ')} ${won(l.amount)}` }))
   return {
     kind: 'money',
     ok: true,
-    title: hit.length ? `${ask.label} ${what} ${won(sum)} — ${hit.length}건` : ask.due ? `${ask.label} 들어올 예정인 돈이 없어요` : `${ask.label} 들어온 돈이 없어요`,
+    title: hit.length ? `${ask.label} ${what} ${won(sum)} — ${hit.length}건` : ask.word ? `${ask.label} 들어온 ${ask.word}${particle(ask.word, '이/가')} 없어요` : ask.due ? `${ask.label} 들어올 예정인 돈이 없어요` : `${ask.label} 들어온 돈이 없어요`,
     heard: [`${ask.label} ${what}`],
     rows,
     notes: [
       ...(hit.length > 8 ? [`${hit.length - 8}건 더 있어요 — 매출 · 비용 화면에서 모두 보세요`] : []),
-      ask.due ? '받기로 한 날이 이 기간인 돈이에요(받을 날이 지난 돈은 "못 받은 돈 얼마야" 로)' : '입금한 날이 이 기간인 돈이에요(계약 수금 · 직접 적은 매출)',
+      ask.word ? `이름에 ${quoted(ask.word, '이/가')} 든 줄만 셌어요(입금한 날 기준 · 계약 수금 항목 · 직접 적은 매출)` : ask.due ? '받기로 한 날이 이 기간인 돈이에요(받을 날이 지난 돈은 "못 받은 돈 얼마야" 로)' : '입금한 날이 이 기간인 돈이에요(계약 수금 · 직접 적은 매출)',
       ...(hit.length === 0 && !ask.due ? ["받은 돈은 '○○ 잔금 받았어' 처럼 말하면 적혀요"] : []),
     ],
     links: [{ label: '매출 · 비용 열기', path: '/money' }],
@@ -268,6 +294,18 @@ const prevYm = (ym: string): string => {
 const NET_LEFT =
   /^(이번\s*달|이달|지난\s*달|저번\s*달|전달|\d{1,2}\s*월)(?:에는|에|은|는)?\s*(?:돈\s*(?:은|이)?\s*)?(?:얼마\s*(?:가\s*)?(?:남았|남아|남겼|남지|남는|남나)[가-힣]{0,3}|(?:남는|남은)\s*게\s*얼마[가-힣]{0,3})\s*\??$/
 
+/** 매출 · 번 돈을 묻는 말 앞에 조건(꾸미는 말)이 없는가 — 때 말 · '우리 · 전체 · 총 · 예상 · 실제' 같은 말만 있으면 조건이 없는 것 */
+function plainRevenueHead(t: string): boolean {
+  const m = /(매출|수입|번\s*돈|벌었)/.exec(t)
+  if (!m) return true
+  const head = t
+    .slice(0, m.index)
+    .replace(/(이번\s*달|이달|금월|지난\s*달|저번\s*달|전달|전월|다음\s*달|내달|익월|올해|금년|작년|지난\s*해|전년|20\d{2}\s*년|\d{1,2}\s*월|오늘|어제|그저께|그제|이번\s*주|금주|지난\s*주|저번\s*주|다음\s*주|연간|한\s*해|누적|지금까지|여태|이제까지)/g, '')
+    .replace(/(우리|저희|내|회사|전체|모두|전부|총|예상|실제|순|현재|요즘|에는|에|은|는|이|가|의|도|까지|얼마나|얼마|돈|,)/g, '')
+    .replace(/\s+/g, '')
+  return head.length === 0
+}
+
 export function moneyAsk(text: string, today: string): MoneyAsk | null {
   const t0 = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim())
   const left = NET_LEFT.exec(t0)
@@ -284,6 +322,8 @@ export function moneyAsk(text: string, today: string): MoneyAsk | null {
   if (/(보다|(?<!접)대비|비교)/.test(t) && !/(받을\s*돈|못\s*받은|미수금?|밀린\s*돈)/.test(t)) return null
   // D-868 순위 · 등수를 묻는 말('고객 매출 순위 · 매출 몇 등')은 한 기간의 숫자로 답하지 않는다(전에는 이번 달 매출 한 장을 냈다)
   if (/(순위|랭킹|몇\s*등)/.test(t)) return null
+  // D-881 조건이 붙은 매출('강의 매출 · 정책자금 매출 · 제조업 고객 매출 · 카드 매출 얼마야')은 전체 매출로 답하지 않는다(전에는 조건을 버리고 이번 달 전체를 냈다 — 대화로)
+  if (!plainRevenueHead(t)) return null
   // D-871 평균을 묻는 말('월평균 지출 얼마야 · 이번 달 평균 매출')은 한 달 숫자로 답하지 않는다(전에는 이번 달 숫자를 평균처럼 냈다 — 대화로)
   if (/평균/.test(t)) return null
   // D-845 한 달보다 짧은 기간의 매출 · 남는 돈('오늘 얼마 벌었어 · 이번 주 매출')은 한 달 숫자로 답하지 않는다(D-817 과 같은 까닭 — 대화가 받는다)

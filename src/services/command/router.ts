@@ -119,7 +119,8 @@ export interface PlanContext {
 const CLOSED_VERB = /(열어|열기|켜\s*줘|가\s*줘|가자|이동|보여\s*줘|보여\s*주세요|띄워|만들어|뽑아|써\s*줘|써\s*주세요|작성해|인쇄|출력|보내\s*줘|계산해|초대해|초대하고)/
 const isProModule = (p: CommandPlan): boolean => p.kind === 'salary' || p.kind === 'calc' || p.kind === 'design' || p.kind === 'grants' || (p.kind === 'list' && p.ask.key === 'module') || (p.kind === 'open' && (p.path.startsWith('/tools/') || p.pro === true)) || (p.kind === 'client' && p.ask.kind === 'verdict')
 
-const PAY = /(급여|월급|연봉|보수|실수령|인건비|봉급)/
+// D-881 '성공보수 얼마 받았어' 의 '보수' 는 급여가 아니다(전에는 급여 계산으로 갔다)
+const PAY = /(급여|월급|연봉|(?<!성공\s?)보수|실수령|인건비|봉급)/
 const PAY_DO = /(계산|얼마|맞춰|맞추|최적|적정|세금|실수령|세후|%|퍼센트|프로|부담|떼|공제|줄이|줄여|낮춰|낮추|뽑아|구해|원하|정해|짜\s*줘)/
 const OPEN = /(열어|열기|켜\s*줘|가\s*줘|가자|이동|보여\s*줘|띄워|화면)/
 const TAX_GOAL = /(가지급금|증여|물려|승계|상속|자사주|이익\s*소각|퇴직금|현금\s*(?:가져|빼|인출|마련)|배당)/

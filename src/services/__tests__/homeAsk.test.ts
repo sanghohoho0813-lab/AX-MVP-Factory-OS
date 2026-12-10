@@ -3133,6 +3133,64 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   )
 }
 
+// ---------- D-880 조건이 붙은 '… 업체 몇 곳이야' 는 고객 수 전체가 아니다 ----------
+{
+  const { planCommand } = await import('../command/router')
+  const rd = (q: string) => {
+    const x = planCommand(q, { today: '2026-12-10', clients: [{ id: 'cli_hansol', companyName: '한솔테크(주)' }] })
+    return !x ? 'null' : x.kind === 'list' ? `list:${x.ask.care ?? x.ask.span ?? (x.ask.seg ? 'seg' : x.ask.key)}` : x.kind
+  }
+  const table: [string, string][] = [
+    // 전에는 모두 조건을 버리고 고객 수 전체(계약 고객 n곳 · 잠재고객 n곳)를 냈다
+    ['서류 덜 받은 업체 몇 곳이야', 'list:docs'], ['미수금 있는 업체 몇 곳이야', 'list:unpaid'], ['받을 돈 있는 업체 몇 군데야', 'list:unpaid'], ['재계약 챙길 업체 몇 곳이야', 'list:renewal'], ['오래 연락 안 한 고객 몇 명이야', 'list:quiet'],
+    ['연구소 되는 업체 몇 곳이야', 'list:module'], ['정책자금 되는 고객 몇 곳이야', 'list:module'], ['고객 회신 기다리는 업체 몇 곳이야', 'list:waiting'],
+    // 모르는 조건은 받지 않는다(대화로 — 전체 수를 그 답처럼 내지 않는다)
+    ['주주명부 있는 업체 몇 곳이야', 'null'], ['벤처 인증 있는 업체 몇 곳이야', 'null'], ['특허 있는 고객 몇 곳이야', 'null'],
+    // 조건이 없으면 그대로 고객 수 · 다른 길잡이가 받는 조건은 그쪽
+    ['우리 고객 몇 곳이야', 'list:count'], ['계약 고객 몇 곳이야', 'list:count'], ['잠재고객 몇 곳이야', 'list:count'], ['고객 몇 명이야', 'list:count'], ['전체 업체 몇 곳이야', 'list:count'], ['지금 고객 몇 곳이야', 'list:count'], ['거래처 몇 군데야', 'list:count'], ['우리 고객 총 몇 곳이야', 'list:count'],
+    ['2차 미팅 단계 업체 몇 곳이야', 'list:stage'], ['이번 달 계약한 업체 몇 곳이야', 'list:month'], ['연락처 없는 업체 몇 곳이야', 'list:seg'], ['제조업 고객 몇 곳이야', 'list:seg'],
+  ]
+  const bad = table.filter(([q, w]) => rd(q) !== w).map(([q, w]) => `${q} → ${rd(q)}(바라는 것 ${w})`)
+  check(`D-880 조건이 붙은 '몇 곳' ${table.length}문장 — '서류 덜 받은 · 미수금 있는 · 재계약 챙길 · 연구소 되는 업체 몇 곳이야' 는 그 조건의 목록으로(전에는 고객 수 전체) · 모르는 조건('주주명부 있는 업체 몇 곳')은 받지 않음 · 조건 없는 '고객 몇 곳' 은 그대로`, bad.length === 0, bad)
+}
+
+// ---------- D-881 조건이 붙은 매출은 전체 숫자로 답하지 않는다 · 이름으로 물은 받은 돈 ----------
+{
+  const { planCommand } = await import('../command/router')
+  const { incomeResult } = await import('../command/askCommand')
+  const D = '2026-12-10'
+  const rd = (q: string) => {
+    const x = planCommand(q, { today: D, clients: [{ id: 'cli_hansol', companyName: '한솔테크(주)' }] })
+    if (!x) return 'null'
+    if (x.kind !== 'money') return x.kind
+    const i = x.ask.income
+    return i ? `in:${i.word ?? ''}:${i.from}~${i.to}` : x.ask.spend ? 'spend' : x.ask.months ? 'months' : x.ask.year ? `year:${x.ask.focus}` : `month:${x.ask.ym}:${x.ask.focus}`
+  }
+  const table: [string, string][] = [
+    // 전에는 조건을 버리고 이번 달 전체 매출을 냈다 → 받지 않는다(대화로)
+    ['강의 매출 얼마야', 'null'], ['컨설팅 매출 얼마야', 'null'], ['정책자금 매출 얼마야', 'null'], ['정책자금으로 번 돈 얼마야', 'null'], ['제조업 고객 매출 얼마야', 'null'], ['신규 고객 매출 얼마야', 'null'], ['카드 매출 얼마야', 'null'], ['현금 매출 얼마야', 'null'],
+    // 전에는 한솔테크 매출로(거꾸로) · 급여 계산으로 갔다
+    ['한솔테크 빼고 매출 얼마야', 'null'], ['이번 달 성공보수 얼마야', 'null'],
+    // 이름으로 물은 받은 돈 — 매출 줄의 이름으로 거른다(전에는 규칙 답 없음 · '성공보수' 는 급여 계산)
+    ['성공보수 얼마 받았어', 'in:성공보수:2026-12-01~2026-12-10'], ['계약금 얼마 들어왔어', 'in:계약금:2026-12-01~2026-12-10'], ['이번 달 강의료 얼마 들어왔어', 'in:강의료:2026-12-01~2026-12-10'], ['지난달 잔금 얼마 들어왔어', 'in:잔금:2026-11-01~2026-11-30'],
+    ['올해 성공보수 얼마 받았어', 'in:성공보수:2026-01-01~2026-12-10'], ['이번 주 계약금 얼마 들어왔어', 'in:계약금:2026-12-07~2026-12-10'],
+    // 조건 없는 매출 물음은 그대로
+    ['이번 달 매출 얼마야', 'month:2026-12:revenue'], ['우리 매출 얼마야', 'month:2026-12:revenue'], ['총 매출 얼마야', 'month:2026-12:revenue'], ['11월 매출 얼마야', 'month:2026-11:revenue'], ['다음 달 예상 매출 얼마야', 'month:2027-01:revenue'], ['올해 매출 얼마야', 'year:revenue'],
+    ['지금까지 얼마 벌었어', 'year:revenue'], ['이번 분기 매출 얼마야', 'months'], ['오늘 얼마 벌었어', 'in::2026-12-10~2026-12-10'], ['택시비 얼마 썼어', 'spend'], ['월급 600이면 세금 얼마야', 'salary'], ['대표 보수 얼마가 적정해', 'salary'],
+  ]
+  const bad = table.filter(([q, w]) => rd(q) !== w).map(([q, w]) => `${q} → ${rd(q)}(바라는 것 ${w})`)
+  check(`D-881 돈 물음의 조건 ${table.length}문장 — '강의 매출 · 정책자금 매출 · 제조업 고객 매출 · 카드 매출' 은 전체 매출로 답하지 않음 · '○○ 빼고 매출' 은 그 업체 매출이 아님 · '성공보수 · 계약금 · 강의료 얼마 받았어' 는 그 이름의 받은 돈(급여 계산 아님) · 조건 없는 물음 · 급여 말은 그대로`, bad.length === 0, bad)
+  const line = (date: string, clientName: string, label: string, amount: number) => ({ kind: 'received' as const, date, clientName, label, amount })
+  const lines = [line('2026-12-02', '한솔테크(주)', '계약금', 3_000_000), line('2026-12-08', '다움에너지', '성공 보수', 5_000_000), line('2026-12-09', '', '강의료', 500_000), line('2026-11-20', '한솔테크(주)', '성공보수', 2_000_000)]
+  const succ = incomeResult({ from: '2026-12-01', to: D, label: '이번 달(12월)', word: '성공보수' }, lines)
+  const none = incomeResult({ from: '2026-12-01', to: D, label: '이번 달(12월)', word: '잔금' }, lines)
+  check(
+    "D-881 한 장 — 매출 줄의 이름에 그 낱말이 든 것만(띄어 쓴 '성공 보수' 도 · 다른 달 것은 빼고) · 없으면 없다고 · 세는 기준 한 줄",
+    succ.title === '이번 달(12월) 들어온 성공보수 5,000,000원 — 1건' && /다움에너지 성공 보수 5,000,000원/.test(succ.rows[0]?.value ?? '') && /'성공보수'가 든 줄만/.test((succ.notes ?? []).join(' ')) && none.title === '이번 달(12월) 들어온 잔금이 없어요' && !/다움에너지/.test(succ.aiText ?? ''),
+    [succ.title, succ.rows, succ.notes, none.title],
+  )
+}
+
 // ---------- D-834 말로 끝까지 — 한 번 누르는 판에 '응 · 아니' ----------
 {
   const { confirmSay } = await import('../command/confirmSay')

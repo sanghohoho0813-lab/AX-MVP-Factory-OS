@@ -114,6 +114,8 @@ export function clientAsk(text: string, clients: readonly NamedClient[], aliases
   const isName = (s: string) => s.length >= 2 && (s === full || (s.length >= 3 && full.startsWith(s)) || Object.entries(aliases).some(([a, id]) => id === clientId && normName(a) === s))
   if (isName(said) || isName(said.replace(/(?:은|는|요|이요)$/, ''))) return { kind: 'info', clientId, fields: ALL_FIELDS, heard: `${name} 한눈에`, bare: true }
   if (t.length < 4) return null
+  // D-881 '○○ 빼고 · 제외하고 · 말고' 는 그 업체를 묻는 말이 아니다(전에는 '한솔테크 빼고 매출 얼마야' 가 한솔테크 매출로 답했다 — 거꾸로)
+  if (/(?:빼고|빼면|제외하고|제외하면|제외한|말고|외에|뺀)\s/.test(t)) return null
   // D-830 '○○ 어떤 회사야' — 회사 정보(업종 · 직원 수 · 설립일 · 영업 단계)
   if (/(?:어떤|무슨)\s*(?:회사|업체|곳|데)(?:야|지|예요|에요|인가|였지|더라)?\s*\??$/.test(t)) return { kind: 'info', clientId, fields: ['industry', 'staff', 'founded', 'stage'], heard: `${name} 어떤 회사` }
   // D-773 보낼 문구 — 정해진 안내(약속 · 서류 · 입금 · 첫 인사)나 '보낼 문구' 를 달라는 말만(새로 써야 하는 글은 AI 가)
