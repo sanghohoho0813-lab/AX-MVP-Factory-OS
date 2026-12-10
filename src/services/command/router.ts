@@ -425,6 +425,8 @@ function planAll(raw: string, ctx: PlanContext): CommandPlan | null {
   // 1‴ 보낼 문구(D-773) — '○○ 내일 미팅 안내 문자 보여 줘' 가 일정 묻기 · 업체 화면 열기로 가지 않게 그보다 먼저
   const textAsk = clientId ? clientAsk(scoped, ctx.clients, ctx.aliases ?? {}) : null
   if (textAsk?.kind === 'text') return { kind: 'client', ask: textAsk }
+  // D-875 업무 진행('○○ 업무 뭐 하고 있어 · 끝난 업무 뭐야')이 그 업체 할 일(일정)로 읽히기 전에
+  if (textAsk?.kind === 'info' && textAsk.fields.length === 1 && textAsk.fields[0] === 'work' && !wantsOpen) return { kind: 'client', ask: textAsk }
   // 1⁗′ 상황별 한 장 설계서(D-783) — '○○ 청년 2명 뽑으면 얼마 받아?'('인건비 … 얼마' 가 급여 계산으로 가지 않게 그보다 먼저)
   if (clientId && (!wantsOpen || /설계서/.test(text))) {
     const design = designCommand(scoped, ctx.clients, ctx.aliases ?? {})

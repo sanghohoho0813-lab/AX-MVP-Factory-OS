@@ -11,7 +11,7 @@
  */
 import type { ClientOpsRecord } from '../../types/clientOps'
 import { josa } from '../../lib/josa'
-import { SERVICE_KEYS, isServiceStarted } from '../../content/clientOpsCatalog'
+import { SERVICES, SERVICE_KEYS, SERVICE_STATUS_LABEL, isServiceStarted, isServiceTouched } from '../../content/clientOpsCatalog'
 import { clientOpsProgress, missingDocumentsFor } from '../clientOpsAlerts'
 import { openRequests, requestProgress } from '../docRequests'
 import { contractEndText } from '../contractRenewal'
@@ -28,11 +28,11 @@ import { INSIGHT_TONE_LABEL as TONE_LABEL } from '../insightLabels'
 import type { CommandResult, CommandRow } from './types'
 import { won } from './types'
 
-export type ClientField = 'person' | 'phone' | 'biz' | 'corp' | 'address' | 'next' | 'docs' | 'money' | 'contract' | 'staff' | 'revenue' | 'founded' | 'industry' | 'email' | 'stage'
+export type ClientField = 'person' | 'phone' | 'biz' | 'corp' | 'work' | 'finance' | 'biztype' | 'birth' | 'address' | 'next' | 'docs' | 'money' | 'contract' | 'staff' | 'revenue' | 'founded' | 'industry' | 'email' | 'stage'
 
 export type ClientAsk =
   | { kind: 'verdict'; clientId: string; /** 물어본 모듈 키 — 비면 먼저 제안할 것(위에서 셋) */ modules: string[]; heard: string }
-  | { kind: 'info'; clientId: string; fields: ClientField[]; heard: string; /** D-830 업체 이름만 말한 것 — 찾기 · 다른 대화창은 가로채지 않는다(오늘 대화창 · AI 비서만 한 장) */ bare?: true }
+  | { kind: 'info'; clientId: string; fields: ClientField[]; heard: string; /** D-830 업체 이름만 말한 것 — 찾기 · 다른 대화창은 가로채지 않는다(오늘 대화창 · AI 비서만 한 장) */ bare?: true; /** D-875 업무 진행을 물은 말(어느 업무인지 낱말을 찾는다) */ said?: string }
   /** D-773 보낼 문구 — '○○ 약속 안내 문구 줘' · '○○ 서류 요청 문구 만들어 줘'(보낼 안내 판과 같은 글 · 보내는 것은 사람이) */
   | { kind: 'text'; clientId: string; /** 물어본 안내 종류 — 비면 그 업체에 보낼 것 전부 */ kinds: NoticeKind[]; heard: string }
 
@@ -62,25 +62,31 @@ const FIELD_WORDS: readonly [ClientField, RegExp, string][] = [
   ['biz', /(사업자\s*(?:등록)?\s*번호)/, '사업자등록번호'],
   // D-873 '○○ 법인번호 뭐야' — 회사 정보의 법인등록번호 칸
   ['corp', /(법인\s*(?:등록)?\s*번호)/, '법인등록번호'],
+  // D-875 재무 숫자 — 회사 정보(재무제표에서 확인한 값) 그대로 · 비율은 계산이라 받지 않는다
+  ['finance', /(영업\s*이익|(?:당기\s*)?순이익|(?:총\s*)?자산(?!\s*(?:관리|운용))|부채(?!\s*비율)|재무\s*(?:상태|현황|숫자|제표\s*숫자))\s*(?:이|은|는|가|도|총계)?\s*(?:얼마|어때|알려|보여|몇|어느\s*정도)/, '재무 숫자'],
+  // D-875 법인인지 개인사업자인지
+  ['biztype', /(법인\s*(?:이야|이지|인가|이에요|맞아|인지)\s*(?:개인|\??$)|개인\s*사업자?\s*(?:야|이야|이지|인가|맞아|인지)|법인이야\s*개인이야|사업자\s*(?:유형|형태|종류))/, '사업자 형태'],
+  // D-875 대표 생년월일 — 값은 줄에만(머리 글 · AI 에는 안 간다)
+  ['birth', /(?:대표(?:님|자|이사)?|사장님?)\s*(?:의\s*)?(?:생일|생신|생년월일|나이|몇\s*살|몇\s*년생|연세)/, '대표 생년월일'],
   ['address', /((?<!메일\s?)(?<!홈페이지\s?)(?<!사이트\s?)(?<!블로그\s?)(?<!링크\s?)(?<!웹\s?)주소|어디\s*(?:있|야|에\s*있))/, '주소'],
   ['staff', /(직원\s*(?:수|이|은|는)?\s*(?:몇|얼마나)|직원\s*수|인원\s*(?:수|이)?\s*(?:몇|얼마)?|몇\s*명\s*(?:이야|이지|이에요|있어|일해|다녀|이나)|(?<!매출\s?)규모\s*(?:가|는|이)?\s*(?:어떻게|어느|얼마|어때|알려))/, '직원 수'],
   ['revenue', /(?:연\s*)?매출(?:액)?\s*(?:이|은|는)?\s*(?:얼마|몇|규모|어느\s*정도|알려|어때)|(?<!직원\s?)(?<!인원\s?)규모\s*(?:가|는|이)?\s*(?:어떻게|어느|얼마|어때|알려)/, '매출'],
   ['founded', /(?:설립일?|창업일?|개업일?|업력)\s*(?:이|은|는)?\s*(?:언제|몇|얼마|알려)|몇\s*년\s*(?:차|됐|된|째)|언제\s*(?:설립|창업|개업|만들|생긴|생겼|세운|세웠|시작한\s*(?:회사|업체|곳))|(?:설립|창업|개업)\s*(?:한|된)\s*지\s*(?:얼마|몇)/, '설립일'],
   ['industry', /(업종|업태)\s*(?:이|은|는)?\s*(?:뭐|무엇|알려|어떻게)|무슨\s*(?:일|사업)\s*하는|(?:뭐|뭘|무엇을?)\s*(?:하는|만드는|파는)\s*(?:회사|업체|곳|데)/, '업종'],
-  ['contract', /(계약\s*(?:기간)?\s*(?:이|은|는)?\s*(?:며칠|얼마나|몇\s*(?:일|주|달|개월))\s*남|계약\s*(?:기간|만료|종료|끝)|재계약|계약(?:이|은)?\s*언제\s*(?:끝|까지|했|한|됐|된)|언제\s*계약|계약\s*(?:일|날짜|한\s*날)\s*(?:이|은|는)?\s*(?:언제|알려|뭐))/, '계약 기간'],
+  ['contract', /(계약\s*한\s*지\s*(?:얼마|며칠|몇)|계약\s*(?:기간)?\s*(?:이|은|는)?\s*(?:며칠|얼마나|몇\s*(?:일|주|달|개월))\s*남|계약\s*(?:기간|만료|종료|끝)|재계약|계약(?:이|은)?\s*언제\s*(?:끝|까지|했|한|됐|된)|언제\s*계약|계약\s*(?:일|날짜|한\s*날)\s*(?:이|은|는)?\s*(?:언제|알려|뭐))/, '계약 기간'],
   // D-812 영업 단계 — '○○ 영업 단계 뭐야' · '○○ 지금 어느 단계야'(영업 보드의 그 칸 이름 그대로)
   // D-854 '○○ 계약했어? · 계약한 업체야?' 는 묻는 말이다(물음표 · 묻는 말끝) — 영업 단계 한 줄('○○ 계약했어' 라고 말한 것은 계약 완료 창 · D-808)
   ['stage', /(영업\s*단계|(?:어느|무슨|몇)\s*단계|단계\s*(?:가|는|이)?\s*(?:뭐|어디|어느|어떻게\s*돼|알려)|보드\s*(?:어디|어느\s*칸)|계약\s*(?:했|됐)(?:어요?|나요?|니|는지|습니까)?\s*\?|계약\s*(?:한|된)\s*(?:업체|곳|고객|데)\s*(?:야|이야|니|인가|맞아|맞지|인지))/, '영업 단계'],
   ['next', /(다음\s*(?:약속|미팅|할\s*일|일정|연락)|(?:약속|미팅|방문|상담)\s*(?:이|은|는|일정(?:이|은)?)?\s*언제|언제\s*(?:만나|미팅|약속|가|보기로|뵙기로))/, '다음 할 일'],
-  ['money', /((?:준|낸|보낸|받은|입금한)\s*돈|언제\s*(?:돈|입금|잔금|대금)|(?:돈|잔금|대금)\s*(?:은|을|이)?\s*언제|받을\s*돈|미수금?|잔금|수금|입금|계약금|성공\s*보수|돈\s*(?:은|이)?\s*들어왔|얼마\s*(?:남|받|들어)|계약\s*금액|수수료\s*(?:가|는|이)?\s*(?:얼마|어떻게))/, '받을 돈'],
+  ['money', /((?:총|전부|모두|다\s*합쳐)\s*얼마\s*(?:에\s*)?계약|계약\s*총액|남은\s*(?:돈|금액|잔액)|(?:준|낸|보낸|받은|입금한)\s*돈|언제\s*(?:돈|입금|잔금|대금)|(?:돈|잔금|대금)\s*(?:은|을|이)?\s*언제|받을\s*돈|미수금?|잔금|수금|입금|계약금|성공\s*보수|돈\s*(?:은|이)?\s*들어왔|얼마\s*(?:남|받|들어)|계약\s*금액|수수료\s*(?:가|는|이)?\s*(?:얼마|어떻게))/, '받을 돈'],
   // D-825 서류 이름으로 물어도('○○ 등기부등본 서류함에 있어 · 사업자등록증 어디 있어') 서류 한 줄 — 예전에는 '어디 있어' 가 주소로 읽혔다
-  ['docs', /(서류).{0,12}(남|덜|안\s*받|못\s*받|뭐|무엇|몇|받았|받아야|부족|빠진|현황|상태|다\s*(?:받|왔))|(?:받을|받아야\s*할|안\s*받은|못\s*받은)\s*서류|(?:서류|등기부|등본|증명서|등록증|명부|재무제표|확인서|인정서).{0,10}(?:어디\s*(?:있|에\s*있)|있어\??$|있나\??$|들어왔|올라왔|받았나\??$|받았는지|받았니\??$|받았을까|왔나\??$|왔는지|도착했나)/, '서류'],
+  ['docs', /(서류).{0,12}(남|덜|안\s*받|못\s*받|뭐|무엇|몇|받았|받아야|부족|빠진|현황|상태|다\s*(?:받|왔))|(?:받을|받아야\s*할|안\s*받은|못\s*받은)\s*서류|서류\s*(?:를|은|는)?\s*언제\s*(?:요청|부탁)|서류\s*(?:를\s*)?(?:요청|부탁)한\s*지|(?:서류|등기부|등본|증명서|등록증|명부|재무제표|확인서|인정서|계약서|정관).{0,10}(?:어디\s*(?:있|에\s*있)|있어\??$|있나\??$|들어왔|올라왔|받았어\s*\?|받았나\??$|받았는지|받았니\??$|받았을까|왔나\??$|왔는지|도착했나)/, '서류'],
 ]
 const ALL_FIELDS: ClientField[] = ['person', 'phone', 'next', 'docs', 'money']
 /** 판정을 묻는 말 */
 const VERDICT_ASK = /(돼\??$|돼\?|되나|될까|되는지|가능|(?:받을|만들|세울|설립할|신청할|할)\s*수|해당|맞아\??|판정|자격|대상(?:이야|인가|이 되))/
 /** 모듈을 가리지 않고 '무엇부터' */
-const PROPOSE = /(뭐부터\s*제안|뭘\s*먼저\s*제안|먼저\s*제안할|뭘\s*제안|제안할\s*(?:거|것|게)|뭐가\s*맞|맞는\s*(?:모듈|제도|지원)|받을\s*수\s*있는\s*(?:거|게|것|지원))/
+const PROPOSE = /(맞춤\s*추천\s*(?:이|은|는)?\s*(?:뭐|알려|보여)|(?:뭐|뭘)\s*추천(?:해|하|할)|뭐부터\s*제안|뭘\s*먼저\s*제안|먼저\s*제안할|뭘\s*제안|제안할\s*(?:거|것|게)|뭐가\s*맞|맞는\s*(?:모듈|제도|지원)|받을\s*수\s*있는\s*(?:거|게|것|지원))/
 // D-854 '○○ 상황 알려 줘 · 진행 상황 · 근황 · 요즘 어떻게 돼 가' 도 한눈에(전에는 규칙 답 없음)
 const GENERAL = /(현황|상태|요약|브리핑|어때\??$|정보|한눈에|어디까지\s*(?:진행|왔|됐|갔|했)|(?:^|\s)(?:상황|근황)(?=\s|$|[이은는을도])|진행\s*(?:상황|사항)|어떻게\s*(?:돼|되)\s*(?:가|고\s*있|어\s*가))/
 /**
@@ -88,6 +94,11 @@ const GENERAL = /(현황|상태|요약|브리핑|어때\??$|정보|한눈에|어
  * 무엇을 **제안**할지 묻는 말(PROPOSE)과 모듈을 말한 말('정책자금 뭐부터 해야 해')은 여기가 아니다.
  */
 const LEFT_ASK = /(?:뭐|뭘|무엇을?)\s*(?:부터\s*)?(?:해야|하면)\s*(?:돼|해|하지|할까|되지|되나|될까|하나)|뭐부터\s*(?:해|하)|(?:뭐|뭐가|무엇이)\s*남았|남은\s*(?:일|거|것|게)\s*(?:이|가|은|는)?\s*(?:뭐|있|알려|보여)|할\s*(?:일|거|것)\s*(?:이|가|은|는)?\s*(?:뭐\s*남|남았)/
+
+/** D-875 업무 진행을 묻는 말 */
+const WORK_ASK = /(업무\s*(?:가|는|은)?\s*(?:뭐|무엇|몇|어디까지|어떻게\s*(?:돼|되)|현황|목록|알려|보여)|(?:끝난|끝낸|완료한|완료된|진행\s*중인|하고\s*있는|맡은)\s*업무|(?:진행\s*중인|맡은)\s*(?:일|거|것|건|게)\s*(?:이|가|은|는)?\s*(?:뭐|무엇|몇|알려|보여|있어)|(?:무슨|어떤)\s*(?:일|업무)\s*(?:을|를)?\s*(?:맡|하기로\s*했))/
+const WORK_NAMED = /(어디까지\s*(?:했|됐|왔|갔|진행)|진행\s*(?:상황|단계|사항|현황|률)|얼마나\s*(?:됐|진행|남았)|끝났어\s*\?|끝났나|끝났는지|시작했어\s*\?|시작했나)/
+const VERDICT_ONLY = /(돼\??$|되나|될까|가능|받을\s*수|해당|자격|대상)/
 
 /** 이 말이 업체 한 곳에 대한 물음인가 — 아니면 null */
 export function clientAsk(text: string, clients: readonly NamedClient[], aliases: Readonly<Record<string, string>> = {}): ClientAsk | null {
@@ -127,17 +138,23 @@ export function clientAsk(text: string, clients: readonly NamedClient[], aliases
   //   까닭 · 조언 꼴 — '직원 수가 왜 줄었지 · 잔금 독촉해도 될까 · 매출 얼마나 올려야 해 · 주소로 뭐 보내면 좋을까 · 다음 약속 언제로 잡을까 · 미팅 때 뭐 가져가야 해 · 대표 성격 어때'
   if (/((?:^|\s)왜(?:\s|$)|[가-힣]왜\s|해도\s*(?:될까|돼\??$|되나|괜찮)|얼마나\s*(?:더\s*)?(?:올려|늘려|줄여|받아|내)야|(?:하면|보내면|가면|쓰면|내면|주면)\s*(?:좋|될)|언제(?:로|쯤)?\s*(?:잡을까|할까|하는\s*게|달라고|보낼까|갈까)|(?:으로|로)\s*(?:뭐|뭘|무엇을?)\s*(?:보내|조회|할\s*수|해야)|가져가야|챙겨\s*가야|준비해야|달라고\s*해야|성격|성향|스타일|분위기|인상이)/.test(t)) return null
   const modules = [...new Set(intentsOf(t).flatMap((k) => INTENT_MODULES[k] ?? []))]
+  // D-875 업무 진행 — '○○ 업무 뭐 하고 있어 · 무슨 일 맡았지 · 끝난 업무 뭐야 · 정책자금 어디까지 했어 · 연구소 진행 상황'(전에는 그 업체 할 일로 읽히거나 규칙 답 없음)
+  //   업체 화면 › 업무 탭의 칸(상태 · 목표일 · 다음 할 일) 그대로. 모듈 이름 없이 '어디까지 했어' 는 예전대로 한눈에
+  if (WORK_ASK.test(t) || (modules.length > 0 && WORK_NAMED.test(t) && !VERDICT_ONLY.test(t))) return { kind: 'info', clientId, fields: ['work'], heard: `${name} 업무 진행`, said: t }
   // '이번 달 · 지난달 · 이번 주 매출' 은 내 돈 이야기(돈 한 장)다 — 업체 매출(재무제표의 한 해 매출)로 읽지 않는다(D-792 · 골라 둔 업체가 있어도)
   const myMoney = /(이번\s*달|지난\s*달|저번\s*달|이번\s*주|지난\s*주|오늘|금월)/.test(t)
   // D-825 서류가 어디 있냐는 말은 주소가 아니다
   const docTalk = /(서류|등기부|등본|증명서|등록증|명부|재무제표|확인서|인정서|서류함|폴더|파일)/.test(t)
-  const fields = FIELD_WORDS.filter(([f, re]) => re.test(t) && !(f === 'revenue' && myMoney) && !(f === 'address' && docTalk))
+  // D-875 생일 선물 · 축하 글을 묻는 말은 생년월일 한 줄이 아니다(대화로)
+  const giftTalk = /(선물|축하|파티|케이크|뭐가\s*좋|뭘\s*(?:드리|보내|사|줄))/.test(t)
+  const fields = FIELD_WORDS.filter(([f, re]) => re.test(t) && !(f === 'revenue' && myMoney) && !(f === 'address' && docTalk) && !(f === 'birth' && giftTalk) && !(f === 'docs' && /(양식|샘플|템플릿|서식|초안)/.test(t)))
   // 모듈 서류('정책자금 서류 뭐 받아야 해')는 그 모듈 준비 이야기 — 대화가 답한다
   if (modules.length && fields.some(([f]) => f === 'docs')) return null
   if (!modules.length && fields.length) return { kind: 'info', clientId, fields: fields.map(([f]) => f), heard: `${name} ${fields.map(([, , w]) => w).join(' · ')}` }
   if (TALKY.test(t)) return null
   if (modules.length && VERDICT_ASK.test(t) && !/얼마|몇\s*(?:명|억|만)|\d/.test(t)) return { kind: 'verdict', clientId, modules, heard: `${name} 모듈 판정` }
-  if (!modules.length && PROPOSE.test(t)) return { kind: 'verdict', clientId, modules: [], heard: `${name} 먼저 제안할 것` }
+  // D-875 '○○ 선물 뭐 추천해 · 식당 추천해 줘' 는 제안할 제도를 묻는 말이 아니다
+  if (!modules.length && PROPOSE.test(t) && !/(선물|메뉴|식당|맛집|책|영상|노래|장소|카페|옷)/.test(t)) return { kind: 'verdict', clientId, modules: [], heard: `${name} 먼저 제안할 것` }
   if (!modules.length && LEFT_ASK.test(t)) return { kind: 'info', clientId, fields: ['next', 'docs', 'money'], heard: `${name} 남은 일` }
   if (!modules.length && GENERAL.test(t)) return { kind: 'info', clientId, fields: ALL_FIELDS, heard: `${name} 한눈에` }
   return null
@@ -185,6 +202,49 @@ export function clientInfoResult(ask: Extract<ClientAsk, { kind: 'info' }>, reco
     } else if (f === 'corp') {
       rows.push({ label: '법인등록번호', value: record.corporateNumber.trim() || '아직 안 적었어요', strong: only })
       heads.push('법인등록번호')
+    } else if (f === 'work') {
+      // D-875 업무 탭의 칸 그대로 — 적어 둔 업무만(상태 · 목표일 · 다음 할 일). 말에 업무 이름이 있으면 그 줄을 굵게 · 맨 위로
+      const said = (ask.said ?? '').replace(/\s+/g, '')
+      const touched = SERVICES.filter((m) => isServiceTouched(record.services[m.key]))
+      const named = (m: { label: string; shortLabel: string }) => [m.label, m.shortLabel].some((l) => l && l.replace(/[\s·/()]/g, '').length >= 2 && said.includes(l.replace(/[\s·/()]/g, '').slice(0, 4)))
+      // '끝난 업무 뭐야' 는 완료한 줄을 · '진행 중인 거 뭐야' 는 진행 중인 줄을 굵게 · 위로
+      const wantDone = /(끝난|끝낸|완료)/.test(said)
+      const wantDoing = /(진행중|하고있는)/.test(said)
+      const picked = (m: { key: string; label: string; shortLabel: string }) => {
+        const st = record.services[m.key].status
+        return named(m) || (wantDone && st === 'done') || (wantDoing && (st === 'in_progress' || st === 'waiting_client'))
+      }
+      const sorted = [...touched].sort((a, b) => Number(picked(b)) - Number(picked(a)))
+      for (const m of sorted.slice(0, 8)) {
+        const st = record.services[m.key]
+        const due = md(st.dueDate)
+        rows.push({ label: m.label, value: `${SERVICE_STATUS_LABEL[st.status]}${due ? ` · 목표 ${due}` : ''}${st.nextStep.trim() ? ` · 다음: ${st.nextStep.trim().slice(0, 40)}` : ''}`, strong: picked(m) || (only && sorted.length === 1) })
+      }
+      if (sorted.length > 8) notes.push(`그 밖에 ${sorted.length - 8}개 — 업무 탭에서 볼 수 있어요`)
+      if (!touched.length) notes.push('업무 칸에 적어 둔 것이 아직 없어요 — 업체 화면 › 업무 탭에서 상태 · 다음 할 일을 적으면 여기서 보여요')
+      const doing = touched.filter((m) => record.services[m.key].status === 'in_progress' || record.services[m.key].status === 'waiting_client').length
+      const done = touched.filter((m) => record.services[m.key].status === 'done').length
+      heads.push(touched.length ? `업무 ${touched.length}개 · 진행 ${doing} · 완료 ${done}` : '적어 둔 업무 없음')
+    } else if (f === 'finance') {
+      // D-875 재무 숫자 — 모듈이 쓰는 값 그대로(clientFacts · 재무제표에서 확인한 것). 모르면 모른다고
+      const facts = clientFacts(record, new Date(`${today}T00:00:00`))
+      const fin: [string, typeof facts.revenue][] = [['매출', facts.revenue], ['영업이익', facts.operatingProfit], ['순이익', facts.netIncome], ['자산', facts.totalAssets], ['부채', facts.totalLiabilities]]
+      const known = fin.filter(([, v]) => v)
+      for (const [label, v] of known) rows.push({ label: `${label}${v!.asOf ? `(${v!.asOf})` : ''}`, value: `${formatWon(v!.won)}${v!.estimated ? ' · 예상값' : ''}` })
+      if (!known.length) notes.push('재무 숫자를 아직 몰라요 — 재무제표를 서류함에 올리면 채워져요')
+      else if (known.length < fin.length) notes.push(`${fin.filter(([, v]) => !v).map(([l]) => l).join(' · ')}은 아직 몰라요`)
+      heads.push(known.length ? `재무 숫자 ${known.length}가지` : '재무 숫자 모름')
+    } else if (f === 'biztype') {
+      const facts = clientFacts(record, new Date(`${today}T00:00:00`))
+      const label = facts.businessType === 'corporation' ? '법인' : facts.businessType === 'individual' ? '개인사업자' : ''
+      rows.push({ label: '사업자 형태', value: label || '아직 몰라요 — 사업자등록번호 · 법인등록번호를 적으면 알 수 있어요', strong: only })
+      heads.push(label || '사업자 형태 모름')
+    } else if (f === 'birth') {
+      // 값은 줄에만 — 머리 글에는 쓰지 않는다
+      const facts = clientFacts(record, new Date(`${today}T00:00:00`))
+      const b = record.representativeBirth?.trim() || facts.representativeBirth
+      rows.push({ label: '대표 생년월일', value: b ? `${b}${facts.representativeAge !== null ? ` · 만 ${facts.representativeAge}세` : ''}` : '아직 안 적었어요', strong: only })
+      heads.push('대표 생년월일')
     } else if (f === 'address') {
       rows.push({ label: '주소', value: record.businessAddress.trim() || '아직 안 적었어요', strong: only })
       heads.push('주소')
@@ -239,7 +299,7 @@ export function clientInfoResult(ask: Extract<ClientAsk, { kind: 'info' }>, reco
       heads.push(`지금 받을 돈 ${won(m.now)}`)
     }
   }
-  const tab = ask.fields.includes('docs') ? 'docs' : ask.fields.includes('money') ? 'fees' : ''
+  const tab = ask.fields.includes('docs') ? 'docs' : ask.fields.includes('money') ? 'fees' : ask.fields.includes('work') ? 'work' : ''
   return {
     kind: 'client-info',
     ok: true,
@@ -249,7 +309,7 @@ export function clientInfoResult(ask: Extract<ClientAsk, { kind: 'info' }>, reco
     rows: rows.slice(0, 20),
     ...(notes.length ? { notes } : {}),
     ...(call ? { call: { label: '전화 걸기', tel: call } } : {}),
-    links: [{ label: tab === 'docs' ? '서류함 열기' : tab === 'fees' ? '돈 탭 열기' : '업체 화면 열기', path: `/ops/clients/${encodeURIComponent(record.id)}${tab ? `?tab=${tab}` : ''}` }],
+    links: [{ label: tab === 'docs' ? '서류함 열기' : tab === 'fees' ? '돈 탭 열기' : tab === 'work' ? '업무 탭 열기' : '업체 화면 열기', path: `/ops/clients/${encodeURIComponent(record.id)}${tab ? `?tab=${tab}` : ''}` }],
     aiText: '',
   }
 }

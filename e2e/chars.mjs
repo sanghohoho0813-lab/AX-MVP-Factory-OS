@@ -167,6 +167,10 @@ for (const vp of [
   { tag: 'phone', width: 390, height: 844, col: 4 },
 ]) {
   const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, isMobile: vp.width < 768, hasTouch: vp.width < 768, locale: 'ko-KR', timezoneId: 'Asia/Seoul' })
+  // D-876 시계를 못 박는다 — 견본(e2e/seed.mjs)의 날짜는 2026-09-04 에 묶여 있어 진짜 오늘로 재면 '○일 지남' 글자 수가 날마다 자란다.
+  //   2026-12-10 에 '99일 지남' 이 '100일 지남' 이 되면서 업체 · 계약 수금(휴대폰)이 150 → 151자로 넘쳤다(화면은 그대로인데 달력만 바뀜).
+  //   한도는 그대로 두고, 마지막으로 녹색이던 날로 재는 날을 고정한다(타이머는 그대로 흐른다).
+  await ctx.clock.setFixedTime(new Date('2026-12-09T12:00:00+09:00'))
   const page = await ctx.newPage()
   const errs = []
   page.on('pageerror', (e) => errs.push(String(e).slice(0, 160)))

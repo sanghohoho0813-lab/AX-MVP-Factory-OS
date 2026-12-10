@@ -45,7 +45,8 @@ export type FollowContext = PlanContext & {
 const WINDOW_MS = 10 * 60 * 1000
 
 /** 때를 가리키는 말(앞 물음에서 찾아 바꿀 것) */
-const PERIOD = '(?:오늘|내일|모레|글피|어제|그저께|그제|이번\\s*주|다음\\s*주|담주|지난\\s*주|저번\\s*주|이번\\s*달|지난\\s*달|저번\\s*달|다음\\s*달|올해|작년|[월화수목금토일]요일|\\d{1,2}\\s*월(?:\\s*\\d{1,2}\\s*일)?)'
+// D-876 분기 · 반기 · 작년 달도 때 말이다('이번 분기 매출 얼마야' ▶ '지난 분기는? · 비용은?' — 전에는 이어받지 못하거나 '비용은?' 이 이번 달로 답했다) · 긴 말부터
+const PERIOD = '(?:(?:작년|올해)\\s*[1-4]\\s*분기|(?:이번|지난|저번|전)\\s*분기|[1-4]\\s*분기|(?:작년|올해)\\s*(?:상반기|하반기)|상반기|하반기|작년\\s*\\d{1,2}\\s*월|작년\\s*(?:같은\\s*달|이맘때)|오늘|내일|모레|글피|어제|그저께|그제|이번\\s*주|다음\\s*주|담주|지난\\s*주|저번\\s*주|이번\\s*달|지난\\s*달|저번\\s*달|다음\\s*달|올해|작년|[월화수목금토일]요일|\\d{1,2}\\s*월(?:\\s*\\d{1,2}\\s*일)?)'
 /** 때만 말한 이어 묻기 — '내일은?' · '지난달은' · '금요일도' */
 const PERIOD_ONLY = new RegExp(`^(?:그럼\\s*|그러면\\s*)?(${PERIOD})(?:은|는|도|엔|에는|에)?(?:요)?\\s*\\??$`)
 const PERIOD_IN = new RegExp(PERIOD)
@@ -307,6 +308,13 @@ export function followUp(raw: string, last: LastSay | null, now: number, ctx: Fo
   const topic = TOPIC_ONLY.exec(t)
   if (!mine && topic && lastPlan?.kind === 'money' && !TOPIC_NOT.test(topic[1].trim()) && !PERIOD_ONLY.test(t)) {
     const word = topic[1].trim()
+    // D-876 견준 말 뒤에는 견준 답으로 — '지난달보다 매출 늘었어' ▶ '비용은? · 식비는?' → '지난달보다 비용 늘었어'
+    //   (전에는 '지난달 비용 얼마야' 한 기간의 숫자로 답했다 · 못 바꾸면 이어받지 않는다)
+    if (lastPlan.ask.compare) {
+      const swapped = last.q.replace(/(매출|수입|들어온\s*돈|번\s*돈|비용|지출|쓴\s*돈|나간\s*돈|남는\s*돈|남은\s*돈|순이익|이익|[가-힣]{1,6}(?:비|값|료))/, word)
+      const plan = swapped !== last.q ? planCommand(swapped, ctx) : null
+      return plan?.kind === 'money' && plan.ask.compare && JSON.stringify(plan) !== JSON.stringify(lastPlan) ? { text: swapped, why: 'topic' } : null
+    }
     const when = PERIOD_IN.exec(last.q)?.[0] ?? ''
     const earn = TOPIC_EARN.test(word)
     const tries = earn ? [`${when} ${word} 얼마야`] : TOPIC_SPEND.test(word) ? [`${when} ${word} 얼마 썼어`] : []

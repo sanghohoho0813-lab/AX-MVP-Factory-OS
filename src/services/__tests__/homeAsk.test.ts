@@ -2954,6 +2954,96 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   )
 }
 
+// ---------- D-875 업체 한 줄 넓히기 — 업무 진행 · 재무 숫자 · 법인/개인 · 대표 생년월일 ----------
+{
+  const { planCommand } = await import('../command/router')
+  const { clientAsk, clientInfoResult } = await import('../command/clientCommand')
+  const { SERVICES } = await import('../../content/clientOpsCatalog')
+  const D = '2026-12-10'
+  const clients = [{ id: 'cli_hansol', companyName: '한솔테크(주)' }]
+  const rd = (q: string) => {
+    const x = planCommand(q, { today: D, clients })
+    if (!x) return 'null'
+    if (x.kind === 'client') return x.ask.kind === 'info' ? (x.ask.fields.length > 4 ? 'info:all' : `info:${x.ask.fields.join('+')}`) : x.ask.kind
+    if (x.kind === 'schedule') return 'schedule'
+    return x.kind
+  }
+  const table: [string, string][] = [
+    // 업무 진행 — 전에는 그 업체 할 일(일정)로 읽히거나 규칙 답 없음
+    ['한솔테크 업무 뭐 하고 있어', 'info:work'], ['한솔테크 무슨 일 맡았지', 'info:work'], ['한솔테크 진행 중인 거 뭐야', 'info:work'], ['한솔테크 업무 몇 개야', 'info:work'], ['한솔테크 끝난 업무 뭐야', 'info:work'],
+    ['한솔테크 정책자금 어디까지 했어', 'info:work'], ['한솔테크 정책자금 진행 상황 알려 줘', 'info:work'], ['한솔테크 연구소 어디까지 됐어', 'info:work'],
+    // 재무 숫자 · 법인/개인 · 대표 생년월일
+    ['한솔테크 영업이익 얼마야', 'info:finance'], ['한솔테크 순이익 얼마야', 'info:finance'], ['한솔테크 자산 얼마야', 'info:finance'], ['한솔테크 법인이야 개인이야', 'info:biztype'], ['한솔테크 법인이야?', 'info:biztype'],
+    ['한솔테크 대표님 생일 언제야', 'info:birth'], ['한솔테크 대표 나이 몇 살이야', 'info:birth'], ['한솔테크 대표님 몇 년생이야', 'info:birth'],
+    // 돈 · 계약 · 서류 낱말 넓히기 · 먼저 제안할 것
+    ['한솔테크 총 얼마 계약했어', 'info:money'], ['한솔테크 남은 돈 얼마야', 'info:money'], ['한솔테크 계약한 지 얼마나 됐어', 'info:contract'], ['한솔테크 계약서 있어?', 'info:docs'], ['한솔테크 재무제표 받았어?', 'info:docs'],
+    ['한솔테크 서류 언제 요청했지', 'info:docs'], ['한솔테크 서류 요청한 지 며칠 됐어', 'info:docs'], ['한솔테크 맞춤 추천 뭐야', 'verdict'], ['한솔테크 뭐 추천해', 'verdict'],
+  ]
+  const bad = table.filter(([q, w]) => rd(q) !== w).map(([q, w]) => `${q} → ${rd(q)}(바라는 것 ${w})`)
+  check(`D-875 업체 한 줄 ${table.length}문장 — 업무 진행('업무 뭐 하고 있어 · 정책자금 어디까지 했어' — 전에는 그 업체 할 일 · 답 없음) · 재무 숫자 · 법인/개인 · 대표 생년월일 · 총 계약 · 남은 돈 · 계약한 지 · 서류 요청한 지 · 맞춤 추천`, bad.length === 0, bad)
+  const kept: [string, string][] = [
+    ['한솔테크 정책자금 돼?', 'verdict'], ['한솔테크 정책자금 받을 수 있어?', 'verdict'], ['한솔테크 업무 추가해 줘', 'null'], ['한솔테크 어디까지 했어', 'info:all'], ['한솔테크 진행 상황 알려 줘', 'info:all'], ['한솔테크 할 일 뭐 있어', 'schedule'],
+    ['한솔테크 순이익 늘리려면 어떻게 해', 'null'], ['한솔테크 자산 관리 어떻게 해', 'null'], ['한솔테크 부채비율 얼마야', 'null'], ['한솔테크 대표님 생일 선물 뭐가 좋아', 'null'], ['한솔테크 대표님 생일 축하 문자 써 줘', 'null'],
+    ['한솔테크 영업이익 왜 줄었어', 'null'], ['한솔테크 선물 뭐 추천해', 'null'], ['한솔테크 대표 이름 뭐야', 'info:person'], ['한솔테크 남은 일 뭐야', 'info:next+docs+money'], ['한솔테크 계약 언제 끝나', 'info:contract'], ['한솔테크 매출 얼마야', 'info:revenue'],
+  ]
+  const badKept = kept.filter(([q, w]) => rd(q) !== w).map(([q, w]) => `${q} → ${rd(q)}(바라는 것 ${w})`)
+  check(`D-875 그대로인 말 ${kept.length}문장 — 판정 · 시키는 말 · 한눈에 · 그 업체 할 일 · 방법 · 까닭 · 비율 · 선물 · 축하 글은 예전 그대로`, badKept.length === 0, badKept)
+  // 한 장 — 업무 탭의 칸 그대로
+  const keys = SERVICES.map((m) => m.key)
+  const st = (status: string, dueDate = '', nextStep = '') => ({ status, dueDate, nextStep, note: '', startedAt: null, completedAt: null, waitingSince: null })
+  const rec = normalizeClientOps({ id: 'cli_hansol', companyName: '한솔테크(주)', status: 'active', corporateNumber: '110111-1234567', representativeBirth: '1970-12-24', services: { policyFund: st('in_progress', '2026-12-20', '사업계획서 초안 보내기'), patent: st('done'), venture: st('waiting_client', '', '확인서 사본 받기') } } as never)
+  const empty = normalizeClientOps({ id: 'c2', companyName: '다움에너지', status: 'active' } as never)
+  const run = (q: string, r = rec) => {
+    const a = clientAsk(q, [{ id: r.id, companyName: r.companyName }])
+    return a?.kind === 'info' ? clientInfoResult(a, r, D) : null
+  }
+  const work = run('한솔테크 정책자금 어디까지 했어')
+  const done = run('한솔테크 끝난 업무 뭐야')
+  const none = run('다움에너지 업무 뭐 하고 있어', empty)
+  const biz = run('한솔테크 법인이야?')
+  const birth = run('한솔테크 대표님 생일 언제야')
+  const fin = run('한솔테크 영업이익 얼마야')
+  check(
+    "D-875 한 장 — 업무 탭의 상태 · 목표일 · 다음 할 일 그대로(물은 업무가 맨 위 굵게 · '끝난 업무' 는 완료한 줄이 위) · 적어 둔 업무가 없으면 없다고 · 법인/개인 · 생년월일 값은 줄에만(머리 글에 0) · 재무 숫자를 모르면 모른다고 · AI 에 안 넘김",
+    keys.includes('policyFund') && work?.title === '한솔테크(주) — 업무 3개 · 진행 2 · 완료 1' && /^정책자금/.test(work.rows[0]?.label ?? '') && work.rows[0]?.value === '진행 중 · 목표 12/20 · 다음: 사업계획서 초안 보내기' && work.rows[0]?.strong === true &&
+      /특허/.test(done?.rows[0]?.label ?? '') && done?.rows[0]?.value === '완료' && none?.title === '다움에너지 — 적어 둔 업무 없음' && none.rows.length === 0 && /업무 탭/.test((none.notes ?? []).join(' ')) &&
+      biz?.title === '한솔테크(주) — 법인' && birth?.title === '한솔테크(주) — 대표 생년월일' && /1970-12-24 · 만 55세/.test(birth.rows[0]?.value ?? '') && !/1970/.test(birth.title) &&
+      fin?.title === '한솔테크(주) — 재무 숫자 모름' && work.aiText === '' && birth.aiText === '' && work.links?.[0]?.path === '/ops/clients/cli_hansol?tab=work',
+    [work?.title, work?.rows, done?.rows, none?.title, none?.notes, biz?.title, birth?.title, birth?.rows, fin?.title],
+  )
+}
+
+// ---------- D-876 이어 묻기 — 분기 · 반기 · 작년 달 · 견준 말 뒤에는 견준 답으로 ----------
+{
+  const { planCommand } = await import('../command/router')
+  const { followUp } = await import('../command/followUp')
+  const D = '2026-12-10'
+  const ctx = { today: D, clients: [{ id: 'cli_hansol', companyName: '한솔테크(주)' }, { id: 'cli_daum', companyName: '다움에너지' }] }
+  const fu = (prev: string, now: string) => {
+    const f = followUp(now, { q: prev, at: 0 }, 1000, ctx)
+    if (!f) return '(이어받지 않음)'
+    const p = planCommand(f.text, ctx)
+    const tail = p?.kind === 'money' ? `${p.ask.compare ? `cmp:${p.ask.compare.a.key}>${p.ask.compare.b.key}:${p.ask.compare.focus}${p.ask.compare.spend ? `:${p.ask.compare.spend.what}` : ''}` : p.ask.months ? `months:${p.ask.months[0]}:${p.ask.focus}` : p.ask.spend ? `spend:${p.ask.spend.from}` : p.ask.income ? `in:${p.ask.income.from}` : `${p.ask.ym}:${p.ask.focus}`}` : p?.kind === 'client' && p.ask.kind === 'info' ? `${p.ask.clientId}:${p.ask.fields.join('+')}` : p?.kind === 'list' ? `list:${p.ask.span ?? p.ask.key}` : (p?.kind ?? 'null')
+    return `${f.text} → ${tail}`
+  }
+  const table: [string, string, string][] = [
+    // 분기 · 반기 · 작년 달 — 전에는 이어받지 못했다
+    ['이번 분기 매출 얼마야', '지난 분기는?', '지난 분기 매출 얼마야 → months:2026-07:revenue'], ['이번 분기 매출 얼마야', '상반기는?', '상반기 매출 얼마야 → months:2026-01:revenue'], ['이번 분기 매출 얼마야', '작년 4분기는?', '작년 4분기 매출 얼마야 → months:2025-10:revenue'],
+    ['상반기 매출 얼마야', '하반기는?', '하반기 매출 얼마야 → months:2026-07:revenue'], ['작년 12월 매출 얼마야', '작년 11월은?', '작년 11월 매출 얼마야 → 2025-11:revenue'], ['이번 달 매출 얼마야', '이번 분기는?', '이번 분기 매출 얼마야 → months:2026-10:revenue'],
+    // 갈래만 바꿔 물어도 그 기간 그대로(전에는 '비용은?' 이 이번 달로 답했다)
+    ['이번 분기 매출 얼마야', '비용은?', '이번 분기 비용 얼마야 → months:2026-10:cost'], ['이번 분기 매출 얼마야', '남는 돈은?', '이번 분기 남는 돈 얼마야 → months:2026-10:all'], ['3분기 식비 얼마 썼어', '4분기는?', '4분기 식비 얼마 썼어 → spend:2026-10-01'],
+    // 견준 말 뒤에는 견준 답으로(전에는 '지난달 비용 얼마야' 한 기간 숫자)
+    ['지난달보다 매출 늘었어', '비용은?', '지난달보다 비용 늘었어 → cmp:2026-11>2026-12:cost'], ['지난달보다 매출 늘었어', '남는 돈은?', '지난달보다 남는 돈 늘었어 → cmp:2026-11>2026-12:net'], ['지난달보다 매출 늘었어', '식비는?', '지난달보다 식비 늘었어 → cmp:2026-11>2026-12:cost:식비'],
+    ['지난 분기보다 매출 늘었어', '비용은?', '지난 분기보다 비용 늘었어 → cmp:2026-Q3>2026-Q4:cost'], ['작년이랑 올해 매출 비교해 줘', '비용은?', '작년이랑 올해 비용 비교해 줘 → cmp:2025>2026:cost'], ['지난달보다 매출 늘었어', '지난 분기는?', '지난 분기보다 매출 늘었어 → cmp:2026-Q3>2026-Q4:revenue'],
+    // 오늘 넣은 다른 말들 — 기간 · 업체만 바꿔 물어도
+    ['오늘 얼마 들어왔어', '이번 주는?', '이번 주 얼마 들어왔어 → in:2026-12-07'], ['이번 달 계약 몇 건이야', '올해는?', '올해 계약 몇 건이야 → list:year'], ['한솔테크 업무 뭐 하고 있어', '다움에너지는?', '다움에너지 업무 뭐 하고 있어 → cli_daum:work'], ['한솔테크 영업이익 얼마야', '다움에너지는?', '다움에너지 영업이익 얼마야 → cli_daum:finance'],
+    // 그대로 — 한 달 물음 뒤의 갈래 · 견준 말 뒤의 업체 이름
+    ['이번 달 매출 얼마야', '비용은?', '이번 달 비용 얼마야 → 2026-12:cost'], ['이번 달 식비 얼마 썼어', '교통비는?', '이번 달 교통비 얼마 썼어 → spend:2026-12-01'],
+  ]
+  const bad = table.filter(([a, b, w]) => fu(a, b) !== w).map(([a, b, w]) => `${a} ▶ ${b} ⇒ ${fu(a, b)}(바라는 것 ${w})`)
+  check(`D-876 이어 묻기 ${table.length}쌍 — 분기 · 반기 · 작년 달도 때 말('지난 분기는? · 상반기는?') · 갈래만 바꿔도 그 기간 그대로('비용은?' 이 이번 달로 답하지 않음) · 견준 말 뒤에는 견준 답('지난달보다 매출 늘었어' ▶ '비용은?' → 지난달 ↔ 이번 달 비용)`, bad.length === 0, bad)
+}
+
 // ---------- D-834 말로 끝까지 — 한 번 누르는 판에 '응 · 아니' ----------
 {
   const { confirmSay } = await import('../command/confirmSay')
