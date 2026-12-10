@@ -23,6 +23,8 @@ export interface ScheduleQuery {
   dated?: boolean
   /** D-814 '매일 하는 일 뭐야' — 매일 고정 할 일만(오늘 했는지 같이) */
   dailyOnly?: boolean
+  /** D-882 낱말로 — '세무사 일정 뭐 있어 · 은행 관련 할 일 · 이번 주 미팅 일정'(글에 그 낱말이 든 남은 할 일 · 약속만 · 때를 말했으면 dated) */
+  word?: string
   /** D-867 '내일 준비해 줘 · 내일 뭐 챙겨야 돼' — 그날 약속 · 할 일 + 약속 있는 업체의 덜 받은 서류 · 지난 돈 · 안 보낸 안내(prepRun) */
   prep?: boolean
   /** D-867 구독 고객이면 닫힌 길(말하기 대본)을 내밀지 않는다 — 길잡이가 붙인다 */
@@ -79,6 +81,13 @@ const PREP_SAY = new RegExp(
     `)\\s*\\??$`,
 )
 
+/** D-882 낱말 + 일정 · 할 일('세무사 일정 뭐 있어') — 앞에 때 말이 올 수 있다 */
+const KEY_ASK = /^(?:(오늘|내일|모레|이번\s*주|다음\s*주)\s*)?([가-힣A-Za-z0-9]{2,8}?)(?:\s*(?:관련|관련된|쪽|에\s*대한))?\s*(?:일정|할\s*일|할일|스케줄|약속)(?:만|은|는|이|가)?\s*(?:뭐|뭐가|언제|있어|있나|알려|보여|몇)[가-힣\s]*\??$/
+/** 때 말이 섞인 낱말('연말까지 · 지난주 · 금요일까지 · 다음달')은 낱말이 아니다 */
+const KEY_TIME = /(까지|부터|동안|마다|오늘|내일|모레|어제|그제|지난|저번|이번|다음|요일|주말|\d|(?:주|달|월|일|해|년|말|초)$)/
+/** 낱말이 아닌 것 — 때 · 양 · 꾸미는 말 · 다른 갈래(중요 표시 색 · 개인 일정 · 세금 신고 날짜는 여기서 거르지 않는다) */
+const KEY_STOP = /^(미룬|남은|밀린|늦은|끝낸|끝난|못한|안한|놓친|빠진|급한|새로운|같은|보낸|받은|잡힌|잡은|정한|있는|없는|하는|해야할|전부|나머지|오늘|내일|모레|글피|이번|다음|지난|저번|남은|밀린|늦은|매일|전체|모든|모두|내|우리|새|다른|중요|중요한|급한|개인|회사|고객|업체|거래처|오전|오후|저녁|아침|점심|주말|월말|연말|연초|앞으로|최근|요즘|무슨|어떤|어느|올해|내년|금주|주간|업무|작업|세금|신고|납부|빨간색|빨강|주황색|주황|파란색|파랑|초록색|초록|노란색|\d+월|\d+일|[월화수목금토일]요일)$/
+
 export function prepQuery(text: string, today: string): ScheduleQuery | null {
   const t = String(text ?? '').replace(/\s+/g, ' ').trim().replace(/[.!~]+$/, '').trim()
   if (t.length < 5 || t.length > 30) return null
@@ -96,6 +105,16 @@ export function prepQuery(text: string, today: string): ScheduleQuery | null {
 /** 이 말이 일정을 묻는가 */
 export function scheduleQuery(text: string, today: string): ScheduleQuery | null {
   const t = String(text ?? '').trim()
+  // D-882 낱말로 묻는 일정 — '세무사 일정 뭐 있어 · 은행 관련 할 일 뭐 있어 · 이번 주 미팅 일정 알려 줘'
+  //   전에는 낱말을 버리고 **오늘 일정 전체**를 냈다. 글에 그 낱말이 든 남은 할 일 · 다음 약속만(때를 말했으면 그 기간 것만)
+  {
+    const key = KEY_ASK.exec(t)
+    const word = key?.[2] ?? ''
+    if (key && t.length <= 30 && !KEY_STOP.test(word) && !KEY_TIME.test(word) && !ADD.test(t) && !PREP.test(t)) {
+      const base = key[1] ? scheduleQuery(`${key[1]} 일정 뭐 있어`, today) : null
+      return base ? { ...base, word, dated: true } : { from: today, to: today, label: `'${word}'`, word }
+    }
+  }
   // D-873 '할 일 없는 업체 있어 · 다음 할 일 없는 고객 어디야' 는 내 일정이 아니라 업체 목록을 묻는 말이다(전에는 오늘 일정을 냈다)
   if (/없는\s*(?:업체|고객|회사|거래처)/.test(t)) return null
   // D-814 매일 고정 할 일만 — '매일 하는 일 뭐야 · 매일 고정 할 일 뭐 있어 · 매일 할 일 다 했어?'
@@ -226,6 +245,34 @@ export function scheduleAnswer(q: ScheduleQuery, entries: readonly JournalEntry[
       notes: daily.length === 0 ? ["할 일을 적을 때 [펼쳐보기] › '매일 고정' 을 켜면 날마다 다시 떠요"] : undefined,
       links: [{ label: '오늘에서 보기', path: '/' }],
       aiText: ['[매일 하는 일 — OS 기록 그대로]', ...drow.slice(0, 20).map((r) => `${r.label}: ${r.value}`)].join('\n'),
+    }
+  }
+  // D-882 낱말로 — 글에 그 낱말이 든 남은 할 일(늦은 것 먼저 · 기한 없는 것은 뒤) + 다음 약속 · 때를 말했으면 그 기간 것만
+  if (q.word && !q.clientId) {
+    const w = q.word
+    const inSpan = (d: string | undefined | null) => !!d && d >= q.from && d <= q.to
+    const hit = todos.filter((e) => !e.completed && e.content.includes(w) && (q.dated ? inSpan(e.dueDate) : true)).sort((a, b) => (a.dueDate || '9999').localeCompare(b.dueDate || '9999'))
+    const wrow: CommandRow[] = hit.map((e) => ({
+      label: !e.dueDate ? '할 일' : e.dueDate < today ? `늦음 · ${Number(e.dueDate.slice(5, 7))}/${Number(e.dueDate.slice(8))}` : e.dueDate === today ? '오늘' : `${Number(e.dueDate.slice(5, 7))}/${Number(e.dueDate.slice(8))}`,
+      value: `${e.content}${who(e)}`,
+      ...(e.dueDate && e.dueDate < today ? { strong: true } : {}),
+    }))
+    for (const c of clients) {
+      if (c.archivedAt || !c.nextAction || !c.nextAction.includes(w) || (q.dated && !inSpan(c.nextActionDueDate))) continue
+      wrow.push({ label: c.nextActionDueDate ? `${Number(c.nextActionDueDate.slice(5, 7))}/${Number(c.nextActionDueDate.slice(8))} 다음 약속` : '다음 할 일', value: `${c.nextAction} · ${c.companyName}` })
+    }
+    const late = hit.filter((e) => e.dueDate && e.dueDate < today).length
+    const span = q.dated ? `${q.label} ` : ''
+    return {
+      kind: 'schedule',
+      ok: true,
+      title: wrow.length ? `${span}'${w}' 일정 · 할 일 ${wrow.length}개${late ? ` · 늦은 것 ${late}개` : ''}` : `${span}'${w}'${/[가-힣]$/.test(w) && (w.charCodeAt(w.length - 1) - 0xac00) % 28 ? '이' : '가'} 든 일정 · 할 일이 없어요`,
+      heard: [`${span}'${w}' 일정`],
+      rows: wrow.slice(0, 20),
+      notes: [`할 일 글 · 다음 약속에 '${w}'${/[가-힣]$/.test(w) && (w.charCodeAt(w.length - 1) - 0xac00) % 28 ? '이' : '가'} 든 것만 모았어요(끝낸 것은 뺌)`],
+      links: [{ label: '일정 열기', path: '/ops/calendar' }],
+      // 할 일 글에는 사람 이름이 들 수 있다 — AI 에 넘기지 않는다
+      aiText: '',
     }
   }
   // D-811 업체 한 곳 — 그 업체에 걸린 남은 할 일(늦은 것 먼저 · 기한 없는 것은 뒤) + 다음 약속

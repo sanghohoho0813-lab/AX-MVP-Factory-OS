@@ -2154,7 +2154,7 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   ]
   const kept: [string, string][] = [
     ['월급 600인데 세금 얼마 나가', 'salary'], ['급여 얼마 줘야 해', 'salary'], ['대표 급여 얼마가 좋아', 'salary'], ['이번 달 월급 얼마야', 'salary'],
-    ['수수료 얼마야', 'null'], ['이번 달 비용 얼마야', '(전체)'], ['이번 달 얼마 썼어', '(전체)'], ['음료 얼마 썼어', '(전체)'], ['월급 300만 원 줬어', 'money-write'], ['급여 300만 원 비용으로 적어 줘', 'money-write'],
+    ['수수료 얼마야', 'null'], ['이번 달 비용 얼마야', '(전체)'], ['이번 달 얼마 썼어', '(전체)'], /* D-882 '음료' 는 쓴 돈 이름으로 읽지 않지만, 조건이 붙은 말이라 전체 비용으로도 답하지 않는다(대화로) */ ['음료 얼마 썼어', 'null'], ['월급 300만 원 줬어', 'money-write'], ['급여 300만 원 비용으로 적어 줘', 'money-write'],
   ]
   // 없을 때의 글 — 조사는 받침을 보고('커피값으로 · 월급으로 · 택시비로 · 월세로') · 따옴표 낱말 뒤 '이/가'
   const { spendAsk, spendResult, helpResult } = await import('../command/askCommand')
@@ -3188,6 +3188,46 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
     "D-881 한 장 — 매출 줄의 이름에 그 낱말이 든 것만(띄어 쓴 '성공 보수' 도 · 다른 달 것은 빼고) · 없으면 없다고 · 세는 기준 한 줄",
     succ.title === '이번 달(12월) 들어온 성공보수 5,000,000원 — 1건' && /다움에너지 성공 보수 5,000,000원/.test(succ.rows[0]?.value ?? '') && /'성공보수'가 든 줄만/.test((succ.notes ?? []).join(' ')) && none.title === '이번 달(12월) 들어온 잔금이 없어요' && !/다움에너지/.test(succ.aiText ?? ''),
     [succ.title, succ.rows, succ.notes, none.title],
+  )
+}
+
+// ---------- D-882 낱말로 묻는 일정 · 조건이 붙은 쓴 돈 ----------
+{
+  const { planCommand } = await import('../command/router')
+  const { scheduleAnswer, scheduleQuery } = await import('../command/scheduleCommand')
+  const D = '2026-12-10'
+  const clients = [{ id: 'cli_hansol', companyName: '한솔테크(주)' }]
+  const rd = (q: string) => {
+    const x = planCommand(q, { today: D, clients })
+    if (!x) return 'null'
+    if (x.kind === 'schedule') return `schedule:${x.query.word ? `'${x.query.word}'${x.query.dated ? `:${x.query.from}~${x.query.to}` : ''}` : x.query.clientId ? 'client' : x.query.label}`
+    if (x.kind === 'money') return x.ask.spend ? 'spend' : `money:${x.ask.focus}`
+    return x.kind
+  }
+  const table: [string, string][] = [
+    // 전에는 낱말을 버리고 오늘 일정 전체를 냈다
+    ['세무사 일정 뭐 있어', "schedule:'세무사'"], ['은행 일정 뭐 있어', "schedule:'은행'"], ['미팅 일정만 알려 줘', "schedule:'미팅'"], ['회의 일정 알려 줘', "schedule:'회의'"], ['정책자금 관련 할 일 뭐 있어', "schedule:'정책자금'"], ['서류 관련 할 일 뭐 있어', "schedule:'서류'"],
+    ['이번 주 세무사 일정 뭐 있어', "schedule:'세무사':2026-12-10~2026-12-13"], ['내일 미팅 일정 뭐 있어', "schedule:'미팅':2026-12-11~2026-12-11"],
+    // 그대로 — 때 · 꾸미는 말 · 업체 이름 · 넣으라는 말 · 준비 물음
+    ['오늘 일정 뭐 있어', 'schedule:오늘'], ['남은 일정 뭐 있어', 'schedule:오늘'], ['미룬 할 일 뭐 있어', 'schedule:오늘'], ['이번 주 일정 뭐 있어', 'schedule:이번 주'], ['12월 일정 뭐 있어', 'schedule:12월'], ['개인 일정 뭐 있어', 'schedule:오늘'], ['중요한 일정 뭐 있어', 'schedule:오늘'],
+    ['한솔테크 일정 뭐 있어', 'schedule:client'], ['한솔테크 할 일 뭐 있어', 'schedule:client'], ['세무사 일정 넣어 줘', 'todo'], ['세무사 미팅 준비 뭐 해야 돼', 'null'],
+    // 조건이 붙은 쓴 돈은 전체 비용으로 답하지 않는다(전에는 이번 달 전체)
+    ['카드로 얼마 썼어', 'null'], ['현금으로 얼마 썼어', 'null'], ['마케팅에 얼마 썼어', 'null'], ['고객 접대에 얼마 썼어', 'null'], ['음료 얼마 썼어', 'null'],
+    ['이번 달 얼마 썼어', 'money:cost'], ['이번 달 비용 얼마야', 'money:cost'], ['이 달 비용 정리해 보기', 'money:cost'], ['지난달 비용 얼마 썼어', 'money:cost'], ['올해 비용 얼마야', 'money:cost'], ['우리 회사 비용 얼마야', 'money:cost'], ['식비 얼마 썼어', 'spend'], ['광고비 얼마 썼어', 'spend'],
+  ]
+  const bad = table.filter(([q, w]) => rd(q) !== w).map(([q, w]) => `${q} → ${rd(q)}(바라는 것 ${w})`)
+  check(`D-882 ${table.length}문장 — '세무사 일정 · 은행 관련 할 일 · 이번 주 미팅 일정' 은 글에 그 낱말이 든 것만(전에는 오늘 일정 전체) · 때 · 꾸미는 말 · 업체 이름은 낱말이 아님 · '카드로 · 마케팅에 얼마 썼어' 는 전체 비용으로 답하지 않음 · 조건 없는 비용 물음은 그대로`, bad.length === 0, bad)
+  const e = (id: string, content: string, dueDate: string | null, extra: Partial<JournalEntry> = {}): JournalEntry => ({ id, workspaceId: null, userId: null, entryType: 'follow_up', entryDate: '2026-12-01', content, clientId: null, serviceKey: null, dueDate, completed: false, completedAt: null, pinned: false, createdAt: '', updatedAt: '', ...extra }) as JournalEntry
+  const entries = [e('a', '세무사 통화', '2026-12-08'), e('b', '세무사 미팅 3시', '2026-12-12'), e('c', '은행 서류 내기', '2026-12-11'), e('d', '세무사 자료 정리', null), e('z', '세무사 인사', '2026-12-09', { completed: true })]
+  const sc = [{ id: 'c1', companyName: '다움에너지', nextAction: '세무사 소개하기', nextActionDueDate: '2026-12-20', archivedAt: null }]
+  const all = scheduleAnswer(scheduleQuery('세무사 일정 뭐 있어', D)!, entries, sc, D)
+  const week = scheduleAnswer(scheduleQuery('이번 주 세무사 일정 뭐 있어', D)!, entries, sc, D)
+  const none = scheduleAnswer(scheduleQuery('변호사 일정 뭐 있어', D)!, entries, sc, D)
+  check(
+    "D-882 한 장 — 글에 '세무사' 가 든 남은 할 일(늦은 것 먼저 · 기한 없는 것 뒤 · 끝낸 것은 빼고) + 다음 약속 · 때를 말하면 그 기간 것만 · 없으면 없다고 · AI 에 안 넘김",
+    all.title === "'세무사' 일정 · 할 일 4개 · 늦은 것 1개" && all.rows.map((r) => r.value).join('|') === '세무사 통화|세무사 미팅 3시|세무사 자료 정리|세무사 소개하기 · 다움에너지' && all.rows[0]?.strong === true &&
+      week.title === "이번 주 '세무사' 일정 · 할 일 1개" && week.rows[0]?.value === '세무사 미팅 3시' && none.title === "'변호사'가 든 일정 · 할 일이 없어요" && all.aiText === '',
+    [all.title, all.rows, week.title, week.rows, none.title],
   )
 }
 

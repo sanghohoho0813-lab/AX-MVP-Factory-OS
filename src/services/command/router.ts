@@ -480,6 +480,8 @@ function planAll(raw: string, ctx: PlanContext): CommandPlan | null {
   if (sch) {
     // D-811 업체 이름을 말하고 때를 말하지 않은 말('○○ 할 일 뭐 있어 · ○○ 일정 뭐 있어')은 그 업체에 걸린 남은 할 일 · 다음 약속만(전체 일정이 아니라)
     if (named.length === 1 && !sch.dailyOnly) {
+      // D-882 낱말로 읽힌 것이 업체 이름이면 낱말이 아니다(그 업체 것으로)
+      delete sch.word
       const nm = ctx.clients.find((c) => c.id === named[0])?.companyName ?? '업체'
       // D-859 업체와 때를 같이 말했으면('내일 ○○ 할 일 뭐 있어 · 이번 주 ○○ 일정 · ○○ 밀린 일') 그 업체 것 가운데 그때 것만
       //   (전에는 업체를 잊고 그날 전체 일정 · 밀린 일 전체를 보여 줬다 — 물은 것보다 넓은 답)
