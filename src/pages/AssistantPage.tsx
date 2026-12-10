@@ -19,7 +19,8 @@ import { cardOnly, loadGrantNotices, loadUploadWaiting, runCommand, runnable } f
 import { commandSection, type CommandResult } from '../services/command/types'
 import { startJob } from '../services/jobs/jobBus'
 import { useLazyScreenSearch, type ScreenSearchFn } from '../components/guide/useLazyScreenSearch'
-import { openCommandTarget } from '../services/homeAsk/homeOpen'
+import { commandSubject, openCommandTarget } from '../services/homeAsk/homeOpen'
+import { followUp, type LastSay } from '../services/command/followUp'
 import { guideSubject } from '../services/command/guideCommand'
 import { useDictation, type DictationEnd } from '../lib/useDictation'
 import { joinSpoken } from '../lib/dictation'
@@ -148,6 +149,8 @@ export function AssistantPage() {
   const convsRef = useRef<Conversation[]>([])
   const memRef = useRef<Memory[]>([])
   const activeIdRef = useRef('')
+  /** D-864 이어 묻기 · 고쳐 말하기 — 대화마다 방금 한 말(오늘 대화창과 같은 규칙 · 10분 안 · 새로 고치면 잊는다) */
+  const lastSay = useRef<Record<string, LastSay>>({})
   convsRef.current = convs
   memRef.current = memories
   activeIdRef.current = activeId
@@ -370,7 +373,7 @@ export function AssistantPage() {
   })
   const send = async (raw: string, attach: ChatAttachment[] = files, base?: Conversation, plain = false) => {
     primeSpeech()
-    const question = raw.trim()
+    let question = raw.trim()
     const start = base ?? active
     if ((!question && !attach.length) || busyMap[start.id] || access === 'no' || access === 'setup' || viewing) return
     // D-834 말로 끝까지 — 한 번 누르는 판이 하나만 떠 있으면 '응 · 적어 줘' 는 그 단추 · '아니 · 취소' 는 판 닫기(오늘 대화창과 같은 규칙)
@@ -394,6 +397,15 @@ export function AssistantPage() {
     }
     // D-761 말 한 마디로 일 시키기 — 화면 열기 · 할 일 넣기는 바로 · 급여 계산 · 콘텐츠 · 일정은 모듈이 먼저 결과(규칙) → AI 는 그 결과로 설명
     const planCtx = { today, clients, aliases: homeAliases(), focusClientId: start.clientId || undefined }
+    // D-864 이어 묻는 짧은 말('내일은? · 주소는?') · 고쳐 말한 말('아니 다움에너지 · 오늘 말고 내일')은 이 대화의 앞 말을 이어받아 온전한 말로
+    //   (오늘 대화창과 같은 함수 — 묻는 말만 · 못 이어받으면 그 말 그대로 대화가 받는다)
+    if (question && !attach.length && !plain) {
+      const find = screens.search
+      const findsScreen = (said: string) => !!find && !!openCommandTarget(said, (q) => find(q, 3).filter((h) => !h.path.startsWith('/guide?')))
+      const follow = followUp(question, lastSay.current[start.id] ?? null, Date.now(), { ...planCtx, opensScreen: (said) => (find ? findsScreen(said) : commandSubject(said) !== null), findsScreen })
+      if (follow) question = follow.text
+      lastSay.current[start.id] = { q: question, at: Date.now() }
+    }
     // D-831 한 마디에 여러 일 — 첫 마디를 하고, 나머지는 입력칸에 넣어 둔다(대화는 한 번에 한 턴 — 보내기만 누르면 이어서)
     if (!attach.length && !plain) {
       const parts = compoundParts(question, planCtx)

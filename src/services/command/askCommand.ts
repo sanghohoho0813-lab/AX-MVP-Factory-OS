@@ -15,6 +15,7 @@ import { particle, quoted } from '../../lib/josa'
 import { dropLeadFiller } from '../homeAsk/todoCommand'
 import { dailyDoneOn, isDailyTodo } from '../journalKind'
 import type { OutboundNotice } from '../outbound'
+import type { CompareAsk, TopSpendAsk } from './moneyCompare'
 import type { CommandResult, CommandRow } from './types'
 import { won } from './types'
 
@@ -32,6 +33,10 @@ export interface MoneyAsk {
   year?: number
   /** D-845 쓴 돈을 한 달보다 짧은 기간 · 갈래로 물었으면('이번 주 쓴 돈 · 식비 얼마 썼어') — 매출 · 비용 화면의 줄을 그대로 걸러 더한 한 장 */
   spend?: SpendAsk
+  /** D-865 두 기간을 견준 물음('지난달보다 매출 늘었어') — 두 기간의 달 요약을 나란히 */
+  compare?: CompareAsk
+  /** D-865 가장 많이 쓴 곳('어디에 제일 많이 썼어') — 그 기간의 갈래별 나간 돈을 큰 순서로 */
+  top?: TopSpendAsk
 }
 
 /** D-845 쓴 돈 묻기 — 기간(오늘 · 어제 · 이번 주 · 지난주 · 달 · 해) · 갈래(식비 · 교통비) · 이름 낱말(택시) */
@@ -179,6 +184,9 @@ export function moneyAsk(text: string, today: string): MoneyAsk | null {
   const spend = spendAsk(t, today)
   if (spend) return { ym: spend.from.slice(0, 7), label: spend.label, focus: 'cost', spend }
   if (t.length < 4 || t.length > 50 || !MONEY.test(t) || !MONEY_WHAT.test(t) || MONEY_NOT.test(t)) return null
+  // D-865 견주는 말('지난달보다 매출 얼마나 늘었어 · 지난달 대비 매출 어때')은 한 기간의 숫자로 답하지 않는다
+  //   (전에는 지난달 숫자 한 장을 냈다 — 견준 한 장은 moneyCompare compareAsk 가 먼저 받는다 · 못 받은 말은 대화로)
+  if (/(보다|(?<!접)대비|비교)/.test(t) && !/(받을\s*돈|못\s*받은|미수금?|밀린\s*돈)/.test(t)) return null
   // D-845 한 달보다 짧은 기간의 매출 · 남는 돈('오늘 얼마 벌었어 · 이번 주 매출')은 한 달 숫자로 답하지 않는다(D-817 과 같은 까닭 — 대화가 받는다)
   if (SHORT_SPAN.test(t) && !/(받을\s*돈|못\s*받은|미수금?|밀린\s*돈)/.test(t)) return null
   // D-817 한 해 · 분기를 묻는 말('올해 매출 얼마야')은 한 달 숫자로 답하지 않는다 — 이번 달 숫자를 그 답처럼 보이지 않게.
@@ -368,7 +376,7 @@ export const SAY_GROUPS: readonly SayGroup[] = [
   { label: '할 일', says: ['내일 오후 3시 미팅 일정에 넣어 줘', '잔금 청구 금요일로 옮겨 줘', '세무사 미팅 4시로 바꿔 줘', '세무사 통화 중요 표시해 줘', '오늘 할 일 다 내일로 미뤄 줘', '새 할 일 내일 세무사 통화', '금요일 세무사 통화', '3시에 세무사 통화 넣어 줘'] },
   { label: '업체', says: ['새 업체 미래상사 등록해 줘', '서류 덜 받은 업체 어디야', '오늘 보낼 안내 뭐 있어', '미수금 있는 업체 알려 줘', '챙길 고객 누구야', '재계약 챙길 업체 어디야', '새 상담 신청 있어', '고객이 올린 서류 뭐 있어'] },
   { label: '영업', says: ['영업 현황 알려 줘', '2차 미팅 단계 업체 어디야', '우리 고객 몇 곳이야'] },
-  { label: '돈', says: ['이번 달 매출 얼마야', '주유비 6만 원 비용으로 적어 줘', '어제 택시비 2만 원 썼어', '정기 결제 뭐 있어', '100만 원의 10%는 얼마야', '110만 원에서 부가세 빼면 얼마야', '점심값 2만 원', '올해 얼마 벌었어', '이번 주 얼마 썼어', '이번 달 식비 얼마 썼어'] },
+  { label: '돈', says: ['이번 달 매출 얼마야', '주유비 6만 원 비용으로 적어 줘', '어제 택시비 2만 원 썼어', '정기 결제 뭐 있어', '100만 원의 10%는 얼마야', '110만 원에서 부가세 빼면 얼마야', '점심값 2만 원', '올해 얼마 벌었어', '이번 주 얼마 썼어', '이번 달 식비 얼마 썼어', '지난달보다 매출 늘었어', '이번 달 어디에 제일 많이 썼어'] },
   { label: '콘텐츠', says: ['오늘 콘텐츠 3개 뽑아 줘', '이번 주 뜨는 주제 뭐야', '인스타 글 하나 써 줘', '이번 주에 뭐 올릴까'] },
   { label: '계산 · 판정', says: ['대표 월급 800 세금 20% 안으로 맞춰 줘', '가지급금 3억이면 손실 얼마야', '퇴직금 5억 근속 20년이면 세금 얼마야', '급여 계산기 열어 줘', '연구소 되는 업체 어디야', '맞는 공고 있는 업체 어디야'], pro: true },
   // D-822 하는 법을 묻는 말 — 기능 안내 글 그대로 한 장(howCommand)

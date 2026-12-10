@@ -18,7 +18,8 @@ import { scheduleQuery, type ScheduleQuery } from './scheduleCommand'
 import { askForms, askish, negated, normalizeSpoken, lookForms, plainSpeech, plainWords, pleaseForms, rephrasings, respace, trimFillers, wishForms, wordForms } from './spoken'
 import { registerCommand, registerPath } from './registerCommand'
 import { clientAsk, type ClientAsk } from './clientCommand'
-import { briefAsk, helpAsk, moneyAsk, noticeAsk, subsAsk, type MoneyAsk } from './askCommand'
+import { briefAsk, helpAsk, moneyAsk, noticeAsk, spendAsk, subsAsk, type MoneyAsk } from './askCommand'
+import { compareAsk, topSpendAsk } from './moneyCompare'
 import { feeCommand, type FeeCommand } from './feeCommand'
 import { clientEditCommand, stageCommand, type ClientEditCommand, type StageCommand } from './clientEdit'
 import { calcCommand, type CalcCommand } from './calcCommand'
@@ -496,6 +497,11 @@ function planAll(raw: string, ctx: PlanContext): CommandPlan | null {
     // D-792 정기 결제 목록 — '정기 결제 뭐 있어' · '구독료 얼마 나가'
     const subs = subsAsk(text, ctx.today)
     if (subs) return { kind: 'money', ask: subs }
+    // D-865 견주어 묻기('지난달보다 매출 늘었어') · 가장 많이 쓴 곳('어디에 제일 많이 썼어') — 한 기간의 돈 한 장보다 먼저
+    const cmp = compareAsk(text, ctx.today, spendAsk)
+    if (cmp) return { kind: 'money', ask: { ym: cmp.b.kind === 'month' ? cmp.b.key : `${cmp.b.key}-01`, label: `${cmp.a.label} ↔ ${cmp.b.label}`, focus: cmp.focus === 'revenue' ? 'revenue' : cmp.focus === 'cost' ? 'cost' : 'all', compare: cmp } }
+    const top = topSpendAsk(text, ctx.today)
+    if (top) return { kind: 'money', ask: { ym: top.period.kind === 'month' ? top.period.key : `${top.period.key}-01`, label: top.period.label, focus: 'cost', top } }
     const money = moneyAsk(text, ctx.today)
     if (money) return { kind: 'money', ask: money }
     if (noticeAsk(text)) return { kind: 'notices' }

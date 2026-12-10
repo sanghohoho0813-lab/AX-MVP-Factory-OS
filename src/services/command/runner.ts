@@ -162,7 +162,30 @@ export async function runCommand(plan: CommandPlan, env: RunEnv): Promise<Comman
         return result
       }
       const moneyInput = { records: env.records ?? [], subscriptions: m?.subscriptions ?? [], expenses: m?.expenses ?? [], settings: m?.settings ?? DEFAULT_SETTINGS, incomes: m?.incomes ?? [] }
-      if (plan.ask.spend) {
+      if (plan.ask.compare) {
+        // D-865 견주어 묻기 — 두 기간의 달 요약(매출 · 비용 화면과 같은 함수)을 나란히(새 계산 0 · 해는 같은 달까지 더한다)
+        const [{ compareResult, compareSpendResult, monthsOf }, { costInMonth }] = await Promise.all([import('./moneyCompare'), import('../finance/financeCore')])
+        const cmp = plan.ask.compare
+        const upTo = cmp.b.kind === 'year' && cmp.b.key === env.today.slice(0, 4) ? Number(env.today.slice(5, 7)) : 12
+        if (cmp.spend) {
+          const linesOf = (yms: string[]) => yms.flatMap((ym) => costInMonth(moneyInput, ym).lines)
+          result = compareSpendResult(cmp, linesOf(monthsOf(cmp.a, upTo)), linesOf(monthsOf(cmp.b, upTo)), env.today, upTo)
+        } else {
+          const totalsOf = (yms: string[]) => {
+            const ms = yms.map((ym) => monthSummary(moneyInput, ym, env.today))
+            const received = ms.reduce((s, x) => s + x.revenue.received, 0)
+            const spent = ms.reduce((s, x) => s + x.cost.total, 0)
+            return { received, spent, net: received - spent }
+          }
+          result = compareResult(cmp, totalsOf(monthsOf(cmp.a, upTo)), totalsOf(monthsOf(cmp.b, upTo)), env.today, upTo)
+        }
+      } else if (plan.ask.top) {
+        // D-865 가장 많이 쓴 곳 — 그 기간의 줄(costInMonth lines)을 갈래별로 더해 큰 순서로(갈래 이름은 매출 · 비용 화면의 표)
+        const [{ topSpendResult, monthsOf }, { costInMonth, COST_CATEGORY_LABEL }] = await Promise.all([import('./moneyCompare'), import('../finance/financeCore')])
+        const tp = plan.ask.top
+        const upTo = tp.period.kind === 'year' && tp.period.key === env.today.slice(0, 4) ? Number(env.today.slice(5, 7)) : 12
+        result = topSpendResult(tp, monthsOf(tp.period, upTo).flatMap((ym) => costInMonth(moneyInput, ym).lines), (c) => COST_CATEGORY_LABEL[c])
+      } else if (plan.ask.spend) {
         // D-845 쓴 돈을 기간 · 갈래로 — 매출 · 비용 화면의 줄(costInMonth lines)을 그 기간의 달마다 모아 걸러 더한다(새 계산 0)
         const [{ spendResult }, { costInMonth }] = await Promise.all([import('./askCommand'), import('../finance/financeCore')])
         const sp = plan.ask.spend

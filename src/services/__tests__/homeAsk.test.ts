@@ -2359,6 +2359,99 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   check("D-863 쉬는 날 · 날짜 물음도 때만 바꿔 이어 묻는다 — '내일 쉬는 날이야' ▶ '모레는?' · '이번 달 공휴일 뭐 있어' ▶ '다음 달은?'", tx('내일 쉬는 날이야', '모레는?') === '모레 쉬는 날이야' && tx('이번 달 공휴일 뭐 있어', '다음 달은?') === '다음 달 공휴일 뭐 있어', [tx('내일 쉬는 날이야', '모레는?'), tx('이번 달 공휴일 뭐 있어', '다음 달은?')])
 }
 
+// ---------- D-865 견주어 묻기 · 가장 많이 쓴 곳 — 내 장부가 있어야 답할 수 있는 물음 ----------
+{
+  const { planCommand } = await import('../command/router')
+  const { compareResult, compareSpendResult, topSpendResult, monthsOf } = await import('../command/moneyCompare')
+  const { costInMonth, COST_CATEGORY_LABEL } = await import('../finance/financeCore')
+  const D = '2026-12-10'
+  const cs = [{ id: 'c1', companyName: '한솔테크(주)' }]
+  const p = (q: string) => planCommand(q, { today: D, clients: cs })
+  // 무엇으로 읽었나 — 견주기는 '앞 기간>뒤 기간:갈래(:쓴 돈 이름)' · 많이 쓴 곳은 'top:기간'
+  const rd = (q: string) => {
+    const x = p(q)
+    if (!x) return 'null'
+    if (x.kind !== 'money') return x.kind
+    const c = x.ask.compare
+    if (c) return `${c.a.key}>${c.b.key}:${c.focus}${c.spend ? `:${c.spend.what}` : ''}`
+    if (x.ask.top) return `top:${x.ask.top.period.key}`
+    return `money:${x.ask.ym}:${x.ask.focus}${x.ask.year ? ':year' : ''}${x.ask.spend ? ':spend' : ''}`
+  }
+  const table: [string, string][] = [
+    // 한 기간만 말하면 짝은 이번 달 · 올해
+    ['지난달보다 매출 늘었어', '2026-11>2026-12:revenue'], ['지난달보다 매출 얼마나 늘었어', '2026-11>2026-12:revenue'], ['이번 달 매출 지난달보다 어때', '2026-11>2026-12:revenue'], ['지난달 대비 매출 어때', '2026-11>2026-12:revenue'],
+    ['전달보다 많이 벌었어?', '2026-11>2026-12:revenue'], ['지난달보다 매출 늘었나요', '2026-11>2026-12:revenue'], ['매출 지난달이랑 비교해 줘', '2026-11>2026-12:revenue'],
+    ['지난달보다 얼마나 더 썼어', '2026-11>2026-12:cost'], ['지난달보다 비용 줄었어', '2026-11>2026-12:cost'], ['지난달보다 지출 늘었어?', '2026-11>2026-12:cost'],
+    ['지난달보다 남는 돈 늘었어?', '2026-11>2026-12:net'], ['지난달이랑 이번 달 남는 돈 비교해 줘', '2026-11>2026-12:net'],
+    ['작년보다 매출 얼마나 늘었어', '2025>2026:revenue'], ['작년이랑 올해 매출 비교해 줘', '2025>2026:revenue'], ['전년 대비 매출 어때', '2025>2026:revenue'], ['올해 비용 작년보다 늘었어?', '2025>2026:cost'],
+    // 두 기간을 말하면 그 둘(앞선 기간이 기준)
+    ['지난달이랑 이번 달 매출 비교해 줘', '2026-11>2026-12:revenue'], ['11월이랑 12월 매출 비교해 줘', '2026-11>2026-12:revenue'], ['10월보다 11월 매출 늘었어?', '2026-10>2026-11:revenue'],
+    // 쓴 돈 갈래 · 이름을 짚으면 그 줄만
+    ['지난달보다 식비 많이 썼어?', '2026-11>2026-12:cost:식비'], ['지난달이랑 이번 달 교통비 비교해 줘', '2026-11>2026-12:cost:교통비'], ['지난달보다 접대비 많이 썼어?', '2026-11>2026-12:cost:접대비'],
+    // 가장 많이 쓴 곳
+    ['이번 달 제일 많이 쓴 게 뭐야', 'top:2026-12'], ['어디에 제일 많이 썼어', 'top:2026-12'], ['이번 달 어디에 돈 제일 많이 썼어', 'top:2026-12'], ['뭐에 돈이 제일 많이 나갔어', 'top:2026-12'], ['가장 큰 비용이 뭐야', 'top:2026-12'],
+    ['이번 달 비용 뭐가 제일 커', 'top:2026-12'], ['지출 순위 알려 줘', 'top:2026-12'], ['지난달 지출 제일 큰 게 뭐야', 'top:2026-11'], ['올해 어디에 제일 많이 썼어', 'top:2026'],
+  ]
+  const bad = table.filter(([q, w]) => rd(q) !== w).map(([q, w]) => `${q} → ${rd(q)}(바라는 것 ${w})`)
+  check(`D-865 견주어 묻기 · 가장 많이 쓴 곳 ${table.length}문장 — '지난달보다 매출 늘었어 · 작년이랑 올해 비교'(두 기간 · 한 기간만 말하면 짝은 이번 달 · 올해) · '지난달보다 식비 많이 썼어?'(그 줄만) · '어디에 제일 많이 썼어 · 지출 순위'(전에는 규칙 답이 없거나 '지난달보다 매출 얼마나 늘었어' 에 지난달 숫자 한 장만 냈다)`, bad.length === 0, bad)
+  // 받지 않는 말 — 까닭 · 방법 · 바라는 것 · 돈 이야기가 아닌 것 · 달 요약으로 못 더하는 기간 · 업체 이름이 든 말 / 한 기간을 묻는 말은 그대로
+  const kept: [string, string][] = [
+    ['지난달보다 매출이 왜 줄었어', 'null'], ['매출 어떻게 늘려', 'null'], ['지난달보다 매출 늘리고 싶어', 'null'], ['매출 목표 지난달보다 올려 줘', 'null'], ['지난달보다 일이 늘었어', 'null'], ['작년보다 직원 늘었어', 'null'], ['지난달보다 고객 늘었어?', 'null'],
+    ['지난달이랑 비교해 줘', 'null'], ['3분기랑 4분기 매출 비교해 줘', 'null'], ['재작년보다 매출 늘었어', 'null'], ['내년 매출 올해보다 늘까', 'null'], ['이번 달 매출 작년 같은 달보다 늘었어?', 'null'], ['한솔테크 작년보다 매출 늘었어', 'null'],
+    ['제일 많이 쓴 기능이 뭐야', 'null'], ['제일 많이 쓴 AI 가 뭐야', 'null'], ['지난달보다 글 많이 썼어?', 'null'], ['지난달보다 AI 많이 썼어?', 'null'], ['가장 큰 비용은 정기 결제입니다', 'null'],
+    ['이번 달 매출 얼마야', 'money:2026-12:revenue'], ['지난달 비용 얼마야', 'money:2026-11:cost'], ['이번 달 남는 돈 얼마야', 'money:2026-12:all'], ['올해 매출 얼마야', 'money:2026-01:revenue:year'], ['이번 달 식비 얼마 썼어', 'money:2026-12:cost:spend'], ['접대비 얼마 썼어', 'money:2026-12:cost:spend'],
+    ['제일 급한 게 뭐야', 'brief'], ['가장 오래 연락 안 한 업체 어디야', 'list'],
+  ]
+  const kbad = kept.filter(([q, w]) => rd(q) !== w).map(([q, w]) => `${q} → ${rd(q)}(바라는 것 ${w})`)
+  check(`D-865 받지 않는 말 ${kept.length}문장 — '왜 줄었어 · 어떻게 늘려 · 늘리고 싶어'(대화로) · 돈 이야기가 아닌 '일이 · 직원 · 고객 늘었어' · 분기 · 재작년 · 내년 · 업체 이름이 든 말 · '제일 많이 쓴 기능' / 한 기간을 묻는 말 · 브리핑 · 목록은 그대로`, kbad.length === 0, kbad)
+  // 결과 한 장 — 매출 · 비용 화면의 달 요약(monthSummary) · 줄(costInMonth lines)을 읽어 빼기만 한다
+  const exp = (date: string, amount: number, name: string, category: 'meal' | 'travel' | 'marketing' | 'office' | 'etc') => ({ id: `e${date}${name}`, date, name, category, amount, currency: 'KRW' as const, payMethod: '' as const, memo: '', clientId: '', createdAt: '', updatedAt: '' })
+  const inc = (date: string, amount: number) => ({ id: `i${date}`, date, name: '강의료', category: 'lecture' as const, amount, received: true, memo: '', clientId: '', createdAt: '', updatedAt: '' })
+  const input = {
+    records: [],
+    subscriptions: [],
+    expenses: [exp('2026-12-03', 120_000, '점심 식비', 'meal'), exp('2026-12-05', 30_000, '택시비', 'travel'), exp('2026-12-08', 800_000, '블로그 광고', 'marketing'), exp('2026-11-11', 60_000, '회식 식비', 'meal'), exp('2026-11-20', 50_000, '택시비', 'travel'), exp('2025-07-01', 70_000, '사무용품', 'office'), exp('2026-03-05', 100_000, '세미나', 'etc')],
+    settings: DEFAULT_SETTINGS,
+    incomes: [inc('2026-12-01', 500_000), inc('2026-11-10', 2_000_000), inc('2026-03-10', 1_000_000), inc('2025-08-08', 300_000), inc('2025-11-08', 900_000)],
+  }
+  const totals = (yms: string[]) => {
+    const ms = yms.map((ym) => monthSummary(input, ym, D))
+    const received = ms.reduce((acc, x) => acc + x.revenue.received, 0)
+    const spent = ms.reduce((acc, x) => acc + x.cost.total, 0)
+    return { received, spent, net: received - spent }
+  }
+  const lines = (yms: string[]) => yms.flatMap((ym) => costInMonth(input, ym).lines)
+  const run = (q: string) => {
+    const x = p(q)
+    if (x?.kind !== 'money') return null
+    const c = x.ask.compare
+    if (c) return c.spend ? compareSpendResult(c, lines(monthsOf(c.a)), lines(monthsOf(c.b)), D) : compareResult(c, totals(monthsOf(c.a)), totals(monthsOf(c.b)), D)
+    return x.ask.top ? topSpendResult(x.ask.top, lines(monthsOf(x.ask.top.period)), (k) => COST_CATEGORY_LABEL[k]) : null
+  }
+  const m1 = run('지난달보다 매출 늘었어')
+  const m2 = run('지난달보다 남는 돈 늘었어?')
+  const y1 = run('작년보다 매출 얼마나 늘었어')
+  check(
+    "D-865 견준 한 장 — '지난달보다 매출 늘었어' = 달 요약의 들어온 돈 둘을 빼기만(200만 → 50만 · 150만 줄었어요 −75.0%) · 줄은 물은 것 먼저(★) + 나간 돈 · 남는 돈 · 이번 달이면 '아직 10일까지' 한 줄 · 남는 돈이 마이너스로 넘어가면 퍼센트를 붙이지 않는다 · 작년 ↔ 올해는 달 요약을 달마다 더한 값",
+    m1?.title === '들어온 돈 — 지난달(11월) 2,000,000원 → 이번 달(12월) 500,000원 · 1,500,000원 줄었어요 (−75.0%)' && m1.rows.length === 3 && m1.rows[0].strong === true && m1.rows[0].label === '들어온 돈' && m1.rows[1].value === '110,000원 → 950,000원 · 840,000원 늘었어요 (+763.6%)' &&
+      (m1.notes ?? []).some((n) => /아직 10일까지/.test(n)) && m1.links[0].path === '/money' && m2?.title === '남는 돈 — 지난달(11월) 1,890,000원 → 이번 달(12월) -450,000원 · 2,340,000원 줄었어요' &&
+      y1?.title === '들어온 돈 — 작년(2025년) 1,200,000원 → 올해(2026년) 3,500,000원 · 2,300,000원 늘었어요 (+191.7%)',
+    [m1?.title, m1?.rows, m2?.title, y1?.title],
+  )
+  const s1 = run('지난달보다 식비 많이 썼어?')
+  const t1 = run('이번 달 어디에 돈 제일 많이 썼어')
+  const t0 = run('9월 어디에 제일 많이 썼어')
+  const e0 = (() => { const x = p('지난달보다 매출 늘었어'); return x?.kind === 'money' && x.ask.compare ? compareResult(x.ask.compare, { received: 0, spent: 0, net: 0 }, { received: 0, spent: 0, net: 0 }, D) : null })()
+  check(
+    "D-865 쓴 돈 갈래 견주기('지난달보다 식비 많이 썼어?' → 식비 6만 → 12만 · 그 줄만) · 가장 많이 쓴 곳(갈래를 큰 순서로 · 몫 % · 가장 큰 한 건 · 갈래 이름은 매출 · 비용 화면의 표) · 적힌 것이 없으면 없다고 · 두 기간 모두 0 이면 '같아요' 가 아니라 견줄 숫자가 없다고 · AI 에는 줄 이름을 보내지 않는다(갈래 합계만)",
+    s1?.title === '식비 — 지난달(11월) 60,000원 → 이번 달(12월) 120,000원 · 60,000원 늘었어요 (+100.0%)' && s1.rows[1].value === '120,000원 · 1건' &&
+      t1?.title === '이번 달(12월) 가장 많이 쓴 곳 — 광고 · 마케팅 800,000원(나간 돈 950,000원의 84%)' && t1.rows[0].label === '1. 광고 · 마케팅' && t1.rows[1].value === '120,000원 · 13%' && t1.rows.some((r) => r.label === '큰 한 건 · 12/8' && r.value === '블로그 광고 800,000원') &&
+      !/블로그 광고|점심 식비|택시비/.test(t1.aiText) && /광고 · 마케팅: 800,000원/.test(t1.aiText) && t0?.title === '9월에 나간 돈으로 적힌 것이 없어요' && t0.rows.length === 0 &&
+      /아직 견줄 숫자가 없어요/.test(e0?.title ?? '') && e0?.rows.length === 0,
+    [s1?.title, t1?.title, t1?.rows, t0?.title, e0?.title],
+  )
+}
+
 // ---------- D-834 말로 끝까지 — 한 번 누르는 판에 '응 · 아니' ----------
 {
   const { confirmSay } = await import('../command/confirmSay')
