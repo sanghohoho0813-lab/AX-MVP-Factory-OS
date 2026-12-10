@@ -9,11 +9,13 @@ import { BotBubble, BotRow, MeBubble } from '../chat/bubbles'
 import { MiniMarkdown } from './MiniMarkdown'
 import { prettyModel } from '../ai/modelLabel'
 import { splitAnswer, type ChatMessage, type Memory } from '../../services/assistant/model'
+import { chatFull } from '../../lib/chatTime'
 
-export const chatTime = (iso: string) => {
-  const d = new Date(iso)
-  return Number.isNaN(d.getTime()) ? '' : `${d.getHours() < 12 ? '오전' : '오후'} ${((d.getHours() + 11) % 12) + 1}:${String(d.getMinutes()).padStart(2, '0')}`
-}
+/** 말한 때 — 'n월 n일 오전/오후 h:mm'(D-883 — 전에는 시각만 보여 어제 한 말과 오늘 한 말이 갈리지 않았다) */
+export const chatTime = (iso: string) => chatFull(iso)
+
+/** D-883 다시 묻기 전의 예전 말 — 지우지 않고 흐리게 남긴다 */
+const OLD_WRAP = 'opacity-75'
 
 export interface AnswerActions {
   openDoc: (msgId: string, index: number) => void
@@ -30,7 +32,8 @@ export interface AnswerActions {
 
 export function UserMessage({ m, onEdit }: { m: ChatMessage; /** D-720 마지막 물음만 [고치기] */ onEdit?: () => void }) {
   return (
-    <div className="flex flex-col items-end gap-1.5" data-testid="as-me">
+    <div className={`flex flex-col items-end gap-1.5 ${m.old ? OLD_WRAP : ''}`} data-testid="as-me" data-old={m.old ? '1' : undefined}>
+      {m.old ? <span className="t-meta text-slate-500">다시 묻기 전 물음</span> : null}
       {m.attachments?.length ? (
         <div className="flex max-w-[85%] flex-wrap justify-end gap-1.5">
           {m.attachments.map((a, i) => (
@@ -55,7 +58,13 @@ export function UserMessage({ m, onEdit }: { m: ChatMessage; /** D-720 마지막
 export function AssistantMessage({ m, memories, last, act, sentNote }: { m: ChatMessage; memories: readonly Memory[]; last: boolean; act: AnswerActions; sentNote?: string }) {
   const [moreOpen, setMoreOpen] = useState(false)
   // D-761 말로 시킨 모듈 결과(규칙 계산) — 회색 '도우미' 결과 한 장(AI 답은 다음 줄에 따로)
-  if (m.command) return <CommandResultCard result={m.command} testId="as-cmd" onSay={act.say} />
+  if (m.command)
+    return (
+      <div className={`w-full ${m.old ? OLD_WRAP : ''}`} data-testid="as-cmd-wrap" data-old={m.old ? '1' : undefined}>
+        {/* D-883 규칙 답(도우미)에도 말한 때를 — 이름 옆에 */}
+        <CommandResultCard result={m.command} testId="as-cmd" onSay={act.say} time={`${chatTime(m.at)}${m.old ? ' · 다시 묻기 전 답' : ''}`} />
+      </div>
+    )
   if (m.error) {
     return (
       <BotRow name="AI 비서" time={chatTime(m.at)} testId="as-bot-error">
@@ -74,10 +83,17 @@ export function AssistantMessage({ m, memories, last, act, sentNote }: { m: Chat
   const savedMems = memories.filter((x) => saved.has(x.id))
   const done = new Set(m.doneTodos ?? [])
   return (
-    <BotRow name="AI 비서" time={chatTime(m.at)} tag={m.model ? <span className="t-meta rounded-full border border-slate-200 bg-white px-2 py-0.5 font-semibold text-slate-600">{prettyModel(m.model)}</span> : undefined} testId="as-bot">
+    <BotRow className={m.old ? OLD_WRAP : ''} name="AI 비서" time={chatTime(m.at)} tag={m.model ? <span className="t-meta rounded-full border border-slate-200 bg-white px-2 py-0.5 font-semibold text-slate-600">{prettyModel(m.model)}</span> : undefined} testId="as-bot">
       <BotBubble first wide>
+        {m.old ? <p className="t-meta mb-1 text-slate-500" data-testid="as-bot-old">다시 묻기 전 답</p> : null}
         <MiniMarkdown text={s.body} testId="as-bot-body" />
         {s.caution ? <p className="t-sub mt-2 break-keep text-red-700">확인할 점 · {s.caution}</p> : null}
+        {/* D-883 AI 는 OS 의 자료를 바꾸지 못한다 — '넣었습니다 · 옮겼습니다' 라고 답해도 실제로는 바뀌지 않았다는 것을 그 답 바로 아래에 */}
+        {m.claim ? (
+          <p className="t-sub mt-2 break-keep font-semibold text-red-700" data-testid="as-bot-claim">
+            실제로는 바뀌지 않았어요 — AI 비서의 답은 글일 뿐, 서류함 · 업체 기록 · 일정을 직접 바꾸지 못해요. 파일을 붙이고 "서류함에 넣어 줘" 라고 하면 OS 가 그 업체 서류 올리기 창을 열어 저장해요.
+          </p>
+        ) : null}
       </BotBubble>
       {s.docs.map((d, i) => (
         <button

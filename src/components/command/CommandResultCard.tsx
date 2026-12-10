@@ -24,6 +24,7 @@ export function CommandResultCard({
   onClose,
   busy = false,
   onAction,
+  time,
 }: {
   result: CommandResult
   onContinue?: () => void
@@ -39,6 +40,8 @@ export function CommandResultCard({
   busy?: boolean
   /** D-771 결과 안의 단추(입금으로 적기 · 고르기)를 눌렀을 때 */
   onAction?: (id: string) => void
+  /** D-883 말한 때(이름 옆 — AI 비서 대화에서) */
+  time?: string
 }) {
   const navigate = useNavigate()
   const { showToast } = useToast()
@@ -173,5 +176,5 @@ export function CommandResultCard({
       )}
     </div>
   )
-  return bare ? body : <BotRow ai={false}>{body}</BotRow>
+  return bare ? body : <BotRow ai={false} time={time}>{body}</BotRow>
 }

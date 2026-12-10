@@ -9,7 +9,7 @@
  * 답에서 나온 기억은 기억 창고로(모든 대화 · 모든 기기) · 할 일은 일정으로 · 업체 이야기는 그 업체에 묶인다.
  * 저장: 기존 모듈 기록(새 표 · 운영 SQL 0). AI: 서버 단추 assistant.chat(문지기 · 팀장/고객 모델 제한 · 내부 자료 잠금 그대로).
  */
-import { useCallback, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { Suspense, lazy, useCallback, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Brain, Building2, Check, ChevronRight, Download, History, ListIcon, ListTodo, Loader2, MessageSquarePlus, MessageSquareText, Mic, Paperclip, SendHorizontal, Square, X } from 'lucide-react'
 import { compoundParts } from '../services/command/compound'
@@ -46,7 +46,7 @@ import { downloadText } from '../components/consulting/studioParts'
 import { generateId } from '../storage/localStore'
 import { todayLocalDate } from '../lib/appClock'
 import { CHAT_TINT } from '../lib/pageChat'
-import { listClients } from '../services/clientOpsService'
+import { canUploadFiles, listClients } from '../services/clientOpsService'
 import { outboundNotices } from '../services/outbound'
 import { createJournalEntry, listJournal } from '../services/journalService'
 import { AssistError } from '../services/aiAssist/client'
@@ -70,6 +70,10 @@ import { featureUsable, useEntitlements } from '../lib/entitlementsStore'
 import { briefChips, suggestFor, type BriefChip } from '../services/assistant/brief'
 import { AUDIO_FILE_MAX_BYTES, AUDIO_FILE_MAX_SEC, audioCostOf, audioDurationOf } from '../services/assistant/audioFile'
 import { ATTACH_ACCEPT, ATTACH_MAX_BYTES, ATTACH_PDF_PAGES, AUDIO_HINT, attachFailText, attachReadOf, cleanAttachText } from '../services/assistant/attach'
+import { attachFileOf, keepAttachFile } from '../services/assistant/attachFiles'
+import { claimsAction, vaultAsk, vaultTarget } from '../services/assistant/vault'
+import { handNewClientDocs, type HandoffDoc } from '../services/docHandoff'
+import type { DocBatchSummary } from '../services/docAutoAnalyze'
 
 
 type Panel = { kind: 'doc'; msgId: string; index: number } | { kind: 'memory'; q?: string } | { kind: 'activity' } | { kind: 'activityDoc'; id: string } | null
@@ -83,6 +87,15 @@ interface Busy {
 }
 
 const nowIso = () => new Date().toISOString()
+/** D-883 대화 목록을 펼쳐 둘지(이 브라우저 · PC 에서만 기억) */
+const LIST_OPEN_KEY = 'axmvp.assistant.listOpen'
+interface VaultJob {
+  convId: string
+  clientId: string
+  docs: HandoffDoc[]
+}
+// D-883 붙인 파일을 서류함에 — 업체 화면과 같은 '서류 올리기' 창을 이 화면 위에 연다(저장 · 칸 분류 · 회사 정보 채우기는 그 창이)
+const BulkDocUploadSheet = lazy(() => import('../components/ops/BulkDocUploadSheet').then((m) => ({ default: m.BulkDocUploadSheet })))
 const newConv = (owner: string, clientId = ''): Conversation => ({ id: `aic_${generateId()}`, title: '새 대화', clientId, owner, createdAt: nowIso(), updatedAt: nowIso(), messages: [] })
 
 function sentLine(s: TurnSent): string {
@@ -137,7 +150,55 @@ export function AssistantPage() {
   const [hearing, setHearing] = useState<{ name: string; done: number; total: number } | null>(null)
   const hearAbort = useRef<AbortController | null>(null)
   const [panel, setPanel] = useState<Panel>(null)
-  const [listOpen, setListOpen] = useState(false)
+  // D-883 대화 목록 — PC 에서는 처음부터 펼쳐 둔다(대표: "얘기한 내역이 LLM 처럼 쌓여 보이게" · 닫으면 이 브라우저가 기억한다 · 휴대폰은 예전처럼 단추로)
+  // D-883 서류함에 넣는 중인 묶음 — 어느 대화에서 · 어느 업체로 · 무슨 파일을(원본)
+  const [vault, setVault] = useState<VaultJob | null>(null)
+  const vaultRef = useRef<VaultJob | null>(null)
+  vaultRef.current = vault
+  const vaultSaved = useRef(false)
+  // D-883 이 화면 칸의 폭 — 목록 + 대화 + 오른쪽 판(문서 · 기억)이 함께 들어갈 만큼 넓을 때만 셋을 나란히
+  const rootRef = useRef<HTMLDivElement>(null)
+  const [boxW, setBoxW] = useState(0)
+  useEffect(() => {
+    const el = rootRef.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(() => setBoxW(el.clientWidth))
+    ro.observe(el)
+    setBoxW(el.clientWidth)
+    return () => ro.disconnect()
+  }, [])
+  const [listOpen, setListOpenRaw] = useState(() => {
+    try {
+      const saved = localStorage.getItem(LIST_OPEN_KEY)
+      if (saved === '0') return false
+      if (saved === '1') return true
+      return typeof window !== 'undefined' && window.matchMedia('(min-width: 1024px)').matches
+    } catch {
+      return false
+    }
+  })
+  const setListOpen = useCallback((v: boolean | ((cur: boolean) => boolean)) => {
+    setListOpenRaw((cur) => {
+      const next = typeof v === 'function' ? v(cur) : v
+      // 휴대폰에서 대화를 고르며 닫히는 것은 기억하지 않는다(PC 에서 닫은 것만)
+      try {
+        if (window.matchMedia('(min-width: 1024px)').matches) localStorage.setItem(LIST_OPEN_KEY, next ? '1' : '0')
+      } catch {
+        /* 저장 못 해도 화면은 그대로 */
+      }
+      return next
+    })
+  }, [])
+  // 목록은 펼쳐 둔 채여도, 오른쪽 판이 열려 있고 칸이 좁으면(PC) 그동안만 비킨다(가운데 대화가 좁아지지 않게 · 저장한 여닫음은 그대로).
+  //   휴대폰(1024px 미만)은 목록이 화면을 덮는 판이라 그대로.
+  const LIST_WITH_PANEL_MIN = 1240
+  const pcBox = typeof window !== 'undefined' && window.matchMedia('(min-width: 1024px)').matches
+  const listShown = listOpen && !(panel && pcBox && boxW > 0 && boxW < LIST_WITH_PANEL_MIN)
+  const toggleList = () => {
+    // 오른쪽 판에 가려 비켜 있던 목록을 부르면 — 판을 닫고 목록을 보인다
+    if (listOpen && !listShown) setPanel(null)
+    else setListOpen((v) => !v)
+  }
   const [pickOpen, setPickOpen] = useState(false)
   const [pickQ, setPickQ] = useState('')
   // D-762 대화마다 따로 — 한 대화가 답을 쓰는 동안 다른 대화를 열어 또 시킬 수 있다(작업판에 둘 다 보인다)
@@ -177,6 +238,8 @@ export function AssistantPage() {
     return copy
   }), [])
   const clientName = useCallback((id: string) => (id ? clients.find((c) => c.id === id)?.companyName ?? '' : ''), [clients])
+  const clientsNow = useRef<ClientOpsRecord[]>([])
+  clientsNow.current = clients
 
   // 처음 — 대화 · 기억 · 업체 · 할 일을 함께 읽는다(못 읽은 것이 있어도 화면은 연다)
   useEffect(() => {
@@ -338,13 +401,70 @@ export function AssistantPage() {
     setActiveId('')
     setDraftConv(newConv(owner, ''))
     setPanel(null)
-    if (closeList) setListOpen(false)
+    // D-883 PC 에서는 목록을 펼친 채 둔다(쌓인 대화가 늘 보이게) — 휴대폰에서만 목록을 닫고 대화로
+    if (closeList && window.matchMedia('(max-width: 1023px)').matches) setListOpen(false)
     setText('')
     setFiles([])
     window.setTimeout(() => inputRef.current?.focus(), 0)
   }
 
   const currentConv = (id: string): Conversation | undefined => convsRef.current.find((c) => c.id === id)
+
+  /** D-883 규칙으로 적는 한 장(도우미) — 서류함에 넣기의 시작 · 끝 · 못 함 */
+  const vaultCard = (title: string, extra: Partial<CommandResult> = {}): ChatMessage => ({
+    id: `m_${generateId()}`,
+    role: 'assistant',
+    text: title,
+    at: nowIso(),
+    command: { kind: 'vault', ok: true, title, heard: ['붙인 파일을 서류함에'], rows: [], links: [], aiText: '', ...extra },
+  })
+  /** 서류 올리기 창이 실제로 저장을 끝냈다 — 이때만 '넣었어요' 를 대화에 적는다(어느 칸에 · 못 올린 것 · 읽어 넣은 정보 수) */
+  const vaultDone = (saved: ClientOpsRecord, summary: DocBatchSummary) => {
+    setClients((list) => list.map((r) => (r.id === saved.id ? saved : r)))
+    const v = vaultRef.current
+    if (!v) return
+    vaultSaved.current = true
+    const c = currentConv(v.convId)
+    if (!c) return
+    const placed = summary.placed ?? []
+    const failed = summary.failed ?? []
+    const notes = [
+      summary.entered.length ? `서류에서 읽어 회사 정보에 넣은 것 ${summary.entered.length}건` : '',
+      summary.flagged.length ? `확인할 정보 ${summary.flagged.length}건 — 업체 화면 맞춤 추천에서 확인해 주세요` : '',
+      ...summary.warnings,
+      canUploadFiles() ? '' : '파일 원본은 클라우드 연결 뒤에 보관돼요 — 지금은 받음 표시와 읽은 정보만 넣었어요.',
+    ].filter(Boolean)
+    const msg = vaultCard(`${saved.companyName} 서류함에 넣었어요 — 서류 ${summary.files}건${failed.length ? ` · 못 올린 ${failed.length}건` : ''}`, {
+      heard: ['서류함 저장을 확인했어요'],
+      rows: [
+        ...placed.map((x) => ({ label: x.fileName, value: `'${x.label}' 칸${x.same ? ' · 이미 있던 파일' : ''}`, strong: true })),
+        ...failed.map((x) => ({ label: x.fileName, value: `못 올림 — ${x.reason}` })),
+      ],
+      ...(notes.length ? { notes } : {}),
+      links: [{ label: `${saved.companyName} 서류함 열기`, path: `/ops/clients/${encodeURIComponent(saved.id)}?tab=docs` }],
+    })
+    putConv(withMessage(c, msg, nowIso()))
+  }
+  /** 창이 닫혔다 — 저장 없이 닫혔으면 '넣지 않았어요' 를 적는다(안 한 일을 한 것처럼 남기지 않게) */
+  const closeVault = () => {
+    const v = vaultRef.current
+    setVault(null)
+    if (!v || vaultSaved.current) return
+    const c = currentConv(v.convId)
+    if (!c) return
+    putConv(
+      withMessage(
+        c,
+        vaultCard('서류함에 넣지 않았어요 — 서류 올리기 창이 저장 없이 닫혔어요', {
+          heard: ['서류함 저장을 확인했어요'],
+          notes: ['다시 하려면 "서류함에 넣어 줘" 라고 말해 주세요 — 붙인 파일은 이 화면에 그대로 있어요.'],
+          says: ['서류함에 넣어 줘'],
+        }),
+        nowIso(),
+      ),
+    )
+  }
+  const vaultRecord = vault ? clients.find((c) => c.id === vault.clientId) : undefined
 
   /** 묻기 — 내 말을 대화에 넣고(바로 저장) → 보낼 자료 묶기 → 서버 → 답 · 기억 · 저장 */
   const todo = useTodoCommand(() => void listJournal(ws).then(setJournal).catch(() => undefined))
@@ -394,6 +514,62 @@ export function AssistantPage() {
         else waiting[0].no()
         return
       }
+    }
+    // D-883 붙인 파일을 '서류함에 넣어 줘' — AI 는 OS 의 자료를 바꾸지 못한다(전에는 이 말이 AI 로 가서 "옮겼습니다" 라고 지어냈다).
+    //   규칙으로 받는다: 어느 업체인지 정해지면 그 업체 '서류 올리기' 로 원본을 넘기고(저장 · 분류 · 회사 정보 채우기는 그 화면이) 대화에는 한 일만 적는다.
+    if (!plain && question && vaultAsk(question)) {
+      const now0 = nowIso()
+      const isNew0 = !convsRef.current.some((c) => c.id === start.id)
+      // 이번 말에 붙인 파일 → 없으면 이 대화에서 가장 최근에 붙인 파일
+      const lastWith = [...start.messages].reverse().find((m) => m.role === 'user' && m.attachments?.length)
+      const atts = attach.length ? attach : (lastWith?.attachments ?? [])
+      const keptFiles = atts.map((a) => attachFileOf(a.fid)).filter((k): k is NonNullable<ReturnType<typeof attachFileOf>> => !!k)
+      const target = vaultTarget(question, start.clientId, atts.map((a) => `${a.name}\n${a.text}`).join('\n'), clients, homeAliases())
+      const userMsg0: ChatMessage = { id: `m_${generateId()}`, role: 'user', text: question, at: now0, ...(attach.length ? { attachments: attach } : {}) }
+      let conv0 = withMessage(isNew0 ? { ...start, title: titleFrom(question, attach), createdAt: now0 } : start, userMsg0, now0)
+      const names = atts.map((a) => a.name).join(' · ')
+      const say = vaultCard
+      // 원본만 넘긴다 — 글자는 서류함의 읽기 부품이 다시 읽는다(스캔 인식 · 여러 서류가 든 PDF 나누기까지 서류함에 직접 올린 것과 똑같게)
+      const handed: HandoffDoc[] = keptFiles.map((k) => ({ file: k.file }))
+      let go = ''
+      let openVault: VaultJob | null = null
+      let bot: ChatMessage
+      if (!atts.length) {
+        bot = say('넣을 파일이 이 대화에 없어요', { notes: ['아래 [파일 넣기] 로 서류를 붙이고 "서류함에 넣어 줘" 라고 말해 주세요 — 어느 업체인지는 서류에서 찾거나 이름을 같이 말하면 돼요.'] })
+      } else if (!keptFiles.length) {
+        bot = say('파일 원본이 지금 이 화면에 없어요 — 서류를 다시 붙여 주세요', { notes: ['붙인 파일의 원본은 저장하지 않고 이 화면에만 잠깐 들고 있어요(새로 고치거나 다른 기기에서 열면 글자만 남아요).', '서류를 다시 붙이고 "서류함에 넣어 줘" 라고 하면 그 업체 서류 올리기 창이 열려요.'] })
+      } else if (target.clientId) {
+        const cname = clientName(target.clientId) || '업체'
+        // 화면을 옮기지 않는다 — 이 자리에서 그 업체 '서류 올리기' 창이 열리고, 저장이 끝난 뒤에만 '넣었어요' 를 대화에 적는다(vaultDone)
+        vaultSaved.current = false
+        openVault = { convId: conv0.id, clientId: target.clientId, docs: handed }
+        bot = say(`${cname} 서류 올리기를 열었어요 — 파일 ${handed.length}개`, {
+          rows: [{ label: '파일', value: names }, { label: '업체', value: `${cname}${target.by === 'document' ? ' (서류 속 회사 이름으로 찾음)' : target.by === 'conversation' ? ' (이 대화에 묶인 업체)' : ''}`, strong: true }],
+          notes: ['창이 서류를 읽어 그 업체 서류함에 저장해요 — 저장이 끝나면 어느 칸에 넣었는지 여기에 적어요.'],
+        })
+      } else if (target.by === 'many') {
+        bot = say('어느 업체 서류함에 넣을지 정하지 못했어요', {
+          rows: target.candidates.map((id) => ({ label: '후보', value: clientName(id) })),
+          notes: ['업체 이름을 같이 말해 주세요.'],
+          says: target.candidates.slice(0, 3).map((id) => `${clientName(id)} 서류함에 넣어 줘`),
+        })
+      } else {
+        // 등록된 업체에서 못 찾음 — 새 업체 등록 창으로(서류로 칸이 채워진다 · 등록하면 서류함까지)
+        handNewClientDocs(handed)
+        go = '/ops/clients?new=1'
+        bot = say('등록된 업체 가운데 이 서류의 회사를 찾지 못했어요 — 새 업체 등록 창으로 넘겼어요', {
+          rows: [{ label: '파일', value: names }],
+          notes: ['등록 창이 서류로 칸을 채워요 — 등록하면 이 파일이 그 업체 서류함에 들어가요.', '이미 등록된 업체라면 이름을 같이 말해 주세요(예: "○○ 서류함에 넣어 줘").'],
+        })
+      }
+      conv0 = withMessage(conv0, bot, nowIso())
+      putConv(conv0)
+      setActiveId(conv0.id)
+      setText('')
+      setFiles([])
+      if (openVault) setVault(openVault)
+      if (go) navigate(go)
+      return
     }
     // D-761 말 한 마디로 일 시키기 — 화면 열기 · 할 일 넣기는 바로 · 급여 계산 · 콘텐츠 · 일정은 모듈이 먼저 결과(규칙) → AI 는 그 결과로 설명
     const planCtx = { today, clients, aliases: homeAliases(), focusClientId: start.clientId || undefined }
@@ -583,6 +759,8 @@ export function AssistantPage() {
         ms: res.run.ms,
         ...(mems.length ? { memoryIds: mems.map((m) => m.id) } : {}),
         note: sentLine(ctx.sent),
+        // D-883 AI 는 OS 의 자료를 바꾸지 못한다 — '넣었습니다 · 옮겼습니다' 라고 답하면 화면이 한 줄을 붙인다(모듈이 한 일의 설명은 빼고)
+        ...(!moduleResult && claimsAction(split.body) ? { claim: true as const } : {}),
       }
       conv = withMessage(currentConv(conv.id) ?? conv, botMsg, nowIso())
       putConv(conv)
@@ -685,7 +863,8 @@ export function AssistantPage() {
       const idx = active.messages.findIndex((m) => m.id === editingId)
       setEditingId(null)
       if (idx >= 0 && (text.trim() || files.length)) {
-        const trimmed: Conversation = { ...active, messages: active.messages.slice(0, idx) }
+        // D-883 고치기 전의 물음 · 답도 지우지 않고 남긴다('다시 묻기 전' — AI 에는 앞선 대화로 보내지 않는다)
+        const trimmed: Conversation = { ...active, messages: active.messages.map((m, i) => (i >= idx ? { ...m, old: true as const } : m)) }
         putConv(trimmed, false)
         void send(text, files, trimmed)
         return
@@ -726,10 +905,19 @@ export function AssistantPage() {
     ask: (t) => void send(t, []),
     copy: (t) => void copyText(t).then((ok) => showToast(ok ? '복사했어요' : '복사하지 못했어요')),
     retry,
-    // D-720 마지막 답 다시 쓰기 — 같은 물음 · 같은 첨부로 새 답(지금 답은 지움 · 기억은 겹치면 안 넣음)
+    // D-720 마지막 답 다시 쓰기 — 같은 물음 · 같은 첨부로 새 답(기억은 겹치면 안 넣음)
     regenerate: (msgId) => {
       if (busy) return
-      retry(msgId)
+      // D-883 예전 물음 · 답을 지우지 않는다(대표: "얘기한 내역은 다 쌓여야") — '다시 묻기 전' 으로 남기고 같은 물음을 새로 보낸다
+      const c = active
+      const at = c.messages.findIndex((m) => m.id === msgId)
+      const user = [...c.messages.slice(0, at)].reverse().find((m) => m.role === 'user')
+      if (!user) return
+      // 그 물음부터 그 답까지(사이의 규칙 결과 한 장도) 한 묶음으로 '다시 묻기 전'
+      const from = c.messages.findIndex((m) => m.id === user.id)
+      const kept: Conversation = { ...c, messages: c.messages.map((m, i) => (i >= from && i <= at ? { ...m, old: true as const } : m)) }
+      putConv(kept, false)
+      void send(user.text, user.attachments ?? [], kept)
     },
   }
 
@@ -872,7 +1060,10 @@ export function AssistantPage() {
           showToast(`${f.name} — 읽을 글이 없어요. 글이 든 파일인지 확인해 주세요.`)
           continue
         }
-        next.push({ name: f.name.slice(0, 120), chars: t.length, text: t.slice(0, MAX_ATTACH) })
+        // D-883 원본 파일은 이 탭의 메모리에 — '서류함에 넣어 줘' 가 그 업체 서류 올리기로 넘길 때 쓴다(저장하지 않는다)
+        const fid = `f_${generateId()}`
+        keepAttachFile(fid, { file: f, text: raw })
+        next.push({ name: f.name.slice(0, 120), chars: t.length, text: t.slice(0, MAX_ATTACH), fid })
       } catch (e) {
         showToast(attachFailText(f.name, e))
       } finally {
@@ -929,6 +1120,7 @@ export function AssistantPage() {
 
   return (
     <div
+      ref={rootRef}
       className="relative flex h-[calc(100dvh-10.75rem)] min-h-[440px] overflow-hidden rounded-(--radius-panel) border border-slate-200 bg-white lg:h-[calc(100dvh-11rem)]"
       // D-724 파일을 끌어다 놓으면 [파일 넣기] 와 같은 길(Claude 처럼)
       onDragOver={(e) => {
@@ -952,8 +1144,8 @@ export function AssistantPage() {
           <p className="t-card text-violet-700">여기에 놓으면 대화에 넣어요 — 녹취록 · 서류 · 사진 · 녹음</p>
         </div>
       ) : null}
-      {listOpen ? (
-        <aside className="absolute inset-0 z-30 bg-white lg:static lg:z-auto lg:w-64 lg:shrink-0 lg:border-r lg:border-slate-200">
+      {listShown ? (
+        <aside className="absolute inset-0 z-30 bg-white lg:static lg:z-auto lg:w-72 lg:shrink-0 lg:border-r lg:border-slate-200">
           <ConversationList
             list={convs}
             activeId={activeId}
@@ -985,7 +1177,7 @@ export function AssistantPage() {
 
       <section aria-label="AI 비서 대화" className="flex min-w-0 flex-1 flex-col">
         <header className="flex items-center gap-1.5 border-b border-slate-200 px-2 py-2 sm:px-3">
-          <button type="button" onClick={() => setListOpen((v) => !v)} aria-label="대화 목록" aria-expanded={listOpen} className="tap rounded-full p-2 text-slate-700 hover:bg-slate-100" data-testid="as-list-toggle" data-guide="fn-assistant-list">
+          <button type="button" onClick={toggleList} aria-label="대화 목록" aria-expanded={listShown} className="tap rounded-full p-2 text-slate-700 hover:bg-slate-100" data-testid="as-list-toggle" data-guide="fn-assistant-list">
             <ListIcon aria-hidden="true" className="size-5" />
           </button>
           {renaming ? (
@@ -1422,6 +1614,19 @@ export function AssistantPage() {
             </div>
           )}
         </aside>
+      ) : null}
+      {/* D-883 붙인 파일을 서류함에 — 업체 화면과 같은 '서류 올리기' 창(읽기 · 칸 분류 · 저장 · 회사 정보 채우기) · 저장이 끝나면 vaultDone 이 대화에 적는다 */}
+      {vault && vaultRecord ? (
+        <Suspense fallback={null}>
+          <BulkDocUploadSheet
+            auto
+            record={vaultRecord}
+            latest={() => clientsNow.current.find((c) => c.id === vault.clientId) ?? vaultRecord}
+            initialDocs={vault.docs}
+            onClose={closeVault}
+            onSaved={vaultDone}
+          />
+        </Suspense>
       ) : null}
     </div>
   )

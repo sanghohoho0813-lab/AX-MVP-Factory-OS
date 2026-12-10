@@ -4,6 +4,7 @@
 import { useMemo, useState } from 'react'
 import { MessageSquarePlus, Pin, PinOff, Trash2, X } from 'lucide-react'
 import { groupByDay, type Conversation } from '../../services/assistant/model'
+import { chatFull } from '../../lib/chatTime'
 
 export function ConversationList({
   list,
@@ -59,6 +60,10 @@ export function ConversationList({
                 <li key={c.id} className={`group flex items-center gap-1 rounded-(--radius-control) ${c.id === activeId ? 'bg-slate-100' : 'hover:bg-slate-50'}`}>
                   <button type="button" onClick={() => onPick(c.id)} className="tap min-w-0 flex-1 px-2 py-2 text-left" data-testid="as-list-row" aria-current={c.id === activeId ? 'true' : undefined}>
                     <span className={`t-body block truncate ${c.id === activeId ? 'font-semibold text-slate-900' : 'text-slate-800'}`}>{c.title}</span>
+                    {/* D-883 마지막으로 말한 때 · 오간 말 수(대표: "몇 월 며칠 몇 시 몇 분에 얘기했는지") */}
+                    <span className="t-meta block break-keep text-slate-500" data-testid="as-list-when">
+                      {chatFull(c.updatedAt)} · 말 {c.messages.length}개
+                    </span>
                     {c.clientId && clientName(c.clientId) ? <span className="t-meta block truncate text-slate-500">{clientName(c.clientId)}</span> : null}
                   </button>
                   {onPin && confirm !== c.id ? (

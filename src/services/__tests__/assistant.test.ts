@@ -552,5 +552,59 @@ const mem = (id: string, text: string, extra: Partial<Memory> = {}): Memory => (
   else process.env.TZ = prevTz
 }
 
+// ---------- D-883 붙인 파일을 서류함에 · 하지 않은 일을 했다고 말한 답 · 다시 묻기 전 말 · 말한 때 ----------
+{
+  const { vaultAsk, vaultTarget, claimsAction } = await import('../assistant/vault')
+  const { attachFileOf, keepAttachFile, clearAttachFiles } = await import('../assistant/attachFiles')
+  const { priorSection, messageOf } = await import('../assistant/model')
+  const { chatFull } = await import('../../lib/chatTime')
+  const yes = ['서류함에 넣어줘 해당회사', '서류함에 넣어 줘', '이 파일 한솔테크 서류함에 올려 줘', '해당 회사 서류함에 저장해 줘', '이거 업체 서류로 넣어 줘', '첨부한 서류 서류함으로 옮겨 줘', '이 서류 다움에너지 서류함에 보관해 줘']
+  const no = ['서류함에 어떻게 넣어', '서류함에 넣었어?', '서류함에 넣어도 돼?', '서류함에 넣지 마', '서류 뭐 남았어', '이 서류 요약해 줘', '벤처기업확인서 갱신 언제야', '할 일에 넣어 줘', '']
+  check("D-883 '서류함에 넣어 줘' 읽기 — 넣어 · 올려 · 저장 · 보관 · 옮겨 달라는 말만(묻는 말 · 하지 말라는 말 · 방법 · 다른 일은 아님)", yes.every(vaultAsk) && !no.some(vaultAsk), [...yes.filter((q) => !vaultAsk(q)), ...no.filter(vaultAsk)])
+  const cs = [{ id: 'c1', companyName: '(주)하나정보통신' }, { id: 'c2', companyName: '한솔테크(주)' }, { id: 'c3', companyName: '다움에너지' }]
+  const doc = '벤처기업확인서\n기업명 : 주식회사 하나정보통신\n확인유형 : 혁신성장유형\n유효기간 2026-12-10 ~ 2029-12-09'
+  const t1 = vaultTarget('서류함에 넣어줘 해당회사', '', doc, cs)
+  const t2 = vaultTarget('한솔테크 서류함에 넣어 줘', 'c3', doc, cs)
+  const t3 = vaultTarget('서류함에 넣어 줘', 'c3', '회사 이름이 없는 글', cs)
+  const t4 = vaultTarget('서류함에 넣어 줘', '', '거래처: 한솔테크 · 다움에너지 공동', cs)
+  const t5 = vaultTarget('서류함에 넣어 줘', '', '주식회사 미등록상사 사업자등록증', cs)
+  check(
+    "D-883 어느 업체인가 — ① 말한 이름 ② 이 대화에 묶인 업체 ③ 서류 속 회사 이름(등록된 업체 딱 하나일 때) · 여럿이면 묻고 · 없으면 새 업체 등록으로(짐작해 넣지 않는다)",
+    t1.clientId === 'c1' && t1.by === 'document' && t2.clientId === 'c2' && t2.by === 'said' && t3.clientId === 'c3' && t3.by === 'conversation' && t4.clientId === '' && t4.by === 'many' && t4.candidates.length === 2 && t5.clientId === '' && t5.by === 'none',
+    [t1, t2, t3, t4, t5],
+  )
+  // 서류 글에서는 더 조심한다 — 이름 알맹이가 짧은 업체('벤처')와 별명은 서류 글에서 찾지 않는다(아무 서류에나 든 말)
+  const t6 = vaultTarget('서류함에 넣어 줘', '', doc, [{ id: 's1', companyName: '(주)벤처' }, { id: 's2', companyName: '다움에너지' }], { 확인서: 's2' })
+  const t7 = vaultTarget('확인서 서류함에 넣어 줘', '', doc, [{ id: 's2', companyName: '다움에너지' }], { 확인서: 's2' })
+  check("D-883 서류 글 속 짧은 이름 · 별명으로는 업체를 정하지 않는다(말한 별명은 그대로 듣는다)", t6.clientId === '' && t6.by === 'none' && t7.clientId === 's2' && t7.by === 'said', [t6, t7])
+  // 대화에 묶인 업체와 서류 속 회사가 다르면 조용히 넣지 않고 묻는다(둘을 후보로)
+  const t8 = vaultTarget('서류함에 넣어 줘', 'c3', doc, cs)
+  check('D-883 대화에 묶인 업체(다움에너지)와 서류 속 회사(하나정보통신)가 다르면 묻는다 — 후보 둘', t8.clientId === '' && t8.by === 'many' && t8.candidates.join() === 'c3,c1', t8)
+  const claims = ['해당 파일을 하나정보통신 서류함으로 옮겼습니다.', '서류함에 저장했습니다. 확인해 보세요.', '업체 기록에 등록했습니다', '일정에 추가했어요', '고객에게 문자를 보냈습니다', '서류함으로 이동 완료했습니다']
+  const fine = ['이 대화창에서 서류함에 직접 저장하거나 이동할 수는 없습니다.', '서류함에 넣으려면 파일을 붙이고 말씀해 주세요.', '벤처기업확인서는 3년마다 갱신합니다.', '서류함에 넣었는지 확인해 보세요.', '문자를 보내려면 보낼 안내 판을 여세요.']
+  check("D-883 하지 않은 일을 했다고 말한 답 — '옮겼습니다 · 저장했습니다 · 등록했습니다 · 추가했어요 · 보냈습니다' 를 잡는다(못 한다 · 하는 법 · 일반 설명은 아님)", claims.every(claimsAction) && !fine.some(claimsAction), [...claims.filter((q) => !claimsAction(q)), ...fine.filter(claimsAction)])
+  clearAttachFiles()
+  const f = new File(['x'], '확인서.pdf', { type: 'application/pdf' })
+  keepAttachFile('f_1', { file: f, text: '글' })
+  for (let i = 0; i < 14; i++) keepAttachFile(`g_${i}`, { file: f, text: '' })
+  check('D-883 원본 파일은 이 탭의 메모리에만 — 번호로 꺼내고 · 12개를 넘으면 오래된 것부터 버린다 · 없는 번호는 없음', attachFileOf('g_13')?.file === f && attachFileOf('f_1') === undefined && attachFileOf(undefined) === undefined && attachFileOf('nope') === undefined)
+  const now = '2026-12-10T07:19:00.000Z'
+  const m1 = messageOf({ id: 'u1', role: 'user', text: '서류함에 넣어줘', at: now, old: true, attachments: [{ name: 'a.pdf', chars: 3, text: '가나다', fid: 'f_9' }] }, now)
+  const m2 = messageOf({ id: 'a1', role: 'assistant', text: '옮겼습니다', at: now, old: true, claim: true, answer: { headline: '옮겼습니다', items: [], next: [] } }, now)
+  const m3 = messageOf({ id: 'u2', role: 'user', text: '다시 물음', at: now }, now)
+  const prior = priorSection([m1!, m2!, m3!])
+  check(
+    "D-883 다시 묻기 전의 말(old)은 저장 · 다시 읽기에 남고(지우지 않는다) AI 에 앞선 대화로는 보내지 않는다 · 첨부의 원본 번호 · '했다고 말한 답' 표시도 남는다",
+    m1?.old === true && m1.attachments?.[0]?.fid === 'f_9' && m2?.old === true && m2.claim === true && m3?.old === undefined && prior?.rows.length === 1 && JSON.stringify(prior.rows).includes('다시 물음') && !JSON.stringify(prior.rows).includes('옮겼습니다'),
+    [m1, m2, prior],
+  )
+  const prevTz = process.env.TZ
+  process.env.TZ = 'Asia/Seoul'
+  const at = new Date('2026-12-10T07:19:00.000Z')
+  check("D-883 말한 때 — '12월 10일 오후 4:19'(오늘 · 어제로 줄이지 않는다) · 올해가 아니면 해도", chatFull(at, new Date('2026-12-10T09:00:00Z')) === '12월 10일 오후 4:19' && chatFull('2025-03-02T00:05:00.000Z', new Date('2026-12-10T09:00:00Z')) === '2025년 3월 2일 오전 9:05' && chatFull('') === '', [chatFull(at, new Date('2026-12-10T09:00:00Z')), chatFull('2025-03-02T00:05:00.000Z', new Date('2026-12-10T09:00:00Z'))])
+  if (prevTz === undefined) delete process.env.TZ
+  else process.env.TZ = prevTz
+}
+
 console.log(`\nassistant: ${passed} passed, ${failed} failed`)
 if (failed > 0) process.exit(1)

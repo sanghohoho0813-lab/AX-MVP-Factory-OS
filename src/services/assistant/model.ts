@@ -31,6 +31,8 @@ export const MEMORY_SEND_MAX = 30
 
 export interface ChatAttachment {
   name: string
+  /** D-883 원본 파일 번호 — 이 탭의 메모리에 원본이 있으면(attachFiles) '서류함에 넣어 줘' 가 그 파일을 넘긴다. 새로 고치면 원본은 없다 */
+  fid?: string
   /** 원래 글자 수(잘리기 전) */
   chars: number
   text: string
@@ -57,6 +59,10 @@ export interface ChatMessage {
   note?: string
   /** D-761 말로 시킨 모듈 결과(급여 계산 · 콘텐츠 뽑기 · 일정 — 규칙 계산 그대로) */
   command?: CommandResult
+  /** D-883 [다시 쓰기] · [고쳐서 다시 묻기] 로 다시 물은 예전 말 — 지우지 않고 남긴다(흐리게 · '다시 묻기 전') · AI 에 앞선 대화로 보내지 않는다 */
+  old?: true
+  /** D-883 AI 가 하지 않은 일을 했다고 말한 답 — 화면이 '실제로는 바뀌지 않았어요' 한 줄을 붙인다 */
+  claim?: true
 }
 
 export interface Conversation {
@@ -96,7 +102,7 @@ function attachmentsOf(v: unknown): ChatAttachment[] | undefined {
   if (!Array.isArray(v)) return undefined
   const out = v
     .filter((a): a is Record<string, unknown> => !!a && typeof a === 'object')
-    .map((a) => ({ name: str(a.name, 120) || '첨부', chars: typeof a.chars === 'number' && a.chars >= 0 ? a.chars : str(a.text, MAX_ATTACH).length, text: str(a.text, MAX_ATTACH) }))
+    .map((a) => ({ name: str(a.name, 120) || '첨부', chars: typeof a.chars === 'number' && a.chars >= 0 ? a.chars : str(a.text, MAX_ATTACH).length, text: str(a.text, MAX_ATTACH), ...(typeof a.fid === 'string' && a.fid ? { fid: a.fid.slice(0, 60) } : {}) }))
     .filter((a) => a.text)
     .slice(0, 5)
   return out.length ? out : undefined
@@ -128,6 +134,8 @@ export function messageOf(v: unknown, now: string): ChatMessage | null {
     text: str(m.text),
     at: iso(m.at, now),
     ...(m.role === 'assistant' ? { answer: answerOf(m.answer) } : {}),
+    ...(m.old === true ? { old: true as const } : {}),
+    ...(m.claim === true ? { claim: true as const } : {}),
     ...(typeof m.provider === 'string' ? { provider: m.provider.slice(0, 20) } : {}),
     ...(typeof m.model === 'string' ? { model: m.model.slice(0, 80) } : {}),
     ...(typeof m.ms === 'number' && m.ms >= 0 ? { ms: Math.round(m.ms) } : {}),
@@ -240,7 +248,8 @@ function assistantSaid(m: ChatMessage): string {
  * 지금 막 보낼 말(마지막 내 말)은 빼고 부른다 — 그것은 [대표가 더 묻는 것] 으로 간다.
  */
 export function priorSection(messages: readonly ChatMessage[], budget = PRIOR_BUDGET): AssistSection | null {
-  const said = messages.filter((m) => !m.error && (m.role === 'user' ? m.text.trim() || m.attachments?.length : m.answer || m.text.trim()))
+  // D-883 다시 묻기 전의 예전 말(old)은 앞선 대화로 보내지 않는다(다시 쓴 답이 예전 답에 끌려가지 않게)
+  const said = messages.filter((m) => !m.error && !m.old && (m.role === 'user' ? m.text.trim() || m.attachments?.length : m.answer || m.text.trim()))
   const rows: { 누가: string; 말: string }[] = []
   let left = budget
   let cut = 0
@@ -413,12 +422,12 @@ export function conversationMarkdown(conv: Conversation, clientName = ''): strin
   const out: string[] = [`# ${conv.title || '대화'}`, '', [clientName ? `업체: ${clientName}` : '', `시작 ${day(conv.createdAt)}`, `마지막 ${day(conv.updatedAt)}`].filter(Boolean).join(' · '), '']
   for (const m of conv.messages) {
     if (m.role === 'user') {
-      out.push(`## 나 · ${day(m.at)}`, '')
+      out.push(`## 나 · ${day(m.at)}${m.old ? ' · 다시 묻기 전' : ''}`, '')
       if (m.attachments?.length) out.push(...m.attachments.map((a) => `- 첨부: ${a.name} (${a.chars.toLocaleString('ko-KR')}자)`), '')
       if (m.text.trim()) out.push(m.text.trim(), '')
       continue
     }
-    out.push(`## AI 비서 · ${day(m.at)}`, '')
+    out.push(`## ${m.command ? '도우미' : 'AI 비서'} · ${day(m.at)}${m.old ? ' · 다시 묻기 전' : ''}`, '')
     if (m.error) {
       out.push(`(답을 받지 못했어요 — ${m.error})`, '')
       continue

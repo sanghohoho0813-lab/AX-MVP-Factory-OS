@@ -86,6 +86,8 @@ const ANSWER_THREADS = {
 }
 // D-728 업체 화면 오른쪽 AI 도우미 직접 물음의 답
 const ANSWER_CLIENT_ASK = { headline: '한솔테크는 다음 달 고용지원금 신청부터 보세요.', items: [], next: [] }
+// D-883 하지 않은 일을 했다고 말하는 답(실제로 겪은 것) — 화면이 그 답 아래에 '실제로는 바뀌지 않았어요' 를 붙이는지
+const ANSWER_CLAIM = { headline: '벤처기업확인서를 한솔테크 서류함으로 이동했습니다.', items: [], next: [] }
 const ANSWER_PLAIN = { headline: '네, 기억하고 있어요 — 첫 상담은 무료로 하신다고 하셨죠.', items: [], next: [] }
 
 const llm = []
@@ -113,7 +115,7 @@ globalThis.fetch = async (input, init = {}) => {
     if (slow) await new Promise((r) => setTimeout(r, slow))
     // 지금 물은 말([대표가 더 묻는 것] 뒤)로만 답을 고른다 — 앞선 대화에 나온 말에 끌려가지 않게
     const asked = user.split('[대표가 더 묻는 것]').at(-1) ?? ''
-    const ans = sys.includes('(threads.write') ? ANSWER_THREADS : sys.includes('(client.ask') ? ANSWER_CLIENT_ASK : !sys.includes('(assistant.chat') ? { headline: '다른 단추', items: [] } : asked.includes('녹취') ? ANSWER_ATT : asked.includes('정책자금') ? ANSWER_MAIN : ANSWER_PLAIN
+    const ans = sys.includes('(threads.write') ? ANSWER_THREADS : sys.includes('(client.ask') ? ANSWER_CLIENT_ASK : !sys.includes('(assistant.chat') ? { headline: '다른 단추', items: [] } : asked.includes('어떻게 됐어') ? ANSWER_CLAIM : asked.includes('녹취') ? ANSWER_ATT : asked.includes('정책자금') ? ANSWER_MAIN : ANSWER_PLAIN
     return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(ans) }] }, finishReason: 'STOP' }], usageMetadata: { promptTokenCount: 3100, candidatesTokenCount: 420 } }), { status: 200 })
   }
   if (/\/models(\?|$)/.test(url)) return new Response(JSON.stringify({ models: [], data: [] }), { status: 200 })
@@ -143,6 +145,11 @@ async function send(page, text) {
   await page.waitForFunction((n) => document.querySelectorAll('[data-testid="as-bot"], [data-testid="as-bot-error"]').length > n && !document.querySelector('[data-testid="as-busy"]'), before, { timeout: 20000 })
   await page.waitForTimeout(250)
 }
+/** D-883 대화 목록 — PC 는 처음부터 펼쳐져 있다(닫으면 기억) · 닫혀 있을 때만 단추를 누른다 */
+async function openList(page) {
+  if (!(await page.getByTestId('as-list').count())) await page.getByTestId('as-list-toggle').click()
+  await page.getByTestId('as-list').waitFor()
+}
 const overflowX = (page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
 
 const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' })
@@ -167,6 +174,7 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   await page.waitForURL(/\/assistant$/)
   await page.getByTestId('assistant-page').waitFor()
   await page.waitForTimeout(400)
+  check('A1b PC 는 대화 목록이 처음부터 펼쳐져 있음(D-883) · 아직 대화 없음', (await page.getByTestId('as-list').count()) === 1 && (await page.getByTestId('as-list').innerText()).includes('아직 대화가 없어요'))
   // 견본 할 일은 9월 날짜라 오늘(12월) 보면 '늦은 할 일' — 그 줄이 있으면 같은 물음 단추('오늘 뭐부터 할까?')는 빠진다(D-716)
   const a2Todo = await page.locator('[data-testid="as-brief-chip"][data-kind="todo"]').count()
   const a2Sug = await page.getByTestId('as-suggest').count()
@@ -208,8 +216,12 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   await page.getByTestId('as-doc-save').click()
   await page.waitForTimeout(300)
   check('C2 고치기 → 저장 → 판에 고친 줄', (await page.getByTestId('as-doc-body').innerText()).includes('고친 줄: 보증 한도 확인'))
+  // D-883 목록은 펼쳐 둔 채 — 문서 판이 열려 있고 칸이 좁으면(1440) 그동안만 비킨다 · 판을 닫으면 다시 보인다
+  const listWhilePanel = await page.getByTestId('as-list').count()
+  const threadW = (await page.getByTestId('as-thread').boundingBox())?.width ?? 0
   await page.getByTestId('as-doc-close').click()
   check('C3 [닫기] → 판 사라짐 · 카드 누르면 다시', (await page.getByTestId('as-side').count()) === 0)
+  check('C3b 문서 판이 열린 동안 목록은 비킴(대화 칸 480px 이상) · 닫으면 목록이 다시 보임', listWhilePanel === 0 && threadW >= 480 && (await page.getByTestId('as-list').count()) === 1, { listWhilePanel, threadW })
 
   // D. 기억 [취소] · 할 일로
   await page.getByTestId('as-mem-undo').first().click()
@@ -255,14 +267,20 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   const c0 = chatCalls()
   check('F4 마지막 답에 [다시 쓰기] · 마지막 물음에 [고쳐서 다시 묻기]', (await page.getByTestId('as-regen').count()) === 1 && (await page.getByTestId('as-me-edit').count()) === 1)
   await page.getByTestId('as-regen').click()
-  await page.waitForFunction(() => !document.querySelector('[data-testid="as-busy"]') && document.querySelectorAll('[data-testid="as-bot"]').length === 1, null, { timeout: 20000 })
-  check('F5 [다시 쓰기] → AI 한 번 더 · 물음 1 · 답 1(예전 답 대신)', chatCalls() === c0 + 1 && (await page.getByTestId('as-me').count()) === 1 && (await botCount(page)) === 1 && !lastUser().includes('앞선 대화'))
+  await page.waitForFunction(() => !document.querySelector('[data-testid="as-busy"]') && document.querySelectorAll('[data-testid="as-bot"]').length === 2, null, { timeout: 20000 })
+  // D-883 예전 물음 · 답은 지우지 않는다 — '다시 묻기 전' 으로 남고(흐리게) · AI 에는 앞선 대화로 안 간다
+  check('F5 [다시 쓰기] → AI 한 번 더 · 새 물음 · 답이 아래에 · 예전 물음 · 답은 \'다시 묻기 전\' 으로 남음 · 앞선 대화로는 안 감', chatCalls() === c0 + 1 && (await page.getByTestId('as-me').count()) === 2 && (await page.locator('[data-testid="as-me"][data-old="1"]').count()) === 1 && (await botCount(page)) === 2 && (await page.getByTestId('as-bot-old').count()) === 1 && !lastUser().includes('앞선 대화'))
+  check('F5b [다시 쓰기] · [고쳐서 다시 묻기] 는 맨 끝 말에만 하나씩', (await page.getByTestId('as-regen').count()) === 1 && (await page.getByTestId('as-me-edit').count()) === 1)
   await page.getByTestId('as-me-edit').click()
   check('F6 [고쳐서 다시 묻기] → 질문칸에 그 물음 · \'고친 물음으로 다시 물어요\' 한 줄', (await page.getByTestId('as-input').inputValue()) === '지난번에 내가 말한 거 기억해?' && (await page.getByTestId('as-editing').isVisible()))
   await page.getByTestId('as-input').fill('지난번에 내가 말한 거 다시 알려 줘')
   await page.getByTestId('as-input').press('Enter')
-  await page.waitForFunction(() => !document.querySelector('[data-testid="as-busy"]') && document.querySelectorAll('[data-testid="as-bot"]').length === 1 && (document.querySelector('[data-testid="as-me"]')?.textContent ?? '').includes('다시 알려'), null, { timeout: 20000 })
-  check('F7 고친 물음으로 다시 — 물음 1(고친 글) · 답 1 · 예전 물음은 앞선 대화로도 안 감 · 고치는 줄 사라짐', (await page.getByTestId('as-me').count()) === 1 && (await page.getByTestId('as-me').first().innerText()).includes('다시 알려 줘') && !lastUser().includes('기억해?') && (await page.getByTestId('as-editing').count()) === 0)
+  await page.waitForFunction(() => !document.querySelector('[data-testid="as-busy"]') && document.querySelectorAll('[data-testid="as-bot"]').length === 3 && ([...document.querySelectorAll('[data-testid="as-me"]')].at(-1)?.textContent ?? '').includes('다시 알려'), null, { timeout: 20000 })
+  check('F7 고친 물음으로 다시 — 맨 끝에 고친 물음 · 새 답 · 예전 것은 남음(물음 3 · 답 3 · 다시 묻기 전 2쌍) · 예전 물음은 앞선 대화로도 안 감 · 고치는 줄 사라짐', (await page.getByTestId('as-me').count()) === 3 && (await page.locator('[data-testid="as-me"][data-old="1"]').count()) === 2 && (await page.getByTestId('as-bot-old').count()) === 2 && (await page.getByTestId('as-me').last().innerText()).includes('다시 알려 줘') && !lastUser().includes('기억해?') && (await page.getByTestId('as-editing').count()) === 0)
+  // D-883 말한 때 — 말풍선마다 'n월 n일 오전/오후 h:mm'(전에는 시각만)
+  const whenMe = await page.getByTestId('as-me').last().innerText()
+  const whenBot = await page.getByTestId('as-bot').last().innerText()
+  check('F7b 내 말 · 답에 말한 날짜와 시각(n월 n일 오전/오후 h:mm)', /\d+월 \d+일 오(전|후) \d+:\d\d/.test(whenMe) && /\d+월 \d+일 오(전|후) \d+:\d\d/.test(whenBot), { whenMe: whenMe.slice(-40), whenBot: whenBot.slice(0, 60) })
 
   // D-721 대화 이름 바꾸기(제목을 누르면 그 자리에서) · 대화 내려받기(.md)
   await page.getByTestId('as-rename').click()
@@ -289,10 +307,11 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   await page.reload({ waitUntil: 'networkidle' })
   await page.getByTestId('assistant-page').waitFor()
   await page.waitForTimeout(500)
-  await page.getByTestId('as-list-toggle').click()
-  await page.getByTestId('as-list').waitFor()
+  await openList(page)
   const rows = await page.getByTestId('as-list-row').allInnerTexts()
   check('G1 새로 고쳐도 왼쪽 목록에 두 대화(오늘)', rows.length === 2 && (await page.getByTestId('as-list').innerText()).includes('오늘'), rows)
+  const whens = await page.getByTestId('as-list-when').allInnerTexts()
+  check('G1a 목록 줄마다 마지막으로 말한 때(n월 n일 오전/오후 h:mm) · 오간 말 수(D-883)', whens.length === 2 && whens.every((t) => /\d+월 \d+일 오(전|후) \d+:\d\d · 말 \d+개/.test(t)), whens)
   // D-725 대화 고정 — 맨 위 '고정' 묶음 · 새로 고쳐도 그대로 · 풀면 날짜 묶음으로
   const secondTitle = (await page.getByTestId('as-list-row').nth(1).innerText()).split('\n')[0]
   await page.getByTestId('as-list-pin').nth(1).click()
@@ -301,8 +320,7 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   await page.reload({ waitUntil: 'networkidle' })
   await page.getByTestId('assistant-page').waitFor()
   await page.waitForTimeout(500)
-  await page.getByTestId('as-list-toggle').click()
-  await page.getByTestId('as-list').waitFor()
+  await openList(page)
   check('G1c 새로 고쳐도 고정 그대로', (await page.getByTestId('as-list-row').first().innerText()).startsWith(secondTitle) && (await page.getByTestId('as-list-pin').first().getAttribute('aria-pressed')) === 'true')
   await page.getByTestId('as-list-pin').first().click()
   await page.waitForTimeout(300)
@@ -377,6 +395,67 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   await page.getByTestId('as-mem-row').filter({ hasText: '배운 것' }).first().getByTestId('as-mem-source').click()
   await page.waitForTimeout(300)
   check('I6d 링크 → 기억 창고 닫히고 그 대화가 열림', (await page.getByTestId('as-mem-panel').count()) === 0 && (await page.getByTestId('as-me').first().innerText()).includes('강의 녹취 정리해 줘'))
+
+  // D-883 붙인 파일을 '서류함에 넣어 줘' — AI 가 아니라 규칙이 받는다: 서류 속 회사 이름으로 업체를 찾아 그 업체 '서류 올리기' 창을 이 화면에서 열고,
+  //        저장이 끝난 뒤에만 '넣었어요' 를 적는다(전에는 AI 가 아무 일도 안 하고 "옮겼습니다" 라고 답했다)
+  await page.getByTestId('as-new').click()
+  const cV = chatCalls()
+  await page.getByTestId('as-file-input').setInputFiles({ name: '벤처기업확인서_261210.txt', mimeType: 'text/plain', buffer: Buffer.from('벤처기업확인서\n기업명: 한솔테크(주)\n확인유형: 벤처투자유형\n유효기간: 2026-12-10 ~ 2029-12-09', 'utf8') })
+  await page.waitForTimeout(300)
+  await page.getByTestId('as-input').fill('서류함에 넣어줘 해당회사')
+  await page.getByTestId('as-send').click()
+  await page.waitForFunction(() => [...document.querySelectorAll('[data-testid="as-cmd"]')].some((e) => (e.textContent ?? '').includes('서류 올리기를 열었어요')), null, { timeout: 15000 })
+  const v1 = await page.getByTestId('as-cmd').first().innerText()
+  check('V1 파일 + "서류함에 넣어줘 해당회사" → 규칙 한 장(서류 속 이름으로 한솔테크) · AI 부름 0', v1.includes('한솔테크(주) 서류 올리기를 열었어요') && v1.includes('벤처기업확인서_261210.txt') && v1.includes('서류 속 회사 이름으로 찾음') && chatCalls() === cV, v1)
+  await page.waitForFunction(() => [...document.querySelectorAll('[data-testid="as-cmd"]')].some((e) => (e.textContent ?? '').includes('서류함에 넣었어요')), null, { timeout: 40000 })
+  await page.waitForTimeout(400)
+  const v2 = await page.getByTestId('as-cmd').last().innerText()
+  check('V2 저장이 끝난 뒤 \'한솔테크(주) 서류함에 넣었어요 — 서류 1건\' · 어느 칸에 넣었는지 · [서류함 열기] · 화면은 그대로 AI 비서 · AI 부름 0', v2.includes('한솔테크(주) 서류함에 넣었어요 — 서류 1건') && v2.includes('벤처기업확인서_261210.txt') && v2.includes('칸') && v2.includes('서류함 열기') && /\/assistant/.test(page.url()) && chatCalls() === cV, v2)
+  check('V2b 규칙 답에도 말한 때(도우미 · n월 n일 오전/오후 h:mm)', /도우미\s*\d+월 \d+일 오(전|후) \d+:\d\d/.test(await page.getByTestId('as-cmd-wrap').last().innerText()), (await page.getByTestId('as-cmd-wrap').last().innerText()).slice(0, 60))
+  await shot(page, 'pc-vault')
+  const vaultUrl = page.url()
+  await page.getByTestId('as-cmd').last().getByText('서류함 열기').click()
+  await page.waitForURL(/\/ops\/clients\/cli_hansol/)
+  // 파일 이름은 AI 비서 카드에도 있다 — 업체 화면으로 바뀐 뒤(AI 비서 화면이 사라진 뒤)에 본다
+  await page.waitForFunction(() => !document.querySelector('[data-testid="assistant-page"]') && document.body.innerText.includes('벤처기업확인서_261210.txt'), null, { timeout: 15000 }).catch(() => undefined)
+  check('V3 [서류함 열기] → 그 업체 서류함에 실제로 그 파일이 있음', (await page.locator('body').innerText()).includes('벤처기업확인서_261210.txt'), page.url())
+  await shot(page, 'pc-vault-docs')
+  // 새로 고치면 원본은 없다(글자만 남는다) — 넣었다고 하지 않고 다시 붙여 달라고 한다
+  await page.goto(vaultUrl.includes('?c=') ? vaultUrl : BASE + '/assistant', { waitUntil: 'networkidle' })
+  await page.getByTestId('assistant-page').waitFor()
+  await page.waitForTimeout(500)
+  await openList(page)
+  await page.getByTestId('as-list-row').filter({ hasText: '서류함' }).first().click()
+  await page.waitForTimeout(400)
+  const nCmd = await page.getByTestId('as-cmd').count()
+  await page.getByTestId('as-input').fill('서류함에 넣어 줘')
+  await page.getByTestId('as-send').click()
+  await page.waitForFunction((n) => document.querySelectorAll('[data-testid="as-cmd"]').length > n, nCmd, { timeout: 15000 })
+  const v4 = await page.getByTestId('as-cmd').last().innerText()
+  check('V4 새로 고친 뒤 다시 시키면 \'원본이 이 화면에 없어요 — 다시 붙여 주세요\'(넣었다고 하지 않음) · AI 부름 0', v4.includes('파일 원본이 지금 이 화면에 없어요') && !v4.includes('넣었어요') && chatCalls() === cV, v4)
+  check('V4b 새로 고쳐도 앞의 두 장(열었어요 · 넣었어요)이 대화에 그대로', nCmd === 2 && (await page.getByTestId('as-thread').innerText()).includes('서류함에 넣었어요'))
+  // AI 가 하지 않은 일을 했다고 답하면 — 그 답 아래에 '실제로는 바뀌지 않았어요'
+  await send(page, '아까 그 파일 어떻게 됐어?')
+  check('V5 AI 답이 "서류함으로 이동했습니다" 라고 하면 바로 아래 \'실제로는 바뀌지 않았어요\' 한 줄', (await page.getByTestId('as-bot').last().innerText()).includes('이동했습니다') && (await page.getByTestId('as-bot-claim').count()) === 1 && (await page.getByTestId('as-bot-claim').innerText()).includes('실제로는 바뀌지 않았어요'))
+  check('V5b AI 지시문에 \'자료를 직접 바꾸지 못한다 · 했다고 말하지 않는다\'', llm.filter((x) => x.sys.includes('(assistant.chat')).at(-1)?.sys.includes('직접 바꾸지 못한다') === true)
+  await shot(page, 'pc-claim')
+  // 파일 없이 시키면 — 붙여 달라고 · 등록된 업체에서 못 찾으면 새 업체 등록 창으로
+  await page.getByTestId('as-new').click()
+  await page.getByTestId('as-input').fill('이거 서류함에 넣어 줘')
+  await page.getByTestId('as-send').click()
+  await page.getByTestId('as-cmd').first().waitFor({ timeout: 15000 })
+  check('V6 파일 없이 "서류함에 넣어 줘" → \'넣을 파일이 이 대화에 없어요\' · AI 부름은 V5 의 한 번뿐', (await page.getByTestId('as-cmd').first().innerText()).includes('넣을 파일이 이 대화에 없어요') && chatCalls() === cV + 1)
+  await page.getByTestId('as-new').click()
+  await page.getByTestId('as-file-input').setInputFiles({ name: '사업자등록증.txt', mimeType: 'text/plain', buffer: Buffer.from('사업자등록증\n상호: 처음보는상사\n대표자: 홍길동\n사업자등록번호: 123-45-67890', 'utf8') })
+  await page.waitForTimeout(300)
+  await page.getByTestId('as-input').fill('서류함에 넣어 줘')
+  await page.getByTestId('as-send').click()
+  await page.waitForURL(/\/ops\/clients\?new=1/, { timeout: 15000 }).catch(() => undefined)
+  check('V7 등록된 업체에서 못 찾은 서류 → 새 업체 등록 창으로(서류를 들고) · AI 부름 0', /\/ops\/clients\?new=1/.test(page.url()) && chatCalls() === cV + 1, page.url())
+  await page.waitForTimeout(600)
+  await page.goto(BASE + '/assistant', { waitUntil: 'networkidle' })
+  await page.getByTestId('assistant-page').waitFor()
+  await page.waitForTimeout(400)
 
   // D-715 녹취록 · 서류 아무 형식이나 — 워드(서류함과 같은 읽기 부품) · 자막(번호 · 시각 줄 빼고) · 녹음 파일은 안내 한 줄
   await page.getByTestId('as-new').click()
@@ -453,7 +532,7 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   check('J1 업체 묶기 → 단추에 업체 이름', (await page.getByTestId('as-client').innerText()).includes('한솔테크'))
   await send(page, '이 업체 다음에 뭐 하면 돼?')
   check('J2 이름 없이 물어도 그 업체 자료를 보냄', /업체 · 한솔테크/.test(lastUser()))
-  await page.getByTestId('as-list-toggle').click()
+  await openList(page)
   check('J3 목록 줄에 업체 이름', (await page.getByTestId('as-list').innerText()).includes('한솔테크(주)'))
   await page.getByTestId('as-list-close').click()
 

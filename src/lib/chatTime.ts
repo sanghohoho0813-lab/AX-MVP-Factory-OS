@@ -42,6 +42,17 @@ export function chatStamp(at?: string | number | Date | null, now: Date = new Da
   return day ? `${day} ${chatTime(at)}` : ''
 }
 
+/**
+ * D-883 말한 때를 늘 날짜까지 — '12월 10일 오후 4:19'(대표 2026-12-10: "몇 월 며칠 몇 시 몇 분에 얘기했는지도 나와야").
+ * '오늘 · 어제' 로 줄이지 않는다(나중에 다시 봐도 같은 글) · 올해가 아니면 해도 붙인다.
+ */
+export function chatFull(at?: string | number | Date | null, now: Date = new Date()): string {
+  const d = toDate(at)
+  if (!d) return ''
+  const md = `${d.getMonth() + 1}월 ${d.getDate()}일`
+  return `${d.getFullYear() === now.getFullYear() ? md : `${d.getFullYear()}년 ${md}`} ${chatTime(d)}`
+}
+
 /** 대화 가운데 날짜 줄(카카오톡처럼) — '2026년 11월 19일 수요일' */
 export function chatDayLine(at?: string | number | Date | null): string {
   const d = toDate(at)
