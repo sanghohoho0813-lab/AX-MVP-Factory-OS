@@ -501,7 +501,15 @@ function planAll(raw: string, ctx: PlanContext): CommandPlan | null {
   // 5″ 고객 목록 · 영업 현황(D-784 · D-785) — 여러 업체를 묻는 말('미수금 있는 업체 알려 줘')이 돈 한 장 · 고른 업체 한 줄로 가지 않게 그보다 먼저
   if (!named.length) {
     const list = listAsk(text)
-    if (list) return { kind: 'list', ask: list }
+    if (list) {
+      // D-887 고른 업체(그 업체에 묶인 대화)에서 업체를 묻지 않은 서류 · 인증 물음('만료되는 서류 뭐 있어 · 벤처 인증 있어')은 그 업체 것으로 —
+      //   '… 업체 어디야 · 고객 몇 곳' 처럼 여러 업체를 물은 말은 예전처럼 목록
+      if (focus && !wantsOpen && (list.key === 'docq' || list.key === 'cert') && !/(업체|고객|거래처|회사|어디|누구|몇\s*(?:곳|군데|개\s*사))/.test(text)) {
+        const own = clientAsk(scoped, ctx.clients, ctx.aliases ?? {})
+        if (own && own.kind === 'info' && own.fields.some((f) => f === 'docexp' || f === 'certs' || f === 'docs')) return { kind: 'client', ask: own }
+      }
+      return { kind: 'list', ask: list }
+    }
   }
   // 5° 고른 업체가 있으면 업체 한 줄 · 판정을 먼저 본다('받을 돈 얼마야' · '브리핑해 줘' 가 그 업체 것으로 — D-780)
   if (focus && !wantsOpen) {

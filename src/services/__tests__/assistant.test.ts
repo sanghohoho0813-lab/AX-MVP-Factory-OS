@@ -583,6 +583,51 @@ const mem = (id: string, text: string, extra: Partial<Memory> = {}): Memory => (
   const claims = ['해당 파일을 하나정보통신 서류함으로 옮겼습니다.', '서류함에 저장했습니다. 확인해 보세요.', '업체 기록에 등록했습니다', '일정에 추가했어요', '고객에게 문자를 보냈습니다', '서류함으로 이동 완료했습니다']
   const fine = ['이 대화창에서 서류함에 직접 저장하거나 이동할 수는 없습니다.', '서류함에 넣으려면 파일을 붙이고 말씀해 주세요.', '벤처기업확인서는 3년마다 갱신합니다.', '서류함에 넣었는지 확인해 보세요.', '문자를 보내려면 보낼 안내 판을 여세요.']
   check("D-883 하지 않은 일을 했다고 말한 답 — '옮겼습니다 · 저장했습니다 · 등록했습니다 · 추가했어요 · 보냈습니다' 를 잡는다(못 한다 · 하는 법 · 일반 설명은 아님)", claims.every(claimsAction) && !fine.some(claimsAction), [...claims.filter((q) => !claimsAction(q)), ...fine.filter(claimsAction)])
+  // ---------- D-884 파일을 붙이고 시키는 말 — 말끝만으로도 · 새 업체 등록 · 다른 곳 · 손봐 달라는 말은 대화로 ----------
+  {
+    const { fileAsk } = await import('../assistant/vault')
+    const withFile = (q: string) => fileAsk(q, { hasFile: true }) ?? 'ai'
+    const VAULT_SAYS = ['서류함에 넣어줘 해당회사', '올려줘', '이거 올려줘', '이 파일 올려줘', '업로드해줘', '서류함에 업로드해 줘', '하나정보통신 서류함으로 보내줘', '서류함으로 이동해줘', '서류함으로 옮겨줘', '이거 서류함에 넣어놔', '하나정보통신에 넣어줘', '한솔테크 서류에 추가해줘', '이 서류 한솔테크 거야 저장해줘', '이거 저장해줘', '서류 등록해줘', '이 회사 서류함에 넣어 줄래?', '이거 한솔테크 파일로 보관해줘', '해당 회사 서류함에 정리해줘', '위 파일 서류함으로', '서류함에 넣기', '서류함 저장', '이거 등록해줘', '넣어줘', '저장해 주세요', '서류함에 넣어 줄 수 있어?', '혹시 서류함에 좀 넣어 주실래요', '업로드 부탁해요']
+    const NEW_SAYS = ['이 서류로 업체 등록해줘', '새 업체로 등록해줘', '이 회사 고객으로 등록해줘', '이 사업자등록증으로 신규 고객 등록해줘', '잠재고객으로 등록해줘', '이 명함 등록해줘', '이 회사 신규 등록해줘', '거래처로 등록해줘']
+    const AI_SAYS = ['이 서류 뭐야', '요약해줘', '이거 유효기간 언제까지야', '서류함에 어떻게 넣어', '서류함에 넣어도 돼?', '서류함에 넣지 마', '이 서류 서류함에 있어?', '이 서류로 뭐 받을 수 있어', '이 계약서 검토해줘', '이거 정리해줘', '고객한테 보낼 문자 써줘', '이 녹취 정리해서 저장해줘', '이 파일 내용 기억해줘', '이 내용 일정에 넣어줘', '유튜브에 올려줘', '이 계약서 검토해서 수정본 올려줘', '이거 표에 넣어줘', '고객한테 보내줘', '이 회사에 보내줘', '메모에 저장해줘', '이 파일 서류함에 올렸어?', '서류함에 들어갔어?', '이 공고 지원사업에 등록해줘', '할 일에 추가해줘', '서류함에 넣어야 해?', '이거 안 올렸어']
+    const bad = [...VAULT_SAYS.filter((q) => withFile(q) !== 'vault'), ...NEW_SAYS.filter((q) => withFile(q) !== 'new'), ...AI_SAYS.filter((q) => withFile(q) !== 'ai')]
+    check(`D-884 파일을 붙인 말 ${VAULT_SAYS.length + NEW_SAYS.length + AI_SAYS.length}문장 — 서류함에 넣기(말끝만 '올려줘 · 업로드해줘' 도) · 새 업체 등록 · 그 밖은 대화로(다른 곳 · 손봐 달라는 말 · 묻는 말 · 하지 마)`, bad.length === 0, bad)
+    // 파일이 없는 말은 '서류함' 을 분명히 말했을 때만 · 앞서 붙인 파일은 그 파일을 가리켜 말했을 때만
+    const none = ['올려줘', '저장해줘', '등록해줘', '서류 올려줘', '새 업체로 등록해줘', '한솔테크에 넣어줘', '가격 올려줘'].filter((q) => fileAsk(q, {}) !== null)
+    const earlier = { hasEarlier: true }
+    check(
+      "D-884 파일이 없으면 말끝만으로는 받지 않는다('올려줘 · 저장해줘 · 새 업체로 등록해줘' 는 다른 길) · 앞서 붙인 파일은 가리켜 말했을 때만('방금 올린 파일 올려줘' ✓ · '올려줘' ✗ · '새 업체로 등록해줘' ✗ · '이 서류로 업체 등록해줘' ✓)",
+      none.length === 0 && fileAsk('서류함에 넣어 줘', {}) === 'vault' && fileAsk('방금 올린 파일 올려줘', earlier) === 'vault' && fileAsk('아까 붙인 거 저장해줘', earlier) === 'vault' && fileAsk('올려줘', earlier) === null && fileAsk('새 업체로 등록해줘', earlier) === null && fileAsk('이 서류로 업체 등록해줘', earlier) === 'new',
+      none,
+    )
+    // 서류에서 읽은 회사(번호 · 이름이 맞은 등록 업체)가 글 속 이름 찾기보다 먼저 — 글에 이름이 없어도(번호로 맞음) 그 업체
+    const t9 = vaultTarget('올려줘', '', '사업자등록증\n등록번호 123-45-67890', cs, {}, 'c2')
+    const t10 = vaultTarget('다움에너지에 넣어줘', '', doc, cs, {}, 'c1')
+    const t11 = vaultTarget('올려줘', 'c3', '글', cs, {}, 'c1')
+    check('D-884 서류의 회사(번호로 맞은 업체)를 먼저 — 말한 이름이 있으면 그 이름이 먼저 · 대화에 묶인 업체와 다르면 묻는다', t9.clientId === 'c2' && t9.by === 'document' && t10.clientId === 'c3' && t10.by === 'said' && t11.by === 'many' && t11.candidates.join() === 'c3,c1', [t9, t10, t11])
+    const { docCompanyFrom } = await import('../docTarget')
+    const recs = [
+      { id: 'r1', companyName: '하나아이씨티', businessNumber: '313-81-12508', archivedAt: null },
+      { id: 'r2', companyName: '한솔테크(주)', businessNumber: '', archivedAt: null },
+    ] as unknown as Parameters<typeof docCompanyFrom>[1]
+    const byNo = await docCompanyFrom([{ fileName: '사업자등록증.pdf', text: '사업자등록증\n( 법인사업자 )\n등록번호 : 313-81-12508\n법인명(단체명) : 주식회사 하나정보통신\n대 표 자 : 홍길동\n개 업 연 월 일 : 2015 년 03 월 02 일' }], recs)
+    const byName = await docCompanyFrom([{ fileName: '벤처기업확인서.pdf', text: '벤처기업확인서\n기업명 : 한솔테크(주)\n확인유형 : 벤처투자유형' }], recs)
+    const noText = await docCompanyFrom([{ fileName: '사진.jpg', text: '' }], recs)
+    check('D-884 붙인 서류의 회사 — 사업자등록번호가 맞으면 이름이 달라도 그 업체(오늘 대화창과 같은 함수) · 글이 없으면 없음', byNo?.clientId === 'r1' && noText === null, { byNo, byName, noText })
+    // 등록 창 읽기가 회사 칸을 못 읽는 서류(인증서 · 증명서)도 — 글 속 번호 · 이름 전체로
+    const { clientsInDocText, bizNosInText } = await import('../docTarget')
+    const tax = await docCompanyFrom([{ fileName: '납세증명서.pdf', text: '납세증명서\n상호(법인명) : (주)우일\n사업자등록번호 : 313-81-12508\n유효기간 : 2026-12-31' }], recs)
+    const lite = [{ id: 'a', companyName: '한솔테크(주)', businessNumber: '' }, { id: 'b', companyName: '(주)하나정보통신', businessNumber: '3138112508' }, { id: 'c', companyName: '벤처' }]
+    const frag = clientsInDocText('거래처 한솔제지 · 한솔 그룹 안내', lite)
+    const nameHit = clientsInDocText('기업명 : 주식회사 한솔테크 (대표 김대표)', lite)
+    const noHit = clientsInDocText('벤처기업확인서 벤처투자유형 전화 02-345-6789 · 010-1234-5678', lite)
+    const two = clientsInDocText('공급자 사업자등록번호 313-81-12508 / 공급받는자 한솔테크(주)', lite)
+    check(
+      "D-884 서류 글에서 업체 찾기 — 글 속 사업자등록번호(3-2-5 꼴 · '사업자등록번호 3138112508')가 먼저 · 이름은 전체가 그대로 있을 때만('한솔제지 · 한솔 그룹' 은 한솔테크가 아니다 · 두 글자 이름 '벤처' 는 안 본다 · 전화번호는 번호가 아니다)",
+      tax?.clientId === 'r1' && byName?.clientId === 'r2' && frag.ids.length === 0 && nameHit.ids.join() === 'a' && nameHit.by === 'name' && noHit.ids.length === 0 && two.ids.join() === 'b' && two.by === 'bizNo' && bizNosInText('사업자번호: 3138112508 / 법인등록번호 110111-1234567 / 전화 031-123-4567').join() === '3138112508',
+      { tax, byName, frag, nameHit, noHit, two },
+    )
+  }
   clearAttachFiles()
   const f = new File(['x'], '확인서.pdf', { type: 'application/pdf' })
   keepAttachFile('f_1', { file: f, text: '글' })
@@ -604,6 +649,65 @@ const mem = (id: string, text: string, extra: Partial<Memory> = {}): Memory => (
   check("D-883 말한 때 — '12월 10일 오후 4:19'(오늘 · 어제로 줄이지 않는다) · 올해가 아니면 해도", chatFull(at, new Date('2026-12-10T09:00:00Z')) === '12월 10일 오후 4:19' && chatFull('2025-03-02T00:05:00.000Z', new Date('2026-12-10T09:00:00Z')) === '2025년 3월 2일 오전 9:05' && chatFull('') === '', [chatFull(at, new Date('2026-12-10T09:00:00Z')), chatFull('2025-03-02T00:05:00.000Z', new Date('2026-12-10T09:00:00Z'))])
   if (prevTz === undefined) delete process.env.TZ
   else process.env.TZ = prevTz
+}
+
+// ---------- D-889 대표가 다시 겪은 말(2026-12-10 23:45) — "넣어줘" · "넣어달라니까 해당 업체 서류에. 왜 입력이 안되는거야" · "… 서류 올리기 창 열어 줘" ----------
+{
+  const { fileAsk } = await import('../assistant/vault')
+  const E = { hasEarlier: true }
+  const R = { hasEarlier: true, recent: true }
+  const F = { hasFile: true }
+  const N = {}
+  const rows: [string, 'vault' | 'new' | null, object][] = [
+    // 대표가 실제로 친 말
+    ['넣어줘', 'vault', R],
+    ['그래 넣어달라니까 해당 업체 서류에. 왜 입력이 안되는거야', 'vault', E],
+    ['주식회사 하나정보통신 서류 올리기 창 열어 줘', 'vault', E],
+    ['첨부한 확인서를 해당 업체 서류함에 저장해 줘', 'vault', E],
+    ['주식회사 하나정보통신 서류함에 넣어 줘', 'vault', E],
+    ['서류함에 넣어줘 해당회사', 'vault', F],
+    ['첨부해줬었잖아', null, R],
+    // 다그치는 말 · 말머리 · 뒤에 붙은 투덜
+    ['넣어달라니까', 'vault', R],
+    ['넣어 달라고 했잖아', 'vault', R],
+    ['서류함에 넣어 달라고', 'vault', E],
+    ['넣으라고', 'vault', R],
+    ['넣으라니까 해당 회사 서류함에', 'vault', E],
+    ['아니 서류함에 넣어 달라니까', 'vault', E],
+    ['그러니까 넣어줘', 'vault', R],
+    ['얼른 넣어줘', 'vault', R],
+    ['다시 넣어줘', 'vault', R],
+    ['해당 업체 서류에 넣어줘', 'vault', E],
+    ['그 회사 서류로 넣어줘', 'vault', E],
+    ['넣어줘 왜 안 돼', 'vault', R],
+    ['서류함에 넣어줘. 왜 안 넣어져', 'vault', E],
+    ['올려달라니까', 'vault', R],
+    ['저장해달라고 했잖아', 'vault', R],
+    ['하나정보통신 서류 올리기 열어줘', 'vault', N],
+    ['서류 올리기 창 띄워 줘', 'vault', N],
+    // 시킨 말이 아닌 것 — 앞 이야기가 파일이 아닌 '넣어줘' · 투덜대기만 한 말 · 다른 곳 · 묻는 말
+    ['넣어줘', null, E],
+    ['넣어줘', null, N],
+    ['왜 입력이 안되는거야', null, R],
+    ['왜 안 넣어져?', null, R],
+    ['첨부해줬잖아. 왜 못 넣어', null, R],
+    ['일정에 넣어줘', null, R],
+    ['할 일로 넣어줘', null, R],
+    ['기억에 넣어줘', null, R],
+    ['요약해서 넣어줘', null, R],
+    ['넣지 마', null, R],
+    ['넣어도 돼?', null, R],
+    ['서류 올리기는 어떻게 해', null, N],
+    ['서류함에 넣었어?', null, E],
+    ['이거 뭐야', null, R],
+    ['고마워', null, R],
+  ]
+  const bad = rows.filter(([q, want, ctx]) => fileAsk(q, ctx as never) !== want).map(([q, want, ctx]) => `${q} ${JSON.stringify(ctx)} → ${fileAsk(q, ctx as never)} (기대 ${want})`)
+  check(
+    `D-889 대표가 다시 친 말 ${rows.length}문장 — '넣어줘'(앞 이야기가 그 파일일 때만) · 다그치는 말끝 · 뒤에 붙은 투덜 · '서류 올리기 창 열어 줘' 는 서류함으로 · 투덜대기만 한 말 · 다른 곳 · 묻는 말은 아님`,
+    bad.length === 0,
+    bad,
+  )
 }
 
 console.log(`\nassistant: ${passed} passed, ${failed} failed`)

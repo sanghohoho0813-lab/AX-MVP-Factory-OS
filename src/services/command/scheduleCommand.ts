@@ -25,6 +25,8 @@ export interface ScheduleQuery {
   dailyOnly?: boolean
   /** D-882 낱말로 — '세무사 일정 뭐 있어 · 은행 관련 할 일 · 이번 주 미팅 일정'(글에 그 낱말이 든 남은 할 일 · 약속만 · 때를 말했으면 dated) */
   word?: string
+  /** D-886 중요 표시(꼬리표)한 할 일만 — '중요한 할 일 뭐 있어 · 표시해 둔 일 · 빨간색 표시한 할 일'(any = 색 상관없이 · 때를 말했으면 dated) */
+  mark?: 'any' | 'red' | 'orange' | 'blue' | 'green'
   /** D-867 '내일 준비해 줘 · 내일 뭐 챙겨야 돼' — 그날 약속 · 할 일 + 약속 있는 업체의 덜 받은 서류 · 지난 돈 · 안 보낸 안내(prepRun) */
   prep?: boolean
   /** D-867 구독 고객이면 닫힌 길(말하기 대본)을 내밀지 않는다 — 길잡이가 붙인다 */
@@ -102,9 +104,31 @@ export function prepQuery(text: string, today: string): ScheduleQuery | null {
   return { from: day, to: day, label, prep: true }
 }
 
+/**
+ * D-886 중요 표시(D-755 꼬리표)한 할 일을 묻는 말 — '중요한 할 일 뭐 있어 · 중요 표시한 일 · 표시해 둔 일 · 빨간색 표시한 할 일 · 이번 주 중요한 일'.
+ * 전에는 표시를 버리고 **오늘 일정 전체**를 내거나 규칙 답이 없었다. 무엇이 중요한지 **판단**을 묻는 말('뭐가 제일 중요해 · 중요한 일부터 정해 줘')은 대화로.
+ */
+const MARK_COLOR_ASK: readonly [RegExp, 'red' | 'orange' | 'blue' | 'green'][] = [[/주황/, 'orange'], [/파란|파랑/, 'blue'], [/초록|녹색/, 'green'], [/빨간|빨강/, 'red']]
+const MARK_ASK = /(?:중요(?:한|\s*표시(?:\s*(?:한|된|해\s*(?:둔|놓은|논)))?)|(?:표시|별표|꼬리표|마크)\s*(?:한|된|해\s*(?:둔|놓은|논)|달아\s*(?:둔|놓은)|붙인)|(?:빨간|빨강|주황|파란|파랑|초록|녹)\s*색?(?:\s*(?:표시|꼬리표|마크|점))?(?:\s*(?:한|된|해\s*(?:둔|놓은)|달아\s*둔|붙인))?)\s*(?:할\s*일|일정|업무|일)(?:들)?(?:만|은|는|이|가|도)?\s*(?:뭐|뭐가|뭐야|뭐\s*있|있어|있나|있지|알려|보여|정리|몇\s*개|몇\s*건|남았)/
+const MARK_NOT = /(제일|가장|젤|부터|먼저|순서|우선|정해|골라|추천|어떤\s*(?:게|것이|일이)|뭐가\s*(?:더\s*)?중요|왜|어떻게|해\s*줘$|달아|붙여|빼\s*줘|풀어)/
+function markQuery(t: string, today: string): ScheduleQuery | null {
+  if (t.length < 6 || t.length > 30 || !MARK_ASK.test(t) || MARK_NOT.test(t) || ADD.test(t)) return null
+  // '중요한 일 뭐야 · 오늘 중요한 일 뭐 있어' 는 무엇이 중요한지 묻는 말일 수 있다(대화로) — '할 일 · 일정' 이라고 했거나 표시 · 색 · 개수를 말했을 때만
+  if (/중요한\s*(?:일|업무)(?!정)/.test(t) && !/(표시|별표|꼬리표|마크|색|몇\s*(?:개|건)|남았)/.test(t)) return null
+  const color = MARK_COLOR_ASK.find(([re]) => re.test(t))?.[1]
+  const when = /^(오늘|내일|모레|이번\s*주|다음\s*주|이번\s*달)/.exec(t)?.[1]
+  const base = when ? scheduleQuery(`${when} 일정 뭐 있어`, today) : null
+  // label 은 때 말만(없으면 '오늘') — 한 장의 머리 글은 scheduleAnswer 가 표시 · 업체 이름과 함께 짓는다
+  return base ? { ...base, mark: color ?? 'any', dated: true } : { from: today, to: today, label: '오늘', mark: color ?? 'any' }
+}
+
 /** 이 말이 일정을 묻는가 */
 export function scheduleQuery(text: string, today: string): ScheduleQuery | null {
   const t = String(text ?? '').trim()
+  {
+    const marked = markQuery(t, today)
+    if (marked) return marked
+  }
   // D-882 낱말로 묻는 일정 — '세무사 일정 뭐 있어 · 은행 관련 할 일 뭐 있어 · 이번 주 미팅 일정 알려 줘'
   //   전에는 낱말을 버리고 **오늘 일정 전체**를 냈다. 글에 그 낱말이 든 남은 할 일 · 다음 약속만(때를 말했으면 그 기간 것만)
   {
@@ -224,7 +248,7 @@ export interface ScheduleClient {
 }
 
 /** 물은 기간의 할 일 · 약속 → 결과 한 장 */
-export function scheduleAnswer(q: ScheduleQuery, entries: readonly JournalEntry[], clients: readonly ScheduleClient[], today: string): CommandResult {
+export function scheduleAnswer(q: ScheduleQuery, entries: readonly JournalEntry[], clients: readonly ScheduleClient[], today: string, /** D-886 중요 표시 창고(할 일 id → 색) — 부르는 쪽이 읽어 넘긴다 */ marks: Readonly<Record<string, { color?: string | null } | undefined>> = {}): CommandResult {
   const name = new Map(clients.map((c) => [c.id, c.companyName]))
   const inRange = (d: string) => d >= q.from && d <= q.to
   const rows: CommandRow[] = []
@@ -245,6 +269,35 @@ export function scheduleAnswer(q: ScheduleQuery, entries: readonly JournalEntry[
       notes: daily.length === 0 ? ["할 일을 적을 때 [펼쳐보기] › '매일 고정' 을 켜면 날마다 다시 떠요"] : undefined,
       links: [{ label: '오늘에서 보기', path: '/' }],
       aiText: ['[매일 하는 일 — OS 기록 그대로]', ...drow.slice(0, 20).map((r) => `${r.label}: ${r.value}`)].join('\n'),
+    }
+  }
+  // D-886 중요 표시(꼬리표)한 남은 할 일만 — 할 일 창 · 달력의 색 점과 같은 표시 창고(todoMarks). 늦은 것 먼저 · 기한 없는 것은 뒤
+  if (q.mark) {
+    const inSpan = (d: string | undefined | null) => !!d && d >= q.from && d <= q.to
+    const colorOf = (e: JournalEntry) => marks[e.id]?.color ?? null
+    const hit = entries
+      .filter((e) => e.entryType === 'follow_up' && !e.completed && !!colorOf(e) && (q.mark === 'any' || colorOf(e) === q.mark) && (q.clientId ? e.clientId === q.clientId : true) && (q.dated ? inSpan(e.dueDate) : true))
+      .sort((a, b) => (a.dueDate || '9999').localeCompare(b.dueDate || '9999'))
+    const WORD: Record<string, string> = { red: '빨강', orange: '주황', blue: '파랑', green: '초록' }
+    const mrow: CommandRow[] = hit.map((e) => ({
+      label: `${!e.dueDate ? (isDailyTodo(e) ? '매일' : '할 일') : e.dueDate < today ? `늦음 · ${Number(e.dueDate.slice(5, 7))}/${Number(e.dueDate.slice(8))}` : e.dueDate === today ? '오늘' : `${Number(e.dueDate.slice(5, 7))}/${Number(e.dueDate.slice(8))}`}${q.mark === 'any' ? ` · ${WORD[colorOf(e) ?? ''] ?? ''}` : ''}`,
+      value: `${e.content}${who(e)}`,
+      ...(e.dueDate && e.dueDate < today ? { strong: true } : {}),
+    }))
+    const late = hit.filter((e) => e.dueDate && e.dueDate < today).length
+    const head = `${q.clientId ? `${name.get(q.clientId) ?? '업체'} ` : ''}${q.dated ? `${q.label} ` : ''}${q.mark === 'any' ? '중요 표시한' : `${WORD[q.mark]} 표시한`}`
+    return {
+      kind: 'schedule',
+      ok: true,
+      title: mrow.length ? `${head} 할 일 ${mrow.length}개${late ? ` · 늦은 것 ${late}개` : ''}` : `${head} 할 일이 없어요`,
+      heard: [`${head} 할 일`],
+      rows: mrow.slice(0, 20),
+      notes: mrow.length ? ['할 일 칸 오른쪽 위 꼬리표(중요 표시)를 단 것만 모았어요(끝낸 것은 뺌)'] : ['할 일 칸 오른쪽 위 구석을 누르거나 "○○ 중요 표시해 줘" 라고 말하면 표시가 달려요'],
+      // 표시한 것이 없을 때 — 무엇부터 할지는 대화가 같이 골라 준다
+      ...(mrow.length ? {} : { says: ['오늘 뭐부터 하면 좋을까'] }),
+      links: [{ label: '일정 열기', path: '/ops/calendar' }],
+      // 할 일 글에는 사람 이름이 들 수 있다 — AI 에 넘기지 않는다
+      aiText: '',
     }
   }
   // D-882 낱말로 — 글에 그 낱말이 든 남은 할 일(늦은 것 먼저 · 기한 없는 것은 뒤) + 다음 약속 · 때를 말했으면 그 기간 것만

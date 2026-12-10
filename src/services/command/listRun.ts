@@ -8,7 +8,13 @@
 import type { ClientOpsRecord, SalesStage } from '../../types/clientOps'
 import { SALES_STAGE_LABEL, SALES_STAGE_ORDER } from '../../types/clientOps'
 import { SERVICES, SERVICE_STATUS_LABEL, isServiceTouched } from '../../content/clientOpsCatalog'
-import { clientOpsProgress } from '../clientOpsAlerts'
+import { clientOpsProgress, documentsWithExpiry, missingDocumentsFor } from '../clientOpsAlerts'
+import { allDocumentMetas } from '../clientOpsDocuments'
+import { BUILTIN_NAME_HINTS } from '../docNameHints'
+import { openRequests, requestProgress } from '../docRequests'
+import { credentialsOf } from '../grants/grantProfile'
+import { CERT_LABEL } from '../grants/grantMatch'
+import { SERVICE_KEYS, isServiceStarted } from '../../content/clientOpsCatalog'
 import { filterClients, type ClientFilterKey } from '../clientOpsFilter'
 import { careList } from '../clientCare'
 import { cardRecoChips } from '../clientInsights'
@@ -380,6 +386,8 @@ export function runListAsk(ask: ListAsk, records: readonly ClientOpsRecord[], to
   if (ask.key === 'rank') return rankResult(ask, live, today)
   if (ask.key === 'seg') return segResult(ask, live, today)
   if (ask.key === 'work') return workResult(ask, live)
+  if (ask.key === 'docq') return docQueryResult(ask, live, today)
+  if (ask.key === 'cert') return certResult(ask, live, today)
   if (ask.key === 'care') {
     // D-786 오늘 화면 '안부 챙길 계약 고객' 칸과 같은 목록 · 같은 순서(급한 것 → 재계약 → 1주년 → 조용한 순)
     const items = careList([...live], today).filter((i) => !ask.care || i.reason === ask.care)
@@ -412,6 +420,137 @@ export function runListAsk(ask: ListAsk, records: readonly ClientOpsRecord[], to
     notes: ['영업 보드와 같은 기준이에요(보류 · 이탈은 진행 중에서 뺌)'],
     links: [board],
     aiText: [`영업 현황(규칙 계산 · 그대로): ${title}`, ...rows.slice(1).map((r) => `- ${r.label}: ${r.value}`)].join('\n'),
+  }
+}
+
+/**
+ * D-885 서류로 여러 업체 — 서류함 · 달력이 쓰는 값 그대로(받음 · 서류에 찍힌 끝 날 · 발급일 + 유효 개월). 거르기만 한다(새 계산 0).
+ */
+function docQueryResult(ask: ListAsk, live: readonly ClientOpsRecord[], today: string): CommandResult {
+  const q = ask.doc?.q ?? 'soon'
+  const word = (ask.doc?.word ?? '').replace(/\s+/g, '')
+  const flat = (x: string) => x.replace(/\([^)]*\)/g, '').replace(/[\s·・,.]/g, '')
+  const link = { label: '고객 관리 열기', path: '/ops/clients' }
+  const docsLink = (id: string) => `/ops/clients/${encodeURIComponent(id)}?tab=docs`
+  const hit = (label: string, key: string) => !word || flat(label).includes(word) || (BUILTIN_NAME_HINTS[key]?.test(word) ?? false)
+  if (q === 'have' || q === 'lack' || q === 'allIn') {
+    let rows: { name: string; value: string; id: string }[]
+    if (q === 'allIn') {
+      // 부탁했거나 시작한 업무에 필요한 서류가 있었고, 지금 남은 것이 없는 업체('서류 덜 받은 업체' 의 반대 — 같은 함수)
+      rows = live.flatMap((r) => {
+        const reqs = openRequests(r).map((x) => requestProgress(r, x, today))
+        const started = SERVICE_KEYS.filter((k) => isServiceStarted(r.services[k].status))
+        if (!reqs.length && !started.length) return []
+        const left = reqs.reduce((n, p) => n + p.pending.length, 0) + started.reduce((n, k) => n + missingDocumentsFor(r, k, today).length, 0)
+        const prog = clientOpsProgress(r, today)
+        return left === 0 ? [{ name: r.companyName, value: `남은 서류 없음 · 쓸 수 있는 서류 ${prog.documentsUsable}/${prog.documentsTotal}`, id: r.id }] : []
+      })
+    } else {
+      rows = live.flatMap((r) => {
+        const metas = allDocumentMetas(r).filter((m) => hit(m.label, m.key))
+        const got = metas.filter((m) => r.documents[m.key]?.received)
+        if (q === 'have') return got.length ? [{ name: r.companyName, value: got.map((m) => m.label).slice(0, 2).join(' · ') + (r.documents[got[0].key]?.issuedAt ? ` · ${r.documents[got[0].key]?.issuedAt} 발급` : ''), id: r.id }] : []
+        return got.length ? [] : [{ name: r.companyName, value: metas.length ? `${metas[0].label} 아직 없음` : '그 서류 칸이 없어요', id: r.id }]
+      })
+    }
+    const what = q === 'allIn' ? '서류를 다 받은' : q === 'have' ? `${ask.doc?.word} 받은` : `${ask.doc?.word} 없는`
+    const sorted = rows.sort((a, b) => a.name.localeCompare(b.name))
+    const title = sorted.length ? `${what} 업체 ${sorted.length}곳(모두 ${live.length}곳 가운데)` : `${what} 업체가 지금은 없어요`
+    return {
+      kind: 'client-list',
+      ok: true,
+      title,
+      heard: [ask.heard],
+      rows: sorted.slice(0, MAX).map((r, i) => ({ label: r.name, value: r.value, strong: i === 0 })),
+      notes: [...(sorted.length > MAX ? [`그 밖에 ${sorted.length - MAX}곳 — 고객 관리에서 볼 수 있어요`] : []), q === 'allIn' ? '서류를 부탁했거나 시작한 업무가 있는 업체 가운데 남은 서류가 없는 곳이에요(서류함과 같은 기준)' : '서류함의 받음 표시 기준이에요(보관한 업체는 뺌)'],
+      links: [...(sorted.length === 1 ? [{ label: `${sorted[0].name} 서류함 열기`, path: docsLink(sorted[0].id) }] : []), q === 'lack' ? { label: '서류 덜 받은 업체 보기', path: '/ops/clients?filter=docs' } : link],
+      aiText: [`${title}(규칙 계산 · 그대로)`, ...sorted.slice(0, 20).map((r) => `- ${r.name}: ${r.value}`)].join('\n'),
+    }
+  }
+  // D-887 받은 날로 — 서류함에 넣은 기록(올리기 기록 — 업체 화면 '방금 올린 서류' 와 같은 줄)을 기간으로 거르기만
+  if (q === 'recent') {
+    const span = ask.doc?.span ?? 'recent'
+    const plus = (d: string, n: number) => {
+      const t = new Date(`${d}T00:00:00Z`)
+      t.setUTCDate(t.getUTCDate() + n)
+      return t.toISOString().slice(0, 10)
+    }
+    const range = span === 'today' ? { from: today, to: today } : span === 'yesterday' ? { from: plus(today, -1), to: plus(today, -1) } : spanRange(span, today)
+    const got = live
+      .flatMap((r) => (r.docUploads ?? []).flatMap((log) => log.placed.map((p) => ({ r, day: localDay(log.at), label: p.label, file: p.fileName }))))
+      .filter((x) => x.day >= range.from && x.day <= range.to)
+      .sort((a, b) => b.day.localeCompare(a.day) || a.r.companyName.localeCompare(b.r.companyName))
+    const firms = new Set(got.map((x) => x.r.id)).size
+    const title = got.length ? `${ask.heard} ${got.length}건 · 업체 ${firms}곳` : `${ask.heard}가 없어요`
+    return {
+      kind: 'client-list',
+      ok: true,
+      title,
+      heard: [ask.heard],
+      rows: got.slice(0, MAX).map((x, i) => ({ label: `${Number(x.day.slice(5, 7))}/${Number(x.day.slice(8))} · ${x.r.companyName}`, value: `${x.label} — ${x.file}`.slice(0, 80), strong: i === 0 })),
+      notes: [...(got.length > MAX ? [`그 밖에 ${got.length - MAX}건 — 업체 서류함에서 볼 수 있어요`] : []), '서류함에 파일을 넣은 기록이에요(받음 표시만 한 것 · 고객이 올리고 아직 넣지 않은 서류는 뺌)'],
+      // 고객이 올리고 아직 넣지 않은 서류는 다른 목록이다 — 그 말로 바로 물을 수 있게
+      says: ['고객이 올린 서류 뭐 있어'],
+      links: [...(firms === 1 ? [{ label: `${got[0].r.companyName} 서류함 열기`, path: docsLink(got[0].r.id) }] : []), link],
+      aiText: [`${title}(규칙 계산 · 그대로)`, ...got.slice(0, 20).map((x) => `- ${x.day} ${x.r.companyName}: ${x.label}`)].join('\n'),
+    }
+  }
+  // 만료 — 유효기간을 따질 서류 전부(달력 '서류 만료' 와 같은 목록 + 이미 지난 것)
+  const ym = today.slice(0, 7)
+  const next = (() => {
+    const y = Number(today.slice(0, 4))
+    const m = Number(today.slice(5, 7))
+    return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`
+  })()
+  const all = live.flatMap((r) => documentsWithExpiry(r, today).filter((x) => hit(x.meta.label, x.meta.key)).map((x) => ({ r, label: x.meta.label, end: x.view.expiresOn, left: x.view.daysLeft ?? 0, expired: x.view.expired, soon: x.view.expiringSoon })))
+  const picked = all
+    .filter((x) => (q === 'expired' ? x.expired : q === 'renew' ? x.expired || x.soon : q === 'month' ? x.end.slice(0, 7) === ym : q === 'nextMonth' ? x.end.slice(0, 7) === next : !x.expired && x.soon))
+    .sort((a, b) => a.left - b.left || a.r.companyName.localeCompare(b.r.companyName))
+  const when = (d: number) => (d === 0 ? '오늘까지' : d > 0 ? `${d}일 남음` : `${-d}일 지남`)
+  const what = `${ask.heard}`
+  const firms = new Set(picked.map((x) => x.r.id)).size
+  const title = picked.length ? `${what} ${picked.length}건 · 업체 ${firms}곳` : `${what}${/서류$/.test(what) ? '가' : josa(what, '이/가').slice(what.length)} 지금은 없어요`
+  return {
+    kind: 'client-list',
+    ok: true,
+    title,
+    heard: [ask.heard],
+    rows: picked.slice(0, MAX).map((x, i) => ({ label: `${x.r.companyName} · ${x.label}`, value: `${x.end}까지 · ${when(x.left)}`, strong: i === 0 })),
+    notes: [
+      ...(picked.length > MAX ? [`그 밖에 ${picked.length - MAX}건 — 달력 · 서류함에서 볼 수 있어요`] : []),
+      q === 'soon' ? '30일 안에 끝나는 서류예요(서류함 · 달력과 같은 기준 · 이미 새로 받은 서류는 뺌)' : '서류에 적힌 유효기간 · 발급일 기준이에요(서류함 · 달력과 같은 계산 · 이미 새로 받은 서류는 뺌)',
+      ...(all.length === 0 ? ['유효기간을 따질 서류가 아직 없어요 — 받은 서류의 발급일 · 유효기간이 적히면 여기서 보여요'] : []),
+    ],
+    links: [...(firms === 1 ? [{ label: `${picked[0].r.companyName} 서류함 열기`, path: docsLink(picked[0].r.id) }] : []), { label: '일정 열기', path: '/ops/calendar' }],
+    aiText: [`${title}(규칙 계산 · 그대로)`, ...picked.slice(0, 20).map((x) => `- ${x.r.companyName} · ${x.label}: ${x.end}까지(${when(x.left)})`)].join('\n'),
+  }
+}
+
+/** D-885 보유 인증으로 여러 업체 — 지원사업 맞추기와 같은 함수(credentialsOf). 인증을 적지 않은 업체 수는 한 줄로 따로 */
+function certResult(ask: ListAsk, live: readonly ClientOpsRecord[], today: string): CommandResult {
+  const want = ask.cert?.certs ?? []
+  const have = ask.cert?.have ?? true
+  const creds = live.map((r) => ({ r, c: credentialsOf(r, today) }))
+  const unknown = creds.filter((x) => !x.c.known).length
+  const names = (ks: readonly string[]) => ks.map((k) => CERT_LABEL[k as keyof typeof CERT_LABEL]).join(' · ')
+  const rows = creds
+    .filter((x) => (want.length ? (have ? want.some((k) => x.c.certs.includes(k)) : x.c.known && !want.some((k) => x.c.certs.includes(k))) : x.c.known && x.c.certs.length === 0))
+    .map((x) => ({ name: x.r.companyName, value: x.c.certs.length ? `${names(x.c.certs)}${x.c.expired.length ? ` · 만료 ${names(x.c.expired)}` : ''}` : x.c.expired.length ? `만료 ${names(x.c.expired)}` : '적힌 인증 없음', id: x.r.id }))
+    .sort((a, b) => a.name.localeCompare(b.name))
+  const title = rows.length ? `${ask.heard} ${rows.length}곳(모두 ${live.length}곳 가운데)` : `${ask.heard}${josa('업체', '이/가').slice(2)} 지금은 없어요`
+  return {
+    kind: 'client-list',
+    ok: true,
+    title,
+    heard: [ask.heard],
+    rows: rows.slice(0, MAX).map((r, i) => ({ label: r.name, value: r.value, strong: i === 0 })),
+    notes: [
+      ...(rows.length > MAX ? [`그 밖에 ${rows.length - MAX}곳 — 고객 관리에서 볼 수 있어요`] : []),
+      ...(unknown ? [`보유 인증을 적지 않아 못 본 업체 ${unknown}곳은 뺐어요 — 인증서를 서류함에 올리거나 회사 정보 '보유 인증' 칸에 적으면 들어와요`] : []),
+      '회사 정보 · 올린 인증서에 적힌 것 기준이에요(만료된 인증은 뺌 · 지원사업 맞추기와 같은 기준)',
+    ],
+    links: [...(rows.length === 1 ? [{ label: `${rows[0].name} 열기`, path: `/ops/clients/${encodeURIComponent(rows[0].id)}` }] : []), { label: '고객 관리 열기', path: '/ops/clients' }],
+    aiText: [`${title}(규칙 계산 · 그대로)`, ...rows.slice(0, 20).map((r) => `- ${r.name}: ${r.value}`)].join('\n'),
   }
 }
 

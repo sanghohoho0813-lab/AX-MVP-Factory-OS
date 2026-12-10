@@ -251,7 +251,9 @@ export async function runCommand(plan: CommandPlan, env: RunEnv): Promise<Comman
       result = prepResult(plan.query, entries, env.records ?? [], outboundNotices(env.records ?? [], env.today), env.today)
     } else {
       const entries = await env.loadJournal().catch(() => [] as JournalEntry[])
-      result = scheduleAnswer(plan.query, entries, env.clients, env.today)
+      // D-886 중요 표시를 물었을 때만 표시 창고를 읽는다(할 일 창 · 달력과 같은 창고)
+      const marks = plan.query.mark ? (await import('../todoMarks')).readMarks() : {}
+      result = scheduleAnswer(plan.query, entries, env.clients, env.today, marks)
     }
     if (result.ok) job.done({ detail: result.title.slice(0, 60) })
     else job.fail(result.title)

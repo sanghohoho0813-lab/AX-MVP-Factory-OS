@@ -997,7 +997,7 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
     return p.kind
   }
   // D-786
-  check("D-786 기한 말 — '놓치면 끝나는 기한 뭐 있어' · '이번 주 마감 뭐 있어' · '마감 임박한 거 알려 줘' · '서류 만료되는 업체 어디야' / 할 일 · 일정을 묻는 말은 일정 묻기 · '정책자금 마감 언제야' 는 아님", pk('놓치면 끝나는 기한 뭐 있어') === 'list:deadline:' && pk('이번 주 마감 뭐 있어') === 'list:deadline:' && pk('마감 임박한 거 알려 줘') === 'list:deadline:' && pk('서류 만료되는 업체 어디야') === 'list:deadline:' && pk('오늘 마감인 할 일 뭐 있어') === 'schedule' && pk('이번 주 일정 뭐 있어') === 'schedule' && pk('정책자금 마감 언제야') === 'null', [pk('서류 만료되는 업체 어디야'), pk('오늘 마감인 할 일 뭐 있어')])
+  check("D-786 기한 말 — '놓치면 끝나는 기한 뭐 있어' · '이번 주 마감 뭐 있어' · '마감 임박한 거 알려 줘' · '서류 만료되는 업체 어디야' / 할 일 · 일정을 묻는 말은 일정 묻기 · '정책자금 마감 언제야' 는 아님", pk('놓치면 끝나는 기한 뭐 있어') === 'list:deadline:' && pk('이번 주 마감 뭐 있어') === 'list:deadline:' && pk('마감 임박한 거 알려 줘') === 'list:deadline:' && pk('서류 만료되는 업체 어디야') === 'list:docq:' && pk('오늘 마감인 할 일 뭐 있어') === 'schedule' && pk('이번 주 일정 뭐 있어') === 'schedule' && pk('정책자금 마감 언제야') === 'null', [pk('서류 만료되는 업체 어디야'), pk('오늘 마감인 할 일 뭐 있어')])
   check("D-786 챙길 고객 말 — '챙길 고객 누구야' · '오래 연락 안 한 고객 어디야' · '재계약 챙길 업체 어디야' · '계약 끝나가는 업체 있어?' · '1주년 다가오는 고객' / '누구부터 연락할까'(판단)는 아님", pk('챙길 고객 누구야') === 'list:care:' && pk('오래 연락 안 한 고객 어디야') === 'list:care:quiet' && pk('조용한 고객 어디야') === 'list:care:quiet' && pk('재계약 챙길 업체 어디야') === 'list:care:renewal' && pk('계약 끝나가는 업체 있어?') === 'list:care:renewal' && pk('1주년 다가오는 고객 알려 줘') === 'list:care:anniversary' && pk('누구부터 연락할까') === 'null' && pk('계약 고객 몇 곳이야') === 'list:count:')
   check("D-786 업체 한 줄 — '○○ 계약 언제 끝나' · '재계약 언제야' · '계약 기간 알려 줘' / '계약 완료로 옮겨 줘' 는 그대로 영업 단계", pk('한솔테크 계약 언제 끝나') === 'client:info:contract' && pk('한솔테크 재계약 언제야') === 'client:info:contract' && pk('한솔테크 계약 기간 알려 줘') === 'client:info:contract' && pk('한솔테크 계약 완료로 옮겨 줘') === 'stage', pk('한솔테크 계약 언제 끝나'))
   const base = normalizeClientOps({ id: 'c1', companyName: '㈜한빛푸드', representativeName: '김대표', contactPhone: '010-1111-2222', nextAction: '미팅', nextActionDueDate: '2026-12-10' } as never)
@@ -3145,7 +3145,8 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
     ['서류 덜 받은 업체 몇 곳이야', 'list:docs'], ['미수금 있는 업체 몇 곳이야', 'list:unpaid'], ['받을 돈 있는 업체 몇 군데야', 'list:unpaid'], ['재계약 챙길 업체 몇 곳이야', 'list:renewal'], ['오래 연락 안 한 고객 몇 명이야', 'list:quiet'],
     ['연구소 되는 업체 몇 곳이야', 'list:module'], ['정책자금 되는 고객 몇 곳이야', 'list:module'], ['고객 회신 기다리는 업체 몇 곳이야', 'list:waiting'],
     // 모르는 조건은 받지 않는다(대화로 — 전체 수를 그 답처럼 내지 않는다)
-    ['주주명부 있는 업체 몇 곳이야', 'null'], ['벤처 인증 있는 업체 몇 곳이야', 'null'], ['특허 있는 고객 몇 곳이야', 'null'],
+    // D-885 서류 · 인증 조건은 이제 그 조건의 목록으로(전에는 모르는 조건이라 받지 않았다) · 특허는 적는 칸이 없어 그대로 받지 않는다
+    ['주주명부 있는 업체 몇 곳이야', 'list:docq'], ['벤처 인증 있는 업체 몇 곳이야', 'list:cert'], ['특허 있는 고객 몇 곳이야', 'null'],
     // 조건이 없으면 그대로 고객 수 · 다른 길잡이가 받는 조건은 그쪽
     ['우리 고객 몇 곳이야', 'list:count'], ['계약 고객 몇 곳이야', 'list:count'], ['잠재고객 몇 곳이야', 'list:count'], ['고객 몇 명이야', 'list:count'], ['전체 업체 몇 곳이야', 'list:count'], ['지금 고객 몇 곳이야', 'list:count'], ['거래처 몇 군데야', 'list:count'], ['우리 고객 총 몇 곳이야', 'list:count'],
     ['2차 미팅 단계 업체 몇 곳이야', 'list:stage'], ['이번 달 계약한 업체 몇 곳이야', 'list:month'], ['연락처 없는 업체 몇 곳이야', 'list:seg'], ['제조업 고객 몇 곳이야', 'list:seg'],
@@ -4263,6 +4264,276 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   ]
   const bad = table.filter(([q, w]) => rd(q) !== w).map(([q, w]) => `${q} → ${rd(q)}(바라는 것 ${w})`)
   check(`D-856 마케팅 말 ${table.length}가지 — '요즘 뭐가 뜨고 있어 · 요즘 유행하는 주제 알려 줘' → 이번 주 뜨는 주제 화면(전에는 규칙 답 없음) · '한 달 콘텐츠 계획 짜 줘' 의 '한 달' 은 주제가 아님`, bad.length === 0, bad)
+}
+
+// ---------- D-885 서류 · 인증으로 묻는 말 — 유효기간 · 만료 · 그 서류를 받은/없는 업체 · 서류 다 받은 업체 · 보유 인증 ----------
+{
+  const { planCommand } = await import('../command/router')
+  const { runListAsk } = await import('../command/listRun')
+  const { docListAsk, certListAsk } = await import('../command/listCommand')
+  const { clientAsk, clientInfoResult } = await import('../command/clientCommand')
+  const { withDocument } = await import('../clientOpsService')
+  const D = '2026-12-10'
+  const names = [{ id: 'cli_hansol', companyName: '한솔테크(주)' }, { id: 'cli_daum', companyName: '다움에너지' }]
+  const ctx = { today: D, clients: names }
+  const rd = (q: string) => {
+    const x = planCommand(q, ctx)
+    if (!x) return 'null'
+    if (x.kind === 'list') return x.ask.doc ? `docq:${x.ask.doc.q}:${x.ask.doc.word ?? ''}` : x.ask.cert ? `cert:${x.ask.cert.certs.join('+')}:${x.ask.cert.have ? 'have' : 'lack'}` : `list:${x.ask.key}`
+    if (x.kind === 'client') return x.ask.kind === 'info' ? `info:${x.ask.fields.join('+')}` : x.ask.kind
+    return x.kind
+  }
+  const table: [string, string][] = [
+    // 업체 한 곳 — 전에는 규칙 답 없음(유효기간 · 인증) · 서류 한 줄에 물은 서류가 안 나옴
+    ['한솔테크 벤처확인서 언제 만료돼', 'info:docexp'],
+    ['한솔테크 벤처기업확인서 유효기간 언제까지야', 'info:docexp'],
+    ['한솔테크 납세증명서 유효기간 얼마나 남았어', 'info:docexp'],
+    ['한솔테크 서류 중에 만료된 거 있어', 'info:docexp'],
+    ['한솔테크 만료되는 서류 뭐 있어', 'info:docexp'],
+    ['한솔테크 사업자등록증 있어', 'info:docs'],
+    ['한솔테크 재무제표 받았어?', 'info:docs'],
+    ['한솔테크 벤처 인증 있어?', 'info:certs'],
+    ['한솔테크 연구소 있어?', 'info:certs'],
+    ['한솔테크 이노비즈 인증 받았어?', 'info:certs'],
+    ['한솔테크 인증 뭐 있어', 'info:certs'],
+    // 여러 업체 — 전에는 규칙 답 없음 · '다가오는 마감'(14일 안 · 지난 서류는 빠짐)
+    ['유효기간 지난 서류 있는 업체 어디야', 'docq:expired:'],
+    ['서류 만료된 업체 어디야', 'docq:expired:'],
+    ['곧 만료되는 서류 뭐 있어', 'docq:soon:'],
+    ['만료 임박한 서류 있어?', 'docq:soon:'],
+    ['이번 달 만료되는 서류 뭐 있어', 'docq:month:'],
+    ['다음 달 만료되는 서류 있는 업체', 'docq:nextMonth:'],
+    ['벤처 인증 만료되는 업체 어디야', 'docq:soon:벤처'],
+    ['납세증명서 다시 받아야 하는 업체 어디야', 'docq:renew:납세증명서'],
+    ['서류 다 받은 업체 어디야', 'docq:allIn:'],
+    ['서류 다 들어온 업체 몇 곳이야', 'docq:allIn:'],
+    ['사업자등록증 없는 업체 어디야', 'docq:lack:사업자등록증'],
+    ['재무제표 안 받은 업체 어디야', 'docq:lack:재무제표'],
+    ['재무제표 받은 업체 몇 곳이야', 'docq:have:재무제표'],
+    ['주주명부 없는 업체 어디야', 'docq:lack:주주명부'],
+    ['벤처 인증 있는 업체 어디야', 'cert:venture:have'],
+    ['벤처기업 몇 곳이야', 'cert:venture:have'],
+    ['연구소 있는 업체 어디야', 'cert:lab:have'],
+    ['기업부설연구소 있는 업체 몇 곳이야', 'cert:lab:have'],
+    ['이노비즈 인증 받은 업체 어디야', 'cert:innobiz:have'],
+    ['메인비즈 있는 업체 알려 줘', 'cert:mainbiz:have'],
+    ['인증 하나도 없는 업체 어디야', 'cert::lack'],
+    ['벤처 인증 없는 업체 어디야', 'cert:venture:lack'],
+  ]
+  const off = table.filter(([q, want]) => rd(q) !== want)
+  check(`D-885 서류 · 인증으로 묻는 말 ${table.length}문장 — 그 서류의 유효기간 · 받았는지 · 보유 인증(업체 한 곳) · 만료 · 그 서류를 받은/없는 · 다 받은 · 인증 있는/없는 업체(여럿)`, off.length === 0, off.map(([q, want]) => `${q} → ${rd(q)} (≠ ${want})`))
+  // 그대로인 말 — 될 곳(모듈 목록) · 계약 만료(챙길 고객) · 다가오는 마감 · 서류 덜 받은 업체 · 발급처 · 방법 · 옮겨 적은 줄 · 조건 없는 고객 수
+  const kept: [string, string][] = [
+    ['연구소 되는 업체 어디야', 'list:module'],
+    ['벤처 인증 받을 수 있는 업체 어디야', 'null'],
+    ['계약 만료되는 업체 어디야', 'list:care'],
+    ['놓치면 끝나는 기한 뭐 있어', 'list:deadline'],
+    ['이번 주 마감 뭐 있어', 'list:deadline'],
+    ['서류 덜 받은 업체 어디야', 'list:docs'],
+    ['서류 안 받은 업체 어디야', 'list:docs'],
+    ['우리 고객 몇 곳이야', 'list:count'],
+    ['한솔테크 연구소 만들 수 있어?', 'verdict'],
+    ['한솔테크 벤처 돼?', 'null'],
+    ['한솔테크 계약 언제 만료돼', 'info:contract'],
+    ['한솔테크 서류 뭐 남았어', 'info:docs'],
+  ]
+  const moved = kept.filter(([q, want]) => rd(q) !== want)
+  const notAsk = ['유효기간 : 2026-12-31', '한솔테크 벤처기업확인서 유효기간 2029-12-09 로 적어 줘', '사업자등록증은 어디서 떼', '납세증명서 어떻게 발급받아', '벤처 인증 어떻게 받아', '한솔테크 특허 있어?', '특허 있는 업체 어디야'].filter((q) => /^(info:(docexp|certs)|docq|cert)/.test(rd(q)))
+  check(`D-885 그대로인 말 ${kept.length}문장 · 받지 않는 말 — 될 곳은 모듈 목록 · 계약 만료는 계약 · 마감은 다가오는 마감 · 옮겨 적은 줄 · 발급처 · 방법 · 특허(적는 칸이 없다)는 받지 않는다`, moved.length === 0 && notAsk.length === 0, { moved: moved.map(([q, want]) => `${q} → ${rd(q)} (≠ ${want})`), notAsk })
+  // 한 장 — 서류함 · 달력과 같은 계산(서류에 찍힌 끝 날 · 발급일 + 유효 개월) · 보유 인증은 지원사업 맞추기와 같은 함수
+  const custom = (id: string, label: string, validMonths: number | null = null) => ({ id, key: `customdoc_${id}`, label, validMonths, sensitive: false })
+  let a = normalizeClientOps({ id: 'c1', companyName: '한솔테크(주)', status: 'active', customDocuments: [custom('v', '벤처기업확인서'), custom('t', '납세증명서', 1)], customFields: [{ id: 'f1', label: '벤처기업', value: '확인일 2026-12-10 · 2029-12-09까지' }], services: { policyFund: { status: 'in_progress', dueDate: '', nextStep: '', note: '', startedAt: null, completedAt: null, waitingSince: null } } } as never)
+  a = withDocument(a, 'customdoc_v', { received: true, issuedAt: '2026-12-10', validUntil: '2029-12-09', fileName: '벤처기업확인서_261210.pdf' })
+  a = withDocument(a, 'customdoc_t', { received: true, issuedAt: '2026-10-20', fileName: '납세증명서.pdf' })
+  a = withDocument(a, 'businessRegistration', { received: true, issuedAt: '2026-12-01', fileName: '사업자등록증.pdf' })
+  let b = normalizeClientOps({ id: 'c2', companyName: '다움에너지', status: 'active', customDocuments: [custom('t', '납세증명서', 1)], factValues: { certifications: '이노비즈', researchLab: '기업부설연구소' } } as never)
+  b = withDocument(b, 'customdoc_t', { received: true, issuedAt: '2026-11-25', fileName: '납세.pdf' })
+  const c = normalizeClientOps({ id: 'c3', companyName: '선한식품', status: 'active' } as never)
+  const info = (q: string) => clientInfoResult(clientAsk(q, [{ id: 'c1', companyName: '한솔테크(주)' }]) as never, a, D)
+  const v1 = info('한솔테크 벤처확인서 언제 만료돼')
+  const v2 = info('한솔테크 납세증명서 유효기간 얼마나 남았어')
+  const v3 = info('한솔테크 만료된 서류 있어')
+  const v4 = info('한솔테크 사업자등록증 있어')
+  const v5 = info('한솔테크 재무제표 받았어?')
+  const c1 = info('한솔테크 벤처 인증 있어?')
+  const c2 = info('한솔테크 이노비즈 인증 받았어?')
+  check(
+    "D-885 업체 한 장 — 벤처기업확인서 '2029-12-09까지 · n일 남음' · 납세증명서(발급 + 1개월)는 지남 · 만료된 서류만 굵게 · '사업자등록증 받았어요 · 발급일' · 안 받은 서류는 '아직 받지 않았어요' · 벤처 '있어요 · …까지' · 이노비즈 '적혀 있지 않아요'",
+    v1.rows[0]?.label === '벤처기업확인서' && /^2029-12-09까지 · \d+일 남음$/.test(v1.rows[0]?.value ?? '') && /벤처기업확인서 2029-12-09까지/.test(v1.title) &&
+      v2.rows[0]?.label === '납세증명서' && /^2026-11-20까지 · 20일 지남$/.test(v2.rows[0]?.value ?? '') &&
+      /만료된 서류 1개/.test(v3.title) && v3.rows.some((r) => r.label === '납세증명서' && r.strong) &&
+      v4.rows[0]?.label === '사업자등록증' && /^받았어요 · 2026-12-01 발급/.test(v4.rows[0]?.value ?? '') && v5.rows[0]?.value === '아직 받지 않았어요' &&
+      c1.rows[0]?.label === '벤처기업' && c1.rows[0]?.value === '있어요 · 2029-12-09까지' && /적혀 있지 않아요/.test(c2.rows[0]?.value ?? '') && v1.aiText === '' && c1.aiText === '',
+    { v1: [v1.title, v1.rows], v2: v2.rows, v3: [v3.title, v3.rows], v4: v4.rows, v5: v5.rows, c1: c1.rows, c2: c2.rows },
+  )
+  // 이어 묻기 — 같은 갈래 낱말만 바꿔 끼운다(업체는 있던 이어받기 그대로)
+  const { followUp } = await import('../command/followUp')
+  const fu = (q0: string, q1: string) => followUp(q1, { q: q0, at: 1_000 }, 2_000, ctx)?.text ?? ''
+  const fus: [string, string, string][] = [
+    ['벤처 인증 있는 업체 어디야', '연구소는?', '연구소 인증 있는 업체 어디야'],
+    ['벤처 인증 있는 업체 어디야', '이노비즈는?', '이노비즈 인증 있는 업체 어디야'],
+    ['재무제표 안 받은 업체 어디야', '사업자등록증은?', '사업자등록증 안 받은 업체 어디야'],
+    ['곧 만료되는 서류 뭐 있어', '다음 달은?', '다음 달 만료되는 서류 뭐 있어'],
+    ['곧 만료되는 서류 뭐 있어', '지난 건?', '유효기간 지난 서류 있는 업체 어디야'],
+    ['한솔테크 벤처 인증 있어?', '다움에너지는?', '다움에너지 벤처 인증 있어?'],
+    ['한솔테크 벤처확인서 언제 만료돼', '다움에너지는?', '다움에너지 벤처확인서 언제 만료돼'],
+  ]
+  const fuOff = fus.filter(([q0, q1, want]) => fu(q0, q1) !== want)
+  check(`D-885 이어 묻기 ${fus.length}쌍 — '벤처 인증 있는 업체' ▶ '연구소는?' · '재무제표 안 받은 업체' ▶ '사업자등록증은?' · '곧 만료되는 서류' ▶ '다음 달은? · 지난 건?' · 업체만 바꿔 묻기`, fuOff.length === 0, fuOff.map(([q0, q1, want]) => `${q0} ▶ ${q1} ⇒ ${fu(q0, q1)} (≠ ${want})`))
+  const all = [a, b, c]
+  const runD = (q: string) => runListAsk(docListAsk(q)!, all, D)
+  const runC = (q: string) => runListAsk(certListAsk(q)!, all, D)
+  const gone = runD('유효기간 지난 서류 있는 업체 어디야')
+  const soon = runD('곧 만료되는 서류 뭐 있어')
+  const renew = runD('납세증명서 다시 받아야 하는 업체 어디야')
+  const month = runD('이번 달 만료되는 서류 뭐 있어')
+  const lack = runD('사업자등록증 없는 업체 어디야')
+  const have = runD('납세증명서 받은 업체 몇 곳이야')
+  const allIn = runD('서류 다 받은 업체 어디야')
+  const ven = runC('벤처 인증 있는 업체 어디야')
+  const lab = runC('연구소 있는 업체 어디야')
+  const noCert = runC('인증 하나도 없는 업체 어디야')
+  check(
+    "D-885 여러 업체 한 장 — 지난 서류 1건(한솔테크 납세증명서 · 20일 지남) · 곧 만료 1건(다움에너지 납세증명서 · 15일 남음) · 다시 받아야 2건 · 이번 달 1건 · 사업자등록증 없는 2곳 · 납세증명서 받은 2곳 · 벤처 1곳 · 연구소 1곳 · 인증을 안 적은 업체는 '못 본 업체' 로 따로",
+    gone.title === '유효기간이 지난 서류 1건 · 업체 1곳' && gone.rows[0]?.label === '한솔테크(주) · 납세증명서' && gone.rows[0]?.value === '2026-11-20까지 · 20일 지남' &&
+      soon.title === '곧 만료되는 서류 1건 · 업체 1곳' && soon.rows[0]?.label === '다움에너지 · 납세증명서' && soon.rows[0]?.value === '2026-12-25까지 · 15일 남음' &&
+      renew.title === '다시 받아야 하는 납세증명서 2건 · 업체 2곳' && month.title === '이번 달 만료되는 서류 1건 · 업체 1곳' &&
+      lack.title === '사업자등록증 없는 업체 2곳(모두 3곳 가운데)' && lack.rows.map((r) => r.label).join() === '다움에너지,선한식품' && have.title === '납세증명서 받은 업체 2곳(모두 3곳 가운데)' &&
+      ven.title === '벤처기업 있는 업체 1곳(모두 3곳 가운데)' && ven.rows[0]?.label === '한솔테크(주)' && lab.rows[0]?.label === '다움에너지' &&
+      noCert.rows.length === 0 && (noCert.notes ?? []).some((n) => /못 본 업체 1곳/.test(n)) && /서류를 다 받은 업체/.test(allIn.title),
+    { gone: [gone.title, gone.rows], soon: [soon.title, soon.rows], renew: renew.title, month: month.title, lack: [lack.title, lack.rows], have: have.title, ven: [ven.title, ven.rows], lab: lab.rows, noCert: [noCert.title, noCert.notes], allIn: [allIn.title, allIn.rows] },
+  )
+}
+
+// ---------- D-886 중요 표시한 할 일만 묻기 — '중요한 할 일 뭐 있어 · 표시해 둔 일 · 빨간색 표시한 할 일 · 이번 주 중요한 일' ----------
+{
+  const { planCommand } = await import('../command/router')
+  const { scheduleAnswer, scheduleQuery } = await import('../command/scheduleCommand')
+  const D = '2026-12-10'
+  const ctx = { today: D, clients: [{ id: 'cli_hansol', companyName: '한솔테크(주)' }] }
+  const rd = (q: string) => {
+    const x = planCommand(q, ctx)
+    if (!x) return 'null'
+    if (x.kind === 'schedule') return `schedule:${x.query.mark ?? '-'}${x.query.dated ? ':dated' : ''}${x.query.clientId ? ':client' : ''}${x.query.word ? `:word=${x.query.word}` : ''}${x.query.lateOnly ? ':late' : ''}`
+    return x.kind === 'todo-edit' ? `todo-edit:${x.cmd.action}` : x.kind
+  }
+  const table: [string, string][] = [
+    // 전에는 표시를 버리고 오늘 일정 전체(4) · 규칙 답 없음(6)
+    ['중요한 할 일 뭐 있어', 'schedule:any'], ['중요 표시한 일 뭐 있어', 'schedule:any'], ['중요 표시한 할 일 보여 줘', 'schedule:any'], ['표시해 둔 일 뭐 있어', 'schedule:any'],
+    ['빨간 표시한 일 뭐 있어', 'schedule:red'], ['빨간색 할 일 뭐야', 'schedule:red'], ['파란색 표시한 할 일 뭐 있어', 'schedule:blue'], ['초록색 표시한 일정 알려 줘', 'schedule:green'],
+    ['이번 주 중요한 할 일 뭐야', 'schedule:any:dated'], ['오늘 중요 표시한 일 뭐 있어', 'schedule:any:dated'], ['중요한 일 몇 개 남았어', 'schedule:any'], ['한솔테크 중요한 할 일 뭐 있어', 'schedule:any:client'],
+  ]
+  const kept: [string, string][] = [
+    // 판단을 묻는 말 · 표시를 다는 말 · 있던 일정 물음은 그대로
+    ['뭐가 제일 중요해', 'null'], ['중요한 일부터 정해 줘', 'null'], ['제일 중요한 일 뭐야', 'null'], ['중요한 고객 누구야', 'null'], ['중요한 거 뭐야', 'null'],
+    // 무엇이 중요한지 묻는 말일 수 있는 것은 대화로('할 일 · 일정' 이라고 하지 않았고 표시 · 색 · 개수도 말하지 않았다)
+    ['중요한 일 뭐야', 'null'], ['오늘 중요한 일 뭐 있어', 'null'], ['이번 주 중요한 일 뭐야', 'null'],
+    ['한솔테크 미팅 중요 표시해 줘', 'todo-edit:mark'], ['세무사 통화 빨간색으로 표시해 줘', 'todo-edit:mark'], ['빨간색 테마로 바꿔 줘', 'setting'],
+    ['오늘 일정 뭐 있어', 'schedule:-'], ['세무사 일정 뭐 있어', 'schedule:-:word=세무사'], ['밀린 일 뭐야', 'schedule:-:late'],
+  ]
+  const off = [...table, ...kept].filter(([q, want]) => rd(q) !== want)
+  check(`D-886 중요 표시한 할 일 묻기 ${table.length}문장 · 그대로인 말 ${kept.length}문장 — 표시(색)로 거른 한 장(전에는 오늘 일정 전체) · 무엇이 중요한지 판단을 묻는 말 · 표시를 다는 말은 그대로`, off.length === 0, off.map(([q, want]) => `${q} → ${rd(q)} (≠ ${want})`))
+  const todo = (id: string, content: string, dueDate: string | null, extra: Partial<JournalEntry> = {}): JournalEntry => ({ id, workspaceId: null, ownerId: null, entryDate: '2026-12-01', entryType: 'follow_up', content, clientId: null, dueDate, completed: false, completedAt: null, pinned: false, createdAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z', ...extra } as JournalEntry)
+  const entries = [todo('a', '세무사 통화', '2026-12-08'), todo('b', '한솔테크 제안서 보내기', '2026-12-12', { clientId: 'cli_hansol' }), todo('c', '은행 서류 챙기기', null), todo('d', '끝낸 일', '2026-12-09', { completed: true }), todo('e', '표시 없는 일', '2026-12-10')]
+  const marks = { a: { color: 'red' }, b: { color: 'blue' }, c: { color: 'red' }, d: { color: 'red' } }
+  const run = (q: string) => scheduleAnswer(scheduleQuery(q, D)!, entries, ctx.clients, D, marks)
+  const any = run('중요한 할 일 뭐 있어')
+  const red = run('빨간색 표시한 일 뭐 있어')
+  const week = run('이번 주 중요한 할 일 뭐야')
+  const none = scheduleAnswer(scheduleQuery('중요한 할 일 뭐 있어', D)!, entries, ctx.clients, D, {})
+  check(
+    "D-886 한 장 — 표시를 단 남은 할 일만(늦은 것 먼저 · 기한 없는 것은 뒤 · 끝낸 것 · 표시 없는 것은 뺌) · 색을 말하면 그 색만 · 때를 말하면 그 기간만 · 없으면 표시하는 법과 '오늘 뭐부터 하면 좋을까' · AI 에는 안 넘김",
+    any.title === '중요 표시한 할 일 3개 · 늦은 것 1개' && any.rows.map((r) => r.value).join('|') === '세무사 통화|한솔테크 제안서 보내기 · 한솔테크(주)|은행 서류 챙기기' && any.rows[0]?.label === '늦음 · 12/8 · 빨강' && any.rows[0]?.strong === true &&
+      red.title === '빨강 표시한 할 일 2개 · 늦은 것 1개' && week.title === '이번 주 중요 표시한 할 일 1개' && week.rows[0]?.value === '한솔테크 제안서 보내기 · 한솔테크(주)' &&
+      none.title === '중요 표시한 할 일이 없어요' && (none.says ?? []).includes('오늘 뭐부터 하면 좋을까') && any.aiText === '',
+    { any: [any.title, any.rows], red: red.title, week: [week.title, week.rows], none: [none.title, none.says] },
+  )
+}
+
+// ---------- D-887 받은 날로 서류 묻기 — '이번 주에 받은 서류 뭐야 · 어제 받은 서류 · 최근에 올린 서류 · ○○ 마지막으로 받은 서류' ----------
+{
+  const { planCommand } = await import('../command/router')
+  const { runListAsk } = await import('../command/listRun')
+  const { docListAsk } = await import('../command/listCommand')
+  const { clientAsk, clientInfoResult } = await import('../command/clientCommand')
+  const prevTz = process.env.TZ
+  process.env.TZ = 'Asia/Seoul'
+  const D = '2026-12-10'
+  const ctx = { today: D, clients: [{ id: 'cli_hansol', companyName: '한솔테크(주)' }] }
+  const rd = (q: string) => {
+    const x = planCommand(q, ctx)
+    if (!x) return 'null'
+    if (x.kind === 'list') return x.ask.doc ? `docq:${x.ask.doc.q}:${x.ask.doc.span ?? ''}` : `list:${x.ask.key}`
+    if (x.kind === 'inbox') return `inbox:${x.ask.what}`
+    if (x.kind === 'client') return x.ask.kind === 'info' ? `info:${x.ask.fields.join('+')}` : x.ask.kind
+    return x.kind
+  }
+  const table: [string, string][] = [
+    // 전에는 '고객이 올린 서류'(넣기 전 대기 목록)로 답함(4) · 규칙 답 없음(1)
+    ['이번 주에 받은 서류 뭐야', 'docq:recent:week'], ['어제 받은 서류 뭐야', 'docq:recent:yesterday'], ['오늘 받은 서류 뭐 있어', 'docq:recent:today'], ['이번 달 받은 서류 몇 개야', 'docq:recent:month'],
+    ['최근에 올린 서류 뭐야', 'docq:recent:recent'], ['지난주에 받은 서류 알려 줘', 'docq:recent:lastWeek'], ['지난달 받은 서류 보여 줘', 'docq:recent:lastMonth'],
+    ['한솔테크 최근에 받은 서류 뭐야', 'info:docs'], ['한솔테크 마지막으로 받은 서류 뭐야', 'info:docs'],
+    // 때를 말하지 않은 말 · 고객이 올린 것 · 넣어 달라는 말은 그대로
+    ['받은 서류 뭐 있어', 'inbox:uploads'], ['고객이 올린 서류 뭐 있어', 'inbox:uploads'], ['올라온 서류 있어?', 'inbox:uploads'], ['오늘 올라온 서류 있어?', 'inbox:uploads'],
+  ]
+  const off = table.filter(([q, want]) => rd(q) !== want)
+  check(`D-887 받은 날로 서류 묻기 ${table.length}문장 — 때를 말한 '받은 · 올린 서류' 는 서류함에 넣은 기록으로(전에는 넣기 전 대기 목록) · 때 없는 말 · '올라온 서류' 는 그대로`, off.length === 0, off.map(([q, want]) => `${q} → ${rd(q)} (≠ ${want})`))
+  const log = (id: string, at: string, fileName: string, label: string) => ({ id, at, files: 1, placed: [{ fileName, label, other: false, numbered: false }], entered: [], flagged: [], warnings: [] })
+  const a = normalizeClientOps({ id: 'c1', companyName: '한솔테크(주)', status: 'active', docUploads: [log('u1', '2026-12-10T01:00:00Z', '벤처기업확인서_261210.pdf', '벤처기업확인서'), log('u2', '2026-12-02T02:00:00Z', '재무제표.pdf', '재무제표')] } as never)
+  const b = normalizeClientOps({ id: 'c2', companyName: '다움에너지', status: 'active', docUploads: [log('u3', '2026-12-09T05:00:00Z', '납세.pdf', '납세증명서'), log('u4', '2026-11-20T05:00:00Z', '등기.pdf', '등기부등본')] } as never)
+  const run = (q: string) => runListAsk(docListAsk(q)!, [a, b], D)
+  const week = run('이번 주에 받은 서류 뭐야')
+  const yday = run('어제 받은 서류 뭐야')
+  const month = run('이번 달 받은 서류 몇 개야')
+  const lastM = run('지난달 받은 서류 보여 줘')
+  const one = clientInfoResult(clientAsk('한솔테크 마지막으로 받은 서류 뭐야', [{ id: 'c1', companyName: '한솔테크(주)' }]) as never, a, D)
+  check(
+    "D-887 한 장 — 서류함에 넣은 기록을 날짜로 거르기만(이번 주 2건 · 어제 1건 · 이번 달 3건 · 지난달 1건 · 최근 것부터) · 업체 한 곳은 가장 최근에 넣은 것부터 · '고객이 올린 서류' 로 가는 말",
+    week.title === '이번 주 받은 서류 2건 · 업체 2곳' && week.rows[0]?.label === '12/10 · 한솔테크(주)' && /^벤처기업확인서 — /.test(week.rows[0]?.value ?? '') &&
+      yday.title === '어제 받은 서류 1건 · 업체 1곳' && yday.rows[0]?.label === '12/9 · 다움에너지' && month.title === '이번 달 받은 서류 3건 · 업체 2곳' && lastM.title === '지난달 받은 서류 1건 · 업체 1곳' &&
+      (week.says ?? []).includes('고객이 올린 서류 뭐 있어') && one.rows[0]?.label === '12/10 넣음' && /^벤처기업확인서 — /.test(one.rows[0]?.value ?? '') && /최근에 넣은 서류 2개/.test(one.title),
+    { week: [week.title, week.rows], yday: [yday.title, yday.rows], month: month.title, lastM: lastM.title, one: [one.title, one.rows.slice(0, 3)] },
+  )
+  if (prevTz === undefined) delete process.env.TZ
+  else process.env.TZ = prevTz
+}
+
+// ---------- D-887 고른 업체(그 업체에 묶인 대화)에서 이름 없이 서류 · 인증을 물으면 그 업체 것 — 여러 업체를 물은 말은 그대로 목록 ----------
+{
+  const { planCommand: plan } = await import('../command/router')
+  const cs = [{ id: 'c1', companyName: '한솔테크(주)' }, { id: 'c2', companyName: '다움에너지' }]
+  const k = (q: string, focus: boolean) => {
+    const p = plan(q, { today: '2026-12-10', clients: cs, ...(focus ? { focusClientId: 'c1' } : {}) }) as { kind: string; ask?: { key?: string; fields?: string[]; clientId?: string } } | null
+    return !p ? 'null' : p.kind === 'client' ? `client:${(p.ask?.fields ?? []).join('+')}:${p.ask?.clientId}` : p.kind === 'list' ? `list:${p.ask?.key}` : p.kind
+  }
+  const table: [string, string, string][] = [
+    // 말 · 고른 업체가 있을 때 · 없을 때
+    ['만료되는 서류 뭐 있어', 'client:docexp:c1', 'list:docq'],
+    ['곧 만료되는 서류 있어', 'client:docexp:c1', 'list:docq'],
+    ['유효기간 지난 서류 있어', 'client:docexp:c1', 'list:docq'],
+    ['서류 만료되는 업체 어디야', 'list:docq', 'list:docq'],
+    ['주주명부 없는 업체 어디야', 'list:docq', 'list:docq'],
+    ['서류 다 받은 업체 어디야', 'list:docq', 'list:docq'],
+    ['벤처 인증 있는 업체 몇 곳이야', 'list:cert', 'list:cert'],
+    ['벤처 인증 있어?', 'client:certs:c1', 'null'],
+  ]
+  const bad = table.filter(([q, withFocus, without]) => k(q, true) !== withFocus || k(q, false) !== without).map(([q]) => `${q} → ${k(q, true)} / ${k(q, false)}`)
+  check(`D-887 고른 업체에서 이름 없이 물은 서류 · 인증 ${table.length}문장 — 그 업체 한 장으로(전에는 전체 목록) · '… 업체 어디야 · 몇 곳' 은 그대로 목록 · 고른 업체가 없으면 예전 그대로`, bad.length === 0, bad)
+}
+
+// ---------- D-888 안 한 일을 했다고 말하지 않기 — AI 비서 밖의 대화창(오늘 대화창 · 오른쪽 AI 대화 · 화면마다 직접 물어본 것)에도 ----------
+{
+  const { claimsAction, CLAIM_NOTE } = await import('../assistant/claim')
+  const instr = (id: string) => ((ASSISTS as unknown as Record<string, { instruction: string[] }>)[id]?.instruction ?? []).join('\n')
+  const withLine = ['home.chat', 'side.chat', 'today.ask', 'client.ask', 'calendar.ask', 'assistant.chat']
+  const missing = withLine.filter((id) => !/직접 바꾸지 못한다/.test(instr(id)) || !/절대 말하지 않는다/.test(instr(id)))
+  check('D-888 지시문 — 대화로 답하는 단추마다 \'자료를 직접 바꾸지 못한다 · 했다고 말하지 않는다\' 한 줄(글 쓰는 단추에는 넣지 않는다)', missing.length === 0 && !/직접 바꾸지 못한다/.test(instr('radar.top5')), missing)
+  check(
+    "D-888 화면 안전망 — '서류함에 넣었습니다 · 일정에 등록했어요 · 문자를 보냈습니다' 는 잡고 · 하는 법 · 못 한다는 말 · 일반 설명은 잡지 않는다 · 붙는 글은 한 곳",
+    ['한솔테크 서류함에 벤처기업확인서를 넣었습니다.', '내일 3시 미팅을 일정에 등록했어요.', '대표님께 안내 문자를 보냈습니다.'].every(claimsAction) &&
+      ['서류함에는 제가 직접 넣지 못해요 — 파일을 올리고 "서류함에 넣어 줘" 라고 하세요.', '서류함에서 [올리기] 를 누르면 넣을 수 있어요.', '한솔테크는 정책자금부터 제안하세요.'].every((t) => !claimsAction(t)) &&
+      /^실제로는 바뀌지 않았어요/.test(CLAIM_NOTE),
+  )
 }
 
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)

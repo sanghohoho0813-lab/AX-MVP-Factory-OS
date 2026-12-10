@@ -17,7 +17,12 @@ import { dropLeadFiller } from '../homeAsk/todoCommand'
 import { STAGE_WORDS } from './clientEdit'
 import { SERVICES } from '../../content/clientOpsCatalog'
 
-export type ListKey = 'docs' | 'unpaid' | 'overdue' | 'late' | 'waiting' | 'module' | 'stage' | 'count' | 'sales' | 'deadline' | 'care' | 'rank' | 'seg' | 'work'
+export type ListKey = 'docs' | 'unpaid' | 'overdue' | 'late' | 'waiting' | 'module' | 'stage' | 'count' | 'sales' | 'deadline' | 'care' | 'rank' | 'seg' | 'work' | 'docq' | 'cert'
+/** D-885 서류로 여러 업체 묻기 — 만료(지난 · 곧 · 이번 달 · 다음 달 · 다시 받아야) · 그 서류를 받은/없는 업체 · 서류를 다 받은 업체 */
+export type DocQuery = 'expired' | 'soon' | 'month' | 'nextMonth' | 'renew' | 'have' | 'lack' | 'allIn' | 'recent'
+/** D-887 받은 날로 서류 묻기의 기간 */
+export type DocSpan = 'today' | 'yesterday' | 'week' | 'lastWeek' | 'month' | 'lastMonth' | 'recent'
+export type CertName = 'venture' | 'innobiz' | 'mainbiz' | 'lab' | 'women'
 /** D-873 조건으로 업체 찾기 — 지역 · 업종 · 법인/개인 · 직원 수 · 매출 · 빈 칸(회사 정보에 적힌 값으로 거르기만) */
 export type MissingField = 'phone' | 'email' | 'biz' | 'address' | 'next' | 'signed' | 'person' | 'industry' | 'staff'
 export type SegOp = 'gte' | 'gt' | 'lte' | 'lt'
@@ -58,6 +63,10 @@ export interface ListAsk {
   seg?: ListSeg
   /** key = work — 업무 탭의 칸으로 여러 업체를(D-878) */
   work?: { /** 말한 업무 낱말('정책자금') — 없으면 모든 업무 */ service?: string; status: WorkStatusAsk }
+  /** key = docq — 서류함의 받음 · 유효기간으로 여러 업체를(D-885) */
+  doc?: { q: DocQuery; /** 말한 서류 낱말('납세증명서' · '벤처') — 없으면 모든 서류 */ word?: string; /** q = recent — 서류함에 넣은 날 */ span?: DocSpan }
+  /** key = cert — 보유 인증으로 여러 업체를(D-885 · 비면 '인증이 하나도') */
+  cert?: { certs: CertName[]; have: boolean }
   heard: string
 }
 
@@ -260,6 +269,81 @@ function segAsk(t: string): ListAsk | null {
 }
 
 /**
+ * D-885 서류로 여러 업체 묻기 — '유효기간 지난 서류 있는 업체 · 곧 만료되는 서류 뭐 있어 · 이번 달 만료되는 서류 · 납세증명서 다시 받아야 하는 업체 ·
+ * 재무제표 안 받은 업체 · 사업자등록증 있는 업체 몇 곳 · 서류 다 받은 업체'. 서류함의 받음 · 유효기간(달력 · 서류함과 같은 계산)으로 거르기만(새 계산 0).
+ * 전에는 답이 없거나 '다가오는 마감'(14일 안 · 지난 서류는 빠짐)으로 답했다. 계약 만료 · 재계약은 챙길 고객(care) 그대로.
+ */
+const DOC_NOUN = /(서류|증명서|확인서|등록증|등본|등기부|명부|재무\s*제표|인증서|신고서|인감|정관|규정|계약서|크레탑|신분증)/
+const DOC_WORD = /((?:[가-힣A-Za-z0-9]{1,10}\s?)?(?:증명서|확인서|등록증|등기부\s*등본|등기부|등본|명부|인증서|신고서|인감증명서)|재무\s*제표|주주\s*명부|정관|크레탑|신분증|벤처|이노비즈|메인비즈|연구소|4대\s*보험)/
+const DOC_EXP = /(유효\s*기간|만료|(?:다시|새로)\s*(?:받아야|떼야|발급)|갱신)/
+const DOC_NOT = /(계약|등록해|추가해|넣어|적어|메모|기록해|미뤄|옮겨|바꿔|고쳐|삭제|지워|문구|문자|카톡|써\s*줘|콘텐츠|주제|왜|어떻게|방법|요청해|부탁해|달라고|올려|보내|되는|가능|수\s*있|어디서|어디에서|떼|발급\s*받)/
+const RECV = /(받은|올린|넣은|올려\s*(?:둔|놓은)|받아\s*(?:둔|놓은))\s*(?:서류|파일)/
+const RECV_WHEN: readonly [DocSpan, RegExp, string][] = [
+  ['today', /오늘/, '오늘'],
+  ['yesterday', /어제/, '어제'],
+  ['lastWeek', /(지난\s*주|저번\s*주)/, '지난주'],
+  ['week', /(이번\s*주|금주)/, '이번 주'],
+  ['lastMonth', /(지난\s*달|저번\s*달)/, '지난달'],
+  ['month', /(이번\s*달|이달|금월)/, '이번 달'],
+  ['recent', /(최근|요즘|요새|근래)/, '최근 30일'],
+]
+export function docListAsk(text: string): ListAsk | null {
+  const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim())
+  // '만료되는 · 다시 받아야' 는 될지를 묻는 말 · 발급처를 묻는 말이 아니다
+  if (t.length < 5 || t.length > 45 || DOC_NOT.test(t.replace(/(?:다시|새로)\s*(?:받아야|떼야|발급\s*받아야)/g, '').replace(/만료\s*(?:되는|될|되|예정인?)/g, '만료'))) return null
+  // D-887 받은 날로 — '이번 주에 받은 서류 뭐야 · 어제 받은 서류 · 최근에 올린 서류 · 이번 달 받은 서류 몇 개'(서류함에 넣은 기록 — 업체 화면 '방금 올린 서류' 와 같은 기록)
+  //   전에는 '고객이 올린 서류'(넣기 전 대기 목록)로 답했다. 때를 말하지 않은 '받은 서류 뭐 있어 · 올라온 서류 있어' 는 그 목록 그대로
+  {
+    const when = RECV_WHEN.find(([, re]) => re.test(t))
+    if (when && RECV.test(t) && /(뭐|뭘|무엇|몇\s*(?:개|건|장)|있어|있나|있지|알려|보여|목록|정리해\s*줘)/.test(t) && !/(넣어|옮겨)\s*(?:줘|주세요|줄래)/.test(t)) return { key: 'docq', doc: { q: 'recent', span: when[0] }, heard: `${when[2]} 받은 서류` }
+  }
+  const wordHit = DOC_WORD.exec(t)
+  const word = wordHit ? wordHit[1].replace(/\s+/g, '').replace(/^(?:지난|만료된|만료되는|있는|없는|받은|안받은|인증)+/, '') : ''
+  // 만료 — 서류 · 인증 낱말이 있을 때만('마감 · 기한' 은 다가오는 마감이 그대로)
+  if (DOC_EXP.test(t) && (DOC_NOUN.test(t) || /인증|벤처|이노비즈|메인비즈|연구소/.test(t)) && (MANY.test(t) || WHICH.test(t))) {
+    const q: DocQuery = /(다시|새로)\s*(?:받아야|떼야|발급)|갱신/.test(t) ? 'renew' : /(지난|지났|만료된|만료됐|끝난|끝났)/.test(t) ? 'expired' : /(다음\s*달|내달)/.test(t) ? 'nextMonth' : /(이번\s*달|이달|금월)/.test(t) ? 'month' : 'soon'
+    const label = q === 'expired' ? '유효기간이 지난' : q === 'renew' ? '다시 받아야 하는' : q === 'month' ? '이번 달 만료되는' : q === 'nextMonth' ? '다음 달 만료되는' : '곧 만료되는'
+    return { key: 'docq', doc: { q, ...(word && !/^(서류|인증)$/.test(word) ? { word } : {}) }, heard: `${label} ${word && !/^(서류|인증)$/.test(word) ? word : '서류'}` }
+  }
+  if (!MANY.test(t) || !WHICH.test(t)) return null
+  // 서류를 다 받은 업체
+  if (/서류\s*(?:를|는|가)?\s*(?:다|모두|전부)\s*(?:받은|들어온|낸|준|온|챙긴|모은|갖춘)|서류\s*(?:가\s*)?(?:완비|다\s*된|끝난)/.test(t)) return { key: 'docq', doc: { q: 'allIn' }, heard: '서류를 다 받은 업체' }
+  // 그 서류를 받은 · 없는 업체 — 서류 이름을 말했을 때만('서류 안 받은 업체' 는 서류 덜 받은 업체가 그대로)
+  if (wordHit && word.length >= 2 && !/^(벤처|이노비즈|메인비즈|연구소)$/.test(word)) {
+    const after = t.slice(wordHit.index + wordHit[0].length)
+    if (/^\s*(?:이|가|은|는|을|를|도)?\s*(?:없는|안\s*(?:받은|낸|준|온|들어온|올린|가져온)|못\s*받은|빠진|아직\s*(?:없는|안))/.test(after)) return { key: 'docq', doc: { q: 'lack', word }, heard: `${word} 없는 업체` }
+    if (/^\s*(?:이|가|은|는|을|를|도)?\s*(?:있는|받은|낸|준|들어온|올린|가져온|받아\s*둔|챙긴)/.test(after)) return { key: 'docq', doc: { q: 'have', word }, heard: `${word} 받은 업체` }
+  }
+  return null
+}
+
+/**
+ * D-885 보유 인증으로 여러 업체 묻기 — '벤처 인증 있는 업체 어디야 · 벤처기업 몇 곳이야 · 연구소 있는 업체 · 이노비즈 받은 업체 · 인증 하나도 없는 업체'.
+ * 지원사업 맞추기 · 정책자금 가점과 같은 함수(회사 정보의 보유 인증 · 올린 인증서 · 만료된 것은 뺀다). 될 곳('연구소 되는 업체')은 모듈 목록 · 만료는 서류 묻기.
+ */
+const CERT_WORDS: readonly [CertName, RegExp][] = [
+  ['venture', /벤처/],
+  ['innobiz', /이노비즈/],
+  ['mainbiz', /메인비즈/],
+  ['lab', /연구소|전담\s*부서/],
+  ['women', /여성\s*기업/],
+]
+const CERT_HAVE = /(있는|받은|보유|가진|딴|인증\s*(?:업체|기업|고객)|(?:벤처|이노비즈|메인비즈|여성)\s*기업|(?:업체|고객|회사|기업|곳)\s*(?:이|가|은|는)?\s*(?:어디|누구|몇|알려|보여|목록))/
+const CERT_NOT = /(되는|돼\??$|되나|될까|가능|수\s*있|만들|세울|설립|신청|준비|요건|조건|방법|어떻게|왜|만료|유효\s*기간|갱신|확인서|인증서|서류|등록|추가해|넣어|적어|메모|바꿔|지워|문구|문자|써\s*줘|콘텐츠|주제|열어|화면|공고|지원\s*사업|자금|지원금|진행|업무|끝난|하고\s*있)/
+export function certListAsk(text: string): ListAsk | null {
+  const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim())
+  if (t.length < 5 || t.length > 40 || CERT_NOT.test(t)) return null
+  if (!(MANY.test(t) || /기업\s*(?:이|가|은|는)?\s*(?:몇|어디|누구)/.test(t)) || !WHICH.test(t)) return null
+  const certs = CERT_WORDS.filter(([, re]) => re.test(t)).map(([k]) => k)
+  const label = (k: CertName) => (k === 'venture' ? '벤처기업' : k === 'innobiz' ? '이노비즈' : k === 'mainbiz' ? '메인비즈' : k === 'lab' ? '연구소 · 전담부서' : '여성기업')
+  // '인증 하나도 없는 업체 · 인증 없는 업체'
+  if (!certs.length) return /인증\s*(?:이|은|는|도)?\s*(?:하나도\s*)?(?:없는|안\s*받은|못\s*받은)/.test(t) ? { key: 'cert', cert: { certs: [], have: false }, heard: '보유 인증이 없는 업체' } : null
+  const lack = /(없는|안\s*받은|못\s*받은|아닌)\s*(?:업체|고객|회사|기업|곳|데)/.test(t)
+  if (!lack && !CERT_HAVE.test(t)) return null
+  return { key: 'cert', cert: { certs, have: !lack }, heard: `${certs.map(label).join(' · ')} ${lack ? '없는' : '있는'} 업체` }
+}
+
+/**
  * D-878 업무로 여러 업체 묻기 — '정책자금 진행 중인 업체 어디야 · 진행 중인 업무 뭐 있어 · 회신 대기 중인 업무 · 벤처인증 끝난 업체 · 업무 몇 개 진행 중이야'.
  * 업체 화면 › 업무 탭의 칸(상태)으로 거르기만(새 계산 0). 전에는 답이 없거나 **오늘 일정** · **고객 수 전체**를 냈다.
  * 업체 이름을 말하면 그 업체 한 줄(D-875) · 판정('정책자금 되는 업체')은 모듈 목록 · 기간을 말한 '이번 달 끝낸 업무' 는 한 일 돌아보기가 그대로.
@@ -283,6 +367,28 @@ function serviceWordIn(t: string): string {
     }
   }
   return ''
+}
+
+/**
+ * D-885 서류 · 인증 목록 뒤의 이어 묻기 — '벤처 인증 있는 업체 어디야' ▶ '연구소는? · 이노비즈는?' · '재무제표 안 받은 업체 어디야' ▶ '사업자등록증은?' ·
+ * '곧 만료되는 서류 뭐 있어' ▶ '다음 달은? · 지난 건?'. 앞 말의 같은 갈래 낱말만 바꿔 끼운다(읽히는지는 부르는 쪽이 길잡이로 다시 본다).
+ */
+export function docSwap(lastQ: string, word: string): string[] {
+  const w = word.trim()
+  const out: string[] = []
+  const certRe = /(벤처(?:\s*기업)?|이노비즈|메인비즈|(?:기업\s*)?(?:부설\s*)?연구소|(?:연구\s*개발\s*)?전담\s*부서|여성\s*기업)/
+  const hadCert = certRe.exec(lastQ)
+  if (hadCert && certRe.test(w)) out.push(lastQ.replace(hadCert[1], w))
+  const hadDoc = DOC_WORD.exec(lastQ)
+  if (hadDoc && DOC_WORD.test(w) && !certRe.test(w)) out.push(lastQ.replace(hadDoc[1], w))
+  // 만료 목록 — 때만 바꿔('다음 달은? · 이번 달은? · 지난 건?')
+  if (DOC_EXP.test(lastQ)) {
+    const what = hadDoc && !/^(벤처|이노비즈|메인비즈|연구소)$/.test(hadDoc[1]) ? hadDoc[1] : '서류'
+    if (/^(다음\s*달|내달|이번\s*달|이달)$/.test(w)) out.push(`${w} 만료되는 ${what} 뭐 있어`)
+    if (/^(지난|만료된|끝난)\s*(?:건|것|거|서류)$/.test(w)) out.push(`유효기간 지난 ${what} 있는 업체 어디야`)
+    if (/^(곧|임박한)\s*(?:건|것|거|서류)?$/.test(w)) out.push(`곧 만료되는 ${what} 뭐 있어`)
+  }
+  return [...new Set(out)].filter((x) => x !== lastQ)
 }
 
 export function workListAsk(text: string): ListAsk | null {
@@ -327,6 +433,11 @@ export function listAsk(text: string): ListAsk | null {
   const span = spanAsk(t)
   if (span) return span
   // D-873 조건으로 업체 찾기 — 조건을 버리고 고객 수 전체를 내기 전에
+  // D-885 서류 · 인증으로 묻는 말 — 조건을 버리고 '다가오는 마감' · 고객 수 전체를 내기 전에
+  const docq = docListAsk(t)
+  if (docq) return docq
+  const cert = certListAsk(t)
+  if (cert) return cert
   const seg = segAsk(t)
   if (seg) return seg
   if (NOT.test(t)) return null

@@ -12,7 +12,11 @@
 import type { ClientOpsRecord } from '../../types/clientOps'
 import { josa } from '../../lib/josa'
 import { SERVICES, SERVICE_KEYS, SERVICE_STATUS_LABEL, isServiceStarted, isServiceTouched } from '../../content/clientOpsCatalog'
-import { clientOpsProgress, missingDocumentsFor } from '../clientOpsAlerts'
+import { clientOpsProgress, documentStatus, documentsWithExpiry, missingDocumentsFor } from '../clientOpsAlerts'
+import { allDocumentMetas } from '../clientOpsDocuments'
+import { certExpiries, credentialsOf } from '../grants/grantProfile'
+import { CERT_LABEL, certsFromText, type CertKey } from '../grants/grantMatch'
+import { docsNamed } from './tickRun'
 import { openRequests, requestProgress } from '../docRequests'
 import { contractEndText } from '../contractRenewal'
 import { formatWon } from '../customerFacts'
@@ -28,7 +32,7 @@ import { INSIGHT_TONE_LABEL as TONE_LABEL } from '../insightLabels'
 import type { CommandResult, CommandRow } from './types'
 import { won } from './types'
 
-export type ClientField = 'person' | 'phone' | 'biz' | 'corp' | 'work' | 'finance' | 'biztype' | 'birth' | 'address' | 'next' | 'docs' | 'money' | 'contract' | 'staff' | 'revenue' | 'founded' | 'industry' | 'email' | 'stage'
+export type ClientField = 'person' | 'phone' | 'biz' | 'corp' | 'work' | 'finance' | 'biztype' | 'birth' | 'address' | 'next' | 'docs' | 'docexp' | 'certs' | 'money' | 'contract' | 'staff' | 'revenue' | 'founded' | 'industry' | 'email' | 'stage'
 
 export type ClientAsk =
   | { kind: 'verdict'; clientId: string; /** 물어본 모듈 키 — 비면 먼저 제안할 것(위에서 셋) */ modules: string[]; heard: string }
@@ -73,12 +77,15 @@ const FIELD_WORDS: readonly [ClientField, RegExp, string][] = [
   ['revenue', /(?:연\s*)?매출(?:액)?\s*(?:이|은|는)?\s*(?:얼마|몇|규모|어느\s*정도|알려|어때)|(?<!직원\s?)(?<!인원\s?)규모\s*(?:가|는|이)?\s*(?:어떻게|어느|얼마|어때|알려)/, '매출'],
   ['founded', /(?:설립일?|창업일?|개업일?|업력)\s*(?:이|은|는)?\s*(?:언제|몇|얼마|알려)|몇\s*년\s*(?:차|됐|된|째)|언제\s*(?:설립|창업|개업|만들|생긴|생겼|세운|세웠|시작한\s*(?:회사|업체|곳))|(?:설립|창업|개업)\s*(?:한|된)\s*지\s*(?:얼마|몇)/, '설립일'],
   ['industry', /(업종|업태)\s*(?:이|은|는)?\s*(?:뭐|무엇|알려|어떻게)|무슨\s*(?:일|사업)\s*하는|(?:뭐|뭘|무엇을?)\s*(?:하는|만드는|파는)\s*(?:회사|업체|곳|데)/, '업종'],
-  ['contract', /(계약\s*한\s*지\s*(?:얼마|며칠|몇)|계약\s*(?:기간)?\s*(?:이|은|는)?\s*(?:며칠|얼마나|몇\s*(?:일|주|달|개월))\s*남|계약\s*(?:기간|만료|종료|끝)|재계약|계약(?:이|은)?\s*언제\s*(?:끝|까지|했|한|됐|된)|언제\s*계약|계약\s*(?:일|날짜|한\s*날)\s*(?:이|은|는)?\s*(?:언제|알려|뭐))/, '계약 기간'],
+  ['contract', /(계약\s*한\s*지\s*(?:얼마|며칠|몇)|계약\s*(?:기간)?\s*(?:이|은|는)?\s*(?:며칠|얼마나|몇\s*(?:일|주|달|개월))\s*남|계약\s*(?:기간|만료|종료|끝)|재계약|계약(?:이|은)?\s*언제\s*(?:끝|까지|만료|종료|했|한|됐|된)|언제\s*계약|계약\s*(?:일|날짜|한\s*날)\s*(?:이|은|는)?\s*(?:언제|알려|뭐))/, '계약 기간'],
   // D-812 영업 단계 — '○○ 영업 단계 뭐야' · '○○ 지금 어느 단계야'(영업 보드의 그 칸 이름 그대로)
   // D-854 '○○ 계약했어? · 계약한 업체야?' 는 묻는 말이다(물음표 · 묻는 말끝) — 영업 단계 한 줄('○○ 계약했어' 라고 말한 것은 계약 완료 창 · D-808)
   ['stage', /(영업\s*단계|(?:어느|무슨|몇)\s*단계|단계\s*(?:가|는|이)?\s*(?:뭐|어디|어느|어떻게\s*돼|알려)|보드\s*(?:어디|어느\s*칸)|계약\s*(?:했|됐)(?:어요?|나요?|니|는지|습니까)?\s*\?|계약\s*(?:한|된)\s*(?:업체|곳|고객|데)\s*(?:야|이야|니|인가|맞아|맞지|인지))/, '영업 단계'],
   ['next', /(다음\s*(?:약속|미팅|할\s*일|일정|연락)|(?:약속|미팅|방문|상담)\s*(?:이|은|는|일정(?:이|은)?)?\s*언제|언제\s*(?:만나|미팅|약속|가|보기로|뵙기로))/, '다음 할 일'],
   ['money', /((?:총|전부|모두|다\s*합쳐)\s*얼마\s*(?:에\s*)?계약|계약\s*총액|남은\s*(?:돈|금액|잔액)|(?:준|낸|보낸|받은|입금한)\s*돈|언제\s*(?:돈|입금|잔금|대금)|(?:돈|잔금|대금)\s*(?:은|을|이)?\s*언제|받을\s*돈|미수금?|잔금|수금|입금|계약금|성공\s*보수|돈\s*(?:은|이)?\s*들어왔|얼마\s*(?:남|받|들어)|계약\s*금액|수수료\s*(?:가|는|이)?\s*(?:얼마|어떻게))/, '받을 돈'],
+  // D-885 서류 유효기간 — '○○ 벤처확인서 언제 만료돼 · 납세증명서 유효기간 얼마나 남았어 · 만료된 서류 있어'(계약 만료는 계약 칸)
+  //   묻는 꼴일 때만 — 서류에서 옮겨 적은 줄('유효기간 : 2026-12-31')은 물음이 아니다
+  ['docexp', /(?=.*(?:언제|며칠|몇\s*일|얼마나|남았|지났|까지\s*(?:야|지|예요|인가|냐|인지)|있어|있나|있니|있는지|뭐|알려|보여|됐어|됐나|돼\s*\??$|되나|\?\s*$))(?:.*)(유효\s*기간|(?<!계약\s?)(?<!계약이\s?)(?<!계약은\s?)만료|(?<!계약\s?)갱신\s*(?:일|날|언제|해야|할))/, '서류 유효기간'],
   // D-825 서류 이름으로 물어도('○○ 등기부등본 서류함에 있어 · 사업자등록증 어디 있어') 서류 한 줄 — 예전에는 '어디 있어' 가 주소로 읽혔다
   ['docs', /(서류).{0,12}(남|덜|안\s*받|못\s*받|뭐|무엇|몇|받았|받아야|부족|빠진|현황|상태|다\s*(?:받|왔))|(?:받을|받아야\s*할|안\s*받은|못\s*받은)\s*서류|서류\s*(?:를|은|는)?\s*언제\s*(?:요청|부탁)|서류\s*(?:를\s*)?(?:요청|부탁)한\s*지|(?:서류|등기부|등본|증명서|등록증|명부|재무제표|확인서|인정서|계약서|정관).{0,10}(?:어디\s*(?:있|에\s*있)|있어\??$|있나\??$|들어왔|올라왔|받았어\s*\?|받았나\??$|받았는지|받았니\??$|받았을까|왔나\??$|왔는지|도착했나)/, '서류'],
 ]
@@ -95,6 +102,10 @@ const GENERAL = /(현황|상태|요약|브리핑|어때\??$|정보|한눈에|어
  */
 const LEFT_ASK = /(?:뭐|뭘|무엇을?)\s*(?:부터\s*)?(?:해야|하면)\s*(?:돼|해|하지|할까|되지|되나|될까|하나)|뭐부터\s*(?:해|하)|(?:뭐|뭐가|무엇이)\s*남았|남은\s*(?:일|거|것|게)\s*(?:이|가|은|는)?\s*(?:뭐|있|알려|보여)|할\s*(?:일|거|것)\s*(?:이|가|은|는)?\s*(?:뭐\s*남|남았)/
 
+/** D-885 보유 인증을 묻는 말 — 인증 이름 + 있어 · 받았어 · 보유 · 언제까지 · 만료 */
+const CERT_ASK = /((?:벤처|이노비즈|메인비즈|여성\s*기업)(?:\s*기업)?(?:\s*(?:인증|확인))?|(?:기업\s*)?(?:부설\s*)?연구소|(?:연구\s*개발\s*)?전담\s*부서|(?:보유\s*)?인증)\s*(?:이|은|는|도|을|를|이나)?\s*(?:있어|있나|있니|있는지|있지|있음|없어|없나|받았|땄|보유\s*(?:했|하고|중이|여부|하나|인가|야\s*\??$)|가지고\s*있|갖고\s*있|뭐\s*있|뭐야|뭐가\s*있|몇\s*개|현황|언제\s*(?:까지|만료|끝)|유효\s*기간|만료)/
+/** 될지 · 만들 수 있는지 묻는 말(모듈 판정) · 서류 이야기는 인증 보유가 아니다 */
+const CERT_VERDICT = /(돼\s*\??$|되나|될까|되는지|가능|수\s*있|만들|세울|설립|신청|준비|요건|조건|방법|어떻게|확인서|인증서|서류|파일)/
 /** D-875 업무 진행을 묻는 말 */
 const WORK_ASK = /(업무\s*(?:가|는|은)?\s*(?:뭐|무엇|몇|어디까지|어떻게\s*(?:돼|되)|현황|목록|알려|보여)|(?:끝난|끝낸|완료한|완료된|진행\s*중인|하고\s*있는|맡은)\s*업무|(?:진행\s*중인|맡은)\s*(?:일|거|것|건|게)\s*(?:이|가|은|는)?\s*(?:뭐|무엇|몇|알려|보여|있어)|(?:무슨|어떤)\s*(?:일|업무)\s*(?:을|를)?\s*(?:맡|하기로\s*했))/
 const WORK_NAMED = /(어디까지\s*(?:했|됐|왔|갔|진행)|진행\s*(?:상황|단계|사항|현황|률)|얼마나\s*(?:됐|진행|남았)|끝났어\s*\?|끝났나|끝났는지|시작했어\s*\?|시작했나)/
@@ -143,16 +154,22 @@ export function clientAsk(text: string, clients: readonly NamedClient[], aliases
   // D-875 업무 진행 — '○○ 업무 뭐 하고 있어 · 무슨 일 맡았지 · 끝난 업무 뭐야 · 정책자금 어디까지 했어 · 연구소 진행 상황'(전에는 그 업체 할 일로 읽히거나 규칙 답 없음)
   //   업체 화면 › 업무 탭의 칸(상태 · 목표일 · 다음 할 일) 그대로. 모듈 이름 없이 '어디까지 했어' 는 예전대로 한눈에
   if (WORK_ASK.test(t) || (modules.length > 0 && WORK_NAMED.test(t) && !VERDICT_ONLY.test(t))) return { kind: 'info', clientId, fields: ['work'], heard: `${name} 업무 진행`, said: t }
+  // D-885 보유 인증 — '○○ 벤처 인증 있어? · 연구소 있어? · 이노비즈 받았어? · 인증 뭐 있어 · 벤처 인증 언제까지야'(회사 정보의 보유 인증 · 올린 인증서 — 지원사업 맞추기와 같은 함수).
+  //   될지 묻는 말('연구소 만들 수 있어 · 벤처 돼?')은 모듈 판정이다
+  if (CERT_ASK.test(t) && !CERT_VERDICT.test(t)) return { kind: 'info', clientId, fields: ['certs'], heard: `${name} 보유 인증`, said: t }
   // '이번 달 · 지난달 · 이번 주 매출' 은 내 돈 이야기(돈 한 장)다 — 업체 매출(재무제표의 한 해 매출)로 읽지 않는다(D-792 · 골라 둔 업체가 있어도)
   const myMoney = /(이번\s*달|지난\s*달|저번\s*달|이번\s*주|지난\s*주|오늘|금월)/.test(t)
   // D-825 서류가 어디 있냐는 말은 주소가 아니다
   const docTalk = /(서류|등기부|등본|증명서|등록증|명부|재무제표|확인서|인정서|서류함|폴더|파일)/.test(t)
   // D-875 생일 선물 · 축하 글을 묻는 말은 생년월일 한 줄이 아니다(대화로)
   const giftTalk = /(선물|축하|파티|케이크|뭐가\s*좋|뭘\s*(?:드리|보내|사|줄))/.test(t)
-  const fields = FIELD_WORDS.filter(([f, re]) => re.test(t) && !(f === 'revenue' && myMoney) && !(f === 'address' && docTalk) && !(f === 'birth' && giftTalk) && !(f === 'docs' && /(양식|샘플|템플릿|서식|초안)/.test(t)))
+  const fields = FIELD_WORDS.filter(([f, re]) => re.test(t) && !(f === 'revenue' && myMoney) && !(f === 'address' && docTalk) && !(f === 'birth' && giftTalk) && !(f === 'docs' && /(양식|샘플|템플릿|서식|초안)/.test(t)) && !(f === 'docexp' && /(계약|보험|임대|구독|결제|회원|멤버십|도메인)/.test(t)))
   // 모듈 서류('정책자금 서류 뭐 받아야 해')는 그 모듈 준비 이야기 — 대화가 답한다
   if (modules.length && fields.some(([f]) => f === 'docs')) return null
-  if (!modules.length && fields.length) return { kind: 'info', clientId, fields: fields.map(([f]) => f), heard: `${name} ${fields.map(([, , w]) => w).join(' · ')}` }
+  // D-885 유효기간을 물었으면 서류 한 줄(안 받은 서류 목록)은 같이 내지 않는다 — 물은 것만
+  const picked = fields.some(([f]) => f === 'docexp') ? fields.filter(([f]) => f !== 'docs') : fields
+  if (picked.some(([f]) => f === 'docexp') && (!modules.length || docTalk)) return { kind: 'info', clientId, fields: picked.map(([f]) => f), heard: `${name} ${picked.map(([, , w]) => w).join(' · ')}`, said: t }
+  if (!modules.length && picked.length) return { kind: 'info', clientId, fields: picked.map(([f]) => f), heard: `${name} ${picked.map(([, , w]) => w).join(' · ')}`, ...(picked.some(([f]) => f === 'docs') ? { said: t } : {}) }
   if (TALKY.test(t)) return null
   if (modules.length && VERDICT_ASK.test(t) && !/얼마|몇\s*(?:명|억|만)|\d/.test(t)) return { kind: 'verdict', clientId, modules, heard: `${name} 모듈 판정` }
   // D-875 '○○ 선물 뭐 추천해 · 식당 추천해 줘' 는 제안할 제도를 묻는 말이 아니다
@@ -282,9 +299,69 @@ export function clientInfoResult(ask: Extract<ClientAsk, { kind: 'info' }>, reco
       const due = md(record.nextActionDueDate)
       rows.push({ label: '다음 할 일', value: next ? `${due ? `${due} · ` : ''}${next}` : '정해 둔 것이 없어요', strong: only })
       heads.push(next ? `다음 ${due || '할 일'}` : '다음 할 일 없음')
+    } else if (f === 'docexp') {
+      // D-885 서류 유효기간 — 서류함 · 달력이 쓰는 계산 그대로(서류에 찍힌 끝 날 · 없으면 발급일 + 유효 개월). 새 계산 0
+      const when = (d: number) => (d === 0 ? '오늘까지' : d > 0 ? `${d}일 남음` : `${-d}일 지남`)
+      const named = docsNamed(ask.said ?? '', record)
+      if (named.length) {
+        for (const n of named.slice(0, 6)) {
+          const meta = allDocumentMetas(record).find((m) => m.key === n.key)
+          const st = record.documents[n.key]
+          const v = st && meta ? documentStatus(n.key, st, today, meta) : null
+          rows.push({
+            label: n.label,
+            value: !v?.received ? '아직 받지 않았어요' : v.expiresOn ? `${v.expiresOn}까지 · ${when(v.daysLeft ?? 0)}` : '받음 · 유효기간이 없는 서류이거나 발급일이 안 적혀 있어요',
+            strong: only,
+          })
+        }
+        const first = named[0]
+        const st0 = record.documents[first.key]
+        const meta0 = allDocumentMetas(record).find((m) => m.key === first.key)
+        const v0 = st0 && meta0 ? documentStatus(first.key, st0, today, meta0) : null
+        heads.push(named.length > 1 ? `서류 ${named.length}개 유효기간` : !v0?.received ? `${first.label} 아직 안 받음` : v0.expiresOn ? `${first.label} ${v0.expiresOn}까지(${when(v0.daysLeft ?? 0)})` : `${first.label} 유효기간 모름`)
+      } else {
+        const all = documentsWithExpiry(record, today).sort((a, b) => (a.view.daysLeft ?? 0) - (b.view.daysLeft ?? 0))
+        const gone = all.filter((x) => x.view.expired)
+        const soon = all.filter((x) => !x.view.expired && x.view.expiringSoon)
+        for (const x of all.slice(0, 8)) rows.push({ label: x.meta.label, value: `${x.view.expiresOn}까지 · ${when(x.view.daysLeft ?? 0)}`, strong: x.view.expired })
+        if (all.length > 8) notes.push(`그 밖에 ${all.length - 8}개 — 서류함에서 볼 수 있어요`)
+        if (!all.length) notes.push('유효기간을 따질 서류가 아직 없어요 — 받은 서류의 발급일 · 유효기간이 적히면 여기서 보여요')
+        heads.push(all.length ? `만료된 서류 ${gone.length}개 · 곧 만료 ${soon.length}개 · 유효기간 있는 서류 ${all.length}개` : '유효기간 있는 서류 없음')
+      }
+    } else if (f === 'certs') {
+      // D-885 보유 인증 — 지원사업 맞추기 · 정책자금 가점과 같은 함수(회사 정보의 보유 인증 · 연구소 글 + 올린 인증서 · 만료된 것은 뺀다)
+      const cred = credentialsOf(record, today)
+      const until = certExpiries(record, today)
+      const asked = certsFromText(ask.said ?? '')
+      const line = (c: CertKey) => (cred.certs.includes(c) ? `있어요${until[c] ? ` · ${until[c]}까지` : ''}` : cred.expired.includes(c) ? '만료됐어요 — 다시 받아야 해요' : cred.known ? '적혀 있지 않아요' : '아직 몰라요')
+      if (asked.length) {
+        for (const c of asked) rows.push({ label: CERT_LABEL[c], value: line(c), strong: only })
+        heads.push(asked.map((c) => `${CERT_LABEL[c]} ${cred.certs.includes(c) ? '있음' : cred.expired.includes(c) ? '만료' : cred.known ? '없음(적힌 것 기준)' : '모름'}`).join(' · '))
+      } else {
+        for (const c of cred.certs) rows.push({ label: CERT_LABEL[c], value: line(c), strong: only })
+        for (const c of cred.expired) rows.push({ label: CERT_LABEL[c], value: line(c) })
+        heads.push(cred.certs.length ? `보유 인증 ${cred.certs.length}개` : cred.known ? '보유 인증 없음(적힌 것 기준)' : '보유 인증 모름')
+      }
+      if (!cred.known) notes.push('회사 정보에 보유 인증이 적혀 있지 않아요 — 인증서를 서류함에 올리거나 회사 정보 \'보유 인증\' 칸에 적으면 여기서 보여요')
+      else notes.push('회사 정보 · 올린 인증서에 적힌 것 기준이에요(적지 않은 인증은 알 수 없어요)')
     } else if (f === 'docs') {
       const p = pendingDocs(record, today)
       const prog = clientOpsProgress(record, today)
+      // D-887 '○○ 최근에 받은 서류 · 마지막으로 받은 서류' — 서류함에 넣은 기록 가운데 가장 최근 것부터(업체 화면 '방금 올린 서류' 와 같은 기록)
+      if (/(최근|마지막|요즘|방금|가장\s*나중|제일\s*나중)/.test(ask.said ?? '') && /(받은|올린|넣은|들어온)/.test(ask.said ?? '')) {
+        const logs = [...(record.docUploads ?? [])].sort((x, y) => y.at.localeCompare(x.at))
+        const last = logs.flatMap((l) => l.placed.map((x) => ({ at: l.at, ...x }))).slice(0, 5)
+        for (const x of last) rows.push({ label: `${md(x.at)} 넣음`, value: `${x.label} — ${x.fileName}`.slice(0, 80), strong: rows.length === 0 })
+        heads.push(last.length ? `최근에 넣은 서류 ${last.length}개` : '서류함에 파일을 넣은 기록 없음')
+      }
+      // D-885 서류 이름을 말했으면('○○ 사업자등록증 있어 · 재무제표 받았어?') 그 서류부터 — 받음 · 발급일 · 유효기간
+      for (const n of docsNamed(ask.said ?? '', record).slice(0, 4)) {
+        const meta = allDocumentMetas(record).find((m) => m.key === n.key)
+        const st = record.documents[n.key]
+        const v = st && meta ? documentStatus(n.key, st, today, meta) : null
+        rows.push({ label: n.label, value: !v?.received ? '아직 받지 않았어요' : `받았어요${st?.issuedAt ? ` · ${st.issuedAt} 발급` : ''}${v.expired ? ` · 만료(${v.expiresOn})` : v.expiresOn ? ` · ${v.expiresOn}까지` : ''}`, strong: true })
+        heads.push(`${n.label} ${!v?.received ? '아직 안 받음' : v.expired ? '받았지만 만료' : '받음'}`)
+      }
       if (p.asked) rows.push({ label: '요청한 서류', value: `받은 ${p.asked.got}/${p.asked.total} · ${p.asked.days === 0 ? '오늘 부탁' : `${p.asked.days}일째`}`, strong: only })
       rows.push({ label: '아직 안 받은 서류', value: p.labels.length ? `${p.labels.length}개` : '없어요', strong: only && !p.asked })
       for (const l of p.labels.slice(0, 6)) rows.push({ label: '·', value: l })
@@ -301,7 +378,7 @@ export function clientInfoResult(ask: Extract<ClientAsk, { kind: 'info' }>, reco
       heads.push(`지금 받을 돈 ${won(m.now)}`)
     }
   }
-  const tab = ask.fields.includes('docs') ? 'docs' : ask.fields.includes('money') ? 'fees' : ask.fields.includes('work') ? 'work' : ''
+  const tab = ask.fields.includes('docs') || ask.fields.includes('docexp') ? 'docs' : ask.fields.includes('money') ? 'fees' : ask.fields.includes('work') ? 'work' : ''
   return {
     kind: 'client-info',
     ok: true,

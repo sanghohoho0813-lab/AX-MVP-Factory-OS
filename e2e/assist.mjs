@@ -68,7 +68,9 @@ function setEnv(over = {}) {
 
 /** 공급자에 간 요청 */
 const llm = []
-const answerFor = (sys) => {
+const answerFor = (sys, user = '') => {
+  // D-888 하지 않은 일을 했다고 답하는 AI — 화면이 그 답 아래에 '실제로는 바뀌지 않았어요' 를 붙이는지 본다
+  if (user.includes('클레임시험')) return { headline: '벤처기업확인서를 한솔테크 서류함에 넣었습니다.', items: [], next: [] }
   // D-241 마케팅 — TOP5 기획(후보 번호 o1 · o2 · 번호 없는 것 하나) · 고른 기획 대본
   if (sys.includes('(radar.script')) return { headline: '고용지원금, 이것 하나 놓쳐서 1,200만원 못 받습니다', items: [{ title: '0:00 오프닝', body: '대표님, 고용지원금은 신청 기한 하나 때문에 통째로 놓치는 경우가 많습니다.', outline: ['자막: 기한 하나로 놓친 지원금'] }, { title: '1:00 실제 상담 사례', body: '지난달 상담한 제조업 대표님 이야기입니다. 직원을 뽑고 석 달이 지나 신청하셨는데…', outline: ['화면: 기한 표'] }, { title: '제목 후보', outline: ['고용지원금 놓치는 회사의 공통점', '직원 뽑고 이 날짜 넘기면 끝', '고용지원금 기한 체크리스트'] }], next: ['상담 사례 숫자 확인'], caution: '' }
   if (sys.includes('(radar.top5')) return { headline: '이번 주는 지원금 기한 실수부터', items: [{ title: '정책자금 거절된 회사의 공통점 3가지', tag: '롱폼', ref: 'o1', detail: '상담에서 자주 본 실수', outline: ['0:00 오프닝', '1:00 실제 상담 사례', '4:00 확인 순서'], body: '대표님, 정책자금이 거절되는 회사에는 공통점이 있습니다.' }, { title: '고용지원금 놓치는 회사 — 이 날짜 하나', tag: '쇼츠', ref: 'o2', detail: '기한 실수', outline: ['0:00 질문', '0:15 기한', '0:40 마무리'], body: '직원 뽑고 이 날짜 넘기면 지원금은 끝입니다.' }, { title: '번호 없는 기획', tag: '롱폼', detail: '참고' }], next: [], caution: '' }
@@ -90,12 +92,12 @@ globalThis.fetch = async (input, init = {}) => {
     const body = JSON.parse(String(init.body ?? '{}'))
     const sys = String(body.systemInstruction?.parts?.[0]?.text ?? '')
     llm.push({ provider: 'gemini', url, sys, user: String(body.contents?.[0]?.parts?.[0]?.text ?? ''), key: h['x-goog-api-key'] })
-    return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(answerFor(sys)) }] }, finishReason: 'STOP' }], usageMetadata: { promptTokenCount: 2100, candidatesTokenCount: 320 } }), { status: 200 })
+    return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(answerFor(sys, String(body.contents?.[0]?.parts?.[0]?.text ?? ''))) }] }, finishReason: 'STOP' }], usageMetadata: { promptTokenCount: 2100, candidatesTokenCount: 320 } }), { status: 200 })
   }
   if (url.includes('api.anthropic.com/v1/messages')) {
     const body = JSON.parse(String(init.body ?? '{}'))
     llm.push({ provider: 'anthropic', url, model: body.model, sys: String(body.system ?? ''), user: String(body.messages?.[0]?.content ?? ''), key: h['x-api-key'] })
-    return new Response(JSON.stringify({ content: [{ type: 'text', text: JSON.stringify(answerFor(String(body.system ?? ''))) }], usage: { input_tokens: 1500, output_tokens: 200 }, stop_reason: 'end_turn', model: body.model }), { status: 200 })
+    return new Response(JSON.stringify({ content: [{ type: 'text', text: JSON.stringify(answerFor(String(body.system ?? ''), String(body.messages?.[0]?.content ?? ''))) }], usage: { input_tokens: 1500, output_tokens: 200 }, stop_reason: 'end_turn', model: body.model }), { status: 200 })
   }
   if (/\/models(\?|$)/.test(url)) return new Response(JSON.stringify({ models: [], data: [] }), { status: 200 })
   return realFetch(input, init)
@@ -498,6 +500,15 @@ await page.keyboard.press('Escape')
       await page.getByTestId('ai-assist-ask-send').click()
       for (let i = 0; i < 40 && llm.length === n1; i++) await page.waitForTimeout(250)
       check('G D-626 [새로 묻기] 뒤 질문에는 앞 질문이 안 감', llm.length > n1 && !(llm.at(-1)?.user ?? '').includes('[자료 · 앞선 대화'), (llm.at(-1)?.user ?? '').slice(0, 300))
+      // D-888 AI 가 '서류함에 넣었습니다' 라고 답하면 — 그 답 아래에 '실제로는 바뀌지 않았어요'(AI 비서 · 오늘 대화창과 같은 판정 · 같은 글) · 지시문에도 한 줄
+      const n2 = llm.length
+      await page.getByTestId('ai-assist-ask').fill('클레임시험 이야기 하나 해 줘')
+      await page.getByTestId('ai-assist-ask-send').click()
+      for (let i = 0; i < 40 && llm.length === n2; i++) await page.waitForTimeout(250)
+      await page.getByTestId('ai-assist-claim').first().waitFor({ timeout: 10000 }).catch(() => {})
+      const claimTxt = await page.getByTestId('ai-assist-claim').last().innerText().catch(() => '')
+      check("G D-888 직접 물어본 것에 AI 가 '서류함에 넣었습니다' 라고 답하면 바로 아래 '실제로는 바뀌지 않았어요' · 지시문에 '직접 바꾸지 못한다'", llm.length > n2 && claimTxt.includes('실제로는 바뀌지 않았어요') && (llm.at(-1)?.sys ?? '').includes('직접 바꾸지 못한다'), { claimTxt, sys: (llm.at(-1)?.sys ?? '').includes('직접 바꾸지 못한다') })
+      await shot(page, 'G-ask-claim')
     }
   }
   await page.keyboard.press('Escape')

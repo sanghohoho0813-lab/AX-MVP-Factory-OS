@@ -67,6 +67,7 @@ import { useChatAutoOpen } from '../../lib/useChatFirst'
 import { HISTORY_EVENT, SCREEN_PREFIX, currentPath, emitPanelAi, liveScreenAi, onScreenAi } from '../../services/aiAssist/screenBus'
 import { PANEL_FILE_ACCEPT, PANEL_FILES_MAX, panelFileSection, readPanelFile, type PanelFile } from '../../services/aiAssist/panelFiles'
 import { attachFailText } from '../../services/assistant/attach'
+import { CLAIM_NOTE, claimsAction } from '../../services/assistant/claim'
 
 const PROVIDER_LABEL: Record<ProviderId, string> = { gemini: 'Gemini', openai: 'GPT', anthropic: 'Claude' }
 /** 서버 상태를 못 받았을 때 보일 기본 이름(서버 목록이 오면 그것으로) */
@@ -1796,6 +1797,12 @@ function ResultView({ entry, stale, last, running, onRerun, better, onBetter, on
                   그 뒤로 화면 자료가 바뀌었어요 — 다시 만들면 새 자료로
                 </p>
               )}
+              {/* D-888 직접 물어본 것에 '넣었습니다 · 옮겼습니다' 라고 답하면 — AI 는 자료를 바꾸지 못한다(AI 비서 · 오늘 대화창과 같은 판정 · 같은 글) */}
+              {entry.assistId.endsWith('.ask') && claimsAction(a.headline) ? (
+                <p className="t-sub mt-1 break-keep font-semibold text-red-700" data-testid={tid('ai-assist-claim')}>
+                  {CLAIM_NOTE}
+                </p>
+              ) : null}
             </BotBubble>
             {items.length > 0 && (
               <BotBubble wide tight>

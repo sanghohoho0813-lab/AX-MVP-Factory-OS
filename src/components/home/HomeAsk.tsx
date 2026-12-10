@@ -40,6 +40,11 @@ import { ArrowRight, ArrowUp, Brain, Building2, Calculator, CalendarClock, Check
 import { Button } from '../ui/Button'
 import { BotRow, CutLine, MeBubble, StreamBubble, TypingBubble } from '../chat/bubbles'
 import { handDocsTo, handNewClientDocs } from '../../services/docHandoff'
+import { docCompanyFrom } from '../../services/docTarget'
+import { docsNamed } from '../../services/command/tickRun'
+import { josa } from '../../lib/josa'
+import { fileAsk, vaultTarget } from '../../services/assistant/vault'
+import { CLAIM_NOTE, claimsAction } from '../../services/assistant/claim'
 import { CHAT_DOC_MAX, defaultDocQuestion, labelOfDoc, type ChatDoc, type DocCompany } from '../../services/homeAsk/homeDocs'
 import { ModelPicker } from '../ai/ModelPicker'
 import { ChatTextSize } from '../chat/ChatTextSize'
@@ -354,7 +359,12 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
     if (!runnable(plan)) return false
     // D-767 업체 판정 · 서류 물음은 이 대화창이 원래 하던 답(판정 줄 · 받아 올 서류 · 상황 예시)으로 — 전화 · 대표 · 약속 · 받을 돈 같은 한 줄만 바로 카드로
     // D-822 구독 고객 계정은 서류 물음도 바로 한 장으로(판정 줄이 없는 계정 — AI 양을 쓰지 않고 서류함과 같은 숫자를 바로)
-    if (plan.kind === 'client' && (plan.ask.kind === 'verdict' || (!customer && plan.ask.kind === 'info' && plan.ask.fields.every((f) => f === 'docs')))) return false
+    // D-885 서류 이름을 말해 물은 말('○○ 사업자등록증 있어 · 재무제표 받았어?')은 바로 한 장으로 — 그 서류를 받았는지 · 발급일 · 유효기간(서류함 그대로)
+    const namesDoc = plan.kind === 'client' && plan.ask.kind === 'info' && !!plan.ask.said && (() => {
+      const rec = byId.get(plan.ask.clientId)
+      return !!rec && docsNamed(plan.ask.said ?? '', rec).length > 0
+    })()
+    if (plan.kind === 'client' && (plan.ask.kind === 'verdict' || (!customer && plan.ask.kind === 'info' && plan.ask.fields.every((f) => f === 'docs') && !namesDoc))) return false
     // 같은 순간에 두 장이 생겨도(D-831 이어 말한 두 물음) 번호가 겹치지 않게
     const id = `run_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`
     const q = raw.trim()
@@ -424,9 +434,60 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
     }
     return list.length === 1 ? list[0] : null
   }
+  /** D-884 지금 올려 둔 서류를 그 업체 서류 올리기(또는 새 업체 등록 창)로 — 어느 업체인지는 말한 이름 · [+] 로 고른 업체 · 서류 속 회사(번호 · 이름) */
+  const putDocs = async (ask: 'vault' | 'new', said: string) => {
+    const sent = readyDocs
+    const co = await docCompanyFrom(sent.map((d) => ({ fileName: d.file.name, text: d.text, method: d.method })), clients).catch(() => null)
+    const target = vaultTarget(said, pinned ?? '', sent.map((d) => `${d.file.name}\n${d.text}`).join('\n'), clients, homeAliases(), co?.clientId ?? '')
+    const nameOf = (id: string) => byId.get(id)?.companyName ?? '업체'
+    if (target.by === 'many') {
+      showToast(`어느 업체 서류인지 정하지 못했어요(${target.candidates.map(nameOf).join(' · ')}) — 업체 이름을 같이 말해 주세요`)
+      return
+    }
+    if (ask === 'new' && target.clientId) {
+      showToast(`${josa(nameOf(target.clientId), '은/는')} 이미 등록된 업체예요 — "${nameOf(target.clientId)} 서류함에 넣어 줘" 라고 말해 주세요`)
+      return
+    }
+    // 어느 회사 서류인지 서류에서도 읽지 못했으면(회의 메모 · 번호 없는 글) 새 업체 등록 창으로 넘기지 않고 묻는다 — AI 비서와 같은 갈래(D-884)
+    if (ask === 'vault' && !target.clientId && !co?.name) {
+      showToast('어느 업체 서류인지 찾지 못했어요 — 업체 이름을 같이 말해 주세요(예: "○○ 서류함에 넣어 줘")')
+      return
+    }
+    const handed = sent.map((d) => ({ file: d.file, text: d.text, method: d.method }))
+    setText('')
+    setDocs([])
+    if (ask === 'vault' && target.clientId) {
+      handDocsTo(target.clientId, handed)
+      showToast(`${nameOf(target.clientId)} 서류 올리기로 넘겼어요 — 그 화면에서 서류함에 저장해요`)
+      navigate(`/ops/clients/${encodeURIComponent(target.clientId)}`)
+    } else {
+      handNewClientDocs(handed)
+      showToast(co?.name ? `등록된 업체가 아니에요(${co.name}) — 새 업체 등록 창으로 넘겼어요` : '새 업체 등록 창으로 넘겼어요 — 서류로 칸을 채워요')
+      navigate('/ops/clients?new=1')
+    }
+  }
   const submit = (said: string, keepNext = false) => {
     // D-770 답을 소리로 듣는 중이면 — 누른 이 순간에 소리 길을 열어 둔다(휴대폰은 누른 순간에만 열린다)
     primeSpeech()
+    // D-884 올린 서류를 '서류함에 넣어 줘 · 올려 줘 · 이 서류로 업체 등록해 줘' — AI 답을 기다리지 않고 답 아래 [서류함에 넣기] 단추와 같은 길로(AI 0)
+    if (!reading && !busy) {
+      if (readyDocs.length > 0) {
+        const ask = fileAsk(said, { hasFile: true })
+        if (ask) {
+          void putDocs(ask, said)
+          return
+        }
+      } else if (docs.length === 0) {
+        // 앞서 올리고 아직 저장하지 않은 서류(답 아래 단추가 남아 있는 것) — 가장 최근 것
+        const waitingDocs = [...turns].reverse().find((t) => t.docs && !t.docs.saved && docsOfTurn(t.id).length > 0)
+        // D-889 바로 앞 줄이 그 서류였으면 '넣어줘' 한 마디도(AI 비서와 같은 읽기)
+        if (waitingDocs && fileAsk(said, { hasEarlier: true, recent: turns.at(-1)?.id === waitingDocs.id })) {
+          setText('')
+          handTurnDocs(waitingDocs, navigate)
+          return
+        }
+      }
+    }
     const answer = docs.length > 0 ? null : confirmSay(said)
     const waiting = answer ? pendingAsk() : null
     if (answer && waiting) {
@@ -861,6 +922,21 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
   )
 }
 
+/** D-498 답 아래 [서류함에 넣기] 와 같은 일 — 기존 업체는 그 업체 '서류 올리기'(D-187 넘기기), 새 업체는 '새 업체 등록' 창(서류로 칸이 채워진 채). D-884 말로도 같은 함수 */
+function handTurnDocs(turn: HomeTurn, navigate: (to: string) => void) {
+  const handed = docsOfTurn(turn.id).map((d) => ({ file: d.file, text: d.text, method: d.method }))
+  const company = turn.docs?.company
+  if (company?.clientId) {
+    handDocsTo(company.clientId, handed)
+    markDocsSaved(turn.id, 'client')
+    navigate(`/ops/clients/${encodeURIComponent(company.clientId)}`)
+  } else {
+    handNewClientDocs(handed)
+    markDocsSaved(turn.id, 'new')
+    navigate('/ops/clients?new=1')
+  }
+}
+
 function Turn({ turn, live = '', names, record, onRecorded, onRecordTalk }: { turn: HomeTurn; /** D-740 흐르는 답 */ live?: string; names: { id: string; name: string }[]; record?: ClientOpsRecord | null; onRecorded?: () => void; onRecordTalk?: HomeAskProps['onRecordTalk'] }) {
   // D-563 외부 구독 고객 계정 — 맞춤 진단서 · 말하기 대본(모듈 판정으로 만드는 것)은 띄우지 않는다
   const customer = useCustomerAudience()
@@ -898,19 +974,7 @@ function Turn({ turn, live = '', names, record, onRecorded, onRecordTalk }: { tu
   }
   const files = docsOfTurn(turn.id)
   // D-498 답 아래 한 번 — 기존 업체는 그 업체 '서류 올리기'(D-187 넘기기), 새 업체는 '새 업체 등록' 창(서류로 칸이 채워진 채)
-  const saveDocs = () => {
-    const handed = files.map((d) => ({ file: d.file, text: d.text, method: d.method }))
-    const company = turn.docs?.company
-    if (company?.clientId) {
-      handDocsTo(company.clientId, handed)
-      markDocsSaved(turn.id, 'client')
-      navigate(`/ops/clients/${encodeURIComponent(company.clientId)}`)
-    } else {
-      handNewClientDocs(handed)
-      markDocsSaved(turn.id, 'new')
-      navigate('/ops/clients?new=1')
-    }
-  }
+  const saveDocs = () => handTurnDocs(turn, navigate)
   const [why, setWhy] = useState(false)
   const a = turn.answer
   const answerLines = () => (a ? [a.headline, ...a.items.flatMap((i) => [`- ${i.title}${i.amount ? ` (${i.amount})` : ''}`, ...(i.detail ? [`  ${i.detail}`] : []), ...(i.outline ?? []).map((o) => `  · ${o}`), ...(i.body ? [i.body] : [])]), ...(a.next?.length ? ['', '다음 할 일', ...a.next.map((n) => `- ${n}`)] : [])] : [])
@@ -992,6 +1056,12 @@ function Turn({ turn, live = '', names, record, onRecorded, onRecordTalk }: { tu
           <p className="t-body font-semibold break-keep text-slate-900" data-testid="home-ask-headline">
             {a.headline}
           </p>
+          {/* D-888 AI 는 자료를 바꾸지 못한다 — '넣었습니다 · 옮겼습니다' 라고 답하면 그 답 바로 아래에(AI 비서와 같은 판정 함수) */}
+          {turn.status === 'ai' && claimsAction(a.headline) ? (
+            <p className="t-sub break-keep font-semibold text-red-700" data-testid="home-ask-claim">
+              {CLAIM_NOTE}
+            </p>
+          ) : null}
           {turn.remembered ? (
             <p className="t-meta flex items-center gap-1 text-slate-600" data-testid="home-ask-remembered">
               <Brain aria-hidden="true" className="size-3.5 shrink-0 text-violet-600" />

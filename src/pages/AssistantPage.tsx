@@ -71,8 +71,9 @@ import { briefChips, suggestFor, type BriefChip } from '../services/assistant/br
 import { AUDIO_FILE_MAX_BYTES, AUDIO_FILE_MAX_SEC, audioCostOf, audioDurationOf } from '../services/assistant/audioFile'
 import { ATTACH_ACCEPT, ATTACH_MAX_BYTES, ATTACH_PDF_PAGES, AUDIO_HINT, attachFailText, attachReadOf, cleanAttachText } from '../services/assistant/attach'
 import { attachFileOf, keepAttachFile } from '../services/assistant/attachFiles'
-import { claimsAction, vaultAsk, vaultTarget } from '../services/assistant/vault'
+import { claimsAction, fileAsk, vaultTarget } from '../services/assistant/vault'
 import { handNewClientDocs, type HandoffDoc } from '../services/docHandoff'
+import { docCompanyFrom } from '../services/docTarget'
 import type { DocBatchSummary } from '../services/docAutoAnalyze'
 
 
@@ -89,6 +90,11 @@ interface Busy {
 const nowIso = () => new Date().toISOString()
 /** D-883 대화 목록을 펼쳐 둘지(이 브라우저 · PC 에서만 기억) */
 const LIST_OPEN_KEY = 'axmvp.assistant.listOpen'
+/** D-889 파일이 없어 못 한 '서류함에 넣기' 를 기억하는 시간 — 그 안에 파일을 붙이면 이어서 한다 */
+const PENDING_VAULT_MS = 15 * 60_000
+/** 파일을 다시 붙이며 하는 짧은 말 — '여기 · 다시 붙였어 · 첨부했어' */
+const REATTACHED = /^(?:자\s*)?(?:여기|이거|이것|이\s*파일|다시)?(?:요|야)?[\s,]*(?:다시\s*)?(?:(?:붙였|첨부했|올렸|넣었|보냈)(?:어|어요|음|습니다|다)?)?[.!~\s]*$/
+
 interface VaultJob {
   convId: string
   clientId: string
@@ -428,7 +434,10 @@ export function AssistantPage() {
     if (!c) return
     const placed = summary.placed ?? []
     const failed = summary.failed ?? []
+    // D-884 이 대화가 아직 어느 업체에도 묶여 있지 않으면 그 업체에 묶는다 — 이어서 '유효기간 언제까지야 · 서류 뭐 남았어' 처럼 이름 없이 물어도 그 업체로
+    const bind = !c.clientId
     const notes = [
+      bind ? `이 대화를 ${saved.companyName}에 묶었어요 — 이름 없이 물어도 그 업체 자료로 답해요(위 [업체 묶기] 에서 풀 수 있어요)` : '',
       summary.entered.length ? `서류에서 읽어 회사 정보에 넣은 것 ${summary.entered.length}건` : '',
       summary.flagged.length ? `확인할 정보 ${summary.flagged.length}건 — 업체 화면 맞춤 추천에서 확인해 주세요` : '',
       ...summary.warnings,
@@ -442,8 +451,10 @@ export function AssistantPage() {
       ],
       ...(notes.length ? { notes } : {}),
       links: [{ label: `${saved.companyName} 서류함 열기`, path: `/ops/clients/${encodeURIComponent(saved.id)}?tab=docs` }],
+      // 넣은 뒤에 흔히 묻는 말(누르면 질문칸에) — 규칙이 바로 답한다
+      says: [`${saved.companyName} 만료되는 서류 뭐 있어`, `${saved.companyName} 서류 뭐 남았어`],
     })
-    putConv(withMessage(c, msg, nowIso()))
+    putConv(withMessage(bind ? { ...c, clientId: saved.id } : c, msg, nowIso()))
   }
   /** 창이 닫혔다 — 저장 없이 닫혔으면 '넣지 않았어요' 를 적는다(안 한 일을 한 것처럼 남기지 않게) */
   const closeVault = () => {
@@ -457,7 +468,7 @@ export function AssistantPage() {
         c,
         vaultCard('서류함에 넣지 않았어요 — 서류 올리기 창이 저장 없이 닫혔어요', {
           heard: ['서류함 저장을 확인했어요'],
-          notes: ['다시 하려면 "서류함에 넣어 줘" 라고 말해 주세요 — 붙인 파일은 이 화면에 그대로 있어요.'],
+          notes: [v.docs.length ? '다시 하려면 "서류함에 넣어 줘" 라고 말해 주세요 — 붙인 파일은 이 화면에 그대로 있어요.' : '다시 하려면 "서류함에 넣어 줘" 라고 말해 주세요 — 그 업체 서류 올리기 창이 다시 열려요.'],
           says: ['서류함에 넣어 줘'],
         }),
         nowIso(),
@@ -470,6 +481,8 @@ export function AssistantPage() {
   const todo = useTodoCommand(() => void listJournal(ws).then(setJournal).catch(() => undefined))
   // D-764 '○○ 끝났어' · '○○ 내일로 미뤄 줘' — 오늘 대화창과 같은 길(흔한 말인데 맞는 할 일이 없으면 보통 물음으로)
   const sendRef = useRef<(q: string, attach: ChatAttachment[], base: Conversation | undefined, plain: boolean) => Promise<void>>(async () => undefined)
+  // D-889 서류함에 넣으라고 했는데 파일이 없어(원본이 없어) 못 한 일 — 대화마다 · 이 탭 메모리에만(잠깐). 이어서 파일을 붙이면 그 일을 한다
+  const pendingVault = useRef<Record<string, { said: string; at: number }>>({})
   const todoEdit = useTodoEdit({
     load: () => listJournal(ws),
     clientName,
@@ -517,49 +530,106 @@ export function AssistantPage() {
     }
     // D-883 붙인 파일을 '서류함에 넣어 줘' — AI 는 OS 의 자료를 바꾸지 못한다(전에는 이 말이 AI 로 가서 "옮겼습니다" 라고 지어냈다).
     //   규칙으로 받는다: 어느 업체인지 정해지면 그 업체 '서류 올리기' 로 원본을 넘기고(저장 · 분류 · 회사 정보 채우기는 그 화면이) 대화에는 한 일만 적는다.
-    if (!plain && question && vaultAsk(question)) {
+    // D-884 파일을 붙인 말은 말끝만으로도('올려줘 · 업로드해줘 · 저장해줘') · '이 서류로 업체 등록해줘' 는 새 업체 등록 창으로
+    const lastWith = [...start.messages].reverse().find((m) => m.role === 'user' && !m.old && m.attachments?.length)
+    // D-889 대표(2026-12-10 23:45): "넣어줘 · 넣어달라니까 해당 업체 서류에" 가 AI 로 가서 "직접 저장할 수 없습니다" 만 되풀이 · 파일을 다시 붙여 보냈는데 요약만 함.
+    //   바로 앞 이야기가 그 파일 · 서류함이었으면 '넣어줘' 한 마디도 받고(recent), 파일이 없어 못 한 뒤 파일만 붙여 보내면 그 일을 이어서 한다(pend)
+    const lastMine = [...start.messages].reverse().find((m) => m.role === 'user' && !m.old)
+    const lastBot = [...start.messages].reverse().find((m) => m.role === 'assistant' && !m.old)
+    const pend0 = pendingVault.current[start.id]
+    const pend = pend0 && Date.now() - pend0.at < PENDING_VAULT_MS ? pend0 : null
+    const botText = lastBot?.text ?? ''
+    const recent =
+      !!lastWith &&
+      (lastMine === lastWith || !!pend || (!!lastMine && fileAsk(lastMine.text, { hasEarlier: true }) !== null) || (/(서류\s*함|서류\s*올리기|첨부)/.test(botText) && !/(할\s*일|일정|기억|메모)[^.\n]{0,12}(넣|추가|등록|저장)/.test(botText)))
+    let asked = !plain && question ? fileAsk(question, { hasFile: attach.length > 0, hasEarlier: !!lastWith, recent }) : null
+    if (!asked && !plain && pend && attach.length > 0 && (!question || REATTACHED.test(question))) asked = 'vault'
+    if (asked) {
+      delete pendingVault.current[start.id]
       const now0 = nowIso()
       const isNew0 = !convsRef.current.some((c) => c.id === start.id)
       // 이번 말에 붙인 파일 → 없으면 이 대화에서 가장 최근에 붙인 파일
-      const lastWith = [...start.messages].reverse().find((m) => m.role === 'user' && m.attachments?.length)
       const atts = attach.length ? attach : (lastWith?.attachments ?? [])
       const keptFiles = atts.map((a) => attachFileOf(a.fid)).filter((k): k is NonNullable<ReturnType<typeof attachFileOf>> => !!k)
-      const target = vaultTarget(question, start.clientId, atts.map((a) => `${a.name}\n${a.text}`).join('\n'), clients, homeAliases())
+      // 서류의 회사 — 오늘 대화창과 같은 함수(사업자등록번호가 맞으면 번호 · 아니면 이름 · 저장하지 않는다)
+      const docCo = await docCompanyFrom(atts.map((a) => ({ fileName: a.name, text: attachFileOf(a.fid)?.text || a.text })), clients).catch(() => null)
+      // 앞에서 시킨 말('○○ 서류함에 넣어 줘')을 이어서 하는 것이면 그 말의 업체 이름도 같이 읽는다
+      const target = vaultTarget(pend?.said ? `${pend.said} ${question}` : question, start.clientId, atts.map((a) => `${a.name}\n${a.text}`).join('\n'), clients, homeAliases(), docCo?.clientId ?? '')
       const userMsg0: ChatMessage = { id: `m_${generateId()}`, role: 'user', text: question, at: now0, ...(attach.length ? { attachments: attach } : {}) }
-      let conv0 = withMessage(isNew0 ? { ...start, title: titleFrom(question, attach), createdAt: now0 } : start, userMsg0, now0)
+      // 대화 이름에 파일 이름을 같이('올려줘' 만으로는 나중에 무슨 대화인지 모른다)
+      let conv0 = withMessage(isNew0 ? { ...start, title: titleFrom(atts[0] ? `${question} — ${atts[0].name}` : question, attach), createdAt: now0 } : start, userMsg0, now0)
       const names = atts.map((a) => a.name).join(' · ')
       const say = vaultCard
       // 원본만 넘긴다 — 글자는 서류함의 읽기 부품이 다시 읽는다(스캔 인식 · 여러 서류가 든 PDF 나누기까지 서류함에 직접 올린 것과 똑같게)
       const handed: HandoffDoc[] = keptFiles.map((k) => ({ file: k.file }))
+      const how = target.by === 'document' ? ' (서류 속 회사로 찾음)' : target.by === 'conversation' ? ' (이 대화에 묶인 업체)' : ''
+      const coRow = docCo?.name && !target.clientId ? [{ label: '서류의 회사', value: docCo.name }] : []
       let go = ''
       let openVault: VaultJob | null = null
       let bot: ChatMessage
-      if (!atts.length) {
-        bot = say('넣을 파일이 이 대화에 없어요', { notes: ['아래 [파일 넣기] 로 서류를 붙이고 "서류함에 넣어 줘" 라고 말해 주세요 — 어느 업체인지는 서류에서 찾거나 이름을 같이 말하면 돼요.'] })
-      } else if (!keptFiles.length) {
-        bot = say('파일 원본이 지금 이 화면에 없어요 — 서류를 다시 붙여 주세요', { notes: ['붙인 파일의 원본은 저장하지 않고 이 화면에만 잠깐 들고 있어요(새로 고치거나 다른 기기에서 열면 글자만 남아요).', '서류를 다시 붙이고 "서류함에 넣어 줘" 라고 하면 그 업체 서류 올리기 창이 열려요.'] })
-      } else if (target.clientId) {
+      // D-889 어느 업체인지 알면 파일이 없어도(원본이 사라졌어도) 그 업체 서류 올리기 창을 바로 연다 — '다시 붙이고 다시 말해 주세요' 로 돌려보내지 않는다
+      const openAnyway = asked === 'vault' && !!target.clientId
+      if (!atts.length && !openAnyway) {
+        if (asked === 'vault') pendingVault.current[start.id] = { said: question, at: Date.now() }
+        bot = say(asked === 'new' ? '등록할 서류가 이 대화에 없어요' : '넣을 파일이 이 대화에 없어요', {
+          notes: [asked === 'new' ? '아래 [파일 넣기] 로 사업자등록증 같은 서류를 붙이고 "이 서류로 업체 등록해 줘" 라고 말해 주세요.' : '아래 [파일 넣기] 로 서류를 붙이기만 하면 이어서 넣어요(다시 말하지 않아도 돼요) — 어느 업체인지는 서류에서 찾거나 이름을 같이 말하면 돼요.'],
+        })
+      } else if (atts.length > 0 && !keptFiles.length && !openAnyway) {
+        if (asked === 'vault') pendingVault.current[start.id] = { said: question, at: Date.now() }
+        bot = say('파일 원본이 지금 이 화면에 없어요 — 서류를 다시 붙여 주세요', {
+          notes: [
+            '붙인 파일의 원본은 저장하지 않고 이 화면에만 잠깐 들고 있어요(새로 고치거나 다른 기기에서 열면 글자만 남아요).',
+            asked === 'vault' ? '아래 [파일 넣기] 로 서류를 다시 붙이기만 하면 이어서 넣어요(다시 말하지 않아도 돼요).' : '서류를 다시 붙이고 "이 서류로 업체 등록해 줘" 라고 말해 주세요.',
+          ],
+        })
+      } else if (asked === 'new' && target.clientId) {
+        // 새로 등록해 달라고 했는데 이미 있는 업체 — 두 번 등록하지 않고 알려 준다(넣을지는 한 마디로)
+        const cname = clientName(target.clientId) || '업체'
+        bot = say(`${josa(cname, '은/는')} 이미 등록된 업체예요`, {
+          rows: [{ label: '파일', value: names }, { label: '업체', value: `${cname}${how}`, strong: true }],
+          notes: ['새로 등록하지 않았어요 — 이 서류를 그 업체 서류함에 넣으려면 아래 말을 눌러 주세요.'],
+          says: [`${cname} 서류함에 넣어 줘`],
+        })
+      } else if (asked === 'vault' && target.clientId) {
         const cname = clientName(target.clientId) || '업체'
         // 화면을 옮기지 않는다 — 이 자리에서 그 업체 '서류 올리기' 창이 열리고, 저장이 끝난 뒤에만 '넣었어요' 를 대화에 적는다(vaultDone)
         vaultSaved.current = false
         openVault = { convId: conv0.id, clientId: target.clientId, docs: handed }
-        bot = say(`${cname} 서류 올리기를 열었어요 — 파일 ${handed.length}개`, {
-          rows: [{ label: '파일', value: names }, { label: '업체', value: `${cname}${target.by === 'document' ? ' (서류 속 회사 이름으로 찾음)' : target.by === 'conversation' ? ' (이 대화에 묶인 업체)' : ''}`, strong: true }],
-          notes: ['창이 서류를 읽어 그 업체 서류함에 저장해요 — 저장이 끝나면 어느 칸에 넣었는지 여기에 적어요.'],
-        })
+        bot = handed.length
+          ? say(`${cname} 서류 올리기를 열었어요 — 파일 ${handed.length}개`, {
+              rows: [{ label: '파일', value: names }, { label: '업체', value: `${cname}${how}`, strong: true }],
+              notes: ['창이 서류를 읽어 그 업체 서류함에 저장해요 — 저장이 끝나면 어느 칸에 넣었는지 여기에 적어요.'],
+            })
+          : // D-889 넘길 원본이 없다(앞서 붙인 파일은 글자만 남았거나 · 이 대화에 파일이 없다) — 그래도 그 업체 창은 연다(창에서 파일을 고르면 저장까지)
+            say(`${cname} 서류 올리기를 열었어요 — 창에서 파일을 골라 주세요`, {
+              rows: [...(atts.length ? [{ label: '파일', value: names }] : []), { label: '업체', value: `${cname}${how}`, strong: true }],
+              notes: [
+                atts.length
+                  ? '앞서 붙인 파일은 원본이 이 화면에 남아 있지 않아요(새로 고치거나 시간이 지나면 글자만 남아요) — 열린 창에 그 파일을 끌어다 놓거나 [파일 고르기] 로 넣어 주세요.'
+                  : '이 대화에 붙인 파일이 없어 빈 창을 열었어요 — 창에 파일을 끌어다 놓거나 [파일 고르기] 로 넣어 주세요.',
+                '저장이 끝나면 어느 칸에 넣었는지 여기에 적어요.',
+              ],
+            })
       } else if (target.by === 'many') {
-        bot = say('어느 업체 서류함에 넣을지 정하지 못했어요', {
+        bot = say(asked === 'new' ? '어느 업체 서류인지 정하지 못했어요' : '어느 업체 서류함에 넣을지 정하지 못했어요', {
           rows: target.candidates.map((id) => ({ label: '후보', value: clientName(id) })),
           notes: ['업체 이름을 같이 말해 주세요.'],
           says: target.candidates.slice(0, 3).map((id) => `${clientName(id)} 서류함에 넣어 줘`),
         })
+      } else if (asked === 'vault' && !docCo?.name) {
+        // 어느 회사 서류인지 서류에서도 읽지 못했다(녹취 · 계약서 · 번호가 없는 인증서 …) — 엉뚱한 창으로 넘기지 않고 묻는다
+        bot = say('어느 업체 서류인지 찾지 못했어요', {
+          rows: [{ label: '파일', value: names }],
+          notes: ['등록된 업체의 이름 · 사업자등록번호가 서류에 없어요 — 업체 이름을 같이 말해 주세요(예: "○○ 서류함에 넣어 줘").', '아직 등록하지 않은 업체라면 "이 서류로 업체 등록해 줘" 라고 하면 새 업체 등록 창이 서류로 칸을 채워요.'],
+          says: ['이 서류로 업체 등록해 줘'],
+        })
       } else {
-        // 등록된 업체에서 못 찾음 — 새 업체 등록 창으로(서류로 칸이 채워진다 · 등록하면 서류함까지)
+        // 등록된 업체에서 못 찾음(또는 새로 등록해 달라는 말) — 새 업체 등록 창으로(서류로 칸이 채워진다 · 등록하면 서류함까지)
         handNewClientDocs(handed)
         go = '/ops/clients?new=1'
-        bot = say('등록된 업체 가운데 이 서류의 회사를 찾지 못했어요 — 새 업체 등록 창으로 넘겼어요', {
-          rows: [{ label: '파일', value: names }],
-          notes: ['등록 창이 서류로 칸을 채워요 — 등록하면 이 파일이 그 업체 서류함에 들어가요.', '이미 등록된 업체라면 이름을 같이 말해 주세요(예: "○○ 서류함에 넣어 줘").'],
+        bot = say(asked === 'new' ? '새 업체 등록 창으로 넘겼어요 — 서류로 칸을 채워요' : '등록된 업체 가운데 이 서류의 회사를 찾지 못했어요 — 새 업체 등록 창으로 넘겼어요', {
+          rows: [{ label: '파일', value: names }, ...coRow],
+          notes: ['등록 창이 서류로 칸을 채워요 — [등록] 을 누르면 업체가 만들어지고 이 파일이 그 업체 서류함에 들어가요(아직 등록되지 않았어요).', ...(asked === 'new' ? [] : ['이미 등록된 업체라면 이름을 같이 말해 주세요(예: "○○ 서류함에 넣어 줘").'])],
         })
       }
       conv0 = withMessage(conv0, bot, nowIso())
@@ -1070,7 +1140,10 @@ export function AssistantPage() {
         setReading(null)
       }
     }
-    if (next.length) setFiles((cur) => [...cur, ...next].slice(0, 3))
+    // D-889 서류함에 넣으라고 했는데 파일이 없어 못 한 뒤라면 — 붙이자마자 그 일을 이어서 한다(다시 말하거나 보내기를 누르지 않아도)
+    const waitingVault = pendingVault.current[active.id]
+    if (next.length && waitingVault && Date.now() - waitingVault.at < PENDING_VAULT_MS && !busyMap[active.id]) void sendRef.current('', next, undefined, false)
+    else if (next.length) setFiles((cur) => [...cur, ...next].slice(0, 3))
     if (fileRef.current) fileRef.current.value = ''
   }
 

@@ -75,7 +75,8 @@ globalThis.fetch = async (input, init = {}) => {
     const sys = String(body.systemInstruction?.parts?.[0]?.text ?? '')
     const user = String(body.contents?.[0]?.parts?.[0]?.text ?? '')
     llm.push({ sys, user, model: /models\/([^:]+):generateContent/.exec(url)?.[1] ?? '' })
-    const ans = sys.includes('(home.chat') ? HOME_ANSWER : { headline: '오늘은 서류 마감부터', items: [], next: [] }
+    // D-888 하지 않은 일을 했다고 답하는 AI
+    const ans = user.includes('클레임시험') ? { headline: '벤처기업확인서를 한솔테크 서류함에 넣었습니다.', items: [], next: [] } : sys.includes('(home.chat') ? HOME_ANSWER : { headline: '오늘은 서류 마감부터', items: [], next: [] }
     return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(ans) }] }, finishReason: 'STOP' }], usageMetadata: { promptTokenCount: 2100, candidatesTokenCount: 320 } }), { status: 200 })
   }
   if (/\/models(\?|$)/.test(url)) return new Response(JSON.stringify({ models: [], data: [] }), { status: 200 })
@@ -338,6 +339,46 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   await page.goto(BASE + '/', { waitUntil: 'networkidle' })
   await page.waitForTimeout(500)
 
+  // D-884 올린 서류를 말로 — "올려줘" 한 마디면 AI 답을 기다리지 않고 그 업체 서류 올리기로(사업자등록번호로 업체를 찾는다 · AI 0)
+  // 어느 회사 서류인지 못 읽은 파일(회의 메모) + "올려줘" → 새 업체 등록 창으로 넘기지 않고 묻는다(화면 그대로 · 칩 그대로 · AI 0)
+  await page.getByTestId('home-ask-file').setInputFiles([txt('회의메모.txt', ['회의 메모', '다음 주에 다시 이야기하기로 함. 준비물은 따로 없음.'])])
+  await page.waitForFunction(() => document.querySelector('[data-testid="home-ask-doc"]')?.getAttribute('data-status') === 'done', null, { timeout: 15000 })
+  const llm884u = llm.length
+  const url884u = page.url()
+  await page.getByTestId('home-ask-input').fill('올려줘')
+  await page.getByTestId('home-ask-send').click()
+  await page.waitForFunction(() => (document.querySelector('[data-testid="toast-stack"]')?.textContent ?? '').includes('어느 업체 서류인지'), null, { timeout: 8000 }).catch(() => undefined)
+  check('D-884 회사를 알 수 없는 파일 + "올려줘" → \'어느 업체 서류인지 찾지 못했어요\'(화면 · 올려 둔 서류 그대로 · AI 부름 0)', ((await page.getByTestId('toast-stack').innerText().catch(() => '')) ?? '').includes('어느 업체 서류인지 찾지 못했어요') && page.url() === url884u && (await page.getByTestId('home-ask-doc').count()) === 1 && llm.length === llm884u, { url: page.url(), toast: await page.getByTestId('toast-stack').innerText().catch(() => '') })
+  await page.getByRole('button', { name: '회의메모.txt 빼기' }).click()
+  await page.getByTestId('home-ask-input').fill('')
+  await page.waitForTimeout(200)
+  const WOOIL = txt('납세증명서_12월.txt', ['납세증명서', '상호(법인명) : (주)우일', '사업자등록번호 : 313-81-12508', '발급일 : 2026-12-01', '유효기간 : 2026-12-31', '체납액 없음'])
+  await page.getByTestId('home-ask-file').setInputFiles([WOOIL])
+  await page.waitForFunction(() => document.querySelector('[data-testid="home-ask-doc"]')?.getAttribute('data-status') === 'done', null, { timeout: 15000 })
+  const llm884 = llm.length
+  const turns884 = await page.getByTestId('home-ask-turn').count()
+  await page.getByTestId('home-ask-input').fill('올려줘')
+  await page.getByTestId('home-ask-send').click()
+  await page.waitForURL(/\/ops\/clients\/cli_wooil/, { timeout: 15000 }).catch(() => undefined)
+  const saved884 = await page.waitForFunction(() => { const r = JSON.parse(localStorage.getItem('axmvp.v1.operations_clients') ?? '[]').find((x) => x.id === 'cli_wooil'); return !!r && Object.values(r.documents ?? {}).some((d) => d && d.received && /납세증명서_12월/.test(d.fileName ?? '')) }, null, { timeout: 20000 }).then(() => true).catch(() => false)
+  check('D-884 서류 + "올려줘" → 그 업체(번호로 찾은 우일산업 — 서류의 이름은 다름) 서류함에 저장 · AI 부름 0 · 새 대화 줄 0', /cli_wooil/.test(page.url()) && saved884 && llm.length === llm884, { url: page.url(), saved884, calls: llm.length - llm884 })
+  await page.goto(BASE + '/', { waitUntil: 'networkidle' })
+  await page.waitForTimeout(500)
+  check('D-884 돌아오면 올려 둔 서류 칩은 비어 있고 대화 줄은 그대로', (await page.getByTestId('home-ask-doc').count()) === 0 && (await page.getByTestId('home-ask-turn').count()) === turns884)
+  // 답을 본 뒤에 말로 — 앞서 올리고 아직 저장하지 않은 서류(답 아래 단추가 남은 것)를 "방금 올린 파일 서류함에 넣어줘"
+  await page.getByTestId('home-ask-file').setInputFiles([txt('우일 지방세 납세증명서.txt', ['지방세 납세증명서', '상호 : 우일산업', '사업자등록번호 : 313-81-12508', '발급일 : 2026-12-02'])])
+  await page.waitForFunction(() => document.querySelector('[data-testid="home-ask-doc"]')?.getAttribute('data-status') === 'done', null, { timeout: 15000 })
+  await ask(page, '이 서류 뭐야?')
+  const llm884b = llm.length
+  await page.getByTestId('home-ask-input').fill('방금 올린 파일 서류함에 넣어줘')
+  await page.getByTestId('home-ask-send').click()
+  await page.waitForURL(/\/ops\/clients\/cli_wooil/, { timeout: 15000 }).catch(() => undefined)
+  const saved884b = await page.waitForFunction(() => { const r = JSON.parse(localStorage.getItem('axmvp.v1.operations_clients') ?? '[]').find((x) => x.id === 'cli_wooil'); return !!r && Object.values(r.documents ?? {}).some((d) => d && d.received && /우일 지방세/.test(d.fileName ?? '')) }, null, { timeout: 20000 }).then(() => true).catch(() => false)
+  check('D-884 답을 본 뒤 "방금 올린 파일 서류함에 넣어줘" → 답 아래 단추와 같은 길(그 업체 서류함 저장) · AI 부름 0', saved884b && llm.length === llm884b, { url: page.url(), saved884b, calls: llm.length - llm884b })
+  await page.goto(BASE + '/', { waitUntil: 'networkidle' })
+  await page.waitForTimeout(500)
+  check('D-884 돌아오면 그 줄은 [넘겼어요](두 번 넘기지 않게)', /서류함으로 넘겼어요/.test(await lastTurn(page).getByTestId('home-ask-docsave').innerText()))
+
   // AI 키가 없을 때 서류 → 규칙 정리에도 '이 서류에서 읽은 것'
   setEnv({ GEMINI_API_KEY: undefined })
   await page.getByTestId('home-ask-file').setInputFiles([BIZ_NEW])
@@ -539,6 +580,15 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   await ask(page, '한솔테크 세금계산서 언제 받아?')
   const sentMem = llm.filter((x) => x.sys.includes('(home.chat')).at(-1)?.user ?? ''
   check("390: D-730 다음 물음에 '내 기억(AI 비서 기억 창고 …)' 칸 — 방금 넣은 기억", sentMem.includes('[자료 · 내 기억(AI 비서 기억 창고') && sentMem.includes('세금계산서를 월말에 받음'), sentMem.slice(0, 400))
+  // D-888 AI 가 '서류함에 넣었습니다' 라고 답하면 — 답 아래 '실제로는 바뀌지 않았어요'(AI 비서와 같은 판정) · 지시문에도 한 줄 · 평소 답에는 없음
+  const claimBefore = await page.getByTestId('home-ask-claim').count()
+  await ask(page, '클레임시험 이야기 하나 해 줘')
+  const cl = lastTurn(page)
+  await cl.getByTestId('home-ask-claim').waitFor({ timeout: 8000 }).catch(() => {})
+  const clTxt = await cl.getByTestId('home-ask-claim').innerText().catch(() => '')
+  const clOver = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+  check("390: D-888 AI 가 '서류함에 넣었습니다' 라고 답하면 답 아래 '실제로는 바뀌지 않았어요'(평소 답에는 0) · 지시문에 '직접 바꾸지 못한다' · 넘침 0", claimBefore === 0 && clTxt.includes('실제로는 바뀌지 않았어요') && (llm.filter((x) => x.sys.includes('(home.chat')).at(-1)?.sys ?? '').includes('직접 바꾸지 못한다') && clOver <= 1, { claimBefore, clTxt, clOver })
+  await shot(cl, 'phone-claim')
   check('390: 오류 0', errors.length === 0, errors)
   await ctx.close()
 }

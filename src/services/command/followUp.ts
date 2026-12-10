@@ -20,7 +20,7 @@
  */
 import { findClients, normName, tokensOf } from '../homeAsk/homeAsk'
 import { planCommand, type CommandPlan, type PlanContext } from './router'
-import { segSwap } from './listCommand'
+import { docSwap, segSwap } from './listCommand'
 import { normalizeSpoken } from './spoken'
 
 export interface LastSay {
@@ -313,6 +313,14 @@ export function followUp(raw: string, last: LastSay | null, now: number, ctx: Fo
     for (const text of said ? segSwap(last.q, said) : []) {
       const plan = planCommand(text, ctx)
       if (plan?.kind === 'list' && plan.ask.key === 'seg' && JSON.stringify(plan.ask.seg) !== JSON.stringify(lastPlan.ask.seg)) return { text, why: 'topic' }
+    }
+  }
+  // ④″ (D-885) 서류 · 인증 목록 뒤 — '연구소는? · 사업자등록증은? · 다음 달은? · 지난 건?'(같은 갈래 낱말만 바꿔 끼운다 · 읽는 답일 때만)
+  if (!mine && lastPlan?.kind === 'list' && (lastPlan.ask.key === 'docq' || lastPlan.ask.key === 'cert')) {
+    const said = (topic?.[1] ?? /^(.+?)(?:은|는|도)?\s*\??$/.exec(t)?.[1] ?? '').trim()
+    for (const text of said ? docSwap(last.q, said) : []) {
+      const plan = planCommand(text, ctx)
+      if (plan?.kind === 'list' && (plan.ask.key === 'docq' || plan.ask.key === 'cert') && JSON.stringify(plan.ask) !== JSON.stringify(lastPlan.ask)) return { text, why: 'topic' }
     }
   }
   if (!mine && topic && lastPlan?.kind === 'money' && !TOPIC_NOT.test(topic[1].trim()) && !PERIOD_ONLY.test(t)) {

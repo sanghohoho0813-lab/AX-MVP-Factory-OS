@@ -122,6 +122,28 @@ export function docTokens(spoken: string, companyName: string): string[] {
   return [...new Set(out)]
 }
 
+/**
+ * D-885 말한 서류 이름 → 그 업체 서류함의 칸(기본 칸 + 직접 만든 칸) — 받음 표시(D-798)와 같은 읽기(칸 이름에 든 말 · 서류 이름 표).
+ * 서류 이름을 말하지 않았으면 빈 목록.
+ */
+export function docsNamed(spoken: string, record: ClientOpsRecord): { key: DocumentKey; label: string }[] {
+  const tokens = docTokens(spoken, record.companyName)
+  // 줄여 부른 이름('벤처확인서' = 벤처기업확인서 · '4대보험명부') — 첫 글자가 같고 글자가 차례대로 다 들어 있을 때(네 글자 이상)
+  const short = (t: string, label: string) => {
+    if (t.length < 4 || t[0] !== label[0]) return false
+    let at = 0
+    for (const ch of t) {
+      at = label.indexOf(ch, at)
+      if (at < 0) return false
+      at += 1
+    }
+    return true
+  }
+  return allDocumentMetas(record)
+    .filter((m) => tokens.some((t) => compact(m.label).includes(t) || (t.length >= 3 && t.includes(compact(m.label))) || short(t, compact(m.label))) || BUILTIN_NAME_HINTS[m.key]?.test(spoken) === true)
+    .map((m) => ({ key: m.key, label: m.label }))
+}
+
 export interface DocMatch {
   targets: DocTarget[]
   /** 말한 서류인데 이미 받음으로 돼 있는 것 */

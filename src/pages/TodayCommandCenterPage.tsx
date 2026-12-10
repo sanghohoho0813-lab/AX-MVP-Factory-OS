@@ -3,6 +3,7 @@ import { HomeAsk } from '../components/home/HomeAsk'
 import { homeSuggestions, mergeBundles, nearNames, openedBy, planChips, planSection, ruleAnswer, type HomeIntent, type PickLite, type PlanChip } from '../services/homeAsk/homeAsk'
 import { newFacts, newNumbers, talkAnswers, talkNext, talkNumbers, type TalkAnswer, type TalkNext, type TalkNumber } from '../services/homeAsk/homeTalk'
 import { CHAT_NEW_ID, aiFactLines, docCompanyOf, previewWithDocs, readFactsLines, type ChatDoc, type DocCompany } from '../services/homeAsk/homeDocs'
+import { docCompanyByText } from '../services/docTarget'
 import { personNames, safeText, type AssistSection } from '../services/aiAssist/context'
 import { generateId } from '../storage/localStore'
 import { nowIso } from '../lib/appClock'
@@ -607,6 +608,8 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
         const [{ guessNewClientFromDocs }, { findClientForCretop }, { normalizeClientOps }] = await Promise.all([import('../services/newClientFromDocs'), import('../services/salesCretop'), import('../services/clientOpsService')])
         const { guess } = guessNewClientFromDocs(docs.filter((d) => d.text).map((d) => ({ fileName: d.file.name, text: d.text, method: d.method })))
         docCompany = docCompanyOf(guess, clients, findClientForCretop)
+        // D-884 등록 창 읽기가 회사를 못 찾은 서류(인증서 · 증명서)도 — 글 속 사업자등록번호 · 이름 전체로 등록된 업체를 찾는다(AI 비서와 같은 함수)
+        if (!docCompany?.clientId) docCompany = docCompanyByText(docs.map((d) => `${d.file.name}\n${d.text}`).join('\n'), clients, docCompany)
         const named = focus[0]
         const target = docCompany?.clientId ? clients.find((c) => c.id === docCompany?.clientId) ?? null : !docCompany && named ? named : null
         if (docCompany && named && docCompany.clientId !== named.id) docFacts.push(`질문의 업체(${named.companyName})와 서류의 회사(${docCompany.name || '다른 회사'})가 달라요 — 서류의 회사로 판정했어요`)
