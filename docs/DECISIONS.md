@@ -14374,3 +14374,8 @@ D-891 에서 찾아 둔 것 가운데 작은 둘.
 화면: qa:assistant 181/0(ZM1 ~ ZM4 — 가짜 AI 답 세 걸음: 전화번호 한 장은 바로 · [바로 하기 1] 로 할 일 한 줄 · [바로 하기 2] 의 내일 일정에 방금 넣은 미팅 · 새로 고쳐도 누른 단추 0 · 사진 확인).
 실제 AI 가 세 걸음으로 나눠 주는지는 재지 못했다(가짜 공급자 답으로 화면 흐름만).
 
+**넓은 점검(2026-12-11 오후 · D-899 ~ D-901 · 고친 뒤 커밋 426beac · 작업 사본)** — 19단계 모두 녹색: tsc · oxlint · test:all · 빌드 · qa:wording 6 · qa:voicecmd 259 · qa:voicetodo 40 · qa:homeask 108 ·
+qa:assistant 181 · qa:assist 124 · qa:chat 78 · qa:modchat 30 · qa:stream 25 · qa:guide 72 · qa:chars 149 · qa:sideai 80 · qa:custwalk 35 · qa:pilot 516 · qa:db PASS 1,829 / FAIL 0.
+그 앞 커밋(3082d6b)에서 qa:todos 97 · qa:keepui 10 · qa:phone 185 · qa:easy 84 · qa:hover 117 · qa:detail 539 실패 0(그 뒤 커밋이 손대지 않은 화면).
+재지 못한 것: 실제 운영 계정 · 실제 AI 답(시킬 말 · 여러 걸음은 가짜 공급자 답으로 화면 흐름만).
+
