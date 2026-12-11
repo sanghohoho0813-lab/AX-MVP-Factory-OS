@@ -42,6 +42,8 @@ export interface DoSayOptions {
   hasFile?: boolean
   /** 화면을 여는 말인가(화면 찾기 표 — 길잡이 밖에서 읽는 갈래) */
   opensScreen?: (say: string) => boolean
+  /** D-899 붙인 파일을 넘기는 말은 받지 않는다 — 오늘 대화창 · 오른쪽 판은 올린 서류를 답 아래 단추로 넘긴다(그 길과 겹치지 않게) */
+  noFiles?: boolean
 }
 
 /**
@@ -55,16 +57,34 @@ export function doSayOf(dos: readonly string[], question: string, ctx: PlanConte
     if (say.length < 3 || say.length > 60) continue
     if (norm(say) === asked) continue
     // 붙인 파일을 서류함 · 새 업체 등록으로 — 파일이 있는 대화에서만(없으면 '서류함' 을 분명히 말한 말만 · vault 가 그렇게 읽는다)
-    if (fileAsk(say, { hasFile: false, hasEarlier: !!o.hasFile, recent: !!o.hasFile })) return { say, auto: false, plan: null }
+    if (!o.noFiles && fileAsk(say, { hasFile: false, hasEarlier: !!o.hasFile, recent: !!o.hasFile })) return { say, auto: false, plan: null }
     const plan = planCommand(say, ctx)
     if (plan) {
       // 지우기 · 보내기 안내 한 장('여기서 지우세요')은 시킬 말이 아니다 — AI 답이 이미 말로 안내한다
       if (plan.kind === 'refuse' || plan.kind === 'help') continue
+      // D-899 구독 고객 계정 — 닫힌 화면 · 기능으로 가는 말('아직 열려 있지 않아요' 한 장)은 내밀지 않는다
+      if (plan.kind === 'account' && plan.ask.kind === 'closed') continue
       return { say, auto: readOnly(plan) && runnable(plan), plan }
     }
     if (o.opensScreen?.(say)) return { say, auto: false, plan: null }
   }
   return null
+}
+
+/**
+ * D-899 일을 넘기고 닫히는 대화창(오른쪽 AI 도우미)의 시킬 말 — 그 판이 넘길 수 있는 말(`takes`)만.
+ * 판은 스스로 실행하지 않는다(넘긴다) — 그래서 언제나 [바로 하기] 한 번이다.
+ */
+export function handDoSay(dos: readonly string[], question: string, takes: (say: string) => boolean): string {
+  const asked = norm(question)
+  for (const raw of dos.slice(0, 2)) {
+    const say = cleanDoSay(raw)
+    if (say.length < 3 || say.length > 60 || norm(say) === asked) continue
+    // 지우기 · 보내기 안내 한 장은 내밀지 않는다(판이 넘길 수는 있어도 시킬 말이 아니다)
+    if (/(지워|삭제|없애|보내\s*줘|발송)/.test(say)) continue
+    if (takes(say)) return say
+  }
+  return ''
 }
 
 /** [바로 하기] 와 같은 말은 '다음에 누를 말' 에서 뺀다(같은 단추가 두 번 보이지 않게) */

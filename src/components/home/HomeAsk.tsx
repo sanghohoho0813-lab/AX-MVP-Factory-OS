@@ -36,7 +36,7 @@ import { requestDiagnosis } from '../../services/openDiagnosis'
 import { todayLocalDate } from '../../lib/appClock'
 import { addDaysLocal } from '../../services/clientOpsNextAction'
 import { Link, useNavigate } from 'react-router-dom'
-import { ArrowRight, ArrowUp, Brain, Building2, Calculator, CalendarClock, Check, ChevronRight, Copy, FileText, FileUp, Lightbulb, ListChecks, Loader2, MessageSquareText, Mic, Paperclip, Phone, Plus, ThumbsDown, ThumbsUp, Trash2, Wallet, X } from 'lucide-react'
+import { ArrowRight, ArrowUp, Brain, Building2, Calculator, CalendarClock, Check, ChevronRight, Copy, FileText, FileUp, Lightbulb, ListChecks, Loader2, MessageSquareText, Mic, Paperclip, Phone, Plus, ThumbsDown, ThumbsUp, Trash2, Wallet, X, Play } from 'lucide-react'
 import { Button } from '../ui/Button'
 import { BotRow, CutLine, MeBubble, StreamBubble, TypingBubble } from '../chat/bubbles'
 import { handDocsTo, handNewClientDocs } from '../../services/docHandoff'
@@ -44,6 +44,7 @@ import { docsNamed } from '../../services/command/tickRun'
 import { josa } from '../../lib/josa'
 import { fileAsk } from '../../services/assistant/vault'
 import { CLAIM_NOTE, claimsAction } from '../../services/assistant/claim'
+import { doSayOf } from '../../services/assistant/doSay'
 import { CHAT_DOC_MAX, defaultDocQuestion, labelOfDoc, type ChatDoc, type DocCompany } from '../../services/homeAsk/homeDocs'
 import { ModelPicker } from '../ai/ModelPicker'
 import { ChatTextSize } from '../chat/ChatTextSize'
@@ -60,7 +61,7 @@ import { DOWN_REASONS, docRequestText, findClients, intentsOf, isDocListItem, le
 import type { TalkAnswer, TalkNext, TalkNumber } from '../../services/homeAsk/homeTalk'
 import { TalkCard } from './TalkCard'
 import { AskVerdictPinLazy } from '../ops/AskVerdictPin'
-import { addAliases, askHome, clearHomeTurns, docsOfTurn, homeAliases, markDocsSaved, markTalkSaved, markTodoDone, rateTurn, restoreHomeTurns, syncHomeTurns, useHomeAsk, type HomeTurn } from '../../services/homeAsk/homeAskStore'
+import { addAliases, askHome, clearHomeTurns, docsOfTurn, homeAliases, markDocsSaved, markDoSay, markTalkSaved, markTodoDone, rateTurn, restoreHomeTurns, syncHomeTurns, useHomeAsk, type HomeTurn } from '../../services/homeAsk/homeAskStore'
 
 const ICON: Record<SuggestIcon, typeof CalendarClock> = { meeting: CalendarClock, docs: FileText, reco: Lightbulb, today: ListChecks, money: Wallet, call: Phone }
 
@@ -537,6 +538,33 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
   const autoAsked = useRef(0)
   const submitRef = useRef(submit)
   submitRef.current = submit
+  // D-899 AI 가 알아들은 '시킬 말' — 방금 온 AI 답(맨 끝 줄)에서 한 번만 길잡이로 읽어 본다(AI 비서와 같은 함수).
+  //   읽기만 하는 한 장은 그 자리에서 바로(적던 글은 그대로 · 10분 안의 답만) · 쓰는 일 · 화면 이동은 답 아래 [바로 하기] 한 번 · 안 읽히면 버린다.
+  //   서류를 같이 올린 줄은 답 아래 단추([서류함에 넣기])가 그 일을 한다 — 여기서 읽지 않는다.
+  const lastTurn = turns.at(-1)
+  useEffect(() => {
+    const t = lastTurn
+    if (!t || t.status !== 'ai' || !t.answer || t.doSay !== undefined || t.docs) return
+    const dos = t.answer.dos ?? []
+    const find = screens.search
+    const hit = dos.length ? doSayOf(dos, t.q, planCtxNow(), { noFiles: true, opensScreen: (x) => !!find && !!openCommandTarget(x, (q) => find(q, 3).filter((h) => !h.path.startsWith('/guide?'))) }) : null
+    if (!hit) {
+      markDoSay(t.id, '', false)
+      return
+    }
+    let ran = false
+    if (hit.auto && Date.now() - Date.parse(t.at) < 10 * 60_000) {
+      const typed = text
+      ran = command(hit.say, true)
+      if (ran) {
+        setText(typed)
+        lastSay.current = { q: hit.say, at: Date.now() }
+        rememberSaid(hit.say)
+      }
+    }
+    markDoSay(t.id, hit.say, ran)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lastTurn?.id, lastTurn?.status, lastTurn?.doSay])
   useEffect(() => {
     if (!autoAsk || autoAsked.current === autoAsk.id) return
     autoAsked.current = autoAsk.id
@@ -924,7 +952,7 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
             </button>
           </div>
           {shown.map((t) => (
-            <Turn key={t.id} turn={t} live={preview && preview.id === t.id ? preview.text : ''} names={t.clientIds.map((id) => ({ id, name: byId.get(id)?.companyName ?? '' })).filter((x) => x.name)} record={byId.get(t.clientIds[0] ?? '') ?? null} onRecorded={onRecorded} onRecordTalk={onRecordTalk} />
+            <Turn key={t.id} turn={t} last={t.id === lastTurn?.id} onDo={(say) => submitRef.current(say)} live={preview && preview.id === t.id ? preview.text : ''} names={t.clientIds.map((id) => ({ id, name: byId.get(id)?.companyName ?? '' })).filter((x) => x.name)} record={byId.get(t.clientIds[0] ?? '') ?? null} onRecorded={onRecorded} onRecordTalk={onRecordTalk} />
           ))}
         </div>
       )}
@@ -947,7 +975,7 @@ function handTurnDocs(turn: HomeTurn, navigate: (to: string) => void) {
   }
 }
 
-function Turn({ turn, live = '', names, record, onRecorded, onRecordTalk }: { turn: HomeTurn; /** D-740 흐르는 답 */ live?: string; names: { id: string; name: string }[]; record?: ClientOpsRecord | null; onRecorded?: () => void; onRecordTalk?: HomeAskProps['onRecordTalk'] }) {
+function Turn({ turn, live = '', last = false, onDo, names, record, onRecorded, onRecordTalk }: { turn: HomeTurn; /** D-740 흐르는 답 */ live?: string; /** D-899 맨 끝 줄 — [바로 하기] 는 여기에만 */ last?: boolean; onDo?: (say: string) => void; names: { id: string; name: string }[]; record?: ClientOpsRecord | null; onRecorded?: () => void; onRecordTalk?: HomeAskProps['onRecordTalk'] }) {
   // D-563 외부 구독 고객 계정 — 맞춤 진단서 · 말하기 대본(모듈 판정으로 만드는 것)은 띄우지 않는다
   const customer = useCustomerAudience()
   const [talkBusy, setTalkBusy] = useState(false)
@@ -1071,6 +1099,24 @@ function Turn({ turn, live = '', names, record, onRecorded, onRecordTalk }: { tu
             <p className="t-sub break-keep font-semibold text-red-700" data-testid="home-ask-claim">
               {CLAIM_NOTE}
             </p>
+          ) : null}
+          {/* D-899 AI 가 알아들은 '시킬 말' — 길잡이(규칙)가 읽은 말만. 읽기만 하는 한 장은 이미 같이 나왔고, 쓰는 일 · 화면 이동은 한 번 누르게 */}
+          {turn.status === 'ai' && turn.doSay && turn.doAuto ? (
+            <p className="t-meta break-keep text-slate-500" data-testid="home-ask-do-auto">
+              이렇게 알아들었어요 — “{turn.doSay}” · 결과는 위 한 장
+            </p>
+          ) : null}
+          {turn.status === 'ai' && turn.doSay && !turn.doAuto && last && onDo ? (
+            <button
+              type="button"
+              onClick={() => onDo(turn.doSay ?? '')}
+              className="tap t-sub inline-flex min-h-11 max-w-full items-center gap-1.5 self-start rounded-(--radius-control) border border-brand-600 bg-white px-3.5 text-left font-semibold break-keep text-brand-700 hover:bg-brand-50"
+              data-testid="home-ask-do"
+              data-guide="fn-home-do"
+            >
+              <Play aria-hidden="true" className="size-4 shrink-0" />
+              <span className="min-w-0">바로 하기 — {turn.doSay}</span>
+            </button>
           ) : null}
           {turn.remembered ? (
             <p className="t-meta flex items-center gap-1 text-slate-600" data-testid="home-ask-remembered">

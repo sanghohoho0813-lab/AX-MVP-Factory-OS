@@ -76,7 +76,16 @@ globalThis.fetch = async (input, init = {}) => {
     const user = String(body.contents?.[0]?.parts?.[0]?.text ?? '')
     llm.push({ sys, user, model: /models\/([^:]+):generateContent/.exec(url)?.[1] ?? '' })
     // D-888 하지 않은 일을 했다고 답하는 AI
-    const ans = user.includes('클레임시험') ? { headline: '벤처기업확인서를 한솔테크 서류함에 넣었습니다.', items: [], next: [] } : sys.includes('(home.chat') ? HOME_ANSWER : { headline: '오늘은 서류 마감부터', items: [], next: [] }
+    // D-899 AI 가 알아들은 '시킬 말' — 지금 물은 말로만 고른다(앞선 대화에 남은 낱말에 끌려가지 않게)
+    const askedNow = user.split('[대표가 더 묻는 것]').at(-1) ?? ''
+    const doAns = askedNow.includes('시킬말읽기')
+      ? { headline: '한솔테크 대표님 번호는 아래에서 바로 볼 수 있어요.', items: [{ title: '한솔테크 전화번호 뭐야', tag: '시키기' }, { title: '근거 한 줄', detail: '자료에 있어요' }], next: [] }
+      : askedNow.includes('시킬말쓰기')
+        ? { headline: '일정은 제가 직접 넣지 못해요. 아래 [바로 하기] 를 누르면 돼요.', items: [{ title: '“내일 3시 한솔테크 미팅 일정에 넣어 줘.”', tag: '시키기' }], next: [] }
+        : askedNow.includes('시킬말엉뚱')
+          ? { headline: '축하 선물은 화환이나 난이 무난해요.', items: [{ title: '한솔테크 대표님께 축하 화환 주문해 줘', tag: '시키기' }], next: [] }
+          : null
+    const ans = doAns ?? (user.includes('클레임시험') ? { headline: '벤처기업확인서를 한솔테크 서류함에 넣었습니다.', items: [], next: [] } : sys.includes('(home.chat') ? HOME_ANSWER : { headline: '오늘은 서류 마감부터', items: [], next: [] })
     return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(ans) }] }, finishReason: 'STOP' }], usageMetadata: { promptTokenCount: 2100, candidatesTokenCount: 320 } }), { status: 200 })
   }
   if (/\/models(\?|$)/.test(url)) return new Response(JSON.stringify({ models: [], data: [] }), { status: 200 })
@@ -589,6 +598,34 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   const clOver = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
   check("390: D-888 AI 가 '서류함에 넣었습니다' 라고 답하면 답 아래 '실제로는 바뀌지 않았어요'(평소 답에는 0) · 지시문에 '직접 바꾸지 못한다' · 넘침 0", claimBefore === 0 && clTxt.includes('실제로는 바뀌지 않았어요') && (llm.filter((x) => x.sys.includes('(home.chat')).at(-1)?.sys ?? '').includes('직접 바꾸지 못한다') && clOver <= 1, { claimBefore, clTxt, clOver })
   await shot(cl, 'phone-claim')
+  // D-899 오늘 대화창에도 — AI 가 알아들은 '시킬 말' 을 규칙이 읽어: 읽기만 하는 한 장은 그 자리에서 · 쓰는 일은 [바로 하기] 한 번 · 못 읽는 말은 버림
+  const runsBefore = await page.getByTestId('home-ask-run').count()
+  await ask(page, '시킬말읽기 뭐였더라 그거 있잖아 좀 찾아봐')
+  await page.waitForFunction((n) => document.querySelectorAll('[data-testid="home-ask-run"]').length > n, runsBefore, { timeout: 10000 }).catch(() => {})
+  await page.waitForTimeout(500)
+  const d1 = lastTurn(page)
+  const d1auto = await d1.getByTestId('home-ask-do-auto').innerText().catch(() => '')
+  const d1run = (await page.getByTestId('home-ask-run').last().innerText().catch(() => '')) ?? ''
+  const d1items = (await d1.innerText().catch(() => '')) ?? ''
+  check("390: D-899 AI 가 알아들은 말 '한솔테크 전화번호 뭐야' → 그 자리에서 업체 한 줄(전화) · '이렇게 알아들었어요' · [바로 하기] 0 · 답 항목에는 '근거 한 줄' 만", d1auto.includes('한솔테크 전화번호 뭐야') && d1run.includes('010-2345-6789') && (await d1.getByTestId('home-ask-do').count()) === 0 && d1items.includes('근거 한 줄') && (d1items.match(/한솔테크 전화번호 뭐야/g) ?? []).length === 1, { d1auto, d1run: d1run.slice(0, 120), items: d1items.slice(0, 200) })
+  await shot(page.getByTestId('home-ask'), 'phone-do-auto')
+  const jBefore = await page.evaluate(() => JSON.parse(localStorage.getItem('axmvp.v1.ops_journal_entries') ?? '[]').length)
+  await ask(page, '시킬말쓰기 아까 말한 그거 알아서 좀 해놔')
+  const d2 = lastTurn(page)
+  await d2.getByTestId('home-ask-do').waitFor({ timeout: 8000 }).catch(() => {})
+  const d2txt = await d2.getByTestId('home-ask-do').innerText().catch(() => '')
+  const jMid = await page.evaluate(() => JSON.parse(localStorage.getItem('axmvp.v1.ops_journal_entries') ?? '[]').length)
+  const d2over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+  check('390: D-899 쓰는 일은 [바로 하기 — 내일 3시 한솔테크 미팅 일정에 넣어 줘] 한 번(따옴표 · 마침표 뗌) · 아직 아무것도 안 넣음 · 넘침 0', d2txt.includes('바로 하기') && d2txt.includes('내일 3시 한솔테크 미팅 일정에 넣어 줘') && !d2txt.includes('“') && jMid === jBefore && d2over <= 1, { d2txt, jBefore, jMid, d2over })
+  await shot(d2, 'phone-do-button')
+  const llmBefore = llm.length
+  await d2.getByTestId('home-ask-do').click()
+  await page.getByTestId('home-ask-cmd').waitFor({ timeout: 8000 }).catch(() => {})
+  const d3 = (await page.getByTestId('home-ask-cmd').innerText().catch(() => '')) ?? ''
+  check('390: D-899 [바로 하기] → 길잡이가 받아 넣을 할 일 판(한솔테크 미팅) · AI 부름 0', d3.includes('한솔테크 미팅') && llm.length === llmBefore, { d3: d3.slice(0, 160), calls: llm.length - llmBefore })
+  await ask(page, '시킬말엉뚱 개업 축하로는 뭐가 무난할까')
+  const d4 = lastTurn(page)
+  check('390: D-899 길잡이가 못 읽는 시킬 말은 버림 — [바로 하기] 0 · 알아들었어요 줄 0 · 답 글은 그대로', (await d4.getByTestId('home-ask-do').count()) === 0 && (await d4.getByTestId('home-ask-do-auto').count()) === 0 && ((await d4.innerText()) ?? '').includes('화환이나 난'))
   check('390: 오류 0', errors.length === 0, errors)
   await ctx.close()
 }

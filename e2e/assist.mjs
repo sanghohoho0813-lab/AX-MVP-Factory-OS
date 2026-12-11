@@ -69,6 +69,10 @@ function setEnv(over = {}) {
 /** 공급자에 간 요청 */
 const llm = []
 const answerFor = (sys, user = '') => {
+  // D-899 AI 가 알아들은 '시킬 말'(tag "시키기") — 지금 물은 말로만 고른다(앞선 대화에 남은 낱말에 끌려가지 않게)
+  const askedNow = user.split('[대표가 더 묻는 것]').at(-1) ?? ''
+  if (askedNow.includes('시킬말쓰기')) return { headline: '일정은 제가 직접 넣지 못해요. 아래 [바로 하기] 를 누르면 돼요.', items: [{ title: '내일 3시 한솔테크 미팅 일정에 넣어 줘', tag: '시키기' }, { title: '근거 한 줄', detail: '자료에 있어요' }], next: [] }
+  if (askedNow.includes('시킬말엉뚱')) return { headline: '축하 선물은 화환이나 난이 무난해요.', items: [{ title: '한솔테크 대표님께 축하 화환 주문해 줘', tag: '시키기' }], next: [] }
   // D-888 하지 않은 일을 했다고 답하는 AI — 화면이 그 답 아래에 '실제로는 바뀌지 않았어요' 를 붙이는지 본다
   if (user.includes('클레임시험')) return { headline: '벤처기업확인서를 한솔테크 서류함에 넣었습니다.', items: [], next: [] }
   // D-241 마케팅 — TOP5 기획(후보 번호 o1 · o2 · 번호 없는 것 하나) · 고른 기획 대본
@@ -521,6 +525,33 @@ await page.keyboard.press('Escape')
       await page.waitForTimeout(400)
       check('G D-893 업체 화면 AI 도우미: 파일 + "서류함에 넣어줘" → AI 부름 0 · 이 업체 화면 그대로(올린 뒤 맞춤 추천 탭으로 — 서류 올리기의 원래 동작) · 이 업체 서류함에 그 파일 · 붙인 칩은 비워짐', llm.length === n3 && (await inVault()) && page.url().includes('/ops/clients/cli_hansol') && urlBefore.includes('/ops/clients/cli_hansol') && (await page.getByTestId('ai-assist-files').count()) === 0, { calls: llm.length - n3, inVault: await inVault(), url: page.url(), chips: await page.getByTestId('ai-assist-files').count() })
       await shot(page, 'G-ask-vault')
+      // (D-899 는 이 묶음 맨 끝에 — [바로 하기] 가 화면을 옮긴다)
+      await page.goto(BASE + '/ops/clients/cli_hansol', { waitUntil: 'networkidle' })
+      await page.waitForTimeout(600)
+      await openTools(page)
+      if ((await page.getByTestId('ai-assist-ask').count()) === 0) await page.getByTestId('ai-assist-open').first().click()
+      await page.getByTestId('ai-assist-ask').waitFor({ timeout: 8000 }).catch(() => {})
+      // D-899 직접 물어본 답에 '시킬 말' 이 오면 — 규칙이 받을 수 있는 말만 답 아래 [바로 하기] · 항목 목록에는 안 섞임 · 못 읽는 말은 버림
+      const d3n = llm.length
+      await page.getByTestId('ai-assist-ask').fill('시킬말엉뚱 개업 축하로는 뭐가 무난할까')
+      await page.getByTestId('ai-assist-ask-send').click()
+      for (let i = 0; i < 40 && llm.length === d3n; i++) await page.waitForTimeout(250)
+      await page.waitForFunction(() => (document.querySelector('[data-testid="ai-assist-headline"]')?.textContent ?? '').includes('화환이나 난'), null, { timeout: 10000 }).catch(() => {})
+      const noneBtn = await page.getByTestId('ai-assist-do').count()
+      const d4n = llm.length
+      await page.getByTestId('ai-assist-ask').fill('시킬말쓰기 아까 말한 그거 알아서 좀 해놔')
+      await page.getByTestId('ai-assist-ask-send').click()
+      for (let i = 0; i < 40 && llm.length === d4n; i++) await page.waitForTimeout(250)
+      await page.getByTestId('ai-assist-do').first().waitFor({ timeout: 10000 }).catch(() => {})
+      const doTxt = await page.getByTestId('ai-assist-do').last().innerText().catch(() => '')
+      const itemsTxt = (await page.getByTestId('ai-assist-result').last().innerText().catch(() => '')) ?? ''
+      check("G D-899 직접 물어본 답의 '시킬 말' → 규칙이 받는 말만 [바로 하기 — 내일 3시 한솔테크 미팅 일정에 넣어 줘] · 항목 목록에는 '근거 한 줄' 만 · 못 읽는 말(화환 주문)은 단추 0 · 지시문에 [시킬 수 있는 말]", noneBtn === 0 && doTxt.includes('바로 하기') && doTxt.includes('내일 3시 한솔테크 미팅 일정에 넣어 줘') && itemsTxt.includes('근거 한 줄') && (itemsTxt.match(/내일 3시 한솔테크 미팅 일정에 넣어 줘/g) ?? []).length === 1 && (llm.at(-1)?.sys ?? '').includes('[시킬 수 있는 말]'), { noneBtn, doTxt, items: itemsTxt.slice(0, 200) })
+      await shot(page, 'G-ask-do')
+      const d5n = llm.length
+      await page.getByTestId('ai-assist-do').last().click()
+      await page.waitForURL(/\/assistant/, { timeout: 10000 }).catch(() => {})
+      await page.waitForTimeout(800)
+      check('G D-899 [바로 하기] → 그 말이 명령 길잡이로 넘어감(AI 비서 · 넣을 할 일 판 · AI 부름 0)', /\/assistant/.test(page.url()) && llm.length === d5n && ((await page.locator('body').innerText()) ?? '').includes('한솔테크 미팅'), { url: page.url(), calls: llm.length - d5n })
     }
   }
   await page.keyboard.press('Escape')

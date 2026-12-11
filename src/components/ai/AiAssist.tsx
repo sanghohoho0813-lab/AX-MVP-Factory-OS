@@ -26,6 +26,7 @@ import type { ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { commandHandoff } from '../../services/command/handoff'
+import { handDoSay } from '../../services/assistant/doSay'
 import { forgetSaid, lastSaid } from '../../services/command/followUp'
 import { useFollowHandoff } from '../home/useFollowHandoff'
 import { useLazyScreenSearch } from '../guide/useLazyScreenSearch'
@@ -33,7 +34,7 @@ import { useMicInput } from '../../lib/useMicInput'
 import { MicButton, MicCancel } from '../chat/MicButton'
 import { DictationBar } from '../chat/DictationBar'
 import { isAccountSide, isOperatorSide, reportAssistFail, type FailReport } from '../../services/aiAssist/failReport'
-import { AlertTriangle, ArrowRight, Brain, Check, ChevronDown, ClipboardList, Copy, ExternalLink, History, Loader2, Paperclip, RefreshCw, Send, Settings2, Sparkles, Wand2, X } from 'lucide-react'
+import { AlertTriangle, ArrowRight, Brain, Check, ChevronDown, ClipboardList, Copy, ExternalLink, History, Loader2, Paperclip, RefreshCw, Send, Settings2, Sparkles, Wand2, X, Play } from 'lucide-react'
 import { AuthContext } from '../../auth/authContext'
 import { useViewingPilot } from '../../auth/osAccess'
 import { useCustomerAudience } from '../../config/customerAudience'
@@ -881,6 +882,22 @@ function AssistPanel({
     }
   }
 
+  /** 이 말을 규칙(명령 길잡이)이 받아 넘길 수 있나 — 보내기와 [바로 하기](D-899)가 같은 읽기로. follow = 앞 말을 이어받아 읽을지 */
+  const handOf = (text: string, followLast: boolean) => {
+    const focusId = page === 'client' && scope.startsWith('client:') ? scope.slice('client:'.length) : ''
+    const focusOpts = focusId && title ? { clients: [{ id: focusId, companyName: title }], focusClientId: focusId } : {}
+    return commandHandoff(text, todayLocalDate(), { search: screens.search ? (q) => screens.search!(q, 3) : undefined, allowAssistant: !customerAud && !viewingPilot, toToday: customerAud || viewingPilot, basic: customerAud, skipVerdict: true, skipContent: typeof window !== 'undefined' && window.location.pathname.startsWith('/marketing'), ...(followLast ? { last: lastSaid() } : {}), ...focusOpts })
+  }
+  /**
+   * D-899 AI 가 알아들은 '시킬 말' — 직접 물어본 답(…​.ask · 자유 대화)에서, 이 판이 규칙으로 넘길 수 있는 말만 답 아래 [바로 하기] 로.
+   * 대표가 팀장 화면으로 볼 때는 저장 0 이라 내밀지 않는다.
+   */
+  const doSayFor = (t: HistoryEntry): string => {
+    if (viewingPilot || !(t.assistId.endsWith('.ask') || t.assistId === 'side.chat')) return ''
+    const dos = (t.run.structured ?? answerOf(t.run))?.dos ?? []
+    return dos.length ? handDoSay(dos.map((d) => unalias(d, t.aliases)), t.ask, (say) => !!handOf(say, false)) : ''
+  }
+
   const sendAsk = (override?: string) => {
     // D-743 파일만 넣고 보내도 — 이 화면 자료와 함께 정리해 달라는 물음으로
     const text = (override ?? ask).trim() || (files.length ? '넣은 파일을 이 화면 자료와 함께 핵심만 정리해 줘' : '')
@@ -895,9 +912,7 @@ function AssistPanel({
     }
     // D-761 말 한 마디로 일 시키기 — 화면 열기는 바로 · 할 일 · 급여 · 일정(· 마케팅 화면 밖에서는 콘텐츠)은 AI 비서가 이어서
     // D-782 업체 화면의 AI 도우미 — 이름을 말하지 않아도 이 업체 일로('2차 미팅으로 옮겨 줘' · '전화번호 …로 바꿔 줘'). 묻는 말은 이 판이 그대로 답한다
-    const focusId = page === 'client' && scope.startsWith('client:') ? scope.slice('client:'.length) : ''
-    const focusOpts = focusId && title ? { clients: [{ id: focusId, companyName: title }], focusClientId: focusId } : {}
-    const hand = files.length ? null : commandHandoff(text, todayLocalDate(), { search: screens.search ? (q) => screens.search!(q, 3) : undefined, allowAssistant: !customerAud && !viewingPilot, toToday: customerAud || viewingPilot, basic: customerAud, skipVerdict: true, skipContent: typeof window !== 'undefined' && window.location.pathname.startsWith('/marketing'), last: lastSaid(), ...focusOpts })
+    const hand = files.length ? null : handOf(text, true)
     if (hand) {
       setAsk('')
       follow(hand)
@@ -1044,6 +1059,8 @@ function AssistPanel({
                 onMarked={onMarked}
                 toast={showToast}
                 pinNode={isLive && !asking ? pinNode : null}
+                doSay={isLive && !asking && !running ? doSayFor(t) : ''}
+                onDo={(say) => sendAsk(say)}
               />
             </div>
           </LiveCtx.Provider>
@@ -1735,6 +1752,9 @@ function useTid() {
 
 interface ResultViewProps {
   entry: NonNullable<Shown>
+  /** D-899 AI 가 알아들은 '시킬 말' 가운데 이 판이 규칙으로 넘길 수 있는 한 문장('' = 없음) — 맨 끝 답에만 */
+  doSay?: string
+  onDo?: (say: string) => void
   stale: boolean
   /** 대화의 맨 끝 답 — [다시 만들기] · [더 잘 쓰는 모델로 다시] · 기록 줄은 맨 끝 답에만 */
   last: boolean
@@ -1759,7 +1779,7 @@ interface ResultViewProps {
 }
 
 /** 대화 한 번 — 내 말풍선(오른쪽) → (판정 줄) → AI 말풍선들(왼쪽: 한 줄 결론 · 접힌 항목 · 바로 할 일) → 단추 */
-function ResultView({ entry, stale, last, running, onRerun, better, onBetter, onClose, onCopied, onSaveItem, onSaved, ctx, itemActions, resultActions, record, defaultClientId, onRecorded, onMarked, toast, pinNode }: ResultViewProps) {
+function ResultView({ entry, stale, last, running, onRerun, better, onBetter, onClose, onCopied, onSaveItem, onSaved, ctx, itemActions, resultActions, record, defaultClientId, onRecorded, onMarked, toast, pinNode, doSay = '', onDo }: ResultViewProps) {
   const tid = useTid()
   const { run } = entry
   // D-244 별칭(영업자 A)은 보여 줄 때 실제 이름으로 — 이 브라우저에서만
@@ -1847,6 +1867,19 @@ function ResultView({ entry, stale, last, running, onRerun, better, onBetter, on
                 <p className="t-sub mt-1 break-keep font-semibold text-red-700" data-testid={tid('ai-assist-claim')}>
                   {CLAIM_NOTE}
                 </p>
+              ) : null}
+              {/* D-899 AI 가 알아들은 '시킬 말' — 규칙이 받을 수 있는 말만. 누르면 그 말이 사람이 적은 것과 같은 길(명령 길잡이)로 간다 */}
+              {doSay && onDo ? (
+                <button
+                  type="button"
+                  onClick={() => onDo(doSay)}
+                  className="tap t-sub mt-2 inline-flex min-h-11 max-w-full items-center gap-1.5 rounded-(--radius-control) border border-brand-600 bg-white px-3.5 text-left font-semibold break-keep text-brand-700 hover:bg-brand-50"
+                  data-testid={tid('ai-assist-do')}
+                  data-guide="fn-panel-do"
+                >
+                  <Play aria-hidden="true" className="size-4 shrink-0" />
+                  <span className="min-w-0">바로 하기 — {doSay}</span>
+                </button>
               ) : null}
             </BotBubble>
             {items.length > 0 && (

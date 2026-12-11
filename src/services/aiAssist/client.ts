@@ -80,6 +80,21 @@ export interface AssistAnswer {
   items: AssistItem[]
   next?: string[]
   caution?: string
+  /** D-899 AI 가 알아들은 '시킬 말'(답 항목 tag "시키기") — 항목 목록에서 떼어 여기에. 화면이 길잡이로 읽어 본 것만 [바로 하기] 로 쓴다 */
+  dos?: string[]
+}
+
+/**
+ * D-899 '시킬 말' 항목을 답 항목에서 뗀다 — 어느 화면이 그리든 '○○ 서류함 열어 줘' 같은 줄이 답 항목으로 섞여 보이지 않게(한 곳).
+ * 떼어 낸 말은 `dos` 에(이미 뗀 답은 그대로).
+ */
+const DO_TAG = /^(시키기|바로하기|시킬말)$/
+export function liftDos<T extends AssistAnswer | null | undefined>(a: T): T {
+  if (!a || !Array.isArray(a.items)) return a
+  const isDo = (i: AssistItem) => DO_TAG.test(String(i?.tag ?? '').replace(/\s+/g, ''))
+  if (!a.items.some(isDo)) return a
+  const said = a.items.filter(isDo).map((i) => String(i.title ?? '').trim().slice(0, 80)).filter(Boolean)
+  return { ...a, items: a.items.filter((i) => !isDo(i)), dos: [...(a.dos ?? []), ...said].slice(0, 3) }
 }
 
 export interface AssistRun {
@@ -422,7 +437,7 @@ export async function fetchAssistResult(requestId: string, signal?: AbortSignal)
   if (notJson(res)) return { state: 'error', error: new AssistError('not_deployed', MESSAGE.not_deployed) }
   try {
     const b = (await res.json()) as { run?: AssistRun }
-    return b && b.run ? { state: 'done', run: b.run } : { state: 'missing' }
+    return b && b.run ? { state: 'done', run: { ...b.run, structured: liftDos(b.run.structured) } } : { state: 'missing' }
   } catch {
     return { state: 'missing' }
   }
@@ -606,7 +621,8 @@ async function callAssistOnce(req: { requestId: string; assistId: string; page: 
   if (auto && isProvider(run.provider)) noteAutoPick({ weight: auto, provider: run.provider, model: String(run.model || choice?.model || ''), at: Date.now() })
   // 방금 답은 자동이 고른 것이 아니다(직접 고른 모델 · 이번 한 번만 다른 모델) — 앞의 '방금' 줄을 남겨 두지 않는다
   else if (lastAutoPick()) noteAutoPick(null)
-  return run
+  // D-899 '시킬 말' 항목은 답 항목에서 떼어 둔다(어느 화면이 그리든 항목으로 섞여 보이지 않게)
+  return { ...run, structured: liftDos(run.structured) }
 }
 
 export async function callAssist(req: { requestId: string; assistId: string; page: AssistPage; choice: { provider: ProviderId; model: string } | null; context: AssistContext; ask?: string; video?: AssistVideo; audio?: AssistAudio; skill?: string; signal?: AbortSignal; origin?: 'screen' | 'panel'; /** D-746 이 AI 일이 누구 일인지 — 'AI 한 일' 업체 꼬리표(주소에 업체가 없는 화면) */ tagClient?: string; onText?: (text: string) => void; /** D-741 안(1안 · 2안 …)마다 흐르는 본문 · D-742 안 이름(다 쓴 것만) — 글 쓰기 단추 */ onItems?: (bodies: string[], titles: string[]) => void }): Promise<AssistRun> {

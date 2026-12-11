@@ -51,6 +51,10 @@ export interface HomeTurn {
   cut?: boolean
   /** D-730 "기억해 줘: …" 로 AI 비서 기억 창고에 넣은 글 */
   remembered?: string
+  /** D-899 AI 가 알아들은 '시킬 말' — 길잡이가 읽어 본 한 문장('' = 읽어 봤는데 쓸 말이 없음 · 없음 = 아직 안 읽어 봄) */
+  doSay?: string
+  /** D-899 그 말이 읽기만 하는 한 장이라 그 자리에서 바로 보여 줬다 */
+  doAuto?: boolean
 }
 
 export interface HomeAskState {
@@ -346,6 +350,11 @@ export function rateTurn(id: string, vote: { up: true } | { up: false; reason: D
 /** D-502 말한 사정을 업체에 기록했다 */
 export function markTalkSaved(id: string): void {
   commit((cur) => cur.map((t) => (t.id === id && t.talk ? { ...t, talk: { ...t.talk, saved: true } } : t)))
+}
+
+/** D-899 그 줄의 '시킬 말' 을 길잡이로 읽어 본 결과(한 번만 읽는다 — 새로 고쳐도 다시 실행하지 않게 적어 둔다) */
+export function markDoSay(id: string, say: string, auto: boolean): void {
+  commit((cur) => cur.map((t) => (t.id === id ? { ...t, doSay: say, ...(auto ? { doAuto: true } : {}) } : t)))
 }
 
 /** D-499 '다음에 할 일' 한 줄을 할 일로 넣었다 */

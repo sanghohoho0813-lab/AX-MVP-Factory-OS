@@ -408,6 +408,22 @@ export const FUNCTION_GUIDES: Readonly<Record<string, FunctionGuide>> = {
     effect: '사업자등록증 한 장만 올려도 그 회사 기준으로 답이 나와요.',
     next: '한 번에 올릴 수 있는 서류 수를 늘려요.',
   },
+  'fn-home-do': {
+    label: '바로 하기',
+    menu: 'today',
+    what: 'AI 가 알아들은 일을 OS 가 대신 해요 — 일정 넣기 · 서류함 열기 · 돈 적기 같은 일이에요.',
+    why: 'AI 는 자료를 직접 바꾸지 못해서, 알아들은 말을 OS 에 넘겨 실제로 하게 했어요.',
+    effect: '누르면 단추에 적힌 말 그대로 OS 가 받아요. 보기만 하는 일은 누르지 않아도 결과가 같이 나와요.',
+    next: '여러 일을 한 번에 이어서 하는 것도 살펴볼게요.',
+  },
+  'fn-panel-do': {
+    label: '바로 하기(오른쪽 대화)',
+    menu: 'top',
+    what: 'AI 도우미가 알아들은 일을 OS 가 대신 해요 — 단추에 적힌 말이 그대로 넘어가요.',
+    why: 'AI 는 자료를 직접 바꾸지 못해서, 알아들은 말을 OS 에 넘겨 실제로 하게 했어요.',
+    effect: '누르면 일정 넣기 · 화면 열기 같은 일이 바로 이어져요.',
+    next: '이 판 안에서 결과까지 보이게 하는 것을 살펴볼게요.',
+  },
   'fn-today-notices': {
     label: '보낼 안내',
     menu: 'today',

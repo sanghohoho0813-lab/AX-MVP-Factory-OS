@@ -120,6 +120,7 @@ export function unaliasAnswer(a: AssistAnswer | null, aliases: Record<string, st
     headline: unalias(a.headline, aliases),
     items: a.items.map((it) => ({ ...it, title: unalias(it.title, aliases), detail: t(it.detail), tag: t(it.tag), when: t(it.when), amount: t(it.amount), body: t(it.body), outline: it.outline?.map((o) => unalias(o, aliases)) })),
     next: a.next?.map((n) => unalias(n, aliases)),
+    ...(a.dos ? { dos: a.dos.map((d) => unalias(d, aliases)) } : {}),
     caution: t(a.caution),
   }
 }

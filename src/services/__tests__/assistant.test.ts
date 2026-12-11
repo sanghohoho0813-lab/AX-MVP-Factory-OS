@@ -795,5 +795,41 @@ const mem = (id: string, text: string, extra: Partial<Memory> = {}): Memory => (
   check('D-897 첫 문장이 안 읽히면 다음 문장(둘까지만)', doSayOf(['알 수 없는 말이에요', '서류 덜 받은 업체 어디야', '오늘 브리핑해 줘'], '서류 안 온 데가 어디더라', ctx)?.say === '서류 덜 받은 업체 어디야')
 }
 
+// ---------- D-899 [바로 하기] 를 오늘 대화창 · 오른쪽 AI 도우미에도 — 모든 계정(구독 고객 포함)에 열린 말만 · 답 항목에서 떼기 ----------
+{
+  const { doSayOf, handDoSay } = await import('../assistant/doSay')
+  const { liftDos } = await import('../aiAssist/client')
+  const { answerOf } = await import('../aiAssist/looseJson')
+  const { planCommand } = await import('../command/router')
+  const { normalizeClientOps } = await import('../clientOpsService')
+  const { COMMON_DO_SAYS, ASSISTANT_DO_SAYS } = (await import('../../../api/_ai/assists.js')) as { COMMON_DO_SAYS: string[]; ASSISTANT_DO_SAYS: string[] }
+  const cl = [normalizeClientOps({ id: 'cli_hansol', companyName: '한솔테크(주)', contactPhone: '010-2345-6789' })]
+  const owner = { today: '2026-12-11', clients: cl, aliases: {} }
+  const basic = { ...owner, basic: true }
+  // 오늘 대화창 · 오른쪽 판의 보기 — 대표 계정 · 구독 고객 계정 길잡이가 모두 읽고, 고객에게 닫힌 화면으로 가지 않는다
+  const said = COMMON_DO_SAYS.map((x) => x.replace(/○○/g, '한솔테크'))
+  const closed = (x: string, c: typeof basic) => {
+    const p = planCommand(x, c) as { kind: string; ask?: { kind?: string } } | null
+    return !p || (p.kind === 'account' && p.ask?.kind === 'closed')
+  }
+  const badOwner = said.filter((x) => closed(x, owner as typeof basic))
+  const badBasic = said.filter((x) => closed(x, basic))
+  check('D-899 [시킬 수 있는 말](오늘 대화창 · 오른쪽 판) — 대표 · 구독 고객 길잡이가 하나하나 읽고 닫힌 화면으로 가지 않는다', COMMON_DO_SAYS.length >= 20 && badOwner.length === 0 && badBasic.length === 0, { badOwner, badBasic })
+  check('D-899 그 보기는 AI 비서 보기의 부분이다(모듈 · 판정 · 설계서 · 지원사업 · 말하기 대본은 뺐다)', COMMON_DO_SAYS.every((x) => ASSISTANT_DO_SAYS.includes(x)) && !COMMON_DO_SAYS.some((x) => /제안|정책자금|청년|지원사업|대본/.test(x)))
+  // 구독 고객 계정 — AI 가 닫힌 화면으로 가는 말을 내도 버린다
+  check('D-899 구독 고객 계정: 닫힌 화면으로 가는 시킬 말은 버린다 · 열린 일은 그대로', doSayOf(['한솔테크 정책자금 열어 줘'], '거기 자금 되나 봐줘', basic, { noFiles: true }) === null && doSayOf(['한솔테크 전화번호 뭐야'], '거기 연락처 좀', basic, { noFiles: true })?.auto === true && !!doSayOf(['한솔테크 정책자금 열어 줘'], '거기 자금 화면 좀', owner, { noFiles: true }))
+  const noFile = doSayOf(['한솔테크 서류 올리기 창 열어 줘'], '이거 거기다 넣어', owner, { noFiles: true, hasFile: true })
+  const withFile = doSayOf(['한솔테크 서류 올리기 창 열어 줘'], '이거 거기다 넣어', owner, { hasFile: true })
+  check("D-899 오늘 대화창 · 오른쪽 판은 붙인 파일을 넘기는 길로 읽지 않는다(그 업체 서류함을 여는 말로 — 올린 서류는 답 아래 단추가 한다) · AI 비서는 서류 올리기 창으로", noFile?.plan?.kind === 'open' && noFile.auto === false && !!withFile && withFile.plan === null, { noFile: noFile?.plan?.kind, withFile: withFile?.plan })
+  // 답 항목에서 떼기 — 어느 화면이 그리든 '시킬 말' 이 항목으로 섞여 보이지 않는다
+  const lifted = liftDos({ headline: 'h', items: [{ title: '근거', detail: 'x' }, { title: ' 한솔테크 서류함 열어 줘 ', tag: '시키기' }], next: ['n'] } as never) as { items: { title: string }[]; dos?: string[]; next?: string[] }
+  check('D-899 답에서 tag "시키기" 항목을 떼어 dos 로(나머지 항목 · next 는 그대로 · 두 번 떼도 같음)', lifted.items.length === 1 && lifted.items[0].title === '근거' && lifted.dos?.join('|') === '한솔테크 서류함 열어 줘' && lifted.next?.length === 1 && liftDos(lifted as never) === (lifted as never))
+  const loose = answerOf({ structured: null, raw: JSON.stringify({ headline: 'h', items: [{ title: '오늘 브리핑해 줘', tag: '시키기' }, { title: '근거', detail: 'y' }] }) } as never)
+  check('D-899 서버 모양 검사에서 떨어져 너그럽게 읽은 답도 같은 곳에서 뗀다', loose?.items.length === 1 && loose.dos?.[0] === '오늘 브리핑해 줘')
+  // 오른쪽 판 — 판이 넘길 수 있는 말만 · 물은 말 그대로 · 지우기 · 보내기는 아님
+  const takes = (x: string) => !!planCommand(x, owner)
+  check('D-899 오른쪽 판: 넘길 수 있는 첫 문장만 · 물은 말 그대로는 버림 · 지우기 · 보내기는 내밀지 않음', handDoSay(['모르는 말', '한솔테크 서류함 열어 줘'], '서류 좀 보자', takes) === '한솔테크 서류함 열어 줘' && handDoSay(['한솔테크 서류함 열어 줘'], '한솔테크 서류함 열어 줘!', takes) === '' && handDoSay(['한솔테크 삭제해 줘'], '거기 없애', () => true) === '' && handDoSay(['고객한테 문자 보내 줘'], '문자 좀', () => true) === '')
+}
+
 console.log(`\nassistant: ${passed} passed, ${failed} failed`)
 if (failed > 0) process.exit(1)

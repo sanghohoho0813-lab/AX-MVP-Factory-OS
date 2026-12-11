@@ -373,7 +373,7 @@ const tagOf = (t: string | undefined): 'doc' | 'memory' | 'todo' | 'do' | 'other
 
 export function splitAnswer(a: AssistAnswer | null, fallback = ''): SplitAnswer {
   const items = a?.items ?? []
-  const out: SplitAnswer = { body: (a?.headline ?? '').trim() || fallback.trim(), docs: [], memories: [], todos: [], others: [], next: (a?.next ?? []).map((n) => n.trim()).filter(Boolean).slice(0, 3), caution: (a?.caution ?? '').trim(), dos: [] }
+  const out: SplitAnswer = { body: (a?.headline ?? '').trim() || fallback.trim(), docs: [], memories: [], todos: [], others: [], next: (a?.next ?? []).map((n) => n.trim()).filter(Boolean).slice(0, 3), caution: (a?.caution ?? '').trim(), dos: (a?.dos ?? []).map((d) => String(d).trim().slice(0, 80)).filter(Boolean) }
   items.forEach((it, index) => {
     const k = tagOf(it.tag)
     if (k === 'doc' && (it.body ?? '').trim()) out.docs.push(it)

@@ -7,6 +7,7 @@
  *  - answerOf: run.structured 가 있으면 그대로, 없으면 run.raw 를 looseJson 으로 읽어 { headline, items } 모양으로.
  */
 import type { AssistAnswer, AssistItem, AssistRun } from './client'
+import { liftDos } from './client'
 
 function tryParse(t: string): unknown {
   try {
@@ -94,18 +95,18 @@ function itemOf(v: unknown): AssistItem | null {
 
 /** 읽은 답 — 서버가 검사를 통과시킨 것(structured) 먼저, 아니면 원문(raw)을 너그럽게. 항목이 하나도 없으면 null */
 export function answerOf(run: Pick<AssistRun, 'structured' | 'raw'>): AssistAnswer | null {
-  if (run.structured && Array.isArray(run.structured.items) && run.structured.items.length) return run.structured
+  if (run.structured && Array.isArray(run.structured.items) && run.structured.items.length) return liftDos(run.structured)
   const v = looseJson(run.raw)
   if (!v || typeof v !== 'object' || Array.isArray(v)) return run.structured ?? null
   const o = v as Record<string, unknown>
   const items = (Array.isArray(o.items) ? o.items : []).map(itemOf).filter((x): x is AssistItem => !!x)
   if (!items.length) return run.structured ?? null
-  return {
+  return liftDos({
     headline: str(o.headline),
     items,
     next: Array.isArray(o.next) ? o.next.map(str).filter(Boolean) : [],
     caution: str(o.caution) || undefined,
-  }
+  })
 }
 
 /** 원문 JSON 묶음 그대로(항목 모양이 아닌 답 — 예: { components: [...] }) */
