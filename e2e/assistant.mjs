@@ -90,6 +90,8 @@ const ANSWER_CLIENT_ASK = { headline: '한솔테크는 다음 달 고용지원�
 // D-897 AI 가 알아들은 '시킬 말'(tag "시키기") — 읽기만 하는 말 · 쓰는 말 · 길잡이가 못 읽는 말
 const ANSWER_DO_READ = { headline: '한솔테크 대표님 번호는 아래에서 바로 볼 수 있어요.', items: [{ title: '한솔테크 전화번호 뭐야', tag: '시키기' }], next: ['한솔테크 전화번호 뭐야', '한솔테크 할 일 뭐 있어'] }
 const ANSWER_DO_WRITE = { headline: '일정은 제가 직접 넣지 못해요 — 아래 [바로 하기] 를 누르면 OS 가 넣어요.', items: [{ title: '“내일 3시 한솔테크 미팅 일정에 넣어 줘.”', tag: '시키기' }], next: ['내일 3시 한솔테크 미팅 일정에 넣어 줘', '다른 날로 잡아 줘'] }
+// D-901 여러 걸음 — 읽기 · 쓰기 · (쓴 뒤에 볼) 읽기
+const ANSWER_DO_MULTI = { headline: '세 가지를 차례대로 할 수 있어요 — 번호는 아래에 바로 나오고, 나머지는 [바로 하기] 를 차례대로 눌러 주세요.', items: [{ title: '한솔테크 전화번호 뭐야', tag: '시키기' }, { title: '“내일 3시 한솔테크 미팅 일정에 넣어 줘.”', tag: '시키기' }, { title: '내일 일정 뭐 있어', tag: '시키기' }], next: ['내일 일정 뭐 있어', '다른 날로 잡아 줘'] }
 const ANSWER_DO_NONE = { headline: '축하 선물은 화환이나 난이 무난해요.', items: [{ title: '한솔테크 대표님께 축하 화환 주문해 줘', tag: '시키기' }], next: [] }
 const ANSWER_CLAIM = { headline: '벤처기업확인서를 한솔테크 서류함으로 이동했습니다.', items: [], next: [] }
 const ANSWER_PLAIN = { headline: '네, 기억하고 있어요 — 첫 상담은 무료로 하신다고 하셨죠.', items: [], next: [] }
@@ -119,7 +121,7 @@ globalThis.fetch = async (input, init = {}) => {
     if (slow) await new Promise((r) => setTimeout(r, slow))
     // 지금 물은 말([대표가 더 묻는 것] 뒤)로만 답을 고른다 — 앞선 대화에 나온 말에 끌려가지 않게
     const asked = user.split('[대표가 더 묻는 것]').at(-1) ?? ''
-    const ans = sys.includes('(threads.write') ? ANSWER_THREADS : sys.includes('(client.ask') ? ANSWER_CLIENT_ASK : !sys.includes('(assistant.chat') ? { headline: '다른 단추', items: [] } : asked.includes('어떻게 됐어') ? ANSWER_CLAIM : asked.includes('시킬말읽기') ? ANSWER_DO_READ : asked.includes('시킬말쓰기') ? ANSWER_DO_WRITE : asked.includes('시킬말엉뚱') ? ANSWER_DO_NONE : asked.includes('할일제안') ? { headline: '통화 내용을 정리했어요. 다음 주 미팅을 할 일로 넣을까요?', items: [], next: ['할 일로 넣어 줘'] } : asked.includes('녹취') ? ANSWER_ATT : asked.includes('정책자금') ? ANSWER_MAIN : ANSWER_PLAIN
+    const ans = sys.includes('(threads.write') ? ANSWER_THREADS : sys.includes('(client.ask') ? ANSWER_CLIENT_ASK : !sys.includes('(assistant.chat') ? { headline: '다른 단추', items: [] } : asked.includes('어떻게 됐어') ? ANSWER_CLAIM : asked.includes('시킬말여럿') ? ANSWER_DO_MULTI : asked.includes('시킬말읽기') ? ANSWER_DO_READ : asked.includes('시킬말쓰기') ? ANSWER_DO_WRITE : asked.includes('시킬말엉뚱') ? ANSWER_DO_NONE : asked.includes('할일제안') ? { headline: '통화 내용을 정리했어요. 다음 주 미팅을 할 일로 넣을까요?', items: [], next: ['할 일로 넣어 줘'] } : asked.includes('녹취') ? ANSWER_ATT : asked.includes('정책자금') ? ANSWER_MAIN : ANSWER_PLAIN
     return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(ans) }] }, finishReason: 'STOP' }], usageMetadata: { promptTokenCount: 3100, candidatesTokenCount: 420 } }), { status: 200 })
   }
   if (/\/models(\?|$)/.test(url)) return new Response(JSON.stringify({ models: [], data: [] }), { status: 200 })
@@ -711,6 +713,46 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   await send(page, '시킬말엉뚱 개업 축하로는 뭐가 무난할까')
   await page.waitForTimeout(500)
   check('Z4 길잡이가 못 읽는 시킬 말은 버림 — [바로 하기] 0 · 결과 한 장 0 · 답 글은 그대로', (await page.getByTestId('as-do').count()) === 0 && (await page.getByTestId('as-do-auto').count()) === 0 && (await page.getByTestId('as-cmd').count()) === nD4 && (await page.getByTestId('as-thread').innerText()).includes('화환이나 난이 무난해요'))
+
+  // D-901 여러 걸음 이어 하기 — 한꺼번에 시킨 일을 AI 가 차례대로 고쳐 주면: 앞쪽 읽기는 그 자리에서 한 장 · 쓰는 일부터는 [바로 하기 1 · 2] 한 번씩(누른 걸음은 사라진다)
+  await page.getByTestId('as-new').click()
+  const cM = chatCalls()
+  const nM = await page.getByTestId('as-cmd').count()
+  const jM0 = await page.evaluate(() => (JSON.parse(localStorage.getItem('axmvp.v1.ops_journal_entries') ?? '[]')).length)
+  await send(page, '시킬말여럿 아까 말한 것들 순서대로 알아서 좀 해놔')
+  await page.waitForFunction((n) => document.querySelectorAll('[data-testid="as-cmd"]').length > n, nM, { timeout: 15000 }).catch(() => undefined)
+  const m1card = await page.getByTestId('as-cmd').last().innerText().catch(() => '')
+  const m1auto = await page.getByTestId('as-do-auto').last().innerText().catch(() => '')
+  const m1btns = await page.getByTestId('as-do').allInnerTexts()
+  const jM1 = await page.evaluate(() => (JSON.parse(localStorage.getItem('axmvp.v1.ops_journal_entries') ?? '[]')).length)
+  check('ZM1 세 걸음 — 첫 읽기(전화번호)는 그 자리에서 한 장 · 쓰는 일부터는 [바로 하기 1 — 일정 넣기] · [바로 하기 2 — 내일 일정](쓴 뒤에 볼 읽기도 단추) · 아직 아무것도 안 넣음 · AI 부름 1', m1card.includes('010-2345-6789') && m1auto.includes('한솔테크 전화번호 뭐야') && m1auto.includes('차례대로') && m1btns.length === 2 && /바로 하기 1 — 내일 3시 한솔테크 미팅 일정에 넣어 줘/.test(m1btns[0]) && /바로 하기 2 — 내일 일정 뭐 있어/.test(m1btns[1]) && jM1 === jM0 && (await page.getByTestId('as-cmd').count()) === nM + 1 && chatCalls() === cM + 1, { m1auto, m1btns, cards: (await page.getByTestId('as-cmd').count()) - nM, calls: chatCalls() - cM })
+  const m1next = await page.getByTestId('as-next').innerText().catch(() => '')
+  check('ZM1b 걸음으로 내민 말은 다음에 누를 말에서 빠짐 · 옆 넘침 0', !m1next.includes('내일 일정 뭐 있어') && (await overflowX(page)) <= 0, m1next)
+  await shot(page, 'pc-do-steps')
+  // 1번(쓰는 일) → 넣을 할 일 판 → [넣기] → 할 일 한 줄 · 1번 단추는 사라지고 2번만 남는다
+  await page.getByTestId('as-do').first().click()
+  await page.getByTestId('home-ask-cmd').waitFor({ timeout: 8000 }).catch(() => undefined)
+  if (await page.getByTestId('home-ask-cmd-save').count()) await page.getByTestId('home-ask-cmd-save').click()
+  await page.waitForFunction((n) => (JSON.parse(localStorage.getItem('axmvp.v1.ops_journal_entries') ?? '[]')).length > n, jM0, { timeout: 8000 }).catch(() => undefined)
+  const jM2 = await page.evaluate(() => JSON.parse(localStorage.getItem('axmvp.v1.ops_journal_entries') ?? '[]'))
+  const m2btns = await page.getByTestId('as-do').allInnerTexts()
+  check('ZM2 [바로 하기 1] → 길잡이가 받아 할 일 한 줄(한솔테크 미팅) · 누른 걸음은 사라지고 [바로 하기 2] 만 남음 · AI 부름 0', jM2.length === jM0 + 1 && jM2.some((e) => String(e.content ?? '').includes('한솔테크 미팅')) && m2btns.length === 1 && /바로 하기 2 — 내일 일정 뭐 있어/.test(m2btns[0]) && chatCalls() === cM + 1, { added: jM2.length - jM0, m2btns, calls: chatCalls() - cM })
+  // 2번(읽기) → 내일 일정 한 장에 방금 넣은 미팅이 보인다 · 단추 0
+  const nM2 = await page.getByTestId('as-cmd').count()
+  await page.getByTestId('as-do').first().click()
+  await page.waitForFunction((n) => document.querySelectorAll('[data-testid="as-cmd"]').length > n, nM2, { timeout: 15000 }).catch(() => undefined)
+  const m3card = await page.getByTestId('as-cmd').last().innerText().catch(() => '')
+  check('ZM3 [바로 하기 2] → 내일 일정 한 장에 방금 넣은 한솔테크 미팅(넣은 뒤에 봐서 맞는 한 장) · 남은 단추 0 · AI 부름 0', m3card.includes('한솔테크 미팅') && (await page.getByTestId('as-do').count()) === 0 && chatCalls() === cM + 1, { m3: m3card.slice(0, 200), left: await page.getByTestId('as-do').count(), calls: chatCalls() - cM })
+  await shot(page, 'pc-do-steps-done')
+  // 새로 고쳐도 누른 걸음은 다시 나오지 않는다(그 답에 적어 둔다)
+  const mUrl = page.url()
+  await page.goto(mUrl.includes('?c=') ? mUrl : BASE + '/assistant', { waitUntil: 'networkidle' })
+  if (!mUrl.includes('?c=')) {
+    await openList(page)
+    await page.getByTestId('as-list-row').first().click()
+  }
+  await page.getByTestId('as-thread').waitFor({ timeout: 15000 }).catch(() => undefined)
+  check('ZM4 새로 고쳐도 누른 걸음의 단추는 다시 나오지 않음', (await page.getByTestId('as-do').count()) === 0 && (await page.getByTestId('as-thread').innerText()).includes('세 가지를 차례대로'), await page.getByTestId('as-do').count())
 
   // D-715 녹취록 · 서류 아무 형식이나 — 워드(서류함과 같은 읽기 부품) · 자막(번호 · 시각 줄 빼고) · 녹음 파일은 안내 한 줄
   await page.getByTestId('as-new').click()

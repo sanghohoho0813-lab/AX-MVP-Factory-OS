@@ -46,6 +46,25 @@ export interface DoSayOptions {
   noFiles?: boolean
 }
 
+/** 시킬 말 한 문장을 길잡이로 읽어 본다 — 못 읽으면 null(버린다) */
+function readOne(raw: string, asked: string, ctx: PlanContext, o: DoSayOptions): DoSay | null {
+  const say = cleanDoSay(raw)
+  if (say.length < 3 || say.length > 60) return null
+  if (norm(say) === asked) return null
+  // 붙인 파일을 서류함 · 새 업체 등록으로 — 파일이 있는 대화에서만(없으면 '서류함' 을 분명히 말한 말만 · vault 가 그렇게 읽는다)
+  if (!o.noFiles && fileAsk(say, { hasFile: false, hasEarlier: !!o.hasFile, recent: !!o.hasFile })) return { say, auto: false, plan: null }
+  const plan = planCommand(say, ctx)
+  if (plan) {
+    // 지우기 · 보내기 안내 한 장('여기서 지우세요')은 시킬 말이 아니다 — AI 답이 이미 말로 안내한다
+    if (plan.kind === 'refuse' || plan.kind === 'help') return null
+    // D-899 구독 고객 계정 — 닫힌 화면 · 기능으로 가는 말('아직 열려 있지 않아요' 한 장)은 내밀지 않는다
+    if (plan.kind === 'account' && plan.ask.kind === 'closed') return null
+    return { say, auto: readOnly(plan) && runnable(plan), plan }
+  }
+  if (o.opensScreen?.(say)) return { say, auto: false, plan: null }
+  return null
+}
+
 /**
  * AI 가 낸 시킬 말 가운데 길잡이가 읽는 첫 문장.
  * 사람이 한 말과 같은 문장은 버린다(그 말은 이미 길잡이가 못 읽어 AI 로 온 것이다 — 같은 말을 되돌려 주면 제자리를 돈다).
@@ -53,22 +72,50 @@ export interface DoSayOptions {
 export function doSayOf(dos: readonly string[], question: string, ctx: PlanContext, o: DoSayOptions = {}): DoSay | null {
   const asked = norm(question)
   for (const raw of dos.slice(0, 2)) {
-    const say = cleanDoSay(raw)
-    if (say.length < 3 || say.length > 60) continue
-    if (norm(say) === asked) continue
-    // 붙인 파일을 서류함 · 새 업체 등록으로 — 파일이 있는 대화에서만(없으면 '서류함' 을 분명히 말한 말만 · vault 가 그렇게 읽는다)
-    if (!o.noFiles && fileAsk(say, { hasFile: false, hasEarlier: !!o.hasFile, recent: !!o.hasFile })) return { say, auto: false, plan: null }
-    const plan = planCommand(say, ctx)
-    if (plan) {
-      // 지우기 · 보내기 안내 한 장('여기서 지우세요')은 시킬 말이 아니다 — AI 답이 이미 말로 안내한다
-      if (plan.kind === 'refuse' || plan.kind === 'help') continue
-      // D-899 구독 고객 계정 — 닫힌 화면 · 기능으로 가는 말('아직 열려 있지 않아요' 한 장)은 내밀지 않는다
-      if (plan.kind === 'account' && plan.ask.kind === 'closed') continue
-      return { say, auto: readOnly(plan) && runnable(plan), plan }
-    }
-    if (o.opensScreen?.(say)) return { say, auto: false, plan: null }
+    const hit = readOne(raw, asked, ctx, o)
+    if (hit) return hit
   }
   return null
+}
+
+/**
+ * D-901 여러 걸음 — 한꺼번에 여러 일을 시킨 말을 AI 가 차례대로 고쳐 준 것(셋까지 · 같은 말은 한 번).
+ * 길잡이가 읽는 문장만 남긴다(못 읽는 걸음은 버리고 나머지는 한다).
+ */
+export function doSaysOf(dos: readonly string[], question: string, ctx: PlanContext, o: DoSayOptions = {}): DoSay[] {
+  const asked = norm(question)
+  const out: DoSay[] = []
+  for (const raw of dos.slice(0, 3)) {
+    const hit = readOne(raw, asked, ctx, o)
+    if (hit && !out.some((x) => norm(x.say) === norm(hit.say))) out.push(hit)
+  }
+  return out
+}
+
+/**
+ * D-901 걸음 나누기 — 차례를 지킨다.
+ *   앞쪽의 읽기만 하는 걸음 → 그 자리에서 바로 보여 준다(`shown`)
+ *   첫 '쓰는 일 · 화면 이동' 부터는 모두 한 번씩 누르게(`taps`) — 뒤에 오는 읽기도(쓴 뒤에 봐야 맞는 한 장이다: '일정 넣고 그날 일정 보여 줘')
+ */
+export function splitSteps(steps: readonly DoSay[]): { shown: DoSay[]; taps: DoSay[] } {
+  const cut = steps.findIndex((x) => !x.auto)
+  return cut < 0 ? { shown: [...steps], taps: [] } : { shown: steps.slice(0, cut), taps: steps.slice(cut) }
+}
+
+/**
+ * D-901 아직 안 한 걸음(차례대로).
+ *   누른 걸음(`done` — 그 답에 적어 둔다 · 쓰는 일은 판이 받아 대화에 말이 안 남는다) · 그 답 뒤에 그 말을 한 걸음은 뺀다
+ *   그 답 뒤에 다른 말을 했으면 → 0(이야기가 넘어갔다 — 지난 단추를 남겨 두지 않는다 · 한 번 누르는 판의 대답 '응 · 아니' 는 다른 말이 아니다)
+ */
+export function stepsLeft(steps: readonly string[], done: readonly number[], later: readonly string[], isAnswer: (text: string) => boolean = () => false): string[] {
+  const keys = steps.map(norm)
+  const said = new Set<string>()
+  for (const t of later) {
+    const k = norm(t)
+    if (keys.includes(k)) said.add(k)
+    else if (!isAnswer(t)) return []
+  }
+  return steps.filter((x, i) => !done.includes(i) && !said.has(norm(x)))
 }
 
 /**
@@ -88,8 +135,8 @@ export function handDoSay(dos: readonly string[], question: string, takes: (say:
 }
 
 /** [바로 하기] 와 같은 말은 '다음에 누를 말' 에서 뺀다(같은 단추가 두 번 보이지 않게) */
-export function withoutDoSay(next: readonly string[], say: string | undefined): string[] {
-  if (!say) return [...next]
-  const k = norm(say)
-  return next.filter((n) => norm(n) !== k)
+export function withoutDoSay(next: readonly string[], say: string | readonly string[] | undefined): string[] {
+  const keys = (typeof say === 'string' ? [say] : [...(say ?? [])]).filter(Boolean).map(norm)
+  if (!keys.length) return [...next]
+  return next.filter((n) => !keys.includes(norm(n)))
 }

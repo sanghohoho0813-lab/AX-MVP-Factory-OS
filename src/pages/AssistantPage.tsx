@@ -72,7 +72,7 @@ import { AUDIO_FILE_MAX_BYTES, AUDIO_FILE_MAX_SEC, audioCostOf, audioDurationOf 
 import { keepableUnread, ATTACH_ACCEPT, ATTACH_MAX_BYTES, ATTACH_PDF_PAGES, AUDIO_HINT, attachFailText, attachReadOf, cleanAttachText } from '../services/assistant/attach'
 import { attachFileOf, keepAttachFile } from '../services/assistant/attachFiles'
 import { claimsAction, fileAsk, vaultTarget } from '../services/assistant/vault'
-import { doSayOf } from '../services/assistant/doSay'
+import { doSaysOf, splitSteps, stepsLeft } from '../services/assistant/doSay'
 import { handNewClientDocs, type HandoffDoc } from '../services/docHandoff'
 import { docCompanyFrom } from '../services/docTarget'
 import type { DocBatchSummary } from '../services/docAutoAnalyze'
@@ -844,9 +844,10 @@ export function AssistantPage() {
       //   쓰는 일 · 화면을 옮기는 일은 답 아래 [바로 하기] 한 번(AI 가 잘못 알아들었을 수 있다 — 실행은 언제나 같은 길잡이 · 같은 화면 함수)
       const fileTalk = attach.length > 0 || prior.some((m) => (m.attachments?.length ?? 0) > 0)
       const findScreen = screens.search
-      const doSay = moduleResult
-        ? null
-        : doSayOf(split.dos, question, planCtx, { hasFile: fileTalk, opensScreen: (said) => !!findScreen && !!openCommandTarget(said, (q) => findScreen(q, 3).filter((h) => !h.path.startsWith('/guide?'))) })
+      const doSteps = moduleResult
+        ? []
+        : doSaysOf(split.dos, question, planCtx, { hasFile: fileTalk, opensScreen: (said) => !!findScreen && !!openCommandTarget(said, (q) => findScreen(q, 3).filter((h) => !h.path.startsWith('/guide?'))) })
+      const doSay = doSteps.length === 1 ? doSteps[0] : null
       let doCard: CommandResult | null = null
       if (doSay?.auto && runnable(doSay.plan)) {
         try {
@@ -854,6 +855,27 @@ export function AssistantPage() {
         } catch {
           doCard = null
         }
+      }
+      // D-901 여러 걸음 — 차례를 지킨다: 앞쪽의 읽기만 하는 걸음은 그 자리에서 한 장씩 · 첫 쓰는 일(화면 이동)부터는 한 번씩 누르게
+      //   (뒤에 오는 읽기도 눌러서 — '일정 넣고 그날 일정 보여 줘' 는 넣은 뒤에 봐야 맞는 한 장이다)
+      const stepCards: { say: string; card: CommandResult }[] = []
+      const stepTaps: string[] = []
+      if (doSteps.length > 1) {
+        const parts = splitSteps(doSteps)
+        for (const st of parts.shown) {
+          let card: CommandResult | null = null
+          if (runnable(st.plan)) {
+            try {
+              card = await runCommand(st.plan, cmdOpts())
+            } catch {
+              card = null
+            }
+          }
+          // 못 보여 준 걸음은 버리지 않고 누르게 남긴다
+          if (card) stepCards.push({ say: st.say, card })
+          else stepTaps.push(st.say)
+        }
+        stepTaps.push(...parts.taps.map((x) => x.say))
       }
       // D-788 답도 소리로 — 켜 둔 사람만 · 첫 두 문장(모듈 결과 한 장을 이미 읽었으면 겹쳐 읽지 않는다)
       if (!moduleResult) speakResult(answerSpeech(split.body))
@@ -890,6 +912,8 @@ export function AssistantPage() {
         // D-883 AI 는 OS 의 자료를 바꾸지 못한다 — '넣었습니다 · 옮겼습니다' 라고 답하면 화면이 한 줄을 붙인다(모듈이 한 일의 설명은 빼고)
         ...(!moduleResult && claimsAction(split.body) ? { claim: true as const } : {}),
         ...(doSay ? { doSay: doSay.say, ...(doCard ? { doAuto: true as const } : {}) } : {}),
+        ...(stepCards.length ? { doShown: stepCards.map((x) => x.say) } : {}),
+        ...(stepTaps.length ? { doSteps: stepTaps } : {}),
       }
       conv = withMessage(currentConv(conv.id) ?? conv, botMsg, nowIso())
       putConv(conv)
@@ -900,6 +924,13 @@ export function AssistantPage() {
         putConv(conv)
         lastSay.current[conv.id] = { q: doSay.say, at: Date.now() }
         rememberSaid(doSay.say)
+      }
+      if (stepCards.length) {
+        for (const x of stepCards) conv = withMessage(conv, { id: `m_${generateId()}`, role: 'assistant', text: x.card.title, at: nowIso(), command: x.card, note: `AI 가 알아들은 말 “${x.say}” · 모듈 계산(규칙)` }, nowIso())
+        putConv(conv)
+        const lastShown = stepCards[stepCards.length - 1].say
+        lastSay.current[conv.id] = { q: lastShown, at: Date.now() }
+        rememberSaid(lastShown)
       }
       job.done({ detail: '답했어요' })
       // 문서를 만들었으면 오른쪽 판에 바로 연다(Claude 처럼) — 지금 그 대화를 보고 있을 때만
@@ -1040,6 +1071,15 @@ export function AssistantPage() {
       })()
     },
     ask: (t) => void send(t, []),
+    // D-901 여러 걸음 가운데 하나 — 누른 걸음을 그 답에 적어 두고(단추가 사라진다) 그 말을 길잡이로 보낸다(실행은 말로 시킨 것과 같은 길)
+    doStep: (msgId, say) => {
+      const m = findMsg(msgId)
+      const i = (m?.doSteps ?? []).indexOf(say)
+      if (!m || i < 0 || busy) return
+      const next = replaceMessage(active, msgId, { doDone: [...(m.doDone ?? []), i] }, nowIso())
+      putConv(next)
+      void send(say, [], next)
+    },
     copy: (t) => void copyText(t).then((ok) => showToast(ok ? '복사했어요' : '복사하지 못했어요')),
     retry,
     // D-720 마지막 답 다시 쓰기 — 같은 물음 · 같은 첨부로 새 답(기억은 겹치면 안 넣음)
@@ -1443,8 +1483,21 @@ export function AssistantPage() {
             </div>
           ) : (
             <div className="mx-auto flex max-w-3xl flex-col gap-4 px-3 py-4 sm:px-5">
-              {active.messages.map((m) =>
-                m.role === 'user' ? <UserMessage key={m.id} m={m} onEdit={m.id === lastUserId && !busy && !blocked ? () => editLast(m.id) : undefined} /> : <AssistantMessage key={m.id} m={m} memories={memories} last={m.id === lastBot?.id && !busy} act={act} sentNote={m.note} />,
+              {active.messages.map((m, i) =>
+                m.role === 'user' ? (
+                  <UserMessage key={m.id} m={m} onEdit={m.id === lastUserId && !busy && !blocked ? () => editLast(m.id) : undefined} />
+                ) : (
+                  <AssistantMessage
+                    key={m.id}
+                    m={m}
+                    memories={memories}
+                    last={m.id === lastBot?.id && !busy}
+                    act={act}
+                    sentNote={m.note}
+                    // D-901 여러 걸음 — 아직 안 한 걸음만(그 답 뒤에 한 말로 센다 · 다른 이야기로 넘어갔으면 0)
+                    steps={m.doSteps?.length && !m.old && !busy ? stepsLeft(m.doSteps, m.doDone ?? [], active.messages.slice(i + 1).filter((x) => x.role === 'user' && !x.old).map((x) => x.text), (t) => confirmSay(t) !== null) : undefined}
+                  />
+                ),
               )}
               {busy && busy.convId === active.id && busy.preview ? (
                 // D-740 답이 흐른다 — 쓰는 동안 본문을 그대로(끝나면 문서 카드 · 기억 · 할 일이 붙은 답으로 바뀜)

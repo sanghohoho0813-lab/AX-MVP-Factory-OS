@@ -23,6 +23,8 @@ export interface AnswerActions {
   undoMemory: (msgId: string, memoryId: string) => void
   addTodo: (msgId: string, index: number) => void
   ask: (text: string) => void
+  /** D-901 여러 걸음 가운데 하나를 누름 — 그 걸음을 한 것으로 적고 그 말을 보낸다 */
+  doStep?: (msgId: string, say: string) => void
   copy: (text: string) => void
   retry: (msgId: string) => void
   /** D-720 마지막 답 [다시 쓰기] — 같은 물음으로 새 답(이 답은 지움) */
@@ -56,7 +58,7 @@ export function UserMessage({ m, onEdit }: { m: ChatMessage; /** D-720 마지막
   )
 }
 
-export function AssistantMessage({ m, memories, last, act, sentNote }: { m: ChatMessage; memories: readonly Memory[]; last: boolean; act: AnswerActions; sentNote?: string }) {
+export function AssistantMessage({ m, memories, last, act, sentNote, steps }: { m: ChatMessage; memories: readonly Memory[]; last: boolean; act: AnswerActions; sentNote?: string; /** D-901 아직 안 한 걸음(차례대로) */ steps?: readonly string[] }) {
   const [moreOpen, setMoreOpen] = useState(false)
   // D-761 말로 시킨 모듈 결과(규칙 계산) — 회색 '도우미' 결과 한 장(AI 답은 다음 줄에 따로)
   if (m.command)
@@ -80,7 +82,7 @@ export function AssistantMessage({ m, memories, last, act, sentNote }: { m: Chat
     )
   }
   const s = splitAnswer(m.answer ?? null, m.text)
-  const nextSays = withoutDoSay(s.next, m.doSay)
+  const nextSays = withoutDoSay(s.next, [m.doSay ?? '', ...(m.doShown ?? []), ...(m.doSteps ?? [])])
   const saved = new Set(m.memoryIds ?? [])
   const savedMems = memories.filter((x) => saved.has(x.id))
   const done = new Set(m.doneTodos ?? [])
@@ -192,6 +194,36 @@ export function AssistantMessage({ m, memories, last, act, sentNote }: { m: Chat
           <Play aria-hidden="true" className="size-4 shrink-0" />
           <span className="min-w-0">바로 하기 — {m.doSay}</span>
         </button>
+      ) : null}
+      {/* D-901 여러 걸음 — 앞쪽의 읽기만 하는 걸음은 이미 아래에 한 장씩 나왔고, 쓰는 일부터는 차례대로 한 번씩 누르게(누른 걸음은 사라진다) */}
+      {m.doShown?.length ? (
+        <p className="t-meta w-full break-keep text-slate-500" data-testid="as-do-auto">
+          이렇게 알아들었어요 — {m.doShown.map((x) => `“${x}”`).join(' · ')} · 결과는 아래{m.doSteps?.length ? ' · 나머지는 차례대로 눌러 주세요' : ''}
+        </p>
+      ) : null}
+      {steps?.length ? (
+        <div className="flex w-full flex-col items-start gap-1.5" data-testid="as-do-steps" data-left={steps.length}>
+          {steps.map((say, i) => {
+            const total = m.doSteps?.length ?? 0
+            const n = (m.doSteps ?? []).indexOf(say) + 1
+            return (
+              <button
+                key={say}
+                type="button"
+                onClick={() => (act.doStep ? act.doStep(m.id, say) : act.ask(say))}
+                className={`tap t-sub inline-flex min-h-11 max-w-full items-center gap-1.5 rounded-(--radius-control) border bg-white px-3.5 text-left font-semibold break-keep ${i === 0 ? 'border-brand-600 text-brand-700 hover:bg-brand-50' : 'border-slate-200 text-slate-700 hover:bg-slate-50'}`}
+                data-testid="as-do"
+                data-step={n}
+                data-guide="fn-assistant-do"
+              >
+                <Play aria-hidden="true" className="size-4 shrink-0" />
+                <span className="min-w-0">
+                  바로 하기{total > 1 ? ` ${n}` : ''} — {say}
+                </span>
+              </button>
+            )
+          })}
+        </div>
       ) : null}
       {last && nextSays.length ? (
         <div className="flex w-full flex-wrap gap-1.5" data-testid="as-next">

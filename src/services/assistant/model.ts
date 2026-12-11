@@ -75,6 +75,12 @@ export interface ChatMessage {
   doSay?: string
   /** D-897 그 말이 읽기만 하는 한 장이라 그 자리에서 바로 보여 줬다(단추 대신 '이렇게 알아들었어요' 한 줄) */
   doAuto?: true
+  /** D-901 여러 걸음 — 그 자리에서 바로 보여 준 말(읽기만 하는 앞쪽 걸음) */
+  doShown?: string[]
+  /** D-901 여러 걸음 — 한 번씩 누를 말(쓰는 일 · 화면 이동부터 끝까지 · 차례대로). 남은 걸음은 그 뒤에 한 말로 센다(`stepsLeft`) */
+  doSteps?: string[]
+  /** D-901 누른 걸음 차례(doSteps 의 자리) — 누르면 그 단추는 사라진다 */
+  doDone?: number[]
 }
 
 export interface Conversation {

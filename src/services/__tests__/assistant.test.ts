@@ -795,6 +795,37 @@ const mem = (id: string, text: string, extra: Partial<Memory> = {}): Memory => (
   check('D-897 첫 문장이 안 읽히면 다음 문장(둘까지만)', doSayOf(['알 수 없는 말이에요', '서류 덜 받은 업체 어디야', '오늘 브리핑해 줘'], '서류 안 온 데가 어디더라', ctx)?.say === '서류 덜 받은 업체 어디야')
 }
 
+// ---------- D-901 여러 걸음 이어 하기 — 차례를 지킨다(앞쪽 읽기는 바로 · 첫 쓰는 일부터는 한 번씩) · 남은 걸음 세기 ----------
+{
+  const { doSaysOf, splitSteps, stepsLeft, withoutDoSay } = await import('../assistant/doSay')
+  const { normalizeClientOps } = await import('../clientOpsService')
+  const { confirmSay } = await import('../command/confirmSay')
+  const { ASSISTANT_INSTRUCTION } = (await import('../../../api/_ai/assists.js')) as { ASSISTANT_INSTRUCTION: string[] }
+  const cl = [normalizeClientOps({ id: 'cli_hansol', companyName: '한솔테크(주)', contactPhone: '010-2345-6789' }), normalizeClientOps({ id: 'cli_daum', companyName: '다움에너지' })]
+  const ctx = { today: '2026-12-11', clients: cl, aliases: {} }
+  const Q = '거기 서류 남은 거 보고 내일 세 시 미팅 잡고 내일 뭐 있는지도 봐줘'
+  const three = doSaysOf(['한솔테크 서류 뭐 남았어', '“내일 3시 한솔테크 미팅 일정에 넣어 줘.”', '내일 일정 뭐 있어', '오늘 브리핑해 줘'], Q, ctx)
+  check('D-901 시킬 말 셋까지 · 차례 그대로 · 따옴표 · 마침표 뗌(넷째는 읽지 않음)', three.map((x) => x.say).join(' | ') === '한솔테크 서류 뭐 남았어 | 내일 3시 한솔테크 미팅 일정에 넣어 줘 | 내일 일정 뭐 있어', three.map((x) => x.say))
+  const parts = splitSteps(three)
+  check('D-901 걸음 나누기 — 앞쪽의 읽기만 하는 걸음은 바로 · 첫 쓰는 일부터는 뒤의 읽기까지 한 번씩 누르게(넣은 뒤에 봐야 맞는 한 장)', parts.shown.map((x) => x.say).join('|') === '한솔테크 서류 뭐 남았어' && parts.taps.map((x) => x.say).join('|') === '내일 3시 한솔테크 미팅 일정에 넣어 줘|내일 일정 뭐 있어' && parts.taps[1].auto === true)
+  const reads = splitSteps(doSaysOf(['한솔테크 서류 뭐 남았어', '한솔테크 전화번호 뭐야'], '거기 서류랑 번호', ctx))
+  check('D-901 모두 읽기만 하는 걸음이면 모두 바로(누를 것 0)', reads.shown.length === 2 && reads.taps.length === 0)
+  const mixed = doSaysOf(['한솔테크 대표님께 화환 주문해 줘', '한솔테크 서류 뭐 남았어', '한솔테크 서류 뭐 남았어.', '한솔테크 삭제해 줘'], '화환 보내고 서류도 봐줘', ctx)
+  check('D-901 못 읽는 걸음 · 같은 말 · 지우라는 말은 버리고 나머지는 한다', mixed.length === 1 && mixed[0].say === '한솔테크 서류 뭐 남았어', mixed.map((x) => x.say))
+  check('D-901 사람이 한 말 그대로인 걸음은 버린다', doSaysOf(['한솔테크 서류 뭐 남았어', '내일 일정 뭐 있어'], '한솔테크 서류 뭐 남았어?', ctx).map((x) => x.say).join('|') === '내일 일정 뭐 있어')
+  // 남은 걸음 — 누른 걸음 · 그 뒤에 한 말로 센다
+  const S = ['내일 3시 한솔테크 미팅 일정에 넣어 줘', '내일 일정 뭐 있어']
+  const yes = (t: string) => confirmSay(t) !== null
+  check('D-901 아직 아무것도 안 눌렀으면 둘 다 남음', stepsLeft(S, [], [], yes).length === 2)
+  check('D-901 첫 걸음을 누르면(쓰는 일 — 대화에 말이 안 남는다) 둘째만 남음', stepsLeft(S, [0], [], yes).join('|') === '내일 일정 뭐 있어')
+  check("D-901 한 번 누르는 판의 대답('응 · 아니')은 다른 말이 아니다 — 남은 걸음 그대로", stepsLeft(S, [0], ['응'], yes).join('|') === '내일 일정 뭐 있어' && stepsLeft(S, [0], ['아니'], yes).length === 1)
+  check('D-901 둘째 걸음(읽기)을 눌러 그 말이 대화에 남으면 0', stepsLeft(S, [0], ['내일 일정 뭐 있어'], yes).length === 0 && stepsLeft(S, [0, 1], [], yes).length === 0)
+  check('D-901 그 답 뒤에 다른 말을 했으면 남은 걸음 0(지난 단추를 남겨 두지 않는다)', stepsLeft(S, [0], ['한솔테크 매출 얼마야'], yes).length === 0 && stepsLeft(S, [], ['아 그건 됐고 다른 얘기'], yes).length === 0)
+  check('D-901 걸음으로 내민 말은 다음에 누를 말에서 뺀다(여럿)', withoutDoSay(['내일 일정 뭐 있어', '다른 날로 잡아 줘', '한솔테크 서류 뭐 남았어'], ['', '한솔테크 서류 뭐 남았어', ...S]).join('|') === '다른 날로 잡아 줘')
+  const inst = ASSISTANT_INSTRUCTION.join('\n')
+  check('D-901 지시문 — 보통 하나 · 한꺼번에 여러 일을 시켰을 때만 차례대로 셋까지(한 항목에 한 문장)', /보통 한 답에 하나/.test(inst) && /한꺼번에 여러 일을 시켰을 때만/.test(inst) && /차례대로 셋까지/.test(inst))
+}
+
 // ---------- D-899 [바로 하기] 를 오늘 대화창 · 오른쪽 AI 도우미에도 — 모든 계정(구독 고객 포함)에 열린 말만 · 답 항목에서 떼기 ----------
 {
   const { doSayOf, handDoSay } = await import('../assistant/doSay')
