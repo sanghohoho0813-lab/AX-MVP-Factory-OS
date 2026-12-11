@@ -495,6 +495,8 @@ export function normalizeClientOps(value: Partial<ClientOpsRecord> & LegacyShape
       documents[key] ??= defaultDocument()
       if (!v) continue
       documents[key] = { ...documents[key], ...v }
+      // D-896 파일이 있는 칸은 늘 받음 — 체크를 풀어 '안 받음' 으로 남은 예전 기록도 읽을 때 바로잡는다(첨부가 있는데 안 받음일 수 없다)
+      if (documents[key].fileName && !documents[key].received) documents[key] = { ...documents[key], received: true }
     }
   } else {
     for (const d of customDocuments) documents[d.key] ??= defaultDocument()
@@ -1125,9 +1127,13 @@ export function withDocument(
       [key]: { ...prev, ...patch, uploadedAt, updatedAt: now },
     },
   }
+  // D-896 대표(2026-12-11): "첨부가 돼 있는데 체크가 해제된다고 안 받음으로 처리되면 안 되지 절대로" — 파일이 남아 있으면 어떤 길로 불러도 받음 그대로
+  const merged = out.documents[key]
+  const received = merged.fileName ? true : merged.received
+  if (received !== merged.received) out = { ...out, documents: { ...out.documents, [key]: { ...merged, received } } }
   const label = documentMetaOf(record, key).label
-  if (patch.received !== undefined && patch.received !== prev.received) {
-    out = withActivity(out, 'document', documentReceivedText(key, patch.received, label))
+  if (received !== (prev?.received ?? false)) {
+    out = withActivity(out, 'document', documentReceivedText(key, received, label))
   }
   if (patch.fileName && patch.fileName !== prev.fileName) {
     out = withActivity(out, 'document', documentFileText(key, patch.fileName, label))

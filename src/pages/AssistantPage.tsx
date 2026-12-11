@@ -72,6 +72,7 @@ import { AUDIO_FILE_MAX_BYTES, AUDIO_FILE_MAX_SEC, audioCostOf, audioDurationOf 
 import { keepableUnread, ATTACH_ACCEPT, ATTACH_MAX_BYTES, ATTACH_PDF_PAGES, AUDIO_HINT, attachFailText, attachReadOf, cleanAttachText } from '../services/assistant/attach'
 import { attachFileOf, keepAttachFile } from '../services/assistant/attachFiles'
 import { claimsAction, fileAsk, vaultTarget } from '../services/assistant/vault'
+import { doSayOf } from '../services/assistant/doSay'
 import { handNewClientDocs, type HandoffDoc } from '../services/docHandoff'
 import { docCompanyFrom } from '../services/docTarget'
 import type { DocBatchSummary } from '../services/docAutoAnalyze'
@@ -450,7 +451,8 @@ export function AssistantPage() {
         ...failed.map((x) => ({ label: x.fileName, value: `못 올림 — ${x.reason}` })),
       ],
       ...(notes.length ? { notes } : {}),
-      links: [{ label: `${saved.companyName} 서류함 열기`, path: `/ops/clients/${encodeURIComponent(saved.id)}?tab=docs` }],
+      // D-895 넣은 칸으로 바로(서류함 처음 다섯 칸 밖이어도 그 칸이 펼쳐져 보인다)
+      links: [{ label: `${saved.companyName} 서류함 열기`, path: `/ops/clients/${encodeURIComponent(saved.id)}?tab=docs${placed.find((x) => x.key)?.key ? `&doc=${encodeURIComponent(placed.find((x) => x.key)!.key!)}` : ''}` }],
       // 넣은 뒤에 흔히 묻는 말(누르면 질문칸에) — 규칙이 바로 답한다
       says: [`${saved.companyName} 만료되는 서류 뭐 있어`, `${saved.companyName} 서류 뭐 남았어`],
     })
@@ -795,11 +797,13 @@ export function AssistantPage() {
     const abort = new AbortController()
     setBusyOf(conv.id, () => ({ convId: conv.id, startedAt: Date.now(), sent: null, abort }))
     const ask = question || '첨부한 글을 정리해 줘'
+    /** 모듈을 돌릴 때 넘기는 것 — 말로 시킨 것 · AI 가 알아들은 시킬 말(D-897)이 같은 값으로 */
+    const cmdOpts = () => ({ workspaceId: ws, today, clients, records: clients, usable: (k: string) => featureUsable(ent, k), loadMoney, loadGrants: () => loadGrantNotices(ws), loadUploads: () => loadUploadWaiting(ws), sender: senderLine, loadJournal: async () => journal, source: 'assistant' as const, path: `/assistant?c=${conv.id}`, seenIf: () => mountedRef.current && activeIdRef.current === conv.id && document.visibilityState === 'visible' })
     // 모듈 결과 — 대화에 '도우미' 결과 한 장으로 먼저(AI 를 못 써도 답이 비지 않게)
     let moduleResult: CommandResult | null = null
     if (runnable(plan)) {
       try {
-        moduleResult = await runCommand(plan, { workspaceId: ws, today, clients, records: clients, usable: (k: string) => featureUsable(ent, k), loadMoney, loadGrants: () => loadGrantNotices(ws), loadUploads: () => loadUploadWaiting(ws), sender: senderLine, loadJournal: async () => journal, source: 'assistant', path: `/assistant?c=${conv.id}`, seenIf: () => mountedRef.current && activeIdRef.current === conv.id && document.visibilityState === 'visible' })
+        moduleResult = await runCommand(plan, cmdOpts())
       } catch {
         moduleResult = null
       }
@@ -836,6 +840,21 @@ export function AssistantPage() {
       setBusyOf(conv.id, (b) => (b ? { ...b, sent: ctx.sent } : b))
       const res = await runTurn(ctx, moduleResult ? `${ask}\n(위 '모듈 계산 결과' 의 숫자 · 글은 그대로 두고, 무엇부터 하면 좋은지 · 조심할 점만 짧게 덧붙여 줘)` : ask, abort.signal, (t) => setBusyOf(conv.id, (b) => (b ? { ...b, preview: t } : b)))
       const split = splitAnswer(res.answer, '')
+      // D-897 AI 가 알아들은 '시킬 말' — 길잡이(규칙)가 읽을 수 있을 때만 쓴다. 읽기만 하는 한 장은 그 자리에서 바로 보여 주고,
+      //   쓰는 일 · 화면을 옮기는 일은 답 아래 [바로 하기] 한 번(AI 가 잘못 알아들었을 수 있다 — 실행은 언제나 같은 길잡이 · 같은 화면 함수)
+      const fileTalk = attach.length > 0 || prior.some((m) => (m.attachments?.length ?? 0) > 0)
+      const findScreen = screens.search
+      const doSay = moduleResult
+        ? null
+        : doSayOf(split.dos, question, planCtx, { hasFile: fileTalk, opensScreen: (said) => !!findScreen && !!openCommandTarget(said, (q) => findScreen(q, 3).filter((h) => !h.path.startsWith('/guide?'))) })
+      let doCard: CommandResult | null = null
+      if (doSay?.auto && runnable(doSay.plan)) {
+        try {
+          doCard = await runCommand(doSay.plan, cmdOpts())
+        } catch {
+          doCard = null
+        }
+      }
       // D-788 답도 소리로 — 켜 둔 사람만 · 첫 두 문장(모듈 결과 한 장을 이미 읽었으면 겹쳐 읽지 않는다)
       if (!moduleResult) speakResult(answerSpeech(split.body))
       // 기억 — 답이 고른 것 + "기억해 줘: …" (이미 있는 것 · 겹침 빼고 · 첨부면 '배운 것')
@@ -870,9 +889,17 @@ export function AssistantPage() {
         note: sentLine(ctx.sent),
         // D-883 AI 는 OS 의 자료를 바꾸지 못한다 — '넣었습니다 · 옮겼습니다' 라고 답하면 화면이 한 줄을 붙인다(모듈이 한 일의 설명은 빼고)
         ...(!moduleResult && claimsAction(split.body) ? { claim: true as const } : {}),
+        ...(doSay ? { doSay: doSay.say, ...(doCard ? { doAuto: true as const } : {}) } : {}),
       }
       conv = withMessage(currentConv(conv.id) ?? conv, botMsg, nowIso())
       putConv(conv)
+      if (doSay && doCard) {
+        // 읽기만 하는 한 장 — AI 답 바로 아래에(규칙 계산 그대로 · 이어 묻는 말은 이 말을 이어받는다)
+        conv = withMessage(currentConv(conv.id) ?? conv, { id: `m_${generateId()}`, role: 'assistant', text: doCard.title, at: nowIso(), command: doCard, note: `AI 가 알아들은 말 “${doSay.say}” · 모듈 계산(규칙)` }, nowIso())
+        putConv(conv)
+        lastSay.current[conv.id] = { q: doSay.say, at: Date.now() }
+        rememberSaid(doSay.say)
+      }
       job.done({ detail: '답했어요' })
       // 문서를 만들었으면 오른쪽 판에 바로 연다(Claude 처럼) — 지금 그 대화를 보고 있을 때만
       if (split.docs.length && activeIdRef.current === conv.id) setPanel({ kind: 'doc', msgId: botMsg.id, index: 0 })

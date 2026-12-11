@@ -211,6 +211,19 @@ page.on('pageerror', (e) => errors.push(String(e)))
 
 await page.goto(`${BASE}/ops/clients/${CID}?tab=docs`, { waitUntil: 'networkidle' })
 await page.waitForTimeout(1200)
+// D-896 서류 칸은 모두 한 줄(상태 · 이름 · 파일 단추 · [펼쳐보기]) — 파일 이름 · 안내 글 · 지우기는 펼친 뒤에 보인다
+const openAllDocs = async () => {
+  if (await page.getByTestId('docs-show-all').count()) await page.getByTestId('docs-show-all').click()
+  for (;;) {
+    const b = page.locator('[data-testid^="doc-open-"][aria-expanded="false"]').first()
+    if ((await b.count()) === 0) break
+    await b.click()
+  }
+  await page.waitForTimeout(200)
+}
+const cardHeights = await page.locator('[data-doc-card]').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().height)))
+check('D-896 한 줄 칸: 높이가 모두 같다 · 받은 칸은 접힌 채로도 [미리보기] 단추 · 초록 \'받음\'', cardHeights.length >= 3 && new Set(cardHeights).size === 1 && (await page.getByRole('button', { name: '사업자등록증 미리보기' }).count()) >= 1 && (await page.locator('[data-doc-card="businessRegistration"] [data-state="got"]').count()) === 1, cardHeights.join(','))
+await openAllDocs()
 const text = (await page.locator('main').innerText().catch(() => '')) ?? ''
 check('클라우드 모드: 업체 서류 탭이 열린다', text.includes('사업자등록증.pdf') && text.includes('현장사진.png') && text.includes('용역계약서.hwp'), text.slice(0, 300))
 
@@ -317,6 +330,7 @@ check('다시 분류 후: 졸업증명서 새 칸에 같은 보관함 경로 · 
 check('다시 분류 후: 만료됨 사라짐', !((await page.locator('main').innerText()) ?? '').includes('만료됨'))
 
 // 파일 지우기 — 서류함에서만 빠지고 보관함 파일은 그대로
+await openAllDocs()
 await page.getByTestId(`doc-remove-${gradCell?.key}`).click()
 await page.getByTestId(`doc-remove-${gradCell?.key}-yes`).click()
 await page.waitForTimeout(1200)

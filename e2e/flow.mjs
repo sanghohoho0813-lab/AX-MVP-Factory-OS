@@ -135,10 +135,14 @@ for (const [w, mob] of [[1440, false], [390, true]]) {
   // D-146: 대표자 휴대폰번호는 서류가 아니다(개요 연락처) — 서류함에 없다
   check(`서류 탭: 대표자 휴대폰번호 칸 없음(D-146) ${tag}`, !main.includes('대표자 휴대폰번호'))
   check(`서류 탭: 지금 필요 없는 안 받은 서류는 설명 줄을 접는다 ${tag}`, main.includes('공동인증서 전달') && !main.includes('비밀번호는 이 시스템에 저장하지 마세요'))
-  check(`서류 탭: 지금 필요한 서류는 설명까지 ${tag}`, main.includes('대부분의 기관이 3개월 이내 발급본을'))
-  await page.getByLabel('공동인증서 전달 받음').check()
+  // D-896 모든 칸이 한 줄 — 지금 필요한 서류의 설명도 [펼쳐보기] 뒤에
+  check(`서류 탭: 지금 필요한 서류도 한 줄(설명은 펼친 뒤) ${tag}`, !main.includes('대부분의 기관이 3개월 이내 발급본을'))
+  await page.getByRole('button', { name: '공동인증서 전달 펼쳐보기' }).click()
+  await page.waitForTimeout(300)
+  check(`서류 탭: 펼치면 설명 · [받음으로 표시] ${tag}`, ((await page.locator('main').innerText()) ?? '').includes('비밀번호는 이 시스템에 저장하지 마세요') && (await page.getByRole('button', { name: '공동인증서 전달 받음으로 표시' }).count()) === 1)
+  await page.getByRole('button', { name: '공동인증서 전달 받음으로 표시' }).click()
   await page.waitForTimeout(500)
-  check(`서류 탭: 받음을 켜면 그 줄이 펼쳐진다(메모 칸) ${tag}`, ((await page.locator('main').innerText()) ?? '').includes('비밀번호는 이 시스템에 저장하지 마세요'))
+  check(`서류 탭: 받음으로 표시하면 초록 '받음' · 메모 칸 ${tag}`, (await page.locator('[data-doc-card="jointCertificate"] [data-state="got"]').count()) === 1 && ((await page.locator('[data-doc-card="jointCertificate"]').innerText()) ?? '').includes('보관 위치'))
 
   /* 8 (4묶음) 할 일 프리셋 — 이미 적은 글이 있으면 앞에 붙는다 */
   await page.goto(BASE + '/', { waitUntil: 'networkidle' })

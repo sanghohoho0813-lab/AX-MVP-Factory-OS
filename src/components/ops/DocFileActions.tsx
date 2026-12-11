@@ -24,6 +24,7 @@ export function DocFileActions({
   fileName,
   onReplace,
   iconOnly = false,
+  collapse = false,
 }: {
   /** 서류 이름 — 단추 이름에 붙는다('사업자등록증 미리보기') */
   label: string
@@ -33,6 +34,8 @@ export function DocFileActions({
   onReplace?: () => void
   /** D-627 접힌 서류 칸 — 글 없이 아이콘만(이름은 마우스 · 화면 읽기로) */
   iconOnly?: boolean
+  /** D-896 한 줄 서류 칸 — 칸이 좁으면(@container 28rem 아래) 단추 하나만(받은 서류 = 미리보기 · 안 받은 서류 = 파일 첨부), 나머지는 펼친 뒤에 */
+  collapse?: boolean
 }) {
   const { showToast } = useToast()
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
@@ -44,6 +47,8 @@ export function DocFileActions({
   /** 아이콘만일 때 글은 화면 읽기에만 · 마우스에는 이름 */
   const txt = (t: string) => (iconOnly ? <span className="sr-only">{t}</span> : t)
   const tip = (t: string) => offTitle ?? (iconOnly ? t : undefined)
+  /** 좁은 칸에서 숨길 단추(둘째부터) */
+  const second = collapse ? 'hidden @[28rem]:inline-flex' : ''
 
   const signed = async (): Promise<string | null> => {
     try {
@@ -85,29 +90,30 @@ export function DocFileActions({
 
   return (
     <>
-      <span className="flex flex-wrap items-center gap-1.5" data-file-actions={label}>
+      <span className={`flex items-center ${iconOnly ? 'gap-1' : 'flex-wrap gap-1.5'}`} data-file-actions={label}>
         {hasFile && kind && (
           <Button variant="secondary" size="sm" aria-label={`${label} 미리보기`} disabled={off} title={tip('미리보기')} onClick={() => void preview()}>
             <Eye aria-hidden="true" className="size-3.5" /> {txt('미리보기')}
           </Button>
         )}
         {hasFile && (
-          <Button variant="secondary" size="sm" aria-label={`${label} 새 창에서 열기`} disabled={off} title={tip('새 창에서 열기')} onClick={() => void openNew()}>
+          <Button variant="secondary" size="sm" className={kind ? second : ''} aria-label={`${label} 새 창에서 열기`} disabled={off} title={tip('새 창에서 열기')} onClick={() => void openNew()}>
             <ExternalLink aria-hidden="true" className="size-3.5" /> {txt('새 창에서 열기')}
           </Button>
         )}
         {hasFile && (
-          <Button variant="secondary" size="sm" aria-label={`${label} 내려받기`} disabled={off} title={tip('내려받기')} onClick={() => void download()}>
+          <Button variant="secondary" size="sm" className={second} aria-label={`${label} 내려받기`} disabled={off} title={tip('내려받기')} onClick={() => void download()}>
             <Download aria-hidden="true" className="size-3.5" /> {txt('내려받기')}
           </Button>
         )}
         {onReplace && (
-          <Button variant="ghost" size="sm" aria-label={`${label} ${fileName ? '파일 교체' : '파일 첨부'}`} disabled={off} title={iconOnly ? (fileName ? '파일 교체' : '파일 첨부') : undefined} onClick={onReplace}>
+          <Button variant="ghost" size="sm" className={hasFile ? second : ''} aria-label={`${label} ${fileName ? '파일 교체' : '파일 첨부'}`} disabled={off} title={iconOnly ? (fileName ? '파일 교체' : '파일 첨부') : undefined} onClick={onReplace}>
             <Upload aria-hidden="true" className="size-3.5" /> {txt(fileName ? '파일 교체' : '파일 첨부')}
           </Button>
         )}
       </span>
-      {hasFile && !kind && !off && (
+      {/* D-896 한 줄 칸(아이콘만)에서는 안내 줄을 그리지 않는다 — 칸 높이가 달라진다(펼친 칸의 큰 단추 아래에는 그대로) */}
+      {hasFile && !kind && !off && !iconOnly && (
         <span className="t-meta block break-keep text-slate-500">이 형식(HWP · 압축 등)은 여기서 미리 볼 수 없습니다 — 새 창에서 열거나 내려받으세요.</span>
       )}
       {previewUrl && <FilePreviewModal label={label} fileName={fileName} url={previewUrl} onClose={() => setPreviewUrl(null)} onOpenNew={() => void openNew()} onDownload={() => void download()} />}

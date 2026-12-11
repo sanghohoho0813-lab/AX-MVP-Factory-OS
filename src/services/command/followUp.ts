@@ -152,7 +152,7 @@ function fixCores(t: string): string[] | null {
 }
 
 /** 묻는 말(읽기만 하는 답)인가 — 이어받아 다시 물어도 아무것도 바뀌지 않는 갈래 */
-const readOnly = (p: CommandPlan | null): boolean =>
+export const readOnly = (p: CommandPlan | null): boolean =>
   !!p &&
   (p.kind === 'schedule' || p.kind === 'money' || p.kind === 'week' || p.kind === 'history' || p.kind === 'inbox' || p.kind === 'notices' || p.kind === 'brief' || p.kind === 'list' || p.kind === 'grants' || p.kind === 'design' || p.kind === 'calc' || p.kind === 'now' || (p.kind === 'client' && (p.ask.kind === 'info' || p.ask.kind === 'text')))
 

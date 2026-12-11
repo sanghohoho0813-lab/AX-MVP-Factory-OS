@@ -87,6 +87,10 @@ const ANSWER_THREADS = {
 // D-728 업체 화면 오른쪽 AI 도우미 직접 물음의 답
 const ANSWER_CLIENT_ASK = { headline: '한솔테크는 다음 달 고용지원금 신청부터 보세요.', items: [], next: [] }
 // D-883 하지 않은 일을 했다고 말하는 답(실제로 겪은 것) — 화면이 그 답 아래에 '실제로는 바뀌지 않았어요' 를 붙이는지
+// D-897 AI 가 알아들은 '시킬 말'(tag "시키기") — 읽기만 하는 말 · 쓰는 말 · 길잡이가 못 읽는 말
+const ANSWER_DO_READ = { headline: '한솔테크 대표님 번호는 아래에서 바로 볼 수 있어요.', items: [{ title: '한솔테크 전화번호 뭐야', tag: '시키기' }], next: ['한솔테크 전화번호 뭐야', '한솔테크 할 일 뭐 있어'] }
+const ANSWER_DO_WRITE = { headline: '일정은 제가 직접 넣지 못해요 — 아래 [바로 하기] 를 누르면 OS 가 넣어요.', items: [{ title: '“내일 3시 한솔테크 미팅 일정에 넣어 줘.”', tag: '시키기' }], next: ['내일 3시 한솔테크 미팅 일정에 넣어 줘', '다른 날로 잡아 줘'] }
+const ANSWER_DO_NONE = { headline: '축하 선물은 화환이나 난이 무난해요.', items: [{ title: '한솔테크 대표님께 축하 화환 주문해 줘', tag: '시키기' }], next: [] }
 const ANSWER_CLAIM = { headline: '벤처기업확인서를 한솔테크 서류함으로 이동했습니다.', items: [], next: [] }
 const ANSWER_PLAIN = { headline: '네, 기억하고 있어요 — 첫 상담은 무료로 하신다고 하셨죠.', items: [], next: [] }
 
@@ -115,7 +119,7 @@ globalThis.fetch = async (input, init = {}) => {
     if (slow) await new Promise((r) => setTimeout(r, slow))
     // 지금 물은 말([대표가 더 묻는 것] 뒤)로만 답을 고른다 — 앞선 대화에 나온 말에 끌려가지 않게
     const asked = user.split('[대표가 더 묻는 것]').at(-1) ?? ''
-    const ans = sys.includes('(threads.write') ? ANSWER_THREADS : sys.includes('(client.ask') ? ANSWER_CLIENT_ASK : !sys.includes('(assistant.chat') ? { headline: '다른 단추', items: [] } : asked.includes('어떻게 됐어') ? ANSWER_CLAIM : asked.includes('할일제안') ? { headline: '통화 내용을 정리했어요. 다음 주 미팅을 할 일로 넣을까요?', items: [], next: ['할 일로 넣어 줘'] } : asked.includes('녹취') ? ANSWER_ATT : asked.includes('정책자금') ? ANSWER_MAIN : ANSWER_PLAIN
+    const ans = sys.includes('(threads.write') ? ANSWER_THREADS : sys.includes('(client.ask') ? ANSWER_CLIENT_ASK : !sys.includes('(assistant.chat') ? { headline: '다른 단추', items: [] } : asked.includes('어떻게 됐어') ? ANSWER_CLAIM : asked.includes('시킬말읽기') ? ANSWER_DO_READ : asked.includes('시킬말쓰기') ? ANSWER_DO_WRITE : asked.includes('시킬말엉뚱') ? ANSWER_DO_NONE : asked.includes('할일제안') ? { headline: '통화 내용을 정리했어요. 다음 주 미팅을 할 일로 넣을까요?', items: [], next: ['할 일로 넣어 줘'] } : asked.includes('녹취') ? ANSWER_ATT : asked.includes('정책자금') ? ANSWER_MAIN : ANSWER_PLAIN
     return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(ans) }] }, finishReason: 'STOP' }], usageMetadata: { promptTokenCount: 3100, candidatesTokenCount: 420 } }), { status: 200 })
   }
   if (/\/models(\?|$)/.test(url)) return new Response(JSON.stringify({ models: [], data: [] }), { status: 200 })
@@ -420,7 +424,27 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   // 파일 이름은 AI 비서 카드에도 있다 — 업체 화면으로 바뀐 뒤(AI 비서 화면이 사라진 뒤)에 본다
   await page.waitForFunction(() => !document.querySelector('[data-testid="assistant-page"]') && document.body.innerText.includes('벤처기업확인서_261210.txt'), null, { timeout: 15000 }).catch(() => undefined)
   check('V3 [서류함 열기] → 그 업체 서류함에 실제로 그 파일이 있음', (await page.locator('body').innerText()).includes('벤처기업확인서_261210.txt'), page.url())
+  // D-895 대표(2026-12-11): "넣었는데 서류 탭엔 네 개만 보여 '또 안 들어갔네' 했다 — [더 보기] 를 누르니 그제야 있었다" → [더 보기] 를 안 눌러도 그 칸이 보인다
+  await page.waitForTimeout(1200) // 그 칸으로 부드럽게 옮겨 가는 동안은 재지 않는다
+  const v3card = await page.evaluate(() => {
+    const cards = [...document.querySelectorAll('[id^="doc-card-"]')]
+    const i = cards.findIndex((c) => (c.textContent ?? '').includes('벤처기업확인서_261210.txt'))
+    const r = i >= 0 ? cards[i].getBoundingClientRect() : null
+    return { i, n: cards.length, inView: !!r && r.top >= 0 && r.top < window.innerHeight - 40, top: r ? Math.round(r.top) : -1, h: window.innerHeight, url: location.search }
+  })
+  check('V3b [더 보기] 를 누르지 않아도 넣은 칸이 펼쳐진 채 화면 안에(처음 다섯 칸 자리) · 주소의 doc 값은 지워짐', v3card.i >= 0 && v3card.i < 5 && v3card.inView && !v3card.url.includes('doc='), JSON.stringify(v3card))
   await shot(page, 'pc-vault-docs')
+  // 나중에 그냥 서류 탭을 열어도(주소 값 없이) 처음 보이는 칸 안에 '오늘 넣음'
+  await page.goto(BASE + '/ops/clients/cli_hansol?tab=docs', { waitUntil: 'networkidle' })
+  await page.locator('[id^="doc-card-"]').first().waitFor()
+  await page.waitForTimeout(300)
+  const v3day = await page.evaluate(() => {
+    const cards = [...document.querySelectorAll('[id^="doc-card-"]')]
+    const i = cards.findIndex((c) => !!c.querySelector('[data-testid^="doc-put-day-"]'))
+    return { i, n: cards.length, text: i >= 0 ? (cards[i].querySelector('[data-testid^="doc-put-day-"]')?.textContent ?? '') : '', label: i >= 0 ? (cards[i].textContent ?? '').slice(0, 30) : '' }
+  })
+  check('V3c 서류 탭을 다시 열어도 그 칸이 처음 다섯 칸 안 · \'오늘 넣음\'', v3day.i >= 0 && v3day.i < 5 && v3day.text === '오늘 넣음', JSON.stringify(v3day))
+  await shot(page, 'pc-vault-docs-again')
   // 새로 고치면 원본은 없다(글자만 남는다) — 넣었다고 하지 않고 다시 붙여 달라고 한다
   await page.goto(vaultUrl.includes('?c=') ? vaultUrl : BASE + '/assistant', { waitUntil: 'networkidle' })
   await page.getByTestId('assistant-page').waitFor()
@@ -641,6 +665,46 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   await send(page, '넣어줘').catch(() => undefined)
   const zThread = await page.getByTestId('as-thread').innerText()
   check('Y3 앞 답이 "할 일로 넣을까요" 였으면 "넣어줘" 는 서류함이 아님 — 서류 올리기 창 0 · 서류함 카드 0 · 대화가 받음', (await page.getByTestId('bulk-drop').count()) === 0 && (await page.getByTestId('as-cmd').count()) === nZ && !zThread.includes('어느 업체 서류인지') && chatCalls() === cZ + 1, { calls: chatCalls() - cZ, cmds: (await page.getByTestId('as-cmd').count()) - nZ })
+
+  // D-897 대표(2026-12-11): "AI 비서가 막힘없이 다 척척" — 규칙이 못 알아들은 말이 AI 로 가도 "직접 못 해요" 로 끝나지 않는다.
+  //   AI 가 길잡이가 알아듣는 한 문장(tag "시키기")으로 고쳐 말하면: 읽기만 하는 한 장은 그 자리에서 바로 · 쓰는 일은 [바로 하기] 한 번 · 못 읽는 말은 버림
+  await page.getByTestId('as-new').click()
+  const cD = chatCalls()
+  const nD = await page.getByTestId('as-cmd').count()
+  await send(page, '시킬말읽기 뭐였더라 그거 있잖아 좀 찾아봐').catch(async (e) => { console.log('Z1 send 실패', String(e).slice(0, 120), '\n스레드:', (await page.getByTestId('as-thread').innerText().catch(() => '없음')).slice(-400), '\nurl:', page.url(), '\n오류:', errors.slice(-3)) })
+  await page.waitForFunction((n) => document.querySelectorAll('[data-testid="as-cmd"]').length > n, nD, { timeout: 15000 }).catch(() => undefined)
+  const d1 = await page.getByTestId('as-cmd').last().innerText().catch(() => '')
+  const d1auto = await page.getByTestId('as-do-auto').last().innerText().catch(() => '')
+  check('Z1 규칙이 못 읽은 말 → AI 가 알아들은 말 "한솔테크 전화번호 뭐야" → 그 자리에서 업체 한 줄(전화) · \'이렇게 알아들었어요\' · [바로 하기] 단추 없음 · AI 부름 1', d1.includes('010-2345-6789') && d1auto.includes('한솔테크 전화번호 뭐야') && (await page.getByTestId('as-do').count()) === 0 && chatCalls() === cD + 1, { d1: d1.slice(0, 160), d1auto, calls: chatCalls() - cD })
+  check('Z1b 그 한 장의 꼬리 글 — AI 가 알아들은 말 · 모듈 계산(규칙)', (await page.getByTestId('as-cmd-wrap').last().innerText()).includes('AI 가 알아들은 말'), (await page.getByTestId('as-cmd-wrap').last().innerText()).slice(-120))
+  await shot(page, 'pc-do-auto')
+  // 이어 묻기 — 알아들은 말을 이어받는다('주소는?' → 한솔테크 주소 · AI 부름 0)
+  const cD2 = chatCalls()
+  await send(page, '주소는?').catch(() => undefined)
+  await page.waitForTimeout(600)
+  check('Z1c 이어 묻는 "주소는?" 은 알아들은 말을 이어받아 그 업체 한 줄(AI 부름 0)', chatCalls() === cD2 && (await page.getByTestId('as-cmd').last().innerText()).includes('한솔테크'), (await page.getByTestId('as-cmd').last().innerText()).slice(0, 120))
+  // 쓰는 일 — 바로 하지 않고 [바로 하기] 한 번 → 길잡이가 받아 '넣을 할 일' 판
+  await page.getByTestId('as-new').click()
+  const journalBefore = await page.evaluate(() => (JSON.parse(localStorage.getItem('axmvp.v1.ops_journal_entries') ?? '[]')).length)
+  await send(page, '시킬말쓰기 아까 말한 그거 알아서 좀 해놔')
+  await page.getByTestId('as-do').waitFor({ timeout: 15000 }).catch(() => undefined)
+  const d2 = await page.getByTestId('as-do').innerText().catch(() => '')
+  const d2next = await page.getByTestId('as-next').innerText().catch(() => '')
+  const journalMid = await page.evaluate(() => (JSON.parse(localStorage.getItem('axmvp.v1.ops_journal_entries') ?? '[]')).length)
+  check('Z2 쓰는 일은 [바로 하기 — 내일 3시 한솔테크 미팅 일정에 넣어 줘] 한 번(따옴표 · 마침표 뗌) · 아직 아무것도 안 넣음 · 같은 말은 다음에 누를 말에서 빠짐', d2.includes('바로 하기') && d2.includes('내일 3시 한솔테크 미팅 일정에 넣어 줘') && !d2.includes('“') && journalMid === journalBefore && !d2next.includes('내일 3시 한솔테크 미팅 일정에 넣어 줘') && d2next.includes('다른 날로 잡아 줘'), { d2, d2next, journalBefore, journalMid })
+  await shot(page, 'pc-do-button')
+  const cD3 = chatCalls()
+  await page.getByTestId('as-do').click()
+  await page.getByTestId('home-ask-cmd').waitFor({ timeout: 8000 }).catch(() => undefined)
+  const d3 = await page.getByTestId('home-ask-cmd').innerText().catch(() => '')
+  check('Z3 [바로 하기] → 길잡이가 받아 넣을 할 일 판(한솔테크 미팅 · 내일) · AI 부름 0', d3.includes('한솔테크 미팅') && chatCalls() === cD3, d3.slice(0, 160))
+  await shot(page, 'pc-do-run')
+  // 길잡이가 못 읽는 시킬 말은 버린다 — 단추 0 · 한 장 0(없는 일을 시키지 않는다)
+  await page.getByTestId('as-new').click()
+  const nD4 = await page.getByTestId('as-cmd').count()
+  await send(page, '시킬말엉뚱 개업 축하로는 뭐가 무난할까')
+  await page.waitForTimeout(500)
+  check('Z4 길잡이가 못 읽는 시킬 말은 버림 — [바로 하기] 0 · 결과 한 장 0 · 답 글은 그대로', (await page.getByTestId('as-do').count()) === 0 && (await page.getByTestId('as-do-auto').count()) === 0 && (await page.getByTestId('as-cmd').count()) === nD4 && (await page.getByTestId('as-thread').innerText()).includes('화환이나 난이 무난해요'))
 
   // D-715 녹취록 · 서류 아무 형식이나 — 워드(서류함과 같은 읽기 부품) · 자막(번호 · 시각 줄 빼고) · 녹음 파일은 안내 한 줄
   await page.getByTestId('as-new').click()

@@ -566,6 +566,9 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   // 서류함 탭 — 이 서류를 쓰는 도구
   await page.goto(BASE + '/ops/clients/cli_hansol?tab=docs', { waitUntil: 'networkidle' })
   await page.waitForTimeout(700)
+  // D-896 서류 칸은 한 줄 — 쓰는 도구 줄은 [펼쳐보기] 뒤에
+  if (await page.getByTestId('docs-show-all').count()) await page.getByTestId('docs-show-all').click()
+  await page.getByTestId('doc-open-payrollRoster').click()
   const docTools = page.getByTestId('doc-tools-payrollRoster')
   check('서류함: 4대보험 명부 칸에 쓰는 도구를 적는다', (await docTools.count()) === 1 && (await docTools.innerText()).includes('고용지원금'), (await docTools.innerText().catch(() => '없음')).slice(0, 80))
 

@@ -4627,30 +4627,52 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   check(`D-892 서류 이름으로 열기 · 내려받기 말 ${table.length}문장 — 그 업체 서류함으로(전에는 업체 첫 화면 · 규칙 답 없음) · 다른 탭 낱말 · 묻는 말 · 받았다는 말은 예전 그대로`, bad.length === 0, bad)
 }
 
-// ---------- D-894 해까지 말한 날짜 — 날짜 읽기가 해를 못 읽는다 · 틀린 날에 말없이 넣지 않게 한 번 누르게(옮기기는 하지 않음) ----------
+// ---------- D-894 → D-898 해까지 말한 날짜 — 이제 말한 해 그대로 읽는다(전에는 해를 버려 틀린 해 · 오늘로 들어가서 한 번 누르게만 막아 두었다) ----------
 {
   const { planCommand: plan } = await import('../command/router')
+  const { yearDates } = await import('../command/spoken')
+  type P = { kind: string; ask?: boolean; items?: { content: string; date: string }[]; cmd?: { action?: string; to?: string; date?: string; name?: string; content?: string; value?: string }; query?: { from?: string }; ask2?: unknown } | null
   const k = (q: string) => {
-    const p = plan(q, { today: '2026-12-10', clients: [] }) as { kind: string; ask?: boolean; cmd?: { action?: string } } | null
-    return !p ? 'null' : p.kind === 'todo' ? `todo:${p.ask ? 'ask' : 'now'}` : p.kind === 'todo-edit' ? `todo-edit:${p.cmd?.action}` : p.kind
+    const p = plan(q, { today: '2026-12-10', clients: [] }) as P
+    if (!p) return 'null'
+    if (p.kind === 'todo') return `todo:${p.ask ? 'ask' : 'now'}:${(p.items ?? []).map((x) => `${x.date} ${x.content}`).join(' | ')}`
+    if (p.kind === 'todo-edit') return `todo-edit:${p.cmd?.action}${p.cmd?.to ? `:${p.cmd.to}` : ''}`
+    if (p.kind === 'schedule') return `schedule:${p.query?.from}`
+    if (p.kind === 'money-write') return `money:${p.cmd?.date} ${p.cmd?.name}`
+    if (p.kind === 'memo') return `memo:${p.cmd?.content}`
+    if (p.kind === 'client-edit') return `edit:${p.cmd?.value}`
+    return p.kind
   }
   const table: [string, string][] = [
-    // 해까지 말한 날짜 — 바로 넣지 않고 '넣을 할 일' 판에서 한 번(날짜를 고칠 수 있다)
-    ['2028년 3월 2일 세무사 미팅 일정에 넣어 줘', 'todo:ask'],
-    ['2027년 1월 5일 세무사 미팅 일정에 넣어 줘', 'todo:ask'],
-    ['2026-12-20 세무사 미팅 일정에 넣어 줘', 'todo:ask'],
-    ['2027.3.2 세무사 미팅 일정에 넣어 줘', 'todo:ask'],
-    // 해까지 말한 날짜로 옮기라는 말은 틀린 해로 옮기지 않는다
-    ['세무사 미팅 2028년 3월 2일로 옮겨 줘', 'null'],
-    // 예전 그대로 — 해를 말하지 않은 날짜 · '내년' · 날짜가 아닌 '2026년' · 끝내기
-    ['12월 20일 세무사 미팅 일정에 넣어 줘', 'todo:now'],
-    ['내년 3월 2일 세무사 미팅 일정에 넣어 줘', 'todo:now'],
-    ['2026년 매출 정리하기 내일 할 일로 넣어 줘', 'todo:now'],
-    ['12월 20일로 세무사 미팅 옮겨 줘', 'todo-edit:move'],
+    // 해까지 말한 날짜 — 말한 해 그날로 · 글에는 해가 남지 않는다 · 바로 넣는다(읽은 날짜가 말한 해 그대로)
+    ['2028년 3월 2일 세무사 미팅 일정에 넣어 줘', 'todo:now:2028-03-02 세무사 미팅'],
+    ['2027년 1월 5일 세무사 미팅 일정에 넣어 줘', 'todo:now:2027-01-05 세무사 미팅'],
+    ['2026-12-20 세무사 미팅 일정에 넣어 줘', 'todo:now:2026-12-20 세무사 미팅'],
+    ['2027.3.2 세무사 미팅 일정에 넣어 줘', 'todo:now:2027-03-02 세무사 미팅'],
+    ['2027/3/2 세무사 미팅 일정에 넣어 줘', 'todo:now:2027-03-02 세무사 미팅'],
+    // 옮기기 · 일정 묻기 · 돈 적기(지난 날)도 같은 읽기
+    ['세무사 미팅 2028년 3월 2일로 옮겨 줘', 'todo-edit:move:2028-03-02'],
+    ['세무사 미팅 2026-12-20로 옮겨 줘', 'todo-edit:move:2026-12-20'],
+    ['2027년 1월 5일에 뭐 있어', 'schedule:2027-01-05'],
+    ['2026년 12월 1일 택시비 2만 원 비용으로 적어 줘', 'money:2026-12-01 택시비'],
+    ['2026-12-01 택시비 2만 원 비용으로 적어 줘', 'money:2026-12-01 택시비'],
+    // 지난 해의 날짜로 넣으라는 말 — 날짜를 못 정하니 바로 넣지 않고 한 번 누르게(D-894 안전장치 그대로)
+    ['2025년 3월 2일 세무사 미팅 일정에 넣어 줘', 'todo:ask:2026-12-10 세무사 미팅'],
+    // 예전 그대로 — 해를 말하지 않은 날짜 · '내년' · 날짜가 아닌 '2026년' · 끝내기 · 전화번호 · 메모 글
+    ['12월 20일 세무사 미팅 일정에 넣어 줘', 'todo:now:2026-12-20 세무사 미팅'],
+    ['내년 3월 2일 세무사 미팅 일정에 넣어 줘', 'todo:now:2027-03-02 세무사 미팅'],
+    ['2026년 매출 정리하기 내일 할 일로 넣어 줘', 'todo:now:2026-12-11 2026년 매출 정리하기'],
+    ['12월 20일로 세무사 미팅 옮겨 줘', 'todo-edit:move:2026-12-20'],
     ['세무사 미팅 끝났어', 'todo-edit:done'],
+    ['메모해 줘 2026-12-20 계약 예정', 'memo:2026-12-20 계약 예정'],
   ]
   const bad = table.filter(([q, want]) => k(q) !== want).map(([q, want]) => `${q} → ${k(q)} (기대 ${want})`)
-  check(`D-894 해까지 말한 날짜 ${table.length}문장 — 넣기는 한 번 누르게 · 옮기기는 하지 않음(틀린 해로 말없이 쓰지 않는다) · 해 없는 날짜 · '내년' · 끝내기는 예전 그대로`, bad.length === 0, bad)
+  check(`D-898 해까지 말한 날짜 ${table.length}문장 — 말한 해 그날로(넣기 · 옮기기 · 일정 묻기 · 돈 적기) · 글에 해가 남지 않음 · 지난 해는 한 번 누르게 · 해 없는 날짜 · '내년' · 메모 글은 그대로`, bad.length === 0, bad)
+  check(
+    "D-898 날짜 꼴 고치기 — '2026-12-20 · 2027.3.2 · 2027/3/2' 만 'YYYY년 M월 D일' 로 · 전화번호 · 없는 달 · 긴 숫자 줄은 그대로",
+    yearDates('2026-12-20 미팅') === '2026년 12월 20일 미팅' && yearDates('2027.3.2. 계약') === '2027년 3월 2일 계약' && yearDates('2027/03/02') === '2027년 3월 2일' && yearDates('010-2026-1234') === '010-2026-1234' && yearDates('2026-13-40') === '2026-13-40' && yearDates('2026.12.345') === '2026.12.345' && yearDates('02-2026-1234') === '02-2026-1234',
+    [yearDates('2026-12-20 미팅'), yearDates('2027.3.2. 계약'), yearDates('2027/03/02'), yearDates('010-2026-1234'), yearDates('2026-13-40'), yearDates('2026.12.345')],
+  )
 }
 
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)

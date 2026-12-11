@@ -517,13 +517,13 @@ const withCretop = (r: ClientOpsRecord): ClientOpsRecord => ({
   const c3 = cellForPlacement(c2.record, { kind: 'new', label: '졸업증명서', sure: true, reason: '', issuedAt: null }, used)
   const c4 = cellForPlacement(c3.record, { kind: 'new', label: '졸업증명서', sure: true, reason: '', issuedAt: null }, used)
   check('새 칸도 겹치면 번호: 졸업증명서 · 졸업증명서 (2)', c3.label === '졸업증명서' && c4.label === '졸업증명서 (2)' && c3.key !== c4.key)
-  // D-558 받음을 꺼 둔(안 받음) 칸에 예전 파일이 남아 있으면 — 새 파일은 기본 칸(받음), 예전 파일은 '(2)' 칸으로(지우지 않음)
+  // D-558 → D-896 파일이 있는 칸은 늘 받음(받음을 끄려 해도 꺼지지 않는다 — '안 받음 + 예전 파일' 칸은 더 생기지 않는다).
+  //   그래서 새 파일은 여느 겹침처럼 '(2)' 칸으로 가고, 예전 파일은 기본 칸에 받음으로 그대로 남는다(지우지 않음)
   {
     const off = withDocument(base, 'businessRegistration', { received: false, fileName: '예전_사업자등록증.pdf', storagePath: 'w/c/biz/old' })
     const c = cellForPlacement(off, p2, new Set<string>())
-    const moved = allDocumentMetas(c.record).find((m) => m.label === '사업자등록증 (2)')
-    const oldCell = moved ? c.record.documents[moved.key] : undefined
-    check('D558-8 안 받음 칸 → 새 파일은 기본 칸 · 예전 파일은 (2) 칸(파일 그대로 · 안 받음 그대로)', c.key === 'businessRegistration' && !c.numbered && c.record.documents.businessRegistration?.fileName === '' && oldCell?.fileName === '예전_사업자등록증.pdf' && oldCell?.storagePath === 'w/c/biz/old' && oldCell?.received === false, JSON.stringify({ key: c.key, moved: moved?.label, oldCell }))
+    const kept = c.record.documents.businessRegistration
+    check('D558-8 → D-896 파일이 있는 칸은 받음 그대로 — 새 파일은 (2) 칸 · 예전 파일은 기본 칸에 그대로', off.documents.businessRegistration?.received === true && c.key !== 'businessRegistration' && c.numbered && c.label === '사업자등록증 (2)' && kept?.fileName === '예전_사업자등록증.pdf' && kept?.storagePath === 'w/c/biz/old' && kept?.received === true, JSON.stringify({ key: c.key, label: c.label, kept }))
     const on = withDocument(base, 'businessRegistration', { received: true, fileName: '받은_사업자등록증.pdf', storagePath: 'w/c/biz/on' })
     const c2b = cellForPlacement(on, p2, new Set<string>())
     check('D558-9 받음 칸은 예전처럼 덮지 않고 (2) 칸', c2b.key !== 'businessRegistration' && c2b.label === '사업자등록증 (2)' && c2b.record.documents.businessRegistration?.fileName === '받은_사업자등록증.pdf')

@@ -106,6 +106,15 @@ export const FUNCTION_GUIDES: Readonly<Record<string, FunctionGuide>> = {
     next: '두 답을 나란히 놓고 고르는 방법도 살펴볼게요.',
     basicHidden: true,
   },
+  'fn-assistant-do': {
+    label: '바로 하기',
+    menu: 'assistant',
+    what: 'AI 가 알아들은 일을 OS 가 대신 해요 — 일정 넣기 · 서류함 열기 · 돈 적기 같은 일이에요.',
+    why: 'AI 는 자료를 직접 바꾸지 못해서, 알아들은 말을 OS 규칙에 넘겨 실제로 하게 했어요.',
+    effect: '누르면 단추에 적힌 말 그대로 OS 가 받아요. 보기만 하는 일은 누르지 않아도 답 아래에 바로 나와요.',
+    next: '여러 일을 한 번에 이어서 하는 것도 살펴볼게요.',
+    basicHidden: true,
+  },
   'fn-assistant-edit': {
     label: '고쳐서 다시 묻기',
     menu: 'assistant',

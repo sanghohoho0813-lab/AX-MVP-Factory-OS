@@ -4,11 +4,12 @@
  */
 import { CommandResultCard } from '../command/CommandResultCard'
 import { useState } from 'react'
-import { Brain, CalendarPlus, Check, ChevronDown, Copy, FileText, Paperclip, Pencil, RefreshCw } from 'lucide-react'
+import { Play, Brain, CalendarPlus, Check, ChevronDown, Copy, FileText, Paperclip, Pencil, RefreshCw } from 'lucide-react'
 import { BotBubble, BotRow, MeBubble } from '../chat/bubbles'
 import { MiniMarkdown } from './MiniMarkdown'
 import { prettyModel } from '../ai/modelLabel'
 import { splitAnswer, type ChatMessage, type Memory } from '../../services/assistant/model'
+import { withoutDoSay } from '../../services/assistant/doSay'
 import { chatFull } from '../../lib/chatTime'
 
 /** 말한 때 — 'n월 n일 오전/오후 h:mm'(D-883 — 전에는 시각만 보여 어제 한 말과 오늘 한 말이 갈리지 않았다) */
@@ -79,6 +80,7 @@ export function AssistantMessage({ m, memories, last, act, sentNote }: { m: Chat
     )
   }
   const s = splitAnswer(m.answer ?? null, m.text)
+  const nextSays = withoutDoSay(s.next, m.doSay)
   const saved = new Set(m.memoryIds ?? [])
   const savedMems = memories.filter((x) => saved.has(x.id))
   const done = new Set(m.doneTodos ?? [])
@@ -173,9 +175,27 @@ export function AssistantMessage({ m, memories, last, act, sentNote }: { m: Chat
         ) : null}
         {sentNote ? <span className="t-meta text-slate-500" data-testid="as-sent-note">{sentNote}</span> : null}
       </div>
-      {last && s.next.length ? (
+      {/* D-897 AI 가 알아들은 '시킬 말' — 길잡이(규칙)가 읽을 수 있는 말만 여기 온다. 읽기만 하는 한 장은 이미 아래에 나왔고(doAuto), 쓰는 일 · 화면 이동은 한 번 누르게 */}
+      {m.doSay && m.doAuto ? (
+        <p className="t-meta w-full break-keep text-slate-500" data-testid="as-do-auto">
+          이렇게 알아들었어요 — “{m.doSay}” · 결과는 아래 한 장
+        </p>
+      ) : null}
+      {last && m.doSay && !m.doAuto ? (
+        <button
+          type="button"
+          onClick={() => act.ask(m.doSay ?? '')}
+          className="tap t-sub inline-flex min-h-11 max-w-full items-center gap-1.5 rounded-(--radius-control) border border-brand-600 bg-white px-3.5 text-left font-semibold break-keep text-brand-700 hover:bg-brand-50"
+          data-testid="as-do"
+          data-guide="fn-assistant-do"
+        >
+          <Play aria-hidden="true" className="size-4 shrink-0" />
+          <span className="min-w-0">바로 하기 — {m.doSay}</span>
+        </button>
+      ) : null}
+      {last && nextSays.length ? (
         <div className="flex w-full flex-wrap gap-1.5" data-testid="as-next">
-          {s.next.map((n, i) => (
+          {nextSays.map((n, i) => (
             <button key={i} type="button" onClick={() => act.ask(n)} className="tap t-sub min-h-10 rounded-full border border-slate-200 bg-white px-3 text-left break-keep text-slate-800 hover:bg-slate-50" data-testid="as-next-chip">
               {n}
             </button>

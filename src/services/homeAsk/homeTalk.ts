@@ -259,6 +259,12 @@ const realIso = (y: number, m: number, d: number): string => {
 /** 마디의 날짜 말 → 날짜(오늘 기준 · 지난 날은 '') — 주는 월요일부터 */
 export function dateOfTalk(clause: string, today: string): string {
   const c = clause
+  // D-898 해까지 말한 날짜('2028년 3월 2일') — 그 해 그날(전에는 해를 버려 올해 · 내년 그날로 읽었다). 지난 날은 다른 날짜 말처럼 읽지 않는다
+  const full = /(?<!\d)((?:19|20)\d{2})\s*년\s*(\d{1,2})\s*월\s*(\d{1,2})\s*일/.exec(c)
+  if (full) {
+    const f = realIso(Number(full[1]), Number(full[2]), Number(full[3]))
+    return f && f >= today ? f : ''
+  }
   const dow = dayOf(today).getUTCDay()
   const monday = plus(today, -((dow + 6) % 7))
   const wk = /(다다음\s*주|다음\s*주|이번\s*주|담주)?\s*([월화수목금토일])요일/.exec(c)

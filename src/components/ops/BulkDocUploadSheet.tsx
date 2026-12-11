@@ -359,7 +359,7 @@ export function BulkDocUploadSheet({
         const cell = cellForPlacement(rec, placement, used)
         rec = withDocument(cell.record, cell.key, filePatch)
         const sig = `${it.file.name}|${it.file.size}`
-        placed.push({ fileName: it.file.name, label: cell.label, other: cell.label.startsWith(OTHER_DOC_LABEL), numbered: cell.numbered, same: seen.has(sig) })
+        placed.push({ fileName: it.file.name, label: cell.label, other: cell.label.startsWith(OTHER_DOC_LABEL), numbered: cell.numbered, same: seen.has(sig), key: cell.key })
         seen.add(sig)
         // D-144: 읽은 글자는 끝에 한 번에 — 회사 정보 · 크레탑 · 명부.
         // D-148: '사업자등록증 (2)' 칸에 들어가도 사업자등록증으로 읽는다(칸 키가 아니라 서류 종류로)
@@ -372,7 +372,7 @@ export function BulkDocUploadSheet({
           const partPlacement = pf ? asForeign(where) : part.placement
           const c2 = cellForPlacement(rec, partPlacement, used)
           rec = withDocument(c2.record, c2.key, { received: true, note: pf ? `${where}에 함께 · ${foreignMemo(pf)}` : `${where}에 함께`, ...(part.placement.issuedAt ? { issuedAt: part.placement.issuedAt } : {}) })
-          placed.push({ fileName: where, label: c2.label, other: c2.label.startsWith(OTHER_DOC_LABEL), numbered: c2.numbered })
+          placed.push({ fileName: where, label: c2.label, other: c2.label.startsWith(OTHER_DOC_LABEL), numbered: c2.numbered, key: c2.key })
           readDocs.push({ key: partPlacement.kind === 'existing' ? partPlacement.key : c2.key, fileName: where, text: part.text, method: methodFor(it, part), docSure: part.placement.sure })
         }
       }

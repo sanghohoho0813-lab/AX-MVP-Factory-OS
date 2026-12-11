@@ -753,5 +753,47 @@ const mem = (id: string, text: string, extra: Partial<Memory> = {}): Memory => (
   )
 }
 
+// ---------- D-897 AI 가 알아들은 '시킬 말' → 길잡이(규칙)가 읽어 본 것만 [바로 하기] · 읽기만 하는 한 장은 그 자리에서 ----------
+{
+  const { doSayOf, cleanDoSay, withoutDoSay } = await import('../assistant/doSay')
+  const { splitAnswer } = await import('../assistant/model')
+  const { planCommand } = await import('../command/router')
+  const { fileAsk } = await import('../assistant/vault')
+  const { normalizeClientOps } = await import('../clientOpsService')
+  // 서버 지시문의 보기 — 길잡이가 실제로 읽는 문장만 적혀 있어야 한다
+  const { ASSISTANT_DO_SAYS, ASSISTANT_INSTRUCTION } = (await import('../../../api/_ai/assists.js')) as { ASSISTANT_DO_SAYS: string[]; ASSISTANT_INSTRUCTION: string[] }
+  const cl = [normalizeClientOps({ id: 'cli_hansol', companyName: '한솔테크(주)', contactPhone: '010-2345-6789' }), normalizeClientOps({ id: 'cli_daum', companyName: '다움에너지' })]
+  const ctx = { today: '2026-12-11', clients: cl, aliases: {} }
+  const SCREEN = /^일정 열어 줘$/
+  const unread = ASSISTANT_DO_SAYS.map((x) => x.replace(/○○/g, '한솔테크')).filter((x) => !planCommand(x, ctx) && !fileAsk(x, { hasFile: false, hasEarlier: true, recent: true }) && !SCREEN.test(x))
+  check('D-897 서버 지시문의 [시킬 수 있는 말] 보기 — 하나하나 길잡이(또는 서류함 규칙 · 화면 찾기)가 읽는다', ASSISTANT_DO_SAYS.length >= 30 && unread.length === 0, unread)
+  const inst = ASSISTANT_INSTRUCTION.join('\n')
+  check('D-897 지시문 — tag "시키기" 한 문장 · 보기 목록 · 지우기 · 발송은 만들지 않는다 · 했다고 말하지 않는다는 줄은 그대로', /tag "시키기"/.test(inst) && inst.includes('[시킬 수 있는 말]') && /지우기 · 문자 · 메일 발송/.test(inst) && /절대 말하지 않는다/.test(inst))
+  // 답 나누기 — 시킬 말은 항목 목록에 섞이지 않는다
+  const sp = splitAnswer({ headline: '아래 [바로 하기] 를 누르면 돼요.', items: [{ title: '한솔테크 서류함 열어 줘', tag: '시키기' }, { title: '근거', detail: 'x', tag: '참고' }], next: ['한솔테크 서류함 열어 줘', '다른 업체도 볼래'] } as never)
+  check('D-897 답 나누기 — tag "시키기" 는 dos 로(그 밖의 항목에 안 섞임)', sp.dos.length === 1 && sp.dos[0] === '한솔테크 서류함 열어 줘' && sp.others.length === 1)
+  check('D-897 [바로 하기] 와 같은 말은 다음에 누를 말에서 뺀다', withoutDoSay(sp.next, '한솔테크 서류함 열어 줘.').join('|') === '다른 업체도 볼래' && withoutDoSay(sp.next, undefined).length === 2)
+  check('D-897 시킬 말 다듬기 — 따옴표 · 말끝 기호 · 앞 꾸밈을 뗀 한 문장', cleanDoSay('“한솔테크 서류함 열어 줘.”') === '한솔테크 서류함 열어 줘' && cleanDoSay('바로 하기: 한솔테크 전화번호 뭐야\n둘째 줄') === '한솔테크 전화번호 뭐야')
+  // 읽기만 하는 한 장 → 그 자리에서(auto) · 쓰는 일 · 화면 이동 → 한 번 누르게
+  const read = doSayOf(['한솔테크 전화번호 뭐야'], '거기 대표 연락처 좀 알려줄래 아까 그 회사', ctx)
+  const open = doSayOf(['한솔테크 서류함 열어 줘'], '그 회사 서류 넣어 둔 데 좀 보자', ctx)
+  const write = doSayOf(['한솔테크 전화번호 010-1111-2222로 바꿔 줘'], '거기 번호 바뀌었대 010-1111-2222', ctx)
+  const todo = doSayOf(['내일 3시 한솔테크 미팅 일정에 넣어 줘'], '내일 세 시에 거기랑 보기로 했어 잡아놔', ctx)
+  check('D-897 읽기만 하는 한 장(업체 한 줄)은 그 자리에서 바로(auto)', !!read && read.auto === true && read.plan?.kind === 'client')
+  check('D-897 화면을 옮기는 일 · 쓰는 일은 한 번 누르게(auto 아님)', !!open && open.auto === false && open.plan?.kind === 'open' && !!write && write.auto === false && write.plan?.kind === 'client-edit' && !!todo && todo.auto === false && todo.plan?.kind === 'todo')
+  // 길잡이가 못 읽는 말 · 사람이 한 말 그대로 · 지우기 안내는 버린다
+  check('D-897 길잡이가 못 읽는 말은 버린다(없는 일을 시키지 않는다)', doSayOf(['한솔테크 대표님께 축하 화환 주문해 줘'], '화환 보내고 싶은데', ctx) === null)
+  check('D-897 사람이 한 말을 그대로 되돌려 준 것은 버린다(제자리 돌기 막기)', doSayOf(['한솔테크 전화번호 뭐야'], '한솔테크 전화번호 뭐야?', ctx) === null)
+  check('D-897 지우라는 말은 [바로 하기] 로 내밀지 않는다', doSayOf(['한솔테크 삭제해 줘'], '거기 이제 안 하니까 없애', ctx) === null)
+  // 붙인 파일이 있는 대화 — '○○ 서류함에 넣어 줘' 도 시킬 말(한 번 누르게) · 파일이 없으면 '넣어 줘' 만으로는 아님
+  const put = doSayOf(['한솔테크 서류함에 넣어 줘'], '이거 거기다 좀 보관해놔', ctx, { hasFile: true })
+  check("D-897 붙인 파일이 있는 대화 — '○○ 서류함에 넣어 줘' 는 한 번 누르게(서류함 규칙이 받는다)", !!put && put.auto === false && put.plan === null)
+  check("D-897 파일이 없는 대화의 '넣어 줘' 는 서류함 말이 아니다", doSayOf(['넣어 줘'], '그거 넣어', ctx, { hasFile: false }) === null)
+  // 화면 찾기 표로 여는 말
+  check('D-897 화면을 여는 말은 화면 찾기 표가 읽을 때만', doSayOf(['일정 열어 줘'], '캘린더 좀', ctx, { opensScreen: (x) => x === '일정 열어 줘' })?.auto === false && doSayOf(['일정 열어 줘'], '캘린더 좀', ctx) === null)
+  // 둘까지만 읽고 · 첫 번째가 안 읽히면 다음 것
+  check('D-897 첫 문장이 안 읽히면 다음 문장(둘까지만)', doSayOf(['알 수 없는 말이에요', '서류 덜 받은 업체 어디야', '오늘 브리핑해 줘'], '서류 안 온 데가 어디더라', ctx)?.say === '서류 덜 받은 업체 어디야')
+}
+
 console.log(`\nassistant: ${passed} passed, ${failed} failed`)
 if (failed > 0) process.exit(1)

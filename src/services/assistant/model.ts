@@ -71,6 +71,10 @@ export interface ChatMessage {
   old?: true
   /** D-883 AI 가 하지 않은 일을 했다고 말한 답 — 화면이 '실제로는 바뀌지 않았어요' 한 줄을 붙인다 */
   claim?: true
+  /** D-897 AI 가 알아들은 '시킬 말' — 길잡이(규칙)가 읽을 수 있는 한 문장. 답 아래 [바로 하기] 로 보인다(누르면 그 말이 규칙으로 간다) */
+  doSay?: string
+  /** D-897 그 말이 읽기만 하는 한 장이라 그 자리에서 바로 보여 줬다(단추 대신 '이렇게 알아들었어요' 한 줄) */
+  doAuto?: true
 }
 
 export interface Conversation {
@@ -354,10 +358,13 @@ export interface SplitAnswer {
   others: AssistItem[]
   next: string[]
   caution: string
+  /** D-897 tag "시키기" — OS 가 알아듣는 말 한 문장(길잡이가 읽어 본 뒤에만 쓴다) */
+  dos: string[]
 }
 
-const tagOf = (t: string | undefined): 'doc' | 'memory' | 'todo' | 'other' => {
+const tagOf = (t: string | undefined): 'doc' | 'memory' | 'todo' | 'do' | 'other' => {
   const s = String(t ?? '').replace(/\s+/g, '')
+  if (/^(시키기|바로하기|시킬말)$/.test(s)) return 'do'
   if (/^(문서|파일|결과물|초안)$/.test(s)) return 'doc'
   if (/^기억/.test(s)) return 'memory'
   if (/^할일/.test(s)) return 'todo'
@@ -366,13 +373,16 @@ const tagOf = (t: string | undefined): 'doc' | 'memory' | 'todo' | 'other' => {
 
 export function splitAnswer(a: AssistAnswer | null, fallback = ''): SplitAnswer {
   const items = a?.items ?? []
-  const out: SplitAnswer = { body: (a?.headline ?? '').trim() || fallback.trim(), docs: [], memories: [], todos: [], others: [], next: (a?.next ?? []).map((n) => n.trim()).filter(Boolean).slice(0, 3), caution: (a?.caution ?? '').trim() }
+  const out: SplitAnswer = { body: (a?.headline ?? '').trim() || fallback.trim(), docs: [], memories: [], todos: [], others: [], next: (a?.next ?? []).map((n) => n.trim()).filter(Boolean).slice(0, 3), caution: (a?.caution ?? '').trim(), dos: [] }
   items.forEach((it, index) => {
     const k = tagOf(it.tag)
     if (k === 'doc' && (it.body ?? '').trim()) out.docs.push(it)
     else if (k === 'memory' && it.title.trim()) out.memories.push({ text: it.title.trim().slice(0, 200), ref: (it.ref ?? '').trim() })
     else if (k === 'todo' && it.title.trim()) out.todos.push({ item: it, index })
-    else out.others.push(it)
+    else if (k === 'do') {
+      // 시킬 말은 화면에 항목으로 그리지 않는다(길잡이가 읽어 본 것만 [바로 하기] 로)
+      if (it.title.trim()) out.dos.push(it.title.trim().slice(0, 80))
+    } else out.others.push(it)
   })
   return out
 }

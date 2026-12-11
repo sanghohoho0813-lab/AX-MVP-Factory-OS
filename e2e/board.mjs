@@ -389,6 +389,10 @@ check('업무 15개에서도 가로 스크롤 없음', of2.d <= of2.w + 1, `${of
 {
   await page.goto(BASE + '/ops/clients/cli_hansol?tab=docs', { waitUntil: 'networkidle' })
   await page.waitForTimeout(800)
+  // D-896 서류 칸은 한 줄 — '직접 만든 칸' 표시 · 큰 파일 단추는 [펼쳐보기] 뒤에
+  if (await page.getByTestId('docs-show-all').count()) await page.getByTestId('docs-show-all').click()
+  await page.getByRole('button', { name: '법인인감증명서 펼쳐보기' }).click()
+  await page.waitForTimeout(200)
   const docs = (await page.locator('main').innerText()) ?? ''
   check('서류함: 직접 만든 칸이 기본 10종과 같이 보인다', docs.includes('법인인감증명서') && docs.includes('직접 만든 칸'), docs.slice(0, 400))
 
@@ -414,7 +418,9 @@ check('업무 15개에서도 가로 스크롤 없음', of2.d <= of2.w + 1, `${of
   check('서류함: 적는 칸이 비워진다', (await page.getByLabel('새 서류 칸 이름').inputValue()) === '')
 
   // 기본 서류와 똑같이 — 받음 체크 → 발급일·메모·파일 첨부
-  await page.getByLabel('국세완납증명서 받음').check()
+  // D-896 체크는 고르기일 뿐 — 받음은 칸을 펼쳐 [받음으로 표시]
+  await page.getByRole('button', { name: '국세완납증명서 펼쳐보기' }).click()
+  await page.getByRole('button', { name: '국세완납증명서 받음으로 표시' }).click()
   await page.waitForTimeout(700)
   check('서류함: 만든 칸도 파일을 받는다', (await page.getByRole('button', { name: '국세완납증명서 파일 첨부' }).count()) === 1)
   const afterCheck = (await page.locator('main').innerText()) ?? ''
@@ -506,6 +512,15 @@ check('업무 15개에서도 가로 스크롤 없음', of2.d <= of2.w + 1, `${of
   // 상세 서류함에서도 같은 단추 · 결과가 보인다
   await page.goto(BASE + '/ops/clients/cli_daum?tab=docs', { waitUntil: 'networkidle' })
   await page.waitForTimeout(800)
+  // D-896 서류 칸은 한 줄 — 파일 이름 · '직접 만든 칸' 표시는 [펼쳐보기] 뒤에(방금 올린 칸은 '오늘 넣음' 으로 앞쪽에)
+  check("한꺼번에: 방금 올린 칸에 '오늘 넣음'(접힌 채로 · D-895)", (await page.locator('[data-testid^="doc-put-day-"]').count()) >= 1 && (await page.locator('[data-testid^="doc-put-day-"]').first().innerText()) === '오늘 넣음')
+  if (await page.getByTestId('docs-show-all').count()) await page.getByTestId('docs-show-all').click()
+  for (;;) {
+    const b = page.locator('[data-testid^="doc-open-"][aria-expanded="false"]').first()
+    if ((await b.count()) === 0) break
+    await b.click()
+  }
+  await page.waitForTimeout(200)
   const docTab = (await page.locator('main').innerText()) ?? ''
   check('한꺼번에: 서류함에 한꺼번에 올리기 단추', (await page.getByTestId('docs-upload').count()) === 1)
   check('한꺼번에: 서류함에 올린 파일 이름이 보인다', docTab.includes('scan001.txt') && docTab.includes('seal.txt'), docTab.slice(0, 500))

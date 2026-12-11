@@ -185,6 +185,11 @@ export function pastDateOf(text: string, today: string): { date: string; said: s
     const d = lastMonth(Number(m[1]))
     return d ? { date: d, said: m[0] } : null
   }
+  // D-898 해까지 말한 날짜('2026년 12월 1일') — 그 해 그날(앞으로 올 날은 쓴 · 받은 날이 아니다)
+  if ((m = /(?<!\d)((?:19|20)\d{2})\s*년\s*(\d{1,2})\s*월\s*(\d{1,2})\s*일(?:날)?/.exec(text))) {
+    const d = ymd(Number(m[1]), Number(m[2]), Number(m[3]))
+    return d && d <= today ? { date: d, said: m[0] } : null
+  }
   if ((m = /(작년\s*|지난해\s*)?(\d{1,2})\s*월\s*(\d{1,2})\s*일(?:날)?/.exec(text)) || (m = /()(?<![\d/.])(\d{1,2})\/(\d{1,2})(?![\d/])/.exec(text))) {
     let d = ymd(m[1] ? Y - 1 : Y, Number(m[2]), Number(m[3]))
     // 올해 그날이 아직 안 왔으면 작년 그날

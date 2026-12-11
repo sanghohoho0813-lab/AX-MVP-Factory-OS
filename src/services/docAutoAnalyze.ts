@@ -47,7 +47,7 @@ export interface DocBatchSummary {
   warnings: string[]
   at: string
   /** D-146: 파일마다 서류함 어느 칸에 넣었나(올리는 쪽이 채운다) — '다 어디 갔는지 모르겠다' 를 없앤다 */
-  placed?: { fileName: string; label: string; other: boolean; numbered: boolean; same?: boolean }[]
+  placed?: { fileName: string; label: string; other: boolean; numbered: boolean; same?: boolean; /** D-895 넣은 칸 — '서류함 열기' 가 그 칸으로 */ key?: string }[]
   /** D-212: 못 올린 파일 — 올리는 쪽이 채운다 */
   failed?: { fileName: string; reason: string }[]
   /** D-345 올리기 전 업체 기록 — 방금 올린 서류로 새로 판정된 모듈을 보여 주려고(화면에서만 · 업체 기록에는 남기지 않는다) */

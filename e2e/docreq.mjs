@@ -78,7 +78,9 @@ const focusedKey = (await firstJumpItem.getByTestId('doc-req-item-jump').getAttr
 await firstJumpItem.getByTestId('doc-req-item-jump').click()
 const card = page.locator(`[data-doc-card="${focusedKey}"]`)
 await card.waitFor()
-await card.locator('input[type="checkbox"]').first().check()
+// D-896 체크는 고르기일 뿐 — 받음은 칸을 펼쳐 [받음으로 표시]
+if ((await card.getByTestId(`doc-got-${focusedKey}`).count()) === 0) await card.getByTestId(`doc-open-${focusedKey}`).click()
+await card.getByTestId(`doc-got-${focusedKey}`).click()
 await page.waitForTimeout(600)
 const count1 = await row.getByTestId('doc-req-count').innerText()
 const gotFlag = await row.getByTestId('doc-req-item').filter({ hasText: itemLabel }).first().getAttribute('data-got')

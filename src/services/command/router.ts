@@ -15,7 +15,7 @@ import { todoEditCommand, type TodoEditCommand } from '../homeAsk/todoEdit'
 import type { UndoNoun } from './lastUndo'
 import { contentCommand, type ContentCommand } from './contentCommand'
 import { prepQuery, scheduleQuery, type ScheduleQuery } from './scheduleCommand'
-import { askForms, askish, negated, normalizeSpoken, lookForms, plainSpeech, plainWords, pleaseForms, rephrasings, respace, trimFillers, wishForms, wordForms } from './spoken'
+import { askForms, askish, negated, normalizeSpoken, lookForms, plainSpeech, plainWords, pleaseForms, rephrasings, respace, trimFillers, wishForms, wordForms, yearDates } from './spoken'
 import { registerCommand, registerPath } from './registerCommand'
 import { clientAsk, type ClientAsk } from './clientCommand'
 import { briefAsk, helpAsk, moneyAsk, noticeAsk, spendAsk, subsAsk, wrapAsk, type MoneyAsk } from './askCommand'
@@ -241,7 +241,8 @@ export function planCommand(raw: string, ctx: PlanContext): CommandPlan | null {
 function planSpoken(raw: string, ctx: PlanContext): CommandPlan | null {
   // D-835 존댓말 끝말은 반말과 같게(plainSpeech) · 그래도 안 읽히면 뜻이 같은 다른 말끝으로 한 번 더(rephrasings — 처음 읽히는 것)
   // D-836 앞뒤 군말을 떼고('음 … 좀') · 때를 이르는 다른 말('금일 · 명일 · 담주')을 아는 말로 — 그다음 말끝
-  const said = plainSpeech(trimFillers(plainWords(normalizeSpoken(raw))))
+  // D-898 해까지 적은 날짜('2026-12-20 · 2027.3.2')는 'YYYY년 M월 D일' 한 꼴로 먼저(날짜 읽는 곳들이 그 꼴을 안다)
+  const said = plainSpeech(trimFillers(plainWords(yearDates(normalizeSpoken(raw)))))
   let plan: CommandPlan | null = null
   for (const alt of [...pleaseForms(said), ...wishForms(said), said, ...rephrasings(said)]) {
     plan = planAll(plainSpeech(alt), ctx)
@@ -250,7 +251,8 @@ function planSpoken(raw: string, ctx: PlanContext): CommandPlan | null {
   // D-844 메모 글은 사람이 한 말 그대로 — 말끝을 반말로 고친 것(plainSpeech '보냈습니다 → 보냈어 · 있음 → 있어')은 알아듣는 데만 쓰고 적는 글에는 쓰지 않는다
   if (plan?.kind === 'memo') {
     const kept = memoCommand(trimFillers(plainWords(normalizeSpoken(raw))), ctx.clients, ctx.aliases ?? {})
-    if (kept && kept.content.length >= plan.cmd.content.length - 2) plan = { kind: 'memo', cmd: { ...plan.cmd, content: kept.content } }
+    // (날짜 꼴만 바뀐 것은 같은 글이다 — 길이는 같은 꼴로 견준다 D-898)
+    if (kept && yearDates(kept.content).length >= plan.cmd.content.length - 2) plan = { kind: 'memo', cmd: { ...plan.cmd, content: kept.content } }
   }
   // D-842 '○○ 어디 있어 · 어디야' — 화면 · 기능이 어디 있는지 묻는 말이다. 그 이름으로 일을 시작하지 않는다
   //   ('블로그 홍보 글 만들기 어디 있어' 가 콘텐츠 초안을 뽑고 · '지원사업 알림 어디 있어' 가 지원사업 판정을 돌렸다) — 화면 찾기가 받게 비워 둔다.
@@ -376,7 +378,13 @@ function planAll(raw: string, ctx: PlanContext): CommandPlan | null {
   const todos = todoCommand(text, ctx.today, ctx.clients, ctx.aliases ?? {})
   // D-894 해까지 말한 날짜('2028년 3월 2일 · 2026-12-20 · 2027.3.2')는 날짜 읽기가 아직 해를 못 읽는다(그 달 · 그 날의 다가오는 날로 읽힌다) —
   //   틀린 날에 말없이 넣지 않게 '넣을 할 일' 판에서 한 번 누르게 한다(날짜를 고칠 수 있다)
-  if (todos) return YEAR_DATE.test(text) ? { kind: 'todo', items: todos, ask: true } : { kind: 'todo', items: todos }
+  if (todos) {
+    // D-898 해까지 말한 날짜를 이제 읽는다 — 읽은 날짜가 말한 해 그대로면 바로 넣고, 아니면(지난 날 · 못 읽은 꼴) 예전처럼 한 번 누르게(D-894 안전장치)
+    const yr = YEAR_DATE.exec(text)
+    const said4 = yr ? /(?:19|20)\d{2}/.exec(yr[0])?.[0] : undefined
+    const yearOk = !said4 || todos.some((it) => it.date.startsWith(said4))
+    return yearOk ? { kind: 'todo', items: todos } : { kind: 'todo', items: todos, ask: true }
+  }
   // 1°° 서류 받음(D-798) — '○○ 사업자등록증 받았어'(돈 이름 · 금액이 있는 말은 아래 수금 확인이 받는다 · '원천징수영수증' 의 '원' 이 돈으로 읽히지 않게 그보다 먼저)
   if (!ctx.skip?.includes('doc-tick')) {
     const doc = docTick(scoped, ctx.clients, ctx.aliases ?? {})
@@ -408,7 +416,11 @@ function planAll(raw: string, ctx: PlanContext): CommandPlan | null {
   // 1′ 할 일 끝내기 · 미루기(D-764) — '○○ 끝났어' · '○○ 내일로 미뤄 줘'
   const edit = todoEditCommand(text, ctx.today, ctx.clients, ctx.aliases ?? {})
   // D-894 해까지 말한 날짜로 옮기라는 말은 틀린 해로 옮기지 않는다 — 대화가 받는다(끝내기 · 표시는 그대로)
-  if (edit && edit.action === 'move' && YEAR_DATE.test(text)) return null
+  // D-898 해까지 말한 날짜로 옮기기 — 읽은 날짜가 말한 해 그대로일 때만(아니면 옮기지 않는다 D-894)
+  if (edit && edit.action === 'move' && YEAR_DATE.test(text)) {
+    const y4 = /(?:19|20)\d{2}/.exec(YEAR_DATE.exec(text)?.[0] ?? '')?.[0]
+    if (!y4 || !String((edit as { to?: string }).to ?? '').startsWith(y4)) return null
+  }
   if (edit) return { kind: 'todo-edit', cmd: edit }
   // 1″′ 여러 업체를 한 번에(D-822) — '고객 한꺼번에 등록하고 싶어' 가 이름이 '한꺼번에' 인 새 업체 창을 열던 것 · 엑셀 목록 붙여넣기 창으로
   if (!named.length && bulkAsk(text) && !negated(text)) return { kind: 'open', path: '/ops/clients?bulk=1', label: '여러 업체 한 번에 등록', heard: '여러 업체 한 번에 등록', toast: '여러 업체 등록 창을 열었어요 — 엑셀에서 목록을 복사해 붙여넣으세요' }

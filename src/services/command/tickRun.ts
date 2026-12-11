@@ -14,7 +14,7 @@ import { NOTICE_KIND_WORD, type OutboundNotice } from '../outbound'
 import type { DocDate, DocTick, SentTick } from './tickCommand'
 import type { CommandAction, CommandResult, CommandRow } from './types'
 
-const docsPath = (id: string) => `/ops/clients/${encodeURIComponent(id)}?tab=docs`
+const docsPath = (id: string, key = '') => `/ops/clients/${encodeURIComponent(id)}?tab=docs${key ? `&doc=${encodeURIComponent(key)}` : ''}`
 const NOTICES_LINK = { label: '보낼 안내 판 열기', path: '/?notices=1' }
 
 /* ------------------------------------------------------------------ */
@@ -254,7 +254,7 @@ export function docDoneResult(saved: ClientOpsRecord, done: readonly DocTarget[]
       ...(open.length ? [{ label: '부탁한 서류', value: askedAll ? '다 받았어요' : `아직 ${left.length}가지 — ${left.slice(0, 3).join(' · ')}${left.length > 3 ? ' …' : ''}` }] : []),
     ],
     ...(askedAll ? { notes: ["다 받았으면 '받았다고 알리기' 가 보낼 안내에 생겨요"] } : {}),
-    links: [{ label: '서류함 열기', path: docsPath(saved.id) }, ...(askedAll ? [NOTICES_LINK] : [])],
+    links: [{ label: '서류함 열기', path: docsPath(saved.id, done.length === 1 ? (done[0].key ?? '') : '') }, ...(askedAll ? [NOTICES_LINK] : [])],
     aiText: '',
   }
 }
@@ -341,7 +341,7 @@ export function docDateDoneResult(saved: ClientOpsRecord, target: { key: Documen
     heard: [cmd.heard],
     rows: [{ label: fieldWord(cmd), value: dateWord(cmd.date), strong: true }, { label: '전에는', value: dateWord(was) }],
     ...(cleared ? { notes: ['발급일을 고쳐서, 서류에서 읽어 둔 유효기간은 지웠어요(서류함 칸에서 고칠 때와 같아요) — 유효기간도 말로 적을 수 있어요.'] } : {}),
-    links: [{ label: '서류함 열기', path: docsPath(saved.id) }],
+    links: [{ label: '서류함 열기', path: docsPath(saved.id, target.key) }],
     aiText: '',
   }
 }

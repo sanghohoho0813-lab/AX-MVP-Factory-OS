@@ -38,7 +38,7 @@ import {
   FileText,
   Sparkles,
 } from 'lucide-react'
-import { FileArchive, FlaskConical, FolderOpen, HardDrive, Link2, ListTree, PenLine, ShieldCheck } from 'lucide-react'
+import { FileArchive, FlaskConical, FolderOpen, HardDrive, Link2, ListChecks, ListTree, PenLine, ShieldCheck } from 'lucide-react'
 import { usePilotMarketingScreens } from '../config/pilotMarketing'
 import { consentDayText, withCaseConsent } from '../services/marketing/clientCase'
 import { DocOriginalsSheet } from '../components/ops/DocOriginalsSheet'
@@ -389,6 +389,31 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
   const [newDocMonths, setNewDocMonths] = useState('')
   /** D-122: 서류 탭에서 펼쳐 둔 줄 — 받았고 문제없는 서류는 한 줄로 접는다 */
   const [openDocs, setOpenDocs] = useState<Set<string>>(() => new Set())
+  /** D-896 고르기 — 켰을 때만 칸에 체크(null = 꺼짐). 체크는 받음을 바꾸지 않는다(대표: "체크를 풀었더니 첨부가 있는데도 안 받음이 됐다") */
+  const [docPick, setDocPick] = useState<Set<string> | null>(null)
+  // D-895 '서류함 열기' 가 방금 넣은 칸으로 — ?doc=<칸> 이면 그 칸을 펼치고(처음 다섯 칸 밖이어도 보이게) 그 자리로 · 주소 값은 한 번 쓰고 지운다
+  const docParam = searchParams.get('doc')
+  const docParamReady = !!record && record.id === clientId && tab === 'docs'
+  useEffect(() => {
+    if (!docParam || !docParamReady) return
+    if (record?.documents[docParam as DocumentKey] !== undefined || allDocumentMetas(record!).some((m) => m.key === docParam)) {
+      setOpenDocs((cur) => new Set(cur).add(docParam))
+      window.setTimeout(() => {
+        const el = document.getElementById(`doc-card-${docParam}`)
+        el?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+        el?.focus({ preventScroll: true })
+      }, 120)
+    }
+    setSearchParams(
+      (cur) => {
+        const next = new URLSearchParams(cur)
+        next.delete('doc')
+        return next
+      },
+      { replace: true },
+    )
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [docParam, docParamReady])
   // D-204: 서류함 보기 — 목차(서류 칸) · 폴더(올린 그대로). 이 브라우저에 기억
   const [docView, setDocView] = useState<DocView>(() => readDocView())
   const changeDocView = (v: DocView) => {
@@ -730,6 +755,37 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
   //   서류함을 열 때 · 칸이 늘거나 줄 때 · 탭을 다시 열 때만 다시 정한다(체크를 바꿔도 칸은 제자리)
   const docKeysSig = record ? allDocumentMetas(record).map((m) => m.key).join('|') : ''
   const orderUrgent = useMemo(() => urgentDocs, [docKeysSig, tab]) // eslint-disable-line react-hooks/exhaustive-deps
+  /**
+   * D-895 대표(2026-12-11): "벤처기업확인서를 넣었는데 서류 탭엔 사업자등록증 · 등기부만 보여 '또 안 들어갔네' 했다 — [더 보기] 를 누르니 그제야 있었다."
+   * 최근 7일 안에 파일을 넣은 칸은 '지금 필요' 다음 자리로(처음 보이는 다섯 칸 안에) — 순서는 지금 필요와 같이 서류함을 열 때만 다시 정한다(D-558 · 넣는 순간 칸이 튀지 않게)
+   */
+  const recentDocs = useMemo(() => (record ? recentUploads(record, today) : new Map<string, number>()), [docKeysSig, tab]) // eslint-disable-line react-hooks/exhaustive-deps
+  /** '오늘 넣음' 글 · 첫 화면에 보일 칸은 지금 기록 그대로(칸 순서만 위처럼 열 때 정한다) */
+  const recentNow = useMemo(() => (record ? recentUploads(record, today) : new Map<string, number>()), [record, today])
+  // D-896 고른 칸 — 아직 안 받은 것 · 파일이 있는 것(있는 칸만 센다 — 그새 없어진 칸은 뺀다)
+  const pickedKeys = docPick && record ? [...docPick].filter((k) => allDocumentMetas(record).some((m) => m.key === k)) : []
+  const pickedNotGot = record ? pickedKeys.filter((k) => !record.documents[k as DocumentKey]?.received && !record.documents[k as DocumentKey]?.fileName) : []
+  const pickedWithFile = record ? pickedKeys.filter((k) => !!record.documents[k as DocumentKey]?.fileName) : []
+  const markPickedGot = () => {
+    if (!record || pickedNotGot.length === 0) return
+    let next = record
+    for (const k of pickedNotGot) next = withDocument(next, k as DocumentKey, { received: true })
+    void commit(next).then((ok) => {
+      if (!ok) return
+      showToast(`서류 ${pickedNotGot.length}개를 받음으로 표시했습니다.`)
+      setDocPick(null)
+    })
+  }
+  const removePicked = () => {
+    if (!record || pickedWithFile.length === 0) return
+    let next = record
+    for (const k of pickedWithFile) next = withoutDocumentFile(next, k as DocumentKey, { withDoc: withDocument, withoutCustom: withoutCustomDocument })
+    void commit(next).then((ok) => {
+      if (!ok) return
+      showToast(`서류 ${pickedWithFile.length}개의 파일을 서류함에서 지웠습니다.`)
+      setDocPick(null)
+    })
+  }
 
   /** D-512 요청한 뒤 아직 안 온 서류 칸 — 칸 알약 '요청함 · N일째' */
   const reqKeys = useMemo(() => (record ? pendingDocKeys(record, today) : new Map<DocumentKey, { days: number; renew: boolean }>()), [record, today])
@@ -1813,13 +1869,31 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
         />
         {(() => {
           // D-627 글자 수 한도 — 처음엔 서류 칸 5개(지금 필요한 것 먼저 · 펼쳐 둔 칸은 늘 보임). [n개 더 보기] 로 전부(기억 · [모두 펼치기] 따름)
-          const allMetas = docOrder(allDocumentMetas(record), orderUrgent)
+          const allMetas = docOrder(allDocumentMetas(record), orderUrgent, recentDocs)
             // D-488 모음 판에 있는 기타 칸은 목차에서 빼 둔다([자세히] 로 펼치면 다시)
             .filter((meta) => !(isOtherCell(meta.label) && !!record.documents[meta.key]?.fileName && !openDocs.has(meta.key)))
-          const shownMetas = docsAll ? allMetas : allMetas.filter((meta, i) => i < 5 || openDocs.has(meta.key))
+          // D-895 방금(최근 7일) 넣은 칸 가운데 가장 최근 3개는 '지금 필요' 가 다섯을 넘어도 첫 화면에 — 넣은 서류가 안 보여 '안 들어갔네' 하지 않게
+          const recentTop = new Set([...recentNow.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k]) => k))
+          const shownMetas = docsAll ? allMetas : allMetas.filter((meta, i) => i < 5 || openDocs.has(meta.key) || recentTop.has(meta.key))
           return (
         <>
-        <div className="grid gap-3 lg:grid-cols-2">
+        {/* D-896 고르기 — [고르기] 를 눌렀을 때만 칸에 체크가 보인다(받음 표시와 따로) */}
+        {docPick && (
+          <div data-testid="doc-pick-bar" className="flex flex-wrap items-center gap-2 rounded-(--radius-panel) border border-slate-200 bg-white px-3 py-2">
+            <span className="t-sub font-semibold text-slate-700">{docPick.size}개 고름</span>
+            <Button variant="secondary" size="sm" data-testid="doc-pick-got" disabled={pickedNotGot.length === 0} onClick={markPickedGot}>
+              받음으로 표시
+            </Button>
+            {pickedWithFile.length > 0 && (
+              <InlineConfirm label="파일 지우기" testId="doc-pick-remove" question={`고른 서류 ${pickedWithFile.length}개의 파일을 지울까요?`} onConfirm={removePicked} />
+            )}
+            <Button variant="ghost" size="sm" data-testid="doc-pick-done" onClick={() => setDocPick(null)}>
+              고르기 끝
+            </Button>
+          </div>
+        )}
+        {/* D-896 칸마다 제 높이로(items-start) — 옆 칸을 펼쳐도 이 칸이 따라 늘어나지 않는다 */}
+        <div className="grid items-start gap-3 lg:grid-cols-2" data-doc-hints={docHints ? '1' : undefined}>
           {shownMetas
             .map((meta) => {
               const state = record.documents[meta.key] ?? emptyDocumentState()
@@ -1828,11 +1902,9 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
               const urgent = urgentDocs.has(meta.key)
               /* 직접 만든 칸이면 이름을 고치고 없앨 수 있다 (D-82) */
               const custom = record.customDocuments.find((d) => d.key === meta.key)
-              // D-122: 받았고(파일이 필요하면 파일까지) 만료 · 곧 만료 · 지금 필요가 아니면 한 줄로 — 서류 탭이 휴대폰에서 3,700px 이었다
-              // D-377 받았는데 파일만 없는 칸도 한 줄로(메모 · 설명까지 다 펼쳐 서류 탭이 휴대폰 4.5화면이었다) — 한 줄에 '파일 없음' · [파일 첨부]는 그대로
-              const compact = state.received && !view.expired && !view.expiringSoon && !urgent && !openDocs.has(meta.key)
-              // 아직 안 받았지만 지금 필요하지 않은 서류 — 설명 줄은 빼고 이름 · 쓰는 도구만
-              const later = !state.received && !urgent && !view.expired && !openDocs.has(meta.key)
+              // D-896 받음 — 파일이 있으면 늘 받음(자료 쪽 withDocument · normalizeClientOps 가 지킨다) · 펼친 칸만 길다
+              const got = state.received || !!state.fileName
+              const open = openDocs.has(meta.key)
               return (
                 <div
                   key={meta.key}
@@ -1840,7 +1912,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
                   data-doc-card={meta.key}
                   tabIndex={-1}
                   // D-375 박스 색은 하나로 — 만료 · 지금 필요 · 곧 만료는 칸 안 알약(빨강 · 남은 날)이 말한다(분홍 · 노랑 바탕 없앰)
-                  className="flex scroll-mt-24 flex-col gap-2.5 rounded-(--radius-panel) border border-slate-200 bg-white p-4 outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
+                  className="@container flex scroll-mt-24 flex-col gap-2.5 rounded-(--radius-panel) border border-slate-200 bg-white px-4 py-2.5 outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
                 >
                   {meta.needsFile && (
                     <input
@@ -1857,297 +1929,332 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
                       onChange={(e) => void onPickFile(meta.key, e.target.files?.[0])}
                     />
                   )}
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    {/* D-631 이름 줄을 누르는 칸(44px) 가운데로 — 위에 붙어 있어 이름 아래만 비어 보였다(안 받은 칸) · 받은 칸은 이름과 '받음' 줄 사이가 36px 로 벌어져 있었다 */}
-                    <label className="flex min-h-11 min-w-0 items-start gap-2.5 py-2.5">
-                      <input
-                        type="checkbox"
-                        aria-label={`${meta.label} 받음`}
-                        checked={state.received}
-                        onChange={(e) => {
-                          if (e.target.checked) setOpenDocs((cur) => new Set(cur).add(meta.key))
-                          void commit(withDocument(record, meta.key, { received: e.target.checked }))
-                        }}
-                        className="mt-0.5 size-5 shrink-0 accent-brand-600"
-                      />
-                      <span className="min-w-0">
-                        <span className="flex flex-wrap items-center gap-1.5">
-                          {/*
-                            아직 안 받은 서류에 작은 빨간 점 하나.
-                            경고 목록에 올리지 않는 대신, 업체를 열었을 때 여기서
-                            한눈에 보이면 된다 — 서류는 '해야 할 일' 이 아니라 '상태' 다.
-                          */}
-                          {/* D-122: 점만으로는 뜻을 모른다 — '안 받음' 글자로 */}
-                          {/* D-512 고객에게 부탁해 둔 서류는 '안 받음' 대신 '요청함 · N일째'(3일 넘으면 빨간 글자) */}
-                          {!state.received && reqKeys.has(meta.key) && (
-                            <span data-testid="doc-req-chip" className={`t-meta inline-flex shrink-0 items-center gap-1 rounded-full border border-slate-200 bg-white px-1.5 py-0.5 font-semibold ${(reqKeys.get(meta.key)?.days ?? 0) >= 3 ? 'text-danger-700' : 'text-brand-700'}`}>
-                              요청함 · {(reqKeys.get(meta.key)?.days ?? 0) === 0 ? '오늘' : `${reqKeys.get(meta.key)?.days}일째`}
-                            </span>
-                          )}
-                          {/* D-627 지금 필요한데 안 받은 칸은 알약 하나('지금 필요') — '안 받음' + '지금 필요' 두 개였다 */}
-                          {!state.received && !reqKeys.has(meta.key) && (
-                            <span className="t-meta inline-flex shrink-0 items-center gap-1 rounded-full border border-danger-200 bg-danger-50 px-1.5 py-0.5 font-semibold text-danger-700" title={urgent ? '안 받음 · 지금 필요' : undefined}>
-                              <span aria-hidden="true" className="size-1.5 rounded-full bg-danger-500" />
-                              {urgent ? '지금 필요' : '안 받음'}
-                            </span>
-                          )}
-                          {state.received && reqKeys.has(meta.key) && (
-                            <span data-testid="doc-req-chip" className="t-meta inline-flex shrink-0 items-center gap-1 rounded-full border border-slate-200 bg-white px-1.5 py-0.5 font-semibold text-brand-700">
-                              새 발급본 요청함
-                            </span>
-                          )}
-                          {/* D-518 받았지만 이 서류에서 읽은 정보를 아직 확인하지 않음 — 누르면 맞춤 추천의 확인 칸으로 */}
-                          {state.received && (reviewKeys.get(meta.key) ?? 0) > 0 && (
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.preventDefault()
-                                goReview()
-                              }}
-                              data-testid="doc-review-chip"
-                              className="tap t-meta inline-flex shrink-0 items-center gap-1 rounded-full border border-warning-200 bg-warning-50 px-1.5 py-0.5 font-semibold text-warning-800"
-                            >
-                              확인할 정보 {reviewKeys.get(meta.key)}
-                            </button>
-                          )}
-                          <span className="text-[1rem] font-bold break-keep text-slate-900">{meta.label}</span>
-                          {urgent && (state.received || reqKeys.has(meta.key)) && (
-                            <span className="rounded-full border border-danger-200 bg-danger-100 px-1.5 py-0.5 t-meta font-bold text-danger-700">
-                              지금 필요
-                            </span>
-                          )}
-                          {meta.sensitive && (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-1.5 py-0.5 t-meta font-medium text-slate-500">
-                              <ShieldAlert aria-hidden="true" className="size-3" />
-                              민감
-                            </span>
-                          )}
-                          {custom && (
-                            <span className="rounded-full border border-brand-200 bg-brand-50 px-1.5 py-0.5 t-meta font-medium text-brand-700">
-                              직접 만든 칸
-                            </span>
-                          )}
-                        </span>
-                        {/* D-627 설명 줄은 그 칸을 펼쳤을 때만(또는 [모두 펼치기]) — 처음엔 이름 · 상태만 */}
-                        {!compact && !later && (docHints || openDocs.has(meta.key)) && <span className="mt-0.5 block text-[0.875rem] break-keep text-slate-500">{meta.hint}</span>}
-                      </span>
-                    </label>
-                    {view.expired && (
-                      <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-danger-200 bg-danger-100 px-2 py-0.5 text-[0.875rem] font-bold text-danger-700">
-                        <FileWarning aria-hidden="true" className="size-3.5" />
-                        만료됨
-                      </span>
-                    )}
-                    {!view.expired && view.expiringSoon && (
-                      <span className="shrink-0 rounded-full border border-warning-200 bg-warning-100 px-2 py-0.5 text-[0.875rem] font-bold text-warning-800">
-                        {dueText(view.daysLeft)}
-                      </span>
-                    )}
-                  </div>
-
-                  {compact ? (
-                    <div data-doc-compact={meta.key} className="-mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 pl-[1.9rem]">
-                      <span className="t-sub font-medium text-success-700">받음</span>
-                      {meta.needsFile && !state.fileName && <span className="sr-only" data-testid={`doc-compact-nofile-${meta.key}`}>파일 없음</span>}
-                      {view.expiresOn && (
-                        <span data-testid={`doc-compact-expiry-${meta.key}`} className="t-sub text-slate-600">
-                          {view.expiresOn}까지 유효{state.validUntil ? ' · 서류에 적힌 날짜' : ''}
-                        </span>
-                      )}
-                      {state.fileName && (
-                        <span className="t-sub inline-flex min-w-0 items-center gap-1 text-slate-600">
-                          <Paperclip aria-hidden="true" className="size-3.5 shrink-0" />
-                          <span className="max-w-[12rem] truncate">{state.fileName}</span>
-                        </span>
-                      )}
-                      {/* D-129: 파일이 있으면 여기서 바로 — 미리보기 · 새 창 · 내려받기 · 교체(예전 '파일' 탭이 하던 일) */}
-                      {(state.storagePath !== '' || meta.needsFile) && (
-                        <DocFileActions
-                          label={meta.label}
-                          storagePath={state.storagePath}
-                          fileName={state.fileName}
-                          onReplace={meta.needsFile ? () => fileInputs.current[meta.key]?.click() : undefined}
-                          iconOnly
-                        />
-                      )}
-                      {meta.needsFile && state.fileName && (
-                        <InlineConfirm
-                          label="파일 지우기"
-                          testId={`doc-remove-${meta.key}`}
-                          question={custom ? `'${meta.label}' 칸과 파일을 지울까요?` : `'${meta.label}' 파일을 지울까요?`}
-                          onConfirm={() => {
-                            void commit(withoutDocumentFile(record, meta.key, { withDoc: withDocument, withoutCustom: withoutCustomDocument })).then((ok) => {
-                              if (ok) showToast(`${meta.label} 파일을 서류함에서 지웠습니다.`)
-                            })
-                          }}
-                        />
-                      )}
-                      {/* D-627 글 대신 › 하나(이름은 화면 읽기 · 마우스로) */}
-                      <button
-                        type="button"
-                        onClick={() => setOpenDocs((cur) => new Set(cur).add(meta.key))}
-                        aria-label={`${meta.label} 자세히 · 고치기`}
-                        title="자세히 · 고치기"
-                        className="tap inline-flex size-9 items-center justify-center rounded-(--radius-control) text-brand-700 hover:bg-brand-50"
-                      >
-                        <ChevronRight aria-hidden="true" className="size-4" />
-                      </button>
-                    </div>
-                  ) : (
-                    <>
-                  {state.received && (
-                    <div className="grid gap-2 sm:grid-cols-2">
-                      {(meta.validMonths !== null || !!state.validUntil) && (
-                        <label className="text-[0.875rem] font-medium text-slate-600">
-                          발급일
-                          <input
-                            type="date"
-                            value={state.issuedAt}
-                            // D-181: 발급일을 손으로 고치면 서류에서 읽은 유효기간 끝은 지운다(새 서류일 수 있다)
-                            onChange={(e) => void commit(withDocument(record, meta.key, { issuedAt: e.target.value, validUntil: undefined }))}
-                            className={`mt-1 ${inputCls}`}
-                          />
-                          <span data-testid={`doc-expiry-${meta.key}`} className="mt-1 block text-[0.875rem] text-slate-500">
-                            {state.validUntil && view.expiresOn
-                              ? `${view.expiresOn}까지 유효 (서류에 적힌 유효기간)`
-                              : view.expiresOn
-                                ? `${view.expiresOn}까지 유효 (${meta.validMonths}개월)`
-                                : `유효 ${meta.validMonths}개월 — 발급일을 넣어주세요`}
-                          </span>
-                        </label>
-                      )}
-                      <label className="text-[0.875rem] font-medium text-slate-600">
-                        {meta.key === 'jointCertificate' ? '보관 위치 (비밀번호는 적지 마세요)' : '메모'}
+                  {/* D-896 대표(2026-12-11): "서류 칸이 제각각이라 스크롤이 길다 — 전부 한 줄 칸 크기로 · 받은 것은 초록 '받음' · 단추와 [펼쳐보기] 만".
+                      모든 칸이 같은 높이(PC 한 줄 · 휴대폰 두 줄): 상태 알약 · 이름 · 표시 / 파일 단추 · [펼쳐보기]. 발급일 · 메모 · 파일 이름 · 지우기는 펼친 뒤에 */}
+                  <div className="flex items-center justify-between gap-2" data-doc-row={meta.key}>
+                    <div className={`flex min-h-11 min-w-0 flex-1 items-center gap-1.5 ${open ? 'flex-wrap' : 'overflow-hidden'}`}>
+                      {/* 체크는 고르기일 뿐 — 받음을 바꾸지 않는다([고르기] 를 눌렀을 때만 보인다) */}
+                      {docPick && (
                         <input
-                          value={state.note}
-                          onChange={(e) => void commit(withDocument(record, meta.key, { note: e.target.value }))}
-                          placeholder={
-                            meta.key === 'jointCertificate'
-                              ? '예: 대표님 USB / 회사 PC 바탕화면'
-                              : meta.needsFile
-                                ? '예: 8월 갱신본'
-                                : '값을 적어 두세요'
+                          type="checkbox"
+                          aria-label={`${meta.label} 고르기`}
+                          data-testid={`doc-pick-${meta.key}`}
+                          checked={docPick.has(meta.key)}
+                          onChange={() =>
+                            setDocPick((cur) => {
+                              const next = new Set(cur ?? [])
+                              if (next.has(meta.key)) next.delete(meta.key)
+                              else next.add(meta.key)
+                              return next
+                            })
                           }
-                          className={`mt-1 ${inputCls}`}
+                          className="size-5 shrink-0 accent-brand-600"
                         />
-                      </label>
-                    </div>
-                  )}
-
-                  {meta.needsFile && state.received && (
-                    <div className="flex flex-col gap-1.5">
-                      {state.fileName && (
-                        <span className="t-sub inline-flex min-w-0 items-center gap-1 text-slate-600">
-                          <Paperclip aria-hidden="true" className="size-3.5 shrink-0" />
-                          <span className="truncate">{state.fileName}</span>
-                          {state.fileSize > 0 && <span className="shrink-0 text-slate-400">{formatFileSize(state.fileSize)}</span>}
+                      )}
+                      {got ? (
+                        <span data-testid={`doc-state-${meta.key}`} data-state="got" className="t-meta inline-flex shrink-0 items-center gap-1 rounded-full border border-success-200 bg-success-50 px-1.5 py-0.5 font-semibold text-success-700">
+                          <span aria-hidden="true" className="size-1.5 rounded-full bg-success-500" />
+                          받음
+                        </span>
+                      ) : reqKeys.has(meta.key) ? (
+                        // D-512 고객에게 부탁해 둔 서류는 '안 받음' 대신 '요청함 · N일째'(3일 넘으면 빨간 글자)
+                        <span data-testid="doc-req-chip" className={`t-meta inline-flex shrink-0 items-center gap-1 rounded-full border border-slate-200 bg-white px-1.5 py-0.5 font-semibold ${(reqKeys.get(meta.key)?.days ?? 0) >= 3 ? 'text-danger-700' : 'text-slate-600'}`}>
+                          요청함 · {(reqKeys.get(meta.key)?.days ?? 0) === 0 ? '오늘' : `${reqKeys.get(meta.key)?.days}일째`}
+                        </span>
+                      ) : (
+                        // D-627 지금 필요한데 안 받은 칸은 알약 하나('지금 필요')
+                        <span data-testid={`doc-state-${meta.key}`} data-state="none" className="t-meta inline-flex shrink-0 items-center gap-1 rounded-full border border-danger-200 bg-danger-50 px-1.5 py-0.5 font-semibold text-danger-700" title={urgent ? '안 받음 · 지금 필요' : undefined}>
+                          <span aria-hidden="true" className="size-1.5 rounded-full bg-danger-500" />
+                          {urgent ? '지금 필요' : '안 받음'}
                         </span>
                       )}
-                      <span className="flex flex-wrap items-center gap-1.5">
+                      <span className={`text-[1rem] font-bold text-slate-900 ${open ? 'min-w-0 break-keep' : 'min-w-12 truncate'}`} title={meta.label}>
+                        {meta.label}
+                      </span>
+                      {got && reqKeys.has(meta.key) && (
+                        <span data-testid="doc-req-chip" className="t-meta inline-flex shrink-0 items-center gap-1 rounded-full border border-slate-200 bg-white px-1.5 py-0.5 font-semibold text-brand-700">
+                          새 발급본 요청함
+                        </span>
+                      )}
+                      {/* D-518 받았지만 이 서류에서 읽은 정보를 아직 확인하지 않음 — 누르면 맞춤 추천의 확인 칸으로 */}
+                      {got && (reviewKeys.get(meta.key) ?? 0) > 0 && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.preventDefault()
+                            goReview()
+                          }}
+                          data-testid="doc-review-chip"
+                          className="tap t-meta inline-flex shrink-0 items-center gap-1 rounded-full border border-warning-200 bg-warning-50 px-1.5 py-0.5 font-semibold text-warning-800"
+                        >
+                          확인할 정보 {reviewKeys.get(meta.key)}
+                        </button>
+                      )}
+                      {urgent && (got || reqKeys.has(meta.key)) && (
+                        <span className="shrink-0 rounded-full border border-danger-200 bg-danger-100 px-1.5 py-0.5 t-meta font-bold text-danger-700">
+                          지금 필요
+                        </span>
+                      )}
+                      {view.expired && (
+                        <span className="t-meta inline-flex shrink-0 items-center gap-1 rounded-full border border-danger-200 bg-danger-100 px-1.5 py-0.5 font-bold text-danger-700">
+                          <FileWarning aria-hidden="true" className="size-3" />
+                          만료됨
+                        </span>
+                      )}
+                      {!view.expired && view.expiringSoon && (
+                        <span className="t-meta shrink-0 rounded-full border border-warning-200 bg-warning-100 px-1.5 py-0.5 font-bold text-warning-800">
+                          {dueText(view.daysLeft)}
+                        </span>
+                      )}
+                      {/* D-895 방금 넣은 칸 — '오늘 넣음' */}
+                      {got && recentNow.has(meta.key) && (
+                        <span data-testid={`doc-put-day-${meta.key}`} className="t-meta shrink-0 font-semibold text-brand-700">
+                          {putDayText(recentNow.get(meta.key) ?? 0, today)}
+                        </span>
+                      )}
+                      {/* 좁은 칸에서는 이름이 먼저 — '민감' 은 칸이 넓을 때 · 펼쳤을 때 */}
+                      {meta.sensitive && (
+                        <span className={`${open ? 'inline-flex' : 'hidden @[44rem]:inline-flex'} shrink-0 items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-1.5 py-0.5 t-meta font-medium text-slate-500`}>
+                          <ShieldAlert aria-hidden="true" className="size-3" />
+                          민감
+                        </span>
+                      )}
+                      {open && custom && (
+                        <span className="shrink-0 rounded-full border border-brand-200 bg-brand-50 px-1.5 py-0.5 t-meta font-medium text-brand-700">
+                          직접 만든 칸
+                        </span>
+                      )}
+                      {got && meta.needsFile && !state.fileName && <span className="sr-only" data-testid={`doc-compact-nofile-${meta.key}`}>파일 없음</span>}
+                    </div>
+                    <div className="flex shrink-0 items-center justify-end gap-1">
+                      {/* D-129: 파일이 있으면 여기서 바로 — 미리보기 · 새 창 · 내려받기 · 교체(안 받은 칸은 파일 첨부) · 펼치면 아래 큰 단추로 */}
+                      {!open && meta.needsFile && (
                         <DocFileActions
                           label={meta.label}
                           storagePath={state.storagePath}
                           fileName={state.fileName}
                           onReplace={() => fileInputs.current[meta.key]?.click()}
+                          iconOnly
+                          collapse
                         />
-                        {state.fileName && (
-                          <InlineConfirm
-                            label="파일 지우기"
-                            testId={`doc-remove-${meta.key}`}
-                            question={custom ? `'${meta.label}' 칸과 파일을 지울까요?` : `'${meta.label}' 파일을 지울까요?`}
-                            onConfirm={() => {
-                              void commit(withoutDocumentFile(record, meta.key, { withDoc: withDocument, withoutCustom: withoutCustomDocument })).then((ok) => {
-                                if (ok) showToast(`${meta.label} 파일을 서류함에서 지웠습니다.`)
-                              })
-                            }}
-                          />
-                        )}
-                      </span>
-                      {!uploadable && !state.fileName && (
-                        <span className="t-meta break-keep text-slate-500">파일 첨부는 클라우드를 연결하면 켜집니다.</span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setOpenDocs((cur) => {
+                            const next = new Set(cur)
+                            if (next.has(meta.key)) next.delete(meta.key)
+                            else next.add(meta.key)
+                            return next
+                          })
+                        }
+                        aria-expanded={open}
+                        aria-label={`${meta.label} ${open ? '접기' : '펼쳐보기'}`}
+                        title={open ? '접기' : '펼쳐보기 — 발급일 · 메모 · 파일 이름 · 지우기'}
+                        data-testid={`doc-open-${meta.key}`}
+                        className="tap t-sub inline-flex h-10 shrink-0 items-center justify-center gap-1 rounded-(--radius-control) px-2 font-semibold text-brand-700 hover:bg-brand-50"
+                      >
+                        <span className="hidden @[36rem]:inline">{open ? '접기' : '펼쳐보기'}</span>
+                        <ChevronDown aria-hidden="true" className={`size-4 transition-transform ${open ? 'rotate-180' : ''}`} />
+                      </button>
+                    </div>
+                  </div>
+
+                  {open && (
+                    <div className="flex flex-col gap-2.5" data-doc-open={meta.key}>
+                      {meta.hint && <span className="block text-[0.875rem] break-keep text-slate-500">{meta.hint}</span>}
+                      {/* 받음은 여기서만 손으로 — 파일을 넣으면 저절로 받음(파일이 있는 칸은 '안 받음' 이 될 수 없다) */}
+                      {!got && (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          className="self-start"
+                          data-testid={`doc-got-${meta.key}`}
+                          aria-label={`${meta.label} 받음으로 표시`}
+                          onClick={() => void commit(withDocument(record, meta.key, { received: true }))}
+                        >
+                          <Check aria-hidden="true" className="size-3.5" /> 받음으로 표시
+                        </Button>
+                      )}
+                      {got && (
+                        <div className="grid gap-2 sm:grid-cols-2">
+                          {(meta.validMonths !== null || !!state.validUntil) && (
+                            <label className="text-[0.875rem] font-medium text-slate-600">
+                              발급일
+                              <input
+                                type="date"
+                                value={state.issuedAt}
+                                // D-181: 발급일을 손으로 고치면 서류에서 읽은 유효기간 끝은 지운다(새 서류일 수 있다)
+                                onChange={(e) => void commit(withDocument(record, meta.key, { issuedAt: e.target.value, validUntil: undefined }))}
+                                className={`mt-1 ${inputCls}`}
+                              />
+                              <span data-testid={`doc-expiry-${meta.key}`} className="mt-1 block text-[0.875rem] text-slate-500">
+                                {state.validUntil && view.expiresOn
+                                  ? `${view.expiresOn}까지 유효 (서류에 적힌 유효기간)`
+                                  : view.expiresOn
+                                    ? `${view.expiresOn}까지 유효 (${meta.validMonths}개월)`
+                                    : `유효 ${meta.validMonths}개월 — 발급일을 넣어주세요`}
+                              </span>
+                            </label>
+                          )}
+                          <label className="text-[0.875rem] font-medium text-slate-600">
+                            {meta.key === 'jointCertificate' ? '보관 위치 (비밀번호는 적지 마세요)' : '메모'}
+                            <input
+                              value={state.note}
+                              onChange={(e) => void commit(withDocument(record, meta.key, { note: e.target.value }))}
+                              placeholder={
+                                meta.key === 'jointCertificate'
+                                  ? '예: 대표님 USB / 회사 PC 바탕화면'
+                                  : meta.needsFile
+                                    ? '예: 8월 갱신본'
+                                    : '값을 적어 두세요'
+                              }
+                              className={`mt-1 ${inputCls}`}
+                            />
+                          </label>
+                        </div>
+                      )}
+
+                      {meta.needsFile && (
+                        <div className="flex flex-col gap-1.5">
+                          {state.fileName && (
+                            <span className="t-sub inline-flex min-w-0 items-center gap-1 text-slate-600">
+                              <Paperclip aria-hidden="true" className="size-3.5 shrink-0" />
+                              <span className="truncate">{state.fileName}</span>
+                              {state.fileSize > 0 && <span className="shrink-0 text-slate-400">{formatFileSize(state.fileSize)}</span>}
+                            </span>
+                          )}
+                          <span className="flex flex-wrap items-center gap-1.5">
+                            <DocFileActions
+                              label={meta.label}
+                              storagePath={state.storagePath}
+                              fileName={state.fileName}
+                              onReplace={() => fileInputs.current[meta.key]?.click()}
+                            />
+                            {state.fileName && (
+                              <InlineConfirm
+                                label="파일 지우기"
+                                testId={`doc-remove-${meta.key}`}
+                                question={custom ? `'${meta.label}' 칸과 파일을 지울까요?` : `'${meta.label}' 파일을 지울까요?`}
+                                onConfirm={() => {
+                                  void commit(withoutDocumentFile(record, meta.key, { withDoc: withDocument, withoutCustom: withoutCustomDocument })).then((ok) => {
+                                    if (ok) showToast(`${meta.label} 파일을 서류함에서 지웠습니다.`)
+                                  })
+                                }}
+                              />
+                            )}
+                          </span>
+                          {!uploadable && !state.fileName && (
+                            <span className="t-meta break-keep text-slate-500">파일 첨부는 클라우드를 연결하면 켜집니다.</span>
+                          )}
+                        </div>
+                      )}
+
+                      {needed.length > 0 && (
+                        <p className="text-[0.875rem] break-keep text-slate-500">
+                          필요한 업무: {needed.map((s) => s.shortLabel).join(', ')}
+                        </p>
+                      )}
+
+                      {/* 이 서류를 쓰는 도구 (D-90) — 올려 두면 그 도구가 바로 돈다 */}
+                      {!customer && toolsNeeding(meta.key).length > 0 && (
+                        <p className="text-[0.875rem] break-keep text-brand-700" data-testid={`doc-tools-${meta.key}`}>
+                          <Wrench aria-hidden="true" className="mr-1 inline size-3.5 align-[-2px]" />
+                          이 서류를 쓰는 도구: {toolsNeeding(meta.key).map((t) => t.label).join(' · ')}
+                        </p>
+                      )}
+
+                      {/* D-147: 기타 칸 — 무슨 서류인지 고르면 맞는 칸으로 */}
+                      <DocKindPicker record={record} docKey={meta.key} onMove={(next, to, key) => moveAndReread(next, to, key)} />
+
+                      {custom &&
+                        (renamingDoc === custom.id ? (
+                          <div className="flex flex-wrap items-center gap-2">
+                            <input
+                              autoFocus
+                              aria-label={`${meta.label} 이름 고치기`}
+                              value={renameDraft}
+                              onChange={(e) => setRenameDraft(e.target.value)}
+                              className={inputCls}
+                            />
+                            <Button
+                              variant="primary"
+                              size="sm"
+                              disabled={renameDraft.trim() === ''}
+                              onClick={() => {
+                                void commit(withCustomDocument(record, { id: custom.id, label: renameDraft }))
+                                setRenamingDoc(null)
+                              }}
+                            >
+                              저장
+                            </Button>
+                            <Button variant="ghost" size="sm" onClick={() => setRenamingDoc(null)}>
+                              취소
+                            </Button>
+                          </div>
+                        ) : (
+                          <div className="flex flex-wrap items-center gap-3">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setRenamingDoc(custom.id)
+                                setRenameDraft(custom.label)
+                              }}
+                              className="tap t-sub inline-flex items-center font-medium text-slate-500 hover:text-brand-700 hover:underline"
+                            >
+                              이름 고치기
+                            </button>
+                            {/* D-122: 칸을 없애기 전에 한 번 묻는다(업체 정보의 직접 만든 칸과 같게) · D-146: 파일이 있으면 '파일 지우기' 하나로 */}
+                            {!state.fileName && <InlineConfirm
+                              label="칸 없애기"
+                              question={`'${custom.label}' 칸을 없앨까요?`}
+                              confirmLabel="없애기"
+                              onConfirm={() => {
+                                void commit(withoutCustomDocument(record, custom.id)).then((ok) => {
+                                  if (ok) showToast('서류 칸을 없앴습니다. 올린 파일은 아래 ‘칸이 없어진 서류의 파일’ 에 남아 있습니다.')
+                                })
+                              }}
+                            />}
+                          </div>
+                        ))}
+
+                      {/* 파일 없이 받음으로 적어 둔 칸만 되돌릴 수 있다(한 번 더 묻는다) — 파일이 있으면 [파일 지우기] 가 그 일을 한다 */}
+                      {got && !state.fileName && (
+                        <InlineConfirm
+                          icon={null}
+                          label="안 받음으로 되돌리기"
+                          testId={`doc-ungot-${meta.key}`}
+                          question={`'${meta.label}' 칸을 안 받은 것으로 되돌릴까요?`}
+                          confirmLabel="네, 되돌립니다"
+                          onConfirm={() => void commit(withDocument(record, meta.key, { received: false }))}
+                          className="self-start"
+                        />
                       )}
                     </div>
                   )}
-
-                  {needed.length > 0 && !later && (docHints || openDocs.has(meta.key)) && (
-                    <p className="text-[0.875rem] break-keep text-slate-500">
-                      필요한 업무: {needed.map((s) => s.shortLabel).join(', ')}
-                    </p>
-                  )}
-
-                  {/* 이 서류를 쓰는 도구 (D-90) — 올려 두면 그 도구가 바로 돈다 */}
-                  {!customer && toolsNeeding(meta.key).length > 0 && (docHints || openDocs.has(meta.key)) && (
-                    <p className="text-[0.875rem] break-keep text-brand-700" data-testid={`doc-tools-${meta.key}`}>
-                      <Wrench aria-hidden="true" className="mr-1 inline size-3.5 align-[-2px]" />
-                      이 서류를 쓰는 도구: {toolsNeeding(meta.key).map((t) => t.label).join(' · ')}
-                    </p>
-                  )}
-
-                    </>
-                  )}
-
-                  {/* D-147: 기타 칸 — 무슨 서류인지 고르면 맞는 칸으로 */}
-                  <DocKindPicker record={record} docKey={meta.key} onMove={(next, to, key) => moveAndReread(next, to, key)} />
-
-                  {custom &&
-                    (renamingDoc === custom.id ? (
-                      <div className="flex flex-wrap items-center gap-2">
-                        <input
-                          autoFocus
-                          aria-label={`${meta.label} 이름 고치기`}
-                          value={renameDraft}
-                          onChange={(e) => setRenameDraft(e.target.value)}
-                          className={inputCls}
-                        />
-                        <Button
-                          variant="primary"
-                          size="sm"
-                          disabled={renameDraft.trim() === ''}
-                          onClick={() => {
-                            void commit(withCustomDocument(record, { id: custom.id, label: renameDraft }))
-                            setRenamingDoc(null)
-                          }}
-                        >
-                          저장
-                        </Button>
-                        <Button variant="ghost" size="sm" onClick={() => setRenamingDoc(null)}>
-                          취소
-                        </Button>
-                      </div>
-                    ) : (
-                      <div className="flex flex-wrap items-center gap-3">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setRenamingDoc(custom.id)
-                            setRenameDraft(custom.label)
-                          }}
-                          className="tap t-sub inline-flex items-center font-medium text-slate-500 hover:text-brand-700 hover:underline"
-                        >
-                          이름 고치기
-                        </button>
-                        {/* D-122: 칸을 없애기 전에 한 번 묻는다(업체 정보의 직접 만든 칸과 같게) · D-146: 파일이 있으면 '파일 지우기' 하나로 */}
-                        {!state.fileName && <InlineConfirm
-                          label="칸 없애기"
-                          question={`'${custom.label}' 칸을 없앨까요?`}
-                          confirmLabel="없애기"
-                          onConfirm={() => {
-                            void commit(withoutCustomDocument(record, custom.id)).then((ok) => {
-                              if (ok) showToast('서류 칸을 없앴습니다. 올린 파일은 아래 ‘칸이 없어진 서류의 파일’ 에 남아 있습니다.')
-                            })
-                          }}
-                        />}
-                      </div>
-                    ))}
                 </div>
               )
             })}
         </div>
-        {shownMetas.length < allMetas.length && (
-          <button type="button" onClick={() => setDocsAll(true)} data-testid="docs-show-all" className="tap t-sub self-start rounded-(--radius-control) px-3 py-2 font-semibold text-brand-700 hover:bg-brand-50">
-            {allMetas.length - shownMetas.length}개 더 보기
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-1">
+          {shownMetas.length < allMetas.length && (
+            <button type="button" onClick={() => setDocsAll(true)} data-testid="docs-show-all" className="tap t-sub self-start rounded-(--radius-control) px-3 py-2 font-semibold text-brand-700 hover:bg-brand-50">
+              {allMetas.length - shownMetas.length}개 더 보기
+            </button>
+          )}
+          {!docPick && (
+            <button
+              type="button"
+              onClick={() => setDocPick(new Set())}
+              data-testid="doc-pick-on"
+              title="여러 서류를 골라 한꺼번에 받음으로 표시하거나 파일을 지워요"
+              className="tap t-sub inline-flex items-center gap-1 rounded-(--radius-control) px-3 py-2 font-semibold text-slate-600 hover:bg-slate-100"
+            >
+              <ListChecks aria-hidden="true" className="size-4" />
+              고르기
+            </button>
+          )}
+        </div>
         </>
           )
         })()}
@@ -2929,17 +3036,45 @@ function LocalClientDetail() {
 }
 
 /** D-146: 서류 칸 순서 — 지금 필요한 것 먼저, 같은 이름 칸('사업자등록증 (2)')은 원래 칸 바로 뒤에(나란히 보고 하나 지운다) */
-function docOrder<T extends { key: string; label: string }>(metas: T[], urgent: ReadonlySet<string>): T[] {
+function docOrder<T extends { key: string; label: string }>(metas: T[], urgent: ReadonlySet<string>, recent: ReadonlyMap<string, number> = new Map()): T[] {
   const base = (l: string) => l.replace(/\s*\(\d+\)$/, '').replace(/\s/g, '')
   const first = new Map<string, number>()
   metas.forEach((m, i) => {
     if (!first.has(base(m.label))) first.set(base(m.label), i)
   })
   const groupUrgent = new Set(metas.filter((m) => urgent.has(m.key)).map((m) => base(m.label)))
+  // D-895 최근에 넣은 칸 — '지금 필요' 다음 · 가장 최근 것부터(같은 이름 묶음째)
+  const groupRecent = new Map<string, number>()
+  for (const m of metas) {
+    const at = recent.get(m.key)
+    if (at !== undefined) groupRecent.set(base(m.label), Math.max(groupRecent.get(base(m.label)) ?? 0, at))
+  }
   return metas
-    .map((m, i) => ({ m, i, g: first.get(base(m.label)) ?? i }))
-    .sort((a, b) => Number(groupUrgent.has(base(b.m.label))) - Number(groupUrgent.has(base(a.m.label))) || a.g - b.g || a.i - b.i)
+    .map((m, i) => ({ m, i, g: first.get(base(m.label)) ?? i, r: groupRecent.get(base(m.label)) ?? 0 }))
+    .sort((a, b) => Number(groupUrgent.has(base(b.m.label))) - Number(groupUrgent.has(base(a.m.label))) || b.r - a.r || a.g - b.g || a.i - b.i)
     .map((x) => x.m)
+}
+
+/** D-895 최근 7일 안에 파일을 넣은 칸 → 넣은 때(ms) */
+const RECENT_DOC_DAYS = 7
+function recentUploads(record: ClientOpsRecord, today: string): Map<string, number> {
+  const out = new Map<string, number>()
+  const floor = Date.parse(`${today}T00:00:00`) - (RECENT_DOC_DAYS - 1) * 86_400_000
+  for (const [key, st] of Object.entries(record.documents)) {
+    const at = st?.fileName && st.uploadedAt ? Date.parse(st.uploadedAt) : NaN
+    if (Number.isFinite(at) && at >= floor) out.set(key, at)
+  }
+  return out
+}
+
+/** D-895 넣은 날 — '오늘 넣음 · 어제 넣음 · 12월 9일 넣음' */
+function putDayText(at: number, today: string): string {
+  const d = new Date(at)
+  const ymd = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  if (ymd === today) return '오늘 넣음'
+  const y = new Date(Date.parse(`${today}T00:00:00`) - 86_400_000)
+  const yd = `${y.getFullYear()}-${String(y.getMonth() + 1).padStart(2, '0')}-${String(y.getDate()).padStart(2, '0')}`
+  return ymd === yd ? '어제 넣음' : `${d.getMonth() + 1}월 ${d.getDate()}일 넣음`
 }
 
 /**

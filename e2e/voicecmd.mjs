@@ -1326,6 +1326,27 @@ setEnv()
     const d5 = await docOf()
     check('DD4b 되돌린 뒤 발급일 · 유효기간이 처음 그대로', (d5.issuedAt ?? '') === (d0.issuedAt ?? '') && (d5.validUntil ?? '') === (d0.validUntil ?? ''), { issuedAt: d5.issuedAt, validUntil: d5.validUntil })
   }
+  // YD1 ~ YD2 D-898 해까지 말한 날짜 — 전에는 '2028년 3월 2일 …' 이 2027-03-02 로 · '2027.3.2 …' 는 할 일 두 줄('2027' · '2 세무사 미팅')로 들어갔다
+  {
+    await page.goto(BASE + '/', { waitUntil: 'networkidle' })
+    await page.getByTestId('home-ask').waitFor()
+    const todosOf = (text) => page.evaluate((t) => JSON.parse(localStorage.getItem('axmvp.v1.ops_journal_entries') ?? '[]').filter((e) => e.entryType === 'follow_up' && String(e.content ?? '').includes(t)).map((e) => ({ content: e.content, due: e.followUpDate ?? e.dueDate ?? e.date ?? '' })), text)
+    const count = () => page.evaluate(() => JSON.parse(localStorage.getItem('axmvp.v1.ops_journal_entries') ?? '[]').length)
+    const c0 = await count()
+    await input.fill('2028년 3월 2일 변리사 상담 일정에 넣어 줘')
+    await page.getByTestId('home-ask-send').click()
+    await page.waitForFunction((n) => JSON.parse(localStorage.getItem('axmvp.v1.ops_journal_entries') ?? '[]').length > n, c0, { timeout: 10000 }).catch(() => undefined)
+    const y1 = await todosOf('변리사 상담')
+    check("YD1 '2028년 3월 2일 변리사 상담 일정에 넣어 줘' → 할 일 한 줄 · 2028-03-02(전에는 2027-03-02) · 글에 '2028년' 이 남지 않음", y1.length === 1 && y1[0].due === '2028-03-02' && y1[0].content === '변리사 상담', y1)
+    await page.goto(BASE + '/', { waitUntil: 'networkidle' })
+    await page.getByTestId('home-ask').waitFor()
+    const c1 = await count()
+    await page.getByTestId('home-ask-input').fill('2027.3.2 노무사 상담 일정에 넣어 줘')
+    await page.getByTestId('home-ask-send').click()
+    await page.waitForFunction((n) => JSON.parse(localStorage.getItem('axmvp.v1.ops_journal_entries') ?? '[]').length > n, c1, { timeout: 10000 }).catch(() => undefined)
+    const y2 = await todosOf('노무사 상담')
+    check("YD2 '2027.3.2 노무사 상담 일정에 넣어 줘' → 할 일 한 줄(전에는 두 줄) · 2027-03-02", y2.length === 1 && y2[0].due === '2027-03-02' && (await count()) === c1 + 1, { y2, added: (await count()) - c1 })
+  }
   await page.goto(BASE + '/', { waitUntil: 'networkidle' })
   await page.getByTestId('home-ask').waitFor()
 

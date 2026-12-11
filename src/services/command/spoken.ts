@@ -170,6 +170,22 @@ const DAY_WORDS: [RegExp, string][] = [
   [/(^|[^가-힣])두\s*주\s*(뒤|후)/g, '$12주 $2'],
   [/(^|[^가-힣])세\s*주\s*(뒤|후)/g, '$13주 $2'],
 ]
+/**
+ * D-898 해까지 적은 날짜를 한 꼴로 — '2026-12-20 · 2027.3.2 · 2027/3/2' → '2026년 12월 20일'.
+ * 날짜 읽기(할 일 넣기 · 옮기기 · 일정 묻기 · 돈 적기)는 'YYYY년 M월 D일' 한 꼴만 알면 된다 — 길잡이 맨 앞에서 한 번 고친다.
+ * (전에는 '2028년 3월 2일 …' 이 2027-03-02 로 · '2026-12-20 …' 은 오늘로 · '2027.3.2 …' 는 할 일 두 줄로 들어갔다 D-894)
+ * 전화번호 · 사업자등록번호 같은 숫자 줄은 건드리지 않는다(앞에 숫자 · 줄표 · 점이 붙어 있거나 달 · 날이 아닌 수).
+ */
+const YMD_ANY = /(?<![\d.\-/])((?:19|20)\d{2})\s*([-./])\s*(\d{1,2})\s*\2\s*(\d{1,2})(?![\d\-/])\.?/g
+export function yearDates(text: string): string {
+  return String(text ?? '').replace(YMD_ANY, (all, y: string, _sep: string, m: string, d: string) => {
+    const mo = Number(m)
+    const da = Number(d)
+    if (mo < 1 || mo > 12 || da < 1 || da > 31) return all
+    return `${y}년 ${mo}월 ${da}일`
+  })
+}
+
 export function plainWords(text: string): string {
   let t = String(text ?? '')
   for (const [re, to] of DAY_WORDS) t = t.replace(re, to)

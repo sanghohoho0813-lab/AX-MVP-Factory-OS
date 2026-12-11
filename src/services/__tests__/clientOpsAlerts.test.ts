@@ -419,6 +419,30 @@ check('문구: 미정', dueText(null) === '기한 미정')
   })())
 }
 
+// D-896 대표(2026-12-11): "첨부가 돼 있는데 체크가 해제된다고 안 받음으로 처리되면 안 되지 절대로" — 파일이 있는 칸은 어떤 길로도 '안 받음' 이 되지 않는다
+{
+  let r = normalizeClientOps({ id: 'cx896', companyName: '파일받음' })
+  r = withDocument(r, 'businessRegistration', { received: true, fileName: '사업자등록증.pdf', storagePath: 'w/c/biz.pdf' })
+  const acts = r.activity.length
+  const off = withDocument(r, 'businessRegistration', { received: false })
+  check('D-896 파일이 있는 칸: 받음을 끄라고 해도 받음 그대로', off.documents.businessRegistration.received === true && off.documents.businessRegistration.fileName === '사업자등록증.pdf')
+  check('D-896 파일이 있는 칸: 바뀐 것이 없으니 활동 기록도 안 남음', off.activity.length === acts, `${acts} → ${off.activity.length}`)
+  // 파일을 빼면서 끄는 것(파일 지우기)은 그대로 된다
+  const gone = withDocument(r, 'businessRegistration', { received: false, fileName: '', storagePath: '' })
+  check('D-896 파일을 빼면 안 받음으로 돌아간다(파일 지우기는 그대로)', gone.documents.businessRegistration.received === false && gone.documents.businessRegistration.fileName === '')
+  // 파일 없이 받음으로 적어 둔 칸은 손으로 되돌릴 수 있다
+  let p = withDocument(normalizeClientOps({ id: 'cx896b', companyName: '종이' }), 'jointCertificate', { received: true })
+  p = withDocument(p, 'jointCertificate', { received: false })
+  check('D-896 파일 없는 칸: 받음 ↔ 안 받음 그대로', p.documents.jointCertificate.received === false)
+  // 파일만 넣어도(받음을 안 적어도) 받음
+  const only = withDocument(normalizeClientOps({ id: 'cx896c', companyName: '파일만' }), 'smeCertificate', { fileName: '확인서.pdf', storagePath: 'w/c/sme.pdf' })
+  check('D-896 파일만 넣어도 받음', only.documents.smeCertificate.received === true)
+  // 예전에 체크를 풀어 '안 받음 + 파일' 로 남은 기록 — 읽을 때 받음으로 바로잡는다
+  const old = normalizeClientOps({ id: 'cx896d', companyName: '예전', documents: { ...r.documents, businessRegistration: { ...r.documents.businessRegistration, received: false } } })
+  check('D-896 예전 기록(파일 있는데 안 받음) → 읽을 때 받음', old.documents.businessRegistration.received === true && old.documents.businessRegistration.fileName === '사업자등록증.pdf')
+  check('D-896 파일 없는 안 받은 칸은 읽어도 그대로', old.documents.smeCertificate.received === false)
+}
+
 console.log(`\nclient-ops-alerts: ${passed} passed, ${failed} failed`)
 if (failed > 0) process.exit(1)
 console.log('CLIENT_OPS_ALERTS_PASS')
