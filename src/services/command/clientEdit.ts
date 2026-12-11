@@ -83,6 +83,8 @@ export interface EditFact {
   display: string
   asOf: string
   label: string
+  /** D-900 있던 값에 보탠다(보유 인증 — 적혀 있던 인증을 지우지 않는다 · 이미 있으면 '이미 그렇게 적혀 있어요') */
+  append?: boolean
 }
 
 export interface ClientEditCommand {
@@ -116,8 +118,33 @@ const INDUSTRY = new RegExp(`업종\\s*(?:을|를|은|는)?\\s*([가-힣A-Za-z0-
 const BIZ_NO = /사업자\s*(?:등록)?\s*번호\s*(?:을|를|은|는)?\s*(\d{3})[-\s]?(\d{2})[-\s]?(\d{5})(?!\d)/
 const FOUNDED = /(?:설립일|개업일|창립일|(?:설립|개업|창립)\s*(?:연월일|날짜|일자))\s*(?:을|를|은|는)?\s*((?:19|20)\d{2})\s*(?:년|[-./])\s*(\d{1,2})\s*(?:월|[-./])\s*(\d{1,2})\s*일?/
 
+/**
+ * D-900 보유 인증 적기 — '○○ 벤처 인증 있다고 적어 줘 · ○○ 보유 인증에 이노비즈 추가해 줘 · ○○ 메인비즈 인증 보유로 적어 줘'.
+ * 회사 정보의 '보유 인증' 칸(사실 창고 certifications — 지원사업 맞추기 · '○○ 벤처 인증 있어?' 가 읽는 칸)에 **보탠다**(있던 인증은 그대로).
+ * 인증 이름은 지원사업 맞추기가 아는 넷(벤처기업 · 이노비즈 · 메인비즈 · 여성기업)만 — 연구소는 다른 칸이라 받지 않는다.
+ * '없다고 적어 줘'(빼기) · 묻는 말 · 할 일에 넣으라는 말 · 받는 법은 받지 않는다.
+ */
+const CERT_NAMES: readonly [RegExp, string][] = [[/벤처(?:\s*기업)?/, '벤처기업'], [/이노비즈/, '이노비즈'], [/메인비즈/, '메인비즈'], [/여성\s*기업/, '여성기업']]
+const CERT_HEAD = /(인증|확인서?|보유)/
+const CERT_HAS = /(있다고|있대|있음|보유|받았다고|받았대|받았어|땄다고|땄대|땄어|취득했다고|취득했대|취득했어|추가|(?:으로|로)\s*(?:적어|넣어))/
+const CERT_VERB = /(?:적어|넣어|추가해|표시해)\s*(?:줘|주세요|둬|놔)\s*$/
+const CERT_NOT = /(\?|없다고|없대|없음|아니라고|취소|빼\s*줘|지워|할\s*일|할일|일정|메모|어떻게|방법|받으려면|하려면|준비|신청|서류\s*함|서류함|유효기간|만료|발급)/
+function certEditCommand(t: string, clients: readonly NamedClient[], aliases: Readonly<Record<string, string>>): ClientEditCommand | null {
+  if (t.length < 10 || t.length > 60 || !CERT_VERB.test(t) || !CERT_HEAD.test(t) || !CERT_HAS.test(t) || CERT_NOT.test(t) || negated(t) || askish(t)) return null
+  const ids = findClients(t, clients, aliases)
+  if (ids.length !== 1) return null
+  const names = CERT_NAMES.filter(([re]) => re.test(t)).map(([, n]) => n)
+  if (!names.length) return null
+  const name = clients.find((c) => c.id === ids[0])?.companyName ?? '업체'
+  const value = names.join(', ')
+  return { clientId: ids[0], field: 'fact', value, heard: `${name} 보유 인증 적기`, fact: { key: 'certifications', label: '보유 인증', value, display: value, asOf: '', append: true } }
+}
+
 export function clientEditCommand(text: string, clients: readonly NamedClient[] = [], aliases: Readonly<Record<string, string>> = {}, today = ''): ClientEditCommand | null {
   const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim())
+  // D-900 보유 인증 적기 — '…있다고 적어 줘' 는 '(으)로 바꿔 줘' 꼴이 아니라 아래 말끝 검사보다 먼저 본다
+  const cert = certEditCommand(t, clients, aliases)
+  if (cert) return cert
   if (t.length < 8 || t.length > 70 || NOT_EDIT.test(t) || !EDIT_VERB.test(t) || negated(t) || askish(t)) return null
   const ids = findClients(t, clients, aliases)
   if (ids.length !== 1) return null

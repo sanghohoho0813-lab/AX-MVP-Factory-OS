@@ -32,7 +32,7 @@
  *        D-786 '놓치면 끝나는 기한 뭐 있어' · '챙길 고객 누구야' · '○○ 계약 언제 끝나' · D-787 '○○에 맞는 지원사업 뭐 있어' · D-788 소리 켠 채 보통 물음의 답 머리도 읽음
  *        D-797 '○○ 입금 안내 보냈어' → [보냈어요] 한 번 → 보낼 안내 판과 같은 기록 · [되돌리기] · D-798 '○○ 사업자등록증 받았어' → [받음으로 표시] 한 번 → 서류함 받음 · [되돌리기]
  *        D-799 '스레드 열어 줘'(초안이 아니라 화면) · '상담신청함 열어 줘' · '내 정보 열어 줘' · '업무 일기 열어 줘' · AI 비서 '홈으로 가 줘'
- *        D-800 '○○ 매출 31억으로 적어 줘' → 내 장부가 아니라 그 회사 매출 칸 · [되돌리기] · D-801 '오늘 뭐 했지' → 오늘 기록 한 장 · D-802 '맨 아래로 내려 줘' · 모듈 대화창 '뒤로 가 줘' · D-803 '○○ 언제 계약했어' · '백업 받아 줘' · D-804 · D-807 '○○ 2차 미팅으로 옮기지 마 · 옮겨도 돼' → 옮기지 않음
+ *        D-800 '○○ 매출 31억으로 적어 줘' → 내 장부가 아니라 그 회사 매출 칸 · [되돌리기] · D-900 '○○ 벤처 인증 있다고 적어 줘' → 보유 인증 칸에 보탬 · D-801 '오늘 뭐 했지' → 오늘 기록 한 장 · D-802 '맨 아래로 내려 줘' · 모듈 대화창 '뒤로 가 줘' · D-803 '○○ 언제 계약했어' · '백업 받아 줘' · D-804 · D-807 '○○ 2차 미팅으로 옮기지 마 · 옮겨도 돼' → 옮기지 않음
  *        D-808 '○○ 계약했어' → 영업 보드 계약 완료 창(저장은 사람이) · D-809 '알림 뭐 있어' → 지금 챙길 것 한 장
  *        D-810 '테마 초록으로 바꿔 줘' → 화면 테마 · [되돌리기] · '다크 모드' 는 없다고 안내 · D-811 '밀린 일 뭐야' · '○○ 할 일 뭐 있어' · D-812 '○○ 영업 단계 뭐야'
  *        D-793 '○○ 최근에 뭐 했어' → 그 업체 기록 한 장 · D-794 '새 상담 신청 있어' · '고객이 올린 서류 뭐 있어' · D-795 '지금 돌아가는 일 뭐 있어' · '지금 몇 시야' · D-796 '○○한테 전화해 줘' · '이번 주 뜨는 주제 뭐야' · '○○ 서류 올리기 링크 줘'
@@ -1382,6 +1382,18 @@ setEnv()
   await page.waitForFunction(() => !document.querySelector('[data-testid="home-act"]'), null, { timeout: 10000 })
   const jn2rec = await clientOf('cli_mirae')
   check('JN2 [되돌리기] → 매출 칸이 그때로(상담 메모 값 아님)', jn2rec?.factMeta?.revenue?.source !== 'meeting' && !JSON.stringify(jn2rec?.factValues ?? {}).includes('3100000000'), jn2rec?.factMeta?.revenue ?? null)
+  // JN2b ~ JN2d D-900 보유 인증 말로 적기 — 전에는 AI 로 넘어가 '직접 못 합니다'
+  const jc1 = await actSay('미래바이오랩 벤처 인증 있다고 적어 줘')
+  const jc1rec = await clientOf('cli_mirae')
+  const jc1title = await jc1.getByTestId('cmd-title').innerText()
+  check("JN2b '미래바이오랩 벤처 인증 있다고 적어 줘' → 그 회사 '보유 인증' 칸에 벤처기업 · [되돌리기] · AI 0", /보유 인증을 바꿨어요/.test(jc1title) && /벤처기업/.test(jc1rec?.factValues?.certifications ?? '') && (await jc1.getByTestId('cmd-undo').count()) === 1 && (await jc1.getByTestId('cmd-row').allInnerTexts()).some((r) => r.includes('벤처기업')) && aiBodies.length === aiJn && (await overflowX(page)) <= 0, { jc1title, certs: jc1rec?.factValues?.certifications })
+  await shot(page.getByTestId('home-act'), 'cert-edit-390')
+  const jc2 = await actSay('미래바이오랩 보유 인증에 이노비즈 추가해 줘')
+  const jc2rec = await clientOf('cli_mirae')
+  check("JN2c '… 보유 인증에 이노비즈 추가해 줘' → 있던 벤처기업은 그대로 · 뒤에 이노비즈(지우지 않고 보탠다)", /벤처기업.*이노비즈/.test(jc2rec?.factValues?.certifications ?? ''), jc2rec?.factValues?.certifications)
+  const jc3 = await say('미래바이오랩 벤처 인증 있어?')
+  const jc3rows = await jc3.getByTestId('cmd-row').allInnerTexts()
+  check("JN2d 적은 뒤 '미래바이오랩 벤처 인증 있어?' → 업체 한 줄이 그 값으로(적은 칸 = 묻는 말이 읽는 칸)", (await jc3.getAttribute('data-kind')) === 'client-info' && jc3rows.some((r) => /벤처/.test(r)) && aiBodies.length === aiJn, jc3rows)
   const jn3 = await say('오늘 뭐 했지')
   const jn3title = await jn3.getByTestId('cmd-title').innerText()
   check("JN3 '오늘 뭐 했지' → 오늘 기록 한 장(n건 또는 아직 없다고 — 지어내지 않음) · AI 0", (await jn3.getAttribute('data-kind')) === 'week' && (/^오늘 기록 \d+건/.test(jn3title) || /오늘 남긴 기록이 아직 없어요/.test(jn3title)) && aiBodies.length === aiJn, jn3title)

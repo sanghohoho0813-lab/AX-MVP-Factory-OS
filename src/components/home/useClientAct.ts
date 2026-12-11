@@ -41,6 +41,8 @@ export function useClientAct(deps: {
   workspaceId?: () => string | null
   logOwner?: () => string
   sender?: () => string
+  /** 구독 고객 화면 — 결과 글에 닫힌 기능(모듈 · 판정)을 말하지 않는다 */
+  basic?: () => boolean
 }) {
   const { showToast } = useToast()
   const [state, setState] = useState<ClientActState | null>(null)
@@ -153,7 +155,7 @@ export function useClientAct(deps: {
   const runEdit = (raw: string, cmd: ClientEditCommand): boolean => {
     const record = depsRef.current.records().find((r) => r.id === cmd.clientId)
     if (!record) return false
-    void apply(raw.trim(), (m) => m.editOutcome(cmd, record))
+    void apply(raw.trim(), (m) => m.editOutcome(cmd, record, undefined, depsRef.current.basic?.() ?? false))
     return true
   }
 

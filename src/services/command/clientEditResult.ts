@@ -65,10 +65,19 @@ export function stageOutcome(cmd: StageCommand, record: ClientOpsRecord, at: str
  * D-800 회사 숫자 고치기 — 사실 창고에 '상담 메모' 출처로(오늘 대화창 [기록] 과 같은 칸 · applyTalk 와 같은 함수).
  * 되돌리기는 그 칸의 값 · 출처를 고치기 전 그대로(그 사이 다른 칸을 고쳤어도 그대로).
  */
-function factOutcome(cmd: ClientEditCommand, record: ClientOpsRecord, now: string): ActOutcome {
-  const f = cmd.fact!
+function factOutcome(cmd: ClientEditCommand, record: ClientOpsRecord, now: string, basic = false): ActOutcome {
   const name = record.companyName
-  const before = readFact(record, f.key)
+  const before = readFact(record, cmd.fact!.key)
+  // D-900 보태는 칸(보유 인증) — 있던 글에 없는 이름만 뒤에 붙인다(있던 인증을 지우지 않는다). 다 있으면 아래 '이미 그렇게 적혀 있어요'
+  const f = (() => {
+    const raw = cmd.fact!
+    if (!raw.append) return raw
+    const had = (before?.value ?? '').trim()
+    const flat = had.replace(/\s/g, '')
+    const add = raw.value.split(',').map((x) => x.trim()).filter((x) => x && !flat.includes(x.replace(/\s/g, '')) && !(x === '벤처기업' && /벤처/.test(flat)))
+    const merged = add.length ? [had, ...add].filter(Boolean).join(', ') : had
+    return { ...raw, value: merged, display: merged }
+  })()
   const shown = (display: string, asOf: string) => `${display}${asOf ? `(${asOf})` : ''}`
   const base = { kind: 'client-edit', heard: [cmd.heard], aiText: '' }
   const link = { label: '업체 화면 열기', path: clientPath(record.id) }
@@ -98,14 +107,15 @@ function factOutcome(cmd: ClientEditCommand, record: ClientOpsRecord, now: strin
         { label: '전에', value: before?.value ? shown(before.display, before.asOf) : '비어 있었어요' },
         { label: '지금', value: `${shown(f.display, f.asOf)} · 상담 메모`, strong: true },
       ],
-      notes: [numeric ? '회사 정보의 숫자 칸에 들어가요 — 맞춤 추천 · 모듈이 이 값으로 다시 판정해요' : '회사 정보 칸에 들어가요 — 맞춤 추천 · 모듈이 이 값으로 다시 판정해요'],
+      // 구독 고객 화면에는 모듈 · 판정을 말하지 않는다(닫힌 기능 — D-900 에서 같이 고침)
+      notes: [basic ? '회사 정보 칸에 들어가요' : numeric ? '회사 정보의 숫자 칸에 들어가요 — 맞춤 추천 · 모듈이 이 값으로 다시 판정해요' : '회사 정보 칸에 들어가요 — 맞춤 추천 · 모듈이 이 값으로 다시 판정해요'],
       links: [link],
     },
   }
 }
 
-export function editOutcome(cmd: ClientEditCommand, record: ClientOpsRecord, now: string = new Date().toISOString()): ActOutcome {
-  if (cmd.field === 'fact') return factOutcome(cmd, record, now)
+export function editOutcome(cmd: ClientEditCommand, record: ClientOpsRecord, now: string = new Date().toISOString(), basic = false): ActOutcome {
+  if (cmd.field === 'fact') return factOutcome(cmd, record, now, basic)
   const name = record.companyName
   const field = cmd.field
   const label = EDIT_FIELD_LABEL[field]

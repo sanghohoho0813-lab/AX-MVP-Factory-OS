@@ -4675,5 +4675,58 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   )
 }
 
+// ---------- D-900 보유 인증 말로 적기 — 있던 인증에 보탠다(전에는 AI 로 넘어가 '직접 못 합니다') ----------
+{
+  const { planCommand: plan } = await import('../command/router')
+  const { editOutcome } = await import('../command/clientEditResult')
+  const { normalizeClientOps } = await import('../clientOpsService')
+  const { readFact, withFactValue } = await import('../customerFacts')
+  const { credentialsOf } = await import('../grants/grantProfile')
+  const base = normalizeClientOps({ id: 'cli_hansol', companyName: '한솔테크(주)' })
+  const ctx = { today: '2026-12-11', clients: [base, normalizeClientOps({ id: 'cli_daum', companyName: '다움에너지' })], aliases: {} }
+  type P = { kind: string; cmd?: { field?: string; value?: string; fact?: { key?: string; append?: boolean } } } | null
+  const k = (q: string) => {
+    const p = plan(q, ctx) as P
+    return !p ? 'null' : p.kind === 'client-edit' && p.cmd?.fact?.key === 'certifications' ? `cert:${p.cmd.value}` : p.kind
+  }
+  const table: [string, string][] = [
+    ['한솔테크 벤처 인증 있다고 적어 줘', 'cert:벤처기업'],
+    ['한솔테크 벤처기업 인증 받았대 적어 줘', 'cert:벤처기업'],
+    ['한솔테크 보유 인증에 이노비즈 추가해 줘', 'cert:이노비즈'],
+    ['한솔테크 보유 인증 벤처기업으로 적어 줘', 'cert:벤처기업'],
+    ['한솔테크 이노비즈 인증 땄어 적어 줘', 'cert:이노비즈'],
+    ['한솔테크 메인비즈랑 여성기업 인증 보유로 적어 줘', 'cert:메인비즈, 여성기업'],
+    // 받지 않는 말 — 빼기 · 묻는 말 · 받는 법 · 할 일 · 업체를 안 말함 · 연구소(다른 칸) · 서류 받음(서류함)
+    ['한솔테크 벤처 인증 없다고 적어 줘', 'null'],
+    ['한솔테크 벤처 인증 있어?', 'client'],
+    ['한솔테크 벤처 인증 받으려면 어떻게 해', 'null'],
+    ['한솔테크 벤처 인증 준비하기 할 일에 넣어 줘', 'todo'],
+    ['벤처 인증 있다고 적어 줘', 'null'],
+    ['한솔테크 연구소 있다고 적어 줘', 'null'],
+    ['한솔테크 벤처확인서 받았어', 'doc-tick'],
+    ['한솔테크 벤처확인서 유효기간 2029년 12월 9일로 적어 줘', 'doc-date'],
+  ]
+  const bad = table.filter(([q, want]) => k(q) !== want).map(([q, want]) => `${q} → ${k(q)} (기대 ${want})`)
+  check(`D-900 보유 인증 적기 ${table.length}문장 — 인증 이름 + '있다고 · 받았대 · 보유로 · 추가' → 보유 인증 칸 · 빼기 · 묻는 말 · 받는 법 · 할 일 · 연구소 · 서류 받음 · 서류 날짜는 예전 그대로`, bad.length === 0, bad)
+  // 실행 — 있던 값에 보탠다 · 이미 있으면 그대로 · 되돌리기
+  const cmdOf = (q: string) => (plan(q, ctx) as { cmd: Parameters<typeof editOutcome>[0] }).cmd
+  const o1 = editOutcome(cmdOf('한솔테크 벤처 인증 있다고 적어 줘'), base, '2026-12-11T05:00:00.000Z')
+  const r1 = o1.type === 'write' ? o1.next : base
+  check('D-900 빈 칸에 적기 — 보유 인증 = 벤처기업 · 지원사업 맞추기 · "벤처 인증 있어?" 가 읽는 값에 들어감 · 활동 기록 한 줄', o1.type === 'write' && readFact(r1, 'certifications')?.value === '벤처기업' && credentialsOf(r1, '2026-12-11').certs.includes('venture') && r1.activity.length === base.activity.length + 1)
+  const had = withFactValue(base, 'certifications', 'ISO 9001, 벤처기업', { source: 'manual', asOf: '', now: '2026-12-01T00:00:00.000Z' })
+  const o2 = editOutcome(cmdOf('한솔테크 보유 인증에 이노비즈 추가해 줘'), had, '2026-12-11T05:00:00.000Z')
+  const r2 = o2.type === 'write' ? o2.next : had
+  check('D-900 있던 인증에 보탠다 — "ISO 9001, 벤처기업" + 이노비즈(있던 것은 지우지 않는다)', o2.type === 'write' && readFact(r2, 'certifications')?.value === 'ISO 9001, 벤처기업, 이노비즈', readFact(r2, 'certifications')?.value)
+  const o3 = editOutcome(cmdOf('한솔테크 벤처 인증 있다고 적어 줘'), had, '2026-12-11T05:00:00.000Z')
+  check("D-900 이미 적혀 있으면 바꾸지 않는다('이미 그렇게 적혀 있어요')", o3.type === 'info' && /이미 그렇게 적혀 있어요/.test(o3.result.title))
+  const back = o2.type === 'write' ? o2.revert(r2) : r2
+  check('D-900 [되돌리기] → 보태기 전 글 그대로', readFact(back, 'certifications')?.value === 'ISO 9001, 벤처기업', readFact(back, 'certifications')?.value)
+  // 구독 고객 화면의 결과 글 — 닫힌 기능(모듈 · 판정)을 말하지 않는다(회사 숫자 · 주소 고치기도 같은 글)
+  const ob = editOutcome(cmdOf('한솔테크 벤처 인증 있다고 적어 줘'), base, '2026-12-11T05:00:00.000Z', true)
+  const on = o1.type === 'write' ? (o1.result.notes ?? []).join(' ') : ''
+  const bn = ob.type === 'write' ? (ob.result.notes ?? []).join(' ') : '모듈'
+  check('D-900 구독 고객 화면의 결과 글에는 모듈 · 판정 0(대표 화면 글은 그대로)', !/모듈|판정|추천/.test(bn) && /회사 정보 칸/.test(bn) && /모듈/.test(on), { bn, on })
+}
+
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)

@@ -278,6 +278,7 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
     workspaceId: () => auth?.currentWorkspaceId ?? null,
     logOwner: () => (viewingNow ? '' : (auth?.session?.user.id ?? 'local')),
     sender: () => senderLine,
+    basic: () => customer,
     onGo: (path, toast) => {
       navigate(path)
       showToast(toast)

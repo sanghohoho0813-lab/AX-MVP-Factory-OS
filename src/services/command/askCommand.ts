@@ -562,7 +562,7 @@ const CLIENT_SAYS: readonly { say: (name: string) => string; pro?: boolean }[] =
   { say: (n) => `${n} 미팅 안내 보냈어` },
   { say: (n) => `${n} 보낼 문구 줘` },
   { say: (n) => `${n} 보류로 해 줘` },
-  { say: (n) => `${n} 업종 식품 제조로 바꿔 줘` },
+  { say: (n) => `${n} 벤처 인증 있다고 적어 줘` },
   { say: (n) => `${n} 메모해 줘 다음 주에 다시 통화하기로 함` },
 ]
 
