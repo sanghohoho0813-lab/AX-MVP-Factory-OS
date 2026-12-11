@@ -44,7 +44,7 @@ import { docsNamed } from '../../services/command/tickRun'
 import { josa } from '../../lib/josa'
 import { fileAsk } from '../../services/assistant/vault'
 import { CLAIM_NOTE, claimsAction } from '../../services/assistant/claim'
-import { doSayOf } from '../../services/assistant/doSay'
+import { doSaysOf, splitSteps } from '../../services/assistant/doSay'
 import { CHAT_DOC_MAX, defaultDocQuestion, labelOfDoc, type ChatDoc, type DocCompany } from '../../services/homeAsk/homeDocs'
 import { ModelPicker } from '../ai/ModelPicker'
 import { ChatTextSize } from '../chat/ChatTextSize'
@@ -61,7 +61,7 @@ import { DOWN_REASONS, docRequestText, findClients, intentsOf, isDocListItem, le
 import type { TalkAnswer, TalkNext, TalkNumber } from '../../services/homeAsk/homeTalk'
 import { TalkCard } from './TalkCard'
 import { AskVerdictPinLazy } from '../ops/AskVerdictPin'
-import { addAliases, askHome, clearHomeTurns, docsOfTurn, homeAliases, markDocsSaved, markDoSay, markTalkSaved, markTodoDone, rateTurn, restoreHomeTurns, syncHomeTurns, useHomeAsk, type HomeTurn } from '../../services/homeAsk/homeAskStore'
+import { addAliases, askHome, clearHomeTurns, docsOfTurn, homeAliases, markDocsSaved, markDoSay, markDoStepDone, markDoSteps, markTalkSaved, markTodoDone, rateTurn, restoreHomeTurns, syncHomeTurns, useHomeAsk, type HomeTurn } from '../../services/homeAsk/homeAskStore'
 
 const ICON: Record<SuggestIcon, typeof CalendarClock> = { meeting: CalendarClock, docs: FileText, reco: Lightbulb, today: ListChecks, money: Wallet, call: Phone }
 
@@ -548,13 +548,35 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
     if (!t || t.status !== 'ai' || !t.answer || t.doSay !== undefined || t.docs) return
     const dos = t.answer.dos ?? []
     const find = screens.search
-    const hit = dos.length ? doSayOf(dos, t.q, planCtxNow(), { noFiles: true, opensScreen: (x) => !!find && !!openCommandTarget(x, (q) => find(q, 3).filter((h) => !h.path.startsWith('/guide?'))) }) : null
+    const steps = dos.length ? doSaysOf(dos, t.q, planCtxNow(), { noFiles: true, opensScreen: (x) => !!find && !!openCommandTarget(x, (q) => find(q, 3).filter((h) => !h.path.startsWith('/guide?'))) }) : []
+    const fresh = Date.now() - Date.parse(t.at) < 10 * 60_000
+    if (steps.length > 1) {
+      // D-902 여러 걸음 — AI 비서와 같은 차례(D-901): 앞쪽의 읽기만 하는 걸음은 그 자리에서 한 장씩 · 첫 쓰는 일부터는 뒤의 읽기까지 한 번씩 누르게
+      const parts = splitSteps(steps)
+      const typed = text
+      const shown: string[] = []
+      const taps: string[] = []
+      for (const st of parts.shown) {
+        // 못 보여 준 걸음(오래된 답 · 이 대화창이 한 장으로 답하지 않는 말)은 버리지 않고 누르게 남긴다
+        if (fresh && command(st.say, true)) shown.push(st.say)
+        else taps.push(st.say)
+      }
+      taps.push(...parts.taps.map((x) => x.say))
+      if (shown.length) {
+        setText(typed)
+        lastSay.current = { q: shown[shown.length - 1], at: Date.now() }
+        rememberSaid(shown[shown.length - 1])
+      }
+      markDoSteps(t.id, shown, taps)
+      return
+    }
+    const hit = steps[0] ?? null
     if (!hit) {
       markDoSay(t.id, '', false)
       return
     }
     let ran = false
-    if (hit.auto && Date.now() - Date.parse(t.at) < 10 * 60_000) {
+    if (hit.auto && fresh) {
       const typed = text
       ran = command(hit.say, true)
       if (ran) {
@@ -953,7 +975,10 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
             </button>
           </div>
           {shown.map((t) => (
-            <Turn key={t.id} turn={t} last={t.id === lastTurn?.id} onDo={(say) => submitRef.current(say)} live={preview && preview.id === t.id ? preview.text : ''} names={t.clientIds.map((id) => ({ id, name: byId.get(id)?.companyName ?? '' })).filter((x) => x.name)} record={byId.get(t.clientIds[0] ?? '') ?? null} onRecorded={onRecorded} onRecordTalk={onRecordTalk} />
+            <Turn key={t.id} turn={t} last={t.id === lastTurn?.id} onDo={(say) => submitRef.current(say)} onDoStep={(i, say) => {
+              markDoStepDone(t.id, i)
+              submitRef.current(say)
+            }} live={preview && preview.id === t.id ? preview.text : ''} names={t.clientIds.map((id) => ({ id, name: byId.get(id)?.companyName ?? '' })).filter((x) => x.name)} record={byId.get(t.clientIds[0] ?? '') ?? null} onRecorded={onRecorded} onRecordTalk={onRecordTalk} />
           ))}
         </div>
       )}
@@ -976,7 +1001,7 @@ function handTurnDocs(turn: HomeTurn, navigate: (to: string) => void) {
   }
 }
 
-function Turn({ turn, live = '', last = false, onDo, names, record, onRecorded, onRecordTalk }: { turn: HomeTurn; /** D-740 흐르는 답 */ live?: string; /** D-899 맨 끝 줄 — [바로 하기] 는 여기에만 */ last?: boolean; onDo?: (say: string) => void; names: { id: string; name: string }[]; record?: ClientOpsRecord | null; onRecorded?: () => void; onRecordTalk?: HomeAskProps['onRecordTalk'] }) {
+function Turn({ turn, live = '', last = false, onDo, onDoStep, names, record, onRecorded, onRecordTalk }: { turn: HomeTurn; /** D-740 흐르는 답 */ live?: string; /** D-899 맨 끝 줄 — [바로 하기] 는 여기에만 */ last?: boolean; onDo?: (say: string) => void; /** D-902 여러 걸음 가운데 하나를 누름 */ onDoStep?: (index: number, say: string) => void; names: { id: string; name: string }[]; record?: ClientOpsRecord | null; onRecorded?: () => void; onRecordTalk?: HomeAskProps['onRecordTalk'] }) {
   // D-563 외부 구독 고객 계정 — 맞춤 진단서 · 말하기 대본(모듈 판정으로 만드는 것)은 띄우지 않는다
   const customer = useCustomerAudience()
   const [talkBusy, setTalkBusy] = useState(false)
@@ -1118,6 +1143,32 @@ function Turn({ turn, live = '', last = false, onDo, names, record, onRecorded, 
               <Play aria-hidden="true" className="size-4 shrink-0" />
               <span className="min-w-0">바로 하기 — {turn.doSay}</span>
             </button>
+          ) : null}
+          {/* D-902 여러 걸음 — 앞쪽의 읽기만 하는 걸음은 이미 한 장씩 나왔고, 쓰는 일부터는 차례대로 한 번씩 누르게(누른 걸음은 사라진다) */}
+          {turn.status === 'ai' && turn.doShown?.length ? (
+            <p className="t-meta break-keep text-slate-500" data-testid="home-ask-do-auto">
+              이렇게 알아들었어요 — {turn.doShown.map((x) => `“${x}”`).join(' · ')} · 결과는 위{turn.doSteps?.length ? ' · 나머지는 차례대로 눌러 주세요' : ''}
+            </p>
+          ) : null}
+          {turn.status === 'ai' && last && onDoStep && (turn.doSteps ?? []).some((_, i) => !(turn.doDone ?? []).includes(i)) ? (
+            <div className="flex flex-col items-start gap-1.5" data-testid="home-ask-do-steps">
+              {(turn.doSteps ?? []).map((say, i) => ({ say, i })).filter((x) => !(turn.doDone ?? []).includes(x.i)).map((x, k) => (
+                <button
+                  key={x.i}
+                  type="button"
+                  onClick={() => onDoStep(x.i, x.say)}
+                  className={`tap t-sub inline-flex min-h-11 max-w-full items-center gap-1.5 rounded-(--radius-control) border bg-white px-3.5 text-left font-semibold break-keep ${k === 0 ? 'border-brand-600 text-brand-700 hover:bg-brand-50' : 'border-slate-200 text-slate-700 hover:bg-slate-50'}`}
+                  data-testid="home-ask-do"
+                  data-step={x.i + 1}
+                  data-guide="fn-home-do"
+                >
+                  <Play aria-hidden="true" className="size-4 shrink-0" />
+                  <span className="min-w-0">
+                    바로 하기{(turn.doSteps?.length ?? 0) > 1 ? ` ${x.i + 1}` : ''} — {x.say}
+                  </span>
+                </button>
+              ))}
+            </div>
           ) : null}
           {turn.remembered ? (
             <p className="t-meta flex items-center gap-1 text-slate-600" data-testid="home-ask-remembered">

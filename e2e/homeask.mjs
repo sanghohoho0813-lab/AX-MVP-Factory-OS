@@ -78,6 +78,10 @@ globalThis.fetch = async (input, init = {}) => {
     // D-888 하지 않은 일을 했다고 답하는 AI
     // D-899 AI 가 알아들은 '시킬 말' — 지금 물은 말로만 고른다(앞선 대화에 남은 낱말에 끌려가지 않게)
     const askedNow = user.split('[대표가 더 묻는 것]').at(-1) ?? ''
+    // D-902 여러 걸음 — 읽기 · 쓰기 · (쓴 뒤에 볼) 읽기
+    const manyAns = askedNow.includes('시킬말여럿')
+      ? { headline: '세 가지를 차례대로 할 수 있어요.', items: [{ title: '한솔테크 전화번호 뭐야', tag: '시키기' }, { title: '“내일 3시 한솔테크 미팅 일정에 넣어 줘.”', tag: '시키기' }, { title: '내일 일정 뭐 있어', tag: '시키기' }], next: [] }
+      : null
     const doAns = askedNow.includes('시킬말읽기')
       ? { headline: '한솔테크 대표님 번호는 아래에서 바로 볼 수 있어요.', items: [{ title: '한솔테크 전화번호 뭐야', tag: '시키기' }, { title: '근거 한 줄', detail: '자료에 있어요' }], next: [] }
       : askedNow.includes('시킬말쓰기')
@@ -85,7 +89,7 @@ globalThis.fetch = async (input, init = {}) => {
         : askedNow.includes('시킬말엉뚱')
           ? { headline: '축하 선물은 화환이나 난이 무난해요.', items: [{ title: '한솔테크 대표님께 축하 화환 주문해 줘', tag: '시키기' }], next: [] }
           : null
-    const ans = doAns ?? (user.includes('클레임시험') ? { headline: '벤처기업확인서를 한솔테크 서류함에 넣었습니다.', items: [], next: [] } : sys.includes('(home.chat') ? HOME_ANSWER : { headline: '오늘은 서류 마감부터', items: [], next: [] })
+    const ans = manyAns ?? doAns ?? (user.includes('클레임시험') ? { headline: '벤처기업확인서를 한솔테크 서류함에 넣었습니다.', items: [], next: [] } : sys.includes('(home.chat') ? HOME_ANSWER : { headline: '오늘은 서류 마감부터', items: [], next: [] })
     return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(ans) }] }, finishReason: 'STOP' }], usageMetadata: { promptTokenCount: 2100, candidatesTokenCount: 320 } }), { status: 200 })
   }
   if (/\/models(\?|$)/.test(url)) return new Response(JSON.stringify({ models: [], data: [] }), { status: 200 })
@@ -626,6 +630,40 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   await ask(page, '시킬말엉뚱 개업 축하로는 뭐가 무난할까')
   const d4 = lastTurn(page)
   check('390: D-899 길잡이가 못 읽는 시킬 말은 버림 — [바로 하기] 0 · 알아들었어요 줄 0 · 답 글은 그대로', (await d4.getByTestId('home-ask-do').count()) === 0 && (await d4.getByTestId('home-ask-do-auto').count()) === 0 && ((await d4.innerText()) ?? '').includes('화환이나 난'))
+  // D-902 여러 걸음 이어 하기 — AI 비서(D-901)와 같은 차례: 앞쪽 읽기는 그 자리에서 한 장 · 쓰는 일부터는 [바로 하기 1 · 2] 한 번씩(누른 걸음은 사라진다)
+  const mRuns = await page.getByTestId('home-ask-run').count()
+  const mJ0 = await page.evaluate(() => JSON.parse(localStorage.getItem('axmvp.v1.ops_journal_entries') ?? '[]').length)
+  const mLlm = llm.length
+  await ask(page, '시킬말여럿 아까 말한 것들 순서대로 알아서 좀 해놔')
+  await page.waitForFunction((n) => document.querySelectorAll('[data-testid="home-ask-run"]').length > n, mRuns, { timeout: 10000 }).catch(() => {})
+  const m1 = lastTurn(page)
+  await m1.getByTestId('home-ask-do').first().waitFor({ timeout: 8000 }).catch(() => {})
+  await page.waitForTimeout(400)
+  const m1auto = await m1.getByTestId('home-ask-do-auto').innerText().catch(() => '')
+  const m1btns = await m1.getByTestId('home-ask-do').allInnerTexts()
+  const m1run = (await page.getByTestId('home-ask-run').last().innerText().catch(() => '')) ?? ''
+  const mJ1 = await page.evaluate(() => JSON.parse(localStorage.getItem('axmvp.v1.ops_journal_entries') ?? '[]').length)
+  const m1over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+  check("390: D-902 세 걸음 — 첫 읽기(전화번호)는 그 자리에서 한 장 · [바로 하기 1 — 일정 넣기] · [바로 하기 2 — 내일 일정](쓴 뒤에 볼 읽기도 단추) · 아직 아무것도 안 넣음 · AI 부름 1 · 넘침 0", m1auto.includes('한솔테크 전화번호 뭐야') && m1auto.includes('차례대로') && m1run.includes('010-2345-6789') && m1btns.length === 2 && /바로 하기 1 — 내일 3시 한솔테크 미팅 일정에 넣어 줘/.test(m1btns[0]) && /바로 하기 2 — 내일 일정 뭐 있어/.test(m1btns[1]) && mJ1 === mJ0 && llm.length === mLlm + 1 && m1over <= 1, { m1auto, m1btns, m1run: m1run.slice(0, 80), calls: llm.length - mLlm, m1over })
+  await shot(page.getByTestId('home-ask'), 'phone-do-steps')
+  await m1.getByTestId('home-ask-do').first().click()
+  await page.getByTestId('home-ask-cmd').waitFor({ timeout: 8000 }).catch(() => {})
+  if (await page.getByTestId('home-ask-cmd-save').count()) await page.getByTestId('home-ask-cmd-save').click()
+  await page.waitForFunction((n) => JSON.parse(localStorage.getItem('axmvp.v1.ops_journal_entries') ?? '[]').length > n, mJ0, { timeout: 8000 }).catch(() => {})
+  const mJ2 = await page.evaluate(() => JSON.parse(localStorage.getItem('axmvp.v1.ops_journal_entries') ?? '[]'))
+  const m2btns = await lastTurn(page).getByTestId('home-ask-do').allInnerTexts()
+  check('390: D-902 [바로 하기 1] → 할 일 한 줄(한솔테크 미팅) · 누른 걸음은 사라지고 [바로 하기 2] 만 남음 · AI 부름 0', mJ2.length === mJ0 + 1 && mJ2.some((e) => String(e.content ?? '').includes('한솔테크 미팅')) && m2btns.length === 1 && /바로 하기 2 — 내일 일정 뭐 있어/.test(m2btns[0]) && llm.length === mLlm + 1, { added: mJ2.length - mJ0, m2btns, calls: llm.length - mLlm })
+  const mRuns2 = await page.getByTestId('home-ask-run').count()
+  const m2before = (await page.getByTestId('home-ask-run').allInnerTexts()).join('|')
+  await lastTurn(page).getByTestId('home-ask-do').first().click()
+  await page.waitForFunction((b) => [...document.querySelectorAll('[data-testid="home-ask-run"]')].map((x) => x.textContent).join('|') !== b && [...document.querySelectorAll('[data-testid="home-ask-run"]')].some((x) => (x.textContent ?? '').includes('내일')), m2before, { timeout: 10000 }).catch(() => {})
+  await page.waitForTimeout(500)
+  const m3run = (await page.getByTestId('home-ask-run').last().innerText().catch(() => '')) ?? ''
+  check('390: D-902 [바로 하기 2] → 내일 일정 한 장에 방금 넣은 한솔테크 미팅 · 남은 단추 0 · AI 부름 0', m3run.includes('한솔테크 미팅') && (await lastTurn(page).getByTestId('home-ask-do').count()) === 0 && llm.length === mLlm + 1, { m3: m3run.slice(0, 200), runs: (await page.getByTestId('home-ask-run').count()) - mRuns2, calls: llm.length - mLlm })
+  await page.reload({ waitUntil: 'networkidle' })
+  await page.getByTestId('home-ask').waitFor()
+  await page.waitForTimeout(600)
+  check('390: D-902 새로 고쳐도 누른 걸음의 단추는 다시 나오지 않고 · 읽기만 하는 걸음도 다시 실행되지 않음(AI 부름 0)', (await page.getByTestId('home-ask-do').count()) === 0 && llm.length === mLlm + 1, { left: await page.getByTestId('home-ask-do').count(), calls: llm.length - mLlm })
   check('390: 오류 0', errors.length === 0, errors)
   await ctx.close()
 }

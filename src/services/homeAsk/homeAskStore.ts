@@ -55,6 +55,12 @@ export interface HomeTurn {
   doSay?: string
   /** D-899 그 말이 읽기만 하는 한 장이라 그 자리에서 바로 보여 줬다 */
   doAuto?: boolean
+  /** D-902 여러 걸음 — 그 자리에서 바로 보여 준 말(읽기만 하는 앞쪽 걸음) */
+  doShown?: string[]
+  /** D-902 여러 걸음 — 한 번씩 누를 말(첫 쓰는 일 · 화면 이동부터 끝까지 · 차례대로) */
+  doSteps?: string[]
+  /** D-902 누른 걸음 차례(doSteps 의 자리) — 누르면 그 단추는 사라진다(새로 고쳐도) */
+  doDone?: number[]
 }
 
 export interface HomeAskState {
@@ -355,6 +361,16 @@ export function markTalkSaved(id: string): void {
 /** D-899 그 줄의 '시킬 말' 을 길잡이로 읽어 본 결과(한 번만 읽는다 — 새로 고쳐도 다시 실행하지 않게 적어 둔다) */
 export function markDoSay(id: string, say: string, auto: boolean): void {
   commit((cur) => cur.map((t) => (t.id === id ? { ...t, doSay: say, ...(auto ? { doAuto: true } : {}) } : t)))
+}
+
+/** D-902 여러 걸음을 읽어 본 결과 — 바로 보여 준 말 · 한 번씩 누를 말(doSay 는 '' 로 — 다시 읽지 않게) */
+export function markDoSteps(id: string, shown: readonly string[], steps: readonly string[]): void {
+  commit((cur) => cur.map((t) => (t.id === id ? { ...t, doSay: '', ...(shown.length ? { doShown: [...shown] } : {}), ...(steps.length ? { doSteps: [...steps] } : {}) } : t)))
+}
+
+/** D-902 걸음 하나를 눌렀다 */
+export function markDoStepDone(id: string, index: number): void {
+  commit((cur) => cur.map((t) => (t.id === id && !(t.doDone ?? []).includes(index) ? { ...t, doDone: [...(t.doDone ?? []), index] } : t)))
 }
 
 /** D-499 '다음에 할 일' 한 줄을 할 일로 넣었다 */

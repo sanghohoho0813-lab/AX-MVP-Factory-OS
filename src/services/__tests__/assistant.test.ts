@@ -826,6 +826,28 @@ const mem = (id: string, text: string, extra: Partial<Memory> = {}): Memory => (
   check('D-901 지시문 — 보통 하나 · 한꺼번에 여러 일을 시켰을 때만 차례대로 셋까지(한 항목에 한 문장)', /보통 한 답에 하나/.test(inst) && /한꺼번에 여러 일을 시켰을 때만/.test(inst) && /차례대로 셋까지/.test(inst))
 }
 
+// ---------- D-902 여러 걸음을 오늘 대화창에도 — 그 줄에 적어 두는 것 · 지시문은 오늘 대화창에만 ----------
+{
+  const store = await import('../homeAsk/homeAskStore')
+  const assists = (await import('../../../api/_ai/assists.js')) as { ASSISTS?: unknown; default?: unknown } & Record<string, unknown>
+  const src = (await import('node:fs')).readFileSync((await import('node:path')).join(process.cwd(), 'api/_ai/assists.js'), 'utf8')
+  // 지시문 — 오늘 대화창(home.chat)에만 '여러 일은 셋까지' · 오른쪽 판(side.chat · 화면 직접 묻기)은 한 가지만 넘기므로 그대로
+  const blockOf = (id: string) => {
+    const a = src.indexOf(`['${id}'`)
+    return a < 0 ? '' : src.slice(a, src.indexOf('\n  ]],', a))
+  }
+  check('D-902 지시문 — 오늘 대화창에만 여러 걸음 줄(오른쪽 판은 한 가지만 넘긴다)', /DO_SAY_MANY/.test(blockOf('home.chat')) && !/DO_SAY_MANY/.test(blockOf('side.chat')) && /할 차례대로 셋까지/.test(src) && typeof assists === 'object')
+  // 창고 — 걸음을 그 줄에 적어 두고(다시 읽지 않게 doSay = '') · 누른 걸음은 한 번만 적는다
+  const before = store.clearHomeTurns()
+  store.restoreHomeTurns([{ id: 't1', q: '여러 가지 해 줘', at: '2026-12-11T05:00:00.000Z', status: 'ai', clientIds: [], answer: { headline: 'h', items: [], next: [] } } as never])
+  store.markDoSteps('t1', ['한솔테크 전화번호 뭐야'], ['내일 3시 한솔테크 미팅 일정에 넣어 줘', '내일 일정 뭐 있어'])
+  store.markDoStepDone('t1', 0)
+  store.markDoStepDone('t1', 0)
+  const kept = store.clearHomeTurns()[0] as { doSay?: string; doAuto?: boolean; doShown?: string[]; doSteps?: string[]; doDone?: number[] }
+  store.restoreHomeTurns(before)
+  check("D-902 창고 — 바로 보여 준 말 · 한 번씩 누를 말을 그 줄에 적고(doSay = '' 라 다시 읽지 않는다) · 누른 걸음은 한 번만 적힌다", kept.doSay === '' && kept.doAuto === undefined && kept.doShown?.join('|') === '한솔테크 전화번호 뭐야' && kept.doSteps?.length === 2 && JSON.stringify(kept.doDone) === '[0]', kept)
+}
+
 // ---------- D-899 받는 양 지키기 — '시킬 말' 을 넣으며 로그인 화면이 받는 스크립트가 31 → 63개로 늘었었다(qa:pilot D-590 이 잡음) ----------
 {
   const { readFileSync } = await import('node:fs')

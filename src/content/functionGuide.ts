@@ -112,7 +112,7 @@ export const FUNCTION_GUIDES: Readonly<Record<string, FunctionGuide>> = {
     what: 'AI 가 알아들은 일을 OS 가 대신 해요 — 일정 넣기 · 서류함 열기 · 돈 적기 같은 일이에요.',
     why: 'AI 는 자료를 직접 바꾸지 못해서, 알아들은 말을 OS 규칙에 넘겨 실제로 하게 했어요.',
     effect: '누르면 단추에 적힌 말 그대로 OS 가 받아요. 보기만 하는 일은 누르지 않아도 답 아래에 바로 나와요. 여러 일을 한꺼번에 시키면 [바로 하기 1 · 2] 가 차례대로 나와요.',
-    next: '오늘 대화창에서도 여러 일을 차례대로 하게 넓혀요.',
+    next: '더 많은 말투를 알아듣게 넓혀요.',
     basicHidden: true,
   },
   'fn-assistant-edit': {
@@ -413,8 +413,8 @@ export const FUNCTION_GUIDES: Readonly<Record<string, FunctionGuide>> = {
     menu: 'today',
     what: 'AI 가 알아들은 일을 OS 가 대신 해요 — 일정 넣기 · 서류함 열기 · 돈 적기 같은 일이에요.',
     why: 'AI 는 자료를 직접 바꾸지 못해서, 알아들은 말을 OS 에 넘겨 실제로 하게 했어요.',
-    effect: '누르면 단추에 적힌 말 그대로 OS 가 받아요. 보기만 하는 일은 누르지 않아도 결과가 같이 나와요.',
-    next: '여러 일을 한 번에 이어서 하는 것도 살펴볼게요.',
+    effect: '누르면 단추에 적힌 말 그대로 OS 가 받아요. 보기만 하는 일은 누르지 않아도 결과가 같이 나와요. 여러 일을 한꺼번에 시키면 [바로 하기 1 · 2] 가 차례대로 나와요.',
+    next: '더 많은 말투를 알아듣게 넓혀요.',
   },
   'fn-panel-do': {
     label: '바로 하기(오른쪽 대화)',
