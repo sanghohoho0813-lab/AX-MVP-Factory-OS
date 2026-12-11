@@ -27,6 +27,7 @@ MIRAE AI LAB OS × Customer Platform.
   **AI 가 알아들은 '시킬 말' 은 규칙이 실행한다(D-897, 2026-12-11 대표 지시 "AI 비서가 막힘없이 척척")** — 규칙이 못 읽어 AI 로 간 시키는 말은 AI 가 길잡이가 알아듣는 한 문장(답 항목 tag "시키기" · 꼴 보기 `api/_ai/assists.js ASSISTANT_DO_SAYS`)으로 고쳐 주고,
   화면이 `services/assistant/doSay.ts doSayOf` 로 **길잡이에 넣어 본다** — 읽기만 하는 한 장은 그 자리에서 바로 · 쓰는 일 · 화면을 옮기는 일은 답 아래 [바로 하기] 한 번 · 안 읽히면 버린다(없는 일을 시키지 않는다).
   실행은 언제나 같은 길잡이 · 같은 화면 함수다(AI 가 따로 하는 길을 만들지 않는다). 새 길잡이 말을 더하면 `ASSISTANT_DO_SAYS` 에도 한 줄(test:assistant 가 보기 하나하나를 길잡이에 넣어 본다) · 지우기 · 발송은 적지 않는다.
+  길잡이로 읽는 함수(`doSayOf` · `doSaysOf`)는 `doSay.ts`, 글자만 다루는 함수(`handDoSay` · `withoutDoSay` · `stepsLeft` · `cleanDoSay`)는 `doSayText.ts`, 항목 떼기 `liftDos` 는 `aiAssist/dos.ts` — **앱 뼈대(오른쪽 AI 도우미)와 가벼운 모듈(looseJson)이 길잡이 · 실행기 · AI 부르는 길을 끌어오지 않게**(한 번 끌어와 로그인 화면 스크립트가 31 → 63개가 됐었다 · 뼈대가 들여오는 파일에 새 들여오기를 더하면 `qa:weight` 로 전후를 잰다).
   오늘 대화창 · 오른쪽 AI 도우미도 같은 길이다(D-899) — '시킬 말' 항목은 `aiAssist/client.ts liftDos` 한 곳에서 답 항목과 떼고(`answer.dos` — 새로 AI 답을 그리는 화면을 만들어도 항목에 섞이지 않는다), 오늘 대화창은 맨 끝 답에서 한 번만 읽어 그 줄에 적어 둔다(`markDoSay`) · 오른쪽 판은 넘길 수 있는 말만 단추로(`handDoSay`).
   한꺼번에 시킨 여러 일은 셋까지 차례대로(D-901 `doSaysOf` · `splitSteps` — 앞쪽 읽기만 하는 걸음은 바로 · **첫 쓰는 일부터는 뒤의 읽기까지 한 번씩 누르게**(쓴 뒤에 봐야 맞다) · 누른 걸음은 그 답에 `doDone` · 저절로 이어 실행하지 않는다 — 쓰는 일은 걸음마다 사람이 누른다).
   팀장 · 구독 고객에게도 가는 보기는 `COMMON_DO_SAYS`(모든 계정에 열린 일만 — 모듈 · 판정으로 가는 말을 적지 않는다) · 고객 계정은 닫힌 화면으로 가는 말을 버린다.

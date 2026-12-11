@@ -826,6 +826,22 @@ const mem = (id: string, text: string, extra: Partial<Memory> = {}): Memory => (
   check('D-901 지시문 — 보통 하나 · 한꺼번에 여러 일을 시켰을 때만 차례대로 셋까지(한 항목에 한 문장)', /보통 한 답에 하나/.test(inst) && /한꺼번에 여러 일을 시켰을 때만/.test(inst) && /차례대로 셋까지/.test(inst))
 }
 
+// ---------- D-899 받는 양 지키기 — '시킬 말' 을 넣으며 로그인 화면이 받는 스크립트가 31 → 63개로 늘었었다(qa:pilot D-590 이 잡음) ----------
+{
+  const { readFileSync } = await import('node:fs')
+  const { join } = await import('node:path')
+  const code = (f: string) => readFileSync(join(process.cwd(), f), 'utf8')
+  const runtimeImports = (c: string) => [...c.matchAll(/^(?:import|export)\s+(?!type\b)[^'"]*from\s+['"]([^'"]+)['"]/gm)].map((m) => m[1])
+  const loose = runtimeImports(code('src/services/aiAssist/looseJson.ts'))
+  const panel = runtimeImports(code('src/components/ai/AiAssist.tsx'))
+  const block = runtimeImports(code('src/components/assistant/AnswerBlock.tsx'))
+  check(
+    "D-899 가벼운 모듈은 가볍게 — 답을 너그럽게 읽는 곳(looseJson)은 AI 부르는 길(client)을 실행 시점에 들여오지 않고 · 오른쪽 AI 도우미 · 답 그리기는 길잡이를 끌어오는 doSay 대신 doSayText · 두 가벼운 모듈(dos · doSayText)은 들여오는 것 0",
+    !loose.some((p) => /\/client$/.test(p)) && !panel.some((p) => /assistant\/doSay$/.test(p)) && !block.some((p) => /assistant\/doSay$/.test(p)) && panel.some((p) => /assistant\/doSayText$/.test(p)) && runtimeImports(code('src/services/aiAssist/dos.ts')).length === 0 && runtimeImports(code('src/services/assistant/doSayText.ts')).length === 0,
+    { loose, panel: panel.filter((p) => /doSay/.test(p)), block: block.filter((p) => /doSay/.test(p)) },
+  )
+}
+
 // ---------- D-899 [바로 하기] 를 오늘 대화창 · 오른쪽 AI 도우미에도 — 모든 계정(구독 고객 포함)에 열린 말만 · 답 항목에서 떼기 ----------
 {
   const { doSayOf, handDoSay } = await import('../assistant/doSay')

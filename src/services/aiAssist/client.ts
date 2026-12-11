@@ -84,18 +84,9 @@ export interface AssistAnswer {
   dos?: string[]
 }
 
-/**
- * D-899 '시킬 말' 항목을 답 항목에서 뗀다 — 어느 화면이 그리든 '○○ 서류함 열어 줘' 같은 줄이 답 항목으로 섞여 보이지 않게(한 곳).
- * 떼어 낸 말은 `dos` 에(이미 뗀 답은 그대로).
- */
-const DO_TAG = /^(시키기|바로하기|시킬말)$/
-export function liftDos<T extends AssistAnswer | null | undefined>(a: T): T {
-  if (!a || !Array.isArray(a.items)) return a
-  const isDo = (i: AssistItem) => DO_TAG.test(String(i?.tag ?? '').replace(/\s+/g, ''))
-  if (!a.items.some(isDo)) return a
-  const said = a.items.filter(isDo).map((i) => String(i.title ?? '').trim().slice(0, 80)).filter(Boolean)
-  return { ...a, items: a.items.filter((i) => !isDo(i)), dos: [...(a.dos ?? []), ...said].slice(0, 3) }
-}
+// D-899 '시킬 말' 항목 떼기는 가벼운 모듈에(looseJson 이 이 파일을 실행 시점에 끌어오지 않게 — 로그인 화면이 받는 조각 수를 지킨다)
+export { liftDos } from './dos'
+import { liftDos } from './dos'
 
 export interface AssistRun {
   requestId: string

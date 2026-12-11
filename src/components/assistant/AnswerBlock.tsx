@@ -9,7 +9,7 @@ import { BotBubble, BotRow, MeBubble } from '../chat/bubbles'
 import { MiniMarkdown } from './MiniMarkdown'
 import { prettyModel } from '../ai/modelLabel'
 import { splitAnswer, type ChatMessage, type Memory } from '../../services/assistant/model'
-import { withoutDoSay } from '../../services/assistant/doSay'
+import { withoutDoSay } from '../../services/assistant/doSayText'
 import { chatFull } from '../../lib/chatTime'
 
 /** 말한 때 — 'n월 n일 오전/오후 h:mm'(D-883 — 전에는 시각만 보여 어제 한 말과 오늘 한 말이 갈리지 않았다) */

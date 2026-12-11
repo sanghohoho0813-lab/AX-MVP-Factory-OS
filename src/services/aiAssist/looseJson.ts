@@ -7,7 +7,7 @@
  *  - answerOf: run.structured 가 있으면 그대로, 없으면 run.raw 를 looseJson 으로 읽어 { headline, items } 모양으로.
  */
 import type { AssistAnswer, AssistItem, AssistRun } from './client'
-import { liftDos } from './client'
+import { liftDos } from './dos'
 
 function tryParse(t: string): unknown {
   try {
