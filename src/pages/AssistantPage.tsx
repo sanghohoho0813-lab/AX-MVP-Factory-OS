@@ -895,7 +895,8 @@ export function AssistantPage() {
       putConv(conv)
       if (doSay && doCard) {
         // 읽기만 하는 한 장 — AI 답 바로 아래에(규칙 계산 그대로 · 이어 묻는 말은 이 말을 이어받는다)
-        conv = withMessage(currentConv(conv.id) ?? conv, { id: `m_${generateId()}`, role: 'assistant', text: doCard.title, at: nowIso(), command: doCard, note: `AI 가 알아들은 말 “${doSay.say}” · 모듈 계산(규칙)` }, nowIso())
+        // (방금 넣은 AI 답 바로 뒤 — 화면 상태가 아직 안 바뀌었으니 방금 만든 대화에 잇는다. 상태에서 다시 읽으면 AI 답이 빠진 옛 대화에 붙는다)
+        conv = withMessage(conv, { id: `m_${generateId()}`, role: 'assistant', text: doCard.title, at: nowIso(), command: doCard, note: `AI 가 알아들은 말 “${doSay.say}” · 모듈 계산(규칙)` }, nowIso())
         putConv(conv)
         lastSay.current[conv.id] = { q: doSay.say, at: Date.now() }
         rememberSaid(doSay.say)

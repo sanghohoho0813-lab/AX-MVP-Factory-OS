@@ -844,7 +844,10 @@ function He(e) {
 			i[e] ??= be(), n && (i[e] = {
 				...i[e],
 				...n
-			});
+			}, i[e].fileName && !i[e].received && (i[e] = {
+				...i[e],
+				received: !0
+			}));
 		}
 	} else for (let e of n) i[e.key] ??= be();
 	return {

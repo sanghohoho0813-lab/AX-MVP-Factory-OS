@@ -671,12 +671,18 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   await page.getByTestId('as-new').click()
   const cD = chatCalls()
   const nD = await page.getByTestId('as-cmd').count()
-  await send(page, '시킬말읽기 뭐였더라 그거 있잖아 좀 찾아봐').catch(async (e) => { console.log('Z1 send 실패', String(e).slice(0, 120), '\n스레드:', (await page.getByTestId('as-thread').innerText().catch(() => '없음')).slice(-400), '\nurl:', page.url(), '\n오류:', errors.slice(-3)) })
+  await send(page, '시킬말읽기 뭐였더라 그거 있잖아 좀 찾아봐')
   await page.waitForFunction((n) => document.querySelectorAll('[data-testid="as-cmd"]').length > n, nD, { timeout: 15000 }).catch(() => undefined)
   const d1 = await page.getByTestId('as-cmd').last().innerText().catch(() => '')
   const d1auto = await page.getByTestId('as-do-auto').last().innerText().catch(() => '')
   check('Z1 규칙이 못 읽은 말 → AI 가 알아들은 말 "한솔테크 전화번호 뭐야" → 그 자리에서 업체 한 줄(전화) · \'이렇게 알아들었어요\' · [바로 하기] 단추 없음 · AI 부름 1', d1.includes('010-2345-6789') && d1auto.includes('한솔테크 전화번호 뭐야') && (await page.getByTestId('as-do').count()) === 0 && chatCalls() === cD + 1, { d1: d1.slice(0, 160), d1auto, calls: chatCalls() - cD })
-  check('Z1b 그 한 장의 꼬리 글 — AI 가 알아들은 말 · 모듈 계산(규칙)', (await page.getByTestId('as-cmd-wrap').last().innerText()).includes('AI 가 알아들은 말'), (await page.getByTestId('as-cmd-wrap').last().innerText()).slice(-120))
+  const zOrder = await page.evaluate(() => {
+    const auto = document.querySelector('[data-testid="as-do-auto"]')
+    const cards = [...document.querySelectorAll('[data-testid="as-cmd-wrap"]')]
+    const card = cards[cards.length - 1]
+    return { bots: document.querySelectorAll('[data-testid="as-bot"]').length, after: !!auto && !!card && !!(auto.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING) }
+  })
+  check('Z1b AI 답(이렇게 알아들었어요)이 그대로 남고 · 결과 한 장은 그 바로 아래', zOrder.bots === 1 && zOrder.after, JSON.stringify(zOrder))
   await shot(page, 'pc-do-auto')
   // 이어 묻기 — 알아들은 말을 이어받는다('주소는?' → 한솔테크 주소 · AI 부름 0)
   const cD2 = chatCalls()
