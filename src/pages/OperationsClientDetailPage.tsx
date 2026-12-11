@@ -760,7 +760,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
    * 최근 7일 안에 파일을 넣은 칸은 '지금 필요' 다음 자리로(처음 보이는 다섯 칸 안에) — 순서는 지금 필요와 같이 서류함을 열 때만 다시 정한다(D-558 · 넣는 순간 칸이 튀지 않게)
    */
   const recentDocs = useMemo(() => (record ? recentUploads(record, today) : new Map<string, number>()), [docKeysSig, tab]) // eslint-disable-line react-hooks/exhaustive-deps
-  /** '오늘 넣음' 글 · 첫 화면에 보일 칸은 지금 기록 그대로(칸 순서만 위처럼 열 때 정한다) */
+  /** '오늘 받음' 글 · 첫 화면에 보일 칸은 지금 기록 그대로(칸 순서만 위처럼 열 때 정한다) */
   const recentNow = useMemo(() => (record ? recentUploads(record, today) : new Map<string, number>()), [record, today])
   // D-896 고른 칸 — 아직 안 받은 것 · 파일이 있는 것(있는 칸만 센다 — 그새 없어진 칸은 뺀다)
   const pickedKeys = docPick && record ? [...docPick].filter((k) => allDocumentMetas(record).some((m) => m.key === k)) : []
@@ -1932,7 +1932,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
                   {/* D-896 대표(2026-12-11): "서류 칸이 제각각이라 스크롤이 길다 — 전부 한 줄 칸 크기로 · 받은 것은 초록 '받음' · 단추와 [펼쳐보기] 만".
                       모든 칸이 같은 높이(PC 한 줄 · 휴대폰 두 줄): 상태 알약 · 이름 · 표시 / 파일 단추 · [펼쳐보기]. 발급일 · 메모 · 파일 이름 · 지우기는 펼친 뒤에 */}
                   <div className="flex items-center justify-between gap-2" data-doc-row={meta.key}>
-                    <div className={`flex min-h-11 min-w-0 flex-1 items-center gap-1.5 ${open ? 'flex-wrap' : 'overflow-hidden'}`}>
+                    <div className="flex min-h-11 min-w-0 flex-1 items-center gap-1.5">
                       {/* 체크는 고르기일 뿐 — 받음을 바꾸지 않는다([고르기] 를 눌렀을 때만 보인다) */}
                       {docPick && (
                         <input
@@ -1951,79 +1951,79 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
                           className="size-5 shrink-0 accent-brand-600"
                         />
                       )}
-                      {got ? (
-                        <span data-testid={`doc-state-${meta.key}`} data-state="got" className="t-meta inline-flex shrink-0 items-center gap-1 rounded-full border border-success-200 bg-success-50 px-1.5 py-0.5 font-semibold text-success-700">
-                          <span aria-hidden="true" className="size-1.5 rounded-full bg-success-500" />
-                          받음
+                      {/* 한 줄 높이 상자 — 자리가 모자란 표시는 다음 줄로 넘어가 통째로 접힌다(글자가 중간에 잘리지 않는다 · 펼치면 모두 보인다) */}
+                      <div className={open ? 'flex min-w-0 flex-wrap items-center gap-1.5' : 'flex h-7 min-w-0 flex-wrap items-center gap-x-1.5 gap-y-3 overflow-hidden'}>
+                        <span className="flex max-w-full min-w-0 items-center gap-1.5">
+                          {/* 상태는 알약 하나 — 받음(초록 · 최근에 넣었으면 '오늘 받음') · 만료됨(빨강) · n일 남음(노랑) / 안 받음 · 지금 필요(빨강) · 요청함 */}
+                          {got ? (
+                            view.expired ? (
+                              <span data-testid={`doc-state-${meta.key}`} data-state="got" data-expired="1" className="t-meta inline-flex shrink-0 items-center gap-1 rounded-full border border-danger-200 bg-danger-100 px-1.5 py-0.5 font-bold text-danger-700" title="받음 · 만료됨">
+                                <FileWarning aria-hidden="true" className="size-3" />
+                                만료됨
+                              </span>
+                            ) : view.expiringSoon ? (
+                              <span data-testid={`doc-state-${meta.key}`} data-state="got" className="t-meta inline-flex shrink-0 items-center gap-1 rounded-full border border-warning-200 bg-warning-100 px-1.5 py-0.5 font-bold text-warning-800" title="받음 · 곧 만료">
+                                {dueText(view.daysLeft)}
+                              </span>
+                            ) : (
+                              <span data-testid={`doc-state-${meta.key}`} data-state="got" className="t-meta inline-flex shrink-0 items-center gap-1 rounded-full border border-success-200 bg-success-50 px-1.5 py-0.5 font-semibold text-success-700">
+                                <span aria-hidden="true" className="size-1.5 rounded-full bg-success-500" />
+                                {/* D-895 방금 넣은 칸 — '오늘 받음 · 어제 받음 · n월 n일 받음' */}
+                                {recentNow.has(meta.key) ? <span data-testid={`doc-put-day-${meta.key}`}>{putDayText(recentNow.get(meta.key) ?? 0, today)}</span> : '받음'}
+                              </span>
+                            )
+                          ) : reqKeys.has(meta.key) ? (
+                            // D-512 고객에게 부탁해 둔 서류는 '안 받음' 대신 '요청함 · N일째'(3일 넘으면 빨간 글자)
+                            <span data-testid="doc-req-chip" className={`t-meta inline-flex shrink-0 items-center gap-1 rounded-full border border-slate-200 bg-white px-1.5 py-0.5 font-semibold ${(reqKeys.get(meta.key)?.days ?? 0) >= 3 ? 'text-danger-700' : 'text-slate-600'}`}>
+                              요청함 · {(reqKeys.get(meta.key)?.days ?? 0) === 0 ? '오늘' : `${reqKeys.get(meta.key)?.days}일째`}
+                            </span>
+                          ) : (
+                            // D-627 지금 필요한데 안 받은 칸은 알약 하나('지금 필요')
+                            <span data-testid={`doc-state-${meta.key}`} data-state="none" className="t-meta inline-flex shrink-0 items-center gap-1 rounded-full border border-danger-200 bg-danger-50 px-1.5 py-0.5 font-semibold text-danger-700" title={urgent ? '안 받음 · 지금 필요' : undefined}>
+                              <span aria-hidden="true" className="size-1.5 rounded-full bg-danger-500" />
+                              {urgent ? '지금 필요' : '안 받음'}
+                            </span>
+                          )}
+                          <span className={`text-[1rem] font-bold text-slate-900 ${open ? 'min-w-0 break-keep' : 'min-w-12 truncate'}`} title={meta.label}>
+                            {meta.label}
+                          </span>
                         </span>
-                      ) : reqKeys.has(meta.key) ? (
-                        // D-512 고객에게 부탁해 둔 서류는 '안 받음' 대신 '요청함 · N일째'(3일 넘으면 빨간 글자)
-                        <span data-testid="doc-req-chip" className={`t-meta inline-flex shrink-0 items-center gap-1 rounded-full border border-slate-200 bg-white px-1.5 py-0.5 font-semibold ${(reqKeys.get(meta.key)?.days ?? 0) >= 3 ? 'text-danger-700' : 'text-slate-600'}`}>
-                          요청함 · {(reqKeys.get(meta.key)?.days ?? 0) === 0 ? '오늘' : `${reqKeys.get(meta.key)?.days}일째`}
-                        </span>
-                      ) : (
-                        // D-627 지금 필요한데 안 받은 칸은 알약 하나('지금 필요')
-                        <span data-testid={`doc-state-${meta.key}`} data-state="none" className="t-meta inline-flex shrink-0 items-center gap-1 rounded-full border border-danger-200 bg-danger-50 px-1.5 py-0.5 font-semibold text-danger-700" title={urgent ? '안 받음 · 지금 필요' : undefined}>
-                          <span aria-hidden="true" className="size-1.5 rounded-full bg-danger-500" />
-                          {urgent ? '지금 필요' : '안 받음'}
-                        </span>
-                      )}
-                      <span className={`text-[1rem] font-bold text-slate-900 ${open ? 'min-w-0 break-keep' : 'min-w-12 truncate'}`} title={meta.label}>
-                        {meta.label}
-                      </span>
-                      {got && reqKeys.has(meta.key) && (
-                        <span data-testid="doc-req-chip" className="t-meta inline-flex shrink-0 items-center gap-1 rounded-full border border-slate-200 bg-white px-1.5 py-0.5 font-semibold text-brand-700">
-                          새 발급본 요청함
-                        </span>
-                      )}
-                      {/* D-518 받았지만 이 서류에서 읽은 정보를 아직 확인하지 않음 — 누르면 맞춤 추천의 확인 칸으로 */}
-                      {got && (reviewKeys.get(meta.key) ?? 0) > 0 && (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.preventDefault()
-                            goReview()
-                          }}
-                          data-testid="doc-review-chip"
-                          className="tap t-meta inline-flex shrink-0 items-center gap-1 rounded-full border border-warning-200 bg-warning-50 px-1.5 py-0.5 font-semibold text-warning-800"
-                        >
-                          확인할 정보 {reviewKeys.get(meta.key)}
-                        </button>
-                      )}
-                      {urgent && (got || reqKeys.has(meta.key)) && (
-                        <span className="shrink-0 rounded-full border border-danger-200 bg-danger-100 px-1.5 py-0.5 t-meta font-bold text-danger-700">
-                          지금 필요
-                        </span>
-                      )}
-                      {view.expired && (
-                        <span className="t-meta inline-flex shrink-0 items-center gap-1 rounded-full border border-danger-200 bg-danger-100 px-1.5 py-0.5 font-bold text-danger-700">
-                          <FileWarning aria-hidden="true" className="size-3" />
-                          만료됨
-                        </span>
-                      )}
-                      {!view.expired && view.expiringSoon && (
-                        <span className="t-meta shrink-0 rounded-full border border-warning-200 bg-warning-100 px-1.5 py-0.5 font-bold text-warning-800">
-                          {dueText(view.daysLeft)}
-                        </span>
-                      )}
-                      {/* D-895 방금 넣은 칸 — '오늘 넣음' */}
-                      {got && recentNow.has(meta.key) && (
-                        <span data-testid={`doc-put-day-${meta.key}`} className="t-meta shrink-0 font-semibold text-brand-700">
-                          {putDayText(recentNow.get(meta.key) ?? 0, today)}
-                        </span>
-                      )}
-                      {/* 좁은 칸에서는 이름이 먼저 — '민감' 은 칸이 넓을 때 · 펼쳤을 때 */}
-                      {meta.sensitive && (
-                        <span className={`${open ? 'inline-flex' : 'hidden @[44rem]:inline-flex'} shrink-0 items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-1.5 py-0.5 t-meta font-medium text-slate-500`}>
-                          <ShieldAlert aria-hidden="true" className="size-3" />
-                          민감
-                        </span>
-                      )}
-                      {open && custom && (
-                        <span className="shrink-0 rounded-full border border-brand-200 bg-brand-50 px-1.5 py-0.5 t-meta font-medium text-brand-700">
-                          직접 만든 칸
-                        </span>
-                      )}
+                        {/* D-518 받았지만 이 서류에서 읽은 정보를 아직 확인하지 않음 — 누르면 맞춤 추천의 확인 칸으로 */}
+                        {got && (reviewKeys.get(meta.key) ?? 0) > 0 && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.preventDefault()
+                              goReview()
+                            }}
+                            data-testid="doc-review-chip"
+                            className="tap t-meta inline-flex shrink-0 items-center gap-1 rounded-full border border-warning-200 bg-warning-50 px-1.5 py-0.5 font-semibold text-warning-800"
+                          >
+                            확인할 정보 {reviewKeys.get(meta.key)}
+                          </button>
+                        )}
+                        {got && reqKeys.has(meta.key) && (
+                          <span data-testid="doc-req-chip" className="t-meta inline-flex shrink-0 items-center gap-1 rounded-full border border-slate-200 bg-white px-1.5 py-0.5 font-semibold text-brand-700">
+                            새 발급본 요청함
+                          </span>
+                        )}
+                        {urgent && (got || reqKeys.has(meta.key)) && (
+                          <span className="shrink-0 rounded-full border border-danger-200 bg-danger-100 px-1.5 py-0.5 t-meta font-bold text-danger-700">
+                            지금 필요
+                          </span>
+                        )}
+                        {meta.sensitive && (
+                          <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-1.5 py-0.5 t-meta font-medium text-slate-500">
+                            <ShieldAlert aria-hidden="true" className="size-3" />
+                            민감
+                          </span>
+                        )}
+                        {open && custom && (
+                          <span className="shrink-0 rounded-full border border-brand-200 bg-brand-50 px-1.5 py-0.5 t-meta font-medium text-brand-700">
+                            직접 만든 칸
+                          </span>
+                        )}
+                      </div>
                       {got && meta.needsFile && !state.fileName && <span className="sr-only" data-testid={`doc-compact-nofile-${meta.key}`}>파일 없음</span>}
                     </div>
                     <div className="flex shrink-0 items-center justify-end gap-1">
@@ -3067,14 +3067,14 @@ function recentUploads(record: ClientOpsRecord, today: string): Map<string, numb
   return out
 }
 
-/** D-895 넣은 날 — '오늘 넣음 · 어제 넣음 · 12월 9일 넣음' */
+/** D-895 넣은 날 — 상태 알약 글 '오늘 받음 · 어제 받음 · 12월 9일 받음' */
 function putDayText(at: number, today: string): string {
   const d = new Date(at)
   const ymd = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-  if (ymd === today) return '오늘 넣음'
+  if (ymd === today) return '오늘 받음'
   const y = new Date(Date.parse(`${today}T00:00:00`) - 86_400_000)
   const yd = `${y.getFullYear()}-${String(y.getMonth() + 1).padStart(2, '0')}-${String(y.getDate()).padStart(2, '0')}`
-  return ymd === yd ? '어제 넣음' : `${d.getMonth() + 1}월 ${d.getDate()}일 넣음`
+  return ymd === yd ? '어제 받음' : `${d.getMonth() + 1}월 ${d.getDate()}일 받음`
 }
 
 /**

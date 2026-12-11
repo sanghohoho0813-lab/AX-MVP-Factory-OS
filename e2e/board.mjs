@@ -512,8 +512,8 @@ check('업무 15개에서도 가로 스크롤 없음', of2.d <= of2.w + 1, `${of
   // 상세 서류함에서도 같은 단추 · 결과가 보인다
   await page.goto(BASE + '/ops/clients/cli_daum?tab=docs', { waitUntil: 'networkidle' })
   await page.waitForTimeout(800)
-  // D-896 서류 칸은 한 줄 — 파일 이름 · '직접 만든 칸' 표시는 [펼쳐보기] 뒤에(방금 올린 칸은 '오늘 넣음' 으로 앞쪽에)
-  check("한꺼번에: 방금 올린 칸에 '오늘 넣음'(접힌 채로 · D-895)", (await page.locator('[data-testid^="doc-put-day-"]').count()) >= 1 && (await page.locator('[data-testid^="doc-put-day-"]').first().innerText()) === '오늘 넣음')
+  // D-896 서류 칸은 한 줄 — 파일 이름 · '직접 만든 칸' 표시는 [펼쳐보기] 뒤에(방금 올린 칸은 '오늘 받음' 으로 앞쪽에)
+  check("한꺼번에: 방금 올린 칸에 '오늘 받음'(접힌 채로 · D-895)", (await page.locator('[data-testid^="doc-put-day-"]').count()) >= 1 && (await page.locator('[data-testid^="doc-put-day-"]').first().innerText()) === '오늘 받음')
   if (await page.getByTestId('docs-show-all').count()) await page.getByTestId('docs-show-all').click()
   for (;;) {
     const b = page.locator('[data-testid^="doc-open-"][aria-expanded="false"]').first()

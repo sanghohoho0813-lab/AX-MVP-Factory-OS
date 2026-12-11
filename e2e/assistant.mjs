@@ -434,7 +434,7 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   })
   check('V3b [더 보기] 를 누르지 않아도 넣은 칸이 펼쳐진 채 화면 안에(처음 다섯 칸 자리) · 주소의 doc 값은 지워짐', v3card.i >= 0 && v3card.i < 5 && v3card.inView && !v3card.url.includes('doc='), JSON.stringify(v3card))
   await shot(page, 'pc-vault-docs')
-  // 나중에 그냥 서류 탭을 열어도(주소 값 없이) 처음 보이는 칸 안에 '오늘 넣음'
+  // 나중에 그냥 서류 탭을 열어도(주소 값 없이) 처음 보이는 칸 안에 '오늘 받음'
   await page.goto(BASE + '/ops/clients/cli_hansol?tab=docs', { waitUntil: 'networkidle' })
   await page.locator('[id^="doc-card-"]').first().waitFor()
   await page.waitForTimeout(300)
@@ -443,7 +443,7 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
     const i = cards.findIndex((c) => !!c.querySelector('[data-testid^="doc-put-day-"]'))
     return { i, n: cards.length, text: i >= 0 ? (cards[i].querySelector('[data-testid^="doc-put-day-"]')?.textContent ?? '') : '', label: i >= 0 ? (cards[i].textContent ?? '').slice(0, 30) : '' }
   })
-  check('V3c 서류 탭을 다시 열어도 그 칸이 처음 다섯 칸 안 · \'오늘 넣음\'', v3day.i >= 0 && v3day.i < 5 && v3day.text === '오늘 넣음', JSON.stringify(v3day))
+  check('V3c 서류 탭을 다시 열어도 그 칸이 처음 다섯 칸 안 · \'오늘 받음\'', v3day.i >= 0 && v3day.i < 5 && v3day.text === '오늘 받음', JSON.stringify(v3day))
   await shot(page, 'pc-vault-docs-again')
   // 새로 고치면 원본은 없다(글자만 남는다) — 넣었다고 하지 않고 다시 붙여 달라고 한다
   await page.goto(vaultUrl.includes('?c=') ? vaultUrl : BASE + '/assistant', { waitUntil: 'networkidle' })
