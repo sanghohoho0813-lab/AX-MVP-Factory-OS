@@ -307,9 +307,10 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
   // D-780 [+] 로 업체를 골라 두었으면 이름을 말하지 않아도 그 업체 일로('전화번호 뭐야' · '잔금 받았어')
   const planCtxNow = () => ({ today: todayLocalDate(), clients, aliases: homeAliases(), basic: customer, focusClientId: pinned || undefined })
   /** keep — D-831 이어 말한 뒤 마디: 앞 마디가 띄운 판을 접지 않는다(같이 보이게) */
-  const command = (raw: string, keep = false): boolean => {
+  /** confirm — D-903 가리키는 말로 이어받은 쓰는 일: 바로 하지 않고 한 번 누르게 */
+  const command = (raw: string, keep = false, confirm = false): boolean => {
     if (docs.length > 0) return false
-    const planCtx = planCtxNow()
+    const planCtx = { ...planCtxNow(), ...(confirm ? { confirm: true } : {}) }
     const foldOthers = (...fs: (() => void)[]) => {
       if (!keep) for (const f of fs) f()
     }
@@ -522,9 +523,9 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
       // D-869 찾기 · 오른쪽 판에서 이어 물어도 이 말을 이어받게
       rememberSaid(raw.trim())
     }
-    const parts = docs.length > 0 ? null : compoundParts(raw, planCtxNow())
+    const parts = docs.length > 0 || follow?.confirm ? null : compoundParts(raw, planCtxNow())
     if (parts && runParts(parts)) return
-    if (command(raw)) return
+    if (command(raw, false, !!follow?.confirm)) return
     // 다른 말을 보내면 할 일 판은 접는다(넣은 것은 그대로)
     todo.fold()
     todoEdit.fold()

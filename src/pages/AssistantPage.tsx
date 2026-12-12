@@ -14,7 +14,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Brain, Building2, Check, ChevronRight, Download, History, ListIcon, ListTodo, Loader2, MessageSquarePlus, MessageSquareText, Mic, Paperclip, SendHorizontal, Square, X } from 'lucide-react'
 import { compoundParts } from '../services/command/compound'
 import { confirmSay } from '../services/command/confirmSay'
-import { planCommand, type CommandPlan } from '../services/command/router'
+import { planCommand, type CommandPlan, type PlanContext } from '../services/command/router'
 import { cardOnly, loadGrantNotices, loadUploadWaiting, runCommand, runnable } from '../services/command/runner'
 import { commandSection, type CommandResult } from '../services/command/types'
 import { startJob } from '../services/jobs/jobBus'
@@ -672,7 +672,7 @@ export function AssistantPage() {
       return
     }
     // D-761 말 한 마디로 일 시키기 — 화면 열기 · 할 일 넣기는 바로 · 급여 계산 · 콘텐츠 · 일정은 모듈이 먼저 결과(규칙) → AI 는 그 결과로 설명
-    const planCtx = { today, clients, aliases: homeAliases(), focusClientId: start.clientId || undefined }
+    const planCtx: PlanContext = { today, clients, aliases: homeAliases(), focusClientId: start.clientId || undefined }
     // D-864 이어 묻는 짧은 말('내일은? · 주소는?') · 고쳐 말한 말('아니 다움에너지 · 오늘 말고 내일')은 이 대화의 앞 말을 이어받아 온전한 말로
     //   (오늘 대화창과 같은 함수 — 묻는 말만 · 못 이어받으면 그 말 그대로 대화가 받는다)
     if (question && !attach.length && !plain) {
@@ -680,13 +680,15 @@ export function AssistantPage() {
       const findsScreen = (said: string) => !!find && !!openCommandTarget(said, (q) => find(q, 3).filter((h) => !h.path.startsWith('/guide?')))
       const follow = followUp(question, lastSay.current[start.id] ?? null, Date.now(), { ...planCtx, opensScreen: (said) => (find ? findsScreen(said) : commandSubject(said) !== null), findsScreen })
       if (follow) question = follow.text
+      // D-903 가리키는 말('거기 · 그 업체')로 이어받은 쓰는 일은 바로 하지 않고 한 번 누르게(오늘 대화창과 같은 규칙)
+      if (follow?.confirm) planCtx.confirm = true
       lastSay.current[start.id] = { q: question, at: Date.now() }
       // D-869 찾기 · 오른쪽 판에서 이어 물어도 이 말을 이어받게
       rememberSaid(question)
     }
     // D-831 한 마디에 여러 일 — 첫 마디를 하고, 나머지는 입력칸에 넣어 둔다(대화는 한 번에 한 턴 — 보내기만 누르면 이어서)
     if (!attach.length && !plain) {
-      const parts = compoundParts(question, planCtx)
+      const parts = planCtx.confirm ? null : compoundParts(question, planCtx)
       if (parts) {
         const rest = parts.slice(1).map((x) => x.text).join(' 그리고 ')
         await send(parts[0].text, [], base, false)

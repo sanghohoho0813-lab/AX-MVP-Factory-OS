@@ -4728,5 +4728,78 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   check('D-900 구독 고객 화면의 결과 글에는 모듈 · 판정 0(대표 화면 글은 그대로)', !/모듈|판정|추천/.test(bn) && /회사 정보 칸/.test(bn) && /모듈/.test(on), { bn, on })
 }
 
+// ---------- D-903 가리키는 말('거기 · 그 업체 · 이 업체 · 해당 업체') — 업체 하나를 가리켰는데 전체로 답하거나 엉뚱한 창을 열던 것 ----------
+{
+  const { planCommand: plan } = await import('../command/router')
+  const { followUp } = await import('../command/followUp')
+  const { commandHandoff: handoff } = await import('../command/handoff')
+  const { stripClientRef } = await import('../command/spoken')
+  const { normalizeClientOps } = await import('../clientOpsService')
+  const cl = [normalizeClientOps({ id: 'cli_hansol', companyName: '한솔테크(주)' }), normalizeClientOps({ id: 'cli_daum', companyName: '다움에너지' })]
+  const T0 = '2026-12-12'
+  const ctx = { today: T0, clients: cl, aliases: {} }
+  const fctx = { ...ctx, focusClientId: 'cli_hansol' }
+  type P = { kind: string; ask?: { kind?: string; clientId?: string; fields?: string[]; key?: string }; query?: { clientId?: string; lateOnly?: boolean }; cmd?: { clientId?: string; sure?: boolean; field?: string }; items?: { clientId: string | null; content: string }[]; path?: string } | null
+  const k = (p: P): string =>
+    !p ? 'null'
+    : p.kind === 'client' ? `client:${p.ask?.clientId}:${(p.ask?.fields ?? []).join(',') || p.ask?.kind}`
+    : p.kind === 'schedule' ? `schedule:${p.query?.clientId ?? '전체'}`
+    : p.kind === 'todo' ? `todo:${p.items?.map((i) => i.clientId ?? '없음').join(',')}`
+    : p.cmd?.clientId ? `${p.kind}:${p.cmd.clientId}` : p.kind
+  // ① 떼기 — 가리키는 말만 뗀다(자리를 이르는 말은 아니다)
+  check("D-903 가리키는 말 떼기 — '거기 · 그 업체 · 그 회사 · 해당 업체 · 이 업체 · 여기' · '는 · 은 · 의' 같이 · '한테' 는 남김 · '거기서 · 여기에' 는 아님 · '거기에 맞는' 은 받음",
+    stripClientRef('거기 할 일 뭐 있어') === '할 일 뭐 있어' && stripClientRef('그 업체는 서류 뭐 남았어') === '서류 뭐 남았어' && stripClientRef('내일 그 회사 할 일 뭐 있어') === '내일 할 일 뭐 있어' && stripClientRef('해당 업체 전화번호 뭐야') === '전화번호 뭐야'
+    && stripClientRef('거기한테 전화해 줘') === '한테 전화해 줘' && stripClientRef('거기에 맞는 지원사업 뭐 있어') === '에 맞는 지원사업 뭐 있어' && stripClientRef('거기서 뭐 먹지') === null && stripClientRef('여기에 오늘 일정 보여 줘') === null && stripClientRef('오늘 일정 뭐 있어') === null)
+  // ② 가리킬 업체를 모를 때 — '전체' 답(오늘 일정 · 영업 현황)으로 가로채지 않는다 · 새 업체 등록 창을 열지 않는다
+  const none: [string, string][] = [
+    ['그 업체 할 일 뭐 있어', 'null'], ['거기 할 일 뭐 있어', 'null'], ['그 회사 일정 뭐 있어', 'null'], ['거기 밀린 일 뭐야', 'null'], ['이 업체 할 일 뭐 있어', 'null'], ['그 업체 영업 단계 뭐야', 'null'],
+    ['그 업체 사업자등록증 받았어', 'null'], ['업체 사업자등록증 받았어', 'null'], ['이 업체 법인등록번호 뭐야', 'null'],
+    // 가리키는 말이 없는 말은 예전 그대로
+    ['오늘 일정 뭐 있어', 'schedule:전체'], ['밀린 일 뭐야', 'schedule:전체'], ['영업 현황 알려 줘', 'list'], ['한솔테크 할 일 뭐 있어', 'schedule:cli_hansol'], ['한솔테크 사업자등록증 받았어', 'doc-tick:cli_hansol'],
+  ]
+  const badNone = none.filter(([q, w]) => k(plan(q, ctx) as P) !== w).map(([q, w]) => `${q} → ${k(plan(q, ctx) as P)} (기대 ${w})`)
+  check(`D-903 가리킬 업체를 모를 때 ${none.length}문장 — 오늘 일정 · 영업 현황 전체로 답하지 않고(대화로) · '그 업체 사업자등록증 받았어' 가 새 업체 등록 창을 열지 않는다 · 가리키는 말 없는 말은 그대로`, badNone.length === 0, badNone)
+  check("D-903 새 업체 등록은 그대로 — '새 업체 미래상사 등록해 줘 · 업체 등록 · 사업자등록증으로 업체 등록해 줘'", (plan('새 업체 미래상사 등록해 줘', ctx) as P)?.kind === 'open' && /new=1/.test((plan('새 업체 미래상사 등록해 줘', ctx) as P)?.path ?? '') && (plan('업체 등록해 줘', ctx) as P)?.kind === 'open' && (plan('이 사업자등록증으로 새 업체 등록해 줘', ctx) as P)?.kind === 'open')
+  // ③ 고른 업체가 있을 때 — 그 업체 것으로
+  const foc: [string, string][] = [
+    ['그 업체 할 일 뭐 있어', 'schedule:cli_hansol'], ['거기 밀린 일 뭐야', 'schedule:cli_hansol'], ['이 업체 할 일 뭐 있어', 'schedule:cli_hansol'], ['내일 그 업체 할 일 뭐 있어', 'schedule:cli_hansol'],
+    ['그 업체 영업 단계 뭐야', 'client:cli_hansol:stage'], ['거기 매출 얼마야', 'client:cli_hansol:revenue'], ['해당 업체 전화번호 뭐야', 'client:cli_hansol:phone'],
+    ['그 업체 사업자등록증 받았어', 'doc-tick:cli_hansol'], ['거기 잔금 받았어', 'fee:cli_hansol'],
+    // 업체와 상관없는 말 · 조언은 예전 그대로
+    ['오늘 일정 뭐 있어', 'schedule:전체'], ['이 업체 다음에 뭐 하면 돼?', 'null'],
+  ]
+  const badFoc = foc.filter(([q, w]) => k(plan(q, fctx) as P) !== w).map(([q, w]) => `${q} → ${k(plan(q, fctx) as P)} (기대 ${w})`)
+  check(`D-903 고른 업체가 있을 때 ${foc.length}문장 — '그 업체 할 일 · 거기 밀린 일 · 그 업체 영업 단계' 가 그 업체 것으로(전에는 오늘 일정 전체 · 영업 현황 전체) · 조언 물음은 가로채지 않는다`, badFoc.length === 0, badFoc)
+  // ④ 앞 말의 업체 — 묻는 말은 이어받고 · 쓰는 일은 한 번 누르는 판이 있는 것만(confirm)
+  const last = { q: '한솔테크 전화번호 뭐야', at: 0 }
+  const fu = (b: string, l = last) => {
+    const f = followUp(b, l, 1000, ctx)
+    const p = plan(f ? f.text : b, f?.confirm ? { ...ctx, confirm: true } : ctx) as (P & { ask?: unknown }) | null
+    return `${f ? (f.confirm ? '확인' : '이어') : '그대로'}|${k(p as P)}${p?.kind === 'todo' && (p as { ask?: boolean }).ask ? '|ask' : ''}${p?.cmd && 'sure' in p.cmd ? `|sure=${p.cmd.sure}` : ''}`
+  }
+  const pairs: [string, string][] = [
+    ['그 업체 할 일 뭐 있어', '이어|schedule:cli_hansol'], ['거기 밀린 일 뭐야', '이어|schedule:cli_hansol'], ['내일 그 업체 할 일 뭐 있어', '이어|schedule:cli_hansol'],
+    ['그 업체 영업 단계 뭐야', '이어|client:cli_hansol:stage'], ['거기 매출 얼마야', '이어|client:cli_hansol:revenue'], ['이 업체 서류 뭐 남았어', '이어|client:cli_hansol:docs'],
+    // 쓰는 일 — 한 번 누르게(판에 업체 이름이 보인다)
+    ['거기 미팅 내일 3시로 잡아 줘', '확인|todo:cli_hansol|ask'], ['거기 가서 서류 받아 오기 내일 할 일에 넣어 줘', '확인|todo:cli_hansol|ask'],
+    ['거기 잔금 받았어', '확인|fee:cli_hansol|sure=false'], ['그 업체 계약금 입금 처리해 줘', '확인|fee:cli_hansol|sure=false'], ['그 업체 사업자등록증 받았어', '확인|doc-tick:cli_hansol|sure=false'],
+    // 바로 바뀌는 일(영업 단계 · 정보 고치기)은 이어받지 않는다 — 대화가 받아 [바로 하기] 로
+    ['그 업체 2차 미팅으로 옮겨 줘', '그대로|null'], ['거기 전화번호 010-1111-2222로 바꿔 줘', '그대로|null'], ['그 업체 벤처 인증 있다고 적어 줘', '그대로|null'],
+    // 가리키는 말이 없는 쓰는 말은 예전 그대로(말한 적 없는 업체에 하지 않는다)
+    ['내일 3시 미팅 일정에 넣어 줘', '그대로|todo:없음'], ['잔금 받았어', '그대로|null'],
+    // 자리를 이르는 말 · 다른 이야기
+    ['거기서 뭐 먹지', '그대로|null'], ['오늘 일정 뭐 있어', '그대로|schedule:전체'],
+  ]
+  const badPairs = pairs.filter(([b, w]) => fu(b) !== w).map(([b, w]) => `${b} → ${fu(b)} (기대 ${w})`)
+  check(`D-903 앞 말의 업체 ${pairs.length}쌍 — 묻는 말은 그 업체로 · '거기 잔금 받았어 · 그 업체 사업자등록증 받았어 · 거기 미팅 내일 3시로 잡아 줘' 는 한 번 누르게 · 영업 단계 · 정보 고치기는 이어받지 않음 · 가리키는 말 없는 쓰는 말은 그대로`, badPairs.length === 0, badPairs)
+  check('D-903 앞 말이 업체 이야기가 아니면 이어받지 않는다(가리킬 업체가 없다) · 10분이 지나면 이어받지 않는다', fu('거기 잔금 받았어', { q: '오늘 일정 뭐 있어', at: 0 }) === '그대로|null' && fu('그 업체 할 일 뭐 있어', { q: '오늘 일정 뭐 있어', at: 0 }) === '그대로|null' && followUp('거기 잔금 받았어', last, 11 * 60_000, ctx) === null)
+  // ⑤ 일을 넘기고 닫히는 곳(찾기 · 오른쪽 판)은 쓰는 일을 이어받지 않는다 — 받는 대화창이 다시 읽으면 한 번 누르는 판 없이 하게 된다
+  const h = handoff('거기 잔금 받았어', T0, { allowAssistant: true, clients: cl, last: { q: '한솔테크 전화번호 뭐야', at: Date.now() } })
+  const hText = JSON.stringify(h ?? {})
+  check('D-903 일을 넘기는 곳은 가리키는 말로 쓰는 일을 넘기지 않는다(묻는 말은 넘긴다)', !/잔금/.test(hText) || !/한솔테크/.test(hText), hText.slice(0, 200))
+  const h2 = handoff('그 업체 서류 뭐 남았어', T0, { allowAssistant: true, clients: cl, last: { q: '한솔테크 전화번호 뭐야', at: Date.now() } })
+  check('D-903 일을 넘기는 곳도 묻는 말은 그 업체로 넘긴다', /%ED%95%9C%EC%86%94%ED%85%8C%ED%81%AC|한솔테크/.test(JSON.stringify(h2 ?? {})), JSON.stringify(h2 ?? {}).slice(0, 200))
+}
+
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)

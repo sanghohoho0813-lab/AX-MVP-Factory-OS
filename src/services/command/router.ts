@@ -15,7 +15,7 @@ import { todoEditCommand, type TodoEditCommand } from '../homeAsk/todoEdit'
 import type { UndoNoun } from './lastUndo'
 import { contentCommand, type ContentCommand } from './contentCommand'
 import { prepQuery, scheduleQuery, type ScheduleQuery } from './scheduleCommand'
-import { askForms, askish, negated, normalizeSpoken, lookForms, plainSpeech, plainWords, pleaseForms, rephrasings, respace, trimFillers, wishForms, wordForms, yearDates } from './spoken'
+import { askForms, askish, negated, normalizeSpoken, lookForms, plainSpeech, plainWords, pleaseForms, rephrasings, respace, stripClientRef, trimFillers, wishForms, wordForms, yearDates } from './spoken'
 import { registerCommand, registerPath } from './registerCommand'
 import { clientAsk, type ClientAsk } from './clientCommand'
 import { briefAsk, helpAsk, moneyAsk, noticeAsk, spendAsk, subsAsk, wrapAsk, type MoneyAsk } from './askCommand'
@@ -114,6 +114,11 @@ export interface PlanContext {
    * 업체와 상관없는 말(오늘 일정 · 이번 달 매출 · 비용 적기 · 콘텐츠)은 그대로다.
    */
   focusClientId?: string
+  /**
+   * D-903 가리키는 말('거기 · 그 업체')로 앞 말의 업체에 쓰는 일을 이어받았다 — 바로 하지 않고 한 번 누르게 읽는다
+   * (넣을 할 일 판 · [오늘 입금으로 적기] · [받음으로 표시] — 판에 업체 이름이 보인다). 이어 묻기(followUp)가 켠다.
+   */
+  confirm?: boolean
 }
 
 /** 전문 모듈로 가는 일인가(고객 계정에는 닫힌 곳) */
@@ -229,6 +234,15 @@ const WHICH_CLIENT = /(?:업체|고객(?:사)?|거래처|회사|곳|데|군데)\
 const WHERE_DROP: ReadonlySet<CommandPlan['kind']> = new Set<CommandPlan['kind']>(['content', 'grants', 'schedule', 'list', 'money', 'week', 'brief', 'todo', 'design', 'calc', 'salary', 'history'])
 
 export function planCommand(raw: string, ctx: PlanContext): CommandPlan | null {
+  const plan = planRaw(raw, ctx)
+  if (!ctx.confirm || !plan) return plan
+  // D-903 이어받은 쓰는 일은 한 번 누르게
+  if (plan.kind === 'todo') return { ...plan, ask: true }
+  if (plan.kind === 'fee' || plan.kind === 'doc-tick' || plan.kind === 'sent-tick') return { ...plan, cmd: { ...plan.cmd, sure: false } } as CommandPlan
+  return plan
+}
+
+function planRaw(raw: string, ctx: PlanContext): CommandPlan | null {
   // D-851 띄어쓰기 없이 적은 말('택시비2만원적어줘') — 띄어 쓴 꼴로 고쳐 먼저 읽고, 안 읽히면 적은 그대로
   const spaced = respace(raw, ctx.clients.map((c) => c.companyName.replace(/\(주\)|㈜|주식회사|\s/g, '')))
   if (spaced !== String(raw ?? '').trim()) {
@@ -286,7 +300,34 @@ function planSpoken(raw: string, ctx: PlanContext): CommandPlan | null {
   return plan.kind === 'open' && CLOSED_VERB.test(said) ? { kind: 'account', ask: { kind: 'closed', heard: plan.heard, label: plan.label } } : null
 }
 
+/** D-903 '전체' 를 답하는 읽기 갈래 — 업체 하나를 가리켜 물었는데('거기 · 그 업체') 가리킬 업체를 모르면 이 답들로 가로채지 않는다(대화로) */
+const REF_DROP = new Set<CommandPlan['kind']>(['schedule', 'list', 'money', 'week', 'brief', 'notices', 'inbox', 'grants'])
+
+/** '전체' 답인가(그 업체 것으로 읽힌 일정 · 지원사업은 아니다) */
+const answersAll = (plan: CommandPlan): boolean => REF_DROP.has(plan.kind) && !((plan.kind === 'schedule' && !!plan.query.clientId) || (plan.kind === 'grants' && !!plan.ask.clientId))
+
+/**
+ * D-903 가리키는 말('거기 · 그 업체 · 이 업체 · 해당 업체') —
+ *   고른 업체가 있으면: 가리키는 말을 떼고 예전처럼 고른 업체로 읽는다(조언 거름 같은 규칙 그대로) —
+ *     그런데 '전체' 답으로 읽혔으면('그 업체 할 일 뭐 있어' 가 오늘 일정 전체로) 그 업체 이름을 넣어 다시 읽는다
+ *   없으면: 그대로 읽되 '전체' 답으로 읽히면 받지 않는다(앞 말의 업체는 이어 묻기 followUp 이 먼저 붙인다 · 못 붙였으면 대화가 받는다)
+ */
 function planAll(raw: string, ctx: PlanContext): CommandPlan | null {
+  const text = normalizeSpoken(raw)
+  const rest = stripClientRef(text)
+  if (rest === null || rest.length < 2 || findClients(text, ctx.clients, ctx.aliases ?? {}).length > 0) return planNamed(raw, ctx)
+  const focus = ctx.focusClientId ? ctx.clients.find((c) => c.id === ctx.focusClientId) : undefined
+  if (focus) {
+    const mine = planNamed(rest, ctx)
+    if (!mine || !answersAll(mine)) return mine
+    const named = planNamed(`${focus.companyName} ${rest}`, ctx)
+    return named && !answersAll(named) ? named : null
+  }
+  const plan = planNamed(raw, ctx)
+  return plan && answersAll(plan) ? null : plan
+}
+
+function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
   const text = normalizeSpoken(raw)
   if (text.length < 2) return null
   // D-780 말에 업체 이름이 없고 고른 업체가 있으면 — 업체 일을 읽는 길잡이에는 그 이름을 앞에 붙여 준다(scoped)

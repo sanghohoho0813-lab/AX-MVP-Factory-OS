@@ -32,7 +32,7 @@
  *        D-786 '놓치면 끝나는 기한 뭐 있어' · '챙길 고객 누구야' · '○○ 계약 언제 끝나' · D-787 '○○에 맞는 지원사업 뭐 있어' · D-788 소리 켠 채 보통 물음의 답 머리도 읽음
  *        D-797 '○○ 입금 안내 보냈어' → [보냈어요] 한 번 → 보낼 안내 판과 같은 기록 · [되돌리기] · D-798 '○○ 사업자등록증 받았어' → [받음으로 표시] 한 번 → 서류함 받음 · [되돌리기]
  *        D-799 '스레드 열어 줘'(초안이 아니라 화면) · '상담신청함 열어 줘' · '내 정보 열어 줘' · '업무 일기 열어 줘' · AI 비서 '홈으로 가 줘'
- *        D-800 '○○ 매출 31억으로 적어 줘' → 내 장부가 아니라 그 회사 매출 칸 · [되돌리기] · D-900 '○○ 벤처 인증 있다고 적어 줘' → 보유 인증 칸에 보탬 · D-801 '오늘 뭐 했지' → 오늘 기록 한 장 · D-802 '맨 아래로 내려 줘' · 모듈 대화창 '뒤로 가 줘' · D-803 '○○ 언제 계약했어' · '백업 받아 줘' · D-804 · D-807 '○○ 2차 미팅으로 옮기지 마 · 옮겨도 돼' → 옮기지 않음
+ *        D-800 '○○ 매출 31억으로 적어 줘' → 내 장부가 아니라 그 회사 매출 칸 · [되돌리기] · D-900 '○○ 벤처 인증 있다고 적어 줘' → 보유 인증 칸에 보탬 · D-903 '그 업체 할 일 뭐 있어'(앞 말의 업체로) · '거기 미팅 내일 3시로 잡아 줘' → 한 번 누르게 · D-801 '오늘 뭐 했지' → 오늘 기록 한 장 · D-802 '맨 아래로 내려 줘' · 모듈 대화창 '뒤로 가 줘' · D-803 '○○ 언제 계약했어' · '백업 받아 줘' · D-804 · D-807 '○○ 2차 미팅으로 옮기지 마 · 옮겨도 돼' → 옮기지 않음
  *        D-808 '○○ 계약했어' → 영업 보드 계약 완료 창(저장은 사람이) · D-809 '알림 뭐 있어' → 지금 챙길 것 한 장
  *        D-810 '테마 초록으로 바꿔 줘' → 화면 테마 · [되돌리기] · '다크 모드' 는 없다고 안내 · D-811 '밀린 일 뭐야' · '○○ 할 일 뭐 있어' · D-812 '○○ 영업 단계 뭐야'
  *        D-793 '○○ 최근에 뭐 했어' → 그 업체 기록 한 장 · D-794 '새 상담 신청 있어' · '고객이 올린 서류 뭐 있어' · D-795 '지금 돌아가는 일 뭐 있어' · '지금 몇 시야' · D-796 '○○한테 전화해 줘' · '이번 주 뜨는 주제 뭐야' · '○○ 서류 올리기 링크 줘'
@@ -1394,6 +1394,37 @@ setEnv()
   const jc3 = await say('미래바이오랩 벤처 인증 있어?')
   const jc3rows = await jc3.getByTestId('cmd-row').allInnerTexts()
   check("JN2d 적은 뒤 '미래바이오랩 벤처 인증 있어?' → 업체 한 줄이 그 값으로(적은 칸 = 묻는 말이 읽는 칸)", (await jc3.getAttribute('data-kind')) === 'client-info' && jc3rows.some((r) => /벤처/.test(r)) && aiBodies.length === aiJn, jc3rows)
+  // RF1 ~ RF3 D-903 가리키는 말('거기 · 그 업체') — 업체 하나를 가리켰는데 오늘 일정 전체로 답하거나 새 업체 등록 창을 열던 것
+  const sayTo = async (text, expectQ) => {
+    await input.fill(text)
+    await page.getByTestId('home-ask-send').click()
+    await page.waitForFunction((t) => {
+      const runs = document.querySelectorAll('[data-testid="home-ask-run"]')
+      const last = runs[runs.length - 1]
+      return !!last && (last.querySelector('[data-testid="home-ask-run-q"]')?.textContent ?? '').includes(t) && !!last.querySelector('[data-testid="cmd-result"]')
+    }, expectQ, { timeout: 10000 }).catch(() => {})
+    return lastRun().getByTestId('cmd-result')
+  }
+  await say('한솔테크 전화번호 뭐야')
+  const refRun = await sayTo('그 업체 할 일 뭐 있어', '한솔테크(주) 할 일')
+  const refQ = await lastRun().getByTestId('home-ask-run-q').innerText().catch(() => '')
+  const refTxt = await refRun.innerText().catch(() => '')
+  check("RF1 '한솔테크 전화번호 뭐야' 다음 '그 업체 할 일 뭐 있어' → 그 업체 할 일 한 장(전에는 오늘 일정 전체) · AI 0", refQ.includes('한솔테크(주) 할 일') && (await refRun.getAttribute('data-kind')) === 'schedule' && refTxt.includes('한솔테크') && aiBodies.length === aiJn, { refQ, refRun: refTxt.slice(0, 120) })
+  const refJ0 = await page.evaluate(() => JSON.parse(localStorage.getItem('axmvp.v1.ops_journal_entries') ?? '[]').length)
+  await input.fill('거기 미팅 내일 3시로 잡아 줘')
+  await page.getByTestId('home-ask-send').click()
+  await page.getByTestId('home-ask-cmd').waitFor({ timeout: 10000 }).catch(() => {})
+  const refTodoTxt = await page.getByTestId('home-ask-cmd').innerText().catch(() => '')
+  const refJ1 = await page.evaluate(() => JSON.parse(localStorage.getItem('axmvp.v1.ops_journal_entries') ?? '[]').length)
+  check("RF2 '거기 미팅 내일 3시로 잡아 줘' → 그 업체 할 일로 읽되 바로 넣지 않고 넣을 할 일 판(한솔테크 미팅 · 한 번 누르게) · 아직 아무것도 안 넣음 · AI 0", refTodoTxt.includes('한솔테크') && refTodoTxt.includes('미팅') && (await page.getByTestId('home-ask-cmd-save').count()) === 1 && refJ1 === refJ0 && aiBodies.length === aiJn && (await overflowX(page)) <= 0, { pr2: refTodoTxt.slice(0, 160), added: refJ1 - refJ0 })
+  await shot(page.getByTestId('home-ask-cmd'), 'refer-todo-390')
+  await page.getByTestId('home-ask-cmd-save').click()
+  await page.waitForFunction((n) => JSON.parse(localStorage.getItem('axmvp.v1.ops_journal_entries') ?? '[]').length > n, refJ0, { timeout: 8000 }).catch(() => {})
+  const refAdded = await page.evaluate(() => JSON.parse(localStorage.getItem('axmvp.v1.ops_journal_entries') ?? '[]').find((e) => String(e.content ?? '').includes('한솔테크') && String(e.content ?? '').includes('3시') && String(e.content ?? '').includes('미팅') && e.status !== 'done') ?? null)
+  check('RF3 [넣기] → 한솔테크 업체에 걸린 할 일 한 줄', !!refAdded && refAdded.clientId === 'cli_hansol', refAdded ? { content: refAdded.content, clientId: refAdded.clientId } : null)
+  if (await page.getByTestId('home-ask-cmd-undo').count()) await page.getByTestId('home-ask-cmd-undo').click()
+  await page.waitForTimeout(300)
+  // (가리킬 업체가 없을 때 — 전체 일정으로 답하지 않고 새 업체 등록 창을 열지 않는 것은 단위 시험 test:homeask D-903 이 잰다: 여기서 보내면 AI 를 부른다)
   const jn3 = await say('오늘 뭐 했지')
   const jn3title = await jn3.getByTestId('cmd-title').innerText()
   check("JN3 '오늘 뭐 했지' → 오늘 기록 한 장(n건 또는 아직 없다고 — 지어내지 않음) · AI 0", (await jn3.getAttribute('data-kind')) === 'week' && (/^오늘 기록 \d+건/.test(jn3title) || /오늘 남긴 기록이 아직 없어요/.test(jn3title)) && aiBodies.length === aiJn, jn3title)

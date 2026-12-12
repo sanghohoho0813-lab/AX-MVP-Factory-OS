@@ -65,7 +65,8 @@ export function commandHandoff(
   // D-869 이어 묻기 · 고쳐 말하기 — 오늘 대화창 · AI 비서와 같은 함수로(따로 만들지 않는다)
   const finds = opts.search ? (said: string) => !!openCommandTarget(said, (q) => opts.search!(q).filter((h) => !h.path.startsWith('/guide?'))) : undefined
   const follow = opts.last && raw.length >= 2 ? followUp(raw, opts.last, opts.now ?? Date.now(), { today, clients, basic: opts.basic, ...(finds ? { opensScreen: finds, findsScreen: finds } : {}) }) : null
-  const t = follow ? follow.text : raw
+  // D-903 가리키는 말로 이어받은 쓰는 일(confirm)은 넘기지 않는다 — 받는 대화창이 그 말을 다시 읽으면 한 번 누르는 판 없이 바로 하게 된다
+  const t = follow && !follow.confirm ? follow.text : raw
   if (t.length < 4) return null
   const focus = opts.focusClientId && findClients(t, clients).length === 0 ? clients.find((c) => c.id === opts.focusClientId) : undefined
   const plan = planCommand(t, { today, clients, basic: opts.basic, focusClientId: focus?.id })

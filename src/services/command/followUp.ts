@@ -21,7 +21,7 @@
 import { findClients, normName, tokensOf } from '../homeAsk/homeAsk'
 import { planCommand, type CommandPlan, type PlanContext } from './router'
 import { docSwap, segSwap } from './listCommand'
-import { normalizeSpoken } from './spoken'
+import { normalizeSpoken, stripClientRef } from './spoken'
 
 export interface LastSay {
   /** 앞에 한 말(이어받아 고친 말이면 고친 말) */
@@ -33,7 +33,9 @@ export interface LastSay {
 export interface FollowUp {
   /** 온전한 말로 고친 것 */
   text: string
-  why: 'period' | 'client' | 'carry' | 'topic' | 'amount' | 'fix'
+  why: 'period' | 'client' | 'carry' | 'topic' | 'amount' | 'fix' | 'refer'
+  /** D-903 가리키는 말로 이어받은 쓰는 일 — 받는 곳은 길잡이를 `confirm` 으로 불러 한 번 누르게 한다(일을 넘기는 곳은 이어받지 않는다) */
+  confirm?: true
 }
 
 /** 길잡이 문맥 + 그 말만으로 열리는 메뉴 화면이 있는지(오늘 대화창의 화면 찾기 — 없으면 묻지 않는다) */
@@ -187,7 +189,8 @@ export function lastSaid(): LastSay | null {
  */
 export function followUp(raw: string, last: LastSay | null, now: number, ctx: FollowContext, depth = 0): FollowUp | null {
   const t = String(raw ?? '').replace(/\s+/g, ' ').trim()
-  if (!last || now - last.at > WINDOW_MS || t.length < 2 || t.length > 24) return null
+  // 이어 묻는 말은 짧다(24자) — 가리키는 말('거기 · 그 업체')을 분명히 한 말은 길어도 받는다(D-903 · '거기 가서 서류 받아 오기 내일 할 일에 넣어 줘')
+  if (!last || now - last.at > WINDOW_MS || t.length < 2 || t.length > (stripClientRef(t) !== null ? 60 : 24)) return null
   const lastPlan = planCommand(last.q, ctx)
 
   // ⑥ (D-863) 고쳐 말하기 — '아니 다움에너지 · 아니 내일 거 말이야 · 오늘 말고 내일 · 식비 말고 교통비 얼마 썼어'
@@ -352,8 +355,12 @@ export function followUp(raw: string, last: LastSay | null, now: number, ctx: Fo
   const howish = mine?.kind === 'how'
   //    (D-878) 업무를 묻는 말('정책자금 어디까지 했어 · 진행 중인 업무 뭐 있어')도 업체들을 묻지 않았으면 앞 말의 업체가 먼저(여러 업체 목록보다)
   const workish = mine?.kind === 'list' && mine.ask.key === 'work' && !/(업체|고객|거래처|회사|어디(?!까지)|누구|전체|모두|다들|우리)/.test(t)
-  if ((!mine || general || howish || workish) && lastClient && !ctx.focusClientId && findClients(t, ctx.clients, ctx.aliases ?? {}).length === 0) {
-    const said = t.replace(/^(?:그럼|그러면|그리고|또)\s+/, '').replace(/^(?:거기|그\s*업체|그\s*회사|그\s*곳|그쪽)\s*/, '')
+  // D-903 가리키는 말('거기 · 그 업체')로 시킨 할 일 넣기는 그 말만으로도 읽히지만('3시 거기 미팅') 앞 말의 업체가 먼저다
+  const refers = stripClientRef(t.replace(/^(?:그럼|그러면|그리고|또)\s+/, '')) !== null
+  if ((!mine || general || howish || workish || (refers && mine.kind === 'todo')) && lastClient && !ctx.focusClientId && findClients(t, ctx.clients, ctx.aliases ?? {}).length === 0) {
+    // D-903 가리키는 말('거기 · 그 업체 · 이 업체 · 해당 업체 · 여기')은 길잡이와 같은 함수로 뗀다(말 가운데 있어도 — '내일 그 업체 할 일 뭐 있어')
+    const lead = t.replace(/^(?:그럼|그러면|그리고|또)\s+/, '')
+    const said = stripClientRef(lead) ?? lead
     // 업체 한 줄 · 보낼 문구 · 최근 기록 · 판정 물음(판정은 그 업체 자료로 대화가 답한다) · 그 업체 지원사업 · 설계서 · 할 일 · 그 업체 화면 열기
     // — 무엇을 적는 말은 이어받지 않는다
     const id = lastClient.id
@@ -383,6 +390,14 @@ export function followUp(raw: string, last: LastSay | null, now: number, ctx: Fo
         const plan = planCommand(text, ctx)
         if (howish ? opensCarry(plan) : readable(plan)) return { text, why: 'carry' }
       }
+    // D-903 쓰는 일은 가리키는 말을 분명히 했을 때만('거기 잔금 받았어 · 그 업체 사업자등록증 받았어 · 거기 미팅 내일 3시로 잡아 줘') — 그것도 한 번 누르게(confirm)
+    //   한 번 누르는 판이 있는 일만: 넣을 할 일 · 입금 · 서류 받음 · 안내 보냄. 바로 바뀌는 일(영업 단계 · 정보 고치기 · 메모)은 이어받지 않는다(대화가 받아 [바로 하기] 로)
+    if (refers && !howish && normName(said).length >= 2) {
+      const text = `${lastClient.companyName} ${said}`
+      const plan = planCommand(text, ctx)
+      const here = plan?.kind === 'todo' ? plan.items.length > 0 && plan.items.every((it) => it.clientId === id) : (plan?.kind === 'fee' || plan?.kind === 'doc-tick' || plan?.kind === 'sent-tick') && plan.cmd.clientId === id
+      if (here) return { text, why: 'refer', confirm: true }
+    }
   }
   return null
 }
