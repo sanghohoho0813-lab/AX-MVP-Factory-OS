@@ -12,6 +12,8 @@
  *  ⑤ 숫자만 바꿔 묻기(D-857) — 설계서 · 계산을 물은 뒤 '3명은? · 5억이면?' = 앞 물음의 그 숫자만 바꾼 말
  *  ⑥ 고쳐 말하기(D-863) — '아니 다움에너지 · 아니 내일 거 말이야 · 오늘 말고 내일 · 식비 말고 교통비' = 앞 물음에서 그것만 고친 말
  *     (고친 낱말을 '…는?' 꼴로 바꿔 위 ① ~ ⑤ 가 그대로 읽는다 — 새 규칙을 만들지 않는다)
+ *  ⑦ 방금 넣은 할 일(D-904) — 할 일을 넣은 바로 뒤의 '그거 4시로 바꿔 줘 · 모레로 옮겨 줘 · 아니 4시로' = '방금 넣은 할 일 …'
+ *     (있던 '방금 넣은 거' 읽기에 태운다 · 그 줄을 보여 주고 한 번 누르게)
  * 지키는 것:
  *  - **묻는 말만** 이어받는다. 앞 말이 바꾸는 말(수금 처리 · 영업 단계 · 메모 · 할 일)이었으면 ① ② 는 하지 않고,
  *    ③ 도 읽는 답(업체 한 줄 · 보낼 문구 · 최근 기록)으로 읽힐 때만 — 말한 적 없는 업체에 무엇을 적지 않는다.
@@ -22,6 +24,7 @@ import { findClients, normName, tokensOf } from '../homeAsk/homeAsk'
 import { planCommand, type CommandPlan, type PlanContext } from './router'
 import { docSwap, segSwap } from './listCommand'
 import { normalizeSpoken, stripClientRef } from './spoken'
+import { josa } from '../../lib/josa'
 
 export interface LastSay {
   /** 앞에 한 말(이어받아 고친 말이면 고친 말) */
@@ -43,6 +46,8 @@ export type FollowContext = PlanContext & {
   opensScreen?: (said: string) => boolean
   /** D-863 그 말로 실제로 찾아지는 메뉴 화면이 있는가(화면 찾기 표를 받은 뒤에만 참 — 고쳐 말한 화면 이름을 확인할 때) */
   findsScreen?: (said: string) => boolean
+  /** D-904 넣을 할 일 판이 아직 안 눌린 채 떠 있다 — 앞 말의 할 일은 아직 넣지 않았다(고칠 할 일이 없다 · 때를 고쳐 말하면 그 판을 고쳐 다시 띄운다) */
+  todoPending?: boolean
 }
 
 const WINDOW_MS = 10 * 60 * 1000
@@ -113,6 +118,61 @@ function topicJosa(word: string): string {
   const code = word.charCodeAt(word.length - 1)
   if (code < 0xac00 || code > 0xd7a3) return '는'
   return (code - 0xac00) % 28 === 0 ? '는' : '은'
+}
+
+/**
+ * D-904 방금 넣은 할 일을 가리키는 말 — '그거 · 그것 · 이거 · 그 일정 · 그 약속 · 그 미팅'.
+ * '그 ○○' 의 ○○ 은 흔한 이름(일정 · 약속 · 할 일 · 일 · 건)이거나 방금 넣은 할 일 글에 든 낱말일 때만(다른 할 일을 가리킨 말일 수 있다).
+ */
+const THING_REF = /(?:^|\s)(?:(?:방금|아까)\s*)?(?:그거|그것|그건|그걸|이거|이것|이건|이걸|(?:그|이)\s*(일정|약속|할\s*일|일|건|[가-힣A-Za-z0-9]{2,10}?))(?:은|는|을|를|도)?(?=\s|$)/
+const THING_PLAIN = /^(?:일정|약속|할\s*일|일|건)$/
+/** 말 속의 시각('오후 3시 · 3시 반 · 10시 30분' — '2시간' 은 아니다) */
+const TIME_SRC = '(?:(?:오전|오후|아침|저녁|낮|밤|새벽)\\s*)?\\d{1,2}\\s*시(?!간)(?:\\s*(?:반|\\d{1,2}\\s*분))?'
+const TIME_IN = new RegExp(TIME_SRC)
+/** 말 속의 날짜 말(요일만 말한 것도) */
+const DATE_SRC = `(?:${DAY}|[월화수목금토일]요일|오늘|내일|모레|글피)`
+const DATE_IN = new RegExp(DATE_SRC)
+/**
+ * D-904 아직 넣지 않은 할 일(넣을 할 일 판이 떠 있음)의 때를 고쳐 말한 것 — 앞 말의 시각 · 날짜 말을 바꿔 끼운 말(그 판이 고친 때로 다시 뜬다).
+ * 넣은 것이 없으니 '방금 넣은 할 일' 을 고치면 엉뚱한 할 일을 가리킨다. 앞 말에 바꿀 말이 있고 · 바꾼 말이 할 일 넣기로 읽히며 · 달라졌을 때만.
+ */
+function pendingTodoSay(core: string, last: LastSay, lastPlan: CommandPlan | null, ctx: PlanContext): string | null {
+  if (lastPlan?.kind !== 'todo') return null
+  const c = core.replace(/(?:으로|로)$/, '').trim()
+  let text = ''
+  const both = new RegExp(`^(${DATE_SRC})\\s*(${TIME_SRC})$`).exec(c)
+  if (both && DATE_IN.test(last.q) && TIME_IN.test(last.q)) text = last.q.replace(DATE_IN, both[1]).replace(TIME_IN, both[2])
+  else if (new RegExp(`^${TIME_SRC}$`).test(c) && TIME_IN.test(last.q)) text = last.q.replace(TIME_IN, c)
+  else if (new RegExp(`^${DATE_SRC}$`).test(c) && DATE_IN.test(last.q)) text = last.q.replace(DATE_IN, c)
+  if (!text || text === last.q) return null
+  const plan = planCommand(text, ctx)
+  return plan?.kind === 'todo' && plan.items.length === lastPlan.items.length && JSON.stringify(plan.items) !== JSON.stringify(lastPlan.items) ? text : null
+}
+
+/**
+ * 앞 말이 할 일 넣기였을 때 — 무엇인지 말하지 않고 고치라는 말('4시로 바꿔 줘 · 모레로 옮겨 줘')과 '그거 …' 를 '방금 넣은 할 일 …' 로.
+ * 그렇게 고친 말이 '가장 최근에 넣은 할 일' 고치기로 읽힐 때만 돌려준다(아니면 null — 그 말 그대로).
+ */
+function recentTodoSay(t: string, lastPlan: CommandPlan | null, mine: CommandPlan | null, ctx: PlanContext): string | null {
+  if (lastPlan?.kind !== 'todo' || lastPlan.items.length === 0) return null
+  // 취소 · 지우기 안내처럼 다른 갈래로 읽힌 말은 그대로 · 업체를 가리킨 말('그 업체 …')은 업체 이어받기가 본다
+  if ((mine && mine.kind !== 'todo-edit') || stripClientRef(t) !== null || findClients(t, ctx.clients, ctx.aliases ?? {}).length > 0) return null
+  const m = THING_REF.exec(t)
+  // 무엇인지 안 말한 말은 옮기라는 말일 때만('4시로 바꿔 줘 · 모레로 옮겨 줘 · 하루 미뤄 줘') — '완료해 줘' 는 방금 넣은 할 일을 끝내라는 말이 아닐 수 있다(예전처럼 고르게)
+  const bare = mine?.kind === 'todo-edit' && mine.cmd.action === 'move' && mine.cmd.words.length === 0 && !mine.cmd.recent && !mine.cmd.all && mine.cmd.scope === 'any' && !mine.cmd.clientId
+  if (!m && !bare) return null
+  // '다 · 전부' 는 하나를 가리킨 말이 아니다
+  if (/(?:^|\s)(?:다|전부|모두|싹|몽땅|모조리)(?=\s|$)/.test(t)) return null
+  if (m?.[1] && !THING_PLAIN.test(m[1])) {
+    const flat = (x: string) => x.replace(/\s/g, '')
+    if (!lastPlan.items.some((it) => flat(it.content).includes(flat(m[1])))) return null
+  }
+  const body = (m ? t.replace(m[0], ' ') : t).replace(/\s+/g, ' ').trim()
+  if (!body) return null
+  const text = `방금 넣은 할 일 ${body}`
+  const plan = planCommand(text, ctx)
+  // 흔한 끝냄 말('그거 했어')은 받지 않는다 — 할 일을 끝냈다는 말이 아닐 수 있다(대화가 받는다)
+  return plan?.kind === 'todo-edit' && plan.cmd.recent === true && !plan.cmd.all && !plan.cmd.casual ? text : null
 }
 
 /** 고쳐 말한 말이면 고친 것의 후보들(앞에서부터 시도) — 아니면 null */
@@ -197,6 +257,23 @@ export function followUp(raw: string, last: LastSay | null, now: number, ctx: Fo
   //    앞 말이 묻는 말(또는 업체 화면 열기)일 때만 — 바꾸는 말을 다른 업체 · 다른 값으로 다시 하지 않는다
   const cores = depth === 0 ? fixCores(t) : null
   if (cores) {
+    // D-904 앞 말이 할 일 넣기였고 때를 고쳐 말한 것('아니 4시로 · 3시 말고 4시 · 아니 모레') — 방금 넣은 할 일의 시각 · 날짜를 고친다(그 줄을 보여 주고 한 번 누르게).
+    //   때가 아닌 것을 고친 말('아니 다움에너지')은 예전처럼 다시 하지 않는다
+    if (lastPlan?.kind === 'todo') {
+      for (const core of cores) {
+        if (FIX_NOT.test(core)) return null
+        // 아직 넣지 않았으면(넣을 할 일 판이 떠 있다) 그 판의 때를 고친다 — 넣은 할 일을 찾지 않는다
+        if (ctx.todoPending) {
+          const again = pendingTodoSay(core, last, lastPlan, ctx)
+          if (again) return { text: again, why: 'fix', confirm: true }
+          continue
+        }
+        const text = `방금 넣은 할 일 ${/(?:으로|로)$/.test(core) ? core : josa(core, '으로/로')} 바꿔 줘`
+        const plan = planCommand(text, ctx)
+        if (plan?.kind === 'todo-edit' && plan.cmd.recent === true && !plan.cmd.all && (!!plan.cmd.time || !!plan.cmd.to)) return { text, why: 'fix', confirm: true }
+      }
+      return null
+    }
     const lastOpen = lastPlan?.kind === 'open' || (!lastPlan && !!ctx.findsScreen?.(last.q))
     if (!(readOnly(lastPlan) || lastOpen)) return null
     const openIds = lastPlan?.kind === 'open' ? findClients(last.q, ctx.clients, ctx.aliases ?? {}) : []
@@ -240,6 +317,24 @@ export function followUp(raw: string, last: LastSay | null, now: number, ctx: Fo
   const lastIds = findClients(last.q, ctx.clients, ctx.aliases ?? {})
   const lastClient = lastIds.length === 1 ? ctx.clients.find((c) => c.id === lastIds[0]) : undefined
   const mine = planCommand(t, ctx)
+  // ⑦ (D-904) 할 일을 넣은 바로 뒤의 '그거 4시로 바꿔 줘 · 모레로 옮겨 줘 · 그 미팅 중요 표시해 줘' — 방금 넣은 할 일(한 번 누르게)
+  if (depth === 0 && ctx.todoPending) {
+    // 아직 넣지 않았으면 그 판의 때를 고친다('그거 4시로 바꿔 줘 · 모레로 옮겨 줘') — 표시 · 끝내기는 넣은 뒤의 일이라 받지 않는다
+    const said = recentTodoSay(t, lastPlan, mine, ctx)
+    const edit = said ? planCommand(said, ctx) : null
+    if (edit?.kind === 'todo-edit' && edit.cmd.action === 'move') {
+      const to = /((?:\S+\s+){0,2}\S+?)(?:으로|로)\s*(?:옮겨|미뤄|미루|바꿔|변경|넘겨|당겨)/.exec(t)?.[1] ?? ''
+      const words = to.split(/\s+/).filter(Boolean)
+      const cores = [...(edit.cmd.time ? [edit.cmd.time] : []), ...words.map((_, i) => words.slice(i).join(' '))]
+      for (const core of cores) {
+        const again = pendingTodoSay(core, last, lastPlan, ctx)
+        if (again) return { text: again, why: 'refer', confirm: true }
+      }
+    }
+  } else if (depth === 0) {
+    const recent = recentTodoSay(t, lastPlan, mine, ctx)
+    if (recent) return { text: recent, why: 'refer', confirm: true }
+  }
   // 끝의 '는 · 도' 를 뗀 것이 업체 이름뿐인가('다움에너지는?' · '다움에너지도')
   const tail = /(?:은|는|도)(?:요)?\s*\??$/.test(t)
   const stemPlan = tail ? planCommand(t.replace(/(?:은|는|도)(?:요)?\s*\??$/, ''), ctx) : null
@@ -357,7 +452,8 @@ export function followUp(raw: string, last: LastSay | null, now: number, ctx: Fo
   const workish = mine?.kind === 'list' && mine.ask.key === 'work' && !/(업체|고객|거래처|회사|어디(?!까지)|누구|전체|모두|다들|우리)/.test(t)
   // D-903 가리키는 말('거기 · 그 업체')로 시킨 할 일 넣기는 그 말만으로도 읽히지만('3시 거기 미팅') 앞 말의 업체가 먼저다
   const refers = stripClientRef(t.replace(/^(?:그럼|그러면|그리고|또)\s+/, '')) !== null
-  if ((!mine || general || howish || workish || (refers && mine.kind === 'todo')) && lastClient && !ctx.focusClientId && findClients(t, ctx.clients, ctx.aliases ?? {}).length === 0) {
+  // D-904 메모 · 할 일 고치기도 그 말만으로 읽히지만(업체 없는 메모 · 아무 업체 할 일) 가리킨 업체가 먼저다
+  if ((!mine || general || howish || workish || (refers && (mine.kind === 'todo' || mine.kind === 'memo' || mine.kind === 'todo-edit' || mine.kind === 'refuse'))) && lastClient && !ctx.focusClientId && findClients(t, ctx.clients, ctx.aliases ?? {}).length === 0) {
     // D-903 가리키는 말('거기 · 그 업체 · 이 업체 · 해당 업체 · 여기')은 길잡이와 같은 함수로 뗀다(말 가운데 있어도 — '내일 그 업체 할 일 뭐 있어')
     const lead = t.replace(/^(?:그럼|그러면|그리고|또)\s+/, '')
     const said = stripClientRef(lead) ?? lead
@@ -380,6 +476,8 @@ export function followUp(raw: string, last: LastSay | null, now: number, ctx: Fo
         (plan.kind === 'grants' && plan.ask.clientId === id) ||
         (plan.kind === 'design' && plan.cmd.clientId === id) ||
         (plan.kind === 'schedule' && plan.query.clientId === id) ||
+        // D-904 '거기 삭제해 줘 · 그 업체한테 문자 보내 줘' — 지우지 · 보내지 않고 그 업체의 어디서 하는지만 알려 주는 한 장(읽기)
+        (plan.kind === 'refuse' && plan.cmd.clientId === id) ||
         opensCarry(plan))
     const stem = TOPIC_ONLY.exec(said)?.[1].trim() ?? ''
     const word = CARRY_ALIAS[stem] ?? stem
@@ -391,11 +489,18 @@ export function followUp(raw: string, last: LastSay | null, now: number, ctx: Fo
         if (howish ? opensCarry(plan) : readable(plan)) return { text, why: 'carry' }
       }
     // D-903 쓰는 일은 가리키는 말을 분명히 했을 때만('거기 잔금 받았어 · 그 업체 사업자등록증 받았어 · 거기 미팅 내일 3시로 잡아 줘') — 그것도 한 번 누르게(confirm)
-    //   한 번 누르는 판이 있는 일만: 넣을 할 일 · 입금 · 서류 받음 · 안내 보냄. 바로 바뀌는 일(영업 단계 · 정보 고치기 · 메모)은 이어받지 않는다(대화가 받아 [바로 하기] 로)
+    //   한 번 누르는 판이 있는 일만: 넣을 할 일 · 입금 · 서류 받음 · 안내 보냄.
+    //   D-904 영업 단계 · 업체 정보 · 회사 숫자 · 서류 날짜 · 메모 · 그 업체 할 일 고치기도 — 전에는 바로 바뀌는 일이라 이어받지 않았다(그래서 '그 업체 매출 30억으로 적어 줘' 가 내 장부로 갔다).
+    //   이제 받는 곳이 한 번 누르는 판을 띄운다(누구 것 · 무엇이 어떻게 바뀌는지 보여 준 뒤에)
     if (refers && !howish && normName(said).length >= 2) {
       const text = `${lastClient.companyName} ${said}`
       const plan = planCommand(text, ctx)
-      const here = plan?.kind === 'todo' ? plan.items.length > 0 && plan.items.every((it) => it.clientId === id) : (plan?.kind === 'fee' || plan?.kind === 'doc-tick' || plan?.kind === 'sent-tick') && plan.cmd.clientId === id
+      const here =
+        plan?.kind === 'todo'
+          ? plan.items.length > 0 && plan.items.every((it) => it.clientId === id)
+          : plan?.kind === 'todo-edit'
+            ? plan.cmd.clientId === id && !plan.cmd.all
+            : (plan?.kind === 'fee' || plan?.kind === 'doc-tick' || plan?.kind === 'sent-tick' || plan?.kind === 'stage' || plan?.kind === 'client-edit' || plan?.kind === 'doc-date' || plan?.kind === 'memo' || plan?.kind === 'money-write') && plan.cmd.clientId === id
       if (here) return { text, why: 'refer', confirm: true }
     }
   }

@@ -18,6 +18,8 @@ export interface StageCommand {
   clientId: string
   stage: SalesStage
   heard: string
+  /** D-904 가리키는 말로 이어받은 것('거기 2차 미팅으로 옮겨 줘') — 바로 옮기지 않고 한 번 누르게 */
+  ask?: boolean
 }
 
 export const STAGE_WORDS: readonly [SalesStage, RegExp][] = [
@@ -93,6 +95,8 @@ export interface ClientEditCommand {
   field: EditField | 'fact'
   value: string
   heard: string
+  /** D-904 가리키는 말로 이어받은 것('그 업체 매출 30억으로 적어 줘') — 바로 고치지 않고 한 번 누르게 */
+  ask?: boolean
   /**
    * D-800 회사 숫자(매출 · 영업이익 · 순이익 · 자산 · 부채) — '○○ 매출 30억으로 적어 줘'.
    * 오늘 대화창의 '말한 숫자 → [기록]'(D-503)과 같은 읽기(talkNumbers) · 같은 칸(사실 창고 · 출처 '상담 메모').

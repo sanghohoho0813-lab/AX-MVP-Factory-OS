@@ -19,6 +19,25 @@ export type ActOutcome =
   | { type: 'go'; path: string; toast: string }
   | { type: 'write'; next: ClientOpsRecord; revert: (latest: ClientOpsRecord) => ClientOpsRecord; result: CommandResult; undoLabel: string }
 
+/** D-904 바꾸기 전에 한 번 누르는 판의 단추 — 가리키는 말('거기 · 그 업체')로 이어받은 영업 단계 · 업체 정보 고치기 */
+export const APPLY_ACTION = 'apply:go'
+
+/**
+ * D-904 저장하기 전의 한 장 — 누구 것이 무엇에서 무엇으로 바뀌는지 그대로 보여 주고 단추 하나.
+ * 바뀔 줄(rows)은 저장 뒤의 한 장과 같다(판을 따로 짓지 않는다) · '바꿨어요' 라고 쓰지 않는다(아직 안 바꿨다).
+ */
+export function askBeforeWrite(out: Extract<ActOutcome, { type: 'write' }>, name: string): CommandResult {
+  const stage = out.result.kind === 'stage'
+  return {
+    ...out.result,
+    // '지금' 줄은 아직 그 값이 아니다 — '바꾼 뒤' 로
+    rows: out.result.rows.map((r) => (r.label === '지금' ? { ...r, label: '바꾼 뒤' } : r)),
+    title: stage ? `${name} — 영업 단계를 이렇게 옮길까요?` : `${name} — 이렇게 바꿀까요?`,
+    notes: ['맞으면 아래 단추를 누르세요 — 누르기 전에는 바뀌지 않아요'],
+    actions: [{ id: APPLY_ACTION, label: stage ? '이렇게 옮기기' : '이렇게 바꾸기', primary: true }],
+  }
+}
+
 const clientPath = (id: string) => `/ops/clients/${encodeURIComponent(id)}`
 const BOARD = { label: '영업 보드 열기', path: '/sales/board' }
 

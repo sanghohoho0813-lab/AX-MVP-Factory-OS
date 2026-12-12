@@ -27,6 +27,8 @@ const QUESTION = /(\?|어떻게|방법|되나요|될까|뭐야|어디서|왜)/
 export interface MemoCommand {
   content: string
   clientId: string | null
+  /** D-904 가리키는 말로 이어받은 것('그 업체 메모해 줘 …') — 그 업체가 맞는지 보여 주고 한 번 누르게 */
+  ask?: boolean
 }
 
 // D-844 '메모 추가해 줘 …'('추가해 줘' 가 메모 글에 섞여 들어가던 것) · '특이사항 적어 줘 … · 상담 내용 적어 줘 …'(메모라는 낱말이 없어 못 알아듣던 것)

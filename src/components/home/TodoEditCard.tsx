@@ -41,7 +41,10 @@ export function TodoEditCard({ state, today, clientName, onPick, onUndo, onClose
         ? // D-848 알림 글과 같은 함수('○시로 바꿨어요 · 내일로 옮겼어요 · 끝냈어요 · 다시 열었어요')
           todoEditDoneText(cmd, applied.length, today, applied[0]?.after.dueDate || today)
         : phase === 'choose'
-          ? `어느 할 일인가요? — 누르면 ${doing}`
+          ? // D-904 가리키는 말('그거 · 거기 미팅')로 이어받아 한 줄로 정해진 것 — 그 줄이 맞는지만 묻는다
+            cmd.ask && choices.length === 1
+            ? `이 할 일이 맞나요? — 누르면 ${doing}`
+            : `어느 할 일인가요? — 누르면 ${doing}`
           : `${reopen ? '끝낸' : '남은'} 할 일에서 ${cmd.recent ? '방금 넣은 할 일' : cmd.words.length ? `'${cmd.words.join(' ')}'` : '그 할 일'}을 찾지 못했어요`
   const meta = (e: JournalEntry) => [dayOf(e, today), e.clientId ? clientName(e.clientId) : ''].filter(Boolean).join(' · ')
   return (

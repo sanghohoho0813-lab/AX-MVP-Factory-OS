@@ -444,6 +444,12 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
       const id = act.result.actions[0].id
       list.push({ yes: () => clientAct.act(id), no: clientAct.close })
     }
+    // D-904 가리키는 말로 이어받은 할 일 고치기 — 그 줄 하나를 보여 주고 기다리는 판
+    const edit = todoEdit.state
+    if (edit && !edit.busy && edit.phase === 'choose' && edit.cmd.ask && edit.choices.length === 1) {
+      const row = edit.choices[0]
+      list.push({ yes: () => todoEdit.pick(row), no: todoEdit.close })
+    }
     return list.length === 1 ? list[0] : null
   }
   /** D-884 지금 올려 둔 서류를 그 업체 서류 올리기(또는 새 업체 등록 창)로 — 어느 업체인지는 말한 이름 · [+] 로 고른 업체 · 서류 속 회사(번호 · 이름) */
@@ -516,7 +522,7 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
     const opensScreen = (s: string) => (find ? !!openCommandTarget(s, (q) => find(q, 3).filter((h) => !h.path.startsWith('/guide?'))) : commandSubject(s) !== null)
     // D-863 고쳐 말한 화면 이름('스레드 열어 줘' → '아니 릴스')은 화면 찾기 표에서 실제로 찾아질 때만
     const findsScreen = (s: string) => !!find && !!openCommandTarget(s, (q) => find(q, 3).filter((h) => !h.path.startsWith('/guide?')))
-    const follow = docs.length > 0 ? null : followUp(said, lastSay.current, Date.now(), { ...planCtxNow(), opensScreen, findsScreen })
+    const follow = docs.length > 0 ? null : followUp(said, lastSay.current, Date.now(), { ...planCtxNow(), opensScreen, findsScreen, todoPending: !!cmd && !cmd.busy && cmd.saved.length === 0 && cmd.items.length > 0 })
     const raw = follow ? follow.text : said
     if (raw.trim()) {
       lastSay.current = { q: raw.trim(), at: Date.now() }

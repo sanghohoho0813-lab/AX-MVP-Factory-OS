@@ -56,7 +56,8 @@ export function useQuickAct(deps: { clientName: (id: string) => string; onRecord
   /** D-819 한 번 누르면 할 것(로그아웃) */
   const pendingAct = useRef<(() => Promise<void>) | null>(null)
 
-  const run = async (raw: string, plan: QuickPlan) => {
+  /** confirmed — D-904 한 번 누르는 판에서 누른 뒤(이어받은 메모) */
+  const run = async (raw: string, plan: QuickPlan, confirmed = false): Promise<void> => {
     const q = raw.trim()
     const today = todayLocalDate()
     pending.current = null
@@ -126,6 +127,8 @@ export function useQuickAct(deps: { clientName: (id: string) => string; onRecord
             { label: '이름', value: c.name },
             { label: '금액', value: won(c.amount), strong: true },
             { label: '날짜 · 분류', value: `${c.date === today ? '오늘' : md(c.date)} · ${cat}` },
+            // D-904 가리키는 말로 이어받은 돈('그 업체 강의료 50만 원 매출로 적어 줘') — 어느 업체 것으로 적히는지 누르기 전에 보인다
+            ...(c.clientId ? [{ label: '업체', value: depsRef.current.clientName(c.clientId) }] : []),
           ],
           actions: [{ id: 'write', label: c.kind === 'expense' ? '쓴 돈으로 적기' : '들어온 돈으로 적기', primary: true }],
           links: [{ label: '매출 · 비용 열기', path: '/money' }],
@@ -155,6 +158,28 @@ export function useQuickAct(deps: { clientName: (id: string) => string; onRecord
       // D-815 실행은 useSettingAct 한 곳(다른 대화창의 알림 한 줄과 같은 함수)
       const r = settingAct(plan.cmd)
       done(q, r.result, r.undo, r.undoLabel)
+      return
+    }
+    if (plan.kind === 'memo' && plan.cmd.ask && plan.cmd.clientId && !confirmed) {
+      // D-904 가리키는 말('그 업체 메모해 줘 …')로 이어받은 메모 — 어느 업체 업무 일기에 적히는지 보여 주고 한 번 누르게
+      const name = depsRef.current.clientName(plan.cmd.clientId)
+      pending.current = null
+      pendingAct.current = () => run(q, plan, true)
+      setState({
+        q,
+        busy: false,
+        result: {
+          kind: 'memo',
+          ok: true,
+          title: `${name} 업무 일기에 이 메모를 남길까요?`,
+          heard: ['메모 남기기'],
+          rows: [{ label: '업체', value: name }, { label: '메모', value: plan.cmd.content, strong: true }],
+          notes: ['맞으면 아래 단추를 누르세요 — 누르기 전에는 적히지 않아요'],
+          actions: [{ id: 'write', label: '메모 남기기', primary: true }],
+          links: [],
+          aiText: '',
+        },
+      })
       return
     }
     setState({ q, result: null, busy: true })

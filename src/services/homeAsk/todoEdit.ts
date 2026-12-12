@@ -43,6 +43,8 @@ export interface TodoEditCommand {
   scope: TodoEditScope
   /** '끝났어 · 다 했어' 처럼 흔한 말 — 맞는 할 일이 분명할 때만 한다(없으면 보통 물음으로) */
   casual: boolean
+  /** D-904 가리키는 말('그거 · 거기 미팅')로 이어받은 것 — 한 줄로 분명해도 바로 바꾸지 않고 그 줄을 보여 주고 한 번 누르게 한다 */
+  ask?: boolean
   /** 화면에 보일 '알아들은 것' */
   heard: string
 }
@@ -178,11 +180,16 @@ export function todoEditCommand(text: string, today: string, clients: readonly N
   if (markOff || MARK_SAY.test(t)) {
     const mids = findClients(t, clients, aliases)
     const mid = mids.length === 1 ? mids[0] : null
-    const mw = wordsOf(stripTodoWords(t.replace(MARK_PHRASE, ' ')).replace(MARK_FILLER, ' ').replace(/[.,!~?]/g, ' '))
-    if (!mw.length && !mid) return null
+    // D-904 '방금 넣은 거 중요 표시해 줘' — 낱말이 아니라 가장 최근에 넣은 할 일(옮기기 · 끝내기와 같은 읽기)
+    const mrM = RECENT.exec(t)
+    // '방금 넣은 세무사 통화 중요 표시해 줘' — 꾸미는 말('방금 넣은')은 찾는 낱말이 아니다(옮기기 · 끝내기와 같게 · 전에는 낱말로 세어 못 찾았다)
+    const mbase = mrM ? t.replace(mrM[0], ' ') : t.replace(/(?:^|\s)(?:방금|아까|좀\s*전에?|조금\s*전에?|마지막에|마지막으로)\s*(?:넣은|적은|추가한|등록한|만든|올린|말한)(?=\s)/, ' ')
+    const mw = wordsOf(stripTodoWords(mbase.replace(MARK_PHRASE, ' ')).replace(MARK_FILLER, ' ').replace(/[.,!~?]/g, ' '))
+    const mrecent = !!mrM && !mw.length
+    if (!mw.length && !mid && !mrecent) return null
     const mark: TodoMarkColor | null = markOff ? null : (MARK_COLOR.find(([re]) => re.test(t))?.[1] ?? 'red')
-    const what = mw.length ? `'${mw.join(' ')}'` : '그 업체 할 일'
-    return { action: 'mark', words: mw, to: '', clientId: mid, all: false, scope: 'any', casual: false, mark, heard: mark ? `${what} ${TODO_MARK_WORD[mark]} 표시` : `${what} 표시 빼기` }
+    const what = mrecent ? '방금 넣은 할 일' : mw.length ? `'${mw.join(' ')}'` : '그 업체 할 일'
+    return { action: 'mark', words: mw, to: '', ...(mrecent ? { recent: true } : {}), clientId: mid, all: false, scope: 'any', casual: false, mark, heard: mark ? `${what} ${TODO_MARK_WORD[mark]} 표시` : `${what} 표시 빼기` }
   }
   // D-839 '○○ 설립일 3월 5일로 바꿔 줘' 는 회사 정보를 고치라는 말이다 — 할 일 옮기기가 아니다(해를 말했으면 업체 정보 고치기가 먼저 받는다)
   if (/(?:설립일|개업일|창립일|사업자\s*(?:등록)?\s*번호)/.test(t) && /(?:바꿔|고쳐|수정|변경|정정)/.test(t)) return null
@@ -258,6 +265,12 @@ const dayOf = (e: JournalEntry): string => (/^\d{4}-\d{2}-\d{2}$/.test(e.dueDate
  * 맨 앞 한 줄이 분명하면 picked 하나 · 비슷한 게 여럿이면 choices · '다' 면 맞는 것 모두.
  */
 export function matchTodoEdit(cmd: TodoEditCommand, entries: readonly JournalEntry[], today: string, clientName: (id: string) => string = () => '', now = Date.now()): TodoEditMatch {
+  const m = matchTodo(cmd, entries, today, clientName, now)
+  // D-904 가리키는 말로 이어받은 것은 한 줄로 정해졌어도 바로 바꾸지 않는다 — 그 줄을 보여 주고 한 번 누르게('다 · 전부' 는 이어받지 않는다)
+  return cmd.ask && !cmd.all && m.picked.length ? { picked: [], choices: m.picked.slice(0, 5) } : m
+}
+
+function matchTodo(cmd: TodoEditCommand, entries: readonly JournalEntry[], today: string, clientName: (id: string) => string, now: number): TodoEditMatch {
   // D-849 다시 열기는 끝낸 할 일에서 찾는다(끝낸 지 30일 안 · 가장 최근에 끝낸 것 먼저)
   const reopen = cmd.action === 'reopen'
   let open = entries.filter((e) => e.entryType === 'follow_up' && !!todoDoneOn(e, today) === reopen)
@@ -265,7 +278,9 @@ export function matchTodoEdit(cmd: TodoEditCommand, entries: readonly JournalEnt
   // D-849 '방금 넣은 거' — 가장 최근에 넣은 할 일 하나(하루 안에 넣은 것만 · 그보다 오래됐으면 고르게 한다)
   if (cmd.recent) {
     const latest = [...open].filter((e) => !(cmd.action === 'move' && isDailyTodo(e))).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]
-    return latest && now - Date.parse(latest.createdAt) <= 86400000 ? { picked: [latest], choices: [] } : { picked: [], choices: [] }
+    // D-904 가리키는 말('그거')로 이어받은 것은 방금(10분 안) 넣은 것만 — 넣으려다 그만둔 뒤의 '그거' 가 한참 전에 넣은 다른 할 일을 가리키지 않게
+    const within = cmd.ask ? 10 * 60_000 : 86400000
+    return latest && now - Date.parse(latest.createdAt) <= within ? { picked: [latest], choices: [] } : { picked: [], choices: [] }
   }
   // 매일 고정 할 일은 날짜가 없다 — 옮기기에서는 뺀다(끝내기는 '오늘 함')
   if (cmd.action === 'move') open = open.filter((e) => !isDailyTodo(e))

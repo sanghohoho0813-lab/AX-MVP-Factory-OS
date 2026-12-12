@@ -17,7 +17,7 @@ import { feeAskResult, feeDoneResult, feeNoneResult, feePickResult, matchFees, t
 import { forgetUndo, rememberUndo } from '../../services/command/lastUndo'
 import type { CommandResult } from '../../services/command/types'
 import type { ClientEditCommand, StageCommand } from '../../services/command/clientEdit'
-import type { ActOutcome } from '../../services/command/clientEditResult'
+import { APPLY_ACTION, askBeforeWrite, type ActOutcome } from '../../services/command/clientEditResult'
 import type { DocTick, SentTick, DocDate } from '../../services/command/tickCommand'
 import { applyDocDate, docDateAskResult, docDateDoneResult, docDateNoneResult, docDateTargets, revertDocDate, applyDocTargets, DOC_ALL_ACTION, docAlreadyResult, docAskResult, docDoneResult, docNoneResult, docTargets, revertDocTargets, sentActionId, sentAskResult, sentChoices, sentDoneResult, sentNoneResult, sentPickResult, type DocTarget } from '../../services/command/tickRun'
 import { NOTICE_KIND_WORD, outboundNotices, type OutboundNotice } from '../../services/outbound'
@@ -52,11 +52,14 @@ export function useClientAct(deps: {
   const pendingSent = useRef<{ cmd: SentTick; clientId: string } | null>(null)
   const pendingDoc = useRef<{ cmd: DocTick; clientId: string; targets: DocTarget[] } | null>(null)
   const pendingDate = useRef<{ cmd: DocDate; clientId: string } | null>(null)
+  /** D-904 한 번 누르면 할 영업 단계 · 업체 정보 고치기(가리키는 말로 이어받은 것) — 누를 때 그때의 기록으로 다시 정한다 */
+  const pendingApply = useRef<{ clientId: string; pick: (m: typeof import('../../services/command/clientEditResult'), record: ClientOpsRecord) => ActOutcome } | null>(null)
   const clearPending = () => {
     pending.current = null
     pendingSent.current = null
     pendingDoc.current = null
     pendingDate.current = null
+    pendingApply.current = null
   }
   /** 되돌릴 때는 그때의 최신 판에 얹는다 — 그 사이 다른 칸을 고쳤으면(저장 소식으로 이 화면 목록이 더 새것) 그 판을 쓴다 */
   const latestOf = (saved: ClientOpsRecord): ClientOpsRecord => {
@@ -114,11 +117,18 @@ export function useClientAct(deps: {
   }
 
   /** D-775 · D-776 영업 단계 · 업체 정보 — 무엇을 할지는 clientEditResult 가 정한다(여기는 저장 · 되돌리기만) */
-  const apply = async (q: string, pick: (m: typeof import('../../services/command/clientEditResult')) => ActOutcome) => {
+  const apply = async (q: string, pick: (m: typeof import('../../services/command/clientEditResult')) => ActOutcome, ask?: { clientId: string; name: string; pick: (m: typeof import('../../services/command/clientEditResult'), record: ClientOpsRecord) => ActOutcome }) => {
     clearPending()
     setState({ q, result: null, busy: true })
     try {
-      const out = pick(await import('../../services/command/clientEditResult'))
+      const mod = await import('../../services/command/clientEditResult')
+      const out = pick(mod)
+      // D-904 가리키는 말로 이어받은 것 — 바로 저장하지 않고 무엇이 어떻게 바뀌는지 보여 준 뒤 한 번 누르게(이미 그 값 · 막힌 단계 · 계약 완료 창은 저장이 아니라 그대로)
+      if (ask && out.type === 'write') {
+        pendingApply.current = { clientId: ask.clientId, pick: ask.pick }
+        setState({ q, result: askBeforeWrite(out, ask.name), busy: false })
+        return
+      }
       if (out.type === 'info') {
         setState({ q, result: out.result, busy: false })
         speakResult(out.result.title)
@@ -149,13 +159,14 @@ export function useClientAct(deps: {
   const runStage = (raw: string, cmd: StageCommand): boolean => {
     const record = depsRef.current.records().find((r) => r.id === cmd.clientId)
     if (!record) return false
-    void apply(raw.trim(), (m) => m.stageOutcome(cmd, record))
+    void apply(raw.trim(), (m) => m.stageOutcome(cmd, record), cmd.ask ? { clientId: record.id, name: record.companyName, pick: (m, r) => m.stageOutcome(cmd, r) } : undefined)
     return true
   }
   const runEdit = (raw: string, cmd: ClientEditCommand): boolean => {
     const record = depsRef.current.records().find((r) => r.id === cmd.clientId)
     if (!record) return false
-    void apply(raw.trim(), (m) => m.editOutcome(cmd, record, undefined, depsRef.current.basic?.() ?? false))
+    const basic = depsRef.current.basic?.() ?? false
+    void apply(raw.trim(), (m) => m.editOutcome(cmd, record, undefined, basic), cmd.ask ? { clientId: record.id, name: record.companyName, pick: (m, r) => m.editOutcome(cmd, r, undefined, basic) } : undefined)
     return true
   }
 
@@ -309,6 +320,13 @@ export function useClientAct(deps: {
   const act = (id: string) => {
     const cur = state
     if (!cur || cur.busy) return
+    if (id === APPLY_ACTION) {
+      // D-904 [이렇게 바꾸기] — 누른 그때의 기록으로 다시 정해 저장한다(그 사이 다른 칸을 고쳤어도 그 판에 얹는다)
+      const p = pendingApply.current
+      const record = p ? depsRef.current.records().find((r) => r.id === p.clientId) : undefined
+      if (p && record) void apply(cur.q, (m) => p.pick(m, record))
+      return
+    }
     if (id.startsWith('docdate:')) {
       const p = pendingDate.current
       const record = p ? depsRef.current.records().find((r) => r.id === p.clientId) : undefined

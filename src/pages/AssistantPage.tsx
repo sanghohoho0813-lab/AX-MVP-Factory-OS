@@ -525,6 +525,12 @@ export function AssistantPage() {
         const id = act.result.actions[0].id
         waiting.push({ yes: () => clientAct.act(id), no: clientAct.close })
       }
+      // D-904 가리키는 말로 이어받은 할 일 고치기 — 그 줄 하나를 보여 주고 기다리는 판
+      const edit = todoEdit.state
+      if (edit && !edit.busy && edit.phase === 'choose' && edit.cmd.ask && edit.choices.length === 1) {
+        const row = edit.choices[0]
+        waiting.push({ yes: () => todoEdit.pick(row), no: todoEdit.close })
+      }
       if (waiting.length === 1) {
         setText('')
         if (answer === 'yes') waiting[0].yes()
@@ -678,7 +684,7 @@ export function AssistantPage() {
     if (question && !attach.length && !plain) {
       const find = screens.search
       const findsScreen = (said: string) => !!find && !!openCommandTarget(said, (q) => find(q, 3).filter((h) => !h.path.startsWith('/guide?')))
-      const follow = followUp(question, lastSay.current[start.id] ?? null, Date.now(), { ...planCtx, opensScreen: (said) => (find ? findsScreen(said) : commandSubject(said) !== null), findsScreen })
+      const follow = followUp(question, lastSay.current[start.id] ?? null, Date.now(), { ...planCtx, opensScreen: (said) => (find ? findsScreen(said) : commandSubject(said) !== null), findsScreen, todoPending: !!todo.cmd && !todo.cmd.busy && todo.cmd.saved.length === 0 && todo.cmd.items.length > 0 })
       if (follow) question = follow.text
       // D-903 가리키는 말('거기 · 그 업체')로 이어받은 쓰는 일은 바로 하지 않고 한 번 누르게(오늘 대화창과 같은 규칙)
       if (follow?.confirm) planCtx.confirm = true

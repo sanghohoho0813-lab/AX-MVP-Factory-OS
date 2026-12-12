@@ -238,7 +238,9 @@ export function planCommand(raw: string, ctx: PlanContext): CommandPlan | null {
   if (!ctx.confirm || !plan) return plan
   // D-903 이어받은 쓰는 일은 한 번 누르게
   if (plan.kind === 'todo') return { ...plan, ask: true }
-  if (plan.kind === 'fee' || plan.kind === 'doc-tick' || plan.kind === 'sent-tick') return { ...plan, cmd: { ...plan.cmd, sure: false } } as CommandPlan
+  if (plan.kind === 'fee' || plan.kind === 'doc-tick' || plan.kind === 'sent-tick' || plan.kind === 'doc-date') return { ...plan, cmd: { ...plan.cmd, sure: false } } as CommandPlan
+  // D-904 바로 바뀌던 일(영업 단계 · 업체 정보 · 메모 · 할 일 고치기)도 이어받았으면 한 번 누르게 — 누구 것 · 어느 줄인지 보여 준 뒤에
+  if (plan.kind === 'stage' || plan.kind === 'client-edit' || plan.kind === 'memo' || plan.kind === 'todo-edit' || plan.kind === 'money-write') return { ...plan, cmd: { ...plan.cmd, ask: true } } as CommandPlan
   return plan
 }
 
@@ -324,7 +326,24 @@ function planAll(raw: string, ctx: PlanContext): CommandPlan | null {
     return named && !answersAll(named) ? named : null
   }
   const plan = planNamed(raw, ctx)
-  return plan && answersAll(plan) ? null : plan
+  if (!plan || answersAll(plan)) return null
+  // D-904 가리킬 업체를 모르는데 쓰는 일로 새지 않게 — 가리키는 말이 이름 · 낱말로 읽혀 엉뚱한 곳에 적혔다
+  //   '그 업체 매출 30억으로 적어 줘' → 내 장부에 '업체' 라는 이름의 들어온 돈 30억 · '그 업체 계약했어' → '업체 계약' 할 일 끝내기
+  if (plan.kind === 'money-write') {
+    // 쓴 돈은 업체 것이 아니다 — 가리키는 말만 이름에서 뺀다('거기 주차비 5천 원 썼어') · 들어온 돈 · 매출은 누구 것인지 모르면 적지 않는다(대화가 받는다)
+    const bare = planNamed(rest, ctx)
+    return bare?.kind === 'money-write' && bare.cmd.kind === 'expense' ? bare : null
+  }
+  if (plan.kind === 'todo-edit') {
+    // 흔한 끝냄 말('계약했어 · 보냈어')은 그 업체에 있었던 일이다 — 낱말이 겹치는 할 일을 끝내지 않는다 · 분명히 시킨 말은 가리키는 말을 뺀 낱말로 찾는다
+    if (plan.cmd.casual) return null
+    const bare = planNamed(rest, ctx)
+    // 가리키는 말을 떼면 할 일 고치기로 안 읽히는 말('그 업체 중요 표시해 줘')은 가리키는 말이 찾는 낱말이었다 — '업체' 가 든 할 일을 찾지 않는다
+    if (bare?.kind !== 'todo-edit') return null
+    // 가리키는 말을 떼면 '오늘 할 일 전부 · 아무 할 일' 이 되는 말('거기 할 일 다 내일로 · 거기 거 내일로 미뤄 줘')은 넓혀 읽지 않는다 — 그 업체 것만 하라는 말이다
+    return bare.cmd.all || (bare.cmd.words.length === 0 && !bare.cmd.recent) ? null : bare
+  }
+  return plan
 }
 
 function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
