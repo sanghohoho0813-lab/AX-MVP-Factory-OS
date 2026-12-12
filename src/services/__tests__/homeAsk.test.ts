@@ -2348,9 +2348,10 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   const writes = ['한솔테크 2차 미팅으로 옮겨 줘', '택시비 2만 원 적어 줘', '한솔테크 잔금 받았어', '한솔테크 메모해 줘 대표님 출장', '내일 3시 한솔테크 미팅 넣어 줘', '한솔테크 전화번호 010-1111-2222로 바꿔 줘', '한솔테크 사업자등록증 받았어', '글자 크게 해 줘']
   const fixes = ['아니 다움에너지', '아니 3만 원', '2만 원 말고 3만 원', '아니 4시', '내일 말고 모레', '아니 등기부', '아니 작게', '아니 선한식품 거 말이야']
   // D-904 앞 말이 할 일 넣기이고 때를 고쳐 말한 것('아니 4시 · 내일 말고 모레')은 방금 넣은 할 일의 때를 고치는 말로 읽는다(한 번 누르게) — 같은 일을 다시 하는 것은 여전히 0
+  // D-905 돈 적기 뒤의 '아니 3만 원 · 2만 원 말고 3만 원' 도 방금 적은 돈을 고치는 말(한 번 누르게 · 다시 적지 않는다) · 할 일 뒤의 '아니 다움에너지' 는 방금 넣은 할 일의 업체
   const fixesRecent = (w: string, f: string) => {
     const r = fu(w, f)
-    return !!r && r.confirm === true && /^방금 넣은 할 일 /.test(r.text) && planCommand(w, ctx)?.kind === 'todo'
+    return !!r && r.confirm === true && ((/^방금 넣은 할 일 /.test(r.text) && planCommand(w, ctx)?.kind === 'todo') || (/^방금 적은 돈 /.test(r.text) && planCommand(w, ctx)?.kind === 'money-write'))
   }
   const redone = writes.flatMap((w) => fixes.map((f) => [w, f] as const)).filter(([w, f]) => tx(w, f) !== null && !fixesRecent(w, f)).map(([w, f]) => `${w} ▶ ${f} → ${tx(w, f)}`)
   const READ = new Set(['schedule', 'money', 'week', 'history', 'inbox', 'notices', 'brief', 'list', 'grants', 'design', 'calc', 'now', 'client', 'open'])
@@ -4887,8 +4888,8 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   const fix: [string, string][] = [
     ['아니 4시로', '확인|todo-edit:move:방금:4시|ask'], ['아 3시 말고 4시', '확인|todo-edit:move:방금:4시|ask'], ['아니 오후 4시 반', '확인|todo-edit:move:방금:오후 4시 반|ask'],
     ['아니 모레', '확인|todo-edit:move:방금:2026-12-14|ask'], ['내일 말고 금요일', '확인|todo-edit:move:방금:2026-12-18|ask'],
-    // 때가 아닌 것을 고친 말 · 그만두는 말은 다시 하지 않는다
-    ['아니 다움에너지', '그대로|null'], ['아니 됐어', '그대로|null'],
+    // 그만두는 말은 다시 하지 않는다 · 업체를 고친 말은 D-905 부터 방금 넣은 할 일의 업체를 바꾼다(한 번 누르게 — 다시 넣지 않는다)
+    ['아니 다움에너지', '확인|todo-edit:client:방금|ask'], ['아니 됐어', '그대로|null'],
   ]
   const badFix = fix.filter(([b, w]) => fu(b, A) !== w).map(([b, w]) => `${b} → ${fu(b, A)} (기대 ${w})`)
   check(`D-904 고쳐 말한 때 ${fix.length}쌍 — 할 일을 넣은 뒤 '아니 4시로 · 3시 말고 4시 · 아니 모레' 는 방금 넣은 할 일의 시각 · 날짜(한 번 누르게) · 업체를 고친 말은 다시 넣지 않는다`, badFix.length === 0, badFix.join(' / '))
@@ -4904,7 +4905,9 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
     ['아니 모레', '확인|todo:2026-12-14 3시 한솔테크 미팅|ask'], ['내일 말고 금요일', '확인|todo:2026-12-18 3시 한솔테크 미팅|ask'], ['아니 모레 4시', '확인|todo:2026-12-14 4시 한솔테크 미팅|ask'],
     ['그거 4시로 바꿔 줘', '확인|todo:2026-12-13 4시 한솔테크 미팅|ask'], ['모레로 옮겨 줘', '확인|todo:2026-12-14 3시 한솔테크 미팅|ask'], ['그거 다음 주 화요일로 옮겨 줘', '확인|todo:2026-12-15 3시 한솔테크 미팅|ask'],
     // 표시 · 끝내기는 넣은 뒤의 일 · 때가 아닌 것을 고친 말은 받지 않는다(방금 넣은 할 일로도 읽지 않는다)
-    ['그거 중요 표시해 줘', '그대로|null'], ['아니 다움에너지', '그대로|null'], ['아니 됐어', '그대로|null'],
+    ['그거 중요 표시해 줘', '그대로|null'], ['아니 됐어', '그대로|null'],
+    // D-905 업체를 고친 말은 그 판의 업체를 바꿔 다시
+    ['아니 다움에너지', '확인|todo:2026-12-13 3시 다움에너지 미팅|ask'],
   ]
   const badPend = pend.filter(([b, w]) => fp(b) !== w).map(([b, w]) => `${b} → ${fp(b)} (기대 ${w})`)
   check(`D-904 아직 넣지 않은 할 일 ${pend.length}쌍 — 넣을 할 일 판이 떠 있을 때 '아니 4시로 · 모레로 옮겨 줘' 는 그 판의 때를 고쳐 다시(넣은 할 일을 찾지 않는다) · 표시 · 다른 것을 고친 말은 받지 않는다`, badPend.length === 0, badPend.join(' / '))
@@ -4936,6 +4939,96 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   const h2 = JSON.stringify(handoff('그 업체 매출 30억으로 적어 줘', T0, { allowAssistant: true, clients: cl, last: { q: '한솔테크 전화번호 뭐야', at: Date.now() } }) ?? {})
   const dec = (x: string) => { try { return decodeURIComponent(x) } catch { return x } }
   check('D-904 일을 넘기는 곳은 방금 넣은 할 일 · 가리킨 업체의 적는 말로 고쳐 넘기지 않는다', !/방금 넣은/.test(dec(h)) && !/한솔테크\(주\) 매출/.test(dec(h2)), `${dec(h).slice(0, 160)} / ${dec(h2).slice(0, 160)}`)
+}
+
+// ---------- D-905 방금 적은 돈 · 방금 넣은 할 일의 업체를 고쳐 말하기 ----------
+{
+  const { planCommand: plan } = await import('../command/router')
+  const { followUp } = await import('../command/followUp')
+  const { commandHandoff: handoff } = await import('../command/handoff')
+  const { moneyFixCommand, moneyFixCategory } = await import('../command/writeCommand')
+  const { matchTodoEdit: match, todoEditCommand: editCmd, todoEditPatch: editPatch, todoEditDoneText: doneText } = await import('../homeAsk/todoEdit')
+  const { undoOther, rememberUndo, forgetUndo } = await import('../command/lastUndo')
+  const { normalizeClientOps } = await import('../clientOpsService')
+  const cl = [normalizeClientOps({ id: 'cli_hansol', companyName: '한솔테크(주)' }), normalizeClientOps({ id: 'cli_daum', companyName: '다움에너지' })]
+  const T0 = '2026-12-12'
+  const ctx = { today: T0, clients: cl, aliases: {} }
+  type C = { amount?: number; date?: string; name?: string; catWord?: string; noun?: string; ask?: boolean; action?: string; toClient?: string; recent?: boolean; time?: string; to?: string }
+  type P = { kind: string; cmd?: C; items?: { content: string; date: string; clientId: string | null }[]; ask?: boolean } | null
+  const k = (p: P): string => {
+    if (!p) return 'null'
+    const c = p.cmd
+    if (p.kind === 'money-fix' && c) return `fix:${[c.amount !== undefined ? `금액 ${c.amount}` : '', c.date ? `날 ${c.date}` : '', c.name ? `이름 ${c.name}` : '', c.catWord && c.catWord !== c.name ? `분류 ${c.catWord}` : ''].filter(Boolean).join(',')}${c.noun ? `(${c.noun})` : ''}${c.ask ? '|ask' : ''}`
+    if (p.kind === 'todo-edit' && c) return `todo-edit:${c.action}${c.recent ? ':방금' : ''}${c.toClient ? `→${c.toClient}` : ''}${c.time ? `:${c.time}` : ''}${c.to ? `:${c.to}` : ''}${c.ask ? '|ask' : ''}`
+    if (p.kind === 'todo') return `todo:${p.items?.map((i) => `${i.date} ${i.content}@${i.clientId ?? '없음'}`).join(';')}${p.ask ? '|ask' : ''}`
+    return p.kind
+  }
+  // ① 길잡이 — '방금 적은 돈 …으로 고쳐 줘'(이어 묻기가 넘기는 꼴 · 분명히 말한 것도)
+  const direct: [string, string][] = [
+    ['방금 적은 돈 3만 원으로 고쳐 줘', 'fix:금액 30000'], ['방금 적은 비용 3만 원으로 바꿔 줘', 'fix:금액 30000(expense)'], ['방금 적은 매출 60만 원으로 고쳐 줘', 'fix:금액 600000(income)'],
+    ['방금 적은 거 3만 원으로 고쳐 줘', 'fix:금액 30000'], ['방금 적은 돈 어제로 고쳐 줘', 'fix:날 2026-12-11'], ['방금 적은 돈 지난주 금요일로 고쳐 줘', 'fix:날 2026-12-04'],
+    ['방금 적은 돈 식비로 바꿔 줘', 'fix:분류 식비'], ['방금 적은 돈 주차비로 고쳐 줘', 'fix:이름 주차비'], ['방금 적은 돈 금액 3만 원으로 바꿔 줘', 'fix:금액 30000'],
+    // 할 일 · 묻는 말 · 하지 말라는 말 · 모르는 낱말은 받지 않는다
+    ['방금 넣은 거 내일로 바꿔 줘', 'todo-edit:move:방금:2026-12-13'], ['방금 적은 돈 얼마야', 'null'], ['방금 적은 돈 3만 원으로 고치지 마', 'null'], ['방금 적은 돈 3만 원으로 고쳐도 돼?', 'null'], ['방금 적은 돈 바나나로 바꿔 줘', 'null'],
+    ['방금 넣은 할 일 다움에너지로 바꿔 줘', 'todo-edit:client:방금→cli_daum'], ['방금 넣은 할 일 업체 다움에너지로 바꿔 줘', 'todo-edit:client:방금→cli_daum'],
+    // 업체를 바꾸는 말이 아닌 것은 그대로
+    ['방금 넣은 할 일 내일로 옮겨 줘', 'todo-edit:move:방금:2026-12-13'], ['방금 넣은 할 일 4시로 바꿔 줘', 'todo-edit:move:방금:4시'],
+  ]
+  const badDirect = direct.filter(([q, w]) => k(plan(q, ctx) as P).replace(/^(todo-edit:move:방금)(:4시|:2026-12-13).*$/, '$1$2') !== w).map(([q, w]) => `${q} → ${k(plan(q, ctx) as P)} (기대 ${w})`)
+  check(`D-905 길잡이 ${direct.length}문장 — '방금 적은 돈 …으로 고쳐 줘' 금액 · 날짜(지난 날) · 이름 · 분류 · 종류 · '방금 넣은 할 일 다움에너지로 바꿔 줘' 업체 · 할 일 · 묻는 말 · 하지 말라는 말은 받지 않는다`, badDirect.length === 0, badDirect.join(' / '))
+  check('D-905 분류 정하기 — 고칠 줄의 종류(비용 · 매출)로(그 종류에 없는 분류는 못 정함)', moneyFixCategory('식비', 'expense') === 'meal' && moneyFixCategory('교통', 'expense') === 'travel' && moneyFixCategory('기타', 'income') === 'etc' && moneyFixCategory('강의', 'income') === 'lecture' && moneyFixCategory('식비', 'income') === null && moneyFixCommand('방금 적은 돈 3만 원으로 고쳐 줘', T0)?.amount === 30000)
+  // ② 이어 묻기 — 돈을 적은 바로 뒤
+  const fu = (b: string, a: string, extra: Record<string, unknown> = {}) => {
+    const c = { ...ctx, ...extra }
+    const f = followUp(b, { q: a, at: 0 }, 1000, c)
+    const p = plan(f ? f.text : b, f?.confirm ? { ...c, confirm: true } : c) as P
+    return `${f ? (f.confirm ? '확인' : '이어') : '그대로'}|${k(p)}`
+  }
+  const A = '택시비 2만 원 적어 줘'
+  const money: [string, string][] = [
+    ['아니 3만 원', '확인|fix:금액 30000|ask'], ['2만 원 말고 3만 원', '확인|fix:금액 30000|ask'], ['아니 3만 원이야', '확인|fix:금액 30000|ask'], ['그거 3만 원으로 고쳐 줘', '확인|fix:금액 30000|ask'],
+    ['3만 원으로 고쳐 줘', '확인|fix:금액 30000|ask'], ['금액 3만 원으로 바꿔 줘', '확인|fix:금액 30000|ask'], ['3만 원이야', '확인|fix:금액 30000|ask'], ['3만 원이었어', '확인|fix:금액 30000|ask'],
+    ['아니 어제', '확인|fix:날 2026-12-11|ask'], ['그거 어제 쓴 거야', '확인|fix:날 2026-12-11|ask'], ['날짜 어제로 바꿔 줘', '확인|fix:날 2026-12-11|ask'], ['어제 쓴 거야', '확인|fix:날 2026-12-11|ask'],
+    ['그거 식비로 바꿔 줘', '확인|fix:분류 식비|ask'], ['분류 식대로 바꿔 줘', '확인|fix:분류 식대|ask'], ['아니 주차비', '확인|fix:이름 주차비|ask'],
+    // 그만두는 말 · 되돌리기 · 다른 이야기는 그대로
+    ['아니 됐어', '그대로|null'], ['그거 취소해 줘', '그대로|undo'], ['그거 뭐야', '그대로|null'],
+  ]
+  const badMoney = money.filter(([b, w]) => fu(b, A) !== w).map(([b, w]) => `${b} → ${fu(b, A)} (기대 ${w})`)
+  check(`D-905 돈을 적은 바로 뒤 ${money.length}쌍 — '아니 3만 원 · 그거 어제 쓴 거야 · 그거 식비로 바꿔 줘 · 아니 주차비' 는 방금 적은 돈을 고치는 말(한 번 누르게 · 다시 적지 않는다) · '아니 됐어 · 취소' 는 그대로`, badMoney.length === 0, badMoney.join(' / '))
+  check("D-905 매출 · '썼어' 뒤에도 · 앞 말이 돈 적기가 아니면 이어받지 않는다", fu('아니 60만 원', '강의료 50만 원 매출로 적어 줘') === '확인|fix:금액 600000|ask' && fu('그거 지난주 금요일에 받은 거야', '강의료 50만 원 매출로 적어 줘') === '확인|fix:날 2026-12-04|ask' && fu('아니 3만 원', '택시비 2만 원 썼어') === '확인|fix:금액 30000|ask' && fu('아니 3만 원', '오늘 일정 뭐 있어') === '그대로|null' && fu('아니 3만 원', '한솔테크 전화번호 뭐야') === '그대로|null' && fu('3만 원으로 고쳐 줘', '한솔테크 미팅 내일 3시로 잡아 줘') === '그대로|null',
+    [fu('아니 60만 원', '강의료 50만 원 매출로 적어 줘'), fu('아니 3만 원', '오늘 일정 뭐 있어'), fu('3만 원으로 고쳐 줘', '한솔테크 미팅 내일 3시로 잡아 줘')].join(' / '))
+  // ③ 할 일의 업체 — 넣은 뒤면 방금 넣은 할 일 · 아직 판이면 그 판
+  const B = '한솔테크 미팅 내일 3시로 잡아 줘'
+  const todoC: [string, string, Record<string, unknown>?][] = [
+    ['아니 다움에너지', '확인|todo-edit:client:방금→cli_daum|ask'], ['그거 다움에너지로 바꿔 줘', '확인|todo-edit:client:방금→cli_daum|ask'], ['업체 다움에너지로 바꿔 줘', '확인|todo-edit:client:방금→cli_daum|ask'],
+    ['아니 됐어', '그대로|null'],
+  ]
+  const badTodoC = todoC.filter(([b, w]) => fu(b, B) !== w).map(([b, w]) => `${b} → ${fu(b, B)} (기대 ${w})`)
+  const P0 = '내일 3시 한솔테크 미팅'
+  const pend = (b: string, a = P0) => fu(b, a, { todoPending: true })
+  check(`D-905 할 일을 넣은 바로 뒤 업체 ${todoC.length}쌍 — '아니 다움에너지 · 그거 다움에너지로 바꿔 줘' 는 방금 넣은 할 일의 업체(한 번 누르게)`, badTodoC.length === 0, badTodoC.join(' / '))
+  check("D-905 아직 안 넣은 판 — '아니 다움에너지' 는 그 판의 업체를 바꿔 다시(넣은 할 일을 찾지 않는다) · 업체 없이 적은 약속이면 그 업체를 붙인다",
+    pend('아니 다움에너지') === '확인|todo:2026-12-13 3시 다움에너지 미팅@cli_daum|ask' && pend('그거 다움에너지로 바꿔 줘') === '확인|todo:2026-12-13 3시 다움에너지 미팅@cli_daum|ask' && pend('아니 다움에너지', '내일 3시 미팅') === '확인|todo:2026-12-13 3시 다움에너지 미팅@cli_daum|ask',
+    [pend('아니 다움에너지'), pend('그거 다움에너지로 바꿔 줘'), pend('아니 다움에너지', '내일 3시 미팅')].join(' / '))
+  // ④ 업체 바꾸기 고친 칸 — 업체 칸 + 글 속의 옛 이름 · 되돌리기 글
+  const je = { id: 'b', entryType: 'follow_up', content: '3시 한솔테크(주) 미팅', dueDate: '2026-12-13', entryDate: T0, completed: false, completedAt: null, pinned: false, clientId: 'cli_hansol', createdAt: '2026-12-12T03:00:00.000Z' } as unknown as JournalEntry
+  const cc = editCmd('방금 넣은 할 일 다움에너지로 바꿔 줘', T0, cl)!
+  const names = (id: string) => cl.find((c) => c.id === id)?.companyName ?? ''
+  const pt = editPatch(cc, je, T0, names)
+  const now = Date.parse('2026-12-12T03:05:00.000Z')
+  check("D-905 업체 바꾸기 — 그 할 일의 업체 칸과 글 속의 옛 업체 이름('3시 한솔테크(주) 미팅' → '3시 다움에너지 미팅') · 날짜 · 끝냄은 그대로 · 방금 넣은 할 일 하나 · 알림 글",
+    pt.clientId === 'cli_daum' && pt.content === '3시 다움에너지 미팅' && pt.dueDate === undefined && pt.completed === undefined && match(cc, [je], T0, names, now).picked[0]?.id === 'b' && doneText(cc, 1, T0) === '할 일 1개의 업체를 바꿨어요',
+    JSON.stringify([pt, doneText(cc, 1, T0)]))
+  // ⑤ 되돌리기 이름표 — '방금 적은 비용 지워 줘' 가 고친 비용을 되돌린다(다른 종류라고 막지 않는다)
+  const r0 = async () => undefined
+  rememberUndo('비용 고치기 — 택시비', r0)
+  const sameKind = undoOther('cost') === '' && undoOther('todo') === '비용 고치기 — 택시비'
+  forgetUndo(r0)
+  check("D-905 되돌리기 이름표 '비용 고치기' 는 비용 — '방금 적은 비용 지워 줘' 가 되돌리고 · '방금 넣은 할 일 지워 줘' 는 막는다", sameKind)
+  // ⑥ 일을 넘기는 곳은 고쳐 말한 것을 넘기지 않는다(받는 대화창이 판 없이 하게 된다)
+  const dec = (x: string) => { try { return decodeURIComponent(x) } catch { return x } }
+  const h = dec(JSON.stringify(handoff('아니 3만 원', T0, { allowAssistant: true, clients: cl, last: { q: A, at: Date.now() } }) ?? {}))
+  check('D-905 일을 넘기는 곳은 고쳐 말한 돈을 넘기지 않는다', !/방금 적은 돈/.test(h), h.slice(0, 160))
 }
 
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)

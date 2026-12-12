@@ -32,6 +32,7 @@
  *        D-786 '놓치면 끝나는 기한 뭐 있어' · '챙길 고객 누구야' · '○○ 계약 언제 끝나' · D-787 '○○에 맞는 지원사업 뭐 있어' · D-788 소리 켠 채 보통 물음의 답 머리도 읽음
  *        D-797 '○○ 입금 안내 보냈어' → [보냈어요] 한 번 → 보낼 안내 판과 같은 기록 · [되돌리기] · D-798 '○○ 사업자등록증 받았어' → [받음으로 표시] 한 번 → 서류함 받음 · [되돌리기]
  *        D-799 '스레드 열어 줘'(초안이 아니라 화면) · '상담신청함 열어 줘' · '내 정보 열어 줘' · '업무 일기 열어 줘' · AI 비서 '홈으로 가 줘'
+ *        D-905 '택시비 2만 원 비용으로 적어 줘' → '아니 3만 원' → 고칠지 묻는 한 장 → '응' → 같은 줄 30,000원 · 아직 안 누른 판 '아니 8천 원' · 할 일을 넣은 뒤 '아니 다움에너지' → 업체
  *        D-904 할 일을 넣은 뒤 '그거 4시로 바꿔 줘' → 방금 넣은 할 일 한 줄 '이 할 일이 맞나요?' → '응' · '그 업체 매출 30억으로 적어 줘' · '그 업체 메모해 줘 …' → 한 번 누르는 판(내 장부 0)
  *        D-800 '○○ 매출 31억으로 적어 줘' → 내 장부가 아니라 그 회사 매출 칸 · [되돌리기] · D-900 '○○ 벤처 인증 있다고 적어 줘' → 보유 인증 칸에 보탬 · D-903 '그 업체 할 일 뭐 있어'(앞 말의 업체로) · '거기 미팅 내일 3시로 잡아 줘' → 한 번 누르게 · D-801 '오늘 뭐 했지' → 오늘 기록 한 장 · D-802 '맨 아래로 내려 줘' · 모듈 대화창 '뒤로 가 줘' · D-803 '○○ 언제 계약했어' · '백업 받아 줘' · D-804 · D-807 '○○ 2차 미팅으로 옮기지 마 · 옮겨도 돼' → 옮기지 않음
  *        D-808 '○○ 계약했어' → 영업 보드 계약 완료 창(저장은 사람이) · D-809 '알림 뭐 있어' → 지금 챙길 것 한 장
@@ -56,6 +57,14 @@ const { default: handler, __resetAiAssistState } = await fromRoot('api/ai-assist
 // 화면(브라우저)은 한국 시간으로 돈다 — 시험이 셈하는 날짜도 같은 시계로
 // (시험 기계 시계가 UTC 면 한국 0시 ~ 9시에 하루 어긋나 날짜 시험 T3d · T3f · DW1 이 빨갛게 나왔다 — 제품이 아니라 시험 쪽 시계)
 process.env.TZ = 'Asia/Seoul'
+
+// 시계를 못 박는다(D-905 — qa:chars D-876 과 같은 까닭) — 견본(e2e/seed.mjs)의 날짜는 2026-09-04 에 묶여 있어 진짜 오늘로 돌리면 날마다 늙는다.
+//   2026-12-13 에 선한식품 중도금(9/13)이 받을 날 지난 지 91일이 되어 보낼 안내(지난 돈 90일까지)에서 빠지자 BR1 · BR2 · X1 · 서류 받음 장면이 빨갛게 나왔다(제품은 그대로).
+//   브라우저마다 마지막으로 녹색이던 때에서 시계를 시작한다(시간은 그대로 흐르고 타이머도 돈다 — clock.install) · 시험이 셈하는 날짜도 같은 시계로(nowDate).
+const VOICE_NOW = process.env.VOICECMD_NOW ?? '2026-12-12T17:30:00+09:00'
+const CLOCK0 = Date.parse(VOICE_NOW)
+const REAL0 = Date.now()
+const nowDate = () => new Date(CLOCK0 + (Date.now() - REAL0))
 
 const BASE = process.argv[2] ?? 'http://localhost:4390'
 const SHOTS = process.argv[3] ?? ''
@@ -139,6 +148,7 @@ setEnv()
 /* ================= 390 오늘 대화창 ================= */
 {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ko-KR', timezoneId: 'Asia/Seoul', deviceScaleFactor: 2, isMobile: true, hasTouch: true })
+  await ctx.clock.install({ time: nowDate() })
   const page = await ctx.newPage()
   const errors = []
   page.on('pageerror', (e) => errors.push(String(e)))
@@ -219,6 +229,7 @@ setEnv()
 /* ================= 390 D-764 할 일 끝내기 · 미루기 · D-765 업체 등록 · D-766 끝난 작업 → 종 ================= */
 {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ko-KR', timezoneId: 'Asia/Seoul', deviceScaleFactor: 2, isMobile: true, hasTouch: true })
+  await ctx.clock.install({ time: nowDate() })
   const page = await ctx.newPage()
   const errors = []
   page.on('pageerror', (e) => errors.push(String(e)))
@@ -289,7 +300,7 @@ setEnv()
   await page.getByTestId('home-todo-edit-undo').click()
   await page.waitForFunction(() => !document.querySelector('[data-testid="home-todo-edit"]'), null, { timeout: 5000 })
   check('T3c [되돌리기] → 글이 그때로(오후 3시 세무사 미팅)', (await entry('vt4')).content === '오후 3시 세무사 미팅')
-  const in7 = (() => { const d = new Date(); d.setDate(d.getDate() + 7); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` })()
+  const in7 = (() => { const d = nowDate(); d.setDate(d.getDate() + 7); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` })()
   await input.fill('세무사 미팅 일주일 미뤄 줘')
   await page.getByTestId('home-ask-send').click()
   await page.waitForFunction(() => document.querySelector('[data-testid="home-todo-edit"]')?.getAttribute('data-phase') === 'done', null, { timeout: 8000 })
@@ -306,7 +317,7 @@ setEnv()
   await input.fill('방금 넣은 거 내일로 옮겨 줘')
   await page.getByTestId('home-ask-send').click()
   await page.waitForFunction(() => document.querySelector('[data-testid="home-todo-edit"]')?.getAttribute('data-phase') === 'done', null, { timeout: 8000 })
-  const tomorrow849 = (() => { const d = new Date(); d.setDate(d.getDate() + 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` })()
+  const tomorrow849 = (() => { const d = nowDate(); d.setDate(d.getDate() + 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` })()
   check("T3f '방금 넣은 거 내일로 옮겨 줘' → 가장 최근에 넣은 할 일(세무사 미팅)이 내일로 · '내일로 옮겼어요' · 다른 할 일은 그대로", (await entry('vt4')).dueDate === tomorrow849 && (await entry('vt1')).dueDate === today && (await page.getByTestId('home-todo-edit-head').innerText()).includes('내일로 옮겼어요'), (await entry('vt4')).dueDate)
   await page.getByTestId('home-todo-edit-undo').click()
   await page.waitForFunction(() => !document.querySelector('[data-testid="home-todo-edit"]'), null, { timeout: 5000 })
@@ -393,6 +404,7 @@ setEnv()
 /* ================= 390 D-767 ~ D-770 말로 묻기 · 말로 쓰기 · 설정 말 · 소리로 ================= */
 {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ko-KR', timezoneId: 'Asia/Seoul', deviceScaleFactor: 2, isMobile: true, hasTouch: true })
+  await ctx.clock.install({ time: nowDate() })
   const page = await ctx.newPage()
   const errors = []
   page.on('pageerror', (e) => errors.push(String(e)))
@@ -681,7 +693,7 @@ setEnv()
   const g9 = await quickSay('방금 거 취소해 줘')
   check("G9 묻는 말 뒤 '방금 거 취소해 줘' → 그 쓴 돈 줄이 지워짐(읽기만 한 물음은 되돌릴 일이 아니다)", (await g9.getByTestId('cmd-title').innerText()).includes('되돌렸어요') && !(await stored('"name":"택시비"')), await g9.getByTestId('cmd-title').innerText())
   // D-840 지난 날 — '지난주 금요일 회식비 20만 원 썼어' 는 오늘이 아니라 그 금요일 · 날짜 말이 이름에 남지 않는다
-  const lastFri = (() => { const d = new Date(); const day = new Date(d); day.setDate(d.getDate() - ((d.getDay() + 6) % 7) - 3); return `${day.getMonth() + 1}/${day.getDate()}` })()
+  const lastFri = (() => { const d = nowDate(); const day = new Date(d); day.setDate(d.getDate() - ((d.getDay() + 6) % 7) - 3); return `${day.getMonth() + 1}/${day.getDate()}` })()
   const g9b = await quickSay('지난주 금요일 회식비 20만 원 썼어')
   const g9bRows = (await g9b.getByTestId('cmd-row').allInnerTexts()).map((r) => r.replace(/\s+/g, ' ').trim())
   check(`G9b '지난주 금요일 회식비 20만 원 썼어' → 이름은 '회식비' 만 · 날짜는 그 금요일(${lastFri} — 오늘이 아님) · 분류 식대`, g9bRows.includes('이름 회식비') && g9bRows.some((r) => r.includes(`${lastFri} ·`) && r.includes('식대')) && !(await stored('"name":"회식비"')), g9bRows)
@@ -875,7 +887,7 @@ setEnv()
   // DW1 · DW2 D-837 말로 넣은 할 일이 맞는 날짜로 — '사흘 뒤 …' · '20일(다음 달일 수도) …' 이 오늘이 아니라 그날로
   {
     const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-    const nowD = new Date()
+    const nowD = nowDate()
     const in3 = iso(new Date(nowD.getFullYear(), nowD.getMonth(), nowD.getDate() + 3))
     const d17 = nowD.getDate() <= 17 ? new Date(nowD.getFullYear(), nowD.getMonth(), 17) : new Date(nowD.getFullYear(), nowD.getMonth() + 1, 17)
     const dueOf = (word) => page.evaluate((w) => (JSON.parse(localStorage.getItem('axmvp.v1.ops_journal_entries') ?? '[]').find((e) => String(e.content ?? '').includes(w)) ?? {}).dueDate ?? '', word)
@@ -1485,6 +1497,65 @@ setEnv()
   await shot(page.getByTestId('home-ask-cmd'), 'pending-fix-390')
   await page.getByTestId('home-ask-cmd-cancel').click().catch(() => {})
   await page.waitForTimeout(300)
+  // RH1 ~ RH7 D-905 말로 적은 것을 말로 고치기 — 방금 적은 돈 '아니 3만 원' · 아직 안 적은 판 · 방금 넣은 할 일의 업체 '아니 다움에너지'
+  const finRows = (bucket) => page.evaluate((b) => { const k = Object.keys(localStorage).find((x) => x.startsWith(`axmvp.module.finance.${b}`)); return k ? JSON.parse(localStorage.getItem(k) ?? '[]') : [] }, bucket)
+  const taxiRow = async () => (await finRows('expenses')).find((r) => r?.data?.name === '택시비' && /말로 적음/.test(r?.data?.memo ?? '')) ?? null
+  const rh0 = await quickSay('택시비 2만 원 비용으로 적어 줘')
+  const rhRow0 = await taxiRow()
+  check("RH1 '택시비 2만 원 비용으로 적어 줘' → 쓴 돈 20,000원으로 바로 적힘(고칠 것 준비)", !!rhRow0 && rhRow0.data.amount === 20000 && (await rh0.getByTestId('cmd-title').innerText()).includes('쓴 돈으로 적었어요'), rhRow0?.data)
+  await input.fill('아니 3만 원')
+  await page.getByTestId('home-ask-send').click()
+  await page.waitForFunction(() => { const box = document.querySelector('[data-testid="home-quick"]'); return !!box && (box.innerText ?? '').includes('이렇게 고칠까요') && box.getAttribute('data-busy') === '0' }, null, { timeout: 10000 }).catch(() => {})
+  const rhAsk = page.getByTestId('home-quick-card')
+  const rhAskRows = await rhAsk.getByTestId('cmd-row').allInnerTexts().catch(() => [])
+  const rhRow1 = await taxiRow()
+  check("RH2 이어서 '아니 3만 원' → 그 줄을 고칠지 묻는 한 장(금액 20,000원 → 30,000원 · 단추 하나) · 아직 그대로 · 새 줄 0 · AI 0", rhAskRows.some((r) => /20,000원/.test(r) && /30,000원/.test(r)) && (await rhAsk.getByTestId('cmd-action').count()) === 1 && rhRow1?.data?.amount === 20000 && (await finRows('expenses')).filter((r) => r?.data?.name === '택시비' && /말로 적음/.test(r?.data?.memo ?? '')).length === 1 && aiBodies.length === aiJn, { rhAskRows, amount: rhRow1?.data?.amount })
+  await shot(page.getByTestId('home-quick'), 'money-fix-390')
+  await input.fill('응')
+  await page.getByTestId('home-ask-send').click()
+  await page.waitForFunction(() => !!document.querySelector('[data-testid="home-quick-card"] [data-testid="cmd-undo"]'), null, { timeout: 10000 }).catch(() => {})
+  const rhRow2 = await taxiRow()
+  check("RH3 '응' → 같은 줄이 30,000원으로(새 줄 0 · 같은 id) · [되돌리기]", rhRow2?.data?.amount === 30000 && rhRow2?.id === rhRow0?.id && (await page.getByTestId('home-quick-card').getByTestId('cmd-title').innerText()).includes('고쳤어요'), rhRow2?.data)
+  await page.getByTestId('home-quick-card').getByTestId('cmd-undo').click().catch(() => {})
+  await page.waitForFunction(() => !document.querySelector('[data-testid="home-quick"]'), null, { timeout: 8000 }).catch(() => {})
+  check('RH4 [되돌리기] → 다시 20,000원', (await taxiRow())?.data?.amount === 20000, (await taxiRow())?.data)
+  // 이 장면에서 적은 택시비 줄은 치운다(뒤 장면의 '택시비' 찾기에 섞이지 않게)
+  if (rhRow0) await page.evaluate((id) => { const k = Object.keys(localStorage).find((x) => x.startsWith('axmvp.module.finance.expenses')); if (k) localStorage.setItem(k, JSON.stringify(JSON.parse(localStorage.getItem(k) ?? '[]').filter((r) => r.id !== id))) }, rhRow0.id)
+  // 아직 안 적은 판 — '주차비 5천 원 썼어'(한 번 누르는 판) 다음 '아니 8천 원'
+  const parkN = async () => (await finRows('expenses')).filter((r) => r?.data?.name === '주차비').length
+  // 앞 장면에서 적은 주차비 줄이 있을 수 있다 — 늘었나로 본다
+  const parkN0 = await parkN()
+  const rhP = await quickSay('주차비 5천 원 썼어')
+  await input.fill('아니 8천 원')
+  await page.getByTestId('home-ask-send').click()
+  await page.waitForFunction(() => { const box = document.querySelector('[data-testid="home-quick"]'); return !!box && (box.innerText ?? '').includes('8,000원') && box.getAttribute('data-busy') === '0' }, null, { timeout: 10000 }).catch(() => {})
+  const rhPTitle = await page.getByTestId('home-quick-card').getByTestId('cmd-title').innerText().catch(() => '')
+  check("RH5 아직 안 누른 판('주차비 5,000원 — 쓴 돈으로 적을까요?') 다음 '아니 8천 원' → 같은 판이 8,000원으로(아직 아무것도 안 적음)", !!rhP && /주차비 8,000원 — 쓴 돈으로 적을까요/.test(rhPTitle) && (await parkN()) === parkN0, { rhPTitle, parkN0, now: await parkN() })
+  await page.getByTestId('home-quick-card').getByTestId('cmd-action').click().catch(() => {})
+  await page.waitForFunction(() => !!document.querySelector('[data-testid="home-quick-card"] [data-testid="cmd-undo"]'), null, { timeout: 10000 }).catch(() => {})
+  check('RH5b [쓴 돈으로 적기] → 주차비 8,000원 한 줄', (await finRows('expenses')).some((r) => r?.data?.name === '주차비' && r?.data?.amount === 8000), null)
+  if (await page.getByTestId('home-quick-card').getByTestId('cmd-undo').count()) await page.getByTestId('home-quick-card').getByTestId('cmd-undo').click()
+  await page.waitForTimeout(300)
+  // 방금 넣은 할 일의 업체 — '한솔테크 미팅 모레 2시로 잡아 줘'(바로 넣음) 다음 '아니 다움에너지'
+  const rhJ0 = await page.evaluate(() => JSON.parse(localStorage.getItem('axmvp.v1.ops_journal_entries') ?? '[]').map((e) => e.id))
+  await input.fill('한솔테크 미팅 모레 2시로 잡아 줘')
+  await page.getByTestId('home-ask-send').click()
+  await page.waitForFunction((ids) => JSON.parse(localStorage.getItem('axmvp.v1.ops_journal_entries') ?? '[]').some((e) => !ids.includes(e.id)), rhJ0, { timeout: 10000 }).catch(() => {})
+  const rhNew = await page.evaluate((ids) => JSON.parse(localStorage.getItem('axmvp.v1.ops_journal_entries') ?? '[]').find((e) => !ids.includes(e.id)) ?? null, rhJ0)
+  await input.fill('아니 다움에너지')
+  await page.getByTestId('home-ask-send').click()
+  await page.waitForFunction(() => document.querySelector('[data-testid="home-todo-edit"]')?.getAttribute('data-phase') === 'choose', null, { timeout: 10000 }).catch(() => {})
+  const rhHead = await page.getByTestId('home-todo-edit-head').innerText().catch(() => '')
+  check("RH6 할 일을 넣은 뒤 '아니 다움에너지' → 방금 넣은 할 일 한 줄 '이 할 일이 맞나요? — 누르면 업체를 다움에너지로 바꿔요'(아직 안 바뀜) · AI 0", !!rhNew && rhNew.clientId === 'cli_hansol' && /이 할 일이 맞나요/.test(rhHead) && /다움에너지로 바꿔요/.test(rhHead) && aiBodies.length === aiJn, { rhHead, rhNew: rhNew ? { content: rhNew.content, clientId: rhNew.clientId } : null })
+  await shot(page.getByTestId('home-todo-edit'), 'todo-client-390')
+  await input.fill('응')
+  await page.getByTestId('home-ask-send').click()
+  await page.waitForFunction(() => document.querySelector('[data-testid="home-todo-edit"]')?.getAttribute('data-phase') === 'done', null, { timeout: 8000 }).catch(() => {})
+  const rhAfter = rhNew ? await page.evaluate((id) => JSON.parse(localStorage.getItem('axmvp.v1.ops_journal_entries') ?? '[]').find((e) => e.id === id) ?? null, rhNew.id) : null
+  check("RH7 '응' → 그 할 일이 다움에너지 일로(업체 칸 · 글 속 이름) · 날짜 그대로 · [되돌리기]", rhAfter?.clientId === 'cli_daum' && /다움에너지/.test(rhAfter?.content ?? '') && !/한솔테크/.test(rhAfter?.content ?? '') && rhAfter?.dueDate === rhNew?.dueDate && (await page.getByTestId('home-todo-edit-undo').count()) === 1, rhAfter ? { content: rhAfter.content, clientId: rhAfter.clientId } : null)
+  await page.getByTestId('home-todo-edit-close').click().catch(() => {})
+  if (rhNew) await page.evaluate((id) => localStorage.setItem('axmvp.v1.ops_journal_entries', JSON.stringify(JSON.parse(localStorage.getItem('axmvp.v1.ops_journal_entries') ?? '[]').filter((e) => e.id !== id))), rhNew.id)
+  await page.waitForTimeout(300)
   // (가리킬 업체가 없을 때 — 전체 일정으로 답하지 않고 새 업체 등록 창을 열지 않는 것은 단위 시험 test:homeask D-903 이 잰다: 여기서 보내면 AI 를 부른다)
   const jn3 = await say('오늘 뭐 했지')
   const jn3title = await jn3.getByTestId('cmd-title').innerText()
@@ -1586,6 +1657,7 @@ setEnv()
 /* ================= 1440 AI 비서 · 작업판 · 찾기 · 오른쪽 판 · 모듈 대화창 ================= */
 {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'ko-KR', timezoneId: 'Asia/Seoul' })
+  await ctx.clock.install({ time: nowDate() })
   const page = await ctx.newPage()
   const errors = []
   page.on('pageerror', (e) => errors.push(String(e)))
@@ -1917,6 +1989,7 @@ setEnv()
 /* ================= 390 AI 비서 — 작업판 자리 ================= */
 {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ko-KR', timezoneId: 'Asia/Seoul', deviceScaleFactor: 2, isMobile: true, hasTouch: true })
+  await ctx.clock.install({ time: nowDate() })
   const page = await ctx.newPage()
   const errors = []
   page.on('pageerror', (e) => errors.push(String(e)))

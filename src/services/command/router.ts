@@ -32,7 +32,7 @@ import { inboxAsk, type InboxAsk } from './inboxCommand'
 import { dateAsk, nowAsk, type NowAsk } from './nowCommand'
 import { navCommand, type NavCommand } from './navCommand'
 import { docTick, sentTick, type DocTick, type SentTick, docDate, docDateLike, type DocDate } from './tickCommand'
-import { deleteHowAsk, memoCommand, moneyWrite, refuseAsk, sendAsk, settingCommand, spokenWons, undoCommand, undoNoun, type MemoCommand, type MoneyWrite, type RefuseCommand, type SettingCommand } from './writeCommand'
+import { deleteHowAsk, memoCommand, moneyFixCommand, moneyWrite, refuseAsk, sendAsk, settingCommand, spokenWons, undoCommand, undoNoun, type MemoCommand, type MoneyFix, type MoneyWrite, type RefuseCommand, type SettingCommand } from './writeCommand'
 import { chatAsk, exportAsk, guideBareAsk, passwordAsk, planAsk, teamAsk, signoutAsk, supportAsk, type AccountAsk } from './accountCommand'
 import { bulkAsk, howAsk, type HowAsk } from './howCommand'
 import { docWhereAsk, type DocWhereAsk } from './docWhereCommand'
@@ -84,6 +84,8 @@ export type CommandPlan =
   /** D-769 말로 쓰기 — 메모 · 비용/매출 적기 · 방금 거 취소 · 설정 */
   | { kind: 'memo'; cmd: MemoCommand }
   | { kind: 'money-write'; cmd: MoneyWrite }
+  /** D-905 방금 적은 돈 고치기 — 금액 · 날짜 · 이름 · 분류(어느 줄인지는 받는 곳이 정한다) */
+  | { kind: 'money-fix'; cmd: MoneyFix }
   | { kind: 'undo'; noun?: UndoNoun }
   | { kind: 'setting'; cmd: SettingCommand }
   /** D-802 화면 손짓 — '뒤로 가 줘' · '새로 고침 해 줘' · '맨 위로' · '인쇄해 줘' */
@@ -240,7 +242,7 @@ export function planCommand(raw: string, ctx: PlanContext): CommandPlan | null {
   if (plan.kind === 'todo') return { ...plan, ask: true }
   if (plan.kind === 'fee' || plan.kind === 'doc-tick' || plan.kind === 'sent-tick' || plan.kind === 'doc-date') return { ...plan, cmd: { ...plan.cmd, sure: false } } as CommandPlan
   // D-904 바로 바뀌던 일(영업 단계 · 업체 정보 · 메모 · 할 일 고치기)도 이어받았으면 한 번 누르게 — 누구 것 · 어느 줄인지 보여 준 뒤에
-  if (plan.kind === 'stage' || plan.kind === 'client-edit' || plan.kind === 'memo' || plan.kind === 'todo-edit' || plan.kind === 'money-write') return { ...plan, cmd: { ...plan.cmd, ask: true } } as CommandPlan
+  if (plan.kind === 'stage' || plan.kind === 'client-edit' || plan.kind === 'memo' || plan.kind === 'todo-edit' || plan.kind === 'money-write' || plan.kind === 'money-fix') return { ...plan, cmd: { ...plan.cmd, ask: true } } as CommandPlan
   return plan
 }
 
@@ -414,6 +416,9 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
   // 0″ 지우라는 말(D-777) — 말로는 지우지 않는다('방금 … 지워 줘' 는 위에서 취소로)
   const refuse = refuseAsk(text, ctx.clients, ctx.aliases ?? {})
   if (refuse) return { kind: 'refuse', cmd: refuse }
+  // 0′° 방금 적은 돈 고치기(D-905) — '방금 적은 돈 3만 원으로 고쳐 줘'(이어 묻기가 '아니 3만 원 · 그거 어제 쓴 거야' 를 이 꼴로 넘긴다 · 할 일 옮기기 · 업체 정보 고치기보다 먼저)
+  const mfix = moneyFixCommand(text, ctx.today)
+  if (mfix) return { kind: 'money-fix', cmd: mfix }
   // 0′ 메모 · 비용/매출 적기(D-769) — '오늘 주유비 6만 원 비용으로 적어 줘' 가 할 일로 가지 않게 할 일보다 먼저
   const memo = memoCommand(scoped, ctx.clients, ctx.aliases ?? {})
   if (memo) return { kind: 'memo', cmd: memo }
@@ -693,6 +698,7 @@ export function planHeard(p: CommandPlan): string {
   if (p.kind === 'fee' || p.kind === 'stage' || p.kind === 'client-edit' || p.kind === 'sent-tick' || p.kind === 'doc-tick' || p.kind === 'doc-date') return p.cmd.heard
   if (p.kind === 'memo') return '메모 남기기'
   if (p.kind === 'money-write') return p.cmd.kind === 'expense' ? '비용 적기' : '매출 적기'
+  if (p.kind === 'money-fix') return '방금 적은 돈 고치기'
   if (p.kind === 'undo') return '방금 한 일 되돌리기'
   if (p.kind === 'setting' || p.kind === 'nav') return p.cmd.heard
   if (p.kind === 'refuse') return p.cmd.target === 'send' ? '보내기(말로는 안 해요)' : '지우기(말로는 안 해요)'

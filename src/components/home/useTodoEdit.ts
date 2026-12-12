@@ -73,7 +73,7 @@ export function useTodoEdit(deps: TodoEditDeps) {
           applied.push({ before: e, after: e, prevMark })
           continue
         }
-        const raw = todoEditPatch(base.cmd, e, today)
+        const raw = todoEditPatch(base.cmd, e, today, depsRef.current.clientName)
         const patch = base.cmd.action === 'done' ? dailyPatch(e, raw, today, nowIso()) : raw
         const after = await updateJournalEntry(e, patch)
         // 더 나중 날로 옮기면 떠난 날에 흔적(D-486) — 매일 고정은 흔적 없이
@@ -147,7 +147,8 @@ export function useTodoEdit(deps: TodoEditDeps) {
           continue
         }
         // D-848 시각을 바꿨으면 글도 그때로
-        await updateJournalEntry(a.after, { completed: a.before.completed, completedAt: a.before.completedAt, dueDate: a.before.dueDate, ...(a.after.content !== a.before.content ? { content: a.before.content } : {}) })
+        // D-905 업체를 바꿨으면 업체도 그때로
+        await updateJournalEntry(a.after, { completed: a.before.completed, completedAt: a.before.completedAt, dueDate: a.before.dueDate, ...(a.after.content !== a.before.content ? { content: a.before.content } : {}), ...(a.after.clientId !== a.before.clientId ? { clientId: a.before.clientId } : {}) })
         if (move && a.after.dueDate) recordMove(a.before.id, a.after.dueDate, todoDay(a.before))
       } catch {
         left.push(a)

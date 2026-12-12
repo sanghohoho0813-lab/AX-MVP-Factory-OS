@@ -305,6 +305,85 @@ export function moneyWrite(text: string, today: string, clients: readonly NamedC
 }
 
 /* ------------------------------------------------------------------ */
+/* D-905 방금 적은 돈 고치기                                               */
+/* ------------------------------------------------------------------ */
+
+/**
+ * D-905 방금 적은 돈을 고치라는 말 — '방금 적은 돈 3만 원으로 고쳐 줘 · 방금 적은 비용 어제로 바꿔 줘 · 방금 적은 돈 식비로 바꿔 줘'.
+ * 이어 묻기(followUp)가 '택시비 2만 원 적어 줘' 뒤의 '아니 3만 원 · 그거 어제 쓴 거야 · 그거 식비로 바꿔 줘' 를 이 꼴로 고쳐 넘긴다(새 규칙을 따로 만들지 않는다).
+ * 무엇을 고칠지(금액 · 날짜 · 이름 · 분류)만 읽는다 — 어느 줄인지는 받는 곳이 정한다(아직 안 적은 판이면 그 판 · 아니면 하루 안에 적은 가장 최근 돈).
+ */
+export interface MoneyFix {
+  amount?: number
+  /** 쓴 · 받은 날(지난 날 — pastDateOf) */
+  date?: string
+  /** 이름을 고쳐 말한 것('주차비 · 식비' — …비 · …값 · …요금 · …료 꼴) */
+  name?: string
+  /** 분류를 고쳐 말한 낱말('식대 · 교통 · 광고 · 기타') — 비용 · 매출 어느 쪽 분류인지는 고칠 줄을 찾은 뒤에 정한다(`moneyFixCategory`) */
+  catWord?: string
+  /** 말한 종류 — '비용 · 쓴 돈' 이면 expense · '매출 · 들어온 돈' 이면 income · 안 말했으면 '' */
+  noun: 'expense' | 'income' | ''
+  /** 가리키는 말 · 고쳐 말하기로 이어받은 것 — 바로 고치지 않고 한 번 누르게 */
+  ask?: boolean
+  heard: string
+}
+
+const FIX_HEAD = /^(?:방금|아까|좀\s*전에?|조금\s*전에?)\s*(?:(적은|넣은|쓴|말한|적었던)\s*)?(쓴\s*돈|들어온\s*돈|받은\s*돈|돈|비용|지출|경비|매출|수입|거|것|그거)(?:을|를|은|는|도)?\s+(.+)$/
+const FIX_VERB = /\s*(?:으로|로)?\s*(?:고쳐|바꿔|수정해|변경해|정정해)\s*(?:줘요|줘|주세요|줄래|놔|둬)?\s*[.!~]*$/
+/** 분류로 읽는 낱말 — 매출 · 비용 화면의 분류 이름(그 일부)과 같은 말 */
+const CAT_WORD = /^(?:식대|식비|접대|교통|차량|교통비|광고|마케팅|광고비|홍보|통신|통신비|사무|사무실|비품|외주|수수료|세금|공과금|소프트웨어|서버|AI|ai|기타|강의|교육|컨설팅|자문|중개|지원금|보조금)$/
+
+export function moneyFixCommand(text: string, today: string): MoneyFix | null {
+  const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim())
+  if (t.length < 8 || t.length > 60 || negated(t) || askish(t)) return null
+  const head = FIX_HEAD.exec(t)
+  if (!head) return null
+  const verb = FIX_VERB.exec(head[3])
+  if (!verb) return null
+  let body = head[3].slice(0, verb.index).trim()
+  const nounWord = head[2].replace(/\s/g, '')
+  const noun: MoneyFix['noun'] = /^(?:쓴돈|비용|지출|경비)$/.test(nounWord) ? 'expense' : /^(?:들어온돈|받은돈|매출|수입)$/.test(nounWord) ? 'income' : ''
+  const generic = /^(?:거|것|그거)$/.test(nounWord)
+  // 무엇을 고칠지 앞에 붙인 낱말('금액 · 날짜 · 분류 · 이름 · 항목')은 뗀다
+  body = body.replace(/^(?:금액|돈|액수|날짜|날|분류|종류|이름|항목)(?:을|를|은|는)?\s+/, '').trim()
+  const fix: MoneyFix = { noun, heard: '' }
+  const won = spokenWon(body)
+  if (won) {
+    fix.amount = won.won
+    body = body.replace(won.raw, ' ')
+  }
+  const past = pastDateOf(body, today)
+  if (past) {
+    fix.date = past.date
+    body = body.replace(past.said, ' ')
+  }
+  const rest = body.replace(/(?:으로|로|에|이야|야)$/, '').replace(/\s+/g, ' ').trim().replace(/(?:으로|로)$/, '').trim()
+  if (rest) {
+    if (rest.includes(' ') || rest.length > 10) return null
+    if (CAT_WORD.test(rest)) fix.catWord = rest
+    else if (/[가-힣A-Za-z]{1,8}(?:비|값|요금|료)$/.test(rest) && !/^(?:준비|대비|낭비)$/.test(rest)) {
+      fix.name = rest
+      fix.catWord = rest
+    } else return null
+  }
+  if (fix.amount === undefined && !fix.date && !fix.catWord) return null
+  // '방금 넣은 거 어제로' 처럼 무엇인지 말하지 않은 말은 돈 낱말(금액 · …비 이름 · 분류)이 있을 때만 — 날짜만이면 할 일일 수 있다(적은 · 쓴 이라고 했으면 돈)
+  if (generic && fix.amount === undefined && !fix.catWord && !/적은|쓴|적었던/.test(head[1] ?? '')) return null
+  const what = [fix.amount !== undefined ? won!.raw.replace(/\s/g, ' ') : '', fix.date ? (past?.said ?? '') : '', fix.name ?? fix.catWord ?? ''].filter(Boolean).join(' · ')
+  fix.heard = `방금 적은 ${noun === 'income' ? '매출' : noun === 'expense' ? '비용' : '돈'} 고치기 — ${what}`
+  return fix
+}
+
+/** 고칠 줄의 종류(비용 · 매출)로 분류를 정한다 — 못 정하면 null(그 분류는 그 종류에 없다) */
+export function moneyFixCategory(word: string, kind: 'expense' | 'income'): CostCategory | IncomeCategory | null {
+  const w = String(word ?? '').trim()
+  if (!w) return null
+  if (w === '기타') return 'etc'
+  if (kind === 'expense') return COST_CAT.find(([, re]) => re.test(w))?.[0] ?? (/^(?:교통|차량|교통비)$/.test(w) ? 'travel' : /^(?:접대)$/.test(w) ? 'meal' : /^(?:공과금)$/.test(w) ? 'tax' : /^(?:서버)$/.test(w) ? 'software' : /^(?:ai)$/i.test(w) ? 'ai' : null)
+  return INCOME_CAT.find(([, re]) => re.test(w))?.[0] ?? null
+}
+
+/* ------------------------------------------------------------------ */
 /* 방금 거 취소                                                           */
 /* ------------------------------------------------------------------ */
 

@@ -12,6 +12,8 @@
  *  ⑤ 숫자만 바꿔 묻기(D-857) — 설계서 · 계산을 물은 뒤 '3명은? · 5억이면?' = 앞 물음의 그 숫자만 바꾼 말
  *  ⑥ 고쳐 말하기(D-863) — '아니 다움에너지 · 아니 내일 거 말이야 · 오늘 말고 내일 · 식비 말고 교통비' = 앞 물음에서 그것만 고친 말
  *     (고친 낱말을 '…는?' 꼴로 바꿔 위 ① ~ ⑤ 가 그대로 읽는다 — 새 규칙을 만들지 않는다)
+ *  ⑧ 방금 적은 돈(D-905) — 돈을 적은 바로 뒤의 '아니 3만 원 · 그거 어제 쓴 거야 · 그거 식비로 바꿔 줘 · 3만 원이야' = '방금 적은 돈 …으로 고쳐 줘'
+ *     (한 번 누르게 · 아직 안 적은 판이면 그 판을 고친다 — 받는 곳이 정한다) · 할 일의 업체도('아니 다움에너지' = '방금 넣은 할 일 다움에너지로 바꿔 줘')
  *  ⑦ 방금 넣은 할 일(D-904) — 할 일을 넣은 바로 뒤의 '그거 4시로 바꿔 줘 · 모레로 옮겨 줘 · 아니 4시로' = '방금 넣은 할 일 …'
  *     (있던 '방금 넣은 거' 읽기에 태운다 · 그 줄을 보여 주고 한 번 누르게)
  * 지키는 것:
@@ -144,9 +146,57 @@ function pendingTodoSay(core: string, last: LastSay, lastPlan: CommandPlan | nul
   if (both && DATE_IN.test(last.q) && TIME_IN.test(last.q)) text = last.q.replace(DATE_IN, both[1]).replace(TIME_IN, both[2])
   else if (new RegExp(`^${TIME_SRC}$`).test(c) && TIME_IN.test(last.q)) text = last.q.replace(TIME_IN, c)
   else if (new RegExp(`^${DATE_SRC}$`).test(c) && DATE_IN.test(last.q)) text = last.q.replace(DATE_IN, c)
+  else if (!c.includes(' ')) {
+    // D-905 업체를 고쳐 말한 것('아니 다움에너지') — 앞 말의 업체 이름을 바꿔 끼운다(업체 없이 적은 약속이면 앞에 붙인다)
+    const ids = findClients(c, ctx.clients, ctx.aliases ?? {})
+    const to = ids.length === 1 ? ctx.clients.find((x) => x.id === ids[0]) : undefined
+    const lastIds = findClients(last.q, ctx.clients, ctx.aliases ?? {})
+    const tok = lastIds.length === 1 ? clientToken(last.q, lastIds[0], ctx) : null
+    if (to && lastIds.length === 1 && lastIds[0] !== to.id && tok) text = last.q.replace(tok, to.companyName)
+    else if (to && lastIds.length === 0) text = `${to.companyName} ${last.q}`
+  }
   if (!text || text === last.q) return null
   const plan = planCommand(text, ctx)
   return plan?.kind === 'todo' && plan.items.length === lastPlan.items.length && JSON.stringify(plan.items) !== JSON.stringify(lastPlan.items) ? text : null
+}
+
+/**
+ * D-905 방금 적은 돈을 고쳐 말한 낱말('3만 원 · 3만 원이었어 · 어제 쓴 거 · 주차비 · 식비') → '방금 적은 돈 …으로 고쳐 줘'.
+ * 그렇게 고친 말이 돈 고치기(money-fix)로 읽힐 때만(금액 · 지난 날 · …비 이름 · 분류 낱말).
+ */
+function moneyFixSay(core: string, ctx: PlanContext): string | null {
+  const c = core
+    .replace(/(?:이었어요|였어요|이었어|였어|이었음|였음|이었다|였다|이에요|예요|이야|야)$/, '')
+    .replace(/\s*(?:쓴|산|낸|받은|들어온|결제한|나간)\s*(?:거|것)?$/, '')
+    .replace(/(?:으로|로|에)$/, '')
+    .trim()
+  if (!c || c.length > 20) return null
+  const text = `방금 적은 돈 ${josa(c, '으로/로')} 고쳐 줘`
+  return planCommand(text, ctx)?.kind === 'money-fix' ? text : null
+}
+
+/** D-905 돈을 적은 바로 뒤의 고치는 말 — '그거 3만 원으로 고쳐 줘 · 날짜 어제로 바꿔 줘 · 그거 어제 쓴 거야 · 3만 원이야 · 식비로 바꿔 줘' */
+function recentMoneySay(t: string, ctx: PlanContext): string | null {
+  const b = t
+    .replace(/[.!~]+$/, '')
+    .trim()
+    .replace(/^(?:그거|그것|그건|이거|이건|방금\s*거|아까\s*거|그\s*돈|그\s*비용|그\s*매출)(?:은|는|도)?\s*/, '')
+  let m: RegExpExecArray | null
+  let core = ''
+  if ((m = /^(.+?)\s*(?:으로|로)?\s*(?:고쳐|바꿔|수정해|변경해|정정해)\s*(?:줘요|줘|주세요|줄래)?$/.exec(b))) core = m[1]
+  else if ((m = /^(.+?)\s*(?:쓴|산|낸|받은|들어온|결제한|나간)\s*(?:거|것)(?:야|예요|이에요|였어|였어요|임)?$/.exec(b))) core = m[1]
+  else if ((m = /^(.+?)(?:이었어요|였어요|이었어|였어|이에요|예요|이야|야)$/.exec(b))) core = m[1]
+  if (!core) return null
+  // '금액 · 날짜 · 분류' 처럼 무엇을 고칠지 앞에 붙인 말은 돈 고치기가 뗀다
+  return moneyFixSay(core.replace(/^(?:금액|액수|날짜|날|분류|종류|이름|항목)(?:을|를|은|는)?\s+/, ''), ctx)
+}
+
+/** D-905 할 일을 넣은 바로 뒤 업체를 바꾸라는 말 — '그거 다움에너지로 바꿔 줘 · 업체 다움에너지로 고쳐 줘 · 그 미팅 다움에너지로 바꿔 줘'(업체 이름 하나뿐일 때) */
+function todoClientWord(t: string, ctx: PlanContext): string | null {
+  const m = /^(?:(?:그거|그것|이거|그\s*(?:일정|약속|미팅|할\s*일))\s*)?(?:(?:업체|고객사?|회사|거래처)(?:를|을|는)?\s+)?(\S+?)\s*(?:으로|로)\s*(?:바꿔|고쳐|옮겨|변경해|수정해)\s*(?:줘요|줘|주세요|줄래)?\s*[.!~]*$/.exec(t)
+  if (!m) return null
+  const ids = findClients(m[1], ctx.clients, ctx.aliases ?? {})
+  return ids.length === 1 ? (ctx.clients.find((c) => c.id === ids[0])?.companyName ?? null) : null
 }
 
 /**
@@ -259,6 +309,15 @@ export function followUp(raw: string, last: LastSay | null, now: number, ctx: Fo
   if (cores) {
     // D-904 앞 말이 할 일 넣기였고 때를 고쳐 말한 것('아니 4시로 · 3시 말고 4시 · 아니 모레') — 방금 넣은 할 일의 시각 · 날짜를 고친다(그 줄을 보여 주고 한 번 누르게).
     //   때가 아닌 것을 고친 말('아니 다움에너지')은 예전처럼 다시 하지 않는다
+    // D-905 앞 말이 돈 적기였으면 고쳐 말한 금액 · 날짜 · 이름 · 분류로 그 돈을 고친다(한 번 누르게 · 다시 적지 않는다)
+    if (lastPlan?.kind === 'money-write' || lastPlan?.kind === 'money-fix') {
+      for (const core of cores) {
+        if (FIX_NOT.test(core)) return null
+        const say = moneyFixSay(core, ctx)
+        if (say) return { text: say, why: 'fix', confirm: true }
+      }
+      return null
+    }
     if (lastPlan?.kind === 'todo') {
       for (const core of cores) {
         if (FIX_NOT.test(core)) return null
@@ -270,7 +329,7 @@ export function followUp(raw: string, last: LastSay | null, now: number, ctx: Fo
         }
         const text = `방금 넣은 할 일 ${/(?:으로|로)$/.test(core) ? core : josa(core, '으로/로')} 바꿔 줘`
         const plan = planCommand(text, ctx)
-        if (plan?.kind === 'todo-edit' && plan.cmd.recent === true && !plan.cmd.all && (!!plan.cmd.time || !!plan.cmd.to)) return { text, why: 'fix', confirm: true }
+        if (plan?.kind === 'todo-edit' && plan.cmd.recent === true && !plan.cmd.all && (!!plan.cmd.time || !!plan.cmd.to || plan.cmd.action === 'client')) return { text, why: 'fix', confirm: true }
       }
       return null
     }
@@ -318,6 +377,20 @@ export function followUp(raw: string, last: LastSay | null, now: number, ctx: Fo
   const lastClient = lastIds.length === 1 ? ctx.clients.find((c) => c.id === lastIds[0]) : undefined
   const mine = planCommand(t, ctx)
   // ⑦ (D-904) 할 일을 넣은 바로 뒤의 '그거 4시로 바꿔 줘 · 모레로 옮겨 줘 · 그 미팅 중요 표시해 줘' — 방금 넣은 할 일(한 번 누르게)
+  // ⑧ (D-905) 돈을 적은 바로 뒤의 고치는 말 — '그거 3만 원으로 고쳐 줘 · 그거 어제 쓴 거야 · 3만 원이야'
+  if (depth === 0 && (lastPlan?.kind === 'money-write' || lastPlan?.kind === 'money-fix') && (!mine || mine.kind === 'todo-edit')) {
+    const say = recentMoneySay(t, ctx)
+    if (say) return { text: say, why: 'refer', confirm: true }
+  }
+  // ⑦-2 (D-905) 할 일을 넣은 바로 뒤 '그거 다움에너지로 바꿔 줘 · 업체 다움에너지로 고쳐 줘'
+  if (depth === 0 && lastPlan?.kind === 'todo') {
+    const to = todoClientWord(t, ctx)
+    if (to) {
+      const again = ctx.todoPending ? pendingTodoSay(to, last, lastPlan, ctx) : `방금 넣은 할 일 ${josa(to, '으로/로')} 바꿔 줘`
+      const plan = again ? planCommand(again, ctx) : null
+      if (again && (ctx.todoPending ? plan?.kind === 'todo' : plan?.kind === 'todo-edit' && plan.cmd.action === 'client')) return { text: again, why: 'refer', confirm: true }
+    }
+  }
   if (depth === 0 && ctx.todoPending) {
     // 아직 넣지 않았으면 그 판의 때를 고친다('그거 4시로 바꿔 줘 · 모레로 옮겨 줘') — 표시 · 끝내기는 넣은 뒤의 일이라 받지 않는다
     const said = recentTodoSay(t, lastPlan, mine, ctx)

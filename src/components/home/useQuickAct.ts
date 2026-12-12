@@ -17,8 +17,8 @@ import { won } from '../../services/command/types'
 import { useToast } from '../ui/toastContext'
 import { useSettingAct } from './useSettingAct'
 
-export type QuickPlan = Extract<CommandPlan, { kind: 'memo' | 'money-write' | 'undo' | 'setting' | 'refuse' | 'nav' | 'account' }>
-export const isQuickPlan = (p: CommandPlan | null): p is QuickPlan => !!p && (p.kind === 'memo' || p.kind === 'money-write' || p.kind === 'undo' || p.kind === 'setting' || p.kind === 'refuse' || p.kind === 'nav' || p.kind === 'account')
+export type QuickPlan = Extract<CommandPlan, { kind: 'memo' | 'money-write' | 'money-fix' | 'undo' | 'setting' | 'refuse' | 'nav' | 'account' }>
+export const isQuickPlan = (p: CommandPlan | null): p is QuickPlan => !!p && (p.kind === 'memo' || p.kind === 'money-write' || p.kind === 'money-fix' || p.kind === 'undo' || p.kind === 'setting' || p.kind === 'refuse' || p.kind === 'nav' || p.kind === 'account')
 
 export interface QuickActState {
   q: string
@@ -60,6 +60,8 @@ export function useQuickAct(deps: { clientName: (id: string) => string; onRecord
   const run = async (raw: string, plan: QuickPlan, confirmed = false): Promise<void> => {
     const q = raw.trim()
     const today = todayLocalDate()
+    // D-905 아직 안 적은 판(쓴 돈으로 적기 · 들어온 돈으로 적기)을 고쳐 말한 것이면 그 판을 고친다 — 지우기 전에 잡아 둔다
+    const wasPending = plan.kind === 'money-fix' ? pending.current : null
     pending.current = null
     pendingAct.current = null
     if (plan.kind === 'account') {
@@ -107,6 +109,10 @@ export function useQuickAct(deps: { clientName: (id: string) => string; onRecord
       const result = refuseResult(plan.cmd, plan.cmd.clientId ? depsRef.current.clientName(plan.cmd.clientId) : '')
       setState({ q, result, busy: false })
       speakResult(result.title)
+      return
+    }
+    if (plan.kind === 'money-fix') {
+      await fixMoney(q, plan.cmd, wasPending, today)
       return
     }
     if (plan.kind === 'money-write' && plan.cmd.ask) {
@@ -213,6 +219,112 @@ export function useQuickAct(deps: { clientName: (id: string) => string; onRecord
       return
     }
     await writeMoney(q, plan.cmd, today)
+  }
+
+  /**
+   * D-905 방금 적은 돈 고치기 — '아니 3만 원 · 그거 어제 쓴 거야 · 그거 식비로 바꿔 줘'(이어 묻기가 '방금 적은 돈 …으로 고쳐 줘' 로 넘긴다).
+   * 아직 안 적은 판이 떠 있으면 그 판을 고쳐 다시 띄운다(아무것도 적지 않는다).
+   * 적은 뒤면 하루 안에 적은 가장 최근 돈 한 줄(가리켜 이어받은 것은 10분 안)을 같은 id 로 고쳐 저장하고 [되돌리기] — 이어받은 말은 '전 → 후' 를 보여 주고 한 번 누르게.
+   * 매출 · 비용 화면의 저장 함수 그대로(saveExpense · saveIncome — 새 저장 길을 만들지 않는다).
+   */
+  const fixMoney = async (q: string, f: Extract<QuickPlan, { kind: 'money-fix' }>['cmd'], was: Extract<QuickPlan, { kind: 'money-write' }>['cmd'] | null, today: string) => {
+    const { moneyFixCategory } = await import('../../services/command/writeCommand')
+    const { COST_CATEGORY_LABEL, INCOME_CATEGORY_LABEL } = await import('../../services/finance/financeCore')
+    const catLabel = (kind: 'expense' | 'income', c: string) => (kind === 'expense' ? COST_CATEGORY_LABEL[c as keyof typeof COST_CATEGORY_LABEL] : INCOME_CATEGORY_LABEL[c as keyof typeof INCOME_CATEGORY_LABEL]) ?? '기타'
+    const what = (kind: 'expense' | 'income') => (kind === 'expense' ? '쓴 돈' : '들어온 돈')
+    const fail0 = (title: string, notes: string[] = []) => setState({ q, busy: false, result: { kind: 'money-fix', ok: false, title, heard: [f.heard], rows: [], ...(notes.length ? { notes } : {}), links: [{ label: '매출 · 비용 열기', path: '/money' }], aiText: '' } })
+    if (was && (!f.noun || f.noun === was.kind)) {
+      // 아직 안 적은 판 — 그 판을 고쳐 다시 띄운다
+      const category = f.catWord ? moneyFixCategory(f.catWord, was.kind) : null
+      if (f.catWord && !f.name && !category) return fail0(`'${f.catWord}' 는 ${what(was.kind)}의 분류에 없어요 — 매출 · 비용 화면에서 골라 주세요`)
+      const c = { ...was, amount: f.amount ?? was.amount, date: f.date ?? was.date, name: f.name ?? was.name, category: category ?? was.category, ask: true }
+      pending.current = c
+      setState({
+        q,
+        busy: false,
+        result: {
+          kind: 'money-write',
+          ok: true,
+          title: `${c.name} ${won(c.amount)} — ${what(c.kind)}으로 적을까요?`,
+          heard: ['고쳐 말한 것으로 다시'],
+          rows: [
+            { label: '이름', value: c.name },
+            { label: '금액', value: won(c.amount), strong: true },
+            { label: '날짜 · 분류', value: `${c.date === today ? '오늘' : md(c.date)} · ${catLabel(c.kind, c.category)}` },
+            ...(c.clientId ? [{ label: '업체', value: depsRef.current.clientName(c.clientId) }] : []),
+          ],
+          actions: [{ id: 'write', label: c.kind === 'expense' ? '쓴 돈으로 적기' : '들어온 돈으로 적기', primary: true }],
+          links: [{ label: '매출 · 비용 열기', path: '/money' }],
+          aiText: '',
+        },
+      })
+      return
+    }
+    setState({ q, result: null, busy: true })
+    try {
+      const store = await import('../../services/finance/financeStore')
+      const [expenses, incomes] = await Promise.all([f.noun === 'income' ? Promise.resolve([]) : store.listExpenses(ws), f.noun === 'expense' ? Promise.resolve([]) : store.listIncomes(ws)])
+      const now = Date.now()
+      // 가리켜 이어받은 것은 방금(10분 안) 적은 것만 · 분명히 '방금 적은 돈' 이라고 한 말은 하루 안
+      const within = f.ask ? 10 * 60_000 : 86_400_000
+      const rows = [...expenses.map((e) => ({ kind: 'expense' as const, e })), ...incomes.map((e) => ({ kind: 'income' as const, e }))]
+        .filter((r) => {
+          // 앞날로 적힌 만든 때(다른 기기 시계)는 '방금' 이 아니다
+          const age = now - Date.parse(r.e.createdAt)
+          return age >= -60_000 && age <= within
+        })
+        .sort((a, b) => b.e.createdAt.localeCompare(a.e.createdAt))
+      const hit = rows[0]
+      if (!hit) return fail0(`고칠 돈을 찾지 못했어요 — ${f.ask ? '10분' : '하루'} 안에 적은 ${f.noun === 'income' ? '들어온 돈' : f.noun === 'expense' ? '쓴 돈' : '쓴 돈 · 들어온 돈'}이 없어요`, ['매출 · 비용 화면에서 그 줄을 눌러 고칠 수 있어요'])
+      const before = hit.e
+      if (f.amount !== undefined && hit.kind === 'expense' && (before as { currency?: string }).currency && (before as { currency?: string }).currency !== 'KRW') return fail0('달러로 적은 비용은 매출 · 비용 화면에서 고쳐 주세요')
+      const category = f.catWord ? moneyFixCategory(f.catWord, hit.kind) : null
+      if (f.catWord && !f.name && !category) return fail0(`'${f.catWord}' 는 ${what(hit.kind)}의 분류에 없어요 — 매출 · 비용 화면에서 골라 주세요`)
+      const after = { ...before, amount: f.amount ?? before.amount, date: f.date ?? before.date, name: f.name ?? before.name, category: category ?? before.category } as typeof before
+      const diff: { label: string; value: string; strong?: boolean }[] = []
+      if (after.name !== before.name) diff.push({ label: '이름', value: `${before.name} → ${after.name}` })
+      if (after.amount !== before.amount) diff.push({ label: '금액', value: `${won(before.amount)} → ${won(after.amount)}`, strong: true })
+      if (after.date !== before.date) diff.push({ label: '날짜', value: `${before.date === today ? '오늘' : md(before.date)} → ${after.date === today ? '오늘' : md(after.date)}` })
+      if (after.category !== before.category) diff.push({ label: '분류', value: `${catLabel(hit.kind, before.category)} → ${catLabel(hit.kind, after.category)}` })
+      const head = [{ label: '고칠 줄', value: `${before.name} ${won(before.amount)} · ${before.date === today ? '오늘' : md(before.date)}` }]
+      if (!diff.length) {
+        setState({ q, busy: false, result: { kind: 'money-fix', ok: true, title: `${before.name} — 이미 그렇게 적혀 있어요`, heard: [f.heard], rows: head, links: [{ label: '매출 · 비용 열기', path: '/money' }], aiText: '' } })
+        return
+      }
+      const save = (row: typeof before) => (hit.kind === 'expense' ? store.saveExpense(ws, row as typeof expenses[number]) : store.saveIncome(ws, row as typeof incomes[number]))
+      const apply = async () => {
+        setState((s) => (s ? { ...s, busy: true } : s))
+        try {
+          await save(after)
+          depsRef.current.onRecorded?.()
+          const undo = async () => {
+            await save(before)
+            depsRef.current.onRecorded?.()
+          }
+          done(
+            q,
+            { kind: 'money-fix', ok: true, title: `${what(hit.kind)}을 고쳤어요 — ${after.name} ${won(after.amount)}`, heard: [f.heard], rows: diff, notes: ['매출 · 비용 화면의 그 줄이 바뀌었어요'], links: [{ label: '매출 · 비용 열기', path: '/money' }], aiText: '' },
+            undo,
+            `${hit.kind === 'expense' ? '비용' : '매출'} 고치기 — ${after.name}`,
+          )
+        } catch (e) {
+          fail(q, e, '고치지 못했어요 — 매출 · 비용 화면에서 고쳐 주세요')
+        }
+      }
+      if (f.ask) {
+        // 가리켜 이어받은 것 — 무엇이 어떻게 바뀌는지 보여 주고 한 번 누르게(누르기 전에는 바뀌지 않는다)
+        pendingAct.current = apply
+        setState({
+          q,
+          busy: false,
+          result: { kind: 'money-fix', ok: true, title: `${before.name} — 이렇게 고칠까요?`, heard: [f.heard], rows: [...head, ...diff], notes: ['맞으면 아래 단추를 누르세요 — 누르기 전에는 바뀌지 않아요'], actions: [{ id: 'write', label: '이렇게 고치기', primary: true }], links: [], aiText: '' },
+        })
+        return
+      }
+      await apply()
+    } catch (e) {
+      fail(q, e, '방금 적은 돈을 읽지 못했어요 — 매출 · 비용 화면에서 고쳐 주세요')
+    }
   }
 
   /** 비용 · 매출 적기 */

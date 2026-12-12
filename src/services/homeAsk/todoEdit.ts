@@ -17,7 +17,7 @@ import type { JournalEntry } from '../../types/bridge'
 import { isDailyTodo, todoDoneOn } from '../journalKind'
 import { askish, negated } from '../command/spoken'
 
-export type TodoEditAction = 'done' | 'move' | 'reopen' | 'mark'
+export type TodoEditAction = 'done' | 'move' | 'reopen' | 'mark' | 'client'
 /** D-850 중요 표시 색 — services/todoMarks 의 MarkColor 와 같은 값(길잡이를 가볍게 두려고 여기 한 벌 · 시험이 같은지 본다) */
 export type TodoMarkColor = 'red' | 'orange' | 'blue' | 'green'
 export const TODO_MARK_WORD: Record<TodoMarkColor, string> = { red: '빨강', orange: '주황', blue: '파랑', green: '초록' }
@@ -43,6 +43,8 @@ export interface TodoEditCommand {
   scope: TodoEditScope
   /** '끝났어 · 다 했어' 처럼 흔한 말 — 맞는 할 일이 분명할 때만 한다(없으면 보통 물음으로) */
   casual: boolean
+  /** D-905 client — 방금 넣은 할 일을 걸 업체('방금 넣은 할 일 다움에너지로 바꿔 줘' · 이어 묻기 '아니 다움에너지') */
+  toClient?: string
   /** D-904 가리키는 말('그거 · 거기 미팅')로 이어받은 것 — 한 줄로 분명해도 바로 바꾸지 않고 그 줄을 보여 주고 한 번 누르게 한다 */
   ask?: boolean
   /** 화면에 보일 '알아들은 것' */
@@ -191,6 +193,18 @@ export function todoEditCommand(text: string, today: string, clients: readonly N
     const what = mrecent ? '방금 넣은 할 일' : mw.length ? `'${mw.join(' ')}'` : '그 업체 할 일'
     return { action: 'mark', words: mw, to: '', ...(mrecent ? { recent: true } : {}), clientId: mid, all: false, scope: 'any', casual: false, mark, heard: mark ? `${what} ${TODO_MARK_WORD[mark]} 표시` : `${what} 표시 빼기` }
   }
+  // D-905 방금 넣은 할 일의 업체 바꾸기 — '방금 넣은 할 일 다움에너지로 바꿔 줘 · 방금 넣은 거 업체 다움에너지로 고쳐 줘'
+  //   (이어 묻기가 할 일을 넣은 뒤의 '아니 다움에너지 · 그거 다움에너지로 바꿔 줘' 를 이 꼴로 넘긴다) — 업체 이름 하나뿐일 때만
+  const recentC = RECENT.exec(t)
+  if (recentC) {
+    const rem = t.replace(recentC[0], ' ').trim()
+    const vm = /^(?:(?:업체|고객사?|회사|거래처)(?:를|을|는)?\s+)?(\S+?)\s*(?:으로|로)\s*(?:바꿔|고쳐|옮겨|변경해|수정해)\s*(?:줘요|줘|주세요|줄래|놔|둬)?\s*[.!~]*$/.exec(rem)
+    const ids = vm ? findClients(vm[1], clients, aliases) : []
+    if (vm && ids.length === 1) {
+      const name = clients.find((c) => c.id === ids[0])?.companyName ?? ''
+      return { action: 'client', words: [], to: '', recent: true, toClient: ids[0], clientId: null, all: false, scope: 'any', casual: false, heard: `방금 넣은 할 일 → ${name}` }
+    }
+  }
   // D-839 '○○ 설립일 3월 5일로 바꿔 줘' 는 회사 정보를 고치라는 말이다 — 할 일 옮기기가 아니다(해를 말했으면 업체 정보 고치기가 먼저 받는다)
   if (/(?:설립일|개업일|창립일|사업자\s*(?:등록)?\s*번호)/.test(t) && /(?:바꿔|고쳐|수정|변경|정정)/.test(t)) return null
   // D-848 하루보다 짧게 미루라는 말('30분 미뤄 줘 · 한 시간 뒤로 · 오후로 미뤄 줘')은 날짜를 옮기라는 말이 아니다 — 전에는 **내일**로 옮겼다(대화가 받는다)
@@ -328,8 +342,22 @@ function postponedDue(dueDate: string, today: string): string {
 }
 
 /** 이 할 일에 줄 고친 칸 — 끝내기 · 옮기기 */
-export function todoEditPatch(cmd: Pick<TodoEditCommand, 'action' | 'to' | 'shift' | 'time' | 'mark'>, e: JournalEntry, today: string): Partial<JournalEntry> {
+/** D-905 할 일 글 속의 업체 이름을 새 업체 이름으로(글에 옛 이름이 없으면 그대로) */
+function swapName(content: string, oldName: string, newName: string): string {
+  const base = (n: string) => n.replace(/\(주\)|㈜|주식회사/g, '').trim()
+  for (const o of [oldName, base(oldName)]) if (o.length >= 2 && content.includes(o)) return content.replace(o, newName).slice(0, 200)
+  return content
+}
+
+export function todoEditPatch(cmd: Pick<TodoEditCommand, 'action' | 'to' | 'shift' | 'time' | 'mark' | 'toClient'>, e: JournalEntry, today: string, names?: (id: string) => string): Partial<JournalEntry> {
   if (cmd.action === 'done') return { completed: true }
+  // D-905 업체 바꾸기 — 그 할 일의 업체 칸 + 글 속의 옛 업체 이름(날짜 · 끝냄은 그대로)
+  if (cmd.action === 'client') {
+    const to = cmd.toClient ?? ''
+    if (!to) return {}
+    const content = e.clientId && names ? swapName(e.content, names(e.clientId), names(to)) : e.content
+    return { clientId: to, ...(content !== e.content ? { content } : {}) }
+  }
   if (cmd.action === 'reopen') return { completed: false }
   // D-850 중요 표시는 업무 일기 표가 아니라 표시 창고(todoMarks)에 — 여기서 고칠 칸은 없다
   if (cmd.action === 'mark') return {}
@@ -346,6 +374,7 @@ export function todoEditPatch(cmd: Pick<TodoEditCommand, 'action' | 'to' | 'shif
 
 /** '끝냈어요' · '내일로 옮겼어요' · '12/12로 옮겼어요' */
 export function todoEditDoneText(cmd: Pick<TodoEditCommand, 'action' | 'to' | 'time' | 'mark'>, n: number, today: string, firstTo = ''): string {
+  if (cmd.action === 'client') return `할 일 ${n}개의 업체를 바꿨어요`
   if (cmd.action === 'mark') return cmd.mark ? `할 일 ${n}개에 ${TODO_MARK_WORD[cmd.mark]} 표시를 달았어요` : `할 일 ${n}개의 표시를 뺐어요`
   if (cmd.action === 'done') return `할 일 ${n}개를 끝냈어요`
   if (cmd.action === 'reopen') return `할 일 ${n}개를 다시 열었어요`
