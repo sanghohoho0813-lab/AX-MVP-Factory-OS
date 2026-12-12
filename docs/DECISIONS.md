@@ -14398,3 +14398,7 @@ qa:assistant 181 · qa:assist 124 · qa:chat 78 · qa:modchat 30 · qa:stream 25
 [바로 하기 1] 로 할 일 한 줄 · [바로 하기 2] 의 내일 일정에 방금 넣은 미팅 · 새로 고쳐도 단추 0 · AI 부름 1 · 사진 확인). 받는 양: 로그인 화면 31개 그대로(11 + 20).
 실제 AI 가 여러 걸음으로 나눠 주는지는 재지 못했다(가짜 공급자 답으로 화면 흐름만).
 
+**넓은 점검(2026-12-12 · D-902 · 커밋 052cfb8 · 작업 사본)** — 19단계 모두 녹색: tsc · oxlint · test:all · 빌드 · qa:wording 6 · qa:voicecmd 259 · qa:voicetodo 40 · qa:homeask 112 ·
+qa:assistant 181 · qa:assist 124 · qa:chat 78 · qa:stream 25 · qa:guide 72 · qa:chars 149 · qa:todos 97 · qa:phone 185 · qa:custwalk 35 · qa:pilot 516 · qa:db PASS 1,829 / FAIL 0.
+재지 못한 것: 실제 운영 계정 · 실제 AI 답(여러 걸음은 가짜 공급자 답으로 화면 흐름만).
+
