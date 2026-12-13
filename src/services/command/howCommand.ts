@@ -98,6 +98,8 @@ const TOPICS: readonly Topic[] = [
   { key: 'fn-arrange', path: '/', heard: '화면 꾸미는 법', re: /(화면\s*꾸미|칸\s*순서|칸\s*숨기|배치).{0,10}(어떻게|하려면|법|바꾸|해|하나)/, strict: true },
   { key: 'fn-export', path: '/settings', heard: '내 자료 내려받는 법', re: /(내\s*자료|자료|데이터|백업).{0,10}(내려받|다운|받으려|받아|저장|내보내)|백업.{0,8}(어떻게|하려면|법|해)/, says: ['백업 받아 줘'], strict: true },
   { key: 'fn-search', path: '/', heard: '찾는 법', re: /(찾기|검색).{0,8}(어떻게|하려면|법|어디|하나|해)/, strict: true },
+  // D-906 먼저 알려 주기 켜는 법('알림 어떻게 켜 · 아침에 알림 받으려면')
+  { key: 'fn-notify', path: '/settings?focus=notify', heard: '먼저 알려 주기 켜는 법', re: /(알림|푸시|푸쉬).{0,8}(켜|받|오게|설정)|(?:아침|미리|먼저)\s*(?:마다\s*)?알려\s*주/, says: ['알림 켜 줘', '아침마다 알려 줘'], strict: true },
   { key: 'fn-bell', path: '/', heard: '알림 보는 곳', re: /알림.{0,8}(어디|보려|봐|확인|보나)/, says: ['알림 뭐 있어'], strict: true },
   { key: 'fn-today-notices', path: '/?notices=1', heard: '고객에게 보낼 안내', re: /(보낼\s*안내|안내\s*문자)(?:은|는|를|을)?\s*.{0,10}(어디|보려|봐|확인|어떻게)|(?:고객|업체|대표님?)(?:한테|에게|께)\s*(?:문자|카톡|연락|안내).{0,8}(어떻게|하려면|법)/, says: ['오늘 보낼 안내 뭐 있어', '○○ 보낼 문구 줘'], strict: true },
   { key: 'fn-ask-voice', path: '/', heard: '답을 소리로 듣는 법', re: /(소리로|읽어\s*주|음성으로\s*듣).{0,10}(켜|어떻게|하려면|법|듣|끄)/, says: ['답은 소리로 읽어 줘'], strict: true },

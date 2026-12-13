@@ -1,0 +1,195 @@
+/**
+ * D-906 먼저 알려 주기 — 언제 무엇을 알릴지(순수 함수 · 화면 · 저장 · 브라우저 0).
+ *
+ * 대표(2026-12-13): "ChatGPT 는 답을 주고, 이 OS 는 일을 끝낸다 — 매일 열게 하는 장치." 첫 단계는 OS 가 먼저 찾아가는 것.
+ *  - 아침 한 장 — 정한 시각(기본 8:30)부터 네 시간 안에 하루 한 번. 글은 '오늘 브리핑해 줘' 한 장의 머리 글 그대로(숫자만 · 이름 0 — briefResult).
+ *    잡힌 일이 하나도 없는 날은 보내지 않는다(알림이 귀찮아 꺼 버리지 않게).
+ *  - 시각을 적은 오늘 할 일('오후 3시 한솔테크 미팅') · 오늘 업체 약속('2차 미팅 · 오후 2시') — 그 시각 n분 전에 한 번.
+ *    알릴 때가 된 뒤에 적거나 고친 것은 알리지 않는다(방금 적은 3시 미팅을 2시 55분에 또 알리지 않게).
+ *    같은 업체 · 같은 시각의 할 일과 약속은 한 번만.
+ *  - 앱 아이콘 숫자 = 늦은 할 일 + 오늘 남은 할 일(매일 하는 일은 빼고 — 브리핑과 같은 셈).
+ *  - 보낸 것은 열쇠(id)로 기억한다 — 열쇠에 날짜 · 시각이 들어 있어 시각을 바꾸면 새로 알린다.
+ */
+import type { JournalEntry } from '../../types/bridge'
+import { isDailyTodo } from '../journalKind'
+import type { NotifyPref } from '../../lib/notifyPref'
+
+export interface NotifyClient {
+  id: string
+  companyName: string
+  nextAction?: string
+  nextActionDueDate?: string
+  archivedAt?: string | null
+  updatedAt?: string
+}
+
+export interface NotifyItem {
+  /** 보낸 것 기억 열쇠(날짜 · 시각 포함) */
+  id: string
+  title: string
+  body: string
+  /** 누르면 갈 곳 */
+  url: string
+  /** 같은 열쇠의 알림은 겹치지 않고 바뀐다(여러 탭 · 다시 알림) */
+  tag: string
+}
+
+export interface NotifyInput {
+  /** 지금(이 기기 시각) */
+  now: Date
+  /** 오늘 YYYY-MM-DD(이 기기 날짜) */
+  today: string
+  entries: readonly JournalEntry[]
+  clients: readonly NotifyClient[]
+  pref: NotifyPref
+  /** 오늘 이미 보낸 열쇠 */
+  sent: ReadonlySet<string>
+  /** 아침 한 장 머리 글('오늘 브리핑해 줘' 한 장과 같은 글) — 잡힌 일이 없으면 quiet */
+  brief: { title: string; quiet: boolean } | null
+}
+
+/** 한 번에 띄우는 알림 수(처음 켰을 때 줄줄이 뜨지 않게) */
+export const NOTIFY_MAX_AT_ONCE = 3
+/** 아침 한 장을 보내는 동안(정한 시각부터) — 늦게 연 날도 점심 전까지는 */
+export const MORNING_WINDOW_MIN = 240
+export const MORNING_URL = `/?ask=${encodeURIComponent('오늘 브리핑해 줘')}`
+
+const WORD = '(오전|오후|아침|저녁|낮|밤|새벽)'
+const KR_CLOCK = new RegExp(`^(?:${WORD}\\s*)?(\\d{1,2})\\s*시(?!간)(?:\\s*(반|(\\d{1,2})\\s*분))?`)
+const HH_MM = /^(\d{1,2}):(\d{2})(?!\d)/
+/** 할 일 글 맨 앞 시각(동안 '3시~5시' 포함) — 떼고 남은 글이 알림 글 */
+const HEAD_CLOCK = new RegExp(`^(?:${WORD}\\s*)?\\d{1,2}\\s*시(?!간)(?:\\s*(?:반|\\d{1,2}\\s*분))?(?:\\s*[~∼-]\\s*(?:${WORD}\\s*)?\\d{1,2}\\s*시(?:\\s*(?:반|\\d{1,2}\\s*분))?)?\\s*|^\\d{1,2}:\\d{2}(?:\\s*[~∼-]\\s*\\d{1,2}:\\d{2})?\\s*`)
+/** 업체 약속 글 끝 시각('2차 미팅 · 오후 2시' — 다음 할 일 칸이 쓰는 꼴) */
+const TAIL_CLOCK = new RegExp(`\\s*·\\s*((?:${WORD}\\s*)?\\d{1,2}\\s*시(?:\\s*(?:반|\\d{1,2}\\s*분))?)\\s*$`)
+
+/**
+ * 때 말 · 시 · 분 → 하루 안의 분(0 ~ 1439). 때 말이 없는 1 ~ 7시는 오후로 읽는다(업무 약속 — '3시 미팅' 은 오후 3시).
+ * 읽을 수 없는 시각이면 null.
+ */
+export function clockOf(word: string | undefined, h: number, m: number): number | null {
+  if (!Number.isFinite(h) || !Number.isFinite(m) || h < 0 || h > 24 || m < 0 || m > 59) return null
+  let hh = h
+  if (word === '오전' || word === '아침' || word === '새벽') {
+    if (hh === 12) hh = 0
+  } else if (word === '오후' || word === '저녁' || word === '밤') {
+    // '밤 12시' 는 오늘이 끝나는 때 — 오늘 알릴 시각이 아니다
+    if (word === '밤' && hh === 12) return null
+    if (hh < 12) hh += 12
+  } else if (word === '낮') {
+    if (hh < 6) hh += 12
+  } else if (hh >= 1 && hh <= 7) hh += 12
+  if (hh >= 24) return null
+  return hh * 60 + m
+}
+
+function readClock(text: string): number | null {
+  const t = String(text ?? '').trim()
+  const hm = HH_MM.exec(t)
+  if (hm) {
+    const h = Number(hm[1])
+    const m = Number(hm[2])
+    return h <= 23 && m <= 59 ? h * 60 + m : null
+  }
+  const k = KR_CLOCK.exec(t)
+  if (!k) return null
+  return clockOf(k[1], Number(k[2]), k[3] === '반' ? 30 : k[4] ? Number(k[4]) : 0)
+}
+
+/** 할 일 글 맨 앞 시각('오후 3시 한솔테크 미팅' → 900) — 없으면 null */
+export const todoClock = (content: string): number | null => readClock(content)
+
+/** 할 일 글에서 맨 앞 시각을 뗀 글 */
+export const withoutClock = (content: string): string => String(content ?? '').replace(HEAD_CLOCK, '').trim()
+
+/** 업체 약속 글 끝 시각('2차 미팅 · 오후 2시' → 840 · 글은 '2차 미팅') */
+export function meetClock(nextAction: string): { clock: number; base: string } | null {
+  const m = TAIL_CLOCK.exec(String(nextAction ?? ''))
+  if (!m) return null
+  const clock = readClock(m[1])
+  return clock === null ? null : { clock, base: nextAction.slice(0, m.index).trim() }
+}
+
+/** 600 → '오전 10시' · 870 → '오후 2시 30분' · 720 → '낮 12시' */
+export function clockLabel(min: number): string {
+  const h = Math.floor(min / 60)
+  const m = min % 60
+  const word = h < 12 ? '오전' : h === 12 ? '낮' : '오후'
+  const hh = h > 12 ? h - 12 : h === 0 ? 12 : h
+  return `${word} ${hh}시${m ? ` ${m}분` : ''}`
+}
+
+/** 잠금 화면에 뜨는 글 — 전화 · 휴대폰 번호는 가린다(D-767 사람 번호는 결과 줄에만) */
+export const lockSafe = (s: string): string => s.replace(/(?:\+?82[-\s]?0?|0)\d{1,2}[-\s.]?\d{3,4}[-\s.]?\d{4}/g, '(번호)')
+
+/** 업체 이름 견주기 — '(주) · 주식회사 · 띄어쓰기' 빼고('한솔테크 미팅' 에 '한솔테크(주)' 가 이미 들어 있다) */
+const squash = (s: string): string => s.replace(/\(주\)|㈜|주식회사|\(유\)|유한회사|\s/g, '')
+const minutesOf = (d: Date): number => d.getHours() * 60 + d.getMinutes()
+const hhmmMin = (s: string): number | null => {
+  const m = /^(\d{2}):(\d{2})$/.exec(s)
+  return m ? Number(m[1]) * 60 + Number(m[2]) : null
+}
+/** 오늘 그 분(하루 안의 분)의 시각 */
+const atToday = (now: Date, min: number): number => new Date(now.getFullYear(), now.getMonth(), now.getDate(), Math.floor(min / 60), min % 60).getTime()
+const stamp = (iso: string | undefined | null): number => {
+  const t = iso ? Date.parse(iso) : NaN
+  return Number.isFinite(t) ? t : 0
+}
+
+/** 앱 아이콘 숫자 — 늦은 할 일 + 오늘 남은 할 일(매일 하는 일 빼고) */
+export function badgeCountOf(entries: readonly JournalEntry[], today: string): number {
+  return entries.filter((e) => e.entryType === 'follow_up' && !e.completed && !isDailyTodo(e) && !!e.dueDate && e.dueDate <= today).length
+}
+
+/** 지금 띄울 알림(이미 보낸 것 빼고 · 이른 것부터 · 한 번에 셋까지) */
+export function planNotices(inp: NotifyInput): NotifyItem[] {
+  const { now, today, pref, sent } = inp
+  if (!pref.on) return []
+  const nowMin = minutesOf(now)
+  const out: NotifyItem[] = []
+
+  // ① 아침 한 장
+  const morning = hhmmMin(pref.morning)
+  const morningId = `morning:${today}`
+  if (morning !== null && inp.brief && !inp.brief.quiet && nowMin >= morning && nowMin < morning + MORNING_WINDOW_MIN && !sent.has(morningId)) {
+    out.push({ id: morningId, title: '오늘 아침 한 장', body: inp.brief.title, url: MORNING_URL, tag: 'axmvp-morning' })
+  }
+
+  // ② 시각을 적은 오늘 할 일 · 업체 약속 — n분 전
+  const ahead = pref.ahead
+  if (ahead > 0) {
+    const names = new Map(inp.clients.map((c) => [c.id, c.companyName]))
+    const due: (NotifyItem & { clock: number })[] = []
+    const taken = new Set<string>()
+    const inWindow = (clock: number) => nowMin >= clock - ahead && nowMin < clock
+    const fresh = (touched: number, clock: number) => touched > 0 && touched > atToday(now, clock - ahead)
+    for (const e of inp.entries) {
+      if (e.entryType !== 'follow_up' || e.completed || e.dueDate !== today || isDailyTodo(e)) continue
+      const clock = todoClock(e.content)
+      if (clock === null) continue
+      if (e.clientId) taken.add(`${e.clientId}:${clock}`)
+      if (!inWindow(clock) || fresh(stamp(e.updatedAt || e.createdAt), clock)) continue
+      const id = `todo:${e.id}:${today}:${clock}`
+      if (sent.has(id)) continue
+      const rest = withoutClock(e.content) || '할 일'
+      const name = e.clientId ? (names.get(e.clientId) ?? '') : ''
+      const who = name && !squash(rest).includes(squash(name)) ? ` · ${name}` : ''
+      due.push({ id, title: `${clock - nowMin}분 뒤 · ${clockLabel(clock)}`, body: lockSafe(`${rest}${who}`).slice(0, 80), url: '/', tag: `axmvp-todo-${e.id}`, clock })
+    }
+    for (const c of inp.clients) {
+      if (c.archivedAt || !c.nextAction || c.nextActionDueDate !== today) continue
+      const meet = meetClock(c.nextAction)
+      if (!meet || taken.has(`${c.id}:${meet.clock}`)) continue
+      if (!inWindow(meet.clock) || fresh(stamp(c.updatedAt), meet.clock)) continue
+      const id = `meet:${c.id}:${today}:${meet.clock}`
+      if (sent.has(id)) continue
+      due.push({ id, title: `${meet.clock - nowMin}분 뒤 · ${clockLabel(meet.clock)}`, body: lockSafe(`${c.companyName}${meet.base ? ` · ${meet.base}` : ''}`).slice(0, 80), url: `/ops/clients/${encodeURIComponent(c.id)}`, tag: `axmvp-meet-${c.id}`, clock: meet.clock })
+    }
+    due.sort((a, b) => a.clock - b.clock)
+    for (const d of due) {
+      const { clock: _clock, ...item } = d
+      void _clock
+      out.push(item)
+    }
+  }
+  return out.slice(0, NOTIFY_MAX_AT_ONCE)
+}

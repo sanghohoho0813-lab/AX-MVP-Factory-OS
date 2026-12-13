@@ -130,6 +130,7 @@ export const COMMON_DO_SAYS = [
   '오늘 할 일 뭐 있어',
   '오늘 브리핑해 줘',
   '내일 준비해 줘',
+  '알림 켜 줘',
 ]
 /** D-899 '시킬 말' 한 줄 — 오늘 대화창 · 오른쪽 AI 도우미(직접 묻기 · 자유 대화)의 지시문 끝에 붙는다 */
 const DO_SAY_RULE = [
@@ -201,6 +202,7 @@ export const ASSISTANT_DO_SAYS = [
   '오늘 브리핑해 줘',
   '내일 준비해 줘',
   '일정 열어 줘',
+  '알림 켜 줘',
 ]
 
 export const ASSISTANT_INSTRUCTION = [

@@ -55,6 +55,7 @@ import { LayoutCloudSync } from './LayoutCloudSync'
 import { useAiAssistAccess } from '../../auth/ownerAiAccess'
 import { setAllowedProviders, setCheapOnly } from '../../services/aiAssist/store'
 import { setFailReportOn } from '../../services/aiAssist/failReport'
+import { useNotifier } from './useNotifier'
 
 function PilotRouteGuard({ pathname, children }: { pathname: string; children: React.ReactNode }) {
   const pilot = useIsPilot()
@@ -161,6 +162,8 @@ export function AppShell() {
   useEffect(() => {
     void loadBrand(brandWorkspace).catch(() => {})
   }, [brandWorkspace])
+  // D-906 먼저 알려 주기 — 설정을 켠 기기에서만 알림 조각을 받아 돌린다(대표가 팀장 화면으로 볼 때 · 고객 화면 보기 동안은 돌지 않는다 — 내 일이 아니다)
+  useNotifier(brandWorkspace, !viewingPilot && !customerView)
 
   return (
     <EntitlementsProvider>

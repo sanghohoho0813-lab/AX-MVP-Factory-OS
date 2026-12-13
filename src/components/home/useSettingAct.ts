@@ -11,6 +11,8 @@ import { stopSpeaking, writeSpeakMode } from '../../lib/speakPref'
 import { TEXT_SCALES, TEXT_SCALE_META } from '../../lib/uiTextScale'
 import { UI_THEMES, themeMeta } from '../../lib/uiTheme'
 import { writeVoiceTodoMode } from '../../lib/voiceTodoPref'
+import { notifyPermission, readNotifyPref, writeNotifyPref } from '../../lib/notifyPref'
+import { disableNotify, enableNotify } from '../../services/notify/notifyShow'
 import type { CommandResult } from '../../services/command/types'
 import type { SettingCommand } from '../../services/command/writeCommand'
 import { AppearanceContext } from '../ui/appearance'
@@ -23,6 +25,8 @@ export interface SettingDone {
 }
 
 const LINK = { label: '설정 열기', path: '/settings' }
+/** D-906 알림 설정 줄로 */
+const NOTIFY_LINK = { label: '알림 설정 열기', path: '/settings?focus=notify' }
 const card = (c: SettingCommand, title: string, extra: Partial<CommandResult> = {}): CommandResult => ({ kind: 'setting', ok: true, title, heard: [c.heard], rows: [], notes: ['설정 › 계정 · 보기에서도 바꿀 수 있어요'], links: [LINK], aiText: '', ...extra })
 
 export function useSettingAct(): (c: SettingCommand) => SettingDone {
@@ -76,9 +80,40 @@ export function useSettingAct(): (c: SettingCommand) => SettingDone {
       setNavSize({ mode: want, width: prev.width })
       return { result: card(c, c.value === 'fold' ? '왼쪽 메뉴를 접었어요(아이콘만)' : '왼쪽 메뉴를 펼쳤어요', { notes: ['PC 화면의 왼쪽 메뉴예요(휴대폰은 아래 메뉴)'], links: [] }), undo: async () => setNavSize(prev), undoLabel: '왼쪽 메뉴 접기 · 펼치기' }
     }
+    if (c.key === 'notify') return notifyAct(c)
     writeSpeakMode(c.value)
     // D-805 끄라는 말은 읽던 것도 그 자리에서 멈춘다('그만 읽어')
     if (c.value === 'off') stopSpeaking()
     return { result: card(c, c.value === 'on' ? '이제 시킨 일의 답을 소리로 읽어 드려요' : '답을 소리로 읽지 않아요') }
   }
+}
+
+/**
+ * D-906 먼저 알려 주기 — 말로 켜고 끈다. 켜는 말은 그 자리에서 브라우저 허락을 묻는다(말한 순간 · 처음 한 번).
+ * 묻는 창을 못 띄운 브라우저 · 막아 둔 브라우저는 설정 줄로 데려간다(모자란 한 가지 — [켬] 한 번).
+ */
+function notifyAct(c: Extract<SettingCommand, { key: 'notify' }>): SettingDone {
+  const pref = readNotifyPref()
+  const perm = notifyPermission()
+  const rows = [
+    { label: '아침 한 장', value: pref.morning ? `아침 ${pref.morning.replace(/^0/, '')}` : '끔' },
+    { label: '약속 · 시각 적은 할 일', value: pref.ahead ? `${pref.ahead}분 전` : '끔' },
+  ]
+  if (c.value === 'off') {
+    if (!pref.on) return { result: card(c, '먼저 알려 주기는 이미 꺼져 있어요', { notes: undefined, links: [NOTIFY_LINK] }) }
+    disableNotify()
+    return { result: card(c, '먼저 알려 주기를 껐어요 — 이 기기로 알림이 가지 않아요', { notes: undefined, links: [NOTIFY_LINK] }), undo: async () => writeNotifyPref({ on: true }), undoLabel: '먼저 알려 주기 끄기' }
+  }
+  if (perm === 'unsupported') return { result: card(c, '이 브라우저는 알림을 받을 수 없어요', { ok: false, notes: ['안드로이드 크롬 · PC 크롬 · 엣지에서 돼요 — 아이폰은 아직 준비 중이에요'], links: [] }) }
+  if (perm === 'denied') return { result: card(c, '이 브라우저에서 알림이 막혀 있어요', { ok: false, rows: [{ label: '푸는 곳', value: '주소창 왼쪽 자물쇠 › 알림 › 허용' }], notes: ['허용으로 바꾼 뒤 설정에서 [켬] 을 한 번 누르면 돼요'], links: [NOTIFY_LINK] }) }
+  if (pref.on && perm === 'granted') return { result: card(c, '먼저 알려 주기는 이미 켜져 있어요', { rows, notes: ['시각은 설정에서 바꿀 수 있어요'], links: [NOTIFY_LINK] }) }
+  void enableNotify().catch(() => undefined)
+  if (perm === 'granted') {
+    return {
+      result: card(c, '이제 먼저 알려 드려요', { rows, notes: ['OS 를 열어 둔 동안 이 기기로 와요 · 앱 아이콘에 남은 할 일 수도 달아요'], links: [NOTIFY_LINK] }),
+      undo: async () => disableNotify(),
+      undoLabel: '먼저 알려 주기 켜기',
+    }
+  }
+  return { result: card(c, '알림을 켜고 있어요 — 브라우저가 물으면 [허용] 을 눌러 주세요', { rows, notes: ['묻는 창이 안 뜨면 설정에서 [켬] 을 한 번 눌러 주세요'], links: [{ label: '설정에서 켜기', path: NOTIFY_LINK.path }] }) }
 }

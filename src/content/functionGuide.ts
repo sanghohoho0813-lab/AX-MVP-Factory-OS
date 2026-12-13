@@ -1004,6 +1004,14 @@ export const FUNCTION_GUIDES: Readonly<Record<string, FunctionGuide>> = {
     effect: '한 번 고르면 모든 화면이 그 크기로 보여요. 다음에 열어도 그대로예요.',
     next: '줄 간격과 단추 크기도 같이 고르게 해요.',
   },
+  'fn-notify': {
+    label: '먼저 알려 주기',
+    menu: 'settings',
+    what: '켜 두면 OS 를 열어 둔 동안 아침에 오늘 한 장, 시각을 적은 할 일 · 업체 약속 30분 전에 이 기기로 먼저 알려 드려요.',
+    why: '물어봐야 답하는 게 아니라, 챙길 것을 먼저 들고 찾아가게 하려고 있어요.',
+    effect: "아침 한 장을 누르면 오늘 브리핑이 바로 열려요. 앱 아이콘에 남은 할 일 수도 달아요. '알림 켜 줘 · 아침마다 알려 줘' 라고 말해도 켜지고 '알림 꺼 줘' 로 꺼요.",
+    next: '브라우저를 닫아 둔 휴대폰에도 오게 해요.',
+  },
   'fn-whats-new': {
     label: '새로 생긴 것',
     menu: 'help',

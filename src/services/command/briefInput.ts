@@ -1,0 +1,15 @@
+/**
+ * D-772 · D-906 오늘 한 장의 재료 — '오늘 브리핑해 줘'(runner) · 아침 알림(notify)이 같은 함수로 같은 숫자를 낸다.
+ * 오늘 화면 · 보낼 안내 판 · 돈 탭이 쓰는 함수 그대로(새 계산 없음).
+ */
+import type { JournalEntry } from '../../types/bridge'
+import type { ClientOpsRecord } from '../../types/clientOps'
+import { NOTICE_KIND_WORD, outboundNotices } from '../outbound'
+import { moneyPlanOf } from '../feeStatus'
+import type { BriefInput } from './askCommand'
+
+export function briefInputOf(today: string, entries: readonly JournalEntry[], records: readonly ClientOpsRecord[], clients: BriefInput['clients'] = records): BriefInput {
+  const live = records.filter((r) => !r.archivedAt)
+  const late = live.map((r) => ({ name: r.companyName, overdue: moneyPlanOf(r, today).overdue })).filter((x) => x.overdue > 0).sort((a, b) => b.overdue - a.overdue)
+  return { today, entries, clients, notices: outboundNotices(records, today), kindWord: NOTICE_KIND_WORD, overdue: { count: late.length, sum: late.reduce((s, x) => s + x.overdue, 0), first: late[0]?.name ?? '' } }
+}

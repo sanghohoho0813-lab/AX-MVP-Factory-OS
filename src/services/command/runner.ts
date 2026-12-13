@@ -228,11 +228,10 @@ export async function runCommand(plan: CommandPlan, env: RunEnv): Promise<Comman
       result = noticeResult(outboundNotices(env.records ?? [], env.today), NOTICE_KIND_WORD)
     } else if (plan.kind === 'brief') {
       // D-772 오늘 화면 여러 칸(할 일 · 약속 · 보낼 안내 · 지난 돈)을 한 장으로 — 그 화면들이 쓰는 함수 그대로
-      const [{ briefResult }, { outboundNotices, NOTICE_KIND_WORD }, { moneyPlanOf }] = await Promise.all([import('./askCommand'), import('../outbound'), import('../feeStatus')])
+      //   D-906 재료는 아침 알림과 한 함수(briefInputOf)
+      const [{ briefResult }, { briefInputOf }] = await Promise.all([import('./askCommand'), import('./briefInput')])
       const entries = await env.loadJournal().catch(() => [] as JournalEntry[])
-      const live = (env.records ?? []).filter((r) => !r.archivedAt)
-      const late = live.map((r) => ({ name: r.companyName, overdue: moneyPlanOf(r, env.today).overdue })).filter((x) => x.overdue > 0).sort((a, b) => b.overdue - a.overdue)
-      const brief = { today: env.today, entries, clients: env.clients, notices: outboundNotices(env.records ?? [], env.today), kindWord: NOTICE_KIND_WORD, overdue: { count: late.length, sum: late.reduce((s, x) => s + x.overdue, 0), first: late[0]?.name ?? '' } }
+      const brief = briefInputOf(env.today, entries, env.records ?? [], env.clients)
       if (plan.wrap) {
         // D-866 하루 마무리 — 오늘 한 것은 한 일 돌아보기(D-801 · weekSection)와 같은 줄에서 끝낸 할 일 · 남긴 기록만(아직 안 끝낸 할 일은 '남은 것' 쪽)
         const [{ wrapResult }, { weekSection }] = await Promise.all([import('./askCommand'), import('../assistant/turn')])

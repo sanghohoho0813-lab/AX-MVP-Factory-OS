@@ -1,0 +1,160 @@
+/**
+ * D-906 먼저 알려 주기 — OS 가 열려 있는 동안 도는 작은 시계(설정을 켠 기기에서만 받는 조각).
+ *  - 30초마다 지금 띄울 알림을 고른다(notifyPlan · 이미 보낸 것 빼고) · 앱 아이콘 숫자를 맞춘다.
+ *  - 할 일 · 업체 기록은 5분마다 · 화면으로 돌아왔을 때(1분에 한 번까지) 다시 읽는다 — 오늘 화면과 같은 함수(listJournal · listClients).
+ *  - 보낸 것은 이 브라우저에 오늘 것만 기억한다(axmvp.notify.sent) — 탭이 여럿이어도 한 번(기억 + 같은 tag).
+ *  - 알림을 누르면 그 화면으로(서비스 워커가 열린 창에 알려 주거나 · 창 알림이면 그 자리에서).
+ */
+import { nowDate, todayLocalDate } from '../../lib/appClock'
+import { notifyPermission, readNotifyPref } from '../../lib/notifyPref'
+import { listJournal } from '../journalService'
+import { listClients } from '../clientOpsService'
+import { briefResult } from '../command/askCommand'
+import { briefInputOf } from '../command/briefInput'
+import type { JournalEntry } from '../../types/bridge'
+import type { ClientOpsRecord } from '../../types/clientOps'
+import { badgeCountOf, planNotices } from './notifyPlan'
+import { NOTIFY_OPEN_MESSAGE, setBadge, showNote } from './notifyShow'
+
+const SENT_KEY = 'axmvp.notify.sent'
+const TICK_MS = 30_000
+const RELOAD_MS = 5 * 60_000
+const FOCUS_RELOAD_MS = 60_000
+
+function readSent(today: string): Set<string> {
+  try {
+    const v = JSON.parse(localStorage.getItem(SENT_KEY) ?? 'null') as { date?: string; ids?: unknown } | null
+    if (v && v.date === today && Array.isArray(v.ids)) return new Set(v.ids.filter((x): x is string => typeof x === 'string'))
+  } catch {
+    /* 못 읽으면 빈 것 */
+  }
+  return new Set()
+}
+
+function markSent(today: string, id: string) {
+  try {
+    const ids = [...readSent(today), id].slice(-200)
+    localStorage.setItem(SENT_KEY, JSON.stringify({ date: today, ids }))
+  } catch {
+    /* 못 적어도 같은 tag 라 겹쳐 뜨지 않는다 */
+  }
+}
+
+/** 같은 브라우저의 탭 사이 자물쇠(Web Locks) — 없는 브라우저는 그냥(같은 tag 라 겹쳐 뜨지는 않는다) */
+async function withSendLock(fn: () => Promise<void>): Promise<void> {
+  const locks = (navigator as Navigator & { locks?: { request: (name: string, cb: () => Promise<void>) => Promise<void> } }).locks
+  if (locks?.request) {
+    try {
+      await locks.request('axmvp-notify-send', fn)
+      return
+    } catch {
+      /* 아래로 */
+    }
+  }
+  await fn()
+}
+
+/** 이 앱 안 주소만('/…' · '//다른 곳' 은 아님) */
+const inApp = (url: unknown): url is string => typeof url === 'string' && url.startsWith('/') && !url.startsWith('//')
+
+export interface NotifierOptions {
+  workspaceId: string | null
+  /** 알림을 누르면 그 주소로(앱 안에서) */
+  navigate: (url: string) => void
+}
+
+/** 시작 — 멈추는 함수를 돌려준다 */
+export function startNotifier(opts: NotifierOptions): () => void {
+  let alive = true
+  let entries: JournalEntry[] = []
+  let records: ClientOpsRecord[] = []
+  let loaded = 0
+  let loading: Promise<void> | null = null
+  let ticking = false
+
+  const load = (): Promise<void> => {
+    if (loading) return loading
+    loading = (async () => {
+      const [j, c] = await Promise.all([listJournal(opts.workspaceId).catch(() => null), listClients(opts.workspaceId).catch(() => null)])
+      if (j) entries = j
+      if (c) records = c
+      loaded = Date.now()
+    })().finally(() => {
+      loading = null
+    })
+    return loading
+  }
+
+  const tick = async () => {
+    if (!alive || ticking) return
+    ticking = true
+    try {
+      if (!loaded || Date.now() - loaded > RELOAD_MS) await load()
+      if (!alive) return
+      const pref = readNotifyPref()
+      if (!pref.on) return
+      const now = nowDate()
+      const today = todayLocalDate(now)
+      setBadge(badgeCountOf(entries, today))
+      if (notifyPermission() !== 'granted') return
+      let brief: { title: string; quiet: boolean } | null = null
+      try {
+        const r = briefResult(briefInputOf(today, entries, records))
+        brief = { title: r.title, quiet: r.rows.length === 0 }
+      } catch {
+        brief = null
+      }
+      const items = planNotices({ now, today, entries, clients: records, pref, sent: readSent(today), brief })
+      if (!items.length) return
+      // 탭이 여럿이면 같은 때에 같이 돈다 — 보내는 일은 탭 사이 자물쇠 안에서 하나씩(보낸 것 기억을 다시 보고 · 적고 · 띄운다)
+      await withSendLock(async () => {
+        for (const it of items) {
+          if (readSent(today).has(it.id)) continue
+          markSent(today, it.id)
+          await showNote(it.title, { body: it.body, tag: it.tag, url: it.url })
+        }
+      })
+    } finally {
+      ticking = false
+    }
+  }
+
+  const onVisible = () => {
+    if (document.visibilityState !== 'visible') return
+    if (Date.now() - loaded > FOCUS_RELOAD_MS) loaded = 0
+    void tick()
+  }
+  // 서비스 워커가 '이 주소로' 라고 알려 오면(알림을 눌렀을 때)
+  const onSwMessage = (e: MessageEvent) => {
+    const d = e.data as { type?: string; url?: string } | null
+    if (d && d.type === NOTIFY_OPEN_MESSAGE && inApp(d.url)) opts.navigate(d.url)
+  }
+  const onWindowOpen = (e: Event) => {
+    const url = (e as CustomEvent<string>).detail
+    if (inApp(url)) opts.navigate(url)
+  }
+
+  const timer = window.setInterval(() => void tick(), TICK_MS)
+  document.addEventListener('visibilitychange', onVisible)
+  window.addEventListener('focus', onVisible)
+  window.addEventListener(NOTIFY_OPEN_MESSAGE, onWindowOpen)
+  const sw = 'serviceWorker' in navigator ? navigator.serviceWorker : null
+  if (sw) {
+    sw.addEventListener('message', onSwMessage)
+    try {
+      sw.startMessages()
+    } catch {
+      /* 넘어간다 */
+    }
+  }
+  void tick()
+
+  return () => {
+    alive = false
+    window.clearInterval(timer)
+    document.removeEventListener('visibilitychange', onVisible)
+    window.removeEventListener('focus', onVisible)
+    window.removeEventListener(NOTIFY_OPEN_MESSAGE, onWindowOpen)
+    sw?.removeEventListener('message', onSwMessage)
+  }
+}

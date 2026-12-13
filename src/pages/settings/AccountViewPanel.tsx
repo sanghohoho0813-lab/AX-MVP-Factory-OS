@@ -21,6 +21,7 @@ import { setGuideHoverOn, useGuideHoverOn } from '../../lib/guideHoverPref'
 import { useVoiceTodoMode, writeVoiceTodoMode, type VoiceTodoMode } from '../../lib/voiceTodoPref'
 import { canSpeak, speakResult, useSpeakMode, writeSpeakMode, type SpeakMode } from '../../lib/speakPref'
 import { useViewingPilot } from '../../auth/osAccess'
+import { NotifyRow } from './NotifyRow'
 
 /** D-692(토스처럼 ⑥) 보기 방식 이름 — 줄 오른쪽 '지금 값' */
 const DEVICE_LABEL: Record<string, string> = { pc: 'PC', mobile: '휴대폰', dual: 'PC + 휴대폰' }
@@ -197,6 +198,8 @@ export function AccountViewPanel({ children, portal = true }: { children?: React
             </div>
           </div>
         )}
+        {/* D-906 먼저 알려 주기 — 아침 한 장 · 약속 전 · 앱 아이콘 숫자(이 기기 · 기본 끔) */}
+        <NotifyRow />
         {children}
         {/* D-162 팀장에게는 고객 플랫폼 문이 없다(대표 고객 플랫폼) */}
         {portal && (

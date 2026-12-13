@@ -87,6 +87,11 @@ import { filterClients } from '../clientOpsFilter'
 import { newDocRequest, withDocRequest } from '../docRequests'
 import { withSalesStage } from '../salesPipeline'
 import { monthSummary, DEFAULT_SETTINGS } from '../finance/financeCore'
+import type { ClientOpsRecord } from '../../types/clientOps'
+import { MORNING_URL, badgeCountOf, lockSafe, clockLabel, clockOf as noteClockOf, meetClock, planNotices, todoClock, withoutClock } from '../notify/notifyPlan'
+import { NOTIFY_DEFAULT } from '../../lib/notifyPref'
+import { briefInputOf } from '../command/briefInput'
+import { howAsk } from '../command/howCommand'
 
 let passed = 0
 let failed = 0
@@ -5029,6 +5034,92 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   const dec = (x: string) => { try { return decodeURIComponent(x) } catch { return x } }
   const h = dec(JSON.stringify(handoff('아니 3만 원', T0, { allowAssistant: true, clients: cl, last: { q: A, at: Date.now() } }) ?? {}))
   check('D-905 일을 넘기는 곳은 고쳐 말한 돈을 넘기지 않는다', !/방금 적은 돈/.test(h), h.slice(0, 160))
+}
+
+// ---------------------------------------------------------------- D-906 먼저 알려 주기
+{
+  // ① 시각 읽기 — 할 일 글 맨 앞 · 업체 약속 글 끝
+  const clocks: [string, number | null][] = [
+    ['오후 3시 한솔테크 미팅', 900], ['3시 한솔테크 미팅', 900], ['3시 반 통화', 930], ['오전 10시 30분 은행', 630], ['10시 은행', 600], ['낮 12시 점심', 720], ['낮 1시 점심', 780],
+    ['저녁 7시 모임', 1140], ['7시 모임', 1140], ['8시 출근 전 정리', 480], ['오후 3시~5시 교육', 900], ['15:00 회의', 900], ['09:30 회의', 570], ['14시 30분 미팅', 870],
+    ['오전 12시 마감', 0], ['한솔테크 미팅', null], ['2시간 회의', null], ['3일 동안 출장', null],
+  ]
+  const badClock = clocks.filter(([t, w]) => todoClock(t) !== w).map(([t, w]) => `${t} → ${todoClock(t)} (기대 ${w})`)
+  check(`D-906 할 일 글 맨 앞 시각 ${clocks.length}개 — 때 말 없는 1~7시는 오후 · 동안은 앞 시각 · '2시간 · 3일 동안' 은 시각이 아니다`, badClock.length === 0, badClock.join(' / '))
+  check('D-906 시각 뗀 글 · 약속 글 끝 시각 · 시각 이름',
+    withoutClock('오후 3시~5시 교육') === '교육' && withoutClock('15:00 회의') === '회의' && withoutClock('3시 반 한솔테크 통화') === '한솔테크 통화' &&
+      meetClock('2차 미팅 · 오후 2시')?.clock === 840 && meetClock('2차 미팅 · 오후 2시')?.base === '2차 미팅' && meetClock('2차 미팅') === null &&
+      clockLabel(900) === '오후 3시' && clockLabel(630) === '오전 10시 30분' && clockLabel(720) === '낮 12시' && noteClockOf('밤', 12, 0) === null,
+    [withoutClock('오후 3시~5시 교육'), JSON.stringify(meetClock('2차 미팅 · 오후 2시')), clockLabel(630)].join(' / '))
+
+  // ② 무엇을 알리나
+  const D = '2026-12-13'
+  const at = (h: number, m: number) => new Date(2026, 11, 13, h, m)
+  const iso = (h: number, m: number) => at(h, m).toISOString()
+  const ent = (id: string, content: string, extra: Record<string, unknown> = {}) => ({ id, workspaceId: null, ownerId: null, entryDate: D, entryType: 'follow_up', content, clientId: null, projectId: null, serviceKey: null, dueDate: D, pinned: false, completed: false, completedAt: null, createdAt: iso(7, 0), updatedAt: iso(7, 0), ...extra }) as unknown as JournalEntry
+  const entries = [
+    ent('a', '오후 3시 한솔테크 미팅', { clientId: 'cli_hansol' }),
+    ent('b', '3시 반 다움에너지 통화', { clientId: 'cli_daum' }),
+    ent('c', '10시 은행'),
+    ent('d', '2시 50분 방금 적은 약속', { createdAt: iso(14, 40), updatedAt: iso(14, 40) }),
+    ent('e', '오후 3시 끝낸 일', { completed: true }),
+    ent('f', '오후 3시 내일 일', { dueDate: '2026-12-14' }),
+    ent('g', '시각 없는 일'),
+    ent('h', '오후 3시 매일 하는 일', { pinned: true, dueDate: '' }),
+    ent('i', '어제 못 한 일', { dueDate: '2026-12-12' }),
+  ]
+  const clients = [
+    { id: 'cli_hansol', companyName: '한솔테크(주)', nextAction: '2차 미팅 · 오후 3시', nextActionDueDate: D, updatedAt: iso(7, 0) },
+    { id: 'cli_seon', companyName: '선한식품', nextAction: '계약서 설명 · 오후 3시 10분', nextActionDueDate: D, updatedAt: iso(7, 0) },
+    { id: 'cli_old', companyName: '옛 업체', nextAction: '정리 · 오후 3시', nextActionDueDate: D, archivedAt: '2026-11-01', updatedAt: iso(7, 0) },
+  ]
+  const on = { ...NOTIFY_DEFAULT, on: true }
+  const brief = { title: '오늘 — 할 일 5개 · 늦은 것 1개', quiet: false }
+  const ids = (now: Date, sent: string[] = [], pref = on, b: { title: string; quiet: boolean } | null = brief) => planNotices({ now, today: D, entries, clients, pref, sent: new Set(sent), brief: b }).map((x) => x.id.split(':').slice(0, 2).join(':'))
+  const at245 = planNotices({ now: at(14, 45), today: D, entries, clients, pref: on, sent: new Set(), brief })
+  const at305 = planNotices({ now: at(15, 5), today: D, entries, clients, pref: on, sent: new Set(['todo:a:2026-12-13:900', 'meet:cli_seon:2026-12-13:910']), brief })
+  check("D-906 2시 45분(30분 전) — 3시 한솔테크 미팅 · 3시 10분 선한식품 약속만(같은 업체 · 같은 시각의 약속은 할 일 하나로 · 업체 이름이 글에 있으면 다시 안 붙임 · 끝낸 일 · 내일 일 · 매일 하는 일 · 보관한 업체 · 알릴 때가 된 뒤에 적은 일 0) · 이른 것부터 · 아침 한 장은 지난 뒤라 0 · 3시 반 통화는 3시부터",
+    JSON.stringify(at245.map((x) => x.id.split(':').slice(0, 2).join(':'))) === JSON.stringify(['todo:a', 'meet:cli_seon']) &&
+      at245[0].title === '15분 뒤 · 오후 3시' && at245[0].body === '한솔테크 미팅' && at245[0].url === '/' && at245[1].body === '선한식품 · 계약서 설명' && at245[1].url === '/ops/clients/cli_seon' &&
+      at305.length === 1 && at305[0].id === 'todo:b:2026-12-13:930' && at305[0].title === '25분 뒤 · 오후 3시 30분' && at305[0].body === '다움에너지 통화',
+    JSON.stringify([at245, at305]))
+  check('D-906 이미 보낸 것은 다시 0 · 시각이 지나면 0 · 아직 이르면 0 · 끈 설정 · 약속 알림 끔(0분)',
+    ids(at(14, 45), ['todo:a:2026-12-13:900', 'meet:cli_seon:2026-12-13:910', 'todo:b:2026-12-13:930']).length === 0 && ids(at(15, 31)).length === 0 && ids(at(14, 29)).length === 0 &&
+      ids(at(14, 45), [], { ...on, on: false }).length === 0 && ids(at(14, 45), [], { ...on, ahead: 0 }).length === 0 && JSON.stringify(ids(at(14, 30), [], { ...on, ahead: 30 })) === JSON.stringify(['todo:a']),
+    [ids(at(15, 31)), ids(at(14, 29)), ids(at(14, 30))].map((x) => JSON.stringify(x)).join(' / '))
+  const m = planNotices({ now: at(8, 30), today: D, entries, clients, pref: on, sent: new Set(), brief })
+  check("D-906 아침 한 장 — 8시 30분부터 네 시간 안 하루 한 번 · 글은 브리핑 머리 글 그대로 · 누르면 '오늘 브리핑해 줘' · 잡힌 일 없는 날 · 아침 끔 · 이른 때 · 점심 넘으면 0",
+    m.length === 1 && m[0].id === 'morning:2026-12-13' && m[0].title === '오늘 아침 한 장' && m[0].body === brief.title && m[0].url === MORNING_URL && decodeURIComponent(MORNING_URL) === '/?ask=오늘 브리핑해 줘' &&
+      ids(at(8, 29)).length === 0 && ids(at(12, 29))[0] === 'morning:2026-12-13' && ids(at(12, 31)).filter((x) => x.startsWith('morning')).length === 0 &&
+      ids(at(9, 0), ['morning:2026-12-13']).length === 0 && ids(at(9, 0), [], on, { title: '오늘은 잡힌 일이 없어요', quiet: true }).length === 0 && ids(at(9, 0), [], { ...on, morning: '' }).length === 0,
+    JSON.stringify(m))
+  const many = Array.from({ length: 6 }, (_, i) => ent(`m${i}`, `오후 3시 일 ${i}`))
+  const phone = planNotices({ now: at(14, 45), today: D, entries: [ent('p', '오후 3시 김민수 010-1234-5678 통화')], clients: [], pref: on, sent: new Set(), brief: null })
+  check('D-906 잠금 화면 글에 전화번호 0(가림)', phone.length === 1 && phone[0].body === '김민수 (번호) 통화' && lockSafe('02-123-4567 · +82 10 1234 5678') === '(번호) · (번호)', JSON.stringify(phone))
+  check('D-906 한 번에 셋까지(처음 켰을 때 줄줄이 뜨지 않게)', planNotices({ now: at(14, 45), today: D, entries: many, clients: [], pref: on, sent: new Set(), brief: null }).length === 3)
+  check('D-906 앱 아이콘 숫자 = 늦은 할 일 + 오늘 남은 할 일(끝낸 일 · 내일 일 · 매일 하는 일 빼고)', badgeCountOf(entries, D) === 6, badgeCountOf(entries, D))
+  // ③ 아침 한 장의 글 = '오늘 브리핑해 줘' 한 장의 머리 글(같은 함수 · 같은 재료)
+  const rec = [normalizeClientOps({ id: 'cli_hansol', companyName: '한솔테크(주)', nextAction: '2차 미팅 · 오후 3시', nextActionDueDate: D } as Partial<ClientOpsRecord>)]
+  const bt = briefResult(briefInputOf(D, entries, rec)).title
+  check("D-906 아침 한 장 머리 글은 브리핑과 한 함수 — 숫자만(업체 · 사람 이름 0)", /^오늘 — 할 일 \d+개/.test(bt) && !/한솔/.test(bt), bt)
+
+  // ④ 말
+  const sctx = { today: '2026-12-12', clients: [{ id: 'cli_hansol', companyName: '한솔테크(주)' }] }
+  const kind = (q: string) => {
+    const p = planCommand(q, sctx) as { kind: string; cmd?: { key?: string; value?: string } } | null
+    return p ? (p.kind === 'setting' ? `setting:${p.cmd?.key}:${p.cmd?.value}` : p.kind) : 'null'
+  }
+  const says: [string, string][] = [
+    ['알림 켜 줘', 'setting:notify:on'], ['알림 좀 켜 주세요', 'setting:notify:on'], ['푸시 알림 받을래', 'setting:notify:on'], ['아침마다 알려 줘', 'setting:notify:on'], ['매일 아침 브리핑 보내 줘', 'setting:notify:on'],
+    ['약속 있으면 미리 알려 줘', 'setting:notify:on'], ['먼저 알려 줘', 'setting:notify:on'],
+    ['알림 꺼 줘', 'setting:notify:off'], ['알림 그만 보내', 'setting:notify:off'], ['먼저 알려 주지 마', 'setting:notify:off'], ['아침 브리핑 그만 보내 줘', 'setting:notify:off'],
+    // 하지 말라는 말 · 해도 되냐 · 묻는 말 · 지금 한 장
+    ['알림 켜지 마', 'null'], ['알림 켜도 돼?', 'null'], ['알림 뭐 있어', 'inbox'], ['오늘 브리핑해 줘', 'brief'], ['아침 브리핑해 줘', 'brief'], ['오늘 할 일 알려 줘', 'schedule'],
+  ]
+  const badSay = says.filter(([q, w]) => kind(q) !== w).map(([q, w]) => `${q} → ${kind(q)} (기대 ${w})`)
+  check(`D-906 말 ${says.length}개 — '알림 켜 줘 · 아침마다 알려 줘' 켬 · '알림 꺼 줘' 끔 · 하지 말라는 말 · 묻는 말 · '오늘 브리핑해 줘'(지금 한 장)는 예전 그대로`, badSay.length === 0, badSay.join(' / '))
+  check("D-906 '알림 어떻게 켜' 는 하는 법 한 장(설정 줄로) · '알림 어디서 봐' 는 예전 그대로(알림 보는 곳)", howAsk('알림 어떻게 켜')?.key === 'fn-notify' && howAsk('알림 어떻게 켜')?.path === '/settings?focus=notify' && howAsk('알림 어디서 봐')?.key === 'fn-bell')
+  check('D-906 설정 말 — settingCommand 가 직접 읽는다', settingCommand('알림 켜 줘')?.key === 'notify' && settingCommand('알림 꺼 줘')?.key === 'notify')
 }
 
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)
