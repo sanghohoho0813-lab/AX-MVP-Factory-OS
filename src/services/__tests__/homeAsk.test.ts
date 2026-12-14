@@ -5717,5 +5717,30 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   check(`D-923 만나고 온 말 속 약속 ${said.length}가지 — 그쪽이 주는 것('보내 주기로 · 주기로 · 보내 준대')은 '받기' · 내가 주는 것('드리기로 · 보내기로')은 '보내기' · 그 마디의 때 말 · 약속 낱말 없는 말은 할 일 0`, bad.length === 0, bad.join(' / '))
 }
 
+// ---------------------------------------------------------------- D-924 업체 · 돈 말 다듬기 — 업체와 같이 말한 쓴 돈 · '주유 6만' · 미팅 몇 시 · 최근 기록 · 전화할 곳
+{
+  const cl = [{ id: 'cli_hansol', companyName: '한솔테크(주)' }, { id: 'cli_daum', companyName: '다움에너지' }]
+  const show = (q: string) => {
+    const p = planCommand(q, { today: '2026-12-14', clients: cl } as never) as { kind: string; cmd?: { amount?: number; clientId?: string | null; ask?: boolean; date?: string }; ask?: { fields?: string[]; clientId?: string } } | null
+    if (!p) return 'null'
+    if (p.kind === 'money-write') return `돈 ${p.cmd?.amount} ${p.cmd?.date?.slice(5)}${p.cmd?.clientId ? ` [${p.cmd.clientId}]` : ''}${p.cmd?.ask ? ' 한 번' : ''}`
+    if (p.kind === 'client') return `업체 ${(p.ask?.fields ?? []).join(',')}`
+    return p.kind
+  }
+  const said: [string, string][] = [
+    ['한솔테크 접대비 8만 원 썼어', '돈 80000 12-14 [cli_hansol] 한 번'],
+    ['한솔테크 미팅 점심 4만 원 결제했어', '돈 40000 12-14 [cli_hansol] 한 번'],
+    ['어제 주유 6만', '돈 60000 12-13 한 번'],
+    ['다움에너지 미팅 몇 시야', '업체 next'],
+    ['한솔테크 최근 기록', 'history'],
+    ['오늘 전화할 곳', 'notices'],
+    // 그대로인 것 — 업체 숫자 · 들은 말 · 업체 이름만 + '썼어'
+    ['한솔테크 매출 30억으로 적어 줘', 'client-edit'],
+    ['한솔테크 직원 급여 600만 원 나간대', 'null'],
+  ]
+  const bad = said.filter(([q, w]) => show(q) !== w).map(([q, w]) => `${q} → ${show(q)} (기대 ${w})`)
+  check(`D-924 업체 · 돈 말 ${said.length}가지 — 업체와 같이 말한 쓴 돈은 그 업체 비용(한 번 누르게) · '주유 6만'(원 없이) · '미팅 몇 시야' · '○○ 최근 기록' · '오늘 전화할 곳' / 업체 숫자 · 들은 말은 그대로`, bad.length === 0, bad.join(' / '))
+}
+
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)

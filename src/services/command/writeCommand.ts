@@ -248,12 +248,14 @@ export function moneyWrite(text: string, today: string, clients: readonly NamedC
   const namedCost = !told && ids.length === 0 && t.length <= 60 && COST_NAME_ORDER.test(t) && COST_NAME.test(t) && !COST_NAME_NOT.test(t) && !INCOME_CAT.some(([, re]) => re.test(t))
   // D-830 '점심값 2만 원' — 말끝 없이 이름(…비 · …값 · …요금) + 금액뿐인 말도 쓴 돈일 수 있다(한 번 누르게)
   //   D-840 이름이 …비 꼴이 아니어도 쓴 돈 분류 낱말이면('커피 5천 원 · 주유 7만 원')
-  const bareCost = !told && ids.length === 0 && t.length <= 24 && /원\s*$/.test(t) && (COST_NAME.test(t) || COST_CAT.some(([, re]) => re.test(t))) && !COST_NAME_NOT.test(t) && !INCOME_CAT.some(([, re]) => re.test(t))
+  const bareCost = !told && ids.length === 0 && t.length <= 24 && /(?:원|\d\s*만|\d\s*천)\s*$/.test(t) && (COST_NAME.test(t) || COST_CAT.some(([, re]) => re.test(t))) && !COST_NAME_NOT.test(t) && !INCOME_CAT.some(([, re]) => re.test(t))
   // D-840 흔한 말끝('줬어 · 보냈어 · 했어')은 돈 나가는 이름이 있을 때만
   const looseCost = COST_LOOSE.test(t) && (PAY_NOUN.test(t) || COST_NAME.test(t))
   // D-862 '택시비 2만 원 나왔어 · 수리비 30만 원 들었어'
   const billCost = COST_BILL.test(t) && COST_BILL_NAME.test(t) && !COST_BILL_NOT.test(t) && !COST_NAME_NOT.test(t)
-  const casualCost = !told && ids.length === 0 && t.length <= 80 && (COST_CASUAL.test(t) || looseCost || namedCost || bareCost || billCost)
+  // D-924 업체 이름과 같이 말한 쓴 돈('한솔테크 접대비 8만 원 썼어 · ○○ 미팅 점심 4만 원 결제했어') — 내가 쓴 말끝이고 쓴 돈 이름이 있으면 그 업체 비용(한 번 누르게)
+  const clientCost = !told && ids.length === 1 && t.length <= 60 && /(?:썼|결제했|냈|계산했|샀)(?:어요|어|음|다|습니다)?\s*[.!~]*$/.test(t) && (COST_NAME.test(t) || COST_CAT.some(([, re]) => re.test(t))) && !COST_NAME_NOT.test(t) && !INCOME_CAT.some(([, re]) => re.test(t))
+  const casualCost = !told && ((ids.length === 0 && t.length <= 80 && (COST_CASUAL.test(t) || looseCost || namedCost || bareCost || billCost)) || clientCost)
   const casualIncome = !told && !casualCost && ids.length === 0 && t.length <= 80 && INCOME_CASUAL.test(t)
   const cost = told ? COST_WORD.test(t) : casualCost
   const income = told ? !cost && INCOME_WORD.test(t) : casualIncome

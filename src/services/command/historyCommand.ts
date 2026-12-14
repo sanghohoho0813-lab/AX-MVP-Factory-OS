@@ -38,7 +38,9 @@ export function historyAsk(text: string, clients: readonly NamedClient[], aliase
   const memoAsk = /메모/.test(t) && /(뭐(?:라고)?\s*(?:있|적|남|썼)|있어|있나|읽어|알려|뭐였)/.test(t) && !/보여/.test(t)
   // D-854 '○○ 연락한 지 얼마나 됐어 · 통화한 지 며칠 됐지' 도 지난 기록을 묻는 말
   const sinceAsk = /(연락|통화|전화|미팅|방문|상담)\s*한\s*지\s*(?:얼마|며칠|몇\s*(?:일|주|달))/.test(t)
-  if (!memoAsk && !sinceAsk && !((past && (Q.test(t) || TELL.test(t))) || (Q.test(t) && PAST_TENSE.test(t)))) return null
+  // D-924 '○○ 최근 기록 · 지난 미팅 · 마지막 통화'(말끝 없이 이름 + 지난 기록 낱말만)
+  const bareAsk = /^\S+\s+(?:최근|지난|마지막|요즘)\s*(?:기록|메모|통화|미팅|상담|연락|이력)\s*(?:은|는)?\s*\??$/.test(t)
+  if (!memoAsk && !sinceAsk && !bareAsk && !((past && (Q.test(t) || TELL.test(t))) || (Q.test(t) && PAST_TENSE.test(t)))) return null
   const ids = findClients(t, clients, aliases)
   if (ids.length !== 1) return null
   const name = clients.find((c) => c.id === ids[0])?.companyName ?? '업체'
