@@ -66,7 +66,8 @@ const LEAD_FILLER = /^(?:(?:듣고\s*있(?:어요|어|니|냐|지)|여보세요|
 /** "… X 이렇게" — 짚어 준 말 */
 const CUE = /^(.*?)\s*(?:이렇게|요렇게|이런\s*식으로|이걸로|그렇게)\s*(?:해\s*줘|해|요)?\s*$/
 /** '…하라고 알려 줘' — 알려 달라는 말이어도 할 일(알림)로 */
-const REMIND = /(?:하라고|으라고|라고)\s*(?:알려|말해|알림|리마인드|챙겨)/
+// D-944 '1시간 뒤에 회의 있다고 알려 줘' 도(전에는 '회의 있다고' 가 할 일 글로 들어갔다)
+const REMIND = /(?:하라고|으라고|라고|있다고)\s*(?:알려|말해|알림|리마인드|챙겨)/
 /** 업체 · 고객 등록은 할 일이 아니다 */
 const NOT_TODO_REGISTER = /(업체|고객|거래처|회원|잠재\s*고객)\s*(?:을|를)?\s*(?:새로\s*)?등록/
 /** 묻는 말 — 넣지 않는다 */
@@ -318,6 +319,7 @@ function dropOrderEnding(t: string): string {
   return t
     // D-918 '이번 주 정리해 달라고 (알려 줘)' → '이번 주 정리'(예전에는 '정리해 달' 이 남았다)
     .replace(/(\S+?)\s*해\s*(?:달라고|달래)$/, '$1')
+    .replace(/\s*(?:이|가)?\s*있다고$/, '')
     .replace(/\s*(?:을|를)?\s*하라고$/, '')
     .replace(/(\S+?)하라고$/, '$1')
     .replace(/(\S+?)으라고$/, '$1기')
@@ -447,6 +449,43 @@ export function repeatOfTalk(piece: string, start: string): { repeat: TodoRepeat
   let rest = ` ${t} `
   for (const [re, to] of REPEAT_STRIP) rest = rest.replace(re, to)
   return { repeat: { every, count }, rest: rest.replace(/\s+/g, ' ').trim() }
+}
+
+/**
+ * D-944 그 달의 n번째 요일 — '매달 첫째 주 월요일 · 다음 달 둘째 주 화요일 · 마지막 주 금요일'.
+ * 일정 화면의 반복(매주 · 2주마다 · 매월 같은 날)에는 없는 꼴이라 날짜마다 한 줄로 만든다(부르는 쪽이 늘 한 번 누르게).
+ * 전에는 '월요일' 만 읽혀 다음 주 월요일 · 매달 그 날짜(21일)에 '첫째 주 월간 회의' 12줄이 바로 들어갔다.
+ */
+export const NTH_WEEKDAY = /(첫째|첫\s*번째|첫|둘째|두\s*번째|셋째|세\s*번째|넷째|네\s*번째|마지막)\s*(?:주|번째\s*주)\s*(?:의\s*)?([월화수목금토일])요일/
+const NTH_STRIP = /(?:(?:매\s*달|매\s*월|달\s*마다|다음\s*달|담달|이번\s*달|이달)\s*)?(?:첫째|첫\s*번째|첫|둘째|두\s*번째|셋째|세\s*번째|넷째|네\s*번째|마지막)\s*(?:주|번째\s*주)\s*(?:의\s*)?(?:[월화수목금토일]요일)?(?:에는|에|마다)?/g
+function nthWeekdayDates(piece: string, today: string, count: number): string[] | null {
+  const m = NTH_WEEKDAY.exec(piece)
+  if (!m) return null
+  const n = /첫/.test(m[1]) ? 1 : /둘|두/.test(m[1]) ? 2 : /셋|세/.test(m[1]) ? 3 : /넷|네/.test(m[1]) ? 4 : -1
+  const wd = WEEKDAY_OF[m[2]]
+  let y = Number(today.slice(0, 4))
+  let mo = Number(today.slice(5, 7))
+  if (/(?:다음\s*달|담달)/.test(piece)) mo += 1
+  const out: string[] = []
+  for (let guard = 0; out.length < count && guard < 40; guard += 1) {
+    if (mo > 12) {
+      mo -= 12
+      y += 1
+    }
+    const p2 = (x: number) => String(x).padStart(2, '0')
+    let d: string
+    if (n > 0) {
+      const first = new Date(Date.UTC(y, mo - 1, 1)).getUTCDay()
+      d = `${y}-${p2(mo)}-${p2(1 + ((wd - first + 7) % 7) + (n - 1) * 7)}`
+    } else {
+      const lastDay = new Date(Date.UTC(y, mo, 0)).getUTCDate()
+      const lastDow = new Date(Date.UTC(y, mo - 1, lastDay)).getUTCDay()
+      d = `${y}-${p2(mo)}-${p2(lastDay - ((lastDow - wd + 7) % 7))}`
+    }
+    if (d >= today) out.push(d)
+    mo += 1
+  }
+  return out
 }
 
 /** 매월 마감(업무)을 당길 쉬는 날 — 공휴일 표(주말은 repeatDates 가 본다) */
@@ -759,6 +798,19 @@ export function todoCommand(text: string, today: string, clients: readonly Named
         ...(remind && remindLead > 0 ? { remindLead } : {}),
       }
       if (item.kind !== 'work') item.clientId = null
+      // D-944 그 달의 n번째 요일 — 날짜마다 한 줄(반복 표시 없이 · 매달을 말했으면 반복 횟수만큼)
+      const nth = daily ? null : nthWeekdayDates(piece, today, rep && rep.repeat.every === 'monthly' ? rep.repeat.count : 1)
+      if (nth && nth.length) {
+        const plain = content.replace(NTH_STRIP, ' ').replace(/\s+/g, ' ').trim() || content
+        for (const d of nth) {
+          const it: TodoCommandItem = { ...item, content: `${time ? `${time} ` : ''}${plain}`.slice(0, 200), date: d }
+          delete it.repeat
+          if (out.some((x) => x.content === it.content && x.date === it.date)) continue
+          out.push(it)
+          if (said !== 'work') ownKind.add(it)
+        }
+        return
+      }
       // D-913 쉼표 없이 이어 말한 목록이면 일마다 한 줄(시각은 첫 줄에)
       const parts = item.repeat ? null : splitBareList(content)
       const made: TodoCommandItem[] = parts
@@ -800,7 +852,8 @@ export function todoCommand(text: string, today: string, clients: readonly Named
  * 예전에는 할 일 글이 없다고 아무것도 안 됐다 → '오전 10시 10분 알림' 한 줄(그 시각에 이 기기로 알림 · D-918 과 같은 길).
  * 앞이 날짜 · 시각뿐일 때만(할 일이 있으면 D-918 '○○ 하라고 알려 줘' 가 받는다) · '깨워 줘' 는 받지 않는다(OS 를 닫으면 못 깨운다).
  */
-const ALARM_TAIL = /^(.*?)\s*(?:(?:알람|알림|리마인더?)\s*(?:좀\s*|하나\s*|한\s*번\s*)?(?:맞춰|설정해|해|걸어|켜|울려)|알려)\s*(?:줘요|줘|주세요|줄래|줄\s*수\s*있어)?\s*[.!~?]*$/
+// D-944 '내일 9시에 깨워 줘'(모닝콜)도 그 시각 알림
+const ALARM_TAIL = /^(.*?)\s*(?:(?:알람|알림|리마인더?)\s*(?:좀\s*|하나\s*|한\s*번\s*)?(?:맞춰|설정해|해|걸어|켜|울려)|알려|깨워)\s*(?:줘요|줘|주세요|줄래|줄\s*수\s*있어)?\s*[.!~?]*$/
 export function alarmTodo(text: string, today: string, nowMin?: number): TodoCommandItem | null {
   const t0 = plainWords(String(text ?? '')).replace(LEAD_FILLER, '').replace(/\s+/g, ' ').trim()
   if (t0.length < 4 || t0.length > 30 || NOT_ORDER.test(t0)) return null

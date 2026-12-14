@@ -6307,5 +6307,57 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   check("D-943 '오늘 한 거 다 체크해 줘' → 오늘 할 일 모두(찾을 낱말 0 — '한' 이 든 한솔테크 할 일만 고르지 않음)", !!c1 && c1.words.length === 0 && c1.all && c1.scope === 'today', JSON.stringify(c1))
 }
 
+// ---------------------------------------------------------------- D-944 말 한마디 다듬기 8
+{
+  const cl = [{ id: 'c1', companyName: '대성기계' }, { id: 'c3', companyName: '한솔테크(주)' }]
+  const plan = (q: string) => planCommand(q, { today: '2026-12-14', clients: cl, nowMin: 600 } as never) as { kind: string; ask?: unknown; items?: { content: string; date: string; repeat?: unknown }[]; query?: { from?: string; to?: string; label?: string; next?: { pick?: string }; free?: { part?: string } }; cmd?: { key?: string; value?: string; stage?: string; ask?: boolean } } | null
+  const show = (q: string) => {
+    const p = plan(q)
+    if (!p) return 'null'
+    if (p.kind === 'todo') return `할 일${p.ask === true ? '?' : ''} ${(p.items ?? []).map((i) => `${i.date.slice(5)} ${i.content}${i.repeat ? ' 반복' : ''}`).join(' | ')}`
+    if (p.kind === 'schedule') return `일정 ${p.query?.from?.slice(5)}~${p.query?.to?.slice(5)} ${p.query?.label}${p.query?.next?.pick ? ` ${p.query.next.pick}` : ''}${p.query?.free ? ` 빈${p.query.free.part ? ` ${p.query.free.part}` : ''}` : ''}`
+    if (p.kind === 'setting') return `설정 ${p.cmd?.key} ${p.cmd?.value ?? (p.cmd as { what?: string })?.what ?? ''}`.trim()
+    if (p.kind === 'client') return `업체 ${((p.ask as { fields?: string[] }).fields ?? []).join(',')}`
+    if (p.kind === 'stage') return `단계${p.cmd?.ask ? '?' : ''} ${p.cmd?.stage}`
+    if (p.kind === 'open') return `열기 ${(p as unknown as { path: string }).path}`
+    return p.kind
+  }
+  const said: [string, string][] = [
+    // 🔴 잘못 읽던 것
+    ['다다음 주 일정', '일정 12-28~01-03 다다음 주'],
+    ['대성기계 미팅 언제였지', 'history'],
+    ['1시간 뒤에 회의 있다고 알려 줘', '할 일 12-14 오전 11시 회의'],
+    ['다음 달 둘째 주 화요일 세무사 미팅 넣어 줘', '할 일? 01-12 세무사 미팅'],
+    // 그 밖에
+    ['대성기계 이탈', '단계? lost'],
+    ['대성기계 보류', '단계? hold'],
+    ['대성기계랑 미팅 잡혀 있어?', '업체 next'],
+    ['내일 9시에 깨워 줘', '할 일 12-15 9시 알림'],
+    ['내일 하루 종일 비어?', '일정 12-15~12-15 내일 빈'],
+    ['내일 일정 중에 제일 빠른 거', '일정 12-15~12-15 내일 first'],
+    ['오늘 제일 늦은 일정', '일정 12-14~12-14 오늘 last'],
+    ['다음 일정까지 얼마나 남았어', '일정 12-14~12-28 앞으로 2주'],
+    ['점심 약속 몇 시야', '일정 12-14~12-14 오늘 빈 lunch'],
+    ['이번 주 뜨는 주제', '열기 /marketing/youtube'],
+    ['화면 어둡게', '설정 none dark'],
+    ['알림 다 꺼 줘', '설정 notify off'],
+    ['너 뭐 할 줄 알아', 'help'],
+    // 그대로인 것 — 미팅 잡혔어(혼잣말 약속 · 넣을 할 일 판) · 다음 주 · 미팅 언제야(다음 약속)
+    ['다음 주 일정', '일정 12-21~12-27 다음 주'],
+    ['대성기계 미팅 언제야', '업체 next'],
+  ]
+  const bad = said.filter(([q, w]) => show(q) !== w).map(([q, w]) => `${q} → ${show(q)} (기대 ${w})`)
+  check(`D-944 말 한마디 다듬기 8 ${said.length}가지 — 🔴 '다다음 주 일정'(다음 주로 읽힘) · '○○ 미팅 언제였지'(다음 약속으로 읽힘) · '회의 있다고 알려 줘'(글에 '있다고') · n번째 요일 · 단계 낱말뿐 · 깨워 줘 · 하루 종일 · 제일 빠른 · 뜨는 주제 · 화면 어둡게`, bad.length === 0, bad.join(' / '))
+
+  // 그 달의 n번째 요일 — 매달이면 12번(날짜마다 한 줄 · 반복 표시 없음) · 한 번 누르게 · 지난 달 것은 건너뜀
+  const nth = plan('매달 첫째 주 월요일 월간 회의 넣어 줘')
+  const last = plan('매월 마지막 주 금요일 결산 넣어 줘')
+  const ds = (nth?.items ?? []).map((i) => i.date)
+  check("D-944 '매달 첫째 주 월요일 월간 회의 넣어 줘' → 1/4 · 2/1 · 3/1 … 12줄(그 달 첫 월요일 · 12월 7일은 지나서 건너뜀 · 글은 '월간 회의' · 반복 표시 없이) · 한 번 누르게 / '매월 마지막 주 금요일' → 12/25 · 1/29 …",
+    nth?.kind === 'todo' && nth.ask === true && ds.length === 12 && ds[0] === '2027-01-04' && ds[1] === '2027-02-01' && ds[2] === '2027-03-01' && (nth.items ?? []).every((i) => i.content === '월간 회의' && !i.repeat) &&
+      (last?.items ?? [])[0]?.date === '2026-12-25' && (last?.items ?? [])[1]?.date === '2027-01-29',
+    { ds, items: nth?.items?.slice(0, 2), last: last?.items?.slice(0, 2) })
+}
+
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)

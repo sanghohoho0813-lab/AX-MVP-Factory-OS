@@ -17,7 +17,7 @@ import { answerRefAsk, debriefCommand, pasteCommand, type AnswerRef, type PasteC
 import { perfAsk, type PerfAsk } from './perfRun'
 import { remindListAsk } from './remindRun'
 import type { NameFix } from './nameFix'
-import { todoCommand, todoLooksSpoken, type TodoCommandItem, bareTodo, dutyTodo, meetArrange, alarmTodo, softTodoSaid } from '../homeAsk/todoCommand'
+import { todoCommand, todoLooksSpoken, type TodoCommandItem, bareTodo, dutyTodo, meetArrange, alarmTodo, softTodoSaid, NTH_WEEKDAY } from '../homeAsk/todoCommand'
 import { changedSay, todoEditCommand, type TodoEditCommand } from '../homeAsk/todoEdit'
 import type { UndoNoun } from './lastUndo'
 import { contentCommand, type ContentCommand } from './contentCommand'
@@ -246,7 +246,8 @@ const CONTENT_MAKE = /(뽑아|만들어|써\s*줘|써줘|써\s*주세요|짜\s*�
 /** D-796 뜨는 주제를 묻는 말 */
 // D-856 '요즘 뭐가 뜨고 있어 · 요즘 유행하는 주제 알려 줘' 도(전에는 '뜨는 주제' 라는 말만)
 const TREND = /(뜨는|급상승|유행(?:하는|인)?|핫한|(?:요즘\s*)?(?:잘\s*(?:나가는|터지는|먹히는)|(?<![가-힣])(?:나가는|터지는|먹히는))|인기\s*(?:있는)?)\s*(?:주제|키워드|영상|콘텐츠|소재|거|것|게)|(?:요즘|요새|이번\s*주|지금)\s*(?:뭐가|뭐|어떤\s*(?:주제|게|거))(?:가)?\s*(?:뜨고|뜨는|뜨지|떠|유행|인기|핫)/
-const TREND_ASK = /(뭐|뭘|알려|보여|열어|있어|어때|볼래|보자)/
+// D-944 '이번 주 뜨는 주제'(말끝 없이)도
+const TREND_ASK = /(뭐|뭘|알려|보여|열어|있어|어때|볼래|보자|^(?:이번\s*주|요즘|요새|지금|오늘)\s*(?:뜨는|핫한|인기\s*있는)\s*(?:주제|키워드)\s*\??$)/
 /** D-813 주제를 골라 달라는 말(글 · 대본을 써 달라는 말은 콘텐츠 길이 먼저 받는다) */
 const TOPIC_PICK = /(?:유튜브|영상|콘텐츠)\s*(?:주제|소재|아이템)\s*(?:좀\s*)?(?:추천|골라|정해|뭐가\s*좋|뭐\s*할까|뭘\s*할까)/
 /** D-811 때를 가리키는 말 */
@@ -543,7 +544,8 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
     const yearOk = !said4 || todos.some((it) => it.date.startsWith(said4))
     // D-907 정리하고도 받아 적힌 말 같은 줄이 남았으면 말없이 넣지 않고 판에서 한 번 누르게
     // D-942 느슨한 기한('이번 주 안에 …')으로 넣는 할 일은 읽은 날(기한의 끝)을 판에서 보여 주고 한 번 누르게
-    return yearOk && !todoLooksSpoken(todos) && !(softTodoSaid(text) && !/(?:일정|할\s*일|스케줄)/.test(text)) ? { kind: 'todo', items: todos } : { kind: 'todo', items: todos, ask: true }
+    // D-944 그 달의 n번째 요일('매달 첫째 주 월요일')로 만든 날짜도 판에서 보고 한 번 누르게
+    return yearOk && !todoLooksSpoken(todos) && !(softTodoSaid(text) && !/(?:일정|할\s*일|스케줄)/.test(text)) && !NTH_WEEKDAY.test(text) ? { kind: 'todo', items: todos } : { kind: 'todo', items: todos, ask: true }
   }
   // 1°° 서류 받음(D-798) — '○○ 사업자등록증 받았어'(돈 이름 · 금액이 있는 말은 아래 수금 확인이 받는다 · '원천징수영수증' 의 '원' 이 돈으로 읽히지 않게 그보다 먼저)
   if (!ctx.skip?.includes('doc-tick')) {
@@ -557,6 +559,11 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
   // D-941 '계약 완료' 만 말한 것(업체 이름 없이 · 골라 둔 업체만)은 영업 단계가 아니라 예전처럼 '계약' 할 일 끝내기 — 이름을 말한 '○○ 계약 완료(했어)' 만 계약 완료 창
   const stage = !named.length && /^계약\s*완료\s*[.!~]*$/.test(text) ? null : stageCommand(scoped, ctx.clients, ctx.aliases ?? {})
   if (stage) return { kind: 'stage', cmd: stage }
+  // D-944 업체 이름 + 단계 낱말뿐인 말('○○ 이탈 · ○○ 보류 · ○○ 드랍') — 그 칸으로 옮기되 늘 한 번 누르게(전에는 아무 일도 안 됐다)
+  if (named.length === 1 && /^\S+(?:\s+\S+)?\s+(?:이탈|보류|드랍|드롭|장기\s*관리)\s*[.!~]*$/.test(text) && !negated(text)) {
+    const st2 = stageCommand(`${text.replace(/[.!~]+$/, '')} 처리해 줘`, ctx.clients, ctx.aliases ?? {})
+    if (st2) return { kind: 'stage', cmd: { ...st2, ask: true } }
+  }
   const edit0 = clientEditCommand(scoped, ctx.clients, ctx.aliases ?? {}, ctx.today)
   if (edit0) return { kind: 'client-edit', cmd: edit0 }
   // 1′°° 보냈어요(D-797) — '○○ 미팅 안내 보냈어' 가 할 일 끝내기('…보냈어')로 읽히기 전에(보낼 안내가 없으면 부르는 쪽이 건너뛰고 다시 읽는다)
