@@ -27,7 +27,7 @@ import { clientAsk, type ClientAsk } from './clientCommand'
 import { briefAsk, helpAsk, moneyAsk, noticeAsk, spendAsk, subsAsk, wrapAsk, type MoneyAsk } from './askCommand'
 import { bestMonthAsk, compareAsk, monthsOf, periodMoneyAsk, topSpendAsk } from './moneyCompare'
 import { feeCommand, type FeeCommand } from './feeCommand'
-import { clientEditCommand, stageCommand, type ClientEditCommand, type StageCommand } from './clientEdit'
+import { clientEditCommand, factChangedSay, stageCommand, type ClientEditCommand, type StageCommand } from './clientEdit'
 import { calcCommand, type CalcCommand } from './calcCommand'
 import { designCommand, type DesignCommand } from './designCommand'
 import { listAsk, type ListAsk, workListAsk } from './listCommand'
@@ -292,6 +292,10 @@ export function planCommand(raw: string, ctx: PlanContext): CommandPlan | null {
     const moved = changedSay(raw)
     const mp = moved ? planRaw(moved, ctx) : null
     if (mp?.kind === 'todo-edit') return { ...mp, cmd: { ...mp.cmd, ask: true } }
+    // D-928 바뀐 업체 정보 소식('○○ 담당자 김철수 과장으로 바뀌었어 · 전화번호 바뀌었어 010-…') — 고치는 말로 고쳐 같은 업체 정보 고치기 · 한 번 누르게
+    const fact = factChangedSay(raw)
+    const fp = fact ? planRaw(fact, ctx) : null
+    if (fp?.kind === 'client-edit') return { ...fp, cmd: { ...fp.cmd, ask: true } }
   }
   const plan = planRaw(raw, ctx)
   if (!ctx.confirm || !plan) return plan

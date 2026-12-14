@@ -5800,5 +5800,29 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   check('D-927 길잡이 — reminders', p?.kind === 'reminders', JSON.stringify(p))
 }
 
+// ---------------------------------------------------------------- D-928 바뀐 업체 정보 소식 → 그 칸 고치기(한 번 누르게)
+{
+  const cl = [{ id: 'cli_hansol', companyName: '한솔테크(주)' }, { id: 'cli_daum', companyName: '다움에너지' }, { id: 'cli_seon', companyName: '선한식품' }]
+  const show = (q: string) => {
+    const p = planCommand(q, { today: '2026-12-14', clients: cl } as never) as { kind: string; cmd?: { field?: string; value?: string; ask?: boolean } } | null
+    if (!p) return 'null'
+    if (p.kind === 'client-edit') return `고치기 ${p.cmd?.field}=${p.cmd?.value}${p.cmd?.ask ? ' 한 번' : ''}`
+    return p.kind
+  }
+  const said: [string, string][] = [
+    ['한솔테크 담당자 김철수 과장으로 바뀌었어', '고치기 contactName=김철수 과장 한 번'],
+    ['한솔테크 전화번호 바뀌었어 010-1234-5678', '고치기 contactPhone=010-1234-5678 한 번'],
+    ['한솔테크 담당자 바뀌었어 이영희 대리', '고치기 contactName=이영희 대리 한 번'],
+    ['다움에너지 사무실 이전했어 경기 성남시 분당구 판교로 2', '고치기 fact=경기 성남시 분당구 판교로 2 한 번'],
+    ['한솔테크 직원 25명으로 늘었어', '고치기 employeeCount=25명 한 번'],
+    // 받지 않는 것 — 새 값이 없음 · 할 일 시각 바뀜(할 일 옮기기) · 만나고 온 말(업체 기록)
+    ['선한식품 대표 바뀌었대', 'null'],
+    ['한솔테크 미팅 3시로 바뀌었어', 'todo-edit'],
+    ['다움에너지 통화했는데 직원 30명으로 늘었대', 'paste'],
+  ]
+  const bad = said.filter(([q, w]) => show(q) !== w).map(([q, w]) => `${q} → ${show(q)} (기대 ${w})`)
+  check(`D-928 바뀐 업체 정보 소식 ${said.length}가지 — 새 값이 앞('…로 바뀌었어') · 뒤('바뀌었어 010-…') 어느 쪽이든 그 칸 고치기(한 번 누르게 · '이전했어' 는 주소) / 새 값 없음 · 할 일 시각 · 만나고 온 말은 그대로`, bad.length === 0, bad.join(' / '))
+}
+
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)

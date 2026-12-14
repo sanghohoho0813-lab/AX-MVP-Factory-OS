@@ -193,3 +193,28 @@ export function clientEditCommand(text: string, clients: readonly NamedClient[] 
   if (nums.length === 1) return { clientId: ids[0], field: 'fact', value: nums[0].display, heard: `${name} ${nums[0].label} 고치기`, fact: nums[0] }
   return null
 }
+
+/**
+ * D-928 바뀐 업체 정보 소식 — '한솔테크 담당자 김철수 과장으로 바뀌었어 · 전화번호 바뀌었어 010-1234-5678 · 다움에너지 주소 이전했어 서울 …· 직원 25명으로 늘었어'.
+ * 예전에는 '전화번호 바뀌었어 010-…' 가 **예전 번호**를 보여 줬고 나머지는 아무 일도 안 됐다.
+ * 고치는 말('…로 바꿔 줘')로 고쳐 같은 업체 정보 고치기에 태운다 — 소식이라 부르는 쪽이 한 번 누르게 한다. 새 값이 없으면('대표 바뀌었대') 받지 않는다.
+ */
+const FACT_CHANGED = /\s*(?:바뀌었|변경됐|변경되었|이전했|이사했|옮겼|늘었|줄었|됐)(?:어요|어|습니다|대요|대|다고\s*(?:해|했어|하네))?\s*[.!~]*/
+export function factChangedSay(text: string): string | null {
+  const t = String(text ?? '').replace(/\s+/g, ' ').trim()
+  if (t.length < 8 || t.length > 90 || /\?/.test(t)) return null
+  const m = FACT_CHANGED.exec(t)
+  if (!m) return null
+  const before = t.slice(0, m.index).trim()
+  const after = t.slice(m.index + m[0].length).trim().replace(/(?:으로|로)$/, '')
+  // 만나고 온 말('통화했는데 직원 30명으로 늘었대')은 업체 기록(D-919)이 받는다 — 메모가 빠지지 않게
+  if (/(?:는데|했고|통화|미팅|만났|방문)/.test(before)) return null
+  // ① '… 김철수 과장으로 바뀌었어 · 25명으로 늘었어' — 새 값이 앞에(…로)
+  if (!after && /(?:으로|로)$/.test(before)) return `${before} 바꿔 줘`
+  // ② '전화번호 바뀌었어 010-… · 주소 이전했어 서울 …' — 새 값이 뒤에
+  if (after && after.length >= 2 && !/(?:어|요|다)$/.test(after.split(' ').pop() ?? '')) {
+    const field = /이전|이사|옮겼/.test(m[0]) && !/주소/.test(before) ? `${before} 주소` : before
+    return `${field} ${after}로 바꿔 줘`
+  }
+  return null
+}
