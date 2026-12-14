@@ -87,13 +87,121 @@ const TIME_RANGE =
 /** "그거는 B 내용으로" — 앞 줄에 붙이는 말 */
 const REF_NOTE = /^(?:그거|이거|저거|그건|이건|그것|이것|거기|그\s*일정|그\s*할\s*일|그\s*미팅|내용)(?:은|는|에는|엔)?\s+(.+)$/
 
+/**
+ * D-907 말로 여러 일정을 한꺼번에 — 대표(2026-12-14) "오늘 일정 좀 넣어 줘. 일단 오후 5시 반에 회사 전체 회의 갈 거고, 그다음에 뭐였더라?
+ * 오후 7시에 교육이고, 9시에는 그 저걸로 갈 거야. 저 운동하러 갈 거야. 이거 3개 다 개인 일정이니까 개인 일정 넣어 줘" 가
+ * 받아 적힌 말 그대로 한 줄 + '볼래' 한 줄로 들어갔다 → 시각마다 한 줄 · 군말 떼기 · 혼잣말 물음 · '그 저걸로' 는 다음 말 · 앞 시각의 오후 잇기 · '3개 다 개인 일정' 은 모두에.
+ */
+/** 혼잣말 · 되묻는 말 — 일정 사이를 끊는 자리(쉼표)로 바꾼다(물음표 때문에 묻는 말로 읽혀 통째로 빠지던 것) */
+const SELF_TALK =
+  /(?:(?:그\s*)?다음(?:에|엔)?(?:는|은)?\s*)?(?:뭐(?:였|이었)?(?:더라|드라)|뭐였지|뭐였나|뭐\s*있(?:더라|었지|었더라|고\s*있지))\s*\?*|(?:그\s*)?다음(?:에|엔)?(?:는|은)?\s*뭐\s*있지\s*\?*|어디\s*보자\s*\?*|(?:^|\s)있고\s*있지\s*\?*/g
+export const dropSelfTalk = (t: string): string => String(t ?? '').replace(SELF_TALK, ', ').replace(/\s*,\s*(?:,\s*)+/g, ', ')
+
+/** 받아 적힌 말의 꼬리 · 군말 — 할 일 이름에는 필요 없다('회사 전체 회의 가야 되는 거고' → '회사 전체 회의') */
+const SPOKEN_STRIP: readonly RegExp[] = [
+  // '그다음 · 다음에 · 담에' 만('다음 약속 · 다음 주' 의 '다음' 은 내용이다)
+  /(?:^|\s)(?:그\s*다음(?:에|엔)?|다음(?:에|엔)|담에)(?:는|은)?(?=\s|$)/g,
+  /(?:^|\s)(?:그리고\s*나서|그\s*뒤에|그\s*후에|이후에|마지막으로|끝으로|첫\s*번째로?|두\s*번째로?|세\s*번째로?)(?=\s|$)/g,
+  /\s*(?:가야|해야|있어야|봐야|들러야|만나야)\s*(?:되는|하는|될|할|되고|하고|돼서|돼|되|해|함)?\s*(?:거고|거야|거지|거예요|건데|거)?(?=\s|$)/g,
+  /\s*(?:갈|할|볼|올|있을|들를|하러\s*갈)\s*(?:거고|거야|거예요|거지|건데|겁니다|예정이고|예정이야|예정이에요)(?=\s|$)/g,
+  // 말을 잇는 '있고 · 있지' 만 — '…할 수 있어' 의 '있' · 말끝 '있다' 는 남긴다('다시 고칠 수 있다')
+  /(?:^|(?<!수)\s)(?:있고|있지|있어|있음|있는데|있거든|있어요)(?=\s|$)/g,
+  /(?:^|\s)(?:한\s*번|한번)(?=\s|$)/g,
+  /\s*(?:넣어|적어|올려|잡아)?\s*(?:볼래|봐\s*줘|봐줘)(?=\s|$)/g,
+  /(?:^|\s)(?:이거|그거|이것|그것)?\s*(?:\d+|한|두|세|네|다섯|여섯)\s*(?:개|가지|건)\s*(?:다|모두|전부)?(?=\s|$)/g,
+  // '둘 다 업무로 · 다 업무로' — 종류를 다시 말한 꼬리(업무는 기본)
+  /(?:^|\s)(?:둘|셋|넷)?\s*(?:다|모두|전부)\s*업무(?:로|으로)?(?=\s|$)/g,
+  /(?:^|\s)(?:둘|셋|넷)(?:\s*다)?(?=\s|$)/g,
+  /(?:^|\s)(?:이니까|이고|이야|이에요|예요|이거든|이라서|니까)(?=\s|$)/g,
+  /(?:^|\s)(?:그\s*)?(?:저걸로|그걸로|저거로|그거로|저것|저거|저)(?=\s|$)/g,
+]
+/** 받아 적힌 말의 꼬리를 뗀다 — 낱말 끝('교육이고' · '운동하러')도 */
+export function dropSpoken(raw: string): string {
+  let t = ` ${String(raw ?? '')} `
+  for (let i = 0; i < 2; i += 1) for (const re of SPOKEN_STRIP) t = t.replace(re, ' ')
+  t = t
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((w) => w.replace(/^(\S{2,}?)(?:이고|이야|이에요|이니까|이거든|이라서)$/, '$1').replace(/^(\S+?)하러$/, '$1'))
+    .join(' ')
+    // 말을 잇는 '…고' — '점심 먹고' → '점심' · '한솔테크 가고' → '한솔테크 가기' · '운동하고' → '운동'
+    .replace(/\s먹고$/, '')
+    .replace(/(\S{2,}?)하고$/, '$1')
+    .replace(/\s(가|오|들르|들리|만나|받|보내|챙기)고$/, ' $1기')
+  return t.replace(/(?:^|\s)(?:다|모두|전부)$/, '').replace(/\s+/g, ' ').trim()
+}
+
+/** 할 일이 아닌 꼬리만 남은 줄('볼래' · '해' · '이야') */
+const JUNK_ITEM = /^(?:볼래|봐|해|해줘|줘|주세요|부탁해|부탁|할래|넣어|넣어줘|이야|이고|있지|있고|한번|다|그래|응|네|오케이|ok|이니까|거야|거고|저|그|이)$/i
+
+/** 시각 자리(동안 '3시~5시' 는 한 덩어리) */
+function clockSpans(s: string): { start: number; end: number }[] {
+  const spans: { start: number; end: number }[] = []
+  const add = (re: RegExp) => {
+    const g = new RegExp(re.source, 'g')
+    for (let m = g.exec(s); m; m = g.exec(s)) {
+      if (!m[0]) {
+        g.lastIndex += 1
+        continue
+      }
+      const lead = m[0].length - m[0].trimStart().length
+      const start = m.index + lead
+      const end = m.index + m[0].length
+      if (!spans.some((x) => start < x.end && end > x.start)) spans.push({ start, end })
+    }
+  }
+  add(TIME_RANGE)
+  add(TIME)
+  return spans.sort((a, b) => a.start - b.start)
+}
+
+/** 시각이 둘 넘게 든 덩어리를 시각마다 한 줄로 — 시각이 앞이면('5시 반 회의 7시 교육') 시각 앞에서, 뒤면('회의 5시 반 교육 7시') 시각 뒤에서 끊는다 */
+function splitAtClocks(piece: string): string[] {
+  const spans = clockSpans(piece)
+  if (spans.length < 2) return [piece]
+  let head = ` ${piece.slice(0, spans[0].start)} `
+  for (const re of DATE_STRIP) head = head.replace(re, ' ')
+  head = dropSpoken(head.replace(TARGET_STRIP, ' ').replace(VERB_END, ' ').replace(FILLER, ' '))
+  const timeFirst = head.replace(/[\s,.?!]/g, '').length === 0
+  // 시각 바로 앞의 날짜 말('… 화요일 2시 한솔테크 방문')은 그 시각의 줄로 — 앞 줄에 붙어 날짜가 틀리던 것
+  const cuts = timeFirst
+    ? spans.slice(1).map((x, i) => {
+        const from = spans[i].end
+        const m = DATE_BEFORE.exec(piece.slice(from, x.start))
+        return m ? from + m.index : x.start
+      })
+    : spans.slice(0, -1).map((x) => x.end)
+  const out: string[] = []
+  let from = 0
+  for (const c of cuts) {
+    out.push(piece.slice(from, c))
+    from = c
+  }
+  out.push(piece.slice(from))
+  return out.map((x) => x.trim()).filter(Boolean)
+}
+
+/** 시각 바로 앞의 날짜 말 */
+const DATE_BEFORE = /(?:(?:다다음|다음|이번)\s*주\s*)?(?:[월화수목금토일]요일|오늘|내일|모레|글피|\d{1,2}\s*월\s*\d{1,2}\s*일|\d{1,2}\s*일)(?:에는|에|은|는|엔)?\s*$/
+/** '운동이랑 식사는 개인 일정이야' — 이름을 대고 붙인 종류(그 줄에만) */
+const KIND_NAMED = /((?:[가-힣A-Za-z0-9]+\s*(?:이랑|랑|하고|와|과|,)\s*)*[가-힣A-Za-z0-9]+?)(?:은|는)\s*(개인\s*(?:일정|일)|(?:내|우리)\s*회사\s*(?:일|업무)?)(?:이야|이에요|예요|이니까|이고|으로|로|에)?/
+const POINT_ALL = /^(?:이거|그거|이것|그것|이건|그건|이것들|그것들|얘네|걔네|전부|모두|다)$/
+/** '3개 다 개인 일정 · 다 내 회사 일로' — 말 전체가 모두에 붙인 종류 */
+const ALL_KIND = /(?:(?:\d+|한|두|세|네|다섯|여섯)\s*(?:개|가지|건)\s*(?:다|모두|전부)?|(?:^|\s)(?:다|모두|전부))\s*(?:다\s*)?(개인\s*(?:일정|일)|(?:내|우리)\s*회사\s*(?:일|업무)?)/
+
+/** 때 말 없는 시각('9시')이 앞 시각이 오후 · 저녁이고 더 늦으면 같은 때 말을 붙인다('오후 7시 … 9시' → '오후 9시') */
+const TIME_HEAD = /^(?:(오전|오후|아침|저녁|낮|밤|새벽)\s)?(\d{1,2})시/
+
 /** 덩어리 안에서 할 일 하나씩 — 쉼표 · 그리고 · 또 · '…하고 ' · '…이랑 ' */
 function splitItems(segment: string): string[] {
-  return segment
-    .replace(/(\S)(?:하고|이랑|랑)\s+/g, '$1|')
+  // D-907 시각이 여럿이면 시각이 줄을 가른다 — '하고 · 이랑 · 랑' 으로는 끊지 않는다('4시에 대표님이랑 통화' 가 두 줄이 되던 것)
+  const multi = clockSpans(segment).length >= 2
+  return (multi ? segment : segment.replace(/(\S)(?:하고|이랑|랑)\s+/g, '$1|'))
     .split(/[,·|]|\s(?:그리고|또|그다음에|그\s*다음에?|다음으로)\s/)
     .map((s) => s.trim())
     .filter(Boolean)
+    // D-907 한 덩어리에 시각이 여럿이면 시각마다 한 줄('오후 5시 반 회사 전체 회의 오후 7시 교육 9시 운동' 이 한 줄로 들어가던 것)
+    .flatMap(splitAtClocks)
 }
 
 /** 글 끝 · 앞의 토씨 · 이음말 떼기 */
@@ -224,7 +332,8 @@ function cleanItem(raw: string): { content: string; time: string } {
   }
   for (const re of DATE_STRIP) t = t.replace(re, ' ')
   t = t.replace(TARGET_STRIP, ' ').replace(COMPANY_STRIP, ' ').replace(VERB_END, ' ').replace(FILLER, ' ').replace(/\s+/g, ' ')
-  t = trimParticles(t)
+  // D-907 받아 적힌 말의 꼬리('가야 되는 거고 · 있고 있지 · 한번 넣어 볼래 · 3개 다')
+  t = trimParticles(dropSpoken(t))
   // "A 는 B 내용으로" → "A — B"
   const note = /^(.+?)(?:은|는)\s+(.+?\s*내용(?:으로|로|이야|이에요)?)$/.exec(t)
   const content = (note ? `${todoCore(note[1])} — ${noteOf(note[2])}` : todoCore(t)).replace(/^['"‘“]|['"’”]$/g, '').trim()
@@ -286,8 +395,21 @@ function leadTodo(src: string): string {
 
 export function todoCommand(text: string, today: string, clients: readonly NamedClient[] = [], aliases: Readonly<Record<string, string>> = {}): TodoCommandItem[] | null {
   // D-836 · D-837 때를 이르는 다른 말('명일 · 사흘 뒤 · 금욜')은 먼저 아는 말로 — 어디서 불러도 같은 날짜로
-  const src = leadTodo(plainWords(String(text ?? '')).replace(/\s+/g, ' ').trim().replace(LEAD_FILLER, '').replace(/^[?,.!~\s]+/, ''))
-  if (!isTodoCommand(src)) return null
+  // D-907 혼잣말 물음('그다음에 뭐였더라?')은 끊는 자리로 — 그 물음표 때문에 묻는 말로 읽혀 통째로 빠지던 것
+  // '오후에 3시 반' → '오후 3시 반'(때 말이 시각에 붙어 읽히게)
+  const src0 = dropSelfTalk(leadTodo(plainWords(String(text ?? '')).replace(/\s+/g, ' ').trim().replace(LEAD_FILLER, '').replace(/^[?,.!~\s]+/, '')))
+    .replace(/^[?,.!~\s]+/, '')
+    .replace(/(오전|오후|아침|저녁|낮|밤|새벽)\s*(?:에는|에|엔)\s+(?=\d{1,2}\s*시)/g, '$1 ')
+  if (!isTodoCommand(src0)) return null
+  // D-907 '운동이랑 식사는 개인 일정이야' — 그 줄에만 붙이고 말에서는 뗀다(나머지 줄까지 개인 일정이 되던 것)
+  const named = KIND_NAMED.exec(src0)
+  const namedWords = named ? named[1].split(/\s*(?:이랑|랑|하고|와|과|,)\s*/).map((w) => w.trim()).filter(Boolean) : []
+  const namedAll = namedWords.length > 0 && namedWords.every((w) => POINT_ALL.test(w))
+  const namedKind: TodoKind | null = named ? kindOf(named[2]) : null
+  const src = named && !namedAll ? src0.replace(named[0], ' ').replace(/\s+/g, ' ').trim() : src0
+  // D-907 '3개 다 개인 일정 · 다 내 회사 일로 · 이거는 개인 일정이야' — 말 전체가 모두에 붙인 종류
+  const allKindWord = ALL_KIND.exec(src)?.[1] ?? (namedAll && named ? named[2] : '')
+  const allKind: TodoKind | null = allKindWord ? kindOf(allKindWord) : null
   // 동사 마디마다 끊는다 — "A 추가해 주고, 내일은 B 넣어 줘" → [A] [내일은 B]
   const segments = src
     .replace(VERB_END, (m) => `${m}|`)
@@ -295,10 +417,17 @@ export function todoCommand(text: string, today: string, clients: readonly Named
     .map((s) => s.trim())
     .filter(Boolean)
   const out: TodoCommandItem[] = []
+  /** D-907 종류를 그 줄이 직접 말했는가(나중에 '개인 일정으로 넣어 줘' 만 남은 마디가 나머지에 붙인다) */
+  const ownKind = new Set<TodoCommandItem>()
   let carry = today
   // D-763 때 말만 있는 마디('저녁에 등록해 줘') — 다음 할 일 앞에 붙인다
   let tod = ''
+  // D-907 시각만 남은 줄('9시에는 그 저걸로 갈 거야') — 다음 줄('저 운동하러 갈 거야')이 그 시각을 받는다
+  let heldTime = ''
+  // D-907 앞 시각의 때 말('오후 7시') — 때 말 없이 더 늦은 시각('9시')에 잇는다
+  let lastClock: { word: string; hour: number } | null = null
   for (const seg of segments) {
+    const before = out.length
     // "그거는 B 내용으로 해 줘" — 앞 줄에 붙인다
     const ref = REF_NOTE.exec(seg.replace(VERB_END, ' ').trim())
     if (ref && out.length && /내용/.test(seg)) {
@@ -328,16 +457,29 @@ export function todoCommand(text: string, today: string, clients: readonly Named
       const daily = /매일|날마다/.test(piece) || dailySeg
       const cleaned = cleanItem(piece)
       let { content } = cleaned
-      const { time } = cleaned
+      let { time } = cleaned
       if (TOD_ONLY.test(content.replace(/\s+/g, ' ').trim()) && !time) {
         tod = content.replace(/^(?:오늘|내일|모레)\s*/, '').trim()
         return
       }
-      if (content.replace(/\s/g, '').length < 2) return
+      // D-907 꼬리만 남은 줄('볼래') · 시각만 남은 줄은 넣지 않는다 — 시각은 다음 줄이 받는다
+      if (content.replace(/\s/g, '').length < 2 || JUNK_ITEM.test(content.replace(/\s/g, ''))) {
+        if (time) heldTime = time
+        return
+      }
+      if (!time && heldTime) time = heldTime
+      heldTime = ''
+      // D-907 앞 시각이 오후 · 저녁이고 이번 시각이 때 말 없이 더 늦으면(8 ~ 11시) 같은 때 말
+      const th = TIME_HEAD.exec(time)
+      if (th) {
+        const hour = Number(th[2])
+        if (!th[1] && lastClock && /^(?:오후|저녁|밤)$/.test(lastClock.word) && hour >= 8 && hour <= 11 && hour > lastClock.hour) time = `${lastClock.word} ${time}`
+        lastClock = { word: th[1] ?? (lastClock && /^(?:오후|저녁|밤)$/.test(lastClock.word) && hour >= 8 && hour <= 11 && hour > lastClock.hour ? lastClock.word : ''), hour }
+      }
       if (tod && !time && !TOD_WORD.test(content)) content = `${tod} ${content}`
       const ids = findClients(piece, clients, aliases)
       const said = kindOf(piece) === 'work' ? kindOf(seg) : kindOf(piece)
-      const kind: TodoKind = said === 'work' && ids.length === 0 && PERSONAL_HINT.test(content) ? 'personal' : said
+      const kind: TodoKind = allKind && said === 'work' ? allKind : said === 'work' && ids.length === 0 && PERSONAL_HINT.test(content) ? 'personal' : said
       const item: TodoCommandItem = {
         content: `${time ? `${time} ` : ''}${content}`.slice(0, 200),
         date: daily ? '' : run,
@@ -345,12 +487,39 @@ export function todoCommand(text: string, today: string, clients: readonly Named
         kind,
         clientId: kind === 'work' && ids.length === 1 ? ids[0] : null,
       }
-      if (!out.some((x) => x.content === item.content && x.date === item.date)) out.push(item)
+      if (item.kind !== 'work') item.clientId = null
+      if (!out.some((x) => x.content === item.content && x.date === item.date)) {
+        out.push(item)
+        if (said !== 'work') ownKind.add(item)
+      }
     })
     if (dates.length) carry = run
+    // D-907 줄 없이 종류만 말한 마디('이거 3개 다 개인 일정이니까 개인 일정 넣어 줘') — 앞에서 종류를 말하지 않은 줄에 붙인다
+    const segKind = kindOf(seg)
+    if (out.length === before && segKind !== 'work') {
+      for (const it of out) {
+        if (ownKind.has(it)) continue
+        it.kind = segKind
+        it.clientId = null
+      }
+    }
+  }
+  if (namedKind && !namedAll) {
+    for (const it of out) {
+      if (!namedWords.some((w) => it.content.includes(w))) continue
+      it.kind = namedKind
+      if (namedKind !== 'work') it.clientId = null
+    }
   }
   return out.length ? out.slice(0, 12) : null
 }
+
+/**
+ * D-907 정리하고도 받아 적힌 말 같은 줄이 남았나 — 그러면 '바로 넣기' 여도 넣을 할 일 판에서 한 번 누르게(그 자리에서 고칠 수 있다).
+ * 예전에는 '오후 5시 반 이고 회사 전체 회의 가야 되는 거고 …' 같은 줄이 말없이 들어갔다.
+ */
+const SPOKEN_LEFT = /(?:거고|거야|거지|더라|볼래|있지|는데|싶어|같아|이니까|니까|해서|하는데|했는데|라서|잖아|거든)(?=\s|$)/
+export const todoLooksSpoken = (items: readonly Pick<TodoCommandItem, 'content'>[]): boolean => items.some((it) => SPOKEN_LEFT.test(it.content) || it.content.replace(/^(?:(?:오전|오후|아침|저녁|낮|밤|새벽)\s)?\d{1,2}시(?:\s(?:반|\d{1,2}분))?(?:~\S+)?\s/, '').length > 40)
 
 /** '오늘' · '내일' · '12/10' · '매일' — 판 줄 · 넣은 뒤 알림 */
 export function todoDayLabel(it: Pick<TodoCommandItem, 'date' | 'daily'>, today: string): string {

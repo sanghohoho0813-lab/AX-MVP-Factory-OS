@@ -45,13 +45,16 @@ import { errorText } from '../lib/errorText'
 import { downloadText } from '../components/consulting/studioParts'
 import { generateId } from '../storage/localStore'
 import { todayLocalDate } from '../lib/appClock'
+import { todoDayLabel } from '../services/homeAsk/todoCommand'
+import { todoEditDoneText } from '../services/homeAsk/todoEdit'
+import { TODO_KIND_LABEL } from '../services/journalKind'
 import { CHAT_TINT } from '../lib/pageChat'
 import { canUploadFiles, listClients } from '../services/clientOpsService'
 import { outboundNotices } from '../services/outbound'
 import { createJournalEntry, listJournal } from '../services/journalService'
 import { AssistError } from '../services/aiAssist/client'
 import { dueFromWhen, todoText } from '../services/aiAssist/actions'
-import { BotBubble, BotRow, MeBubble } from '../components/chat/bubbles'
+import { BotBubble, BotRow } from '../components/chat/bubbles'
 import { AssistantMessage, UserMessage, type AnswerActions } from '../components/assistant/AnswerBlock'
 import { MiniMarkdown } from '../components/assistant/MiniMarkdown'
 import { ActivityPanel, DocPanel, MemoryPanel, activityMeta } from '../components/assistant/SidePanel'
@@ -508,6 +511,70 @@ export function AssistantPage() {
       showToast(toast)
     },
   })
+  /**
+   * D-907 규칙으로 한 일도 대화에 쌓는다 — 대표(2026-12-14) "개인 일정 넣어줘 이것도 지난 대화에 쌓여야 되는데 안 쌓이네".
+   * 할 일 넣기 · 고치기 · 돈 적기 · 업체 기록 · 설정은 질문칸 위의 한 장에서만 보이고 대화에는 남지 않았다(서류함에 넣기 · 모듈 계산만 남았다).
+   * 이제 말한 것과 끝난 한 장(누르는 단추는 빼고 읽기만)을 그 대화에 적는다 — 같은 대화에서 같은 결과는 한 번만.
+   */
+  const ruleLog = useRef<{ convId: string; seen: Set<string> } | null>(null)
+  const beginRule = (start: Conversation, question: string) => {
+    const now = nowIso()
+    const isNew = !convsRef.current.some((c) => c.id === start.id)
+    const userMsg: ChatMessage = { id: `m_${generateId()}`, role: 'user', text: question, at: now }
+    const conv = withMessage(isNew ? { ...start, title: titleFrom(question, []), createdAt: now } : start, userMsg, now)
+    putConv(conv)
+    setActiveId(conv.id)
+    ruleLog.current = { convId: conv.id, seen: new Set() }
+  }
+  const logRule = (result: CommandResult | null | undefined) => {
+    const r = ruleLog.current
+    if (!r || !result) return
+    if (r.seen.has(result.title)) return
+    r.seen.add(result.title)
+    const c = currentConv(r.convId)
+    if (!c) return
+    const { actions: _actions, ...readOnly } = result
+    void _actions
+    putConv(withMessage(c, { id: `m_${generateId()}`, role: 'assistant', text: result.title, at: nowIso(), command: readOnly, note: '규칙으로 한 일' }, nowIso()))
+  }
+  const logRuleRef = useRef(logRule)
+  logRuleRef.current = logRule
+  useEffect(() => {
+    const st = quick.state
+    if (st && !st.busy && st.result) logRuleRef.current(st.result)
+  }, [quick.state])
+  useEffect(() => {
+    const st = clientAct.state
+    if (st && !st.busy && st.result) logRuleRef.current(st.result)
+  }, [clientAct.state])
+  useEffect(() => {
+    const st = todoEdit.state
+    if (!st || st.busy || st.phase !== 'done' || !st.applied.length) return
+    const today = todayLocalDate()
+    logRuleRef.current({
+      kind: 'todo-edit',
+      ok: true,
+      title: todoEditDoneText(st.cmd, st.applied.length, today, st.applied[0]?.after.dueDate ?? ''),
+      heard: ['말로 할 일 고치기'],
+      rows: st.applied.slice(0, 8).map((a) => ({ label: a.after.dueDate ? `${Number(a.after.dueDate.slice(5, 7))}/${Number(a.after.dueDate.slice(8, 10))}` : '할 일', value: a.after.content })),
+      links: [],
+      aiText: '',
+    })
+  }, [todoEdit.state])
+  useEffect(() => {
+    const c = todo.cmd
+    if (!c || c.busy || !c.saved.length) return
+    const today = todayLocalDate()
+    logRuleRef.current({
+      kind: 'todo',
+      ok: true,
+      title: `할 일 ${c.saved.length}개를 넣었어요`,
+      heard: ['말로 할 일 넣기'],
+      rows: c.items.slice(0, 12).map((it) => ({ label: `${todoDayLabel(it, today)} · ${TODO_KIND_LABEL[it.kind]}`, value: it.content, strong: true })),
+      links: [{ label: '일정 열기', path: '/ops/calendar' }],
+      aiText: '',
+    })
+  }, [todo.cmd])
   const send = async (raw: string, attach: ChatAttachment[] = files, base?: Conversation, plain = false) => {
     primeSpeech()
     let question = raw.trim()
@@ -707,6 +774,7 @@ export function AssistantPage() {
     // D-797 · D-798 '보냈어 · 받았어' — 맞는 안내 · 서류가 없으면 가로채지 않고 그 말의 다음 뜻으로
     if (plan?.kind === 'sent-tick' || plan?.kind === 'doc-tick') {
       if (plan.kind === 'sent-tick' ? clientAct.runSent(question, plan.cmd) : clientAct.runDoc(question, plan.cmd)) {
+        beginRule(start, question)
         setText('')
         todo.fold()
         todoEdit.fold()
@@ -718,6 +786,7 @@ export function AssistantPage() {
     // D-891 서류 날짜 적기 — 서류함 그 칸의 발급일 · 유효기간(오늘 대화창과 같은 판)
     if (plan?.kind === 'doc-date') {
       if (clientAct.runDate(question, plan.cmd)) {
+        beginRule(start, question)
         setText('')
         todo.fold()
         todoEdit.fold()
@@ -733,6 +802,7 @@ export function AssistantPage() {
       return
     }
     if (plan?.kind === 'todo') {
+      beginRule(start, question)
       setText('')
       todoEdit.close()
       clientAct.fold()
@@ -741,6 +811,7 @@ export function AssistantPage() {
     }
     // D-771 받았다는 말인데 안 받은 돈이 없으면 가로채지 않는다(보통 물음으로)
     if ((plan?.kind === 'fee' && clientAct.runFee(question, plan.cmd)) || (plan?.kind === 'stage' && clientAct.runStage(question, plan.cmd)) || (plan?.kind === 'client-edit' && clientAct.runEdit(question, plan.cmd))) {
+      beginRule(start, question)
       setText('')
       todo.fold()
       todoEdit.fold()
@@ -748,6 +819,7 @@ export function AssistantPage() {
       return
     }
     if (isQuickPlan(plan)) {
+      beginRule(start, question)
       setText('')
       todo.fold()
       todoEdit.fold()
@@ -756,6 +828,7 @@ export function AssistantPage() {
       return
     }
     if (plan?.kind === 'todo-edit') {
+      beginRule(start, question)
       setText('')
       todo.fold()
       quick.fold()
@@ -787,6 +860,8 @@ export function AssistantPage() {
     todoEdit.fold()
     quick.fold()
     clientAct.fold()
+    // D-907 AI 로 가는 말 — 앞서 규칙으로 한 일의 기록은 여기서 끝(뒤늦게 끝난 한 장을 이 말 뒤에 적지 않게)
+    ruleLog.current = null
     const now = nowIso()
     const isNew = !convsRef.current.some((c) => c.id === start.id)
     const userMsg: ChatMessage = { id: `m_${generateId()}`, role: 'user', text: question, at: now, ...(attach.length ? { attachments: attach } : {}) }
@@ -1551,6 +1626,7 @@ export function AssistantPage() {
           <div className="max-h-[55%] shrink-0 overflow-y-auto border-t border-slate-200 px-3 pb-3" data-testid="as-todo-cmd">
             <TodoCommandCard
               q={todo.cmd.q}
+              hideQ
               items={todo.cmd.items}
               today={today}
               savedCount={todo.cmd.saved.length}
@@ -1568,7 +1644,6 @@ export function AssistantPage() {
           // D-769 말로 쓰기 결과 — 오늘 대화창과 같은 한 장
           <div className="max-h-[55%] shrink-0 overflow-y-auto border-t border-slate-200 px-3 pt-3 pb-3" data-testid="as-quick" data-busy={quick.state.busy ? '1' : '0'}>
             <div className="mx-auto flex w-full max-w-3xl flex-col gap-2">
-              <MeBubble>{quick.state.q}</MeBubble>
               {quick.state.result ? <CommandResultCard result={quick.state.result} testId="home-quick-card" onAction={quick.state.undo ? undefined : quick.act} onUndo={quick.state.undo ? quick.undo : undefined} onClose={quick.close} busy={quick.state.busy} /> : <p className="t-sub px-2 text-slate-500">하는 중…</p>}
             </div>
           </div>
@@ -1577,7 +1652,6 @@ export function AssistantPage() {
           // D-771 수금 확인 · D-775 영업 단계 · D-776 업체 정보 — 오늘 대화창과 같은 한 장(한 번 누르기 · 되돌리기)
           <div className="max-h-[55%] shrink-0 overflow-y-auto border-t border-slate-200 px-3 pt-3 pb-3" data-testid="as-act" data-busy={clientAct.state.busy ? '1' : '0'}>
             <div className="mx-auto flex w-full max-w-3xl flex-col gap-2">
-              <MeBubble>{clientAct.state.q}</MeBubble>
               {clientAct.state.result ? (
                 <CommandResultCard result={clientAct.state.result} testId="home-act-card" onAction={clientAct.state.undo ? undefined : clientAct.act} onUndo={clientAct.state.undo ? clientAct.undo : undefined} onClose={clientAct.close} busy={clientAct.state.busy} />
               ) : (
@@ -1591,6 +1665,7 @@ export function AssistantPage() {
           <div className="max-h-[55%] shrink-0 overflow-y-auto border-t border-slate-200 px-3 pb-3" data-testid="as-todo-edit">
             <TodoEditCard
               state={todoEdit.state}
+              hideQ
               today={today}
               clientName={clientName}
               onPick={todoEdit.pick}

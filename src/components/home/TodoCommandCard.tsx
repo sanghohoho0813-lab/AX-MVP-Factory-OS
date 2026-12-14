@@ -18,6 +18,8 @@ export interface CmdItem extends TodoCommandItem {
 
 export interface TodoCommandCardProps {
   q: string
+  /** D-907 내 말 말풍선을 그리지 않는다(AI 비서 — 대화에 이미 있다) */
+  hideQ?: boolean
   items: readonly CmdItem[]
   today: string
   /** 넣은 줄 수(0 이면 아직) */
@@ -35,7 +37,7 @@ const DAILY = 'daily'
 /** 긴 할 일 글은 두세 줄로(휴대폰 폭 기준 · 줄바꿈 없는 한 줄 글) */
 const rowsOf = (t: string): number => Math.min(3, Math.max(1, Math.ceil(t.length / 18)))
 
-export function TodoCommandCard({ q, items, today, savedCount, busy, clientName, onChange, onSave, onCancel, onUndo, onOpenCalendar }: TodoCommandCardProps) {
+export function TodoCommandCard({ q, hideQ, items, today, savedCount, busy, clientName, onChange, onSave, onCancel, onUndo, onOpenCalendar }: TodoCommandCardProps) {
   const saved = savedCount > 0
   const live = items.filter((it) => it.content.trim())
   const summary = todoCommandSummary(live, today)
@@ -43,7 +45,8 @@ export function TodoCommandCard({ q, items, today, savedCount, busy, clientName,
   const days = [today, addDaysLocal(today, 1), addDaysLocal(today, 2)]
   return (
     <div className="mx-auto mt-4 flex w-full max-w-3xl flex-col gap-2" data-testid="home-ask-cmd" data-saved={saved ? '1' : '0'}>
-      <MeBubble testId="home-ask-cmd-q">{q}</MeBubble>
+      {/* D-907 AI 비서는 내 말이 대화에 이미 있어 되풀이하지 않는다(hideQ) */}
+      {hideQ ? null : <MeBubble testId="home-ask-cmd-q">{q}</MeBubble>}
       <BotRow ai={false}>
         <div className="flex w-full min-w-0 flex-col gap-2.5 rounded-2xl rounded-tl-md border border-slate-200 bg-white px-3.5 py-3">
           {/* 한 줄로 흐르게(좁은 폭에서 제목 · 요약이 따로 두 줄로 갈라지지 않게) */}

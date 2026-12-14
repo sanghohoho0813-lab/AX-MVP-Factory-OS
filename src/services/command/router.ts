@@ -10,7 +10,7 @@
  * 새 기능을 만들면 여기에 말로 시키는 길을 같이 둔다(CLAUDE.md '최종 목표').
  */
 import { findClients, type NamedClient } from '../homeAsk/homeAsk'
-import { todoCommand, type TodoCommandItem, bareTodo } from '../homeAsk/todoCommand'
+import { todoCommand, todoLooksSpoken, type TodoCommandItem, bareTodo } from '../homeAsk/todoCommand'
 import { todoEditCommand, type TodoEditCommand } from '../homeAsk/todoEdit'
 import type { UndoNoun } from './lastUndo'
 import { contentCommand, type ContentCommand } from './contentCommand'
@@ -448,7 +448,8 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
     const yr = YEAR_DATE.exec(text)
     const said4 = yr ? /(?:19|20)\d{2}/.exec(yr[0])?.[0] : undefined
     const yearOk = !said4 || todos.some((it) => it.date.startsWith(said4))
-    return yearOk ? { kind: 'todo', items: todos } : { kind: 'todo', items: todos, ask: true }
+    // D-907 정리하고도 받아 적힌 말 같은 줄이 남았으면 말없이 넣지 않고 판에서 한 번 누르게
+    return yearOk && !todoLooksSpoken(todos) ? { kind: 'todo', items: todos } : { kind: 'todo', items: todos, ask: true }
   }
   // 1°° 서류 받음(D-798) — '○○ 사업자등록증 받았어'(돈 이름 · 금액이 있는 말은 아래 수금 확인이 받는다 · '원천징수영수증' 의 '원' 이 돈으로 읽히지 않게 그보다 먼저)
   if (!ctx.skip?.includes('doc-tick')) {

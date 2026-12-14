@@ -16,6 +16,8 @@ import type { TodoEditState } from './useTodoEdit'
 
 export interface TodoEditCardProps {
   state: TodoEditState
+  /** D-907 내 말 말풍선을 그리지 않는다(AI 비서 — 대화에 이미 있다) */
+  hideQ?: boolean
   today: string
   clientName: (id: string) => string
   onPick: (e: JournalEntry) => void
@@ -27,7 +29,7 @@ export interface TodoEditCardProps {
 
 const dayOf = (e: JournalEntry, today: string) => (isDailyTodo(e) ? '매일' : dayWord(todoDay(e), today))
 
-export function TodoEditCard({ state, today, clientName, onPick, onUndo, onClose, onOpenCalendar, testId = 'home-todo-edit' }: TodoEditCardProps) {
+export function TodoEditCard({ state, hideQ, today, clientName, onPick, onUndo, onClose, onOpenCalendar, testId = 'home-todo-edit' }: TodoEditCardProps) {
   const { cmd, phase, applied, choices, busy } = state
   const move = cmd.action === 'move'
   // D-849 다시 열기(끝낸 할 일 → 남은 할 일)
@@ -52,7 +54,8 @@ export function TodoEditCard({ state, today, clientName, onPick, onUndo, onClose
   const meta = (e: JournalEntry) => [dayOf(e, today), e.clientId ? clientName(e.clientId) : ''].filter(Boolean).join(' · ')
   return (
     <div className="mx-auto mt-4 flex w-full max-w-3xl flex-col gap-2" data-testid={testId} data-phase={phase}>
-      <MeBubble>{state.q}</MeBubble>
+      {/* D-907 AI 비서는 내 말이 대화에 이미 있어 되풀이하지 않는다(hideQ) */}
+      {hideQ ? null : <MeBubble>{state.q}</MeBubble>}
       <BotRow ai={false}>
         <div className="flex w-full min-w-0 flex-col gap-2.5 rounded-2xl rounded-tl-md border border-slate-200 bg-white px-3.5 py-3">
           <p className="t-body font-semibold break-keep text-slate-900" data-testid={`${testId}-head`}>
