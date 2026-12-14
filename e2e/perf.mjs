@@ -183,15 +183,15 @@ try {
     const shifted = await until(page, () => JSON.parse(localStorage.getItem('axmvp.v1.ops_journal_entries') || '[]').some((e) => e.id === 'jn_free_1' && e.content === '오후 3시 30분~오후 5시 세무사 미팅'), undefined, 8000)
     const free1 = (await journal()).find((e) => e.id === 'jn_free_1')
     check("F12 D-940 '세무사 미팅 30분 미뤄 줘' → '오후 3시 30분~오후 5시 세무사 미팅'(동안의 끝도 · 날짜 12/15 그대로) · AI 0", shifted && free1?.dueDate === '2026-12-15' && ai === 0, free1)
+    // 앞(F10)의 넣을 할 일 판이 아직 떠 있으면 '10분 뒤에 …' 는 그 판의 때를 고치는 말로 읽힌다(D-905 — 뜻한 것) — 새로 열고 말한다
+    await page.reload({ waitUntil: 'networkidle' })
+    await page.getByTestId('home-ask').waitFor()
     await say(page, '10분 뒤에 알려 줘')
     // 넣을 할 일 판(설정 '바로 넣기' 가 아니면 [넣기] 한 번) → 오늘 '오전 10시 10분 알림'
-    const alarmCard = await until(page, () => [...document.querySelectorAll('[data-testid="home-ask-cmd-text"]')].some((x) => x.value === '오전 10시 10분 알림'), undefined, 8000)
-    if (alarmCard) {
-      const save = page.locator('[data-testid="home-ask-cmd"]').filter({ has: page.locator('[data-testid="home-ask-cmd-text"]') }).last().getByTestId('home-ask-cmd-save')
-      if (await save.isVisible().catch(() => false)) await save.click()
-    }
-    const alarmOk = await until(page, () => JSON.parse(localStorage.getItem('axmvp.v1.ops_journal_entries') || '[]').some((e) => e.content === '오전 10시 10분 알림' && e.dueDate === '2026-12-14'), undefined, 8000)
-    check("F13 D-940 '10분 뒤에 알려 줘'(할 말 없이) → 판 '오전 10시 10분 알림' → [넣기] → 오늘 그 한 줄 · AI 0", alarmCard && alarmOk && ai === 0, (await journal()).slice(-3))
+    // 시험 시계는 흐른다(앞 걸음들 동안 1 ~ 2분) — 말한 때의 10분 뒤('오전 10시 1n분')
+    const alarmOk = await until(page, () => JSON.parse(localStorage.getItem('axmvp.v1.ops_journal_entries') || '[]').some((e) => /^오전 10시 1\d분 알림$/.test(e.content) && e.dueDate === '2026-12-14'), undefined, 8000)
+    const alarmHead = await page.evaluate(() => document.querySelector('[data-testid="home-ask"]')?.innerText ?? '')
+    check("F13 D-940 '10분 뒤에 알려 줘'(할 말 없이) → 오늘 '오전 10시 1n분 알림' 한 줄 · '그 시각에 알림' · AI 0", alarmOk && /그 시각에 알림/.test(alarmHead) && ai === 0, (await journal()).filter((e) => /알림/.test(e.content)))
     await say(page, '이번 주 언제 비어?')
     const fw = await lastCard(page, '이번 주 언제 비어?')
     check("F9 D-936 '이번 주 언제 비어?' → '이번 주 약속 없는 날 n일 — …' · 날마다 줄(주말 빼고) · AI 0", /^이번 주 약속 없는 날 \d+일 — /.test(fw.title) && /12\/15 \(화\)/.test(fw.text) && !/12\/19 \(토\)/.test(fw.text) && ai === 0, fw)
