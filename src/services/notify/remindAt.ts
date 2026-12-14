@@ -6,20 +6,39 @@ const KEY = 'axmvp.notify.remindAt'
 /** 새로 넣었다는 신호 — 알림 시계가 할 일을 바로 다시 읽는다 */
 export const REMIND_ADDED_EVENT = 'axmvp:remind-added'
 
-export function readRemindIds(): Set<string> {
+/** 표시 줄 — 'id' 또는 'id|앞서 알릴 분'(D-930 '30분 전에 알려 줘') */
+function readRaw(): string[] {
   try {
     const v = JSON.parse(localStorage.getItem(KEY) ?? '[]') as unknown
-    if (Array.isArray(v)) return new Set(v.filter((x): x is string => typeof x === 'string'))
+    if (Array.isArray(v)) return v.filter((x): x is string => typeof x === 'string')
   } catch {
     /* 못 읽으면 빈 것 — 그 할 일은 다른 할 일처럼 n분 전에 알린다 */
   }
-  return new Set()
+  return []
+}
+const idOf = (raw: string): string => raw.split('|')[0]
+
+export function readRemindIds(): Set<string> {
+  return new Set(readRaw().map(idOf))
 }
 
-export function markRemind(ids: readonly string[]): void {
+/** D-930 앞서 알릴 분(없으면 0 — 그 시각) */
+export function readRemindLeads(): Map<string, number> {
+  const out = new Map<string, number>()
+  for (const raw of readRaw()) {
+    const [id, lead] = raw.split('|')
+    const n = Number(lead)
+    if (lead && Number.isFinite(n) && n > 0 && n <= 180) out.set(id, Math.round(n))
+  }
+  return out
+}
+
+export function markRemind(ids: readonly (string | { id: string; lead?: number })[]): void {
   if (!ids.length) return
   try {
-    const all = [...readRemindIds(), ...ids].filter((x, i, a) => a.indexOf(x) === i).slice(-300)
+    const fresh = ids.map((x) => (typeof x === 'string' ? x : x.lead && x.lead > 0 ? `${x.id}|${Math.round(x.lead)}` : x.id))
+    const keep = readRaw().filter((r) => !fresh.some((f) => idOf(f) === idOf(r)))
+    const all = [...keep, ...fresh].slice(-300)
     localStorage.setItem(KEY, JSON.stringify(all))
   } catch {
     /* 못 적어도 할 일은 들어가 있다 */

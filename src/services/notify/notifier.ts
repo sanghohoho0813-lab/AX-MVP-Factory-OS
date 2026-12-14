@@ -16,7 +16,7 @@ import type { ClientOpsRecord } from '../../types/clientOps'
 import { badgeCountOf, planNotices } from './notifyPlan'
 import { goalDoneText, goalsOf } from '../goalProgress'
 import { NOTIFY_OPEN_MESSAGE, setBadge, showNote } from './notifyShow'
-import { readRemindIds, REMIND_ADDED_EVENT } from './remindAt'
+import { readRemindIds, readRemindLeads, REMIND_ADDED_EVENT } from './remindAt'
 
 const SENT_KEY = 'axmvp.notify.sent'
 const TICK_MS = 30_000
@@ -115,7 +115,7 @@ export function startNotifier(opts: NotifierOptions): () => void {
       } catch {
         goalsDone = []
       }
-      const items = planNotices({ now, today, entries, clients: records, pref, sent: readSent(today), brief, goalsDone, remindIds: readRemindIds() })
+      const items = planNotices({ now, today, entries, clients: records, pref, sent: readSent(today), brief, goalsDone, remindIds: readRemindIds(), remindLeads: readRemindLeads() })
       if (!items.length) return
       // 탭이 여럿이면 같은 때에 같이 돈다 — 보내는 일은 탭 사이 자물쇠 안에서 하나씩(보낸 것 기억을 다시 보고 · 적고 · 띄운다)
       await withSendLock(async () => {

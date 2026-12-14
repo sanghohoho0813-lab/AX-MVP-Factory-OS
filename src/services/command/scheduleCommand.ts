@@ -180,7 +180,7 @@ export function scheduleQuery(text: string, today: string): ScheduleQuery | null
     }
   }
   // D-828 '주말에 뭐 있어 · 이번 주말 일정 · 다음 주말 약속 있어' — 토 · 일 이틀
-  if (/주말/.test(t) && (WHAT.test(t) || ASK.test(t)) && !ADD.test(t) && !PREP.test(t) && t.length <= 24) {
+  if (/주말/.test(t) && !/주말마다/.test(t) && (WHAT.test(t) || ASK.test(t)) && !ADD.test(t) && !PREP.test(t) && t.length <= 24) {
     const dow = new Date(`${today}T00:00:00Z`).getUTCDay()
     const sat = plus(today, (6 - dow + 7) % 7 + (/다음\s*주말|담주\s*주말/.test(t) ? 7 : 0))
     // 오늘이 일요일이면 '주말' 은 오늘(어제 토요일은 지났다)

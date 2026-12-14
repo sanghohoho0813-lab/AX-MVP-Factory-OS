@@ -58,7 +58,7 @@ export function useTodoCommand(onRecorded?: () => void) {
     const made: JournalEntry[] = []
     const left: CmdItem[] = []
     // D-918 알려 달라고 한 줄 — 넣은 할 일 id 를 이 기기에 표시(그 시각에 알린다)
-    const remindMade: string[] = []
+    const remindMade: { id: string; lead?: number }[] = []
     let failure: unknown = null
     for (const it of items) {
       if (failure) {
@@ -77,7 +77,7 @@ export function useTodoCommand(onRecorded?: () => void) {
             ...draftFields({ kind: it.kind, daily: it.daily, dueDate: dates[j] }),
           })
           made.push(entry)
-          if (it.remind) remindMade.push(entry.id)
+          if (it.remind) remindMade.push({ id: entry.id, ...(it.remindLead ? { lead: it.remindLead } : {}) })
         } catch (e) {
           failure = e
           // 못 넣은 날짜부터 남긴다(다시 누르면 그 날짜부터)

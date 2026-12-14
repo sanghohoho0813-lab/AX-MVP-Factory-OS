@@ -35,6 +35,8 @@ export interface TodoCommandItem {
   repeat?: TodoRepeat
   /** D-918 '30분 뒤에 · 이따 5시에 … 알려 줘' — 알려 달라고 한 할 일(그 시각에 이 기기로 알린다 · n분 전이 아니라) */
   remind?: true
+  /** D-930 '30분 전에 알려 줘' — 그 시각보다 몇 분 앞서 알린다(0 · 없으면 그 시각) */
+  remindLead?: number
   /** D-920 받아 적기에서 조금 틀린 업체 이름을 고친 줄 — 들은 낱말('다음 에너지') · 판에서 한 번 누르게 */
   nameFix?: string
   /** D-913 쉼표 없이 이어 말한 목록을 규칙이 나눈 줄 — 판에서 한 번 누르게(나눈 자리가 맞는지 보게) */
@@ -332,7 +334,7 @@ function dropOrderEnding(t: string): string {
 export function todoCore(raw: string): string {
   let t = ` ${String(raw ?? '').trim().replace(LEAD_FILLER, '')} `.replace(/\s+/g, ' ')
   // '…하라고 알려 줘' — 알려 달라는 말은 떼고 할 일만
-  t = t.replace(/\s*(?:알려|말해|챙겨|리마인드\s*해)\s*(?:줘요|줘|주세요|줄래)?\s*$/, ' ')
+  t = t.replace(/\s*(?:알려|말해|챙겨|리마인드\s*해)\s*(?:줘요|줘|주세요|줄래)?\s*$|\s+알림\s*(?:해\s*)?(?:줘요|줘|주세요)?\s*$/, ' ')
   // "… X 이렇게(이런 식으로 · 이걸로)" — 마지막에 짚은 말을 쓴다
   const cue = CUE.exec(t.trim())
   if (cue && cue[1].trim()) {
@@ -563,6 +565,12 @@ function leadTodo(src: string): string {
   return `${rest} 할 일에 넣어 줘`
 }
 
+/** D-930 '30분 전에 · 1시간 전에 알려 줘'(그 시각보다 앞서) — 분 · 시간만(하루 전은 아직) */
+const REMIND_LEAD = /(\d{1,3})\s*(분|시간)\s*전에?\s*(?=(?:알려|알림|리마인드))/
+/** '평일 · 평일마다 · 매주 평일' · '주말마다' — 요일 묶음 */
+const WEEKDAYS_SAID = /(?:매주\s*)?평일(?:마다|에는|에)?\s+/
+const WEEKEND_SAID = /(?:매주\s*)?주말마다\s+/
+
 /**
  * D-918 '30분 뒤에 · 1시간 반 뒤에 · 2시간 후에 · 10분 있다가' → 그 시각('오후 3시 42분') — 지금 시각(하루 안의 분)을 알 때만.
  * 자정을 넘으면 '내일 오전 …'. '3시 30분 뒤' 의 '30분 뒤' 는 시각이 아니다(앞이 시각).
@@ -593,7 +601,7 @@ export function withRelClock(text: string, nowMin?: number): string {
     })
 }
 /** D-918 '이따 5시에 ○○ 전화 알려 줘' — '하라고' 없이 시각 + '알려 줘'(묻는 말 · 번호 · 주소 · 일정 묻기는 아님) */
-const REMIND_TAIL = /(?:알려|알림\s*(?:해|줘)|리마인드\s*해)\s*(?:줘요|줘|주세요|줄래)?\s*[.!~]*$/
+const REMIND_TAIL = /(?:알려|알림\s*(?:해|줘)|리마인드\s*해)\s*(?:줘요|줘|주세요|줄래)?\s*[.!~]*$|\s알림\s*[.!~]*$/
 const REMIND_ASK_NOT = /(번호|연락처|주소|메일|위치|어디|뭐|뭘|언제|얼마|몇|누구|있어|있나|있는지|일정|스케줄|할\s*일|약속|계획|브리핑|날씨|뉴스|매출|비용|수입|지출|\?)/
 /** 여러 일을 이어 시킨 말('… 잡고 … 보여 주고 … 매출도 알려 줘')은 이어 말하기가 나눈다 — 한 줄 알림으로 읽지 않는다 */
 const REMIND_JOINED = /(?:주고|하고|잡고|넣고|적고|보내고|옮기고)\s|도\s*알려/
@@ -623,7 +631,11 @@ export function todoCommand(text: string, today: string, clients: readonly Named
   // D-907 혼잣말 물음('그다음에 뭐였더라?')은 끊는 자리로 — 그 물음표 때문에 묻는 말로 읽혀 통째로 빠지던 것
   // '오후에 3시 반' → '오후 3시 반'(때 말이 시각에 붙어 읽히게)
   // D-918 '30분 뒤에 · 이따 5시에' — 지금 시각을 알면 그 시각으로(할 일 글 맨 앞 시각 · 알림이 읽는 꼴)
-  const src0 = dropSelfTalk(leadTodo(withRelClock(plainWords(String(text ?? '')).replace(/\s+/g, ' ').trim(), nowMin).replace(LEAD_FILLER, '').replace(/^[?,.!~\s]+/, '')))
+  // D-930 '평일 아침 9시에 … · 주말마다 …' — 요일 묶음은 요일마다(월 · 수 · 금요일마다 와 같은 길) · '30분 전에 알려 줘' 는 앞서 알릴 분만 떼어 둔다
+  const leadM = REMIND_LEAD.exec(String(text ?? ''))
+  const remindLead = leadM ? Math.min(180, Number(leadM[1]) * (leadM[2] === '시간' ? 60 : 1)) : 0
+  const said0 = String(text ?? '').replace(REMIND_LEAD, ' ').replace(WEEKDAYS_SAID, '월 화 수 목 금요일마다 ').replace(WEEKEND_SAID, '토 일요일마다 ')
+  const src0 = dropSelfTalk(leadTodo(withRelClock(plainWords(said0).replace(/\s+/g, ' ').trim(), nowMin).replace(LEAD_FILLER, '').replace(/^[?,.!~\s]+/, '')))
     .replace(/^[?,.!~\s]+/, '')
     .replace(/(오전|오후|아침|저녁|낮|밤|새벽)\s*(?:에는|에|엔)\s+(?=\d{1,2}\s*시)/g, '$1 ')
   if (!isTodoCommand(src0)) {
@@ -723,6 +735,7 @@ export function todoCommand(text: string, today: string, clients: readonly Named
         clientId: kind === 'work' && ids.length === 1 ? ids[0] : null,
         ...(rep ? { repeat: rep.repeat } : {}),
         ...(remind ? { remind: true as const } : {}),
+        ...(remind && remindLead > 0 ? { remindLead } : {}),
       }
       if (item.kind !== 'work') item.clientId = null
       // D-913 쉼표 없이 이어 말한 목록이면 일마다 한 줄(시각은 첫 줄에)

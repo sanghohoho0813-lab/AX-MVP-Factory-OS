@@ -38,6 +38,13 @@ const DAILY = 'daily'
 /** 긴 할 일 글은 두세 줄로(휴대폰 폭 기준 · 줄바꿈 없는 한 줄 글) */
 const rowsOf = (t: string): number => Math.min(3, Math.max(1, Math.ceil(t.length / 18)))
 
+/** D-918 · D-925 · D-930 알림 한 마디 — '30분 전에 알림' · '매일 그 시각에 알림' · '그 시각에 알림' */
+const remindWord = (live: readonly CmdItem[]): string => {
+  const lead = live.find((it) => it.remind && it.remindLead)?.remindLead
+  const lw = lead ? (lead % 60 === 0 ? `${lead / 60}시간` : `${lead}분`) : ''
+  if (live.some((it) => it.remind && it.daily)) return lw ? `매일 ${lw} 전에 알림` : '매일 그 시각에 알림'
+  return lw ? `${lw} 전에 알림` : '그 시각에 알림'
+}
 /** 글 맨 앞 시각('오후 3시 42분 …') */
 const TIMED = /^(?:(?:오전|오후|아침|저녁|낮|밤|새벽)\s)?\d{1,2}시/
 
@@ -62,7 +69,7 @@ export function TodoCommandCard({ q, hideQ, items, today, savedCount, busy, clie
             {summary ? <span className="t-sub ml-1.5 font-normal whitespace-nowrap text-slate-500">· {summary}</span> : null}
             {!saved && live.length > 1 && lines > live.length ? <span className="t-sub ml-1.5 font-normal whitespace-nowrap text-slate-500" data-testid="home-ask-cmd-lines">· 날짜마다 {lines}줄</span> : null}
             {/* D-918 알려 달라고 한 줄(시각이 있는 오늘 줄) — 그 시각에 이 기기로 */}
-            {live.some((it) => it.remind && (it.date === today || it.daily || !!it.repeat) && TIMED.test(it.content)) ? <span className="t-sub ml-1.5 font-normal whitespace-nowrap text-slate-500" data-testid="home-ask-cmd-remind">· {live.some((it) => it.remind && it.daily) ? '매일 그 시각에 알림' : '그 시각에 알림'}</span> : null}
+            {live.some((it) => it.remind && (it.date === today || it.daily || !!it.repeat) && TIMED.test(it.content)) ? <span className="t-sub ml-1.5 font-normal whitespace-nowrap text-slate-500" data-testid="home-ask-cmd-remind">· {remindWord(live)}</span> : null}
           </p>
           <ul className="flex flex-col divide-y divide-slate-100 rounded-(--radius-control) border border-slate-200">
             {items.map((it) => {

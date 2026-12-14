@@ -50,6 +50,8 @@ export interface NotifyInput {
   goalsDone?: readonly { entryId: string; name: string; text: string }[]
   /** D-918 알려 달라고 한 할 일 id(이 기기 표시 — remindAt) — 그 시각에 알린다(n분 전이 아니라 · n분 전을 꺼 두어도) */
   remindIds?: ReadonlySet<string>
+  /** D-930 '30분 전에 알려 줘' — 그 할 일은 그 시각보다 이만큼 앞서 */
+  remindLeads?: ReadonlyMap<string, number>
 }
 
 /** D-918 알려 달라고 한 할 일 — 그 시각부터 이 동안(앱을 조금 늦게 열어도) */
@@ -183,12 +185,14 @@ export function planNotices(inp: NotifyInput): NotifyItem[] {
       const id = `todo:${e.id}:${today}:${clock}`
       // D-918 알려 달라고 한 할 일 — 그 시각에(그 시각 전에 넣은 것만 · 지난 시각에 적은 기록은 알리지 않는다)
       if (remindIds.has(e.id)) {
+        const lead = Math.max(0, Math.min(180, inp.remindLeads?.get(e.id) ?? 0))
+        const at = clock - lead
         const made = stamp(e.createdAt || e.updatedAt)
-        if (nowMin < clock || nowMin >= clock + REMIND_WINDOW_MIN || !(made > 0 && made < atToday(now, clock)) || sent.has(id)) continue
+        if (nowMin < at || nowMin >= at + REMIND_WINDOW_MIN || !(made > 0 && made < atToday(now, Math.max(0, at))) || sent.has(id)) continue
         const rest = withoutClock(e.content) || '할 일'
         const name = e.clientId ? (names.get(e.clientId) ?? '') : ''
         const who = name && !squash(rest).includes(squash(name)) ? ` · ${name}` : ''
-        due.push({ id, title: `알려 달라고 하신 시각 · ${clockLabel(clock)}`, body: lockSafe(`${rest}${who}`).slice(0, 80), url: '/', tag: `axmvp-todo-${e.id}`, clock })
+        due.push({ id, title: lead > 0 ? `${Math.max(1, clock - nowMin)}분 뒤 · ${clockLabel(clock)}` : `알려 달라고 하신 시각 · ${clockLabel(clock)}`, body: lockSafe(`${rest}${who}`).slice(0, 80), url: '/', tag: `axmvp-todo-${e.id}`, clock })
         continue
       }
       if (ahead <= 0 || !inWindow(clock) || fresh(stamp(e.updatedAt || e.createdAt), clock)) continue

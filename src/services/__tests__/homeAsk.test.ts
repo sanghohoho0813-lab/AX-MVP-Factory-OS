@@ -5845,5 +5845,31 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   check(`D-929 '…돈 적어 줘' 를 먼저 말한 말 ${said.length}가지 — 들어온 돈은 수금 확인 · 쓴 돈 · 비용 · 매출은 돈 적기(한 번 누르게 · 예전에는 할 일 두 줄) / '할 일 적어 줘 …' 는 그대로`, bad.length === 0, bad.join(' / '))
 }
 
+// ---------------------------------------------------------------- D-930 '30분 전에 알려 줘' · 평일 · 주말마다
+{
+  const cl = [{ id: 'cli_hansol', companyName: '한솔테크(주)' }]
+  const one = (q: string) => {
+    const r = todoCommand(q, '2026-12-14', cl, {}, 13 * 60 + 12)
+    return r ? r.map((i) => `${i.date.slice(5)}${i.repeat ? '↻' : ''}${i.remind ? '🔔' : ''}${i.remindLead ? i.remindLead : ''} ${i.content}`).join(' | ') : 'null'
+  }
+  const said: [string, string][] = [
+    ['내일 오후 3시 한솔테크 미팅 30분 전에 알려 줘', '12-15🔔30 오후 3시 한솔테크 미팅'],
+    ['내일 3시 미팅 1시간 전에 알려 줘', '12-15🔔60 3시 미팅'],
+    ['내일 3시 미팅 10분 전에 알림', '12-15🔔10 3시 미팅'],
+    ['평일 아침 9시에 메일 확인하라고 알려 줘', '12-14↻🔔 아침 9시 메일 확인 | 12-15↻🔔 아침 9시 메일 확인 | 12-16↻🔔 아침 9시 메일 확인 | 12-17↻🔔 아침 9시 메일 확인 | 12-18↻🔔 아침 9시 메일 확인'],
+    ['주말마다 장보기 알려 줘', '12-19↻🔔 장보기 | 12-20↻🔔 장보기'],
+  ]
+  const bad = said.filter(([q, w]) => one(q) !== w).map(([q, w]) => `${q} → ${one(q)} (기대 ${w})`)
+  check(`D-930 앞서 알림 · 요일 묶음 ${said.length}가지 — '30분 · 1시간 전에 알려 줘' 는 그만큼 앞서(글에서는 뗌) · '평일' 은 월 ~ 금 · '주말마다' 는 토 · 일 매주`, bad.length === 0, bad.join(' / '))
+  check("D-930 '주말에 뭐 있어' 는 예전 그대로 일정", planCommand('주말에 뭐 있어', { today: '2026-12-14', clients: [] } as never)?.kind === 'schedule')
+  // 알림 — 30분 앞서
+  const D = '2026-12-15'
+  const at = (h: number, m: number) => new Date(2026, 11, 15, h, m)
+  const ent = { id: 'L1', workspaceId: null, ownerId: null, entryDate: '2026-12-14', entryType: 'follow_up', content: '오후 3시 한솔테크 미팅', clientId: 'cli_hansol', projectId: null, serviceKey: null, dueDate: D, pinned: false, completed: false, completedAt: null, createdAt: new Date(2026, 11, 14, 13, 12).toISOString(), updatedAt: new Date(2026, 11, 14, 13, 12).toISOString() } as unknown as JournalEntry
+  const on = { ...NOTIFY_DEFAULT, on: true, ahead: 0 }
+  const n = (h: number, m: number) => planNotices({ now: at(h, m), today: D, entries: [ent], clients: [], pref: on, sent: new Set(), brief: null, remindIds: new Set(['L1']), remindLeads: new Map([['L1', 30]]) }).map((x) => x.title).join(',')
+  check("D-930 알림 — '30분 전에 알려 줘' 는 2시 30분에 '30분 뒤 · 오후 3시'(그 전 · 3시에는 0)", n(14, 29) === '' && n(14, 30) === '30분 뒤 · 오후 3시' && n(15, 0) === '', [n(14, 29), n(14, 30), n(15, 0)].join(' / '))
+}
+
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)
