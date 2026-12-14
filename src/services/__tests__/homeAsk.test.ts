@@ -6016,5 +6016,29 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   check('D-936 빈 시간 한 장 — 머리 글 · AI 글에 할 일 글 0(김과장은 줄에만)', !r.title.includes('김과장') && r.aiText === '' && (r.rows ?? []).some((x) => x.value.includes('김과장')), r.title)
 }
 
+// ---------------------------------------------------------------- D-937 일정 말 다듬기 — '지금 뭐 해야 돼 · 다음 약속 몇 시야 · 이번 주에 만날 업체 어디야'
+{
+  const cl = [{ id: 'c1', companyName: '대성기계' }]
+  const show = (q: string) => {
+    const p = planCommand(q, { today: '2026-12-14', clients: cl, nowMin: 600 } as never) as { kind: string; query?: { label?: string; free?: unknown } } | null
+    return !p ? 'null' : p.kind === 'schedule' ? `일정 ${p.query?.label}` : p.kind
+  }
+  const said: [string, string][] = [
+    ['지금 뭐 해야 돼', '일정 오늘'],
+    ['이제 뭐 해야 하지', '일정 오늘'],
+    ['오늘 일정 다 끝났어?', '일정 오늘'],
+    ['할 일 다 했나?', '일정 오늘'],
+    ['다음 약속 몇 시야', '일정 앞으로 2주'],
+    ['이번 주에 만날 업체 어디야', '일정 이번 주'],
+    ['내일 만날 고객 누구야', '일정 내일'],
+    ['내일 몇 시에 나가야 돼', '일정 내일'],
+    // 그대로인 것 — 물음표 없는 끝내기 · 조언
+    ['오늘 할 일 다 끝났어', 'todo-edit'],
+    ['지금 뭐 하면 돼', 'null'],
+  ]
+  const bad = said.filter(([q, w]) => show(q) !== w).map(([q, w]) => `${q} → ${show(q)} (기대 ${w})`)
+  check(`D-937 일정 말 다듬기 ${said.length}가지 — '지금 · 이제 뭐 해야 돼' · '일정 다 끝났어?' · '다음 약속 몇 시야' · '만날 업체 어디야' · '몇 시에 나가야 돼' 는 일정 한 장(물음표 없는 '할 일 다 끝났어' 는 끝내기 그대로)`, bad.length === 0, bad.join(' / '))
+}
+
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)

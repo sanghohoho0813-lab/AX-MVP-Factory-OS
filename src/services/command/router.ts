@@ -653,7 +653,8 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
   }
   // 5 일정 묻기
   // D-926 업체 이름을 같이 말한 일정 물음('한솔테크 이번 주 일정 · 내일 한솔테크 뭐 있어')은 이름을 빼고 읽어 본다(전에는 이름 때문에 못 읽었다) — 그 업체 것만으로
-  const sch = scheduleQuery(text, ctx.today) ?? (named.length === 1 && SCHED_WHEN.test(text) ? scheduleQuery(withoutClientWord(text, ctx.clients.find((c) => c.id === named[0])?.companyName ?? ''), ctx.today) : null)
+  // D-937 고른 업체가 있을 때의 '이제 · 지금 뭐 해야 돼' 는 그 업체 남은 일(D-857 그대로) — 오늘 일정으로 가로채지 않는다
+  const sch = focus && /^(?:지금|이제)\s*(?:뭐|뭘)\s*해야/.test(text) ? null : scheduleQuery(text, ctx.today) ?? (named.length === 1 && SCHED_WHEN.test(text) ? scheduleQuery(withoutClientWord(text, ctx.clients.find((c) => c.id === named[0])?.companyName ?? ''), ctx.today) : null)
   if (sch) {
     // D-936 빈 시간은 내 일정 전체를 본다(업체 것만이 아니다) · 오늘이면 지금 시각부터
     if (sch.free) {
