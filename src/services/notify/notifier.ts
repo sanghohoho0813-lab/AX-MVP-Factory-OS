@@ -14,6 +14,7 @@ import { briefInputOf } from '../command/briefInput'
 import type { JournalEntry } from '../../types/bridge'
 import type { ClientOpsRecord } from '../../types/clientOps'
 import { badgeCountOf, planNotices } from './notifyPlan'
+import { goalDoneText, goalsOf } from '../goalProgress'
 import { NOTIFY_OPEN_MESSAGE, setBadge, showNote } from './notifyShow'
 
 const SENT_KEY = 'axmvp.notify.sent'
@@ -104,7 +105,16 @@ export function startNotifier(opts: NotifierOptions): () => void {
       } catch {
         brief = null
       }
-      const items = planNotices({ now, today, entries, clients: records, pref, sent: readSent(today), brief })
+      // D-909 다 된 맡긴 일 — 그 화면의 값 그대로 계산(goalsOf)
+      let goalsDone: { entryId: string; name: string; text: string }[] = []
+      try {
+        goalsDone = goalsOf(entries, records, today)
+          .filter((g) => g.state?.done && g.record)
+          .map((g) => ({ entryId: g.entry.id, name: g.record?.companyName ?? '', text: goalDoneText(g.goal) }))
+      } catch {
+        goalsDone = []
+      }
+      const items = planNotices({ now, today, entries, clients: records, pref, sent: readSent(today), brief, goalsDone })
       if (!items.length) return
       // 탭이 여럿이면 같은 때에 같이 돈다 — 보내는 일은 탭 사이 자물쇠 안에서 하나씩(보낸 것 기억을 다시 보고 · 적고 · 띄운다)
       await withSendLock(async () => {

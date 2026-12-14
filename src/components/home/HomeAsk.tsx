@@ -269,7 +269,7 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
     onMiss: (q) => void go(q).then((opened) => (opened ? undefined : send(q))),
   })
   // D-769 말로 쓰기 — 메모 · 비용/매출 적기 · 방금 거 취소 · 설정 말(바로 하고 결과 한 장에 [되돌리기])
-  const quick = useQuickAct({ clientName: (id) => byId.get(id)?.companyName ?? '', onRecorded, hasClients: () => clients.length > 0 })
+  const quick = useQuickAct({ clientName: (id) => byId.get(id)?.companyName ?? '', onRecorded, hasClients: () => clients.length > 0, records: () => clients })
   // D-771 말로 수금 확인 — '○○ 잔금 받았어'(한 번 누르기) · '○○ 계약금 입금 처리해 줘'(바로 · 되돌리기) · D-775 영업 단계 · D-776 업체 정보 고치기. 저장 소식은 오늘 화면이 스스로 받는다(useClientSaveNews)
   const senderLine = useSenderLine()
   const clientAct = useClientAct({
@@ -337,6 +337,17 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
       plan = planCommand(raw, { ...planCtx, skip: ['doc-date'] })
     }
     if (!plan) return false
+    // D-910 붙여 넣은 여러 줄 글 — 할 일은 넣을 할 일 판(한 번 누르게) · 업체 기록은 기록 판(한 번 누르게) · 둘 다면 둘 다
+    if (plan.kind === 'paste') {
+      const p = plan.cmd
+      if (p.items.length) todoOf(raw, p.items, true, keep)
+      else foldOthers(todo.fold, todoEdit.fold, clientAct.fold)
+      if (p.note) quick.run(raw, { kind: 'paste-note', cmd: p.note })
+      else if (p.items.length) quick.fold()
+      setText('')
+      setOpen(true)
+      return true
+    }
     if (plan.kind === 'todo') return todoOf(raw, plan.items, plan.ask === true, keep)
     if (plan.kind === 'fee' || plan.kind === 'stage' || plan.kind === 'client-edit') {
       // 받았다는 말인데 안 받은 돈이 없으면 가로채지 않는다(보통 물음으로) · D-775 영업 단계 · D-776 업체 정보도 같은 판

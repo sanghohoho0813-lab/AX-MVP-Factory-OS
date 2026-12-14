@@ -573,7 +573,7 @@ export function followUp(raw: string, last: LastSay | null, now: number, ctx: Fo
           ? plan.items.length > 0 && plan.items.every((it) => it.clientId === id)
           : plan?.kind === 'todo-edit'
             ? plan.cmd.clientId === id && !plan.cmd.all
-            : (plan?.kind === 'fee' || plan?.kind === 'doc-tick' || plan?.kind === 'sent-tick' || plan?.kind === 'stage' || plan?.kind === 'client-edit' || plan?.kind === 'doc-date' || plan?.kind === 'memo' || plan?.kind === 'money-write') && plan.cmd.clientId === id
+            : (plan?.kind === 'fee' || plan?.kind === 'doc-tick' || plan?.kind === 'sent-tick' || plan?.kind === 'stage' || plan?.kind === 'client-edit' || plan?.kind === 'doc-date' || plan?.kind === 'memo' || plan?.kind === 'money-write' || plan?.kind === 'goal') && plan.cmd.clientId === id
       if (here) return { text, why: 'refer', confirm: true }
     }
   }

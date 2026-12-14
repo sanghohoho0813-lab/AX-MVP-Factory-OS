@@ -1,0 +1,123 @@
+/**
+ * D-910 붙여 넣은 글 → 할 일 · 업체 기록 — 대표(2026-12-13 개발 차례 ③): "ChatGPT · Claude 답을 붙여 넣으면 업체 기록 · 할 일로 바뀌는 길."
+ *
+ * ChatGPT · Claude · 회의록에서 받은 여러 줄 글('1. 서류 준비: 사업자등록증 …을 준비하세요 · 2. 정책자금 신청(마감 12월 20일) …')을
+ * 오늘 대화창 · AI 비서에 붙여 넣고 '할 일로 넣어 줘 · 기록해 줘' 라고 하면(또는 할 일 목록 꼴이면)
+ *  - 할 일 줄 → 넣을 할 일 판(늘 한 번 누르게 — 붙여 넣은 글은 시킨 말이 아니다 · 날짜 · 글은 판에서 고친다)
+ *  - 업체 이름이 한 곳이면 → 그 업체 기록 판(원문은 업무 일기 메모 · 말한 숫자 · 사정 · 다음 약속은 대화창 '들은 말' 과 같은 talkFound/applyTalk — 한 번 누르게)
+ * 줄 하나하나는 할 일 읽기와 같은 정리(todoLine — 날짜 · 시각 · 업체 · 종류)를 쓴다. 규칙으로 읽는다 — AI 가 아니다.
+ */
+import { findClients, type NamedClient } from '../homeAsk/homeAsk'
+import { dateOfTalk, talkNext } from '../homeAsk/homeTalk'
+import { todoLine, type TodoCommandItem } from '../homeAsk/todoCommand'
+
+export interface PasteNote {
+  clientId: string
+  /** 업무 일기 메모로 남길 원문(명령 줄은 빼고 · 1,500자까지) */
+  memo: string
+}
+
+export interface PasteCmd {
+  items: TodoCommandItem[]
+  /** 업체 기록(그 업체가 한 곳일 때만) */
+  note: PasteNote | null
+  /** 시킨 말이 있었나(없으면 글 꼴만 보고 읽음) */
+  asked: boolean
+  heard: string
+}
+
+/** 할 일로 넣으라는 말 */
+const ASK_TODO = /(?:할\s*일|일정|투두|todo|체크\s*리스트|해야\s*할\s*(?:일|것))\s*(?:로|으로|에|들로|목록으로)?\s*(?:좀\s*)?(?:정리해서|뽑아서|나눠서|만들어서|바꿔서)?\s*(?:넣어|적어|올려|옮겨|만들어|정리해|바꿔|뽑아|등록해|추가해)\s*(?:줘|주세요|줄래|줘요)/i
+/** 업체 기록으로 남기라는 말 */
+const ASK_NOTE = /(?:업체\s*)?(?:기록|메모|업무\s*일기|일지|상담\s*(?:내용|기록))\s*(?:으로|로|에)?\s*(?:좀\s*)?(?:정리해서)?\s*(?:남겨|적어|넣어|올려|저장해|기록해|추가해)\s*(?:줘|주세요|줄래|둬|줘요)|(?:^|\s)기록해\s*(?:줘|주세요|둬)/
+
+const BULLET = /^(?:-?\s*\[\s*[xX ]?\s*\]|[-*•·▪◦‣→>]+|\(?\d{1,2}[.)]|[①-⑳]|[✅☑☐□✔️]+)\s*/
+const CHECKBOX = /^\s*-?\s*\[\s*\]/
+const MD = /\*\*|__|`|^#{1,6}\s*/g
+const ACTIONY =
+  /(하기|보내기|받기|만들기|챙기기|넣기|올리기|쓰기|내기|잡기|가기|알리기|확인|요청|준비|제출|작성|검토|정리|연락|전화|미팅|방문|신청|등록|발급|발행|납부|신고|발송|송부|회의|상담|통화|마감|예약|결제|청구|입금|이체|지급|정산|계약|점검|업데이트|수정|반영|공유|보고|안내|협의|발표|교육|면담|접수|처리|회신|답장|주문|구매|출장|촬영|업로드|배포|설치|테스트|마무리|완료)$/
+const QUESTION = /(\?|어떻게|왜\s|뭐가|무엇이|인가요|일까요|나요$)/
+
+/** 'ChatGPT 말끝' → 할 일 꼴('준비하세요' → '준비하기' · '받으세요' → '받기' · '확인할 것' → '확인하기') */
+function plainEnd(t: string): string {
+  return t
+    .replace(/\s*[.!。]+$/, '')
+    .replace(/(?:해\s*주세요|해주세요|하세요|하십시오|해야\s*(?:합니다|해요|함|한다|해)|합니다|할\s*것|하기\s*바랍니다|하시면\s*됩니다|하면\s*됩니다|하시기\s*바랍니다)$/, '하기')
+    .replace(/(\S)(?:으세요|으십시오|세요|십시오)$/, '$1기')
+    .trim()
+}
+
+/** 줄 정리 — 글머리표 · 꾸밈표 · 괄호 속 마감 날짜 */
+function lineOf(raw: string): string {
+  let t = String(raw ?? '').replace(MD, '').trim()
+  t = t.replace(BULLET, '').replace(BULLET, '').replace(MD, '').trim()
+  // 'A: B' → 'A — B'(A 가 짧은 이름표일 때)
+  const colon = /^([^:：]{1,24})\s*[:：]\s*(.+)$/.exec(t)
+  if (colon) t = `${colon[1].trim()} — ${colon[2].trim()}`
+  return plainEnd(t)
+}
+
+/** 할 일 줄인가(동작 낱말로 끝나거나 날짜 · 시각을 말함 · 묻는 말 · 긴 설명 줄은 아님) */
+function isAction(line: string, today: string): boolean {
+  if (!line || line.length > 90 || QUESTION.test(line)) return false
+  const core = line.replace(/\s*\([^)]*\)\s*$/, '').trim()
+  return ACTIONY.test(core) || dateOfTalk(line, today) !== '' || /(?<!\d)\d{1,2}\s*시(?!간)/.test(line)
+}
+/** 머리 줄('다음 단계:' · '## 할 일') */
+const isHeading = (raw: string): boolean => /^#{1,6}\s/.test(raw.trim()) || (/[:：]\s*$/.test(raw.trim()) && raw.trim().length <= 24)
+
+/** focusId — 그 업체 화면 · [+] 로 고른 업체(이름을 말하지 않은 글은 그 업체로) */
+export function pasteCommand(text: string, today: string, clients: readonly NamedClient[], aliases: Readonly<Record<string, string>> = {}, focusId: string | null = null): PasteCmd | null {
+  const raw = String(text ?? '')
+  const lines = raw.split(/\r?\n+/).map((l) => l.trim()).filter(Boolean)
+  if (lines.length < 2 || raw.length > 6000) return null
+  // 명령 줄 — 맨 앞이나 맨 끝 줄(짧은 줄)
+  const isAsk = (l: string) => l.length <= 70 && (ASK_TODO.test(l) || ASK_NOTE.test(l))
+  const head = isAsk(lines[0]) ? lines[0] : ''
+  const tail = !head && isAsk(lines[lines.length - 1]) ? lines[lines.length - 1] : ''
+  const ask = head || tail
+  const body = lines.filter((_l, i) => !((head && i === 0) || (tail && i === lines.length - 1)))
+  if (!body.length) return null
+  const wantTodo = ASK_TODO.test(ask)
+  const wantNote = ASK_NOTE.test(ask)
+  // 업체 — 글 전체에서 한 곳만
+  const ids = findClients(raw, clients, aliases)
+  const clientId = ids.length === 1 ? ids[0] : ids.length === 0 && focusId ? focusId : null
+  const fallback = (ask && dateOfTalk(ask, today)) || today
+  // 첫 줄만 글머리표가 없고 나머지는 다 있으면 그 첫 줄은 제목('한솔테크 미팅 정리')
+  const bodyBullets = body.map((l) => BULLET.test(l.replace(MD, '').trim()))
+  const titled = body.length >= 3 && !bodyBullets[0] && bodyBullets.slice(1).every(Boolean)
+  const contentLines = body.filter((l, i) => !isHeading(l) && !(titled && i === 0))
+  // 이미 한 것('- [x] …')은 넣지 않는다
+  const cleaned = contentLines.filter((l) => !/^\s*-?\s*\[\s*[xX]\s*\]/.test(l) && !/^[✅☑✔]/.test(l)).map((l) => ({ raw: l, line: lineOf(l), bullet: BULLET.test(l.replace(MD, '').trim()) || /^\s*-?\s*\[\s*[xX ]?\s*\]/.test(l) }))
+  const actions = cleaned.filter((c) => isAction(c.line, today))
+  // 시킨 말이 없으면 할 일 목록 꼴일 때만 — 할 일 줄 3개 이상 · 반이 넘게 할 일 줄 · 글머리표가 있음
+  // (체크 칸 목록 '- [ ] …' 이 둘 넘으면 그것만으로 할 일 목록 꼴)
+  if (!ask) {
+    const boxes = contentLines.filter((l) => CHECKBOX.test(l)).length
+    const listy = actions.length >= 3 && actions.length * 2 >= cleaned.length && cleaned.some((c) => c.bullet)
+    if (!listy && !(boxes >= 2 && actions.length >= 2)) return null
+  }
+  // 할 일 — 시켰는데 동작 줄이 없으면 글머리표 줄 그대로
+  let picked = actions
+  if (wantTodo && !picked.length) picked = cleaned.filter((c) => c.bullet && c.line.length <= 90 && !QUESTION.test(c.line))
+  const items: TodoCommandItem[] = []
+  // 업체 기록이면 다음 약속 줄('다음 주 화요일 2시 2차 미팅')은 업체 '다음 할 일' 로 간다(기록 판) — 할 일로 두 번 넣지 않게
+  const noteLike = !!clientId && (wantNote || (!!ask && !wantTodo))
+  {
+    for (const c of picked) {
+      if (noteLike && talkNext(c.line, today)) continue
+      // 괄호 속 마감 날짜는 읽은 뒤 글에서 뗀다('(마감 12월 20일)')
+      const date = dateOfTalk(c.line, today)
+      const line = c.line.replace(/\s*\((?=[^)]*(?:마감|기한|까지|\d{1,2}\s*월|\d{1,2}\s*일|요일))[^)]*\)\s*/g, ' ').trim()
+      const it = todoLine(line, today, date || fallback, clients, aliases, clientId)
+      if (!it) continue
+      if (!items.some((x) => x.content === it.content && x.date === it.date)) items.push(it)
+      if (items.length >= 12) break
+    }
+  }
+  const note = noteLike && clientId ? { clientId, memo: body.join('\n').slice(0, 1500) } : null
+  if (!items.length && !note) return null
+  const heard = items.length && note ? `붙여 넣은 글 → 할 일 ${items.length}개 · 업체 기록` : items.length ? `붙여 넣은 글 → 할 일 ${items.length}개` : '붙여 넣은 글 → 업체 기록'
+  return { items, note, asked: !!ask, heard }
+}

@@ -7,7 +7,7 @@ import { useContext, useState } from 'react'
 import { AuthContext } from '../../auth/authContext'
 import { createJournalEntry, deleteJournalEntry } from '../../services/journalService'
 import { draftFields } from '../../services/journalKind'
-import { todoCommandSummary, type TodoCommandItem } from '../../services/homeAsk/todoCommand'
+import { todoCommandSummary, todoDates, type TodoCommandItem } from '../../services/homeAsk/todoCommand'
 import { todayLocalDate } from '../../lib/appClock'
 import { errorText } from '../../lib/errorText'
 import { useToast } from '../ui/toastContext'
@@ -54,19 +54,25 @@ export function useTodoCommand(onRecorded?: () => void) {
         left.push(it)
         continue
       }
-      try {
-        made.push(
-          await createJournalEntry(auth?.currentWorkspaceId ?? null, auth?.session?.user.id ?? null, {
-            entryType: 'follow_up',
-            entryDate: today,
-            content: it.content.trim(),
-            clientId: it.kind === 'work' ? it.clientId : null,
-            ...draftFields({ kind: it.kind, daily: it.daily, dueDate: it.date || today }),
-          }),
-        )
-      } catch (e) {
-        failure = e
-        left.push(it)
+      // D-908 반복이면 날짜마다 한 줄(일정 화면의 반복과 같은 날짜) · 매일 고정은 한 줄
+      const dates = it.daily ? [it.date || today] : todoDates(it, today)
+      for (let j = 0; j < dates.length; j += 1) {
+        try {
+          made.push(
+            await createJournalEntry(auth?.currentWorkspaceId ?? null, auth?.session?.user.id ?? null, {
+              entryType: 'follow_up',
+              entryDate: today,
+              content: it.content.trim(),
+              clientId: it.kind === 'work' ? it.clientId : null,
+              ...draftFields({ kind: it.kind, daily: it.daily, dueDate: dates[j] }),
+            }),
+          )
+        } catch (e) {
+          failure = e
+          // 못 넣은 날짜부터 남긴다(다시 누르면 그 날짜부터)
+          left.push(it.repeat ? { ...it, date: dates[j], repeat: { ...it.repeat, count: dates.length - j } } : it)
+          break
+        }
       }
     }
     if (made.length) onRecorded?.()

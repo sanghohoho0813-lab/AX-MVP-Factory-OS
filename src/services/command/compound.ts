@@ -153,6 +153,8 @@ function split(text: string, carry: Carry | null, ctx: PlanContext, depth: numbe
  * ctx 는 그 대화창이 길잡이에 주는 것 그대로.
  */
 export function compoundParts(raw: string, ctx: PlanContext): CompoundPart[] | null {
+  // D-910 붙여 넣은 여러 줄 글은 이어 말한 것이 아니다 — 붙여 넣기 길이 받는다
+  if (/\n/.test(String(raw ?? '')) && planCommand(String(raw), ctx)?.kind === 'paste') return null
   const text = String(raw ?? '').replace(/\s+/g, ' ').trim().replace(/[.!~]+$/, '')
   if (text.length < 12 || text.length > 160) return null
   const whole = planCommand(text, ctx)

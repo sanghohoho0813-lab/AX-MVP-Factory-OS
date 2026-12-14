@@ -46,6 +46,8 @@ export interface NotifyInput {
   sent: ReadonlySet<string>
   /** 아침 한 장 머리 글('오늘 브리핑해 줘' 한 장과 같은 글) — 잡힌 일이 없으면 quiet */
   brief: { title: string; quiet: boolean } | null
+  /** D-909 다 된 맡긴 일(goalsOf 가 다 됐다고 본 것 — 아직 할 일을 안 끝냄) — 하루 한 번씩 알린다 */
+  goalsDone?: readonly { entryId: string; name: string; text: string }[]
 }
 
 /** 한 번에 띄우는 알림 수(처음 켰을 때 줄줄이 뜨지 않게) */
@@ -53,6 +55,8 @@ export const NOTIFY_MAX_AT_ONCE = 3
 /** 아침 한 장을 보내는 동안(정한 시각부터) — 늦게 연 날도 점심 전까지는 */
 export const MORNING_WINDOW_MIN = 240
 export const MORNING_URL = `/?ask=${encodeURIComponent('오늘 브리핑해 줘')}`
+/** D-909 맡긴 일이 끝났을 때 누르면 — 오늘 대화창 '맡긴 일 어떻게 돼 가' 한 장 */
+export const GOALS_URL = `/?ask=${encodeURIComponent('맡긴 일 어떻게 돼 가')}`
 
 const WORD = '(오전|오후|아침|저녁|낮|밤|새벽)'
 const KR_CLOCK = new RegExp(`^(?:${WORD}\\s*)?(\\d{1,2})\\s*시(?!간)(?:\\s*(반|(\\d{1,2})\\s*분))?`)
@@ -190,6 +194,12 @@ export function planNotices(inp: NotifyInput): NotifyItem[] {
       void _clock
       out.push(item)
     }
+  }
+  // ③ D-909 다 된 맡긴 일 — 끝낸다고 표시할 때까지 하루 한 번(아침 한 장 · 약속 다음 차례)
+  for (const g of inp.goalsDone ?? []) {
+    const id = `goal:${g.entryId}:${today}`
+    if (sent.has(id)) continue
+    out.push({ id, title: '맡긴 일이 끝났어요', body: lockSafe(`${g.name} — ${g.text}`).slice(0, 80), url: GOALS_URL, tag: `axmvp-goal-${g.entryId}` })
   }
   return out.slice(0, NOTIFY_MAX_AT_ONCE)
 }

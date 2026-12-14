@@ -6,6 +6,7 @@
  *          → 넣을 할 일 3줄(오후 5시 반 회사 전체 회의 · 오후 7시 교육 · 오후 9시 운동 · 모두 개인 일정 · 오늘) → 바로 넣기(기본) →
  *          업무 일기에 그 세 줄만(받아 적힌 말 한 줄 · '볼래' 0 · service_key personal)
  *        받아 적힌 꼴(쉼표 · 물음표 없이) 한 번 더 → 같은 세 줄
+ *        D-908 '매주 월요일 아침에 미수금 정리하라고 알려 줘' → 매주 12번 → [되돌리기] → '매주 4번' 으로 4줄 · '서류 유효기간 끝나가는 거' 가 마케팅으로 안 감
  *  1440  AI 비서: 같은 말 → 같은 판 · 대화에 내 말 + '할 일 3개를 넣었어요' 한 장 · 새로 고쳐도 남음 · 지난 대화 목록에 그 대화
  *        '택시비 2만 원 비용으로 적어 줘'(돈 적기) · '회사 전체 회의 내일로 미뤄 줘'(할 일 옮기기)도 대화에 한 장씩 · 누르는 단추 0(읽기만)
  *
@@ -95,6 +96,41 @@ try {
     }, before2.length, { timeout: 10000 })
     const saved2 = await todaysTodos(page, before2)
     check("H4 받아 적힌 꼴 그대로(쉼표 · 물음표 없음)도 같은 세 줄 · 개인 일정", saved2.length === 3 && saved2.map((s) => s.content).sort().join('|') === ['오후 5시 반 회사 전체 회의', '저녁 7시 교육', '저녁 9시 운동'].sort().join('|') && saved2.every((s) => s.kind === 'personal'), saved2)
+
+    // D-908 반복 할 일 — '매주 월요일 아침에 미수금 정리하라고 알려 줘' → 매주 12번 바로 넣기 → [되돌리기] → '매주 4번' 으로 고쳐 넣기
+    const allTodos = (page, before) =>
+      page.evaluate(
+        (before) => JSON.parse(localStorage.getItem('axmvp.v1.ops_journal_entries') || '[]').filter((e) => (e.entryType || e.entry_type) === 'follow_up' && !before.includes(e.id)).map((e) => ({ content: e.content, due: e.dueDate || e.due_date })),
+        before,
+      )
+    const before3 = await ids(page)
+    await page.getByTestId('home-ask-input').fill('매주 월요일 아침에 미수금 정리하라고 알려 줘')
+    await page.getByTestId('home-ask-send').click()
+    await page.waitForFunction(() => document.querySelector('[data-testid="home-ask-cmd"]')?.getAttribute('data-saved') === '1', null, { timeout: 10000 })
+    const rep12 = await allTodos(page, before3)
+    const repText = await page.getByTestId('home-ask-cmd-repeat').innerText()
+    check(
+      "R1 '매주 월요일 아침에 미수금 정리하라고 알려 줘' → 매주 12번(오늘 월요일부터 7일마다 · 글 '아침 미수금 정리' — '매주' 가 글에 안 남음) · 판에 '매주 · 12번'",
+      rep12.length === 12 && rep12.every((t) => t.content === '아침 미수금 정리') && rep12.map((t) => t.due).sort()[0] === TODAY && rep12.map((t) => t.due).sort()[11] === '2027-03-01' && /매주 · 12번/.test(repText),
+      { n: rep12.length, first: rep12.map((t) => t.due).sort().slice(0, 3), repText },
+    )
+    await page.getByTestId('home-ask-cmd-undo').click()
+    await page.waitForFunction(() => document.querySelector('[data-testid="home-ask-cmd"]')?.getAttribute('data-saved') === '0', null, { timeout: 10000 })
+    check('R2 [되돌리기] → 12줄 모두 지움 · 판이 돌아옴(반복 고르는 칸)', (await allTodos(page, before3)).length === 0 && (await page.getByTestId('home-ask-cmd-repeat').evaluate((el) => el.tagName)) === 'SELECT')
+    await page.getByTestId('home-ask-cmd-repeat').selectOption('4')
+    const head = await page.getByTestId('home-ask-cmd-head').innerText()
+    await page.evaluate(() => document.querySelectorAll('[role="status"], [data-testid="toast"], [data-testid="toast-stack"]').forEach((e) => (e.style.display = 'none')))
+    if (SHOTS) await page.getByTestId('home-ask-cmd').screenshot({ path: path.join(SHOTS, 'saytodo-repeat-390.png') })
+    await page.getByTestId('home-ask-cmd-save').click()
+    await page.waitForFunction(() => document.querySelector('[data-testid="home-ask-cmd"]')?.getAttribute('data-saved') === '1', null, { timeout: 10000 })
+    const rep4 = (await allTodos(page, before3)).map((t) => t.due).sort()
+    check("R3 '매주 4번' 으로 고쳐 넣기 → 4줄(12/14 · 12/21 · 12/28 · 1/4) · 머리 '매주 4번'", rep4.join(',') === '2026-12-14,2026-12-21,2026-12-28,2027-01-04' && /매주 4번/.test(head), { rep4, head })
+    check('R4 390 반복 판 넘침 0', (await overflowX(page)) <= 0)
+    // 길잡이 버그 — '서류 끝나가는 거 뭐 있어' 가 마케팅 화면을 열던 것
+    await page.getByTestId('home-ask-input').fill('서류 유효기간 끝나가는 거 알려 줘')
+    await page.getByTestId('home-ask-send').click()
+    await page.waitForTimeout(1200)
+    check("R5 '서류 유효기간 끝나가는 거 알려 줘' → 마케팅 화면으로 가지 않음(곧 만료되는 서류 한 장)", !/marketing/.test(page.url()) && /만료/.test(await page.getByTestId('home-ask').innerText()), page.url())
     check('H5 화면 오류 0', errors.length === 0, errors)
     await ctx.close()
   }

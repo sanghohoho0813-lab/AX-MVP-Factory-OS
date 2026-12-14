@@ -19,6 +19,9 @@ import { findClients, type NamedClient } from './homeAsk'
 import { LOOSE_DATE, SOFT_DATE, dateOfTalk } from './homeTalk'
 import { plainWords } from '../command/spoken'
 import type { TodoKind } from '../journalKind'
+import { REPEAT_LABEL, REPEAT_MAX, repeatDates, type RepeatEvery } from '../repeatDates'
+import { KR_PUBLIC_HOLIDAYS } from '../krHolidays'
+import { addDays, weekdayOf } from '../daysOff'
 
 export interface TodoCommandItem {
   /** 할 일 글(시각이 있으면 맨 앞에 — '오후 2시 한빛푸드 미팅') */
@@ -28,6 +31,15 @@ export interface TodoCommandItem {
   daily: boolean
   kind: TodoKind
   clientId: string | null
+  /** D-908 반복('매주 월요일 · 2주마다 · 매달 25일') — 넣을 때 날짜마다 한 줄(일정 화면의 반복과 같은 repeatDates) */
+  repeat?: TodoRepeat
+}
+
+export type TodoRepeatEvery = Exclude<RepeatEvery, 'none'>
+export interface TodoRepeat {
+  every: TodoRepeatEvery
+  /** 몇 번(1 ~ REPEAT_MAX) */
+  count: number
 }
 
 /** 넣으라는 말(동사) — 알아보기용(넓게) */
@@ -229,7 +241,7 @@ function noteOf(s: string): string {
 const KEEP_DO = /(?:정도|제도|속도|지도|태도|용도|강도|각도|온도|습도|한도|연도|년도|시도|포도|인도|보도|매도|진도|고도|경도|빈도|밀도|농도|난이도|만족도|인지도|수도|부도|도도)$/
 const KEEP_EUL = /(?:마을|가을|고을|노을)$/
 /** 'X 가라고' 처럼 움직임 말 + 라고 → 'X 가기' */
-const VERB_STEMS = new Set(['가', '오', '자', '보내', '사', '타', '끝내', '챙기', '마시', '내', '쉬', '보', '나가', '들르', '부치', '맡기', '받', '찾', '읽', '먹', '씻'])
+const VERB_STEMS = new Set(['쓰', '가', '오', '자', '보내', '사', '타', '끝내', '챙기', '마시', '내', '쉬', '보', '나가', '들르', '부치', '맡기', '받', '찾', '읽', '먹', '씻'])
 
 /** 같은 말이 붙어 되풀이되면 하나로 — '저녁 운동 저녁 운동' → '저녁 운동' */
 function dedupeRepeats(words: string[]): string[] {
@@ -341,6 +353,114 @@ function cleanItem(raw: string): { content: string; time: string } {
 }
 
 /**
+ * D-908 반복 할 일 말 — '매주 월요일 아침에 미수금 정리하라고 알려 줘 · 월요일마다 · 2주마다 금요일 · 매달 25일에 급여 이체 · 매월 말일'.
+ * 예전에는 '매주 아침 미수금 정리' 한 줄이 한 번만 들어갔다. 일정 화면의 반복(D-139 repeatDates)과 같은 날짜로 날마다 한 줄.
+ * 몇 번은 말한 대로('12번 · 3달 동안 · 연말까지') · 안 말하면 매주 · 2주마다는 석 달 · 매월은 1년(판에서 고친다).
+ * 매월 날짜 마감(업무)이 주말 · 공휴일이면 그 전 평일로(일정 화면 기본과 같다) · 요일을 말한 매주 · 개인 일정은 그대로.
+ */
+const REPEAT_WEEK = /(?:매\s*주|주\s*마다|(?:일|1)\s*주일(?:에|마다)\s*(?:한|1)\s*번|주\s*(?:1\s*회|(?:한|1)\s*번)|[월화수목금토일]요일\s*마다)/
+const REPEAT_BIWEEK = /(?:격주|(?:2|두|이)\s*주\s*(?:마다|에\s*(?:한|1)\s*번|간격))/
+const REPEAT_MONTH = /(?:매\s*달|매\s*월|달\s*마다|(?:한|1)\s*달(?:에|마다)\s*(?:한|1)\s*번|월\s*(?:1\s*회|(?:한|1)\s*번))/
+/** 반복을 말했는가 */
+export const REPEAT_SAID = new RegExp(`${REPEAT_BIWEEK.source}|${REPEAT_WEEK.source}|${REPEAT_MONTH.source}`)
+/** 반복 말 떼기 — '월요일마다' 의 요일은 남긴다(날짜 읽기 · DATE_STRIP 이 쓴다) */
+const REPEAT_STRIP: readonly [RegExp, string][] = [
+  [/([월화수목금토일]요일)\s*마다(?:에는|에|는)?/g, '$1'],
+  [/(?:매\s*주|매\s*달|매\s*월)(?:\s*마다)?(?:에는|에|은|는|씩)?/g, ' '],
+  [/격주(?:로|마다|에)?/g, ' '],
+  [/(?:2|두|이)\s*주\s*(?:마다|에\s*(?:한|1)\s*번(?:씩)?|간격(?:으로)?)(?:에는|에)?/g, ' '],
+  [/(?:(?:일|1)\s*주일|(?:한|1)\s*달)(?:에|마다)\s*(?:한|1)\s*번(?:씩)?/g, ' '],
+  [/(?:주|월)\s*(?:한|1)\s*번(?:씩)?/g, ' '],
+  [/(?:주|달)\s*마다(?:에는|에)?/g, ' '],
+  [/(?:주|월)\s*1\s*회(?:씩)?/g, ' '],
+  [/(?<!(?:주|월|달에|주일에|주일마다)\s*)(\d{1,2})\s*(?:번|회)(?:\s*만)?(?:씩)?(?:\s*(?:반복(?:해서|으로)?|정도))?(?=\s|$)/g, ' '],
+  [/(\d{1,2})\s*(?:주|달|개월)\s*(?:동안|간)/g, ' '],
+  [/(?:연말|올해\s*말|올해)\s*까지/g, ' '],
+  [/(?:다음\s*주|담주|이번\s*주|다음\s*달|담달|이번\s*달|오늘|내일|모레)\s*부터/g, ' '],
+  [/반복(?:해서|으로|해)?(?=\s|$)/g, ' '],
+]
+/** 안 말했을 때 몇 번 — 매주 · 2주마다는 석 달, 매월은 1년 */
+const REPEAT_DEFAULT: Record<TodoRepeatEvery, number> = { weekly: 12, biweekly: 6, monthly: 12 }
+
+/** 말 → 반복(없으면 null) · 반복 말을 뗀 글 */
+export function repeatOfTalk(piece: string, start: string): { repeat: TodoRepeat; rest: string } | null {
+  const t = String(piece ?? '')
+  if (!REPEAT_SAID.test(t)) return null
+  const every: TodoRepeatEvery = REPEAT_BIWEEK.test(t) ? 'biweekly' : REPEAT_MONTH.test(t) && !REPEAT_WEEK.test(t) ? 'monthly' : 'weekly'
+  let count = REPEAT_DEFAULT[every]
+  const times = /(?<!(?:주|월|달에|주일에|주일마다)\s*)(\d{1,2})\s*(?:번|회)(?!\s*째)/.exec(t)
+  const span = /(\d{1,2})\s*(주|달|개월)\s*(?:동안|간)/.exec(t)
+  if (times) count = Number(times[1])
+  else if (span) {
+    const n = Number(span[1])
+    const weeks = span[2] === '주' ? n : Math.round((n * 52) / 12)
+    count = every === 'monthly' ? (span[2] === '주' ? Math.max(1, Math.round(n / 4)) : n) : every === 'biweekly' ? Math.ceil(weeks / 2) : weeks
+  } else if (/(?:연말|올해\s*말|올해)\s*까지/.test(t) && /^\d{4}-\d{2}-\d{2}$/.test(start)) {
+    const end = `${start.slice(0, 4)}-12-31`
+    count = repeatDates(start, every, REPEAT_MAX).filter((d) => d <= end).length || 1
+  }
+  count = Math.max(1, Math.min(REPEAT_MAX, count))
+  let rest = ` ${t} `
+  for (const [re, to] of REPEAT_STRIP) rest = rest.replace(re, to)
+  return { repeat: { every, count }, rest: rest.replace(/\s+/g, ' ').trim() }
+}
+
+/** 매월 마감(업무)을 당길 쉬는 날 — 공휴일 표(주말은 repeatDates 가 본다) */
+function holidaySet(from: string): ReadonlySet<string> {
+  const y = Number(from.slice(0, 4))
+  return new Set([y, y + 1, y + 2].flatMap((yy) => (KR_PUBLIC_HOLIDAYS[yy] ?? []).map((h) => h.date)))
+}
+
+/** '월요일하고 목요일 · 월 · 수 · 금요일' → '월수목요일'(한 덩어리로 묶었다가 expandDays 가 요일마다 한 줄로) */
+const DAY_LIST = /([월화수목금토일])(?:요일)?((?:\s*(?:하고|이랑|랑|과|와|,|·|및)\s*[월화수목금토일](?:요일)?)+)(?=요일)/g
+const DAY_BARE = /(?<![가-힣])([월화수목금토일])((?:\s*[,·]\s*[월화수목금토일]|\s+[월화수목금토일])+)(?![가-힣])(?:\s*요일)?/g
+const DAY_SPACED = /(?<![가-힣])([월화수목금토일])((?:\s+[월화수목금토일])+)요일/g
+const joinDays = (seg: string): string => {
+  let t = seg.replace(DAY_LIST, (all, first: string, rest: string) => (/요일/.test(all) || /[,·]/.test(rest) ? `${first}${rest.replace(/[^월화수목금토일]/g, '')}` : all))
+  t = t.replace(DAY_SPACED, (_a, first: string, rest: string) => `${first}${rest.replace(/[^월화수목금토일]/g, '')}요일`)
+  // '매주 월, 수, 금 수영' — 반복을 말했을 때만(요일 없이 한 글자씩은 '월 · 일' 과 헷갈린다)
+  if (REPEAT_SAID.test(t)) t = t.replace(DAY_BARE, (_a, first: string, rest: string) => `${first}${rest.replace(/[^월화수목금토일]/g, '')}요일`)
+  return t
+}
+function expandDays(piece: string): string[] {
+  const m = /([월화수목금토일]{2,7})요일/.exec(piece)
+  if (!m) return [piece]
+  return [...new Set(m[1].split(''))].map((d) => piece.replace(m[0], `${d}요일`))
+}
+
+/** 넣을 날짜들 — 매일이면 [] · 반복이면 날마다 · 아니면 그날 하나 */
+export function todoDates(it: Pick<TodoCommandItem, 'date' | 'daily' | 'repeat' | 'kind'>, today: string): string[] {
+  if (it.daily) return []
+  const start = it.date || today
+  if (!it.repeat) return [start]
+  const skip = it.repeat.every === 'monthly' && it.kind !== 'personal'
+  return repeatDates(start, it.repeat.every, it.repeat.count, { skipOff: skip ? holidaySet(start) : null, notBefore: today })
+}
+
+/** '매주 · 12번' — 판 · 넣은 뒤 */
+export const repeatLabel = (r: TodoRepeat): string => `${REPEAT_LABEL[r.every]} · ${r.count}번`
+
+/** 요일을 말한 매주 · 2주마다가 오늘이 그 요일이면 오늘부터(날짜 읽기는 '월요일' 을 다음 주 월요일로 읽는다) */
+const WEEKDAY_OF: Record<string, number> = { 일: 0, 월: 1, 화: 2, 수: 3, 목: 4, 금: 5, 토: 6 }
+function repeatStart(piece: string, date: string, every: TodoRepeatEvery, today: string): string {
+  // '다음 달부터 매달 25일' — 이번 달 날짜로 읽혔으면 다음 달로
+  if (every === 'monthly') return /(?:다음\s*달|담달)\s*부터/.test(piece) && date.slice(0, 7) === today.slice(0, 7) ? repeatDates(date, 'monthly', 2)[1] ?? date : date
+  // '다음 주부터 매주 화요일' — 이번 주 날짜로 읽혔으면 다음 주로
+  if (/(?:다음\s*주|담주)\s*부터/.test(piece)) {
+    const nextMon = addDays(today, 7 - ((weekdayOf(today) + 6) % 7))
+    let d = date
+    for (let i = 0; i < 2 && d < nextMon; i += 1) d = addDays(d, 7)
+    return d
+  }
+  const wd = /(?:^|[^가-힣])?([월화수목금토일])요일/.exec(piece)
+  if (!wd) return date
+  // '다음 주 월요일부터' 처럼 주를 말했으면 읽은 날짜 그대로
+  if (/(?:다음|이번|다다음)\s*주|담주/.test(piece)) return date
+  if (weekdayOf(today) === WEEKDAY_OF[wd[1]] && date === addDays(today, 7)) return today
+  return date
+}
+
+/**
  * D-806 시킨 말이 아닌 것 — 하지 말라는 말(넣지 마) · 해도 되냐 · 해야 하나 · 하는 법 · 이미 했다는 말(넣었어 · 넣어 놨어 · 추가했어).
  * 예전에는 '할 일 추가했어' 가 '추가했어' 라는 할 일을, '일정에 넣어도 돼' 가 '미팅 넣어 돼' 라는 할 일을 만들었다.
  * (내용에 든 부정 — '…하지 말기 일정에 넣어 줘' — 은 넣는 동사가 아니라 그대로 넣는다.)
@@ -358,7 +478,9 @@ export function isTodoCommand(text: string): boolean {
   const t = String(text ?? '').replace(LEAD_FILLER, '').trim()
   if (t.length < 4) return false
   // D-763 '…하라고 알려 줘' 는 알림 할 일
-  if (REMIND.test(t) && (DATE_WORD.test(t) || TOD_WORD.test(t) || TARGET.test(t))) return true
+  if (REMIND.test(t) && (DATE_WORD.test(t) || TOD_WORD.test(t) || TARGET.test(t) || REPEAT_SAID.test(t))) return true
+  // D-908 '매월 말일에 부가세 자료 정리 알려 줘' — 반복을 말한 '알려 줘' 는 알림 할 일(묻는 말 낱말이 없을 때만)
+  if (REPEAT_SAID.test(t) && /(?:알려|알림|리마인드\s*해)\s*(?:줘|주세요|줄래)\s*[.!~]*$/.test(t) && !/(뭐|뭘|언제|얼마|몇|어디|누구|있어|있나|\?)/.test(t) && !NOT_ORDER.test(t)) return true
   if (!VERB.test(t) || QUESTION.test(t) || NOT_TODO_REGISTER.test(t) || NOT_ORDER.test(t)) return false
   // D-832 '오늘 한 일 적어 줘' 는 한 일을 돌아봐 달라는 말이다('한 일' 이라는 할 일을 만들지 않는다)
   if (DID_LOOKBACK.test(t)) return false
@@ -368,7 +490,7 @@ export function isTodoCommand(text: string): boolean {
   if (/고정\s*해/.test(t) && !/(추가|넣어|잡아|적어|올려|등록)/.test(t)) return /매일|날마다/.test(t)
   // D-830 시각만 말해도('3시에 ○○ 통화 넣어 줘') 오늘 할 일 — '…다고 적어 줘' 같은 받아 적기는 아님
   if (CLOCK_WORD.test(t) && /(추가|넣어|잡아|올려)/.test(t) && !/[다라]고\s/.test(t)) return true
-  return TARGET.test(t) || ((DATE_WORD.test(t) || /내용\s*(?:으로|로)/.test(t)) && /(추가|넣어|잡아|적어|올려)/.test(t)) || (TOD_WORD.test(t) && /(추가|넣어|잡아|적어|올려|등록)/.test(t))
+  return TARGET.test(t) || ((DATE_WORD.test(t) || REPEAT_SAID.test(t) || /내용\s*(?:으로|로)/.test(t)) && /(추가|넣어|잡아|적어|올려)/.test(t)) || (TOD_WORD.test(t) && /(추가|넣어|잡아|적어|올려|등록)/.test(t))
 }
 
 const kindOf = (s: string): TodoKind => (/개인\s*(?:일정|일|적)|개인적으로/.test(s) ? 'personal' : /(?:내|우리)\s*회사/.test(s) ? 'company' : 'work')
@@ -393,6 +515,25 @@ function leadTodo(src: string): string {
   return `${rest} 할 일에 넣어 줘`
 }
 
+/**
+ * D-908 때를 먼저 말하고 '알려 줘' 뒤에 할 일 — '내일 3시에 알려 줘 한솔테크 전화'(예전에는 아무것도 안 됐다).
+ * 앞이 날짜 · 시각 · 반복 말뿐이고 뒤가 묻는 말이 아닐 때만 → '… 한솔테크 전화 하라고 알려 줘' 로 고쳐 같은 길.
+ */
+const REMIND_FIRST = /^(.{1,30}?)\s*(?:알려|알림\s*해|리마인드\s*해)\s*(?:줘요|줘|주세요|줄래)\s*[,.!~]*\s+(.{2,40}?)\s*[.!~]*$/
+function remindFirst(src: string): string | null {
+  const m = REMIND_FIRST.exec(src)
+  if (!m) return null
+  let head = ` ${m[1]} `
+  if (!(DATE_WORD.test(head) || REPEAT_SAID.test(head) || new RegExp(TIME.source).test(head))) return null
+  for (const re of DATE_STRIP) head = head.replace(re, ' ')
+  for (const [re] of REPEAT_STRIP) head = head.replace(re, ' ')
+  head = head.replace(new RegExp(TIME.source, 'g'), ' ').replace(new RegExp(`(?:${LOOSE_DATE.source})(?:에는|에|까지)?`, 'g'), ' ').replace(/(?:^|\s)(?:에|에는|때|쯤|좀)(?=\s|$)/g, ' ')
+  if (head.replace(/[\s,]/g, '').length) return null
+  const tail = m[2].trim()
+  if (QUESTION.test(tail) || VERB.test(tail) || /(뭐|언제|얼마|몇|어디|누구|있어|있나|없어)/.test(tail)) return null
+  return `${m[1].trim()} ${tail} 하라고 알려 줘`
+}
+
 export function todoCommand(text: string, today: string, clients: readonly NamedClient[] = [], aliases: Readonly<Record<string, string>> = {}): TodoCommandItem[] | null {
   // D-836 · D-837 때를 이르는 다른 말('명일 · 사흘 뒤 · 금욜')은 먼저 아는 말로 — 어디서 불러도 같은 날짜로
   // D-907 혼잣말 물음('그다음에 뭐였더라?')은 끊는 자리로 — 그 물음표 때문에 묻는 말로 읽혀 통째로 빠지던 것
@@ -400,7 +541,10 @@ export function todoCommand(text: string, today: string, clients: readonly Named
   const src0 = dropSelfTalk(leadTodo(plainWords(String(text ?? '')).replace(/\s+/g, ' ').trim().replace(LEAD_FILLER, '').replace(/^[?,.!~\s]+/, '')))
     .replace(/^[?,.!~\s]+/, '')
     .replace(/(오전|오후|아침|저녁|낮|밤|새벽)\s*(?:에는|에|엔)\s+(?=\d{1,2}\s*시)/g, '$1 ')
-  if (!isTodoCommand(src0)) return null
+  if (!isTodoCommand(src0)) {
+    const flipped = remindFirst(src0)
+    return flipped ? todoCommand(flipped, today, clients, aliases) : null
+  }
   // D-907 '운동이랑 식사는 개인 일정이야' — 그 줄에만 붙이고 말에서는 뗀다(나머지 줄까지 개인 일정이 되던 것)
   const named = KIND_NAMED.exec(src0)
   const namedWords = named ? named[1].split(/\s*(?:이랑|랑|하고|와|과|,)\s*/).map((w) => w.trim()).filter(Boolean) : []
@@ -446,7 +590,8 @@ export function todoCommand(text: string, today: string, clients: readonly Named
         continue
       }
     }
-    const pieces = splitItems(seg)
+    // D-908 '매주 월요일하고 목요일 운동' — 요일 여럿은 요일마다 한 줄('하고' 에서 갈려 요일만 남은 줄이 빠지던 것)
+    const pieces = splitItems(joinDays(seg)).flatMap(expandDays)
     const own = pieces.map((p) => dateOfTalk(p, today))
     const dates = [...new Set(own.filter(Boolean))]
     // 날짜가 한 가지면 그 덩어리 전부 그날('A, B 내일 일정에 넣어 줘') · 여럿이면 앞에서 이어받기
@@ -455,7 +600,10 @@ export function todoCommand(text: string, today: string, clients: readonly Named
     pieces.forEach((piece, i) => {
       if (own[i]) run = own[i]
       const daily = /매일|날마다/.test(piece) || dailySeg
-      const cleaned = cleanItem(piece)
+      // D-908 반복('매주 월요일 · 2주마다 · 매달 25일') — 반복 말은 떼고 넣을 때 날짜마다 한 줄
+      const rep = daily ? null : repeatOfTalk(piece, run)
+      const start = rep ? repeatStart(piece, run, rep.repeat.every, today) : run
+      const cleaned = cleanItem(rep ? rep.rest : piece)
       let { content } = cleaned
       let { time } = cleaned
       if (TOD_ONLY.test(content.replace(/\s+/g, ' ').trim()) && !time) {
@@ -482,10 +630,11 @@ export function todoCommand(text: string, today: string, clients: readonly Named
       const kind: TodoKind = allKind && said === 'work' ? allKind : said === 'work' && ids.length === 0 && PERSONAL_HINT.test(content) ? 'personal' : said
       const item: TodoCommandItem = {
         content: `${time ? `${time} ` : ''}${content}`.slice(0, 200),
-        date: daily ? '' : run,
+        date: daily ? '' : start,
         daily,
         kind,
         clientId: kind === 'work' && ids.length === 1 ? ids[0] : null,
+        ...(rep ? { repeat: rep.repeat } : {}),
       }
       if (item.kind !== 'work') item.clientId = null
       if (!out.some((x) => x.content === item.content && x.date === item.date)) {
@@ -512,6 +661,23 @@ export function todoCommand(text: string, today: string, clients: readonly Named
     }
   }
   return out.length ? out.slice(0, 12) : null
+}
+
+/**
+ * D-910 붙여 넣은 글의 한 줄 → 할 일 한 줄(나누지 않는다 — 쉼표 · '하고' 가 들어 있어도 한 줄).
+ * 날짜를 말하지 않은 줄은 fallback 날짜(시킨 말의 날짜 · 없으면 오늘). 넣을 글이 2자 안 되면 null.
+ */
+export function todoLine(line: string, today: string, fallback: string, clients: readonly NamedClient[] = [], aliases: Readonly<Record<string, string>> = {}, fallbackClient: string | null = null): TodoCommandItem | null {
+  const t = plainWords(String(line ?? '')).replace(/\s+/g, ' ').trim()
+  if (t.replace(/\s/g, '').length < 2) return null
+  const said = dateOfTalk(t, today)
+  const { content, time } = cleanItem(t)
+  if (content.replace(/\s/g, '').length < 2 || JUNK_ITEM.test(content.replace(/\s/g, ''))) return null
+  const ids = findClients(t, clients, aliases)
+  const k = kindOf(t)
+  const kind: TodoKind = k === 'work' && ids.length === 0 && !fallbackClient && PERSONAL_HINT.test(content) ? 'personal' : k
+  const clientId = kind === 'work' ? (ids.length === 1 ? ids[0] : ids.length === 0 ? fallbackClient : null) : null
+  return { content: `${time ? `${time} ` : ''}${content}`.slice(0, 200), date: said || fallback || today, daily: false, kind, clientId }
 }
 
 /**
@@ -552,6 +718,15 @@ export function bareTodo(text: string, today: string, clients: readonly NamedCli
 
 export function todoCommandSummary(items: readonly TodoCommandItem[], today: string): string {
   const counts = new Map<string, number>()
-  for (const it of items) counts.set(todoDayLabel(it, today), (counts.get(todoDayLabel(it, today)) ?? 0) + 1)
-  return [...counts].map(([k, n]) => `${k} ${n}`).join(' · ')
+  const repeats = new Map<string, number>()
+  for (const it of items) {
+    // D-908 반복 줄은 '매주 12번' 으로(넣을 날 하나로 세면 '매주 1' 처럼 읽혀 헷갈린다)
+    if (it.repeat) {
+      const k = `${REPEAT_LABEL[it.repeat.every]} ${todoDates(it, today).length}번`
+      repeats.set(k, (repeats.get(k) ?? 0) + 1)
+      continue
+    }
+    counts.set(todoDayLabel(it, today), (counts.get(todoDayLabel(it, today)) ?? 0) + 1)
+  }
+  return [...[...counts].map(([k, n]) => `${k} ${n}`), ...[...repeats].map(([k, n]) => (n > 1 ? `${k} × ${n}` : k))].join(' · ')
 }

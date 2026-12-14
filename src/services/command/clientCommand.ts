@@ -11,13 +11,13 @@
  */
 import type { ClientOpsRecord } from '../../types/clientOps'
 import { josa } from '../../lib/josa'
-import { SERVICES, SERVICE_KEYS, SERVICE_STATUS_LABEL, isServiceStarted, isServiceTouched } from '../../content/clientOpsCatalog'
-import { clientOpsProgress, documentStatus, documentsWithExpiry, missingDocumentsFor } from '../clientOpsAlerts'
+import { SERVICES, SERVICE_STATUS_LABEL, isServiceTouched } from '../../content/clientOpsCatalog'
+import { clientOpsProgress, documentStatus, documentsWithExpiry } from '../clientOpsAlerts'
 import { allDocumentMetas } from '../clientOpsDocuments'
 import { certExpiries, credentialsOf } from '../grants/grantProfile'
 import { CERT_LABEL, certsFromText, type CertKey } from '../grants/grantMatch'
 import { docsNamed } from './tickRun'
-import { openRequests, requestProgress } from '../docRequests'
+import { pendingDocs } from '../goalProgress'
 import { contractEndText } from '../contractRenewal'
 import { formatWon } from '../customerFacts'
 import { clientFacts } from '../../tools/shared/clientPrefill'
@@ -182,16 +182,8 @@ export function clientAsk(text: string, clients: readonly NamedClient[], aliases
 const md = (iso: string) => (/^\d{4}-\d{2}-\d{2}/.test(iso) ? `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}` : '')
 
 /** 아직 안 받은 서류 — 고객에게 부탁해 둔 것(요청한 서류) 먼저, 없으면 시작한 업무에 필요한 서류 */
-export function pendingDocs(record: ClientOpsRecord, today: string): { asked: { got: number; total: number; days: number } | null; labels: string[] } {
-  const open = openRequests(record).map((r) => requestProgress(record, r, today))
-  const waiting = open.filter((p) => !p.done)
-  if (waiting.length) {
-    const labels = [...new Set(waiting.flatMap((p) => p.pending.map((x) => x.item.label)))]
-    return { asked: { got: open.reduce((s, p) => s + p.got, 0), total: open.reduce((s, p) => s + p.total, 0), days: Math.max(...waiting.map((p) => p.waitingDays)) }, labels }
-  }
-  const labels = [...new Set(SERVICE_KEYS.filter((k) => isServiceStarted(record.services[k].status)).flatMap((k) => missingDocumentsFor(record, k, today).map((v) => v.label)))]
-  return { asked: null, labels }
-}
+// D-909 덜 받은 서류 — 맡긴 일(goalProgress)과 한 함수(여기서 그대로 내보낸다)
+export { pendingDocs }
 
 /** 업체 한 줄 — 기록 그대로(사람 이름 · 전화는 줄에만 · 머리 글과 AI 에는 안 간다) */
 export function clientInfoResult(ask: Extract<ClientAsk, { kind: 'info' }>, record: ClientOpsRecord, today: string): CommandResult {

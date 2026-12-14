@@ -16,9 +16,10 @@ import type { CommandResult } from '../../services/command/types'
 import { won } from '../../services/command/types'
 import { useToast } from '../ui/toastContext'
 import { useSettingAct } from './useSettingAct'
+import type { ClientOpsRecord } from '../../types/clientOps'
 
-export type QuickPlan = Extract<CommandPlan, { kind: 'memo' | 'money-write' | 'money-fix' | 'undo' | 'setting' | 'refuse' | 'nav' | 'account' }>
-export const isQuickPlan = (p: CommandPlan | null): p is QuickPlan => !!p && (p.kind === 'memo' || p.kind === 'money-write' || p.kind === 'money-fix' || p.kind === 'undo' || p.kind === 'setting' || p.kind === 'refuse' || p.kind === 'nav' || p.kind === 'account')
+export type QuickPlan = Extract<CommandPlan, { kind: 'memo' | 'money-write' | 'money-fix' | 'undo' | 'setting' | 'refuse' | 'nav' | 'account' | 'goal' | 'paste-note' }>
+export const isQuickPlan = (p: CommandPlan | null): p is QuickPlan => !!p && (p.kind === 'memo' || p.kind === 'money-write' || p.kind === 'money-fix' || p.kind === 'undo' || p.kind === 'setting' || p.kind === 'refuse' || p.kind === 'nav' || p.kind === 'account' || p.kind === 'goal' || p.kind === 'paste-note')
 
 export interface QuickActState {
   q: string
@@ -29,8 +30,20 @@ export interface QuickActState {
 }
 
 const md = (iso: string) => `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}`
+const addDaysIso = (iso: string, n: number): string => {
+  const d = new Date(`${iso}T00:00:00Z`)
+  d.setUTCDate(d.getUTCDate() + n)
+  return d.toISOString().slice(0, 10)
+}
 
-export function useQuickAct(deps: { clientName: (id: string) => string; onRecorded?: () => void; /** D-819 등록된 업체가 있는가(인사 한 줄의 보기 말이 달라진다) */ hasClients?: () => boolean }) {
+export function useQuickAct(deps: {
+  clientName: (id: string) => string
+  onRecorded?: () => void
+  /** D-819 등록된 업체가 있는가(인사 한 줄의 보기 말이 달라진다) */
+  hasClients?: () => boolean
+  /** D-909 맡기기 — 업체 기록(어디까지 왔는지 그 화면의 값 그대로 계산) */
+  records?: () => readonly ClientOpsRecord[]
+}) {
   const auth = useContext(AuthContext)
   const { showToast } = useToast()
   const settingAct = useSettingAct()
@@ -188,6 +201,14 @@ export function useQuickAct(deps: { clientName: (id: string) => string; onRecord
       })
       return
     }
+    if (plan.kind === 'goal') {
+      await setGoal(q, plan, today, confirmed)
+      return
+    }
+    if (plan.kind === 'paste-note') {
+      await pasteNote(q, plan, today, confirmed)
+      return
+    }
     setState({ q, result: null, busy: true })
     if (plan.kind === 'memo') {
       try {
@@ -219,6 +240,143 @@ export function useQuickAct(deps: { clientName: (id: string) => string; onRecord
       return
     }
     await writeMoney(q, plan.cmd, today)
+  }
+
+  /**
+   * D-910 붙여 넣은 글 → 그 업체 기록 — 원문은 업무 일기 메모 · 말한 숫자 · 사정 · 다음 약속은 대화창 '들은 말' 과 같은 talkFound/applyTalk.
+   * 늘 한 번 누르게(붙여 넣은 글은 시킨 말이 아니다) · 누른 뒤 [되돌리기](메모 지움 · 바뀐 칸은 그 전 값으로).
+   */
+  const pasteNote = async (q: string, plan: Extract<QuickPlan, { kind: 'paste-note' }>, today: string, confirmed: boolean) => {
+    const cmd = plan.cmd
+    const record = depsRef.current.records?.().find((r) => r.id === cmd.clientId)
+    if (!record) {
+      setState({ q, result: { kind: 'paste-note', ok: false, title: '그 업체 기록을 읽지 못했어요 — 고객 관리에서 열어 주세요', heard: ['붙여 넣은 글 → 업체 기록'], rows: [], links: [{ label: '고객 관리 열기', path: '/ops/clients' }], aiText: '' }, busy: false })
+      return
+    }
+    setState({ q, result: null, busy: true })
+    try {
+      const [{ talkFound, applyTalk, hasTalk }, { TALK_LABEL, TALK_NUMBER_LABEL }] = await Promise.all([import('../../services/homeAsk/talkApply'), import('../../services/homeAsk/homeTalk')])
+      const found = talkFound(cmd.memo, record, today)
+      const name = record.companyName
+      const lines = cmd.memo.split('\n').filter((l) => l.trim())
+      const rows = [
+        { label: '업체', value: name },
+        { label: '메모(업무 일기)', value: `${lines[0].slice(0, 60)}${lines.length > 1 ? ` 외 ${lines.length - 1}줄` : ''}` },
+        ...found.numbers.map((n) => ({ label: TALK_NUMBER_LABEL[n.key] ?? n.label, value: `${n.display}${n.asOf ? ` (${n.asOf}년)` : ''}`, strong: true })),
+        ...found.answers.map((a) => ({ label: TALK_LABEL[a.key], value: a.a === 'yes' ? '있음' : '없음', strong: true })),
+        ...(found.next ? [{ label: '다음 약속', value: `${md(found.next.date)} ${found.next.text}`, strong: true }] : []),
+      ]
+      const heard = ['붙여 넣은 글 → 업체 기록']
+      const links = [{ label: '업체 업무 일기 열기', path: `/ops/clients/${encodeURIComponent(record.id)}?tab=journal` }]
+      if (!confirmed) {
+        pendingAct.current = () => run(q, plan, true)
+        return setState({
+          q,
+          result: {
+            kind: 'paste-note',
+            ok: true,
+            title: `${name} 기록에 남길까요?`,
+            heard,
+            rows,
+            notes: [hasTalk(found) ? '원문은 업무 일기 메모로 · 숫자 · 사정 · 다음 약속은 업체 기록 칸에 들어가요' : '원문을 업무 일기 메모로 남겨요', '맞으면 아래 단추를 누르세요 — 누르기 전에는 아무것도 바뀌지 않아요'],
+            actions: [{ id: 'write', label: '기록에 남기기', primary: true }],
+            links: [],
+            aiText: '',
+          },
+          busy: false,
+        })
+      }
+      const [{ createJournalEntry, deleteJournalEntry }, { saveClient }] = await Promise.all([import('../../services/journalService'), import('../../services/clientOpsService')])
+      const entry = await createJournalEntry(ws, uid, { entryType: 'note', entryDate: today, content: cmd.memo, clientId: record.id })
+      let saved: ClientOpsRecord | null = null
+      let changed: string[] = []
+      if (hasTalk(found)) {
+        const after = applyTalk(record, found, new Date().toISOString())
+        const a = after as unknown as Record<string, unknown>
+        const b = record as unknown as Record<string, unknown>
+        changed = Object.keys(a).filter((k) => k !== 'updatedAt' && a[k] !== b[k])
+        saved = await saveClient(after)
+      }
+      depsRef.current.onRecorded?.()
+      done(
+        q,
+        { kind: 'paste-note', ok: true, title: `${name} 기록에 남겼어요`, heard, rows, links, aiText: '' },
+        async () => {
+          await deleteJournalEntry(entry)
+          if (saved && changed.length) {
+            const cur = depsRef.current.records?.().find((r) => r.id === record.id)
+            const base = cur && (cur.updatedAt ?? '') >= (saved.updatedAt ?? '') ? cur : saved
+            const back = { ...base } as unknown as Record<string, unknown>
+            const was = record as unknown as Record<string, unknown>
+            for (const k of changed) back[k] = was[k]
+            await saveClient(back as unknown as ClientOpsRecord)
+          }
+          depsRef.current.onRecorded?.()
+        },
+        `업체 기록 — ${name}`,
+      )
+    } catch (e) {
+      fail(q, e, '기록에 남기지 못했어요 — 잠시 뒤 다시 해 주세요')
+    }
+  }
+
+  /**
+   * D-909 맡기기 — '○○ 서류 다 받을 때까지 챙겨 줘'. 맡긴 일 한 줄(업무 일기 할 일 · service_key 'goal:…')을 넣고 지금 어디까지 왔는지 한 장.
+   * 이미 다 됐거나 · 챙길 것이 적혀 있지 않거나 · 이미 맡겨 둔 것이면 넣지 않는다. 가리켜 이어받은 말은 한 번 누르게(D-903).
+   */
+  const setGoal = async (q: string, plan: Extract<QuickPlan, { kind: 'goal' }>, today: string, confirmed: boolean) => {
+    const cmd = plan.cmd
+    const record = depsRef.current.records?.().find((r) => r.id === cmd.clientId)
+    if (!record) {
+      setState({ q, result: { kind: 'goal', ok: false, title: '그 업체 기록을 읽지 못했어요 — 고객 관리에서 열어 주세요', heard: [cmd.heard], rows: [], links: [{ label: '고객 관리 열기', path: '/ops/clients' }], aiText: '' }, busy: false })
+      return
+    }
+    setState({ q, result: null, busy: true })
+    try {
+      const [{ goalState, goalLabel, goalKey, goalDoneText, goalTab, GOAL_CONTENT_HEAD }, { listJournal, createJournalEntry, deleteJournalEntry }, { readNotifyPref, notifyPermission }] = await Promise.all([
+        import('../../services/goalProgress'),
+        import('../../services/journalService'),
+        import('../../lib/notifyPref'),
+      ])
+      const name = record.companyName
+      const label = goalLabel(cmd)
+      const st = goalState(cmd, record, today)
+      const rows = [{ label: '업체', value: name }, { label: '지금', value: st.line, strong: true }, ...(st.left.length ? [{ label: '남은 것', value: st.left.slice(0, 4).join(' · ') }] : [])]
+      const links = [{ label: '업체 화면에서 보기', path: `/ops/clients/${encodeURIComponent(record.id)}?tab=${goalTab(cmd)}` }]
+      const base = { kind: 'goal', heard: [cmd.heard], links, aiText: '' }
+      if (st.done) return setState({ q, result: { ...base, ok: true, title: `${name} — 이미 ${goalDoneText(cmd)} · 맡길 것이 없어요`, rows }, busy: false })
+      if (st.empty) return setState({ q, result: { ...base, ok: false, title: `${name} — ${st.line}`, rows: [], notes: ['그 칸을 먼저 적으면 맡길 수 있어요'] }, busy: false })
+      const entries = await listJournal(ws).catch(() => [])
+      const dup = entries.find((e) => e.entryType === 'follow_up' && !e.completed && e.clientId === record.id && e.serviceKey === goalKey(cmd))
+      if (dup) return setState({ q, result: { ...base, ok: true, title: `${name} ${label} — 이미 맡겨 두셨어요`, rows, notes: ["어디까지 왔는지는 '맡긴 일 어떻게 돼 가' 로 물어보세요"] }, busy: false })
+      if (cmd.ask && !confirmed) {
+        pendingAct.current = () => run(q, plan, true)
+        return setState({ q, result: { ...base, ok: true, title: `${name} ${label} — 맡길까요?`, rows, notes: ['맞으면 아래 단추를 누르세요 — 누르기 전에는 아무것도 넣지 않아요'], actions: [{ id: 'write', label: '맡기기', primary: true }] }, busy: false })
+      }
+      const due = cmd.due || addDaysIso(today, 14)
+      const entry = await createJournalEntry(ws, uid, { entryType: 'follow_up', entryDate: today, content: `${GOAL_CONTENT_HEAD}${name} ${label}`, clientId: record.id, serviceKey: goalKey(cmd), dueDate: due })
+      depsRef.current.onRecorded?.()
+      const pref = readNotifyPref()
+      const alertOn = pref.on && notifyPermission() === 'granted'
+      done(
+        q,
+        {
+          ...base,
+          ok: true,
+          title: `맡았어요 — ${name} ${label}`,
+          rows: [...rows, { label: '기한', value: `${md(due)}${cmd.due ? '' : ' (2주 뒤 — 할 일에서 바꿔요)'}` }],
+          notes: [alertOn ? '다 되면 이 기기에 먼저 알려 드려요' : "다 되면 '맡긴 일 어떻게 돼 가' 한 장 맨 위에 보여요 — 설정에서 '먼저 알려 주기' 를 켜면 이 기기에 알림도 와요", '맡긴 일은 할 일에도 한 줄로 보여요'],
+          links: [...links, { label: '일정에서 보기', path: '/ops/calendar' }],
+        },
+        async () => {
+          await deleteJournalEntry(entry)
+          depsRef.current.onRecorded?.()
+        },
+        `맡긴 일 — ${name} ${label}`,
+      )
+    } catch (e) {
+      fail(q, e, '맡기지 못했어요 — 잠시 뒤 다시 말해 주세요')
+    }
   }
 
   /**

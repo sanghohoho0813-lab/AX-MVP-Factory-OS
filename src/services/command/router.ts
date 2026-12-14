@@ -10,6 +10,8 @@
  * 새 기능을 만들면 여기에 말로 시키는 길을 같이 둔다(CLAUDE.md '최종 목표').
  */
 import { findClients, type NamedClient } from '../homeAsk/homeAsk'
+import { goalCommand, goalListAsk, type GoalCmd } from './goalCommand'
+import { pasteCommand, type PasteCmd, type PasteNote } from './pasteCommand'
 import { todoCommand, todoLooksSpoken, type TodoCommandItem, bareTodo } from '../homeAsk/todoCommand'
 import { todoEditCommand, type TodoEditCommand } from '../homeAsk/todoEdit'
 import type { UndoNoun } from './lastUndo'
@@ -73,6 +75,13 @@ export type CommandPlan =
   | { kind: 'brief'; wrap?: boolean }
   /** D-771 말로 수금 확인 — '○○ 잔금 받았어' */
   | { kind: 'fee'; cmd: FeeCommand }
+  /** D-909 맡기기 — '○○ 서류 다 받을 때까지 챙겨 줘'(맡긴 일 한 줄 · 다 되면 알림) · '맡긴 일 어떻게 돼 가'(한 장) */
+  | { kind: 'goal'; cmd: GoalCmd }
+  | { kind: 'goals' }
+  /** D-910 붙여 넣은 여러 줄 글 → 할 일(넣을 할 일 판 · 한 번 누르게) · 업체 기록(그 업체 기록 판 · 한 번 누르게) */
+  | { kind: 'paste'; cmd: PasteCmd }
+  /** D-910 붙여 넣은 글의 업체 기록 — 판이 쓰는 꼴(길잡이는 'paste' 로 돌려준다) */
+  | { kind: 'paste-note'; cmd: PasteNote }
   /** D-775 영업 단계 옮기기 · D-776 업체 정보 고치기 */
   | { kind: 'stage'; cmd: StageCommand }
   | { kind: 'client-edit'; cmd: ClientEditCommand }
@@ -204,7 +213,7 @@ const CONTENT_NOUN = /(릴스|쇼츠|숏츠|틱톡|스레드|쓰레드|블로그
 const CONTENT_MAKE = /(뽑아|만들어|써\s*줘|써줘|써\s*주세요|짜\s*줘|짜줘|추천|골라|정해|기획|준비해|\d+\s*(?:개|편|가지)|하나|한\s*(?:개|편))/
 /** D-796 뜨는 주제를 묻는 말 */
 // D-856 '요즘 뭐가 뜨고 있어 · 요즘 유행하는 주제 알려 줘' 도(전에는 '뜨는 주제' 라는 말만)
-const TREND = /(뜨는|급상승|유행(?:하는|인)?|핫한|(?:요즘\s*)?(?:잘\s*)?(?:나가는|터지는|먹히는)|인기\s*(?:있는)?)\s*(?:주제|키워드|영상|콘텐츠|소재|거|것|게)|(?:요즘|요새|이번\s*주|지금)\s*(?:뭐가|뭐|어떤\s*(?:주제|게|거))(?:가)?\s*(?:뜨고|뜨는|뜨지|떠|유행|인기|핫)/
+const TREND = /(뜨는|급상승|유행(?:하는|인)?|핫한|(?:요즘\s*)?(?:잘\s*(?:나가는|터지는|먹히는)|(?<![가-힣])(?:나가는|터지는|먹히는))|인기\s*(?:있는)?)\s*(?:주제|키워드|영상|콘텐츠|소재|거|것|게)|(?:요즘|요새|이번\s*주|지금)\s*(?:뭐가|뭐|어떤\s*(?:주제|게|거))(?:가)?\s*(?:뜨고|뜨는|뜨지|떠|유행|인기|핫)/
 const TREND_ASK = /(뭐|뭘|알려|보여|열어|있어|어때|볼래|보자)/
 /** D-813 주제를 골라 달라는 말(글 · 대본을 써 달라는 말은 콘텐츠 길이 먼저 받는다) */
 const TOPIC_PICK = /(?:유튜브|영상|콘텐츠)\s*(?:주제|소재|아이템)\s*(?:좀\s*)?(?:추천|골라|정해|뭐가\s*좋|뭐\s*할까|뭘\s*할까)/
@@ -236,13 +245,19 @@ const WHICH_CLIENT = /(?:업체|고객(?:사)?|거래처|회사|곳|데|군데)\
 const WHERE_DROP: ReadonlySet<CommandPlan['kind']> = new Set<CommandPlan['kind']>(['content', 'grants', 'schedule', 'list', 'money', 'week', 'brief', 'todo', 'design', 'calc', 'salary', 'history'])
 
 export function planCommand(raw: string, ctx: PlanContext): CommandPlan | null {
+  // D-910 붙여 넣은 여러 줄 글(ChatGPT · Claude 답 · 회의록) — 줄을 하나로 뭉쳐 읽기 전에(뭉치면 엉뚱한 할 일 한 줄이 된다)
+  if (/\n/.test(String(raw ?? ''))) {
+    // 이름을 안 말한 글은 고른 업체(그 업체 화면 · [+] 로 고른 업체)로
+    const paste = pasteCommand(raw, ctx.today, ctx.clients, ctx.aliases ?? {}, ctx.focusClientId ?? null)
+    if (paste) return { kind: 'paste', cmd: paste }
+  }
   const plan = planRaw(raw, ctx)
   if (!ctx.confirm || !plan) return plan
   // D-903 이어받은 쓰는 일은 한 번 누르게
   if (plan.kind === 'todo') return { ...plan, ask: true }
   if (plan.kind === 'fee' || plan.kind === 'doc-tick' || plan.kind === 'sent-tick' || plan.kind === 'doc-date') return { ...plan, cmd: { ...plan.cmd, sure: false } } as CommandPlan
   // D-904 바로 바뀌던 일(영업 단계 · 업체 정보 · 메모 · 할 일 고치기)도 이어받았으면 한 번 누르게 — 누구 것 · 어느 줄인지 보여 준 뒤에
-  if (plan.kind === 'stage' || plan.kind === 'client-edit' || plan.kind === 'memo' || plan.kind === 'todo-edit' || plan.kind === 'money-write' || plan.kind === 'money-fix') return { ...plan, cmd: { ...plan.cmd, ask: true } } as CommandPlan
+  if (plan.kind === 'stage' || plan.kind === 'client-edit' || plan.kind === 'memo' || plan.kind === 'todo-edit' || plan.kind === 'money-write' || plan.kind === 'money-fix' || plan.kind === 'goal') return { ...plan, cmd: { ...plan.cmd, ask: true } } as CommandPlan
   return plan
 }
 
@@ -416,6 +431,11 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
   // 0″ 지우라는 말(D-777) — 말로는 지우지 않는다('방금 … 지워 줘' 는 위에서 취소로)
   const refuse = refuseAsk(text, ctx.clients, ctx.aliases ?? {})
   if (refuse) return { kind: 'refuse', cmd: refuse }
+  // 0′°° 맡기기(D-909) — '○○ 서류 다 받을 때까지 챙겨 줘 · 잔금 받을 때까지 · 계약까지 · 정책자금 끝까지' · '맡긴 일 어떻게 돼 가'
+  //   (할 일 넣기 · 업체 한 줄 · 수금보다 먼저 — '잔금 받을 때까지 챙겨 줘' 가 수금 확인으로 · '서류' 가 업체 서류 한 줄로 가지 않게)
+  if (goalListAsk(text)) return { kind: 'goals' }
+  const goal = goalCommand(scoped, ctx.clients, ctx.aliases ?? {}, ctx.today)
+  if (goal) return { kind: 'goal', cmd: goal }
   // 0′° 방금 적은 돈 고치기(D-905) — '방금 적은 돈 3만 원으로 고쳐 줘'(이어 묻기가 '아니 3만 원 · 그거 어제 쓴 거야' 를 이 꼴로 넘긴다 · 할 일 옮기기 · 업체 정보 고치기보다 먼저)
   const mfix = moneyFixCommand(text, ctx.today)
   if (mfix) return { kind: 'money-fix', cmd: mfix }
@@ -705,5 +725,9 @@ export function planHeard(p: CommandPlan): string {
   if (p.kind === 'refuse') return p.cmd.target === 'send' ? '보내기(말로는 안 해요)' : '지우기(말로는 안 해요)'
   if (p.kind === 'account' || p.kind === 'how' || p.kind === 'doc-where') return p.ask.heard
   if (p.kind === 'math') return '셈'
+  if (p.kind === 'goal') return p.cmd.heard
+  if (p.kind === 'goals') return '맡긴 일 보기'
+  if (p.kind === 'paste') return p.cmd.heard
+  if (p.kind === 'paste-note') return '붙여 넣은 글 → 업체 기록'
   return p.heard
 }

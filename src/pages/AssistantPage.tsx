@@ -45,7 +45,7 @@ import { errorText } from '../lib/errorText'
 import { downloadText } from '../components/consulting/studioParts'
 import { generateId } from '../storage/localStore'
 import { todayLocalDate } from '../lib/appClock'
-import { todoDayLabel } from '../services/homeAsk/todoCommand'
+import { repeatLabel, todoDayLabel } from '../services/homeAsk/todoCommand'
 import { todoEditDoneText } from '../services/homeAsk/todoEdit'
 import { TODO_KIND_LABEL } from '../services/journalKind'
 import { CHAT_TINT } from '../lib/pageChat'
@@ -497,7 +497,7 @@ export function AssistantPage() {
     onMiss: (q) => void sendRef.current(q, [], undefined, true),
   })
   // D-769 말로 쓰기 — 메모 · 비용/매출 적기 · 방금 거 취소 · 설정 말(오늘 대화창과 같은 길)
-  const quick = useQuickAct({ clientName, onRecorded: () => void listJournal(ws).then(setJournal).catch(() => undefined) })
+  const quick = useQuickAct({ clientName, onRecorded: () => void listJournal(ws).then(setJournal).catch(() => undefined), records: () => clients })
   // D-771 말로 수금 확인 · D-775 영업 단계 · D-776 업체 정보 — 오늘 대화창과 같은 길
   const senderLine = useSenderLine()
   const clientAct = useClientAct({
@@ -570,7 +570,7 @@ export function AssistantPage() {
       ok: true,
       title: `할 일 ${c.saved.length}개를 넣었어요`,
       heard: ['말로 할 일 넣기'],
-      rows: c.items.slice(0, 12).map((it) => ({ label: `${todoDayLabel(it, today)} · ${TODO_KIND_LABEL[it.kind]}`, value: it.content, strong: true })),
+      rows: c.items.slice(0, 12).map((it) => ({ label: `${todoDayLabel(it, today)}${it.repeat ? `부터 ${repeatLabel(it.repeat)}` : ''} · ${TODO_KIND_LABEL[it.kind]}`, value: it.content, strong: true })),
       links: [{ label: '일정 열기', path: '/ops/calendar' }],
       aiText: '',
     })
@@ -799,6 +799,18 @@ export function AssistantPage() {
       setText('')
       navigate(plan.path)
       showToast(plan.toast ?? `${plan.label} 화면을 열었어요`)
+      return
+    }
+    // D-910 붙여 넣은 여러 줄 글 — 할 일 판 · 업체 기록 판(둘 다 한 번 누르게 · 오늘 대화창과 같은 길)
+    if (plan?.kind === 'paste') {
+      beginRule(start, question)
+      setText('')
+      todoEdit.close()
+      clientAct.fold()
+      if (plan.cmd.items.length) todo.start(question, plan.cmd.items, start.clientId, true)
+      else todo.fold()
+      if (plan.cmd.note) quick.run(question, { kind: 'paste-note', cmd: plan.cmd.note })
+      else quick.fold()
       return
     }
     if (plan?.kind === 'todo') {

@@ -9,7 +9,8 @@ import { Check, X } from 'lucide-react'
 import { Button } from '../ui/Button'
 import { BotRow, MeBubble } from '../chat/bubbles'
 import { TODO_KIND_LABEL } from '../../services/journalKind'
-import { todoCommandSummary, todoDayLabel, type TodoCommandItem } from '../../services/homeAsk/todoCommand'
+import { todoCommandSummary, todoDates, todoDayLabel, type TodoCommandItem } from '../../services/homeAsk/todoCommand'
+import { REPEAT_LABEL } from '../../services/repeatDates'
 import { addDaysLocal } from '../../services/clientOpsNextAction'
 
 export interface CmdItem extends TodoCommandItem {
@@ -43,6 +44,8 @@ export function TodoCommandCard({ q, hideQ, items, today, savedCount, busy, clie
   const summary = todoCommandSummary(live, today)
   const patch = (key: string, p: Partial<CmdItem>) => onChange(items.map((it) => (it.key === key ? { ...it, ...p } : it)))
   const days = [today, addDaysLocal(today, 1), addDaysLocal(today, 2)]
+  // D-908 반복이 든 줄은 날짜마다 한 줄씩 들어간다 — 모두 몇 줄인지 머리에
+  const lines = live.reduce((n, it) => n + (it.daily ? 1 : todoDates(it, today).length), 0)
   return (
     <div className="mx-auto mt-4 flex w-full max-w-3xl flex-col gap-2" data-testid="home-ask-cmd" data-saved={saved ? '1' : '0'}>
       {/* D-907 AI 비서는 내 말이 대화에 이미 있어 되풀이하지 않는다(hideQ) */}
@@ -54,6 +57,7 @@ export function TodoCommandCard({ q, hideQ, items, today, savedCount, busy, clie
             {saved ? <Check aria-hidden="true" className="mr-1 inline size-4 align-[-0.15em] text-success-700" /> : null}
             {saved ? `할 일 ${savedCount}개를 넣었어요` : `할 일 ${live.length}개로 넣을게요`}
             {summary ? <span className="t-sub ml-1.5 font-normal whitespace-nowrap text-slate-500">· {summary}</span> : null}
+            {!saved && live.length > 1 && lines > live.length ? <span className="t-sub ml-1.5 font-normal whitespace-nowrap text-slate-500" data-testid="home-ask-cmd-lines">· 날짜마다 {lines}줄</span> : null}
           </p>
           <ul className="flex flex-col divide-y divide-slate-100 rounded-(--radius-control) border border-slate-200">
             {items.map((it) => {
@@ -84,7 +88,7 @@ export function TodoCommandCard({ q, hideQ, items, today, savedCount, busy, clie
                       <select
                         aria-label="언제"
                         value={value}
-                        onChange={(e) => (e.target.value === DAILY ? patch(it.key, { daily: true, date: '' }) : patch(it.key, { daily: false, date: e.target.value }))}
+                        onChange={(e) => (e.target.value === DAILY ? patch(it.key, { daily: true, date: '', repeat: undefined }) : patch(it.key, { daily: false, date: e.target.value }))}
                         className="tap t-sub min-h-10 w-auto min-w-[4.75rem] shrink-0 rounded-full border border-slate-300 bg-white py-1 pr-7 pl-2.5 font-semibold text-slate-800 sm:order-1 sm:min-h-8"
                         data-testid="home-ask-cmd-day"
                       >
@@ -97,6 +101,31 @@ export function TodoCommandCard({ q, hideQ, items, today, savedCount, busy, clie
                         <option value={DAILY}>매일</option>
                       </select>
                     )}
+                    {/* D-908 반복 — 몇 번 넣을지 고른다('한 번만' 이면 반복 빼기) · 넣은 뒤에는 글로 */}
+                    {it.repeat && !it.daily ? (
+                      saved ? (
+                        <span className="t-sub shrink-0 font-semibold text-slate-700 sm:order-3" data-testid="home-ask-cmd-repeat">
+                          {REPEAT_LABEL[it.repeat.every]} · {todoDates(it, today).length}번
+                        </span>
+                      ) : (
+                        <select
+                          aria-label="반복"
+                          value={String(it.repeat.count)}
+                          onChange={(e) => patch(it.key, { repeat: e.target.value === 'once' ? undefined : { every: it.repeat!.every, count: Number(e.target.value) } })}
+                          className="tap t-sub min-h-10 w-auto shrink-0 rounded-full border border-slate-300 bg-white py-1 pr-7 pl-2.5 font-semibold text-slate-800 sm:order-3 sm:min-h-8"
+                          data-testid="home-ask-cmd-repeat"
+                        >
+                          {[...new Set([4, 8, 12, 24, it.repeat.count])]
+                            .sort((a, b) => a - b)
+                            .map((n) => (
+                              <option key={n} value={String(n)}>
+                                {REPEAT_LABEL[it.repeat!.every]} {n}번
+                              </option>
+                            ))}
+                          <option value="once">한 번만</option>
+                        </select>
+                      )
+                    ) : null}
                     {meta ? <span className="t-meta min-w-0 flex-1 truncate text-slate-500 sm:order-3 sm:max-w-[10rem] sm:flex-none" data-testid="home-ask-cmd-meta">{meta}</span> : <span className="flex-1 sm:hidden" />}
                     {!saved && (
                       <button type="button" aria-label={`'${it.content}' 빼기`} onClick={() => onChange(items.filter((x) => x.key !== it.key))} className="tap flex size-10 shrink-0 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 sm:order-4 sm:size-8" data-testid="home-ask-cmd-remove">

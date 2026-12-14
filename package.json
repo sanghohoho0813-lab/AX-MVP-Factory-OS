@@ -147,6 +147,8 @@
     "qa:voicetodo": "node e2e/voicetodo.mjs",
     "qa:notify": "node e2e/notify.mjs",
     "qa:saytodo": "node e2e/saytodo.mjs",
+    "qa:goal": "node e2e/goal.mjs",
+    "qa:paste": "node e2e/paste.mjs",
     "qa:voicecmd": "node e2e/voicecmd.mjs",
     "qa:homeask": "node e2e/homeask.mjs",
     "qa:isolation": "node e2e/isolation.mjs",
