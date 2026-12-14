@@ -49,3 +49,12 @@ export function markRemind(ids: readonly (string | { id: string; lead?: number }
     /* 넘어간다 */
   }
 }
+
+/** D-931 알림 빼기(되돌리기) */
+export function unmarkRemind(id: string): void {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(readRaw().filter((r) => idOf(r) !== id)))
+  } catch {
+    /* 넘어간다 */
+  }
+}

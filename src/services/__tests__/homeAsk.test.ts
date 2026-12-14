@@ -5871,5 +5871,28 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   check("D-930 알림 — '30분 전에 알려 줘' 는 2시 30분에 '30분 뒤 · 오후 3시'(그 전 · 3시에는 0)", n(14, 29) === '' && n(14, 30) === '30분 뒤 · 오후 3시' && n(15, 0) === '', [n(14, 29), n(14, 30), n(15, 0)].join(' / '))
 }
 
+// ---------------------------------------------------------------- D-931 이미 넣은 할 일에 알림 달기
+{
+  const T = '2026-12-14'
+  const cl = [{ id: 'cli_hansol', companyName: '한솔테크(주)' }]
+  const c = (q: string) => {
+    const r = todoEditCommand(q, T, cl)
+    return r ? `${r.action} ${r.lead ?? ''} [${r.words.join(',')}]${r.recent ? ' 방금' : ''}${r.clientId ? ` ${r.clientId}` : ''}` : 'null'
+  }
+  const said: [string, string][] = [
+    ['한솔테크 미팅 1시간 전에 알려 줘', 'remind 60 [한솔테크,미팅] cli_hansol'],
+    ['세무사 통화 10분 전에 알림', 'remind 10 [세무사,통화]'],
+    ['방금 넣은 거 30분 전에 알려 줘', 'remind 30 [] 방금'],
+    ['30분 전에 알려 줘', 'null'],
+  ]
+  const bad = said.filter(([q, w]) => c(q) !== w).map(([q, w]) => `${q} → ${c(q)} (기대 ${w})`)
+  check(`D-931 이미 넣은 할 일에 알림 달기 ${said.length}가지 — '○○ 미팅 1시간 전에 알려 줘 · 10분 전에 알림 · 방금 넣은 거' / 무엇인지 안 말한 말은 받지 않음`, bad.length === 0, bad.join(' / '))
+  const e = (id: string, content: string, extra: Record<string, unknown> = {}) => ({ id, workspaceId: null, ownerId: null, entryDate: T, entryType: 'follow_up', content, clientId: 'cli_hansol', projectId: null, serviceKey: null, dueDate: T, pinned: false, completed: false, completedAt: null, createdAt: '2026-12-14T00:00:00.000Z', updatedAt: '', ...extra }) as unknown as JournalEntry
+  const es = [e('a', '오후 3시 한솔테크 미팅'), e('b', '한솔테크 미팅 자료 준비'), e('c', '오후 2시 한솔테크 미팅', { dueDate: '2026-12-10' })]
+  const m = matchTodoEdit(todoEditCommand('한솔테크 미팅 1시간 전에 알려 줘', T, cl)!, es, T)
+  check('D-931 시각이 있는 오늘 · 앞으로의 할 일만 고른다(시각 없는 것 · 지난 것은 빼고)', m.picked.map((x) => x.id).join(',') === 'a' && m.choices.length === 0, JSON.stringify({ p: m.picked.map((x) => x.id), c: m.choices.map((x) => x.id) }))
+  check("D-931 다 한 뒤 글 — '할 일 1개에 1시간 전 알림을 걸었어요'", todoEditDoneText({ action: 'remind', to: '', lead: 60 }, 1, T) === '할 일 1개에 1시간 전 알림을 걸었어요', todoEditDoneText({ action: 'remind', to: '', lead: 60 }, 1, T))
+}
+
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)

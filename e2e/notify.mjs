@@ -262,6 +262,21 @@ try {
     // D-927 '알려 달라고 한 거 뭐 있어' → 걸어 둔 알림 한 장(안 끝난 것 · 오늘 · 그 글)
     const rl = await sayAt(page, '알려 달라고 한 거 뭐 있어')
     check("A16 D-927 '알려 달라고 한 거 뭐 있어' → '알려 달라고 하신 일 1개' · 오늘 · '오전 10시 m분 한솔테크 전화' · AI 0", rl.kind === 'reminders' && /알려 달라고 하신 일 1개/.test(rl.title) && /오늘/.test(rl.text) && /한솔테크 전화/.test(rl.text), rl)
+    // D-931 이미 넣은 할 일에 알림 달기 — '오후 3시 세무사 통화 넣어 줘' → '세무사 통화 30분 전에 알려 줘' → 2시 30분에 '30분 뒤 · 오후 3시'
+    await page.getByTestId('home-ask-input').fill('오후 3시 세무사 통화 넣어 줘')
+    await page.getByTestId('home-ask-send').click()
+    await until(page, () => document.querySelector('[data-testid="home-ask-cmd"]')?.getAttribute('data-saved') === '1')
+    await page.getByTestId('home-ask-input').fill('세무사 통화 30분 전에 알려 줘')
+    await page.getByTestId('home-ask-send').click()
+    const reOk = await until(page, () => document.querySelector('[data-testid="home-todo-edit"]')?.getAttribute('data-phase') === 'done')
+    const reHead = reOk ? await page.getByTestId('home-todo-edit-head').innerText() : ''
+    const reStore = await page.evaluate(() => JSON.parse(localStorage.getItem('axmvp.notify.remindAt') || '[]').filter((x) => /\|30$/.test(x)).length)
+    const nowM = await page.evaluate(() => { const d = new Date(); return d.getHours() * 60 + d.getMinutes() })
+    await page.clock.fastForward((14 * 60 + 31 - nowM) * MIN)
+    const leadOk = await until(page, () => (window.__shown ?? []).some((x) => /세무사 통화/.test(x.body)))
+    const lead = (await shown(page)).find((x) => /세무사 통화/.test(x.body))
+    check("A17 D-931 '세무사 통화 30분 전에 알려 줘' → '할 일 1개에 30분 전 알림을 걸었어요' · 이 기기 표시 'id|30' → 2시 31분 '29분 뒤 · 오후 3시' · 글 '세무사 통화'",
+      reOk && /30분 전 알림을 걸었어요/.test(reHead) && reStore === 1 && leadOk && /분 뒤 · 오후 3시$/.test(lead?.title ?? '') && lead?.body === '세무사 통화', { reHead, reStore, lead })
     await ctx.close()
   }
 

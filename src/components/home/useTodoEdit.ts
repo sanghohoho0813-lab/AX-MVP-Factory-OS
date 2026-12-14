@@ -8,6 +8,7 @@ import { updateJournalEntry } from '../../services/journalService'
 import { dailyPatch, isDailyTodo, todoDoneOn, touchesDaily } from '../../services/journalKind'
 import { recordMove, todoDay } from '../../services/todoTrail'
 import { markOf, readMarks, setMark, type MarkColor } from '../../services/todoMarks'
+import { markRemind, readRemindIds, readRemindLeads, unmarkRemind } from '../../services/notify/remindAt'
 import { matchTodoEdit, todoEditDoneText, todoEditPatch, type TodoEditCommand } from '../../services/homeAsk/todoEdit'
 import { nowIso, todayLocalDate } from '../../lib/appClock'
 import { errorText } from '../../lib/errorText'
@@ -23,7 +24,7 @@ export interface TodoEditState {
   cmd: TodoEditCommand
   phase: TodoEditPhase
   /** 바꾼 할 일 — 되돌리기용(바꾸기 전 · 뒤) · D-850 중요 표시를 바꿨으면 전의 색(없었으면 null) */
-  applied: { before: JournalEntry; after: JournalEntry; prevMark?: MarkColor | null }[]
+  applied: { before: JournalEntry; after: JournalEntry; prevMark?: MarkColor | null; prevRemind?: number | null }[]
   /** 고르기 · 못 찾았을 때 보여 줄 할 일 */
   choices: JournalEntry[]
   busy: boolean
@@ -71,6 +72,13 @@ export function useTodoEdit(deps: TodoEditDeps) {
           const prevMark = markOf(readMarks(), e.id)
           setMark(e.id, base.cmd.mark ?? null)
           applied.push({ before: e, after: e, prevMark })
+          continue
+        }
+        // D-931 알림 달기 — 업무 일기 표가 아니라 이 기기 표시(remindAt — '30분 뒤에 알려 줘' 와 같은 창고)
+        if (base.cmd.action === 'remind') {
+          const prevRemind = readRemindIds().has(e.id) ? (readRemindLeads().get(e.id) ?? 0) : null
+          markRemind([{ id: e.id, lead: base.cmd.lead ?? 0 }])
+          applied.push({ before: e, after: e, prevRemind })
           continue
         }
         const raw = todoEditPatch(base.cmd, e, today, depsRef.current.clientName)
@@ -144,6 +152,12 @@ export function useTodoEdit(deps: TodoEditDeps) {
         // D-850 중요 표시는 전의 색으로
         if (a.prevMark !== undefined) {
           setMark(a.before.id, a.prevMark)
+          continue
+        }
+        // D-931 알림은 전으로(없었으면 뺀다)
+        if (a.prevRemind !== undefined) {
+          if (a.prevRemind === null) unmarkRemind(a.before.id)
+          else markRemind([{ id: a.before.id, lead: a.prevRemind }])
           continue
         }
         // D-848 시각을 바꿨으면 글도 그때로

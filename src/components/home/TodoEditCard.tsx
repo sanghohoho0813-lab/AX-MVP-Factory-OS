@@ -38,7 +38,9 @@ export function TodoEditCard({ state, hideQ, today, clientName, onPick, onUndo, 
   const mark = cmd.action === 'mark'
   // D-905 업체 바꾸기
   const client = cmd.action === 'client'
-  const doing = cmd.time ? '시각을 바꿔요' : move ? '옮겨요' : reopen ? '다시 열어요' : mark ? (cmd.mark ? '표시를 달아요' : '표시를 빼요') : client ? (cmd.toClient ? `업체를 ${josa(clientName(cmd.toClient) || '그 업체', '으로/로')} 바꿔요` : '업체를 바꿔요') : '끝내요'
+  // D-931 알림 달기
+  const remind = cmd.action === 'remind'
+  const doing = remind ? '알림을 걸어요' : cmd.time ? '시각을 바꿔요' : move ? '옮겨요' : reopen ? '다시 열어요' : mark ? (cmd.mark ? '표시를 달아요' : '표시를 빼요') : client ? (cmd.toClient ? `업체를 ${josa(clientName(cmd.toClient) || '그 업체', '으로/로')} 바꿔요` : '업체를 바꿔요') : '끝내요'
   const head =
     phase === 'finding'
       ? '할 일을 찾는 중…'
@@ -50,7 +52,7 @@ export function TodoEditCard({ state, hideQ, today, clientName, onPick, onUndo, 
             cmd.ask && choices.length === 1
             ? `이 할 일이 맞나요? — 누르면 ${doing}`
             : `어느 할 일인가요? — 누르면 ${doing}`
-          : `${reopen ? '끝낸' : '남은'} 할 일에서 ${cmd.recent ? '방금 넣은 할 일' : cmd.words.length ? `'${cmd.words.join(' ')}'` : '그 할 일'}을 찾지 못했어요`
+          : `${reopen ? '끝낸' : remind ? '시각이 있는 남은' : '남은'} 할 일에서 ${cmd.recent ? '방금 넣은 할 일' : cmd.words.length ? `'${cmd.words.join(' ')}'` : '그 할 일'}을 찾지 못했어요`
   const meta = (e: JournalEntry) => [dayOf(e, today), e.clientId ? clientName(e.clientId) : ''].filter(Boolean).join(' · ')
   return (
     <div className="mx-auto mt-4 flex w-full max-w-3xl flex-col gap-2" data-testid={testId} data-phase={phase}>
@@ -66,7 +68,7 @@ export function TodoEditCard({ state, hideQ, today, clientName, onPick, onUndo, 
             <ul className="flex flex-col divide-y divide-slate-100 rounded-(--radius-control) border border-slate-200">
               {applied.slice(0, 6).map(({ before, after }) => (
                 <li key={after.id} className="flex min-w-0 flex-col gap-0.5 px-2.5 py-2" data-testid={`${testId}-row`}>
-                  <span className={`t-body break-keep ${move || reopen || mark || client ? 'text-slate-900' : 'text-slate-500 line-through'}`}>{after.content}</span>
+                  <span className={`t-body break-keep ${move || reopen || mark || client || remind ? 'text-slate-900' : 'text-slate-500 line-through'}`}>{after.content}</span>
                   <span className="t-meta break-keep text-slate-500">
                     {move ? (cmd.time && dayOf(before, today) === dayOf(after, today) ? `전에: ${before.content}` : `${dayOf(before, today)} → ${dayOf(after, today)}`) : client ? `${before.clientId ? clientName(before.clientId) : '업체 없음'} → ${after.clientId ? clientName(after.clientId) : '업체 없음'}` : meta(after)}
                   </span>
