@@ -4,6 +4,7 @@
  * 되돌릴 수 있는 것(테마 · 본문 폭 · 왼쪽 메뉴)은 되돌리는 법을 같이 준다.
  */
 import { useContext } from 'react'
+import { josa } from '../../lib/josa'
 import { CONTENT_WIDTH_LABEL, setContentWidth, useContentWidth } from '../../lib/contentWidth'
 import { setGuideHoverOn } from '../../lib/guideHoverPref'
 import { setNavSize, useNavSize } from '../../lib/navWidth'
@@ -97,9 +98,9 @@ function morningAct(c: Extract<SettingCommand, { key: 'notify-morning' }>): Sett
   const undo = async () => writeNotifyPref({ morning: prev.morning })
   if (!prev.on || notifyPermission() !== 'granted') {
     const on = notifyAct({ key: 'notify', value: 'on', heard: '먼저 알려 주기 켬' })
-    return { ...on, result: { ...on.result, title: `아침 한 장을 ${said}로 맞췄어요 · ${on.result.title}`, heard: [c.heard] }, undo: async () => { await undo(); await on.undo?.() }, undoLabel: '아침 한 장 시각' }
+    return { ...on, result: { ...on.result, title: `아침 한 장을 ${josa(said, '으로/로')} 맞췄어요 · ${on.result.title}`, heard: [c.heard] }, undo: async () => { await undo(); await on.undo?.() }, undoLabel: '아침 한 장 시각' }
   }
-  return { result: card(c, `아침 한 장을 ${said}로 맞췄어요 — 매일 그 시각에 오늘 할 일 · 약속을 이 기기로 알려요`, { links: [NOTIFY_LINK] }), undo, undoLabel: '아침 한 장 시각' }
+  return { result: card(c, `아침 한 장을 ${josa(said, '으로/로')} 맞췄어요 — 매일 그 시각에 오늘 할 일 · 약속을 이 기기로 알려요`, { links: [NOTIFY_LINK] }), undo, undoLabel: '아침 한 장 시각' }
 }
 
 /**
