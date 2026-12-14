@@ -38,7 +38,7 @@ import { inboxAsk, type InboxAsk } from './inboxCommand'
 import { dateAsk, nowAsk, type NowAsk } from './nowCommand'
 import { navCommand, type NavCommand } from './navCommand'
 import { docTick, sentTick, type DocTick, type SentTick, docDate, docDateLike, type DocDate } from './tickCommand'
-import { deleteHowAsk, memoCommand, moneyFixCommand, moneyWrite, refuseAsk, sendAsk, settingCommand, spokenWons, undoCommand, undoNoun, type MemoCommand, type MoneyFix, type MoneyWrite, type RefuseCommand, type SettingCommand } from './writeCommand'
+import { deleteHowAsk, memoCommand, moneyFirstSay, moneyFixCommand, moneyWrite, refuseAsk, sendAsk, settingCommand, spokenWons, undoCommand, undoNoun, type MemoCommand, type MoneyFix, type MoneyWrite, type RefuseCommand, type SettingCommand } from './writeCommand'
 import { chatAsk, exportAsk, guideBareAsk, passwordAsk, planAsk, teamAsk, signoutAsk, supportAsk, type AccountAsk } from './accountCommand'
 import { bulkAsk, howAsk, type HowAsk } from './howCommand'
 import { docWhereAsk, type DocWhereAsk } from './docWhereCommand'
@@ -296,6 +296,10 @@ export function planCommand(raw: string, ctx: PlanContext): CommandPlan | null {
     const fact = factChangedSay(raw)
     const fp = fact ? planRaw(fact, ctx) : null
     if (fp?.kind === 'client-edit') return { ...fp, cmd: { ...fp.cmd, ask: true } }
+    // D-929 '오늘 들어온 돈 적어 줘 한솔테크 300만 원 · 쓴 돈 적어 줘 택시비 2만 원' — 돈을 앞으로 옮긴 말로(수금 확인 · 돈 적기 — 한 번 누르게)
+    const money = moneyFirstSay(raw)
+    const mp2 = money ? planRaw(money, ctx) : null
+    if (mp2 && (mp2.kind === 'fee' || mp2.kind === 'money-write')) return mp2.kind === 'fee' ? { ...mp2, cmd: { ...mp2.cmd, sure: false } } : { ...mp2, cmd: { ...mp2.cmd, ask: true } }
   }
   const plan = planRaw(raw, ctx)
   if (!ctx.confirm || !plan) return plan

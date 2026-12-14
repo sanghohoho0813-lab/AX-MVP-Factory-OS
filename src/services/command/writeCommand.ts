@@ -620,3 +620,15 @@ export function settingCommand(text: string): SettingCommand | null {
   }
   return null
 }
+
+/**
+ * D-929 '적어 줘' 를 먼저 말하고 돈을 뒤에 — '오늘 들어온 돈 적어 줘 한솔테크 300만 원 · 쓴 돈 적어 줘 택시비 2만 원'.
+ * 예전에는 '들어온 돈' · '한솔테크 300만 원' 두 줄의 할 일이 들어갔다. 돈을 앞으로 옮긴 말('… 들어왔어 · … 썼어')로 고쳐 같은 길(수금 확인 · 돈 적기 — 한 번 누르게).
+ */
+const MONEY_FIRST = /^(.{0,12}?)\s*(들어온\s*돈|받은\s*돈|입금(?:된\s*거)?|매출|수입|쓴\s*돈|나간\s*돈|비용|지출|경비)\s*(?:도\s*)?(?:좀\s*)?(?:적어|넣어|기록해|올려)\s*(?:줘요|줘|주세요)\s*[,.:]?\s+(.{3,40})$/
+export function moneyFirstSay(text: string): string | null {
+  const m = MONEY_FIRST.exec(String(text ?? '').replace(/\s+/g, ' ').trim())
+  if (!m || !/\d|[일이삼사오육칠팔구십백천만]\s*(?:만|천)?\s*원/.test(m[3])) return null
+  const income = /(들어온|받은|입금|매출|수입)/.test(m[2])
+  return `${m[1].trim()} ${m[3].trim()} ${income ? '들어왔어' : '썼어'}`.trim()
+}

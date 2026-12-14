@@ -5824,5 +5824,26 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   check(`D-928 바뀐 업체 정보 소식 ${said.length}가지 — 새 값이 앞('…로 바뀌었어') · 뒤('바뀌었어 010-…') 어느 쪽이든 그 칸 고치기(한 번 누르게 · '이전했어' 는 주소) / 새 값 없음 · 할 일 시각 · 만나고 온 말은 그대로`, bad.length === 0, bad.join(' / '))
 }
 
+// ---------------------------------------------------------------- D-929 '적어 줘' 를 먼저 말하고 돈을 뒤에
+{
+  const cl = [{ id: 'cli_hansol', companyName: '한솔테크(주)' }]
+  const show = (q: string) => {
+    const p = planCommand(q, { today: '2026-12-14', clients: cl } as never) as { kind: string; items?: unknown[]; cmd?: { amount?: number; kind?: string; date?: string; clientId?: string; sure?: boolean; ask?: boolean } } | null
+    if (!p) return 'null'
+    if (p.kind === 'fee') return `수금 ${p.cmd?.amount} [${p.cmd?.clientId}]${p.cmd?.sure === false ? ' 한 번' : ''}`
+    if (p.kind === 'money-write') return `돈 ${p.cmd?.kind} ${p.cmd?.amount} ${p.cmd?.date?.slice(5)}${p.cmd?.ask ? ' 한 번' : ''}`
+    return `${p.kind}${p.items ? ` ${p.items.length}줄` : ''}`
+  }
+  const said: [string, string][] = [
+    ['오늘 들어온 돈 적어 줘 한솔테크 300만 원', '수금 3000000 [cli_hansol] 한 번'],
+    ['쓴 돈 적어 줘 택시비 2만 원', '돈 expense 20000 12-14 한 번'],
+    ['어제 비용 적어 줘 주유 6만 원', '돈 expense 60000 12-13 한 번'],
+    ['매출 적어 줘 강의료 50만 원', '돈 income 500000 12-14 한 번'],
+    ['할 일 적어 줘 견적서 보내기', 'todo 1줄'],
+  ]
+  const bad = said.filter(([q, w]) => show(q) !== w).map(([q, w]) => `${q} → ${show(q)} (기대 ${w})`)
+  check(`D-929 '…돈 적어 줘' 를 먼저 말한 말 ${said.length}가지 — 들어온 돈은 수금 확인 · 쓴 돈 · 비용 · 매출은 돈 적기(한 번 누르게 · 예전에는 할 일 두 줄) / '할 일 적어 줘 …' 는 그대로`, bad.length === 0, bad.join(' / '))
+}
+
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)
