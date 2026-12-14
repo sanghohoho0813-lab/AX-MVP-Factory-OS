@@ -8,7 +8,7 @@ import { josa } from '../../lib/josa'
 import { CONTENT_WIDTH_LABEL, setContentWidth, useContentWidth } from '../../lib/contentWidth'
 import { setGuideHoverOn } from '../../lib/guideHoverPref'
 import { setNavSize, useNavSize } from '../../lib/navWidth'
-import { stopSpeaking, writeSpeakMode } from '../../lib/speakPref'
+import { lastSpeech, speakResult, stopSpeaking, writeSpeakMode } from '../../lib/speakPref'
 import { TEXT_SCALES, TEXT_SCALE_META } from '../../lib/uiTextScale'
 import { UI_THEMES, themeMeta } from '../../lib/uiTheme'
 import { writeVoiceTodoMode } from '../../lib/voiceTodoPref'
@@ -83,6 +83,13 @@ export function useSettingAct(): (c: SettingCommand) => SettingDone {
     }
     if (c.key === 'notify') return notifyAct(c)
     if (c.key === 'notify-morning') return morningAct(c)
+    // D-943 '다시 말해 줘' — 방금 답 한 줄을 다시(꺼져 있어도 이번 한 번은 소리로 · 결과 한 장의 머리 글도 그 줄이라 다시 읽어도 같은 줄)
+    if (c.value === 'again') {
+      const last = lastSpeech()
+      if (!last) return { result: { ...card(c, '아직 읽어 드린 답이 없어요 — 물어보거나 시키면 답을 다시 읽어 드릴 수 있어요'), ok: false } }
+      speakResult(last, true)
+      return { result: card(c, last, { notes: ['방금 답을 다시 읽었어요 — 늘 소리로 들으려면 "답은 소리로 읽어 줘"'] }) }
+    }
     writeSpeakMode(c.value)
     // D-805 끄라는 말은 읽던 것도 그 자리에서 멈춘다('그만 읽어')
     if (c.value === 'off') stopSpeaking()

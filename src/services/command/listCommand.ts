@@ -40,7 +40,8 @@ export interface ListSeg {
   /** D-874 업력(설립한 지 n년 — 꽉 찬 해) */
   years?: { op: SegOp; n: number }
   /** D-874 대표 생일이 든 달(1 ~ 12) — 실행할 때 오늘로 '이번 달 · 다음 달' 을 센다 */
-  birthday?: 'month' | 'nextMonth' | 'week'
+  /** D-943 'today' · 'tomorrow' — '오늘 · 내일 생일인 대표님 있어' */
+  birthday?: 'month' | 'nextMonth' | 'week' | 'today' | 'tomorrow'
 }
 /** D-868 줄 세우는 기준 — 계약 금액 · 받은 돈 · 그 회사 매출 · 직원 수 · 계약한 지 오래된/최근 · 받을 날이 가장 오래 지난 돈 */
 export type RankBy = 'contract' | 'received' | 'revenue' | 'staff' | 'oldest' | 'newest' | 'overdueAge' | 'signedIn' | 'addedIn'
@@ -167,7 +168,7 @@ const SEG_MISSING = /(전화\s*번호|연락처|휴대폰|핸드폰|이메일|�
 /** D-874 업력 — '설립 3년 안 된 업체 · 업력 7년 넘은 업체 · 창업 5년 이내 고객' */
 const SEG_YEARS = /(?:업력|설립|창업|개업)\s*(?:한\s*지\s*|된\s*지\s*)?(\d+)\s*년\s*(?:이\s*)?(이상|넘는|넘은|초과|지난|이하|이내|미만|안\s*되는|안\s*된|안\s*지난|안\s*넘은|못\s*된)/
 /** D-874 대표 생일 — '이번 달 생일인 대표님 있어 · 다음 달 생일인 고객 누구야 · 이번 주 생일인 대표 있어' */
-const SEG_BIRTHDAY = /(이번\s*달|이달|다음\s*달|내달|이번\s*주|금주)(?:에)?\s*생일\s*(?:인|이신|맞는|맞이하는|있는)?\s*(?:대표(?:님|자)?|고객|업체|사장님?|분|사람)/
+const SEG_BIRTHDAY = /(이번\s*달|이달|다음\s*달|내달|이번\s*주|금주|오늘|내일)(?:에)?\s*생일\s*(?:인|이신|맞는|맞이하는|있는)?\s*(?:대표(?:님|자)?|고객|업체|사장님?|분|사람)/
 const SEG_NOT = /(등록해|추가해|넣어|적어|메모|기록해|미뤄|옮겨|바꿔|고쳐|삭제|지워|문구|문자|카톡|써\s*줘|글|콘텐츠|주제|왜|어떻게|방법|전략|우선\s*순위|열어|화면|공고|지원\s*사업|평균|제일|가장|젤|순위|비교|가는\s*길|날씨|할까|될까|좋을까|추천)/
 const SEG_UNIT: Record<string, number> = { 억: 100_000_000, 천만: 10_000_000, 백만: 1_000_000, 만: 10_000 }
 
@@ -227,8 +228,8 @@ function segAsk(t: string): ListAsk | null {
   const bday = SEG_BIRTHDAY.exec(t)
   if (bday) {
     const when = bday[1].replace(/\s+/g, '')
-    seg.birthday = /^(다음달|내달)$/.test(when) ? 'nextMonth' : /^(이번주|금주)$/.test(when) ? 'week' : 'month'
-    return { key: 'seg', seg, heard: `${seg.birthday === 'nextMonth' ? '다음 달' : seg.birthday === 'week' ? '이번 주' : '이번 달'} 대표 생일인 업체` }
+    seg.birthday = /^(다음달|내달)$/.test(when) ? 'nextMonth' : /^(이번주|금주)$/.test(when) ? 'week' : when === '오늘' ? 'today' : when === '내일' ? 'tomorrow' : 'month'
+    return { key: 'seg', seg, heard: `${({ nextMonth: '다음 달', week: '이번 주', today: '오늘', tomorrow: '내일', month: '이번 달' } as const)[seg.birthday]} 대표 생일인 업체` }
   }
   if (!MANY.test(t)) return null
   const region = SEG_REGION.exec(t)

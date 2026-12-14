@@ -276,6 +276,9 @@ const WHICH_CLIENT = /(?:업체|고객(?:사)?|거래처|회사|곳|데|군데)\
 /** 그 말이 일을 시작하는 갈래로 읽혔으면 받지 않는다(한 장을 내거나 무엇을 만드는 갈래 — 메뉴에 화면이 따로 없는 '보낼 안내 · 받은 것' 은 그 한 장이 답이라 그대로) */
 const WHERE_DROP: ReadonlySet<CommandPlan['kind']> = new Set<CommandPlan['kind']>(['content', 'grants', 'schedule', 'list', 'money', 'week', 'brief', 'todo', 'design', 'calc', 'salary', 'history'])
 
+/** D-943 말끝 없이 옮길 날 · 시각만 — '…목요일로 · …4시로 · …다음 주로 · …15일로' */
+const BARE_MOVE = /\S\s+(?:(?:(?:이번|다음)\s*주\s*)?[월화수목금토일]요일|\d{1,2}\s*월\s*\d{1,2}\s*일|\d{1,2}\s*일|다음\s*주|다음\s*달|월말|말일|주말|내일|모레|글피|(?:(?:오전|오후|아침|저녁|낮|밤)\s*)?\d{1,2}\s*시(?:\s*(?:반|\d{1,2}\s*분))?)\s*(?:으로|로)\s*[.!~]*$/
+
 export function planCommand(raw: string, ctx: PlanContext): CommandPlan | null {
   // D-910 붙여 넣은 여러 줄 글(ChatGPT · Claude 답 · 회의록) — 줄을 하나로 뭉쳐 읽기 전에(뭉치면 엉뚱한 할 일 한 줄이 된다)
   if (/\n/.test(String(raw ?? ''))) {
@@ -580,6 +583,13 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
     if (!y4 || !String((edit as { to?: string }).to ?? '').startsWith(y4)) return null
   }
   if (edit) return { kind: 'todo-edit', cmd: edit }
+  // D-943 말끝 없이 옮길 때만 말한 것('세무사 미팅 목요일로 · 3시 미팅 4시로 · 대성기계 방문 다음 주로') — 옮기는 말로 읽되 늘 한 번 누르게(무엇을 옮길지 낱말이 있을 때만)
+  if (!edit && text.length <= 30 && BARE_MOVE.test(text) && !askish(text) && !negated(text)) {
+    const e2 = todoEditCommand(`${text.replace(/[.!~]+$/, '')} 옮겨 줘`, ctx.today, ctx.clients, ctx.aliases ?? {})
+    // '맨 위에 거 · 첫 번째 거' 처럼 자리를 가리킨 말은 낱말이 아니다(찾을 수 없다 — 대화가 받는다)
+    const real = e2 ? e2.words.filter((w) => !/^(?:맨|위에?|아래|밑에?|첫|첫째|번째|두|세|둘째|셋째|그|이|저|거|것|건|위|앞|뒤|끝)$/.test(w)) : []
+    if (e2 && e2.action === 'move' && (real.length || e2.clientId)) return { kind: 'todo-edit', cmd: { ...e2, ask: true } }
+  }
   // 1″′ 여러 업체를 한 번에(D-822) — '고객 한꺼번에 등록하고 싶어' 가 이름이 '한꺼번에' 인 새 업체 창을 열던 것 · 엑셀 목록 붙여넣기 창으로
   if (!named.length && bulkAsk(text) && !negated(text)) return { kind: 'open', path: '/ops/clients?bulk=1', label: '여러 업체 한 번에 등록', heard: '여러 업체 한 번에 등록', toast: '여러 업체 등록 창을 열었어요 — 엑셀에서 목록을 복사해 붙여넣으세요' }
   // 1″ 업체 등록(D-765) — 등록 창이 이름 · 대표 · 전화가 채워진 채로 · 이미 있는 이름이면 그 업체 화면
@@ -677,7 +687,7 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
     // D-939 바로 다음 약속도 내 일정 전체에서 · 오늘이면 지금 시각부터
     if (sch.next && !named.length) {
       const now = ctx.nowMin ?? localNowMin(ctx.today)
-      return { kind: 'schedule', query: { ...sch, next: now !== undefined && now !== null ? { now } : {} } }
+      return { kind: 'schedule', query: { ...sch, next: sch.next.pick ? sch.next : now !== undefined && now !== null ? { now } : {} } }
     }
     // D-811 업체 이름을 말하고 때를 말하지 않은 말('○○ 할 일 뭐 있어 · ○○ 일정 뭐 있어')은 그 업체에 걸린 남은 할 일 · 다음 약속만(전체 일정이 아니라)
     if (named.length === 1 && !sch.dailyOnly) {
@@ -741,9 +751,15 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
     const money = moneyAsk(text, ctx.today)
     if (money) return { kind: 'money', ask: money }
     // D-941 말끝 없이 때 + 돈 이름만('이번 달 매출 · 올해 매출 · 이번 달 지출 · 이번 달 남은 돈 · 지난달 매출은?') — '… 얼마야' 와 같은 한 장(D-844 '모레 일정' 과 같은 꼴)
-    const bareMoney = /^((?:이번|지난|저번|다음)\s*(?:달|주)|이달|올해|작년|금년|오늘|어제|이번\s*분기|상반기|하반기)\s*(매출|수입|들어온\s*돈|지출|비용|쓴\s*돈|남은\s*돈|남는\s*돈|순이익|이익|수익)\s*(?:은|는)?\s*\??$/.exec(text)
+    // D-943 '이번 주 들어올 돈 · 다음 달 나갈 돈 · 내일 들어올 돈'(말끝 없이)도
+    const bareMoney = /^((?:이번|지난|저번|다음)\s*(?:달|주)|이달|올해|작년|금년|오늘|어제|내일|이번\s*분기|상반기|하반기)\s*(매출|수입|들어온\s*돈|들어올\s*돈|나갈\s*돈|지출|비용|쓴\s*돈|남은\s*돈|남는\s*돈|순이익|이익|수익)\s*(?:은|는)?\s*\??$/.exec(text)
     if (bareMoney) {
       const again = planCommand(`${bareMoney[1]} ${bareMoney[2]} 얼마야`, { ...ctx, skip: [...(ctx.skip ?? [])] })
+      if (again?.kind === 'money') return again
+    }
+    // D-943 '받을 돈 뭐 있어 · 받을 돈 있어? · 받을 돈 언제 들어와 · 언제 돈 들어와' — 받을 돈 한 장('받을 돈 얼마야' 와 같게 · 업체 목록은 '받을 돈 있는 업체')
+    if (/^(?:지금\s*)?(?:(?:받을|못\s*받은|안\s*받은)\s*돈\s*(?:이|은)?\s*(?:뭐\s*있어|있어|있나|얼마나\s*있어|언제\s*(?:들어와|들어오지|받아|받지)|남았어|뭐야)|언제\s*돈\s*(?:들어와|들어오지|받아))\s*\??$/.test(text)) {
+      const again = planCommand('받을 돈 얼마야', ctx)
       if (again?.kind === 'money') return again
     }
     // D-942 '이번 달 받은 돈 · 오늘 받은 돈 얼마야' — 들어온 돈(입금)과 같은 말('못 받은 · 안 받은 돈' 은 받을 돈이라 아님)

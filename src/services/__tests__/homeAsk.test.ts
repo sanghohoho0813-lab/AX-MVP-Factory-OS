@@ -3599,7 +3599,7 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   check(
     "D-839 영업 단계 말 — '1차 미팅으로 옮겨 줘 · 미팅 잡힘으로 바꿔 줘' 는 '1차 미팅 예정' · '실패로 옮겨 줘 · 드랍 처리해 줘' 는 '이탈' / 날짜가 있으면 할 일 옮기기 · 하지 말라는 말 · 됐다는 말('무산됐어')은 아님 · 목록 묻기('1차 미팅 한 업체 어디야')는 예정 칸으로 읽지 않는다",
     st('한솔테크 1차 미팅으로 옮겨 줘') === 'm1sched' && st('한솔테크 미팅 잡힘으로 바꿔 줘') === 'm1sched' && st('한솔테크 실패로 옮겨 줘') === 'lost' && st('한솔테크 드랍 처리해 줘') === 'lost' && st('한솔테크 2차 미팅으로 옮겨 줘') === 'm2' &&
-      st('한솔테크 1차 미팅 내일로 옮겨 줘') === '(todo-edit)' && st('한솔테크 1차 미팅으로 옮기지 마') === '(null)' && st('한솔테크 미팅 무산됐어') === '(null)' && st('한솔테크 실패 원인 정리해 줘') === '(null)' &&
+      st('한솔테크 1차 미팅 내일로 옮겨 줘') === '(todo-edit)' && st('한솔테크 1차 미팅으로 옮기지 마') === '(null)' && ['(null)', '(refuse)'].includes(st('한솔테크 미팅 무산됐어')) && st('한솔테크 실패 원인 정리해 줘') === '(null)' &&
       listAsk('1차 미팅 한 업체 어디야')?.key !== 'stage',
     [st('한솔테크 1차 미팅으로 옮겨 줘'), st('한솔테크 드랍 처리해 줘'), st('한솔테크 1차 미팅 내일로 옮겨 줘'), st('한솔테크 미팅 무산됐어'), String(listAsk('1차 미팅 한 업체 어디야')?.key)],
   )
@@ -6211,6 +6211,100 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   ]
   const bad = said.filter(([q, w]) => (w === 'todo' ? show(q).startsWith('할 일') ? 'todo' : show(q) : show(q)) !== w).map(([q, w]) => `${q} → ${show(q)} (기대 ${w})`)
   check(`D-942 말 한마디 다듬기 6 ${said.length}가지 — 받은 돈 = 들어온 돈 · '다시 · 있다가 · 때를 뒤에' 알림 · 알람 목록 · '○○ 관련 · 들어간 할 일' · 순서대로 · 오전 · 오후 · 저녁 일정은 그때 것만 · 아침 한 장 시각 · '이번 주 안에 … 넣어 줘' 는 판으로`, bad.length === 0, bad.join(' / '))
+}
+
+// ---------------------------------------------------------------- D-943 말 한마디 다듬기 7
+{
+  const cl = [{ id: 'c1', companyName: '대성기계' }, { id: 'c3', companyName: '한솔테크(주)' }]
+  const show = (q: string) => {
+    const p = planCommand(q, { today: '2026-12-14', clients: cl, nowMin: 600 } as never) as { kind: string; ask?: unknown; items?: { content: string; date: string }[]; query?: { label?: string; word?: string; next?: { pick?: string }; lateOnly?: boolean }; cmd?: { key?: string; value?: string; action?: string; words?: string[]; ask?: boolean; to?: string; time?: string; cancel?: boolean } } | null
+    if (!p) return 'null'
+    if (p.kind === 'todo') return `할 일${p.ask === true ? '?' : ''} ${(p.items ?? []).map((i) => `${i.date.slice(5)} ${i.content}`).join(' | ')}`
+    if (p.kind === 'todo-edit') return `${p.cmd?.action}${p.cmd?.ask ? '?' : ''} [${(p.cmd?.words ?? []).join(' ')}]${p.cmd?.to ? ` ${p.cmd.to.slice(5)}` : ''}${p.cmd?.time ? ` ${p.cmd.time}` : ''}`
+    if (p.kind === 'money') return `돈 ${(p.ask as { label?: string }).label} ${(p.ask as { focus?: string }).focus}`
+    if (p.kind === 'schedule') return `일정 ${p.query?.label}${p.query?.next?.pick ? ` ${p.query.next.pick}` : ''}${p.query?.lateOnly ? ' 밀린' : ''}`
+    if (p.kind === 'setting') return `설정 ${p.cmd?.key} ${p.cmd?.value ?? ''}`.trim()
+    if (p.kind === 'client') return `업체 ${((p.ask as { fields?: string[] }).fields ?? []).join(',')}`
+    if (p.kind === 'list') return `목록 ${JSON.stringify((p.ask as { seg?: object }).seg ?? {})}`
+    if (p.kind === 'refuse') return `안내${(p as unknown as { cmd: { cancel?: boolean } }).cmd?.cancel ? ' 취소' : ''}`
+    return p.kind
+  }
+  const said: [string, string][] = [
+    // 🔴 '한 거 · 했던 거' 의 '한' 이 찾을 낱말로 남아 한솔테크 할 일을 끝내려 했다 · '방금 뭐라고 했어' 가 끝내기로 읽혔다
+    ['오늘 한 거 다 체크해 줘', 'done []'],
+    ['오늘 했던 거 다 끝내 줘', 'done []'],
+    ['방금 뭐라고 했어', '설정 speak again'],
+    ['다시 말해 줘', '설정 speak again'],
+    ['한 번 더 말해 줘', '설정 speak again'],
+    ['뭐라고?', '설정 speak again'],
+    // 말끝 없이 옮기기 — 늘 한 번 누르게 · 자리를 가리킨 말은 받지 않음
+    ['세무사 미팅 목요일로', 'move? [세무사 미팅] 12-17'],
+    ['3시 미팅 4시로', 'move? [3시 미팅] 4시'],
+    ['맨 위에 거 내일로', 'null'],
+    ['세무사 미팅 없어졌어', '안내 취소'],
+    // 일정
+    ['내일 첫 일정 몇 시야', '일정 내일 first'],
+    ['오늘 마지막 일정 뭐야', '일정 오늘 last'],
+    ['오늘 몇 시에 끝나', '일정 오늘 end'],
+    ['다음 주 얼마나 바빠', '일정 다음 주'],
+    ['다음 주 일정 많아?', '일정 다음 주'],
+    ['연말까지 할 일', '일정 연말까지'],
+    ['이달 말까지 해야 할 일', '일정 이달 말까지'],
+    ['오늘 꼭 해야 하는 거', '일정 오늘'],
+    ['까먹은 거 없어?', '일정 밀린 밀린'],
+    ['급한 일 있어?', 'brief'],
+    // 돈
+    ['받을 돈 뭐 있어', '돈 이번 달(12월) receivable'],
+    ['언제 돈 들어와', '돈 이번 달(12월) receivable'],
+    ['다음 달 나갈 돈', '돈 다음 달(1월) all'],
+    // 업체
+    ['대성기계 뭐 받아야 돼', '업체 docs,money'],
+    ['대성기계 서류 뭐 받아야 해', '업체 docs'],
+    ['대성기계 위치 알려 줘', '업체 address'],
+    ['대성기계 생일 언제야', '업체 birth'],
+    ['대성기계 언제 봤지', 'history'],
+    ['오늘 생일인 대표님 있어?', '목록 {"birthday":"today"}'],
+    // 할 일 넣기
+    ['대성기계 할 일 추가 견적서 보내기', '할 일 12-14 대성기계 견적서 보내기'],
+    ['대성기계 견적서 보내기 내일', '할 일? 12-15 대성기계 견적서 보내기'],
+    // 그대로인 것
+    ['밀린 일 없어', 'null'],
+    ['까먹은 거 없어', 'null'],
+    ['대성기계 뭐라고 했어', 'history'],
+    ['오늘 할 일 다 끝냈어', 'done []'],
+  ]
+  const bad = said.filter(([q, w]) => show(q) !== w).map(([q, w]) => `${q} → ${show(q)} (기대 ${w})`)
+  check(`D-943 말 한마디 다듬기 7 ${said.length}가지 — '오늘 한 거 다 체크'(한솔테크 할 일을 끝내지 않음) · '방금 뭐라고 했어 · 다시 말해 줘'(다시 읽기) · 말끝 없이 '○○ 목요일로'(한 번 누르게) · 첫 · 마지막 일정 · 연말까지 · 받을 돈 · '○○ 뭐 받아야 돼' · 오늘 생일`, bad.length === 0, bad.join(' / '))
+
+  // 첫 · 마지막 · 끝나는 시각 — 시각을 정한 것만(매일 하는 일 빼고) · 머리 글에는 시각만
+  const E = (id: string, content: string, dueDate: string, extra: object = {}) => ({ id, entryType: 'follow_up', content, dueDate, completed: false, clientId: null, createdAt: '2026-12-01T00:00:00Z', ...extra }) as unknown as JournalEntry
+  const es = [E('1', '오전 10시 김과장 통화', '2026-12-14'), E('2', '오후 3시~4시 반 세무사 미팅', '2026-12-14'), E('3', '오전 9시 메일 확인', '', { pinned: true }), E('4', '견적서 보내기', '2026-12-14')]
+  const ans = (q: string) => {
+    const p = planCommand(q, { today: '2026-12-14', clients: cl, nowMin: 600 } as never) as { kind: string; query?: Parameters<typeof scheduleAnswer>[0] } | null
+    return p?.kind === 'schedule' && p.query ? scheduleAnswer(p.query, es, [], '2026-12-14') : null
+  }
+  const first = ans('오늘 첫 일정 몇 시야')
+  const last = ans('오늘 마지막 일정 뭐야')
+  const end = ans('오늘 몇 시에 끝나')
+  const none = ans('내일 첫 일정 몇 시야')
+  check(
+    "D-943 '오늘 첫 일정 몇 시야' → '오늘 첫 일정은 오전 10시예요'(매일 하는 메일 확인 9시는 뺌) · '마지막 일정' → '오후 3시예요 — 오후 4시 30분에 끝나요' · '몇 시에 끝나' → '오후 4시 30분에 끝나요' · 시각 정한 것이 없는 날은 그날 목록 · 머리 글에 사람 이름 0",
+    first?.title === '오늘 첫 일정은 오전 10시예요 — 시각을 정한 일정 2개' && !first.title.includes('김과장') &&
+      last?.title === '오늘 마지막 일정은 오후 3시예요 — 오후 4시 30분에 끝나요' &&
+      end?.title === '오늘 일정은 오후 4시 30분에 끝나요 — 마지막 일정 오후 3시 ~ 4시 30분' &&
+      !!none && !/첫 일정은/.test(none.title),
+    [first?.title, last?.title, end?.title, none?.title],
+  )
+
+  // 오늘 생일 — 생년월일 칸의 달 · 날만
+  const recs = [normalizeClientOps({ id: 'b1', companyName: '생일상사', representativeBirth: '1970-12-14' } as never), normalizeClientOps({ id: 'b2', companyName: '내일상사', representativeBirth: '1980-12-15' } as never)]
+  const td = runListAsk(listAsk('오늘 생일인 대표님 있어?')!, recs, '2026-12-14')
+  const tm = runListAsk(listAsk('내일 생일인 대표님 누구야')!, recs, '2026-12-14')
+  check("D-943 '오늘 생일인 대표님 있어?' → 오늘 대표 생일인 업체 1곳(생일상사) · '내일' → 내일상사", td.title === '오늘 대표 생일인 업체 1곳' && td.rows.some((r) => r.value.includes('생일상사') || r.label.includes('생일상사')) && tm.title === '내일 대표 생일인 업체 1곳', [td.title, JSON.stringify(td.rows), tm.title])
+
+  // 끝내기 낱말 — '한 거' 는 찾을 낱말이 아니다
+  const c1 = todoEditCommand('오늘 한 거 다 체크해 줘', '2026-12-14')
+  check("D-943 '오늘 한 거 다 체크해 줘' → 오늘 할 일 모두(찾을 낱말 0 — '한' 이 든 한솔테크 할 일만 고르지 않음)", !!c1 && c1.words.length === 0 && c1.all && c1.scope === 'today', JSON.stringify(c1))
 }
 
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)

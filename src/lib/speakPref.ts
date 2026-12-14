@@ -121,10 +121,15 @@ function koreanVoice(): SpeechSynthesisVoice | null {
   }
 }
 
+/** D-943 방금 읽은(꺼져 있었으면 읽었을) 답 한 줄 — '다시 말해 줘 · 방금 뭐라고 했어'. 이 탭 메모리에만(저장하지 않는다) */
+let lastSaid = ''
+export const lastSpeech = (): string => lastSaid
+
 /** 켜져 있을 때만 읽는다(force 면 설정과 상관없이 — 단추로 눌렀을 때) */
 export function speakResult(text: string, force = false): boolean {
-  if (!force && readSpeakMode() !== 'on') return false
   const say = speakable(text)
+  if (say) lastSaid = say
+  if (!force && readSpeakMode() !== 'on') return false
   if (!say || !canSpeak()) return false
   try {
     // 읽는 중일 때만 끊는다 — 끊자마자 읽으라고 하면 새 말까지 같이 끊기는 브라우저가 있다

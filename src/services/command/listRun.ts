@@ -147,7 +147,11 @@ function segResult(ask: ListAsk, live: readonly ClientOpsRecord[], today: string
       const md0 = b.slice(5)
       const m = Number(today.slice(5, 7))
       let hit = false
-      if (seg.birthday === 'week') {
+      if (seg.birthday === 'today' || seg.birthday === 'tomorrow') {
+        const d = new Date(`${today}T00:00:00Z`)
+        d.setUTCDate(d.getUTCDate() + (seg.birthday === 'tomorrow' ? 1 : 0))
+        hit = d.toISOString().slice(5, 10) === md0
+      } else if (seg.birthday === 'week') {
         const t0 = new Date(`${today}T00:00:00Z`)
         const mon = new Date(t0)
         mon.setUTCDate(t0.getUTCDate() - ((t0.getUTCDay() + 6) % 7))

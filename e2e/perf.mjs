@@ -11,6 +11,7 @@
  *          F10 D-938 '내일 5시에 시간 돼?' ▶ '그럼 그때 은행 방문 넣어 줘' → 그 날 · 시각으로 넣을 할 일 판(한 번 누르게)
  *          F11 D-939 '다음 약속 몇 시야' → 바로 다음 약속 하나
  *          F14 · F15 D-942 '매일 아침 8시에 브리핑해 줘' → 아침 한 장 8:00 / '내일 오전 일정' → 오전 것만
+ *          F16 · F17 D-943 '내일 첫 일정 몇 시야' → 그날 처음 하나 / '다시 말해 줘' → 방금 답 한 줄을 다시(소리로 한 번)
  *          F12 · F13 D-940 '세무사 미팅 30분 미뤄 줘' → 그 할 일 시각만 30분 / '10분 뒤에 알려 줘' → '오전 10시 10분 알림' 한 줄
  *  1440  AI 비서 '지난달 성과 보여 줘' → 대화에 '11월 성과 — …' 한 장 · AI 0
  *        D-917 앞선 AI 답이 있는 대화에서 '이거 할 일로 넣어 줘' → 그 답의 다음 할 일 3줄(한 번 누르게)
@@ -200,6 +201,20 @@ try {
     await say(page, '내일 오전 일정')
     const am = await lastCard(page, '내일 오전 일정')
     check("F15 D-942 '내일 오전 일정' → 그 때(오전) 것만 — '내일 오전은 비어 있어요'(오후 세무사 미팅은 안 셈) · AI 0", /^내일 오전(은 비어 있어요|에 잡힌 일)/.test(am.title) && !/세무사/.test(am.text) && ai === 0, am)
+    // D-943 '내일 첫 일정 몇 시야' → 그날 시각을 정한 것 가운데 처음 하나(머리 글엔 때만) · '다시 말해 줘' → 방금 답 한 줄을 다시(소리 꺼져 있어도 이번 한 번)
+    await page.evaluate(() => {
+      window.__spoke = []
+      if ('speechSynthesis' in window) window.speechSynthesis.speak = (u) => { window.__spoke.push(u.text) }
+    })
+    await say(page, '내일 첫 일정 몇 시야')
+    const fst = await lastCard(page, '내일 첫 일정 몇 시야')
+    check("F16 D-943 '내일 첫 일정 몇 시야' → '내일 첫 일정은 (오전|오후) n시…' 한 장(머리 글엔 때만 · 줄에 그 일) · AI 0", /^내일 첫 일정은 (오전|오후|낮|저녁) \d+시/.test(fst.title) && !/세무사/.test(fst.title) && ai === 0, fst)
+    if (SHOTS) await page.getByTestId('home-quick').screenshot({ path: path.join(SHOTS, 'first-appt-390.png') }).catch(() => {})
+    await say(page, '다시 말해 줘')
+    const again = await lastCard(page, '다시 말해 줘')
+    const spoke = await page.evaluate(() => window.__spoke ?? [])
+    check("F17 D-943 '다시 말해 줘' → 방금 답(첫 일정) 한 줄을 다시 보여 주고 소리로 한 번(답 소리로 듣기가 꺼져 있어도) · AI 0", again.title.startsWith('내일 첫 일정은') && spoke.some((x) => x.startsWith('내일 첫 일정은')) && ai === 0, { again: again.title, spoke })
+    if (SHOTS) await page.getByTestId('home-quick').screenshot({ path: path.join(SHOTS, 'say-again-390.png') }).catch(() => {})
     check("F13 D-940 '10분 뒤에 알려 줘'(할 말 없이) → 오늘 '오전 10시 1n분 알림' 한 줄 · '그 시각에 알림' · AI 0", alarmOk && /그 시각에 알림/.test(alarmHead) && ai === 0, (await journal()).filter((e) => /알림/.test(e.content)))
     await say(page, '이번 주 언제 비어?')
     const fw = await lastCard(page, '이번 주 언제 비어?')

@@ -25,6 +25,14 @@ export const WHATS_NEW_MAX = 10
 
 export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
   {
+    id: 'say-again',
+    date: '2026-12-14',
+    title: "'다시 말해 줘' — 방금 답을 한 번 더 읽어요",
+    how: "말로 묻다가 못 들었으면 '다시 말해 줘 · 방금 뭐라고 했어' 라고 하세요. '내일 첫 일정 몇 시야 · 오늘 몇 시에 끝나 · 연말까지 할 일' 도 바로 답해요",
+    path: '/',
+    cta: '오늘에서 말해 보기',
+  },
+  {
     id: 'shift-minutes',
     date: '2026-12-14',
     title: "'세무사 미팅 30분 미뤄 줘' — 시각만 살짝 옮겨요",
@@ -95,14 +103,6 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
     how: "마이크를 누르고 '오늘 5시 반 회사 회의, 7시 교육, 9시 운동 개인 일정으로 넣어 줘' 처럼 말하세요. '그다음에 뭐였더라' 같은 말은 빼고 시각마다 한 줄씩 핵심만 넣어요. AI 비서에서 시킨 일은 그 대화에도 남아요.",
     path: '/',
     cta: '오늘에서 말해 보기',
-  },
-  {
-    id: 'notify-first',
-    date: '2026-12-13',
-    title: '먼저 알려 드려요 — 아침 한 장 · 약속 30분 전',
-    how: "설정 › 내 설정 '먼저 알려 주기' 를 켜면 OS 를 열어 둔 동안 아침에 오늘 한 장, 시각을 적은 할 일 · 업체 약속 30분 전에 이 기기로 알려 드려요. 앱 아이콘에 남은 할 일 수도 달아요. '알림 켜 줘' 라고 말해도 돼요.",
-    path: '/settings?focus=notify',
-    cta: '알림 켜러 가기',
   },
 ]
 

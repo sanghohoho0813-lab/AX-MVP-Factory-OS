@@ -39,7 +39,8 @@ export interface ScheduleQuery {
    */
   free?: { at?: number; part?: FreePart; now?: number }
   /** D-939 '다음 약속 몇 시야 · 다음 일정 뭐야' — 시각을 정한 바로 다음 약속 하나를 먼저(now = 오늘이면 지금 시각 · 길잡이가 붙인다) */
-  next?: { now?: number }
+  /** D-943 pick — 그날 첫 · 마지막 일정 · 끝나는 시각('내일 첫 일정 몇 시야 · 오늘 마지막 일정 · 오늘 몇 시에 끝나') */
+  next?: { now?: number; pick?: 'first' | 'last' | 'end' }
 }
 
 export type FreePart = 'am' | 'lunch' | 'pm' | 'eve'
@@ -103,7 +104,7 @@ const KEY_ASK2 = /^(?:(오늘|내일|모레|이번\s*주|다음\s*주)\s*)?([가
 /** 때 말이 섞인 낱말('연말까지 · 지난주 · 금요일까지 · 다음달')은 낱말이 아니다 */
 const KEY_TIME = /(까지|부터|동안|마다|오늘|내일|모레|어제|그제|지난|저번|이번|다음|요일|주말|지금|이따|당장|곧|\d|(?:주|달|월|일|해|년|말|초)$)/
 /** 낱말이 아닌 것 — 때 · 양 · 꾸미는 말 · 다른 갈래(중요 표시 색 · 개인 일정 · 세금 신고 날짜는 여기서 거르지 않는다) */
-const KEY_STOP = /^(미룬|남은|밀린|늦은|끝낸|끝난|못한|안한|놓친|빠진|급한|새로운|같은|보낸|받은|잡힌|잡은|정한|있는|없는|하는|해야할|전부|나머지|오늘|내일|모레|글피|이번|다음|지난|저번|남은|밀린|늦은|매일|전체|모든|모두|내|우리|새|다른|중요|중요한|급한|개인|회사|고객|업체|거래처|오전|오후|저녁|아침|점심|주말|월말|연말|연초|앞으로|최근|요즘|무슨|어떤|어느|올해|내년|금주|주간|업무|작업|세금|신고|납부|빨간색|빨강|주황색|주황|파란색|파랑|초록색|초록|노란색|\d+월|\d+일|[월화수목금토일]요일)$/
+const KEY_STOP = /^(첫|처음|마지막|맨|미룬|남은|밀린|늦은|끝낸|끝난|못한|안한|놓친|빠진|급한|새로운|같은|보낸|받은|잡힌|잡은|정한|있는|없는|하는|해야할|전부|나머지|오늘|내일|모레|글피|이번|다음|지난|저번|남은|밀린|늦은|매일|전체|모든|모두|내|우리|새|다른|중요|중요한|급한|개인|회사|고객|업체|거래처|오전|오후|저녁|아침|점심|주말|월말|연말|연초|앞으로|최근|요즘|무슨|어떤|어느|올해|내년|금주|주간|업무|작업|세금|신고|납부|빨간색|빨강|주황색|주황|파란색|파랑|초록색|초록|노란색|\d+월|\d+일|[월화수목금토일]요일)$/
 
 /* ------------------------------------------------------------------ */
 /* D-936 빈 시간 묻기 — '내일 3시에 시간 돼? · 목요일 오후 비어? · 이번 주 언제 비어?'                */
@@ -236,7 +237,8 @@ export function scheduleQuery(text: string, today: string): ScheduleQuery | null
   // D-814 매일 고정 할 일만 — '매일 하는 일 뭐야 · 매일 고정 할 일 뭐 있어 · 매일 할 일 다 했어?'
   if (/(매일|날마다|맨날)\s*(?:하는|해야\s*하는|고정|고정된)?\s*(?:할\s*)?(?:일|거|것|업무|루틴)/.test(t) && (WHAT.test(t) || /(다\s*했|했나|했어\??$)/.test(t)) && !ADD.test(t) && !PREP.test(t) && t.length <= 30) return { from: today, to: today, label: '매일', dailyOnly: true }
   // D-811 밀린 일만 — '밀린 일 뭐야'('할 일' 이라는 낱말이 없어도 · 적는 말 · 순서 물음은 아님)
-  if (LATE.test(t) && WHAT.test(t) && !ADD.test(t) && !PREP.test(t) && t.length <= 30) return { from: today, to: today, label: '밀린', lateOnly: true }
+  // D-943 '까먹은 거 없어? · 놓친 거 없어?' 도 — 물음표가 있을 때만('밀린 일 없어' 는 없다는 말 · D-814)
+  if (LATE.test(t) && (WHAT.test(t) || /없어(?:요)?\s*\?$/.test(t)) && !ADD.test(t) && !PREP.test(t) && t.length <= 30) return { from: today, to: today, label: '밀린', lateOnly: true }
   // D-871 '제일 오래된 할 일 뭐야 · 가장 오래 밀린 일 뭐야' — 밀린 일 한 장(전에는 오늘 일정을 냈다)
   if (/(?:제일|가장|젤)\s*(?:오래된|오래\s*(?:된|밀린|묵은|안\s*한|미룬))\s*(?:할\s*)?(?:일|거|것|업무)/.test(t) && WHAT.test(t) && !ADD.test(t) && t.length <= 30) return { from: today, to: today, label: '밀린', lateOnly: true }
   // D-828 '오늘 뭐 남았어 · 남은 일 뭐야 · 할 거 뭐 남았지' — 오늘 남은 일(일정 · 할 일이라는 낱말이 없어도 · 서류 · 돈이 남았냐는 말은 아님)
@@ -290,7 +292,7 @@ export function scheduleQuery(text: string, today: string): ScheduleQuery | null
     // D-921 '이번 주 뭐 해야 돼 · 다음 주에 뭐 해야 하지'('오늘 · 내일 뭐 해야 돼' 와 같게)
     const wk = /^(이번|다음)\s*주(?:에는|에|는|엔)?\s*(?:(?:뭐|뭐가|무슨\s*일)\s*(?:있어|있지|있나|있니|잡혀\s*있어)|(?:뭐|뭘)\s*해야\s*(?:해|돼|하지|되지|하나|하더라))\s*\??$/.exec(t)
     if (wk) return weekOf(wk[1] === '다음')
-    const busy = /^(오늘|내일|모레|(?:(?:이번|다음)\s*주\s*)?[월화수목금토일]요일|이번\s*주|다음\s*주)(?:에는|에|은|는|엔)?\s*(?:많이\s*|좀\s*)?(?:바빠|바쁘지|바쁜가|한가해|한가하지|한가한가|비어|비었어|비어\s*있어|시간\s*(?:돼|되나|있어|괜찮아))\s*\??$/.exec(t)
+    const busy = /^(오늘|내일|모레|(?:(?:이번|다음)\s*주\s*)?[월화수목금토일]요일|이번\s*주|다음\s*주)(?:에는|에|은|는|엔)?\s*(?:많이\s*|좀\s*|얼마나\s*)?(?:바빠|바쁘지|바쁜가|바빠요|한가해|한가하지|한가한가|비어|비었어|비어\s*있어|시간\s*(?:돼|되나|있어|괜찮아)|(?:일정|약속|미팅|할\s*일)\s*(?:이|은)?\s*(?:많아|많지|많나|많아요|빡빡해|꽉\s*찼어|많이\s*있어))\s*\??$/.exec(t)
     // D-871 '오늘 누구 만나 · 내일 누구 만나지 · 이번 주 약속 누구누구야 · 금요일 누구랑 미팅이야' — 그날 · 그 주 일정(약속이 누구와인지는 일정 줄에 있다)
     const meet = /^(오늘|내일|모레|(?:(?:이번|다음)\s*주\s*)?[월화수목금토일]요일|이번\s*주|다음\s*주)(?:에는|에|은|는|엔)?\s*(?:누구(?:누구)?\s*(?:를|랑|하고|와)?\s*(?:만나|보기로|뵙기로|만나기로|미팅|약속)[가-힣]{0,5}(?:\s*했[가-힣]{0,3})?|(?:약속|미팅|만날\s*(?:사람|업체|고객|회사|분|곳)|만나는\s*(?:사람|업체|고객|회사|분|곳))\s*(?:은|는|이|가|들)?\s*(?:누구(?:누구)?|어디(?:어디)?)[가-힣]{0,4})\s*\??$/.exec(t)
     const when = (busy ?? meet)?.[1]
@@ -307,6 +309,29 @@ export function scheduleQuery(text: string, today: string): ScheduleQuery | null
     // 오늘이 일요일이면 '주말' 은 오늘(어제 토요일은 지났다)
     return dow === 0 && !/다음\s*주말|담주\s*주말/.test(t) ? { from: today, to: today, label: '주말' } : { from: sat, to: plus(sat, 1), label: /다음\s*주말|담주\s*주말/.test(t) ? '다음 주말' : '주말' }
   }
+  // D-943 '내일 첫 일정 몇 시야 · 오늘 첫 미팅 · 오늘 마지막 일정 뭐야 · 오늘 몇 시에 끝나 · 내일 몇 시에 시작해' — 그날 시각을 정한 것 가운데 처음 · 마지막 하나
+  {
+    const fl = /^(오늘|내일|모레|(?:(?:이번|다음)\s*주\s*)?[월화수목금토일]요일)(?:은|는|에|에는|엔)?\s*(?:(첫|첫\s*번째|맨\s*처음|제일\s*처음|가장\s*처음|맨\s*앞|마지막|맨\s*마지막|제일\s*마지막|가장\s*마지막|맨\s*끝)\s*(?:일정|약속|미팅|할\s*일|일|스케줄)(?:은|는|이|가)?\s*(?:몇\s*시(?:야|에\s*(?:있어|시작해|끝나))?|뭐(?:야)?|언제(?:야)?|알려\s*줘|어디(?:야)?)?|(?:일정|일|약속|할\s*일)?\s*(?:은|는|이)?\s*몇\s*시에\s*(끝나|끝내|마쳐|마치|끝|시작해|시작하|시작)[가-힣]{0,3})\s*\??$/.exec(t)
+    if (fl) {
+      const d0 = fl[1] === '오늘' ? today : dateOfTalk(`${fl[1]}에`, today)
+      const pick: 'first' | 'last' | 'end' = fl[3] ? (/시작/.test(fl[3]) ? 'first' : 'end') : /첫|처음|앞/.test(fl[2] ?? '') ? 'first' : /(끝나|끝내|마쳐|마치)/.test(t) ? 'end' : 'last'
+      if (d0) return { from: d0, to: d0, label: d0 === today ? '오늘' : d0 === plus(today, 1) ? '내일' : `${Number(d0.slice(5, 7))}/${Number(d0.slice(8))}`, next: { pick } }
+    }
+  }
+  // D-943 '연말까지 할 일 · 이달 말까지 해야 할 일 · 이번 달 안에 할 일 · 올해 안에 끝낼 일 · 이번 주 안에 할 일' — 오늘부터 그 끝날까지
+  {
+    const till = /^(연말|올\s*연말|올해\s*(?:말|안)|이달\s*(?:말|안)|이번\s*달\s*(?:말|안)|월말|이번\s*주\s*(?:안|중)|금주\s*(?:안|중))\s*(?:까지|에|으로)?\s*(?:해야\s*(?:할|하는|될|되는)|할|끝낼|끝내야\s*(?:할|하는)|처리할|처리해야\s*할|마칠|마쳐야\s*할)\s*(?:일|거|것|업무)(?:이|은|는|들)?\s*(?:뭐|뭐야|뭐\s*있어|있어|알려\s*줘|보여\s*줘)?\s*\??$/.exec(t)
+    if (till) {
+      const y = Number(today.slice(0, 4))
+      const m = Number(today.slice(5, 7))
+      const monthEnd = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10)
+      if (/연말|올해/.test(till[1])) return { from: today, to: `${y}-12-31`, label: '연말까지' }
+      if (/주/.test(till[1])) return { ...weekSpan(today, false), label: '이번 주' }
+      return { from: today, to: monthEnd, label: '이달 말까지' }
+    }
+  }
+  // D-943 '오늘 꼭 해야 하는 거 · 오늘 반드시 할 일' — 오늘 일정(무엇이 더 중요한지 판단은 대화가 — '제일 중요한 일')
+  if (/^오늘\s*(?:꼭|반드시|무조건)\s*(?:해야\s*(?:할|하는|될|되는)|할)\s*(?:일|거|것|업무)(?:이|은|는|들)?\s*(?:뭐|뭐야|뭐\s*있어|있어|알려\s*줘|보여\s*줘)?\s*\??$/.test(t)) return { from: today, to: today, label: '오늘' }
   // D-828 '다음 미팅 언제야 · 다음 약속 뭐야'(업체 이름 없이) — 앞으로 2주
   if (/^다음\s*(?:미팅|약속|일정)\s*(?:은|는|이|가)?\s*(?:언제|뭐|누구|몇\s*시|어디)/.test(t) && t.length <= 20) return { from: today, to: plus(today, 14), label: '앞으로 2주', next: {} }
   // D-811 '금요일에 뭐 있어' — 때 + '뭐 있어' 뿐인 말은 그날 일정
@@ -565,6 +590,36 @@ function freeAnswer(q: ScheduleQuery, entries: readonly JournalEntry[], clients:
 /** D-939 바로 다음 약속 — 시각을 정한 할 일 · 업체 약속 가운데 지금 뒤로 가장 가까운 것(매일 하는 일은 빼고) · 없으면 null(목록으로) */
 function nextAnswer(q: ScheduleQuery, entries: readonly JournalEntry[], clients: readonly ScheduleClient[], today: string): CommandResult | null {
   const name = new Map(clients.map((c) => [c.id, c.companyName]))
+  const pick = q.next?.pick
+  if (pick) {
+    // D-943 그날 첫 · 마지막 하나(매일 하는 일은 빼고) — 시각을 정한 것이 없으면 null(그날 목록으로)
+    const slots = slotsOn(q.from, entries, clients, today, name, false).timed
+    if (!slots.length) return null
+    const byAt = [...slots].sort((a, b) => a.at - b.at)
+    const one = pick === 'first' ? byAt[0] : pick === 'last' ? byAt[byAt.length - 1] : [...slots].sort((a, b) => a.end - b.end || a.at - b.at)[slots.length - 1]
+    const day = dayLabelOf(q.from, today)
+    const ranged = one.end - one.at !== SLOT_MIN
+    const span = ranged ? spanText([one.at, one.end]) : clockLabel(one.at)
+    const title =
+      pick === 'first'
+        ? `${day} 첫 일정은 ${josa(clockLabel(one.at), '이에요/예요')}${slots.length > 1 ? ` — 시각을 정한 일정 ${slots.length}개` : ''}`
+        : pick === 'end'
+          ? ranged
+            ? `${day} 일정은 ${clockLabel(one.end)}에 끝나요 — 마지막 일정 ${span}`
+            : `${day} 마지막 일정은 ${clockLabel(one.at)}에 시작해요 — 끝나는 시각은 적혀 있지 않아요`
+          : `${day} 마지막 일정은 ${josa(clockLabel(one.at), '이에요/예요')}${ranged ? ` — ${clockLabel(one.end)}에 끝나요` : ''}`
+    return {
+      kind: 'schedule',
+      ok: true,
+      // 머리 글에는 때만(약속 글에는 사람 이름이 들 수 있다 — D-767)
+      title,
+      heard: [pick === 'first' ? `${day} 첫 일정` : `${day} 마지막 일정`],
+      rows: [{ label: span, value: one.text, strong: true }, ...(slots.length > 1 ? [{ label: '시각을 정한 일정', value: `${slots.length}개 · ${clockLabel(byAt[0].at)} ~ ${clockLabel(Math.max(...slots.map((x) => x.end)))}` }] : [])],
+      notes: ['시각을 정한 할 일 · 업체 약속만 봤어요(매일 하는 일은 뺌)'],
+      links: [{ label: '일정에서 보기', path: '/ops/calendar' }],
+      aiText: '',
+    }
+  }
   const now = q.next?.now
   const found: { d: string; s: FreeSlot }[] = []
   for (let d = q.from; d <= q.to && found.length < 3; d = plus(d, 1)) {

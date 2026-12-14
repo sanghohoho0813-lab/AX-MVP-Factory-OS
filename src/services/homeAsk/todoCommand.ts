@@ -654,7 +654,8 @@ export function todoCommand(text: string, today: string, clients: readonly Named
   const said0 = String(text ?? '').replace(REMIND_LEAD, ' ').replace(WEEKDAYS_SAID, '월 화 수 목 금요일마다 ').replace(WEEKEND_SAID, '토 일요일마다 ')
     .replace(/\s*(?:넣고|추가하고|잡고|적고|등록하고)\s+(?:알려|알림)\s*(?:해\s*)?(?:줘요|줘|주세요|줄래)?\s*[.!~]*$/, ' 넣어 줘')
     // D-940 '할 일 하나 추가 내일 은행 가기 · 일정 추가: 금요일 3시 세무사 미팅' — 앞에 놓인 '추가' 는 시키는 말(할 일 글이 아니다 — 전에는 '추가 은행 가기' 가 들어갔다)
-    .replace(/^((?:오늘|내일)?\s*(?:할\s*일|일정|스케줄)\s*(?:하나|한\s*개|두\s*개|좀)?\s*)추가(?:요)?\s*[:,]?\s+(?!해|하)(.{2,})$/, '$1$2 추가해 줘')
+    // D-943 업체 이름이 앞에 있어도('대성기계 할 일 추가 견적서 보내기' — 전에는 '대성기계 추가 견적서 보내기')
+    .replace(/^((?:[^\s]{2,20}\s+)?(?:오늘|내일)?\s*(?:할\s*일|일정|스케줄)\s*(?:하나|한\s*개|두\s*개|좀)?\s*)추가(?:요)?\s*[:,]?\s+(?!해|하)(.{2,})$/, '$1$2 추가해 줘')
   const src0 = dropSelfTalk(leadTodo(withRelClock(plainWords(said0).replace(/\s+/g, ' ').trim(), nowMin).replace(LEAD_FILLER, '').replace(/^[?,.!~\s]+/, '')))
     .replace(/^[?,.!~\s]+/, '')
     .replace(/(오전|오후|아침|저녁|낮|밤|새벽)\s*(?:에는|에|엔)\s+(?=\d{1,2}\s*시)/g, '$1 ')
@@ -891,7 +892,10 @@ const BARE_TAIL = /(?:미팅|방문|통화|상담|회의|식사|점심|저녁|�
 const BARE_NOT = /(\?|언제|뭐|무엇|몇|어디|누구|왜|얼마|어떻게|어때|있어|없어|했|됐|였|한대|된대|더라|던데|같아|할까|하자|할게|갈게|올게|취소|줘|주세요|라고|다고|냐고|자고)/
 const BARE_DATE = /(오늘|내일|모레|글피|[월화수목금토일]요일|\d{1,2}\s*월\s*\d{1,2}\s*일|\d{1,2}\s*\/\s*\d{1,2}|\d+\s*(?:일|주)\s*(?:뒤|후)|다음\s*달\s*\d{1,2}\s*일)/
 export function bareTodo(text: string, today: string, clients: readonly NamedClient[] = [], aliases: Readonly<Record<string, string>> = {}): TodoCommandItem[] | null {
-  const t = String(text ?? '').replace(/\s+/g, ' ').trim().replace(LEAD_FILLER, '').replace(/[.!~]+$/, '').trim()
+  const t0 = String(text ?? '').replace(/\s+/g, ' ').trim().replace(LEAD_FILLER, '').replace(/[.!~]+$/, '').trim()
+  // D-943 날짜를 맨 뒤에 둔 말('대성기계 견적서 보내기 내일 · 세무사 미팅 금요일 · 견적서 제출 금요일까지') — 날짜를 앞으로 옮겨 같은 길로
+  const tail = /^(.{3,30}?)\s+((?:(?:이번|다음)\s*주\s*)?[월화수목금토일]요일|오늘|내일|모레|글피|\d{1,2}\s*월\s*\d{1,2}\s*일|\d{1,2}\s*\/\s*\d{1,2})(까지)?$/.exec(t0)
+  const t = tail && BARE_TAIL.test(tail[1]) && !BARE_DATE.test(tail[1]) ? `${tail[2]}${tail[3] ?? ''} ${tail[1]}` : t0
   if (t.length < 6 || t.length > 40) return null
   // D-837 느슨한 날짜 말('20일 한솔테크 미팅 · 월말 결산 미팅')로 시작한 말도 — 맨 앞에 있을 때만(가운데의 '3일' 은 날 수일 수 있다)
   const loose = new RegExp(`^(?:${LOOSE_DATE.source})`).test(t)

@@ -436,8 +436,8 @@ const DELETE = /(?:삭제|지워|지우|없애|제거)\s*(?:해\s*)?(?:줘요|�
 const DELETE_NOT = /(\?|어떻게|방법|되나|돼요|될까|지워지|삭제\s*되|삭제\s*돼|지웠|삭제했|메모해|기록해|라고|다고|달라고|일정에|넣어)/
 
 /** 지우라는 말 — 말로는 지우지 않는다(잘못 알아들으면 되돌릴 수 없다). 어디서 지우는지만 알려 준다 */
-/** D-830 잡아 둔 약속을 취소해 달라는 말 · 취소됐다는 말 — '방금 거 취소'(되돌리기)와 다르다 */
-const CANCEL_MEET = /(미팅|약속|일정|방문|통화|상담|회의|식사|점심|저녁|교육|강의|세미나|촬영|출장)\s*(?:이|가|은|는|을|를|도)?\s*(?:취소|캔슬)\s*(?:해\s*(?:줘요?|주세요|줄래)|해줘|시켜\s*줘|됐어요?|됐대요?|됐음|됨|되었어요?|됐습니다|$)/
+/** D-830 잡아 둔 약속을 취소해 달라는 말 · 취소됐다는 말 — '방금 거 취소'(되돌리기)와 다르다 · D-943 '없어졌어 · 무산됐어 · 엎어졌어' 도 */
+const CANCEL_MEET = /(미팅|약속|일정|방문|통화|상담|회의|식사|점심|저녁|교육|강의|세미나|촬영|출장)\s*(?:이|가|은|는|을|를|도)?\s*(?:(?:취소|캔슬)\s*(?:해\s*(?:줘요?|주세요|줄래)|해줘|시켜\s*줘|됐어요?|됐대요?|됐음|됨|되었어요?|됐습니다|$)|(?:없어졌|무산됐|무산되었|엎어졌|파토\s*났)(?:어요?|대요?|음|습니다)?$)/
 const CANCEL_NOT = /(\?|어떻게|방법|되나|될까|해도|하면|할까|취소했|라고|다고|달라고|일정에|넣어|메모|기록)/
 
 export function refuseAsk(text: string, clients: readonly NamedClient[] = [], aliases: Readonly<Record<string, string>> = {}): RefuseCommand | null {
@@ -523,7 +523,8 @@ export function refuseResult(cmd: RefuseCommand, clientName = ''): CommandResult
 export type SettingCommand =
   | { key: 'text-scale'; value: 'up' | 'down' | 'default' | 'large' | 'extra_large'; heard: string }
   | { key: 'voice-todo'; value: 'auto' | 'confirm'; heard: string }
-  | { key: 'speak'; value: 'on' | 'off'; heard: string }
+  /** D-943 'again' — '다시 말해 줘 · 방금 뭐라고 했어' 는 방금 읽은(읽었을) 답 한 줄을 다시 */
+  | { key: 'speak'; value: 'on' | 'off' | 'again'; heard: string }
   /** D-810 화면 테마 9가지 — 이름 · 색 말로('테마 초록으로') · 'next' = 다음 테마로 */
   | { key: 'theme'; value: UiThemeKey | 'next'; heard: string }
   /** D-810 PC 본문 폭 3단계 */
@@ -562,6 +563,8 @@ const THEME_NOT = /(콘텐츠|글|영상|주제|마케팅|채널|이번\s*주|�
 
 export function settingCommand(text: string): SettingCommand | null {
   const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim()).replace(/[.!~]+$/, '')
+  // D-943 '다시 말해 줘 · 다시 읽어 줘 · 한 번 더 말해 줘 · 방금 뭐라고 했어 · 뭐라고? · 못 들었어' — 방금 답 한 줄을 다시 소리로(꺼져 있어도 이번 한 번)
+  if (/^(?:방금\s*(?:거|것|답|말)?\s*)?(?:다시|한\s*번\s*더)\s*(?:말해|읽어|들려)\s*(?:줘|주세요|줄래|줘요|봐)?$|^(?:방금|아까)?\s*(?:뭐라고|뭐라)\s*(?:했어|했어요|했지|그랬어|하셨어요|했니)?\s*\??$|^(?:잘\s*)?(?:못\s*들었어|안\s*들려)(?:요)?\s*(?:다시)?\s*\??$/.test(t)) return { key: 'speak', value: 'again', heard: '방금 답 다시 읽기' }
   if (t.length < 4 || t.length > 40 || QUESTION.test(t)) return null
   // D-824 불편하다는 말도 시킨 말로 — '글자가 너무 작아' · '글씨가 안 보여' → 한 단계 크게 · '글자가 너무 커' → 한 단계 작게([되돌리기] 가 같이 나온다)
   if (/^(?:화면\s*)?(?:글자|글씨|폰트)(?:가|는|이)?\s*(?:너무|좀|많이|조금)?\s*(?:작아(?:요|서)?|작다|작네(?:요)?|안\s*보여(?:요)?|잘\s*안\s*보여(?:요)?|침침해(?:요)?)$/.test(t)) return { key: 'text-scale', value: 'up', heard: '글자 한 단계 크게' }
