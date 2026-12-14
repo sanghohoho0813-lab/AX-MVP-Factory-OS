@@ -90,7 +90,7 @@ const MODULE_LABEL: Record<string, string> = { 'policy-funding': '정책자금',
 /** D-786 놓치면 끝나는 기한 · 다가오는 마감(업무 마감 · 신청 마감 · 도구 기한 · 서류 만료) */
 const DEADLINE = /놓치면\s*끝나는|(?:마감|기한|만료).{0,14}(?:임박|다가오|다가온|가까운|얼마\s*안|곧|뭐|있어|있나|있지|알려|보여|정리|어디|어느)|(?:임박한|다가오는|급한|곧)\s*(?:마감|기한|만료)|(?:이번\s*주|다음\s*주|이번\s*달)\s*(?:마감|기한|만료)/
 /** D-786 챙길 계약 고객 — 재계약 · 계약 1주년 · 한 달 넘게 조용 */
-const CARE = /(챙길|챙겨야\s*할|안부|오래\s*(?:연락|조용)|연락\s*(?:안\s*한|못\s*한|뜸한|끊긴)|조용한|재계약|계약\s*(?:이\s*)?(?:끝나|만료|종료)|(?:1|일)\s*주년)/
+const CARE = /(챙길|챙겨야\s*할|안부|오래\s*(?:연락|조용)|연락\s*(?:이\s*)?(?:안\s*한|못\s*한|뜸한|끊긴|없는)|조용한|재계약|계약\s*(?:이\s*)?(?:끝나|만료|종료)|(?:1|일)\s*주년)/
 const SALES = /(영업|파이프라인).{0,6}(현황|상황|요약|정리|어때|어떻게\s*돼|브리핑|단계)|파이프라인\s*(?:알려|보여)/
 const COUNT = /(?:고객|업체|거래처|계약\s*고객|잠재\s*고객)\s*(?:이|가|은|는|수|수가)?\s*(?:모두|전부|총)?\s*몇\s*(?:곳|군데|개|명)/
 
@@ -454,12 +454,14 @@ export function listAsk(text: string): ListAsk | null {
   if (COUNT.test(t) && plainCount(t)) return { key: 'count', heard: '고객 수' }
   // D-786 기한 — '놓치면 끝나는 기한 뭐 있어' · '이번 주 마감 알려 줘'(할 일 · 일정을 묻는 말은 일정 묻기가 먼저 받는다)
   if (DEADLINE.test(t) && !/(재계약|계약\s*(?:기간|만료|종료)|할\s*일|할일|일정)/.test(t)) return { key: 'deadline', heard: '다가오는 마감 · 기한' }
+  // D-940 '요즘 연락 없는 고객 · 연락 뜸한 업체'(묻는 말끝 없이 이름만 말해도) — 오래 조용한 계약 고객 목록
+  if (/^(?:요즘\s*|최근\s*|한동안\s*|오래\s*)?연락\s*(?:이\s*)?(?:없는|뜸한|끊긴|안\s*한|못\s*한)\s*(?:계약\s*)?(?:고객|업체|거래처|회사)(?:들|사)?\s*(?:은|는)?\s*(?:누구(?:야)?|어디(?:야)?|있어|있나|알려\s*줘|보여\s*줘|뭐\s*있어)?\s*\??$/.test(t)) return { key: 'care', care: 'quiet', heard: '오래 조용한 계약 고객' }
   if (!MANY.test(t) || !WHICH.test(t)) return null
   const hit = CRITERIA.find(([, re]) => re.test(t))
   if (hit) return { key: hit[0], heard: hit[2] }
   // D-786 챙길 계약 고객 — 오늘 화면 '안부 챙길 계약 고객' 칸과 같은 목록
   if (CARE.test(t)) {
-    const care = /재계약|계약\s*(?:이\s*)?(?:끝나|만료|종료)/.test(t) ? 'renewal' : /주년/.test(t) ? 'anniversary' : /(오래|조용|연락\s*(?:안|못|뜸|끊))/.test(t) ? 'quiet' : undefined
+    const care = /재계약|계약\s*(?:이\s*)?(?:끝나|만료|종료)/.test(t) ? 'renewal' : /주년/.test(t) ? 'anniversary' : /(오래|조용|연락\s*(?:이\s*)?(?:안|못|뜸|끊|없))/.test(t) ? 'quiet' : undefined
     return { key: 'care', ...(care ? { care } : {}), heard: care === 'renewal' ? '재계약을 챙길 업체' : care === 'anniversary' ? '계약 1주년이 가까운 업체' : care === 'quiet' ? '오래 조용한 계약 고객' : '챙길 계약 고객' }
   }
   const modules = [...new Set(intentsOf(t).flatMap((k) => INTENT_MODULES[k] ?? []))]

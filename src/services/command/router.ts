@@ -11,12 +11,13 @@
  */
 import { nowDate, todayLocalDate } from '../../lib/appClock'
 import { findClients, type NamedClient } from '../homeAsk/homeAsk'
+import { dateOfTalk } from '../homeAsk/homeTalk'
 import { goalCommand, goalListAsk, type GoalCmd } from './goalCommand'
 import { answerRefAsk, debriefCommand, pasteCommand, type AnswerRef, type PasteCmd, type PasteNote } from './pasteCommand'
 import { perfAsk, type PerfAsk } from './perfRun'
 import { remindListAsk } from './remindRun'
 import type { NameFix } from './nameFix'
-import { todoCommand, todoLooksSpoken, type TodoCommandItem, bareTodo, dutyTodo, meetArrange } from '../homeAsk/todoCommand'
+import { todoCommand, todoLooksSpoken, type TodoCommandItem, bareTodo, dutyTodo, meetArrange, alarmTodo } from '../homeAsk/todoCommand'
 import { changedSay, todoEditCommand, type TodoEditCommand } from '../homeAsk/todoEdit'
 import type { UndoNoun } from './lastUndo'
 import { contentCommand, type ContentCommand } from './contentCommand'
@@ -519,7 +520,17 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
     if (docDateLike(scoped)) return null
   }
   // 1 할 일 넣기
+  // D-940 날짜 · 시각을 하나도 안 말한 '○○ 방문 일정 잡아 줘 · 미팅 일정 잡아 줘' 는 오늘 할 일로 바로 넣지 않는다 — 약속을 잡으라는 할 일(D-911 과 같은 판 · 한 번 누르게)
+  if (/(?:미팅|약속|상담|통화|방문|회의|면담)\s*(?:날짜|날|시간|일정|자리)\s*(?:을|를|좀|도)?\s*(?:한\s*번\s*)?(?:잡아|잡자|정해)/.test(scoped) && !dateOfTalk(scoped, ctx.today) && !/(?:오늘|내일|모레|글피|이번|다음|다다음|담주|요일|\d+\s*(?:일|월|시))/.test(scoped)) {
+    const arrange0 = meetArrange(scoped, ctx.today, ctx.clients, ctx.aliases ?? {})
+    if (arrange0) return { kind: 'todo', items: [arrange0], ask: true }
+  }
   const todos = todoCommand(text, ctx.today, ctx.clients, ctx.aliases ?? {}, ctx.nowMin ?? localNowMin(ctx.today))
+  // D-940 할 말 없이 때만 말한 알림('10분 뒤에 알려 줘 · 내일 오전 9시에 알람 맞춰 줘') — 그 시각 '알림' 한 줄(D-918 과 같은 알림 · 되돌리기)
+  if (!todos) {
+    const alarm = alarmTodo(text, ctx.today, ctx.nowMin ?? localNowMin(ctx.today))
+    if (alarm) return { kind: 'todo', items: [alarm] }
+  }
   // D-894 해까지 말한 날짜('2028년 3월 2일 · 2026-12-20 · 2027.3.2')는 날짜 읽기가 아직 해를 못 읽는다(그 달 · 그 날의 다가오는 날로 읽힌다) —
   //   틀린 날에 말없이 넣지 않게 '넣을 할 일' 판에서 한 번 누르게 한다(날짜를 고칠 수 있다)
   if (todos) {

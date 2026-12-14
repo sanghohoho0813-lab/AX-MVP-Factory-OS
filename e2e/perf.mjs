@@ -10,6 +10,7 @@
  *          F8 · F9 D-936 '내일 3시에 시간 돼?' → 잡힌 일 · 가까운 빈 때 / '이번 주 언제 비어?' → 약속 없는 날(주말 빼고)
  *          F10 D-938 '내일 5시에 시간 돼?' ▶ '그럼 그때 은행 방문 넣어 줘' → 그 날 · 시각으로 넣을 할 일 판(한 번 누르게)
  *          F11 D-939 '다음 약속 몇 시야' → 바로 다음 약속 하나
+ *          F12 · F13 D-940 '세무사 미팅 30분 미뤄 줘' → 그 할 일 시각만 30분 / '10분 뒤에 알려 줘' → '오전 10시 10분 알림' 한 줄
  *  1440  AI 비서 '지난달 성과 보여 줘' → 대화에 '11월 성과 — …' 한 장 · AI 0
  *        D-917 앞선 AI 답이 있는 대화에서 '이거 할 일로 넣어 줘' → 그 답의 다음 할 일 3줄(한 번 누르게)
  *
@@ -176,6 +177,15 @@ try {
     const nx = await lastCard(page, '다음 약속 몇 시야')
     check("F11 D-939 '다음 약속 몇 시야' → '다음 약속은 … 예요' 한 장(머리 글엔 때만 · 줄에 약속 글) · AI 0", /^다음 약속은 (오늘|내일|모레|\d+\/\d+ \(.\)) (오전|오후|낮) \d+시/.test(nx.title) && !/세무사/.test(nx.title) && ai === 0, nx)
     if (SHOTS) await page.getByTestId('home-quick').screenshot({ path: path.join(SHOTS, 'next-appt-390.png') }).catch(() => {})
+    // D-940 '세무사 미팅 30분 미뤄 줘' → 그 할 일 글 맨 앞 시각만 30분(동안이면 끝도) · 날짜 그대로 / '10분 뒤에 알려 줘' → '오전 10시 10분 알림' 한 줄
+    const journal = () => page.evaluate(() => JSON.parse(localStorage.getItem('axmvp.v1.ops_journal_entries') || '[]').map((e) => ({ id: e.id, content: e.content, dueDate: e.dueDate })))
+    await say(page, '세무사 미팅 30분 미뤄 줘')
+    const shifted = await until(page, () => JSON.parse(localStorage.getItem('axmvp.v1.ops_journal_entries') || '[]').some((e) => e.id === 'jn_free_1' && e.content === '오후 3시 30분~오후 5시 세무사 미팅'), undefined, 8000)
+    const free1 = (await journal()).find((e) => e.id === 'jn_free_1')
+    check("F12 D-940 '세무사 미팅 30분 미뤄 줘' → '오후 3시 30분~오후 5시 세무사 미팅'(동안의 끝도 · 날짜 12/15 그대로) · AI 0", shifted && free1?.dueDate === '2026-12-15' && ai === 0, free1)
+    await say(page, '10분 뒤에 알려 줘')
+    const alarmOk = await until(page, () => JSON.parse(localStorage.getItem('axmvp.v1.ops_journal_entries') || '[]').some((e) => e.content === '오전 10시 10분 알림' && e.dueDate === '2026-12-14'), undefined, 8000)
+    check("F13 D-940 '10분 뒤에 알려 줘'(할 말 없이) → 오늘 '오전 10시 10분 알림' 한 줄 · AI 0", alarmOk && ai === 0, (await journal()).slice(-3))
     await say(page, '이번 주 언제 비어?')
     const fw = await lastCard(page, '이번 주 언제 비어?')
     check("F9 D-936 '이번 주 언제 비어?' → '이번 주 약속 없는 날 n일 — …' · 날마다 줄(주말 빼고) · AI 0", /^이번 주 약속 없는 날 \d+일 — /.test(fw.title) && /12\/15 \(화\)/.test(fw.text) && !/12\/19 \(토\)/.test(fw.text) && ai === 0, fw)

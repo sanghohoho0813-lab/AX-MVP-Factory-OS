@@ -4024,7 +4024,8 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
     ['한솔테크 미팅 내일 오후 2시로 옮겨 줘', 'move|2026-12-10|오후 2시||한솔테크 미팅'], ['잔금 청구 금요일 3시로 옮겨 줘', 'move|2026-12-11|3시||잔금 청구'],
     ['한솔테크 미팅 하루 미뤄 줘', 'move|||1|한솔테크 미팅'], ['세무사 통화 이틀 미뤄 줘', 'move|||2|세무사 통화'], ['한솔테크 미팅 일주일 미뤄 줘', 'move|||7|한솔테크 미팅'], ['세무사 통화 2주 미뤄 줘', 'move|||14|세무사 통화'],
     // 하루보다 짧게 미루라는 말은 날짜 옮기기가 아니다(전에는 내일로 옮겼다)
-    ['세무사 통화 30분 미뤄 줘', '(null)'], ['한솔테크 미팅 한 시간 뒤로 미뤄 줘', '(null)'], ['세무사 통화 오후로 미뤄 줘', '(null)'],
+    // D-940 몇 분 · 몇 시간 미루기는 이제 시각만 그만큼(날짜 · 날 수는 그대로 — to · shift 비어 있음 · shiftMin 은 D-940 시험이 잰다)
+    ['세무사 통화 30분 미뤄 줘', 'move||||세무사 통화'], ['한솔테크 미팅 한 시간 뒤로 미뤄 줘', 'move||||한솔테크 미팅'], ['세무사 통화 오후로 미뤄 줘', '(null)'],
     // 있던 것 그대로 — 날짜로 옮기기 · 다른 '○○로 바꿔 줘'
     ['세무사 통화 미뤄 줘', 'move||||세무사 통화'], ['잔금 청구 내일로 미뤄 줘', 'move|2026-12-10|||잔금 청구'], ['한솔테크 미팅 이틀 뒤로 미뤄 줘', 'move|2026-12-11|||한솔테크 미팅'],
     ['한솔테크 전화번호 010-1111-2222로 바꿔 줘', '(client-edit)'], ['한솔테크 2차 미팅으로 옮겨 줘', '(stage)'], ['테마 초록으로 바꿔 줘', '(setting)'], ['한솔테크 직원 수 3명으로 바꿔 줘', '(client-edit)'],
@@ -6084,6 +6085,57 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
       !!c && !c.title.startsWith('다음 약속은'),
     [a?.title, b?.title, c?.title],
   )
+}
+
+// ---------------------------------------------------------------- D-940 말 한마디 다듬기 4
+{
+  const cl = [{ id: 'c1', companyName: '대성기계' }, { id: 'c2', companyName: '미소카페' }]
+  const ctx = { today: '2026-12-14', clients: cl, nowMin: 600 } as never
+  const show = (q: string) => {
+    const p = planCommand(q, ctx) as { kind: string; ask?: boolean; items?: { content: string; date: string; remind?: boolean }[]; cmd?: { op?: string; base?: number; pct?: number }; ask2?: unknown } & { ask?: unknown } | null
+    if (!p) return 'null'
+    if (p.kind === 'todo') return `할 일${p.ask === true ? '?' : ''} ${(p.items ?? []).map((i) => `${i.date.slice(5)} ${i.content}${i.remind ? ' 🔔' : ''}`).join(' | ')}`
+    if (p.kind === 'math') return `셈 ${p.cmd?.op} ${p.cmd?.base} ${p.cmd?.pct}`
+    if (p.kind === 'list') return `목록 ${(p.ask as { key?: string; care?: string }).key} ${(p.ask as { care?: string }).care ?? ''}`.trim()
+    return p.kind
+  }
+  const said: [string, string][] = [
+    ['할 일 하나 추가 내일 은행 가기', '할 일 12-15 은행 가기'],
+    ['일정 추가 금요일 3시 세무사 미팅', '할 일 12-18 3시 세무사 미팅'],
+    ['할 일 추가 추가 서류 받기', '할 일 12-14 추가 서류 받기'],
+    ['1억 3%는 얼마야', '셈 percent-of 100000000 3'],
+    ['500만 원 3.3%면 얼마', '셈 percent-of 5000000 3.3'],
+    ['요즘 연락 없는 고객', '목록 care quiet'],
+    ['대성기계 방문 일정 잡아 줘', '할 일? 12-14 대성기계 방문 날짜 잡기'],
+    ['10분 뒤에 알려 줘', '할 일 12-14 오전 10시 10분 알림 🔔'],
+    ['내일 오전 9시에 알람 맞춰 줘', '할 일 12-15 오전 9시 알림 🔔'],
+    // 그대로인 것 — 할 일이 있는 알림 · 날짜를 말한 방문 · 깨워 줘
+    ['30분 뒤에 세무사 전화하라고 알려 줘', '할 일 12-14 오전 10시 30분 세무사 전화 🔔'],
+    ['내일 대성기계 방문 일정 잡아 줘', '할 일 12-15 대성기계 방문'],
+    ['내일 아침에 깨워 줘', 'null'],
+  ]
+  const bad = said.filter(([q, w]) => show(q) !== w).map(([q, w]) => `${q} → ${show(q)} (기대 ${w})`)
+  check(`D-940 말 한마디 다듬기 4 ${said.length}가지 — 앞의 '추가' 는 시키는 말 · '1억 3%' · '연락 없는 고객' · 날짜 없는 '방문 일정 잡아 줘' 는 약속 잡기 판 · 할 말 없는 '10분 뒤에 알려 줘 · 알람 맞춰 줘' 는 '알림' 한 줄`, bad.length === 0, bad.join(' / '))
+  // 몇 분 미루기 · 당기기 — 글 맨 앞 시각(동안이면 끝도)만 · 날짜 그대로 · 소식은 한 번 누르게
+  const E = (id: string, content: string, dueDate: string) => ({ id, entryType: 'follow_up', content, dueDate, completed: false, clientId: null, createdAt: '2026-12-10T00:00:00Z' }) as unknown as JournalEntry
+  const todos = [E('t1', '오후 3시 세무사 미팅', '2026-12-14'), E('t2', '오후 3시~4시 반 대성기계 미팅', '2026-12-15'), E('t3', '세무사 서류 보내기', '2026-12-14')]
+  const run = (q: string) => {
+    const p = planCommand(q, ctx) as { kind: string; cmd: Parameters<typeof matchTodoEdit>[0] } | null
+    if (!p || p.kind !== 'todo-edit') return `안 읽음 ${p?.kind ?? 'null'}`
+    const m = matchTodoEdit(p.cmd, todos, '2026-12-14', (id) => cl.find((c) => c.id === id)?.companyName ?? '')
+    const one = m.picked[0] ?? m.choices[0]
+    if (!one) return '못 찾음'
+    const patch = todoEditPatch(p.cmd, one, '2026-12-14')
+    return `${m.picked.length ? '' : '한 번 '}${patch.content ?? one.content} · ${patch.dueDate ?? one.dueDate} · ${todoEditDoneText(p.cmd, 1, '2026-12-14')}`
+  }
+  const shifts: [string, string][] = [
+    ['세무사 미팅 30분 미뤄 줘', '오후 3시 30분 세무사 미팅 · 2026-12-14 · 할 일 1개를 30분 미뤘어요'],
+    ['세무사 미팅 1시간 당겨 줘', '오후 2시 세무사 미팅 · 2026-12-14 · 할 일 1개를 1시간 앞당겼어요'],
+    ['대성기계 미팅 30분 늦어진대', '한 번 오후 3시 30분~오후 5시 대성기계 미팅 · 2026-12-15 · 할 일 1개를 30분 미뤘어요'],
+    ['세무사 미팅 30분 미루지 마', '안 읽음 null'],
+  ]
+  const sbad = shifts.filter(([q, w]) => run(q) !== w).map(([q, w]) => `${q} → ${run(q)} (기대 ${w})`)
+  check(`D-940 몇 분 미루기 · 당기기 ${shifts.length}가지 — 글 맨 앞 시각만 그만큼(동안이면 끝도) · 날짜 그대로 · 시각 없는 '세무사 서류 보내기' 는 안 건드림 · '늦어진대' 는 한 번 누르게 · '미루지 마' 는 받지 않음`, sbad.length === 0, sbad.join(' / '))
 }
 
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)

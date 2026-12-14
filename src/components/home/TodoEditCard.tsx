@@ -40,7 +40,7 @@ export function TodoEditCard({ state, hideQ, today, clientName, onPick, onUndo, 
   const client = cmd.action === 'client'
   // D-931 알림 달기
   const remind = cmd.action === 'remind'
-  const doing = remind ? ((cmd.lead ?? 0) < 0 ? '알림을 빼요' : '알림을 걸어요') : cmd.time ? '시각을 바꿔요' : move ? '옮겨요' : reopen ? '다시 열어요' : mark ? (cmd.mark ? '표시를 달아요' : '표시를 빼요') : client ? (cmd.toClient ? `업체를 ${josa(clientName(cmd.toClient) || '그 업체', '으로/로')} 바꿔요` : '업체를 바꿔요') : '끝내요'
+  const doing = remind ? ((cmd.lead ?? 0) < 0 ? '알림을 빼요' : '알림을 걸어요') : cmd.time || cmd.shiftMin ? '시각을 바꿔요' : move ? '옮겨요' : reopen ? '다시 열어요' : mark ? (cmd.mark ? '표시를 달아요' : '표시를 빼요') : client ? (cmd.toClient ? `업체를 ${josa(clientName(cmd.toClient) || '그 업체', '으로/로')} 바꿔요` : '업체를 바꿔요') : '끝내요'
   const head =
     phase === 'finding'
       ? '할 일을 찾는 중…'
@@ -70,7 +70,7 @@ export function TodoEditCard({ state, hideQ, today, clientName, onPick, onUndo, 
                 <li key={after.id} className="flex min-w-0 flex-col gap-0.5 px-2.5 py-2" data-testid={`${testId}-row`}>
                   <span className={`t-body break-keep ${move || reopen || mark || client || remind ? 'text-slate-900' : 'text-slate-500 line-through'}`}>{after.content}</span>
                   <span className="t-meta break-keep text-slate-500">
-                    {move ? (cmd.time && dayOf(before, today) === dayOf(after, today) ? `전에: ${before.content}` : `${dayOf(before, today)} → ${dayOf(after, today)}`) : client ? `${before.clientId ? clientName(before.clientId) : '업체 없음'} → ${after.clientId ? clientName(after.clientId) : '업체 없음'}` : meta(after)}
+                    {move ? ((cmd.time || cmd.shiftMin) && dayOf(before, today) === dayOf(after, today) ? `전에: ${before.content}` : `${dayOf(before, today)} → ${dayOf(after, today)}`) : client ? `${before.clientId ? clientName(before.clientId) : '업체 없음'} → ${after.clientId ? clientName(after.clientId) : '업체 없음'}` : meta(after)}
                   </span>
                 </li>
               ))}

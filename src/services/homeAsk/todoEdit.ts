@@ -16,6 +16,7 @@ import { dropLeadFiller, dropWordParticle, leadWord, stripTodoWords } from './to
 import type { JournalEntry } from '../../types/bridge'
 import { isDailyTodo, todoDoneOn } from '../journalKind'
 import { askish, negated } from '../command/spoken'
+import { clockLabel, todoClock } from '../notify/notifyPlan'
 
 export type TodoEditAction = 'done' | 'move' | 'reopen' | 'mark' | 'client' | 'remind'
 /** D-850 중요 표시 색 — services/todoMarks 의 MarkColor 와 같은 값(길잡이를 가볍게 두려고 여기 한 벌 · 시험이 같은지 본다) */
@@ -39,6 +40,8 @@ export interface TodoEditCommand {
   mark?: TodoMarkColor | null
   /** D-848 move — 바꿀 시각('오후 4시' · '3시 반') — 할 일 글 맨 앞의 시각을 바꾼다(날짜는 `to` 가 있을 때만) */
   time?: string
+  /** D-940 move — 몇 분 미루기 · 당기기('30분 미뤄 줘 · 1시간 당겨 줘 · 30분 늦어진대') — 할 일 글 맨 앞 시각을 이만큼(음수면 앞으로) · 날짜는 그대로 */
+  shiftMin?: number
   clientId: string | null
   /** '다 · 전부 · 모두' — 찾은 할 일 모두 */
   all: boolean
@@ -113,6 +116,8 @@ export const dayWord = (d: string, today: string): string => (d === today ? '오
 const TO_TIME = /((?:오늘|내일|모레|글피|(?:(?:다다음|다음|이번)\s*주\s*)?[월화수목금토일]요일)\s*)?((?:오전|오후|아침|저녁|낮|밤|새벽)\s*)?(\d{1,2})\s*시(?!간)(?:\s*(반|\d{1,2}\s*분))?\s*(?:으로|로)/
 /** D-848 날 수로 미루기 */
 // D-849 '하루 당겨 줘 · 이틀 앞당겨 줘' 는 그만큼 앞으로(넷째 묶음이 당기는 말이면 음수)
+/** D-940 몇 분 · 몇 시간 미루기 · 당기기 · 그런 소식 — '30분 미뤄 줘 · 1시간 반 당겨 줘 · 한 시간 늦춰 줘 · 30분 늦어진대 · 20분 당겨졌어' */
+const MIN_SHIFT = /(?:(\d{1,3})\s*분|(한|두|세|\d{1,2})\s*시간(\s*반)?|반\s*시간)\s*(?:만|씩|더|정도|쯤)?\s*(?:뒤로|후로|늦게|앞으로|일찍)?\s*((?:미뤄|미루어|늦춰|연기해|앞당겨|당겨)\s*(?:줘요|줘|주세요|줄래|놔|둬)?|(?:늦어|미뤄|당겨|빨라|앞당겨)(?:진대|졌어|졌대|진다고|진대요|졌어요)|늦는대|연기(?:됐어|됐대|된대))\s*[.!~]*$/
 const SHIFT = /(?:(하루|이틀|사흘|나흘)|(\d{1,3})\s*일|(\d{1,2})\s*주일?|한\s*주|일주일)\s*(?:만|씩|더|정도|쯤)?\s*(?:앞으로\s*)?(?=(미뤄|미루|미룰|연기|늦춰|앞당겨|당겨|당기))/
 /**
  * D-849 끝낸 할 일을 다시 여는 말 — '○○ 완료 취소해 줘 · 체크 풀어 줘 · 다시 살려 줘 · 안 끝난 걸로 해 줘 · 미완료로 바꿔 줘'.
@@ -147,6 +152,8 @@ const RECENT =
 /** 할 일 글 맨 앞의 시각('오후 3시 · 3시 반 · 10시~12시') */
 const HEAD_TIME = /^(?:(?:오전|오후|아침|저녁|낮|밤|새벽)\s)?\d{1,2}시(?:\s(?:반|\d{1,2}분))?(?:~(?:(?:오전|오후|아침|저녁|낮|밤|새벽)\s)?\d{1,2}시(?:\s(?:반|\d{1,2}분))?)?\s+/
 /** D-848 할 일 글의 시각 바꾸기 — 맨 앞에 시각이 있으면 바꾸고 없으면 붙인다 */
+/** 할 일 글 맨 앞 동안의 끝 시각('3시~4시 반 미팅' → '4시 반') — 맨 앞 시각이 그 앞(오후)이면 그 때 말을 이어받는다 */
+const HEAD_RANGE_END = /^(?:(?:오전|오후|아침|저녁|낮|밤|새벽)\s)?\d{1,2}시(?:\s(?:반|\d{1,2}분))?~((?:(?:오전|오후|아침|저녁|낮|밤|새벽)\s)?\d{1,2}시(?:\s(?:반|\d{1,2}분))?)/
 export const withTodoTime = (content: string, time: string): string => `${time} ${String(content ?? '').replace(HEAD_TIME, '').trim()}`.slice(0, 200)
 
 /** 찾을 낱말 — 조사 · 붙은 '했어' · 군말을 뗀다 */
@@ -243,6 +250,32 @@ export function todoEditCommand(text: string, today: string, clients: readonly N
   }
   // D-839 '○○ 설립일 3월 5일로 바꿔 줘' 는 회사 정보를 고치라는 말이다 — 할 일 옮기기가 아니다(해를 말했으면 업체 정보 고치기가 먼저 받는다)
   if (/(?:설립일|개업일|창립일|사업자\s*(?:등록)?\s*번호)/.test(t) && /(?:바꿔|고쳐|수정|변경|정정)/.test(t)) return null
+  // D-940 몇 분 · 몇 시간 미루기 · 당기기 — '세무사 미팅 30분 미뤄 줘 · 1시간 당겨 줘 · 오늘 미팅 30분 늦어진대'(남이 바꾼 소식은 한 번 누르게)
+  //   할 일 글 맨 앞 시각만 그만큼 옮긴다(날짜 그대로 · 시각이 없는 할 일은 찾지 않는다). 전에는 대화로 갔다(D-848 — 날짜를 옮기지 않으려고 받지 않았다)
+  {
+    const sm = MIN_SHIFT.exec(t)
+    if (sm && !negated(t) && !askish(t)) {
+      const mins = sm[1] ? Number(sm[1]) : sm[2] ? (({ 한: 1, 두: 2, 세: 3 } as Record<string, number>)[sm[2]] ?? Number(sm[2])) * 60 + (sm[3] ? 30 : 0) : 30
+      const back = /당겨|당기|앞당|빨라|일찍/.test(sm[4])
+      const news = /(?:진대|졌어|졌대|진다고|는대|됐어|됐대|된대)/.test(sm[4])
+      if (mins > 0 && mins <= 12 * 60) {
+        const ids = findClients(t, clients, aliases)
+        const clientId = ids.length === 1 ? ids[0] : null
+        const recentS = RECENT.exec(t)
+        let rest = t.replace(sm[0], ' ')
+        if (recentS) rest = rest.replace(recentS[0], ' ')
+        const said: TodoEditScope = SCOPE_TODAY.test(rest) ? 'today' : SCOPE_TOMORROW.test(rest) ? 'tomorrow' : 'any'
+        rest = rest.replace(SCOPE_TODAY, ' ').replace(SCOPE_TOMORROW, ' ')
+        const words = wordsOf(stripTodoWords(rest).replace(VERB_STRIP, ' ').replace(/[.,!~?]/g, ' '))
+        const recent = !!recentS && !words.length
+        if (words.length || clientId || recent || said !== 'any') {
+          const what = recent ? '방금 넣은 할 일' : words.length ? `'${words.join(' ')}'` : said === 'today' ? '오늘 할 일' : said === 'tomorrow' ? '내일 할 일' : '그 업체 할 일'
+          const amount = mins % 60 === 0 ? `${mins / 60}시간` : mins > 60 ? `${Math.floor(mins / 60)}시간 ${mins % 60}분` : `${mins}분`
+          return { action: 'move', words, to: '', shiftMin: back ? -mins : mins, ...(recent ? { recent: true } : {}), clientId, all: false, scope: said, casual: false, ...(news ? { ask: true } : {}), heard: `${what} ${amount} ${back ? '앞으로' : '뒤로'}` }
+        }
+      }
+    }
+  }
   // D-848 하루보다 짧게 미루라는 말('30분 미뤄 줘 · 한 시간 뒤로 · 오후로 미뤄 줘')은 날짜를 옮기라는 말이 아니다 — 전에는 **내일**로 옮겼다(대화가 받는다)
   if (/(?:\d+\s*분|\d+\s*시간|한\s*시간|두\s*시간|반\s*시간|조금|잠깐)\s*(?:만|씩|더|정도|쯤)?\s*(?:뒤로|후로|늦게)?\s*(?:미뤄|미루|미룰|연기|늦춰|옮겨)|(?:오전|오후|저녁|아침|점심|밤)\s*(?:으로|로)\s*(?:미뤄|미루|옮겨|바꿔|변경)/.test(t)) return null
   // D-849 '무기한 미뤄 줘 · 언젠가로 미뤄 줘' 는 날짜가 없다 — 내일로 옮기지 않는다(할 일은 늘 기한이 있다 · 대화가 받는다)
@@ -336,6 +369,8 @@ function matchTodo(cmd: TodoEditCommand, entries: readonly JournalEntry[], today
   if (cmd.action === 'move') open = open.filter((e) => !isDailyTodo(e))
   // D-931 알림 달기는 시각이 있는 할 일 · 오늘이나 앞으로의 것(매일 하는 것 포함)만
   if (cmd.action === 'remind') open = open.filter((e) => HEAD_TIME.test(e.content) && (isDailyTodo(e) || (e.dueDate ?? '') >= today))
+  // D-940 몇 분 미루기는 시각이 있는 할 일 · 오늘이나 앞으로의 것만
+  if (cmd.action === 'move' && cmd.shiftMin) open = open.filter((e) => HEAD_TIME.test(e.content) && (e.dueDate ?? '') >= today)
   if (cmd.scope === 'today') open = open.filter((e) => isDailyTodo(e) || dayOf(e) === today)
   else if (cmd.scope === 'tomorrow') open = open.filter((e) => !isDailyTodo(e) && dayOf(e) === plusDay(today, 1))
   else if (cmd.scope === 'overdue') open = open.filter((e) => !isDailyTodo(e) && e.dueDate !== '' && e.dueDate < today)
@@ -387,7 +422,7 @@ function swapName(content: string, oldName: string, newName: string): string {
   return content
 }
 
-export function todoEditPatch(cmd: Pick<TodoEditCommand, 'action' | 'to' | 'shift' | 'time' | 'mark' | 'toClient'>, e: JournalEntry, today: string, names?: (id: string) => string): Partial<JournalEntry> {
+export function todoEditPatch(cmd: Pick<TodoEditCommand, 'action' | 'to' | 'shift' | 'time' | 'mark' | 'toClient'> & { shiftMin?: number }, e: JournalEntry, today: string, names?: (id: string) => string): Partial<JournalEntry> {
   if (cmd.action === 'done') return { completed: true }
   // D-905 업체 바꾸기 — 그 할 일의 업체 칸 + 글 속의 옛 업체 이름(날짜 · 끝냄은 그대로)
   if (cmd.action === 'client') {
@@ -399,6 +434,17 @@ export function todoEditPatch(cmd: Pick<TodoEditCommand, 'action' | 'to' | 'shif
   if (cmd.action === 'reopen') return { completed: false }
   // D-850 중요 표시는 업무 일기 표가 아니라 표시 창고(todoMarks)에 — 여기서 고칠 칸은 없다
   if (cmd.action === 'mark') return {}
+  // D-940 몇 분 미루기 · 당기기 — 글 맨 앞 시각(동안이면 끝도)을 그만큼 · 날짜 그대로 · 시각이 없거나 하루를 넘으면 그대로
+  if (cmd.shiftMin) {
+    const at = todoClock(e.content)
+    const moved = at === null ? null : at + cmd.shiftMin
+    if (moved === null || moved < 0 || moved > 1439) return {}
+    const range = HEAD_RANGE_END.exec(e.content)
+    const endAt = range ? todoClock(range[1]) : null
+    const endMoved = endAt !== null && endAt > (at ?? 0) ? endAt + cmd.shiftMin : null
+    const time = endMoved !== null && endMoved <= 1439 ? `${clockLabel(moved)}~${clockLabel(endMoved)}` : clockLabel(moved)
+    return { content: withTodoTime(e.content, time), completed: false }
+  }
   // D-848 시각만 바꾸는 말은 날짜를 건드리지 않는다(전에는 못 알아들었다) · 날짜도 말했으면 그날로
   if (cmd.time) return { content: withTodoTime(e.content, cmd.time), ...(cmd.to ? { dueDate: cmd.to } : {}), completed: false }
   // D-848 날 수로 미루기 — 놓인 날(지났으면 오늘)에서 그만큼 뒤
@@ -411,12 +457,17 @@ export function todoEditPatch(cmd: Pick<TodoEditCommand, 'action' | 'to' | 'shif
 }
 
 /** '끝냈어요' · '내일로 옮겼어요' · '12/12로 옮겼어요' */
-export function todoEditDoneText(cmd: Pick<TodoEditCommand, 'action' | 'to' | 'time' | 'mark' | 'lead'>, n: number, today: string, firstTo = ''): string {
+export function todoEditDoneText(cmd: Pick<TodoEditCommand, 'action' | 'to' | 'time' | 'mark' | 'lead'> & { shiftMin?: number }, n: number, today: string, firstTo = ''): string {
   if (cmd.action === 'client') return `할 일 ${n}개의 업체를 바꿨어요`
   if (cmd.action === 'remind') return (cmd.lead ?? 0) < 0 ? `할 일 ${n}개의 알림을 뺐어요` : `할 일 ${n}개에 ${(cmd.lead ?? 0) > 0 ? `${leadWord(cmd.lead ?? 0)} 전` : '그 시각'} 알림을 걸었어요`
   if (cmd.action === 'mark') return cmd.mark ? `할 일 ${n}개에 ${TODO_MARK_WORD[cmd.mark]} 표시를 달았어요` : `할 일 ${n}개의 표시를 뺐어요`
   if (cmd.action === 'done') return `할 일 ${n}개를 끝냈어요`
   if (cmd.action === 'reopen') return `할 일 ${n}개를 다시 열었어요`
+  if (cmd.shiftMin) {
+    const m = Math.abs(cmd.shiftMin)
+    const amount = m % 60 === 0 ? `${m / 60}시간` : m > 60 ? `${Math.floor(m / 60)}시간 ${m % 60}분` : `${m}분`
+    return `할 일 ${n}개를 ${amount} ${cmd.shiftMin < 0 ? '앞당겼어요' : '미뤘어요'}`
+  }
   if (cmd.time) return `할 일 ${n}개를 ${cmd.to ? `${dayWord(cmd.to, today)} ` : ''}${josa(cmd.time, '으로/로')} 바꿨어요`
   const to = cmd.to || firstTo
   return `할 일 ${n}개를 ${to ? `${dayWord(to, today)}로` : '뒤로'} 옮겼어요`

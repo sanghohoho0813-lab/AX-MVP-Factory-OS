@@ -645,6 +645,8 @@ export function todoCommand(text: string, today: string, clients: readonly Named
   // D-934 '… 미팅 넣고 하루 전에 알려 줘' — 넣으라는 말 + 알림(앞서 알릴 때를 뗀 뒤 '넣고 알려 줘' 는 '넣어 줘' 하나로)
   const said0 = String(text ?? '').replace(REMIND_LEAD, ' ').replace(WEEKDAYS_SAID, '월 화 수 목 금요일마다 ').replace(WEEKEND_SAID, '토 일요일마다 ')
     .replace(/\s*(?:넣고|추가하고|잡고|적고|등록하고)\s+(?:알려|알림)\s*(?:해\s*)?(?:줘요|줘|주세요|줄래)?\s*[.!~]*$/, ' 넣어 줘')
+    // D-940 '할 일 하나 추가 내일 은행 가기 · 일정 추가: 금요일 3시 세무사 미팅' — 앞에 놓인 '추가' 는 시키는 말(할 일 글이 아니다 — 전에는 '추가 은행 가기' 가 들어갔다)
+    .replace(/^((?:오늘|내일)?\s*(?:할\s*일|일정|스케줄)\s*(?:하나|한\s*개|두\s*개|좀)?\s*)추가(?:요)?\s*[:,]?\s+(?!해|하)(.{2,})$/, '$1$2 추가해 줘')
   const src0 = dropSelfTalk(leadTodo(withRelClock(plainWords(said0).replace(/\s+/g, ' ').trim(), nowMin).replace(LEAD_FILLER, '').replace(/^[?,.!~\s]+/, '')))
     .replace(/^[?,.!~\s]+/, '')
     .replace(/(오전|오후|아침|저녁|낮|밤|새벽)\s*(?:에는|에|엔)\s+(?=\d{1,2}\s*시)/g, '$1 ')
@@ -782,6 +784,31 @@ export function todoCommand(text: string, today: string, clients: readonly Named
     }
   }
   return out.length ? out.slice(0, 12) : null
+}
+
+/**
+ * D-940 할 말 없이 때만 말한 알림 — '10분 뒤에 알려 줘 · 1시간 뒤에 알림 해 줘 · 내일 오전 9시에 알람 맞춰 줘 · 5시에 알람 설정해 줘'.
+ * 예전에는 할 일 글이 없다고 아무것도 안 됐다 → '오전 10시 10분 알림' 한 줄(그 시각에 이 기기로 알림 · D-918 과 같은 길).
+ * 앞이 날짜 · 시각뿐일 때만(할 일이 있으면 D-918 '○○ 하라고 알려 줘' 가 받는다) · '깨워 줘' 는 받지 않는다(OS 를 닫으면 못 깨운다).
+ */
+const ALARM_TAIL = /^(.*?)\s*(?:(?:알람|알림|리마인더?)\s*(?:좀\s*|하나\s*|한\s*번\s*)?(?:맞춰|설정해|해|걸어|켜|울려)|알려)\s*(?:줘요|줘|주세요|줄래|줄\s*수\s*있어)?\s*[.!~?]*$/
+export function alarmTodo(text: string, today: string, nowMin?: number): TodoCommandItem | null {
+  const t0 = plainWords(String(text ?? '')).replace(LEAD_FILLER, '').replace(/\s+/g, ' ').trim()
+  if (t0.length < 4 || t0.length > 30 || NOT_ORDER.test(t0)) return null
+  const t = withRelClock(t0, nowMin)
+  const m = ALARM_TAIL.exec(t)
+  if (!m) return null
+  const head = m[1]
+  const tm = new RegExp(TIME.source).exec(` ${head} `)
+  if (!tm) return null
+  // 시각 · 날짜 말을 다 떼면 남는 것이 없어야 한다('한솔테크 전화' 같은 할 일이 있으면 D-918 이 받는다)
+  let rest = ` ${head} `.replace(new RegExp(TIME.source, 'g'), ' ')
+  for (const re of DATE_STRIP) rest = rest.replace(re, ' ')
+  if (rest.replace(/(?:에는|에|쯤|좀|그때|정각|딱|맞춰서|맞춰)/g, ' ').trim()) return null
+  const { time } = cleanItem(head)
+  if (!time) return null
+  const date = dateOfTalk(head, today) || today
+  return { content: `${time} 알림`, date, daily: false, kind: 'personal', clientId: null, remind: true }
 }
 
 /**

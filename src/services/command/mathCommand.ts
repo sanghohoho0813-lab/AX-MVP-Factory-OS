@@ -76,6 +76,8 @@ export function mathCommand(raw: string): MathCommand | null {
     if (/(빼면|빼고|뺀|할인|깎으면|깎아|제하면|떼면|떼고|세일|공제하면)/.test(t)) return { op: 'percent-off', base: base.n, pct, money: base.money }
     if (/(더하면|더해서|올리면|인상|붙이면|얹으면|가산)/.test(t)) return { op: 'percent-add', base: base.n, pct, money: base.money }
     if (/(?:의|에서|에|중)\s*\d+(?:\.\d+)?\s*(?:%|퍼센트|프로)/.test(t)) return { op: 'percent-of', base: base.n, pct, money: base.money }
+    // D-940 '1억 3%는 얼마야 · 500만 원 3.3%면 얼마' — 금액 바로 뒤의 퍼센트도 그 금액의 몇 %(전에는 '의' 가 없으면 못 읽었다)
+    if (base.money && /(?:원|억|만|천)\s*\d+(?:\.\d+)?\s*(?:%|퍼센트|프로)\s*(?:는|은|이면|면|이|가)?\s*(?:얼마|몇|계산)/.test(t)) return { op: 'percent-of', base: base.n, pct, money: true }
     return null
   }
   // 3. 네 가지 셈 — 'A 곱하기 B' 꼴 하나만(앞뒤에 다른 말이 없을 때)
