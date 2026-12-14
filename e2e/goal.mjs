@@ -12,6 +12,7 @@
  *          G6 '맡긴 일 어떻게 돼 가' → '1개는 다 됐어요' · '다 됐어요 — 서류를 다 받았어요'
  *          G7 '한솔테크 맡긴 일 끝내 줘' → 그 할 일 끝냄 → 다시 물으면 '맡긴 일이 아직 없어요'
  *  1440  AI 비서: '다움에너지 서류 다 받을 때까지 챙겨 줘' → 같은 한 장 · 대화에 내 말 + '맡았어요' 한 장(읽기만) · AI 0
+ *        D-915 새 대화 '오늘 먼저' 에 '맡긴 일 1개 — 어디까지 왔나' → 누르면 맡긴 일 한 장
  *
  *   node e2e/goal.mjs http://localhost:4390 [사진 폴더]
  */
@@ -229,7 +230,13 @@ try {
     )
     check('A2 대화에 남은 한 장은 읽기만(누르는 단추 0) · 질문칸 위 판에는 [되돌리기]', (await page.locator('[data-testid="as-cmd"]').last().locator('[data-testid="cmd-action"], [data-testid="cmd-undo"]').count()) === 0 && (await page.locator('[data-testid="home-quick-card"] [data-testid="cmd-undo"]').count()) === 1)
     if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'goal-assistant-1440.png') })
-    check('A3 1440 넘침 0 · 화면 오류 0', (await overflowX(page)) <= 0 && errors.length === 0, errors)
+    // D-915 새 대화 빈 화면 '오늘 먼저' 에 맡긴 일 줄 → 누르면 맡긴 일 한 장
+    await page.getByTestId('as-new').first().click()
+    const chipOk = await until(page, () => [...document.querySelectorAll('[data-testid="as-brief-chip"]')].some((x) => x.getAttribute('data-kind') === 'goal' && /맡긴 일 1개 — 어디까지 왔나/.test(x.textContent ?? '')), undefined, 8000)
+    if (chipOk) await page.locator('[data-testid="as-brief-chip"][data-kind="goal"]').click()
+    const listOk = chipOk && (await until(page, () => [...document.querySelectorAll('[data-testid="as-cmd"], [data-testid="cmd-result"]')].some((x) => /맡긴 일 1개 — 모두 진행 중/.test(x.textContent ?? '')), undefined, 8000))
+    check("A3 D-915 새 대화 '오늘 먼저' 에 '맡긴 일 1개 — 어디까지 왔나' → 누르면 '맡긴 일 1개 — 모두 진행 중' 한 장 · AI 0", chipOk && listOk && ai === 0, { chipOk, listOk, ai })
+    check('A4 1440 넘침 0 · 화면 오류 0', (await overflowX(page)) <= 0 && errors.length === 0, errors)
     await ctx.close()
   }
 } finally {

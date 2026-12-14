@@ -253,11 +253,19 @@ function trimParticles(s: string): string {
       .replace(/^(?:은|는|에|에는|에서|도|까지는|까지|그리고|또)\s+/, '')
       .replace(/\s*(?:해\s*(?:줘요|줘|주세요|줄래)|하는\s*걸로|으로\s*해|로\s*해)$/, '')
       // '라고' 는 남긴다 — '약 먹으라고' · '은행 가라고' 는 todoCore 가 '약 먹기' · '은행 가기' 로(D-763)
-      .replace(/\s*(?:을|를|은|는|이|가|으로|로|에|도|이랑|랑|하고|해서|해|이라고)$/, '')
+      .replace(/\s*(?:을|를|은|는|이|가|으로|로|에|도|이랑|랑|하고|해서|해|이라고)$/, (m: string, offset: number, all: string) => (keepTail(all.slice(0, offset + m.length)) ? m : ''))
       .trim()
   }
   return t
 }
+
+/**
+ * D-914 낱말 자체가 토씨 글자로 끝나는 것은 떼지 않는다 — '내일 휴가 넣어 줘' 가 '휴' 가 되어 통째로 빠지고 · '인사 평가' 가 '인사 평' 으로 들어가던 것(예전부터).
+ * 붙은 토씨('회의가 · 미팅이')와 낱말을 글자만으로 가를 수 없어, 흔한 낱말만 남긴다.
+ */
+const KEEP_TAIL =
+  /(?:휴가|평가|요가|단가|물가|대가|원가|정가|시가|주가|부가|추가|참가|증가|특가|고가|저가|할인가|판매가|공급가|견적가|매매가|분양가|전문가|작가|화가|국가|건강|아이|차이|사이|나이|오이|종이|놀이|어린이|고양이|정리|처리|관리|수리|요리|자리|소리|우리|거리|도로|경로|진로|통로|미로|제도|정도|속도|지도|태도|용도|한도|연도|진도|시도|보도|매도|수도|포도|난이도|만족도|인지도|마을|가을|노을|하늘)$/
+const keepTail = (upTo: string): boolean => KEEP_TAIL.test(upTo.replace(/\s+$/, ''))
 
 /** "B(하는) 내용" → "B" — 내용 말이 없으면 그대로 */
 function noteOf(s: string): string {
@@ -446,6 +454,8 @@ const DAY_SPACED = /(?<![가-힣])([월화수목금토일])((?:\s+[월화수목�
 const joinDays = (seg: string): string => {
   let t = seg.replace(DAY_LIST, (all, first: string, rest: string) => (/요일/.test(all) || /[,·]/.test(rest) ? `${first}${rest.replace(/[^월화수목금토일]/g, '')}` : all))
   t = t.replace(DAY_SPACED, (_a, first: string, rest: string) => `${first}${rest.replace(/[^월화수목금토일]/g, '')}요일`)
+  // '화요일 목요일 10시 회의' — 요일을 띄어서만 이어 말한 것도(앞 요일 하나로만 들어가던 것)
+  t = t.replace(/(?<![가-힣])([월화수목금토일])요일((?:\s+[월화수목금토일]요일)+)(?![가-힣])/g, (_a, first: string, rest: string) => `${first}${rest.replace(/요일/g, '').replace(/[^월화수목금토일]/g, '')}요일`)
   // '매주 월, 수, 금 수영' — 반복을 말했을 때만(요일 없이 한 글자씩은 '월 · 일' 과 헷갈린다)
   if (REPEAT_SAID.test(t)) t = t.replace(DAY_BARE, (_a, first: string, rest: string) => `${first}${rest.replace(/[^월화수목금토일]/g, '')}요일`)
   return t
@@ -525,7 +535,7 @@ export function isTodoCommand(text: string): boolean {
 
 const kindOf = (s: string): TodoKind => (/개인\s*(?:일정|일|적)|개인적으로/.test(s) ? 'personal' : /(?:내|우리)\s*회사/.test(s) ? 'company' : 'work')
 /** D-763 업체가 안 붙은 개인 일(운동 · 병원 · 가족 …)은 개인 일정으로 */
-const PERSONAL_HINT = /(운동|헬스|필라테스|요가|산책|러닝|조깅|등산|수영|병원|치과|한의원|약\s*먹|가족|아이|애들|생일|기념일|장\s*보기|장보기|미용실|이발|데이트|부모님|어머니|아버지|엄마|아빠)/
+const PERSONAL_HINT = /(휴가|연차|반차|운동|헬스|필라테스|요가|산책|러닝|조깅|등산|수영|병원|치과|한의원|약\s*먹|가족|아이|애들|생일|기념일|장\s*보기|장보기|미용실|이발|데이트|부모님|어머니|아버지|엄마|아빠)/
 
 /**
  * 말 → 넣을 할 일 줄. 할 일 말이 아니거나 넣을 글이 하나도 없으면 null(대화창이 보통 질문으로 다룬다).

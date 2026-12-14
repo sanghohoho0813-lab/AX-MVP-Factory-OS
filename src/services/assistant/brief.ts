@@ -13,9 +13,13 @@ import type { Conversation } from './model'
 
 export type BriefChip =
   | { key: 'todo'; label: string; ask: string }
+  /** D-915 맡긴 일(D-909) — 누르면 '맡긴 일 어떻게 돼 가' 한 장(규칙 · AI 0) */
+  | { key: 'goal'; label: string; ask: string }
   | { key: 'act'; label: string; actId: string }
   | { key: 'conv'; label: string; convId: string }
 
+/** D-915 맡긴 일 줄을 누르면 — 길잡이가 받는 말(맡긴 일 한 장) */
+export const GOAL_ASK = '맡긴 일 어떻게 돼 가'
 export const BRIEF_TODO_ASK = '내 할 일 가운데 늦은 것 · 오늘 것을 무엇부터 하면 좋을지 순서를 정해 줘'
 /** D-727 오늘 고객에게 보낼 안내도 있으면 — 할 일과 같이 순서를 묻는다(보낼 안내 목록은 AI 비서가 같이 보낸다) */
 export const BRIEF_NOTICE_ASK = '내 할 일(늦은 것 · 오늘 것)과 오늘 고객에게 보낼 안내를 무엇부터 하면 좋을지 순서를 정해 줘'
@@ -51,6 +55,8 @@ export function briefChips(input: {
   activeId?: string
   /** D-727 오늘 고객에게 보낼 안내 수(오늘 [보낼 안내] 판과 같은 목록) */
   notices?: number
+  /** D-915 맡긴 일 — 아직 안 끝낸 수 · 그 가운데 다 된 수(goalsOf) */
+  goals?: { open: number; done: number }
 }): BriefChip[] {
   const out: BriefChip[] = []
   const c = todoCounts(input.journal, input.today)
@@ -59,6 +65,9 @@ export function briefChips(input: {
     const parts = [c.late ? `늦은 할 일 ${c.late}` : '', c.today ? `오늘 ${c.today}` : '', n ? `보낼 안내 ${n}` : ''].filter(Boolean)
     out.push({ key: 'todo', label: `${parts.join(' · ')} — 무엇부터?`, ask: n ? BRIEF_NOTICE_ASK : BRIEF_TODO_ASK })
   }
+  // D-915 맡긴 일 — 다 된 것이 있으면 그것부터 알린다(끝내기는 사람이)
+  const g = input.goals
+  if (g && g.open > 0) out.push({ key: 'goal', label: g.done ? `맡긴 일 ${g.done}개 다 됐어요 — 보고 끝내기` : `맡긴 일 ${g.open}개 — 어디까지 왔나`, ask: GOAL_ASK })
   const act = [...input.activities].filter((a) => hoursAgo(a.at, input.now) <= 48).sort((a, b) => b.at.localeCompare(a.at))[0]
   if (act) out.push({ key: 'act', label: `'${short(act.title, 12)}' 이어서 다듬기`, actId: act.id })
   const conv = [...input.convs]

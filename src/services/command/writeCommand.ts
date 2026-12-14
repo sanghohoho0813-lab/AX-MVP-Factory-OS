@@ -41,13 +41,16 @@ const MEMO_NOT = /(일정|할\s*일|할일|달력|스케줄|비용|매출|지출
  * '메모' 앞은 비었거나 업체 이름뿐일 때만 · 메모를 보여 달라 · 묻는 말('○○ 메모 뭐 있어')은 아니다.
  */
 const MEMO_PRE = /^(.{0,24}?)\s*메모\s*[:：]?\s+(.+)$/
-const MEMO_PRE_NOT = /^(?:좀\s*)?(?:보여|알려|찾아|열어|뭐|무엇|있|없|어디|지워|삭제|목록|내용|확인|읽어|몇|어떻게|남겨|남길|남기|적어|적을|해\s*(?:줘|주세요|둬|놔)|해줘|쓰는|하는|기능|화면|칸|앱|장)|(?:\?|있어|있나|없어|돼|되나|뭐야|어때|할까|줄래)\s*$/
+const MEMO_PRE_NOT = /^(?:좀\s*)?(?:보여|알려|찾아|열어|뭐|무엇|있|없|어디|지워|삭제|목록|내용|확인|읽어|몇|어떻게|남겨|남길|남기|적어|적을|해\s*(?:줘|주세요|둬|놔)|해줘|쓰는|하는|기능|화면|칸|앱|장)/
+/** 묻는 말끝 — 짧은 글이거나 물음표가 있을 때만 묻는 말로 본다(D-914 '○○ 메모 대표님이 내년 확장 계획 있음' 은 '있어' 로 고쳐 읽혀도 적는 글) */
+const MEMO_PRE_ASK = /(?:\?|있어|있나|없어|돼|되나|뭐야|어때|할까|줄래)\s*$/
 function memoPrefix(t: string, clients: readonly NamedClient[], aliases: Readonly<Record<string, string>>): MemoCommand | null {
   const m = MEMO_PRE.exec(t)
   if (!m) return null
   const head = m[1].trim()
   const body = m[2].trim()
   if (body.replace(/\s/g, '').length < 4 || MEMO_PRE_NOT.test(body) || MEMO_NOT.test(head)) return null
+  if (MEMO_PRE_ASK.test(body) && (/\?/.test(body) || body.split(' ').length < 3 || !head)) return null
   let clientId: string | null = null
   if (head) {
     // '메모' 앞 말은 업체 이름 하나뿐이어야 한다('오늘 회의 메모 …' 같은 말은 받지 않는다)

@@ -11,7 +11,7 @@
  */
 import { Suspense, lazy, useCallback, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { Brain, Building2, Check, ChevronRight, Download, History, ListIcon, ListTodo, Loader2, MessageSquarePlus, MessageSquareText, Mic, Paperclip, SendHorizontal, Square, X } from 'lucide-react'
+import { Brain, Building2, Check, ChevronRight, Download, History, ListIcon, ListTodo, Loader2, MessageSquarePlus, MessageSquareText, Mic, Paperclip, SendHorizontal, Square, X, Flag } from 'lucide-react'
 import { compoundParts } from '../services/command/compound'
 import { confirmSay } from '../services/command/confirmSay'
 import { planCommand, type CommandPlan, type PlanContext } from '../services/command/router'
@@ -46,6 +46,7 @@ import { downloadText } from '../components/consulting/studioParts'
 import { generateId } from '../storage/localStore'
 import { todayLocalDate } from '../lib/appClock'
 import { repeatLabel, todoDayLabel } from '../services/homeAsk/todoCommand'
+import { goalsOf } from '../services/goalProgress'
 import { todoEditDoneText } from '../services/homeAsk/todoEdit'
 import { TODO_KIND_LABEL } from '../services/journalKind'
 import { CHAT_TINT } from '../lib/pageChat'
@@ -1390,12 +1391,18 @@ export function AssistantPage() {
   // D-716 빈 화면 '오늘 먼저' — 묻기 전에 먼저 꺼내 주는 한 줄(규칙)
   // D-727 오늘 [보낼 안내] 판과 같은 목록의 수 — '오늘 먼저' 한 줄에 같이(누르면 보낼 안내 목록도 같이 보냄)
   const noticeCount = useMemo(() => (empty ? outboundNotices(clients, today).length : 0), [empty, clients, today])
-  const brief = useMemo(() => (empty && !blocked ? briefChips({ journal, activities, convs, today, now: new Date(), activeId: active.id, notices: noticeCount }) : []), [empty, blocked, journal, activities, convs, today, active.id, noticeCount])
+  // D-915 맡긴 일(D-909) — 다 된 것 · 남은 것 수(그 화면 값 그대로 — goalsOf)
+  const goalCount = useMemo(() => {
+    if (!empty) return undefined
+    const rows = goalsOf(journal, clients, today)
+    return rows.length ? { open: rows.length, done: rows.filter((r) => r.state?.done).length } : undefined
+  }, [empty, journal, clients, today])
+  const brief = useMemo(() => (empty && !blocked ? briefChips({ journal, activities, convs, today, now: new Date(), activeId: active.id, notices: noticeCount, goals: goalCount }) : []), [empty, blocked, journal, activities, convs, today, active.id, noticeCount, goalCount])
   // D-738 날짜에 맞춘 질문 단추(달 초 · 주말 · 월요일엔 주간 · 월간 정리) — '오늘 먼저' 할 일 줄이 있으면 첫 단추(오늘 뭐부터)는 빠진다
   const suggestBase = suggestFor(today)
   const suggest = brief.some((b) => b.key === 'todo') ? suggestBase.slice(1) : suggestBase
   const runBrief = (b: BriefChip) => {
-    if (b.key === 'todo') void send(b.ask, [])
+    if (b.key === 'todo' || b.key === 'goal') void send(b.ask, [])
     else if (b.key === 'conv') {
       setActiveId(b.convId)
       setPanel(null)
@@ -1557,7 +1564,7 @@ export function AssistantPage() {
                       data-kind={b.key}
                       data-guide="fn-assistant-brief"
                     >
-                      {b.key === 'todo' ? <ListTodo aria-hidden="true" className={`size-4 shrink-0 ${b.label.startsWith('늦은') ? 'text-red-600' : 'text-slate-500'}`} /> : b.key === 'act' ? <History aria-hidden="true" className="size-4 shrink-0 text-violet-600" /> : <MessageSquareText aria-hidden="true" className="size-4 shrink-0 text-slate-500" />}
+                      {b.key === 'goal' ? <Flag aria-hidden="true" className={`size-4 shrink-0 ${/다 됐어요/.test(b.label) ? 'text-brand-700' : 'text-slate-500'}`} /> : b.key === 'todo' ? <ListTodo aria-hidden="true" className={`size-4 shrink-0 ${b.label.startsWith('늦은') ? 'text-red-600' : 'text-slate-500'}`} /> : b.key === 'act' ? <History aria-hidden="true" className="size-4 shrink-0 text-violet-600" /> : <MessageSquareText aria-hidden="true" className="size-4 shrink-0 text-slate-500" />}
                       {/* D-727 할 일 줄은 '· 보낼 안내 n' 까지 길어질 수 있어 두 줄까지(숫자가 잘리지 않게) */}
                       <span className={`min-w-0 flex-1 ${b.key === 'todo' ? 'line-clamp-2 break-keep py-1.5' : 'truncate'}`}>{b.label}</span>
                       <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-slate-400" />

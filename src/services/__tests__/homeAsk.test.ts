@@ -27,6 +27,7 @@ import { readVoiceTodoMode, writeVoiceTodoMode } from '../../lib/voiceTodoPref'
 import { DICTATION_GRACE_MS, DICTATION_MAX_MS, DICTATION_QUICK_END_LIMIT, clockOf, dictationErrorText, joinSpoken, mergeFinals, shouldRestart } from '../../lib/dictation'
 import { planCommand, planHeard } from '../command/router'
 import { compoundParts } from '../command/compound'
+import { followUp } from '../command/followUp'
 import { salaryCommand, runSalaryCommand } from '../command/salaryCommand'
 import { contentCommand, runContentCommand, type ContentPick } from '../command/contentCommand'
 import { draftFromSource } from '../command/contentDraft'
@@ -5438,6 +5439,41 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   ]
   const bad = said.filter(([q, w]) => show(q) !== w).map(([q, w]) => `${q} → ${show(q)} (기대 ${w})`)
   check(`D-913 쉼표 없이 이어 말한 목록 ${said.length}가지 — 일 낱말 셋 넘게면 일마다 한 줄(판에서 한 번 누르게 · 업체는 줄마다) · '일정' 낱말이 없어도 '…넣어 줘' 면 / 일 낱말 둘 · 붙은 일 낱말 · 잇는 말('후') · 쉼표가 있는 말은 예전 그대로`, bad.length === 0, bad.join(' / '))
+}
+
+// ---------------------------------------------------------------- D-914 말 한마디 다듬기 — 토씨 글자로 끝나는 낱말 · 띄어 말한 요일 · 새 갈래 이어 묻기
+{
+  const T = '2026-12-14'
+  const cl = [{ id: 'cli_hansol', companyName: '한솔테크(주)' }, { id: 'cli_daum', companyName: '다움에너지' }]
+  const ctx = { today: T, clients: cl }
+  const show = (q: string) => {
+    const p = planCommand(q, ctx as never) as { kind: string; items?: { content: string; date: string; kind: string; repeat?: { every: string } }[] } | null
+    if (!p) return 'null'
+    if (p.kind !== 'todo' || !p.items) return p.kind
+    return p.items.map((i) => `${i.date.slice(5)}${i.repeat ? ` ${i.repeat.every}` : ''} ${i.kind} ${i.content}`).join(' | ')
+  }
+  const said: [string, string][] = [
+    ['내일 휴가 넣어 줘', '12-15 personal 휴가'],
+    ['금요일 인사 평가 넣어 줘', '12-18 work 인사 평가'],
+    ['내일 요가 넣어 줘', '12-15 personal 요가'],
+    ['다음 주 월요일 연차 휴가 일정에 넣어 줘', '12-21 personal 연차 휴가'],
+    ['내일 단가 협의 넣어 줘', '12-15 work 단가 협의'],
+    ['내일 회의가 있어 일정에 넣어 줘', '12-15 work 회의'],
+    ['매주 화요일 목요일 오전 10시 요가 넣어 줘', '12-15 weekly personal 오전 10시 요가 | 12-17 weekly personal 오전 10시 요가'],
+    ['화요일 목요일 10시 회의 넣어 줘', '12-15 work 10시 회의 | 12-17 work 10시 회의'],
+    ['한솔테크 잔금 들어올 때까지 신경 좀 써 줘', 'goal'],
+    ['맡겨 둔 일 다 됐어?', 'goals'],
+    ['맡긴 일 있어?', 'goals'],
+    ['맡긴 일 현황 알려 주세요', 'goals'],
+    ['한솔테크 메모 대표님이 내년 확장 계획 있음', 'memo'],
+    ['한솔테크 메모 대표님 확장 계획 있어?', 'null'],
+  ]
+  const bad = said.filter(([q, w]) => show(q) !== w).map(([q, w]) => `${q} → ${show(q)} (기대 ${w})`)
+  check(`D-914 말 한마디 ${said.length}가지 — '휴가 · 평가 · 요가 · 단가' 의 끝 글자를 토씨로 떼지 않음(예전에는 '내일 휴가 넣어 줘' 가 통째로 빠지고 '인사 평' 이 들어갔다) · 휴가 · 연차는 개인 일정 · 띄어 말한 요일('화요일 목요일')은 요일마다 · 맡기기 · 맡긴 일 말끝 더 · '○○ 메모 … 있음' 은 메모(말끝을 '있어' 로 고쳐 읽어 묻는 말로 걸러지던 것)`, bad.length === 0, bad.join(' / '))
+  const f1 = followUp('지난달은?', { q: '이번 달 성과 알려 줘', at: 0 }, 1000, ctx as never)
+  const f2 = followUp('아니 지난달', { q: '이번 달 성과 알려 줘', at: 0 }, 1000, ctx as never)
+  const f3 = followUp('올해는?', { q: '이번 달 성과 알려 줘', at: 0 }, 1000, ctx as never)
+  check("D-914 성과 한 장 뒤 '지난달은? · 아니 지난달 · 올해는?' 은 그 기간 성과로(이어 묻기 · 고쳐 말하기 — readOnly 에 성과 · 맡긴 일)", f1?.text === '지난달 성과 알려 줘' && f2?.text === '지난달 성과 알려 줘' && f3?.text === '올해 성과 알려 줘', [f1?.text, f2?.text, f3?.text])
 }
 
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)

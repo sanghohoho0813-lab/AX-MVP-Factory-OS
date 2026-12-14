@@ -15,7 +15,7 @@ import { safeOpenPath } from '../clientOpsService'
 import { clientAiRows } from '../../components/assistant/ClientAiWork'
 import { memoryGroupOf } from '../../components/assistant/SidePanel'
 import { attachFailText, attachReadOf, cleanAttachText } from '../assistant/attach'
-import { BASE_SUGGEST, BRIEF_NOTICE_ASK, BRIEF_TODO_ASK, briefChips, suggestFor, todoCounts } from '../assistant/brief'
+import { BASE_SUGGEST, BRIEF_NOTICE_ASK, BRIEF_TODO_ASK, GOAL_ASK, briefChips, suggestFor, todoCounts } from '../assistant/brief'
 import { AUDIO_FILE_CHUNK_SEC, AUDIO_FILE_RATE, audioCostOf, bytesToBase64, chunkPlan, encodeWav16, fileHeardText, fileLinesOf, fileTranscribeContext, isQuiet } from '../assistant/audioFile'
 import { isCustomerHiddenPath, MODULES } from '../../config/moduleRegistry'
 import type { JournalEntry } from '../../types/bridge'
@@ -898,6 +898,17 @@ const mem = (id: string, text: string, extra: Partial<Memory> = {}): Memory => (
   // 오른쪽 판 — 판이 넘길 수 있는 말만 · 물은 말 그대로 · 지우기 · 보내기는 아님
   const takes = (x: string) => !!planCommand(x, owner)
   check('D-899 오른쪽 판: 넘길 수 있는 첫 문장만 · 물은 말 그대로는 버림 · 지우기 · 보내기는 내밀지 않음', handDoSay(['모르는 말', '한솔테크 서류함 열어 줘'], '서류 좀 보자', takes) === '한솔테크 서류함 열어 줘' && handDoSay(['한솔테크 서류함 열어 줘'], '한솔테크 서류함 열어 줘!', takes) === '' && handDoSay(['한솔테크 삭제해 줘'], '거기 없애', () => true) === '' && handDoSay(['고객한테 문자 보내 줘'], '문자 좀', () => true) === '')
+}
+
+// D-915 '오늘 먼저' 에 맡긴 일 — 다 된 것이 있으면 '맡긴 일 n개 다 됐어요' · 없으면 '맡긴 일 n개 — 어디까지 왔나' · 누르면 길잡이가 받는 말 · 맡긴 일이 없으면 줄 0
+{
+  const now = new Date('2026-12-14T01:00:00Z')
+  const base = { journal: [], activities: [], convs: [], today: '2026-12-14', now }
+  const done = briefChips({ ...base, goals: { open: 2, done: 1 } })
+  const open = briefChips({ ...base, goals: { open: 2, done: 0 } })
+  const none = briefChips({ ...base, goals: { open: 0, done: 0 } })
+  check("D-915 '오늘 먼저' 맡긴 일 줄 — 다 됨 1 · 남음 2 · 없으면 0 · 누르면 '맡긴 일 어떻게 돼 가'",
+    done[0]?.key === 'goal' && done[0].label === '맡긴 일 1개 다 됐어요 — 보고 끝내기' && open[0]?.label === '맡긴 일 2개 — 어디까지 왔나' && none.length === 0 && GOAL_ASK === '맡긴 일 어떻게 돼 가' && (done[0] as { ask: string }).ask === GOAL_ASK)
 }
 
 console.log(`\nassistant: ${passed} passed, ${failed} failed`)
