@@ -9,7 +9,7 @@ import { dailyDoneOn, isDailyTodo } from '../journalKind'
 import type { CommandResult, CommandRow } from './types'
 
 /** '알려 달라고 한 거 뭐 있어 · 알림 걸어 둔 거 · 리마인더 뭐 있어 · 알람 맞춰 둔 거' */
-const REMIND_LIST = /(?:알려\s*(?:달라고|주기로)\s*한\s*(?:거|것|일|게)|알림\s*(?:걸어|맞춰|해)\s*(?:놓은|놨던|둔|두었던)\s*(?:거|것|일|게)?|리마인더|리마인드\s*(?:한|걸어\s*둔)\s*(?:거|것)|알람\s*(?:맞춰|걸어)\s*(?:놓은|둔)\s*(?:거|것)?)\s*(?:이|가|은|는)?\s*(?:뭐|뭐야|뭐\s*있어|있어|있나|보여\s*줘|알려\s*줘|몇\s*개)?\s*\??$/
+const REMIND_LIST = /(?:알려\s*(?:달라고|주기로)\s*한\s*(?:거|것|일|게)|알림\s*(?:걸어|맞춰|해)\s*(?:놓은|놨던|둔|두었던)\s*(?:거|것|일|게)?|리마인더|리마인드\s*(?:한|걸어\s*둔)\s*(?:거|것)|알람\s*(?:맞춰|걸어)\s*(?:놓은|둔)\s*(?:거|것)?|(?:맞춰\s*(?:놓은|둔)\s*|걸어\s*(?:놓은|둔)\s*)?알람(?:\s*목록)?|알림\s*목록)\s*(?:이|가|은|는)?\s*(?:뭐|뭐야|뭐\s*있어|있어|있나|보여\s*줘|알려\s*줘|몇\s*개)?\s*\??$/
 export const remindListAsk = (text: string): boolean => {
   const t = String(text ?? '').replace(/\s+/g, ' ').trim()
   return t.length <= 30 && REMIND_LIST.test(t)

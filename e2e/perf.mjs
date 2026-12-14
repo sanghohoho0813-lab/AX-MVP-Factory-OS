@@ -10,6 +10,7 @@
  *          F8 · F9 D-936 '내일 3시에 시간 돼?' → 잡힌 일 · 가까운 빈 때 / '이번 주 언제 비어?' → 약속 없는 날(주말 빼고)
  *          F10 D-938 '내일 5시에 시간 돼?' ▶ '그럼 그때 은행 방문 넣어 줘' → 그 날 · 시각으로 넣을 할 일 판(한 번 누르게)
  *          F11 D-939 '다음 약속 몇 시야' → 바로 다음 약속 하나
+ *          F14 · F15 D-942 '매일 아침 8시에 브리핑해 줘' → 아침 한 장 8:00 / '내일 오전 일정' → 오전 것만
  *          F12 · F13 D-940 '세무사 미팅 30분 미뤄 줘' → 그 할 일 시각만 30분 / '10분 뒤에 알려 줘' → '오전 10시 10분 알림' 한 줄
  *  1440  AI 비서 '지난달 성과 보여 줘' → 대화에 '11월 성과 — …' 한 장 · AI 0
  *        D-917 앞선 AI 답이 있는 대화에서 '이거 할 일로 넣어 줘' → 그 답의 다음 할 일 3줄(한 번 누르게)
@@ -191,6 +192,14 @@ try {
     // 시험 시계는 흐른다(앞 걸음들 동안 1 ~ 2분) — 말한 때의 10분 뒤('오전 10시 1n분')
     const alarmOk = await until(page, () => JSON.parse(localStorage.getItem('axmvp.v1.ops_journal_entries') || '[]').some((e) => /^오전 10시 1\d분 알림$/.test(e.content) && e.dueDate === '2026-12-14'), undefined, 8000)
     const alarmHead = await page.evaluate(() => document.querySelector('[data-testid="home-ask"]')?.innerText ?? '')
+    // D-942 '매일 아침 8시에 브리핑해 줘' → 설정 '아침 한 장' 시각이 8:00(설정 칸과 같은 값) · '내일 오전 일정' → 그때 것만
+    await say(page, '매일 아침 8시에 브리핑해 줘')
+    const morningOk = await until(page, () => (JSON.parse(localStorage.getItem('axmvp.notify') || '{}').morning ?? '') === '08:00', undefined, 8000)
+    const mHead = await page.evaluate(() => document.querySelector('[data-testid="home-ask"]')?.innerText ?? '')
+    check("F14 D-942 '매일 아침 8시에 브리핑해 줘' → 아침 한 장 시각 08:00(설정 칸과 같은 값) · '아침 한 장을 8시로 맞췄어요' · AI 0", morningOk && /아침 한 장을 8시로 맞췄어요/.test(mHead) && ai === 0, mHead.slice(-300))
+    await say(page, '내일 오전 일정')
+    const am = await lastCard(page, '내일 오전 일정')
+    check("F15 D-942 '내일 오전 일정' → 그 때(오전) 것만 — '내일 오전은 비어 있어요'(오후 세무사 미팅은 안 셈) · AI 0", /^내일 오전(은 비어 있어요|에 잡힌 일)/.test(am.title) && !/세무사/.test(am.text) && ai === 0, am)
     check("F13 D-940 '10분 뒤에 알려 줘'(할 말 없이) → 오늘 '오전 10시 1n분 알림' 한 줄 · '그 시각에 알림' · AI 0", alarmOk && /그 시각에 알림/.test(alarmHead) && ai === 0, (await journal()).filter((e) => /알림/.test(e.content)))
     await say(page, '이번 주 언제 비어?')
     const fw = await lastCard(page, '이번 주 언제 비어?')

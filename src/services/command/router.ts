@@ -17,7 +17,7 @@ import { answerRefAsk, debriefCommand, pasteCommand, type AnswerRef, type PasteC
 import { perfAsk, type PerfAsk } from './perfRun'
 import { remindListAsk } from './remindRun'
 import type { NameFix } from './nameFix'
-import { todoCommand, todoLooksSpoken, type TodoCommandItem, bareTodo, dutyTodo, meetArrange, alarmTodo } from '../homeAsk/todoCommand'
+import { todoCommand, todoLooksSpoken, type TodoCommandItem, bareTodo, dutyTodo, meetArrange, alarmTodo, softTodoSaid } from '../homeAsk/todoCommand'
 import { changedSay, todoEditCommand, type TodoEditCommand } from '../homeAsk/todoEdit'
 import type { UndoNoun } from './lastUndo'
 import { contentCommand, type ContentCommand } from './contentCommand'
@@ -539,7 +539,8 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
     const said4 = yr ? /(?:19|20)\d{2}/.exec(yr[0])?.[0] : undefined
     const yearOk = !said4 || todos.some((it) => it.date.startsWith(said4))
     // D-907 정리하고도 받아 적힌 말 같은 줄이 남았으면 말없이 넣지 않고 판에서 한 번 누르게
-    return yearOk && !todoLooksSpoken(todos) ? { kind: 'todo', items: todos } : { kind: 'todo', items: todos, ask: true }
+    // D-942 느슨한 기한('이번 주 안에 …')으로 넣는 할 일은 읽은 날(기한의 끝)을 판에서 보여 주고 한 번 누르게
+    return yearOk && !todoLooksSpoken(todos) && !(softTodoSaid(text) && !/(?:일정|할\s*일|스케줄)/.test(text)) ? { kind: 'todo', items: todos } : { kind: 'todo', items: todos, ask: true }
   }
   // 1°° 서류 받음(D-798) — '○○ 사업자등록증 받았어'(돈 이름 · 금액이 있는 말은 아래 수금 확인이 받는다 · '원천징수영수증' 의 '원' 이 돈으로 읽히지 않게 그보다 먼저)
   if (!ctx.skip?.includes('doc-tick')) {
@@ -743,6 +744,11 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
     const bareMoney = /^((?:이번|지난|저번|다음)\s*(?:달|주)|이달|올해|작년|금년|오늘|어제|이번\s*분기|상반기|하반기)\s*(매출|수입|들어온\s*돈|지출|비용|쓴\s*돈|남은\s*돈|남는\s*돈|순이익|이익|수익)\s*(?:은|는)?\s*\??$/.exec(text)
     if (bareMoney) {
       const again = planCommand(`${bareMoney[1]} ${bareMoney[2]} 얼마야`, { ...ctx, skip: [...(ctx.skip ?? [])] })
+      if (again?.kind === 'money') return again
+    }
+    // D-942 '이번 달 받은 돈 · 오늘 받은 돈 얼마야' — 들어온 돈(입금)과 같은 말('못 받은 · 안 받은 돈' 은 받을 돈이라 아님)
+    if (/(?<![못안]\s?)받은\s*(?:돈|금액)/.test(text) && !/(?:못|안)\s*받은/.test(text)) {
+      const again = planCommand(text.replace(/받은\s*(돈|금액)/, '들어온 $1'), ctx)
       if (again?.kind === 'money') return again
     }
     if (noticeAsk(text)) return { kind: 'notices' }

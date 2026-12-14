@@ -152,7 +152,7 @@ export function dropSpoken(raw: string): string {
 }
 
 /** 할 일이 아닌 꼬리만 남은 줄('볼래' · '해' · '이야') */
-const JUNK_ITEM = /^(?:볼래|봐|해|해줘|줘|주세요|부탁해|부탁|할래|넣어|넣어줘|이야|이고|있지|있고|한번|다|그래|응|네|오케이|ok|이니까|거야|거고|저|그|이)$/i
+const JUNK_ITEM = /^(?:볼래|봐|해|해줘|줘|주세요|부탁해|부탁|할래|넣어|넣어줘|이야|이고|있지|있고|한번|다|그래|응|네|오케이|ok|이니까|거야|거고|저|그|이|다시|한번더|또)$/i
 
 /**
  * D-913 쉼표 · 시각 없이 이어 말한 목록 — '견적서 보내기 계약서 검토 세금계산서 발행 · 은행 가기 서류 정리 대표님 통화'.
@@ -540,8 +540,16 @@ export function isTodoCommand(text: string): boolean {
   if (CLOCK_WORD.test(t) && /(추가|넣어|잡아|올려)/.test(t) && !/[다라]고\s/.test(t)) return true
   // D-913 '견적서 보내기 계약서 검토 세금계산서 발행 넣어 줘' — 일 낱말 셋 넘게 이어 말한 목록이면 '일정' 낱말이 없어도 할 일 말
   if (bareListOrder(t)) return true
-  return TARGET.test(t) || ((DATE_WORD.test(t) || REPEAT_SAID.test(t) || /내용\s*(?:으로|로)/.test(t)) && /(추가|넣어|잡아|적어|올려)/.test(t)) || (TOD_WORD.test(t) && /(추가|넣어|잡아|적어|올려|등록)/.test(t))
+  return TARGET.test(t) || ((DATE_WORD.test(t) || REPEAT_SAID.test(t) || /내용\s*(?:으로|로)/.test(t)) && /(추가|넣어|잡아|적어|올려)/.test(t)) || (TOD_WORD.test(t) && /(추가|넣어|잡아|적어|올려|등록)/.test(t)) || softTodoSaid(t)
 }
+
+/**
+ * D-942 느슨한 기한 + 넣으라는 말('이번 주 안에 견적서 보내기 넣어 줘 · 다음 주 중에 ○○ 방문 넣어 줘 · 이번 달 안에 부가세 정리 추가해 줘') —
+ * 전에는 '일정 · 할 일' 낱말이 없다고 아무 일도 안 됐다(D-844 느슨한 기한 말만으로는 할 일 말로 보지 않는 것은 그대로 — 넣어 · 추가 · 잡아가 같이 있을 때만).
+ * 날짜는 그 기한의 끝(날짜 읽기 그대로 — 이번 주 안에 = 이번 주 금요일)이라 길잡이가 판에서 한 번 누르게 한다.
+ */
+const SOFT_DEADLINE = /(?:이번\s*주|금주|다음\s*주|담주|이번\s*달|이달|다음\s*달|올해|금년)\s*(?:안에|안으로|내로|내에|중에|중으로)/
+export const softTodoSaid = (t: string): boolean => SOFT_DEADLINE.test(t) && !STRONG_DATE.test(t) && /(추가|넣어|잡아)/.test(t) && !/(적어|기록|메모)/.test(t)
 
 const kindOf = (s: string): TodoKind => (/개인\s*(?:일정|일|적)|개인적으로/.test(s) ? 'personal' : /(?:내|우리)\s*회사/.test(s) ? 'company' : 'work')
 /** D-763 업체가 안 붙은 개인 일(운동 · 병원 · 가족 …)은 개인 일정으로 */
@@ -583,7 +591,7 @@ const WEEKEND_SAID = /(?:매주\s*)?주말마다\s+/
  * D-918 '30분 뒤에 · 1시간 반 뒤에 · 2시간 후에 · 10분 있다가' → 그 시각('오후 3시 42분') — 지금 시각(하루 안의 분)을 알 때만.
  * 자정을 넘으면 '내일 오전 …'. '3시 30분 뒤' 의 '30분 뒤' 는 시각이 아니다(앞이 시각).
  */
-const REL_TIME = /(?:(\d{1,2})\s*시간(?:\s*(반|(\d{1,2})\s*분))?|(?<!\d\s*시\s*)(\d{1,3})\s*분)\s*(?:뒤|후|있다가|이따가?)(?:에는|에|쯤)?(?=[\s,.!~]|$)/
+const REL_TIME = /(?:(\d{1,2})\s*시간(?:\s*(반|(\d{1,2})\s*분))?|(?<!\d\s*시\s*)(\d{1,3})\s*분)\s*(?:만\s*)?(?:뒤|후|있다가|있다|이따가?)(?:에는|에|쯤)?(?=[\s,.!~]|$)/
 export const REL_SAID = new RegExp(REL_TIME.source)
 /** '이따 5시 · 있다가 9시' — 때 말 없는 시각이 지금보다 이르면 오후로(이따는 오늘 늦은 때) */
 const LATER_CLOCK = /(?:좀\s*|조금\s*)?(?:이따가?|있다가)\s*(\d{1,2})\s*시(?!간)/
@@ -795,6 +803,9 @@ const ALARM_TAIL = /^(.*?)\s*(?:(?:알람|알림|리마인더?)\s*(?:좀\s*|하�
 export function alarmTodo(text: string, today: string, nowMin?: number): TodoCommandItem | null {
   const t0 = plainWords(String(text ?? '')).replace(LEAD_FILLER, '').replace(/\s+/g, ' ').trim()
   if (t0.length < 4 || t0.length > 30 || NOT_ORDER.test(t0)) return null
+  // '알람 맞춰 줘 3시 · 알림 해 줘 10분 뒤에' — 때를 뒤에 말한 것도 같은 꼴로
+  const flip = /^(?:알람|알림)\s*(?:좀\s*)?(?:맞춰|설정해|걸어|해)\s*(?:줘요|줘|주세요)\s+(.{2,16})$/.exec(t0)
+  if (flip) return alarmTodo(`${flip[1]} 알람 맞춰 줘`, today, nowMin)
   const t = withRelClock(t0, nowMin)
   const m = ALARM_TAIL.exec(t)
   if (!m) return null
@@ -804,7 +815,7 @@ export function alarmTodo(text: string, today: string, nowMin?: number): TodoCom
   // 시각 · 날짜 말을 다 떼면 남는 것이 없어야 한다('한솔테크 전화' 같은 할 일이 있으면 D-918 이 받는다)
   let rest = ` ${head} `.replace(new RegExp(TIME.source, 'g'), ' ')
   for (const re of DATE_STRIP) rest = rest.replace(re, ' ')
-  if (rest.replace(/(?:에는|에|쯤|좀|그때|정각|딱|맞춰서|맞춰)/g, ' ').trim()) return null
+  if (rest.replace(/(?:에는|에|쯤|좀|그때|정각|딱|맞춰서|맞춰|다시|한\s*번\s*더|또)/g, ' ').trim()) return null
   const { time } = cleanItem(head)
   if (!time) return null
   const date = dateOfTalk(head, today) || today

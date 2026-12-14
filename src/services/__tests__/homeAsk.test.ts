@@ -6172,5 +6172,46 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   check(`D-941 말 한마디 다듬기 5 ${said.length}가지 — '○○ 번호' · '…했더라' 물음 · '○○ 계약 완료' 는 계약 완료 창 · 말끝 없는 '이번 달 매출' · 업체를 짚은 '…해야 돼' 는 넣을 할 일 판 · 비밀번호 · 이름 없는 '계약 완료' 는 그대로`, bad.length === 0, bad.join(' / '))
 }
 
+// ---------------------------------------------------------------- D-942 말 한마디 다듬기 6
+{
+  const cl = [{ id: 'c1', companyName: '대성기계' }]
+  const show = (q: string) => {
+    const p = planCommand(q, { today: '2026-12-14', clients: cl, nowMin: 600 } as never) as { kind: string; ask?: unknown; items?: { content: string; date: string }[]; query?: { label?: string; word?: string; free?: { part?: string } }; cmd?: { key?: string; value?: string } } | null
+    if (!p) return 'null'
+    if (p.kind === 'todo') return `할 일${p.ask === true ? '?' : ''} ${(p.items ?? []).map((i) => `${i.date.slice(5)} ${i.content}`).join(' | ')}`
+    if (p.kind === 'money') return `돈 ${(p.ask as { label?: string }).label} ${(p.ask as { focus?: string }).focus}`
+    if (p.kind === 'schedule') return `일정 ${p.query?.label}${p.query?.word ? ` '${p.query.word}'` : ''}${p.query?.free?.part ? ` ${p.query.free.part}` : ''}`
+    if (p.kind === 'setting') return `설정 ${p.cmd?.key} ${p.cmd?.value ?? ''}`.trim()
+    return p.kind
+  }
+  const said: [string, string][] = [
+    ['이번 달 받은 돈', '돈 이번 달(12월) revenue'],
+    ['오늘 받은 돈 얼마야', '돈 오늘 revenue'],
+    ['못 받은 돈 얼마야', '돈 이번 달(12월) receivable'],
+    ['10분 뒤에 다시 알려 줘', '할 일 12-14 오전 10시 10분 알림'],
+    ['5분만 있다가 알려 줘', '할 일 12-14 오전 10시 5분 알림'],
+    ['알람 맞춰 줘 3시', '할 일 12-14 3시 알림'],
+    ['알람 목록', 'reminders'],
+    ['맞춰 둔 알람', 'reminders'],
+    ['세무사 관련 할 일', "일정 '세무사' '세무사'"],
+    ['견적서 들어간 할 일 찾아 줘', "일정 '견적서' '견적서'"],
+    ['오늘 할 일 순서대로 보여 줘', '일정 오늘'],
+    ['내일 오전 일정', '일정 내일 am'],
+    ['저녁 약속 뭐야', '일정 오늘 eve'],
+    ['오후에 뭐 있어', '일정 오늘 pm'],
+    ['매일 아침 8시에 브리핑해 줘', '설정 notify-morning 08:00'],
+    ['아침 알림 7시 반으로 바꿔 줘', '설정 notify-morning 07:30'],
+    ['이번 주 안에 견적서 보내기 넣어 줘', '할 일? 12-18 견적서 보내기'],
+    // 그대로인 것 — 할 일 알림 · 지금 브리핑 · 알림 뭐 있어 · 순서를 정해 달라는 말 · '이번 주 안에' 만 있고 넣으라는 말이 없는 것
+    ['매일 아침 9시에 약 먹으라고 알려 줘', 'todo'],
+    ['오늘 브리핑해 줘', 'brief'],
+    ['알림 뭐 있어', 'inbox'],
+    ['오늘 할 일 순서 정해 줘', 'null'],
+    ['이번 주 안에 견적서 보내기', 'null'],
+  ]
+  const bad = said.filter(([q, w]) => (w === 'todo' ? show(q).startsWith('할 일') ? 'todo' : show(q) : show(q)) !== w).map(([q, w]) => `${q} → ${show(q)} (기대 ${w})`)
+  check(`D-942 말 한마디 다듬기 6 ${said.length}가지 — 받은 돈 = 들어온 돈 · '다시 · 있다가 · 때를 뒤에' 알림 · 알람 목록 · '○○ 관련 · 들어간 할 일' · 순서대로 · 오전 · 오후 · 저녁 일정은 그때 것만 · 아침 한 장 시각 · '이번 주 안에 … 넣어 줘' 는 판으로`, bad.length === 0, bad.join(' / '))
+}
+
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)

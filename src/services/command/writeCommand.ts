@@ -536,6 +536,8 @@ export type SettingCommand =
   | { key: 'none'; what: 'dark'; heard: string }
   /** D-906 먼저 알려 주기(이 기기 알림 · 아침 한 장 · 약속 전) */
   | { key: 'notify'; value: 'on' | 'off'; heard: string }
+  /** D-942 아침 한 장 시각('매일 아침 8시에 브리핑해 줘 · 아침 알림 7시 반으로 바꿔 줘') — 'HH:MM' · 꺼져 있으면 같이 켠다 */
+  | { key: 'notify-morning'; value: string; heard: string }
 
 const DO = /(해\s*줘|해줘|바꿔|해\s*주세요|줘|켜|꺼|으로$|로$|하게$|해$|크게$|작게$|키워$|줄여$)/
 /** D-810 테마를 부르는 말 → 테마 열쇠(앞의 것이 먼저 — '네이비 골드' 가 '네이비' 보다 먼저) */
@@ -609,6 +611,21 @@ export function settingCommand(text: string): SettingCommand | null {
   }
   // D-906 먼저 알려 주기 — '알림 켜 줘 · 아침마다 알려 줘 · 약속 있으면 미리 알려 줘' / '알림 꺼 줘 · 먼저 알려 주지 마'
   //   ('알림 뭐 있어'(D-809) 는 묻는 말이라 위에서 걸러진다 · '○○ 미팅 30분 전에 알려 줘' 처럼 할 일 하나를 말한 것은 받지 않는다)
+  // D-942 아침 한 장 시각 — '매일 아침 8시에 브리핑해 줘 · 매일 아침 8시에 오늘 일정 알려 줘 · 아침 알림 7시 반으로 바꿔 줘'
+  //   (전에는 지금 브리핑 한 장 · '아침 알림' 이라는 할 일 옮기기로 읽혔다 · '매일 아침 9시에 약 먹으라고 알려 줘' 는 할 일 알림 그대로)
+  {
+    const m1 = /^(?:매일\s*|날마다\s*)?(?:아침|오전)(?:마다)?\s*(\d{1,2})\s*시(?:\s*(반|(\d{1,2})\s*분))?(?:에|마다|쯤)?\s*(?:오늘\s*)?(?:브리핑|일정|할\s*일|아침\s*한\s*장|하루\s*정리)\s*(?:을|를)?\s*(?:좀\s*)?(?:해\s*줘|해줘|알려\s*줘|보내\s*줘|정리해\s*줘|읽어\s*줘)\s*$/.exec(t)
+    const m2 = /^아침\s*(?:알림|한\s*장|브리핑)\s*(?:시간|시각)?\s*(?:을|를|은|는)?\s*(?:오전\s*)?(\d{1,2})\s*시(?:\s*(반|(\d{1,2})\s*분))?\s*(?:으로|로|에)\s*(?:바꿔|해|맞춰|변경해|옮겨|당겨|미뤄)\s*(?:줘|주세요)?\s*$/.exec(t)
+    const m = m1 ?? m2
+    if (m && !negated(t)) {
+      const h = Number(m[1])
+      const mm = m[2] === '반' ? 30 : m[3] ? Number(m[3]) : 0
+      if (h >= 5 && h <= 11 && mm < 60) {
+        const value = `${String(h).padStart(2, '0')}:${String(mm).padStart(2, '0')}`
+        return { key: 'notify-morning', value, heard: `아침 한 장 ${h}시${mm ? ` ${mm}분` : ''}` }
+      }
+    }
+  }
   if (NOTIFY_OFF.test(t)) return { key: 'notify', value: 'off', heard: '먼저 알려 주기 끔' }
   if (NOTIFY_ON.test(t) && !negated(t)) return { key: 'notify', value: 'on', heard: '먼저 알려 주기 켬' }
   // D-805 읽어 주는 중에 짧게 — '그만 읽어' · '읽지 마' · '소리 꺼 줘' · '조용히 해 줘'(읽던 것도 그 자리에서 멈춘다) · '소리 켜 줘'

@@ -81,11 +81,25 @@ export function useSettingAct(): (c: SettingCommand) => SettingDone {
       return { result: card(c, c.value === 'fold' ? '왼쪽 메뉴를 접었어요(아이콘만)' : '왼쪽 메뉴를 펼쳤어요', { notes: ['PC 화면의 왼쪽 메뉴예요(휴대폰은 아래 메뉴)'], links: [] }), undo: async () => setNavSize(prev), undoLabel: '왼쪽 메뉴 접기 · 펼치기' }
     }
     if (c.key === 'notify') return notifyAct(c)
+    if (c.key === 'notify-morning') return morningAct(c)
     writeSpeakMode(c.value)
     // D-805 끄라는 말은 읽던 것도 그 자리에서 멈춘다('그만 읽어')
     if (c.value === 'off') stopSpeaking()
     return { result: card(c, c.value === 'on' ? '이제 시킨 일의 답을 소리로 읽어 드려요' : '답을 소리로 읽지 않아요') }
   }
+}
+
+/** D-942 아침 한 장 시각 — 설정 › 먼저 알려 주기의 '아침 한 장' 칸과 같은 값(writeNotifyPref) · 꺼져 있으면 켜는 길(notifyAct)로 이어서 · [되돌리기] */
+function morningAct(c: Extract<SettingCommand, { key: 'notify-morning' }>): SettingDone {
+  const prev = readNotifyPref()
+  writeNotifyPref({ morning: c.value })
+  const said = c.heard.replace(/^아침 한 장 /, '')
+  const undo = async () => writeNotifyPref({ morning: prev.morning })
+  if (!prev.on || notifyPermission() !== 'granted') {
+    const on = notifyAct({ key: 'notify', value: 'on', heard: '먼저 알려 주기 켬' })
+    return { ...on, result: { ...on.result, title: `아침 한 장을 ${said}로 맞췄어요 · ${on.result.title}`, heard: [c.heard] }, undo: async () => { await undo(); await on.undo?.() }, undoLabel: '아침 한 장 시각' }
+  }
+  return { result: card(c, `아침 한 장을 ${said}로 맞췄어요 — 매일 그 시각에 오늘 할 일 · 약속을 이 기기로 알려요`, { links: [NOTIFY_LINK] }), undo, undoLabel: '아침 한 장 시각' }
 }
 
 /**

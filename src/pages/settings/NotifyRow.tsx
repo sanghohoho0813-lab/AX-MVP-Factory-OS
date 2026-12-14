@@ -90,7 +90,8 @@ export function NotifyRow() {
       {on && (
         <div data-testid="settings-notify-more" className="flex flex-wrap items-center gap-2 pb-2">
           <select aria-label="아침 한 장" value={pref.morning} onChange={(e) => writeNotifyPref({ morning: e.target.value })} className={SELECT} data-testid="settings-notify-morning">
-            {MORNING_CHOICES.map((m) => (
+            {/* D-942 말로 맞춘 시각('아침 알림 6시 45분으로')이 고르기 칸에 없으면 그 시각도 한 줄로 */}
+            {[...MORNING_CHOICES, ...(pref.morning && !MORNING_CHOICES.includes(pref.morning) ? [pref.morning] : [])].sort().map((m) => (
               <option key={m} value={m}>
                 아침 {m.replace(/^0/, '')}
               </option>
