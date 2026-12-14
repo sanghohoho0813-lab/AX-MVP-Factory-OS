@@ -151,8 +151,21 @@ try {
     await page.getByTestId('home-ask-input').fill('다움에너지 통화했어')
     await page.getByTestId('home-ask-send').click()
     await page.waitForTimeout(1200)
+    const quick8a = await page.locator('[data-testid="home-quick"]').innerText().catch(() => '')
+    // D-923 만나고 온 말 속 약속 → 할 일 판(한 번 누르게) + 기록 판
+    await page.getByTestId('home-ask-input').fill('한솔테크 미팅했는데 재무제표 금요일까지 보내 주기로 했어')
+    await page.getByTestId('home-ask-send').click()
+    await page.waitForFunction(() => /기록에 남길까요/.test(document.querySelector('[data-testid="home-quick-card"]')?.textContent ?? '') && !!document.querySelector('[data-testid="home-ask-cmd-text"]'), null, { timeout: 8000 })
+    const p9lines = await page.getByTestId('home-ask-cmd-text').evaluateAll((els) => els.map((e) => e.value))
+    const p9days = await page.getByTestId('home-ask-cmd-item').evaluateAll((els) => els.map((e) => e.getAttribute('data-date')))
+    check("P9 D-923 '한솔테크 미팅했는데 재무제표 금요일까지 보내 주기로 했어' → 할 일 판 '한솔테크 재무제표 받기'(12/18 · 그쪽이 주는 것 → 받기) + 기록 판 · 바로 넣지 않음",
+      p9lines.length === 1 && p9lines[0] === '한솔테크 재무제표 받기' && p9days[0] === '2026-12-18' && (await page.getByTestId('home-ask-cmd').getAttribute('data-saved')) === '0', { p9lines, p9days })
+    if (SHOTS) {
+      await hideToasts(page)
+      await page.screenshot({ path: path.join(SHOTS, 'debrief-promise-390.png'), fullPage: false })
+    }
     const quick8 = await page.locator('[data-testid="home-quick"]').innerText().catch(() => '')
-    check("P8 D-919 '다움에너지 통화했어' 만은 기록 판으로 가로채지 않음(예전 그대로) · 390 넘침 0 · 화면 오류 0", !/기록에 남길까요/.test(quick8) && (await overflowX(page)) <= 0 && errors.length === 0, { quick8: quick8.slice(0, 120), errors })
+    check("P8 D-919 '다움에너지 통화했어' 만은 기록 판으로 가로채지 않음(예전 그대로) · 390 넘침 0 · 화면 오류 0", !/기록에 남길까요/.test(quick8a) && !!quick8 && (await overflowX(page)) <= 0 && errors.length === 0, { quick8: quick8.slice(0, 120), errors })
     await ctx.close()
   }
 

@@ -462,7 +462,7 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
   // 0′°° 맡기기(D-909) — '○○ 서류 다 받을 때까지 챙겨 줘 · 잔금 받을 때까지 · 계약까지 · 정책자금 끝까지' · '맡긴 일 어떻게 돼 가'
   //   (할 일 넣기 · 업체 한 줄 · 수금보다 먼저 — '잔금 받을 때까지 챙겨 줘' 가 수금 확인으로 · '서류' 가 업체 서류 한 줄로 가지 않게)
   // D-919 미팅 · 통화 뒤 한 마디('한솔테크 미팅했는데 다음 주 화요일 2차 미팅 하기로 했어') — 그 업체 기록 판(붙여 넣은 글의 기록 판과 같은 길 · 한 번 누르게)
-  const debrief = debriefCommand(text, ctx.clients, ctx.aliases ?? {}, ctx.focusClientId ?? null)
+  const debrief = debriefCommand(text, ctx.clients, ctx.aliases ?? {}, ctx.focusClientId ?? null, ctx.today)
   if (debrief) return { kind: 'paste', cmd: debrief }
   if (goalListAsk(text)) return { kind: 'goals' }
   // D-912 성과 한 장 — '이번 달 성과 알려 줘 · 지난달 실적'(업체 이름이 없을 때만 — '○○ 성과 보고서' 는 그 업체 화면)

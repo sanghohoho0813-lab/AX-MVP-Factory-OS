@@ -29,7 +29,7 @@ import { planCommand, planHeard } from '../command/router'
 import { compoundParts } from '../command/compound'
 import { followUp } from '../command/followUp'
 import { fixTodoNames, nearClientFix } from '../command/nameFix'
-import { answerPaste, answerRefAsk } from '../command/pasteCommand'
+import { answerPaste, answerRefAsk, debriefCommand } from '../command/pasteCommand'
 import { salaryCommand, runSalaryCommand } from '../command/salaryCommand'
 import { contentCommand, runContentCommand, type ContentPick } from '../command/contentCommand'
 import { draftFromSource } from '../command/contentDraft'
@@ -5598,11 +5598,11 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   }
   const said: [string, string][] = [
     ['방금 한솔테크 미팅 끝났어 다음 주 화요일 2차 미팅 하기로 했어', '기록 cli_hansol'],
-    ['한솔테크 미팅했는데 재무제표 보내 주기로 했어', '기록 cli_hansol'],
+    ['한솔테크 미팅했는데 재무제표 보내 주기로 했어', '기록 cli_hansol + 할 일 1'],
     ['다움에너지 대표님이랑 통화했는데 다음 달에 계약하재', '기록 cli_daum'],
     ['선한식품 오늘 방문했어 직원 25명이래', '기록 cli_seon'],
     ['한솔테크 대표님 만났는데 내년에 청년 2명 뽑는대', '기록 cli_hansol'],
-    ['한솔테크 담당자랑 통화했는데 서류는 다음 주에 보내 준대', '기록 cli_hansol'],
+    ['한솔테크 담당자랑 통화했는데 서류는 다음 주에 보내 준대', '기록 cli_hansol + 할 일 1'],
     // 받지 않는 것 — 들은 것 없는 '했어'(할 일 끝내기) · 묻는 말 · 시키는 말 · 업체가 둘 · 안 했다는 말
     ['한솔테크 통화했어', 'todo-edit'],
     ['한솔테크 미팅했는데 어떻게 해야 돼', 'null'],
@@ -5695,6 +5695,26 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   ]
   const bad = said.filter(([q, w]) => show(q) !== w).map(([q, w]) => `${q} → ${show(q)} (기대 ${w})`)
   check(`D-922 시키지 않고 말한 할 일 · 약속 ${said.length}가지 — '…해야 돼 · 까먹을 것 같아 · 미팅 잡혔어 · 방문 예정이야' 는 넣을 할 일 판(한 번 누르게 · '보내야' → '보내기') / 묻는 말 · 조언 · 넣는 · 옮기는 말 · 안 해도 · 들은 말은 받지 않음`, bad.length === 0, bad.join(' / '))
+}
+
+// ---------------------------------------------------------------- D-923 만나고 온 말 속 약속 → 할 일
+{
+  const cl = [{ id: 'cli_hansol', companyName: '한솔테크(주)' }, { id: 'cli_daum', companyName: '다움에너지' }]
+  const pr = (q: string) => {
+    const r = debriefCommand(q, cl, {}, null, '2026-12-14')
+    return r ? r.items.map((i) => `${i.date.slice(5)} ${i.content}`).join(' | ') || '-' : 'null'
+  }
+  const said: [string, string][] = [
+    ['한솔테크 미팅했는데 재무제표 금요일까지 보내 주기로 했어', '12-18 한솔테크 재무제표 받기'],
+    ['다움에너지 통화했는데 견적서 내일까지 보내 드리기로 했어', '12-15 다움에너지 견적서 보내기'],
+    ['한솔테크 대표님 만났는데 사업계획서는 다음 주까지 제가 만들어 드리기로 했어', '12-25 한솔테크 사업계획서 만들어 보내기'],
+    ['한솔테크 미팅했는데 대표님이 4대보험 명부 주기로 했고 다음 주 화요일 2차 미팅 하기로 했어', '12-14 한솔테크 4대보험 명부 받기'],
+    ['한솔테크 담당자랑 통화했는데 서류는 다음 주에 보내 준대', '12-21 한솔테크 서류 받기'],
+    ['한솔테크 미팅 끝났어 견적서 보내기로 했어', '12-14 한솔테크 견적서 보내기'],
+    ['다움에너지 통화했는데 다음 달에 계약하재', '-'],
+  ]
+  const bad = said.filter(([q, w]) => pr(q) !== w).map(([q, w]) => `${q} → ${pr(q)} (기대 ${w})`)
+  check(`D-923 만나고 온 말 속 약속 ${said.length}가지 — 그쪽이 주는 것('보내 주기로 · 주기로 · 보내 준대')은 '받기' · 내가 주는 것('드리기로 · 보내기로')은 '보내기' · 그 마디의 때 말 · 약속 낱말 없는 말은 할 일 0`, bad.length === 0, bad.join(' / '))
 }
 
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)

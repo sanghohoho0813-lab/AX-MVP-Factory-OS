@@ -189,12 +189,42 @@ const DEBRIEF_NOT = /(\?|어떻게|뭐라고|뭘|무엇|왜\s|할까|좋을까|�
  * — 업체 한 곳 · 만나고/통화하고 온 말 · 들은 것 · 정한 것이 같이 있으면 그 업체 기록 판(붙여 넣은 글의 기록 판과 같은 길 — 원문은 업무 일기 메모 ·
  * 숫자 · 사정 · 다음 약속은 talkFound/applyTalk · 한 번 누르게). 예전에는 AI 로 가서 답만 받았다.
  */
-export function debriefCommand(text: string, clients: readonly NamedClient[], aliases: Readonly<Record<string, string>> = {}, focusId: string | null = null): PasteCmd | null {
+/**
+ * D-923 만나고 온 말 속 약속 → 할 일 — '재무제표는 금요일까지 보내 주기로 했어'(그쪽이 줌 → '재무제표 받기') · '견적서 내일까지 보내 드리기로 했어'(내가 줌 → '견적서 보내기').
+ * 무엇은 약속 바로 앞 낱말(때 말 · 토씨는 뗀다) · 날짜는 그 마디의 때 말. 누가 주는지 모르는 '보내기로 했어' 는 내가 보내는 것으로 읽는다.
+ */
+const PROMISE = /(?:(보내\s*주|넘겨\s*주|전달해\s*주|올려\s*주|챙겨\s*주|(?<![가-힣])주|보내\s*드리|전달해\s*드리|만들어\s*드리|작성해\s*드리|준비해\s*드리|(?<![가-힣])드리|보내|전달하|넘기)기로\s*(?:했|함|하셨|했다|됐)|(보내\s*준|넘겨\s*준|(?<![가-힣])준)대(?:요)?(?=[\s,.!~]|$))/g
+const PROMISE_CUT = /(?:했는데|하는데|는데|했고|하고|었고|았고|이고|고(?=\s)|,|·|[가-힣]*(?:했|났|왔|봤|었|았)어(?:요)?(?=\s))/
+const WHEN_WORD = /(?:^|\s)(?:오늘|내일|모레|글피|이번\s*주|다음\s*주|다다음\s*주|이번\s*달|다음\s*달|월말|주말|[월화수목금토일]요일|\d{1,2}\s*월\s*\d{1,2}\s*일|\d{1,2}\s*일|\d{1,2}\s*\/\s*\d{1,2})(?:까지|에|안에|중에|중으로)?(?=\s|$)/g
+function debriefPromises(t: string, today: string, clients: readonly NamedClient[], aliases: Readonly<Record<string, string>>, clientId: string): TodoCommandItem[] {
+  const out: TodoCommandItem[] = []
+  const name = (clients.find((c) => c.id === clientId)?.companyName ?? '').replace(/\(주\)|㈜|주식회사/g, '').trim()
+  for (const m of t.matchAll(PROMISE)) {
+    const before = t.slice(0, m.index)
+    const clause = before.split(PROMISE_CUT).pop() ?? ''
+    const date = dateOfTalk(clause, today)
+    const noun = clause.replace(WHEN_WORD, ' ').replace(/(?:^|\s)(?:대표님|대표|담당자|담당|그쪽|저쪽|우리|제가|내가|저희가|우리가)(?:이|가|께서|님이)?(?=\s|$)/g, ' ').trim().split(/\s+/).slice(-2).join(' ').replace(/(?:은|는|이|가|을|를|도|만|부터)$/, '').trim()
+    if (noun.replace(/\s/g, '').length < 2 || noun.length > 20 || /(?:미팅|통화|방문|회의|만남|상담)$/.test(noun)) continue
+    // '…준대' 는 그쪽이 준다는 들은 말
+    const verb = m[1] ?? m[2] ?? ''
+    const theyGive = !!m[2] || (/주$/.test(verb.replace(/\s/g, '')) && !/드리$/.test(verb))
+    const act = theyGive ? '받기' : /만들어/.test(verb) ? '만들어 보내기' : /작성해/.test(verb) ? '작성해 보내기' : /준비해/.test(verb) ? '준비하기' : '보내기'
+    const line = `${name && !noun.includes(name) ? `${name} ` : ''}${noun} ${act}`
+    const it = todoLine(line, today, date || today, clients, aliases, clientId)
+    if (it && !out.some((x) => x.content === it.content)) out.push({ ...it, date: date || it.date })
+    if (out.length >= 3) break
+  }
+  return out
+}
+
+export function debriefCommand(text: string, clients: readonly NamedClient[], aliases: Readonly<Record<string, string>> = {}, focusId: string | null = null, today = ''): PasteCmd | null {
   const t = String(text ?? '').replace(/\s+/g, ' ').trim()
   if (t.length < 10 || t.length > 400 || /\n/.test(String(text ?? ''))) return null
   if (!MET.test(t) || !HEARD.test(t) || DEBRIEF_NOT.test(t)) return null
   const ids = findClients(t, clients, aliases)
   const clientId = ids.length === 1 ? ids[0] : ids.length === 0 && focusId ? focusId : null
   if (!clientId) return null
-  return { items: [], note: { clientId, memo: t.slice(0, 1500), heard: '만나고 온 말 → 업체 기록' }, asked: true, heard: '만나고 온 말 → 업체 기록' }
+  const items = today ? debriefPromises(t, today, clients, aliases, clientId) : []
+  const heard = items.length ? `만나고 온 말 → 업체 기록 · 할 일 ${items.length}개` : '만나고 온 말 → 업체 기록'
+  return { items, note: { clientId, memo: t.slice(0, 1500), heard }, asked: true, heard }
 }
