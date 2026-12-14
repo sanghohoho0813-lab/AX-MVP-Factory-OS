@@ -33,6 +33,8 @@ export interface TodoCommandItem {
   clientId: string | null
   /** D-908 반복('매주 월요일 · 2주마다 · 매달 25일') — 넣을 때 날짜마다 한 줄(일정 화면의 반복과 같은 repeatDates) */
   repeat?: TodoRepeat
+  /** D-918 '30분 뒤에 · 이따 5시에 … 알려 줘' — 알려 달라고 한 할 일(그 시각에 이 기기로 알린다 · n분 전이 아니라) */
+  remind?: true
   /** D-913 쉼표 없이 이어 말한 목록을 규칙이 나눈 줄 — 판에서 한 번 누르게(나눈 자리가 맞는지 보게) */
   split?: true
 }
@@ -310,6 +312,8 @@ export function dropWordParticle(word: string): string {
 /** '…하라고 · …으라고 · …라고' 를 할 일 이름으로 — '운동하라고' → '운동' · '약 먹으라고' → '약 먹기' */
 function dropOrderEnding(t: string): string {
   return t
+    // D-918 '이번 주 정리해 달라고 (알려 줘)' → '이번 주 정리'(예전에는 '정리해 달' 이 남았다)
+    .replace(/(\S+?)\s*해\s*(?:달라고|달래)$/, '$1')
     .replace(/\s*(?:을|를)?\s*하라고$/, '')
     .replace(/(\S+?)하라고$/, '$1')
     .replace(/(\S+?)으라고$/, '$1기')
@@ -516,7 +520,9 @@ export function isTodoCommand(text: string): boolean {
   const t = String(text ?? '').replace(LEAD_FILLER, '').trim()
   if (t.length < 4) return false
   // D-763 '…하라고 알려 줘' 는 알림 할 일
-  if (REMIND.test(t) && (DATE_WORD.test(t) || TOD_WORD.test(t) || TARGET.test(t) || REPEAT_SAID.test(t))) return true
+  if (REMIND.test(t) && (DATE_WORD.test(t) || TOD_WORD.test(t) || TARGET.test(t) || REPEAT_SAID.test(t) || REL_SAID.test(t) || CLOCK_WORD.test(` ${t} `))) return true
+  // D-918 '30분 뒤에 알려 줘 …' · '이따 5시에 ○○ 전화 알려 줘' — 시각을 말한 '알려 줘'
+  if ((REL_SAID.test(t) && REMIND_TAIL.test(t) && !REMIND_ASK_NOT.test(t.replace(REL_TIME, ' ')) && !REMIND_JOINED.test(t)) || remindClockSaid(t)) return true
   // D-908 '매월 말일에 부가세 자료 정리 알려 줘' — 반복을 말한 '알려 줘' 는 알림 할 일(묻는 말 낱말이 없을 때만)
   if (REPEAT_SAID.test(t) && /(?:알려|알림|리마인드\s*해)\s*(?:줘|주세요|줄래)\s*[.!~]*$/.test(t) && !/(뭐|뭘|언제|얼마|몇|어디|누구|있어|있나|\?)/.test(t) && !NOT_ORDER.test(t)) return true
   if (!VERB.test(t) || QUESTION.test(t) || NOT_TODO_REGISTER.test(t) || NOT_ORDER.test(t)) return false
@@ -556,6 +562,42 @@ function leadTodo(src: string): string {
 }
 
 /**
+ * D-918 '30분 뒤에 · 1시간 반 뒤에 · 2시간 후에 · 10분 있다가' → 그 시각('오후 3시 42분') — 지금 시각(하루 안의 분)을 알 때만.
+ * 자정을 넘으면 '내일 오전 …'. '3시 30분 뒤' 의 '30분 뒤' 는 시각이 아니다(앞이 시각).
+ */
+const REL_TIME = /(?:(\d{1,2})\s*시간(?:\s*(반|(\d{1,2})\s*분))?|(?<!\d\s*시\s*)(\d{1,3})\s*분)\s*(?:뒤|후|있다가|이따가?)(?:에는|에|쯤)?(?=[\s,.!~]|$)/
+export const REL_SAID = new RegExp(REL_TIME.source)
+/** '이따 5시 · 있다가 9시' — 때 말 없는 시각이 지금보다 이르면 오후로(이따는 오늘 늦은 때) */
+const LATER_CLOCK = /(?:좀\s*|조금\s*)?(?:이따가?|있다가)\s*(\d{1,2})\s*시(?!간)/
+const clockText = (min: number): string => {
+  const h = Math.floor(min / 60)
+  const m = min % 60
+  const hh = h > 12 ? h - 12 : h === 0 ? 12 : h
+  return `${h < 12 ? '오전' : '오후'} ${hh}시${m ? ` ${m}분` : ''}`
+}
+export function withRelClock(text: string, nowMin?: number): string {
+  if (nowMin === undefined || !Number.isFinite(nowMin)) return text
+  const now = Math.max(0, Math.min(1439, Math.floor(nowMin)))
+  return text
+    .replace(new RegExp(REL_TIME.source, 'g'), (whole: string, h?: string, half?: string, hm?: string, mm?: string) => {
+      const add = h !== undefined ? Number(h) * 60 + (half === '반' ? 30 : hm ? Number(hm) : 0) : Number(mm)
+      if (!add || add > 24 * 60) return whole
+      const at = now + add
+      return `${at >= 1440 ? '내일 ' : ''}${clockText(at % 1440)}`
+    })
+    .replace(LATER_CLOCK, (_whole: string, hs: string) => {
+      const h = Number(hs)
+      return h >= 1 && h <= 11 && h * 60 <= now ? `오후 ${h}시` : `${hs}시`
+    })
+}
+/** D-918 '이따 5시에 ○○ 전화 알려 줘' — '하라고' 없이 시각 + '알려 줘'(묻는 말 · 번호 · 주소 · 일정 묻기는 아님) */
+const REMIND_TAIL = /(?:알려|알림\s*(?:해|줘)|리마인드\s*해)\s*(?:줘요|줘|주세요|줄래)?\s*[.!~]*$/
+const REMIND_ASK_NOT = /(번호|연락처|주소|메일|위치|어디|뭐|뭘|언제|얼마|몇|누구|있어|있나|있는지|일정|스케줄|할\s*일|약속|계획|브리핑|날씨|뉴스|매출|비용|수입|지출|\?)/
+/** 여러 일을 이어 시킨 말('… 잡고 … 보여 주고 … 매출도 알려 줘')은 이어 말하기가 나눈다 — 한 줄 알림으로 읽지 않는다 */
+const REMIND_JOINED = /(?:주고|하고|잡고|넣고|적고|보내고|옮기고)\s|도\s*알려/
+const remindClockSaid = (t: string): boolean => REMIND_TAIL.test(t) && new RegExp(TIME.source).test(t) && !REMIND_ASK_NOT.test(t.replace(new RegExp(TIME.source, 'g'), ' ')) && !REMIND_JOINED.test(t) && !NOT_ORDER.test(t)
+
+/**
  * D-908 때를 먼저 말하고 '알려 줘' 뒤에 할 일 — '내일 3시에 알려 줘 한솔테크 전화'(예전에는 아무것도 안 됐다).
  * 앞이 날짜 · 시각 · 반복 말뿐이고 뒤가 묻는 말이 아닐 때만 → '… 한솔테크 전화 하라고 알려 줘' 로 고쳐 같은 길.
  */
@@ -574,17 +616,20 @@ function remindFirst(src: string): string | null {
   return `${m[1].trim()} ${tail} 하라고 알려 줘`
 }
 
-export function todoCommand(text: string, today: string, clients: readonly NamedClient[] = [], aliases: Readonly<Record<string, string>> = {}): TodoCommandItem[] | null {
+export function todoCommand(text: string, today: string, clients: readonly NamedClient[] = [], aliases: Readonly<Record<string, string>> = {}, nowMin?: number): TodoCommandItem[] | null {
   // D-836 · D-837 때를 이르는 다른 말('명일 · 사흘 뒤 · 금욜')은 먼저 아는 말로 — 어디서 불러도 같은 날짜로
   // D-907 혼잣말 물음('그다음에 뭐였더라?')은 끊는 자리로 — 그 물음표 때문에 묻는 말로 읽혀 통째로 빠지던 것
   // '오후에 3시 반' → '오후 3시 반'(때 말이 시각에 붙어 읽히게)
-  const src0 = dropSelfTalk(leadTodo(plainWords(String(text ?? '')).replace(/\s+/g, ' ').trim().replace(LEAD_FILLER, '').replace(/^[?,.!~\s]+/, '')))
+  // D-918 '30분 뒤에 · 이따 5시에' — 지금 시각을 알면 그 시각으로(할 일 글 맨 앞 시각 · 알림이 읽는 꼴)
+  const src0 = dropSelfTalk(leadTodo(withRelClock(plainWords(String(text ?? '')).replace(/\s+/g, ' ').trim(), nowMin).replace(LEAD_FILLER, '').replace(/^[?,.!~\s]+/, '')))
     .replace(/^[?,.!~\s]+/, '')
     .replace(/(오전|오후|아침|저녁|낮|밤|새벽)\s*(?:에는|에|엔)\s+(?=\d{1,2}\s*시)/g, '$1 ')
   if (!isTodoCommand(src0)) {
     const flipped = remindFirst(src0)
-    return flipped ? todoCommand(flipped, today, clients, aliases) : null
+    return flipped ? todoCommand(flipped, today, clients, aliases, nowMin) : null
   }
+  // D-918 알려 달라고 한 말이면 줄마다 표시(시각이 있는 줄은 그 시각에 이 기기로 알린다)
+  const remind = /(?:알려|알림|리마인드)/.test(src0)
   // D-907 '운동이랑 식사는 개인 일정이야' — 그 줄에만 붙이고 말에서는 뗀다(나머지 줄까지 개인 일정이 되던 것)
   const named = KIND_NAMED.exec(src0)
   const namedWords = named ? named[1].split(/\s*(?:이랑|랑|하고|와|과|,)\s*/).map((w) => w.trim()).filter(Boolean) : []
@@ -675,6 +720,7 @@ export function todoCommand(text: string, today: string, clients: readonly Named
         kind,
         clientId: kind === 'work' && ids.length === 1 ? ids[0] : null,
         ...(rep ? { repeat: rep.repeat } : {}),
+        ...(remind ? { remind: true as const } : {}),
       }
       if (item.kind !== 'work') item.clientId = null
       // D-913 쉼표 없이 이어 말한 목록이면 일마다 한 줄(시각은 첫 줄에)

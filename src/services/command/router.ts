@@ -9,9 +9,10 @@
  * 무거운 계산(모듈)은 runCommand(runner.ts)가 그때 불러온다 — 이 파일은 첫 화면을 무겁게 하지 않는다.
  * 새 기능을 만들면 여기에 말로 시키는 길을 같이 둔다(CLAUDE.md '최종 목표').
  */
+import { nowDate, todayLocalDate } from '../../lib/appClock'
 import { findClients, type NamedClient } from '../homeAsk/homeAsk'
 import { goalCommand, goalListAsk, type GoalCmd } from './goalCommand'
-import { answerRefAsk, pasteCommand, type AnswerRef, type PasteCmd, type PasteNote } from './pasteCommand'
+import { answerRefAsk, debriefCommand, pasteCommand, type AnswerRef, type PasteCmd, type PasteNote } from './pasteCommand'
 import { perfAsk, type PerfAsk } from './perfRun'
 import type { NameFix } from './nameFix'
 import { todoCommand, todoLooksSpoken, type TodoCommandItem, bareTodo, meetArrange } from '../homeAsk/todoCommand'
@@ -119,6 +120,12 @@ export type CommandPlan =
   | { kind: 'math'; cmd: MathCommand }
   | { kind: 'open'; path: string; label: string; heard: string; /** 열고 나서 알림 한 줄(없으면 '○○ 화면을 열었어요') */ toast?: string; /** 전문 모듈에서 나오는 화면(고객 계정에는 닫힘) */ pro?: boolean }
 
+/** 이 기기 시계의 지금(하루 안의 분) — 말한 '오늘' 이 이 기기의 오늘일 때만(다른 날을 오늘로 둔 시험 · 화면은 시각으로 바꾸지 않는다) · 시험은 ctx.nowMin 으로 고정 */
+const localNowMin = (today: string): number | undefined => {
+  const d = nowDate()
+  return todayLocalDate(d) === today ? d.getHours() * 60 + d.getMinutes() : undefined
+}
+
 export interface PlanContext {
   today: string
   /** 이 갈래는 건너뛴다 — '보냈어 · 받았어' 에 맞는 안내 · 서류가 없을 때 그 말의 다음 뜻(할 일 끝내기 · 보통 물음)으로(D-797 · D-798) */
@@ -138,6 +145,8 @@ export interface PlanContext {
    * (넣을 할 일 판 · [오늘 입금으로 적기] · [받음으로 표시] — 판에 업체 이름이 보인다). 이어 묻기(followUp)가 켠다.
    */
   confirm?: boolean
+  /** D-918 지금 시각(하루 안의 분) — '30분 뒤에 알려 줘' 를 그 시각으로. 없으면 이 기기 시계 */
+  nowMin?: number
 }
 
 /** 전문 모듈로 가는 일인가(고객 계정에는 닫힌 곳) */
@@ -446,6 +455,9 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
   if (refuse) return { kind: 'refuse', cmd: refuse }
   // 0′°° 맡기기(D-909) — '○○ 서류 다 받을 때까지 챙겨 줘 · 잔금 받을 때까지 · 계약까지 · 정책자금 끝까지' · '맡긴 일 어떻게 돼 가'
   //   (할 일 넣기 · 업체 한 줄 · 수금보다 먼저 — '잔금 받을 때까지 챙겨 줘' 가 수금 확인으로 · '서류' 가 업체 서류 한 줄로 가지 않게)
+  // D-919 미팅 · 통화 뒤 한 마디('한솔테크 미팅했는데 다음 주 화요일 2차 미팅 하기로 했어') — 그 업체 기록 판(붙여 넣은 글의 기록 판과 같은 길 · 한 번 누르게)
+  const debrief = debriefCommand(text, ctx.clients, ctx.aliases ?? {}, ctx.focusClientId ?? null)
+  if (debrief) return { kind: 'paste', cmd: debrief }
   if (goalListAsk(text)) return { kind: 'goals' }
   // D-912 성과 한 장 — '이번 달 성과 알려 줘 · 지난달 실적'(업체 이름이 없을 때만 — '○○ 성과 보고서' 는 그 업체 화면)
   if (!findClients(text, ctx.clients, ctx.aliases ?? {}).length) {
@@ -478,7 +490,7 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
     if (docDateLike(scoped)) return null
   }
   // 1 할 일 넣기
-  const todos = todoCommand(text, ctx.today, ctx.clients, ctx.aliases ?? {})
+  const todos = todoCommand(text, ctx.today, ctx.clients, ctx.aliases ?? {}, ctx.nowMin ?? localNowMin(ctx.today))
   // D-894 해까지 말한 날짜('2028년 3월 2일 · 2026-12-20 · 2027.3.2')는 날짜 읽기가 아직 해를 못 읽는다(그 달 · 그 날의 다가오는 날로 읽힌다) —
   //   틀린 날에 말없이 넣지 않게 '넣을 할 일' 판에서 한 번 누르게 한다(날짜를 고칠 수 있다)
   if (todos) {
@@ -749,7 +761,7 @@ export function planHeard(p: CommandPlan): string {
   if (p.kind === 'goal') return p.cmd.heard
   if (p.kind === 'goals') return '맡긴 일 보기'
   if (p.kind === 'paste') return p.cmd.heard
-  if (p.kind === 'paste-note') return '붙여 넣은 글 → 업체 기록'
+  if (p.kind === 'paste-note') return p.cmd.heard ?? '붙여 넣은 글 → 업체 기록'
   if (p.kind === 'perf') return p.ask.heard
   if (p.kind === 'name-fix') return `업체 이름 확인 — ${p.cmd.name}`
   if (p.kind === 'answer-ref') return p.ref.want === 'todo' ? '방금 답을 할 일로' : '방금 답을 업체 기록으로'

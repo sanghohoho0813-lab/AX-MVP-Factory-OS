@@ -241,6 +241,24 @@ try {
     const inbox = await sayAt(page, '알림 뭐 있어')
     check("A13 '알림 뭐 있어' 는 예전 그대로(지금 챙길 것 한 장) · 넘침 0 · 화면 오류 0", inbox.kind === 'inbox' && (await overflowX(page)) <= 0 && errors.length === 0, { inbox: inbox.kind, errors })
     await shot(page, 'notify-say-390')
+    // D-918 '30분 뒤에 한솔테크 전화하라고 알려 줘' → 할 일 '오전 h시 m분 한솔테크 전화' · 판 '그 시각에 알림' → 그 시각 전에는 알림 0 → 그 시각에 '알려 달라고 하신 시각'
+    await page.getByTestId('home-ask-input').fill('30분 뒤에 한솔테크 전화하라고 알려 줘')
+    await page.getByTestId('home-ask-send').click()
+    const rOk = await until(page, () => document.querySelector('[data-testid="home-ask-cmd"]')?.getAttribute('data-saved') === '1')
+    const rText = rOk ? await page.locator('[data-testid="home-ask-cmd"]').evaluate((el) => [...el.querySelectorAll('input, textarea')].map((x) => x.value).join(' | ') + ' | ' + el.innerText) : ''
+    const rHead = rOk ? await page.getByTestId('home-ask-cmd-head').innerText() : ''
+    const rStore = await page.evaluate(() => JSON.parse(localStorage.getItem('axmvp.notify.remindAt') || '[]').length)
+    check("A14 D-918 '30분 뒤에 한솔테크 전화하라고 알려 줘' → 할 일 '오전 h시 m분 한솔테크 전화'(지금 + 30분) · 판 '그 시각에 알림' · 이 기기에 표시 1",
+      rOk && /오전 10시(?: \d+분)? 한솔테크 전화/.test(rText) && /그 시각에 알림/.test(rHead) && rStore === 1, { rText, rHead, rStore })
+    const before = (await shown(page)).length
+    await page.clock.fastForward(20 * MIN)
+    await sleep(1500)
+    const early = (await shown(page)).slice(before).filter((x) => /알려 달라고/.test(x.title))
+    await page.clock.fastForward(11 * MIN)
+    const atOk = await until(page, () => (window.__shown ?? []).some((x) => /알려 달라고 하신 시각/.test(x.title)))
+    const at = (await shown(page)).find((x) => /알려 달라고 하신 시각/.test(x.title))
+    check("A15 D-918 20분 뒤에는 알림 0(30분 전 알림처럼 일찍 뜨지 않음) → 30분이 되면 '알려 달라고 하신 시각 · 오전 10시 m분' · 글 '한솔테크 전화' · 한 번",
+      early.length === 0 && atOk && /^알려 달라고 하신 시각 · 오전 10시(?: \d+분)?$/.test(at?.title ?? '') && at?.body === '한솔테크 전화' && (await shown(page)).filter((x) => /알려 달라고/.test(x.title)).length === 1, { early, at })
     await ctx.close()
   }
 

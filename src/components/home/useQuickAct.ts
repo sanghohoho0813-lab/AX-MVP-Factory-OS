@@ -279,7 +279,7 @@ export function useQuickAct(deps: {
     const cmd = plan.cmd
     const record = depsRef.current.records?.().find((r) => r.id === cmd.clientId)
     if (!record) {
-      setState({ q, result: { kind: 'paste-note', ok: false, title: '그 업체 기록을 읽지 못했어요 — 고객 관리에서 열어 주세요', heard: ['붙여 넣은 글 → 업체 기록'], rows: [], links: [{ label: '고객 관리 열기', path: '/ops/clients' }], aiText: '' }, busy: false })
+      setState({ q, result: { kind: 'paste-note', ok: false, title: '그 업체 기록을 읽지 못했어요 — 고객 관리에서 열어 주세요', heard: [cmd.heard ?? '붙여 넣은 글 → 업체 기록'], rows: [], links: [{ label: '고객 관리 열기', path: '/ops/clients' }], aiText: '' }, busy: false })
       return
     }
     setState({ q, result: null, busy: true })
@@ -295,7 +295,7 @@ export function useQuickAct(deps: {
         ...found.answers.map((a) => ({ label: TALK_LABEL[a.key], value: a.a === 'yes' ? '있음' : '없음', strong: true })),
         ...(found.next ? [{ label: '다음 약속', value: `${md(found.next.date)} ${found.next.text}`, strong: true }] : []),
       ]
-      const heard = ['붙여 넣은 글 → 업체 기록']
+      const heard = [cmd.heard ?? '붙여 넣은 글 → 업체 기록']
       const links = [{ label: '업체 업무 일기 열기', path: `/ops/clients/${encodeURIComponent(record.id)}?tab=journal` }]
       if (!confirmed) {
         pendingAct.current = () => run(q, plan, true)

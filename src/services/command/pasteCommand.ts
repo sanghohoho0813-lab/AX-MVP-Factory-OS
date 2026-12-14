@@ -15,6 +15,8 @@ export interface PasteNote {
   clientId: string
   /** 업무 일기 메모로 남길 원문(명령 줄은 빼고 · 1,500자까지) */
   memo: string
+  /** 판에 보일 '알아들은 것'(없으면 '붙여 넣은 글 → 업체 기록') */
+  heard?: string
 }
 
 export interface PasteCmd {
@@ -163,8 +165,36 @@ export function answerPaste(
   if (ref.want === 'note') {
     if (!client) return null
     const memo = [answer.headline, ...answer.items.map((i) => `- ${i.title}${i.detail ? `: ${i.detail}` : ''}`), ...(answer.next ?? []).map((n) => `- ${n}`)].join('\n').slice(0, 1500)
-    return { items: [], note: { clientId: client, memo }, asked: true, heard: '방금 답 → 업체 기록' }
+    return { items: [], note: { clientId: client, memo, heard: '방금 답 → 업체 기록' }, asked: true, heard: '방금 답 → 업체 기록' }
   }
   const got = pasteCommand(`할 일로 넣어 줘\n${lines.map((l) => `- ${l}`).join('\n')}`, today, clients, aliases, client)
   return got && got.items.length ? { ...got, note: null, heard: `방금 답 → 할 일 ${got.items.length}개` } : null
+}
+
+/* ------------------------------------------------------------------ */
+/* D-919 미팅 · 통화 뒤 한 마디 → 그 업체 기록 판                         */
+/* ------------------------------------------------------------------ */
+
+/** 만나고 · 통화하고 온 말('미팅 끝났어 · 미팅했는데 · 통화했는데 · 방문했어 · 만났는데 · 다녀왔어') */
+const MET =
+  /(?:미팅|회의|상담|통화|방문|면담|전화|얘기|이야기|대화|만남)\s*(?:을|를|은|는|도)?\s*(?:했|하고\s*왔|하고\s*옴|끝났|끝냈|마쳤|나눴|다녀왔)|(?:만났|다녀왔|갔다\s*왔|들렀|뵀|뵈었|만나고\s*왔)/
+/** 들은 것 · 정한 것(전해 들은 말끝 · 약속) — 이게 있어야 기록할 말이다('○○ 통화했어' 만은 할 일 끝내기) */
+const HEARD =
+  /(?:[하]재|자고\s*(?:했|하셨|함)|(?:[는준한된간온있없겠였았었했랬낸든란던]|이)대(?:요)?(?=[\s,.!~]|$)|이래|(?:이|가|하|있|없|되|된)?래(?:요)?(?:\s|$|[,.!~])|기로\s*(?:했|함|하셨|됐)|예정이|계획이|생각이래|생각이시래|원하|원한대|명이래|억이래|만\s*원이래|달라고\s*(?:했|하셨|함)|보내\s*주기로|받기로|주기로|하신대|하셨대|하겠대|한다고\s*(?:했|함|하셨))/
+/** 묻는 말 · 조언 구하는 말 · 시키는 말은 아니다(대화 · 다른 길잡이가 받는다) */
+const DEBRIEF_NOT = /(\?|어떻게|뭐라고|뭘|무엇|왜\s|할까|좋을까|해야\s*(?:돼|해|하나|할까|될까)|어때|맞아|맞나|(?:줘|주세요|줄래|해\s*줘)\s*[.!~]*$|않았|안\s*했|못\s*했)/
+
+/**
+ * D-919 '방금 한솔테크 미팅 끝났어 다음 주 화요일 2차 미팅 하기로 했어 · 다움에너지 대표님이랑 통화했는데 다음 달에 계약하재 · 선한식품 방문했어 직원 25명이래'
+ * — 업체 한 곳 · 만나고/통화하고 온 말 · 들은 것 · 정한 것이 같이 있으면 그 업체 기록 판(붙여 넣은 글의 기록 판과 같은 길 — 원문은 업무 일기 메모 ·
+ * 숫자 · 사정 · 다음 약속은 talkFound/applyTalk · 한 번 누르게). 예전에는 AI 로 가서 답만 받았다.
+ */
+export function debriefCommand(text: string, clients: readonly NamedClient[], aliases: Readonly<Record<string, string>> = {}, focusId: string | null = null): PasteCmd | null {
+  const t = String(text ?? '').replace(/\s+/g, ' ').trim()
+  if (t.length < 10 || t.length > 400 || /\n/.test(String(text ?? ''))) return null
+  if (!MET.test(t) || !HEARD.test(t) || DEBRIEF_NOT.test(t)) return null
+  const ids = findClients(t, clients, aliases)
+  const clientId = ids.length === 1 ? ids[0] : ids.length === 0 && focusId ? focusId : null
+  if (!clientId) return null
+  return { items: [], note: { clientId, memo: t.slice(0, 1500), heard: '만나고 온 말 → 업체 기록' }, asked: true, heard: '만나고 온 말 → 업체 기록' }
 }

@@ -48,7 +48,12 @@ export interface NotifyInput {
   brief: { title: string; quiet: boolean } | null
   /** D-909 다 된 맡긴 일(goalsOf 가 다 됐다고 본 것 — 아직 할 일을 안 끝냄) — 하루 한 번씩 알린다 */
   goalsDone?: readonly { entryId: string; name: string; text: string }[]
+  /** D-918 알려 달라고 한 할 일 id(이 기기 표시 — remindAt) — 그 시각에 알린다(n분 전이 아니라 · n분 전을 꺼 두어도) */
+  remindIds?: ReadonlySet<string>
 }
+
+/** D-918 알려 달라고 한 할 일 — 그 시각부터 이 동안(앱을 조금 늦게 열어도) */
+export const REMIND_WINDOW_MIN = 10
 
 /** 한 번에 띄우는 알림 수(처음 켰을 때 줄줄이 뜨지 않게) */
 export const NOTIFY_MAX_AT_ONCE = 3
@@ -160,7 +165,8 @@ export function planNotices(inp: NotifyInput): NotifyItem[] {
 
   // ② 시각을 적은 오늘 할 일 · 업체 약속 — n분 전
   const ahead = pref.ahead
-  if (ahead > 0) {
+  const remindIds = inp.remindIds ?? new Set<string>()
+  if (ahead > 0 || remindIds.size > 0) {
     const names = new Map(inp.clients.map((c) => [c.id, c.companyName]))
     const due: (NotifyItem & { clock: number })[] = []
     const taken = new Set<string>()
@@ -171,15 +177,25 @@ export function planNotices(inp: NotifyInput): NotifyItem[] {
       const clock = todoClock(e.content)
       if (clock === null) continue
       if (e.clientId) taken.add(`${e.clientId}:${clock}`)
-      if (!inWindow(clock) || fresh(stamp(e.updatedAt || e.createdAt), clock)) continue
       const id = `todo:${e.id}:${today}:${clock}`
+      // D-918 알려 달라고 한 할 일 — 그 시각에(그 시각 전에 넣은 것만 · 지난 시각에 적은 기록은 알리지 않는다)
+      if (remindIds.has(e.id)) {
+        const made = stamp(e.createdAt || e.updatedAt)
+        if (nowMin < clock || nowMin >= clock + REMIND_WINDOW_MIN || !(made > 0 && made < atToday(now, clock)) || sent.has(id)) continue
+        const rest = withoutClock(e.content) || '할 일'
+        const name = e.clientId ? (names.get(e.clientId) ?? '') : ''
+        const who = name && !squash(rest).includes(squash(name)) ? ` · ${name}` : ''
+        due.push({ id, title: `알려 달라고 하신 시각 · ${clockLabel(clock)}`, body: lockSafe(`${rest}${who}`).slice(0, 80), url: '/', tag: `axmvp-todo-${e.id}`, clock })
+        continue
+      }
+      if (ahead <= 0 || !inWindow(clock) || fresh(stamp(e.updatedAt || e.createdAt), clock)) continue
       if (sent.has(id)) continue
       const rest = withoutClock(e.content) || '할 일'
       const name = e.clientId ? (names.get(e.clientId) ?? '') : ''
       const who = name && !squash(rest).includes(squash(name)) ? ` · ${name}` : ''
       due.push({ id, title: `${clock - nowMin}분 뒤 · ${clockLabel(clock)}`, body: lockSafe(`${rest}${who}`).slice(0, 80), url: '/', tag: `axmvp-todo-${e.id}`, clock })
     }
-    for (const c of inp.clients) {
+    for (const c of ahead > 0 ? inp.clients : []) {
       if (c.archivedAt || !c.nextAction || c.nextActionDueDate !== today) continue
       const meet = meetClock(c.nextAction)
       if (!meet || taken.has(`${c.id}:${meet.clock}`)) continue

@@ -126,6 +126,33 @@ try {
     await page.getByTestId('home-ask-send').click()
     await page.waitForTimeout(1500)
     check('P5 이야기 글은 붙여 넣기로 가로채지 않음(보통 물음 — AI 로) · 390 넘침 0 · 화면 오류 0', ai > beforeAi && (await overflowX(page)) <= 0 && errors.length === 0, { ai, beforeAi, errors })
+    // D-919 미팅 · 통화 뒤 한 마디 → 그 업체 기록 판(AI 0 · 한 번 누르게)
+    const daum0 = await client(page, 'cli_daum')
+    const before6 = await ids(page)
+    const ai6 = ai
+    await page.getByTestId('home-ask-input').fill('다움에너지 대표님이랑 통화했는데 직원 32명이래 다음 주 화요일 2차 미팅 하기로 했어')
+    await page.getByTestId('home-ask-send').click()
+    await page.waitForFunction(() => /기록에 남길까요/.test(document.querySelector('[data-testid="home-quick-card"]')?.textContent ?? ''), null, { timeout: 8000 })
+    const card6 = await page.getByTestId('home-quick-card').innerText()
+    check("P6 D-919 '다움에너지 대표님이랑 통화했는데 직원 32명이래 다음 주 화요일 2차 미팅 하기로 했어' → '다움에너지 기록에 남길까요?' · 직원 32명 · 다음 약속 12/22 · 누르기 전 바뀐 것 0 · AI 0",
+      /다움에너지 기록에 남길까요/.test(card6) && /32명/.test(card6) && /12\/22/.test(card6) && (await ids(page)).length === before6.length && ai === ai6, { card6, ai, ai6 })
+    if (SHOTS) {
+      await hideToasts(page)
+      await page.getByTestId('home-quick').screenshot({ path: path.join(SHOTS, 'debrief-390.png') })
+    }
+    await page.locator('[data-testid="home-quick-card"] [data-testid="cmd-action"]').first().click()
+    await page.waitForFunction(() => /기록에 남겼어요/.test(document.querySelector('[data-testid="home-quick-card"]')?.textContent ?? ''), null, { timeout: 8000 })
+    const note6 = (await journal(page)).find((e) => !before6.includes(e.id) && e.entryType === 'note')
+    const daum1 = await client(page, 'cli_daum')
+    check("P7 D-919 [기록에 남기기] → 업무 일기 메모(다움에너지 · 한 말 그대로) · 다음 할 일 12/22 · 칸이 바뀜",
+      !!note6 && note6.clientId === 'cli_daum' && /통화했는데 직원 32명이래/.test(note6.content) && daum1.nextActionDueDate === '2026-12-22' && JSON.stringify(daum1) !== JSON.stringify(daum0),
+      { note: note6?.content, next: [daum1.nextAction, daum1.nextActionDueDate] })
+    // '○○ 통화했어' 만은 예전처럼 할 일 끝내기 쪽(기록 판 0)
+    await page.getByTestId('home-ask-input').fill('다움에너지 통화했어')
+    await page.getByTestId('home-ask-send').click()
+    await page.waitForTimeout(1200)
+    const quick8 = await page.locator('[data-testid="home-quick"]').innerText().catch(() => '')
+    check("P8 D-919 '다움에너지 통화했어' 만은 기록 판으로 가로채지 않음(예전 그대로) · 390 넘침 0 · 화면 오류 0", !/기록에 남길까요/.test(quick8) && (await overflowX(page)) <= 0 && errors.length === 0, { quick8: quick8.slice(0, 120), errors })
     await ctx.close()
   }
 

@@ -13,6 +13,8 @@ import { errorText } from '../../lib/errorText'
 import { useToast } from '../ui/toastContext'
 import { readVoiceTodoMode } from '../../lib/voiceTodoPref'
 import { speakResult } from '../../lib/speakPref'
+import { notifyPermission, readNotifyPref } from '../../lib/notifyPref'
+import { markRemind } from '../../services/notify/remindAt'
 import { forgetUndo, rememberUndo } from '../../services/command/lastUndo'
 import type { JournalEntry } from '../../types/bridge'
 import type { CmdItem } from './TodoCommandCard'
@@ -22,6 +24,13 @@ export interface TodoCmdState {
   items: CmdItem[]
   saved: JournalEntry[]
   busy: boolean
+}
+
+/** D-918 알려 달라고 한 줄이 있으면 — 이 기기 알림이 켜졌는지 한 마디(꺼져 있으면 할 일로만 들어간다) */
+function remindNote(items: readonly CmdItem[], today: string): string {
+  const timed = items.filter((it) => it.remind && it.date === today && /^(?:(?:오전|오후|아침|저녁|낮|밤|새벽)\s)?\d{1,2}시/.test(it.content))
+  if (!timed.length) return ''
+  return readNotifyPref().on && notifyPermission() === 'granted' ? ' · 그 시각에 이 기기로 알려 드려요' : ' · 알림이 꺼져 있어 할 일로만 넣었어요(설정 › 먼저 알려 주기)'
 }
 
 export function useTodoCommand(onRecorded?: () => void) {
@@ -48,6 +57,8 @@ export function useTodoCommand(onRecorded?: () => void) {
     const today = todayLocalDate()
     const made: JournalEntry[] = []
     const left: CmdItem[] = []
+    // D-918 알려 달라고 한 줄 — 넣은 할 일 id 를 이 기기에 표시(그 시각에 알린다)
+    const remindMade: string[] = []
     let failure: unknown = null
     for (const it of items) {
       if (failure) {
@@ -58,15 +69,15 @@ export function useTodoCommand(onRecorded?: () => void) {
       const dates = it.daily ? [it.date || today] : todoDates(it, today)
       for (let j = 0; j < dates.length; j += 1) {
         try {
-          made.push(
-            await createJournalEntry(auth?.currentWorkspaceId ?? null, auth?.session?.user.id ?? null, {
-              entryType: 'follow_up',
-              entryDate: today,
-              content: it.content.trim(),
-              clientId: it.kind === 'work' ? it.clientId : null,
-              ...draftFields({ kind: it.kind, daily: it.daily, dueDate: dates[j] }),
-            }),
-          )
+          const entry = await createJournalEntry(auth?.currentWorkspaceId ?? null, auth?.session?.user.id ?? null, {
+            entryType: 'follow_up',
+            entryDate: today,
+            content: it.content.trim(),
+            clientId: it.kind === 'work' ? it.clientId : null,
+            ...draftFields({ kind: it.kind, daily: it.daily, dueDate: dates[j] }),
+          })
+          made.push(entry)
+          if (it.remind) remindMade.push(entry.id)
         } catch (e) {
           failure = e
           // 못 넣은 날짜부터 남긴다(다시 누르면 그 날짜부터)
@@ -75,6 +86,7 @@ export function useTodoCommand(onRecorded?: () => void) {
         }
       }
     }
+    markRemind(remindMade)
     if (made.length) onRecorded?.()
     if (failure) {
       // 넣은 것은 그대로 · 못 넣은 줄만 판에 남긴다(다시 누르면 그 줄만)
@@ -84,7 +96,7 @@ export function useTodoCommand(onRecorded?: () => void) {
     }
     const all = [...cmd.saved, ...made]
     setCmd({ ...cmd, items, saved: all, busy: false })
-    showToast(`할 일 ${all.length}개를 넣었어요 · ${todoCommandSummary(items, today)}`)
+    showToast(`할 일 ${all.length}개를 넣었어요 · ${todoCommandSummary(items, today)}${remindNote(items, today)}`)
     speakResult(`할 일 ${all.length}개를 넣었어요. ${items.map((i) => i.content).slice(0, 3).join(', ')}`)
     // D-769 '방금 거 취소해 줘' — 넣은 할 일을 지우고 판을 닫는다
     rememberUndo(`할 일 ${all.length}개 넣기`, async () => {

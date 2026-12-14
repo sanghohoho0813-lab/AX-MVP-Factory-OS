@@ -5541,5 +5541,80 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   check("D-917 길잡이 — '이거 할 일로 넣어 줘' 는 할 일 한 줄('이거')이 아니라 앞선 답 가리키기", plan?.kind === 'answer-ref', JSON.stringify(plan))
 }
 
+// ---------------------------------------------------------------- D-918 '30분 뒤에 · 이따 5시에 … 알려 줘' — 그 시각에 알림
+{
+  const T = '2026-12-14'
+  const cl = [{ id: 'cli_hansol', companyName: '한솔테크(주)' }, { id: 'cli_daum', companyName: '다움에너지' }]
+  const now = 13 * 60 + 12
+  const one = (q: string, n: number | null = now) => {
+    const r = todoCommand(q, T, cl, {}, n ?? undefined)
+    return r ? r.map((i) => `${i.date.slice(5)}${i.remind ? '🔔' : ''} ${i.content}${i.clientId ? ` [${i.clientId}]` : ''}`).join(' | ') : 'null'
+  }
+  const said: [string, string][] = [
+    ['30분 뒤에 한솔테크 전화하라고 알려 줘', '12-14🔔 오후 1시 42분 한솔테크 전화 [cli_hansol]'],
+    ['1시간 뒤에 알려 줘 세금계산서 발행', '12-14🔔 오후 2시 12분 세금계산서 발행'],
+    ['1시간 반 뒤에 세무사 통화 알려 줘', '12-14🔔 오후 2시 42분 세무사 통화'],
+    ['2시간 후에 견적서 보내라고 알려 줘', '12-14🔔 오후 3시 12분 견적서 보내기'],
+    ['10분 있다가 알려 줘 물 마시기', '12-14🔔 오후 1시 22분 물 마시기'],
+    ['이따 5시에 다움에너지 전화 알려 줘', '12-14🔔 오후 5시 다움에너지 전화 [cli_daum]'],
+    ['이따 9시에 운동하라고 알려 줘', '12-14🔔 오후 9시 운동'],
+    ['12시간 뒤에 알려 줘 약 먹기', '12-15🔔 오전 1시 12분 약 먹기'],
+    ['금요일마다 이번 주 정리해 달라고 알려 줘', '12-18🔔 이번 주 정리'],
+    ['30분 뒤에 회의 넣어 줘', '12-14 오후 1시 42분 회의'],
+    // 받지 않는 것 — 묻는 말 · 번호 · 일정 묻기 · 시각 + 분 뒤가 아닌 말
+    ['30분 뒤에 뭐 해', 'null'],
+    ['1시간 뒤에 몇 시야', 'null'],
+    ['3시에 뭐 있는지 알려 줘', 'null'],
+    ['오늘 3시 일정 알려 줘', 'null'],
+    ['한솔테크 전화번호 알려 줘', 'null'],
+  ]
+  const bad = said.filter(([q, w]) => one(q) !== w).map(([q, w]) => `${q} → ${one(q)} (기대 ${w})`)
+  check(`D-918 몇 분 뒤 · 이따 알려 줘 ${said.length}가지 — 지금(오후 1시 12분) + 그만큼 → 할 일 글 맨 앞 시각 · 알림 표시 · 자정을 넘으면 내일 · '해 달라고' 는 떼고 / 묻는 말 · 번호 · 일정 묻기는 받지 않음`, bad.length === 0, bad.join(' / '))
+  check("D-918 지금 시각을 모르면 '30분 뒤' 를 시각으로 바꾸지 않음(엉뚱한 시각에 넣지 않게)", one('30분 뒤에 한솔테크 전화하라고 알려 줘', null) === '12-14🔔 30분 뒤에 한솔테크 전화 [cli_hansol]', one('30분 뒤에 한솔테크 전화하라고 알려 줘', null))
+  const p = planCommand('30분 뒤에 한솔테크 전화하라고 알려 줘', { today: T, clients: cl, nowMin: now } as never) as { kind: string; items?: { content: string }[] } | null
+  check('D-918 길잡이도 같은 시각(ctx.nowMin)', p?.kind === 'todo' && p.items?.[0]?.content === '오후 1시 42분 한솔테크 전화', JSON.stringify(p))
+
+  // 알림 — 알려 달라고 한 할 일은 그 시각에(30분 전이 아니라 · n분 전을 꺼 두어도)
+  const D = '2026-12-14'
+  const at = (h: number, m: number) => new Date(2026, 11, 14, h, m)
+  const ent = (id: string, content: string, made: Date, extra: Record<string, unknown> = {}) => ({ id, workspaceId: null, ownerId: null, entryDate: D, entryType: 'follow_up', content, clientId: null, projectId: null, serviceKey: null, dueDate: D, pinned: false, completed: false, completedAt: null, createdAt: made.toISOString(), updatedAt: made.toISOString(), ...extra }) as unknown as JournalEntry
+  const es = [ent('r1', '오후 1시 42분 한솔테크 전화', at(13, 12), { clientId: 'cli_hansol' }), ent('r2', '오후 1시 20분 지난 기록', at(13, 30)), ent('n1', '오후 1시 50분 보통 할 일', at(9, 0))]
+  const rem = new Set(['r1', 'r2'])
+  const on = { ...NOTIFY_DEFAULT, on: true }
+  const ids = (h: number, m: number, pref = on) => planNotices({ now: at(h, m), today: D, entries: es, clients: [], pref, sent: new Set(), brief: null, remindIds: rem }).map((x) => `${x.id.split(':')[1]}${/알려 달라고/.test(x.title) ? '🔔' : ''}`).join(',')
+  check("D-918 알림 — 알려 달라고 한 할 일은 그 시각 전(1시 20분 · 1시 41분)엔 0 · 1시 42분 ~ 51분에 '알려 달라고 하신 시각' 한 번 · 보통 할 일은 예전처럼 30분 전 · 지난 시각에 적은 기록은 알리지 않음",
+    ids(13, 20) === 'n1' && ids(13, 41) === 'n1' && ids(13, 42) === 'r1🔔,n1' && ids(13, 51) === 'r1🔔' && ids(13, 52) === '',
+    [ids(13, 20), ids(13, 41), ids(13, 42), ids(13, 51), ids(13, 52)].join(' / '))
+  check("D-918 'n분 전 알림' 을 꺼 두어도(0) 알려 달라고 한 할 일은 그 시각에", ids(13, 45, { ...on, ahead: 0 }) === 'r1🔔', ids(13, 45, { ...on, ahead: 0 }))
+}
+
+// ---------------------------------------------------------------- D-919 미팅 · 통화 뒤 한 마디 → 그 업체 기록 판
+{
+  const cl = [{ id: 'cli_hansol', companyName: '한솔테크(주)' }, { id: 'cli_daum', companyName: '다움에너지' }, { id: 'cli_seon', companyName: '선한식품' }]
+  const kind = (q: string, focus?: string) => {
+    const p = planCommand(q, { today: '2026-12-14', clients: cl, focusClientId: focus } as never) as { kind: string; cmd?: { note?: { clientId: string } | null; items?: unknown[] } } | null
+    if (!p) return 'null'
+    return p.kind === 'paste' ? `기록 ${p.cmd?.note?.clientId ?? '-'}${p.cmd?.items?.length ? ` + 할 일 ${p.cmd.items.length}` : ''}` : p.kind
+  }
+  const said: [string, string][] = [
+    ['방금 한솔테크 미팅 끝났어 다음 주 화요일 2차 미팅 하기로 했어', '기록 cli_hansol'],
+    ['한솔테크 미팅했는데 재무제표 보내 주기로 했어', '기록 cli_hansol'],
+    ['다움에너지 대표님이랑 통화했는데 다음 달에 계약하재', '기록 cli_daum'],
+    ['선한식품 오늘 방문했어 직원 25명이래', '기록 cli_seon'],
+    ['한솔테크 대표님 만났는데 내년에 청년 2명 뽑는대', '기록 cli_hansol'],
+    ['한솔테크 담당자랑 통화했는데 서류는 다음 주에 보내 준대', '기록 cli_hansol'],
+    // 받지 않는 것 — 들은 것 없는 '했어'(할 일 끝내기) · 묻는 말 · 시키는 말 · 업체가 둘 · 안 했다는 말
+    ['한솔테크 통화했어', 'todo-edit'],
+    ['한솔테크 미팅했는데 어떻게 해야 돼', 'null'],
+    ['다움에너지 통화했는데 계약하재 어떻게 생각해?', 'null'],
+    ['한솔테크 미팅 안 했어', 'null'],
+    ['한솔테크랑 다움에너지 미팅했는데 둘 다 계약하재', 'null'],
+    ['미팅했는데 다음 달에 계약하재', 'null'],
+  ]
+  const bad = said.filter(([q, w]) => kind(q) !== w).map(([q, w]) => `${q} → ${kind(q)} (기대 ${w})`)
+  check(`D-919 만나고 온 한 마디 ${said.length}가지 — 업체 한 곳 + 만남 · 통화 + 들은 것 · 정한 것('하재 · 이래 · 뽑는대 · 하기로 했어')이면 그 업체 기록 판 / '○○ 통화했어' 만 · 묻는 말 · 업체 둘 · 안 했다는 말은 받지 않음`, bad.length === 0, bad.join(' / '))
+  check('D-919 업체 이름을 안 말한 말은 고른 업체로', kind('미팅했는데 다음 달에 계약하재', 'cli_daum') === '기록 cli_daum', kind('미팅했는데 다음 달에 계약하재', 'cli_daum'))
+}
+
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)
