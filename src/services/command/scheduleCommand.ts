@@ -8,6 +8,8 @@ import type { JournalEntry } from '../../types/bridge'
 import { dailyDoneOn, isDailyTodo } from '../journalKind'
 import { dateOfTalk } from '../homeAsk/homeTalk'
 import { josa } from '../../lib/josa'
+import { KR_PUBLIC_HOLIDAYS } from '../krHolidays'
+import { clockLabel, clockOf, meetClock, todoClock, withoutClock } from '../notify/notifyPlan'
 import type { CommandResult, CommandRow } from './types'
 
 export interface ScheduleQuery {
@@ -31,7 +33,14 @@ export interface ScheduleQuery {
   prep?: boolean
   /** D-867 구독 고객이면 닫힌 길(말하기 대본)을 내밀지 않는다 — 길잡이가 붙인다 */
   basic?: boolean
+  /**
+   * D-936 빈 시간 묻기 — '내일 3시에 시간 돼? · 목요일 오후 비어? · 이번 주 언제 비어?'
+   * at = 물은 시각(하루 안의 분) · part = 물은 때(오전 · 점심 · 오후 · 저녁) · 둘 다 없으면 그날(그 주) 빈 때 · now = 오늘이면 지금 시각(길잡이가 붙인다)
+   */
+  free?: { at?: number; part?: FreePart; now?: number }
 }
+
+export type FreePart = 'am' | 'lunch' | 'pm' | 'eve'
 
 const ASK = /(일정|할\s*일|할일|스케줄|약속|미팅|해야\s*(?:할|될)\s*(?:거|것|일))/
 const WHAT = /(뭐|뭘|무엇|있어|있나|있니|있지|없지|없나|없니|알려|보여|정리|몇\s*(?:개|건|시)|어때|확인|읽어|말해|브리핑)/
@@ -92,6 +101,78 @@ const KEY_TIME = /(까지|부터|동안|마다|오늘|내일|모레|어제|그�
 /** 낱말이 아닌 것 — 때 · 양 · 꾸미는 말 · 다른 갈래(중요 표시 색 · 개인 일정 · 세금 신고 날짜는 여기서 거르지 않는다) */
 const KEY_STOP = /^(미룬|남은|밀린|늦은|끝낸|끝난|못한|안한|놓친|빠진|급한|새로운|같은|보낸|받은|잡힌|잡은|정한|있는|없는|하는|해야할|전부|나머지|오늘|내일|모레|글피|이번|다음|지난|저번|남은|밀린|늦은|매일|전체|모든|모두|내|우리|새|다른|중요|중요한|급한|개인|회사|고객|업체|거래처|오전|오후|저녁|아침|점심|주말|월말|연말|연초|앞으로|최근|요즘|무슨|어떤|어느|올해|내년|금주|주간|업무|작업|세금|신고|납부|빨간색|빨강|주황색|주황|파란색|파랑|초록색|초록|노란색|\d+월|\d+일|[월화수목금토일]요일)$/
 
+/* ------------------------------------------------------------------ */
+/* D-936 빈 시간 묻기 — '내일 3시에 시간 돼? · 목요일 오후 비어? · 이번 주 언제 비어?'                */
+/* 일정 화면 · 오늘 목록과 같은 기록(할 일 글 맨 앞 시각 · 업체 약속 끝 시각)을 읽기만 한다 — 약속을 넣지 않는다 */
+/* ------------------------------------------------------------------ */
+
+const FREE_DAY = '((?:(?:이번|다음|담)\\s*주\\s*)?[월화수목금토일]요일|(?:이번|다음|담)\\s*주|오늘|내일|모레|글피|(?:(?:19|20)\\d{2}\\s*년\\s*)?\\d{1,2}\\s*월\\s*\\d{1,2}\\s*일|(?:[12]\\d|3[01]|[1-9])\\s*일)'
+const FREE_PART = '(오전|오후|저녁|아침|점심|밤|낮)'
+const FREE_CLOCK = '(?:(오전|오후|저녁|아침|낮|밤)\\s*)?(\\d{1,2})\\s*시(?!간)(?:\\s*(반|(\\d{1,2})\\s*분))?'
+/** 비었냐 · 시간 되냐 · 잡아도 되냐 — 이 말만으로 빈 시간을 묻는다 */
+const FREE_STRONG =
+  '(?:(?:일정|시간|스케줄)\\s*(?:이|은)?\\s*)?(?:비어\\s*있(?:어|나|니|지|을까)|비어|비었(?:어|나|니|지)|비나|한가해|한가하지|한가한가|한가할까|시간\\s*(?:돼|되나|되지|될까|있어|있나|있을까|괜찮아|괜찮나|나)|여유\\s*있(?:어|나|지|을까)|(?:미팅|약속|통화|상담|회의|일정)\\s*(?:잡아도\\s*(?:돼|되나|될까|괜찮아)|잡을\\s*수\\s*있(?:어|나|을까)|넣어도\\s*(?:돼|되나|될까)|가능해|가능할까|돼|되나|괜찮아))'
+/** '가능해 · 괜찮아' 는 시각 · 때를 같이 말했을 때만('오늘 괜찮아?' 는 안부일 수 있다) */
+const FREE_WEAK = '(?:가능해|가능할까|괜찮아|괜찮나|돼|되나)'
+const FREE_ONE = new RegExp(`^(?:${FREE_DAY}(?:에는|에|은|는|엔|중에)?\\s*)?(?:${FREE_PART}(?:에는|에|엔|은|는)?\\s*)?(?:${FREE_CLOCK}(?:에는|에|쯤에|쯤|은|는)?\\s*)?(${FREE_STRONG}|${FREE_WEAK})(?:요)?\\s*\\??$`)
+/** '이번 주 언제 비어 · 다음 주 무슨 요일 시간 돼 · 비는 날 있어 · 미팅 잡을 수 있는 날 언제야' */
+const FREE_WHEN = new RegExp(`^(?:(이번|다음|담)\\s*주(?:에는|에|엔|중에|중)?\\s*)?(?:언제|며칠|무슨\\s*요일|어느\\s*날|몇\\s*일)(?:이|에|가|이나)?\\s*(?:${FREE_STRONG}|${FREE_WEAK})(?:요)?\\s*\\??$`)
+const FREE_NOUN = /^(?:(이번|다음|담)\s*주(?:에는|에|엔|중에|중)?\s*)?(?:비는|빈|한가한|시간\s*(?:되는|나는|있는)|여유\s*있는|(?:미팅|약속|통화|상담|회의)\s*(?:잡을|할|넣을)\s*(?:수\s*있는|만한))\s*(날|요일|시간|때)\s*(?:은|이|가)?\s*(?:있어|있나|있을까|언제(?:야|예요)?|뭐야|알려\s*줘|보여\s*줘|찾아\s*줘|있으면\s*알려\s*줘)\s*\??$/
+
+/** '점심 약속 있어? · 내일 저녁에 일정 없어? · 오전에 미팅 잡혀 있어?' — 그 때에 잡힌 일 · 빈 때 */
+const FREE_PART_ASK = new RegExp(`^(?:${FREE_DAY}(?:에는|에|은|는|엔)?\\s*)?${FREE_PART}(?:에는|에|엔|은|는)?\\s*(?:약속|미팅|일정|스케줄)(?:이|은|는)?\\s*(?:있어|없어|있나|없나|있니|없니|있지|없지|잡혀\\s*있어|잡혔어)(?:요)?\\s*\\??$`)
+
+const PART_OF: Record<string, FreePart> = { 오전: 'am', 아침: 'am', 점심: 'lunch', 낮: 'pm', 오후: 'pm', 저녁: 'eve', 밤: 'eve' }
+
+function weekSpan(today: string, next: boolean): { from: string; to: string; label: string } {
+  const dow = new Date(`${today}T00:00:00Z`).getUTCDay()
+  const monday = plus(today, (next ? 7 : 0) - ((dow + 6) % 7))
+  return next ? { from: monday, to: plus(monday, 6), label: '다음 주' } : { from: today, to: plus(monday, 6), label: '이번 주' }
+}
+
+const DOW = ['일', '월', '화', '수', '목', '금', '토']
+const dayLabelOf = (d: string, today: string): string =>
+  d === today ? '오늘' : d === plus(today, 1) ? '내일' : d === plus(today, 2) ? '모레' : `${Number(d.slice(5, 7))}/${Number(d.slice(8))} (${DOW[new Date(`${d}T00:00:00Z`).getUTCDay()]})`
+
+/** 빈 시간을 묻는 말이면 그 날 · 그 주 + 물은 시각 · 때 — 아니면 null */
+export function freeQuery(text: string, today: string): ScheduleQuery | null {
+  const t = String(text ?? '').trim()
+  if (t.length > 34) return null
+  const one = FREE_ONE.exec(t)
+  if (one) {
+    const [, day, partWord, clockWord, hh, half, mm, verb] = one
+    if (!day && !partWord && !hh) return null
+    // '가능해 · 괜찮아 · 돼' 만으로는 시각이나 때를 같이 말했을 때만
+    if (new RegExp(`^${FREE_WEAK}$`).test(verb) && !partWord && !hh) return null
+    const part = partWord ? PART_OF[partWord] : undefined
+    const at = hh ? clockOf(clockWord ?? (partWord === '점심' ? '낮' : partWord), Number(hh), half === '반' ? 30 : mm ? Number(mm) : 0) : null
+    if (hh && at === null) return null
+    const free = at !== null ? { at } : part ? { part } : {}
+    if (day && /^(?:이번|다음|담)\s*주$/.test(day)) return { ...weekSpan(today, !day.startsWith('이번')), free }
+    const d0 = !day || day === '오늘' ? today : dateOfTalk(`${day}에`, today)
+    if (!d0 || d0 < today) return null
+    return { from: d0, to: d0, label: dayLabelOf(d0, today), free }
+  }
+  const partAsk = FREE_PART_ASK.exec(t)
+  if (partAsk) {
+    const [, day, partWord] = partAsk
+    const free = { part: PART_OF[partWord] }
+    if (day && /^(?:이번|다음|담)\s*주$/.test(day)) return null
+    const d0 = !day || day === '오늘' ? today : dateOfTalk(`${day}에`, today)
+    if (!d0 || d0 < today) return null
+    return { from: d0, to: d0, label: dayLabelOf(d0, today), free }
+  }
+  const when = FREE_WHEN.exec(t)
+  if (when) return when[1] ? { ...weekSpan(today, when[1] !== '이번'), free: {} } : { from: today, to: plus(today, 13), label: '앞으로 2주', free: {} }
+  const noun = FREE_NOUN.exec(t)
+  if (noun) {
+    if (noun[1]) return { ...weekSpan(today, noun[1] !== '이번'), free: {} }
+    // 때를 말하지 않은 '비는 시간 있어' 는 오늘 · '비는 날 언제야' 는 앞으로 2주
+    return /^(?:시간|때)$/.test(noun[2]) ? { from: today, to: today, label: '오늘', free: {} } : { from: today, to: plus(today, 13), label: '앞으로 2주', free: {} }
+  }
+  return null
+}
+
 export function prepQuery(text: string, today: string): ScheduleQuery | null {
   const t = String(text ?? '').replace(/\s+/g, ' ').trim().replace(/[.!~]+$/, '').trim()
   if (t.length < 5 || t.length > 30) return null
@@ -130,6 +211,11 @@ export function scheduleQuery(text: string, today: string): ScheduleQuery | null
   {
     const marked = markQuery(t, today)
     if (marked) return marked
+  }
+  // D-936 빈 시간 묻기 — '내일 3시에 시간 돼? · 목요일 오후 비어? · 이번 주 언제 비어?'(전에는 못 읽거나 그날 목록 전체를 냈다)
+  {
+    const free = freeQuery(t, today)
+    if (free) return free
   }
   // D-882 낱말로 묻는 일정 — '세무사 일정 뭐 있어 · 은행 관련 할 일 뭐 있어 · 이번 주 미팅 일정 알려 줘'
   //   전에는 낱말을 버리고 **오늘 일정 전체**를 냈다. 글에 그 낱말이 든 남은 할 일 · 다음 약속만(때를 말했으면 그 기간 것만)
@@ -260,8 +346,198 @@ export interface ScheduleClient {
   archivedAt?: string | null
 }
 
+/* D-936 빈 시간 한 장 ------------------------------------------------ */
+
+/** 일하는 때(빈 때를 셀 때) — 오전 9시 ~ 오후 6시 */
+const WORK_FROM = 540
+const WORK_TO = 1080
+/** 끝 시각을 안 적은 약속은 한 시간으로 본다 */
+const SLOT_MIN = 60
+const PART_SPAN: Record<FreePart, { from: number; to: number; word: string }> = {
+  am: { from: 0, to: 720, word: '오전' },
+  lunch: { from: 690, to: 810, word: '점심' },
+  pm: { from: 720, to: 1080, word: '오후' },
+  eve: { from: 1050, to: 1440, word: '저녁' },
+}
+const RANGE_END = /^[^~∼]{1,16}[~∼]\s*(?:(오전|오후|저녁|아침|낮|밤|새벽)\s*)?(\d{1,2})\s*시(?:\s*(반|(\d{1,2})\s*분))?/
+
+interface FreeSlot {
+  at: number
+  end: number
+  text: string
+}
+
+/** 그날 시각을 정한 일(할 일 글 맨 앞 시각 · 업체 약속 끝 시각 · 시각 있는 매일 할 일) + 시각 없는 일 수 */
+function slotsOn(d: string, entries: readonly JournalEntry[], clients: readonly ScheduleClient[], today: string, name: Map<string, string>): { timed: FreeSlot[]; untimed: number } {
+  const timed: FreeSlot[] = []
+  let untimed = 0
+  const who = (e: JournalEntry) => (e.clientId && name.get(e.clientId) && !e.content.includes(name.get(e.clientId) ?? '') ? ` · ${name.get(e.clientId)}` : '')
+  const push = (content: string, extra: string): boolean => {
+    const at = todoClock(content)
+    if (at === null) return false
+    const r = RANGE_END.exec(content)
+    const endRaw = r ? clockOf(r[1], Number(r[2]), r[3] === '반' ? 30 : r[4] ? Number(r[4]) : 0) : null
+    timed.push({ at, end: endRaw !== null && endRaw > at ? endRaw : at + SLOT_MIN, text: `${withoutClock(content) || content}${extra}` })
+    return true
+  }
+  for (const e of entries) {
+    if (e.entryType !== 'follow_up') continue
+    if (isDailyTodo(e)) {
+      // 매일 하는 일은 시각을 적어 둔 것만(오늘 이미 한 것은 뺌)
+      if (!(d === today && dailyDoneOn(e, today))) push(e.content, ' · 매일')
+      continue
+    }
+    if (e.completed || e.dueDate !== d) continue
+    if (!push(e.content, who(e))) untimed += 1
+  }
+  for (const c of clients) {
+    if (c.archivedAt || !c.nextAction || c.nextActionDueDate !== d) continue
+    const m = meetClock(c.nextAction)
+    if (m) timed.push({ at: m.clock, end: m.clock + SLOT_MIN, text: `${c.companyName} · ${m.base}` })
+    else untimed += 1
+  }
+  timed.sort((a, b) => a.at - b.at)
+  return { timed, untimed }
+}
+
+/** 일하는 때 안의 빈 때(한 시간 넘게 빈 곳) — [시작, 끝] */
+function gapsOf(timed: readonly FreeSlot[], from: number, to: number): [number, number][] {
+  const out: [number, number][] = []
+  let cur = from
+  for (const s of timed) {
+    if (s.end <= cur) continue
+    if (s.at >= to) break
+    if (s.at - cur >= SLOT_MIN) out.push([cur, Math.min(s.at, to)])
+    cur = Math.max(cur, s.end)
+  }
+  if (to - cur >= SLOT_MIN) out.push([cur, to])
+  return out
+}
+
+const spanText = ([a, b]: [number, number]): string => {
+  const left = clockLabel(a)
+  const right = clockLabel(b)
+  // '오후 1시 ~ 오후 6시' → '오후 1시 ~ 6시'(같은 때 말은 한 번)
+  const sameWord = left.split(' ')[0] === right.split(' ')[0]
+  return `${left} ~ ${sameWord ? right.split(' ').slice(1).join(' ') : right}`
+}
+
+const holidayOn = (d: string): string | null => KR_PUBLIC_HOLIDAYS[Number(d.slice(0, 4))]?.find((h) => h.date === d)?.name ?? null
+
+function freeAnswer(q: ScheduleQuery, entries: readonly JournalEntry[], clients: readonly ScheduleClient[], today: string): CommandResult {
+  const name = new Map(clients.map((c) => [c.id, c.companyName]))
+  const free = q.free ?? {}
+  const links = [{ label: '일정에서 보기', path: '/ops/calendar' }]
+  const slotRow = (s: FreeSlot): CommandRow => ({ label: s.end - s.at === SLOT_MIN ? clockLabel(s.at) : spanText([s.at, s.end]), value: s.text })
+  // 한 날
+  if (q.from === q.to) {
+    const d = q.from
+    const { timed, untimed } = slotsOn(d, entries, clients, today, name)
+    const head = q.label
+    const untimedNote = untimed ? [`시각을 안 정한 할 일 · 약속 ${untimed}개는 빼고 봤어요`] : []
+    // 물은 시각
+    if (free.at !== undefined) {
+      const at = free.at
+      const hit = timed.filter((s) => s.at < at + SLOT_MIN && s.end > at)
+      const past = d === today && free.now !== undefined && at < free.now
+      const label = clockLabel(at)
+      const near = gapsOf(timed, d === today && free.now !== undefined ? Math.max(WORK_FROM, Math.ceil(free.now / 30) * 30) : WORK_FROM, WORK_TO)
+      // 물은 시각에서 가장 가까운 빈 때(머리 글에는 시각만 — 할 일 글은 줄에만)
+      const nearest = near.slice().sort((a, b) => Math.min(Math.abs(a[0] - at), Math.abs(a[1] - SLOT_MIN - at)) - Math.min(Math.abs(b[0] - at), Math.abs(b[1] - SLOT_MIN - at)))[0]
+      const title = past
+        ? `${josa(label, '은/는')} 오늘 이미 지났어요`
+        : hit.length
+          ? `${head} ${label}에는 잡힌 일이 있어요(${hit.map((s) => spanText([s.at, s.end])).join(' · ')})${nearest ? ` — 가까운 빈 때 ${spanText(nearest)}` : ''}`
+          : `${head} ${josa(label, '은/는')} 비어 있어요`
+      return {
+        kind: 'schedule',
+        ok: true,
+        title,
+        heard: [`${head} ${label} 빈 시간`],
+        rows: [...(hit.length ? hit : timed).map(slotRow), ...(hit.length && near.length ? [{ label: '그날 빈 때', value: near.map(spanText).join(' · '), strong: true }] : [])].slice(0, 20),
+        notes: [...(hit.length || timed.length ? [] : ['그날 시각을 정한 약속이 없어요']), ...untimedNote, '끝 시각을 안 적은 약속은 한 시간으로 봤어요'],
+        links,
+        // 할 일 · 약속 글에는 사람 이름이 들 수 있다 — AI 에 넘기지 않는다
+        aiText: '',
+      }
+    }
+    // 물은 때(오전 · 점심 · 오후 · 저녁)
+    if (free.part) {
+      const span = PART_SPAN[free.part]
+      const inPart = timed.filter((s) => s.at < span.to && s.end > span.from)
+      const from = free.part === 'eve' ? span.from : Math.max(span.from, free.part === 'am' ? WORK_FROM : span.from)
+      const gaps = gapsOf(timed, d === today && free.now !== undefined ? Math.max(from, Math.ceil(free.now / 30) * 30) : from, free.part === 'eve' ? 1320 : span.to)
+      const title = inPart.length
+        ? `${head} ${span.word}에 잡힌 일 ${inPart.length}개${gaps.length ? ` — 빈 때 ${gaps.map(spanText).join(' · ')}` : ' — 빈 때가 없어요'}`
+        : `${head} ${josa(span.word, '은/는')} 비어 있어요`
+      return {
+        kind: 'schedule',
+        ok: true,
+        title,
+        heard: [`${head} ${span.word} 빈 시간`],
+        rows: inPart.map(slotRow).slice(0, 20),
+        notes: [...untimedNote, ...(inPart.length ? ['끝 시각을 안 적은 약속은 한 시간으로 봤어요'] : [])],
+        links,
+        aiText: '',
+      }
+    }
+    // 그날 빈 때 — 오전 9시 ~ 오후 6시(오늘이면 지금부터)
+    const start = d === today && free.now !== undefined ? Math.max(WORK_FROM, Math.ceil(free.now / 30) * 30) : WORK_FROM
+    const gaps = start < WORK_TO ? gapsOf(timed, start, WORK_TO) : []
+    const dow = new Date(`${d}T00:00:00Z`).getUTCDay()
+    const off = holidayOn(d) ?? (dow === 0 || dow === 6 ? `${DOW[dow]}요일` : null)
+    const title =
+      start >= WORK_TO
+        ? `오늘 일하는 때(오후 6시까지)는 지났어요${timed.some((s) => s.at >= WORK_TO) ? ` — 저녁에 잡힌 일 ${timed.filter((s) => s.at >= WORK_TO).length}개` : ''}`
+        : timed.length === 0
+          ? `${josa(head, '은/는')} 시각을 정한 약속이 없어요 — 하루 비어 있어요`
+          : gaps.length
+            ? `${head} 약속 ${timed.length}개 — 빈 때 ${gaps.map(spanText).join(' · ')}`
+            : `${head} 약속 ${timed.length}개 — 일하는 때에 빈 때가 없어요`
+    return {
+      kind: 'schedule',
+      ok: true,
+      title,
+      heard: [`${head} 빈 시간`],
+      rows: timed.map(slotRow).slice(0, 20),
+      notes: [...(off ? [`${josa(`${Number(d.slice(5, 7))}/${Number(d.slice(8))}`, '은/는')} ${off} — 쉬는 날이에요`] : []), ...untimedNote, ...(timed.length ? ['오전 9시 ~ 오후 6시 가운데 한 시간 넘게 빈 때만 · 끝 시각을 안 적은 약속은 한 시간으로 봤어요'] : [])],
+      links,
+      aiText: '',
+    }
+  }
+  // 여러 날(이번 주 · 다음 주 · 앞으로 2주) — 쉬는 날(주말 · 공휴일)은 빼고 날마다 약속 수 · 빈 때
+  const rows: CommandRow[] = []
+  const freeDays: string[] = []
+  for (let d = q.from; d <= q.to; d = plus(d, 1)) {
+    const dow = new Date(`${d}T00:00:00Z`).getUTCDay()
+    if (dow === 0 || dow === 6 || holidayOn(d)) continue
+    const { timed, untimed } = slotsOn(d, entries, clients, today, name)
+    const start = d === today && free.now !== undefined ? Math.max(WORK_FROM, Math.ceil(free.now / 30) * 30) : WORK_FROM
+    if (start >= WORK_TO) continue
+    const gaps = gapsOf(timed, start, WORK_TO)
+    const dayWord = `${Number(d.slice(5, 7))}/${Number(d.slice(8))} (${DOW[dow]})`
+    const busyWord = `${timed.length ? `약속 ${timed.length}개` : ''}${untimed ? `${timed.length ? ' · ' : ''}시각 없는 일 ${untimed}개` : ''}`
+    if (timed.length === 0) {
+      freeDays.push(dayWord)
+      rows.push({ label: dayWord, value: busyWord ? `시각 정한 약속 없음 · ${busyWord}` : '하루 비어 있어요', strong: true })
+    } else rows.push({ label: dayWord, value: gaps.length ? `${busyWord} · 빈 때 ${gaps.map(spanText).join(' · ')}` : `${busyWord} · 빈 때 없음` })
+  }
+  const title = rows.length === 0 ? `${josa(q.label, '은/는')} 일하는 날이 남지 않았어요` : freeDays.length ? `${q.label} 약속 없는 날 ${freeDays.length}일 — ${freeDays.slice(0, 4).join(' · ')}${freeDays.length > 4 ? ' …' : ''}` : `${q.label} 약속 없는 날은 없어요 — 날마다 빈 때를 적었어요`
+  return {
+    kind: 'schedule',
+    ok: true,
+    title,
+    heard: [`${q.label} 빈 시간`],
+    rows: rows.slice(0, 20),
+    notes: ['주말 · 공휴일은 뺐어요 · 오전 9시 ~ 오후 6시 가운데 한 시간 넘게 빈 때만'],
+    links,
+    aiText: '',
+  }
+}
+
 /** 물은 기간의 할 일 · 약속 → 결과 한 장 */
 export function scheduleAnswer(q: ScheduleQuery, entries: readonly JournalEntry[], clients: readonly ScheduleClient[], today: string, /** D-886 중요 표시 창고(할 일 id → 색) — 부르는 쪽이 읽어 넘긴다 */ marks: Readonly<Record<string, { color?: string | null } | undefined>> = {}): CommandResult {
+  if (q.free) return freeAnswer(q, entries, clients, today)
   const name = new Map(clients.map((c) => [c.id, c.companyName]))
   const inRange = (d: string) => d >= q.from && d <= q.to
   const rows: CommandRow[] = []

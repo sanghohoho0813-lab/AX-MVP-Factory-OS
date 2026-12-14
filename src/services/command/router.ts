@@ -655,6 +655,11 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
   // D-926 업체 이름을 같이 말한 일정 물음('한솔테크 이번 주 일정 · 내일 한솔테크 뭐 있어')은 이름을 빼고 읽어 본다(전에는 이름 때문에 못 읽었다) — 그 업체 것만으로
   const sch = scheduleQuery(text, ctx.today) ?? (named.length === 1 && SCHED_WHEN.test(text) ? scheduleQuery(withoutClientWord(text, ctx.clients.find((c) => c.id === named[0])?.companyName ?? ''), ctx.today) : null)
   if (sch) {
+    // D-936 빈 시간은 내 일정 전체를 본다(업체 것만이 아니다) · 오늘이면 지금 시각부터
+    if (sch.free) {
+      const now = ctx.nowMin ?? localNowMin(ctx.today)
+      return { kind: 'schedule', query: { ...sch, free: { ...sch.free, ...(now !== undefined && now !== null && sch.from <= ctx.today && ctx.today <= sch.to ? { now } : {}) } } }
+    }
     // D-811 업체 이름을 말하고 때를 말하지 않은 말('○○ 할 일 뭐 있어 · ○○ 일정 뭐 있어')은 그 업체에 걸린 남은 할 일 · 다음 약속만(전체 일정이 아니라)
     if (named.length === 1 && !sch.dailyOnly) {
       // D-882 낱말로 읽힌 것이 업체 이름이면 낱말이 아니다(그 업체 것으로)

@@ -7,6 +7,7 @@
  *          F3 '고객들한테 안부 문자 돌려 줘' → 보내지 않고 보낼 글 만드는 길 한 장
  *          F4 다 된 맡긴 일이 있으면 '오늘 브리핑해 줘' 에 '맡긴 일 다 됨 1개' 한 줄
  *          F6 D-916 '다음 에너지 전화번호 뭐야'(받아 적기에서 이름이 조금 틀림) → '혹시 다움에너지 말씀이세요?' → 누르면 고친 말로
+ *          F8 · F9 D-936 '내일 3시에 시간 돼?' → 잡힌 일 · 가까운 빈 때 / '이번 주 언제 비어?' → 약속 없는 날(주말 빼고)
  *  1440  AI 비서 '지난달 성과 보여 줘' → 대화에 '11월 성과 — …' 한 장 · AI 0
  *        D-917 앞선 AI 답이 있는 대화에서 '이거 할 일로 넣어 줘' → 그 답의 다음 할 일 3줄(한 번 누르게)
  *
@@ -75,6 +76,8 @@ const DONE_GOAL = `(() => {
   localStorage.setItem('axmvp.v1.operations_clients', JSON.stringify(c))
   const j = JSON.parse(localStorage.getItem('axmvp.v1.ops_journal_entries') || '[]')
   j.push({ id: 'jn_goal_done', workspaceId: null, ownerId: null, entryDate: '2026-12-10', entryType: 'follow_up', content: '맡긴 일 · 다움에너지 받을 돈 다 받기', clientId: 'cli_daum', projectId: null, serviceKey: 'goal:money', dueDate: '2026-12-24', pinned: false, completed: false, completedAt: null, createdAt: '2026-12-10T01:00:00.000Z', updatedAt: '2026-12-10T01:00:00.000Z' })
+  // D-936 빈 시간 묻기용 — 내일 오후 3시 ~ 4시 반 약속 하나
+  j.push({ id: 'jn_free_1', workspaceId: null, ownerId: null, entryDate: '2026-12-13', entryType: 'follow_up', content: '오후 3시~4시 반 세무사 미팅', clientId: null, projectId: null, serviceKey: null, dueDate: '2026-12-15', pinned: false, completed: false, completedAt: null, createdAt: '2026-12-13T01:00:00.000Z', updatedAt: '2026-12-13T01:00:00.000Z' })
   localStorage.setItem('axmvp.v1.ops_journal_entries', JSON.stringify(j))
   for (const k of Object.keys(localStorage)) if (k.startsWith('axmvp.home.ask')) localStorage.removeItem(k)
 })()`
@@ -141,6 +144,17 @@ try {
     check("F7 D-920 '다음 에너지 미팅 내일 3시 넣어 줘' → 판 '3시 다움에너지 미팅'(다움에너지 붙음) · ''다음 에너지' → 다움에너지 로 읽었어요' · 바로 넣지 않음(한 번 누르게)",
       nfOk && nfText === '3시 다움에너지 미팅' && /다음 에너지.*다움에너지 로 읽었어요/.test(nfLine) && /다움에너지/.test(nfItem) && (await page.getByTestId('home-ask-cmd').getAttribute('data-saved')) === '0', { nfText, nfLine, nfItem })
     if (SHOTS) await page.getByTestId('home-ask-cmd').screenshot({ path: path.join(SHOTS, 'namefix-todo-390.png') })
+
+    // D-936 빈 시간 묻기 — '내일 3시에 시간 돼?' → 잡힌 일(시각만 머리 글에) · 가까운 빈 때 · 세무사 미팅은 줄에만 / '이번 주 언제 비어?' → 약속 없는 날
+    await say(page, '내일 3시에 시간 돼?')
+    const fr = await lastCard(page, '내일 3시에 시간 돼?')
+    check("F8 D-936 '내일 3시에 시간 돼?' → '내일 오후 3시에는 잡힌 일이 있어요(오후 3시 ~ 4시 30분) — 가까운 빈 때 …' · 세무사 미팅은 줄에만(머리 글 0) · AI 0",
+      /^내일 오후 3시에는 잡힌 일이 있어요\(오후 3시 ~ 4시 30분\) — 가까운 빈 때/.test(fr.title) && !/세무사/.test(fr.title) && /세무사 미팅/.test(fr.text) && ai === 0, fr)
+    if (SHOTS) await page.getByTestId('home-quick').screenshot({ path: path.join(SHOTS, 'free-time-390.png') }).catch(() => {})
+    await say(page, '이번 주 언제 비어?')
+    const fw = await lastCard(page, '이번 주 언제 비어?')
+    check("F9 D-936 '이번 주 언제 비어?' → '이번 주 약속 없는 날 n일 — …' · 날마다 줄(주말 빼고) · AI 0", /^이번 주 약속 없는 날 \d+일 — /.test(fw.title) && /12\/15 \(화\)/.test(fw.text) && !/12\/19 \(토\)/.test(fw.text) && ai === 0, fw)
+    if (SHOTS) await page.getByTestId('home-quick').screenshot({ path: path.join(SHOTS, 'free-week-390.png') }).catch(() => {})
     check('F5 390 넘침 0 · 화면 오류 0 · AI 0', (await overflowX(page)) <= 0 && errors.length === 0 && ai === 0, { errors, ai })
     await ctx.close()
   }
