@@ -18,8 +18,8 @@ import { useToast } from '../ui/toastContext'
 import { useSettingAct } from './useSettingAct'
 import type { ClientOpsRecord } from '../../types/clientOps'
 
-export type QuickPlan = Extract<CommandPlan, { kind: 'memo' | 'money-write' | 'money-fix' | 'undo' | 'setting' | 'refuse' | 'nav' | 'account' | 'goal' | 'paste-note' }>
-export const isQuickPlan = (p: CommandPlan | null): p is QuickPlan => !!p && (p.kind === 'memo' || p.kind === 'money-write' || p.kind === 'money-fix' || p.kind === 'undo' || p.kind === 'setting' || p.kind === 'refuse' || p.kind === 'nav' || p.kind === 'account' || p.kind === 'goal' || p.kind === 'paste-note')
+export type QuickPlan = Extract<CommandPlan, { kind: 'memo' | 'money-write' | 'money-fix' | 'undo' | 'setting' | 'refuse' | 'nav' | 'account' | 'goal' | 'paste-note' | 'name-fix' }>
+export const isQuickPlan = (p: CommandPlan | null): p is QuickPlan => !!p && (p.kind === 'memo' || p.kind === 'money-write' || p.kind === 'money-fix' || p.kind === 'undo' || p.kind === 'setting' || p.kind === 'refuse' || p.kind === 'nav' || p.kind === 'account' || p.kind === 'goal' || p.kind === 'paste-note' || p.kind === 'name-fix')
 
 export interface QuickActState {
   q: string
@@ -43,6 +43,8 @@ export function useQuickAct(deps: {
   hasClients?: () => boolean
   /** D-909 맡기기 — 업체 기록(어디까지 왔는지 그 화면의 값 그대로 계산) */
   records?: () => readonly ClientOpsRecord[]
+  /** D-916 '혹시 ○○ 말씀이세요?' 를 누르면 고친 말을 그 대화창에 다시 넣는다 */
+  rerun?: (text: string) => void
 }) {
   const auth = useContext(AuthContext)
   const { showToast } = useToast()
@@ -207,6 +209,33 @@ export function useQuickAct(deps: {
     }
     if (plan.kind === 'paste-note') {
       await pasteNote(q, plan, today, confirmed)
+      return
+    }
+    // D-916 업체 이름이 조금 틀리게 들어온 말 — 고친 말을 보여 주고 한 번 누르면 그 말로 다시(말없이 바꿔 쓰지 않는다)
+    if (plan.kind === 'name-fix') {
+      const f = plan.cmd
+      pendingAct.current = async () => {
+        setState(null)
+        depsRef.current.rerun?.(f.fixed)
+      }
+      setState({
+        q,
+        result: {
+          kind: 'name-fix',
+          ok: true,
+          title: `혹시 '${f.name}' 말씀이세요?`,
+          heard: ['업체 이름 확인'],
+          rows: [
+            { label: '들은 말', value: f.heard },
+            { label: '이렇게 할게요', value: f.fixed, strong: true },
+          ],
+          notes: ['받아 적기에서 업체 이름이 조금 다르게 들어온 것 같아요 — 맞으면 아래 단추(또는 "응")'],
+          actions: [{ id: 'write', label: `'${f.name}' 로 하기`, primary: true }],
+          links: [],
+          aiText: '',
+        },
+        busy: false,
+      })
       return
     }
     setState({ q, result: null, busy: true })

@@ -47,6 +47,8 @@ import { generateId } from '../storage/localStore'
 import { todayLocalDate } from '../lib/appClock'
 import { repeatLabel, todoDayLabel } from '../services/homeAsk/todoCommand'
 import { goalsOf } from '../services/goalProgress'
+import { nearClientFix } from '../services/command/nameFix'
+import { answerPaste } from '../services/command/pasteCommand'
 import { todoEditDoneText } from '../services/homeAsk/todoEdit'
 import { TODO_KIND_LABEL } from '../services/journalKind'
 import { CHAT_TINT } from '../lib/pageChat'
@@ -498,7 +500,7 @@ export function AssistantPage() {
     onMiss: (q) => void sendRef.current(q, [], undefined, true),
   })
   // D-769 말로 쓰기 — 메모 · 비용/매출 적기 · 방금 거 취소 · 설정 말(오늘 대화창과 같은 길)
-  const quick = useQuickAct({ clientName, onRecorded: () => void listJournal(ws).then(setJournal).catch(() => undefined), records: () => clients })
+  const quick = useQuickAct({ clientName, onRecorded: () => void listJournal(ws).then(setJournal).catch(() => undefined), records: () => clients, rerun: (t) => void sendRef.current(t, [], undefined, false) })
   // D-771 말로 수금 확인 · D-775 영업 단계 · D-776 업체 정보 — 오늘 대화창과 같은 길
   const senderLine = useSenderLine()
   const clientAct = useClientAct({
@@ -529,7 +531,8 @@ export function AssistantPage() {
   }
   const logRule = (result: CommandResult | null | undefined) => {
     const r = ruleLog.current
-    if (!r || !result) return
+    // D-916 '혹시 ○○ 말씀이세요?' 는 묻는 판이라 대화에 남기지 않는다(누르면 고친 말이 대화에 들어간다)
+    if (!r || !result || result.kind === 'name-fix') return
     if (r.seen.has(result.title)) return
     r.seen.add(result.title)
     const c = currentConv(r.convId)
@@ -802,6 +805,17 @@ export function AssistantPage() {
       showToast(plan.toast ?? `${plan.label} 화면을 열었어요`)
       return
     }
+    // D-917 '이거 할 일로 넣어 줘' — 이 대화의 바로 앞 AI 답을 붙여 넣은 글처럼(오늘 대화창과 같은 함수)
+    if (plan?.kind === 'answer-ref') {
+      const last = [...start.messages].reverse().find((m) => m.role === 'assistant' && !m.error && m.answer)
+      const got = last?.answer ? answerPaste(last.answer, plan.ref, today, clients, homeAliases(), start.clientId || null) : null
+      if (!got) {
+        setText('')
+        showToast(last ? (plan.ref.want === 'note' ? '어느 업체 기록에 남길지 몰라요 — 업체 이름을 같이 말해 주세요' : '방금 답에서 할 일 줄을 찾지 못했어요 — 넣을 줄을 붙여 넣어 주세요') : '넣을 답이 아직 없어요 — 먼저 물어보거나 글을 붙여 넣어 주세요')
+        return
+      }
+      plan = { kind: 'paste', cmd: got }
+    }
     // D-910 붙여 넣은 여러 줄 글 — 할 일 판 · 업체 기록 판(둘 다 한 번 누르게 · 오늘 대화창과 같은 길)
     if (plan?.kind === 'paste') {
       beginRule(start, question)
@@ -866,6 +880,16 @@ export function AssistantPage() {
         setText('')
         navigate(target.path)
         showToast(`${target.label} 화면을 열었어요`)
+        return
+      }
+      // D-916 업체 이름이 조금 틀리게 들어온 말 — 고친 말이 길잡이에 읽히면 '혹시 ○○ 말씀이세요?' 한 장(오늘 대화창과 같은 함수)
+      const fix = nearClientFix(question, clients, homeAliases())
+      if (fix && planCommand(fix.fixed, planCtx)) {
+        setText('')
+        todo.fold()
+        todoEdit.fold()
+        clientAct.fold()
+        quick.run(question, { kind: 'name-fix', cmd: fix })
         return
       }
     }

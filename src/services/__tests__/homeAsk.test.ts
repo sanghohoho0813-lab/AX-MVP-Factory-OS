@@ -28,6 +28,8 @@ import { DICTATION_GRACE_MS, DICTATION_MAX_MS, DICTATION_QUICK_END_LIMIT, clockO
 import { planCommand, planHeard } from '../command/router'
 import { compoundParts } from '../command/compound'
 import { followUp } from '../command/followUp'
+import { nearClientFix } from '../command/nameFix'
+import { answerPaste, answerRefAsk } from '../command/pasteCommand'
 import { salaryCommand, runSalaryCommand } from '../command/salaryCommand'
 import { contentCommand, runContentCommand, type ContentPick } from '../command/contentCommand'
 import { draftFromSource } from '../command/contentDraft'
@@ -5474,6 +5476,69 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   const f2 = followUp('아니 지난달', { q: '이번 달 성과 알려 줘', at: 0 }, 1000, ctx as never)
   const f3 = followUp('올해는?', { q: '이번 달 성과 알려 줘', at: 0 }, 1000, ctx as never)
   check("D-914 성과 한 장 뒤 '지난달은? · 아니 지난달 · 올해는?' 은 그 기간 성과로(이어 묻기 · 고쳐 말하기 — readOnly 에 성과 · 맡긴 일)", f1?.text === '지난달 성과 알려 줘' && f2?.text === '지난달 성과 알려 줘' && f3?.text === '올해 성과 알려 줘', [f1?.text, f2?.text, f3?.text])
+}
+
+// ---------------------------------------------------------------- D-916 받아 적기에서 업체 이름이 조금 틀렸을 때
+{
+  const cl = [{ id: 'cli_hansol', companyName: '한솔테크(주)' }, { id: 'cli_daum', companyName: '다움에너지' }, { id: 'cli_seon', companyName: '선한식품' }, { id: 'cli_mirae', companyName: '미래바이오랩' }, { id: 'cli_wooil', companyName: '우일산업' }]
+  const fx = (q: string) => {
+    const f = nearClientFix(q, cl)
+    return f ? `${f.fixed} [${f.clientId}]` : 'null'
+  }
+  const said: [string, string][] = [
+    ['다음 에너지 잔금 받았어', '다움에너지 잔금 받았어 [cli_daum]'],
+    ['다음에너지 서류 뭐 남았어', '다움에너지 서류 뭐 남았어 [cli_daum]'],
+    ['한솔텍 전화번호 뭐야', '한솔테크 전화번호 뭐야 [cli_hansol]'],
+    ['한설테크 미팅 내일 3시 넣어 줘', '한솔테크 미팅 내일 3시 넣어 줘 [cli_hansol]'],
+    ['선안식품 전화번호', '선한식품 전화번호 [cli_seon]'],
+    ['미래바이오렙에 서류 요청해 줘', '미래바이오랩에 서류 요청해 줘 [cli_mirae]'],
+    // 짚지 않는 것 — 이름이 맞음 · 비슷한 업체가 둘 · 흔한 낱말
+    ['선한식품 전화번호', 'null'],
+    ['오늘 일정 뭐 있어', 'null'],
+    ['다음 주 일정 알려 줘', 'null'],
+    ['에너지 절약 방법', 'null'],
+  ]
+  const bad = said.filter(([q, w]) => fx(q) !== w).map(([q, w]) => `${q} → ${fx(q)} (기대 ${w})`)
+  check(`D-916 받아 적기에서 조금 틀린 업체 이름 ${said.length}가지 — '다음 에너지 · 한솔텍 · 한설테크 · 선안식품 · 미래바이오렙' 은 고친 말을 내밀고(말없이 바꾸지 않음 — 판에서 한 번) · 맞는 이름 · 흔한 낱말은 짚지 않음`, bad.length === 0, bad.join(' / '))
+  const two = nearClientFix('미래상자 서류 뭐 남았어', [...cl, { id: 'm1', companyName: '미래상사' }, { id: 'm2', companyName: '미래상지' }])
+  check('D-916 비슷한 업체가 둘이면 짚지 않음(엉뚱한 업체로 가지 않게)', two === null, two)
+}
+
+// ---------------------------------------------------------------- D-917 앞선 AI 답을 '이거 할 일로 넣어 줘' 한 마디로
+{
+  const cl = [{ id: 'cli_hansol', companyName: '한솔테크(주)' }, { id: 'cli_daum', companyName: '다움에너지' }]
+  const ref = (q: string) => {
+    const r = answerRefAsk(q, cl)
+    return r ? `${r.want}${r.clientId ? ` [${r.clientId}]` : ''}` : 'null'
+  }
+  const said: [string, string][] = [
+    ['이거 할 일로 넣어 줘', 'todo'],
+    ['방금 답 할 일로 넣어 줘', 'todo'],
+    ['그거 다 할 일로 만들어 줘', 'todo'],
+    ['위에 내용 일정에 넣어 줘', 'todo'],
+    ['이거 한솔테크 기록에 남겨 줘', 'note [cli_hansol]'],
+    ['방금 답 메모로 적어 줘', 'note'],
+    // 받지 않는 것 — 가리키는 말이 없거나 다른 일
+    ['할 일로 넣어 줘', 'null'],
+    ['이거 무슨 뜻이야', 'null'],
+    ['이거 다움에너지한테 보내 줘', 'null'],
+    ['내일 3시 미팅 할 일로 넣어 줘', 'null'],
+    ['그거 4시로 바꿔 줘', 'null'],
+  ]
+  const bad = said.filter(([q, w]) => ref(q) !== w).map(([q, w]) => `${q} → ${ref(q)} (기대 ${w})`)
+  check(`D-917 앞선 답을 가리킨 말 ${said.length}가지 — '이거 · 방금 답 · 위에 내용' + 할 일로/기록에 만 받고 · 가리키는 말 없는 말 · 보내기 · 시각 고치기는 받지 않음`, bad.length === 0, bad.join(' / '))
+  const ans = { headline: '정책자금 다음 단계예요', items: [{ title: '서류 준비', detail: '재무제표' }], next: ['재무제표 3년치 받기', '사업계획서 초안 작성하기', '금요일까지 중진공 온라인 신청'] }
+  const todo = answerPaste(ans, { want: 'todo', clientId: null }, '2026-12-14', cl, {}, 'cli_hansol')
+  check("D-917 '다음 할 일' 3개 → 넣을 할 일 3줄(그 대화의 업체 · '금요일까지' → 12/18) · 늘 한 번 누르게",
+    !!todo && todo.items.length === 3 && todo.items.every((i) => i.clientId === 'cli_hansol') && todo.items[2].date === '2026-12-18' && /중진공 온라인 신청/.test(todo.items[2].content) && todo.asked === true,
+    JSON.stringify(todo?.items.map((i) => [i.content, i.date, i.clientId])))
+  const noNext = answerPaste({ headline: 'h', items: [{ title: '세무사 상담 잡기' }, { title: '견적서 다시 보내기' }] }, { want: 'todo', clientId: null }, '2026-12-14', cl)
+  check("D-917 '다음 할 일' 이 없으면 항목 제목을 할 일로", !!noNext && noNext.items.length === 2 && /견적서 다시 보내기/.test(noNext.items[1].content), JSON.stringify(noNext?.items.map((i) => i.content)))
+  const note = answerPaste(ans, { want: 'note', clientId: 'cli_hansol' }, '2026-12-14', cl)
+  check('D-917 기록에 남기기 → 그 업체 메모(머리 · 항목 · 다음 할 일) · 할 일 0', !!note && note.items.length === 0 && note.note?.clientId === 'cli_hansol' && /정책자금 다음 단계예요/.test(note.note.memo) && /- 재무제표 3년치 받기/.test(note.note.memo), JSON.stringify(note))
+  check('D-917 업체를 모르면 기록에 남기지 않음(엉뚱한 업체에 쓰지 않게)', answerPaste(ans, { want: 'note', clientId: null }, '2026-12-14', cl) === null)
+  const plan = planCommand('이거 할 일로 넣어 줘', { today: '2026-12-14', clients: cl, aliases: {} } as never)
+  check("D-917 길잡이 — '이거 할 일로 넣어 줘' 는 할 일 한 줄('이거')이 아니라 앞선 답 가리키기", plan?.kind === 'answer-ref', JSON.stringify(plan))
 }
 
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)

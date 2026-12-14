@@ -121,3 +121,50 @@ export function pasteCommand(text: string, today: string, clients: readonly Name
   const heard = items.length && note ? `붙여 넣은 글 → 할 일 ${items.length}개 · 업체 기록` : items.length ? `붙여 넣은 글 → 할 일 ${items.length}개` : '붙여 넣은 글 → 업체 기록'
   return { items, note, asked: !!ask, heard }
 }
+
+/* ------------------------------------------------------------------ */
+/* D-917 방금 AI 답을 할 일 · 업체 기록으로 — '이거 할 일로 넣어 줘'          */
+/* ------------------------------------------------------------------ */
+
+export interface AnswerRef {
+  want: 'todo' | 'note'
+  /** 기록할 업체(말에 이름이 있으면) */
+  clientId: string | null
+}
+
+/** 가리키는 말(이거 · 방금 답 · 위 내용)로 시작해 할 일 · 기록으로 넣으라는 말 — 넣을 글은 그 대화창의 바로 앞 AI 답 */
+const REF_HEAD = /^(?:(?:이거|그거|저거|이것|그것|이걸|그걸|요거)(?:들)?|(?:방금|아까|위|위에|이|그|저)\s*(?:답|대답|답변|내용|목록|단계|단계들|정리한\s*거|말한\s*거|알려\s*준\s*거|거)|(?:방금|아까)\s*(?:거|것)|(?:답|답변|대답)(?:을|를)?)/
+const REF_TODO = /(?:을|를|은|는|도)?\s*(?:다|전부|모두)?\s*(?:할\s*일|일정|투두|체크\s*리스트)\s*(?:로|으로|에|들로)\s*(?:다|전부)?\s*(?:좀\s*)?(?:넣어|만들어|옮겨|추가해|적어|등록해|정리해)\s*(?:줘요|줘|주세요|줄래)\s*[.!~]*$/
+const REF_NOTE = /(?:을|를|은|는|도)?\s*(?:\S+\s*)?(?:업체\s*)?(?:기록|메모|업무\s*일기|일지)\s*(?:으로|로|에)\s*(?:좀\s*)?(?:남겨|적어|넣어|저장해|기록해)\s*(?:줘요|줘|주세요|줄래)\s*[.!~]*$/
+export function answerRefAsk(text: string, clients: readonly NamedClient[], aliases: Readonly<Record<string, string>> = {}): AnswerRef | null {
+  const t = String(text ?? '').replace(/\s+/g, ' ').trim()
+  if (t.length < 6 || t.length > 50 || /\n/.test(String(text ?? ''))) return null
+  const head = REF_HEAD.exec(t)
+  if (!head) return null
+  const rest = t.slice(head[0].length)
+  const ids = findClients(t, clients, aliases)
+  if (REF_TODO.test(rest) && rest.replace(REF_TODO, '').replace(/\s/g, '').length <= 4) return { want: 'todo', clientId: ids.length === 1 ? ids[0] : null }
+  if (REF_NOTE.test(rest)) return { want: 'note', clientId: ids.length === 1 ? ids[0] : null }
+  return null
+}
+
+/** AI 답(머리 · 항목 · 다음 할 일)을 붙여 넣은 글처럼 읽는다 — 할 일은 '다음 할 일' 이 있으면 그것, 없으면 항목 제목 */
+export function answerPaste(
+  answer: { headline: string; items: readonly { title: string; detail?: string; when?: string }[]; next?: readonly string[] },
+  ref: AnswerRef,
+  today: string,
+  clients: readonly NamedClient[],
+  aliases: Readonly<Record<string, string>> = {},
+  focusId: string | null = null,
+): PasteCmd | null {
+  const lines = (answer.next?.length ? [...answer.next] : answer.items.map((i) => `${i.title}${i.when ? ` (${i.when})` : ''}`)).map((l) => l.trim()).filter(Boolean).slice(0, 12)
+  if (!lines.length) return null
+  const client = ref.clientId ?? focusId
+  if (ref.want === 'note') {
+    if (!client) return null
+    const memo = [answer.headline, ...answer.items.map((i) => `- ${i.title}${i.detail ? `: ${i.detail}` : ''}`), ...(answer.next ?? []).map((n) => `- ${n}`)].join('\n').slice(0, 1500)
+    return { items: [], note: { clientId: client, memo }, asked: true, heard: '방금 답 → 업체 기록' }
+  }
+  const got = pasteCommand(`할 일로 넣어 줘\n${lines.map((l) => `- ${l}`).join('\n')}`, today, clients, aliases, client)
+  return got && got.items.length ? { ...got, note: null, heard: `방금 답 → 할 일 ${got.items.length}개` } : null
+}

@@ -6,7 +6,9 @@
  *          F2 '다음 주에 다움에너지 미팅 잡아 줘' → 넣을 할 일 판(바로 넣지 않음) '다움에너지 미팅 날짜 잡기 — 다음 주'
  *          F3 '고객들한테 안부 문자 돌려 줘' → 보내지 않고 보낼 글 만드는 길 한 장
  *          F4 다 된 맡긴 일이 있으면 '오늘 브리핑해 줘' 에 '맡긴 일 다 됨 1개' 한 줄
+ *          F6 D-916 '다음 에너지 전화번호 뭐야'(받아 적기에서 이름이 조금 틀림) → '혹시 다움에너지 말씀이세요?' → 누르면 고친 말로
  *  1440  AI 비서 '지난달 성과 보여 줘' → 대화에 '11월 성과 — …' 한 장 · AI 0
+ *        D-917 앞선 AI 답이 있는 대화에서 '이거 할 일로 넣어 줘' → 그 답의 다음 할 일 3줄(한 번 누르게)
  *
  *   node e2e/perf.mjs http://localhost:4390 [사진 폴더]
  */
@@ -122,6 +124,13 @@ try {
     await say(page, '오늘 브리핑해 줘')
     const f4 = await lastCard(page, '오늘 브리핑해 줘')
     check("F4 다 된 맡긴 일이 있으면 '오늘 브리핑해 줘' 에 '맡긴 일 다 됨 1개 · 다움에너지 받을 돈을 다 받았어요' · 머리 글은 숫자만", /맡긴 일 다 됨 1개/.test(f4.text) && /다움에너지 받을 돈을 다 받았어요/.test(f4.text) && /맡긴 일 다 됨 1개/.test(f4.title) && !/다움에너지/.test(f4.title), f4)
+    // D-916 받아 적기에서 업체 이름이 조금 틀린 말 — '혹시 다움에너지 말씀이세요?' → 누르면 고친 말로
+    await say(page, '다음 에너지 전화번호 뭐야')
+    const fixCard = await lastCard(page, '다음 에너지 전화번호 뭐야')
+    const fixOk = /혹시 '다움에너지' 말씀이세요/.test(fixCard.title)
+    if (fixOk) await page.locator('[data-testid="home-quick-card"] [data-testid="cmd-action"]').first().click()
+    const after = fixOk ? await lastCard(page, '다움에너지 전화번호 뭐야') : { title: '' }
+    check("F6 D-916 '다음 에너지 전화번호 뭐야' → '혹시 다움에너지 말씀이세요?'(말없이 바꾸지 않음) → 누르면 '다움에너지 전화번호 뭐야' 로 업체 한 줄 · AI 0", fixOk && /다움에너지/.test(after.title) && ai === 0, { fixCard: fixCard.title, after: after.title, ai })
     check('F5 390 넘침 0 · 화면 오류 0 · AI 0', (await overflowX(page)) <= 0 && errors.length === 0 && ai === 0, { errors, ai })
     await ctx.close()
   }
@@ -145,7 +154,28 @@ try {
     const ok = await until(page, () => [...document.querySelectorAll('[data-testid="as-cmd"], [data-testid="cmd-result"]')].some((x) => /11월 성과 — /.test(x.textContent ?? '')), undefined, 10000)
     check("A1 AI 비서 '지난달 성과 보여 줘' → 대화에 '11월 성과 — …' 한 장 · AI 0", ok && ai === 0, { ok, ai })
     if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'perf-assistant-1440.png') })
-    check('A2 1440 넘침 0 · 화면 오류 0', (await overflowX(page)) <= 0 && errors.length === 0, errors)
+    // D-917 앞선 AI 답(다음 할 일 3개)이 있는 대화에서 '이거 할 일로 넣어 줘' → 넣을 할 일 판 3줄(한 번 누르게)
+    const iso = '2026-12-14T00:30:00.000Z'
+    await page.evaluate((iso) => {
+      const key = Object.keys(localStorage).find((k) => k.startsWith('axmvp.module.assistant.chats')) || 'axmvp.module.assistant.chats'
+      const rows = JSON.parse(localStorage.getItem(key) || '[]')
+      const owner = rows[0]?.data?.owner ?? 'local'
+      rows.unshift({ id: 'conv_ref', clientId: 'cli_hansol', createdAt: iso, updatedAt: iso, data: { v: 1, title: '정책자금 다음 단계', clientId: 'cli_hansol', owner, createdAt: iso, updatedAt: iso, messages: [
+        { id: 'm1', role: 'user', text: '한솔테크 정책자금 다음에 뭐 해야 돼?', at: iso },
+        { id: 'm2', role: 'assistant', text: '정책자금 다음 단계예요', at: iso, answer: { headline: '정책자금 다음 단계예요', items: [{ title: '서류 준비', detail: '사업자등록증 · 재무제표' }], next: ['재무제표 3년치 받기', '사업계획서 초안 작성하기', '금요일까지 중진공 온라인 신청'] } },
+      ] } })
+      localStorage.setItem(key, JSON.stringify(rows))
+    }, iso)
+    await page.goto(BASE + '/assistant?c=conv_ref', { waitUntil: 'networkidle' })
+    await page.getByTestId('assistant-page').waitFor({ timeout: 10000 })
+    await page.getByTestId('as-input').fill('이거 할 일로 넣어 줘')
+    await page.getByTestId('as-send').click()
+    const refOk = await until(page, () => document.querySelectorAll('[data-testid="as-todo-cmd"] [data-testid="home-ask-cmd-text"]').length === 3, undefined, 8000)
+    const refLines = refOk ? await page.locator('[data-testid="as-todo-cmd"] [data-testid="home-ask-cmd-text"]').evaluateAll((els) => els.map((e) => e.value)) : []
+    const refDays = refOk ? await page.locator('[data-testid="as-todo-cmd"] [data-testid="home-ask-cmd-item"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-date'))) : []
+    check("A2 D-917 앞선 AI 답이 있는 대화에서 '이거 할 일로 넣어 줘' → 그 답의 다음 할 일 3줄(금요일 → 12/18 · 한솔테크) · 바로 넣지 않음 · AI 0", refOk && /재무제표 3년치 받기/.test(refLines[0]) && /중진공 온라인 신청/.test(refLines[2]) && refDays[2] === '2026-12-18' && (await page.locator('[data-testid="as-todo-cmd"] [data-testid="home-ask-cmd"]').getAttribute('data-saved')) === '0' && ai === 0, { refLines, refDays, ai })
+    if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'answer-ref-1440.png') })
+    check('A3 1440 넘침 0 · 화면 오류 0', (await overflowX(page)) <= 0 && errors.length === 0, errors)
     await ctx.close()
   }
 } finally {

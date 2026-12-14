@@ -93,6 +93,8 @@ export function commandHandoff(
   if ((plan.kind === 'sent-tick' || plan.kind === 'doc-tick') && !plan.cmd.sure) return null
   // D-891 서류 날짜도 같다 — 해를 말하지 않은 날짜(한 번 누르는 판)는 그 대화창이 그대로
   if (plan.kind === 'doc-date' && !plan.cmd.sure) return null
+  // D-917 '이거 할 일로 넣어 줘' 는 그 대화창의 바로 앞 답을 넣는 말 — 다른 곳으로 넘기지 않는다
+  if (plan.kind === 'answer-ref') return null
   // D-778 '주유비 6만 원 썼어' 처럼 시킨 말이 아닌 돈 이야기도 그 대화창이 그대로
   if (plan.kind === 'money-write' && plan.cmd.ask) return null
   if (plan.kind === 'client' && plan.ask.kind === 'verdict' && opts.skipVerdict) return null

@@ -26,6 +26,8 @@ import { TodoCommandCard } from './TodoCommandCard'
 import { TodoEditCard } from './TodoEditCard'
 import { useTodoEdit } from './useTodoEdit'
 import { isQuickPlan, useQuickAct } from './useQuickAct'
+import { nearClientFix } from '../../services/command/nameFix'
+import { answerPaste } from '../../services/command/pasteCommand'
 import { useClientAct } from './useClientAct'
 import { primeSpeech, speakResult } from '../../lib/speakPref'
 import { useTodoCommand } from './useTodoCommand'
@@ -269,7 +271,7 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
     onMiss: (q) => void go(q).then((opened) => (opened ? undefined : send(q))),
   })
   // D-769 말로 쓰기 — 메모 · 비용/매출 적기 · 방금 거 취소 · 설정 말(바로 하고 결과 한 장에 [되돌리기])
-  const quick = useQuickAct({ clientName: (id) => byId.get(id)?.companyName ?? '', onRecorded, hasClients: () => clients.length > 0, records: () => clients })
+  const quick = useQuickAct({ clientName: (id) => byId.get(id)?.companyName ?? '', onRecorded, hasClients: () => clients.length > 0, records: () => clients, rerun: (t) => submitRef.current(t) })
   // D-771 말로 수금 확인 — '○○ 잔금 받았어'(한 번 누르기) · '○○ 계약금 입금 처리해 줘'(바로 · 되돌리기) · D-775 영업 단계 · D-776 업체 정보 고치기. 저장 소식은 오늘 화면이 스스로 받는다(useClientSaveNews)
   const senderLine = useSenderLine()
   const clientAct = useClientAct({
@@ -337,6 +339,17 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
       plan = planCommand(raw, { ...planCtx, skip: ['doc-date'] })
     }
     if (!plan) return false
+    // D-917 '이거 할 일로 넣어 줘 · 방금 답 한솔테크 기록에 남겨 줘' — 바로 앞 답(AI · 규칙 정리)을 붙여 넣은 글처럼(같은 판 · 한 번 누르게)
+    if (plan.kind === 'answer-ref') {
+      const last = [...turns].reverse().find((t) => t.status !== 'pending' && t.answer)
+      const got = last?.answer ? answerPaste(last.answer, plan.ref, todayLocalDate(), clients, homeAliases(), pinned || last.clientIds[0] || null) : null
+      setText('')
+      if (!got) {
+        showToast(last ? (plan.ref.want === 'note' ? '어느 업체 기록에 남길지 몰라요 — 업체 이름을 같이 말해 주세요' : '방금 답에서 할 일 줄을 찾지 못했어요 — 넣을 줄을 붙여 넣어 주세요') : '넣을 답이 아직 없어요 — 먼저 물어보거나 글을 붙여 넣어 주세요')
+        return true
+      }
+      plan = { kind: 'paste', cmd: got }
+    }
     // D-910 붙여 넣은 여러 줄 글 — 할 일은 넣을 할 일 판(한 번 누르게) · 업체 기록은 기록 판(한 번 누르게) · 둘 다면 둘 다
     if (plan.kind === 'paste') {
       const p = plan.cmd
@@ -543,6 +556,17 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
     const parts = docs.length > 0 || follow?.confirm ? null : compoundParts(raw, planCtxNow())
     if (parts && runParts(parts)) return
     if (command(raw, false, !!follow?.confirm)) return
+    // D-916 업체 이름이 조금 틀리게 들어온 말('다음 에너지 잔금 받았어') — 고친 말이 길잡이에 읽히면 '혹시 다움에너지 말씀이세요?' 한 장
+    const fix = docs.length > 0 ? null : nearClientFix(raw, clients, homeAliases())
+    if (fix && planCommand(fix.fixed, planCtxNow())) {
+      todo.fold()
+      todoEdit.fold()
+      clientAct.fold()
+      setText('')
+      setOpen(true)
+      quick.run(raw, { kind: 'name-fix', cmd: fix })
+      return
+    }
     // 다른 말을 보내면 할 일 판은 접는다(넣은 것은 그대로)
     todo.fold()
     todoEdit.fold()

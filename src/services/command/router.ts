@@ -11,8 +11,9 @@
  */
 import { findClients, type NamedClient } from '../homeAsk/homeAsk'
 import { goalCommand, goalListAsk, type GoalCmd } from './goalCommand'
-import { pasteCommand, type PasteCmd, type PasteNote } from './pasteCommand'
+import { answerRefAsk, pasteCommand, type AnswerRef, type PasteCmd, type PasteNote } from './pasteCommand'
 import { perfAsk, type PerfAsk } from './perfRun'
+import type { NameFix } from './nameFix'
 import { todoCommand, todoLooksSpoken, type TodoCommandItem, bareTodo, meetArrange } from '../homeAsk/todoCommand'
 import { todoEditCommand, type TodoEditCommand } from '../homeAsk/todoEdit'
 import type { UndoNoun } from './lastUndo'
@@ -85,6 +86,10 @@ export type CommandPlan =
   | { kind: 'paste-note'; cmd: PasteNote }
   /** D-912 성과 한 장 — '이번 달 성과 알려 줘 · 지난달 실적 · 올해 성과' */
   | { kind: 'perf'; ask: PerfAsk }
+  /** D-916 업체 이름이 조금 틀리게 들어온 말 — '혹시 ○○ 말씀이세요?' 판(길잡이는 돌려주지 않는다 · 대화창이 nearClientFix 로 띄운다) */
+  | { kind: 'name-fix'; cmd: NameFix }
+  /** D-917 '이거 할 일로 넣어 줘 · 방금 답 한솔테크 기록에 남겨 줘' — 넣을 글은 그 대화창의 바로 앞 AI 답(대화창이 answerPaste 로 읽는다) */
+  | { kind: 'answer-ref'; ref: AnswerRef }
   /** D-775 영업 단계 옮기기 · D-776 업체 정보 고치기 */
   | { kind: 'stage'; cmd: StageCommand }
   | { kind: 'client-edit'; cmd: ClientEditCommand }
@@ -253,6 +258,11 @@ export function planCommand(raw: string, ctx: PlanContext): CommandPlan | null {
     // 이름을 안 말한 글은 고른 업체(그 업체 화면 · [+] 로 고른 업체)로
     const paste = pasteCommand(raw, ctx.today, ctx.clients, ctx.aliases ?? {}, ctx.focusClientId ?? null)
     if (paste) return { kind: 'paste', cmd: paste }
+  }
+  // D-917 '이거 할 일로 넣어 줘' — 가리키는 말로 시작하면 그 대화창의 바로 앞 AI 답(할 일 넣기가 '이거' 를 할 일로 넣지 않게 먼저)
+  {
+    const ref = answerRefAsk(raw, ctx.clients, ctx.aliases ?? {})
+    if (ref) return { kind: 'answer-ref', ref }
   }
   const plan = planRaw(raw, ctx)
   if (!ctx.confirm || !plan) return plan
@@ -741,5 +751,7 @@ export function planHeard(p: CommandPlan): string {
   if (p.kind === 'paste') return p.cmd.heard
   if (p.kind === 'paste-note') return '붙여 넣은 글 → 업체 기록'
   if (p.kind === 'perf') return p.ask.heard
+  if (p.kind === 'name-fix') return `업체 이름 확인 — ${p.cmd.name}`
+  if (p.kind === 'answer-ref') return p.ref.want === 'todo' ? '방금 답을 할 일로' : '방금 답을 업체 기록으로'
   return p.heard
 }
