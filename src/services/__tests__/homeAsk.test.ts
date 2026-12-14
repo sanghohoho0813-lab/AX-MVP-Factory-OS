@@ -48,7 +48,7 @@ import { feeAskResult, feeCommand, feeDoneResult, feeNoneResult, feePickResult, 
 import { briefAsk, briefResult } from '../command/askCommand'
 import { clientEditCommand, stageCommand } from '../command/clientEdit'
 import { editOutcome, stageOutcome } from '../command/clientEditResult'
-import { refuseAsk, refuseResult } from '../command/writeCommand'
+import { undoNoun, refuseAsk, refuseResult } from '../command/writeCommand'
 import { calcCommand } from '../command/calcCommand'
 import { runCalcCommand } from '../command/calcRun'
 import { calculatorOf, defaultValues } from '../taxCalc'
@@ -6452,6 +6452,35 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   ]
   const bad = said.filter(([q, w]) => show(q) !== w).map(([q, w]) => `${q} → ${show(q)} (기대 ${w})`)
   check(`D-947 말 한마디 다듬기 11 ${said.length}가지 — 🔴 '○○ 미팅 몇 시였지'(다음 약속으로) · 🔴 '이번 달 계약한 업체'(기간 없이 전체로) · 말끝 없는 '새로 들어온 고객 · 생일인 대표님 · ○○ 밀린 거' · '내일 ○○ 몇 시야' · '서류 요청 다시 해 줘' · '오늘 들어온 상담 신청'`, bad.length === 0, bad.join(' / '))
+}
+
+// ---------------------------------------------------------------- D-948 말 한마디 다듬기 12(돈)
+{
+  const show = (q: string) => {
+    const p = planCommand(q, { today: '2026-12-14', clients: [], nowMin: 600 } as never) as { kind: string; ask?: { label?: string; focus?: string; spend?: unknown; top?: unknown }; cmd?: { name?: string; date?: string }; path?: string; noun?: string } | null
+    if (!p) return 'null'
+    if (p.kind === 'money-write') return `돈 적기 ${p.cmd?.name} ${p.cmd?.date?.slice(5)}`
+    if (p.kind === 'money') return `돈 ${p.ask?.label} ${p.ask?.focus}${p.ask?.spend ? ' 쓴' : ''}${p.ask?.top ? ' 많이' : ''}`
+    if (p.kind === 'open') return `열기 ${p.path}`
+    if (p.kind === 'undo') return `되돌리기 ${p.noun ?? ''}`.trim()
+    return p.kind
+  }
+  const said: [string, string][] = [
+    // 🔴 '매달 나가는 돈 추가해 줘 …' 가 '나가는 돈' 반복 할 일 12줄로 들어갔다
+    ['매달 나가는 돈 추가해 줘 사무실 월세 80만 원', '열기 /money?tab=subs'],
+    ['정기 결제 넷플릭스 17000원 추가해 줘', '열기 /money?tab=subs'],
+    ['지난주 금요일 주유비 7만 원', '돈 적기 주유비 12-11'],
+    ['방금 적은 돈 지워 줘', '되돌리기 money'],
+    ['이번 주 식비', '돈 이번 주 cost 쓴'],
+    ['이번 달 제일 많이 쓴 거', '돈 이번 달(12월) cost 많이'],
+    ['이번 달 순수익', '돈 이번 달(12월) all'],
+    // 그대로인 것 — 앞날 요일이 붙은 '금요일 …비' 는 앞으로 낼 돈일 수 있어 받지 않음 · 정기 결제 목록 묻기
+    ['금요일 회비 3만 원', 'null'],
+    ['정기 결제 뭐 있어', '돈 정기 결제 subs'],
+  ]
+  const bad = said.filter(([q, w]) => show(q) !== w).map(([q, w]) => `${q} → ${show(q)} (기대 ${w})`)
+  check(`D-948 말 한마디 다듬기 12 ${said.length}가지 — 🔴 '매달 나가는 돈 추가해 줘'(반복 할 일 12줄로) · 정기 결제 넣는 곳 · '지난주 금요일 주유비' · '방금 적은 돈 지워 줘'(돈 적기만 되돌림) · '이번 주 식비 · 제일 많이 쓴 거 · 순수익'`, bad.length === 0, bad.join(' / '))
+  check("D-948 '방금 적은 돈' 의 종류 — 돈 적기(비용 · 매출 · 입금 확인)만 · 할 일 넣기는 되돌리지 않음", undoNoun('방금 적은 돈 지워 줘') === 'money' && undoNoun('방금 넣은 할 일 지워 줘') === 'todo' && undoNoun('방금 적은 비용 지워 줘') === 'cost', [undoNoun('방금 적은 돈 지워 줘')])
 }
 
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)

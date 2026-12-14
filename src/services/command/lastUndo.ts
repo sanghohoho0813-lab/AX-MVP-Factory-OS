@@ -28,9 +28,9 @@ export function peekUndo(now = Date.now()): UndoEntry | null {
 }
 
 /** D-849 되돌릴 것의 종류 — '방금 넣은 **할 일** 지워 줘' 처럼 무엇인지 말했을 때 */
-export type UndoNoun = 'todo' | 'memo' | 'cost' | 'income'
+export type UndoNoun = 'todo' | 'memo' | 'cost' | 'income' | 'money'
 /** 되돌릴 일의 이름표 머리 — '할 일 2개 넣기 · 할 일 1개를 내일로 옮겼어요' · '… 업무 일기에 메모를 남겼어요' · '비용 적기 — 택시비' · '매출 적기 — …'(이름에 든 낱말로 헷갈리지 않게 머리만 본다) */
-const NOUN_LABEL: Record<UndoNoun, RegExp> = { todo: /^할 일 \d+개/, memo: /메모를 남겼어요$|^메모/, cost: /^비용 (?:적기|고치기)/, income: /^매출 (?:적기|고치기)|^입금 확인/ }
+const NOUN_LABEL: Record<UndoNoun, RegExp> = { todo: /^할 일 \d+개/, memo: /메모를 남겼어요$|^메모/, cost: /^비용 (?:적기|고치기)/, income: /^매출 (?:적기|고치기)|^입금 확인/, money: /^비용 (?:적기|고치기)|^매출 (?:적기|고치기)|^입금 확인/ }
 
 /**
  * D-849 말한 종류와 방금 한 일이 다르면 그 일의 이름 — 같거나 · 종류를 말하지 않았거나 · 되돌릴 것이 없으면 ''.

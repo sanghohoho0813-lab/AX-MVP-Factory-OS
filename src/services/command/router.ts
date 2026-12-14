@@ -529,6 +529,9 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
     const arrange0 = meetArrange(scoped, ctx.today, ctx.clients, ctx.aliases ?? {})
     if (arrange0) return { kind: 'todo', items: [arrange0], ask: true }
   }
+  // D-948 '정기 결제 넷플릭스 17000원 추가해 줘 · 매달 나가는 돈 추가해 줘 사무실 월세 80만 원 · 구독료 등록해 줘' — 매출 · 비용 화면의 정기 결제 칸(넣는 것은 그 칸에서 — 전에는 '나가는 돈' 반복 할 일 12줄이 들어갔다)
+  if (!named.length && !negated(text) && !askish(text) && /(정기\s*(?:결제|지출|구독)|구독\s*(?:료|서비스)?|(?:매달|매월|다달이)\s*(?:나가는|빠져나가는|내는)\s*(?:돈|비용)|고정\s*(?:비|비용|지출)|자동\s*이체)/.test(text) && /(추가|넣어|등록|적어|올려)/.test(text) && !/(일정|할\s*일|어떻게|방법|하는\s*법|어디서|어디에)/.test(text))
+    return { kind: 'open', path: '/money?tab=subs', label: '정기 결제', heard: '정기 결제 넣는 곳 열기', toast: '매출 · 비용 › 정기 결제를 열었어요 — [추가] 로 이름 · 금액 · 결제일을 넣으세요' }
   const todos = todoCommand(text, ctx.today, ctx.clients, ctx.aliases ?? {}, ctx.nowMin ?? localNowMin(ctx.today))
   // D-940 할 말 없이 때만 말한 알림('10분 뒤에 알려 줘 · 내일 오전 9시에 알람 맞춰 줘') — 그 시각 '알림' 한 줄(D-918 과 같은 알림 · 되돌리기)
   if (!todos) {
@@ -760,9 +763,20 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
     if (money) return { kind: 'money', ask: money }
     // D-941 말끝 없이 때 + 돈 이름만('이번 달 매출 · 올해 매출 · 이번 달 지출 · 이번 달 남은 돈 · 지난달 매출은?') — '… 얼마야' 와 같은 한 장(D-844 '모레 일정' 과 같은 꼴)
     // D-943 '이번 주 들어올 돈 · 다음 달 나갈 돈 · 내일 들어올 돈'(말끝 없이)도
-    const bareMoney = /^((?:이번|지난|저번|다음)\s*(?:달|주)|이달|올해|작년|금년|오늘|어제|내일|이번\s*분기|상반기|하반기)\s*(매출|수입|들어온\s*돈|들어올\s*돈|나갈\s*돈|지출|비용|쓴\s*돈|남은\s*돈|남는\s*돈|순이익|이익|수익)\s*(?:은|는)?\s*\??$/.exec(text)
+    const bareMoney = /^((?:이번|지난|저번|다음)\s*(?:달|주)|이달|올해|작년|금년|오늘|어제|내일|이번\s*분기|상반기|하반기)\s*(매출|수입|들어온\s*돈|들어올\s*돈|나갈\s*돈|지출|비용|쓴\s*돈|남은\s*돈|남는\s*돈|순이익|순수익|이익|수익)\s*(?:은|는)?\s*\??$/.exec(text)
     if (bareMoney) {
-      const again = planCommand(`${bareMoney[1]} ${bareMoney[2]} 얼마야`, { ...ctx, skip: [...(ctx.skip ?? [])] })
+      const again = planCommand(`${bareMoney[1]} ${bareMoney[2].replace(/순수익/, '순이익')} 얼마야`, { ...ctx, skip: [...(ctx.skip ?? [])] })
+      if (again?.kind === 'money') return again
+    }
+    // D-948 '이번 주 식비 · 이번 달 교통비 · 지난달 주유비'(때 + 쓴 돈 이름뿐) → '… 얼마 썼어'(D-845 그 줄을 걸러 더한다) · '이번 달 제일 많이 쓴 거' → 가장 많이 쓴 곳(D-865)
+    const bareSpend = /^((?:이번|지난|저번)\s*(?:달|주)|이달|올해|작년|오늘|어제)\s*([가-힣]{1,6}(?:비|값|대))\s*(?:은|는)?\s*\??$/.exec(text)
+    if (bareSpend) {
+      const again = planCommand(`${bareSpend[1]} ${bareSpend[2]} 얼마 썼어`, ctx)
+      if (again?.kind === 'money') return again
+    }
+    const mostSpent = /^((?:이번|지난|저번)\s*(?:달|주)|이달|올해|작년)?\s*(?:제일|가장|젤)\s*많이\s*(?:쓴|나간)\s*(?:거|것|데|곳|게)\s*(?:뭐야|뭐|어디야|어디)?\s*\??$/.exec(text)
+    if (mostSpent) {
+      const again = planCommand(`${mostSpent[1] ? `${mostSpent[1]} ` : ''}어디에 제일 많이 썼어`, ctx)
       if (again?.kind === 'money') return again
     }
     // D-943 '받을 돈 뭐 있어 · 받을 돈 있어? · 받을 돈 언제 들어와 · 언제 돈 들어와' — 받을 돈 한 장('받을 돈 얼마야' 와 같게 · 업체 목록은 '받을 돈 있는 업체')
