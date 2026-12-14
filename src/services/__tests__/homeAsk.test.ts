@@ -6423,5 +6423,36 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
     [bad.join(' / '), JSON.stringify(parts?.map((x) => (x as { plan?: { kind?: string } }).plan?.kind))])
 }
 
+// ---------------------------------------------------------------- D-947 말 한마디 다듬기 11
+{
+  const cl = [{ id: 'c1', companyName: '대성기계' }]
+  const show = (q: string) => {
+    const p = planCommand(q, { today: '2026-12-14', clients: cl, nowMin: 600 } as never) as { kind: string; ask?: unknown; query?: { from?: string; label?: string; clientId?: string; lateOnly?: boolean } } | null
+    if (!p) return 'null'
+    if (p.kind === 'schedule') return `일정 ${p.query?.from?.slice(5)} ${p.query?.label}${p.query?.clientId ? ` ${p.query.clientId}` : ''}${p.query?.lateOnly ? ' 밀린' : ''}`
+    if (p.kind === 'list') return `목록 ${(p.ask as { heard?: string }).heard}`
+    if (p.kind === 'client') return `업체 ${(p.ask as { kind: string }).kind}`
+    if (p.kind === 'history') return `기록 ${(p.ask as { focus?: string }).focus}`
+    if (p.kind === 'inbox') return `받은 것 ${(p.ask as unknown as { what?: string })?.what ?? (p as unknown as { cmd?: { what?: string } }).cmd?.what ?? ''}`
+    return p.kind
+  }
+  const said: [string, string][] = [
+    // 🔴 '몇 시였지' 가 다음 약속으로 · '이번 달 계약한 업체' 가 기간 없이 계약한 업체 전체로
+    ['대성기계 미팅 몇 시였지', '기록 meet'],
+    ['이번 달 계약한 업체', '목록 이번 달 계약한 업체'],
+    ['이번 달 새로 들어온 고객', '목록 이번 달 새로 등록한 업체'],
+    ['이번 주 생일인 대표님', '목록 이번 주 대표 생일인 업체'],
+    ['내일 대성기계 몇 시야', '일정 12-15 내일 c1'],
+    ['대성기계 할 일 다 끝났어?', '일정 12-14 대성기계 c1'],
+    ['대성기계 밀린 거', '일정 12-14 밀린 c1 밀린'],
+    ['대성기계 서류 요청 다시 해 줘', '업체 text'],
+    ['오늘 들어온 상담 신청', '받은 것 leads'],
+    // 그대로인 것 — 다음 약속
+    ['대성기계 다음 미팅 몇 시', '업체 info'],
+  ]
+  const bad = said.filter(([q, w]) => show(q) !== w).map(([q, w]) => `${q} → ${show(q)} (기대 ${w})`)
+  check(`D-947 말 한마디 다듬기 11 ${said.length}가지 — 🔴 '○○ 미팅 몇 시였지'(다음 약속으로) · 🔴 '이번 달 계약한 업체'(기간 없이 전체로) · 말끝 없는 '새로 들어온 고객 · 생일인 대표님 · ○○ 밀린 거' · '내일 ○○ 몇 시야' · '서류 요청 다시 해 줘' · '오늘 들어온 상담 신청'`, bad.length === 0, bad.join(' / '))
+}
+
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)

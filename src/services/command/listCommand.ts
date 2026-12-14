@@ -213,7 +213,7 @@ export function segSwap(lastQ: string, word: string): string[] {
 }
 
 function segAsk(t: string): ListAsk | null {
-  if (SEG_NOT.test(t) || !WHICH.test(t)) return null
+  if (SEG_NOT.test(t) || (!WHICH.test(t) && !/^\S+(?:\s+\S+)?\s*생일\s*(?:인|이신)\s*(?:대표(?:님|자)?|사장님?|고객|업체)(?:들)?\s*\??$/.test(t))) return null
   const opOf = (w: string): SegOp => SEG_OP.find(([, re]) => re.test(w))?.[0] ?? 'gte'
   const seg: ListSeg = {}
   const heard: string[] = []
@@ -417,8 +417,10 @@ function spanAsk(t: string): ListAsk | null {
   if (SPAN_NOT.test(t)) return null
   const span = SPAN_WORDS.find(([, re]) => re.test(t))
   if (!span) return null
-  if (SIGNED_IN.test(t)) return { key: 'rank', by: 'signedIn', span: span[0], heard: `${span[2]} 계약한 업체` }
-  if (ADDED_IN.test(t)) return { key: 'rank', by: 'addedIn', span: span[0], heard: `${span[2]} 새로 등록한 업체` }
+  // D-947 '이번 달 계약한 업체 · 이번 달 새로 들어온 고객'(말끝 없이 — 기간 + 그 업체들뿐)도 — 전에는 기간을 버리고 계약한 업체 전체가 나왔다
+  const bare = (re: RegExp) => re.test(t.replace(new RegExp(`^(?:${span[1].source})(?:에|에는)?\\s*`), '').trim())
+  if (SIGNED_IN.test(t) || bare(/^(?:새로\s*|신규\s*)?(?:계약\s*(?:한|된|맺은|체결한)|새\s*계약한|신규\s*계약한)\s*(?:업체|고객|곳|회사|거래처)(?:들)?\s*\??$/)) return { key: 'rank', by: 'signedIn', span: span[0], heard: `${span[2]} 계약한 업체` }
+  if (ADDED_IN.test(t) || bare(/^(?:새(?:로)?\s*(?:들어온|생긴|등록한|등록된|온|받은)|신규)\s*(?:잠재\s*)?(?:고객|업체|거래처|회사)(?:사|들)?\s*\??$/)) return { key: 'rank', by: 'addedIn', span: span[0], heard: `${span[2]} 새로 등록한 업체` }
   return null
 }
 
