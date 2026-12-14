@@ -6040,5 +6040,30 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   check(`D-937 일정 말 다듬기 ${said.length}가지 — '지금 · 이제 뭐 해야 돼' · '일정 다 끝났어?' · '다음 약속 몇 시야' · '만날 업체 어디야' · '몇 시에 나가야 돼' 는 일정 한 장(물음표 없는 '할 일 다 끝났어' 는 끝내기 그대로)`, bad.length === 0, bad.join(' / '))
 }
 
+// ---------------------------------------------------------------- D-938 빈 시간을 물은 뒤 '그럼 그때 ○○ 미팅 넣어 줘' — 물은 날 · 시각으로(한 번 누르게)
+{
+  const cl = [{ id: 'c1', companyName: '한솔테크(주)' }]
+  const ctx = { today: '2026-12-14', clients: cl, nowMin: 600 } as never
+  const run = (a: string, b: string) => {
+    const f = followUp(b, { q: a, at: 0 } as never, 1000, ctx)
+    if (!f) return 'null'
+    const p = planCommand(f.text, { ...(ctx as object), confirm: f.confirm } as never) as { kind: string; ask?: boolean; items?: { date: string; content: string; clientId?: string | null }[] } | null
+    return `${f.confirm ? '한 번 ' : ''}${p?.kind}${p?.ask ? '?' : ''} ${(p?.items ?? []).map((i) => `${i.date.slice(5)} ${i.content}${i.clientId ? ` [${i.clientId}]` : ''}`).join(' | ')}`
+  }
+  const said: [string, string, string][] = [
+    ['내일 3시에 시간 돼?', '그럼 그때 한솔테크 미팅 넣어 줘', '한 번 todo? 12-15 오후 3시 한솔테크 미팅 [c1]'],
+    ['내일 3시에 시간 돼?', '좋아 한솔테크 미팅 넣어 줘', '한 번 todo? 12-15 오후 3시 한솔테크 미팅 [c1]'],
+    ['내일 3시에 시간 돼?', '그 시간에 세무사 통화 잡아 줘', '한 번 todo? 12-15 오후 3시 세무사 통화'],
+    ['내일 3시에 시간 돼?', '그럼 4시에 한솔테크 미팅 넣어 줘', '한 번 todo? 12-15 4시 한솔테크 미팅 [c1]'],
+    ['3시에 시간 돼?', '그럼 그때 세무사 미팅 넣어 줘', '한 번 todo? 12-14 오후 3시 세무사 미팅'],
+    // 받지 않는 것 — 그때 · 그럼 없이 한 말 · 날을 새로 말한 말 · 시각 없이 물은 빈 시간
+    ['내일 3시에 시간 돼?', '한솔테크 미팅 넣어 줘', 'null'],
+    ['내일 3시에 시간 돼?', '그럼 금요일에 한솔테크 미팅 넣어 줘', 'null'],
+    ['목요일 오후 비어?', '그럼 그때 한솔테크 미팅 넣어 줘', 'null'],
+  ]
+  const bad = said.filter(([a, b, w]) => run(a, b) !== w).map(([a, b, w]) => `${a} ▶ ${b} → ${run(a, b)} (기대 ${w})`)
+  check(`D-938 빈 시간 뒤 '그럼 그때 ○○ 넣어 줘' ${said.length}가지 — 물은 날 · 시각으로 넣을 할 일(늘 한 번 누르게) · 그때 · 그럼 없으면 · 날을 새로 말하면 받지 않음`, bad.length === 0, bad.join(' / '))
+}
+
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)

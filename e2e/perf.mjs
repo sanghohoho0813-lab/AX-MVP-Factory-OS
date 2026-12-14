@@ -8,6 +8,7 @@
  *          F4 다 된 맡긴 일이 있으면 '오늘 브리핑해 줘' 에 '맡긴 일 다 됨 1개' 한 줄
  *          F6 D-916 '다음 에너지 전화번호 뭐야'(받아 적기에서 이름이 조금 틀림) → '혹시 다움에너지 말씀이세요?' → 누르면 고친 말로
  *          F8 · F9 D-936 '내일 3시에 시간 돼?' → 잡힌 일 · 가까운 빈 때 / '이번 주 언제 비어?' → 약속 없는 날(주말 빼고)
+ *          F10 D-938 '내일 5시에 시간 돼?' ▶ '그럼 그때 은행 방문 넣어 줘' → 그 날 · 시각으로 넣을 할 일 판(한 번 누르게)
  *  1440  AI 비서 '지난달 성과 보여 줘' → 대화에 '11월 성과 — …' 한 장 · AI 0
  *        D-917 앞선 AI 답이 있는 대화에서 '이거 할 일로 넣어 줘' → 그 답의 다음 할 일 3줄(한 번 누르게)
  *
@@ -151,6 +152,24 @@ try {
     check("F8 D-936 '내일 3시에 시간 돼?' → '내일 오후 3시에는 잡힌 일이 있어요(오후 3시 ~ 4시 30분) — 가까운 빈 때 …' · 세무사 미팅은 줄에만(머리 글 0) · AI 0",
       /^내일 오후 3시에는 잡힌 일이 있어요\(오후 3시 ~ 4시 30분\) — 가까운 빈 때/.test(fr.title) && !/세무사/.test(fr.title) && /세무사 미팅/.test(fr.text) && ai === 0, fr)
     if (SHOTS) await page.getByTestId('home-quick').screenshot({ path: path.join(SHOTS, 'free-time-390.png') }).catch(() => {})
+    // D-938 빈 시간을 물은 바로 뒤 '그럼 그때 은행 방문 넣어 줘' → 물은 날 · 시각으로 넣을 할 일 판(바로 넣지 않음)
+    await say(page, '내일 5시에 시간 돼?')
+    const f5 = await lastCard(page, '내일 5시에 시간 돼?')
+    await say(page, '그럼 그때 은행 방문 넣어 줘')
+    const slotOk = await until(page, () => {
+      const t = [...document.querySelectorAll('[data-testid="home-ask-cmd-text"]')].map((x) => x.value)
+      return t.includes('오후 5시 은행 방문')
+    }, undefined, 8000)
+    const slotDay = slotOk ? await page.evaluate(() => {
+      const cards = [...document.querySelectorAll('[data-testid="home-ask-cmd"]')]
+      const card = cards.find((c) => [...c.querySelectorAll('[data-testid="home-ask-cmd-text"]')].some((x) => x.value === '오후 5시 은행 방문'))
+      return { day: card?.querySelector('[data-testid="home-ask-cmd-day"]')?.value ?? '', saved: card?.getAttribute('data-saved') ?? '' }
+    }) : null
+    check("F10 D-938 '내일 5시에 시간 돼?' → '비어 있어요' ▶ '그럼 그때 은행 방문 넣어 줘' → 판 '오후 5시 은행 방문' · 12/15 · 바로 넣지 않음(한 번 누르게) · AI 0",
+      /^내일 오후 5시는 비어 있어요/.test(f5.title) && slotOk && slotDay?.day === '2026-12-15' && slotDay?.saved === '0' && ai === 0, { f5: f5.title, slotDay })
+    if (SHOTS) await page.locator('[data-testid="home-ask-cmd"]').last().screenshot({ path: path.join(SHOTS, 'free-slot-todo-390.png') }).catch(() => {})
+    const cancel = page.locator('[data-testid="home-ask-cmd-cancel"]').last()
+    if (await cancel.isVisible().catch(() => false)) await cancel.click()
     await say(page, '이번 주 언제 비어?')
     const fw = await lastCard(page, '이번 주 언제 비어?')
     check("F9 D-936 '이번 주 언제 비어?' → '이번 주 약속 없는 날 n일 — …' · 날마다 줄(주말 빼고) · AI 0", /^이번 주 약속 없는 날 \d+일 — /.test(fw.title) && /12\/15 \(화\)/.test(fw.text) && !/12\/19 \(토\)/.test(fw.text) && ai === 0, fw)

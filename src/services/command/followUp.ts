@@ -27,6 +27,7 @@ import { planCommand, type CommandPlan, type PlanContext } from './router'
 import { docSwap, segSwap } from './listCommand'
 import { normalizeSpoken, stripClientRef } from './spoken'
 import { josa } from '../../lib/josa'
+import { clockLabel } from '../notify/notifyPlan'
 
 export interface LastSay {
   /** 앞에 한 말(이어받아 고친 말이면 고친 말) */
@@ -69,6 +70,9 @@ const DAY = '(?:(?:이번|다음|지난|저번)\\s*주\\s*[월화수목금토일
 const CLOCK_WORD = '(?:(?:오전|오후|저녁|아침|낮|밤)\\s*)?\\d{1,2}\\s*시(?!간)(?:\\s*(?:반|\\d{1,2}\\s*분))?'
 const CLOCK_ONLY = new RegExp(`^(?:그럼\\s*|그러면\\s*)?(${CLOCK_WORD})(?:은|는|도|엔|에는|에|쯤은|쯤)?(?:요)?\\s*\\??$`)
 const CLOCK_IN = new RegExp(CLOCK_WORD)
+/** D-938 빈 시간을 물은 뒤 그 날 · 그 시각을 가리키는 말 — '그럼 · 좋아 …' · '그때 · 그 시간에'('거기' 는 업체를 가리키는 말이라 쓰지 않는다) */
+const SLOT_LEAD = /^(?:(그럼|그러면|좋아|좋아요|오케이|그래|그래요|알았어)[\s,.!]*)(?:그\s*때(?:에)?|그\s*시간(?:에|으로|대에|대로)?|그\s*시각(?:에|으로)?)?\s*/
+const SLOT_WORD = /(?:^|\s)(?:그\s*때(?:에)?|그\s*시간(?:에|으로|대에|대로)?|그\s*시각(?:에|으로)?)(?=\s|$)/
 const DAY_ONLY = new RegExp(`^(?:그럼\\s*|그러면\\s*)?(${DAY})(?:은|는|도|엔|에는|에)?(?:요)?\\s*\\??$`)
 const DAY_IN = new RegExp(`${DAY}|${PERIOD}`)
 /** 앞 물음에 때 말이 없을 때 떼고 붙일 말머리 — '이따 뭐 있어' ▶ '내일은?' = '내일 뭐 있어' */
@@ -381,6 +385,21 @@ export function followUp(raw: string, last: LastSay | null, now: number, ctx: Fo
   const lastIds = findClients(last.q, ctx.clients, ctx.aliases ?? {})
   const lastClient = lastIds.length === 1 ? ctx.clients.find((c) => c.id === lastIds[0]) : undefined
   const mine = planCommand(t, ctx)
+  // ⑨ (D-938) 빈 시간을 물은 바로 뒤 '그럼 그때 한솔테크 미팅 넣어 줘 · 그 시간에 세무사 통화 잡아 줘 · 좋아 한솔테크 미팅 넣어 줘' —
+  //    물은 날 · 시각으로 넣을 할 일(한 번 누르게). 그때 · 그럼 같은 말이 있을 때만 · 말에 시각이 따로 있으면 받지 않는다(길잡이가 그대로)
+  if (depth === 0 && lastPlan?.kind === 'schedule' && lastPlan.query.free?.at !== undefined && lastPlan.query.from === lastPlan.query.to) {
+    const lead = SLOT_LEAD.exec(t)
+    const said = SLOT_WORD.test(t) || !!lead?.[1]
+    const core = t.replace(SLOT_LEAD, '').replace(new RegExp(SLOT_WORD.source, 'g'), ' ').replace(/\s+/g, ' ').trim()
+    // 시각만 새로 말했으면('그럼 4시에 넣어 줘') 그 날만 붙인다 · 날을 새로 말했으면 받지 않는다
+    if (said && core && !/(오늘|내일|모레|글피|요일|\d+\s*월|\d+\s*일|다음\s*주|이번\s*주)/.test(core)) {
+      const d = lastPlan.query.from
+      const dayWord = d === ctx.today ? '오늘' : `${Number(d.slice(5, 7))}월 ${Number(d.slice(8))}일`
+      const text = CLOCK_IN.test(core) ? `${dayWord} ${core}` : `${dayWord} ${clockLabel(lastPlan.query.free.at)} ${core}`
+      const plan = planCommand(text, ctx)
+      if (plan?.kind === 'todo' && plan.items.length === 1 && plan.items[0].date === d) return { text, why: 'refer', confirm: true }
+    }
+  }
   // ⑦ (D-904) 할 일을 넣은 바로 뒤의 '그거 4시로 바꿔 줘 · 모레로 옮겨 줘 · 그 미팅 중요 표시해 줘' — 방금 넣은 할 일(한 번 누르게)
   // ⑧ (D-905) 돈을 적은 바로 뒤의 고치는 말 — '그거 3만 원으로 고쳐 줘 · 그거 어제 쓴 거야 · 3만 원이야'
   if (depth === 0 && (lastPlan?.kind === 'money-write' || lastPlan?.kind === 'money-fix') && (!mine || mine.kind === 'todo-edit')) {
