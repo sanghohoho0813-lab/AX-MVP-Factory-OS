@@ -6065,5 +6065,26 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   check(`D-938 빈 시간 뒤 '그럼 그때 ○○ 넣어 줘' ${said.length}가지 — 물은 날 · 시각으로 넣을 할 일(늘 한 번 누르게) · 그때 · 그럼 없으면 · 날을 새로 말하면 받지 않음`, bad.length === 0, bad.join(' / '))
 }
 
+// ---------------------------------------------------------------- D-939 '다음 약속 몇 시야' — 바로 다음 약속 하나를 먼저
+{
+  const cl = [{ id: 'c1', companyName: '대성기계', nextAction: '2차 미팅 · 오후 2시', nextActionDueDate: '2026-12-15' }]
+  const E = (id: string, content: string, dueDate: string, extra: object = {}) => ({ id, entryType: 'follow_up', content, dueDate, completed: false, clientId: null, createdAt: '2026-12-01T00:00:00Z', ...extra }) as unknown as JournalEntry
+  const entries = [E('1', '오전 10시 김과장 통화', '2026-12-15'), E('4', '오후 2시 교육', '2026-12-14'), E('5', '오전 9시 메일 확인', '', { pinned: true }), E('6', '견적서 보내기', '2026-12-14')]
+  const ans = (q: string, now: number, es = entries, cs: typeof cl = cl) => {
+    const p = planCommand(q, { today: '2026-12-14', clients: cs, nowMin: now } as never) as { kind: string; query?: Parameters<typeof scheduleAnswer>[0] } | null
+    return p?.kind === 'schedule' && p.query ? scheduleAnswer(p.query, es, cs, '2026-12-14') : null
+  }
+  const a = ans('다음 약속 몇 시야', 600)
+  const b = ans('다음 일정 뭐야', 900)
+  const c = ans('다음 미팅 언제야', 600, [E('6', '견적서 보내기', '2026-12-14')], [{ id: 'c1', companyName: '대성기계', nextAction: '', nextActionDueDate: '' }])
+  check(
+    "D-939 '다음 약속 몇 시야' → '다음 약속은 오늘 오후 2시예요 — 4시간 뒤'(지금 뒤로 가장 가까운 것 · 매일 하는 일 빼고 · 그다음 둘) · 지난 것은 건너뜀 · 시각 정한 것이 없으면 예전처럼 2주 목록 · 머리 글에 사람 이름 0",
+    a?.title === '다음 약속은 오늘 오후 2시예요 — 4시간 뒤' && (a?.rows ?? []).length === 3 && !(a?.rows ?? []).some((r) => r.value.includes('메일 확인')) &&
+      b?.title === '다음 약속은 내일 오전 10시예요' && !b.title.includes('김과장') && (b.rows ?? [])[0]?.value === '김과장 통화' &&
+      !!c && !c.title.startsWith('다음 약속은'),
+    [a?.title, b?.title, c?.title],
+  )
+}
+
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)

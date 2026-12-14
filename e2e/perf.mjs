@@ -9,6 +9,7 @@
  *          F6 D-916 '다음 에너지 전화번호 뭐야'(받아 적기에서 이름이 조금 틀림) → '혹시 다움에너지 말씀이세요?' → 누르면 고친 말로
  *          F8 · F9 D-936 '내일 3시에 시간 돼?' → 잡힌 일 · 가까운 빈 때 / '이번 주 언제 비어?' → 약속 없는 날(주말 빼고)
  *          F10 D-938 '내일 5시에 시간 돼?' ▶ '그럼 그때 은행 방문 넣어 줘' → 그 날 · 시각으로 넣을 할 일 판(한 번 누르게)
+ *          F11 D-939 '다음 약속 몇 시야' → 바로 다음 약속 하나
  *  1440  AI 비서 '지난달 성과 보여 줘' → 대화에 '11월 성과 — …' 한 장 · AI 0
  *        D-917 앞선 AI 답이 있는 대화에서 '이거 할 일로 넣어 줘' → 그 답의 다음 할 일 3줄(한 번 누르게)
  *
@@ -170,6 +171,11 @@ try {
     if (SHOTS) await page.locator('[data-testid="home-ask-cmd"]').last().screenshot({ path: path.join(SHOTS, 'free-slot-todo-390.png') }).catch(() => {})
     const cancel = page.locator('[data-testid="home-ask-cmd-cancel"]').last()
     if (await cancel.isVisible().catch(() => false)) await cancel.click()
+    // D-939 '다음 약속 몇 시야' → 바로 다음 약속 하나(머리 글엔 때만)
+    await say(page, '다음 약속 몇 시야')
+    const nx = await lastCard(page, '다음 약속 몇 시야')
+    check("F11 D-939 '다음 약속 몇 시야' → '다음 약속은 … 예요' 한 장(머리 글엔 때만 · 줄에 약속 글) · AI 0", /^다음 약속은 (오늘|내일|모레|\d+\/\d+ \(.\)) (오전|오후|낮) \d+시/.test(nx.title) && !/세무사/.test(nx.title) && ai === 0, nx)
+    if (SHOTS) await page.getByTestId('home-quick').screenshot({ path: path.join(SHOTS, 'next-appt-390.png') }).catch(() => {})
     await say(page, '이번 주 언제 비어?')
     const fw = await lastCard(page, '이번 주 언제 비어?')
     check("F9 D-936 '이번 주 언제 비어?' → '이번 주 약속 없는 날 n일 — …' · 날마다 줄(주말 빼고) · AI 0", /^이번 주 약속 없는 날 \d+일 — /.test(fw.title) && /12\/15 \(화\)/.test(fw.text) && !/12\/19 \(토\)/.test(fw.text) && ai === 0, fw)

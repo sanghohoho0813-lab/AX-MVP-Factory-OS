@@ -38,6 +38,8 @@ export interface ScheduleQuery {
    * at = 물은 시각(하루 안의 분) · part = 물은 때(오전 · 점심 · 오후 · 저녁) · 둘 다 없으면 그날(그 주) 빈 때 · now = 오늘이면 지금 시각(길잡이가 붙인다)
    */
   free?: { at?: number; part?: FreePart; now?: number }
+  /** D-939 '다음 약속 몇 시야 · 다음 일정 뭐야' — 시각을 정한 바로 다음 약속 하나를 먼저(now = 오늘이면 지금 시각 · 길잡이가 붙인다) */
+  next?: { now?: number }
 }
 
 export type FreePart = 'am' | 'lunch' | 'pm' | 'eve'
@@ -292,7 +294,7 @@ export function scheduleQuery(text: string, today: string): ScheduleQuery | null
     return dow === 0 && !/다음\s*주말|담주\s*주말/.test(t) ? { from: today, to: today, label: '주말' } : { from: sat, to: plus(sat, 1), label: /다음\s*주말|담주\s*주말/.test(t) ? '다음 주말' : '주말' }
   }
   // D-828 '다음 미팅 언제야 · 다음 약속 뭐야'(업체 이름 없이) — 앞으로 2주
-  if (/^다음\s*(?:미팅|약속|일정)\s*(?:은|는|이|가)?\s*(?:언제|뭐|누구|몇\s*시|어디)/.test(t) && t.length <= 20) return { from: today, to: plus(today, 14), label: '앞으로 2주' }
+  if (/^다음\s*(?:미팅|약속|일정)\s*(?:은|는|이|가)?\s*(?:언제|뭐|누구|몇\s*시|어디)/.test(t) && t.length <= 20) return { from: today, to: plus(today, 14), label: '앞으로 2주', next: {} }
   // D-811 '금요일에 뭐 있어' — 때 + '뭐 있어' 뿐인 말은 그날 일정
   if (!ASK.test(t) && DAY_WHAT.test(t)) {
     const d0 = dateOfTalk(t, today)
@@ -379,7 +381,7 @@ interface FreeSlot {
 }
 
 /** 그날 시각을 정한 일(할 일 글 맨 앞 시각 · 업체 약속 끝 시각 · 시각 있는 매일 할 일) + 시각 없는 일 수 */
-function slotsOn(d: string, entries: readonly JournalEntry[], clients: readonly ScheduleClient[], today: string, name: Map<string, string>): { timed: FreeSlot[]; untimed: number } {
+function slotsOn(d: string, entries: readonly JournalEntry[], clients: readonly ScheduleClient[], today: string, name: Map<string, string>, withDaily = true): { timed: FreeSlot[]; untimed: number } {
   const timed: FreeSlot[] = []
   let untimed = 0
   const who = (e: JournalEntry) => (e.clientId && name.get(e.clientId) && !e.content.includes(name.get(e.clientId) ?? '') ? ` · ${name.get(e.clientId)}` : '')
@@ -395,7 +397,7 @@ function slotsOn(d: string, entries: readonly JournalEntry[], clients: readonly 
     if (e.entryType !== 'follow_up') continue
     if (isDailyTodo(e)) {
       // 매일 하는 일은 시각을 적어 둔 것만(오늘 이미 한 것은 뺌)
-      if (!(d === today && dailyDoneOn(e, today))) push(e.content, ' · 매일')
+      if (withDaily && !(d === today && dailyDoneOn(e, today))) push(e.content, ' · 매일')
       continue
     }
     if (e.completed || e.dueDate !== d) continue
@@ -546,9 +548,43 @@ function freeAnswer(q: ScheduleQuery, entries: readonly JournalEntry[], clients:
   }
 }
 
+/** D-939 바로 다음 약속 — 시각을 정한 할 일 · 업체 약속 가운데 지금 뒤로 가장 가까운 것(매일 하는 일은 빼고) · 없으면 null(목록으로) */
+function nextAnswer(q: ScheduleQuery, entries: readonly JournalEntry[], clients: readonly ScheduleClient[], today: string): CommandResult | null {
+  const name = new Map(clients.map((c) => [c.id, c.companyName]))
+  const now = q.next?.now
+  const found: { d: string; s: FreeSlot }[] = []
+  for (let d = q.from; d <= q.to && found.length < 3; d = plus(d, 1)) {
+    for (const s of slotsOn(d, entries, clients, today, name, false).timed) {
+      if (d === today && now !== undefined && s.at < now) continue
+      found.push({ d, s })
+    }
+  }
+  if (!found.length) return null
+  const first = found[0]
+  const gap = first.d === today && now !== undefined ? first.s.at - now : null
+  const gapWord = gap === null ? '' : gap < 60 ? ` — ${gap}분 뒤` : ` — ${Math.floor(gap / 60)}시간${gap % 60 ? ` ${gap % 60}분` : ''} 뒤`
+  const label = (x: { d: string; s: FreeSlot }) => `${dayLabelOf(x.d, today)} ${x.s.end - x.s.at === SLOT_MIN ? clockLabel(x.s.at) : spanText([x.s.at, x.s.end])}`
+  return {
+    kind: 'schedule',
+    ok: true,
+    // 머리 글에는 때만(약속 글에는 사람 이름이 들 수 있다 — D-767)
+    title: `다음 약속은 ${dayLabelOf(first.d, today)} ${josa(clockLabel(first.s.at), '이에요/예요')}${gapWord}`,
+    heard: ['다음 약속'],
+    rows: found.slice(0, 3).map((x, i) => ({ label: i === 0 ? label(x) : `그다음 · ${label(x)}`, value: x.s.text, ...(i === 0 ? { strong: true } : {}) })),
+    notes: ['시각을 정한 할 일 · 업체 약속만 봤어요(매일 하는 일은 뺌)'],
+    links: [{ label: '일정에서 보기', path: '/ops/calendar' }],
+    aiText: '',
+  }
+}
+
 /** 물은 기간의 할 일 · 약속 → 결과 한 장 */
 export function scheduleAnswer(q: ScheduleQuery, entries: readonly JournalEntry[], clients: readonly ScheduleClient[], today: string, /** D-886 중요 표시 창고(할 일 id → 색) — 부르는 쪽이 읽어 넘긴다 */ marks: Readonly<Record<string, { color?: string | null } | undefined>> = {}): CommandResult {
   if (q.free) return freeAnswer(q, entries, clients, today)
+  // D-939 바로 다음 약속 — 시각을 정한 것이 없으면 예전처럼 앞으로 2주 목록
+  if (q.next) {
+    const one = nextAnswer(q, entries, clients, today)
+    if (one) return one
+  }
   const name = new Map(clients.map((c) => [c.id, c.companyName]))
   const inRange = (d: string) => d >= q.from && d <= q.to
   const rows: CommandRow[] = []
