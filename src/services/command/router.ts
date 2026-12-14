@@ -807,7 +807,7 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
   // D-911 '다음 주에 ○○ 미팅 잡아 줘 · ○○ 대표님이랑 미팅 날짜 잡아 줘' — 시각을 안 말한 '잡아 줘' 는 약속을 잡으라는 할 일(한 번 누르게)
   const arrange = meetArrange(scoped, ctx.today, ctx.clients, ctx.aliases ?? {})
   if (arrange) return { kind: 'todo', items: [arrange], ask: true }
-  const bare = bareTodo(text, ctx.today, ctx.clients, ctx.aliases ?? {})
+  const bare = bareTodo(text, ctx.today, ctx.clients, ctx.aliases ?? {}, ctx.nowMin ?? localNowMin(ctx.today))
   if (bare) return { kind: 'todo', items: bare, ask: true }
   // D-922 시키지 않고 말한 할 일 · 약속('내일까지 견적서 보내야 돼 · 견적서 보내야 하는데 까먹을 것 같아 · 다음 주 화요일 2시에 세무사 미팅 잡혔어') → 넣을지 한 번 묻는 판
   const duty = dutyTodo(text, ctx.today, ctx.clients, ctx.aliases ?? {}, ctx.nowMin ?? localNowMin(ctx.today))

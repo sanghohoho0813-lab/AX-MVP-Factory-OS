@@ -6391,5 +6391,37 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   check("D-945 '이번 달 공휴일'(말끝 없이) → 그 기간 공휴일 한 장(D-862 공휴일 표)", hol?.kind === 'now', hol)
 }
 
+// ---------------------------------------------------------------- D-946 말 한마디 다듬기 10
+{
+  const cl = [{ id: 'c1', companyName: '대성기계' }]
+  const ctx = { today: '2026-12-14', clients: cl, nowMin: 600 } as never
+  const show = (q: string) => {
+    const p = planCommand(q, ctx) as { kind: string; ask?: unknown; items?: { content: string; date: string }[]; cmd?: { name?: string; category?: string } } | null
+    if (!p) return 'null'
+    if (p.kind === 'todo') return `할 일${p.ask === true ? '?' : ''} ${(p.items ?? []).map((i) => `${i.date.slice(5)} ${i.content}`).join(' | ')}`
+    if (p.kind === 'money-write') return `돈 ${p.cmd?.name} ${p.cmd?.category}`
+    return p.kind
+  }
+  const said: [string, string][] = [
+    // 🔴 '점심 만 원 적어 줘' 가 '점심' 할 일로 · 이어 말한 '택시비 2만 원이랑 점심 만 원' 의 뒤가 할 일로
+    ['점심 만 원 적어 줘', '돈 점심 meal'],
+    ['커피 5천 원 적어 줘', '돈 커피 meal'],
+    ['대성기계 미팅 하나 잡아 줘', '할 일? 12-14 대성기계 미팅 날짜 잡기'],
+    ['두 시간 뒤에 회의', '할 일? 12-14 오후 12시 회의'],
+    ['오후 두 시 반 대성기계 방문', '할 일? 12-14 오후 2시 반 대성기계 방문'],
+    ['내일 아침 아홉 시 은행', '할 일? 12-15 아침 9시 은행'],
+    ['다음 주 수요일 두 시 세무사', '할 일? 12-23 2시 세무사'],
+    // 그대로인 것 — 시각이 든 '적어 줘' 는 할 일 · 낱말 하나 · 묻는 말
+    ['점심 12시 대성기계 미팅 적어 줘', '할 일 12-14 12시 점심 대성기계 미팅'],
+    ['은행', 'null'],
+    ['오후 3시', 'null'],
+  ]
+  const bad = said.filter(([q, w]) => show(q) !== w).map(([q, w]) => `${q} → ${show(q)} (기대 ${w})`)
+  const parts = compoundParts('택시비 2만 원이랑 점심 만 원 적어 줘', ctx)
+  check(`D-946 말 한마디 다듬기 10 ${said.length}가지 — 🔴 '점심 만 원 적어 줘'(할 일로 감) · 말끝 없는 약속(시각으로 시작 · n시간 뒤 · 은행 · 세무사) · '미팅 하나 잡아 줘' / 이어 말한 '택시비 2만 원이랑 점심 만 원 적어 줘' → 쓴 돈 두 줄`,
+    bad.length === 0 && !!parts && parts.length === 2 && parts.every((x) => (x as { plan?: { kind?: string } }).plan?.kind === 'money-write'),
+    [bad.join(' / '), JSON.stringify(parts?.map((x) => (x as { plan?: { kind?: string } }).plan?.kind))])
+}
+
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)

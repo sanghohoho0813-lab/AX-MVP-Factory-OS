@@ -579,7 +579,9 @@ export function isTodoCommand(text: string): boolean {
   if (CLOCK_WORD.test(t) && /(추가|넣어|잡아|올려)/.test(t) && !/[다라]고\s/.test(t)) return true
   // D-913 '견적서 보내기 계약서 검토 세금계산서 발행 넣어 줘' — 일 낱말 셋 넘게 이어 말한 목록이면 '일정' 낱말이 없어도 할 일 말
   if (bareListOrder(t)) return true
-  return TARGET.test(t) || ((DATE_WORD.test(t) || REPEAT_SAID.test(t) || /내용\s*(?:으로|로)/.test(t)) && /(추가|넣어|잡아|적어|올려)/.test(t)) || (TOD_WORD.test(t) && /(추가|넣어|잡아|적어|올려|등록)/.test(t)) || softTodoSaid(t)
+  // D-946 '점심 만 원 적어 줘 · 저녁 3만 원 적어 줘' 는 쓴 돈이다(때 낱말 '점심 · 저녁' 이 있어도 — 금액 + 적어 · 일정 낱말 없음)
+  const moneyNote = /\d\s*(?:원|만\s*원|천\s*원|만원|천원)/.test(t) && /(적어|기록)/.test(t) && !/(일정|할\s*일|스케줄|시에|\d\s*시(?!간))/.test(t)
+  return TARGET.test(t) || (!moneyNote && (DATE_WORD.test(t) || REPEAT_SAID.test(t) || /내용\s*(?:으로|로)/.test(t)) && /(추가|넣어|잡아|적어|올려)/.test(t)) || (!moneyNote && TOD_WORD.test(t) && /(추가|넣어|잡아|적어|올려|등록)/.test(t)) || softTodoSaid(t)
 }
 
 /**
@@ -881,7 +883,8 @@ export function alarmTodo(text: string, today: string, nowMin?: number): TodoCom
  * 약속을 잡으라는 할 일 한 줄('○○ 미팅 날짜 잡기' · 오늘 · 때를 말했으면 '— 다음 주'). 예전에는 아무것도 안 됐다.
  * 시각이 있으면('내일 3시 미팅 잡아 줘') 할 일 넣기가 먼저 받는다(여기까지 오지 않는다). 부르는 쪽이 한 번 누르게 한다.
  */
-const ARRANGE = /^(.*?)\s*(미팅|약속|상담|통화|방문|회의|면담|식사|점심|저녁)\s*(?:날짜|날|시간|일정|자리)?\s*(?:을|를|좀|도)?\s*(?:한\s*번\s*)?(?:잡아|잡자|정해)\s*(?:줘요|줘|주세요|줄래|봐\s*줘)?\s*[.!~]*$/
+// D-946 '○○ 미팅 하나 잡아 줘'(하나 · 한 번)도
+const ARRANGE = /^(.*?)\s*(미팅|약속|상담|통화|방문|회의|면담|식사|점심|저녁)\s*(?:날짜|날|시간|일정|자리)?\s*(?:을|를|좀|도)?\s*(?:하나\s*|한\s*번\s*|한\s*건\s*)?(?:좀\s*)?(?:잡아|잡자|정해)\s*(?:줘요|줘|주세요|줄래|봐\s*줘)?\s*[.!~]*$/
 export function meetArrange(text: string, today: string, clients: readonly NamedClient[] = [], aliases: Readonly<Record<string, string>> = {}): TodoCommandItem | null {
   const t = plainWords(String(text ?? '')).replace(LEAD_FILLER, '').replace(/\s+/g, ' ').trim()
   if (t.length < 5 || t.length > 50 || new RegExp(TIME.source).test(t) || QUESTION.test(t) || NOT_ORDER.test(t) || /(?:잡지|정하지)\s*(?:마|말)/.test(t)) return null
@@ -941,10 +944,12 @@ export function todoDayLabel(it: Pick<TodoCommandItem, 'date' | 'daily'>, today:
  * 날짜 말이 있고 · 약속 낱말(미팅 · 방문 · 통화 …)이나 '…하기' 로 끝나고 · 묻는 말 · 들은 말 · 이미 한 일이 아닐 때만.
  * 시킨 말이 아니므로 바로 넣지 않는다 — 부르는 쪽이 '이렇게 넣을게요' 판으로 한 번 누르게 한다.
  */
-const BARE_TAIL = /(?:미팅|방문|통화|상담|회의|식사|점심|저녁|약속|마감|제출|면담|교육|세미나|강의|촬영|출장|발송|납부|신고|발표|접수|전화|연락|(?:하|보내|받|내|쓰|만들|챙기|올리|찍|읽|끝내|넘기|뽑|넣|고치|바꾸|가|보)기)$/
+// D-946 '내일 아침 9시 은행 · 다음 주 수요일 2시 세무사' — 들를 곳 · 만날 전문가로 끝나는 약속도
+const BARE_TAIL = /(?:미팅|방문|통화|상담|회의|식사|점심|저녁|약속|마감|제출|면담|교육|세미나|강의|촬영|출장|발송|납부|신고|발표|접수|전화|연락|은행|병원|치과|약국|세무서|구청|시청|법원|등기소|공항|회식|세무사|노무사|회계사|법무사|변호사|(?:하|보내|받|내|쓰|만들|챙기|올리|찍|읽|끝내|넘기|뽑|넣|고치|바꾸|가|보)기)$/
 const BARE_NOT = /(\?|언제|뭐|무엇|몇|어디|누구|왜|얼마|어떻게|어때|있어|없어|했|됐|였|한대|된대|더라|던데|같아|할까|하자|할게|갈게|올게|취소|줘|주세요|라고|다고|냐고|자고)/
-const BARE_DATE = /(오늘|내일|모레|글피|[월화수목금토일]요일|\d{1,2}\s*월\s*\d{1,2}\s*일|\d{1,2}\s*\/\s*\d{1,2}|\d+\s*(?:일|주)\s*(?:뒤|후)|다음\s*달\s*\d{1,2}\s*일)/
-export function bareTodo(text: string, today: string, clients: readonly NamedClient[] = [], aliases: Readonly<Record<string, string>> = {}): TodoCommandItem[] | null {
+// D-946 '오후 2시 반 대성기계 방문'(때 말 + 시각으로 시작 — 오늘) · '2시간 뒤에 회의' 도
+const BARE_DATE = /(오늘|내일|모레|글피|[월화수목금토일]요일|\d{1,2}\s*월\s*\d{1,2}\s*일|\d{1,2}\s*\/\s*\d{1,2}|\d+\s*(?:일|주)\s*(?:뒤|후)|다음\s*달\s*\d{1,2}\s*일|^(?:오전|오후|저녁|아침|낮|밤)\s*\d{1,2}\s*시|\d{1,2}\s*(?:시간|분)\s*(?:뒤|후)(?:에)?\s)/
+export function bareTodo(text: string, today: string, clients: readonly NamedClient[] = [], aliases: Readonly<Record<string, string>> = {}, nowMin?: number): TodoCommandItem[] | null {
   const t0 = String(text ?? '').replace(/\s+/g, ' ').trim().replace(LEAD_FILLER, '').replace(/[.!~]+$/, '').trim()
   // D-943 날짜를 맨 뒤에 둔 말('대성기계 견적서 보내기 내일 · 세무사 미팅 금요일 · 견적서 제출 금요일까지') — 날짜를 앞으로 옮겨 같은 길로
   const tail = /^(.{3,30}?)\s+((?:(?:이번|다음)\s*주\s*)?[월화수목금토일]요일|오늘|내일|모레|글피|\d{1,2}\s*월\s*\d{1,2}\s*일|\d{1,2}\s*\/\s*\d{1,2})(까지)?$/.exec(t0)
@@ -953,7 +958,7 @@ export function bareTodo(text: string, today: string, clients: readonly NamedCli
   // D-837 느슨한 날짜 말('20일 한솔테크 미팅 · 월말 결산 미팅')로 시작한 말도 — 맨 앞에 있을 때만(가운데의 '3일' 은 날 수일 수 있다)
   const loose = new RegExp(`^(?:${LOOSE_DATE.source})`).test(t)
   if ((!BARE_DATE.test(t) && !loose) || !BARE_TAIL.test(t) || BARE_NOT.test(t) || VERB.test(t) || TARGET.test(t)) return null
-  return todoCommand(`${t} 일정에 넣어 줘`, today, clients, aliases)
+  return todoCommand(`${t} 일정에 넣어 줘`, today, clients, aliases, nowMin)
 }
 
 export function todoCommandSummary(items: readonly TodoCommandItem[], today: string): string {

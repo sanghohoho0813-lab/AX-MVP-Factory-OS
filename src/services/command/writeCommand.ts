@@ -255,7 +255,9 @@ export function moneyWrite(text: string, today: string, clients: readonly NamedC
   const billCost = COST_BILL.test(t) && COST_BILL_NAME.test(t) && !COST_BILL_NOT.test(t) && !COST_NAME_NOT.test(t)
   // D-924 업체 이름과 같이 말한 쓴 돈('한솔테크 접대비 8만 원 썼어 · ○○ 미팅 점심 4만 원 결제했어') — 내가 쓴 말끝이고 쓴 돈 이름이 있으면 그 업체 비용(한 번 누르게)
   const clientCost = !told && ids.length === 1 && t.length <= 60 && /(?:썼|결제했|냈|계산했|샀)(?:어요|어|음|다|습니다)?\s*[.!~]*$/.test(t) && (COST_NAME.test(t) || COST_CAT.some(([, re]) => re.test(t))) && !COST_NAME_NOT.test(t) && !INCOME_CAT.some(([, re]) => re.test(t))
-  const casualCost = !told && ((ids.length === 0 && t.length <= 80 && (COST_CASUAL.test(t) || looseCost || namedCost || bareCost || billCost)) || clientCost)
+  // D-946 '점심 만 원 적어 줘 · 커피 5천 원 적어 줘'(…비 꼴이 아닌 분류 낱말 + 금액 + 적어 줘) — 전에는 '점심' 이 할 일로 읽혔다(한 번 누르게)
+  const catCost = !told && ids.length === 0 && t.length <= 40 && /(?:적어|기록해)\s*(?:줘요|줘|주세요|줄래)?\s*[.!~]*$/.test(t) && /\d\s*(?:원|만|천)/.test(t) && COST_CAT.some(([, re]) => re.test(t)) && !COST_NAME_NOT.test(t) && !INCOME_CAT.some(([, re]) => re.test(t))
+  const casualCost = !told && ((ids.length === 0 && t.length <= 80 && (COST_CASUAL.test(t) || looseCost || namedCost || bareCost || billCost || catCost)) || clientCost)
   const casualIncome = !told && !casualCost && ids.length === 0 && t.length <= 80 && INCOME_CASUAL.test(t)
   const cost = told ? COST_WORD.test(t) : casualCost
   const income = told ? !cost && INCOME_WORD.test(t) : casualIncome
