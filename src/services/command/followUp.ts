@@ -394,7 +394,9 @@ export function followUp(raw: string, last: LastSay | null, now: number, ctx: Fo
     // 시각만 새로 말했으면('그럼 4시에 넣어 줘') 그 날만 붙인다 · 날을 새로 말했으면 받지 않는다
     if (said && core && !/(오늘|내일|모레|글피|요일|\d+\s*월|\d+\s*일|다음\s*주|이번\s*주)/.test(core)) {
       const d = lastPlan.query.from
-      const dayWord = d === ctx.today ? '오늘' : `${Number(d.slice(5, 7))}월 ${Number(d.slice(8))}일`
+      const next = new Date(`${ctx.today}T00:00:00Z`)
+      next.setUTCDate(next.getUTCDate() + 1)
+      const dayWord = d === ctx.today ? '오늘' : d === next.toISOString().slice(0, 10) ? '내일' : `${Number(d.slice(5, 7))}월 ${Number(d.slice(8))}일`
       const text = CLOCK_IN.test(core) ? `${dayWord} ${core}` : `${dayWord} ${clockLabel(lastPlan.query.free.at)} ${core}`
       const plan = planCommand(text, ctx)
       if (plan?.kind === 'todo' && plan.items.length === 1 && plan.items[0].date === d) return { text, why: 'refer', confirm: true }
