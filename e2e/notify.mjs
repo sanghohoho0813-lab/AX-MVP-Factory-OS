@@ -286,6 +286,13 @@ try {
     const dayOk = await until(page, () => (window.__shown ?? []).some((x) => /한솔테크 방문/.test(x.body)))
     const day = (await shown(page)).find((x) => /한솔테크 방문/.test(x.body))
     check("A18 D-932 '내일 오후 4시 한솔테크 방문 하루 전에 알려 줘' → 판 '하루 전에 알림' → 오늘 오후 4시에 '내일 · 오후 4시' · 글 '한솔테크 방문'", dOk && dayOk && day?.title === '내일 · 오후 4시' && day?.body === '한솔테크 방문', { dOk, day })
+    // D-933 '한솔테크 방문 알림 빼 줘' → '할 일 1개의 알림을 뺐어요' · 이 기기 표시에서 빠짐
+    const before33 = await page.evaluate(() => JSON.parse(localStorage.getItem('axmvp.notify.remindAt') || '[]').length)
+    await page.getByTestId('home-ask-input').fill('한솔테크 방문 알림 빼 줘')
+    await page.getByTestId('home-ask-send').click()
+    const offOk = await until(page, () => /알림을 뺐어요/.test(document.querySelector('[data-testid="home-todo-edit-head"]')?.textContent ?? ''))
+    const after33 = await page.evaluate(() => JSON.parse(localStorage.getItem('axmvp.notify.remindAt') || '[]').length)
+    check("A19 D-933 '한솔테크 방문 알림 빼 줘' → '할 일 1개의 알림을 뺐어요' · 이 기기 표시 하나 줄어듦", offOk && after33 === before33 - 1, { offOk, before33, after33 })
     await ctx.close()
   }
 

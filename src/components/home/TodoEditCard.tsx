@@ -40,7 +40,7 @@ export function TodoEditCard({ state, hideQ, today, clientName, onPick, onUndo, 
   const client = cmd.action === 'client'
   // D-931 알림 달기
   const remind = cmd.action === 'remind'
-  const doing = remind ? '알림을 걸어요' : cmd.time ? '시각을 바꿔요' : move ? '옮겨요' : reopen ? '다시 열어요' : mark ? (cmd.mark ? '표시를 달아요' : '표시를 빼요') : client ? (cmd.toClient ? `업체를 ${josa(clientName(cmd.toClient) || '그 업체', '으로/로')} 바꿔요` : '업체를 바꿔요') : '끝내요'
+  const doing = remind ? ((cmd.lead ?? 0) < 0 ? '알림을 빼요' : '알림을 걸어요') : cmd.time ? '시각을 바꿔요' : move ? '옮겨요' : reopen ? '다시 열어요' : mark ? (cmd.mark ? '표시를 달아요' : '표시를 빼요') : client ? (cmd.toClient ? `업체를 ${josa(clientName(cmd.toClient) || '그 업체', '으로/로')} 바꿔요` : '업체를 바꿔요') : '끝내요'
   const head =
     phase === 'finding'
       ? '할 일을 찾는 중…'

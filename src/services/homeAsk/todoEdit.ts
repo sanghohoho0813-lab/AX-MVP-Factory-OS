@@ -136,6 +136,9 @@ const MARK_COLOR: readonly [RegExp, TodoMarkColor][] = [[/주황/, 'orange'], [/
 /** 표시 말에서 뗄 것 — 먼저 말 덩어리('중요 표시 빼 · 빨간색으로 표시해'), 그다음 말끝 · 군말 */
 const MARK_PHRASE = new RegExp(`(?:중요\\s*표시|중요|별표|표시|꼬리표|마크)\\s*(?:를|을)?\\s*(?:빼|풀어|해제|없애|떼)\\S*|${MARK_HEAD}\\S*`, 'g')
 const MARK_FILLER = /(?:(?:해|달아|붙여|쳐|찍어)\s*)?(?:줘요|줘|주세요|줄래|둬|놔)(?=\s|$)|(?:^|\s)(?:좀|것|거|건|그거|이거)(?=\s|$)/g
+/** D-933 '알림 빼 줘 · 꺼 줘 · 취소해 줘 · 풀어 줘' — 걸어 둔 알림 거두기 */
+const REMIND_OFF = /(?:알림|알람|리마인더)\s*(?:을|를|은|는|도)?\s*(?:빼|꺼|끄|취소|해제|없애|풀어)/
+const REMIND_OFF_PHRASE = /(?:알림|알람|리마인더)\s*(?:을|를|은|는|도)?\s*(?:빼|꺼|끄|취소|해제|없애|풀어)\S*/g
 /** D-931 '1시간 전에 · 30분 전에 알려 줘 · 10분 전에 알림' — 이미 넣은 할 일에 알림 달기 */
 const REMIND_ON = /(?:(\d{1,3})\s*(분|시간)|(하루|1\s*일|이틀|2\s*일))\s*전에?\s*(?:알려|알림|리마인드)/
 /** D-849 '방금 넣은 거 · 아까 적은 할 일 · 마지막에 넣은 거 · 방금 거' — 가장 최근에 넣은 할 일('마지막 할 일' 은 목록의 끝 줄일 수도 있어 받지 않는다 · D-817) */
@@ -183,6 +186,19 @@ export function todoEditCommand(text: string, today: string, clients: readonly N
   if (negated(t)) return null
   // D-931 이미 넣은 할 일에 알림 달기 — '한솔테크 미팅 1시간 전에 알려 줘 · 세무사 통화 10분 전에 알림 · 방금 넣은 거 30분 전에 알려 줘'
   //   (시각 · 날짜를 같이 말한 '내일 3시 미팅 30분 전에 알려 줘' 는 새 할 일 — 할 일 넣기가 먼저 받는다)
+  // D-933 걸어 둔 알림 거두기 — '세무사 통화 알림 빼 줘 · 한솔테크 미팅 알림 취소해 줘 · 방금 넣은 거 알림 꺼 줘'(무엇인지 말한 것만 — '알림 꺼 줘' 는 알림 설정)
+  if (REMIND_OFF.test(t)) {
+    const oids = findClients(t, clients, aliases)
+    const oid = oids.length === 1 ? oids[0] : null
+    const orM = RECENT.exec(t)
+    const obase = (orM ? t.replace(orM[0], ' ') : t).replace(REMIND_OFF_PHRASE, ' ').replace(/(?:해\s*)?(?:줘요|줘|주세요|줄래)(?=\s|$)/g, ' ')
+    const ow = wordsOf(stripTodoWords(obase).replace(/[.,!~?]/g, ' '))
+    const orecent = !!orM && !ow.length
+    if (ow.length || oid || orecent) {
+      const what = orecent ? '방금 넣은 할 일' : ow.length ? `'${ow.join(' ')}'` : '그 업체 할 일'
+      return { action: 'remind', words: ow, to: '', ...(orecent ? { recent: true } : {}), clientId: oid, all: false, scope: 'any', casual: false, lead: -1, heard: `${what} 알림 빼기` }
+    }
+  }
   const leadM = REMIND_ON.exec(t)
   if (leadM) {
     const lead = leadM[3] ? (/이틀|2/.test(leadM[3]) ? 2880 : 1440) : Math.min(180, Number(leadM[1]) * (leadM[2] === '시간' ? 60 : 1))
@@ -396,7 +412,7 @@ export function todoEditPatch(cmd: Pick<TodoEditCommand, 'action' | 'to' | 'shif
 /** '끝냈어요' · '내일로 옮겼어요' · '12/12로 옮겼어요' */
 export function todoEditDoneText(cmd: Pick<TodoEditCommand, 'action' | 'to' | 'time' | 'mark' | 'lead'>, n: number, today: string, firstTo = ''): string {
   if (cmd.action === 'client') return `할 일 ${n}개의 업체를 바꿨어요`
-  if (cmd.action === 'remind') return `할 일 ${n}개에 ${leadWord(cmd.lead ?? 0)} 전 알림을 걸었어요`
+  if (cmd.action === 'remind') return (cmd.lead ?? 0) < 0 ? `할 일 ${n}개의 알림을 뺐어요` : `할 일 ${n}개에 ${(cmd.lead ?? 0) > 0 ? `${leadWord(cmd.lead ?? 0)} 전` : '그 시각'} 알림을 걸었어요`
   if (cmd.action === 'mark') return cmd.mark ? `할 일 ${n}개에 ${TODO_MARK_WORD[cmd.mark]} 표시를 달았어요` : `할 일 ${n}개의 표시를 뺐어요`
   if (cmd.action === 'done') return `할 일 ${n}개를 끝냈어요`
   if (cmd.action === 'reopen') return `할 일 ${n}개를 다시 열었어요`

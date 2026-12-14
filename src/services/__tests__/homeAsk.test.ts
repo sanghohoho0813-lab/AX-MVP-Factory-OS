@@ -5906,5 +5906,22 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   check("D-932 알림 — 하루 전(12/17) 오전 10시에 '내일 · 오전 10시' · 그날(12/18) · 이틀 전(12/16)에는 0", n(17, 10, 0) === '내일 · 오전 10시' && n(18, 10, 0) === '' && n(16, 10, 0) === '' && n(17, 9, 59) === '', [n(17, 10, 0), n(18, 10, 0), n(16, 10, 0)].join(' / '))
 }
 
+// ---------------------------------------------------------------- D-933 걸어 둔 알림 거두기
+{
+  const cl = [{ id: 'cli_hansol', companyName: '한솔테크(주)' }]
+  const c = (q: string) => {
+    const r = planCommand(q, { today: '2026-12-14', clients: cl } as never) as { kind: string; cmd?: { action?: string; lead?: number; words?: string[] } } | null
+    return !r ? 'null' : r.kind === 'todo-edit' ? `${r.cmd?.action} ${r.cmd?.lead} [${(r.cmd?.words ?? []).join(',')}]` : r.kind
+  }
+  const said: [string, string][] = [
+    ['세무사 통화 알림 빼 줘', 'remind -1 [세무사,통화]'],
+    ['한솔테크 미팅 알림 취소해 줘', 'remind -1 [한솔테크,미팅]'],
+    ['알림 꺼 줘', 'setting'],
+  ]
+  const bad = said.filter(([q, w]) => c(q) !== w).map(([q, w]) => `${q} → ${c(q)} (기대 ${w})`)
+  check(`D-933 '○○ 알림 빼 줘 · 취소해 줘' 는 그 할 일의 알림 거두기 · 무엇인지 안 말한 '알림 꺼 줘' 는 알림 설정 그대로`, bad.length === 0, bad.join(' / '))
+  check("D-933 다 한 뒤 글 '할 일 1개의 알림을 뺐어요'", todoEditDoneText({ action: 'remind', to: '', lead: -1 }, 1, '2026-12-14') === '할 일 1개의 알림을 뺐어요')
+}
+
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)

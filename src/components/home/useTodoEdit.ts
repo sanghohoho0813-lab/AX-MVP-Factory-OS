@@ -77,7 +77,9 @@ export function useTodoEdit(deps: TodoEditDeps) {
         // D-931 알림 달기 — 업무 일기 표가 아니라 이 기기 표시(remindAt — '30분 뒤에 알려 줘' 와 같은 창고)
         if (base.cmd.action === 'remind') {
           const prevRemind = readRemindIds().has(e.id) ? (readRemindLeads().get(e.id) ?? 0) : null
-          markRemind([{ id: e.id, lead: base.cmd.lead ?? 0 }])
+          // D-933 lead 가 음수면 알림을 뺀다
+          if ((base.cmd.lead ?? 0) < 0) unmarkRemind(e.id)
+          else markRemind([{ id: e.id, lead: base.cmd.lead ?? 0 }])
           applied.push({ before: e, after: e, prevRemind })
           continue
         }
