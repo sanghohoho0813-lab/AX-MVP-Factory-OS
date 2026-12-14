@@ -277,6 +277,15 @@ try {
     const lead = (await shown(page)).find((x) => /세무사 통화/.test(x.body))
     check("A17 D-931 '세무사 통화 30분 전에 알려 줘' → '할 일 1개에 30분 전 알림을 걸었어요' · 이 기기 표시 'id|30' → 2시 31분 '29분 뒤 · 오후 3시' · 글 '세무사 통화'",
       reOk && /30분 전 알림을 걸었어요/.test(reHead) && reStore === 1 && leadOk && /분 뒤 · 오후 3시$/.test(lead?.title ?? '') && lead?.body === '세무사 통화', { reHead, reStore, lead })
+    // D-932 '내일 오후 4시 한솔테크 방문 하루 전에 알려 줘' → 판 '하루 전에 알림' → 오늘 오후 4시에 '내일 · 오후 4시'
+    await page.getByTestId('home-ask-input').fill('내일 오후 4시 한솔테크 방문 하루 전에 알려 줘')
+    await page.getByTestId('home-ask-send').click()
+    const dOk = await until(page, () => /하루 전에 알림/.test(document.querySelector('[data-testid="home-ask-cmd-remind"]')?.textContent ?? '') && document.querySelector('[data-testid="home-ask-cmd"]')?.getAttribute('data-saved') === '1')
+    const nowM2 = await page.evaluate(() => { const d = new Date(); return d.getHours() * 60 + d.getMinutes() })
+    await page.clock.fastForward((16 * 60 + 1 - nowM2) * MIN)
+    const dayOk = await until(page, () => (window.__shown ?? []).some((x) => /한솔테크 방문/.test(x.body)))
+    const day = (await shown(page)).find((x) => /한솔테크 방문/.test(x.body))
+    check("A18 D-932 '내일 오후 4시 한솔테크 방문 하루 전에 알려 줘' → 판 '하루 전에 알림' → 오늘 오후 4시에 '내일 · 오후 4시' · 글 '한솔테크 방문'", dOk && dayOk && day?.title === '내일 · 오후 4시' && day?.body === '한솔테크 방문', { dOk, day })
     await ctx.close()
   }
 
