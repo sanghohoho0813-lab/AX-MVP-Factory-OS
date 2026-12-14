@@ -5756,5 +5756,30 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   check("D-925 '매일 아침 9시에 약 먹으라고 알려 줘' → 매일 할 일 '아침 9시 약 먹기' · 알림 표시", !!r && r[0].daily === true && r[0].content === '아침 9시 약 먹기' && r[0].remind === true, JSON.stringify(r))
 }
 
+// ---------------------------------------------------------------- D-926 업체 이름을 같이 말한 일정 · 보낼 안내
+{
+  const cl = [{ id: 'cli_hansol', companyName: '한솔테크(주)' }, { id: 'cli_daum', companyName: '다움에너지' }]
+  const show = (q: string, focus?: string) => {
+    const p = planCommand(q, { today: '2026-12-14', clients: cl, focusClientId: focus } as never) as { kind: string; query?: { label?: string; clientId?: string }; ask?: { kind?: string; clientId?: string; fields?: string[] } } | null
+    if (!p) return 'null'
+    if (p.kind === 'schedule') return `일정 ${p.query?.label}${p.query?.clientId ? ` [${p.query.clientId}]` : ''}`
+    if (p.kind === 'client') return `업체 ${p.ask?.kind}${p.ask?.kind === 'info' ? ` ${(p.ask.fields ?? []).join(',')}` : ''}`
+    return p.kind
+  }
+  const said: [string, string][] = [
+    ['내일 한솔테크 뭐 있어', '일정 내일 [cli_hansol]'],
+    ['한솔테크 이번 주 일정', '일정 이번 주 [cli_hansol]'],
+    ['한솔테크 보낼 안내 뭐 있어', '업체 text'],
+    ['한솔테크한테 뭐 보내야 돼', '업체 text'],
+    // 그대로인 것
+    ['한솔테크 다음 미팅 언제야', '업체 info next'],
+    ['오늘 보낼 안내 뭐 있어', 'notices'],
+    ['한솔테크한테 뭐 보내면 좋을까', 'null'],
+  ]
+  const bad = said.filter(([q, w]) => show(q) !== w).map(([q, w]) => `${q} → ${show(q)} (기대 ${w})`)
+  check(`D-926 업체 이름을 같이 말한 일정 · 보낼 안내 ${said.length}가지 — '내일 ○○ 뭐 있어 · ○○ 이번 주 일정' 은 그 업체 것만 · '○○ 보낼 안내 · ○○한테 뭐 보내야 돼' 는 그 업체 안내 / 다음 미팅 · 오늘 보낼 안내 · 조언은 그대로`, bad.length === 0, bad.join(' / '))
+  check("D-926 고른 업체가 있어도 '오늘 보낼 안내 뭐 있어' 는 전체 보낼 안내(예전 그대로)", show('오늘 보낼 안내 뭐 있어', 'cli_hansol') === 'notices', show('오늘 보낼 안내 뭐 있어', 'cli_hansol'))
+}
+
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)

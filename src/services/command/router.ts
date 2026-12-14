@@ -120,6 +120,17 @@ export type CommandPlan =
   | { kind: 'math'; cmd: MathCommand }
   | { kind: 'open'; path: string; label: string; heard: string; /** 열고 나서 알림 한 줄(없으면 '○○ 화면을 열었어요') */ toast?: string; /** 전문 모듈에서 나오는 화면(고객 계정에는 닫힘) */ pro?: boolean }
 
+/** D-926 말에서 그 업체 이름 낱말(토씨 포함)을 뺀다 — '한솔테크 이번 주 일정' → '이번 주 일정' · '내일 한솔테크랑 뭐 있어' → '내일 뭐 있어' */
+function withoutClientWord(text: string, companyName: string): string {
+  const full = companyName.replace(/\(주\)|㈜|주식회사|\(유\)|\s/g, '')
+  if (full.length < 2) return text
+  const out = String(text ?? '').split(/\s+/).filter((w) => {
+    const core = w.replace(/(?:\(주\)|㈜)/g, '').replace(/(?:한테|에게|랑|이랑|하고|의|은|는|이|가|을|를|도|건|거)$/, '')
+    return !(core.length >= 2 && full.startsWith(core))
+  })
+  return out.join(' ').trim()
+}
+
 /** 이 기기 시계의 지금(하루 안의 분) — 말한 '오늘' 이 이 기기의 오늘일 때만(다른 날을 오늘로 둔 시험 · 화면은 시각으로 바꾸지 않는다) · 시험은 ctx.nowMin 으로 고정 */
 const localNowMin = (today: string): number | undefined => {
   const d = nowDate()
@@ -629,7 +640,8 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
     if (work) return { kind: 'list', ask: work }
   }
   // 5 일정 묻기
-  const sch = scheduleQuery(text, ctx.today)
+  // D-926 업체 이름을 같이 말한 일정 물음('한솔테크 이번 주 일정 · 내일 한솔테크 뭐 있어')은 이름을 빼고 읽어 본다(전에는 이름 때문에 못 읽었다) — 그 업체 것만으로
+  const sch = scheduleQuery(text, ctx.today) ?? (named.length === 1 && SCHED_WHEN.test(text) ? scheduleQuery(withoutClientWord(text, ctx.clients.find((c) => c.id === named[0])?.companyName ?? ''), ctx.today) : null)
   if (sch) {
     // D-811 업체 이름을 말하고 때를 말하지 않은 말('○○ 할 일 뭐 있어 · ○○ 일정 뭐 있어')은 그 업체에 걸린 남은 할 일 · 다음 약속만(전체 일정이 아니라)
     if (named.length === 1 && !sch.dailyOnly) {

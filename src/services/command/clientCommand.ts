@@ -130,6 +130,8 @@ export function clientAsk(text: string, clients: readonly NamedClient[], aliases
   if (/(?:빼고|빼면|제외하고|제외하면|제외한|말고|외에|뺀)\s/.test(t)) return null
   // D-830 '○○ 어떤 회사야' — 회사 정보(업종 · 직원 수 · 설립일 · 영업 단계)
   if (/(?:어떤|무슨)\s*(?:회사|업체|곳|데)(?:야|지|예요|에요|인가|였지|더라)?\s*\??$/.test(t)) return { kind: 'info', clientId, fields: ['industry', 'staff', 'founded', 'stage'], heard: `${name} 어떤 회사` }
+  // D-926 '○○ 보낼 안내 뭐 있어 · ○○한테 뭐 보내야 돼 · ○○한테 보낼 거 있어' — 그 업체에 보낼 안내 전부(보낼 안내 판과 같은 글 · 조언 '뭐 보내면 좋을까' 는 대화로)
+  if (/(?:보낼\s*(?:안내|거|것|게|문구)|뭐\s*보내야)/.test(t) && /(뭐|있어|있나|알려|보여|돼|되|해)/.test(t) && !/좋/.test(t) && !/(오늘|내일|이번\s*주)\s*보낼/.test(t) && !TEXT_FREE.test(t) && !/(메모|기록해|일정에|할\s*일)/.test(t)) return { kind: 'text', clientId, kinds: [], heard: `${name} 보낼 안내` }
   // D-773 보낼 문구 — 정해진 안내(약속 · 서류 · 입금 · 첫 인사)나 '보낼 문구' 를 달라는 말만(새로 써야 하는 글은 AI 가)
   if (TEXT_WORD.test(t) && TEXT_DO.test(t) && !TEXT_FREE.test(t) && !/메모|기록해|일정에|할\s*일/.test(t)) {
     const hit = TEXT_KINDS.filter(([, re]) => re.test(t))
