@@ -5949,5 +5949,21 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   check(`D-934 말 한마디 다듬기 3 ${said.length}가지 — '넣고 하루 · 30분 전에 알려 줘' 는 새 할 일 + 앞서 알림(있던 할 일 알림 달기가 아님) · '○○ 오늘 할 일 · 오늘 할 일 · 내일 할 거' 는 그날 일정 · '내일 연락해야 돼' 는 할 일 판 · '지금 할 거 뭐야' 는 오늘`, bad.length === 0, bad.join(' / '))
 }
 
+// ---------------------------------------------------------------- D-935 만나고 온 말 — '보내 달래'(부탁 → 내가 보내기) · '맡기고 싶대'
+{
+  const cl = [{ id: 'c1', companyName: '대성기계' }, { id: 'c2', companyName: '미소카페' }]
+  const pr = (q: string) => {
+    const r = debriefCommand(q, cl, {}, null, '2026-12-14')
+    return r ? `기록 ${r.note?.clientId}${r.items.length ? ` | ${r.items.map((i) => `${i.date.slice(5)} ${i.content}`).join(' | ')}` : ''}` : 'null'
+  }
+  const said: [string, string][] = [
+    ['대성기계 사장님이랑 통화했는데 다음 주에 견적 보내 달래', '기록 c1 | 12-21 대성기계 견적 보내기'],
+    ['대성기계 통화했는데 사업자등록증 보내 달라고 했어', '기록 c1 | 12-14 대성기계 사업자등록증 보내기'],
+    ['미소카페 방문했는데 인스타 운영 맡기고 싶대', '기록 c2'],
+  ]
+  const bad = said.filter(([q, w]) => pr(q) !== w).map(([q, w]) => `${q} → ${pr(q)} (기대 ${w})`)
+  check(`D-935 만나고 온 말 ${said.length}가지 — '보내 달래 · 보내 달라고 했어' 는 그쪽 부탁이라 '○○ 보내기' 할 일 · '맡기고 싶대' 도 기록할 말`, bad.length === 0, bad.join(' / '))
+}
+
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)
