@@ -5742,5 +5742,19 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   check(`D-924 업체 · 돈 말 ${said.length}가지 — 업체와 같이 말한 쓴 돈은 그 업체 비용(한 번 누르게) · '주유 6만'(원 없이) · '미팅 몇 시야' · '○○ 최근 기록' · '오늘 전화할 곳' / 업체 숫자 · 들은 말은 그대로`, bad.length === 0, bad.join(' / '))
 }
 
+// ---------------------------------------------------------------- D-925 매일 알려 달라고 한 할 일 — 날마다 그 시각에(오늘 했으면 안 알림)
+{
+  const D = '2026-12-14'
+  const at = (h: number, m: number) => new Date(2026, 11, 14, h, m)
+  const ent = (id: string, content: string, extra: Record<string, unknown> = {}) => ({ id, workspaceId: null, ownerId: null, entryDate: '2026-12-10', entryType: 'follow_up', content, clientId: null, projectId: null, serviceKey: null, dueDate: '', pinned: true, completed: false, completedAt: null, createdAt: new Date(2026, 11, 10, 8, 0).toISOString(), updatedAt: new Date(2026, 11, 10, 8, 0).toISOString(), ...extra }) as unknown as JournalEntry
+  const es = [ent('d1', '아침 9시 약 먹기'), ent('d2', '아침 9시 스트레칭'), ent('d3', '아침 9시 오늘 한 일', { completed: true, completedAt: new Date(2026, 11, 14, 8, 50).toISOString() })]
+  const on = { ...NOTIFY_DEFAULT, on: true }
+  const ids = (h: number, m: number, rem = new Set(['d1', 'd3'])) => planNotices({ now: at(h, m), today: D, entries: es, clients: [], pref: on, sent: new Set(), brief: null, remindIds: rem }).map((x) => x.id.split(':')[1]).join(',')
+  check("D-925 매일 알려 달라고 한 할 일 — 그 시각(9:00 ~ 9:09)에 날마다 · 알려 달라고 안 한 매일 할 일 · 오늘 이미 한 것은 안 알림 · 8:59 · 9:10 은 0",
+    ids(9, 0) === 'd1' && ids(8, 59) === '' && ids(9, 10) === '' && ids(9, 5, new Set()) === '', [ids(9, 0), ids(8, 59), ids(9, 10)].join(' / '))
+  const r = todoCommand('매일 아침 9시에 약 먹으라고 알려 줘', D, [])
+  check("D-925 '매일 아침 9시에 약 먹으라고 알려 줘' → 매일 할 일 '아침 9시 약 먹기' · 알림 표시", !!r && r[0].daily === true && r[0].content === '아침 9시 약 먹기' && r[0].remind === true, JSON.stringify(r))
+}
+
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)

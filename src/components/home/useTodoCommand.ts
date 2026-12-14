@@ -28,7 +28,7 @@ export interface TodoCmdState {
 
 /** D-918 알려 달라고 한 줄이 있으면 — 이 기기 알림이 켜졌는지 한 마디(꺼져 있으면 할 일로만 들어간다) */
 function remindNote(items: readonly CmdItem[], today: string): string {
-  const timed = items.filter((it) => it.remind && it.date === today && /^(?:(?:오전|오후|아침|저녁|낮|밤|새벽)\s)?\d{1,2}시/.test(it.content))
+  const timed = items.filter((it) => it.remind && (it.date === today || it.daily || !!it.repeat) && /^(?:(?:오전|오후|아침|저녁|낮|밤|새벽)\s)?\d{1,2}시/.test(it.content))
   if (!timed.length) return ''
   return readNotifyPref().on && notifyPermission() === 'granted' ? ' · 그 시각에 이 기기로 알려 드려요' : ' · 알림이 꺼져 있어 할 일로만 넣었어요(설정 › 먼저 알려 주기)'
 }

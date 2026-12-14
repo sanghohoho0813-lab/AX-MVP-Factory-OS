@@ -11,7 +11,7 @@
  *  - 보낸 것은 열쇠(id)로 기억한다 — 열쇠에 날짜 · 시각이 들어 있어 시각을 바꾸면 새로 알린다.
  */
 import type { JournalEntry } from '../../types/bridge'
-import { isDailyTodo } from '../journalKind'
+import { dailyDoneOn, isDailyTodo } from '../journalKind'
 import type { NotifyPref } from '../../lib/notifyPref'
 
 export interface NotifyClient {
@@ -173,7 +173,10 @@ export function planNotices(inp: NotifyInput): NotifyItem[] {
     const inWindow = (clock: number) => nowMin >= clock - ahead && nowMin < clock
     const fresh = (touched: number, clock: number) => touched > 0 && touched > atToday(now, clock - ahead)
     for (const e of inp.entries) {
-      if (e.entryType !== 'follow_up' || e.completed || e.dueDate !== today || isDailyTodo(e)) continue
+      // D-925 매일 알려 달라고 한 할 일('매일 아침 9시에 약 먹으라고 알려 줘')은 오늘 아직 안 했으면 날마다 그 시각에
+      const daily = isDailyTodo(e)
+      if (e.entryType !== 'follow_up') continue
+      if (daily ? !remindIds.has(e.id) || dailyDoneOn(e, today) : e.completed || e.dueDate !== today) continue
       const clock = todoClock(e.content)
       if (clock === null) continue
       if (e.clientId) taken.add(`${e.clientId}:${clock}`)
