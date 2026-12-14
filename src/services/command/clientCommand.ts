@@ -110,7 +110,8 @@ const CERT_ASK = /((?:벤처|이노비즈|메인비즈|여성\s*기업)(?:\s*기
 /** 될지 · 만들 수 있는지 묻는 말(모듈 판정) · 서류 이야기는 인증 보유가 아니다 */
 const CERT_VERDICT = /(돼\s*\??$|되나|될까|되는지|가능|수\s*있|만들|세울|설립|신청|준비|요건|조건|방법|어떻게|확인서|인증서|서류|파일)/
 /** D-875 업무 진행을 묻는 말 */
-const WORK_ASK = /(업무\s*(?:가|는|은)?\s*(?:뭐|무엇|몇|어디까지|어떻게\s*(?:돼|되)|현황|목록|알려|보여)|(?:끝난|끝낸|완료한|완료된|진행\s*중인|하고\s*있는|맡은)\s*업무|(?:진행\s*중인|맡은)\s*(?:일|거|것|건|게)\s*(?:이|가|은|는)?\s*(?:뭐|무엇|몇|알려|보여|있어)|(?:무슨|어떤)\s*(?:일|업무)\s*(?:을|를)?\s*(?:맡|하기로\s*했))/
+// D-945 '○○ 업무 진행 상황 · 업무 상황 · 업무 진행' 도(전에는 '진행 상황' 이 한눈에 한 장 — 대표 · 전화까지 — 으로 갔다)
+const WORK_ASK = /(업무\s*(?:가|는|은)?\s*(?:뭐|무엇|몇|어디까지|어떻게\s*(?:돼|되)|현황|목록|알려|보여|진행\s*(?:상황|사항|현황)|상황|진행\s*(?:은|는)?\s*\??$)|(?:끝난|끝낸|완료한|완료된|진행\s*중인|하고\s*있는|맡은)\s*업무|(?:진행\s*중인|맡은)\s*(?:일|거|것|건|게)\s*(?:이|가|은|는)?\s*(?:뭐|무엇|몇|알려|보여|있어)|(?:무슨|어떤)\s*(?:일|업무)\s*(?:을|를)?\s*(?:맡|하기로\s*했))/
 const WORK_NAMED = /(어디까지\s*(?:했|됐|왔|갔|진행)|진행\s*(?:상황|단계|사항|현황|률)|얼마나\s*(?:됐|진행|남았)|끝났어\s*\?|끝났나|끝났는지|시작했어\s*\?|시작했나)/
 const VERDICT_ONLY = /(돼\??$|되나|될까|가능|받을\s*수|해당|자격|대상)/
 
@@ -174,7 +175,8 @@ export function clientAsk(text: string, clients: readonly NamedClient[], aliases
   // '이번 달 · 지난달 · 이번 주 매출' 은 내 돈 이야기(돈 한 장)다 — 업체 매출(재무제표의 한 해 매출)로 읽지 않는다(D-792 · 골라 둔 업체가 있어도)
   const myMoney = /(이번\s*달|지난\s*달|저번\s*달|이번\s*주|지난\s*주|오늘|금월)/.test(t)
   // D-825 서류가 어디 있냐는 말은 주소가 아니다
-  const docTalk = /(서류|등기부|등본|증명서|등록증|명부|재무제표|확인서|인정서|서류함|폴더|파일)/.test(t)
+  // D-945 '○○ 계약서 · 견적서 · 통장 사본 어디 있어' 도 서류(전에는 주소 한 줄이 같이 나왔다)
+  const docTalk = /(서류|등기부|등본|증명서|등록증|명부|재무제표|확인서|인정서|서류함|폴더|파일|계약서|견적서|제안서|사본|신청서|정관|주주명부)/.test(t)
   // D-875 생일 선물 · 축하 글을 묻는 말은 생년월일 한 줄이 아니다(대화로)
   const giftTalk = /(선물|축하|파티|케이크|뭐가\s*좋|뭘\s*(?:드리|보내|사|줄))/.test(t)
   const fields = FIELD_WORDS.filter(([f, re]) => re.test(t) && !(f === 'revenue' && myMoney) && !(f === 'address' && docTalk) && !(f === 'birth' && giftTalk) && !(f === 'docs' && /(양식|샘플|템플릿|서식|초안)/.test(t)) && !(f === 'docexp' && /(계약|보험|임대|구독|결제|회원|멤버십|도메인)/.test(t)))
@@ -185,7 +187,9 @@ export function clientAsk(text: string, clients: readonly NamedClient[], aliases
   if (picked.some(([f]) => f === 'docexp') && (!modules.length || docTalk)) return { kind: 'info', clientId, fields: picked.map(([f]) => f), heard: `${name} ${picked.map(([, , w]) => w).join(' · ')}`, said: t }
   if (!modules.length && picked.length) return { kind: 'info', clientId, fields: picked.map(([f]) => f), heard: `${name} ${picked.map(([, , w]) => w).join(' · ')}`, ...(picked.some(([f]) => f === 'docs') ? { said: t } : {}) }
   if (TALKY.test(t)) return null
-  if (modules.length && VERDICT_ASK.test(t) && !/얼마|몇\s*(?:명|억|만)|\d/.test(t)) return { kind: 'verdict', clientId, modules, heard: `${name} 모듈 판정` }
+  // D-945 '○○ 세금계산서 발행해야 돼 · 신고해야 돼'(해야 할 일을 말한 것 — 물음표 없이)는 판정을 묻는 말이 아니다(전에는 '세금' 이 걸려 모듈 판정 한 장 · 넣을 할 일 판 D-941 이 받는다)
+  const duty = /(?:하|해|내|보내|받|끊|올리|넣|제출|신청|신고|발행|정리|처리)\S{0,3}야\s*(?:돼|해|함|하는데|되는데|돼요|해요)\s*$/.test(t) && !/\?/.test(t)
+  if (modules.length && VERDICT_ASK.test(t) && !duty && !/얼마|몇\s*(?:명|억|만)|\d/.test(t)) return { kind: 'verdict', clientId, modules, heard: `${name} 모듈 판정` }
   // D-875 '○○ 선물 뭐 추천해 · 식당 추천해 줘' 는 제안할 제도를 묻는 말이 아니다
   if (!modules.length && PROPOSE.test(t) && !/(선물|메뉴|식당|맛집|책|영상|노래|장소|카페|옷)/.test(t)) return { kind: 'verdict', clientId, modules: [], heard: `${name} 먼저 제안할 것` }
   if (!modules.length && LEFT_ASK.test(t)) return { kind: 'info', clientId, fields: ['next', 'docs', 'money'], heard: `${name} 남은 일` }

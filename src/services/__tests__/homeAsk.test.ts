@@ -6359,5 +6359,37 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
     { ds, items: nth?.items?.slice(0, 2), last: last?.items?.slice(0, 2) })
 }
 
+// ---------------------------------------------------------------- D-945 말 한마디 다듬기 9
+{
+  const cl = [{ id: 'c1', companyName: '대성기계' }]
+  const show = (q: string) => {
+    const p = planCommand(q, { today: '2026-12-14', clients: cl, nowMin: 600 } as never) as { kind: string; ask?: unknown; items?: { content: string; date: string }[]; path?: string } | null
+    if (!p) return 'null'
+    if (p.kind === 'todo') return `할 일${p.ask === true ? '?' : ''} ${(p.items ?? []).map((i) => `${i.date.slice(5)} ${i.content}`).join(' | ')}`
+    if (p.kind === 'client') return `업체 ${(p.ask as { kind: string }).kind} ${((p.ask as { fields?: string[] }).fields ?? []).join(',')}`.trim()
+    if (p.kind === 'open') return `열기 ${p.path}`
+    if (p.kind === 'list') return `목록 ${JSON.stringify((p.ask as { doc?: object }).doc ?? {})}`
+    if (p.kind === 'now') return `날짜 ${(p.ask as unknown as { what?: string })?.what ?? (p as unknown as { cmd: { what: string } }).cmd?.what ?? ''}`
+    return p.kind
+  }
+  const said: [string, string][] = [
+    // 🔴 '세금계산서' 의 '세금' 이 걸려 모듈 판정 한 장 · '계약서 어디 있어' 에 주소 한 줄 · '업무 진행 상황' 이 대표 · 전화까지 한눈에
+    ['대성기계 세금계산서 발행해야 돼', '할 일? 12-14 대성기계 세금계산서 발행하기'],
+    ['대성기계 계약서 어디 있어', '업체 info docs'],
+    ['대성기계 업무 진행 상황', '업체 info work'],
+    ['대성기계 청년 2명 뽑으면', 'design'],
+    ['대성기계 말하기 대본', '열기 /ops/clients/c1?tab=smart&talk=1'],
+    ['이번 주에 서류 받은 업체', '목록 {"q":"recent","span":"week"}'],
+    // 그대로인 것 — 묻는 꼴의 판정 · 업체 위치 · 한눈에
+    ['대성기계 정책자금 신청해야 돼?', '업체 verdict'],
+    ['대성기계 어디 있어', '업체 info address'],
+    ['대성기계 진행 상황', '업체 info person,phone,next,docs,money'],
+  ]
+  const bad = said.filter(([q, w]) => show(q) !== w).map(([q, w]) => `${q} → ${show(q)} (기대 ${w})`)
+  check(`D-945 말 한마디 다듬기 9 ${said.length}가지 — 🔴 '○○ 세금계산서 발행해야 돼'(모듈 판정으로 감) · 🔴 '계약서 어디 있어'(주소까지) · '업무 진행 상황'(업무 탭) · '청년 2명 뽑으면' · '말하기 대본'(말끝 없이) · '서류 받은 업체'`, bad.length === 0, bad.join(' / '))
+  const hol = planCommand('이번 달 공휴일', { today: '2026-12-14', clients: cl } as never) as { kind: string } | null
+  check("D-945 '이번 달 공휴일'(말끝 없이) → 그 기간 공휴일 한 장(D-862 공휴일 표)", hol?.kind === 'now', hol)
+}
+
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)

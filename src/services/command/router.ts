@@ -613,7 +613,8 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
   const clientId = ids.length === 1 ? ids[0] : ''
   const wantsOpen = OPEN.test(text) && text.length <= 50
   // 1⁗ 업체 화면의 깊은 길(D-774) — 말하기 대본 · 진단서 · 보고 만들기 · 사례로 글 쓰기(할 일 · 메모 · 문구가 아닌 말만 여기까지 온다)
-  if (clientId && text.length <= 50 && DEEP_DO.test(text)) {
+  // D-945 '○○ 말하기 대본 · ○○ 진단서'(업체 이름 + 그 이름뿐 — 말끝 없이)도 그 화면
+  if (clientId && text.length <= 50 && (DEEP_DO.test(text) || /^\S+(?:\s+\S+)?\s+(?:말하기\s*대본|미팅\s*대본|상담\s*대본|맞춤\s*진단서|진단서)\s*\??$/.test(text))) {
     const deep = CLIENT_DEEP.find((d) => d.re.test(text))
     if (deep) {
       const name = ctx.clients.find((c) => c.id === clientId)?.companyName ?? '업체'

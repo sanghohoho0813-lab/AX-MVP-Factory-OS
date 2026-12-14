@@ -298,6 +298,8 @@ export function docListAsk(text: string): ListAsk | null {
   {
     const when = RECV_WHEN.find(([, re]) => re.test(t))
     if (when && RECV.test(t) && /(뭐|뭘|무엇|몇\s*(?:개|건|장)|있어|있나|있지|알려|보여|목록|정리해\s*줘)/.test(t) && !/(넣어|옮겨)\s*(?:줘|주세요|줄래)/.test(t)) return { key: 'docq', doc: { q: 'recent', span: when[0] }, heard: `${when[2]} 받은 서류` }
+    // D-945 '이번 주에 서류 받은 업체 · 어제 서류 올린 곳' — 같은 기록(줄마다 업체 이름이 있다)
+    if (when && /(?:서류|파일)\s*(?:을|를)?\s*(?:받은|올린|넣은|보낸|올려\s*준|보내\s*준)\s*(?:업체|고객|곳|회사|데)/.test(t) && !/(?:안|못)\s*(?:받은|올린|보낸)/.test(t)) return { key: 'docq', doc: { q: 'recent', span: when[0] }, heard: `${when[2]} 받은 서류` }
   }
   const wordHit = DOC_WORD.exec(t)
   const word = wordHit ? wordHit[1].replace(/\s+/g, '').replace(/^(?:지난|만료된|만료되는|있는|없는|받은|안받은|인증)+/, '') : ''

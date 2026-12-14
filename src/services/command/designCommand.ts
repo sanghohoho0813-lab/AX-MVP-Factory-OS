@@ -62,7 +62,8 @@ export function designCommand(text: string, clients: readonly NamedClient[], ali
   if (CONVERT.test(t)) {
     if (WANT.test(t) || sheet) plan = 'corp-convert'
   } else if (HIRE.test(t) || (sheet && WHO.some(([, re]) => re.test(t)))) {
-    if (!(WANT.test(t) || sheet || (count !== null && CAN.test(t)))) return null
+    // D-944 '○○ 청년 2명 뽑으면'(말끝 없이 — 사람 수를 말한 '…면' 으로 끝남)도 설계서
+    if (!(WANT.test(t) || sheet || (count !== null && (CAN.test(t) || /면\s*\??$/.test(t))))) return null
     const who = WHO.find(([, re]) => re.test(t))
     plan = who ? who[0] : 'hire-youth'
     guessed = !who
