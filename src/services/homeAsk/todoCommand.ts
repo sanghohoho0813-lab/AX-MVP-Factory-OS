@@ -17,7 +17,7 @@
  */
 import { findClients, type NamedClient } from './homeAsk'
 import { LOOSE_DATE, SOFT_DATE, dateOfTalk } from './homeTalk'
-import { plainWords } from '../command/spoken'
+import { negated, plainWords } from '../command/spoken'
 import type { TodoKind } from '../journalKind'
 import { REPEAT_LABEL, REPEAT_MAX, repeatDates, type RepeatEvery } from '../repeatDates'
 import { KR_PUBLIC_HOLIDAYS } from '../krHolidays'
@@ -851,4 +851,53 @@ export function todoCommandSummary(items: readonly TodoCommandItem[], today: str
     counts.set(todoDayLabel(it, today), (counts.get(todoDayLabel(it, today)) ?? 0) + 1)
   }
   return [...[...counts].map(([k, n]) => `${k} ${n}`), ...[...repeats].map(([k, n]) => (n > 1 ? `${k} × ${n}` : k))].join(' · ')
+}
+
+/**
+ * D-922 시키지 않고 말한 할 일 · 약속 — '내일까지 견적서 보내야 돼 · 오늘 세무사한테 전화해야 돼 · 견적서 보내야 하는데 까먹을 것 같아' ·
+ * '다음 주 화요일 2시에 세무사 미팅 잡혔어 · 금요일에 다움에너지 방문 예정이야'. 예전에는 AI 로 갔다(아무것도 안 들어감).
+ * 시킨 말이 아니라 넣을 할 일 판에서 한 번 누르게 한다(부르는 쪽 · ask). 묻는 말('뭐 해야 돼 · 어떻게 해야 해')은 받지 않는다.
+ */
+const DUTY_TAIL = /(\S+?)야\s*(?:돼|되|해|함|한다|하는데|되는데|돼요|해요|합니다|겠어|겠다|지|겠네)(?:\s*(?:까먹을|잊어버릴|잊을)\s*것\s*같아(?:요)?)?$/
+const DUTY_FORGET = /(?:까먹을|잊어버릴|잊을)\s*것\s*같아/
+const DUTY_NOT = /(\?|뭐|뭘|무엇|어떻게|왜|언제|얼마|몇|어디|누구|할까|되나|하나요|돼\?|안\s*해도|말아야|않아야|지\s*말)/
+/** '…하기로 했어' 는 들은 말 · 업체 사정과 같이 오는 일이 많아 업체 기록(들은 말 · D-919)이 받는다 — 여기서는 '잡혔어 · 예정이야' 만 */
+const APPT_TAIL = /\s*(?:잡혔(?:어요|어|음|다|네)?|예정(?:이야|이에요|입니다|임|이고)?)$/
+/** 넣는 · 옮기는 · 지우는 말의 '…야 해'('일정에 넣어야 해 · 내일로 미뤄야 해')는 할 일 이름이 아니다(D-806 시킨 말이 아님) */
+const DUTY_EDIT = /(?:넣어|적어|올려|잡아|추가해|등록해|미뤄|미루어|옮겨|바꿔|당겨|취소해|지워|삭제해|끝내|완료해)야/
+const APPT_NOUN = /(?:미팅|방문|통화|상담|회의|식사|점심|저녁|약속|면담|교육|세미나|강의|촬영|출장|발표|행사|모임|워크숍|인터뷰|검진|진료)$/
+/** '보내야' → '보내기' · '받아야' → '받기' · '전화해야' → '전화하기' · '챙겨야' → '챙기기' · '써야' → '쓰기' */
+function dutyStem(word: string): string {
+  const w = word.replace(/야$/, '')
+  if (/해$/.test(w)) return `${w.slice(0, -1)}하기`
+  if (/봐$/.test(w)) return `${w.slice(0, -1)}보기`
+  if (/와$/.test(w)) return `${w.slice(0, -1)}오기`
+  if (/써$/.test(w)) return `${w.slice(0, -1)}쓰기`
+  if (/려$/.test(w)) return `${w.slice(0, -1)}리기`
+  if (/겨$/.test(w)) return `${w.slice(0, -1)}기기`
+  if (/혀$/.test(w)) return `${w.slice(0, -1)}히기`
+  if (/셔$/.test(w)) return `${w.slice(0, -1)}시기`
+  if (/쳐$/.test(w)) return `${w.slice(0, -1)}치기`
+  if (/[아어]$/.test(w) && w.length >= 2) return `${w.slice(0, -1)}기`
+  return `${w}기`
+}
+export function dutyTodo(text: string, today: string, clients: readonly NamedClient[] = [], aliases: Readonly<Record<string, string>> = {}, nowMin?: number): TodoCommandItem[] | null {
+  const t = String(text ?? '').replace(/\s+/g, ' ').trim().replace(LEAD_FILLER, '').replace(/[.!~]+$/, '').trim()
+  if (t.length < 6 || t.length > 60 || /[\n,]/.test(t) || DUTY_NOT.test(t) || DUTY_EDIT.test(t) || negated(t)) return null
+  const dated = BARE_DATE.test(t) || new RegExp(`^(?:${LOOSE_DATE.source})`).test(t) || new RegExp(TIME.source).test(t) || /(?:이따|이번\s*주|다음\s*주|다음\s*달|월말|주말)/.test(t)
+  const duty = DUTY_TAIL.exec(t)
+  if (duty && (dated || DUTY_FORGET.test(t))) {
+    const head = t.slice(0, duty.index).replace(/\s*(?:하는데|는데)\s*$/, '').trim()
+    const core = `${head} ${dutyStem(`${duty[1]}야`)}`.replace(/\s+/g, ' ').trim()
+    if (core.replace(/\s/g, '').length < 3) return null
+    return todoCommand(`${core} 일정에 넣어 줘`, today, clients, aliases, nowMin)
+  }
+  const appt = APPT_TAIL.exec(t)
+  if (appt && dated) {
+    // '한솔테크랑 내일 3시 미팅' — 같이 하는 사람 · 업체의 '랑 · 하고 · 와' 는 떼고 한 줄로(두 줄로 갈리지 않게)
+    const head = t.slice(0, appt.index).replace(/(?:을|를|이|가)$/, '').replace(/^(\S+?)(?:이랑|랑|하고|와|과)\s/, '$1 ').trim()
+    if (!APPT_NOUN.test(head.replace(/(?:하는\s*거|하는\s*것)$/, '').trim())) return null
+    return todoCommand(`${head} 일정에 넣어 줘`, today, clients, aliases, nowMin)
+  }
+  return null
 }

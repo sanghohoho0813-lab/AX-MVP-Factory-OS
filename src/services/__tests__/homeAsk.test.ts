@@ -5665,5 +5665,35 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   check(`D-921 말 한마디 다듬기 ${said.length}가지 — '미뤄졌어 · 바뀌었어 · 연기됐대 · 변경됐습니다' 는 옮기기(소식이라 한 번 누르게 · 어디로가 없으면 받지 않음) · '이번 주 뭐 해야 돼' · '안 끝난 일' · '○○ 정리해 줘' 한눈에 / 미팅 내용 정리는 대화로`, bad.length === 0, bad.join(' / '))
 }
 
+// ---------------------------------------------------------------- D-922 시키지 않고 말한 할 일 · 약속 → 넣을 할 일 판(한 번 누르게)
+{
+  const cl = [{ id: 'cli_hansol', companyName: '한솔테크(주)' }, { id: 'cli_daum', companyName: '다움에너지' }]
+  const show = (q: string) => {
+    const p = planCommand(q, { today: '2026-12-14', clients: cl } as never) as { kind: string; ask?: boolean; items?: { content: string; date: string; clientId: string | null }[] } | null
+    if (!p) return 'null'
+    if (p.kind !== 'todo') return p.kind
+    return `${p.ask ? '판 ' : ''}${(p.items ?? []).map((i) => `${i.date.slice(5)} ${i.content}${i.clientId ? ` [${i.clientId}]` : ''}`).join(' | ')}`
+  }
+  const said: [string, string][] = [
+    ['내일까지 견적서 보내야 돼', '판 12-15 견적서 보내기'],
+    ['오늘 세무사한테 전화해야 돼', '판 12-14 세무사한테 전화하기'],
+    ['다음 주에 다움에너지 계약서 보내야 함', '판 12-21 다움에너지 계약서 보내기 [cli_daum]'],
+    ['한솔테크 견적서 보내야 하는데 까먹을 것 같아', '판 12-14 한솔테크 견적서 보내기 [cli_hansol]'],
+    ['월말까지 부가세 자료 챙겨야 돼', '판 12-31 부가세 자료 챙기기'],
+    ['다음 주 화요일 2시에 세무사 미팅 잡혔어', '판 12-22 2시 세무사 미팅'],
+    ['한솔테크랑 내일 3시 미팅 잡혔어', '판 12-15 3시 한솔테크 미팅 [cli_hansol]'],
+    ['금요일에 다움에너지 방문 예정이야', '판 12-18 다움에너지 방문 [cli_daum]'],
+    // 받지 않는 것 — 묻는 말 · 조언 · 넣는/옮기는 말의 '…야 해' · 안 해도 된다는 말 · 들은 말
+    ['오늘 뭐 해야 돼', 'schedule'],
+    ['한솔테크 어떻게 해야 돼', 'null'],
+    ['내일 미팅 일정에 넣어야 해', 'null'],
+    ['세무사 통화 내일로 미뤄야 해', 'null'],
+    ['견적서 안 보내도 돼', 'null'],
+    ['대표님이 계약직 직원이 2명 있대, 다음 달 5일에 통화하기로 했어', 'null'],
+  ]
+  const bad = said.filter(([q, w]) => show(q) !== w).map(([q, w]) => `${q} → ${show(q)} (기대 ${w})`)
+  check(`D-922 시키지 않고 말한 할 일 · 약속 ${said.length}가지 — '…해야 돼 · 까먹을 것 같아 · 미팅 잡혔어 · 방문 예정이야' 는 넣을 할 일 판(한 번 누르게 · '보내야' → '보내기') / 묻는 말 · 조언 · 넣는 · 옮기는 말 · 안 해도 · 들은 말은 받지 않음`, bad.length === 0, bad.join(' / '))
+}
+
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)

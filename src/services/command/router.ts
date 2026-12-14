@@ -15,7 +15,7 @@ import { goalCommand, goalListAsk, type GoalCmd } from './goalCommand'
 import { answerRefAsk, debriefCommand, pasteCommand, type AnswerRef, type PasteCmd, type PasteNote } from './pasteCommand'
 import { perfAsk, type PerfAsk } from './perfRun'
 import type { NameFix } from './nameFix'
-import { todoCommand, todoLooksSpoken, type TodoCommandItem, bareTodo, meetArrange } from '../homeAsk/todoCommand'
+import { todoCommand, todoLooksSpoken, type TodoCommandItem, bareTodo, dutyTodo, meetArrange } from '../homeAsk/todoCommand'
 import { changedSay, todoEditCommand, type TodoEditCommand } from '../homeAsk/todoEdit'
 import type { UndoNoun } from './lastUndo'
 import { contentCommand, type ContentCommand } from './contentCommand'
@@ -725,6 +725,9 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
   if (arrange) return { kind: 'todo', items: [arrange], ask: true }
   const bare = bareTodo(text, ctx.today, ctx.clients, ctx.aliases ?? {})
   if (bare) return { kind: 'todo', items: bare, ask: true }
+  // D-922 시키지 않고 말한 할 일 · 약속('내일까지 견적서 보내야 돼 · 견적서 보내야 하는데 까먹을 것 같아 · 다음 주 화요일 2시에 세무사 미팅 잡혔어') → 넣을지 한 번 묻는 판
+  const duty = dutyTodo(text, ctx.today, ctx.clients, ctx.aliases ?? {}, ctx.nowMin ?? localNowMin(ctx.today))
+  if (duty) return { kind: 'todo', items: duty, ask: true }
   // 끝′ — 보내 달라는 말(D-824 · 다른 길잡이가 받지 않은 말만) → 말로는 밖으로 보내지 않는다 · 보낼 글 만드는 길 안내
   const send = sendAsk(text, ctx.clients, ctx.aliases ?? {})
   if (send) return { kind: 'refuse', cmd: send }
