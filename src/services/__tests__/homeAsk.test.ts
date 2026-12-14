@@ -5923,5 +5923,31 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   check("D-933 다 한 뒤 글 '할 일 1개의 알림을 뺐어요'", todoEditDoneText({ action: 'remind', to: '', lead: -1 }, 1, '2026-12-14') === '할 일 1개의 알림을 뺐어요')
 }
 
+// ---------------------------------------------------------------- D-934 말 한마디 다듬기 3 — '넣고 하루 전에 알려 줘' · '○○ 오늘 할 일' · '내일 연락해야 돼' · '지금 할 거'
+{
+  const cl = [{ id: 'cli_hansol', companyName: '한솔테크(주)' }, { id: 'cli_daum', companyName: '다움에너지' }]
+  const show = (q: string) => {
+    const p = planCommand(q, { today: '2026-12-14', clients: cl, nowMin: 792 } as never) as { kind: string; ask?: boolean; items?: { content: string; date: string; remindLead?: number }[]; query?: { label?: string; clientId?: string } } | null
+    if (!p) return 'null'
+    if (p.kind === 'todo') return `할 일${p.ask ? '?' : ''} ${(p.items ?? []).map((i) => `${i.date.slice(5)}${i.remindLead ? `/${i.remindLead}` : ''} ${i.content}`).join(' | ')}`
+    if (p.kind === 'schedule') return `일정 ${p.query?.label}${p.query?.clientId ? ` ${p.query.clientId}` : ''}`
+    return p.kind
+  }
+  const said: [string, string][] = [
+    ['금요일 오전 10시 세무사 미팅 넣고 하루 전에 알려 줘', '할 일 12-18/1440 오전 10시 세무사 미팅'],
+    ['내일 3시 한솔테크 미팅 넣고 30분 전에 알려 줘', '할 일 12-15/30 3시 한솔테크 미팅'],
+    ['한솔테크 오늘 할 일', '일정 오늘 cli_hansol'],
+    ['오늘 할 일', '일정 오늘'],
+    ['내일 할 거', '일정 내일'],
+    ['세무사한테 내일 연락해야 돼', '할 일? 12-15 세무사한테 연락하기'],
+    ['지금 할 거 뭐야', '일정 오늘'],
+    // 그대로인 것
+    ['오늘 연락할 사람 누구야', 'notices'],
+    ['한솔테크 미팅 1시간 전에 알려 줘', 'todo-edit'],
+  ]
+  const bad = said.filter(([q, w]) => show(q) !== w).map(([q, w]) => `${q} → ${show(q)} (기대 ${w})`)
+  check(`D-934 말 한마디 다듬기 3 ${said.length}가지 — '넣고 하루 · 30분 전에 알려 줘' 는 새 할 일 + 앞서 알림(있던 할 일 알림 달기가 아님) · '○○ 오늘 할 일 · 오늘 할 일 · 내일 할 거' 는 그날 일정 · '내일 연락해야 돼' 는 할 일 판 · '지금 할 거 뭐야' 는 오늘`, bad.length === 0, bad.join(' / '))
+}
+
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)

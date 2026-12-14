@@ -642,7 +642,9 @@ export function todoCommand(text: string, today: string, clients: readonly Named
   // D-930 '평일 아침 9시에 … · 주말마다 …' — 요일 묶음은 요일마다(월 · 수 · 금요일마다 와 같은 길) · '30분 전에 알려 줘' 는 앞서 알릴 분만 떼어 둔다
   const leadM = REMIND_LEAD.exec(String(text ?? ''))
   const remindLead = leadOf(leadM)
+  // D-934 '… 미팅 넣고 하루 전에 알려 줘' — 넣으라는 말 + 알림(앞서 알릴 때를 뗀 뒤 '넣고 알려 줘' 는 '넣어 줘' 하나로)
   const said0 = String(text ?? '').replace(REMIND_LEAD, ' ').replace(WEEKDAYS_SAID, '월 화 수 목 금요일마다 ').replace(WEEKEND_SAID, '토 일요일마다 ')
+    .replace(/\s*(?:넣고|추가하고|잡고|적고|등록하고)\s+(?:알려|알림)\s*(?:해\s*)?(?:줘요|줘|주세요|줄래)?\s*[.!~]*$/, ' 넣어 줘')
   const src0 = dropSelfTalk(leadTodo(withRelClock(plainWords(said0).replace(/\s+/g, ' ').trim(), nowMin).replace(LEAD_FILLER, '').replace(/^[?,.!~\s]+/, '')))
     .replace(/^[?,.!~\s]+/, '')
     .replace(/(오전|오후|아침|저녁|낮|밤|새벽)\s*(?:에는|에|엔)\s+(?=\d{1,2}\s*시)/g, '$1 ')
@@ -651,7 +653,7 @@ export function todoCommand(text: string, today: string, clients: readonly Named
     return flipped ? todoCommand(flipped, today, clients, aliases, nowMin) : null
   }
   // D-918 알려 달라고 한 말이면 줄마다 표시(시각이 있는 줄은 그 시각에 이 기기로 알린다)
-  const remind = /(?:알려|알림|리마인드)/.test(src0)
+  const remind = /(?:알려|알림|리마인드)/.test(src0) || (leadM !== null && remindLead > 0)
   // D-907 '운동이랑 식사는 개인 일정이야' — 그 줄에만 붙이고 말에서는 뗀다(나머지 줄까지 개인 일정이 되던 것)
   const named = KIND_NAMED.exec(src0)
   const namedWords = named ? named[1].split(/\s*(?:이랑|랑|하고|와|과|,)\s*/).map((w) => w.trim()).filter(Boolean) : []

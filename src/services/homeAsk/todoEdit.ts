@@ -199,7 +199,8 @@ export function todoEditCommand(text: string, today: string, clients: readonly N
       return { action: 'remind', words: ow, to: '', ...(orecent ? { recent: true } : {}), clientId: oid, all: false, scope: 'any', casual: false, lead: -1, heard: `${what} 알림 빼기` }
     }
   }
-  const leadM = REMIND_ON.exec(t)
+  // D-934 넣으라는 말이 같이 있으면('… 미팅 넣고 하루 전에 알려 줘') 새 할 일이다 — 할 일 넣기가 받는다
+  const leadM = /(?:넣고|추가하고|잡고|적고|등록하고|넣어\s*줘|추가해\s*줘)/.test(t) ? null : REMIND_ON.exec(t)
   if (leadM) {
     const lead = leadM[3] ? (/이틀|2/.test(leadM[3]) ? 2880 : 1440) : Math.min(180, Number(leadM[1]) * (leadM[2] === '시간' ? 60 : 1))
     const lids = findClients(t, clients, aliases)
