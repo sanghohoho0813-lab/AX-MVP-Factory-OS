@@ -501,7 +501,7 @@ function freeAnswer(q: ScheduleQuery, entries: readonly JournalEntry[], clients:
       start >= WORK_TO
         ? `오늘 일하는 때(오후 6시까지)는 지났어요${timed.some((s) => s.at >= WORK_TO) ? ` — 저녁에 잡힌 일 ${timed.filter((s) => s.at >= WORK_TO).length}개` : ''}`
         : timed.length === 0
-          ? `${josa(head, '은/는')} 시각을 정한 약속이 없어요 — 하루 비어 있어요`
+          ? `${josa(head, '은/는')} 시각을 정한 약속이 없어요 — ${start > WORK_FROM ? `${clockLabel(start)}부터` : '하루'} 비어 있어요`
           : gaps.length
             ? `${head} 약속 ${timed.length}개 — 빈 때 ${gaps.map(spanText).join(' · ')}`
             : `${head} 약속 ${timed.length}개 — 일하는 때에 빈 때가 없어요`
@@ -530,7 +530,7 @@ function freeAnswer(q: ScheduleQuery, entries: readonly JournalEntry[], clients:
     const busyWord = `${timed.length ? `약속 ${timed.length}개` : ''}${untimed ? `${timed.length ? ' · ' : ''}시각 없는 일 ${untimed}개` : ''}`
     if (timed.length === 0) {
       freeDays.push(dayWord)
-      rows.push({ label: dayWord, value: busyWord ? `시각 정한 약속 없음 · ${busyWord}` : '하루 비어 있어요', strong: true })
+      rows.push({ label: dayWord, value: busyWord ? `시각 정한 약속 없음 · ${busyWord}` : d === today && start > WORK_FROM ? `${clockLabel(start)}부터 비어 있어요` : '하루 비어 있어요', strong: true })
     } else rows.push({ label: dayWord, value: gaps.length ? `${busyWord} · 빈 때 ${gaps.map(spanText).join(' · ')}` : `${busyWord} · 빈 때 없음` })
   }
   const title = rows.length === 0 ? `${josa(q.label, '은/는')} 일하는 날이 남지 않았어요` : freeDays.length ? `${q.label} 약속 없는 날 ${freeDays.length}일 — ${freeDays.slice(0, 4).join(' · ')}${freeDays.length > 4 ? ' …' : ''}` : `${q.label} 약속 없는 날은 없어요 — 날마다 빈 때를 적었어요`
