@@ -26,7 +26,7 @@ import { TodoCommandCard } from './TodoCommandCard'
 import { TodoEditCard } from './TodoEditCard'
 import { useTodoEdit } from './useTodoEdit'
 import { isQuickPlan, useQuickAct } from './useQuickAct'
-import { nearClientFix } from '../../services/command/nameFix'
+import { fixTodoNames, nearClientFix } from '../../services/command/nameFix'
 import { answerPaste } from '../../services/command/pasteCommand'
 import { useClientAct } from './useClientAct'
 import { primeSpeech, speakResult } from '../../lib/speakPref'
@@ -292,7 +292,9 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
       quick.fold()
       clientAct.fold()
     }
-    todo.start(raw, items, pinned, confirm)
+    // D-920 업체가 안 붙은 줄에 한 글자 틀린 업체 이름('다음 에너지')이 있으면 고친 줄로 · 판에서 한 번 누르게
+    const named = fixTodoNames(items, clients, homeAliases())
+    todo.start(raw, named.items, pinned, confirm || named.fixed)
     setText('')
     setOpen(true)
     return true

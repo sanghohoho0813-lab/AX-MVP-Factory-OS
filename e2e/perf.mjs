@@ -131,6 +131,16 @@ try {
     if (fixOk) await page.locator('[data-testid="home-quick-card"] [data-testid="cmd-action"]').first().click()
     const after = fixOk ? await lastCard(page, '다움에너지 전화번호 뭐야') : { title: '' }
     check("F6 D-916 '다음 에너지 전화번호 뭐야' → '혹시 다움에너지 말씀이세요?'(말없이 바꾸지 않음) → 누르면 '다움에너지 전화번호 뭐야' 로 업체 한 줄 · AI 0", fixOk && /다움에너지/.test(after.title) && ai === 0, { fixCard: fixCard.title, after: after.title, ai })
+    // D-920 할 일 넣기에서도 — '다음 에너지 미팅 내일 3시 넣어 줘' → 판 '3시 다움에너지 미팅' · 다움에너지 붙음 · ''다음 에너지' → 다움에너지 로 읽었어요' · 바로 넣지 않음
+    await page.getByTestId('home-ask-input').fill('다음 에너지 미팅 내일 3시 넣어 줘')
+    await page.getByTestId('home-ask-send').click()
+    const nfOk = await until(page, () => !!document.querySelector('[data-testid="home-ask-cmd-namefix"]'), undefined, 8000)
+    const nfText = nfOk ? await page.getByTestId('home-ask-cmd-text').first().inputValue() : ''
+    const nfLine = nfOk ? await page.getByTestId('home-ask-cmd-namefix').innerText() : ''
+    const nfItem = nfOk ? await page.getByTestId('home-ask-cmd-item').first().innerText() : ''
+    check("F7 D-920 '다음 에너지 미팅 내일 3시 넣어 줘' → 판 '3시 다움에너지 미팅'(다움에너지 붙음) · ''다음 에너지' → 다움에너지 로 읽었어요' · 바로 넣지 않음(한 번 누르게)",
+      nfOk && nfText === '3시 다움에너지 미팅' && /다음 에너지.*다움에너지 로 읽었어요/.test(nfLine) && /다움에너지/.test(nfItem) && (await page.getByTestId('home-ask-cmd').getAttribute('data-saved')) === '0', { nfText, nfLine, nfItem })
+    if (SHOTS) await page.getByTestId('home-ask-cmd').screenshot({ path: path.join(SHOTS, 'namefix-todo-390.png') })
     check('F5 390 넘침 0 · 화면 오류 0 · AI 0', (await overflowX(page)) <= 0 && errors.length === 0 && ai === 0, { errors, ai })
     await ctx.close()
   }

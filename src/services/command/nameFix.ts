@@ -69,3 +69,24 @@ export function nearClientFix(text: string, clients: readonly NamedClient[], ali
   found.sort((a, b) => b.span - a.span || a.start - b.start)
   return found[0].fix
 }
+
+/**
+ * D-920 넣을 할 일 줄에서도 — '다음 에너지 미팅 내일 3시 넣어 줘' 가 업체 없이 '다음 에너지 미팅' 으로 들어가던 것.
+ * 업체가 안 붙은 업무 줄에 등록 업체와 한 글자만 다른 이름이 있으면 그 줄을 고친 이름 · 그 업체로 바꾸고 `nameFix`(들은 낱말)를 단다.
+ * 고친 줄이 있으면 부르는 쪽이 판에서 한 번 누르게 한다(말없이 넣지 않는다 — 판에 '다음 에너지 → 다움에너지' 가 보인다).
+ */
+export function fixTodoNames<T extends { content: string; clientId: string | null; kind: string; nameFix?: string }>(
+  items: readonly T[],
+  clients: readonly NamedClient[],
+  aliases: Readonly<Record<string, string>> = {},
+): { items: T[]; fixed: boolean } {
+  let fixed = false
+  const out = items.map((it) => {
+    if (it.clientId || it.kind !== 'work') return it
+    const f = nearClientFix(it.content, clients, aliases)
+    if (!f) return it
+    fixed = true
+    return { ...it, content: f.fixed, clientId: f.clientId, nameFix: f.heard }
+  })
+  return { items: out, fixed }
+}

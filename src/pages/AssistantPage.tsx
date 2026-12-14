@@ -47,7 +47,7 @@ import { generateId } from '../storage/localStore'
 import { todayLocalDate } from '../lib/appClock'
 import { repeatLabel, todoDayLabel } from '../services/homeAsk/todoCommand'
 import { goalsOf } from '../services/goalProgress'
-import { nearClientFix } from '../services/command/nameFix'
+import { fixTodoNames, nearClientFix } from '../services/command/nameFix'
 import { answerPaste } from '../services/command/pasteCommand'
 import { todoEditDoneText } from '../services/homeAsk/todoEdit'
 import { TODO_KIND_LABEL } from '../services/journalKind'
@@ -833,7 +833,9 @@ export function AssistantPage() {
       setText('')
       todoEdit.close()
       clientAct.fold()
-      todo.start(question, plan.items, start.clientId, plan.ask === true)
+      // D-920 한 글자 틀린 업체 이름('다음 에너지')은 고친 줄로 · 판에서 한 번 누르게
+      const named = fixTodoNames(plan.items, clients, homeAliases())
+      todo.start(question, named.items, start.clientId, plan.ask === true || named.fixed)
       return
     }
     // D-771 받았다는 말인데 안 받은 돈이 없으면 가로채지 않는다(보통 물음으로)

@@ -85,6 +85,12 @@ export function TodoCommandCard({ q, hideQ, items, today, savedCount, busy, clie
                         data-testid="home-ask-cmd-text"
                       />
                     )}
+                    {/* D-920 받아 적기에서 조금 틀린 업체 이름을 고친 줄 — 무엇을 어떻게 읽었는지 한 줄(아니면 글을 고친다) */}
+                    {!saved && it.nameFix && it.clientId ? (
+                      <p className="t-meta px-1.5 break-keep text-slate-500" data-testid="home-ask-cmd-namefix">
+                        &lsquo;{it.nameFix}&rsquo; → {clientName(it.clientId)} 로 읽었어요
+                      </p>
+                    ) : null}
                   </div>
                   <div className="flex min-w-0 items-center gap-2 sm:contents">
                     {saved ? (

@@ -35,6 +35,8 @@ export interface TodoCommandItem {
   repeat?: TodoRepeat
   /** D-918 '30분 뒤에 · 이따 5시에 … 알려 줘' — 알려 달라고 한 할 일(그 시각에 이 기기로 알린다 · n분 전이 아니라) */
   remind?: true
+  /** D-920 받아 적기에서 조금 틀린 업체 이름을 고친 줄 — 들은 낱말('다음 에너지') · 판에서 한 번 누르게 */
+  nameFix?: string
   /** D-913 쉼표 없이 이어 말한 목록을 규칙이 나눈 줄 — 판에서 한 번 누르게(나눈 자리가 맞는지 보게) */
   split?: true
 }

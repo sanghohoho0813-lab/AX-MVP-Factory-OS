@@ -28,7 +28,7 @@ import { DICTATION_GRACE_MS, DICTATION_MAX_MS, DICTATION_QUICK_END_LIMIT, clockO
 import { planCommand, planHeard } from '../command/router'
 import { compoundParts } from '../command/compound'
 import { followUp } from '../command/followUp'
-import { nearClientFix } from '../command/nameFix'
+import { fixTodoNames, nearClientFix } from '../command/nameFix'
 import { answerPaste, answerRefAsk } from '../command/pasteCommand'
 import { salaryCommand, runSalaryCommand } from '../command/salaryCommand'
 import { contentCommand, runContentCommand, type ContentPick } from '../command/contentCommand'
@@ -5614,6 +5614,25 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   const bad = said.filter(([q, w]) => kind(q) !== w).map(([q, w]) => `${q} → ${kind(q)} (기대 ${w})`)
   check(`D-919 만나고 온 한 마디 ${said.length}가지 — 업체 한 곳 + 만남 · 통화 + 들은 것 · 정한 것('하재 · 이래 · 뽑는대 · 하기로 했어')이면 그 업체 기록 판 / '○○ 통화했어' 만 · 묻는 말 · 업체 둘 · 안 했다는 말은 받지 않음`, bad.length === 0, bad.join(' / '))
   check('D-919 업체 이름을 안 말한 말은 고른 업체로', kind('미팅했는데 다음 달에 계약하재', 'cli_daum') === '기록 cli_daum', kind('미팅했는데 다음 달에 계약하재', 'cli_daum'))
+}
+
+// ---------------------------------------------------------------- D-920 할 일 넣기에서도 조금 틀린 업체 이름
+{
+  const cl = [{ id: 'cli_hansol', companyName: '한솔테크(주)' }, { id: 'cli_daum', companyName: '다움에너지' }, { id: 'cli_seon', companyName: '선한식품' }]
+  const fx = (q: string) => {
+    const r = fixTodoNames(todoCommand(q, '2026-12-14', cl) ?? [], cl)
+    return `${r.fixed ? '고침 ' : ''}${r.items.map((i) => `${i.content}${i.clientId ? ` [${i.clientId}]` : ''}${i.nameFix ? ` ←${i.nameFix}` : ''}`).join(' | ')}`
+  }
+  const said: [string, string][] = [
+    ['다음 에너지 미팅 내일 3시 넣어 줘', '고침 3시 다움에너지 미팅 [cli_daum] ←다음 에너지'],
+    ['한솔텍 서류 요청 금요일에 넣어 줘', '고침 한솔테크 서류 요청 [cli_hansol] ←한솔텍'],
+    ['선안식품 견적서 보내기 내일 일정에 넣어 줘', '고침 선한식품 견적서 보내기 [cli_seon] ←선안식품'],
+    ['다움에너지 미팅 내일 3시 넣어 줘', '3시 다움에너지 미팅 [cli_daum]'],
+    ['내일 에너지 절약 교육 넣어 줘', '에너지 절약 교육'],
+    ['내일 운동 넣어 줘', '운동'],
+  ]
+  const bad = said.filter(([q, w]) => fx(q) !== w).map(([q, w]) => `${q} → ${fx(q)} (기대 ${w})`)
+  check(`D-920 할 일 줄의 조금 틀린 업체 이름 ${said.length}가지 — 고친 이름 · 그 업체 · 들은 낱말을 달고(판에서 한 번 누르게) · 맞는 이름 · 흔한 낱말 · 개인 일은 그대로`, bad.length === 0, bad.join(' / '))
 }
 
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)
