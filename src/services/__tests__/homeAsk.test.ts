@@ -6003,6 +6003,16 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   check(`D-936 빈 시간 묻기 ${said.length}가지 — 물은 시각에 잡힌 일 · 가까운 빈 때 · 그 때(오전 · 점심 · 오후 · 저녁) · 그날 빈 때 · 그 주 약속 없는 날(주말 · 공휴일 빼고) · 오늘은 지금부터 · 머리 글엔 시각만`, bad.length === 0, bad.join(' / '))
   // 머리 글 · AI 글에 할 일 글(사람 이름이 들 수 있다)을 싣지 않는다
   const r = scheduleAnswer({ from: '2026-12-17', to: '2026-12-17', label: '12/17 (목)', free: { at: 660 } }, entries, cl, '2026-12-14')
+  // 이어 묻기 — 시각 · 날 · 주만 바꿔
+  const fctx = { today: '2026-12-14', clients: cl, nowMin: 600 } as never
+  const fu: [string, string, string][] = [
+    ['내일 3시에 시간 돼?', '4시는?', '내일 4시에 시간 돼?'],
+    ['내일 3시에 시간 돼?', '아니 4시', '내일 4시에 시간 돼?'],
+    ['내일 3시에 시간 돼?', '모레는?', '모레 3시에 시간 돼?'],
+    ['이번 주 언제 비어?', '다음 주는?', '다음 주 언제 비어?'],
+  ]
+  const fbad = fu.filter(([a, b, w]) => followUp(b, { q: a, at: 0 } as never, 1000, fctx)?.text !== w).map(([a, b, w]) => `${a} ▶ ${b} → ${followUp(b, { q: a, at: 0 } as never, 1000, fctx)?.text} (기대 ${w})`)
+  check(`D-936 빈 시간 이어 묻기 ${fu.length}가지 — '4시는? · 아니 4시' 는 시각만 · '모레는? · 다음 주는?' 은 때만 바꿔`, fbad.length === 0, fbad.join(' / '))
   check('D-936 빈 시간 한 장 — 머리 글 · AI 글에 할 일 글 0(김과장은 줄에만)', !r.title.includes('김과장') && r.aiText === '' && (r.rows ?? []).some((x) => x.value.includes('김과장')), r.title)
 }
 

@@ -65,6 +65,10 @@ const PERIOD_IN = new RegExp(PERIOD)
  * (돈 물음은 '15일' 을 못 읽고 이번 달로 답한다 — 조용히 다른 답이 되므로 일정에만).
  */
 const DAY = '(?:(?:이번|다음|지난|저번)\\s*주\\s*[월화수목금토일]요일|담주\\s*[월화수목금토일]요일|(?:이번|다음)\\s*주말|주말|\\d{1,2}\\s*일(?!\\s*(?:동안|간|안|치|째|전|뒤|후|이내|마다|씩)))'
+/** D-936 시각만 말한 이어 묻기('4시는? · 오후 4시 반은? · 4시에는?') · 앞 말 속 시각 */
+const CLOCK_WORD = '(?:(?:오전|오후|저녁|아침|낮|밤)\\s*)?\\d{1,2}\\s*시(?!간)(?:\\s*(?:반|\\d{1,2}\\s*분))?'
+const CLOCK_ONLY = new RegExp(`^(?:그럼\\s*|그러면\\s*)?(${CLOCK_WORD})(?:은|는|도|엔|에는|에|쯤은|쯤)?(?:요)?\\s*\\??$`)
+const CLOCK_IN = new RegExp(CLOCK_WORD)
 const DAY_ONLY = new RegExp(`^(?:그럼\\s*|그러면\\s*)?(${DAY})(?:은|는|도|엔|에는|에)?(?:요)?\\s*\\??$`)
 const DAY_IN = new RegExp(`${DAY}|${PERIOD}`)
 /** 앞 물음에 때 말이 없을 때 떼고 붙일 말머리 — '이따 뭐 있어' ▶ '내일은?' = '내일 뭐 있어' */
@@ -437,6 +441,14 @@ export function followUp(raw: string, last: LastSay | null, now: number, ctx: Fo
       const keeps = !(lastPlan.kind === 'schedule' && lastPlan.query.clientId) || (plan?.kind === 'schedule' && plan.query.clientId === lastPlan.query.clientId)
       if (same && keeps && JSON.stringify(plan) !== before && text !== last.q) return { text, why: 'period' }
     }
+  }
+
+  // ①-3 (D-936) 빈 시간을 물은 뒤 시각만 바꿔 묻기 — '내일 3시에 시간 돼?' ▶ '4시는? · 오후 4시 반은? · 아니 4시'(앞 말의 시각만 바꿔 같은 물음)
+  const clock = CLOCK_ONLY.exec(t)
+  if (clock && lastPlan?.kind === 'schedule' && lastPlan.query.free?.at !== undefined && CLOCK_IN.test(last.q)) {
+    const text = last.q.replace(CLOCK_IN, clock[1].replace(/\s+/g, ' ').trim())
+    const plan = planCommand(text, ctx)
+    if (text !== last.q && plan?.kind === 'schedule' && plan.query.free?.at !== undefined && plan.query.free.at !== lastPlan.query.free.at) return { text, why: 'period' }
   }
 
   // ② 업체만 바꿔 묻기 — '다움에너지는?' · '다움에너지도'(끝에 '는 · 도' 가 붙은 업체 이름뿐인 말)
