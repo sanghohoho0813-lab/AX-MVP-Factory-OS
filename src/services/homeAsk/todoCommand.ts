@@ -33,6 +33,8 @@ export interface TodoCommandItem {
   clientId: string | null
   /** D-908 반복('매주 월요일 · 2주마다 · 매달 25일') — 넣을 때 날짜마다 한 줄(일정 화면의 반복과 같은 repeatDates) */
   repeat?: TodoRepeat
+  /** D-913 쉼표 없이 이어 말한 목록을 규칙이 나눈 줄 — 판에서 한 번 누르게(나눈 자리가 맞는지 보게) */
+  split?: true
 }
 
 export type TodoRepeatEvery = Exclude<RepeatEvery, 'none'>
@@ -145,6 +147,32 @@ export function dropSpoken(raw: string): string {
 
 /** 할 일이 아닌 꼬리만 남은 줄('볼래' · '해' · '이야') */
 const JUNK_ITEM = /^(?:볼래|봐|해|해줘|줘|주세요|부탁해|부탁|할래|넣어|넣어줘|이야|이고|있지|있고|한번|다|그래|응|네|오케이|ok|이니까|거야|거고|저|그|이)$/i
+
+/**
+ * D-913 쉼표 · 시각 없이 이어 말한 목록 — '견적서 보내기 계약서 검토 세금계산서 발행 · 은행 가기 서류 정리 대표님 통화'.
+ * 일 낱말(보내기 · 검토 · 발행 · 통화 …)로 끝나는 마디가 셋 넘게 이어지고 마지막 낱말도 일 낱말일 때만 나눈다(둘이면 '미팅 준비 자료 정리' 처럼 한 일일 수 있다).
+ * 일 낱말이 붙어 있거나('서류 검토 요청') · 잇는 말('후 · 하고 · 및')이 있으면 나누지 않는다. 나눈 줄은 판에서 한 번 누르게(split).
+ */
+const LIST_ACT = /(?:하기|보내기|받기|만들기|챙기기|넣기|올리기|쓰기|내기|가기|확인|요청|준비|제출|작성|검토|정리|연락|전화|미팅|방문|신청|등록|발급|발행|납부|신고|발송|회의|상담|통화|예약|결제|청구|입금|이체|정산|계약|점검|수정|공유|보고|안내|접수|처리|회신)$/
+const LIST_JOIN = /^(?:후|뒤|다음|전|및|하고|그리고|또는|이나|나|에|에서|로|으로|을|를|의|위해|위한|관련|겸)$/
+export function splitBareList(content: string): string[] | null {
+  const words = String(content ?? '').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean)
+  if (words.length < 6 || words.some((w) => LIST_JOIN.test(w) || /[,·/]/.test(w))) return null
+  const ends = words.map((w, i) => (LIST_ACT.test(w) ? i : -1)).filter((i) => i >= 0)
+  if (ends.length < 3 || ends[ends.length - 1] !== words.length - 1) return null
+  let prev = -1
+  for (const e of ends) {
+    if (e - prev < 2) return null
+    prev = e
+  }
+  return ends.map((e, i) => words.slice(i ? ends[i - 1] + 1 : 0, e + 1).join(' '))
+}
+/** 넣으라는 말 앞이 그런 목록인가(일정 · 날짜 낱말 없이 '견적서 보내기 계약서 검토 세금계산서 발행 넣어 줘') */
+function bareListOrder(t: string): boolean {
+  if (!/(?:넣어|추가해|적어|올려)\s*(?:줘요|줘|주세요|줄래)\s*[.!~]*$/.test(t)) return false
+  const body = t.replace(VERB_END, ' ').replace(FILLER, ' ').replace(/\s+/g, ' ').trim()
+  return splitBareList(body) !== null
+}
 
 /** 시각 자리(동안 '3시~5시' 는 한 덩어리) */
 function clockSpans(s: string): { start: number; end: number }[] {
@@ -490,6 +518,8 @@ export function isTodoCommand(text: string): boolean {
   if (/고정\s*해/.test(t) && !/(추가|넣어|잡아|적어|올려|등록)/.test(t)) return /매일|날마다/.test(t)
   // D-830 시각만 말해도('3시에 ○○ 통화 넣어 줘') 오늘 할 일 — '…다고 적어 줘' 같은 받아 적기는 아님
   if (CLOCK_WORD.test(t) && /(추가|넣어|잡아|올려)/.test(t) && !/[다라]고\s/.test(t)) return true
+  // D-913 '견적서 보내기 계약서 검토 세금계산서 발행 넣어 줘' — 일 낱말 셋 넘게 이어 말한 목록이면 '일정' 낱말이 없어도 할 일 말
+  if (bareListOrder(t)) return true
   return TARGET.test(t) || ((DATE_WORD.test(t) || REPEAT_SAID.test(t) || /내용\s*(?:으로|로)/.test(t)) && /(추가|넣어|잡아|적어|올려)/.test(t)) || (TOD_WORD.test(t) && /(추가|넣어|잡아|적어|올려|등록)/.test(t))
 }
 
@@ -637,9 +667,19 @@ export function todoCommand(text: string, today: string, clients: readonly Named
         ...(rep ? { repeat: rep.repeat } : {}),
       }
       if (item.kind !== 'work') item.clientId = null
-      if (!out.some((x) => x.content === item.content && x.date === item.date)) {
-        out.push(item)
-        if (said !== 'work') ownKind.add(item)
+      // D-913 쉼표 없이 이어 말한 목록이면 일마다 한 줄(시각은 첫 줄에)
+      const parts = item.repeat ? null : splitBareList(content)
+      const made: TodoCommandItem[] = parts
+        ? parts.map((pc, k) => {
+            const pids = findClients(pc, clients, aliases)
+            const pk: TodoKind = kind === 'work' && pids.length === 0 && PERSONAL_HINT.test(pc) && !allKind ? 'personal' : kind
+            return { ...item, content: `${k === 0 && time ? `${time} ` : ''}${pc}`.slice(0, 200), kind: pk, clientId: pk === 'work' ? (pids.length === 1 ? pids[0] : null) : null, split: true as const }
+          })
+        : [item]
+      for (const it of made) {
+        if (out.some((x) => x.content === it.content && x.date === it.date)) continue
+        out.push(it)
+        if (said !== 'work') ownKind.add(it)
       }
     })
     if (dates.length) carry = run
@@ -664,6 +704,30 @@ export function todoCommand(text: string, today: string, clients: readonly Named
 }
 
 /**
+ * D-911 '다음 주에 ○○ 미팅 잡아 줘 · ○○ 대표님이랑 미팅 날짜 잡아 줘 · 세무사랑 통화 잡아 줘' — 시각 · 날짜를 안 정한 '잡아 줘' 는
+ * 약속을 잡으라는 할 일 한 줄('○○ 미팅 날짜 잡기' · 오늘 · 때를 말했으면 '— 다음 주'). 예전에는 아무것도 안 됐다.
+ * 시각이 있으면('내일 3시 미팅 잡아 줘') 할 일 넣기가 먼저 받는다(여기까지 오지 않는다). 부르는 쪽이 한 번 누르게 한다.
+ */
+const ARRANGE = /^(.*?)\s*(미팅|약속|상담|통화|방문|회의|면담|식사|점심|저녁)\s*(?:날짜|날|시간|일정|자리)?\s*(?:을|를|좀|도)?\s*(?:한\s*번\s*)?(?:잡아|잡자|정해)\s*(?:줘요|줘|주세요|줄래|봐\s*줘)?\s*[.!~]*$/
+export function meetArrange(text: string, today: string, clients: readonly NamedClient[] = [], aliases: Readonly<Record<string, string>> = {}): TodoCommandItem | null {
+  const t = plainWords(String(text ?? '')).replace(LEAD_FILLER, '').replace(/\s+/g, ' ').trim()
+  if (t.length < 5 || t.length > 50 || new RegExp(TIME.source).test(t) || QUESTION.test(t) || NOT_ORDER.test(t) || /(?:잡지|정하지)\s*(?:마|말)/.test(t)) return null
+  const m = ARRANGE.exec(t)
+  if (!m) return null
+  let head = ` ${m[1]} `
+  const soft = ((SOFT_DATE.exec(head) ?? LOOSE_DATE.exec(head) ?? /(?:다음|이번|다다음)\s*주|담주|이번\s*달|다음\s*달/.exec(head))?.[0]?.trim() ?? '').replace(/\s*(?:에는|에|엔|까지|쯤)$/, '')
+  for (const re of DATE_STRIP) head = head.replace(re, ' ')
+  head = head.replace(new RegExp(`(?:${SOFT_DATE.source})(?:에는|에|까지|엔)?`, 'g'), ' ').replace(/(?:다음|이번|다다음)\s*주(?:에|에는)?|담주(?:에)?/g, ' ')
+  const who = head.replace(/(?:^|\s)(?:이랑|랑|하고|와|과|이|가|은|는|에게|한테|님과)(?=\s|$)/g, ' ').replace(/(\S+?)(?:이랑|랑|하고|와|과|한테|에게)(?=\s|$)/g, '$1').replace(FILLER, ' ').replace(/\s+/g, ' ').trim()
+  const ids = findClients(t, clients, aliases)
+  const name = ids.length === 1 ? (clients.find((c) => c.id === ids[0])?.companyName ?? '').replace(/\(주\)|㈜|주식회사/g, '').trim() : ''
+  const whoText = who || name
+  if (!whoText && !soft) return null
+  const content = `${whoText ? `${whoText} ` : ''}${m[2]} 날짜 잡기${soft ? ` — ${soft}` : ''}`.replace(/\s+/g, ' ').trim()
+  return { content: content.slice(0, 200), date: today, daily: false, kind: 'work', clientId: ids.length === 1 ? ids[0] : null }
+}
+
+/**
  * D-910 붙여 넣은 글의 한 줄 → 할 일 한 줄(나누지 않는다 — 쉼표 · '하고' 가 들어 있어도 한 줄).
  * 날짜를 말하지 않은 줄은 fallback 날짜(시킨 말의 날짜 · 없으면 오늘). 넣을 글이 2자 안 되면 null.
  */
@@ -685,7 +749,7 @@ export function todoLine(line: string, today: string, fallback: string, clients:
  * 예전에는 '오후 5시 반 이고 회사 전체 회의 가야 되는 거고 …' 같은 줄이 말없이 들어갔다.
  */
 const SPOKEN_LEFT = /(?:거고|거야|거지|더라|볼래|있지|는데|싶어|같아|이니까|니까|해서|하는데|했는데|라서|잖아|거든)(?=\s|$)/
-export const todoLooksSpoken = (items: readonly Pick<TodoCommandItem, 'content'>[]): boolean => items.some((it) => SPOKEN_LEFT.test(it.content) || it.content.replace(/^(?:(?:오전|오후|아침|저녁|낮|밤|새벽)\s)?\d{1,2}시(?:\s(?:반|\d{1,2}분))?(?:~\S+)?\s/, '').length > 40)
+export const todoLooksSpoken = (items: readonly Pick<TodoCommandItem, 'content' | 'split'>[]): boolean => items.some((it) => it.split === true || SPOKEN_LEFT.test(it.content) || it.content.replace(/^(?:(?:오전|오후|아침|저녁|낮|밤|새벽)\s)?\d{1,2}시(?:\s(?:반|\d{1,2}분))?(?:~\S+)?\s/, '').length > 40)
 
 /** '오늘' · '내일' · '12/10' · '매일' — 판 줄 · 넣은 뒤 알림 */
 export function todoDayLabel(it: Pick<TodoCommandItem, 'date' | 'daily'>, today: string): string {

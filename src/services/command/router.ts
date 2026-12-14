@@ -12,7 +12,8 @@
 import { findClients, type NamedClient } from '../homeAsk/homeAsk'
 import { goalCommand, goalListAsk, type GoalCmd } from './goalCommand'
 import { pasteCommand, type PasteCmd, type PasteNote } from './pasteCommand'
-import { todoCommand, todoLooksSpoken, type TodoCommandItem, bareTodo } from '../homeAsk/todoCommand'
+import { perfAsk, type PerfAsk } from './perfRun'
+import { todoCommand, todoLooksSpoken, type TodoCommandItem, bareTodo, meetArrange } from '../homeAsk/todoCommand'
 import { todoEditCommand, type TodoEditCommand } from '../homeAsk/todoEdit'
 import type { UndoNoun } from './lastUndo'
 import { contentCommand, type ContentCommand } from './contentCommand'
@@ -82,6 +83,8 @@ export type CommandPlan =
   | { kind: 'paste'; cmd: PasteCmd }
   /** D-910 붙여 넣은 글의 업체 기록 — 판이 쓰는 꼴(길잡이는 'paste' 로 돌려준다) */
   | { kind: 'paste-note'; cmd: PasteNote }
+  /** D-912 성과 한 장 — '이번 달 성과 알려 줘 · 지난달 실적 · 올해 성과' */
+  | { kind: 'perf'; ask: PerfAsk }
   /** D-775 영업 단계 옮기기 · D-776 업체 정보 고치기 */
   | { kind: 'stage'; cmd: StageCommand }
   | { kind: 'client-edit'; cmd: ClientEditCommand }
@@ -434,6 +437,11 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
   // 0′°° 맡기기(D-909) — '○○ 서류 다 받을 때까지 챙겨 줘 · 잔금 받을 때까지 · 계약까지 · 정책자금 끝까지' · '맡긴 일 어떻게 돼 가'
   //   (할 일 넣기 · 업체 한 줄 · 수금보다 먼저 — '잔금 받을 때까지 챙겨 줘' 가 수금 확인으로 · '서류' 가 업체 서류 한 줄로 가지 않게)
   if (goalListAsk(text)) return { kind: 'goals' }
+  // D-912 성과 한 장 — '이번 달 성과 알려 줘 · 지난달 실적'(업체 이름이 없을 때만 — '○○ 성과 보고서' 는 그 업체 화면)
+  if (!findClients(text, ctx.clients, ctx.aliases ?? {}).length) {
+    const perf = perfAsk(text)
+    if (perf) return { kind: 'perf', ask: perf }
+  }
   const goal = goalCommand(scoped, ctx.clients, ctx.aliases ?? {}, ctx.today)
   if (goal) return { kind: 'goal', cmd: goal }
   // 0′° 방금 적은 돈 고치기(D-905) — '방금 적은 돈 3만 원으로 고쳐 줘'(이어 묻기가 '아니 3만 원 · 그거 어제 쓴 거야' 를 이 꼴로 넘긴다 · 할 일 옮기기 · 업체 정보 고치기보다 먼저)
@@ -684,6 +692,9 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
   const math = mathCommand(text)
   if (math) return { kind: 'math', cmd: math }
   // 끝″ — 말끝 없이 적은 약속(D-826 · '다음 주 월요일 10시에 한솔테크 방문' · 다른 길잡이가 받지 않은 말만) → 넣을지 한 번 묻는 판
+  // D-911 '다음 주에 ○○ 미팅 잡아 줘 · ○○ 대표님이랑 미팅 날짜 잡아 줘' — 시각을 안 말한 '잡아 줘' 는 약속을 잡으라는 할 일(한 번 누르게)
+  const arrange = meetArrange(scoped, ctx.today, ctx.clients, ctx.aliases ?? {})
+  if (arrange) return { kind: 'todo', items: [arrange], ask: true }
   const bare = bareTodo(text, ctx.today, ctx.clients, ctx.aliases ?? {})
   if (bare) return { kind: 'todo', items: bare, ask: true }
   // 끝′ — 보내 달라는 말(D-824 · 다른 길잡이가 받지 않은 말만) → 말로는 밖으로 보내지 않는다 · 보낼 글 만드는 길 안내
@@ -729,5 +740,6 @@ export function planHeard(p: CommandPlan): string {
   if (p.kind === 'goals') return '맡긴 일 보기'
   if (p.kind === 'paste') return p.cmd.heard
   if (p.kind === 'paste-note') return '붙여 넣은 글 → 업체 기록'
+  if (p.kind === 'perf') return p.ask.heard
   return p.heard
 }

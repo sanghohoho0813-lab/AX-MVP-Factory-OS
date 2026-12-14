@@ -7,9 +7,21 @@ import type { ClientOpsRecord } from '../../types/clientOps'
 import { NOTICE_KIND_WORD, outboundNotices } from '../outbound'
 import { moneyPlanOf } from '../feeStatus'
 import type { BriefInput } from './askCommand'
+import { goalDoneText, goalsOf } from '../goalProgress'
 
 export function briefInputOf(today: string, entries: readonly JournalEntry[], records: readonly ClientOpsRecord[], clients: BriefInput['clients'] = records): BriefInput {
   const live = records.filter((r) => !r.archivedAt)
   const late = live.map((r) => ({ name: r.companyName, overdue: moneyPlanOf(r, today).overdue })).filter((x) => x.overdue > 0).sort((a, b) => b.overdue - a.overdue)
-  return { today, entries, clients, notices: outboundNotices(records, today), kindWord: NOTICE_KIND_WORD, overdue: { count: late.length, sum: late.reduce((s, x) => s + x.overdue, 0), first: late[0]?.name ?? '' } }
+  // D-911 맡긴 일(D-909) — 다 된 것은 아침 한 장에도(같은 goalsOf)
+  const goals = goalsOf(entries, records, today)
+  const doneGoals = goals.filter((g) => g.state?.done && g.record)
+  return {
+    today,
+    entries,
+    clients,
+    notices: outboundNotices(records, today),
+    kindWord: NOTICE_KIND_WORD,
+    overdue: { count: late.length, sum: late.reduce((s, x) => s + x.overdue, 0), first: late[0]?.name ?? '' },
+    ...(goals.length ? { goals: { open: goals.length, done: doneGoals.length, firstDone: doneGoals[0] ? `${doneGoals[0].record?.companyName ?? ''} ${goalDoneText(doneGoals[0].goal)}` : '' } } : {}),
+  }
 }

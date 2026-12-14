@@ -92,6 +92,7 @@ import type { ClientOpsRecord } from '../../types/clientOps'
 import { GOALS_URL, MORNING_URL, badgeCountOf, lockSafe, clockLabel, clockOf as noteClockOf, meetClock, planNotices, todoClock, withoutClock } from '../notify/notifyPlan'
 import { goalKey, goalOfKey, goalState, goalsOf } from '../goalProgress'
 import { goalListResult } from '../command/goalRun'
+import { perfAsk, perfResult } from '../command/perfRun'
 import { NOTIFY_DEFAULT } from '../../lib/notifyPref'
 import { briefInputOf } from '../command/briefInput'
 import { howAsk } from '../command/howCommand'
@@ -5357,6 +5358,86 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   check("D-910 한 줄 말은 예전 그대로(할 일 넣기) · 이름을 안 말한 기록은 고른 업체로 · 여러 줄이 이어 말하기로 쪼개지지 않음",
     one?.kind === 'todo' && / ‖ 기록 cli_daum$/.test(focusNote) && compoundParts('아래 할 일로 넣어 줘\n- 견적서 보내기\n- 계약서 검토', ctx as never) === null,
     [one?.kind, focusNote])
+}
+
+// ---------------------------------------------------------------- D-911 빈 곳 메우기 · D-912 성과 한 장
+{
+  const T = '2026-12-14'
+  const cl = [{ id: 'cli_hansol', companyName: '한솔테크(주)' }, { id: 'cli_daum', companyName: '다움에너지' }]
+  const ctx = { today: T, clients: cl }
+  const show = (q: string) => {
+    const p = planCommand(q, ctx as never) as { kind: string; items?: { content: string; date: string; clientId: string | null }[]; ask?: boolean | { span?: string }; cmd?: { target?: string } } | null
+    if (!p) return 'null'
+    if (p.kind === 'todo' && p.items) return `todo${p.ask === true ? '(ask)' : ''} ${p.items.map((i) => `${i.date.slice(5)}${i.clientId ? ` ${i.clientId}` : ''} ${i.content}`).join(' | ')}`
+    if (p.kind === 'perf') return `perf ${(p.ask as { span: string }).span}`
+    if (p.kind === 'refuse') return `refuse ${p.cmd?.target}`
+    return p.kind
+  }
+  const said: [string, string][] = [
+    ['다음 주에 다움에너지 미팅 잡아 줘', 'todo(ask) 12-14 cli_daum 다움에너지 미팅 날짜 잡기 — 다음 주'],
+    ['다움에너지 대표님이랑 미팅 날짜 잡아 줘', 'todo(ask) 12-14 cli_daum 다움에너지 대표님 미팅 날짜 잡기'],
+    ['세무사랑 통화 잡아 줘', 'todo(ask) 12-14 세무사 통화 날짜 잡기'],
+    ['내일 3시 한솔테크 미팅 잡아 줘', 'todo 12-15 cli_hansol 3시 한솔테크 미팅'],
+    ['미팅 잡아 줘', 'null'],
+    ['미팅 잡지 마', 'null'],
+    ['연락 안 한 지 오래된 고객한테 안부 문자 돌려 줘', 'refuse send'],
+    ['이번 달 성과 알려 줘', 'perf month'],
+    ['이번 달 실적 어때', 'perf month'],
+    ['지난달 성과 보여 줘', 'perf lastMonth'],
+    ['올해 성과', 'perf year'],
+    ['내 성적표 보여 줘', 'perf month'],
+    ['이번 달 결산 정리해 줘', 'null'],
+    ['한솔테크 성과 보고서 열어 줘', 'open'],
+    ['이번 달 매출 얼마야', 'money'],
+  ]
+  const bad = said.filter(([q, w]) => show(q) !== w).map(([q, w]) => `${q} → ${show(q)} (기대 ${w})`)
+  check(`D-911 · D-912 말 ${said.length}가지 — '다음 주에 ○○ 미팅 잡아 줘' 는 약속 잡기 할 일(한 번 누르게 · 시각을 말하면 예전 그대로) · '안부 문자 돌려 줘' 는 보내지 않고 문구 길 · '이번 달 성과 · 지난달 실적 · 올해 성과' 한 장 / '결산' · 업체 성과 보고서 · 매출은 따로`, bad.length === 0, bad.join(' / '))
+  // 성과 한 장 — 그 화면의 값 그대로 센다
+  const rec = (id: string, extra: Record<string, unknown>) => normalizeClientOps({ id, companyName: id, ...extra } as never)
+  const recs = [
+    rec('계약A', { status: 'active', contract: { signedAt: '2026-12-03' }, createdAt: '2026-12-02T01:00:00.000Z', docUploads: [{ id: 'u1', at: '2026-12-05T03:00:00.000Z', files: 3, placed: [], entered: [], flagged: [] }] }),
+    rec('계약B', { status: 'active', contract: { signedAt: '2026-11-20' }, createdAt: '2026-11-01T01:00:00.000Z' }),
+    rec('잠재C', { status: 'waiting', createdAt: '2026-12-10T01:00:00.000Z' }),
+  ]
+  const j = (id: string, extra: Record<string, unknown>) => ({ id, entryType: 'follow_up', content: id, clientId: null, serviceKey: null, dueDate: '', completed: false, completedAt: null, createdAt: '2026-12-01T00:00:00.000Z', entryDate: '2026-12-01', ...extra })
+  const journal = [j('끝1', { completed: true, completedAt: '2026-12-04T05:00:00.000Z' }), j('끝2', { completed: true, completedAt: '2026-12-11T05:00:00.000Z', serviceKey: 'goal:docs' }), j('개인', { completed: true, completedAt: '2026-12-11T05:00:00.000Z', serviceKey: 'personal' }), j('지난달', { completed: true, completedAt: '2026-11-28T05:00:00.000Z' }), j('메모', { entryType: 'note', entryDate: '2026-12-09' })] as never[]
+  const month = perfResult(perfAsk('이번 달 성과 알려 줘')!, { records: recs, journal, receivedOf: (ym) => (ym === '2026-12' ? 12_000_000 : ym === '2026-11' ? 5_000_000 : 0) }, T)
+  const last = perfResult(perfAsk('지난달 성과')!, { records: recs, journal, receivedOf: (ym) => (ym === '2026-11' ? 5_000_000 : 0) }, T)
+  const row = (r: typeof month, l: string) => r.rows.find((x) => x.label === l)?.value ?? ''
+  check("D-912 이번 달 성과 — 들어온 돈 1,200만원(달 요약) · 계약 1건(계약A · 계약일 12/3) · 새 고객 2곳 · 끝낸 할 일 2개(개인 일정 빼고 · 맡긴 일 1개 끝) · 업체 기록 1건 · 받은 서류 3개 / 지난달은 500만원 · 계약 1건(계약B)",
+    month.title === '12월 성과 — 들어온 돈 1,200만원 · 계약 1건 · 끝낸 일 2개' && /^1건 — 계약A/.test(row(month, '계약')) && row(month, '새 고객') === '2곳' && row(month, '끝낸 할 일') === '2개 · 맡긴 일 1개 끝' && /^1건/.test(row(month, '업체 기록')) && /^3개/.test(row(month, '받은 서류')) && /500만원/.test(last.title) && /계약B/.test(row(last, '계약')),
+    [month.title, month.rows, last.title])
+  const noMoney = perfResult(perfAsk('이번 달 성과')!, { records: [], journal: [], receivedOf: null }, T)
+  check("D-912 매출 · 비용 기록을 못 읽으면 '못 읽었어요'(0원이라고 하지 않음) · 'OS 가 아껴 준 시간' 같은 어림은 없음", /읽지 못했어요/.test(noMoney.rows[0].value) && !/시간/.test(JSON.stringify(month.rows)), noMoney.rows[0])
+  // 아침 한 장에 다 된 맡긴 일
+  const doneRec = normalizeClientOps({ id: 'cli_daum', companyName: '다움에너지', fees: [{ id: 'f', serviceKey: null, kind: 'balance', label: '잔금', amount: 1000000, agentFee: null, agentName: '', agentPaidAt: null, dueDate: '2026-12-10', receivedAt: '2026-12-12', note: '' }] } as never)
+  const goalEntry = { id: 'g9', entryType: 'follow_up', content: '맡긴 일 · 다움에너지 받을 돈 다 받기', clientId: 'cli_daum', serviceKey: 'goal:money', dueDate: '2026-12-28', completed: false, completedAt: null, createdAt: '2026-12-01T00:00:00.000Z', entryDate: '2026-12-01' } as never
+  const brief = briefResult(briefInputOf(T, [goalEntry], [doneRec]))
+  check("D-911 아침 한 장에 '맡긴 일 다 됨 1개 · 다움에너지 받을 돈을 다 받았어요' 한 줄 · 머리 글은 숫자만", brief.rows.some((r) => r.label === '맡긴 일 다 됨 1개' && /다움에너지 받을 돈을 다 받았어요/.test(r.value)) && /맡긴 일 다 됨 1개/.test(brief.title) && !/다움에너지/.test(brief.title), [brief.title, brief.rows])
+}
+
+// ---------------------------------------------------------------- D-913 쉼표 없이 이어 말한 목록
+{
+  const T = '2026-12-14'
+  const cl = [{ id: 'cli_hansol', companyName: '한솔테크(주)' }, { id: 'cli_daum', companyName: '다움에너지' }, { id: 'cli_seon', companyName: '선한식품' }]
+  const show = (q: string) => {
+    const p = planCommand(q, { today: T, clients: cl } as never) as { kind: string; items?: { content: string; date: string; clientId: string | null }[]; ask?: boolean } | null
+    if (!p || p.kind !== 'todo' || !p.items) return p ? p.kind : 'null'
+    return p.items.map((i) => `${i.date.slice(5)}${i.clientId ? ` ${i.clientId}` : ''} ${i.content}`).join(' | ') + (p.ask ? ' (ask)' : '')
+  }
+  const said: [string, string][] = [
+    ['견적서 보내기 계약서 검토 세금계산서 발행 넣어 줘', '12-14 견적서 보내기 | 12-14 계약서 검토 | 12-14 세금계산서 발행 (ask)'],
+    ['내일 할 일에 은행 가기 서류 정리 대표님 통화 넣어 줘', '12-15 은행 가기 | 12-15 서류 정리 | 12-15 대표님 통화 (ask)'],
+    ['오늘 할 일 넣어 줘 견적서 작성 계약서 검토 세금계산서 발행 그리고 은행 가기', '12-14 견적서 작성 | 12-14 계약서 검토 | 12-14 세금계산서 발행 | 12-14 은행 가기 (ask)'],
+    ['한솔테크 서류 요청 다움에너지 잔금 청구 선한식품 계약서 발송 넣어 줘', '12-14 cli_hansol 한솔테크 서류 요청 | 12-14 cli_daum 다움에너지 잔금 청구 | 12-14 cli_seon 선한식품 계약서 발송 (ask)'],
+    // 나누지 않는 것 — 일 낱말 둘 · 붙은 일 낱말 · 잇는 말 · 쉼표가 있는 말(예전 그대로)
+    ['오늘 할 일에 미팅 준비 자료 정리 넣어 줘', '12-14 미팅 준비 자료 정리'],
+    ['오늘 할 일에 계약서 검토 후 발송 넣어 줘', '12-14 계약서 검토 후 발송'],
+    ['오늘 할 일에 서류 검토 요청 넣어 줘', '12-14 서류 검토 요청'],
+    ['오늘 할 일에 견적서 보내기, 계약서 검토 넣어 줘', '12-14 견적서 보내기 | 12-14 계약서 검토'],
+  ]
+  const bad = said.filter(([q, w]) => show(q) !== w).map(([q, w]) => `${q} → ${show(q)} (기대 ${w})`)
+  check(`D-913 쉼표 없이 이어 말한 목록 ${said.length}가지 — 일 낱말 셋 넘게면 일마다 한 줄(판에서 한 번 누르게 · 업체는 줄마다) · '일정' 낱말이 없어도 '…넣어 줘' 면 / 일 낱말 둘 · 붙은 일 낱말 · 잇는 말('후') · 쉼표가 있는 말은 예전 그대로`, bad.length === 0, bad.join(' / '))
 }
 
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)

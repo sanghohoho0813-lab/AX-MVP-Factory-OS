@@ -530,10 +530,10 @@ export interface SayGroup {
 /** 말로 시킬 수 있는 것 — 명령 길잡이가 실제로 알아듣는 말만 적는다(시험이 하나하나 길잡이에 넣어 본다) */
 export const SAY_GROUPS: readonly SayGroup[] = [
   { label: '오늘', says: ['오늘 브리핑해 줘', '오늘 일정 뭐 있어', '놓치면 끝나는 기한 뭐 있어', '이번 주 한 일 정리해 줘', '지금 돌아가는 일 뭐 있어', '어제 뭐 했어', '알림 뭐 있어', '금요일에 뭐 있어', '밀린 일 뭐야', '매일 하는 일 뭐야', '오늘 뭐 남았어', '주말에 뭐 있어', '오늘 누구 만나', '끝난 일 보여 줘', '오늘 일정 알려 주고 이번 달 매출도 알려 줘', '이번 주 금요일이 며칠이야', '설날까지 며칠 남았어', '내일 쉬는 날이야', '이번 달 공휴일 뭐 있어', '오늘 마무리해 줘', '내일 준비해 줘', '맡긴 일 어떻게 돼 가'] },
-  { label: '할 일', says: ['내일 오후 3시 미팅 일정에 넣어 줘', '잔금 청구 금요일로 옮겨 줘', '세무사 미팅 4시로 바꿔 줘', '세무사 통화 중요 표시해 줘', '오늘 할 일 다 내일로 미뤄 줘', '새 할 일 내일 세무사 통화', '금요일 세무사 통화', '3시에 세무사 통화 넣어 줘', '중요 표시한 할 일 뭐 있어', '매주 월요일 미수금 정리하라고 알려 줘'] },
+  { label: '할 일', says: ['내일 오후 3시 미팅 일정에 넣어 줘', '잔금 청구 금요일로 옮겨 줘', '세무사 미팅 4시로 바꿔 줘', '세무사 통화 중요 표시해 줘', '오늘 할 일 다 내일로 미뤄 줘', '새 할 일 내일 세무사 통화', '금요일 세무사 통화', '3시에 세무사 통화 넣어 줘', '중요 표시한 할 일 뭐 있어', '매주 월요일 미수금 정리하라고 알려 줘', '세무사랑 통화 잡아 줘'] },
   { label: '업체', says: ['새 업체 미래상사 등록해 줘', '서류 덜 받은 업체 어디야', '오늘 보낼 안내 뭐 있어', '미수금 있는 업체 알려 줘', '진행 중인 업무 뭐 있어', '챙길 고객 누구야', '재계약 챙길 업체 어디야', '새 상담 신청 있어', '고객이 올린 서류 뭐 있어', '서류 만료된 업체 어디야', '이번 주에 받은 서류 뭐야', '서류 다 받은 업체 어디야'] },
   { label: '영업', says: ['영업 현황 알려 줘', '2차 미팅 단계 업체 어디야', '우리 고객 몇 곳이야', '제일 큰 고객 누구야', '이번 달 계약 몇 건이야', '이번 주 새로 들어온 고객 있어', '제조업 고객 몇 곳이야', '전화번호 없는 업체 어디야', '이번 달 생일인 대표님 있어'] },
-  { label: '돈', says: ['이번 달 매출 얼마야', '주유비 6만 원 비용으로 적어 줘', '어제 택시비 2만 원 썼어', '정기 결제 뭐 있어', '100만 원의 10%는 얼마야', '방금 적은 돈 3만 원으로 고쳐 줘', '점심값 2만 원', '올해 얼마 벌었어', '이번 분기 매출 얼마야', '오늘 얼마 들어왔어', '이번 주 들어올 돈 얼마야', '이번 주 얼마 썼어', '이번 달 식비 얼마 썼어', '지난달보다 매출 늘었어', '이번 달 어디에 제일 많이 썼어', '올해 매출 제일 많은 달 언제야'] },
+  { label: '돈', says: ['이번 달 매출 얼마야', '주유비 6만 원 비용으로 적어 줘', '어제 택시비 2만 원 썼어', '정기 결제 뭐 있어', '100만 원의 10%는 얼마야', '방금 적은 돈 3만 원으로 고쳐 줘', '점심값 2만 원', '올해 얼마 벌었어', '이번 분기 매출 얼마야', '오늘 얼마 들어왔어', '이번 주 들어올 돈 얼마야', '이번 주 얼마 썼어', '이번 달 식비 얼마 썼어', '지난달보다 매출 늘었어', '이번 달 어디에 제일 많이 썼어', '올해 매출 제일 많은 달 언제야', '이번 달 성과 알려 줘'] },
   { label: '콘텐츠', says: ['오늘 콘텐츠 3개 뽑아 줘', '이번 주 뜨는 주제 뭐야', '인스타 글 하나 써 줘', '이번 주에 뭐 올릴까'] },
   { label: '계산 · 판정', says: ['대표 월급 800 세금 20% 안으로 맞춰 줘', '가지급금 3억이면 손실 얼마야', '퇴직금 5억 근속 20년이면 세금 얼마야', '급여 계산기 열어 줘', '연구소 되는 업체 어디야', '맞는 공고 있는 업체 어디야'], pro: true },
   // D-822 하는 법을 묻는 말 — 기능 안내 글 그대로 한 장(howCommand)
@@ -605,6 +605,8 @@ export interface BriefInput {
   kindWord: Readonly<Record<string, string>>
   /** 받을 날이 지난 돈 — 업체 수 · 합계 · 가장 큰 곳 이름 */
   overdue: { count: number; sum: number; first: string }
+  /** D-911 맡긴 일(D-909) — 아직 안 끝낸 수 · 다 된 수 · 다 된 첫 줄 */
+  goals?: { open: number; done: number; firstDone: string }
 }
 
 /** 오늘 한 장 — 오늘 화면 · 일정 · 보낼 안내 판 · 돈 탭이 쓰는 값 그대로(새 계산 없음 · 문구 · 전화는 싣지 않는다) */
@@ -626,12 +628,15 @@ export function briefResult(inp: BriefInput): CommandResult {
   if (meets.length) rows.push({ label: `업체 약속 ${meets.length}건`, value: `${meets[0].companyName} · ${meets[0].nextAction}${meets.length > 1 ? ` 외 ${meets.length - 1}건` : ''}` })
   if (inp.notices.length) rows.push({ label: `보낼 안내 ${inp.notices.length}건`, value: `${inp.notices[0].companyName} · ${inp.kindWord[inp.notices[0].kind] ?? '안내'}${inp.notices.length > 1 ? ` 외 ${inp.notices.length - 1}건` : ''}` })
   if (inp.overdue.count) rows.push({ label: `받을 날 지난 돈 ${inp.overdue.count}곳`, value: `${won(inp.overdue.sum)}${inp.overdue.first ? ` — ${inp.overdue.first}${inp.overdue.count > 1 ? ' 등' : ''}` : ''}` })
+  // D-911 맡긴 일 — 다 된 것이 있으면 한 줄(끝내기는 사람이)
+  if (inp.goals?.done) rows.push({ label: `맡긴 일 다 됨 ${inp.goals.done}개`, value: `${inp.goals.firstDone}${inp.goals.done > 1 ? ` 외 ${inp.goals.done - 1}개` : ''} — 할 일에서 끝내 주세요`, strong: true })
   const parts = [
     open.length ? `할 일 ${open.length}개` : '',
     late.length ? `늦은 것 ${late.length}개` : '',
     meets.length ? `약속 ${meets.length}건` : '',
     inp.notices.length ? `보낼 안내 ${inp.notices.length}건` : '',
     inp.overdue.count ? `받을 날 지난 돈 ${inp.overdue.count}곳` : '',
+    inp.goals?.done ? `맡긴 일 다 됨 ${inp.goals.done}개` : '',
   ].filter(Boolean)
   const quiet = rows.length === 0
   return {
