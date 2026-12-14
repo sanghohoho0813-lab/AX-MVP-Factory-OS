@@ -16,7 +16,7 @@ import { answerRefAsk, debriefCommand, pasteCommand, type AnswerRef, type PasteC
 import { perfAsk, type PerfAsk } from './perfRun'
 import type { NameFix } from './nameFix'
 import { todoCommand, todoLooksSpoken, type TodoCommandItem, bareTodo, meetArrange } from '../homeAsk/todoCommand'
-import { todoEditCommand, type TodoEditCommand } from '../homeAsk/todoEdit'
+import { changedSay, todoEditCommand, type TodoEditCommand } from '../homeAsk/todoEdit'
 import type { UndoNoun } from './lastUndo'
 import { contentCommand, type ContentCommand } from './contentCommand'
 import { prepQuery, scheduleQuery, type ScheduleQuery } from './scheduleCommand'
@@ -272,6 +272,12 @@ export function planCommand(raw: string, ctx: PlanContext): CommandPlan | null {
   {
     const ref = answerRefAsk(raw, ctx.clients, ctx.aliases ?? {})
     if (ref) return { kind: 'answer-ref', ref }
+  }
+  // D-921 남이 바꾼 일정 소식('○○ 미팅 다음 주로 미뤄졌어 · 3시에서 4시로 바뀌었어 · 금요일로 연기됐대') — 옮기는 말로 고쳐 같은 할 일 옮기기 · 한 번 누르게
+  {
+    const moved = changedSay(raw)
+    const mp = moved ? planRaw(moved, ctx) : null
+    if (mp?.kind === 'todo-edit') return { ...mp, cmd: { ...mp.cmd, ask: true } }
   }
   const plan = planRaw(raw, ctx)
   if (!ctx.confirm || !plan) return plan

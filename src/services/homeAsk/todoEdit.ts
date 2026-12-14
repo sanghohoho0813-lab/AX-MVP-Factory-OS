@@ -382,3 +382,20 @@ export function todoEditDoneText(cmd: Pick<TodoEditCommand, 'action' | 'to' | 't
   const to = cmd.to || firstTo
   return `할 일 ${n}개를 ${to ? `${dayWord(to, today)}로` : '뒤로'} 옮겼어요`
 }
+
+/**
+ * D-921 남이 바꾼 일정 소식 — '한솔테크 미팅 다음 주로 미뤄졌어 · 다움에너지 미팅 3시에서 4시로 바뀌었어 · 세무사 미팅 금요일로 연기됐대'.
+ * 예전에는 아무 일도 안 됐다. 옮기는 말('…로 미뤄 줘 · …로 바꿔 줘')로 고쳐 같은 할 일 옮기기에 태운다 — 시킨 말이 아니라 소식이라 부르는 쪽이 한 번 누르게 한다.
+ * 어디로 옮겼는지('…로')가 없으면('미팅 연기됐어') 받지 않는다(어디로 옮길지 모른다 · 대화로).
+ */
+const CHANGED_TAIL = /\s*(미뤄졌|미루어졌|연기됐|연기되었|연기된|바뀌었|변경됐|변경되었|변경된|옮겨졌|당겨졌)(?:어요|어|습니다|대요|대|다고\s*(?:했어|해|함|하네|하셨어))?\s*[.!~]*$/
+export function changedSay(text: string): string | null {
+  const t = String(text ?? '').replace(/\s+/g, ' ').trim()
+  if (t.length < 6 || t.length > 80 || /\?/.test(t)) return null
+  const m = CHANGED_TAIL.exec(t)
+  if (!m) return null
+  const head = t.slice(0, m.index).trim()
+  if (!/(?:으로|로)$/.test(head)) return null
+  const verb = /^(바뀌었|변경)/.test(m[1]) ? '바꿔 줘' : /^(옮겨졌|당겨졌)/.test(m[1]) ? '옮겨 줘' : '미뤄 줘'
+  return `${head} ${verb}`
+}

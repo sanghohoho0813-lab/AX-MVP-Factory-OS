@@ -5635,5 +5635,35 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   check(`D-920 할 일 줄의 조금 틀린 업체 이름 ${said.length}가지 — 고친 이름 · 그 업체 · 들은 낱말을 달고(판에서 한 번 누르게) · 맞는 이름 · 흔한 낱말 · 개인 일은 그대로`, bad.length === 0, bad.join(' / '))
 }
 
+// ---------------------------------------------------------------- D-921 말 한마디 다듬기 2 — 바뀐 일정 소식 · 이번 주 뭐 해야 돼 · 안 끝난 일 · 업체 정리해 줘
+{
+  const cl = [{ id: 'cli_hansol', companyName: '한솔테크(주)' }, { id: 'cli_daum', companyName: '다움에너지' }, { id: 'cli_seon', companyName: '선한식품' }]
+  const show = (q: string) => {
+    const p = planCommand(q, { today: '2026-12-14', clients: cl } as never) as { kind: string; cmd?: { action?: string; to?: string; time?: string; ask?: boolean }; query?: { label?: string }; ask?: { fields?: string[] } } | null
+    if (!p) return 'null'
+    if (p.kind === 'todo-edit') return `옮기기 ${p.cmd?.to || p.cmd?.time}${p.cmd?.ask ? ' 한 번' : ''}`
+    if (p.kind === 'schedule') return `일정 ${p.query?.label}`
+    if (p.kind === 'client') return `업체 ${(p.ask?.fields ?? []).length > 3 ? '한눈에' : (p.ask?.fields ?? []).join(',')}`
+    return p.kind
+  }
+  const said: [string, string][] = [
+    ['한솔테크 미팅 다음 주로 미뤄졌어', '옮기기 2026-12-21 한 번'],
+    ['다움에너지 미팅 3시에서 4시로 바뀌었어', '옮기기 4시 한 번'],
+    ['세무사 미팅 금요일로 연기됐대', '옮기기 2026-12-18 한 번'],
+    ['선한식품 방문 다음 주 화요일로 변경됐습니다', '옮기기 2026-12-22 한 번'],
+    ['한솔테크 미팅 연기됐어', 'null'],
+    ['한솔테크 미팅 다음 주로 미뤄졌어?', 'null'],
+    ['이번 주 뭐 해야 돼', '일정 이번 주'],
+    ['다음 주에 뭐 해야 하지', '일정 다음 주'],
+    ['안 끝난 일 몇 개야', '일정 오늘'],
+    ['아직 못 한 일 뭐야', '일정 밀린'],
+    ['한솔테크 정리해 줘', '업체 한눈에'],
+    ['한솔테크 한 장으로 정리해 줘', '업체 한눈에'],
+    ['한솔테크 미팅 내용 정리해 줘', 'null'],
+  ]
+  const bad = said.filter(([q, w]) => show(q) !== w).map(([q, w]) => `${q} → ${show(q)} (기대 ${w})`)
+  check(`D-921 말 한마디 다듬기 ${said.length}가지 — '미뤄졌어 · 바뀌었어 · 연기됐대 · 변경됐습니다' 는 옮기기(소식이라 한 번 누르게 · 어디로가 없으면 받지 않음) · '이번 주 뭐 해야 돼' · '안 끝난 일' · '○○ 정리해 줘' 한눈에 / 미팅 내용 정리는 대화로`, bad.length === 0, bad.join(' / '))
+}
+
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)

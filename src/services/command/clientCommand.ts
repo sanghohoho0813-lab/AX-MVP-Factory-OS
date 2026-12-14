@@ -95,6 +95,7 @@ const VERDICT_ASK = /(돼\??$|돼\?|되나|될까|되는지|가능|(?:받을|만
 /** 모듈을 가리지 않고 '무엇부터' */
 const PROPOSE = /(맞춤\s*추천\s*(?:이|은|는)?\s*(?:뭐|알려|보여)|(?:뭐|뭘)\s*추천(?:해|하|할)|뭐부터\s*제안|뭘\s*먼저\s*제안|먼저\s*제안할|뭘\s*제안|제안할\s*(?:거|것|게)|뭐가\s*맞|맞는\s*(?:모듈|제도|지원)|받을\s*수\s*있는\s*(?:거|게|것|지원))/
 // D-854 '○○ 상황 알려 줘 · 진행 상황 · 근황 · 요즘 어떻게 돼 가' 도 한눈에(전에는 규칙 답 없음)
+const SUMMARY_ONLY = /^\S+\s+(?:(?:한\s*장으로|한눈에|간단히|짧게|좀)\s*)*(?:정리|요약)\s*(?:해\s*)?(?:줘요|줘|주세요|줄래|해\s*봐)\s*[.!~]*$/
 const GENERAL = /(현황|상태|요약|브리핑|어때\??$|정보|한눈에|어디까지\s*(?:진행|왔|됐|갔|했)|(?:^|\s)(?:상황|근황)(?=\s|$|[이은는을도])|진행\s*(?:상황|사항)|어떻게\s*(?:돼|되)\s*(?:가|고\s*있|어\s*가))/
 /**
  * D-854 '○○ 뭐 해야 돼 · 다음에 뭐 해야 해 · 뭐 남았어 · 남은 일 뭐야 · 뭐부터 해야 해' — 그 업체에 남은 것(다음 할 일 · 남은 서류 · 받을 돈).
@@ -175,7 +176,8 @@ export function clientAsk(text: string, clients: readonly NamedClient[], aliases
   // D-875 '○○ 선물 뭐 추천해 · 식당 추천해 줘' 는 제안할 제도를 묻는 말이 아니다
   if (!modules.length && PROPOSE.test(t) && !/(선물|메뉴|식당|맛집|책|영상|노래|장소|카페|옷)/.test(t)) return { kind: 'verdict', clientId, modules: [], heard: `${name} 먼저 제안할 것` }
   if (!modules.length && LEFT_ASK.test(t)) return { kind: 'info', clientId, fields: ['next', 'docs', 'money'], heard: `${name} 남은 일` }
-  if (!modules.length && GENERAL.test(t)) return { kind: 'info', clientId, fields: ALL_FIELDS, heard: `${name} 한눈에` }
+  // D-921 '한솔테크 정리해 줘 · 한 장으로 정리해 줘 · 간단히 요약해 줘'(이름 한 낱말 + 정리해 줘 뿐인 말) — 한눈에 한 장('요약해 줘' 와 같게)
+  if (!modules.length && (GENERAL.test(t) || SUMMARY_ONLY.test(t))) return { kind: 'info', clientId, fields: ALL_FIELDS, heard: `${name} 한눈에` }
   return null
 }
 

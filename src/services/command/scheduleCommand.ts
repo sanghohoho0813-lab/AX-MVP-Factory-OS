@@ -157,6 +157,8 @@ export function scheduleQuery(text: string, today: string): ScheduleQuery | null
   if (/^(?:오늘\s*)?(?:이따가?|좀\s*있다가?|조금\s*있다가?|(?:오전|오후|저녁|아침)?\s*\d{1,2}\s*시(?:\s*반)?(?:에|쯤|쯤에)?)\s*(?:뭐|뭐가|무슨\s*일)\s*(?:있어|있지|있나|있니|잡혀\s*있어)\s*\??$/.test(t)) return { from: today, to: today, label: '오늘' }
   if (/^오늘\s*(?:뭐|뭘)\s*해야\s*(?:해|돼|하지|되지|하나|하더라)\s*\??$/.test(t)) return { from: today, to: today, label: '오늘' }
   if (/^(?:오늘\s*)?할\s*(?:일|거)\s*(?:이|가|은|는)?\s*(?:얼마나|몇\s*개)\s*남았(?:어요?|지|나|니)?\s*\??$/.test(t)) return { from: today, to: today, label: '오늘' }
+  // D-921 '안 끝난 일 몇 개야 · 못 끝낸 일 뭐야 · 아직 안 한 일 있어' — 오늘 남은 일(늦은 일 포함 한 장)
+  if (t.length <= 22 && /^(?:오늘\s*)?(?:아직\s*)?(?:안\s*끝난|못\s*끝낸|안\s*끝낸|안\s*한|못\s*한)\s*(?:할\s*)?(?:일|거|것|업무)\s*(?:은|는|이|가)?\s*(?:뭐|뭐야|뭐\s*있어|있어|알려\s*줘|보여\s*줘|몇\s*개(?:야)?)\s*\??$/.test(t)) return { from: today, to: today, label: '오늘' }
   // D-855 '이번 주 뭐 있어 · 다음 주에 뭐 있지'(전에는 '이번 주 일정' 만 알았다) · '오늘 바빠? · 내일 한가해? · 금요일 비어? · 이번 주 바빠?' — 그날 · 그 주 일정
   {
     const weekOf = (next: boolean): ScheduleQuery => {
@@ -164,7 +166,8 @@ export function scheduleQuery(text: string, today: string): ScheduleQuery | null
       const monday = plus(today, (next ? 7 : 0) - ((dow + 6) % 7))
       return next ? { from: monday, to: plus(monday, 6), label: '다음 주' } : { from: today, to: plus(monday, 6), label: '이번 주' }
     }
-    const wk = /^(이번|다음)\s*주(?:에는|에|는|엔)?\s*(?:뭐|뭐가|무슨\s*일)\s*(?:있어|있지|있나|있니|잡혀\s*있어)\s*\??$/.exec(t)
+    // D-921 '이번 주 뭐 해야 돼 · 다음 주에 뭐 해야 하지'('오늘 · 내일 뭐 해야 돼' 와 같게)
+    const wk = /^(이번|다음)\s*주(?:에는|에|는|엔)?\s*(?:(?:뭐|뭐가|무슨\s*일)\s*(?:있어|있지|있나|있니|잡혀\s*있어)|(?:뭐|뭘)\s*해야\s*(?:해|돼|하지|되지|하나|하더라))\s*\??$/.exec(t)
     if (wk) return weekOf(wk[1] === '다음')
     const busy = /^(오늘|내일|모레|(?:(?:이번|다음)\s*주\s*)?[월화수목금토일]요일|이번\s*주|다음\s*주)(?:에는|에|은|는|엔)?\s*(?:많이\s*|좀\s*)?(?:바빠|바쁘지|바쁜가|한가해|한가하지|한가한가|비어|비었어|비어\s*있어|시간\s*(?:돼|되나|있어|괜찮아))\s*\??$/.exec(t)
     // D-871 '오늘 누구 만나 · 내일 누구 만나지 · 이번 주 약속 누구누구야 · 금요일 누구랑 미팅이야' — 그날 · 그 주 일정(약속이 누구와인지는 일정 줄에 있다)
