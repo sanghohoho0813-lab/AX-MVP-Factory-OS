@@ -6138,5 +6138,39 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   check(`D-940 몇 분 미루기 · 당기기 ${shifts.length}가지 — 글 맨 앞 시각만 그만큼(동안이면 끝도) · 날짜 그대로 · 시각 없는 '세무사 서류 보내기' 는 안 건드림 · '늦어진대' 는 한 번 누르게 · '미루지 마' 는 받지 않음`, sbad.length === 0, sbad.join(' / '))
 }
 
+// ---------------------------------------------------------------- D-941 말 한마디 다듬기 5
+{
+  const cl = [{ id: 'c1', companyName: '대성기계' }, { id: 'c2', companyName: '미소카페' }]
+  const show = (q: string, focus = '') => {
+    const p = planCommand(q, { today: '2026-12-14', clients: cl, nowMin: 600, ...(focus ? { focusClientId: focus } : {}) } as never) as { kind: string; ask?: unknown; items?: { content: string; date: string }[]; cmd?: { stage?: string } } | null
+    if (!p) return 'null'
+    if (p.kind === 'todo') return `할 일${p.ask === true ? '?' : ''} ${(p.items ?? []).map((i) => `${i.date.slice(5)} ${i.content}`).join(' | ')}`
+    if (p.kind === 'client') return `업체 ${(p.ask as { fields?: string[] }).fields?.join(',')}`
+    if (p.kind === 'money') return `돈 ${(p.ask as { label?: string; focus?: string }).label} ${(p.ask as { focus?: string }).focus}`
+    if (p.kind === 'stage') return `단계 ${p.cmd?.stage}`
+    return p.kind
+  }
+  const said: [string, string, string?][] = [
+    ['대성기계 번호', '업체 phone'],
+    ['미소카페 언제 계약했더라', '업체 contract'],
+    ['대성기계 대표 이름이 뭐였더라', '업체 person'],
+    ['미소카페 계약 완료했어', '단계 contracted'],
+    ['미소카페 계약 완료', '단계 contracted'],
+    ['이번 달 매출', '돈 이번 달(12월) revenue'],
+    ['올해 매출', '돈 올해(2026년) revenue'],
+    ['이번 달 지출', '돈 이번 달(12월) cost'],
+    ['지난달 매출은?', '돈 지난달(11월) revenue'],
+    ['대성기계 견적서 보내야 돼', '할 일? 12-14 대성기계 견적서 보내기'],
+    // 그대로인 것 — 비밀번호 · 문의 번호 · 이름 없는 '계약 완료' · 업체 없는 혼잣말 · 묻는 말
+    ['비밀번호', 'null', 'c1'],
+    ['대성기계 문의 번호', 'null'],
+    ['계약 완료', 'todo-edit', 'c1'],
+    ['견적서 보내야 돼', 'null'],
+    ['대성기계 견적서 보내야 하나', 'null'],
+  ]
+  const bad = said.filter(([q, w, f]) => show(q, f) !== w).map(([q, w, f]) => `${q} → ${show(q, f)} (기대 ${w})`)
+  check(`D-941 말 한마디 다듬기 5 ${said.length}가지 — '○○ 번호' · '…했더라' 물음 · '○○ 계약 완료' 는 계약 완료 창 · 말끝 없는 '이번 달 매출' · 업체를 짚은 '…해야 돼' 는 넣을 할 일 판 · 비밀번호 · 이름 없는 '계약 완료' 는 그대로`, bad.length === 0, bad.join(' / '))
+}
+
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)

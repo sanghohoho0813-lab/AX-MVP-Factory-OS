@@ -550,7 +550,8 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
   const fee = feeCommand(scoped, ctx.clients, ctx.aliases ?? {})
   if (fee) return { kind: 'fee', cmd: fee }
   // 1°′ 영업 단계 옮기기(D-775 — 날짜가 있는 말은 할 일 옮기기라 받지 않는다) · 업체 정보 고치기(D-776)
-  const stage = stageCommand(scoped, ctx.clients, ctx.aliases ?? {})
+  // D-941 '계약 완료' 만 말한 것(업체 이름 없이 · 골라 둔 업체만)은 영업 단계가 아니라 예전처럼 '계약' 할 일 끝내기 — 이름을 말한 '○○ 계약 완료(했어)' 만 계약 완료 창
+  const stage = !named.length && /^계약\s*완료\s*[.!~]*$/.test(text) ? null : stageCommand(scoped, ctx.clients, ctx.aliases ?? {})
   if (stage) return { kind: 'stage', cmd: stage }
   const edit0 = clientEditCommand(scoped, ctx.clients, ctx.aliases ?? {}, ctx.today)
   if (edit0) return { kind: 'client-edit', cmd: edit0 }
@@ -738,6 +739,12 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
     if (span) return { kind: 'money', ask: span.period.kind === 'month' ? { ym: span.period.key, label: span.period.label, focus: span.focus } : { ym: monthsOf(span.period)[0], label: span.period.label, focus: span.focus, months: monthsOf(span.period) } }
     const money = moneyAsk(text, ctx.today)
     if (money) return { kind: 'money', ask: money }
+    // D-941 말끝 없이 때 + 돈 이름만('이번 달 매출 · 올해 매출 · 이번 달 지출 · 이번 달 남은 돈 · 지난달 매출은?') — '… 얼마야' 와 같은 한 장(D-844 '모레 일정' 과 같은 꼴)
+    const bareMoney = /^((?:이번|지난|저번|다음)\s*(?:달|주)|이달|올해|작년|금년|오늘|어제|이번\s*분기|상반기|하반기)\s*(매출|수입|들어온\s*돈|지출|비용|쓴\s*돈|남은\s*돈|남는\s*돈|순이익|이익|수익)\s*(?:은|는)?\s*\??$/.exec(text)
+    if (bareMoney) {
+      const again = planCommand(`${bareMoney[1]} ${bareMoney[2]} 얼마야`, { ...ctx, skip: [...(ctx.skip ?? [])] })
+      if (again?.kind === 'money') return again
+    }
     if (noticeAsk(text)) return { kind: 'notices' }
   }
   // 6⁻ 서류 파일을 내려받아 달라는 말(D-892) — 말로 내려받지는 않고 그 업체 서류함을 연다(그 칸의 [내려받기] · [원본 내려받기] 가 거기 있다)

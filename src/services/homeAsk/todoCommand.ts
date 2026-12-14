@@ -936,7 +936,8 @@ export function dutyTodo(text: string, today: string, clients: readonly NamedCli
   if (t.length < 6 || t.length > 60 || /[\n,]/.test(t) || DUTY_NOT.test(t) || DUTY_EDIT.test(t) || negated(t)) return null
   const dated = BARE_DATE.test(t) || new RegExp(`^(?:${LOOSE_DATE.source})`).test(t) || new RegExp(TIME.source).test(t) || /(?:이따|이번\s*주|다음\s*주|다음\s*달|월말|주말)/.test(t)
   const duty = DUTY_TAIL.exec(t)
-  if (duty && (dated || DUTY_FORGET.test(t))) {
+  // D-941 날짜 없이도 업체 한 곳을 짚은 할 일('대성기계 견적서 보내야 돼 · 한솔테크 전화해야 하는데')은 넣을 할 일 판(오늘 · 한 번 누르게) — 혼잣말 투정과 가르는 표지
+  if (duty && (dated || DUTY_FORGET.test(t) || findClients(t, clients, aliases).length === 1)) {
     const head = t.slice(0, duty.index).replace(/\s*(?:하는데|는데)\s*$/, '').trim()
     const core = `${head} ${dutyStem(`${duty[1]}야`)}`.replace(/\s+/g, ' ').trim()
     if (core.replace(/\s/g, '').length < 3) return null

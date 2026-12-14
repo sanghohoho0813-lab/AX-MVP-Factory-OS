@@ -125,6 +125,11 @@ export function clientAsk(text: string, clients: readonly NamedClient[], aliases
   const full = normName(name)
   const isName = (s: string) => s.length >= 2 && (s === full || (s.length >= 3 && full.startsWith(s)) || Object.entries(aliases).some(([a, id]) => id === clientId && normName(a) === s))
   if (isName(said) || isName(said.replace(/(?:은|는|요|이요)$/, ''))) return { kind: 'info', clientId, fields: ALL_FIELDS, heard: `${name} 한눈에`, bare: true }
+  // D-941 '○○ 번호 · ○○ 번호 좀'(업체 이름 + 번호뿐) — 전화번호 한 줄('문의 번호 · 비밀번호' 같은 말은 아니다)
+  {
+    const num = /^(.+?)\s*(?:전화\s*)?번호(?:\s*좀)?\s*\??$/.exec(t)
+    if (num && isName(normName(num[1]))) return { kind: 'info', clientId, fields: ['phone'], heard: `${name} 전화` }
+  }
   if (t.length < 4) return null
   // D-881 '○○ 빼고 · 제외하고 · 말고' 는 그 업체를 묻는 말이 아니다(전에는 '한솔테크 빼고 매출 얼마야' 가 한솔테크 매출로 답했다 — 거꾸로)
   if (/(?:빼고|빼면|제외하고|제외하면|제외한|말고|외에|뺀)\s/.test(t)) return null
@@ -147,7 +152,9 @@ export function clientAsk(text: string, clients: readonly NamedClient[], aliases
   const asksWhen =
     (/(언제|몇\s*시|며칠|무슨\s*요일)/.test(t) && /기로\s*(?:했지|했더라|했었지|했나|했어|했는지|했죠)\s*\??$/.test(t)) || (/(얼마|누구|어디)/.test(t) && /기로\s*(?:했지|했더라|했었지|했나|했는지|했죠)\s*\??$/.test(t)) ||
     // D-871 '언제 돈 준대 · 얼마 준대 · 언제 온대' — 때 · 값을 묻는 말은 들은 말이 아니다
-    (/(언제|얼마|몇\s*시|며칠)/.test(t) && /(?:는대|준대|한대|온대|된대|간대|낸대)(?:요)?\s*\??$/.test(t))
+    (/(언제|얼마|몇\s*시|며칠)/.test(t) && /(?:는대|준대|한대|온대|된대|간대|낸대)(?:요)?\s*\??$/.test(t)) ||
+    // D-941 '○○ 언제 계약했더라 · 대표 이름이 뭐였더라' — 기억을 더듬는 물음(들은 말이 아니다)
+    (/(언제|얼마|누구|어디|뭐|몇)/.test(t) && /(?:했|였|었|았)더라\s*\??$/.test(t))
   if (NOT_ASK.test(t) || (HEARSAY.test(t) && !asksWhen)) return null
   // D-860 방법 · 시세를 묻는 조언('미수금 어떻게 받아 · 수수료는 보통 얼마 받아')과 다른 것을 요약해 달라는 말('오늘 회의 내용 요약해 줘')은 업체 한 줄이 아니다 — 대화로
   if (/(어떻게\s*(?:받|해야|하면|하지|할까|풀|정리|대응|답|올려|늘려|말해|말하)|보통\s*(?:얼마|어떻게|몇)|(?:받는|하는|내는)\s*(?:게|것이)\s*(?:좋|적당|맞)|(?:회의|미팅|통화|강의|영상|글|문서|내용|자료|대화)\s*(?:내용\s*)?(?:을|를|좀)?\s*(?:요약|정리))/.test(t)) return null
