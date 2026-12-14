@@ -28,7 +28,7 @@ export function readRemindLeads(): Map<string, number> {
   for (const raw of readRaw()) {
     const [id, lead] = raw.split('|')
     const n = Number(lead)
-    if (lead && Number.isFinite(n) && n > 0 && n <= 180) out.set(id, Math.round(n))
+    if (lead && Number.isFinite(n) && n > 0 && n <= 2880) out.set(id, Math.round(n))
   }
   return out
 }

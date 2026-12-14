@@ -9,7 +9,7 @@ import { Check, X } from 'lucide-react'
 import { Button } from '../ui/Button'
 import { BotRow, MeBubble } from '../chat/bubbles'
 import { TODO_KIND_LABEL } from '../../services/journalKind'
-import { todoCommandSummary, todoDates, todoDayLabel, type TodoCommandItem } from '../../services/homeAsk/todoCommand'
+import { leadWord, todoCommandSummary, todoDates, todoDayLabel, type TodoCommandItem } from '../../services/homeAsk/todoCommand'
 import { REPEAT_LABEL } from '../../services/repeatDates'
 import { addDaysLocal } from '../../services/clientOpsNextAction'
 
@@ -41,7 +41,7 @@ const rowsOf = (t: string): number => Math.min(3, Math.max(1, Math.ceil(t.length
 /** D-918 · D-925 · D-930 알림 한 마디 — '30분 전에 알림' · '매일 그 시각에 알림' · '그 시각에 알림' */
 const remindWord = (live: readonly CmdItem[]): string => {
   const lead = live.find((it) => it.remind && it.remindLead)?.remindLead
-  const lw = lead ? (lead % 60 === 0 ? `${lead / 60}시간` : `${lead}분`) : ''
+  const lw = lead ? leadWord(lead) : ''
   if (live.some((it) => it.remind && it.daily)) return lw ? `매일 ${lw} 전에 알림` : '매일 그 시각에 알림'
   return lw ? `${lw} 전에 알림` : '그 시각에 알림'
 }

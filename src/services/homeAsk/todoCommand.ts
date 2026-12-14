@@ -35,7 +35,7 @@ export interface TodoCommandItem {
   repeat?: TodoRepeat
   /** D-918 '30분 뒤에 · 이따 5시에 … 알려 줘' — 알려 달라고 한 할 일(그 시각에 이 기기로 알린다 · n분 전이 아니라) */
   remind?: true
-  /** D-930 '30분 전에 알려 줘' — 그 시각보다 몇 분 앞서 알린다(0 · 없으면 그 시각) */
+  /** D-930 '30분 전에 알려 줘' — 그 시각보다 몇 분 앞서 알린다(0 · 없으면 그 시각) · D-932 하루 전 1440 · 이틀 전 2880 */
   remindLead?: number
   /** D-920 받아 적기에서 조금 틀린 업체 이름을 고친 줄 — 들은 낱말('다음 에너지') · 판에서 한 번 누르게 */
   nameFix?: string
@@ -566,7 +566,15 @@ function leadTodo(src: string): string {
 }
 
 /** D-930 '30분 전에 · 1시간 전에 알려 줘'(그 시각보다 앞서) — 분 · 시간만(하루 전은 아직) */
-const REMIND_LEAD = /(\d{1,3})\s*(분|시간)\s*전에?\s*(?=(?:알려|알림|리마인드))/
+const REMIND_LEAD = /(?:(\d{1,3})\s*(분|시간)|(하루|1\s*일|이틀|2\s*일))\s*전에?\s*(?=(?:알려|알림|리마인드))/
+/** D-932 앞서 알릴 때 말 — 1440 → '하루' · 2880 → '이틀' · 60 → '1시간' · 30 → '30분' */
+export const leadWord = (lead: number): string => (lead >= 2880 ? '이틀' : lead >= 1440 ? '하루' : lead % 60 === 0 && lead > 0 ? `${lead / 60}시간` : `${lead}분`)
+/** D-932 앞서 알릴 분 — 분 · 시간(180분까지) · 하루(1440) · 이틀(2880) */
+export function leadOf(m: RegExpExecArray | null): number {
+  if (!m) return 0
+  if (m[3]) return /이틀|2/.test(m[3]) ? 2880 : 1440
+  return Math.min(180, Number(m[1]) * (m[2] === '시간' ? 60 : 1))
+}
 /** '평일 · 평일마다 · 매주 평일' · '주말마다' — 요일 묶음 */
 const WEEKDAYS_SAID = /(?:매주\s*)?평일(?:마다|에는|에)?\s+/
 const WEEKEND_SAID = /(?:매주\s*)?주말마다\s+/
@@ -633,7 +641,7 @@ export function todoCommand(text: string, today: string, clients: readonly Named
   // D-918 '30분 뒤에 · 이따 5시에' — 지금 시각을 알면 그 시각으로(할 일 글 맨 앞 시각 · 알림이 읽는 꼴)
   // D-930 '평일 아침 9시에 … · 주말마다 …' — 요일 묶음은 요일마다(월 · 수 · 금요일마다 와 같은 길) · '30분 전에 알려 줘' 는 앞서 알릴 분만 떼어 둔다
   const leadM = REMIND_LEAD.exec(String(text ?? ''))
-  const remindLead = leadM ? Math.min(180, Number(leadM[1]) * (leadM[2] === '시간' ? 60 : 1)) : 0
+  const remindLead = leadOf(leadM)
   const said0 = String(text ?? '').replace(REMIND_LEAD, ' ').replace(WEEKDAYS_SAID, '월 화 수 목 금요일마다 ').replace(WEEKEND_SAID, '토 일요일마다 ')
   const src0 = dropSelfTalk(leadTodo(withRelClock(plainWords(said0).replace(/\s+/g, ' ').trim(), nowMin).replace(LEAD_FILLER, '').replace(/^[?,.!~\s]+/, '')))
     .replace(/^[?,.!~\s]+/, '')

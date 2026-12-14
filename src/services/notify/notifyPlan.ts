@@ -141,6 +141,12 @@ const hhmmMin = (s: string): number | null => {
 }
 /** 오늘 그 분(하루 안의 분)의 시각 */
 const atToday = (now: Date, min: number): number => new Date(now.getFullYear(), now.getMonth(), now.getDate(), Math.floor(min / 60), min % 60).getTime()
+/** 'YYYY-MM-DD' + n 일 */
+const plusDays = (d: string, n: number): string => {
+  const x = new Date(`${d}T00:00:00Z`)
+  x.setUTCDate(x.getUTCDate() + n)
+  return x.toISOString().slice(0, 10)
+}
 const stamp = (iso: string | undefined | null): number => {
   const t = iso ? Date.parse(iso) : NaN
   return Number.isFinite(t) ? t : 0
@@ -178,21 +184,25 @@ export function planNotices(inp: NotifyInput): NotifyItem[] {
       // D-925 매일 알려 달라고 한 할 일('매일 아침 9시에 약 먹으라고 알려 줘')은 오늘 아직 안 했으면 날마다 그 시각에
       const daily = isDailyTodo(e)
       if (e.entryType !== 'follow_up') continue
-      if (daily ? !remindIds.has(e.id) || dailyDoneOn(e, today) : e.completed || e.dueDate !== today) continue
+      // D-932 '하루 · 이틀 전에 알려 줘' 는 그날이 아니라 그만큼 앞선 날(오늘)에 — 오늘 + 하루 · 이틀 뒤의 할 일
+      const fullLead = remindIds.has(e.id) ? Math.max(0, Math.min(2880, inp.remindLeads?.get(e.id) ?? 0)) : 0
+      const dayOff = daily ? 0 : Math.floor(fullLead / 1440)
+      const wantDue = dayOff ? plusDays(today, dayOff) : today
+      if (daily ? !remindIds.has(e.id) || dailyDoneOn(e, today) : e.completed || e.dueDate !== wantDue) continue
       const clock = todoClock(e.content)
       if (clock === null) continue
-      if (e.clientId) taken.add(`${e.clientId}:${clock}`)
-      const id = `todo:${e.id}:${today}:${clock}`
+      if (e.clientId && !dayOff) taken.add(`${e.clientId}:${clock}`)
+      const id = `todo:${e.id}:${today}:${clock}${dayOff ? `:d${dayOff}` : ''}`
       // D-918 알려 달라고 한 할 일 — 그 시각에(그 시각 전에 넣은 것만 · 지난 시각에 적은 기록은 알리지 않는다)
       if (remindIds.has(e.id)) {
-        const lead = Math.max(0, Math.min(180, inp.remindLeads?.get(e.id) ?? 0))
+        const lead = fullLead % 1440
         const at = clock - lead
         const made = stamp(e.createdAt || e.updatedAt)
         if (nowMin < at || nowMin >= at + REMIND_WINDOW_MIN || !(made > 0 && made < atToday(now, Math.max(0, at))) || sent.has(id)) continue
         const rest = withoutClock(e.content) || '할 일'
         const name = e.clientId ? (names.get(e.clientId) ?? '') : ''
         const who = name && !squash(rest).includes(squash(name)) ? ` · ${name}` : ''
-        due.push({ id, title: lead > 0 ? `${Math.max(1, clock - nowMin)}분 뒤 · ${clockLabel(clock)}` : `알려 달라고 하신 시각 · ${clockLabel(clock)}`, body: lockSafe(`${rest}${who}`).slice(0, 80), url: '/', tag: `axmvp-todo-${e.id}`, clock })
+        due.push({ id, title: dayOff ? `${dayOff === 1 ? '내일' : '모레'} · ${clockLabel(clock)}` : lead > 0 ? `${Math.max(1, clock - nowMin)}분 뒤 · ${clockLabel(clock)}` : `알려 달라고 하신 시각 · ${clockLabel(clock)}`, body: lockSafe(`${rest}${who}`).slice(0, 80), url: '/', tag: `axmvp-todo-${e.id}`, clock })
         continue
       }
       if (ahead <= 0 || !inWindow(clock) || fresh(stamp(e.updatedAt || e.createdAt), clock)) continue

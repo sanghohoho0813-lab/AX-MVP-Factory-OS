@@ -5894,5 +5894,17 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   check("D-931 다 한 뒤 글 — '할 일 1개에 1시간 전 알림을 걸었어요'", todoEditDoneText({ action: 'remind', to: '', lead: 60 }, 1, T) === '할 일 1개에 1시간 전 알림을 걸었어요', todoEditDoneText({ action: 'remind', to: '', lead: 60 }, 1, T))
 }
 
+// ---------------------------------------------------------------- D-932 '하루 · 이틀 전에 알려 줘'
+{
+  const r = todoCommand('금요일 오전 10시 세무사 미팅 하루 전에 알려 줘', '2026-12-14', [], {}, 792)
+  check("D-932 '금요일 오전 10시 세무사 미팅 하루 전에 알려 줘' → 12/18 '오전 10시 세무사 미팅' · 하루 앞서(1440)", !!r && r[0].date === '2026-12-18' && r[0].content === '오전 10시 세무사 미팅' && r[0].remindLead === 1440, JSON.stringify(r))
+  const e2 = todoEditCommand('한솔테크 미팅 이틀 전에 알려 줘', '2026-12-14', [{ id: 'cli_hansol', companyName: '한솔테크(주)' }])
+  check("D-932 이미 넣은 약속 '이틀 전에 알려 줘' → 알림 달기 2880 · 다 한 뒤 글 '이틀 전 알림'", e2?.action === 'remind' && e2.lead === 2880 && todoEditDoneText({ action: 'remind', to: '', lead: 2880 }, 1, '2026-12-14') === '할 일 1개에 이틀 전 알림을 걸었어요', JSON.stringify(e2))
+  const ent = { id: 'D1', workspaceId: null, ownerId: null, entryDate: '2026-12-14', entryType: 'follow_up', content: '오전 10시 세무사 미팅', clientId: null, projectId: null, serviceKey: null, dueDate: '2026-12-18', pinned: false, completed: false, completedAt: null, createdAt: new Date(2026, 11, 14, 13, 12).toISOString(), updatedAt: '' } as unknown as JournalEntry
+  const on = { ...NOTIFY_DEFAULT, on: true, ahead: 0 }
+  const n = (day: number, h: number, m: number) => planNotices({ now: new Date(2026, 11, day, h, m), today: `2026-12-${day}`, entries: [ent], clients: [], pref: on, sent: new Set(), brief: null, remindIds: new Set(['D1']), remindLeads: new Map([['D1', 1440]]) }).map((x) => x.title).join(',')
+  check("D-932 알림 — 하루 전(12/17) 오전 10시에 '내일 · 오전 10시' · 그날(12/18) · 이틀 전(12/16)에는 0", n(17, 10, 0) === '내일 · 오전 10시' && n(18, 10, 0) === '' && n(16, 10, 0) === '' && n(17, 9, 59) === '', [n(17, 10, 0), n(18, 10, 0), n(16, 10, 0)].join(' / '))
+}
+
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)
