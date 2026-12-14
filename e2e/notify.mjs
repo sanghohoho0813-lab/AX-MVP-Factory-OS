@@ -259,6 +259,9 @@ try {
     const at = (await shown(page)).find((x) => /알려 달라고 하신 시각/.test(x.title))
     check("A15 D-918 20분 뒤에는 알림 0(30분 전 알림처럼 일찍 뜨지 않음) → 30분이 되면 '알려 달라고 하신 시각 · 오전 10시 m분' · 글 '한솔테크 전화' · 한 번",
       early.length === 0 && atOk && /^알려 달라고 하신 시각 · 오전 10시(?: \d+분)?$/.test(at?.title ?? '') && at?.body === '한솔테크 전화' && (await shown(page)).filter((x) => /알려 달라고/.test(x.title)).length === 1, { early, at })
+    // D-927 '알려 달라고 한 거 뭐 있어' → 걸어 둔 알림 한 장(안 끝난 것 · 오늘 · 그 글)
+    const rl = await sayAt(page, '알려 달라고 한 거 뭐 있어')
+    check("A16 D-927 '알려 달라고 한 거 뭐 있어' → '알려 달라고 하신 일 1개' · 오늘 · '오전 10시 m분 한솔테크 전화' · AI 0", rl.kind === 'reminders' && /알려 달라고 하신 일 1개/.test(rl.title) && /오늘/.test(rl.text) && /한솔테크 전화/.test(rl.text), rl)
     await ctx.close()
   }
 

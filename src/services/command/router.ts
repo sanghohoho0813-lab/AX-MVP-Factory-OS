@@ -14,6 +14,7 @@ import { findClients, type NamedClient } from '../homeAsk/homeAsk'
 import { goalCommand, goalListAsk, type GoalCmd } from './goalCommand'
 import { answerRefAsk, debriefCommand, pasteCommand, type AnswerRef, type PasteCmd, type PasteNote } from './pasteCommand'
 import { perfAsk, type PerfAsk } from './perfRun'
+import { remindListAsk } from './remindRun'
 import type { NameFix } from './nameFix'
 import { todoCommand, todoLooksSpoken, type TodoCommandItem, bareTodo, dutyTodo, meetArrange } from '../homeAsk/todoCommand'
 import { changedSay, todoEditCommand, type TodoEditCommand } from '../homeAsk/todoEdit'
@@ -81,6 +82,8 @@ export type CommandPlan =
   /** D-909 맡기기 — '○○ 서류 다 받을 때까지 챙겨 줘'(맡긴 일 한 줄 · 다 되면 알림) · '맡긴 일 어떻게 돼 가'(한 장) */
   | { kind: 'goal'; cmd: GoalCmd }
   | { kind: 'goals' }
+  /** D-927 알려 달라고 한 일 목록 — '알려 달라고 한 거 뭐 있어' */
+  | { kind: 'reminders' }
   /** D-910 붙여 넣은 여러 줄 글 → 할 일(넣을 할 일 판 · 한 번 누르게) · 업체 기록(그 업체 기록 판 · 한 번 누르게) */
   | { kind: 'paste'; cmd: PasteCmd }
   /** D-910 붙여 넣은 글의 업체 기록 — 판이 쓰는 꼴(길잡이는 'paste' 로 돌려준다) */
@@ -476,6 +479,7 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
   const debrief = debriefCommand(text, ctx.clients, ctx.aliases ?? {}, ctx.focusClientId ?? null, ctx.today)
   if (debrief) return { kind: 'paste', cmd: debrief }
   if (goalListAsk(text)) return { kind: 'goals' }
+  if (remindListAsk(text)) return { kind: 'reminders' }
   // D-912 성과 한 장 — '이번 달 성과 알려 줘 · 지난달 실적'(업체 이름이 없을 때만 — '○○ 성과 보고서' 는 그 업체 화면)
   if (!findClients(text, ctx.clients, ctx.aliases ?? {}).length) {
     const perf = perfAsk(text)
@@ -781,6 +785,7 @@ export function planHeard(p: CommandPlan): string {
   if (p.kind === 'math') return '셈'
   if (p.kind === 'goal') return p.cmd.heard
   if (p.kind === 'goals') return '맡긴 일 보기'
+  if (p.kind === 'reminders') return '알려 달라고 한 일 보기'
   if (p.kind === 'paste') return p.cmd.heard
   if (p.kind === 'paste-note') return p.cmd.heard ?? '붙여 넣은 글 → 업체 기록'
   if (p.kind === 'perf') return p.ask.heard

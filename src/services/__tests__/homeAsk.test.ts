@@ -29,6 +29,7 @@ import { planCommand, planHeard } from '../command/router'
 import { compoundParts } from '../command/compound'
 import { followUp } from '../command/followUp'
 import { fixTodoNames, nearClientFix } from '../command/nameFix'
+import { remindListAsk, remindListResult } from '../command/remindRun'
 import { answerPaste, answerRefAsk, debriefCommand } from '../command/pasteCommand'
 import { salaryCommand, runSalaryCommand } from '../command/salaryCommand'
 import { contentCommand, runContentCommand, type ContentPick } from '../command/contentCommand'
@@ -5781,6 +5782,22 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   const bad = said.filter(([q, w]) => show(q) !== w).map(([q, w]) => `${q} → ${show(q)} (기대 ${w})`)
   check(`D-926 업체 이름을 같이 말한 일정 · 보낼 안내 ${said.length}가지 — '내일 ○○ 뭐 있어 · ○○ 이번 주 일정' 은 그 업체 것만 · '○○ 보낼 안내 · ○○한테 뭐 보내야 돼' 는 그 업체 안내 / 다음 미팅 · 오늘 보낼 안내 · 조언은 그대로`, bad.length === 0, bad.join(' / '))
   check("D-926 고른 업체가 있어도 '오늘 보낼 안내 뭐 있어' 는 전체 보낼 안내(예전 그대로)", show('오늘 보낼 안내 뭐 있어', 'cli_hansol') === 'notices', show('오늘 보낼 안내 뭐 있어', 'cli_hansol'))
+}
+
+// ---------------------------------------------------------------- D-927 알려 달라고 한 일 목록
+{
+  const asks = ['알려 달라고 한 거 뭐 있어', '알림 걸어 둔 거 보여 줘', '리마인더 뭐 있어', '알람 맞춰 놓은 거']
+  const nots = ['알림 뭐 있어', '30분 뒤에 알려 줘', '알려 줘']
+  check(`D-927 '알려 달라고 한 거 뭐 있어' 꼴 ${asks.length}가지는 받고 · '알림 뭐 있어'(지금 챙길 것) · 알려 달라는 말은 받지 않음`, asks.every(remindListAsk) && !nots.some(remindListAsk), [...asks, ...nots].map((q) => `${q}:${remindListAsk(q)}`).join(' / '))
+  const T = '2026-12-14'
+  const e = (id: string, content: string, extra: Record<string, unknown> = {}) => ({ id, workspaceId: null, ownerId: null, entryDate: T, entryType: 'follow_up', content, clientId: null, projectId: null, serviceKey: null, dueDate: T, pinned: false, completed: false, completedAt: null, createdAt: '', updatedAt: '', ...extra }) as unknown as JournalEntry
+  const es = [e('a', '오후 3시 세무사 전화'), e('b', '아침 9시 약 먹기', { pinned: true, dueDate: '' }), e('c', '오후 2시 한솔테크 전화', { clientId: 'cli_hansol', dueDate: '2026-12-15' }), e('d', '끝낸 것', { completed: true }), e('x', '알려 달라고 안 한 것')]
+  const r = remindListResult(es, new Set(['a', 'b', 'c', 'd']), [{ id: 'cli_hansol', companyName: '한솔테크(주)' }], T)
+  check("D-927 목록 — 알려 달라고 한 것 가운데 안 끝난 것만(매일 → 오늘 → 내일 차례) · 끝낸 것 · 표시 없는 할 일은 빼고 · 업체 이름이 글에 있으면 겹쳐 쓰지 않음",
+    r.title === '알려 달라고 하신 일 3개' && r.rows.map((x) => `${x.label}|${x.value}`).join(' / ') === '매일|아침 9시 약 먹기 / 오늘|오후 3시 세무사 전화 / 12/15|오후 2시 한솔테크 전화', r.rows.map((x) => `${x.label}|${x.value}`).join(' / '))
+  check('D-927 없으면 없다고 + 해 볼 말', remindListResult([], new Set(), [], T).title === '알려 달라고 하신 일이 없어요')
+  const p = planCommand('알려 달라고 한 거 뭐 있어', { today: T, clients: [] } as never)
+  check('D-927 길잡이 — reminders', p?.kind === 'reminders', JSON.stringify(p))
 }
 
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)

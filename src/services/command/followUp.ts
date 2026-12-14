@@ -267,7 +267,7 @@ function fixCores(t: string): string[] | null {
 export const readOnly = (p: CommandPlan | null): boolean =>
   !!p &&
   // D-912 성과 한 장 · D-909 맡긴 일 보기도 읽기만 하는 갈래('이번 달 성과' 뒤 '지난달은?')
-  (p.kind === 'perf' || p.kind === 'goals' || p.kind === 'schedule' || p.kind === 'money' || p.kind === 'week' || p.kind === 'history' || p.kind === 'inbox' || p.kind === 'notices' || p.kind === 'brief' || p.kind === 'list' || p.kind === 'grants' || p.kind === 'design' || p.kind === 'calc' || p.kind === 'now' || (p.kind === 'client' && (p.ask.kind === 'info' || p.ask.kind === 'text')))
+  (p.kind === 'perf' || p.kind === 'goals' || p.kind === 'reminders' || p.kind === 'schedule' || p.kind === 'money' || p.kind === 'week' || p.kind === 'history' || p.kind === 'inbox' || p.kind === 'notices' || p.kind === 'brief' || p.kind === 'list' || p.kind === 'grants' || p.kind === 'design' || p.kind === 'calc' || p.kind === 'now' || (p.kind === 'client' && (p.ask.kind === 'info' || p.ask.kind === 'text')))
 
 const sameKind = (a: CommandPlan | null, b: CommandPlan | null): boolean => !!a && !!b && a.kind === b.kind && (a.kind !== 'client' || b.kind !== 'client' || a.ask.kind === b.ask.kind)
 
