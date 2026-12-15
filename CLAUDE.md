@@ -346,6 +346,11 @@ npm run qa:uiaudit -- http://localhost:4390 <폴더>  # 전체 화면 같은 자
 - **내부 자료 잠금(D-264)** — 화면 · AI 지시문 · 저장소 글(주석 · 문서 포함)에 예전 점검 이름 · 예전 마케팅 별칭 · 참고한 외부 사이트 · 기준 MD 문서 이름 · 버전을 쓰지 않는다.
   점검은 '자체점검', 마케팅 방식은 '검증된 방법'. 새 AI 단추 · 스킬도 지시문 맨 앞에 비공개 규칙이 붙고 답은 서버에서 지켜진다(api/_ai/guard.js) — 이 길을 우회하지 않는다.
   `npm run qa:wording` 이 번들 · 서버 글을 검사한다.
+- **배포본을 뜯어봐도 구조가 덜 보이게(D-957 · D-958, 2026-12-15 대표 지시 "베끼지 못하게 — 정확도 · 연결된 로직까지 파악하기 쉽지 않도록")** — 조각 · CSS 파일 이름은 별명(`scripts/chunkAlias.mjs` — 시험이 조각 이름을 보면 같은 함수로) ·
+  화면 글 · 지시문 · `public/` 에 결정 번호(D-123) · 내부 저장소 이름을 넣지 않는다(도구 출처는 `config/toolOrigins.ts` — 앱이 들여오지 않는다) · 배포 index.html 주석은 빌드가 뺀다 ·
+  `npm run build` 끝의 `qa:exposure` 가 소스 지도 · 모듈 이름 파일 · 결정 번호 · 내부 이름 · 비밀 키 꼴을 하나라도 찾으면 빌드 실패(Vercel 도) · `vercel.json` 보안 머리말은 `test:exposure` 가 지킨다(스크립트를 막는 CSP 는 걸지 않는다).
+  **구독 고객에게 닫은 화면의 AI 단추는 서버도 막는다**(`api/ai-assist.js CUSTOMER_CLOSED_PAGES · CUSTOMER_CLOSED_ASSISTS` — 화면 쪽 `isCustomerHiddenPath` 와 같은 목록 · 새로 닫으면 둘 다) · 기준 문서(topicKb) · '대표 점검 기준'(skill)은 대표 · 내부 팀장에게만.
+  진짜로 못 가져가게 하는 것은 계산을 서버로 옮기는 것뿐 — 어디까지 옮길지는 대표 결정(🚨).
 
 ## 보고할 때
 
