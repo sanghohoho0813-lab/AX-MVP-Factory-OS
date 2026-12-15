@@ -11,7 +11,8 @@
  *  ③ 화면 글에 내부 결정 번호(D-123) 0
  *  ④ 내부 저장소 이름 · 참고한 외부 사이트 이름 0
  *  ⑤ 비밀 키 꼴 0 — sb_secret_ · service_role 토큰 · AI 회사 키
- *  ⑥ 실행 기록(console.log) 에 앱이 남긴 줄 — 라이브러리 것은 센다(실패 아님)
+ *  ⑥ 조각 사이를 잇는 긴 함수 이름(D-964) — 우리 이름은 짧은 이름으로 바뀌어야 한다(라이브러리 이름 · 진짜 객체 열쇠만 남는다)
+ *  ⑦ 실행 기록(console.log) 에 앱이 남긴 줄 — 라이브러리 것은 센다(실패 아님)
  */
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
@@ -94,7 +95,25 @@ check('⑤ 비밀 키 꼴 0(sb_secret_ · service_role 토큰 · AI 회사 키)'
   ),
 ])
 
-// ⑥ 실행 기록 — 실패로 치지 않는다(라이브러리가 남기는 것이 대부분). 앱 쪽 줄이 늘었는지 볼 때 쓴다
+// ⑥ 조각 사이를 잇는 긴 이름(D-964) — 'import { 이름 as x } · export { x as 이름 }' 에 남은 4글자 넘는 이름.
+//   PDF 읽기 · 만들기 라이브러리(남의 공개 코드)는 이름 그대로 — 그 조각에서 나온 이름은 센다에서 뺀다.
+//   우리 이름은 진짜 객체 열쇠와 겹쳐 그대로 둔 것(몇 개)만 남아야 한다 — 플러그인이 빠지면 수백 개로 늘어 여기서 막힌다
+const LINKED = new Set()
+for (const p of code.filter((x) => x.endsWith('.js'))) {
+  for (const m of text[p].matchAll(/(?:import|export)\{([^}]*)\}/g)) {
+    for (const part of m[1].split(',')) {
+      const name = /(?:^|\sas\s)([A-Za-z_][\w$]{3,})\s*$/.exec(part.trim())?.[1]
+      if (name && name !== 'default') LINKED.add(name)
+    }
+  }
+}
+// 라이브러리 조각(PDF 만들기 · 읽기)의 이름은 일부러 그대로 둔다(남의 공개 코드 · 그 안에서 아무 객체의 칸으로도 쓰인다) — 그래서 수가 아니라
+// 우리 코드의 대표 함수 이름(플러그인이 빠지면 바로 드러나는 것)이 하나라도 보이면 실패로 본다
+const SENTINEL = ['briefInputOf', 'runHistoryAsk', 'analyzeUploadedDocs', 'runListAsk', 'runGrantsAsk', 'runSalaryCommand', 'docPutOf', 'goalListResult', 'runWeekAsk', 'subsResult', 'runCalcCommand', 'runDesignCommand', 'placeUploadedFile', 'rereadMovedDoc', 'prepareGuidedDemo']
+const shown = SENTINEL.filter((n) => LINKED.has(n))
+check(`⑥ 조각 사이를 잇는 우리 함수 이름 숨김(대표 이름 ${SENTINEL.length}개 0 · 잇는 긴 이름 모두 ${LINKED.size}개 — 대부분 PDF 라이브러리)`, shown)
+
+// ⑦ 실행 기록 — 실패로 치지 않는다(라이브러리가 남기는 것이 대부분). 앱 쪽 줄이 늘었는지 볼 때 쓴다
 const logs = code.reduce((n, p) => n + (text[p].match(/console\.(log|debug|info)\(/g)?.length ?? 0), 0)
 console.log(`· 실행 기록 줄(console.log · debug · info) ${logs}개 — 대부분 라이브러리(참고만)`)
 

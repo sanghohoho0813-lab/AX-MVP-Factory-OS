@@ -25,6 +25,14 @@ export const WHATS_NEW_MAX = 10
 
 export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
   {
+    id: 'recall-birthday',
+    date: '2026-12-15',
+    title: "'○○ 대표님 골프 좋아한다고 했었나' — 적어 둔 것을 낱말로 찾아 드려요",
+    how: "업무 일기 · 업체 메모에 적어 둔 줄 가운데 그 낱말이 든 것만 보여 드려요(없으면 못 찾았다고만 해요). '기록에서 가지급금 찾아 줘' 도 돼요. 아침 한 장에는 오늘 생일인 대표님도 알려 드려요",
+    path: '/',
+    cta: '오늘에서 물어보기',
+  },
+  {
     id: 'say-done-evening',
     date: '2026-12-15',
     title: "'넷플릭스 해지했어 · 스레드 올렸어' — 한 일을 말하면 그 화면에 적어요",
@@ -96,14 +104,6 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
     how: "여러 줄 글을 붙여 넣고 '할 일로 넣어 줘' 또는 '○○ 기록해 줘' — 할 일은 날짜까지 나눠 한 번 누르면 들어가요",
     path: '/',
     cta: '오늘에서 붙여 넣어 보기',
-  },
-  {
-    id: 'goal-hand',
-    date: '2026-12-14',
-    title: '업체 일을 맡기면 끝날 때까지 챙겨요',
-    how: "'○○ 서류 다 받을 때까지 챙겨 줘 · 잔금 받을 때까지 챙겨 줘' 라고 말해 보세요 — '맡긴 일 어떻게 돼 가' 로 어디까지 왔는지 봐요",
-    path: '/',
-    cta: '오늘에서 말해 보기',
   },
 ]
 

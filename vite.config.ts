@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
+import { hideExportNames } from './scripts/hideExportNames.mjs'
 import { chunkAlias } from './scripts/chunkAlias.mjs'
 
 /**
@@ -92,7 +93,7 @@ function stripHtmlNotes(): Plugin {
 
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react(), tailwindcss(), stripHtmlNotes(), askHtml()],
+  plugins: [react(), tailwindcss(), stripHtmlNotes(), askHtml(), hideExportNames()],
   build: {
     // D-957 배포본에 원본 소스 지도를 내보내지 않는다(기본값이지만 바뀌지 않게 적어 둔다) · 조각 파일 이름은 모듈 이름 대신 별명(scripts/chunkAlias.mjs)
     sourcemap: false,

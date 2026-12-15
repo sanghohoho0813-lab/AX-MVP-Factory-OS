@@ -18,6 +18,8 @@ import { perfAsk, type PerfAsk } from './perfRun'
 import { postedAsk, type PostedAsk } from './postedRun'
 import { postMarkCommand, subEndCommand, type PostMark, type SubEnd } from './finishCommand'
 import { memoryAsk, type MemoryAsk } from './memoryAsk'
+import { recallAsk, type RecallAsk } from './recallCommand'
+import { metAsk, type MetAsk } from './metCommand'
 import { remindListAsk } from './remindRun'
 import type { NameFix } from './nameFix'
 import { todoCommand, todoLooksSpoken, type TodoCommandItem, bareTodo, dutyTodo, meetArrange, alarmTodo, softTodoSaid, NTH_WEEKDAY } from '../homeAsk/todoCommand'
@@ -99,6 +101,10 @@ export type CommandPlan =
   | { kind: 'post-mark'; cmd: PostMark }
   /** D-960 기억 묻기 — '기억해 둔 거 뭐 있어 · ○○ 관련 기억 뭐 있어'(AI 비서 기억 창고 그대로 한 장) */
   | { kind: 'memory'; ask: MemoryAsk }
+  /** D-963 기록에서 찾기 — 업무 일기 · 업체 메모 · 기억 창고에서 그 낱말이 든 줄만 */
+  | { kind: 'recall'; ask: RecallAsk }
+  /** D-966 누구를 만났는지 — 업무 일기의 통화 · 미팅을 그 기간으로 */
+  | { kind: 'met'; ask: MetAsk }
   | { kind: 'sub-end'; cmd: SubEnd }
   /** D-916 업체 이름이 조금 틀리게 들어온 말 — '혹시 ○○ 말씀이세요?' 판(길잡이는 돌려주지 않는다 · 대화창이 nearClientFix 로 띄운다) */
   | { kind: 'name-fix'; cmd: NameFix }
@@ -608,7 +614,12 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
   }
   // 1′° 업체 최근 기록(D-793) — '○○ 최근에 뭐 했어' 가 할 일 끝내기('…했어')로 읽히지 않게 그보다 먼저(지난 일을 묻는 말만)
   const hist = historyAsk(scoped, ctx.clients, ctx.aliases ?? {})
-  if (hist) return { kind: 'history', ask: hist }
+  if (hist) {
+    // D-963 낱말을 말한 지난 이야기('○○ 공장 이전 얘기 뭐였지')는 최근 기록 전체보다 그 낱말이 든 줄 — 낱말이 없으면('○○ 어제 뭐라고 했었지') 최근 기록 그대로
+    const rc = recallAsk(scoped, ctx.clients, ctx.aliases ?? {})
+    if (rc && rc.clientId === hist.clientId) return { kind: 'recall', ask: rc }
+    return { kind: 'history', ask: hist }
+  }
   // D-791 한 일 돌아보기 — '이번 주에 뭐 했어' 도 할 일 끝내기('…했어')보다 먼저(그 주 기록 한 장 · AI 비서는 이어서 정리)
   if (!named.length) {
     const week = weekAsk(text)
@@ -852,6 +863,13 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
   // 끝‴ — 간단한 셈(D-827 · 다른 길잡이가 받지 않은 말만 — 급여 · 세금 계산기 · 돈 적기가 먼저 본다)
   const math = mathCommand(text)
   if (math) return { kind: 'math', cmd: math }
+  // D-966 '어제 누구 만났지 · 지난주에 만난 고객 누구야 · 마지막으로 통화한 고객 누구야'(업체를 말하지 않은 지난 만남 · 다른 길잡이가 받지 않은 말만 — 앞으로의 약속은 일정)
+  const met = metAsk(text, named.length)
+  if (met) return { kind: 'met', ask: met }
+  // D-963 기록에서 찾기 — '○○ 대표님 골프 좋아한다고 했었나 · 기록에서 골프 찾아 줘 · 골프 얘기 나온 업체 어디였지'
+  //   다른 길잡이가 받지 않은 말만(독립 검토 — 앞에 두었더니 '사업자등록번호 뭐였지 · 계약 기간 뭐였지 · 정책자금 어디까지 했었지' 를 가로챘다)
+  const recall = recallAsk(scoped, ctx.clients, ctx.aliases ?? {})
+  if (recall) return { kind: 'recall', ask: recall }
   // 끝″ — 말끝 없이 적은 약속(D-826 · '다음 주 월요일 10시에 한솔테크 방문' · 다른 길잡이가 받지 않은 말만) → 넣을지 한 번 묻는 판
   // D-911 '다음 주에 ○○ 미팅 잡아 줘 · ○○ 대표님이랑 미팅 날짜 잡아 줘' — 시각을 안 말한 '잡아 줘' 는 약속을 잡으라는 할 일(한 번 누르게)
   const arrange = meetArrange(scoped, ctx.today, ctx.clients, ctx.aliases ?? {})
@@ -906,7 +924,7 @@ export function planHeard(p: CommandPlan): string {
   if (p.kind === 'paste') return p.cmd.heard
   if (p.kind === 'paste-note') return p.cmd.heard ?? '붙여 넣은 글 → 업체 기록'
   if (p.kind === 'perf') return p.ask.heard
-  if (p.kind === 'posted' || p.kind === 'memory') return p.ask.heard
+  if (p.kind === 'posted' || p.kind === 'memory' || p.kind === 'recall' || p.kind === 'met') return p.ask.heard
   if (p.kind === 'post-mark' || p.kind === 'sub-end') return p.cmd.heard
   if (p.kind === 'name-fix') return `업체 이름 확인 — ${p.cmd.name}`
   if (p.kind === 'answer-ref') return p.ref.want === 'todo' ? '방금 답을 할 일로' : '방금 답을 업체 기록으로'

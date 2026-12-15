@@ -40,16 +40,16 @@ export interface RunEnv {
   loadMemories?: () => Promise<Memory[]>
 }
 
-const JOB_LABEL: Record<string, string> = { salary: '급여 계산', content: '콘텐츠 뽑기', schedule: '일정 보기', client: '업체 보기', money: '돈 보기', notices: '보낼 안내 보기', help: '말로 시킬 수 있는 것', how: '하는 법 보기', 'doc-where': '서류 발급처 보기', math: '셈', brief: '오늘 브리핑', calc: '세금 계산', design: '설계서 만들기', list: '고객 목록 보기', grants: '지원사업 맞춰 보기', week: '한 일 돌아보기', history: '업체 기록 보기', inbox: '받은 것 보기', goals: '맡긴 일 보기', perf: '성과 보기', reminders: '알려 달라고 한 일 보기', posted: '올린 글 보기', memory: '기억 보기' }
+const JOB_LABEL: Record<string, string> = { salary: '급여 계산', content: '콘텐츠 뽑기', schedule: '일정 보기', client: '업체 보기', money: '돈 보기', notices: '보낼 안내 보기', help: '말로 시킬 수 있는 것', how: '하는 법 보기', 'doc-where': '서류 발급처 보기', math: '셈', brief: '오늘 브리핑', calc: '세금 계산', design: '설계서 만들기', list: '고객 목록 보기', grants: '지원사업 맞춰 보기', week: '한 일 돌아보기', history: '업체 기록 보기', inbox: '받은 것 보기', goals: '맡긴 일 보기', perf: '성과 보기', reminders: '알려 달라고 한 일 보기', posted: '올린 글 보기', memory: '기억 보기', recall: '기록에서 찾기', met: '만난 업체 보기' }
 
-type RunKind = 'salary' | 'content' | 'schedule' | 'client' | 'money' | 'notices' | 'help' | 'brief' | 'calc' | 'design' | 'list' | 'grants' | 'week' | 'history' | 'inbox' | 'now' | 'how' | 'doc-where' | 'math' | 'goals' | 'perf' | 'reminders' | 'posted' | 'memory'
-const RUN_KINDS: readonly string[] = ['salary', 'content', 'schedule', 'client', 'money', 'notices', 'help', 'brief', 'calc', 'design', 'list', 'grants', 'week', 'history', 'inbox', 'now', 'how', 'doc-where', 'math', 'goals', 'perf', 'reminders', 'posted', 'memory']
+type RunKind = 'salary' | 'content' | 'schedule' | 'client' | 'money' | 'notices' | 'help' | 'brief' | 'calc' | 'design' | 'list' | 'grants' | 'week' | 'history' | 'inbox' | 'now' | 'how' | 'doc-where' | 'math' | 'goals' | 'perf' | 'reminders' | 'posted' | 'memory' | 'recall' | 'met'
+const RUN_KINDS: readonly string[] = ['salary', 'content', 'schedule', 'client', 'money', 'notices', 'help', 'brief', 'calc', 'design', 'list', 'grants', 'week', 'history', 'inbox', 'now', 'how', 'doc-where', 'math', 'goals', 'perf', 'reminders', 'posted', 'memory', 'recall', 'met']
 
 /** 이 계획이 실행할 일인가(판 · 이동이 아니라) */
 export const runnable = (p: CommandPlan | null): p is Extract<CommandPlan, { kind: RunKind }> => !!p && RUN_KINDS.includes(p.kind)
 
 /** 결과 한 장으로 끝나는 일(AI 로 이어서 설명하지 않는다) — 일정 · 업체 한 줄(사람 이름 · 전화가 들어 있다) */
-export const cardOnly = (p: CommandPlan | null): boolean => !!p && (p.kind === 'goals' || p.kind === 'perf' || p.kind === 'posted' || p.kind === 'memory' || p.kind === 'reminders' || p.kind === 'inbox' || p.kind === 'now' || p.kind === 'how' || p.kind === 'doc-where' || p.kind === 'math' || (p.kind === 'history' && !p.ask.digest) || (p.kind === 'week' && p.ask.dayBack !== undefined) || p.kind === 'schedule' || p.kind === 'notices' || p.kind === 'help' || p.kind === 'brief' || (p.kind === 'client' && (p.ask.kind === 'info' || p.ask.kind === 'text')) || (p.kind === 'list' && (p.ask.key === 'count' || p.ask.key === 'deadline')))
+export const cardOnly = (p: CommandPlan | null): boolean => !!p && (p.kind === 'goals' || p.kind === 'perf' || p.kind === 'posted' || p.kind === 'memory' || p.kind === 'recall' || p.kind === 'met' || p.kind === 'reminders' || p.kind === 'inbox' || p.kind === 'now' || p.kind === 'how' || p.kind === 'doc-where' || p.kind === 'math' || (p.kind === 'history' && !p.ask.digest) || (p.kind === 'week' && p.ask.dayBack !== undefined) || p.kind === 'schedule' || p.kind === 'notices' || p.kind === 'help' || p.kind === 'brief' || (p.kind === 'client' && (p.ask.kind === 'info' || p.ask.kind === 'text')) || (p.kind === 'list' && (p.ask.key === 'count' || p.ask.key === 'deadline')))
 
 export async function runCommand(plan: CommandPlan, env: RunEnv): Promise<CommandResult | null> {
   if (!runnable(plan)) return null
@@ -58,7 +58,7 @@ export async function runCommand(plan: CommandPlan, env: RunEnv): Promise<Comman
     const [{ nowResult }, { jobsSnapshot }] = await Promise.all([import('./nowCommand'), import('../jobs/jobBus')])
     return nowResult(plan.ask, jobsSnapshot(), new Date())
   }
-  const job = startJob({ label: plan.kind === 'content' ? `콘텐츠 뽑기 · ${plan.cmd.heard[0] ?? ''}` : plan.kind === 'client' || plan.kind === 'list' || plan.kind === 'grants' || plan.kind === 'week' || plan.kind === 'history' || plan.kind === 'inbox' ? plan.ask.heard : plan.kind === 'design' ? plan.cmd.heard : JOB_LABEL[plan.kind], source: env.source ?? 'command', path: env.path, seenIf: env.seenIf, detail: plan.kind === 'content' ? '뜨는 주제 고르는 중' : plan.kind === 'salary' || plan.kind === 'calc' || plan.kind === 'design' ? '계산하는 중' : '찾는 중' })
+  const job = startJob({ label: plan.kind === 'content' ? `콘텐츠 뽑기 · ${plan.cmd.heard[0] ?? ''}` : plan.kind === 'client' || plan.kind === 'list' || plan.kind === 'grants' || plan.kind === 'week' || plan.kind === 'history' || plan.kind === 'inbox' || plan.kind === 'recall' || plan.kind === 'met' ? plan.ask.heard : plan.kind === 'design' ? plan.cmd.heard : JOB_LABEL[plan.kind], source: env.source ?? 'command', path: env.path, seenIf: env.seenIf, detail: plan.kind === 'content' ? '뜨는 주제 고르는 중' : plan.kind === 'salary' || plan.kind === 'calc' || plan.kind === 'design' ? '계산하는 중' : '찾는 중' })
   try {
     let result: CommandResult
     if (plan.kind === 'salary') {
@@ -88,6 +88,16 @@ export async function runCommand(plan: CommandPlan, env: RunEnv): Promise<Comman
       const { runWeekAsk } = await import('./weekRun')
       const entries = await env.loadJournal().catch(() => [] as JournalEntry[])
       result = runWeekAsk(plan.ask, entries, env.records ?? [], env.today)
+    } else if (plan.kind === 'met') {
+      // D-966 업무 일기의 통화 · 미팅을 그 기간으로(업체 최근 기록과 같은 기록)
+      const { metResult } = await import('./metCommand')
+      const entries = await env.loadJournal().catch(() => [] as JournalEntry[])
+      result = metResult(plan.ask, env.records ?? [], entries, env.today)
+    } else if (plan.kind === 'recall') {
+      // D-963 업무 일기 · 업체 메모 · 기억 창고(있는 계정만)에서 그 낱말이 든 줄만 — 새로 짓지 않는다
+      const { recallResult } = await import('./recallCommand')
+      const [entries, mems] = await Promise.all([env.loadJournal().catch(() => [] as JournalEntry[]), env.loadMemories ? env.loadMemories().catch(() => null) : Promise.resolve(null)])
+      result = recallResult(plan.ask, env.records ?? [], entries, mems, env.today)
     } else if (plan.kind === 'history') {
       // D-793 업체 화면 › 업무 일기에 남긴 것 · 끝낸 할 일을 최근 것부터
       const record = (env.records ?? []).find((r) => r.id === plan.ask.clientId)

@@ -35,6 +35,7 @@ const vite = read('vite.config.ts')
 check('② 소스 지도 끔(sourcemap: false)', /sourcemap:\s*false/.test(vite))
 check('② 조각 · 첫 조각 이름은 별명(chunkAlias)', /entryFileNames:[^\n]*chunkAlias\(c\.name\)/.test(vite) && /chunkFileNames:[^\n]*chunkAlias\(c\.name\)/.test(vite) && /assetFileNames:/.test(vite))
 check('② 배포 index.html 의 개발 메모를 뺌(stripHtmlNotes)', /plugins:\s*\[[^\]]*stripHtmlNotes\(\)/.test(vite))
+check('② 조각 사이를 잇는 함수 이름을 짧은 이름으로(hideExportNames — D-964)', /plugins:\s*\[[^\]]*hideExportNames\(\)/.test(vite))
 check('② npm run build 끝에 노출 검사(qa-exposure)', /"build":\s*"[^"]*vite build && node scripts\/qa-exposure\.mjs"/.test(read('package.json')))
 check('② 별명은 늘 같고(배포마다 같은 이름) 8글자 소문자 · 숫자', chunkAlias('AppShell') === chunkAlias('AppShell') && /^[a-z0-9]{8}$/.test(chunkAlias('TodayCommandCenterPage')) && chunkAlias('index') !== 'index')
 
@@ -52,6 +53,25 @@ check('③ 앱 코드가 toolOrigins 를 들여오지 않음(시험 · 기록만
 const pub = walk('public').filter((p) => /\.(js|html|json|webmanifest|txt)$/.test(p))
 const pubBad = pub.filter((p) => /(?<![\w-])D-\d{3}(?!\d)/.test(read(p)))
 check('④ public 의 스크립트 · 문서에 내부 결정 번호 0', pubBad.length === 0, pubBad)
+
+// ⑤ D-964 이름 숨김 규칙 — 잇는 자리만 바꾸고(모든 조각에서 같은 이름) · 글자 · 진짜 객체 열쇠에 나온 이름은 그대로
+{
+  const { hideNamesIn } = await import('./hideExportNames.mjs')
+  const a = { fileName: 'a.js', exports: ['briefInputOf', 'loadMemories', 'keepByText', 't'], code: 'function e(){return 1}function n(){}function r(){}function t(){}export{e as briefInputOf,n as loadMemories,r as keepByText,t};' }
+  const b = { fileName: 'b.js', exports: [], code: 'import{briefInputOf as v,loadMemories as w}from"./a.js";const o={loadMemories:async()=>[]};const k="keepByText";async function f(){let{briefInputOf:e}=await import("./a.js");return import("./a.js").then(x=>x.briefInputOf()+e()+v()+o.loadMemories.length+w.length)}export{f as t};' }
+  const r = hideNamesIn([a, b])
+  const renamedOk = r.renamed === 1 && !/briefInputOf/.test(a.code + b.code) && /export\{e as (\$\w+)/.test(a.code)
+  const alias = /export\{e as (\$\w+)/.exec(a.code)?.[1] ?? '?'
+  const sameEverywhere = b.code.includes(`import{${alias} as v`) && b.code.includes(`let{${alias}:e}`) && b.code.includes(`x.${alias}()`)
+  const keptOk = r.kept.includes('loadMemories') && r.kept.includes('keepByText') && /loadMemories/.test(a.code) && /keepByText/.test(a.code)
+  check('⑤ 이름 숨김 규칙 — 잇는 자리만 같은 짧은 이름 · 객체 열쇠 · 글자에 나온 이름은 그대로', renamedOk && sameEverywhere && keptOk)
+  // 독립 검토 — 라이브러리 조각이 내보낸 이름 · 브라우저 · 내장 이름(trimLeft · status)은 바꾸지 않는다(아무 객체의 칸일 수 있다)
+  const lib = { fileName: 'l.js', moduleIds: ['/x/node_modules/canvg/index.js'], exports: ['trimLeftish', 'parseSvgThing'], code: 'function e(){}function n(){}export{e as trimLeftish,n as parseSvgThing};' }
+  const ourB = { fileName: 'o.js', moduleIds: ['/x/src/a.ts'], exports: ['trimLeft', 'status', 'ourHelperFn'], code: 'function e(){}function n(){}function r(){}export{e as trimLeft,n as status,r as ourHelperFn};' }
+  const use = { fileName: 'u.js', moduleIds: ['/x/src/b.ts'], exports: [], code: 'import{parseSvgThing as p}from"./l.js";function f(s,x){return s.trimLeft()+x.status+p()}export{f as t};' }
+  const r2 = hideNamesIn([lib, ourB, use])
+  check('⑤ 라이브러리 조각 이름 · 브라우저 · 내장 이름은 그대로(우리 이름만 바꿈)', r2.renamed === 1 && /trimLeftish/.test(lib.code) && /parseSvgThing/.test(use.code) && /s\.trimLeft\(\)/.test(use.code) && /x\.status/.test(use.code) && !/ourHelperFn/.test(ourB.code))
+}
 
 console.log(fail === 0 ? '\n통과 — 베끼기 막는 설정 그대로' : `\n실패 ${fail}`)
 process.exit(fail === 0 ? 0 : 1)
