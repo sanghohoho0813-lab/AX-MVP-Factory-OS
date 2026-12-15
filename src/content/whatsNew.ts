@@ -25,6 +25,15 @@ export const WHATS_NEW_MAX = 10
 
 export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
   {
+    id: 'content-leads-say',
+    date: '2026-12-15',
+    title: "'글 보고 온 고객 몇 명이야' — 말 한마디로 세어 드려요",
+    how: "'스레드 보고 문의 온 미래상사 등록해 줘' 라고 하면 유입 경로까지 채운 새 잠재고객 창이 열려요. 그다음 '글 보고 온 고객 몇 명이야 · 이번 달 문의 몇 건이야 · 이번 주 몇 편 올렸어 · 오늘 마케팅 뭐 해' 라고 물어보세요",
+    path: '/',
+    cta: '오늘에서 말해 보기',
+    marketing: true,
+  },
+  {
     id: 'say-again',
     date: '2026-12-14',
     title: "'다시 말해 줘' — 방금 답을 한 번 더 읽어요",
@@ -93,14 +102,6 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
     date: '2026-12-14',
     title: '매주 · 매달 하는 일도 말로 넣어요',
     how: "'매주 월요일 미수금 정리하라고 알려 줘 · 매달 25일 급여 이체 넣어 줘' — 날짜마다 한 줄씩 들어가요",
-    path: '/',
-    cta: '오늘에서 말해 보기',
-  },
-  {
-    id: 'say-many-todos',
-    date: '2026-12-14',
-    title: '일정 여러 개를 한 번에 말해도 시각마다 한 줄로 넣어요',
-    how: "마이크를 누르고 '오늘 5시 반 회사 회의, 7시 교육, 9시 운동 개인 일정으로 넣어 줘' 처럼 말하세요. '그다음에 뭐였더라' 같은 말은 빼고 시각마다 한 줄씩 핵심만 넣어요. AI 비서에서 시킨 일은 그 대화에도 남아요.",
     path: '/',
     cta: '오늘에서 말해 보기',
   },
