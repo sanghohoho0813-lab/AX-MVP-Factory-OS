@@ -6483,5 +6483,35 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   check("D-948 '방금 적은 돈' 의 종류 — 돈 적기(비용 · 매출 · 입금 확인)만 · 할 일 넣기는 되돌리지 않음", undoNoun('방금 적은 돈 지워 줘') === 'money' && undoNoun('방금 넣은 할 일 지워 줘') === 'todo' && undoNoun('방금 적은 비용 지워 줘') === 'cost', [undoNoun('방금 적은 돈 지워 줘')])
 }
 
+// ---------------------------------------------------------------- D-949 말 한마디 다듬기 13(미팅 앞뒤)
+{
+  const cl = [{ id: 'c1', companyName: '대성기계' }]
+  const show = (q: string) => {
+    const p = planCommand(q, { today: '2026-12-14', clients: cl, nowMin: 600 } as never) as { kind: string; ask?: unknown; items?: { content: string; date: string }[]; query?: { label?: string; next?: { pick?: string } }; cmd?: { words?: string[]; action?: string; items?: { content: string; date: string }[]; note?: { heard?: string } | null } } | null
+    if (!p) return 'null'
+    if (p.kind === 'todo') return `할 일${p.ask === true ? '?' : ''} ${(p.items ?? []).map((i) => `${i.date.slice(5)} ${i.content}`).join(' | ')}`
+    if (p.kind === 'todo-edit') return `${p.cmd?.action} [${(p.cmd?.words ?? []).join(' ')}]`
+    if (p.kind === 'schedule') return `일정 ${p.query?.label}${p.query?.next?.pick ? ` ${p.query.next.pick}` : ''}`
+    if (p.kind === 'paste') return `기록 판 ${p.cmd?.note?.heard} ${(p.cmd?.items ?? []).map((i) => `${i.date.slice(5)} ${i.content}`).join(' | ')}`.trim()
+    return p.kind
+  }
+  const said: [string, string][] = [
+    // 🔴 시키는 말 뒤의 때를 버리고 오늘 할 일로 바로 들어갔다
+    ['대성기계 다음 미팅 잡아 줘 다음 주 화요일 2시', '할 일 12-22 2시 대성기계 다음 미팅'],
+    ['세무사 통화 넣어 줘 내일 오전 10시', '할 일 12-15 오전 10시 세무사 통화'],
+    // 들은 약속 한 마디 — 만남 낱말 없이도 기록 판 + 받기 할 일(한 번 누르게)
+    ['대성기계 재무제표 다음 주까지 보내 준대', '기록 판 들은 말 → 업체 기록 · 할 일 1개 12-25 대성기계 재무제표 받기'],
+    // 숫자 · 사정만 들은 말은 예전처럼 대화(답 아래 '들은 말' 판 D-502)
+    ['대성기계 직원 수 30명이래', 'null'],
+    // '방금' 은 찾을 낱말이 아니다
+    ['방금 미팅 끝났어', 'done [미팅]'],
+    ['오늘 남은 일정', '일정 오늘'],
+    ['다음 거 뭐야', '일정 앞으로 2주'],
+    ['내일 아침에 제일 먼저 할 일', '일정 내일 first'],
+  ]
+  const bad = said.filter(([q, w]) => show(q) !== w).map(([q, w]) => `${q} → ${show(q)} (기대 ${w})`)
+  check(`D-949 말 한마디 다듬기 13 ${said.length}가지 — 🔴 '○○ 다음 미팅 잡아 줘 다음 주 화요일 2시'(때를 버리고 오늘로) · 들은 약속 '보내 준대' → 받기 할 일 · 숫자만 들은 말은 대화 그대로 · '방금 미팅 끝났어' · '오늘 남은 일정 · 다음 거 뭐야 · 제일 먼저 할 일'`, bad.length === 0, bad.join(' / '))
+}
+
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)

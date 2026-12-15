@@ -221,11 +221,20 @@ function debriefPromises(t: string, today: string, clients: readonly NamedClient
 export function debriefCommand(text: string, clients: readonly NamedClient[], aliases: Readonly<Record<string, string>> = {}, focusId: string | null = null, today = ''): PasteCmd | null {
   const t = String(text ?? '').replace(/\s+/g, ' ').trim()
   if (t.length < 10 || t.length > 400 || /\n/.test(String(text ?? ''))) return null
-  if (!MET.test(t) || !HEARD.test(t) || DEBRIEF_NOT.test(t)) return null
   const ids = findClients(t, clients, aliases)
+  // D-949 만남 낱말 없이 업체 이름 + 들은 약속 한 마디('○○ 재무제표 다음 주까지 보내 준대 · 견적서 금요일까지 보내 달래') — 같은 기록 판 + 할 일
+  //   (이름을 말한 업체 하나 · 들은 말끝으로 끝날 때만 · 서류 · 돈을 이미 받았다는 말은 받음 · 입금 판 D-841 · 80자 안)
+  const heardOnly = !MET.test(t) && ids.length === 1 && t.length <= 80 && HEARD.test(t) && /(?:대|래|재|기로\s*했(?:어|어요|음)?|예정이래|생각이래)(?:요)?\s*[.!~]*$/.test(t) &&
+    !(/(서류|등록증|증명서|재무제표|등본|확인서|명부|입금|잔금|계약금|송금|돈)/.test(t) && /(보냈|줬|넣었|올렸|입금했|들어왔|냈)/.test(t)) &&
+    // 돈 약속('잔금 다음 주에 준대 · 돈 언제 준대')은 대화 · 수금이 받는다(D-767) · 묻는 말은 아니다
+    !/(잔금|계약금|중도금|성공\s*보수|수수료|대금|돈|입금|송금|결제|언제|얼마|뭐|무슨|몇)/.test(t)
+  if ((!MET.test(t) && !heardOnly) || !HEARD.test(t) || DEBRIEF_NOT.test(t)) return null
   const clientId = ids.length === 1 ? ids[0] : ids.length === 0 && focusId ? focusId : null
   if (!clientId) return null
   const items = today ? debriefPromises(t, today, clients, aliases, clientId) : []
-  const heard = items.length ? `만나고 온 말 → 업체 기록 · 할 일 ${items.length}개` : '만나고 온 말 → 업체 기록'
+  //   만남 없이 들은 말은 그 속에 약속('재무제표 다음 주까지 보내 준대 → 받기')이 있을 때만 — 숫자 · 사정만 들은 말('직원 30명이래')은 예전처럼 대화가 답하고 답 아래 '들은 말' 판(D-502)
+  if (heardOnly && !items.length) return null
+  const said = heardOnly ? '들은 말' : '만나고 온 말'
+  const heard = items.length ? `${said} → 업체 기록 · 할 일 ${items.length}개` : `${said} → 업체 기록`
   return { items, note: { clientId, memo: t.slice(0, 1500), heard }, asked: true, heard }
 }

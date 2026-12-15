@@ -166,7 +166,8 @@ const wordsOf = (rest: string): string[] =>
     .split(/\s+/)
     .map((w) => dropWordParticle(w.replace(/(?:은|는|이|가|을|를|도|로|으로|에|에서|하고|랑|이랑)$/, (m) => (w.length - m.length >= 2 ? '' : m))))
     .map((w) => w.trim())
-    .filter((w) => w.length >= 1 && !/^(?:할|일|일정|하기|해|하|좀|것|거)$/.test(w))
+    // D-949 '방금 · 막 · 이제 · 드디어 미팅 끝났어' 의 때 말은 찾을 낱말이 아니다
+    .filter((w) => w.length >= 1 && !/^(?:할|일|일정|하기|해|하|좀|것|거|방금|막|이제|드디어|지금|아까)$/.test(w))
     .slice(0, 8)
 
 /** 이 말이 할 일 끝내기 · 옮기기인가 — 아니면 null(다른 길잡이가 본다) */

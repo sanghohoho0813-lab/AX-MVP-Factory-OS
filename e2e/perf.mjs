@@ -12,6 +12,7 @@
  *          F11 D-939 '다음 약속 몇 시야' → 바로 다음 약속 하나
  *          F14 · F15 D-942 '매일 아침 8시에 브리핑해 줘' → 아침 한 장 8:00 / '내일 오전 일정' → 오전 것만
  *          F16 · F17 D-943 '내일 첫 일정 몇 시야' → 그날 처음 하나 / '다시 말해 줘' → 방금 답 한 줄을 다시(소리로 한 번)
+ *          F18 · F19 D-949 '…잡아 줘 내일 오후 4시'(때를 뒤에) · '○○ 재무제표 다음 주까지 보내 준대' → 기록 판 + 받기 할 일
  *          F12 · F13 D-940 '세무사 미팅 30분 미뤄 줘' → 그 할 일 시각만 30분 / '10분 뒤에 알려 줘' → '오전 10시 10분 알림' 한 줄
  *  1440  AI 비서 '지난달 성과 보여 줘' → 대화에 '11월 성과 — …' 한 장 · AI 0
  *        D-917 앞선 AI 답이 있는 대화에서 '이거 할 일로 넣어 줘' → 그 답의 다음 할 일 3줄(한 번 누르게)
@@ -215,6 +216,24 @@ try {
     const spoke = await page.evaluate(() => window.__spoke ?? [])
     check("F17 D-943 '다시 말해 줘' → 방금 답(첫 일정) 한 줄을 다시 보여 주고 소리로 한 번(답 소리로 듣기가 꺼져 있어도) · AI 0", again.title.startsWith('내일 첫 일정은') && spoke.some((x) => x.startsWith('내일 첫 일정은')) && ai === 0, { again: again.title, spoke })
     if (SHOTS) await page.getByTestId('home-quick').screenshot({ path: path.join(SHOTS, 'say-again-390.png') }).catch(() => {})
+    // D-949 시키는 말 뒤에 붙인 때 — '다움에너지 미팅 잡아 줘 내일 오후 4시' → 내일 오후 4시(전에는 때를 버리고 오늘 '다움에너지 미팅')
+    await page.reload({ waitUntil: 'networkidle' })
+    await page.getByTestId('home-ask').waitFor()
+    await say(page, '다움에너지 미팅 잡아 줘 내일 오후 4시')
+    const tailOk = await until(page, () => {
+      const inCard = [...document.querySelectorAll('[data-testid="home-ask-cmd-item"]')].some((x) => x.getAttribute('data-date') === '2026-12-15' && [...x.querySelectorAll('[data-testid="home-ask-cmd-text"]')].some((t) => t.value === '오후 4시 다움에너지 미팅'))
+      const saved = JSON.parse(localStorage.getItem('axmvp.v1.ops_journal_entries') || '[]').some((e) => e.content === '오후 4시 다움에너지 미팅' && e.dueDate === '2026-12-15')
+      return inCard || saved
+    }, undefined, 8000)
+    check("F18 D-949 '다움에너지 미팅 잡아 줘 내일 오후 4시'(때를 뒤에) → '오후 4시 다움에너지 미팅' · 12/15(오늘이 아님) · AI 0", tailOk && ai === 0)
+    // D-949 들은 약속 한 마디 — '다움에너지 재무제표 다음 주까지 보내 준대' → '들은 말 → 업체 기록' 판 + '재무제표 받기' 할 일(한 번 누르게)
+    const cancel2 = page.locator('[data-testid="home-ask-cmd-cancel"]').last()
+    if (await cancel2.isVisible().catch(() => false)) await cancel2.click()
+    await say(page, '다움에너지 재무제표 다음 주까지 보내 준대')
+    const heardOk = await until(page, () => /기록에 남길까요/.test(document.querySelector('[data-testid="home-quick-card"]')?.textContent ?? '') && [...document.querySelectorAll('[data-testid="home-ask-cmd-text"]')].some((t) => /재무제표 받기$/.test(t.value)), undefined, 8000)
+    const heardSaved = await page.evaluate(() => document.querySelector('[data-testid="home-ask-cmd"]')?.getAttribute('data-saved') ?? '')
+    check("F19 D-949 '다움에너지 재무제표 다음 주까지 보내 준대'(만남 낱말 없이) → 업체 기록 판 + '…재무제표 받기' 할 일 판(바로 넣지 않음) · AI 0", heardOk && heardSaved === '0' && ai === 0, { heardSaved })
+    if (SHOTS) await page.getByTestId('home-quick').screenshot({ path: path.join(SHOTS, 'heard-promise-390.png') }).catch(() => {})
     check("F13 D-940 '10분 뒤에 알려 줘'(할 말 없이) → 오늘 '오전 10시 1n분 알림' 한 줄 · '그 시각에 알림' · AI 0", alarmOk && /그 시각에 알림/.test(alarmHead) && ai === 0, (await journal()).filter((e) => /알림/.test(e.content)))
     await say(page, '이번 주 언제 비어?')
     const fw = await lastCard(page, '이번 주 언제 비어?')
