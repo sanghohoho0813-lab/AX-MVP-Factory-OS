@@ -6585,5 +6585,56 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   check(`D-951 말 한마디 다듬기 15(구독 고객 말) ${said.length}가지 + 한 장 3 — 'AI 다 썼어? · 이번 달 문의 몇 건 · 글 보고 온 고객 몇 명(유입 경로 = 마케팅 화면 값) · 이번 주 새 고객 · 탈퇴 · 사람이랑 얘기'`, bad.length === 0, bad.join(' / '))
 }
 
+// ---------------------------------------------------------------- D-952 말 한마디 다듬기 16(영업 말)
+{
+  const cl = [{ id: 'c1', companyName: '대성기계' }]
+  const show = (q: string) => {
+    const p = planCommand(q, { today: '2026-12-14', clients: cl, nowMin: 600 } as never) as { kind: string; ask?: { kind?: string; fields?: string[]; key?: string; stage?: string; stale?: boolean; by?: string; span?: string }; cmd?: { field?: string; value?: string; stage?: string; ask?: boolean }; path?: string } | null
+    if (!p) return 'null'
+    if (p.kind === 'client') return `업체 ${p.ask?.kind} ${(p.ask?.fields ?? []).join(',')}`.trim()
+    if (p.kind === 'open') return `열기 ${decodeURIComponent(p.path ?? '')}`
+    if (p.kind === 'list') return `목록 ${p.ask?.key} ${p.ask?.stage ?? p.ask?.by ?? ''}${p.ask?.stale ? ' 오래' : ''}${p.ask?.span ? ` ${p.ask.span}` : ''}`.trim()
+    if (p.kind === 'client-edit') return `고치기 ${p.cmd?.field} ${p.cmd?.value}`
+    if (p.kind === 'stage') return `단계 ${p.cmd?.stage}${p.cmd?.ask ? ' 한 번' : ''}`
+    return p.kind
+  }
+  const said: [string, string][] = [
+    // 🔴 '스레드' 만 보고 스레드 글을 만들었다
+    ['스레드 보고 문의 온 미래상사 등록해 줘', '열기 /sales/board?new=1&name=미래상사&source=스레드&from=content'],
+    ['대성기계 유입 경로 스레드로 적어 줘', '고치기 salesSource 스레드'],
+    ['대성기계 유입 경로 인스타그램으로 바꿔 줘', '고치기 salesSource 인스타'],
+    ['새 잠재고객 미래상사 등록해 줘 인스타 보고 연락 옴', '열기 /sales/board?new=1&name=미래상사&source=인스타&from=content'],
+    ['김철수 대표 소개로 온 한빛푸드 등록해 줘', '열기 /sales/board?new=1&name=한빛푸드&source=소개&ref=김철수+대표'],
+    ['대성기계 어디서 왔어', '업체 info sales'],
+    ['대성기계 누가 소개해 줬어', '업체 info sales'],
+    ['대성기계 관심 분야 뭐야', '업체 info sales'],
+    ['대성기계 고민이 뭐야', '업체 info sales'],
+    ['대성기계 1차 미팅 잡혔어', '단계 m1sched 한 번'],
+    ['이번 달 잠재고객 몇 명 늘었어', '목록 rank addedIn month'],
+    ['오래 머문 잠재고객 어디야', '목록 stage lead 오래'],
+    ['계약 직전인 업체 어디야', '목록 stage closing'],
+    // 그대로인 것
+    ['새 업체 미래상사 등록해 줘', '열기 /ops/clients?new=1&name=미래상사'],
+    // 때를 가운데 · 뒤에 말한 약속 소식(전에는 아무 일도 안 됐다) — 넣을 할 일 판
+    ['대성기계 1차 미팅 다음 주 화요일 2시로 잡혔어', 'todo'],
+    ['대성기계랑 미팅 잡혔어 다음 주 화요일 2시', 'todo'],
+    ['스레드 글 써 줘', 'content'],
+    ['잠재고객 목록 보여 줘', '목록 stage lead'],
+  ]
+  const bad = said.filter(([q, w]) => show(q) !== w).map(([q, w]) => `${q} → ${show(q)} (기대 ${w})`)
+  // 유입 경로 고치기 — 영업 칸이 없던 계약 고객은 지금 단계로 새 영업 칸 · 되돌리면 다시 없음 / 영업 칸 한 줄 — 유입 경로 · 소개 · 관심 · 단계 n일째
+  const base = normalizeClientOps({ id: 'c1', companyName: '대성기계', status: 'active' } as never)
+  const out = editOutcome(clientEditCommand('대성기계 유입 경로 스레드로 적어 줘', cl)!, base, '2026-12-14T03:00:00.000Z')
+  if (!(out.type === 'write' && out.next.sales?.source === '스레드' && out.next.sales.stage === 'contracted' && out.revert(out.next).sales === null && out.result.title === '대성기계 유입 경로를 스레드로 적었어요')) bad.push(`유입 경로 고치기 → ${out.type === 'write' ? `${out.next.sales?.source} ${out.next.sales?.stage} ${out.result.title}` : out.type}`)
+  const lead = normalizeClientOps({ id: 'c1', companyName: '대성기계', status: 'waiting', sales: { stage: 'm2', source: '소개', referrer: '김철수', interests: ['정책자금', '절세'], concern: '비용', expectedFee: null, history: [{ at: '2026-11-20T03:00:00.000Z', from: null, to: 'm2' }], movedAt: '2026-11-20T03:00:00.000Z' } } as never)
+  const ask = clientAsk('대성기계 어디서 왔어', cl)
+  const info = ask && ask.kind === 'info' ? clientInfoResult(ask, lead, '2026-12-14') : null
+  const vals = Object.fromEntries((info?.rows ?? []).map((r) => [r.label, r.value]))
+  if (!(vals['유입 경로'] === '소개' && vals['소개한 사람'] === '김철수' && vals['관심 분야'] === '정책자금 · 절세' && vals['고민 · 망설임'] === '비용' && /24일째$/.test(vals['영업 단계'] ?? '') && !(info?.title ?? '').includes('김철수'))) bad.push(`영업 칸 → ${info?.title} · ${JSON.stringify(vals)}`)
+  const pre = registerPrefill('?new=1&name=x')
+  if (!pre) bad.push('registerPrefill')
+  check(`D-952 말 한마디 다듬기 16(영업 말) ${said.length}가지 + 한 장 2 — 🔴 '스레드 보고 문의 온 ○○ 등록해 줘'(스레드 글로) → 잠재고객 등록 창(유입 경로 채움) · '○○ 유입 경로 스레드로 적어 줘' · 영업 칸 묻기 · '1차 미팅 잡혔어' · 오래 머문 잠재고객`, bad.length === 0, bad.join(' / '))
+}
+
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)

@@ -572,6 +572,11 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
     const st2 = stageCommand(`${text.replace(/[.!~]+$/, '')} 처리해 줘`, ctx.clients, ctx.aliases ?? {})
     if (st2) return { kind: 'stage', cmd: { ...st2, ask: true } }
   }
+  // D-952 '○○ 1차 미팅 잡혔어 · 첫 미팅 확정됐어'(날짜 없이 — 날짜가 있으면 넣을 할 일 판 D-922) — 영업 보드 '1차 미팅 예정' 칸으로 한 번 누르게
+  if (named.length === 1 && /^\S+(?:\s+\S+)?\s+(?:(?:1|일)\s*차|첫)\s*미팅(?:이|은)?\s*(?:잡혔(?:어|다|네)?|잡힘|정해졌어|확정\s*됐어)\s*[.!~]*$/.test(text) && !negated(text)) {
+    const st3 = stageCommand(text.replace(/\s*(?:(?:1|일)\s*차|첫)\s*미팅.*$/, ' 1차 미팅 예정 단계로 옮겨 줘'), ctx.clients, ctx.aliases ?? {})
+    if (st3) return { kind: 'stage', cmd: { ...st3, ask: true } }
+  }
   const edit0 = clientEditCommand(scoped, ctx.clients, ctx.aliases ?? {}, ctx.today)
   if (edit0) return { kind: 'client-edit', cmd: edit0 }
   // 1′°° 보냈어요(D-797) — '○○ 미팅 안내 보냈어' 가 할 일 끝내기('…보냈어')로 읽히기 전에(보낼 안내가 없으면 부르는 쪽이 건너뛰고 다시 읽는다)
@@ -615,6 +620,8 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
       return { kind: 'open', path: `/ops/clients/${encodeURIComponent(reg.existingId)}`, label: name, heard: `이미 있는 업체 — ${name} 열기`, toast: `${name} — 이미 있는 업체라 그 화면을 열었어요` }
     }
     const filled = [reg.name && '이름', reg.ceo && '대표', reg.phone && '전화', reg.bizNo && '사업자번호'].filter(Boolean).join(' · ')
+    // D-952 유입 경로를 말한 새 손님 — 영업 관리 잠재고객 등록 창(유입 경로 칸까지 채운 채 · 저장은 사람이)
+    if (reg.source) return { kind: 'open', path: registerPath(reg), label: '새 잠재고객', heard: `새 잠재고객 등록${reg.name ? ` — ${reg.name}` : ''} · 유입 경로 ${reg.source}`, toast: `새 잠재고객 창에 ${[filled, `유입 경로(${reg.source})`].filter(Boolean).join(' · ')} 칸을 채웠어요 — 확인하고 [잠재고객 등록]` }
     return { kind: 'open', path: registerPath(reg), label: '새 업체 등록', heard: `새 업체 등록${reg.name ? ` — ${reg.name}` : ''}`, toast: filled ? `새 업체 등록 창에 ${filled} 칸을 채웠어요 — 확인하고 [등록하고 열기]` : '새 업체 등록 창을 열었어요' }
   }
   const ids = focus ? [focus.id] : named

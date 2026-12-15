@@ -5,7 +5,7 @@
  * 사람 이름 · 전화는 결과 줄에만(머리 글 · AI · 소리에는 안 씀 — D-767).
  */
 import { josa } from '../../lib/josa'
-import { SALES_STAGE_LABEL, type ClientOpsRecord } from '../../types/clientOps'
+import { SALES_STAGE_LABEL, emptySales, type ClientOpsRecord } from '../../types/clientOps'
 import { withActivity } from '../clientOpsActivity'
 import { readFact, withFactValue } from '../customerFacts'
 import { salesMoveBlocked, salesStageOf, withSalesStage } from '../salesPipeline'
@@ -133,8 +133,38 @@ function factOutcome(cmd: ClientEditCommand, record: ClientOpsRecord, now: strin
   }
 }
 
+/** D-952 영업 관리 '유입 경로' 칸 — 영업 칸이 없던 업체(예전 계약 고객)는 지금 단계로 새 영업 칸을 만들어 적는다 */
+function sourceOutcome(cmd: ClientEditCommand, record: ClientOpsRecord, now: string): ActOutcome {
+  const name = record.companyName
+  const before = record.sales?.source ?? ''
+  const base = { kind: 'client-edit', heard: [cmd.heard], aiText: '' }
+  const link = { label: '업체 화면 열기', path: clientPath(record.id) }
+  if (before === cmd.value) {
+    return { type: 'info', result: { ...base, ok: true, title: `${name} 유입 경로 — 이미 그렇게 적혀 있어요`, rows: [{ label: '유입 경로', value: cmd.value, strong: true }], links: [link] } }
+  }
+  const sales = { ...(record.sales ?? emptySales(salesStageOf(record), now)), source: cmd.value }
+  return {
+    type: 'write',
+    next: withActivity({ ...record, sales }, 'sales', `유입 경로 · ${cmd.value}(말로)`),
+    revert: (latest) => withActivity({ ...latest, sales: record.sales === null ? null : { ...(latest.sales ?? record.sales), source: before } }, 'sales', '유입 경로 · 되돌림'),
+    undoLabel: `${name} 유입 경로 고치기`,
+    result: {
+      ...base,
+      ok: true,
+      title: `${name} 유입 경로를 ${josa(cmd.value, '으로/로')} 적었어요`,
+      rows: [
+        { label: '전에', value: before || '비어 있었어요' },
+        { label: '지금', value: cmd.value, strong: true },
+      ],
+      notes: ["'글 보고 온 고객 몇 명이야' · 마케팅 화면 '글을 보고 온 곳' 이 이 칸으로 세요"],
+      links: [link],
+    },
+  }
+}
+
 export function editOutcome(cmd: ClientEditCommand, record: ClientOpsRecord, now: string = new Date().toISOString(), basic = false): ActOutcome {
   if (cmd.field === 'fact') return factOutcome(cmd, record, now, basic)
+  if (cmd.field === 'salesSource') return sourceOutcome(cmd, record, now)
   const name = record.companyName
   const field = cmd.field
   const label = EDIT_FIELD_LABEL[field]

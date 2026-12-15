@@ -24,6 +24,7 @@ import { feeStateOf, fundingFactsOf, moneyPlanOf } from '../feeStatus'
 import { clientFacts } from '../../tools/shared/clientPrefill'
 import { formatWon } from '../customerFacts'
 import { CONTENT_SOURCES, LINK_SOURCE } from '../marketing/mkPath'
+import { SALES_STALE_DAYS } from '../../content/salesCatalog'
 import { INSIGHT_TONE_LABEL } from '../insightLabels'
 import { daysInStage, groupBySalesStage, isContractClient, isProspect, salesInFlow } from '../salesPipeline'
 import { josa } from '../../lib/josa'
@@ -380,6 +381,12 @@ export function runListAsk(ask: ListAsk, records: readonly ClientOpsRecord[], to
       const d = daysInStage(r, now)
       return { name: r.companyName, value: d === null ? SALES_STAGE_LABEL[stage] : d === 0 ? '오늘 옮김' : `${d}일째`, rank: d ?? -1 }
     })
+    // D-952 오래 머문 곳만 — 영업 보드 '오래 머묾' 표시와 같은 날 수(SALES_STALE_DAYS)
+    if (ask.stale) {
+      const stale = rows.filter((r) => r.rank >= SALES_STALE_DAYS)
+      const res = listResult(ask, stale, `${SALES_STAGE_LABEL[stage]} 단계에 ${SALES_STALE_DAYS}일 넘게 머문`, board, '', `${SALES_STAGE_LABEL[stage]} 단계에 ${SALES_STALE_DAYS}일 넘게 머문 업체가 없어요${rows.length ? ` (그 단계 ${rows.length}곳)` : ''}`)
+      return { ...res, notes: [...(res.notes ?? []).filter((n) => !n.startsWith('고객 관리 · 영업 보드와')), `영업 보드 '오래 머묾' 과 같은 기준(그 단계로 옮긴 지 ${SALES_STALE_DAYS}일 넘음)이에요`] }
+    }
     return listResult(ask, rows, `${SALES_STAGE_LABEL[stage]} 단계`, board, '', `${SALES_STAGE_LABEL[stage]} 단계에 있는 업체가 없어요`)
   }
   if (ask.key === 'count') {

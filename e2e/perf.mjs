@@ -14,6 +14,7 @@
  *          F16 · F17 D-943 '내일 첫 일정 몇 시야' → 그날 처음 하나 / '다시 말해 줘' → 방금 답 한 줄을 다시(소리로 한 번)
  *          F18 · F19 D-949 '…잡아 줘 내일 오후 4시'(때를 뒤에) · '○○ 재무제표 다음 주까지 보내 준대' → 기록 판 + 받기 할 일
  *          F20 D-951 '글 보고 온 고객 몇 명이야' · '이번 달 문의 몇 건이야'(영업 관리 유입 경로)
+ *          F21 ~ F23 D-952 '○○ 유입 경로 스레드로 적어 줘' · '스레드 보고 문의 온 ○○ 등록해 줘'(유입 경로를 채운 새 잠재고객 창)
  *          F12 · F13 D-940 '세무사 미팅 30분 미뤄 줘' → 그 할 일 시각만 30분 / '10분 뒤에 알려 줘' → '오전 10시 10분 알림' 한 줄
  *  1440  AI 비서 '지난달 성과 보여 줘' → 대화에 '11월 성과 — …' 한 장 · AI 0
  *        D-917 앞선 AI 답이 있는 대화에서 '이거 할 일로 넣어 줘' → 그 답의 다음 할 일 3줄(한 번 누르게)
@@ -252,6 +253,28 @@ try {
     check("F9 D-936 '이번 주 언제 비어?' → '이번 주 약속 없는 날 n일 — …' · 날마다 줄(주말 빼고) · AI 0", /^이번 주 약속 없는 날 \d+일 — /.test(fw.title) && /12\/15 \(화\)/.test(fw.text) && !/12\/19 \(토\)/.test(fw.text) && ai === 0, fw)
     if (SHOTS) await page.getByTestId('home-quick').screenshot({ path: path.join(SHOTS, 'free-week-390.png') }).catch(() => {})
     check('F5 390 넘침 0 · 화면 오류 0 · AI 0', (await overflowX(page)) <= 0 && errors.length === 0 && ai === 0, { errors, ai })
+    // D-952 영업 말 — '○○ 유입 경로 스레드로 적어 줘'(전에는 스레드 글 만들기로) · '스레드 보고 문의 온 ○○ 등록해 줘'(유입 경로를 채운 새 잠재고객 창)
+    await say(page, '다움에너지 유입 경로 스레드로 적어 줘')
+    // 쓰는 일의 결과 판은 말을 되풀이하지 않는다 — 판 제목으로 기다린다
+    await until(page, () => [...document.querySelectorAll('[data-testid="cmd-title"]')].some((x) => (x.textContent ?? '').includes('유입 경로를')), undefined, 8000)
+    const src = { title: await page.evaluate(() => [...document.querySelectorAll('[data-testid="cmd-title"]')].map((x) => x.textContent ?? '').find((x) => x.includes('유입 경로를')) ?? '') }
+    const undoBtn = await page.locator('[data-testid="cmd-undo"]').count().catch(() => 0)
+    if (SHOTS) {
+      await page.locator('[data-testid="cmd-undo"]').last().scrollIntoViewIfNeeded().catch(() => {})
+      await page.screenshot({ path: path.join(SHOTS, 'source-edit-390.png') }).catch(() => {})
+    }
+    const savedSrc = await page.evaluate(() => JSON.parse(localStorage.getItem('axmvp.v1.operations_clients') || '[]').find((c) => c.id === 'cli_daum')?.sales?.source ?? '')
+    check("F21 D-952 '다움에너지 유입 경로 스레드로 적어 줘' → '다움에너지 유입 경로를 스레드로 적었어요' · 업체 기록 영업 칸 유입 경로 = 스레드 · [되돌리기] · AI 0", src.title === '다움에너지 유입 경로를 스레드로 적었어요' && savedSrc === '스레드' && undoBtn > 0 && ai === 0, { title: src.title, savedSrc, undoBtn })
+    await say(page, '스레드 보고 문의 온 미래상사 등록해 줘')
+    await page.waitForURL(/\/sales\/board/, { timeout: 8000 }).catch(() => {})
+    const formOk = await until(page, () => {
+      const dlg = document.querySelector('[role="dialog"]')
+      return !!dlg && [...dlg.querySelectorAll('input')].some((i) => i.value === '미래상사') && [...dlg.querySelectorAll('select')].some((x) => x.value === '스레드')
+    }, undefined, 8000)
+    const madeLead = await page.evaluate(() => JSON.parse(localStorage.getItem('axmvp.v1.operations_clients') || '[]').some((c) => c.companyName === '미래상사'))
+    check("F22 D-952 '스레드 보고 문의 온 미래상사 등록해 줘' → 영업 관리 새 잠재고객 창(회사명 미래상사 · 유입 경로 스레드 · 저장은 사람이 — 아직 등록 0) · AI 0", formOk && !madeLead && ai === 0, { url: page.url(), madeLead })
+    if (SHOTS) await page.locator('[role="dialog"]').first().screenshot({ path: path.join(SHOTS, 'lead-by-voice-390.png') }).catch(() => {})
+    check('F23 390 영업 보드 · 새 잠재고객 창 넘침 0 · 화면 오류 0', (await overflowX(page)) <= 0 && errors.length === 0, { errors })
     await ctx.close()
   }
   {

@@ -22,7 +22,7 @@ import { contractEndText } from '../contractRenewal'
 import { formatWon } from '../customerFacts'
 import { clientFacts } from '../../tools/shared/clientPrefill'
 import { moneyPlanOf } from '../feeStatus'
-import { salesStageLabelOf } from '../salesPipeline'
+import { daysInStage, salesStageLabelOf } from '../salesPipeline'
 import { findClients, intentsOf, INTENT_MODULES, normName, type NamedClient } from '../homeAsk/homeAsk'
 import { docRequestText } from '../homeAsk/homeAsk'
 import { dropLeadFiller } from '../homeAsk/todoCommand'
@@ -32,7 +32,7 @@ import { INSIGHT_TONE_LABEL as TONE_LABEL } from '../insightLabels'
 import type { CommandResult, CommandRow } from './types'
 import { won } from './types'
 
-export type ClientField = 'person' | 'phone' | 'biz' | 'corp' | 'work' | 'finance' | 'biztype' | 'birth' | 'address' | 'next' | 'docs' | 'docexp' | 'certs' | 'money' | 'contract' | 'staff' | 'revenue' | 'founded' | 'industry' | 'email' | 'stage'
+export type ClientField = 'person' | 'phone' | 'biz' | 'corp' | 'work' | 'finance' | 'biztype' | 'birth' | 'address' | 'next' | 'docs' | 'docexp' | 'certs' | 'money' | 'contract' | 'staff' | 'revenue' | 'founded' | 'industry' | 'email' | 'stage' | 'sales'
 
 export type ClientAsk =
   | { kind: 'verdict'; clientId: string; /** 물어본 모듈 키 — 비면 먼저 제안할 것(위에서 셋) */ modules: string[]; heard: string }
@@ -79,6 +79,8 @@ const FIELD_WORDS: readonly [ClientField, RegExp, string][] = [
   ['founded', /(?:설립일?|창업일?|개업일?|업력)\s*(?:이|은|는)?\s*(?:언제|몇|얼마|알려)|몇\s*년\s*(?:차|됐|된|째)|언제\s*(?:설립|창업|개업|만들|생긴|생겼|세운|세웠|시작한\s*(?:회사|업체|곳))|(?:설립|창업|개업)\s*(?:한|된)\s*지\s*(?:얼마|몇)/, '설립일'],
   ['industry', /(업종|업태)\s*(?:이|은|는)?\s*(?:뭐|무엇|알려|어떻게)|무슨\s*(?:일|사업)\s*하는|(?:뭐|뭘|무엇을?)\s*(?:하는|만드는|파는)\s*(?:회사|업체|곳|데)/, '업종'],
   ['contract', /(계약\s*한\s*지\s*(?:얼마|며칠|몇)|계약\s*(?:기간)?\s*(?:이|은|는)?\s*(?:며칠|얼마나|몇\s*(?:일|주|달|개월))\s*남|계약\s*(?:기간|만료|종료|끝)|재계약|계약(?:이|은)?\s*언제\s*(?:끝|까지|만료|종료|했|한|됐|된)|언제\s*계약|계약\s*(?:일|날짜|한\s*날)\s*(?:이|은|는)?\s*(?:언제|알려|뭐))/, '계약 기간'],
+  // D-952 영업 칸 — '○○ 어디서 왔어 · 유입 경로 뭐야 · 누가 소개해 줬어 · 관심 분야 뭐야 · 고민이 뭐야 · 이 단계 며칠째야'(영업 관리 잠재고객 칸 그대로)
+  ['sales', /(어디서\s*(?:왔|온\s*(?:고객|곳|업체|거야|건지)|알고\s*(?:왔|연락)|연락\s*(?:왔|온))|유입\s*경로|(?:누가|누구)\s*(?:소개(?:해\s*줬|했|한)|(?:이|가)\s*소개)|소개(?:해\s*준|한)\s*(?:사람|분)|소개자|관심\s*(?:분야|있는\s*(?:거|것|분야|게))|(?:뭐|무엇)에\s*관심|고민(?:이|은)?\s*(?:뭐|뭔|무엇)|망설이는\s*(?:이유|까닭|게|거)|(?:단계|칸)(?:에)?\s*(?:몇\s*일|며칠)\s*(?:째|됐|있었|머)|(?:몇\s*일|며칠)\s*째\s*(?:그\s*)?(?:단계|칸))/, '영업 칸'],
   // D-812 영업 단계 — '○○ 영업 단계 뭐야' · '○○ 지금 어느 단계야'(영업 보드의 그 칸 이름 그대로)
   // D-854 '○○ 계약했어? · 계약한 업체야?' 는 묻는 말이다(물음표 · 묻는 말끝) — 영업 단계 한 줄('○○ 계약했어' 라고 말한 것은 계약 완료 창 · D-808)
   ['stage', /(영업\s*단계|(?:어느|무슨|몇)\s*단계|단계\s*(?:가|는|이)?\s*(?:뭐|어디|어느|어떻게\s*돼|알려)|보드\s*(?:어디|어느\s*칸)|계약\s*(?:했|됐)(?:어요?|나요?|니|는지|습니까)?\s*\?|계약\s*(?:한|된)\s*(?:업체|곳|고객|데)\s*(?:야|이야|니|인가|맞아|맞지|인지))/, '영업 단계'],
@@ -300,6 +302,16 @@ export function clientInfoResult(ask: Extract<ClientAsk, { kind: 'info' }>, reco
       rows.push({ label: '계약 끝나는 날', value: end ? end.text : '끝나는 날을 안 적었어요', strong: only })
       if (record.contract.signedAt) rows.push({ label: '계약일', value: record.contract.signedAt.slice(0, 10) })
       heads.push(end ? `계약 ${end.text}` : '계약 끝나는 날 없음')
+    } else if (f === 'sales') {
+      // D-952 영업 관리 잠재고객 칸 그대로 — 소개한 사람 이름은 줄에만(머리 글 · AI · 소리에는 안 씀 D-767)
+      const sales = record.sales
+      const d = daysInStage(record, new Date(`${today}T12:00:00`))
+      rows.push({ label: '유입 경로', value: sales?.source || '적지 않았어요', strong: only })
+      if (sales?.referrer) rows.push({ label: '소개한 사람', value: sales.referrer })
+      rows.push({ label: '관심 분야', value: sales?.interests.length ? sales.interests.join(' · ') : '적지 않았어요' })
+      if (sales?.concern) rows.push({ label: '고민 · 망설임', value: sales.concern })
+      rows.push({ label: '영업 단계', value: `${salesStageLabelOf(record)}${d !== null ? ` · ${d === 0 ? '오늘 옮김' : `${d}일째`}` : ''}` })
+      heads.push(sales?.source ? `유입 경로 ${sales.source}` : '유입 경로 안 적음')
     } else if (f === 'stage') {
       // D-812 영업 보드의 칸 이름 그대로(클로징이면 고른 차수)
       const label = salesStageLabelOf(record)

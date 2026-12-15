@@ -26,7 +26,7 @@ export const STAGE_WORDS: readonly [SalesStage, RegExp][] = [
   ['m1sched', /(?:1|일)\s*차\s*(?:미팅)?\s*예정|첫\s*미팅\s*예정/],
   ['m1done', /(?:1|일)\s*차\s*(?:미팅)?\s*(?:완료|끝)|첫\s*미팅\s*(?:완료|끝)/],
   ['m2', /(?:2|이)\s*차\s*(?:미팅)?/],
-  ['closing', /(?:3|삼)\s*차\s*(?:클로징|미팅)?|클로징/],
+  ['closing', /(?:3|삼)\s*차\s*(?:클로징|미팅)?|클로징|계약\s*직전/],
   ['contracted', /계약\s*(?:완료|체결|고객)|계약(?:한|된|\s*맺은)\s*(?:업체|고객|곳|회사|거래처)/],
   ['hold', /보류|장기\s*관리/],
   ['lost', /이탈/],
@@ -75,7 +75,7 @@ export function stageCommand(text: string, clients: readonly NamedClient[] = [],
   return { clientId: ids[0], stage: hit[0], heard: `${name} 영업 단계 → ${SALES_STAGE_LABEL[hit[0]]}` }
 }
 
-export type EditField = 'contactPhone' | 'contactName' | 'representativeName' | 'employeeCount' | 'contactEmail' | 'industry'
+export type EditField = 'contactPhone' | 'contactName' | 'representativeName' | 'employeeCount' | 'contactEmail' | 'industry' | 'salesSource'
 
 /** 사실 창고 칸에 적는 값 — 회사 숫자(D-800 `TalkNumber`)와 회사 기본 정보(D-839 주소 · 설립일 · 사업자등록번호) */
 export interface EditFact {
@@ -104,7 +104,7 @@ export interface ClientEditCommand {
   fact?: EditFact
 }
 
-export const EDIT_FIELD_LABEL: Record<EditField, string> = { contactPhone: '전화', contactName: '담당자', representativeName: '대표', employeeCount: '직원 수', contactEmail: '이메일', industry: '업종' }
+export const EDIT_FIELD_LABEL: Record<EditField, string> = { contactPhone: '전화', contactName: '담당자', representativeName: '대표', employeeCount: '직원 수', contactEmail: '이메일', industry: '업종', salesSource: '유입 경로' }
 
 const EDIT_VERB = /(바꿔|고쳐|수정|변경|정정|업데이트|(?:로|으로)\s*(?:해\s*줘|해줘|해\s*주세요|적어|넣어))/
 const PHONE = /(0\d{1,2})[-\s.]?(\d{3,4})[-\s.]?(\d{4})/
@@ -119,6 +119,9 @@ const ADDRESS = new RegExp(`주소(?:지)?\\s*(?:을|를|은|는)?\\s*(.{5,50}?)
 /** 주소처럼 생긴 말만 — 시 · 도 · 구 · 군 · 읍 · 면 · 동 · 로 · 길 가운데 하나는 있어야 한다('주소 그걸로 바꿔 줘' 는 아니다) */
 const ADDRESS_LIKE = /[가-힣](?:특별시|광역시|시|도|구|군|읍|면|동|로|길)(?:\s|\d|$)/
 const INDUSTRY = new RegExp(`업종\\s*(?:을|를|은|는)?\\s*([가-힣A-Za-z0-9·,/\\s]{2,24}?)${TO_TAIL}`)
+/** D-952 '○○ 유입 경로 스레드로 적어 줘 · 바꿔 줘' — 영업 관리 '유입 경로' 칸(목록에 있는 값만 · content/salesCatalog SALES_SOURCES) */
+const SOURCE_EDIT = /유입\s*경로\s*(?:을|를|은|는)?\s*(스레드|인스타(?:그램)?|유튜브|블로그|상담\s*(?:신청\s*)?링크|홈페이지(?:\s*상담\s*신청)?|소개|전화|광고|기존\s*인맥|교육|세미나|기타)\s*(?:으로|로)\s*(?:바꿔|고쳐|수정|변경|적어|넣어|해\s*줘|해줘|해\s*주세요)/
+const SOURCE_VALUE: readonly [RegExp, string][] = [[/인스타/, '인스타'], [/상담/, '상담 링크'], [/홈페이지/, '홈페이지 상담신청'], [/기존/, '기존인맥'], [/교육|세미나/, '교육/세미나']]
 const BIZ_NO = /사업자\s*(?:등록)?\s*번호\s*(?:을|를|은|는)?\s*(\d{3})[-\s]?(\d{2})[-\s]?(\d{5})(?!\d)/
 const FOUNDED = /(?:설립일|개업일|창립일|(?:설립|개업|창립)\s*(?:연월일|날짜|일자))\s*(?:을|를|은|는)?\s*((?:19|20)\d{2})\s*(?:년|[-./])\s*(\d{1,2})\s*(?:월|[-./])\s*(\d{1,2})\s*일?/
 
@@ -154,6 +157,8 @@ export function clientEditCommand(text: string, clients: readonly NamedClient[] 
   if (ids.length !== 1) return null
   const name = clients.find((c) => c.id === ids[0])?.companyName ?? '업체'
   const mk = (field: EditField, value: string): ClientEditCommand => ({ clientId: ids[0], field, value, heard: `${name} ${EDIT_FIELD_LABEL[field]} 고치기` })
+  const src = SOURCE_EDIT.exec(t)
+  if (src) return mk('salesSource', SOURCE_VALUE.find(([re]) => re.test(src[1]))?.[1] ?? src[1])
   const email = EMAIL.exec(t)
   if (email && /(이메일|메일|email)/i.test(t)) return mk('contactEmail', email[0])
   const ph = PHONE.exec(t)

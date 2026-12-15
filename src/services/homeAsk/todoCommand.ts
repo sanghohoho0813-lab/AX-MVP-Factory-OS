@@ -1006,8 +1006,22 @@ function dutyStem(word: string): string {
   if (/[아어]$/.test(w) && w.length >= 2) return `${w.slice(0, -1)}기`
   return `${w}기`
 }
+/** D-952 약속 소식의 때 말 — '○○ 미팅 다음 주 화요일 2시로 잡혔어 · ○○랑 미팅 잡혔어 다음 주 화요일 2시' 의 때를 앞으로 옮겨 읽는다 */
+const APPT_WHEN = '(?:(?:오늘|내일|모레|글피|이번\\s*주|다음\\s*주|다다음\\s*주|담주|[월화수목금토일]요일|\\d{1,2}\\s*월\\s*\\d{1,2}\\s*일|\\d{1,2}\\s*일|오전|오후|아침|저녁|점심|밤|\\d{1,2}\\s*시(?:\\s*\\d{1,2}\\s*분|\\s*반)?)(?:\\s*(?:에|부터|쯤))?\\s*)+'
+function apptWhenFirst(t: string): string {
+  // 뒤에 붙인 때 — '○○랑 미팅 잡혔어 다음 주 화요일 2시'
+  const tail = new RegExp(`^(.{2,40}?)\\s+((?:잡혔|예정)\\S*)\\s+(${APPT_WHEN})$`).exec(t)
+  // 같이 하는 업체의 '랑 · 하고 · 와' 는 뗀다(때를 앞으로 옮기면 아래 APPT 가 그 말을 못 떼어 두 줄로 갈린다)
+  const who = (x: string) => x.replace(/^(\S+?)(?:이랑|랑|하고|와|과)\s/, '$1 ')
+  if (tail) return `${tail[3].trim()} ${who(tail[1])} ${tail[2]}`
+  // 약속 낱말 뒤에 붙인 때 — '○○ 1차 미팅 다음 주 화요일 2시로 잡혔어'
+  const mid = new RegExp(`^(.{2,40}?(?:미팅|방문|통화|상담|회의|식사|약속|면담|교육|세미나|강의|촬영|출장|발표|행사|모임|인터뷰))\\s+(${APPT_WHEN})(?:으로|로)?\\s*((?:잡혔|예정)\\S*)$`).exec(t)
+  if (mid) return `${mid[2].replace(/\s*(?:에|부터|쯤)\s*$/, '').trim()} ${who(mid[1])} ${mid[3]}`
+  return t
+}
+
 export function dutyTodo(text: string, today: string, clients: readonly NamedClient[] = [], aliases: Readonly<Record<string, string>> = {}, nowMin?: number): TodoCommandItem[] | null {
-  const t = String(text ?? '').replace(/\s+/g, ' ').trim().replace(LEAD_FILLER, '').replace(/[.!~]+$/, '').trim()
+  const t = apptWhenFirst(String(text ?? '').replace(/\s+/g, ' ').trim().replace(LEAD_FILLER, '').replace(/[.!~]+$/, '').trim())
   if (t.length < 6 || t.length > 60 || /[\n,]/.test(t) || DUTY_NOT.test(t) || DUTY_EDIT.test(t) || negated(t)) return null
   const dated = BARE_DATE.test(t) || new RegExp(`^(?:${LOOSE_DATE.source})`).test(t) || new RegExp(TIME.source).test(t) || /(?:이따|이번\s*주|다음\s*주|다음\s*달|월말|주말)/.test(t)
   const duty = DUTY_TAIL.exec(t)

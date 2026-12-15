@@ -190,14 +190,15 @@ const EMPTY_FORM: ProspectForm = { companyName: '', contactName: '', contactPhon
 
 const inputClass = 'mt-1 w-full rounded-(--radius-control) border border-slate-300 bg-white px-3 py-2 text-[0.9375rem] text-slate-800 focus:border-brand-500 focus:outline-none'
 
-function NewProspectModal({ open, busy, records, fromContent = false, onClose, onSubmit }: { open: boolean; busy: boolean; records: ClientOpsRecord[]; fromContent?: boolean; onClose: () => void; onSubmit: (f: ProspectForm) => void }) {
-  const [f, setF] = useState<ProspectForm>(EMPTY_FORM)
+function NewProspectModal({ open, busy, records, fromContent = false, initial = null, onClose, onSubmit }: { open: boolean; busy: boolean; records: ClientOpsRecord[]; fromContent?: boolean; initial?: Partial<ProspectForm> | null; onClose: () => void; onSubmit: (f: ProspectForm) => void }) {
+  const [f, setF] = useState<ProspectForm>(() => ({ ...EMPTY_FORM, ...(initial ?? {}) }))
   const pilot = useIsPilot()
   // NX-2 같은 업체가 이미 있으면 먼저 알린다(고객 관리 등록 · 크레탑과 같은 규칙) — 예전엔 같은 업체가 두 번 생겼다. 다른 업체면 그대로 등록
   const dupe = f.companyName.trim().length >= 2 ? findClientForCretop(records, { name: f.companyName, bizNo: '' }) : null
   useEffect(() => {
-    if (open) setF(EMPTY_FORM)
-  }, [open])
+    // D-952 말로 연 창(?new=1&name=…&source=…)은 그 칸이 채워진 채 — 저장은 사람이 [잠재고객 등록] 한 번
+    if (open) setF({ ...EMPTY_FORM, ...(initial ?? {}) })
+  }, [open, initial])
   const set = <K extends keyof ProspectForm>(k: K, v: ProspectForm[K]) => setF((prev) => ({ ...prev, [k]: v }))
   return (
     <Modal
@@ -302,10 +303,21 @@ function BoardContent({ workspaceId }: { workspaceId: string | null }) {
   const [formOpen, setFormOpen] = useState(() => searchParams.get('new') === '1')
   // D-574 마케팅 '글을 보고 연락이 왔나요?' 에서 왔다(?from=content) — 등록 창이 닫힐 때까지 기억
   const [fromContent, setFromContent] = useState(() => searchParams.get('new') === '1' && searchParams.get('from') === 'content')
+  // D-952 말로 등록('스레드 보고 문의 온 미래상사 등록해 줘') — 이름 · 대표 · 전화 · 유입 경로를 채운 채 연다(유입 경로는 목록에 있는 값만)
+  const [initial, setInitial] = useState<Partial<ProspectForm> | null>(() => {
+    if (searchParams.get('new') !== '1') return null
+    const name = (searchParams.get('name') ?? '').slice(0, 60).trim()
+    const ceo = (searchParams.get('ceo') ?? '').slice(0, 20).trim()
+    const phone = /^01\d-\d{3,4}-\d{4}$/.test(searchParams.get('phone') ?? '') ? (searchParams.get('phone') as string) : ''
+    const src = searchParams.get('source') ?? ''
+    const source = (SALES_SOURCES as readonly string[]).includes(src) ? src : ''
+    const referrer = source === '소개' ? (searchParams.get('ref') ?? '').slice(0, 20).trim() : ''
+    return name || ceo || phone || source ? { companyName: name, contactName: ceo, contactPhone: phone, source, referrer } : null
+  })
   // D-124: ?new=1 은 한 번만 — 주소에 남으면 뒤로가기로 돌아올 때마다 빈 등록 창이 다시 떴다
   useEffect(() => {
     if (searchParams.get('new') === '1') {
-      setSearchParams((p) => { const n = new URLSearchParams(p); n.delete('new'); n.delete('from'); return n }, { replace: true })
+      setSearchParams((p) => { const n = new URLSearchParams(p); for (const k of ['new', 'from', 'name', 'ceo', 'phone', 'source', 'ref']) n.delete(k); return n }, { replace: true })
     }
   }, [searchParams, setSearchParams])
   const [busy, setBusy] = useState(false)
@@ -450,6 +462,7 @@ function BoardContent({ workspaceId }: { workspaceId: string | null }) {
     if (made) setRecords((list) => (list.some((r) => r.id === made.id) ? list : [made, ...list]))
     setFormOpen(false)
     setFromContent(false)
+    setInitial(null)
   }
 
   const create = async (f: ProspectForm) => {
@@ -480,6 +493,7 @@ function BoardContent({ workspaceId }: { workspaceId: string | null }) {
       createdRef.current = null
       setRecords((list) => [saved, ...list.filter((r) => r.id !== saved.id)])
       setFormOpen(false)
+      setInitial(null)
       setPicked('lead')
       if (!pilot) rememberClientTypeView(asType)
       showToast(asType === 'consultant' ? `${saved.companyName} — 컨설턴트 고객 · 잠재고객으로 등록했습니다.` : `${saved.companyName} — 잠재고객으로 등록했습니다.`)
@@ -810,7 +824,7 @@ function BoardContent({ workspaceId }: { workspaceId: string | null }) {
         </ArrangeItem>
       </ArrangeArea>
 
-      <NewProspectModal open={formOpen} busy={busy} records={records} fromContent={fromContent} onClose={closeForm} onSubmit={(f) => void create(f)} />
+      <NewProspectModal open={formOpen} busy={busy} records={records} fromContent={fromContent} initial={initial} onClose={closeForm} onSubmit={(f) => void create(f)} />
       {closing && (
         <ContractCloseSheet
           record={closing.record}
