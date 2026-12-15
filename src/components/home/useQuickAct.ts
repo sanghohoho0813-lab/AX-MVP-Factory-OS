@@ -518,12 +518,12 @@ export function useQuickAct(deps: {
   const writeMoney = async (q: string, c: Extract<QuickPlan, { kind: 'money-write' }>['cmd'], today: string) => {
     try {
       const f = await import('../../services/finance/financeStore')
-      const { COST_CATEGORY_LABEL, INCOME_CATEGORY_LABEL } = await import('../../services/finance/financeCore')
+      const { COST_CATEGORY_LABEL, INCOME_CATEGORY_LABEL, PAY_METHOD_LABEL } = await import('../../services/finance/financeCore')
       const name = c.clientId ? depsRef.current.clientName(c.clientId) : ''
       let undo: () => Promise<void>
       let cat = ''
       if (c.kind === 'expense') {
-        const saved = await f.saveExpense(ws, { date: c.date, name: c.name, category: c.category as keyof typeof COST_CATEGORY_LABEL, amount: c.amount, currency: 'KRW', payMethod: '', memo: '말로 적음', clientId: c.clientId ?? '' })
+        const saved = await f.saveExpense(ws, { date: c.date, name: c.name, category: c.category as keyof typeof COST_CATEGORY_LABEL, amount: c.amount, currency: 'KRW', payMethod: c.payMethod ?? '', memo: '말로 적음', clientId: c.clientId ?? '' })
         undo = () => f.removeExpense(ws, saved.id)
         cat = COST_CATEGORY_LABEL[c.category as keyof typeof COST_CATEGORY_LABEL] ?? '기타'
       } else {
@@ -543,6 +543,7 @@ export function useQuickAct(deps: {
             { label: '이름', value: c.name },
             { label: '금액', value: won(c.amount), strong: true },
             { label: '날짜 · 분류', value: `${c.date === today ? '오늘' : md(c.date)} · ${cat}` },
+            ...(c.kind === 'expense' && c.payMethod ? [{ label: '결제 수단', value: PAY_METHOD_LABEL[c.payMethod] }] : []),
             ...(name ? [{ label: '업체', value: name }] : []),
           ],
           notes: ['분류 · 결제 수단은 매출 · 비용 화면에서 고칠 수 있어요'],

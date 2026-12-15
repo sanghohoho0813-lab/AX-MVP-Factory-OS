@@ -6681,5 +6681,33 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   check(`D-953 말 한마디 다듬기 17(콘텐츠 말) ${said.length}가지 + 한 장 4 — 🔴 '이번 주 몇 편 올렸어'(할 일 끝내기로) → 올린 글 한 장(글 보관함 [올렸어요] · 마케팅 첫 화면과 같은 셈) · '오늘 마케팅 뭐 해' = 오늘의 한 가지 · 상담 신청 링크 만들어 줘 · 일주일 치 · 내 채널 분야`, bad.length === 0, bad.join(' / '))
 }
 
+// ---------------------------------------------------------------- D-954 말 한마디 다듬기 18(돈 말)
+{
+  const pl = (q: string) => planCommand(q, { today: '2026-12-14', clients: [], nowMin: 600 } as never) as { kind: string; cmd?: { kind?: string; name?: string; amount?: number; payMethod?: string; ask?: boolean }; ask?: { focus?: string } } | null
+  const show = (q: string) => {
+    const p = pl(q)
+    if (!p) return 'null'
+    if (p.kind === 'money-write') return `적기 ${p.cmd?.name} ${p.cmd?.amount} ${p.cmd?.payMethod ?? '-'}${p.cmd?.ask ? ' 한 번' : ''}`
+    if (p.kind === 'money') return `돈 ${p.ask?.focus}`
+    return p.kind
+  }
+  const said: [string, string][] = [
+    // 끝에 붙인 결제 수단 — 전에는 아무 일도 안 됐다
+    ['점심 만 이천 원 카드로', '적기 점심 12000 - 한 번'],
+    ['주유비 5만 원 법인카드', '적기 주유비 50000 corp_card 한 번'],
+    ['사무용품 4만 원 계좌이체', '적기 사무용품 40000 transfer 한 번'],
+    // 결제 수단을 같이 적는다(매출 · 비용 화면 결제 수단 칸)
+    ['택시비 2만 원 현금으로 냈어', '적기 택시비 20000 cash 한 번'],
+    ['주유비 6만 원 법인카드로 적어 줘', '적기 주유비 60000 corp_card 한 번'],
+    ['주유비 6만 원 법인카드로 비용으로 적어 줘', '적기 주유비 60000 corp_card'],
+    ['이번 달 남는 거 얼마야', '돈 all'],
+    // 그대로인 것
+    ['식비 3만 2천 원', '적기 식비 32000 - 한 번'],
+    ['이번 달 카드로 얼마 썼어', 'null'],
+  ]
+  const bad = said.filter(([q, w]) => show(q) !== w).map(([q, w]) => `${q} → ${show(q)} (기대 ${w})`)
+  check(`D-954 말 한마디 다듬기 18(돈 말) ${said.length}가지 — 끝에 결제 수단을 붙인 돈('점심 만 이천 원 카드로 · 주유비 5만 원 법인카드') · 결제 수단 칸까지 · '이번 달 남는 거 얼마야'`, bad.length === 0, bad.join(' / '))
+}
+
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)

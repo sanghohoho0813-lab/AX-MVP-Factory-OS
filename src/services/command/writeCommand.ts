@@ -107,6 +107,19 @@ export interface MoneyWrite {
   clientId: string | null
   /** D-778 '썼어 · 들어왔어' 처럼 시킨 말이 아니면 — 바로 적지 않고 결과 한 장에서 한 번 누르게 한다 */
   ask?: boolean
+  /** D-954 말한 결제 수단('법인카드로 · 현금으로 · 계좌이체로' — 매출 · 비용 화면의 결제 수단 칸 값) · '카드로' 만은 어느 카드인지 몰라 비운다 */
+  payMethod?: 'corp_card' | 'personal_card' | 'transfer' | 'cash' | 'auto'
+}
+
+/** D-954 무엇으로 냈는지 — 매출 · 비용 화면 결제 수단 칸(financeCore PayMethod) 값 */
+const PAY_TAIL = /\s*(?:(?:법인|개인|회사|내)\s*카드|법카|카드|현금|계좌\s*이체|자동\s*이체|이체|(?:카카오|네이버|토스)\s*페이)\s*(?:으로|로)?\s*(?:결제|계산)?\s*[.!~]*$/
+function payMethodOf(t: string): MoneyWrite['payMethod'] | undefined {
+  if (/(?:법인|회사)\s*카드|법카/.test(t)) return 'corp_card'
+  if (/(?:개인|내)\s*카드/.test(t)) return 'personal_card'
+  if (/자동\s*이체/.test(t)) return 'auto'
+  if (/계좌\s*이체|(?<![가-힣])이체(?:로|해서|했)/.test(t)) return 'transfer'
+  if (/현금(?:으로|로|\s*결제|\s*냈|\s*줬|$)/.test(t)) return 'cash'
+  return undefined
 }
 
 /** D-778 적으라는 말은 없지만 돈을 썼다 · 들어왔다는 말(업체 이름이 없을 때만 — 업체 이야기는 그 업체 수금 · 들은 말 길로) */
@@ -249,7 +262,9 @@ export function moneyWrite(text: string, today: string, clients: readonly NamedC
   const namedCost = !told && ids.length === 0 && t.length <= 60 && COST_NAME_ORDER.test(t) && COST_NAME.test(t) && !COST_NAME_NOT.test(t) && !INCOME_CAT.some(([, re]) => re.test(t))
   // D-830 '점심값 2만 원' — 말끝 없이 이름(…비 · …값 · …요금) + 금액뿐인 말도 쓴 돈일 수 있다(한 번 누르게)
   //   D-840 이름이 …비 꼴이 아니어도 쓴 돈 분류 낱말이면('커피 5천 원 · 주유 7만 원')
-  const bareCost = !told && ids.length === 0 && t.length <= 24 && /(?:원|\d\s*만|\d\s*천)\s*$/.test(t) && (COST_NAME.test(t) || COST_CAT.some(([, re]) => re.test(t))) && !COST_NAME_NOT.test(t) && !INCOME_CAT.some(([, re]) => re.test(t))
+  // D-954 '점심 만 이천 원 카드로 · 주유비 5만 원 법인카드' — 끝에 붙인 결제 수단은 떼고 본다(전에는 '원' 으로 안 끝나 아무 일도 안 됐다)
+  const tNoPay = t.replace(PAY_TAIL, '').trim()
+  const bareCost = !told && ids.length === 0 && tNoPay.length <= 24 && /(?:원|\d\s*만|\d\s*천)\s*$/.test(tNoPay) && (COST_NAME.test(t) || COST_CAT.some(([, re]) => re.test(t))) && !COST_NAME_NOT.test(t) && !INCOME_CAT.some(([, re]) => re.test(t))
   // D-840 흔한 말끝('줬어 · 보냈어 · 했어')은 돈 나가는 이름이 있을 때만
   const looseCost = COST_LOOSE.test(t) && (PAY_NOUN.test(t) || COST_NAME.test(t))
   // D-862 '택시비 2만 원 나왔어 · 수리비 30만 원 들었어'
@@ -309,7 +324,8 @@ export function moneyWrite(text: string, today: string, clients: readonly NamedC
   if (!told && name.replace(/\s/g, '').length < 2 && !/^[책밥술차약옷꽃빵물떡쌀귤껌펜]$/.test(name.trim())) return null
   if (name.replace(/\s/g, '').length < 1) name = cost ? '쓴 돈' : '들어온 돈'
   const category = cost ? (COST_CAT.find(([, re]) => re.test(t))?.[0] ?? 'etc') : (INCOME_CAT.find(([, re]) => re.test(t))?.[0] ?? 'etc')
-  return { kind: cost ? 'expense' : 'income', name: name.slice(0, 60), amount, date, category, clientId, ...(told ? {} : { ask: true }) }
+  const payMethod = cost ? payMethodOf(t) : undefined
+  return { kind: cost ? 'expense' : 'income', name: name.slice(0, 60), amount, date, category, clientId, ...(told ? {} : { ask: true }), ...(payMethod ? { payMethod } : {}) }
 }
 
 /* ------------------------------------------------------------------ */
