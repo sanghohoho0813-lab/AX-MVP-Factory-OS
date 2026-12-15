@@ -449,7 +449,9 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
   if (text.length < 2) return null
   // D-780 말에 업체 이름이 없고 고른 업체가 있으면 — 업체 일을 읽는 길잡이에는 그 이름을 앞에 붙여 준다(scoped)
   const named = findClients(text, ctx.clients, ctx.aliases ?? {})
-  const focus = named.length === 0 && ctx.focusClientId ? ctx.clients.find((c) => c.id === ctx.focusClientId) : undefined
+  // D-967 '어제 통화한 업체 어디야 · 골프 얘기한 고객 누구였지' 는 어느 업체냐는 물음 — 고른 업체에 붙이지 않는다(그 업체 주소로 답했다)
+  const whichAsk = /(?:한|했던|하던|던|는|있는|없는)\s*(?:업체|고객|고객사|곳|회사|대표님?)\s*(?:은|는|이|가)?\s*(?:어디|누구|어느)/.test(text)
+  const focus = named.length === 0 && ctx.focusClientId && !whichAsk ? ctx.clients.find((c) => c.id === ctx.focusClientId) : undefined
   const scoped = focus ? `${focus.companyName} ${text}` : text
   // D-857 업체 이름 없이(고른 업체로) 조언을 구한 말('이 업체 다음에 뭐 하면 돼? · 뭐 하면 좋을까')은 남은 일 한 장으로 가로채지 않는다 — 그 업체 자료로 대화가 답한다
   const adviceAsk = (a: { kind: string; heard: string }): boolean => !!focus && a.kind === 'info' && /남은 일$/.test(a.heard) && /(하면|할까|될까|좋을까)/.test(text)

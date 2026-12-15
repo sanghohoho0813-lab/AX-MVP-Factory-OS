@@ -7132,7 +7132,11 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   // 회사 정보 칸을 '뭐였지 · 뭐였더라' 로 물은 말은 업체 한 줄(전화번호 · 연락처가 통화 기록으로 갔다 — D-963 뒤 생긴 것을 바로잡음)
   const kindOf = (q: string) => (planCommand(q, ctx) as { kind: string } | null)?.kind ?? 'null'
   for (const [q, w] of [['다움에너지 담당자 전화번호 뭐였지', 'client'], ['한솔테크 연락처 뭐였지', 'client'], ['한솔테크 담당자 연락처 뭐였더라', 'client'], ['한솔테크 마지막 통화 언제였지', 'history'], ['한솔테크 통화 내용 뭐였지', 'history'], ['이번 주에 몇 군데 다녔어', 'met'], ['한솔테크 보유 인증 뭐였지', 'client'], ['한솔테크 보유 인증 뭐였더라', 'client'], ['받을 돈 뭐였지', 'money'], ['한솔테크 얘기 뭐였지', 'history']] as const) if (kindOf(q) !== w) bad.push(`${q} → ${kindOf(q)} (기대 ${w})`)
-  check(`D-967 이어 묻기 ${pairs.length}쌍 + '뭐였지 · 뭐였더라' 10(예전에 답하던 말은 예전 답 그대로 · 회사 칸은 업체 한 줄) — 기록에서 찾은 뒤 '등산은? · 세무조사는?' 은 찾던 낱말만 바꿔 끼움 · 만난 업체 뒤 '지난주는? · 그저께는?' · 예전 이어 묻기('교통비는?') 그대로`, bad.length === 0, bad.join(' / '))
+  // 고른 업체가 있어도 '어느 업체냐' 는 물음은 그 업체에 붙이지 않는다(그 업체 주소로 답하던 것)
+  const fctx = { today: '2026-12-15', clients: [{ id: 'c3', companyName: '한솔테크(주)' }, { id: 'c5', companyName: '다움에너지' }], nowMin: 600, focusClientId: 'c3' } as never
+  const fk = (q: string) => (planCommand(q, fctx) as { kind: string } | null)?.kind ?? 'null'
+  for (const [q, w] of [['어제 통화한 업체 어디야', 'met'], ['서울에 있는 업체 어디야', 'list'], ['세무조사 받는다던 업체 어디야', 'recall'], ['주소 뭐야', 'client'], ['전화번호 뭐였지', 'client']] as const) if (fk(q) !== w) bad.push(`[고른 업체] ${q} → ${fk(q)} (기대 ${w})`)
+  check(`D-967 이어 묻기 ${pairs.length}쌍 + '뭐였지 · 뭐였더라' 10 + 고른 업체 5(예전에 답하던 말은 예전 답 그대로 · 회사 칸은 업체 한 줄) — 기록에서 찾은 뒤 '등산은? · 세무조사는?' 은 찾던 낱말만 바꿔 끼움 · 만난 업체 뒤 '지난주는? · 그저께는?' · 예전 이어 묻기('교통비는?') 그대로`, bad.length === 0, bad.join(' / '))
 }
 
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)
