@@ -181,7 +181,9 @@ export function clientAsk(text: string, clients: readonly NamedClient[], aliases
   const docTalk = /(서류|등기부|등본|증명서|등록증|명부|재무제표|확인서|인정서|서류함|폴더|파일|계약서|견적서|제안서|사본|신청서|정관|주주명부)/.test(t)
   // D-875 생일 선물 · 축하 글을 묻는 말은 생년월일 한 줄이 아니다(대화로)
   const giftTalk = /(선물|축하|파티|케이크|뭐가\s*좋|뭘\s*(?:드리|보내|사|줄))/.test(t)
-  const fields = FIELD_WORDS.filter(([f, re]) => re.test(t) && !(f === 'revenue' && myMoney) && !(f === 'address' && docTalk) && !(f === 'birth' && giftTalk) && !(f === 'docs' && /(양식|샘플|템플릿|서식|초안)/.test(t)) && !(f === 'docexp' && /(계약|보험|임대|구독|결제|회원|멤버십|도메인)/.test(t)))
+  // D-969 '○○ 대표님 고향 · 출신 · 모교 어디였지' 는 회사 주소가 아니다(사람 이야기 — 기록 · 대화로) · '집 주소' 처럼 주소라고 한 말은 그대로
+  const personalWhere = /(고향|출신|모교|학교|본가|자택|사는\s*곳|사시는\s*곳|살아|사세요|살고)/.test(t) && !/주소/.test(t)
+  const fields = FIELD_WORDS.filter(([f, re]) => re.test(t) && !(f === 'revenue' && myMoney) && !(f === 'address' && (docTalk || personalWhere)) && !(f === 'birth' && giftTalk) && !(f === 'docs' && /(양식|샘플|템플릿|서식|초안)/.test(t)) && !(f === 'docexp' && /(계약|보험|임대|구독|결제|회원|멤버십|도메인)/.test(t)))
   // 모듈 서류('정책자금 서류 뭐 받아야 해')는 그 모듈 준비 이야기 — 대화가 답한다
   if (modules.length && fields.some(([f]) => f === 'docs')) return null
   // D-885 유효기간을 물었으면 서류 한 줄(안 받은 서류 목록)은 같이 내지 않는다 — 물은 것만

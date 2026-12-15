@@ -7131,7 +7131,7 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   for (const [p, q, w] of pairs) if (fu(p, q) !== w) bad.push(`${p} + ${q} → ${fu(p, q)} (기대 ${w})`)
   // 회사 정보 칸을 '뭐였지 · 뭐였더라' 로 물은 말은 업체 한 줄(전화번호 · 연락처가 통화 기록으로 갔다 — D-963 뒤 생긴 것을 바로잡음)
   const kindOf = (q: string) => (planCommand(q, ctx) as { kind: string } | null)?.kind ?? 'null'
-  for (const [q, w] of [['다움에너지 담당자 전화번호 뭐였지', 'client'], ['한솔테크 연락처 뭐였지', 'client'], ['한솔테크 담당자 연락처 뭐였더라', 'client'], ['한솔테크 마지막 통화 언제였지', 'history'], ['한솔테크 통화 내용 뭐였지', 'history'], ['이번 주에 몇 군데 다녔어', 'met'], ['한솔테크 보유 인증 뭐였지', 'client'], ['한솔테크 보유 인증 뭐였더라', 'client'], ['받을 돈 뭐였지', 'money'], ['한솔테크 얘기 뭐였지', 'history']] as const) if (kindOf(q) !== w) bad.push(`${q} → ${kindOf(q)} (기대 ${w})`)
+  for (const [q, w] of [['다움에너지 담당자 전화번호 뭐였지', 'client'], ['한솔테크 연락처 뭐였지', 'client'], ['한솔테크 담당자 연락처 뭐였더라', 'client'], ['한솔테크 마지막 통화 언제였지', 'history'], ['한솔테크 통화 내용 뭐였지', 'history'], ['이번 주에 몇 군데 다녔어', 'met'], ['한솔테크 보유 인증 뭐였지', 'client'], ['한솔테크 보유 인증 뭐였더라', 'client'], ['받을 돈 뭐였지', 'money'], ['한솔테크 얘기 뭐였지', 'history'], ['한솔테크 대표님 고향 어디였지', 'NOTclient'], ['한솔테크 주소 어디였지', 'client'], ['한솔테크 어디 있어', 'client']] as const) if (w === 'NOTclient' ? kindOf(q) === 'client' : kindOf(q) !== w) bad.push(`${q} → ${kindOf(q)} (기대 ${w})`)
   // 고른 업체가 있어도 '어느 업체냐' 는 물음은 그 업체에 붙이지 않는다(그 업체 주소로 답하던 것)
   const fctx = { today: '2026-12-15', clients: [{ id: 'c3', companyName: '한솔테크(주)' }, { id: 'c5', companyName: '다움에너지' }], nowMin: 600, focusClientId: 'c3' } as never
   const fk = (q: string) => (planCommand(q, fctx) as { kind: string } | null)?.kind ?? 'null'
