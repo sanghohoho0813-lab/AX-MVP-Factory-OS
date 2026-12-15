@@ -130,6 +130,19 @@ function planPart(part: string, carry: Carry | null, ctx: PlanContext): Compound
   return null
 }
 
+/**
+ * D-956 '한솔테크 통화 완료하고 다음 주 화요일에 다시 연락 · 세무사 통화 끝냈고 금요일에 다시 전화하기' —
+ * 뒤 마디의 '다시 …' 는 앞 마디의 상대(업체 · 사람)와 하는 일이다. 그 이름을 붙여 혼자서도 같은 뜻이 되게(전에는 '다시 연락' 만 들어갔다).
+ */
+const AGAIN_HEAD = /^((?:(?:오늘|내일|모레|글피|(?:이번|다음|다다음)\s*주|담주|[월화수목금토일]요일|\d{1,2}\s*월\s*\d{1,2}\s*일|\d{1,2}\s*일|오전|오후|저녁|아침|\d{1,2}\s*시(?:\s*반)?)(?:\s*(?:에|쯤|중에|중))?\s*)*)다시\s/
+function withSubject(right: string, left: string, carry: Carry | null, ctx: PlanContext): string {
+  const m = AGAIN_HEAD.exec(right)
+  if (!m || findClients(right, ctx.clients, ctx.aliases ?? {}).length) return right
+  const who = carry?.name ?? /^([가-힣A-Za-z]{2,10})(?=\s|님|랑|하고|와\s|과\s)/.exec(left.replace(/^(?:오늘|어제|방금|아까|지금)\s*/, ''))?.[1] ?? ''
+  if (!who || /^(?:다시|오늘|내일|어제|방금|아까|미팅|통화|전화|연락|상담|회의|그거|이거|할\s*일)$/.test(who)) return right
+  return `${m[1]}${who} ${right.slice(m[1].length)}`.replace(/\s+/g, ' ').trim()
+}
+
 /** verbLimit — 말끝('…고')으로 나눌 수 있는 자리의 끝(그 뒤는 메모에 적을 글이다) */
 function split(text: string, carry: Carry | null, ctx: PlanContext, depth: number, verbLimit: number): CompoundPart[] | null {
   for (const cut of cutsOf(text)) {
@@ -140,9 +153,10 @@ function split(text: string, carry: Carry | null, ctx: PlanContext, depth: numbe
     const names = findClients(left.text, ctx.clients, ctx.aliases ?? {})
     const c = names.length === 1 ? ctx.clients.find((x) => x.id === names[0]) : undefined
     const next: Carry | null = c ? { id: c.id, name: c.companyName } : carry
-    const more = depth < 2 ? split(cut.right, next, ctx, depth + 1, verbLimit - (text.length - cut.right.length)) : null
+    const rightText = withSubject(cut.right, left.text, next, ctx)
+    const more = depth < 2 ? split(rightText, next, ctx, depth + 1, verbLimit - (text.length - cut.right.length)) : null
     if (more) return [left, ...more]
-    const right = planPart(cut.right, next, ctx)
+    const right = planPart(rightText, next, ctx)
     if (right) return [left, right]
   }
   return null

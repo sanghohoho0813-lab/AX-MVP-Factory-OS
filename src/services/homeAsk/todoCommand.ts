@@ -1102,6 +1102,8 @@ export function dutyTodo(text: string, today: string, clients: readonly NamedCli
   // D-941 날짜 없이도 업체 한 곳을 짚은 할 일('대성기계 견적서 보내야 돼 · 한솔테크 전화해야 하는데')은 넣을 할 일 판(오늘 · 한 번 누르게) — 혼잣말 투정과 가르는 표지
   if (duty && (dated || DUTY_FORGET.test(t) || findClients(t, clients, aliases).length === 1)) {
     const head = t.slice(0, duty.index).replace(/\s*(?:하는데|는데)\s*$/, '').trim()
+    // D-956 '이거 내일 해야겠다 · 그거 금요일까지 해야 돼' — 무엇인지 가리키기만 한 말은 넣지 않는다(전에는 '하기' 한 줄이 들어갈 뻔했다)
+    if (/^(?:이거|그거|저거|이것|그것|저것|이건|그건|저건)(?:\s|$)/.test(head) && /^(?:하|해)/.test(duty[1])) return null
     const core = `${head} ${dutyStem(`${duty[1]}야`)}`.replace(/\s+/g, ' ').trim()
     if (core.replace(/\s/g, '').length < 3) return null
     return todoCommand(`${core} 일정에 넣어 줘`, today, clients, aliases, nowMin)

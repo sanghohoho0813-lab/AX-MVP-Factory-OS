@@ -615,7 +615,8 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
     const e2 = todoEditCommand(`${text.replace(/[.!~]+$/, '')} 옮겨 줘`, ctx.today, ctx.clients, ctx.aliases ?? {})
     // '맨 위에 거 · 첫 번째 거' 처럼 자리를 가리킨 말은 낱말이 아니다(찾을 수 없다 — 대화가 받는다)
     const real = e2 ? e2.words.filter((w) => !/^(?:맨|위에?|아래|밑에?|첫|첫째|번째|두|세|둘째|셋째|그|이|저|거|것|건|위|앞|뒤|끝)$/.test(w)) : []
-    if (e2 && e2.action === 'move' && (real.length || e2.clientId)) return { kind: 'todo-edit', cmd: { ...e2, ask: true } }
+    // D-956 '안 한 거 다 내일로 · 밀린 거 다 오늘로' — 낱말이 없어도 무엇인지(밀린 · 안 끝낸 · 오늘 것) 말했으면
+    if (e2 && e2.action === 'move' && (real.length || e2.clientId || (e2.scope !== 'any' && e2.all))) return { kind: 'todo-edit', cmd: { ...e2, ask: true } }
   }
   // 1″′ 여러 업체를 한 번에(D-822) — '고객 한꺼번에 등록하고 싶어' 가 이름이 '한꺼번에' 인 새 업체 창을 열던 것 · 엑셀 목록 붙여넣기 창으로
   if (!named.length && bulkAsk(text) && !negated(text)) return { kind: 'open', path: '/ops/clients?bulk=1', label: '여러 업체 한 번에 등록', heard: '여러 업체 한 번에 등록', toast: '여러 업체 등록 창을 열었어요 — 엑셀에서 목록을 복사해 붙여넣으세요' }

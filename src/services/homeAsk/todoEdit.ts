@@ -22,7 +22,7 @@ export type TodoEditAction = 'done' | 'move' | 'reopen' | 'mark' | 'client' | 'r
 /** D-850 중요 표시 색 — services/todoMarks 의 MarkColor 와 같은 값(길잡이를 가볍게 두려고 여기 한 벌 · 시험이 같은지 본다) */
 export type TodoMarkColor = 'red' | 'orange' | 'blue' | 'green'
 export const TODO_MARK_WORD: Record<TodoMarkColor, string> = { red: '빨강', orange: '주황', blue: '파랑', green: '초록' }
-export type TodoEditScope = 'today' | 'tomorrow' | 'overdue' | 'any'
+export type TodoEditScope = 'today' | 'tomorrow' | 'overdue' | 'undone' | 'any'
 
 export interface TodoEditCommand {
   action: TodoEditAction
@@ -92,7 +92,10 @@ const ALL = /(?:^|\s)(?:다|전부|모두|싹|몽땅|모조리)(?=\s|$)|다\s*(?
 const SCOPE_TODAY = /오늘\s*(?:(?:한|했던|끝낸)\s*)?(?:할\s*일|할일|일정|일|거|것|꺼)(?=\s|$|[은는을를이가도])/
 /** D-849 '내일 할 일 오늘로 당겨 줘 · 내일 할 일 다 모레로' — 내일에 놓인 것만('내일 할 일로 넣어 줘' 같은 넣는 말은 다른 길잡이가 먼저 받는다) */
 const SCOPE_TOMORROW = /내일\s*(?:할\s*일|할일|일정|거|것|꺼)(?=\s|$|[은는을를이가도])/
-const SCOPE_OVERDUE = /(밀린|지난|늦은|못\s*한|안\s*한)\s*(?:할\s*일|할일|일정|일)/
+const SCOPE_OVERDUE = /(?:어제\s*|지난\s*주에?\s*)?(?:밀린|지난|늦은|(?<=어제\s*)(?:못|안)\s*한|(?<=주에?\s*)(?:못|안)\s*한)\s*(?:할\s*일|할일|일정|일|거|것|꺼)(?=\s|$|[은는을를이가도들])|(?:밀린|지난|늦은)\s*(?:할\s*일|할일|일정|일|거|것|꺼)(?=\s|$|[은는을를이가도들])/
+/** D-956 '안 한 거 · 못 한 거 · 아직 안 끝낸 거'(언제 것인지 말하지 않은 것) — 오늘까지 기한인데 안 끝낸 것(밀린 것 + 오늘 것 · 매일 고정은 빼고) · '오늘 안 한 거' 는 오늘 것 */
+const SCOPE_UNDONE = /(?:아직\s*)?(?:못|안)\s*(?:한|끝낸|끝난)\s*(?:할\s*일|할일|일정|일|거|것|꺼)(?=\s|$|[은는을를이가도들])/
+const SCOPE_TODAY_UNDONE = /오늘\s*(?:아직\s*)?(?:못|안)\s*(?:한|끝낸|끝난)\s*(?:할\s*일|할일|일정|일|거|것|꺼)(?=\s|$|[은는을를이가도들])/
 /** 옮길 날 — '내일로 · 금요일로 · 12월 10일로 · 다음 주 화요일로 · 오늘로' (날짜 말 바로 뒤 '(으)로') */
 // D-837 '20일로 · 월말로 · 주말로 · 다음 주 초로 · 한 달 뒤로' 도 옮길 날
 /**
@@ -309,13 +312,13 @@ export function todoEditCommand(text: string, today: string, clients: readonly N
   const days = shiftM ? (shiftM[1] ? ({ 하루: 1, 이틀: 2, 사흘: 3, 나흘: 4 } as Record<string, number>)[shiftM[1]] : shiftM[2] ? Number(shiftM[2]) : shiftM[3] ? Number(shiftM[3]) * 7 : 7) : 0
   if (days < 0 || days > 366) return null
   const shift = shiftM && /당/.test(shiftM[4] ?? '') ? -days : days
-  const said: TodoEditScope = SCOPE_OVERDUE.test(t) ? 'overdue' : SCOPE_TODAY.test(t) ? 'today' : move && SCOPE_TOMORROW.test(t) ? 'tomorrow' : 'any'
+  const said: TodoEditScope = SCOPE_TODAY_UNDONE.test(t) ? 'today' : SCOPE_OVERDUE.test(t) ? 'overdue' : SCOPE_UNDONE.test(t) ? 'undone' : SCOPE_TODAY.test(t) ? 'today' : move && SCOPE_TOMORROW.test(t) ? 'tomorrow' : 'any'
   const all = ALL.test(t) && (said !== 'any' || /할\s*일|할일|일정/.test(t))
   // 찾는 낱말 — 옮길 날 · 날짜 말 · 할 일 낱말 · 시키는 말 · 군말을 뗀 나머지
   let rest = toM ? t.replace(toM[0], ' ') : t
   if (timeM) rest = rest.replace(timeM[0], ' ').replace(/(?:^|\s)(?:시간|시각)(?:을|를|은|는)?(?=\s|$)/g, ' ')
   if (shiftM) rest = rest.replace(shiftM[0], ' ')
-  rest = rest.replace(SCOPE_OVERDUE, ' ').replace(SCOPE_TODAY, ' ')
+  rest = rest.replace(SCOPE_TODAY_UNDONE, ' ').replace(SCOPE_OVERDUE, ' ').replace(SCOPE_UNDONE, ' ').replace(SCOPE_TODAY, ' ')
   if (said === 'tomorrow') rest = rest.replace(SCOPE_TOMORROW, ' ')
   // D-849 '방금 넣은 거 · 마지막에 넣은 할 일' — 낱말이 아니라 가장 최근에 넣은 할 일
   const recentM = RECENT.exec(rest)
@@ -332,7 +335,7 @@ export function todoEditCommand(text: string, today: string, clients: readonly N
   // D-817 무엇인지 · 어느 날인지 말하지 않은 '할 일 다 끝냈어 · 할 일 다 내일로' 는 오늘 것만 — 앞날에 적어 둔 할 일까지 한꺼번에 바꾸지 않는다
   const scope: TodoEditScope = all && said === 'any' && !words.length && !clientId ? 'today' : said
   const target = time ? `${to ? `${dayWord(to, today)} ` : ''}${josa(time, '으로/로')}` : to ? `${dayWord(to, today)}로` : shift ? (shift < 0 ? `${-shift}일 앞으로` : `${shift}일 뒤로`) : '내일로'
-  const what = recent ? '방금 넣은 할 일' : all ? `${scope === 'today' ? '오늘 ' : scope === 'tomorrow' ? '내일 ' : scope === 'overdue' ? '밀린 ' : ''}할 일 모두` : words.length ? `'${words.join(' ')}'` : scope === 'today' ? '오늘 할 일' : scope === 'tomorrow' ? '내일 할 일' : scope === 'overdue' ? '밀린 할 일' : '할 일'
+  const what = recent ? '방금 넣은 할 일' : all ? `${scope === 'today' ? '오늘 ' : scope === 'tomorrow' ? '내일 ' : scope === 'overdue' ? '밀린 ' : scope === 'undone' ? '안 끝낸 ' : ''}할 일 모두` : words.length ? `'${words.join(' ')}'` : scope === 'today' ? '오늘 할 일' : scope === 'tomorrow' ? '내일 할 일' : scope === 'overdue' ? '밀린 할 일' : scope === 'undone' ? '안 끝낸 할 일' : '할 일'
   return { action: move ? 'move' : 'done', words, to, ...(shift ? { shift } : {}), ...(time ? { time } : {}), ...(recent ? { recent: true } : {}), clientId, all, scope, casual, heard: move ? `${what} ${target} ${time ? '바꾸기' : '옮기기'}` : `${what} 끝내기` }
 }
 
@@ -379,6 +382,7 @@ function matchTodo(cmd: TodoEditCommand, entries: readonly JournalEntry[], today
   if (cmd.scope === 'today') open = open.filter((e) => isDailyTodo(e) || dayOf(e) === today)
   else if (cmd.scope === 'tomorrow') open = open.filter((e) => !isDailyTodo(e) && dayOf(e) === plusDay(today, 1))
   else if (cmd.scope === 'overdue') open = open.filter((e) => !isDailyTodo(e) && e.dueDate !== '' && e.dueDate < today)
+  else if (cmd.scope === 'undone') open = open.filter((e) => !isDailyTodo(e) && e.dueDate !== '' && e.dueDate <= today)
   if (cmd.clientId) {
     const name = flat(clientName(cmd.clientId))
     open = open.filter((e) => e.clientId === cmd.clientId || (name.length >= 2 && flat(e.content).includes(name)))

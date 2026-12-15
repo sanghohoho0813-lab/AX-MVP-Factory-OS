@@ -1912,7 +1912,7 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   check(
     "D-831 고객 계정도 같은 길(닫힌 모듈로 가는 마디가 끼면 나누지 않는다) · 메모 뒤에 '그리고' 로 이은 일은 나눈다",
     show('오늘 일정 알려 주고 한솔테크 전화번호도 알려 줘', true) === 'schedule:오늘 일정 알려 줘 | client:한솔테크 전화번호도 알려 줘' && cp('오늘 일정 알려 주고 급여 계산기 열어 줘', true) === null &&
-      show('한솔테크 메모해 줘 대표님 부재중 그리고 내일 다시 전화하기 일정에 넣어 줘') === 'memo:한솔테크 메모해 줘 대표님 부재중 | todo:내일 다시 전화하기 일정에 넣어 줘',
+      show('한솔테크 메모해 줘 대표님 부재중 그리고 내일 다시 전화하기 일정에 넣어 줘') === 'memo:한솔테크 메모해 줘 대표님 부재중 | todo:내일 한솔테크(주) 다시 전화하기 일정에 넣어 줘', // D-956 뒤 마디의 '다시 …' 에 앞 마디의 업체
     [show('오늘 일정 알려 주고 한솔테크 전화번호도 알려 줘', true), show('한솔테크 메모해 줘 대표님 부재중 그리고 내일 다시 전화하기 일정에 넣어 줘')],
   )
 }
@@ -6746,6 +6746,42 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   const span = pl('12월 24일부터 26일까지 휴가 넣어 줘')
   if (!((span?.items ?? span?.cmd?.items ?? []).every((i) => (i as { split?: boolean }).split))) bad.push('기간 일정은 한 번 누르게(split)')
   check(`D-955 말 한마디 다듬기 19(근무 · 기간 일정) ${said.length}가지 — 🔴 '…부터 …까지 휴가'(하루에 '26일까지 휴가' 로) → 날마다 한 줄 · 🔴 '…넣어 줘 30분'(따로 한 줄) → 시각 범위 · '내일 연차야 · 오늘 외근 · 다음 주 내내 출장' · '내일 첫 미팅 어디야'`, bad.length === 0, bad.join(' / '))
+}
+
+// ---------------------------------------------------------------- D-956 말 한마디 다듬기 20(할 일 정리 말)
+{
+  const ctx = { today: '2026-12-14', clients: [{ id: 'c3', companyName: '한솔테크(주)' }], nowMin: 600 } as never
+  const show = (q: string) => {
+    const p = planCommand(q, ctx) as { kind: string; cmd?: { action?: string; words?: string[]; scope?: string; all?: boolean; ask?: boolean }; dayBack?: number } | null
+    if (!p) return 'null'
+    if (p.kind === 'todo-edit') return `할 일 ${p.cmd?.action} ${p.cmd?.scope}${p.cmd?.all ? ' 다' : ''} [${(p.cmd?.words ?? []).join(',')}]${p.cmd?.ask ? ' 한 번' : ''}`
+    return p.kind
+  }
+  const said: [string, string][] = [
+    // 🔴 '어제 · 못 · 안' 이 할 일 낱말로 읽혔다
+    ['어제 못 한 거 오늘로 옮겨 줘', '할 일 move overdue []'],
+    ['밀린 거 다 오늘로 옮겨 줘', '할 일 move overdue 다 []'],
+    ['안 한 거 다 내일로', '할 일 move undone 다 [] 한 번'],
+    ['오늘 안 한 거 다 내일로 옮겨 줘', '할 일 move today 다 []'],
+    // 🔴 무엇인지 가리키기만 한 말이 '하기' 한 줄로
+    ['이거 내일 해야겠다', 'null'],
+    // 메모체 말끝 · 짧은 물음
+    ['견적서 보냄', '할 일 done any [견적서]'],
+    ['세무사 통화함', '할 일 done any [세무사,통화]'],
+    ['오늘 한 거 뭐야', 'week'],
+    // 그대로인 것
+    ['견적서 보낸 거 다 끝났어?', 'null'],
+    ['밀린 일 없어', 'null'],
+  ]
+  const bad = said.filter(([q, w]) => show(q) !== w).map(([q, w]) => `${q} → ${show(q)} (기대 ${w})`)
+  // 이어 말하기 — 뒤 마디의 '다시 …' 에 앞 마디의 상대를 붙인다
+  const cp = compoundParts('한솔테크 통화 완료하고 다음 주 화요일에 다시 연락', ctx)
+  const second = cp?.[1]?.plan as { kind: string; items?: { content: string; date: string; clientId: string | null }[] } | undefined
+  if (!(cp?.[0]?.plan.kind === 'todo-edit' && second?.kind === 'todo' && second.items?.[0]?.content === '한솔테크(주) 다시 연락' && second.items[0].date === '2026-12-22' && second.items[0].clientId === 'c3')) bad.push(`이어 말하기 → ${JSON.stringify(cp?.map((p) => p.text))}`)
+  const cp2 = compoundParts('세무사 통화 끝냈고 다음 주 화요일에 다시 전화하기', ctx)
+  const s2 = cp2?.[1]?.plan as { items?: { content: string }[] } | undefined
+  if (s2?.items?.[0]?.content !== '세무사 다시 전화하기') bad.push(`세무사 → ${JSON.stringify(cp2?.map((p) => p.text))}`)
+  check(`D-956 말 한마디 다듬기 20(할 일 정리) ${said.length}가지 + 이어 말하기 2 — 🔴 '어제 못 한 거 · 안 한 거 다 내일로'(낱말 '어제 · 못 · 안' 으로) → 밀린 · 안 끝낸 할 일 · 🔴 '이거 내일 해야겠다'('하기' 한 줄) → 받지 않음 · '견적서 보냄 · 세무사 통화함' · '…완료하고 다음 주 화요일에 다시 연락' 의 상대`, bad.length === 0, bad.join(' / '))
 }
 
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)
