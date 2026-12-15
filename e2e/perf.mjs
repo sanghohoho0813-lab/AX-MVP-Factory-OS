@@ -14,6 +14,7 @@
  *          F16 · F17 D-943 '내일 첫 일정 몇 시야' → 그날 처음 하나 / '다시 말해 줘' → 방금 답 한 줄을 다시(소리로 한 번)
  *          F18 · F19 D-949 '…잡아 줘 내일 오후 4시'(때를 뒤에) · '○○ 재무제표 다음 주까지 보내 준대' → 기록 판 + 받기 할 일
  *          F20 D-951 '글 보고 온 고객 몇 명이야' · '이번 달 문의 몇 건이야'(영업 관리 유입 경로)
+ *          F26 D-955 '12월 24일부터 26일까지 휴가 넣어 줘' → 날마다 한 줄
  *          F25 D-954 '주유비 5만 원 법인카드' → 결제 수단 칸까지
  *          F24 D-953 '이번 주 몇 편 올렸어' · '오늘 마케팅 뭐 해'
  *          F21 ~ F23 D-952 '○○ 유입 경로 스레드로 적어 줘' · '스레드 보고 문의 온 ○○ 등록해 줘'(유입 경로를 채운 새 잠재고객 창)
@@ -265,6 +266,18 @@ try {
     const payStored = await page.evaluate(() => Object.keys(localStorage).some((k) => { const v = localStorage.getItem(k) || ''; return v.includes('주유비') && v.includes('"payMethod":"corp_card"') }))
     check("F25 D-954 '주유비 5만 원 법인카드'(끝에 결제 수단) → [쓴 돈으로 적기] 한 번 → '쓴 돈으로 적었어요 — 주유비 50,000원' · 결제 수단 법인카드(매출 · 비용 칸에 저장) · AI 0", payAsk && payRow && payStored && ai === 0, { payAsk, payRow, payStored })
     if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'pay-method-390.png') }).catch(() => {})
+    // D-955 '12월 24일부터 26일까지 휴가 넣어 줘' — 전에는 24일 하루에 '26일까지 휴가' 한 줄 → 날마다 한 줄(개인 일정 · 한 번 누르게)
+    await say(page, '12월 24일부터 26일까지 휴가 넣어 줘')
+    const spanOk = await until(page, () => {
+      const rows = [...document.querySelectorAll('[data-testid="home-ask-cmd-item"]')]
+      const want = ['2026-12-24', '2026-12-25', '2026-12-26']
+      return want.every((d) => rows.some((x) => x.getAttribute('data-date') === d && [...x.querySelectorAll('[data-testid="home-ask-cmd-text"]')].some((t) => t.value === '휴가')))
+    }, undefined, 8000)
+    const spanSaved = await page.evaluate(() => document.querySelector('[data-testid="home-ask-cmd"]')?.getAttribute('data-saved') ?? '')
+    check("F26 D-955 '12월 24일부터 26일까지 휴가 넣어 줘' → 넣을 할 일 판 12/24 · 12/25 · 12/26 '휴가' 세 줄(바로 넣지 않음) · AI 0", spanOk && spanSaved === '0' && ai === 0, { spanSaved })
+    if (SHOTS) await page.getByTestId('home-ask-cmd').screenshot({ path: path.join(SHOTS, 'span-vacation-390.png') }).catch(() => {})
+    const cancel4 = page.locator('[data-testid="home-ask-cmd-cancel"]').last()
+    if (await cancel4.isVisible().catch(() => false)) await cancel4.click()
     check("F13 D-940 '10분 뒤에 알려 줘'(할 말 없이) → 오늘 '오전 10시 1n분 알림' 한 줄 · '그 시각에 알림' · AI 0", alarmOk && /그 시각에 알림/.test(alarmHead) && ai === 0, (await journal()).filter((e) => /알림/.test(e.content)))
     await say(page, '이번 주 언제 비어?')
     const fw = await lastCard(page, '이번 주 언제 비어?')

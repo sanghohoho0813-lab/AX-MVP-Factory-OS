@@ -527,6 +527,52 @@ export const repeatLabel = (r: TodoRepeat): string => `${REPEAT_LABEL[r.every]} 
 
 /** 요일을 말한 매주 · 2주마다가 오늘이 그 요일이면 오늘부터(날짜 읽기는 '월요일' 을 다음 주 월요일로 읽는다) */
 const WEEKDAY_OF: Record<string, number> = { 일: 0, 월: 1, 화: 2, 수: 3, 목: 4, 금: 5, 토: 6 }
+
+/**
+ * D-955 '12월 24일부터 26일까지 휴가 · 다음 주 월요일부터 수요일까지 출장' — 시작 날(이미 읽은 날)부터 끝 날까지 날마다 한 줄.
+ * 전에는 시작 날 하루에 '26일까지 휴가' 한 줄만 들어갔다(달력 · 빈 시간 묻기가 나머지 날을 비어 있다고 봤다). 14일까지만 · 한 번 누르게(split).
+ */
+const UNTIL = /(?:(\d{1,2})\s*월\s*)?(\d{1,2})\s*일\s*까지|(?:(?:이번|다음)\s*주\s*)?([월화수목금토일])요일\s*까지/
+function spanUntil(piece: string, content: string, start: string, today: string): { dates: string[]; start: string; content: string } | null {
+  // '…부터 (끝 날)까지' — 끝 날은 '26일 · 1월 2일 · (다음 주) 수요일'
+  const sp = /^(.*?)\s*부터\s*((?:(\d{1,2})\s*월\s*)?(\d{1,2})\s*일|(?:(?:이번|다음)\s*주\s*)?([월화수목금토일])요일)\s*까지/.exec(piece)
+  if (!sp) return null
+  // 시작 날 — '부터' 앞의 날짜 말(없거나 못 읽으면 이미 읽은 날)
+  const head = dateOfTalk(sp[1], today) || start
+  if (!head) return null
+  const [sy, sm, sd] = head.split('-').map(Number)
+  let end = ''
+  if (sp[4]) {
+    let y = sy
+    let mo = sp[3] ? Number(sp[3]) : sm
+    const d = Number(sp[4])
+    if (!sp[3] && d < sd) mo += 1
+    if (sp[3] && mo < sm) y += 1
+    if (mo > 12) {
+      mo -= 12
+      y += 1
+    }
+    const real = new Date(Date.UTC(y, mo - 1, d))
+    if (real.getUTCMonth() !== mo - 1 || real.getUTCDate() !== d) return null
+    end = `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`
+  } else {
+    const wd = WEEKDAY_OF[sp[5]]
+    for (let i = 1; i <= 7; i += 1) {
+      const c = addDays(head, i)
+      if (weekdayOf(c) === wd) {
+        end = c
+        break
+      }
+    }
+  }
+  if (!end || end <= head) return null
+  const dates: string[] = []
+  for (let c = head; c <= end && dates.length <= 14; c = addDays(c, 1)) dates.push(c)
+  if (dates.length > 14) return null
+  // 할 일 글에 남은 끝 날 · '부터'(시작 날만 읽고 끝 날을 글에 남긴 꼴)는 뗀다
+  const rest = content.replace(UNTIL, ' ').replace(/(?:^|\s)부터(?=\s|$)/, ' ').replace(/\s+/g, ' ').trim()
+  return rest ? { dates, start: head, content: rest } : null
+}
 function repeatStart(piece: string, date: string, every: TodoRepeatEvery, today: string): string {
   // '다음 달부터 매달 25일' — 이번 달 날짜로 읽혔으면 다음 달로
   if (every === 'monthly') return /(?:다음\s*달|담달)\s*부터/.test(piece) && date.slice(0, 7) === today.slice(0, 7) ? repeatDates(date, 'monthly', 2)[1] ?? date : date
@@ -594,7 +640,7 @@ export const softTodoSaid = (t: string): boolean => SOFT_DEADLINE.test(t) && !ST
 
 const kindOf = (s: string): TodoKind => (/개인\s*(?:일정|일|적)|개인적으로/.test(s) ? 'personal' : /(?:내|우리)\s*회사/.test(s) ? 'company' : 'work')
 /** D-763 업체가 안 붙은 개인 일(운동 · 병원 · 가족 …)은 개인 일정으로 */
-const PERSONAL_HINT = /(휴가|연차|반차|운동|헬스|필라테스|요가|산책|러닝|조깅|등산|수영|병원|치과|한의원|약\s*먹|가족|아이|애들|생일|기념일|장\s*보기|장보기|미용실|이발|데이트|부모님|어머니|아버지|엄마|아빠)/
+const PERSONAL_HINT = /(휴가|연차|반차|월차|병가|휴무|운동|헬스|필라테스|요가|산책|러닝|조깅|등산|수영|병원|치과|한의원|약\s*먹|가족|아이|애들|생일|기념일|장\s*보기|장보기|미용실|이발|데이트|부모님|어머니|아버지|엄마|아빠)/
 
 /**
  * 말 → 넣을 할 일 줄. 할 일 말이 아니거나 넣을 글이 하나도 없으면 null(대화창이 보통 질문으로 다룬다).
@@ -697,6 +743,17 @@ export function todoCommand(text: string, today: string, clients: readonly Named
     // D-940 '할 일 하나 추가 내일 은행 가기 · 일정 추가: 금요일 3시 세무사 미팅' — 앞에 놓인 '추가' 는 시키는 말(할 일 글이 아니다 — 전에는 '추가 은행 가기' 가 들어갔다)
     // D-943 업체 이름이 앞에 있어도('대성기계 할 일 추가 견적서 보내기' — 전에는 '대성기계 추가 견적서 보내기')
     .replace(/^((?:[^\s]{2,20}\s+)?(?:오늘|내일)?\s*(?:할\s*일|일정|스케줄)\s*(?:하나|한\s*개|두\s*개|좀)?\s*)추가(?:요)?\s*[:,]?\s+(?!해|하)(.{2,})$/, '$1$2 추가해 줘')
+    // D-955 '금요일 오후 2시에 세무사 미팅 넣어 줘 30분 · 1시간 동안' — 시작 시각 + 그 길이를 '오후 2시~2시 반' 으로(전에는 '30분' 이 따로 할 일 한 줄이 됐다)
+    .replace(/^(.*?)((?:(?:오전|오후|아침|저녁|낮|밤)\s*)?(\d{1,2})\s*시(?:\s*(반|(\d{1,2})\s*분))?)(?:에|부터)?(\s.*?)\s*((?:넣어|추가해|잡아|적어|올려)\s*(?:줘요|줘|주세요|줄래))\s+(?:(\d{1,3})\s*분|(\d|한|두|세)\s*시간(\s*반)?)\s*(?:동안|정도|짜리|쯤)?\s*[.!~]*$/, (all, a: string, clock: string, h: string, half: string | undefined, mm: string | undefined, b: string, verb: string, dm: string | undefined, dh: string | undefined, dhalf: string | undefined) => {
+      const startMin = Number(h) * 60 + (half === '반' ? 30 : mm ? Number(mm) : 0)
+      const hours = dh ? ({ 한: 1, 두: 2, 세: 3 } as Record<string, number>)[dh] ?? Number(dh) : 0
+      const dur = dm ? Number(dm) : hours * 60 + (dhalf ? 30 : 0)
+      if (!(dur > 0) || dur > 720) return all
+      const e = startMin + dur
+      const eh = Math.floor(e / 60) > 12 ? Math.floor(e / 60) - 12 : Math.floor(e / 60)
+      const em = e % 60
+      return `${a}${clock}~${eh}시${em === 30 ? ' 반' : em ? ` ${em}분` : ''}${b} ${verb}`
+    })
     // D-949 시키는 말 뒤에 붙인 때('○○ 다음 미팅 잡아 줘 다음 주 화요일 2시') — 때를 앞으로(전에는 때를 버리고 **오늘** 할 일로 바로 들어갔다)
     .replace(/^(.{2,40}?)\s*((?:넣어|추가해|잡아|적어|올려)\s*(?:줘요|줘|주세요|줄래))\s+((?:(?:오늘|내일|모레|글피|(?:다음|이번|다다음)\s*주|담주|[월화수목금토일]요일|오전|오후|저녁|아침|낮|밤|\d{1,2}\s*월|\d{1,2}\s*일|\d{1,2}\s*시(?:\s*반|\s*\d{1,2}\s*분)?)(?:\s*(?:에|까지|쯤|부터))?\s*)+)[.!~]*$/, '$3 $1 $2')
   const src0 = dropSelfTalk(leadTodo(withRelClock(plainWords(said0).replace(/\s+/g, ' ').trim(), nowMin).replace(LEAD_FILLER, '').replace(/^[?,.!~\s]+/, '')))
@@ -809,6 +866,17 @@ export function todoCommand(text: string, today: string, clients: readonly Named
         for (const d of nth) {
           const it: TodoCommandItem = { ...item, content: `${time ? `${time} ` : ''}${plain}`.slice(0, 200), date: d }
           delete it.repeat
+          if (out.some((x) => x.content === it.content && x.date === it.date)) continue
+          out.push(it)
+          if (said !== 'work') ownKind.add(it)
+        }
+        return
+      }
+      // D-955 '…부터 …까지' — 시작 날부터 끝 날까지 날마다 한 줄(한 번 누르게)
+      const upto = daily || item.repeat ? null : spanUntil(piece, content, start, today)
+      if (upto) {
+        for (const d of upto.dates) {
+          const it: TodoCommandItem = { ...item, content: `${time ? `${time} ` : ''}${upto.content}`.slice(0, 200), date: d, split: true }
           if (out.some((x) => x.content === it.content && x.date === it.date)) continue
           out.push(it)
           if (said !== 'work') ownKind.add(it)
@@ -947,16 +1015,22 @@ export function todoDayLabel(it: Pick<TodoCommandItem, 'date' | 'daily'>, today:
  * 시킨 말이 아니므로 바로 넣지 않는다 — 부르는 쪽이 '이렇게 넣을게요' 판으로 한 번 누르게 한다.
  */
 // D-946 '내일 아침 9시 은행 · 다음 주 수요일 2시 세무사' — 들를 곳 · 만날 전문가로 끝나는 약속도
-const BARE_TAIL = /(?:미팅|방문|통화|상담|회의|식사|점심|저녁|약속|마감|제출|면담|교육|세미나|강의|촬영|출장|발송|납부|신고|발표|접수|전화|연락|은행|병원|치과|약국|세무서|구청|시청|법원|등기소|공항|회식|세무사|노무사|회계사|법무사|변호사|(?:하|보내|받|내|쓰|만들|챙기|올리|찍|읽|끝내|넘기|뽑|넣|고치|바꾸|가|보)기)$/
+const BARE_TAIL = /(?:미팅|방문|통화|상담|회의|휴가|연차|반차|월차|외근|재택(?:\s*근무)?|병가|휴무|조퇴|워크숍|식사|점심|저녁|약속|마감|제출|면담|교육|세미나|강의|촬영|출장|발송|납부|신고|발표|접수|전화|연락|은행|병원|치과|약국|세무서|구청|시청|법원|등기소|공항|회식|세무사|노무사|회계사|법무사|변호사|(?:하|보내|받|내|쓰|만들|챙기|올리|찍|읽|끝내|넘기|뽑|넣|고치|바꾸|가|보)기)$/
 const BARE_NOT = /(\?|언제|뭐|무엇|몇|어디|누구|왜|얼마|어떻게|어때|있어|없어|했|됐|였|한대|된대|더라|던데|같아|할까|하자|할게|갈게|올게|취소|줘|주세요|라고|다고|냐고|자고)/
 // D-946 '오후 2시 반 대성기계 방문'(때 말 + 시각으로 시작 — 오늘) · '2시간 뒤에 회의' 도
 const BARE_DATE = /(오늘|내일|모레|글피|[월화수목금토일]요일|\d{1,2}\s*월\s*\d{1,2}\s*일|\d{1,2}\s*\/\s*\d{1,2}|\d+\s*(?:일|주)\s*(?:뒤|후)|다음\s*달\s*\d{1,2}\s*일|^(?:오전|오후|저녁|아침|낮|밤)\s*\d{1,2}\s*시|\d{1,2}\s*(?:시간|분)\s*(?:뒤|후)(?:에)?\s)/
 export function bareTodo(text: string, today: string, clients: readonly NamedClient[] = [], aliases: Readonly<Record<string, string>> = {}, nowMin?: number): TodoCommandItem[] | null {
-  const t0 = String(text ?? '').replace(/\s+/g, ' ').trim().replace(LEAD_FILLER, '').replace(/[.!~]+$/, '').trim()
+  const t00 = String(text ?? '').replace(/\s+/g, ' ').trim().replace(LEAD_FILLER, '').replace(/[.!~]+$/, '').trim()
+  // D-955 근무 말('내일 연차야 · 이번 주 금요일 휴가 · 오늘 외근 · 다음 주 내내 출장이야') — '…야' 를 떼고 · '(이번 · 다음) 주 내내' 는 그 주 평일(오늘부터 · 월요일부터 금요일까지)
+  const t0 = t00
+    .replace(/(휴가|연차|반차|월차|외근|출장|재택(?:\s*근무)?|병가|휴무|조퇴|워크숍)\s*(?:이야|야|예요|이에요|입니다|임|이라서|이라)$/, '$1')
+    .replace(/^이번\s*주\s*(?:내내|동안|전부)\s+/, '오늘부터 금요일까지 ')
+    .replace(/^다음\s*주\s*(?:내내|동안|전부)\s+/, '다음 주 월요일부터 금요일까지 ')
   // D-943 날짜를 맨 뒤에 둔 말('대성기계 견적서 보내기 내일 · 세무사 미팅 금요일 · 견적서 제출 금요일까지') — 날짜를 앞으로 옮겨 같은 길로
   const tail = /^(.{3,30}?)\s+((?:(?:이번|다음)\s*주\s*)?[월화수목금토일]요일|오늘|내일|모레|글피|\d{1,2}\s*월\s*\d{1,2}\s*일|\d{1,2}\s*\/\s*\d{1,2})(까지)?$/.exec(t0)
   const t = tail && BARE_TAIL.test(tail[1]) && !BARE_DATE.test(tail[1]) ? `${tail[2]}${tail[3] ?? ''} ${tail[1]}` : t0
-  if (t.length < 6 || t.length > 40) return null
+  // D-955 '오늘 외근 · 내일 연차' 처럼 다섯 글자 근무 말도
+  if (t.length < (/(?:휴가|연차|반차|월차|외근|출장|재택|병가|휴무|조퇴)$/.test(t) ? 5 : 6) || t.length > 40) return null
   // D-837 느슨한 날짜 말('20일 한솔테크 미팅 · 월말 결산 미팅')로 시작한 말도 — 맨 앞에 있을 때만(가운데의 '3일' 은 날 수일 수 있다)
   const loose = new RegExp(`^(?:${LOOSE_DATE.source})`).test(t)
   if ((!BARE_DATE.test(t) && !loose) || !BARE_TAIL.test(t) || BARE_NOT.test(t) || VERB.test(t) || TARGET.test(t)) return null

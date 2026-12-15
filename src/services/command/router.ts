@@ -350,7 +350,9 @@ function planSpoken(raw: string, ctx: PlanContext): CommandPlan | null {
   //   어느 업체냐는 물음('계약한 업체 어디야 · 서류 덜 받은 곳 어디야')도 그대로.
   // D-868 순위를 묻는 말('가장 오래된 미수금 어디야 · 가장 최근 계약 어디야')의 '어디' 는 화면이 아니라 업체다
   const ranks = plan?.kind === 'list' && plan.ask.key === 'rank'
-  if (plan && !ranks && WHERE_SCREEN.test(said) && !WHICH_CLIENT.test(said) && WHERE_DROP.has(plan.kind) && findClients(said, ctx.clients, ctx.aliases ?? {}).length === 0 && !ctx.focusClientId) return null
+  // D-955 '내일 첫 미팅 어디야 · 다음 약속 어디야' 의 '어디' 는 약속 자리다(화면이 아니다)
+  const apptWhere = plan?.kind === 'schedule' && /(?:첫|마지막|다음)\s*(?:미팅|약속|일정|방문)/.test(said)
+  if (plan && !ranks && !apptWhere && WHERE_SCREEN.test(said) && !WHICH_CLIENT.test(said) && WHERE_DROP.has(plan.kind) && findClients(said, ctx.clients, ctx.aliases ?? {}).length === 0 && !ctx.focusClientId) return null
   // '○○ 봅시다 · 볼까요' 는 한 장으로 답하는 물음으로 읽힐 때만(만나자는 말일 수 있다 — 화면을 열거나 무엇을 바꾸지 않는다)
   if (!plan) {
     for (const alt of lookForms(said)) {
