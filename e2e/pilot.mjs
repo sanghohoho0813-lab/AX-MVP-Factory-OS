@@ -18,6 +18,7 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { openTools } from './pageTools.mjs'
+import { chunkAlias } from '../scripts/chunkAlias.mjs'
 import { openMkEntryFolds } from './support/mkOpen.mjs'
 
 const SHOTS = process.argv[2] ?? ''
@@ -339,7 +340,8 @@ try {
     })
     await lp.goto(`${BASE}/login`, { waitUntil: 'networkidle' })
     await lp.waitForTimeout(800)
-    const heavyRe = /^(AppShell|Sidebar|clientInsights|TodayCommandCenterPage|taxCalc|salesEngine)-/
+    // D-957 조각 이름은 별명 — 같은 함수로 무거운 조각 이름을 바꿔 찾는다
+    const heavyRe = new RegExp(`^(${['AppShell', 'Sidebar', 'clientInsights', 'TodayCommandCenterPage', 'taxCalc', 'salesEngine'].map(chunkAlias).join('|')})-`)
     const guest = { n: got.length, heavy: got.filter((f) => heavyRe.test(f)) }
     check(
       '로그인 화면(D-590): 받는 스크립트 40개 이하 · 앱 뼈대 · 판정 규칙 조각은 받지 않음 · 로그인 칸이 보임',
@@ -351,7 +353,7 @@ try {
     await lp.evaluate((ref) => localStorage.setItem(`sb-${ref}-auth-token`, '{}'), REF)
     await lp.goto(`${BASE}/login`, { waitUntil: 'networkidle' })
     await lp.waitForTimeout(800)
-    check('로그인해 둔 브라우저(D-590): 앱 뼈대를 미리 받음(AppShell 조각)', got.some((f) => /^AppShell-/.test(f)), { n: got.length })
+    check('로그인해 둔 브라우저(D-590): 앱 뼈대를 미리 받음(AppShell 조각)', got.some((f) => f.startsWith(`${chunkAlias('AppShell')}-`)), { n: got.length })
     check('로그인 화면(D-594): 평소 브라우저에서는 앱 안 안내가 없음', (await lp.getByTestId('inapp-notice').count()) === 0)
     await lc.close()
     // D-594 카카오톡으로 받은 주소를 누르면 카카오톡 안 브라우저에서 열린다 — 로그인 화면이 알려 주고 바깥 브라우저로 여는 길을 준다

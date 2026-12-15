@@ -65,8 +65,6 @@ export interface ToolDefinition {
   status: ToolStatus
   /** status 'moved' 일 때 옮겨 간 곳 */
   movedTo?: { path: string; label: string }
-  /** 어디서 가져왔는가 — 원본 저장소·브랜치. 도구함 카드 아래에 작게 적는다 */
-  origin?: string
   /**
    * 검색에서 이 도구를 부르는 다른 말 (D-89).
    * 대표는 "부채비율" 을 찾지 "크레탑 분석기" 를 찾지 않는다. 이름에 없는 말을 여기 적어 둔다.
@@ -140,7 +138,6 @@ export const TOOLS: ToolDefinition[] = [
     path: '/tools/tax',
     icon: Calculator,
     status: 'live',
-    origin: '기업지원단 배포 HTML',
     keywords: '계산기 퇴직금 퇴직소득 상속 증여 가지급금 주식 양수도 급여 세금',
     recommendedDocs: ['corporateRegistry'],
     sections: [
@@ -155,7 +152,6 @@ export const TOOLS: ToolDefinition[] = [
     path: '/tools/startup-tax',
     icon: Sparkles,
     status: 'live',
-    origin: 'startup-tax-checker',
     keywords: '창업 감면 세액감면 청년창업 과밀억제권역 조특법 창업중소기업',
     requiredDocs: ['businessRegistration'],
     recommendedDocs: ['corporateRegistry'],
@@ -172,7 +168,6 @@ export const TOOLS: ToolDefinition[] = [
     path: '/tools/cretop',
     icon: LineChart,
     status: 'live',
-    origin: 'corp-consult-sales-os · cretop-engine',
     keywords: '재무제표 신용평가 부채비율 유동비율 이자보상배수 기업보고서 재무분석',
     requiredDocs: ['cretopReport'],
     recommendedDocs: ['financialStatements'],
@@ -190,7 +185,6 @@ export const TOOLS: ToolDefinition[] = [
     path: '/tools/employment',
     icon: Users,
     status: 'live',
-    origin: 'git-test · kind-cori (고용지원금 매니저 Pro)',
     keywords: '지원금 장려금 채용 청년 고용보험 명부 엑셀 4대보험 일자리도약',
     requiredDocs: ['payrollRoster'],
     recommendedDocs: ['businessRegistration'],
@@ -215,7 +209,6 @@ export const TOOLS: ToolDefinition[] = [
     path: '/tools/labcare',
     icon: FlaskConical,
     status: 'live',
-    origin: 'corp-consult-sales-os · LabCare 브랜치',
     keywords: '연구소 부설연구소 기업부설연구소 연구전담 세액공제 활동조사 변경신고',
     requiredDocs: ['businessRegistration'],
     recommendedDocs: ['corporateRegistry'],
@@ -245,7 +238,6 @@ export const TOOLS: ToolDefinition[] = [
     path: '/tools/policy-funding',
     icon: Landmark,
     status: 'live',
-    origin: 'policy-funding-os',
     keywords: '정책자금 융자 보증 기술보증 신용보증 중진공 소진공 대출 자금',
     requiredDocs: ['businessRegistration', 'financialStatements'],
     recommendedDocs: ['smeCertificate', 'corporateRegistry', 'healthInsurance'],
@@ -266,7 +258,6 @@ export const TOOLS: ToolDefinition[] = [
     // D-118: 영업 관리(D-114~117)로 다 옮겼다 — 목차에서 내리고 예전 기록 보기용으로만 남긴다
     status: 'moved',
     movedTo: { path: '/sales/board', label: '영업 › 영업 관리' },
-    origin: 'corp-consult-sales-os · main (법인컨설팅 세일즈 OS)',
     keywords: '영업 미팅 대본 상담 전략 가격표 제안 컨설팅 상품',
     recommendedDocs: ['cretopReport'],
     sections: [
@@ -294,7 +285,6 @@ export const TOOLS: ToolDefinition[] = [
     path: '/tools/cert-os',
     icon: BadgeCheck,
     status: 'live',
-    origin: 'MIRAE 기업인증 Core (src/certification)',
     keywords: '기업인증 이노비즈 메인비즈 벤처 연구소 ISO 9001 14001 45001 자가진단 현장평가 실사 갱신',
     requiredDocs: ['businessRegistration'],
     recommendedDocs: ['financialStatements', 'smeCertificate'],
@@ -315,7 +305,6 @@ export const TOOLS: ToolDefinition[] = [
     path: '/tools/homepage',
     icon: Globe,
     status: 'live',
-    origin: 'D-202 — 블록 구성 방식만 참고(식스샵 분해) · 자체 구현',
     keywords: '홈페이지 웹사이트 랜딩페이지 블록 사이트 만들기 HTML 내려받기 홈페이지 파일 사업자 정보',
     recommendedDocs: ['businessRegistration'],
     sections: [{ key: 'build', label: '만들기', icon: LayoutTemplate, hint: '블록 · 꾸밈 · 점검 · PC/휴대폰 미리보기 · 내려받기' }],
@@ -328,7 +317,6 @@ export const TOOLS: ToolDefinition[] = [
     path: '/tools/content',
     icon: PenLine,
     status: 'live',
-    origin: 'D-203 — 콘텐츠 생성 흐름만 참고(검증된 방법 분석) · 규칙 + 업종 견본으로 자체 구현',
     keywords: '홍보 마케팅 블로그 글 인스타 카드뉴스 쇼츠 릴스 유튜브 대본 기획 썸네일 카톡 채널 소식 플레이스 소개글 키워드 해시태그',
     recommendedDocs: ['businessRegistration'],
     sections: [{ key: 'build', label: '만들기', icon: PenLine, hint: '먼저 만들 것 · 형식 · 키워드 · 주제 · 보관함' }],
@@ -367,7 +355,7 @@ export function searchTools(query: string): ToolDefinition[] {
   const q = query.trim().toLowerCase()
   if (!q) return usable
   return usable.filter((t) =>
-    `${t.label} ${t.desc} ${t.navHint ?? ''} ${t.keywords ?? ''} ${t.key} ${t.origin ?? ''}`.toLowerCase().includes(q),
+    `${t.label} ${t.desc} ${t.navHint ?? ''} ${t.keywords ?? ''} ${t.key}`.toLowerCase().includes(q),
   )
 }
 

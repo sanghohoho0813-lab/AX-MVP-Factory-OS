@@ -80,6 +80,7 @@ import type { Organization } from '../../types/domain'
 import { buildClientSchedule, SCHEDULE_KIND_LABEL } from '../../services/clientOpsSchedule'
 import { roundDeadlines } from '../employment/lib/toolDeadlines'
 import { changeDeadlines, surveyDeadlineDate } from '../labcare/lib/toolDeadlines'
+import { TOOL_ORIGINS } from '../../config/toolOrigins'
 import { sectionAccent, TOOLS, liveTools, plannedTools, reviewTools, searchTools, toolOf, toolsNeeding } from '../../config/toolRegistry'
 import { missingDocsForTools, missingDocsText, missingReason, toolReadiness } from '../../services/toolReadiness'
 import { ageOf, businessTypeOf, clientFacts, employeeCountOf, industryValueOf, prefilledText, yearsInBusiness } from '../shared/clientPrefill'
@@ -590,7 +591,7 @@ function check(name: string, cond: boolean, detail?: string): void {
   check('도구목록: 쓸 수 있는 도구 9개 (세금·창업감면·크레탑·고용지원금·연구소·정책자금·기업인증 D-170·홈페이지 만들기 D-202·홍보 글 만들기 D-203)', liveTools().length === 9, liveTools().map((t) => t.key).join())
   check('도구목록: 검토중 0개 · 옮겨 감 1개(영업 도구 모음 → 영업 관리, D-118) · 자리만 0개(기업인증이 들어왔다, D-170)', reviewTools().length === 0 && TOOLS.filter((t) => t.status === 'moved').length === 1 && plannedTools().length === 0)
   check('도구목록: 키가 겹치지 않는다', new Set(TOOLS.map((t) => t.key)).size === TOOLS.length)
-  check('도구목록: 옮겨 온 것은 원본을 적는다', TOOLS.filter((t) => t.status !== 'planned').every((t) => !!t.origin))
+  check('도구목록: 옮겨 온 것은 원본을 적는다(D-957 — 화면 묶음 밖 toolOrigins)', TOOLS.filter((t) => t.status !== 'planned').every((t) => !!TOOL_ORIGINS[t.key]))
   check('도구목록: toolOf 로 찾는다', toolOf('cretop')?.path === '/tools/cretop' && toolOf('nope') === undefined)
 
   // 검색 (D-89) — 대표는 도구 이름이 아니라 하고 싶은 일로 찾는다

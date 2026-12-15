@@ -6,6 +6,7 @@
  *
  *   node e2e/modules.mjs http://localhost:4390
  */
+import { chunkPattern } from '../scripts/chunkAlias.mjs'
 import { chromium } from 'playwright'
 import { seedScript } from './seed.mjs'
 import { tmpdir } from 'node:os'
@@ -107,7 +108,8 @@ for (const [w, h, mob] of [[1440, 900, false], [390, 844, true]]) {
   const page = await ctx.newPage()
   await page.goto(BASE + '/', { waitUntil: 'networkidle' })
   await page.evaluate(seedScript())
-  const cut = /CretopPage-[^/]*\.js$/
+  // D-957 조각 이름은 별명(scripts/chunkAlias.mjs) — 같은 함수로 찾는다
+  const cut = chunkPattern('CretopPage')
   await page.route(cut, (route) => route.abort())
   // 새로고침은 '페이지 읽기(load)' 로 센다 — 목차 이동(주소만 바뀜)은 세지 않는다
   let loads = 0
@@ -597,7 +599,7 @@ for (const vp of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
   })
   await page.goto(BASE + '/', { waitUntil: 'networkidle' })
   // 모든 화면이 먼저 받는 첫 파일(index-*.js)에 샘플 체험 준비 코드·안내창이 없다 (전에는 862KB 중 약 230KB 가 이것이었다)
-  const entry = seen.find((r) => /\/assets\/index-[^/]*\.js$/.test(r.url))
+  const entry = seen.find((r) => chunkPattern('index').test(r.url))
   check('첫 파일: 받았다(시험이 제 구실을 하는지)', !!entry && entry.text.length > 1000, entry && entry.url)
   check('첫 파일: 샘플 체험 준비 코드(작업실 서비스 묶음)가 없다', !!entry && !entry.text.includes('시연용 진단 질문을 찾을 수 없습니다'))
   check('첫 화면: 샘플 체험 준비 코드를 아예 받지 않는다', !seen.some((r) => r.text.includes('시연용 진단 질문을 찾을 수 없습니다')))

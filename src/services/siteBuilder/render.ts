@@ -531,7 +531,7 @@ details p{margin-top:12px;color:var(--muted);padding-left:22px}
 .ft p{margin-top:4px}
 .ft .sep{opacity:.4;margin:0 8px;font-style:normal}
 .ft .copy{margin-top:20px;opacity:.7}
-/* D-207 첫 화면 사진 가득 */
+/* 첫 화면 사진 가득 */
 .hero.photo{min-height:min(86vh,760px);display:flex;align-items:center;background-color:var(--ht);background-size:cover;background-position:center;padding:120px 0}
 .hero.photo::before{content:'';position:absolute;inset:0;background:linear-gradient(90deg,rgba(8,12,22,.82) 0%,rgba(8,12,22,.6) 48%,rgba(8,12,22,.18) 100%)}
 .hero.photo .w{position:relative;z-index:1;width:100%}
@@ -541,7 +541,7 @@ details p{margin-top:12px;color:var(--muted);padding-left:22px}
 .hero.photo .btn.line{background:rgba(255,255,255,.1);color:#fff;border-color:rgba(255,255,255,.55)}
 .hero.photo .chips li{background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.28);color:#fff}
 .hero.photo .chips li span{color:rgba(255,255,255,.75)}
-/* D-207 구역 바탕 */
+/* 구역 바탕 */
 section.bg-white{background:#fff}
 section.bg-gray{background:#f5f6f8}
 section.bg-tint{background:var(--soft)}
@@ -555,7 +555,7 @@ section.bg-dark{background:var(--fb);color:#fff}
 .bg-brand .rows em,.bg-dark .rows em,.bg-brand .timeline b,.bg-dark .timeline b,.bg-brand .zt em,.bg-dark .zt em{color:#fff}
 .bg-brand .timeline,.bg-dark .timeline{border-left-color:rgba(255,255,255,.3)}
 .bg-brand .timeline li::before,.bg-dark .timeline li::before{background:#fff;box-shadow:none}
-/* D-207 사진 모음 */
+/* 사진 모음 */
 .gal{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px}
 .gm{aspect-ratio:var(--ar,4/3);border-radius:var(--rc);overflow:hidden;background:var(--soft);border:1px solid var(--line)}
 .gm img{width:100%;height:100%;object-fit:cover}
@@ -571,19 +571,19 @@ section.bg-dark{background:var(--fb);color:#fff}
 .zt em{display:block;font-style:normal;font-weight:800;font-size:15px;letter-spacing:.08em;color:var(--p);margin-bottom:12px}
 .zt h3{font-size:26px;margin-bottom:12px}
 .zt p{color:var(--muted)}
-/* D-207 고객 후기 */
+/* 고객 후기 */
 .revs{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:22px}
 .rev{background:#fff;border:1px solid var(--line);border-radius:var(--rc);padding:30px 28px;display:flex;flex-direction:column;gap:14px}
 .qm{font-size:54px;line-height:.6;color:var(--p);font-weight:800;height:24px}
 .rev blockquote{font-size:17px;line-height:1.75}
 .rev figcaption{margin-top:auto;padding-top:14px;border-top:1px solid var(--line);display:flex;flex-direction:column}
 .rev figcaption span{color:var(--muted);font-size:14px}
-/* D-207 거래처 로고 */
+/* 거래처 로고 */
 .logos{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:14px}
 .logos li{display:grid;place-items:center;min-height:92px;padding:18px 20px;background:#fff;border:1px solid var(--line);border-radius:var(--rc);text-align:center;font-weight:700}
 .logos img{max-height:48px;width:auto;object-fit:contain}
 .logos.gray img{filter:grayscale(1);opacity:.75}
-/* D-207 연락처 단추 · 휴대폰 아래 고정 단추 */
+/* 연락처 단추 · 휴대폰 아래 고정 단추 */
 .cbtns{display:flex;flex-wrap:wrap;gap:10px;margin-top:24px}
 .cbtns .btn.ghost{margin-top:0}
 .btn.kakao{background:#fee500;color:#191919;box-shadow:none}

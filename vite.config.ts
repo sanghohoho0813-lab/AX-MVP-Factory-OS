@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
+import { chunkAlias } from './scripts/chunkAlias.mjs'
 
 /**
  * L-9 · D-609 상담 신청 공개 화면(/ask/<12자리>) · L-41 · D-652 서류 올리기(/up/<20자리>) 전용 첫 쪽 — 빌드가 끝나면 index.html 을 그대로 복사해 머리말만 바꾼 ask.html 을 둔다.
@@ -73,7 +74,38 @@ function askHtml(): Plugin {
   }
 }
 
+// D-957 배포한 index.html 에 개발 메모(HTML 주석 · 안쪽 스크립트 주석)를 남기지 않는다 — 결정 번호 · 화면 구조 설명이 그대로 보였다.
+//   원본 index.html 의 주석은 그대로 둔다(사람이 읽는 기록) · 빌드한 것에서만 뺀다.
+function stripHtmlNotes(): Plugin {
+  return {
+    name: 'strip-html-notes',
+    apply: 'build',
+    transformIndexHtml: {
+      order: 'post',
+      handler: (html) =>
+        html
+          .replace(/<!--[\s\S]*?-->\s*/g, '')
+          .replace(/(<script\b[^>]*>)([\s\S]*?)(<\/script>)/g, (_m, open: string, body: string, close: string) => `${open}${body.replace(/\/\*[\s\S]*?\*\/\s*/g, '')}${close}`),
+    },
+  }
+}
+
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react(), tailwindcss(), askHtml()],
+  plugins: [react(), tailwindcss(), stripHtmlNotes(), askHtml()],
+  build: {
+    // D-957 배포본에 원본 소스 지도를 내보내지 않는다(기본값이지만 바뀌지 않게 적어 둔다) · 조각 파일 이름은 모듈 이름 대신 별명(scripts/chunkAlias.mjs)
+    sourcemap: false,
+    rolldownOptions: {
+      output: {
+        entryFileNames: (c) => `assets/${chunkAlias(c.name)}-[hash].js`,
+        chunkFileNames: (c) => `assets/${chunkAlias(c.name)}-[hash].js`,
+        // 화면 조각에 딸린 CSS 도 조각 이름(예: 업무 화면 이름)을 드러내지 않게 — 글꼴 · 그림은 이름 그대로
+        assetFileNames: (a) => {
+          const first = a.names?.[0] ?? ''
+          return first.endsWith('.css') ? `assets/${chunkAlias(first.replace(/\.css$/, ''))}-[hash][extname]` : 'assets/[name]-[hash][extname]'
+        },
+      },
+    },
+  },
 })

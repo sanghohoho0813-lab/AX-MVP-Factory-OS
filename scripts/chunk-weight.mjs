@@ -10,6 +10,7 @@
  */
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { gzipSync } from 'node:zlib'
+import { chunkAlias } from './chunkAlias.mjs'
 
 const root = process.argv[2] ?? 'dist'
 const DIR = `${root}/assets/`
@@ -28,7 +29,14 @@ for (const f of files) {
   deps[f] = [...s].filter((x) => src[x] !== undefined)
 }
 const find = (re) => files.filter((f) => re.test(f))
-const short = (f) => f.replace(/-[\w-]{8}\.js$/, '')
+// D-957 조각 이름은 별명(chunkAlias) — 아는 이름은 되돌려 보여 준다(밖에서는 이 표가 없다).
+const KNOWN = ['index', 'SupabaseApp', 'LocalApp', 'AppShell', 'TodayCommandCenterPage', 'OperationsHubPage', 'OpsCalendarPage', 'ThreadsPage', 'GuidePage', 'SettingsPage']
+const NAME_OF = Object.fromEntries(KNOWN.map((n) => [chunkAlias(n), n]))
+const at = (name) => new RegExp(`^${chunkAlias(name)}-`)
+const short = (f) => {
+  const head = f.replace(/-[\w-]{8}\.js$/, '')
+  return NAME_OF[head] ?? head
+}
 const closure = (roots) => {
   const seen = new Set()
   const st = [...roots]
@@ -57,23 +65,24 @@ function step(label, re, { keep = true } = {}) {
 }
 
 console.log(`받는 양(${root}) — 위에서부터 차례로 더 받는 것\n`)
-step('첫 조각', /^index-/)
-const cloud = find(/^SupabaseApp-/).length > 0
-if (cloud) step('로그인 화면까지', /^SupabaseApp-/)
-else step('앱 틀(로컬 방식)', /^LocalApp-/)
+step('첫 조각', at('index'))
+const cloud = find(at('SupabaseApp')).length > 0
+if (cloud) step('로그인 화면까지', at('SupabaseApp'))
+else step('앱 틀(로컬 방식)', at('LocalApp'))
 console.log(`${'  ↳ 여기까지'.padEnd(26)} 압축 ${total}KB${cloud ? ' (로그인 화면)' : ''}`)
-step('앱 뼈대(메뉴 · 머리줄)', /^AppShell-/)
+step('앱 뼈대(메뉴 · 머리줄)', at('AppShell'))
 // D-649 뼈대가 함께 기다리는 조각 — 빌드된 뼈대 받기(app/shellChunks)의 Promise.all([...]) 안에 AppShell 과 같이 든 것.
 //   예전 판은 여기를 세지 않아 '앱 뼈대' 숫자가 실제로 기다리는 양보다 작게 나왔다(모듈 대화창 틀 · 그 아래 규칙들).
 function shellCompanions() {
   for (const f of files) {
     const s = src[f]
-    const at = s.search(/import\([`'"]\.\/AppShell-/)
-    if (at < 0) continue
-    const open = s.lastIndexOf('Promise.all([', at)
-    const close = s.indexOf(']).then(', at)
-    if (open < 0 || close < 0 || at - open > 400) continue
-    const names = [...s.slice(open, close).matchAll(/import\([`'"]\.\/([^`'"]+\.js)[`'"]\)/g)].map((m) => m[1]).filter((n) => !/^AppShell-/.test(n) && src[n] !== undefined)
+    const shell = chunkAlias('AppShell')
+    const pos = s.search(new RegExp(`import\\([\`'"]\\./${shell}-`))
+    if (pos < 0) continue
+    const open = s.lastIndexOf('Promise.all([', pos)
+    const close = s.indexOf(']).then(', pos)
+    if (open < 0 || close < 0 || pos - open > 400) continue
+    const names = [...s.slice(open, close).matchAll(/import\([`'"]\.\/([^`'"]+\.js)[`'"]\)/g)].map((m) => m[1]).filter((n) => !at('AppShell').test(n) && src[n] !== undefined)
     return names
   }
   return []
@@ -83,12 +92,12 @@ if (companions.length) step('뼈대와 함께 기다리는 틀', new RegExp(`^($
 console.log(`${'  ↳ 여기까지'.padEnd(26)} 압축 ${total}KB (어느 화면이든 로그인 뒤 꼭 받는 양)\n`)
 const base = total
 for (const [label, re] of [
-  ['오늘', /^TodayCommandCenterPage-/],
-  ['고객 관리', /^OperationsHubPage-/],
-  ['일정', /^OpsCalendarPage-/],
-  ['스레드', /^ThreadsPage-/],
-  ['사용법 안내', /^GuidePage-/],
-  ['설정', /^SettingsPage-/],
+  ['오늘', at('TodayCommandCenterPage')],
+  ['고객 관리', at('OperationsHubPage')],
+  ['일정', at('OpsCalendarPage')],
+  ['스레드', at('ThreadsPage')],
+  ['사용법 안내', at('GuidePage')],
+  ['설정', at('SettingsPage')],
 ]) {
   const extra = step(`+ ${label} 화면`, re, { keep: false })
   if (extra) console.log(`${'  ↳ 이 화면이 첫 화면이면'.padEnd(26)} 압축 ${base + kb(extra)}KB`)

@@ -361,7 +361,7 @@ function salesMetrics(input: KpiInput): KpiMetric[] {
       basis: closedOut.length,
       status: statusFor(closedOut.length),
       method: '잠재 고객으로 시작한 업체 중 결론이 난 곳(계약 완료 또는 이탈)에서 계약 완료 비율. 아직 진행 중인 곳은 빼고 센다.',
-      caution: '영업 관리(D-114) 이전 업체는 단계 이력이 없어 들어가지 않는다.',
+      caution: '영업 관리를 쓰기 전에 등록한 업체는 단계 이력이 없어 들어가지 않는다.',
     },
     {
       key: 'sales_days_to_win',
