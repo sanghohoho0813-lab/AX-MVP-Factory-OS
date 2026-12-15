@@ -96,6 +96,7 @@
     "qa:chat": "node e2e/chat.mjs",
     "qa:mkpack": "node e2e/mkpack.mjs",
     "qa:diag": "node e2e/diag.mjs",
+    "qa:pitch": "node e2e/pitch.mjs",
     "qa:talk": "node e2e/talk.mjs",
     "qa:record": "node e2e/recorder.mjs",
     "qa:uxpick": "node e2e/uxpick.mjs",

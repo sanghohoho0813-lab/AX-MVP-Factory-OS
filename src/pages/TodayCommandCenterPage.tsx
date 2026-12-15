@@ -453,6 +453,17 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
     () => schedule.filter((e) => e.kind === 'next' && e.daysLeft !== null && e.daysLeft <= 1).sort((a, b) => a.date.localeCompare(b.date)),
     [schedule],
   )
+  /** D-971 '먼저 제안할 것' 줄의 '왜 지금' — 업체마다 다가오는 약속(오늘 ~ 7일) 가운데 가장 이른 날 */
+  const pitchMeets = useMemo(() => {
+    const out = new Map<string, string>()
+    for (const e of schedule) {
+      // 미팅 · 상담 같은 만나는 약속만('다음 할 일' 이 '잔금 청구' 면 제안할 때가 아니다 — 말하기 대본 단추와 같은 낱말)
+      if (e.kind !== 'next' || e.done || e.daysLeft === null || e.daysLeft < 0 || e.daysLeft > 7 || !MEETING_WORDS.test(e.title)) continue
+      const had = out.get(e.clientId)
+      if (!had || e.date < had) out.set(e.clientId, e.date)
+    }
+    return out
+  }, [schedule])
   const waiting = useMemo(
     // 업체 수준의 '고객 대기' 는 계약 단계로 바뀌면서 사라졌다 — 경고만 센다
     () => alerts.filter((a) => a.kind === 'waiting_too_long').length,
@@ -1130,7 +1141,22 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
         </ArrangeItem>
         <ArrangeItem id="picks" label="오늘 먼저 제안할 것" hint="맞는 모듈이 있는 업체">
           {/* D-482 읽는 동안 · 판정을 기다리는 동안은 같은 모양의 자리(업체가 있을 때) — 끝나면 칸으로 바뀐다 */}
-          {loading || (!reco.ready && active.length > 0) ? <TodayPicksPlaceholder /> : <TodayPicks clients={clients} reco={reco} phone={phone} />}
+          {loading || (!reco.ready && active.length > 0) ? (
+            <TodayPicksPlaceholder />
+          ) : (
+            <TodayPicks
+              clients={clients}
+              reco={reco}
+              phone={phone}
+              journal={journal}
+              today={today}
+              meets={pitchMeets}
+              onFollowDone={(id) => {
+                const entry = journal.find((j) => j.id === id)
+                if (entry) void journalMutate(() => updateJournalEntry(entry, { completed: true }), '반응 확인을 끝냈어요 — 들은 말은 그 업체 업무 일기에 적어 두세요')
+              }}
+            />
+          )}
         </ArrangeItem>
         <ArrangeItem id="assist" label="AI 도우미" hint="오늘 제일 중요한 것 · 직접 묻기">
           {!loading && clients.length > 0 && (

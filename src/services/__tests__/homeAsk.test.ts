@@ -696,6 +696,13 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   const v2 = clientVerdictResult(vAsk('한빛푸드 뭐부터 제안해?'), rec, insights as never)
   const v3 = clientVerdictResult(vAsk('한빛푸드 창업감면 받을 수 있어?'), rec, insights as never)
   check("D-767 '뭐부터 제안해?' = 가능성 있는 것만(자료 부족은 빼고) · 판정 없는 모듈은 지어내지 않음(ok 아님)", v2.rows.filter((r) => r.label.includes(' · ')).length === 2 && !v2.rows.some((r) => r.label.startsWith('연구소')) && !v3.ok && v3.rows.length === 0, { v2: v2.rows, v3: v3.title })
+  // D-971 이미 제안한 업체 — '뭐부터 제안해?' 한 장에 지금 상태 한 줄(모듈을 짚은 물음 · 드린 적 없는 업체는 예전 그대로)
+  {
+    const v2p = clientVerdictResult(vAsk('한빛푸드 뭐부터 제안해?'), rec, insights as never, '12/12 진단서 드림 — 12/15 에 반응 확인')
+    const v1p = clientVerdictResult(vAsk('한빛푸드 정책자금 돼?'), rec, insights as never, '12/12 진단서 드림 — 12/15 에 반응 확인')
+    check("D-971 '뭐부터 제안해?' — 드린 업체면 '제안 상태 — …' 가 맨 앞 줄 · AI 에 가는 글에도 한 줄 · 판정 줄 · 제목은 그대로", v2p.notes?.[0] === '제안 상태 — 12/12 진단서 드림 — 12/15 에 반응 확인' && v2p.aiText.includes('- 제안 상태(진단서 드린 기록 · 반응 확인 할 일): 12/12 진단서 드림 — 12/15 에 반응 확인') && JSON.stringify(v2p.rows) === JSON.stringify(v2.rows) && v2p.title === v2.title, v2p.notes)
+    check('D-971 모듈을 짚은 물음 · 상태를 안 넘긴 부름은 예전 한 장 그대로', JSON.stringify(v1p) === JSON.stringify(v1) && !(v2.notes ?? []).some((n) => n.startsWith('제안 상태')) && !v2.aiText.includes('제안 상태'))
+  }
   // D-768 돈 · 보낼 안내 · 도움말
   check("D-768 돈 묻기 — 이번 달 · 지난달 · 매출/비용/남는 돈/받을 돈 · '어떻게 늘리지' · 급여 · 적기 말은 아님", pk('이번 달 매출 얼마야') === 'money:2026-12:revenue' && pk('지난달 얼마 벌었어') === 'money:2026-11:revenue' && pk('이번 달 남는 돈 얼마야') === 'money:2026-12:all' && pk('이번 달 비용 얼마 나갔어') === 'money:2026-12:cost' && pk('받을 돈 얼마 남았어') === 'money:2026-12:receivable' && pk('이번 달 매출 어떻게 늘리지') === 'null' && moneyAsk('대표 월급 얼마가 좋아', T) === null && moneyAsk('주유비 6만 원 비용으로 적어 줘', T) === null && moneyAsk('1월에 매출 얼마야', '2026-01-15')?.ym === '2026-01' && moneyAsk('지난달 매출 얼마야', '2026-01-15')?.ym === '2025-12')
   check("D-817 돈 묻기 — 한 해 · 분기를 묻는 말은 이번 달 숫자로 답하지 않는다(올해 · 작년 · 3분기 · 상반기) · '11월 매출 얼마야' 는 그 달로(아직 안 온 달은 지난해) · '이번 달 얼마 썼어' 는 쓴 돈 / 'AI 얼마 썼어 · 글 얼마 썼어' 는 돈이 아님", moneyAsk('올해 매출 얼마야', T)?.year === 2026 && moneyAsk('작년 매출 얼마였어', T)?.year === 2025 && moneyAsk('3분기 매출 얼마야', T) === null && moneyAsk('상반기 비용 얼마야', T) === null && moneyAsk('11월 매출 얼마야', T)?.ym === '2026-11' && moneyAsk('11월 매출 얼마야', T)?.label === '11월' && moneyAsk('3월 비용 얼마야', T)?.ym === '2026-03' && moneyAsk('12월 매출 얼마야', T)?.label === '이번 달(12월)' && moneyAsk('이번 달 얼마 썼어', T)?.focus === 'cost' && moneyAsk('지난달 얼마 썼어', T)?.ym === '2026-11' && moneyAsk('AI 얼마 썼어', T) === null && moneyAsk('글 얼마 썼어', T) === null && moneyAsk('이번 달 매출 얼마야', T)?.label === '이번 달(12월)', [moneyAsk('올해 매출 얼마야', T), moneyAsk('11월 매출 얼마야', T), moneyAsk('이번 달 얼마 썼어', T), moneyAsk('AI 얼마 썼어', T)])

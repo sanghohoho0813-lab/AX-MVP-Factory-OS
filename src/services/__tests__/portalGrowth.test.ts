@@ -119,6 +119,15 @@ check('REP-02d 자금 — 한 사업 한 줄 · 입금(확정)과 선정(입금 
 check('REP-02e 부탁드릴 것 — 다시 올릴 것 먼저 · 5개까지 · 내린 안내 0', texts('ask')[0] === '4대보험 명부 다시 올려 주세요' && texts('ask').length === ASK_MAX && !texts('ask').includes('보이면 안 됨'), texts('ask'))
 check('REP-02f 다음 계획 — 30일 안만 · 가까운 것부터 · 4개까지 · 업무는 이름만(내부 글 0)', texts('next').length <= NEXT_MAX && texts('next').includes('수출지원 신청 마감') && !texts('next').some((t) => t.includes('먼 공고')) && texts('next').some((t) => t === '벤처인증 (혁신성장유형) 목표일' || t.endsWith('목표일')) && !texts('next').some((t) => t.includes('채무')), texts('next'))
 check('REP-02g 요약 한 줄 — 기간 · 건수(내부 글은 세지 않음)', d.summary.startsWith('이번 기간(11/14 ~ 11/27)에 끝낸 일') && d.summary.includes('진행 중 2건') && d.summary.includes('부탁드릴 것이 5건'), d.summary)
+// D-972 드린 맞춤 진단서 — 그 기간에 드린 것 가운데 가장 최근 하나가 '끝낸 일' 에(판정 말 · 금액 · 요청 자료 없음) · 기간 밖 · 드린 적 없음은 줄 없음
+{
+  const given = (at: string, picks: string[]) => ({ id: `g${at}`, at, how: 'kakao' as const, lines: [...picks.map((label, i) => ({ key: `k${i}`, label, tone: 'good', pick: true })), { key: 'x', label: '절세 설계', tone: 'need', pick: false }], requests: ['재무제표'] })
+  const recG = { ...rec, diagnosisGiven: [given('2026-11-25T02:00:00.000Z', ['정책자금', '연구소', '고용지원금', '넷째']), given('2026-11-18T02:00:00.000Z', ['정책자금']), given('2026-10-01T02:00:00.000Z', ['옛것'])] }
+  const dg = buildReportDraft({ record: recG, today, kind: 'progress', period: draftPeriod('2w', recG, today), docs, updates })
+  const gl = (dg.sections.find((s) => s.key === 'done')?.lines ?? []).filter((l) => l.text.startsWith('맞춤 진단서'))
+  check("REP-02i(D-972) 드린 진단서 — 끝낸 일에 한 줄(가장 최근 · 11/25) · 먼저 살펴볼 것 셋까지 · 판정 말 · 요청 자료 · 금액 0 · 켜진 채", gl.length === 1 && gl[0].text === '맞춤 진단서 전달 — 먼저 살펴볼 것: 정책자금 · 연구소 · 고용지원금' && gl[0].date === '2026-11-25' && gl[0].on === true && !/가능성|검토해|재무제표|\d\s*(?:만|억)?\s*원/.test(gl[0].text), gl.map((l) => l.text))
+  check('REP-02j(D-972) 기간 밖에 드린 것만 있으면 줄 없음 · 드린 적 없으면 예전 초안 그대로', !JSON.stringify(buildReportDraft({ record: { ...rec, diagnosisGiven: [given('2026-10-01T02:00:00.000Z', ['옛것'])] }, today, kind: 'progress', period: draftPeriod('2w', rec, today), docs, updates })).includes('맞춤 진단서') && !JSON.stringify(d).includes('맞춤 진단서') && dg.sections.find((s) => s.key === 'done')!.lines.length === d.sections.find((s) => s.key === 'done')!.lines.length + 1)
+}
 const p = draftPayload(d)
 check('REP-02h 발행 모양 — 켠 줄만(내부 글 0) · 빈 칸 빠짐 · 출처는 켠 줄만', !JSON.stringify(p.sections).includes('채무') && p.sections.every((s) => s.items.length > 0) && p.sourceRefs.length === p.lineCount, { n: p.lineCount, r: p.sourceRefs.length })
 const sum = buildReportDraft({ record: rec, today, kind: 'consult_summary', period: { from: today, to: today }, docs, updates })

@@ -4,6 +4,7 @@
  *  1) 경과 보고 초안 — 내부에서 이미 적어 둔 업체 기록(업무 · 서류 · 지원사업 · 도구 결과)을 기간으로 잘라 고객용 줄로 만든다.
  *     성과 계산은 기존 성과 보고서(buildClientReport)와 같은 규칙 — 선정 금액과 실제 입금은 한 사업 한 줄로 · 합치지 않고 따로 적는다.
  *     업무 '다음 단계' 처럼 직원이 손으로 적은 글은 내부 글일 수 있어 기본으로 꺼 둔다(켜면 들어간다).
+ *     (D-972) 그 기간에 드린 맞춤 진단서도 '끝낸 일' 한 줄 — 제안한 일이 보고서의 '한 일' 에서 빠지지 않게(가장 최근 하나 · 판정 · 금액 없음).
  *  2) 고객 화면 사용 상태 — 연결 전 · 가입 안내함 · 연결됨(안 오심) · 사용 중 · 오래 안 오심 · 잠시 멈춤 · 끊음.
  *  3) 후속 업무 — 가입 안내 3일 · 연결 뒤 첫 방문 없음 3일 · 보고서 안 열어 봄 3일 · 경과 보고 14일 공백 · 30일 안 오심 ·
  *     (D-682) 계약 고객인데 월말 7일 전까지 이번 달 보고가 없음.
@@ -232,6 +233,15 @@ export function buildReportDraft(input: {
     if (d.status === 'verified' && inRange(at)) done.push(line(`자료 확인 완료: ${d.title}`, { date: at, source: { type: 'portal_document', id: d.id, at } }))
   }
   for (const t of rep.tools) done.push(line(`${t.title} — ${t.verdict}`, { date: t.date, source: { type: 'tool', id: t.title, at: t.date } }))
+  // D-972 드린 맞춤 진단서 — 이 기간에 드린 것 가운데 가장 최근 하나. 고객이 이미 받은 종이라 '전달' 만 적는다(판정 말 · 금액 · 요청 자료는 적지 않는다 · 먼저 살펴볼 것 이름 셋까지)
+  const given = (record.diagnosisGiven ?? [])
+    .map((g) => ({ g, day: dayOf(g.at) }))
+    .filter((x) => inRange(x.day))
+    .sort((a, b) => b.g.at.localeCompare(a.g.at))[0]
+  if (given) {
+    const names = given.g.lines.filter((l) => l.pick).map((l) => l.label.trim()).filter(Boolean).slice(0, 3)
+    done.push(line(`맞춤 진단서 전달${names.length ? ` — 먼저 살펴볼 것: ${names.join(' · ')}` : ''}`, { date: given.day, source: { type: 'tool', id: 'diagnosis', at: given.day } }))
+  }
 
   // 확보한 자금 — 한 사업 한 줄 · 입금(확정)과 선정(입금 전)을 글로 나눈다 · 합계를 만들지 않는다
   const money: DraftLine[] = rep.money.map((m) =>

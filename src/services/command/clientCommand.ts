@@ -418,8 +418,11 @@ export function clientInfoResult(ask: Extract<ClientAsk, { kind: 'info' }>, reco
   }
 }
 
-/** 판정 한 장 — 받은 판정 줄을 고르기만 한다(글을 바꾸지 않는다) */
-export function clientVerdictResult(ask: Extract<ClientAsk, { kind: 'verdict' }>, record: ClientOpsRecord, insights: readonly Insight[]): CommandResult {
+/**
+ * 판정 한 장 — 받은 판정 줄을 고르기만 한다(글을 바꾸지 않는다).
+ * D-971 pitch = 이미 제안한 업체면 지금 상태 한 줄(오늘 '먼저 제안할 것' · 업체 화면과 같은 글 — pitchState). 드린 적 없으면 넘기지 않는다(예전 한 장 그대로).
+ */
+export function clientVerdictResult(ask: Extract<ClientAsk, { kind: 'verdict' }>, record: ClientOpsRecord, insights: readonly Insight[], pitch = ''): CommandResult {
   const name = record.companyName
   const want = new Set(ask.modules)
   const picks = (want.size ? insights.filter((x) => want.has(x.key)) : insights.filter((x) => x.tone === 'good' || x.tone === 'maybe')).slice(0, 3)
@@ -442,9 +445,12 @@ export function clientVerdictResult(ask: Extract<ClientAsk, { kind: 'verdict' }>
     if (x.amount) rows.push({ label: `${x.label} 금액`, value: x.amount })
     if (x.missing.length) notes.push(`${x.label} — 더 필요한 것: ${x.missing.slice(0, 4).join(' · ')}`)
   }
+  // 무엇을 제안할지 물은 말(모듈을 짚지 않음)에만 — 이미 드린 것을 또 제안하라고 읽히지 않게
+  const pitchLine = !want.size && pitch.trim() ? pitch.trim() : ''
+  if (pitchLine) notes.unshift(`제안 상태 — ${pitchLine}`)
   notes.push('맞춤 추천 카드 · 모듈 화면과 같은 판정이에요(규칙 계산)')
   const first = picks[0]
-  const aiText = [`${name} 모듈 판정(규칙 계산 · 글자 그대로)`, ...picks.map((x) => `- ${x.label}: ${TONE_LABEL[x.tone]} — ${x.headline}${x.amount ? ` (${x.amount})` : ''}${x.missing.length ? ` · 더 필요한 것: ${x.missing.slice(0, 4).join(', ')}` : ''}`)].join('\n')
+  const aiText = [`${name} 모듈 판정(규칙 계산 · 글자 그대로)`, ...picks.map((x) => `- ${x.label}: ${TONE_LABEL[x.tone]} — ${x.headline}${x.amount ? ` (${x.amount})` : ''}${x.missing.length ? ` · 더 필요한 것: ${x.missing.slice(0, 4).join(', ')}` : ''}`), ...(pitchLine ? [`- 제안 상태(진단서 드린 기록 · 반응 확인 할 일): ${pitchLine}`] : [])].join('\n')
   return {
     kind: 'client-verdict',
     ok: true,

@@ -187,8 +187,18 @@ export async function runCommand(plan: CommandPlan, env: RunEnv): Promise<Comman
         const [{ clientTextResult }, { outboundNotices, NOTICE_KIND_WORD }] = await Promise.all([import('./clientCommand'), import('../outbound')])
         result = clientTextResult(plan.ask, record, outboundNotices([record], env.today, env.sender ?? ''), NOTICE_KIND_WORD, env.today)
       } else {
-        const { buildInsights } = await import('../clientInsights')
-        result = clientVerdictResult(plan.ask, record, buildInsights(record, env.today, [], env.usable ?? (() => true)))
+        const { buildInsights, cardRecoChips } = await import('../clientInsights')
+        const usable = env.usable ?? (() => true)
+        // D-971 이미 진단서를 드린 업체면 지금 상태 한 줄 — 오늘 '먼저 제안할 것' 과 같은 함수 · 같은 칩. 일기를 못 읽으면 줄을 붙이지 않는다(틀린 상태를 말하지 않게)
+        let pitch = ''
+        if (record.diagnosisGiven?.length) {
+          const entries = await env.loadJournal().catch(() => null)
+          if (entries) {
+            const { pitchStateOf } = await import('../pitchState')
+            pitch = pitchStateOf(record, cardRecoChips(record, env.today, 0, usable), entries, env.today).text
+          }
+        }
+        result = clientVerdictResult(plan.ask, record, buildInsights(record, env.today, [], usable), pitch)
       }
     } else if (plan.kind === 'money') {
       const [{ moneyResult }, { monthSummary, DEFAULT_SETTINGS }] = await Promise.all([import('./askCommand'), import('../finance/financeCore')])

@@ -11,6 +11,7 @@ import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowRight, CalendarRange, ChevronDown, FileText, FileUp, History, MessageCircle, Send, Sparkles } from 'lucide-react'
 import { ClientDiagnosisSheet } from './ClientDiagnosisSheet'
+import { usePitchFollow } from './usePitchFollow'
 import { ClientYearPlanSheet } from './ClientYearPlanSheet'
 import { ClientTalkSheet } from './ClientTalkSheet'
 import { activityTimeText } from '../../services/clientOpsActivity'
@@ -44,7 +45,10 @@ export function TopPicksCard({
   diagNote,
   onTalk,
   onYearPlan,
+  pitch,
 }: {
+  /** D-971 제안한 뒤 지금 상태 한 줄(드린 적 있을 때만) — 오늘 '먼저 제안할 것' 과 같은 함수 · 같은 글 */
+  pitch?: { stage: string; text: string } | null
   /** D-640 1년 자금 일정표(이번 달부터 12달 — 기한 · 맞는 공고 · 제안 · 신고 달) — 없으면 단추를 그리지 않는다 */
   onYearPlan?: () => void
   /** D-508 상담 자리에서 읽을 말하기 대본(미팅 순서 · 제안마다 말하기) — 없으면 단추를 그리지 않는다 */
@@ -104,6 +108,11 @@ export function TopPicksCard({
           </button>
         )}
       </div>
+      {pitch && (
+        <p className="t-sub mt-1.5 break-keep text-slate-700" data-testid="top-picks-pitch" data-stage={pitch.stage}>
+          {pitch.text}
+        </p>
+      )}
       {detail && onDiagnosis && diagNote && (
         <button
           type="button"
@@ -261,6 +270,8 @@ export default function ClientTopPicks({
   const pendingKeys = useMemo(() => new Set(pendingFacts(record).map((p) => p.key)), [record])
   const text = useMemo(() => recoRequestMessage(record, insights, pendingKeys), [record, insights, pendingKeys])
   const diagNote = useMemo(() => diagnosisNote(record, insights, today), [record, insights, today])
+  // D-971 개요에서 드려도 '반응 확인' 할 일 · 상태 한 줄(맞춤 추천 탭과 같은 훅)
+  const pitch = usePitchFollow({ enabled: !!onCommitQuiet, workspaceId, userId: userId ?? null, record, today })
   const [open, setOpen] = useFold('overview.picks', false)
   if (compact && !open) {
     const picks = topPicks(insights)
@@ -281,7 +292,7 @@ export default function ClientTopPicks({
   }
   return (
     <>
-      {diag && <ClientDiagnosisSheet record={record} insights={insights} today={today} onClose={() => setDiag(false)} onGiven={onCommitQuiet} />}
+      {diag && <ClientDiagnosisSheet record={record} insights={insights} today={today} onClose={() => setDiag(false)} onGiven={onCommitQuiet} onFollow={onCommitQuiet ? pitch.onFollow : undefined} />}
       {talk && <ClientTalkSheet record={record} insights={insights} onClose={() => setTalk(false)} memo={onCommitQuiet ? { workspaceId, userId, onCommit: onCommitQuiet } : undefined} />}
       {year && <ClientYearPlanSheet record={record} insights={insights} notices={featureUsable(ent, 'grants') ? notices : []} today={today} onClose={() => setYear(false)} todo={{ workspaceId, userId }} />}
       <TopPicksCard
@@ -292,6 +303,7 @@ export default function ClientTopPicks({
         onTalk={() => setTalk(true)}
         onYearPlan={() => setYear(true)}
         diagNote={diagNote}
+        pitch={pitch.line}
         onRequest={onRequestText && text ? () => onRequestText(text) : undefined}
         onPickRequest={onRequestText ? (p) => p.request && onRequestText(p.request.text, { title: p.request.title, description: p.request.description }) : undefined}
         pendingKeys={pendingKeys}

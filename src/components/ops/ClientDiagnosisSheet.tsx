@@ -3,10 +3,10 @@
  * 성과 보고서(ClientReportSheet)와 같은 틀: 화면은 Modal, 종이는 body 바로 아래 .print-document.print-solo.
  * 고객에게 드리는 종이 — 수수료 · 영업자 · 메모 · 업무 일기는 들어가지 않는다(clientDiagnosis 가 고른 것만).
  */
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Copy, Printer } from 'lucide-react'
-import type { ClientOpsRecord } from '../../types/clientOps'
+import type { ClientOpsRecord, DiagnosisGiven } from '../../types/clientOps'
 import type { Insight, InsightTone } from '../../services/clientInsights'
 import { buildDiagnosis, diagnosisKakao, givenOf, sinceLines, withDiagnosisGiven, type DiagnosisLine, type DiagnosisSheet } from '../../services/clientDiagnosis'
 import { localDateOf, nowIso } from '../../lib/appClock'
@@ -16,6 +16,7 @@ import { Modal } from '../ui/Modal'
 import { Button } from '../ui/Button'
 import { copyText } from '../consulting/studioParts'
 import { useToast } from '../ui/toastContext'
+import type { PitchFollowResult } from './usePitchFollow'
 
 const ymd = (d: string) => (d ? `${d.slice(0, 4)}. ${Number(d.slice(5, 7))}. ${Number(d.slice(8, 10))}.` : '')
 const TONE_CLASS: Record<InsightTone, string> = {
@@ -177,6 +178,7 @@ export function ClientDiagnosisSheet({
   today,
   onClose,
   onGiven,
+  onFollow,
 }: {
   record: ClientOpsRecord
   insights: readonly Insight[]
@@ -184,6 +186,8 @@ export function ClientDiagnosisSheet({
   onClose: () => void
   /** D-363 인쇄 · 카톡 요약을 누르면 '드린 기록' 을 업체 기록에 남긴다(알림 없이 저장 — 실패하면 false) */
   onGiven?: (next: ClientOpsRecord) => Promise<boolean>
+  /** D-971 드린 기록을 남긴 뒤 — '반응 확인' 할 일(넣음 · 기한 옮김 · 이미 있음 · 넣지 못함). 개요 · 맞춤 추천 탭이 같은 훅(usePitchFollow)을 넘긴다 */
+  onFollow?: (given: DiagnosisGiven) => Promise<PitchFollowResult>
 }) {
   const sender = useSenderLine()
   const { showToast } = useToast()
@@ -192,7 +196,22 @@ export function ClientDiagnosisSheet({
   const lastDate = last ? localDateOf(last.at) : ''
   const howName = (h: 'print' | 'kakao') => (h === 'print' ? '인쇄 · PDF' : '카톡 요약')
   /** 드린 기록 — 저장이 안 돼도 진단서는 그대로(인쇄 · 복사는 막지 않는다) */
-  const recordGiven = async (how: 'print' | 'kakao') => (onGiven ? onGiven(withDiagnosisGiven(record, givenOf(d, how, nowIso()))).catch(() => false) : true)
+  // 저장 · 할 일 넣기가 끝나기 전에 또 눌리지 않게(운영에서 빠르게 두 번 → 두 줄 방지 · 훅도 진행 중인 일에 합류시킨다)
+  const [busy, setBusy] = useState(false)
+  const recordGiven = async (how: 'print' | 'kakao'): Promise<{ kept: boolean; given: DiagnosisGiven | null }> => {
+    if (!onGiven) return { kept: true, given: null }
+    const given = givenOf(d, how, nowIso())
+    const kept = await onGiven(withDiagnosisGiven(record, given)).catch(() => false)
+    return { kept, given: kept ? given : null }
+  }
+  /** D-971 드린 기록이 남았을 때만 — '반응 확인' 할 일. 실패해도 진단서 · 드린 기록은 그대로이고, 못 넣었으면 그렇다고 알린다 */
+  const follow = async (given: DiagnosisGiven | null): Promise<string> => {
+    if (!given || !onFollow) return ''
+    const r = await onFollow(given).catch((): PitchFollowResult => ({ kind: 'failed' }))
+    if (r.kind === 'failed') return " · '반응 확인' 할 일은 넣지 못했어요 — 일정에서 직접 넣어 주세요"
+    const when = `${Number(r.due.slice(5, 7))}/${Number(r.due.slice(8, 10))}`
+    return r.kind === 'added' ? ` · ${when} '반응 확인' 을 할 일에 넣었어요` : r.kind === 'moved' ? ` · '반응 확인' 할 일을 ${when} 로 옮겼어요` : ''
+  }
   return (
     <>
       <Modal
@@ -205,10 +224,17 @@ export function ClientDiagnosisSheet({
             <Button
               variant="secondary"
               data-testid="diagnosis-kakao"
+              disabled={busy}
               onClick={async () => {
                 if (!(await copyText(diagnosisKakao(d, sender)))) return showToast('복사하지 못했어요 — 다시 눌러 주세요')
-                const kept = await recordGiven('kakao')
-                showToast(kept ? '진단 요약을 복사했어요 — 카톡에 붙여 넣으세요 · 드린 기록도 남겼어요' : '진단 요약을 복사했어요 — 드린 기록은 남기지 못했어요(다시 누르면 다시 남겨요)')
+                setBusy(true)
+                try {
+                  const { kept, given } = await recordGiven('kakao')
+                  const note = await follow(given)
+                  showToast(kept ? `진단 요약을 복사했어요 — 카톡에 붙여 넣으세요 · 드린 기록도 남겼어요${note}` : '진단 요약을 복사했어요 — 드린 기록은 남기지 못했어요(다시 누르면 남겨요)')
+                } finally {
+                  setBusy(false)
+                }
               }}
             >
               <Copy aria-hidden="true" className="size-4" /> 카톡 요약
@@ -216,10 +242,19 @@ export function ClientDiagnosisSheet({
             <Button
               variant="primary"
               data-testid="diagnosis-print-button"
+              disabled={busy}
               onClick={async () => {
-                const kept = await recordGiven('print')
-                if (!kept) showToast('드린 기록은 남기지 못했어요 — 인쇄는 그대로 할 수 있어요')
-                window.print()
+                setBusy(true)
+                try {
+                  const { kept, given } = await recordGiven('print')
+                  if (!kept) showToast('드린 기록은 남기지 못했어요 — 인쇄는 그대로 할 수 있어요')
+                  // 인쇄 창을 먼저 — 할 일 넣기(조회 · 저장)를 기다리게 하지 않는다. 알림은 인쇄 창을 닫은 뒤에 보인다
+                  window.print()
+                  const note = await follow(given)
+                  if (note) showToast(`드린 기록을 남겼어요${note}`)
+                } finally {
+                  setBusy(false)
+                }
               }}
             >
               <Printer aria-hidden="true" className="size-4" /> 인쇄 · PDF로 저장
@@ -232,7 +267,7 @@ export function ClientDiagnosisSheet({
           {/* D-363 언제 무엇을 드렸나 — 화면에만(종이에는 '달라진 것' 만) */}
           <p className="t-sub rounded-(--radius-control) border border-slate-200 bg-slate-50 px-3 py-2 break-keep text-slate-700" data-testid="diagnosis-given-note" data-state={!last ? 'first' : lastDate === today ? 'today' : 'before'}>
             {!last
-              ? '처음 드리는 진단서예요 — [인쇄] 나 [카톡 요약] 을 누르면 드린 날 · 판정이 업체 기록에 남고, 다음에 열면 그 뒤 달라진 것이 종이에 들어가요.'
+              ? `처음 드리는 진단서예요 — [인쇄] 나 [카톡 요약] 을 누르면 드린 날 · 판정이 업체 기록에 남고${onFollow ? " · 3일 뒤 '반응 확인' 이 할 일에 들어가요" : ''}. 다음에 열면 그 뒤 달라진 것이 종이에 들어가요.`
               : lastDate === today
                 ? `오늘 이미 드렸어요(${howName(last.how)}) — ${d.since ? `종이의 '달라진 것' 은 ${ymd(d.since.date)} 진단과 견준 거예요.` : '다음에 다시 열면 오늘 판정과 견줘요.'}`
                 : `지난번 ${ymd(lastDate)} 에 드렸어요(${howName(last.how)}) — ${sinceLines(d.since).length ? '그 뒤 달라진 것을 종이에 넣었어요.' : '그 뒤 판정 · 요청 자료는 그대로예요.'}`}

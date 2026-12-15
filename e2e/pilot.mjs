@@ -769,6 +769,35 @@ try {
   const pay2 = JSON.parse(sql(`select payload::text from public.operations_clients where id = '${pc}'`) || '{}')
   check('흐름: 다음 약속 걸기 → 날짜가 생김(DB)', !!(pay2.nextActionDueDate || sql(`select next_action_due_date from public.operations_clients where id = '${pc}'`)), JSON.stringify({ a: pay2.nextAction, d: pay2.nextActionDueDate }))
 
+  // D-971 진짜 DB · RLS — 팀장이 맞춤 진단서를 드리면 '반응 확인' 할 일이 팀장 작업공간 · 팀장 본인 것으로 한 줄(다시 눌러도 한 줄) · 대표 쪽에는 0
+  {
+    await go(page, `/ops/clients/${pc}?tab=smart`)
+    await page.getByTestId('smart-tab').waitFor({ timeout: 10000 }).catch(() => {})
+    await page.waitForTimeout(900)
+    const diagBtn = page.getByTestId('top-picks-diagnosis').first()
+    const hasDiag = (await diagBtn.count()) > 0
+    if (hasDiag) {
+      await page.evaluate(() => {
+        window.print = () => {}
+      })
+      await diagBtn.click()
+      await page.getByTestId('diagnosis-print-button').waitFor({ timeout: 8000 }).catch(() => {})
+      await page.getByTestId('diagnosis-print-button').click().catch(() => {})
+      await page.waitForTimeout(1800)
+      await page.getByTestId('diagnosis-print-button').click().catch(() => {})
+      await page.waitForTimeout(1800)
+      await page.keyboard.press('Escape')
+      await page.waitForTimeout(400)
+    }
+    const pf = sql(`select count(*) || '|' || coalesce(min(u.email), '') || '|' || coalesce(min(j.due_date - current_date)::text, '') || '|' || coalesce(bool_and(j.entry_type = 'follow_up' and not j.completed)::text, '') from public.ops_journal_entries j join auth.users u on u.id = j.owner_id where j.workspace_id = '${PILOT_WS}' and j.client_id = '${pc}' and j.service_key = 'pitch:follow'`)
+    check("팀장(D-971) 진단서를 드리면 '반응 확인' 할 일 — 팀장 작업공간 · 팀장 본인 것 · 한 줄(두 번 눌러도) · 기한 3일 뒤(진짜 DB)", hasDiag && /^1\|pilot@e2e\.kr\|[234]\|t(rue)?$/.test(pf), `${hasDiag} ${pf}`)
+    check('팀장(D-971) 대표 작업공간 업무 일기에는 그 할 일 0줄', sql(`select count(*) from public.ops_journal_entries where workspace_id = '${OWNER_WS}' and service_key = 'pitch:follow'`) === '0')
+    const givenN = sql(`select coalesce(jsonb_array_length(payload->'diagnosisGiven'), 0) from public.operations_clients where id = '${pc}'`)
+    check('팀장(D-971) 드린 기록은 업체 기록에 한 줄(같은 날 같은 방법)', givenN === '1', givenN)
+    const lineP = ((await page.getByTestId('top-picks-pitch').first().innerText().catch(() => '')) ?? '').replace(/\s+/g, ' ').trim()
+    check("팀장(D-971) 업체 화면 한 줄 '오늘 진단서 드림 — ○/○ 에 반응 확인'(진짜 DB 에서 읽음)", /^오늘 진단서 드림 — \d{1,2}\/\d{1,2} 에 반응 확인$/.test(lineP), lineP)
+  }
+
   // 계약 · 수금
   await go(page, `/ops/clients/${pc}?tab=fees`)
   await page.getByTestId('plan-open').first().click()
@@ -2229,6 +2258,9 @@ try {
     await pk.waitForTimeout(500)
     const guideK = (await pk.getByTestId('home-ask-guide').innerText().catch(() => '')) ?? ''
     const todayK2 = (await pk.locator('main').innerText().catch(() => '')) ?? ''
+    // D-971 제안 → 후속 줄은 전문 모듈 판정에서 나온다 — 구독 고객에게는 칸 · 단추가 없다(이번 변경으로 새로 열린 것 0)
+    await pk.waitForTimeout(1200)
+    check("고객(D-971) 오늘: '먼저 제안할 것' 칸 · 제안 줄 단추 없음(전문 모듈이 닫혀 있다)", (await pk.getByTestId('today-picks').count()) === 0 && (await pk.getByTestId('today-pick-go').count()) === 0 && (await pk.getByTestId('today-pick-done').count()) === 0 && !((await pk.locator('main').innerText().catch(() => '')) ?? '').includes('먼저 제안할 것'))
     check('고객(D-563) 오늘: 대화창 안내가 "그 업체 자료로 답해요"(모듈 판정을 약속하지 않음) · 빈 화면 안내는 사라짐 · 대표 자료 0', guideK.includes('그 업체 자료로 답해요') && !guideK.includes('모듈') && !todayK2.includes('등록된 업체가 없습니다') && leaked(todayK2).length === 0, `${guideK} / ${leaked(todayK2).join()}`)
     const wordsToday = todayK2.match(/모듈|판정|진단서|말하기 대본|받을 수 있는 것|지원사업 알림/g) ?? []
     check('고객(D-563) 오늘: 처음 시작 카드 · 권하는 질문 · 본문에 모듈 · 판정 · 진단서 · "받을 수 있는 것" 0', wordsToday.length === 0 && todayK2.includes('처음 시작'), wordsToday.join())

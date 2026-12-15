@@ -287,6 +287,25 @@ export async function createJournalEntry(
   return fromRow(data as Record<string, unknown>)
 }
 
+/**
+ * D-971 한 업체의 한 종류(service_key) 줄만 — 일기 전체(1,000줄씩 끝까지)를 읽지 않고 그 줄만 가져온다.
+ * 진단서를 드릴 때 '반응 확인' 할 일이 이미 있는지 볼 때 쓴다(권한은 listJournal 과 같은 표 · 같은 RLS).
+ */
+export async function listJournalFor(workspaceId: string | null, clientId: string, serviceKey: string): Promise<JournalEntry[]> {
+  if (isLocal()) return readLocal().filter((e) => e.clientId === clientId && e.serviceKey === serviceKey)
+  if (!workspaceId) throw new Error('선택된 작업공간이 없습니다.')
+  const { data, error } = await getSupabaseClient()
+    .from('ops_journal_entries')
+    .select('*')
+    .eq('workspace_id', workspaceId)
+    .eq('client_id', clientId)
+    .eq('service_key', serviceKey)
+    .order('created_at', { ascending: false })
+    .limit(50)
+  if (error) throw error
+  return (data ?? []).map((r) => fromRow(r as Record<string, unknown>))
+}
+
 /** 고친 칸 → 표 칸 이름 (D-122: 고친 칸만 보낸다) */
 const PATCH_COLUMNS: Partial<Record<keyof JournalEntry, keyof ReturnType<typeof toRow>>> = {
   entryDate: 'entry_date',
