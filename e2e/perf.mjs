@@ -13,6 +13,7 @@
  *          F14 · F15 D-942 '매일 아침 8시에 브리핑해 줘' → 아침 한 장 8:00 / '내일 오전 일정' → 오전 것만
  *          F16 · F17 D-943 '내일 첫 일정 몇 시야' → 그날 처음 하나 / '다시 말해 줘' → 방금 답 한 줄을 다시(소리로 한 번)
  *          F18 · F19 D-949 '…잡아 줘 내일 오후 4시'(때를 뒤에) · '○○ 재무제표 다음 주까지 보내 준대' → 기록 판 + 받기 할 일
+ *          F20 D-951 '글 보고 온 고객 몇 명이야' · '이번 달 문의 몇 건이야'(영업 관리 유입 경로)
  *          F12 · F13 D-940 '세무사 미팅 30분 미뤄 줘' → 그 할 일 시각만 30분 / '10분 뒤에 알려 줘' → '오전 10시 10분 알림' 한 줄
  *  1440  AI 비서 '지난달 성과 보여 줘' → 대화에 '11월 성과 — …' 한 장 · AI 0
  *        D-917 앞선 AI 답이 있는 대화에서 '이거 할 일로 넣어 줘' → 그 답의 다음 할 일 3줄(한 번 누르게)
@@ -79,6 +80,8 @@ async function say(page, q) {
 const DONE_GOAL = `(() => {
   const c = JSON.parse(localStorage.getItem('axmvp.v1.operations_clients') || '[]')
   for (const x of c) if (x.id === 'cli_daum') x.fees = (x.fees || []).map((f) => ({ ...f, amount: f.amount ?? 1000000, receivedAt: f.receivedAt || '2026-12-12' }))
+  // D-951 스레드를 보고 온 잠재고객 한 곳(이번 달 등록 · 영업 관리 유입 경로 '스레드')
+  c.push({ id: 'cli_thread', companyName: '스레드상회', status: 'waiting', createdAt: '2026-12-10T01:00:00.000Z', updatedAt: '2026-12-10T01:00:00.000Z', sales: { stage: 'lead', source: '스레드', referrer: '', interests: [], concern: '', expectedFee: null, history: [{ at: '2026-12-10T01:00:00.000Z', from: null, to: 'lead' }], movedAt: '2026-12-10T01:00:00.000Z' } })
   localStorage.setItem('axmvp.v1.operations_clients', JSON.stringify(c))
   const j = JSON.parse(localStorage.getItem('axmvp.v1.ops_journal_entries') || '[]')
   j.push({ id: 'jn_goal_done', workspaceId: null, ownerId: null, entryDate: '2026-12-10', entryType: 'follow_up', content: '맡긴 일 · 다움에너지 받을 돈 다 받기', clientId: 'cli_daum', projectId: null, serviceKey: 'goal:money', dueDate: '2026-12-24', pinned: false, completed: false, completedAt: null, createdAt: '2026-12-10T01:00:00.000Z', updatedAt: '2026-12-10T01:00:00.000Z' })
@@ -234,6 +237,15 @@ try {
     const heardSaved = await page.evaluate(() => document.querySelector('[data-testid="home-ask-cmd"]')?.getAttribute('data-saved') ?? '')
     check("F19 D-949 '다움에너지 재무제표 다음 주까지 보내 준대'(만남 낱말 없이) → 업체 기록 판 + '…재무제표 받기' 할 일 판(바로 넣지 않음) · AI 0", heardOk && heardSaved === '0' && ai === 0, { heardSaved })
     if (SHOTS) await page.getByTestId('home-quick').screenshot({ path: path.join(SHOTS, 'heard-promise-390.png') }).catch(() => {})
+    // D-951 구독 고객이 마케팅 끝에 묻는 말 — '글 보고 온 고객 몇 명이야'(영업 관리 유입 경로 = 마케팅 화면 '글을 보고 온 곳' 값) · '이번 달 문의 몇 건이야'(그 달 등록 + 그중 글 · 링크로 온 곳)
+    const cancel3 = page.locator('[data-testid="home-ask-cmd-cancel"]').last()
+    if (await cancel3.isVisible().catch(() => false)) await cancel3.click()
+    await say(page, '글 보고 온 고객 몇 명이야')
+    const via = await lastCard(page, '글 보고 온 고객 몇 명이야')
+    await say(page, '이번 달 문의 몇 건이야')
+    const inq = await lastCard(page, '이번 달 문의 몇 건이야')
+    check("F20 D-951 '글 보고 온 고객 몇 명이야' → '글 보고 온 고객 1곳' · 스레드상회 · 스레드 / '이번 달 문의 몇 건이야' → 이번 달 등록 + '그중 글 · 영상 · 상담 링크로 온 곳 1곳' · AI 0", via.title === '글 보고 온 고객 1곳' && /스레드상회/.test(via.text) && /스레드 · 잠재고객/.test(via.text) && /^이번 달 새로 등록한 업체 \d+곳$/.test(inq.title) && /그중 글 · 영상 · 상담 링크로 온 곳 1곳/.test(inq.text) && ai === 0, { via: via.title, inq: inq.title })
+    if (SHOTS) await page.locator('[data-testid="cmd-result"], [data-testid="home-quick-card"]').last().screenshot({ path: path.join(SHOTS, 'inquiry-390.png') }).catch(() => {})
     check("F13 D-940 '10분 뒤에 알려 줘'(할 말 없이) → 오늘 '오전 10시 1n분 알림' 한 줄 · '그 시각에 알림' · AI 0", alarmOk && /그 시각에 알림/.test(alarmHead) && ai === 0, (await journal()).filter((e) => /알림/.test(e.content)))
     await say(page, '이번 주 언제 비어?')
     const fw = await lastCard(page, '이번 주 언제 비어?')

@@ -60,6 +60,8 @@ export interface ListAsk {
   by?: RankBy
   /** key = rank · by = signedIn | addedIn */
   span?: ListSpan
+  /** D-951 by = addedIn — 유입 경로로 거르기('글 보고 온 고객' · '스레드 보고 온 곳' — 마케팅 화면 '글을 보고 온 곳' 과 같은 값) · 비면 거르지 않는다 */
+  via?: string[]
   /** key = seg */
   seg?: ListSeg
   /** key = work — 업무 탭의 칸으로 여러 업체를(D-878) */
@@ -420,7 +422,37 @@ function spanAsk(t: string): ListAsk | null {
   // D-947 '이번 달 계약한 업체 · 이번 달 새로 들어온 고객'(말끝 없이 — 기간 + 그 업체들뿐)도 — 전에는 기간을 버리고 계약한 업체 전체가 나왔다
   const bare = (re: RegExp) => re.test(t.replace(new RegExp(`^(?:${span[1].source})(?:에|에는)?\\s*`), '').trim())
   if (SIGNED_IN.test(t) || bare(/^(?:새로\s*|신규\s*)?(?:계약\s*(?:한|된|맺은|체결한)|새\s*계약한|신규\s*계약한)\s*(?:업체|고객|곳|회사|거래처)(?:들)?\s*\??$/)) return { key: 'rank', by: 'signedIn', span: span[0], heard: `${span[2]} 계약한 업체` }
-  if (ADDED_IN.test(t) || bare(/^(?:새(?:로)?\s*(?:들어온|생긴|등록한|등록된|온|받은)|신규)\s*(?:잠재\s*)?(?:고객|업체|거래처|회사)(?:사|들)?\s*\??$/)) return { key: 'rank', by: 'addedIn', span: span[0], heard: `${span[2]} 새로 등록한 업체` }
+  if (ADDED_IN.test(t) || bare(/^(?:새(?:로)?\s*(?:들어온|생긴|등록한|등록된|온|받은)|신규|새)\s*(?:잠재\s*)?(?:고객|업체|거래처|회사)(?:사|들)?\s*\??$/)) return { key: 'rank', by: 'addedIn', span: span[0], heard: `${span[2]} 새로 등록한 업체` }
+  return null
+}
+
+/**
+ * D-951 구독 고객이 마케팅 끝에 묻는 말 — '글 보고 온 고객 몇 명이야 · 스레드 보고 연락 온 곳 · 이번 달 문의 몇 건이야'.
+ * 글 · 영상을 보고 온 곳 = 영업 관리 유입 경로가 블로그 · 유튜브 · 인스타 · 스레드 · 상담 링크(마케팅 화면 MkPath 가 세는 값 그대로 · mkPath CONTENT_SOURCES · LINK_SOURCE).
+ * '문의' 는 어느 등록이 문의였는지 따로 적지 않으니 그 기간에 등록한 업체 전부 + 그중 글 · 링크로 온 곳 수(한 줄) — 기간을 안 말한 '문의 몇 건' 은 받지 않는다.
+ */
+const VIA_WORD: readonly [RegExp, string[], string][] = [
+  [/스레드/, ['스레드'], '스레드 보고 온 고객'],
+  [/인스타/, ['인스타'], '인스타 보고 온 고객'],
+  [/유튜브|쇼츠/, ['유튜브'], '유튜브 보고 온 고객'],
+  [/블로그/, ['블로그'], '블로그 보고 온 고객'],
+  [/(?:상담\s*)?링크/, ['상담 링크'], '상담 링크로 온 고객'],
+]
+const VIA_CONTENT = ['블로그', '유튜브', '인스타', '스레드', '상담 링크']
+const VIA_Q = /(글|영상|게시물|콘텐츠|스레드|인스타|유튜브|쇼츠|릴스|블로그|SNS|에스엔에스|마케팅|홍보|(?:상담\s*)?링크)\s*(?:을|를|만)?\s*(?:보고|통해(?:서)?|타고|으로|로)\s*(?:온|들어온|연락\s*(?:온|준|한)|문의\s*(?:온|한|준)|찾아온|신청한)\s*(?:고객|업체|곳|사람|분|손님|문의|데)(?:들)?\s*(?:은|는|이|가)?\s*(?:몇\s*(?:명|곳|건|개|군데)|어디|누구|있어|있나|있지|알려|보여|뭐\s*있|얼마나)/
+const INQ_Q = /^(?:(?:새로\s*)?(?:들어온|온|받은)\s*|새\s*|신규\s*)?(?:고객\s*)?문의\s*(?:가|는|이|를)?\s*(?:몇\s*(?:건|개|곳|명|군데)|얼마나|있어|있었어|있나|들어왔|왔어|왔나|받았)/
+function inquiryAsk(t: string): ListAsk | null {
+  if (t.length > 40 || /(등록해|추가해|넣어|적어|기록해|바꿔|고쳐|지워|써\s*줘|만들어|열어|왜|어떻게|방법|늘리|모으)/.test(t)) return null
+  const span = SPAN_WORDS.find(([, re]) => re.test(t))
+  if (VIA_Q.test(t)) {
+    const one = VIA_WORD.find(([re]) => re.test(t.replace(/(?:을|를)?\s*(?:보고|통해|타고).*$/, '')))
+    const via = one ? one[1] : VIA_CONTENT
+    const what = one ? one[2] : '글 보고 온 고객'
+    return { key: 'rank', by: 'addedIn', ...(span ? { span: span[0] } : {}), via, heard: span ? `${span[2]} ${what}` : what }
+  }
+  if (!span) return null
+  const rest = t.replace(span[1], '').replace(/^\s*(?:에|에는|동안)?\s*/, '').trim()
+  if (INQ_Q.test(rest)) return { key: 'rank', by: 'addedIn', span: span[0], heard: `${span[2]} 새로 등록한 업체` }
   return null
 }
 
@@ -435,6 +467,9 @@ function plainCount(t: string): boolean {
 export function listAsk(text: string): ListAsk | null {
   const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim())
   if (t.length < 5 || t.length > 50) return null
+  // D-951 '글 보고 온 고객 몇 명이야 · 이번 달 문의 몇 건이야' — 업체를 등록한 날 · 유입 경로로(마케팅 화면 '글을 보고 온 곳' 과 같은 값 · 아래 SPAN_NOT 이 '글 · 문의' 를 막기 전에)
+  const inq = inquiryAsk(t)
+  if (inq) return inq
   // D-871 기간에 계약한 · 새로 등록한 업체('등록한' 은 시키는 말이 아니다 — 아래 NOT 보다 먼저)
   const span = spanAsk(t)
   if (span) return span

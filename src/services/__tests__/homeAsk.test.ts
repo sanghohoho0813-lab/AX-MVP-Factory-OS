@@ -6541,5 +6541,49 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   check(`D-950 말 한마디 다듬기 14(서류) ${said.length}가지 — 🔴 '○○ 재무제표 안 받은 걸로 바꿔 줘'(거꾸로 받음 표시로) → 서류함 열기 · 말끝 없는 '받은 서류 · 서류 링크 · 이번 달 만료되는 서류 · ○○ 완납증명서 요청'`, bad.length === 0, bad.join(' / '))
 }
 
+// ---------------------------------------------------------------- D-951 말 한마디 다듬기 15(구독 고객 말)
+{
+  const show = (q: string, basic: boolean) => {
+    const p = planCommand(q, { today: '2026-12-14', clients: [], nowMin: 600, basic } as never) as { kind: string; ask?: { kind?: string; key?: string; by?: string; span?: string; via?: string[] }; path?: string } | null
+    if (!p) return 'null'
+    if (p.kind === 'account') return `계정 ${p.ask?.kind}`
+    if (p.kind === 'open') return `열기 ${p.path}`
+    if (p.kind === 'list') return `목록 ${p.ask?.by ?? p.ask?.key} ${p.ask?.span ?? '-'} ${(p.ask?.via ?? []).join(',')}`.trim()
+    return p.kind
+  }
+  const said: [string, boolean, string][] = [
+    ['AI 다 썼어?', true, '계정 plan'],
+    ['이번 달 AI 몇 번 썼어', true, '계정 plan'],
+    ['AI 얼마나 더 쓸 수 있어', true, '계정 plan'],
+    ['이번 달 문의 몇 건이야', true, '목록 addedIn month'],
+    ['지난달 문의 몇 개였어', false, '목록 addedIn lastMonth'],
+    ['글 보고 온 고객 몇 명이야', true, '목록 addedIn - 블로그,유튜브,인스타,스레드,상담 링크'],
+    ['스레드 보고 연락 온 곳 있어?', true, '목록 addedIn - 스레드'],
+    ['이번 달 글 보고 온 고객 몇 명', false, '목록 addedIn month 블로그,유튜브,인스타,스레드,상담 링크'],
+    ['상담 링크로 들어온 고객 몇 명이야', true, '목록 addedIn - 상담 링크'],
+    ['이번 주 새 고객', true, '목록 addedIn week'],
+    ['마케팅 어디서 시작해', true, '열기 /marketing/basics'],
+    ['탈퇴하고 싶어', true, '열기 /support'],
+    ['사람이랑 얘기하고 싶어', true, '열기 /support'],
+    // 그대로인 것 — AI 가 임자인 말 · 기간 없는 '문의 몇 건' · 늘리는 법(대화로) · 새 상담 신청(첫 인사 판)
+    ['AI가 다 썼어?', true, 'null'],
+    ['문의 몇 건이야', true, 'null'],
+    ['글 보고 온 고객 늘리는 법', true, 'null'],
+    ['새 상담 신청 있어', true, 'inbox'],
+    ['이번 달 새로 들어온 고객 몇 곳이야', true, '목록 addedIn month'],
+  ]
+  const bad = said.filter(([q, b, w]) => show(q, b) !== w).map(([q, b, w]) => `${q}${b ? '(고객)' : ''} → ${show(q, b)} (기대 ${w})`)
+  // 한 장 — 유입 경로로 거르고(마케팅 화면 '글을 보고 온 곳' 과 같은 값) · '문의' 는 그 기간 등록 전부 + 그중 글 · 링크로 온 곳 한 줄
+  const rec = (id: string, name: string, day: string, source: string) => normalizeClientOps({ id, companyName: name, createdAt: `${day}T03:00:00Z`, sales: { stage: 'lead', source, referrer: '', interests: [], concern: '', expectedFee: null, history: [], movedAt: `${day}T03:00:00Z` } } as never)
+  const recs = [rec('a', '스레드상사', '2026-12-03', '스레드'), rec('b', '링크기업', '2026-12-10', '상담 링크'), rec('c', '소개회사', '2026-12-11', '소개'), rec('d', '옛스레드', '2026-10-02', '스레드')]
+  const via = runListAsk(listAsk('글 보고 온 고객 몇 명이야')!, recs, '2026-12-14')
+  if (!(via.title === '글 보고 온 고객 3곳' && via.rows.map((r) => r.label).join(',') === '링크기업,스레드상사,옛스레드')) bad.push(`글 보고 온 고객 → ${via.title} · ${via.rows.map((r) => r.label).join(',')}`)
+  const inq = runListAsk(listAsk('이번 달 문의 몇 건이야')!, recs, '2026-12-14')
+  if (!(inq.title === '이번 달 새로 등록한 업체 3곳' && (inq.notes ?? []).includes('그중 글 · 영상 · 상담 링크로 온 곳 2곳(영업 관리 유입 경로)'))) bad.push(`이번 달 문의 → ${inq.title} · ${(inq.notes ?? []).join(' / ')}`)
+  const none = runListAsk(listAsk('인스타 보고 온 사람 누구야')!, recs, '2026-12-14')
+  if (none.title !== '인스타 보고 온 고객이 없어요' || none.rows.length) bad.push(`인스타 → ${none.title}`)
+  check(`D-951 말 한마디 다듬기 15(구독 고객 말) ${said.length}가지 + 한 장 3 — 'AI 다 썼어? · 이번 달 문의 몇 건 · 글 보고 온 고객 몇 명(유입 경로 = 마케팅 화면 값) · 이번 주 새 고객 · 탈퇴 · 사람이랑 얘기'`, bad.length === 0, bad.join(' / '))
+}
+
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)

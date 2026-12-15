@@ -23,6 +23,7 @@ import { requestSummary } from '../docRequests'
 import { feeStateOf, fundingFactsOf, moneyPlanOf } from '../feeStatus'
 import { clientFacts } from '../../tools/shared/clientPrefill'
 import { formatWon } from '../customerFacts'
+import { CONTENT_SOURCES, LINK_SOURCE } from '../marketing/mkPath'
 import { INSIGHT_TONE_LABEL } from '../insightLabels'
 import { daysInStage, groupBySalesStage, isContractClient, isProspect, salesInFlow } from '../salesPipeline'
 import { josa } from '../../lib/josa'
@@ -32,6 +33,8 @@ import { won } from './types'
 
 /** 한 장에 보이는 줄 수 — 나머지는 '그 밖에 n곳' */
 const MAX = 8
+/** D-951 마케팅 화면 '글을 보고 온 곳' 과 같은 유입 경로(mkPath CONTENT_SOURCES + LINK_SOURCE) */
+const VIA_CONTENT_SOURCES: readonly string[] = [...CONTENT_SOURCES, LINK_SOURCE]
 const md = (iso: string) => (/^\d{4}-\d{2}-\d{2}/.test(iso) ? `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}` : '')
 
 type Row = { name: string; value: string; rank: number }
@@ -90,20 +93,31 @@ function localDay(iso: string): string {
 
 /** D-871 그 기간에 계약한 · 새로 등록한 업체 — 계약 칸의 계약일 · 업체를 등록한 날로 거르기만 */
 function spanResult(ask: ListAsk, live: readonly ClientOpsRecord[], today: string): CommandResult {
-  const { from, to } = spanRange(ask.span ?? 'month', today)
+  // D-951 유입 경로로 거른 '글 보고 온 곳' 은 기간을 안 말했으면 모든 날(마케팅 화면 '글을 보고 온 곳' 과 같은 경로 값)
+  const allDays = !ask.span && !!ask.via
+  const { from, to } = allDays ? { from: '0000-01-01', to: '9999-12-31' } : spanRange(ask.span ?? 'month', today)
   const signed = ask.by === 'signedIn'
+  const via = ask.via ?? null
   const rows: Row[] = []
+  let fromContent = 0
   for (const r of live) {
     const d = signed ? (isContractClient(r) ? (r.contract.signedAt ?? '').slice(0, 10) : '') : localDay(r.createdAt ?? '')
     if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || d < from || d > to) continue
-    rows.push({ name: r.companyName, value: signed ? `계약일 ${md(d)}` : `${md(d)} 등록 · ${isContractClient(r) ? '계약 고객' : '잠재고객'}`, rank: Date.parse(`${d}T00:00:00Z`) })
+    const source = (r.sales?.source ?? '').trim()
+    if (via && !via.includes(source)) continue
+    if (!signed && VIA_CONTENT_SOURCES.includes(source)) fromContent += 1
+    const kind = isContractClient(r) ? '계약 고객' : '잠재고객'
+    rows.push({ name: r.companyName, value: signed ? `계약일 ${md(d)}` : via ? `${md(d)} 등록 · ${source} · ${kind}` : `${md(d)} 등록 · ${kind}`, rank: Date.parse(`${d}T00:00:00Z`) })
   }
-  const link = signed ? { label: '영업 보드 열기', path: '/sales/board' } : { label: '고객 관리 열기', path: '/ops/clients' }
-  const range = `${md(from)} ~ ${md(to)}`
-  const res = listResult(ask, rows, `${ask.heard} —`, link, '', `${ask.heard}가 없어요 (${range})`)
-  const basis = signed ? `계약 칸의 계약일이 ${range} 인 계약 고객이에요` : `업체를 등록한 날이 ${range} 인 곳이에요(보관한 업체는 뺌)`
-  if (!rows.length) return { ...res, notes: [signed ? '계약일은 업체 화면 › 계약 칸에 적은 날로 세요' : '업체를 등록한 날로 세요'] }
-  return { ...res, title: `${ask.heard} ${rows.length}곳`, notes: [...(res.notes ?? []).filter((n) => !n.startsWith('고객 관리 · 영업 보드와')), basis], aiText: [`${ask.heard} ${rows.length}곳(규칙 계산 · 그대로 · ${range})`, ...res.rows.map((x) => `- ${x.label}: ${x.value}`)].join('\n') }
+  const link = signed ? { label: '영업 보드 열기', path: '/sales/board' } : via ? { label: '영업 관리 › 잠재고객 열기', path: '/sales/board' } : { label: '고객 관리 열기', path: '/ops/clients' }
+  const range = allDays ? '' : `${md(from)} ~ ${md(to)}`
+  const res = listResult(ask, rows, `${ask.heard} —`, link, '', range ? `${josa(ask.heard, '이/가')} 없어요 (${range})` : `${josa(ask.heard, '이/가')} 없어요`)
+  const viaBasis = via ? `영업 관리 '유입 경로' 가 ${via.join(' · ')} 인 곳이에요(마케팅 화면 '글을 보고 온 곳' 과 같은 값)` : ''
+  const basis = signed ? `계약 칸의 계약일이 ${range} 인 계약 고객이에요` : via ? (range ? `${viaBasis} · 등록한 날 ${range}` : viaBasis) : `업체를 등록한 날이 ${range} 인 곳이에요(보관한 업체는 뺌)`
+  if (!rows.length) return { ...res, notes: [signed ? '계약일은 업체 화면 › 계약 칸에 적은 날로 세요' : via ? '문의가 오면 영업 관리 › 잠재고객에 유입 경로(스레드 · 인스타 …)와 함께 적어 두면 여기서 세요' : '업체를 등록한 날로 세요'] }
+  // D-951 그 기간에 새로 등록한 곳 가운데 글 · 영상 · 상담 링크로 온 곳(유입 경로) — '이번 달 문의 몇 건' 에 같이
+  const contentNote = !signed && !via && fromContent ? [`그중 글 · 영상 · 상담 링크로 온 곳 ${fromContent}곳(영업 관리 유입 경로)`] : []
+  return { ...res, title: `${ask.heard} ${rows.length}곳`, notes: [...contentNote, ...(res.notes ?? []).filter((n) => !n.startsWith('고객 관리 · 영업 보드와')), basis], aiText: [`${ask.heard} ${rows.length}곳(규칙 계산 · 그대로${range ? ` · ${range}` : ''})`, ...res.rows.map((x) => `- ${x.label}: ${x.value}`)].join('\n') }
 }
 
 /** 주소 글 → 시 · 도 두 글자('서울특별시 강남구' → '서울' · '충청북도 청주시' → '충북') — 못 읽으면 '' */
