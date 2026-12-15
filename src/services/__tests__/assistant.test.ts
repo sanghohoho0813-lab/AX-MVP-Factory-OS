@@ -107,6 +107,11 @@ const mem = (id: string, text: string, extra: Partial<Memory> = {}): Memory => (
   check('G1 같은 기억 — 띄어쓰기 · 기호 무시 · 한쪽이 품으면 같음', sameMemory('주력 상품은 정책자금 컨설팅', '주력상품은 정책자금컨설팅.') && sameMemory('스레드 글은 반말 금지', '스레드 글은 반말 금지 — 존댓말로') && !sameMemory('정책자금', '연구소'))
   const fresh = freshMemories([{ text: '주력 상품은 정책자금 컨설팅', ref: '' }, { text: '새 사실 하나 둘 셋', ref: '' }, { text: '새 사실 하나 둘 셋', ref: '' }], [mem('x', '주력상품은 정책자금 컨설팅')])
   check('G2 새로 넣을 기억만 — 이미 있는 것 · 같은 답 안 겹침 빼고', fresh.length === 1 && fresh[0].text === '새 사실 하나 둘 셋', fresh)
+  check('G3b D-960 말끝에 붙인 "…다고 · …라는 거 기억해 줘" 도 기억(사실 · 선호만) — 할 일 말 · 묻는 말 · 가리키기만 한 말은 아님',
+    explicitMemory('한솔테크 대표님 오전 통화 선호한다고 기억해 줘') === '한솔테크 대표님 오전 통화 선호한다' && explicitMemory('한솔테크 공장 이전 예정이라는 거 기억해 둬') === '한솔테크 공장 이전 예정' && explicitMemory('나는 보고서 한 장짜리 좋아한다고 기억해 줘') === '나는 보고서 한 장짜리 좋아한다' &&
+      explicitMemory('잔금 청구 기억해 줘') === '' && explicitMemory('내일 3시 미팅 기억해 줘') === '' && explicitMemory('이거 기억해 줘') === '' && explicitMemory('선호한다고 기억해 줄래?') === '' && explicitMemory('오전 통화 선호한다고 기억해 줘?') === '' &&
+      // 독립 검토 — 할 일 꼴('…야 한다고 · …까지')은 기억이 아니다
+      explicitMemory('금요일까지 견적서 보내야 한다고 기억해 줘') === '' && explicitMemory('세금계산서 발행해야 한다는 거 기억해 줘') === '')
   check('G3 "기억해 줘: …" 를 읽는다', explicitMemory('기억해 줘: 우리 회사 상담료는 첫 상담 무료') === '우리 회사 상담료는 첫 상담 무료' && explicitMemory('이거 기억나?') === '' && explicitMemory('정책자금 어떻게 해? 기억해 줘: 나는 첫 상담을 무료로 해') === '나는 첫 상담을 무료로 해' && explicitMemory('이거 기억해 줘?') === '')
   check('G4 문서 파일 이름 — 못 쓰는 글자 빼고 .md', docFileName('제안서: 한솔/테크?') === '제안서 한솔 테크.md' && docFileName('') === '문서.md')
 }

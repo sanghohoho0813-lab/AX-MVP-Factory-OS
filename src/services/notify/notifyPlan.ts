@@ -46,6 +46,8 @@ export interface NotifyInput {
   sent: ReadonlySet<string>
   /** 아침 한 장 머리 글('오늘 브리핑해 줘' 한 장과 같은 글) — 잡힌 일이 없으면 quiet */
   brief: { title: string; quiet: boolean } | null
+  /** D-961 저녁 한 장 머리 글('오늘 마무리해 줘' 한 장과 같은 글 · 숫자만) — 남은 것이 없으면 quiet */
+  wrap?: { title: string; quiet: boolean } | null
   /** D-909 다 된 맡긴 일(goalsOf 가 다 됐다고 본 것 — 아직 할 일을 안 끝냄) — 하루 한 번씩 알린다 */
   goalsDone?: readonly { entryId: string; name: string; text: string }[]
   /** D-918 알려 달라고 한 할 일 id(이 기기 표시 — remindAt) — 그 시각에 알린다(n분 전이 아니라 · n분 전을 꺼 두어도) */
@@ -62,6 +64,9 @@ export const NOTIFY_MAX_AT_ONCE = 3
 /** 아침 한 장을 보내는 동안(정한 시각부터) — 늦게 연 날도 점심 전까지는 */
 export const MORNING_WINDOW_MIN = 240
 export const MORNING_URL = `/?ask=${encodeURIComponent('오늘 브리핑해 줘')}`
+/** D-961 저녁 한 장을 보내는 동안(정한 시각부터 세 시간) · 누르면 오늘 대화창 '오늘 마무리해 줘' 한 장 */
+export const EVENING_WINDOW_MIN = 180
+export const EVENING_URL = `/?ask=${encodeURIComponent('오늘 마무리해 줘')}`
 /** D-909 맡긴 일이 끝났을 때 누르면 — 오늘 대화창 '맡긴 일 어떻게 돼 가' 한 장 */
 export const GOALS_URL = `/?ask=${encodeURIComponent('맡긴 일 어떻게 돼 가')}`
 
@@ -227,6 +232,12 @@ export function planNotices(inp: NotifyInput): NotifyItem[] {
       void _clock
       out.push(item)
     }
+  }
+  // ②′ D-961 저녁 한 장 — 남은 할 일 · 늦은 것 · 안 보낸 안내가 있는 날만(숫자만 · 이름 0 — 잠금 화면에 뜬다)
+  const evening = hhmmMin(pref.evening ?? '')
+  const eveningId = `evening:${today}`
+  if (evening !== null && inp.wrap && !inp.wrap.quiet && nowMin >= evening && nowMin < evening + EVENING_WINDOW_MIN && !sent.has(eveningId)) {
+    out.push({ id: eveningId, title: '오늘 마무리 한 장', body: inp.wrap.title, url: EVENING_URL, tag: 'axmvp-evening' })
   }
   // ③ D-909 다 된 맡긴 일 — 끝낸다고 표시할 때까지 하루 한 번(아침 한 장 · 약속 다음 차례)
   for (const g of inp.goalsDone ?? []) {

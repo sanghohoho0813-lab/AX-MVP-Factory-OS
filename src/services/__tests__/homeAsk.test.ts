@@ -48,6 +48,8 @@ import { feeAskResult, feeCommand, feeDoneResult, feeNoneResult, feePickResult, 
 import { briefAsk, briefResult } from '../command/askCommand'
 import { clientEditCommand, stageCommand } from '../command/clientEdit'
 import { editOutcome, stageOutcome } from '../command/clientEditResult'
+import { matchSubs } from '../command/finishCommand'
+import { memoryResult } from '../command/memoryAsk'
 import { undoNoun, refuseAsk, refuseResult } from '../command/writeCommand'
 import { calcCommand } from '../command/calcCommand'
 import { runCalcCommand } from '../command/calcRun'
@@ -6782,6 +6784,169 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   const s2 = cp2?.[1]?.plan as { items?: { content: string }[] } | undefined
   if (s2?.items?.[0]?.content !== '세무사 다시 전화하기') bad.push(`세무사 → ${JSON.stringify(cp2?.map((p) => p.text))}`)
   check(`D-956 말 한마디 다듬기 20(할 일 정리) ${said.length}가지 + 이어 말하기 2 — 🔴 '어제 못 한 거 · 안 한 거 다 내일로'(낱말 '어제 · 못 · 안' 으로) → 밀린 · 안 끝낸 할 일 · 🔴 '이거 내일 해야겠다'('하기' 한 줄) → 받지 않음 · '견적서 보냄 · 세무사 통화함' · '…완료하고 다음 주 화요일에 다시 연락' 의 상대`, bad.length === 0, bad.join(' / '))
+}
+
+// ---------------------------------------------------------------- D-959 남긴 일 끝내기(올렸어 · 해지 · 받을 날 · 영업 칸)
+{
+  // '스레드상회' 같은 업체가 있어도 '스레드 올렸어' 는 내 글이다(채널 이름이 업체 이름에 걸리지 않게 — 브라우저 시험에서 겪음)
+  const ctx = { today: '2026-12-15', clients: [{ id: 'c3', companyName: '한솔테크(주)' }, { id: 'c9', companyName: '스레드상회' }], nowMin: 600 } as never
+  const show = (q: string) => {
+    const p = planCommand(q, ctx) as { kind: string; cmd?: { channel?: string; name?: string; field?: string; value?: string; append?: boolean; ask?: boolean; feeWords?: string[] } } | null
+    if (!p) return 'null'
+    if (p.kind === 'post-mark') return `올림 ${p.cmd?.channel}`
+    if (p.kind === 'sub-end') return `해지 ${p.cmd?.name}`
+    if (p.kind === 'client-edit') return `고침 ${p.cmd?.field} ${p.cmd?.value}${p.cmd?.append ? ' 보탬' : ''}${p.cmd?.ask ? ' 한 번' : ''}`
+    return p.kind
+  }
+  const said: [string, string][] = [
+    // 글 보관함 [올렸어요]
+    ['스레드 올렸어', '올림 threads'],
+    ['방금 쓴 릴스 올렸어', '올림 shorts'],
+    ['오늘 글 올렸어요', '올림 any'],
+    ['쇼츠 대본 업로드했어', '올림 shorts'],
+    ['이번 주 몇 편 올렸어', 'posted'],
+    ['스레드 올려야 돼', 'null'],
+    ['스레드 아직 안 올렸어', 'null'],
+    ['블로그 글 올렸어', 'todo-edit'], // 글 보관함이 없는 곳 — 예전 그대로(할 일 끝내기)
+    ['한솔테크 서류 올렸어', 'todo-edit'], // 업체 이야기 — 예전 그대로
+    // 정기 결제 해지
+    ['넷플릭스 해지했어', '해지 넷플릭스'],
+    ['노션 구독 해지해 줘', '해지 노션'],
+    ['챗GPT 정기 결제 끊었어', '해지 챗GPT'],
+    ['어도비 해지됨', '해지 어도비'],
+    ['한솔테크 계약 해지했어', 'todo-edit'], // 업체 계약은 정기 결제가 아니다 — 예전 그대로
+    ['넷플릭스 해지하는 방법', 'null'],
+    ['넷플릭스 해지해야 돼', 'null'],
+    ['적금 해지했어', 'todo-edit'], // 예전 그대로
+    // 받기로 한 날
+    ['한솔테크 잔금 다음 주 금요일에 들어온대', '고침 feeDue 2026-12-25 한 번'],
+    ['한솔테크 계약금 20일에 준대', '고침 feeDue 2026-12-20 한 번'],
+    ['한솔테크 잔금 받을 날 12월 28일로 바꿔 줘', '고침 feeDue 2026-12-28'],
+    ['한솔테크 잔금 들어왔어', 'fee'],
+    ['한솔테크 잔금 언제 들어와', 'client'],
+    ['한솔테크 잔금 다음 주에 준대', 'null'], // 날을 콕 집지 않은 들은 말은 대화가(D-767)
+    // 영업 칸
+    ['한솔테크 소개한 사람 김철수 대표로 적어 줘', '고침 salesReferrer 김철수 대표'],
+    ['한솔테크 관심 분야에 정책자금 추가해 줘', '고침 salesInterest 정책자금 보탬'],
+    ['한솔테크 관심 분야 절세랑 가업승계로 적어 줘', '고침 salesInterest 절세, 가업승계'],
+    ['한솔테크 예상 수수료 300만 원으로 적어 줘', '고침 salesFee 3000000'],
+    ['한솔테크 관심 분야 뭐야', 'client'],
+    // 가장자리(넣어 보며 찾은 것) — 무엇인지 안 말한 해지 · 회사 예상 매출 · '받기로 했어' · 말끝 없는 '추가'
+    ['정기결제 하나 해지했어', 'todo-edit'],
+    ['유튜브 프리미엄 해지했어', '해지 유튜브 프리미엄'],
+    ['한솔테크 예상 매출 3억으로 적어 줘', '고침 fact 3억원'],
+    ['한솔테크 잔금 금요일에 받기로 했어', '고침 feeDue 2026-12-18 한 번'],
+    ['한솔테크 관심사 연구소 추가', '고침 salesInterest 연구소 보탬'],
+    ['릴스 올렸어요', '올림 shorts'],
+    // 독립 검토 — 정기 결제가 아닌 해지 · 글 보관함이 아닌 올림 · 메모 먼저
+    ['근저당 해지했어', 'NOT'],
+    ['노란우산공제 해지했어', 'NOT'],
+    ['퇴직연금 해지했어', 'NOT'],
+    ['사무실 임대 해지했어', 'NOT'],
+    ['질권 해지했어', 'NOT'],
+    ['구글 드라이브에 올렸어', 'NOT'],
+    ['구글 리뷰 올렸어', 'NOT'],
+    ['단톡방에 공지 글 올렸어', 'NOT'],
+    ['메모해 줘 넷플릭스 해지했어', 'memo'],
+    ['글 올렸어', '올림 any'],
+  ]
+  const bad = said.filter(([q, w]) => (w === 'NOT' ? /^(올림|해지)/.test(show(q)) : show(q) !== w)).map(([q, w]) => `${q} → ${show(q)} (기대 ${w})`)
+  // 정기 결제 이름 찾기
+  const subs = [{ name: 'Netflix 넷플릭스' }, { name: '노션 (Notion)' }, { name: 'ChatGPT Plus' }, { name: '유튜브 프리미엄' }]
+  if (matchSubs(subs, '넷플릭스').length !== 1 || matchSubs(subs, 'chatgpt').length !== 1 || matchSubs(subs, '노션').length !== 1 || matchSubs(subs, '디즈니').length !== 0) bad.push('정기 결제 이름 찾기')
+  // 받기로 한 날 — 안 받은 돈에서 이름으로 하나 · 둘이면 묻기 · 되돌리기
+  const fee = (id: string, kind: string, label: string, receivedAt: string | null = null) => ({ id, serviceKey: null, kind, label, amount: 3000000, agentFee: null, agentName: '', agentPaidAt: null, dueDate: '2026-12-18', receivedAt, note: '' })
+  const rec = normalizeClientOps({ id: 'c3', companyName: '한솔테크(주)', status: 'active', fees: [fee('f1', 'deposit', '계약금', '2026-11-01'), fee('f2', 'success', '잔금'), fee('f3', 'interim', '중도금')] } as never)
+  const o1 = editOutcome(clientEditCommand('한솔테크 잔금 받을 날 12월 28일로 바꿔 줘', [{ id: 'c3', companyName: '한솔테크(주)' }], {}, '2026-12-15')!, rec)
+  if (!(o1.type === 'write' && o1.next.fees.find((f) => f.id === 'f2')?.dueDate === '2026-12-28' && o1.next.fees.find((f) => f.id === 'f3')?.dueDate === '2026-12-18' && o1.revert(o1.next).fees.find((f) => f.id === 'f2')?.dueDate === '2026-12-18')) bad.push(`받을 날 → ${o1.type} ${o1.result.title}`)
+  const o2 = editOutcome({ clientId: 'c3', field: 'feeDue', value: '2026-12-28', heard: '', feeWords: [] }, rec)
+  if (!(o2.type === 'info' && o2.result.rows.length === 2)) bad.push(`어느 돈인지 모를 때 → ${o2.type} ${o2.result.title}`)
+  // 영업 칸 — 관심 분야 보탬 · 되돌리기
+  const lead = normalizeClientOps({ id: 'c3', companyName: '한솔테크(주)', status: 'lead', sales: { stage: 'm1done', source: '', referrer: '', interests: ['절세'], concern: '', expectedFee: null, history: [], movedAt: '2026-12-01T00:00:00Z' } } as never)
+  const o3 = editOutcome(clientEditCommand('한솔테크 관심 분야에 정책자금 추가해 줘', [{ id: 'c3', companyName: '한솔테크(주)' }])!, lead)
+  if (!(o3.type === 'write' && o3.next.sales?.interests.join() === '절세,정책자금' && o3.revert(o3.next).sales?.interests.join() === '절세')) bad.push(`관심 분야 보탬 → ${o3.type === 'write' ? o3.next.sales?.interests.join() : o3.result.title}`)
+  const o4 = editOutcome(clientEditCommand('한솔테크 예상 수수료 300만 원으로 적어 줘', [{ id: 'c3', companyName: '한솔테크(주)' }])!, lead)
+  if (!(o4.type === 'write' && o4.next.sales?.expectedFee === 3000000 && o4.result.title.includes('3,000,000원'))) bad.push(`예상 수수료 → ${o4.result.title}`)
+  // 조건이 되면 받는 돈(성공보수 조건)은 날짜를 적지 않는다 — '적었어요' 라고 말하지 않는다(독립 검토)
+  const cond = normalizeClientOps({ id: 'c3', companyName: '한솔테크(주)', status: 'active', fees: [{ ...fee('f9', 'success', '성공보수'), dueDate: '', conditionKind: 'funding_executed' }] } as never)
+  const o5 = editOutcome({ clientId: 'c3', field: 'feeDue', value: '2026-12-28', heard: '', feeWords: ['성공보수'] }, cond)
+  if (!(o5.type === 'info' && /조건이 되면 받는 돈/.test(o5.result.title))) bad.push(`조건 돈 → ${o5.type} ${o5.result.title}`)
+  check(`D-959 남긴 일 끝내기 ${said.length}가지 + 실행 5 — '스레드 올렸어'(글 보관함 [올렸어요]) · '넷플릭스 해지했어'(정기 결제 해지) · '잔금 다음 주 금요일에 들어온대'(받기로 한 날 · 한 번 누르게) · 소개한 사람 · 관심 분야(보탬) · 예상 수수료`, bad.length === 0, bad.join(' / '))
+}
+
+// ---------------------------------------------------------------- D-960 기억 묻기(AI 비서 기억 창고 한 장)
+{
+  const ctx = { today: '2026-12-15', clients: [{ id: 'c3', companyName: '한솔테크(주)' }, { id: 'c5', companyName: '다움에너지' }], nowMin: 600 } as never
+  const show = (q: string) => {
+    const p = planCommand(q, ctx) as { kind: string; ask?: { clientId?: string | null } } | null
+    if (!p) return 'null'
+    return p.kind === 'memory' ? `기억 ${p.ask?.clientId ?? '전체'}` : p.kind
+  }
+  const said: [string, string][] = [
+    ['기억해 둔 거 뭐 있어', '기억 전체'],
+    ['내가 기억해 달라고 한 거 뭐야', '기억 전체'],
+    ['기억 창고 보여 줘', '기억 전체'],
+    ['뭐 기억하고 있어', '기억 전체'],
+    ['나에 대해 뭐 기억하고 있어', '기억 전체'],
+    ['한솔테크 관련 기억 뭐 있어', '기억 c3'],
+    ['다움에너지 기억해 둔 거 보여 줘', '기억 c5'],
+    // 그대로인 것 — 업체 최근 기록 · 기억하라는 말 · 기억이 안 난다는 말
+    ['한솔테크 지난번에 뭐라고 했지', 'history'],
+    ['기억해 줘 한솔테크 대표님은 오전 통화 선호', 'null'],
+    ['기억이 안 나', 'null'],
+    ['그거 기억 나?', 'null'],
+  ]
+  const bad = said.filter(([q, w]) => show(q) !== w).map(([q, w]) => `${q} → ${show(q)} (기대 ${w})`)
+  const mem = (id: string, text: string, clientId: string, at: string, pinned = false) => ({ id, text, clientId, owner: 'u', kind: 'manual' as const, source: null, pinned, createdAt: at, updatedAt: at })
+  const ms = [mem('m1', '한솔테크 대표님은 오전 통화 선호', '', '2026-12-10T01:00:00Z'), mem('m2', '보고서는 한 장으로', '', '2026-12-12T01:00:00Z', true), mem('m3', '공장 이전 예정', 'c3', '2026-12-11T01:00:00Z')]
+  const recs = [{ id: 'c3', companyName: '한솔테크(주)' }]
+  const all = memoryResult({ clientId: null, heard: '' }, ms, recs, true)
+  const one = memoryResult({ clientId: 'c3', heard: '' }, ms, recs, true)
+  const none = memoryResult({ clientId: null, heard: '' }, null, recs, false)
+  if (!(all.title === '기억해 둔 것 3개' && all.rows[0].value === '보고서는 한 장으로' && all.links[0]?.path === '/assistant?mem=')) bad.push(`전체 → ${all.title} ${all.rows.map((r) => r.value).join('/')}`)
+  if (!(one.title === '한솔테크(주)에 대해 기억해 둔 것 2개' && one.rows.map((r) => r.value).join('/') === '공장 이전 예정/한솔테크 대표님은 오전 통화 선호' && one.links[0]?.path === '/assistant?mem=%ED%95%9C%EC%86%94%ED%85%8C%ED%81%AC')) bad.push(`업체 → ${one.title} ${one.rows.map((r) => r.value).join('/')} ${one.links[0]?.path}`)
+  if (!(none.title === '아직 기억해 둔 것이 없어요' && none.links.length === 0)) bad.push(`기억 창고 없는 계정 → ${none.title}`)
+  check(`D-960 기억 묻기 ${said.length}가지 + 한 장 3 — '기억해 둔 거 뭐 있어 · ○○ 관련 기억' → 기억 창고 그대로(고정 먼저 · 새것 먼저 · 업체에 묶인 것 + 이름이 든 것) · 기억 창고 없는 계정은 '없어요'(AI 비서 길 0)`, bad.length === 0, bad.join(' / '))
+}
+
+// ---------------------------------------------------------------- D-961 저녁 한 장(하루 마무리 · 이 기기 알림)
+{
+  const ctx = { today: '2026-12-15', clients: [{ id: 'c3', companyName: '한솔테크(주)' }], nowMin: 600 } as never
+  const show = (q: string) => {
+    const p = planCommand(q, ctx) as { kind: string; cmd?: { key?: string; value?: string } } | null
+    return !p ? 'null' : p.kind === 'setting' ? `설정 ${p.cmd?.key} ${p.cmd?.value}` : p.kind
+  }
+  const said: [string, string][] = [
+    ['매일 저녁 6시 반에 하루 마무리 알려 줘', '설정 notify-evening 18:30'],
+    ['날마다 저녁 6시에 남은 일 알려 줘', '설정 notify-evening 18:00'],
+    ['저녁 한 장 7시로 바꿔 줘', '설정 notify-evening 19:00'],
+    ['저녁 한 장 꺼 줘', '설정 notify-evening '],
+    ['하루 마무리 알림 꺼 줘', '설정 notify-evening '],
+    // 독립 검토 — 늘 하는 일이 아닌 '오후 3시에 마무리해 줘' · 할 일 알림 '저녁 알림 꺼 줘'(D-933)는 설정이 아니다
+    ['오후 3시에 마무리해 줘', 'NOT설정'],
+    ['저녁 6시에 남은 일 알려 줘', 'NOT설정'],
+    ['저녁 알림 꺼 줘', 'NOT설정'],
+    ['퇴근 알림 꺼 줘', 'NOT설정'],
+    ['저녁 알림 7시로 바꿔 줘', 'NOT설정'],
+    ['오늘 마무리해 줘', 'brief'],
+    ['저녁 7시에 운동 가라고 알려 줘', 'todo'],
+    ['매일 저녁 9시에 약 먹으라고 알려 줘', 'todo'],
+  ]
+  const bad = said.filter(([q, w]) => (w === 'NOT설정' ? show(q).startsWith('설정') : show(q) !== w)).map(([q, w]) => `${q} → ${show(q)} (기대 ${w})`)
+  const D = '2026-12-15'
+  const at = (h: number, m: number) => new Date(`${D}T${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:00`)
+  const pref = { on: true, morning: '08:30', ahead: 0, evening: '18:30' }
+  const wrap = { title: '오늘 마무리 — 남은 할 일 2개 · 늦은 것 1개', quiet: false }
+  const ev = (now: Date, w: { title: string; quiet: boolean } | null = wrap, p = pref, sent: string[] = []) => planNotices({ now, today: D, entries: [], clients: [], pref: p, sent: new Set(sent), brief: null, wrap: w })
+  const a1 = ev(at(18, 31))
+  if (!(a1.length === 1 && a1[0].id === `evening:${D}` && a1[0].title === '오늘 마무리 한 장' && a1[0].body === wrap.title && a1[0].url.includes(encodeURIComponent('오늘 마무리해 줘')))) bad.push(`18:31 → ${JSON.stringify(a1)}`)
+  if (ev(at(18, 20)).length !== 0) bad.push('정한 시각 전에 보냄')
+  if (ev(at(21, 31)).length !== 0) bad.push('세 시간 지나서 보냄')
+  if (ev(at(19, 0), { title: '오늘 할 일은 다 끝냈어요', quiet: true }).length !== 0) bad.push('남은 것이 없는데 보냄')
+  if (ev(at(19, 0), wrap, { ...pref, evening: '' }).length !== 0) bad.push('끈 채 보냄')
+  if (ev(at(19, 0), wrap, pref, [`evening:${D}`]).length !== 0) bad.push('하루 두 번 보냄')
+  if (/한솔|㈜|\(주\)/.test(wrap.title)) bad.push('이름이 든 머리 글')
+  check(`D-961 저녁 한 장 — 말 ${said.length}가지(설정 · 하루 마무리 · 할 일 알림은 그대로) · 알림 6경우(정한 시각부터 세 시간 · 남은 것이 있을 때만 · 끔 · 하루 한 번 · 머리 글 숫자만)`, bad.length === 0, bad.join(' / '))
 }
 
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)

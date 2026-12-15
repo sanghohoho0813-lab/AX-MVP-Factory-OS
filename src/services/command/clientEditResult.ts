@@ -7,10 +7,13 @@
 import { josa } from '../../lib/josa'
 import { SALES_STAGE_LABEL, emptySales, type ClientOpsRecord } from '../../types/clientOps'
 import { withActivity } from '../clientOpsActivity'
+import { withFee } from '../clientOpsService'
+import { FEE_WORDS } from './feeCommand'
 import { readFact, withFactValue } from '../customerFacts'
 import { salesMoveBlocked, salesStageOf, withSalesStage } from '../salesPipeline'
 import { EDIT_FIELD_LABEL, type ClientEditCommand, type StageCommand } from './clientEdit'
 import type { CommandResult } from './types'
+import { won } from './types'
 
 export type ActOutcome =
   /** 저장하지 않는다 — 한 장만 */
@@ -133,38 +136,102 @@ function factOutcome(cmd: ClientEditCommand, record: ClientOpsRecord, now: strin
   }
 }
 
-/** D-952 영업 관리 '유입 경로' 칸 — 영업 칸이 없던 업체(예전 계약 고객)는 지금 단계로 새 영업 칸을 만들어 적는다 */
-function sourceOutcome(cmd: ClientEditCommand, record: ClientOpsRecord, now: string): ActOutcome {
+/**
+ * D-952 영업 관리 '유입 경로' 칸 · D-959 소개한 사람 · 관심 분야 · 예상 수수료 —
+ * 영업 칸이 없던 업체(예전 계약 고객)는 지금 단계로 새 영업 칸을 만들어 적는다 · 되돌리면 그 칸만 그 전 값으로.
+ */
+type SalesKey = 'source' | 'referrer' | 'interests' | 'expectedFee'
+const SALES_KEY: Record<'salesSource' | 'salesReferrer' | 'salesInterest' | 'salesFee', SalesKey> = { salesSource: 'source', salesReferrer: 'referrer', salesInterest: 'interests', salesFee: 'expectedFee' }
+const SALES_NOTE: Partial<Record<SalesKey, string>> = {
+  source: "'글 보고 온 고객 몇 명이야' · 마케팅 화면 '글을 보고 온 곳' 이 이 칸으로 세요",
+  interests: '영업 관리 카드 · 미팅 준비가 이 관심 분야로 이야기를 고르세요',
+  expectedFee: '영업 관리 보드의 예상 금액 합계에 들어가요',
+}
+function salesOutcome(cmd: ClientEditCommand & { field: keyof typeof SALES_KEY }, record: ClientOpsRecord, now: string): ActOutcome {
   const name = record.companyName
-  const before = record.sales?.source ?? ''
+  const key = SALES_KEY[cmd.field]
+  const label = EDIT_FIELD_LABEL[cmd.field]
+  const cur = record.sales ?? emptySales(salesStageOf(record), now)
+  const show = (v: unknown): string => (key === 'expectedFee' ? (typeof v === 'number' ? won(v) : '') : Array.isArray(v) ? v.join(', ') : String(v ?? ''))
+  const beforeVal = cur[key]
+  const nextVal: string | string[] | number =
+    key === 'expectedFee' ? Number(cmd.value) : key === 'interests' ? [...new Set([...(cmd.append ? cur.interests : []), ...cmd.value.split(', ')])] : cmd.value
   const base = { kind: 'client-edit', heard: [cmd.heard], aiText: '' }
   const link = { label: '업체 화면 열기', path: clientPath(record.id) }
-  if (before === cmd.value) {
-    return { type: 'info', result: { ...base, ok: true, title: `${name} 유입 경로 — 이미 그렇게 적혀 있어요`, rows: [{ label: '유입 경로', value: cmd.value, strong: true }], links: [link] } }
+  if (show(beforeVal) === show(nextVal)) {
+    return { type: 'info', result: { ...base, ok: true, title: `${name} ${label} — 이미 그렇게 적혀 있어요`, rows: [{ label, value: show(nextVal), strong: true }], links: [link] } }
   }
-  const sales = { ...(record.sales ?? emptySales(salesStageOf(record), now)), source: cmd.value }
+  const sales = { ...cur, [key]: nextVal }
+  const now1 = show(nextVal)
   return {
     type: 'write',
-    next: withActivity({ ...record, sales }, 'sales', `유입 경로 · ${cmd.value}(말로)`),
-    revert: (latest) => withActivity({ ...latest, sales: record.sales === null ? null : { ...(latest.sales ?? record.sales), source: before } }, 'sales', '유입 경로 · 되돌림'),
-    undoLabel: `${name} 유입 경로 고치기`,
+    next: withActivity({ ...record, sales }, 'sales', `${label} · ${now1}(말로)`),
+    revert: (latest) => withActivity({ ...latest, sales: record.sales === null ? null : { ...(latest.sales ?? record.sales), [key]: beforeVal } }, 'sales', `${label} · 되돌림`),
+    undoLabel: `${name} ${label} 고치기`,
     result: {
       ...base,
       ok: true,
-      title: `${name} 유입 경로를 ${josa(cmd.value, '으로/로')} 적었어요`,
+      title: cmd.append ? `${name} ${label}에 ${cmd.value} 더했어요` : `${name} ${josa(label, '을/를')} ${josa(now1, '으로/로')} 적었어요`,
       rows: [
-        { label: '전에', value: before || '비어 있었어요' },
-        { label: '지금', value: cmd.value, strong: true },
+        { label: '전에', value: show(beforeVal) || '비어 있었어요' },
+        { label: '지금', value: now1, strong: true },
       ],
-      notes: ["'글 보고 온 고객 몇 명이야' · 마케팅 화면 '글을 보고 온 곳' 이 이 칸으로 세요"],
+      ...(SALES_NOTE[key] ? { notes: [SALES_NOTE[key] as string] } : {}),
+      links: [link],
+    },
+  }
+}
+
+/**
+ * D-959 받기로 한 날 — 그 업체의 안 받은 돈에서 말한 이름(잔금 · 계약금 …)으로 하나를 고른다.
+ * 하나로 안 정해지면 고치지 않고 목록만 보여 준다(어느 돈인지 말해 달라고) · 저장은 돈 탭과 같은 withFee.
+ */
+function feeDueOutcome(cmd: ClientEditCommand, record: ClientOpsRecord): ActOutcome {
+  const name = record.companyName
+  const base = { kind: 'client-edit', heard: [cmd.heard], aiText: '' }
+  const link = { label: '업체 돈 탭 열기', path: `${clientPath(record.id)}?tab=fees` }
+  const open = (record.fees ?? []).filter((f) => !f.receivedAt)
+  const kinds = new Set(FEE_WORDS.filter(([w]) => (cmd.feeWords ?? []).includes(w)).flatMap(([, , k]) => k))
+  // 이름이 칸 이름에 그대로 있으면 그것부터('잔금' 칸) — 없으면 종류로(잔금 = 중도금 · 성공보수)
+  const byLabel = open.filter((f) => (cmd.feeWords ?? []).some((w) => f.label.replace(/\s+/g, '').includes(w)))
+  const named = byLabel.length ? byLabel : kinds.size ? open.filter((f) => kinds.has(f.kind)) : open
+  const md = (d: string) => (/^\d{4}-\d{2}-\d{2}$/.test(d) ? `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}` : '')
+  const line = (f: (typeof open)[number]) => ({ label: f.label, value: `${f.amount === null ? '금액 미정' : won(f.amount)}${f.dueDate ? ` · 받기로 한 날 ${md(f.dueDate)}` : ''}` })
+  if (!open.length) return { type: 'info', result: { ...base, ok: true, title: `${name} — 아직 안 받은 돈이 없어요`, rows: [], links: [link] } }
+  if (named.length !== 1) {
+    return { type: 'info', result: { ...base, ok: true, title: `${name} 어느 돈의 받을 날인지 골라 말해 주세요`, rows: (named.length ? named : open).slice(0, 5).map(line), notes: ['예: "잔금 받을 날 12월 20일로 바꿔 줘"'], links: [link] } }
+  }
+  const fee = named[0]
+  if (fee.dueDate === cmd.value) return { type: 'info', result: { ...base, ok: true, title: `${name} ${fee.label} — 이미 ${md(cmd.value)} 로 적혀 있어요`, rows: [line(fee)], links: [link] } }
+  const before = fee.dueDate
+  const written = withFee(record, fee.id, { dueDate: cmd.value })
+  // 조건으로 받는 돈(정책자금 집행 · 사업 완료 등)은 날짜 칸을 쓰지 않는다(withFee 가 지운다) — '적었어요' 라고 하지 않고 까닭을 말한다(독립 검토 · D-883)
+  if ((written.fees ?? []).find((f) => f.id === fee.id)?.dueDate !== cmd.value) {
+    return { type: 'info', result: { ...base, ok: false, title: `${name} ${josa(fee.label, '은/는')} 조건이 되면 받는 돈이라 날짜를 적지 않았어요`, rows: [line(fee)], notes: ['날짜로 받기로 바뀌었으면 돈 탭에서 언제 받는지를 \'날짜\' 로 바꾼 뒤 다시 말해 주세요'], links: [link] } }
+  }
+  return {
+    type: 'write',
+    next: withActivity(written, 'contract', `${fee.label} 받기로 한 날 · ${md(cmd.value)}(말로)`),
+    revert: (latest) => withActivity(withFee(latest, fee.id, { dueDate: before }), 'contract', `${fee.label} 받기로 한 날 · 되돌림`),
+    undoLabel: `${name} ${fee.label} 받을 날 고치기`,
+    result: {
+      ...base,
+      ok: true,
+      title: `${name} ${fee.label} 받기로 한 날을 ${md(cmd.value)} 로 적었어요`,
+      rows: [
+        { label: '전에', value: before ? md(before) : '비어 있었어요' },
+        { label: '지금', value: md(cmd.value), strong: true },
+      ],
+      notes: ['오늘 · 브리핑의 \'받을 날 지난 돈\' · 보낼 안내가 이 날짜로 세요'],
       links: [link],
     },
   }
 }
 
 export function editOutcome(cmd: ClientEditCommand, record: ClientOpsRecord, now: string = new Date().toISOString(), basic = false): ActOutcome {
+  if (cmd.field === 'feeDue') return feeDueOutcome(cmd, record)
   if (cmd.field === 'fact') return factOutcome(cmd, record, now, basic)
-  if (cmd.field === 'salesSource') return sourceOutcome(cmd, record, now)
+  if (cmd.field === 'salesSource' || cmd.field === 'salesReferrer' || cmd.field === 'salesInterest' || cmd.field === 'salesFee') return salesOutcome(cmd as ClientEditCommand & { field: keyof typeof SALES_KEY }, record, now)
   const name = record.companyName
   const field = cmd.field
   const label = EDIT_FIELD_LABEL[field]

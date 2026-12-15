@@ -12,9 +12,13 @@ export interface NotifyPref {
   morning: string
   /** 시각을 적은 할 일 · 약속을 몇 분 전에 — 0 이면 끔 */
   ahead: number
+  /** D-961 저녁 한 장 시각 'HH:MM' — 하루 마무리(남은 할 일 · 늦은 것 · 안 보낸 안내가 있을 때만) · '' 이면 끔 */
+  evening: string
 }
 
-export const NOTIFY_DEFAULT: NotifyPref = { on: false, morning: '08:30', ahead: 30 }
+export const NOTIFY_DEFAULT: NotifyPref = { on: false, morning: '08:30', ahead: 30, evening: '18:30' }
+/** D-961 저녁 한 장 시각 고르개 */
+export const EVENING_CHOICES: readonly string[] = ['17:30', '18:00', '18:30', '19:00', '20:00', '21:00']
 /** 아침 한 장 시각 고르개 */
 export const MORNING_CHOICES: readonly string[] = ['07:00', '07:30', '08:00', '08:30', '09:00', '09:30', '10:00']
 /** 몇 분 전 고르개 */
@@ -41,6 +45,7 @@ export function readNotifyPref(): NotifyPref {
         on: v.on === true,
         morning: typeof v.morning === 'string' && (v.morning === '' || /^\d{2}:\d{2}$/.test(v.morning)) ? v.morning : NOTIFY_DEFAULT.morning,
         ahead: typeof v.ahead === 'number' && v.ahead >= 0 && v.ahead <= 180 ? Math.round(v.ahead) : NOTIFY_DEFAULT.ahead,
+        evening: typeof v.evening === 'string' && (v.evening === '' || /^\d{2}:\d{2}$/.test(v.evening)) ? v.evening : NOTIFY_DEFAULT.evening,
       }
     }
   } catch {

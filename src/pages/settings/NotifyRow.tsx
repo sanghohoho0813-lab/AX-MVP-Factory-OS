@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { HintTip } from '../../components/ui/fold'
-import { AHEAD_CHOICES, MORNING_CHOICES, canNotify, notifyPermission, useNotifyPref, writeNotifyPref } from '../../lib/notifyPref'
+import { AHEAD_CHOICES, MORNING_CHOICES, EVENING_CHOICES, canNotify, notifyPermission, useNotifyPref, writeNotifyPref } from '../../lib/notifyPref'
 import { disableNotify, enableNotify, sayHello } from '../../services/notify/notifyShow'
 
 const HINT =
@@ -97,6 +97,15 @@ export function NotifyRow() {
               </option>
             ))}
             <option value="">아침 한 장 끔</option>
+          </select>
+          <select aria-label="저녁 한 장" value={pref.evening} onChange={(e) => writeNotifyPref({ evening: e.target.value })} className={SELECT} data-testid="settings-notify-evening">
+            {/* D-961 말로 맞춘 시각이 고르기 칸에 없으면 그 시각도 한 줄로 */}
+            {[...EVENING_CHOICES, ...(pref.evening && !EVENING_CHOICES.includes(pref.evening) ? [pref.evening] : [])].sort().map((m) => (
+              <option key={m} value={m}>
+                저녁 {Number(m.slice(0, 2)) > 12 ? Number(m.slice(0, 2)) - 12 : Number(m.slice(0, 2))}:{m.slice(3)}
+              </option>
+            ))}
+            <option value="">저녁 한 장 끔</option>
           </select>
           <select aria-label="약속 몇 분 전" value={pref.ahead} onChange={(e) => writeNotifyPref({ ahead: Number(e.target.value) })} className={SELECT} data-testid="settings-notify-ahead">
             {AHEAD_CHOICES.map((m) => (

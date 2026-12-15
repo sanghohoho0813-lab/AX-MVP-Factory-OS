@@ -411,7 +411,7 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
     setText('')
     setOpen(true)
     setRuns((cur) => [...cur.slice(-3), { id, q, result: null }])
-    void runCommand(plan, { workspaceId: auth?.currentWorkspaceId ?? null, today: todayLocalDate(), clients, records: clients, loadMoney, loadGrants: () => loadGrantNotices(auth?.currentWorkspaceId ?? null), loadUploads: () => loadUploadWaiting(auth?.currentWorkspaceId ?? null), sender: senderLine, loadJournal: () => listJournal(auth?.currentWorkspaceId ?? null), source: 'home', path: '/', seenIf: watching })
+    void runCommand(plan, { workspaceId: auth?.currentWorkspaceId ?? null, today: todayLocalDate(), clients, records: clients, loadMoney, loadGrants: () => loadGrantNotices(auth?.currentWorkspaceId ?? null), loadUploads: () => loadUploadWaiting(auth?.currentWorkspaceId ?? null), sender: senderLine, loadJournal: () => listJournal(auth?.currentWorkspaceId ?? null), source: 'home', path: '/', seenIf: watching, ...(memoryOn ? { loadMemories: () => import('../../services/assistant/store').then((m) => m.loadMemories(auth?.currentWorkspaceId ?? null, auth?.session?.user.id ?? 'local')) } : {}) })
       .then((result) => {
         setRuns((cur) => cur.map((r) => (r.id === id ? { ...r, result } : r)))
         // D-770 켜 두었으면 결과 한 줄을 소리로

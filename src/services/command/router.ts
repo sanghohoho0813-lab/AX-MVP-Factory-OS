@@ -16,6 +16,8 @@ import { goalCommand, goalListAsk, type GoalCmd } from './goalCommand'
 import { answerRefAsk, debriefCommand, pasteCommand, type AnswerRef, type PasteCmd, type PasteNote } from './pasteCommand'
 import { perfAsk, type PerfAsk } from './perfRun'
 import { postedAsk, type PostedAsk } from './postedRun'
+import { postMarkCommand, subEndCommand, type PostMark, type SubEnd } from './finishCommand'
+import { memoryAsk, type MemoryAsk } from './memoryAsk'
 import { remindListAsk } from './remindRun'
 import type { NameFix } from './nameFix'
 import { todoCommand, todoLooksSpoken, type TodoCommandItem, bareTodo, dutyTodo, meetArrange, alarmTodo, softTodoSaid, NTH_WEEKDAY } from '../homeAsk/todoCommand'
@@ -93,6 +95,11 @@ export type CommandPlan =
   /** D-912 성과 한 장 — '이번 달 성과 알려 줘 · 지난달 실적 · 올해 성과' */
   | { kind: 'perf'; ask: PerfAsk }
   | { kind: 'posted'; ask: PostedAsk }
+  /** D-959 남긴 일 끝내기 — 글 보관함 [올렸어요] · 정기 결제 해지(그 화면의 저장 · 늘 한 번 누르게) */
+  | { kind: 'post-mark'; cmd: PostMark }
+  /** D-960 기억 묻기 — '기억해 둔 거 뭐 있어 · ○○ 관련 기억 뭐 있어'(AI 비서 기억 창고 그대로 한 장) */
+  | { kind: 'memory'; ask: MemoryAsk }
+  | { kind: 'sub-end'; cmd: SubEnd }
   /** D-916 업체 이름이 조금 틀리게 들어온 말 — '혹시 ○○ 말씀이세요?' 판(길잡이는 돌려주지 않는다 · 대화창이 nearClientFix 로 띄운다) */
   | { kind: 'name-fix'; cmd: NameFix }
   /** D-917 '이거 할 일로 넣어 줘 · 방금 답 한솔테크 기록에 남겨 줘' — 넣을 글은 그 대화창의 바로 앞 AI 답(대화창이 answerPaste 로 읽는다) */
@@ -496,6 +503,9 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
   const debrief = debriefCommand(text, ctx.clients, ctx.aliases ?? {}, ctx.focusClientId ?? null, ctx.today)
   if (debrief) return { kind: 'paste', cmd: debrief }
   if (goalListAsk(text)) return { kind: 'goals' }
+  // D-960 기억 묻기 — '기억' 이라는 말을 한 것만(업체 최근 기록 '○○ 지난번에 뭐라고 했지' 는 그대로 history)
+  const mem = memoryAsk(text, ctx.clients, ctx.aliases ?? {})
+  if (mem) return { kind: 'memory', ask: mem }
   if (remindListAsk(text)) return { kind: 'reminders' }
   // D-912 성과 한 장 — '이번 달 성과 알려 줘 · 지난달 실적'(업체 이름이 없을 때만 — '○○ 성과 보고서' 는 그 업체 화면)
   if (!findClients(text, ctx.clients, ctx.aliases ?? {}).length) {
@@ -513,6 +523,11 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
   // 0′ 메모 · 비용/매출 적기(D-769) — '오늘 주유비 6만 원 비용으로 적어 줘' 가 할 일로 가지 않게 할 일보다 먼저
   const memo = memoCommand(scoped, ctx.clients, ctx.aliases ?? {})
   if (memo) return { kind: 'memo', cmd: memo }
+  // D-959 남긴 일 끝내기 — '스레드 올렸어'(글 보관함 [올렸어요]) · '넷플릭스 해지했어'(정기 결제 해지) — 메모보다 뒤 · 할 일 끝내기보다 먼저 · 늘 한 번 누르게
+  const postMark = postMarkCommand(text, ctx.clients, ctx.aliases ?? {})
+  if (postMark) return { kind: 'post-mark', cmd: postMark }
+  const subEnd = subEndCommand(text, ctx.clients, ctx.aliases ?? {})
+  if (subEnd) return { kind: 'sub-end', cmd: subEnd }
   // D-800 골라 둔 업체가 있으면 '매출 30억으로 적어 줘' 는 그 회사의 숫자다 — 이름 없는 말이 내 장부(들어온 돈 30억)로 가기 전에
   //   ('강의료 50만 원 매출로 적어 줘' 처럼 '매출로 · 비용으로' 갈래를 말한 것은 내 장부 그대로)
   if (focus && !/(?:매출|수입|비용|지출|경비)\s*(?:으로|로)(?:\s|$)/.test(text)) {
@@ -891,7 +906,8 @@ export function planHeard(p: CommandPlan): string {
   if (p.kind === 'paste') return p.cmd.heard
   if (p.kind === 'paste-note') return p.cmd.heard ?? '붙여 넣은 글 → 업체 기록'
   if (p.kind === 'perf') return p.ask.heard
-  if (p.kind === 'posted') return p.ask.heard
+  if (p.kind === 'posted' || p.kind === 'memory') return p.ask.heard
+  if (p.kind === 'post-mark' || p.kind === 'sub-end') return p.cmd.heard
   if (p.kind === 'name-fix') return `업체 이름 확인 — ${p.cmd.name}`
   if (p.kind === 'answer-ref') return p.ref.want === 'todo' ? '방금 답을 할 일로' : '방금 답을 업체 기록으로'
   return p.heard

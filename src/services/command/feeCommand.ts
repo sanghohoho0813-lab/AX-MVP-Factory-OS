@@ -28,7 +28,7 @@ export interface FeeCommand {
   heard: string
 }
 
-const FEE_WORDS: readonly [string, RegExp, FeeItem['kind'][]][] = [
+export const FEE_WORDS: readonly [string, RegExp, FeeItem['kind'][]][] = [
   ['계약금', /계약금|착수금|선금|선수금/, ['deposit']],
   ['중도금', /중도금/, ['interim']],
   ['잔금', /잔금|잔액/, ['interim', 'success']],

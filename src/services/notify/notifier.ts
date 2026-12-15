@@ -9,7 +9,7 @@ import { nowDate, todayLocalDate } from '../../lib/appClock'
 import { notifyPermission, readNotifyPref } from '../../lib/notifyPref'
 import { listJournal } from '../journalService'
 import { listClients } from '../clientOpsService'
-import { briefResult } from '../command/askCommand'
+import { briefResult, wrapResult } from '../command/askCommand'
 import { briefInputOf } from '../command/briefInput'
 import type { JournalEntry } from '../../types/bridge'
 import type { ClientOpsRecord } from '../../types/clientOps'
@@ -106,6 +106,18 @@ export function startNotifier(opts: NotifierOptions): () => void {
       } catch {
         brief = null
       }
+      // D-961 저녁 한 장 — '오늘 마무리해 줘' 한 장과 같은 함수(wrapResult) · 남은 것(할 일 · 늦은 것 · 매일 하는 일 · 안 보낸 안내)이 있을 때만
+      let wrap: { title: string; quiet: boolean } | null = null
+      if (pref.evening) {
+        try {
+          const t = new Date(`${today}T00:00:00Z`)
+          t.setUTCDate(t.getUTCDate() + 1)
+          const w = wrapResult({ ...briefInputOf(today, entries, records), did: { total: 0, finished: 0, latest: '' }, tomorrow: t.toISOString().slice(0, 10) })
+          wrap = { title: w.title, quiet: !w.title.startsWith('오늘 마무리 —') }
+        } catch {
+          wrap = null
+        }
+      }
       // D-909 다 된 맡긴 일 — 그 화면의 값 그대로 계산(goalsOf)
       let goalsDone: { entryId: string; name: string; text: string }[] = []
       try {
@@ -115,7 +127,7 @@ export function startNotifier(opts: NotifierOptions): () => void {
       } catch {
         goalsDone = []
       }
-      const items = planNotices({ now, today, entries, clients: records, pref, sent: readSent(today), brief, goalsDone, remindIds: readRemindIds(), remindLeads: readRemindLeads() })
+      const items = planNotices({ now, today, entries, clients: records, pref, sent: readSent(today), brief, wrap, goalsDone, remindIds: readRemindIds(), remindLeads: readRemindLeads() })
       if (!items.length) return
       // 탭이 여럿이면 같은 때에 같이 돈다 — 보내는 일은 탭 사이 자물쇠 안에서 하나씩(보낸 것 기억을 다시 보고 · 적고 · 띄운다)
       await withSendLock(async () => {

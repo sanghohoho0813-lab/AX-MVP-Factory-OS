@@ -3,6 +3,7 @@
  * 무거운 모듈(세금 계산기 · 절세 설계 · 콘텐츠 묶음)은 이때 불러온다. 시킨 일은 작업판(jobBus)에 한 줄로 올라간다.
  * 할 일 넣기 · 화면 열기는 부르는 화면이 판 · 이동으로 처리한다(여기서는 null).
  */
+import type { Memory } from '../assistant/model'
 import type { JournalEntry } from '../../types/bridge'
 import type { ClientOpsRecord } from '../../types/clientOps'
 import type { Expense, FinanceSettings, Income, Subscription } from '../finance/financeCore'
@@ -35,18 +36,20 @@ export interface RunEnv {
   loadUploads?: () => Promise<Map<string, number>>
   /** 끝난 순간 그 화면을 보고 있나(보고 있으면 작업판에 '끝남' 줄을 남기지 않는다) */
   seenIf?: () => boolean
+  /** D-960 AI 비서 기억 창고(대표 · 내부 팀장만 — 없으면 기억 창고가 없는 계정) */
+  loadMemories?: () => Promise<Memory[]>
 }
 
-const JOB_LABEL: Record<string, string> = { salary: '급여 계산', content: '콘텐츠 뽑기', schedule: '일정 보기', client: '업체 보기', money: '돈 보기', notices: '보낼 안내 보기', help: '말로 시킬 수 있는 것', how: '하는 법 보기', 'doc-where': '서류 발급처 보기', math: '셈', brief: '오늘 브리핑', calc: '세금 계산', design: '설계서 만들기', list: '고객 목록 보기', grants: '지원사업 맞춰 보기', week: '한 일 돌아보기', history: '업체 기록 보기', inbox: '받은 것 보기', goals: '맡긴 일 보기', perf: '성과 보기', reminders: '알려 달라고 한 일 보기', posted: '올린 글 보기' }
+const JOB_LABEL: Record<string, string> = { salary: '급여 계산', content: '콘텐츠 뽑기', schedule: '일정 보기', client: '업체 보기', money: '돈 보기', notices: '보낼 안내 보기', help: '말로 시킬 수 있는 것', how: '하는 법 보기', 'doc-where': '서류 발급처 보기', math: '셈', brief: '오늘 브리핑', calc: '세금 계산', design: '설계서 만들기', list: '고객 목록 보기', grants: '지원사업 맞춰 보기', week: '한 일 돌아보기', history: '업체 기록 보기', inbox: '받은 것 보기', goals: '맡긴 일 보기', perf: '성과 보기', reminders: '알려 달라고 한 일 보기', posted: '올린 글 보기', memory: '기억 보기' }
 
-type RunKind = 'salary' | 'content' | 'schedule' | 'client' | 'money' | 'notices' | 'help' | 'brief' | 'calc' | 'design' | 'list' | 'grants' | 'week' | 'history' | 'inbox' | 'now' | 'how' | 'doc-where' | 'math' | 'goals' | 'perf' | 'reminders' | 'posted'
-const RUN_KINDS: readonly string[] = ['salary', 'content', 'schedule', 'client', 'money', 'notices', 'help', 'brief', 'calc', 'design', 'list', 'grants', 'week', 'history', 'inbox', 'now', 'how', 'doc-where', 'math', 'goals', 'perf', 'reminders', 'posted']
+type RunKind = 'salary' | 'content' | 'schedule' | 'client' | 'money' | 'notices' | 'help' | 'brief' | 'calc' | 'design' | 'list' | 'grants' | 'week' | 'history' | 'inbox' | 'now' | 'how' | 'doc-where' | 'math' | 'goals' | 'perf' | 'reminders' | 'posted' | 'memory'
+const RUN_KINDS: readonly string[] = ['salary', 'content', 'schedule', 'client', 'money', 'notices', 'help', 'brief', 'calc', 'design', 'list', 'grants', 'week', 'history', 'inbox', 'now', 'how', 'doc-where', 'math', 'goals', 'perf', 'reminders', 'posted', 'memory']
 
 /** 이 계획이 실행할 일인가(판 · 이동이 아니라) */
 export const runnable = (p: CommandPlan | null): p is Extract<CommandPlan, { kind: RunKind }> => !!p && RUN_KINDS.includes(p.kind)
 
 /** 결과 한 장으로 끝나는 일(AI 로 이어서 설명하지 않는다) — 일정 · 업체 한 줄(사람 이름 · 전화가 들어 있다) */
-export const cardOnly = (p: CommandPlan | null): boolean => !!p && (p.kind === 'goals' || p.kind === 'perf' || p.kind === 'posted' || p.kind === 'reminders' || p.kind === 'inbox' || p.kind === 'now' || p.kind === 'how' || p.kind === 'doc-where' || p.kind === 'math' || (p.kind === 'history' && !p.ask.digest) || (p.kind === 'week' && p.ask.dayBack !== undefined) || p.kind === 'schedule' || p.kind === 'notices' || p.kind === 'help' || p.kind === 'brief' || (p.kind === 'client' && (p.ask.kind === 'info' || p.ask.kind === 'text')) || (p.kind === 'list' && (p.ask.key === 'count' || p.ask.key === 'deadline')))
+export const cardOnly = (p: CommandPlan | null): boolean => !!p && (p.kind === 'goals' || p.kind === 'perf' || p.kind === 'posted' || p.kind === 'memory' || p.kind === 'reminders' || p.kind === 'inbox' || p.kind === 'now' || p.kind === 'how' || p.kind === 'doc-where' || p.kind === 'math' || (p.kind === 'history' && !p.ask.digest) || (p.kind === 'week' && p.ask.dayBack !== undefined) || p.kind === 'schedule' || p.kind === 'notices' || p.kind === 'help' || p.kind === 'brief' || (p.kind === 'client' && (p.ask.kind === 'info' || p.ask.kind === 'text')) || (p.kind === 'list' && (p.ask.key === 'count' || p.ask.key === 'deadline')))
 
 export async function runCommand(plan: CommandPlan, env: RunEnv): Promise<CommandResult | null> {
   if (!runnable(plan)) return null
@@ -125,6 +128,11 @@ export async function runCommand(plan: CommandPlan, env: RunEnv): Promise<Comman
       const [{ remindListResult }, { readRemindIds }] = await Promise.all([import('./remindRun'), import('../notify/remindAt')])
       const entries = await env.loadJournal().catch(() => [] as JournalEntry[])
       result = remindListResult(entries, readRemindIds(), env.records ?? [], env.today)
+    } else if (plan.kind === 'memory') {
+      const { memoryResult } = await import('./memoryAsk')
+      // 못 읽었으면 '없어요' 가 아니라 '못 읽었어요'(독립 검토)
+      const mems = env.loadMemories ? await env.loadMemories().catch(() => 'error' as const) : null
+      result = mems === 'error' ? { kind: 'memory', ok: false, title: '기억 창고를 읽지 못했어요 — 잠시 뒤 다시 물어봐 주세요', heard: [plan.ask.heard], rows: [], links: [], aiText: '' } : memoryResult(plan.ask, mems, env.records ?? [], !!env.loadMemories)
     } else if (plan.kind === 'posted') {
       // D-953 올린 글 — 스레드 · 릴스 글 보관함의 [올렸어요] 표시 그대로(마케팅 첫 화면 '이번 주 n편' 과 같은 기록 · 한쪽을 못 읽어도 다른 쪽으로)
       const [{ postedResult, postedItems }, { listThreadPosts }, { listShortPosts }] = await Promise.all([import('./postedRun'), import('../marketing/threads'), import('../marketing/shorts')])

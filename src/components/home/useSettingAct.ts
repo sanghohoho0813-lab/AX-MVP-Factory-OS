@@ -83,6 +83,7 @@ export function useSettingAct(): (c: SettingCommand) => SettingDone {
     }
     if (c.key === 'notify') return notifyAct(c)
     if (c.key === 'notify-morning') return morningAct(c)
+    if (c.key === 'notify-evening') return eveningAct(c)
     // D-943 '다시 말해 줘' — 방금 답 한 줄을 다시(꺼져 있어도 이번 한 번은 소리로 · 결과 한 장의 머리 글도 그 줄이라 다시 읽어도 같은 줄)
     if (c.value === 'again') {
       const last = lastSpeech()
@@ -110,6 +111,20 @@ function morningAct(c: Extract<SettingCommand, { key: 'notify-morning' }>): Sett
   return { result: card(c, `아침 한 장을 ${josa(said, '으로/로')} 맞췄어요 — 매일 그 시각에 오늘 할 일 · 약속을 이 기기로 알려요`, { links: [NOTIFY_LINK] }), undo, undoLabel: '아침 한 장 시각' }
 }
 
+/** D-961 저녁 한 장 시각 — 설정 › 먼저 알려 주기의 '저녁 한 장' 칸과 같은 값 · 켜는 말이면 먼저 알려 주기도 켜는 길로 · [되돌리기] */
+function eveningAct(c: Extract<SettingCommand, { key: 'notify-evening' }>): SettingDone {
+  const prev = readNotifyPref()
+  writeNotifyPref({ evening: c.value })
+  const undo = async () => writeNotifyPref({ evening: prev.evening })
+  if (!c.value) return { result: card(c, '저녁 한 장을 껐어요 — 아침 한 장 · 약속 알림은 그대로예요', { links: [NOTIFY_LINK] }), undo, undoLabel: '저녁 한 장 시각' }
+  const said = c.heard.replace(/^저녁 한 장 /, '')
+  if (!prev.on || notifyPermission() !== 'granted') {
+    const on = notifyAct({ key: 'notify', value: 'on', heard: '먼저 알려 주기 켬' })
+    return { ...on, result: { ...on.result, title: `저녁 한 장을 ${josa(said, '으로/로')} 맞췄어요 · ${on.result.title}`, heard: [c.heard] }, undo: async () => { await undo(); await on.undo?.() }, undoLabel: '저녁 한 장 시각' }
+  }
+  return { result: card(c, `저녁 한 장을 ${josa(said, '으로/로')} 맞췄어요 — 남은 할 일 · 늦은 것 · 안 보낸 안내가 있는 날만 그 시각에 이 기기로 알려요`, { links: [NOTIFY_LINK] }), undo, undoLabel: '저녁 한 장 시각' }
+}
+
 /**
  * D-906 먼저 알려 주기 — 말로 켜고 끈다. 켜는 말은 그 자리에서 브라우저 허락을 묻는다(말한 순간 · 처음 한 번).
  * 묻는 창을 못 띄운 브라우저 · 막아 둔 브라우저는 설정 줄로 데려간다(모자란 한 가지 — [켬] 한 번).
@@ -120,6 +135,7 @@ function notifyAct(c: Extract<SettingCommand, { key: 'notify' }>): SettingDone {
   const rows = [
     { label: '아침 한 장', value: pref.morning ? `아침 ${pref.morning.replace(/^0/, '')}` : '끔' },
     { label: '약속 · 시각 적은 할 일', value: pref.ahead ? `${pref.ahead}분 전` : '끔' },
+    { label: '저녁 한 장', value: pref.evening ? `저녁 ${pref.evening.replace(/^0/, '')}` : '끔' },
   ]
   if (c.value === 'off') {
     if (!pref.on) return { result: card(c, '먼저 알려 주기는 이미 꺼져 있어요', { notes: undefined, links: [NOTIFY_LINK] }) }

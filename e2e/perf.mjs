@@ -14,6 +14,7 @@
  *          F16 · F17 D-943 '내일 첫 일정 몇 시야' → 그날 처음 하나 / '다시 말해 줘' → 방금 답 한 줄을 다시(소리로 한 번)
  *          F18 · F19 D-949 '…잡아 줘 내일 오후 4시'(때를 뒤에) · '○○ 재무제표 다음 주까지 보내 준대' → 기록 판 + 받기 할 일
  *          F20 D-951 '글 보고 온 고객 몇 명이야' · '이번 달 문의 몇 건이야'(영업 관리 유입 경로)
+ *          F27 ~ F29 D-959 '스레드 올렸어' · '넷플릭스 해지했어' · '…잔금 받을 날 12월 28일로 바꿔 줘'
  *          F26 D-955 '12월 24일부터 26일까지 휴가 넣어 줘' → 날마다 한 줄
  *          F25 D-954 '주유비 5만 원 법인카드' → 결제 수단 칸까지
  *          F24 D-953 '이번 주 몇 편 올렸어' · '오늘 마케팅 뭐 해'
@@ -92,6 +93,13 @@ const DONE_GOAL = `(() => {
   // D-936 빈 시간 묻기용 — 내일 오후 3시 ~ 4시 반 약속 하나
   j.push({ id: 'jn_free_1', workspaceId: null, ownerId: null, entryDate: '2026-12-13', entryType: 'follow_up', content: '오후 3시~4시 반 세무사 미팅', clientId: null, projectId: null, serviceKey: null, dueDate: '2026-12-15', pinned: false, completed: false, completedAt: null, createdAt: '2026-12-13T01:00:00.000Z', updatedAt: '2026-12-13T01:00:00.000Z' })
   localStorage.setItem('axmvp.v1.ops_journal_entries', JSON.stringify(j))
+  // D-959 남긴 일 끝내기 — 쓰다 둔 스레드 글 하나 · 정기 결제(넷플릭스) · 한솔테크 안 받은 잔금(받기로 한 날 12/18)
+  const t0 = '2026-12-13T01:00:00.000Z'
+  localStorage.setItem('axmvp.module.marketing.threads', JSON.stringify([{ id: 'thr_draft1', createdAt: t0, updatedAt: t0, data: { body: '세무조사 통지서 받으면 먼저 할 3가지\\n1. 기간 확인', status: 'draft', postedOn: '', savedAt: t0, source: 'hand' } }]))
+  localStorage.setItem('axmvp.module.finance.subscriptions', JSON.stringify([{ id: 'sub_nf', createdAt: t0, updatedAt: t0, data: { name: '넷플릭스', amount: 17000, currency: 'KRW', cycle: 'monthly', billingDay: 20, startDate: '2026-01-01', endDate: '', category: 'other', createdAt: t0, updatedAt: t0 } }]))
+  const c2 = JSON.parse(localStorage.getItem('axmvp.v1.operations_clients') || '[]')
+  for (const x of c2) if (x.id === 'cli_hansol') x.fees = [...(x.fees || []), { id: 'fee_hs_bal', serviceKey: null, kind: 'success', label: '잔금', amount: 3000000, agentFee: null, agentName: '', agentPaidAt: null, dueDate: '2026-12-18', receivedAt: null, note: '' }]
+  localStorage.setItem('axmvp.v1.operations_clients', JSON.stringify(c2))
   for (const k of Object.keys(localStorage)) if (k.startsWith('axmvp.home.ask')) localStorage.removeItem(k)
 })()`
 
@@ -278,6 +286,34 @@ try {
     if (SHOTS) await page.getByTestId('home-ask-cmd').screenshot({ path: path.join(SHOTS, 'span-vacation-390.png') }).catch(() => {})
     const cancel4 = page.locator('[data-testid="home-ask-cmd-cancel"]').last()
     if (await cancel4.isVisible().catch(() => false)) await cancel4.click()
+    // D-959 남긴 일 끝내기 — '스레드 올렸어'(전에는 할 일 끝내기 · 못 알아들음) → 글 보관함 [올렸어요] 한 번 누르게 → 되돌리기
+    const modRow = (key, id) => page.evaluate(([key, id]) => (JSON.parse(localStorage.getItem(key) || '[]').find((r) => r.id === id) || {}).data || {}, [key, id])
+    await say(page, '스레드 올렸어')
+    const postAsk = await until(page, () => [...document.querySelectorAll('[data-testid="cmd-action"]')].some((b) => /올렸어요로 적기/.test(b.textContent ?? '')), undefined, 8000)
+    const postBefore = (await modRow('axmvp.module.marketing.threads', 'thr_draft1')).status
+    if (postAsk) await page.locator('[data-testid="cmd-action"]', { hasText: '올렸어요로 적기' }).last().click()
+    const postDone = await until(page, () => [...document.querySelectorAll('[data-testid="cmd-title"]')].some((x) => /스레드 글을 올렸어요로 적었어요/.test(x.textContent ?? '')), undefined, 8000)
+    const posted = await modRow('axmvp.module.marketing.threads', 'thr_draft1')
+    if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'post-mark-390.png') }).catch(() => {})
+    await page.locator('[data-testid="cmd-undo"]').last().click().catch(() => {})
+    await sleep(600)
+    const unposted = await modRow('axmvp.module.marketing.threads', 'thr_draft1')
+    check("F27 D-959 '스레드 올렸어' → '…올렸어요로 적을까요?'(누르기 전 그대로 쓰다 둠) → [올렸어요로 적기] → 글 보관함 그 글 올림 · 12/14 → [되돌리기] → 쓰다 둠 · AI 0", postAsk && postBefore === 'draft' && postDone && posted.status === 'posted' && posted.postedOn === '2026-12-14' && unposted.status === 'draft' && ai === 0, { postAsk, postBefore, postDone, posted: posted.status, on: posted.postedOn, unposted: unposted.status })
+    // '넷플릭스 해지했어' → 정기 결제를 오늘 해지로(한 번 누르게)
+    await say(page, '넷플릭스 해지했어')
+    const subAsk = await until(page, () => [...document.querySelectorAll('[data-testid="cmd-action"]')].some((b) => /해지로 적기/.test(b.textContent ?? '')), undefined, 8000)
+    const subBefore = (await modRow('axmvp.module.finance.subscriptions', 'sub_nf')).endDate
+    if (subAsk) await page.locator('[data-testid="cmd-action"]', { hasText: '해지로 적기' }).last().click()
+    const subDone = await until(page, () => [...document.querySelectorAll('[data-testid="cmd-title"]')].some((x) => /넷플릭스 정기 결제를 해지로 적었어요/.test(x.textContent ?? '')), undefined, 8000)
+    const ended = (await modRow('axmvp.module.finance.subscriptions', 'sub_nf')).endDate
+    if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'sub-end-390.png') }).catch(() => {})
+    check("F28 D-959 '넷플릭스 해지했어' → '넷플릭스 정기 결제를 오늘 해지로 적을까요?'(누르기 전 그대로) → [해지로 적기] → 매출 · 비용 정기 결제 해지 날 12/14 · AI 0", subAsk && !subBefore && subDone && ended === '2026-12-14' && ai === 0, { subAsk, subBefore, subDone, ended })
+    // '한솔테크 잔금 받을 날 12월 28일로 바꿔 줘' → 돈 탭 받기로 한 날 칸(바로 · 되돌리기) / '…다음 주 금요일에 들어온대' 는 한 번 누르게
+    await say(page, '한솔테크 잔금 받을 날 12월 28일로 바꿔 줘')
+    const dueDone = await until(page, () => [...document.querySelectorAll('[data-testid="cmd-title"]')].some((x) => /한솔테크\(주\) 잔금 받기로 한 날을 12\/28 로 적었어요/.test(x.textContent ?? '')), undefined, 8000)
+    const dueSaved = await page.evaluate(() => (JSON.parse(localStorage.getItem('axmvp.v1.operations_clients') || '[]').find((c) => c.id === 'cli_hansol')?.fees || []).find((f) => f.id === 'fee_hs_bal')?.dueDate ?? '')
+    if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'fee-due-390.png') }).catch(() => {})
+    check("F29 D-959 '한솔테크 잔금 받을 날 12월 28일로 바꿔 줘' → '한솔테크(주) 잔금 받기로 한 날을 12/28 로 적었어요' · 돈 탭 받기로 한 날 2026-12-28 · [되돌리기] · AI 0", dueDone && dueSaved === '2026-12-28' && (await page.locator('[data-testid="cmd-undo"]').count()) > 0 && ai === 0, { dueDone, dueSaved })
     check("F13 D-940 '10분 뒤에 알려 줘'(할 말 없이) → 오늘 '오전 10시 1n분 알림' 한 줄 · '그 시각에 알림' · AI 0", alarmOk && /그 시각에 알림/.test(alarmHead) && ai === 0, (await journal()).filter((e) => /알림/.test(e.content)))
     await say(page, '이번 주 언제 비어?')
     const fw = await lastCard(page, '이번 주 언제 비어?')
@@ -349,6 +385,21 @@ try {
     const refDays = refOk ? await page.locator('[data-testid="as-todo-cmd"] [data-testid="home-ask-cmd-item"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-date'))) : []
     check("A2 D-917 앞선 AI 답이 있는 대화에서 '이거 할 일로 넣어 줘' → 그 답의 다음 할 일 3줄(금요일 → 12/18 · 한솔테크) · 바로 넣지 않음 · AI 0", refOk && /재무제표 3년치 받기/.test(refLines[0]) && /중진공 온라인 신청/.test(refLines[2]) && refDays[2] === '2026-12-18' && (await page.locator('[data-testid="as-todo-cmd"] [data-testid="home-ask-cmd"]').getAttribute('data-saved')) === '0' && ai === 0, { refLines, refDays, ai })
     if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'answer-ref-1440.png') })
+    // D-960 기억 묻기 — '한솔테크 관련 기억 뭐 있어' → AI 비서 기억 창고 그대로 한 장(AI 0)
+    await page.evaluate((iso) => {
+      const owner = 'local'
+      localStorage.setItem('axmvp.module.assistant.memory', JSON.stringify([
+        { id: 'aim_e2e1', createdAt: iso, updatedAt: iso, data: { text: '한솔테크 대표님은 오전 통화 선호', owner, kind: 'manual', clientId: '', pinned: false, createdAt: iso, updatedAt: iso } },
+        { id: 'aim_e2e2', createdAt: iso, updatedAt: iso, data: { text: '보고서는 한 장으로', owner, kind: 'manual', clientId: '', pinned: false, createdAt: iso, updatedAt: iso } },
+      ]))
+    }, iso)
+    await page.goto(BASE + '/assistant', { waitUntil: 'networkidle' })
+    await page.getByTestId('assistant-page').waitFor({ timeout: 10000 })
+    await page.getByTestId('as-input').fill('한솔테크 관련 기억 뭐 있어')
+    await page.getByTestId('as-send').click()
+    const memOk = await until(page, () => [...document.querySelectorAll('[data-testid="as-cmd"], [data-testid="cmd-result"]')].some((x) => /한솔테크\(주\)에 대해 기억해 둔 것 1개/.test(x.textContent ?? '') && /오전 통화 선호/.test(x.textContent ?? '')), undefined, 10000)
+    if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'memory-ask-1440.png') })
+    check("A4 D-960 AI 비서 '한솔테크 관련 기억 뭐 있어' → '한솔테크(주)에 대해 기억해 둔 것 1개' · 오전 통화 선호(기억 창고 그대로) · AI 0", memOk && ai === 0, { memOk, ai })
     check('A3 1440 넘침 0 · 화면 오류 0', (await overflowX(page)) <= 0 && errors.length === 0, errors)
     await ctx.close()
   }

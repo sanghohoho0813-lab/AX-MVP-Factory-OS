@@ -3,6 +3,7 @@
  * 묻지 않고 바로 하고(D-763 대표: "물어보지 말고 바로") 결과 한 장에 [되돌리기] 를 준다.
  * 되돌리는 법은 lastUndo 에도 남긴다 — "방금 거 취소해 줘" 가 그것을 부른다.
  */
+import { quoted } from '../../lib/josa'
 import { useContext, useRef, useState } from 'react'
 import { AuthContext } from '../../auth/authContext'
 import { todayLocalDate } from '../../lib/appClock'
@@ -18,8 +19,8 @@ import { useToast } from '../ui/toastContext'
 import { useSettingAct } from './useSettingAct'
 import type { ClientOpsRecord } from '../../types/clientOps'
 
-export type QuickPlan = Extract<CommandPlan, { kind: 'memo' | 'money-write' | 'money-fix' | 'undo' | 'setting' | 'refuse' | 'nav' | 'account' | 'goal' | 'paste-note' | 'name-fix' }>
-export const isQuickPlan = (p: CommandPlan | null): p is QuickPlan => !!p && (p.kind === 'memo' || p.kind === 'money-write' || p.kind === 'money-fix' || p.kind === 'undo' || p.kind === 'setting' || p.kind === 'refuse' || p.kind === 'nav' || p.kind === 'account' || p.kind === 'goal' || p.kind === 'paste-note' || p.kind === 'name-fix')
+export type QuickPlan = Extract<CommandPlan, { kind: 'memo' | 'money-write' | 'money-fix' | 'undo' | 'setting' | 'refuse' | 'nav' | 'account' | 'goal' | 'paste-note' | 'name-fix' | 'post-mark' | 'sub-end' }>
+export const isQuickPlan = (p: CommandPlan | null): p is QuickPlan => !!p && (p.kind === 'memo' || p.kind === 'money-write' || p.kind === 'money-fix' || p.kind === 'undo' || p.kind === 'setting' || p.kind === 'refuse' || p.kind === 'nav' || p.kind === 'account' || p.kind === 'goal' || p.kind === 'paste-note' || p.kind === 'name-fix' || p.kind === 'post-mark' || p.kind === 'sub-end')
 
 export interface QuickActState {
   q: string
@@ -209,6 +210,15 @@ export function useQuickAct(deps: {
     }
     if (plan.kind === 'paste-note') {
       await pasteNote(q, plan, today, confirmed)
+      return
+    }
+    // D-959 남긴 일 끝내기 — 글 보관함 [올렸어요] · 정기 결제 해지(늘 한 번 누르게 · [되돌리기])
+    if (plan.kind === 'post-mark') {
+      await markPosted(q, plan, today, confirmed)
+      return
+    }
+    if (plan.kind === 'sub-end') {
+      await endSub(q, plan, today, confirmed)
       return
     }
     // D-916 업체 이름이 조금 틀리게 들어온 말 — 고친 말을 보여 주고 한 번 누르면 그 말로 다시(말없이 바꿔 쓰지 않는다)
@@ -555,6 +565,150 @@ export function useQuickAct(deps: {
       )
     } catch (e) {
       fail(q, e, '적지 못했어요 — 잠시 뒤 다시 말해 주세요')
+    }
+  }
+
+  /**
+   * D-959 '스레드 올렸어 · 릴스 올렸어' — 글 보관함에서 가장 최근에 쓰다 둔 글 하나에 [올렸어요](스레드 · 릴스 화면의 [올렸어요] 와 같은 칸 status · postedOn).
+   * 늘 한 번 누르게 · 누른 뒤 [되돌리기](쓰다 둠으로). 쓰다 둔 글이 없으면 적지 않고 그 화면을 알려 준다.
+   */
+  const markPosted = async (q: string, plan: Extract<QuickPlan, { kind: 'post-mark' }>, today: string, confirmed: boolean) => {
+    const heard = [plan.cmd.heard]
+    const link = (ch: 'threads' | 'shorts') => ({ label: ch === 'threads' ? '스레드 글 보관함 열기' : '릴스 · 틱톡 대본 보관함 열기', path: ch === 'threads' ? '/marketing/threads' : '/marketing/shorts' })
+    setState({ q, result: null, busy: true })
+    try {
+      const [th, sh] = await Promise.all([
+        plan.cmd.channel === 'shorts' ? Promise.resolve([]) : import('../../services/marketing/threads').then((m) => m.listThreadPosts(ws)),
+        plan.cmd.channel === 'threads' ? Promise.resolve([]) : import('../../services/marketing/shorts').then((m) => m.listShortPosts(ws)),
+      ])
+      const drafts = [
+        ...th.filter((p) => p.status !== 'posted').map((p) => ({ ch: 'threads' as const, id: p.id, at: p.savedAt, head: (p.body.split('\n').find((l) => l.trim()) ?? '').trim() })),
+        ...sh.filter((p) => p.status !== 'posted').map((p) => ({ ch: 'shorts' as const, id: p.id, at: p.savedAt, head: (p.topic || p.script.split('\n').find((l) => l.trim()) || '').trim() })),
+      ].sort((a, b) => b.at.localeCompare(a.at))
+      // 누른 뒤에는 미리 보여 준 그 글만(그사이 다른 기기에서 올렸으면 다른 글을 고르지 않는다 — 독립 검토)
+      const top = plan.cmd.pinId ? drafts.find((d) => d.id === plan.cmd.pinId) : drafts[0]
+      if (!top && plan.cmd.pinId) return done(q, { kind: 'post-mark', ok: false, title: '그 글은 이미 올렸거나 지워졌어요 — 글 보관함에서 확인해 주세요', heard, rows: [], links: [link(plan.cmd.channel === 'shorts' ? 'shorts' : 'threads')], aiText: '' })
+      if (!top) {
+        const ch = plan.cmd.channel === 'shorts' ? 'shorts' : 'threads'
+        return done(q, { kind: 'post-mark', ok: false, title: '쓰다 둔 글이 없어요 — 올린 글은 그 화면에서 [올렸어요] 를 눌러 주세요', heard, rows: [], links: [link(ch)], aiText: '' })
+      }
+      const where = top.ch === 'threads' ? '스레드' : '릴스 · 틱톡'
+      const head = top.head.slice(0, 40) || '(제목 없음)'
+      if (!confirmed) {
+        pendingAct.current = () => run(q, { ...plan, cmd: { ...plan.cmd, pinId: top.id } }, true)
+        return setState({
+          q,
+          busy: false,
+          result: {
+            kind: 'post-mark',
+            ok: true,
+            title: `'${head}' — 올렸어요로 적을까요?`,
+            heard,
+            rows: [
+              { label: '어디', value: where },
+              { label: '글', value: head, strong: true },
+              { label: '올린 날', value: `오늘(${today.slice(5).replace('-', '/')})` },
+              ...(drafts.length > 1 ? [{ label: '쓰다 둔 글', value: `${drafts.length}개 가운데 가장 최근 것` }] : []),
+            ],
+            notes: ['다른 글이면 그 화면 글 보관함에서 [올렸어요] 를 눌러 주세요', "'이번 주 몇 편 올렸어' · 마케팅 첫 화면 '이번 주 n편' 이 이 표시로 세요"],
+            actions: [{ id: 'write', label: '올렸어요로 적기', primary: true }],
+            links: [link(top.ch)],
+            aiText: '',
+          },
+        })
+      }
+      const setPosted = async (posted: boolean) => {
+        if (top.ch === 'threads') {
+          const m = await import('../../services/marketing/threads')
+          const cur = (await m.listThreadPosts(ws)).find((p) => p.id === top.id)
+          if (!cur) throw new Error('그 글을 찾지 못했어요 — 지워졌을 수 있어요')
+          await m.saveThreadPost(ws, { ...cur, status: posted ? 'posted' : 'draft', postedOn: posted ? today : '' })
+        } else {
+          const m = await import('../../services/marketing/shorts')
+          const cur = (await m.listShortPosts(ws)).find((p) => p.id === top.id)
+          if (!cur) throw new Error('그 대본을 찾지 못했어요 — 지워졌을 수 있어요')
+          await m.saveShortPost(ws, { ...cur, status: posted ? 'posted' : 'draft', postedOn: posted ? today : '' })
+        }
+      }
+      await setPosted(true)
+      done(
+        q,
+        { kind: 'post-mark', ok: true, title: `${where} 글을 올렸어요로 적었어요`, heard, rows: [{ label: '글', value: head, strong: true }, { label: '올린 날', value: `오늘(${today.slice(5).replace('-', '/')})` }], notes: ['반응(조회 · 좋아요)은 그 화면 글 보관함에서 적을 수 있어요'], links: [link(top.ch)], aiText: '' },
+        () => setPosted(false),
+        `${where} 글 올렸어요 표시`,
+      )
+    } catch (e) {
+      fail(q, e, '글 보관함을 읽지 못했어요 — 잠시 뒤 다시 말해 주세요')
+    }
+  }
+
+  /**
+   * D-959 '넷플릭스 해지했어' — 매출 · 비용의 정기 결제를 오늘 해지로(그 화면 [해지] 와 같은 칸 endDate · saveSubscription).
+   * 실제 서비스 해지는 하지 않는다(그 앱에서) · 늘 한 번 누르게 · [되돌리기] 는 해지 전 날짜로.
+   */
+  const endSub = async (q: string, plan: Extract<QuickPlan, { kind: 'sub-end' }>, today: string, confirmed: boolean) => {
+    const heard = [plan.cmd.heard]
+    const link = { label: '매출 · 비용 열기', path: '/money' }
+    setState({ q, result: null, busy: true })
+    try {
+      const [{ listSubscriptions, saveSubscription }, { isActiveSub, moneyText, nextCharge }, { matchSubs }] = await Promise.all([
+        import('../../services/finance/financeStore'),
+        import('../../services/finance/financeCore'),
+        import('../../services/command/finishCommand'),
+      ])
+      const active = (await listSubscriptions(ws)).filter((x) => isActiveSub(x, today))
+      const hits = plan.cmd.pinId ? active.filter((x) => x.id === plan.cmd.pinId) : matchSubs(active, plan.cmd.name)
+      if (hits.length !== 1) {
+        return done(q, {
+          kind: 'sub-end',
+          ok: false,
+          title: hits.length ? `'${plan.cmd.name}' 정기 결제가 ${hits.length}개예요 — 이름을 정확히 말해 주세요` : `지금 쓰는 정기 결제에 ${quoted(plan.cmd.name, '이/가')} 없어요`,
+          heard,
+          rows: (hits.length ? hits : active).slice(0, 5).map((x) => ({ label: x.name.slice(0, 40), value: `${moneyText(x.amount, x.currency)} · ${x.cycle === 'yearly' ? '해마다' : '매달'}` })),
+          links: [link],
+          aiText: '',
+        })
+      }
+      const sub = hits[0]
+      const md = (d: string) => (/^\d{4}-\d{2}-\d{2}$/.test(d) ? `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}` : '')
+      const next = nextCharge(sub, today)
+      if (!confirmed) {
+        pendingAct.current = () => run(q, { ...plan, cmd: { ...plan.cmd, pinId: sub.id } }, true)
+        return setState({
+          q,
+          busy: false,
+          result: {
+            kind: 'sub-end',
+            ok: true,
+            title: `${sub.name} 정기 결제를 오늘 해지로 적을까요?`,
+            heard,
+            rows: [
+              { label: '정기 결제', value: sub.name, strong: true },
+              { label: '금액', value: `${moneyText(sub.amount, sub.currency)} · ${sub.cycle === 'yearly' ? '해마다' : '매달'}` },
+              ...(next ? [{ label: '다음 결제였던 날', value: md(next) }] : []),
+              { label: '해지 날', value: `오늘(${md(today)})` },
+            ],
+            notes: ['매출 · 비용 장부에만 적어요 — 실제 해지는 그 서비스에서 해 주세요', '적으면 앞으로 나갈 돈 · 정기 결제 목록에서 빠져요'],
+            actions: [{ id: 'write', label: '해지로 적기', primary: true }],
+            links: [link],
+            aiText: '',
+          },
+        })
+      }
+      const before = sub.endDate
+      await saveSubscription(ws, { ...sub, endDate: today })
+      done(
+        q,
+        { kind: 'sub-end', ok: true, title: `${sub.name} 정기 결제를 해지로 적었어요`, heard, rows: [{ label: '정기 결제', value: sub.name, strong: true }, { label: '해지 날', value: `오늘(${md(today)})` }], notes: ['실제 해지는 그 서비스에서 해 주세요'], links: [link], aiText: '' },
+        async () => {
+          // 되돌릴 때는 지금 것을 다시 읽어 해지 날만 그 전으로(그사이 고친 금액 · 메모를 덮지 않게)
+          const latest = (await listSubscriptions(ws)).find((x) => x.id === sub.id) ?? sub
+          await saveSubscription(ws, { ...latest, endDate: before })
+        },
+        `정기 결제 해지 — ${sub.name}`,
+      )
+    } catch (e) {
+      fail(q, e, '정기 결제를 읽지 못했어요 — 잠시 뒤 다시 말해 주세요')
     }
   }
 

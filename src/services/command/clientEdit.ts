@@ -9,6 +9,10 @@
  * 이 파일은 말 읽기만(가볍게) — 결과 글 · 저장은 clientEditResult.ts · useClientAct 가.
  */
 import { SALES_STAGE_LABEL, type SalesStage } from '../../types/clientOps'
+import { SALES_INTERESTS } from '../../content/salesCatalog'
+import { spokenWon } from './writeCommand'
+import { FEE_WORDS } from './feeCommand'
+import { dateOfTalk } from '../homeAsk/homeTalk'
 import { findClients, type NamedClient } from '../homeAsk/homeAsk'
 import { talkNumbers } from '../homeAsk/homeTalk'
 import { dropLeadFiller } from '../homeAsk/todoCommand'
@@ -75,7 +79,7 @@ export function stageCommand(text: string, clients: readonly NamedClient[] = [],
   return { clientId: ids[0], stage: hit[0], heard: `${name} 영업 단계 → ${SALES_STAGE_LABEL[hit[0]]}` }
 }
 
-export type EditField = 'contactPhone' | 'contactName' | 'representativeName' | 'employeeCount' | 'contactEmail' | 'industry' | 'salesSource'
+export type EditField = 'contactPhone' | 'contactName' | 'representativeName' | 'employeeCount' | 'contactEmail' | 'industry' | 'salesSource' | 'salesReferrer' | 'salesInterest' | 'salesFee' | 'feeDue'
 
 /** 사실 창고 칸에 적는 값 — 회사 숫자(D-800 `TalkNumber`)와 회사 기본 정보(D-839 주소 · 설립일 · 사업자등록번호) */
 export interface EditFact {
@@ -102,9 +106,13 @@ export interface ClientEditCommand {
    * 오늘 대화창의 '말한 숫자 → [기록]'(D-503)과 같은 읽기(talkNumbers) · 같은 칸(사실 창고 · 출처 '상담 메모').
    */
   fact?: EditFact
+  /** D-959 관심 분야 '추가' — 있던 관심에 보탠다(덮지 않는다) */
+  append?: boolean
+  /** D-959 받기로 한 날 고치기 — 말한 돈 이름(잔금 · 계약금 · 중도금 · 성공보수 · 없으면 []) */
+  feeWords?: string[]
 }
 
-export const EDIT_FIELD_LABEL: Record<EditField, string> = { contactPhone: '전화', contactName: '담당자', representativeName: '대표', employeeCount: '직원 수', contactEmail: '이메일', industry: '업종', salesSource: '유입 경로' }
+export const EDIT_FIELD_LABEL: Record<EditField, string> = { contactPhone: '전화', contactName: '담당자', representativeName: '대표', employeeCount: '직원 수', contactEmail: '이메일', industry: '업종', salesSource: '유입 경로', salesReferrer: '소개한 사람', salesInterest: '관심 분야', salesFee: '예상 수수료', feeDue: '받기로 한 날' }
 
 const EDIT_VERB = /(바꿔|고쳐|수정|변경|정정|업데이트|(?:로|으로)\s*(?:해\s*줘|해줘|해\s*주세요|적어|넣어))/
 const PHONE = /(0\d{1,2})[-\s.]?(\d{3,4})[-\s.]?(\d{4})/
@@ -147,11 +155,74 @@ function certEditCommand(t: string, clients: readonly NamedClient[], aliases: Re
   return { clientId: ids[0], field: 'fact', value, heard: `${name} 보유 인증 적기`, fact: { key: 'certifications', label: '보유 인증', value, display: value, asOf: '', append: true } }
 }
 
+/*
+ * D-959 영업 칸 말로 적기 — '○○ 소개한 사람 김철수 대표로 적어 줘 · ○○ 관심 분야에 정책자금 추가해 줘 · ○○ 예상 수수료 300만 원으로 적어 줘'.
+ * 영업 관리 새 잠재고객 창 · 업체 영업 칸과 같은 칸(sales.referrer · interests · expectedFee) — 저장은 업체 화면과 같은 saveClient(useClientAct).
+ * 관심 분야는 영업 관리 목록(SALES_INTERESTS)에 있는 값만 · '추가' 는 있던 관심에 보탠다(D-900 과 같이 덮지 않는다).
+ */
+const SALES_VERB = /(?:(?:바꿔|고쳐|수정|변경|적어|넣어|추가해|해)\s*(?:줘|주세요|둬|놔)|추가(?:요|함)?)\s*[.!~]*$/
+const SALES_NOT = /(\?|없다고|빼\s*줘|지워|할\s*일|할일|일정|메모|어떻게|방법|얼마야|누구야|뭐야|알려|보여)/
+const REF_EDIT = /(?:소개(?:한|해\s*준|시켜\s*준|해\s*주신)\s*(?:사람|분)|소개자|추천인)\s*(?:을|를|은|는)?\s*([가-힣]{2,4}(?:\s?(?:대표|사장|세무사|회계사|노무사|변호사|과장|부장|팀장|이사|실장|원장|교수))?)\s*(?:님|씨)?\s*(?:으로|로)\s*(?:바꿔|고쳐|수정|변경|적어|넣어|해\s*줘|해줘)/
+const INTEREST_EDIT = /관심\s*(?:분야|사|사항|업무)\s*(?:에|을|를|은|는)?\s*(.{2,40}?)\s*(?:을|를)?\s*(추가|(?:으로|로)\s*(?:바꿔|고쳐|적어|넣어|해\s*줘|해줘))/
+// '예상 매출' 은 그 회사 매출(회사 숫자 — D-800)이라 여기서 받지 않는다
+const FEE_EDIT = /예상\s*(?:수수료|수임료|계약\s*(?:금액|금))\s*(?:을|를|은|는)?\s*(.{1,24}?)\s*(?:으로|로)\s*(?:바꿔|고쳐|수정|변경|적어|넣어|해\s*줘|해줘)/
+const squash = (v: string) => v.replace(/[\s·]+/g, '')
+function salesEditCommand(t: string, clients: readonly NamedClient[], aliases: Readonly<Record<string, string>>): ClientEditCommand | null {
+  if (t.length < 10 || t.length > 70 || !SALES_VERB.test(t) || SALES_NOT.test(t) || negated(t) || askish(t)) return null
+  const ref = REF_EDIT.exec(t)
+  const interest = ref ? null : INTEREST_EDIT.exec(t)
+  const fee = ref || interest ? null : FEE_EDIT.exec(t)
+  if (!ref && !interest && !fee) return null
+  const ids = findClients(t, clients, aliases)
+  if (ids.length !== 1) return null
+  const name = clients.find((c) => c.id === ids[0])?.companyName ?? '업체'
+  const mk = (field: EditField, value: string, extra: Partial<ClientEditCommand> = {}): ClientEditCommand => ({ clientId: ids[0], field, value, heard: `${name} ${EDIT_FIELD_LABEL[field]} 적기`, ...extra })
+  if (ref) return mk('salesReferrer', ref[1].replace(/\s+/g, ' ').trim())
+  if (interest) {
+    const said = squash(interest[1])
+    const hit = SALES_INTERESTS.filter((x) => said.includes(squash(x)))
+    if (!hit.length) return null
+    return mk('salesInterest', hit.join(', '), { append: interest[2] === '추가' })
+  }
+  const won = spokenWon(fee?.[1] ?? '')?.won ?? null
+  return won !== null && won > 0 ? mk('salesFee', String(won)) : null
+}
+
+/*
+ * D-959 받기로 한 날 고치기 — '○○ 잔금 다음 주 금요일에 들어온대 · ○○ 계약금 20일에 준대 · ○○ 잔금 받을 날 12월 20일로 바꿔 줘'.
+ * 업체 돈 탭의 '받기로 한 날' 칸(FeeItem.dueDate) — 어느 돈인지는 그 업체의 안 받은 돈에서 고른다(clientEditResult feeDueOutcome).
+ * 남이 알려 준 소식('…들어온대 · 준대')도 바꾸는 말로 읽지만 늘 한 번 누르게(useClientAct askBeforeWrite) · 이미 받았다는 말 · 묻는 말은 아니다.
+ */
+const FEE_DUE_WORD = /(잔금|잔액|계약금|착수금|선금|중도금|성공\s*보수|성과\s*보수|수수료|대금|입금)/
+const FEE_DUE_SAY = /(?:받기로\s*했|들어온대|들어온다고|들어올\s*거래|들어올\s*거라|준대|준다고|주신대|주신다고|보낸대|보낸다고|보내\s*준대|입금한대|입금한다고|입금하신대|입금\s*예정|들어올\s*예정|준다고\s*했|주기로\s*했|보내\s*주기로\s*했|입금하기로\s*했)/
+const FEE_DUE_EDIT = /(?:받기로\s*한\s*날|받을\s*날|입금일|입금\s*날짜|입금\s*예정일|결제일|지급일)\s*(?:을|를|은|는)?\s*.{1,20}?\s*(?:으로|로)\s*(?:바꿔|고쳐|수정|변경|미뤄|당겨|옮겨|적어|해\s*줘|해줘)/
+const FEE_DUE_NOT = /(\?|기억|메모|들어왔|받았|입금\s*됐|입금했|얼마|언제|몇|안\s*(?:들어|준|줘)|못\s*(?:받|준)|할\s*일|일정에|메모|알려\s*줘|청구|독촉)/
+const FEE_DUE_DAY = /([월화수목금토일]요일|글피|모레|내일|\d{1,2}\s*월\s*\d{1,2}\s*일|(?<![\d.])\d{1,2}\s*일(?!\s*(?:동안|간))|\d{1,2}\s*\/\s*\d{1,2}|(?:19|20)\d{2}\s*년)/
+function feeDueCommand(t: string, clients: readonly NamedClient[], aliases: Readonly<Record<string, string>>, today: string): ClientEditCommand | null {
+  if (!today || t.length < 8 || t.length > 60 || !FEE_DUE_WORD.test(t) || !(FEE_DUE_SAY.test(t) || FEE_DUE_EDIT.test(t)) || FEE_DUE_NOT.test(t) || negated(t)) return null
+  const ids = findClients(t, clients, aliases)
+  if (ids.length !== 1) return null
+  // 날을 콕 집어 말했을 때만 — '잔금 다음 주에 준대' 같은 느슨한 말은 대화가 '들은 말' 로 받는다(D-767)
+  if (!FEE_DUE_DAY.test(t)) return null
+  const date = dateOfTalk(t, today)
+  if (!date) return null
+  const name = clients.find((c) => c.id === ids[0])?.companyName ?? '업체'
+  const feeWords = FEE_WORDS.filter(([, re]) => re.test(t)).map(([w]) => w)
+  // 남이 알려 준 소식은 바꾸라는 말이 아니다 — 한 번 누르게
+  return { clientId: ids[0], field: 'feeDue', value: date, heard: `${name} 받기로 한 날 고치기`, feeWords, ...(FEE_DUE_EDIT.test(t) ? {} : { ask: true }) }
+}
+
 export function clientEditCommand(text: string, clients: readonly NamedClient[] = [], aliases: Readonly<Record<string, string>> = {}, today = ''): ClientEditCommand | null {
   const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim())
   // D-900 보유 인증 적기 — '…있다고 적어 줘' 는 '(으)로 바꿔 줘' 꼴이 아니라 아래 말끝 검사보다 먼저 본다
   const cert = certEditCommand(t, clients, aliases)
   if (cert) return cert
+  // D-959 영업 칸(소개한 사람 · 관심 분야 · 예상 수수료) — '추가해 줘' 도 받으니 말끝 검사보다 먼저
+  const sales = salesEditCommand(t, clients, aliases)
+  if (sales) return sales
+  // D-959 받기로 한 날 — '…들어온대' 소식도 받으니 말끝 검사보다 먼저
+  const due = feeDueCommand(t, clients, aliases, today || new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10))
+  if (due) return due
   if (t.length < 8 || t.length > 70 || NOT_EDIT.test(t) || !EDIT_VERB.test(t) || negated(t) || askish(t)) return null
   const ids = findClients(t, clients, aliases)
   if (ids.length !== 1) return null

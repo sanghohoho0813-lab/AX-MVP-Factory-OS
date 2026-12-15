@@ -294,6 +294,12 @@ try {
     const offOk = await until(page, () => /알림을 뺐어요/.test(document.querySelector('[data-testid="home-todo-edit-head"]')?.textContent ?? ''))
     const after33 = await page.evaluate(() => JSON.parse(localStorage.getItem('axmvp.notify.remindAt') || '[]').length)
     check("A19 D-933 '한솔테크 방문 알림 빼 줘' → '할 일 1개의 알림을 뺐어요' · 이 기기 표시 하나 줄어듦", offOk && after33 === before33 - 1, { offOk, before33, after33 })
+    // D-961 저녁 한 장 — 6시 31분 '오늘 마무리 한 장'(하루 마무리 한 장과 같은 글 · 숫자만) · 누르면 '오늘 마무리해 줘'
+    const nowM3 = await page.evaluate(() => { const d = new Date(); return d.getHours() * 60 + d.getMinutes() })
+    await page.clock.fastForward((18 * 60 + 31 - nowM3) * MIN)
+    const evOk = await until(page, () => (window.__shown ?? []).some((x) => x.title === '오늘 마무리 한 장'))
+    const ev = (await shown(page)).find((x) => x.title === '오늘 마무리 한 장')
+    check("A20 D-961 6시 31분 '오늘 마무리 한 장' — 글 '오늘 마무리 — …'(남은 할 일 · 늦은 것 숫자만 · 업체 · 사람 이름 0) · 누르면 '오늘 마무리해 줘' · 한 번", evOk && /^오늘 마무리 — /.test(ev?.body ?? '') && !/한솔|선한|한빛|다움|미래|김|이대표/.test(ev?.body ?? '') && decodeURIComponent(ev?.url ?? '').includes('오늘 마무리해 줘') && (await shown(page)).filter((x) => x.title === '오늘 마무리 한 장').length === 1, ev)
     await ctx.close()
   }
 

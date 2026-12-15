@@ -61,6 +61,15 @@
       ]
     },
     {
+      "source": "/((?!terms|privacy|refund|og-image).*)",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow, noarchive"
+        }
+      ]
+    },
+    {
       "source": "/assets/(.*)\\.woff2",
       "headers": [
         {

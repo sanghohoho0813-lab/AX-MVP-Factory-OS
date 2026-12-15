@@ -561,6 +561,8 @@ export type SettingCommand =
   | { key: 'notify'; value: 'on' | 'off'; heard: string }
   /** D-942 아침 한 장 시각('매일 아침 8시에 브리핑해 줘 · 아침 알림 7시 반으로 바꿔 줘') — 'HH:MM' · 꺼져 있으면 같이 켠다 */
   | { key: 'notify-morning'; value: string; heard: string }
+  /** D-961 저녁 한 장 시각('HH:MM' · '' = 끔) */
+  | { key: 'notify-evening'; value: string; heard: string }
 
 const DO = /(해\s*줘|해줘|바꿔|해\s*주세요|줘|켜|꺼|으로$|로$|하게$|해$|크게$|작게$|키워$|줄여$)/
 /** D-810 테마를 부르는 말 → 테마 열쇠(앞의 것이 먼저 — '네이비 골드' 가 '네이비' 보다 먼저) */
@@ -648,6 +650,24 @@ export function settingCommand(text: string): SettingCommand | null {
       if (h >= 5 && h <= 11 && mm < 60) {
         const value = `${String(h).padStart(2, '0')}:${String(mm).padStart(2, '0')}`
         return { key: 'notify-morning', value, heard: `아침 한 장 ${h}시${mm ? ` ${mm}분` : ''}` }
+      }
+    }
+  }
+  // D-961 저녁 한 장 — '매일 저녁 6시 반에 하루 마무리 알려 줘 · 저녁 한 장 7시로 바꿔 줘 · 저녁 한 장 꺼 줘'(하루 마무리 한 장과 같은 글 · 남은 것이 있는 날만)
+  //   늘 하는 일(매일 · 마다)과 '하루 마무리 · 남은 일' 을 같이 말한 것만 — '오후 3시에 마무리해 줘'(할 일) · '저녁 알림 꺼 줘'(그 할 일 알림 D-933)는 그대로(독립 검토)
+  {
+    if (/^(?:저녁\s*한\s*장|하루\s*마무리\s*알림|(?:저녁|퇴근)\s*마무리\s*알림)\s*(?:은|는|을|를)?\s*(?:꺼|끄|없애|빼)\s*(?:줘|주세요)?\s*$/.test(t)) return { key: 'notify-evening', value: '', heard: '저녁 한 장 끔' }
+    const daily = /(매일|날마다|마다)/.test(t) && /(하루\s*마무리|남은\s*(?:할\s*)?일|오늘\s*마무리)/.test(t)
+    const e1 = daily ? /^(?:매일\s*|날마다\s*)?(?:저녁|퇴근\s*(?:전|때)?)(?:마다)?\s*(\d{1,2})\s*시(?:\s*(반|(\d{1,2})\s*분))?(?:에|마다|쯤)?\s*(?:하루\s*|오늘\s*)?(?:마무리|남은\s*(?:할\s*)?일)\s*(?:을|를)?\s*(?:좀\s*)?(?:해\s*줘|해줘|알려\s*줘|보내\s*줘|정리해\s*줘)\s*$/.exec(t) : null
+    const e2 = /^(?:저녁\s*한\s*장|하루\s*마무리\s*알림)\s*(?:시간|시각)?\s*(?:을|를|은|는)?\s*(?:저녁\s*|오후\s*)?(\d{1,2})\s*시(?:\s*(반|(\d{1,2})\s*분))?\s*(?:으로|로|에)\s*(?:바꿔|해|맞춰|변경해|옮겨|당겨|미뤄)\s*(?:줘|주세요)?\s*$/.exec(t)
+    const m = e1 ?? e2
+    if (m && !negated(t)) {
+      const h0 = Number(m[1])
+      const h = h0 >= 1 && h0 <= 11 ? h0 + 12 : h0
+      const mm = m[2] === '반' ? 30 : m[3] ? Number(m[3]) : 0
+      if (h >= 15 && h <= 23 && mm < 60) {
+        const value = `${String(h).padStart(2, '0')}:${String(mm).padStart(2, '0')}`
+        return { key: 'notify-evening', value, heard: `저녁 한 장 ${h0 >= 1 && h0 <= 11 ? h0 : h - 12}시${mm ? ` ${mm}분` : ''}` }
       }
     }
   }

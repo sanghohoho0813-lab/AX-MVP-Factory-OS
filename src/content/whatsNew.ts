@@ -25,6 +25,14 @@ export const WHATS_NEW_MAX = 10
 
 export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
   {
+    id: 'say-done-evening',
+    date: '2026-12-15',
+    title: "'넷플릭스 해지했어 · 스레드 올렸어' — 한 일을 말하면 그 화면에 적어요",
+    how: "한 번 누르면 정기 결제 해지 · 글 보관함 [올렸어요] 로 적고 [되돌리기] 도 돼요. '매일 저녁 6시 반에 하루 마무리 알려 줘' 라고 하면 남은 일이 있는 날 저녁에 알려 드려요",
+    path: '/',
+    cta: '오늘에서 말해 보기',
+  },
+  {
     id: 'content-leads-say',
     date: '2026-12-15',
     title: "'글 보고 온 고객 몇 명이야' — 말 한마디로 세어 드려요",
@@ -94,14 +102,6 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
     date: '2026-12-14',
     title: '업체 일을 맡기면 끝날 때까지 챙겨요',
     how: "'○○ 서류 다 받을 때까지 챙겨 줘 · 잔금 받을 때까지 챙겨 줘' 라고 말해 보세요 — '맡긴 일 어떻게 돼 가' 로 어디까지 왔는지 봐요",
-    path: '/',
-    cta: '오늘에서 말해 보기',
-  },
-  {
-    id: 'repeat-todo',
-    date: '2026-12-14',
-    title: '매주 · 매달 하는 일도 말로 넣어요',
-    how: "'매주 월요일 미수금 정리하라고 알려 줘 · 매달 25일 급여 이체 넣어 줘' — 날짜마다 한 줄씩 들어가요",
     path: '/',
     cta: '오늘에서 말해 보기',
   },
