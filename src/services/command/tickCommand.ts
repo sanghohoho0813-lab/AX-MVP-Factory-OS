@@ -73,6 +73,8 @@ export function docTick(text: string, clients: readonly NamedClient[] = [], alia
   const theySent = !told && /보냈(?:어요|어|다|음|네|습니다)?\s*[.!~]*$/.test(t) && !/(?:내|제|우리|저희)가\s/.test(t) && (clientIsSubject(t, clients, ids) || /[가-힣A-Za-z0-9)](?:측에서|쪽에서|에서)\s/.test(t))
   if (!told && !DOC_CASUAL.test(t) && !theySent) return null
   const sure = told && !askish(t)
+  // D-950 '재무제표 안 받은 걸로 바꿔 줘 · 못 받은 걸로 해 줘' — 거꾸로 받음으로 표시하던 것(DOC_SURE 를 뗀 뒤에 보면 '안' 만 남아 못 걸렀다) · 받음을 푸는 일은 말로 하지 않는다(D-896 — 서류함 칸에서)
+  if (/(?:안|못|미)\s*받(?:은|음|았|았다고)|미수령|안\s*(?:왔|들어왔)(?:다고)?\s*(?:로|으로)?\s*(?:해|적어|처리|표시|바꿔)/.test(t)) return null
   if (!DOC_WORD.test(t) || DOC_NOT.test(t.replace(DOC_SURE, ' '))) return null
   if (ids.length !== 1) return null
   const name = clients.find((c) => c.id === ids[0])?.companyName ?? '업체'

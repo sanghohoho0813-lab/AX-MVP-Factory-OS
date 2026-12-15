@@ -6513,5 +6513,33 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   check(`D-949 말 한마디 다듬기 13 ${said.length}가지 — 🔴 '○○ 다음 미팅 잡아 줘 다음 주 화요일 2시'(때를 버리고 오늘로) · 들은 약속 '보내 준대' → 받기 할 일 · 숫자만 들은 말은 대화 그대로 · '방금 미팅 끝났어' · '오늘 남은 일정 · 다음 거 뭐야 · 제일 먼저 할 일'`, bad.length === 0, bad.join(' / '))
 }
 
+// ---------------------------------------------------------------- D-950 말 한마디 다듬기 14(서류)
+{
+  const cl = [{ id: 'c1', companyName: '대성기계' }]
+  const show = (q: string) => {
+    const p = planCommand(q, { today: '2026-12-14', clients: cl, nowMin: 600 } as never) as { kind: string; ask?: { kind?: string; fields?: string[]; key?: string; doc?: { q?: string } }; path?: string } | null
+    if (!p) return 'null'
+    if (p.kind === 'client') return `업체 ${p.ask?.kind} ${(p.ask?.fields ?? []).join(',')}`.trim()
+    if (p.kind === 'open') return `열기 ${p.path}`
+    if (p.kind === 'list') return `목록 ${p.ask?.key} ${p.ask?.doc?.q ?? ''}`.trim()
+    return p.kind
+  }
+  const said: [string, string][] = [
+    // 🔴 '안 받은 걸로 바꿔 줘' 가 거꾸로 받음 표시 판으로 갔다
+    ['대성기계 재무제표 안 받은 걸로 바꿔 줘', '열기 /ops/clients/c1?tab=docs'],
+    ['대성기계 사업자등록증 받음 취소해 줘', '열기 /ops/clients/c1?tab=docs'],
+    ['대성기계 받은 서류', '업체 info docs'],
+    ['대성기계 서류 링크', '열기 /ops/clients/c1?tab=docs&uplink=1'],
+    ['이번 달 만료되는 서류', '목록 docq month'],
+    ['대성기계 4대보험 완납증명서 요청', '업체 text'],
+    ['대성기계 서류 내일까지 달라고 해 줘', '업체 text'],
+    // 그대로인 것
+    ['대성기계 재무제표 받은 걸로 해 줘', 'doc-tick'],
+    ['이번 주 마감 뭐 있어', '목록 deadline'],
+  ]
+  const bad = said.filter(([q, w]) => show(q) !== w).map(([q, w]) => `${q} → ${show(q)} (기대 ${w})`)
+  check(`D-950 말 한마디 다듬기 14(서류) ${said.length}가지 — 🔴 '○○ 재무제표 안 받은 걸로 바꿔 줘'(거꾸로 받음 표시로) → 서류함 열기 · 말끝 없는 '받은 서류 · 서류 링크 · 이번 달 만료되는 서류 · ○○ 완납증명서 요청'`, bad.length === 0, bad.join(' / '))
+}
+
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)

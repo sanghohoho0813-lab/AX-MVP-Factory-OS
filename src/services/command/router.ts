@@ -551,6 +551,11 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
     return yearOk && !todoLooksSpoken(todos) && !(softTodoSaid(text) && !/(?:일정|할\s*일|스케줄)/.test(text)) && !NTH_WEEKDAY.test(text) ? { kind: 'todo', items: todos } : { kind: 'todo', items: todos, ask: true }
   }
   // 1°° 서류 받음(D-798) — '○○ 사업자등록증 받았어'(돈 이름 · 금액이 있는 말은 아래 수금 확인이 받는다 · '원천징수영수증' 의 '원' 이 돈으로 읽히지 않게 그보다 먼저)
+  // D-950 '○○ 재무제표 안 받은 걸로 바꿔 줘' — 받음을 푸는 일은 말로 하지 않는다(거꾸로 받음으로 표시하던 것 · D-896) — 그 업체 서류함을 열어 그 칸에서
+  if (named.length === 1 && DOC_NAME.test(scoped) && /(?:안|못|미)\s*받(?:은|음)\s*(?:걸로|것으로|으로|로)\s*(?:해|바꿔|돌려|처리|표시)|받음\s*(?:을|를)?\s*(?:풀어|취소|해제|빼)/.test(scoped)) {
+    const nm = ctx.clients.find((c) => c.id === named[0])?.companyName ?? '업체'
+    return { kind: 'open', path: `/ops/clients/${encodeURIComponent(named[0])}?tab=docs`, label: `${nm} · 서류함`, heard: `${nm} 서류함 열기`, toast: `${nm} 서류함을 열었어요 — 받음을 푸는 것은 그 칸을 펼쳐서 해요(파일이 있는 칸은 받음 그대로)` }
+  }
   if (!ctx.skip?.includes('doc-tick')) {
     const doc = docTick(scoped, ctx.clients, ctx.aliases ?? {})
     if (doc) return { kind: 'doc-tick', cmd: doc }
