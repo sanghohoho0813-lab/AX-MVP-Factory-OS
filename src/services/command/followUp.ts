@@ -438,6 +438,21 @@ export function followUp(raw: string, last: LastSay | null, now: number, ctx: Fo
   const tail = /(?:은|는|도)(?:요)?\s*\??$/.test(t)
   const stemPlan = tail ? planCommand(t.replace(/(?:은|는|도)(?:요)?\s*\??$/, ''), ctx) : null
   const named = stemPlan?.kind === 'client' && stemPlan.ask.kind === 'info' && stemPlan.ask.bare === true ? stemPlan.ask.clientId : ''
+  // ⑩ (D-967) 기록에서 찾은 바로 뒤 '등산은? · 세무조사는?' — 찾던 낱말만 바꿔 끼운다(업체 · 때를 바꾼 말은 아래 이어 묻기가 받는다)
+  if (lastPlan?.kind === 'recall' && tail && !named) {
+    const word = t.replace(/(?:은|는|도)(?:요)?\s*\??$/, '').trim()
+    if (/^[가-힣A-Za-z0-9]{2,12}$/.test(word) && !PERIOD_IN.test(word) && findClients(word, ctx.clients, ctx.aliases ?? {}).length === 0) {
+      const [first, ...rest] = lastPlan.ask.words
+      const at = first ? last.q.indexOf(first) : -1
+      if (at >= 0) {
+        let text = last.q.slice(0, at) + word + last.q.slice(at + first.length)
+        for (const r of rest) text = text.replace(r, ' ')
+        text = text.replace(/\s+/g, ' ').trim()
+        const plan = planCommand(text, ctx)
+        if (plan?.kind === 'recall' && plan.ask.words.includes(word)) return { text, why: 'topic' }
+      }
+    }
+  }
 
   // ① 때만 바꿔 묻기 — 앞 물음이 묻는 말이고 때 말이 들어 있을 때
   const period = PERIOD_ONLY.exec(t)

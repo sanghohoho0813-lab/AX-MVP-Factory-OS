@@ -10,20 +10,24 @@ import type { ClientOpsRecord } from '../../types/clientOps'
 import { localDateOf } from '../../lib/appClock'
 import { JOURNAL_TYPE_LABEL } from '../journalService'
 import type { CommandResult, CommandRow } from './types'
+import { pastDateOf } from './writeCommand'
 
 export type MetFocus = 'meet' | 'call' | 'any'
-export type MetSpan = 'today' | 'yesterday' | 'thisWeek' | 'lastWeek' | 'thisMonth' | 'lastMonth' | 'latest'
+export type MetSpan = 'today' | 'yesterday' | 'thisWeek' | 'lastWeek' | 'thisMonth' | 'lastMonth' | 'thisYear' | 'day' | 'latest'
 export interface MetAsk {
   kind: 'met'
   focus: MetFocus
   span: MetSpan
   /** '몇 곳 · 몇 명' — 수를 물었다 */
   count: boolean
+  /** span 'day' — 그날(돈 적기와 같은 지난 날 읽기 pastDateOf · '그저께 · 지난 금요일 · 12월 3일') */
+  day?: string
+  dayWord?: string
   heard: string
 }
 
 /** 지난 일 — 만났다 · 통화했다 · 연락했다(앞으로의 '만날 · 미팅할' 은 받지 않는다) */
-const DID = /(만났|만난(?!다)|(?:미팅|회의|통화|전화|연락|상담|방문|면담)(?:을|를)?\s*(?:했|한(?!다)))/
+const DID = /(만났|만난(?!다)|다녀(?:왔|온)|다녔|(?:미팅|회의|통화|전화|연락|상담|방문|면담)(?:을|를)?\s*(?:했|한(?!다)))/
 /** 누구 · 어디 · 몇 곳을 묻는 말 */
 const WHO = /(누구|누굴|어디|어느\s*(?:업체|고객|회사|곳)|몇\s*(?:곳|군데|명|분|개\s*업체|업체)|업체\s*(?:뭐|어디)|고객\s*(?:뭐|어디))/
 const FUTURE = /(만날|미팅할|통화할|전화할|연락할|방문할|상담할|예정|잡혀|잡힌|해야|하기로|할\s*거|할까|한다|내일|모레|다음\s*(?:주|달)|이따)/
@@ -41,13 +45,23 @@ function spanOf(t: string): MetSpan {
   return 'latest'
 }
 
-const SPAN_WORD: Record<MetSpan, string> = { today: '오늘', yesterday: '어제', thisWeek: '이번 주', lastWeek: '지난주', thisMonth: '이번 달', lastMonth: '지난달', latest: '최근' }
+const SPAN_WORD: Record<MetSpan, string> = { today: '오늘', yesterday: '어제', thisWeek: '이번 주', lastWeek: '지난주', thisMonth: '이번 달', lastMonth: '지난달', thisYear: '올해', day: '그날', latest: '최근' }
 
-export function metAsk(text: string, clientCount: number): MetAsk | null {
+export function metAsk(text: string, clientCount: number, today = ''): MetAsk | null {
   const t = String(text ?? '').replace(/\s+/g, ' ').trim()
   if (t.length < 6 || t.length > 40 || clientCount > 0) return null
-  if (!DID.test(t) || !WHO.test(t) || FUTURE.test(t) || NOT.test(t) || OTHER_TIME.test(t)) return null
+  if (!DID.test(t) || !WHO.test(t) || FUTURE.test(t) || NOT.test(t)) return null
   const focus: MetFocus = /(통화|전화)/.test(t) ? 'call' : /(연락)/.test(t) ? 'any' : 'meet'
+  // 다른 때 말 — 올해는 1월 1일부터 · 하루를 집은 말('그저께 · 지난 금요일 · 12월 3일')은 돈 적기와 같은 지난 날 읽기로 그날만 · 못 읽으면 받지 않는다(묻지 않은 기간으로 답하지 않게)
+  if (OTHER_TIME.test(t)) {
+    const what0 = focus === 'call' ? '통화한' : focus === 'any' ? '연락한' : '만난'
+    const count0 = /몇\s*(?:곳|군데|명|분|개)/.test(t)
+    if (/올해|금년/.test(t) && !/(작년|재작년|분기|반기|\d+\s*월)/.test(t)) return { kind: 'met', focus, span: 'thisYear', count: count0, heard: `올해 ${what0} 업체` }
+    if (!today || /(올해|작년|재작년|분기|반기|며칠|전에)/.test(t)) return null
+    const d = pastDateOf(t, today)
+    if (!d || d.date > today) return null
+    return { kind: 'met', focus, span: 'day', count: count0, day: d.date, dayWord: d.said, heard: `${d.said} ${what0} 업체` }
+  }
   const span = spanOf(t)
   const count = /몇\s*(?:곳|군데|명|분|개)/.test(t)
   const what = focus === 'call' ? '통화한' : focus === 'any' ? '연락한' : '만난'
@@ -59,13 +73,17 @@ const ymdShift = (ymd: string, days: number) => {
   d.setUTCDate(d.getUTCDate() + days)
   return d.toISOString().slice(0, 10)
 }
-function rangeOf(span: MetSpan, today: string): { from: string; to: string } {
+function rangeOf(span: MetSpan, today: string, day?: string): { from: string; to: string } {
   const dow = (new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7
   const mon = ymdShift(today, -dow)
   const [y, m] = today.split('-').map(Number)
   switch (span) {
     case 'today':
       return { from: today, to: today }
+    case 'day':
+      return { from: day ?? today, to: day ?? today }
+    case 'thisYear':
+      return { from: `${today.slice(0, 4)}-01-01`, to: today }
     case 'yesterday':
       return { from: ymdShift(today, -1), to: ymdShift(today, -1) }
     case 'thisWeek':
@@ -94,7 +112,7 @@ const md = (iso: string) => `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10
 /** 그 기간에 만난 · 통화한 업체 — 업체 최근 기록과 같은 기록(업무 일기 · 끝낸 할 일 · 개인 일정 빼고) */
 export function metResult(ask: MetAsk, records: readonly ClientOpsRecord[], journal: readonly JournalEntry[], today: string): CommandResult {
   const name = new Map(records.map((r) => [r.id, r.companyName]))
-  const { from, to } = rangeOf(ask.span, today)
+  const { from, to } = rangeOf(ask.span, today, ask.day)
   const fits = (j: JournalEntry) =>
     ask.focus === 'call' ? j.entryType === 'call' || CALL.test(j.content) : ask.focus === 'meet' ? MEET.test(j.content) : j.entryType === 'call' || CALL.test(j.content) || MEET.test(j.content) || /연락/.test(j.content)
   const hits = journal
@@ -106,7 +124,7 @@ export function metResult(ask: MetAsk, records: readonly ClientOpsRecord[], jour
   const seen = new Set<string>()
   const per = hits.filter((x) => (seen.has(x.j.clientId!) ? false : (seen.add(x.j.clientId!), true)))
   const what = ask.focus === 'call' ? '통화한' : ask.focus === 'any' ? '연락한' : '만난'
-  const when = ask.span === 'latest' ? '' : `${SPAN_WORD[ask.span]} `
+  const when = ask.span === 'latest' ? '' : ask.span === 'day' && ask.day ? `${ask.dayWord ?? ''}(${md(ask.day)}) ` : `${SPAN_WORD[ask.span]} `
   const link = { label: '일정에서 보기', path: '/ops/calendar' }
   if (!per.length) {
     return {

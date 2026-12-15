@@ -346,10 +346,19 @@ function planSpoken(raw: string, ctx: PlanContext): CommandPlan | null {
   // D-836 앞뒤 군말을 떼고('음 … 좀') · 때를 이르는 다른 말('금일 · 명일 · 담주')을 아는 말로 — 그다음 말끝
   // D-898 해까지 적은 날짜('2026-12-20 · 2027.3.2')는 'YYYY년 M월 D일' 한 꼴로 먼저(날짜 읽는 곳들이 그 꼴을 안다)
   const said = plainSpeech(trimFillers(plainWords(yearDates(normalizeSpoken(raw)))))
-  let plan: CommandPlan | null = null
-  for (const alt of [...pleaseForms(said), ...wishForms(said), said, ...rephrasings(said)]) {
-    plan = planAll(plainSpeech(alt), ctx)
-    if (plan) break
+  const tryForms = (s: string): CommandPlan | null => {
+    for (const alt of [...pleaseForms(s), ...wishForms(s), s, ...rephrasings(s)]) {
+      const p = planAll(plainSpeech(alt), ctx)
+      if (p) return p
+    }
+    return null
+  }
+  let plan: CommandPlan | null = tryForms(said)
+  // D-967 '…뭐였지' 는 지난 일을 묻는 꼴('뭐였어')로 읽는다(D-963) — 그런데 예전처럼 '뭐야' 로 읽어 답이 있던 말('○○ 보유 인증 뭐였지 · 받을 돈 뭐였지')은
+  //   예전 답 그대로(지난 기록 · 기록에서 찾기는 예전에 답이 없던 말에만 — 다른 길잡이를 가로채지 않게)
+  if (/(?:뭐였어|뭐였더라|뭐더라)$/.test(said) && (!plan || plan.kind === 'recall' || plan.kind === 'history')) {
+    const old = tryForms(said.replace(/(?:뭐였어|뭐였더라|뭐더라)$/, '뭐야'))
+    if (old && old.kind !== 'recall' && old.kind !== 'history') plan = old
   }
   // D-844 메모 글은 사람이 한 말 그대로 — 말끝을 반말로 고친 것(plainSpeech '보냈습니다 → 보냈어 · 있음 → 있어')은 알아듣는 데만 쓰고 적는 글에는 쓰지 않는다
   if (plan?.kind === 'memo') {
@@ -864,7 +873,7 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
   const math = mathCommand(text)
   if (math) return { kind: 'math', cmd: math }
   // D-966 '어제 누구 만났지 · 지난주에 만난 고객 누구야 · 마지막으로 통화한 고객 누구야'(업체를 말하지 않은 지난 만남 · 다른 길잡이가 받지 않은 말만 — 앞으로의 약속은 일정)
-  const met = metAsk(text, named.length)
+  const met = metAsk(text, named.length, ctx.today)
   if (met) return { kind: 'met', ask: met }
   // D-963 기록에서 찾기 — '○○ 대표님 골프 좋아한다고 했었나 · 기록에서 골프 찾아 줘 · 골프 얘기 나온 업체 어디였지'
   //   다른 길잡이가 받지 않은 말만(독립 검토 — 앞에 두었더니 '사업자등록번호 뭐였지 · 계약 기간 뭐였지 · 정책자금 어디까지 했었지' 를 가로챘다)

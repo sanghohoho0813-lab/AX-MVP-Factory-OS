@@ -17,7 +17,12 @@ export function briefInputOf(today: string, entries: readonly JournalEntry[], re
   const doneGoals = goals.filter((g) => g.state?.done && g.record)
   // D-965 오늘 생일인 대표님(회사 정보 '대표 생년월일' 칸 — 달 · 날만 · 계약 · 잠재 고객 모두)
   const md = today.slice(5, 10)
-  const birthdays = live.filter((r) => /^\d{4}-\d{2}-\d{2}$/.test(r.representativeBirth ?? '') && (r.representativeBirth ?? '').slice(5, 10) === md).map((r) => r.companyName)
+  const bornOn = (mmdd: string) => live.filter((r) => /^\d{4}-\d{2}-\d{2}$/.test(r.representativeBirth ?? '') && (r.representativeBirth ?? '').slice(5, 10) === mmdd).map((r) => r.companyName)
+  const birthdays = bornOn(md)
+  // D-968 내일(하루 마무리 한 장) — 12월 31일 다음은 1월 1일
+  const t1 = new Date(`${today}T00:00:00Z`)
+  t1.setUTCDate(t1.getUTCDate() + 1)
+  const birthdaysTomorrow = bornOn(t1.toISOString().slice(5, 10))
   return {
     today,
     entries,
@@ -26,6 +31,7 @@ export function briefInputOf(today: string, entries: readonly JournalEntry[], re
     kindWord: NOTICE_KIND_WORD,
     overdue: { count: late.length, sum: late.reduce((s, x) => s + x.overdue, 0), first: late[0]?.name ?? '' },
     ...(birthdays.length ? { birthdays } : {}),
+    ...(birthdaysTomorrow.length ? { birthdaysTomorrow } : {}),
     ...(goals.length ? { goals: { open: goals.length, done: doneGoals.length, firstDone: doneGoals[0] ? `${doneGoals[0].record?.companyName ?? ''} ${goalDoneText(doneGoals[0].goal)}` : '' } } : {}),
   }
 }

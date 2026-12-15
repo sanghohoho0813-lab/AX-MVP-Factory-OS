@@ -609,6 +609,8 @@ export interface BriefInput {
   goals?: { open: number; done: number; firstDone: string }
   /** D-965 오늘 생일인 대표님 — 업체 이름만(대표 이름 · 나이는 싣지 않는다) */
   birthdays?: readonly string[]
+  /** D-968 내일 생일인 대표님 — 하루 마무리 한 장에(미리 축하 글을 챙기게 · 업체 이름만) */
+  birthdaysTomorrow?: readonly string[]
 }
 
 /** 오늘 한 장 — 오늘 화면 · 일정 · 보낼 안내 판 · 돈 탭이 쓰는 값 그대로(새 계산 없음 · 문구 · 전화는 싣지 않는다) */
@@ -725,6 +727,9 @@ export function wrapResult(inp: WrapInput): CommandResult {
   if (daily.length) rows.push({ label: '매일 하는 일', value: dailyOpen.length ? `${dailyOpen.length}개 남음 — ${dailyOpen[0].content}` : '오늘 치 다 했어요' })
   if (inp.notices.length) rows.push({ label: `아직 안 보낸 안내 ${inp.notices.length}건`, value: `${inp.notices[0].companyName} · ${inp.kindWord[inp.notices[0].kind] ?? '안내'}${more(inp.notices.length, '건')}` })
   if (did.total) rows.push({ label: `오늘 한 것 ${did.total}건`, value: `${did.finished ? `끝낸 할 일 ${did.finished}건` : '남긴 기록'}${did.latest ? ` — ${did.latest}` : ''}` })
+  // D-968 내일 생일인 대표님 — 줄로만(머리 글 · 저녁 알림은 그대로 — 남은 일이 있을 때만 온다)
+  const bdT = inp.birthdaysTomorrow ?? []
+  if (bdT.length) rows.push({ label: `내일 생일 ${bdT.length}분`, value: `${bdT[0]} 대표님${more(bdT.length, '분')} — 축하 한마디 미리 챙겨 두세요` })
   if (next.length || meets.length) rows.push({ label: `내일 ${[next.length ? `할 일 ${next.length}개` : '', meets.length ? `약속 ${meets.length}건` : ''].filter(Boolean).join(' · ')}`, value: next.length ? `${next[0].content}${who(next[0])}${more(next.length, '개')}` : `${meets[0].companyName} · ${meets[0].nextAction}${more(meets.length, '건')}` })
   const left = [open.length ? `남은 할 일 ${open.length}개` : '', late.length ? `늦은 것 ${late.length}개` : '', dailyOpen.length ? `매일 하는 일 ${dailyOpen.length}개` : '', inp.notices.length ? `안 보낸 안내 ${inp.notices.length}건` : ''].filter(Boolean)
   const quiet = rows.length === 0

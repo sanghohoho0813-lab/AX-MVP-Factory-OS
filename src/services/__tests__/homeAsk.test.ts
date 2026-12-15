@@ -45,7 +45,7 @@ import { matchTodoEdit, todoEditCommand, todoEditDoneText, todoEditPatch } from 
 import { registerCommand, registerPath, registerPrefill } from '../command/registerCommand'
 import { clientAsk, clientInfoResult, clientTextResult, clientVerdictResult } from '../command/clientCommand'
 import { feeAskResult, feeCommand, feeDoneResult, feeNoneResult, feePickResult, matchFees } from '../command/feeCommand'
-import { briefAsk, briefResult } from '../command/askCommand'
+import { briefAsk, briefResult, wrapResult } from '../command/askCommand'
 import { clientEditCommand, stageCommand } from '../command/clientEdit'
 import { editOutcome, stageOutcome } from '../command/clientEditResult'
 import { matchSubs } from '../command/finishCommand'
@@ -7038,6 +7038,12 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   if (!(r.title === '오늘 — 대표님 생일 1분' && !/한솔|김/.test(r.title))) bad.push(`머리 글 → ${r.title}`)
   const none = briefResult(briefInputOf('2026-12-17', [], recs))
   if (none.rows.some((x) => x.label.startsWith('오늘 생일'))) bad.push('생일 아닌 날에 줄')
+  // D-968 하루 마무리 한 장에 내일 생일 — 줄로만(머리 글 그대로)
+  const w = wrapResult({ ...briefInputOf('2026-12-15', [], recs), did: { total: 0, finished: 0, latest: '' }, tomorrow: '2026-12-16' })
+  const wrow = w.rows.find((x) => x.label.startsWith('내일 생일'))
+  if (!(wrow && wrow.label === '내일 생일 1분' && wrow.value.startsWith('다움에너지 대표님') && !/생일/.test(w.title))) bad.push(`마무리 → ${w.title} ${JSON.stringify(wrow)}`)
+  const ny = briefInputOf('2026-12-31', [], [rec('n1', '새해상사', '1970-01-01')])
+  if (ny.birthdaysTomorrow?.[0] !== '새해상사') bad.push('12월 31일 → 1월 1일')
   check(`D-965 아침 한 장 · 오늘 브리핑에 오늘 생일인 대표님 — 업체 이름만(대표 이름 · 해 0) · 머리 글은 숫자만(잠금 화면) · 보관한 업체 · 생년월일 없는 업체는 빼고`, bad.length === 0, bad.join(' / '))
 }
 
@@ -7069,7 +7075,11 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
     // 독립 검토 — 앞으로의 약속 · 모르는 기간 · 조건이 붙은 물음은 받지 않는다 · '얘기한' 속 '기한'
     ['내일 미팅한다는 업체 어디야', 'NOT만남'],
     ['오늘 오후에 방문한다고 한 업체 어디야', 'NOT만남'],
-    ['그저께 만난 업체 어디야', 'NOT만남'],
+    ['그저께 만난 업체 어디야', '만남 meet day'],
+    ['지난주 금요일에 통화한 고객 누구야', '만남 call day'],
+    ['올해 몇 곳 만났어', '만남 meet thisYear 수'],
+    ['작년에 만난 업체 어디야', 'NOT만남'],
+    ['3일 전에 통화한 고객 누구야', 'NOT만남'],
     ['통화한 고객 중 계약한 곳 몇 곳이야', 'NOT만남'],
     ['미팅한 업체 중에 계약 안 한 곳 어디야', 'NOT만남'],
     ['어제 얘기한 업체 어디야', 'NOT목록'],
@@ -7096,9 +7106,33 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   if (!(l.title === '마지막으로 만난 곳 — 한솔테크(주)(12/14)' && l.rows.length === 2)) bad.push(`마지막 → ${l.title} ${l.rows.length}`)
   const w = metResult({ kind: 'met', focus: 'meet', span: 'lastWeek', count: false, heard: '' }, recs, journal as never, '2026-12-15')
   if (!(w.title === '지난주 만난 업체 1곳' && w.rows[0].label.startsWith('다움에너지 · 12/9'))) bad.push(`지난주 → ${w.title}`)
+  const d9 = metResult({ kind: 'met', focus: 'meet', span: 'day', day: '2026-12-09', dayWord: '지난주 수요일', count: false, heard: '' }, recs, journal as never, '2026-12-15')
+  if (!(d9.title === '지난주 수요일(12/9) 만난 업체 1곳' && d9.rows[0].label.startsWith('다움에너지'))) bad.push(`그날 → ${d9.title}`)
   const none = metResult({ kind: 'met', focus: 'call', span: 'today', count: false, heard: '' }, recs, journal as never, '2026-12-15')
   if (!(none.rows.length === 0 && /기록이 없어요/.test(none.title))) bad.push(`없음 → ${none.title}`)
   check(`D-966 누구를 만났는지 ${said.length}가지 + 한 장 5 — '어제 누구 만났지 · 마지막으로 통화한 고객 누구야' → 업무 일기의 통화 · 미팅을 그 기간으로(업체마다 최근 한 줄 · 개인 일정 · 안 끝낸 할 일 빼고) · '공장 이전한다던 업체 어디였지' 는 기록에서 찾기 · 앞으로의 약속은 일정`, bad.length === 0, bad.join(' / '))
+}
+
+
+// ---------------------------------------------------------------- D-967 그날 만난 업체 · 기록에서 찾은 뒤 '등산은?'
+{
+  const ctx = { today: '2026-12-15', clients: [{ id: 'c3', companyName: '한솔테크(주)' }, { id: 'c5', companyName: '다움에너지' }], nowMin: 600 } as never
+  const now = Date.now()
+  const fu = (prev: string, q: string) => followUp(q, { q: prev, at: now - 1000 }, now, ctx)?.text ?? 'null'
+  const bad: string[] = []
+  const pairs: [string, string, string][] = [
+    ['한솔테크 대표님 골프 좋아한다고 했었나', '등산은?', '한솔테크 대표님 등산 좋아한다고 했었나'],
+    ['한솔테크 대표님 골프 좋아한다고 했었나', '다움에너지는?', '다움에너지 대표님 골프 좋아한다고 했었나'],
+    ['기록에서 가지급금 찾아 줘', '세무조사는?', '기록에서 세무조사 찾아 줘'],
+    ['어제 누구 만났지', '지난주는?', '지난주 누구 만났지'],
+    ['어제 누구 만났지', '그저께는?', '그저께 누구 만났지'],
+    ['이번 달 식비 얼마 썼어', '교통비는?', '이번 달 교통비 얼마 썼어'],
+  ]
+  for (const [p, q, w] of pairs) if (fu(p, q) !== w) bad.push(`${p} + ${q} → ${fu(p, q)} (기대 ${w})`)
+  // 회사 정보 칸을 '뭐였지 · 뭐였더라' 로 물은 말은 업체 한 줄(전화번호 · 연락처가 통화 기록으로 갔다 — D-963 뒤 생긴 것을 바로잡음)
+  const kindOf = (q: string) => (planCommand(q, ctx) as { kind: string } | null)?.kind ?? 'null'
+  for (const [q, w] of [['다움에너지 담당자 전화번호 뭐였지', 'client'], ['한솔테크 연락처 뭐였지', 'client'], ['한솔테크 담당자 연락처 뭐였더라', 'client'], ['한솔테크 마지막 통화 언제였지', 'history'], ['한솔테크 통화 내용 뭐였지', 'history'], ['이번 주에 몇 군데 다녔어', 'met'], ['한솔테크 보유 인증 뭐였지', 'client'], ['한솔테크 보유 인증 뭐였더라', 'client'], ['받을 돈 뭐였지', 'money'], ['한솔테크 얘기 뭐였지', 'history']] as const) if (kindOf(q) !== w) bad.push(`${q} → ${kindOf(q)} (기대 ${w})`)
+  check(`D-967 이어 묻기 ${pairs.length}쌍 + '뭐였지 · 뭐였더라' 10(예전에 답하던 말은 예전 답 그대로 · 회사 칸은 업체 한 줄) — 기록에서 찾은 뒤 '등산은? · 세무조사는?' 은 찾던 낱말만 바꿔 끼움 · 만난 업체 뒤 '지난주는? · 그저께는?' · 예전 이어 묻기('교통비는?') 그대로`, bad.length === 0, bad.join(' / '))
 }
 
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)
