@@ -15,6 +15,7 @@ import { dateOfTalk } from '../homeAsk/homeTalk'
 import { goalCommand, goalListAsk, type GoalCmd } from './goalCommand'
 import { answerRefAsk, debriefCommand, pasteCommand, type AnswerRef, type PasteCmd, type PasteNote } from './pasteCommand'
 import { perfAsk, type PerfAsk } from './perfRun'
+import { postedAsk, type PostedAsk } from './postedRun'
 import { remindListAsk } from './remindRun'
 import type { NameFix } from './nameFix'
 import { todoCommand, todoLooksSpoken, type TodoCommandItem, bareTodo, dutyTodo, meetArrange, alarmTodo, softTodoSaid, NTH_WEEKDAY } from '../homeAsk/todoCommand'
@@ -91,6 +92,7 @@ export type CommandPlan =
   | { kind: 'paste-note'; cmd: PasteNote }
   /** D-912 성과 한 장 — '이번 달 성과 알려 줘 · 지난달 실적 · 올해 성과' */
   | { kind: 'perf'; ask: PerfAsk }
+  | { kind: 'posted'; ask: PostedAsk }
   /** D-916 업체 이름이 조금 틀리게 들어온 말 — '혹시 ○○ 말씀이세요?' 판(길잡이는 돌려주지 않는다 · 대화창이 nearClientFix 로 띄운다) */
   | { kind: 'name-fix'; cmd: NameFix }
   /** D-917 '이거 할 일로 넣어 줘 · 방금 답 한솔테크 기록에 남겨 줘' — 넣을 글은 그 대화창의 바로 앞 AI 답(대화창이 answerPaste 로 읽는다) */
@@ -443,7 +445,7 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
     if (passwordAsk(text)) return { kind: 'open', path: '/settings?pw=1', label: '비밀번호 바꾸기', heard: '비밀번호 바꾸는 곳 열기', toast: '설정을 열었어요 — 새 비밀번호를 두 번 적고 [바꾸기] 를 누르세요' }
     if (guideBareAsk(text)) return { kind: 'open', path: '/guide', label: '사용법 안내', heard: '사용법 안내 열기' }
     // D-824 '내 정보 바꾸고 싶어 · 회사 이름 바꾸고 싶어 · 내 이름 바꿔 줘' — 내 정보 화면(나 · 내 회사)
-    if (text.length <= 24 && !negated(text) && /^(?:내\s*(?:정보|프로필|회사\s*(?:정보|이름)?|이름|상호|브랜드)|(?:우리\s*)?회사\s*이름|상호)\s*(?:를|을|은|는|좀)?\s*(?:어디서\s*|어떻게\s*)?(?:바꾸|바꿔|수정|변경|고치|고쳐|적어|적고|입력)/.test(text))
+    if (text.length <= 24 && !negated(text) && (/^(?:내\s*(?:정보|프로필|회사\s*(?:정보|이름)?|이름|상호|브랜드)|(?:우리\s*)?회사\s*이름|상호)\s*(?:를|을|은|는|좀)?\s*(?:어디서\s*|어떻게\s*)?(?:바꾸|바꿔|수정|변경|고치|고쳐|적어|적고|입력)/.test(text) || /^내\s*(?:채널(?:\s*분야)?|분야)\s*(?:를|을|좀)?\s*(?:바꾸고\s*싶|바꿀래|바꿔\s*줘|수정하고\s*싶|고치고\s*싶|고쳐\s*줘)/.test(text)))
       return { kind: 'open', path: '/me', label: '내 정보', heard: '내 정보 열기', toast: '내 정보를 열었어요 — 고치고 [저장] 을 누르세요' }
     if (exportAsk(text)) return { kind: 'open', path: '/settings?tab=data', label: '내 자료 내려받기', heard: '자료 내려받는 곳 열기', toast: '설정 › 데이터를 열었어요 — [전체 내려받기] 를 누르세요' }
     const out = signoutAsk(text)
@@ -463,7 +465,7 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
   // D-814 이름으로 부르지 않는 두 곳 — '팀장 초대해 줘'(설정 › 작업공간 — 초대는 사람이 누른다) · '상담 신청 링크 줘'(마케팅 › 기초 7가지에 그 주소 · 복사 단추)
   if (!named.length && text.length <= 24 && !negated(text) && !askish(text)) {
     if (/(팀장|구성원|직원|동료|사람)\s*(?:을|를|좀)?\s*초대\s*(?:좀\s*)?(?:해\s*줘|해줘|해\s*주세요|하자|할래|하고\s*싶어|보내\s*줘)/.test(text)) return { kind: 'open', path: '/settings?tab=workspace', label: '작업공간 · 초대', heard: '초대하는 곳 열기', toast: '설정 › 작업공간을 열었어요 — 이메일을 적고 [초대 보내기] 를 누르세요', pro: true }
-    if (/(?:상담\s*신청|내\s*상담)\s*(?:링크|주소)\s*(?:가|는|이|좀)?\s*(?:줘|주세요|알려|복사|보여|뭐야|뭐지|뭐였지|어디)/.test(text)) return { kind: 'open', path: '/marketing/basics', label: '고객 모으기 기초 7가지', heard: '상담 신청 링크 있는 곳 열기', toast: '기초 7가지를 열었어요 — 상담 신청 링크를 여기서 만들고 복사해요' }
+    if (/(?:상담\s*신청|내\s*상담)\s*(?:링크|주소)\s*(?:가|는|이|좀|를|을|하나)?\s*(?:줘|주세요|알려|복사|보여|뭐야|뭐지|뭐였지|어디|만들어|만들고|새로\s*만들)/.test(text)) return { kind: 'open', path: '/marketing/basics', label: '고객 모으기 기초 7가지', heard: '상담 신청 링크 있는 곳 열기', toast: '기초 7가지를 열었어요 — 상담 신청 링크를 여기서 만들고 복사해요' }
   }
   // D-832 이름으로 부르지 않는 두 곳 더 — '고객 모으는 법 알려 줘 · 마케팅 뭐부터 해야 해'(기초 7가지) · '내 분야는 세무 컨설팅이야 · 내 채널 알려 주고 싶어'(내 정보 — 적어 두면 모든 AI 가 같이 쓴다)
   if (!named.length && text.length <= 30 && !negated(text)) {
@@ -497,6 +499,9 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
   if (!findClients(text, ctx.clients, ctx.aliases ?? {}).length) {
     const perf = perfAsk(text)
     if (perf) return { kind: 'perf', ask: perf }
+    // D-953 '이번 주 몇 편 올렸어 · 오늘 올린 글 뭐야' — 글 보관함의 [올렸어요] 표시로(전에는 할 일 끝내기로 읽혔다)
+    const posted = postedAsk(text)
+    if (posted) return { kind: 'posted', ask: posted }
   }
   const goal = goalCommand(scoped, ctx.clients, ctx.aliases ?? {}, ctx.today)
   if (goal) return { kind: 'goal', cmd: goal }
@@ -883,6 +888,7 @@ export function planHeard(p: CommandPlan): string {
   if (p.kind === 'paste') return p.cmd.heard
   if (p.kind === 'paste-note') return p.cmd.heard ?? '붙여 넣은 글 → 업체 기록'
   if (p.kind === 'perf') return p.ask.heard
+  if (p.kind === 'posted') return p.ask.heard
   if (p.kind === 'name-fix') return `업체 이름 확인 — ${p.cmd.name}`
   if (p.kind === 'answer-ref') return p.ref.want === 'todo' ? '방금 답을 할 일로' : '방금 답을 업체 기록으로'
   return p.heard

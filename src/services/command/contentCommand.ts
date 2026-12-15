@@ -109,6 +109,8 @@ const NOT_POST = /(사례|보낼|보내는|보내\s*줄|문자|카톡|메일|편
 /** 이 말이 콘텐츠를 뽑아 달라는 말인가 */
 export function contentCommand(raw: string): ContentCommand | null {
   const t = normalizeSpoken(raw)
+  // D-953 '일주일 치 글 한 번에 써 줘 · 한 주 치 다 만들어 줘'('글' 만 말해도 · 띄어 쓴 '치') — 1주일치 화면
+  if (/^(?:1\s*주일|일주일|한\s*주)\s*치\s*(?:글|콘텐츠|컨텐츠|대본|게시물)?\s*(?:을|를|도)?\s*(?:한\s*번에|한꺼번에|다|전부|몽땅)?\s*(?:써|만들어|뽑아|짜)\s*(?:줘요|줘|주세요|줄래)\s*[.!~]*$/.test(t)) return { kind: 'week', count: 11, platform: 'mix', hot: true, topic: '', heard: ['1주일치(긴 영상 1 · 릴스 3 · 스레드 7)'] }
   const next = WHAT_NEXT.test(t)
   const geul = !WHAT.test(t) && TOPIC_GEUL.test(t) && !NOT_POST.test(t)
   // 말끝 없이 '주제 + 릴스 대본 · 블로그 글' 로 끝난 말('퇴직금 절세 릴스 대본')도 만들어 달라는 말 — 주제가 있을 때만('릴스 대본' 만은 아님)

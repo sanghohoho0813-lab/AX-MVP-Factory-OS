@@ -87,6 +87,7 @@ import { designCommand } from '../command/designCommand'
 import { runDesignCommand } from '../command/designRun'
 import { listAsk } from '../command/listCommand'
 import { runListAsk } from '../command/listRun'
+import { postedAsk, postedItems, postedResult } from '../command/postedRun'
 import { buildSituationPlan, planSummary } from '../situationPlan'
 import { filterClients } from '../clientOpsFilter'
 import { newDocRequest, withDocRequest } from '../docRequests'
@@ -6634,6 +6635,50 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   const pre = registerPrefill('?new=1&name=x')
   if (!pre) bad.push('registerPrefill')
   check(`D-952 말 한마디 다듬기 16(영업 말) ${said.length}가지 + 한 장 2 — 🔴 '스레드 보고 문의 온 ○○ 등록해 줘'(스레드 글로) → 잠재고객 등록 창(유입 경로 채움) · '○○ 유입 경로 스레드로 적어 줘' · 영업 칸 묻기 · '1차 미팅 잡혔어' · 오래 머문 잠재고객`, bad.length === 0, bad.join(' / '))
+}
+
+// ---------------------------------------------------------------- D-953 말 한마디 다듬기 17(콘텐츠 말)
+{
+  const show = (q: string, basic = true) => {
+    const p = planCommand(q, { today: '2026-12-14', clients: [], nowMin: 600, basic } as never) as { kind: string; ask?: { span?: string; mission?: boolean; kind?: string }; cmd?: { kind?: string }; path?: string } | null
+    if (!p) return 'null'
+    if (p.kind === 'posted') return `올린 글 ${p.ask?.span}${p.ask?.mission ? ' 오늘 할 것' : ''}${p.ask?.kind ? ` ${p.ask.kind}` : ''}`
+    if (p.kind === 'open') return `열기 ${p.path}`
+    if (p.kind === 'content') return `콘텐츠 ${p.cmd?.kind}`
+    return p.kind
+  }
+  const said: [string, string][] = [
+    // 🔴 묻는 말이 할 일 끝내기('이번 · 주 · 몇 · 편' 낱말)로 읽혔다
+    ['이번 주 몇 편 올렸어', '올린 글 week'],
+    ['이번 주에 올린 글 뭐야', '올린 글 week'],
+    ['오늘 올린 글 몇 개야', '올린 글 today'],
+    ['지난주 스레드 몇 편 올렸어', '올린 글 lastWeek thread'],
+    ['이번 달 올린 릴스 몇 개야', '올린 글 month short'],
+    ['마케팅 숙제 뭐야', '올린 글 week 오늘 할 것'],
+    ['오늘 마케팅 뭐 해', '올린 글 week 오늘 할 것'],
+    ['상담 신청 링크 만들어 줘', '열기 /marketing/basics'],
+    ['일주일 치 글 한 번에 써 줘', '콘텐츠 week'],
+    ['내 채널 분야 바꾸고 싶어', '열기 /me'],
+    // 그대로인 것
+    ['오늘 뭐 올릴까', '콘텐츠 make'],
+    ['이번 주 몇 편 올려야 돼', 'null'],
+    ['마케팅 어떻게 해', 'null'],
+  ]
+  const bad = said.filter(([q, w]) => show(q) !== w).map(([q, w]) => `${q} → ${show(q)} (기대 ${w})`)
+  // 한 장 — 글 보관함 [올렸어요] 표시 그대로(월요일부터) · 오늘의 한 가지 = 마케팅 화면 카드(요일마다)
+  const items = postedItems(
+    [{ status: 'posted', postedOn: '2026-12-14', topic: '가지급금 정리법', body: '' }, { status: 'posted', postedOn: '2026-12-13', topic: '', body: '\n지난주 글 첫 줄' }, { status: 'draft', postedOn: '', topic: '안 올린 글', body: '' }],
+    [{ status: 'posted', postedOn: '2026-12-14', topic: '', script: '퇴직금 대본\n둘째 줄' }],
+  )
+  const wk = postedResult(postedAsk('이번 주 몇 편 올렸어')!, items, '2026-12-14')
+  if (!(wk.title === '이번 주 올린 글 2편 — 스레드 1 · 릴스 · 쇼츠 1' && wk.rows.map((r) => r.value).join('|') === '스레드 · 가지급금 정리법|릴스 · 퇴직금 대본')) bad.push(`이번 주 → ${wk.title} · ${wk.rows.map((r) => r.value).join('|')}`)
+  const lw = postedResult(postedAsk('지난주 몇 편 올렸어')!, items, '2026-12-14')
+  if (!(lw.title === '지난주 올린 글 1편 — 스레드 1' && lw.rows[0]?.value === '스레드 · 지난주 글 첫 줄')) bad.push(`지난주 → ${lw.title}`)
+  const none = postedResult(postedAsk('이번 주 몇 편 올렸어')!, [], '2026-12-14')
+  if (!/올렸다고 표시한 글이 없어요$/.test(none.title)) bad.push(`없음 → ${none.title}`)
+  const ms = postedResult(postedAsk('오늘 마케팅 뭐 해')!, items, '2026-12-14')
+  if (!(ms.title === '오늘 마케팅 할 것 — 이번 주 주제 고르기' && ms.rows.some((r) => r.label === '이번 주 올린 글' && r.value === '2편'))) bad.push(`오늘 할 것 → ${ms.title}`)
+  check(`D-953 말 한마디 다듬기 17(콘텐츠 말) ${said.length}가지 + 한 장 4 — 🔴 '이번 주 몇 편 올렸어'(할 일 끝내기로) → 올린 글 한 장(글 보관함 [올렸어요] · 마케팅 첫 화면과 같은 셈) · '오늘 마케팅 뭐 해' = 오늘의 한 가지 · 상담 신청 링크 만들어 줘 · 일주일 치 · 내 채널 분야`, bad.length === 0, bad.join(' / '))
 }
 
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)

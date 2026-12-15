@@ -14,6 +14,7 @@
  *          F16 · F17 D-943 '내일 첫 일정 몇 시야' → 그날 처음 하나 / '다시 말해 줘' → 방금 답 한 줄을 다시(소리로 한 번)
  *          F18 · F19 D-949 '…잡아 줘 내일 오후 4시'(때를 뒤에) · '○○ 재무제표 다음 주까지 보내 준대' → 기록 판 + 받기 할 일
  *          F20 D-951 '글 보고 온 고객 몇 명이야' · '이번 달 문의 몇 건이야'(영업 관리 유입 경로)
+ *          F24 D-953 '이번 주 몇 편 올렸어' · '오늘 마케팅 뭐 해'
  *          F21 ~ F23 D-952 '○○ 유입 경로 스레드로 적어 줘' · '스레드 보고 문의 온 ○○ 등록해 줘'(유입 경로를 채운 새 잠재고객 창)
  *          F12 · F13 D-940 '세무사 미팅 30분 미뤄 줘' → 그 할 일 시각만 30분 / '10분 뒤에 알려 줘' → '오전 10시 10분 알림' 한 줄
  *  1440  AI 비서 '지난달 성과 보여 줘' → 대화에 '11월 성과 — …' 한 장 · AI 0
@@ -247,6 +248,14 @@ try {
     const inq = await lastCard(page, '이번 달 문의 몇 건이야')
     check("F20 D-951 '글 보고 온 고객 몇 명이야' → '글 보고 온 고객 1곳' · 스레드상회 · 스레드 / '이번 달 문의 몇 건이야' → 이번 달 등록 + '그중 글 · 영상 · 상담 링크로 온 곳 1곳' · AI 0", via.title === '글 보고 온 고객 1곳' && /스레드상회/.test(via.text) && /스레드 · 잠재고객/.test(via.text) && /^이번 달 새로 등록한 업체 \d+곳$/.test(inq.title) && /그중 글 · 영상 · 상담 링크로 온 곳 1곳/.test(inq.text) && ai === 0, { via: via.title, inq: inq.title })
     if (SHOTS) await page.locator('[data-testid="cmd-result"], [data-testid="home-quick-card"]').last().screenshot({ path: path.join(SHOTS, 'inquiry-390.png') }).catch(() => {})
+    // D-953 '이번 주 몇 편 올렸어'(전에는 할 일 끝내기로) · '오늘 마케팅 뭐 해'(마케팅 화면 '오늘의 한 가지' — 12/14 월요일 = 이번 주 주제 고르기)
+    await say(page, '이번 주 몇 편 올렸어')
+    const pw = await lastCard(page, '이번 주 몇 편 올렸어')
+    await say(page, '오늘 마케팅 뭐 해')
+    const mm = await lastCard(page, '오늘 마케팅 뭐 해')
+    const doneTodo = await page.evaluate(() => JSON.parse(localStorage.getItem('axmvp.v1.ops_journal_entries') || '[]').filter((e) => e.completed && /이번|편/.test(e.content)).length)
+    check("F24 D-953 '이번 주 몇 편 올렸어' → 올린 글 한 장(글 보관함 [올렸어요] — 견본엔 없음) · 할 일 끝내기 0 / '오늘 마케팅 뭐 해' → '오늘 마케팅 할 것 — 이번 주 주제 고르기' · 이번 주 올린 글 0편 · AI 0", pw.title === '이번 주 올렸다고 표시한 글이 없어요' && doneTodo === 0 && mm.title === '오늘 마케팅 할 것 — 이번 주 주제 고르기' && /이번 주 올린 글\s*0편/.test(mm.text) && ai === 0, { pw: pw.title, mm: mm.title, doneTodo })
+    if (SHOTS) await page.locator('[data-testid="cmd-result"], [data-testid="home-quick-card"]').last().screenshot({ path: path.join(SHOTS, 'mk-today-390.png') }).catch(() => {})
     check("F13 D-940 '10분 뒤에 알려 줘'(할 말 없이) → 오늘 '오전 10시 1n분 알림' 한 줄 · '그 시각에 알림' · AI 0", alarmOk && /그 시각에 알림/.test(alarmHead) && ai === 0, (await journal()).filter((e) => /알림/.test(e.content)))
     await say(page, '이번 주 언제 비어?')
     const fw = await lastCard(page, '이번 주 언제 비어?')
