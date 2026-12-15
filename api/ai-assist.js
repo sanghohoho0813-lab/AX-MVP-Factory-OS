@@ -27,7 +27,7 @@ import { cleanBrand } from './_ai/brand.js'
 import { customerLabel, customerOutput, stripOwnerContext } from './_ai/customerMarketing.js'
 import { __resetUsageState, legacyAudience, myAccess, releaseUsage, reserveUsage, settleUsage, usageReady, usageUnits } from './_ai/usage.js'
 import { loadResult, saveResult } from './_ai/results.js'
-import { PROVIDERS, __resetProviderCache, callModel, cleanChoice, defaultChoice, priceOf, probeProvider, providerBase, providerKey, publicCatalog, streamModel, tierModel, tierOf } from './_ai/providers.js'
+import { PROVIDERS, __resetProviderCache, callModel, catalogOf, cleanChoice, defaultChoice, priceOf, probeProvider, providerBase, providerKey, publicCatalog, streamModel, tierModel, tierOf } from './_ai/providers.js'
 import { makeItemsPreview, makePreview } from './_ai/stream.js'
 
 const IDEM_TTL = 15 * 60_000
@@ -57,20 +57,42 @@ export const PILOT_BLOCKED_PAGES = new Set([...MARKETING_PAGES, ...CUSTOMER_ALWA
 export function pilotBlocked(page, marketingOpen) {
   return CUSTOMER_ALWAYS_BLOCKED.has(page) || (!marketingOpen && MARKETING_PAGES.has(page))
 }
+/*
+ * D-958 외부 구독 고객에게 닫힌 화면의 단추는 서버도 막는다 — 예전엔 화면만 닫혀 있어(customerAudience '화면 정리일 뿐')
+ *   고객 계정이 요청을 직접 만들어 전문 모듈 · 지원사업 · 기업인증 · 벤처 단추와 AI 비서(기준 문서를 싣는 대화)를 부를 수 있었다.
+ *   화면 쪽 닫는 표: config/moduleRegistry isCustomerHiddenPath(전문 모듈 묶음 · /assistant) — 새로 닫으면 여기에도.
+ *   영업자 정산(agents)은 대표 전용 줄 — 팀장 등급 모두에게 닫힌 화면이라 팀장 · 고객 모두 막는다.
+ */
+export const CUSTOMER_CLOSED_PAGES = new Set(['module', 'grants', 'venture', 'cert'])
+export const CUSTOMER_CLOSED_ASSISTS = new Set(['assistant.chat', 'assistant.transcribe'])
+export const PILOT_CLOSED_PAGES = new Set(['agents'])
+export function customerClosed(assist) {
+  return CUSTOMER_CLOSED_PAGES.has(assist.page) || CUSTOMER_CLOSED_ASSISTS.has(assist.id)
+}
 const bearerOf = (req) => {
   const m = /^Bearer\s+([\w.-]{20,4096})$/.exec(String((req.headers && (req.headers.authorization || req.headers.Authorization)) || ''))
   return m ? m[1] : ''
 }
 
+/** 서버 목록에 있는 모델인가(D-958 — 목록 밖 모델은 단계를 몰라 가장 싸게 세어졌다) */
+const listedModel = (provider, model) => catalogOf(provider).some((m) => m.id === model)
+/** 부를 모델 — 내부 팀장은 회사마다 가장 싼 모델(D-614) · 구독 고객은 목록에 있는 모델만(목록 밖이면 가장 싼 모델 · D-958) · 대표는 고른 그대로 */
+export function modelFor({ pilot, internal, provider, picked }) {
+  if (pilot && internal) return pilotModel(provider)
+  if (pilot && !listedModel(provider, picked)) return tierModel(provider, 'cheap')
+  return picked
+}
 /** 팀장에게 보여 줄 모델 목록 — 허용된 회사만 · 기본도 그 안에서. D-614 내부 팀장은 회사마다 가장 싼 모델 하나만 보인다 */
 function pilotCatalog(catalog, internal = false) {
   const allowed = pilotProviders(internal)
   const providers = catalog.providers
     .filter((p) => allowed.has(p.id))
-    .map((p) => (internal ? { ...p, models: p.models.filter((m) => m.id === pilotModel(p.id)) } : p))
+    // D-958 구독 고객에게는 목록에 있는 모델만(이 키로 열리는 다른 모델 · 단계를 모르는 모델은 보이지 않는다)
+    .map((p) => (internal ? { ...p, models: p.models.filter((m) => m.id === pilotModel(p.id)) } : { ...p, models: p.models.filter((m) => listedModel(p.id, m.id)) }))
+  // D-958 구독 고객의 기본도 목록에 있는 모델만(목록 밖 기본 모델을 보이지 않게)
   const def = internal
     ? { provider: 'gemini', model: pilotModel('gemini') }
-    : allowed.has(catalog.defaultChoice.provider)
+    : allowed.has(catalog.defaultChoice.provider) && listedModel(catalog.defaultChoice.provider, catalog.defaultChoice.model)
       ? catalog.defaultChoice
       : { provider: 'gemini', model: tierModel('gemini', 'cheap') }
   return { providers, defaultChoice: def }
@@ -209,10 +231,12 @@ async function runOnce(assist, choice, body, role, video = null, deadline = Date
   const context = customerMk ? stripOwnerContext(scrubbed, brand).context : scrubbed
   const ask = typeof body.ask === 'string' ? scrubBrand(scrubText(body.ask)).slice(0, askLimit(assist.id)) : ''
   // D-263 대표가 붙여 넣은 점검 기준 — 자체점검 · 명세서/사업계획서 쓰기 단추에만(다른 단추는 버림)
-  const skill = (assist.judge || assist.final || assist.ideaJudge) && typeof body.skill === 'string' ? scrubBrand(scrubText(body.skill)).slice(0, SKILL_MAX) : ''
+  // D-958 '대표 점검 기준' 은 지시문 맨 위 기준보다 앞선다 — 대표 · 내부 팀장만(구독 고객이 보낸 것은 버린다)
+  const skill = !basic && (assist.judge || assist.final || assist.ideaJudge) && typeof body.skill === 'string' ? scrubBrand(scrubText(body.skill)).slice(0, SKILL_MAX) : ''
   // D-263 대화 단추 — 물어본 말로 기준 문서 장 고르기(물어본 말에 주제가 없으면 앞선 대화 끝부분으로 · 화면 제목은 늘 '특허 · 벤처' 라 쓰지 않음)
   const prev = Array.isArray(context.sections) ? context.sections.find((x) => /앞선\s*대화/.test(String(x?.name ?? ''))) : null
-  const topicText = !assist.topicKb ? '' : topicPacks(ask).length ? ask : JSON.stringify(prev?.rows ?? '').slice(-2000)
+  // D-958 기준 문서(특허 · 벤처 · 인증 장)는 대표 · 내부 팀장에게만 싣는다 — 구독 고객은 이 단추부터 막혀 있지만 한 번 더
+  const topicText = !assist.topicKb || basic ? '' : topicPacks(ask).length ? ask : JSON.stringify(prev?.rows ?? '').slice(-2000)
   // SAAS-1 대표가 아닌 계정은 그 사람 브랜드 · AI 설정으로(대표 개인 정보 없이) — 예전 '팀장이 보냈다' 한 줄도 이 안에
   // D-754 대표 계정도 내 정보 화면에 적은 것을 [내 정보] 로 더한다(지금 지시문은 그대로)
   const system = assistSystem(assist, { skill, topicText, customer: role === 'pilot' ? { brand, basic } : null, owner: role === 'owner' ? { brand: cleanBrand(body.brand) } : null })
@@ -322,7 +346,7 @@ export default async function handler(req, res) {
     const legacyInternal = !!acc && acc.state === 'missing' && (await legacyAudience(bearerOf(req))) === 'internal'
     const marketing = who.role !== 'pilot' || legacyInternal || (meterable && acc.marketing && (acc.kind === 'internal' || acc.active))
     // D-654 대표만 쓰는 단추(미팅 녹음)는 팀장 등급 목록에 없다
-    const assists = Object.values(ASSISTS).filter((a) => who.role !== 'pilot' || (!pilotBlocked(a.page, marketing) && !a.ownerOnly))
+    const assists = Object.values(ASSISTS).filter((a) => who.role !== 'pilot' || (!pilotBlocked(a.page, marketing) && !a.ownerOnly && !PILOT_CLOSED_PAGES.has(a.page) && (internal || !customerClosed(a))))
     const usage = acc && acc.state === 'ok' && acc.configured ? { used: acc.used, limit: acc.limit, month: acc.month, kind: acc.kind, plan: acc.plan, active: acc.active } : null
     return send(res, 200, { ok: true, role: who.role, ...(who.role === 'pilot' ? { cheapOnly: internal } : {}), ...catalog, ...(probe ? { probe } : {}), limits: assistLimits(), marketing, usage, assists: assists.map((a) => ({ id: a.id, page: a.page, version: a.version })) })
   }
@@ -363,7 +387,7 @@ export default async function handler(req, res) {
   if (!assist || body.page !== assist.page || typeof body.requestId !== 'string' || !ID_RE.test(body.requestId)) return fail(res, 400, 'bad_request')
   if (!assist.audio && (size ?? 0) > BODY_MAX) return fail(res, 413, 'too_large')
 
-  if (pilot && CUSTOMER_ALWAYS_BLOCKED.has(assist.page)) return fail(res, 403, 'forbidden')
+  if (pilot && (CUSTOMER_ALWAYS_BLOCKED.has(assist.page) || PILOT_CLOSED_PAGES.has(assist.page))) return fail(res, 403, 'forbidden')
   // D-654 대표만 쓰는 단추(미팅 녹음 받아 적기 · 정리) — 팀장 · 고객 · 대표가 팀장 화면으로 볼 때도 막는다
   if (pilot && assist.ownerOnly) return fail(res, 403, 'forbidden')
   // D-260 영상 단추는 영상 번호 · 구간이 맞아야
@@ -378,6 +402,12 @@ export default async function handler(req, res) {
   const token = pilot ? bearerOf(req) : ''
   const pilotAcc = pilot ? await myAccess(token) : null
   const internal = pilot && (await isInternal(pilotAcc, token))
+  // D-958 구독 고객(내부 팀장이 아닌 팀장 등급)에게 닫힌 화면의 단추 — 서버도 막는다
+  //   누구인지 잠깐 못 물었으면(권한 조회 오류) '못 쓰는 기능' 이 아니라 '잠시 뒤 다시'(내부 팀장이 잘못 막혔다고 보지 않게)
+  if (pilot && !internal && customerClosed(assist)) {
+    const unsure = !pilotAcc || pilotAcc.state === 'error' || (pilotAcc.state === 'missing' && (await legacyAudience(token)) === 'unknown')
+    return unsure ? fail(res, 503, 'usage_unreachable') : fail(res, 403, 'forbidden')
+  }
   const sent = cleanChoice(body.choice)
   if (pilot && sent && !pilotProviders(internal).has(sent.provider)) return fail(res, 403, 'provider_not_allowed')
   // 내부 팀장의 기본은 늘 Gemini 가장 싼 모델(서버 기본 회사를 Claude 로 바꿔 둬도) — 상태 화면의 기본(pilotCatalog)과 같게
@@ -390,7 +420,8 @@ export default async function handler(req, res) {
     ? (sent && sent.provider === 'gemini' && sent.model) || (def.provider === 'gemini' ? def.model : tierModel('gemini', 'cheap'))
     : (sent && sent.model) || (provider === def.provider ? def.model : tierModel(provider, 'cheap'))
   // D-614 내부 팀장은 회사마다 가장 싼 모델 하나 — 더 비싼 모델을 보내도 가장 싼 모델로 부른다
-  const model = pilot && internal ? pilotModel(provider) : picked
+  // D-958 구독 고객이 목록 밖 모델 이름을 보내면 그 회사 가장 싼 모델(목록 밖은 단계를 몰라 가장 싸게 세어졌다)
+  const model = modelFor({ pilot, internal, provider, picked })
   const choice = { provider, model }
   if (!providerKey(choice.provider) || !providerBase(choice.provider)) {
     return fail(res, 503, 'setup_needed', { missing: [PROVIDERS[choice.provider].keyNames[0]], provider: choice.provider })

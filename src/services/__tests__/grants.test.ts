@@ -44,6 +44,7 @@ import { exampleNotices } from '../grants/grantExamples'
 import { certGrantView, grantRenewalRisks, grantWhatIfs, renewalRiskLine, whatIfLine } from '../grants/grantWhatIf'
 import { alertPayload, publicPayload, sameNotice, validateAlert, type AlertRequest } from '../grants/grantStore'
 import { mergeNotices, noticesFromFeed, slotOf } from '../grants/grantFeed'
+import feedHandler, { feedQuery } from '../../../api/grants-feed.js'
 import { industryClasses } from '../grants/grantMatch'
 import { sentAt } from '../grants/grantStore'
 import { withAgencyRegion } from '../grants/grantText'
@@ -1513,6 +1514,28 @@ https://www.bizinfo.go.kr/web/lay1/bbs/S1T122C128/AS/74/view.do?pblancId=PBLN_00
   ] } as never), [], [], T)
   const ch = yearTodoChoices(plan, T)
   check('YT8 고를 목록: 늦음 → 놓치면 끝 → 날짜 순 · 일정표 일 수와 같음', ch.length === plan.total && ch[0].item.late && ch[1].item.hard && ch.slice(2).every((c, i, a) => i === 0 || a[i - 1].todo.dueDate <= c.todo.dueDate), ch.map((c) => c.todo.content))
+}
+
+/* D-958 기업마당 받아오기 주소 꼴 — 아무 값이나 붙여 캐시를 건너뛰며 키 한도를 바닥내지 못하게 */
+{
+  const T = Date.UTC(2026, 11, 15, 5)
+  const q = (s: string) => feedQuery(new URLSearchParams(s), T)
+  check('GF1 받는 꼴: 빈 주소 · 오늘 칸 · 어제 칸 · fresh=1 · status', q('').kind === 'daily' && q('slot=2026-12-15').ok && q('slot=2026-12-14').ok && q('fresh=1').kind === 'fresh' && q('status=1').kind === 'status')
+  check('GF1b 기기 시계가 조금 빠르면(9시 바뀔 때) 내일 칸도 받음', q('slot=2026-12-16').ok)
+  check('GF2 안 받는 꼴: 다른 날 칸 · 두 칸 · 모르는 칸 · 같은 칸 두 번', ['slot=2026-12-13', 'slot=2026-12-17', 'slot=x', 'slot=2026-12-15&fresh=1', 'x=1', 'slot=2026-12-15&slot=2026-12-15', 'fresh=1&z=2'].every((x) => !q(x).ok), ['slot=2026-12-13', 'x=1'].map(q))
+  check('GF3 예전 화면의 fresh=<시각> 은 fresh=1 로 돌려보냄(기업마당 안 부름)', q('fresh=1765773600000').kind === 'redirect')
+  const res = { code: 0, headers: {} as Record<string, string>, body: null as unknown, setHeader(k: string, v: string) { this.headers[k.toLowerCase()] = v }, status(c: number) { this.code = c; return this }, json(b: unknown) { this.body = b }, end() {} }
+  const prevKey = process.env.BIZINFO_API_KEY
+  process.env.BIZINFO_API_KEY = 'test-key-1234'
+  await feedHandler({ url: '/api/grants-feed?fresh=123' } as never, res as never)
+  const r1 = { code: res.code, loc: res.headers.location }
+  await feedHandler({ url: '/api/grants-feed?nocache=1' } as never, res as never)
+  const r2 = res.code
+  await feedHandler({ url: '/api/grants-feed?status=1' } as never, res as never)
+  const r3 = JSON.stringify(res.body)
+  if (prevKey === undefined) delete process.env.BIZINFO_API_KEY
+  else process.env.BIZINFO_API_KEY = prevKey
+  check('GF4 서버: fresh=<시각> → 302 fresh=1 · 모르는 칸 → 400 · 상태에 키 이름 · 서버 지역 0', r1.code === 302 && r1.loc === '/api/grants-feed?fresh=1' && r2 === 400 && r3 === '{"configured":true}', { r1, r2, r3 })
 }
 
 console.log(`\ngrants: ${pass} passed, ${fail} failed`)

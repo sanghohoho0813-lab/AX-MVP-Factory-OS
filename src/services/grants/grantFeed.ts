@@ -111,7 +111,7 @@ async function load(fresh: boolean): Promise<void> {
   }
   set({ status: 'loading', message: '' })
   try {
-    const r = await fetch(`${FEED_PATH}?${fresh ? `fresh=${Date.now()}` : `slot=${slot}`}`, { headers: { Accept: 'application/json' } })
+    const r = await fetch(`${FEED_PATH}?${fresh ? 'fresh=1' : `slot=${slot}`}`, { headers: { Accept: 'application/json' } })
     const type = r.headers.get('content-type') ?? ''
     if (!type.includes('json')) {
       // 로컬 미리보기 · 함수가 없는 곳 — 화면은 직접 넣은 공고로 그대로 돈다

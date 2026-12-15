@@ -67,13 +67,46 @@ function slim(it) {
   }
 }
 
+/**
+ * D-958 받을 주소 꼴 — 아무 값이나 붙여 캐시를 건너뛰며 기업마당 키 한도(중앙 수집기와 같은 키)를 바닥내지 못하게.
+ *   status(값 아무거나 · 기업마당을 부르지 않음) · slot(오늘 · 어제 · 내일 칸만 — 기기 시계 차이) · fresh(1 — 5분 캐시) 가운데 하나만.
+ *   예전 화면이 보내던 fresh=<시각> 은 fresh=1 로 돌려보낸다(부르지 않고).
+ */
+export function feedQuery(searchParams, now = Date.now()) {
+  const keys = [...searchParams.keys()]
+  if (keys.length === 0) return { ok: true, kind: 'daily' }
+  if (keys.length !== 1) return { ok: false }
+  const [k] = keys
+  const v = String(searchParams.get(k) ?? '')
+  if (k === 'status') return { ok: true, kind: 'status' }
+  if (k === 'fresh') return v === '1' ? { ok: true, kind: 'fresh' } : { ok: true, kind: 'redirect' }
+  if (k === 'slot') {
+    const day = (t) => new Date(t).toISOString().slice(0, 10)
+    // 기기 시계가 조금 빠른 것(9시 바뀔 때)도 받는다 — 오늘 · 어제 · 내일 칸
+    return v === day(now) || v === day(now - 86_400_000) || v === day(now + 86_400_000) ? { ok: true, kind: 'daily' } : { ok: false }
+  }
+  return { ok: false }
+}
+
 export default async function handler(req, res) {
   const url = new URL(req.url || '/', 'http://localhost')
   const key = keyFromEnv()
-
-  if (url.searchParams.get('status')) {
+  const query = feedQuery(url.searchParams)
+  if (!query.ok) {
     res.setHeader('Cache-Control', 'no-store')
-    res.status(200).json({ configured: !!key, keyName: key ? key.name : null, region: process.env.VERCEL_REGION || null })
+    res.status(400).json({ error: 'bad_query' })
+    return
+  }
+  if (query.kind === 'redirect') {
+    res.setHeader('Cache-Control', 'no-store')
+    res.setHeader('Location', '/api/grants-feed?fresh=1')
+    res.status(302).end()
+    return
+  }
+
+  if (query.kind === 'status') {
+    res.setHeader('Cache-Control', 'no-store')
+    res.status(200).json({ configured: !!key })
     return
   }
   if (!key) {
@@ -82,7 +115,7 @@ export default async function handler(req, res) {
     return
   }
 
-  const fresh = url.searchParams.has('fresh')
+  const fresh = query.kind === 'fresh'
   const q = new URLSearchParams({ crtfcKey: key.value, dataType: 'json', searchCnt: String(MAX) })
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 25_000)
@@ -111,7 +144,8 @@ export default async function handler(req, res) {
       res.status(502).json({ error: 'upstream_empty', keys: data && typeof data === 'object' ? Object.keys(data).slice(0, 5) : [] })
       return
     }
-    res.setHeader('Cache-Control', fresh ? 'no-store' : `public, max-age=0, s-maxage=${secondsUntilNine()}, stale-while-revalidate=300`)
+    // D-958 [새로 받기] 도 5분은 같은 답(누가 몇 번 눌러도 기업마당은 5분에 한 번)
+    res.setHeader('Cache-Control', fresh ? 'public, max-age=0, s-maxage=300' : `public, max-age=0, s-maxage=${secondsUntilNine()}, stale-while-revalidate=300`)
     res.status(200).json({ fetchedAt: new Date().toISOString(), count: items.length, items })
   } catch (e) {
     res.setHeader('Cache-Control', 'no-store')

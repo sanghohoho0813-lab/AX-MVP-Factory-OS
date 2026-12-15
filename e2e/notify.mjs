@@ -18,6 +18,7 @@
  *
  *   node e2e/notify.mjs http://localhost:4390 [사진 폴더]
  */
+import { chunkPattern } from '../scripts/chunkAlias.mjs'
 import { chromium } from 'playwright'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -337,7 +338,8 @@ try {
     await page.goto(BASE + '/', { waitUntil: 'networkidle' })
     await page.clock.fastForward(15 * MIN)
     await sleep(1500)
-    const chunk = await page.evaluate(() => performance.getEntriesByType('resource').some((e) => /\/notifier-[^/]*\.js/.test(e.name)))
+    // D-957 조각 이름은 별명 — 같은 함수로 알림 조각 이름을 바꿔 찾는다
+    const chunk = await page.evaluate((re) => performance.getEntriesByType('resource').some((e) => new RegExp(re).test(e.name)), chunkPattern('notifier').source)
     check('D1 끈 채면 아침이 지나도 알림 0 · 서비스 워커 0 · 알림 조각을 받지 않음', (await shown(page)).length === 0 && !(await hasSw(page)) && !chunk, { shown: await shown(page), chunk })
     await ctx.close()
   }

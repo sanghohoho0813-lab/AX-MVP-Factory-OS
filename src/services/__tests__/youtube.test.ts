@@ -670,7 +670,7 @@ globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
   const fr2 = await call(`?bucket=${Math.floor(Date.now() / 1_800_000)}&rev=${FEED_REVISION}`)
   check('9 [지금 새로](?bucket=&rev=) — 30분 캐시 그대로 · 응답에 판', fr2.code === 200 && fr2.headers['cache-control'] === 'public, max-age=0, s-maxage=1800' && (fr2.body as { feedRevision: string }).feedRevision === FEED_REVISION)
   calls.length = 0
-  for (const bad of [`?rev=${FEED_REVISION}`, `?status=1&rev=${FEED_REVISION}`, `?slot=${slot}&rev=${FEED_REVISION}`, `?win=${w + 1}`, `?win=${w - 2}`, '?win=abc', `?win=${w}&win=${w}`, `?win=${w}&rev=a&rev=b`, `?win=${w}&bucket=${bucket}`, `?win=${w}&x=1`]) {
+  for (const bad of [`?rev=${FEED_REVISION}`, `?status=1&rev=${FEED_REVISION}`, `?slot=${slot}&rev=${FEED_REVISION}`, `?win=${w + 1}`, `?win=${w - 2}`, '?win=abc', `?win=${w}&win=${w}`, `?win=${w}&rev=a&rev=b`, `?win=${w}&bucket=${bucket}`, `?win=${w}&x=1`, `?win=0${w}`, `?win=${w}.0`, `?win=%2B${w}`, `?win=${w}e0`, `?bucket=0${bucket}`, `?bucket=${bucket}.0`]) {
     const r = await call(bad)
     check(`6시간 칸 주소 검사 400 ${bad}`, r.code === 400 && r.headers['cache-control'] === 'no-store')
   }

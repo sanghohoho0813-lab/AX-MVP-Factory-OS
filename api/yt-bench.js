@@ -175,13 +175,18 @@ export function checkQuery(searchParams, now = Date.now()) {
     const fine = ids.length >= 1 && ids.length <= MAX_EXTRA && new Set(ids).size === ids.length && ids.every((x) => /^UC[\w-]{22}$/.test(x))
     return fine ? { ok: true, kind: 'extra', ids } : { ok: false }
   }
+  // D-958 숫자 칸은 숫자 글자만(앞 0 · + · 소수점 · 지수 꼴 0) — Number() 는 '042' · '4.2e1' 도 받아 주소를 바꿔 가며 캐시를 건너뛸 수 있었다
+  const int = (k) => {
+    const v = String(searchParams.get(k) ?? '')
+    return /^(?:0|[1-9]\d{0,12})$/.test(v) ? Number(v) : NaN
+  }
   if (searchParams.has('win')) {
-    const w = Number(searchParams.get('win'))
+    const w = int('win')
     const cur = windowOf(now)
     return Number.isInteger(w) && (w === cur || w === cur - 1) ? { ok: true, kind: 'window', rev } : { ok: false }
   }
   if (searchParams.has('bucket')) {
-    const b = Number(searchParams.get('bucket'))
+    const b = int('bucket')
     const cur = bucketOf(now)
     return Number.isInteger(b) && (b === cur || b === cur - 1) ? { ok: true, kind: 'fresh', rev } : { ok: false }
   }

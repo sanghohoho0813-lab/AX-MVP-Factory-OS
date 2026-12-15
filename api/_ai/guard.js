@@ -100,18 +100,78 @@ const SH = 40
 const STEP = 10
 const norm = (s) => String(s ?? '').replace(/\s+/g, ' ').trim()
 
-/** 서버만 가진 글 → 40자 조각(10자마다) — 한 번 만들어 둔다 */
+/*
+ * D-958 글자만 세기 — 짧은 칸(40자 아래)으로 쪼개거나 글자 사이에 기호 · 띄어쓰기를 끼워 옮겨도 잡는다.
+ *   한글 · 영문 · 숫자만 남긴 글에서 24글자 조각(4글자마다)을 서버 글 조각과 견준다 · 답 쪽은 한 글자씩 밀며 본다.
+ *   (다른 말로 옮긴 글 · 번역은 글자로 못 잡는다 — 그래서 비싼 기준 문서는 대표 · 내부 팀장에게만 싣는다)
+ */
+const LSH = 24
+const LSTEP = 4
+/** 글자만 센 겹침은 이만큼 이어질 때만 셈(짧은 정해진 문구는 빼고) */
+const LRUN = 60
+export const letters = (s) => String(s ?? '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '')
+
+/** 서버만 가진 글 → 40자 조각(10자마다) + 글자만 24글자 조각(4글자마다) — 한 번 만들어 둔다 */
 export function secretIndex(texts) {
   const set = new Set()
+  const lset = new Set()
   for (const t of texts) {
     const n = norm(t)
     for (let i = 0; i + SH <= n.length; i += STEP) set.add(n.slice(i, i + SH))
+    const l = letters(t)
+    for (let i = 0; i + LSH <= l.length; i += LSTEP) lset.add(l.slice(i, i + LSH))
   }
+  set.letters = lset
   return set
 }
 
+/** 화면이 보낸 자료의 글자 조각(한 글자씩) — 같은 자료로 여러 번 부르니 마지막 것을 기억한다 */
+let knownMemo = { key: null, set: null }
+function knownLetters(known) {
+  if (!known) return null
+  if (knownMemo.key === known) return knownMemo.set
+  const l = letters(String(known).replace(/\\[ntr]/g, ' ').replace(/\\"/g, '"'))
+  const set = new Set()
+  for (let i = 0; i + LSH <= l.length; i += 1) set.add(l.slice(i, i + LSH))
+  knownMemo = { key: known, set }
+  return set
+}
+
+/** 글자만 남긴 글에서 서버 글과 겹친 글자 위치(화면이 보낸 자료에도 있는 조각은 빼고) */
+function letterHits(l, indexes, known) {
+  const hit = new Uint8Array(l.length)
+  const sets = indexes.map((x) => x?.letters).filter((x) => x && x.size)
+  if (!sets.length || l.length < LSH) return hit
+  let k = undefined
+  for (let i = 0; i + LSH <= l.length; i += 1) {
+    const piece = l.slice(i, i + LSH)
+    if (!sets.some((x) => x.has(piece))) continue
+    if (k === undefined) k = knownLetters(known)
+    if (k && k.has(piece)) continue
+    hit.fill(1, i, i + LSH)
+  }
+  // 짧게 겹친 것은 세지 않는다 — 지시문이 '그대로 쓰라' 고 한 짧은 문구(자기소개 · 보증 안내 · 상담 링크 — 27~35글자)가
+  //   글마다 들어가도 막히지 않게(독립 검토가 잡은 것). 베끼기는 길게 이어진다(쪼갠 칸도 이어 붙이면 한 덩어리).
+  let start = -1
+  for (let i = 0; i <= hit.length; i += 1) {
+    if (i < hit.length && hit[i]) {
+      if (start < 0) start = i
+    } else if (start >= 0) {
+      if (i - start < LRUN) hit.fill(0, start, i)
+      start = -1
+    }
+  }
+  return hit
+}
+const countHits = (hit) => hit.reduce((a, b) => a + b, 0)
+
 /** 글 하나에서 서버만 가진 글과 그대로 겹친 글자 수(화면이 보낸 자료에도 있는 조각은 빼고) */
 export function leakedChars(text, index, known = '') {
+  // D-958 글자만 센 겹침과 예전 셈(띄어쓰기 그대로 40자) 가운데 큰 것
+  return Math.max(charLeak(text, index, known), countHits(letterHits(letters(text), [index], known)))
+}
+
+function charLeak(text, index, known = '') {
   const n = norm(text)
   if (n.length < SH || !index.size) return 0
   // 화면 자료는 JSON 글로 올 수 있다 — 줄바꿈 · 따옴표 표시를 글자로 풀어 같은 모양으로
@@ -131,6 +191,8 @@ export function leakedChars(text, index, known = '') {
 /** 칸 하나가 이만큼 넘게 겹치면 막는다 · 답 전체가 이만큼 넘게 겹치면 겹친 칸 모두 막는다 */
 const FIELD_MAX = 120
 const TOTAL_MAX = 240
+// D-958 답 전체가 많이 겹치면 — 쪼갠 칸도 이만큼(글자)만 겹쳐도 막는다(예전엔 40자 · 짧은 칸은 늘 빠졌다)
+const PART_MIN = 12
 
 /**
  * 모델 답 지키기 — 모든 글에서 이름 바꾸기 + 서버 글 통째 인용 막기.
@@ -158,11 +220,23 @@ export function guardOutput(value, index, known = '', extra = null) {
     return v
   }
   const boxed = walk(value, 0)
+  // D-958 칸을 모두 이어 붙여 글자만 다시 센다 — 40자 아래 칸 여러 개로 쪼개 옮긴 것 · 칸 사이에 걸친 것
+  const parts = fields.map((f) => letters(f.s))
+  const joined = parts.join('')
+  if (joined.length >= LSH) {
+    const hit = letterHits(joined, [index, extra], known)
+    let at = 0
+    parts.forEach((p, i) => {
+      const n = countHits(hit.subarray(at, at + p.length))
+      if (n > fields[i].leak) fields[i].leak = n
+      at += p.length
+    })
+  }
   const total = fields.reduce((a, f) => a + f.leak, 0)
   let blocked = 0
   const unbox = (v) => {
     if (v && typeof v === 'object' && boxes.has(v)) {
-      const hit = v.leak >= FIELD_MAX || (total >= TOTAL_MAX && v.leak >= SH)
+      const hit = v.leak >= FIELD_MAX || (total >= TOTAL_MAX && v.leak >= PART_MIN)
       if (hit) blocked += 1
       return hit ? BLOCKED : v.s
     }
