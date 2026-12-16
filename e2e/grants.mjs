@@ -232,10 +232,26 @@ let finderLink = ''
   finderLink = await clip(page)
   check('찾기 링크: 조건 구간만(지역 · 업종 · 업력)', /\/grants\/find\?/.test(finderLink) && decodeURIComponent(finderLink).includes('r=경기') && decodeURIComponent(finderLink).includes('c=파주시'), finderLink)
   check('찾기 링크: 연락처 · 사업자번호 없음', !/010|phone|bizNo/.test(decodeURIComponent(finderLink)))
+  // D-974 찾기 링크만 복사한 것으로는 확인 할 일을 만들지 않는다(고객이 스스로 찾는 길)
+  const grantFollows = () => page.evaluate(() => JSON.parse(localStorage.getItem('axmvp.v1.ops_journal_entries') ?? '[]').filter((e) => (e.serviceKey ?? e.service_key) === 'pitch:grants' && (e.clientId ?? e.client_id) === 'cli_mirae'))
+  const gf0 = await grantFollows()
   await page.getByTestId('client-grants-copy').click()
-  await page.waitForTimeout(300)
+  await page.waitForTimeout(700)
   const all = await clip(page)
   check('업체 한 통 문구: 건수 · 링크', /조건이 맞는 사업 1건/.test(all) && all.includes('/grants/find?'), all)
+  {
+    // D-974 문구 복사 = 알린 것이지 받으신 것이 아니다 — 3일 뒤 '전달 · 반응 확인' 할 일 한 줄(진단서와 같은 길)
+    const d = new Date()
+    const due = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate() + 3)).toISOString().slice(0, 10)
+    const toast = (await page.locator('[role="status"], [data-testid="toast"]').allInnerTexts().catch(() => [])).join(' | ').replace(/\s+/g, ' ')
+    const gf1 = await grantFollows()
+    check("D-974 찾기 링크 복사만으로는 그 업체 확인 할 일 0", gf0.length === 0, gf0.length)
+    check("D-974 맞는 공고 문구를 복사하면 — 3일 뒤 '맞는 공고 안내 전달 · 반응 확인 — (공고 이름)' 할 일 한 줄(그 업체 · 금액 0) · 알림에 한 마디", gf1.length === 1 && (gf1[0].clientId ?? gf1[0].client_id) === 'cli_mirae' && (gf1[0].dueDate ?? gf1[0].due_date) === due && /^맞는 공고 안내 전달 · 반응 확인 — .+/.test(gf1[0].content) && !/\d\s*(?:만|억)?\s*원/.test(gf1[0].content) && gf1[0].completed !== true && toast.includes("'전달 · 반응 확인' 을 할 일에 넣었어요"), { gf1: gf1.map((e) => [e.clientId, e.dueDate, e.content]), toast })
+    await page.getByTestId('client-grants-copy').click()
+    await page.waitForTimeout(700)
+    const gf2 = await grantFollows()
+    check('D-974 같은 문구를 또 복사해도 할 일은 한 줄(글 · 기한 그대로)', gf2.length === 1 && gf2[0].content === gf1[0].content, gf2.map((e) => e.content))
+  }
   await page.keyboard.press('Escape')
 
   // 업체 상세
@@ -880,6 +896,11 @@ https://www.bizinfo.go.kr/web/view.do?pblancId=PBLN_${days}`
   await page.waitForTimeout(400)
   const copied = await clip(page)
   check('D-623 복사된 글 = 미리 보기', copied.replace(/\s+/g, ' ').trim() === pv.replace(/\s+/g, ' ').trim(), copied.slice(0, 200))
+  {
+    // D-974 골라서 보낸 뒤 — 그 업체에 '전달 · 반응 확인' 할 일 한 줄 · 고른 공고 이름 둘(' / ' 로 잇는다)
+    const gf = await page.evaluate(() => JSON.parse(localStorage.getItem('axmvp.v1.ops_journal_entries') ?? '[]').filter((e) => (e.serviceKey ?? e.service_key) === 'pitch:grants' && (e.clientId ?? e.client_id) === 'cli_hansol' && e.completed !== true))
+    check("D-974 골라서 보낸 뒤 — 한솔테크에 '맞는 공고 안내 전달 · 반응 확인 — A / B' 할 일 한 줄(고른 2건)", gf.length === 1 && /^맞는 공고 안내 전달 · 반응 확인 — .+ \/ .+$/.test(gf[0].content) && !/ 외 \d+건$/.test(gf[0].content), gf.map((e) => e.content))
+  }
   check('D-623 보낸 뒤: 목록으로 돌아옴 · 지난번 알림 줄 · 새로 올라온 것 없음', /지난번 알림 \d+\/\d+/.test(await page.getByTestId('grant-sent-last').innerText()) && /새로 올라온 맞는 공고 없음/.test(await page.getByTestId('grant-sent-last').innerText()), await page.getByTestId('grant-sent-last').innerText())
   check('D-623 보낸 공고 줄에 "알림 보냄"', (await page.getByTestId('grant-match').filter({ hasText: '알림 보냄' }).count()) === 2)
   await page.getByTestId('grant-sent-toggle').click()

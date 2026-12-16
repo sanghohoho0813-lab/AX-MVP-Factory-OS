@@ -4,6 +4,10 @@
  *  - 추천 모듈이 있는 업체를 가능성 높은 것 많은 순으로 3곳(휴대폰 2곳) · 업체마다 모듈 칩(가능성 높음 초록 · 검토해 볼 만함 노랑) · [맞춤 추천] 으로 바로.
  *  - 판정은 고객 관리 카드 띠와 같은 규칙 계산(AI 아님) — 지원사업 공고 수는 빼고 모듈 판정만.
  *
+ * D-974 인쇄 · 복사만으로 '받았다' 고 보지 않는다 — 줄의 글은 한 일('12/14 진단서 인쇄')로, 전달 · 반응은 사람이 [확인했어요] 를 눌러야 끝.
+ *  - 확인 기록이 한 번도 없는 진단서(이 기능 전에 뽑은 것 · 할 일을 못 넣은 것)는 한 달 동안 줄에 올린다 — 조용히 '끝난 곳' 으로 내리지 않는다.
+ *  - 대표가 팀장 화면을 볼 때(blind)는 팀장의 확인 할 일이 안 보인다 — '없다' 고 올리지 않고 아래 한 줄로만.
+ *
  * D-971 제안한 뒤를 안다 — 예전에는 진단서를 드렸든 아니든 '가능성 높은 모듈 수' 로만 줄을 세워 같은 업체가 날마다 맨 위였다.
  *  - 줄 세우기: 드린 뒤 새 추천이 생긴 곳 → 반응 확인할 때인 곳 → 아직 제안 전인 곳(pitchState — 진단서 드린 기록 + '반응 확인' 할 일로만 읽는다).
  *    드리고 반응을 기다리는 곳 · 드린 뒤 새 제안이 없는 곳은 줄에서 내려 아래 한 줄 숫자로만(머리 숫자 · '모두 보기' 는 예전처럼 전부).
@@ -49,6 +53,7 @@ export function TodayPicks({
   journal = NO_JOURNAL,
   today = '',
   meets,
+  blind = false,
   onFollowDone,
 }: {
   clients: readonly ClientOpsRecord[]
@@ -59,8 +64,13 @@ export function TodayPicks({
   today?: string
   /** 업체 → 다가오는 약속 날(오늘 ~ 7일) */
   meets?: ReadonlyMap<string, string>
-  /** '반응 확인' 할 일을 끝낸다(오늘 할 일 목록의 완료와 같은 길) */
-  onFollowDone?: (entryId: string) => void
+  /** 대표가 팀장 화면을 볼 때 — 담당자의 확인 할 일이 안 보인다 */
+  blind?: boolean
+  /**
+   * '전달 · 반응 확인' 을 끝낸다(오늘 할 일 목록의 완료와 같은 길).
+   * entryId 가 null 이면 확인 할 일이 없던 진단서 — 확인한 기록으로 끝낸 줄 하나를 남긴다(picks = 그때 제안한 것).
+   */
+  onFollowDone?: (clientId: string, entryId: string | null, picks: string[]) => void
 }) {
   const { ent } = useEntitlements()
   const all = useMemo(
@@ -72,9 +82,17 @@ export function TodayPicks({
           return { c, chips, good: chips.filter((x) => x.tone === 'good').length, score: reco.scores.get(c.id) ?? 0 }
         })
         .filter((p) => p.chips.length > 0)
-        .map((p) => ({ ...p, pitch: pitchStateOf(p.c, p.chips, journal, today, { meetOn: meets?.get(p.c.id) ?? '', docsOn: recentDocsDay(p.c, today) }) }))
-        .sort((a, b) => PITCH_ORDER[a.pitch.stage] - PITCH_ORDER[b.pitch.stage] || b.good - a.good || b.score - a.score || koCompare(a.c.companyName, b.c.companyName)),
-    [clients, reco, journal, today, meets],
+        .map((p) => ({ ...p, pitch: pitchStateOf(p.c, p.chips, journal, today, { meetOn: meets?.get(p.c.id) ?? '', docsOn: recentDocsDay(p.c, today), blind }) }))
+        // 같은 'follow' 안에서는 기한이 된 할 일이 있는 곳이 확인 기록 없는 곳보다 먼저
+        .sort(
+          (a, b) =>
+            PITCH_ORDER[a.pitch.stage] - PITCH_ORDER[b.pitch.stage] ||
+            Number(!a.pitch.follow) - Number(!b.pitch.follow) ||
+            b.good - a.good ||
+            b.score - a.score ||
+            koCompare(a.c.companyName, b.c.companyName),
+        ),
+    [clients, reco, journal, today, meets, blind],
   )
   const picks = useMemo(() => all.filter((p) => pitchActionable(p.pitch.stage)), [all])
   const shown = useMemo(() => picks.slice(0, phone ? 2 : 3), [picks, phone])
@@ -106,15 +124,26 @@ export function TodayPicks({
   if (!all.length) return null
   // 머리 숫자 · '모두 보기' 는 예전처럼 추천이 있는 업체 전부(드린 곳 포함) — 영업 칸 '먼저 제안할 업체 n곳' · 고객 관리 '추천 많은 순' 과 같은 기준
   const goodCount = all.filter((p) => p.good > 0).length
-  const waitingCount = all.filter((p) => p.pitch.stage === 'waiting').length
-  const settledCount = all.filter((p) => p.pitch.stage === 'settled').length
+  // 줄에서 내린 곳 — 확인 날을 기다림 · 확인을 마침 · 확인 기록 없이 한 달 넘음 · (팀장 화면 보기) 담당자 화면에서만 보임
+  const down = all.filter((p) => !pitchActionable(p.pitch.stage))
+  const waitingCount = down.filter((p) => p.pitch.stage === 'waiting' && p.pitch.follow).length
+  // 열린 할 일 없이 '기다림' 인 곳은 팀장 화면 보기에서만 나온다(pitchStateOf blind)
+  const unseenCount = down.filter((p) => p.pitch.stage === 'waiting' && !p.pitch.follow).length
+  const checkedCount = down.filter((p) => p.pitch.stage === 'settled' && p.pitch.checked).length
+  const staleCount = down.filter((p) => p.pitch.stage === 'settled' && !p.pitch.checked).length
+  const restParts = [
+    waitingCount > 0 ? `확인 날을 기다리는 곳 ${waitingCount}` : '',
+    checkedCount > 0 ? `확인을 마친 곳 ${checkedCount}` : '',
+    staleCount > 0 ? `확인 기록 없이 한 달 넘은 곳 ${staleCount}` : '',
+    unseenCount > 0 ? `담당자 화면에서 확인하는 곳 ${unseenCount}` : '',
+  ].filter(Boolean)
   return (
     <section aria-labelledby="today-picks-title" className="flex flex-col gap-2.5 rounded-(--radius-panel) border border-slate-200 bg-white p-4" data-testid="today-picks">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <HelpHeading
           id="today-picks-title"
           label="오늘 먼저 제안할 것"
-          help="업체 기록 · 서류로 맞는 모듈을 규칙으로 가려 보여 줘요(AI 아님). 차례는 진단서를 드린 뒤 새 추천이 생긴 곳 → 반응 확인할 때인 곳 → 아직 제안 전인 곳. 드리고 반응을 기다리는 곳은 줄에서 내리고 아래 숫자로만 보여요. 초록은 가능성 높음 · 노랑은 검토해 볼 만함."
+          help="업체 기록 · 서류로 맞는 모듈을 규칙으로 가려 보여 줘요(AI 아님). 차례는 진단서 뒤 새 추천이 생긴 곳 → 전달 · 반응을 확인할 곳 → 아직 제안 전인 곳. 인쇄 · 복사만으로는 받으신 것으로 보지 않아요 — [확인했어요] 를 눌러야 끝나요. 확인 날을 기다리는 곳은 줄에서 내리고 아래 숫자로만 보여요. 초록은 가능성 높음 · 노랑은 검토해 볼 만함."
           className="t-section flex items-center gap-2 break-keep text-slate-900"
         >
           <Lightbulb aria-hidden="true" className="size-5 shrink-0 text-amber-500" />
@@ -158,14 +187,23 @@ export function TodayPicks({
               const fresh = improvedSinceGiven(c.diagnosisGiven, chips)
               return fresh.length > 0 ? (
                 <span className="t-meta rounded-full bg-amber-50 px-2 py-0.5 font-semibold break-keep text-amber-900 ring-1 ring-amber-200" data-testid="today-pick-new">
-                  진단서 드린 뒤 새 추천: {fresh.join(' · ')}
+                  진단서 뒤 새 추천: {fresh.join(' · ')}
                 </span>
               ) : null
             })()}
             <span className="order-4 ml-auto flex shrink-0 flex-wrap items-center justify-end gap-x-3 gap-y-1 sm:order-3">
-              {/* 반응 확인할 때 — 확인했으면 여기서 바로 끝(오늘 할 일의 완료와 같은 길) */}
-              {pitch.stage === 'follow' && pitch.follow && onFollowDone && (
-                <button type="button" onClick={() => onFollowDone(pitch.follow!.id)} className="tap t-sub inline-flex min-h-10 items-center font-semibold text-slate-700 hover:text-brand-700 hover:underline" data-testid="today-pick-done">
+              {/* 전달 · 반응 확인할 때 — 확인했으면 여기서 바로 끝(오늘 할 일의 완료와 같은 길 · 할 일이 없던 진단서는 확인한 기록 한 줄) */}
+              {pitch.stage === 'follow' && onFollowDone && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onFollowDone(
+                      c.id,
+                      pitch.follow?.id ?? null,
+                      (c.diagnosisGiven?.[0]?.lines ?? []).filter((l) => l.pick).map((l) => l.label),
+                    )
+                  }
+                  className="tap t-sub inline-flex min-h-10 items-center font-semibold text-slate-700 hover:text-brand-700 hover:underline" data-testid="today-pick-done">
                   확인했어요
                 </button>
               )}
@@ -187,10 +225,10 @@ export function TodayPicks({
           </li>
         ))}
       </ul>
-      {(waitingCount > 0 || settledCount > 0) && (
+      {restParts.length > 0 && (
         <p className="t-sub break-keep text-slate-600" data-testid="today-picks-rest">
           {picks.length === 0 ? '지금 새로 제안할 곳은 없어요 — ' : ''}
-          {[waitingCount > 0 ? `드리고 반응을 기다리는 곳 ${waitingCount}` : '', settledCount > 0 ? `드린 뒤 새 제안이 없는 곳 ${settledCount}` : ''].filter(Boolean).join(' · ')}
+          {restParts.join(' · ')}
           {picks.length > 0 ? ' — 위 줄에서 내렸어요' : ''}
         </p>
       )}

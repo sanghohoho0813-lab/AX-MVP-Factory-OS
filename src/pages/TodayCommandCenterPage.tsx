@@ -77,6 +77,7 @@ import {
   postponedDue,
   updateJournalEntry,
 } from '../services/journalService'
+import { PITCH_FOLLOW_KEY, pitchFollowText } from '../services/pitchState'
 import { isOpenEvent, listEvents, updateEvent } from '../services/customerBridgeService'
 import {
   buildDaySummary,
@@ -1151,9 +1152,17 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
               journal={journal}
               today={today}
               meets={pitchMeets}
-              onFollowDone={(id) => {
-                const entry = journal.find((j) => j.id === id)
-                if (entry) void journalMutate(() => updateJournalEntry(entry, { completed: true }), '반응 확인을 끝냈어요 — 들은 말은 그 업체 업무 일기에 적어 두세요')
+              blind={viewingPilot}
+              onFollowDone={(clientId, id, picks) => {
+                const done = '전달 · 반응 확인을 끝냈어요 — 들은 말은 그 업체 업무 일기에 적어 두세요'
+                const entry = id ? journal.find((j) => j.id === id) : null
+                if (entry) void journalMutate(() => updateJournalEntry(entry, { completed: true }), done)
+                // 확인 할 일이 없던 진단서(이 기능 전에 뽑은 것 · 할 일을 못 넣은 것) — 확인한 기록으로 끝낸 줄 하나를 남긴다
+                else if (!id)
+                  void journalMutate(async () => {
+                    const made = await createJournalEntry(workspaceId, userId, { entryType: 'follow_up', content: pitchFollowText(picks), clientId, serviceKey: PITCH_FOLLOW_KEY, dueDate: today })
+                    await updateJournalEntry(made, { completed: true })
+                  }, done)
               }}
             />
           )}

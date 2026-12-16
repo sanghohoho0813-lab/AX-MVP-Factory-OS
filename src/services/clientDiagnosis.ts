@@ -127,8 +127,10 @@ export function diagnosisNote(record: ClientOpsRecord, insights: readonly Insigh
   const date = localDateOf(last.at)
   const when = date === today ? '오늘' : `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`
   const parts = [s?.changed.length ? `판정 바뀐 것 ${s.changed.length}` : '', s?.received.length ? `받은 자료 ${s.received.length}` : ''].filter(Boolean)
-  if (parts.length) return { state: 'changed', text: `${when} 진단서 드린 뒤 달라짐 — ${parts.join(' · ')} · 다시 드릴 때예요` }
-  return { state: date === today ? 'today' : 'same', text: `${when} 진단서 드림(${last.how === 'print' ? '인쇄 · PDF' : '카톡 요약'}) — 그 뒤 판정 그대로` }
+  // D-974 기록이 아는 것은 한 일(인쇄 · 요약 복사)뿐 — '드림' 이라고 쓰지 않는다
+  const did = last.how === 'print' ? '인쇄' : '요약 복사'
+  if (parts.length) return { state: 'changed', text: `${when} 진단서 ${did} 뒤 달라짐 — ${parts.join(' · ')} · 다시 드릴 때예요` }
+  return { state: date === today ? 'today' : 'same', text: `${when} 진단서 ${did} — 그 뒤 판정 그대로` }
 }
 
 /** D-363 진단서를 드린 기록 한 건(그때 판정 · 요청 자료) */
@@ -154,7 +156,7 @@ export function withDiagnosisGiven(record: ClientOpsRecord, given: DiagnosisGive
   return withActivity(
     next,
     'tool',
-    `맞춤 진단서 드림(${given.how === 'print' ? '인쇄 · PDF' : '카톡 요약'})${picks.length ? ` — 먼저 제안: ${picks.join(' · ')}` : ''}${given.requests.length ? ` · 요청한 자료 ${given.requests.length}가지` : ''}`,
+    `맞춤 진단서 ${given.how === 'print' ? '인쇄 · PDF' : '카톡 요약 복사'}${picks.length ? ` — 먼저 제안: ${picks.join(' · ')}` : ''}${given.requests.length ? ` · 요청한 자료 ${given.requests.length}가지` : ''}`,
     null,
     given.at,
   )

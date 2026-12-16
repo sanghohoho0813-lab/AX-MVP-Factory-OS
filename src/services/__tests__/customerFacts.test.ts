@@ -88,7 +88,7 @@ import { looksLikeCretop, looksLikeRoster } from '../docAutoAnalyze'
 import { buildInsights, cardRecoChips, withGrantChip, insightChanges, isPick, missingForPicks, recoScore, recommendNextSteps, topPicks, type Insight } from '../clientInsights'
 import { buildDiagnosis, customerText, diagnosisKakao, diagnosisNote, givenOf, meetingFollowUp, sinceLines, withDiagnosisGiven } from '../clientDiagnosis'
 import { sortClients } from '../clientOpsSort'
-import { PITCH_FOLLOW_DAYS, PITCH_FOLLOW_KEY, PITCH_ORDER, needsPitchFollow, openPitchFollows, pitchActionable, pitchAddDays, pitchFollowPlan, pitchFollowText, pitchStateOf } from '../pitchState'
+import { GRANT_FOLLOW_KEY, PITCH_FOLLOW_DAYS, PITCH_FOLLOW_KEY, PITCH_ORDER, PITCH_UNCHECKED_DAYS, grantFollowText, needsPitchFollow, openPitchFollows, pitchActionable, pitchAddDays, pitchFollowPlan, pitchFollowText, pitchStateOf } from '../pitchState'
 import { recoRequestMessage, requestItemsFrom } from '../recoRequest'
 import { manwonText, policyDocsLine, smeConfirmed, waitingLabels, waitingNames } from '../clientInsights'
 import { loanPlan, retirePlan, salaryOrDividend, shareValueOf, viewProfile } from '../taxPlan'
@@ -418,7 +418,7 @@ const withCretop = (r: ClientOpsRecord): ClientOpsRecord => ({
   // D-363 진단서 드린 기록 — 같은 날 두 번 눌러도 한 줄 · 다음에 열면 '지난번 뒤 달라진 것'(판정 · 받은 자료)
   const g1 = withDiagnosisGiven(empty, givenOf(dn, 'print', '2026-09-20T01:00:00.000Z'))
   const g2 = withDiagnosisGiven(g1, givenOf(dn, 'print', '2026-09-20T05:00:00.000Z'))
-  check('D-363 드린 기록 — 같은 날 같은 방법은 한 줄(활동 기록도 한 줄) · 먼저 제안 · 요청 자료 수', g2.diagnosisGiven?.length === 1 && g2.activity.filter((a) => a.text.startsWith('맞춤 진단서 드림')).length === 1 && g2.activity[0].text.includes(`요청한 자료 ${dn.requests.length}가지`), JSON.stringify([g2.diagnosisGiven?.length, g2.activity.map((a) => a.text)]))
+  check('D-363 드린 기록 — 같은 날 같은 방법은 한 줄(활동 기록도 한 줄) · 먼저 제안 · 요청 자료 수', g2.diagnosisGiven?.length === 1 && g2.activity.filter((a) => a.text.startsWith('맞춤 진단서 인쇄 · PDF')).length === 1 && !g2.activity.some((a) => a.text.includes('드림')) && g2.activity[0].text.includes(`요청한 자료 ${dn.requests.length}가지`), JSON.stringify([g2.diagnosisGiven?.length, g2.activity.map((a) => a.text)]))
   const g3 = withDiagnosisGiven(g2, givenOf(dn, 'kakao', '2026-09-20T06:00:00.000Z'))
   check('D-363 같은 날이라도 카톡 요약은 따로 한 줄', g3.diagnosisGiven?.length === 2 && g3.diagnosisGiven[0].how === 'kakao')
   const later = buildDiagnosis({ ...full, diagnosisGiven: g3.diagnosisGiven } as typeof full, ins, '2026-10-02')
@@ -428,38 +428,54 @@ const withCretop = (r: ClientOpsRecord): ClientOpsRecord => ({
   check('D-363 오늘 드린 것만 있으면 견줄 것 없음(처음과 같음)', buildDiagnosis({ ...full, diagnosisGiven: [{ ...g3.diagnosisGiven![0], at: '2026-10-02T03:00:00.000Z' }] } as typeof full, ins, '2026-10-02').since === null && dg.since === null)
   // D-366 '먼저 제안할 것' 한 줄 — 마지막으로 드린 것(오늘 것 포함)과 견줌
   const note1 = diagnosisNote({ ...full, diagnosisGiven: g3.diagnosisGiven } as typeof full, ins, '2026-10-02')
-  check('D-366 드린 뒤 판정이 바뀌면 "9/20 진단서 드린 뒤 달라짐 — 판정 바뀐 것 n · 받은 자료 n · 다시 드릴 때예요"', note1?.state === 'changed' && /^9\/20 진단서 드린 뒤 달라짐 — 판정 바뀐 것 \d+ · 받은 자료 \d+ · 다시 드릴 때예요$/.test(note1.text), JSON.stringify(note1))
+  check('D-366 뽑은 뒤 판정이 바뀌면 "9/20 진단서 요약 복사 뒤 달라짐 — 판정 바뀐 것 n · 받은 자료 n · 다시 드릴 때예요"(D-974 한 일로 적는다)', note1?.state === 'changed' && /^9\/20 진단서 요약 복사 뒤 달라짐 — 판정 바뀐 것 \d+ · 받은 자료 \d+ · 다시 드릴 때예요$/.test(note1.text), JSON.stringify(note1))
   const fresh = withDiagnosisGiven(full, givenOf(dg, 'print', '2026-10-02T03:00:00.000Z'))
   const note2 = diagnosisNote(fresh, ins, '2026-10-02')
-  check('D-366 오늘 드리고 그대로면 "오늘 진단서 드림(인쇄 · PDF) — 그 뒤 판정 그대로" · 드린 적 없으면 줄 없음', note2?.state === 'today' && note2.text === '오늘 진단서 드림(인쇄 · PDF) — 그 뒤 판정 그대로' && diagnosisNote(full, ins, '2026-10-02') === null, JSON.stringify(note2))
+  check('D-366 오늘 뽑고 그대로면 "오늘 진단서 인쇄 — 그 뒤 판정 그대로"(D-974 \'드림\' 이라고 쓰지 않는다) · 뽑은 적 없으면 줄 없음', note2?.state === 'today' && note2.text === '오늘 진단서 인쇄 — 그 뒤 판정 그대로' && diagnosisNote(full, ins, '2026-10-02') === null, JSON.stringify(note2))
   check('D-363 기록 모양 지킴 — 저장했다 다시 읽어도 그대로 · 모양이 틀린 줄은 버림', JSON.stringify(normalizeClientOps({ ...g3, diagnosisGiven: [...g3.diagnosisGiven!, { id: 1 }, 'x'] } as never).diagnosisGiven) === JSON.stringify(g3.diagnosisGiven))
   check('맞춤 추천: 요금제에 없는 모듈은 빠짐', !buildInsights(full, '2026-10-02', [], (k) => k !== 'labcare').some((i) => i.key === 'labcare'))
-  // D-971 제안한 뒤 지금 상태 — 진단서 드린 기록 + '반응 확인' 할 일로만 읽는다(새 표 · 새 칸 0)
+  // D-971 제안한 뒤 지금 상태 — 진단서 기록 + '전달 · 반응 확인' 할 일로만 읽는다(새 표 · 새 칸 0)
+  // D-974 인쇄 · 복사만으로 받았다고 보지 않는다 — 글은 한 일로 · '확인함' 은 사람이 끝낸 할 일에서만 · 확인 기록 없는 진단서는 한 달 동안 줄에
   {
     const chipsNow = [
       { key: 'policy-funding', label: '정책자금', tone: 'good' },
       { key: 'labcare', label: '연구소', tone: 'maybe' },
     ]
-    const todo = (over: Partial<{ id: string; clientId: string | null; dueDate: string; completed: boolean; serviceKey: string | null; entryType: string }> = {}) => ({ id: 't1', entryType: 'follow_up', serviceKey: PITCH_FOLLOW_KEY, clientId: 'c1', dueDate: '2026-12-15', completed: false, ...over })
-    const givenAt = (day: string, tones: Record<string, string> = { 'policy-funding': 'good', labcare: 'maybe' }) => ({ id: 'c1', diagnosisGiven: [{ id: 'g', at: `${day}T03:00:00.000Z`, how: 'kakao' as const, lines: Object.entries(tones).map(([key, tone]) => ({ key, label: key, tone, pick: tone === 'good' })), requests: [] }] })
+    type Todo = { id: string; clientId: string | null; dueDate: string; completed: boolean; completedAt: string | null; serviceKey: string | null; entryType: string }
+    const todo = (over: Partial<Todo> = {}): Todo => ({ id: 't1', entryType: 'follow_up', serviceKey: PITCH_FOLLOW_KEY, clientId: 'c1', dueDate: '2026-12-15', completed: false, completedAt: null, ...over })
+    const doneAt = (iso: string, over: Partial<Todo> = {}) => todo({ completed: true, completedAt: iso, ...over })
+    const givenAt = (day: string, tones: Record<string, string> = { 'policy-funding': 'good', labcare: 'maybe' }, how: 'kakao' | 'print' = 'kakao') => ({ id: 'c1', diagnosisGiven: [{ id: 'g', at: `${day}T03:00:00.000Z`, how, lines: Object.entries(tones).map(([key, tone]) => ({ key, label: key, tone, pick: tone === 'good' })), requests: [] }] })
     const sNew = pitchStateOf({ id: 'c1' }, chipsNow, [], '2026-12-16')
-    check("D-971 드린 적 없으면 '아직 제안 전' · 약속이 있으면 '○/○ 약속 전에' · 받은 서류가 있으면 그 날", sNew.stage === 'new' && sNew.text === '아직 제안 전' && pitchStateOf({ id: 'c1' }, chipsNow, [], '2026-12-16', { meetOn: '2026-12-18' }).text === '아직 제안 전 · 12/18 약속 전에 준비할 때' && pitchStateOf({ id: 'c1' }, chipsNow, [], '2026-12-16', { meetOn: '2026-12-16', docsOn: '2026-12-10' }).text === '아직 제안 전 · 오늘 약속 전에 준비할 때' && pitchStateOf({ id: 'c1' }, chipsNow, [], '2026-12-16', { docsOn: '2026-12-10' }).text === '아직 제안 전 · 12/10 받은 서류로 판정이 나왔어요', sNew.text)
+    check("D-971 뽑은 적 없으면 '아직 제안 전' · 약속이 있으면 '○/○ 약속 전에' · 받은 서류가 있으면 그 날", sNew.stage === 'new' && sNew.text === '아직 제안 전' && !sNew.checked && pitchStateOf({ id: 'c1' }, chipsNow, [], '2026-12-16', { meetOn: '2026-12-18' }).text === '아직 제안 전 · 12/18 약속 전에 준비할 때' && pitchStateOf({ id: 'c1' }, chipsNow, [], '2026-12-16', { meetOn: '2026-12-16' }).text === '아직 제안 전 · 오늘 약속 전에 준비할 때' && pitchStateOf({ id: 'c1' }, chipsNow, [], '2026-12-16', { docsOn: '2026-12-10' }).text === '아직 제안 전 · 12/10 받은 서류로 판정이 나왔어요', sNew.text)
     const sWait = pitchStateOf(givenAt('2026-12-15'), chipsNow, [todo({ dueDate: '2026-12-18' })], '2026-12-16')
-    check("D-971 드렸고 확인 날이 아직 — 'waiting' · '12/15 진단서 드림 — 12/18 에 반응 확인' · 오늘 줄에서 내린다", sWait.stage === 'waiting' && sWait.text === '12/15 진단서 드림 — 12/18 에 반응 확인' && !pitchActionable(sWait.stage) && sWait.follow?.id === 't1', sWait.text)
+    check("D-974 뽑았고 확인 날이 아직 — 'waiting' · '12/15 진단서 요약 복사 — 12/18 에 전달 · 반응 확인'('드림' 이라고 쓰지 않는다) · 오늘 줄에서 내린다", sWait.stage === 'waiting' && sWait.text === '12/15 진단서 요약 복사 — 12/18 에 전달 · 반응 확인' && !pitchActionable(sWait.stage) && sWait.follow?.id === 't1' && !sWait.checked && pitchStateOf(givenAt('2026-12-15', undefined, 'print'), chipsNow, [todo({ dueDate: '2026-12-18' })], '2026-12-16').text === '12/15 진단서 인쇄 — 12/18 에 전달 · 반응 확인', sWait.text)
     const sFollow = pitchStateOf(givenAt('2026-12-12'), chipsNow, [todo({ dueDate: '2026-12-15' })], '2026-12-16')
-    check("D-971 확인 날이 됐거나 지남 — 'follow' · 'n일째 — 반응 확인할 때' · 오늘 줄에 올린다", sFollow.stage === 'follow' && sFollow.text === '12/12 진단서 드림 · 4일째 — 반응 확인할 때' && sFollow.days === 4 && pitchActionable(sFollow.stage) && pitchStateOf(givenAt('2026-12-16'), chipsNow, [todo({ dueDate: '2026-12-16' })], '2026-12-16').text === '오늘 진단서 드림 — 반응 확인할 때', sFollow.text)
-    const sDone = pitchStateOf(givenAt('2026-12-12'), chipsNow, [todo({ completed: true })], '2026-12-16')
-    const sOld = pitchStateOf(givenAt('2026-11-01'), chipsNow, [], '2026-12-16')
-    check("D-971 반응 확인을 끝냈거나(할 일 완료) 이 기능 전에 드린 기록 — 'settled' · 줄에서 내린다(끝없이 '확인할 때' 로 남지 않는다)", sDone.stage === 'settled' && sOld.stage === 'settled' && sOld.text === '11/1 진단서 드림 — 그 뒤 새로 제안할 것 없음' && !pitchActionable(sOld.stage), `${sDone.stage} ${sOld.text}`)
-    const sFresh = pitchStateOf(givenAt('2026-12-01', { 'policy-funding': 'good', labcare: 'need' }), chipsNow, [todo({ completed: true })], '2026-12-16')
-    check("D-971 드린 뒤 판정이 좋아진 모듈이 있으면 — 'fresh'(맨 앞) · 새 추천 이름 · 열린 할 일이 있어도 fresh 가 먼저", sFresh.stage === 'fresh' && sFresh.fresh.join() === '연구소' && pitchStateOf(givenAt('2026-12-01', { 'policy-funding': 'good', labcare: 'need' }), chipsNow, [todo()], '2026-12-16').stage === 'fresh' && PITCH_ORDER.fresh < PITCH_ORDER.follow && PITCH_ORDER.follow < PITCH_ORDER.new && PITCH_ORDER.new < PITCH_ORDER.waiting, sFresh.text)
-    check('D-971 다른 업체 · 다른 종류 할 일 · 끝낸 할 일은 읽지 않는다', pitchStateOf(givenAt('2026-12-12'), chipsNow, [todo({ clientId: 'c2' }), todo({ serviceKey: null }), todo({ entryType: 'note' }), todo({ completed: true })], '2026-12-16').stage === 'settled' && openPitchFollows([todo({ id: 'b', dueDate: '' }), todo({ id: 'a', dueDate: '2026-12-20' })], 'c1').map((e) => e.id).join() === 'a,b')
-    check("D-971 두 번 눌러도 한 줄 — 열린 '반응 확인' 이 있으면 새로 넣지 않고, 끝낸 뒤 다시 드리면 넣는다", !needsPitchFollow([todo()], 'c1') && needsPitchFollow([todo({ completed: true })], 'c1') && needsPitchFollow([todo({ clientId: 'c2' })], 'c1'))
-    const planAdd = pitchFollowPlan(null, '2026-12-16', ['정책자금'])
-    const planKeep = pitchFollowPlan({ id: 't1', dueDate: '2026-12-19', content: '맞춤 진단서 드린 뒤 반응 확인 — 제안: 정책자금' }, '2026-12-16', ['정책자금'])
-    const planMove = pitchFollowPlan({ id: 't1', dueDate: '2026-12-04', content: '맞춤 진단서 드린 뒤 반응 확인 — 제안: 정책자금' }, '2026-12-16', ['정책자금', '연구소'])
-    check("D-971 다시 드릴 때 — 열린 것이 없으면 넣고(add) · 같은 기한 · 글이면 그대로(keep) · 밀린 채 다시 드리면 그 줄의 기한 · 글을 고친다(move — 드린 날 '반응 확인할 때' 로 뜨지 않게)", planAdd.act === 'add' && planAdd.due === '2026-12-19' && planKeep.act === 'keep' && planMove.act === 'move' && planMove.due === '2026-12-19' && planMove.content.endsWith('정책자금 · 연구소'), [planAdd.act, planKeep.act, planMove.act].join())
-    check('D-971 할 일 글 — 제안한 것 셋까지 · 금액 · 판정 숫자 없음 · 기한은 드린 날 + 3일(달 넘김)', pitchFollowText(['정책자금', '연구소', '고용지원금', '절세 설계']) === '맞춤 진단서 드린 뒤 반응 확인 — 제안: 정책자금 · 연구소 · 고용지원금' && pitchFollowText([]) === '맞춤 진단서 드린 뒤 반응 확인' && pitchAddDays('2026-12-30', PITCH_FOLLOW_DAYS) === '2027-01-02' && pitchAddDays('', 3) === '')
+    check("D-974 확인 날이 됐거나 지남 — 'follow' · 'n일째 — 전달 · 반응 확인할 때' · 오늘 줄에 올린다", sFollow.stage === 'follow' && sFollow.text === '12/12 진단서 요약 복사 · 4일째 — 전달 · 반응 확인할 때' && sFollow.days === 4 && pitchActionable(sFollow.stage) && pitchStateOf(givenAt('2026-12-16'), chipsNow, [todo({ dueDate: '2026-12-16' })], '2026-12-16').text === '오늘 진단서 요약 복사 — 전달 · 반응 확인할 때', sFollow.text)
+    const sDone = pitchStateOf(givenAt('2026-12-12'), chipsNow, [doneAt('2026-12-15T02:00:00.000Z')], '2026-12-16')
+    check("D-974 사람이 확인을 끝냄(뽑은 뒤에 끝낸 할 일) — 'settled · checked' · '전달 · 반응 확인함' · 줄에서 내린다", sDone.stage === 'settled' && sDone.checked && sDone.text === '12/12 진단서 전달 · 반응 확인함 — 그 뒤 새로 제안할 것 없음' && !pitchActionable(sDone.stage) && pitchStateOf(givenAt('2026-12-12'), chipsNow, [doneAt('2026-12-15T02:00:00+00:00')], '2026-12-16').checked, sDone.text)
+    const sNoRec = pitchStateOf(givenAt('2026-12-10', undefined, 'print'), chipsNow, [], '2026-12-16')
+    check("D-974 확인 기록이 한 번도 없는 진단서(이 기능 전 · 할 일을 못 넣음) — 조용히 내리지 않는다: 'follow' · '전달 · 반응 확인 기록이 없어요' · 열린 할 일 없음", sNoRec.stage === 'follow' && sNoRec.text === '12/10 진단서 인쇄 · 6일째 — 전달 · 반응 확인 기록이 없어요' && sNoRec.follow === null && !sNoRec.checked && pitchActionable(sNoRec.stage), sNoRec.text)
+    const sStale = pitchStateOf(givenAt('2026-11-01'), chipsNow, [], '2026-12-16')
+    const sEdge = pitchStateOf(givenAt('2026-11-16'), chipsNow, [], '2026-12-16')
+    check(`D-974 확인 기록 없이 ${PITCH_UNCHECKED_DAYS}일이 넘으면 — 줄에서 내리되 '확인함' 이 아니다('확인 기록 없이 n일 지남' · checked false) · 딱 ${PITCH_UNCHECKED_DAYS}일째까지는 줄에`, sStale.stage === 'settled' && !sStale.checked && sStale.text === '11/1 진단서 요약 복사 — 확인 기록 없이 45일 지남' && sEdge.stage === 'follow' && sEdge.days === PITCH_UNCHECKED_DAYS, `${sStale.text} / ${sEdge.stage} ${sEdge.days}`)
+    const sOldCheck = pitchStateOf(givenAt('2026-12-14'), chipsNow, [doneAt('2026-12-10T02:00:00.000Z')], '2026-12-16')
+    check('D-974 앞선 진단서의 확인(뽑기 전에 끝낸 할 일)은 이번 것의 확인이 아니다 — 다시 뽑았으면 다시 확인', sOldCheck.stage === 'follow' && !sOldCheck.checked && sOldCheck.text.endsWith('전달 · 반응 확인 기록이 없어요') && !pitchStateOf(givenAt('2026-12-12'), chipsNow, [todo({ completed: true, completedAt: null })], '2026-12-16').checked, sOldCheck.text)
+    const sBlind = pitchStateOf(givenAt('2026-12-12'), chipsNow, [], '2026-12-16', { blind: true })
+    check("D-974 대표가 팀장 화면을 볼 때(blind) — 담당자의 할 일이 안 보인다고 '확인 기록 없음' 으로 올리지 않는다 · 내 할 일이 보이면 그대로 읽는다", sBlind.stage === 'waiting' && sBlind.follow === null && sBlind.text === '12/12 진단서 요약 복사 — 전달 · 반응 확인은 담당자 화면에서 보여요' && pitchStateOf(givenAt('2026-12-12'), chipsNow, [todo({ dueDate: '2026-12-15' })], '2026-12-16', { blind: true }).stage === 'follow', sBlind.text)
+    const sFresh = pitchStateOf(givenAt('2026-12-01', { 'policy-funding': 'good', labcare: 'need' }), chipsNow, [doneAt('2026-12-05T02:00:00.000Z')], '2026-12-16')
+    check("D-971 뽑은 뒤 판정이 좋아진 모듈이 있으면 — 'fresh'(맨 앞) · 새 추천 이름 · 열린 할 일이 있어도 fresh 가 먼저", sFresh.stage === 'fresh' && sFresh.fresh.join() === '연구소' && sFresh.text === '12/1 진단서 요약 복사 뒤 판정이 좋아졌어요 — 다시 드릴 때' && pitchStateOf(givenAt('2026-12-01', { 'policy-funding': 'good', labcare: 'need' }), chipsNow, [todo()], '2026-12-16').stage === 'fresh' && PITCH_ORDER.fresh < PITCH_ORDER.follow && PITCH_ORDER.follow < PITCH_ORDER.new && PITCH_ORDER.new < PITCH_ORDER.waiting, sFresh.text)
+    check('D-971 다른 업체 · 다른 종류 할 일은 읽지 않는다(공고 확인 할 일도 진단서 상태를 바꾸지 않는다)', pitchStateOf(givenAt('2026-12-12'), chipsNow, [todo({ clientId: 'c2' }), todo({ serviceKey: null }), todo({ entryType: 'note' }), todo({ serviceKey: GRANT_FOLLOW_KEY }), doneAt('2026-12-15T02:00:00.000Z', { serviceKey: GRANT_FOLLOW_KEY })], '2026-12-16').text.endsWith('확인 기록이 없어요') && openPitchFollows([todo({ id: 'b', dueDate: '' }), todo({ id: 'a', dueDate: '2026-12-20' })], 'c1').map((e) => e.id).join() === 'a,b' && openPitchFollows([todo({ id: 'g', serviceKey: GRANT_FOLLOW_KEY }), todo({ id: 'p' })], 'c1', GRANT_FOLLOW_KEY).map((e) => e.id).join() === 'g')
+    check("D-971 두 번 눌러도 한 줄 — 열린 확인 할 일이 있으면 새로 넣지 않고, 끝낸 뒤 다시 뽑으면 넣는다", !needsPitchFollow([todo()], 'c1') && needsPitchFollow([todo({ completed: true })], 'c1') && needsPitchFollow([todo({ clientId: 'c2' })], 'c1') && needsPitchFollow([todo()], 'c1', GRANT_FOLLOW_KEY))
+    const textOne = pitchFollowText(['정책자금'])
+    const planAdd = pitchFollowPlan(null, '2026-12-16', textOne)
+    const planKeep = pitchFollowPlan({ id: 't1', dueDate: '2026-12-19', content: textOne }, '2026-12-16', textOne)
+    const planMove = pitchFollowPlan({ id: 't1', dueDate: '2026-12-04', content: textOne }, '2026-12-16', pitchFollowText(['정책자금', '연구소']))
+    check("D-971 다시 뽑을 때 — 열린 것이 없으면 넣고(add) · 같은 기한 · 글이면 그대로(keep) · 밀린 채 다시 뽑으면 그 줄의 기한 · 글을 고친다(move — 뽑은 날 '확인할 때' 로 뜨지 않게)", planAdd.act === 'add' && planAdd.due === '2026-12-19' && planKeep.act === 'keep' && planMove.act === 'move' && planMove.due === '2026-12-19' && planMove.content.endsWith('정책자금 · 연구소') && PITCH_FOLLOW_DAYS === 3, JSON.stringify([planAdd, planKeep, planMove]))
+    check("D-974 할 일 글 — '전달 · 반응 확인'(전달도 확인할 것) · 제안한 것 셋까지 · 금액 · 판정 숫자 없음 · 기한은 뽑은 날 + 3일(달 넘김)", pitchFollowText(['정책자금', '연구소', '고용지원금', '절세 설계']) === '맞춤 진단서 전달 · 반응 확인 — 제안: 정책자금 · 연구소 · 고용지원금' && pitchFollowText([]) === '맞춤 진단서 전달 · 반응 확인' && pitchAddDays('2026-12-30', 3) === '2027-01-02')
+    const gt1 = grantFollowText(['2027년 스마트공장 보급 · 확산 지원사업'])
+    const gt2 = grantFollowText(['청년 일자리 도약 장려금'], gt1)
+    const gt3 = grantFollowText(['수출 바우처', '2027년 스마트공장 보급 · 확산 지원사업', '고용 안정 장려금'], gt2)
+    check("D-974 맞는 공고 확인 할 일 글 — 이름 둘까지 + '외 n건' · 하나씩 따로 알려도 한 줄에 모인다(같은 이름은 한 번) · 긴 이름은 30자 · 금액 0", gt1 === '맞는 공고 안내 전달 · 반응 확인 — 2027년 스마트공장 보급 · 확산 지원사업' && gt2 === `${gt1} / 청년 일자리 도약 장려금` && gt3 === `${gt2} 외 2건` && grantFollowText(['수출 바우처'], gt3) === `${gt2} 외 3건` && grantFollowText(['청년 일자리 도약 장려금'], gt3) === gt3 && grantFollowText([]) === '맞는 공고 안내 전달 · 반응 확인' && grantFollowText(['가'.repeat(50)]).endsWith(`${'가'.repeat(29)}…`) && !/\d\s*(?:만|억)?\s*원/.test(gt3) && pitchFollowPlan({ id: 'g1', dueDate: '2026-12-19', content: gt1 }, '2026-12-16', grantFollowText(['2027년 스마트공장 보급 · 확산 지원사업'], gt1)).act === 'keep', JSON.stringify([gt1, gt2, gt3]))
   }
   // D-215: 직원 수를 모르면 정책자금은 1~4명(소상공인)으로 계산된다 — 가정이라고 알리고 '좋음' 으로 단정하지 않는다
   const noEmp = { ...full, employeeCount: '' } as typeof full

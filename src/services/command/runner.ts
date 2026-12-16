@@ -19,6 +19,8 @@ export interface RunEnv {
   today: string
   clients: readonly ScheduleClient[]
   loadJournal: () => Promise<JournalEntry[]>
+  /** D-974 대표가 팀장 화면을 볼 때 — 담당자의 업무 일기(확인 할 일)가 안 보인다. 제안 상태를 '확인 기록 없음' 으로 말하지 않게 */
+  blind?: boolean
   /** 작업판 줄의 '어디서' */
   source?: Job['source']
   /** 작업판 [보기] 로 돌아올 화면 */
@@ -189,13 +191,13 @@ export async function runCommand(plan: CommandPlan, env: RunEnv): Promise<Comman
       } else {
         const { buildInsights, cardRecoChips } = await import('../clientInsights')
         const usable = env.usable ?? (() => true)
-        // D-971 이미 진단서를 드린 업체면 지금 상태 한 줄 — 오늘 '먼저 제안할 것' 과 같은 함수 · 같은 칩. 일기를 못 읽으면 줄을 붙이지 않는다(틀린 상태를 말하지 않게)
+        // D-971 이미 진단서를 뽑은 업체면 지금 상태 한 줄 — 오늘 '먼저 제안할 것' 과 같은 함수 · 같은 칩. 일기를 못 읽으면 줄을 붙이지 않는다(틀린 상태를 말하지 않게)
         let pitch = ''
         if (record.diagnosisGiven?.length) {
           const entries = await env.loadJournal().catch(() => null)
           if (entries) {
             const { pitchStateOf } = await import('../pitchState')
-            pitch = pitchStateOf(record, cardRecoChips(record, env.today, 0, usable), entries, env.today).text
+            pitch = pitchStateOf(record, cardRecoChips(record, env.today, 0, usable), entries, env.today, { blind: env.blind }).text
           }
         }
         result = clientVerdictResult(plan.ask, record, buildInsights(record, env.today, [], usable), pitch)

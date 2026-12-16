@@ -450,7 +450,7 @@ export function clientVerdictResult(ask: Extract<ClientAsk, { kind: 'verdict' }>
   if (pitchLine) notes.unshift(`제안 상태 — ${pitchLine}`)
   notes.push('맞춤 추천 카드 · 모듈 화면과 같은 판정이에요(규칙 계산)')
   const first = picks[0]
-  const aiText = [`${name} 모듈 판정(규칙 계산 · 글자 그대로)`, ...picks.map((x) => `- ${x.label}: ${TONE_LABEL[x.tone]} — ${x.headline}${x.amount ? ` (${x.amount})` : ''}${x.missing.length ? ` · 더 필요한 것: ${x.missing.slice(0, 4).join(', ')}` : ''}`), ...(pitchLine ? [`- 제안 상태(진단서 드린 기록 · 반응 확인 할 일): ${pitchLine}`] : [])].join('\n')
+  const aiText = [`${name} 모듈 판정(규칙 계산 · 글자 그대로)`, ...picks.map((x) => `- ${x.label}: ${TONE_LABEL[x.tone]} — ${x.headline}${x.amount ? ` (${x.amount})` : ''}${x.missing.length ? ` · 더 필요한 것: ${x.missing.slice(0, 4).join(', ')}` : ''}`), ...(pitchLine ? [`- 제안 상태(진단서를 인쇄 · 복사한 기록과 전달 · 반응 확인 할 일 — 고객이 받았는지는 확인 전): ${pitchLine}`] : [])].join('\n')
   return {
     kind: 'client-verdict',
     ok: true,

@@ -218,7 +218,7 @@ const FIELD_LABEL: Record<string, string> = {
   care: '안부 연락',
   decided: '확인한 것',
   docUploads: '서류 올리기 기록',
-  diagnosisGiven: '진단서 드린 기록',
+  diagnosisGiven: '진단서 인쇄 · 복사 기록',
   docRequests: '서류 요청',
   notices: '보낸 안내',
   uploadHint: '서류 올리기 링크',

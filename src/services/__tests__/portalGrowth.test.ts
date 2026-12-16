@@ -125,7 +125,12 @@ check('REP-02g 요약 한 줄 — 기간 · 건수(내부 글은 세지 않음)'
   const recG = { ...rec, diagnosisGiven: [given('2026-11-25T02:00:00.000Z', ['정책자금', '연구소', '고용지원금', '넷째']), given('2026-11-18T02:00:00.000Z', ['정책자금']), given('2026-10-01T02:00:00.000Z', ['옛것'])] }
   const dg = buildReportDraft({ record: recG, today, kind: 'progress', period: draftPeriod('2w', recG, today), docs, updates })
   const gl = (dg.sections.find((s) => s.key === 'done')?.lines ?? []).filter((l) => l.text.startsWith('맞춤 진단서'))
-  check("REP-02i(D-972) 드린 진단서 — 끝낸 일에 한 줄(가장 최근 · 11/25) · 먼저 살펴볼 것 셋까지 · 판정 말 · 요청 자료 · 금액 0 · 켜진 채", gl.length === 1 && gl[0].text === '맞춤 진단서 전달 — 먼저 살펴볼 것: 정책자금 · 연구소 · 고용지원금' && gl[0].date === '2026-11-25' && gl[0].on === true && !/가능성|검토해|재무제표|\d\s*(?:만|억)?\s*원/.test(gl[0].text), gl.map((l) => l.text))
+  check("REP-02i(D-972 · D-974) 뽑은 진단서 — 끝낸 일에 한 줄(가장 최근 · 11/25) · 먼저 살펴볼 것 셋까지 · 판정 말 · 요청 자료 · 금액 0 · 꺼 둔 채(인쇄 · 복사만으로 '전달' 이라 내보내지 않는다 — 담당자가 켠다)", gl.length === 1 && gl[0].text === '맞춤 진단서 전달 — 먼저 살펴볼 것: 정책자금 · 연구소 · 고용지원금' && gl[0].date === '2026-11-25' && gl[0].on === false && !/가능성|검토해|재무제표|\d\s*(?:만|억)?\s*원/.test(gl[0].text), gl.map((l) => l.text))
+  {
+    const pay = draftPayload(dg)
+    const doneOn = (dg.sections.find((s) => s.key === 'done')?.lines ?? []).filter((l) => l.on).length
+    check("REP-02k(D-974) 꺼 둔 진단서 줄은 발행 글 · 요약의 '끝낸 일 n건' 에 들어가지 않는다 — 켜야 나간다", !JSON.stringify(pay.sections).includes('맞춤 진단서') && dg.summary.includes(`끝낸 일 ${doneOn}건`) && dg.summary === d.summary, { s: dg.summary, d: d.summary })
+  }
   check('REP-02j(D-972) 기간 밖에 드린 것만 있으면 줄 없음 · 드린 적 없으면 예전 초안 그대로', !JSON.stringify(buildReportDraft({ record: { ...rec, diagnosisGiven: [given('2026-10-01T02:00:00.000Z', ['옛것'])] }, today, kind: 'progress', period: draftPeriod('2w', rec, today), docs, updates })).includes('맞춤 진단서') && !JSON.stringify(d).includes('맞춤 진단서') && dg.sections.find((s) => s.key === 'done')!.lines.length === d.sections.find((s) => s.key === 'done')!.lines.length + 1)
 }
 const p = draftPayload(d)

@@ -233,14 +233,15 @@ export function buildReportDraft(input: {
     if (d.status === 'verified' && inRange(at)) done.push(line(`자료 확인 완료: ${d.title}`, { date: at, source: { type: 'portal_document', id: d.id, at } }))
   }
   for (const t of rep.tools) done.push(line(`${t.title} — ${t.verdict}`, { date: t.date, source: { type: 'tool', id: t.title, at: t.date } }))
-  // D-972 드린 맞춤 진단서 — 이 기간에 드린 것 가운데 가장 최근 하나. 고객이 이미 받은 종이라 '전달' 만 적는다(판정 말 · 금액 · 요청 자료는 적지 않는다 · 먼저 살펴볼 것 이름 셋까지)
+  // D-972 맞춤 진단서 — 이 기간에 뽑은 것 가운데 가장 최근 하나. '전달' 만 적는다(판정 말 · 금액 · 요청 자료는 적지 않는다 · 먼저 살펴볼 것 이름 셋까지)
+  // D-974 기록이 아는 것은 인쇄 · 복사뿐이라 꺼 둔 채로 둔다 — 실제로 드렸으면 담당자가 켠다(고객에게 가는 글에 안 드린 것을 '전달' 이라 쓰지 않게)
   const given = (record.diagnosisGiven ?? [])
     .map((g) => ({ g, day: dayOf(g.at) }))
     .filter((x) => inRange(x.day))
     .sort((a, b) => b.g.at.localeCompare(a.g.at))[0]
   if (given) {
     const names = given.g.lines.filter((l) => l.pick).map((l) => l.label.trim()).filter(Boolean).slice(0, 3)
-    done.push(line(`맞춤 진단서 전달${names.length ? ` — 먼저 살펴볼 것: ${names.join(' · ')}` : ''}`, { date: given.day, source: { type: 'tool', id: 'diagnosis', at: given.day } }))
+    done.push(line(`맞춤 진단서 전달${names.length ? ` — 먼저 살펴볼 것: ${names.join(' · ')}` : ''}`, { on: false, date: given.day, source: { type: 'tool', id: 'diagnosis', at: given.day } }))
   }
 
   // 확보한 자금 — 한 사업 한 줄 · 입금(확정)과 선정(입금 전)을 글로 나눈다 · 합계를 만들지 않는다
@@ -316,7 +317,8 @@ export function buildReportDraft(input: {
     if (kind === 'interim') add('check', '함께 확인할 점', [], true)
   }
 
-  const doneN = done.length
+  // 요약 글의 '끝낸 일 n건' 은 켜 둔 줄만(꺼 둔 진단서 줄은 세지 않는다)
+  const doneN = done.filter((l) => l.on).length
   const nowN = now.filter((l) => !l.internal).length
   const askN = ask.length
   const range = `${md(period.from)} ~ ${md(period.to)}`

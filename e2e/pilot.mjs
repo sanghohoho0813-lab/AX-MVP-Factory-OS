@@ -795,7 +795,22 @@ try {
     const givenN = sql(`select coalesce(jsonb_array_length(payload->'diagnosisGiven'), 0) from public.operations_clients where id = '${pc}'`)
     check('팀장(D-971) 드린 기록은 업체 기록에 한 줄(같은 날 같은 방법)', givenN === '1', givenN)
     const lineP = ((await page.getByTestId('top-picks-pitch').first().innerText().catch(() => '')) ?? '').replace(/\s+/g, ' ').trim()
-    check("팀장(D-971) 업체 화면 한 줄 '오늘 진단서 드림 — ○/○ 에 반응 확인'(진짜 DB 에서 읽음)", /^오늘 진단서 드림 — \d{1,2}\/\d{1,2} 에 반응 확인$/.test(lineP), lineP)
+    check("팀장(D-971 · D-974) 업체 화면 한 줄 '오늘 진단서 (요약 복사|인쇄) — ○/○ 에 전달 · 반응 확인'(진짜 DB 에서 읽음)", /^오늘 진단서 (요약 복사|인쇄) — \d{1,2}\/\d{1,2} 에 전달 · 반응 확인$/.test(lineP), lineP)
+    // D-974 '확인함' 은 사람이 끝낸 할 일에서만 — 진짜 DB 의 끝낸 때(timestamptz)를 읽어 판단한다. 끝내면 '전달 · 반응 확인함', 다시 열면 원래 글
+    if (hasDiag) {
+      sql(`update public.ops_journal_entries set completed = true, completed_at = now() where workspace_id = '${PILOT_WS}' and client_id = '${pc}' and service_key = 'pitch:follow'`)
+      await go(page, `/ops/clients/${pc}?tab=smart`)
+      await page.getByTestId('top-picks-pitch').first().waitFor({ timeout: 10000 }).catch(() => {})
+      const lineDone = ((await page.getByTestId('top-picks-pitch').first().innerText().catch(() => '')) ?? '').replace(/\s+/g, ' ').trim()
+      check("팀장(D-974) 확인 할 일을 끝내면 — '오늘 진단서 전달 · 반응 확인함 — 그 뒤 새로 제안할 것 없음'(진짜 DB 의 끝낸 때로 읽음)", lineDone === '오늘 진단서 전달 · 반응 확인함 — 그 뒤 새로 제안할 것 없음', lineDone)
+      // 확인 할 일이 하나도 없으면(이 기능 전에 뽑은 진단서와 같은 모양) — '끝난 것' 이 아니라 '확인 기록이 없어요'
+      sql(`update public.ops_journal_entries set service_key = 'pitch:follow:off' where workspace_id = '${PILOT_WS}' and client_id = '${pc}' and service_key = 'pitch:follow'`)
+      await go(page, `/ops/clients/${pc}?tab=smart`)
+      await page.getByTestId('top-picks-pitch').first().waitFor({ timeout: 10000 }).catch(() => {})
+      const lineNone = ((await page.getByTestId('top-picks-pitch').first().innerText().catch(() => '')) ?? '').replace(/\s+/g, ' ').trim()
+      check("팀장(D-974) 확인 할 일이 없는 진단서 — '오늘 진단서 (요약 복사|인쇄) — 전달 · 반응 확인 기록이 없어요'(조용히 끝난 것으로 보이지 않음)", /^오늘 진단서 (요약 복사|인쇄) — 전달 · 반응 확인 기록이 없어요$/.test(lineNone), lineNone)
+      sql(`update public.ops_journal_entries set service_key = 'pitch:follow', completed = false, completed_at = null where workspace_id = '${PILOT_WS}' and client_id = '${pc}' and service_key = 'pitch:follow:off'`)
+    }
   }
 
   // 계약 · 수금

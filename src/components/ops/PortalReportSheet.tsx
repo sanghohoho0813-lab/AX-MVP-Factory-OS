@@ -321,6 +321,12 @@ export function PortalReportSheet({
                       />
                       {l.date && <span className="t-meta shrink-0 text-slate-500 tabular-nums">{l.date.slice(5).replace('-', '/')}</span>}
                       {l.internal && <span className="t-meta shrink-0 rounded-full bg-slate-100 px-2 py-0.5 font-semibold text-slate-600" title="직원이 적은 글이라 꺼 두었어요. 고객이 봐도 되는지 보고 켜세요.">내부 글</span>}
+                      {/* D-974 진단서 줄 — 기록이 아는 것은 인쇄 · 복사뿐이라 꺼 둔 채. 실제로 드렸으면 담당자가 켠다 */}
+                      {!l.on && l.source?.type === 'tool' && l.source.id === 'diagnosis' && (
+                        <span className="t-meta shrink-0 rounded-full bg-slate-100 px-2 py-0.5 font-semibold text-slate-600" title="진단서를 인쇄 · 복사한 기록만 있어요. 대표님께 실제로 드렸으면 켜 주세요." data-testid="report-line-confirm">
+                          드렸으면 켜기
+                        </span>
+                      )}
                       <button type="button" aria-label="이 줄 빼기" className="tap inline-flex size-9 shrink-0 items-center justify-center rounded-(--radius-control) text-slate-400 hover:bg-slate-100 hover:text-slate-700"
                         onClick={() => patch((d) => ({ ...d, sections: d.sections.map((x) => (x.key === s.key ? { ...x, lines: x.lines.filter((y) => y.id !== l.id) } : x)) }))}>
                         <Trash2 aria-hidden="true" className="size-4" />
