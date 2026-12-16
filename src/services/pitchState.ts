@@ -37,6 +37,8 @@ export const PITCH_UNCHECKED_DAYS = 30
 /** 인쇄 · 복사한 뒤 며칠 뒤에 전달 · 반응을 확인할지 — 서류 요청의 '받았는지 확인'(3일)과 같게 */
 export const PITCH_FOLLOW_DAYS = 3
 
+const CLOCK_SLACK_MS = 10 * 60_000
+
 export type PitchStage = 'fresh' | 'follow' | 'new' | 'waiting' | 'settled'
 
 /** 오늘 줄 차례 — 작을수록 먼저 */
@@ -103,28 +105,31 @@ export function pitchFollowText(picks: readonly string[]): string {
 const GRANT_FOLLOW_HEAD = '맞는 공고 안내 전달 · 반응 확인'
 const cutTitle = (t: string): string => {
   const one = t.replace(/\s+/g, ' ').trim()
-  return one.length > 30 ? `${one.slice(0, 29)}…` : one
+  return one.length > 40 ? `${one.slice(0, 39)}…` : one
 }
 
 /**
- * D-974 맞는 공고를 알린 뒤 넣을 할 일 한 줄 — 공고 이름 둘까지 + '외 n건'. 금액 · 판정은 넣지 않는다.
- * prev(열려 있는 그 할 일의 글)를 주면 앞서 알린 이름을 잇는다 — 하나씩 따로 복사해도 한 줄에 모인다(같은 이름은 한 번).
+ * D-974 맞는 공고를 알린 뒤 넣을 할 일 한 줄 — 첫 공고 이름 + '외 n건'. 금액 · 판정은 넣지 않는다.
+ * prev(열려 있는 그 할 일의 글)를 주면:
+ *   - 같은 묶음을 또 알린 것(첫 이름 · 건수가 같다 · 문구 복사 뒤 한 장 인쇄)이면 글 그대로 — 누를 때마다 건수가 불어나지 않는다.
+ *   - 다른 공고가 더해졌으면 '첫 이름 외' — 앞 묶음과 겹치는지 글만으로는 알 수 없어 건수를 세지 않는다(틀린 숫자를 적지 않는다).
+ *   - 사람이 고쳐 쓴 글(머리말이 다르다)은 덮지 않는다.
+ * 무엇을 알렸는지 전부는 그 업체 지원사업 카드의 보낸 기록에 있다.
  */
 export function grantFollowText(titles: readonly string[], prev = ''): string {
-  const tail = prev.startsWith(`${GRANT_FOLLOW_HEAD} — `) ? prev.slice(GRANT_FOLLOW_HEAD.length + 3) : ''
-  const more = /^(.*) 외 (\d+)건$/.exec(tail)
-  const names = (more ? more[1] : tail)
-    .split(' / ')
-    .map((n) => n.trim())
-    .filter(Boolean)
-  let rest = more ? Number(more[2]) : 0
-  for (const t of titles.map(cutTitle).filter(Boolean)) {
-    if (names.includes(t)) continue
-    if (names.length < 2) names.push(t)
-    else rest += 1
-  }
-  if (!names.length) return GRANT_FOLLOW_HEAD
-  return `${GRANT_FOLLOW_HEAD} — ${names.join(' / ')}${rest ? ` 외 ${rest}건` : ''}`
+  const now = [...new Set(titles.map(cutTitle).filter(Boolean))]
+  const fresh = now.length ? `${GRANT_FOLLOW_HEAD} — ${now[0]}${now.length > 1 ? ` 외 ${now.length - 1}건` : ''}` : GRANT_FOLLOW_HEAD
+  if (!prev.trim()) return fresh
+  if (prev === GRANT_FOLLOW_HEAD) return fresh
+  if (!prev.startsWith(`${GRANT_FOLLOW_HEAD} — `)) return prev
+  if (!now.length) return prev
+  const tail = prev.slice(GRANT_FOLLOW_HEAD.length + 3)
+  const counted = /^(.*) 외 (\d+)건$/.exec(tail)
+  const loose = !counted && tail.endsWith(' 외')
+  const first = counted ? counted[1] : loose ? tail.slice(0, -2) : tail
+  const had = counted ? Number(counted[2]) + 1 : loose ? Number.POSITIVE_INFINITY : 1
+  if (now[0] === first && (now.length === had || now.length === 1)) return prev
+  return `${GRANT_FOLLOW_HEAD} — ${first} 외`
 }
 
 export function needsPitchFollow(journal: readonly PitchEntry[], clientId: string, key: string = PITCH_FOLLOW_KEY): boolean {
@@ -144,6 +149,17 @@ export function pitchFollowPlan(
   const due = pitchAddDays(givenDay, PITCH_FOLLOW_DAYS)
   if (!open) return { act: 'add', due, content }
   return { act: open.dueDate === due && (open.content ?? content) === content ? 'keep' : 'move', due, content }
+}
+
+/**
+ * 사람이 전달 · 반응을 확인했나 — 인쇄 · 복사한 때(givenAt)보다 뒤에 끝낸 확인 할 일이 있을 때만(앞선 진단서의 확인은 세지 않는다).
+ * 기기마다 시계가 조금 다를 수 있어 10분까지는 같은 때로 본다(다른 기기에서 끝낸 확인이 '확인 안 함' 으로 읽히지 않게).
+ * entries 는 그 업체 · 그 종류의 줄만 넘긴다.
+ */
+export function pitchChecked(entries: readonly Pick<PitchEntry, 'completed' | 'completedAt'>[], givenAt: string): boolean {
+  const from = Date.parse(givenAt) - CLOCK_SLACK_MS
+  if (!Number.isFinite(from)) return false
+  return entries.some((e) => e.completed && !!e.completedAt && Date.parse(e.completedAt) >= from)
 }
 
 export interface PitchContext {
@@ -181,8 +197,7 @@ export function pitchStateOf(
   const open = openPitchFollows(journal, record.id)[0] ?? null
   const follow = open ? { id: open.id, dueDate: open.dueDate } : null
   // 사람이 확인했나 — 인쇄 · 복사한 때보다 뒤에 끝낸 확인 할 일이 있을 때만(앞선 진단서의 확인은 세지 않는다)
-  const givenMs = Date.parse(last.at)
-  const checked = mine.some((e) => e.completed && !!e.completedAt && Date.parse(e.completedAt) >= givenMs)
+  const checked = pitchChecked(mine, last.at)
   const when = givenOn === today ? '오늘' : md(givenOn)
   // 기록이 아는 것은 한 일뿐이다 — '드렸다' 고 쓰지 않는다
   const did = `${when} 진단서 ${last.how === 'print' ? '인쇄' : '요약 복사'}`

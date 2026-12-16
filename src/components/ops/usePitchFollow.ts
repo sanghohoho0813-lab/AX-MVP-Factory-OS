@@ -7,7 +7,7 @@
  *  - 진행 중에 또 누르면 같은 일에 합류한다 — 운영(클라우드)에서 빠르게 두 번 눌러 두 줄이 생기지 않게.
  *  - 넣지 못했으면 'failed' — 이미 있어서 안 넣은 것과 가른다(조용히 '끝남' 으로 보이지 않게 알린다).
  */
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ClientOpsRecord, DiagnosisGiven } from '../../types/clientOps'
 import type { JournalEntry } from '../../types/bridge'
 import { listJournalFor } from '../../services/journalService'
@@ -28,7 +28,11 @@ export function usePitchFollow(opts: {
   userId: string | null
   record: ClientOpsRecord
   today: string
-}): { line: PitchState | null; onFollow: (given: DiagnosisGiven) => Promise<PitchFollowResult> } {
+}): {
+  line: PitchState | null
+  /** 팀장 화면 보기에서는 없다 — 대표 이름의 할 일을 팀장 작업공간에 만들지 않는다(팀장도 대표도 평소 화면에서 못 보는 줄이 된다) */
+  onFollow: ((given: DiagnosisGiven) => Promise<PitchFollowResult>) | undefined
+} {
   const { enabled, workspaceId, userId, record, today } = opts
   const { ent } = useEntitlements()
   const usable = useCallback((key: string) => featureUsable(ent, key), [ent])
@@ -38,47 +42,54 @@ export function usePitchFollow(opts: {
   // undefined = 아직 모름(읽는 중 · 읽기 실패) — 그동안은 상태 줄을 그리지 않는다('없음' 으로 읽어 틀린 글을 보이지 않게)
   // 열린 것만이 아니라 끝낸 것까지 — 사람이 확인을 끝냈는지(끝낸 때)가 상태를 가른다
   const [mine, setMine] = useState<JournalEntry[] | undefined>(undefined)
+  // 할 일을 넣는 중 — 그동안은 줄을 그리지 않는다(기록은 남았는데 할 일은 아직이라 잠깐 '확인 기록이 없어요' 로 보이지 않게)
+  const [adding, setAdding] = useState(false)
   const [engine, setEngine] = useState<Engine | null>(null)
-  const reload = useCallback(
-    (): Promise<JournalEntry[] | undefined> => listJournalFor(workspaceId, record.id, PITCH_FOLLOW_KEY).catch(() => undefined),
-    [workspaceId, record.id],
-  )
+  // 가장 나중에 시작한 읽기의 답만 쓴다 — 먼저 시작한 읽기가 늦게 와서 새 목록을 덮지 않게
+  const seq = useRef(0)
+  const reload = useCallback(async () => {
+    const ticket = ++seq.current
+    const js = await listJournalFor(workspaceId, record.id, PITCH_FOLLOW_KEY).catch(() => undefined)
+    if (js && ticket === seq.current) setMine(js)
+  }, [workspaceId, record.id])
   useEffect(() => {
     if (!enabled || !hasGiven) return
     let alive = true
-    void reload().then((js) => {
-      if (alive && js) setMine(js)
-    })
+    void reload()
     void import('../../services/clientInsights').then((m) => {
       if (alive) setEngine(m)
     })
     return () => {
       alive = false
+      // 화면을 떠난 뒤에 온 답은 버린다
+      seq.current += 1
     }
   }, [enabled, hasGiven, reload])
 
   const onFollow = useCallback(
     async (given: DiagnosisGiven): Promise<PitchFollowResult> => {
-      const r = await ensureFollowTodo({
-        workspaceId,
-        userId,
-        clientId: record.id,
-        key: PITCH_FOLLOW_KEY,
-        day: localDateOf(given.at) || today,
-        content: pitchFollowText(given.lines.filter((l) => l.pick).map((l) => l.label)),
-      })
-      if (r.kind !== 'failed') {
-        const js = await reload()
-        if (js) setMine(js)
+      setAdding(true)
+      try {
+        const r = await ensureFollowTodo({
+          workspaceId,
+          userId,
+          clientId: record.id,
+          key: PITCH_FOLLOW_KEY,
+          day: localDateOf(given.at) || today,
+          content: pitchFollowText(given.lines.filter((l) => l.pick).map((l) => l.label)),
+        })
+        await reload()
+        return r
+      } finally {
+        setAdding(false)
       }
-      return r
     },
     [workspaceId, userId, record.id, today, reload],
   )
 
   // 상태 한 줄 — 오늘 '먼저 제안할 것' 과 같은 칩(cardRecoChips · 지원사업 공고 수는 빼고) · 같은 함수
   const line = useMemo(() => {
-    if (!enabled || !hasGiven || mine === undefined || !engine) return null
+    if (!enabled || !hasGiven || mine === undefined || adding || !engine) return null
     let chips: { key: string; label: string; tone: string }[] = []
     try {
       chips = engine.cardRecoChips(record, today, 0, usable)
@@ -86,7 +97,7 @@ export function usePitchFollow(opts: {
       return null
     }
     return pitchStateOf(record, chips, mine, today, { blind })
-  }, [enabled, hasGiven, mine, engine, record, today, usable, blind])
+  }, [enabled, hasGiven, mine, adding, engine, record, today, usable, blind])
 
-  return { line, onFollow }
+  return { line, onFollow: blind ? undefined : onFollow }
 }

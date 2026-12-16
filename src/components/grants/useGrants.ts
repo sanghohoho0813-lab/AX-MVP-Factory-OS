@@ -15,7 +15,7 @@ import { copyText, finderLink, fitSummary, grantClients, grantIndex, type GrantC
 import type { ClientOpsRecord } from '../../types/clientOps'
 import { mergeNotices, useGrantFeed } from '../../services/grants/grantFeed'
 import type { PortalClientLink } from '../../types/bridge'
-import { useIsPilot } from '../../auth/osAccess'
+import { useIsPilot, useViewingPilot } from '../../auth/osAccess'
 import { useCustomerAudience } from '../../config/customerAudience'
 import { useSenderLine } from '../layout/useCurrentUser'
 import { todayLocalDate } from '../../lib/appClock'
@@ -119,33 +119,43 @@ export function useGrantActions(o: {
   const customer = useCustomerAudience()
   const mine = useSenderLine()
   const sender = pilot && customer ? mine : brand.brandNameKo
-  // D-974 문구 복사 · 한 장 인쇄는 '알린 것' 이지 '받으신 것' 이 아니다 — 3일 뒤 '전달 · 반응 확인' 할 일 한 줄(진단서와 같은 길 · 업체마다 열린 것 하나)
-  const auth = useContext(AuthContext)
-  const userId = auth?.session?.user.id ?? null
-  /** 알린 기록을 남기고, 복사 · 인쇄면 확인 할 일까지 — 알림 띠에 붙일 한 마디를 돌려준다(없으면 '') */
   const remember = useCallback(
-    async (clientId: string, ids: string[], channel: SentChannel, extra: SentExtra = {}, titles: readonly string[] = []): Promise<string> => {
+    async (clientId: string, ids: string[], channel: SentChannel, extra: SentExtra = {}) => {
       try {
         const rec = await recordSent(workspaceId, clientId, ids, channel, extra)
         setSent((prev) => [rec, ...prev])
       } catch {
         // 보낸 기록을 못 남겨도 문구 복사는 된 것이다
       }
-      // 찾기 링크(고객이 스스로 찾는다) · 고객 화면(열어 봄이 따로 남는다)은 할 일을 만들지 않는다
-      if ((channel !== 'kakao' && channel !== 'sheet') || titles.length === 0) return ''
-      return followNote(await ensureFollowTodo({ workspaceId, userId, clientId, key: GRANT_FOLLOW_KEY, day: todayLocalDate(), content: (prev) => grantFollowText(titles, prev) }))
     },
-    [workspaceId, setSent, userId],
+    [workspaceId, setSent],
+  )
+
+  // D-974 문구 복사 · 한 장 인쇄는 '알린 것' 이지 '받으신 것' 이 아니다 — 3일 뒤 '전달 · 반응 확인' 할 일 한 줄(진단서와 같은 길 · 업체마다 열린 것 하나).
+  // 찾기 링크(고객이 스스로 찾는다) · 고객 화면(열어 봄이 따로 남는다)은 부르지 않는다.
+  const auth = useContext(AuthContext)
+  const userId = auth?.session?.user.id ?? null
+  // 대표가 팀장 화면을 볼 때는 만들지 않는다 — 대표 이름의 할 일이 팀장 작업공간에 생기면 팀장도 대표도 평소 화면에서 못 본다
+  const viewing = useViewingPilot() !== null
+  /** 복사 · 인쇄 알림과 따로 — 넣었을 때 · 기한을 옮겼을 때 · 못 넣었을 때만 한 줄 알린다(이미 있으면 조용히) */
+  const followUp = useCallback(
+    async (client: GrantClient, titles: readonly string[]) => {
+      if (viewing || titles.length === 0) return
+      const note = followNote(await ensureFollowTodo({ workspaceId, userId, clientId: client.record.id, key: GRANT_FOLLOW_KEY, day: todayLocalDate(), content: (prev) => grantFollowText(titles, prev) }))
+      if (note) toast(`${client.record.companyName} —${note.replace(/^ · /, ' ')}`)
+    },
+    [workspaceId, userId, viewing, toast],
   )
 
   const copyNotice = useCallback(
     async (client: GrantClient, match: GrantMatch) => {
       const ok = await copyText(noticeMessage({ companyName: client.record.companyName, match, sender }))
-      if (!ok) return toast('복사하지 못했습니다')
-      const note = await remember(client.record.id, [match.notice.id], 'kakao', {}, [match.notice.title])
-      toast(`${client.record.companyName} — 카톡 문구를 복사했습니다${note}`)
+      toast(ok ? `${client.record.companyName} — 카톡 문구를 복사했습니다` : '복사하지 못했습니다')
+      if (!ok) return
+      await remember(client.record.id, [match.notice.id], 'kakao')
+      await followUp(client, [match.notice.title])
     },
-    [remember, toast, sender],
+    [remember, followUp, toast, sender],
   )
 
   const copyAll = useCallback(
@@ -153,13 +163,14 @@ export function useGrantActions(o: {
       const link = pilot ? '' : finderLink(window.location.origin, client.profile)
       const text = shareMessage({ companyName: client.record.companyName, profileLine: profileLine(client.profile), matches, link, sender })
       const ok = await copyText(text)
-      if (!ok) return toast('복사하지 못했습니다')
+      toast(ok ? `${client.record.companyName} — 맞는 공고 ${matches.length}건 문구를 복사했습니다` : '복사하지 못했습니다')
+      if (!ok) return
       // 할 일 글의 공고 이름은 보낸 기록에 남기는 것과 같은 다섯 건까지
       const told = matches.slice(0, 5)
-      const note = await remember(client.record.id, told.map((m) => m.notice.id), 'kakao', {}, told.map((m) => m.notice.title))
-      toast(`${client.record.companyName} — 맞는 공고 ${matches.length}건 문구를 복사했습니다${note}`)
+      await remember(client.record.id, told.map((m) => m.notice.id), 'kakao')
+      await followUp(client, told.map((m) => m.notice.title))
     },
-    [remember, toast, pilot, sender],
+    [remember, followUp, toast, pilot, sender],
   )
 
   /** D-623 골라서 보내기 — 미리 보기 글(보내는 글과 같은 함수) */
@@ -170,26 +181,26 @@ export function useGrantActions(o: {
     async (client: GrantClient, items: readonly DigestItem[], note: string): Promise<boolean> => {
       if (items.length === 0) return false
       const ok = await copyText(digestText(client, items, note))
-      if (!ok) {
-        toast('복사하지 못했습니다')
-        return false
+      toast(ok ? `${client.record.companyName} — 공고 ${items.length}건 문구를 복사했습니다 · 보낸 기록에 남겼어요` : '복사하지 못했습니다')
+      if (ok) {
+        await remember(client.record.id, items.map((it) => it.match.notice.id), 'kakao', digestExtra(items, note))
+        // 판이 닫히는 것을 기다리게 하지 않는다 — 할 일 알림은 따로 뜬다
+        void followUp(client, items.map((it) => it.match.notice.title))
       }
-      const follow = await remember(client.record.id, items.map((it) => it.match.notice.id), 'kakao', digestExtra(items, note), items.map((it) => it.match.notice.title))
-      toast(`${client.record.companyName} — 공고 ${items.length}건 문구를 복사했습니다 · 보낸 기록에 남겼어요${follow}`)
-      return true
+      return ok
     },
-    [digestText, remember, toast],
+    [digestText, remember, followUp, toast],
   )
 
   /** D-645 대표님께 드리는 한 장 — 인쇄 창을 연 묶음을 보낸 기록에 '한 장' 으로 남긴다(문구 복사와 같은 기록 · 이름 · 의견) */
   const recordSheet = useCallback(
     async (client: GrantClient, items: readonly DigestItem[], note: string) => {
       if (items.length === 0) return
-      const follow = await remember(client.record.id, items.map((it) => it.match.notice.id), 'sheet', digestExtra(items, note), items.map((it) => it.match.notice.title))
-      // 인쇄 창을 닫은 뒤에 보인다 — 할 일을 넣었을 때 · 못 넣었을 때만(이미 있으면 조용히)
-      if (follow) toast(`${client.record.companyName} — 한 장을 인쇄 창으로 보냈어요${follow}`)
+      await remember(client.record.id, items.map((it) => it.match.notice.id), 'sheet', digestExtra(items, note))
+      // 인쇄 창을 더 늦추지 않는다(예전처럼 보낸 기록까지만 기다린다) — 할 일은 뒤에서 넣고 따로 알린다
+      void followUp(client, items.map((it) => it.match.notice.title))
     },
-    [remember, toast],
+    [remember, followUp],
   )
 
   const copyLink = useCallback(

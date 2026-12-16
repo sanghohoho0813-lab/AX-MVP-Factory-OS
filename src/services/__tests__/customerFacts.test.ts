@@ -88,7 +88,7 @@ import { looksLikeCretop, looksLikeRoster } from '../docAutoAnalyze'
 import { buildInsights, cardRecoChips, withGrantChip, insightChanges, isPick, missingForPicks, recoScore, recommendNextSteps, topPicks, type Insight } from '../clientInsights'
 import { buildDiagnosis, customerText, diagnosisKakao, diagnosisNote, givenOf, meetingFollowUp, sinceLines, withDiagnosisGiven } from '../clientDiagnosis'
 import { sortClients } from '../clientOpsSort'
-import { GRANT_FOLLOW_KEY, PITCH_FOLLOW_DAYS, PITCH_FOLLOW_KEY, PITCH_ORDER, PITCH_UNCHECKED_DAYS, grantFollowText, needsPitchFollow, openPitchFollows, pitchActionable, pitchAddDays, pitchFollowPlan, pitchFollowText, pitchStateOf } from '../pitchState'
+import { GRANT_FOLLOW_KEY, PITCH_FOLLOW_DAYS, PITCH_FOLLOW_KEY, PITCH_ORDER, PITCH_UNCHECKED_DAYS, grantFollowText, needsPitchFollow, openPitchFollows, pitchActionable, pitchAddDays, pitchChecked, pitchFollowPlan, pitchFollowText, pitchStateOf } from '../pitchState'
 import { recoRequestMessage, requestItemsFrom } from '../recoRequest'
 import { manwonText, policyDocsLine, smeConfirmed, waitingLabels, waitingNames } from '../clientInsights'
 import { loanPlan, retirePlan, salaryOrDividend, shareValueOf, viewProfile } from '../taxPlan'
@@ -472,10 +472,17 @@ const withCretop = (r: ClientOpsRecord): ClientOpsRecord => ({
     const planMove = pitchFollowPlan({ id: 't1', dueDate: '2026-12-04', content: textOne }, '2026-12-16', pitchFollowText(['정책자금', '연구소']))
     check("D-971 다시 뽑을 때 — 열린 것이 없으면 넣고(add) · 같은 기한 · 글이면 그대로(keep) · 밀린 채 다시 뽑으면 그 줄의 기한 · 글을 고친다(move — 뽑은 날 '확인할 때' 로 뜨지 않게)", planAdd.act === 'add' && planAdd.due === '2026-12-19' && planKeep.act === 'keep' && planMove.act === 'move' && planMove.due === '2026-12-19' && planMove.content.endsWith('정책자금 · 연구소') && PITCH_FOLLOW_DAYS === 3, JSON.stringify([planAdd, planKeep, planMove]))
     check("D-974 할 일 글 — '전달 · 반응 확인'(전달도 확인할 것) · 제안한 것 셋까지 · 금액 · 판정 숫자 없음 · 기한은 뽑은 날 + 3일(달 넘김)", pitchFollowText(['정책자금', '연구소', '고용지원금', '절세 설계']) === '맞춤 진단서 전달 · 반응 확인 — 제안: 정책자금 · 연구소 · 고용지원금' && pitchFollowText([]) === '맞춤 진단서 전달 · 반응 확인' && pitchAddDays('2026-12-30', 3) === '2027-01-02')
-    const gt1 = grantFollowText(['2027년 스마트공장 보급 · 확산 지원사업'])
-    const gt2 = grantFollowText(['청년 일자리 도약 장려금'], gt1)
-    const gt3 = grantFollowText(['수출 바우처', '2027년 스마트공장 보급 · 확산 지원사업', '고용 안정 장려금'], gt2)
-    check("D-974 맞는 공고 확인 할 일 글 — 이름 둘까지 + '외 n건' · 하나씩 따로 알려도 한 줄에 모인다(같은 이름은 한 번) · 긴 이름은 30자 · 금액 0", gt1 === '맞는 공고 안내 전달 · 반응 확인 — 2027년 스마트공장 보급 · 확산 지원사업' && gt2 === `${gt1} / 청년 일자리 도약 장려금` && gt3 === `${gt2} 외 2건` && grantFollowText(['수출 바우처'], gt3) === `${gt2} 외 3건` && grantFollowText(['청년 일자리 도약 장려금'], gt3) === gt3 && grantFollowText([]) === '맞는 공고 안내 전달 · 반응 확인' && grantFollowText(['가'.repeat(50)]).endsWith(`${'가'.repeat(29)}…`) && !/\d\s*(?:만|억)?\s*원/.test(gt3) && pitchFollowPlan({ id: 'g1', dueDate: '2026-12-19', content: gt1 }, '2026-12-16', grantFollowText(['2027년 스마트공장 보급 · 확산 지원사업'], gt1)).act === 'keep', JSON.stringify([gt1, gt2, gt3]))
+    const A = '2027년 스마트공장 보급 · 확산 지원사업'
+    const gt1 = grantFollowText([A])
+    const gt4 = grantFollowText([A, '청년 일자리 도약 장려금', '수출 바우처', '고용 안정 장려금'])
+    check("D-974 맞는 공고 확인 할 일 글 — 첫 이름 + '외 n건' · 긴 이름은 40자 · 같은 이름은 한 번 · 금액 0", gt1 === `맞는 공고 안내 전달 · 반응 확인 — ${A}` && gt4 === `${gt1} 외 3건` && grantFollowText([A, A]) === gt1 && grantFollowText([]) === '맞는 공고 안내 전달 · 반응 확인' && grantFollowText(['가'.repeat(50)]).endsWith(`${'가'.repeat(39)}…`) && !/\d\s*(?:만|억)?\s*원/.test(gt4), JSON.stringify([gt1, gt4]))
+    // 독립 검토: 문구 복사 뒤 같은 묶음을 한 장 인쇄하면 '외 2건 → 외 4건' 으로 불어났다 — 같은 묶음은 그대로, 다른 공고가 더해지면 세지 않는다
+    const gtMore = grantFollowText(['수출 바우처'], gt1)
+    check("D-974 같은 묶음을 또 알리면 글 그대로(누를 때마다 건수가 불어나지 않는다) · 다른 공고가 더해지면 '첫 이름 외'(겹치는지 몰라 세지 않는다) · 그 뒤로는 그대로", grantFollowText([A, '청년 일자리 도약 장려금', '수출 바우처', '고용 안정 장려금'], gt4) === gt4 && grantFollowText([A], gt4) === gt4 && grantFollowText([A], gt1) === gt1 && gtMore === `${gt1} 외` && grantFollowText(['수출 바우처'], gt4) === `${gt1} 외` && grantFollowText(['고용 안정 장려금', A], gtMore) === gtMore && grantFollowText([A], gtMore) === gtMore, JSON.stringify([gtMore, grantFollowText(['수출 바우처'], gt4)]))
+    check("D-974 이름에 ' / ' · ' 외 3건' 이 들어 있어도 또 알릴 때마다 바뀌지 않는다 · 사람이 고쳐 쓴 글은 덮지 않는다 · 머리말만 있던 글은 채운다", grantFollowText(['수출 / 물류 바우처'], grantFollowText(['수출 / 물류 바우처'])) === grantFollowText(['수출 / 물류 바우처']) && grantFollowText(['협력사 외 3건'], grantFollowText(['협력사 외 3건'], grantFollowText(['협력사 외 3건']))) === grantFollowText(['협력사 외 3건'], grantFollowText(['협력사 외 3건'])) && grantFollowText([A], '김 대표님께 공고 설명 전화') === '김 대표님께 공고 설명 전화' && grantFollowText([A], '맞는 공고 안내 전달 · 반응 확인') === gt1)
+    check('D-974 할 일 넣기 판단 — 같은 날 같은 글이면 그대로(keep) · 기한이 다르면 옮김', pitchFollowPlan({ id: 'g1', dueDate: '2026-12-19', content: gt4 }, '2026-12-16', grantFollowText([A, '청년 일자리 도약 장려금', '수출 바우처', '고용 안정 장려금'], gt4)).act === 'keep' && pitchFollowPlan({ id: 'g1', dueDate: '2026-12-10', content: gt4 }, '2026-12-16', gt4).act === 'move')
+    // 확인했나 — 한 곳(pitchChecked)에서 · 기기 시계가 10분까지 달라도 같은 때로
+    check("D-974 '확인함' 판정 한 곳 — 뽑은 뒤에 끝낸 것만 · 시계 차이 10분까지 · 끝낸 때가 없거나 뽑은 때를 못 읽으면 아님", pitchChecked([{ completed: true, completedAt: '2026-12-15T03:00:01.000Z' }], '2026-12-15T03:00:00.000Z') && pitchChecked([{ completed: true, completedAt: '2026-12-15T02:52:00.000Z' }], '2026-12-15T03:00:00.000Z') && !pitchChecked([{ completed: true, completedAt: '2026-12-15T02:40:00.000Z' }], '2026-12-15T03:00:00.000Z') && !pitchChecked([{ completed: true, completedAt: null }], '2026-12-15T03:00:00.000Z') && !pitchChecked([{ completed: false, completedAt: '2026-12-16T03:00:00.000Z' }], '2026-12-15T03:00:00.000Z') && !pitchChecked([{ completed: true, completedAt: '2026-12-16T03:00:00.000Z' }], ''))
   }
   // D-215: 직원 수를 모르면 정책자금은 1~4명(소상공인)으로 계산된다 — 가정이라고 알리고 '좋음' 으로 단정하지 않는다
   const noEmp = { ...full, employeeCount: '' } as typeof full

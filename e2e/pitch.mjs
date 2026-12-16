@@ -320,13 +320,14 @@ check("P21 오늘 — 개요에서 뽑은 업체도 '확인 날을 기다리는 
   check("P21b 확인 할 일이 없는 6일 전 진단서 — 줄에 올라온다('… 진단서 인쇄 · 6일째 — 전달 · 반응 확인 기록이 없어요' · [확인했어요] · [반응 적으러 가기])", oldRow?.stage === 'follow' && /진단서 인쇄 · 6일째 — 전달 · 반응 확인 기록이 없어요/.test(oldRow.text) && oldRow.text.includes('확인했어요') && oldRow.text.includes('반응 적으러 가기'), oldRows)
   await page.getByTestId('today-picks').scrollIntoViewIfNeeded()
   await shot(page.getByTestId('today-picks'), '7b-today-unchecked-1440')
-  await page.locator(`[data-testid="today-pick"][data-client="${target}"] [data-testid="today-pick-done"]`).click()
-  await page.waitForTimeout(900)
+  // 빠르게 두 번 눌러도 확인한 기록은 한 줄(독립 검토 — 예전에는 끝낸 할 일이 두 줄 생겼다)
+  await page.locator(`[data-testid="today-pick"][data-client="${target}"] [data-testid="today-pick-done"]`).dblclick()
+  await page.waitForTimeout(1200)
   const tOld = await toastText()
   const fOld = (await follows()).filter((e) => (e.clientId ?? e.client_id) === target)
   const rowsAfterOld = await rows()
   const restOld = flat(await page.getByTestId('today-picks-rest').innerText().catch(() => ''))
-  check("P21c [확인했어요] — 확인한 기록으로 끝낸 할 일 한 줄이 남고(열린 것 0) · 줄에서 내려가 '확인을 마친 곳' 으로", fOld.length === 1 && fOld[0].completed === true && !!(fOld[0].completedAt ?? fOld[0].completed_at) && /^맞춤 진단서 전달 · 반응 확인/.test(fOld[0].content) && tOld.includes('전달 · 반응 확인을 끝냈어요') && !rowsAfterOld.some((r) => r.id === target) && restOld.includes('확인을 마친 곳 1'), { tOld, restOld, fOld: fOld.map((e) => [e.completed, e.content]) })
+  check("P21c [확인했어요](빠르게 두 번) — 확인한 기록으로 끝낸 할 일 한 줄만 남고(열린 것 0 · 두 줄 0) · 줄에서 내려가 '확인을 마친 곳' 으로", fOld.length === 1 && fOld[0].completed === true && !!(fOld[0].completedAt ?? fOld[0].completed_at) && /^맞춤 진단서 전달 · 반응 확인/.test(fOld[0].content) && tOld.includes('전달 · 반응 확인을 끝냈어요') && !rowsAfterOld.some((r) => r.id === target) && restOld.includes('확인을 마친 곳 1'), { tOld, restOld, fOld: fOld.map((e) => [e.completed, e.content]) })
   // 한 달이 넘은 확인 기록 없는 진단서 — 줄에서는 내리되 '확인을 마친 곳' 이 아니라 따로 센다
   await page.evaluate((id) => {
     const cs = JSON.parse(localStorage.getItem('axmvp.v1.operations_clients') || '[]')

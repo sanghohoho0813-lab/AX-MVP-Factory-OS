@@ -87,7 +87,7 @@ export function TodayPicks({
         .sort(
           (a, b) =>
             PITCH_ORDER[a.pitch.stage] - PITCH_ORDER[b.pitch.stage] ||
-            Number(!a.pitch.follow) - Number(!b.pitch.follow) ||
+            (a.pitch.stage === 'follow' && b.pitch.stage === 'follow' ? Number(!a.pitch.follow) - Number(!b.pitch.follow) : 0) ||
             b.good - a.good ||
             b.score - a.score ||
             koCompare(a.c.companyName, b.c.companyName),

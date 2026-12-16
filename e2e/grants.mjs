@@ -893,13 +893,13 @@ https://www.bizinfo.go.kr/web/view.do?pblancId=PBLN_${days}`
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/d623-digest-pc.png` }).catch(() => {})
   await page.getByTestId('grant-digest-send').click()
   await page.getByTestId('client-grants').waitFor()
-  await page.waitForTimeout(400)
+  await page.waitForTimeout(700)
   const copied = await clip(page)
   check('D-623 복사된 글 = 미리 보기', copied.replace(/\s+/g, ' ').trim() === pv.replace(/\s+/g, ' ').trim(), copied.slice(0, 200))
   {
     // D-974 골라서 보낸 뒤 — 그 업체에 '전달 · 반응 확인' 할 일 한 줄 · 고른 공고 이름 둘(' / ' 로 잇는다)
     const gf = await page.evaluate(() => JSON.parse(localStorage.getItem('axmvp.v1.ops_journal_entries') ?? '[]').filter((e) => (e.serviceKey ?? e.service_key) === 'pitch:grants' && (e.clientId ?? e.client_id) === 'cli_hansol' && e.completed !== true))
-    check("D-974 골라서 보낸 뒤 — 한솔테크에 '맞는 공고 안내 전달 · 반응 확인 — A / B' 할 일 한 줄(고른 2건)", gf.length === 1 && /^맞는 공고 안내 전달 · 반응 확인 — .+ \/ .+$/.test(gf[0].content) && !/ 외 \d+건$/.test(gf[0].content), gf.map((e) => e.content))
+    check("D-974 골라서 보낸 뒤 — 한솔테크에 '맞는 공고 안내 전달 · 반응 확인 — (첫 공고) 외 1건' 할 일 한 줄(고른 2건)", gf.length === 1 && /^맞는 공고 안내 전달 · 반응 확인 — .+ 외 1건$/.test(gf[0].content), gf.map((e) => e.content))
   }
   check('D-623 보낸 뒤: 목록으로 돌아옴 · 지난번 알림 줄 · 새로 올라온 것 없음', /지난번 알림 \d+\/\d+/.test(await page.getByTestId('grant-sent-last').innerText()) && /새로 올라온 맞는 공고 없음/.test(await page.getByTestId('grant-sent-last').innerText()), await page.getByTestId('grant-sent-last').innerText())
   check('D-623 보낸 공고 줄에 "알림 보냄"', (await page.getByTestId('grant-match').filter({ hasText: '알림 보냄' }).count()) === 2)

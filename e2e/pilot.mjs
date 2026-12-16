@@ -1496,6 +1496,17 @@ try {
         await go(page, `/ops/clients/${ec2}?tab=docs`)
         const dv = await bodyText(page)
         check('L27-12b 늘 보기 동안 팀장 업체 상세 · 서류함도 열림(화면 못 찾음 0)', dv.includes('은혜테스트정밀') && !dv.includes('화면을 찾지 못했습니다') && !dv.includes('업체를 찾지 못했'), dv.slice(0, 200))
+        // D-974 대표가 팀장 화면을 볼 때 — 팀장의 확인 할 일은 RLS 로 안 보인다. '확인 기록이 없어요' 로 읽지 않고 '담당자 화면에서 보여요' 로 적는다 · 대표 이름의 확인 할 일을 팀장 작업공간에 만들지 않는다
+        await go(page, `/ops/clients/${ec2}?tab=smart`)
+        await page.getByTestId('top-picks-pitch').first().waitFor({ timeout: 10000 }).catch(() => {})
+        const blindLine = ((await page.getByTestId('top-picks-pitch').first().innerText().catch(() => '')) ?? '').replace(/\s+/g, ' ').trim()
+        check("L27-12d(D-974) 팀장이 뽑은 진단서 — 대표 화면 한 줄 '… 진단서 (요약 복사|인쇄) — 전달 · 반응 확인은 담당자 화면에서 보여요'(확인 기록 없음으로 읽지 않음)", /진단서 (요약 복사|인쇄) — 전달 · 반응 확인은 담당자 화면에서 보여요$/.test(blindLine), blindLine)
+        await page.getByTestId('top-picks-diagnosis').first().click().catch(() => {})
+        await page.getByTestId('diagnosis-kakao').waitFor({ timeout: 8000 }).catch(() => {})
+        await page.getByTestId('diagnosis-kakao').click().catch(() => {})
+        await page.waitForTimeout(1500)
+        await page.keyboard.press('Escape')
+        check('L27-12e(D-974) 대표가 팀장 화면에서 진단서 요약을 복사해도 — 팀장 작업공간에 대표 이름의 확인 할 일 0줄 · 팀장 본인 것은 그대로 1줄', sql(`select count(*) filter (where u.email <> 'pilot@e2e.kr') || '|' || count(*) filter (where u.email = 'pilot@e2e.kr') from public.ops_journal_entries j join auth.users u on u.id = j.owner_id where j.workspace_id = '${PILOT_WS}' and j.service_key like 'pitch:%'`) === '0|1')
         await go(page, '/ops/clients')
       }
       // 팀장 화면 — 맨 위 한 번 알림 → 설정 칸
