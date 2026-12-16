@@ -37,7 +37,7 @@ import {
   daySummaryText,
   hardDeadlineActions,
 } from '../dailyBriefService'
-import { EVENT_TYPE_LABEL, buildProjection, eventSummary, isOpenEvent, sortEvents, waitingDays, waitingLevel } from '../customerBridgeService'
+import { EVENT_TYPE_LABEL, answerRequest, buildProjection, closeRequestEvents, createLink, eventSummary, isOpenEvent, listEvents, listOpenRequests, listRequestsForLinks, openRequestIdsAmong, requestAnswerPath, requestIdOfEvent, resolveRequestById, seedDemoRequest, sortEvents, waitingDays, waitingLevel } from '../customerBridgeService'
 import signupSql from '../../../supabase/migrations/20260925000014_signup_event.sql?raw'
 import hardenSql from '../../../supabase/migrations/20261004000016_security_hardening.sql?raw'
 import publicLinksSql from '../../../supabase/migrations/20261005000017_public_links_hardening.sql?raw'
@@ -2538,6 +2538,40 @@ check('묶음 표시: 메뉴에 없는 주소는 없음', screenGroupForPath('/z
   check('D-309 기본 칸에 이미 번호가 있으면 옮기기 단추 없음(두 번째 번호일 수 있다)', !profileFields(filled, TODAY).find((x) => x.custom)!.moveTo)
   const plain = withCustomField(normalizeClientOps({ id: 'bz309b', companyName: 'x' } as never), { group: 'identity', label: '공장 등록번호', value: '4512-2026' })
   check('D-309 번호가 아닌 직접 만든 칸은 예전 그대로(번호 종류 없음 · 옮기기 없음)', !profileFields(plain, TODAY).find((x) => x.custom)!.numberKind && !profileFields(plain, TODAY).find((x) => x.custom)!.moveTo)
+}
+
+// D-976 고객 문의 → 답변 → 상담신청함 카드가 같이 닫힘(연습 모드 저장소 — 브라우저가 없으면 메모리)
+{
+  const ws = null
+  const a1 = await createLink(ws, { operationsClientId: 'c-ask-976', profileId: 'demo-profile:a1@ask976.test', profileEmail: 'a1@ask976.test' })
+  const a2 = await createLink(ws, { operationsClientId: 'c-ask-976', profileId: 'demo-profile:a2@ask976.test', profileEmail: 'a2@ask976.test' })
+  const q1 = seedDemoRequest(a1.id, ws)
+  const q2 = seedDemoRequest(a2.id, ws)
+  const cardOf = async (rid: string) => (await listEvents(ws)).find((e) => requestIdOfEvent(e) === rid)
+  const c1 = await cardOf(q1.id)
+  check('D-976 문의 카드 → 문의 id(고객 문의에서 온 카드만) · 답변 칸 주소', !!c1 && requestIdOfEvent(c1) === q1.id && c1.operationsClientId === 'c-ask-976' &&
+    requestIdOfEvent(ev({ id: 'x', eventType: 'customer_request_created' })) === '' && requestIdOfEvent({ eventType: 'document_uploaded', sourceType: 'portal_request', sourceId: 'z' }) === '' &&
+    requestAnswerPath('c 1', 'q/1') === '/ops/clients/c%201?tab=portal&req=q%2F1')
+  const open0 = (await listOpenRequests(ws)).filter((r) => r.id === q1.id || r.id === q2.id)
+  const both = await listRequestsForLinks(ws, [a1.id, a2.id])
+  check('D-976 답 안 한 문의 2건 · 두 계정 것을 같이 읽음(첫 계정 것만 읽지 않음) · 연결이 없으면 빈 목록', open0.length === 2 && both.filter((r) => r.id === q1.id || r.id === q2.id).length === 2 && (await listRequestsForLinks(ws, [])).length === 0)
+  await answerRequest(q1, '다음 주 화요일에 서류 검토 결과를 드릴게요.', 'answered')
+  const n1 = await closeRequestEvents(ws, q1.id)
+  const n1b = await closeRequestEvents(ws, q1.id)
+  const c1b = await cardOf(q1.id)
+  const c2 = await cardOf(q2.id)
+  check('D-976 답하면 그 문의 카드만 닫힘(1장) · 다시 불러도 0 · 다른 문의 카드는 그대로 열림', n1 === 1 && n1b === 0 && !!c1b && !isOpenEvent(c1b) && c1b.status === 'resolved' && !!c1b.handledAt && !!c2 && isOpenEvent(c2), JSON.stringify({ n1, n1b, s1: c1b?.status, s2: c2?.status }))
+  check('D-976 답한 문의는 답 안 한 목록에서 빠짐', (await listOpenRequests(ws)).every((r) => r.id !== q1.id) && (await listOpenRequests(ws)).some((r) => r.id === q2.id))
+  const r2 = await resolveRequestById(ws, q2.id)
+  const r2b = await resolveRequestById(ws, q2.id)
+  check('D-976 답변 없이 완료 = 그 문의가 해결로(답변 글 없음 · 해결한 때) · 두 번 불러도 같은 때 · 없는 id 는 null', r2?.status === 'resolved' && r2.answer === '' && !!r2.resolvedAt && r2b?.resolvedAt === r2.resolvedAt && (await resolveRequestById(ws, 'no-such')) === null && (await resolveRequestById(ws, '')) === null,
+    JSON.stringify(r2))
+  const q3 = seedDemoRequest(a1.id, ws)
+  const among = await openRequestIdsAmong(ws, [q1.id, q2.id, q3.id, 'no-such', ''])
+  check('D-976 문의 id 로 바로 묻기 — 답했거나 닫은 문의 · 없는 id 는 빠지고 아직 답 없는 것만 · 빈 목록은 빈 답', [...among].join() === q3.id && (await openRequestIdsAmong(ws, [])).size === 0, [...among])
+  const q3a = await answerRequest(q3, '이미 드린 답변', 'answered')
+  const q3b = await resolveRequestById(ws, q3.id)
+  check('D-976 답변 없이 완료는 이미 답한 문의를 건드리지 않음 — 답변 글 · 상태(답변함) · 답한 때 그대로(다른 기기에서 그 사이 단 답을 덮지 않는다)', q3b?.status === 'answered' && q3b.answer === '이미 드린 답변' && q3b.answeredAt === q3a.answeredAt && q3b.resolvedAt === null, JSON.stringify(q3b))
 }
 
 console.log(`\nmirae-os: ${passed} passed, ${failed} failed`)

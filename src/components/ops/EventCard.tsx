@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Building2, ChevronDown, ChevronUp, Link2, Plus, RotateCcw } from 'lucide-react'
+import { Building2, ChevronDown, ChevronUp, Link2, MessageSquareReply, Plus, RotateCcw } from 'lucide-react'
 import type { CustomerEvent, CustomerEventStatus } from '../../types/bridge'
 import {
   EVENT_STATUS_LABEL,
@@ -63,6 +63,22 @@ const FIELD_LABEL: Record<string, string> = {
 }
 
 /**
+ * D-976 고객 문의 카드에만 넘긴다 — 답변 칸으로 가는 길 · 아직 답이 없는지.
+ *   pending — 고객 화면에 아직 답변이 없는 것으로 읽혔다(주 단추가 [답변하러 가기] 가 된다 · 아직 못 읽었으면 false)
+ *   verify — [처리 완료] 를 누른 그 순간 다시 읽는다: true = 아직 답 없음(한 번 더 묻는다 — 카드만 닫으면 고객은 답을 못 받는다) ·
+ *            false = 답했거나 닫힌 문의(바로 닫는다) · null = 못 읽음(아무것도 하지 않는다 — 부른 쪽이 알렸다)
+ *   busy — [답변 없이 완료] 가 도는 중(이 카드의 단추를 잠근다)
+ *   onCloseWithout — [답변 없이 완료]: 그 문의를 '해결' 로 닫고 카드도 닫는다(없으면 그 단추를 그리지 않는다)
+ */
+export interface EventAnswer {
+  to: string
+  pending: boolean
+  verify: () => Promise<boolean | null>
+  busy?: boolean
+  onCloseWithout?: () => void
+}
+
+/**
  * 고객 이벤트 한 장 — 누가·무엇을·언제·연결된 고객·다음 행동.
  * 연결 전에는 [고객사와 연결] [새 고객사로 만들기], 연결 후에는 [처리 중] [처리 완료]로 좁힌다.
  */
@@ -75,7 +91,10 @@ export function EventCard({
   onStatus,
   compact = false,
   collapsible = false,
+  answer = null,
 }: {
+  /** D-976 고객 문의면 답변 칸으로 가는 길(연결된 업체가 있을 때만) */
+  answer?: EventAnswer | null
   event: CustomerEvent
   clientName: string | null
   /** D-182: 연결된 업체가 어느 쪽인지(대표 화면에서 컨설턴트 고객일 때만 '컨설턴트 고객') */
@@ -90,6 +109,22 @@ export function EventCard({
   const [fieldsOpen, setFieldsOpen] = useState(false)
   const [allOpen] = useFold('inbox.cards', false)
   const [cardOpen, setCardOpen] = useState(false)
+  // D-976 답이 없는 문의에서 [처리 완료] 를 누르면 한 번 더 묻는다(누른 순간 답이 있는지 다시 읽는 동안은 checking)
+  const [askClose, setAskClose] = useState(false)
+  const [checking, setChecking] = useState(false)
+  const locked = checking || !!answer?.busy
+  const resolve = () => {
+    if (!answer) return onStatus('resolved')
+    if (locked) return
+    setChecking(true)
+    void answer
+      .verify()
+      .then((stillOpen) => {
+        if (stillOpen === true) setAskClose(true)
+        else if (stillOpen === false) onStatus('resolved')
+      })
+      .finally(() => setChecking(false))
+  }
   const body = !collapsible || allOpen || cardOpen
   const s = eventSummary(event)
   const isDemo = event.payload.demo === true
@@ -218,17 +253,31 @@ export function EventCard({
                 </button>
               </>
             )}
+            {/* D-976 고객 문의 — 아직 답이 없으면 주 단추는 [답변하러 가기](카드만 닫으면 고객은 답을 못 받는다) */}
+            {answer?.pending && event.operationsClientId && (
+              <Link to={answer.to} data-testid="event-answer-go" className="tap t-sub inline-flex h-11 items-center gap-1 rounded-(--radius-control) border border-brand-600 bg-brand-600 px-3 font-semibold text-white hover:bg-brand-700 sm:h-10">
+                <MessageSquareReply aria-hidden="true" className="size-4" /> 답변하러 가기
+              </Link>
+            )}
             {event.operationsClientId && event.status !== 'in_progress' && (
-              <button type="button" onClick={() => onStatus('in_progress')} className="tap t-sub inline-flex h-11 items-center rounded-(--radius-control) border border-slate-200 px-3 font-medium text-slate-700 hover:bg-slate-50 sm:h-10">
+              <button type="button" disabled={locked} onClick={() => onStatus('in_progress')} className="tap t-sub inline-flex h-11 items-center rounded-(--radius-control) border border-slate-200 px-3 font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60 sm:h-10">
                 확인 · 처리 중
               </button>
             )}
             {event.operationsClientId && (
-              <button type="button" onClick={() => onStatus('resolved')} className="tap t-sub inline-flex h-11 items-center rounded-(--radius-control) border border-brand-600 bg-brand-600 px-3 font-semibold text-white hover:bg-brand-700 sm:h-10">
+              <button
+                type="button"
+                disabled={locked}
+                onClick={resolve}
+                data-testid="event-resolve"
+                className={answer?.pending
+                  ? 'tap t-sub inline-flex h-11 items-center rounded-(--radius-control) border border-slate-200 bg-white px-3 font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60 sm:h-10'
+                  : 'tap t-sub inline-flex h-11 items-center rounded-(--radius-control) border border-brand-600 bg-brand-600 px-3 font-semibold text-white hover:bg-brand-700 disabled:opacity-60 sm:h-10'}
+              >
                 처리 완료
               </button>
             )}
-            <button type="button" onClick={() => onStatus('ignored')} className="tap t-sub inline-flex h-11 items-center rounded-(--radius-control) px-3 font-medium text-slate-500 hover:bg-slate-100 sm:h-10">
+            <button type="button" disabled={locked} onClick={() => onStatus('ignored')} className="tap t-sub inline-flex h-11 items-center rounded-(--radius-control) px-3 font-medium text-slate-500 hover:bg-slate-100 disabled:opacity-60 sm:h-10">
               보류
             </button>
           </>
@@ -238,6 +287,31 @@ export function EventCard({
           </button>
         )}
       </div>
+      {open && askClose && answer && (
+        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-(--radius-control) border border-slate-200 bg-white px-3 py-2" role="group" aria-label="답변 없이 닫을지" data-testid="event-close-ask">
+          <p className="t-sub min-w-0 flex-1 basis-56 break-keep text-danger-700">고객 화면에는 아직 답변이 없어요.</p>
+          <Link to={answer.to} className="tap t-sub inline-flex min-h-10 items-center font-semibold text-brand-700 hover:underline">
+            답변하러 가기
+          </Link>
+          {answer.onCloseWithout && (
+            <button
+              type="button"
+              disabled={locked}
+              onClick={() => {
+                setAskClose(false)
+                answer.onCloseWithout?.()
+              }}
+              data-testid="event-close-without"
+              className="tap t-sub inline-flex min-h-10 items-center font-semibold text-slate-700 hover:underline"
+            >
+              답변 없이 완료
+            </button>
+          )}
+          <button type="button" onClick={() => setAskClose(false)} className="tap t-sub inline-flex min-h-10 items-center text-slate-500 hover:underline">
+            취소
+          </button>
+        </div>
+      )}
       </>
       )}
     </article>

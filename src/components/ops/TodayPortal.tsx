@@ -5,6 +5,8 @@
  * 0033 을 아직 넣지 않았거나(읽기 실패) 연습 모드면 아무것도 그리지 않는다(연습 모드에는 고객 방문 기록이 없다).
  * D-685 0034 가 있으면 '공유한 결과 자료 7일째 안 열어 보심' 줄도(없으면 그 줄만 빠진다).
  * D-689 0036 이 있으면 '추천에 관심 있다고 하셨어요 — 연락드려 주세요' 줄을 맨 앞에(연락했어요 · 안부 연락 날 뒤의 관심만 · 없으면 그 줄만 빠진다).
+ * D-976 고객이 보낸 문의에 하루 넘게 답이 없으면 '문의 n일째 답 전 — 답변해 주세요' 줄을 그다음에 · [열기] 는 그 문의 답변 칸으로.
+ *       문의는 따로 읽는다 — 문의를 못 읽으면 그 줄만 빠지고, 보고서 · 열람 기록을 못 읽어도(0033 전 · 잠깐 끊김) 문의 줄은 뜬다.
  */
 import { useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -15,7 +17,7 @@ import { contractStageOf } from '../../types/clientOps'
 import type { PortalClientLink } from '../../types/bridge'
 import { BottomSheet } from '../ui/primitives'
 import { getDataModeConfig } from '../../data/dataMode'
-import { listLinks } from '../../services/customerBridgeService'
+import { listLinks, listOpenRequests, requestAnswerPath } from '../../services/customerBridgeService'
 import { listPublishedReports, listSharedResults, listWorkspaceReceipts, resultReceiptsSince, type PortalReceipt, type SharedResult } from '../../services/portalGrowth'
 import { currentTermEnd } from '../../services/contractRenewal'
 import { followUpReportKind, hasActiveWork, portalFollowUps, type PortalFollowUp, type PortalReportKind, type PortalSeen } from '../../services/portalGrowthRules'
@@ -36,11 +38,21 @@ interface Loaded {
   interests: PortalRecoInterest[]
 }
 
+/** D-976 답을 기다리는 문의는 보고서 · 열람 기록과 따로 읽는다 — 그쪽을 못 읽어도(0033 전 · 잠깐 끊김) 문의 줄은 뜬다 */
+interface Asks {
+  links: PortalClientLink[]
+  openRequests: { id: string; linkId: string; title: string; createdAt: string }[]
+}
+
 export function usePortalFollowUps(workspaceId: string | null, clients: readonly ClientOpsRecord[], today: string): PortalFollowUp[] {
   const [data, setData] = useState<Loaded | null>(null)
+  const [asks, setAsks] = useState<Asks | null>(null)
   useEffect(() => {
     if (getDataModeConfig().mode === 'local' || !workspaceId) return
     let alive = true
+    Promise.all([listLinks(workspaceId), listOpenRequests(workspaceId)])
+      .then(([links, rs]) => alive && setAsks({ links, openRequests: rs.map((r) => ({ id: r.id, linkId: r.portalClientLinkId, title: r.title, createdAt: r.createdAt })) }))
+      .catch(() => alive && setAsks(null))
     Promise.all([listLinks(workspaceId), listPublishedReports(workspaceId), listWorkspaceReceipts(workspaceId), resultReceiptsSince()])
       .then(async ([links, reports, receipts, resultsSince]) => {
         // D-685 결과 자료는 0034 가 있을 때만 읽는다(못 읽어도 다른 줄은 그대로)
@@ -55,7 +67,24 @@ export function usePortalFollowUps(workspaceId: string | null, clients: readonly
     }
   }, [workspaceId])
   return useMemo(() => {
-    if (!data) return []
+    const openRequests = asks?.openRequests ?? []
+    if (!data) {
+      // 보고서 · 열람 기록을 못 읽었어도 답을 기다리는 문의는 알린다(그 줄만 · 다른 규칙은 예전처럼 쉰다)
+      if (!asks?.openRequests.length) return []
+      const only: PortalFollowUp[] = []
+      for (const c of clients) {
+        if (c.archivedAt) continue
+        const links = asks.links.filter((l) => l.operationsClientId === c.id)
+        if (!links.length) continue
+        only.push(
+          ...portalFollowUps(
+            { clientId: c.id, links: links.map((l) => ({ id: l.id, status: l.status, linkedAt: l.linkedAt })), homeSeen: new Map(), reports: [], reportSeen: new Set(), activeWork: false, visitsKnown: false, openRequests: openRequests.filter((r) => links.some((l) => l.id === r.linkId)) },
+            today,
+          ).filter((f) => f.rule === 'request_open'),
+        )
+      }
+      return only.sort((a, b) => b.days - a.days)
+    }
     const byClient = new Map<string, PortalClientLink[]>()
     for (const l of data.links) byClient.set(l.operationsClientId, [...(byClient.get(l.operationsClientId) ?? []), l])
     const homeSeen = new Map<string, PortalSeen>()
@@ -90,13 +119,16 @@ export function usePortalFollowUps(workspaceId: string | null, clients: readonly
             results: data.results.filter((r) => r.clientId === c.id),
             resultSeen,
             resultsSince: data.resultsSince,
+            openRequests: openRequests.filter((r) => links.some((l) => l.id === r.linkId)),
           },
           today,
         ),
       )
     }
-    return [...hot.sort((a, b) => b.days - a.days), ...out]
-  }, [data, clients, today])
+    // D-976 답을 기다리는 문의는 업체를 가리지 않고 앞쪽에(관심 있다고 하신 곳 바로 다음 · 오래 기다린 것부터) — 그 밖은 예전 그대로 업체 차례
+    const waiting = out.filter((f) => f.rule === 'request_open').sort((a, b) => b.days - a.days)
+    return [...hot.sort((a, b) => b.days - a.days), ...waiting, ...out.filter((f) => f.rule !== 'request_open')]
+  }, [data, asks, clients, today])
 }
 
 export function TodayPortal({ clients, workspaceId, today, chip = false }: { clients: ClientOpsRecord[]; workspaceId: string | null; today: string; chip?: boolean }) {
@@ -133,6 +165,8 @@ export function TodayPortal({ clients, workspaceId, today, chip = false }: { cli
 
 /** [열기] — 그 업체 고객 플랫폼 탭. 보고서를 만들라는 줄(월말 · 재계약 · 보고 공백)이면 그 종류로 보고서 창까지 바로(D-684) */
 function openPath(f: PortalFollowUp): string {
+  // D-976 답을 기다리는 문의는 그 문의의 답변 칸으로 바로
+  if (f.rule === 'request_open' && f.ref) return requestAnswerPath(f.clientId, f.ref)
   const kind = followUpReportKind(f.rule)
   return `/ops/clients/${encodeURIComponent(f.clientId)}?tab=portal${kind ? `&make=${kind}` : ''}`
 }
@@ -160,7 +194,7 @@ function PortalSheet({ items, names, onClose }: { items: PortalFollowUp[]; names
           {all ? '접기' : `${items.length - SHOW}건 더 보기`}
         </button>
       )}
-      <p className="t-meta mt-3 break-keep text-slate-500">내부에만 보여요. 고객에게 저절로 보내지 않아요 — 열어서 안내 문구를 보내거나 보고서를 만들어 주세요.</p>
+      <p className="t-meta mt-3 break-keep text-slate-500">내부에만 보여요. 고객에게 저절로 보내지 않아요 — 열어서 문의에 답하거나 · 안내 문구를 보내거나 · 보고서를 만들어 주세요.</p>
     </BottomSheet>
   )
 }

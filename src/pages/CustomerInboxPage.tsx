@@ -11,6 +11,7 @@ import { ArrangeArea, ArrangeItem } from '../components/ui/arrange'
 import { useToast } from '../components/ui/toastContext'
 import { ScrollHintRow } from '../components/ui/ScrollHintRow'
 import { EventCard } from '../components/ops/EventCard'
+import { useRequestAnswers } from '../components/ops/useRequestAnswer'
 import { LinkCustomerModal } from '../components/ops/LinkCustomerModal'
 import { listClients } from '../services/clientOpsService'
 import { CLIENT_TYPE_LABEL, clientTypeOf } from '../services/clientType'
@@ -167,6 +168,17 @@ function InboxContent({ workspaceId }: { workspaceId: string | null }) {
       showToast(cause instanceof Error ? cause.message : '저장하지 못했습니다.')
     }
   }
+  // D-976 고객 문의 카드 — 답변 칸으로 가는 길 · 답 없이 닫으면 그 문의도 '해결' 로 같이
+  const answerFor = useRequestAnswers(workspaceId, events, {
+    onClosed: useCallback(
+      (updated: CustomerEvent, text: string) => {
+        setEvents((list) => list.map((e) => (e.id === updated.id ? updated : e)))
+        showToast(text)
+      },
+      [showToast],
+    ),
+    onError: showToast,
+  })
 
   const filters: { key: Filter; label: string }[] = [
     { key: 'open', label: '열린 것' },
@@ -354,6 +366,7 @@ function InboxContent({ workspaceId }: { workspaceId: string | null }) {
                     onLink={() => setLinking({ event: e, tab: 'existing' })}
                     onCreateClient={() => setLinking({ event: e, tab: 'new' })}
                     onStatus={(status) => void setStatus(e, status)}
+                    answer={answerFor(e)}
                   />
                 </li>
               )}

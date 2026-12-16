@@ -738,16 +738,134 @@ export async function archiveUpdate(update: PortalUpdate): Promise<PortalUpdate>
 /* ------------------------------------------------------------------ */
 
 export async function listRequests(workspaceId: string | null, linkId: string): Promise<PortalRequest[]> {
-  if (isLocal()) return local.requests().filter((r) => r.portalClientLinkId === linkId).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+  return listRequestsForLinks(workspaceId, [linkId])
+}
+
+/**
+ * D-976 한 업체에 연결된 계정이 여럿이면 모든 계정의 문의를 읽는다 — 예전에는 첫 계정 것만 읽어
+ * 둘째 계정이 보낸 문의는 상담신청함 카드에만 있고 답할 곳이 없었다.
+ */
+export async function listRequestsForLinks(workspaceId: string | null, linkIds: readonly string[]): Promise<PortalRequest[]> {
+  if (!linkIds.length) return []
+  if (isLocal()) return local.requests().filter((r) => linkIds.includes(r.portalClientLinkId)).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
   if (!workspaceId) throw new Error('선택된 작업공간이 없습니다.')
   const { data, error } = await getSupabaseClient()
     .from('portal_requests')
     .select('*')
     .eq('workspace_id', workspaceId)
-    .eq('portal_client_link_id', linkId)
+    .in('portal_client_link_id', [...linkIds])
     .order('created_at', { ascending: false })
   if (error) throw error
   return (data ?? []).map((r) => requestFromRow(r as Record<string, unknown>))
+}
+
+/** D-976 아직 답을 안 한 문의(status = open) — 오늘 '고객 화면 챙길 것' · 상담신청함 카드가 같이 읽는다(읽기만) */
+export async function listOpenRequests(workspaceId: string | null): Promise<PortalRequest[]> {
+  if (isLocal()) return local.requests().filter((r) => r.status === 'open').sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+  if (!workspaceId) return []
+  const { data, error } = await getSupabaseClient()
+    .from('portal_requests')
+    .select('*')
+    .eq('workspace_id', workspaceId)
+    .eq('status', 'open')
+    .order('created_at', { ascending: true })
+    .limit(200)
+  if (error) throw error
+  return (data ?? []).map((r) => requestFromRow(r as Record<string, unknown>))
+}
+
+/**
+ * D-976 이 문의들 가운데 아직 답이 없는 것(status = open)의 id — 상담신청함 카드가 '답이 있는지' 를 물을 때 쓴다.
+ * 카드의 문의 id 로 바로 묻는다(작업공간 전체를 훑어 앞쪽 몇 건만 보고 '답 있음' 이라고 단정하지 않게).
+ */
+export async function openRequestIdsAmong(workspaceId: string | null, requestIds: readonly string[]): Promise<Set<string>> {
+  const ids = [...new Set(requestIds.filter(Boolean))]
+  if (!ids.length) return new Set()
+  if (isLocal()) return new Set(local.requests().filter((r) => r.status === 'open' && ids.includes(r.id)).map((r) => r.id))
+  if (!workspaceId) throw new Error('선택된 작업공간이 없습니다.')
+  const out = new Set<string>()
+  // 주소가 너무 길어지지 않게 80개씩
+  for (let i = 0; i < ids.length; i += 80) {
+    const { data, error } = await getSupabaseClient()
+      .from('portal_requests')
+      .select('id')
+      .eq('workspace_id', workspaceId)
+      .eq('status', 'open')
+      .in('id', ids.slice(i, i + 80))
+    if (error) throw error
+    for (const r of data ?? []) out.add(String((r as { id: unknown }).id))
+  }
+  return out
+}
+
+/** D-976 이 이벤트가 고객 문의(고객 화면 '내 요청')에서 온 것이면 그 문의 id — 아니면 '' */
+export function requestIdOfEvent(e: Pick<CustomerEvent, 'eventType' | 'sourceType' | 'sourceId'>): string {
+  return e.eventType === 'customer_request_created' && e.sourceType === 'portal_request' ? e.sourceId : ''
+}
+
+/** D-976 업체 화면 › 고객 플랫폼 탭의 그 문의 답변 칸으로 가는 주소 */
+export function requestAnswerPath(clientId: string, requestId: string): string {
+  return `/ops/clients/${encodeURIComponent(clientId)}?tab=portal&req=${encodeURIComponent(requestId)}`
+}
+
+/**
+ * D-976 문의에 답했거나 해결로 닫았으면 상담신청함의 그 카드도 같이 닫는다 — 같은 일이 두 곳에 따로 남지 않게.
+ * 닫은 카드 수를 돌려준다(이미 닫혔으면 0). 못 닫아도 답변은 그대로다 — 부른 쪽이 알린다.
+ */
+export async function closeRequestEvents(workspaceId: string | null, requestId: string): Promise<number> {
+  if (!requestId) return 0
+  if (isLocal()) {
+    const open = local.events().filter((e) => requestIdOfEvent(e) === requestId && isOpenEvent(e))
+    for (const e of open) await updateEvent(e, { status: 'resolved' })
+    return open.length
+  }
+  if (!workspaceId) return 0
+  const { data, error } = await getSupabaseClient()
+    .from('customer_events')
+    .select('*')
+    .eq('workspace_id', workspaceId)
+    .eq('event_type', 'customer_request_created')
+    .eq('source_type', 'portal_request')
+    .eq('source_id', requestId)
+  if (error) throw error
+  const open = (data ?? []).map((r) => eventFromRow(r as Record<string, unknown>)).filter(isOpenEvent)
+  for (const e of open) await updateEvent(e, { status: 'resolved' })
+  return open.length
+}
+
+/**
+ * D-976 상담신청함에서 [답변 없이 완료] — 아직 '답변 대기' 인 문의만 해결로 닫는다(고객 화면에는 '해결' 로 보인다).
+ * 이미 답했거나 닫힌 문의는 건드리지 않고 그대로 돌려준다 — 그 사이 다른 기기에서 단 답변을 덮지 않는다(상태 · 해결한 때만 고친다).
+ * 문의가 없으면 null.
+ */
+export async function resolveRequestById(workspaceId: string | null, requestId: string): Promise<PortalRequest | null> {
+  if (!requestId) return null
+  if (isLocal()) {
+    const found = local.requests().find((r) => r.id === requestId) ?? null
+    if (!found || found.status !== 'open') return found
+    return answerRequest(found, found.answer, 'resolved')
+  }
+  if (!workspaceId) throw new Error('선택된 작업공간이 없습니다.')
+  const sb = getSupabaseClient()
+  const read = async (): Promise<PortalRequest | null> => {
+    const { data, error } = await sb.from('portal_requests').select('*').eq('workspace_id', workspaceId).eq('id', requestId).limit(1)
+    if (error) throw error
+    const row = (data ?? [])[0] as Record<string, unknown> | undefined
+    return row ? requestFromRow(row) : null
+  }
+  const found = await read()
+  if (!found || found.status !== 'open') return found
+  const { data, error } = await sb
+    .from('portal_requests')
+    .update({ status: 'resolved', resolved_at: nowIso() })
+    .eq('workspace_id', workspaceId)
+    .eq('id', requestId)
+    .eq('status', 'open')
+    .select()
+  if (error) throw error
+  const row = (data ?? [])[0] as Record<string, unknown> | undefined
+  // 0줄이면 그 사이 누가 답했거나 닫았다 — 지금 상태를 다시 읽어 돌려준다
+  return row ? requestFromRow(row) : read()
 }
 
 /** D-691 작업공간 전체 고객 문의 수(설정 › 시스템 '첫 주 지켜보기') — 읽기만 · 답을 기다리는(open) 수도 */

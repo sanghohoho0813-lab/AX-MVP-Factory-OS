@@ -59,6 +59,7 @@ import { QuickCapture } from '../components/journal/QuickCapture'
 import { TodoActionSheet, TodoComposer, TodoRow, type TodoAction, type TodoDraft, type TodoEdits } from '../components/journal/TodoBoard'
 import { JournalList } from '../components/journal/JournalList'
 import { EventCard } from '../components/ops/EventCard'
+import { useRequestAnswers } from '../components/ops/useRequestAnswer'
 import { LinkCustomerModal } from '../components/ops/LinkCustomerModal'
 import { listClients, saveClient } from '../services/clientOpsService'
 import { salesActionPath, salesRecontacts, salesRisks } from '../services/salesSignals'
@@ -825,6 +826,17 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
       showToast(cause instanceof Error ? cause.message : '저장하지 못했습니다.')
     }
   }
+  // D-976 고객 문의 카드 — 답변 칸으로 가는 길(상담신청함과 같은 훅)
+  const answerFor = useRequestAnswers(workspaceId, events, {
+    onClosed: useCallback(
+      (updated: CustomerEvent, text: string) => {
+        setEvents((list) => list.map((e) => (e.id === updated.id ? updated : e)))
+        showToast(text)
+      },
+      [showToast],
+    ),
+    onError: showToast,
+  })
 
   const timeText = `${now.getFullYear()}년 ${now.getMonth() + 1}월 ${now.getDate()}일 ${WEEKDAY[now.getDay()]}요일 · ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
 
@@ -1368,6 +1380,7 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
                       onLink={() => setLinking({ event: e, tab: 'existing' })}
                       onCreateClient={() => setLinking({ event: e, tab: 'new' })}
                       onStatus={(status) => void setEventStatus(e, status)}
+                      answer={answerFor(e)}
                     />
                   </li>
                 ))}

@@ -428,7 +428,18 @@ export function portalUsage(input: { links: readonly PortalLinkLite[]; homeSeen:
   return { state: daysBetween(last, today) >= DORMANT_DAYS ? 'dormant' : 'active', lastVisit: last, firstVisit: first }
 }
 
-export type PortalFollowRule = 'invite_pending' | 'first_visit' | 'report_unseen' | 'result_unseen' | 'report_gap' | 'monthly_review' | 'renewal_report' | 'dormant' | 'reco_interest'
+export type PortalFollowRule = 'invite_pending' | 'first_visit' | 'report_unseen' | 'result_unseen' | 'report_gap' | 'monthly_review' | 'renewal_report' | 'dormant' | 'reco_interest' | 'request_open'
+
+/** D-976 고객이 보낸 문의에 며칠째 답이 없으면 챙길지(온 날은 상담신청함이 알린다 — 다음 날부터 여기에도) */
+export const REQUEST_WAIT_DAYS = 1
+
+/** D-976 아직 답을 안 한 고객 문의 한 건 — 후속 규칙에 쓰는 칸만 */
+export interface OpenRequestLite {
+  id: string
+  linkId: string
+  title: string
+  createdAt: string
+}
 
 /** D-685 공유한 결과 자료를 며칠 안 열어 보시면 챙길지 */
 export const RESULT_UNSEEN_DAYS = 7
@@ -463,6 +474,8 @@ export interface PortalFollowUp {
   clientId: string
   days: number
   text: string
+  /** D-976 [열기] 가 바로 갈 대상(문의 id) — 없으면 탭만 연다 */
+  ref?: string
 }
 
 /**
@@ -489,11 +502,35 @@ export function portalFollowUps(
     results?: readonly SharedResultLite[]
     resultSeen?: ReadonlySet<string>
     resultsSince?: string | null
+    /** D-976 이 업체 계정들이 보낸 문의 가운데 아직 답을 안 한 것(못 읽었으면 없음 — 이 규칙만 건너뛴다) */
+    openRequests?: readonly OpenRequestLite[]
   },
   today: string,
 ): PortalFollowUp[] {
   const out: PortalFollowUp[] = []
   const active = input.links.filter((l) => l.status === 'active')
+  // D-976 답을 기다리는 문의 — 지금 고객 화면을 쓰는 계정(활성 연결)이 보낸 것 · 어제까지 온 것 · 한 업체 한 줄(가장 오래 기다린 것으로)
+  if (input.openRequests?.length && active.length) {
+    const activeIds = new Set(active.map((l) => l.id))
+    const waiting = input.openRequests
+      .filter((r) => activeIds.has(r.linkId) && dayOf(r.createdAt))
+      .map((r) => ({ ...r, age: daysBetween(dayOf(r.createdAt), today) }))
+      .filter((r) => r.age >= REQUEST_WAIT_DAYS)
+      .sort((a, b) => b.age - a.age || a.id.localeCompare(b.id))
+    if (waiting.length) {
+      const top = waiting[0]
+      const title = top.title.trim()
+      const name = title.length > 18 ? `${title.slice(0, 18).trimEnd()}…` : title
+      out.push({
+        key: `${input.clientId}:request:${top.id}`,
+        rule: 'request_open',
+        clientId: input.clientId,
+        days: top.age,
+        ref: top.id,
+        text: waiting.length === 1 ? `문의${name ? ` '${name}'` : ''} ${top.age}일째 답 전 — 답변해 주세요` : `문의 ${waiting.length}건 답 전(가장 오래된 것 ${top.age}일째) — 답변해 주세요`,
+      })
+    }
+  }
   const invited = dayOf(input.invitedAt ?? '')
   if (invited && input.links.length === 0) {
     const n = daysBetween(invited, today)
@@ -571,7 +608,8 @@ export function portalFollowUps(
     }
   }
   // D-689 reco_interest(관심 있다고 하신 곳)는 portalRecoRules 가 따로 만들어 맨 앞에 둔다
-  const order: Record<PortalFollowRule, number> = { reco_interest: -1, report_unseen: 0, result_unseen: 1, renewal_report: 2, report_gap: 3, monthly_review: 4, first_visit: 5, invite_pending: 6, dormant: 7 }
+  //   D-976 답을 기다리는 문의는 그다음 — 고객이 물어 놓고 기다리는 일이 보고서 · 방문보다 먼저다
+  const order: Record<PortalFollowRule, number> = { reco_interest: -2, request_open: -1, report_unseen: 0, result_unseen: 1, renewal_report: 2, report_gap: 3, monthly_review: 4, first_visit: 5, invite_pending: 6, dormant: 7 }
   // 재계약 줄은 끝나는 날이 가까운 것(남은 날이 적은 것)이 먼저 · 그 밖은 오래된 것이 먼저
   return out.sort((a, b) => order[a.rule] - order[b.rule] || (a.rule === 'renewal_report' ? a.days - b.days : b.days - a.days))
 }

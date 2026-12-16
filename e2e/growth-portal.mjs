@@ -28,6 +28,7 @@
  *   W20 (D-690) 설정 › 시스템 켜짐 점검 — 넷 켜짐 · 첫 주 숫자 = 서버 · 0035 · 0036 되돌리면 그 둘만 꺼짐 + 할 일 한 줄 · 기록 0 · 다시 켜짐 · 팀장 0 · (D-691) 390 넘침 0
  *   W21 (D-691) 잠깐 끊김 — 보고서 · 추천 판이 사라지지 않고 '읽지 못했어요 · [다시 읽기]' → 돌아오면 다시 · 고객 화면 오류 글은 한국어(영어 원문 0)
  *   W22 (D-691) 고객 화면 390 — 홈 · 결과 탭 · 보고서 옆 넘침 0 · 대표 '고객 화면 보기' 390
+ *   W7d~j (D-976) 문의 = 상담신청함 카드 + 탭의 문의 · 이틀째 → 오늘 '문의 … 답 전' 맨 앞 → [열기] 답변 칸 · 둘째 계정 문의도 탭에 · 답변 → 카드 같이 닫힘 · [답변 없이 완료] → 문의 해결 · 카드 닫힘
  *   W13 JS 오류 0(두 앱)
  *
  *   node e2e/growth-portal.mjs [스크린샷 폴더]   (pg_ctlcluster 16 main start 먼저 · 홈페이지 저장소 ../mirae-ai-lab-homepage)
@@ -350,6 +351,68 @@ try {
   const reqText = (await op.locator('body').innerText()) ?? ''
   check('W7b 고객 문의가 이 탭의 고객 요청에', reqText.includes('보고서 문의 ·'))
   await shot(op, 'os-02-portal-seen', true)
+
+  // ---------- W7d~W7j (D-976) 고객 문의 → 답변 → 상담신청함 카드가 같이 닫힘 ----------
+  const QA1 = sql(`select id from public.portal_requests where portal_client_link_id = '${LA1}' and title like '보고서 문의 · %' limit 1`)
+  const cardOf = (rid) => sql(`select status || '|' || coalesce(operations_client_id, '') || '|' || (handled_at is not null)::text from public.customer_events where source_type = 'portal_request' and source_id = '${rid}'`)
+  check('W7d 문의가 상담신청함 카드로도 들어옴(열림 · 이 업체로 이어짐) — 같은 일이 두 곳에', ['new|growth-a|false', 'linked|growth-a|false'].includes(cardOf(QA1)), cardOf(QA1))
+  // 이틀 전에 온 문의로(다음 날부터 오늘 화면에 뜬다)
+  sql(`update public.portal_requests set created_at = now() - interval '2 days' where id = '${QA1}'`)
+  await osGo(op, '/')
+  const chipQ = op.getByTestId('today-portal-open')
+  await chipQ.waitFor({ timeout: 10000 }).catch(() => {})
+  let askRows = []
+  if (await chipQ.count()) {
+    await chipQ.click()
+    await op.getByTestId('today-portal-sheet').waitFor({ timeout: 5000 }).catch(() => {})
+    askRows = await op.getByTestId('today-portal-row').evaluateAll((els) => els.map((e) => `${e.getAttribute('data-rule')}|${e.textContent}`))
+  }
+  check("W7e 오늘 '고객 화면 챙길 것' 맨 앞 — '한빛정밀 · 문의 … 2일째 답 전 — 답변해 주세요'", (askRows[0] ?? '').startsWith('request_open|') && askRows[0].includes('한빛정밀') && askRows[0].includes('2일째 답 전') && askRows.filter((r) => r.startsWith('request_open|')).length === 1, askRows)
+  await op.waitForTimeout(500) // 판이 다 열린 뒤에 찍는다
+  await shot(op, 'os-02b-today-ask')
+  await op.locator('[data-testid="today-portal-row"][data-rule="request_open"]').getByTestId('today-portal-go').click()
+  const askFocus = op.locator('[data-testid="portal-request"][data-focus="1"]')
+  await askFocus.waitFor({ timeout: 10000 }).catch(() => {})
+  await op.waitForTimeout(400)
+  check('W7f [열기] → 그 업체 고객 플랫폼 탭의 그 문의로(강조 · 답변 칸에 커서 · 주소 값 지움)', (await askFocus.count()) === 1 && (await askFocus.getAttribute('id')) === `portal-request-${QA1}` && (await op.evaluate(() => document.activeElement?.tagName)) === 'INPUT' && !op.url().includes('req=') && ((await askFocus.getByTestId('portal-request-state').innerText()) ?? '').includes('2일째'), op.url())
+  // 둘째 계정(A2)이 보낸 문의 — 고객이 넣은 것처럼(넣으면 서버 트리거가 상담신청함 카드를 만든다)
+  const QA2 = sql(`insert into public.portal_requests (workspace_id, portal_client_link_id, request_type, title, body, created_by) select workspace_id, id, 'status', '세금계산서 발행일이 궁금합니다', '', '${CA2.id}' from public.portal_client_links where id = '${LA2}' returning id`)
+  await osGo(op, '/ops/clients/growth-a?tab=portal')
+  await op.locator(`#portal-request-${QA2}`).waitFor({ timeout: 10000 }).catch(() => {})
+  const whoQ = await op.getByTestId('portal-request-who').evaluateAll((els) => els.map((e) => e.textContent?.trim()))
+  check('W7g 둘째 계정(A2)의 문의도 이 탭에 — 예전에는 첫 계정 것만 읽었다 · 누가 보냈는지(계정 이메일)', (await op.locator(`#portal-request-${QA2}`).count()) === 1 && (await op.locator(`#portal-request-${QA1}`).count()) === 1 && whoQ.includes(CA1.email) && whoQ.includes(CA2.email), whoQ)
+  const rowQ1 = op.locator(`#portal-request-${QA1}`)
+  await rowQ1.locator('input').fill('네, 마감일을 일주일 미뤄 드릴게요. 새 일정은 보고서에 다시 적어 드리겠습니다.')
+  await rowQ1.getByTestId('portal-request-answer').click()
+  await op.waitForFunction((id) => document.getElementById(`portal-request-${id}`)?.getAttribute('data-status') === 'answered', QA1, { timeout: 10000 }).catch(() => {})
+  check('W7h 답변 → 문의 답변함(서버 · 답변 글 · 답한 때) · 상담신청함 카드도 처리 완료(닫은 때) · A2 문의 카드는 그대로 열림',
+    sql(`select status || '|' || (answer like '네, 마감일을%')::text || '|' || (answered_at is not null)::text from public.portal_requests where id = '${QA1}'`) === 'answered|true|true' && cardOf(QA1) === 'resolved|growth-a|true' && ['new|growth-a|false', 'linked|growth-a|false'].includes(cardOf(QA2)),
+    { q1: cardOf(QA1), q2: cardOf(QA2) })
+  // 고객이 실제로 부르는 고객 안전 함수로 읽는다(내부 투영 함수는 고객 권한이 없다)
+  const seenAnswer = await rest(CA1, 'portal_project', { p_link_id: LA1 })
+  const seenA2 = await rest(CA2, 'portal_project', { p_link_id: LA1 })
+  check('W7h2 고객(A1)이 읽는 내 요청에 그 답변이 보임(고객 안전 함수 200 · 답변 글 · 답변함) · 다른 계정(A2)은 A1 연결의 문의 · 답변을 못 읽음', seenAnswer.status === 200 && seenAnswer.body.includes('마감일을 일주일 미뤄') && seenAnswer.body.includes('answered') && !seenA2.body.includes('마감일을 일주일 미뤄'), { a1: seenAnswer.status, a2: seenA2.status, body: seenAnswer.body.slice(0, 160) })
+  await osGo(op, '/ops/inbox')
+  const cardQ2 = op.locator('article').filter({ hasText: '세금계산서 발행일이 궁금합니다' }).first()
+  await cardQ2.waitFor({ timeout: 10000 }).catch(() => {})
+  const tgl = cardQ2.getByTestId('event-toggle')
+  if ((await tgl.count()) && (await tgl.getAttribute('aria-expanded')) !== 'true') await tgl.click()
+  await cardQ2.getByTestId('event-answer-go').waitFor({ timeout: 8000 }).catch(() => {})
+  const goHref = (await cardQ2.getByTestId('event-answer-go').getAttribute('href').catch(() => '')) ?? ''
+  const q1Cards = await op.locator('article').filter({ hasText: '보고서 문의 ·' }).count()
+  check('W7i 상담신청함 — A2 문의 카드에 [답변하러 가기](그 문의 주소) · 답한 A1 문의 카드는 열린 목록에서 빠짐', goHref.includes('/ops/clients/growth-a') && goHref.includes(`req=${QA2}`) && q1Cards === 0, { goHref, q1Cards })
+  await cardQ2.getByTestId('event-resolve').click()
+  await cardQ2.getByTestId('event-close-ask').waitFor({ timeout: 5000 }).catch(() => {})
+  check("W7i2 [처리 완료] → 바로 닫히지 않고 '고객 화면에는 아직 답변이 없어요'", ((await cardQ2.getByTestId('event-close-ask').innerText().catch(() => '')) ?? '').includes('아직 답변이 없어요') && ['new|growth-a|false', 'linked|growth-a|false', 'in_progress|growth-a|false'].includes(cardOf(QA2)), cardOf(QA2))
+  await shot(op, 'os-02c-inbox-ask')
+  await cardQ2.getByTestId('event-close-without').click()
+  await op.waitForTimeout(1200)
+  check('W7j [답변 없이 완료] → 문의 해결(서버 · 답변 글 없음 · 해결한 때) · 카드 처리 완료 — 두 곳이 같이 · 답을 기다리는 문의 0',
+    sql(`select status || '|' || coalesce(answer, '') || '|' || (resolved_at is not null)::text from public.portal_requests where id = '${QA2}'`) === 'resolved||true' && cardOf(QA2) === 'resolved|growth-a|true' && sql(`select count(*) from public.portal_requests where status = 'open'`) === '0',
+    { q2: cardOf(QA2) })
+  // 다음 단계(W8 정정)는 고객 플랫폼 탭에서 이어진다
+  await osGo(op, '/ops/clients/growth-a?tab=portal')
+  await op.getByTestId('report-row').first().waitFor({ timeout: 10000 })
 
   // ---------- W8 정정 ----------
   await op.getByTestId('report-row').first().getByTestId('report-correct').click()

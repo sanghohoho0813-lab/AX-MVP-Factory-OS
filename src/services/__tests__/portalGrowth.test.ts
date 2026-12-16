@@ -9,6 +9,7 @@
  *       [재계약했어요] 새 기간 · 두 번 눌러도 한 번 · 문구 · 재계약 전 연간 보고 줄(보고 공백 · 월말 줄 대신) · [열기] 종류 · 계약 완료 기간
  *  RES: (D-685) 공유한 결과 자료 7일 안 열어 봄 — 6일 0 · 7일 한 줄 · 여럿이면 한 줄 n개 · 누구라도 열면 빠짐 · 기록 전 공유는 안 셈 · 멈춘 연결 0 ·
  *       0034 없으면(since 없음) 0 · 연습 모드 0 · 시각 모양 달라도 · 차례 · [열기] 는 탭만 · 열람 종류 읽기(모르는 종류 건너뜀)
+ *  ASK: (D-976) 답을 기다리는 고객 문의 — 온 날 0 · 다음 날부터 한 줄 · 여럿이면 한 줄 n건 · 멈춘 연결 0 · 둘째 계정 · 못 읽으면 0 · 맨 앞 차례 · [열기] 가 갈 문의
  *  NEW: (D-686) 고객 화면 '새 결과 자료'(대표 고객 화면 보기 = 서버 0035 와 같은 규칙) — 그 계정 연결만 · 기록 전 공유 아님 · 그 계정이 열면 빠짐 · 다른 계정이 연 것은 안 셈
  *  REC: (D-689) 담당자가 고른 추천 — 공고 후보(맞음 · 확인 필요만 · 닫힌 것 0 · 금액 글 0 · 근거 한 줄 · 마감 · http 주소만) · 먼저 제안할 것 후보(금액 0) ·
  *       이미 올린 것 표시 · 금액 · 점수 막기 · 마감 글 · 관심 후속 줄(연락한 날 뒤만 · 한 업체 한 줄 · 내린 추천 0 · 맨 앞) · 꺼짐 알아보기
@@ -38,7 +39,7 @@ import {
 import { growthErrorText, isGrowthOff, reportCustomerUrl } from '../portalGrowth'
 import { contractEndText, currentTermEnd, endAfterYears, renewalDefaultEnd, renewalState, renewalYears, withRenewal } from '../contractRenewal'
 import { careList, careMessage, careSnoozeUntil, withCareContactFor } from '../clientCare'
-import { RESULT_UNSEEN_DAYS, followUpReportKind, newResultIds, periodLabelFor, type SharedResultLite } from '../portalGrowthRules'
+import { REQUEST_WAIT_DAYS, RESULT_UNSEEN_DAYS, followUpReportKind, newResultIds, periodLabelFor, type OpenRequestLite, type SharedResultLite } from '../portalGrowthRules'
 import { withContractClose } from '../salesContract'
 import { RECO_LIMIT, amountIn, cleanLink, grantCandidates, pendingInterests, recoDeadlineText, recoInputProblem, recoInterestFollowUps, refKey, taskCandidates } from '../portalRecoRules'
 import { isRecoOff, recoErrorText } from '../portalReco'
@@ -291,6 +292,28 @@ check('RES-08 긴 제목은 18자에서 … · 차례는 보고서 안 열어 �
   return r[0].rule === 'report_unseen' && r[1].rule === 'result_unseen' && r[1].text.includes("'2026년 하반기 기업부설연구소…'")
 })())
 check('RES-09 [열기] 는 탭만(보고서 창 아님)', followUpReportKind('result_unseen') === null)
+
+// ---------------- D-976 답을 기다리는 고객 문의 ----------------
+const ask = (id: string, createdAt: string, linkId = 'l1', title = '보고서 문의 · 11월 경과 보고'): OpenRequestLite => ({ id, linkId, title, createdAt })
+const askOfRule = (x: ReturnType<typeof portalFollowUps>) => x.filter((f) => f.rule === 'request_open')
+check('ASK-01 온 날은 0(상담신청함이 알린다) · 다음 날부터 한 줄 — 제목 · 날 수 · 열쇠 · [열기] 가 갈 문의 id',
+  REQUEST_WAIT_DAYS === 1 && askOfRule(rsf({ openRequests: [ask('q1', '2026-11-27T01:00:00Z')] })).length === 0 &&
+  (() => { const r = askOfRule(rsf({ openRequests: [ask('q1', '2026-11-26T01:00:00Z')] })); return r.length === 1 && r[0].key === 'c1:request:q1' && r[0].ref === 'q1' && r[0].days === 1 && r[0].text === "문의 '보고서 문의 · 11월 경과 보고' 1일째 답 전 — 답변해 주세요" })(),
+  rsf({ openRequests: [ask('q1', '2026-11-26T01:00:00Z')] }))
+check('ASK-02 여럿이면 한 업체 한 줄 — 건수 · 가장 오래 기다린 날 수 · 그 문의로 열림', (() => { const r = askOfRule(rsf({ openRequests: [ask('q2', '2026-11-25T01:00:00Z'), ask('q1', '2026-11-20T01:00:00Z'), ask('q3', '2026-11-27T01:00:00Z')] })); return r.length === 1 && r[0].text === '문의 2건 답 전(가장 오래된 것 7일째) — 답변해 주세요' && r[0].ref === 'q1' && r[0].key === 'c1:request:q1' })())
+check('ASK-03 멈춘 · 끊은 연결이 보낸 문의는 안 셈 · 다른 활성 연결 것은 셈(둘째 계정)', askOfRule(rsf({ links: [L('l1', 'paused')], openRequests: [ask('q1', '2026-11-20T01:00:00Z')] })).length === 0 &&
+  askOfRule(rsf({ links: [L('l1', 'revoked'), L('l2', 'active')], homeSeen: seen({ l2: { first: '2026-10-02T00:00:00Z', last: '2026-11-26T00:00:00Z' } }), openRequests: [ask('q1', '2026-11-20T01:00:00Z', 'l1'), ask('q2', '2026-11-22T01:00:00Z', 'l2')] })).map((f) => f.ref).join() === 'q2')
+check('ASK-04 못 읽음(없음) · 빈 목록 → 0 · 다른 줄은 그대로', askOfRule(rsf({})).length === 0 && askOfRule(rsf({ openRequests: [] })).length === 0 &&
+  rules(rsf({ reports: [rep('r1', '2026-11-20T03:00:00Z')], reportSeen: new Set() })) === 'report_unseen')
+check('ASK-05 차례 — 답을 기다리는 문의가 보고서 안 열어 봄 · 결과 자료보다 먼저', (() => {
+  const r = rsf({ openRequests: [ask('q1', '2026-11-25T01:00:00Z')], reports: [rep('r1', '2026-11-20T03:00:00Z')], reportSeen: new Set(), results: [sr('d1', '2026-11-10T03:00:00Z')] })
+  return rules(r) === 'request_open,report_unseen,result_unseen'
+})())
+check('ASK-06 연습 모드(방문 모름)에서도 문의는 셈 — 문의는 방문 기록이 아니다 · 긴 제목은 18자에서 … · 빈 제목이면 따옴표 없이',
+  askOfRule(rsf({ visitsKnown: false, openRequests: [ask('q1', '2026-11-25T01:00:00Z')] })).length === 1 &&
+  askOfRule(rsf({ openRequests: [ask('q1', '2026-11-25T01:00:00Z', 'l1', '지난주에 보낸 서류가 잘 들어갔는지와 다음 단계가 궁금합니다')] }))[0].text.includes("'지난주에 보낸 서류가 잘 들어갔는…'") &&
+  askOfRule(rsf({ openRequests: [ask('q1', '2026-11-25T01:00:00Z', 'l1', '  ')] }))[0].text === '문의 2일째 답 전 — 답변해 주세요')
+check('ASK-07 [열기] 는 보고서 창이 아니다 · 날짜를 못 읽는 문의는 건너뜀', followUpReportKind('request_open') === null && askOfRule(rsf({ openRequests: [ask('q1', '')] })).length === 0)
 
 // ---------------- D-686 고객 화면 '새 결과 자료' ----------------
 const NR = [sr('d1', '2026-11-20T03:00:00Z', 'document', 'l1'), sr('u1', '2026-11-21T03:00:00Z', 'result', 'l1'), sr('d0', '2026-10-20T03:00:00Z', 'document', 'l1'), sr('d2', '2026-11-22T03:00:00Z', 'document', 'l2')]

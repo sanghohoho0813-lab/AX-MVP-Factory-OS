@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { localDateOf, todayLocalDate } from '../../lib/appClock'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useCustomerViewAllowed } from '../../pages/customerViewAccess'
@@ -13,7 +13,8 @@ import { Button } from '../ui/Button'
 import { HelpHeading } from '../ui/fold'
 import { Modal } from '../ui/Modal'
 import { useToast } from '../ui/toastContext'
-import { EventCard } from './EventCard'
+import { EventCard, type EventAnswer } from './EventCard'
+import { errorText } from '../../lib/errorText'
 import { PublishUpdateModal } from './PublishUpdateModal'
 import {
   DOCUMENT_STATUS_LABEL,
@@ -23,16 +24,21 @@ import {
   UPDATE_CATEGORY_LABEL,
   answerRequest,
   archiveUpdate,
+  closeRequestEvents,
   createLink,
   eventSummary,
   findProfileByEmail,
+  isOpenEvent,
   listDocuments,
   listEvents,
   listLinksForClient,
-  listRequests,
+  listRequestsForLinks,
   listUpdates,
+  openRequestIdsAmong,
   previewProjection,
+  requestAnswerPath,
   requestDocument,
+  requestIdOfEvent,
   reviewDocument,
   seedDemoRequest,
   seedDemoUpload,
@@ -135,9 +141,10 @@ export function PortalTab({
       const ev = await listEvents(workspaceId)
       setEvents(ev.filter((e) => e.operationsClientId === record.id || (active && e.portalClientLinkId === active.id)))
       if (active) {
+        // D-976 문의는 이 업체에 연결된 모든 계정 것을 읽는다(멈춘 · 끊은 연결 것도 — 상담신청함 카드에서 넘어왔을 때 답할 곳이 없으면 안 된다)
         const [u, r, d] = await Promise.all([
           listUpdates(workspaceId, active.id),
-          listRequests(workspaceId, active.id),
+          listRequestsForLinks(workspaceId, ls.map((l) => l.id)),
           listDocuments(workspaceId, active.id),
         ])
         setUpdates(u)
@@ -188,6 +195,38 @@ export function PortalTab({
       return n
     }, { replace: true })
   }, [makeParam, loading, growth.off, readOnly, setSearchParams])
+
+  // D-976 상담신청함 카드 · 오늘 '고객 화면 챙길 것' 의 [답변하러 가기](?req=문의 id) — 다 읽은 뒤 그 문의로 내려가 답변 칸에 커서를 둔다 · 주소 값은 지운다
+  //   내려가는 것은 들어온 그때 한 번만 — 그 뒤 이 탭을 다시 읽을 때마다(다른 단추를 누를 때마다) 화면을 끌고 가지 않는다
+  const reqParam = searchParams.get('req')
+  const [reqFocus, setReqFocus] = useState('')
+  const reqJump = useRef('')
+  const [reqTick, setReqTick] = useState(0)
+  useEffect(() => {
+    if (!reqParam || loading) return
+    reqJump.current = reqParam
+    setReqFocus(reqParam)
+    setReqTick((n) => n + 1)
+    setSearchParams((p) => {
+      const n = new URLSearchParams(p)
+      n.delete('req')
+      return n
+    }, { replace: true })
+  }, [reqParam, loading, setSearchParams])
+  useEffect(() => {
+    const id = reqJump.current
+    if (!id) return
+    const row = document.getElementById(`portal-request-${id}`)
+    reqJump.current = ''
+    if (!row) {
+      // 막다른 길로 두지 않는다 — 이미 지워졌거나 이 업체의 문의가 아닐 때
+      setReqFocus('')
+      showToast('그 문의를 이 화면에서 찾지 못했어요 — 이미 지워졌을 수 있어요.')
+      return
+    }
+    row.scrollIntoView({ block: 'center' })
+    row.querySelector<HTMLInputElement>('input')?.focus({ preventScroll: true })
+  }, [reqTick, requests, showToast])
 
   /** 됐으면 true. 도는 동안에는 같은 단추를 다시 못 누른다(D-120 — 두 번 눌러 두 번 요청되던 것) */
   const [running, setRunning] = useState(false)
@@ -261,10 +300,11 @@ export function PortalTab({
               results: resultInfo.items,
               resultSeen: new Set(growth.receipts.filter((r) => r.itemKind === 'document' || r.itemKind === 'result').map((r) => r.itemId)),
               resultsSince: resultInfo.since,
+              openRequests: requests.filter((r) => r.status === 'open').map((r) => ({ id: r.id, linkId: r.portalClientLinkId, title: r.title, createdAt: r.createdAt })),
             },
             today,
           ),
-    [growth, linkLites, homeSeen, record, today, isLocal, resultInfo],
+    [growth, linkLites, homeSeen, record, today, isLocal, resultInfo, requests],
   )
   const inviteText = portalInviteText({
     who: record.representativeName ? `${record.representativeName} 대표님` : `${record.companyName} 담당자님`,
@@ -282,6 +322,59 @@ export function PortalTab({
 
   const docOptions = useMemo(() => DOCUMENTS.filter((d) => d.needsFile), [])
   const openRequests = requests.filter((r) => r.status === 'open' || r.status === 'answered')
+  /**
+   * D-976 문의에 답하거나 해결로 닫으면 상담신청함의 그 카드도 같이 닫는다(같은 일이 두 곳에 따로 남지 않게).
+   * 답변은 저장됐는데 카드를 못 닫았으면 그렇다고 알린다 — 답변까지 실패한 것처럼 말하지 않는다.
+   */
+  const reply = async (r: PortalRequest, status: 'answered' | 'resolved', opts: { withoutDraft?: boolean } = {}) => {
+    // [답변 없이 완료] 는 쓰다 만 글을 고객에게 내보내지 않는다 — 이미 저장된 답변만 그대로 둔다
+    const text = opts.withoutDraft ? r.answer : (answerDraft[r.id] ?? r.answer).trim()
+    if (status === 'answered' && !text) {
+      showToast('고객에게 보일 답변을 적어 주세요.')
+      return
+    }
+    let cardLeft = false
+    const ok = await run(async () => {
+      await answerRequest(r, text, status)
+      try {
+        await closeRequestEvents(workspaceId, r.id)
+      } catch {
+        cardLeft = true
+      }
+    })
+    if (!ok) return
+    if (!opts.withoutDraft)
+      setAnswerDraft((d) => {
+        const n = { ...d }
+        delete n[r.id]
+        return n
+      })
+    // 강조는 그 문의를 처리할 때까지만
+    setReqFocus((cur) => (cur === r.id ? '' : cur))
+    const done = status === 'answered' ? '답변을 보냈습니다.' : opts.withoutDraft ? '답변 없이 해결로 표시했습니다.' : '해결로 표시했습니다.'
+    showToast(cardLeft ? `${done} 상담신청함의 카드는 닫지 못했어요 — 상담신청함에서 [처리 완료] 를 눌러 주세요.` : done)
+  }
+  const askDays = (r: PortalRequest) => (r.status === 'open' ? daysBetween(localDateOf(r.createdAt), today) : 0)
+  /** 이 탭 아래 '상담신청 · 요청' 카드도 같은 길 — 문의 카드면 위의 그 문의 답변 칸으로 · 답 없이 닫으면 문의도 해결로(쓰다 만 글은 내보내지 않는다) */
+  const eventAnswer = (e: CustomerEvent): EventAnswer | null => {
+    const rid = requestIdOfEvent(e)
+    const r = rid ? requests.find((x) => x.id === rid) : undefined
+    if (!r || !isOpenEvent(e)) return null
+    return {
+      to: requestAnswerPath(record.id, r.id),
+      pending: r.status === 'open',
+      busy: running,
+      verify: async () => {
+        try {
+          return (await openRequestIdsAmong(workspaceId, [r.id])).has(r.id)
+        } catch (cause) {
+          showToast(errorText(cause, '문의에 답변이 있는지 읽지 못했어요 — 잠시 뒤 다시 눌러 주세요.'))
+          return null
+        }
+      },
+      onCloseWithout: readOnly ? undefined : () => void reply(r, 'resolved', { withoutDraft: true }),
+    }
+  }
   const published = updates.filter((u) => u.status === 'published')
 
   if (notReady) {
@@ -600,11 +693,32 @@ export function PortalTab({
             ) : (
               <ul className="mt-3 flex flex-col gap-3">
                 {requests.map((r) => (
-                  <li key={r.id} className="rounded-(--radius-card) border border-slate-200 p-3">
+                  <li
+                    key={r.id}
+                    id={`portal-request-${r.id}`}
+                    className={`rounded-(--radius-card) border p-3 ${reqFocus === r.id ? 'border-brand-500' : 'border-slate-200'}`}
+                    data-testid="portal-request"
+                    data-status={r.status}
+                    data-focus={reqFocus === r.id ? '1' : undefined}
+                  >
                     <div className="flex flex-wrap items-center gap-2 text-[0.875rem]">
                       <span className="rounded-full bg-slate-100 px-2 py-0.5 font-medium text-slate-600">{REQUEST_TYPE_LABEL[r.requestType]}</span>
-                      <span className="text-slate-500">{REQUEST_STATUS_LABEL[r.status]}</span>
+                      <span className={askDays(r) >= 1 ? 'font-semibold text-danger-700' : 'text-slate-500'} data-testid="portal-request-state">
+                        {REQUEST_STATUS_LABEL[r.status]}
+                        {askDays(r) >= 1 ? ` · ${askDays(r)}일째` : ''}
+                      </span>
                       <span className="text-slate-400">{activityTimeText(r.createdAt)}</span>
+                      {/* 연결 계정이 여럿이면 어느 계정이 보냈는지 · 끊은 연결이면 그렇다고(그 계정은 답변을 못 본다) */}
+                      {(() => {
+                        const l = links.find((x) => x.id === r.portalClientLinkId)
+                        if (links.length <= 1 && l?.status !== 'revoked') return null
+                        return (
+                          <span className="text-slate-500" data-testid="portal-request-who">
+                            {(l && emailOf(l)) || '고객 계정'}
+                            {l?.status === 'revoked' ? ' · 끊은 연결' : ''}
+                          </span>
+                        )
+                      })()}
                     </div>
                     <p className="mt-1 text-[1rem] font-semibold text-slate-900">{r.title}</p>
                     {r.body && <p className="text-[0.9375rem] break-keep whitespace-pre-wrap text-slate-600">{r.body}</p>}
@@ -622,10 +736,10 @@ export function PortalTab({
                           aria-label="답변"
                           className="min-w-0 flex-1 rounded-(--radius-control) border border-slate-300 px-3 py-2 text-[0.9375rem] focus:border-brand-500 focus:outline-none"
                         />
-                        <Button variant="primary" size="sm" onClick={() => void run(() => answerRequest(r, answerDraft[r.id] ?? r.answer, 'answered'), '답변을 보냈습니다.')}>
+                        <Button variant="primary" size="sm" disabled={running} onClick={() => void reply(r, 'answered')} data-testid="portal-request-answer">
                           답변
                         </Button>
-                        <Button variant="secondary" size="sm" onClick={() => void run(() => answerRequest(r, answerDraft[r.id] ?? r.answer, 'resolved'), '해결로 표시했습니다.')}>
+                        <Button variant="secondary" size="sm" disabled={running} onClick={() => void reply(r, 'resolved')} data-testid="portal-request-resolve">
                           해결
                         </Button>
                       </div>
@@ -692,6 +806,7 @@ export function PortalTab({
                   onLink={() => undefined}
                   onCreateClient={() => undefined}
                   onStatus={(status) => void run(() => updateEvent(e, { status }))}
+                  answer={eventAnswer(e)}
                 />
               </li>
             ))}
