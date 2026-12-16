@@ -402,8 +402,11 @@ export function TodoActionSheet({
   onPick,
   onSave,
   onOpenClient,
+  onReply,
   onClose,
 }: {
+  /** D-975 제안(진단서 · 맞는 공고) 확인 할 일일 때만 — 들은 반응을 남기는 창으로(없으면 단추를 그리지 않는다) */
+  onReply?: () => void
   entry: JournalEntry
   clientName?: string
   /** 업체를 바꿀 수 있게 — 없으면 업체 칸을 숨긴다 */
@@ -654,6 +657,22 @@ export function TodoActionSheet({
 
         <div className="flex flex-col gap-1.5" data-testid="todo-actions">
           <span className="t-sub font-medium text-slate-700">어떻게 할까요?{dirty ? ' (누르면 고친 내용도 함께 저장)' : ''}</span>
+          {/* D-975 확인 할 일 — 끝내기 전에 들은 반응(관심 있음 · 보류 · 필요 없음 · 아직 전달 전)과 다음 할 일을 남기는 길 */}
+          {onReply && !doneNow && (
+            <button
+              type="button"
+              // 고친 칸이 있으면 다른 나가는 길처럼 먼저 묻는다(고친 기한 · 업체가 조용히 버려지지 않게)
+              onClick={() => requestClose({ run: onReply, label: '반응 남기기', what: '반응 남기기' })}
+              data-testid="todo-reply"
+              data-guide="fn-pitch-reply"
+              className="tap flex min-h-14 min-w-0 items-center gap-2 rounded-(--radius-control) border border-slate-200 bg-white px-3 py-2.5 text-left hover:bg-slate-50"
+            >
+              <span className="min-w-0 flex-1">
+                <span className="t-body block font-semibold text-brand-700">반응 남기기</span>
+                <span className="t-meta block break-keep text-slate-500">들은 반응 · 다음 할 일까지 적고 끝내요</span>
+              </span>
+            </button>
+          )}
           {overdue && statusBtn('today', '오늘 할 일로 바꾸기', `기한을 오늘로 (지금 ${entry.dueDate})`)}
           {/* D-752 매일 고정은 '아직 · 오늘 함' — 내일 다시 나오니 미루기가 없다 */}
           <div className="grid grid-cols-2 gap-1.5">

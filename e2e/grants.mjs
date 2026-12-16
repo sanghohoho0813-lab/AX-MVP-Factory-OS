@@ -254,6 +254,41 @@ let finderLink = ''
   }
   await page.keyboard.press('Escape')
 
+  // D-975 확인 날이 되면 — 오늘 할 일의 그 줄을 눌러 [반응 남기기]: 들은 반응 + 다음 할 일까지 적고 끝낸다(진단서와 같은 창 · 같은 저장 길)
+  {
+    const d = new Date()
+    const ymd = (n) => new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate() + n)).toISOString().slice(0, 10)
+    await page.evaluate((day) => {
+      const all = JSON.parse(localStorage.getItem('axmvp.v1.ops_journal_entries') ?? '[]')
+      for (const e of all) if ((e.serviceKey ?? e.service_key) === 'pitch:grants' && (e.clientId ?? e.client_id) === 'cli_mirae') e.dueDate = day
+      localStorage.setItem('axmvp.v1.ops_journal_entries', JSON.stringify(all))
+    }, ymd(0))
+    await page.goto(BASE + '/', { waitUntil: 'networkidle' })
+    await page.waitForTimeout(800)
+    await page.locator('#today-todo-card').getByText('맞는 공고 안내 전달 · 반응 확인').first().click()
+    await page.getByTestId('todo-reply').waitFor({ timeout: 8000 }).catch(() => {})
+    check('D-975 오늘 할 일의 공고 확인 줄을 누르면 — 창에 [반응 남기기](끝내기 · 미루기 단추는 그대로 넷)', (await page.getByTestId('todo-reply').count()) === 1 && (await page.getByTestId('todo-actions').locator('[data-todo-action]').count()) === 4)
+    await page.getByTestId('todo-reply').click()
+    await page.getByTestId('pitch-reply-sheet').waitFor({ timeout: 8000 })
+    const what = (await page.getByTestId('pitch-reply-what').innerText()).replace(/\s+/g, ' ').trim()
+    await page.locator('[data-testid="pitch-reply-choice"][data-reply="yes"]').click()
+    const nextText = await page.getByTestId('pitch-reply-next-text').inputValue()
+    check("D-975 반응 남기기 창(공고) — '맞는 공고 안내 · 공고: (이름)' · '관심 있음' 이면 '(이름) 신청 준비 — 자격 · 서류 확인' 이 채워짐 · 할 일 창은 닫힘", what.startsWith('맞는 공고 안내 · 공고: ') && /신청 준비 — 자격 · 서류 확인$/.test(nextText) && (await page.getByTestId('todo-actions').count()) === 0, { what, nextText })
+    // 다음 할 일의 날을 '오늘' 로 고른다(칩) — 아래에서 오늘 할 일 목록의 그 줄을 눌러 본다
+    await page.locator('[data-testid="pitch-reply-day"][data-days="0"]').click()
+    await page.getByTestId('pitch-reply-save').click()
+    await page.waitForTimeout(1100)
+    const js = await page.evaluate(() => JSON.parse(localStorage.getItem('axmvp.v1.ops_journal_entries') ?? '[]').filter((e) => (e.clientId ?? e.client_id) === 'cli_mirae'))
+    const key = (k) => js.filter((e) => (e.serviceKey ?? e.service_key) === k)
+    const toast = (await page.locator('[role="status"], [data-testid="toast"]').allInnerTexts().catch(() => [])).join(' | ').replace(/\s+/g, ' ')
+    check("D-975 저장 — 공고 확인 할 일 끝 · 반응 메모 한 줄('맞는 공고 안내 반응 — 관심 있음 · 공고: …' · 금액 0) · 다음 할 일 한 줄(고른 날 = 오늘) · 알림", key('pitch:grants').length === 1 && key('pitch:grants')[0].completed === true && key('pitch:reply').length === 1 && /^맞는 공고 안내 반응 — 관심 있음 · 공고: .+/.test(key('pitch:reply')[0].content) && !/\d\s*(?:만|억)\s*원/.test(key('pitch:reply')[0].content) && key('pitch:next').length === 1 && (key('pitch:next')[0].dueDate ?? key('pitch:next')[0].due_date) === ymd(0) && key('pitch:next')[0].content === nextText && toast.includes('반응을 기록했어요 — 관심 있음'), { g: key('pitch:grants').map((e) => e.completed), r: key('pitch:reply').map((e) => e.content), n: key('pitch:next').map((e) => [e.content, e.dueDate]), toast })
+    // 보통 할 일에는 이 단추가 없다
+    await page.locator('#today-todo-card').getByText(nextText).first().click().catch(() => {})
+    await page.getByTestId('todo-actions').waitFor({ timeout: 5000 }).catch(() => {})
+    check('D-975 보통 할 일(반응 뒤의 다음 할 일 포함)을 누른 창에는 [반응 남기기] 가 없다', (await page.getByTestId('todo-actions').count()) === 1 && (await page.getByTestId('todo-reply').count()) === 0)
+    await page.keyboard.press('Escape')
+  }
+
   // 업체 상세
   // D-144: 맞는 지원사업 카드는 '맞춤 추천' 탭으로
   await page.goto(BASE + '/ops/clients/cli_hansol?tab=smart', { waitUntil: 'networkidle' })

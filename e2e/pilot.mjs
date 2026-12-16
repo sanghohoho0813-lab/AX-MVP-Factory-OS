@@ -796,13 +796,27 @@ try {
     check('팀장(D-971) 드린 기록은 업체 기록에 한 줄(같은 날 같은 방법)', givenN === '1', givenN)
     const lineP = ((await page.getByTestId('top-picks-pitch').first().innerText().catch(() => '')) ?? '').replace(/\s+/g, ' ').trim()
     check("팀장(D-971 · D-974) 업체 화면 한 줄 '오늘 진단서 (요약 복사|인쇄) — ○/○ 에 전달 · 반응 확인'(진짜 DB 에서 읽음)", /^오늘 진단서 (요약 복사|인쇄) — \d{1,2}\/\d{1,2} 에 전달 · 반응 확인$/.test(lineP), lineP)
+    // D-975 진짜 DB · RLS — 팀장이 업체 화면에서 [반응 남기기]('보류' · 1달 뒤 다시 연락): 반응 메모 · 다음 할 일 · 확인 끝이 팀장 작업공간 · 팀장 본인 것으로 한 줄씩 · 대표 쪽 0
+    if (hasDiag) {
+      await page.getByTestId('top-picks-reply').first().click().catch(() => {})
+      await page.getByTestId('pitch-reply-sheet').waitFor({ timeout: 8000 }).catch(() => {})
+      await page.locator('[data-testid="pitch-reply-choice"][data-reply="later"]').click().catch(() => {})
+      await page.getByTestId('pitch-reply-memo').fill('연말 지나고 다시 보자고 하심').catch(() => {})
+      await page.getByTestId('pitch-reply-save').dblclick().catch(() => {})
+      await page.waitForTimeout(2500)
+      const rep = sql(`select count(*) filter (where j.service_key = 'pitch:reply' and j.entry_type = 'note' and j.content like '맞춤 진단서 반응 — 보류 · 제안: %들은 말: 연말 지나고 다시 보자고 하심') || '|' || count(*) filter (where j.service_key = 'pitch:next' and j.entry_type = 'follow_up' and not j.completed and j.due_date - current_date between 29 and 31) || '|' || count(*) filter (where j.service_key = 'pitch:follow' and j.completed and j.completed_at is not null) || '|' || count(*) filter (where j.service_key like 'pitch:%') || '|' || count(*) filter (where u.email <> 'pilot@e2e.kr') from public.ops_journal_entries j join auth.users u on u.id = j.owner_id where j.workspace_id = '${PILOT_WS}' and j.client_id = '${pc}'`)
+      check("팀장(D-975) [반응 남기기] '보류'(저장 빠르게 두 번) — 반응 메모 1 · 다음 할 일 1(1달 뒤) · 확인 할 일 끝 1 · 모두 3줄 · 팀장 본인 것(진짜 DB)", rep === '1|1|1|3|0', rep)
+      check('팀장(D-975) 대표 작업공간 업무 일기에는 반응 · 다음 할 일 0줄', sql(`select count(*) from public.ops_journal_entries where workspace_id = '${OWNER_WS}' and service_key like 'pitch:%'`) === '0')
+      const lineRep = ((await page.getByTestId('top-picks-pitch').first().innerText().catch(() => '')) ?? '').replace(/\s+/g, ' ').trim()
+      check("팀장(D-975) 업체 화면 한 줄 '오늘 진단서 전달 · 반응 확인함 · 보류 — 그 뒤 새로 제안할 것 없음' · [반응 남기기] 사라짐", lineRep === '오늘 진단서 전달 · 반응 확인함 · 보류 — 그 뒤 새로 제안할 것 없음' && (await page.getByTestId('top-picks-reply').count()) === 0, lineRep)
+    }
     // D-974 '확인함' 은 사람이 끝낸 할 일에서만 — 진짜 DB 의 끝낸 때(timestamptz)를 읽어 판단한다. 끝내면 '전달 · 반응 확인함', 다시 열면 원래 글
     if (hasDiag) {
       sql(`update public.ops_journal_entries set completed = true, completed_at = now() where workspace_id = '${PILOT_WS}' and client_id = '${pc}' and service_key = 'pitch:follow'`)
       await go(page, `/ops/clients/${pc}?tab=smart`)
       await page.getByTestId('top-picks-pitch').first().waitFor({ timeout: 10000 }).catch(() => {})
       const lineDone = ((await page.getByTestId('top-picks-pitch').first().innerText().catch(() => '')) ?? '').replace(/\s+/g, ' ').trim()
-      check("팀장(D-974) 확인 할 일을 끝내면 — '오늘 진단서 전달 · 반응 확인함 — 그 뒤 새로 제안할 것 없음'(진짜 DB 의 끝낸 때로 읽음)", lineDone === '오늘 진단서 전달 · 반응 확인함 — 그 뒤 새로 제안할 것 없음', lineDone)
+      check("팀장(D-974) 확인 할 일을 끝낸 줄 — '오늘 진단서 전달 · 반응 확인함 · 보류 — 그 뒤 새로 제안할 것 없음'(새로 읽어도 진짜 DB 의 끝낸 때 · 반응 메모로)", lineDone === '오늘 진단서 전달 · 반응 확인함 · 보류 — 그 뒤 새로 제안할 것 없음', lineDone)
       // 확인 할 일이 하나도 없으면(이 기능 전에 뽑은 진단서와 같은 모양) — '끝난 것' 이 아니라 '확인 기록이 없어요'
       sql(`update public.ops_journal_entries set service_key = 'pitch:follow:off' where workspace_id = '${PILOT_WS}' and client_id = '${pc}' and service_key = 'pitch:follow'`)
       await go(page, `/ops/clients/${pc}?tab=smart`)
@@ -1500,13 +1514,13 @@ try {
         await go(page, `/ops/clients/${ec2}?tab=smart`)
         await page.getByTestId('top-picks-pitch').first().waitFor({ timeout: 10000 }).catch(() => {})
         const blindLine = ((await page.getByTestId('top-picks-pitch').first().innerText().catch(() => '')) ?? '').replace(/\s+/g, ' ').trim()
-        check("L27-12d(D-974) 팀장이 뽑은 진단서 — 대표 화면 한 줄 '… 진단서 (요약 복사|인쇄) — 전달 · 반응 확인은 담당자 화면에서 보여요'(확인 기록 없음으로 읽지 않음)", /진단서 (요약 복사|인쇄) — 전달 · 반응 확인은 담당자 화면에서 보여요$/.test(blindLine), blindLine)
+        check("L27-12d(D-974 · D-975) 팀장이 뽑은 진단서 — 대표 화면 한 줄 '… 진단서 (요약 복사|인쇄) — 전달 · 반응 확인은 담당자 화면에서 보여요'(확인 기록 없음으로 읽지 않음 · 팀장의 반응 메모도 안 보임) · [반응 남기기] 없음", /진단서 (요약 복사|인쇄) — 전달 · 반응 확인은 담당자 화면에서 보여요$/.test(blindLine) && (await page.getByTestId('top-picks-reply').count()) === 0, blindLine)
         await page.getByTestId('top-picks-diagnosis').first().click().catch(() => {})
         await page.getByTestId('diagnosis-kakao').waitFor({ timeout: 8000 }).catch(() => {})
         await page.getByTestId('diagnosis-kakao').click().catch(() => {})
         await page.waitForTimeout(1500)
         await page.keyboard.press('Escape')
-        check('L27-12e(D-974) 대표가 팀장 화면에서 진단서 요약을 복사해도 — 팀장 작업공간에 대표 이름의 확인 할 일 0줄 · 팀장 본인 것은 그대로 1줄', sql(`select count(*) filter (where u.email <> 'pilot@e2e.kr') || '|' || count(*) filter (where u.email = 'pilot@e2e.kr') from public.ops_journal_entries j join auth.users u on u.id = j.owner_id where j.workspace_id = '${PILOT_WS}' and j.service_key like 'pitch:%'`) === '0|1')
+        check('L27-12e(D-974) 대표가 팀장 화면에서 진단서 요약을 복사해도 — 팀장 작업공간에 대표 이름의 확인 할 일 0줄 · 팀장 본인 것은 그대로 1줄', sql(`select count(*) filter (where u.email <> 'pilot@e2e.kr') || '|' || count(*) filter (where u.email = 'pilot@e2e.kr' and j.service_key = 'pitch:follow') from public.ops_journal_entries j join auth.users u on u.id = j.owner_id where j.workspace_id = '${PILOT_WS}' and j.service_key like 'pitch:%'`) === '0|1')
         await go(page, '/ops/clients')
       }
       // 팀장 화면 — 맨 위 한 번 알림 → 설정 칸
@@ -2286,7 +2300,7 @@ try {
     const todayK2 = (await pk.locator('main').innerText().catch(() => '')) ?? ''
     // D-971 제안 → 후속 줄은 전문 모듈 판정에서 나온다 — 구독 고객에게는 칸 · 단추가 없다(이번 변경으로 새로 열린 것 0)
     await pk.waitForTimeout(1200)
-    check("고객(D-971) 오늘: '먼저 제안할 것' 칸 · 제안 줄 단추 없음(전문 모듈이 닫혀 있다)", (await pk.getByTestId('today-picks').count()) === 0 && (await pk.getByTestId('today-pick-go').count()) === 0 && (await pk.getByTestId('today-pick-done').count()) === 0 && !((await pk.locator('main').innerText().catch(() => '')) ?? '').includes('먼저 제안할 것'))
+    check("고객(D-971) 오늘: '먼저 제안할 것' 칸 · 제안 줄 단추 없음(전문 모듈이 닫혀 있다)", (await pk.getByTestId('today-picks').count()) === 0 && (await pk.getByTestId('today-pick-go').count()) === 0 && (await pk.getByTestId('today-pick-reply').count()) === 0 && (await pk.getByTestId('top-picks-reply').count()) === 0 && !((await pk.locator('main').innerText().catch(() => '')) ?? '').includes('먼저 제안할 것'))
     check('고객(D-563) 오늘: 대화창 안내가 "그 업체 자료로 답해요"(모듈 판정을 약속하지 않음) · 빈 화면 안내는 사라짐 · 대표 자료 0', guideK.includes('그 업체 자료로 답해요') && !guideK.includes('모듈') && !todayK2.includes('등록된 업체가 없습니다') && leaked(todayK2).length === 0, `${guideK} / ${leaked(todayK2).join()}`)
     const wordsToday = todayK2.match(/모듈|판정|진단서|말하기 대본|받을 수 있는 것|지원사업 알림/g) ?? []
     check('고객(D-563) 오늘: 처음 시작 카드 · 권하는 질문 · 본문에 모듈 · 판정 · 진단서 · "받을 수 있는 것" 0', wordsToday.length === 0 && todayK2.includes('처음 시작'), wordsToday.join())

@@ -12,6 +12,8 @@
  *  - 줄 세우기: 드린 뒤 새 추천이 생긴 곳 → 반응 확인할 때인 곳 → 아직 제안 전인 곳(pitchState — 진단서 드린 기록 + '반응 확인' 할 일로만 읽는다).
  *    드리고 반응을 기다리는 곳 · 드린 뒤 새 제안이 없는 곳은 줄에서 내려 아래 한 줄 숫자로만(머리 숫자 · '모두 보기' 는 예전처럼 전부).
  *  - 줄마다: 왜 지금(상태 한 줄) · 확인할 것(판정에 더 필요한 서류 · 정보 — 맞춤 추천과 같은 엔진의 missing) · 다음 행동 하나.
+ *
+ * D-975 확인할 곳의 줄에는 [반응 남기기] — 누르면 반응 넷 가운데 하나 · 다음 할 일까지 그 자리에서(예전 [확인했어요] 는 할 일만 끝냈다).
  */
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
@@ -41,7 +43,8 @@ function recentDocsDay(c: ClientOpsRecord, today: string): string {
 /** 줄의 다음 행동 하나 — 단계마다 이미 있는 화면으로 */
 function nextStep(stage: PitchState['stage'], clientId: string): { label: string; to: string } {
   const base = `/ops/clients/${clientId}`
-  if (stage === 'follow') return { label: '반응 적으러 가기 →', to: `${base}?tab=journal` }
+  // D-975 반응은 줄의 [반응 남기기] 로 그 자리에서 — 링크는 그 업체의 기록(업무 일기)을 보러 가는 길
+  if (stage === 'follow') return { label: '기록 보기 →', to: `${base}?tab=journal` }
   if (stage === 'fresh') return { label: '달라진 것 보고 다시 드리기 →', to: `${base}?tab=smart` }
   return { label: '근거 보고 제안 준비 →', to: `${base}?tab=smart` }
 }
@@ -54,7 +57,7 @@ export function TodayPicks({
   today = '',
   meets,
   blind = false,
-  onFollowDone,
+  onReply,
 }: {
   clients: readonly ClientOpsRecord[]
   reco: ClientReco
@@ -67,10 +70,10 @@ export function TodayPicks({
   /** 대표가 팀장 화면을 볼 때 — 담당자의 확인 할 일이 안 보인다 */
   blind?: boolean
   /**
-   * '전달 · 반응 확인' 을 끝낸다(오늘 할 일 목록의 완료와 같은 길).
-   * entryId 가 null 이면 확인 할 일이 없던 진단서 — 확인한 기록으로 끝낸 줄 하나를 남긴다(picks = 그때 제안한 것).
+   * D-975 [반응 남기기] — 확인한 반응(관심 있음 · 보류 · 필요 없음 · 아직 전달 전)을 그 자리에서 남기는 창을 연다.
+   * 창 · 저장은 부르는 화면이(오늘 화면) — 확인 할 일이 없던 진단서도 같은 길로 끝난다.
    */
-  onFollowDone?: (clientId: string, entryId: string | null, picks: string[]) => void
+  onReply?: (clientId: string, did: string) => void
 }) {
   const { ent } = useEntitlements()
   const all = useMemo(
@@ -143,7 +146,7 @@ export function TodayPicks({
         <HelpHeading
           id="today-picks-title"
           label="오늘 먼저 제안할 것"
-          help="업체 기록 · 서류로 맞는 모듈을 규칙으로 가려 보여 줘요(AI 아님). 차례는 진단서 뒤 새 추천이 생긴 곳 → 전달 · 반응을 확인할 곳 → 아직 제안 전인 곳. 인쇄 · 복사만으로는 받으신 것으로 보지 않아요 — [확인했어요] 를 눌러야 끝나요. 확인 날을 기다리는 곳은 줄에서 내리고 아래 숫자로만 보여요. 초록은 가능성 높음 · 노랑은 검토해 볼 만함."
+          help="업체 기록 · 서류로 맞는 모듈을 규칙으로 가려 보여 줘요(AI 아님). 차례는 진단서 뒤 새 추천이 생긴 곳 → 전달 · 반응을 확인할 곳 → 아직 제안 전인 곳. 인쇄 · 복사만으로는 받으신 것으로 보지 않아요 — [반응 남기기] 로 들은 반응을 적어야 끝나요. 확인 날을 기다리는 곳은 줄에서 내리고 아래 숫자로만 보여요. 초록은 가능성 높음 · 노랑은 검토해 볼 만함."
           className="t-section flex items-center gap-2 break-keep text-slate-900"
         >
           <Lightbulb aria-hidden="true" className="size-5 shrink-0 text-amber-500" />
@@ -192,19 +195,10 @@ export function TodayPicks({
               ) : null
             })()}
             <span className="order-4 ml-auto flex shrink-0 flex-wrap items-center justify-end gap-x-3 gap-y-1 sm:order-3">
-              {/* 전달 · 반응 확인할 때 — 확인했으면 여기서 바로 끝(오늘 할 일의 완료와 같은 길 · 할 일이 없던 진단서는 확인한 기록 한 줄) */}
-              {pitch.stage === 'follow' && onFollowDone && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    onFollowDone(
-                      c.id,
-                      pitch.follow?.id ?? null,
-                      (c.diagnosisGiven?.[0]?.lines ?? []).filter((l) => l.pick).map((l) => l.label),
-                    )
-                  }
-                  className="tap t-sub inline-flex min-h-10 items-center font-semibold text-slate-700 hover:text-brand-700 hover:underline" data-testid="today-pick-done">
-                  확인했어요
+              {/* 전달 · 반응 확인할 때 — 들은 반응을 여기서 바로 남긴다(관심 있음 · 보류 · 필요 없음 · 아직 전달 전) */}
+              {pitch.stage === 'follow' && onReply && (
+                <button type="button" onClick={() => onReply(c.id, pitch.did)} className="tap t-sub inline-flex min-h-10 items-center font-semibold text-slate-700 hover:text-brand-700 hover:underline" data-testid="today-pick-reply" data-guide="fn-pitch-reply">
+                  반응 남기기
                 </button>
               )}
               <Link to={nextStep(pitch.stage, c.id).to} className="tap t-sub inline-flex min-h-10 shrink-0 items-center font-semibold text-brand-700 hover:underline" data-testid="today-pick-go">

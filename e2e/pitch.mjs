@@ -62,6 +62,7 @@ await page.evaluate(() => {
 
 const journalLs = () => page.evaluate(() => JSON.parse(localStorage.getItem('axmvp.v1.ops_journal_entries') || '[]'))
 const follows = async () => (await journalLs()).filter((e) => (e.serviceKey ?? e.service_key) === 'pitch:follow')
+const keyed = async (key, clientId) => (await journalLs()).filter((e) => (e.serviceKey ?? e.service_key) === key && (!clientId || (e.clientId ?? e.client_id) === clientId))
 const rows = (p = page) => p.getByTestId('today-pick').evaluateAll((els) => els.map((e) => ({ id: e.dataset.client, stage: e.dataset.stage, text: e.innerText.replace(/\s+/g, ' ').trim() })))
 const openToday = async (p = page) => {
   await p.goto(BASE + '/', { waitUntil: 'networkidle' })
@@ -117,6 +118,7 @@ await page.waitForTimeout(500)
 const line = page.getByTestId('top-picks-pitch')
 const lineText = flat(await line.innerText().catch(() => ''))
 check("P9 업체 화면 한 줄 — '오늘 진단서 인쇄 — ○/○ 에 전달 · 반응 확인'(한 일로 적는다 · 단계 waiting)", (await line.getAttribute('data-stage').catch(() => '')) === 'waiting' && lineText === `오늘 진단서 인쇄 — ${md(due)} 에 전달 · 반응 확인`, lineText)
+check('P9c 확인 날을 기다리는 동안에도 상태 줄 옆에 [반응 남기기](고객이 먼저 답하면 바로 남길 수 있게)', (await page.getByTestId('top-picks-reply').count()) === 1 && (await page.getByTestId('top-picks-reply').evaluate((e) => Math.round(e.getBoundingClientRect().height))) >= 40)
 // 활동 기록 · 지난번 견준 한 줄에도 '드림' 이라고 쓰지 않는다(기록이 아는 것은 인쇄 · 복사)
 {
   const acts = await page.evaluate((id) => (JSON.parse(localStorage.getItem('axmvp.v1.operations_clients') || '[]').find((x) => x.id === id)?.activity ?? []).map((a) => String(a.text)).filter((t) => t.startsWith('맞춤 진단서')), target)
@@ -166,26 +168,69 @@ await page.evaluate((day) => {
 await openToday()
 const dueRows = await rows()
 const mine = dueRows.find((r) => r.id === target)
-check("P11 기한이 되면 — 그 업체가 줄 맨 앞 · '전달 · 반응 확인할 때' · [반응 적으러 가기] · [확인했어요]", dueRows[0]?.id === target && mine?.stage === 'follow' && mine.text.includes('오늘 진단서 인쇄 — 전달 · 반응 확인할 때') && mine.text.includes('반응 적으러 가기') && mine.text.includes('확인했어요'), dueRows)
+check("P11 기한이 되면 — 그 업체가 줄 맨 앞 · '전달 · 반응 확인할 때' · [반응 남기기] · [기록 보기]", dueRows[0]?.id === target && mine?.stage === 'follow' && mine.text.includes('오늘 진단서 인쇄 — 전달 · 반응 확인할 때') && mine.text.includes('반응 남기기') && mine.text.includes('기록 보기'), dueRows)
 const goHref = await page.locator(`[data-testid="today-pick"][data-client="${target}"] [data-testid="today-pick-go"]`).getAttribute('href')
-check('P12 [반응 적으러 가기] 는 그 업체 업무 일기로', (goHref ?? '').includes(`/ops/clients/${target}?tab=journal`), goHref)
+check('P12 [기록 보기] 는 그 업체 업무 일기로', (goHref ?? '').includes(`/ops/clients/${target}?tab=journal`), goHref)
 const todoTexts = flat(await page.locator('#today-todo-card').innerText().catch(() => ''))
 check("P13 같은 할 일이 오늘 할 일 목록에도 있다(따로 만든 목록이 아니라 업무 일기 한 줄)", todoTexts.includes('맞춤 진단서 전달 · 반응 확인'), todoTexts.slice(0, 200))
+{
+  // D-975 그 할 일을 눌러 뜨는 창에도 [반응 남기기] — 할 일 목록에서 끝낼 때도 반응을 남기는 길이 있다
+  await page.locator('#today-todo-card').getByText('맞춤 진단서 전달 · 반응 확인').first().click()
+  await page.getByTestId('todo-actions').waitFor({ timeout: 8000 }).catch(() => {})
+  check('P13b 할 일 창에 [반응 남기기](56px 이상 · 다른 단추 넷은 그대로)', (await page.getByTestId('todo-reply').count()) === 1 && (await page.getByTestId('todo-reply').evaluate((e) => Math.round(e.getBoundingClientRect().height))) >= 56 && (await page.getByTestId('todo-actions').locator('[data-todo-action]').count()) === 4)
+  // 독립 검토: 고친 칸이 있는 채 [반응 남기기] 를 누르면 고친 것이 조용히 사라졌다 — 다른 나가는 길처럼 먼저 묻는다
+  await page.getByLabel('할 일 내용 고치기').fill('맞춤 진단서 전달 · 반응 확인 — 고쳐 적은 글')
+  await page.getByTestId('todo-reply').click()
+  await page.waitForTimeout(300)
+  check('P13c 고친 칸이 있으면 [반응 남기기] 가 바로 넘어가지 않고 먼저 묻는다(고친 글이 조용히 버려지지 않음)', (await page.getByTestId('todo-close-confirm').count()) === 1 && (await page.getByTestId('pitch-reply-sheet').count()) === 0)
+  await page.reload({ waitUntil: 'networkidle' })
+  await page.getByTestId('today-picks').waitFor({ timeout: 10000 }).catch(() => {})
+  await page.waitForTimeout(600)
+}
 await page.getByTestId('today-picks').scrollIntoViewIfNeeded()
 await shot(page.getByTestId('today-picks'), '4-today-follow-1440')
-await page.getByTestId('today-pick-done').first().click()
-await page.waitForTimeout(900)
+// D-975 [반응 남기기] — 들은 반응을 그 자리에서: 관심 있음 → 다음 할 일(내일) + 들은 말 → 기록하고 끝내기
+await page.locator(`[data-testid="today-pick"][data-client="${target}"] [data-testid="today-pick-reply"]`).click()
+await page.getByTestId('pitch-reply-sheet').waitFor({ timeout: 8000 })
+const what = flat(await page.getByTestId('pitch-reply-what').innerText())
+check("P14 [반응 남기기] 창 — 무엇에 대한 반응인지 한 줄('오늘 진단서 인쇄 · 제안: …') · 고르기 넷 · 고르기 전에는 저장 꺼짐", what.startsWith('오늘 진단서 인쇄') && what.includes('제안: ') && (await page.getByTestId('pitch-reply-choice').count()) === 4 && (await page.getByTestId('pitch-reply-save').isDisabled()) && (await page.getByTestId('pitch-reply-next').count()) === 0, what)
+{
+  // 넷 중 하나 고르기 — 화살표 키로 옮겨 고를 수 있고 Tab 은 한 칸에만 선다
+  await page.locator('[data-testid="pitch-reply-choice"][data-reply="yes"]').focus()
+  await page.keyboard.press('ArrowRight')
+  const k1 = await page.locator('[data-testid="pitch-reply-choice"][aria-checked="true"]').getAttribute('data-reply')
+  await page.keyboard.press('ArrowRight')
+  const k2 = await page.locator('[data-testid="pitch-reply-choice"][aria-checked="true"]').getAttribute('data-reply')
+  const tabStops = await page.locator('[data-testid="pitch-reply-choice"][tabindex="0"]').count()
+  check('P14k 화살표 키로 고르기(관심 있음 → 보류) · Tab 이 서는 칸은 하나', k1 === 'yes' && k2 === 'later' && tabStops === 1, { k1, k2, tabStops })
+}
+await page.locator('[data-testid="pitch-reply-choice"][data-reply="yes"]').click()
+const nextText = await page.getByTestId('pitch-reply-next-text').inputValue()
+const dayOn = await page.locator('[data-testid="pitch-reply-day"][aria-pressed="true"]').getAttribute('data-days')
+check("P14a '관심 있음' 을 고르면 — 다음 할 일 '… 진행 준비 — 서류 · 일정 잡기' 가 채워지고 날은 내일(고칠 수 있음 · 넣지 않음도)", /진행 준비 — 서류 · 일정 잡기$/.test(nextText) && dayOn === '1' && (await page.getByTestId('pitch-reply-day').count()) === 3 && (await page.getByTestId('pitch-reply-day-none').count()) === 1, { nextText, dayOn })
+await page.getByTestId('pitch-reply-memo').fill('결산 끝나고 1월에 바로 진행하자고 하심')
+await shot(page.getByTestId('pitch-reply-sheet'), '4b-reply-sheet-1440')
+await page.getByTestId('pitch-reply-save').click()
+await page.waitForTimeout(1100)
 const t2 = await toastText()
 const f3 = await follows()
 const doneRows = await rows()
 const rest2 = flat(await page.getByTestId('today-picks-rest').innerText().catch(() => ''))
-check("P14 [확인했어요] — 할 일 끝(끝낸 때 남음) · 알림 · 줄에서 내려가고 '확인을 마친 곳 1'(사람이 눌렀을 때만 '확인함')", f3.length === 1 && f3[0].completed === true && !!(f3[0].completedAt ?? f3[0].completed_at) && t2.includes('전달 · 반응 확인을 끝냈어요') && !doneRows.some((r) => r.id === target) && rest2.startsWith('확인을 마친 곳 1'), { t2, rest2, doneRows })
+const notes3 = await keyed('pitch:reply', target)
+const next3 = await keyed('pitch:next', target)
+const tomorrow = addDays(today, 1)
+check("P14b 저장 — 확인 할 일 끝(끝낸 때 남음) · 알림 '반응을 기록했어요 — 관심 있음 · ○/○ 할 일에 넣었어요' · 줄에서 내려가고 '확인을 마친 곳 1'", f3.length === 1 && f3[0].completed === true && !!(f3[0].completedAt ?? f3[0].completed_at) && t2.includes(`반응을 기록했어요 — 관심 있음 · ${md(tomorrow)} 할 일에 넣었어요`) && !doneRows.some((r) => r.id === target) && rest2.startsWith('확인을 마친 곳 1') && (await page.getByTestId('pitch-reply-sheet').count()) === 0, { t2, rest2, doneRows })
+check("P14c 반응은 업무 일기 메모 한 줄('맞춤 진단서 반응 — 관심 있음 · 제안: … · 들은 말: …' · 금액 0) · 다음 할 일 한 줄(그 업체 · 내일 · 열림)", notes3.length === 1 && (notes3[0].entryType ?? notes3[0].entry_type) === 'note' && /^맞춤 진단서 반응 — 관심 있음 · 제안: .+ · 들은 말: 결산 끝나고 1월에 바로 진행하자고 하심$/.test(notes3[0].content) && !/\d\s*(?:만|억)\s*원/.test(notes3[0].content) && next3.length === 1 && (next3[0].entryType ?? next3[0].entry_type) === 'follow_up' && (next3[0].dueDate ?? next3[0].due_date) === tomorrow && next3[0].completed !== true && next3[0].content === nextText, { notes3: notes3.map((e) => e.content), next3: next3.map((e) => [e.content, e.dueDate]) })
 {
   await page.goto(`${BASE}/ops/clients/${target}?tab=smart`, { waitUntil: 'networkidle' })
   await page.getByTestId('top-picks').waitFor({ timeout: 10000 })
   await page.waitForTimeout(500)
   const doneLine = flat(await page.getByTestId('top-picks-pitch').innerText().catch(() => ''))
-  check("P14b 업체 화면 한 줄 — '오늘 진단서 전달 · 반응 확인함 — 그 뒤 새로 제안할 것 없음'(단계 settled)", doneLine === '오늘 진단서 전달 · 반응 확인함 — 그 뒤 새로 제안할 것 없음' && (await page.getByTestId('top-picks-pitch').getAttribute('data-stage').catch(() => '')) === 'settled', doneLine)
+  check("P14d 업체 화면 한 줄 — '오늘 진단서 전달 · 반응 확인함 · 관심 있음 — 그 뒤 새로 제안할 것 없음'(단계 settled) · 확인이 끝났으니 [반응 남기기] 없음", doneLine === '오늘 진단서 전달 · 반응 확인함 · 관심 있음 — 그 뒤 새로 제안할 것 없음' && (await page.getByTestId('top-picks-pitch').getAttribute('data-stage').catch(() => '')) === 'settled' && (await page.getByTestId('top-picks-reply').count()) === 0, doneLine)
+  await page.goto(`${BASE}/ops/clients/${target}?tab=journal`, { waitUntil: 'networkidle' })
+  await page.waitForTimeout(700)
+  const jr = flat(await page.locator('main').innerText().catch(() => ''))
+  check('P14e 그 업체 업무 일기에 반응 메모가 보인다(다음 미팅 전에 읽는 곳)', jr.includes('맞춤 진단서 반응 — 관심 있음'), jr.slice(0, 300))
 }
 
 /* ---- 5. 드린 뒤 판정이 좋아짐 → 다시 드릴 때 ---- */
@@ -249,11 +294,27 @@ await m.evaluate((s) => {
 await openToday(m)
 await m.getByTestId('today-picks').scrollIntoViewIfNeeded().catch(() => {})
 const mRows = await rows(m)
-const btns = await m.locator('[data-testid="today-pick-go"], [data-testid="today-pick-done"]').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().height)))
+const btns = await m.locator('[data-testid="today-pick-go"], [data-testid="today-pick-reply"]').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().height)))
 const cardBox = await m.getByTestId('today-picks').boundingBox()
 check('P17 390 — 두 줄 · 옆 넘침 0 · 칸이 화면 폭 안 · 줄 단추 40px 이상', mRows.length === 2 && (await overflowX(m)) <= 0 && (cardBox?.width ?? 999) <= 390 && btns.length >= 2 && btns.every((h) => h >= 40), { mRows: mRows.length, o: await overflowX(m), w: cardBox?.width, btns })
 check("P18 390 — 맨 앞 줄이 '반응 확인할 때'(다시 드린 뒤 기한이 됨) · 확인할 것 줄이 칸을 넘지 않음", mRows[0]?.stage === 'follow' && (await m.getByTestId('today-pick-why').first().evaluate((e) => e.scrollWidth <= e.clientWidth + 1)), mRows)
 await shot(m.getByTestId('today-picks'), '6-today-390')
+{
+  // D-975 390 — 반응 남기기 창: 옆 넘침 0 · 고르기 · 날짜 칩 · 저장 단추 40px 이상 · 저장 단추가 화면 안 · 닫기만 하면 아무것도 안 바뀜
+  const before = (await m.evaluate(() => localStorage.getItem('axmvp.v1.ops_journal_entries') ?? '')).length
+  await m.getByTestId('today-pick-reply').first().click()
+  await m.getByTestId('pitch-reply-sheet').waitFor({ timeout: 8000 })
+  await m.locator('[data-testid="pitch-reply-choice"][data-reply="later"]').click()
+  const hs = await m.locator('[data-testid="pitch-reply-choice"], [data-testid="pitch-reply-day"], [data-testid="pitch-reply-day-none"], [data-testid="pitch-reply-save"]').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().height)))
+  const saveBox = await m.getByTestId('pitch-reply-save').boundingBox()
+  const laterText = await m.getByTestId('pitch-reply-next-text').inputValue()
+  const laterDay = await m.locator('[data-testid="pitch-reply-day"][aria-pressed="true"]').getAttribute('data-days')
+  check("P18c 390 반응 남기기 창 — 옆 넘침 0 · 누르는 것 40px 이상 · 저장 단추가 화면 안 · '보류' 는 '제안 다시 연락 — …' · 1달 뒤", (await overflowX(m)) <= 0 && hs.length >= 9 && hs.every((h) => h >= 40) && !!saveBox && saveBox.y + saveBox.height <= 844 && saveBox.x + saveBox.width <= 390 && laterText.startsWith('제안 다시 연락') && laterDay === '30', { hs, saveBox, laterText, laterDay })
+  await shot(m, '6b-reply-sheet-390')
+  await m.keyboard.press('Escape')
+  await m.waitForTimeout(400)
+  check('P18d 저장하지 않고 닫으면 아무것도 안 바뀐다', (await m.getByTestId('pitch-reply-sheet').count()) === 0 && (await m.evaluate(() => localStorage.getItem('axmvp.v1.ops_journal_entries') ?? '')).length === before)
+}
 await mctx.close()
 
 /* ---- 7. 개요 탭(기본 탭)의 [맞춤 진단서] 로 드려도 같은 길 ---- */
@@ -302,7 +363,7 @@ const endRows = await rows()
 const restEnd = flat(await page.getByTestId('today-picks-rest').innerText().catch(() => ''))
 check("P21 오늘 — 개요에서 뽑은 업체도 '확인 날을 기다리는 곳' 으로 내려감(조용히 사라지지 않음)", !endRows.some((r) => r.id === second) && restEnd.includes('확인 날을 기다리는 곳 1'), { endRows, restEnd })
 
-/* ---- 7b. D-974 확인 기록이 없는 진단서(이 기능 전에 뽑은 것) — 조용히 내리지 않고 줄에 올린다 · [확인했어요] 로 끝 ---- */
+/* ---- 7b. D-974 확인 기록이 없는 진단서(이 기능 전에 뽑은 것) — 조용히 내리지 않고 줄에 올린다 · D-975 [반응 남기기] 로 끝 ---- */
 {
   // target: 6일 전에 인쇄했고 확인 할 일이 하나도 없는 업체로 바꾼다(지금 판정 그대로 · 새 추천 없음)
   await page.evaluate((id) => {
@@ -317,17 +378,85 @@ check("P21 오늘 — 개요에서 뽑은 업체도 '확인 날을 기다리는 
   await openToday()
   const oldRows = await rows()
   const oldRow = oldRows.find((r) => r.id === target)
-  check("P21b 확인 할 일이 없는 6일 전 진단서 — 줄에 올라온다('… 진단서 인쇄 · 6일째 — 전달 · 반응 확인 기록이 없어요' · [확인했어요] · [반응 적으러 가기])", oldRow?.stage === 'follow' && /진단서 인쇄 · 6일째 — 전달 · 반응 확인 기록이 없어요/.test(oldRow.text) && oldRow.text.includes('확인했어요') && oldRow.text.includes('반응 적으러 가기'), oldRows)
+  check("P21b 확인 할 일이 없는 6일 전 진단서 — 줄에 올라온다('… 진단서 인쇄 · 6일째 — 전달 · 반응 확인 기록이 없어요' · [반응 남기기] · [기록 보기])", oldRow?.stage === 'follow' && /진단서 인쇄 · 6일째 — 전달 · 반응 확인 기록이 없어요/.test(oldRow.text) && oldRow.text.includes('반응 남기기') && oldRow.text.includes('기록 보기'), oldRows)
   await page.getByTestId('today-picks').scrollIntoViewIfNeeded()
   await shot(page.getByTestId('today-picks'), '7b-today-unchecked-1440')
-  // 빠르게 두 번 눌러도 확인한 기록은 한 줄(독립 검토 — 예전에는 끝낸 할 일이 두 줄 생겼다)
-  await page.locator(`[data-testid="today-pick"][data-client="${target}"] [data-testid="today-pick-done"]`).dblclick()
-  await page.waitForTimeout(1200)
+  // 확인 할 일이 없던 진단서도 같은 창으로 — '보류' · 1달 뒤 다시 연락 · 저장을 빠르게 두 번 눌러도 메모 · 다음 할 일 · 확인한 기록이 한 줄씩
+  await page.locator(`[data-testid="today-pick"][data-client="${target}"] [data-testid="today-pick-reply"]`).click()
+  await page.getByTestId('pitch-reply-sheet').waitFor({ timeout: 8000 })
+  await page.locator('[data-testid="pitch-reply-choice"][data-reply="later"]').click()
+  await page.getByTestId('pitch-reply-save').dblclick()
+  await page.waitForTimeout(1300)
   const tOld = await toastText()
   const fOld = (await follows()).filter((e) => (e.clientId ?? e.client_id) === target)
+  const laterNotes = (await keyed('pitch:reply', target)).filter((e) => e.content.startsWith('맞춤 진단서 반응 — 보류'))
+  const laterNext = (await keyed('pitch:next', target)).filter((e) => e.content.startsWith('제안 다시 연락'))
   const rowsAfterOld = await rows()
   const restOld = flat(await page.getByTestId('today-picks-rest').innerText().catch(() => ''))
-  check("P21c [확인했어요](빠르게 두 번) — 확인한 기록으로 끝낸 할 일 한 줄만 남고(열린 것 0 · 두 줄 0) · 줄에서 내려가 '확인을 마친 곳' 으로", fOld.length === 1 && fOld[0].completed === true && !!(fOld[0].completedAt ?? fOld[0].completed_at) && /^맞춤 진단서 전달 · 반응 확인/.test(fOld[0].content) && tOld.includes('전달 · 반응 확인을 끝냈어요') && !rowsAfterOld.some((r) => r.id === target) && restOld.includes('확인을 마친 곳 1'), { tOld, restOld, fOld: fOld.map((e) => [e.completed, e.content]) })
+  check("P21c '보류'(저장 빠르게 두 번) — 확인한 기록으로 끝낸 할 일 한 줄 · 반응 메모 한 줄 · '제안 다시 연락' 할 일 한 줄(1달 뒤) · 줄에서 내려가 '확인을 마친 곳' 으로", fOld.length === 1 && fOld[0].completed === true && !!(fOld[0].completedAt ?? fOld[0].completed_at) && /^맞춤 진단서 전달 · 반응 확인/.test(fOld[0].content) && laterNotes.length === 1 && laterNext.length === 1 && (laterNext[0].dueDate ?? laterNext[0].due_date) === addDays(today, 30) && tOld.includes(`반응을 기록했어요 — 보류 · ${md(addDays(today, 30))} 할 일에 넣었어요`) && !rowsAfterOld.some((r) => r.id === target) && restOld.includes('확인을 마친 곳 1'), { tOld, restOld, fOld: fOld.map((e) => [e.completed, e.content]), n: laterNotes.length, x: laterNext.map((e) => e.dueDate) })
+  // '아직 전달 전' — 확인한 것으로 적지 않는다: 메모 0 · 확인 할 일이 3일 뒤로(없으면 새로) · 줄에서는 '확인 날을 기다리는 곳' 으로
+  await page.evaluate((id) => {
+    const cs = JSON.parse(localStorage.getItem('axmvp.v1.operations_clients') || '[]')
+    const r = cs.find((x) => x.id === id)
+    r.diagnosisGiven = [{ ...r.diagnosisGiven[0], at: new Date(Date.now() - 2 * 86400000).toISOString() }]
+    localStorage.setItem('axmvp.v1.operations_clients', JSON.stringify(cs))
+    const js = JSON.parse(localStorage.getItem('axmvp.v1.ops_journal_entries') || '[]').filter((e) => !((e.serviceKey ?? e.service_key) === 'pitch:follow' && (e.clientId ?? e.client_id) === id))
+    localStorage.setItem('axmvp.v1.ops_journal_entries', JSON.stringify(js))
+  }, target)
+  await openToday()
+  const notesBefore = (await keyed('pitch:reply', target)).length
+  await page.locator(`[data-testid="today-pick"][data-client="${target}"] [data-testid="today-pick-reply"]`).click()
+  await page.getByTestId('pitch-reply-sheet').waitFor({ timeout: 8000 })
+  await page.locator('[data-testid="pitch-reply-choice"][data-reply="unsent"]').click()
+  const unsentHint = flat(await page.getByTestId('pitch-reply-hint').innerText())
+  const unsentUi = { memo: await page.getByTestId('pitch-reply-memo').count(), text: await page.getByTestId('pitch-reply-next-text').count(), none: await page.getByTestId('pitch-reply-day-none').count(), day: await page.locator('[data-testid="pitch-reply-day"][aria-pressed="true"]').getAttribute('data-days'), save: flat(await page.getByTestId('pitch-reply-save').innerText()) }
+  await page.getByTestId('pitch-reply-save').click()
+  await page.waitForTimeout(1100)
+  const tUn = await toastText()
+  const fUn = (await follows()).filter((e) => (e.clientId ?? e.client_id) === target)
+  const rowsUn = await rows()
+  const restUn = flat(await page.getByTestId('today-picks-rest').innerText().catch(() => ''))
+  check("P21e '아직 전달 전' — 창: '확인한 것으로 적지 않아요' · 들은 말 · 다음 할 일 칸 없음 · 3일 뒤 · [확인 날 옮기기]", unsentHint.includes('확인한 것으로 적지 않아요') && unsentUi.memo === 0 && unsentUi.text === 0 && unsentUi.none === 0 && unsentUi.day === '3' && unsentUi.save === '확인 날 옮기기', { unsentHint, unsentUi })
+  check("P21f 저장 — 반응 메모 0 · 확인 할 일이 3일 뒤로 한 줄(열린 채 · 확인함 아님) · 알림 '확인 날을 ○/○ 로 옮겼어요 — 확인한 것으로는 적지 않았어요' · 줄에서 '확인 날을 기다리는 곳' 으로", (await keyed('pitch:reply', target)).length === notesBefore && fUn.length === 1 && fUn[0].completed !== true && (fUn[0].dueDate ?? fUn[0].due_date) === addDays(today, 3) && tUn.includes(`확인 날을 ${md(addDays(today, 3))} 로 옮겼어요 — 확인한 것으로는 적지 않았어요`) && !rowsUn.some((r) => r.id === target) && restUn.includes('확인 날을 기다리는 곳'), { tUn, restUn, fUn: fUn.map((e) => [e.completed, e.dueDate]) })
+  // 확인 날을 기다리는 동안 고객이 먼저 답했다 — 업체 화면 상태 줄 옆 [반응 남기기] 로 바로: '필요 없음' 은 다음 할 일이 없다
+  await page.goto(`${BASE}/ops/clients/${target}?tab=smart`, { waitUntil: 'networkidle' })
+  await page.getByTestId('top-picks-reply').waitFor({ timeout: 10000 }).catch(() => {})
+  const nextBefore = (await keyed('pitch:next', target)).length
+  await page.getByTestId('top-picks-reply').click()
+  await page.getByTestId('pitch-reply-sheet').waitFor({ timeout: 8000 })
+  await page.locator('[data-testid="pitch-reply-choice"][data-reply="no"]').click()
+  const noNext = await page.getByTestId('pitch-reply-next').count()
+  await page.getByTestId('pitch-reply-save').click()
+  await page.waitForTimeout(1100)
+  const tNo = await toastText()
+  const lineNo = flat(await page.getByTestId('top-picks-pitch').innerText().catch(() => ''))
+  const fNo = (await follows()).filter((e) => (e.clientId ?? e.client_id) === target)
+  check("P21g 업체 화면 [반응 남기기](확인 날 전) → '필요 없음' — 다음 할 일 칸 없음 · 다음 할 일 0줄 더 · 확인 할 일 끝 · 줄 '… 전달 · 반응 확인함 · 필요 없음 — …' · 단추 사라짐", noNext === 0 && (await keyed('pitch:next', target)).length === nextBefore && fNo.length === 1 && fNo[0].completed === true && tNo.includes('반응을 기록했어요 — 필요 없음') && !tNo.includes('할 일에 넣었어요') && /진단서 전달 · 반응 확인함 · 필요 없음 — 그 뒤 새로 제안할 것 없음$/.test(lineNo) && (await page.getByTestId('top-picks-reply').count()) === 0, { tNo, lineNo, noNext })
+  // 독립 검토: 다음 할 일 글을 비우고 저장하면 할 일은 안 생기는데 알림은 '할 일에 넣었어요' 라고 했다 — 비우면 넣지 않고 그렇게 알린다
+  {
+    await page.evaluate((id) => {
+      const cs = JSON.parse(localStorage.getItem('axmvp.v1.operations_clients') || '[]')
+      const r = cs.find((x) => x.id === id)
+      r.diagnosisGiven = [{ ...r.diagnosisGiven[0], at: new Date(Date.now() - 86400000).toISOString() }]
+      localStorage.setItem('axmvp.v1.operations_clients', JSON.stringify(cs))
+      const js = JSON.parse(localStorage.getItem('axmvp.v1.ops_journal_entries') || '[]').filter((e) => !((e.serviceKey ?? e.service_key) === 'pitch:follow' && (e.clientId ?? e.client_id) === id))
+      localStorage.setItem('axmvp.v1.ops_journal_entries', JSON.stringify(js))
+    }, target)
+    await page.goto(`${BASE}/ops/clients/${target}?tab=smart`, { waitUntil: 'networkidle' })
+    await page.getByTestId('top-picks-reply').waitFor({ timeout: 10000 }).catch(() => {})
+    const nextBefore2 = (await keyed('pitch:next', target)).length
+    await page.getByTestId('top-picks-reply').click()
+    await page.getByTestId('pitch-reply-sheet').waitFor({ timeout: 8000 })
+    await page.locator('[data-testid="pitch-reply-choice"][data-reply="yes"]').click()
+    await page.getByTestId('pitch-reply-next-text').fill('고쳐 적은 다음 할 일')
+    await page.locator('[data-testid="pitch-reply-choice"][data-reply="yes"]').click()
+    const kept = await page.getByTestId('pitch-reply-next-text').inputValue()
+    await page.getByTestId('pitch-reply-next-text').fill('   ')
+    await page.getByTestId('pitch-reply-save').click()
+    await page.waitForTimeout(1100)
+    const tEmpty = await toastText()
+    check("P21h 같은 반응을 다시 눌러도 고쳐 적은 다음 할 일이 그대로 · 글을 비우고 저장하면 다음 할 일 0줄 더 · 알림에 '할 일에 넣었어요' 없음", kept === '고쳐 적은 다음 할 일' && (await keyed('pitch:next', target)).length === nextBefore2 && tEmpty.includes('반응을 기록했어요 — 관심 있음') && !tEmpty.includes('할 일에 넣었어요'), { kept, tEmpty })
+  }
   // 한 달이 넘은 확인 기록 없는 진단서 — 줄에서는 내리되 '확인을 마친 곳' 이 아니라 따로 센다
   await page.evaluate((id) => {
     const cs = JSON.parse(localStorage.getItem('axmvp.v1.operations_clients') || '[]')

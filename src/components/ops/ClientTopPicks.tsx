@@ -11,7 +11,8 @@ import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowRight, CalendarRange, ChevronDown, FileText, FileUp, History, MessageCircle, Send, Sparkles } from 'lucide-react'
 import { ClientDiagnosisSheet } from './ClientDiagnosisSheet'
-import { usePitchFollow } from './usePitchFollow'
+import { usePitchFollow, type PitchReplyControl } from './usePitchFollow'
+import { PitchReplySheet } from './PitchReplySheet'
 import { ClientYearPlanSheet } from './ClientYearPlanSheet'
 import { ClientTalkSheet } from './ClientTalkSheet'
 import { activityTimeText } from '../../services/clientOpsActivity'
@@ -46,9 +47,12 @@ export function TopPicksCard({
   onTalk,
   onYearPlan,
   pitch,
+  pitchReply,
 }: {
   /** D-971 제안한 뒤 지금 상태 한 줄(드린 적 있을 때만) — 오늘 '먼저 제안할 것' 과 같은 함수 · 같은 글 */
   pitch?: { stage: string; text: string } | null
+  /** D-975 반응 남기기(확인이 안 끝난 진단서가 있을 때만) — 상태 줄 옆 단추 하나 · 창은 이 카드가 연다 */
+  pitchReply?: PitchReplyControl | null
   /** D-640 1년 자금 일정표(이번 달부터 12달 — 기한 · 맞는 공고 · 제안 · 신고 달) — 없으면 단추를 그리지 않는다 */
   onYearPlan?: () => void
   /** D-508 상담 자리에서 읽을 말하기 대본(미팅 순서 · 제안마다 말하기) — 없으면 단추를 그리지 않는다 */
@@ -76,6 +80,7 @@ export function TopPicksCard({
   const asks = onPickRequest ? picks.filter((p) => p.request) : []
   // D-627 글자 수 한도 — 처음엔 모듈 이름 · 판정만. [자세히] 를 누르면 한 줄 설명 · 금액 · 지난번 · 받을 서류(기억 · [모두 펼치기] 따름)
   const [detail, setDetail] = useFold('picks.detail', false)
+  const [replyOpen, setReplyOpen] = useState(false)
   const hasMore = picks.some((p) => p.headline || p.amount || p.last) || more > 0 || need.length > 0 || asks.length > 0 || waiting.length > 0 || !!(onDiagnosis && diagNote)
   return (
     <section data-testid="top-picks" aria-labelledby="top-picks-title" className="rounded-(--radius-panel) border border-brand-200 bg-white px-4 py-4 shadow-sm sm:px-5">
@@ -109,9 +114,19 @@ export function TopPicksCard({
         )}
       </div>
       {pitch && (
-        <p className="t-sub mt-1.5 break-keep text-slate-700" data-testid="top-picks-pitch" data-stage={pitch.stage}>
-          {pitch.text}
+        <p className="t-sub mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 break-keep text-slate-700">
+          <span data-testid="top-picks-pitch" data-stage={pitch.stage}>
+            {pitch.text}
+          </span>
+          {pitchReply && (
+            <button type="button" onClick={() => setReplyOpen(true)} className="tap inline-flex min-h-10 items-center font-semibold text-brand-700 hover:underline" data-testid="top-picks-reply" data-guide="fn-pitch-reply">
+              반응 남기기
+            </button>
+          )}
         </p>
+      )}
+      {replyOpen && pitchReply && (
+        <PitchReplySheet companyName={pitchReply.companyName} did={pitchReply.did} picks={pitchReply.picks} today={pitchReply.today} onSave={pitchReply.save} onClose={() => setReplyOpen(false)} />
       )}
       {detail && onDiagnosis && diagNote && (
         <button
@@ -304,6 +319,7 @@ export default function ClientTopPicks({
         onYearPlan={() => setYear(true)}
         diagNote={diagNote}
         pitch={pitch.line}
+        pitchReply={pitch.reply}
         onRequest={onRequestText && text ? () => onRequestText(text) : undefined}
         onPickRequest={onRequestText ? (p) => p.request && onRequestText(p.request.text, { title: p.request.title, description: p.request.description }) : undefined}
         pendingKeys={pendingKeys}

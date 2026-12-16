@@ -77,8 +77,7 @@ import {
   postponedDue,
   updateJournalEntry,
 } from '../services/journalService'
-import { PITCH_FOLLOW_KEY, pitchFollowText } from '../services/pitchState'
-import { confirmFollowDone } from '../services/pitchFollow'
+import { usePitchReplySheet } from '../components/ops/usePitchReplySheet'
 import { isOpenEvent, listEvents, updateEvent } from '../services/customerBridgeService'
 import {
   buildDaySummary,
@@ -815,6 +814,8 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
     if (done) showToast(done)
     return true
   }
+  // D-975 반응 남기기 창 — '먼저 제안할 것' 줄 · 확인 할 일을 눌렀을 때 뜨는 창이 같이 쓴다(저장 · 다시 읽기 · 알림은 위 journalMutate)
+  const pitchReply = usePitchReplySheet({ workspaceId, userId, clients, today, run: journalMutate })
 
   const setEventStatus = async (event: CustomerEvent, status: CustomerEventStatus) => {
     try {
@@ -1154,13 +1155,7 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
               today={today}
               meets={pitchMeets}
               blind={viewingPilot}
-              onFollowDone={(clientId, _id, picks) => {
-                // 열린 확인 할 일을 끝내고, 없으면(이 기능 전에 뽑은 진단서) 확인한 기록으로 끝낸 줄 하나 — 한 길(confirmFollowDone)이라 두 번 눌러도 한 줄
-                void journalMutate(
-                  () => confirmFollowDone({ workspaceId, userId, clientId, key: PITCH_FOLLOW_KEY, today, content: pitchFollowText(picks), since: clients.find((c) => c.id === clientId)?.diagnosisGiven?.[0]?.at ?? '' }),
-                  '전달 · 반응 확인을 끝냈어요 — 들은 말은 그 업체 업무 일기에 적어 두세요',
-                )
-              }}
+              onReply={pitchReply.enabled ? pitchReply.openDiag : undefined}
             />
           )}
         </ArrangeItem>
@@ -1497,6 +1492,8 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
       </Modal>
 
 
+      {pitchReply.sheet}
+
       {todoPick && (
         <TodoActionSheet
           entry={todoPick}
@@ -1511,6 +1508,14 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
             return ok
           }}
           onOpenClient={(cid) => navigate(`/ops/clients/${cid}`)}
+          onReply={
+            pitchReply.canReplyTodo(todoPick)
+              ? () => {
+                  pitchReply.openTodo(todoPick)
+                  setTodoPick(null)
+                }
+              : undefined
+          }
           onClose={() => setTodoPick(null)}
         />
       )}

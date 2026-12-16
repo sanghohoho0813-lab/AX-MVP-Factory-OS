@@ -91,14 +91,22 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   await page.getByLabel('할 일 내용').fill('급여 증빙 요청')
   await page.getByTestId('calendar-quick-sheet').getByRole('button', { name: '매월' }).click()
   await page.getByTestId('calendar-quick-sheet').getByRole('button', { name: '4번' }).click()
+  // 12/12(토)는 앞 영업일 12/11 로 당긴다 — 다만 당긴 날이 오늘보다 앞이면 뒤 평일 12/14 로(넣자마자 '지난 할 일' 이 되지 않게 · 앱 규칙).
+  // 예전에는 12/11 만 기대해서 2026-12-12 부터 날짜 때문에 떨어졌다 — 시험이 오늘을 보고 같은 규칙으로 기대값을 정한다
+  const nowDay = await page.evaluate(() => {
+    const d = new Date()
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  })
+  const decDay = nowDay > '2026-12-11' ? '2026-12-14' : '2026-12-11'
+  const decLabel = decDay === '2026-12-14' ? '12월 14일' : '12월 11일'
   const pv = await page.getByTestId('quick-repeat-preview').innerText()
-  check('반복 미리보기: 10/12 · 11/12 · 12/11(12/12 토 → 앞 영업일) · 1/12', pv.includes('10월 12일') && pv.includes('11월 12일') && pv.includes('12월 11일') && pv.includes('1월 12일'), pv)
+  check('반복 미리보기: 10/12 · 11/12 · 12/12 토 → 평일(앞 영업일 12/11 · 그날이 지났으면 12/14) · 1/12', pv.includes('10월 12일') && pv.includes('11월 12일') && pv.includes(decLabel) && !pv.includes('12월 12일') && pv.includes('1월 12일'), pv)
   await page.waitForTimeout(500)
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/quick-todo-1440.png` })
   await page.getByTestId('quick-save-todo').click()
   await page.waitForTimeout(800)
   const made = await page.evaluate(() => JSON.parse(localStorage.getItem('axmvp.v1.ops_journal_entries') ?? '[]').filter((x) => x.content === '급여 증빙 요청').map((x) => x.dueDate).sort())
-  check('반복: 할 일 4줄이 날짜마다', made.join() === '2026-10-12,2026-11-12,2026-12-11,2027-01-12', made.join())
+  check('반복: 할 일 4줄이 날짜마다', made.join() === `2026-10-12,2026-11-12,${decDay},2027-01-12`, made.join())
   check('반복: 창이 닫히고 알림', (await page.getByTestId('calendar-quick-sheet').count()) === 0 && (await page.locator('body').innerText()).includes('할 일 4개를 넣었습니다'))
 
   // D-210: 적던 것이 있으면 Esc · 닫기 전에 묻는다(예전: 반복 설정까지 말없이 사라짐)
@@ -165,7 +173,7 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   await dragSrc.dragTo(cell(page, '2026-10-14'))
   await page.waitForTimeout(800)
   const moved = await page.evaluate(() => JSON.parse(localStorage.getItem('axmvp.v1.ops_journal_entries') ?? '[]').filter((x) => x.content === '급여 증빙 요청').map((x) => x.dueDate).sort())
-  check('끌어 옮기기: 10/12 할 일이 10/14 로(다른 달 반복분은 그대로)', moved.join() === '2026-10-14,2026-11-12,2026-12-11,2027-01-12', moved.join())
+  check('끌어 옮기기: 10/12 할 일이 10/14 로(다른 달 반복분은 그대로)', moved.join() === `2026-10-14,2026-11-12,${decDay},2027-01-12`, moved.join())
   // D-486 떠난 날(10/12)에는 할 일 줄 대신 옅은 주황 흔적('→ 10/14로 미룸')만 남는다
   check('끌어 옮기기: 옮긴 날이 골라지고 칸에 글이 보임 · 떠난 날은 할 일 줄 없이 흔적만', (await cell(page, '2026-10-14').innerText()).includes('급여 증빙 요청') && (await cell(page, '2026-10-12').locator('[data-kind="todo"]', { hasText: '급여 증빙 요청' }).count()) === 0 && (await cell(page, '2026-10-12').locator('[data-kind="moved"]', { hasText: '급여 증빙 요청' }).count()) === 1 && (await page.getByTestId('picked-panel').innerText()).includes('10월 14일'))
   // 칸 안의 할 일 줄도 끌 수 있다 — 다시 10/12 로

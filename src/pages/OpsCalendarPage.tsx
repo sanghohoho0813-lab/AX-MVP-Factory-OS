@@ -44,6 +44,7 @@ import { dailyPatch, dailyTodos, draftFields, isCompanyEntry, isPersonalEntry, t
 import { MARK_BG, markOf, useTodoMarks } from '../services/todoMarks'
 import { ghostsByDate, recordMove, shortDay, todoDay, useTodoTrail } from '../services/todoTrail'
 import { PrivateNote } from '../components/journal/PrivateNote'
+import { usePitchReplySheet } from '../components/ops/usePitchReplySheet'
 import { useIsPhone } from '../lib/useIsPhone'
 
 // D-646 머리 [AI 도우미] 단추는 달력을 그린 뒤에 받는다
@@ -197,6 +198,8 @@ function CalendarContent({ workspaceId, userId }: { workspaceId: string | null; 
     if (done) showToast(done)
     return true
   }
+  // D-975 확인 할 일(진단서 · 맞는 공고)을 눌렀을 때 — 들은 반응을 남기는 창(오늘 화면과 같은 훅 · 같은 저장 길)
+  const pitchReply = usePitchReplySheet({ workspaceId, userId, clients: records, today, run: mutate })
 
   /** D-150: 이번에 넣은 반복 할 일(실패 뒤 다시 누를 때 건너뛰려고) */
   const savedTodoKeys = useRef(new Set<string>())
@@ -991,9 +994,18 @@ function CalendarContent({ workspaceId, userId }: { workspaceId: string | null; 
             return ok
           }}
           onOpenClient={(cid) => navigate(`/ops/clients/${cid}`)}
+          onReply={
+            pitchReply.canReplyTodo(todoPick)
+              ? () => {
+                  pitchReply.openTodo(todoPick)
+                  setTodoPick(null)
+                }
+              : undefined
+          }
           onClose={() => setTodoPick(null)}
         />
       )}
+      {pitchReply.sheet}
     </div>
   )
 }

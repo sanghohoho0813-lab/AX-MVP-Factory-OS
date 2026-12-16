@@ -23,6 +23,12 @@
  *   - 확인 기록이 한 번도 없는 진단서(이 기능 전에 뽑은 것 · 할 일을 못 넣은 것)는 한 달 동안 '확인 기록이 없어요' 로 줄에 올린다
  *     (조용히 '끝난 것' 으로 내리지 않는다). 한 달이 지나면 줄에서 내리되 '확인 기록 없음' 으로 따로 센다.
  *   - 같은 길을 맞는 공고 알림(지원사업 문구 복사 · 한 장 인쇄)도 쓴다 — service_key 'pitch:grants'.
+ *
+ * D-975 확인한 '반응' 을 그 자리에서 남긴다 — 관심 있음 · 보류 · 필요 없음 · 아직 전달 전.
+ *   - 반응은 업무 일기 메모 한 줄(service_key 'pitch:reply')이고, 다음 할 일은 보통 할 일 한 줄('pitch:next')이다. 새 표 · 새 칸 0.
+ *   - 반응은 **보여 주기만** 한다(상태 줄 끝 '· 관심 있음'). 단계 · 줄 차례는 반응으로 가르지 않는다 —
+ *     '보류' 를 시스템 상태로 만드는 것은 대표 결정이다(다시 연락할 날은 할 일의 기한일 뿐).
+ *   - '아직 전달 전' 은 확인한 것이 아니다 — 확인 할 일의 기한만 옮긴다(확인함으로 읽히지 않는다).
  */
 import type { DiagnosisGiven } from '../types/clientOps'
 import { improvedSinceGiven } from './diagnosisGiven'
@@ -32,12 +38,21 @@ import { localDateOf } from '../lib/appClock'
 export const PITCH_FOLLOW_KEY = 'pitch:follow'
 /** D-974 맞는 공고를 알린 뒤의 반응 확인 할 일 */
 export const GRANT_FOLLOW_KEY = 'pitch:grants'
+/** D-975 확인한 반응 메모(업무 일기 메모 한 줄) · 반응 뒤의 다음 할 일 */
+export const PITCH_REPLY_KEY = 'pitch:reply'
+export const PITCH_NEXT_KEY = 'pitch:next'
+
+/** 고객의 반응 — yes 관심 있음 · later 보류(나중에) · no 필요 없음 · unsent 아직 전달 전(확인한 것이 아니다) */
+export type PitchReply = 'yes' | 'later' | 'no' | 'unsent'
+export const PITCH_REPLIES: readonly PitchReply[] = ['yes', 'later', 'no', 'unsent']
+export const PITCH_REPLY_LABEL: Record<PitchReply, string> = { yes: '관심 있음', later: '보류', no: '필요 없음', unsent: '아직 전달 전' }
 /** 확인 기록이 없는 진단서를 며칠 동안 줄에 올릴지 — 그 뒤에는 '확인 기록 없음' 으로 세기만 */
 export const PITCH_UNCHECKED_DAYS = 30
 /** 인쇄 · 복사한 뒤 며칠 뒤에 전달 · 반응을 확인할지 — 서류 요청의 '받았는지 확인'(3일)과 같게 */
 export const PITCH_FOLLOW_DAYS = 3
 
-const CLOCK_SLACK_MS = 10 * 60_000
+/** 기기마다 시계가 조금 다를 수 있다 — 이만큼은 같은 때로 본다 */
+export const CLOCK_SLACK_MS = 10 * 60_000
 
 export type PitchStage = 'fresh' | 'follow' | 'new' | 'waiting' | 'settled'
 
@@ -57,6 +72,10 @@ export interface PitchEntry {
   completed: boolean
   /** 끝낸 때(ISO) — 인쇄 · 복사한 때보다 뒤면 '전달 · 반응을 확인함' */
   completedAt?: string | null
+  /** D-975 반응 메모를 읽을 때만 — 글 · 적은 날 · 적은 때 */
+  content?: string
+  entryDate?: string
+  createdAt?: string
 }
 
 export interface PitchState {
@@ -71,6 +90,10 @@ export interface PitchState {
   follow: { id: string; dueDate: string } | null
   /** 사람이 전달 · 반응을 확인했다(그 할 일을 인쇄 · 복사한 뒤에 끝냄). settled 인데 false 면 '확인 기록 없이 오래된 것' */
   checked: boolean
+  /** D-975 가장 최근에 남긴 반응('관심 있음' · '보류' · '필요 없음' · 없으면 '') — 보여 주기만 한다(단계를 가르지 않는다) */
+  reply: string
+  /** 무엇을 언제 했나 — '12/14 진단서 인쇄'(뽑은 적 없으면 '') */
+  did: string
   /** 화면에 쓸 한 줄 — 왜 지금인가 */
   text: string
 }
@@ -132,6 +155,13 @@ export function grantFollowText(titles: readonly string[], prev = ''): string {
   return `${GRANT_FOLLOW_HEAD} — ${first} 외`
 }
 
+/** 공고 확인 할 일의 글에서 알린 공고 이름 — '첫 이름' 또는 '첫 이름 외 n건'('외' 까지 그대로 · 우리가 적은 꼴이 아니면 []) */
+export function grantFollowNames(content: string): string[] {
+  if (!content.startsWith(`${GRANT_FOLLOW_HEAD} — `)) return []
+  const tail = content.slice(GRANT_FOLLOW_HEAD.length + 3).trim()
+  return tail ? [tail] : []
+}
+
 export function needsPitchFollow(journal: readonly PitchEntry[], clientId: string, key: string = PITCH_FOLLOW_KEY): boolean {
   return openPitchFollows(journal, clientId, key).length === 0
 }
@@ -149,6 +179,58 @@ export function pitchFollowPlan(
   const due = pitchAddDays(givenDay, PITCH_FOLLOW_DAYS)
   if (!open) return { act: 'add', due, content }
   return { act: open.dueDate === due && (open.content ?? content) === content ? 'keep' : 'move', due, content }
+}
+
+const REPLY_HEAD = '맞춤 진단서 반응'
+const GRANT_REPLY_HEAD = '맞는 공고 안내 반응'
+
+/**
+ * D-975 반응 메모 한 줄 — '맞춤 진단서 반응 — 관심 있음 · 제안: 정책자금 · 연구소 · 들은 말: …'.
+ * 무엇을 제안했는지(이름 셋까지)와 사람이 적은 말만 — 금액 · 판정 숫자를 지어 넣지 않는다.
+ */
+export function pitchReplyText(reply: Exclude<PitchReply, 'unsent'>, picks: readonly string[], memo = '', kind: 'diag' | 'grants' = 'diag'): string {
+  const names = picks.map((p) => p.replace(/\s+/g, ' ').trim()).filter(Boolean).slice(0, 3)
+  const said = memo.replace(/\s+/g, ' ').trim().slice(0, 300)
+  return `${kind === 'grants' ? GRANT_REPLY_HEAD : REPLY_HEAD} — ${PITCH_REPLY_LABEL[reply]}${names.length ? ` · ${kind === 'grants' ? '공고' : '제안'}: ${names.join(' · ')}` : ''}${said ? ` · 들은 말: ${said}` : ''}`
+}
+
+/** 반응 메모에서 반응 이름만 — 우리가 적은 꼴이 아니면 '' */
+export function pitchReplyOf(content: string, kind: 'diag' | 'grants' = 'diag'): string {
+  const head = `${kind === 'grants' ? GRANT_REPLY_HEAD : REPLY_HEAD} — `
+  if (!content.startsWith(head)) return ''
+  const rest = content.slice(head.length)
+  return (['yes', 'later', 'no'] as const).map((k) => PITCH_REPLY_LABEL[k]).find((l) => rest === l || rest.startsWith(`${l} · `)) ?? ''
+}
+
+/**
+ * 반응마다 권하는 다음 할 일 — 글(고칠 수 있다) · 고를 날 수 · 처음 골라 둘 날 수.
+ *   관심 있음 → 진행 준비(내일) · 보류 → 다시 연락(1달 뒤) · 아직 전달 전 → 확인 날 옮기기(3일 뒤 — 글은 확인 할 일 그대로).
+ *   필요 없음은 다음 할 일이 없다(null).
+ */
+export function pitchReplyNext(reply: PitchReply, picks: readonly string[], kind: 'diag' | 'grants' = 'diag'): { content: string; days: readonly number[]; pick: number } | null {
+  const names = picks.map((p) => p.replace(/\s+/g, ' ').trim()).filter(Boolean)
+  const what = names.slice(0, 2).join(' · ')
+  if (reply === 'yes') return { content: kind === 'grants' ? `${what || '공고'} 신청 준비 — 자격 · 서류 확인` : `${what || '제안'} 진행 준비 — 서류 · 일정 잡기`, days: [0, 1, 3], pick: 1 }
+  if (reply === 'later') return { content: `${kind === 'grants' ? '공고 안내' : '제안'} 다시 연락${what ? ` — ${what}` : ''}`, days: [14, 30, 90], pick: 30 }
+  if (reply === 'unsent') return { content: '', days: [1, 3, 7], pick: 3 }
+  return null
+}
+
+/** 반응을 남긴 뒤 알림 띠의 글 — 한 일만 적는다('아직 전달 전' 은 확인한 것으로 적지 않았다고 밝힌다) */
+export function pitchReplyDone(reply: PitchReply, next: { due: string } | null): string {
+  const day = next ? `${Number(next.due.slice(5, 7))}/${Number(next.due.slice(8, 10))}` : ''
+  if (reply === 'unsent') return `확인 날을 ${day} 로 옮겼어요 — 확인한 것으로는 적지 않았어요`
+  return `반응을 기록했어요 — ${PITCH_REPLY_LABEL[reply]}${next ? ` · ${day} 할 일에 넣었어요` : ''}`
+}
+
+/** 날 수 칩의 이름 — 오늘 · 내일 · n일 뒤 · n주 뒤 · n달 뒤 */
+export function daysLabel(days: number): string {
+  if (days === 0) return '오늘'
+  if (days === 1) return '내일'
+  if (days === 7) return '다음 주'
+  if (days % 30 === 0) return `${days / 30}달 뒤`
+  if (days % 7 === 0) return `${days / 7}주 뒤`
+  return `${days}일 뒤`
 }
 
 /**
@@ -174,6 +256,12 @@ export interface PitchContext {
   blind?: boolean
 }
 
+/** 무엇을 언제 했나 — '오늘 진단서 인쇄' · '12/14 진단서 요약 복사'(기록이 아는 것은 한 일뿐 — '드렸다' 고 쓰지 않는다) */
+export function pitchDidOf(given: Pick<DiagnosisGiven, 'at' | 'how'>, today: string): string {
+  const on = localDateOf(given.at)
+  return `${on === today ? '오늘' : md(on)} 진단서 ${given.how === 'print' ? '인쇄' : '요약 복사'}`
+}
+
 /**
  * 이 업체의 제안 상태 — 추천 칩이 있는 업체에만 뜻이 있다(칩이 없으면 부르지 않는다).
  * chips 는 오늘 화면 · 고객 관리 카드의 추천 칩 그대로(판정을 따로 만들지 않는다).
@@ -189,7 +277,7 @@ export function pitchStateOf(
   const givenOn = last ? localDateOf(last.at) : ''
   if (!last || !DAY.test(givenOn)) {
     const why = ctx.meetOn ? `${ctx.meetOn === today ? '오늘' : md(ctx.meetOn)} 약속 전에 준비할 때` : ctx.docsOn ? `${md(ctx.docsOn)} 받은 서류로 판정이 나왔어요` : ''
-    return { stage: 'new', givenOn: '', days: 0, fresh: [], follow: null, checked: false, text: `아직 제안 전${why ? ` · ${why}` : ''}` }
+    return { stage: 'new', givenOn: '', days: 0, fresh: [], follow: null, checked: false, reply: '', did: '', text: `아직 제안 전${why ? ` · ${why}` : ''}` }
   }
   const days = Math.max(0, Math.round((utc(today) - utc(givenOn)) / 86_400_000))
   const fresh = improvedSinceGiven(record.diagnosisGiven as DiagnosisGiven[] | undefined, chips)
@@ -198,15 +286,21 @@ export function pitchStateOf(
   const follow = open ? { id: open.id, dueDate: open.dueDate } : null
   // 사람이 확인했나 — 인쇄 · 복사한 때보다 뒤에 끝낸 확인 할 일이 있을 때만(앞선 진단서의 확인은 세지 않는다)
   const checked = pitchChecked(mine, last.at)
+  // D-975 이 진단서 뒤에 남긴 가장 최근 반응 — 보여 주기만(아래 단계 판정에는 쓰지 않는다)
+  const reply =
+    journal
+      // 이 진단서를 뽑은 뒤에 적은 것만 — 적은 때를 알면 때로(같은 날 다시 뽑기 전의 반응을 새 진단서의 반응으로 읽지 않게) · 모르면 날로
+      .filter((e) => e.entryType === 'note' && e.serviceKey === PITCH_REPLY_KEY && e.clientId === record.id && !!pitchReplyOf(e.content ?? '') && (e.createdAt ? Date.parse(e.createdAt) >= Date.parse(last.at) - CLOCK_SLACK_MS : (e.entryDate ?? '') >= givenOn))
+      .sort((a, b) => (b.createdAt ?? b.entryDate ?? '').localeCompare(a.createdAt ?? a.entryDate ?? ''))
+      .map((e) => pitchReplyOf(e.content ?? ''))[0] ?? ''
   const when = givenOn === today ? '오늘' : md(givenOn)
-  // 기록이 아는 것은 한 일뿐이다 — '드렸다' 고 쓰지 않는다
-  const did = `${when} 진단서 ${last.how === 'print' ? '인쇄' : '요약 복사'}`
+  const did = pitchDidOf(last, today)
   const nth = days > 0 ? ` · ${days}일째` : ''
-  const base = { givenOn, days, fresh, follow, checked }
+  const base = { givenOn, days, fresh, follow, checked, reply, did }
   if (fresh.length) return { ...base, stage: 'fresh', text: `${did} 뒤 판정이 좋아졌어요 — 다시 드릴 때` }
   if (open && DAY.test(open.dueDate) && open.dueDate <= today) return { ...base, stage: 'follow', text: `${did}${nth} — 전달 · 반응 확인할 때` }
   if (open) return { ...base, stage: 'waiting', text: `${did} — ${DAY.test(open.dueDate) ? `${md(open.dueDate)} 에 전달 · 반응 확인` : '전달 · 반응 확인 할 일 있음'}` }
-  if (checked) return { ...base, stage: 'settled', text: `${when} 진단서 전달 · 반응 확인함 — 그 뒤 새로 제안할 것 없음` }
+  if (checked) return { ...base, stage: 'settled', text: `${when} 진단서 전달 · 반응 확인함${reply ? ` · ${reply}` : ''} — 그 뒤 새로 제안할 것 없음` }
   if (ctx.blind) return { ...base, stage: 'waiting', text: `${did} — 전달 · 반응 확인은 담당자 화면에서 보여요` }
   // 확인 기록이 한 번도 없다(이 기능 전에 뽑았거나 · 할 일을 못 넣었거나 · 다른 사람이 뽑았거나) — 한 달 동안은 줄에 올려 묻는다
   if (days <= PITCH_UNCHECKED_DAYS) return { ...base, stage: 'follow', text: `${did}${nth} — 전달 · 반응 확인 기록이 없어요` }

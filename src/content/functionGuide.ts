@@ -1154,6 +1154,16 @@ export const FUNCTION_GUIDES: Readonly<Record<string, FunctionGuide>> = {
     next: '고른 일을 한 번에 할 일 · 달력에 거는 길을 붙여요.',
     basicHidden: true,
   },
+  // 제안한 뒤 확인한 반응을 그 자리에서(규칙 — AI 아님 · 외부 구독 고객 화면에는 이 줄이 없다)
+  'fn-pitch-reply': {
+    label: '반응 남기기',
+    menu: 'client-ops',
+    what: '맞춤 진단서를 뽑은 뒤 확인한 반응을 한 번에 남겨요 — 관심 있음 · 보류 · 필요 없음 · 아직 전달 전 가운데 하나를 고르고, 다음 할 일과 날짜까지.',
+    why: '예전에는 확인했다고만 눌러서, 대표님이 뭐라고 하셨는지와 그다음 할 일이 어디에도 남지 않았어요.',
+    effect: '반응은 그 업체 업무 일기에 한 줄로 남고, 다음 할 일은 고른 날 오늘 화면에 올라와요. 아직 못 드렸으면 확인 날만 옮겨요.',
+    next: '맞는 공고를 알린 뒤의 반응도 같은 창으로 남기게 이어요.',
+    basicHidden: true,
+  },
   // D-642 1년 일정표 → 할 일(규칙 — AI 아님)
   'fn-year-plan-todo': {
     label: '할 일로 걸기',

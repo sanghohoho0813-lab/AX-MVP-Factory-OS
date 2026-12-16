@@ -8,7 +8,7 @@
  *    '확인함' 은 언제나 사람이 누른 기록에서만 읽힌다.
  */
 import { createJournalEntry, listJournalFor, updateJournalEntry } from './journalService'
-import { isPitchFollow, openPitchFollows, pitchChecked, pitchFollowPlan } from './pitchState'
+import { CLOCK_SLACK_MS, PITCH_NEXT_KEY, PITCH_REPLY_KEY, isPitchFollow, openPitchFollows, pitchChecked, pitchFollowPlan, type PitchReply } from './pitchState'
 
 /** 넣음 · 기한을 옮김 · 이미 있어 그대로(글만 고친 것 포함) · 넣지 못함 · 넣지 않음(팀장 화면 보기) */
 export type PitchFollowResult = { kind: 'added' | 'moved' | 'kept'; due: string } | { kind: 'failed' } | { kind: 'skipped' }
@@ -63,29 +63,60 @@ export function ensureFollowTodo(a: {
 }
 
 /**
- * 사람이 [확인했어요] 를 눌렀다 — 그 업체의 열린 확인 할 일을 끝낸다. 없으면(이 기능 전에 뽑은 진단서) 확인한 기록으로 끝낸 줄 하나를 남긴다.
- * 같은 줄(lane)을 타므로 두 번 눌러도 끝낸 줄이 두 개 생기지 않고, 넣기는 됐는데 끝내기가 실패했으면 다음에 누를 때 그 열린 줄을 끝낸다(새 줄 0).
+ * D-975 확인한 반응을 남긴다 — 반응 메모 한 줄 + (고르면) 다음 할 일 한 줄 + 확인 할 일 끝내기. 한 줄(lane)에서 차례로.
+ *   - '아직 전달 전'(unsent)은 확인한 것이 아니다: 메모 · 끝내기 없이 확인 할 일의 기한만 옮긴다(없으면 그 날로 하나 넣는다).
+ *   - 두 번 눌러도 한 번 — 같은 날 같은 글의 메모 · 같은 글 · 같은 기한의 열린 다음 할 일이 있으면 또 넣지 않는다.
+ *     넣다가 실패해 다시 누르면 넣은 데까지는 건너뛰고 이어서 한다(메모 두 줄 0).
+ *   - 차례는 메모 → 다음 할 일 → 확인 끝내기. 확인을 먼저 끝내면, 뒤가 실패했을 때 다시 눌러도 '이미 확인함' 이라 반응을 잃는다.
  * 실패하면 던진다 — 부르는 화면이 저장 실패로 알린다.
  */
-export function confirmFollowDone(a: {
+export function recordPitchReply(a: {
   workspaceId: string | null
   userId: string | null
   clientId: string
+  /** 확인 할 일의 종류 — 'pitch:follow'(진단서) · 'pitch:grants'(맞는 공고) */
   key: string
   today: string
-  content: string
-  /** 인쇄 · 복사한 때(ISO) — 그 뒤에 이미 끝낸 확인이 있으면 또 만들지 않는다(빠르게 두 번 눌러도 한 줄) */
+  /** 인쇄 · 복사한 때(ISO · 모르면 '') */
   since: string
+  reply: PitchReply
+  /** 반응 메모 글(pitchReplyText) — unsent 면 쓰지 않는다 */
+  note: string
+  /** 확인 할 일이 하나도 없을 때 남길 글 */
+  checkContent: string
+  /** yes · later: 다음 할 일(없으면 null) / unsent: 다시 확인할 날(content 는 쓰지 않는다) */
+  next: { content: string; due: string } | null
 }): Promise<void> {
   return inLane(slotOf(a.workspaceId, a.clientId, a.key), async () => {
     const rows = (await listJournalFor(a.workspaceId, a.clientId, a.key)).filter((e) => isPitchFollow(e, a.key) && e.clientId === a.clientId)
-    const open = rows.filter((e) => !e.completed)
+    const open = openPitchFollows(rows, a.clientId, a.key)
+    if (a.reply === 'unsent') {
+      const due = a.next?.due || a.today
+      if (open[0]) {
+        if (open[0].dueDate !== due) await updateJournalEntry(open[0], { dueDate: due })
+      } else await createJournalEntry(a.workspaceId, a.userId, { entryType: 'follow_up', content: a.checkContent, clientId: a.clientId, serviceKey: a.key, dueDate: due })
+      return
+    }
+    const notes = await listJournalFor(a.workspaceId, a.clientId, PITCH_REPLY_KEY)
+    // 중복은 '이 제안(인쇄 · 복사한 때) 뒤에 · 오늘 · 같은 글' 일 때만 — 같은 날 다시 뽑은 진단서에 같은 반응을 남겨도 메모가 남게
+    const from = Date.parse(a.since) - CLOCK_SLACK_MS
+    const mine = (n: { createdAt: string }) => !Number.isFinite(from) || !n.createdAt || Date.parse(n.createdAt) >= from
+    if (!notes.some((n) => n.entryType === 'note' && n.entryDate === a.today && n.content === a.note && mine(n))) {
+      await createJournalEntry(a.workspaceId, a.userId, { entryType: 'note', content: a.note, clientId: a.clientId, serviceKey: PITCH_REPLY_KEY, entryDate: a.today })
+    }
+    const next = a.next && a.next.content.trim() ? { content: a.next.content.replace(/\s+/g, ' ').trim().slice(0, 200), due: a.next.due } : null
+    if (next) {
+      const nexts = await listJournalFor(a.workspaceId, a.clientId, PITCH_NEXT_KEY)
+      if (!nexts.some((n) => n.entryType === 'follow_up' && !n.completed && n.content === next.content && n.dueDate === next.due)) {
+        await createJournalEntry(a.workspaceId, a.userId, { entryType: 'follow_up', content: next.content, clientId: a.clientId, serviceKey: PITCH_NEXT_KEY, dueDate: next.due })
+      }
+    }
     if (open.length) {
       for (const e of open) await updateJournalEntry(e, { completed: true })
       return
     }
     if (pitchChecked(rows, a.since)) return
-    const made = await createJournalEntry(a.workspaceId, a.userId, { entryType: 'follow_up', content: a.content, clientId: a.clientId, serviceKey: a.key, dueDate: a.today })
+    const made = await createJournalEntry(a.workspaceId, a.userId, { entryType: 'follow_up', content: a.checkContent, clientId: a.clientId, serviceKey: a.key, dueDate: a.today })
     await updateJournalEntry(made, { completed: true })
   })
 }

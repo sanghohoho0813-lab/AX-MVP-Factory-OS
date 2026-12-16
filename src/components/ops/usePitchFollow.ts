@@ -11,8 +11,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ClientOpsRecord, DiagnosisGiven } from '../../types/clientOps'
 import type { JournalEntry } from '../../types/bridge'
 import { listJournalFor } from '../../services/journalService'
-import { PITCH_FOLLOW_KEY, pitchFollowText, pitchStateOf, type PitchState } from '../../services/pitchState'
-import { ensureFollowTodo, type PitchFollowResult } from '../../services/pitchFollow'
+import { PITCH_FOLLOW_KEY, PITCH_REPLY_KEY, pitchFollowText, pitchReplyDone, pitchReplyText, pitchStateOf, type PitchState } from '../../services/pitchState'
+import { ensureFollowTodo, recordPitchReply, type PitchFollowResult } from '../../services/pitchFollow'
+import type { PitchReplyChoice } from './PitchReplySheet'
+import { useToast } from '../ui/toastContext'
+import { errorText } from '../../lib/errorText'
 import { localDateOf } from '../../lib/appClock'
 import { featureUsable, useEntitlements } from '../../lib/entitlementsStore'
 import { useViewingPilot } from '../../auth/osAccess'
@@ -20,6 +23,15 @@ import { useViewingPilot } from '../../auth/osAccess'
 type Engine = typeof import('../../services/clientInsights')
 
 export type { PitchFollowResult }
+
+/** 반응 남기기 창에 넘길 묶음 — 업체 화면의 두 탭이 같은 것을 쓴다 */
+export interface PitchReplyControl {
+  companyName: string
+  did: string
+  picks: string[]
+  today: string
+  save: (choice: PitchReplyChoice) => Promise<boolean>
+}
 
 export function usePitchFollow(opts: {
   /** 구독 고객 계정 · 진단서를 드릴 수 없는 화면이면 false — 아무것도 읽지 않는다 */
@@ -32,6 +44,8 @@ export function usePitchFollow(opts: {
   line: PitchState | null
   /** 팀장 화면 보기에서는 없다 — 대표 이름의 할 일을 팀장 작업공간에 만들지 않는다(팀장도 대표도 평소 화면에서 못 보는 줄이 된다) */
   onFollow: ((given: DiagnosisGiven) => Promise<PitchFollowResult>) | undefined
+  /** D-975 반응 남기기 — 확인이 아직 안 끝난 진단서가 있을 때만(팀장 화면 보기 · 구독 고객 · 뽑은 적 없음은 null) */
+  reply: PitchReplyControl | null
 } {
   const { enabled, workspaceId, userId, record, today } = opts
   const { ent } = useEntitlements()
@@ -49,7 +63,10 @@ export function usePitchFollow(opts: {
   const seq = useRef(0)
   const reload = useCallback(async () => {
     const ticket = ++seq.current
-    const js = await listJournalFor(workspaceId, record.id, PITCH_FOLLOW_KEY).catch(() => undefined)
+    // 확인 할 일 + 반응 메모(D-975 — 상태 줄 끝에 '· 관심 있음' 을 보여 준다)
+    const js = await Promise.all([listJournalFor(workspaceId, record.id, PITCH_FOLLOW_KEY), listJournalFor(workspaceId, record.id, PITCH_REPLY_KEY)])
+      .then(([a, b]) => [...a, ...b])
+      .catch(() => undefined)
     if (js && ticket === seq.current) setMine(js)
   }, [workspaceId, record.id])
   useEffect(() => {
@@ -99,5 +116,40 @@ export function usePitchFollow(opts: {
     return pitchStateOf(record, chips, mine, today, { blind })
   }, [enabled, hasGiven, mine, adding, engine, record, today, usable, blind])
 
-  return { line, onFollow: blind ? undefined : onFollow }
+  // D-975 반응 남기기 — 확인이 아직 안 끝난 진단서(확인할 때 · 확인 날을 기다림)에만. 고객이 확인 날보다 먼저 답했을 때도 여기서 바로
+  const { showToast } = useToast()
+  const last = record.diagnosisGiven?.[0]
+  const saveReply = useCallback(
+    async (choice: PitchReplyChoice): Promise<boolean> => {
+      if (!last) return false
+      const picks = last.lines.filter((l) => l.pick).map((l) => l.label)
+      try {
+        await recordPitchReply({
+          workspaceId,
+          userId,
+          clientId: record.id,
+          key: PITCH_FOLLOW_KEY,
+          today,
+          since: last.at,
+          reply: choice.reply,
+          note: choice.reply === 'unsent' ? '' : pitchReplyText(choice.reply, picks, choice.memo),
+          checkContent: pitchFollowText(picks),
+          next: choice.next,
+        })
+      } catch (cause) {
+        showToast(errorText(cause, '반응을 저장하지 못했어요 — 다시 눌러 주세요'))
+        return false
+      }
+      await reload()
+      showToast(pitchReplyDone(choice.reply, choice.next))
+      return true
+    },
+    [last, workspaceId, userId, record.id, today, reload, showToast],
+  )
+  const reply = useMemo<PitchReplyControl | null>(() => {
+    if (blind || !last || !line || line.checked || (line.stage !== 'follow' && line.stage !== 'waiting')) return null
+    return { companyName: record.companyName, did: line.did, picks: last.lines.filter((l) => l.pick).map((l) => l.label), today, save: saveReply }
+  }, [blind, last, line, record.companyName, today, saveReply])
+
+  return { line, onFollow: blind ? undefined : onFollow, reply }
 }
