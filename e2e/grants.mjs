@@ -241,8 +241,9 @@ let finderLink = ''
   check('업체 한 통 문구: 건수 · 링크', /조건이 맞는 사업 1건/.test(all) && all.includes('/grants/find?'), all)
   {
     // D-974 문구 복사 = 알린 것이지 받으신 것이 아니다 — 3일 뒤 '전달 · 반응 확인' 할 일 한 줄(진단서와 같은 길)
-    const d = new Date()
-    const due = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate() + 3)).toISOString().slice(0, 10)
+    // 날짜는 화면(한국 시각)의 오늘로 — 시험 기계의 시계(UTC)로 만들면 한국 0시 ~ 9시 사이에 하루 어긋난다
+    const [ty, tm, td] = await page.evaluate(() => { const x = new Date(); return [x.getFullYear(), x.getMonth(), x.getDate()] })
+    const due = new Date(Date.UTC(ty, tm, td + 3)).toISOString().slice(0, 10)
     const toast = (await page.locator('[role="status"], [data-testid="toast"]').allInnerTexts().catch(() => [])).join(' | ').replace(/\s+/g, ' ')
     const gf1 = await grantFollows()
     check("D-974 찾기 링크 복사만으로는 그 업체 확인 할 일 0", gf0.length === 0, gf0.length)
@@ -256,8 +257,8 @@ let finderLink = ''
 
   // D-975 확인 날이 되면 — 오늘 할 일의 그 줄을 눌러 [반응 남기기]: 들은 반응 + 다음 할 일까지 적고 끝낸다(진단서와 같은 창 · 같은 저장 길)
   {
-    const d = new Date()
-    const ymd = (n) => new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate() + n)).toISOString().slice(0, 10)
+    const [ty, tm, td] = await page.evaluate(() => { const x = new Date(); return [x.getFullYear(), x.getMonth(), x.getDate()] })
+    const ymd = (n) => new Date(Date.UTC(ty, tm, td + n)).toISOString().slice(0, 10)
     await page.evaluate((day) => {
       const all = JSON.parse(localStorage.getItem('axmvp.v1.ops_journal_entries') ?? '[]')
       for (const e of all) if ((e.serviceKey ?? e.service_key) === 'pitch:grants' && (e.clientId ?? e.client_id) === 'cli_mirae') e.dueDate = day
