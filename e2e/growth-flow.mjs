@@ -174,10 +174,13 @@ try {
   const runs = sql(`select status || '|' || trigger || '|' || clients_done || '|' || clients_failed from public.growth_engine_runs order by started_at desc limit 1`)
   check('GF2 엔진 전체 실행 — 200 · 업체 셋 다 됨 · 실패 0 · 실행 기록(수동)', e1.code === 200 && e1.body.status === 'done' && e1.body.done >= 3 && e1.body.failed === 0 && /^done\|manual\|\d+\|0$/.test(runs), { body: e1.body, runs })
   const a0 = itemsOf('gf-a')
+  const mdNow = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(5)
+  const FIS01_SEASON = mdNow >= '09-15' && mdNow <= '12-15'
   const b0 = itemsOf('gf-b')
   const c0 = itemsOf('gf-c')
   check('GF3 업체별 후보 — 정밀 제조: 서울 제조 공고 · 가결산 · 벤처확인 / 소프트웨어: 부산 공고 / 부산 공고는 서울 회사에 0',
-    /GOV03\|notice:PBLN_9001/.test(a0) && /FIS01\|year:\d{4}/.test(a0) && /CERT01\|cert:venture:none/.test(a0) && /GOV02\|notice:PBLN_9002/.test(b0) && !/PBLN_9002/.test(a0), { a0, b0 })
+    // 가결산(FIS01)은 엔진이 9/15 ~ 12/15 에만 낸다(12월 결산 법인)(services/growth/engine.ts) — 그 밖의 날에는 없는 것이 맞다(12/16 ~ 8/31 에 돌려도 같은 뜻으로 재게)
+    /GOV03\|notice:PBLN_9001/.test(a0) && /FIS01\|year:\d{4}/.test(a0) === FIS01_SEASON && /CERT01\|cert:venture:none/.test(a0) && /GOV02\|notice:PBLN_9002/.test(b0) && !/PBLN_9002/.test(a0), { a0, b0, FIS01_SEASON })
   const st = (await rpc(OWNER, 'growth_engine_status', { p_workspace_id: OWNER_WS })).body
   const cs = Object.fromEntries((st.clients ?? []).map((c) => [c.client_id, c]))
   check('GF4 자료 부족 — 자료 없는 회사는 후보가 모두 확인 필요(자료 부족) · 받을 자료 목록(짐작 0)',

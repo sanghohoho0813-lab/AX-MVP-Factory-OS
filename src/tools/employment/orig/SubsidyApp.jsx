@@ -19,7 +19,8 @@ import { stripRrn, bizNoLooksLikeRrn, birthFromCell, isRrnHeader, RRN_REMOVED } 
 import { normBirthCell, SIX_DIGIT_BIRTH_HEADER } from "../lib/birthCell"; // [D-215] 숫자로 들어온 생년월일(앞 0 빠짐 · 6자리)
 import { parseBulkPaste as parseExcelData, makeCompanyFinder } from "../lib/excelImport";
 import { escHtml, escDeep } from "../lib/htmlEscape";
-import { hireWindowOf, hireWindowBlocks, enrollWindowOf, enrollBadgeText } from "../lib/hireWindow"; // [D-137] 입사일로 본 신청 기한 · [D-138] 등록 직원 참여신청 기한
+import { hireWindowOf, hireWindowBlocks, enrollWindowOf, enrollBadgeText, enrollSpanText } from "../lib/hireWindow";
+import { claimDeadlineOf } from "../lib/claimRules"; // 지원금별 신청기한 · 감원 제한 한 표(공식 문서 확인) // [D-137] 입사일로 본 신청 기한 · [D-138] 등록 직원 참여신청 기한
 
 // ── 상수 ──────────────────────────────────────────────────
 var MIN_WAGE_2026 = 10320;
@@ -77,7 +78,7 @@ export var DEFAULT_PROGRAMS = { // [D-93] export — 옛 기록(D-91 켜고 끄�
   youth_jump:{id:"youth_jump",name:"청년일자리도약장려금",year:2026,group:"신규채용",color:"var(--color-brand-700)",totalAmount:7200000,rounds:[{month:6,amount:3600000,label:"1차(6개월)"},{month:9,amount:1800000,label:"2차(9개월)"},{month:12,amount:1800000,label:"3차(12개월)"}],companyDocs:["사업자등록증","사업참여신청서","사업주확인서","협약서","기업통장사본","4대보험가입자명부","개인정보동의서(사업주)","고용보험취득확인서"],employeeDocs:["근로계약서","임금대장(6개월)","급여이체확인서류","개인정보동의서(근로자)","최종학력확인서(졸업증명서)","사실증명확인서"],hasEligibility:true,isCustom:false,isBuiltIn:true,note:"수도권: 기업 720만(취업애로요건 필수). 비수도권: 기업 720만+청년 근속인센티브 480~720만. 사전신청 후 채용(예외: 입사일 기준 3개월 내). 6개월 유지 후 1차 지급.",applyUrl:"고용24(work24.go.kr)",match:{cats:["청년"],ageMin:15,ageMax:34,milExtend:true,gender:"any",empTypes:["정규직"],preApply:true,companyMax:null,regionSensitive:true,bosuFloor:true}},
   work_exp:{id:"work_exp",name:"미래내일 일경험",year:2026,group:"신규채용",color:"var(--color-brand-600)",totalAmount:1400000,rounds:[{month:1,amount:200000,label:"1개월"},{month:2,amount:200000,label:"2개월"},{month:3,amount:200000,label:"3개월"},{month:4,amount:200000,label:"4개월"}],companyDocs:["사업자등록증","사업참여신청서","운영계획서","협약서","개인정보동의서"],employeeDocs:["참여신청서","동의서및서약서","출근부","수당지급확인서"],isCustom:false,isBuiltIn:true,note:"인턴형 기준 기업 월20만+멘토수당 별도. 청년 주35만 수당. 기업 고용보험 10인↑(예외 벤처/이노/메인). 청년 미취업·사업자등록 불가.",applyUrl:"고용24 / 1811-8447",match:{cats:["청년"],ageMin:15,ageMax:34,milExtend:true,gender:"any",empTypes:["인턴"],preApply:true,companyMax:null,regionSensitive:false,bosuFloor:false}},
   saeil_women:{id:"saeil_women",name:"새일여성인턴제",year:2026,group:"신규채용",color:"var(--color-brand-600)",totalAmount:4000000,rounds:[{month:1,amount:800000,label:"인턴1개월"},{month:2,amount:800000,label:"인턴2개월"},{month:3,amount:800000,label:"인턴3개월"},{month:9,amount:800000,label:"고용유지1차"},{month:15,amount:800000,label:"고용유지2차"}],companyDocs:["사업자등록증","사업참여신청서","인턴약정서","협약서","기업통장사본"],employeeDocs:["구직등록확인서","근로계약서","임금대장","급여이체확인서류"],isCustom:false,isBuiltIn:true,note:"기업 최대 400만. 새일센터 연계·인턴약정 먼저. 고용보험 5인↑~1000인미만. 가족채용 영구배제.",applyUrl:"여성새로일하기센터(saeil.mogef.go.kr)",match:{cats:["여성"],ageMin:null,ageMax:null,gender:"female",empTypes:["인턴","정규직"],preApply:true,companyMax:1000,regionSensitive:false,bosuFloor:false,special:["경력단절"]}},
-  emp_promo:{id:"emp_promo",name:"고용촉진장려금",year:2026,group:"신규채용",color:"var(--color-second-600)",totalAmount:7200000,rounds:[{month:6,amount:3600000,label:"1회차(6개월)"},{month:12,amount:3600000,label:"2회차(12개월)"}],companyDocs:["사업자등록증","고용촉진장려금 지급신청서","근로계약서","고용보험확인서"],employeeDocs:["근로계약서","월별급여대장","급여이체증빙","취업지원프로그램 이수증"],isCustom:false,isBuiltIn:true,note:"우선지원/중견 연 720만. 취업지원프로그램 이수자·중증장애인·여성가장 정규직. 보수 124만↑. 12개월 내 첫 신청.",applyUrl:"고용24(work24.go.kr)",match:{cats:["취약계층"],ageMin:null,ageMax:null,gender:"any",empTypes:["정규직"],preApply:false,companyMax:null,regionSensitive:false,bosuFloor:true,special:["프로그램이수"]}},
+  emp_promo:{id:"emp_promo",name:"고용촉진장려금",year:2026,group:"신규채용",color:"var(--color-second-600)",totalAmount:7200000,rounds:[{month:6,amount:3600000,label:"1회차(6개월)"},{month:12,amount:3600000,label:"2회차(12개월)"}],companyDocs:["사업자등록증","고용촉진장려금 지급신청서","근로계약서","고용보험확인서"],employeeDocs:["근로계약서","월별급여대장","급여이체증빙","취업지원프로그램 이수증"],isCustom:false,isBuiltIn:true,note:"우선지원/중견 연 720만. 취업지원프로그램 이수자·중증장애인·여성가장 정규직. 보수 124만↑. 고용한 날부터 12개월 안 첫 신청(2026.7.1 부터 고용한 근로자는 1년 6개월).",applyUrl:"고용24(work24.go.kr)",match:{cats:["취약계층"],ageMin:null,ageMax:null,gender:"any",empTypes:["정규직"],preApply:false,companyMax:null,regionSensitive:false,bosuFloor:true,special:["프로그램이수"]}},
   senior_intern:{id:"senior_intern",name:"시니어 인턴십",year:2026,group:"신규채용",color:"var(--color-brand-600)",totalAmount:5500000,rounds:[{month:3,amount:1200000,label:"1단계(3개월)"},{month:9,amount:1500000,label:"2단계(6개월)"},{month:18,amount:900000,label:"3단계(18개월)"},{month:24,amount:900000,label:"3단계(24개월)"},{month:36,amount:1000000,label:"3단계(36개월)"}],companyDocs:["사업자등록증","사업참여신청서","협약서","4대보험가입자명부"],employeeDocs:["근로계약서","사전교육 이수증","월별급여대장"],isCustom:false,isBuiltIn:true,note:"일반형 최대 550만. 만60세↑. 한국노인인력개발원 사전승인 필수. 요양보호사·경비·청소 등 단순노무 제외.",applyUrl:"한국노인인력개발원 / seniorro.or.kr",match:{cats:["고령자"],ageMin:60,ageMax:null,gender:"any",empTypes:["정규직","인턴"],preApply:true,companyMax:null,regionSensitive:false,bosuFloor:false}},
   disabled_emp:{id:"disabled_emp",name:"장애인 고용장려금",year:2026,group:"신규채용",color:"#1E3A5F",totalAmount:5400000,rounds:[{month:1,amount:450000,label:"월(예시·중증여)"}],companyDocs:["고용장려금 지급신청서","장애인 근로자 명부","근로계약서"],employeeDocs:["장애인증명서","근로계약서","월별임금대장"],isCustom:false,isBuiltIn:true,note:"경증 남35/여50, 중증 남70/여90만 매월. 고용보험 가입+최저임금↑ 필수.",applyUrl:"한국장애인고용공단 e-신고(esingo.or.kr)",match:{cats:["장애인"],ageMin:null,ageMax:null,gender:"any",empTypes:["정규직","계약직"],preApply:false,companyMax:null,regionSensitive:false,bosuFloor:false,special:["장애"]}},
   regular_convert:{id:"regular_convert",name:"정규직 전환 지원금",year:2026,group:"재직자유지",color:"#475569",totalAmount:7200000,rounds:[{month:3,amount:1800000,label:"1차(3개월)"},{month:6,amount:1800000,label:"2차(6개월)"},{month:9,amount:1800000,label:"3차(9개월)"},{month:12,amount:1800000,label:"4차(12개월)"}],companyDocs:["사업참여신청서","정규직전환 근로계약서","사업자등록증","취업규칙"],employeeDocs:["전환 전 근로계약서","전환 후 근로계약서","월별임금대장"],isCustom:false,isBuiltIn:true,note:"기본 월40만+임금인상보전 월20만=연720. 5~30인미만. 2026 예산 한정·상반기 사전승인 필수. 6개월↑ 기간제→정규직. 먼저 전환하면 0원.",applyUrl:"고용24(work24.go.kr)",match:{cats:["재직"],ageMin:null,ageMax:null,gender:"any",empTypes:["계약직"],preApply:true,companyMax:30,regionSensitive:false,bosuFloor:true,special:["정규직전환"]}},
@@ -96,14 +97,14 @@ export var PROGRAM_ENABLED_DEFAULTS={youth_jump:true};
 
 // 지원금별 확인 체크리스트
 var PROGRAM_CHECKLISTS={
-  youth_jump:["청년 나이 확인 (만 15~34세, 군복무 연장 적용 가능)","수도권 사업장: 취업애로요건 최소 1개 해당 여부 확인","사전신청 완료 여부 (또는 입사 후 3개월 내 사후신청)","보수 월 124만 원 이상 지급 계획 확인","6개월 이상 계속 고용 계획","최근 3개월 내 감원 이력 없음 확인"],
+  youth_jump:["청년 나이 확인 (만 15~34세, 군복무 연장 적용 가능)","수도권 사업장: 취업애로요건 최소 1개 해당 여부 확인","사전신청 완료 여부 (또는 입사 후 3개월 내 사후신청)","보수 월 124만 원 이상 지급 계획 확인","6개월 이상 계속 고용 계획","채용 3개월 전 ~ 채용 후 1년 감원(권고사직 포함) 없음 확인"],
   replace_worker:["육아휴직·출산전후휴가·근로시간 단축 등 대체인력 발생 사유 확인","대체인력 채용일 확인","대체인력 고용보험 가입 여부 확인","대체 대상 근로자의 휴직·휴가 기간 확인","대체인력 근무기간 요건 확인","임금 지급 및 근로계약서 작성 여부 확인","동일 근로자 중복 지원 여부 확인","신청 기한 확인"],
   senior_intern:["연령 요건 확인 (만 60세 이상)","참여 가능 직무 여부 확인 (단순노무직 제외)","인턴 약정 기간 확인","고용보험 가입 여부 확인","운영기관(한국노인인력개발원) 사전 승인 여부 확인","기존 근로자 전환 여부 확인","중복 지원 제한 여부 확인"],
   regular_convert:["전환 전 고용형태 확인 (6개월↑ 기간제·파견)","정규직 전환일 확인","임금 감소 여부 확인","고용유지 기간 확인","전환 대상자 중복 지원 여부 확인","신청 기한 확인","사전 신청 또는 승인(전환계획서) 필요 여부 확인"],
   senior_continue:["정년제도 운영 여부 확인","계속고용제도(연장·폐지·재고용) 도입 여부 확인","대상 근로자 연령 요건 확인 (만 55세 이상)","고용유지 여부 확인","취업규칙 또는 사내규정 정비 여부 확인","신청 기한 확인","중복 지원 여부 확인"],
   work_exp:["신청 대상 사업장 여부 확인 (고용보험 10인↑ 등 요건)","대상 근로자 요건 확인 (미취업 청년, 사업자등록 없음)","고용보험 가입 여부 확인","신청 기한 확인","중복 지원 제한 여부 확인","필수 서류 준비 여부 확인","운영기관(고용24/1811-8447) 기준 추가 확인 필요"],
   saeil_women:["신청 대상 사업장 여부 확인 (고용보험 5인↑~1000인미만)","대상 근로자 요건 확인 (경력단절 여성, 새일센터 연계)","고용보험 가입 여부 확인","신청 기한 확인","중복 지원 제한 여부 확인","필수 서류 준비 여부 확인","운영기관(여성새로일하기센터) 기준 추가 확인 필요"],
-  emp_promo:["신청 대상 사업장 여부 확인","대상 근로자 요건 확인 (취업지원프로그램 이수 등)","고용보험 가입 및 보수 124만↑ 확인","신청 기한 확인 (12개월 내 첫 신청)","중복 지원 제한 여부 확인","필수 서류 준비 여부 확인","운영기관 또는 공고문 기준 추가 확인 필요"],
+  emp_promo:["신청 대상 사업장 여부 확인","대상 근로자 요건 확인 (취업지원프로그램 이수 등)","고용보험 가입 및 보수 124만↑ 확인","신청 기한 확인 (고용한 날부터 12개월 · 2026.7.1 부터 고용은 1년 6개월 안 첫 신청)","중복 지원 제한 여부 확인","필수 서류 준비 여부 확인","운영기관 또는 공고문 기준 추가 확인 필요"],
   disabled_emp:["신청 대상 사업장 여부 확인","장애 등급 확인 (경증·중증)","고용보험 가입 및 최저임금 이상 지급 확인","신청 기한 확인","중복 지원 제한 여부 확인","필수 서류 준비 여부 확인 (장애인증명서 등)","운영기관(한국장애인고용공단) 기준 추가 확인 필요"],
   worklife45:["신청 대상 사업장 여부 확인 (20인↑)","노사합의서 및 취업규칙 정비 여부 확인","고용보험 가입 여부 확인","신청 기한 확인","중복 지원 제한 여부 확인","필수 서류 준비 여부 확인","운영기관(노사발전재단) 기준 추가 확인 필요"],
   parental_leave:["신청 대상 사업장 여부 확인 (우선지원대상기업)","대상 근로자 요건 확인 (육아휴직 30일↑ 허용)","고용보험 가입 여부 확인","신청 기한 확인","중복 지원 제한 여부 확인","필수 서류 준비 여부 확인","운영기관 또는 공고문 기준 추가 확인 필요"],
@@ -552,7 +553,7 @@ function HiringDiagnosis(props){ var programs=props.programs; /* [D-199] 상황 
       <div><Label>채용형태</Label><div style={{display:"flex",gap:5,flexWrap:"wrap"}}>{["정규직","계약직","인턴","대체인력"].map(function(t){return SegBtn(st8[0],st8[1],t,t);})}</div></div>
     </div>
     <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(200px,1fr))",gap:10,marginBottom:16}}>
-      {[["채용 전(사전신청 가능)",st9],["최근 감원 이력 없음",st10],["월보수 124만원 이상",st11]].map(function(arr,i){var st=arr[1];return(<label key={i} style={{display:"flex",alignItems:"center",gap:10,padding:"12px 16px",borderRadius:10,background:st[0]?"#ECFDF5":"#FEF2F2",border:st[0]?"1px solid #A7F3D0":"1px solid #FECACA",cursor:"pointer",fontSize:17}}><input type="checkbox" checked={st[0]} onChange={function(){st[1](!st[0]);}} style={{width:18,height:18,accentColor:"#059669"}}/><span style={{color:st[0]?"#059669":"#DC2626"}}>{arr[0]}</span></label>);})}
+      {[["채용 전(사전신청 가능)",st9],["최근 감원(권고사직 등) 이력 없음",st10],["월보수 124만원 이상",st11]].map(function(arr,i){var st=arr[1];return(<label key={i} style={{display:"flex",alignItems:"center",gap:10,padding:"12px 16px",borderRadius:10,background:st[0]?"#ECFDF5":"#FEF2F2",border:st[0]?"1px solid #A7F3D0":"1px solid #FECACA",cursor:"pointer",fontSize:17}}><input type="checkbox" checked={st[0]} onChange={function(){st[1](!st[0]);}} style={{width:18,height:18,accentColor:"#059669"}}/><span style={{color:st[0]?"#059669":"#DC2626"}}>{arr[0]}</span></label>);})}
       {st2[0].indexOf("청년")>=0&&st6[0]==="수도권"&&(<label style={{display:"flex",alignItems:"center",gap:10,padding:"12px 16px",borderRadius:10,background:st12[0]?"#ECFDF5":"#FEF2F2",border:st12[0]?"1px solid #A7F3D0":"1px solid #FECACA",cursor:"pointer",fontSize:17}}><input type="checkbox" checked={st12[0]} onChange={function(){st12[1](!st12[0]);}} style={{width:18,height:18,accentColor:"#059669"}}/><span style={{color:st12[0]?"#059669":"#DC2626"}}>취업애로요건 해당(청년·수도권)</span></label>)}
     </div>
     <button style={Object.assign({},btnP,{width:"100%",padding:16,fontSize:20})} onClick={runDiagnose}>진단 결과 보기</button>
@@ -841,7 +842,7 @@ function AgencyReport(props){
     var planWeek=[],planMonth=[],planNext=[];
     emps.forEach(function(e){
       var p=programs[e.programId]; var pname=p?p.name:"(지원금 미지정)";
-      var stx=STS.find(function(s){return s.key===e.status;}); var statusLabel=stx?stx.label:""; var ew=enrollWindowOf(e.programId,e.startDate,e.status,new Date()); if(ew&&hireWindowBlocks(ew))riskItems.push({empName:e.name,prog:pname,status:statusLabel,problem:enrollBadgeText(ew)+" (입사 "+e.startDate+")",impact:e.totalExpected||0,action:"참여신청을 이미 했는지 확인 — 안 했으면 새로 신청 불가"}); /* [D-138] */
+      var stx=STS.find(function(s){return s.key===e.status;}); var statusLabel=stx?stx.label:""; var ew=enrollWindowOf(e.programId,e.startDate,e.status,new Date()); if(ew&&hireWindowBlocks(ew))riskItems.push({empName:e.name,prog:pname,status:statusLabel,problem:enrollBadgeText(ew)+" (입사 "+e.startDate+")",impact:e.totalExpected||0,action:(ew.label||"참여신청")+"을 이미 했는지 확인 — 안 했으면 새로 신청 불가"}); /* [D-138] */
       var rcv=(e.rounds||[]).reduce(function(ss,r){return ss+(r.isPaid?r.received||0:0);},0);
       if(!byProg[e.programId])byProg[e.programId]={name:pname,count:0,expected:0,received:0,delay:0,missingDocs:0};
       var bp=byProg[e.programId]; bp.count++; bp.expected+=e.totalExpected||0; bp.received+=rcv;
@@ -1266,7 +1267,7 @@ function DdayAlerts(props){
       var program=props.programs[emp.programId]; var pn=program?program.name:"";
       if(w.state==="open"){
         if(w.daysLeft==null||w.daysLeft>Math.max(ddayLimit,14))return;
-        list.push({id:"enr-"+emp.id,kind:"참여신청 기한",kindColor:"#DC2626",title:emp.name,sub:(company?company.name+" · ":"")+pn+" · "+w.deadline+"까지 (입사 후 3개월)",dday:w.daysLeft,companyId:emp.companyId,pri:1,sort:w.daysLeft}); /* 아직 안 지났으니 '임박' 과 같은 줄(기한 초과로 세지 않음) */
+        list.push({id:"enr-"+emp.id,kind:w.label+" 기한",kindColor:"#DC2626",title:emp.name,sub:(company?company.name+" · ":"")+pn+" · "+w.deadline+"까지 "+enrollSpanText(w),dday:w.daysLeft,companyId:emp.companyId,pri:1,sort:w.daysLeft}); /* 아직 안 지났으니 '임박' 과 같은 줄(기한 초과로 세지 않음) */
       } else {
         list.push({id:"enr-"+emp.id,kind:"기한 지남",kindColor:"#DC2626",title:emp.name,sub:(company?company.name+" · ":"")+pn+" — "+enrollBadgeText(w)+" · 이미 신청했으면 진행 상태를 바꾸세요",dday:null,companyId:emp.companyId,pri:0,sort:-1000});
       }
@@ -1283,14 +1284,19 @@ function DdayAlerts(props){
         if(dday===null||dday>ddayLimit)return;
         // 승인·지급중 상태에서 기한 도래 → 입금 확인 업무, 그 외 → 신청 업무
         var paying=emp.status==="approved"||emp.status==="inprogress";
+        // 신청 가능일이 지난 것(신청 지연)과 최종 신청기한까지 지난 것(기한 만료)은 다르다 — 기한을 아는 지원금 · 회차만 가른다
+        var claim=claimDeadlineOf(emp.programId,emp.startDate,{index:ri,month:r.month});
+        var expireDday=claim.known?getDday(claim.expiresOn):null; var claimDday=claim.known?getDday(claim.date):null;
+        var expired=!paying&&dday<0&&expireDday!==null&&expireDday<0;
+        var tail=(paying||!claim.known||dday>=0)?"":expired?" · 신청기한 "+claim.expiresOn+" 지남 — 신청해 뒀는지 확인":(claimDday!==null&&claimDday>=0)?" · 신청기한 "+claim.date+"까지(D-"+claimDday+")":" · 회차 마감 "+claim.date+" 지남 — 최종 "+claim.expiresOn+"까지";
         list.push({
           id:emp.id+"-"+ri,
-          kind:dday<0?(paying?"지급 확인":"신청 지연"):(paying?"지급 예정":"신청 임박"),
-          kindColor:dday<0?"#DC2626":(paying?"#059669":"var(--color-brand-600)"),
+          kind:dday<0?(paying?"지급 확인":(expired?"기한 만료":"신청 지연")):(paying?"지급 예정":"신청 임박"),
+          kindColor:expired?"#64748B":(dday<0?"#DC2626":(paying?"#059669":"var(--color-brand-600)")),
           title:emp.name,
-          sub:(company?company.name:"")+(r.label?" · "+r.label:""),
+          sub:(company?company.name:"")+(r.label?" · "+r.label:"")+tail,
           dday:dday,companyId:emp.companyId,
-          pri:dday<0?0:1,sort:dday
+          pri:expired?3:(dday<0?0:1),sort:expired?0:dday /* 만료는 급한 줄 아래 */
         });
       });
     });
@@ -4505,7 +4511,10 @@ function CompDet(props){
               (e.rounds||[]).forEach(function(r,ri){
                 if(r.isPaid)return;
                 var dd=getDday(addMo(e.startDate,r.month));
-                if(dd!==null&&dd<=0)actions.push({level:"danger",icon:"🚨",emp:e.name,text:r.label+" 신청 기한 초과! 즉시 처리하세요",dd:dd,empId:e.id});
+                /* 신청 가능일이 지난 것과 신청기한까지 지난 것을 가른다 — 기한을 아는 지원금 · 회차만 */
+                var cd=claimDeadlineOf(e.programId,e.startDate,{index:ri,month:r.month}); var cdx=cd.known?getDday(cd.expiresOn):null;
+                if(dd!==null&&dd<=0&&cdx!==null&&cdx<0)actions.push({level:"warn",icon:"⚠️",emp:e.name,text:r.label+" 신청기한("+cd.expiresOn+") 지남 — 신청해 뒀는지 확인하세요",dd:dd,empId:e.id});
+                else if(dd!==null&&dd<=0)actions.push({level:"danger",icon:"🚨",emp:e.name,text:r.label+" 신청 가능일 지남 — 바로 신청하세요"+(cd.known?" (신청기한 "+cd.expiresOn+"까지)":""),dd:dd,empId:e.id});
                 else if(dd!==null&&dd<=3)actions.push({level:"warn",icon:"⚠️",emp:e.name,text:r.label+" "+formatDday(dd)+" — 곧 신청 가능",dd:dd,empId:e.id});
               });
             });
@@ -5095,12 +5104,13 @@ function ProgramsList(props){
     onUpdate(updated);
   }
   // [D-334] 예전에 저장된 기본 지원금 표 — 금액이 최신 기준과 다른 것만 골라 새 기준으로(켜고 끈 것은 그대로)
-  var outdated=Object.keys(DEFAULT_PROGRAMS).filter(function(id){var p=programs[id];return !!p&&!p.isCustom&&Number(p.totalAmount)!==DEFAULT_PROGRAMS[id].totalAmount;});
+  var outdated=Object.keys(DEFAULT_PROGRAMS).filter(function(id){var p=programs[id];return !!p&&!p.isCustom&&(Number(p.totalAmount)!==DEFAULT_PROGRAMS[id].totalAmount||(typeof p.note==="string"&&p.note.indexOf("12개월 내 첫 신청")>=0));}); /* 금액이 같아도 신청기한 안내가 예전 글(고용촉진 12개월 한 가지)이면 알린다 — 이미 등록한 직원의 회차 · 받은 돈은 바꾸지 않는다 */
   function refreshOutdated(){
     var names=outdated.map(function(id){return DEFAULT_PROGRAMS[id].name;}).join(", ");
-    if(!window.confirm(names+" — 금액 · 회차 · 설명을 최신 기준으로 바꿉니다. 직접 고친 금액이었다면 취소하세요. 진행할까요?"))return;
+    if(!window.confirm(names+" — 금액 · 회차 · 설명을 최신 기준으로 바꿉니다(금액이 같은 지원금은 설명만). 직접 고친 금액이었다면 취소하세요. 진행할까요?"))return;
     var updated=Object.assign({},programs);
-    outdated.forEach(function(id){updated[id]=Object.assign({},DEFAULT_PROGRAMS[id],{enabled:programs[id].enabled});});
+    /* 금액이 같고 안내 글만 예전인 지원금은 설명만 바꾼다 — 회차 · 서류를 기본값으로 덮지 않는다 */
+    outdated.forEach(function(id){var cur=programs[id];updated[id]=Number(cur.totalAmount)===DEFAULT_PROGRAMS[id].totalAmount?Object.assign({},cur,{note:DEFAULT_PROGRAMS[id].note}):Object.assign({},DEFAULT_PROGRAMS[id],{enabled:cur.enabled});});
     onUpdate(updated);
   }
   function resetBuiltins(){
@@ -5142,7 +5152,7 @@ function ProgramsList(props){
       </div>
       {outdated.length>0&&(
         <div data-testid="prog-outdated" style={{padding:"10px 14px",background:"#EFF6FF",border:"1px solid #BFDBFE",borderRadius:8,marginBottom:14,fontSize:FS_BODY,color:"#1E3A8A",display:"flex",flexWrap:"wrap",alignItems:"center",gap:8}}>
-          <span style={{minWidth:0,flex:"1 1 240px",wordBreak:"keep-all"}}>📌 기본 지원금 {outdated.length}개의 금액이 최신 기준과 달라요 — <b>{outdated.map(function(id){var p=programs[id];return DEFAULT_PROGRAMS[id].name+"("+Math.round((Number(p.totalAmount)||0)/10000).toLocaleString()+"만 → "+Math.round(DEFAULT_PROGRAMS[id].totalAmount/10000).toLocaleString()+"만)";}).join(" · ")}</b></span>
+          <span style={{minWidth:0,flex:"1 1 240px",wordBreak:"keep-all"}}>📌 기본 지원금 {outdated.length}개의 금액 · 신청기한 안내가 최신 기준과 달라요 — <b>{outdated.map(function(id){var p=programs[id];return DEFAULT_PROGRAMS[id].name+(Number(p.totalAmount)===DEFAULT_PROGRAMS[id].totalAmount?"(신청기한 안내)":"("+Math.round((Number(p.totalAmount)||0)/10000).toLocaleString()+"만 → "+Math.round(DEFAULT_PROGRAMS[id].totalAmount/10000).toLocaleString()+"만)");}).join(" · ")}</b></span>
           <button style={btnS} className="prog-tap" data-testid="prog-outdated-fix" onClick={refreshOutdated}>이것만 최신 기준으로</button>
         </div>
       )}

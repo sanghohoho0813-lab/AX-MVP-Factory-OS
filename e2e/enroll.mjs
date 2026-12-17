@@ -107,6 +107,32 @@ for (const vp of [
   }
   check(`${vp.tag} 명부: 가로 넘침 없음`, (await overflow()) <= 0)
 
+  // D-978 미청구 지원금 발굴 — 명부 결과 아래 한 판: 상태 알약 · 기한 · 확인할 것 · 고객 확인 질문 복사(금액 · 확정 표현 0)
+  const up = page.getByTestId('unclaimed-panel')
+  const upTxt = await up.innerText().catch(() => '')
+  const rowsOf = (st) => up.locator(`[data-testid="unclaimed-row"][data-status="${st}"]`)
+  check(`${vp.tag} D-978 미청구 지원금 발굴 판 — '가능성 검토 · 지급 확정이 아니에요' · 기준 확인한 날`, upTxt.includes('미청구 지원금 발굴') && upTxt.includes('지급 확정이 아니에요') && upTxt.includes('2026-12-17') && upTxt.includes('견줬어요') && (await up.getByTestId('unclaimed-reg').getAttribute('data-state')) === 'ready', upTxt.slice(0, 160))
+  const urgentTxt = (await rowsOf('urgent').allInnerTexts()).join(' | ')
+  check(`${vp.tag} D-978 기한 3개월 − 2일 청년 → '신청기한 임박' · 참여신청 D-n`, urgentTxt.includes('급한청년') && urgentTxt.includes('청년일자리도약장려금') && /참여신청 [\d.\/ ]+까지 · D-\d/.test(urgentTxt), urgentTxt.slice(0, 200))
+  check(`${vp.tag} D-978 지금 챙길 줄은 다섯까지 + [n개 더 보기]`, (await up.locator('ul').first().locator('> li[data-testid="unclaimed-row"]').count()) <= 5 && (await up.getByTestId('unclaimed-more').count()) === 1)
+  await up.getByTestId('unclaimed-more').click()
+  await page.waitForTimeout(200)
+  const allOpen = (await up.locator('ul').first().locator('> li[data-testid="unclaimed-row"]').allInnerTexts()).join(' | ')
+  check(`${vp.tag} D-978 더 보기 → 고용촉진(추가 증빙 · 첫 신청 기한) · 계속고용(분기 기준) · 회사에 확인(육아 · 대체인력 · 장애인)`, allOpen.includes('고용촉진장려금') && allOpen.includes('첫 신청') && allOpen.includes('계속고용') && allOpen.includes('회사에 확인') && allOpen.includes('장애인 고용장려금') && allOpen.includes('육아휴직'), allOpen.slice(0, 300))
+  // 계속고용 분기 기한이 60일 안이면 붙일 때 기한 한 줄이 더 간다(대상인지 모르는 줄이라 '놓치면 끝나는 기한' 은 아님)
+  const seniorDday = Number((/D-(\d+)/.exec((await up.locator('[data-testid="unclaimed-row"][data-program="senior_continue"] [data-testid="unclaimed-dday"]').first().innerText().catch(() => '')) ?? '') ?? [])[1] ?? NaN)
+  const seniorSoon = Number.isFinite(seniorDday) && seniorDday <= 60
+  check(`${vp.tag} D-978 대상인지 모르는 줄(고용촉진 · 계속고용)은 기한이 가까워도 '임박' 이 아니라 '추가 증빙 필요'`, (await rowsOf('urgent').locator('xpath=self::*[@data-program!="youth_jump"]').count()) === 0 && (await up.locator('[data-testid="unclaimed-row"][data-program="senior_continue"]').first().getAttribute('data-status')) === 'evidence')
+  check(`${vp.tag} D-978 3년 전 입사 청년은 '끝났거나 이미 신청한 것' 에(접힌 채) — 지금 챙길 줄에 없음`, !allOpen.includes('오래된청년') && upTxt.includes('끝났거나 이미 신청한 것'))
+  check(`${vp.tag} D-978 판에 금액을 크게 쓰지 않는다(만원 · 억원 0)`, !/[\d,]+\s*(만원|억원)/.test(upTxt.replace(/124만 원/g, '')), (upTxt.match(/[\d,]+\s*(만원|억원)[^\n]{0,20}/) ?? [''])[0])
+  await ctx.grantPermissions(['clipboard-read', 'clipboard-write']).catch(() => {})
+  await up.getByTestId('unclaimed-copy-asks').click()
+  await page.waitForTimeout(250)
+  const asked = await page.evaluate(() => navigator.clipboard.readText()).catch(() => '')
+  check(`${vp.tag} D-978 [고객 확인 질문 복사] — 질문 글 · '지급이 확정된 것은 아닙니다' · 보냈다는 기록 0`, asked.includes('놓친 것이 없는지 확인하려고') && asked.includes('참여신청') && asked.includes('지급이 확정된 것은 아닙니다') && (await up.getByTestId('unclaimed-copy-asks').innerText()).includes('복사됨'), asked.slice(0, 120))
+  check(`${vp.tag} D-978 판 가로 넘침 없음 · 단추 높이 36px 이상`, (await overflow()) <= 0 && ((await up.getByTestId('unclaimed-copy-asks').boundingBox())?.height ?? 0) >= 36)
+  await up.screenshot({ path: `/tmp/claude-0/shot978-unclaimed-${vp.w}.png` }).catch(() => {})
+
   // D-302 명부 날짜로 작년 · 올해 매월 말 인원 → 네 칸이 저절로 · 세액공제 예상이 바로
   const hcNote = await page.getByTestId('roster-headcount').innerText().catch(() => '')
   const val = (l) => page.getByLabel(l, { exact: true }).inputValue()
@@ -139,12 +165,14 @@ for (const vp of [
 
   await page.getByRole('button', { name: /기록에 붙이기/ }).first().click()
   await page.waitForTimeout(1500)
-  check(`${vp.tag} 붙이기: 기한 2건이 달력에`, (await page.locator('body').innerText()).includes('기한 2건이 달력에 올라갔습니다'))
+  // D-978 청년도약 참여신청 2건 + 미청구 발굴의 '놓치면 끝나는 기한'(계속고용 분기 기한 — 60일 안일 때만 한 줄)
+  const dlCount = 2 + (seniorSoon ? 1 : 0)
+  check(`${vp.tag} 붙이기: 기한 ${dlCount}건이 달력에(청년도약 참여신청 2 + 계속고용 분기 기한은 60일 안일 때만)`, (await page.locator('body').innerText()).includes(`기한 ${dlCount}건이 달력에 올라갔습니다`), ((await page.locator('body').innerText()).match(/기한 \d+건이 달력에[^\n]{0,20}/) ?? [''])[0])
 
   await page.goto(BASE + '/', { waitUntil: 'networkidle' })
   await page.waitForTimeout(1200)
   const hard = await page.getByTestId('today-hard-deadlines').innerText().catch(() => '')
-  check(`${vp.tag} 오늘: 놓치면 끝나는 기한에 급한청년(7일 안)만`, hard.includes('놓치면 끝나는 기한 1건') && hard.includes('급한청년') && !hard.includes('최근청년'), hard)
+  check(`${vp.tag} 오늘: 놓치면 끝나는 기한에 급한청년(7일 안)만 — 미청구 발굴의 '검토' 기한은 여기에 끼지 않는다`, hard.includes('놓치면 끝나는 기한 1건') && hard.includes('급한청년') && !hard.includes('최근청년') && !hard.includes('검토'), hard)
   check(`${vp.tag} 오늘: 가로 넘침 없음`, (await overflow()) <= 0)
 
   await page.goto(BASE + '/tools/employment/companies?cid=cli_hansol', { waitUntil: 'networkidle' })

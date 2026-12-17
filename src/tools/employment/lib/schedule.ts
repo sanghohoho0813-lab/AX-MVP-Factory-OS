@@ -6,6 +6,7 @@
  */
 
 import { addMo, formatDday, getDdayFrom } from './dates'
+import { claimDeadlineOf } from './claimRules'
 import type { Program, ProgramRound } from './programs'
 
 export interface EmployeeRound extends ProgramRound {
@@ -37,7 +38,12 @@ export function sumRemaining(rounds: readonly EmployeeRound[]): number {
   return rounds.reduce((s, r) => s + (r.isPaid ? 0 : r.expectedAmount || r.amount || 0), 0)
 }
 
-export type RoundKind = '지급 완료' | '신청 지연' | '신청 임박' | '신청 예정'
+/**
+ * 회차의 지금 상태.
+ *  - '신청 지연' : 신청 가능일은 지났지만 최종 신청기한은 아직 남았다(또는 최종 기한을 확인하지 못한 지원금) — 지금 신청하면 된다
+ *  - '기한 만료' : 최종 신청기한까지 지났다 — 신청해 두지 않았다면 받을 수 없다(이미 신청했는지부터 확인)
+ */
+export type RoundKind = '지급 완료' | '신청 지연' | '신청 임박' | '신청 예정' | '기한 만료'
 
 export interface ScheduleRow {
   index: number
@@ -49,6 +55,12 @@ export interface ScheduleRow {
   ddayLabel: string
   kind: RoundKind
   isPaid: boolean
+  /** 이 회차의 신청기한(YYYY-MM-DD) — 공식 기준을 확인한 지원금 · 회차만. 모르면 '' */
+  claimBy: string
+  /** 그 기한까지 남은 날(지났으면 음수) — 모르면 null */
+  claimDday: number | null
+  /** 이날이 지나면 신청할 수 없는 날(청년도약은 맨 끝 기한) — 모르면 '' */
+  expiresOn: string
 }
 
 export interface RoundSchedule {
@@ -56,33 +68,45 @@ export interface RoundSchedule {
   total: number
   received: number
   remaining: number
+  /** 신청 가능일이 지났고 아직 신청할 수 있는 회차 수(최종 기한을 모르는 지원금 포함) */
   overdue: number
   next7: number
   nextDday: number | null
+  /** 최종 신청기한까지 지난 회차 수 — overdue 에 넣지 않는다 */
+  expired: number
 }
 
 /**
  * 회차별 신청 가능일·D-day 표. paid 는 회차 index → 받은 회차.
  * "임박" 은 원본 DdayAlerts 기본값(ddayAlert 7일)·위험도 랭킹(next7) 과 같은 7일.
  */
-export function roundSchedule(startDate: string, program: Pick<Program, 'rounds'>, today: Date, paid?: readonly boolean[]): RoundSchedule {
+export function roundSchedule(startDate: string, program: Pick<Program, 'rounds'> & { id?: string }, today: Date, paid?: readonly boolean[], opts?: { exactBase?: boolean }): RoundSchedule {
   const rounds = buildRounds(program).map((r, i) => ({ ...r, isPaid: !!(paid && paid[i]), received: paid && paid[i] ? r.amount : 0 }))
   let overdue = 0
   let next7 = 0
+  let expired = 0
   let nextDday: number | null = null
   const rows: ScheduleRow[] = rounds.map((r, i) => {
     const date = startDate ? roundDate(startDate, r) : ''
     const dday = date ? getDdayFrom(date, today) : null
+    // 최종 신청기한 — 공식 기준을 확인한 지원금만 안다(모르면 '기한 만료' 라고 하지 않는다)
+    const claim = program.id && date ? claimDeadlineOf(program.id, startDate, { index: i, month: r.month }, opts) : { date: '', expiresOn: '', known: false, text: '' }
+    const claimDday = claim.known && claim.date ? getDdayFrom(claim.date, today) : null
+    // '기한 만료' 는 문서에 '지나면 지원 제외' 라고 적힌 날(expiresOn)이 지났을 때만
+    const expireDday = claim.known && claim.expiresOn ? getDdayFrom(claim.expiresOn, today) : null
+    const pastClaim = expireDday !== null && expireDday < 0
     let kind: RoundKind = '신청 예정'
     if (r.isPaid) kind = '지급 완료'
-    else if (dday !== null && dday < 0) kind = '신청 지연'
+    else if (dday !== null && dday < 0) kind = pastClaim ? '기한 만료' : '신청 지연'
     else if (dday !== null && dday <= 7) kind = '신청 임박'
     if (!r.isPaid && dday !== null) {
-      if (dday < 0) overdue++
-      else if (dday <= 7) next7++
+      if (dday < 0) {
+        if (pastClaim) expired++
+        else overdue++
+      } else if (dday <= 7) next7++
       if (dday >= 0 && (nextDday === null || dday < nextDday)) nextDday = dday
     }
-    return { index: i, label: r.label, month: r.month, amount: r.amount, date: date, dday: dday, ddayLabel: formatDday(dday), kind: kind, isPaid: r.isPaid }
+    return { index: i, label: r.label, month: r.month, amount: r.amount, date: date, dday: dday, ddayLabel: formatDday(dday), kind: kind, isPaid: r.isPaid, claimBy: claim.known ? claim.date : '', claimDday, expiresOn: claim.known ? claim.expiresOn : '' }
   })
   return {
     rows: rows,
@@ -92,5 +116,6 @@ export function roundSchedule(startDate: string, program: Pick<Program, 'rounds'
     overdue: overdue,
     next7: next7,
     nextDday: nextDday,
+    expired: expired,
   }
 }

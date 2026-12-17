@@ -33,9 +33,12 @@ import { DEFAULT_PROGRAMS, PROGRAM_LIST, ROUNDS_CHECK_NOTE, roundsMismatch, roun
 import { fD, fDFull } from './lib/dates'
 import { fMan, fProgramAmt } from './lib/format'
 import { roundSchedule, type RoundKind } from './lib/schedule'
+import { claimRuleOf, sourceLine } from './lib/claimRules'
 import { roundDeadlines } from './lib/toolDeadlines'
 import { notYetRegistered, youthEmployeeRecord, youthEnrollDeadlines, youthEnrollItems, type YouthEnrollItem } from './lib/rosterEnroll'
 import { listRows, saveRow } from '../../services/moduleData'
+import { findUnclaimed, unclaimedDeadlines, unclaimedForRecord, type RegisteredEmp } from './lib/unclaimed'
+import { UnclaimedPanel, type UnclaimedRegState } from './UnclaimedPanel'
 import { employeeRowData, toOrigEmployee } from './orig/store'
 import type { ClientOpsRecord } from '../../types/clientOps'
 import { placeOf } from '../../services/grants/grantMatch'
@@ -296,13 +299,22 @@ interface ScheduleForm {
 
 const EMPTY_SCHEDULE: ScheduleForm = { programId: 'youth_jump', startDate: '', paid: [] }
 
-const KIND_TONE: Record<RoundKind, Tone> = { '지급 완료': 'success', '신청 지연': 'danger', '신청 임박': 'warning', '신청 예정': 'neutral' }
+/** 신청기한 칸 — 회차 마감이 지났고 최종 기한이 남았으면 그 최종 기한을 보인다 */
+function claimCell(r: { claimBy: string; claimDday: number | null; expiresOn: string }): string {
+  if (r.claimDday !== null && r.claimDday < 0 && r.expiresOn && r.expiresOn > r.claimBy) return `최종 ${fD(r.expiresOn)}까지`
+  return `${fD(r.claimBy)}까지`
+}
+
+const KIND_TONE: Record<RoundKind, Tone> = { '지급 완료': 'success', '신청 지연': 'danger', '신청 임박': 'warning', '신청 예정': 'neutral', '기한 만료': 'neutral' }
 
 function ScheduleTab() {
   const [form, setForm] = useStored<ScheduleForm>('schedule', EMPTY_SCHEDULE)
   const [today] = useState(() => new Date())
   const program = DEFAULT_PROGRAMS[form.programId] ?? DEFAULT_PROGRAMS.youth_jump
-  const sch = useMemo(() => roundSchedule(form.startDate, program, today, form.paid), [form.startDate, program, today, form.paid])
+  // 이 화면의 날짜 칸은 그 지원금의 기준일이다(칸 이름에 적는다) — 전환일 · 계속고용 시작일이 기준인 지원금도 기한을 센다
+  const sch = useMemo(() => roundSchedule(form.startDate, program, today, form.paid, { exactBase: true }), [form.startDate, program, today, form.paid])
+  const baseRule = claimRuleOf(program.id)
+  const baseName = baseRule && !baseRule.baseIsHire && baseRule.claim.length ? baseRule.baseLabel : ''
   const togglePaid = (i: number) =>
     setForm((f) => {
       const paid = program.rounds.map((_, idx) => !!f.paid[idx])
@@ -314,7 +326,7 @@ function ScheduleTab() {
   const summary = form.startDate
     ? [
         `${program.name} 회차 일정 (입사일 ${fDFull(form.startDate)})`,
-        ...sch.rows.map((r) => `· ${r.label}: ${fD(r.date)} ${r.ddayLabel} · ${fMan(r.amount)} · ${r.kind}`),
+        ...sch.rows.map((r) => `· ${r.label}: ${fD(r.date)} ${r.ddayLabel} · ${fMan(r.amount)} · ${r.kind}${r.claimBy && !r.isPaid ? ` · ${claimCell(r)}` : ''}`),
         `총 ${fMan(sch.total)} · 받은 ${fMan(sch.received)} · 남은 ${fMan(sch.remaining)}`,
         ...(roundsMismatch(program) ? [`${ROUNDS_CHECK_NOTE} (규칙표 총액 ${fMan(program.totalAmount)})`] : []),
         `신청: ${program.applyUrl}`,
@@ -333,7 +345,7 @@ function ScheduleTab() {
             ))}
           </select>
         </Field>
-        <Field label="② 입사일 (또는 전환·휴직 시작일)" hint="회차마다 입사일 + n개월이 신청 가능일입니다">
+        <Field label={baseName ? `② ${baseName}` : '② 입사일 (또는 전환·휴직 시작일)'} hint={baseName ? `이 지원금은 입사일이 아니라 ${baseName}부터 셉니다` : '회차마다 입사일 + n개월이 신청 가능일입니다'}>
           {/* D-211: 입사일이 바뀌면 다른 직원(또는 다른 회차표)이다 — 앞 사람의 '받음' 표시를 넘기지 않는다 */}
           <input type="date" aria-label="입사일" value={form.startDate} onChange={(e) => setForm((f) => ({ ...f, startDate: e.target.value, paid: e.target.value === f.startDate ? f.paid : [] }))} className={inputCls} />
         </Field>
@@ -373,6 +385,7 @@ function ScheduleTab() {
               <div className="flex flex-wrap items-center gap-2">
                 <span className="t-meta font-medium text-slate-500">회차 일정</span>
                 {sch.overdue > 0 && <Badge tone="danger">신청 지연 {sch.overdue}</Badge>}
+                {sch.expired > 0 && <Badge>기한 만료 {sch.expired}</Badge>}
                 {sch.next7 > 0 && <Badge tone="warning">7일 내 {sch.next7}</Badge>}
                 {sch.nextDday !== null && <Badge>다음 회차 D-{sch.nextDday}</Badge>}
               </div>
@@ -404,7 +417,7 @@ function ScheduleTab() {
                 <thead>
                   <tr className="border-b border-slate-200 t-meta text-slate-500">
                     <th className="px-3 py-2 font-medium">회차</th>
-                    <th className="px-3 py-2 font-medium">신청 가능일</th>
+                    <th className="px-3 py-2 font-medium">신청 가능일 · 기한</th>
                     <th className="px-3 py-2 font-medium">D-day</th>
                     <th className="px-3 py-2 text-right font-medium">금액</th>
                     <th className="px-3 py-2 font-medium">받음</th>
@@ -414,7 +427,15 @@ function ScheduleTab() {
                   {sch.rows.map((r) => (
                     <tr key={r.index} className="border-b border-slate-100 t-sub text-slate-700">
                       <td className="px-3 py-2 break-keep">{r.label}</td>
-                      <td className="px-3 py-2 t-num">{fD(r.date)}</td>
+                      <td className="px-3 py-2">
+                        <span className="t-num block">{fD(r.date)}</span>
+                        {/* 신청기한은 신청 가능일 아래 한 줄로 — 휴대폰에서 표를 옆으로 밀지 않아도 보이게 */}
+                        {!r.isPaid && (
+                          <span className="t-meta block break-keep text-slate-500" data-testid="round-claim-by">
+                            신청기한 {r.claimBy ? claimCell(r) : '★ 확인'}
+                          </span>
+                        )}
+                      </td>
                       <td className="px-3 py-2">
                         <Badge tone={KIND_TONE[r.kind]}>
                           {r.isPaid ? '지급 완료' : `${r.ddayLabel} · ${r.kind}`}
@@ -432,7 +453,10 @@ function ScheduleTab() {
                 </tbody>
               </table>
             </Surface>
-            <p className="t-meta break-keep text-slate-400">신청 가능일은 입사일에 회차 개월을 더한 날입니다. 실제 신청 기한은 공고마다 다르니 운영기관 안내를 함께 보세요.</p>
+            <p className="t-meta break-keep text-slate-400">
+              신청 가능일은 기준일에 회차 개월을 더한 날입니다. '신청 지연' 은 지금이라도 신청하면 되는 것, '기한 만료' 는 신청기한까지 지난 것입니다. 신청기한은 공식 문서로 확인한 지원금 · 회차만 적었습니다(★ 는 운영기관 확인).
+              {sourceLine(program.id) ? ` 기준: ${sourceLine(program.id)}` : ''}
+            </p>
           </>
         )}
       </div>
@@ -496,7 +520,7 @@ function numOrNull(v: string): number | null {
  * D-138: 명부에서 나온 청년도약 후보 — 사람마다 참여신청 기한(입사 후 3개월)을 보이고, 고른 업체의 고용지원금 직원으로 바로 등록한다.
  * 등록은 진행 상태 '준비' · 청년도약 · 회차표 그대로. 같은 이름 + 입사일이 이미 있으면 다시 만들지 않는다.
  */
-function YouthEnrollPanel({ items }: { items: YouthEnrollItem[] }) {
+function YouthEnrollPanel({ items, onRegistered }: { items: YouthEnrollItem[]; onRegistered?: () => void }) {
   const { clientRecord, workspaceId, loadClients } = useToolClient()
   const [clients, setClients] = useState<ClientOpsRecord[]>([])
   const [pick, setPick] = useState(clientRecord?.id ?? '')
@@ -533,6 +557,8 @@ function YouthEnrollPanel({ items }: { items: YouthEnrollItem[] }) {
       }
       const skipped = items.length - todo.length
       setMsg({ text: `${todo.length}명을 청년도약 직원(준비)으로 등록했습니다${skipped > 0 ? ` · 이미 있는 ${skipped}명은 건너뜀` : ''}`, cid: pick })
+      // 미청구 발굴이 방금 등록한 직원을 다시 읽게
+      onRegistered?.()
     } catch (cause) {
       setMsg({ text: cause instanceof Error ? cause.message : '등록하지 못했습니다.', cid: '' })
     } finally {
@@ -629,7 +655,8 @@ function HeadcountNote({ hc, differs, onApply }: { hc: RosterHeadcount; differs:
 function RosterTab() {
   const [form, setForm] = useStored<RosterForm>('roster', EMPTY_ROSTER)
   const set = <K extends keyof RosterForm>(k: K, v: RosterForm[K]) => setForm((f) => ({ ...f, [k]: v }))
-  const { clientRecord, clientName } = useToolClient()
+  const { clientRecord, clientName, workspaceId: rosterWorkspaceId } = useToolClient()
+  const rosterClientId = clientRecord?.id ?? ''
   // 업체에서 열었으면 업체명은 이미 안다 (D-90)
   const { note: prefillNote } = usePrefillFromClient((facts) => {
     const filled: string[] = []
@@ -682,6 +709,33 @@ function RosterTab() {
   const headDiffers = !!headcount && HEAD_KEYS.some((k) => form[k] !== headValues(headcount)[k])
   // D-138: 지금 참여신청할 수 있는 청년도약 후보 — 기한이 달력 · 오늘에 붙고, 직원으로 바로 등록할 수 있다
   const youthItems = useMemo(() => (analysis ? youthEnrollItems(analysis.rows, baseDate) : []), [analysis, baseDate])
+  // 미청구 지원금 발굴 — 이 업체로 이미 등록한 직원(신청 · 진행 중)은 '이미 신청' 으로 뺀다. 업체를 안 골랐으면 명부만으로 본다
+  //  - none    : 업체를 고르지 않음(명부만으로 본다 — 업체 기록에는 싣지 않는다)
+  //  - loading : 읽는 중 · failed : 못 읽음 → '등록 직원 없음' 으로 보지 않는다(견주지 못했다고 알리고 업체 기록에도 싣지 않는다)
+  const [reg, setReg] = useState<{ state: UnclaimedRegState; list: RegisteredEmp[] }>({ state: 'none', list: [] })
+  const [regTick, setRegTick] = useState(0)
+  useEffect(() => {
+    if (!rosterClientId) {
+      setReg({ state: 'none', list: [] })
+      return
+    }
+    let alive = true
+    // 업체가 바뀌면 앞 업체의 직원 목록을 비우고 다시 읽는다
+    setReg({ state: 'loading', list: [] })
+    void listRows(rosterWorkspaceId, 'employment', 'employees')
+      .then((rows) => {
+        if (alive) setReg({ state: 'ready', list: rows.map((r) => toOrigEmployee(r) as RegisteredEmp & { companyId?: unknown }).filter((e) => String((e as { companyId?: unknown }).companyId ?? '') === rosterClientId) })
+      })
+      .catch(() => {
+        if (alive) setReg({ state: 'failed', list: [] })
+      })
+    return () => {
+      alive = false
+    }
+  }, [rosterClientId, rosterWorkspaceId, regTick])
+  const unclaimed = useMemo(() => (analysis ? findUnclaimed({ rows: analysis.rows, registered: reg.list, today: baseDate, region: subsidyRegion }) : []), [analysis, reg.list, baseDate, subsidyRegion])
+  // 등록 직원과 견준 결과만 업체 기록에 싣는다 — 견주지 못한 채(업체 없음 · 읽는 중 · 못 읽음) 저장하면 이미 신청한 직원이 '확인할 것' 으로 남는다
+  const unclaimedReady = reg.state === 'ready'
   const estimate = useMemo(
     () => estimateTaxCredit({ region, sizeType: form.sizeType, prevTotal: numOrNull(form.prevTotal), prevYouth: numOrNull(form.prevYouth), curTotal: numOrNull(form.curTotal), curYouth: numOrNull(form.curYouth), unitYouth, unitNormal }),
     [region, form.sizeType, form.prevTotal, form.prevYouth, form.curTotal, form.curYouth, unitYouth, unitNormal],
@@ -913,15 +967,18 @@ function RosterTab() {
                     ...(headcount ? { headcount } : {}),
                     issueDate: meta?.issueDate ?? null,
                     employees: analysis.rows.map((r) => ({ name: r.emp.name, age: r.diag.age, candidates: r.diag.candidates.map((c) => `${c.key}:${c.level}`) })),
+                    // 미청구 지원금 발굴 요약 — 맞춤 추천 카드가 같은 값을 읽는다(생년월일 · 입사일은 싣지 않는다)
+                    ...(unclaimedReady ? { unclaimed: unclaimedForRecord(unclaimed) } : {}),
                   }}
-                  deadlines={youthEnrollDeadlines(youthItems)}
+                  deadlines={[...youthEnrollDeadlines(youthItems), ...(unclaimedReady ? unclaimedDeadlines(unclaimed) : [])]}
                 />
                 {/* D-128: 명부에서 센 재직 인원을 업체 정보로 — 정책자금 · 연구소 등이 다시 묻지 않게 */}
                 <FactSendButton factKey="employeeCount" value={String(analysis.counts.activeCount)} display={`${analysis.counts.activeCount}명`} source="payrollRoster" asOf={meta?.issueDate ?? ''} />
               </div>
             </Surface>
 
-            {youthItems.length > 0 && <YouthEnrollPanel items={youthItems} />}
+            {youthItems.length > 0 && <YouthEnrollPanel items={youthItems} onRegistered={() => setRegTick((t) => t + 1)} />}
+            <UnclaimedPanel items={unclaimed} company={form.company} regState={reg.state} registeredCount={reg.list.length} />
 
             <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
               <MetricTile label="총 인원" value={`${analysis.counts.totalEmp}명`} hint={`재직 추정 ${analysis.counts.activeCount}`} />

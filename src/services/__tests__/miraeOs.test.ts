@@ -1386,7 +1386,7 @@ check('지역: 빈 주소는 빈 값', regionOf('') === '' && regionOf('   ') ==
     const basis = lawBasis()
     const sec = (id: string) => basis.find((b) => b.id === id)
     const rowsText = (id: string) => (sec(id)?.rows ?? []).map((x) => `${x.label}=${x.value}`).join(' | ')
-    check('D-321 기준표 10칸(D-334 고용지원금 더함) · 칸마다 기준 · 쓰는 곳', basis.length === 10 && basis.every((b) => b.basis.length > 4 && b.usedIn.length > 4 && b.rows.length > 0), basis.map((b) => b.id).join())
+    check('D-321 기준표 11칸(D-334 고용지원금 · D-978 신청기한 · 감원 제한 더함) · 칸마다 기준 · 쓰는 곳', basis.length === 11 && basis.some((b) => b.id === 'subsidyClaim' && b.basis.includes('2026-12-17 확인') && b.rows.some((r) => r.label === '고용촉진장려금' && r.value.includes('1년 6개월'))) && basis.every((b) => b.basis.length > 4 && b.usedIn.length > 4 && b.rows.length > 0), basis.map((b) => b.id).join())
     check('D-334 기준표 고용지원금 = 규칙표(청년도약 720만 · 계속고용 1,080만 · 1,440만 · 정년에 이른 기존 직원)', rowsText('subsidy').includes('청년일자리도약장려금=720만') && rowsText('subsidy').includes('최대 3년(1,080만 · 1,440만)') && rowsText('subsidy').includes('정년에 이른 기존 직원'), rowsText('subsidy'))
     check('D-341 기준표 법인세 = 계산기 함수(05 특정법인 10 · 20 · 22 · 25% · 06 감자 · 증자 9 · 19 · 21 · 24% · 07 기본 20%)', rowsText('corp').includes('05 특정법인 증여의제=10% · 20% · 22% · 25%') && rowsText('corp').includes('06 불균등 증자 · 감자 — 법인세 상당액=9% · 19% · 21% · 24%') && rowsText('corp').includes('07 가지급금 — 법인세 적용세율=기본 20%') && sec('corp')!.basis.includes('세무사 검토본'), rowsText('corp'))
     check('D-321 기준표 소득세 1,400만 이하 6% · 10억 초과 45% · 02 퇴직급여 옛 구간표 · 배당가산 11% · 4대보험 4.75% · 3.595% · 13.14%', rowsText('income').includes('1,400만 이하=6%') && rowsText('income').includes('10억 초과=45%') && rowsText('income').includes('1,200만 · 4,600만 · 8,800만 구간표(6% · 15% · 24%') && rowsText('income').includes('배당가산율(Gross-up)=11%') && rowsText('insurance').includes('4.75%') && rowsText('insurance').includes('3.595%') && rowsText('insurance').includes('13.14%'), rowsText('income'))
@@ -2602,6 +2602,8 @@ check('묶음 표시: 메뉴에 없는 주소는 없음', screenGroupForPath('/z
   const pend2 = (await listPendingDocuments(ws)).find((d) => d.id === d2.id)
   check('D-977 다시 요청해도 그 카드가 닫히고 · 서류는 다시 요청함으로 남아 기다리는 목록에', (await docCard(d2.id))?.status === 'resolved' && pend2?.status === 'rejected')
   // 다시 요청한 서류를 고객이 다시 올리면 새 카드가 온다 — 예전에 안 닫힌 카드가 남아 있어도 확인하면 그 서류의 카드가 모두 닫힌다
+  // 올린 때(밀리초)가 앞 올림과 같으면 '그 사이 바뀜' 을 가를 수 없다 — 시험이 같은 밀리초에 두 번 올리지 않게 잠깐 쉰다
+  await new Promise((r) => setTimeout(r, 5))
   const again = seedDemoUpload(pend2!)
   const oldCard = (await listEvents(ws)).find((e) => documentIdOfEvent(e) === d2.id && e.status === 'resolved')!
   await updateEvent(oldCard, { status: 'in_progress' })

@@ -17,11 +17,20 @@ export function roundDeadlines(programName: string, rows: readonly ScheduleRow[]
   for (const r of rows) {
     if (r.isPaid) continue
     if (!DATE_RE.test(r.date)) continue
+    // 최종 기한까지 지난 회차는 달력에 심지 않는다 — 새로 신청할 수 없는 일이 '할 일' 로 뜨지 않게(화면에서는 '기한 만료' 로 보인다)
+    if (r.kind === '기한 만료') continue
+    // 회차 마감이 이미 지났고 최종 기한이 남았으면 그 최종 기한을 심는다 — 지난 날을 '놓치면 끝나는 기한' 으로 심지 않는다
+    const final = !!r.claimBy && r.claimDday !== null && r.claimDday < 0
+    const due = final ? r.expiresOn : r.claimBy
     out.push({
       date: r.date,
       title: `${programName} ${r.label} 신청`,
-      note: r.amount > 0 ? `예상 ${fMan(r.amount)}` : '',
+      note: [r.amount > 0 ? `예상 ${fMan(r.amount)}` : '', due ? `신청기한 ${due}` : ''].filter(Boolean).join(' · '),
     })
+    // 신청기한을 아는 회차는 그 마감일도 — 지나면 신청할 수 없는 기한(7일 안이면 오늘 '놓치면 끝나는 기한')
+    if (DATE_RE.test(due) && due !== r.date) {
+      out.push({ date: due, title: `${programName} ${r.label} ${final ? '최종 신청 마감' : '신청 마감'}`, note: '이날까지 신청해야 받습니다', hard: true })
+    }
   }
   return out
 }

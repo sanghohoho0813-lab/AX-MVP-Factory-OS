@@ -10,7 +10,7 @@ import { BOSU_FLOOR_2026, DIAG_CATS, ELIG, EXCL, MIN_WAGE_2026, MIN_WAGE_MONTH_2
 import { COMPANY_DEFAULT_DOCS, DEFAULT_PROGRAMS, PROGRAM_CHECKLISTS, PROGRAM_ENABLED_DEFAULTS, PROGRAM_LIST, programForRegion, roundsMismatch, roundsSum, type Program } from '../lib/programs'
 import { addMo, calcAgeDetailed, calcMilitaryLimit, fD, formatDday, getDdayFrom, parseJumin, toYMD, youthAgeAt, youthByYears } from '../lib/dates'
 import { fMan, fProgramAmt, fmtBizNo, fmtPhone, clampMoney, clampRate } from '../lib/format'
-import { buildAnswers, checkWage, diagnoseHiring, youthGate, type HiringAnswers } from '../lib/eligibility'
+import { YOUTH_JUMP_SMALL_EXCEPTIONS, buildAnswers, checkWage, diagnoseHiring, youthGate, type HiringAnswers } from '../lib/eligibility'
 import { basicIncomeTax, computePayroll, pensionBaseLimits, RATE_LABELS, RATES_2026 } from '../lib/payroll'
 import { buildRounds, roundDate, roundSchedule, sumReceived, sumRemaining } from '../lib/schedule'
 import {
@@ -30,7 +30,11 @@ import {
 import { companyMetaOf, employeeRowData, matchOsClient, memosFromRow, osCompanyDefaults, osPickList, programsFromD91, regionOfAddress, toOrigCompany, toOrigEmployee, withBoxDocs } from '../orig/store'
 import type { ClientOpsRecord } from '../../../types/clientOps'
 import { simulate, simulationText } from '../lib/simulator'
-import { HIRE_WINDOWS, enrollBadgeText, enrollWindowOf, fullMonthsSince, hireWindowBlocks, hireWindowOf, notEnrolledYet } from '../lib/hireWindow'
+import { HIRE_WINDOWS, enrollBadgeText, enrollSpanText, enrollWindowOf, fullMonthsSince, hireWindowBlocks, hireWindowOf, notEnrolledYet } from '../lib/hireWindow'
+import { CLAIM_RULES, CLAIM_RULES_CHECKED_ON, claimDeadlineOf, claimWindowFor, firstClaimDeadlineOf, layoffRuleOf, noLayoffRule, sourceLine } from '../lib/claimRules'
+import { UNCLAIMED_STATUS, claimableQuarters, findUnclaimed, unclaimedAskText, unclaimedCardLine, unclaimedDeadlines, unclaimedEstimate, unclaimedForRecord, unclaimedSummary } from '../lib/unclaimed'
+import { roundDeadlines } from '../lib/toolDeadlines'
+import { maskStaff } from '../../../services/aiAssist/builders'
 import { notYetRegistered, youthEmployeeRecord, youthEnrollDeadlines, youthEnrollItems } from '../lib/rosterEnroll'
 import { agencyAutoComment, agencyDocRequestText, agencyReportData, agencySummaryText, commissionSummary, companyRanking, companyRiskRanking, ddayAlerts, emptyCompanyMeta, monthlyReceived, pendingPayments, programPipeline } from '../lib/companyMeta'
 import { buildImportPreview, makeCompanyFinder, mergeImportedCompany, normCoName, parseBulkPaste, parseMoneyCell, xlAutoMap, xlBizNoCheck, xlDetectHeader, xlNormDate } from '../lib/excelImport'
@@ -315,7 +319,14 @@ function rowOf(rows: ReturnType<typeof diagnoseHiring>, id: string) {
   const rows2 = diagnoseHiring({ ...BASE_ANSWERS, age: 36, milMonths: 0 }, PROGRAM_LIST)
   check('군복무 0 → 36세 나이 미충족', rowOf(rows2, 'youth_jump')?.blockers.indexOf('나이 요건 미충족') >= 0)
   const rows3 = diagnoseHiring({ ...BASE_ANSWERS, noLayoff: false }, PROGRAM_LIST)
-  check('감원 이력 → 전 제도 blocker', rows3.every((r) => r.blockers.indexOf('최근 감원 이력—신청 제한') >= 0))
+  // 감원 제한은 제도마다 다르다 — 제한 규정이 있는 지원금만 막고(기간 · 대상을 적는다), 규정이 없는 지원금은 낮추지 않는다
+  const lay = (id: string) => rowOf(rows3, id)
+  const base3 = diagnoseHiring({ ...BASE_ANSWERS }, PROGRAM_LIST)
+  check('감원 이력 → 제한 규정이 있는 지원금만 막는 이유(청년도약 · 고용촉진 · 대체인력)', ['youth_jump', 'emp_promo', 'replace_worker'].every((id) => (lay(id)?.blockers.join() ?? '').includes('감원 제한 — ')) && (lay('youth_jump')?.blockers.join() ?? '').includes('채용 3개월 전 ~ 채용 후 1년'))
+  check('  감원 제한이 없는 지원금(육아휴직 · 단축 · 업무분담 · 계속고용 · 장애인 · 정규직 전환)은 막지도 낮추지도 않는다', ['parental_leave', 'parental_reduce', 'work_share', 'senior_continue', 'disabled_emp', 'regular_convert', 'worklife45'].every((id) => !(lay(id)?.blockers.join() ?? '').includes('감원') && !(lay(id)?.cautions.join() ?? '').includes('감원') && lay(id)?.status === rowOf(base3, id)?.status && lay(id)?.score === rowOf(base3, id)?.score))
+  check('  확인하지 못한 지원금은 막지 않고 확인할 것 한 줄만', ['work_exp', 'saeil_women', 'senior_intern', 'emp_retention'].every((id) => !(lay(id)?.blockers.join() ?? '').includes('감원') && (lay(id)?.cautions.join() ?? '').includes('감원 이력') && lay(id)?.status === rowOf(base3, id)?.status))
+  check('  예전 일괄 문구는 어디에도 없다', rows3.every((r) => r.blockers.indexOf('최근 감원 이력—신청 제한') < 0))
+  check('  규칙표: 제한 3종 · 없음 7종 · 표에 없는 지원금은 확인 못 함', ['youth_jump', 'emp_promo', 'replace_worker'].every((id) => layoffRuleOf(id).kind === 'restricted') && ['parental_leave', 'parental_reduce', 'work_share', 'senior_continue', 'disabled_emp', 'regular_convert', 'worklife45'].every((id) => layoffRuleOf(id).kind === 'none' && noLayoffRule(id)) && layoffRuleOf('work_exp').kind === 'unverified' && layoffRuleOf('없는지원금').kind === 'unverified')
   const rows4 = diagnoseHiring({ ...BASE_ANSWERS, preApply: false }, PROGRAM_LIST)
   check('youth_jump 사전신청 안 함 → ★ 입사 3개월 안 확인 · 가능성 높음 아님(D-137)', (rowOf(rows4, 'youth_jump')?.cautions.join() ?? '').includes('입사 후 3개월 안에 참여신청') && rowOf(rows4, 'youth_jump')?.blockers.length === 0 && rowOf(rows4, 'youth_jump')?.status === 'maybe')
   check('work_exp 사전신청 안 함 → blocker', rowOf(rows4, 'work_exp')?.blockers.indexOf('사전신청 필수') >= 0)
@@ -900,7 +911,13 @@ check('ROSTER_FIELDS 9', ROSTER_FIELDS.length === 9 && ROSTER_FIELDS[0].key === 
     if (m.companyMin != null) cases.push([`${m.companyMin - 1}인`, { companySize: m.companyMin - 1 }, true])
     if (m.preApply) cases.push(['사전신청 안 함', { preApply: false }, p.id !== 'youth_jump'])
     if (m.bosuFloor) cases.push(['보수 124만 아래', { aboveFloor: false }, true])
-    cases.push(['최근 감원', { noLayoff: false }, true])
+    // 감원은 제한 규정이 있는 지원금에만 '안 맞는 경우' 다 — 그 밖의 지원금은 감원 이력만으로 낮추지 않는다
+    const layoffBlocks = layoffRuleOf(p.id).kind === 'restricted'
+    if (layoffBlocks) cases.push(['최근 감원', { noLayoff: false }, true])
+    else {
+      const r0 = diagnoseHiring({ ...fit, noLayoff: false }, [p])[0]
+      if (r0.blockers.length || r0.status !== row.status) fails.push(`${p.id} 감원 제한이 없는데 낮춤 ${r0.status} ${r0.blockers.join('/')}`)
+    }
     let n = 0
     for (const [label, patch, mustBlock] of cases) {
       const r = diagnoseHiring({ ...fit, ...patch }, [p])[0]
@@ -933,10 +950,16 @@ check('ROSTER_FIELDS 9', ROSTER_FIELDS.length === 9 && ROSTER_FIELDS[0].key === 
   check('  말일 입사: 2023-11-30 → 2024-02-29(윤년)', hireWindowOf('youth_jump', '2023-11-30', '2024-02-29').state === 'open' && hireWindowOf('youth_jump', '2023-11-30', '2024-03-01').state === 'closed')
   check('  입사일 모름 · 없는 날짜 → 판단 안 함(unknown)', yj('').state === 'unknown' && yj('2026-02-31').state === 'unknown' && !hireWindowBlocks(yj('')))
   check('  여러 모양 날짜(2026.3.15 · 20260315)', yj('2026.3.15').state === 'open' && yj('20260315').state === 'open')
-  check('  고용촉진 12개월', hireWindowOf('emp_promo', '2025-06-15', T).state === 'open' && hireWindowOf('emp_promo', '2025-06-14', T).state === 'closed' && hireWindowOf('emp_promo', '2025-06-14', T).text.includes('★확인'))
+  // 고용촉진장려금 첫 신청 — 2026.6.30 까지 고용은 12개월 · 2026.7.1 부터 고용은 1년 6개월(시행규칙 제45조 · 고시 제19조 · 경과규정)
+  const ep = (hd: string, today: string) => hireWindowOf('emp_promo', hd, today)
+  check('  고용촉진 12개월(2026.6.30 까지 고용) — 알리는 기한은 12개월 되는 날의 전날 · 닫힘은 그날이 지난 뒤 · ★ 없음', ep('2025-06-15', T).state === 'open' && ep('2025-06-15', T).deadline === '2026-06-14' && ep('2025-06-15', T).daysLeft === 0 && ep('2025-06-14', T).state === 'closed' && !ep('2025-06-14', T).text.includes('★확인') && ep('2025-06-15', T).months === 12)
+  check('  고용촉진 경계: 2026-06-30 고용 = 12개월(알림 2027-06-29 · 닫힘 2027-07-01) · 2026-07-01 고용 = 1년 6개월(알림 2027-12-31 · 닫힘 2028-01-02)', ep('2026-06-30', '2027-06-30').state === 'open' && ep('2026-06-30', '2027-06-30').deadline === '2027-06-29' && ep('2026-06-30', '2027-07-01').state === 'closed' && ep('2026-07-01', '2027-07-02').state === 'open' && ep('2026-07-01', '2028-01-01').deadline === '2027-12-31' && ep('2026-07-01', '2028-01-01').state === 'open' && ep('2026-07-01', '2028-01-01').daysLeft === 0 && ep('2026-07-01', '2028-01-02').state === 'closed' && ep('2026-07-01', '2028-01-01').months === 18)
+  check('  고용촉진 전날 · 당일 · 다음 날(18개월 — 9/10 고용 → 알림 2028-03-09)', ep('2026-09-10', '2028-03-08').daysLeft === 1 && ep('2026-09-10', '2028-03-09').daysLeft === 0 && ep('2026-09-10', '2028-03-10').state === 'open' && ep('2026-09-10', '2028-03-10').daysLeft === 0 && ep('2026-09-10', '2028-03-11').state === 'closed')
+  check('  고용촉진 말일 · 윤년: 2026-08-31 고용 → 2028-02-29 의 전날(2/28) · 3/1 닫힘 · 2027-08-31 고용 → 2029-02-27 · 3/1 닫힘', ep('2026-08-31', '2028-02-29').deadline === '2028-02-28' && ep('2026-08-31', '2028-02-29').state === 'open' && ep('2026-08-31', '2028-03-01').state === 'closed' && ep('2027-08-31', '2029-02-28').deadline === '2029-02-27' && ep('2027-08-31', '2029-02-28').state === 'open' && ep('2027-08-31', '2029-03-01').state === 'closed')
+  check('  고용촉진은 참여신청이 아니라 첫 신청 — 알약 · 꼬리 글 · 청년도약 3개월은 규칙표에서(그대로 3개월 되는 날까지)', enrollBadgeText(ep('2026-07-01', '2027-12-20')) === '첫 신청 D-11 (12/31까지)' && enrollBadgeText(ep('2025-01-01', T)) === '첫 신청 기한 지남' && enrollSpanText(ep('2026-07-01', '2027-12-20')) === '(입사 후 1년 6개월)' && enrollSpanText(ep('2025-12-20', T)) === '(입사 후 1년)' && enrollSpanText(yj('2026-06-08')) === '(입사 후 3개월)' && yj('2026-06-08').label === '참여신청' && CLAIM_RULES.youth_jump.participate.kind === 'within' && yj('2026-03-15').deadline === '2026-06-15')
   check('  사전 약정 지원금(새일 · 시니어 인턴 · 일경험): 이미 채용 → 막힘 · 채용 예정 → 열림', ['saeil_women', 'senior_intern', 'work_exp'].every((k) => hireWindowOf(k, '2026-06-01', T).state === 'preOnly' && hireWindowOf(k, '2026-06-15', T).state === 'preOnly' && hireWindowOf(k, '2026-07-01', T).state === 'open'))
   check('  입사일과 상관없는 지원금(계속고용 · 육아 · 고용유지 등) → na', ['senior_continue', 'parental_leave', 'emp_retention', 'worklife45', 'disabled_emp'].every((k) => hireWindowOf(k, '2010-01-01', T).state === 'na' && !hireWindowBlocks(hireWindowOf(k, '2010-01-01', T))))
-  check('  대표 확인한 기준은 청년도약 3개월 하나(나머지 ★)', Object.entries(HIRE_WINDOWS).filter(([, r]) => r.confirmed).map(([k]) => k).join() === 'youth_jump')
+  check('  확인한 기준은 청년도약 3개월 · 고용촉진 첫 신청 둘(나머지 ★)', Object.entries(HIRE_WINDOWS).filter(([, r]) => r.confirmed).map(([k]) => k).join() === 'youth_jump,emp_promo')
   check('  꽉 찬 개월: 1/31→2/28 = 1 · 3/15→6/14 = 2 · 앞날 = 0', fullMonthsSince('2026-01-31', '2026-02-28') === 1 && fullMonthsSince('2026-03-15', '2026-06-14') === 2 && fullMonthsSince('2026-07-01', '2026-06-15') === 0)
   check('  Date 로 넘겨도 같은 날(현지 기준)', hireWindowOf('youth_jump', '2026-03-15', new Date(2026, 5, 15, 23, 59)).state === 'open' && hireWindowOf('youth_jump', '2026-03-15', new Date(2026, 5, 16, 0, 1)).state === 'closed')
 
@@ -1180,6 +1203,153 @@ check('ROSTER_FIELDS 9', ROSTER_FIELDS.length === 9 && ROSTER_FIELDS[0].key === 
   const k = parseRosterText([...H, '김가가 900101-1234567 2024년 3월 1일', '이나나 950505-2234567 2025년 1월 2일'].join('\n'))
   check('D-426 취득일 "2024년 3월 1일" → 입사일 2024-03-01(예전: 비었음)', k.employees.map((e) => e.hireDate).join() === '2024-03-01,2025-01-02', JSON.stringify(k.employees.map((e) => e.hireDate)))
   check('D-426 주민번호 원본은 남기지 않음(가림 그대로)', o.employees.every((e) => /\*{6}$/.test(e.rrnMasked)) && !JSON.stringify(o).includes('1234567'))
+}
+
+// ── 신청기한 한 표(claimRules) — 신청 가능일 ≠ 신청기한 · '신청 지연' ≠ '기한 만료' ──
+{
+  const D = (y: number, m: number, d: number) => new Date(y, m - 1, d)
+  const yj = DEFAULT_PROGRAMS.youth_jump
+  // 청년도약 2026 지침의 예시 그대로: 채용 '26.2.23 → 1회차 마감 10.31 · 2회차 '27.1.31 · 3회차 '27.4.30(이날이 지나면 지원 제외)
+  const ex = [0, 1, 2].map((i) => claimDeadlineOf('youth_jump', '2026-02-23', { index: i, month: yj.rounds[i].month }))
+  check('신청기한: 청년도약 지침 예시(2/23 채용 → 10/31 · 1/31 · 4/30) · 지원 제외는 맨 끝 기한', ex.map((x) => x.date).join() === '2026-10-31,2027-01-31,2027-04-30' && ex.every((x) => x.known && x.expiresOn === '2027-04-30'), JSON.stringify(ex))
+  check('  1일 채용: 3/1 → 6개월 되는 날 8/31 이 속한 달의 다음 달부터 2개월 = 10/31(11/30 아님)', claimDeadlineOf('youth_jump', '2026-03-01', { index: 0, month: 6 }).date === '2026-10-31')
+  check('  말일 채용: 8/31 → 6개월 신청 가능일 2027-02-28 → 4/30 · 12개월 → 2027-10-31', claimDeadlineOf('youth_jump', '2026-08-31', { index: 0, month: 6 }).date === '2027-04-30' && claimDeadlineOf('youth_jump', '2026-08-31', { index: 2, month: 12 }).date === '2027-10-31')
+  check('  2025년 · 2027년 채용분은 그 해 지침을 확인하지 못했다 — 기한을 말하지 않는다', !claimDeadlineOf('youth_jump', '2025-12-31', { index: 0, month: 6 }).known && !claimDeadlineOf('youth_jump', '2027-01-01', { index: 0, month: 6 }).known && claimDeadlineOf('youth_jump', '2026-01-01', { index: 0, month: 6 }).known && claimDeadlineOf('youth_jump', '2026-12-31', { index: 0, month: 6 }).known)
+  // 회차 일정: 신청 가능일만 지남 = 신청 지연 · 맨 끝 기한까지 지남 = 기한 만료
+  const at = (today: Date, paid?: boolean[]) => roundSchedule('2026-02-23', yj, today, paid)
+  const s1 = at(D(2026, 11, 5))
+  check('  회차 마감(10/31)만 지남 → 신청 지연(만료 아님) · 신청기한 칸', s1.rows[0].kind === '신청 지연' && s1.overdue === 1 && s1.expired === 0 && s1.rows[0].claimBy === '2026-10-31' && s1.rows[0].claimDday === -5 && s1.rows[0].expiresOn === '2027-04-30')
+  const s2 = at(D(2027, 4, 30))
+  const s3 = at(D(2027, 5, 1))
+  check('  맨 끝 기한 당일(4/30)은 아직 신청 지연 · 다음 날(5/1) 기한 만료 3회차 모두', s2.rows.every((r) => r.kind === '신청 지연') && s2.expired === 0 && s2.overdue === 3 && s3.rows.every((r) => r.kind === '기한 만료') && s3.expired === 3 && s3.overdue === 0)
+  const s4 = at(D(2027, 5, 1), [true, false, false])
+  check('  받은 회차는 만료가 아니다 · 받은 돈 · 남은 돈 합계는 그대로', s4.rows[0].kind === '지급 완료' && s4.expired === 2 && s4.received === 3_600_000 && s4.remaining === 3_600_000 && s4.total === 7_200_000 && s3.total === 7_200_000 && s3.received === 0)
+  // 고용촉진: 첫 회차만 기한이 문서에 있다(12개월 / 1년 6개월) — 2회차는 단정하지 않는다
+  const epP = DEFAULT_PROGRAMS.emp_promo
+  const e1 = roundSchedule('2026-07-01', epP, D(2028, 1, 1))
+  const e2 = roundSchedule('2026-07-01', epP, D(2028, 1, 2))
+  check('  고용촉진 2026-07-01 고용: 첫 회차 신청은 2027-12-31 까지(보수적) · 2028-01-01 까지는 만료라고 하지 않음 · 1/2 부터 기한 만료', e1.rows[0].claimBy === '2027-12-31' && e1.rows[0].expiresOn === '2028-01-01' && e1.rows[0].kind === '신청 지연' && e2.rows[0].kind === '기한 만료' && e2.expired === 1)
+  check('  고용촉진 2회차는 기한을 확인하지 못해 만료라고 하지 않는다(★)', e2.rows[1].claimBy === '' && e2.rows[1].kind === '신청 지연' && !claimDeadlineOf('emp_promo', '2026-07-01', { index: 1, month: 12 }).known)
+  check('  고용촉진 2026-06-30 고용 = 12개월(2027-06-30) · 전날 · 당일 · 다음 날', firstClaimDeadlineOf('emp_promo', '2026-06-30').expiresOn === '2027-06-30' && roundSchedule('2026-06-30', epP, D(2027, 6, 29)).rows[0].kind === '신청 지연' && roundSchedule('2026-06-30', epP, D(2027, 6, 30)).rows[0].kind === '신청 지연' && roundSchedule('2026-06-30', epP, D(2027, 7, 1)).rows[0].kind === '기한 만료')
+  check('  규칙 고르기: 기준일 범위(from 포함 · to 미포함) · 날짜 없음 → 모름', claimWindowFor('emp_promo', '2026-06-30')?.months === 12 && claimWindowFor('emp_promo', '2026-07-01')?.months === 18 && claimWindowFor('emp_promo', '') === null && claimWindowFor('emp_promo', '2026-02-31') === null && claimWindowFor('없는지원금', '2026-07-01') === null)
+  // 계속고용: 분기 말 다음 날부터 1년 — 가이드북 예시 '25년 1분기 = '25.4.1 ~ '26.3.31
+  const sc = DEFAULT_PROGRAMS.senior_continue
+  const q = claimDeadlineOf('senior_continue', '2025-02-15', { index: 0, month: sc.rounds[0].month }, { exactBase: true })
+  check('  계속고용 분기: 2/15 시작 첫 회차(2/15~5/14) — 1분기분 2026-03-31 · 2분기분 2026-06-30', sc.rounds[0].month === 3 && q.date === '2026-03-31' && q.expiresOn === '2026-06-30', JSON.stringify(q))
+  const sq = (today: Date) => roundSchedule('2025-02-15', sc, today, undefined, { exactBase: true }).rows[0]
+  check('  계속고용: 2026-06-30 까지는 신청 지연 · 7/1 부터 기한 만료', sq(D(2026, 6, 30)).kind === '신청 지연' && sq(D(2026, 7, 1)).kind === '기한 만료')
+  check('  분기가 해를 넘는 회차: 10/1 시작 → 4분기분 다음 해 12/31', claimDeadlineOf('senior_continue', '2025-10-01', { index: 0, month: 3 }, { exactBase: true }).date === '2026-12-31' && claimDeadlineOf('senior_continue', '2025-10-01', { index: 0, month: 3 }, { exactBase: true }).expiresOn === '2026-12-31')
+  // 기준일이 입사일이 아닌 지원금(계속고용 · 정규직 전환)은 그 날짜를 받은 화면만 센다 — 직원 기록의 '입사일' 로는 만료를 말하지 않는다
+  check('  계속고용 · 정규직 전환: 입사일 칸으로는 기한을 말하지 않는다(만료 0) · 기준일을 받은 화면(exactBase)만', !claimDeadlineOf('senior_continue', '2010-03-01', { index: 0, month: 3 }).known && !claimDeadlineOf('regular_convert', '2025-03-01', { index: 0, month: 1 }).known && roundSchedule('2010-03-01', sc, D(2026, 12, 17)).expired === 0 && roundSchedule('2010-03-01', sc, D(2026, 12, 17), undefined, { exactBase: true }).expired === 12 && CLAIM_RULES.senior_continue.baseIsHire === false && CLAIM_RULES.youth_jump.baseIsHire && CLAIM_RULES.emp_promo.baseIsHire)
+  // 기한을 회차표로 세지 않는 지원금(종료일 · 달 기준)은 만료라고 하지 않는다
+  check('  육아휴직 · 대체인력 · 장애인 · 확인 못 한 지원금은 회차 기한을 말하지 않는다', ['parental_leave', 'parental_reduce', 'replace_worker', 'work_share', 'disabled_emp', 'saeil_women', 'work_exp'].every((id) => !claimDeadlineOf(id, '2024-01-01', { index: 0, month: 1 }).known) && roundSchedule('2020-01-01', DEFAULT_PROGRAMS.parental_leave, D(2026, 12, 17)).expired === 0)
+  check('  정규직 전환: 전환한 달의 다음 달부터 12개월(첫 신청) — 1/31 전환 → 다음 해 1/31 · 2/1 전환 → 다음 해 2월 말(윤년 2028-02-29)', firstClaimDeadlineOf('regular_convert', '2026-01-31', { exactBase: true }).expiresOn === '2027-01-31' && firstClaimDeadlineOf('regular_convert', '2027-02-01', { exactBase: true }).expiresOn === '2028-02-29')
+  // 업체 기록에 붙는 기한: 마감일은 '놓치면 끝나는 기한'(hard) · 만료된 회차는 심지 않는다
+  const dl = roundDeadlines('청년도약(입사 2/23)', s1.rows)
+  check('  달력 기한: 회차 신청 3 + 마감 3(hard) — 회차 마감(10/31)이 이미 지난 1차는 지난 날이 아니라 최종 기한(4/30)을 심는다', dl.length === 6 && dl.filter((d) => d.hard).map((d) => d.date).join() === '2027-04-30,2027-01-31,2027-04-30' && dl[0].note.includes('신청기한 2027-04-30') && dl.filter((d) => d.hard).map((d) => d.title.replace('청년도약(입사 2/23) ', '')).join() === '1차(6개월) 최종 신청 마감,2차(9개월) 신청 마감,3차(12개월) 신청 마감', JSON.stringify(dl.filter((d) => d.hard)))
+  check('  만료된 회차는 달력에 심지 않는다', roundDeadlines('청년도약', s3.rows).length === 0 && roundDeadlines('청년도약', s4.rows).length === 0)
+  // 출처 · 기준일 — 확인한 규칙마다 문서 · 주소 · 시행일 · 확인한 날
+  check('  규칙마다 출처 · 주소 · 시행일 · 확인한 날(2026-12-17)', Object.values(CLAIM_RULES).every((r) => r.verified && !!r.source && /^https:\/\//.test(r.source.url) && !!r.source.effective && r.source.checkedOn === CLAIM_RULES_CHECKED_ON && !!r.basis && !!r.baseLabel) && CLAIM_RULES_CHECKED_ON === '2026-12-17' && sourceLine('emp_promo').includes('2026.7.1 시행') && sourceLine('없는지원금') === '')
+  check('  기준일 이름은 지원금마다 다르다(모두 입사일이 아님)', new Set(Object.values(CLAIM_RULES).map((r) => r.baseLabel)).size >= 6 && CLAIM_RULES.senior_continue.baseLabel === '계속고용 시작일' && CLAIM_RULES.parental_leave.baseLabel === '육아휴직 종료일')
+  // 알림(오늘 할 일): 신청 지연과 기한 만료를 가른다 · 고용촉진 준비 직원은 '첫 신청 기한'
+  const mk = (id: string, programId: string, hireDate: string, stage: string): Parameters<typeof ddayAlerts>[0][number] => ({ id, clientId: 'c1', name: id, hireDate, birthDate: '', empType: '정규직', programId, stage, rounds: DEFAULT_PROGRAMS[programId].rounds.map((r) => ({ ...r, isPaid: false, received: 0 })), docs: [], memo: '' }) as never
+  const co = [{ id: 'c1', name: '한솔', meta: emptyCompanyMeta() }]
+  const al = ddayAlerts([mk('늦음', 'youth_jump', '2026-02-23', 'submitted')], co, D(2026, 11, 5))
+  check('  알림: 회차 마감만 지남 → 신청 지연 + 최종 기한 안내', al.some((t) => t.id === '늦음-0' && t.kind === '신청 지연' && t.sub.includes('최종 2027-04-30까지')), JSON.stringify(al.map((t) => [t.id, t.kind, t.sub])))
+  const al2 = ddayAlerts([mk('끝남', 'youth_jump', '2026-02-23', 'submitted')], co, D(2027, 5, 1))
+  check('  알림: 최종 기한 지남 → 기한 만료(신청해 뒀는지 확인) · 급한 줄(지연 · 임박 · 서류)보다 아래', al2.filter((t) => t.id.startsWith('끝남-')).length === 3 && al2.filter((t) => t.id.startsWith('끝남-')).every((t) => t.kind === '기한 만료' && t.pri === 3 && t.sub.includes('신청해 뒀는지 확인')))
+  const al3 = ddayAlerts([mk('촉진', 'emp_promo', '2026-07-01', 'preparing')], co, D(2027, 12, 25))
+  check('  알림: 고용촉진 준비 직원 → 첫 신청 기한(입사 후 1년 6개월) — 3개월이라고 쓰지 않는다', al3.some((t) => t.id === 'enr-촉진' && t.kind === '첫 신청 기한' && t.sub.includes('2027-12-31까지 (입사 후 1년 6개월)')) && al3.some((t) => t.id === '촉진-0' && t.kind === '신청 지연' && t.sub.includes('신청기한 2027-12-31까지(D-6)')), JSON.stringify(al3.map((t) => [t.id, t.kind, t.sub])))
+  // 원본 주 화면도 같은 문구 · 같은 표를 쓴다
+  const origPromo = origSubsidySrc.split('\n').filter((l) => l.includes('emp_promo:{id:"emp_promo"') || l.trimStart().startsWith('emp_promo:[')).join('\n')
+  check('  원본 화면: 규칙표 · 체크 목록에 12개월 한 가지로 쓴 문구 0 · 규칙표를 들여옴 · 일괄 감원 문구 0 · 저장된 예전 안내는 알림', origPromo.length > 100 && !origPromo.includes('12개월 내 첫 신청') && (origPromo.match(/1년 6개월/g) ?? []).length === 2 && origSubsidySrc.includes('p.note.indexOf("12개월 내 첫 신청")') && origSubsidySrc.includes('2026.7.1 부터 고용') && origSubsidySrc.includes('from "../lib/claimRules"') && origSubsidySrc.includes('"기한 만료"') && !origSubsidySrc.includes('최근 3개월 내 감원 이력 없음 확인'))
+  check('  규칙표 문구(lib): 고용촉진 12개월 · 1년 6개월 둘 다', DEFAULT_PROGRAMS.emp_promo.note.includes('1년 6개월') && PROGRAM_CHECKLISTS.emp_promo.join().includes('1년 6개월') && PROGRAM_CHECKLISTS.youth_jump.join().includes('채용 3개월 전 ~ 채용 후 1년'))
+}
+
+// ── 미청구 지원금 발굴(unclaimed) — 상태 7종 · 지원금마다 다른 기준일 · 중복 없음 · 모르면 단정하지 않음 ──
+{
+  const TODAY = '2026-12-17'
+  const emp = (name: string, birthDate: string | null, hireDate: string | null, extra: Partial<RosterEmployee> = {}): RosterEmployee => ({ name, birthDate, gender: 'M', rrnMasked: null, hireDate, loseDate: null, statusRaw: '', insuranceRaw: '', workplace: '', bizNo: '', ins: { np: true, hi: true, wc: true, ei: true }, insKnown: { np: true, hi: true, wc: true, ei: true }, ...extra })
+  const LIST: RosterEmployee[] = [
+    emp('새청년', '1999-05-01', '2026-11-01'), // 참여신청 기한 2027-02-01 (D-46)
+    emp('급한청년', '1998-03-03', '2026-09-25'), // 참여신청 기한 2026-12-25 (D-8) → 임박
+    emp('지난청년', '1997-07-07', '2026-03-10'), // 참여신청 지남 · 지급 신청 최종 2027-05-31 → 절차 누락
+    emp('작년청년', '1996-01-01', '2025-11-20'), // 2025 채용 · 13개월 → 그 해 지침 미확인 → 절차 누락(만료 단정 안 함)
+    emp('옛청년', '1995-02-02', '2023-01-02'), // 오래 전 → 만료
+    emp('날짜없음', '2000-01-01', null), // 입사일 모름 → 증빙
+    emp('김고령', '1962-04-04', '2010-03-01'), // 만 64세 → 계속고용(증빙) · 2025년 4분기분 12/31
+    emp('박고령', '1960-09-09', '2008-01-01'),
+    emp('퇴사청년', '1999-09-09', '2026-10-01', { statusRaw: '상실', loseDate: '2026-11-30' }),
+  ]
+  const a = analyzeRoster(LIST, { baseDate: TODAY })
+  const items = findUnclaimed({ rows: a.rows, registered: [], today: TODAY, region: '수도권' })
+  const of = (name: string, pid: string) => items.find((i) => i.name === name && i.programId === pid)
+  check('미청구: 기한 안 청년 → 확인 필요 + 참여신청 기한 · 추정 금액(확정 아님)', of('새청년', 'youth_jump')?.status === 'check' && of('새청년', 'youth_jump')?.deadline === '2027-02-01' && of('새청년', 'youth_jump')?.dday === 46 && of('새청년', 'youth_jump')?.deadlineLabel === '참여신청' && of('새청년', 'youth_jump')?.estimate === 7_200_000, JSON.stringify(of('새청년', 'youth_jump')))
+  check('  30일 안이면 신청기한 임박', of('급한청년', 'youth_jump')?.status === 'urgent' && of('급한청년', 'youth_jump')?.dday === 8)
+  check('  참여신청 기한이 지난 2026년 채용 → 사전 참여 절차 누락(해 뒀다면 2027-05-31 까지 지급 신청) · 금액 없음', of('지난청년', 'youth_jump')?.status === 'preMissed' && of('지난청년', 'youth_jump')?.deadline === '2027-05-31' && of('지난청년', 'youth_jump')?.estimate === null && (of('지난청년', 'youth_jump')?.asks.join() ?? '').includes('참여신청'), JSON.stringify(of('지난청년', 'youth_jump')))
+  check('  2025년 채용(13개월)은 그 해 지침 미확인 — 만료라고 단정하지 않는다', of('작년청년', 'youth_jump')?.status === 'preMissed' && of('작년청년', 'youth_jump')?.deadline === '' && (of('작년청년', 'youth_jump')?.why ?? '').includes('그 해 지침'))
+  check('  몇 해 전 채용 → 신청기한 만료', of('옛청년', 'youth_jump')?.status === 'expired' && of('옛청년', 'youth_jump')?.estimate === null)
+  check('  입사일을 모르면 추가 증빙 필요(기한 · 금액을 말하지 않는다)', of('날짜없음', 'youth_jump')?.status === 'evidence' && of('날짜없음', 'youth_jump')?.deadline === '' && of('날짜없음', 'youth_jump')?.estimate === null && of('날짜없음', 'youth_jump')?.asks[0].includes('입사일'))
+  check('  고용촉진은 명부만으로 대상을 몰라 추가 증빙 — 첫 신청 기한은 고용한 날로(11/1 고용 → 2028-04-30 까지 · 3/10 고용 → 2027-03-09)', of('새청년', 'emp_promo')?.status === 'evidence' && of('새청년', 'emp_promo')?.deadline === '2028-04-30' && of('새청년', 'emp_promo')?.baseLabel === '고용한 날' && of('새청년', 'emp_promo')?.estimate === null && of('지난청년', 'emp_promo')?.deadline === '2027-03-09', JSON.stringify([of('새청년', 'emp_promo')?.deadline, of('지난청년', 'emp_promo')?.deadline]))
+  check('  계속고용은 입사일이 아니라 분기 기준 — 2025년 4분기분 12/31(D-14) · 대상인지 몰라 임박이 아니라 추가 증빙 · 정년 · 제도 확인 질문', of('김고령', 'senior_continue')?.status === 'evidence' && of('김고령', 'senior_continue')?.deadline === '2026-12-31' && of('김고령', 'senior_continue')?.dday === 14 && of('김고령', 'senior_continue')?.deadlineLabel === '2025년 4분기분 신청' && of('김고령', 'senior_continue')?.baseLabel.includes('계속고용 시작일') && (of('김고령', 'senior_continue')?.asks.join() ?? '').includes('정년') && of('김고령', 'senior_continue')?.estimate === null)
+  check('  퇴사자는 보지 않는다 · 같은 사람 · 같은 지원금은 한 줄', !items.some((i) => i.name === '퇴사청년') && new Set(items.map((i) => i.key)).size === items.length)
+  check('  명부로 알 수 없는 지원금은 회사에 확인(육아 · 대체인력/업무분담 · 장애인) — 금액 · 기한 없음', ['parental_leave', 'replace_worker', 'disabled_emp'].every((pid) => { const c = items.find((i) => i.name === '' && i.programId === pid); return !!c && c.status === 'evidence' && c.estimate === null && c.deadline === '' && c.asks.length >= 2 }))
+  check('  줄 차례: 임박 → 확인 필요 → 증빙(사람 줄 먼저 · 회사 줄 뒤) → 절차 누락 → 만료 · 대상인지 모르는 줄은 기한이 가까워도 임박이 아니다', items.map((i) => UNCLAIMED_STATUS[i.status].order).every((o, i, arr) => i === 0 || arr[i - 1] <= o) && items[0].status === 'urgent' && items.filter((i) => i.status === 'urgent').every((i) => i.programId === 'youth_jump') && (() => { const ev = items.filter((i) => i.status === 'evidence'); const firstCo = ev.findIndex((i) => !i.name); return firstCo > 0 && ev.slice(firstCo).every((i) => !i.name) })())
+  const sum = unclaimedSummary(items)
+  check('  요약: 사람은 한 번만 센다(청년도약 + 고용촉진 둘 다 뜬 사람도 1명)', sum.people === new Set(items.filter((i) => i.name && UNCLAIMED_STATUS[i.status].open).map((i) => i.name)).size && sum.urgent === 1 && sum.nearestDday === 8 && sum.nearest === '2026-12-25' && sum.byStatus.expired === 1, JSON.stringify(sum))
+  check('  추정 금액: 한 사람의 여러 지원금을 더하지 않는다 · 증빙 줄은 0 — 확인 필요 · 임박 2명 × 720만', unclaimedEstimate(items) === 14_400_000 && unclaimedEstimate([...items, ...items]) === 14_400_000 && unclaimedEstimate(items.filter((i) => i.status === 'evidence')) === 0)
+  // 이미 등록한 직원(신청 · 진행 중)은 '이미 신청' — 다시 후보로 세지 않는다
+  const reg = [
+    { name: '새청년', startDate: '2026-11-01', programId: 'youth_jump', status: 'submitted', rounds: [{ isPaid: false }] },
+    { name: '급한 청년', startDate: '2026-09-25', programId: 'youth_jump', status: 'preparing', rounds: [] }, // 준비 = 아직 신청 전
+    { name: '지난청년', hireDate: '2026-03-10', programId: 'youth_jump', stage: 'inprogress', rounds: [{ isPaid: true }, { isPaid: false }] },
+    { name: '옛청년', startDate: '2022-05-05', programId: 'youth_jump', status: 'approved', rounds: [] }, // 입사일이 다른 동명이인
+    { name: '김고령', startDate: '2025-01-01', programId: 'senior_continue', status: 'resigned', rounds: [] }, // 퇴사 처리된 기록은 신청으로 보지 않는다
+  ]
+  const items2 = findUnclaimed({ rows: a.rows, registered: reg, today: TODAY, region: '수도권' })
+  const of2 = (name: string, pid: string) => items2.find((i) => i.name === name && i.programId === pid)
+  check('  등록 직원(신청 · 지급 중) → 이미 신청 · 수령 · 추정 금액에서 빠짐', of2('새청년', 'youth_jump')?.status === 'claimed' && of2('지난청년', 'youth_jump')?.status === 'claimed' && (of2('지난청년', 'youth_jump')?.why ?? '').includes('받은 회차') && unclaimedEstimate(items2) === 7_200_000)
+  check('  아직 준비(참여신청 전)인 등록 직원은 기한 그대로 임박 · 이름의 공백은 무시', of2('급한청년', 'youth_jump')?.status === 'urgent' && (of2('급한청년', 'youth_jump')?.why ?? '').includes('직원 등록은 했고 참여신청 전'))
+  check('  이름만 같고 입사일이 다른 사람 · 퇴사 처리된 기록은 신청으로 보지 않는다', of2('옛청년', 'youth_jump')?.status === 'expired' && of2('김고령', 'senior_continue')?.status === 'evidence')
+  // 계속고용 등록 직원의 날짜는 계속고용 시작일이다 — 명부 입사일과 달라도 같은 사람(이름 · 생년월일)이면 이미 신청으로 본다
+  const reg3 = [{ name: '김고령', startDate: '2025-01-01', birthDate: '1962-04-04', programId: 'senior_continue', status: 'inprogress', rounds: [{ isPaid: true }] }, { name: '박고령', startDate: '2025-01-01', birthDate: '1955-01-01', programId: 'senior_continue', status: 'inprogress', rounds: [] }, { name: '새청년', startDate: '2026-11-01', programId: 'youth_jump', status: '모르는단계', rounds: [] }]
+  const items3 = findUnclaimed({ rows: a.rows, registered: reg3, today: TODAY, region: '수도권' })
+  check('  계속고용 등록 직원: 시작일이 입사일과 달라도 이미 신청 · 생년월일이 다른 동명이인은 아님 · 모르는 진행 단계는 준비로', items3.find((i) => i.name === '김고령' && i.programId === 'senior_continue')?.status === 'claimed' && items3.find((i) => i.name === '박고령' && i.programId === 'senior_continue')?.status === 'evidence' && items3.find((i) => i.name === '새청년' && i.programId === 'youth_jump')?.status === 'check')
+  check('  한 지원금을 신청했어도 다른 지원금은 따로 본다(새청년의 고용촉진은 그대로 증빙)', of2('새청년', 'emp_promo')?.status === 'evidence')
+  // 업체 기록에 붙는 기한 · 요약
+  const dls = unclaimedDeadlines(items)
+  check('  붙일 기한: 청년도약 참여신청 · 고용촉진(대상 모름)은 넣지 않는다 · 계속고용 분기 기한만 한 줄로 묶음(2명) · 요건을 모르는 줄은 hard 아님 · 직원 이름 가림 꼴', dls.length === 1 && !dls.some((d) => d.title.includes('참여신청') || d.title.includes('고용촉진')) && dls[0].title === '고령자 계속고용 장려금 검토 · 2025년 4분기분 신청 — 2명' && dls.every((d) => !d.hard && /^\d{4}-\d{2}-\d{2}$/.test(d.date) && d.note.includes('확정 아님')) && maskStaff('고용촉진장려금 검토 · 첫 신청 — 홍길동') === '고용촉진장려금 검토 · 첫 신청 — (직원)' && (() => { const late = analyzeRoster([emp('늦은청년', '1998-01-01', '2026-01-20')], { baseDate: '2027-02-10' }); const d2 = unclaimedDeadlines(findUnclaimed({ rows: late.rows, today: '2027-02-10' })); return d2.length === 1 && d2[0].date === '2027-03-31' && !d2[0].hard && d2[0].title === '청년일자리도약장려금 검토 · 지급 신청 — 늦은청년' && maskStaff(d2[0].title) === '청년일자리도약장려금 검토 · 지급 신청 — (직원)' })(), JSON.stringify(dls))
+  const rec = unclaimedForRecord(items)
+  check('  업체 기록 요약: 사람 줄만(회사에 확인 줄 · 청년도약 참여신청 빼고) · 줄(이름 · 지원금 · 상태 · 기한만 — 생년월일 · 입사일 0)', rec.open === items.filter((i) => i.name && UNCLAIMED_STATUS[i.status].open && !(i.programId === 'youth_jump' && i.deadlineLabel === '참여신청')).length && rec.urgent === 0 && rec.items.length === rec.open && rec.items.every((i) => !!i.name) && rec.nearest === '2026-12-31' && !JSON.stringify(rec).includes('1999-05-01') && !JSON.stringify(rec).includes('2026-11-01') && Object.keys(rec.items[0]).join() === 'name,programId,status,deadline,deadlineLabel', JSON.stringify(rec).slice(0, 300))
+  check('  맞춤 추천 카드 한 줄: 금액을 말하지 않는다 · 붙인 뒤 지난 기한은 말하지 않는다 · 예전 결과(값 없음) · 챙길 것 0 이면 빈 글', unclaimedCardLine(rec, TODAY) === `미청구 지원금 확인할 것 ${rec.open}건 · 가장 가까운 기한 12/31` && unclaimedCardLine(rec, '2027-01-05') === `미청구 지원금 확인할 것 ${rec.open}건` && unclaimedCardLine({ open: 2, urgent: 1, nearest: '2026-12-25' }, TODAY) === '미청구 지원금 확인할 것 임박 1건 포함 2건 · 가장 가까운 기한 12/25' && unclaimedCardLine({ open: 2, urgent: 1, nearest: '2026-12-25' }, '2026-12-26') === '미청구 지원금 확인할 것 2건' && !/만\s*원|원\b/.test(unclaimedCardLine(rec, TODAY)) && unclaimedCardLine(undefined) === '' && unclaimedCardLine({ open: 0 }) === '' && unclaimedCardLine('x') === '', unclaimedCardLine(rec, TODAY))
+  const ask = unclaimedAskText('한솔테크', items)
+  check('  고객 확인 질문: 회사 이름 · 지원금마다 한 묶음(해당 직원 이름을 한 줄에 · 질문은 한 번) · 금액 0 · 확정 아님', ask.startsWith('한솔테크 고용지원금') && ask.includes('지급이 확정된 것은 아닙니다') && !/\d+만\s*원/.test(ask.replace(/124만 원/g, '')) && (ask.match(/정년\(취업규칙/g) ?? []).length === 1 && /고령자 계속고용 장려금 · 김고령, 박고령/.test(ask) && !ask.includes('위와 같은 내용') && (ask.match(/^\d+\. /gm) ?? []).length === new Set(items.filter((i) => UNCLAIMED_STATUS[i.status].open && i.asks.length).map((i) => i.programName)).size && unclaimedAskText('', []) === '', ask.slice(0, 200))
+  // 자료가 모자랄 때 — 틀리게 단정하지 않는다
+  const bare = analyzeRoster([emp('이름만', null, null), emp('', '1999-01-01', '2026-11-01')], { baseDate: TODAY })
+  const bareItems = findUnclaimed({ rows: bare.rows, today: TODAY })
+  check('  생년월일 · 입사일이 없는 직원 · 이름 없는 줄 → 사람 줄 0(회사에 확인할 것만) · 금액 0', bareItems.every((i) => i.name === '' && i.status === 'evidence') && unclaimedEstimate(bareItems) === 0, JSON.stringify(bareItems.map((i) => [i.name, i.programId, i.status])))
+  check('  빈 명부 · 없는 날짜 → 빈 결과', findUnclaimed({ rows: [], today: TODAY }).length === 0 && findUnclaimed({ rows: a.rows, today: '2026-02-31' }).length === 0)
+  // 계속고용: 그 분기에 이 회사에서 만 60세 이상으로 일했을 수 없는 분기의 기한은 말하지 않는다
+  const sen = analyzeRoster([emp('올해입사고령', '1964-01-01', '2026-03-02'), emp('막예순', '1966-08-20', '2015-01-01'), emp('방금예순', '1966-12-01', '2015-01-01')], { baseDate: TODAY })
+  const senItems = findUnclaimed({ rows: sen.rows, today: TODAY })
+  const sOf = (n: string) => senItems.find((i) => i.name === n && i.programId === 'senior_continue')
+  check('  계속고용: 2026-03-02 입사 → 2026년 1분기분부터(2025년 4분기 아님) · 2026-08-20 에 만 60세 → 3분기분부터 · 12/1 에 만 60세 → 끝난 분기 없음(기한 없이 증빙)', sOf('올해입사고령')?.deadlineLabel === '2026년 1분기분 신청' && sOf('올해입사고령')?.deadline === '2027-03-31' && sOf('막예순')?.deadlineLabel === '2026년 3분기분 신청' && sOf('방금예순')?.deadline === '' && sOf('방금예순')?.status === 'evidence' && unclaimedDeadlines(senItems).length === 0, JSON.stringify([sOf('올해입사고령')?.deadlineLabel, sOf('막예순')?.deadlineLabel, sOf('방금예순')?.deadline]))
+  // 2027년 채용분은 지침이 없다 — 금액 · 기한을 확정처럼 말하지 않는다 · 채용 예정자는 '채용 전 참여신청' 이 원칙
+  const y27 = analyzeRoster([emp('내년청년', '2000-02-02', '2027-01-10')], { baseDate: '2027-02-01' })
+  const i27 = findUnclaimed({ rows: y27.rows, today: '2027-02-01' }).find((i) => i.name === '내년청년' && i.programId === 'youth_jump')
+  const soon = analyzeRoster([emp('예정청년', '2000-02-02', '2026-12-28')], { baseDate: TODAY })
+  const iSoon = findUnclaimed({ rows: soon.rows, today: TODAY }).find((i) => i.name === '예정청년' && i.programId === 'youth_jump')
+  check('  2027년 채용분: 지침 확정 전 → 추가 증빙 · 금액 · 기한 없음 / 채용 예정자: 채용 전 참여신청이 원칙이라고 적는다', i27?.status === 'evidence' && i27.estimate === null && i27.deadline === '' && i27.why.includes('2027년 채용분의 사업 지침이 아직 확정되지') && (iSoon?.why ?? '').includes('채용 전에 참여신청') && iSoon?.deadline === '2027-03-28', JSON.stringify([i27, iSoon?.why]))
+  // 같은 이름 · 같은 입사일인 두 사람은 생년월일로 가른다 · 병역 가산이 있어야 청년인 사람은 기한이 지나면 줄에 올리지 않는다
+  const twins = analyzeRoster([emp('김민수', '1999-01-01', '2026-11-01'), emp('김민수', '2000-05-05', '2026-11-01'), emp('서른일곱', '1989-06-01', '2026-02-01')], { baseDate: TODAY })
+  const tItems = findUnclaimed({ rows: twins.rows, today: TODAY })
+  check('  동명이인(생년월일 다름)은 두 줄 · 사람 수도 2 · 만 37세 남(병역 가산 필요)이 기한을 넘기면 청년도약 줄 없음', tItems.filter((i) => i.name === '김민수' && i.programId === 'youth_jump').length === 2 && unclaimedSummary(tItems.filter((i) => i.name === '김민수')).people === 2 && unclaimedEstimate(tItems) === 14_400_000 && !tItems.some((i) => i.name === '서른일곱' && i.programId === 'youth_jump'))
+  // 분기 소급: 오늘 기준 신청할 수 있는 끝난 분기 — 당일 · 다음 날 · 해 넘김
+  const q1 = claimableQuarters('2026-12-17')
+  check('  소급할 수 있는 분기: 12/17 → 2025년 4분기(12/31 마감) ~ 2026년 3분기', q1.map((x) => x.label).join() === '2025년 4분기,2026년 1분기,2026년 2분기,2026년 3분기' && q1[0].deadline === '2026-12-31' && q1[0].dday === 14)
+  check('  마감 당일(12/31)은 아직 · 다음 날(1/1)은 그 분기가 빠지고 2026년 4분기가 들어온다', claimableQuarters('2026-12-31')[0].label === '2025년 4분기' && claimableQuarters('2026-12-31')[0].dday === 0 && claimableQuarters('2027-01-01').map((x) => x.label).join() === '2026년 1분기,2026년 2분기,2026년 3분기,2026년 4분기')
+  // 5인 미만 예외 · 감원 문구
+  check('  청년도약 5인 미만 예외 8가지(지침) · 진단 문구에 예외 기업', YOUTH_JUMP_SMALL_EXCEPTIONS.length === 8 && (diagnoseHiring({ ...BASE_ANSWERS, companySize: 3 }, PROGRAM_LIST).find((r) => r.program.id === 'youth_jump')?.cautions.join() ?? '').includes('예외 기업'))
 }
 
 console.log(`\nemployment: ${passed} passed, ${failed} failed`)

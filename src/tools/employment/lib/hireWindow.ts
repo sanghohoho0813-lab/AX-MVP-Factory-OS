@@ -7,10 +7,13 @@
  * 지원금마다 입사일부터 새로 신청할 수 있는 기간을 한 표에 두고, 명부 진단 · 직원 자격요건이 같은 표를 읽는다.
  *  - enrollMonths: 입사 후 몇 개월 안에 참여신청(첫 신청)을 해야 하나. 0 = 채용 전 약정 · 승인이 있어야 함(이미 채용한 직원은 새로 신청 불가)
  *  - null        = 입사일과 상관없는 지원금(계속고용 · 육아휴직 등)
- *  - confirmed   = 대표가 확인한 기준인가(false 면 화면에 ★)
+ *  - confirmed   = 대표가 확인했거나 공식 문서(claimRules.ts 의 출처)로 확인한 기준인가(false 면 화면에 ★)
+ * 고용촉진장려금은 '참여신청' 이 아니라 '첫 지급 신청' 의 기한이다 — 고용한 날에 따라 12개월 · 1년 6개월(2026.7.1 부터 고용)로 갈린다.
+ * 개월 수는 claimRules.ts 한 표에서 읽는다(여기 숫자는 그 표를 못 읽을 때의 기본값).
  * 이미 참여신청을 해 둔 직원(진행 중)은 이 기간과 상관없이 회차대로 받는다 — 그건 회차 일정 화면의 일이다.
  */
 import { addMo, parseYMD, toYMD, ymdString } from './dates'
+import { claimRuleOf, claimWindowFor, dayBefore } from './claimRules'
 
 export interface HireWindowRule {
   enrollMonths: number | null
@@ -21,7 +24,7 @@ export interface HireWindowRule {
 
 export const HIRE_WINDOWS: Record<string, HireWindowRule> = {
   youth_jump: { enrollMonths: 3, basis: '채용 전 참여신청이 원칙 — 예외로 입사 후 3개월 안까지', confirmed: true },
-  emp_promo: { enrollMonths: 12, basis: '채용 후 12개월 안에 첫 신청', confirmed: false },
+  emp_promo: { enrollMonths: 12, basis: '고용한 날부터 12개월(2026.7.1 부터 고용한 근로자는 1년 6개월) 안에 첫 신청', confirmed: true },
   senior_intern: { enrollMonths: 0, basis: '한국노인인력개발원 사전 약정 · 승인 후 채용해야 함', confirmed: false },
   saeil_women: { enrollMonths: 0, basis: '새일센터 연계 · 인턴 약정 후 채용해야 함', confirmed: false },
   work_exp: { enrollMonths: 0, basis: '운영기관 참여 승인 후 일경험 시작', confirmed: false },
@@ -50,8 +53,27 @@ export interface HireWindow {
   daysLeft: number | null
   basis: string
   confirmed: boolean
+  /** 무슨 기한인가 — 청년도약은 '참여신청', 고용촉진은 '첫 신청'(참여신청 절차가 없다) */
+  label: string
+  /** 기한이 입사 후 몇 개월인가(open/closed 일 때) */
+  months: number | null
   /** 화면에 그대로 쓰는 한 줄 */
   text: string
+}
+
+/** 이 지원금 · 이 입사일의 새 신청 기한(개월)과 기준 한 줄 — 고용촉진은 고용한 날로 갈린다 */
+function enrollRuleFor(programKey: string, rule: HireWindowRule, hireYmd: string): { months: number | null; basis: string; firstClaim: boolean } {
+  const cw = hireYmd ? claimWindowFor(programKey, hireYmd) : null
+  if (cw && cw.rounds === 'first' && cw.count === 'fromBase') return { months: cw.months, basis: cw.text, firstClaim: true }
+  // 참여신청 기한(채용 뒤 n개월)은 규칙표의 값을 읽는다 — 숫자를 두 곳에 두지 않는다
+  const part = claimRuleOf(programKey)?.participate
+  if (part?.kind === 'within') return { months: part.months, basis: rule.basis, firstClaim: false }
+  return { months: rule.enrollMonths, basis: rule.basis, firstClaim: false }
+}
+
+/** 기한 이름 — 참여신청 절차가 없는 지원금(고용촉진)은 '첫 신청' */
+export function enrollLabelOf(programKey: string): string {
+  return programKey === 'emp_promo' ? '첫 신청' : '참여신청'
 }
 
 function dayNo(ds: string): number | null {
@@ -78,22 +100,29 @@ export function fullMonthsSince(hireDate: string, today: string): number | null 
 export function hireWindowOf(programKey: string, hireDate: string | null | undefined, today: Date | string): HireWindow {
   const rule = HIRE_WINDOWS[programKey]
   const todayYmd = toYMD(today)
-  const base = { basis: rule?.basis ?? '', confirmed: rule?.confirmed ?? false }
-  if (!rule || rule.enrollMonths === null) return { state: 'na', monthsSinceHire: null, deadline: '', daysLeft: null, text: '', ...base }
+  const label = enrollLabelOf(programKey)
+  const base0 = { basis: rule?.basis ?? '', confirmed: rule?.confirmed ?? false, label, months: null as number | null }
+  if (!rule || rule.enrollMonths === null) return { state: 'na', monthsSinceHire: null, deadline: '', daysLeft: null, text: '', ...base0 }
   const hd = toYMD(hireDate)
-  if (!hd || !todayYmd) return { state: 'unknown', monthsSinceHire: null, deadline: '', daysLeft: null, text: '입사일을 알아야 신청 기한을 봅니다', ...base }
+  if (!hd || !todayYmd) return { state: 'unknown', monthsSinceHire: null, deadline: '', daysLeft: null, text: '입사일을 알아야 신청 기한을 봅니다', ...base0 }
+  const er = enrollRuleFor(programKey, rule, hd)
+  const enrollMonths = er.months ?? 0
+  const base = { ...base0, basis: er.basis, months: enrollMonths > 0 ? enrollMonths : null }
   const months = fullMonthsSince(hd, todayYmd)
   const star = rule.confirmed ? '' : ' ★확인'
-  if (rule.enrollMonths === 0) {
+  if (enrollMonths === 0) {
     // 채용 전 약정 — 입사일이 앞날(채용 예정)이면 아직 할 수 있다
     const future = (dayNo(hd) ?? 0) > (dayNo(todayYmd) ?? 0)
     if (future) return { state: 'open', monthsSinceHire: 0, deadline: hd, daysLeft: (dayNo(hd) ?? 0) - (dayNo(todayYmd) ?? 0), text: `채용 전에 약정 · 승인부터(${hd} 입사 예정)${star}`, ...base }
-    return { state: 'preOnly', monthsSinceHire: months, deadline: '', daysLeft: null, text: `이미 채용한 직원 — ${rule.basis}${star}`, ...base }
+    return { state: 'preOnly', monthsSinceHire: months, deadline: '', daysLeft: null, text: `이미 채용한 직원 — ${er.basis}${star}`, ...base }
   }
-  const deadline = addMo(hd, rule.enrollMonths)
-  const left = (dayNo(deadline) ?? 0) - (dayNo(todayYmd) ?? 0)
-  if (left >= 0) return { state: 'open', monthsSinceHire: months, deadline, daysLeft: left, text: `신청 기한 ${deadline}까지(D-${left}) — ${rule.basis}${star}`, ...base }
-  return { state: 'closed', monthsSinceHire: months, deadline, daysLeft: null, text: `입사 ${months}개월 — 신청 기한(${deadline}) 지남 · ${rule.basis}${star}`, ...base }
+  // '고용한 날부터 n개월 이내'(고용촉진 첫 신청)는 첫날을 넣어 세는지 문서에 없다 — 알리는 날은 하루 앞(보수적) · 닫힘은 n개월 되는 날이 지난 뒤에만
+  const last = addMo(hd, enrollMonths)
+  const deadline = er.firstClaim ? dayBefore(last) : last
+  const lastLeft = (dayNo(last) ?? 0) - (dayNo(todayYmd) ?? 0)
+  const left = Math.max(0, (dayNo(deadline) ?? 0) - (dayNo(todayYmd) ?? 0))
+  if (lastLeft >= 0) return { state: 'open', monthsSinceHire: months, deadline, daysLeft: left, text: `신청 기한 ${deadline}까지(D-${left}) — ${er.basis}${star}`, ...base }
+  return { state: 'closed', monthsSinceHire: months, deadline, daysLeft: null, text: `입사 ${months}개월 — 신청 기한(${deadline}) 지남 · ${er.basis}${star}`, ...base }
 }
 
 /** 새로 신청할 수 없는가(기한 지남 · 사전 약정 필요) */
@@ -121,10 +150,20 @@ export function enrollWindowOf(programId: string, hireDate: string | null | unde
   return w.state === 'na' || w.state === 'unknown' ? null : w
 }
 
-/** 화면 한 줄 — '참여신청 D-12(11/03까지)' · '참여신청 기한 지남' · '채용 전 약정 필요' */
+/** 화면 한 줄 — '참여신청 D-12(11/03까지)' · '참여신청 기한 지남' · '채용 전 약정 필요' (고용촉진은 '첫 신청 …') */
 export function enrollBadgeText(w: HireWindow): string {
-  if (w.state === 'closed') return '참여신청 기한 지남'
+  const label = w.label || '참여신청'
+  if (w.state === 'closed') return `${label} 기한 지남`
   if (w.state === 'preOnly') return '채용 전 약정 필요'
-  if (w.state === 'open' && w.daysLeft != null) return `참여신청 D-${w.daysLeft} (${w.deadline.slice(5).replace('-', '/')}까지)`
+  if (w.state === 'open' && w.daysLeft != null) return `${label} D-${w.daysLeft} (${w.deadline.slice(5).replace('-', '/')}까지)`
   return ''
+}
+
+/** 알림 한 줄의 꼬리 — '(입사 후 3개월)' · '(입사 후 1년 6개월)' */
+export function enrollSpanText(w: HireWindow): string {
+  if (w.months == null) return ''
+  const y = Math.floor(w.months / 12)
+  const m = w.months % 12
+  const span = y > 0 ? `${y}년${m ? ` ${m}개월` : ''}` : `${m}개월`
+  return `(입사 후 ${span})`
 }

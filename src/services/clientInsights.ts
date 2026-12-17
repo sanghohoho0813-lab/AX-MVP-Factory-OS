@@ -15,6 +15,7 @@ import { clientFacts, type ClientFacts } from '../tools/shared/clientPrefill'
 import { candidatesUntouched, clientLabFeasibility, savedAssessFor } from '../tools/labcare/lib/assessForm'
 import { customFactEntries, customFactValue, researchLabOf, usableFactValue } from './customerFacts'
 import { yearOverYear } from './withholdingReport'
+import { unclaimedCardLine } from '../tools/employment/lib/unclaimed'
 import { latestToolResult, latestEmploymentRoster } from './toolResultGroups'
 import { certInsightOf } from '../certification/integration/certInsight'
 import { matchesFor, type GrantNotice } from './grants/grantMatch'
@@ -538,7 +539,10 @@ const employmentInsight: Provider = ({ record, facts, today }) => {
     const yoyLine = yoy ? `원천세 신고 인원 ${yoy.before.ym} ${yoy.before.n}명 → ${yoy.now.ym} ${yoy.now.n}명(${yoy.now.n - yoy.before.n >= 0 ? '+' : ''}${yoy.now.n - yoy.before.n})${yoy.now.n > yoy.before.n ? ' — 늘었어요, 명부로 통합고용세액공제 확인' : ''}` : ''
     return { key: 'employment', label: '고용지원금', tone: 'need', headline: '4대보험 가입자 명부를 올리면 직원별 지원금 후보를 바로 봐요', detail: [refund.line, yoyLine, wh && !yoyLine ? `원천세 신고서 ${wh}${whOld ? ' — 반년 넘었어요, 최근 달 신고서로 다시' : ''}` : '', '청년 · 고령 · 신규 입사 후보와 청년도약 참여신청 기한, 통합고용세액공제 예상까지.', durunuriLine(facts.employeeCount, 0)].filter(Boolean).join(' · '), missing: ['4대보험 가입자 명부'], openPath: open, openLabel: '명부 진단', action: null }
   }
-  const hard = roster.deadlines.filter((d) => d.hard).length
+  // 청년도약 참여신청 기한만 센다 — 명부 결과에는 다른 지원금의 '놓치면 끝나는 기한' 도 같이 붙는다
+  const hard = roster.deadlines.filter((d) => d.hard && d.title.startsWith('청년도약 참여신청')).length
+  // 미청구 지원금 발굴 요약(명부 화면이 같이 실어 둔 값 — 예전 결과에는 없다)
+  const unclaimedLine = unclaimedCardLine((roster.data as { unclaimed?: unknown } | null)?.unclaimed, today)
   // D-191: 명부 진단이 계산한 최대 예상 지원금 — 저장된 값, 옛 결과는 요약 글의 '최대 n만원'
   const saved = (roster.data as { subsidyTotal?: unknown } | null)?.subsidyTotal
   const fromText = /최대\s*([\d,]+)\s*만원/.exec(roster.summary)?.[1]
@@ -592,7 +596,7 @@ const employmentInsight: Provider = ({ record, facts, today }) => {
     tone: candidates || refund.won > 0 ? 'good' : credit > 0 ? 'maybe' : 'no',
     headline: !candidates && refund.won > 0 ? `${refund.year}년 신고서에 통합고용세액공제가 빠졌어요 — 경정청구로 돌려받을 수 있어 보여요` : creditHeadline ? '직원이 늘어 통합고용세액공제를 받을 수 있어 보여요' : roster.verdictLabel || roster.title,
     // D-336 2025년 이후 창업이면 세액공제와 창업감면을 같은 해 함께 못 받을 수 있다 — 금액을 볼 때 같이 알린다
-    detail: [refund.won > 0 ? refund.line : '', first.startsWith('[') ? '' : first, creditLine, refund.won > 0 ? '' : refund.line, credit > 0 && startupCreditOverlap(facts.establishedAt) === 'excluded' ? '2025년 이후 창업 — 창업감면과 같은 해 함께 못 받을 수 있어 큰 쪽 선택(★ 세무사)' : '', seniorRuleLine(record, data?.counts?.seniorCount, empSido), durunuriLine(facts.employeeCount, newHires)].filter(Boolean).join(' · '),
+    detail: [refund.won > 0 ? refund.line : '', first.startsWith('[') ? '' : first, unclaimedLine, creditLine, refund.won > 0 ? '' : refund.line, credit > 0 && startupCreditOverlap(facts.establishedAt) === 'excluded' ? '2025년 이후 창업 — 창업감면과 같은 해 함께 못 받을 수 있어 큰 쪽 선택(★ 세무사)' : '', seniorRuleLine(record, data?.counts?.seniorCount, empSido), durunuriLine(facts.employeeCount, newHires)].filter(Boolean).join(' · '),
     missing: [],
     openPath: open,
     openLabel: '명부 진단 보기',

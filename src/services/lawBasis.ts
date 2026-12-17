@@ -10,6 +10,7 @@ import { SME_2026, defaultTaxUnits } from '../tools/employment/lib/taxCredit'
 import { RATES_2026 } from '../tools/employment/lib/payroll'
 import { MIN_WAGE_2026 } from '../tools/employment/lib/constants'
 import { DEFAULT_PROGRAMS, programForRegion } from '../tools/employment/lib/programs'
+import { CLAIM_RULES, CLAIM_RULES_CHECKED_ON } from '../tools/employment/lib/claimRules'
 import { VENTURE_STARTUP_RATE, startupRates } from '../tools/startupTax/lib/rules'
 import { CATEGORY_RATES } from '../tools/labcare/lib/taxCredit'
 
@@ -200,6 +201,18 @@ export function lawBasis(): BasisSection[] {
       ],
       usedIn: '고용지원금 › 채용 진단 · 명부 진단 · 상황 예시 · 한 장 설계서 · 맞춤 추천 고용 카드',
       note: '회사 주소로 수도권(서울 · 경기 · 인천) · 비수도권을 정한다. 지원금 관리에서 금액을 직접 고친 표는 그 금액을 쓴다.',
+    },
+    {
+      // 신청기한 · 감원 제한 — 지원금마다 기준일 · 기한 · 제한이 다르다(값과 출처는 고용지원금 규칙표 claimRules.ts 한 곳)
+      id: 'subsidyClaim',
+      title: '고용지원금 신청기한 · 감원 제한',
+      basis: `고용보험법 시행령 · 시행규칙, 고용노동부 고시 · 사업운영 지침 — ${CLAIM_RULES_CHECKED_ON} 확인(2027년 기준은 확정 전이라 넣지 않음)`,
+      rows: Object.values(CLAIM_RULES).map((r) => ({
+        label: DEFAULT_PROGRAMS[r.programId]?.name ?? r.programId,
+        value: `${[r.basis, ...r.claim.map((c) => c.text)].join(' · ')} · 감원 제한: ${r.layoff.kind === 'restricted' ? r.layoff.window : r.layoff.kind === 'none' ? '없음' : '확인 못 함'} · 기준일: ${r.baseLabel} — ${r.source?.doc ?? ''}${r.source?.effective ? `(${r.source.effective})` : ''}`,
+      })),
+      usedIn: '고용지원금 › 회차 일정 · 오늘 할 일 알림 · 채용 진단 · 명부 진단의 미청구 지원금 발굴',
+      note: "신청 가능일이 지난 것은 '신청 지연', 신청기한까지 지난 것은 '기한 만료' 로 가른다. 기한을 확인하지 못한 지원금 · 회차는 만료라고 하지 않는다. 이미 등록한 직원의 회차 · 받은 금액은 새 기준으로 바꾸지 않는다.",
     },
     {
       id: 'startup',

@@ -15,7 +15,8 @@
 
 import { addMo, getDdayFrom, parseYMD } from './dates'
 import { EMP_STAGE_LABEL, EMP_STAGES, empReceived, type EmpRecord } from './empRecords'
-import { enrollBadgeText, enrollWindowOf } from './hireWindow'
+import { enrollBadgeText, enrollSpanText, enrollWindowOf } from './hireWindow'
+import { claimDeadlineOf } from './claimRules'
 import { COMPANY_DEFAULT_DOCS } from './programs'
 
 /* ------------------------------------------------------------------ */
@@ -367,7 +368,7 @@ export function ddayAlerts(
     const head = company ? `${company.name} · ` : ''
     if (w.state === 'open') {
       if (w.daysLeft == null || w.daysLeft > Math.max(ddayLimit, 14)) continue
-      list.push({ id: `enr-${emp.id}`, kind: '참여신청 기한', kindColor: '#DC2626', title: emp.name, sub: `${head}${w.deadline}까지 (입사 후 3개월)`, dday: w.daysLeft, clientId: emp.clientId, pri: 1, sort: w.daysLeft })
+      list.push({ id: `enr-${emp.id}`, kind: `${w.label} 기한`, kindColor: '#DC2626', title: emp.name, sub: `${head}${w.deadline}까지 ${enrollSpanText(w)}`, dday: w.daysLeft, clientId: emp.clientId, pri: 1, sort: w.daysLeft })
     } else {
       list.push({ id: `enr-${emp.id}`, kind: '기한 지남', kindColor: '#DC2626', title: emp.name, sub: `${head}${enrollBadgeText(w)} · 이미 신청했으면 진행 상태를 바꾸세요`, dday: null, clientId: emp.clientId, pri: 0, sort: -1000 })
     }
@@ -380,16 +381,23 @@ export function ddayAlerts(
       const dday = getDdayFrom(addMo(emp.hireDate, r.month), today)
       if (dday === null || dday > ddayLimit) return
       const paying = emp.stage === 'approved' || emp.stage === 'inprogress'
+      // 신청 가능일이 지난 것(신청 지연)과 최종 신청기한까지 지난 것(기한 만료)은 다르다 — 기한을 아는 지원금 · 회차만 가른다
+      const claim = claimDeadlineOf(emp.programId, emp.hireDate, { index: ri, month: r.month })
+      const expireDday = claim.known ? getDdayFrom(claim.expiresOn, today) : null
+      const claimDday = claim.known ? getDdayFrom(claim.date, today) : null
+      const expired = !paying && dday < 0 && expireDday !== null && expireDday < 0
+      const tail = paying || !claim.known || dday >= 0 ? '' : expired ? ` · 신청기한 ${claim.expiresOn} 지남 — 신청해 뒀는지 확인` : claimDday !== null && claimDday >= 0 ? ` · 신청기한 ${claim.date}까지(D-${claimDday})` : ` · 회차 마감 ${claim.date} 지남 — 최종 ${claim.expiresOn}까지`
       list.push({
         id: `${emp.id}-${ri}`,
-        kind: dday < 0 ? (paying ? '지급 확인' : '신청 지연') : paying ? '지급 예정' : '신청 임박',
-        kindColor: dday < 0 ? '#DC2626' : paying ? '#059669' : '#2563EB',
+        kind: dday < 0 ? (paying ? '지급 확인' : expired ? '기한 만료' : '신청 지연') : paying ? '지급 예정' : '신청 임박',
+        kindColor: expired ? '#64748B' : dday < 0 ? '#DC2626' : paying ? '#059669' : '#2563EB',
         title: emp.name,
-        sub: `${company ? company.name : ''}${r.label ? ` · ${r.label}` : ''}`,
+        sub: `${company ? company.name : ''}${r.label ? ` · ${r.label}` : ''}${tail}`,
         dday,
         clientId: emp.clientId,
-        pri: dday < 0 ? 0 : 1,
-        sort: dday,
+        // 만료는 급한 줄(지연 · 임박 · 서류) 아래 — 지금 움직일 일을 밀어내지 않는다
+        pri: expired ? 3 : dday < 0 ? 0 : 1,
+        sort: expired ? 0 : dday,
       })
     })
   }

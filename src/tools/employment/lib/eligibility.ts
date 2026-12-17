@@ -6,6 +6,7 @@
 
 import { BOSU_FLOOR_2026, ELIG, EXCL, MIN_WAGE_2026 } from './constants'
 import { hireWindowBlocks, hireWindowOf } from './hireWindow'
+import { layoffRuleOf } from './claimRules'
 import { YOUTH_MAX_AGE, youthAgeAt, youthByYears, youthLimitLabel } from './dates'
 import { programForRegion, type EmpType, type Gender, type Program } from './programs'
 
@@ -45,6 +46,34 @@ const STATUS_ORDER: Record<DiagnosisStatus, number> = { recommend: 0, maybe: 1, 
 /** 청년일자리도약장려금 참여 기업 — 피보험자 5인 이상 우선지원대상기업(일부 업종 1인 이상 예외) ★ 공고 확인 */
 export const YOUTH_JUMP_MIN_INSURED = 5
 
+/**
+ * 5인 미만이어도 청년일자리도약장려금에 참여할 수 있는 기업(기준 피보험자 1인 이상) — 2026년 사업운영 지침.
+ * 지침 머리 문장은 '➊∼❿' 라고 적지만 실제로 늘어놓은 것은 아래 여덟 가지다(업력 1년 이상이면 매출 요건도 본다).
+ */
+export const YOUTH_JUMP_SMALL_EXCEPTIONS: readonly string[] = [
+  '지식서비스산업',
+  '문화콘텐츠산업',
+  '신 · 재생에너지산업',
+  '미래유망기업(중앙정부 수상 · 선정 · 인증)',
+  '지역주력산업(그 광역자치단체에 있는 기업)',
+  '청년 창업기업(창업 때 대표 만 39세 이하 · 개시 7년 이내)',
+  '고용위기지역 소재 기업',
+  '특별고용지원업종',
+]
+
+/**
+ * 감원(고용조정) 이력이 이 지원금에 미치는 영향 — 제도마다 다르다.
+ *  - 제한 규정이 있는 지원금(청년도약 · 고용촉진 · 대체인력)만 막는 이유로 적는다(기간 · 대상은 claimRules.ts 표)
+ *  - 제한 규정이 없다고 확인한 지원금(육아휴직 · 단축 · 업무분담 · 계속고용 · 장애인 · 정규직 전환 등)은 낮추지 않는다
+ *  - 확인하지 못한 지원금은 막지 않고 '확인할 것' 한 줄만
+ */
+export function layoffEffect(programId: string): { blocker: string; caution: string } {
+  const rule = layoffRuleOf(programId)
+  if (rule.kind === 'restricted') return { blocker: `감원 제한 — ${rule.window}`, caution: '' }
+  if (rule.kind === 'unverified') return { blocker: '', caution: '★ 감원 이력 — 이 지원금의 제한 기간 · 대상을 운영기관에 확인' }
+  return { blocker: '', caution: '' }
+}
+
 export function diagnoseHiring(a: HiringAnswers, programs: readonly Program[]): DiagnosisRow[] {
   const results: DiagnosisRow[] = []
   programs.forEach((p0) => {
@@ -63,7 +92,7 @@ export function diagnoseHiring(a: HiringAnswers, programs: readonly Program[]): 
     // D-334 계속고용장려금은 정년에 이른 기존 직원을 계속 쓸 때 — 새로 뽑는 사람에게는 대상이 아니다
     //        (예전엔 만 60세 이상 '새 채용' 에도 '가능성 높음' · 설계서 '또는' 에 금액이 나왔다)
     if (p.id === 'senior_continue' && a.situation === 'new' && (a.specials || []).indexOf('정년도달') < 0) {
-      results.push({ program: p, status: 'exclude', score: 0, reasons: [], blockers: ['정년에 이른 기존 직원을 계속 고용할 때만 — 새로 뽑는 사람은 대상 아님', ...(a.noLayoff === false ? ['최근 감원 이력—신청 제한'] : [])], cautions: [] })
+      results.push({ program: p, status: 'exclude', score: 0, reasons: [], blockers: ['정년에 이른 기존 직원을 계속 고용할 때만 — 새로 뽑는 사람은 대상 아님'], cautions: [] })
       return
     }
     const catHit = (m.cats || []).some((c) => (a.cats || []).indexOf(c) >= 0)
@@ -132,7 +161,10 @@ export function diagnoseHiring(a: HiringAnswers, programs: readonly Program[]): 
       blockers.push('월보수 124만↑ 필요')
     }
     if (a.noLayoff === false) {
-      blockers.push('최근 감원 이력—신청 제한')
+      // 감원 제한은 제도마다 다르다 — 제한 규정이 있는 지원금만 막고, 없는 지원금은 낮추지 않는다
+      const le = layoffEffect(p.id)
+      if (le.blocker) blockers.push(le.blocker)
+      else if (le.caution) cautions.push(le.caution)
     }
     if (p.id === 'youth_jump' && a.region === '수도권' && a.youthEligible === false) {
       blockers.push('수도권은 취업애로요건 필수')
@@ -145,7 +177,7 @@ export function diagnoseHiring(a: HiringAnswers, programs: readonly Program[]): 
     if (p.id === 'youth_jump') {
       if (a.companySize != null && Number.isFinite(a.companySize)) {
         if (a.companySize < YOUTH_JUMP_MIN_INSURED) {
-          cautions.push('★ 피보험자 5인 미만 — 참여 가능 업종인지 확인')
+          cautions.push('★ 피보험자 5인 미만 — 예외 기업(지식서비스 · 문화콘텐츠 · 신재생에너지 · 미래유망 · 지역주력 · 청년 창업 · 고용위기지역 · 특별고용지원업종)인지 확인')
           capped = true
         }
       } else {
