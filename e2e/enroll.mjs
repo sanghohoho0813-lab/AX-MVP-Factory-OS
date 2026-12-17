@@ -35,11 +35,15 @@ const monthsAgo = (m, plusDays = 0) => {
 const HIRE_RECENT = monthsAgo(1) // 기한까지 약 2개월
 const HIRE_URGENT = monthsAgo(3, 2) // 3개월 − 2일 → 기한 D-2 안팎(7일 안)
 const HIRE_OLD = monthsAgo(36)
+// D-979 곧 정년에 이르는 직원 — 6개월 뒤 만 60세 · 10년 전 입사(청년 · 고령 수는 그대로)
+const soonBirth = new Date(now.getFullYear() - 60, now.getMonth() + 6, now.getDate())
+const SOON_RRN = `${String(soonBirth.getFullYear()).slice(2)}${pad(soonBirth.getMonth() + 1)}${pad(soonBirth.getDate())}-1******`
+const HIRE_TEN = monthsAgo(120)
 const dir = mkdtempSync(join(tmpdir(), 'enroll-'))
 const CSV = join(dir, 'roster.csv')
 writeFileSync(
   CSV,
-  ['성명,주민등록번호,자격취득일,고용보험', `최근청년,980310-1******,${HIRE_RECENT},가입`, `급한청년,010203-3******,${HIRE_URGENT},가입`, `오래된청년,000510-4******,${HIRE_OLD},가입`, '박노인,650501-1******,2015-01-01,가입'].join('\n'),
+  ['성명,주민등록번호,자격취득일,고용보험', `최근청년,980310-1******,${HIRE_RECENT},가입`, `급한청년,010203-3******,${HIRE_URGENT},가입`, `오래된청년,000510-4******,${HIRE_OLD},가입`, '박노인,650501-1******,2015-01-01,가입', `곧정년,${SOON_RRN},${HIRE_TEN},가입`].join('\n'),
 )
 
 const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' })
@@ -63,6 +67,10 @@ for (const vp of [
   const panel = await page.getByTestId('youth-enroll').innerText().catch(() => '')
   check(`${vp.tag} 명부: 참여신청 기한 칸에 기한 안 2명`, panel.includes('참여신청 기한 2명') && panel.includes('최근청년') && panel.includes('급한청년'), panel.slice(0, 200))
   check(`${vp.tag} 명부: 3년 전 입사자는 기한 칸에 없음`, !panel.includes('오래된청년'))
+  // D-979 정년 도래 예정 — 업체 기록에 정년 규정이 없으면 '참고' 라고 밝힌다(정년을 지어내지 않는다)
+  const rp0 = page.getByTestId('retire-panel')
+  const rp0Txt = await rp0.innerText().catch(() => '')
+  check(`${vp.tag} D-979 정년 규정을 모르는 업체 → '★ 회사 정년 규정 확인 전 — 법정 하한 만 60세로 본 참고' · 곧정년 1년 안 · 상담 권장일`, (await rp0.getAttribute('data-basis').catch(() => '')) === 'legalMin' && rp0Txt.includes('★ 회사 정년 규정 확인 전') && rp0Txt.includes('곧정년') && rp0Txt.includes('1년 안 1') && rp0Txt.includes('다음 상담 권장') && rp0Txt.includes('취업규칙으로 회사 정년'), rp0Txt.slice(0, 220))
   // D-343 고령자 계속고용 카드 — 업체 취업규칙(정년 · 재고용 조항) 한 줄. 없으면 올리라고 · 있으면 그 줄(조항 없음은 주황)
   const rule0 = page.getByTestId('senior-rule')
   check(`${vp.tag} D-343 고령자 계속고용 카드: 취업규칙 없음 → '업체 서류함에 올리면 요건을 바로 봐요'`, (await rule0.getAttribute('data-state').catch(() => '')) === 'none' && ((await rule0.innerText().catch(() => '')) ?? '').includes('취업규칙(정년 · 재고용 조항)을 업체 서류함에 올리면'), await rule0.innerText().catch(() => ''))
@@ -78,7 +86,8 @@ for (const vp of [
   await page.getByLabel('명부 파일').setInputFiles(CSV)
   await page.waitForTimeout(1500)
   const rule1 = page.getByTestId('senior-rule')
-  check(`${vp.tag} D-343 취업규칙 '재고용 · 연장 조항 없음' → 카드에 그 줄 + '제도를 넣고 1년 넘게 운영해야 받아요' · 넘침 0`, (await rule1.getAttribute('data-state').catch(() => '')) === 'no' && ((await rule1.innerText().catch(() => '')) ?? '').includes('1년 넘게 운영해야') && (await overflow()) <= 0, await rule1.innerText().catch(() => ''))
+  // D-979 요건 글을 공식 기준으로 — '제도를 넣고 1년 운영' 이 아니라 '정년을 1년 넘게 운영한 회사가 제도를 넣어 시행'
+  check(`${vp.tag} D-343 취업규칙 '재고용 · 연장 조항 없음' → 카드에 그 줄 + '정년을 1년 넘게 운영한 회사가 … 넣어 시행하면 대상이 될 수 있어요' · 넘침 0`, (await rule1.getAttribute('data-state').catch(() => '')) === 'no' && ((await rule1.innerText().catch(() => '')) ?? '').includes('정년을 1년 넘게 운영한 회사가') && !((await rule1.innerText().catch(() => '')) ?? '').includes('받아요') && (await overflow()) <= 0, await rule1.innerText().catch(() => ''))
   if (vp.tag === '1440') await rule1.locator('xpath=..').screenshot({ path: '/tmp/claude-0/shot343-senior.png' }).catch(() => {})
   else await rule1.locator('xpath=..').screenshot({ path: '/tmp/claude-0/shot343-senior-360.png' }).catch(() => {})
   // D-334 지원금 합계가 사업장 소재지 금액으로(고령자 계속고용 수도권 1,080만 → 비수도권 1,440만) · 지원금 기준표 바로 가기
@@ -133,6 +142,23 @@ for (const vp of [
   check(`${vp.tag} D-978 판 가로 넘침 없음 · 단추 높이 36px 이상`, (await overflow()) <= 0 && ((await up.getByTestId('unclaimed-copy-asks').boundingBox())?.height ?? 0) >= 36)
   await up.screenshot({ path: `/tmp/claude-0/shot978-unclaimed-${vp.w}.png` }).catch(() => {})
 
+  // D-979 정년 도래 예정 — 업체 기록의 '정년 · 계속고용'(정년 60세 · 제도 없음)으로 다시 셈
+  const rp = page.getByTestId('retire-panel')
+  const rpTxt = await rp.innerText().catch(() => '')
+  check(`${vp.tag} D-979 정년 규정을 아는 업체 → '회사 정년 만 60세' 기준 · 곧정년 '정년 도래 예정 … ' · 이미 정년 나이에 이른 재직자 1명은 미청구 발굴로`, (await rp.getAttribute('data-basis')) === 'rule' && rpTxt.includes('회사 정년 만 60세') && !rpTxt.includes('★ 회사 정년 규정 확인 전') && /곧정년[\s\S]*정년 도래 예정 \d{4}\.\d{1,2}\.\d{1,2}/.test(rpTxt) && rpTxt.includes('이미 정년 나이에 이른 재직자 1명'), rpTxt.slice(0, 260))
+  check(`${vp.tag} D-979 줄: 1년 안 1명 · 근속 2년 넘음(주의 글 없음) · 다음 상담 권장 지금 — 첫 정년 도래(분기) 전에 제도를 넣어야`, (await rp.locator('[data-testid="retire-row"][data-band="soon"][data-tenure="ok"]').count()) === 1 && (await rp.getByTestId('retire-consult').innerText()).includes('다음 상담 권장 지금') && /첫 정년 도래\(\d{4}년 \d분기\) 전에 계속고용제도를 넣고 시행해야/.test(await rp.getByTestId('retire-consult').innerText()), await rp.getByTestId('retire-consult').innerText().catch(() => ''))
+  await rp.getByText('사전 준비 · 확인할 것').click()
+  await page.waitForTimeout(200)
+  const stepsTxt = await rp.getByTestId('retire-steps').innerText().catch(() => '')
+  check(`${vp.tag} D-979 사전 준비(접힌 채 → 펼침): 취업규칙에 계속고용제도 · 1년 운영 · 60세 이상 비율 확인`, stepsTxt.includes('취업규칙에 넣습니다(10명 이상이면 변경 신고)') && stepsTxt.includes('1년 넘게 운영') && stepsTxt.includes('30% 이하'), stepsTxt.slice(0, 200))
+  check(`${vp.tag} D-979 판에 금액 · '받을 수 있어요' 같은 확정 말 0`, !/[\d,]+\s*(만원|억원)/.test(rpTxt) && !rpTxt.includes('받을 수 있어요') && rpTxt.includes('받을 수 있는지는 아래 확인을 거쳐야'))
+  await rp.getByTestId('retire-copy').click()
+  await page.waitForTimeout(250)
+  const prep = await page.evaluate(() => navigator.clipboard.readText()).catch(() => '')
+  check(`${vp.tag} D-979 [준비 안내 복사] — 준비할 것 · 확인 부탁 · 직원 이름 0 · '지원이 확정된 것은 아닙니다'`, prep.includes('[준비할 것]') && prep.includes('[확인 부탁드릴 것]') && !prep.includes('곧정년') && prep.includes('지원이 확정된 것은 아닙니다'), prep.slice(0, 120))
+  check(`${vp.tag} D-979 판 가로 넘침 없음 · 단추 높이 36px 이상`, (await overflow()) <= 0 && ((await rp.getByTestId('retire-copy').boundingBox())?.height ?? 0) >= 36)
+  await rp.screenshot({ path: `/tmp/claude-0/shot979-retire-${vp.w}.png` }).catch(() => {})
+
   // D-302 명부 날짜로 작년 · 올해 매월 말 인원 → 네 칸이 저절로 · 세액공제 예상이 바로
   const hcNote = await page.getByTestId('roster-headcount').innerText().catch(() => '')
   const val = (l) => page.getByLabel(l, { exact: true }).inputValue()
@@ -166,8 +192,16 @@ for (const vp of [
   await page.getByRole('button', { name: /기록에 붙이기/ }).first().click()
   await page.waitForTimeout(1500)
   // D-978 청년도약 참여신청 2건 + 미청구 발굴의 '놓치면 끝나는 기한'(계속고용 분기 기한 — 60일 안일 때만 한 줄)
+  // D-979 정년 도래 상담은 '지금'(6개월 뒤 정년 · 제도 없음)이라 달력에 심지 않는다 — 붙인 다음 날부터 '지남' 으로 남지 않게
   const dlCount = 2 + (seniorSoon ? 1 : 0)
-  check(`${vp.tag} 붙이기: 기한 ${dlCount}건이 달력에(청년도약 참여신청 2 + 계속고용 분기 기한은 60일 안일 때만)`, (await page.locator('body').innerText()).includes(`기한 ${dlCount}건이 달력에 올라갔습니다`), ((await page.locator('body').innerText()).match(/기한 \d+건이 달력에[^\n]{0,20}/) ?? [''])[0])
+  check(`${vp.tag} 붙이기: 기한 ${dlCount}건이 달력에(청년도약 참여신청 2 + 계속고용 분기 기한은 60일 안일 때만 · 정년 도래 '지금 상담' 은 심지 않음)`, (await page.locator('body').innerText()).includes(`기한 ${dlCount}건이 달력에 올라갔습니다`), ((await page.locator('body').innerText()).match(/기한 \d+건이 달력에[^\n]{0,20}/) ?? [''])[0])
+
+  // D-979 붙인 요약 → 업체 맞춤 추천 고용 카드 한 줄(수 · 첫 도래 분기 · 기준 · 진단한 달 — 이름 · 날짜 0)
+  await page.goto(BASE + '/ops/clients/cli_hansol?tab=smart', { waitUntil: 'networkidle' })
+  await page.waitForTimeout(1500)
+  const smart = await page.locator('main').innerText().catch(() => '')
+  const retireCard = (smart.match(/정년 도래 예정[^\n]*/) ?? [''])[0]
+  check(`${vp.tag} D-979 맞춤 추천 고용 카드: '정년 도래 예정 5년 안 1명(1년 안 1명) · 첫 도래 YYYY년 N분기(회사 정년 60세 기준 · …진단) — 계속고용제도 준비 상담' · 직원 이름 0`, /정년 도래 예정 5년 안 1명\(1년 안 1명\) · 첫 도래 \d{4}년 \d분기\(회사 정년 60세 기준 · \d{4}년 \d{1,2}월 진단\) — 계속고용제도 준비 상담/.test(retireCard) && !retireCard.includes('곧정년'), retireCard)
 
   await page.goto(BASE + '/', { waitUntil: 'networkidle' })
   await page.waitForTimeout(1200)

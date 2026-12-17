@@ -75,6 +75,11 @@ export interface ToolResultAttachProps {
   subject?: ToolSubject
   /** D-237: 붙이고 나서 도구가 더 할 일(정책자금 — 같은 진단을 상담 · 결과서에도 저장). 붙인 업체 id 를 받는다 */
   onAttached?: (clientId: string) => void
+  /**
+   * 붙일 업체에 따라 싣는 것이 다를 때 — 연 업체의 기록(정년 규정 · 등록 직원)으로 센 값은 그 업체에 붙일 때만 싣는다.
+   * 주면 data · deadlines 대신 이 값을 싣는다([다른 업체에 붙이기] 로 다른 업체를 골라도 그 업체 것이 아닌 요약이 섞이지 않게).
+   */
+  payloadFor?: (clientId: string) => { data: unknown; deadlines: ToolDeadline[] }
 }
 
 export function ToolResultAttach(props: ToolResultAttachProps) {
@@ -157,6 +162,7 @@ export function ToolResultAttach(props: ToolResultAttachProps) {
       return
     }
     setBusy(true)
+    const payload = props.payloadFor ? props.payloadFor(target.id) : { data: props.data, deadlines: props.deadlines ?? [] }
     try {
       let next = withToolResult(target, {
         toolKey: props.toolKey,
@@ -164,8 +170,8 @@ export function ToolResultAttach(props: ToolResultAttachProps) {
         verdict: props.verdict,
         verdictLabel: props.verdictLabel,
         summary: props.summary,
-        data: props.data,
-        deadlines: props.deadlines ?? [],
+        data: payload.data,
+        deadlines: payload.deadlines,
         openPath: props.openPathFor ? props.openPathFor(target.id) : openPathFor(location.pathname, location.search, target.id),
       })
       const saved = await saveClient(next)
@@ -188,7 +194,7 @@ export function ToolResultAttach(props: ToolResultAttachProps) {
           publishedNote = ' · 연결된 고객 계정이 없어 발행은 건너뛰었습니다'
         }
       }
-      const deadlineNote = (props.deadlines?.length ?? 0) > 0 ? ` · 기한 ${props.deadlines?.length}건이 달력에 올라갔습니다` : ''
+      const deadlineNote = payload.deadlines.length > 0 ? ` · 기한 ${payload.deadlines.length}건이 달력에 올라갔습니다` : ''
       setDone({ id: target.id, name: target.companyName, resultId: next.toolResults[0]?.id ?? '' })
       props.onAttached?.(target.id)
       setFollowState('ask')

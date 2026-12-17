@@ -1,7 +1,8 @@
 /**
  * D-339 취업규칙 → 정년 · 계속고용 제도.
  *
- * 고령자 계속고용장려금은 정년 연장(1년 이상) · 정년 폐지 · 정년 뒤 재고용 중 하나를 취업규칙 등에 두고 1년 넘게 운영해야 받는다(2026 고용노동부 안내).
+ * 고령자 계속고용장려금은 정년을 1년 넘게 운영한 회사가 정년 연장(1년 이상) · 정년 폐지 · 정년 뒤 재고용 중 하나를 취업규칙 등에 두고 시행해야 대상이 된다
+ * (고령자 고용안정지원금 지급 규정 · 2026 가이드북).
  * 올린 취업규칙 글에서 정년 나이와 그 제도가 있는지를 읽는다. 확정이 아니라 '읽은 대로' — 화면은 ★ 확인으로.
  */
 
@@ -53,5 +54,37 @@ export function continuingOf(line: string): 'yes' | 'no' | null {
   if (!line.trim()) return null
   if (/조항 없음/.test(line)) return 'no'
   if (/조항 있음|정년 폐지|계속고용 제도 있음/.test(line)) return 'yes'
+  return null
+}
+
+/**
+ * 칸 글 → 회사 정년 나이(만). '정년 60세 · …' 꼴에서 읽는다 — 취업규칙에서 읽어 넣은 줄 · 사람이 고쳐 적은 줄 모두
+ * ('정년: 60세' · '정년은 만 60세' · '만 60세 정년' · '60세 정년').
+ *  - abolished : 정년이 없는 회사(정년 폐지) — '정년 폐지 검토 · 예정' 은 폐지가 아니다
+ *  - age null  : 칸이 비었거나 나이를 적지 않음 — 정년을 짐작하지 않는다
+ */
+export function retireAgeOf(line: string): { age: number | null; abolished: boolean } {
+  const t = String(line || '')
+  if (/정\s*년\s*(?:없음|폐지)(?!\s*(?:을|를)?\s*(?:검토|예정|계획|추진|고려))/.test(t)) return { age: null, abolished: true }
+  const m = /정\s*년\s*(?:나이)?\s*(?:은|는|:)?\s*(?:만\s*)?(\d{2})\s*세/.exec(t) ?? /(?:만\s*)?(\d{2})\s*세\s*(?:로\s*)?정\s*년/.exec(t)
+  const age = m ? Number(m[1]) : NaN
+  return { age: age >= 55 && age <= 75 ? age : null, abolished: false }
+}
+
+/**
+ * 칸 글 → 계속고용 제도의 꼴.
+ *  - rehire  : 정년 뒤 재고용 조항 있음
+ *  - extend  : 정년 연장(법정 정년보다 늦은 정년)
+ *  - abolish : 정년 폐지
+ *  - none    : 재고용 · 연장 조항 없음
+ *  - null    : 모름(칸이 비었거나 나이만 적음)
+ */
+export function retireTypeOf(line: string): 'rehire' | 'extend' | 'abolish' | 'none' | null {
+  const t = String(line || '')
+  if (!t.trim()) return null
+  if (retireAgeOf(t).abolished) return 'abolish'
+  if (/조항\s*없음/.test(t)) return 'none'
+  if (/재\s*고\s*용/.test(t) && /있음|조항/.test(t)) return 'rehire'
+  if (/연\s*장/.test(t) && !/연\s*장\s*(?:을|를)?\s*(?:검토|예정|계획|추진|고려)/.test(t)) return 'extend'
   return null
 }

@@ -34,6 +34,8 @@ import { HIRE_WINDOWS, enrollBadgeText, enrollSpanText, enrollWindowOf, fullMont
 import { CLAIM_RULES, CLAIM_RULES_CHECKED_ON, claimDeadlineOf, claimWindowFor, firstClaimDeadlineOf, layoffRuleOf, noLayoffRule, sourceLine } from '../lib/claimRules'
 import { UNCLAIMED_STATUS, claimableQuarters, findUnclaimed, unclaimedAskText, unclaimedCardLine, unclaimedDeadlines, unclaimedEstimate, unclaimedForRecord, unclaimedSummary } from '../lib/unclaimed'
 import { roundDeadlines } from '../lib/toolDeadlines'
+import { buildRetirePlan, companyRetireOf, reachAgeDate, retireCardLine, retireConsultDeadline, retireForRecord, retirePrepText, unclaimedRetireAge } from '../lib/retirePlan'
+import { retireAgeOf, retireTypeOf } from '../../../services/workRules'
 import { maskStaff } from '../../../services/aiAssist/builders'
 import { notYetRegistered, youthEmployeeRecord, youthEnrollDeadlines, youthEnrollItems } from '../lib/rosterEnroll'
 import { agencyAutoComment, agencyDocRequestText, agencyReportData, agencySummaryText, commissionSummary, companyRanking, companyRiskRanking, ddayAlerts, emptyCompanyMeta, monthlyReceived, pendingPayments, programPipeline } from '../lib/companyMeta'
@@ -1350,6 +1352,108 @@ check('ROSTER_FIELDS 9', ROSTER_FIELDS.length === 9 && ROSTER_FIELDS[0].key === 
   check('  마감 당일(12/31)은 아직 · 다음 날(1/1)은 그 분기가 빠지고 2026년 4분기가 들어온다', claimableQuarters('2026-12-31')[0].label === '2025년 4분기' && claimableQuarters('2026-12-31')[0].dday === 0 && claimableQuarters('2027-01-01').map((x) => x.label).join() === '2026년 1분기,2026년 2분기,2026년 3분기,2026년 4분기')
   // 5인 미만 예외 · 감원 문구
   check('  청년도약 5인 미만 예외 8가지(지침) · 진단 문구에 예외 기업', YOUTH_JUMP_SMALL_EXCEPTIONS.length === 8 && (diagnoseHiring({ ...BASE_ANSWERS, companySize: 3 }, PROGRAM_LIST).find((r) => r.program.id === 'youth_jump')?.cautions.join() ?? '').includes('예외 기업'))
+}
+
+// ── 정년 도래 예측(retirePlan) — 회사 정년 규정 기준 · 5년 안 · 모르면 참고라고 밝힘 · 받는다고 하지 않음 ──
+{
+  const TODAY = '2026-12-17'
+  const emp = (name: string, birthDate: string | null, hireDate: string | null, extra: Partial<RosterEmployee> = {}): RosterEmployee => ({ name, birthDate, gender: 'M', rrnMasked: null, hireDate, loseDate: null, statusRaw: '', insuranceRaw: '', workplace: '', bizNo: '', ins: { np: true, hi: true, wc: true, ei: true }, insKnown: { np: true, hi: true, wc: true, ei: true }, ...extra })
+  const LIST: RosterEmployee[] = [
+    emp('오늘정년', '1966-12-17', '2010-01-01'), // 오늘 만 60세 — 당일부터 '이른 사람'(미청구 발굴이 본다)
+    emp('어제정년', '1966-12-16', '2010-01-01'), // 어제 만 60세 — 이미 이름
+    emp('내일정년', '1966-12-18', '2010-01-01'),
+    emp('내일정년', '1966-12-18', '2010-01-01'), // 같은 사람이 두 줄 — 한 번만
+    emp('일년경계', '1967-12-17', '2012-03-01'), // 꼭 1년 뒤 — 1년 안
+    emp('일년하루', '1967-12-18', '2012-03-01'), // 1년 + 하루 — 5년 안
+    emp('오년경계', '1971-12-17', '2015-01-01'), // 꼭 5년 뒤 — 들어감
+    emp('오년하루', '1971-12-18', '2015-01-01'), // 5년 + 하루 — 빠짐
+    emp('윤년생', '1968-02-29', '2015-01-01'), // 2028-02-29(윤년)
+    emp('근속짧음', '1967-06-01', '2025-06-02'), // 정년 2027-06-01 · 입사 + 2년 = 2027-06-02 → 하루 모자람
+    emp('근속딱', '1967-06-01', '2025-06-01'), // 입사 + 2년 = 정년일 → 됨
+    emp('입사모름', '1968-08-08', null),
+    emp('생일모름', null, '2015-01-01'),
+    emp('젊은이', '1995-01-01', '2020-01-01'),
+    emp('퇴사자', '1967-01-01', '2010-01-01', { statusRaw: '상실', loseDate: '2026-11-30' }),
+    emp('상실일만', '1967-02-01', '2010-01-01', { loseDate: '2026-11-30' }), // 상태 칸 없이 상실일만 — 퇴사자
+    emp('대표님', '1967-03-03', '2005-01-01', { rel: 'ceo' }),
+    emp('가입안함', '1967-04-04', '2000-01-01', { ins: { np: true, hi: true, wc: true, ei: false } }), // 고용보험 미가입으로 보임
+  ]
+  const a = analyzeRoster(LIST, { baseDate: TODAY })
+  const RULE_NO = '정년 60세 · 정년 뒤 재고용 · 연장 조항 없음(취업규칙)'
+  const RULE_YES = '정년 60세 · 정년 뒤 재고용 조항 있음(취업규칙)'
+  const RULE_EXT = '정년 62세 · 법정 정년(60세)보다 늦음 — 정년 연장 조항 있음(취업규칙 · 늘린 때 확인)'
+  const RULE_AB = '정년 없음(정년 폐지) — 계속고용 제도 있음(취업규칙)'
+  const p0 = buildRetirePlan({ rows: a.rows, today: TODAY, ruleLine: RULE_NO })
+  const who = (plan: typeof p0, n: string) => plan.people.find((x) => x.name === n)
+  check('정년 도래: 오늘 만 60세 · 어제 만 60세는 이미 이른 사람(미청구 발굴이 같은 날부터 본다) · 내일은 1일', !who(p0, '오늘정년') && !who(p0, '어제정년') && p0.reached === 2 && who(p0, '내일정년')?.daysLeft === 1 && who(p0, '내일정년')?.reachDate === '2026-12-18')
+  check('  같은 사람이 두 줄이면 한 번만(줄 · 재직자 수)', p0.people.filter((x) => x.name === '내일정년').length === 1)
+  check('  1년 경계: 꼭 1년 뒤는 1년 안 · 하루 더 지나면 5년 안', who(p0, '일년경계')?.band === 'soon' && who(p0, '일년경계')?.reachDate === '2027-12-17' && who(p0, '일년하루')?.band === 'plan')
+  check('  5년 경계: 꼭 5년 뒤(2031-12-17)는 들어가고 하루 뒤는 빠짐', who(p0, '오년경계')?.reachDate === '2031-12-17' && !who(p0, '오년하루'))
+  check('  윤년 2/29 생 → 2028-02-29 · 평년에 이르는 해(만 61세 2029)는 3/1(만 나이 셈과 같게)', who(p0, '윤년생')?.reachDate === '2028-02-29' && buildRetirePlan({ rows: a.rows, today: TODAY, ruleLine: '정년 61세 · 정년 뒤 재고용 조항 있음(취업규칙)' }).people.find((x) => x.name === '윤년생')?.reachDate === '2029-03-01' && reachAgeDate('1968-02-29', 61) === '2029-03-01' && reachAgeDate('1968-02-29', 60) === '2028-02-29')
+  check('  정년 전 근속 2년: 딱 2년은 됨 · 하루 모자라면 대상이 아닐 수 있음 · 입사일 모르면 확인', who(p0, '근속딱')?.tenure === 'ok' && who(p0, '근속짧음')?.tenure === 'short' && who(p0, '근속짧음')?.check === true && who(p0, '입사모름')?.tenure === 'unknown' && who(p0, '입사모름')?.check === false)
+  check('  젊은 직원 · 퇴사자(상태 칸 · 상실일만) · 생년월일 모르는 사람은 줄에 없음 · 대표 · 고용보험 미가입은 표시하고 수에서 뺌', !who(p0, '젊은이') && !who(p0, '퇴사자') && !who(p0, '상실일만') && !who(p0, '생일모름') && p0.unknownBirth === 1 && who(p0, '대표님')?.check === true && who(p0, '가입안함')?.noEi === true && who(p0, '가입안함')?.check === true && p0.flagged === 3)
+  check('  상실일만 있는 명부: 상실일이 기준일 이전이면 퇴사 · 앞날이면 아직 재직', classifyEmployee(emp('x', '1967-02-01', '2010-01-01', { loseDate: '2026-11-30' }), { baseDate: TODAY }).active === false && classifyEmployee(emp('x', '1967-02-01', '2010-01-01', { loseDate: '2027-01-31' }), { baseDate: TODAY }).active === true && classifyEmployee(emp('x', '1967-02-01', '2010-01-01'), { baseDate: TODAY }).active === true)
+  const plain = p0.people.filter((x) => !x.check)
+  check('  가까운 순 · 수는 표시 없는 사람만 · 재직 피보험자 · 60세 이상 비율(소수 한 자리) · 한도(14명 → 4명)', p0.people.map((x) => x.daysLeft).every((d, i, arr) => i === 0 || arr[i - 1] <= d) && p0.soon === plain.filter((x) => x.band === 'soon').length && p0.later === plain.length - p0.soon && p0.headcount === 14 && p0.cap === 4 && p0.seniorRatio === 14.3, JSON.stringify([p0.soon, p0.later, p0.headcount, p0.cap, p0.seniorRatio]))
+  check('  제도 없음(회사 정년 60세): 기준 = 업체 기록 · 첫 도래 분기 전에 취업규칙에 넣으라는 준비 · 6개월 전이 이미 지났으면 상담은 지금 · 달력에는 안 심음', p0.basis === 'rule' && p0.type === 'none' && p0.retireAge === 60 && p0.continuing === 'no' && p0.basisText.includes('회사 정년 만 60세') && p0.steps[0].includes('취업규칙에 넣습니다(10명 이상이면 변경 신고)') && p0.steps[0].includes('2026년 4분기') && p0.consult?.now === true && (p0.consult?.why ?? '').includes('전에 계속고용제도') && retireConsultDeadline(p0).length === 0)
+  // 제도가 있는 회사 · 첫 도래가 멀면 분기 첫날의 3개월 전 · 제도가 없으면 6개월 전(직원 생일이 드러나지 않게 분기로 센다)
+  const far = analyzeRoster([emp('멀리', '1968-09-01', '2010-01-01'), emp('더멀리', '1970-01-01', '2010-01-01')], { baseDate: TODAY })
+  const pYes = buildRetirePlan({ rows: far.rows, today: TODAY, ruleLine: RULE_YES })
+  const pNo = buildRetirePlan({ rows: far.rows, today: TODAY, ruleLine: RULE_NO })
+  check('  재고용 제도 있음 → 상담 권장 = 첫 도래 분기(2028년 3분기) 첫날의 3개월 전 · 제도 없음 → 6개월 전 · 준비 글이 다름', pYes.type === 'rehire' && pYes.firstQuarter === '2028-3' && pYes.consult?.date === '2028-04-01' && pYes.consult?.now === false && pNo.consult?.date === '2028-01-01' && pYes.steps.join().includes('6개월 안에 1년 이상 계약') && pNo.steps.join().includes('취업규칙에 넣습니다') && pYes.steps.join() !== pNo.steps.join())
+  check('  신청기한 글은 규칙표 한 곳에서(따로 적지 않음) · 출처는 조 번호 없이 규정 · 가이드북', pYes.steps.join().includes('분기 마지막 날의 다음 날부터 1년 안') && pYes.source.includes('제2026-36호') && !/제12조/.test(pYes.source) && pYes.source.includes('가이드북'))
+  // 회사 정년을 모르면 지어내지 않는다 — 참고라고 밝히고 취업규칙부터
+  const pUnknown = buildRetirePlan({ rows: far.rows, today: TODAY, ruleLine: '' })
+  check('  정년 규정 모름 → 법정 하한 만 60세로 본 참고(★) · 첫 확인은 취업규칙 · 상담은 지금 · 달력에 심지 않음', pUnknown.basis === 'legalMin' && pUnknown.retireAge === 60 && pUnknown.continuing === null && pUnknown.basisText.startsWith('★ 회사 정년 규정 확인 전') && pUnknown.asks[0].includes('취업규칙') && pUnknown.consult?.now === true && pUnknown.steps[0].includes('취업규칙을 받아') && retireConsultDeadline(pUnknown).length === 0)
+  const pNoAge = buildRetirePlan({ rows: far.rows, today: TODAY, ruleLine: '정년 나이 못 읽음 · 정년 뒤 재고용 조항 있음(취업규칙)' })
+  check('  취업규칙을 올렸는데 나이를 못 읽음 → 다시 올리라고 하지 않고 칸에 적어 달라고', pNoAge.basis === 'legalMin' && pNoAge.asks[0].includes("'정년 60세' 처럼 적어") && !pNoAge.asks.join().includes('서류함에 올리면'))
+  // 정년을 늘린 · 없앤 회사 — 종전 정년으로 센다 · 재고용 단계 글을 붙이지 않는다
+  const pExt = buildRetirePlan({ rows: far.rows, today: TODAY, ruleLine: RULE_EXT })
+  check('  정년 연장 회사(지금 62세) → 늘리기 전 정년(모름 · 만 60세 참고)으로 셈 · 2028-09-01 · 재고용 계약 단계 없음 · 상담은 지금(시행일 · 종전 정년 확인)', pExt.basis === 'extended' && pExt.retireAge === 60 && pExt.written === 62 && pExt.people.length === 2 && pExt.people[0].reachDate === '2028-09-01' && pExt.basisText.includes('지금 정년 만 62세') && pExt.basisText.includes('늘리기 전 정년') && !pExt.steps.join().includes('6개월 안에 1년 이상 계약') && pExt.steps[0].includes('늘린 날') && pExt.consult?.now === true && retireConsultDeadline(pExt).length === 0)
+  const pAb = buildRetirePlan({ rows: far.rows, today: TODAY, ruleLine: RULE_AB })
+  check('  정년 폐지 회사 → 종전 정년을 몰라 참고라고 밝히고 없앤 날 · 종전 정년을 묻는다 · 재고용 계약 단계 없음', pAb.basis === 'abolished' && pAb.basisText.includes('정년이 없는 회사') && pAb.asks[0].includes('없애기 전 정년') && !pAb.steps.join().includes('6개월 안에 1년 이상 계약') && pAb.steps[0].includes('없앤 날'))
+  const p62 = buildRetirePlan({ rows: far.rows, today: TODAY, ruleLine: '정년 62세 · 정년 뒤 재고용 조항 있음(취업규칙)' })
+  check('  정년 62세 · 재고용 회사 → 예정일이 2년 늦어짐(2030-09-01) · 5년 밖(2032)은 빠짐', p62.basis === 'rule' && p62.retireAge === 62 && p62.people.length === 1 && p62.people[0].reachDate === '2030-09-01' && p62.continuing === 'yes')
+  const young = analyzeRoster([emp('오십팔', '1968-06-01', '2000-01-01')], { baseDate: TODAY })
+  const p58 = buildRetirePlan({ rows: young.rows, today: TODAY, ruleLine: '정년 58세 · 정년 뒤 재고용 조항 있음(취업규칙)' })
+  check('  60세 미만 정년(58세) → 만 60세로 봄(고령자고용법) · 58세 직원이 사라지지 않고 2028-06-01 예정', p58.retireAge === 60 && p58.written === 58 && p58.people[0]?.reachDate === '2028-06-01' && p58.reached === 0 && p58.basisText.includes('60세 미만 정년은 만 60세로'))
+  const pOnlyAge = buildRetirePlan({ rows: far.rows, today: TODAY, ruleLine: '정년 60세' })
+  check('  나이만 적힌 칸(조항 있는지 모름) → 제도가 있는 회사용 단계를 내지 않고 조항부터 확인', pOnlyAge.basis === 'rule' && pOnlyAge.type === null && pOnlyAge.steps[0].includes('조항이 취업규칙에 있는지부터') && !pOnlyAge.steps.join().includes('6개월 안에 1년 이상 계약') && pOnlyAge.consult?.now === true)
+  check('  회사 정년 읽기: 60 · 65 · 폐지 · 빈 칸 · 터무니없는 나이 · 사람이 적는 꼴 · 검토 중인 폐지는 폐지가 아님', retireAgeOf(RULE_NO).age === 60 && retireAgeOf('정년 65세 · 정년 뒤 재고용 조항 있음(취업규칙)').age === 65 && retireAgeOf(RULE_AB).abolished && retireAgeOf('').age === null && !retireAgeOf('').abolished && retireAgeOf('정년 30세').age === null && retireAgeOf('정년 나이 못 읽음 · 정년 뒤 재고용 조항 있음(취업규칙)').age === null && retireAgeOf('정년: 60세').age === 60 && retireAgeOf('만 60세 정년').age === 60 && retireAgeOf('정년은 만 61세').age === 61 && retireAgeOf('정년 60세(정년 폐지 검토)').age === 60 && !retireAgeOf('정년 60세(정년 폐지 검토)').abolished)
+  check('  제도 꼴 읽기: 재고용 · 연장 · 폐지 · 없음 · 모름', retireTypeOf(RULE_YES) === 'rehire' && retireTypeOf(RULE_EXT) === 'extend' && retireTypeOf(RULE_AB) === 'abolish' && retireTypeOf(RULE_NO) === 'none' && retireTypeOf('정년 60세') === null && retireTypeOf('') === null && retireTypeOf('정년 60세 · 정년 연장 검토') === null)
+  // 근속이 모자란 사람 · 대표로 표시된 사람은 '첫 대상' 으로 치지 않는다
+  const mixed = analyzeRoster([emp('짧은분', '1967-06-01', '2026-01-01'), emp('대표', '1967-07-01', '2000-01-01', { rel: 'ceo' }), emp('진짜첫', '1968-03-01', '2010-01-01')], { baseDate: TODAY })
+  const pMix = buildRetirePlan({ rows: mixed.rows, today: TODAY, ruleLine: RULE_YES })
+  check('  첫 대상 · 상담 권장 · 수는 근속 2년이 되고 대표 · 임원이 아닌 사람만(2028년 1분기 첫날의 3개월 전)', pMix.people[0].name === '짧은분' && pMix.firstQuarter === '2028-1' && pMix.consult?.date === '2027-10-01' && pMix.soon === 0 && pMix.later === 1 && pMix.flagged === 2)
+  const onlyCeo = analyzeRoster([emp('대표', '1967-07-01', '2000-01-01', { rel: 'ceo' })], { baseDate: TODAY })
+  const pCeo = buildRetirePlan({ rows: onlyCeo.rows, today: TODAY, ruleLine: RULE_YES })
+  check('  대표 한 사람뿐 → 줄에는 표시와 함께 · 상담일 · 붙일 기한 0 · 카드 줄 0', pCeo.people.length === 1 && pCeo.consult === null && retireConsultDeadline(pCeo).length === 0 && retireCardLine(retireForRecord(pCeo, TODAY), TODAY, RULE_YES) === '')
+  // 도래 예정이 없으면 상담일도 붙일 기한도 없다
+  const none = analyzeRoster([emp('젊은이', '1995-01-01', '2020-01-01'), emp('이미지남', '1960-01-01', '2000-01-01')], { baseDate: TODAY })
+  const pNone = buildRetirePlan({ rows: none.rows, today: TODAY, ruleLine: RULE_YES })
+  check('  5년 안 도래 예정 0 → 상담일 없음 · 붙일 기한 0 · 준비 안내 빈 글 · 이미 이른 사람은 미청구 발굴로 안내', pNone.people.length === 0 && pNone.consult === null && retireConsultDeadline(pNone).length === 0 && retirePrepText('한솔', pNone) === '' && pNone.reached === 1 && pNone.steps[0].includes('미청구 지원금 발굴'))
+  const pBirth = buildRetirePlan({ rows: analyzeRoster([emp('생일모름', null, '2015-01-01')], { baseDate: TODAY }).rows, today: TODAY, ruleLine: RULE_YES })
+  check('  생년월일을 하나도 모르는 명부 → 못 봤다고 한 줄(판을 숨기지 않게 unknownBirth)', pBirth.people.length === 0 && pBirth.unknownBirth === 1 && pBirth.steps[0].includes('생년월일을 몰라'))
+  // 업체 기록에는 수 · 분기 · 상담 권장일만 — 생일을 되짚을 수 있는 날짜를 싣지 않는다
+  const rec = retireForRecord(pYes, TODAY)
+  const recJson = JSON.stringify(rec)
+  check('  업체 기록 요약: 수 · 분기 · 앞날 상담 권장일 · 진단한 달만(이름 · 생년월일 · 정년 도래 날짜 0)', Object.keys(rec).join() === 'age,written,basis,type,soon,later,flagged,firstQ,consult,asOf' && rec.firstQ === '2028-3' && rec.consult === '2028-04-01' && rec.asOf === '2026-12' && !recJson.includes('09-01') && !recJson.includes('1968') && !recJson.includes('1970') && !recJson.includes('멀리') && retireForRecord(p0, TODAY).consult === '', recJson)
+  const dl = retireConsultDeadline(pYes)
+  check('  붙일 기한: 업체마다 한 줄 · 이름 없이 수만 · hard 아님 · 권장일이라고 적음 · 메모에 정확한 날짜 없이 분기만', dl.length === 1 && dl[0].date === '2028-04-01' && dl[0].title === '계속고용장려금 사전 상담 — 정년 도래 예정 2명' && !('hard' in dl[0]) && dl[0].note.includes('권장일(공식 기한 아님)') && dl[0].note.includes('2028년 3분기') && !dl[0].note.includes('9.1') && maskStaff(dl[0].title) === dl[0].title)
+  const card = retireCardLine(rec, TODAY, RULE_YES)
+  check('  맞춤 추천 카드 한 줄: 수 · 첫 도래 분기 · 기준 · 진단한 달 · 제도 꼴에 맞는 끝말(금액 · 수급 여부 0)', card === '정년 도래 예정 5년 안 2명 · 첫 도래 2028년 3분기(회사 정년 60세 기준 · 2026년 12월 진단) — 계속고용 대상 확인 상담' && !/만\s*원|받을 수 있/.test(card), card)
+  check('  카드: 첫 도래 분기가 지나면 낡은 수를 말하지 않고 다시 진단하라고 · 분기 마지막 날까지는 그대로', retireCardLine(rec, '2028-10-01', RULE_YES).includes('진단 뒤 정년에 이른 직원이 있어요 · 명부를 다시 진단해 주세요') && retireCardLine(rec, '2028-09-30', RULE_YES) === retireCardLine(rec, TODAY, RULE_YES))
+  check('  카드: 붙인 뒤 정년 칸이 바뀌면(62세) 다시 진단하라고 · 칸을 안 넘기면 견주지 않음', retireCardLine(rec, TODAY, '정년 62세 · 정년 뒤 재고용 조항 있음(취업규칙)').includes('칸이 바뀌었어요') && retireCardLine(rec, TODAY) === card)
+  check('  카드: 규정 모름 · 연장 · 폐지 회사는 그 말로 · 값이 없으면 빈 글', retireCardLine(retireForRecord(pUnknown, TODAY), TODAY, '').includes('정년 규정 확인 전 · 만 60세 기준 참고') && retireCardLine(retireForRecord(pUnknown, TODAY), TODAY, '').endsWith('정년 · 계속고용 조항 확인 상담') && retireCardLine(retireForRecord(pExt, TODAY), TODAY, RULE_EXT).includes('정년을 늘린 회사') && retireCardLine(retireForRecord(pAb, TODAY), TODAY, RULE_AB).includes('정년 폐지 회사') && retireCardLine(retireForRecord(pNo, TODAY), TODAY, RULE_NO).endsWith('계속고용제도 준비 상담') && retireCardLine(undefined) === '' && retireCardLine({ soon: 0, later: 0 }) === '' && retireCardLine(retireForRecord(pNone, TODAY), TODAY) === '')
+  const prep = retirePrepText('한솔테크', pNo)
+  check('  준비 안내 글: 회사 이름 · 준비할 것 · 확인 부탁 · 금액 0 · 확정 아님 · 직원 이름 0', prep.startsWith('한솔테크에 곧 정년에 이르는 직원이 있어') && prep.includes('[준비할 것]') && prep.includes('[확인 부탁드릴 것]') && prep.includes('지원이 확정된 것은 아닙니다') && !/\d+만\s*원/.test(prep) && !prep.includes('멀리'))
+  check('  60세 이상 비율 · 한도는 참고로(10명 미만은 3명 · 명부가 비면 모름 · 잘못된 날짜면 0)', pYes.cap === 3 && pYes.seniorRatio === 0 && buildRetirePlan({ rows: [], today: TODAY, ruleLine: RULE_YES }).cap === null && buildRetirePlan({ rows: a.rows, today: '2026-02-31', ruleLine: RULE_YES }).people.length === 0)
+  // 미청구 발굴과 같은 사람을 다르게 말하지 않는다 — 회사 정년(62세 · 재고용)을 알면 만 61세는 아직 정년 전
+  const sixtyOne = analyzeRoster([emp('예순하나', '1965-06-01', '2000-01-01')], { baseDate: TODAY })
+  const hasSenior = (age?: number) => findUnclaimed({ rows: sixtyOne.rows, today: TODAY, retireAge: age }).some((u) => u.programId === 'senior_continue')
+  const RULE_62 = '정년 62세 · 정년 뒤 재고용 조항 있음(취업규칙)'
+  check('  미청구 발굴: 회사 정년 62세(재고용)면 만 61세는 계속고용 줄 없음 · 정년 도래 판에 예정 · 정년을 모르면 예전처럼 줄', !hasSenior(unclaimedRetireAge(companyRetireOf(RULE_62))) && buildRetirePlan({ rows: sixtyOne.rows, today: TODAY, ruleLine: RULE_62 }).people[0]?.reachDate === '2027-06-01' && hasSenior(undefined) && hasSenior(unclaimedRetireAge(companyRetireOf(''))))
+  check('  미청구 발굴에 넘기는 회사 정년: 나이를 아는 60세 초과 회사만(연장 · 폐지 · 모름 · 60세는 넘기지 않음)', unclaimedRetireAge(companyRetireOf(RULE_62)) === 62 && unclaimedRetireAge(companyRetireOf(RULE_EXT)) === undefined && unclaimedRetireAge(companyRetireOf(RULE_AB)) === undefined && unclaimedRetireAge(companyRetireOf('')) === undefined && unclaimedRetireAge(companyRetireOf(RULE_YES)) === undefined)
 }
 
 console.log(`\nemployment: ${passed} passed, ${failed} failed`)

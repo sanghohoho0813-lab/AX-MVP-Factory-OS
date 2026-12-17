@@ -18,6 +18,7 @@ import { claimDeadlineOf, claimRuleOf, claimWindowFor, firstClaimDeadlineOf, sou
 import { hireWindowOf } from './hireWindow'
 import { DEFAULT_PROGRAMS, programForRegion } from './programs'
 import type { EmployeeDiag, RosterEmployee } from './rosterCore'
+import { reachAgeDate } from './retirePlan'
 
 export type UnclaimedStatus =
   /** 미청구 가능성 확인 필요 — 1차 조건은 맞고 기한도 남았다 */
@@ -103,6 +104,11 @@ export interface UnclaimedInput {
   registered?: readonly RegisteredEmp[]
   today: Date | string
   region?: '수도권' | '비수도권' | null
+  /**
+   * 회사 정년(만) — 업체 기록의 '정년 · 계속고용' 칸에서 읽은 나이가 60세보다 늦을 때만(늘리거나 없앤 회사 빼고 · retirePlan unclaimedRetireAge).
+   * 그 나이가 되기 전인 60대는 아직 정년 전이라 계속고용 줄을 만들지 않는다 — 정년 도래 예측 판이 본다.
+   */
+  retireAge?: number
 }
 
 const squash = (v: unknown) => String(v ?? '').replace(/\s+/g, '')
@@ -373,10 +379,14 @@ export function findUnclaimed(input: UnclaimedInput): UnclaimedItem[] {
       const id = 'senior_continue'
       const head = { key: `${person}|${id}`, name: emp.name, programId: id, programName: progName(id), baseLabel: '계속고용 시작일(정년 다음 날)', baseDate: '', source: sourceLine(id) }
       const reg = regStateOf(emp.name, hire, birth, id, registered)
+      const companyAge = input.retireAge && input.retireAge > 60 ? input.retireAge : 60
+      const reachCompany = birth && companyAge > 60 ? reachAgeDate(birth, companyAge) : ''
       if (reg && (reg.applied || reg.paid)) put(claimedItem(head, reg))
-      else {
-        // 그 분기에 이 회사에서 만 60세 이상으로 일했을 수 있는 분기만 — 입사 전 · 만 60세 전 분기의 기한을 말하지 않는다
-        const sixty = birth ? addMo(birth, 720) : ''
+      else if (reachCompany && reachCompany > today) {
+        // 회사 정년 전 — 계속고용 대상이 아직 아니다(정년 도래 예측 판에 예정으로 나온다)
+      } else {
+        // 그 분기에 이 회사에서 정년 나이(모르면 만 60세) 이상으로 일했을 수 있는 분기만 — 입사 전 · 정년 전 분기의 기한을 말하지 않는다
+        const sixty = reachCompany || (birth ? addMo(birth, 720) : '')
         const from = [hire, sixty].filter(Boolean).sort().pop() ?? ''
         const first = claimableQuarters(today).find((q) => !from || q.end >= from)
         put({

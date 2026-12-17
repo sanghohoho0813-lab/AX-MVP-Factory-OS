@@ -16,6 +16,7 @@ import { candidatesUntouched, clientLabFeasibility, savedAssessFor } from '../to
 import { customFactEntries, customFactValue, researchLabOf, usableFactValue } from './customerFacts'
 import { yearOverYear } from './withholdingReport'
 import { unclaimedCardLine } from '../tools/employment/lib/unclaimed'
+import { retireCardLine } from '../tools/employment/lib/retirePlan'
 import { latestToolResult, latestEmploymentRoster } from './toolResultGroups'
 import { certInsightOf } from '../certification/integration/certInsight'
 import { matchesFor, type GrantNotice } from './grants/grantMatch'
@@ -440,7 +441,7 @@ export function rosterCredit(record: ClientOpsRecord, facts: ClientFacts, hc: Ro
 
 /**
  * D-339 만 60세 이상 직원이 있으면 — 취업규칙의 정년 · 계속고용 제도(회사 정보 '정년 · 계속고용' 칸)로 계속고용장려금 기회를 한 줄.
- * 제도가 없으면 '넣고 1년 운영하면' 이 제안 거리, 칸이 비면 취업규칙을 올리라고.
+ * 제도가 없으면 '정년을 1년 넘게 운영한 회사가 넣어 시행하면' 이 제안 거리, 칸이 비면 취업규칙을 올리라고.
  */
 function seniorRuleLine(record: ClientOpsRecord, seniorCount: unknown, sido: string): string {
   const n = typeof seniorCount === 'number' ? seniorCount : 0
@@ -448,8 +449,8 @@ function seniorRuleLine(record: ClientOpsRecord, seniorCount: unknown, sido: str
   const region = sido ? (['서울', '경기', '인천'].includes(sido) ? '수도권' : '비수도권') : null
   const per = manwonText(programForRegion(DEFAULT_PROGRAMS.senior_continue, region).totalAmount)
   const state = continuingOf(customFactValue(record, '정년 · 계속고용'))
-  if (state === 'yes') return `만 60세 이상 ${n}명 — 취업규칙에 계속고용 제도 있음: 정년 지난 직원은 계속고용장려금 후보(1명 최대 ${per} · ★ 1년 넘게 운영 · 60세 이상 30% 이하)`
-  if (state === 'no') return `만 60세 이상 ${n}명 — 취업규칙에 정년 뒤 재고용 조항이 없어요: 넣고 1년 운영하면 계속고용장려금(1명 최대 ${per}) 제안 거리`
+  if (state === 'yes') return `만 60세 이상 ${n}명 — 취업규칙에 계속고용 제도 있음: 정년 지난 직원은 계속고용장려금 후보(1명 최대 ${per} · ★ 제도 전 정년 1년 넘게 운영 · 60세 이상 30% 이하)`
+  if (state === 'no') return `만 60세 이상 ${n}명 — 취업규칙에 정년 뒤 재고용 조항이 없어요: 정년을 1년 넘게 운영한 회사가 넣어 시행하면 계속고용장려금(1명 최대 ${per}) 제안 거리`
   return `만 60세 이상 ${n}명 — 취업규칙(정년 · 재고용 조항)을 올리면 계속고용장려금 요건을 바로 봐요`
 }
 
@@ -543,6 +544,8 @@ const employmentInsight: Provider = ({ record, facts, today }) => {
   const hard = roster.deadlines.filter((d) => d.hard && d.title.startsWith('청년도약 참여신청')).length
   // 미청구 지원금 발굴 요약(명부 화면이 같이 실어 둔 값 — 예전 결과에는 없다)
   const unclaimedLine = unclaimedCardLine((roster.data as { unclaimed?: unknown } | null)?.unclaimed, today)
+  // 정년 도래 예측 요약(명부 화면이 같이 실어 둔 값 — 예전 결과에는 없다) · 그 뒤 정년 칸이 바뀌었으면 '다시 진단' 으로
+  const retireLine = retireCardLine((roster.data as { retire?: unknown } | null)?.retire, today, customFactValue(record, '정년 · 계속고용'))
   // D-191: 명부 진단이 계산한 최대 예상 지원금 — 저장된 값, 옛 결과는 요약 글의 '최대 n만원'
   const saved = (roster.data as { subsidyTotal?: unknown } | null)?.subsidyTotal
   const fromText = /최대\s*([\d,]+)\s*만원/.exec(roster.summary)?.[1]
@@ -596,7 +599,7 @@ const employmentInsight: Provider = ({ record, facts, today }) => {
     tone: candidates || refund.won > 0 ? 'good' : credit > 0 ? 'maybe' : 'no',
     headline: !candidates && refund.won > 0 ? `${refund.year}년 신고서에 통합고용세액공제가 빠졌어요 — 경정청구로 돌려받을 수 있어 보여요` : creditHeadline ? '직원이 늘어 통합고용세액공제를 받을 수 있어 보여요' : roster.verdictLabel || roster.title,
     // D-336 2025년 이후 창업이면 세액공제와 창업감면을 같은 해 함께 못 받을 수 있다 — 금액을 볼 때 같이 알린다
-    detail: [refund.won > 0 ? refund.line : '', first.startsWith('[') ? '' : first, unclaimedLine, creditLine, refund.won > 0 ? '' : refund.line, credit > 0 && startupCreditOverlap(facts.establishedAt) === 'excluded' ? '2025년 이후 창업 — 창업감면과 같은 해 함께 못 받을 수 있어 큰 쪽 선택(★ 세무사)' : '', seniorRuleLine(record, data?.counts?.seniorCount, empSido), durunuriLine(facts.employeeCount, newHires)].filter(Boolean).join(' · '),
+    detail: [refund.won > 0 ? refund.line : '', first.startsWith('[') ? '' : first, unclaimedLine, retireLine, creditLine, refund.won > 0 ? '' : refund.line, credit > 0 && startupCreditOverlap(facts.establishedAt) === 'excluded' ? '2025년 이후 창업 — 창업감면과 같은 해 함께 못 받을 수 있어 큰 쪽 선택(★ 세무사)' : '', seniorRuleLine(record, data?.counts?.seniorCount, empSido), durunuriLine(facts.employeeCount, newHires)].filter(Boolean).join(' · '),
     missing: [],
     openPath: open,
     openLabel: '명부 진단 보기',

@@ -821,7 +821,11 @@ export function classifyEmployee(emp: RosterEmployee, opts?: { baseDate?: Date |
   const youth = isYouthAge(hireAge) && youthAgeAt(emp.birthDate, hireKnown ? emp.hireDate : base, 0).ok
   const senior = isSeniorAge(age)
   const female = emp.gender === 'F'
-  const active = !isLostStatus(emp.statusRaw)
+  const bd0 = parseYMD(base)
+  // 상태 칸이 없고 상실일만 있는 명부도 있다 — 상실일이 기준일 이전이면 퇴사자로 본다(앞날의 상실일은 아직 재직)
+  const loseYmd = parseYMD(emp.loseDate)
+  const lostByDate = !!(loseYmd && bd0 && Date.UTC(loseYmd.y, loseYmd.m - 1, loseYmd.d) <= Date.UTC(bd0.y, bd0.m - 1, bd0.d))
+  const active = !isLostStatus(emp.statusRaw) && !lostByDate
 
   let recentHire = false
   const hd = parseYMD(emp.hireDate)

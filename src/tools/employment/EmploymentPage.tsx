@@ -39,8 +39,10 @@ import { notYetRegistered, youthEmployeeRecord, youthEnrollDeadlines, youthEnrol
 import { listRows, saveRow } from '../../services/moduleData'
 import { findUnclaimed, unclaimedDeadlines, unclaimedForRecord, type RegisteredEmp } from './lib/unclaimed'
 import { UnclaimedPanel, type UnclaimedRegState } from './UnclaimedPanel'
+import { buildRetirePlan, companyRetireOf, retireConsultDeadline, retireForRecord, unclaimedRetireAge } from './lib/retirePlan'
+import { RetirePlanPanel } from './RetirePlanPanel'
 import { employeeRowData, toOrigEmployee } from './orig/store'
-import type { ClientOpsRecord } from '../../types/clientOps'
+import type { ClientOpsRecord, ToolDeadline } from '../../types/clientOps'
 import { placeOf } from '../../services/grants/grantMatch'
 import { customFactValue } from '../../services/customerFacts'
 import { continuingOf } from '../../services/workRules'
@@ -733,13 +735,47 @@ function RosterTab() {
       alive = false
     }
   }, [rosterClientId, rosterWorkspaceId, regTick])
-  const unclaimed = useMemo(() => (analysis ? findUnclaimed({ rows: analysis.rows, registered: reg.list, today: baseDate, region: subsidyRegion }) : []), [analysis, reg.list, baseDate, subsidyRegion])
+  // 정년 도래 예측 — 회사 정년은 그 업체 기록의 '정년 · 계속고용' 칸(취업규칙에서 읽은 값). 업체를 안 골랐으면 법정 하한으로 본 참고
+  const retireLine = clientRecord ? customFactValue(clientRecord, '정년 · 계속고용') : ''
+  // 회사 정년을 알면(늘리거나 없앤 회사 빼고) 그 나이 전의 60대는 미청구 발굴의 계속고용 줄에서 뺀다 — 정년 도래 판이 본다(두 판이 다르게 말하지 않게)
+  const retireAgeForUnclaimed = unclaimedRetireAge(companyRetireOf(retireLine))
+  const unclaimed = useMemo(
+    () => (analysis ? findUnclaimed({ rows: analysis.rows, registered: reg.list, today: baseDate, region: subsidyRegion, retireAge: retireAgeForUnclaimed }) : []),
+    [analysis, reg.list, baseDate, subsidyRegion, retireAgeForUnclaimed],
+  )
+  const retirePlan = useMemo(() => (analysis ? buildRetirePlan({ rows: analysis.rows, today: baseDate, ruleLine: retireLine }) : null), [analysis, baseDate, retireLine])
   // 등록 직원과 견준 결과만 업체 기록에 싣는다 — 견주지 못한 채(업체 없음 · 읽는 중 · 못 읽음) 저장하면 이미 신청한 직원이 '확인할 것' 으로 남는다
   const unclaimedReady = reg.state === 'ready'
   const estimate = useMemo(
     () => estimateTaxCredit({ region, sizeType: form.sizeType, prevTotal: numOrNull(form.prevTotal), prevYouth: numOrNull(form.prevYouth), curTotal: numOrNull(form.curTotal), curYouth: numOrNull(form.curYouth), unitYouth, unitNormal }),
     [region, form.sizeType, form.prevTotal, form.prevYouth, form.curTotal, form.curYouth, unitYouth, unitNormal],
   )
+  /** 업체 기록에 붙일 것 — 그 업체(연 업체)에 붙일 때만 등록 직원과 견준 미청구 요약 · 그 업체 정년으로 센 정년 도래 요약 · 그 기한을 싣는다 */
+  const rosterPayload = (targetId: string): { data: unknown; deadlines: ToolDeadline[] } => {
+    if (!analysis) return { data: null, deadlines: [] }
+    const own = !!rosterClientId && targetId === rosterClientId
+    const retireOn = own && !!retirePlan && retirePlan.soon + retirePlan.later > 0
+    return {
+      data: {
+        tab: 'roster',
+        company: form.company,
+        counts: analysis.counts,
+        subsidySummary: analysis.subsidySummary.map((s) => ({ key: s.key, name: s.name, candidateCount: s.candidateCount, level: s.level })),
+        // D-191: 최대 예상 지원금(원) — 업체 상세 '먼저 제안할 것' 에 금액으로
+        subsidyTotal: estimateSubsidyTotal(analysis.subsidySummary, subsidyRegion),
+        estimate,
+        // D-302 명부 날짜로 센 인원 — 맞춤 추천이 칸을 비워 둔 때에도 세액공제를 다시 계산한다
+        ...(headcount ? { headcount } : {}),
+        issueDate: meta?.issueDate ?? null,
+        employees: analysis.rows.map((r) => ({ name: r.emp.name, age: r.diag.age, candidates: r.diag.candidates.map((c) => `${c.key}:${c.level}`) })),
+        // 미청구 지원금 발굴 요약 — 맞춤 추천 카드가 같은 값을 읽는다(생년월일 · 입사일은 싣지 않는다)
+        ...(own && unclaimedReady ? { unclaimed: unclaimedForRecord(unclaimed) } : {}),
+        // 정년 도래 예측 요약 — 수 · 분기 · 상담 권장일만(이름 · 생년월일 · 생일을 되짚는 날짜 0)
+        ...(retireOn && retirePlan ? { retire: retireForRecord(retirePlan, baseDate) } : {}),
+      },
+      deadlines: [...youthEnrollDeadlines(youthItems), ...(own && unclaimedReady ? unclaimedDeadlines(unclaimed) : []), ...(retireOn && retirePlan ? retireConsultDeadline(retirePlan) : [])],
+    }
+  }
   const stale = meta?.issueDate ? rosterStaleness(meta.issueDate, baseDate) : null
   const staleText = stale ? (stale.level === 'high' ? `${stale.days}일 경과 · 최신 명부 확인 필요` : stale.level === 'warn' ? `${stale.days}일 경과` : null) : null
 
@@ -955,22 +991,10 @@ function RosterTab() {
                   verdict={analysis.candidateSubsidyCount > 0 ? 'candidates' : 'none'}
                   verdictLabel={`후보 지원금 ${analysis.candidateSubsidyCount}건 · 확인 항목 ${analysis.checkItemCount}`}
                   summary={copyText}
-                  data={{
-                    tab: 'roster',
-                    company: form.company,
-                    counts: analysis.counts,
-                    subsidySummary: analysis.subsidySummary.map((s) => ({ key: s.key, name: s.name, candidateCount: s.candidateCount, level: s.level })),
-                    // D-191: 최대 예상 지원금(원) — 업체 상세 '먼저 제안할 것' 에 금액으로
-                    subsidyTotal: estimateSubsidyTotal(analysis.subsidySummary, subsidyRegion),
-                    estimate,
-                    // D-302 명부 날짜로 센 인원 — 맞춤 추천이 칸을 비워 둔 때에도 세액공제를 다시 계산한다
-                    ...(headcount ? { headcount } : {}),
-                    issueDate: meta?.issueDate ?? null,
-                    employees: analysis.rows.map((r) => ({ name: r.emp.name, age: r.diag.age, candidates: r.diag.candidates.map((c) => `${c.key}:${c.level}`) })),
-                    // 미청구 지원금 발굴 요약 — 맞춤 추천 카드가 같은 값을 읽는다(생년월일 · 입사일은 싣지 않는다)
-                    ...(unclaimedReady ? { unclaimed: unclaimedForRecord(unclaimed) } : {}),
-                  }}
-                  deadlines={[...youthEnrollDeadlines(youthItems), ...(unclaimedReady ? unclaimedDeadlines(unclaimed) : [])]}
+                  data={rosterPayload(rosterClientId).data}
+                  deadlines={rosterPayload(rosterClientId).deadlines}
+                  // 연 업체의 기록(등록 직원 · 정년 규정)으로 센 요약 · 기한은 그 업체에 붙일 때만 — [다른 업체에 붙이기] 로 고른 업체에는 싣지 않는다
+                  payloadFor={rosterPayload}
                 />
                 {/* D-128: 명부에서 센 재직 인원을 업체 정보로 — 정책자금 · 연구소 등이 다시 묻지 않게 */}
                 <FactSendButton factKey="employeeCount" value={String(analysis.counts.activeCount)} display={`${analysis.counts.activeCount}명`} source="payrollRoster" asOf={meta?.issueDate ?? ''} />
@@ -979,6 +1003,7 @@ function RosterTab() {
 
             {youthItems.length > 0 && <YouthEnrollPanel items={youthItems} onRegistered={() => setRegTick((t) => t + 1)} />}
             <UnclaimedPanel items={unclaimed} company={form.company} regState={reg.state} registeredCount={reg.list.length} />
+            {retirePlan && <RetirePlanPanel plan={retirePlan} company={form.company} hasClient={!!rosterClientId} />}
 
             <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
               <MetricTile label="총 인원" value={`${analysis.counts.totalEmp}명`} hint={`재직 추정 ${analysis.counts.activeCount}`} />
@@ -1134,7 +1159,7 @@ function SeniorRuleNote({ record }: { record: ClientOpsRecord }) {
   return (
     <span className={`t-meta break-keep font-semibold ${has === 'no' ? 'text-amber-700' : has === 'yes' ? 'text-success-700' : 'text-slate-700'}`} data-testid="senior-rule" data-state={has ?? 'unknown'}>
       취업규칙: {line.replace(/\s*\(취업규칙\)$/, '')}
-      {has === 'no' ? ' — 재고용 · 정년 연장 제도를 넣고 1년 넘게 운영해야 받아요' : has === 'yes' ? ' — 제도를 1년 넘게 운영했는지만 확인' : ''}
+      {has === 'no' ? ' — 정년을 1년 넘게 운영한 회사가 재고용 · 정년 연장 제도를 넣어 시행하면 대상이 될 수 있어요' : has === 'yes' ? ' — 제도를 넣기 전에 정년을 1년 넘게 운영했는지 · 시행한 날 확인' : ''}
     </span>
   )
 }
