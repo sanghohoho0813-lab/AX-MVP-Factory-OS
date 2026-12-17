@@ -37,7 +37,7 @@ import {
   daySummaryText,
   hardDeadlineActions,
 } from '../dailyBriefService'
-import { EVENT_TYPE_LABEL, answerRequest, buildProjection, closeRequestEvents, createLink, eventSummary, isOpenEvent, listEvents, listOpenRequests, listRequestsForLinks, openRequestIdsAmong, requestAnswerPath, requestIdOfEvent, resolveRequestById, seedDemoRequest, sortEvents, waitingDays, waitingLevel } from '../customerBridgeService'
+import { DOC_CHANGED, EVENT_TYPE_LABEL, answerRequest, archiveUpdate, buildProjection, closeDocumentEvents, closeRequestEvents, createLink, documentIdOfEvent, documentReviewPath, eventSummary, isOpenEvent, listDocumentsForLinks, listEvents, listOpenRequests, listPendingActions, listPendingDocuments, listRequestsForLinks, listUpdatesForLinks, openRequestIdsAmong, publishUpdate, requestAnswerPath, requestDocument, requestIdOfEvent, resolveRequestById, reviewDocument, seedDemoRequest, seedDemoUpload, sortEvents, unreviewedDocumentIdsAmong, updateEvent, waitingDays, waitingLevel } from '../customerBridgeService'
 import signupSql from '../../../supabase/migrations/20260925000014_signup_event.sql?raw'
 import hardenSql from '../../../supabase/migrations/20261004000016_security_hardening.sql?raw'
 import publicLinksSql from '../../../supabase/migrations/20261005000017_public_links_hardening.sql?raw'
@@ -2572,6 +2572,62 @@ check('묶음 표시: 메뉴에 없는 주소는 없음', screenGroupForPath('/z
   const q3a = await answerRequest(q3, '이미 드린 답변', 'answered')
   const q3b = await resolveRequestById(ws, q3.id)
   check('D-976 답변 없이 완료는 이미 답한 문의를 건드리지 않음 — 답변 글 · 상태(답변함) · 답한 때 그대로(다른 기기에서 그 사이 단 답을 덮지 않는다)', q3b?.status === 'answered' && q3b.answer === '이미 드린 답변' && q3b.answeredAt === q3a.answeredAt && q3b.resolvedAt === null, JSON.stringify(q3b))
+  // D-977 고객이 올린 서류 → 확인 → 상담신청함 카드가 같이 닫힘
+  const d1 = await requestDocument(ws, { linkId: a1.id, operationsClientId: 'c-ask-976', documentType: 'businessRegistration', title: '사업자등록증' })
+  const d2 = await requestDocument(ws, { linkId: a2.id, operationsClientId: 'c-ask-976', documentType: 'other', title: '재무제표' })
+  const pend0 = (await listPendingDocuments(ws)).filter((d) => d.id === d1.id || d.id === d2.id)
+  seedDemoUpload(d1)
+  seedDemoUpload(d2)
+  const docCard = async (id: string) => (await listEvents(ws)).find((e) => documentIdOfEvent(e) === id)
+  const dc1 = await docCard(d1.id)
+  check('D-977 서류 카드 → 서류 id(올린 서류 카드만 · 올린 때가 붙은 source_id 에서 앞부분) · 확인할 곳 주소',
+    !!dc1 && documentIdOfEvent(dc1) === d1.id && isOpenEvent(dc1) && documentIdOfEvent({ eventType: 'document_uploaded', sourceType: 'portal_document', sourceId: 'abc-1:2026-12-17 00:30:00+00' }) === 'abc-1' &&
+    documentIdOfEvent({ eventType: 'customer_request_created', sourceType: 'portal_document', sourceId: 'abc:1' }) === '' && documentIdOfEvent(ev({ id: 'x', eventType: 'document_uploaded' })) === '' && requestIdOfEvent(dc1) === '' &&
+    documentReviewPath('c 1', 'd/1') === '/ops/clients/c%201?tab=portal&pdoc=d%2F1')
+  const unrev = await unreviewedDocumentIdsAmong(ws, [d1.id, d2.id, 'no-such', ''])
+  const bothDocs = await listDocumentsForLinks(ws, [a1.id, a2.id])
+  check('D-977 요청함 2건 → 올리면 확인 전 2건 · 두 계정 것을 같이 읽음 · 빈 목록은 빈 답', pend0.length === 2 && pend0.every((d) => d.status === 'requested') && [...unrev].sort().join() === [d1.id, d2.id].sort().join() &&
+    bothDocs.filter((d) => d.id === d1.id || d.id === d2.id).length === 2 && (await listDocumentsForLinks(ws, [])).length === 0 && (await unreviewedDocumentIdsAmong(ws, [])).size === 0)
+  const up1 = (await listDocumentsForLinks(ws, [a1.id])).find((d) => d.id === d1.id)!
+  await reviewDocument(up1, 'verified')
+  const nd1 = await closeDocumentEvents(ws, d1.id)
+  const nd1b = await closeDocumentEvents(ws, d1.id)
+  const dc1b = await docCard(d1.id)
+  const dc2 = await docCard(d2.id)
+  check('D-977 확인 완료하면 그 서류 카드만 닫힘(1장) · 다시 불러도 0 · 다른 서류 카드는 그대로 열림 · 확인 전 목록에서 빠짐', nd1 === 1 && nd1b === 0 && dc1b?.status === 'resolved' && !!dc2 && isOpenEvent(dc2) &&
+    [...(await unreviewedDocumentIdsAmong(ws, [d1.id, d2.id]))].join() === d2.id && (await listPendingDocuments(ws)).every((d) => d.id !== d1.id), JSON.stringify({ nd1, nd1b, s1: dc1b?.status, s2: dc2?.status }))
+  const up2 = (await listDocumentsForLinks(ws, [a2.id])).find((d) => d.id === d2.id)!
+  await reviewDocument(up2, 'rejected')
+  await closeDocumentEvents(ws, d2.id)
+  const pend2 = (await listPendingDocuments(ws)).find((d) => d.id === d2.id)
+  check('D-977 다시 요청해도 그 카드가 닫히고 · 서류는 다시 요청함으로 남아 기다리는 목록에', (await docCard(d2.id))?.status === 'resolved' && pend2?.status === 'rejected')
+  // 다시 요청한 서류를 고객이 다시 올리면 새 카드가 온다 — 예전에 안 닫힌 카드가 남아 있어도 확인하면 그 서류의 카드가 모두 닫힌다
+  const again = seedDemoUpload(pend2!)
+  const oldCard = (await listEvents(ws)).find((e) => documentIdOfEvent(e) === d2.id && e.status === 'resolved')!
+  await updateEvent(oldCard, { status: 'in_progress' })
+  const openCards = (await listEvents(ws)).filter((e) => documentIdOfEvent(e) === d2.id && isOpenEvent(e))
+  // 오래 열어 둔 화면(앞서 본 올림)에서 누르면 — 그 사이 새로 올린 파일을 '확인 완료' 로 만들지 않는다
+  const stale = await reviewDocument(up2, 'verified').then(() => 'done', (e: unknown) => (e instanceof Error ? e.message : ''))
+  const afterStale = (await listDocumentsForLinks(ws, [a2.id])).find((d) => d.id === d2.id)
+  check('D-977 다시 올리면 새 카드(카드 2장 열림) · 앞서 본 올림으로 누르면 막힘(그 사이 바뀜 — 서류 · 카드 그대로) · 이미 확인한 서류를 또 눌러도 막힘',
+    openCards.length === 2 && new Set(openCards.map((e) => e.sourceId)).size === 2 && stale === DOC_CHANGED && afterStale?.status === 'uploaded' && afterStale.uploadedAt === again.uploadedAt &&
+    (await reviewDocument(up1, 'rejected').then(() => 'done', (e: unknown) => (e instanceof Error ? e.message : ''))) === DOC_CHANGED &&
+    (await listEvents(ws)).filter((e) => documentIdOfEvent(e) === d2.id && isOpenEvent(e)).length === 2, JSON.stringify({ n: openCards.length, stale, s: afterStale?.status }))
+  await reviewDocument(afterStale!, 'verified')
+  const nd2 = await closeDocumentEvents(ws, d2.id)
+  check('D-977 지금 올림을 확인하면 그 서류의 열린 카드 2장이 같이 닫힘 · 확인 전 0', nd2 === 2 && (await listEvents(ws)).filter((e) => documentIdOfEvent(e) === d2.id && isOpenEvent(e)).length === 0 && (await unreviewedDocumentIdsAmong(ws, [d2.id])).size === 0, String(nd2))
+  // 부탁한 조치 — 공개했고 · 고객 조치가 필요하고 · 고객이 아직 안 끝낸 것만(두 계정 것을 같이)
+  const u1 = await publishUpdate(ws, { linkId: a1.id, category: 'notice', title: '서명 요청', body: '', customerActionRequired: true, customerActionLabel: '참여 신청서 서명', dueDate: '2026-12-10' })
+  const u2 = await publishUpdate(ws, { linkId: a2.id, category: 'notice', title: '둘째 계정 부탁', body: '', customerActionRequired: true })
+  const u3 = await publishUpdate(ws, { linkId: a1.id, category: 'progress', title: '진행 소식', body: '', customerActionRequired: false })
+  const u4 = await publishUpdate(ws, { linkId: a1.id, category: 'notice', title: '내린 부탁', body: '', customerActionRequired: true, dueDate: '2026-12-01' })
+  await archiveUpdate(u4)
+  const acts = (await listPendingActions(ws)).filter((u) => [u1.id, u2.id, u3.id, u4.id].includes(u.id))
+  const bothUpd = await listUpdatesForLinks(ws, [a1.id, a2.id])
+  check('D-977 부탁한 조치 읽기 — 조치가 필요한 공개 업데이트만(소식 · 내린 것은 빠짐) · 두 계정 것 · 기한 · 단추 글 그대로 · 탭도 두 계정 업데이트를 같이 읽음(빈 목록은 빈 답)',
+    acts.map((u) => u.id).sort().join() === [u1.id, u2.id].sort().join() && acts.find((u) => u.id === u1.id)?.dueDate === '2026-12-10' && acts.find((u) => u.id === u1.id)?.customerActionLabel === '참여 신청서 서명' &&
+    [u1.id, u2.id, u3.id, u4.id].every((id) => bothUpd.some((u) => u.id === id)) && (await listUpdatesForLinks(ws, [a2.id])).every((u) => u.portalClientLinkId === a2.id) && (await listUpdatesForLinks(ws, [])).length === 0,
+    JSON.stringify(acts.map((u) => u.title)))
 }
 
 console.log(`\nmirae-os: ${passed} passed, ${failed} failed`)

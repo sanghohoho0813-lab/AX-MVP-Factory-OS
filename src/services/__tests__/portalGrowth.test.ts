@@ -10,6 +10,7 @@
  *  RES: (D-685) 공유한 결과 자료 7일 안 열어 봄 — 6일 0 · 7일 한 줄 · 여럿이면 한 줄 n개 · 누구라도 열면 빠짐 · 기록 전 공유는 안 셈 · 멈춘 연결 0 ·
  *       0034 없으면(since 없음) 0 · 연습 모드 0 · 시각 모양 달라도 · 차례 · [열기] 는 탭만 · 열람 종류 읽기(모르는 종류 건너뜀)
  *  ASK: (D-976) 답을 기다리는 고객 문의 — 온 날 0 · 다음 날부터 한 줄 · 여럿이면 한 줄 n건 · 멈춘 연결 0 · 둘째 계정 · 못 읽으면 0 · 맨 앞 차례 · [열기] 가 갈 문의
+ *  DOC: (D-977) 고객 화면으로 주고받는 서류 · 부탁한 조치 — 올린 서류 확인 전(다음 날부터 · 어느 연결이든) · 요청한 서류 3일째 안 올림(활성 연결만 · 다시 요청한 날부터) · 기한 지난 부탁 · 차례 · 안내 문구
  *  NEW: (D-686) 고객 화면 '새 결과 자료'(대표 고객 화면 보기 = 서버 0035 와 같은 규칙) — 그 계정 연결만 · 기록 전 공유 아님 · 그 계정이 열면 빠짐 · 다른 계정이 연 것은 안 셈
  *  REC: (D-689) 담당자가 고른 추천 — 공고 후보(맞음 · 확인 필요만 · 닫힌 것 0 · 금액 글 0 · 근거 한 줄 · 마감 · http 주소만) · 먼저 제안할 것 후보(금액 0) ·
  *       이미 올린 것 표시 · 금액 · 점수 막기 · 마감 글 · 관심 후속 줄(연락한 날 뒤만 · 한 업체 한 줄 · 내린 추천 0 · 맨 앞) · 꺼짐 알아보기
@@ -39,7 +40,7 @@ import {
 import { growthErrorText, isGrowthOff, reportCustomerUrl } from '../portalGrowth'
 import { contractEndText, currentTermEnd, endAfterYears, renewalDefaultEnd, renewalState, renewalYears, withRenewal } from '../contractRenewal'
 import { careList, careMessage, careSnoozeUntil, withCareContactFor } from '../clientCare'
-import { REQUEST_WAIT_DAYS, RESULT_UNSEEN_DAYS, followUpReportKind, newResultIds, periodLabelFor, type OpenRequestLite, type SharedResultLite } from '../portalGrowthRules'
+import { DOC_REVIEW_WAIT_DAYS, DOC_UPLOAD_MAX_DAYS, DOC_UPLOAD_WAIT_DAYS, heldDocTypes, isHeldDoc, waitingPortalDocs, REQUEST_WAIT_DAYS, RESULT_UNSEEN_DAYS, followUpReportKind, newResultIds, periodLabelFor, portalDocNudgeText, type OpenRequestLite, type PendingActionLite, type PendingDocLite, type SharedResultLite } from '../portalGrowthRules'
 import { withContractClose } from '../salesContract'
 import { RECO_LIMIT, amountIn, cleanLink, grantCandidates, pendingInterests, recoDeadlineText, recoInputProblem, recoInterestFollowUps, refKey, taskCandidates } from '../portalRecoRules'
 import { isRecoOff, recoErrorText } from '../portalReco'
@@ -314,6 +315,88 @@ check('ASK-06 연습 모드(방문 모름)에서도 문의는 셈 — 문의는 
   askOfRule(rsf({ openRequests: [ask('q1', '2026-11-25T01:00:00Z', 'l1', '지난주에 보낸 서류가 잘 들어갔는지와 다음 단계가 궁금합니다')] }))[0].text.includes("'지난주에 보낸 서류가 잘 들어갔는…'") &&
   askOfRule(rsf({ openRequests: [ask('q1', '2026-11-25T01:00:00Z', 'l1', '  ')] }))[0].text === '문의 2일째 답 전 — 답변해 주세요')
 check('ASK-07 [열기] 는 보고서 창이 아니다 · 날짜를 못 읽는 문의는 건너뜀', followUpReportKind('request_open') === null && askOfRule(rsf({ openRequests: [ask('q1', '')] })).length === 0)
+
+// ---------------- D-977 고객 화면으로 주고받는 서류 · 부탁한 조치 ----------------
+const pd = (id: string, status: PendingDocLite['status'], at: string, over: Partial<PendingDocLite> = {}): PendingDocLite =>
+  ({ id, linkId: 'l1', title: '사업자등록증', status, requestedAt: status === 'uploaded' ? '2026-11-01T01:00:00Z' : at, uploadedAt: status === 'uploaded' ? at : null, updatedAt: at, ...over })
+const pa = (id: string, dueDate: string, over: Partial<PendingActionLite> = {}): PendingActionLite => ({ id, linkId: 'l1', label: '참여 신청서 서명', title: '서명 요청', dueDate, ...over })
+const ofRule = (x: ReturnType<typeof portalFollowUps>, rule: string) => x.filter((f) => f.rule === rule)
+check('DOC-01 올린 서류 — 올린 날은 0(상담신청함이 알린다) · 다음 날부터 한 줄(이름 · 날 수 · 열쇠 · [열기] 가 갈 서류 id)',
+  DOC_REVIEW_WAIT_DAYS === 1 && ofRule(rsf({ pendingDocs: [pd('d1', 'uploaded', '2026-11-27T01:00:00Z')] }), 'doc_review').length === 0 &&
+  (() => { const r = ofRule(rsf({ pendingDocs: [pd('d1', 'uploaded', '2026-11-25T01:00:00Z')] }), 'doc_review'); return r.length === 1 && r[0].key === 'c1:docreview:d1' && r[0].ref === 'd1' && r[0].days === 2 && r[0].text === "올린 서류 '사업자등록증' 2일째 확인 전 — 확인해 주세요" })(),
+  rsf({ pendingDocs: [pd('d1', 'uploaded', '2026-11-25T01:00:00Z')] }))
+check('DOC-02 올린 서류 여럿이면 한 줄 — 개수는 확인 전 전부(오늘 올린 것도 — 실제 확인할 수) · 가장 오래된 날 수 · 오늘 올린 것만 있으면 0 · 멈춘 · 끊은 연결이 올린 것도 센다(고객은 이미 올렸다)',
+  (() => { const r = ofRule(rsf({ pendingDocs: [pd('d2', 'uploaded', '2026-11-26T01:00:00Z'), pd('d1', 'uploaded', '2026-11-20T01:00:00Z'), pd('d3', 'uploaded', '2026-11-27T01:00:00Z')] }), 'doc_review'); return r.length === 1 && r[0].text === '올린 서류 3개 확인 전(가장 오래된 것 7일째) — 확인해 주세요' && r[0].ref === 'd1' })() &&
+  ofRule(rsf({ pendingDocs: [pd('d3', 'uploaded', '2026-11-27T01:00:00Z'), pd('d4', 'uploaded', '2026-11-27T02:00:00Z')] }), 'doc_review').length === 0 &&
+  ofRule(rsf({ links: [L('l1', 'revoked')], pendingDocs: [pd('d1', 'uploaded', '2026-11-20T01:00:00Z')] }), 'doc_review').length === 1 && ofRule(rsf({ links: [L('l1', 'paused')], pendingDocs: [pd('d1', 'uploaded', '2026-11-20T01:00:00Z')] }), 'doc_review').length === 1)
+check('DOC-03 요청한 서류 — 2일째 0 · 3일째 한 줄(카톡 서류 요청과 같은 3일) · 다시 요청한 서류는 다시 요청한 날부터',
+  DOC_UPLOAD_WAIT_DAYS === 3 && ofRule(rsf({ pendingDocs: [pd('d1', 'requested', '2026-11-25T01:00:00Z')] }), 'doc_waiting').length === 0 &&
+  (() => { const r = ofRule(rsf({ pendingDocs: [pd('d1', 'requested', '2026-11-24T01:00:00Z')] }), 'doc_waiting'); return r.length === 1 && r[0].key === 'c1:docwait:d1' && r[0].ref === 'd1' && r[0].text === "요청한 서류 '사업자등록증' 3일째 안 올리셨어요 — 안내 문구를 다시 보내 보세요" })() &&
+  ofRule(rsf({ pendingDocs: [pd('d1', 'rejected', '2026-11-26T01:00:00Z', { requestedAt: '2026-11-01T01:00:00Z' })] }), 'doc_waiting').length === 0 &&
+  ofRule(rsf({ pendingDocs: [pd('d1', 'rejected', '2026-11-22T01:00:00Z', { requestedAt: '2026-11-01T01:00:00Z' })] }), 'doc_waiting')[0]?.days === 5)
+check('DOC-04 요청한 서류 여럿이면 한 줄 · 멈춘 · 끊은 연결에 요청한 것은 안 셈(고객이 올릴 수 없다) · 긴 이름은 18자에서 …',
+  ofRule(rsf({ pendingDocs: [pd('d1', 'requested', '2026-11-20T01:00:00Z'), pd('d2', 'rejected', '2026-11-22T01:00:00Z')] }), 'doc_waiting')[0]?.text === '요청한 서류 2개를 안 올리셨어요(가장 오래된 것 7일째) — 안내 문구를 다시 보내 보세요' &&
+  ofRule(rsf({ links: [L('l1', 'paused')], pendingDocs: [pd('d1', 'requested', '2026-11-20T01:00:00Z')] }), 'doc_waiting').length === 0 &&
+  ofRule(rsf({ links: [L('l1', 'revoked'), L('l2', 'active')], homeSeen: seen({ l2: { first: '2026-10-02T00:00:00Z', last: '2026-11-26T00:00:00Z' } }), pendingDocs: [pd('d1', 'requested', '2026-11-20T01:00:00Z'), pd('d2', 'requested', '2026-11-20T01:00:00Z', { linkId: 'l2' })] }), 'doc_waiting').map((f) => f.ref).join() === 'd2' &&
+  ofRule(rsf({ pendingDocs: [pd('d1', 'requested', '2026-11-20T01:00:00Z', { title: '2025년 귀속 법인세 과세표준 및 세액신고서 전체' })] }), 'doc_waiting')[0].text.includes("'2025년 귀속 법인세 과세표준…'"))
+check('DOC-05 부탁한 일 — 기한 당일 0 · 하루 지나면 한 줄(단추 글 · 기한 · 지난 날 수) · 기한을 안 적은 부탁은 안 알림 · 여럿이면 한 줄',
+  ofRule(rsf({ pendingActions: [pa('u1', '2026-11-27')] }), 'action_overdue').length === 0 &&
+  (() => { const r = ofRule(rsf({ pendingActions: [pa('u1', '2026-11-25')] }), 'action_overdue'); return r.length === 1 && r[0].key === 'c1:action:u1' && r[0].days === 2 && r[0].text === "부탁한 일 '참여 신청서 서명' 기한(11/25)이 2일 지났어요 — 다시 안내해 보세요" })() &&
+  ofRule(rsf({ pendingActions: [pa('u1', '')] }), 'action_overdue').length === 0 &&
+  ofRule(rsf({ pendingActions: [pa('u1', '2026-11-25'), pa('u2', '2026-11-17', { label: '' })] }), 'action_overdue')[0]?.text === '부탁한 일 2건의 기한이 지났어요(가장 오래된 것 10일) — 다시 안내해 보세요' &&
+  ofRule(rsf({ links: [L('l1', 'paused')], pendingActions: [pa('u1', '2026-11-20')] }), 'action_overdue').length === 0 &&
+  ofRule(rsf({ pendingActions: [pa('u1', '2026-11-25', { label: '' })] }), 'action_overdue')[0].text.includes("'서명 요청'"))
+check('DOC-06 차례 — 문의 → 올린 서류(고객이 기다림) → 안 올린 서류 → 기한 지난 부탁 → 보고서 안 열어 봄 · [열기] 는 보고서 창이 아니다 · 못 읽음(없음)이면 0 · 다른 줄 그대로', (() => {
+  const r = rsf({ openRequests: [ask('q1', '2026-11-25T01:00:00Z')], pendingDocs: [pd('d1', 'uploaded', '2026-11-25T01:00:00Z'), pd('d2', 'requested', '2026-11-20T01:00:00Z')], pendingActions: [pa('u1', '2026-11-20')], reports: [rep('r1', '2026-11-20T03:00:00Z')], reportSeen: new Set() })
+  return rules(r) === 'request_open,doc_review,doc_waiting,action_overdue,report_unseen'
+})() && followUpReportKind('doc_review') === null && followUpReportKind('doc_waiting') === null && followUpReportKind('action_overdue') === null &&
+  rules(rsf({ reports: [rep('r1', '2026-11-20T03:00:00Z')], reportSeen: new Set() })) === 'report_unseen' && rsf({ pendingDocs: [], pendingActions: [] }).length === 0)
+check('DOC-07 연습 모드(방문 모름)에서도 서류 · 부탁은 셈 · 확인 완료된 서류는 목록에 없으니 0 · 날짜를 못 읽으면 건너뜀',
+  ofRule(rsf({ visitsKnown: false, pendingDocs: [pd('d1', 'uploaded', '2026-11-25T01:00:00Z'), pd('d2', 'requested', '2026-11-20T01:00:00Z')] }), 'doc_review').length === 1 &&
+  ofRule(rsf({ visitsKnown: false, pendingDocs: [pd('d2', 'requested', '2026-11-20T01:00:00Z')] }), 'doc_waiting').length === 1 &&
+  rsf({ pendingDocs: [pd('d1', 'uploaded', '', { uploadedAt: null }), pd('d2', 'requested', '', { requestedAt: null })] }).length === 0)
+check("DOC-08 안 올린 서류 안내 문구 — 아는 것만('못 받았다' 가 아니라 '고객 전용 페이지에 아직 올라오지 않아') · 서류 이름 · 주소 · 해야 할 일 · 조사 맞춤(겹조사 0) · 여럿이면 목록 · 금액 0", (() => {
+  const one = portalDocNudgeText({ who: '김한솔 대표님', titles: ['사업자등록증'], url: 'https://example.test/my-projects' })
+  const two = portalDocNudgeText({ who: '김한솔 대표님', titles: ['사업자등록증', ' 재무제표 '], url: 'https://example.test/my-projects' })
+  return one.includes("'사업자등록증'이 고객 전용 페이지에 아직 올라오지 않아") && !one.includes('받지 못') && !/을\(를\)|을\/를|이\(가\)|이\/가/.test(one) && one.includes('https://example.test/my-projects') && one.includes("'해야 할 일'") && one.startsWith('안녕하세요, 김한솔 대표님.') &&
+    portalDocNudgeText({ who: 'x', titles: ['주주명부'], url: 'u' }).includes("'주주명부'가 고객 전용 페이지에") &&
+    two.includes('서류 2가지가 고객 전용 페이지에 아직') && !two.includes('받지 못') && two.includes('· 사업자등록증') && two.includes('· 재무제표') && !/\d\s*(?:만|억)?\s*원/.test(two)
+})())
+const heldBiz = new Map([['businessRegistration', '사업자등록증']])
+check("DOC-09 서류함에 쓸 수 있는 서류가 있는 요청은 안 셈(카톡 · 올리기 링크로 이미 받음) · 다른 종류 · 종류를 모르는 요청 · **종류는 같아도 이름을 바꿔 적은 요청**('사업자등록증' 종류로 '2025년 재무제표')은 셈 · 올린 서류 확인에는 영향 없음",
+  ofRule(rsf({ pendingDocs: [pd('d1', 'requested', '2026-11-20T01:00:00Z', { documentType: 'businessRegistration' })], heldDocTypes: heldBiz }), 'doc_waiting').length === 0 &&
+  ofRule(rsf({ pendingDocs: [pd('d1', 'requested', '2026-11-20T01:00:00Z', { documentType: 'corporateRegistry' })], heldDocTypes: heldBiz }), 'doc_waiting').length === 1 &&
+  ofRule(rsf({ pendingDocs: [pd('d1', 'requested', '2026-11-20T01:00:00Z')], heldDocTypes: heldBiz }), 'doc_waiting').length === 1 &&
+  ofRule(rsf({ pendingDocs: [pd('d1', 'requested', '2026-11-20T01:00:00Z', { documentType: 'businessRegistration', title: '2025년 재무제표' })], heldDocTypes: heldBiz }), 'doc_waiting').length === 1 &&
+  ofRule(rsf({ pendingDocs: [pd('d1', 'requested', '2026-11-20T01:00:00Z', { documentType: 'businessRegistration' }), pd('d2', 'requested', '2026-11-22T01:00:00Z', { documentType: 'corporateRegistry' })], heldDocTypes: heldBiz }), 'doc_waiting')[0]?.text === "요청한 서류 '사업자등록증' 5일째 안 올리셨어요 — 안내 문구를 다시 보내 보세요" &&
+  ofRule(rsf({ pendingDocs: [pd('d1', 'uploaded', '2026-11-20T01:00:00Z', { documentType: 'businessRegistration' })], heldDocTypes: heldBiz }), 'doc_review').length === 1)
+check('DOC-10 요청한 서류 — 30일 넘은 것만 남으면 오늘 줄에서는 내림(거둘 길이 없는 요청이 끝없이 뜨지 않게) · 그 안의 것이 있으면 줄 · 개수는 안 올린 것 전부(오늘 요청한 것도 — 안내 문구가 적는 수) · 가장 오래된 날 수',
+  DOC_UPLOAD_MAX_DAYS === 30 && ofRule(rsf({ pendingDocs: [pd('d1', 'requested', '2026-10-28T01:00:00Z')] }), 'doc_waiting').length === 1 &&
+  ofRule(rsf({ pendingDocs: [pd('d1', 'requested', '2026-10-27T01:00:00Z')] }), 'doc_waiting').length === 0 &&
+  (() => { const r = ofRule(rsf({ pendingDocs: [pd('d1', 'requested', '2026-10-01T01:00:00Z'), pd('d2', 'requested', '2026-11-22T01:00:00Z'), pd('d3', 'requested', '2026-11-27T01:00:00Z')] }), 'doc_waiting'); return r.length === 1 && r[0].ref === 'd2' && r[0].key === 'c1:docwait:d2' && r[0].text === '요청한 서류 3개를 안 올리셨어요(가장 오래된 것 57일째) — 안내 문구를 다시 보내 보세요' })())
+check('DOC-11 서류함에 쓸 수 있는 서류 — 받았고 유효한 칸만(안 받음 · 만료 · 곧 만료는 빠짐 — 새로 받으려고 요청한 서류는 계속 챙긴다) · 기다리는 서류 고르기는 오늘 줄과 탭이 같은 함수', (() => {
+  const base = normalizeClientOps({ id: 'h1', companyName: '한빛' })
+  const rec = {
+    ...base,
+    documents: {
+      ...base.documents,
+      businessRegistration: { ...base.documents.businessRegistration, received: true },
+      // 법인등기부등본은 발급 뒤 3개월 — 작년 것은 만료 · 한 달 전 것은 유효
+      corporateRegistry: { ...base.documents.corporateRegistry, received: true, issuedAt: '2025-11-01' },
+    },
+  }
+  const held = heldDocTypes(rec, today)
+  const fresh = heldDocTypes({ ...rec, documents: { ...rec.documents, corporateRegistry: { ...rec.documents.corporateRegistry, issuedAt: '2026-11-01' } } }, today)
+  const docs = [
+    { id: 'a', linkId: 'l1', status: 'requested' as const, documentType: 'businessRegistration', title: '사업자등록증' },
+    { id: 'b', linkId: 'l1', status: 'rejected' as const, documentType: 'corporateRegistry', title: '법인등기부등본' },
+    { id: 'c', linkId: 'l2', status: 'requested' as const, documentType: 'other', title: '그 밖의 서류' },
+    { id: 'd', linkId: 'l1', status: 'uploaded' as const, documentType: 'other', title: '올린 서류' },
+  ]
+  return held.get('businessRegistration') === '사업자등록증' && !held.has('corporateRegistry') && fresh.get('corporateRegistry') === '법인등기부등본' && !held.has('financialStatements') &&
+    isHeldDoc({ documentType: 'businessRegistration', title: ' 사업자등록증 ' }, held) && !isHeldDoc({ documentType: 'businessRegistration', title: '사업자등록증 사본(최근 발급분)' }, held) && !isHeldDoc({ title: '사업자등록증' }, held) &&
+    waitingPortalDocs(docs, new Set(['l1']), held).map((d) => d.id).join() === 'b' && waitingPortalDocs(docs, new Set(['l1', 'l2'])).map((d) => d.id).join() === 'a,b,c'
+})())
 
 // ---------------- D-686 고객 화면 '새 결과 자료' ----------------
 const NR = [sr('d1', '2026-11-20T03:00:00Z', 'document', 'l1'), sr('u1', '2026-11-21T03:00:00Z', 'result', 'l1'), sr('d0', '2026-10-20T03:00:00Z', 'document', 'l1'), sr('d2', '2026-11-22T03:00:00Z', 'document', 'l2')]

@@ -29,6 +29,8 @@
  *   W21 (D-691) 잠깐 끊김 — 보고서 · 추천 판이 사라지지 않고 '읽지 못했어요 · [다시 읽기]' → 돌아오면 다시 · 고객 화면 오류 글은 한국어(영어 원문 0)
  *   W22 (D-691) 고객 화면 390 — 홈 · 결과 탭 · 보고서 옆 넘침 0 · 대표 '고객 화면 보기' 390
  *   W7d~j (D-976) 문의 = 상담신청함 카드 + 탭의 문의 · 이틀째 → 오늘 '문의 … 답 전' 맨 앞 → [열기] 답변 칸 · 둘째 계정 문의도 탭에 · 답변 → 카드 같이 닫힘 · [답변 없이 완료] → 문의 해결 · 카드 닫힘
+ *   W7s~v (D-977) 요청한 서류 4일째 안 올림 · 부탁한 일 기한 2일 지남 → 오늘 줄 → 그 서류 줄 · 고객이 올리고 끝내면 빠짐
+ *   W7k~r (D-977) 서류 요청 → 고객이 올림 = 상담신청함 카드 + 탭의 서류 · 이틀째 → 오늘 '올린 서류 … 확인 전' 맨 앞 → [열기] 그 서류 줄 · 카드 [확인하러 가기] · [처리 완료] 한 번 더 묻기 · [확인 완료] → 카드 같이 닫힘 · 둘째 계정이 올린 서류도 탭에
  *   W13 JS 오류 0(두 앱)
  *
  *   node e2e/growth-portal.mjs [스크린샷 폴더]   (pg_ctlcluster 16 main start 먼저 · 홈페이지 저장소 ../mirae-ai-lab-homepage)
@@ -410,6 +412,102 @@ try {
   check('W7j [답변 없이 완료] → 문의 해결(서버 · 답변 글 없음 · 해결한 때) · 카드 처리 완료 — 두 곳이 같이 · 답을 기다리는 문의 0',
     sql(`select status || '|' || coalesce(answer, '') || '|' || (resolved_at is not null)::text from public.portal_requests where id = '${QA2}'`) === 'resolved||true' && cardOf(QA2) === 'resolved|growth-a|true' && sql(`select count(*) from public.portal_requests where status = 'open'`) === '0',
     { q2: cardOf(QA2) })
+  // ---------- W7k~W7p (D-977) 고객이 올린 서류 → 확인 → 상담신청함 카드가 같이 닫힘 ----------
+  const docCardOf = (did) => sql(`select status || '|' || coalesce(operations_client_id, '') || '|' || (handled_at is not null)::text from public.customer_events where source_type = 'portal_document' and source_id like '${did}:%'`)
+  await osGo(op, '/ops/clients/growth-a?tab=portal')
+  await op.getByRole('button', { name: '서류 요청', exact: true }).click()
+  await op.getByLabel('고객에게 보일 이름').fill('2025년 재무제표(통합시험)')
+  await op.getByRole('button', { name: '요청', exact: true }).click()
+  await op.waitForTimeout(1200)
+  const DOC1 = sql(`select id from public.portal_documents where title = '2025년 재무제표(통합시험)' limit 1`)
+  check("W7k 서류 요청 → 서버에 요청함 한 줄 · 탭의 서류 줄 '요청함' · 아직 카드 없음", DOC1.length === 36 && sql(`select status from public.portal_documents where id = '${DOC1}'`) === 'requested' && ((await op.locator(`#portal-doc-${DOC1}`).getByTestId('portal-doc-state').innerText().catch(() => '')) ?? '').trim() === '요청함' && docCardOf(DOC1) === '', DOC1)
+  // 고객이 이틀 전에 올린 것처럼(고객이 올리면 서버 트리거가 상담신청함 카드를 만든다)
+  sql(`update public.portal_documents set source = 'customer', visibility = 'customer_uploaded', status = 'uploaded', file_name = '재무제표.pdf', storage_path = 'demo/portal/it-doc1.pdf', uploaded_at = now() - interval '2 days' where id = '${DOC1}'`)
+  check('W7l 고객이 올리면 상담신청함 카드로도 들어옴(열림 · 이 업체로 이어짐)', ['new|growth-a|false', 'linked|growth-a|false'].includes(docCardOf(DOC1)), docCardOf(DOC1))
+  await osGo(op, '/')
+  const chipD = op.getByTestId('today-portal-open')
+  await chipD.waitFor({ timeout: 10000 }).catch(() => {})
+  let docRows = []
+  if (await chipD.count()) {
+    await chipD.click()
+    await op.getByTestId('today-portal-sheet').waitFor({ timeout: 5000 }).catch(() => {})
+    docRows = await op.getByTestId('today-portal-row').evaluateAll((els) => els.map((e) => `${e.getAttribute('data-rule')}|${e.textContent}`))
+  }
+  check("W7m 오늘 '고객 화면 챙길 것' 맨 앞 — '한빛정밀 · 올린 서류 … 2일째 확인 전 — 확인해 주세요'(답 기다리는 문의는 0)", (docRows[0] ?? '').startsWith('doc_review|') && docRows[0].includes('한빛정밀') && docRows[0].includes('2일째 확인 전') && docRows.filter((r) => r.startsWith('doc_review|')).length === 1 && !docRows.some((r) => r.startsWith('request_open|')), docRows)
+  await op.waitForTimeout(500)
+  await shot(op, 'os-02d-today-doc')
+  await op.locator('[data-testid="today-portal-row"][data-rule="doc_review"]').getByTestId('today-portal-go').click()
+  const docFocus = op.locator('[data-testid="portal-doc"][data-focus="1"]')
+  await docFocus.waitFor({ timeout: 10000 }).catch(() => {})
+  await op.waitForTimeout(400)
+  check("W7n [열기] → 그 업체 고객 플랫폼 탭의 그 서류 줄로(강조 · '확인 전 · 2일째' · 주소 값 지움)", (await docFocus.count()) === 1 && (await docFocus.getAttribute('id')) === `portal-doc-${DOC1}` && ((await docFocus.getByTestId('portal-doc-state').innerText()) ?? '').includes('2일째') && !op.url().includes('pdoc='), op.url())
+  await osGo(op, '/ops/inbox')
+  const cardD1 = op.locator('article').filter({ hasText: '2025년 재무제표(통합시험)' }).first()
+  await cardD1.waitFor({ timeout: 10000 }).catch(() => {})
+  const tglD = cardD1.getByTestId('event-toggle')
+  if ((await tglD.count()) && (await tglD.getAttribute('aria-expanded')) !== 'true') await tglD.click()
+  await cardD1.getByTestId('event-answer-go').waitFor({ timeout: 8000 }).catch(() => {})
+  const dHref = (await cardD1.getByTestId('event-answer-go').getAttribute('href').catch(() => '')) ?? ''
+  await cardD1.getByTestId('event-resolve').click()
+  await cardD1.getByTestId('event-close-ask').waitFor({ timeout: 5000 }).catch(() => {})
+  check("W7o 상담신청함 서류 카드 — [확인하러 가기](그 서류 주소) · [처리 완료] 는 바로 닫히지 않고 '아직 확인 전이에요'", dHref.includes('/ops/clients/growth-a') && dHref.includes(`pdoc=${DOC1}`) && ((await cardD1.getByTestId('event-close-ask').innerText().catch(() => '')) ?? '').includes('아직 확인 전이에요') && ['new|growth-a|false', 'linked|growth-a|false'].includes(docCardOf(DOC1)), { dHref, card: docCardOf(DOC1) })
+  await shot(op, 'os-02e-inbox-doc')
+  await cardD1.getByTestId('event-close-ask').getByRole('link', { name: '확인하러 가기' }).click()
+  await docFocus.waitFor({ timeout: 10000 }).catch(() => {})
+  await docFocus.getByTestId('portal-doc-verify').click()
+  await op.waitForFunction((id) => document.getElementById(`portal-doc-${id}`)?.getAttribute('data-status') === 'verified', DOC1, { timeout: 10000 }).catch(() => {})
+  check('W7p [확인 완료] → 서버 확인 완료(확인한 때) · 상담신청함 서류 카드도 처리 완료(닫은 때) — 두 곳이 같이', sql(`select status || '|' || (verified_at is not null)::text from public.portal_documents where id = '${DOC1}'`) === 'verified|true' && docCardOf(DOC1) === 'resolved|growth-a|true', { card: docCardOf(DOC1) })
+  // 둘째 계정(A2)이 요청 없이 올린 서류 — 넣는 순간 카드가 오고, 탭에서 보이고 확인할 수 있어야 한다
+  const DOC2 = sql(`insert into public.portal_documents (workspace_id, portal_client_link_id, operations_client_id, document_type, title, storage_path, file_name, source, visibility, status, uploaded_at) select workspace_id, id, operations_client_id, 'other', '주주명부(통합시험)', 'demo/portal/it-doc2.pdf', '주주명부.pdf', 'customer', 'customer_uploaded', 'uploaded', now() from public.portal_client_links where id = '${LA2}' returning id`)
+  await osGo(op, `/ops/clients/growth-a?tab=portal&pdoc=${DOC2}`)
+  const rowD2 = op.locator(`#portal-doc-${DOC2}`)
+  await rowD2.waitFor({ timeout: 10000 }).catch(() => {})
+  const whoD2 = ((await rowD2.getByTestId('portal-doc-who').innerText().catch(() => '')) ?? '')
+  check('W7q 둘째 계정(A2)이 올린 서류도 이 탭에 — 예전에는 첫 계정 것만 읽었다 · 누가 올렸는지(계정 이메일) · 그 줄로 바로', (await rowD2.count()) === 1 && (await rowD2.getAttribute('data-focus')) === '1' && whoD2.includes(CA2.email) && ['new|growth-a|false', 'linked|growth-a|false'].includes(docCardOf(DOC2)), whoD2)
+  await rowD2.getByTestId('portal-doc-verify').click()
+  await op.waitForFunction((id) => document.getElementById(`portal-doc-${id}`)?.getAttribute('data-status') === 'verified', DOC2, { timeout: 10000 }).catch(() => {})
+  check('W7r 그 서류도 확인 완료 → 카드 닫힘 · 확인 전 서류 0 · 열린 서류 카드 0', sql(`select status from public.portal_documents where id = '${DOC2}'`) === 'verified' && docCardOf(DOC2) === 'resolved|growth-a|true' && sql(`select count(*) from public.portal_documents where status = 'uploaded'`) === '0' && sql(`select count(*) from public.customer_events where source_type = 'portal_document' and status in ('new', 'linked', 'in_progress')`) === '0')
+
+  // ---------- W7s~W7u (D-977) 우리가 고객을 기다리는 일 — 요청한 서류를 나흘째 안 올림 · 부탁한 일의 기한이 이틀 지남 → 오늘 줄(읽기만) ----------
+  const DOC3 = sql(`insert into public.portal_documents (workspace_id, portal_client_link_id, operations_client_id, document_type, title, source, visibility, status, requested_at) select workspace_id, id, operations_client_id, 'other', '임대차계약서(통합시험)', 'internal', 'internal_only', 'requested', now() - interval '4 days' from public.portal_client_links where id = '${LA1}' returning id`)
+  const UPD3 = sql(`insert into public.portal_updates (workspace_id, portal_client_link_id, category, title, body, status, customer_action_required, customer_action_label, due_date, published_at) select workspace_id, id, 'notice', '참여 신청서 서명 부탁(통합시험)', '', 'published', true, '참여 신청서 서명', (now() at time zone 'Asia/Seoul')::date - 2, now() - interval '5 days' from public.portal_client_links where id = '${LA1}' returning id`)
+  const todayRows = async () => {
+    await osGo(op, '/')
+    const chip = op.getByTestId('today-portal-open')
+    await chip.waitFor({ timeout: 10000 }).catch(() => {})
+    if (!(await chip.count())) return []
+    await chip.click()
+    await op.getByTestId('today-portal-sheet').waitFor({ timeout: 5000 }).catch(() => {})
+    const more = op.getByRole('button', { name: /건 더 보기$/ })
+    if (await more.count()) await more.first().click().catch(() => {})
+    return op.getByTestId('today-portal-row').evaluateAll((els) => els.map((e) => `${e.getAttribute('data-rule')}|${e.textContent}`))
+  }
+  const waitRows = await todayRows()
+  const rowWait = waitRows.find((r) => r.startsWith('doc_waiting|')) ?? ''
+  const rowLate = waitRows.find((r) => r.startsWith('action_overdue|')) ?? ''
+  check("W7s 오늘 줄 — '요청한 서류 '임대차계약서(통합시험)' 4일째 안 올리셨어요 — 안내 문구를 다시 보내 보세요' · '부탁한 일 '참여 신청서 서명' 기한(M/D)이 2일 지났어요 — 다시 안내해 보세요'(한빛정밀 · 고객이 기다리는 줄 0)",
+    DOC3.length === 36 && UPD3.length === 36 && rowWait.includes('한빛정밀') && rowWait.includes("'임대차계약서(통합시험)'") && rowWait.includes('4일째 안 올리셨어요') &&
+    rowLate.includes('한빛정밀') && rowLate.includes("'참여 신청서 서명'") && /기한\(\d{1,2}\/\d{1,2}\)이 2일 지났어요/.test(rowLate) && waitRows.filter((r) => r.startsWith('request_open|') || r.startsWith('doc_review|')).length === 0, waitRows)
+  await op.locator('[data-testid="today-portal-row"][data-rule="doc_waiting"]').getByTestId('today-portal-go').click()
+  const waitFocus = op.locator('[data-testid="portal-doc"][data-focus="1"]')
+  await waitFocus.waitFor({ timeout: 10000 }).catch(() => {})
+  await op.waitForTimeout(400)
+  const tabRules = await op.getByTestId('portal-followup').evaluateAll((els) => els.map((e) => e.getAttribute('data-rule')))
+  check("W7t [열기] → 그 서류 줄('요청함 · 4일째') · 탭의 챙길 것에도 같은 두 줄 · [안내 문구] 단추가 있음(복사만 — 보내지 않음)",
+    (await waitFocus.getAttribute('id').catch(() => '')) === `portal-doc-${DOC3}` && ((await waitFocus.getByTestId('portal-doc-state').innerText().catch(() => '')) ?? '').trim() === '요청함 · 4일째' &&
+    tabRules.includes('doc_waiting') && tabRules.includes('action_overdue') && (await op.getByTestId('portal-doc-nudge').count()) === 1, tabRules)
+  // 고객이 올리고(서버가 카드를 만든다) 조치를 끝내면 두 줄이 빠진다 — 올린 서류는 오늘 올린 것이라 내일부터 '확인 전' 줄
+  sql(`update public.portal_documents set source = 'customer', visibility = 'customer_uploaded', status = 'uploaded', file_name = '임대차계약서.pdf', storage_path = 'demo/portal/it-doc3.pdf', uploaded_at = now() where id = '${DOC3}'`)
+  sql(`update public.portal_updates set customer_completed_at = now() where id = '${UPD3}'`)
+  const afterRows = await todayRows()
+  check('W7u 고객이 올리고 · 조치를 끝내면 두 줄이 빠짐(올린 서류는 오늘 것이라 아직 줄 없음 · 상담신청함 카드로는 들어옴)',
+    afterRows.filter((r) => r.startsWith('doc_waiting|') || r.startsWith('action_overdue|') || r.startsWith('doc_review|')).length === 0 && ['new|growth-a|false', 'linked|growth-a|false'].includes(docCardOf(DOC3)), afterRows)
+  // 뒤 단계에 남기지 않는다 — 탭에서 확인 완료(카드도 같이 닫힘)
+  await osGo(op, `/ops/clients/growth-a?tab=portal&pdoc=${DOC3}`)
+  await op.locator(`#portal-doc-${DOC3}`).getByTestId('portal-doc-verify').click()
+  await op.waitForFunction((id) => document.getElementById(`portal-doc-${id}`)?.getAttribute('data-status') === 'verified', DOC3, { timeout: 10000 }).catch(() => {})
+  check('W7v 그 서류도 확인 완료 → 카드 닫힘 · 확인 전 서류 0 · 열린 서류 카드 0', sql(`select status from public.portal_documents where id = '${DOC3}'`) === 'verified' && docCardOf(DOC3) === 'resolved|growth-a|true' && sql(`select count(*) from public.portal_documents where status = 'uploaded'`) === '0' && sql(`select count(*) from public.customer_events where source_type = 'portal_document' and status in ('new','linked','in_progress')`) === '0')
+
   // 다음 단계(W8 정정)는 고객 플랫폼 탭에서 이어진다
   await osGo(op, '/ops/clients/growth-a?tab=portal')
   await op.getByTestId('report-row').first().waitFor({ timeout: 10000 })

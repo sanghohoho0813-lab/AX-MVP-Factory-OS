@@ -19,8 +19,10 @@ import type { ClientOpsRecord, ServiceKey } from '../types/clientOps'
 import { isGrantBookmark } from '../types/clientOps'
 import { SERVICES, SERVICE_STATUS_LABEL } from '../content/clientOpsCatalog'
 import { buildClientReport, reportFrom, wonShort } from './clientReport'
-import { documentsWithExpiry } from './clientOpsAlerts'
+import { documentStatus, documentsWithExpiry } from './clientOpsAlerts'
+import { documentMetaOf } from './clientOpsDocuments'
 import { localDateOf } from '../lib/appClock'
+import { josa } from '../lib/josa'
 import { RENEWAL_AFTER, RENEWAL_AHEAD, renewalWhen, termStart } from './contractRenewal'
 
 export type PortalReportKind = 'consult_summary' | 'progress' | 'interim' | 'final' | 'monthly' | 'annual'
@@ -428,7 +430,93 @@ export function portalUsage(input: { links: readonly PortalLinkLite[]; homeSeen:
   return { state: daysBetween(last, today) >= DORMANT_DAYS ? 'dormant' : 'active', lastVisit: last, firstVisit: first }
 }
 
-export type PortalFollowRule = 'invite_pending' | 'first_visit' | 'report_unseen' | 'result_unseen' | 'report_gap' | 'monthly_review' | 'renewal_report' | 'dormant' | 'reco_interest' | 'request_open'
+export type PortalFollowRule =
+  | 'invite_pending'
+  | 'first_visit'
+  | 'report_unseen'
+  | 'result_unseen'
+  | 'report_gap'
+  | 'monthly_review'
+  | 'renewal_report'
+  | 'dormant'
+  | 'reco_interest'
+  | 'request_open'
+  | 'doc_review'
+  | 'doc_waiting'
+  | 'action_overdue'
+
+/** D-977 고객이 올린 서류를 며칠째 확인 안 했으면 챙길지(올린 날은 상담신청함이 알린다 — 다음 날부터 여기에도) */
+export const DOC_REVIEW_WAIT_DAYS = 1
+/** D-977 요청한 서류를 고객이 며칠째 안 올리면 챙길지(카톡 서류 요청의 '3일 뒤 받았는지 확인' 과 같은 날 수) */
+export const DOC_UPLOAD_WAIT_DAYS = 3
+/**
+ * 요청한 서류를 이 날 수 넘게 안 올리면 오늘 줄에서는 내린다(탭의 서류 줄에는 날 수가 그대로 남는다).
+ * 고객 화면의 서류 요청은 내부에서 거둘 길이 없어서(거두는 단추 = 상태 뜻이 바뀌는 일 — 대표 결정), 끝없이 날 수만 느는 줄이 되지 않게.
+ */
+export const DOC_UPLOAD_MAX_DAYS = 30
+
+/** D-977 고객 화면으로 주고받는 서류 가운데 아직 안 끝난 것 — 후속 규칙에 쓰는 칸만 */
+export interface PendingDocLite {
+  id: string
+  linkId: string
+  title: string
+  /** requested = 요청함(고객이 안 올림) · rejected = 다시 요청함 · uploaded = 고객이 올림(내부 확인 전) */
+  status: 'requested' | 'rejected' | 'uploaded'
+  requestedAt: string | null
+  uploadedAt: string | null
+  updatedAt: string
+  /** 서류 종류(내부 서류함 칸의 열쇠와 같은 값 · '기타' 같은 값이면 서류함과 견주지 않는다) */
+  documentType?: string
+}
+
+/**
+ * 내부 서류함에 **지금 쓸 수 있는** 서류가 있는 종류(종류 → 그 칸의 이름) — 받았고 · 만료되지 않았고 · 곧 만료도 아닌 칸.
+ * 고객이 카톡 · 올리기 링크로 보내 이미 서류함에 있는데 고객 화면 요청만 '요청함' 으로 남은 경우를 가린다.
+ * (유효기간이 끝나 가서 새로 요청한 서류는 여기에 안 들어간다 — 그 요청은 계속 챙긴다.)
+ */
+export function heldDocTypes(record: Pick<ClientOpsRecord, 'documents' | 'customDocuments'>, today: string): Map<string, string> {
+  const out = new Map<string, string>()
+  for (const [key, state] of Object.entries(record.documents ?? {})) {
+    if (!state?.received) continue
+    const meta = documentMetaOf(record, key)
+    const v = documentStatus(key, state, today, meta)
+    if (v.usable && !v.expiringSoon) out.set(key, meta.label)
+  }
+  return out
+}
+
+/**
+ * 이 요청의 서류가 이미 서류함에 있다고 볼 수 있는지 — 종류가 같고 **요청 이름이 그 칸의 이름 그대로**일 때만.
+ * 요청 창은 종류를 그대로 둔 채 이름만 바꿔 적을 수 있다('사업자등록증' 종류로 '2025년 재무제표' 를 요청) — 이름이 다르면 종류를 믿지 않는다(챙길 것을 숨기지 않는 쪽으로).
+ */
+export function isHeldDoc(d: Pick<PendingDocLite, 'documentType' | 'title'>, held?: ReadonlyMap<string, string>): boolean {
+  if (!d.documentType || !held) return false
+  const label = held.get(d.documentType)
+  return label !== undefined && label.trim() === d.title.trim()
+}
+
+/**
+ * 고객이 아직 안 올려 우리가 기다리는 서류 — 요청함 · 다시 요청함 가운데 **지금 고객 화면을 쓰는 계정(활성 연결)** 것이고
+ * 내부 서류함에 쓸 수 있는 같은 서류가 없는 것. 오늘 줄(`doc_waiting`)과 탭의 [안내 문구] 가 같이 쓴다.
+ */
+export function waitingPortalDocs<T extends Pick<PendingDocLite, 'linkId' | 'status' | 'documentType' | 'title'>>(
+  docs: readonly T[],
+  activeLinkIds: ReadonlySet<string>,
+  held?: ReadonlyMap<string, string>,
+): T[] {
+  return docs.filter((d) => (d.status === 'requested' || d.status === 'rejected') && activeLinkIds.has(d.linkId) && !isHeldDoc(d, held))
+}
+
+/** D-977 고객에게 부탁한 조치(공개한 업데이트 · 조치 필요 · 아직 완료 안 함) — 후속 규칙에 쓰는 칸만 */
+export interface PendingActionLite {
+  id: string
+  linkId: string
+  /** 고객 화면에 보이는 단추 글(없으면 제목) */
+  label: string
+  title: string
+  /** YYYY-MM-DD(없으면 '' — 기한을 안 정한 부탁은 알리지 않는다) */
+  dueDate: string
+}
 
 /** D-976 고객이 보낸 문의에 며칠째 답이 없으면 챙길지(온 날은 상담신청함이 알린다 — 다음 날부터 여기에도) */
 export const REQUEST_WAIT_DAYS = 1
@@ -504,6 +592,11 @@ export function portalFollowUps(
     resultsSince?: string | null
     /** D-976 이 업체 계정들이 보낸 문의 가운데 아직 답을 안 한 것(못 읽었으면 없음 — 이 규칙만 건너뛴다) */
     openRequests?: readonly OpenRequestLite[]
+    /** D-977 이 업체와 고객 화면으로 주고받는 서류 가운데 안 끝난 것 · 부탁한 조치 가운데 안 끝난 것(못 읽었으면 없음 — 그 규칙만 건너뛴다) */
+    pendingDocs?: readonly PendingDocLite[]
+    pendingActions?: readonly PendingActionLite[]
+    /** D-977 내부 서류함에 쓸 수 있는 서류가 있는 종류(`heldDocTypes`) — 그 서류의 요청은 '안 올리셨어요' 로 세지 않는다 */
+    heldDocTypes?: ReadonlyMap<string, string>
   },
   today: string,
 ): PortalFollowUp[] {
@@ -535,6 +628,69 @@ export function portalFollowUps(
   if (invited && input.links.length === 0) {
     const n = daysBetween(invited, today)
     if (n >= INVITE_WAIT_DAYS) out.push({ key: `${input.clientId}:invite:${invited}`, rule: 'invite_pending', clientId: input.clientId, days: n, text: `가입 안내 ${n}일째 — 가입하셨는지 여쭤 보세요` })
+  }
+  const short = (t: string) => {
+    const x = t.trim()
+    return x.length > 18 ? `${x.slice(0, 18).trimEnd()}…` : x
+  }
+  // D-977 고객이 올린 서류를 아직 확인 안 함 — 고객은 할 일을 했고 고객 화면에는 '확인 중' 으로 남아 있다. 어느 계정이 올렸든(멈춘 · 끊은 연결이어도) 센다 · 한 업체 한 줄
+  const uploaded = (input.pendingDocs ?? [])
+    .filter((d) => d.status === 'uploaded' && dayOf(d.uploadedAt ?? d.updatedAt))
+    .map((d) => ({ ...d, age: daysBetween(dayOf(d.uploadedAt ?? d.updatedAt), today) }))
+    .sort((a, b) => b.age - a.age || a.id.localeCompare(b.id))
+  // 줄은 하루 넘은 것이 있을 때만 뜨고, 개수는 확인 전인 것 전부(오늘 올린 것도 — 실제 확인할 수와 같게)
+  if (uploaded.length && uploaded[0].age >= DOC_REVIEW_WAIT_DAYS) {
+    const top = uploaded[0]
+    const name = short(top.title)
+    out.push({
+      key: `${input.clientId}:docreview:${top.id}`,
+      rule: 'doc_review',
+      clientId: input.clientId,
+      days: top.age,
+      ref: top.id,
+      text: uploaded.length === 1 ? `올린 서류${name ? ` '${name}'` : ''} ${top.age}일째 확인 전 — 확인해 주세요` : `올린 서류 ${uploaded.length}개 확인 전(가장 오래된 것 ${top.age}일째) — 확인해 주세요`,
+    })
+  }
+  // D-977 요청한 서류를 고객이 안 올림 — 지금 고객 화면을 쓰는 계정(활성 연결)에 요청한 것 · 3일째부터 · 한 업체 한 줄.
+  //   다시 요청한 서류는 다시 요청한 날부터 센다. 저절로 보내지 않는다 — 열어서 안내 문구를 보낸다.
+  if (active.length) {
+    const activeIds = new Set(active.map((l) => l.id))
+    const waiting = waitingPortalDocs(input.pendingDocs ?? [], activeIds, input.heldDocTypes)
+      .map((d) => ({ ...d, since: dayOf(d.status === 'rejected' ? d.updatedAt : (d.requestedAt ?? d.updatedAt)) }))
+      .filter((d) => d.since)
+      .map((d) => ({ ...d, age: daysBetween(d.since, today) }))
+      .sort((a, b) => b.age - a.age || a.id.localeCompare(b.id))
+    // 줄은 3일째 ~ 30일째인 것이 있을 때만 뜨고(그보다 오래된 것만 남으면 탭에만), 개수는 안 올린 것 전부([안내 문구] 가 적는 수와 같게)
+    const due = waiting.filter((d) => d.age >= DOC_UPLOAD_WAIT_DAYS && d.age <= DOC_UPLOAD_MAX_DAYS)
+    if (due.length) {
+      const top = due[0]
+      const name = short(top.title)
+      out.push({
+        key: `${input.clientId}:docwait:${top.id}`,
+        rule: 'doc_waiting',
+        clientId: input.clientId,
+        days: top.age,
+        ref: top.id,
+        text: waiting.length === 1 ? `요청한 서류${name ? ` '${name}'` : ''} ${top.age}일째 안 올리셨어요 — 안내 문구를 다시 보내 보세요` : `요청한 서류 ${waiting.length}개를 안 올리셨어요(가장 오래된 것 ${waiting[0].age}일째) — 안내 문구를 다시 보내 보세요`,
+      })
+    }
+    // D-977 부탁한 조치의 기한이 지남 — 기한을 적은 것만 · 활성 연결 · 한 업체 한 줄(가장 많이 지난 것으로)
+    const late = (input.pendingActions ?? [])
+      .filter((a) => activeIds.has(a.linkId) && DAY.test(a.dueDate.slice(0, 10)))
+      .map((a) => ({ ...a, due: a.dueDate.slice(0, 10), over: daysBetween(a.dueDate.slice(0, 10), today) }))
+      .filter((a) => a.over >= 1)
+      .sort((a, b) => b.over - a.over || a.id.localeCompare(b.id))
+    if (late.length) {
+      const top = late[0]
+      const name = short(top.label || top.title)
+      out.push({
+        key: `${input.clientId}:action:${top.id}`,
+        rule: 'action_overdue',
+        clientId: input.clientId,
+        days: top.over,
+        text: late.length === 1 ? `부탁한 일${name ? ` '${name}'` : ''} 기한(${md(top.due)})이 ${top.over}일 지났어요 — 다시 안내해 보세요` : `부탁한 일 ${late.length}건의 기한이 지났어요(가장 오래된 것 ${top.over}일) — 다시 안내해 보세요`,
+      })
+    }
   }
   const known = input.visitsKnown !== false
   for (const l of known ? active : []) {
@@ -609,7 +765,8 @@ export function portalFollowUps(
   }
   // D-689 reco_interest(관심 있다고 하신 곳)는 portalRecoRules 가 따로 만들어 맨 앞에 둔다
   //   D-976 답을 기다리는 문의는 그다음 — 고객이 물어 놓고 기다리는 일이 보고서 · 방문보다 먼저다
-  const order: Record<PortalFollowRule, number> = { reco_interest: -2, request_open: -1, report_unseen: 0, result_unseen: 1, renewal_report: 2, report_gap: 3, monthly_review: 4, first_visit: 5, invite_pending: 6, dormant: 7 }
+  //   D-977 고객이 올려 놓고 기다리는 서류 → 우리가 기다리는 것(안 올린 서류 · 기한 지난 부탁) → 보고서 · 방문 차례
+  const order: Record<PortalFollowRule, number> = { reco_interest: -5, request_open: -4, doc_review: -3, doc_waiting: -2, action_overdue: -1, report_unseen: 0, result_unseen: 1, renewal_report: 2, report_gap: 3, monthly_review: 4, first_visit: 5, invite_pending: 6, dormant: 7 }
   // 재계약 줄은 끝나는 날이 가까운 것(남은 날이 적은 것)이 먼저 · 그 밖은 오래된 것이 먼저
   return out.sort((a, b) => order[a.rule] - order[b.rule] || (a.rule === 'renewal_report' ? a.days - b.days : b.days - a.days))
 }
@@ -639,6 +796,25 @@ export function newResultIds(
 export function hasActiveWork(record: Pick<ClientOpsRecord, 'services' | 'archivedAt'>): boolean {
   if (record.archivedAt) return false
   return Object.values(record.services).some((s) => s && (s.status === 'in_progress' || s.status === 'waiting_client'))
+}
+
+/**
+ * D-977 요청한 서류를 아직 안 올린 고객에게 보낼 안내 문구 — 고객 전용 페이지의 '해야 할 일' 로 안내한다.
+ * 서류 이름과 주소만(내부 id · 금액 · 업무 내용 0). 저절로 보내지 않는다 — 복사해서 사람이 보낸다.
+ * 아는 것만 적는다 — '못 받았다' 가 아니라 '고객 전용 페이지에 아직 올라오지 않았다'(다른 길로 보냈을 수 있다).
+ */
+export function portalDocNudgeText(opts: { who: string; titles: readonly string[]; url: string }): string {
+  const titles = opts.titles.map((t) => t.trim()).filter(Boolean)
+  return [
+    `안녕하세요, ${opts.who}.`,
+    titles.length === 1 ? `요청드린 서류 ${josa(`'${titles[0]}'`, '이/가')} 고객 전용 페이지에 아직 올라오지 않아 다시 안내드려요.` : `요청드린 서류 ${titles.length}가지가 고객 전용 페이지에 아직 올라오지 않아 다시 안내드려요.`,
+    ...(titles.length > 1 ? titles.map((t) => `· ${t}`) : []),
+    '',
+    "아래 고객 전용 페이지에 로그인하신 뒤 '해야 할 일' 에서 올려 주시면 됩니다.",
+    opts.url,
+    '',
+    '감사합니다.',
+  ].join('\n')
 }
 
 /** 가입 안내 문구 — 홈페이지 가입 주소 · 가입 뒤 이 이메일을 알려 달라는 한 줄(내부 id · 업무 내용 0) */

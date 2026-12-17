@@ -12,9 +12,12 @@
  *   A8 오늘 '상담신청' 칸의 문의 카드에도 [답변하러 가기]
  *   A9 연결 계정이 둘이면 둘째 계정의 문의도 이 탭에 · 누가 보냈는지 · 답하면 그 카드만 닫힘
  *   A9c 끊은 연결의 문의도 탭에('끊은 연결') · A9d 탭 아래 카드 [답변 없이 완료] 는 쓰다 만 글을 내보내지 않음 · A9e 없는 문의 주소는 한 줄 알림
- *   A10 문의가 아닌 카드(견본 요청 · 주문 · 서류 올림 · 상담 신청)는 예전 그대로([처리 완료] 한 번에 · [답변하러 가기] 없음)
+ *   A10 문의도 올린 서류도 아닌 카드(견본 요청 · 주문 · 상담 신청 · 견본 '서류 올림')는 예전 그대로([처리 완료] 한 번에 · 주 단추 없음) — 고객 화면에서 올린 서류 카드는 B4
  *   A11 390 — 카드 · 묻는 줄 · 문의 줄 넘침 0 · 단추 40px 이상
  *   A11c 답 없는 문의 카드 [보류] = 카드만 보류 · 문의는 답변 대기 그대로
+ *   B (D-977) 고객이 올린 서류: B1 서류 요청 → 요청함 · [안내 문구] / B2 나흘째 안 올림 → 줄 · 챙길 것 / B3 올림 → 확인 전 · 서류 카드 · 이틀째 줄 / B9 부탁한 일 기한 넘김 줄 / B10 독촉하지 않을 것(서류함에 있음 · 끊은 계정) · 공유 범위
+ *     B4 서류 카드 [확인하러 가기] · [처리 완료] 한 번 더 묻기 / B5 그 서류 줄(강조) → [확인 완료] = 카드 같이 닫힘 / B6 [다시 요청] 도 카드 닫힘 · [카드만 닫기] 는 서류 그대로
+ *     B7 없는 서류 주소 알림 / B8 390
  *   A12 JS 오류 0
  */
 import { mkdirSync } from 'node:fs'
@@ -273,7 +276,7 @@ const pt = plain.getByTestId('event-toggle')
 if ((await pt.count()) && (await pt.getAttribute('aria-expanded')) !== 'true') await pt.click()
 await page.waitForTimeout(300)
 const plainGo = await plain.getByTestId('event-answer-go').count()
-// 열린 카드를 모두 펴고 센다 — [답변하러 가기] 는 답 없는 문의 카드(Q3)에만(견본 요청 · 주문 · 서류 올림 카드에는 없다)
+// 열린 카드를 모두 펴고 센다 — [답변하러 가기] 는 답 없는 문의 카드(Q3)에만(견본 요청 · 주문 · 견본 '서류 올림' 카드에는 없다 — 이때는 고객 화면에서 올린 서류가 아직 없다)
 for (const t of await page.getByTestId('event-toggle').all()) if ((await t.getAttribute('aria-expanded')) !== 'true') await t.click()
 await page.waitForTimeout(300)
 const allGo = await page.getByTestId('event-answer-go').evaluateAll((els) => els.map((e) => e.getAttribute('href')))
@@ -320,7 +323,231 @@ await page.waitForTimeout(700)
 const hold = { card: (await askCards(page)).find((e) => e.sourceId === Q3)?.status, req: (await read(page, K.req)).find((r) => r.id === Q3)?.status }
 check("A11c 답 없는 문의 카드 [보류] — 카드만 보류 · 문의는 '답변 대기' 그대로(다음 날 오늘 줄이 다시 알린다 — 조용히 닫지 않음)", hold.card === 'ignored' && hold.req === 'open', hold)
 
+// ================= B. 고객이 올린 서류(D-977) — 확인도 한 길로 =================
+const KD = 'axmvp.v1.portal_documents'
+const docCards = async (p) => (await read(p, K.ev)).filter((e) => e.sourceType === 'portal_document')
+const TITLE = '2025년 재무제표(시험)'
+await ctx.grantPermissions(['clipboard-read', 'clipboard-write'])
+// B1 서류 요청 → 요청함 · 안내 문구
+await openPortal()
+await page.getByRole('button', { name: '서류 요청', exact: true }).click()
+await page.getByLabel('고객에게 보일 이름').fill(TITLE)
+await page.getByRole('button', { name: '요청', exact: true }).click()
+await page.waitForTimeout(700)
+const D1 = (await read(page, KD)).find((d) => d.title === TITLE)?.id ?? ''
+const rowD1 = page.locator(`#portal-doc-${D1}`)
+const st1 = (await rowD1.getByTestId('portal-doc-state').innerText().catch(() => '')).trim()
+await page.getByTestId('portal-doc-nudge').click()
+await page.waitForTimeout(400)
+const nudge = await page.evaluate(() => navigator.clipboard.readText()).catch(() => '')
+check("B1 서류 요청 → 서류 줄 '요청함' · [안내 문구] = 서류 이름 · 고객 전용 페이지 주소 · '해야 할 일'(금액 · 내부 id 0 · 저절로 보내지 않음)", (await rowD1.getAttribute('data-status')) === 'requested' && st1 === '요청함' && nudge.includes(`'${TITLE}'`) && nudge.includes("'해야 할 일'") && /https?:\/\//.test(nudge) && !nudge.includes(D1) && !/을\(를\)/.test(nudge), { st1, nudge: nudge.slice(0, 160) })
+// B2 나흘째 안 올림 → 줄 · 챙길 것
+await page.evaluate(({ KD, id }) => {
+  const back = new Date(Date.now() - 4 * 86_400_000).toISOString()
+  const ds = JSON.parse(localStorage.getItem(KD))
+  for (const d of ds) if (d.id === id) { d.requestedAt = back; d.updatedAt = back }
+  localStorage.setItem(KD, JSON.stringify(ds))
+}, { KD, id: D1 })
+await openPortal()
+const st2 = (await page.locator(`#portal-doc-${D1} [data-testid="portal-doc-state"]`).innerText().catch(() => '')).trim()
+const fus2 = await page.getByTestId('portal-followup').evaluateAll((els) => els.map((e) => `${e.getAttribute('data-rule')}|${e.textContent}`))
+check("B2 나흘째 안 올린 서류 — 줄 '요청함 · 4일째' · 챙길 것 '요청한 서류 … 4일째 안 올리셨어요 — 안내 문구를 다시 보내 보세요'", st2 === '요청함 · 4일째' && fus2.some((f) => f.startsWith('doc_waiting|') && f.includes(TITLE.slice(0, 10)) && f.includes('4일째 안 올리셨어요')), { st2, fus2 })
+// B3 고객이 올림 → 확인 전 · 상담신청함 카드
+await page.locator(`#portal-doc-${D1}`).getByRole('button', { name: /고객 업로드 흉내/ }).click()
+await page.waitForTimeout(700)
+const cardsB3 = (await docCards(page)).filter((e) => e.sourceId.startsWith(`${D1}:`))
+check('B3 고객이 올리면 — 서류 확인 전 · 상담신청함 서류 카드 한 장(열림 · 그 서류 · 이 업체) · 안 올린 서류 줄은 빠짐', (await page.locator(`#portal-doc-${D1}`).getAttribute('data-status')) === 'uploaded' && cardsB3.length === 1 && isOpen(cardsB3[0]) && cardsB3[0].operationsClientId === CLIENT && !(await page.getByTestId('portal-followup').evaluateAll((els) => els.map((e) => e.getAttribute('data-rule')))).includes('doc_waiting'), cardsB3.map((c) => c.status))
+// 이틀 전에 올린 것으로
+await page.evaluate(({ KD, K, id }) => {
+  const back = new Date(Date.now() - 2 * 86_400_000).toISOString()
+  const ds = JSON.parse(localStorage.getItem(KD))
+  for (const d of ds) if (d.id === id) { d.uploadedAt = back; d.updatedAt = back }
+  localStorage.setItem(KD, JSON.stringify(ds))
+  const es = JSON.parse(localStorage.getItem(K.ev))
+  for (const e of es) if (e.sourceType === 'portal_document' && e.sourceId.startsWith(`${id}:`)) e.occurredAt = back
+  localStorage.setItem(K.ev, JSON.stringify(es))
+}, { KD, K, id: D1 })
+await openPortal()
+const st3 = (await page.locator(`#portal-doc-${D1} [data-testid="portal-doc-state"]`).innerText().catch(() => '')).trim()
+const fus3 = await page.getByTestId('portal-followup').evaluateAll((els) => els.map((e) => `${e.getAttribute('data-rule')}|${e.textContent}`))
+check("B3b 이틀째 확인 안 한 서류 — 줄 '확인 전 · 2일째' · 챙길 것 '올린 서류 … 2일째 확인 전 — 확인해 주세요'", st3 === '확인 전 · 2일째' && fus3.some((f) => f.startsWith('doc_review|') && f.includes('2일째 확인 전') && f.includes('확인해 주세요')), { st3, fus3 })
+// B4 상담신청함 서류 카드 — [확인하러 가기] · [처리 완료] 는 한 번 더 묻기 · [카드만 닫기]
+const openDocCard = async (p = page) => {
+  await p.goto(BASE + '/ops/inbox', { waitUntil: 'networkidle' })
+  await p.waitForTimeout(400)
+  const c = p.locator('article').filter({ hasText: TITLE }).first()
+  await c.waitFor({ timeout: 10000 })
+  const tg = c.getByTestId('event-toggle')
+  if ((await tg.count()) && (await tg.getAttribute('aria-expanded')) !== 'true') await tg.click()
+  await p.waitForTimeout(300)
+  return c
+}
+let dcard = await openDocCard()
+const dgo = dcard.getByTestId('event-answer-go')
+await dgo.waitFor({ timeout: 8000 }).catch(() => {})
+const dhref = (await dgo.getAttribute('href').catch(() => '')) ?? ''
+const dgoText = ((await dgo.innerText().catch(() => '')) ?? '').trim()
+check('B4a 서류 카드 — 주 단추 [확인하러 가기] · 그 서류 줄 주소(pdoc)', dgoText === '확인하러 가기' && dhref.includes(`/ops/clients/${CLIENT}`) && dhref.includes('tab=portal') && dhref.includes(`pdoc=${D1}`), { dgoText, dhref })
+await dcard.getByTestId('event-resolve').click()
+const dask = dcard.getByTestId('event-close-ask')
+await dask.waitFor({ timeout: 5000 }).catch(() => {})
+const daskText = (await dask.innerText().catch(() => '')).replace(/\s+/g, ' ')
+check("B4b [처리 완료] → 바로 닫지 않고 '이 서류는 아직 확인 전이에요 — 고객 화면에는 확인 중' + 확인하러 가기 · 카드만 닫기 · 취소 · 서류 · 카드 그대로", daskText.includes('아직 확인 전이에요') && daskText.includes('확인 중') && daskText.includes('확인하러 가기') && daskText.includes('카드만 닫기') && daskText.includes('취소') && isOpen((await docCards(page)).find((e) => e.sourceId.startsWith(`${D1}:`))) && (await read(page, KD)).find((d) => d.id === D1).status === 'uploaded', daskText)
+await shot(page, '6-inbox-doc-ask-1440')
+// B5 [확인하러 가기] → 그 서류 줄 → [확인 완료] → 카드 같이 닫힘
+await dask.getByRole('link', { name: '확인하러 가기' }).click()
+await page.waitForURL(new RegExp(`/ops/clients/${CLIENT}`), { timeout: 10000 })
+const dfocus = page.locator('[data-testid="portal-doc"][data-focus="1"]')
+await dfocus.waitFor({ timeout: 10000 }).catch(() => {})
+await page.waitForTimeout(400)
+const dview = await page.evaluate(() => { const r = document.querySelector('[data-testid="portal-doc"][data-focus="1"]')?.getBoundingClientRect(); return r ? r.top >= 0 && r.bottom <= window.innerHeight : false })
+const dactive = await page.evaluate(() => `${document.activeElement?.tagName ?? ''}|${document.activeElement?.getAttribute('data-testid') ?? ''}`)
+check('B5a [확인하러 가기] → 그 서류 줄이 강조 · 화면 안 · 주소 값(pdoc)은 지움 · 커서는 줄에(단추가 아니다 — Enter 한 번에 확인 완료가 되지 않게)', (await dfocus.count()) === 1 && (await dfocus.getAttribute('id')) === `portal-doc-${D1}` && dview && !page.url().includes('pdoc=') && page.url().includes('tab=portal') && dactive === 'LI|portal-doc', { url: page.url(), dactive })
+await shot(page, '7-portal-doc-1440')
+await dfocus.getByTestId('portal-doc-verify').click()
+await page.waitForTimeout(1000)
+const docB5 = (await read(page, KD)).find((d) => d.id === D1)
+const cardB5 = (await docCards(page)).find((e) => e.sourceId.startsWith(`${D1}:`))
+const tB5 = await toastText(page)
+check('B5b [확인 완료] → 서류 확인 완료(확인한 때) · 상담신청함 서류 카드도 처리 완료 · 강조 풀림 · 챙길 것 줄 빠짐', docB5?.status === 'verified' && !!docB5.verifiedAt && cardB5?.status === 'resolved' && !!cardB5.handledAt && tB5.includes('확인 완료') && !tB5.includes('닫지 못했어요') && (await page.locator('[data-testid="portal-doc"][data-focus="1"]').count()) === 0 && !(await page.getByTestId('portal-followup').evaluateAll((els) => els.map((e) => e.getAttribute('data-rule')))).includes('doc_review'), { doc: docB5?.status, card: cardB5?.status, tB5 })
+await page.goto(BASE + '/ops/inbox', { waitUntil: 'networkidle' })
+await page.waitForTimeout(500)
+check('B5c 상담신청함 열린 목록에서 그 서류 카드가 빠짐', (await page.locator('article').filter({ hasText: TITLE }).count()) === 0)
+// B6 둘째 서류 — [다시 요청] 도 카드를 닫고 · [카드만 닫기] 는 서류를 건드리지 않음
+const mk = async (title) => {
+  await openPortal()
+  await page.getByRole('button', { name: '서류 요청', exact: true }).click()
+  await page.getByLabel('고객에게 보일 이름').fill(title)
+  await page.getByRole('button', { name: '요청', exact: true }).click()
+  await page.waitForTimeout(600)
+  const id = (await read(page, KD)).find((d) => d.title === title)?.id ?? ''
+  await page.locator(`#portal-doc-${id}`).getByRole('button', { name: /고객 업로드 흉내/ }).click()
+  await page.waitForTimeout(600)
+  return id
+}
+const D2 = await mk('주주명부(시험)')
+await page.locator(`#portal-doc-${D2}`).getByTestId('portal-doc-reject').click()
+await page.waitForTimeout(900)
+const docB6 = (await read(page, KD)).find((d) => d.id === D2)
+check("B6a [다시 요청] → 서류 '다시 요청함' · 그 서류 카드도 닫힘", docB6?.status === 'rejected' && (await docCards(page)).find((e) => e.sourceId.startsWith(`${D2}:`))?.status === 'resolved', docB6?.status)
+const D3 = await mk('임대차계약서(시험)')
+await page.goto(BASE + '/ops/inbox', { waitUntil: 'networkidle' })
+await page.waitForTimeout(400)
+const c3 = page.locator('article').filter({ hasText: '임대차계약서(시험)' }).first()
+const t3 = c3.getByTestId('event-toggle')
+if ((await t3.count()) && (await t3.getAttribute('aria-expanded')) !== 'true') await t3.click()
+await c3.getByTestId('event-resolve').click()
+await c3.getByTestId('event-close-without').waitFor({ timeout: 5000 }).catch(() => {})
+await c3.getByTestId('event-close-without').click()
+await page.waitForTimeout(900)
+const tB6 = await toastText(page)
+check("B6b [카드만 닫기] → 카드만 처리 완료 · 서류는 확인 전 그대로(숨기지 않고 알림에 그렇게) · 탭의 서류 줄은 여전히 '확인 전'", (await docCards(page)).find((e) => e.sourceId.startsWith(`${D3}:`))?.status === 'resolved' && (await read(page, KD)).find((d) => d.id === D3)?.status === 'uploaded' && tB6.includes('카드만 닫았어요') && tB6.includes('확인 전'), tB6)
+// B7 없는 서류 주소 · 390
+await openPortal(page, '&pdoc=no-such-doc')
+await page.waitForTimeout(600)
+const tB7 = await toastText(page)
+check('B7 없는 서류 주소 — 한 줄 알림 · 주소 값 지움 · 강조 0', tB7.includes('그 서류를 이 화면에서 찾지 못했어요') && !page.url().includes('pdoc=') && (await page.locator('[data-testid="portal-doc"][data-focus="1"]').count()) === 0, tB7)
+// B9 부탁한 일(고객 조치)의 기한이 지나면 챙길 것에 한 줄 — 고객이 끝내면 빠진다(읽기만 · 저절로 보내지 않음)
+const KU = 'axmvp.v1.portal_updates'
+const dueB9 = await page.evaluate(({ KU, KL, CLIENT }) => {
+  const pad = (n) => String(n).padStart(2, '0')
+  const d = new Date(); d.setDate(d.getDate() - 2)
+  const due = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+  const link = JSON.parse(localStorage.getItem(KL) ?? '[]').find((l) => l.operationsClientId === CLIENT && l.status === 'active')
+  const us = JSON.parse(localStorage.getItem(KU) ?? '[]')
+  const now = new Date().toISOString()
+  us.push({ id: 'upd-b9', workspaceId: null, portalClientLinkId: link?.id ?? '', projectId: null, category: 'notice', title: '대표자 신분증 사본 준비(시험)', body: '', status: 'published', customerActionRequired: true, customerActionLabel: '신분증 사본 올리기', dueDate: due, customerCompletedAt: null, publishedAt: now, createdAt: now, updatedAt: now })
+  localStorage.setItem(KU, JSON.stringify(us))
+  return { due, md: `${d.getMonth() + 1}/${d.getDate()}`, link: link?.id ?? '' }
+}, { KU, KL: K.links, CLIENT })
+await openPortal()
+const fusB9 = await page.getByTestId('portal-followup').evaluateAll((els) => els.map((e) => `${e.getAttribute('data-rule')}|${e.textContent}`))
+const rowB9 = fusB9.find((f) => f.startsWith('action_overdue|')) ?? ''
+await page.evaluate((KU) => {
+  const us = JSON.parse(localStorage.getItem(KU) ?? '[]')
+  for (const u of us) if (u.id === 'upd-b9') u.customerCompletedAt = new Date().toISOString()
+  localStorage.setItem(KU, JSON.stringify(us))
+}, KU)
+await openPortal()
+const fusB9b = await page.getByTestId('portal-followup').evaluateAll((els) => els.map((e) => e.getAttribute('data-rule')))
+check("B9 부탁한 일의 기한이 이틀 지남 — 챙길 것 '부탁한 일 '신분증 사본 올리기' 기한(M/D)이 2일 지났어요 — 다시 안내해 보세요' · 고객이 끝내면 그 줄이 빠짐", !!dueB9.link && rowB9.includes("'신분증 사본 올리기'") && rowB9.includes(`기한(${dueB9.md})`) && rowB9.includes('2일 지났어요') && !fusB9b.includes('action_overdue'), { dueB9, rowB9, fusB9b })
+// B10 독촉하지 않을 것 · 예전 범위 지키기
+//   ① 서류함에 이미 쓸 수 있는 서류가 있는 종류(카톡 · 올리기 링크로 받음)의 요청은 '안 올리셨어요' 로 세지 않는다
+//   ② 끊은 계정에 요청한 서류는 날 수 · 안내 문구에서 빠지고, 끊은 계정이 올린 서류에는 [다시 요청] 이 없다(올릴 수 없다)
+//   ③ 끊은 계정에 공유했던 파일은 지금 계정에 다시 공유할 수 있다(공유했는지는 지금 계정 것만 본다)
+const shareBefore = await page.getByRole('button', { name: /공유$/ }).evaluateAll((els) => els.map((e) => (e.textContent ?? '').trim()))
+const seedB10 = await page.evaluate(({ KD, KL, CLIENT }) => {
+  const KC = 'axmvp.v1.operations_clients'
+  const recs = JSON.parse(localStorage.getItem(KC) ?? '[]')
+  const rec = recs.find((r) => r.id === CLIENT)
+  const links = JSON.parse(localStorage.getItem(KL) ?? '[]').filter((l) => l.operationsClientId === CLIENT)
+  const act = links.find((l) => l.status === 'active')
+  const gone = links.find((l) => l.status === 'revoked')
+  if (!rec || !act || !gone) return { ok: false }
+  // 사업자등록증은 유효기간이 없는 칸 — 받음으로 두면 '쓸 수 있는 서류'
+  rec.documents.businessRegistration = { ...(rec.documents.businessRegistration ?? {}), received: true }
+  localStorage.setItem(KC, JSON.stringify(recs))
+  const shared = Object.entries(rec.documents).find(([, v]) => v && v.storagePath)
+  const back = new Date(Date.now() - 5 * 86_400_000).toISOString()
+  const ds = JSON.parse(localStorage.getItem(KD) ?? '[]')
+  const base = { workspaceId: null, operationsClientId: CLIENT, source: 'internal', visibility: 'internal_only', fileName: '', storagePath: '', customerNote: '', internalNote: '', uploadedAt: null, verifiedAt: null, createdAt: back, updatedAt: back, requestedAt: back }
+  ds.push({ ...base, id: 'b10-held', portalClientLinkId: act.id, documentType: 'businessRegistration', title: '사업자등록증', status: 'requested' })
+  ds.push({ ...base, id: 'b10-gone', portalClientLinkId: gone.id, documentType: 'other', title: '끊은 계정에 요청한 서류', status: 'requested' })
+  ds.push({ ...base, id: 'b10-gone-up', portalClientLinkId: gone.id, documentType: 'other', title: '끊은 계정이 올린 서류', status: 'uploaded', source: 'customer', visibility: 'customer_uploaded', fileName: 'x.pdf', storagePath: 'demo/portal/b10.pdf', uploadedAt: new Date().toISOString() })
+  if (shared) ds.push({ ...base, id: 'b10-shared', portalClientLinkId: gone.id, documentType: shared[0], title: '끊은 계정에 공유했던 파일', status: 'verified', visibility: 'shared_with_customer', storagePath: shared[1].storagePath, fileName: shared[1].fileName ?? '' })
+  localStorage.setItem(KD, JSON.stringify(ds))
+  return { ok: true, shared: !!shared }
+}, { KD, KL: K.links, CLIENT })
+await openPortal()
+const stOf = async (id) => (await page.locator(`#portal-doc-${id} [data-testid="portal-doc-state"]`).innerText().catch(() => '')).trim()
+const b10 = { held: await stOf('b10-held'), gone: await stOf('b10-gone'), rejectOnGone: await page.locator('#portal-doc-b10-gone-up').getByTestId('portal-doc-reject').count(), verifyOnGone: await page.locator('#portal-doc-b10-gone-up').getByTestId('portal-doc-verify').count() }
+const fusB10 = await page.getByTestId('portal-followup').evaluateAll((els) => els.map((e) => `${e.getAttribute('data-rule')}|${e.textContent}`))
+await page.getByTestId('portal-doc-nudge').click()
+await page.waitForTimeout(400)
+const nudgeB10 = await page.evaluate(() => navigator.clipboard.readText()).catch(() => '')
+const shareAfter = await page.getByRole('button', { name: /공유$/ }).evaluateAll((els) => els.map((e) => (e.textContent ?? '').trim()))
+check("B10a 서류함에 이미 있는 종류의 요청 — 줄 '요청함 · 서류함에는 있음'(빨강 · 날 수 없음) · 챙길 것에 '안 올리셨어요' 줄 없음(5일 지났어도) · 안내 문구에 안 들어감",
+  seedB10.ok && b10.held === '요청함 · 서류함에는 있음' && !fusB10.some((f) => f.startsWith('doc_waiting|')) && !nudgeB10.includes('사업자등록증') && nudgeB10.includes('주주명부(시험)') && nudgeB10.includes('아직 올라오지 않아') && !nudgeB10.includes('받지 못'), { b10, fusB10, nudgeB10 })
+check("B10b 끊은 계정 — 요청한 서류는 '요청함'(날 수 없음) · 안내 문구에 없음 · 올린 서류에는 [확인 완료] 만([다시 요청] 없음 — 다시 올릴 수 없다)",
+  b10.gone === '요청함' && !nudgeB10.includes('끊은 계정에 요청한 서류') && b10.verifyOnGone === 1 && b10.rejectOnGone === 0, b10)
+check('B10c 끊은 계정에 공유했던 파일 — 지금 계정에는 아직 안 줬으니 공유 단추가 그대로(예전 그대로의 범위)', !seedB10.shared || (shareBefore.length > 0 && shareAfter.join() === shareBefore.join()), { shareBefore, shareAfter })
+// 뒤 단계에 남기지 않는다
+await page.evaluate((KD) => localStorage.setItem(KD, JSON.stringify(JSON.parse(localStorage.getItem(KD) ?? '[]').filter((d) => !String(d.id).startsWith('b10-')))), KD)
+const D4 = await mk('납세증명서(시험)')
+const phone2 = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ko-KR', timezoneId: 'Asia/Seoul', storageState: await ctx.storageState() })
+const mp2 = await phone2.newPage()
+mp2.on('pageerror', (e) => errs.push(String(e).slice(0, 200)))
+await mp2.goto(BASE + '/ops/inbox', { waitUntil: 'networkidle' })
+await mp2.waitForTimeout(500)
+const mc = mp2.locator('article').filter({ hasText: '납세증명서(시험)' }).first()
+await mc.waitFor({ timeout: 10000 })
+const mt = mc.getByTestId('event-toggle')
+if ((await mt.count()) && (await mt.getAttribute('aria-expanded')) !== 'true') await mt.click()
+await mc.getByTestId('event-resolve').click()
+await mc.getByTestId('event-close-ask').waitFor({ timeout: 5000 }).catch(() => {})
+await mc.scrollIntoViewIfNeeded()
+const m3 = await mp2.evaluate(() => {
+  const over = document.documentElement.scrollWidth - window.innerWidth
+  const card = [...document.querySelectorAll('article')].find((a) => a.textContent?.includes('납세증명서(시험)'))
+  const btns = card ? [...card.querySelectorAll('a[data-testid="event-answer-go"], button[data-testid="event-resolve"], [data-testid="event-close-ask"] a, [data-testid="event-close-ask"] button')] : []
+  return { over, n: btns.length, minH: Math.min(...btns.map((b) => Math.round(b.getBoundingClientRect().height))), wide: btns.filter((b) => b.getBoundingClientRect().right > window.innerWidth + 1).length }
+})
+check('B8a 390 서류 카드 · 묻는 줄 — 옆 넘침 0 · 단추 40px 이상 · 화면 밖 단추 0', m3.over <= 0 && m3.n >= 5 && m3.minH >= 40 && m3.wide === 0, m3)
+await shot(mp2, '8-inbox-doc-ask-390')
+await mp2.goto(`${BASE}/ops/clients/${CLIENT}?tab=portal&pdoc=${D4}`, { waitUntil: 'networkidle' })
+await mp2.locator('[data-testid="portal-doc"][data-focus="1"]').waitFor({ timeout: 10000 }).catch(() => {})
+await mp2.waitForTimeout(500)
+const m4 = await mp2.evaluate(() => {
+  const over = document.documentElement.scrollWidth - window.innerWidth
+  const row = document.querySelector('[data-testid="portal-doc"][data-focus="1"]')
+  const btns = row ? [...row.querySelectorAll('button')] : []
+  return { over, found: !!row, wide: btns.filter((b) => b.getBoundingClientRect().right > window.innerWidth + 1).length, n: btns.length }
+})
+check('B8b 390 고객 플랫폼 탭의 그 서류 줄 — 옆 넘침 0 · [확인 완료] · [다시 요청] 이 화면 안', m4.over <= 0 && m4.found && m4.wide === 0 && m4.n >= 2, m4)
+await shot(mp2, '9-portal-doc-390')
+await phone2.close()
+
 check('A12 JS 오류 0', errs.length === 0, errs)
 await browser.close()
-console.log(`\n고객 문의 → 답변 → 닫힘: ${pass} passed, ${fail} failed`)
+console.log(`\n고객 문의 · 올린 서류 → 처리 → 닫힘: ${pass} passed, ${fail} failed`)
 process.exit(fail ? 1 : 0)

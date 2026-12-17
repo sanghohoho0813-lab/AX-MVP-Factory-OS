@@ -14,6 +14,7 @@ import { HelpHeading } from '../ui/fold'
 import { Modal } from '../ui/Modal'
 import { useToast } from '../ui/toastContext'
 import { EventCard, type EventAnswer } from './EventCard'
+import { cardOnlyClosedText } from './useRequestAnswer'
 import { errorText } from '../../lib/errorText'
 import { PublishUpdateModal } from './PublishUpdateModal'
 import {
@@ -29,11 +30,16 @@ import {
   eventSummary,
   findProfileByEmail,
   isOpenEvent,
-  listDocuments,
+  closeDocumentEvents,
+  DOC_CHANGED,
+  documentIdOfEvent,
+  documentReviewPath,
+  listDocumentsForLinks,
+  unreviewedDocumentIdsAmong,
   listEvents,
   listLinksForClient,
   listRequestsForLinks,
-  listUpdates,
+  listUpdatesForLinks,
   openRequestIdsAmong,
   previewProjection,
   requestAnswerPath,
@@ -55,7 +61,7 @@ import { brand } from '../../brand/brand.config'
 import { useIsPilot, useViewingPilot } from '../../auth/osAccess'
 import { copyText } from '../../services/grants/grantView'
 import { isGrowthOff, listClientReports, listLinkAccounts, listReceipts, listSharedResults, resultReceiptsSince, type PortalReceipt, type PortalReport, type SharedResult } from '../../services/portalGrowth'
-import { PORTAL_USAGE_LABEL, REPORT_KINDS_NOW, hasActiveWork, portalFollowUps, portalInviteText, portalUsage, daysBetween, type PortalReportKind, type PortalSeen } from '../../services/portalGrowthRules'
+import { DOC_REVIEW_WAIT_DAYS, DOC_UPLOAD_WAIT_DAYS, heldDocTypes, isHeldDoc, waitingPortalDocs, PORTAL_USAGE_LABEL, REPORT_KINDS_NOW, hasActiveWork, portalDocNudgeText, portalFollowUps, portalInviteText, portalUsage, daysBetween, type PortalReportKind, type PortalSeen } from '../../services/portalGrowthRules'
 import { currentTermEnd } from '../../services/contractRenewal'
 import { PortalReportsCard } from './PortalReportsCard'
 import { PortalReportSheet } from './PortalReportSheet'
@@ -143,9 +149,11 @@ export function PortalTab({
       if (active) {
         // D-976 문의는 이 업체에 연결된 모든 계정 것을 읽는다(멈춘 · 끊은 연결 것도 — 상담신청함 카드에서 넘어왔을 때 답할 곳이 없으면 안 된다)
         const [u, r, d] = await Promise.all([
-          listUpdates(workspaceId, active.id),
+          // D-977 부탁한 일의 기한은 오늘 화면과 같은 범위(모든 계정)로 본다 — 아래 목록 · 보고서 초안은 예전처럼 이 계정 것
+          listUpdatesForLinks(workspaceId, ls.map((l) => l.id)),
           listRequestsForLinks(workspaceId, ls.map((l) => l.id)),
-          listDocuments(workspaceId, active.id),
+          // D-977 서류도 모든 계정 것을 — 둘째 계정이 올린 서류도 여기서 확인할 수 있게
+          listDocumentsForLinks(workspaceId, ls.map((l) => l.id)),
         ])
         setUpdates(u)
         setRequests(r)
@@ -198,35 +206,46 @@ export function PortalTab({
 
   // D-976 상담신청함 카드 · 오늘 '고객 화면 챙길 것' 의 [답변하러 가기](?req=문의 id) — 다 읽은 뒤 그 문의로 내려가 답변 칸에 커서를 둔다 · 주소 값은 지운다
   //   내려가는 것은 들어온 그때 한 번만 — 그 뒤 이 탭을 다시 읽을 때마다(다른 단추를 누를 때마다) 화면을 끌고 가지 않는다
+  //   D-977 올린 서류 카드 · 오늘 줄의 [확인하러 가기](?pdoc=서류 id)도 같은 길 — 그 서류 줄로 내려가 강조한다
   const reqParam = searchParams.get('req')
+  const docParam = searchParams.get('pdoc')
   const [reqFocus, setReqFocus] = useState('')
-  const reqJump = useRef('')
+  const [docFocus, setDocFocus] = useState('')
+  const reqJump = useRef<{ kind: 'req' | 'doc'; id: string } | null>(null)
   const [reqTick, setReqTick] = useState(0)
   useEffect(() => {
-    if (!reqParam || loading) return
-    reqJump.current = reqParam
-    setReqFocus(reqParam)
+    if ((!reqParam && !docParam) || loading) return
+    if (reqParam) {
+      reqJump.current = { kind: 'req', id: reqParam }
+      setReqFocus(reqParam)
+    } else if (docParam) {
+      reqJump.current = { kind: 'doc', id: docParam }
+      setDocFocus(docParam)
+    }
     setReqTick((n) => n + 1)
     setSearchParams((p) => {
       const n = new URLSearchParams(p)
       n.delete('req')
+      n.delete('pdoc')
       return n
     }, { replace: true })
-  }, [reqParam, loading, setSearchParams])
+  }, [reqParam, docParam, loading, setSearchParams])
   useEffect(() => {
-    const id = reqJump.current
-    if (!id) return
-    const row = document.getElementById(`portal-request-${id}`)
-    reqJump.current = ''
+    const jump = reqJump.current
+    if (!jump) return
+    const row = document.getElementById(`${jump.kind === 'req' ? 'portal-request' : 'portal-doc'}-${jump.id}`)
+    reqJump.current = null
     if (!row) {
-      // 막다른 길로 두지 않는다 — 이미 지워졌거나 이 업체의 문의가 아닐 때
-      setReqFocus('')
-      showToast('그 문의를 이 화면에서 찾지 못했어요 — 이미 지워졌을 수 있어요.')
+      // 막다른 길로 두지 않는다 — 이미 지워졌거나 이 업체의 것이 아닐 때
+      if (jump.kind === 'req') setReqFocus('')
+      else setDocFocus('')
+      showToast(jump.kind === 'req' ? '그 문의를 이 화면에서 찾지 못했어요 — 이미 지워졌을 수 있어요.' : '그 서류를 이 화면에서 찾지 못했어요 — 이미 지워졌을 수 있어요.')
       return
     }
     row.scrollIntoView({ block: 'center' })
-    row.querySelector<HTMLInputElement>('input')?.focus({ preventScroll: true })
-  }, [reqTick, requests, showToast])
+    if (jump.kind === 'req') row.querySelector<HTMLInputElement>('input')?.focus({ preventScroll: true })
+    else row.focus({ preventScroll: true }) // 서류는 줄에 — 단추에 두면 Enter 한 번에 '확인 완료' 가 된다
+  }, [reqTick, requests, documents, showToast])
 
   /** 됐으면 true. 도는 동안에는 같은 단추를 다시 못 누른다(D-120 — 두 번 눌러 두 번 요청되던 것) */
   const [running, setRunning] = useState(false)
@@ -239,6 +258,8 @@ export function PortalTab({
       return true
     } catch (cause) {
       showToast(cause instanceof Error ? cause.message : '저장하지 못했습니다.')
+      // 그 사이 서류가 바뀐 것이면(다시 올림 · 다른 기기에서 처리) 지금 것을 다시 읽어 보여 준다
+      if (cause instanceof Error && cause.message === DOC_CHANGED) void load()
       return false
     } finally {
       setRunning(false)
@@ -280,6 +301,9 @@ export function PortalTab({
     return m
   }, [growth.receipts])
   const linkLites = useMemo(() => links.map((l) => ({ id: l.id, status: l.status, linkedAt: l.linkedAt, profileEmail: l.profileEmail })), [links])
+  /** 지금 고객 화면을 쓰는 계정(활성 연결) · 내부 서류함에 쓸 수 있는 서류가 있는 종류 — '안 올린 서류' 를 셀 때 오늘 화면과 같은 기준 */
+  const activeIds = useMemo(() => new Set(links.filter((l) => l.status === 'active').map((l) => l.id)), [links])
+  const held = useMemo(() => heldDocTypes(record, today), [record, today])
   const usage = portalUsage({ links: linkLites, homeSeen, invitedAt: record.portalInvite?.at ?? null }, today)
   const followUps = useMemo(
     () =>
@@ -301,10 +325,13 @@ export function PortalTab({
               resultSeen: new Set(growth.receipts.filter((r) => r.itemKind === 'document' || r.itemKind === 'result').map((r) => r.itemId)),
               resultsSince: resultInfo.since,
               openRequests: requests.filter((r) => r.status === 'open').map((r) => ({ id: r.id, linkId: r.portalClientLinkId, title: r.title, createdAt: r.createdAt })),
+              pendingDocs: documents.flatMap((d) => (d.status === 'requested' || d.status === 'rejected' || d.status === 'uploaded' ? [{ id: d.id, linkId: d.portalClientLinkId, title: d.title, status: d.status, requestedAt: d.requestedAt, uploadedAt: d.uploadedAt, updatedAt: d.updatedAt, documentType: d.documentType }] : [])),
+              pendingActions: updates.flatMap((u) => (u.status === 'published' && u.customerActionRequired && !u.customerCompletedAt ? [{ id: u.id, linkId: u.portalClientLinkId, label: u.customerActionLabel, title: u.title, dueDate: u.dueDate }] : [])),
+              heldDocTypes: held,
             },
             today,
           ),
-    [growth, linkLites, homeSeen, record, today, isLocal, resultInfo, requests],
+    [growth, linkLites, homeSeen, record, today, isLocal, resultInfo, requests, documents, updates, held],
   )
   const inviteText = portalInviteText({
     who: record.representativeName ? `${record.representativeName} 대표님` : `${record.companyName} 담당자님`,
@@ -357,25 +384,93 @@ export function PortalTab({
   const askDays = (r: PortalRequest) => (r.status === 'open' ? daysBetween(localDateOf(r.createdAt), today) : 0)
   /** 이 탭 아래 '상담신청 · 요청' 카드도 같은 길 — 문의 카드면 위의 그 문의 답변 칸으로 · 답 없이 닫으면 문의도 해결로(쓰다 만 글은 내보내지 않는다) */
   const eventAnswer = (e: CustomerEvent): EventAnswer | null => {
+    if (!isOpenEvent(e)) return null
     const rid = requestIdOfEvent(e)
     const r = rid ? requests.find((x) => x.id === rid) : undefined
-    if (!r || !isOpenEvent(e)) return null
+    if (r)
+      return {
+        to: requestAnswerPath(record.id, r.id),
+        pending: r.status === 'open',
+        busy: running,
+        verify: async () => {
+          try {
+            return (await openRequestIdsAmong(workspaceId, [r.id])).has(r.id)
+          } catch (cause) {
+            showToast(errorText(cause, '문의에 답변이 있는지 읽지 못했어요 — 잠시 뒤 다시 눌러 주세요.'))
+            return null
+          }
+        },
+        onCloseWithout: readOnly ? undefined : () => void reply(r, 'resolved', { withoutDraft: true }),
+      }
+    // D-977 고객이 올린 서류 카드 — 위의 그 서류 줄로([확인 완료] · [다시 요청]) · 카드만 닫으면 서류는 확인 전 그대로
+    const did = documentIdOfEvent(e)
+    const d = did ? documents.find((x) => x.id === did) : undefined
+    if (!d) return null
     return {
-      to: requestAnswerPath(record.id, r.id),
-      pending: r.status === 'open',
+      to: documentReviewPath(record.id, d.id),
+      labels: { go: '확인하러 가기', ask: "이 서류는 아직 확인 전이에요 — 고객 화면에는 '확인 중' 으로 보여요.", close: '카드만 닫기', icon: 'doc' },
+      pending: d.status === 'uploaded',
       busy: running,
       verify: async () => {
         try {
-          return (await openRequestIdsAmong(workspaceId, [r.id])).has(r.id)
+          return (await unreviewedDocumentIdsAmong(workspaceId, [d.id])).has(d.id)
         } catch (cause) {
-          showToast(errorText(cause, '문의에 답변이 있는지 읽지 못했어요 — 잠시 뒤 다시 눌러 주세요.'))
+          showToast(errorText(cause, '서류를 확인했는지 읽지 못했어요 — 잠시 뒤 다시 눌러 주세요.'))
           return null
         }
       },
-      onCloseWithout: readOnly ? undefined : () => void reply(r, 'resolved', { withoutDraft: true }),
+      onCloseWithout: readOnly
+        ? undefined
+        : () => {
+            let still: boolean | null = null
+            void run(async () => {
+              await updateEvent(e, { status: 'resolved' })
+              // 묻는 줄이 떠 있는 사이 다른 기기에서 처리했을 수 있다 — 닫은 뒤 다시 읽어 아는 대로만 말한다
+              still = await unreviewedDocumentIdsAmong(workspaceId, [d.id]).then((ids) => ids.has(d.id)).catch(() => null)
+            }).then((ok) => {
+              if (ok) showToast(cardOnlyClosedText(still))
+            })
+          },
     }
   }
-  const published = updates.filter((u) => u.status === 'published')
+  /**
+   * D-977 올린 서류를 확인하거나 다시 요청하면 상담신청함의 그 서류 카드도 같이 닫는다.
+   * 서류는 처리됐는데 카드를 못 닫았으면 true(부른 쪽이 알린다).
+   */
+  const closeDocCards = async (d: PortalDocument): Promise<boolean> => {
+    try {
+      await closeDocumentEvents(workspaceId, d.id)
+      return false
+    } catch {
+      return true
+    }
+  }
+  const CARD_LEFT = ' 상담신청함의 카드는 닫지 못했어요 — 상담신청함에서 [처리 완료] 를 눌러 주세요.'
+  /** 아직 안 올려 우리가 기다리는 서류인지 — 활성 연결 것이고 서류함에 쓸 수 있는 같은 종류가 없는 것(오늘 줄과 같은 함수) */
+  const isWaitingDoc = (d: PortalDocument) => waitingPortalDocs([{ linkId: d.portalClientLinkId, status: d.status as 'requested' | 'rejected' | 'uploaded', documentType: d.documentType, title: d.title }], activeIds, held).length > 0
+  /** 서류 줄의 상태 글 — 요청함 · 다시 요청함 · 확인 전은 며칠째인지(기다리는 쪽이 누구인지 보이게) */
+  const docWait = (d: PortalDocument): { text: string; late: boolean } => {
+    if (d.status === 'uploaded') {
+      const n = daysBetween(localDateOf(d.uploadedAt ?? d.updatedAt), today)
+      return { text: n >= 1 ? `확인 전 · ${n}일째` : '확인 전', late: n >= DOC_REVIEW_WAIT_DAYS }
+    }
+    if (d.status === 'requested' || d.status === 'rejected') {
+      const label = DOCUMENT_STATUS_LABEL[d.status]
+      // 이미 서류함에 있으면(다른 길로 받음) 독촉하지 않는다 · 멈춘 · 끊은 계정은 올릴 수 없으니 날 수를 세지 않는다
+      if (isHeldDoc(d, held)) return { text: `${label} · 서류함에는 있음`, late: false }
+      if (!activeIds.has(d.portalClientLinkId)) return { text: label, late: false }
+      const n = daysBetween(localDateOf(d.status === 'rejected' ? d.updatedAt : (d.requestedAt ?? d.updatedAt)), today)
+      return { text: `${label}${n >= 1 ? ` · ${n}일째` : ''}`, late: n >= DOC_UPLOAD_WAIT_DAYS }
+    }
+    return { text: DOCUMENT_STATUS_LABEL[d.status], late: false }
+  }
+  /** 고객이 아직 안 올린 서류 — 안내 문구에 쓴다(오늘 줄이 세는 것과 같은 것) */
+  const waitingDocs = documents.filter(isWaitingDoc)
+  /** 이 탭이 예전부터 보던 계정(첫 활성 연결)의 것 — 공유했는지 판정 · 보고서 초안 재료는 이 범위 그대로 */
+  const linkDocs = documents.filter((d) => d.portalClientLinkId === link?.id)
+  const linkUpdates = updates.filter((u) => u.portalClientLinkId === link?.id)
+  /** 공개한 업데이트 목록 — 이 계정 것 + 지금 쓰는 다른 계정 것(그 계정에 부탁한 일의 기한이 챙길 것에 뜨면 여기서 보여야 한다) · 끊은 · 멈춘 다른 계정 것은 안 그린다 */
+  const published = updates.filter((u) => u.status === 'published' && (u.portalClientLinkId === link?.id || activeIds.has(u.portalClientLinkId)))
 
   if (notReady) {
     return (
@@ -587,20 +682,56 @@ export function PortalTab({
           <section className="rounded-(--radius-panel) border border-slate-200 bg-white p-4 shadow-(--shadow-card)">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <HelpHeading as="h3" tight label="고객과 주고받는 서류" className="text-[1rem] font-bold text-slate-900">고객과 주고받는 서류 <span className="text-slate-400">{documents.length}</span></HelpHeading>
+              <span className="flex flex-wrap items-center gap-1.5">
+              {/* D-977 아직 안 올린 서류가 있으면 — 고객에게 보낼 안내 문구(저절로 보내지 않는다 · 복사해서 사람이) */}
+              {waitingDocs.length > 0 && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  data-testid="portal-doc-nudge"
+                  onClick={() =>
+                    void copyText(
+                      portalDocNudgeText({
+                        who: record.representativeName ? `${record.representativeName} 대표님` : `${record.companyName} 담당자님`,
+                        titles: waitingDocs.map((d) => d.title),
+                        url: `${brand.customerPlatformUrl}${brand.customerProjectsPath}`,
+                      }),
+                    ).then((ok) => showToast(ok ? `아직 안 올린 서류 ${waitingDocs.length}개 안내 문구를 복사했어요.` : '복사하지 못했어요.'))
+                  }
+                >
+                  <ClipboardCopy aria-hidden="true" className="size-4" /> 안내 문구
+                </Button>
+              )}
               <Button variant="secondary" onClick={() => setDocForm((f) => ({ ...f, open: true }))}>
                 <Plus aria-hidden="true" className="size-4" /> 서류 요청
               </Button>
+              </span>
             </div>
             {documents.length === 0 ? (
               <p className="mt-2 text-[0.9375rem] text-slate-500">요청하거나 공유한 서류가 없습니다. "서류 요청"을 누르면 고객 화면의 "해야 할 일"에 나타납니다.</p>
             ) : (
               <ul className="mt-3 divide-y divide-slate-100">
                 {documents.map((d) => (
-                  <li key={d.id} className="flex flex-wrap items-center gap-2 py-2.5">
-                    <span className="min-w-0 flex-1">
+                  <li
+                    key={d.id}
+                    id={`portal-doc-${d.id}`}
+                    className={`flex flex-wrap items-center gap-2 py-2.5 ${docFocus === d.id ? 'rounded-(--radius-control) px-2 ring-1 ring-brand-500' : ''}`}
+                    tabIndex={-1}
+                    data-testid="portal-doc"
+                    data-status={d.status}
+                    data-focus={docFocus === d.id ? '1' : undefined}
+                  >
+                    {/* 좁은 화면에서는 글이 한 줄 · 단추가 아래 줄 — 글 칸이 단추에 밀려 한 글자씩 꺾이지 않게(basis) */}
+                    <span className="min-w-0 flex-1 basis-56">
                       <span className="block text-[0.9375rem] font-semibold text-slate-800">{d.title}</span>
                       <span className="block text-[0.875rem] text-slate-500">
-                        {DOCUMENT_STATUS_LABEL[d.status]}
+                        <span className={docWait(d).late ? 'font-semibold text-danger-700' : undefined} data-testid="portal-doc-state">{docWait(d).text}</span>
+                        {/* 연결 계정이 여럿이면 어느 계정의 서류인지 · 끊은 연결이면 그렇다고 */}
+                        {(() => {
+                          const l = links.find((x) => x.id === d.portalClientLinkId)
+                          if (links.length <= 1 && l?.status !== 'revoked') return null
+                          return <span data-testid="portal-doc-who">{` · ${(l && emailOf(l)) || '고객 계정'}${l?.status === 'revoked' ? ' · 끊은 연결' : ''}`}</span>
+                        })()}
                         {d.visibility === 'shared_with_customer' && ' · 고객에게 공유됨'}
                         {d.visibility === 'shared_with_customer' && d.storagePath && resultSeenLine('document', d.id, d.createdAt)}
                         {d.fileName && ` · ${d.fileName}`}
@@ -615,8 +746,11 @@ export function PortalTab({
                           size="sm"
                           onClick={() => {
                             let filed = ''
+                            let cardLeft = false
                             void run(async () => {
                               await reviewDocument(d, 'verified')
+                              // D-977 상담신청함의 그 서류 카드도 같이 닫는다
+                              cardLeft = await closeDocCards(d)
                               // D-122: 내부 서류함도 '받음' — 예전에는 고객 화면만 바뀌어 '없는 서류' 경고 · 서류 요청 문구가 계속 이 서류를 달라고 했다
                               // D-148: 칸에 이미 파일이 있으면 덮지 않는다('(2)' 칸) · 종류가 '기타' 여도 제목 · 파일 이름으로 칸을 찾아 넣는다
                               if (!onRecordChange) return
@@ -628,15 +762,38 @@ export function PortalTab({
                                 if (await onRecordChange(withDocument(fresh, d.documentType as DocumentKey, { received: true, ...(d.fileName ? { fileName: d.fileName } : {}) }))) filed = DOCUMENTS.find((x) => x.key === d.documentType)?.label ?? ''
                               }
                             }).then((ok) => {
-                              if (ok) showToast(filed ? `확인 완료 · 서류함 '${filed}' 칸에도 넣었습니다.` : '확인 완료로 표시했습니다.')
+                              if (!ok) return
+                              setDocFocus((cur) => (cur === d.id ? '' : cur))
+                              showToast(`${filed ? `확인 완료 · 서류함 '${filed}' 칸에도 넣었습니다.` : '확인 완료로 표시했습니다.'}${cardLeft ? CARD_LEFT : ''}`)
                             })
                           }}
+                          disabled={running}
+                          data-testid="portal-doc-verify"
                         >
                           <CheckCircle2 aria-hidden="true" className="size-4" /> 확인 완료
                         </Button>
-                        <Button variant="secondary" size="sm" onClick={() => void run(() => reviewDocument(d, 'rejected'), '고객에게 다시 요청했습니다.')}>
+                        {/* 끊은 계정은 다시 올릴 수 없다 — 올릴 수 없는 '다시 요청' 을 남기지 않는다 */}
+                        {links.find((x) => x.id === d.portalClientLinkId)?.status !== 'revoked' && (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          disabled={running}
+                          data-testid="portal-doc-reject"
+                          onClick={() => {
+                            let cardLeft = false
+                            void run(async () => {
+                              await reviewDocument(d, 'rejected')
+                              cardLeft = await closeDocCards(d)
+                            }).then((ok) => {
+                              if (!ok) return
+                              setDocFocus((cur) => (cur === d.id ? '' : cur))
+                              showToast(`고객에게 다시 요청했습니다.${cardLeft ? CARD_LEFT : ''}`)
+                            })
+                          }}
+                        >
                           다시 요청
                         </Button>
+                        )}
                       </>
                     )}
                     {isLocal && d.status === 'requested' && (
@@ -655,7 +812,7 @@ export function PortalTab({
                 <div className="mt-1.5 flex flex-wrap gap-1.5">
                   {(Object.entries(record.documents) as [DocumentKey, ClientOpsRecord['documents'][DocumentKey]][])
                     // D-212: 지운 칸에 남은 파일은 내놓지 않는다
-                    .filter(([key, v]) => v.storagePath && !documents.some((d) => d.storagePath === v.storagePath) && documentMetaOf(record, key).label !== DELETED_DOC_LABEL)
+                    .filter(([key, v]) => v.storagePath && !linkDocs.some((d) => d.storagePath === v.storagePath) && documentMetaOf(record, key).label !== DELETED_DOC_LABEL)
                     .map(([key, v]) => (
                       // D-122: 누르면 바로 고객 화면에 올라가던 것을 한 번 묻는다
                       <InlineConfirm
@@ -762,6 +919,8 @@ export function PortalTab({
                     <div className="flex flex-wrap items-center gap-2 text-[0.875rem]">
                       <span className="rounded-full bg-brand-50 px-2 py-0.5 font-semibold text-brand-700">{UPDATE_CATEGORY_LABEL[u.category]}</span>
                       <span className="text-slate-400">{u.publishedAt ? activityTimeText(u.publishedAt) : ''}</span>
+                      {/* 다른 계정에 낸 업데이트면 어느 계정인지 */}
+                      {u.portalClientLinkId !== link.id && <span className="text-slate-500" data-testid="portal-update-who">{(() => { const l = links.find((x) => x.id === u.portalClientLinkId); return (l && emailOf(l)) || '다른 계정' })()}</span>}
                       {u.category === 'result' && <span className="text-[0.875rem]">{resultSeenLine('result', u.id, u.publishedAt)}</span>}
                       {u.customerActionRequired && (
                         <span className={`rounded-full px-2 py-0.5 font-semibold ${u.customerCompletedAt ? 'bg-success-50 text-success-700' : 'bg-warning-50 text-warning-700'}`}>
@@ -888,8 +1047,8 @@ export function PortalTab({
           record={latest?.() ?? record}
           workspaceId={workspaceId}
           today={today}
-          docs={documents.map((d) => ({ id: d.id, title: d.title, status: d.status, verifiedAt: d.verifiedAt }))}
-          updates={updates.map((u) => ({ id: u.id, title: u.title, status: u.status, actionRequired: u.customerActionRequired, actionLabel: u.customerActionLabel, completedAt: u.customerCompletedAt }))}
+          docs={linkDocs.map((d) => ({ id: d.id, title: d.title, status: d.status, verifiedAt: d.verifiedAt }))}
+          updates={linkUpdates.map((u) => ({ id: u.id, title: u.title, status: u.status, actionRequired: u.customerActionRequired, actionLabel: u.customerActionLabel, completedAt: u.customerCompletedAt }))}
           reports={growth.reports}
           correcting={reportSheet.correcting}
           linked={links.some((l) => l.status === 'active')}

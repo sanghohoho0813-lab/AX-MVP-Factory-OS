@@ -222,7 +222,8 @@ await step('고객 플랫폼: 서류 요청 → 고객 업로드 흉내 → 확�
   const requested = await p.getByText('요청함').count()
   await p.getByRole('button', { name: /고객 업로드 흉내/ }).first().click()
   await p.waitForTimeout(500)
-  const uploaded = await p.getByText('고객 업로드됨').count()
+  // D-977 올린 서류 줄의 말은 '확인 전'(며칠째인지와 같이) — 기다리는 쪽이 우리라는 것이 보이게
+  const uploaded = await p.getByTestId('portal-doc-state').filter({ hasText: '확인 전' }).count()
   await p.getByRole('button', { name: '확인 완료' }).first().click()
   await p.waitForTimeout(500)
   const verified = await p.getByText('확인 완료').count()

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Building2, ChevronDown, ChevronUp, Link2, MessageSquareReply, Plus, RotateCcw } from 'lucide-react'
+import { Building2, ChevronDown, ChevronUp, FileCheck2, Link2, MessageSquareReply, Plus, RotateCcw } from 'lucide-react'
 import type { CustomerEvent, CustomerEventStatus } from '../../types/bridge'
 import {
   EVENT_STATUS_LABEL,
@@ -76,7 +76,14 @@ export interface EventAnswer {
   verify: () => Promise<boolean | null>
   busy?: boolean
   onCloseWithout?: () => void
+  /**
+   * D-977 고객이 올린 서류 카드도 같은 길 — 글만 다르다(없으면 문의 카드의 글).
+   *   go = 주 단추 · ask = 한 번 더 묻는 줄 · close = 처리 없이 닫는 단추
+   */
+  labels?: { go: string; ask: string; close: string; icon?: 'reply' | 'doc' }
 }
+
+const ASK_LABELS = { go: '답변하러 가기', ask: '고객 화면에는 아직 답변이 없어요.', close: '답변 없이 완료' }
 
 /**
  * 고객 이벤트 한 장 — 누가·무엇을·언제·연결된 고객·다음 행동.
@@ -113,6 +120,7 @@ export function EventCard({
   const [askClose, setAskClose] = useState(false)
   const [checking, setChecking] = useState(false)
   const locked = checking || !!answer?.busy
+  const labels = answer?.labels ?? ASK_LABELS
   const resolve = () => {
     if (!answer) return onStatus('resolved')
     if (locked) return
@@ -256,7 +264,7 @@ export function EventCard({
             {/* D-976 고객 문의 — 아직 답이 없으면 주 단추는 [답변하러 가기](카드만 닫으면 고객은 답을 못 받는다) */}
             {answer?.pending && event.operationsClientId && (
               <Link to={answer.to} data-testid="event-answer-go" className="tap t-sub inline-flex h-11 items-center gap-1 rounded-(--radius-control) border border-brand-600 bg-brand-600 px-3 font-semibold text-white hover:bg-brand-700 sm:h-10">
-                <MessageSquareReply aria-hidden="true" className="size-4" /> 답변하러 가기
+                {answer.labels?.icon === 'doc' ? <FileCheck2 aria-hidden="true" className="size-4" /> : <MessageSquareReply aria-hidden="true" className="size-4" />} {labels.go}
               </Link>
             )}
             {event.operationsClientId && event.status !== 'in_progress' && (
@@ -288,10 +296,10 @@ export function EventCard({
         )}
       </div>
       {open && askClose && answer && (
-        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-(--radius-control) border border-slate-200 bg-white px-3 py-2" role="group" aria-label="답변 없이 닫을지" data-testid="event-close-ask">
-          <p className="t-sub min-w-0 flex-1 basis-56 break-keep text-danger-700">고객 화면에는 아직 답변이 없어요.</p>
+        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-(--radius-control) border border-slate-200 bg-white px-3 py-2" role="group" aria-label="처리 없이 닫을지" data-testid="event-close-ask">
+          <p className="t-sub min-w-0 flex-1 basis-56 break-keep text-danger-700">{labels.ask}</p>
           <Link to={answer.to} className="tap t-sub inline-flex min-h-10 items-center font-semibold text-brand-700 hover:underline">
-            답변하러 가기
+            {labels.go}
           </Link>
           {answer.onCloseWithout && (
             <button
@@ -304,7 +312,7 @@ export function EventCard({
               data-testid="event-close-without"
               className="tap t-sub inline-flex min-h-10 items-center font-semibold text-slate-700 hover:underline"
             >
-              답변 없이 완료
+              {labels.close}
             </button>
           )}
           <button type="button" onClick={() => setAskClose(false)} className="tap t-sub inline-flex min-h-10 items-center text-slate-500 hover:underline">

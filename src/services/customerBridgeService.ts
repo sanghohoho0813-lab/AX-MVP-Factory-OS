@@ -653,6 +653,23 @@ export async function listUpdates(workspaceId: string | null, linkId: string): P
   return (data ?? []).map((r) => updateFromRow(r as Record<string, unknown>))
 }
 
+/**
+ * D-977 이 업체에 연결된 모든 계정에 낸 업데이트 — 부탁한 일의 기한을 오늘 화면과 같은 범위로 보려고 탭이 읽는다.
+ */
+export async function listUpdatesForLinks(workspaceId: string | null, linkIds: readonly string[]): Promise<PortalUpdate[]> {
+  if (!linkIds.length) return []
+  if (isLocal()) return local.updates().filter((u) => linkIds.includes(u.portalClientLinkId)).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+  if (!workspaceId) throw new Error('선택된 작업공간이 없습니다.')
+  const { data, error } = await getSupabaseClient()
+    .from('portal_updates')
+    .select('*')
+    .eq('workspace_id', workspaceId)
+    .in('portal_client_link_id', [...linkIds])
+    .order('updated_at', { ascending: false })
+  if (error) throw error
+  return (data ?? []).map((r) => updateFromRow(r as Record<string, unknown>))
+}
+
 export interface PublishUpdateInput {
   linkId: string
   category: PortalUpdateCategory
@@ -954,6 +971,117 @@ export async function listDocuments(workspaceId: string | null, linkId: string):
   return (data ?? []).map((r) => documentFromRow(r as Record<string, unknown>))
 }
 
+/**
+ * D-977 한 업체에 연결된 계정이 여럿이면 모든 계정의 서류를 읽는다 — 첫 계정 것만 읽으면
+ * 둘째 계정이 올린 서류는 상담신청함 카드에만 있고 확인할 곳이 없다(문의의 `listRequestsForLinks` 와 같은 까닭).
+ */
+export async function listDocumentsForLinks(workspaceId: string | null, linkIds: readonly string[]): Promise<PortalDocument[]> {
+  if (!linkIds.length) return []
+  if (isLocal()) return local.documents().filter((d) => linkIds.includes(d.portalClientLinkId)).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+  if (!workspaceId) throw new Error('선택된 작업공간이 없습니다.')
+  const { data, error } = await getSupabaseClient()
+    .from('portal_documents')
+    .select('*')
+    .eq('workspace_id', workspaceId)
+    .in('portal_client_link_id', [...linkIds])
+    .order('updated_at', { ascending: false })
+  if (error) throw error
+  return (data ?? []).map((r) => documentFromRow(r as Record<string, unknown>))
+}
+
+/**
+ * D-977 고객 화면으로 주고받는 서류 가운데 아직 끝나지 않은 것 — 요청함(고객이 안 올림) · 다시 요청함 · 올림(내부 확인 전).
+ * 오늘 '고객 화면 챙길 것' 이 읽는다(읽기만).
+ */
+export async function listPendingDocuments(workspaceId: string | null): Promise<PortalDocument[]> {
+  const pending = (d: PortalDocument) => d.status === 'requested' || d.status === 'rejected' || d.status === 'uploaded'
+  if (isLocal()) return local.documents().filter(pending)
+  if (!workspaceId) return []
+  const { data, error } = await getSupabaseClient()
+    .from('portal_documents')
+    .select('*')
+    .eq('workspace_id', workspaceId)
+    .in('status', ['requested', 'rejected', 'uploaded'])
+    .order('updated_at', { ascending: true })
+    .limit(300)
+  if (error) throw error
+  return (data ?? []).map((r) => documentFromRow(r as Record<string, unknown>))
+}
+
+/** D-977 고객에게 부탁한 조치 가운데 아직 안 끝난 것(공개한 업데이트 · 조치 필요 · 고객이 완료 안 함) — 오늘 '고객 화면 챙길 것' 이 읽는다(읽기만) */
+export async function listPendingActions(workspaceId: string | null): Promise<PortalUpdate[]> {
+  if (isLocal()) return local.updates().filter((u) => u.status === 'published' && u.customerActionRequired && !u.customerCompletedAt)
+  if (!workspaceId) return []
+  const { data, error } = await getSupabaseClient()
+    .from('portal_updates')
+    .select('*')
+    .eq('workspace_id', workspaceId)
+    .eq('status', 'published')
+    .eq('customer_action_required', true)
+    .is('customer_completed_at', null)
+    .order('due_date', { ascending: true })
+    .limit(200)
+  if (error) throw error
+  return (data ?? []).map((r) => updateFromRow(r as Record<string, unknown>))
+}
+
+/** D-977 이 이벤트가 고객이 고객 화면에 올린 서류에서 온 것이면 그 서류 id — 아니면 ''(서버가 넣는 source_id = '서류 id:올린 때') */
+export function documentIdOfEvent(e: Pick<CustomerEvent, 'eventType' | 'sourceType' | 'sourceId'>): string {
+  if (e.eventType !== 'document_uploaded' || e.sourceType !== 'portal_document') return ''
+  const i = e.sourceId.indexOf(':')
+  return i > 0 ? e.sourceId.slice(0, i) : e.sourceId
+}
+
+/** D-977 업체 화면 › 고객 플랫폼 탭의 그 서류 줄([확인 완료] · [다시 요청])로 가는 주소 */
+export function documentReviewPath(clientId: string, documentId: string): string {
+  return `/ops/clients/${encodeURIComponent(clientId)}?tab=portal&pdoc=${encodeURIComponent(documentId)}`
+}
+
+/** D-977 이 서류들 가운데 아직 확인 전(status = uploaded)인 것의 id — 상담신청함 카드가 서류 id 로 바로 묻는다 */
+export async function unreviewedDocumentIdsAmong(workspaceId: string | null, documentIds: readonly string[]): Promise<Set<string>> {
+  const ids = [...new Set(documentIds.filter(Boolean))]
+  if (!ids.length) return new Set()
+  if (isLocal()) return new Set(local.documents().filter((d) => d.status === 'uploaded' && ids.includes(d.id)).map((d) => d.id))
+  if (!workspaceId) throw new Error('선택된 작업공간이 없습니다.')
+  const out = new Set<string>()
+  for (let i = 0; i < ids.length; i += 80) {
+    const { data, error } = await getSupabaseClient()
+      .from('portal_documents')
+      .select('id')
+      .eq('workspace_id', workspaceId)
+      .eq('status', 'uploaded')
+      .in('id', ids.slice(i, i + 80))
+    if (error) throw error
+    for (const r of data ?? []) out.add(String((r as { id: unknown }).id))
+  }
+  return out
+}
+
+/**
+ * D-977 올린 서류를 확인했거나(확인 완료) 다시 요청했으면 상담신청함의 그 서류 카드도 같이 닫는다 — 문의의 `closeRequestEvents` 와 같은 길.
+ * 같은 서류를 다시 올리면 새 카드가 온다(올린 때가 달라 source_id 가 다르다). 닫은 카드 수를 돌려준다.
+ */
+export async function closeDocumentEvents(workspaceId: string | null, documentId: string): Promise<number> {
+  if (!documentId) return 0
+  if (isLocal()) {
+    const open = local.events().filter((e) => documentIdOfEvent(e) === documentId && isOpenEvent(e))
+    for (const e of open) await updateEvent(e, { status: 'resolved' })
+    return open.length
+  }
+  if (!workspaceId) return 0
+  const { data, error } = await getSupabaseClient()
+    .from('customer_events')
+    .select('*')
+    .eq('workspace_id', workspaceId)
+    .eq('event_type', 'document_uploaded')
+    .eq('source_type', 'portal_document')
+    .like('source_id', `${documentId}:%`)
+  if (error) throw error
+  const open = (data ?? []).map((r) => eventFromRow(r as Record<string, unknown>)).filter((e) => documentIdOfEvent(e) === documentId && isOpenEvent(e))
+  for (const e of open) await updateEvent(e, { status: 'resolved' })
+  return open.length
+}
+
 /** 고객에게 서류를 요청한다 — 고객 화면 "요청받은 서류"에 나타난다 */
 export async function requestDocument(
   workspaceId: string | null,
@@ -1010,18 +1138,25 @@ export async function reviewDocument(doc: PortalDocument, status: 'verified' | '
     updatedAt: now,
   })
   if (isLocal()) {
+    const cur = local.documents().find((d) => d.id === doc.id)
+    if (!cur || cur.status !== 'uploaded' || (doc.uploadedAt && cur.uploadedAt !== doc.uploadedAt)) throw new Error(DOC_CHANGED)
     local.write(STORAGE_KEYS.portalDocuments, local.documents().map((d) => (d.id === next.id ? next : d)))
     return next
   }
-  const { data, error } = await getSupabaseClient()
+  // D-977 본 그대로일 때만 고친다 — 오래 열어 둔 화면에서 누르면, 그 사이 고객이 새로 올린(아직 안 본) 파일이 '확인 완료' 가 될 수 있었다
+  let q = getSupabaseClient()
     .from('portal_documents')
     .update({ status: next.status, internal_note: next.internalNote || null, verified_at: next.verifiedAt })
     .eq('id', doc.id)
-    .select()
-    .single()
+    .eq('status', 'uploaded')
+  if (doc.uploadedAt) q = q.eq('uploaded_at', doc.uploadedAt)
+  const { data, error } = await q.select().maybeSingle()
   if (error) throw error
+  if (!data) throw new Error(DOC_CHANGED)
   return documentFromRow(data as Record<string, unknown>)
 }
+/** 확인 · 다시 요청을 누른 사이에 그 서류가 바뀌어 있을 때(다시 올렸거나 다른 기기에서 이미 처리) */
+export const DOC_CHANGED = '그 사이 이 서류가 바뀌었어요(고객이 다시 올렸거나 이미 처리됐어요) — 지금 것을 확인하고 다시 눌러 주세요.'
 
 /** 내부 파일을 고객에게 공유한다 (storage 정책이 visibility 를 참조하므로 이 한 줄이 곧 권한이다) */
 export async function shareDocument(
