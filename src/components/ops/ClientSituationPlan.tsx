@@ -25,7 +25,7 @@ import { friendlyDate } from '../../services/clientOpsNextAction'
 import { copyText } from '../../services/grants/grantView'
 import { manwonText } from '../../services/clientInsights'
 import { SCENARIO_QUESTIONS, type QuestionKey } from '../../services/scenarioFit'
-import { buildSituationPlan, planSummary, situationChoices, type BlockState, type PlanBlock, type PlanId, type SituationPlan } from '../../services/situationPlan'
+import { buildSituationPlan, keepText, planSummary, situationChoices, type BlockState, type PlanBlock, type PlanId, type SituationPlan } from '../../services/situationPlan'
 import { TermText } from '../ui/TermText'
 
 const BLOCK_TONE: Record<BlockState, Tone> = { ok: 'success', need: 'warning', none: 'neutral' }
@@ -56,6 +56,8 @@ export function ClientSituationPlan({
   const choices = useMemo(() => situationChoices(record, today, usable), [record, today, usable])
   const [picked, setPicked] = useState<PlanId | null>(null)
   const [counts, setCounts] = useState<Partial<Record<PlanId, number>>>({})
+  // 출산 · 육아 상황만 — 휴직 시작일(비우면 한 달 뒤로 본 예정) · 휴직 개월(기본 12)
+  const [leave, setLeave] = useState<{ start: string; months: number }>({ start: '', months: 12 })
   /** 빼 둔 행동(기본은 모두 고름) — 어느 상황 · 사람 수의 것인지 함께(D-244: 바뀌면 저절로 다시 모두 — 답한 뒤 판이 바뀌어도 앞 체크가 따라가지 않게) */
   const [offBy, setOffBy] = useState<{ key: string; ids: ReadonlySet<string> }>({ key: '', ids: new Set() })
   const [busy, setBusy] = useState(false)
@@ -76,9 +78,9 @@ export function ClientSituationPlan({
   const current =choices.find((c) => c.def.id === picked) ?? choices[0] ?? null
   const def = current?.def ?? null
   const count = def ? (counts[def.id] ?? def.defaultCount) : 0
-  const plan = useMemo(() => (def ? buildSituationPlan(def.id, record, today, count) : null), [def, record, today, count])
+  const plan = useMemo(() => (def ? buildSituationPlan(def.id, record, today, count, undefined, def.id === 'childcare' ? leave : undefined) : null), [def, record, today, count, leave])
   if (!def || !plan || !current) return null
-  const key = `${plan.id}:${plan.count}`
+  const key = `${plan.id}:${plan.count}${plan.leave ? `:${plan.leave.start}:${plan.leave.months}` : ''}`
   const off = offBy.key === key ? offBy.ids : NONE
   const toggleOff = (id: string) =>
     setOffBy((s) => {
@@ -165,8 +167,8 @@ export function ClientSituationPlan({
         </div>
 
         {/* 2. 몇 명? — D-385 사람 수가 없는 상황(법인전환)은 설명만 */}
-        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={def.id === 'lab-start' ? '연구원 몇 명' : def.counts.length > 1 ? '몇 명 뽑나요' : '상황 설명'}>
-          {def.counts.length > 1 && <span className="t-sub mr-1 font-semibold text-slate-700">{def.id === 'lab-start' ? '연구원' : '몇 명'}</span>}
+        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={def.id === 'lab-start' ? '연구원 몇 명' : def.id === 'childcare' ? '몇 명이 쉬나요' : def.counts.length > 1 ? '몇 명 뽑나요' : '상황 설명'}>
+          {def.counts.length > 1 && <span className="t-sub mr-1 font-semibold text-slate-700">{def.id === 'lab-start' ? '연구원' : def.id === 'childcare' ? '쉬는 직원' : '몇 명'}</span>}
           {def.counts.length > 1 && def.counts.map((n) => (
             <button
               key={n}
@@ -182,6 +184,36 @@ export function ClientSituationPlan({
           ))}
           <span className="t-meta ml-1 break-keep text-slate-500">{def.when}</span>
         </div>
+
+        {/* 2-1. 출산 · 육아 — 휴직 시작일 · 기간(신청기한 · 할 일 날짜가 여기서 나온다) */}
+        {plan.leave && (
+          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="육아휴직 시작일과 기간" data-testid="plan-leave">
+            <label className="t-sub inline-flex items-center gap-1.5 font-semibold text-slate-700">
+              휴직 시작
+              <input
+                type="date"
+                value={plan.leave.start}
+                onChange={(e) => setLeave((l) => ({ ...l, start: e.target.value }))}
+                className="tap t-sub rounded-(--radius-control) border border-slate-300 bg-white px-2 font-normal text-slate-900"
+                data-testid="plan-leave-start"
+              />
+            </label>
+            {[3, 6, 12].map((m) => (
+              <button
+                key={m}
+                type="button"
+                aria-pressed={m === plan.leave?.months}
+                onClick={() => setLeave((l) => ({ ...l, months: m }))}
+                className={`tap t-sub min-w-12 rounded-full border px-3 font-semibold ${m === plan.leave?.months ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-300 bg-white text-slate-700 hover:border-slate-500'}`}
+                data-testid="plan-leave-months"
+                data-m={m}
+              >
+                {m}개월
+              </button>
+            ))}
+            {plan.leave.assumed && <span className="t-meta break-keep text-warning-800">시작일을 몰라 한 달 뒤로 보고 계산 — 정해지면 바꿔 주세요</span>}
+          </div>
+        )}
 
         {/* 3. 맞는지 — 상황 예시와 같은 기준 */}
         {fit.kind === 'fit' && (
@@ -234,7 +266,7 @@ export function ClientSituationPlan({
               </span>
               {plan.keepWon > plan.firstWon && (
                 <span className="t-sub break-keep text-success-900" data-testid="plan-keep">
-                  {plan.keepLabel} {plan.keepYears}년 합계 <b className="font-bold">약 {manwonText(plan.keepWon)}</b>
+                  {keepText(plan)} <b className="font-bold">약 {manwonText(plan.keepWon)}</b>
                 </span>
               )}
               <span className="t-meta break-keep text-slate-600">
@@ -244,6 +276,8 @@ export function ClientSituationPlan({
                   .join(' + ') || '계산된 금액이 아직 없어요'}
                 {plan.blocks.some((b) => b.key === 'startup' && b.state === 'ok') ? ' · 창업감면은 판정만(금액은 세무사와)' : ''}
                 {plan.blocks.some((b) => b.key === 'policy') ? ' · 정책자금(대출)은 따로' : ''}
+                {plan.blocks.some((b) => b.key === 'cover' && b.state === 'ok') ? ' · 대체인력 · 업무분담은 따로(함께 받는지 확인 뒤)' : ''}
+                {plan.blocks.some((b) => b.key === 'worker') ? ' · 직원이 받는 급여는 넣지 않았어요' : ''}
               </span>
             </div>
 
@@ -329,7 +363,7 @@ function PlanBlockRow({ b }: { b: PlanBlock }) {
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
         <span className="t-card font-bold text-slate-900">{b.label}</span>
         {/* D-244: 창업감면은 금액 없이 판정만 — '계산됨' 대신 '판정됨' */}
-        <Badge tone={BLOCK_TONE[b.state]}>{b.key === 'startup' && b.state === 'ok' ? '판정됨' : BLOCK_LABEL[b.state]}</Badge>
+        <Badge tone={b.key === 'worker' ? 'neutral' : BLOCK_TONE[b.state]}>{b.key === 'worker' ? '직원 몫 · 합계 제외' : b.key === 'cover' && b.state === 'ok' ? '둘 중 하나' : b.key === 'startup' && b.state === 'ok' ? '판정됨' : BLOCK_LABEL[b.state]}</Badge>
         {b.amount && (
           <span className="t-sub ml-auto font-bold break-keep text-success-700" data-testid="plan-block-amount">
             {b.amount}
@@ -399,7 +433,7 @@ function PlanPrintSheet({ plan, companyName, today }: { plan: SituationPlan; com
             <p className="text-[1.6rem] font-extrabold">{plan.totalText}</p>
             {plan.keepWon > plan.firstWon && (
               <p className="text-[0.9375rem]">
-                {plan.keepLabel} {plan.keepYears}년 합계 약 {manwonText(plan.keepWon)}
+                {keepText(plan)} 약 {manwonText(plan.keepWon)}
               </p>
             )}
           </section>

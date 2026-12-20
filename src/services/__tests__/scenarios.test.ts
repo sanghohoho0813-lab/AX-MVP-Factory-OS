@@ -12,7 +12,8 @@ import { DEFAULT_PROGRAMS } from '../../tools/employment/lib/programs'
 import type { ClientOpsRecord } from '../../types/clientOps'
 import { businessTypeOf, clientFacts } from '../../tools/shared/clientPrefill'
 import { planTalk } from '../consultTalk'
-import { SITUATION_PLANS, buildSituationPlan, planDef, planResultInput, planSummary, planTitle, situationChoices, smeConfirmed } from '../situationPlan'
+import { SITUATION_PLANS, buildSituationPlan, keepText, planDef, planResultInput, planSummary, planTitle, situationChoices, smeConfirmed } from '../situationPlan'
+import { designCommand } from '../command/designCommand'
 import { defaultTaxUnits } from '../../tools/employment/lib/rosterCore'
 import { startupRegion } from '../clientInsights'
 import { formatWon, withFactValue } from '../customerFacts'
@@ -394,8 +395,8 @@ check('G12 상황 예시 전이 빈 칸이면 빈 칸으로(짐작해서 채우�
 // ---------------- D-242 상황별 한 장 설계서(로드맵 7) — 여러 모듈을 한 장에 · 같은 엔진 · 합계 · 추천 행동 → 붙이기 ----------------
 {
   check(
-    'P1 설계서 7가지(청년 · 만 60세 이상 · 연구소 · 창업 5년 안 채용 D-244 · 법인전환 D-385 · 경력단절 여성 · 장애인 D-510) · 제목 · 상황 예시 기준과 같은 preset',
-    SITUATION_PLANS.length === 7 && planTitle('hire-woman', 2) === '경력단절 여성 2명 채용' && planTitle('corp-convert', 1) === '개인사업자 → 법인전환' && planTitle('hire-youth', 2) === '청년 2명 채용' && planTitle('startup-hire', 1) === '창업 5년 안 청년 1명 채용' && planDef('startup-hire')?.hiring === 'emp-youth' && scenarioPreset(planDef('startup-hire')!.hiring!) !== null && planDef('lab-start')?.preset === 'lab-two' && planDef('nope') === null && SITUATION_PLANS.every((d) => scenarioPreset(d.preset) !== null),
+    'P1 설계서 8가지(청년 · 만 60세 이상 · 연구소 · 창업 5년 안 채용 D-244 · 법인전환 D-385 · 경력단절 여성 · 장애인 D-510 · 출산 · 육아휴직 D-980) · 제목 · 상황 예시 기준과 같은 preset',
+    SITUATION_PLANS.length === 8 && planTitle('hire-woman', 2) === '경력단절 여성 2명 채용' && planTitle('corp-convert', 1) === '개인사업자 → 법인전환' && planTitle('hire-youth', 2) === '청년 2명 채용' && planTitle('startup-hire', 1) === '창업 5년 안 청년 1명 채용' && planDef('startup-hire')?.hiring === 'emp-youth' && scenarioPreset(planDef('startup-hire')!.hiring!) !== null && planDef('lab-start')?.preset === 'lab-two' && planDef('nope') === null && SITUATION_PLANS.every((d) => scenarioPreset(d.preset) !== null),
   )
   const youth2 = buildSituationPlan('hire-youth', full, today, 2)
   const sub = youth2.blocks.find((b) => b.key === 'subsidy')!
@@ -495,7 +496,7 @@ check('G12 상황 예시 전이 빈 칸이면 빈 칸으로(짐작해서 채우�
   const ruleRec = normalizeClientOps({ ...full, id: 'rk339', customFields: [{ id: 'c1', group: 'people', label: '정년 · 계속고용', value: '정년 60세 · 정년 뒤 재고용 · 연장 조항 없음(취업규칙)' }] } as unknown as Partial<ClientOpsRecord>)
   const askRun = runScenarios(ruleRec, today).find((x) => x.id === 'emp-retire-keep')!
   const yesRun = runScenarios(withScenarioAnswer(ruleRec, 'retireKeep', 'yes', '2026-10-01T00:00:00.000Z'), today).find((x) => x.id === 'emp-retire-keep')!
-  check('D-339 정년 된 직원 계속 고용 — 취업규칙 재고용 조항 없음이 질문 옆 · 예 답이면 맞음 근거에', askRun.fit.kind === 'ask' && askRun.fit.why.includes('재고용 조항 없음') && yesRun.fit.kind === 'fit' && yesRun.fit.why.includes('넣고 1년 운영해야'), [askRun.fit, yesRun.fit])
+  check('D-339 정년 된 직원 계속 고용 — 취업규칙 재고용 조항 없음이 질문 옆 · 예 답이면 맞음 근거에', askRun.fit.kind === 'ask' && askRun.fit.why.includes('재고용 조항 없음') && yesRun.fit.kind === 'fit' && yesRun.fit.why.includes('정년을 1년 넘게 운영한 회사가 넣어 시행해야'), [askRun.fit, yesRun.fit])
   // D-334 정년 된 직원 계속 고용 — 계속고용장려금이 회사 지역 금액(비수도권 1,440만 · 수도권 1,080만)
   const keepL = runScenario(scenarioPreset('emp-retire-keep')!, normalizeClientOps({ ...full, id: 'rk1', businessAddress: '충청북도 청주시 흥덕구 1' } as unknown as Partial<ClientOpsRecord>), today)
   const keepM = runScenario(scenarioPreset('emp-retire-keep')!, normalizeClientOps({ ...full, id: 'rk2', businessAddress: '서울특별시 중구 세종대로 1' } as unknown as Partial<ClientOpsRecord>), today)
@@ -1034,6 +1035,69 @@ const formatWonText = (v: string) => formatWon(Number(v.replace(/[^\d-]/g, '')) 
   check('D-393 이어 둔 상황 id 가 모두 있는 절세 설계 상황(문장 있음 · 계산기 상황 아님)', ids.every((id) => { const p = scenarioPreset(id); return !!p && p.module === 'tax' && !!p.taxText && !p.calc }), JSON.stringify(ids.filter((id) => !scenarioPreset(id)?.taxText)))
   check('D-393 계산기 7종에 1개 이상 · 05 · 06 은 계산기 상황만(절세 설계 상황 0)', ['t2', 't6', 't9', 't5', 't1', 't4', 't3'].every((k) => planPresetsForCalc(k).length >= 1) && planPresetsForCalc('t7').length === 0 && planPresetsForCalc('t8').length === 0 && planPresetsForCalc('zz').length === 0)
   check('D-393 07 가지급금 → 가지급금 정리 · 02 퇴직급여 → 퇴직금 한도 · 08 상속세 → 상속세 미리 보기', planPresetsForCalc('t1')[0]?.id === 'tax-loan' && planPresetsForCalc('t6')[0]?.id === 'tax-retire' && planPresetsForCalc('t4')[0]?.id === 'tax-inherit')
+}
+
+// ---------------- D-980 직원 출산 · 육아휴직 — 회사 장려금(육아휴직 + 대체인력 또는 업무분담 하나) · 직원 급여는 따로 · 진행 순서 · 신청기한 ----------------
+{
+  const def = planDef('childcare')
+  check('CC1 상황 하나 더 — 직원 출산 · 육아휴직(상황 예시 emp-childcare 기준) · 제목', !!def && def.preset === 'emp-childcare' && scenarioPreset('emp-childcare') !== null && planTitle('childcare', 2) === '직원 2명 출산 · 육아휴직')
+  const c1 = buildSituationPlan('childcare', full, today, 1, undefined, { start: '2026-11-02', months: 12 })
+  const par = c1.blocks.find((b) => b.key === 'parental')!
+  const cov = c1.blocks.find((b) => b.key === 'cover')!
+  const wk = c1.blocks.find((b) => b.key === 'worker')!
+  check('CC2 휴직 2026-11-02 · 12개월 → 끝 2027-11-01 · 블록 셋(회사 장려금 · 빈자리 · 직원 급여)', c1.leave?.start === '2026-11-02' && c1.leave?.end === '2027-11-01' && c1.leave?.months === 12 && c1.leave?.assumed === false && c1.blocks.map((b) => b.key).join() === 'parental,cover,worker', [c1.leave, c1.blocks.map((b) => b.key)])
+  check('CC3 육아휴직 지원금 월 30만 × 12 = 360만 · 휴직 중 3개월마다 절반 · 나머지 180만은 복직 6개월 뒤(2028.5.2) — 1년 안(2027-10-14까지) 135만 · 나머지 225만', par.won === 1_350_000 && par.laterWon === 2_250_000 && par.headline.includes('360만') && par.lines.some((l) => l.includes('3개월마다 50%') && l.includes('2028.5.2')), [par.won, par.laterWon, par.lines])
+  check('CC4 특례(만 12개월 이내 자녀 · 3개월 이상 이어서) 첫 3개월 월 100만 — 최대 570만 · 대체인력과 함께 못 받음 ★ 한 줄(합계에는 안 넣음) · 남성 첫~셋째 월 10만 ★ · 124만원 미만 제외 가정', par.lines.some((l) => l.startsWith('★') && l.includes('100만') && l.includes('570만') && l.includes('대체인력 지원금은 함께 받지 못해요')) && par.lines.some((l) => l.includes('남성') && l.includes('10만')) && par.assumptions.some((a) => a.includes('124만원')) && c1.firstWon === 1_350_000)
+  check('CC5 빈자리 — 30인 미만(12명): 대체인력 월 140만 × (12 + 인수인계 3) = 2,100만(채용 진단 1명 최대와 같음) · 업무분담 월 60만 × 12 = 720만 · 둘 중 하나 · 합계에 안 넣음 · 같이 못 받는 조합 · 감원 제한 · 두 기준일 · 근거 문장(고시 비고)', cov.won === 0 && cov.laterWon === 0 && cov.headline.includes('2,100만') && cov.headline.includes('720만') && cov.headline.includes('둘 중 하나') && cov.headline.includes('합계에 넣지 않았어요') && cov.lines.some((l) => l.includes('대체인력 지원금과 업무분담 지원금은 함께 받지 못해요')) && cov.lines.some((l) => l.includes('감원 제한')) && cov.lines.some((l) => l.includes('80%까지')) && cov.lines.some((l) => l.includes('복직 뒤 1개월')) && cov.lines.some((l) => l.startsWith('★') && l.includes('공식 문장을 찾지 못했어요')) && cov.lines.some((l) => l.includes('별표 5 비고')) && !cov.lines.some((l) => l.includes('상담 답변')) && cov.assumptions.some((a) => a.startsWith('대체인력의 30인')) && cov.assumptions.some((a) => a.startsWith('업무분담의 30인')), [cov.headline, cov.lines])
+  check('CC6 직원이 받는 급여 — 이름 · 직원 신청만 · 금액 0 · 합계 0 · 회사 몫에 넣지 않았다고', wk.won === 0 && wk.laterWon === 0 && wk.amount === '' && wk.headline.includes('회사가 받는 돈에 넣지 않았어요') && wk.lines.length === 4 && wk.lines.every((l) => l.includes('직원 신청')) && !wk.lines.some((l) => /\d+만/.test(l)), wk.lines)
+  check('CC7 합계 = 회사 장려금(육아휴직)만 · 복직 뒤 나머지까지 합계 360만 · 머리 글 이름', c1.firstWon === 1_350_000 && c1.keepWon === 3_600_000 && c1.totalLabel === '1년 안에 회사가 받을 수 있는 돈' && keepText(c1) === '복직 뒤 나머지까지 합계' && c1.totalText.includes('135만'))
+  const ids = c1.actions.map((a) => a.id).join()
+  const dateOf = (id: string) => c1.actions.find((a) => a.id === id)?.date
+  check('CC8 진행 순서 — 이번 주 확인 → 휴직 전 빈자리 → 휴직 3개월 뒤 첫 신청 → 복직 → 복직 6개월 뒤 나머지(마감은 기한 표 숫자로 — 종료 + 6개월 + 12개월의 하루 앞) · 지난 날 · 주말 0', ids === 'talk,cover,apply1,back,rest' && dateOf('cover') === '2026-10-15' && dateOf('apply1') === '2027-02-02' && dateOf('back') === '2027-11-02' && dateOf('rest') === '2028-05-02' && c1.actions.every((a) => a.date > today && ![0, 6].includes(new Date(`${a.date}T00:00:00`).getDay())) && c1.actions.find((a) => a.id === 'rest')!.text.includes('2029.4.30까지') && par.lines.some((l) => l.startsWith('신청 마감') && l.includes('휴직 중 몫 2028.10.31까지') && l.includes('나머지 2029.4.30까지')), c1.actions.map((a) => `${a.id}:${a.date}:${a.text}`))
+  const past = buildSituationPlan('childcare', full, today, 1, undefined, { start: '2026-09-01', months: 12 })
+  const pDate = (id: string) => past.actions.find((a) => a.id === id)?.date ?? ''
+  check('CC8b 이미 시작한 휴직(9/1) — 빈자리는 "지금(휴직 중)" · 이번 주 확인이 빈자리보다 늦지 않음 · 지난 날 0', past.actions.find((a) => a.id === 'cover')?.when === '지금(휴직 중)' && pDate('talk') <= pDate('cover') && past.actions.every((a) => a.date > today), past.actions.map((a) => `${a.id}:${a.when}:${a.date}`))
+  check('CC9b 휴직 개월은 지원 한도(1년 6개월)까지만 — 24를 넣어도 18', buildSituationPlan('childcare', full, today, 1, undefined, { start: '2026-11-02', months: 24 }).leave?.months === 18)
+  const guess = buildSituationPlan('childcare', full, today, 1)
+  check('CC9 휴직 시작일을 모르면 한 달 뒤(평일)로 보고 · 그렇다고 적음 · 기본 12개월', guess.leave?.assumed === true && guess.leave?.start === '2026-11-13' && guess.leave?.months === 12 && guess.blocks[0].assumptions.some((x) => x.includes('한 달 뒤')))
+  const six = buildSituationPlan('childcare', full, today, 2, undefined, { start: '2026-11-02', months: 6 })
+  const par6 = six.blocks.find((b) => b.key === 'parental')!
+  check('CC10 6개월 · 2명 — 30만 × 6 × 2 = 360만 · 휴직 중 180만(2027-02-02 · 2027-05-02) · 나머지 180만은 2027-11-02 무렵(1년 밖)', par6.headline.includes('360만') && par6.won === 1_800_000 && par6.laterWon === 1_800_000 && six.actions.find((a) => a.id === 'rest')?.date === '2027-11-02', [par6.won, par6.laterWon])
+  const unknownSize = normalizeClientOps({ ...full, id: 'nosize', employeeCount: '' } as unknown as Partial<ClientOpsRecord>)
+  const cu = buildSituationPlan('childcare', unknownSize, today, 1, undefined, { start: '2026-11-02', months: 12 })
+  const covU = cu.blocks.find((b) => b.key === 'cover')!
+  check('CC11 직원 수를 모르면 30인 이상 금액(대체인력 130만 × 15 = 1,950만 · 업무분담 40만 × 12 = 480만 — 2026 고시 별표 5)으로 · 그렇다고 적음 · 빠진 자료 요청 문구', covU.headline.includes('1,950만') && covU.headline.includes('480만') && covU.assumptions.some((x) => x.includes('직원 수를 몰라')) && covU.needs.some((n) => !n.ok) && cu.request !== '', [covU.headline])
+  const zero = normalizeClientOps({ ...full, id: 'zero', employeeCount: '0' } as unknown as Partial<ClientOpsRecord>)
+  const yes = withScenarioAnswer(full, 'childcare', 'yes', '2026-10-01T00:00:00.000Z')
+  check('CC12 맞는지 — 상황 예시와 같은 기준: 직원 0명 안 맞음 · 모르면 묻기(육아휴직 직원 있음?) · 예 → 맞음', buildSituationPlan('childcare', zero, today, 1).fit.kind === 'no' && c1.fit.kind === 'ask' && c1.fit.question === 'childcare' && buildSituationPlan('childcare', yes, today, 1).fit.kind === 'fit')
+  const res = planResultInput(c1, full.companyName, ['talk', 'rest'])
+  const data = res.data as { planId: string; leave?: { start: string; months: number } }
+  check('CC13 업체에 붙이기 — 휴직 시작 · 개월도 실음 · 고른 할 일만 · 요약 글에 직원 급여는 따로 · 출처', data.planId === 'childcare' && data.leave?.start === '2026-11-02' && data.leave?.months === 12 && res.deadlines.length === 2 && res.summary.includes('직원이 받는 급여') && res.summary.includes('복직 뒤 나머지까지 합계') && res.summary.includes('확인'), res.deadlines)
+  const talk = planTalk(c1)
+  check('CC14 말하기 — 회사 금액만 말하고 · 빈자리는 둘 중 하나 · 함께 받는지는 확인 뒤(더해진다고 하지 않음) · 직원 급여는 회사 금액에 넣지 않았다고', talk.say.some((x) => x.includes('빈자리는') && x.includes('둘 중 하나만 돼요') && x.includes('고용센터에 확인')) && !talk.say.some((x) => x.includes('더해져요')) && talk.say.some((x) => x.includes('직원이 직접 신청하는 돈')) && !talk.say.some((x) => x.startsWith('직원이 받는 급여은') || x.startsWith('직원이 받는 급여는')), talk.say)
+  const clients = [{ id: 'full', companyName: '한솔정밀(주)' }]
+  const d1 = designCommand('한솔정밀 직원 육아휴직 쓰면 얼마 받아', clients)
+  check('CC15 말로 — "○○ 직원 육아휴직 쓰면 얼마 받아 · 출산휴가 설계서" → 이 설계서 · 서류를 묻는 말 · 돈을 안 묻는 말은 받지 않음', d1?.plan === 'childcare' && designCommand('한솔정밀 출산휴가 들어가는 직원 설계서 보여 줘', clients)?.plan === 'childcare' && designCommand('한솔정밀 대체인력 뽑으면 얼마 받아', clients)?.plan === 'childcare' && designCommand('한솔정밀 육아휴직 서류 뭐 필요해', clients) === null && designCommand('한솔정밀 직원 육아휴직 들어갔어', clients) === null, d1)
+  // 검토 반영 — 지난 휴직 · 기한 · 큰 회사 · 날짜 · 말
+  const old = buildSituationPlan('childcare', full, today, 1, undefined, { start: '2024-03-04', months: 12 })
+  const y25 = buildSituationPlan('childcare', full, today, 1, undefined, { start: '2025-12-31', months: 6 })
+  check('CC17 2026년 전에 시작한 휴직(2024-03-04 · 2025-12-31) — 그해 기준이라 세지 않음 · 회사 장려금 · 빈자리 모두 금액 0 · 합계 0 · 할 일은 확인 하나', [old, y25].every((p) => p.firstWon === 0 && p.keepWon === 0 && p.blocks.filter((b) => b.key !== 'worker').every((b) => b.state === 'need' && b.won === 0 && b.headline.includes('2026년 전에 시작한 휴직')) && p.actions.map((a) => a.id).join() === 'talk'), [old.blocks.map((b) => `${b.key}:${b.state}:${b.headline}`), old.actions])
+  const lateDur = buildSituationPlan('childcare', full, '2027-06-01', 1, undefined, { start: '2026-01-05', months: 3 })
+  const parLate = lateDur.blocks.find((b) => b.key === 'parental')!
+  check('CC18 휴직 중 몫 기한이 지남(2026-01-05 ~ 04-04 · 오늘 2027-06-01 > 2027-04-04) — 나머지 45만만 · 특례 줄 없음 · 첫 신청 할 일 없음 · 나머지는 "지금"(마감 2027.10.3)', parLate.state === 'ok' && parLate.won === 450_000 && parLate.laterWon === 0 && parLate.headline.includes('나머지 최대 45만') && !parLate.lines.some((l) => l.includes('100만')) && !lateDur.actions.some((a) => a.id === 'apply1') && lateDur.actions.find((a) => a.id === 'rest')?.when === '지금' && lateDur.actions.find((a) => a.id === 'rest')!.text.includes('2027.10.3까지'), [parLate.headline, lateDur.actions.map((a) => `${a.id}:${a.when}:${a.text}`)])
+  const gone = buildSituationPlan('childcare', full, '2027-12-01', 1, undefined, { start: '2026-01-05', months: 3 })
+  check('CC19 나머지 기한까지 지남(오늘 2027-12-01 > 2027-10-04) — 회사 장려금 · 빈자리 "신청기한이 지났어요" · 금액 0 · 합계 0 · 신청 할 일 0', gone.firstWon === 0 && gone.blocks.filter((b) => b.key !== 'worker').every((b) => b.state === 'none' && b.won === 0 && b.headline.includes('신청기한이 지났어요')) && gone.actions.map((a) => a.id).join() === 'talk', [gone.blocks.map((b) => `${b.key}:${b.state}:${b.headline}`), gone.actions.map((a) => a.id)])
+  const ended = buildSituationPlan('childcare', full, today, 1, undefined, { start: '2026-01-05', months: 6 })
+  check('CC20 이미 끝난 휴직(2026-01-05 ~ 07-04 · 기한 안) — 지난 회차는 지금 받을 몫(1년 안 180만) · 빈자리는 "했는지 확인" · 복직 할 일 없음 · 지난 날 0 · 아직 신청 안 했다고 본 가정', ended.firstWon === 1_800_000 && ended.actions.map((a) => a.id).join() === 'talk,cover,apply1,rest' && ended.actions.find((a) => a.id === 'cover')!.text.includes('맡았는지 확인') && ended.actions.find((a) => a.id === 'apply1')?.when === '지금' && ended.actions.every((a) => a.date > today) && ended.blocks[0].assumptions.some((x) => x.includes('이미 끝났어요')), [ended.firstWon, ended.blocks[0].headline, ended.blocks[0].assumptions, ended.actions.map((a) => `${a.id}:${a.when}:${a.date}:${a.text}`)])
+  const big = normalizeClientOps({ ...full, id: 'big', employeeCount: '800' } as unknown as Partial<ClientOpsRecord>)
+  const bg = buildSituationPlan('childcare', big, today, 1, undefined, { start: '2026-11-02', months: 12 })
+  check('CC21 직원 800명 · 중소기업 확인 없음 — 우선지원대상기업인지부터(금액 0 · 합계 0 · 할 일은 확인 하나)', bg.firstWon === 0 && bg.blocks.filter((b) => b.key !== 'worker').every((b) => b.state === 'need' && b.won === 0 && b.headline.includes('우선지원대상기업')) && bg.actions.map((a) => a.id).join() === 'talk', bg.blocks.map((b) => b.headline))
+  const lv = (start: string, months: number) => buildSituationPlan('childcare', full, today, 1, undefined, { start, months }).leave!
+  check('CC22 없는 날짜(2027-02-30 · 0202-01-01)는 시작일로 받지 않음(한 달 뒤로 보고 그렇다고 적음) · NaN 0', lv('2027-02-30', 12).assumed && lv('0202-01-01', 12).assumed && !JSON.stringify(buildSituationPlan('childcare', full, today, 1, undefined, { start: '2027-02-30', months: 12 })).includes('NaN'))
+  check('CC23 기간 끝날(민법 — 끝 달에 같은 날이 없으면 그 달 말일): 11/30 + 3개월 → 2/28 · 2027-08-31 + 6 → 2028-02-29(윤년) · 2028-02-29 + 12 → 2029-02-28 · 3/1 + 3 → 5/31 · 반쪽 개월(0.5)은 1개월', lv('2026-11-30', 3).end === '2027-02-28' && lv('2027-08-31', 6).end === '2028-02-29' && lv('2028-02-29', 12).end === '2029-02-28' && lv('2027-03-01', 3).end === '2027-05-31' && lv('2026-11-02', 0.5).months === 1, [lv('2026-11-30', 3).end, lv('2027-08-31', 6).end, lv('2028-02-29', 12).end, lv('2027-03-01', 3).end])
+  check('CC24 2027년에 걸친 휴직 — 그해 기준이 나오면 다시(2026년 기준으로 본 참고 ★) · 2026년 안에 끝나면 그 말 없음', c1.blocks[0].assumptions.some((x) => x.includes('2027년 이후 몫')) && !buildSituationPlan('childcare', full, today, 1, undefined, { start: '2026-03-02', months: 3 }).blocks[0].assumptions.some((x) => x.includes('2027년 이후 몫')))
+  check('CC25 말로 — 알리는 말("김대리 다음 달 출산휴가 받아") · 직원 급여("육아휴직 급여 얼마야")는 받지 않음 · "육아휴직 끝난 경력단절 여성 뽑으면 얼마" 는 경력단절 채용 · "육아휴직 지원금 얼마" 는 이 설계서', designCommand('한솔정밀 김대리 다음 달 출산휴가 받아', clients) === null && designCommand('한솔정밀 직원 육아휴직 급여 얼마야', clients) === null && designCommand('한솔정밀 육아휴직 끝난 경력단절 여성 뽑으면 얼마', clients)?.plan === 'hire-woman' && designCommand('한솔정밀 육아휴직 지원금 얼마 받아', clients)?.plan === 'childcare')
+  check('CC16 같은 업체 · 같은 입력이면 같은 결과(저장하지 않고 볼 때마다 계산)', JSON.stringify(buildSituationPlan('childcare', full, today, 1, undefined, { start: '2026-11-02', months: 12 })) === JSON.stringify(c1))
 }
 
 console.log(`\nscenarios: ${passed} passed, ${failed} failed`)

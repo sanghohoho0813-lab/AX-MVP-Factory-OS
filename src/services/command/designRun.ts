@@ -5,7 +5,7 @@
  */
 import type { ClientOpsRecord } from '../../types/clientOps'
 import { manwonText } from '../clientInsights'
-import { buildSituationPlan, planSummary } from '../situationPlan'
+import { buildSituationPlan, keepText, planSummary } from '../situationPlan'
 import type { DesignCommand } from './designCommand'
 import type { CommandResult, CommandRow } from './types'
 
@@ -18,7 +18,7 @@ export function runDesignCommand(cmd: DesignCommand, record: ClientOpsRecord, to
     return { kind: 'design', ok: false, title: `${name} — ${plan.title}은 이 업체에 맞지 않아요(${plan.fit.why})`, heard: [cmd.heard], rows: [], links: [smart], aiText: '' }
   }
   const rows: CommandRow[] = [{ label: plan.totalLabel, value: plan.totalText ? `${plan.totalText}(1차 추정)` : '자료를 더 받으면 계산해요', strong: true }]
-  if (plan.keepWon > plan.firstWon) rows.push({ label: `${plan.keepLabel} ${plan.keepYears}년 합계`, value: `약 ${manwonText(plan.keepWon)}` })
+  if (plan.keepWon > plan.firstWon) rows.push({ label: keepText(plan), value: `약 ${manwonText(plan.keepWon)}` })
   for (const b of plan.blocks) rows.push({ label: b.label, value: b.headline })
   plan.actions.slice(0, 3).forEach((a, i) => rows.push({ label: `${i + 1}. ${a.when}`, value: a.text }))
   // '회사 주소(수도권 여부)' · '회사 주소(수도권 · 지방 단가)' 처럼 같은 자료는 한 번만
@@ -28,7 +28,7 @@ export function runDesignCommand(cmd: DesignCommand, record: ClientOpsRecord, to
     ...(cmd.guessed ? ['누구를 뽑는지 말하지 않아 청년으로 계산했어요 — "만 60세 이상" · "경력단절 여성" · "장애인" 으로도 말해 보세요'] : []),
     ...(missing.length ? [`더 받으면 정확해져요: ${missing.slice(0, 4).join(' · ')}`] : []),
     ...(plan.blocks.some((b) => b.key === 'policy') ? ['정책자금은 갚는 돈(대출)이라 합계에 넣지 않았어요'] : []),
-    '업체 화면 상황별 한 장 설계서와 같은 계산이에요(규칙 계산 · 1차 추정 — 실제 금액은 공고 · 세무사 확인)',
+    `업체 화면 상황별 한 장 설계서와 같은 계산이에요(규칙 계산 · 1차 추정 — 실제 금액은 ${plan.id === 'childcare' ? '지침 · 고용24' : '공고 · 세무사'} 확인)`,
   ].filter(Boolean)
   const first = plan.blocks.find((b) => b.state === 'ok')
   return {

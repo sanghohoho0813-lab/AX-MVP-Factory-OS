@@ -90,7 +90,7 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
 
   // 1. 고르는 판 — 맞는 상황이 먼저
   const picks = await page.getByTestId('plan-pick').evaluateAll((els) => els.map((e) => `${e.getAttribute('data-id')}:${e.getAttribute('data-fit')}`))
-  check('고르는 판 6가지 · 맞는 상황(연구소 — 제조 · 직원 12명 · 연구소 없음)이 먼저 · 채용 · 창업 5년 안 채용 · 경력단절 여성 · 장애인 채용은 확인', picks.join(',') === 'lab-start:fit,hire-youth:ask,hire-senior:ask,startup-hire:ask,hire-woman:ask,hire-disabled:ask', picks.join(','))
+  check('고르는 판 7가지(D-980 출산 · 육아 포함) · 맞는 상황(연구소 — 제조 · 직원 12명 · 연구소 없음)이 먼저 · 채용 · 창업 5년 안 채용 · 경력단절 여성 · 장애인 채용은 확인', picks.join(',') === 'lab-start:fit,hire-youth:ask,hire-senior:ask,startup-hire:ask,hire-woman:ask,hire-disabled:ask,childcare:ask', picks.join(','))
   check('처음엔 맞는 상황(연구소 2명)으로 바로 설계 · 왜 이 업체에', (await attr(page, 'data-plan')) === 'lab-start' && (await page.getByTestId('plan-fit').innerText()).includes('왜 이 업체에') && (await page.getByTestId('plan-total-amount').innerText()).includes('2,000만원'))
   if (SHOTS) await page.getByTestId('situation-plan').screenshot({ path: `${SHOTS}/plan-1440-lab.png` })
 
@@ -240,6 +240,28 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   await page.waitForFunction(() => document.querySelector('[data-testid="plan-body"]')?.getAttribute('data-plan') === 'hire-disabled')
   check('장애인 채용 칩 → 그 설계(계획 묻기)', (await page.getByTestId('plan-ask').innerText()).includes('장애인'))
 
+  // 9-1. D-980 직원 출산 · 육아휴직 — 회사 장려금만 합계 · 빈자리(둘 중 하나) · 직원 급여는 따로 · 휴직 시작 · 기간
+  await pick(page, 'childcare').click()
+  await page.waitForFunction(() => document.querySelector('[data-testid="plan-body"]')?.getAttribute('data-plan') === 'childcare')
+  const ccBlocks = await page.getByTestId('plan-block').evaluateAll((els) => els.map((e) => e.getAttribute('data-key')).join(','))
+  const ccLeave = page.getByTestId('plan-leave')
+  check('D-980 출산 · 육아 — 묻기(육아휴직 직원 있음?) · 블록 셋(회사 장려금 · 빈자리 · 직원 급여) · 휴직 시작 칸 · 3 · 6 · 12개월', (await page.getByTestId('plan-ask').count()) === 1 && ccBlocks === 'parental,cover,worker' && (await ccLeave.count()) === 1 && (await page.getByTestId('plan-leave-months').count()) === 3, ccBlocks)
+  check('D-980 시작일을 모르면 한 달 뒤로 본다고 한 줄 · 12개월이 눌림', (await ccLeave.innerText()).includes('한 달 뒤로') && (await page.locator('[data-testid="plan-leave-months"][data-m="12"]').getAttribute('aria-pressed')) === 'true')
+  await page.getByTestId('plan-leave-start').fill('2026-11-02')
+  await page.waitForFunction(() => !document.querySelector('[data-testid="plan-leave"]')?.textContent?.includes('한 달 뒤로'))
+  const ccTotal = (await page.getByTestId('plan-total').innerText()).replace(/\s+/g, ' ')
+  const ccFirst = Number(await attr(page, 'data-first'))
+  check('D-980 머리 — "1년 안에 회사가 받을 수 있는 돈" · 육아휴직 지원금만 더함 · 대체인력 · 업무분담은 따로(더해진다고 하지 않음) · 직원 급여는 넣지 않음 · 복직 뒤 나머지까지 합계', ccTotal.includes('1년 안에 회사가 받을 수 있는 돈') && ccTotal.includes('육아휴직 지원금(회사)') && ccTotal.includes('대체인력 · 업무분담은 따로(함께 받는지 확인 뒤)') && !ccTotal.includes('더해져요') && ccTotal.includes('직원이 받는 급여는 넣지 않았어요') && ccTotal.includes('복직 뒤 나머지까지 합계') && ccFirst > 0, ccTotal.slice(0, 300))
+  const ccWorker = page.locator('[data-testid="plan-block"][data-key="worker"]')
+  const ccCover = page.locator('[data-testid="plan-block"][data-key="cover"]')
+  check('D-980 직원 급여 — "직원 몫 · 합계 제외" · 금액 없음 · 빈자리 — "둘 중 하나" · 30인 미만 대체인력 · 업무분담 금액', (await ccWorker.innerText()).includes('직원 몫 · 합계 제외') && (await ccWorker.getByTestId('plan-block-amount').count()) === 0 && (await ccCover.innerText()).includes('둘 중 하나') && (await ccCover.innerText()).includes('대체인력을 뽑으면 최대'))
+  await page.locator('[data-testid="plan-leave-months"][data-m="6"]').click()
+  await page.waitForFunction(() => document.querySelector('[data-testid="plan-block"][data-key="parental"]')?.textContent?.includes('6개월 — 최대'))
+  const acts = await page.getByTestId('plan-action').evaluateAll((els) => els.map((e) => e.getAttribute('data-id')).join(','))
+  check('D-980 6개월로 바꾸면 그 숫자로 다시 · 진행 순서 다섯(확인 → 빈자리 → 첫 신청 → 복직 → 나머지)', acts === 'talk,cover,apply1,back,rest' && (await page.locator('[data-testid="plan-block"][data-key="parental"]').innerText()).includes('6개월 — 최대'), acts)
+  check('D-980 넘침 0', (await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)) <= 0)
+  if (SHOTS) await page.getByTestId('situation-plan').screenshot({ path: `${SHOTS}/plan-1440-childcare.png` })
+
   // 10. 빈 업체 — 받을 숫자 요청 문구
   await openSmart(page, 'cli_plan_empty')
   // 10-0. D-244 고르지 않은 채 맨 앞 상황(청년 채용)에 '아니요' — 다른 상황으로 넘어가지 않고 안 맞음 · 답 바꾸기
@@ -270,7 +292,7 @@ for (const width of [360, 390]) {
   await seed(page)
   await openSmart(page, 'cli_plan')
   // D-244: 창업 5년 안 채용(창업감면 칸이 더 길다)도 같이 잰다
-  for (const planId of ['hire-youth', 'startup-hire', 'hire-woman'])
+  for (const planId of ['hire-youth', 'startup-hire', 'hire-woman', 'childcare'])
   for (const scale of ['default', 'extra_large']) {
     if ((await attr(page, 'data-plan')) !== planId) {
       await pick(page, planId).click()

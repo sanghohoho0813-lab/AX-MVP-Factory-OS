@@ -1,5 +1,5 @@
 /**
- * D-783 말로 설계서 — "○○ 청년 2명 뽑으면 얼마 받아?" · "○○ 연구소 만들면 공제 얼마야" · "○○ 법인전환하면 얼마 아껴?"
+ * D-783 말로 설계서 — "○○ 청년 2명 뽑으면 얼마 받아?" · "○○ 연구소 만들면 공제 얼마야" · "○○ 법인전환하면 얼마 아껴?" · "○○ 직원 육아휴직 쓰면 얼마 받아?"(D-980)
  *
  * 대표(최종 목표): "말 한 마디 = 일 시키기 — 알아서 맞는 모듈을 돌려 결과를."
  * 업체 화면 '상황별 한 장 설계서'(D-242)와 같은 함수로 한 장을 낸다(designRun.ts — 무거운 모듈은 그때 불러온다).
@@ -11,7 +11,7 @@
 import { findClients, type NamedClient } from '../homeAsk/homeAsk'
 import { dropLeadFiller } from '../homeAsk/todoCommand'
 
-export type DesignId = 'hire-youth' | 'hire-senior' | 'lab-start' | 'startup-hire' | 'corp-convert' | 'hire-woman' | 'hire-disabled'
+export type DesignId = 'hire-youth' | 'hire-senior' | 'lab-start' | 'startup-hire' | 'corp-convert' | 'hire-woman' | 'hire-disabled' | 'childcare'
 
 export interface DesignCommand {
   clientId: string
@@ -33,6 +33,13 @@ const WHO: readonly [DesignId, RegExp][] = [
 const LAB = /(연구소|전담\s*부서|연구\s*전담)/
 const LAB_DO = /(만들|설립|세우|차리|내면|두면|하면)/
 const CONVERT = /법인\s*(?:으로\s*)?전환|법인으로\s*(?:바꾸|바꿔)/
+/** 직원 출산 · 육아휴직 — '○○ 직원 육아휴직 쓰면 얼마 받아' · '○○ 출산휴가 들어가는 직원 설계서'(채용 말보다 먼저 — '대체인력 뽑으면' 도 이 상황) */
+const CHILD = /(육아\s*휴직|출산\s*(?:전후\s*)?휴가|대체\s*인력|업무\s*분담)/
+/** 회사가 받는 돈 · 설계를 묻는 말 — '출산휴가 받아'(알리는 말)는 아니다 */
+const CHILD_WANT = /(얼마|설계|지원금|장려금|받을\s*수\s*있|혜택|합계|한\s*장)/
+/** 직원이 받는 급여를 묻는 말('육아휴직 급여 얼마야')은 회사 장려금 설계서가 아니다 */
+const WORKER_PAY = /급여/
+const COMPANY_PAY = /(지원금|장려금|회사)/
 /** 돈 · 설계를 묻는 말 */
 const WANT = /(얼마|설계|받을\s*수\s*있는\s*(?:돈|금액|지원|혜택)|받아\??$|받나|받지|나와\??$|나오|혜택|이득|유리|아끼|아낄|줄어|줄일|절감|합계|한\s*장)/
 /** 사람 수를 말하고 되는지 물을 때도 설계서(맞는지 · 금액이 한 장에 같이) */
@@ -47,6 +54,7 @@ const LABEL: Record<DesignId, string> = {
   'startup-hire': '창업 5년 안 채용',
   'lab-start': '연구소 만들기',
   'corp-convert': '법인전환',
+  childcare: '직원 출산 · 육아휴직',
 }
 
 export function designCommand(text: string, clients: readonly NamedClient[], aliases: Readonly<Record<string, string>> = {}): DesignCommand | null {
@@ -61,6 +69,10 @@ export function designCommand(text: string, clients: readonly NamedClient[], ali
   let guessed = false
   if (CONVERT.test(t)) {
     if (WANT.test(t) || sheet) plan = 'corp-convert'
+  } else if (CHILD.test(t) && (!HIRE.test(t) || /대체\s*인력/.test(t))) {
+    // 돈 · 설계를 물을 때만('○○ 육아휴직 서류 뭐 필요해' · '김대리 출산휴가 받아' 는 받지 않는다) ·
+    // 채용 말이 같이 있으면 대체인력일 때만('육아휴직 끝난 경력단절 여성 뽑으면' 은 경력단절 채용) · 직원 급여를 묻는 말은 받지 않는다
+    if ((CHILD_WANT.test(t) || sheet) && !(WORKER_PAY.test(t) && !COMPANY_PAY.test(t))) plan = 'childcare'
   } else if (HIRE.test(t) || (sheet && WHO.some(([, re]) => re.test(t)))) {
     // D-944 '○○ 청년 2명 뽑으면'(말끝 없이 — 사람 수를 말한 '…면' 으로 끝남)도 설계서
     if (!(WANT.test(t) || sheet || (count !== null && (CAN.test(t) || /면\s*\??$/.test(t))))) return null

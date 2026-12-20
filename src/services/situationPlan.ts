@@ -27,6 +27,9 @@ import { addDaysLocal } from './clientOpsNextAction'
 import { placeOf } from './grants/grantMatch'
 import { diagnoseHiring, type DiagnosisRow, type HiringAnswers } from '../tools/employment/lib/eligibility'
 import { DEFAULT_PROGRAMS } from '../tools/employment/lib/programs'
+import { CHILDCARE, childcareSourceLine } from '../tools/employment/lib/childcareRules'
+import { claimRuleOf, dayBefore, endWindowExpiresOn } from '../tools/employment/lib/claimRules'
+import { addMo, daysInMonth, parseYMD, ymdString } from '../tools/employment/lib/dates'
 import { creditYears, defaultTaxUnits, estimateTaxCredit, regionTypeOf, type RegionType } from '../tools/employment/lib/taxCredit'
 import { getTaxCreditEstimate } from '../tools/labcare/lib/taxCredit'
 import type { Client as LabClient } from '../tools/labcare/types'
@@ -39,7 +42,7 @@ import { judge, VERDICT_LABEL } from '../tools/startupTax/lib/judgement'
 import { startupCreditOverlap, startupCreditOverlapLine } from '../tools/startupTax/lib/rules'
 import { josa } from '../lib/josa'
 
-export type PlanId = 'hire-youth' | 'hire-senior' | 'lab-start' | 'startup-hire' | 'corp-convert' | 'hire-woman' | 'hire-disabled'
+export type PlanId = 'hire-youth' | 'hire-senior' | 'lab-start' | 'startup-hire' | 'corp-convert' | 'hire-woman' | 'hire-disabled' | 'childcare'
 
 export interface PlanDef {
   id: PlanId
@@ -66,6 +69,8 @@ export const SITUATION_PLANS: readonly PlanDef[] = [
   // D-510 채용 상황 둘 더 — 상황 예시(채용 진단 같은 단추 값) · 통합고용세액공제 '청년 등'(장애인 · 경력단절 여성 포함) 같은 식
   { id: 'hire-woman', label: '경력단절 여성 채용', preset: 'emp-woman', counts: [1, 2, 3], defaultCount: 1, when: '육아 · 가사로 일을 쉬었던 여성을 정규직으로 뽑을 때 — 지원금 · 세액공제 · 정책자금 가점' },
   { id: 'hire-disabled', label: '장애인 채용', preset: 'emp-disabled', counts: [1, 2, 3], defaultCount: 1, when: '장애인을 정규직으로 새로 뽑을 때 — 지원금 · 세액공제 · 정책자금 가점' },
+  // D-980 직원 출산 · 육아휴직 — 회사가 받는 장려금(육아휴직 + 대체인력 또는 업무분담 하나) · 직원이 받는 급여는 따로(합계 0) · 진행 순서 · 신청기한
+  { id: 'childcare', label: '직원 출산 · 육아휴직', preset: 'emp-childcare', counts: [1, 2, 3], defaultCount: 1, when: '직원이 출산휴가 · 육아휴직을 쓸 때 — 회사가 받는 장려금 · 빈자리 · 진행 순서(직원 급여는 따로)' },
 ]
 
 /** 채용 상황마다 세액공제 줄의 '누가' · 그 사람이 '청년 등' 단가를 받는 요건(세무사 확인) */
@@ -89,10 +94,11 @@ export function planTitle(id: PlanId, count: number): string {
   if (id === 'corp-convert') return '개인사업자 → 법인전환'
   if (id === 'hire-woman') return `경력단절 여성 ${count}명 채용`
   if (id === 'hire-disabled') return `장애인 ${count}명 채용`
+  if (id === 'childcare') return `직원 ${count}명 출산 · 육아휴직`
   return `연구원 ${count}명으로 연구소 만들기`
 }
 
-export type BlockKey = 'startup' | 'subsidy' | 'credit' | 'rnd' | 'policy' | 'convert'
+export type BlockKey = 'startup' | 'subsidy' | 'credit' | 'rnd' | 'policy' | 'convert' | 'parental' | 'cover' | 'worker'
 /** ok: 금액 · 판정이 나옴 · need: 받을 것이 있어야 계산 · none: 이 조건에 맞는 것이 없음 */
 export type BlockState = 'ok' | 'need' | 'none'
 
@@ -146,6 +152,8 @@ export interface SituationPlan {
   assumptions: string[]
   /** 빠진 숫자 요청 문구(같은 자료는 하나로 · 없으면 '') */
   request: string
+  /** D-980 출산 · 육아 — 휴직 시작 · 끝(마지막 날) · 개월 · 시작일을 몰라 한 달 뒤로 본 것인지 */
+  leave?: { start: string; end: string; months: number; assumed: boolean }
 }
 
 const man = (won: number) => manwonText(won) || '0원'
@@ -505,6 +513,264 @@ function convertActions(today: string, policyOk: boolean): PlanAction[] {
 }
 
 /* ------------------------------------------------------------------ */
+/* D-980 직원 출산 · 육아휴직 — 회사가 받는 장려금 · 직원 급여(따로) · 진행 순서                */
+/* ------------------------------------------------------------------ */
+
+/** 맞는 날짜만(YYYY-MM-DD) — '2027-02-30' · 해를 치는 중의 '0202-…' 같은 값은 받지 않는다 */
+const ymdOk = (v: string | undefined): v is string => {
+  if (!v || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false
+  const p = parseYMD(v)
+  return !!p && p.y >= 1900 && ymdString(p) === v
+}
+const mdText = (ymd: string) => `${Number(ymd.slice(0, 4))}.${Number(ymd.slice(5, 7))}.${Number(ymd.slice(8, 10))}`
+const pad2 = (n: number) => String(n).padStart(2, '0')
+
+/** 시작일부터 n개월 기간의 마지막 날 — 끝 달에 같은 날이 없으면 그 달 말일(민법 제160조 ③ · 11/30 부터 3개월 → 2/28) */
+function periodEnd(start: string, months: number): string {
+  const p = parseYMD(start)
+  if (!p) return ''
+  const total = p.y * 12 + (p.m - 1) + months
+  const y = Math.floor(total / 12)
+  const m = total - y * 12 + 1
+  const last = daysInMonth(y, m)
+  return p.d > last ? `${y}-${pad2(m)}-${pad2(last)}` : addDaysLocal(`${y}-${pad2(m)}-${pad2(p.d)}`, -1)
+}
+
+/** 휴직 시작 · 끝(마지막 날) · 개월 — 시작일을 모르면 오늘부터 한 달 뒤(주말이면 월요일)로 본다 · 개월은 1 ~ 지원 한도 */
+function leaveOf(today: string, input?: { start?: string; months?: number }): NonNullable<SituationPlan['leave']> {
+  const assumed = !ymdOk(input?.start)
+  const start = assumed ? after(today, 30) : input!.start!
+  const raw = Number(input?.months)
+  const months = Number.isFinite(raw) && raw > 0 ? Math.min(Math.max(1, Math.round(raw)), CHILDCARE.leave.maxMonths) : 12
+  return { start, end: periodEnd(start, months), months, assumed }
+}
+
+/**
+ * 그 휴직을 지금 셀 수 있는지 — 표가 맞는 휴직인지(2026.1.1 이후 시작) · 신청기한(종료일에서 — 기한 표 `endWindow`)이 지났는지.
+ * 마감(`…Last`)은 알리는 날(하루 앞) · 지났다(`…Gone`)는 n개월 되는 날이 지난 뒤에만.
+ */
+function leaveTiming(today: string, leave: NonNullable<SituationPlan['leave']>) {
+  const gone = (exp: string) => !!exp && today > exp
+  const duringExp = endWindowExpiresOn('parental_leave', leave.end, 'during')
+  const restExp = endWindowExpiresOn('parental_leave', leave.end, 'rest')
+  const repExp = endWindowExpiresOn('replace_worker', leave.end, 'rest') || endWindowExpiresOn('replace_worker', leave.end)
+  const shareExp = endWindowExpiresOn('work_share', leave.end)
+  return {
+    /** 2026년 전에 시작한 휴직 — 그해 기준(2025 특례 월 200만원 등)이라 이 표로 세지 않는다 */
+    before: leave.start < CHILDCARE.appliesFrom,
+    /** 이 표가 확인된 해 뒤에도 이어지는 휴직 — 그해 기준이 나오면 다시 */
+    later: Number(leave.end.slice(0, 4)) > CHILDCARE.knownYear,
+    ended: leave.end < today,
+    duringLast: duringExp ? dayBefore(duringExp) : '',
+    restLast: restExp ? dayBefore(restExp) : '',
+    coverLast: [repExp, shareExp].filter(Boolean).sort().map(dayBefore).pop() ?? '',
+    duringGone: gone(duringExp),
+    restGone: gone(restExp),
+    coverGone: gone(repExp) && gone(shareExp),
+  }
+}
+type LeaveTiming = ReturnType<typeof leaveTiming>
+
+/** 오늘 + 1일보다 앞이면 그날로(지난 날을 할 일 날짜로 심지 않는다) · 주말이면 월요일 */
+const notPast = (today: string, date: string) => workday(date > today ? date : addDaysLocal(today, 1))
+
+/** 육아휴직 지원금(회사) — 휴직 중 3개월마다 몫 · 복직하고 n개월 뒤 나머지(rest) */
+function parentalPays(leave: NonNullable<SituationPlan['leave']>, count: number): { date: string; won: number; label: string; rest: boolean }[] {
+  const L = CHILDCARE.leave
+  const out: { date: string; won: number; label: string; rest: boolean }[] = []
+  for (let done = 0; done < leave.months; done += 3) {
+    const m = Math.min(3, leave.months - done)
+    out.push({ date: addMo(leave.start, done + m), won: Math.round(L.monthly * m * L.duringShare) * count, label: `휴직 ${done + m}개월`, rest: false })
+  }
+  const rest = Math.round(L.monthly * leave.months * (1 - L.duringShare)) * count
+  if (rest > 0) out.push({ date: addMo(addDaysLocal(leave.end, 1), L.afterMonths), won: rest, label: `복직 ${L.afterMonths}개월 뒤`, rest: true })
+  return out
+}
+
+/** 직원 300명 이상이고 중소기업 확인이 없으면 — 우선지원대상기업인지부터(다른 상황과 같은 기준) */
+const tooBigFor = (record: ClientOpsRecord, facts: ClientFacts) => !smeConfirmed(record) && facts.employeeCount !== null && facts.employeeCount >= 300
+
+function childcareHold(base: Pick<PlanBlock, 'key' | 'label' | 'needs' | 'openPath' | 'openLabel'>, headline: string, lines: string[], state: BlockState = 'need'): PlanBlock {
+  return { ...base, state, headline, won: 0, laterWon: 0, amount: '', lines, assumptions: ['금액은 규칙표 기준 1차 추정 — 지침 · 고용24 로 확인'] }
+}
+
+function parentalBlock(record: ClientOpsRecord, facts: ClientFacts, today: string, leave: NonNullable<SituationPlan['leave']>, count: number, t: LeaveTiming): PlanBlock {
+  const L = CHILDCARE.leave
+  const sme = smeConfirmed(record)
+  const base = {
+    key: 'parental' as const,
+    label: '육아휴직 지원금(회사)',
+    needs: [need('중소기업 확인서', sme ? '있음' : '')],
+    openPath: scenarioPath({ id: 'emp-childcare', module: 'employment' }, record.id),
+    openLabel: '채용 진단에서 이어서',
+  }
+  const deadline = `신청기한 — ${claimRuleOf('parental_leave')?.basis ?? ''}`
+  if (tooBigFor(record, facts)) return childcareHold(base, `직원 300명 이상 — ${L.who}(중소기업 등)인지 알아야 해요(아니면 받지 못해요)`, [deadline])
+  if (t.before) return childcareHold(base, '2026년 전에 시작한 휴직 — 그해 기준(특례 금액 등이 달라요)이라 이 한 장으로 세지 않아요', ['★ 이미 신청했는지 · 신청기한이 남았는지 — 채용 진단 · 고용24에서 확인', deadline])
+  if (t.restGone) return childcareHold(base, `신청기한이 지났어요 — 나머지까지 ${mdText(t.restLast)}에 끝났어요`, [deadline], 'none')
+  const pays = parentalPays(leave, count).filter((p) => (p.rest ? !t.restGone : !t.duringGone))
+  const total = pays.reduce((a, p) => a + p.won, 0)
+  const yearEnd = addMo(today, 12)
+  // 이미 지난 회차(기한 안)는 '지금' 받을 수 있는 몫 — 1년 안에 든다
+  const first = pays.filter((p) => p.date <= yearEnd).reduce((a, p) => a + p.won, 0)
+  const during = pays.filter((p) => !p.rest).reduce((a, p) => a + p.won, 0)
+  const restAt = pays.find((p) => p.rest)
+  const rest = restAt?.won ?? 0
+  const lines = [
+    `${L.who}(중소기업 등) · 직원 ${count}명 × 월 ${man(L.monthly)} × ${leave.months}개월${t.duringGone ? ' — 휴직 중 몫은 기한이 지나 나머지만' : ''} — 최대 ${man(total)}`,
+    t.duringGone
+      ? `받는 때: 나머지 ${man(rest)} — 복직하고 ${L.afterMonths}개월 계속 일했으면(${restAt ? mdText(restAt.date) : ''}부터)`
+      : `받는 때: 휴직 중 3개월마다 ${Math.round(L.duringShare * 100)}%(모두 ${man(during)})${rest > 0 && restAt ? ` · 나머지 ${man(rest)}은 복직하고 ${L.afterMonths}개월 계속 일하면(${mdText(restAt.date)} 무렵부터)` : ''}`,
+    ...(!t.duringGone && leave.months >= L.special.months
+      ? [`★ ${L.special.when} 첫 ${L.special.months}개월은 월 ${man(L.special.monthly)} — 그러면 최대 ${man(total + (L.special.monthly - L.monthly) * L.special.months * count)}(자녀 생년월일 확인) · ${L.special.blocks}`]
+      : []),
+    `★ ${L.maleBonus.when} 월 ${man(L.maleBonus.monthly)} 더`,
+    `복직 뒤 육아기 근로시간 단축을 쓰면 단축 지원금 월 ${man(CHILDCARE.reduceMonthly)}(30일 이상)`,
+    `신청 마감 — ${t.duringGone ? '' : `휴직 중 몫 ${mdText(t.duringLast)}까지 · `}나머지 ${mdText(t.restLast)}까지(${claimRuleOf('parental_leave')?.basis ?? ''})`,
+  ]
+  const assumptions = [
+    ...(sme ? [] : [`${L.who}(중소기업 등)이라고 보고 계산 — ★ 중소기업 확인서 등으로 확인`]),
+    `휴직 ${L.minDays}일 이상(출산전후휴가와 겹친 날 빼고) · 복직하고 ${L.afterMonths}개월 계속 고용 — 맞다고 보고 계산(★ 확인)`,
+    `${CHILDCARE.excluded}(★ 확인)`,
+    ...(t.ended ? [`휴직이 이미 끝났어요(${mdText(leave.end)}) — 아직 신청하지 않았다고 보고 계산(★ 고용24 신청 내역 확인)`] : []),
+    ...(t.later ? [`${CHILDCARE.knownYear + 1}년 이후 몫은 그해 기준이 나오면 다시 — 지금은 ${CHILDCARE.knownYear}년 기준으로 본 참고(★)`] : []),
+    ...(leave.assumed ? ['휴직 시작일을 몰라 한 달 뒤로 보고 계산 — 정해지면 바꿔 주세요'] : []),
+    '금액은 규칙표 기준 1차 추정 — 지침 · 고용24 로 확인',
+  ]
+  return {
+    ...base,
+    state: 'ok',
+    headline: `직원 ${count}명 ${leave.months}개월 — ${t.duringGone ? '나머지 ' : ''}최대 ${man(total)}`,
+    won: first,
+    laterWon: total - first,
+    amount: first < total ? `1년 안 ${man(first)} · 모두 최대 ${man(total)}` : `최대 ${man(total)}`,
+    lines,
+    assumptions,
+  }
+}
+
+/**
+ * 빈자리 — 대체인력 지원금 또는 업무분담 지원금(같은 휴직에는 하나) · 합계에 넣지 않는다.
+ * 육아휴직 지원금과 함께 받는지는 대체인력만 고시 비고로 짐작할 수 있고 업무분담은 확인 못 함 — '더해져요' 라고 하지 않는다.
+ */
+function coverBlock(record: ClientOpsRecord, facts: ClientFacts, leave: NonNullable<SituationPlan['leave']>, count: number, t: LeaveTiming): PlanBlock {
+  const R = CHILDCARE.replace
+  const S = CHILDCARE.share
+  const size = facts.employeeCount
+  const base = {
+    key: 'cover' as const,
+    label: '대체인력 또는 업무분담(회사)',
+    needs: [need('직원 수', size === null ? '' : `${size}명`)],
+    openPath: scenarioPath({ id: 'emp-childcare', module: 'employment' }, record.id),
+    openLabel: '채용 진단에서 이어서',
+  }
+  const deadline = `신청기한 — 대체인력: ${claimRuleOf('replace_worker')?.basis ?? ''} · 업무분담: ${claimRuleOf('work_share')?.basis ?? ''}`
+  if (tooBigFor(record, facts)) return childcareHold(base, `직원 300명 이상 — ${CHILDCARE.leave.who}(중소기업 등)인지 알아야 해요(아니면 받지 못해요)`, [deadline])
+  if (t.before) return childcareHold(base, '2026년 전에 시작한 휴직 — 그해 기준(대체인력 금액 등이 달라요)이라 이 한 장으로 세지 않아요', ['★ 대체인력을 썼거나 동료가 나눠 맡았는지 · 신청기한이 남았는지 — 고용24에서 확인', deadline])
+  if (t.coverGone) return childcareHold(base, `대체인력 · 업무분담 신청기한이 지났어요(${mdText(t.coverLast)}까지였어요)`, [deadline], 'none')
+  const small = size !== null && size < R.smallUnder
+  const repMonthly = small ? R.small : R.large
+  const shareMonthly = size === null ? S.large : size < S.smallUnder ? S.small : S.large
+  // 대체인력은 인수인계(시작 전 2개월 · 육아휴직 복직 뒤 1개월)까지 — '최대' 는 그 달까지 센다(채용 진단 · 상황 예시의 1명 최대와 같은 셈)
+  const handover = 3
+  const rep = repMonthly * (leave.months + handover) * count
+  const share = shareMonthly * leave.months * count
+  const layoff = claimRuleOf('replace_worker')?.layoff
+  const lines = [
+    `대체인력: 월 최대 ${man(repMonthly)} × (휴직 ${leave.months}개월 + 인수인계 최대 ${handover}개월) × ${count}명 — 최대 ${man(rep)} · ${R.wageCap} · ${R.paid}`,
+    `인수인계는 ${R.before} · ${R.after}까지 — 실제로 쓴 달만큼 · 출산전후휴가 기간을 대체해도 같은 금액(★ 확인)`,
+    ...(layoff && layoff.kind === 'restricted' ? [`★ 감원 제한 — ${layoff.window}`] : []),
+    `업무분담: 월 최대 ${man(shareMonthly)} × ${leave.months}개월 × ${count}명 — 최대 ${man(share)} · ${S.when}`,
+    ...CHILDCARE.noOverlap,
+    `★ ${CHILDCARE.leave.special.blocks}`,
+    ...CHILDCARE.unsure,
+    `신청 마감 — ${mdText(t.coverLast)}까지(${claimRuleOf('replace_worker')?.basis ?? ''} · 업무분담: ${claimRuleOf('work_share')?.basis ?? ''})`,
+  ]
+  const assumptions = [
+    ...(size === null ? [`직원 수를 몰라 ${R.smallUnder}인 이상 금액으로 계산 — ${R.smallUnder}인 미만이면 대체인력 월 ${man(R.small)} · 업무분담 월 ${man(S.small)}`] : []),
+    R.sizeRule,
+    S.sizeRule,
+    '휴직 기간 내내 대체인력을 쓰거나 업무를 나눠 맡는다고 보고 계산 — 실제 쓴 달 · 준 임금 · 수당만큼만',
+    ...(t.later ? [`${CHILDCARE.knownYear + 1}년 이후 몫은 그해 기준이 나오면 다시 — 지금은 ${CHILDCARE.knownYear}년 기준으로 본 참고(★)`] : []),
+  ]
+  return {
+    ...base,
+    state: 'ok',
+    headline: `대체인력을 뽑으면 최대 ${man(rep)} · 동료가 나눠 맡으면 최대 ${man(share)} — 둘 중 하나 · 합계에 넣지 않았어요`,
+    won: 0,
+    laterWon: 0,
+    amount: '',
+    lines,
+    assumptions,
+  }
+}
+
+/** 직원이 받는 급여 — 직원 본인이 신청 · 회사 수령액이 아니다(합계 0) */
+function workerBlock(record: ClientOpsRecord): PlanBlock {
+  return {
+    key: 'worker',
+    label: '직원이 받는 급여',
+    state: 'ok',
+    headline: '직원 본인이 고용24에서 신청하는 급여 — 회사가 받는 돈에 넣지 않았어요',
+    won: 0,
+    laterWon: 0,
+    amount: '',
+    lines: [
+      '출산전후휴가급여 — 출산 전후 휴가 동안(직원 신청)',
+      '배우자 출산휴가 급여 — 남편 직원이 쓰는 휴가(직원 신청)',
+      '육아휴직급여 — 휴직 기간 매달(직원 신청 · 금액은 직원 통상임금으로 정해져요)',
+      '육아기 근로시간 단축급여 — 복직 뒤 줄인 시간만큼(직원 신청)',
+    ],
+    assumptions: ['금액은 직원의 통상임금 · 쓴 기간으로 정해져요 — 고용24 모의계산으로 직원과 함께 확인'],
+    needs: [],
+    openPath: scenarioPath({ id: 'emp-childcare', module: 'employment' }, record.id),
+    openLabel: '채용 진단에서 이어서',
+  }
+}
+
+function childcareActions(today: string, leave: NonNullable<SituationPlan['leave']>, count: number, t: LeaveTiming, hold: boolean): PlanAction[] {
+  const L = CHILDCARE.leave
+  // 2026년 전 휴직 · 300명 이상(우선지원대상 모름)은 확인부터 — 금액 · 신청 할 일을 심지 않는다
+  if (t.before || hold) return [{ id: 'talk', when: '이번 주', text: t.before ? '그 휴직의 시작일 · 종료일 · 이미 신청했는지 확인 — 2026년 전에 시작한 휴직은 그해 기준으로 고용24 · 고용센터에서' : '우선지원대상기업(중소기업 등)인지 확인 — 중소기업 확인서', date: after(today, 7) }]
+  const pays = parentalPays(leave, count)
+  const first = pays[0]
+  const restPay = pays.find((p) => p.rest)
+  const started = leave.start <= today
+  // 휴직이 곧이거나 이미 시작했으면 빈자리부터 — '이번 주' 확인이 빈자리보다 늦지 않게(같은 날까지 당긴다)
+  const coverDate = notPast(today, addDaysLocal(leave.start, -30))
+  const talkDate = after(today, 7) < coverDate ? after(today, 7) : coverDate
+  const out: PlanAction[] = [
+    { id: 'talk', when: '이번 주', text: t.ended ? '직원 휴직 · 복직 날짜와 이미 신청한 것 확인 — 고용24 신청 내역' : '직원과 출산 예정일 · 휴가 · 휴직 기간 · 복직 계획 확인 — 자녀 생년월일(특례) · 배우자 휴직 여부도', date: talkDate },
+  ]
+  if (!t.coverGone) {
+    out.push(
+      t.ended
+        ? { id: 'cover', when: '지금', text: `휴직 동안 대체인력을 뽑았거나 동료가 업무를 나눠 맡았는지 확인 — 했다면 그 지원금도 신청(${mdText(t.coverLast)}까지)`, date: coverDate }
+        : { id: 'cover', when: started ? '지금(휴직 중)' : '휴직 시작 전', text: `빈자리 정하기 — 대체인력 채용(${CHILDCARE.replace.before}부터 인정) 또는 동료 업무분담 수당(특례를 받으면 대체인력은 안 돼요)`, date: coverDate },
+    )
+  }
+  if (first && !t.duringGone) {
+    const late = first.date <= today
+    out.push({
+      id: 'apply1',
+      when: late ? '지금' : `휴직 ${Math.min(3, leave.months)}개월 뒤`,
+      text: late ? `육아휴직 지원금 신청 — 지난 회차부터 고용24(휴직 중 몫은 ${mdText(t.duringLast)}까지)` : `육아휴직 지원금 첫 신청 — 고용24(${man(first.won)})`,
+      date: notPast(today, first.date),
+    })
+  }
+  if (!t.ended) out.push({ id: 'back', when: '복직할 때', text: '복직 확인 · 육아기 근로시간 단축 희망 확인', date: notPast(today, addDaysLocal(leave.end, 1)) })
+  if (restPay && !t.restGone) {
+    out.push({
+      id: 'rest',
+      when: restPay.date <= today ? '지금' : `복직 ${L.afterMonths}개월 뒤`,
+      text: `육아휴직 지원금 나머지 신청(${man(restPay.won)}) — ${mdText(t.restLast)}까지`,
+      date: notPast(today, restPay.date),
+    })
+  }
+  return out
+}
+
+/* ------------------------------------------------------------------ */
 
 /**
  * 맞는지 — 상황 예시와 같은 기준. 채용이 붙은 상황(창업 5년 안 채용)은 둘 다 맞아야:
@@ -524,7 +790,7 @@ const startupCreditNotes = (establishedAt: string) => [
 ]
 
 /** 상황 하나 · 사람 수 → 이 업체 숫자로 한 장 */
-export function buildSituationPlan(id: PlanId, record: ClientOpsRecord, today: string, count?: number, ctx: FitContext = fitContext(record, today)): SituationPlan {
+export function buildSituationPlan(id: PlanId, record: ClientOpsRecord, today: string, count?: number, ctx: FitContext = fitContext(record, today), leaveIn?: { start?: string; months?: number }): SituationPlan {
   const def = planDef(id)!
   const n = count && count > 0 ? Math.min(Math.floor(count), 50) : def.defaultCount
   const facts = clientFacts(record, new Date(`${today}T00:00:00`))
@@ -532,7 +798,12 @@ export function buildSituationPlan(id: PlanId, record: ClientOpsRecord, today: s
   const fit = planFit(def, ctx)
   const blocks: PlanBlock[] = []
   let actions: PlanAction[]
-  if (id === 'corp-convert') {
+  const leave = id === 'childcare' ? leaveOf(today, leaveIn) : undefined
+  if (id === 'childcare' && leave) {
+    const t = leaveTiming(today, leave)
+    blocks.push(parentalBlock(record, f, today, leave, n, t), coverBlock(record, f, leave, n, t), workerBlock(record))
+    actions = childcareActions(today, leave, n, t, tooBigFor(record, f))
+  } else if (id === 'corp-convert') {
     blocks.push(convertBlock(record, f, today))
     const pol = policyBlock(record, f, id, today)
     blocks.push(pol)
@@ -567,14 +838,18 @@ export function buildSituationPlan(id: PlanId, record: ClientOpsRecord, today: s
     blocks,
     firstWon,
     keepWon,
-    keepYears: 3,
-    keepLabel: id === 'lab-start' ? '연구를 이어 가면' : id === 'corp-convert' ? '사업소득이 같으면' : '인원을 그대로 두면',
-    totalLabel: id === 'corp-convert' ? '1년에 덜 내는 세금' : '1년 안에 받을 수 있는 돈',
+    keepYears: id === 'childcare' ? 0 : 3,
+    keepLabel: id === 'lab-start' ? '연구를 이어 가면' : id === 'corp-convert' ? '사업소득이 같으면' : id === 'childcare' ? '복직 뒤 나머지까지' : '인원을 그대로 두면',
+    totalLabel: id === 'corp-convert' ? '1년에 덜 내는 세금' : id === 'childcare' ? '1년 안에 회사가 받을 수 있는 돈' : '1년 안에 받을 수 있는 돈',
     totalText: firstWon > 0 ? `약 ${man(firstWon)}` : '',
     actions,
-    assumptions: ['규칙 계산 · 1차 추정 — 실제 금액은 공고 · 세무사 확인으로 정해져요', '선정 · 승인을 보장하지 않아요'],
+    assumptions:
+      id === 'childcare'
+        ? ['규칙 계산 · 1차 추정 — 실제 금액은 지침 · 고용24 확인으로 정해져요', '지급을 보장하지 않아요', `기준: ${childcareSourceLine()}`]
+        : ['규칙 계산 · 1차 추정 — 실제 금액은 공고 · 세무사 확인으로 정해져요', '선정 · 승인을 보장하지 않아요'],
     // 같은 자료는 requestMessage 가 하나로 묶는다
     request: items.length ? requestMessage(record, items) : '',
+    ...(leave ? { leave } : {}),
   }
 }
 
@@ -590,10 +865,15 @@ export function situationChoices(record: ClientOpsRecord, today: string, usable:
     .map(({ def, fit }) => ({ def, fit }))
 }
 
+/** '인원을 그대로 두면 3년 합계' · 해 수가 없는 상황(출산 · 육아 — 복직 뒤 나머지)은 '… 합계' */
+export function keepText(plan: Pick<SituationPlan, 'keepLabel' | 'keepYears'>): string {
+  return `${plan.keepLabel} ${plan.keepYears ? `${plan.keepYears}년 ` : ''}합계`
+}
+
 /** 한 장 글 — 업체에 붙이는 요약 · 카톡 · 인쇄에 같은 글(내부 메모 · 수수료 없음) */
 export function planSummary(plan: SituationPlan, companyName: string): string {
   const lines = [`[상황별 설계서] ${companyName} — ${plan.title}`]
-  if (plan.totalText) lines.push(`${plan.totalLabel} ${plan.totalText}(1차 추정)${plan.keepWon > plan.firstWon ? ` · ${plan.keepLabel} ${plan.keepYears}년 합계 약 ${man(plan.keepWon)}` : ''}`)
+  if (plan.totalText) lines.push(`${plan.totalLabel} ${plan.totalText}(1차 추정)${plan.keepWon > plan.firstWon ? ` · ${keepText(plan)} 약 ${man(plan.keepWon)}` : ''}`)
   for (const b of plan.blocks) {
     lines.push('', `■ ${b.label} — ${b.headline}`)
     for (const l of b.lines) lines.push(`· ${l}`)
@@ -622,7 +902,7 @@ export function planResultInput(plan: SituationPlan, companyName: string, action
     verdict: plan.firstWon > 0 ? 'amount' : 'plan',
     verdictLabel: plan.totalText ? `${plan.id === 'corp-convert' ? '1년 덜 냄' : '1년 안'} ${plan.totalText}(1차 추정)` : '설계서',
     summary: planSummary(plan, companyName),
-    data: { planId: plan.id, count: plan.count, firstWon: plan.firstWon, keepWon: plan.keepWon, blocks: plan.blocks.map((b) => ({ key: b.key, state: b.state, won: b.won, headline: b.headline })) },
+    data: { planId: plan.id, count: plan.count, firstWon: plan.firstWon, keepWon: plan.keepWon, ...(plan.leave ? { leave: { start: plan.leave.start, months: plan.leave.months } } : {}), blocks: plan.blocks.map((b) => ({ key: b.key, state: b.state, won: b.won, headline: b.headline })) },
     deadlines,
   }
 }

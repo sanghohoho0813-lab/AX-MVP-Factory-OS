@@ -100,6 +100,12 @@ export interface ClaimRule {
   layoff: LayoffRule
   /** 사람이 읽는 기준 한 줄 */
   basis: string
+  /**
+   * 종료일에서 세는 신청기한(D-980 — 육아휴직 · 단축 · 대체인력 · 업무분담: 회차표가 아니라 휴가 · 휴직이 끝난 날부터).
+   * months: 종료일부터 n개월 안 · restAfter: 뒤에 주는 몫(복직 뒤 계속 고용 · 복직 뒤 인수인계)은 종료 뒤 n개월이 지난 날부터 같은 기간.
+   * `basis` 글과 같은 숫자 — 설계서가 '기한 만료' 를 가를 때만 읽는다.
+   */
+  endWindow?: { months: number; restAfter?: number }
   /** 참여 신청 · 최종 기한 · 감원 제한을 공식 문서로 확인했는가(아니면 화면에 ★) */
   verified: boolean
   source: RuleSource | null
@@ -198,6 +204,7 @@ export const CLAIM_RULES: Record<string, ClaimRule> = {
     claim: [],
     layoff: { kind: 'none', window: '시행령 제29조에 감원 제한 요건 없음' },
     basis: '휴직 시작 다음 달부터 3개월마다 50% · 나머지 50%는 끝난 뒤 6개월 계속 고용 후 — 종료일부터 12개월 안(나머지는 6개월이 지난 날부터 12개월 안)',
+    endWindow: { months: 12, restAfter: 6 },
     verified: true,
     source: SRC_RULE51,
   },
@@ -209,6 +216,7 @@ export const CLAIM_RULES: Record<string, ClaimRule> = {
     claim: [],
     layoff: { kind: 'none', window: '시행령 제29조에 감원 제한 요건 없음' },
     basis: '단축 시작 다음 달부터 3개월마다 50% · 나머지 50%는 끝난 뒤 6개월 계속 고용 후 — 종료일부터 12개월 안(나머지는 6개월이 지난 날부터 12개월 안)',
+    endWindow: { months: 12, restAfter: 6 },
     verified: true,
     source: SRC_RULE51,
   },
@@ -220,6 +228,7 @@ export const CLAIM_RULES: Record<string, ClaimRule> = {
     claim: [],
     layoff: { kind: 'restricted', window: '대체인력 사용 3개월 전 ~ 사용 후 1년 · 다른 근로자의 고용조정 이직(대체인력보다 나중에 고용한 사람은 제외) — 어기면 반환' },
     basis: '휴가 · 휴직 시작 다음 달부터 3개월마다 — 종료일부터 12개월 안(복직 뒤 1개월분은 그 1개월이 지난 날부터 12개월 안)',
+    endWindow: { months: 12, restAfter: 1 },
     verified: true,
     source: SRC_RULE51,
   },
@@ -231,6 +240,7 @@ export const CLAIM_RULES: Record<string, ClaimRule> = {
     claim: [],
     layoff: { kind: 'none', window: '시행령 제29조에 감원 제한 요건 없음' },
     basis: '업무분담 시작 다음 달부터 3개월마다 — 종료일부터 12개월 안',
+    endWindow: { months: 12 },
     verified: true,
     source: SRC_RULE51,
   },
@@ -377,6 +387,18 @@ export function firstClaimDeadlineOf(programId: string, baseDate: string | null 
   const w = claimWindowFor(programId, baseDate)
   if (!w || w.rounds !== 'first') return UNKNOWN_DEADLINE
   return claimDeadlineOf(programId, baseDate, { index: 0, month: 0 }, opts)
+}
+
+/**
+ * 종료일에서 세는 신청기한(D-980) — 'during'(휴직 중 몫 · 종료일부터) · 'rest'(뒤에 주는 몫).
+ * 이날이 지나야 '기한 만료'(n개월이 되는 날까지는 만료라고 하지 않는다 — 첫날을 넣어 세는지 문서에 없다). 모르면 ''.
+ */
+export function endWindowExpiresOn(programId: string, endDate: string | null | undefined, part: 'during' | 'rest' = 'during'): string {
+  const w = CLAIM_RULES[programId]?.endWindow
+  const end = toYMD(endDate)
+  if (!w || !end) return ''
+  if (part === 'rest') return w.restAfter ? addMo(addMo(end, w.restAfter), w.months) : ''
+  return addMo(end, w.months)
 }
 
 /** 감원 제한 — 표에 없는 지원금은 '확인 못 함'(막지도 풀지도 않는다) */

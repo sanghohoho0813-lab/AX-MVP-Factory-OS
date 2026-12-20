@@ -564,6 +564,8 @@ const CLIENT_SAYS: readonly { say: (name: string) => string; pro?: boolean }[] =
   { say: (n) => `${n} 보낼 문구 줘` },
   { say: (n) => `${n} 벤처 인증 있다고 적어 줘` },
   { say: (n) => `${n} 메모해 줘 다음 주에 다시 통화하기로 함` },
+  // D-980 — 보이는 보기는 38줄까지라 끝에(보기 차례를 밀어내지 않게)
+  { say: (n) => `${n} 직원 육아휴직 쓰면 얼마 받아`, pro: true },
 ]
 
 export function helpResult(basic: boolean, sampleClient = ''): CommandResult {

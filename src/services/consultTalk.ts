@@ -533,13 +533,18 @@ export function planTalk(plan: PlanTalkInput): TalkCard {
   const say: string[] = [`대표님, '${plan.title}' 하시면 이 회사 숫자로 이렇게 계산돼요.`]
   if (plan.totalText) say.push(`${josa(plan.totalLabel, '이/가')} ${plan.totalText}이에요 — 확정 금액이 아니라 지금 자료로 계산한 값이에요.`)
   for (const b of plan.blocks) {
-    if (b.state !== 'ok' || b.key === 'policy') continue
+    // D-980 직원이 받는 급여 · 대체인력 또는 업무분담(둘 중 하나)은 아래 따로
+    if (b.state !== 'ok' || b.key === 'policy' || b.key === 'worker' || b.key === 'cover') continue
     const said = b.amount ? (/덜 냄$/.test(b.amount) ? b.amount.replace(/덜 냄$/, '덜 내요') : `${b.amount}이에요`) : spoken(b.headline)
     say.push(`${josa(b.label, '은/는')} ${said}.`.replace(/\.\.$/, '.'))
   }
+  const cover = plan.blocks.find((b) => b.key === 'cover' && b.state === 'ok')
+  // 육아휴직 지원금과 함께 받는지는 확인 전(업무분담은 공식 문장 없음) — '더해져요' 라고 말하지 않는다
+  if (cover) say.push(`빈자리는 ${cover.headline.split(/\s—\s/)[0]}인데 둘 중 하나만 돼요 — 위 금액과 함께 받을 수 있는지는 고용센터에 확인하고 말씀드릴게요.`)
+  if (plan.blocks.some((b) => b.key === 'worker')) say.push('직원분이 받는 휴가 · 휴직 급여는 직원이 직접 신청하는 돈이라 회사가 받는 금액에 넣지 않았어요.')
   const pol = plan.blocks.find((b) => b.key === 'policy' && b.state === 'ok')
   if (pol) say.push(`정책자금도 ${pol.headline}이에요 — 갚는 돈(대출)이라 위 금액에는 넣지 않았어요.`)
-  if (plan.keepWon > plan.firstWon) say.push(`${plan.keepLabel} ${plan.keepYears}년 합계 약 ${manwonText(plan.keepWon)}까지 볼 수 있어요.`)
+  if (plan.keepWon > plan.firstWon) say.push(`${plan.keepLabel} ${plan.keepYears ? `${plan.keepYears}년 ` : ''}합계 약 ${manwonText(plan.keepWon)}까지 볼 수 있어요.`)
   say.push('괜찮으시면 아래 순서대로 준비해 보겠습니다.')
   // 진행 순서는 설계서 '이렇게 진행해요' 그대로(앞 4개 · 긴 설명은 첫 마디까지)
   const steps = plan.actions.slice(0, 4).map((a) => `${a.when} ${a.text.split(/\s—\s/)[0].replace(/\s*\([^)]*\)/g, '').trim()}`)
