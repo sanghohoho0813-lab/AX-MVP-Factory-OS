@@ -186,7 +186,7 @@ export default function ClientSmartTab({
   // D-366 지난번 드린 진단서와 견준 한 줄
   const diagNote = useMemo(() => diagnosisNote(record, insights, today), [record, insights, today])
   // D-971 진단서를 드린 뒤 — '반응 확인' 할 일 한 줄 · 상태 한 줄(개요 탭과 같은 훅). 오늘 '먼저 제안할 것' 이 이 할 일로 상태를 읽는다
-  const pitch = usePitchFollow({ enabled: !customer && !!onCommitQuiet, workspaceId, userId: userId ?? null, record, today })
+  const pitch = usePitchFollow({ enabled: !customer && !!onCommitQuiet, workspaceId, userId: userId ?? null, record, today, commit: onCommitQuiet })
   // D-242: 아래 상황 예시 줄의 '한 장 설계서로' → 위 설계서가 그 상황으로 펼쳐진다
   const [planFocus, setPlanFocus] = useState<{ id: PlanId; n: number; count?: number } | null>(null)
   // D-783 말로 시킨 설계서 [설계서에서 보기] — 주소 ?plan=<상황>&n=<사람 수> 로 그 상황 · 사람 수가 펼쳐진 채(한 번 읽고 주소 값은 지운다)
@@ -229,7 +229,7 @@ export default function ClientSmartTab({
       <CriticalIdCheck record={record} now={nowIso} onSave={(next, msg) => void onCommit(next, msg)} />
       {/* 0. D-190: 먼저 제안할 것 — 아래 '모듈별 판정' 중 좋은 것 3개를 맨 위에 */}
       {!customer && (
-        <TopPicksCard insights={insights} pendingKeys={pendingKeySet} onUpload={onUpload} showUpload={false} onDiagnosis={() => setDiagOpen(true)} onTalk={() => setTalk(null)} onYearPlan={() => setYearOpen(true)} diagNote={diagNote} pitch={pitch.line} pitchReply={pitch.reply} pitchNote={pitch.lastReplyExtra} onRequest={onRequestText && requestText ? () => onRequestText(requestText) : undefined} onPickRequest={onRequestText ? (p) => p.request && onRequestText(p.request.text, { title: p.request.title, description: p.request.description }) : undefined} onShowAll={() => {
+        <TopPicksCard insights={insights} pendingKeys={pendingKeySet} onUpload={onUpload} showUpload={false} onDiagnosis={() => setDiagOpen(true)} onTalk={() => setTalk(null)} onYearPlan={() => setYearOpen(true)} diagNote={diagNote} pitch={pitch.line} pitchReply={pitch.reply} pitchNote={pitch.lastReplyExtra} pitchYes={pitch.yesNext} onRequest={onRequestText && requestText ? () => onRequestText(requestText) : undefined} onPickRequest={onRequestText ? (p) => p.request && onRequestText(p.request.text, { title: p.request.title, description: p.request.description }) : undefined} onShowAll={() => {
             openFold('smart.verdicts')
             window.setTimeout(() => document.getElementById('module-verdicts')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50)
           }} />

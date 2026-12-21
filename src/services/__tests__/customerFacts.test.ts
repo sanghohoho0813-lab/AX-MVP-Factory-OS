@@ -88,7 +88,7 @@ import { looksLikeCretop, looksLikeRoster } from '../docAutoAnalyze'
 import { buildInsights, cardRecoChips, withGrantChip, insightChanges, isPick, missingForPicks, recoScore, recommendNextSteps, topPicks, type Insight } from '../clientInsights'
 import { buildDiagnosis, customerText, diagnosisKakao, diagnosisNote, givenOf, meetingFollowUp, sinceLines, withDiagnosisGiven } from '../clientDiagnosis'
 import { sortClients } from '../clientOpsSort'
-import { GRANT_FOLLOW_KEY, PITCH_FOLLOW_DAYS, PITCH_FOLLOW_KEY, PITCH_ORDER, PITCH_UNCHECKED_DAYS, grantFollowText, needsPitchFollow, openPitchFollows, PITCH_NEXT_KEY, PITCH_REPLIES, PITCH_REPLY_KEY, PITCH_REPLY_LABEL, daysLabel, pitchActionable, pitchAddDays, pitchChecked, pitchFollowPlan, pitchFollowText, pitchReplyDone, pitchReplyHistory, pitchReplyLine, pitchReplyNext, pitchReplyOf, pitchReplyText, pitchStateOf } from '../pitchState'
+import { GRANT_FOLLOW_KEY, PITCH_FOLLOW_DAYS, PITCH_FOLLOW_KEY, PITCH_ORDER, PITCH_UNCHECKED_DAYS, grantFollowText, needsPitchFollow, openPitchFollows, PITCH_NEXT_KEY, PITCH_REPLIES, PITCH_REPLY_KEY, PITCH_REPLY_LABEL, daysLabel, pitchActionable, pitchAddDays, pitchChecked, pitchFollowPlan, pitchFollowText, pitchReplyDone, pitchReplyHistory, pitchReplyLine, pitchReplyNext, pitchReplyOf, pitchReplyText, pitchServiceMatch, PITCH_START_NEXT, pitchStateOf } from '../pitchState'
 import { recoRequestMessage, requestItemsFrom } from '../recoRequest'
 import { manwonText, policyDocsLine, smeConfirmed, waitingLabels, waitingNames } from '../clientInsights'
 import { loanPlan, retirePlan, salaryOrDividend, shareValueOf, viewProfile } from '../taxPlan'
@@ -503,6 +503,11 @@ const withCretop = (r: ClientOpsRecord): ClientOpsRecord => ({
     const longSaid = '가'.repeat(120)
     check("D-983 한 줄 — '지난 반응 12/10 보류(진단서) — 들은 말: …' · 오늘이면 '오늘' · 공고 안내는 '(공고 안내)' · 들은 말 80자에서 자름 · 없으면 빈 글 · 금액 0",
       pitchReplyLine(hist[1], '2026-12-21') === '지난 반응 12/10 보류(진단서) — 들은 말: 내년 예산 잡히면 · 다시 보자고 하심' && pitchReplyLine(hist[0], '2026-12-15') === '지난 반응 오늘 보류(공고 안내)' && pitchReplyLine({ ...hist[1], said: longSaid }, '2026-12-21').endsWith(`${'가'.repeat(80)}…`) && pitchReplyLine(undefined, '2026-12-21') === '' && !/\d\s*(?:만|억)?\s*원/.test(pitchReplyLine(hist[1], '2026-12-21')))
+    // D-984 '관심 있음' 뒤 업무로 시작 — 이름이 그대로 맞고 그 이름에 맞는 칸이 하나뿐일 때만 미리 고른다(애매하면 사람이 고른다)
+    const svc = [{ key: 'policyFund', label: '정책자금 · 정부지원금', shortLabel: '정책자금' }, { key: 'venture', label: '벤처인증 (혁신성장유형)', shortLabel: '벤처인증' }, { key: 'custom_lab', label: '기업부설연구소 설립', shortLabel: '연구소 설립' }, { key: 'custom_lab2', label: '연구소 사후관리', shortLabel: '연구소 관리' }, { key: 'custom_emp', label: '고용지원금 신청 대행', shortLabel: '고용지원금' }]
+    check('D-984 미리 고르기 — 정책자금 → 정책자금 칸 · 고용지원금 → 그 칸 · 연구소처럼 맞는 칸이 둘이면 고르지 않음 · 맞는 칸이 없거나(절세 설계) 한 글자 이름 0 · 같은 칸 두 번 0',
+      pitchServiceMatch(['정책자금', '고용지원금', '연구소', '절세 설계', '세', '정책자금'], svc).join() === 'policyFund,custom_emp' && pitchServiceMatch([], svc).length === 0 && pitchServiceMatch(['벤처인증'], svc).join() === 'venture' && pitchServiceMatch(['정책자금'], []).length === 0, pitchServiceMatch(['정책자금', '고용지원금', '연구소', '절세 설계', '세', '정책자금'], svc).join())
+    check("D-984 비어 있는 '다음 단계' 칸에 넣는 글 — 금액 · 판정 0", PITCH_START_NEXT === '진행 준비 — 서류 · 일정 잡기')
   }
   // D-215: 직원 수를 모르면 정책자금은 1~4명(소상공인)으로 계산된다 — 가정이라고 알리고 '좋음' 으로 단정하지 않는다
   const noEmp = { ...full, employeeCount: '' } as typeof full

@@ -11,8 +11,9 @@ import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowRight, CalendarRange, ChevronDown, FileText, FileUp, History, MessageCircle, Send, Sparkles } from 'lucide-react'
 import { ClientDiagnosisSheet } from './ClientDiagnosisSheet'
-import { usePitchFollow, type PitchReplyControl } from './usePitchFollow'
+import { usePitchFollow, type PitchReplyControl, type PitchYesControl } from './usePitchFollow'
 import { PitchReplySheet } from './PitchReplySheet'
+import { PitchYesSheet } from './PitchYesSheet'
 import { ClientYearPlanSheet } from './ClientYearPlanSheet'
 import { ClientTalkSheet } from './ClientTalkSheet'
 import { activityTimeText } from '../../services/clientOpsActivity'
@@ -49,7 +50,10 @@ export function TopPicksCard({
   pitch,
   pitchReply,
   pitchNote,
+  pitchYes,
 }: {
+  /** D-984 '관심 있음' 을 남긴 뒤 이어 하기(업무 시작 · 서류 요청 문구) — 없으면 예전처럼 창만 닫힌다 */
+  pitchYes?: PitchYesControl | null
   /** D-983 지난 반응 한 줄(상태 줄과 겹치지 않을 때만 — usePitchFollow lastReplyExtra) */
   pitchNote?: string
   /** D-971 제안한 뒤 지금 상태 한 줄(드린 적 있을 때만) — 오늘 '먼저 제안할 것' 과 같은 함수 · 같은 글 */
@@ -84,6 +88,11 @@ export function TopPicksCard({
   // D-627 글자 수 한도 — 처음엔 모듈 이름 · 판정만. [자세히] 를 누르면 한 줄 설명 · 금액 · 지난번 · 받을 서류(기억 · [모두 펼치기] 따름)
   const [detail, setDetail] = useFold('picks.detail', false)
   const [replyOpen, setReplyOpen] = useState(false)
+  // D-984 '관심 있음' 을 남긴 제안(이름) — 있으면 이어 하기 창을 연다(반응 창이 닫힌 뒤)
+  const [yes, setYes] = useState<{ picks: string[]; company: string } | null>(null)
+  const yesPicks = yes?.picks ?? null
+  // 서류 요청 문구를 열 수 있는 제안 — 맞춤 추천의 '아직 받을 서류' 문구 그대로(제안 이름이 같은 것만)
+  const yesRequests = yesPicks && onPickRequest ? insights.filter((i) => i.request && yesPicks.includes(i.label)).map((i) => ({ label: i.label, open: () => onPickRequest(i) })) : []
   const hasMore = picks.some((p) => p.headline || p.amount || p.last) || more > 0 || need.length > 0 || asks.length > 0 || waiting.length > 0 || !!(onDiagnosis && diagNote)
   return (
     <section data-testid="top-picks" aria-labelledby="top-picks-title" className="rounded-(--radius-panel) border border-brand-200 bg-white px-4 py-4 shadow-sm sm:px-5">
@@ -134,7 +143,31 @@ export function TopPicksCard({
         </p>
       )}
       {replyOpen && pitchReply && (
-        <PitchReplySheet companyName={pitchReply.companyName} did={pitchReply.did} picks={pitchReply.picks} today={pitchReply.today} onSave={pitchReply.save} onClose={() => setReplyOpen(false)} />
+        <PitchReplySheet
+          companyName={pitchReply.companyName}
+          did={pitchReply.did}
+          picks={pitchReply.picks}
+          today={pitchReply.today}
+          onSave={async (choice) => {
+            // 저장하면 반응 단추가 사라진다(확인을 마친 줄) — 제안 이름 · 업체 이름을 먼저 잡아 둔다
+            const now = { picks: [...pitchReply.picks], company: pitchReply.companyName }
+            const ok = await pitchReply.save(choice)
+            if (ok && choice.reply === 'yes' && pitchYes) setYes(now)
+            return ok
+          }}
+          onClose={() => setReplyOpen(false)}
+        />
+      )}
+      {yesPicks && pitchYes && (
+        <PitchYesSheet
+          companyName={yes?.company ?? ''}
+          contracted={pitchYes.contracted}
+          services={pitchYes.services}
+          preselect={pitchYes.preselect(yesPicks)}
+          requests={yesRequests}
+          onStart={pitchYes.start}
+          onClose={() => setYes(null)}
+        />
       )}
       {detail && onDiagnosis && diagNote && (
         <button
@@ -294,7 +327,7 @@ export default function ClientTopPicks({
   const text = useMemo(() => recoRequestMessage(record, insights, pendingKeys), [record, insights, pendingKeys])
   const diagNote = useMemo(() => diagnosisNote(record, insights, today), [record, insights, today])
   // D-971 개요에서 드려도 '반응 확인' 할 일 · 상태 한 줄(맞춤 추천 탭과 같은 훅)
-  const pitch = usePitchFollow({ enabled: !!onCommitQuiet, workspaceId, userId: userId ?? null, record, today })
+  const pitch = usePitchFollow({ enabled: !!onCommitQuiet, workspaceId, userId: userId ?? null, record, today, commit: onCommitQuiet })
   const [open, setOpen] = useFold('overview.picks', false)
   if (compact && !open) {
     const picks = topPicks(insights)
@@ -329,6 +362,7 @@ export default function ClientTopPicks({
         pitch={pitch.line}
         pitchReply={pitch.reply}
         pitchNote={pitch.lastReplyExtra}
+        pitchYes={pitch.yesNext}
         onRequest={onRequestText && text ? () => onRequestText(text) : undefined}
         onPickRequest={onRequestText ? (p) => p.request && onRequestText(p.request.text, { title: p.request.title, description: p.request.description }) : undefined}
         pendingKeys={pendingKeys}

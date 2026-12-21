@@ -8,10 +8,12 @@
  *  - 넣지 못했으면 'failed' — 이미 있어서 안 넣은 것과 가른다(조용히 '끝남' 으로 보이지 않게 알린다).
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { ClientOpsRecord, DiagnosisGiven } from '../../types/clientOps'
+import { contractStageOf, type ClientOpsRecord, type DiagnosisGiven } from '../../types/clientOps'
 import type { JournalEntry } from '../../types/bridge'
 import { listJournalFor } from '../../services/journalService'
-import { PITCH_FOLLOW_KEY, PITCH_REPLY_KEY, pitchFollowText, pitchReplyDone, pitchReplyHistory, pitchReplyLine, pitchReplyText, pitchStateOf, type PitchState } from '../../services/pitchState'
+import { PITCH_FOLLOW_KEY, PITCH_REPLY_KEY, PITCH_START_NEXT, pitchFollowText, pitchReplyDone, pitchReplyHistory, pitchReplyLine, pitchReplyText, pitchServiceMatch, pitchStateOf, type PitchState } from '../../services/pitchState'
+import { startableServices } from '../../content/clientOpsCatalog'
+import { withService } from '../../services/clientOpsService'
 import { ensureFollowTodo, recordPitchReply, type PitchFollowResult } from '../../services/pitchFollow'
 import type { PitchReplyChoice } from './PitchReplySheet'
 import { useToast } from '../ui/toastContext'
@@ -33,6 +35,16 @@ export interface PitchReplyControl {
   save: (choice: PitchReplyChoice) => Promise<boolean>
 }
 
+/** D-984 '관심 있음' 뒤 이어 하기 — 업체 화면의 두 탭이 같은 것을 쓴다(계약 완료 창과 같은 '시작할 업무' 목록) */
+export interface PitchYesControl {
+  contracted: boolean
+  services: { key: string; label: string; shortLabel: string }[]
+  /** 제안한 이름 → 미리 골라 둘 칸(이름이 그대로 맞는 하나뿐일 때만) */
+  preselect: (picks: readonly string[]) => string[]
+  /** 고른 칸을 '진행 중' 으로(비어 있는 '다음 단계' 칸에만 '진행 준비 — 서류 · 일정 잡기') · 됐으면 true */
+  start: (keys: string[]) => Promise<boolean>
+}
+
 export function usePitchFollow(opts: {
   /** 구독 고객 계정 · 진단서를 드릴 수 없는 화면이면 false — 아무것도 읽지 않는다 */
   enabled: boolean
@@ -40,6 +52,8 @@ export function usePitchFollow(opts: {
   userId: string | null
   record: ClientOpsRecord
   today: string
+  /** D-984 업체 기록 저장(알림 없이) — 있으면 '관심 있음' 뒤 [업무 시작] 을 연다 */
+  commit?: (next: ClientOpsRecord) => Promise<boolean>
 }): {
   line: PitchState | null
   /** 팀장 화면 보기에서는 없다 — 대표 이름의 할 일을 팀장 작업공간에 만들지 않는다(팀장도 대표도 평소 화면에서 못 보는 줄이 된다) */
@@ -53,8 +67,10 @@ export function usePitchFollow(opts: {
   lastReply: string
   /** 상태 줄 밑에 붙일 때 — 상태 줄 끝 '· 보류' 와 같은 말뿐이면 ''(들은 말 · 앞선 제안의 반응 · 공고 안내 반응일 때만) */
   lastReplyExtra: string
+  /** D-984 '관심 있음' 뒤 이어 하기 — 팀장 화면 보기 · 저장 길이 없으면 null */
+  yesNext: PitchYesControl | null
 } {
-  const { enabled, workspaceId, userId, record, today } = opts
+  const { enabled, workspaceId, userId, record, today, commit } = opts
   const { ent } = useEntitlements()
   const usable = useCallback((key: string) => featureUsable(ent, key), [ent])
   // 대표가 팀장 화면을 볼 때 — 업무 일기는 사람마다 따로라 팀장의 확인 할 일이 안 보인다(없다고 읽지 않는다)
@@ -174,5 +190,32 @@ export function usePitchFollow(opts: {
     const same = !!line && line.stage === 'settled' && line.checked && line.reply === lastNote.label && lastNote.kind === 'diag' && !lastNote.said
     return same ? '' : lastReply
   }, [lastNote, line, lastReply, hasGiven])
-  return { line, onFollow: blind ? undefined : onFollow, reply, lastReply, lastReplyExtra }
+  // D-984 '관심 있음' 뒤 — 계약 중인 업체만 업무를 연다(계약 전 · 끝난 업체는 계약 완료 창에서) · 고른 것만 · 적어 둔 '다음 단계' 는 덮지 않는다
+  const yesNext = useMemo<PitchYesControl | null>(() => {
+    if (!enabled || blind || !commit) return null
+    const services = startableServices(record.services).map((s) => ({ key: s.key, label: s.label, shortLabel: s.shortLabel }))
+    return {
+      contracted: contractStageOf(record.status) === 'signed',
+      services,
+      preselect: (picks) => pitchServiceMatch(picks, services),
+      start: async (keys) => {
+        let next = record
+        const started: string[] = []
+        for (const k of keys) {
+          const cur = next.services[k]
+          if (!cur || cur.status !== 'not_started') continue
+          next = withService(next, k, { status: 'in_progress', ...(cur.nextStep.trim() ? {} : { nextStep: PITCH_START_NEXT }) })
+          started.push(services.find((s) => s.key === k)?.shortLabel ?? k)
+        }
+        if (started.length === 0) {
+          showToast('이미 시작한 업무예요 — 업무 탭에서 보세요')
+          return true
+        }
+        const ok = await commit(next).catch(() => false)
+        showToast(ok ? `${started.join(' · ')} 업무를 '진행 중' 으로 시작했어요 — 업무 탭` : '업무를 시작하지 못했어요 — 다시 눌러 주세요')
+        return ok
+      },
+    }
+  }, [enabled, blind, commit, record, showToast])
+  return { line, onFollow: blind ? undefined : onFollow, reply, lastReply, lastReplyExtra, yesNext }
 }

@@ -252,6 +252,24 @@ export function pitchReplyLine(n: PitchReplyNote | undefined, today: string): st
   return `지난 반응${when ? ` ${when}` : ''} ${n.label}(${n.kind === 'grants' ? '공고 안내' : '진단서'})${said ? ` — 들은 말: ${said}` : ''}`
 }
 
+/** D-984 '관심 있음' 뒤 업무로 시작할 때 비어 있는 '다음 단계' 칸에 넣는 글(이미 적어 둔 글은 덮지 않는다) */
+export const PITCH_START_NEXT = '진행 준비 — 서류 · 일정 잡기'
+
+/**
+ * D-984 제안한 것(이름) → 미리 골라 둘 업무 칸. **이름이 그대로 맞고 그 이름에 맞는 칸이 하나뿐일 때만** —
+ * 추천 모듈과 업무 항목(기본 6종 · 팀장 상품표 · 직접 만든 것)은 1:1 이 아니라서, 애매하면 고르지 않고 사람이 고른다.
+ */
+export function pitchServiceMatch(picks: readonly string[], services: readonly { key: string; label: string; shortLabel: string }[]): string[] {
+  const out: string[] = []
+  for (const raw of picks) {
+    const pick = raw.replace(/\s+/g, ' ').trim()
+    if (pick.length < 2) continue
+    const hit = services.filter((s) => s.shortLabel === pick || s.label === pick || s.label.includes(pick) || (s.shortLabel.length >= 2 && pick.includes(s.shortLabel)))
+    if (hit.length === 1 && !out.includes(hit[0].key)) out.push(hit[0].key)
+  }
+  return out
+}
+
 /**
  * 반응마다 권하는 다음 할 일 — 글(고칠 수 있다) · 고를 날 수 · 처음 골라 둘 날 수.
  *   관심 있음 → 진행 준비(내일) · 보류 → 다시 연락(1달 뒤) · 아직 전달 전 → 확인 날 옮기기(3일 뒤 — 글은 확인 할 일 그대로).

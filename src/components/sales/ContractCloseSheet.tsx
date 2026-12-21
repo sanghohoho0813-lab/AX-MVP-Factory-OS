@@ -12,7 +12,7 @@ import { Button } from '../ui/Button'
 import { formatKrw, wonOf } from '../../lib/format'
 import { addDaysLocal } from '../../services/clientOpsNextAction'
 import type { ContractCloseDraft } from '../../services/salesContract'
-import { BUILTIN_SERVICES, SERVICES, builtinServicesHidden } from '../../content/clientOpsCatalog'
+import { startableServices } from '../../content/clientOpsCatalog'
 import { CONTRACT_KIND_LABEL, CONTRACT_KIND_ORDER, type ClientOpsRecord } from '../../types/clientOps'
 import { useCustomerAudience } from '../../config/customerAudience'
 
@@ -46,7 +46,7 @@ export function ContractCloseSheet({
   const wantsIns = d.kind === 'insurance' || d.kind === 'mixed'
   const agentTotal = d.agentRatePct ? Math.round((total * d.agentRatePct) / 100) : 0
   // D-188: 팀장 화면은 기본 6종 대신 팀장이 상품표에서 고른 업무 항목에서 시작할 것을 고른다
-  const startable = (builtinServicesHidden() ? SERVICES : BUILTIN_SERVICES).filter((s) => (record.services[s.key]?.status ?? 'not_started') === 'not_started')
+  const startable = startableServices(record.services)
 
   const run = async (fn: () => Promise<boolean>) => {
     if (busy) return
