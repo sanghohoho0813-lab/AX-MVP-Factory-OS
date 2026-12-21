@@ -14,10 +14,9 @@
  */
 
 import { getDdayFrom, parseYMD } from './dates'
-import { roundDate } from './schedule' // D-992 회차에 적힌 날 · 없으면 입사일 + 개월
+import { employeeRoundClaim, roundDate } from './schedule' // D-992 회차에 적힌 날 · 없으면 입사일 + 개월
 import { EMP_STAGE_LABEL, EMP_STAGES, empReceived, type EmpRecord } from './empRecords'
 import { enrollBadgeText, enrollSpanText, enrollWindowOf } from './hireWindow'
-import { claimDeadlineOf } from './claimRules'
 import { COMPANY_DEFAULT_DOCS } from './programs'
 
 /* ------------------------------------------------------------------ */
@@ -383,7 +382,7 @@ export function ddayAlerts(
       if (dday === null || dday > ddayLimit) return
       const paying = emp.stage === 'approved' || emp.stage === 'inprogress'
       // 신청 가능일이 지난 것(신청 지연)과 최종 신청기한까지 지난 것(기한 만료)은 다르다 — 기한을 아는 지원금 · 회차만 가른다
-      const claim = claimDeadlineOf(emp.programId, emp.hireDate, { index: ri, month: r.month })
+      const claim = employeeRoundClaim(emp, ri, r)
       const expireDday = claim.known ? getDdayFrom(claim.expiresOn, today) : null
       const claimDday = claim.known ? getDdayFrom(claim.date, today) : null
       const expired = !paying && dday < 0 && expireDday !== null && expireDday < 0

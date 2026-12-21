@@ -6,8 +6,8 @@
  */
 
 import { addMo, formatDday, getDdayFrom } from './dates'
-import { claimDeadlineOf, type ClaimDeadline } from './claimRules'
-import { leaveRoundPlan, type LeaveProgramId, type LeaveRoundPlan } from './leaveRounds'
+import { claimDeadlineOf, claimRuleOf, dayBefore, endWindowExpiresOn, type ClaimDeadline } from './claimRules'
+import { leaveRoundPlan, REST_LABEL, type LeaveProgramId, type LeaveRoundPlan } from './leaveRounds'
 import type { Program, ProgramRound } from './programs'
 
 export interface EmployeeRound extends ProgramRound {
@@ -35,6 +35,26 @@ export function roundDate(startDate: string, round: Pick<ProgramRound, 'month'> 
   const d = String(round.date ?? '')
   if (/^\d{4}-\d{2}-\d{2}$/.test(d)) return d
   return addMo(startDate, round.month)
+}
+
+/**
+ * D-993 등록한 직원 회차의 신청기한 — 끝날과 함께 등록한 육아휴직 · 단축의 날짜 회차는 기한 표의 endWindow
+ * (휴직 중 몫 = 끝난 날부터 · 나머지 절반 = 그 뒤 기간 — 회차 일정 탭 · 설계서와 같은 값 `endWindowExpiresOn`), 그 밖은 예전 그대로 `claimDeadlineOf`.
+ * 날짜 회차가 아니거나 끝날을 모르면 육아 지원금은 예전처럼 '모름'(만료라고 단정하지 않는다).
+ */
+export function employeeRoundClaim(
+  emp: { programId: string; startDate?: string | null; hireDate?: string | null; leaveEndDate?: string | null },
+  index: number,
+  round: Pick<ProgramRound, 'month'> & { date?: string | null; label?: string },
+): ClaimDeadline {
+  const id = emp.programId
+  const isDay = (v: unknown) => /^\d{4}-\d{2}-\d{2}$/.test(String(v ?? ''))
+  if ((id === 'parental_leave' || id === 'parental_reduce') && isDay(round.date) && isDay(emp.leaveEndDate)) {
+    const part = round.label === REST_LABEL[id] ? 'rest' : 'during'
+    const exp = endWindowExpiresOn(id, emp.leaveEndDate, part)
+    return exp ? { date: dayBefore(exp), expiresOn: exp, known: true, text: claimRuleOf(id)?.basis ?? '' } : UNKNOWN_CLAIM
+  }
+  return claimDeadlineOf(id, emp.startDate || emp.hireDate || '', { index, month: round.month })
 }
 
 /**

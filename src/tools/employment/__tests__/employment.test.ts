@@ -12,7 +12,7 @@ import { addMo, calcAgeDetailed, calcMilitaryLimit, fD, formatDday, getDdayFrom,
 import { fMan, fProgramAmt, fmtBizNo, fmtPhone, clampMoney, clampRate } from '../lib/format'
 import { YOUTH_JUMP_SMALL_EXCEPTIONS, buildAnswers, checkWage, diagnoseHiring, youthGate, type HiringAnswers } from '../lib/eligibility'
 import { basicIncomeTax, computePayroll, pensionBaseLimits, RATE_LABELS, RATES_2026 } from '../lib/payroll'
-import { buildRounds, leaveRegisterRounds, leaveSchedule, roundDate, roundSchedule, sumReceived, sumRemaining } from '../lib/schedule'
+import { buildRounds, employeeRoundClaim, leaveRegisterRounds, leaveSchedule, roundDate, roundSchedule, sumReceived, sumRemaining } from '../lib/schedule'
 import { REST_LABEL, leaveRoundPlan, leaveSpan, spanMonths } from '../lib/leaveRounds'
 import { periodEnd } from '../lib/dates'
 import {
@@ -1555,6 +1555,27 @@ check('ROSTER_FIELDS 9', ROSTER_FIELDS.length === 9 && ROSTER_FIELDS[0].key === 
   const dated = { hireDate: '2026-03-02', rounds: reg.rounds }
   check('D-992 모듈 쪽 다음 회차 날 = 회차에 적힌 날(2026-06-02 — 입사일 + 3개월이 아니라 휴직 3개월이 끝난 다음 날) · 받은 회차는 건너뜀',
     empNextDate(dated as never) === '2026-06-02' && empNextDate({ hireDate: '2026-03-02', rounds: reg.rounds.map((r, i) => (i < 2 ? { ...r, isPaid: true } : r)) } as never) === '2026-10-12' && empNextDate({ hireDate: '2026-01-01', rounds: [{ month: 6, amount: 1, label: 'x', isPaid: false, received: 0 }] } as never) === addMo('2026-01-01', 6))
+}
+// ── D-993 끝날과 함께 등록한 육아 회차의 신청기한 — 기한 표 endWindow 로(회차 일정 탭과 같은 날) · 알림이 '기한 만료' 를 가른다 ──
+{
+  const reg = leaveRegisterRounds('parental_leave', '2026-03-02', '2026-10-11')!
+  const emp = { programId: 'parental_leave', hireDate: '2025-05-12', leaveEndDate: '2026-10-11' }
+  const c0 = employeeRoundClaim(emp, 0, reg.rounds[0])
+  const c3 = employeeRoundClaim(emp, 3, reg.rounds[3])
+  const plan = leaveRoundPlan('parental_leave', '2026-03-02', '2026-10-11')!
+  check('D-993 휴직 중 몫 신청기한 = 끝난 날부터 12개월(2027-10-11 · 알리는 날 하루 앞) · 나머지 절반 = 2028-04-11 — 회차 일정 탭 · 설계서와 같은 값',
+    c0.known && c0.expiresOn === '2027-10-11' && c0.date === '2027-10-10' && c3.known && c3.expiresOn === '2028-04-11' && c0.expiresOn === plan.rounds[0].claim.expiresOn && c3.expiresOn === plan.rounds[3].claim.expiresOn, [c0, c3])
+  check('D-993 끝날을 모르면 · 날짜 회차가 아니면 육아 지원금은 예전처럼 모름(만료라고 단정하지 않음) · 다른 지원금은 claimDeadlineOf 그대로',
+    !employeeRoundClaim({ programId: 'parental_leave', hireDate: '2025-05-12' }, 0, reg.rounds[0]).known && !employeeRoundClaim(emp, 0, { month: 3, label: '1차' }).known &&
+      JSON.stringify(employeeRoundClaim({ programId: 'youth_jump', hireDate: '2026-03-02' }, 0, { month: 6 })) === JSON.stringify(claimDeadlineOf('youth_jump', '2026-03-02', { index: 0, month: 6 })))
+  // 알림 — 신청 가능일이 지났고 신청기한까지 지났으면 '기한 만료'(예전: 육아는 기한을 몰라 늘 '신청 지연')
+  const comps = [{ id: 'c1', name: '휴직상사', meta: emptyCompanyMeta() }]
+  const rec = { id: 'e1', clientId: 'c1', name: '박육아', hireDate: '2025-05-12', birthDate: '', empType: '정규직', programId: 'parental_leave', stage: 'preparing', rounds: reg.rounds, docs: [], memo: '', leaveEndDate: '2026-10-11' } as never
+  const late = ddayAlerts([rec], comps, new Date(2027, 9, 20), 7).filter((t) => t.title === '박육아')
+  const soon = ddayAlerts([rec], comps, new Date(2027, 9, 1), 7).filter((t) => t.title === '박육아')
+  check("D-993 알림 — 2027-10-20(휴직 중 몫 기한 지남): 1 · 2 · 3차 '기한 만료' · 나머지 절반은 '신청 지연' 아님(아직 안 옴) / 2027-10-01: '신청 지연 · 신청기한 2027-10-10까지(D-9)'",
+    late.filter((t) => t.kind === '기한 만료').length === 3 && soon.some((t) => t.kind === '신청 지연' && t.sub.includes('신청기한 2027-10-10까지(D-9)')),
+    { late: late.map((t) => [t.kind, t.sub]), soon: soon.map((t) => [t.kind, t.sub]) })
 }
 console.log(`\nemployment: ${passed} passed, ${failed} failed`)
 if (failed > 0) process.exit(1)

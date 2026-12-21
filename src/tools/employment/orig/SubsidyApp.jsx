@@ -20,7 +20,7 @@ import { normBirthCell, SIX_DIGIT_BIRTH_HEADER } from "../lib/birthCell"; // [D-
 import { parseBulkPaste as parseExcelData, makeCompanyFinder } from "../lib/excelImport";
 import { escHtml, escDeep } from "../lib/htmlEscape";
 import { hireWindowOf, hireWindowBlocks, enrollWindowOf, enrollBadgeText, enrollSpanText } from "../lib/hireWindow";
-import { roundDate, leaveRegisterRounds } from "../lib/schedule"; // [D-992] 회차에 적힌 날(끝날과 함께 등록한 육아 회차) · 없으면 입사일 + 개월
+import { roundDate, leaveRegisterRounds, employeeRoundClaim } from "../lib/schedule"; // [D-992] 회차에 적힌 날(끝날과 함께 등록한 육아 회차) · 없으면 입사일 + 개월
 import { leaveRoundPlan } from "../lib/leaveRounds";
 import { claimDeadlineOf } from "../lib/claimRules"; // 지원금별 신청기한 · 감원 제한 한 표(공식 문서 확인) // [D-137] 입사일로 본 신청 기한 · [D-138] 등록 직원 참여신청 기한
 
@@ -1287,7 +1287,7 @@ function DdayAlerts(props){
         // 승인·지급중 상태에서 기한 도래 → 입금 확인 업무, 그 외 → 신청 업무
         var paying=emp.status==="approved"||emp.status==="inprogress";
         // 신청 가능일이 지난 것(신청 지연)과 최종 신청기한까지 지난 것(기한 만료)은 다르다 — 기한을 아는 지원금 · 회차만 가른다
-        var claim=claimDeadlineOf(emp.programId,emp.startDate,{index:ri,month:r.month});
+        var claim=employeeRoundClaim(emp,ri,r); /* [D-993] 끝날과 함께 등록한 육아 회차는 그 끝날로 센 신청기한 */
         var expireDday=claim.known?getDday(claim.expiresOn):null; var claimDday=claim.known?getDday(claim.date):null;
         var expired=!paying&&dday<0&&expireDday!==null&&expireDday<0;
         var tail=(paying||!claim.known||dday>=0)?"":expired?" · 신청기한 "+claim.expiresOn+" 지남 — 신청해 뒀는지 확인":(claimDday!==null&&claimDday>=0)?" · 신청기한 "+claim.date+"까지(D-"+claimDday+")":" · 회차 마감 "+claim.date+" 지남 — 최종 "+claim.expiresOn+"까지";
@@ -4560,7 +4560,7 @@ function CompDet(props){
                 if(r.isPaid)return;
                 var dd=getDday(roundDate(e.startDate,r));
                 /* 신청 가능일이 지난 것과 신청기한까지 지난 것을 가른다 — 기한을 아는 지원금 · 회차만 */
-                var cd=claimDeadlineOf(e.programId,e.startDate,{index:ri,month:r.month}); var cdx=cd.known?getDday(cd.expiresOn):null;
+                var cd=employeeRoundClaim(e,ri,r); var cdx=cd.known?getDday(cd.expiresOn):null;
                 if(dd!==null&&dd<=0&&cdx!==null&&cdx<0)actions.push({level:"warn",icon:"⚠️",emp:e.name,text:r.label+" 신청기한("+cd.expiresOn+") 지남 — 신청해 뒀는지 확인하세요",dd:dd,empId:e.id});
                 else if(dd!==null&&dd<=0)actions.push({level:"danger",icon:"🚨",emp:e.name,text:r.label+" 신청 가능일 지남 — 바로 신청하세요"+(cd.known?" (신청기한 "+cd.expiresOn+"까지)":""),dd:dd,empId:e.id});
                 else if(dd!==null&&dd<=3)actions.push({level:"warn",icon:"⚠️",emp:e.name,text:r.label+" "+formatDday(dd)+" — 곧 신청 가능",dd:dd,empId:e.id});
