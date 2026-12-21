@@ -367,7 +367,13 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   } else check('I 제출자료: 모두 있음', haveDocs > 0)
   check('D 공식 기준은 따로(접힘)', (await page.getByTestId('cert-gate-official').count()) === 1)
   await page.getByTestId('cert-gate-close').click()
-  // 벤처 준비 패키지
+  // 벤처 준비 패키지 — D-996 벤처 업무를 끝낸 업체는 준비 흐름 대신 서류함이라, 이 단계는 업무를 '시작 전' 으로 돌려 두고 본다
+  await page.evaluate(() => {
+    const list = JSON.parse(localStorage.getItem('axmvp.v1.operations_clients') ?? '[]')
+    const c = list.find((x) => x.id === 'cli_wooil')
+    c.services = { ...(c.services ?? {}), venture: { ...(c.services?.venture ?? {}), status: 'not_started', completedAt: null } }
+    localStorage.setItem('axmvp.v1.operations_clients', JSON.stringify(list))
+  })
   await page.goto(BASE + '/tools/cert-os/venture?client=cli_wooil', { waitUntil: 'networkidle' })
   await page.getByTestId('cert-step-2').click()
   await page.getByTestId('cert-venture-start').click()
