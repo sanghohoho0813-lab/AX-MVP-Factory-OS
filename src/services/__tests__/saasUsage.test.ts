@@ -14,6 +14,7 @@ import { OTHER_UPLOAD_LABEL, UPLOAD_ACCEPT, isUploadMissing, parseUploadState, u
 import { UPLOAD_LINK_FOLDER, placementForUpload, withUploadedFile } from '../uploadLinkAccept'
 import { ENDING_MAX, INTAKE_NEXT_ACTION, endingWithIntake } from '../intakeLink'
 import { FEE_QUIET_DAYS, HELLO_KEEP_DAYS, HELLO_NEXT_ACTION, normalizeNotices, noticeWho, outboundNotices, withNoticeSent, wonShortText } from '../outbound'
+import { autoMetOn, fundingClaimText, newFundingClaims } from '../feeStatus'
 import { recordRequestSent, requestLinesOf, requestSentText, resendText, sameOpenRequest, uploadDocsForRequest, withRequestResentLogged } from '../docRequests'
 import { hintFromLink, normalizeUploadHint, openHint, sameHint, withUploadHint, withUploadLine } from '../uploadHint'
 import { LINE_MAX, REC_CHUNK_SEC, clockOf, heardLinesOf, heardText, memoFromSummary, pickRecordMime, secOf, summaryContext, transcribeContext } from '../meetingRecord'
@@ -1249,6 +1250,28 @@ async function run() {
       check('K53 D-986 띄우지 않는 돈 — 조건 대기 · 입금 · 조건을 채운 지 90일 넘음 · 사람이 적지 않은 정책자금 조건 · 조건도 날짜도 없는 예전 돈', outboundNotices([claimRec(none, {})], today).length === 0, outboundNotices([claimRec(none, {})], today).map((n) => n.title))
       const dated = fee('dt', { conditionKind: 'project_done', conditionMetAt: '2026-11-22', dueDate: '2026-11-20' })
       check('K53 D-986 날짜가 있으면 예전 입금 안내 그대로(청구 안내로 두 번 나오지 않음)', outboundNotices([claimRec([dated])], today).map((n) => n.title).join() === '착수금 330만원 · 예정일 4일 지남')
+      // D-991 정책자금이 실제로 입금돼 저절로 조건이 채워진 성공보수 — 입금일(기준을 넘긴 건)부터 센 청구 안내 · 입금일을 모르면 띄우지 않는다
+      const apps = (rows: Record<string, unknown>[]) => rows.map((r, i) => ({ id: `fa${i}`, programName: '중진공 운전자금', institution: '중진공', status: 'executed', applyDueDate: '', submittedAt: null, resultAt: null, requestedAmount: null, approvedAmount: null, note: '', ...r }))
+      const sf = fee('sf', { kind: 'success', label: '성공보수', amount: 5_000_000, conditionKind: 'funding_50m' })
+      const two = apps([{ executedAmount: 30_000_000, executedAt: '2026-11-10' }, { executedAmount: 30_000_000, executedAt: '2026-11-21' }])
+      const f1 = outboundNotices([{ ...claimRec([sf]), fundingApplications: two } as never], today)
+      check("K53 D-991 정책자금 5천만 원 이상 조건 — 두 번째 입금(11/21)으로 넘김 → '성공보수 500만원 · 청구할 때' · '정책자금이 입금되어 말씀드린 성공보수 500만원 청구드립니다' · 채워진 날 = 11/21",
+        f1.length === 1 && f1[0].title === '성공보수 500만원 · 청구할 때' && f1[0].text.includes('정책자금이 입금되어 말씀드린 성공보수 500만원 청구드립니다') && autoMetOn('funding_50m', two) === '2026-11-21' && autoMetOn('funding_executed', two) === '2026-11-10' && autoMetOn('funding_100m', two) === '' && autoMetOn('project_done', two) === '',
+        f1.map((n) => [n.title, n.text]))
+      const noDay = apps([{ executedAmount: 30_000_000, executedAt: '2026-11-10' }, { executedAmount: 30_000_000, executedAt: null }])
+      const grantOnly = apps([{ executedAmount: 60_000_000, executedAt: '2026-11-20', noticeId: 'n1' }])
+      const longAgo = apps([{ executedAmount: 60_000_000, executedAt: '2026-08-01' }])
+      check('K53 D-991 띄우지 않는 것 — 입금일을 모르는 건이 섞임(차례를 모름) · 지원사업 신청 건의 지원금 · 입금한 지 90일 넘음 · 사람이 적은 날이 있으면 그 날로(이미 보냈으면 7일 조용)',
+        outboundNotices([{ ...claimRec([sf]), fundingApplications: noDay } as never], today).length === 0 && autoMetOn('funding_50m', noDay) === '' &&
+          outboundNotices([{ ...claimRec([sf]), fundingApplications: grantOnly } as never], today).length === 0 &&
+          outboundNotices([{ ...claimRec([sf]), fundingApplications: longAgo } as never], today).length === 0 &&
+          outboundNotices([{ ...claimRec([sf], { 'fee:sf': '2026-11-22' }), fundingApplications: two } as never], today).length === 0)
+      const before = { fees: [sf], fundingApplications: apps([{ executedAmount: 30_000_000, executedAt: '2026-11-10' }]) }
+      const after = { fees: [sf], fundingApplications: two }
+      check("K53 D-991 입금액을 적어 새로 받을 때가 된 돈 — 넘기 전 → 넘은 뒤는 그 돈 · 이미 넘어 있던 것 · 받은 돈 · 사람이 채운 돈은 0 · 알림 글 '성공보수 5,000,000원 — 받을 때가 됐어요'",
+        newFundingClaims(before as never, after as never).map((f) => f.id).join() === 'sf' && newFundingClaims(after as never, after as never).length === 0 &&
+          newFundingClaims(before as never, { ...after, fees: [{ ...sf, receivedAt: '2026-11-22' }] } as never).length === 0 && newFundingClaims(before as never, { ...after, fees: [{ ...sf, conditionMetAt: '2026-11-20' }] } as never).length === 0 &&
+          fundingClaimText(newFundingClaims(before as never, after as never)) === "성공보수 5,000,000원 — 받을 때가 됐어요. 청구 문구는 오늘 '보낼 안내' 에")
     }
     const internal = { ...rec, nextAction: '견적서 보내기', fees: [], docRequests: [] }
     const later = { ...rec, nextActionDueDate: '2026-11-27', fees: [], docRequests: [] }

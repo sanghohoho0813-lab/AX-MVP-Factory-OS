@@ -153,8 +153,8 @@ export function TopPicksCard({
             // 저장하면 반응 단추가 사라진다(확인을 마친 줄) — 제안 이름 · 업체 이름을 먼저 잡아 둔다
             const now = { picks: [...pitchReply.picks], company: pitchReply.companyName }
             const ok = await pitchReply.save(choice)
-            // 계약 중이 아니고 받을 서류도 없으면 이어 할 것이 없다 — 창을 띄우지 않는다(반응은 이미 남았다)
-            if (ok && choice.reply === 'yes' && pitchYes && (pitchYes.stage === 'signed' || requestsFor(now.picks).length > 0)) setYes(now)
+            // 계약 중 · 계약으로 이을 수 있는 계약 전(D-990 — 보류 · 이탈 · 보관 빼고) · 받을 서류가 있을 때만 — 이어 할 것이 없으면 창을 띄우지 않는다(반응은 이미 남았다)
+            if (ok && choice.reply === 'yes' && pitchYes && (pitchYes.stage === 'signed' || (pitchYes.stage === 'pre' && !!pitchYes.sales) || requestsFor(now.picks).length > 0)) setYes(now)
             return ok
           }}
           onClose={() => setReplyOpen(false)}
@@ -167,6 +167,9 @@ export function TopPicksCard({
           services={pitchYes.services}
           preselect={pitchYes.preselect(yesPicks)}
           requests={yesRequests}
+          sales={pitchYes.sales}
+          onAdvance={pitchYes.advance}
+          onOpenClose={pitchYes.openClose}
           onStart={pitchYes.start}
           onClose={() => setYes(null)}
         />

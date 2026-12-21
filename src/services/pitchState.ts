@@ -252,6 +252,14 @@ export function pitchReplyLine(n: PitchReplyNote | undefined, today: string): st
   return `지난 반응${when ? ` ${when}` : ''} ${n.label}(${n.kind === 'grants' ? '공고 안내' : '진단서'})${said ? ` — 들은 말: ${said}` : ''}`
 }
 
+/**
+ * D-989 들은 말 없이 — '지난 반응 12/16 보류(진단서)'. AI 에 가는 한 장(AI 비서 '뭐부터 제안해?')에 쓴다 —
+ * 반응 이름 · 날만 싣고 사람이 적은 들은 말(업무 일기 메모)은 싣지 않는다. 들은 말은 업체 화면 한 줄(pitchReplyLine)에서 본다.
+ */
+export function pitchReplyShort(n: PitchReplyNote | undefined, today: string): string {
+  return n ? pitchReplyLine({ ...n, said: '' }, today) : ''
+}
+
 /** D-984 '관심 있음' 뒤 업무로 시작할 때 비어 있는 '다음 단계' 칸에 넣는 글(이미 적어 둔 글은 덮지 않는다) */
 export const PITCH_START_NEXT = '진행 준비 — 서류 · 일정 잡기'
 

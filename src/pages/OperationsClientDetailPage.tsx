@@ -171,7 +171,7 @@ import { addDaysLocal } from '../services/clientOpsNextAction'
 import { FundingSection } from '../components/ops/FundingSection'
 import { HANDED_EVENT, takeHandedDocs, type HandoffDoc } from '../services/docHandoff'
 import { netAmountOf } from '../services/feeMath'
-import { doneClaimText, fundingFactsOf, isWaiting, newDoneClaims } from '../services/feeStatus'
+import { doneClaimText, fundingClaimText, fundingFactsOf, isWaiting, newDoneClaims, newFundingClaims } from '../services/feeStatus'
 import { withActivity } from '../services/clientOpsActivity'
 import { CLIENT_TYPE_LABEL, clientTypeOf, rememberClientTypeView, withClientType } from '../services/clientType'
 import { allDocumentMetas, emptyDocumentState } from '../services/clientOpsDocuments'
@@ -2341,7 +2341,14 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
           record={record}
           today={today}
           onAdd={(input) => commit(withNewFunding(record, input))}
-          onChange={(id, patch) => void commit(withFunding(record, id, patch))}
+          onChange={(id, patch) => {
+            const next = withFunding(record, id, patch)
+            // D-991 실제 입금액을 적어 정책자금 조건(실제 입금 · 5천만 · 1억)을 넘긴 성공보수 — 저장이 끝난 뒤 알리기만(바꾸는 값 0 · 충족은 입금액으로 늘 다시 센다)
+            const text = fundingClaimText(newFundingClaims(record, next))
+            void commit(next).then((ok) => {
+              if (ok && text) showToast(text, { label: '수금 탭', onClick: () => setTab('fees') })
+            })
+          }}
           onRemove={(id) => void commit(withoutFunding(record, id))}
           onToggleDoc={(id, label, done) => void commit(withApplyDocDone(current() ?? record, id, label, done))}
           docsHref={`/ops/clients/${record.id}?tab=docs`}

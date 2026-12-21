@@ -8,7 +8,9 @@
  */
 import { useCallback, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { contractStageOf, type ClientOpsRecord } from '../../types/clientOps'
+import { contractStageOf, SALES_FLOW_STAGES, type ClientOpsRecord } from '../../types/clientOps'
+import { contractReachable, nextSalesStep, nextSalesStepLabel, salesStageLabelOf, salesStageOf, withSalesStage } from '../../services/salesPipeline'
+import { quoted } from '../../lib/josa'
 import type { JournalEntry } from '../../types/bridge'
 import { GRANT_FOLLOW_KEY, PITCH_FOLLOW_KEY, grantFollowNames, pitchDidOf, pitchFollowText, pitchReplyDone, pitchReplyText, pitchServiceMatch } from '../../services/pitchState'
 import { recordPitchReply, withPitchStart } from '../../services/pitchFollow'
@@ -134,7 +136,7 @@ export function usePitchReplySheet(o: {
         )
         if (ok && choice.reply === 'yes' && t.kind === 'diag') {
           const rec = clients.find((c) => c.id === t.clientId)
-          if (rec && contractStageOf(rec.status) === 'signed' && startableServices(rec.services, 'work').length > 0) setYes({ clientId: t.clientId, companyName: t.companyName, picks: [...t.picks] })
+          if (rec && ((contractStageOf(rec.status) === 'signed' && startableServices(rec.services, 'work').length > 0) || contractReachable(rec))) setYes({ clientId: t.clientId, companyName: t.companyName, picks: [...t.picks] })
         }
         return ok
       }}
@@ -144,6 +146,8 @@ export function usePitchReplySheet(o: {
   // 연 때의 기록으로 목록을 만든다(창이 열린 동안 칩이 바뀌지 않게 — 창 안에서 한 번 더 고정)
   const yesRec = yes ? clients.find((c) => c.id === yes.clientId) : undefined
   const yesServices = yesRec ? startableServices(yesRec.services, 'work').map((s) => ({ key: s.key, label: s.label, shortLabel: s.shortLabel })) : []
+  // D-990 계약 전 업체 — 다음 영업 단계(창은 연 때 것을 고정해 두고 · 누를 때 새로 읽어 그대로일 때만 옮긴다)
+  const yesStep = yesRec ? nextSalesStep(yesRec) : null
   const yesSheet =
     yes && yesRec ? (
       <PitchYesSheet
@@ -153,6 +157,26 @@ export function usePitchReplySheet(o: {
         preselect={pitchServiceMatch(yes.picks, yesServices)}
         requests={[]}
         onOpenClient={() => navigate(`/ops/clients/${yes.clientId}?tab=smart`)}
+        sales={contractReachable(yesRec) ? { now: salesStageLabelOf(yesRec), next: yesStep ? nextSalesStepLabel(yesRec) : '', target: yesStep ?? '' } : null}
+        onAdvance={async (target) => {
+          try {
+            const fresh = (await listClients(workspaceId).catch(() => null))?.find((c) => c.id === yes.clientId) ?? yesRec
+            const to = SALES_FLOW_STAGES.find((s) => s === target && s !== 'contracted')
+            const now = salesStageOf(fresh)
+            if (!to || (now !== to && nextSalesStep(fresh) !== to)) {
+              showToast('영업 단계가 그사이 바뀌었어요 — 영업 관리에서 보세요')
+              return true
+            }
+            const saved = await saveClient(now === to ? fresh : withSalesStage(fresh, to))
+            onClientSaved?.(saved)
+            showToast(`영업 단계를 ${quoted(salesStageLabelOf(saved), '으로/로')} 옮겼어요 — 영업 관리`, { label: '영업 관리', onClick: () => navigate('/sales/board') })
+            return true
+          } catch (cause) {
+            showToast(cause instanceof Error ? `${cause.message} — 영업 단계를 옮기지 못했어요. 다시 눌러 주세요` : '영업 단계를 옮기지 못했어요 — 다시 눌러 주세요')
+            return false
+          }
+        }}
+        onOpenClose={() => navigate(`/sales/board?close=${encodeURIComponent(yes.clientId)}`)}
         onClose={() => setYes(null)}
         onStart={async (keys) => {
           // 저장 직전에 새로 읽는다(다른 창 · 다른 기기에서 고친 것을 덮지 않게 — 오늘 대화창 업체 기록과 같은 길)

@@ -24,6 +24,7 @@ import { scenarioPreset } from '../scenarioPresets'
 import { allDocumentMetas } from '../clientOpsDocuments'
 import { OTHER_DOC_LABEL, documentTitle, findIssuedDate, findValidUntil, fixOcrHeads, fuzzyKnownTitle, knownDocValidMonths, placeDocument, titleFromFileName } from '../docClassify'
 import { smeSizeOf } from '../certDocParser'
+import { contractReachable, nextSalesStep, nextSalesStepLabel } from '../salesPipeline'
 import { documentStatus, documentsWithExpiry } from '../clientOpsAlerts'
 import { docShelfSummary, dupShelfBases, filePortalDocument, isSystemFile, moveDocTo, moveTargets, shelfBaseOf, shelfCellOf } from '../docShelf'
 import { applyResort, cellForPlacement, resortDecision, withFactRefs, withoutDocumentFile } from '../docPlacementApply'
@@ -521,6 +522,17 @@ const withCretop = (r: ClientOpsRecord): ClientOpsRecord => ({
         s1.started.join() === 'policyFund,venture,custom_new' && s1.next.services.policyFund.status === 'in_progress' && s1.next.services.policyFund.nextStep === PITCH_START_NEXT && s1.next.services.venture.nextStep === '서류 먼저' && s1.next.services.patent.status === 'done' && s1.next.services['custom_new' as never]?.status === 'in_progress' && s1.next.activity.filter((a) => a.kind === 'service_status').length === 3, s1.started)
       const s2 = withPitchStart(s1.next, ['policyFund'])
       check('D-987 이미 진행 중인 칸(앞선 저장 실패로 화면만 바뀐 것)은 다시 저장할 수 있게 고른 칸으로 셈 · 활동 기록은 더 늘지 않음', s2.started.join() === 'policyFund' && s2.next.activity.length === s1.next.activity.length)
+    }
+    // D-990 계약 전 업체의 다음 영업 단계 하나 — 클로징 다음(계약) · 보류 · 이탈 · 계약한 업체는 없음
+    {
+      const pre = (stage: string | null, status = 'waiting') => normalizeClientOps({ id: 'd990', companyName: '영업상사', status, ...(stage ? { sales: { stage, source: '', referrer: '', interests: [], concern: '', expectedFee: null, history: [], movedAt: '2026-12-01T00:00:00.000Z' } } : {}) } as never)
+      check('D-990 다음 영업 단계 — 잠재 → 1차 미팅 예정 · 1차 미팅 완료 → 2차 미팅 · 2차 미팅 → 3차 클로징 · 영업 칸 없는 계약 전 = 잠재로 보고 1차 미팅 예정',
+        nextSalesStep(pre('lead')) === 'm1sched' && nextSalesStep(pre('m1done')) === 'm2' && nextSalesStep(pre('m2')) === 'closing' && nextSalesStep(pre(null)) === 'm1sched')
+      check('D-990 옮길 단계 없음 — 클로징(계약은 계약 완료 창) · 보류 · 이탈 · 계약한 업체 · 끝난 업체',
+        nextSalesStep(pre('closing')) === null && nextSalesStep(pre('hold')) === null && nextSalesStep(pre('lost')) === null && nextSalesStep(pre('m1done', 'active')) === null && nextSalesStep(pre('m2', 'completed')) === null)
+      check("D-990 계약으로 이을 수 있는 업체 — 계약 전만 · 보류 · 이탈 · 보관 · 계약한 업체는 아님 · 다음 단계 이름 '2차 미팅' · 클로징은 차수까지",
+        contractReachable(pre('m1done')) && contractReachable(pre('closing')) && !contractReachable(pre('hold')) && !contractReachable(pre('lost')) && !contractReachable({ ...pre('m2'), archivedAt: '2026-12-01T00:00:00.000Z' }) && !contractReachable(pre('m2', 'active')) &&
+          nextSalesStepLabel(pre('m1done')) === '2차 미팅' && /^\d차 클로징$/.test(nextSalesStepLabel(pre('m2'))) && nextSalesStepLabel(pre('closing')) === '', [nextSalesStepLabel(pre('m1done')), nextSalesStepLabel(pre('m2'))])
     }
   }
   // D-215: 직원 수를 모르면 정책자금은 1~4명(소상공인)으로 계산된다 — 가정이라고 알리고 '좋음' 으로 단정하지 않는다

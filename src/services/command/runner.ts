@@ -193,14 +193,22 @@ export async function runCommand(plan: CommandPlan, env: RunEnv): Promise<Comman
         const usable = env.usable ?? (() => true)
         // D-971 이미 진단서를 뽑은 업체면 지금 상태 한 줄 — 오늘 '먼저 제안할 것' 과 같은 함수 · 같은 칩. 일기를 못 읽으면 줄을 붙이지 않는다(틀린 상태를 말하지 않게)
         let pitch = ''
-        if (record.diagnosisGiven?.length) {
+        // D-989 마지막으로 남긴 반응(진단서 · 맞는 공고 안내) — 업체 화면과 같은 기록(pitchReplyHistory) · 들은 말은 싣지 않는다(이 한 장은 AI 에도 간다) · 팀장 화면 보기에서는 0
+        let lastReply = ''
+        let replySaid = false
+        if (!plan.ask.modules.length) {
           const entries = await env.loadJournal().catch(() => null)
           if (entries) {
-            const { pitchStateOf } = await import('../pitchState')
-            pitch = pitchStateOf(record, cardRecoChips(record, env.today, 0, usable), entries, env.today, { blind: env.blind }).text
+            const { pitchStateOf, pitchReplyHistory, pitchReplyShort } = await import('../pitchState')
+            if (record.diagnosisGiven?.length) pitch = pitchStateOf(record, cardRecoChips(record, env.today, 0, usable), entries, env.today, { blind: env.blind }).text
+            if (!env.blind) {
+              const last = pitchReplyHistory(entries, record.id)[0]
+              lastReply = pitchReplyShort(last, env.today)
+              replySaid = !!last?.said
+            }
           }
         }
-        result = clientVerdictResult(plan.ask, record, buildInsights(record, env.today, [], usable), pitch)
+        result = clientVerdictResult(plan.ask, record, buildInsights(record, env.today, [], usable), pitch, lastReply, replySaid)
       }
     } else if (plan.kind === 'money') {
       const [{ moneyResult }, { monthSummary, DEFAULT_SETTINGS }] = await Promise.all([import('./askCommand'), import('../finance/financeCore')])

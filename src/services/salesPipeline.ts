@@ -286,6 +286,34 @@ export function withSalesStage(record: ClientOpsRecord, stage: SalesStage, at: s
 }
 
 /**
+ * D-990 계약 전 업체의 다음 영업 단계 하나 — 잠재 고객 → 1차 미팅 예정 → 1차 미팅 완료 → 2차 미팅 → 3차 클로징.
+ * 클로징 다음(계약)은 계약 완료 창에서 · 보류 · 이탈에서 다시 여는 것은 영업 보드에서 — 그래서 null. 계약한 업체도 null.
+ * '관심 있음' 을 남긴 뒤 이어 하기 창이 한 번 눌러 옮기게 내민다(저절로 옮기지 않는다).
+ */
+export function nextSalesStep(record: Pick<ClientOpsRecord, 'sales' | 'status'>): SalesStage | null {
+  if (contractStageOf(record.status) !== 'pre') return null
+  const i = SALES_FLOW_STAGES.indexOf(salesStageOf(record))
+  const next = i >= 0 ? SALES_FLOW_STAGES[i + 1] : undefined
+  return next && next !== 'contracted' ? next : null
+}
+
+/**
+ * D-990 '관심 있음' 뒤 계약으로 이어 갈 수 있는 업체인가 — 계약 전 · 보관하지 않음 · 보류 · 이탈이 아님
+ * (보류 · 이탈에서 다시 여는 것 · 보관한 업체는 영업 보드에서 — 계약 완료 창도 보관한 업체는 열리지 않는다).
+ */
+export function contractReachable(record: Pick<ClientOpsRecord, 'sales' | 'status' | 'archivedAt'>): boolean {
+  if (contractStageOf(record.status) !== 'pre' || record.archivedAt) return false
+  const st = salesStageOf(record)
+  return st !== 'hold' && st !== 'lost'
+}
+
+/** D-990 한 칸 옮긴 뒤의 단계 이름 — 클로징은 차수까지('4차 클로징' · 옮긴 기록으로 센다) */
+export function nextSalesStepLabel(record: ClientOpsRecord): string {
+  const step = nextSalesStep(record)
+  return step ? salesStageLabelOf(withSalesStage(record, step)) : ''
+}
+
+/**
  * D-210: 계약한 업체(계약 완료 · 종료)는 영업 화면에서 계약 전 단계로 옮기지 않는다 — 옮기면 머리줄은 '계약 완료',
  * 보드는 '진행 중'(예상 수임료에도 더해짐)인 두 상태가 됐다. 계약을 되돌리는 것은 업체 화면 '계약 상태' 에서 한 곳으로.
  * 막힌 까닭(화면에 보일 말)을 돌려준다. 막히지 않으면 null.

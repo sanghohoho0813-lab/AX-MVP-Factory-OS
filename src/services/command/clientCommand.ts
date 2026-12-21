@@ -421,8 +421,10 @@ export function clientInfoResult(ask: Extract<ClientAsk, { kind: 'info' }>, reco
 /**
  * 판정 한 장 — 받은 판정 줄을 고르기만 한다(글을 바꾸지 않는다).
  * D-971 pitch = 이미 제안한 업체면 지금 상태 한 줄(오늘 '먼저 제안할 것' · 업체 화면과 같은 글 — pitchState). 드린 적 없으면 넘기지 않는다(예전 한 장 그대로).
+ * D-989 lastReply = 마지막으로 남긴 반응 '지난 반응 12/16 보류(진단서)'(pitchReplyShort — 들은 말 없음 · 이 한 장은 AI 에도 간다). 남긴 적 없으면 ''.
+ *   replySaid = 그 반응에 들은 말을 적었나 — 적었으면 '들은 말은 업체 화면에서 봐요' 를 붙인다(글은 싣지 않는다).
  */
-export function clientVerdictResult(ask: Extract<ClientAsk, { kind: 'verdict' }>, record: ClientOpsRecord, insights: readonly Insight[], pitch = ''): CommandResult {
+export function clientVerdictResult(ask: Extract<ClientAsk, { kind: 'verdict' }>, record: ClientOpsRecord, insights: readonly Insight[], pitch = '', lastReply = '', replySaid = false): CommandResult {
   const name = record.companyName
   const want = new Set(ask.modules)
   const picks = (want.size ? insights.filter((x) => want.has(x.key)) : insights.filter((x) => x.tone === 'good' || x.tone === 'maybe')).slice(0, 3)
@@ -447,10 +449,12 @@ export function clientVerdictResult(ask: Extract<ClientAsk, { kind: 'verdict' }>
   }
   // 무엇을 제안할지 물은 말(모듈을 짚지 않음)에만 — 이미 드린 것을 또 제안하라고 읽히지 않게
   const pitchLine = !want.size && pitch.trim() ? pitch.trim() : ''
+  const replyLine = !want.size && lastReply.trim() ? lastReply.trim() : ''
+  if (replyLine) notes.unshift(replySaid ? `${replyLine} — 들은 말은 업체 화면에서 봐요` : replyLine)
   if (pitchLine) notes.unshift(`제안 상태 — ${pitchLine}`)
   notes.push('맞춤 추천 카드 · 모듈 화면과 같은 판정이에요(규칙 계산)')
   const first = picks[0]
-  const aiText = [`${name} 모듈 판정(규칙 계산 · 글자 그대로)`, ...picks.map((x) => `- ${x.label}: ${TONE_LABEL[x.tone]} — ${x.headline}${x.amount ? ` (${x.amount})` : ''}${x.missing.length ? ` · 더 필요한 것: ${x.missing.slice(0, 4).join(', ')}` : ''}`), ...(pitchLine ? [`- 제안 상태(진단서를 인쇄 · 복사한 기록과 전달 · 반응 확인 할 일 — 고객이 받았는지는 확인 전): ${pitchLine}`] : [])].join('\n')
+  const aiText = [`${name} 모듈 판정(규칙 계산 · 글자 그대로)`, ...picks.map((x) => `- ${x.label}: ${TONE_LABEL[x.tone]} — ${x.headline}${x.amount ? ` (${x.amount})` : ''}${x.missing.length ? ` · 더 필요한 것: ${x.missing.slice(0, 4).join(', ')}` : ''}`), ...(pitchLine ? [`- 제안 상태(진단서를 인쇄 · 복사한 기록과 전달 · 반응 확인 할 일 — 고객이 받았는지는 확인 전): ${pitchLine}`] : []), ...(replyLine ? [`- ${replyLine}(담당자가 남긴 고객 반응 — 반응 이름 · 날만)`] : [])].join('\n')
   return {
     kind: 'client-verdict',
     ok: true,

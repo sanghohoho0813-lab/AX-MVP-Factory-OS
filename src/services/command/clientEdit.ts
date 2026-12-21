@@ -330,6 +330,8 @@ function svcNames(m: { label: string; shortLabel: string }): string[] {
   return [...out]
 }
 const escRe = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+/** D-989 업무 이름은 띄어 말해도 — '벤처 인증 끝났어' · '법인 설립 마무리했어'(글자 사이 띄어쓰기를 가리지 않는다 · 상태 말이 바로 뒤에 붙어야 하는 것은 그대로) */
+const looseName = (n: string) => [...n.replace(/\s+/g, '')].map(escRe).join('\\s*')
 /** 업무 이름과 상태 말 사이에 올 수 있는 것 — '업무 · 일' · 조사 · '이제 · 지금 · 바로 · 드디어 · 오늘' 하나 */
 const SVC_GLUE = '\\s*(?:업무|일)?\\s*(?:은|는|이|가|을|를|도)?\\s*(?:(?:이제|지금|바로|드디어|오늘)\\s*)?'
 /**
@@ -341,7 +343,7 @@ function namedServiceStatus(t: string): { key: string; label: string; status: Se
   for (const m of SERVICES) {
     for (const n of svcNames(m)) {
       // 이름 · 사이 말 · 상태 말을 한 식으로(사이 말이 상태 말의 앞 글자를 먹어도 되짚어 맞게)
-      const st = SVC_STATUS.find(([, re]) => new RegExp(`(?:^|\\s)${escRe(n)}${SVC_GLUE}(?:${re.source})`).test(t))
+      const st = SVC_STATUS.find(([, re]) => new RegExp(`(?:^|\\s)${looseName(n)}${SVC_GLUE}(?:${re.source})`).test(t))
       if (st && !hits.has(m.key)) hits.set(m.key, { key: m.key, label: m.shortLabel, status: st[0] })
     }
   }

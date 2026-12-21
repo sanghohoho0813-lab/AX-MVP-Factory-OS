@@ -38,6 +38,7 @@ import { customSource } from '../marketing/contentPack'
 import { scheduleAnswer, scheduleQuery } from '../command/scheduleCommand'
 import { askish, countOf, forbids, moneyOf, negated, normalizeSpoken, percentOf } from '../command/spoken'
 import { commandOf, commandSection } from '../command/types'
+import { pitchReplyHistory, pitchReplyShort, pitchReplyText } from '../pitchState'
 import { commandHandoff } from '../command/handoff'
 import { __resetJobs, hydrateJobs, jobsSnapshot, markJobSeen, runningJobs, startJob, stopJob, unseenFinished } from '../jobs/jobBus'
 import type { JournalEntry } from '../../types/bridge'
@@ -702,6 +703,21 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
     const v1p = clientVerdictResult(vAsk('한빛푸드 정책자금 돼?'), rec, insights as never, '12/12 진단서 인쇄 — 12/15 에 전달 · 반응 확인')
     check("D-971 '뭐부터 제안해?' — 드린 업체면 '제안 상태 — …' 가 맨 앞 줄 · AI 에 가는 글에도 한 줄 · 판정 줄 · 제목은 그대로", v2p.notes?.[0] === '제안 상태 — 12/12 진단서 인쇄 — 12/15 에 전달 · 반응 확인' && v2p.aiText.includes('- 제안 상태(진단서를 인쇄 · 복사한 기록과 전달 · 반응 확인 할 일 — 고객이 받았는지는 확인 전): 12/12 진단서 인쇄 — 12/15 에 전달 · 반응 확인') && JSON.stringify(v2p.rows) === JSON.stringify(v2.rows) && v2p.title === v2.title, v2p.notes)
     check('D-971 모듈을 짚은 물음 · 상태를 안 넘긴 부름은 예전 한 장 그대로', JSON.stringify(v1p) === JSON.stringify(v1) && !(v2.notes ?? []).some((n) => n.startsWith('제안 상태')) && !v2.aiText.includes('제안 상태'))
+    // D-989 마지막으로 남긴 반응 — 업체 화면과 같은 기록에서 반응 이름 · 날만(들은 말은 화면 · AI 모두 0)
+    const hist = pitchReplyHistory([
+      { id: 'r1', entryType: 'note', serviceKey: 'pitch:reply', clientId: 'c1', dueDate: '', completed: false, content: pitchReplyText('later', ['정책자금'], '내년 예산 나오면 다시 보자고 하심 010-1234-5678'), entryDate: '2026-12-16', createdAt: '2026-12-16T05:00:00.000Z' },
+      { id: 'r0', entryType: 'note', serviceKey: 'pitch:reply', clientId: 'c1', dueDate: '', completed: false, content: pitchReplyText('yes', ['연구소']), entryDate: '2026-12-02', createdAt: '2026-12-02T05:00:00.000Z' },
+    ], 'c1')
+    const short = pitchReplyShort(hist[0], T)
+    const v2r = clientVerdictResult(vAsk('한빛푸드 뭐부터 제안해?'), rec, insights as never, '12/12 진단서 인쇄 — 12/15 에 전달 · 반응 확인', short, !!hist[0]?.said)
+    const v2n = clientVerdictResult(vAsk('한빛푸드 뭐부터 제안해?'), rec, insights as never, '', pitchReplyShort(hist[1], T), !!hist[1]?.said)
+    const v1r = clientVerdictResult(vAsk('한빛푸드 정책자금 돼?'), rec, insights as never, '', short)
+    check("D-989 '뭐부터 제안해?' — 제안 상태 다음 줄 '지난 반응 12/16 보류(진단서) — 들은 말은 업체 화면에서 봐요' · AI 글에도 반응 이름 · 날만 · 들은 말 · 번호 0 · 판정 줄 · 제목 그대로",
+      short === '지난 반응 12/16 보류(진단서)' && v2r.notes?.[0]?.startsWith('제안 상태 — ') && v2r.notes?.[1] === '지난 반응 12/16 보류(진단서) — 들은 말은 업체 화면에서 봐요' && v2r.aiText.includes('- 지난 반응 12/16 보류(진단서)(담당자가 남긴 고객 반응 — 반응 이름 · 날만)') && !JSON.stringify(v2r).includes('내년 예산') && !JSON.stringify(v2r).includes('010-') && JSON.stringify(v2r.rows) === JSON.stringify(v2.rows) && v2r.title === v2.title,
+      { notes: v2r.notes, short })
+    check("D-989 들은 말을 안 적은 반응은 '지난 반응 12/2 관심 있음(진단서)' 한 줄만(업체 화면 안내 없음)", v2n.notes?.[0] === '지난 반응 12/2 관심 있음(진단서)', v2n.notes)
+    check("D-989 모듈을 짚은 물음('정책자금 돼?')에는 반응 줄 없음 · 반응을 남긴 적 없으면('') 예전 한 장 그대로 · 오늘 남긴 반응은 '오늘'",
+      JSON.stringify(v1r) === JSON.stringify(v1) && JSON.stringify(clientVerdictResult(vAsk('한빛푸드 뭐부터 제안해?'), rec, insights as never, '', pitchReplyShort(undefined, T))) === JSON.stringify(v2) && pitchReplyShort(hist[0], '2026-12-16') === '지난 반응 오늘 보류(진단서)')
   }
   // D-768 돈 · 보낼 안내 · 도움말
   check("D-768 돈 묻기 — 이번 달 · 지난달 · 매출/비용/남는 돈/받을 돈 · '어떻게 늘리지' · 급여 · 적기 말은 아님", pk('이번 달 매출 얼마야') === 'money:2026-12:revenue' && pk('지난달 얼마 벌었어') === 'money:2026-11:revenue' && pk('이번 달 남는 돈 얼마야') === 'money:2026-12:all' && pk('이번 달 비용 얼마 나갔어') === 'money:2026-12:cost' && pk('받을 돈 얼마 남았어') === 'money:2026-12:receivable' && pk('이번 달 매출 어떻게 늘리지') === 'null' && moneyAsk('대표 월급 얼마가 좋아', T) === null && moneyAsk('주유비 6만 원 비용으로 적어 줘', T) === null && moneyAsk('1월에 매출 얼마야', '2026-01-15')?.ym === '2026-01' && moneyAsk('지난달 매출 얼마야', '2026-01-15')?.ym === '2025-12')
@@ -7168,9 +7184,12 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
     ['한솔테크 법인설립 마무리했어', 'edit:c3:service=done:incorporation:ask'],
     ['한솔테크 정책자금 이제 시작해 줘', 'edit:c3:service=in_progress:policyFund'],
     ['한솔테크 정책자금은 보류해 줘', 'edit:c3:service=on_hold:policyFund'],
+    ['대성정밀 벤처 인증 끝났어', 'edit:c2:service=done:venture:ask'],
+    ['한솔테크 법인 설립 마무리했어', 'edit:c3:service=done:incorporation:ask'],
+    ['한솔테크 정책 자금 업무 시작해 줘', 'edit:c3:service=in_progress:policyFund'],
   ]
   const bad = want.filter(([q, w]) => pk(q) !== w).map(([q, w]) => `${q} → ${pk(q)} (기대 ${w})`)
-  check('D-988 업무 상태 말 — 시킨 말은 바로(시작 · 진행 중으로 · 완료로 · 보류 · 회신 대기로) · 한 일을 말한 것(끝났어 · 시작했어 · 마무리했어)은 한 번 누르게 · 업무 이름은 짧은 이름 · 앞 낱말 · 끝말 뗀 이름(벤처)', bad.length === 0, bad.join(' / '))
+  check('D-988 업무 상태 말 — 시킨 말은 바로(시작 · 진행 중으로 · 완료로 · 보류 · 회신 대기로) · 한 일을 말한 것(끝났어 · 시작했어 · 마무리했어)은 한 번 누르게 · 업무 이름은 짧은 이름 · 앞 낱말 · 끝말 뗀 이름(벤처) · 띄어 말해도(벤처 인증 · 법인 설립 · 정책 자금 — D-989)', bad.length === 0, bad.join(' / '))
   const keep: [string, string][] = [
     ['한빛푸드 보류로 해 줘', 'stage:c1:hold'],
     ['한솔테크 2차 미팅으로 옮겨 줘', 'stage:c3:m2'],

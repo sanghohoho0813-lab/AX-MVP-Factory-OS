@@ -64,6 +64,36 @@ export function autoConditionMet(kind: FeeConditionKind | '' | undefined, f: Fun
   return null
 }
 
+/**
+ * D-991 정책자금 조건이 실제 입금으로 저절로 채워진 날 — 입금한 날(executedAt) 차례로 더해 기준(한 건 · 5천만 · 1억)을 넘긴 건의 입금일.
+ * 입금액을 적은 건 가운데 입금일을 모르는 것이 하나라도 있으면 '' (차례를 모른다 — 날을 지어내지 않는다) · 아직 못 넘었으면 '' · 정책자금 조건이 아니면 ''.
+ * 지원사업(공고로 만든 신청 건)은 세지 않는다(fundingFactsOf 와 같은 규칙).
+ */
+export function autoMetOn(kind: FeeConditionKind | '' | undefined, apps: readonly Pick<FundingApplication, 'executedAmount' | 'executedAt' | 'noticeId' | 'docs'>[] | undefined): string {
+  const need = kind === 'funding_executed' ? 1 : kind === 'funding_50m' ? 50_000_000 : kind === 'funding_100m' ? 100_000_000 : 0
+  if (!need) return ''
+  const rows = (apps ?? []).filter((a) => !a.noticeId && !a.docs && typeof a.executedAmount === 'number' && Number.isFinite(a.executedAmount) && a.executedAmount > 0)
+  const days = rows.map((a) => String(a.executedAt ?? '').slice(0, 10))
+  if (!rows.length || days.some((d) => !/^\d{4}-\d{2}-\d{2}$/.test(d))) return ''
+  const order = rows.map((a, i) => ({ amount: a.executedAmount as number, day: days[i] })).sort((a, b) => a.day.localeCompare(b.day))
+  let total = 0
+  for (const r of order) {
+    total += r.amount
+    if (total >= need) return r.day
+  }
+  return ''
+}
+
+/**
+ * D-991 정책자금 입금액을 적어 이번에 새로 '받을 때' 가 된 돈 — 그 전에는 조건 대기였고 지금은 실제 입금으로 조건이 채워진 것(받은 돈 · 사람이 이미 채운 돈은 빼고).
+ * 입금액을 적은 순간의 알림이 쓴다. 저장하는 값은 없다(충족은 늘 입금액으로 다시 센다).
+ */
+export function newFundingClaims(before: Pick<ClientOpsRecord, 'fees' | 'fundingApplications'>, after: Pick<ClientOpsRecord, 'fees' | 'fundingApplications'>): FeeItem[] {
+  const f0 = fundingFactsOf(before.fundingApplications)
+  const f1 = fundingFactsOf(after.fundingApplications)
+  return (after.fees ?? []).filter((fee) => !fee.receivedAt && !fee.conditionMetAt && autoConditionMet(fee.conditionKind, f1) === true && autoConditionMet(fee.conditionKind, f0) !== true)
+}
+
 /** 조건이 충족됐는가 — 사람이 눌렀거나(conditionMetAt) · 정책자금 실제 조달이 기준을 넘었거나 */
 export function conditionMet(fee: Pick<FeeItem, 'conditionKind' | 'conditionMetAt'>, f: FundingFacts = NO_FUNDING): boolean {
   if (!isConditional(fee)) return true
@@ -148,6 +178,14 @@ export function doneClaimText(claims: readonly DoneClaim[]): string {
   const f = claims[0].fee
   const what = `${f.label || '대금'}${typeof f.amount === 'number' && f.amount > 0 ? ` ${f.amount.toLocaleString('ko-KR')}원` : ''}`
   return `${what}${claims.length > 1 ? ` 외 ${claims.length - 1}건` : ''}, 받을 때인지 확인해 주세요`
+}
+
+/** D-991 입금액을 적어 받을 때가 된 돈 한 줄 — '성공보수 5,000,000원 외 1건 — 받을 때가 됐어요. 청구 문구는 오늘 보낼 안내에' */
+export function fundingClaimText(fees: readonly FeeItem[]): string {
+  if (fees.length === 0) return ''
+  const f = fees[0]
+  const what = `${f.label || '대금'}${typeof f.amount === 'number' && f.amount > 0 ? ` ${f.amount.toLocaleString('ko-KR')}원` : ''}`
+  return `${what}${fees.length > 1 ? ` 외 ${fees.length - 1}건` : ''} — 받을 때가 됐어요. 청구 문구는 오늘 '보낼 안내' 에`
 }
 
 /** 화면 한 줄 — '정책자금 1억원 이상 조달 시' · '10월 15일' · '계약 시' */

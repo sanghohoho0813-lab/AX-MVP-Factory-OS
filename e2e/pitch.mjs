@@ -273,6 +273,23 @@ check("P14c 반응은 업무 일기 메모 한 줄('맞춤 진단서 반응 — 
   await page.waitForTimeout(700)
   const jr = flat(await page.locator('main').innerText().catch(() => ''))
   check('P14e 그 업체 업무 일기에 반응 메모가 보인다(다음 미팅 전에 읽는 곳)', jr.includes('맞춤 진단서 반응 — 관심 있음'), jr.slice(0, 300))
+  // D-989 AI 비서 '○○ 뭐부터 제안해?' 한 장에도 지난 반응(반응 이름 · 날만) — 들은 말은 화면 · AI 로 가는 글 모두 0
+  {
+    const sent = []
+    const onReq = (r) => { if (r.url().includes('/api/ai-assist')) sent.push(r.postData() ?? '') }
+    page.on('request', onReq)
+    await page.goto(BASE + '/assistant', { waitUntil: 'networkidle' })
+    await page.getByTestId('assistant-page').waitFor({ timeout: 10000 })
+    const c0 = await page.getByTestId('as-cmd').count()
+    await page.getByTestId('as-input').fill('새벽정밀 뭐부터 제안해?')
+    await page.getByTestId('as-send').click()
+    await page.waitForFunction((n) => document.querySelectorAll('[data-testid="as-cmd"]').length > n, c0, { timeout: 10000 }).catch(() => {})
+    await page.waitForFunction(() => !document.querySelector('[data-testid="as-busy"]'), null, { timeout: 20000 }).catch(() => {})
+    const card = flat(await page.getByTestId('as-cmd').last().innerText().catch(() => ''))
+    page.off('request', onReq)
+    check("P14l AI 비서 '새벽정밀 뭐부터 제안해?' 한 장 — '지난 반응 오늘 관심 있음(진단서) — 들은 말은 업체 화면에서 봐요' · 들은 말은 한 장에도 AI 로 가는 글에도 0", card.includes('지난 반응 오늘 관심 있음(진단서) — 들은 말은 업체 화면에서 봐요') && !card.includes('결산 끝나고') && sent.length > 0 && sent.every((b) => !b.includes('결산 끝나고')), { card: card.slice(0, 400), sent: sent.length })
+    await shot(page.getByTestId('as-cmd').last(), '4c-assistant-last-reply-1440')
+  }
 }
 
 /* ---- 5. 드린 뒤 판정이 좋아짐 → 다시 드릴 때 ---- */
@@ -544,6 +561,63 @@ check("P21 오늘 — 개요에서 뽑은 업체도 '확인 날을 기다리는 
     check("P24c [업무 1개 시작] → 그 칸만 '진행 중' · 비어 있던 다음 단계 = '진행 준비 — 서류 · 일정 잡기' · 다른 칸 그대로 · 알림 '… 업무를 진행 중으로 시작했어요' · 창 닫힘", startLabel === '업무 1개 시작' && recAfter.services[want].status === 'in_progress' && (recBefore.services[want].nextStep.trim() ? recAfter.services[want].nextStep === recBefore.services[want].nextStep : recAfter.services[want].nextStep === '진행 준비 — 서류 · 일정 잡기') && others && tStart.includes("업무를 '진행 중' 으로 시작했어요") && (await yesSheet.count()) === 0, { startLabel, want, st: recAfter.services[want], tStart })
     const act0 = (recAfter.activity ?? [])[0]
     check("P24d 업무 탭 활동 기록 맨 위에 그 업무의 상태 바뀜 한 줄('… → 진행 중' — 업무 탭과 같은 저장 길)", !!act0 && act0.kind === 'service_status' && act0.serviceKey === want && act0.text.endsWith('→ 진행 중') && (recAfter.activity ?? []).filter((a) => a.kind === 'service_status' && a.serviceKey === want && !(recPre.activity ?? []).some((p) => p.id === a.id)).length === 1, act0)
+  }
+  // D-990 계약 전(잠재고객)에서 '관심 있음' — 이어 하기 창 '계약으로': 지금 영업 단계 · [다음 단계로 옮기기] 한 번 · [계약 완료 창 열기]
+  {
+    const snap = await page.evaluate((id) => JSON.parse(localStorage.getItem('axmvp.v1.operations_clients') || '[]').find((x) => x.id === id), target)
+    const asProspect = (stage) => page.evaluate(([id, st]) => {
+      const cs = JSON.parse(localStorage.getItem('axmvp.v1.operations_clients') || '[]')
+      const r = cs.find((x) => x.id === id)
+      r.status = 'waiting'
+      r.sales = { ...(r.sales ?? { source: '', referrer: '', interests: [], concern: '', expectedFee: null, history: [], picks: [] }), stage: st, movedAt: new Date(Date.now() - 3 * 86400000).toISOString() }
+      r.diagnosisGiven = [{ ...r.diagnosisGiven[0], at: new Date(Date.now() - 86400000).toISOString() }]
+      localStorage.setItem('axmvp.v1.operations_clients', JSON.stringify(cs))
+      const js = JSON.parse(localStorage.getItem('axmvp.v1.ops_journal_entries') || '[]').filter((e) => !((e.serviceKey ?? e.service_key) === 'pitch:follow' && (e.clientId ?? e.client_id) === id))
+      localStorage.setItem('axmvp.v1.ops_journal_entries', JSON.stringify(js))
+    }, [target, stage])
+    const replyYes = async () => {
+      await page.goto(`${BASE}/ops/clients/${target}?tab=smart`, { waitUntil: 'networkidle' })
+      await page.getByTestId('top-picks-reply').waitFor({ timeout: 10000 }).catch(() => {})
+      await page.getByTestId('top-picks-reply').click()
+      await page.getByTestId('pitch-reply-sheet').waitFor({ timeout: 8000 })
+      await page.locator('[data-testid="pitch-reply-choice"][data-reply="yes"]').click()
+      await page.getByTestId('pitch-reply-save').click()
+      await page.getByTestId('pitch-yes-sheet').waitFor({ timeout: 6000 }).catch(() => {})
+    }
+    await asProspect('m1done')
+    await replyYes()
+    const ys = page.getByTestId('pitch-yes-sheet')
+    const nowLine = flat(await page.getByTestId('pitch-yes-sales-now').innerText().catch(() => ''))
+    const advLabel = flat(await page.getByTestId('pitch-yes-advance').innerText().catch(() => ''))
+    check("P25 계약 전 업체 '관심 있음' → 이어 하기 창 '계약으로' — '영업 단계 지금 '1차 미팅 완료'' · ['2차 미팅'으로 옮기기] · [계약 완료 창 열기] · 업무 칩 · 업무 시작 단추 0", (await ys.count()) === 1 && nowLine === "영업 단계 지금 '1차 미팅 완료'" && advLabel === "'2차 미팅'으로 옮기기" && (await page.getByTestId('pitch-yes-open-close').count()) === 1 && (await page.getByTestId('pitch-yes-service').count()) === 0 && (await page.getByTestId('pitch-yes-start').count()) === 0, { nowLine, advLabel })
+    await shot(ys, '7c-yes-prospect-1440')
+    await page.getByTestId('pitch-yes-advance').click()
+    await page.waitForTimeout(900)
+    const tAdv = await toastText()
+    const recAdv = await page.evaluate((id) => JSON.parse(localStorage.getItem('axmvp.v1.operations_clients') || '[]').find((x) => x.id === id), target)
+    check("P25b ['2차 미팅'으로 옮기기] → 영업 단계 2차 미팅 · 이력 한 줄 · 활동 '영업 단계 1차 미팅 완료 → 2차 미팅' · 계약 상태 그대로(계약 전) · 알림 · 창 닫힘", recAdv.sales.stage === 'm2' && recAdv.status === 'waiting' && recAdv.sales.history.at(-1)?.to === 'm2' && (recAdv.activity ?? []).some((a) => a.text === '영업 단계 1차 미팅 완료 → 2차 미팅') && tAdv.includes("영업 단계를 '2차 미팅'으로 옮겼어요") && (await ys.count()) === 0, { st: recAdv.sales.stage, tAdv })
+    // 클로징 단계면 옮길 단계가 없다(계약은 계약 완료 창에서) — [계약 완료 창 열기] → 영업 관리의 그 업체 계약 완료 창
+    await asProspect('closing')
+    await replyYes()
+    const nowClosing = flat(await page.getByTestId('pitch-yes-sales-now').innerText().catch(() => ''))
+    check("P25c 3차 클로징 업체 — 옮기기 단추 없음 · [계약 완료 창 열기] 만", /^영업 단계 지금 '\d차 클로징'$/.test(nowClosing) && (await page.getByTestId('pitch-yes-advance').count()) === 0 && (await page.getByTestId('pitch-yes-open-close').count()) === 1, nowClosing)
+    await page.getByTestId('pitch-yes-open-close').click()
+    const closeOpen = await page.getByTestId('contract-close').waitFor({ timeout: 10000 }).then(() => true).catch(() => false)
+    const closeText = flat(await page.getByRole('dialog').filter({ has: page.getByTestId('contract-close') }).innerText().catch(() => ''))
+    check('P25d [계약 완료 창 열기] → 영업 관리 · 그 업체 계약 완료 창이 열림(주소 값은 지움 · 계약은 아직 아님)', closeOpen && page.url().includes('/sales/board') && !page.url().includes('close=') && closeText.includes('새벽정밀') && closeText.includes('계약 완료') && (await page.evaluate((id) => JSON.parse(localStorage.getItem('axmvp.v1.operations_clients') || '[]').find((x) => x.id === id).status, target)) === 'waiting', { url: page.url(), closeText: closeText.slice(0, 80) })
+    await page.keyboard.press('Escape')
+    await page.waitForTimeout(300)
+    // 보류한 잠재고객은 계약으로 잇지 않는다(영업 보드에서 다시 연다) — '계약으로' 칸 0
+    await asProspect('hold')
+    await replyYes()
+    check("P25e 보류(장기관리) 잠재고객의 '관심 있음' — '계약으로' 칸 · 옮기기 · 계약 완료 창 단추 0", (await page.getByTestId('pitch-yes-sales').count()) === 0 && (await page.getByTestId('pitch-yes-advance').count()) === 0 && (await page.getByTestId('pitch-yes-open-close').count()) === 0)
+    await page.keyboard.press('Escape')
+    await page.waitForTimeout(300)
+    // 뒤 시험이 예전 그대로의 업체로 보게 — 이 블록 전의 업체 기록으로 되돌린다(시험 자료)
+    await page.evaluate(([id, rec]) => {
+      const cs = JSON.parse(localStorage.getItem('axmvp.v1.operations_clients') || '[]')
+      localStorage.setItem('axmvp.v1.operations_clients', JSON.stringify(cs.map((x) => (x.id === id ? rec : x))))
+    }, [target, snap])
   }
   // 한 달이 넘은 확인 기록 없는 진단서 — 줄에서는 내리되 '확인을 마친 곳' 이 아니라 따로 센다
   await page.evaluate((id) => {

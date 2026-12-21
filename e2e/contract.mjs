@@ -286,6 +286,49 @@ for (const [w, h, tag] of [
   check('CASE 5: 오류 0 · 가로 넘침 0', errors.length === 0 && (await overflow(page)) <= 0, errors.join(' | '))
   await ctx.close()
 }
+/* ---------- CASE 6 (D-991) 정책자금 실제 입금액을 적으면 그 조건의 성공보수 — 알림 · 오늘 보낼 안내 청구 문구 ---------- */
+{
+  const { ctx, page, errors } = await fresh(1440, 900)
+  const id = 'cli_wooil'
+  await page.evaluate((cid) => {
+    const cs = JSON.parse(localStorage.getItem('axmvp.v1.operations_clients') ?? '[]')
+    const r = cs.find((x) => x.id === cid)
+    r.status = 'active'
+    r.fees = [{ id: 'd991s', serviceKey: 'policyFund', kind: 'success', label: '성공보수', amount: 5_000_000, agentFee: null, agentName: '', agentPaidAt: null, dueDate: '', receivedAt: null, note: '', conditionKind: 'funding_executed' }]
+    r.fundingApplications = [{ id: 'd991a', programName: '중진공 운전자금', institution: '중소벤처기업진흥공단', status: 'selected', applyDueDate: '', submittedAt: '2026-11-01', resultAt: '2026-12-01', requestedAmount: 100_000_000, approvedAmount: 100_000_000, executedAmount: null, executedAt: null, note: '' }]
+    r.notices = {}
+    r.decided = {}
+    localStorage.setItem('axmvp.v1.operations_clients', JSON.stringify(cs))
+  }, id)
+  await page.goto(`${BASE}/ops/clients/${id}?tab=funding`, { waitUntil: 'networkidle' })
+  await page.getByLabel('중진공 운전자금 실제 입금액').waitFor({ timeout: 8000 })
+  check('CASE 6 (D-991): 입금 전 — 성공보수는 조건 대기 · 오늘 보낼 안내에 청구 줄 없음', (await rec(page, id)).fees[0].conditionMetAt == null)
+  await page.getByLabel('중진공 운전자금 실제 입금액').fill('100000000')
+  await page.waitForTimeout(900)
+  const toast = (await page.locator('[role="status"], [data-testid="toast"]').allInnerTexts().catch(() => [])).join(' | ').replace(/\s+/g, ' ')
+  const after = await rec(page, id)
+  check("CASE 6: 실제 입금액을 적으면 알림 '성공보수 5,000,000원 — 받을 때가 됐어요. 청구 문구는 오늘 보낼 안내에' · 입금일 = 오늘 · 성공보수 칸은 그대로(사람이 채운 날 · 받은 날 0)", toast.includes("성공보수 5,000,000원 — 받을 때가 됐어요") && after.fundingApplications[0].executedAmount === 100_000_000 && /^\d{4}-\d{2}-\d{2}$/.test(after.fundingApplications[0].executedAt ?? '') && !after.fees[0].conditionMetAt && !after.fees[0].receivedAt, { toast, app: after.fundingApplications[0] })
+  await page.getByRole('button', { name: '수금 탭' }).first().click()
+  await page.waitForTimeout(700)
+  check("CASE 6: [수금 탭] → 성공보수 '청구 가능'", page.url().includes('tab=fees') && (await page.locator('[data-testid="fee-line"][data-fee-id="d991s"] [data-testid="fee-state"]').getAttribute('data-state')) === 'claimable', page.url())
+  await page.goto(`${BASE}/`, { waitUntil: 'networkidle' })
+  await page.getByTestId('today-notices-open').waitFor({ timeout: 8000 }).catch(() => {})
+  await page.getByTestId('today-notices-open').click()
+  const nsheet = page.getByTestId('notice-sheet')
+  await nsheet.waitFor({ timeout: 5000 })
+  if ((await nsheet.getByTestId('notice-more').count()) > 0) await nsheet.getByTestId('notice-more').click()
+  const row = nsheet.locator(`[data-testid="notice-row"][data-client="${id}"]`).filter({ hasText: '청구할 때' })
+  const title = (await row.first().getByTestId('notice-title').innerText().catch(() => '')).trim()
+  await row.first().getByTestId('notice-peek').click().catch(() => {})
+  const text = await row.first().getByTestId('notice-text').innerText().catch(() => '')
+  check("CASE 6: 오늘 보낼 안내 — '성공보수 500만원 · 청구할 때' · '정책자금이 입금되어 말씀드린 성공보수 500만원 청구드립니다'(영업자 · 수수료 0)", title === '성공보수 500만원 · 청구할 때' && text.includes('정책자금이 입금되어 말씀드린 성공보수 500만원 청구드립니다'), { title, text })
+  if (SHOTS) await row.first().screenshot({ path: `${SHOTS}/case6-claim-row.png` }).catch(() => {})
+  await row.first().getByTestId('notice-sent').click()
+  await page.waitForTimeout(800)
+  const sent = await rec(page, id)
+  check('CASE 6: [보냈어요] → 업체 기록에 보낸 날 · 그 줄 빠짐 · 입금 처리는 아님 · 오류 0', !!sent.notices?.['fee:d991s'] && (await nsheet.locator(`[data-testid="notice-row"][data-client="${id}"]`).filter({ hasText: '청구할 때' }).count()) === 0 && !sent.fees[0].receivedAt && errors.length === 0, errors.join(' | '))
+  await ctx.close()
+}
 /* CASE 5 휴대폰(390) — 늘어난 상태 줄 · 확인함 줄이 넘치지 않는다 */
 {
   const { ctx, page, errors } = await fresh(390, 844)

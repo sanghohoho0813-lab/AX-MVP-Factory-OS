@@ -8,7 +8,11 @@
  *  - 넣지 못했으면 'failed' — 이미 있어서 안 넣은 것과 가른다(조용히 '끝남' 으로 보이지 않게 알린다).
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { contractStageOf, type ClientOpsRecord, type ContractStage, type DiagnosisGiven } from '../../types/clientOps'
+import { useNavigate } from 'react-router-dom'
+import { contractStageOf, SALES_FLOW_STAGES, type ClientOpsRecord, type ContractStage, type DiagnosisGiven } from '../../types/clientOps'
+import { contractReachable, nextSalesStep, nextSalesStepLabel, salesStageLabelOf, salesStageOf, withSalesStage } from '../../services/salesPipeline'
+import { quoted } from '../../lib/josa'
+import type { PitchYesSales } from './PitchYesSheet'
 import type { JournalEntry } from '../../types/bridge'
 import { listJournalFor } from '../../services/journalService'
 import { PITCH_FOLLOW_KEY, PITCH_REPLY_KEY, pitchFollowText, pitchReplyDone, pitchReplyHistory, pitchReplyLine, pitchReplyText, pitchServiceMatch, pitchStateOf, type PitchState } from '../../services/pitchState'
@@ -43,6 +47,12 @@ export interface PitchYesControl {
   preselect: (picks: readonly string[]) => string[]
   /** 고른 칸을 '진행 중' 으로(비어 있는 '다음 단계' 칸에만 '진행 준비 — 서류 · 일정 잡기') · 됐으면 true */
   start: (keys: string[]) => Promise<boolean>
+  /** D-990 계약 전 업체 — 지금 영업 단계 · 다음 단계(계약 전이 아니면 null) */
+  sales: PitchYesSales | null
+  /** D-990 영업 단계를 연 때 본 그 단계로(withSalesStage · 활동 기록) · 됐으면 true */
+  advance: (target: string) => Promise<boolean>
+  /** D-990 영업 관리의 계약 완료 창으로 */
+  openClose: () => void
 }
 
 export function usePitchFollow(opts: {
@@ -191,13 +201,34 @@ export function usePitchFollow(opts: {
     return same ? '' : lastReply
   }, [lastNote, line, lastReply, hasGiven])
   // D-984 '관심 있음' 뒤 — 계약 중인 업체만 업무를 연다(계약 전 · 끝난 업체는 계약 완료 창에서) · 고른 것만 · 적어 둔 '다음 단계' 는 덮지 않는다
+  const navigate = useNavigate()
   const yesNext = useMemo<PitchYesControl | null>(() => {
     if (!enabled || blind || !commit) return null
     const services = startableServices(record.services, 'work').map((s) => ({ key: s.key, label: s.label, shortLabel: s.shortLabel }))
     const stage = contractStageOf(record.status)
+    const step = nextSalesStep(record)
     return {
       stage,
       services,
+      // 보류 · 이탈 · 보관한 업체는 계약으로 잇지 않는다(영업 보드에서 다시 연다)
+      sales: contractReachable(record) ? { now: salesStageLabelOf(record), next: step ? nextSalesStepLabel(record) : '', target: step ?? '' } : null,
+      advance: async (target) => {
+        // 연 때 본 다음 단계가 그대로일 때만 — 그 사이 다른 곳에서 옮겼으면 옮기지 않는다.
+        // 지금 단계가 이미 그 단계면(앞선 저장이 실패해 화면만 옮겨진 것) 그대로 다시 저장한다 — 두 칸 가지 않게
+        const now = salesStageOf(record)
+        const to = SALES_FLOW_STAGES.find((s) => s === target && s !== 'contracted')
+        if (!to || (now !== to && nextSalesStep(record) !== to)) {
+          showToast('영업 단계가 그사이 바뀌었어요 — 영업 관리에서 보세요')
+          return true
+        }
+        const next = now === to ? record : withSalesStage(record, to)
+        const label = salesStageLabelOf(next)
+        const ok = await commit(next).catch(() => null)
+        if (ok === null) showToast('영업 단계를 옮기지 못했어요 — 다시 눌러 주세요')
+        else if (ok) showToast(`영업 단계를 ${quoted(label, '으로/로')} 옮겼어요 — 영업 관리`)
+        return ok === true
+      },
+      openClose: () => navigate(`/sales/board?close=${encodeURIComponent(record.id)}`),
       preselect: (picks) => pitchServiceMatch(picks, services),
       start: async (keys) => {
         if (stage !== 'signed') return false
@@ -214,6 +245,6 @@ export function usePitchFollow(opts: {
         return ok === true
       },
     }
-  }, [enabled, blind, commit, record, showToast])
+  }, [enabled, blind, commit, record, showToast, navigate])
   return { line, onFollow: blind ? undefined : onFollow, reply, lastReply, lastReplyExtra, yesNext }
 }

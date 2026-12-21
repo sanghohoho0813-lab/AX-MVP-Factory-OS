@@ -17,7 +17,7 @@ import type { ClientOpsRecord } from '../types/clientOps'
 import { addDaysLocal, friendlyDate, splitNextTime } from './clientOpsNextAction'
 import { openRequests, requestProgress, resendText, withRequestClosed, withRequestResent } from './docRequests'
 import { uploadHintLines } from './uploadHint'
-import { feeStateOf, fundingFactsOf, isConditional } from './feeStatus'
+import { autoMetOn, feeStateOf, fundingFactsOf, isConditional } from './feeStatus'
 import { withActivity } from './clientOpsActivity'
 
 export type NoticeKind = 'hello' | 'meet' | 'docs' | 'got' | 'fee'
@@ -278,7 +278,8 @@ function docsNotices(record: ClientOpsRecord, today: string, sender: string, ski
  *  - 저절로 채워지는 정책자금 조건(실제 입금 · 사람이 적은 날 없음)은 아직 띄우지 않는다
  */
 function claimNotice(record: ClientOpsRecord, fee: ClientOpsRecord['fees'][number], today: string, sender: string): OutboundNotice | null {
-  const metAt = fee.conditionMetAt ?? ''
+  // D-991 사람이 채운 날이 없으면 정책자금 실제 입금으로 채워진 날(입금일 — 모르면 '' 라 안 띄움)
+  const metAt = fee.conditionMetAt || autoMetOn(fee.conditionKind, record.fundingApplications)
   if (fee.receivedAt || DAY.test(fee.dueDate ?? '') || !isConditional(fee) || !DAY.test(metAt)) return null
   if (daysBetween(metAt, today) > FEE_STALE_DAYS || metAt > today) return null
   const id = `fee:${fee.id}`
@@ -290,6 +291,8 @@ function claimNotice(record: ClientOpsRecord, fee: ClientOpsRecord['fees'][numbe
   const why =
     fee.conditionKind === 'project_done'
       ? '맡겨 주신 일을 마무리해'
+      : !fee.conditionMetAt && (fee.conditionKind === 'funding_executed' || fee.conditionKind === 'funding_50m' || fee.conditionKind === 'funding_100m')
+        ? '정책자금이 입금되어 말씀드린'
       : fee.conditionKind === 'custom' && (fee.conditionText ?? '').trim()
         ? `말씀드린 조건(${(fee.conditionText ?? '').trim()})이 되어`
         : '말씀드린 조건이 되어'

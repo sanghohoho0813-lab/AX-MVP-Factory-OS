@@ -920,7 +920,7 @@ export function AssistantPage() {
     setBusyOf(conv.id, () => ({ convId: conv.id, startedAt: Date.now(), sent: null, abort }))
     const ask = question || '첨부한 글을 정리해 줘'
     /** 모듈을 돌릴 때 넘기는 것 — 말로 시킨 것 · AI 가 알아들은 시킬 말(D-897)이 같은 값으로 */
-    const cmdOpts = () => ({ workspaceId: ws, today, clients, records: clients, usable: (k: string) => featureUsable(ent, k), loadMoney, loadGrants: () => loadGrantNotices(ws), loadUploads: () => loadUploadWaiting(ws), sender: senderLine, loadJournal: async () => journal, loadMemories: async () => memories, source: 'assistant' as const, path: `/assistant?c=${conv.id}`, seenIf: () => mountedRef.current && activeIdRef.current === conv.id && document.visibilityState === 'visible' })
+    const cmdOpts = () => ({ workspaceId: ws, today, clients, records: clients, usable: (k: string) => featureUsable(ent, k), loadMoney, loadGrants: () => loadGrantNotices(ws), loadUploads: () => loadUploadWaiting(ws), sender: senderLine, loadJournal: async () => journal, loadMemories: async () => memories, source: 'assistant' as const, blind: viewing, path: `/assistant?c=${conv.id}`, seenIf: () => mountedRef.current && activeIdRef.current === conv.id && document.visibilityState === 'visible' })
     // 모듈 결과 — 대화에 '도우미' 결과 한 장으로 먼저(AI 를 못 써도 답이 비지 않게)
     let moduleResult: CommandResult | null = null
     if (runnable(plan)) {
