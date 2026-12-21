@@ -202,6 +202,54 @@ export function pitchReplyOf(content: string, kind: 'diag' | 'grants' = 'diag'):
   return (['yes', 'later', 'no'] as const).map((k) => PITCH_REPLY_LABEL[k]).find((l) => rest === l || rest.startsWith(`${l} · `)) ?? ''
 }
 
+/** D-983 남긴 반응 메모 한 줄을 읽은 것 — 언제 · 무엇에(진단서 · 공고 안내) · 반응 · 제안한 이름 · 들은 말 */
+export interface PitchReplyNote {
+  /** 적은 날 YYYY-MM-DD */
+  date: string
+  kind: 'diag' | 'grants'
+  label: string
+  /** 제안 · 공고 이름(적은 그대로 · ' · ' 로 이은 글) */
+  names: string
+  /** 사람이 적은 들은 말(없으면 '') */
+  said: string
+}
+
+/**
+ * D-983 이 업체에 남긴 반응 메모(진단서 · 맞는 공고 안내) — 새것부터. 우리가 적은 꼴(pitchReplyText)만 읽는다.
+ * 보여 주기만 한다 — 상태 단계 · 줄 차례 · 판정에는 쓰지 않는다(D-975 '반응은 보여 주기만').
+ */
+export function pitchReplyHistory(journal: readonly PitchEntry[], clientId: string): PitchReplyNote[] {
+  const out: (PitchReplyNote & { at: string })[] = []
+  for (const e of journal) {
+    if (e.entryType !== 'note' || e.serviceKey !== PITCH_REPLY_KEY || e.clientId !== clientId) continue
+    const content = (e.content ?? '').replace(/\s+/g, ' ').trim()
+    const kind = pitchReplyOf(content, 'grants') ? 'grants' : pitchReplyOf(content) ? 'diag' : null
+    if (!kind) continue
+    const label = pitchReplyOf(content, kind)
+    const head = `${kind === 'grants' ? GRANT_REPLY_HEAD : REPLY_HEAD} — ${label}`
+    let rest = content.slice(head.length)
+    const saidAt = rest.indexOf(' · 들은 말: ')
+    const said = saidAt >= 0 ? rest.slice(saidAt + ' · 들은 말: '.length).trim() : ''
+    if (saidAt >= 0) rest = rest.slice(0, saidAt)
+    const tag = kind === 'grants' ? ' · 공고: ' : ' · 제안: '
+    const names = rest.startsWith(tag) ? rest.slice(tag.length).trim() : ''
+    const date = (e.entryDate || (e.createdAt ?? '').slice(0, 10) || '').slice(0, 10)
+    out.push({ date, kind, label, names, said, at: e.createdAt || date })
+  }
+  return out.sort((a, b) => b.at.localeCompare(a.at)).map(({ at: _at, ...n }) => n)
+}
+
+/**
+ * D-983 다음 제안을 준비할 때 보는 한 줄 — '지난 반응 12/16 보류(진단서) — 들은 말: …'.
+ * 화면에만 쓴다(고객에게 가는 종이 · 복사 글 · AI 자료에는 넣지 않는다 — 들은 말은 업무 일기 메모다). 들은 말은 80자까지.
+ */
+export function pitchReplyLine(n: PitchReplyNote | undefined, today: string): string {
+  if (!n) return ''
+  const when = n.date === today ? '오늘' : n.date ? `${Number(n.date.slice(5, 7))}/${Number(n.date.slice(8, 10))}` : ''
+  const said = n.said.length > 80 ? `${n.said.slice(0, 80)}…` : n.said
+  return `지난 반응${when ? ` ${when}` : ''} ${n.label}(${n.kind === 'grants' ? '공고 안내' : '진단서'})${said ? ` — 들은 말: ${said}` : ''}`
+}
+
 /**
  * 반응마다 권하는 다음 할 일 — 글(고칠 수 있다) · 고를 날 수 · 처음 골라 둘 날 수.
  *   관심 있음 → 진행 준비(내일) · 보류 → 다시 연락(1달 뒤) · 아직 전달 전 → 확인 날 옮기기(3일 뒤 — 글은 확인 할 일 그대로).

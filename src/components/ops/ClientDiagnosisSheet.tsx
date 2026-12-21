@@ -179,6 +179,7 @@ export function ClientDiagnosisSheet({
   onClose,
   onGiven,
   onFollow,
+  lastReply,
 }: {
   record: ClientOpsRecord
   insights: readonly Insight[]
@@ -188,6 +189,8 @@ export function ClientDiagnosisSheet({
   onGiven?: (next: ClientOpsRecord) => Promise<boolean>
   /** D-971 드린 기록을 남긴 뒤 — '반응 확인' 할 일(넣음 · 기한 옮김 · 이미 있음 · 넣지 못함). 개요 · 맞춤 추천 탭이 같은 훅(usePitchFollow)을 넘긴다 */
   onFollow?: (given: DiagnosisGiven) => Promise<PitchFollowResult>
+  /** D-983 지난 반응 한 줄(usePitchFollow lastReply) — 화면에만(종이 · 카톡 요약에는 넣지 않는다 — 들은 말은 업무 일기 메모) */
+  lastReply?: string
 }) {
   const sender = useSenderLine()
   const { showToast } = useToast()
@@ -270,6 +273,11 @@ export function ClientDiagnosisSheet({
                 ? `오늘 이미 ${didName(last.how)} — ${d.since ? `종이의 '달라진 것' 은 ${ymd(d.since.date)} 진단과 견준 거예요.` : '다음에 다시 열면 오늘 판정과 견줘요.'}`
                 : `지난번 ${ymd(lastDate)} 에 ${didName(last.how)} — ${sinceLines(d.since).length ? '그 뒤 달라진 것을 종이에 넣었어요.' : '그 뒤 판정 · 요청 자료는 그대로예요.'}`}
           </p>
+          {lastReply && (
+            <p className="t-sub rounded-(--radius-control) border border-slate-200 bg-white px-3 py-2 break-keep text-slate-700 [overflow-wrap:anywhere]" data-testid="diagnosis-last-reply">
+              {lastReply} <span className="text-slate-500">· 종이에는 들어가지 않아요</span>
+            </p>
+          )}
           <div className="rounded-(--radius-control) border border-slate-200 bg-white p-4">
             <DiagnosisDocument d={d} sender={sender} />
           </div>

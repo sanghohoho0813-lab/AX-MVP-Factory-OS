@@ -11,7 +11,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ClientOpsRecord, DiagnosisGiven } from '../../types/clientOps'
 import type { JournalEntry } from '../../types/bridge'
 import { listJournalFor } from '../../services/journalService'
-import { PITCH_FOLLOW_KEY, PITCH_REPLY_KEY, pitchFollowText, pitchReplyDone, pitchReplyText, pitchStateOf, type PitchState } from '../../services/pitchState'
+import { PITCH_FOLLOW_KEY, PITCH_REPLY_KEY, pitchFollowText, pitchReplyDone, pitchReplyHistory, pitchReplyLine, pitchReplyText, pitchStateOf, type PitchState } from '../../services/pitchState'
 import { ensureFollowTodo, recordPitchReply, type PitchFollowResult } from '../../services/pitchFollow'
 import type { PitchReplyChoice } from './PitchReplySheet'
 import { useToast } from '../ui/toastContext'
@@ -46,6 +46,13 @@ export function usePitchFollow(opts: {
   onFollow: ((given: DiagnosisGiven) => Promise<PitchFollowResult>) | undefined
   /** D-975 반응 남기기 — 확인이 아직 안 끝난 진단서가 있을 때만(팀장 화면 보기 · 구독 고객 · 뽑은 적 없음은 null) */
   reply: PitchReplyControl | null
+  /**
+   * D-983 가장 최근에 남긴 반응 한 줄('지난 반응 12/16 보류(진단서) — 들은 말: …') — 다음 제안을 준비하는 화면(진단서 창 · 말하기 대본)에.
+   * 화면에만(고객 종이 · 복사 글 · AI 자료 0). 반응이 없거나 · 팀장 화면 보기 · 아직 못 읽었으면 ''.
+   */
+  lastReply: string
+  /** 상태 줄 밑에 붙일 때 — 상태 줄 끝 '· 보류' 와 같은 말뿐이면 ''(들은 말 · 앞선 제안의 반응 · 공고 안내 반응일 때만) */
+  lastReplyExtra: string
 } {
   const { enabled, workspaceId, userId, record, today } = opts
   const { ent } = useEntitlements()
@@ -63,25 +70,29 @@ export function usePitchFollow(opts: {
   const seq = useRef(0)
   const reload = useCallback(async () => {
     const ticket = ++seq.current
-    // 확인 할 일 + 반응 메모(D-975 — 상태 줄 끝에 '· 관심 있음' 을 보여 준다)
-    const js = await Promise.all([listJournalFor(workspaceId, record.id, PITCH_FOLLOW_KEY), listJournalFor(workspaceId, record.id, PITCH_REPLY_KEY)])
+    // 확인 할 일 + 반응 메모(D-975 — 상태 줄 끝에 '· 관심 있음' 을 보여 준다 · D-983 지난 반응 한 줄)
+    // 진단서를 뽑은 적이 없어도 반응 메모는 읽는다 — 맞는 공고 안내(D-974)에 남긴 반응도 다음 제안 때 보이게
+    const js = await Promise.all([hasGiven ? listJournalFor(workspaceId, record.id, PITCH_FOLLOW_KEY) : Promise.resolve([] as JournalEntry[]), listJournalFor(workspaceId, record.id, PITCH_REPLY_KEY)])
       .then(([a, b]) => [...a, ...b])
       .catch(() => undefined)
     if (js && ticket === seq.current) setMine(js)
-  }, [workspaceId, record.id])
+  }, [workspaceId, record.id, hasGiven])
   useEffect(() => {
-    if (!enabled || !hasGiven) return
+    // 진단서를 뽑은 적이 없으면 반응 메모만 — 팀장 화면 보기에서는 그것도 읽지 않는다(업무 일기는 사람마다 따로라 팀장의 메모가 안 보인다)
+    // 뽑은 적이 있으면 예전처럼 읽는다(팀장 화면 보기의 '담당자 화면에서 보여요' 상태 줄이 이 읽기를 기다린다)
+    if (!enabled || (blind && !hasGiven)) return
     let alive = true
     void reload()
-    void import('../../services/clientInsights').then((m) => {
-      if (alive) setEngine(m)
-    })
+    if (hasGiven)
+      void import('../../services/clientInsights').then((m) => {
+        if (alive) setEngine(m)
+      })
     return () => {
       alive = false
       // 화면을 떠난 뒤에 온 답은 버린다
       seq.current += 1
     }
-  }, [enabled, hasGiven, reload])
+  }, [enabled, hasGiven, blind, reload])
 
   const onFollow = useCallback(
     async (given: DiagnosisGiven): Promise<PitchFollowResult> => {
@@ -151,5 +162,14 @@ export function usePitchFollow(opts: {
     return { companyName: record.companyName, did: line.did, picks: last.lines.filter((l) => l.pick).map((l) => l.label), today, save: saveReply }
   }, [blind, last, line, record.companyName, today, saveReply])
 
-  return { line, onFollow: blind ? undefined : onFollow, reply }
+  // D-983 지난 반응 — 보여 주기만(단계 · 줄 차례에는 쓰지 않는다)
+  const lastNote = useMemo(() => (enabled && !blind && mine ? pitchReplyHistory(mine, record.id)[0] : undefined), [enabled, blind, mine, record.id])
+  const lastReply = useMemo(() => pitchReplyLine(lastNote, today), [lastNote, today])
+  const lastReplyExtra = useMemo(() => {
+    if (!lastNote) return ''
+    // 상태 줄 끝에 이미 같은 반응('· 보류')이 붙어 있고 더할 말이 없으면 겹쳐 그리지 않는다
+    const same = !!line && line.reply === lastNote.label && lastNote.kind === 'diag' && !lastNote.said
+    return same ? '' : lastReply
+  }, [lastNote, line, lastReply])
+  return { line, onFollow: blind ? undefined : onFollow, reply, lastReply, lastReplyExtra }
 }

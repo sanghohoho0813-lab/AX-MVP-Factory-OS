@@ -48,7 +48,10 @@ export function TopPicksCard({
   onYearPlan,
   pitch,
   pitchReply,
+  pitchNote,
 }: {
+  /** D-983 지난 반응 한 줄(상태 줄과 겹치지 않을 때만 — usePitchFollow lastReplyExtra) */
+  pitchNote?: string
   /** D-971 제안한 뒤 지금 상태 한 줄(드린 적 있을 때만) — 오늘 '먼저 제안할 것' 과 같은 함수 · 같은 글 */
   pitch?: { stage: string; text: string } | null
   /** D-975 반응 남기기(확인이 안 끝난 진단서가 있을 때만) — 상태 줄 옆 단추 하나 · 창은 이 카드가 연다 */
@@ -123,6 +126,11 @@ export function TopPicksCard({
               반응 남기기
             </button>
           )}
+        </p>
+      )}
+      {pitchNote && (
+        <p className="t-sub mt-1 break-keep text-slate-600 [overflow-wrap:anywhere]" data-testid="top-picks-last-reply">
+          {pitchNote}
         </p>
       )}
       {replyOpen && pitchReply && (
@@ -307,8 +315,8 @@ export default function ClientTopPicks({
   }
   return (
     <>
-      {diag && <ClientDiagnosisSheet record={record} insights={insights} today={today} onClose={() => setDiag(false)} onGiven={onCommitQuiet} onFollow={onCommitQuiet ? pitch.onFollow : undefined} />}
-      {talk && <ClientTalkSheet record={record} insights={insights} onClose={() => setTalk(false)} memo={onCommitQuiet ? { workspaceId, userId, onCommit: onCommitQuiet } : undefined} />}
+      {diag && <ClientDiagnosisSheet record={record} insights={insights} today={today} onClose={() => setDiag(false)} onGiven={onCommitQuiet} onFollow={onCommitQuiet ? pitch.onFollow : undefined} lastReply={pitch.lastReply} />}
+      {talk && <ClientTalkSheet record={record} insights={insights} onClose={() => setTalk(false)} memo={onCommitQuiet ? { workspaceId, userId, onCommit: onCommitQuiet } : undefined} lastReply={pitch.lastReply} />}
       {year && <ClientYearPlanSheet record={record} insights={insights} notices={featureUsable(ent, 'grants') ? notices : []} today={today} onClose={() => setYear(false)} todo={{ workspaceId, userId }} />}
       <TopPicksCard
         insights={insights}
@@ -320,6 +328,7 @@ export default function ClientTopPicks({
         diagNote={diagNote}
         pitch={pitch.line}
         pitchReply={pitch.reply}
+        pitchNote={pitch.lastReplyExtra}
         onRequest={onRequestText && text ? () => onRequestText(text) : undefined}
         onPickRequest={onRequestText ? (p) => p.request && onRequestText(p.request.text, { title: p.request.title, description: p.request.description }) : undefined}
         pendingKeys={pendingKeys}

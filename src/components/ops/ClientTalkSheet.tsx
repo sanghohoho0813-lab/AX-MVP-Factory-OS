@@ -427,11 +427,14 @@ export function ClientTalkSheet({
   focus,
   onClose,
   memo,
+  lastReply,
 }: {
   record: ClientOpsRecord
   insights: readonly Insight[]
   focus?: string | null
   onClose: () => void
+  /** D-983 지난 반응 한 줄(usePitchFollow lastReply) — 화면에만(대본 복사 · 인쇄 종이에는 넣지 않는다) */
+  lastReply?: string
   /** D-508 미팅 메모 저장할 곳 — 있으면 [미팅 메모] 탭 */
   memo?: TalkMemoTarget
 }) {
@@ -477,6 +480,11 @@ export function ClientTalkSheet({
             <MessageCircle aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-slate-500" />
             맞춤 추천 판정 그대로 — 상담 자리에서 읽을 말이에요. 컨설턴트 메모라 고객 종이에는 들어가지 않아요.
           </p>
+          {lastReply && (
+            <p className="t-sub rounded-(--radius-control) border border-slate-200 bg-white px-3 py-2 break-keep text-slate-700 [overflow-wrap:anywhere]" data-testid="talk-last-reply">
+              {lastReply}
+            </p>
+          )}
           <div role="tablist" aria-label="말하기 대본" className="flex flex-wrap gap-1.5" data-testid="talk-tabs">
             {tabs.map((t) => (
               <button
