@@ -144,6 +144,11 @@ export interface CertificationClientContext {
   researchers: number | null
   patents: number | null
   held: HeldCertification[]
+  /**
+   * D-996 업무 탭에서 '벤처인증' 을 완료로 바꾼 날(이 기기 날짜 · 3년 안 · 'YYYY-MM-DD'). 확인서가 아직 서류함 · 인증서 칸에 없으면
+   * '지금 추천' 이 아니라 '확인서를 넣어 주세요'(우리가 막 끝낸 일을 다시 권하지 않게 — 그래도 '보유' 라고 단정하지 않는다)
+   */
+  ventureWorkDoneOn?: string
   /** B2B 납품 · 거래처 인증 요구 */
   b2b: boolean | null
   /** 공공 조달 · 입찰 계획 */

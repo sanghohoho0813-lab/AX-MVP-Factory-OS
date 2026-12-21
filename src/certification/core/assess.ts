@@ -68,12 +68,34 @@ function liveHeld(c: CertificationClientContext, key: CertificationKey) {
 }
 
 /**
+ * D-996 벤처인증 업무를 끝냈는데(업무 탭 완료 · 3년 안) 아직 유효한 확인서가 없다 — 그 날. 예전 인증의 끝날이 그 업무 뒤라면
+ * 그 업무로 받은 인증이 끝난 것이니('') 예전처럼 다시 신청할 대상으로 본다.
+ */
+function ventureWorkPending(c: CertificationClientContext): string {
+  const on = c.ventureWorkDoneOn ?? ''
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(on) || on > c.today || liveHeld(c, 'venture')) return ''
+  const h = heldOf(c, 'venture')
+  return h && h.validUntil && h.validUntil >= on ? '' : on
+}
+
+/**
  * 만료된 인증 — 새로 판정한 결과 위에 '이전 인증 만료' 를 얹는다. 보유 중 · 매우 높음으로 보이지 않게(P1 시나리오 E).
  */
 function withExpired(a: CertificationAssessment, c: CertificationClientContext): CertificationAssessment {
   const ex = expiredHeld(c, a.key)
   if (!ex || ex.plan.phase !== 'expired') return a
   const ago = -ex.plan.daysLeft
+  // D-996 만료 뒤에 벤처 업무를 새로 끝냈으면 '이전 인증 만료' 는 그대로 알리되 '다시 신청해야' 는 얹지 않는다(이미 다시 한 일 — 새 확인서만 넣으면 된다)
+  const redone = a.key === 'venture' ? ventureWorkPending(c) : ''
+  if (redone) {
+    return {
+      ...a,
+      oneLine: `이전 인증 만료(${ex.h.validUntil}) · ${a.oneLine}`,
+      reasons: [{ state: 'warn', text: `이전 ${a.label} 만료 ${ex.h.validUntil}(${ago}일 지남) — 그 뒤 벤처인증 업무 완료(${redone}) · 새 확인서를 서류함에` }, ...a.reasons],
+      renewal: { validUntil: ex.h.validUntil, daysLeft: ex.plan.daysLeft, prepareFrom: ex.plan.todoOn, note: CERT_RULES[a.key].renewalNote, phase: 'expired', graceUntil: ex.plan.graceUntil },
+      expired: true,
+    }
+  }
   return {
     ...a,
     oneLine: `이전 인증 만료(${ex.h.validUntil}, ${ago}일 지남) — 다시 신청해야 합니다 · ${a.oneLine}`,
@@ -363,6 +385,12 @@ export function assessMainbiz(c: CertificationClientContext, innobiz?: Certifica
 export function assessVenture(c: CertificationClientContext): CertificationAssessment {
   const rule = CERT_RULES.venture
   if (liveHeld(c, 'venture')) return heldAssessment(rule, c)
+  // D-996 벤처인증 업무를 끝냈는데 확인서가 아직 없으면 — 다시 권하지 않고 확인서부터(보유라고 단정하지도 않는다)
+  const workDone = ventureWorkPending(c)
+  if (workDone) {
+    const checks: Check[] = [{ weight: 'must', state: 'unknown', text: `벤처기업확인서 — 벤처인증 업무 완료(${workDone}) · 받은 확인서를 서류함에 넣으면 '보유 중' 으로 봐요` }]
+    return finish(rule, c, checks, 'need_info', '벤처인증 업무를 끝냈어요 — 받은 확인서를 서류함에 넣어 주세요', '확인서를 서류함에 넣은 뒤', { label: '확인서 서류함에 넣기', kind: 'collect_docs' }, ['벤처기업확인서'])
+  }
   const lab = c.researchUnit === 'lab' || c.researchUnit === 'dept'
   const checks: Check[] = []
   checks.push(c.researchUnit === null ? { weight: 'core', state: 'unknown', text: '연구조직 — 확인 필요' } : lab ? { weight: 'core', state: 'ok', text: '연구조직 보유 — 연구개발유형 가능성' } : { weight: 'core', state: 'warn', text: '연구조직 없음 — 연구개발유형은 연구소 · 전담부서 필요' })

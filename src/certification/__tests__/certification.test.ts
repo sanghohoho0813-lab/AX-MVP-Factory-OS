@@ -595,6 +595,31 @@ check('어댑터: 설정 읽기 — 이상한 값은 모름', JSON.stringify(nor
   check("AX 범위값: 예전 저장값(rndExpenseMan 7000)은 범위로만 옮김", normalizeCertProfile({ rndExpenseMan: 7000 }).rndRange === '50m_100m' && normalizeCertProfile({ rndExpenseMan: 7000 }).rndExactMan === null && normalizeCertProfile({ rndExpenseMan: 0 }).rndRange === 'none')
   check('AX 범위값: 정확한 금액(6,200만원)을 적으면 그 금액으로 판단', certContextOf(normalizeClientOps({ id: 'r2', companyName: 'x' } as never), TODAY, normalizeCertProfile({ rndRange: '50m_100m', rndExactMan: 6200 })).rndExpense === 62_000_000)
   check('AX 범위값: 5천만원 미만 범위는 기준 미달(정확한 금액 없이도 분명)', assessVenture({ ...sm, rndExpense: null, rndRange: 'under_50m' }).reasons.some((r) => r.state === 'warn' && r.text.includes('5천만원 미만')))
+  {
+    // D-996 벤처인증 업무를 끝냈는데 확인서가 아직 없으면 — '지금 추천' 이 아니라 '확인서를 서류함에'(보유라고도 하지 않는다)
+    const ready = { ...sm, ksic: '29199', researchUnit: 'lab' as const, rndExpense: 300_000_000, revenue: 3_000_000_000 }
+    const before = assessVenture(ready)
+    const after = assessVenture({ ...ready, ventureWorkDoneOn: '2026-09-02' })
+    check("D-996 벤처 업무 완료 · 확인서 없음 → 추천 '추가 확인 필요' · '확인서를 서류함에 넣어 주세요' · 모자란 것 '벤처기업확인서' (끝나기 전은 지금 추천)",
+      before.recommendation === 'now' && after.recommendation === 'need_info' && after.oneLine === '벤처인증 업무를 끝냈어요 — 받은 확인서를 서류함에 넣어 주세요' && after.missingFacts.join() === '벤처기업확인서' && after.nextAction.kind === 'collect_docs',
+      { before: before.recommendation, after })
+    const heldNow = assessVenture({ ...ready, ventureWorkDoneOn: '2026-09-02', held: [{ key: 'venture', validUntil: '2029-09-01', note: '' }] })
+    const future = assessVenture({ ...ready, ventureWorkDoneOn: '2026-12-01' })
+    check('D-996 확인서가 있으면 그대로 보유 중 · 오늘보다 뒤의 날은 보지 않음', heldNow.recommendation === 'held' && future.recommendation === 'now', [heldNow.recommendation, future.recommendation])
+    // 예전 인증이 끝난 뒤에 다시 한 일 → '다시 신청해야' 를 얹지 않음 · 그 일로 받은 인증이 끝난 것(끝날 > 업무 날) → 예전처럼 다시 신청
+    const renewedWork = assessAll({ ...ready, ventureWorkDoneOn: '2026-09-02', held: [{ key: 'venture', validUntil: '2025-01-10', note: '' }] }).find((a) => a.key === 'venture')!
+    const oldWork = assessAll({ ...ready, ventureWorkDoneOn: '2024-09-02', held: [{ key: 'venture', validUntil: '2025-01-10', note: '' }] }).find((a) => a.key === 'venture')!
+    check("D-996 만료 뒤에 다시 끝낸 업무 → '이전 인증 만료' 는 알리되 '다시 신청' 없이 확인서 안내 · 업무로 받은 인증이 끝난 것은 예전처럼 다시 신청",
+      renewedWork.recommendation === 'need_info' && !renewedWork.oneLine.includes('다시 신청') && renewedWork.oneLine.startsWith('이전 인증 만료(2025-01-10) · 벤처인증 업무를 끝냈어요') && renewedWork.expired === true && oldWork.recommendation !== 'need_info' && oldWork.oneLine.includes('다시 신청'),
+      [renewedWork.oneLine, oldWork.recommendation, oldWork.oneLine])
+    // 연결층 — 업무 탭 완료일(3년 안) · 진행 중 · 오래된 것
+    const svcRec = (status: string, completedAt: string | null) => normalizeClientOps({ id: 'vw', companyName: '벤처끝냄', services: { venture: { status, completedAt } } } as never)
+    const ctxDone = certContextOf(svcRec('done', '2026-09-02T03:00:00.000Z'), TODAY)
+    check('D-996 연결층: 업무 탭 벤처 완료일 → ventureWorkDoneOn · 진행 중 · 3년 넘음 · 날 모름은 없음',
+      ctxDone.ventureWorkDoneOn === '2026-09-02' && !certContextOf(svcRec('in_progress', null), TODAY).ventureWorkDoneOn && !certContextOf(svcRec('done', '2023-01-01T03:00:00.000Z'), TODAY).ventureWorkDoneOn && !certContextOf(svcRec('done', null), TODAY).ventureWorkDoneOn,
+      ctxDone.ventureWorkDoneOn)
+    check("D-996 맞춤 추천 한 줄도 같은 판정 — 끝낸 벤처를 '지금 추천' 에 다시 올리지 않음", !certInsightOf(svcRec('done', '2026-09-02T03:00:00.000Z'), TODAY).headline.includes('벤처'), certInsightOf(svcRec('done', '2026-09-02T03:00:00.000Z'), TODAY))
+  }
   const young = assessVenture({ ...sm, years: 2, months: 26, ksic: '29199', rndExpense: 60_000_000, revenue: 4_000_000_000 })
   check('AX 벤처: 창업 3년 미만은 매출 대비 비율 미적용(5천만원 이상은 그대로)', young.reasons.some((r) => r.state === 'ok' && r.text.includes('비율 미적용')) && !young.reasons.some((r) => r.text.includes('매출 대비 연구개발비')) && assessVenture({ ...sm, years: 2, months: 26, rndExpense: 40_000_000 }).reasons.some((r) => r.state === 'warn' && r.text.includes('미만')))
   // 사실 우선순위 — 확인된 연구소 기록이 예전 '연구소 없음' 칩을 이긴다

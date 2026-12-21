@@ -232,6 +232,9 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   await page.goto(BASE + '/tools/cert-os?client=cli_wooil&detail=1', { waitUntil: 'networkidle' })
   await page.waitForTimeout(700)
   check('A 연구소 관리 기록 → 연구소 보유 중(다시 묻지 않음)', (await recOfKey('lab')) === 'held')
+  // D-996 우일산업은 업무 탭에서 벤처인증을 끝냈다(9/2) · 확인서는 아직 없음 → '지금 추천' 이 아니라 '추가 확인 필요' · 확인서를 서류함에
+  const ventureRow = page.locator('[data-testid="cert-hero"][data-key="venture"], [data-testid="cert-row"][data-key="venture"]').first()
+  check("D-996 벤처 업무를 끝낸 업체 — 벤처 '추가 확인 필요' · '확인서를 서류함에 넣어 주세요'(다시 권하지 않음)", (await recOfKey('venture')) === 'need_info' && /확인서를 서류함에 넣어 주세요/.test(await ventureRow.innerText()), [await recOfKey('venture'), await ventureRow.innerText()])
   await page.getByTestId('cert-profile-toggle').click()
   check('A 연구조직 · 연구원 수 질문 없음(이미 앎)', (await page.locator('[data-testid="cert-q-researchUnit"]').count()) === 0 && (await page.locator('[data-testid="cert-q-researchers"]').count()) === 0)
   // B — 특허 칩 → 판정에 바로, 회사 정보에는 [확인 저장] 눌러야
