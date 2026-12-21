@@ -4431,6 +4431,11 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
     check("D-996 벤처 업무를 끝낸 업체 '벤처 인증 있어?' → 적혀 있지 않아요 + '벤처인증 업무는 11/2에 끝냈어요 — 받은 확인서를 서류함에 …' · 이노비즈를 물으면 그 줄 없음",
       /적혀 있지 않아요/.test(r1.rows[0]?.value ?? '') && (r1.notes ?? []).some((n: string) => n.startsWith('벤처인증 업무는 11/2에 끝냈어요')) && !(r2.notes ?? []).some((n: string) => n.includes('벤처인증 업무')),
       { r1: [r1.rows, r1.notes], r2: r2.notes })
+    // 예전 확인서가 끝난 뒤 다시 한 업무 → '다시 받아야' 가 아니라 '그 뒤 다시 한 업무의 새 확인서를 기다려요'(기업인증 판정과 같은 규칙)
+    const re = normalizeClientOps({ id: 'c5', companyName: '다시벤처', status: 'active', customFields: [{ id: 'f9', label: '벤처기업', value: '확인일 2022-01-11 · 2025-01-10까지' }], services: { venture: { status: 'done', dueDate: '', nextStep: '', note: '', startedAt: null, completedAt: '2026-11-02T03:00:00.000Z', waitingSince: null } } } as never)
+    const r3 = clientInfoResult(clientAsk('다시벤처 벤처 인증 있어?', [{ id: 'c5', companyName: '다시벤처' }]) as never, re, D)
+    check("D-996 예전 확인서가 끝난 뒤 다시 한 벤처 업무 — 줄 '만료됐어요 — 그 뒤 다시 한 업무의 새 확인서를 기다려요' · '다시 받아야' 0 · 한 줄 '받은 새 확인서를'",
+      r3.rows[0]?.value === '만료됐어요 — 그 뒤 다시 한 업무의 새 확인서를 기다려요' && (r3.notes ?? []).some((n: string) => n.includes('받은 새 확인서를')), [r3.rows, r3.notes])
   }
   // 이어 묻기 — 같은 갈래 낱말만 바꿔 끼운다(업체는 있던 이어받기 그대로)
   const { followUp } = await import('../command/followUp')

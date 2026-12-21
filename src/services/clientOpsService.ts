@@ -144,7 +144,8 @@ function upgradeServices(
         status: legacy.completed ? 'done' : 'not_started',
         dueDate: typeof legacy.dueDate === 'string' ? legacy.dueDate : '',
         note: typeof legacy.note === 'string' ? legacy.note : '',
-        completedAt: legacy.completed ? nowIso() : null,
+        // D-996 끝낸 때를 모른다 — 읽을 때마다 '지금' 을 넣으면 오래전에 끝낸 일이 늘 '오늘 끝냄' 이 됐다(완료 안내 · 받을 돈 묻기 · 왜 지금 · 벤처 확인서 판정)
+        completedAt: null,
       }
     }
   }

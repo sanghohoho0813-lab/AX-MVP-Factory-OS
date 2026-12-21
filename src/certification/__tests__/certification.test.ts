@@ -23,6 +23,8 @@ import { withFactValue } from '../../services/customerFacts'
 import { completionProblems, emptyLifecycle, normalizeLifecycle, validUntilByYears, withCertStatus, withCompletion } from '../core/lifecycle'
 import { renewalDeadlines, renewalPlan } from '../core/renewal'
 import { nextAfterCertified } from '../core/nextAfter'
+import { VENTURE_DOC_NEXT, ventureWorkPendingOn } from '../core/ventureWork'
+import { focusOf } from '../ui/ProfileQuestions'
 import { preInspectionSummary, preInspectionText } from '../core/preInspection'
 import { basisFor } from '../core/basis'
 import { ventureRndRatio } from '../rules/officialRules'
@@ -608,7 +610,8 @@ check('어댑터: 설정 읽기 — 이상한 값은 모름', JSON.stringify(nor
     check('D-996 확인서가 있으면 그대로 보유 중 · 오늘보다 뒤의 날은 보지 않음', heldNow.recommendation === 'held' && future.recommendation === 'now', [heldNow.recommendation, future.recommendation])
     // 예전 인증이 끝난 뒤에 다시 한 일 → '다시 신청해야' 를 얹지 않음 · 그 일로 받은 인증이 끝난 것(끝날 > 업무 날) → 예전처럼 다시 신청
     const renewedWork = assessAll({ ...ready, ventureWorkDoneOn: '2026-09-02', held: [{ key: 'venture', validUntil: '2025-01-10', note: '' }] }).find((a) => a.key === 'venture')!
-    const oldWork = assessAll({ ...ready, ventureWorkDoneOn: '2024-09-02', held: [{ key: 'venture', validUntil: '2025-01-10', note: '' }] }).find((a) => a.key === 'venture')!
+    // 그 업무로 받은 인증(업무 뒤 1년 넘게 이어짐)이 끝난 것 — 2023-11-20 업무 · 2026-08-01 까지(연장 기간도 지남)
+    const oldWork = assessAll({ ...ready, ventureWorkDoneOn: '2023-11-20', held: [{ key: 'venture', validUntil: '2026-08-01', note: '' }] }).find((a) => a.key === 'venture')!
     check("D-996 만료 뒤에 다시 끝낸 업무 → '이전 인증 만료' 는 알리되 '다시 신청' 없이 확인서 안내 · 업무로 받은 인증이 끝난 것은 예전처럼 다시 신청",
       renewedWork.recommendation === 'need_info' && !renewedWork.oneLine.includes('다시 신청') && renewedWork.oneLine.startsWith('이전 인증 만료(2025-01-10) · 벤처인증 업무를 끝냈어요') && renewedWork.expired === true && oldWork.recommendation !== 'need_info' && oldWork.oneLine.includes('다시 신청'),
       [renewedWork.oneLine, oldWork.recommendation, oldWork.oneLine])
@@ -618,6 +621,19 @@ check('어댑터: 설정 읽기 — 이상한 값은 모름', JSON.stringify(nor
     check('D-996 연결층: 업무 탭 벤처 완료일 → ventureWorkDoneOn · 진행 중 · 3년 넘음 · 날 모름은 없음',
       ctxDone.ventureWorkDoneOn === '2026-09-02' && !certContextOf(svcRec('in_progress', null), TODAY).ventureWorkDoneOn && !certContextOf(svcRec('done', '2023-01-01T03:00:00.000Z'), TODAY).ventureWorkDoneOn && !certContextOf(svcRec('done', null), TODAY).ventureWorkDoneOn,
       ctxDone.ventureWorkDoneOn)
+    // 독립 검토 반영 — 아직 유효한 예전 확인서가 있는 채로 끝낸 재확인 업무 · 받을 것은 확인서 하나 · 고객 글 · 질문 · 다음 할 일 · 예전 기록
+    const renewLive = assessVenture({ ...ready, ventureWorkDoneOn: '2026-09-02', held: [{ key: 'venture', validUntil: '2026-12-20', note: '' }] })
+    check("D-996 아직 유효한 예전 확인서(2026-12-20까지)가 있는 채로 끝낸 재확인 업무 → 보유 중 그대로 · '갱신 준비' 거둠 · '새 확인서를 서류함에'",
+      renewLive.recommendation === 'held' && renewLive.oneLine === '재확인 업무를 끝냈어요 — 새 확인서를 서류함에 넣어 주세요' && !renewLive.renewal && renewLive.nextAction.label === VENTURE_DOC_NEXT, renewLive)
+    check("D-996 확인서를 기다릴 때 받을 것은 확인서 하나(신청 서류를 다시 받으라고 하지 않음)", after.missingEvidence.join() === '벤처기업확인서' && after.haveEvidence.length === 0, after.missingEvidence)
+    const ex = explainFor(after, { ...ready, ventureWorkDoneOn: '2026-09-02', companyName: '벤처끝냄' }, '김컨설턴트')
+    check("D-996 고객 카톡 글 — '확인 업무를 마무리했습니다 · 발급된 확인서를 보내 주시면' · 서류함 · 검토 결과 같은 내부 말 0", ex.kakao.includes('확인 업무를 마무리했습니다') && ex.kakao.includes('발급된 확인서') && !ex.kakao.includes('서류함') && !ex.kakao.includes('추가 확인 필요'), ex.kakao)
+    check('D-996 확인서만 기다리는 판정은 질문 목록에 올리지 않음(질문으로 풀 것이 아님)', !focusOf([after], null).includes('venture'), focusOf([after], null))
+    check("D-996 연구소를 받은 뒤 다음 할 일 — 벤처 업무를 끝내 둔 업체에는 '벤처 연구개발유형 검토' 0", !nextAfterCertified('lab', { ...ready, ventureWorkDoneOn: '2026-09-02' }).some((x) => x.kind === 'venture') && nextAfterCertified('lab', ready).some((x) => x.kind === 'venture'))
+    check('D-996 같은 규칙 — 끝날을 모르는 보유 기록 · 3년 넘은 업무 · 오늘보다 뒤는 기다리지 않음',
+      ventureWorkPendingOn('2026-09-02', TODAY, { validUntil: '' }).on === '' && ventureWorkPendingOn('2023-01-01', TODAY, null).on === '' && ventureWorkPendingOn('2026-12-01', TODAY, null).on === '' && ventureWorkPendingOn('2026-09-02', TODAY, null).on === '2026-09-02')
+    const legacy = normalizeClientOps({ id: 'lg', companyName: '예전기록', tasks: { venture: { completed: true } } } as never)
+    check('D-996 예전 형식(tasks) 기록의 끝낸 업무 — 끝낸 때를 모르면 비움(읽을 때마다 오늘로 채우지 않음)', legacy.services.venture.status === 'done' && legacy.services.venture.completedAt === null && !certContextOf(legacy, TODAY).ventureWorkDoneOn, legacy.services.venture)
     check("D-996 맞춤 추천 한 줄도 같은 판정 — 끝낸 벤처를 '지금 추천' 에 다시 올리지 않음", !certInsightOf(svcRec('done', '2026-09-02T03:00:00.000Z'), TODAY).headline.includes('벤처'), certInsightOf(svcRec('done', '2026-09-02T03:00:00.000Z'), TODAY))
   }
   const young = assessVenture({ ...sm, years: 2, months: 26, ksic: '29199', rndExpense: 60_000_000, revenue: 4_000_000_000 })

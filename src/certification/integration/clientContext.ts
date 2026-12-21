@@ -18,6 +18,7 @@ import type { CertLifecycle } from '../core/lifecycle'
 import type { LabcareFacts } from './labcareAdapter'
 import { CERT_RULES } from '../rules/officialRules'
 import { localDateOf } from '../../lib/appClock'
+import { ventureWorkDoneOf } from '../core/ventureWork'
 
 /** 컨설턴트가 칩으로 고르는 업체 사정(기록에 없을 때만) — null = 모름 */
 export interface CertProfile {
@@ -370,7 +371,7 @@ export function certContextOf(record: ClientOpsRecord, today: string, profile: C
   const conflicts = [unit.conflict, researchers.conflict, patents.conflict].filter((x): x is string => Boolean(x))
   const policyService = record.services?.policyFund
   const ventureService = record.services?.venture
-  const ventureWorkDoneOn = ventureWorkDoneOf(ventureService, today)
+  const ventureWorkDoneOn = ventureWorkDoneOf(ventureService, today, localDateOf)
   return {
     companyName: f.companyName || record.companyName,
     entity: f.businessType === 'corporation' ? 'corporation' : f.businessType === 'individual' ? 'individual' : null,
@@ -413,14 +414,6 @@ export function certContextOf(record: ClientOpsRecord, today: string, profile: C
   }
 }
 
-/** D-996 벤처 확인 유효기간(3년) 안에 업무 탭에서 '완료' 로 바꾼 벤처인증 업무의 날(이 기기 날짜) — 없거나 오래됐으면 '' */
-const VENTURE_WORK_DAYS = 3 * 365
-function ventureWorkDoneOf(svc: ClientOpsRecord['services'][keyof ClientOpsRecord['services']] | undefined, today: string): string {
-  if (!svc || svc.status !== 'done' || !svc.completedAt) return ''
-  const on = localDateOf(svc.completedAt)
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(on) || on > today) return ''
-  return (Date.parse(`${today}T00:00:00Z`) - Date.parse(`${on}T00:00:00Z`)) / 86_400_000 <= VENTURE_WORK_DAYS ? on : ''
-}
 
 /* ------------------------------------------------------------------ */
 /* 근거 — 판정에 쓴 사실이 어디서 왔고 확인됐는지 (P1)                     */

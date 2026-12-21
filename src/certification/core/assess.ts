@@ -9,6 +9,7 @@ import { pickBenefits } from './benefits'
 import { readinessOf, reasonsOf, type Check } from './readiness'
 import { assessIso } from '../iso/isoAdvice'
 import { rndNeedsExact, rndPositive, rndText } from './rnd'
+import { VENTURE_DOC_NEXT, ventureWorkPendingOn, type VentureWorkPending } from './ventureWork'
 import { RND_RANGE_LABEL, type CertificationAssessment, type CertificationClientContext, type CertificationKey, type NextAction, type Readiness, type Recommendation } from './types'
 
 const DAY = 86_400_000
@@ -67,16 +68,12 @@ function liveHeld(c: CertificationClientContext, key: CertificationKey) {
   return ex && ex.plan.phase === 'expired' ? null : h
 }
 
-/**
- * D-996 벤처인증 업무를 끝냈는데(업무 탭 완료 · 3년 안) 아직 유효한 확인서가 없다 — 그 날. 예전 인증의 끝날이 그 업무 뒤라면
- * 그 업무로 받은 인증이 끝난 것이니('') 예전처럼 다시 신청할 대상으로 본다.
- */
-function ventureWorkPending(c: CertificationClientContext): string {
-  const on = c.ventureWorkDoneOn ?? ''
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(on) || on > c.today || liveHeld(c, 'venture')) return ''
-  const h = heldOf(c, 'venture')
-  return h && h.validUntil && h.validUntil >= on ? '' : on
+/** D-996 확인서를 기다리는 벤처 업무(업무 탭 완료 · 3년 안 · 보유 기록이 그 업무보다 오래됨) — 말로 묻는 답도 같은 규칙(ventureWork.ts) */
+function ventureWorkPending(c: CertificationClientContext): VentureWorkPending {
+  return ventureWorkPendingOn(c.ventureWorkDoneOn ?? '', c.today, heldOf(c, 'venture'))
 }
+
+const VENTURE_DOC_HOW = "받은 확인서를 서류함에 넣거나(글을 읽으면) 회사 정보 '보유 인증' 칸에 적으면 '보유 중' 으로 봐요"
 
 /**
  * 만료된 인증 — 새로 판정한 결과 위에 '이전 인증 만료' 를 얹는다. 보유 중 · 매우 높음으로 보이지 않게(P1 시나리오 E).
@@ -86,7 +83,7 @@ function withExpired(a: CertificationAssessment, c: CertificationClientContext):
   if (!ex || ex.plan.phase !== 'expired') return a
   const ago = -ex.plan.daysLeft
   // D-996 만료 뒤에 벤처 업무를 새로 끝냈으면 '이전 인증 만료' 는 그대로 알리되 '다시 신청해야' 는 얹지 않는다(이미 다시 한 일 — 새 확인서만 넣으면 된다)
-  const redone = a.key === 'venture' ? ventureWorkPending(c) : ''
+  const redone = a.key === 'venture' ? ventureWorkPending(c).on : ''
   if (redone) {
     return {
       ...a,
@@ -384,12 +381,27 @@ export function assessMainbiz(c: CertificationClientContext, innobiz?: Certifica
 
 export function assessVenture(c: CertificationClientContext): CertificationAssessment {
   const rule = CERT_RULES.venture
-  if (liveHeld(c, 'venture')) return heldAssessment(rule, c)
+  const work = ventureWorkPending(c)
+  if (liveHeld(c, 'venture')) {
+    const held = heldAssessment(rule, c)
+    if (!work.on) return held
+    // D-996 아직 유효한 예전 확인서가 있는 채로 갱신(재확인) 업무를 끝냈다 — 보유 중은 그대로, '갱신 준비 · 연장 신청' 은 거두고 새 확인서를 넣으라고
+    return {
+      ...held,
+      recommendation: 'held',
+      oneLine: '재확인 업무를 끝냈어요 — 새 확인서를 서류함에 넣어 주세요',
+      reasons: [{ state: 'warn', text: `새 벤처기업확인서 — 벤처인증 업무 완료(${work.on}) · ${VENTURE_DOC_HOW}` }, ...held.reasons],
+      timing: '새 확인서를 넣은 뒤',
+      nextAction: { label: VENTURE_DOC_NEXT, kind: 'collect_docs' },
+      renewal: undefined,
+    }
+  }
   // D-996 벤처인증 업무를 끝냈는데 확인서가 아직 없으면 — 다시 권하지 않고 확인서부터(보유라고 단정하지도 않는다)
-  const workDone = ventureWorkPending(c)
-  if (workDone) {
-    const checks: Check[] = [{ weight: 'must', state: 'unknown', text: `벤처기업확인서 — 벤처인증 업무 완료(${workDone}) · 받은 확인서를 서류함에 넣으면 '보유 중' 으로 봐요` }]
-    return finish(rule, c, checks, 'need_info', '벤처인증 업무를 끝냈어요 — 받은 확인서를 서류함에 넣어 주세요', '확인서를 서류함에 넣은 뒤', { label: '확인서 서류함에 넣기', kind: 'collect_docs' }, ['벤처기업확인서'])
+  if (work.on) {
+    const checks: Check[] = [{ weight: 'must', state: 'unknown', text: `벤처기업확인서 — 벤처인증 업무 완료(${work.on}) · ${VENTURE_DOC_HOW}` }]
+    const a = finish(rule, c, checks, 'need_info', '벤처인증 업무를 끝냈어요 — 받은 확인서를 서류함에 넣어 주세요', '확인서를 서류함에 넣은 뒤', { label: VENTURE_DOC_NEXT, kind: 'collect_docs' }, ['벤처기업확인서'])
+    // 신청 서류(사업자등록증 · 재무제표 …)를 다시 받으라고 하지 않는다 — 받을 것은 확인서 하나
+    return { ...a, missingEvidence: ['벤처기업확인서'], haveEvidence: [] }
   }
   const lab = c.researchUnit === 'lab' || c.researchUnit === 'dept'
   const checks: Check[] = []

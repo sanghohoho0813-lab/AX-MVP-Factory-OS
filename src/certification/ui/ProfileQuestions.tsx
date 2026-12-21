@@ -6,6 +6,7 @@
  *     지금 1순위 · 확인 필요 인증에 걸린 질문을 앞으로 당긴다(새 점수 체계 아님).
  */
 import { useState } from 'react'
+import { VENTURE_DOC_NEXT } from '../core/ventureWork'
 import { ChevronDown } from 'lucide-react'
 import { Button } from '../../components/ui/Button'
 import { useToast } from '../../components/ui/toastContext'
@@ -75,7 +76,8 @@ export function openQuestions(qs: readonly ProfileQ[], profile: CertProfile): Pr
 
 /** 1순위 · 확인 필요 인증 — 질문 순서를 당길 기준 */
 export function focusOf(list: readonly CertificationAssessment[], top: CertificationKey | null): CertificationKey[] {
-  return [...(top ? [top] : []), ...list.filter((a) => a.recommendation === 'need_info').map((a) => a.key)]
+  // D-996 확인서만 기다리는 판정(벤처 업무를 끝냄)은 질문으로 풀 것이 아니다 — 묻지 않는다
+  return [...(top ? [top] : []), ...list.filter((a) => a.recommendation === 'need_info' && a.nextAction.label !== VENTURE_DOC_NEXT).map((a) => a.key)]
 }
 
 function ChipRow({ q, profile, onPick }: { q: ChipQ; profile: CertProfile; onPick: (v: CertProfile[keyof CertProfile]) => void }) {

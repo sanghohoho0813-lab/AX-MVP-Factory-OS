@@ -5,6 +5,7 @@
  * 연구소는 기존 연구소 관리로 이어 준다(다시 만들지 않음). 벤처는 기업인증 안에서 시작해 끝난다(AX Hotfix — 예전 '특허+벤처' 화면은 기록만 읽음).
  */
 import { useMemo, useState } from 'react'
+import { VENTURE_DOC_NEXT } from '../core/ventureWork'
 import { Link, useNavigate } from 'react-router-dom'
 import { ChevronDown, ExternalLink } from 'lucide-react'
 import { Surface } from '../../components/ui/primitives'
@@ -145,7 +146,10 @@ export function CertWorkspace({
   const plan = useMemo(() => (a.key === 'venture' ? planProgress(readPlan(notes)) : null), [a.key, notes])
   const openPlan = () => navigate(venturePlanHref(clientId))
   const vProg = venture ? ventureProgress({ sections: venture, notes, hasBizPlan: a.haveEvidence.some((x) => /사업계획/.test(x)) || (!!ctx.legacyVenture && ctx.legacyVenture.planDone >= ctx.legacyVenture.planTotal) || !!plan?.complete, status: done ? 'done' : submitted ? 'submitted' : 'preparing' }) : null
-  const ventureNext: Next | null = !vProg
+  // D-996 벤처 업무를 끝냈는데 확인서가 아직 — 준비 흐름 대신 그 업체 서류함으로
+  const ventureNext: Next | null = a.key === 'venture' && a.nextAction.label === VENTURE_DOC_NEXT
+    ? { stage: '확인서 받기', label: VENTURE_DOC_NEXT, testid: 'cert-venture-doc', go: () => navigate(`/ops/clients/${clientId}?tab=docs`) }
+    : !vProg
     ? null
     : vProg.stage === 'done'
       ? { stage: VENTURE_STAGE_LABEL.done, label: '벤처 확인 완료 기록', testid: 'cert-next-complete', go: openLife }

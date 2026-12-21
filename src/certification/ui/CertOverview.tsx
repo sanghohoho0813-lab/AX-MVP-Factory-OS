@@ -5,6 +5,7 @@
  * 기능은 지우지 않았다: 근거 · 혜택 · 자료는 인증 화면 안으로, 고객용 요약 · 추가 기회 · 기준 출처는 작은 단추 뒤로.
  */
 import { useEffect, useState } from 'react'
+import { VENTURE_DOC_NEXT } from '../core/ventureWork'
 import { Link, useNavigate } from 'react-router-dom'
 import { AlertTriangle, ChevronDown, ChevronRight, FileText, Lightbulb } from 'lucide-react'
 import { Blank, Surface } from '../../components/ui/primitives'
@@ -225,7 +226,7 @@ export function CertOverview({
   const hero = heroOf(list, roadmap)
   const qs = questionsFor(ctx, profile, focusOf(main, hero?.key ?? null))
   const open = openQuestions(qs, profile)
-  const needInfo = !hero && main.some((a) => a.recommendation === 'need_info')
+  const needInfo = !hero && main.some((a) => a.recommendation === 'need_info' && a.nextAction.label !== VENTURE_DOC_NEXT)
   const [asking, setAsking] = useState(false)
   const [summary, setSummary] = useState(false)
   const [more, setMore] = useState(false)

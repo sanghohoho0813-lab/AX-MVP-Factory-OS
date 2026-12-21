@@ -14,9 +14,10 @@ import { josa } from '../../lib/josa'
 import { SERVICES, SERVICE_STATUS_LABEL, isServiceTouched } from '../../content/clientOpsCatalog'
 import { clientOpsProgress, documentStatus, documentsWithExpiry } from '../clientOpsAlerts'
 import { allDocumentMetas } from '../clientOpsDocuments'
-import { certExpiries, credentialsOf } from '../grants/grantProfile'
-import { CERT_LABEL, certsFromText, type CertKey } from '../grants/grantMatch'
+import { certExpiries, certLatestUntil, credentialsOf } from '../grants/grantProfile'
+import { ventureWorkDoneOf, ventureWorkPendingOn } from '../../certification/core/ventureWork'
 import { localDateOf } from '../../lib/appClock'
+import { CERT_LABEL, certsFromText, type CertKey } from '../grants/grantMatch'
 import { docsNamed } from './tickRun'
 import { pendingDocs } from '../goalProgress'
 import { contractEndText } from '../contractRenewal'
@@ -360,7 +361,9 @@ export function clientInfoResult(ask: Extract<ClientAsk, { kind: 'info' }>, reco
       const cred = credentialsOf(record, today)
       const until = certExpiries(record, today)
       const asked = certsFromText(ask.said ?? '')
-      const line = (c: CertKey) => (cred.certs.includes(c) ? `있어요${until[c] ? ` · ${until[c]}까지` : ''}` : cred.expired.includes(c) ? '만료됐어요 — 다시 받아야 해요' : cred.known ? '적혀 있지 않아요' : '아직 몰라요')
+      // D-996 그 뒤 다시 한 벤처 업무가 있으면 '다시 받아야' 라고 하지 않는다(새 확인서를 기다리는 중)
+      const redoneVenture = (c: CertKey) => c === 'venture' && ventureWorkPendingOn(ventureWorkDoneOf(record.services?.venture, today, localDateOf), today, { validUntil: certLatestUntil(record).venture ?? '' }).on !== ''
+      const line = (c: CertKey) => (cred.certs.includes(c) ? `있어요${until[c] ? ` · ${until[c]}까지` : ''}` : cred.expired.includes(c) ? (redoneVenture(c) ? '만료됐어요 — 그 뒤 다시 한 업무의 새 확인서를 기다려요' : '만료됐어요 — 다시 받아야 해요') : cred.known ? '적혀 있지 않아요' : '아직 몰라요')
       if (asked.length) {
         for (const c of asked) rows.push({ label: CERT_LABEL[c], value: line(c), strong: only })
         heads.push(asked.map((c) => `${CERT_LABEL[c]} ${cred.certs.includes(c) ? '있음' : cred.expired.includes(c) ? '만료' : cred.known ? '없음(적힌 것 기준)' : '모름'}`).join(' · '))
@@ -369,11 +372,12 @@ export function clientInfoResult(ask: Extract<ClientAsk, { kind: 'info' }>, reco
         for (const c of cred.expired) rows.push({ label: CERT_LABEL[c], value: line(c) })
         heads.push(cred.certs.length ? `보유 인증 ${cred.certs.length}개` : cred.known ? '보유 인증 없음(적힌 것 기준)' : '보유 인증 모름')
       }
-      // D-996 벤처인증 업무를 끝냈는데 확인서가 아직 없으면 — '없음' 만 말하지 않고 확인서를 넣으라고(기업인증 판정과 같은 말)
-      const vSvc = record.services?.venture
-      const vDone = vSvc?.status === 'done' && vSvc.completedAt ? localDateOf(vSvc.completedAt) : ''
-      const vRecent = /^\d{4}-\d{2}-\d{2}$/.test(vDone) && vDone <= today && (Date.parse(`${today}T00:00:00Z`) - Date.parse(`${vDone}T00:00:00Z`)) / 86_400_000 <= 3 * 365
-      if (vRecent && !cred.certs.includes('venture') && (!asked.length || asked.includes('venture'))) notes.push(`벤처인증 업무는 ${Number(vDone.slice(5, 7))}/${Number(vDone.slice(8, 10))}에 끝냈어요 — 받은 확인서를 서류함에 넣으면 '있음' 으로 봐요`)
+      // D-996 벤처인증 업무를 끝냈는데 그 확인서가 아직 없으면 — 기업인증 판정과 같은 규칙(ventureWork.ts · 예전 확인서는 그 업무보다 1년 넘게 이어질 때만 그 업무의 결과)
+      const vLatest = certLatestUntil(record).venture ?? ''
+      const vKnown = cred.certs.includes('venture') || cred.expired.includes('venture')
+      const vWork = ventureWorkPendingOn(ventureWorkDoneOf(record.services?.venture, today, localDateOf), today, vKnown ? { validUntil: vLatest } : null)
+      const vMd = vWork.on ? `${Number(vWork.on.slice(5, 7))}/${Number(vWork.on.slice(8, 10))}` : ''
+      if (vWork.on && (!asked.length || asked.includes('venture'))) notes.push(`벤처인증 업무는 ${vMd}에 끝냈어요 — 받은 ${vWork.renewal ? '새 ' : ''}확인서를 서류함에 넣거나 회사 정보 '보유 인증' 칸에 적으면 '있음' 으로 봐요`)
       if (!cred.known) notes.push('회사 정보에 보유 인증이 적혀 있지 않아요 — 인증서를 서류함에 올리거나 회사 정보 \'보유 인증\' 칸에 적으면 여기서 보여요')
       else notes.push('회사 정보 · 올린 인증서에 적힌 것 기준이에요(적지 않은 인증은 알 수 없어요)')
     } else if (f === 'docs') {

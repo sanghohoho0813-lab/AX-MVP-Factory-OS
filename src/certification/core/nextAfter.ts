@@ -28,7 +28,8 @@ export function nextAfterCertified(cert: CertificationKey, c: CertificationClien
   }
   if (cert === 'lab') {
     add({ kind: 'tax_credit', label: '연구 · 인력개발비 세액공제 검토', why: '연구소 인정 뒤 연구원 인건비 · 연구비가 공제 대상이 될 수 있음(세무사 확인)' })
-    if (!has(c, 'venture')) add({ kind: 'venture', label: '벤처 연구개발유형 검토', why: '연구소 + 연구개발비 5천만원 이상이면 연구개발유형 길이 열림' }, '벤처 확인 없음')
+    // D-996 벤처 업무를 끝내 두었으면(확인서 기다림) 다시 권하지 않는다
+    if (!has(c, 'venture') && !c.ventureWorkDoneOn) add({ kind: 'venture', label: '벤처 연구개발유형 검토', why: '연구소 + 연구개발비 5천만원 이상이면 연구개발유형 길이 열림' }, '벤처 확인 없음')
     add({ kind: 'lab_keep', label: '연구 인력 · 공간 유지 확인', why: '바뀌면 30일 안에 변경 신고(시행령 제7조②)' })
   }
   if (cert === 'venture') {

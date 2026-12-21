@@ -2,6 +2,7 @@
  * 고객에게 설명하기 (D-170) — 30초 설명 · 카톡 · 준비서류 요청 · 미팅용. LLM 없이 사실 + 검증된 틀로.
  * 나중에 AI 를 붙여도 이 함수의 입력(판정 결과 · 업체 사정)을 그대로 넘기면 된다.
  */
+import { VENTURE_DOC_NEXT } from './ventureWork'
 import { CERT_RULES, evidenceAsk, NO_FABRICATE_LINE } from '../rules/officialRules'
 import { euroRo, eunNeun } from './josa'
 import { READINESS_LABEL, RECOMMENDATION_LABEL, type BasisField, type CertificationAssessment, type CertificationClientContext, type CertificationKey } from './types'
@@ -46,7 +47,13 @@ export function explainFor(a: CertificationAssessment, c: CertificationClientCon
   const cond = a.benefits.some((b) => b.conditional) || rule.benefits.some((b) => b.conditional)
   const fit = companyFitLine(a.key, c)
   const thirty = `${fit ? fit + ' ' : ''}${eunNeun(rule.label)} ${rule.summary.split(' — ')[1] ?? rule.summary}입니다. 검토해 보니 ${RECOMMENDATION_LABEL[a.recommendation]} — ${a.oneLine}. 받으면 ${benefits.slice(0, 2).join(', ')} 같은 데 쓸 수 있습니다${cond ? '(적용 여부는 기관 · 시기에 따라 확인)' : ''}.`
-  const kakao = [
+  // D-996 벤처인증 업무를 끝냈는데 확인서가 아직 — 고객에게는 '마무리했으니 발급된 확인서를 보내 주세요' 만(검토 결과 · 서류함 같은 내부 말 0)
+  const docWait = a.nextAction.label === VENTURE_DOC_NEXT
+  const kakao = docWait ? [
+    `대표님, ${consultant}입니다.`,
+    `${name}의 ${rule.label} 확인 업무를 마무리했습니다. 발급된 확인서(PDF)를 보내 주시면 기록해 두고, 정책자금 · 보증 같은 다음 일에 바로 쓰겠습니다.`,
+    '이미 보내셨다면 이 메시지는 넘기셔도 됩니다.',
+  ].join('\n') : [
     `대표님, ${consultant}입니다.`,
     `${name}에 ${rule.label} 검토 결과 '${RECOMMENDATION_LABEL[a.recommendation]}'으로 보입니다 — ${a.oneLine}.`,
     fit,

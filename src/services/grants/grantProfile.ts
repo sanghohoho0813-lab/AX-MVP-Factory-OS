@@ -55,6 +55,19 @@ export function certExpiries(record: ClientOpsRecord, today: string): Partial<Re
   return out
 }
 
+/** D-996 올린 인증서에 적힌 끝나는 날 — 지난 것까지(같은 인증이 여럿이면 가장 늦은 날). 말로 묻는 답이 '그 업무 전에 받은 예전 확인서인가' 를 가를 때 */
+export function certLatestUntil(record: ClientOpsRecord): Partial<Record<CertKey, string>> {
+  const out: Partial<Record<CertKey, string>> = {}
+  for (const [k, v] of customFactEntries(record)) {
+    if (!k.startsWith(CUSTOM_FACT_PREFIX) || !String(v).trim()) continue
+    const keys = certsFromText(k.slice(CUSTOM_FACT_PREFIX.length))
+    const until = /(\d{4}-\d{2}-\d{2})\s*까지/.exec(String(v))?.[1]
+    if (!keys.length || !until) continue
+    for (const c of keys) if (!out[c] || out[c]! < until) out[c] = until
+  }
+  return out
+}
+
 /** '12명' · '12' · '약 12명(대표 포함)' → 12 */
 function countOf(text: string): number | null {
   const m = /(\d[\d,]*)/.exec(text ?? '')
