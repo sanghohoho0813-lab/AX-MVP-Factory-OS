@@ -3895,15 +3895,25 @@ function EmpModal(props){
     var lp=null;
     if(isLeave&&freshReg&&(st.leaveStart[0]||st.leaveEnd[0])){
       if(!st.leaveStart[0]||!st.leaveEnd[0]){toast("시작일과 끝나는 날을 둘 다 넣거나 둘 다 비워 주세요","warn");return;}
+      // 회차 일정 · D-day · 달력 · 알림이 입사일이 있는 직원만 센다 — 날짜 회차도 입사일 없이 저장하면 어디에도 안 보인다(독립 검토)
+      if(!st.startDate[0]){toast("입사일을 넣어 주세요 — 입사일이 없으면 회차 · 알림에 나오지 않아요","warn");return;}
       lp=leaveRegisterRounds(st.programId[0],st.leaveStart[0],st.leaveEnd[0]);
       if(!lp){toast("끝나는 날이 시작일보다 앞이에요 — 날짜를 확인하세요","warn");return;}
       if(lp.hold&&!window.confirm(lp.note+" — 회차 없이 등록할까요?"))return;
     }
     var freshCert=p?(CERT_TYPES[st.programId[0]]||[]).map(function(ct){return{id:uid(),label:ct,done:false,files:[]};}):[];
     var freshEmpDocs=p?(p.employeeDocs||[]).map(function(d){return{id:uid(),label:typeof d==="string"?d:d.label||"",done:false,files:[]};}):[];
-    var rounds=lp?lp.rounds:(!progChanged&&init.rounds&&init.rounds.length?init.rounds:freshRounds);
-    // 기간으로 만든 회차를 가진 직원은 고쳐 저장해도 그 합계 그대로(예전에는 늘 규칙표 총액으로 덮었다 — 날짜 회차는 그 기간의 금액이다)
-    var datedKeep=!lp&&!progChanged&&!!init.id&&(init.rounds||[]).some(function(r){return !!r.date;});
+    // 기간으로 만든 회차를 가진 직원 · '회차 없이' 등록한 직원(세지 않는 기간 — leaveHold)은 고쳐 저장해도 회차 · 합계 그대로
+    //  (예전에는 저장할 때마다 규칙표 총액으로 덮고, 빈 회차면 예시 회차를 다시 만들었다 — 독립 검토)
+    var keepLeave=!lp&&!progChanged&&!!init.id&&(!!init.leaveHold||(init.rounds||[]).some(function(r){return /^\d{4}-\d{2}-\d{2}$/.test(String(r.date||""));}));
+    var rounds=lp?lp.rounds:keepLeave?(init.rounds||[]):(!progChanged&&init.rounds&&init.rounds.length?init.rounds:freshRounds);
+    var datedKeep=keepLeave;
+    // 휴직 기간 칸 · '회차 없이' 표시는 값이 있을 때만 싣는다(모든 직원 기록에 빈 칸을 더하지 않는다)
+    var leaveFields={};
+    var ls=isLeave?st.leaveStart[0]:"",le=isLeave?st.leaveEnd[0]:"";
+    if(ls)leaveFields.leaveStartDate=ls;
+    if(le)leaveFields.leaveEndDate=le;
+    if(lp?lp.hold:(keepLeave&&!!init.leaveHold))leaveFields.leaveHold=true;
     var certDocs=!progChanged&&init.certDocs?init.certDocs:freshCert;
     var empDocs=!progChanged&&init.employeeDocs?init.employeeDocs:freshEmpDocs;
     props.onSave({
@@ -3932,8 +3942,7 @@ function EmpModal(props){
       replaceEndDate:st.replaceEndDate[0],
       totalExpected:lp?lp.total:datedKeep?(init.totalExpected||0):(p?p.totalAmount||0:0),
       rounds:rounds,
-      leaveStartDate:isLeave?st.leaveStart[0]:(init.leaveStartDate||""),
-      leaveEndDate:isLeave?st.leaveEnd[0]:(init.leaveEndDate||""),
+      ...leaveFields,
       certDocs:certDocs,
       employeeDocs:empDocs
     });
