@@ -234,8 +234,7 @@ check("P14c 반응은 업무 일기 메모 한 줄('맞춤 진단서 반응 — 
   await page.getByTestId('diagnosis-last-reply').waitFor({ timeout: 8000 }).catch(() => {})
   const diagLast = flat(await page.getByTestId('diagnosis-last-reply').innerText().catch(() => ''))
   const diagPaper = flat(await page.locator('.print-solo').innerText().catch(() => ''))
-  const diagKakao = await page.evaluate(() => document.querySelector('.print-solo')?.textContent ?? '')
-  check('P14g 진단서 창에 지난 반응 한 줄 · "종이에는 들어가지 않아요" · 인쇄 종이에는 들은 말 0', diagLast.startsWith('지난 반응 오늘 관심 있음(진단서) — 들은 말: 결산') && diagLast.endsWith('종이에는 들어가지 않아요') && !diagPaper.includes('결산 끝나고') && !diagKakao.includes('들은 말'), diagLast)
+  check('P14g 진단서 창에 지난 반응 한 줄 · "종이에는 들어가지 않아요" · 인쇄 종이에는 들은 말 0(카톡 요약 글은 이 줄을 받지 않는다 — diagnosisKakao 입력에 없음)', diagLast.startsWith('지난 반응 오늘 관심 있음(진단서) — 들은 말: 결산') && diagLast.endsWith('종이에는 들어가지 않아요') && !diagPaper.includes('결산 끝나고') && !diagPaper.includes('들은 말'), diagLast)
   await page.keyboard.press('Escape')
   await page.waitForTimeout(300)
   await page.getByTestId('top-picks-talk').click()
@@ -449,6 +448,8 @@ check("P21 오늘 — 개요에서 뽑은 업체도 '확인 날을 기다리는 
   const tNo = await toastText()
   const lineNo = flat(await page.getByTestId('top-picks-pitch').innerText().catch(() => ''))
   const fNo = (await follows()).filter((e) => (e.clientId ?? e.client_id) === target)
+  // D-983 상태 줄 끝에 이미 '· 필요 없음' 이 보이고 들은 말이 없으면 '지난 반응' 줄을 겹쳐 그리지 않는다
+  check("P21i 들은 말 없는 반응은 상태 줄과 겹쳐 그리지 않음('지난 반응' 줄 0)", (await page.getByTestId('top-picks-last-reply').count()) === 0)
   check("P21g 업체 화면 [반응 남기기](확인 날 전) → '필요 없음' — 다음 할 일 칸 없음 · 다음 할 일 0줄 더 · 확인 할 일 끝 · 줄 '… 전달 · 반응 확인함 · 필요 없음 — …' · 단추 사라짐", noNext === 0 && (await keyed('pitch:next', target)).length === nextBefore && fNo.length === 1 && fNo[0].completed === true && tNo.includes('반응을 기록했어요 — 필요 없음') && !tNo.includes('할 일에 넣었어요') && /진단서 전달 · 반응 확인함 · 필요 없음 — 그 뒤 새로 제안할 것 없음$/.test(lineNo) && (await page.getByTestId('top-picks-reply').count()) === 0, { tNo, lineNo, noNext })
   // 독립 검토: 다음 할 일 글을 비우고 저장하면 할 일은 안 생기는데 알림은 '할 일에 넣었어요' 라고 했다 — 비우면 넣지 않고 그렇게 알린다
   {

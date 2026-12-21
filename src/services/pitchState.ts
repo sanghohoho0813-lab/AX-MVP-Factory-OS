@@ -245,8 +245,10 @@ export function pitchReplyHistory(journal: readonly PitchEntry[], clientId: stri
  */
 export function pitchReplyLine(n: PitchReplyNote | undefined, today: string): string {
   if (!n) return ''
-  const when = n.date === today ? '오늘' : n.date ? `${Number(n.date.slice(5, 7))}/${Number(n.date.slice(8, 10))}` : ''
-  const said = n.said.length > 80 ? `${n.said.slice(0, 80)}…` : n.said
+  const when = n.date === today ? '오늘' : md(n.date)
+  // 글자(이모지 포함)로 자른다 — 반쪽 글자가 남지 않게
+  const chars = Array.from(n.said)
+  const said = chars.length > 80 ? `${chars.slice(0, 80).join('')}…` : n.said
   return `지난 반응${when ? ` ${when}` : ''} ${n.label}(${n.kind === 'grants' ? '공고 안내' : '진단서'})${said ? ` — 들은 말: ${said}` : ''}`
 }
 

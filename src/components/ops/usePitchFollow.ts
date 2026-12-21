@@ -71,12 +71,13 @@ export function usePitchFollow(opts: {
   const reload = useCallback(async () => {
     const ticket = ++seq.current
     // 확인 할 일 + 반응 메모(D-975 — 상태 줄 끝에 '· 관심 있음' 을 보여 준다 · D-983 지난 반응 한 줄)
-    // 진단서를 뽑은 적이 없어도 반응 메모는 읽는다 — 맞는 공고 안내(D-974)에 남긴 반응도 다음 제안 때 보이게
-    const js = await Promise.all([hasGiven ? listJournalFor(workspaceId, record.id, PITCH_FOLLOW_KEY) : Promise.resolve([] as JournalEntry[]), listJournalFor(workspaceId, record.id, PITCH_REPLY_KEY)])
+    // 진단서를 뽑은 적이 없어도 읽는다 — 맞는 공고 안내(D-974)에 남긴 반응도 다음 제안 때 보이게.
+    // 확인 할 일도 늘 같이 읽는다: 처음 진단서를 뽑은 순간 진단서 창이 쥐고 있던 예전 reload 가 가장 늦게 돌아와도 방금 넣은 확인 할 일이 빠지지 않게(빠지면 '확인 기록이 없어요' 로 잘못 보였다)
+    const js = await Promise.all([listJournalFor(workspaceId, record.id, PITCH_FOLLOW_KEY), listJournalFor(workspaceId, record.id, PITCH_REPLY_KEY)])
       .then(([a, b]) => [...a, ...b])
       .catch(() => undefined)
     if (js && ticket === seq.current) setMine(js)
-  }, [workspaceId, record.id, hasGiven])
+  }, [workspaceId, record.id])
   useEffect(() => {
     // 진단서를 뽑은 적이 없으면 반응 메모만 — 팀장 화면 보기에서는 그것도 읽지 않는다(업무 일기는 사람마다 따로라 팀장의 메모가 안 보인다)
     // 뽑은 적이 있으면 예전처럼 읽는다(팀장 화면 보기의 '담당자 화면에서 보여요' 상태 줄이 이 읽기를 기다린다)
@@ -167,9 +168,11 @@ export function usePitchFollow(opts: {
   const lastReply = useMemo(() => pitchReplyLine(lastNote, today), [lastNote, today])
   const lastReplyExtra = useMemo(() => {
     if (!lastNote) return ''
-    // 상태 줄 끝에 이미 같은 반응('· 보류')이 붙어 있고 더할 말이 없으면 겹쳐 그리지 않는다
-    const same = !!line && line.reply === lastNote.label && lastNote.kind === 'diag' && !lastNote.said
+    // 진단서를 뽑은 업체인데 상태 줄이 아직이면(읽는 중 · 할 일 넣는 중) 기다린다 — 나타났다 사라지지 않게
+    if (hasGiven && !line) return ''
+    // 상태 줄 끝에 이미 같은 반응('· 보류')이 보이고(확인을 마친 줄만 반응을 붙인다) 더할 말이 없으면 겹쳐 그리지 않는다
+    const same = !!line && line.stage === 'settled' && line.checked && line.reply === lastNote.label && lastNote.kind === 'diag' && !lastNote.said
     return same ? '' : lastReply
-  }, [lastNote, line, lastReply])
+  }, [lastNote, line, lastReply, hasGiven])
   return { line, onFollow: blind ? undefined : onFollow, reply, lastReply, lastReplyExtra }
 }
