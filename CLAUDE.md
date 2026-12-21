@@ -32,6 +32,7 @@ MIRAE AI LAB OS × Customer Platform.
   **확인한 반응은 그 자리에서 남긴다(D-975)** — [반응 남기기] 창 하나(`components/ops/PitchReplySheet` — 관심 있음 · 보류 · 필요 없음 · 아직 전달 전)가 오늘 줄 · 업체 화면 상태 줄 · 확인 할 일을 눌렀을 때 뜨는 창(오늘 · 일정 `usePitchReplySheet`)에서 열리고,
   저장은 `services/pitchFollow.ts recordPitchReply` 하나(반응 메모 `pitch:reply` + 고르면 다음 할 일 `pitch:next` + 확인 끝내기 · 두 번 눌러도 한 번 · '아직 전달 전' 은 확인으로 치지 않고 확인 날만 옮김).
   **반응은 보여 주기만 한다**(상태 줄 끝 '· 관심 있음') — `pitchStateOf` 의 단계 · 줄 차례를 반응으로 가르지 않는다('보류' 를 시스템 상태로 만드는 것은 대표 결정). 새로 반응을 받는 곳을 만들면 이 창 · 이 저장 길로.
+  **지난 반응은 다음 제안을 준비하는 곳에 한 줄(D-983)** — '지난 반응 12/16 보류(진단서) — 들은 말: …'(`pitchState.ts pitchReplyHistory · pitchReplyLine` · 훅 `usePitchFollow lastReply`) · 업체 카드 상태 줄 밑(겹치면 안 그림 `lastReplyExtra`) · 진단서 창 · 말하기 대본 — **화면에만**(인쇄 종이 · 카톡 요약 · 대본 복사 · AI 자료에 들은 말 0) · 팀장 화면 보기 · 구독 고객 0 · 맞는 공고 안내 반응도 · 확인 할 일과 반응 메모는 늘 같이 읽는다(처음 뽑을 때 읽기 경쟁).
   진단서는 고객 보고서 초안 '끝낸 일' 에도 한 줄(D-972 `buildReportDraft` — 판정 · 금액 없이 '전달' 만 · **꺼 둔 채 '드렸으면 켜기'** — 켜야 고객에게 간다).
   말로 물은 '○○ 뭐부터 제안해?' 한 장에도 같은 상태 한 줄(`clientVerdictResult pitch` — 실행기가 같은 함수로 계산해 넘긴다 · 뽑은 적 없으면 예전 그대로).
 - 계약 뒤 고객 문의는 한 길로 닫는다(D-976) — 고객이 고객 화면에서 보낸 문의(`portal_requests`)는 상담신청함 카드(`customer_events` · source_type `portal_request`)로도 들어온다. **같은 일을 두 곳에서 따로 닫게 두지 않는다**:
