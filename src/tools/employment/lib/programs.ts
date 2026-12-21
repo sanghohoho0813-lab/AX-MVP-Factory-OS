@@ -2,6 +2,7 @@
  * 고용지원금 규칙표 — DEFAULT_PROGRAMS 15개.
  *
  * 원본(SubsidyApp.jsx 60~107 줄)에서 이름·금액·회차·서류·note·match 를 글자 하나 바꾸지 않고 옮겼다.
+ * 그 뒤 공식 문서로 고친 값은 원본 사본도 같이 고친다(D-978 고용촉진 기한 · D-334 계속고용 · D-981 육아 네 가지 회차 · 글).
  * 진단(eligibility.ts)·회차 일정(schedule.ts)이 전부 이 표만 읽는다.
  */
 
@@ -48,6 +49,25 @@ export interface Program {
   note: string
   applyUrl: string
   match: ProgramMatch
+  /**
+   * D-981 회차를 세는 날의 이름 — 입사일이 아닌 지원금(육아휴직 · 단축 · 대체인력 · 업무분담은 그 시작일부터 n개월).
+   * 회차 일정 탭의 날짜 칸 이름 · 요약 글에 쓴다(신청기한 기준일 `claimRules.baseLabel` 과는 다를 수 있다 — 육아휴직 기한은 종료일부터).
+   */
+  roundBase?: string
+}
+
+/**
+ * D-981 육아휴직 · 단축 지원금 — 쓰는 동안 3개월마다 50% · 나머지 50% 는 끝난 뒤 6개월 계속 고용하면(고용보험법 시행령 제29조 · 고시 별지 서식 작성방법 — 단가는 별표 5).
+ * 회차표는 12개월 · 월 30만원 예시(나머지 회차 = 12 + 6 = 18개월째) — 실제 기간이 다르면 회차 날짜도 다르다.
+ */
+function halfRounds(monthly: number, months: number, restLabel: string): ProgramRound[] {
+  const out: ProgramRound[] = []
+  for (let done = 0; done < months; done += 3) {
+    const m = Math.min(3, months - done)
+    out.push({ month: done + m, amount: Math.round(monthly * m * 0.5), label: `${out.length + 1}차(${done + m}개월 · 절반)` })
+  }
+  out.push({ month: months + 6, amount: Math.round(monthly * months * 0.5), label: restLabel })
+  return out
 }
 
 /** 분기마다 같은 금액 · 3년(12번) — 고령자 계속고용장려금 */
@@ -243,17 +263,14 @@ export const DEFAULT_PROGRAMS: Record<string, Program> = {
     group: '육아',
     color: '#059669',
     totalAmount: 3600000,
-    rounds: [
-      { month: 3, amount: 900000, label: '1차(3개월)' },
-      { month: 6, amount: 900000, label: '2차(6개월)' },
-      { month: 9, amount: 900000, label: '3차(9개월)' },
-      { month: 12, amount: 900000, label: '4차(12개월)' },
-    ],
+    // D-981 공식: 휴직 중 3개월마다 50% · 나머지 50% 는 복직 뒤 6개월 계속 고용하면(예전 표는 휴직 중 3개월마다 전액이었다)
+    rounds: halfRounds(300000, 12, '나머지 절반(복직 6개월 뒤)'),
     companyDocs: ['육아휴직 확인서', '사업자등록증', '근로계약서'],
     employeeDocs: ['육아휴직 신청서', '가족관계증명서', '휴직 발령 증빙'],
     isCustom: false,
     isBuiltIn: true,
-    note: '사업주 월30만(남성 +10만). 생후12개월내 특례 첫3개월 월100만. 우선지원대상+30일↑ 허용.',
+    note: '사업주 월30만(우선지원대상 · 30일↑ 허용 · 최대 1년 6개월). 휴직 중 3개월마다 절반 · 나머지 절반은 복직 뒤 6개월 계속 고용하면. 만12개월 이내 자녀 특례(3개월 이상 이어서) 첫3개월 월100만(대체인력 지원금과 중복 불가). 남성 육아휴직 첫~세 번째 월10만 추가. 회차는 12개월 휴직 예시.',
+    roundBase: '휴직 시작일',
     applyUrl: '고용24(work24.go.kr)',
     match: { cats: ['육아'], ageMin: null, ageMax: null, gender: 'any', empTypes: ['정규직'], preApply: false, companyMax: null, regionSensitive: false, bosuFloor: true, special: ['육아휴직'] },
   },
@@ -264,17 +281,14 @@ export const DEFAULT_PROGRAMS: Record<string, Program> = {
     group: '육아',
     color: '#059669',
     totalAmount: 3600000,
-    rounds: [
-      { month: 3, amount: 900000, label: '1차(3개월)' },
-      { month: 6, amount: 900000, label: '2차(6개월)' },
-      { month: 9, amount: 900000, label: '3차(9개월)' },
-      { month: 12, amount: 900000, label: '4차(12개월)' },
-    ],
+    // D-981 공식: 단축 중 3개월마다 50% · 나머지 50% 는 단축이 끝난 뒤 6개월 계속 고용하면
+    rounds: halfRounds(300000, 12, '나머지 절반(단축 끝 6개월 뒤)'),
     companyDocs: ['근로시간 단축 확인서', '사업자등록증', '변경 근로계약서'],
     employeeDocs: ['단축 신청서', '가족관계증명서', '변경 근로계약서'],
     isCustom: false,
     isBuiltIn: true,
-    note: '사업주 월30만(남성 +10만). 근로자 단축급여 월최대250만. 만12세↓ 자녀, 최대3년.',
+    note: '사업주 월30만(만12세↓ 자녀 · 1년, 육아휴직 안 쓴 기간 2배 더해 최대 3년). 단축 중 3개월마다 절반 · 나머지 절반은 단축 끝난 뒤 6개월 계속 고용하면. 단축을 처음 허용한 사업장은 세 번째까지 월10만 추가. 근로자 단축급여는 직원 본인 신청(회사 몫 아님). 회차는 12개월 예시.',
+    roundBase: '단축 시작일',
     applyUrl: '고용24(work24.go.kr)',
     match: { cats: ['육아'], ageMin: null, ageMax: null, gender: 'any', empTypes: ['정규직'], preApply: false, companyMax: null, regionSensitive: false, bosuFloor: true, special: ['근로시간단축'] },
   },
@@ -290,7 +304,8 @@ export const DEFAULT_PROGRAMS: Record<string, Program> = {
     employeeDocs: ['대체인력 근로계약서', '월별임금대장', '급여이체증빙'],
     isCustom: false,
     isBuiltIn: true,
-    note: '육아휴직 대체 30인미만 월최대140(최대15개월=2100). 100% 즉시 선지급. 채용전3개월~후1년 감원 시 전액환수.',
+    note: '대체인력 1명 월최대 — 30인미만 140만 · 30인이상 130만(단축 대체 120만 · 시간 비례). 준 임금의 80%까지. 인수인계(시작 전 2개월 · 육아휴직 복직 뒤 1개월)도 같은 단가. 2026년부터 쓰는 동안 3개월마다 전액(2025년 이전에 뽑은 대체인력은 ★ 고용센터 확인). 총액은 30인미만 · 휴직 12개월 + 인수인계 3개월 예시. 특례 육아휴직 지원금 · 업무분담과 중복 불가. 사용 3개월 전~1년 뒤 감원 시 반환.',
+    roundBase: '대체인력 사용 시작일',
     applyUrl: '고용24 + 인재채움뱅크',
     match: { cats: ['육아'], ageMin: null, ageMax: null, gender: 'any', empTypes: ['계약직', '정규직'], preApply: false, companyMax: null, regionSensitive: false, bosuFloor: true, special: ['대체인력'] },
   },
@@ -300,13 +315,15 @@ export const DEFAULT_PROGRAMS: Record<string, Program> = {
     year: 2026,
     group: '육아',
     color: '#059669',
+    // D-981 총액 · 회차는 한 달(30인미만) 예시 그대로 — 총액을 올리면 원본 화면이 이미 등록한 직원의 예상액 · 성공보수까지 바꿔 센다
     totalAmount: 600000,
-    rounds: [{ month: 1, amount: 600000, label: '월(예시)' }],
+    rounds: [{ month: 1, amount: 600000, label: '월(예시·30인미만)' }],
     companyDocs: ['업무분담수당 지급 증빙', '육아휴직 확인서'],
     employeeDocs: ['임금명세서(업무분담수당 명시)'],
     isCustom: false,
     isBuiltIn: true,
-    note: '육아휴직 분담 30인미만 월최대60(2026 3배인상). 대체인력과 중복불가.',
+    note: '동료에게 실제로 준 업무분담 수당만큼(임금명세서에 따로) — 육아휴직 월최대 30인미만 60만 · 30인이상 40만 · 단축 20만 · 배우자 출산휴가 1명당 60만/40만 한 번. 같은 휴직에 대체인력과 중복 불가. 회차 · 총액은 한 달(30인미만) 예시.',
+    roundBase: '업무분담 시작일',
     applyUrl: '고용24(work24.go.kr)',
     match: { cats: ['육아'], ageMin: null, ageMax: null, gender: 'any', empTypes: ['정규직'], preApply: false, companyMax: null, regionSensitive: false, bosuFloor: false, special: ['업무분담'] },
   },
@@ -425,7 +442,7 @@ export const PROGRAM_CHECKLISTS: Record<string, string[]> = {
   worklife45: ['신청 대상 사업장 여부 확인 (20인↑)', '노사합의서 및 취업규칙 정비 여부 확인', '고용보험 가입 여부 확인', '신청 기한 확인', '중복 지원 제한 여부 확인', '필수 서류 준비 여부 확인', '운영기관(노사발전재단) 기준 추가 확인 필요'],
   parental_leave: ['신청 대상 사업장 여부 확인 (우선지원대상기업)', '대상 근로자 요건 확인 (육아휴직 30일↑ 허용)', '고용보험 가입 여부 확인', '신청 기한 확인', '중복 지원 제한 여부 확인', '필수 서류 준비 여부 확인', '운영기관 또는 공고문 기준 추가 확인 필요'],
   parental_reduce: ['신청 대상 사업장 여부 확인', '대상 근로자 요건 확인 (만 12세↓ 자녀, 최대 3년)', '고용보험 가입 여부 확인', '신청 기한 확인', '중복 지원 제한 여부 확인', '필수 서류 준비 여부 확인', '운영기관 또는 공고문 기준 추가 확인 필요'],
-  work_share: ['신청 대상 사업장 여부 확인 (30인미만)', '업무분담수당 지급 계획 확인', '고용보험 가입 여부 확인', '신청 기한 확인', '대체인력과 중복 신청 여부 확인', '필수 서류 준비 여부 확인', '운영기관 또는 공고문 기준 추가 확인 필요'],
+  work_share: ['우선지원대상기업 여부 · 피보험자 30인 미만 · 이상 확인 (단가가 다름)', '업무분담수당 지급 계획 확인', '고용보험 가입 여부 확인', '신청 기한 확인', '대체인력과 중복 신청 여부 확인', '필수 서류 준비 여부 확인', '운영기관 또는 공고문 기준 추가 확인 필요'],
   emp_retention: ['경영 위기 사유 확인 (매출 감소 등)', '고용유지조치계획서 사전 신청 여부 확인', '대상 근로자 요건 확인', '신청 기한 확인 (연간 180일 한도)', '중복 지원 제한 여부 확인', '필수 서류 준비 여부 확인', '운영기관 또는 공고문 기준 추가 확인 필요'],
   job_sharing: ['신청 대상 사업장 여부 확인', '근로시간 단축 유형 확인 (교대제·심야단축·정년연장형 등)', '신규 채용 계획 확인', '사전 신청(승인) 여부 확인', '고용보험 가입 여부 확인', '신청 기한 확인', '운영기관 또는 공고문 기준 추가 확인 필요'],
 }

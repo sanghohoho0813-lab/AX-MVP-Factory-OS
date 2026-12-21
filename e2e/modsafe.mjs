@@ -295,6 +295,45 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   await page.waitForTimeout(900)
   const after = await editStoredProgram(null)
   check('D-334 [이것만 최신 기준으로] → 1,080만 · 띠 사라짐 · 켜고 끈 것 그대로', after?.total === 10_800_000 && after.on === stored?.on && (await page.getByTestId('prog-outdated').count()) === 0, JSON.stringify({ stored, after }))
+  // D-981 예전 기본 회차(휴직 중 3개월마다 90만 — 전액)로 저장된 육아휴직 표 → 새 회차(45만 × 4 + 나머지 180만) · 사람이 고친 단축 회차는 그대로 · 켜고 끈 것 그대로
+  const OLD_PL_NOTE = '사업주 월30만(남성 +10만). 생후12개월내 특례 첫3개월 월100만. 우선지원대상+30일↑ 허용.'
+  const OLD_PR_NOTE = '사업주 월30만(남성 +10만). 근로자 단축급여 월최대250만. 만12세↓ 자녀, 최대3년.'
+  const childStored = (mode) =>
+    page.evaluate(
+      ([m, plNote, prNote]) => {
+        for (let i = 0; i < localStorage.length; i += 1) {
+          const k = localStorage.key(i) ?? ''
+          if (!k.includes('employment') || !k.includes('orig')) continue
+          const rows = JSON.parse(localStorage.getItem(k) ?? '[]')
+          const row = rows.find((r) => (r.data ?? r).key === 'programs')
+          if (!row) continue
+          const progs = (row.data ?? row).value
+          if (m === 'old') {
+            progs.parental_leave.rounds = [3, 6, 9, 12].map((mo, j) => ({ month: mo, amount: 900000, label: `${j + 1}차(${mo}개월)` }))
+            progs.parental_leave.note = plNote
+            progs.parental_reduce.rounds = [{ month: 6, amount: 1800000, label: '직접 고친 회차' }]
+            progs.parental_reduce.note = prNote
+            localStorage.setItem(k, JSON.stringify(rows))
+          }
+          const shape = (p) => p.rounds.map((r) => `${r.month}:${r.amount}`).join()
+          return { pl: shape(progs.parental_leave), pr: shape(progs.parental_reduce), plNote: progs.parental_leave.note, prNote: progs.parental_reduce.note, on: Object.keys(progs).filter((id) => progs[id].enabled).sort().join() }
+        }
+        return null
+      },
+      [mode, OLD_PL_NOTE, OLD_PR_NOTE],
+    )
+  const oldChild = await childStored('old')
+  await page.reload({ waitUntil: 'networkidle' })
+  await page.waitForTimeout(900)
+  const childBanner = await page.getByTestId('prog-outdated').innerText().catch(() => '')
+  check('D-981 예전 기본 육아 회차 · 글이 저장된 표 → 띠에 "육아휴직 지원금(사업주)(회차 · 안내)" · 고친 회차인 단축은 "(안내)" 만', !!oldChild && childBanner.includes('육아휴직 지원금(사업주)(회차 · 안내)') && childBanner.includes('육아기 근로시간 단축(사업주)(안내)'), childBanner || JSON.stringify(oldChild))
+  page.once('dialog', (d) => d.accept())
+  await page.getByTestId('prog-outdated-fix').click()
+  await page.waitForTimeout(900)
+  const newChild = await childStored('read')
+  check('D-981 [이것만 최신 기준으로] → 육아휴직 회차 45만 × 4 + 18개월째 180만 · 새 글 · 사람이 고친 단축 회차는 그대로(글만 새로) · 켜고 끈 것 그대로 · 띠 사라짐',
+    newChild?.pl === '3:450000,6:450000,9:450000,12:450000,18:1800000' && newChild.pr === '6:1800000' && newChild.plNote !== OLD_PL_NOTE && newChild.plNote.includes('나머지 절반') && newChild.prNote.includes('처음 허용한 사업장') && newChild.on === oldChild?.on && (await page.getByTestId('prog-outdated').count()) === 0,
+    JSON.stringify(newChild))
   await page.goto(BASE + '/tools/employment/companies?cid=cli_hansol', { waitUntil: 'networkidle' })
   await page.waitForTimeout(1000)
   await empApp.getByRole('button', { name: /직원 \(/ }).first().click()

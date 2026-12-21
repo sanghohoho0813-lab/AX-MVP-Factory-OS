@@ -110,7 +110,7 @@ const EXPECTED_PROGRAMS: [string, number][] = [
   ['parental_leave', 3600000],
   ['parental_reduce', 3600000],
   ['replace_worker', 21000000],
-  ['work_share', 600000],
+  ['work_share', 600000], // D-981 한 달 예시 그대로(총액을 올리면 원본 화면이 등록 직원 예상액을 바꿔 센다)
   ['emp_retention', 6000000],
   ['job_sharing', 7200000],
 ]
@@ -877,6 +877,27 @@ check('ROSTER_FIELDS 9', ROSTER_FIELDS.length === 9 && ROSTER_FIELDS[0].key === 
     console.log(`  ★ 회차별 금액 확인 필요: ${mismatched.join(' · ')}`)
     // D-334 계속고용은 3년 12분기 회차로 총액과 맞췄다
     check('회차 합 ≠ 총액 목록이 정확히 이 셋', PROGRAM_LIST.filter((p) => roundsMismatch(p)).map((p) => p.id).join() === 'work_exp,disabled_emp,replace_worker', mismatched.join(' · '))
+
+    // ── D-981 육아 네 가지 — 단가는 고시 별표 5 · 나눠 주는 방식은 시행령 제29조 · 별지 서식 작성방법(휴직 · 단축 중 3개월마다 절반 · 나머지 절반은 끝난 뒤 6개월 계속 고용) ──
+    const pl = DEFAULT_PROGRAMS.parental_leave
+    const pr = DEFAULT_PROGRAMS.parental_reduce
+    const rw = DEFAULT_PROGRAMS.replace_worker
+    const ws = DEFAULT_PROGRAMS.work_share
+    const shape = (p: Program) => p.rounds.map((r) => `${r.month}:${r.amount}`).join()
+    check('D-981 육아휴직 지원금: 3 · 6 · 9 · 12개월 45만씩(절반) + 18개월째 나머지 180만 — 합 360만 = 총액 · 예전 "3개월마다 90만"(휴직 중 전액) 아님', shape(pl) === '3:450000,6:450000,9:450000,12:450000,18:1800000' && roundsSum(pl) === 3600000 && !roundsMismatch(pl) && pl.rounds[4].label.includes('복직 6개월 뒤'), shape(pl))
+    check('D-981 단축 지원금: 같은 꼴(나머지는 단축 끝 6개월 뒤) · "남성 +10만" 이 아니라 "처음 허용한 사업장 세 번째까지 월10만" · 확인 안 된 직원 급여 숫자 0', shape(pr) === shape(pl) && pr.rounds[4].label.includes('단축 끝') && !pr.note.includes('남성') && pr.note.includes('처음 허용한 사업장') && !pr.note.includes('250만') && pr.note.includes('직원 본인 신청'), pr.note)
+    check('D-981 대체인력: 30인이상 130만 · 단축 대체 120만 · 80% · 인수인계 · 2026년부터 쓰는 동안 전액 · 예전 "최대15개월" · "즉시 선지급" 0 · 월 최대 140만 표시 그대로', rw.note.includes('30인이상 130만') && rw.note.includes('120만') && rw.note.includes('80%') && rw.note.includes('인수인계') && rw.note.includes('쓰는 동안') && !rw.note.includes('최대15개월') && !rw.note.includes('즉시') && fProgramAmt(rw) === '월 최대 140만 원' && rw.note.includes('2025년 이전에 뽑은 대체인력은 ★'), rw.note)
+    check('D-981 업무분담: 30인이상 40만 · 단축 20만 · 준 수당만큼 · 확인 항목 "(30인미만)" 0 · 우선지원대상기업 · 총액은 한 달 예시 그대로(원본 화면 등록 직원 예상액을 바꾸지 않게) · 표시는 월 최대 60만', ws.note.includes('30인이상 40만') && ws.note.includes('단축 20만') && ws.note.includes('준 업무분담 수당만큼') && !PROGRAM_CHECKLISTS.work_share.some((x) => x.includes('(30인미만)')) && PROGRAM_CHECKLISTS.work_share[0].includes('우선지원대상기업') && ws.totalAmount === 600000 && fProgramAmt(ws) === '월 최대 60만 원', [ws.totalAmount, fProgramAmt(ws)])
+    check('D-981 회차를 세는 날 이름 — 입사일이 아니라 휴직 · 단축 · 대체인력 사용 · 업무분담 시작일(다른 지원금은 없음)', pl.roundBase === '휴직 시작일' && pr.roundBase === '단축 시작일' && rw.roundBase === '대체인력 사용 시작일' && ws.roundBase === '업무분담 시작일' && PROGRAM_LIST.filter((p) => p.roundBase).length === 4)
+    const plSch = roundSchedule('2026-03-02', pl, new Date('2026-12-20T00:00:00'))
+    check('D-981 회차 일정: 휴직 3/2 시작 → 6/2 · 9/2 · 12/2 · 다음 해 3/2 각 45만 · 9/2 나머지 180만 · 총 360만 · 지난 회차는 "신청 지연"(기한을 문서로 세지 않음 — 만료 0)', plSch.rows.map((r) => r.date).join() === '2026-06-02,2026-09-02,2026-12-02,2027-03-02,2027-09-02' && plSch.total === 3600000 && plSch.rows.filter((r) => r.kind === '신청 지연').length === 3 && plSch.expired === 0, plSch.rows.map((r) => `${r.date}:${r.kind}`))
+    const origLine = (id: string) => origSubsidySrc.split('\n').find((l) => l.includes(`${id}:{id:"${id}"`)) ?? ''
+    check('D-981 원본 화면 사본도 같은 값(총액 · 회차 · 글) · 확인 항목', [pl, pr, rw, ws].every((p) => {
+      const line = origLine(p.id)
+      return line.includes(`totalAmount:${p.totalAmount},`) && line.includes(`note:${JSON.stringify(p.note)}`) && p.rounds.every((r) => line.includes(`{month:${r.month},amount:${r.amount},label:${JSON.stringify(r.label)}}`))
+    }) && origSubsidySrc.includes('work_share:["우선지원대상기업 여부 · 피보험자 30인 미만 · 이상 확인 (단가가 다름)"'))
+    const simPl = simulate(pl, 1, '2026-01-01')
+    check('D-981 시뮬레이터: 육아휴직 1명 = 360만(회차 합 = 총액 · ★ 없음)', simPl.perPerson === 3600000 && !simPl.mismatch)
     const sim = simulate(DEFAULT_PROGRAMS.work_exp, 2, '2026-01-01')
     check('시뮬레이터: 1인당 = 회차 합 (총수령액과 같은 숫자) + ★', sim.perPerson === 800000 && sim.total === 1600000 && sim.mismatch && sim.tableTotal === 1400000 && simulationText('미래내일 일경험', 2, sim).includes('★ 회차별 금액 확인 필요'))
     const yj = simulate(DEFAULT_PROGRAMS.youth_jump, 1, '2026-01-01')

@@ -316,7 +316,11 @@ function ScheduleTab() {
   // 이 화면의 날짜 칸은 그 지원금의 기준일이다(칸 이름에 적는다) — 전환일 · 계속고용 시작일이 기준인 지원금도 기한을 센다
   const sch = useMemo(() => roundSchedule(form.startDate, program, today, form.paid, { exactBase: true }), [form.startDate, program, today, form.paid])
   const baseRule = claimRuleOf(program.id)
-  const baseName = baseRule && !baseRule.baseIsHire && baseRule.claim.length ? baseRule.baseLabel : ''
+  // D-981 회차를 세는 날 — 신청기한 기준일(계속고용 · 전환 등) 아니면 규칙표의 회차 기준(육아휴직 · 단축 · 대체인력 · 업무분담은 그 시작일)
+  const baseName = baseRule && !baseRule.baseIsHire && baseRule.claim.length ? baseRule.baseLabel : (program.roundBase ?? '')
+  const baseShort = baseName || '입사일'
+  // 붙이는 결과 제목은 예전 꼴 그대로(같은 제목이어야 다시 붙일 때 예전 회차 기한이 내려간다) — 요약 · 기한 이름만 육아 넷의 시작일 이름으로
+  const roundName = program.roundBase ?? ''
   const togglePaid = (i: number) =>
     setForm((f) => {
       const paid = program.rounds.map((_, idx) => !!f.paid[idx])
@@ -327,10 +331,12 @@ function ScheduleTab() {
 
   const summary = form.startDate
     ? [
-        `${program.name} 회차 일정 (입사일 ${fDFull(form.startDate)})`,
+        `${program.name} 회차 일정 (${roundName || '입사일'} ${fDFull(form.startDate)})`,
         ...sch.rows.map((r) => `· ${r.label}: ${fD(r.date)} ${r.ddayLabel} · ${fMan(r.amount)} · ${r.kind}${r.claimBy && !r.isPaid ? ` · ${claimCell(r)}` : ''}`),
         `총 ${fMan(sch.total)} · 받은 ${fMan(sch.received)} · 남은 ${fMan(sch.remaining)}`,
         ...(roundsMismatch(program) ? [`${ROUNDS_CHECK_NOTE} (규칙표 총액 ${fMan(program.totalAmount)})`] : []),
+        // D-981 육아휴직 · 단축은 12개월 예시 회차 — 나머지 절반 날짜는 끝난 날에 따라 달라진다
+        ...(program.id === 'parental_leave' || program.id === 'parental_reduce' ? ['※ 회차는 12개월 예시 — 나머지 절반은 끝난 뒤 6개월 계속 고용하면(기간이 다르면 날짜도 달라요)'] : []),
         `신청: ${program.applyUrl}`,
       ].join('\n')
     : ''
@@ -349,7 +355,7 @@ function ScheduleTab() {
         </Field>
         <Field label={baseName ? `② ${baseName}` : '② 입사일 (또는 전환·휴직 시작일)'} hint={baseName ? `이 지원금은 입사일이 아니라 ${baseName}부터 셉니다` : '회차마다 입사일 + n개월이 신청 가능일입니다'}>
           {/* D-211: 입사일이 바뀌면 다른 직원(또는 다른 회차표)이다 — 앞 사람의 '받음' 표시를 넘기지 않는다 */}
-          <input type="date" aria-label="입사일" value={form.startDate} onChange={(e) => setForm((f) => ({ ...f, startDate: e.target.value, paid: e.target.value === f.startDate ? f.paid : [] }))} className={inputCls} />
+          <input type="date" aria-label={baseShort} value={form.startDate} onChange={(e) => setForm((f) => ({ ...f, startDate: e.target.value, paid: e.target.value === f.startDate ? f.paid : [] }))} className={inputCls} />
         </Field>
         <Surface className="flex flex-col gap-1 p-3">
           <span className="t-body font-medium text-slate-800">{program.name}</span>
@@ -378,7 +384,7 @@ function ScheduleTab() {
       <div className="flex min-w-0 flex-col gap-4" aria-live="polite">
         {!form.startDate ? (
           <Surface className="flex flex-col items-center justify-center gap-2 p-8 text-center">
-            <span className="t-card font-bold text-slate-700">입사일을 적으면 회차별 신청 가능일과 D-day 가 나옵니다</span>
+            <span className="t-card font-bold text-slate-700">{baseShort}을 적으면 회차별 신청 가능일과 D-day 가 나옵니다</span>
             <span className="t-sub break-keep text-slate-500">받은 회차를 표시하면 남은 금액이 바로 갱신됩니다. 표시는 이 브라우저에만 남습니다.</span>
           </Surface>
         ) : (
@@ -403,7 +409,7 @@ function ScheduleTab() {
                   verdictLabel={`${program.name} · 총 ${fMan(sch.total)}`}
                   summary={summary}
                   data={{ tab: 'schedule', programId: program.id, startDate: form.startDate, rows: sch.rows, total: sch.total, received: sch.received, remaining: sch.remaining }}
-                  deadlines={roundDeadlines(`${program.name}(입사 ${fD(form.startDate)})`, sch.rows)}
+                  deadlines={roundDeadlines(`${program.name}(${roundName || '입사'} ${fD(form.startDate)})`, sch.rows)}
                 />
               </div>
             </Surface>
