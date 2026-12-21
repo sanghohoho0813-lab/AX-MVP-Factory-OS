@@ -328,7 +328,7 @@ export const DONE_NOTICE_DAYS = 14
  *   - 업체마다 한 줄 · 지난번 완료 안내를 보낸 뒤에 끝낸 업무만(열쇠 'done:<가장 늦게 끝낸 날>' — 보낸 날 이후 새로 끝내면 다시)
  *   - 글은 한 일만 — '맡겨 주신 벤처인증 일을 마무리했습니다' · 결과를 따로 전했다고 쓰지 않는다 · 금액 · 수수료 · 판정 0
  *   - 다음 대화를 여는 말('결과와 앞으로 챙기실 것을 말씀드리고 싶은데 편하신 때') — 사후 관리 · 다음 제안의 첫 단추
- * 계약 전 업체는 띄우지 않는다(업무는 계약한 업체의 것).
+ * 계약 전 업체는 띄우지 않는다(업무는 계약한 업체의 것) · 끝낸 뒤 '프로젝트 완료 후' 돈을 받을 때라고 적었으면 그 청구 안내가 같은 말을 하니 띄우지 않는다.
  */
 function doneNotice(record: ClientOpsRecord, today: string, sender: string): OutboundNotice | null {
   if (contractStageOf(record.status) === 'pre') return null
@@ -340,6 +340,9 @@ function doneNotice(record: ClientOpsRecord, today: string, sender: string): Out
     .filter((x) => DAY.test(x.day) && x.day <= today && daysBetween(x.day, today) <= DONE_NOTICE_DAYS && (!lastSent || x.day > lastSent))
     .sort((a, b) => a.day.localeCompare(b.day))
   if (!done.length) return null
+  // '프로젝트 완료 후' 돈을 이 업무들을 끝낸 뒤에 받을 때라고 적었으면 그 청구 안내가 '맡겨 주신 일을 마무리해 …' 로 같은 말을 한다 — 한 업체에 두 통 보내지 않게
+  const claimSays = (record.fees ?? []).some((f) => f.conditionKind === 'project_done' && DAY.test(f.conditionMetAt ?? '') && (f.conditionMetAt ?? '') >= done[0].day)
+  if (claimSays) return null
   const latest = done[done.length - 1].day
   const id = `done:${latest}`
   if (record.notices?.[id]) return null

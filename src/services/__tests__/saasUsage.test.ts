@@ -1286,6 +1286,12 @@ async function run() {
           outboundNotices([dRec(svc('venture', null))] as never, today),
         ].map((list) => list.filter((n) => n.kind === 'done').length)
         check('K53 D-994 띄우지 않는 것 — 이미 알림 · 끝낸 지 14일 넘음 · 계약 전 업체 · 진행 중 · 끝낸 날 모름', none.every((n) => n === 0), none)
+        // 끝낸 뒤 '프로젝트 완료 후' 잔금을 받을 때라고 적었으면(11/22) 청구 안내 한 통만 — '맡겨 주신 일을 마무리해 잔금 …' 이 같은 말을 한다 · 끝내기 전에 채운 조건이면 완료 안내는 그대로
+        const withClaim = outboundNotices([{ ...dRec(svc('venture', '2026-11-21')), fees: [done] }] as never, today)
+        const earlierMet = outboundNotices([{ ...dRec(svc('venture', '2026-11-21')), fees: [{ ...done, conditionMetAt: '2026-11-10' }] }] as never, today)
+        check("K53 D-994 같은 업무 끝으로 잔금 청구 안내가 뜨면 완료 안내는 따로 안 띄움(한 업체에 두 통 0) · 끝내기 전에 채운 조건이면 완료 안내 그대로",
+          withClaim.filter((n) => n.kind === 'done').length === 0 && withClaim.some((n) => n.kind === 'fee' && n.text.includes('맡겨 주신 일을 마무리해')) && earlierMet.filter((n) => n.kind === 'done').length === 1,
+          [withClaim.map((n) => n.kind + ':' + n.title), earlierMet.map((n) => n.kind + ':' + n.title)])
         check("K53 D-994 보낸 기록 'done:날짜' 는 업체 기록을 다시 읽어도 남는다(normalizeNotices — 빠지면 [보냈어요] 뒤에도 다시 뜬다)", normalizeNotices({ 'done:2026-11-21': '2026-11-22', 'fee:x': '2026-11-20', 'bad key': '2026-11-20' }).notices?.['done:2026-11-21'] === '2026-11-22' && !normalizeNotices({ 'bad key': '2026-11-20' }).notices)
       }
       const before = { fees: [sf], fundingApplications: apps([{ executedAmount: 30_000_000, executedAt: '2026-11-10' }]) }
