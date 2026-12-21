@@ -235,6 +235,16 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   // D-996 우일산업은 업무 탭에서 벤처인증을 끝냈다(9/2) · 확인서는 아직 없음 → '지금 추천' 이 아니라 '추가 확인 필요' · 확인서를 서류함에
   const ventureRow = page.locator('[data-testid="cert-hero"][data-key="venture"], [data-testid="cert-row"][data-key="venture"]').first()
   check("D-996 벤처 업무를 끝낸 업체 — 벤처 '추가 확인 필요' · '확인서를 서류함에 넣어 주세요'(다시 권하지 않음)", (await recOfKey('venture')) === 'need_info' && /확인서를 서류함에 넣어 주세요/.test(await ventureRow.innerText()), [await recOfKey('venture'), await ventureRow.innerText()])
+  // 모듈 화면의 주 단추도 준비 흐름 대신 그 업체 서류함으로(받을 것은 확인서 하나)
+  await page.goto(BASE + '/tools/cert-os/venture?client=cli_wooil', { waitUntil: 'networkidle' })
+  await page.waitForTimeout(500)
+  const vBtn = page.getByTestId('cert-step0-venture')
+  check("D-996 벤처 화면 주 단추 '확인서 서류함에 넣기' → 그 업체 서류함", (await vBtn.count()) === 1 && /확인서 서류함에 넣기/.test(await vBtn.innerText()), await vBtn.innerText().catch(() => ''))
+  await vBtn.click().catch(() => {})
+  await page.waitForURL(/\/ops\/clients\/cli_wooil\?tab=docs/, { timeout: 8000 }).catch(() => {})
+  check('D-996 누르면 업체 서류함(tab=docs)', /\/ops\/clients\/cli_wooil\?tab=docs/.test(page.url()), page.url())
+  await page.goto(BASE + '/tools/cert-os?client=cli_wooil&detail=1', { waitUntil: 'networkidle' })
+  await page.waitForTimeout(500)
   await page.getByTestId('cert-profile-toggle').click()
   check('A 연구조직 · 연구원 수 질문 없음(이미 앎)', (await page.locator('[data-testid="cert-q-researchUnit"]').count()) === 0 && (await page.locator('[data-testid="cert-q-researchers"]').count()) === 0)
   // B — 특허 칩 → 판정에 바로, 회사 정보에는 [확인 저장] 눌러야
