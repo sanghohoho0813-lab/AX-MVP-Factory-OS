@@ -329,29 +329,40 @@ function svcNames(m: { label: string; shortLabel: string }): string[] {
   add(m.shortLabel.replace(/(?:인증|설립|신청|대행|컨설팅|관리)$/, ''))
   return [...out]
 }
-function namedService(t: string): { key: string; label: string } | null {
-  const hits = SERVICES.filter((m) =>
-    svcNames(m).some((n) => new RegExp(`(?:^|\\s)${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:\\s|업무|일|은|는|이|가|을|를|도|$)`).test(t)),
-  )
-  return hits.length === 1 ? { key: hits[0].key, label: hits[0].shortLabel } : null
+const escRe = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+/** 업무 이름과 상태 말 사이에 올 수 있는 것 — '업무 · 일' · 조사 · '이제 · 지금 · 바로 · 드디어 · 오늘' 하나 */
+const SVC_GLUE = '\\s*(?:업무|일)?\\s*(?:은|는|이|가|을|를|도)?\\s*(?:(?:이제|지금|바로|드디어|오늘)\\s*)?'
+/**
+ * 상태 말이 **업무 이름 바로 뒤에** 붙은 것만 — '기획 시작해 줘 — ○○ 정책자금 제안' 처럼 다른 낱말에 붙은 '시작해 줘' 로 업무 상태를 바꾸지 않는다.
+ * 맞는 업무가 둘 이상이면 고르지 않는다.
+ */
+function namedServiceStatus(t: string): { key: string; label: string; status: ServiceStatus } | null {
+  const hits = new Map<string, { key: string; label: string; status: ServiceStatus }>()
+  for (const m of SERVICES) {
+    for (const n of svcNames(m)) {
+      // 이름 · 사이 말 · 상태 말을 한 식으로(사이 말이 상태 말의 앞 글자를 먹어도 되짚어 맞게)
+      const st = SVC_STATUS.find(([, re]) => new RegExp(`(?:^|\\s)${escRe(n)}${SVC_GLUE}(?:${re.source})`).test(t))
+      if (st && !hits.has(m.key)) hits.set(m.key, { key: m.key, label: m.shortLabel, status: st[0] })
+    }
+  }
+  return hits.size === 1 ? [...hits.values()][0] : null
 }
 
 export function serviceStatusCommand(text: string, clients: readonly NamedClient[] = [], aliases: Readonly<Record<string, string>> = {}): ClientEditCommand | null {
   const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim())
   if (t.length < 6 || t.length > 50 || SVC_NOT.test(t) || HAS_DATE.test(t) || negated(t) || askish(t)) return null
-  const st = SVC_STATUS.find(([, re]) => re.test(t))
-  if (!st) return null
+  if (!SVC_STATUS.some(([, re]) => re.test(t))) return null
   const ids = findClients(t, clients, aliases)
   if (ids.length !== 1) return null
-  const svc = namedService(t)
+  const svc = namedServiceStatus(t)
   if (!svc) return null
   const name = clients.find((c) => c.id === ids[0])?.companyName ?? '업체'
   return {
     clientId: ids[0],
     field: 'service',
-    value: st[0],
-    heard: `${name} ${svc.label} 업무 → ${SERVICE_STATUS_LABEL[st[0]]}`,
-    svc: { key: svc.key, label: svc.label, status: st[0] },
+    value: svc.status,
+    heard: `${name} ${svc.label} 업무 → ${SERVICE_STATUS_LABEL[svc.status]}`,
+    svc: { key: svc.key, label: svc.label, status: svc.status },
     ...(SVC_ORDER.test(t) ? {} : { ask: true }),
   }
 }

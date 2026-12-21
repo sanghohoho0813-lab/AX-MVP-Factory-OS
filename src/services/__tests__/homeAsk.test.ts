@@ -7166,6 +7166,8 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
     ['한빛푸드 특허 출원 시작했어', 'edit:c1:service=in_progress:patent:ask'],
     ['한솔테크 정책자금 고객 회신 대기로 바꿔 줘', 'edit:c3:service=waiting_client:policyFund'],
     ['한솔테크 법인설립 마무리했어', 'edit:c3:service=done:incorporation:ask'],
+    ['한솔테크 정책자금 이제 시작해 줘', 'edit:c3:service=in_progress:policyFund'],
+    ['한솔테크 정책자금은 보류해 줘', 'edit:c3:service=on_hold:policyFund'],
   ]
   const bad = want.filter(([q, w]) => pk(q) !== w).map(([q, w]) => `${q} → ${pk(q)} (기대 ${w})`)
   check('D-988 업무 상태 말 — 시킨 말은 바로(시작 · 진행 중으로 · 완료로 · 보류 · 회신 대기로) · 한 일을 말한 것(끝났어 · 시작했어 · 마무리했어)은 한 번 누르게 · 업무 이름은 짧은 이름 · 앞 낱말 · 끝말 뗀 이름(벤처)', bad.length === 0, bad.join(' / '))
@@ -7175,9 +7177,9 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   ]
   const kept = keep.filter(([q, w]) => pk(q) !== w).map(([q, w]) => `${q} → ${pk(q)} (기대 ${w})`)
   check('D-988 업무 이름이 없으면 예전 영업 단계 그대로(보류 · 2차 미팅)', kept.length === 0, kept.join(' / '))
-  const not = ['한솔테크 정책자금 어디까지 했어', '한솔테크 정책자금 끝났어?', '한솔테크 정책자금 안 끝났어', '한솔테크 정책자금 시작하지 마', '한솔테크 정책자금 내일 시작해 줘', '정책자금 업무 시작해 줘', '한솔테크 정책자금 서류 끝났어', '한솔테크 정책자금 시작해도 돼', '한솔테크 업무 시작해 줘', '한솔테크 계약 완료']
+  const not = ['한솔테크 정책자금 어디까지 했어', '한솔테크 정책자금 끝났어?', '한솔테크 정책자금 안 끝났어', '한솔테크 정책자금 시작하지 마', '한솔테크 정책자금 내일 시작해 줘', '정책자금 업무 시작해 줘', '한솔테크 정책자금 서류 끝났어', '한솔테크 정책자금 시작해도 돼', '한솔테크 업무 시작해 줘', '한솔테크 계약 완료', '기획 시작해 줘 — 한솔테크 정책자금 제안', '한솔테크 정책자금 자료 정리 시작해 줘', '한솔테크 정책자금 제안서 완료했어']
   const wrong = not.filter((q) => serviceStatusCommand(normalizeSpoken(q), cs) !== null)
-  check('D-988 받지 않는 말 — 묻는 말 · 안 했다 · 하지 마 · 날짜(할 일 옮기기) · 업체 없음 · 서류 · 해도 돼 · 업무 이름 없음 · 계약', wrong.length === 0, wrong.join(' / '))
+  check('D-988 받지 않는 말 — 묻는 말 · 안 했다 · 하지 마 · 날짜(할 일 옮기기) · 업체 없음 · 서류 · 해도 돼 · 업무 이름 없음 · 계약 · 상태 말이 업무 이름에 붙지 않은 말(기획 시작해 줘 — … 정책자금 제안 · 자료 정리 시작 · 제안서 완료)', wrong.length === 0, wrong.join(' / '))
   // 결과 — 업무 탭과 같은 withService(활동 기록) · 되돌리기 · 이미 그 상태면 한 장 · 끝내면 D-985 받을 돈 한 줄
   const rec = normalizeClientOps({ id: 'c3', companyName: '한솔테크(주)', status: 'active', fees: [{ id: 'f1', serviceKey: null, kind: 'interim', label: '잔금', amount: 10_000_000, agentFee: null, agentName: '', agentPaidAt: null, dueDate: '', receivedAt: null, note: '', conditionKind: 'project_done' }] } as never)
   const r0 = { ...rec, services: { ...rec.services, policyFund: { ...rec.services.policyFund, status: 'in_progress' as const } } }
