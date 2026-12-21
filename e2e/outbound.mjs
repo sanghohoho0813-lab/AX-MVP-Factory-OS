@@ -403,6 +403,28 @@ await ctx.close()
   await c6.close()
 }
 
+// ---------------------------------------------------------------- D-994 업무를 끝냈다고 알리기 — 14일 안에 끝낸 업무 · [보냈어요] 뒤 빠짐 · 계약 전은 없음
+{
+  const svc = (day) => ({ status: 'done', completedAt: `${day}T03:00:00.000Z`, startedAt: '2026-10-01T00:00:00.000Z', nextStep: '', dueDate: '', note: '' })
+  const doneC = base('c_fin', '(주)마무리', { representativeName: '정마무', services: { venture: svc('2026-11-21') } })
+  const preC = base('c_pre', '(주)계약전', { status: 'waiting', services: { venture: svc('2026-11-21') } })
+  const { ctx: c7, page: p7 } = await open({ width: 1440, height: 900 }, [doneC, preC])
+  await p7.getByTestId('today-notices-open').click()
+  const sheet7 = p7.getByTestId('notice-sheet')
+  await sheet7.waitFor()
+  const rows7 = sheet7.locator('[data-testid="notice-row"][data-kind="done"]')
+  const title7 = (await rows7.first().getByTestId('notice-title').innerText().catch(() => '')).trim()
+  await rows7.first().getByTestId('notice-peek').click().catch(() => {})
+  const text7 = await rows7.first().getByTestId('notice-text').innerText().catch(() => '')
+  check("N17 D-994 업무를 끝낸 업체 — 보낼 안내 '벤처인증 마무리 · 알려 드릴 때' · '정마무 대표님' · '맡겨 주신 벤처인증 일을 마무리했습니다' · 계약 전 업체는 없음",
+    (await rows7.count()) === 1 && (await rows7.first().getAttribute('data-client')) === 'c_fin' && title7 === '벤처인증 마무리 · 알려 드릴 때' && text7.includes('정마무 대표님') && text7.includes('맡겨 주신 벤처인증 일을 마무리했습니다.'), { n: await rows7.count(), title7, text7 })
+  await rows7.first().getByTestId('notice-sent').click()
+  await p7.waitForTimeout(800)
+  const rec8 = (await stored(p7)).find((c) => c.id === 'c_fin')
+  check("N18 D-994 [보냈어요] → 업체 기록 'done:2026-11-21' · 그 줄 빠짐 · 업무 상태는 그대로(완료)", rec8?.notices?.['done:2026-11-21'] === '2026-11-24' && (await sheet7.locator('[data-testid="notice-row"][data-kind="done"]').count()) === 0 && rec8?.services?.venture?.status === 'done', JSON.stringify({ notices: rec8?.notices }))
+  await c7.close()
+}
+
 check('O12 JS 오류 0', errs.length === 0, errs)
 await browser.close()
 console.log(`\noutbound: ${pass} passed, ${fail} failed`)

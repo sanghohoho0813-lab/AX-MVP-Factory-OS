@@ -1216,6 +1216,13 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   }
   // D-797 말 읽기
   check("D-797 보냈다는 말 — '○○ 미팅 안내 보냈어' · '○○ 서류 요청 보냈어' · '○○ 입금 안내 카톡 보낸 걸로 해 줘'(분명히 시킨 말) · '○○ 안내 보냈어' · '○○한테 첫 인사 문자 보냈어요'", pk('한솔테크 미팅 안내 보냈어') === 'sent:meet' && pk('한솔테크 서류 요청 보냈어') === 'sent:docs+got' && pk('한솔테크 입금 안내 카톡 보낸 걸로 해 줘') === 'sent:fee:sure' && pk('한솔테크 안내 보냈어') === 'sent:' && pk('한솔테크한테 첫 인사 문자 보냈어요') === 'sent:hello' && pk('한솔테크 안내 문자 보냈다고 적어 줘') === 'sent::sure', [pk('한솔테크 미팅 안내 보냈어'), pk('한솔테크 서류 요청 보냈어'), pk('한솔테크 입금 안내 카톡 보낸 걸로 해 줘'), pk('한솔테크 안내 보냈어'), pk('한솔테크한테 첫 인사 문자 보냈어요'), pk('한솔테크 안내 문자 보냈다고 적어 줘')])
+  const tkd = (q: string) => {
+    const p = planCommand(normalizeSpoken(q), { today: T, clients: cs })
+    return p?.kind === 'client' && p.ask.kind === 'text' ? `text:${p.ask.clientId}:${p.ask.kinds.join('+')}` : (p?.kind ?? 'null')
+  }
+  check("D-994 완료 안내 말 — '○○ 완료 안내 문구 줘 · 마무리 안내 문자 보여 줘' = 그 업체 완료 안내 문구 · '○○ 완료 안내 보냈어' = [보냈어요] · 업무 상태를 바꾸지 않음",
+    tkd('한솔테크 완료 안내 문구 줘') === 'text:c3:done' && tkd('한솔테크 마무리 안내 문자 보여 줘') === 'text:c3:done' && pk('한솔테크 완료 안내 보냈어') === 'sent:done' && serviceStatusCommand(normalizeSpoken('한솔테크 완료 안내 보냈어'), cs) === null,
+    [tkd('한솔테크 완료 안내 문구 줘'), tkd('한솔테크 마무리 안내 문자 보여 줘'), pk('한솔테크 완료 안내 보냈어')])
   check("D-797 아닌 말 — 묻는 말 · 보내 달라는 말 · 문구 달라는 말 · 견적서 · 자료 · 메일을 보냈다는 말은 예전 길 그대로", sentTick('한솔테크 미팅 안내 보냈나', cs) === null && pk('한솔테크 미팅 안내 문자 보내 줘') === 'client:text' && pk('한솔테크 미팅 안내 문구 줘') === 'client:text' && sentTick('한솔테크 견적서 보냈어', cs) === null && sentTick('한솔테크에 자료 보냈어', cs) === null && sentTick('한솔테크 메일 보냈어', cs) === null && sentTick('한솔테크 안내 아직 안 보냈어', cs) === null && sentTick('미팅 안내 보냈어', cs) === null, [pk('한솔테크 미팅 안내 문자 보내 줘'), pk('한솔테크 견적서 보냈어')])
   check("D-797 맞는 안내가 없을 때는 그 말의 다음 뜻으로(건너뛰고 다시 읽기 — 할 일 끝내기) · 골라 둔 업체는 이름 없이", pk('한솔테크 미팅 안내 보냈어', ['sent-tick', 'doc-tick']) === 'todo-edit' && pk('미팅 안내 보냈어', undefined, 'c3') === 'sent:meet', [pk('한솔테크 미팅 안내 보냈어', ['sent-tick', 'doc-tick']), pk('미팅 안내 보냈어', undefined, 'c3')])
   // D-797 고르기 · 결과 한 장

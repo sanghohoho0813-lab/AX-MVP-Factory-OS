@@ -8,19 +8,22 @@
  *                 조건을 채웠다고 사람이 적었는데 날짜가 없는 돈(D-986) → 청구 안내 · 보낸 지 7일 넘게 아직이면 다시
  *   - 첫 인사     상담 신청 링크로 들어온 잠재고객에게 아직 연락 전이면(D-658) → '상담 신청 감사합니다 · 통화 편한 시간'
  *   - 받았어요    부탁한 서류가 들어왔으면(이틀 안 · D-666) → '잘 받았습니다 · 받은 서류 · 아직 남은 서류(+ 올리기 주소)'
+ *   - 완료 안내   맡은 업무를 끝냈으면(14일 안 · D-994) → '맡겨 주신 ○○ 일을 마무리했습니다 · 결과와 앞으로 챙길 것을 말씀드릴 때'
  * 보내는 것은 사람이다 — 앱은 문구만 만든다(외부 발송 · 비용 0). [보냈어요] 를 누르면 업체 기록에 남고 목록에서 빠진다.
  *   약속 · 받을 돈은 `notices`(무엇을 · 언제 보냈나) · 서류는 그 요청의 '다시 부탁한 날'(withRequestResent — 서류함과 같은 기록).
  * 나중에 알림톡을 열면 같은 목록 · 같은 문구가 자동 발송으로 바뀐다(템플릿이 이 글).
  * 규칙 글이다 — AI 가 쓰지 않는다. 수수료(영업자 몫) · 업무 일기 · 내부 메모는 문구에 넣지 않는다.
  */
-import type { ClientOpsRecord } from '../types/clientOps'
+import { contractStageOf, type ClientOpsRecord } from '../types/clientOps'
+import { SERVICES } from '../content/clientOpsCatalog'
+import { localDateOf } from '../lib/appClock'
 import { addDaysLocal, friendlyDate, splitNextTime } from './clientOpsNextAction'
 import { openRequests, requestProgress, resendText, withRequestClosed, withRequestResent } from './docRequests'
 import { uploadHintLines } from './uploadHint'
 import { autoMetOn, feeStateOf, fundingFactsOf, isConditional } from './feeStatus'
 import { withActivity } from './clientOpsActivity'
 
-export type NoticeKind = 'hello' | 'meet' | 'docs' | 'got' | 'fee'
+export type NoticeKind = 'hello' | 'meet' | 'docs' | 'got' | 'fee' | 'done'
 
 /** 종류를 사람 말로 — 보낼 안내 판의 작은 머리 글 · 오늘 대화창 답의 꼬리표(D-670) */
 export const NOTICE_KIND_WORD: Record<NoticeKind, string> = {
@@ -29,6 +32,7 @@ export const NOTICE_KIND_WORD: Record<NoticeKind, string> = {
   docs: '서류 다시 부탁',
   got: '받았다고 알리기',
   fee: '입금 안내',
+  done: '완료 안내',
 }
 
 export interface OutboundNotice {
@@ -316,6 +320,45 @@ function claimNotice(record: ClientOpsRecord, fee: ClientOpsRecord['fees'][numbe
   }
 }
 
+/** D-994 업무를 끝낸 지 며칠 안에 완료 안내를 띄울까 */
+export const DONE_NOTICE_DAYS = 14
+
+/**
+ * D-994 맡은 업무를 끝냈다고 알리기 — 업무 탭에서 '완료' 로 바꾼(이 기기 날짜) 업무가 14일 안에 있고 아직 안 알렸으면 한 줄.
+ *   - 업체마다 한 줄 · 지난번 완료 안내를 보낸 뒤에 끝낸 업무만(열쇠 'done:<가장 늦게 끝낸 날>' — 보낸 날 이후 새로 끝내면 다시)
+ *   - 글은 한 일만 — '맡겨 주신 벤처인증 일을 마무리했습니다' · 결과를 따로 전했다고 쓰지 않는다 · 금액 · 수수료 · 판정 0
+ *   - 다음 대화를 여는 말('결과와 앞으로 챙기실 것을 말씀드리고 싶은데 편하신 때') — 사후 관리 · 다음 제안의 첫 단추
+ * 계약 전 업체는 띄우지 않는다(업무는 계약한 업체의 것).
+ */
+function doneNotice(record: ClientOpsRecord, today: string, sender: string): OutboundNotice | null {
+  if (contractStageOf(record.status) === 'pre') return null
+  const sentDays = Object.keys(record.notices ?? {}).filter((k) => k.startsWith('done:')).map((k) => k.slice(5)).filter((d) => DAY.test(d))
+  const lastSent = sentDays.sort().at(-1) ?? ''
+  const done = Object.entries(record.services ?? {})
+    .filter(([, v]) => !!v && v.status === 'done' && !!v.completedAt)
+    .map(([key, v]) => ({ key, day: localDateOf(v.completedAt ?? null) }))
+    .filter((x) => DAY.test(x.day) && x.day <= today && daysBetween(x.day, today) <= DONE_NOTICE_DAYS && (!lastSent || x.day > lastSent))
+    .sort((a, b) => a.day.localeCompare(b.day))
+  if (!done.length) return null
+  const latest = done[done.length - 1].day
+  const id = `done:${latest}`
+  if (record.notices?.[id]) return null
+  const names = [...new Set(done.map((x) => SERVICES.find((m) => m.key === x.key)?.shortLabel ?? '').filter(Boolean))].slice(0, 3)
+  const what = names.length ? names.join(' · ') : '맡겨 주신'
+  return {
+    key: `${record.id}|${id}`,
+    kind: 'done',
+    clientId: record.id,
+    companyName: record.companyName || '(이름 없음)',
+    title: `${names.length ? names.join(' · ') : '업무'} 마무리 · 알려 드릴 때`,
+    text: [greet(record, sender), `${names.length ? `맡겨 주신 ${what}` : what} 일을 마무리했습니다.`, '진행 결과와 앞으로 챙기실 것을 간단히 말씀드리고 싶은데, 편하신 때 알려 주세요.', '감사합니다.'].join('\n'),
+    phone: record.contactPhone ?? '',
+    mark: { type: 'notice', id },
+    // 돈 · 약속 · 서류(1 ~ 4) 다음 — 급한 연락을 밀어내지 않는다
+    rank: 5,
+  }
+}
+
 function feeNotices(record: ClientOpsRecord, today: string, sender: string): OutboundNotice[] {
   const out: OutboundNotice[] = []
   const funding = fundingFactsOf(record.fundingApplications)
@@ -382,6 +425,8 @@ export function outboundNotices(clients: readonly ClientOpsRecord[], today: stri
     const got = gotNotices(c, today, sender)
     const gotReqs = new Set(got.map((g) => (g.mark.type === 'notice' ? g.mark.resendReqId ?? '' : '')).filter(Boolean))
     out.push(...got, ...docsNotices(c, today, sender, gotReqs), ...feeNotices(c, today, sender))
+    const done = doneNotice(c, today, sender)
+    if (done) out.push(done)
   }
   return out.sort((a, b) => a.rank - b.rank || a.companyName.localeCompare(b.companyName, 'ko'))
 }
@@ -474,12 +519,12 @@ export function withNoticeSent(
   }
 }
 
-/** 저장된 값 다듬기(clientOpsService.normalizeClientOps) — 'meet:' · 'fee:' · 'hello:' · 'got:' 열쇠 · 날짜만 */
+/** 저장된 값 다듬기(clientOpsService.normalizeClientOps) — 'meet:' · 'fee:' · 'hello:' · 'got:' · 'done:' 열쇠 · 날짜만 */
 export function normalizeNotices(value: unknown): { notices?: Record<string, string> } {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
   const out: Record<string, string> = {}
   for (const [k, v] of Object.entries(value as Record<string, unknown>).slice(-300)) {
-    if (!/^(meet|fee|hello|got):[^\s]{1,120}$/.test(k) || typeof v !== 'string' || !DAY.test(v)) continue
+    if (!/^(meet|fee|hello|got|done):[^\s]{1,120}$/.test(k) || typeof v !== 'string' || !DAY.test(v)) continue
     out[k] = v
   }
   return Object.keys(out).length ? { notices: out } : {}

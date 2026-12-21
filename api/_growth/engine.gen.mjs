@@ -473,7 +473,7 @@ var me = /^\d{4}-\d{2}-\d{2}$/;
 function he(e) {
 	if (!e || typeof e != "object" || Array.isArray(e)) return {};
 	let t = {};
-	for (let [n, r] of Object.entries(e).slice(-300)) !/^(meet|fee|hello|got):[^\s]{1,120}$/.test(n) || typeof r != "string" || !me.test(r) || (t[n] = r);
+	for (let [n, r] of Object.entries(e).slice(-300)) !/^(meet|fee|hello|got|done):[^\s]{1,120}$/.test(n) || typeof r != "string" || !me.test(r) || (t[n] = r);
 	return Object.keys(t).length ? { notices: t } : {};
 }
 //#endregion

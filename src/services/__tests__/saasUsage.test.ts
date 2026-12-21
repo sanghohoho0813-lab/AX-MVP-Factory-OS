@@ -13,7 +13,7 @@ import { NEXT_TIME_OPTIONS, joinNextTime, splitNextTime } from '../clientOpsNext
 import { OTHER_UPLOAD_LABEL, UPLOAD_ACCEPT, isUploadMissing, parseUploadState, uploadErrorText, uploadFileProblem, uploadRequestText, uploadSlugFromPath, uploadUrl } from '../uploadLink'
 import { UPLOAD_LINK_FOLDER, placementForUpload, withUploadedFile } from '../uploadLinkAccept'
 import { ENDING_MAX, INTAKE_NEXT_ACTION, endingWithIntake } from '../intakeLink'
-import { FEE_QUIET_DAYS, HELLO_KEEP_DAYS, HELLO_NEXT_ACTION, normalizeNotices, noticeWho, outboundNotices, withNoticeSent, wonShortText } from '../outbound'
+import { FEE_QUIET_DAYS, HELLO_KEEP_DAYS, HELLO_NEXT_ACTION, NOTICE_KIND_WORD, normalizeNotices, noticeWho, outboundNotices, withNoticeSent, wonShortText } from '../outbound'
 import { autoMetOn, fundingClaimText, newFundingClaims } from '../feeStatus'
 import { recordRequestSent, requestLinesOf, requestSentText, resendText, sameOpenRequest, uploadDocsForRequest, withRequestResentLogged } from '../docRequests'
 import { hintFromLink, normalizeUploadHint, openHint, sameHint, withUploadHint, withUploadLine } from '../uploadHint'
@@ -1266,6 +1266,28 @@ async function run() {
           outboundNotices([{ ...claimRec([sf]), fundingApplications: grantOnly } as never], today).length === 0 &&
           outboundNotices([{ ...claimRec([sf]), fundingApplications: longAgo } as never], today).length === 0 &&
           outboundNotices([{ ...claimRec([sf], { 'fee:sf': '2026-11-22' }), fundingApplications: two } as never], today).length === 0)
+      // D-994 업무를 끝냈다고 알리기 — 14일 안에 '완료' 로 바꾼 업무 · 아직 안 알렸으면 업체마다 한 줄 · 보낸 뒤 새로 끝낸 업무만 다시
+      {
+        const svc = (k: string, day: string | null, status = 'done') => ({ [k]: { ...rec.services[k as keyof typeof rec.services], status, completedAt: day ? `${day}T03:00:00.000Z` : null } })
+        const dRec = (services: Record<string, unknown>, notices: Record<string, string> = {}, status = 'active') => ({ ...claimRec([], notices), status, services: { ...rec.services, ...services } })
+        const d1 = outboundNotices([dRec(svc('venture', '2026-11-21'))] as never, today).filter((n) => n.kind === 'done')
+        check("K53 D-994 업무 완료(11/21) → '벤처인증 마무리 · 알려 드릴 때' · '맡겨 주신 벤처인증 일을 마무리했습니다' · 다음 대화를 여는 말 · 금액 · 영업자 0 · 종류 이름 '완료 안내'",
+          d1.length === 1 && d1[0].title === '벤처인증 마무리 · 알려 드릴 때' && d1[0].text.includes('맡겨 주신 벤처인증 일을 마무리했습니다.') && d1[0].text.includes('편하신 때 알려 주세요') && !/\d\s*(?:만|억)?\s*원/.test(d1[0].text) && !d1[0].text.includes('박영업') && d1[0].mark.type === 'notice' && d1[0].mark.id === 'done:2026-11-21' && NOTICE_KIND_WORD.done === '완료 안내',
+          d1.map((n) => [n.title, n.text]))
+        const two = outboundNotices([dRec({ ...svc('venture', '2026-11-18'), ...svc('policyFund', '2026-11-21') })] as never, today).filter((n) => n.kind === 'done')
+        const after = outboundNotices([dRec({ ...svc('venture', '2026-11-18'), ...svc('policyFund', '2026-11-23') }, { 'done:2026-11-21': '2026-11-21' })] as never, today).filter((n) => n.kind === 'done')
+        check("K53 D-994 같은 업체에서 둘 끝냄 → 한 줄('벤처인증 · 정책자금 마무리') · 보낸 뒤(done:11/21) 새로 끝낸 정책자금(11/23)만 다시 한 줄",
+          two.length === 1 && two[0].title === '벤처인증 · 정책자금 마무리 · 알려 드릴 때' && after.length === 1 && after[0].title === '정책자금 마무리 · 알려 드릴 때' && after[0].mark.type === 'notice' && after[0].mark.id === 'done:2026-11-23', [two.map((n) => n.title), after.map((n) => n.title)])
+        const none = [
+          outboundNotices([dRec(svc('venture', '2026-11-21'), { 'done:2026-11-21': '2026-11-22' })] as never, today),
+          outboundNotices([dRec(svc('venture', '2026-11-01'))] as never, today),
+          outboundNotices([dRec(svc('venture', '2026-11-21'), {}, 'waiting')] as never, today),
+          outboundNotices([dRec(svc('venture', '2026-11-21', 'in_progress'))] as never, today),
+          outboundNotices([dRec(svc('venture', null))] as never, today),
+        ].map((list) => list.filter((n) => n.kind === 'done').length)
+        check('K53 D-994 띄우지 않는 것 — 이미 알림 · 끝낸 지 14일 넘음 · 계약 전 업체 · 진행 중 · 끝낸 날 모름', none.every((n) => n === 0), none)
+        check("K53 D-994 보낸 기록 'done:날짜' 는 업체 기록을 다시 읽어도 남는다(normalizeNotices — 빠지면 [보냈어요] 뒤에도 다시 뜬다)", normalizeNotices({ 'done:2026-11-21': '2026-11-22', 'fee:x': '2026-11-20', 'bad key': '2026-11-20' }).notices?.['done:2026-11-21'] === '2026-11-22' && !normalizeNotices({ 'bad key': '2026-11-20' }).notices)
+      }
       const before = { fees: [sf], fundingApplications: apps([{ executedAmount: 30_000_000, executedAt: '2026-11-10' }]) }
       const after = { fees: [sf], fundingApplications: two }
       check("K53 D-991 입금액을 적어 새로 받을 때가 된 돈 — 넘기 전 → 넘은 뒤는 그 돈 · 이미 넘어 있던 것 · 받은 돈 · 사람이 채운 돈은 0 · 알림 글 '성공보수 5,000,000원 — 받을 때가 됐어요'",
