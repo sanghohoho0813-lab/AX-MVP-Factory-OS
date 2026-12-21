@@ -340,7 +340,7 @@ for (const [w, mob] of [[1440, false], [390, true]]) {
   const T = await page.evaluate(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` })
   const shift = (ymd, n) => { const d = new Date(`${ymd}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10) }
   // 한솔: 계약 1주년 14일 앞(최근 서류 받음) · 다움: 45일째 조용(메모뿐) · 나머지 계약 고객: 어제 챙김
-  await page.evaluate(({ k, T, ann, quietAt, recent }) => {
+  await page.evaluate(({ k, T, ann, quietAt, recent, signed }) => {
     const list = JSON.parse(localStorage.getItem(k))
     for (const c of list) {
       if (c.status !== 'active') continue
@@ -353,9 +353,10 @@ for (const [w, mob] of [[1440, false], [390, true]]) {
     const d = list.find((c) => c.id === 'cli_daum')
     d.activity = []
     d.notes_list = [{ id: 'n-q', text: '전화 드림', pinned: false, createdAt: `${quietAt}T01:00:00Z`, updatedAt: `${quietAt}T01:00:00Z` }]
-    d.contract = { ...(d.contract ?? {}), signedAt: `${T.slice(0, 4)}-01-15` <= T ? `${T.slice(0, 4)}-01-15` : `${Number(T.slice(0, 4)) - 1}-12-15` }
+    // 계약일은 200일 전 — 예전에는 '올해 1/15' 로 정해 12월 중순 ~ 1월 중순에는 1주년(30일 안)이 먼저 떠 '조용한 업체' 시험이 달력을 따라 실패했다
+    d.contract = { ...(d.contract ?? {}), signedAt: signed }
     localStorage.setItem(k, JSON.stringify(list))
-  }, { k: CLIENTS, T, ann: `${Number(T.slice(0, 4)) - 1}-${shift(T, 14).slice(5)}`, quietAt: shift(T, -45), recent: shift(T, -1) })
+  }, { k: CLIENTS, T, ann: `${Number(T.slice(0, 4)) - 1}-${shift(T, 14).slice(5)}`, quietAt: shift(T, -45), recent: shift(T, -1), signed: shift(T, -200) })
   await page.goto(BASE + '/', { waitUntil: 'networkidle' })
   await page.waitForTimeout(500)
   const care = page.getByTestId('today-care')
