@@ -1294,6 +1294,33 @@ async function run() {
           [withClaim.map((n) => n.kind + ':' + n.title), earlierMet.map((n) => n.kind + ':' + n.title)])
         check("K53 D-994 보낸 기록 'done:날짜' 는 업체 기록을 다시 읽어도 남는다(normalizeNotices — 빠지면 [보냈어요] 뒤에도 다시 뜬다)", normalizeNotices({ 'done:2026-11-21': '2026-11-22', 'fee:x': '2026-11-20', 'bad key': '2026-11-20' }).notices?.['done:2026-11-21'] === '2026-11-22' && !normalizeNotices({ 'bad key': '2026-11-20' }).notices)
       }
+      // D-997 회신 부탁 — 업무를 '회신 대기' 로 둔 지 7일이 넘었으면 다시 여쭤볼 문구 한 줄(업체마다 · 보낸 뒤 7일 조용 · 60일 넘으면 확인함에서만)
+      {
+        const wsvc = (k: string, since: string | null, status = 'waiting_client') => ({ [k]: { ...rec.services[k as keyof typeof rec.services], status, waitingSince: since ? `${since}T03:00:00.000Z` : null } })
+        const wRec = (services: Record<string, unknown>, notices: Record<string, string> = {}, status = 'active') => ({ ...claimRec([], notices), status, services: { ...rec.services, ...services } })
+        const replies = (c: unknown) => outboundNotices([c] as never, today).filter((n) => n.kind === 'reply')
+        const r1 = replies(wRec(wsvc('venture', '2026-11-14')))
+        check("K53 D-997 회신 대기 10일째 → '벤처인증 회신 · 10일째 기다림' · '벤처인증 진행을 위해 여쭤본 내용을 아직 받지 못해 다시 연락드립니다' · 무엇을 기다리는지(내부 글) 0 · 종류 이름 '회신 부탁'",
+          r1.length === 1 && r1[0].title === '벤처인증 회신 · 10일째 기다림' && r1[0].text.includes('벤처인증 진행을 위해 여쭤본 내용을 아직 받지 못해 다시 연락드립니다.') && r1[0].text.includes('김한빛 대표님') && !r1[0].text.includes('박영업') && r1[0].mark.type === 'notice' && r1[0].mark.id === 'reply:2026-11-14' && r1[0].rank === 3.5 && NOTICE_KIND_WORD.reply === '회신 부탁',
+          r1.map((n) => [n.title, n.text]))
+        const two = replies(wRec({ ...wsvc('venture', '2026-11-10'), ...wsvc('policyFund', '2026-11-16') }))
+        const quiet = replies(wRec(wsvc('venture', '2026-11-14'), { 'reply:2026-11-14': '2026-11-20' }))
+        const again = replies(wRec(wsvc('venture', '2026-11-14'), { 'reply:2026-11-14': '2026-11-15' }))
+        check("K53 D-997 둘을 기다리면 한 줄(가장 오래 기다린 날로 'n일째') · 보낸 뒤 7일 조용 · 그 뒤 '다시 여쭤본 지 n일' · 새로 회신 대기로 둔 업무가 생기면 새 열쇠",
+          two.length === 1 && two[0].title === '벤처인증 · 정책자금 회신 · 14일째 기다림' && two[0].mark.type === 'notice' && two[0].mark.id === 'reply:2026-11-16' &&
+            quiet.length === 0 && again.length === 1 && again[0].title === '벤처인증 회신 · 다시 여쭤본 지 9일' && again[0].text.includes('다시 여쭤본 내용을 아직 확인하지 못해'),
+          [two.map((n) => [n.title, n.mark]), again.map((n) => [n.title, n.text])])
+        const none = [
+          replies(wRec(wsvc('venture', '2026-11-18'))),
+          replies(wRec(wsvc('venture', '2026-09-20'))),
+          replies(wRec(wsvc('venture', '2026-11-14'), {}, 'waiting')),
+          replies(wRec(wsvc('venture', '2026-11-14', 'in_progress'))),
+          replies(wRec(wsvc('venture', null))),
+          replies({ ...wRec(wsvc('venture', '2026-11-14')), docRequests: rec.docRequests }),
+        ].map((l) => l.length)
+        check('K53 D-997 띄우지 않는 것 — 6일째 · 60일 넘음 · 계약 전 업체 · 진행 중 · 기다린 날 모름 · 같은 날 서류 다시 부탁이 뜬 업체(한 업체에 보내 주세요 두 통 0)', none.every((n) => n === 0), none)
+        check("K53 D-997 보낸 기록 'reply:날짜' 는 업체 기록을 다시 읽어도 남는다", normalizeNotices({ 'reply:2026-11-14': '2026-11-20' }).notices?.['reply:2026-11-14'] === '2026-11-20')
+      }
       const before = { fees: [sf], fundingApplications: apps([{ executedAmount: 30_000_000, executedAt: '2026-11-10' }]) }
       const after = { fees: [sf], fundingApplications: two }
       check("K53 D-991 입금액을 적어 새로 받을 때가 된 돈 — 넘기 전 → 넘은 뒤는 그 돈 · 이미 넘어 있던 것 · 받은 돈 · 사람이 채운 돈은 0 · 알림 글 '성공보수 5,000,000원 — 받을 때가 됐어요'",

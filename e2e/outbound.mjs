@@ -425,6 +425,28 @@ await ctx.close()
   await c7.close()
 }
 
+// ---------------------------------------------------------------- D-997 회신 부탁 — 업무를 '회신 대기' 로 둔 지 7일 넘음 · [보냈어요] 뒤 빠짐 · 6일째는 없음
+{
+  const wait = (day) => ({ status: 'waiting_client', waitingSince: `${day}T03:00:00.000Z`, completedAt: null, startedAt: '2026-10-01T00:00:00.000Z', nextStep: '대표님 사업계획 확인 답 기다림', dueDate: '', note: '' })
+  const waitC = base('c_wait', '(주)회신대기', { representativeName: '한회신', services: { venture: wait('2026-11-14') } })
+  const freshC = base('c_fresh', '(주)엿새째', { services: { venture: wait('2026-11-18') } })
+  const { ctx: c9, page: p9 } = await open({ width: 1440, height: 900 }, [waitC, freshC])
+  await p9.getByTestId('today-notices-open').click()
+  const sheet9 = p9.getByTestId('notice-sheet')
+  await sheet9.waitFor()
+  const rows9 = sheet9.locator('[data-testid="notice-row"][data-kind="reply"]')
+  const title9 = (await rows9.first().getByTestId('notice-title').innerText().catch(() => '')).trim()
+  await rows9.first().getByTestId('notice-peek').click().catch(() => {})
+  const text9 = await rows9.first().getByTestId('notice-text').innerText().catch(() => '')
+  check("N19 D-997 회신 대기 10일째 업체 — 보낼 안내 '벤처인증 회신 · 10일째 기다림' · '한회신 대표님' · '벤처인증 진행을 위해 여쭤본 내용을 아직 받지 못해' · 업무 탭의 '다음 할 일'(내부 글) 0 · 6일째 업체는 없음",
+    (await rows9.count()) === 1 && (await rows9.first().getAttribute('data-client')) === 'c_wait' && title9 === '벤처인증 회신 · 10일째 기다림' && text9.includes('한회신 대표님') && text9.includes('벤처인증 진행을 위해 여쭤본 내용을 아직 받지 못해') && !text9.includes('사업계획 확인 답'), { n: await rows9.count(), title9, text9 })
+  await rows9.first().getByTestId('notice-sent').click()
+  await p9.waitForTimeout(800)
+  const rec9 = (await stored(p9)).find((c) => c.id === 'c_wait')
+  check("N20 D-997 [보냈어요] → 업체 기록 'reply:2026-11-14' · 그 줄 빠짐 · 업무 상태는 그대로(회신 대기)", rec9?.notices?.['reply:2026-11-14'] === '2026-11-24' && (await sheet9.locator('[data-testid="notice-row"][data-kind="reply"]').count()) === 0 && rec9?.services?.venture?.status === 'waiting_client', JSON.stringify({ notices: rec9?.notices }))
+  await c9.close()
+}
+
 check('O12 JS 오류 0', errs.length === 0, errs)
 await browser.close()
 console.log(`\noutbound: ${pass} passed, ${fail} failed`)

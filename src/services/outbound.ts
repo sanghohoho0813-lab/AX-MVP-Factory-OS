@@ -9,13 +9,14 @@
  *   - 첫 인사     상담 신청 링크로 들어온 잠재고객에게 아직 연락 전이면(D-658) → '상담 신청 감사합니다 · 통화 편한 시간'
  *   - 받았어요    부탁한 서류가 들어왔으면(이틀 안 · D-666) → '잘 받았습니다 · 받은 서류 · 아직 남은 서류(+ 올리기 주소)'
  *   - 완료 안내   맡은 업무를 끝냈으면(14일 안 · D-994) → '맡겨 주신 ○○ 일을 마무리했습니다 · 결과와 앞으로 챙길 것을 말씀드릴 때'
+ *   - 회신 부탁   업무를 '회신 대기' 로 둔 지 7일이 넘었으면(D-997) → '○○ 진행을 위해 여쭤본 내용을 아직 받지 못해 다시 연락드립니다'
  * 보내는 것은 사람이다 — 앱은 문구만 만든다(외부 발송 · 비용 0). [보냈어요] 를 누르면 업체 기록에 남고 목록에서 빠진다.
  *   약속 · 받을 돈은 `notices`(무엇을 · 언제 보냈나) · 서류는 그 요청의 '다시 부탁한 날'(withRequestResent — 서류함과 같은 기록).
  * 나중에 알림톡을 열면 같은 목록 · 같은 문구가 자동 발송으로 바뀐다(템플릿이 이 글).
  * 규칙 글이다 — AI 가 쓰지 않는다. 수수료(영업자 몫) · 업무 일기 · 내부 메모는 문구에 넣지 않는다.
  */
 import { contractStageOf, type ClientOpsRecord } from '../types/clientOps'
-import { SERVICES } from '../content/clientOpsCatalog'
+import { SERVICES, WAITING_TOO_LONG_DAYS } from '../content/clientOpsCatalog'
 import { localDateOf } from '../lib/appClock'
 import { addDaysLocal, friendlyDate, splitNextTime } from './clientOpsNextAction'
 import { openRequests, requestProgress, resendText, withRequestClosed, withRequestResent } from './docRequests'
@@ -23,7 +24,7 @@ import { uploadHintLines } from './uploadHint'
 import { autoMetOn, feeStateOf, fundingFactsOf, isConditional } from './feeStatus'
 import { withActivity } from './clientOpsActivity'
 
-export type NoticeKind = 'hello' | 'meet' | 'docs' | 'got' | 'fee' | 'done'
+export type NoticeKind = 'hello' | 'meet' | 'docs' | 'got' | 'fee' | 'done' | 'reply'
 
 /** 종류를 사람 말로 — 보낼 안내 판의 작은 머리 글 · 오늘 대화창 답의 꼬리표(D-670) */
 export const NOTICE_KIND_WORD: Record<NoticeKind, string> = {
@@ -33,6 +34,7 @@ export const NOTICE_KIND_WORD: Record<NoticeKind, string> = {
   got: '받았다고 알리기',
   fee: '입금 안내',
   done: '완료 안내',
+  reply: '회신 부탁',
 }
 
 export interface OutboundNotice {
@@ -362,6 +364,50 @@ function doneNotice(record: ClientOpsRecord, today: string, sender: string): Out
   }
 }
 
+/** D-997 고객 회신을 이만큼 넘게 기다린 업무는 여기 말고 확인함에서만(오래된 줄이 매일 쌓이지 않게) */
+export const REPLY_STALE_DAYS = 60
+
+/**
+ * D-997 회신 부탁 — 업무 탭에서 '회신 대기' 로 둔 업무가 7일 넘게 그대로면(확인함 '고객 회신을 n일째 기다리는 중' 과 같은 날 수) 다시 여쭤볼 문구 한 줄.
+ *   - 업체마다 한 줄(둘이면 '벤처인증 · 정책자금') · 열쇠 'reply:<가장 늦게 기다리기 시작한 날>' — 새로 회신 대기로 둔 업무가 생기면 다시
+ *   - [보냈어요] 뒤 7일 조용 · 그 뒤 아직이면 '○/○ 다시 여쭤본 … 아직' · 기다린 지 60일 넘으면 확인함에서만
+ *   - 무엇을 기다리는지는 쓰지 않는다(업무 탭 '다음 할 일' · 메모는 내부 글) — 업무 이름과 '여쭤본 내용' 까지만
+ *   - 같은 날 서류 다시 부탁 · 받았다고 알리기가 뜬 업체는 띄우지 않는다(한 업체에 '보내 주세요' 두 통 0)
+ * 업무 상태는 바꾸지 않는다(회신이 오면 사람이 업무 탭에서).
+ */
+function replyNotice(record: ClientOpsRecord, today: string, sender: string): OutboundNotice | null {
+  if (contractStageOf(record.status) === 'pre') return null
+  const waiting = Object.entries(record.services ?? {})
+    .filter(([, v]) => !!v && v.status === 'waiting_client' && !!v.waitingSince)
+    .map(([key, v]) => ({ key, day: localDateOf(v.waitingSince ?? null) }))
+    .filter((x) => DAY.test(x.day) && x.day <= today && daysBetween(x.day, today) >= WAITING_TOO_LONG_DAYS && daysBetween(x.day, today) <= REPLY_STALE_DAYS)
+    .sort((a, b) => a.day.localeCompare(b.day))
+  if (!waiting.length) return null
+  const latest = waiting[waiting.length - 1].day
+  const id = `reply:${latest}`
+  const sentAt = record.notices?.[id]
+  if (sentAt && DAY.test(sentAt) && daysBetween(sentAt, today) < FEE_QUIET_DAYS) return null
+  const names = [...new Set(waiting.map((x) => SERVICES.find((m) => m.key === x.key)?.shortLabel ?? '').filter(Boolean))].slice(0, 3)
+  const what = names.length ? `${names.join(' · ')} 진행을 위해` : '진행을 위해'
+  const waited = daysBetween(waiting[0].day, today)
+  const again = !!sentAt && DAY.test(sentAt)
+  const ask = again
+    ? `${friendlyDate(sentAt as string)} 다시 여쭤본 내용을 아직 확인하지 못해 연락드립니다. ${what} 필요한 부분이라, 편하실 때 알려 주시면 바로 이어서 진행하겠습니다.`
+    : `${what} 여쭤본 내용을 아직 받지 못해 다시 연락드립니다. 편하실 때 알려 주시면 바로 이어서 진행하겠습니다. 이미 보내셨다면 말씀해 주세요.`
+  return {
+    key: `${record.id}|${id}`,
+    kind: 'reply',
+    clientId: record.id,
+    companyName: record.companyName || '(이름 없음)',
+    title: again ? `${names.length ? names.join(' · ') : '업무'} 회신 · 다시 여쭤본 지 ${daysBetween(sentAt as string, today)}일` : `${names.length ? names.join(' · ') : '업무'} 회신 · ${waited}일째 기다림`,
+    text: [greet(record, sender), ask, '감사합니다.'].join('\n'),
+    phone: record.contactPhone ?? '',
+    mark: { type: 'notice', id },
+    // 서류 다시 부탁(3) 다음 · 오늘 돈(4) 앞 — 둘 다 고객을 기다리는 일
+    rank: 3.5,
+  }
+}
+
 function feeNotices(record: ClientOpsRecord, today: string, sender: string): OutboundNotice[] {
   const out: OutboundNotice[] = []
   const funding = fundingFactsOf(record.fundingApplications)
@@ -427,9 +473,13 @@ export function outboundNotices(clients: readonly ClientOpsRecord[], today: stri
     if (meet) out.push(meet)
     const got = gotNotices(c, today, sender)
     const gotReqs = new Set(got.map((g) => (g.mark.type === 'notice' ? g.mark.resendReqId ?? '' : '')).filter(Boolean))
-    out.push(...got, ...docsNotices(c, today, sender, gotReqs), ...feeNotices(c, today, sender))
+    const docs = docsNotices(c, today, sender, gotReqs)
+    out.push(...got, ...docs, ...feeNotices(c, today, sender))
     const done = doneNotice(c, today, sender)
     if (done) out.push(done)
+    // D-997 서류를 다시 부탁하거나 받았다고 알리는 날이면 회신 부탁은 그 글에 맡긴다
+    const reply = got.length || docs.length ? null : replyNotice(c, today, sender)
+    if (reply) out.push(reply)
   }
   return out.sort((a, b) => a.rank - b.rank || a.companyName.localeCompare(b.companyName, 'ko'))
 }
@@ -522,12 +572,12 @@ export function withNoticeSent(
   }
 }
 
-/** 저장된 값 다듬기(clientOpsService.normalizeClientOps) — 'meet:' · 'fee:' · 'hello:' · 'got:' · 'done:' 열쇠 · 날짜만 */
+/** 저장된 값 다듬기(clientOpsService.normalizeClientOps) — 'meet:' · 'fee:' · 'hello:' · 'got:' · 'done:' · 'reply:' 열쇠 · 날짜만 */
 export function normalizeNotices(value: unknown): { notices?: Record<string, string> } {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
   const out: Record<string, string> = {}
   for (const [k, v] of Object.entries(value as Record<string, unknown>).slice(-300)) {
-    if (!/^(meet|fee|hello|got|done):[^\s]{1,120}$/.test(k) || typeof v !== 'string' || !DAY.test(v)) continue
+    if (!/^(meet|fee|hello|got|done|reply):[^\s]{1,120}$/.test(k) || typeof v !== 'string' || !DAY.test(v)) continue
     out[k] = v
   }
   return Object.keys(out).length ? { notices: out } : {}
