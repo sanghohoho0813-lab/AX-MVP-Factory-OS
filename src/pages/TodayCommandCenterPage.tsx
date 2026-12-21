@@ -816,7 +816,7 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
     return true
   }
   // D-975 반응 남기기 창 — '먼저 제안할 것' 줄 · 확인 할 일을 눌렀을 때 뜨는 창이 같이 쓴다(저장 · 다시 읽기 · 알림은 위 journalMutate)
-  const pitchReply = usePitchReplySheet({ workspaceId, userId, clients, today, run: journalMutate })
+  const pitchReply = usePitchReplySheet({ workspaceId, userId, clients, today, run: journalMutate, onClientSaved: onNoticeSaved })
 
   const setEventStatus = async (event: CustomerEvent, status: CustomerEventStatus) => {
     try {

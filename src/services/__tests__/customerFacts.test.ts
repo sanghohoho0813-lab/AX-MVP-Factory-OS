@@ -14,6 +14,7 @@ import { readSiteReport } from '../siteReportDoc'
 import { normalizeClientOps, withCustomDocument, withDocument, withDocUploadLog, withoutCustomDocument } from '../clientOpsService'
 import { buildDecisions, undoDecision, withDecisionAnswer, isImportantFactKey } from '../decisions'
 import { doneClaimText, doneClaimsOf, feeStateOf, newDoneClaims } from '../feeStatus'
+import { withPitchStart } from '../pitchFollow'
 import { docUploadLogOf, batchOfLog, analyzeUploadedDocs } from '../docAutoAnalyze'
 import { companyNoAnchor, foreignDocOf } from '../foreignDoc'
 import { newestOf, otherCellSuggestion, withDedupedShelf } from '../docShelf'
@@ -511,6 +512,16 @@ const withCretop = (r: ClientOpsRecord): ClientOpsRecord => ({
     check('D-984 미리 고르기 — 일부만 겹치는 이름은 고르지 않음(연구소 ↔ 연구소 사후관리 · 정책자금 신청 ↔ 정책자금 · 자금 ↔ 정책자금) · 전체 이름이 같으면 고름 · 띄어쓰기는 하나로',
       pitchServiceMatch(['연구소'], [{ key: 'c1', label: '연구소 사후관리', shortLabel: '연구소 관리' }]).length === 0 && pitchServiceMatch(['정책자금 신청', '자금'], svc).length === 0 && pitchServiceMatch(['연구소 사후관리'], svc).join() === 'custom_lab2' && pitchServiceMatch(['연구소  설립 '], svc).join() === 'custom_lab', pitchServiceMatch(['연구소'], [{ key: 'c1', label: '연구소 사후관리', shortLabel: '연구소 관리' }]).join())
     check("D-984 비어 있는 '다음 단계' 칸에 넣는 글 — 금액 · 판정 0", PITCH_START_NEXT === '진행 준비 — 서류 · 일정 잡기')
+    // D-987 업체 화면 · 오늘 · 일정의 이어 하기 창이 같은 시작 함수 — 시작 전 · 진행 중(앞선 저장 실패)만 · 적어 둔 다음 단계는 덮지 않음 · 칸이 없으면 시작 전으로 · 다른 상태는 그대로
+    {
+      const base = normalizeClientOps({ id: 'd987', companyName: '시작상사', status: 'active' } as never)
+      const r0 = { ...base, services: { ...base.services, policyFund: { ...base.services.policyFund, status: 'not_started' as const, nextStep: '' }, venture: { ...base.services.venture, status: 'not_started' as const, nextStep: '서류 먼저' }, patent: { ...base.services.patent, status: 'done' as const } } } as ClientOpsRecord
+      const s1 = withPitchStart(r0, ['policyFund', 'venture', 'patent', 'custom_new'])
+      check('D-987 고른 칸 시작 — 정책자금 진행 중 + 빈 다음 단계에 진행 준비 · 벤처 적어 둔 다음 단계 그대로 · 끝난 특허는 그대로 · 칸 없던 항목은 시작 전으로 보고 시작 · 활동 기록',
+        s1.started.join() === 'policyFund,venture,custom_new' && s1.next.services.policyFund.status === 'in_progress' && s1.next.services.policyFund.nextStep === PITCH_START_NEXT && s1.next.services.venture.nextStep === '서류 먼저' && s1.next.services.patent.status === 'done' && s1.next.services['custom_new' as never]?.status === 'in_progress' && s1.next.activity.filter((a) => a.kind === 'service_status').length === 3, s1.started)
+      const s2 = withPitchStart(s1.next, ['policyFund'])
+      check('D-987 이미 진행 중인 칸(앞선 저장 실패로 화면만 바뀐 것)은 다시 저장할 수 있게 고른 칸으로 셈 · 활동 기록은 더 늘지 않음', s2.started.join() === 'policyFund' && s2.next.activity.length === s1.next.activity.length)
+    }
   }
   // D-215: 직원 수를 모르면 정책자금은 1~4명(소상공인)으로 계산된다 — 가정이라고 알리고 '좋음' 으로 단정하지 않는다
   const noEmp = { ...full, employeeCount: '' } as typeof full

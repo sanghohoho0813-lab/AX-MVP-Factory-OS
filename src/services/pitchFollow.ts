@@ -8,7 +8,9 @@
  *    '확인함' 은 언제나 사람이 누른 기록에서만 읽힌다.
  */
 import { createJournalEntry, listJournalFor, updateJournalEntry } from './journalService'
-import { CLOCK_SLACK_MS, PITCH_NEXT_KEY, PITCH_REPLY_KEY, isPitchFollow, openPitchFollows, pitchChecked, pitchFollowPlan, type PitchReply } from './pitchState'
+import { CLOCK_SLACK_MS, PITCH_NEXT_KEY, PITCH_REPLY_KEY, PITCH_START_NEXT, isPitchFollow, openPitchFollows, pitchChecked, pitchFollowPlan, type PitchReply } from './pitchState'
+import { defaultService, withService } from './clientOpsService'
+import type { ClientOpsRecord } from '../types/clientOps'
 
 /** 넣음 · 기한을 옮김 · 이미 있어 그대로(글만 고친 것 포함) · 넣지 못함 · 넣지 않음(팀장 화면 보기) */
 export type PitchFollowResult = { kind: 'added' | 'moved' | 'kept'; due: string } | { kind: 'failed' } | { kind: 'skipped' }
@@ -127,4 +129,23 @@ export function followNote(r: PitchFollowResult): string {
   if (r.kind === 'skipped') return ''
   const when = `${Number(r.due.slice(5, 7))}/${Number(r.due.slice(8, 10))}`
   return r.kind === 'added' ? ` · ${when} '전달 · 반응 확인' 을 할 일에 넣었어요` : r.kind === 'moved' ? ` · '전달 · 반응 확인' 할 일을 ${when} 로 옮겼어요` : ''
+}
+
+/**
+ * D-984 · D-987 '관심 있음' 뒤 고른 업무 칸을 '진행 중' 으로 — 업체 화면 · 오늘 · 일정의 이어 하기 창이 같은 함수를 쓴다.
+ *  - 시작 전 칸 · 이미 '진행 중' 인 칸(앞서 누른 저장이 실패해 화면만 바뀌었을 수 있다 — 다시 저장)만 · 그 사이 다른 상태가 된 칸은 건드리지 않는다
+ *  - 기록에 아직 칸이 없는 항목(나중에 만든 항목)은 시작 전으로 보고 시작 · 비어 있는 '다음 단계' 에만 PITCH_START_NEXT(적어 둔 것은 덮지 않는다)
+ *  - 업무 탭과 같은 `withService`(활동 기록 한 줄) · started = 실제로 손댄 칸
+ */
+export function withPitchStart(record: ClientOpsRecord, keys: readonly string[]): { next: ClientOpsRecord; started: string[] } {
+  let next = record
+  const started: string[] = []
+  for (const k of keys) {
+    if (!next.services[k]) next = { ...next, services: { ...next.services, [k]: defaultService() } }
+    const cur = next.services[k]
+    if (cur.status !== 'not_started' && cur.status !== 'in_progress') continue
+    next = withService(next, k, { status: 'in_progress', ...(cur.nextStep.trim() ? {} : { nextStep: PITCH_START_NEXT }) })
+    started.push(k)
+  }
+  return { next, started }
 }

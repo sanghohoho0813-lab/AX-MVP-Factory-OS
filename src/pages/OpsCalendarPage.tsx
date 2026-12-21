@@ -199,7 +199,7 @@ function CalendarContent({ workspaceId, userId }: { workspaceId: string | null; 
     return true
   }
   // D-975 확인 할 일(진단서 · 맞는 공고)을 눌렀을 때 — 들은 반응을 남기는 창(오늘 화면과 같은 훅 · 같은 저장 길)
-  const pitchReply = usePitchReplySheet({ workspaceId, userId, clients: records, today, run: mutate })
+  const pitchReply = usePitchReplySheet({ workspaceId, userId, clients: records, today, run: mutate, onClientSaved: (saved) => setRecords((rs) => rs.map((r) => (r.id === saved.id ? saved : r))) })
 
   /** D-150: 이번에 넣은 반복 할 일(실패 뒤 다시 누를 때 건너뛰려고) */
   const savedTodoKeys = useRef(new Set<string>())

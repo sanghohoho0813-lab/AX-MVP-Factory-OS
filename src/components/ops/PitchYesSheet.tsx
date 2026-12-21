@@ -24,6 +24,7 @@ export function PitchYesSheet({
   services,
   preselect,
   requests,
+  onOpenClient,
   onStart,
   onClose,
 }: {
@@ -36,6 +37,8 @@ export function PitchYesSheet({
   preselect: readonly string[]
   /** 서류 요청 문구를 열 제안(받을 서류가 있는 것만) */
   requests: readonly PitchYesRequest[]
+  /** D-987 오늘 · 일정에서 연 창 — 맞춤 추천(받을 서류 문구)이 여기 없으니 업체 화면으로 가는 단추 하나 */
+  onOpenClient?: () => void
   /** 고른 칸을 '진행 중' 으로 — 됐으면 true(창을 닫는다) */
   onStart: (keys: string[]) => Promise<boolean>
   onClose: () => void
@@ -108,6 +111,21 @@ export function PitchYesSheet({
                 ? '계약이 끝난 업체예요 — 다시 계약하면 그때 업무를 시작해요.'
                 : '업무는 계약하면 영업 관리 [계약 완료] 창에서 시작해요.'}
           </p>
+        )}
+        {onOpenClient && (
+          <div className="flex flex-wrap items-center gap-2" data-testid="pitch-yes-open-client">
+            <span className="t-sub break-keep text-slate-600">받을 서류 요청 문구는 업체 화면 맞춤 추천에서</span>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                onClose()
+                onOpenClient()
+              }}
+              data-testid="pitch-yes-open-client-btn"
+            >
+              업체 화면 열기
+            </Button>
+          </div>
         )}
         {requests.length > 0 && (
           <div className="flex flex-col gap-1.5">

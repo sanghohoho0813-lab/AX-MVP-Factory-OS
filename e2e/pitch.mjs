@@ -221,6 +221,31 @@ const next3 = await keyed('pitch:next', target)
 const tomorrow = addDays(today, 1)
 check("P14b 저장 — 확인 할 일 끝(끝낸 때 남음) · 알림 '반응을 기록했어요 — 관심 있음 · ○/○ 할 일에 넣었어요' · 줄에서 내려가고 '확인을 마친 곳 1'", f3.length === 1 && f3[0].completed === true && !!(f3[0].completedAt ?? f3[0].completed_at) && t2.includes(`반응을 기록했어요 — 관심 있음 · ${md(tomorrow)} 할 일에 넣었어요`) && !doneRows.some((r) => r.id === target) && rest2.startsWith('확인을 마친 곳 1') && (await page.getByTestId('pitch-reply-sheet').count()) === 0, { t2, rest2, doneRows })
 check("P14c 반응은 업무 일기 메모 한 줄('맞춤 진단서 반응 — 관심 있음 · 제안: … · 들은 말: …' · 금액 0) · 다음 할 일 한 줄(그 업체 · 내일 · 열림)", notes3.length === 1 && (notes3[0].entryType ?? notes3[0].entry_type) === 'note' && /^맞춤 진단서 반응 — 관심 있음 · 제안: .+ · 들은 말: 결산 끝나고 1월에 바로 진행하자고 하심$/.test(notes3[0].content) && !/\d\s*(?:만|억)\s*원/.test(notes3[0].content) && next3.length === 1 && (next3[0].entryType ?? next3[0].entry_type) === 'follow_up' && (next3[0].dueDate ?? next3[0].due_date) === tomorrow && next3[0].completed !== true && next3[0].content === nextText, { notes3: notes3.map((e) => e.content), next3: next3.map((e) => [e.content, e.dueDate]) })
+// D-987 오늘 화면에서 남긴 '관심 있음' 도 업체 화면과 같은 이어 하기 창 — 계약 중인 업체 · 시작 전인 업무 · 서류 문구는 업체 화면으로
+{
+  const ys = page.getByTestId('pitch-yes-sheet')
+  await ys.waitFor({ timeout: 5000 }).catch(() => {})
+  const recT = await page.evaluate((id) => JSON.parse(localStorage.getItem('axmvp.v1.operations_clients') || '[]').find((x) => x.id === id), target)
+  const yChips = await page.getByTestId('pitch-yes-service').evaluateAll((els) => els.map((e) => ({ key: e.getAttribute('data-key'), on: e.getAttribute('aria-pressed') === 'true' })))
+  const notYet = Object.entries(recT.services).filter(([, v]) => v.status === 'not_started').map(([k]) => k)
+  check("P14i 오늘 화면 '관심 있음' 저장 뒤 — 같은 이어 하기 창 · 시작 전인 업무만 칩 · 서류 문구 단추 대신 [업체 화면 열기] 한 줄", (await ys.count()) === 1 && yChips.length > 0 && yChips.every((c) => notYet.includes(c.key)) && (await page.getByTestId('pitch-yes-open-client').count()) === 1 && (await page.getByTestId('pitch-yes-request').count()) === 0, { yChips, notYet })
+  await shot(ys, '4c-yes-sheet-today-1440')
+  const pick = yChips.find((c) => c.on)?.key ?? yChips[0]?.key
+  if (pick && !yChips.some((c) => c.on)) await page.locator(`[data-testid="pitch-yes-service"][data-key="${pick}"]`).click()
+  await page.getByTestId('pitch-yes-start').click()
+  await page.waitForTimeout(1000)
+  const tY = await toastText()
+  const recY = await page.evaluate((id) => JSON.parse(localStorage.getItem('axmvp.v1.operations_clients') || '[]').find((x) => x.id === id), target)
+  const othersSame = Object.keys(recT.services).filter((k) => k !== pick).every((k) => recY.services[k].status === recT.services[k].status)
+  check("P14j [업무 1개 시작](오늘 화면) → 그 칸만 '진행 중' · 다른 칸 그대로 · 알림 '… 시작했어요 — 업체 업무 탭' · 창 닫힘", recY.services[pick]?.status === 'in_progress' && othersSame && tY.includes("'진행 중' 으로 시작했어요") && (await ys.count()) === 0, { pick, st: recY.services[pick], tY })
+  // 뒤의 업체 화면 시험(P24)이 같은 업체의 시작 전 업무로 다시 보게 — 그 칸만 시작 전으로 되돌린다(시험 자료)
+  await page.evaluate(({ id, key, prev }) => {
+    const cs = JSON.parse(localStorage.getItem('axmvp.v1.operations_clients') || '[]')
+    const r = cs.find((x) => x.id === id)
+    if (r && key) r.services[key] = prev
+    localStorage.setItem('axmvp.v1.operations_clients', JSON.stringify(cs))
+  }, { id: target, key: pick, prev: recT.services[pick] })
+}
 {
   await page.goto(`${BASE}/ops/clients/${target}?tab=smart`, { waitUntil: 'networkidle' })
   await page.getByTestId('top-picks').waitFor({ timeout: 10000 })

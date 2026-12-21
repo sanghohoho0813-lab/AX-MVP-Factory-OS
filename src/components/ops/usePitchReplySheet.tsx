@@ -7,13 +7,18 @@
  *  - 대표가 팀장 화면을 볼 때는 열지 않는다(대표 이름의 기록을 팀장 작업공간에 만들지 않는다).
  */
 import { useCallback, useState, type ReactNode } from 'react'
-import type { ClientOpsRecord } from '../../types/clientOps'
+import { useNavigate } from 'react-router-dom'
+import { contractStageOf, type ClientOpsRecord } from '../../types/clientOps'
 import type { JournalEntry } from '../../types/bridge'
-import { GRANT_FOLLOW_KEY, PITCH_FOLLOW_KEY, grantFollowNames, pitchDidOf, pitchFollowText, pitchReplyDone, pitchReplyText } from '../../services/pitchState'
-import { recordPitchReply } from '../../services/pitchFollow'
+import { GRANT_FOLLOW_KEY, PITCH_FOLLOW_KEY, grantFollowNames, pitchDidOf, pitchFollowText, pitchReplyDone, pitchReplyText, pitchServiceMatch } from '../../services/pitchState'
+import { recordPitchReply, withPitchStart } from '../../services/pitchFollow'
+import { listClients, saveClient } from '../../services/clientOpsService'
+import { startableServices } from '../../content/clientOpsCatalog'
+import { useToast } from '../ui/toastContext'
 import { useViewingPilot } from '../../auth/osAccess'
 import { useCustomerAudience } from '../../config/customerAudience'
 import { PitchReplySheet } from './PitchReplySheet'
+import { PitchYesSheet } from './PitchYesSheet'
 
 interface ReplyTarget {
   clientId: string
@@ -33,6 +38,8 @@ export function usePitchReplySheet(o: {
   today: string
   /** 저장 · 다시 읽기 · 알림을 맡는 그 화면의 길 — 됐으면 true(오늘 화면 journalMutate · 일정 화면 mutate) */
   run: (fn: () => Promise<unknown>, done: string) => Promise<boolean>
+  /** D-987 '관심 있음' 뒤 업무를 시작하면 저장된 업체 기록 — 그 화면의 업체 목록을 바꾼다 */
+  onClientSaved?: (saved: ClientOpsRecord) => void
 }): {
   /** 이 화면에서 반응을 남길 수 있나(팀장 화면 보기에서는 false) */
   enabled: boolean
@@ -43,11 +50,15 @@ export function usePitchReplySheet(o: {
   openTodo: (entry: JournalEntry) => void
   sheet: ReactNode
 } {
-  const { workspaceId, userId, clients, today, run } = o
+  const { workspaceId, userId, clients, today, run, onClientSaved } = o
+  const navigate = useNavigate()
+  const { showToast } = useToast()
   // 팀장 화면 보기 · 구독 고객 계정에서는 열지 않는다(고객 계정에는 제안 확인 할 일이 생길 길이 없지만 여기서도 한 번 더 막는다)
   const customer = useCustomerAudience()
   const enabled = useViewingPilot() === null && !customer
   const [target, setTarget] = useState<ReplyTarget | null>(null)
+  // D-987 '관심 있음' 을 남긴 진단서 — 업체 화면(D-984)과 같은 이어 하기 창(계약 중인 업체 · 시작 전인 업무가 있을 때만)
+  const [yes, setYes] = useState<{ clientId: string; companyName: string; picks: string[] } | null>(null)
 
   const diagTarget = useCallback(
     (clientId: string, did?: string): ReplyTarget | null => {
@@ -103,8 +114,9 @@ export function usePitchReplySheet(o: {
       today={today}
       kind={target.kind}
       onClose={() => setTarget(null)}
-      onSave={(choice) =>
-        run(
+      onSave={async (choice) => {
+        const t = target
+        const ok = await run(
           () =>
             recordPitchReply({
               workspaceId,
@@ -120,9 +132,64 @@ export function usePitchReplySheet(o: {
             }),
           pitchReplyDone(choice.reply, choice.next),
         )
-      }
+        if (ok && choice.reply === 'yes' && t.kind === 'diag') {
+          const rec = clients.find((c) => c.id === t.clientId)
+          if (rec && contractStageOf(rec.status) === 'signed' && startableServices(rec.services, 'work').length > 0) setYes({ clientId: t.clientId, companyName: t.companyName, picks: [...t.picks] })
+        }
+        return ok
+      }}
     />
   ) : null
 
-  return { enabled, openDiag, canReplyTodo, openTodo, sheet }
+  // 연 때의 기록으로 목록을 만든다(창이 열린 동안 칩이 바뀌지 않게 — 창 안에서 한 번 더 고정)
+  const yesRec = yes ? clients.find((c) => c.id === yes.clientId) : undefined
+  const yesServices = yesRec ? startableServices(yesRec.services, 'work').map((s) => ({ key: s.key, label: s.label, shortLabel: s.shortLabel })) : []
+  const yesSheet =
+    yes && yesRec ? (
+      <PitchYesSheet
+        companyName={yes.companyName}
+        stage={contractStageOf(yesRec.status)}
+        services={yesServices}
+        preselect={pitchServiceMatch(yes.picks, yesServices)}
+        requests={[]}
+        onOpenClient={() => navigate(`/ops/clients/${yes.clientId}?tab=smart`)}
+        onClose={() => setYes(null)}
+        onStart={async (keys) => {
+          // 저장 직전에 새로 읽는다(다른 창 · 다른 기기에서 고친 것을 덮지 않게 — 오늘 대화창 업체 기록과 같은 길)
+          try {
+            const fresh = (await listClients(workspaceId).catch(() => null))?.find((c) => c.id === yes.clientId) ?? yesRec
+            if (contractStageOf(fresh.status) !== 'signed') {
+              showToast('계약 단계가 바뀌었어요 — 업체 화면에서 보세요')
+              return true
+            }
+            const { next, started } = withPitchStart(fresh, keys)
+            if (started.length === 0) {
+              showToast('고른 업무가 그사이 바뀌었어요 — 업무 탭에서 보세요')
+              return true
+            }
+            const saved = await saveClient(next)
+            onClientSaved?.(saved)
+            const names = started.map((k) => yesServices.find((s) => s.key === k)?.shortLabel ?? k)
+            showToast(`${names.join(' · ')} 업무를 '진행 중' 으로 시작했어요 — 업체 업무 탭`, { label: '업무 탭', onClick: () => navigate(`/ops/clients/${yes.clientId}?tab=work`) })
+            return true
+          } catch (cause) {
+            showToast(cause instanceof Error ? `${cause.message} — 업무를 시작하지 못했어요. 다시 눌러 주세요` : '업무를 시작하지 못했어요 — 다시 눌러 주세요')
+            return false
+          }
+        }}
+      />
+    ) : null
+
+  return {
+    enabled,
+    openDiag,
+    canReplyTodo,
+    openTodo,
+    sheet: (
+      <>
+        {sheet}
+        {yesSheet}
+      </>
+    ),
+  }
 }

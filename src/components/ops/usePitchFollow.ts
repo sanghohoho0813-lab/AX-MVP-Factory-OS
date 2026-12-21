@@ -11,10 +11,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { contractStageOf, type ClientOpsRecord, type ContractStage, type DiagnosisGiven } from '../../types/clientOps'
 import type { JournalEntry } from '../../types/bridge'
 import { listJournalFor } from '../../services/journalService'
-import { PITCH_FOLLOW_KEY, PITCH_REPLY_KEY, PITCH_START_NEXT, pitchFollowText, pitchReplyDone, pitchReplyHistory, pitchReplyLine, pitchReplyText, pitchServiceMatch, pitchStateOf, type PitchState } from '../../services/pitchState'
+import { PITCH_FOLLOW_KEY, PITCH_REPLY_KEY, pitchFollowText, pitchReplyDone, pitchReplyHistory, pitchReplyLine, pitchReplyText, pitchServiceMatch, pitchStateOf, type PitchState } from '../../services/pitchState'
 import { startableServices } from '../../content/clientOpsCatalog'
-import { defaultService, withService } from '../../services/clientOpsService'
-import { ensureFollowTodo, recordPitchReply, type PitchFollowResult } from '../../services/pitchFollow'
+import { ensureFollowTodo, recordPitchReply, withPitchStart, type PitchFollowResult } from '../../services/pitchFollow'
 import type { PitchReplyChoice } from './PitchReplySheet'
 import { useToast } from '../ui/toastContext'
 import { errorText } from '../../lib/errorText'
@@ -202,17 +201,8 @@ export function usePitchFollow(opts: {
       preselect: (picks) => pitchServiceMatch(picks, services),
       start: async (keys) => {
         if (stage !== 'signed') return false
-        let next = record
-        const names: string[] = []
-        for (const k of keys) {
-          // 업무 탭에 있지만 이 업체 기록에는 아직 칸이 없는 항목(나중에 만든 항목) — 시작 전 칸으로 보고 시작한다
-          if (!next.services[k]) next = { ...next, services: { ...next.services, [k]: defaultService() } }
-          const cur = next.services[k]
-          // 시작 전 · 이미 '진행 중'(앞서 누른 저장이 실패해 화면만 바뀌어 있을 수 있다 — 다시 저장해 서버도 '진행 중' 으로) 만 · 그 사이 다른 상태가 된 칸은 건드리지 않는다
-          if (cur.status !== 'not_started' && cur.status !== 'in_progress') continue
-          next = withService(next, k, { status: 'in_progress', ...(cur.nextStep.trim() ? {} : { nextStep: PITCH_START_NEXT }) })
-          names.push(services.find((s) => s.key === k)?.shortLabel ?? k)
-        }
+        const { next, started } = withPitchStart(record, keys)
+        const names = started.map((k) => services.find((s) => s.key === k)?.shortLabel ?? k)
         if (names.length === 0) {
           showToast('고른 업무가 그사이 바뀌었어요 — 업무 탭에서 보세요')
           return true
