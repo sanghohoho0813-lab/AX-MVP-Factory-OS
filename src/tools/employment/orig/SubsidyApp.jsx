@@ -20,6 +20,8 @@ import { normBirthCell, SIX_DIGIT_BIRTH_HEADER } from "../lib/birthCell"; // [D-
 import { parseBulkPaste as parseExcelData, makeCompanyFinder } from "../lib/excelImport";
 import { escHtml, escDeep } from "../lib/htmlEscape";
 import { hireWindowOf, hireWindowBlocks, enrollWindowOf, enrollBadgeText, enrollSpanText } from "../lib/hireWindow";
+import { roundDate, leaveRegisterRounds } from "../lib/schedule"; // [D-992] 회차에 적힌 날(끝날과 함께 등록한 육아 회차) · 없으면 입사일 + 개월
+import { leaveRoundPlan } from "../lib/leaveRounds";
 import { claimDeadlineOf } from "../lib/claimRules"; // 지원금별 신청기한 · 감원 제한 한 표(공식 문서 확인) // [D-137] 입사일로 본 신청 기한 · [D-138] 등록 직원 참여신청 기한
 
 // ── 상수 ──────────────────────────────────────────────────
@@ -770,7 +772,7 @@ function EligChk(props){ var bd=props.bd,gen=props.gen,mil=props.mil,ec=props.ec
 
 function BulkUpload(props){ var programs=props.programs,onUpload=props.onUpload; var st1=useState(false),st2=useState(""),st3=useState([]),st4=useState(""); function parseData(){if(!st2[0].trim()){st4[1]("데이터를 붙여넣어 주세요");return;}var parsed=parseExcelData(st2[0],programs);if(parsed.length===0){st4[1]("유효한 데이터가 없습니다.");return;}st3[1](parsed);st4[1]("");} function doUpload(){if(st3[0].length===0)return;var n=st3[0].length;var r=onUpload(st3[0])||{added:n,skipped:[]};st1[1](false);st2[1]("");st3[1]([]);toast(r.added+"명이 등록되었습니다."+(r.skipped.length?" 이미 있는 "+r.skipped.length+"명("+r.skipped.slice(0,3).join(", ")+(r.skipped.length>3?" 외":"")+")은 건너뛰었습니다.":""),r.added?"success":"info");} function copyTemplate(){navigator.clipboard.writeText(makeExcelTemplate());toast("엑셀 양식이 복사되었습니다.","success");} return(<React.Fragment><button style={btnSm} onClick={function(){st1[1](true);st2[1]("");st3[1]([]);st4[1]("");}}>📥 일괄등록</button><Modal open={st1[0]} onClose={function(){st1[1](false);}} title="📥 직원 일괄 등록" width={600}><div style={{display:"grid",gap:16}}><div style={{padding:14,background:"var(--color-brand-50)",borderRadius:10,border:"1px solid var(--color-brand-200)"}}><div style={{fontSize:14,fontWeight:700,color:"var(--color-brand-600)",marginBottom:8}}>Step 1. 양식 복사</div><button style={btnSm} onClick={copyTemplate}>📋 양식 복사</button></div><div style={{padding:14,background:"#F8FAFC",borderRadius:10,border:"1px solid #E2E8F0"}}><div style={{fontSize:14,fontWeight:700,color:"#475569",marginBottom:8}}>Step 2. 데이터 붙여넣기</div><textarea style={Object.assign({},inp,{height:110,resize:"none",fontFamily:"var(--font-mono)",fontSize:11})} value={st2[0]} onChange={function(e){st2[1](e.target.value);st3[1]([]);}} placeholder={"이름\t주민번호앞7자리\t입사일\t연락처\t이메일\t지원금ID"}/>{st4[0]&&<p style={{fontSize:12,color:"#DC2626",marginTop:4}}>{st4[0]}</p>}<button style={Object.assign({},btnP,{marginTop:8})} onClick={parseData}>데이터 확인</button></div>{st3[0].length>0&&(<div style={{padding:14,background:"#F8FAFC",borderRadius:10,border:"1px solid #E2E8F0"}}><div style={{fontSize:14,fontWeight:700,color:"#475569",marginBottom:8}}>Step 3. 확인 및 등록 ({st3[0].length}명)</div><div style={{maxHeight:150,overflow:"auto",marginBottom:8}}>{st3[0].map(function(row,i){return(<div key={i} style={{fontSize:11,padding:"4px 0",borderBottom:"1px solid #F1F5F9"}}>{row.name} · {row.birthDate||"생년월일 모름"} · {row.startDate||"입사일 확인"} · {row.phone}</div>);})}</div><button style={Object.assign({},btnP,{width:"100%"})} onClick={doUpload}>✅ {st3[0].length}명 등록하기</button></div>)}</div></Modal></React.Fragment>); }
 
-function PDFReport(props){ var company=props.company,employees=props.employees,programs=props.programs,profile=props.profile; var st1=useState(false); var rd=useMemo(function(){ var emps=employees.filter(function(e){return e.companyId===company.id&&e.status!=="resigned";}); var totalReceived=emps.reduce(function(s,e){return s+(e.rounds||[]).reduce(function(ss,r){return ss+(r.isPaid?r.received||0:0);},0);},0); var totalExpected=emps.reduce(function(s,e){return s+(e.totalExpected||0);},0); var upcoming=[]; emps.forEach(function(e){var p=programs[e.programId];if(!e.startDate||!p)return;(e.rounds||[]).forEach(function(r){if(r.isPaid)return;var ed=addMo(e.startDate,r.month);var dd=getDday(ed);if(dd!==null&&dd>=0&&dd<=90)upcoming.push({empName:e.name,roundLabel:r.label,eligDate:ed,dday:dd,amount:r.expectedAmount||r.amount||0});});}); upcoming.sort(function(a,b){return a.dday-b.dday;}); return{empCount:emps.length,totalExpected:totalExpected,totalReceived:totalReceived,remaining:totalExpected-totalReceived,upcomingRounds:upcoming.slice(0,10),employees:emps}; },[company,employees,programs]);
+function PDFReport(props){ var company=props.company,employees=props.employees,programs=props.programs,profile=props.profile; var st1=useState(false); var rd=useMemo(function(){ var emps=employees.filter(function(e){return e.companyId===company.id&&e.status!=="resigned";}); var totalReceived=emps.reduce(function(s,e){return s+(e.rounds||[]).reduce(function(ss,r){return ss+(r.isPaid?r.received||0:0);},0);},0); var totalExpected=emps.reduce(function(s,e){return s+(e.totalExpected||0);},0); var upcoming=[]; emps.forEach(function(e){var p=programs[e.programId];if(!e.startDate||!p)return;(e.rounds||[]).forEach(function(r){if(r.isPaid)return;var ed=roundDate(e.startDate,r);var dd=getDday(ed);if(dd!==null&&dd>=0&&dd<=90)upcoming.push({empName:e.name,roundLabel:r.label,eligDate:ed,dday:dd,amount:r.expectedAmount||r.amount||0});});}); upcoming.sort(function(a,b){return a.dday-b.dday;}); return{empCount:emps.length,totalExpected:totalExpected,totalReceived:totalReceived,remaining:totalExpected-totalReceived,upcomingRounds:upcoming.slice(0,10),employees:emps}; },[company,employees,programs]);
   function generatePDF(){ var cl=company.corpType==="법인"?(company.juPosition==="앞"?"(주)"+company.name:company.name+"(주)"):company.name; var today=new Date(); var rd2=today.getFullYear()+"년 "+(today.getMonth()+1)+"월 "+today.getDate()+"일"; var html='<!DOCTYPE html><html><head><meta charset="UTF-8"><title>'+escHtml(cl)+' 고용지원금 현황</title><style>body{font-family:"Noto Sans KR Variable","Noto Sans KR","Apple SD Gothic Neo","Malgun Gothic",sans-serif;padding:40px;max-width:800px;margin:0 auto;color:#1E293B}h1{font-size:24px;border-bottom:3px solid #2563EB;padding-bottom:10px;margin-bottom:20px}h2{font-size:16px;color:#2563EB;margin-top:30px}.summary{display:grid;grid-template-columns:repeat(3,1fr);gap:15px;margin-bottom:30px}.sc{background:#F8FAFC;border-radius:8px;padding:15px;text-align:center}.sc .l{font-size:12px;color:#64748B}.sc .v{font-size:24px;font-weight:700;color:#2563EB}table{width:100%;border-collapse:collapse}th,td{border:1px solid #E2E8F0;padding:8px 12px;text-align:left;font-size:13px}th{background:#F8FAFC}@media print{body{padding:20px}}</style></head><body>'; html+='<h1>📋 '+escHtml(cl)+' 고용지원금 현황</h1><p style="color:#64748B;font-size:13px">작성일: '+rd2+' | 작성자: '+escHtml(profile.display_name||"")+" "+escHtml(profile.title||"")+'</p>'; html+='<div class="summary"><div class="sc"><div class="l">대상자</div><div class="v">'+rd.empCount+'명</div></div><div class="sc"><div class="l">수령완료</div><div class="v">'+fMan(rd.totalReceived)+'</div></div><div class="sc"><div class="l">수령예정</div><div class="v">'+fMan(rd.remaining)+'</div></div></div>'; if(rd.upcomingRounds.length>0){html+='<h2>🔔 향후 90일 내 신청 예정</h2><table><tr><th>직원</th><th>회차</th><th>신청가능일</th><th>D-Day</th><th>예상금액</th></tr>';rd.upcomingRounds.forEach(function(r){html+='<tr><td>'+escHtml(r.empName)+'</td><td>'+escHtml(r.roundLabel)+'</td><td>'+fD(r.eligDate)+'</td><td>D-'+r.dday+'</td><td>'+fMan(r.amount)+'</td></tr>';});html+='</table>';} html+='<h2>👤 직원별 현황</h2><table><tr><th>이름</th><th>지원금</th><th>상태</th><th>입사일</th><th>수령액</th></tr>';rd.employees.forEach(function(e){var p2=programs[e.programId];var s2=STS.find(function(s){return s.key===e.status;});var rcv=(e.rounds||[]).reduce(function(s,r){return s+(r.isPaid?r.received||0:0);},0);html+='<tr><td>'+escHtml(e.name)+'</td><td>'+escHtml(p2?p2.name:"")+'</td><td>'+(s2?s2.label:"")+'</td><td>'+escHtml(e.startDate||"-")+'</td><td>'+fMan(rcv)+'</td></tr>';});html+='</table>'; html+='<div style="margin-top:40px;padding-top:20px;border-top:1px solid #E2E8F0;text-align:center;font-size:12px;color:#64748B">고용지원금 매니저 Pro에서 자동 생성 · 신청 전 최신 공고 확인 필요</div></body></html>'; var blob=new Blob([themeHtml(html)],{type:"text/html;charset=utf-8"});var url=URL.createObjectURL(blob);var a=document.createElement("a");a.href=url;a.download=cl+"_고용지원금_"+toYMD(today)+".html";a.click();URL.revokeObjectURL(url);st1[1](false); if(props.onLog)props.onLog(company.id,"내부 관리 보고서 출력","기타"); toast("내부 보고서가 생성되었습니다.","success"); }
   return(<React.Fragment><button className="prog-tap" style={Object.assign({},btnSm,{background:"#fff",color:"#475569",border:"1px solid #E2E8F0"})} onClick={function(){st1[1](true);}}>📄 내부 보고서</button><Modal open={st1[0]} onClose={function(){st1[1](false);}} title="📄 내부 관리 보고서" width={480}><div style={{textAlign:"center",padding:"20px 0"}}><div style={{fontSize:48,marginBottom:16}}>📄</div><h3 style={{margin:"0 0 8px",fontSize:18,fontWeight:700}}>{company.name}</h3><p style={{color:"#64748B",fontSize:13,marginBottom:24}}>대상자 {rd.empCount}명 | 수령완료 {fMan(rd.totalReceived)}</p><button style={Object.assign({},btnP,{padding:"14px 40px",fontSize:15})} onClick={generatePDF}>📥 HTML 보고서 다운로드</button><p style={{fontSize:11,color:"#94A3B8",marginTop:12}}>브라우저에서 열어 인쇄(Ctrl+P)하면 PDF로 저장됩니다</p><div style={{marginTop:10,padding:"8px 12px",background:"#D1FAE5",borderRadius:8,fontSize:12,color:"#065F46",textAlign:"left"}}>💡 <strong>영업 팁:</strong> 보고서를 고객사 담당자에게 정기 공유하면 재계약률·추가 의뢰 확률이 높아집니다!</div></div></Modal></React.Fragment>); }
 
@@ -855,7 +857,7 @@ function AgencyReport(props){
       // 회차별 기한
       (e.rounds||[]).forEach(function(r){
         if(r.isPaid||!e.startDate)return;
-        var ed=addMo(e.startDate,r.month); var dd=getDday(ed); if(dd===null)return;
+        var ed=roundDate(e.startDate,r); var dd=getDday(ed); if(dd===null)return;
         var amt=r.expectedAmount||r.amount||0;
         if(dd<0){overdue.push({empName:e.name,prog:pname,roundLabel:r.label,eligDate:ed,dday:dd,amount:amt});bp.delay++;
           riskItems.push({empName:e.name,prog:pname,status:statusLabel,problem:"신청기한 "+Math.abs(dd)+"일 지연",impact:amt,action:"보완서류 확인 후 즉시 신청"});
@@ -868,7 +870,7 @@ function AgencyReport(props){
       });
       // 서류 미제출로 신청 지연 가능
       if(empMissing.length>0){
-        var hasNear=(e.rounds||[]).some(function(r){if(r.isPaid||!e.startDate)return false;var dd=getDday(addMo(e.startDate,r.month));return dd!==null&&dd<=90;});
+        var hasNear=(e.rounds||[]).some(function(r){if(r.isPaid||!e.startDate)return false;var dd=getDday(roundDate(e.startDate,r));return dd!==null&&dd<=90;});
         if(hasNear)riskItems.push({empName:e.name,prog:pname,status:statusLabel,problem:"미제출 서류 "+empMissing.length+"건으로 신청 지연 가능",impact:0,action:"서류 요청: "+empMissing.slice(0,3).join("·")+(empMissing.length>3?" 외":"")});
       }
     });
@@ -1280,7 +1282,7 @@ function DdayAlerts(props){
       if(!emp.startDate||!program)return;
       (emp.rounds||[]).forEach(function(r,ri){
         if(r.isPaid)return;
-        var dday=getDday(addMo(emp.startDate,r.month));
+        var dday=getDday(roundDate(emp.startDate,r));
         if(dday===null||dday>ddayLimit)return;
         // 승인·지급중 상태에서 기한 도래 → 입금 확인 업무, 그 외 → 신청 업무
         var paying=emp.status==="approved"||emp.status==="inprogress";
@@ -1361,9 +1363,9 @@ function MonthlyReport(props){ var st1=useState(new Date().getFullYear()); var d
 
 function CompanyRanking(props){ var ranking=useMemo(function(){return props.companies.map(function(c){var emps=props.employees.filter(function(e){return e.companyId===c.id;});var total=emps.reduce(function(s,e){return s+(e.rounds||[]).reduce(function(ss,r){return ss+(r.isPaid?r.received||0:0);},0);},0);return{id:c.id,name:c.name,total:total,empCount:emps.filter(function(e){return e.status!=="resigned";}).length};}).sort(function(a,b){return b.total-a.total;}).slice(0,5);},[props.companies,props.employees]); if(ranking.length===0)return null; return(<Card style={{padding:16,marginBottom:16}}><h4 style={{margin:"0 0 12px",fontSize:"var(--fs-name)",fontWeight:700}}>🏆 업체별 수령 순위</h4>{ranking.map(function(r,i){var medal=i===0?"🥇":i===1?"🥈":i===2?"🥉":(i+1)+""; return(<div key={r.id} style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"9px 10px",marginBottom:4,borderRadius:6,background:"#FAFBFC",cursor:"pointer",fontSize:"var(--fs-row)"}} onClick={function(){props.goCompany(r.id);}}><div style={{display:"flex",alignItems:"center",gap:8}}><span>{medal}</span><div><div style={{fontWeight:700,fontSize:"var(--fs-name)"}}>{r.name}</div><div style={{fontSize:"var(--fs-meta)",color:"#64748B"}}>{r.empCount}명</div></div></div><div style={{fontWeight:700,color:"#059669"}}>{fMan(r.total)}</div></div>);})}</Card>); }
 
-function PendingPaymentsList(props){ var employees=props.employees,programs=props.programs; var pendingList=useMemo(function(){var list=[];employees.forEach(function(emp){if(emp.status==="resigned"||emp.status==="completed")return;/* [D-211] 고른 업체 직원만 — 예전에는 모든 업체 직원을 셌다 */if(props.selectedCompanyId&&props.selectedCompanyId!=="all"&&String(emp.companyId)!==String(props.selectedCompanyId))return;var program=programs[emp.programId];if(!program)return;var paidCount=0,totalRounds=(emp.rounds||[]).length,remainingAmount=0,nextEligDate=null;(emp.rounds||[]).forEach(function(r){if(r.isPaid){paidCount++;}else{remainingAmount+=r.expectedAmount||r.amount||0;var ed=emp.startDate?addMo(emp.startDate,r.month):null;if(ed&&(!nextEligDate||ed<nextEligDate)){nextEligDate=ed;}}});if(paidCount<totalRounds&&totalRounds>0){list.push({id:emp.id,name:emp.name,companyId:emp.companyId,paidCount:paidCount,totalRounds:totalRounds,remainingAmount:remainingAmount,nextDday:nextEligDate?getDday(nextEligDate):null});}});return list.sort(function(a,b){if(a.nextDday===null)return 1;if(b.nextDday===null)return-1;return a.nextDday-b.nextDday;});},[employees,programs,props.selectedCompanyId]); var totalRemaining=pendingList.reduce(function(s,p){return s+p.remainingAmount;},0); return(<Card style={{padding:16,marginBottom:16}}><div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:12}}><h4 style={{margin:0,fontSize:"var(--fs-name)",fontWeight:700}}>💳 미지급 대상자</h4><Badge color="var(--color-brand-600)" bg="var(--color-brand-50)">{pendingList.length}명/{fMan(totalRemaining)}</Badge></div>{pendingList.length===0?(<p style={{color:"#94A3B8",fontSize:"var(--fs-meta)",textAlign:"center",padding:16}}>없음</p>):(<div style={{maxHeight:180,overflow:"auto"}}>{pendingList.map(function(p){return(<div key={p.id} style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"9px 10px",marginBottom:4,borderRadius:6,background:"#FAFBFC",border:"1px solid #F1F5F9",cursor:"pointer",fontSize:"var(--fs-row)"}} onClick={function(){props.goCompany(p.companyId);}}><div><span style={{fontWeight:700,fontSize:"var(--fs-name)"}}>{p.name}</span><span style={{color:"#64748B",marginLeft:6}}>{p.paidCount}/{p.totalRounds}회차</span></div><div style={{display:"flex",alignItems:"center",gap:6}}><span style={{fontWeight:700,color:"var(--color-brand-600)"}}>{fMan(p.remainingAmount)}</span>{p.nextDday!==null&&<DdayBadge dday={p.nextDday}/>}</div></div>);})}</div>)}</Card>); }
+function PendingPaymentsList(props){ var employees=props.employees,programs=props.programs; var pendingList=useMemo(function(){var list=[];employees.forEach(function(emp){if(emp.status==="resigned"||emp.status==="completed")return;/* [D-211] 고른 업체 직원만 — 예전에는 모든 업체 직원을 셌다 */if(props.selectedCompanyId&&props.selectedCompanyId!=="all"&&String(emp.companyId)!==String(props.selectedCompanyId))return;var program=programs[emp.programId];if(!program)return;var paidCount=0,totalRounds=(emp.rounds||[]).length,remainingAmount=0,nextEligDate=null;(emp.rounds||[]).forEach(function(r){if(r.isPaid){paidCount++;}else{remainingAmount+=r.expectedAmount||r.amount||0;var ed=emp.startDate?roundDate(emp.startDate,r):null;if(ed&&(!nextEligDate||ed<nextEligDate)){nextEligDate=ed;}}});if(paidCount<totalRounds&&totalRounds>0){list.push({id:emp.id,name:emp.name,companyId:emp.companyId,paidCount:paidCount,totalRounds:totalRounds,remainingAmount:remainingAmount,nextDday:nextEligDate?getDday(nextEligDate):null});}});return list.sort(function(a,b){if(a.nextDday===null)return 1;if(b.nextDday===null)return-1;return a.nextDday-b.nextDday;});},[employees,programs,props.selectedCompanyId]); var totalRemaining=pendingList.reduce(function(s,p){return s+p.remainingAmount;},0); return(<Card style={{padding:16,marginBottom:16}}><div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:12}}><h4 style={{margin:0,fontSize:"var(--fs-name)",fontWeight:700}}>💳 미지급 대상자</h4><Badge color="var(--color-brand-600)" bg="var(--color-brand-50)">{pendingList.length}명/{fMan(totalRemaining)}</Badge></div>{pendingList.length===0?(<p style={{color:"#94A3B8",fontSize:"var(--fs-meta)",textAlign:"center",padding:16}}>없음</p>):(<div style={{maxHeight:180,overflow:"auto"}}>{pendingList.map(function(p){return(<div key={p.id} style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"9px 10px",marginBottom:4,borderRadius:6,background:"#FAFBFC",border:"1px solid #F1F5F9",cursor:"pointer",fontSize:"var(--fs-row)"}} onClick={function(){props.goCompany(p.companyId);}}><div><span style={{fontWeight:700,fontSize:"var(--fs-name)"}}>{p.name}</span><span style={{color:"#64748B",marginLeft:6}}>{p.paidCount}/{p.totalRounds}회차</span></div><div style={{display:"flex",alignItems:"center",gap:6}}><span style={{fontWeight:700,color:"var(--color-brand-600)"}}>{fMan(p.remainingAmount)}</span>{p.nextDday!==null&&<DdayBadge dday={p.nextDday}/>}</div></div>);})}</div>)}</Card>); }
 
-function CalendarView(props){ var employees=props.employees,companies=props.companies,programs=props.programs; var calendarMemos=props.calendarMemos||{}; var onSaveMemo=props.onSaveMemo; var st1=useState(new Date()); var st2=useState(null); var st3=useState(""); var year=st1[0].getFullYear(),month=st1[0].getMonth(); var events=useMemo(function(){var list=[];employees.forEach(function(emp){if(emp.status==="resigned")return;var company=companies.find(function(c){return c.id===emp.companyId;});var program=programs[emp.programId];if(!emp.startDate||!program)return;(emp.rounds||[]).forEach(function(r){if(r.isPaid)return;var ed=addMo(emp.startDate,r.month);var d=localDate(ed)||new Date(NaN);if(d.getFullYear()===year&&d.getMonth()===month){list.push({day:d.getDate(),empName:emp.name,companyId:emp.companyId,color:program.color});}});});return list;},[employees,companies,programs,year,month]); var firstDay=new Date(year,month,1).getDay(); var daysInMonth=new Date(year,month+1,0).getDate(); var weeks=[]; var day=1; for(var w=0;w<6;w++){var week=[];for(var d2=0;d2<7;d2++){if(w===0&&d2<firstDay){week.push(null);}else if(day>daysInMonth){week.push(null);}else{week.push(day);day++;}}weeks.push(week);if(day>daysInMonth)break;} var today=new Date(); function isToday(d){return d&&today.getFullYear()===year&&today.getMonth()===month&&today.getDate()===d;} function getMemoKey(d){return year+"-"+(month+1)+"-"+d;} function addMemoFn(){if(!st3[0].trim()||!st2[0])return;var key=getMemoKey(st2[0]);var existing=calendarMemos[key]||[];onSaveMemo(key,existing.concat([{id:uid(),text:st3[0].trim(),at:new Date().toISOString()}]));st3[1]("");} function delMemo(memoId){var key=getMemoKey(st2[0]);onSaveMemo(key,(calendarMemos[key]||[]).filter(function(m){return m.id!==memoId;}));}
+function CalendarView(props){ var employees=props.employees,companies=props.companies,programs=props.programs; var calendarMemos=props.calendarMemos||{}; var onSaveMemo=props.onSaveMemo; var st1=useState(new Date()); var st2=useState(null); var st3=useState(""); var year=st1[0].getFullYear(),month=st1[0].getMonth(); var events=useMemo(function(){var list=[];employees.forEach(function(emp){if(emp.status==="resigned")return;var company=companies.find(function(c){return c.id===emp.companyId;});var program=programs[emp.programId];if(!emp.startDate||!program)return;(emp.rounds||[]).forEach(function(r){if(r.isPaid)return;var ed=roundDate(emp.startDate,r);var d=localDate(ed)||new Date(NaN);if(d.getFullYear()===year&&d.getMonth()===month){list.push({day:d.getDate(),empName:emp.name,companyId:emp.companyId,color:program.color});}});});return list;},[employees,companies,programs,year,month]); var firstDay=new Date(year,month,1).getDay(); var daysInMonth=new Date(year,month+1,0).getDate(); var weeks=[]; var day=1; for(var w=0;w<6;w++){var week=[];for(var d2=0;d2<7;d2++){if(w===0&&d2<firstDay){week.push(null);}else if(day>daysInMonth){week.push(null);}else{week.push(day);day++;}}weeks.push(week);if(day>daysInMonth)break;} var today=new Date(); function isToday(d){return d&&today.getFullYear()===year&&today.getMonth()===month&&today.getDate()===d;} function getMemoKey(d){return year+"-"+(month+1)+"-"+d;} function addMemoFn(){if(!st3[0].trim()||!st2[0])return;var key=getMemoKey(st2[0]);var existing=calendarMemos[key]||[];onSaveMemo(key,existing.concat([{id:uid(),text:st3[0].trim(),at:new Date().toISOString()}]));st3[1]("");} function delMemo(memoId){var key=getMemoKey(st2[0]);onSaveMemo(key,(calendarMemos[key]||[]).filter(function(m){return m.id!==memoId;}));}
   return(<Card style={{padding:20,marginBottom:20}}><div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:16}}><h4 style={{margin:0,fontSize:16,fontWeight:700}}>📅 신청 일정</h4><div style={{display:"flex",alignItems:"center",gap:8}}><button onClick={function(){st1[1](new Date(year,month-1,1));st2[1](null);}} style={btnSm}>◀</button><span style={{fontWeight:700,minWidth:100,textAlign:"center"}}>{year}년 {month+1}월</span><button onClick={function(){st1[1](new Date(year,month+1,1));st2[1](null);}} style={btnSm}>▶</button></div></div><div style={{display:"grid",gridTemplateColumns:"repeat(7,1fr)",gap:2,marginBottom:8}}>{["일","월","화","수","목","금","토"].map(function(dd,i){return <div key={i} style={{textAlign:"center",fontSize:12,fontWeight:600,color:i===0?"#DC2626":i===6?"var(--color-brand-600)":"#64748B",padding:4}}>{dd}</div>;})}</div><div style={{display:"grid",gridTemplateColumns:"repeat(7,1fr)",gap:2}}>{weeks.map(function(week,wi){return week.map(function(dd,di){var dayEvents=dd?events.filter(function(e){return e.day===dd;}):[]; var dayKey=dd?getMemoKey(dd):null; var dayMemos=dayKey&&calendarMemos[dayKey]?calendarMemos[dayKey]:[]; var isSelected=st2[0]===dd; return(<div key={wi+"-"+di} onClick={dd?function(){st2[1](isSelected?null:dd);}:undefined} style={{minHeight:54,padding:3,background:dd?(isSelected?"var(--color-brand-100)":"#FAFBFC"):"transparent",borderRadius:4,border:isSelected?"2px solid var(--color-brand-600)":(isToday(dd)?"2px solid #059669":"1px solid #F1F5F9"),cursor:dd?"pointer":"default"}}>{dd&&(<React.Fragment><div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:1}}><span style={{fontSize:11,fontWeight:isToday(dd)?700:500,color:di===0?"#DC2626":di===6?"var(--color-brand-600)":"#334155"}}>{dd}</span>{dayMemos.length>0&&<span style={{fontSize:7}}>📝</span>}</div>{dayEvents.slice(0,2).map(function(e,i2){return <div key={i2} style={{fontSize:8,padding:"1px 3px",marginBottom:1,borderRadius:3,background:e.color+"20",color:e.color,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}} onClick={function(ev){ev.stopPropagation();props.goCompany(e.companyId);}}>{e.empName}</div>;})} {dayEvents.length>2&&<div style={{fontSize:8,color:"#64748B"}}>+{dayEvents.length-2}</div>}</React.Fragment>)}</div>);}).flat()})}</div>{st2[0]&&(<div style={{marginTop:12,padding:12,background:"#F8FAFC",borderRadius:8,border:"1px solid #E2E8F0"}}><div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}><span style={{fontSize:13,fontWeight:700}}>{month+1}월 {st2[0]}일</span><button onClick={function(){st2[1](null);}} style={{background:"none",border:"none",fontSize:14,cursor:"pointer",color:"#94A3B8"}}>×</button></div><div style={{display:"flex",gap:4,marginBottom:8}}><input style={Object.assign({},inpKo,{flex:1,fontSize:12,padding:"6px 10px"})} value={st3[0]} onChange={function(e){st3[1](e.target.value);}} placeholder="메모..." onKeyDown={function(e){if(e.key==="Enter")addMemoFn();}}/><button style={Object.assign({},btnP,{padding:"6px 12px",fontSize:11})} onClick={addMemoFn}>추가</button></div>{(calendarMemos[getMemoKey(st2[0])]||[]).map(function(memo){return(<div key={memo.id} style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"4px 8px",background:"#fff",borderRadius:4,marginBottom:3,border:"1px solid #E2E8F0",fontSize:11}}><span>{memo.text}</span><button onClick={function(){delMemo(memo.id);}} style={{background:"none",border:"none",color:"#DC2626",cursor:"pointer",fontSize:10}}>×</button></div>);})}</div>)}</Card>); }
 
 // ── 지원금별 파이프라인 (퍼널) ────────────────────────────
@@ -1426,7 +1428,7 @@ function CompanyRiskRanking(props){
       emps.forEach(function(e){
         (e.rounds||[]).forEach(function(r){
           if(r.isPaid)return; remaining+=r.expectedAmount||r.amount||0;
-          if(e.startDate){var dd=getDday(addMo(e.startDate,r.month));if(dd!==null){if(dd<0)overdue++;else if(dd<=7)next7++;if(dd>=0&&(nextDday===null||dd<nextDday))nextDday=dd;}}
+          if(e.startDate){var dd=getDday(roundDate(e.startDate,r));if(dd!==null){if(dd<0)overdue++;else if(dd<=7)next7++;if(dd>=0&&(nextDday===null||dd<nextDday))nextDday=dd;}}
         });
         (e.employeeDocs||[]).forEach(function(d){if(!d.done)docMiss++;});
       });
@@ -3259,7 +3261,7 @@ function Dashboard(props){
       var emps=props.employees.filter(function(e){return e.companyId===c.id&&e.status!=="resigned";});
       var rcv=props.employees.filter(function(e){return e.companyId===c.id;}).reduce(function(s,e){return s+(e.rounds||[]).reduce(function(ss,r){return ss+(r.isPaid?r.received||0:0);},0);},0);
       var upcoming=0;
-      emps.forEach(function(e){var p=props.programs[e.programId];if(!e.startDate||!p)return;(e.rounds||[]).forEach(function(r){if(r.isPaid)return;var d=getDday(addMo(e.startDate,r.month));if(d!==null&&d<=7)upcoming++;});});
+      emps.forEach(function(e){var p=props.programs[e.programId];if(!e.startDate||!p)return;(e.rounds||[]).forEach(function(r){if(r.isPaid)return;var d=getDday(roundDate(e.startDate,r));if(d!==null&&d<=7)upcoming++;});});
       var yrs=companyYears(c);
       // 엑셀 가져오기 등에서 표시한 '확인 필요' 건수 (업체 reviewIssues + 직원 reviewIssues/지원금 미지정)
       var reviewCnt=Array.isArray(c.reviewIssues)?c.reviewIssues.length:(c.reviewNeeded?1:0);
@@ -3314,7 +3316,7 @@ function Dashboard(props){
       var p=props.programs[e.programId];
       (e.rounds||[]).forEach(function(r){
         if(r.isPaid){ if(r.paidDate){var pd=localDate(r.paidDate)||new Date(NaN);monthsKeys.forEach(function(mk,idx){if(pd.getFullYear()===mk.y&&pd.getMonth()===mk.m)spark[idx]+=r.received||0;});} return; }
-        if(!e.startDate)return; var amt=r.expectedAmount||r.amount||0; var ed=addMo(e.startDate,r.month); var edd=localDate(ed)||new Date(NaN); var dd=getDday(ed);
+        if(!e.startDate)return; var amt=r.expectedAmount||r.amount||0; var ed=roundDate(e.startDate,r); var edd=localDate(ed)||new Date(NaN); var dd=getDday(ed);
         if(edd.getFullYear()===curY&&edd.getMonth()===curM)thisMonthExpected+=amt;
         if(dd!==null&&dd<0){overdueAmount+=amt;overdueCount++;overdueList.push({empName:e.name,companyId:e.companyId,companyName:cName(e.companyId),programName:p?p.name:"",roundLabel:r.label,dd:dd,amount:amt});}
         else if(dd!==null&&dd<=7){next7+=amt;next7Count++;next7List.push({empName:e.name,companyId:e.companyId,companyName:cName(e.companyId),programName:p?p.name:"",roundLabel:r.label,dd:dd,amount:amt});}
@@ -3342,7 +3344,7 @@ function Dashboard(props){
       var rcv=0,monthExp=0;
       emps.forEach(function(e){(e.rounds||[]).forEach(function(r){
         if(r.isPaid){rcv+=r.received||0;return;}
-        if(!e.startDate)return; var ed=localDate(addMo(e.startDate,r.month))||new Date(NaN);
+        if(!e.startDate)return; var ed=localDate(roundDate(e.startDate,r))||new Date(NaN);
         if(ed.getFullYear()===cy&&ed.getMonth()===cm)monthExp+=r.expectedAmount||r.amount||0;
       });});
       var billable=Math.round(ret+(useS?rcv*rate/100:0));
@@ -3736,7 +3738,7 @@ function EmpCard(props){
   var totalRounds=(emp.rounds||[]).length;
   var totalPaid=(emp.rounds||[]).reduce(function(s,r){return s+(r.isPaid?r.received||0:0);},0);
   var nextRound=null;
-  (emp.rounds||[]).some(function(r){if(!r.isPaid){var ed=emp.startDate?addMo(emp.startDate,r.month):null;if(ed){var dd=getDday(ed);nextRound={round:r,dday:dd,eligDate:ed};return true;}}return false;});
+  (emp.rounds||[]).some(function(r){if(!r.isPaid){var ed=emp.startDate?roundDate(emp.startDate,r):null;if(ed){var dd=getDday(ed);nextRound={round:r,dday:dd,eligDate:ed};return true;}}return false;});
   var ageD=calcAgeDetailed(emp.birthDate,emp.startDate);
   var certDocs=(emp.certDocs||[]);
   var certDone=certDocs.filter(function(d){return d.done;}).length;
@@ -3779,7 +3781,7 @@ function EmpCard(props){
               <div style={{fontSize:"var(--fs-label)",fontWeight:600,marginBottom:6,color:"#475569"}}>📅 회차 현황</div>
               <div style={{display:"flex",gap:4,flexWrap:"wrap"}}>
                 {(emp.rounds||[]).map(function(r,ri){
-                  var ed=emp.startDate?addMo(emp.startDate,r.month):null;
+                  var ed=emp.startDate?roundDate(emp.startDate,r):null;
                   var dd=ed?getDday(ed):null;
                   return(
                     <button key={ri} onClick={function(){props.onRoundClick(emp,ri);}}
@@ -3862,7 +3864,9 @@ function EmpModal(props){
     replaceTargetName:useState(init.replaceTargetName||""),
     replaceStartDate:useState(init.replaceStartDate||""),
     replaceEndDate:useState(init.replaceEndDate||""),
-    resignDate:useState(init.resignDate||"")
+    resignDate:useState(init.resignDate||""),
+    leaveStart:useState(init.leaveStartDate||""), // [D-992] 육아휴직 · 단축 기간(새로 등록할 때 회차를 이 기간으로)
+    leaveEnd:useState(init.leaveEndDate||"")
   };
   function save(){
     if(!st.name[0].trim()){toast("이름을 입력하세요","warn");return;}
@@ -3884,9 +3888,22 @@ function EmpModal(props){
     var progChanged=!!init.id&&init.programId!==st.programId[0];
     if(progChanged&&(init.rounds||[]).some(function(r){return r.isPaid;})&&!window.confirm("이미 받은 회차가 있습니다. 지원금을 바꾸면 회차 기록을 새 지원금 기준으로 다시 만듭니다. 바꿀까요?"))return;
     var freshRounds=p?JSON.parse(JSON.stringify(p.rounds||[])).map(function(r){return Object.assign({},r,{isPaid:false,received:0});}):[];
+    // [D-992] 육아휴직 · 단축을 새로 등록하면서(또는 지원금을 바꾸면서) 기간을 넣었으면 그 기간의 회차 — 회차 일정 탭 · 설계서와 같은 함수.
+    //         이미 등록한 직원의 회차는 다시 만들지 않는다(받은 금액 · 사람이 고친 회차를 덮지 않게)
+    var isLeave=st.programId[0]==="parental_leave"||st.programId[0]==="parental_reduce";
+    var freshReg=!init.id||progChanged;
+    var lp=null;
+    if(isLeave&&freshReg&&(st.leaveStart[0]||st.leaveEnd[0])){
+      if(!st.leaveStart[0]||!st.leaveEnd[0]){toast("시작일과 끝나는 날을 둘 다 넣거나 둘 다 비워 주세요","warn");return;}
+      lp=leaveRegisterRounds(st.programId[0],st.leaveStart[0],st.leaveEnd[0]);
+      if(!lp){toast("끝나는 날이 시작일보다 앞이에요 — 날짜를 확인하세요","warn");return;}
+      if(lp.hold&&!window.confirm(lp.note+" — 회차 없이 등록할까요?"))return;
+    }
     var freshCert=p?(CERT_TYPES[st.programId[0]]||[]).map(function(ct){return{id:uid(),label:ct,done:false,files:[]};}):[];
     var freshEmpDocs=p?(p.employeeDocs||[]).map(function(d){return{id:uid(),label:typeof d==="string"?d:d.label||"",done:false,files:[]};}):[];
-    var rounds=!progChanged&&init.rounds&&init.rounds.length?init.rounds:freshRounds;
+    var rounds=lp?lp.rounds:(!progChanged&&init.rounds&&init.rounds.length?init.rounds:freshRounds);
+    // 기간으로 만든 회차를 가진 직원은 고쳐 저장해도 그 합계 그대로(예전에는 늘 규칙표 총액으로 덮었다 — 날짜 회차는 그 기간의 금액이다)
+    var datedKeep=!lp&&!progChanged&&!!init.id&&(init.rounds||[]).some(function(r){return !!r.date;});
     var certDocs=!progChanged&&init.certDocs?init.certDocs:freshCert;
     var empDocs=!progChanged&&init.employeeDocs?init.employeeDocs:freshEmpDocs;
     props.onSave({
@@ -3913,8 +3930,10 @@ function EmpModal(props){
       replaceTargetName:st.replaceTargetName[0],
       replaceStartDate:st.replaceStartDate[0],
       replaceEndDate:st.replaceEndDate[0],
-      totalExpected:p?p.totalAmount||0:0,
+      totalExpected:lp?lp.total:datedKeep?(init.totalExpected||0):(p?p.totalAmount||0:0),
       rounds:rounds,
+      leaveStartDate:isLeave?st.leaveStart[0]:(init.leaveStartDate||""),
+      leaveEndDate:isLeave?st.leaveEnd[0]:(init.leaveEndDate||""),
       certDocs:certDocs,
       employeeDocs:empDocs
     });
@@ -3996,6 +4015,26 @@ function EmpModal(props){
             });
           })()}
         </div>
+        {(st.programId[0]==="parental_leave"||st.programId[0]==="parental_reduce")&&(function(){
+          // [D-992] 육아휴직 · 단축 기간 — 새로 등록할 때 이 기간으로 회차(비우면 12개월 예시 그대로)
+          var word=st.programId[0]==="parental_leave"?"휴직":"단축";
+          var fresh=!init.id||init.programId!==st.programId[0];
+          var plan=st.leaveStart[0]&&st.leaveEnd[0]?leaveRoundPlan(st.programId[0],st.leaveStart[0],st.leaveEnd[0]):null;
+          var note=!fresh?"이미 등록한 직원의 회차는 그대로 둬요 — 회차 일정 탭에서 이 기간으로 셀 수 있어요."
+            :plan&&plan.rounds.length?"이 기간으로 회차 "+plan.rounds.length+"개 · "+fMan(plan.total)+" — 저장하면 이대로 등록해요."
+            :plan&&plan.hold?plan.notes[0]
+            :st.leaveStart[0]&&st.leaveEnd[0]?"끝나는 날이 시작일보다 앞이에요 — 날짜를 확인해 주세요."
+            :"두 날을 넣으면 그 기간으로 회차를 만들어요(비우면 12개월 예시).";
+          return(
+            <div data-testid="emp-leave-span" style={{padding:"12px 14px",background:"#fff",border:"1px solid #E2E8F0",borderRadius:10}}>
+              <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12}}>
+                <div><Label>{word} 시작일</Label><input type="date" aria-label={word+" 시작일"} style={inp} value={st.leaveStart[0]} onChange={function(e){st.leaveStart[1](e.target.value);}}/></div>
+                <div><Label>{word} 끝나는 날</Label><input type="date" aria-label={word+" 끝나는 날"} style={inp} value={st.leaveEnd[0]} onChange={function(e){st.leaveEnd[1](e.target.value);}}/></div>
+              </div>
+              <div data-testid="emp-leave-note" style={{fontSize:"var(--fs-sub)",color:"#475569",lineHeight:1.6,marginTop:6}}>{note}</div>
+            </div>
+          );
+        })()}
         {selectedP&&(function(){
           var defY=selectedP.year||CUR_YEAR;
           var years=[];for(var y=2020;y<=CUR_YEAR+1;y++)years.push(y);
@@ -4100,7 +4139,7 @@ function RoundModal(props){
   if(!emp||ri===null)return null;
   var round=(emp.rounds||[])[ri]||{};
   var p=programs[emp.programId];
-  var ed=emp.startDate?addMo(emp.startDate,round.month):null;
+  var ed=emp.startDate?roundDate(emp.startDate,round):null;
   var st1=useState(round.received||round.expectedAmount||round.amount||0); /* [D-211] 기본 지원금은 expectedAmount 가 없고 amount 만 있다 — 예전에는 0원으로 수령 확인됐다 */
   var st2=useState(round.paidDate||toYMD(new Date()));
   var st3=useState(round.note||"");
@@ -4199,7 +4238,7 @@ function CompDet(props){
   var docPct=compDocs.length>0?Math.round(compDocs.filter(function(d){return d.done;}).length/compDocs.length*100):0;
 
   // 이 업체 향후 신청 예정 회차
-  var upcoming=useMemo(function(){var list=[];compEmps.forEach(function(e){if(e.status==="resigned")return;var p=programs[e.programId];if(!e.startDate||!p)return;(e.rounds||[]).forEach(function(r){if(r.isPaid)return;var ed=addMo(e.startDate,r.month);var dd=getDday(ed);list.push({empName:e.name,roundLabel:r.label,eligDate:ed,dday:dd,amount:r.expectedAmount||r.amount||0});});});return list.sort(function(a,b){return(a.dday===null?9999:a.dday)-(b.dday===null?9999:b.dday);}).slice(0,8);},[compEmps,programs]);
+  var upcoming=useMemo(function(){var list=[];compEmps.forEach(function(e){if(e.status==="resigned")return;var p=programs[e.programId];if(!e.startDate||!p)return;(e.rounds||[]).forEach(function(r){if(r.isPaid)return;var ed=roundDate(e.startDate,r);var dd=getDday(ed);list.push({empName:e.name,roundLabel:r.label,eligDate:ed,dday:dd,amount:r.expectedAmount||r.amount||0});});});return list.sort(function(a,b){return(a.dday===null?9999:a.dday)-(b.dday===null?9999:b.dday);}).slice(0,8);},[compEmps,programs]);
 
   // 업체 위험도 지표
   var risk=useMemo(function(){
@@ -4208,7 +4247,7 @@ function CompDet(props){
       if(e.status==="resigned")return;
       (e.rounds||[]).forEach(function(r){
         if(r.isPaid)return; var amt=r.expectedAmount||r.amount||0;
-        if(e.startDate){var dd=getDday(addMo(e.startDate,r.month));if(dd!==null){if(dd<0){overdue++;overdueAmt+=amt;}else if(dd<=7)next7++;}}
+        if(e.startDate){var dd=getDday(roundDate(e.startDate,r));if(dd!==null){if(dd<0){overdue++;overdueAmt+=amt;}else if(dd<=7)next7++;}}
       });
       (e.employeeDocs||[]).forEach(function(d){if(!d.done)docMiss++;});
     });
@@ -4289,7 +4328,7 @@ function CompDet(props){
     function toggleAll(){if(allChecked)stSelected[1]([]);else stSelected[1](allIds);}
     function bulkStatus(s){var n=stSelected[0].length;stSelected[0].forEach(function(id){props.onPatchEmployee(id,{status:s});});if(n>0&&props.onLog)props.onLog(company.id,n+"명 상태를 '"+stLabel(s)+"'"+particle(stLabel(s),"으로/로")+" 일괄 변경","상태변경");stSelected[1]([]);toast(n+"명 상태가 변경되었습니다.","success");}
     function bulkCopy(){var rows=filteredEmps.filter(function(e){return selSet.has(e.id);});var text=rows.map(function(e){var p=programs[e.programId];var s=STS.find(function(s){return s.key===e.status;})||STS[0];return[e.name,(s?s.label:""),(p?p.name:""),e.startDate||""].join("\t");}).join("\n");navigator.clipboard.writeText(text);}
-    function getNextDday(emp){if(!emp.startDate)return null;var ddays=(emp.rounds||[]).filter(function(r){return!r.isPaid;}).map(function(r){return getDday(addMo(emp.startDate,r.month));}).filter(function(d){return d!==null&&d>=0;});return ddays.length?Math.min.apply(null,ddays):null;}
+    function getNextDday(emp){if(!emp.startDate)return null;var ddays=(emp.rounds||[]).filter(function(r){return!r.isPaid;}).map(function(r){return getDday(roundDate(emp.startDate,r));}).filter(function(d){return d!==null&&d>=0;});return ddays.length?Math.min.apply(null,ddays):null;}
     function getRcv(emp){return(emp.rounds||[]).reduce(function(s,r){return s+(r.isPaid?r.received||0:0);},0);}
     function getAge(emp){if(!emp.birthDate)return"-";var d=calcAgeDetailed(emp.birthDate,emp.startDate||toYMD(new Date()));return d?d.years+"세":"-";}
     return(
@@ -4510,7 +4549,7 @@ function CompDet(props){
               var prog=programs[e.programId]; if(!e.startDate||!prog)return;
               (e.rounds||[]).forEach(function(r,ri){
                 if(r.isPaid)return;
-                var dd=getDday(addMo(e.startDate,r.month));
+                var dd=getDday(roundDate(e.startDate,r));
                 /* 신청 가능일이 지난 것과 신청기한까지 지난 것을 가른다 — 기한을 아는 지원금 · 회차만 */
                 var cd=claimDeadlineOf(e.programId,e.startDate,{index:ri,month:r.month}); var cdx=cd.known?getDday(cd.expiresOn):null;
                 if(dd!==null&&dd<=0&&cdx!==null&&cdx<0)actions.push({level:"warn",icon:"⚠️",emp:e.name,text:r.label+" 신청기한("+cd.expiresOn+") 지남 — 신청해 뒀는지 확인하세요",dd:dd,empId:e.id});
@@ -5321,7 +5360,7 @@ function NotifBell(props){
         if(emp.startDate&&program){
           (emp.rounds||[]).forEach(function(r,ri){
             if(r.isPaid)return;
-            var dd=getDday(addMo(emp.startDate,r.month)); if(dd===null)return;
+            var dd=getDday(roundDate(emp.startDate,r)); if(dd===null)return;
             var amt=r.expectedAmount||r.amount||0;
             if(dd<0)list.push({id:emp.id+"-"+ri+"-od",type:"신청 기한 지연",prio:0,companyId:c.id,companyName:c.name,empName:emp.name,progName:program.name,text:r.label+" 신청 기한 "+Math.abs(dd)+"일 경과",amount:amt,dd:dd});
             else if(dd<=ddayLimit)list.push({id:emp.id+"-"+ri+"-due",type:"신청 가능일 도래",prio:1,companyId:c.id,companyName:c.name,empName:emp.name,progName:program.name,text:r.label+" "+formatDday(dd)+" · 곧 신청 가능",amount:amt,dd:dd});
@@ -6392,7 +6431,7 @@ function KanbanBoard(props){
 
   function normStatus(s){ return STS.find(function(x){return x.key===s;})?s:"preparing"; }
   function empRemaining(e){ return (e.rounds||[]).reduce(function(s,r){return s+(r.isPaid?0:(r.expectedAmount||r.amount||0));},0); }
-  function empNextDday(e){ var dd=null; (e.rounds||[]).some(function(r){ if(!r.isPaid&&e.startDate){ dd=getDday(addMo(e.startDate,r.month)); return true; } return false; }); return dd; }
+  function empNextDday(e){ var dd=null; (e.rounds||[]).some(function(r){ if(!r.isPaid&&e.startDate){ dd=getDday(roundDate(e.startDate,r)); return true; } return false; }); return dd; }
   // 카드 노출 우선순위: 0 지연 → 1 임박(D-7 이내) → 2 서류 미완료 → 3 일반
   // 컬럼이 접힌 상태에서 숨겨지는 카드는 상대적으로 덜 급한 카드가 되도록 정렬에 사용.
   function empUrgency(e){
@@ -6434,7 +6473,7 @@ function KanbanBoard(props){
   var completedCount=colEmps("completed").length;
   var convRate=activeEmps.length>0?Math.round(completedCount/activeEmps.length*100):0;
   var overdueCount=0,overdueAmt=0,next7Count=0;
-  activeEmps.forEach(function(e){(e.rounds||[]).forEach(function(r){if(r.isPaid)return;if(e.startDate){var dd=getDday(addMo(e.startDate,r.month));if(dd!==null){if(dd<0){overdueCount++;overdueAmt+=r.expectedAmount||r.amount||0;}else if(dd<=7)next7Count++;}}});});
+  activeEmps.forEach(function(e){(e.rounds||[]).forEach(function(r){if(r.isPaid)return;if(e.startDate){var dd=getDday(roundDate(e.startDate,r));if(dd!==null){if(dd<0){overdueCount++;overdueAmt+=r.expectedAmount||r.amount||0;}else if(dd<=7)next7Count++;}}});});
 
   function card(e){
     var p=programs[e.programId];
@@ -6446,7 +6485,7 @@ function KanbanBoard(props){
     var expanded=!!stExp[0][e.id];
     var kc=kcol(normStatus(e.status));
     var nextRound=null;
-    (e.rounds||[]).some(function(r){if(!r.isPaid&&e.startDate){nextRound={label:r.label,amount:r.expectedAmount||r.amount||0,dd:getDday(addMo(e.startDate,r.month))};return true;}return false;});
+    (e.rounds||[]).some(function(r){if(!r.isPaid&&e.startDate){nextRound={label:r.label,amount:r.expectedAmount||r.amount||0,dd:getDday(roundDate(e.startDate,r))};return true;}return false;});
     var remaining=empRemaining(e);
     var docs=e.employeeDocs||[]; var docDone=docs.filter(function(d){return d.done;}).length; var docTotal=docs.length;
     var ndd=nextRound?nextRound.dd:null;

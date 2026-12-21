@@ -13,7 +13,8 @@
  * 모듈 기록 `employment/companies` 에 업체(clientId)마다 한 줄을 둔다. 이 파일은 계산만 한다.
  */
 
-import { addMo, getDdayFrom, parseYMD } from './dates'
+import { getDdayFrom, parseYMD } from './dates'
+import { roundDate } from './schedule' // D-992 회차에 적힌 날 · 없으면 입사일 + 개월
 import { EMP_STAGE_LABEL, EMP_STAGES, empReceived, type EmpRecord } from './empRecords'
 import { enrollBadgeText, enrollSpanText, enrollWindowOf } from './hireWindow'
 import { claimDeadlineOf } from './claimRules'
@@ -253,7 +254,7 @@ export function agencyReportData(
     }
     for (const r of e.rounds) {
       if (r.isPaid || !e.hireDate) continue
-      const ed = addMo(e.hireDate, r.month)
+      const ed = roundDate(e.hireDate, r)
       const dd = getDdayFrom(ed, today)
       if (dd === null) continue
       const amt = r.expectedAmount || r.amount || 0
@@ -274,7 +275,7 @@ export function agencyReportData(
     if (empMissing.length > 0) {
       const hasNear = e.rounds.some((r) => {
         if (r.isPaid || !e.hireDate) return false
-        const dd = getDdayFrom(addMo(e.hireDate, r.month), today)
+        const dd = getDdayFrom(roundDate(e.hireDate, r), today)
         return dd !== null && dd <= 90
       })
       if (hasNear) riskItems.push({ empName: e.name, prog: pname, status: statusLabel, problem: `미제출 서류 ${empMissing.length}건으로 신청 지연 가능`, impact: 0, action: `서류 요청: ${empMissing.slice(0, 3).join('·')}${empMissing.length > 3 ? ' 외' : ''}` })
@@ -378,7 +379,7 @@ export function ddayAlerts(
     const company = companies.find((c) => c.id === emp.clientId)
     emp.rounds.forEach((r, ri) => {
       if (r.isPaid) return
-      const dday = getDdayFrom(addMo(emp.hireDate, r.month), today)
+      const dday = getDdayFrom(roundDate(emp.hireDate, r), today)
       if (dday === null || dday > ddayLimit) return
       const paying = emp.stage === 'approved' || emp.stage === 'inprogress'
       // 신청 가능일이 지난 것(신청 지연)과 최종 신청기한까지 지난 것(기한 만료)은 다르다 — 기한을 아는 지원금 · 회차만 가른다
@@ -455,7 +456,7 @@ export function pendingPayments(employees: readonly EmpRecord[], today: Date) {
       if (r.isPaid) paidCount++
       else {
         remainingAmount += r.expectedAmount || r.amount || 0
-        const ed = emp.hireDate ? addMo(emp.hireDate, r.month) : null
+        const ed = emp.hireDate ? roundDate(emp.hireDate, r) : null
         if (ed && (!nextEligDate || ed < nextEligDate)) nextEligDate = ed
       }
     }
@@ -499,7 +500,7 @@ export function companyRiskRanking(employees: readonly EmpRecord[], companies: R
           if (r.isPaid) continue
           remaining += r.expectedAmount || r.amount || 0
           if (e.hireDate) {
-            const dd = getDdayFrom(addMo(e.hireDate, r.month), today)
+            const dd = getDdayFrom(roundDate(e.hireDate, r), today)
             if (dd !== null) {
               if (dd < 0) overdue++
               else if (dd <= 7) next7++
@@ -553,7 +554,7 @@ export function commissionTotals(employees: readonly EmpRecord[], companies: Rea
     for (const e of emps)
       for (const r of e.rounds) {
         if (r.isPaid || !e.hireDate) continue
-        if (addMo(e.hireDate, r.month).slice(0, 7) === ym && useS) thisMonth += Math.round(((r.expectedAmount || r.amount || 0) * rate) / 100)
+        if (roundDate(e.hireDate, r).slice(0, 7) === ym && useS) thisMonth += Math.round(((r.expectedAmount || r.amount || 0) * rate) / 100)
       }
   }
   return { total, unbilled, unpaid, thisMonth }

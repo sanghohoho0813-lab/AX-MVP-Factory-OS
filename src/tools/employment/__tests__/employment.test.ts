@@ -12,7 +12,7 @@ import { addMo, calcAgeDetailed, calcMilitaryLimit, fD, formatDday, getDdayFrom,
 import { fMan, fProgramAmt, fmtBizNo, fmtPhone, clampMoney, clampRate } from '../lib/format'
 import { YOUTH_JUMP_SMALL_EXCEPTIONS, buildAnswers, checkWage, diagnoseHiring, youthGate, type HiringAnswers } from '../lib/eligibility'
 import { basicIncomeTax, computePayroll, pensionBaseLimits, RATE_LABELS, RATES_2026 } from '../lib/payroll'
-import { buildRounds, leaveSchedule, roundDate, roundSchedule, sumReceived, sumRemaining } from '../lib/schedule'
+import { buildRounds, leaveRegisterRounds, leaveSchedule, roundDate, roundSchedule, sumReceived, sumRemaining } from '../lib/schedule'
 import { REST_LABEL, leaveRoundPlan, leaveSpan, spanMonths } from '../lib/leaveRounds'
 import { periodEnd } from '../lib/dates'
 import {
@@ -1540,5 +1540,21 @@ check('ROSTER_FIELDS 9', ROSTER_FIELDS.length === 9 && ROSTER_FIELDS[0].key === 
   check('D-982 끝날 없이 고른 회차 일정은 예전 그대로(규칙표 12개월 예시 · 신청기한 ★)', roundSchedule('2026-03-02', DEFAULT_PROGRAMS.parental_leave, T('2026-12-21'), [], { exactBase: true }).rows.map((r) => `${r.date}:${r.claimBy}`).join(',') === '2026-06-02:,2026-09-02:,2026-12-02:,2027-03-02:,2027-09-02:')
 }
 
+// ── D-992 원본 화면에서 육아휴직 · 단축을 끝날과 함께 등록 — 그 기간의 회차(날짜 · 금액) · 회차 날짜는 roundDate 한 함수(날짜 없는 회차는 예전 그대로) ──
+{
+  check('D-992 roundDate — 회차에 날짜가 있으면 그 날 · 없거나 잘못된 꼴이면 예전 그대로 입사일 + n개월(한 글자도 같음)',
+    roundDate('2026-03-02', { month: 6 }) === addMo('2026-03-02', 6) && roundDate('2026-03-02', { month: 6, date: '2026-10-12' }) === '2026-10-12' && roundDate('2026-03-02', { month: 6, date: '' }) === addMo('2026-03-02', 6) && roundDate('2026-03-02', { month: 6, date: '10/12' }) === addMo('2026-03-02', 6))
+  const reg = leaveRegisterRounds('parental_leave', '2026-03-02', '2026-10-11')!
+  check('D-992 등록 회차 — 3/2 ~ 10/11 육아휴직 = 회차 일정 탭과 같은 네 회차(날짜 · 금액 · 이름) · 합계 2,196,774 · 받은 것 0 · 바로 저장 모양(isPaid · received)',
+    !!reg && !reg.hold && reg.rounds.map((r) => `${r.date}:${r.amount}`).join(',') === '2026-06-02:450000,2026-09-02:450000,2026-10-12:198387,2027-04-12:1098387' && reg.total === 2196774 && reg.rounds.every((r) => r.isPaid === false && r.received === 0 && typeof r.month === 'number') && reg.rounds[2].label === '3차(7개월 10일 · 절반)',
+    reg?.rounds)
+  const held = leaveRegisterRounds('parental_reduce', '2025-12-01', '2026-05-31')!
+  check("D-992 세지 않는 기간(2026년 전 시작) → hold · 회차 0 · 까닭 한 줄 / 끝날이 앞 · 날이 비면 null(예시 회차 그대로) · 육아 말고 다른 지원금 null",
+    held.hold && held.rounds.length === 0 && held.total === 0 && held.note.includes('2026년 전') && leaveRegisterRounds('parental_leave', '2026-05-01', '2026-04-30') === null && leaveRegisterRounds('parental_leave', '2026-05-01', '') === null && leaveRegisterRounds('youth_jump', '2026-03-02', '2026-10-11') === null)
+  // 회차 날짜를 읽는 모듈 쪽(다음 회차 날 · D-day)도 같은 함수 — 날짜 회차는 그 날
+  const dated = { hireDate: '2026-03-02', rounds: reg.rounds }
+  check('D-992 모듈 쪽 다음 회차 날 = 회차에 적힌 날(2026-06-02 — 입사일 + 3개월이 아니라 휴직 3개월이 끝난 다음 날) · 받은 회차는 건너뜀',
+    empNextDate(dated as never) === '2026-06-02' && empNextDate({ hireDate: '2026-03-02', rounds: reg.rounds.map((r, i) => (i < 2 ? { ...r, isPaid: true } : r)) } as never) === '2026-10-12' && empNextDate({ hireDate: '2026-01-01', rounds: [{ month: 6, amount: 1, label: 'x', isPaid: false, received: 0 }] } as never) === addMo('2026-01-01', 6))
+}
 console.log(`\nemployment: ${passed} passed, ${failed} failed`)
 if (failed > 0) process.exit(1)

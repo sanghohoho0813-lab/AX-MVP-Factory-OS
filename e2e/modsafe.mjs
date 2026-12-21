@@ -354,6 +354,62 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   const rj = (e) => JSON.stringify((e?.rounds ?? []).map((r) => [r.label ?? '', r.amount ?? 0, r.offsetMonths ?? r.months ?? '']))
   check('D-224 고용 지원금 바꾸기: 회차가 새 지원금 것으로 다시 만들어진다', other >= 0 && kimBefore?.programId === 'youth_jump' && kimAfter?.programId !== 'youth_jump' && rj(kimAfter) !== rj(kimBefore) && (kimAfter?.rounds ?? []).length > 0, `${names.length}개 · ${kimBefore?.programId}→${kimAfter?.programId} ${rj(kimBefore).slice(0, 50)} → ${rj(kimAfter).slice(0, 50)}`)
 
+  // D-992 육아휴직을 끝날과 함께 새로 등록 — 그 기간의 회차(회차 일정 탭과 같은 함수 · 날짜 · 금액) · 고쳐 저장해도 그 합계 그대로
+  {
+    // 이 견본에는 육아휴직 지원금이 꺼져 있다 — 저장된 지원금 표에서 켜고 다시 연다(시험 자료)
+    await page.evaluate(() => {
+      for (let i = 0; i < localStorage.length; i += 1) {
+        const k = localStorage.key(i) ?? ''
+        if (!k.includes('employment') || !k.includes('orig')) continue
+        const rows = JSON.parse(localStorage.getItem(k) ?? '[]')
+        const row = rows.find((r) => (r.data ?? r).key === 'programs')
+        if (!row) continue
+        ;(row.data ?? row).value.parental_leave.enabled = true
+        localStorage.setItem(k, JSON.stringify(rows))
+      }
+    })
+    await page.reload({ waitUntil: 'networkidle' })
+    await page.waitForTimeout(900)
+    await empApp.getByRole('button', { name: /직원 \(/ }).first().click().catch(() => {})
+    await page.waitForTimeout(400)
+    await empApp.getByRole('button', { name: '+ 직원 추가' }).first().click()
+    await page.waitForTimeout(400)
+    const m = page.locator('#hr-orig-portal')
+    await m.getByPlaceholder('홍길동').fill('박육아')
+    const pl = m.getByRole('button', { name: /육아휴직 지원금\(사업주\)/ })
+    const hasPl = (await pl.count()) > 0
+    if (hasPl) {
+      await pl.first().click()
+      await page.waitForTimeout(200)
+    }
+    const hint0 = ((await m.getByTestId('emp-leave-note').innerText().catch(() => '')) || '').replace(/\s+/g, ' ')
+    await m.locator('input[type=date]').first().fill('2025-05-12')
+    await m.getByLabel('휴직 시작일').fill('2026-03-02').catch(() => {})
+    await m.getByLabel('휴직 끝나는 날').fill('2026-10-11').catch(() => {})
+    await page.waitForTimeout(200)
+    const hint1 = ((await m.getByTestId('emp-leave-note').innerText().catch(() => '')) || '').replace(/\s+/g, ' ')
+    if (process.env.MODSAFE_SHOTS) await m.getByTestId('emp-leave-span').screenshot({ path: `${process.env.MODSAFE_SHOTS}/d992-leave-span.png` }).catch(() => {})
+    check("D-992 직원 추가 · 육아휴직 — 휴직 시작일 · 끝나는 날 칸 · 비었을 때 '비우면 12개월 예시' · 넣으면 '이 기간으로 회차 4개 · 220만 원'", hasPl && hint0.includes('비우면 12개월 예시') && hint1.includes('회차 4개') && hint1.includes('220만 원'), { hasPl, hint0, hint1 })
+    await page.getByRole('button', { name: '직원 저장' }).click()
+    await page.waitForTimeout(1000)
+    const park = (await employees(page)).find((e) => e.name === '박육아')
+    const shape = (e) => (e?.rounds ?? []).map((r) => `${r.date ?? ''}:${r.amount}`).join(',')
+    check('D-992 저장 → 회차 넷이 그 기간의 날짜 · 금액(6/2 45만 · 9/2 45만 · 10/12 198,387 · 다음 해 4/12 1,098,387) · 예상 합계 2,196,774 · 휴직 기간 칸 · 입사일은 그대로',
+      shape(park) === '2026-06-02:450000,2026-09-02:450000,2026-10-12:198387,2027-04-12:1098387' && park?.totalExpected === 2196774 && park?.leaveStartDate === '2026-03-02' && park?.leaveEndDate === '2026-10-11' && park?.startDate === '2025-05-12', { shape: shape(park), total: park?.totalExpected })
+    // 고쳐 저장해도(메모 · 연락처) 그 기간의 회차 · 합계 그대로 — 예전에는 고쳐 저장하면 규칙표 총액(360만)으로 덮었다
+    if ((await empApp.locator('tr', { hasText: '박육아' }).count()) === 0) await empApp.getByRole('button', { name: '📋 표' }).click().catch(() => {})
+    await page.waitForTimeout(300)
+    await empApp.locator('tr', { hasText: '박육아' }).locator('button[title="고치기"]').first().click().catch(() => {})
+    await page.waitForTimeout(500)
+    const editNote = ((await page.locator('#hr-orig-portal').getByTestId('emp-leave-note').innerText().catch(() => '')) || '').replace(/\s+/g, ' ')
+    await page.locator('#hr-orig-portal').getByPlaceholder('010-0000-0000').fill('010-1234-5678').catch(() => {})
+    await page.getByRole('button', { name: '직원 저장' }).click().catch(() => {})
+    await page.waitForTimeout(1000)
+    const park2 = (await employees(page)).find((e) => e.name === '박육아')
+    if (!(editNote.includes('회차는 그대로 둬요') && park2?.totalExpected === 2196774)) console.log('DBG992b', JSON.stringify({ editNote, total: park2?.totalExpected, s1: shape(park2) }))
+    check("D-992 이미 등록한 직원 고치기 — '회차는 그대로 둬요' 안내 · 저장해도 회차 · 합계 그대로(2,196,774)", editNote.includes('회차는 그대로 둬요') && shape(park2) === shape(park) && park2?.totalExpected === 2196774, { editNote, total: park2?.totalExpected })
+  }
+
   // 내부 보고서 — 이름의 태그가 글자로만
   await page.getByRole('button', { name: '📄 내부 보고서' }).click()
   await page.waitForTimeout(400)

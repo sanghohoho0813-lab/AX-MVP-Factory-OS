@@ -10,7 +10,8 @@
  * 주민등록번호는 받지 않는다. 생년월일까지만 — 나이 판정에 필요한 것은 그것뿐이다.
  */
 
-import { addMo, getDdayFrom } from './dates'
+import { getDdayFrom } from './dates'
+import { roundDate } from './schedule' // D-992 회차에 적힌 날 · 없으면 입사일 + 개월
 import type { EmpType } from './programs'
 import type { EmployeeRound } from './schedule'
 
@@ -150,7 +151,7 @@ export function empNextDday(emp: Pick<EmpRecord, 'rounds' | 'hireDate'>, today: 
   if (!emp.hireDate) return null
   for (const r of emp.rounds) {
     if (r.isPaid) continue
-    return getDdayFrom(addMo(emp.hireDate, r.month), today)
+    return getDdayFrom(roundDate(emp.hireDate, r), today)
   }
   return null
 }
@@ -160,7 +161,7 @@ export function empNextDate(emp: Pick<EmpRecord, 'rounds' | 'hireDate'>): string
   if (!emp.hireDate) return ''
   for (const r of emp.rounds) {
     if (r.isPaid) continue
-    return addMo(emp.hireDate, r.month)
+    return roundDate(emp.hireDate, r)
   }
   return ''
 }
@@ -223,7 +224,7 @@ export function summarizeEmployees(emps: readonly EmpRecord[], today: Date): Emp
     if (!e.hireDate) continue
     for (const r of e.rounds) {
       if (r.isPaid) continue
-      const dd = getDdayFrom(addMo(e.hireDate, r.month), today)
+      const dd = getDdayFrom(roundDate(e.hireDate, r), today)
       if (dd === null) continue
       if (dd < 0) {
         overdue += 1

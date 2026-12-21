@@ -18,6 +18,8 @@ export interface EmployeeRound extends ProgramRound {
   paidDate?: string
   /** 입금 메모 (D-92) */
   note?: string
+  /** D-992 실제 기간으로 만든 회차의 신청 가능일(YYYY-MM-DD) — 있으면 '입사일 + month 개월' 대신 이 날(육아휴직 · 단축을 끝날과 함께 등록한 직원) */
+  date?: string
 }
 
 /** 프로그램 회차표를 직원 회차로 복사 (원본 save() 와 같이 isPaid:false, received:0) */
@@ -25,9 +27,31 @@ export function buildRounds(program: Pick<Program, 'rounds'>): EmployeeRound[] {
   return JSON.parse(JSON.stringify(program.rounds || [])).map((r: ProgramRound) => ({ ...r, isPaid: false, received: 0 }))
 }
 
-/** 회차 신청 가능일 = 입사일 + month 개월 */
-export function roundDate(startDate: string, round: Pick<ProgramRound, 'month'>): string {
+/**
+ * 회차 신청 가능일 = 회차에 적힌 날(D-992 — 끝날과 함께 등록한 육아 회차) · 없으면 입사일 + month 개월(예전 그대로).
+ * 원본 화면 · 모듈 어디서 회차 날짜를 읽든 이 함수 하나로 — 날짜가 없는 회차는 예전과 한 글자도 다르지 않다.
+ */
+export function roundDate(startDate: string, round: Pick<ProgramRound, 'month'> & { date?: string | null }): string {
+  const d = String(round.date ?? '')
+  if (/^\d{4}-\d{2}-\d{2}$/.test(d)) return d
   return addMo(startDate, round.month)
+}
+
+/**
+ * D-992 원본 화면에서 육아휴직 · 단축 직원을 새로 등록할 때 — 시작일 · 끝나는 날을 받았으면 그 기간의 회차(회차 일정 탭 · 설계서와 같은 leaveRoundPlan).
+ * 날이 비었거나 끝날이 앞이면 null(예시 회차 그대로) · 2026년 전 시작 · 30일 미만은 hold(회차 0 · 까닭 한 줄).
+ * 이미 등록한 직원의 회차는 이 함수로 다시 만들지 않는다(부르는 쪽 — 받은 금액 · 사람이 고친 회차를 덮지 않게).
+ */
+export function leaveRegisterRounds(programId: string, start: string | null | undefined, end: string | null | undefined): { rounds: EmployeeRound[]; total: number; hold: boolean; note: string } | null {
+  if (programId !== 'parental_leave' && programId !== 'parental_reduce') return null
+  const plan = leaveRoundPlan(programId, start, end)
+  if (!plan) return null
+  return {
+    rounds: plan.rounds.map((r) => ({ label: r.label, month: r.month, amount: r.amount, date: r.date, isPaid: false, received: 0 })),
+    total: plan.total,
+    hold: !!plan.hold,
+    note: plan.notes[0] ?? '',
+  }
 }
 
 export function sumReceived(rounds: readonly EmployeeRound[]): number {

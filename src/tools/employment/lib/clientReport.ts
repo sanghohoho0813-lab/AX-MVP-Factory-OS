@@ -8,7 +8,8 @@
  * 글자만 만든다(계산·저장 없음). 화면은 이 글을 복사하거나 업체 기록에 붙인다.
  */
 
-import { addMo, fD, formatDday, getDdayFrom } from './dates'
+import { fD, formatDday, getDdayFrom } from './dates'
+import { roundDate } from './schedule' // D-992 회차에 적힌 날 · 없으면 입사일 + 개월
 import { fMan } from './format'
 import { EMP_STAGE_LABEL, empReceived, empRemaining, type EmpRecord } from './empRecords'
 
@@ -37,7 +38,7 @@ export function clientReportText({ companyName, employees, programName, today }:
     lines.push(`· ${e.name} (${programName(e.programId)}) — ${EMP_STAGE_LABEL[e.stage]}`)
     if (e.hireDate) lines.push(`  입사 ${fD(e.hireDate)}`)
     for (const r of e.rounds) {
-      const date = e.hireDate ? addMo(e.hireDate, r.month) : ''
+      const date = e.hireDate ? roundDate(e.hireDate, r) : ''
       if (r.isPaid) {
         lines.push(`  ${r.label} 지급 완료 ${fMan(r.received || r.amount)}`)
       } else if (date) {
