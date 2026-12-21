@@ -37,6 +37,13 @@ export interface ChildcareRules {
   }
   /** 육아기 근로시간 단축 지원금(사업주) — 월 지원액(원) */
   reduceMonthly: number
+  /**
+   * 단축 지원 한도(개월) — 기본 1년 · 육아휴직을 안 쓴 기간이 있으면 그 두 배를 더해 최대 3년(별표 5 제2호).
+   * 더해지는 몫은 그 직원이 쓴 육아휴직을 알아야 하므로 회차 일정은 기본 한도까지만 세고 넘는 달은 ★ 로 남긴다(D-982).
+   */
+  reduceMonths: { base: number; max: number }
+  /** 단축 인센티브 — 단축을 한 번도 쓰지 않은 사업장이 처음 허용하면 세 번째까지 월 추가(별표 5 제2호 비고 · 남성 조건 아님) */
+  reduceIncentive: { monthly: number; when: string }
   /** 대체인력 지원금(출산전후휴가 · 육아휴직 대체) — 규모 경계(피보험자 수 미만이면 small) · 월 최대 · 인수인계 · 임금 한도 · 주는 방식 */
   replace: { smallUnder: number; small: number; large: number; before: string; after: string; wageCap: string; paid: string; sizeRule: string }
   /** 업무분담 지원금(육아휴직) — 규모 경계 · 월 최대 · 조건 */
@@ -74,6 +81,8 @@ export const CHILDCARE: ChildcareRules = {
     who: '우선지원대상기업',
   },
   reduceMonthly: 300_000,
+  reduceMonths: { base: 12, max: 36 },
+  reduceIncentive: { monthly: 100_000, when: '육아기 근로시간 단축을 한 번도 쓰지 않은 사업장이 처음 허용하면 세 번째까지' },
   replace: {
     smallUnder: 30,
     small: 1_400_000,

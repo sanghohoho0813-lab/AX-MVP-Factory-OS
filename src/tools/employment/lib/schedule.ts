@@ -6,7 +6,8 @@
  */
 
 import { addMo, formatDday, getDdayFrom } from './dates'
-import { claimDeadlineOf } from './claimRules'
+import { claimDeadlineOf, type ClaimDeadline } from './claimRules'
+import { leaveRoundPlan, type LeaveProgramId, type LeaveRoundPlan } from './leaveRounds'
 import type { Program, ProgramRound } from './programs'
 
 export interface EmployeeRound extends ProgramRound {
@@ -76,38 +77,47 @@ export interface RoundSchedule {
   expired: number
 }
 
-/**
- * 회차별 신청 가능일·D-day 표. paid 는 회차 index → 받은 회차.
- * "임박" 은 원본 DdayAlerts 기본값(ddayAlert 7일)·위험도 랭킹(next7) 과 같은 7일.
- */
-export function roundSchedule(startDate: string, program: Pick<Program, 'rounds'> & { id?: string }, today: Date, paid?: readonly boolean[], opts?: { exactBase?: boolean }): RoundSchedule {
-  const rounds = buildRounds(program).map((r, i) => ({ ...r, isPaid: !!(paid && paid[i]), received: paid && paid[i] ? r.amount : 0 }))
+/** 회차 한 줄의 재료 — 신청 가능일 · 신청기한까지 정해진 것 */
+interface ScheduleItem {
+  label: string
+  month: number
+  amount: number
+  date: string
+  claim: ClaimDeadline
+}
+
+const UNKNOWN_CLAIM: ClaimDeadline = { date: '', expiresOn: '', known: false, text: '' }
+
+/** 회차 재료 → 상태 · D-day 표(회차 일정 · 끝날로 센 육아 회차가 같이 쓴다) */
+function scheduleOf(items: readonly ScheduleItem[], today: Date, paid?: readonly boolean[]): RoundSchedule {
   let overdue = 0
   let next7 = 0
   let expired = 0
   let nextDday: number | null = null
-  const rows: ScheduleRow[] = rounds.map((r, i) => {
-    const date = startDate ? roundDate(startDate, r) : ''
+  const rows: ScheduleRow[] = items.map((r, i) => {
+    const isPaid = !!(paid && paid[i])
+    const date = r.date
     const dday = date ? getDdayFrom(date, today) : null
     // 최종 신청기한 — 공식 기준을 확인한 지원금만 안다(모르면 '기한 만료' 라고 하지 않는다)
-    const claim = program.id && date ? claimDeadlineOf(program.id, startDate, { index: i, month: r.month }, opts) : { date: '', expiresOn: '', known: false, text: '' }
+    const claim = r.claim
     const claimDday = claim.known && claim.date ? getDdayFrom(claim.date, today) : null
     // '기한 만료' 는 문서에 '지나면 지원 제외' 라고 적힌 날(expiresOn)이 지났을 때만
     const expireDday = claim.known && claim.expiresOn ? getDdayFrom(claim.expiresOn, today) : null
     const pastClaim = expireDday !== null && expireDday < 0
     let kind: RoundKind = '신청 예정'
-    if (r.isPaid) kind = '지급 완료'
+    if (isPaid) kind = '지급 완료'
     else if (dday !== null && dday < 0) kind = pastClaim ? '기한 만료' : '신청 지연'
     else if (dday !== null && dday <= 7) kind = '신청 임박'
-    if (!r.isPaid && dday !== null) {
+    if (!isPaid && dday !== null) {
       if (dday < 0) {
         if (pastClaim) expired++
         else overdue++
       } else if (dday <= 7) next7++
       if (dday >= 0 && (nextDday === null || dday < nextDday)) nextDday = dday
     }
-    return { index: i, label: r.label, month: r.month, amount: r.amount, date: date, dday: dday, ddayLabel: formatDday(dday), kind: kind, isPaid: r.isPaid, claimBy: claim.known ? claim.date : '', claimDday, expiresOn: claim.known ? claim.expiresOn : '' }
+    return { index: i, label: r.label, month: r.month, amount: r.amount, date: date, dday: dday, ddayLabel: formatDday(dday), kind: kind, isPaid, claimBy: claim.known ? claim.date : '', claimDday, expiresOn: claim.known ? claim.expiresOn : '' }
   })
+  const rounds: EmployeeRound[] = rows.map((r) => ({ month: r.month, amount: r.amount, label: r.label, isPaid: r.isPaid, received: r.isPaid ? r.amount : 0 }))
   return {
     rows: rows,
     total: rounds.reduce((s, r) => s + (r.amount || 0), 0),
@@ -118,4 +128,28 @@ export function roundSchedule(startDate: string, program: Pick<Program, 'rounds'
     nextDday: nextDday,
     expired: expired,
   }
+}
+
+/**
+ * 회차별 신청 가능일·D-day 표. paid 는 회차 index → 받은 회차.
+ * "임박" 은 원본 DdayAlerts 기본값(ddayAlert 7일)·위험도 랭킹(next7) 과 같은 7일.
+ */
+export function roundSchedule(startDate: string, program: Pick<Program, 'rounds'> & { id?: string }, today: Date, paid?: readonly boolean[], opts?: { exactBase?: boolean }): RoundSchedule {
+  const items: ScheduleItem[] = buildRounds(program).map((r, i) => {
+    const date = startDate ? roundDate(startDate, r) : ''
+    const claim = program.id && date ? claimDeadlineOf(program.id, startDate, { index: i, month: r.month }, opts) : UNKNOWN_CLAIM
+    return { label: r.label, month: r.month, amount: r.amount, date, claim }
+  })
+  return scheduleOf(items, today, paid)
+}
+
+/**
+ * 육아휴직 · 단축을 끝날까지 넣은 회차 표(D-982) — 회차 · 금액 · 신청기한을 실제 기간으로(`leaveRoundPlan`).
+ * 날짜가 맞지 않으면 null(화면은 규칙표 예시 회차로). 세지 않는 휴직(2026년 전 · 30일 미만)은 빈 표 + plan.notes.
+ */
+export function leaveSchedule(id: LeaveProgramId, startDate: string, endDate: string, today: Date, paid?: readonly boolean[]): { schedule: RoundSchedule; plan: LeaveRoundPlan } | null {
+  const plan = leaveRoundPlan(id, startDate, endDate)
+  if (!plan) return null
+  const items: ScheduleItem[] = plan.rounds.map((r) => ({ label: r.label, month: r.month, amount: r.amount, date: r.date, claim: r.claim }))
+  return { schedule: scheduleOf(items, today, paid), plan }
 }

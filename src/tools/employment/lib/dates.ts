@@ -100,6 +100,30 @@ export function addMo(ds: string | null | undefined, m: number): string {
   return out ? ymdString(out) : ''
 }
 
+/** ds 에서 n 일 뒤 (YYYY-MM-DD) — 달력 날짜로만 센다. 날짜가 잘못됐으면 '' */
+export function addDays(ds: string | null | undefined, n: number): string {
+  const p = parseYMD(ds)
+  const k = Number(n)
+  if (!p || !Number.isFinite(k)) return ''
+  const d = new Date(p.y, p.m - 1, p.d + Math.trunc(k))
+  return ymdString({ y: d.getFullYear(), m: d.getMonth() + 1, d: d.getDate() })
+}
+
+/**
+ * 시작일부터 n개월 기간의 마지막 날 — 끝 달에 같은 날이 없으면 그 달 말일(민법 제160조 ③ · 11/30 부터 3개월 → 2/28).
+ * 출산 · 육아 설계서(situationPlan)와 회차 일정(leaveRounds)이 같이 쓴다(D-982 — 한 곳). 날짜가 잘못됐으면 ''.
+ */
+export function periodEnd(start: string | null | undefined, months: number): string {
+  const p = parseYMD(start)
+  const k = Number(months)
+  if (!p || !Number.isFinite(k)) return ''
+  const total = p.y * 12 + (p.m - 1) + Math.trunc(k)
+  const y = Math.floor(total / 12)
+  const m = total - y * 12 + 1
+  const last = daysInMonth(y, m)
+  return p.d > last ? ymdString({ y, m, d: last }) : addDays(ymdString({ y, m, d: p.d }), -1)
+}
+
 export function getDdayFrom(ds: string | null | undefined, todayDate: Date): number | null {
   const target = parseYMD(ds)
   const today = parseYMD(todayDate)

@@ -29,7 +29,8 @@ import { diagnoseHiring, type DiagnosisRow, type HiringAnswers } from '../tools/
 import { DEFAULT_PROGRAMS } from '../tools/employment/lib/programs'
 import { CHILDCARE, childcareSourceLine } from '../tools/employment/lib/childcareRules'
 import { claimRuleOf, dayBefore, endWindowExpiresOn } from '../tools/employment/lib/claimRules'
-import { addMo, daysInMonth, parseYMD, ymdString } from '../tools/employment/lib/dates'
+import { addMo, parseYMD, periodEnd, ymdString } from '../tools/employment/lib/dates'
+import { leaveRoundsOf, leaveSpan } from '../tools/employment/lib/leaveRounds'
 import { creditYears, defaultTaxUnits, estimateTaxCredit, regionTypeOf, type RegionType } from '../tools/employment/lib/taxCredit'
 import { getTaxCreditEstimate } from '../tools/labcare/lib/taxCredit'
 import type { Client as LabClient } from '../tools/labcare/types'
@@ -523,18 +524,6 @@ const ymdOk = (v: string | undefined): v is string => {
   return !!p && p.y >= 1900 && ymdString(p) === v
 }
 const mdText = (ymd: string) => `${Number(ymd.slice(0, 4))}.${Number(ymd.slice(5, 7))}.${Number(ymd.slice(8, 10))}`
-const pad2 = (n: number) => String(n).padStart(2, '0')
-
-/** 시작일부터 n개월 기간의 마지막 날 — 끝 달에 같은 날이 없으면 그 달 말일(민법 제160조 ③ · 11/30 부터 3개월 → 2/28) */
-function periodEnd(start: string, months: number): string {
-  const p = parseYMD(start)
-  if (!p) return ''
-  const total = p.y * 12 + (p.m - 1) + months
-  const y = Math.floor(total / 12)
-  const m = total - y * 12 + 1
-  const last = daysInMonth(y, m)
-  return p.d > last ? `${y}-${pad2(m)}-${pad2(last)}` : addDaysLocal(`${y}-${pad2(m)}-${pad2(p.d)}`, -1)
-}
 
 /** 휴직 시작 · 끝(마지막 날) · 개월 — 시작일을 모르면 오늘부터 한 달 뒤(주말이면 월요일)로 본다 · 개월은 1 ~ 지원 한도 */
 function leaveOf(today: string, input?: { start?: string; months?: number }): NonNullable<SituationPlan['leave']> {
@@ -574,17 +563,14 @@ type LeaveTiming = ReturnType<typeof leaveTiming>
 /** 오늘 + 1일보다 앞이면 그날로(지난 날을 할 일 날짜로 심지 않는다) · 주말이면 월요일 */
 const notPast = (today: string, date: string) => workday(date > today ? date : addDaysLocal(today, 1))
 
-/** 육아휴직 지원금(회사) — 휴직 중 3개월마다 몫 · 복직하고 n개월 뒤 나머지(rest) */
+/**
+ * 육아휴직 지원금(회사) — 휴직 중 3개월마다 몫 · 복직하고 n개월 뒤 나머지(rest).
+ * 회차 날짜 · 금액은 회차 일정 탭과 같은 함수(D-982 `leaveRoundsOf` — 30일 · 2026년 전 판단은 이 설계서가 따로 한다).
+ */
 function parentalPays(leave: NonNullable<SituationPlan['leave']>, count: number): { date: string; won: number; label: string; rest: boolean }[] {
-  const L = CHILDCARE.leave
-  const out: { date: string; won: number; label: string; rest: boolean }[] = []
-  for (let done = 0; done < leave.months; done += 3) {
-    const m = Math.min(3, leave.months - done)
-    out.push({ date: addMo(leave.start, done + m), won: Math.round(L.monthly * m * L.duringShare) * count, label: `휴직 ${done + m}개월`, rest: false })
-  }
-  const rest = Math.round(L.monthly * leave.months * (1 - L.duringShare)) * count
-  if (rest > 0) out.push({ date: addMo(addDaysLocal(leave.end, 1), L.afterMonths), won: rest, label: `복직 ${L.afterMonths}개월 뒤`, rest: true })
-  return out
+  const span = leaveSpan(leave.start, leave.end)
+  if (!span) return []
+  return leaveRoundsOf('parental_leave', span).map((r) => ({ date: r.date, won: r.amount * count, label: r.rest ? `복직 ${CHILDCARE.leave.afterMonths}개월 뒤` : `휴직 ${r.month}개월`, rest: r.rest }))
 }
 
 /** 직원 300명 이상이고 중소기업 확인이 없으면 — 우선지원대상기업인지부터(다른 상황과 같은 기준) */

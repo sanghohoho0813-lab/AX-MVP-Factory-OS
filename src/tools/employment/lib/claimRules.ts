@@ -16,7 +16,7 @@
  *
  * 숫자를 고치면 `source`(문서 · 주소 · 기준일 · 확인한 날)도 같이 고친다. 확인하지 못한 값은 `verified: false`.
  */
-import { addMo, parseYMD, toYMD } from './dates'
+import { addDays, addMo, parseYMD, periodEnd, toYMD } from './dates'
 
 /** 근거 문서 — 화면 · 계산 기준표 · 결정 기록이 같이 읽는다 */
 export interface RuleSource {
@@ -397,8 +397,10 @@ export function endWindowExpiresOn(programId: string, endDate: string | null | u
   const w = CLAIM_RULES[programId]?.endWindow
   const end = toYMD(endDate)
   if (!w || !end) return ''
-  if (part === 'rest') return w.restAfter ? addMo(addMo(end, w.restAfter), w.months) : ''
-  return addMo(end, w.months)
+  // D-982 '그날부터 n개월' 의 마지막 날 — 다음 날부터 센 기간의 끝(민법 제157조 · 제160조). addMo 를 겹쳐 쓰면 달 끝 · 윤년(2027.2.28 → 2028.2.29)에서 하루 일렀다
+  const after = (from: string, months: number) => periodEnd(addDays(from, 1), months)
+  if (part === 'rest') return w.restAfter ? after(after(end, w.restAfter), w.months) : ''
+  return after(end, w.months)
 }
 
 /** 감원 제한 — 표에 없는 지원금은 '확인 못 함'(막지도 풀지도 않는다) */

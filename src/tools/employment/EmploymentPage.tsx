@@ -32,7 +32,8 @@ import { FactSendButton } from '../shared/FactSendButton'
 import { DEFAULT_PROGRAMS, PROGRAM_LIST, ROUNDS_CHECK_NOTE, roundsMismatch, roundsSum } from './lib/programs'
 import { fD, fDFull } from './lib/dates'
 import { fMan, fProgramAmt } from './lib/format'
-import { roundSchedule, type RoundKind } from './lib/schedule'
+import { leaveSchedule, roundSchedule, type RoundKind } from './lib/schedule'
+import { isLeaveProgram, leaveCapText, leaveDateRule, LEAVE_END_LABEL, LEAVE_WORD, spanText } from './lib/leaveRounds'
 import { claimRuleOf, sourceLine } from './lib/claimRules'
 import { roundDeadlines } from './lib/toolDeadlines'
 import { notYetRegistered, youthEmployeeRecord, youthEnrollDeadlines, youthEnrollItems, type YouthEnrollItem } from './lib/rosterEnroll'
@@ -297,6 +298,8 @@ interface ScheduleForm {
   programId: string
   startDate: string
   paid: boolean[]
+  /** D-982 육아휴직 · 단축 끝나는 날(마지막 날) — 넣으면 회차 · 금액 · 신청기한을 실제 기간으로 */
+  endDate?: string
 }
 
 const EMPTY_SCHEDULE: ScheduleForm = { programId: 'youth_jump', startDate: '', paid: [] }
@@ -314,29 +317,39 @@ function ScheduleTab() {
   const [today] = useState(() => new Date())
   const program = DEFAULT_PROGRAMS[form.programId] ?? DEFAULT_PROGRAMS.youth_jump
   // 이 화면의 날짜 칸은 그 지원금의 기준일이다(칸 이름에 적는다) — 전환일 · 계속고용 시작일이 기준인 지원금도 기한을 센다
-  const sch = useMemo(() => roundSchedule(form.startDate, program, today, form.paid, { exactBase: true }), [form.startDate, program, today, form.paid])
+  const example = useMemo(() => roundSchedule(form.startDate, program, today, form.paid, { exactBase: true }), [form.startDate, program, today, form.paid])
+  // D-982 육아휴직 · 단축은 끝날을 넣으면 그 기간으로 센 회차(나머지 절반 · 신청기한까지) — 비우면 규칙표 12개월 예시 그대로
+  const leaveId = isLeaveProgram(program.id) ? program.id : null
+  const endDate = leaveId ? (form.endDate ?? '') : ''
+  const leave = useMemo(() => (leaveId && form.startDate && endDate ? leaveSchedule(leaveId, form.startDate, endDate, today, form.paid) : null), [leaveId, form.startDate, endDate, today, form.paid])
+  const plan = leave?.plan ?? null
+  const sch = leave?.schedule ?? example
+  const endBad = !!(leaveId && form.startDate && endDate && !leave)
   const baseRule = claimRuleOf(program.id)
   // D-981 회차를 세는 날 — 신청기한 기준일(계속고용 · 전환 등) 아니면 규칙표의 회차 기준(육아휴직 · 단축 · 대체인력 · 업무분담은 그 시작일)
   const baseName = baseRule && !baseRule.baseIsHire && baseRule.claim.length ? baseRule.baseLabel : (program.roundBase ?? '')
   const baseShort = baseName || '입사일'
   // 붙이는 결과 제목은 예전 꼴 그대로(같은 제목이어야 다시 붙일 때 예전 회차 기한이 내려간다) — 요약 · 기한 이름만 육아 넷의 시작일 이름으로
   const roundName = program.roundBase ?? ''
+  const rowCount = sch.rows.length
   const togglePaid = (i: number) =>
     setForm((f) => {
-      const paid = program.rounds.map((_, idx) => !!f.paid[idx])
+      const paid = Array.from({ length: rowCount }, (_, idx) => !!f.paid[idx])
       paid[i] = !paid[i]
       return { ...f, paid }
     })
-  const pickProgram = (id: string) => setForm((f) => ({ ...f, programId: id, paid: [] }))
+  // 다른 지원금 · 다른 끝날이면 다른 회차표다 — 앞의 '받음' 표시를 넘기지 않는다
+  const pickProgram = (id: string) => setForm((f) => ({ ...f, programId: id, paid: [], endDate: '' }))
 
   const summary = form.startDate
     ? [
-        `${program.name} 회차 일정 (${roundName || '입사일'} ${fDFull(form.startDate)})`,
+        `${program.name} 회차 일정 (${roundName || '입사일'} ${fDFull(form.startDate)}${plan ? ` ~ ${fDFull(plan.span.end)} · ${spanText(plan.span.months, plan.span.restDays)}` : ''})`,
         ...sch.rows.map((r) => `· ${r.label}: ${fD(r.date)} ${r.ddayLabel} · ${fMan(r.amount)} · ${r.kind}${r.claimBy && !r.isPaid ? ` · ${claimCell(r)}` : ''}`),
-        `총 ${fMan(sch.total)} · 받은 ${fMan(sch.received)} · 남은 ${fMan(sch.remaining)}`,
-        ...(roundsMismatch(program) ? [`${ROUNDS_CHECK_NOTE} (규칙표 총액 ${fMan(program.totalAmount)})`] : []),
-        // D-981 육아휴직 · 단축은 12개월 예시 회차 — 나머지 절반 날짜는 끝난 날에 따라 달라진다
-        ...(program.id === 'parental_leave' || program.id === 'parental_reduce' ? ['※ 회차는 12개월 예시 — 나머지 절반은 끝난 뒤 6개월 계속 고용하면(기간이 다르면 날짜도 달라요)'] : []),
+        ...(plan?.hold ? [] : [`총 ${fMan(sch.total)} · 받은 ${fMan(sch.received)} · 남은 ${fMan(sch.remaining)}${plan?.capped ? ` (${leaveCapText(plan.programId)})` : ''}`]),
+        ...(!plan && roundsMismatch(program) ? [`${ROUNDS_CHECK_NOTE} (규칙표 총액 ${fMan(program.totalAmount)})`] : []),
+        // D-981 육아휴직 · 단축은 끝날을 넣지 않으면 12개월 예시 회차 — 나머지 절반 날짜는 끝난 날에 따라 달라진다
+        ...(leaveId && !plan ? ['※ 회차는 12개월 예시 — 끝나는 날을 넣으면 그 기간으로 다시 셉니다'] : []),
+        ...(plan ? plan.notes.map((n) => `※ ${n}`) : []),
         `신청: ${program.applyUrl}`,
       ].join('\n')
     : ''
@@ -357,9 +370,19 @@ function ScheduleTab() {
           {/* D-211: 입사일이 바뀌면 다른 직원(또는 다른 회차표)이다 — 앞 사람의 '받음' 표시를 넘기지 않는다 */}
           <input type="date" aria-label={baseShort} value={form.startDate} onChange={(e) => setForm((f) => ({ ...f, startDate: e.target.value, paid: e.target.value === f.startDate ? f.paid : [] }))} className={inputCls} />
         </Field>
+        {leaveId && (
+          <Field
+            label={`③ ${LEAVE_END_LABEL[leaveId]}`}
+            hint={endBad ? `끝나는 날이 ${baseShort}보다 앞이에요` : endDate ? `이 ${LEAVE_WORD[leaveId]} 기간으로 회차 · 신청기한을 셉니다` : '넣으면 나머지 절반 · 신청기한까지 실제 날짜로'}
+          >
+            {/* 끝날이 바뀌면 회차표가 달라진다 — '받음' 표시를 넘기지 않는다 */}
+            <input type="date" aria-label={LEAVE_END_LABEL[leaveId]} value={endDate} min={form.startDate || undefined} onChange={(e) => setForm((f) => ({ ...f, endDate: e.target.value, paid: e.target.value === (f.endDate ?? '') ? f.paid : [] }))} className={inputCls} />
+          </Field>
+        )}
         <Surface className="flex flex-col gap-1 p-3">
           <span className="t-body font-medium text-slate-800">{program.name}</span>
-          <span className="t-sub break-keep text-slate-600">{program.note}</span>
+          {/* D-982 끝날을 넣었으면 '회차는 12개월 예시' 문장은 맞지 않는다 — 그 문장만 빼고 보인다 */}
+          <span className="t-sub break-keep text-slate-600">{plan ? program.note.replace(/\s*회차는 12개월[^.]*예시\./, '') : program.note}</span>
           {roundsMismatch(program) && (
             <span className="t-meta break-keep text-amber-700">
               {ROUNDS_CHECK_NOTE} — 회차 합 {fMan(roundsSum(program))} · 규칙표 총액 {fMan(program.totalAmount)}
@@ -387,6 +410,24 @@ function ScheduleTab() {
             <span className="t-card font-bold text-slate-700">{baseShort}을 적으면 회차별 신청 가능일과 D-day 가 나옵니다</span>
             <span className="t-sub break-keep text-slate-500">받은 회차를 표시하면 남은 금액이 바로 갱신됩니다. 표시는 이 브라우저에만 남습니다.</span>
           </Surface>
+        ) : endBad ? (
+          // D-982 끝날이 시작일보다 앞 — 12개월 예시로 바꿔 보이지 않는다(이미 붙인 실제 기한을 예시로 덮지 않게 · 붙이기 단추 0)
+          <div data-testid="leave-endbad">
+            <Surface edge="warning" showEdge className="flex flex-col gap-1 p-4 sm:p-5">
+              <span className="t-meta font-medium text-slate-500">회차 일정</span>
+              <p className="t-card font-bold break-keep text-slate-900">끝나는 날이 {baseShort}보다 앞이에요</p>
+              <span className="t-sub break-keep text-slate-500">날짜를 고치면 회차 · 신청기한이 나옵니다.</span>
+            </Surface>
+          </div>
+        ) : plan?.hold ? (
+          // D-982 세지 않는 기간(2026년 전 시작 · 30일 미만) — 금액 · 회차 없이 까닭과 확인할 것만
+          <div data-testid="leave-hold">
+            <Surface edge="warning" showEdge className="flex flex-col gap-2 p-4 sm:p-5">
+              <span className="t-meta font-medium text-slate-500">회차 일정</span>
+              <p className="t-card font-bold break-keep text-slate-900">이 기간은 회차로 세지 않았어요</p>
+              <Bullets items={plan.notes} tone="muted" />
+            </Surface>
+          </div>
         ) : (
           <>
             <Surface edge={sch.overdue > 0 ? 'danger' : sch.next7 > 0 ? 'warning' : 'neutral'} showEdge className="flex flex-col gap-2 p-4 sm:p-5">
@@ -399,6 +440,7 @@ function ScheduleTab() {
               </div>
               <p className="t-card font-bold break-keep text-slate-900">
                 총 {fMan(sch.total)} 중 <span className="text-success-700">{fMan(sch.received)}</span> 받음 · 남은 {fMan(sch.remaining)}
+                {plan?.capped && <span className="t-sub font-medium text-amber-700"> ({leaveCapText(plan.programId)})</span>}
               </p>
               <div className="mt-1 flex flex-wrap gap-2">
                 <CopyButton text={summary} />
@@ -408,10 +450,16 @@ function ScheduleTab() {
                   verdict={null}
                   verdictLabel={`${program.name} · 총 ${fMan(sch.total)}`}
                   summary={summary}
-                  data={{ tab: 'schedule', programId: program.id, startDate: form.startDate, rows: sch.rows, total: sch.total, received: sch.received, remaining: sch.remaining }}
-                  deadlines={roundDeadlines(`${program.name}(${roundName || '입사'} ${fD(form.startDate)})`, sch.rows)}
+                  data={{ tab: 'schedule', programId: program.id, startDate: form.startDate, ...(plan ? { endDate: plan.span.end } : {}), rows: sch.rows, total: sch.total, received: sch.received, remaining: sch.remaining }}
+                  deadlines={roundDeadlines(`${program.name}(${roundName || '입사'} ${fD(form.startDate)})`, sch.rows, { mergeSameDue: !!plan })}
                 />
               </div>
+              {plan && plan.notes.length > 0 && (
+                // D-982 끝날로 센 회차 — 남은 날 나눈 것 · 한도 · ★ 확인할 것(특례 · 추가 지원은 넣지 않았다)
+                <Disclosure title="이렇게 셌어요" hint={[spanText(plan.span.months, plan.span.restDays), plan.notes.some((n) => n.includes('★')) ? `★ ${plan.notes.filter((n) => n.includes('★')).length}` : ''].filter(Boolean).join(' · ')}>
+                  <Bullets items={plan.notes} tone="muted" />
+                </Disclosure>
+              )}
             </Surface>
             {/* D-94: 넓은 화면에서는 오른쪽 칸(7/12)에 서므로 네 칸이면 금액이 잘린다 — 그때는 두 칸씩 */}
             <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 xl:grid-cols-2 2xl:grid-cols-4">
@@ -462,7 +510,7 @@ function ScheduleTab() {
               </table>
             </Surface>
             <p className="t-meta break-keep text-slate-400">
-              신청 가능일은 기준일에 회차 개월을 더한 날입니다. '신청 지연' 은 지금이라도 신청하면 되는 것, '기한 만료' 는 신청기한까지 지난 것입니다. 신청기한은 공식 문서로 확인한 지원금 · 회차만 적었습니다(★ 는 운영기관 확인).
+              {plan ? leaveDateRule(plan.programId) : '신청 가능일은 기준일에 회차 개월을 더한 날입니다.'} '신청 지연' 은 지금이라도 신청하면 되는 것, '기한 만료' 는 신청기한까지 지난 것입니다. 신청기한은 공식 문서로 확인한 지원금 · 회차만 적었습니다(★ 는 운영기관 확인).
               {sourceLine(program.id) ? ` 기준: ${sourceLine(program.id)}` : ''}
             </p>
           </>

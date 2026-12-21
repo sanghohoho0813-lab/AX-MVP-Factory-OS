@@ -12,7 +12,9 @@ import { addMo, calcAgeDetailed, calcMilitaryLimit, fD, formatDday, getDdayFrom,
 import { fMan, fProgramAmt, fmtBizNo, fmtPhone, clampMoney, clampRate } from '../lib/format'
 import { YOUTH_JUMP_SMALL_EXCEPTIONS, buildAnswers, checkWage, diagnoseHiring, youthGate, type HiringAnswers } from '../lib/eligibility'
 import { basicIncomeTax, computePayroll, pensionBaseLimits, RATE_LABELS, RATES_2026 } from '../lib/payroll'
-import { buildRounds, roundDate, roundSchedule, sumReceived, sumRemaining } from '../lib/schedule'
+import { buildRounds, leaveSchedule, roundDate, roundSchedule, sumReceived, sumRemaining } from '../lib/schedule'
+import { REST_LABEL, leaveRoundPlan, leaveSpan, spanMonths } from '../lib/leaveRounds'
+import { periodEnd } from '../lib/dates'
 import {
   EMP_STAGES,
   boardColumns,
@@ -31,7 +33,7 @@ import { companyMetaOf, employeeRowData, matchOsClient, memosFromRow, osCompanyD
 import type { ClientOpsRecord } from '../../../types/clientOps'
 import { simulate, simulationText } from '../lib/simulator'
 import { HIRE_WINDOWS, enrollBadgeText, enrollSpanText, enrollWindowOf, fullMonthsSince, hireWindowBlocks, hireWindowOf, notEnrolledYet } from '../lib/hireWindow'
-import { CLAIM_RULES, CLAIM_RULES_CHECKED_ON, claimDeadlineOf, claimWindowFor, firstClaimDeadlineOf, layoffRuleOf, noLayoffRule, sourceLine } from '../lib/claimRules'
+import { CLAIM_RULES, CLAIM_RULES_CHECKED_ON, claimDeadlineOf, claimWindowFor, endWindowExpiresOn, firstClaimDeadlineOf, layoffRuleOf, noLayoffRule, sourceLine } from '../lib/claimRules'
 import { UNCLAIMED_STATUS, claimableQuarters, findUnclaimed, unclaimedAskText, unclaimedCardLine, unclaimedDeadlines, unclaimedEstimate, unclaimedForRecord, unclaimedSummary } from '../lib/unclaimed'
 import { roundDeadlines } from '../lib/toolDeadlines'
 import { buildRetirePlan, companyRetireOf, reachAgeDate, retireCardLine, retireConsultDeadline, retireForRecord, retirePrepText, unclaimedRetireAge } from '../lib/retirePlan'
@@ -1475,6 +1477,67 @@ check('ROSTER_FIELDS 9', ROSTER_FIELDS.length === 9 && ROSTER_FIELDS[0].key === 
   const RULE_62 = '정년 62세 · 정년 뒤 재고용 조항 있음(취업규칙)'
   check('  미청구 발굴: 회사 정년 62세(재고용)면 만 61세는 계속고용 줄 없음 · 정년 도래 판에 예정 · 정년을 모르면 예전처럼 줄', !hasSenior(unclaimedRetireAge(companyRetireOf(RULE_62))) && buildRetirePlan({ rows: sixtyOne.rows, today: TODAY, ruleLine: RULE_62 }).people[0]?.reachDate === '2027-06-01' && hasSenior(undefined) && hasSenior(unclaimedRetireAge(companyRetireOf(''))))
   check('  미청구 발굴에 넘기는 회사 정년: 나이를 아는 60세 초과 회사만(연장 · 폐지 · 모름 · 60세는 넘기지 않음)', unclaimedRetireAge(companyRetireOf(RULE_62)) === 62 && unclaimedRetireAge(companyRetireOf(RULE_EXT)) === undefined && unclaimedRetireAge(companyRetireOf(RULE_AB)) === undefined && unclaimedRetireAge(companyRetireOf('')) === undefined && unclaimedRetireAge(companyRetireOf(RULE_YES)) === undefined)
+}
+
+// ── D-982 회차 일정에 끝날 받기 — 육아휴직 · 단축의 회차 · 금액 · 신청기한을 실제 기간으로(별표 5 ※ 남은 날 나누기 · 기한 표 endWindow) ──
+{
+  const shape = (p: { rounds: { date: string; amount: number }[] } | null) => (p ? p.rounds.map((r) => `${r.date}:${r.amount}`).join(',') : 'null')
+  const T = (ymd: string) => new Date(Number(ymd.slice(0, 4)), Number(ymd.slice(5, 7)) - 1, Number(ymd.slice(8, 10)))
+  // 기간 끝날은 민법대로 — 끝 달에 같은 날이 없으면 그 달 말일 · 1일 시작은 끝 달 말일
+  check('D-982 기간 끝날: 3/2 부터 12개월 → 다음 해 3/1 · 1/31 부터 1개월 → 2/28 · 11/30 부터 3개월 → 2/28 · 2027.11.30 부터 3개월 → 2028.2.29(윤년) · 1/1 부터 3개월 → 3/31',
+    periodEnd('2026-03-02', 12) === '2027-03-01' && periodEnd('2026-01-31', 1) === '2026-02-28' && periodEnd('2026-11-30', 3) === '2027-02-28' && periodEnd('2027-11-30', 3) === '2028-02-29' && periodEnd('2026-01-01', 3) === '2026-03-31')
+  const s12 = leaveSpan('2026-03-02', '2027-03-01')!
+  const s7 = leaveSpan('2026-03-02', '2026-10-11')!
+  check('D-982 기간 재기: 3/2 ~ 다음 해 3/1 = 꽉 찬 12개월 · 365일 / 3/2 ~ 10/11 = 7개월 + 10일(남은 날이 시작하는 10월의 31일로 나눔)',
+    s12.months === 12 && s12.restDays === 0 && s12.days === 365 && s7.months === 7 && s7.restDays === 10 && s7.restMonthDays === 31 && Math.abs(spanMonths(s7) - (7 + 10 / 31)) < 1e-9, [s12, s7])
+  check('D-982 끝날이 시작일보다 앞 · 잘못된 날짜 → 세지 않음(null) · 같은 날은 하루', leaveSpan('2026-05-01', '2026-04-30') === null && leaveSpan('2026-02-31', '2026-05-01') === null && leaveSchedule('parental_leave', '2026-05-01', '2026-04-30', T('2026-12-21')) === null && leaveSpan('2026-05-01', '2026-05-01')!.days === 1)
+  const p12 = leaveRoundPlan('parental_leave', '2026-03-02', '2027-03-01')!
+  check('D-982 꽉 찬 12개월 = 규칙표 예시와 같은 금액(45만 × 4 + 나머지 180만 = 360만) · 날짜는 3개월이 끝난 다음 날 · 나머지는 복직하고 6개월 뒤',
+    shape(p12) === '2026-06-02:450000,2026-09-02:450000,2026-12-02:450000,2027-03-02:450000,2027-09-02:1800000' && p12.total === 3600000 && p12.rounds[4].label === REST_LABEL.parental_leave && p12.hold === '', shape(p12))
+  const p7 = leaveRoundPlan('parental_leave', '2026-03-02', '2026-10-11')!
+  check('D-982 7개월 10일: 3 · 3 · 1개월 10일 세 회차(남은 날은 마지막 회차에) · 금액 = 월 30만 × 기간 × 절반(남은 10일은 10/31) · 나머지 = 월 30만 × 7.32개월 × 절반 · 5월 넘는 예시 회차 0',
+    shape(p7) === '2026-06-02:450000,2026-09-02:450000,2026-10-12:198387,2027-04-12:1098387' && p7.rounds[2].label === '3차(7개월 10일 · 절반)' && p7.total === 2196774 && p7.notes.some((n) => n.includes('10일') && n.includes('31일')), shape(p7))
+  check('D-982 신청기한(기한 표 endWindow): 휴직 중 몫은 모두 끝난 날부터 12개월(알리는 날은 하루 앞) · 나머지는 6개월이 지난 날부터 12개월',
+    p7.rounds.slice(0, 3).every((r) => r.claim.known && r.claim.date === '2027-10-10' && r.claim.expiresOn === '2027-10-11') && p7.rounds[3].claim.date === '2028-04-10' && p7.rounds[3].claim.expiresOn === '2028-04-11')
+  // 3개월을 채운 뒤에 남은 날은 따로 한 회차 · 30일 이상이면 한 달이 안 돼도 센다
+  const p6 = leaveRoundPlan('parental_leave', '2026-03-02', '2026-09-11')!
+  const p30 = leaveRoundPlan('parental_leave', '2026-03-01', '2026-03-30')!
+  check('D-982 6개월 10일 → 3 · 3 · 10일(따로 한 회차) · 30일(3/1 ~ 3/30) → 한 회차 30/31달',
+    p6.rounds.length === 4 && p6.rounds[2].label === '3차(6개월 10일 · 절반)' && p6.rounds[2].amount === Math.round(150000 * 10 / 30) && p30.hold === '' && p30.rounds[0].label === '1차(30일 · 절반)' && p30.rounds[0].amount === 145161, [shape(p6), shape(p30)])
+  const short = leaveRoundPlan('parental_leave', '2026-02-01', '2026-02-28')!
+  const before = leaveRoundPlan('parental_reduce', '2025-12-01', '2026-05-31')!
+  check('D-982 세지 않는 기간: 2월 한 달(28일) = 30일 미만 · 2026년 전에 시작한 단축 = 그해 기준 — 회차 · 금액 0 · 까닭 · 확인할 것',
+    short.hold === 'short' && short.rounds.length === 0 && short.total === 0 && short.notes[0].includes('28일') && before.hold === 'before' && before.total === 0 && before.notes.some((n) => n.includes('2026년 전')) && before.notes.some((n) => n.startsWith('★')))
+  // 한도 — 육아휴직 1년 6개월 · 단축 기본 1년(넘는 달은 ★ — 세지 않음)
+  const pCap = leaveRoundPlan('parental_leave', '2026-01-05', '2027-12-31')!
+  const rCap = leaveRoundPlan('parental_reduce', '2026-01-05', '2027-06-30')!
+  check('D-982 한도: 23개월 휴직 → 18개월까지만(45만 × 6 + 나머지 270만 = 540만) · 단축 17개월 → 12개월까지(360만) + ★ 최대 3년 확인 · 나머지 날짜는 실제 끝날로',
+    pCap.capped && pCap.rounds.length === 7 && pCap.total === 5400000 && pCap.rounds[5].date === '2027-07-05' && pCap.rounds[6].date === '2028-07-01' && pCap.notes.some((n) => n.includes('1년 6개월')) && rCap.capped && rCap.total === 3600000 && rCap.rounds[4].label === REST_LABEL.parental_reduce && rCap.notes.some((n) => n.startsWith('★ 단축 지원은 기본 1년')), [shape(pCap), shape(rCap)])
+  check('D-982 ★ 글: 육아휴직 3개월 이상이면 특례(첫 3개월 월 100만 — 세지 않음) · 남성 추가 · 단축은 처음 허용 인센티브 · 2027년에 걸치면 그해 기준 다시 · 금액에는 더하지 않음',
+    p12.notes.some((n) => n.includes('월 100만 원') && n.includes('대체인력')) && p12.notes.some((n) => n.includes('남성')) && !leaveRoundPlan('parental_leave', '2026-03-02', '2026-05-01')!.notes.some((n) => n.includes('100만')) && rCap.notes.some((n) => n.includes('처음 허용')) && !rCap.notes.some((n) => n.includes('남성')) && p12.notes.some((n) => n.includes('2027년 이후')) && !p7.notes.some((n) => n.includes('2027년 이후')))
+  check('D-982 나머지 절반 이름 = 규칙표 예시 회차 이름(programs.ts)', REST_LABEL.parental_leave === DEFAULT_PROGRAMS.parental_leave.rounds.at(-1)!.label && REST_LABEL.parental_reduce === DEFAULT_PROGRAMS.parental_reduce.rounds.at(-1)!.label)
+  // 신청기한 경계 — 알리는 날(하루 앞) · n개월 되는 날 · 그다음 날
+  const kinds = (today: string) => leaveSchedule('parental_leave', '2026-01-05', '2026-03-04', T(today))!.schedule.rows.map((r) => r.kind).join(',')
+  check('D-982 기한 경계(2개월 휴직 · 휴직 중 몫 기한 2027.3.4): 하루 앞 · 당일은 신청 지연 · 다음 날 기한 만료 · 나머지는 아직(신청 지연)',
+    kinds('2027-03-03') === '신청 지연,신청 지연' && kinds('2027-03-04') === '신청 지연,신청 지연' && kinds('2027-03-05') === '기한 만료,신청 지연' && leaveSchedule('parental_leave', '2026-01-05', '2026-03-04', T('2027-03-05'))!.schedule.expired === 1, [kinds('2027-03-03'), kinds('2027-03-05')])
+  const ls = leaveSchedule('parental_leave', '2026-03-02', '2026-10-11', T('2026-12-21'), [true])!
+  check('D-982 받음 표시 → 받은 · 남은 금액(첫 회차 45만) · 총액 = 회차 합', ls.schedule.received === 450000 && ls.schedule.remaining === 2196774 - 450000 && ls.schedule.total === 2196774 && ls.schedule.rows[0].kind === '지급 완료')
+  const lrows = leaveSchedule('parental_leave', '2026-03-02', '2026-10-11', T('2026-12-21'))!.schedule.rows
+  const dl = roundDeadlines('육아휴직 지원금(사업주)(휴직 시작 3/2)', lrows, { mergeSameDue: true })
+  const hard = dl.filter((d) => d.hard)
+  check('D-982 달력: 회차마다 신청 가능일 한 줄 · 같은 날 같은 마감은 한 줄로(휴직 중 몫 세 회차 → "1차 … 외 2개 회차 신청 마감") · 나머지 마감은 따로',
+    dl.length === 6 && hard.length === 2 && hard[0].date === '2027-10-10' && hard[0].title === '육아휴직 지원금(사업주)(휴직 시작 3/2) 1차(3개월 · 절반) 외 2개 회차 신청 마감' && hard[1].date === '2028-04-10' && hard[1].title.endsWith('나머지 절반(복직 6개월 뒤) 신청 마감'), dl.map((d) => `${d.date}:${d.title}`))
+  // 합치기는 끝날로 센 육아 회차만 — 청년도약처럼 같은 날 마감이 겹치는 지원금의 기한 줄 · '놓치면 끝나는 기한' 수는 예전 그대로
+  const yRows = roundSchedule('2026-01-15', DEFAULT_PROGRAMS.youth_jump, T('2027-02-10'), [], { exactBase: true }).rows
+  check('D-982 같은 날 마감 합치기는 고른 곳만 — 청년도약 기한 줄 수 그대로 · 육아도 고르지 않으면 회차마다', roundDeadlines('청년도약', yRows).filter((d) => d.hard).length === yRows.filter((r) => !r.isPaid && r.kind !== '기한 만료' && r.claimBy && (r.claimDday !== null && r.claimDday < 0 ? r.expiresOn : r.claimBy) !== r.date).length && roundDeadlines('육아', lrows).filter((d) => d.hard).length === 4)
+  // 검토 반영 — 달 끝 · 윤년에서 하루 이르지 않게(민법 — 다음 날부터 센 기간의 끝)
+  const pEnd = leaveRoundPlan('parental_leave', '2026-03-31', '2026-08-30')!
+  check('D-982 나머지 절반 신청 가능일: 8/30 끝 → 8/31 복직부터 6개월(다음 해 2/28까지) 계속 고용 → 3/1부터(2/28 아님)', pEnd.rounds.at(-1)!.date === '2027-03-01', pEnd.rounds.at(-1)!.date)
+  check('D-982 기한 끝(만료)은 윤년에 하루 이르지 않음: 2027.2.28 끝 → 휴직 중 몫 2028.2.29까지 · 보통 날은 예전과 같은 날', endWindowExpiresOn('parental_leave', '2027-02-28') === '2028-02-29' && endWindowExpiresOn('parental_leave', '2026-10-11') === '2027-10-11' && endWindowExpiresOn('parental_leave', '2026-10-11', 'rest') === '2028-04-11' && endWindowExpiresOn('replace_worker', '2026-10-11', 'rest') === '2027-11-11')
+  check('D-982 단축 글: 2026년 전 보류에 "금액 등이 달라요" 없음 · 30일 미만에 출산전후휴가 말 없음 · 육아휴직은 그대로',
+    !before.notes[0].includes('금액') && !leaveRoundPlan('parental_reduce', '2026-02-01', '2026-02-28')!.notes[0].includes('출산전후휴가') && short.notes[0].includes('출산전후휴가'))
+  check('D-982 한도는 누적 — "같은 자녀로 이미 쓴 … 한도에서 빠져요" ★ 한 줄(육아휴직 1년 6개월 · 단축 기본 1년)', p12.notes.some((n) => n.startsWith('★ 같은 자녀로 이미 쓴 육아휴직') && n.includes('1년 6개월')) && rCap.notes.some((n) => n.startsWith('★ 같은 자녀로 이미 쓴 단축') && n.includes('기본 1년')))
+  check('D-982 끝날 없이 고른 회차 일정은 예전 그대로(규칙표 12개월 예시 · 신청기한 ★)', roundSchedule('2026-03-02', DEFAULT_PROGRAMS.parental_leave, T('2026-12-21'), [], { exactBase: true }).rows.map((r) => `${r.date}:${r.claimBy}`).join(',') === '2026-06-02:,2026-09-02:,2026-12-02:,2027-03-02:,2027-09-02:')
 }
 
 console.log(`\nemployment: ${passed} passed, ${failed} failed`)
