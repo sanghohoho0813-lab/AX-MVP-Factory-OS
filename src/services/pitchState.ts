@@ -326,6 +326,8 @@ export interface PitchContext {
   meetOn?: string
   /** 가장 최근에 서류를 받은 날(14일 안 · 없으면 '') */
   docsOn?: string
+  /** D-995 최근(30일 안)에 마친 업무 — 날 · 이름('벤처인증 · 정책자금') · 없으면 비움. '아직 제안 전' 줄의 왜 지금 */
+  doneOn?: { day: string; what: string }
   /**
    * 이 화면은 담당자의 업무 일기를 못 읽는다(대표가 팀장 화면을 볼 때 — 업무 일기는 사람마다 따로).
    * 확인 할 일이 '없다' 가 아니라 '안 보인다' — 확인 기록이 없다고 줄에 올리지 않고, 담당자 화면에서 본다고만 적는다.
@@ -353,7 +355,9 @@ export function pitchStateOf(
   const last = record.diagnosisGiven?.[0]
   const givenOn = last ? localDateOf(last.at) : ''
   if (!last || !DAY.test(givenOn)) {
-    const why = ctx.meetOn ? `${ctx.meetOn === today ? '오늘' : md(ctx.meetOn)} 약속 전에 준비할 때` : ctx.docsOn ? `${md(ctx.docsOn)} 받은 서류로 판정이 나왔어요` : ''
+    // 약속이 가장 급하고 · 그다음 맡은 일을 마친 때(다음 제안의 때 — D-995) · 그다음 새로 받은 서류
+    const done = ctx.doneOn && DAY.test(ctx.doneOn.day) ? `${ctx.doneOn.day === today ? '오늘' : md(ctx.doneOn.day)} ${ctx.doneOn.what ? `${ctx.doneOn.what} 일을` : '맡은 일을'} 마쳤어요 — 다음 제안할 때` : ''
+    const why = ctx.meetOn ? `${ctx.meetOn === today ? '오늘' : md(ctx.meetOn)} 약속 전에 준비할 때` : done || (ctx.docsOn ? `${md(ctx.docsOn)} 받은 서류로 판정이 나왔어요` : '')
     return { stage: 'new', givenOn: '', days: 0, fresh: [], follow: null, checked: false, reply: '', did: '', text: `아직 제안 전${why ? ` · ${why}` : ''}` }
   }
   const days = Math.max(0, Math.round((utc(today) - utc(givenOn)) / 86_400_000))

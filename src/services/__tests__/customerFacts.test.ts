@@ -450,6 +450,18 @@ const withCretop = (r: ClientOpsRecord): ClientOpsRecord => ({
     const givenAt = (day: string, tones: Record<string, string> = { 'policy-funding': 'good', labcare: 'maybe' }, how: 'kakao' | 'print' = 'kakao') => ({ id: 'c1', diagnosisGiven: [{ id: 'g', at: `${day}T03:00:00.000Z`, how, lines: Object.entries(tones).map(([key, tone]) => ({ key, label: key, tone, pick: tone === 'good' })), requests: [] }] })
     const sNew = pitchStateOf({ id: 'c1' }, chipsNow, [], '2026-12-16')
     check("D-971 뽑은 적 없으면 '아직 제안 전' · 약속이 있으면 '○/○ 약속 전에' · 받은 서류가 있으면 그 날", sNew.stage === 'new' && sNew.text === '아직 제안 전' && !sNew.checked && pitchStateOf({ id: 'c1' }, chipsNow, [], '2026-12-16', { meetOn: '2026-12-18' }).text === '아직 제안 전 · 12/18 약속 전에 준비할 때' && pitchStateOf({ id: 'c1' }, chipsNow, [], '2026-12-16', { meetOn: '2026-12-16' }).text === '아직 제안 전 · 오늘 약속 전에 준비할 때' && pitchStateOf({ id: 'c1' }, chipsNow, [], '2026-12-16', { docsOn: '2026-12-10' }).text === '아직 제안 전 · 12/10 받은 서류로 판정이 나왔어요', sNew.text)
+    {
+      // D-995 맡은 일을 마친 때도 '왜 지금' — 약속보다는 뒤 · 받은 서류보다는 앞
+      const d1 = pitchStateOf({ id: 'c1' }, chipsNow, [], '2026-12-16', { doneOn: { day: '2026-12-14', what: '벤처인증' }, docsOn: '2026-12-10' })
+      const d2 = pitchStateOf({ id: 'c1' }, chipsNow, [], '2026-12-16', { meetOn: '2026-12-18', doneOn: { day: '2026-12-14', what: '벤처인증' } })
+      const d3 = pitchStateOf({ id: 'c1' }, chipsNow, [], '2026-12-16', { doneOn: { day: '2026-12-16', what: '' } })
+      const d4 = pitchStateOf({ id: 'c1' }, chipsNow, [], '2026-12-16', { doneOn: { day: '12/14', what: '벤처인증' } })
+      check("D-995 마친 업무 = '○/○ ○○ 일을 마쳤어요 — 다음 제안할 때' · 약속이 먼저 · 이름 없으면 '맡은 일을' · 날 꼴이 아니면 안 씀",
+        d1.text === '아직 제안 전 · 12/14 벤처인증 일을 마쳤어요 — 다음 제안할 때' && d1.stage === 'new'
+        && d2.text === '아직 제안 전 · 12/18 약속 전에 준비할 때'
+        && d3.text === '아직 제안 전 · 오늘 맡은 일을 마쳤어요 — 다음 제안할 때'
+        && d4.text === '아직 제안 전', `${d1.text} / ${d2.text} / ${d3.text} / ${d4.text}`)
+    }
     const sWait = pitchStateOf(givenAt('2026-12-15'), chipsNow, [todo({ dueDate: '2026-12-18' })], '2026-12-16')
     check("D-974 뽑았고 확인 날이 아직 — 'waiting' · '12/15 진단서 요약 복사 — 12/18 에 전달 · 반응 확인'('드림' 이라고 쓰지 않는다) · 오늘 줄에서 내린다", sWait.stage === 'waiting' && sWait.text === '12/15 진단서 요약 복사 — 12/18 에 전달 · 반응 확인' && !pitchActionable(sWait.stage) && sWait.follow?.id === 't1' && !sWait.checked && pitchStateOf(givenAt('2026-12-15', undefined, 'print'), chipsNow, [todo({ dueDate: '2026-12-18' })], '2026-12-16').text === '12/15 진단서 인쇄 — 12/18 에 전달 · 반응 확인', sWait.text)
     const sFollow = pitchStateOf(givenAt('2026-12-12'), chipsNow, [todo({ dueDate: '2026-12-15' })], '2026-12-16')

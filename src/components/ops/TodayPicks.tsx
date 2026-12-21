@@ -19,6 +19,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Lightbulb } from 'lucide-react'
 import type { ClientOpsRecord } from '../../types/clientOps'
+import { SERVICES } from '../../content/clientOpsCatalog'
 import type { ClientReco } from './useClientReco'
 import { HelpHeading } from '../ui/fold'
 import { improvedSinceGiven } from '../../services/diagnosisGiven'
@@ -38,6 +39,19 @@ function recentDocsDay(c: ClientOpsRecord, today: string): string {
   if (!day || day > today) return ''
   const gap = (Date.parse(`${today}T00:00:00Z`) - Date.parse(`${day}T00:00:00Z`)) / 86_400_000
   return gap <= DOCS_FRESH_DAYS ? day : ''
+}
+
+/** D-995 최근에 마친 업무 — 30일 안 · 이 기기 날짜 · 이름은 업무 탭 짧은 이름(둘까지) */
+const DONE_FRESH_DAYS = 30
+function recentDone(c: ClientOpsRecord, today: string): { day: string; what: string } | undefined {
+  const done = Object.entries(c.services ?? {})
+    .filter(([, v]) => !!v && v.status === 'done' && !!v.completedAt)
+    .map(([key, v]) => ({ key, day: localDateOf(v.completedAt ?? '') }))
+    .filter((x) => !!x.day && x.day <= today && (Date.parse(`${today}T00:00:00Z`) - Date.parse(`${x.day}T00:00:00Z`)) / 86_400_000 <= DONE_FRESH_DAYS)
+    .sort((a, b) => b.day.localeCompare(a.day))
+  if (!done.length) return undefined
+  const names = [...new Set(done.map((x) => SERVICES.find((m) => m.key === x.key)?.shortLabel ?? '').filter(Boolean))].slice(0, 2)
+  return { day: done[0].day, what: names.join(' · ') }
 }
 
 /** 줄의 다음 행동 하나 — 단계마다 이미 있는 화면으로 */
@@ -85,7 +99,7 @@ export function TodayPicks({
           return { c, chips, good: chips.filter((x) => x.tone === 'good').length, score: reco.scores.get(c.id) ?? 0 }
         })
         .filter((p) => p.chips.length > 0)
-        .map((p) => ({ ...p, pitch: pitchStateOf(p.c, p.chips, journal, today, { meetOn: meets?.get(p.c.id) ?? '', docsOn: recentDocsDay(p.c, today), blind }) }))
+        .map((p) => ({ ...p, pitch: pitchStateOf(p.c, p.chips, journal, today, { meetOn: meets?.get(p.c.id) ?? '', doneOn: recentDone(p.c, today), docsOn: recentDocsDay(p.c, today), blind }) }))
         // 같은 'follow' 안에서는 기한이 된 할 일이 있는 곳이 확인 기록 없는 곳보다 먼저
         .sort(
           (a, b) =>

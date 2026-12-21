@@ -90,6 +90,38 @@ await shot(page.getByTestId('today-picks'), '1-today-new-1440')
 const target = first[0].id
 const second = first[1]?.id ?? ''
 check('P1b 줄 차례 — 판정이 같으면 이름 순', first[0]?.id === 'cli_pitch_b' && second === 'cli_hansol', first.map((r) => r.id))
+{
+  // D-995 맡은 일을 마친 업체 — 왜 지금 '○/○ 벤처인증 일을 마쳤어요 — 다음 제안할 때' · 줄 차례는 그대로 · 40일 지난 것은 안 씀
+  const setDone = (at) => page.evaluate(([id, when]) => {
+    const all = JSON.parse(localStorage.getItem('axmvp.v1.operations_clients') || '[]')
+    const c = all.find((x) => x.id === id)
+    c.__keepServices = JSON.stringify(c.services ?? {})
+    c.services = { ...(c.services ?? {}), venture: { ...(c.services?.venture ?? {}), status: 'done', completedAt: when } }
+    localStorage.setItem('axmvp.v1.operations_clients', JSON.stringify(all))
+  }, ['cli_hansol', at])
+  const unsetDone = () => page.evaluate(() => {
+    const all = JSON.parse(localStorage.getItem('axmvp.v1.operations_clients') || '[]')
+    const c = all.find((x) => x.id === 'cli_hansol')
+    if (c.__keepServices !== undefined) {
+      c.services = JSON.parse(c.__keepServices)
+      delete c.__keepServices
+    }
+    localStorage.setItem('axmvp.v1.operations_clients', JSON.stringify(all))
+  })
+  const doneDay = addDays(today, -2)
+  await setDone(`${doneDay}T03:00:00.000Z`)
+  await openToday()
+  const withDone = await rows()
+  const hansol = withDone.find((r) => r.id === 'cli_hansol')
+  check("P1c 최근에 업무를 끝낸 업체 — 왜 지금 '○/○ 벤처인증 일을 마쳤어요 — 다음 제안할 때' · 단계 · 줄 차례 그대로", !!hansol && hansol.stage === 'new' && hansol.text.includes(`${md(doneDay)} 벤처인증 일을 마쳤어요 — 다음 제안할 때`) && withDone.map((r) => r.id).join() === first.map((r) => r.id).join(), withDone)
+  await unsetDone()
+  await setDone(`${addDays(today, -40)}T03:00:00.000Z`)
+  await openToday()
+  const oldDone = (await rows()).find((r) => r.id === 'cli_hansol')
+  check('P1d 40일 전에 끝낸 업무는 왜 지금에 쓰지 않는다', !!oldDone && !oldDone.text.includes('마쳤어요'), oldDone)
+  await unsetDone()
+  await openToday()
+}
 
 /* ---- 2. 근거 → 제안(진단서 드림) → 반응 확인 할 일 ---- */
 await page.locator(`[data-testid="today-pick"][data-client="${target}"] [data-testid="today-pick-go"]`).click()
