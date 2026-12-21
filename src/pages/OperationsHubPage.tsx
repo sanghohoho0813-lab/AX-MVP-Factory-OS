@@ -88,6 +88,7 @@ import { krwTile } from '../lib/format'
 import { isContractClient, isProspect } from '../services/salesPipeline'
 import type { ClientOpsRecord, OpsAlert, AlertSeverity, ServiceKey } from '../types/clientOps'
 import { Button } from '../components/ui/Button'
+import { doneClaimText, newDoneClaims } from '../services/feeStatus'
 import { useToast } from '../components/ui/toastContext'
 import { Modal } from '../components/ui/Modal'
 import { AlertRow, SEVERITY_META } from '../components/ops/opsParts'
@@ -1412,7 +1413,13 @@ function OperationsHubContent({ workspaceId, myWorkspaces = [] }: { workspaceId:
         <ServiceStatusSheet
           record={quickRecord}
           serviceKey={quick.serviceKey}
-          onSave={(next) => void quickSave(next)}
+          onSave={(next) => {
+            // D-985 업무를 끝내 그 끝을 조건으로 걸어 둔 돈이 받을 때가 된 것 같으면 — 저장이 끝난 뒤 알리기만(업체 화면 업무 탭과 같은 함수)
+            const text = doneClaimText(newDoneClaims(quickRecord, next))
+            void quickSave(next).then((ok) => {
+              if (ok && text) showToast(`${next.companyName} — ${text}`, { label: '수금 탭', onClick: () => navigate(`/ops/clients/${next.id}?tab=fees`) })
+            })
+          }}
           onOpenClient={() => navigate(`/ops/clients/${quickRecord.id}?tab=work&svc=${quick.serviceKey}`)}
           onClose={() => setQuick(null)}
         />

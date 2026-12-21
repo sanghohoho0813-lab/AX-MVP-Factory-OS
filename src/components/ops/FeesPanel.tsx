@@ -69,6 +69,7 @@ function FeeLine({
   today,
   funding,
   detail = true,
+  ready: readyProp = false,
 }: {
   fee: FeeItem
   record: ClientOpsRecord
@@ -77,6 +78,8 @@ function FeeLine({
   funding: FundingFacts
   /** D-627 접힌 화면에서는 '누구 몫 빼고 → 내 몫' 줄을 뺀다(자세히 보기에서) */
   detail?: boolean
+  /** D-985 업무를 끝내 받을 때가 된 것 같은 돈(doneClaimsOf) */
+  ready?: boolean
 }) {
   const state = feeStateOf(fee, today, funding)
   const [confirm, setConfirm] = useState<'in' | 'undo' | null>(null)
@@ -86,8 +89,8 @@ function FeeLine({
   const m = feeMathOf(fee)
   const service = fee.serviceKey ? SERVICES.find((s) => s.key === fee.serviceKey)?.shortLabel : null
   const patch = (p: Partial<FeeItem>) => onChange(withFee(record, fee.id, p))
-  // D-985 그 조건(프로젝트 완료 · 그 업무 완료)이 된 것 같은 돈 — 확인함과 같은 함수 · 저절로 바꾸지 않고 [조건 충족됨] 을 사람이 누른다
-  const ready = state === 'waiting' && doneClaimsOf(record).some((c) => c.fee.id === fee.id)
+  // D-985 저절로 바꾸지 않고 [조건 충족됨] 을 사람이 누른다(위에서 센 '받을 때가 된 것 같은 돈')
+  const ready = state === 'waiting' && readyProp
 
   // D-631 고치기(연필) 단추 — 입금된 줄은 상태 줄 오른쪽 끝에, 아직인 줄은 [입금 확인] 줄 오른쪽 끝에
   const editBtn = (
@@ -120,7 +123,7 @@ function FeeLine({
             {cond && <span className="t-sub break-keep text-slate-700">{cond}</span>}
             <FeeStateBadge state={state} />
             {ready && (
-              <span className="t-sub font-semibold break-keep text-brand-700" data-testid="fee-claim-ready">
+              <span className="t-sub font-semibold break-keep text-slate-800" data-testid="fee-claim-ready">
                 업무를 끝냈어요 — 받을 때인지 확인
               </span>
             )}
@@ -318,6 +321,8 @@ export function FeesPanel({
   const [feesAll, setFeesAll] = useFold('fees.all', false)
   const funding = fundingFactsOf(record.fundingApplications)
   const m = moneyPlanOf(record, today)
+  // D-985 그 조건(프로젝트 완료 · 그 업무 완료)이 된 것 같은 돈 — 확인함과 같은 함수 · 한 번만 센다
+  const readyIds = new Set(doneClaimsOf(record).map((c) => c.fee.id))
   const totals = feeTotals(record.fees, funding)
   const shares = agentShares(record.fees)
   // D-213: 영업자 수수료 줄은 사람별 합과 같은 숫자로 — 금액을 아직 안 적은 항목의 영업자 몫도 센다(정산 화면과 같게).
@@ -450,7 +455,7 @@ export function FeesPanel({
 
           <ul className="divide-y divide-slate-100 rounded-(--radius-panel) border border-slate-200 bg-white">
             {(feesAll ? record.fees : record.fees.slice(0, 5)).map((fee) => (
-              <FeeLine key={fee.id} fee={fee} record={record} onChange={onChange} today={today} funding={funding} detail={feesDetail} />
+              <FeeLine key={fee.id} fee={fee} record={record} onChange={onChange} today={today} funding={funding} detail={feesDetail} ready={readyIds.has(fee.id)} />
             ))}
           </ul>
           {!feesAll && record.fees.length > 5 && (

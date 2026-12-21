@@ -254,9 +254,10 @@ for (const [w, h, tag] of [
   await page.waitForTimeout(900)
   const row = page.locator('[data-testid="decision"]').filter({ hasText: '받을 때가 됐나요?' })
   await row.first().waitFor({ timeout: 8000 }).catch(() => {})
-  const rowText = (await row.first().innerText().catch(() => '')).replace(/\s+/g, ' ')
-  check("CASE 5: 확인함 — '잔금 10,000,000원 — 받을 때가 됐나요?' · 받을 돈 종류 · '진행한 업무를 모두 끝냈어요'", (await row.count()) === 1 && rowText.includes('잔금 10,000,000원 — 받을 때가 됐나요?') && (await row.first().getAttribute('data-kind')) === 'money', rowText)
   if ((await row.first().getByTestId('decision-yes').count()) === 0) await row.first().getByTestId('decision-toggle').click().catch(() => {})
+  await page.waitForTimeout(200)
+  const rowText = (await row.first().innerText().catch(() => '')).replace(/\s+/g, ' ')
+  check("CASE 5: 확인함 — '잔금 10,000,000원 — 받을 때가 됐나요?' · 받을 돈 종류 · 까닭 '진행한 업무를 모두 끝냈어요(정책자금)' · 받는 조건", (await row.count()) === 1 && rowText.includes('잔금 10,000,000원 — 받을 때가 됐나요?') && rowText.includes('진행한 업무를 모두 끝냈어요(정책자금)') && rowText.includes('받는 조건: 프로젝트 완료 시') && (await row.first().getAttribute('data-kind')) === 'money', rowText)
   await row.first().getByTestId('decision-yes').click()
   await page.waitForTimeout(900)
   const yesToast = (await page.locator('[role="status"], [data-testid="toast"]').allInnerTexts().catch(() => [])).join(' | ').replace(/\s+/g, ' ')
@@ -267,6 +268,31 @@ for (const [w, h, tag] of [
   await page.waitForTimeout(600)
   check("CASE 5: 수금 탭 — 잔금 '청구 가능' · 받을 때 표시 사라짐 · 지금 받을 돈에 1,000만", (await page.locator('[data-testid="fee-line"][data-fee-id="d985b"] [data-testid="fee-state"]').getAttribute('data-state')) === 'claimable' && (await page.getByTestId('fee-claim-ready').count()) === 0 && /지금 받을 돈 1,000만원/.test(await tiles(page)), await tiles(page))
   check('CASE 5: 오류 0 · 가로 넘침 0', errors.length === 0 && (await overflow(page)) <= 0, errors.join(' | '))
+  await ctx.close()
+}
+/* CASE 5 휴대폰(390) — 늘어난 상태 줄 · 확인함 줄이 넘치지 않는다 */
+{
+  const { ctx, page, errors } = await fresh(390, 844)
+  const id = 'cli_wooil'
+  await page.evaluate((cid) => {
+    const cs = JSON.parse(localStorage.getItem('axmvp.v1.operations_clients') ?? '[]')
+    const r = cs.find((x) => x.id === cid)
+    r.status = 'active'
+    for (const k of Object.keys(r.services)) r.services[k] = { ...r.services[k], status: 'not_started', completedAt: null }
+    r.services.policyFund = { ...r.services.policyFund, status: 'done', completedAt: '2026-12-20T03:00:00.000Z' }
+    r.fees = [{ id: 'd985b', serviceKey: null, kind: 'interim', label: '잔금', amount: 10_000_000, agentFee: null, agentName: '', agentPaidAt: null, dueDate: '', receivedAt: null, note: '', conditionKind: 'project_done' }]
+    r.decided = {}
+    localStorage.setItem('axmvp.v1.operations_clients', JSON.stringify(cs))
+  }, id)
+  await page.goto(`${BASE}/ops/clients/${id}?tab=fees`, { waitUntil: 'networkidle' })
+  await page.waitForTimeout(700)
+  const line = page.locator('[data-fee-id="d985b"]')
+  const lineBox = await line.boundingBox()
+  const hintBox = await line.getByTestId('fee-claim-ready').boundingBox()
+  check('CASE 5 (390): 수금 줄 표시가 줄 안에 · 가로 넘침 0', !!lineBox && !!hintBox && hintBox.x + hintBox.width <= lineBox.x + lineBox.width + 1 && (await overflow(page)) <= 0, { lineBox, hintBox })
+  await page.goto(`${BASE}/ops/decide`, { waitUntil: 'networkidle' })
+  await page.waitForTimeout(900)
+  check('CASE 5 (390): 확인함 줄 보임 · 가로 넘침 0 · 오류 0', (await page.locator('[data-testid="decision"]').filter({ hasText: '받을 때가 됐나요?' }).count()) === 1 && (await overflow(page)) <= 0 && errors.length === 0, errors.join(' | '))
   await ctx.close()
 }
 

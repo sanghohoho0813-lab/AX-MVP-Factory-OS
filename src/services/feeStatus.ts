@@ -16,6 +16,7 @@
  */
 import type { ClientOpsRecord, FeeConditionKind, FeeItem, FundingApplication } from '../types/clientOps'
 import { FEE_CONDITION_LABEL } from '../types/clientOps'
+import { localDateOf } from '../lib/appClock'
 
 export type FeeState = 'received' | 'waiting' | 'scheduled' | 'claimable' | 'overdue' | 'undated'
 
@@ -105,31 +106,48 @@ export interface DoneClaim {
   at: string
 }
 
-export function doneClaimsOf(record: Pick<ClientOpsRecord, 'fees' | 'services' | 'fundingApplications'>): DoneClaim[] {
+export function doneClaimsOf(record: Pick<ClientOpsRecord, 'fees' | 'services' | 'fundingApplications'> & { contract?: Pick<ClientOpsRecord['contract'], 'signedAt' | 'termFrom'> }): DoneClaim[] {
   const f = fundingFactsOf(record.fundingApplications)
   const appFees = new Set((record.fundingApplications ?? []).map((a) => a.successFeeId).filter((x): x is string => !!x))
+  // 끝낸 날은 이 기기 날짜로(완료 시각은 UTC — 한국 오전 9시 전에 끝내면 하루 이르게 읽힌다 · D-120)
+  const dayOf = (k: string) => {
+    const d = localDateOf(record.services[k]?.completedAt ?? null)
+    return /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : ''
+  }
+  // 이번 계약이 시작한 날(기간 시작 · 없으면 계약일) — 그 전에 끝낸 업무(예전 계약의 일)로 새 잔금을 묻지 않는다. 계약일을 모르면 가리지 않는다
+  const from = [record.contract?.termFrom, record.contract?.signedAt].find((x) => !!x && /^\d{4}-\d{2}-\d{2}$/.test(x)) ?? ''
+  const doneThisTerm = (k: string) => record.services[k]?.status === 'done' && (!from || (dayOf(k) !== '' && dayOf(k) >= from))
   const entries = Object.entries(record.services ?? {}).filter(([, v]) => !!v)
-  const doneKeys = entries.filter(([, v]) => v.status === 'done').map(([k]) => k)
+  const doneKeys = entries.filter(([k]) => doneThisTerm(k)).map(([k]) => k)
   const open = entries.some(([, v]) => v.status === 'in_progress' || v.status === 'waiting_client' || v.status === 'on_hold')
-  const dayOf = (keys: readonly string[]) =>
-    keys
-      .map((k) => (record.services[k]?.completedAt ?? '').slice(0, 10))
-      .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))
-      .sort()
-      .pop() ?? ''
+  const lastDay = (keys: readonly string[]) => keys.map(dayOf).filter(Boolean).sort().pop() ?? ''
   const out: DoneClaim[] = []
   for (const fee of record.fees ?? []) {
     if (fee.receivedAt || appFees.has(fee.id) || !isConditional(fee) || conditionMet(fee, f)) continue
     if (fee.serviceKey) {
       if (fee.conditionKind !== 'project_done' && fee.conditionKind !== 'custom') continue
-      if (record.services[fee.serviceKey]?.status !== 'done') continue
-      out.push({ fee, done: [fee.serviceKey], at: dayOf([fee.serviceKey]) })
+      if (!doneThisTerm(fee.serviceKey)) continue
+      out.push({ fee, done: [fee.serviceKey], at: lastDay([fee.serviceKey]) })
     } else {
       if (fee.conditionKind !== 'project_done' || doneKeys.length === 0 || open) continue
-      out.push({ fee, done: doneKeys, at: dayOf(doneKeys) })
+      out.push({ fee, done: doneKeys, at: lastDay(doneKeys) })
     }
   }
   return out
+}
+
+/** 바꾸기 전 · 뒤를 견줘 새로 받을 때가 된 것 같은 돈 — 업무 상태를 바꾸는 곳마다 같은 함수로 알린다(알리기만 · 바꾸지 않는다) */
+export function newDoneClaims(before: Parameters<typeof doneClaimsOf>[0], after: Parameters<typeof doneClaimsOf>[0]): DoneClaim[] {
+  const had = new Set(doneClaimsOf(before).map((c) => c.fee.id))
+  return doneClaimsOf(after).filter((c) => !had.has(c.fee.id))
+}
+
+/** 알림 한 줄 — '잔금 10,000,000원 외 1건, 받을 때인지 확인해 주세요' (없으면 '') */
+export function doneClaimText(claims: readonly DoneClaim[]): string {
+  if (claims.length === 0) return ''
+  const f = claims[0].fee
+  const what = `${f.label || '대금'}${typeof f.amount === 'number' && f.amount > 0 ? ` ${f.amount.toLocaleString('ko-KR')}원` : ''}`
+  return `${what}${claims.length > 1 ? ` 외 ${claims.length - 1}건` : ''}, 받을 때인지 확인해 주세요`
 }
 
 /** 화면 한 줄 — '정책자금 1억원 이상 조달 시' · '10월 15일' · '계약 시' */

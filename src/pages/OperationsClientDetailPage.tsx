@@ -96,7 +96,7 @@ import {
   isServiceOpen,
 } from '../content/clientOpsCatalog'
 import { nowIso, todayLocalDate } from '../lib/appClock'
-import { formatFileSize, formatKrw, krwTile } from '../lib/format'
+import { formatFileSize, krwTile } from '../lib/format'
 import {
   CONTRACT_KIND_LABEL,
   CONTRACT_STAGE_LABEL,
@@ -171,7 +171,7 @@ import { addDaysLocal } from '../services/clientOpsNextAction'
 import { FundingSection } from '../components/ops/FundingSection'
 import { HANDED_EVENT, takeHandedDocs, type HandoffDoc } from '../services/docHandoff'
 import { netAmountOf } from '../services/feeMath'
-import { doneClaimsOf, fundingFactsOf, isWaiting } from '../services/feeStatus'
+import { doneClaimText, fundingFactsOf, isWaiting, newDoneClaims } from '../services/feeStatus'
 import { withActivity } from '../services/clientOpsActivity'
 import { CLIENT_TYPE_LABEL, clientTypeOf, rememberClientTypeView, withClientType } from '../services/clientType'
 import { allDocumentMetas, emptyDocumentState } from '../services/clientOpsDocuments'
@@ -1552,15 +1552,12 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
                       aria-label={`${meta.label} 상태`}
                       value={state.status}
                       onChange={(e) => {
-                        const next = withService(record, meta.key, { status: e.target.value as ServiceStatus })
-                        // D-985 이 업무를 끝내 그 끝을 조건으로 걸어 둔 돈(잔금 · 프로젝트 완료 후 등)이 받을 때가 된 것 같으면 — 알리기만(바꾸는 것은 사람이 수금 탭 · 확인함에서)
-                        const had = new Set(doneClaimsOf(record).map((c) => c.fee.id))
-                        const fresh = next.services[meta.key].status === 'done' ? doneClaimsOf(next).filter((c) => !had.has(c.fee.id)) : []
+                        const status = e.target.value as ServiceStatus
+                        const next = withService(record, meta.key, { status })
+                        // D-985 이 바꿈으로 그 끝을 조건으로 걸어 둔 돈(잔금 · 프로젝트 완료 후 등)이 받을 때가 된 것 같으면 — 저장이 끝난 뒤 알리기만(바꾸는 것은 사람이 수금 탭 · 확인함에서)
+                        const text = doneClaimText(newDoneClaims(record, next))
                         void commit(next).then((ok) => {
-                          if (!ok || fresh.length === 0) return
-                          const f = fresh[0].fee
-                          const what = `${f.label || '대금'}${f.amount ? ` ${formatKrw(f.amount)}` : ''}`
-                          showToast(`${meta.shortLabel} 완료 — ${what}${fresh.length > 1 ? ` 외 ${fresh.length - 1}건` : ''}, 받을 때인지 확인해 주세요`, { label: '수금 탭', onClick: () => setTab('fees') })
+                          if (ok && text) showToast(`${meta.shortLabel} ${SERVICE_STATUS_LABEL[status]} — ${text}`, { label: '수금 탭', onClick: () => setTab('fees') })
                         })
                       }}
                       className="min-h-10 shrink-0 cursor-pointer appearance-none rounded-full border border-slate-200 bg-white py-1.5 pr-8 pl-3.5 text-[0.9375rem] font-semibold text-slate-700 hover:bg-slate-50 sm:min-h-0"

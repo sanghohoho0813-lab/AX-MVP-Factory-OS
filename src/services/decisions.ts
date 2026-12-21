@@ -124,8 +124,8 @@ const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`
 const isYmd = (d: string | null | undefined): d is string => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d)
 const daysBetween = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000)
 const won = (n: number) => `${n.toLocaleString('ko-KR')}원`
-/** 업무 이름 — 모르는 칸(지운 항목)은 '업무' (serviceMeta 처럼 첫 항목 이름으로 바꿔 부르지 않는다) */
-const serviceName = (key: string) => (SERVICES.find((m) => m.key === key) ?? allServiceMetas().find((m) => m.key === key))?.shortLabel ?? '업무'
+/** 업무 이름 — 모르는 칸(지운 항목)은 null (serviceMeta 처럼 첫 항목 이름으로 바꿔 부르지 않는다) */
+const serviceName = (key: string): string | null => (SERVICES.find((m) => m.key === key) ?? allServiceMetas().find((m) => m.key === key))?.shortLabel ?? null
 
 
 /** 받을 돈 — 입금 요청 문구(고객에게 보내는 말 · 안쪽 말 없음) */
@@ -321,19 +321,20 @@ export function buildDecisions(record: ClientOpsRecord, today: string, notices: 
   try {
     for (const c of doneClaimsOf(record).slice(0, 2)) {
       const f = c.fee
-      const names = c.done.map(serviceName)
+      const names = c.done.map(serviceName).filter((n): n is string => !!n)
       const what = names.length > 2 ? `${names.slice(0, 2).join(' · ')} 외 ${names.length - 2}개` : names.join(' · ')
       push({
         id: `claim:${f.id}@${c.at}`,
         kind: 'money',
         title: `${f.label || '대금'}${f.amount ? ` ${won(f.amount)}` : ''} — 받을 때가 됐나요?`,
-        why: `${f.serviceKey ? `${what} 업무를 끝냈어요` : `진행한 업무를 모두 끝냈어요(${what})`}${c.at ? ` · ${md(c.at)}` : ''} · 받는 조건: ${conditionText(f) || '조건'}`,
+        why: `${f.serviceKey ? `${what ? `${what} ` : ''}업무를 끝냈어요` : `진행한 업무를 모두 끝냈어요${what ? `(${what})` : ''}`}${c.at ? ` · ${md(c.at)}` : ''} · 받는 조건: ${conditionText(f) || '조건'}`,
         yesLabel: '네, 받을 때예요',
         noLabel: '아직이에요',
         effect: { type: 'fee-claim', feeId: f.id },
         openPath: `/ops/clients/${record.id}?tab=fees`,
-        rank: 17,
-        doneText: "'지금 받을 돈' 으로 옮겼어요 — 수금 탭에서 받을 날을 정하거나 입금 확인",
+        // 받기로 한 날이 지난 돈(18) 다음 — 늦은 돈이 위
+        rank: 19,
+        doneText: "'지금 받을 돈' 으로 옮겼어요 — 들어오면 수금 탭에서 [입금 확인]",
         noText: '그대로 두었어요 — 2주 뒤에 다시 물어요',
       })
     }
@@ -643,8 +644,8 @@ export function withDecisionAnswer(record: ClientOpsRecord, d: Pick<Decision, 'i
   } else if (d.effect.type === 'fee-claim' && answer === 'yes') {
     const feeId = d.effect.feeId
     const fee = next.fees.find((f) => f.id === feeId)
-    // 그 사이 입금 · 충족된 돈은 건드리지 않는다
-    if (fee && !fee.receivedAt && !fee.conditionMetAt) {
+    // 누른 그 순간 다시 본다 — 그 사이 입금 · 충족 · 조건을 바꿈(정책자금 · 날짜) · 업무를 다시 엶이면 건드리지 않는다(화면이 '그대로 두었어요' 라고 알린다)
+    if (fee && doneClaimsOf(next).some((c) => c.fee.id === feeId)) {
       next = withFee(next, feeId, { conditionMetAt: localDateOf(now) })
       next = withActivity(next, 'fee_added', `${fee.label || '대금'} · 받을 때가 됨(업무 끝남 — 조건 충족)`, fee.serviceKey, now)
     }
@@ -702,6 +703,15 @@ export function undoDecision(latest: ClientOpsRecord, prev: ClientOpsRecord, nex
     } else if (k === 'activity') {
       const added = new Set(next.activity.filter((a) => !prev.activity.some((b) => b.id === a.id)).map((a) => a.id))
       out.activity = latest.activity.filter((a) => !added.has(a.id))
+    } else if (k === 'fees') {
+      // D-985 이 답이 바꾼 돈만 되돌린다 — 그 사이 같은 업체의 다른 돈이 바뀌어도(다른 기기) 이 줄은 돌아간다 · 그 줄을 또 고쳤으면 그대로
+      const before = new Map(prev.fees.map((f) => [f.id, f]))
+      const mine = new Map(next.fees.filter((f) => JSON.stringify(before.get(f.id)) !== JSON.stringify(f)).map((f) => [f.id, f]))
+      out.fees = latest.fees.map((f) => {
+        const n = mine.get(f.id)
+        const p = before.get(f.id)
+        return n && p && JSON.stringify(f) === JSON.stringify(n) ? p : f
+      })
     } else if (k === 'services') {
       const svc = { ...latest.services }
       for (const key of Object.keys(next.services) as ServiceKey[]) {

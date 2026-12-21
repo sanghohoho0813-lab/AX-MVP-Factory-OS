@@ -163,6 +163,8 @@ export function useDecisionAnswer({
           ? (d.noText ?? '다시 묻지 않습니다')
           : posted > 0
             ? `요청 문구를 복사하고 고객 화면에도 서류 ${posted}건을 요청했습니다`
+            : a === 'yes' && d.effect.type === 'fee-claim' && next.fees === rec.fees
+              ? '그 사이 바뀌어 그대로 두었어요 — 수금 탭에서 보세요'
             : d.doneText
               ? d.doneText
               : d.effect.type === 'clear-corp-number'
