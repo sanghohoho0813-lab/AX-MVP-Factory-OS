@@ -496,6 +496,8 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
     const clients = JSON.parse(localStorage.getItem('axmvp.v1.operations_clients') ?? '[]')
     const c = clients.find((x) => x.id === 'cli_wooil')
     c.documents = { ...(c.documents ?? {}), businessRegistration: { received: true, issuedAt: '2026-09-01' }, financialStatements: { received: true, issuedAt: '2026-09-01' } }
+    // D-996 이 장면은 벤처를 아직 준비하는 중 — 업무 탭 벤처도 '진행 중'(견본의 '완료' 그대로면 준비 흐름 대신 확인서 받기로 간다)
+    c.services = { ...(c.services ?? {}), venture: { ...(c.services?.venture ?? {}), status: 'in_progress', completedAt: null } }
     localStorage.setItem('axmvp.v1.operations_clients', JSON.stringify(clients))
   }, legacyProject)
   const legacyBefore = await page.evaluate(() => localStorage.getItem('axmvp.v1.consulting_projects'))
