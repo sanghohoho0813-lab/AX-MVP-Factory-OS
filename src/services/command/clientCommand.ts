@@ -16,6 +16,7 @@ import { clientOpsProgress, documentStatus, documentsWithExpiry } from '../clien
 import { allDocumentMetas } from '../clientOpsDocuments'
 import { certExpiries, credentialsOf } from '../grants/grantProfile'
 import { CERT_LABEL, certsFromText, type CertKey } from '../grants/grantMatch'
+import { localDateOf } from '../../lib/appClock'
 import { docsNamed } from './tickRun'
 import { pendingDocs } from '../goalProgress'
 import { contractEndText } from '../contractRenewal'
@@ -368,6 +369,11 @@ export function clientInfoResult(ask: Extract<ClientAsk, { kind: 'info' }>, reco
         for (const c of cred.expired) rows.push({ label: CERT_LABEL[c], value: line(c) })
         heads.push(cred.certs.length ? `보유 인증 ${cred.certs.length}개` : cred.known ? '보유 인증 없음(적힌 것 기준)' : '보유 인증 모름')
       }
+      // D-996 벤처인증 업무를 끝냈는데 확인서가 아직 없으면 — '없음' 만 말하지 않고 확인서를 넣으라고(기업인증 판정과 같은 말)
+      const vSvc = record.services?.venture
+      const vDone = vSvc?.status === 'done' && vSvc.completedAt ? localDateOf(vSvc.completedAt) : ''
+      const vRecent = /^\d{4}-\d{2}-\d{2}$/.test(vDone) && vDone <= today && (Date.parse(`${today}T00:00:00Z`) - Date.parse(`${vDone}T00:00:00Z`)) / 86_400_000 <= 3 * 365
+      if (vRecent && !cred.certs.includes('venture') && (!asked.length || asked.includes('venture'))) notes.push(`벤처인증 업무는 ${Number(vDone.slice(5, 7))}/${Number(vDone.slice(8, 10))}에 끝냈어요 — 받은 확인서를 서류함에 넣으면 '있음' 으로 봐요`)
       if (!cred.known) notes.push('회사 정보에 보유 인증이 적혀 있지 않아요 — 인증서를 서류함에 올리거나 회사 정보 \'보유 인증\' 칸에 적으면 여기서 보여요')
       else notes.push('회사 정보 · 올린 인증서에 적힌 것 기준이에요(적지 않은 인증은 알 수 없어요)')
     } else if (f === 'docs') {

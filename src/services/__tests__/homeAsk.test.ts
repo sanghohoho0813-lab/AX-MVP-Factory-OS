@@ -4422,6 +4422,16 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
       c1.rows[0]?.label === '벤처기업' && c1.rows[0]?.value === '있어요 · 2029-12-09까지' && /적혀 있지 않아요/.test(c2.rows[0]?.value ?? '') && v1.aiText === '' && c1.aiText === '',
     { v1: [v1.title, v1.rows], v2: v2.rows, v3: [v3.title, v3.rows], v4: v4.rows, v5: v5.rows, c1: c1.rows, c2: c2.rows },
   )
+  {
+    // D-996 벤처인증 업무를 끝냈는데 확인서가 아직 없으면 — '없음' 만 말하지 않고 확인서를 넣으라고
+    const vd = normalizeClientOps({ id: 'c4', companyName: '새벽정밀', status: 'active', factValues: { certifications: '이노비즈' }, services: { venture: { status: 'done', dueDate: '', nextStep: '', note: '', startedAt: null, completedAt: '2026-11-02T03:00:00.000Z', waitingSince: null } } } as never)
+    const ask = (q: string) => clientInfoResult(clientAsk(q, [{ id: 'c4', companyName: '새벽정밀' }]) as never, vd, D)
+    const r1 = ask('새벽정밀 벤처 인증 있어?')
+    const r2 = ask('새벽정밀 이노비즈 인증 있어?')
+    check("D-996 벤처 업무를 끝낸 업체 '벤처 인증 있어?' → 적혀 있지 않아요 + '벤처인증 업무는 11/2에 끝냈어요 — 받은 확인서를 서류함에 …' · 이노비즈를 물으면 그 줄 없음",
+      /적혀 있지 않아요/.test(r1.rows[0]?.value ?? '') && (r1.notes ?? []).some((n: string) => n.startsWith('벤처인증 업무는 11/2에 끝냈어요')) && !(r2.notes ?? []).some((n: string) => n.includes('벤처인증 업무')),
+      { r1: [r1.rows, r1.notes], r2: r2.notes })
+  }
   // 이어 묻기 — 같은 갈래 낱말만 바꿔 끼운다(업체는 있던 이어받기 그대로)
   const { followUp } = await import('../command/followUp')
   const fu = (q0: string, q1: string) => followUp(q1, { q: q0, at: 1_000 }, 2_000, ctx)?.text ?? ''
