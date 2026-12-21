@@ -46,8 +46,8 @@ import { registerCommand, registerPath, registerPrefill } from '../command/regis
 import { clientAsk, clientInfoResult, clientTextResult, clientVerdictResult } from '../command/clientCommand'
 import { feeAskResult, feeCommand, feeDoneResult, feeNoneResult, feePickResult, matchFees } from '../command/feeCommand'
 import { briefAsk, briefResult, wrapResult } from '../command/askCommand'
-import { clientEditCommand, stageCommand } from '../command/clientEdit'
-import { editOutcome, stageOutcome } from '../command/clientEditResult'
+import { clientEditCommand, serviceStatusCommand, stageCommand } from '../command/clientEdit'
+import { askBeforeWrite, editOutcome, stageOutcome } from '../command/clientEditResult'
 import { matchSubs } from '../command/finishCommand'
 import { memoryResult } from '../command/memoryAsk'
 import { recallAsk, recallResult } from '../command/recallCommand'
@@ -7144,6 +7144,52 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   const fk = (q: string) => (planCommand(q, fctx) as { kind: string } | null)?.kind ?? 'null'
   for (const [q, w] of [['어제 통화한 업체 어디야', 'met'], ['서울에 있는 업체 어디야', 'list'], ['세무조사 받는다던 업체 어디야', 'recall'], ['주소 뭐야', 'client'], ['전화번호 뭐였지', 'client']] as const) if (fk(q) !== w) bad.push(`[고른 업체] ${q} → ${fk(q)} (기대 ${w})`)
   check(`D-967 이어 묻기 ${pairs.length}쌍 + '뭐였지 · 뭐였더라' 10 + 고른 업체 5(예전에 답하던 말은 예전 답 그대로 · 회사 칸은 업체 한 줄) — 기록에서 찾은 뒤 '등산은? · 세무조사는?' 은 찾던 낱말만 바꿔 끼움 · 만난 업체 뒤 '지난주는? · 그저께는?' · 예전 이어 묻기('교통비는?') 그대로`, bad.length === 0, bad.join(' / '))
+}
+
+// D-988 말로 업무 상태 — '○○ 정책자금 업무 시작해 줘 · ○○ 벤처 끝났어 · ○○ 특허 보류해 줘'
+{
+  const T = '2026-12-22'
+  const cs = [{ id: 'c1', companyName: '㈜한빛푸드' }, { id: 'c2', companyName: '대성정밀' }, { id: 'c3', companyName: '한솔테크(주)' }]
+  const pk = (q: string) => {
+    const p = planCommand(normalizeSpoken(q), { today: T, clients: cs })
+    if (!p) return 'null'
+    if (p.kind === 'client-edit') return `edit:${p.cmd.clientId}:${p.cmd.field}=${p.cmd.value}${p.cmd.svc ? `:${p.cmd.svc.key}` : ''}${p.cmd.ask ? ':ask' : ''}`
+    if (p.kind === 'stage') return `stage:${p.cmd.clientId}:${p.cmd.stage}`
+    return p.kind
+  }
+  const want: [string, string][] = [
+    ['한솔테크 정책자금 업무 시작해 줘', 'edit:c3:service=in_progress:policyFund'],
+    ['한솔테크 정책자금 진행 중으로 바꿔 줘', 'edit:c3:service=in_progress:policyFund'],
+    ['대성정밀 벤처 완료로 바꿔 줘', 'edit:c2:service=done:venture'],
+    ['대성정밀 벤처인증 끝났어', 'edit:c2:service=done:venture:ask'],
+    ['한빛푸드 특허 보류해 줘', 'edit:c1:service=on_hold:patent'],
+    ['한빛푸드 특허 출원 시작했어', 'edit:c1:service=in_progress:patent:ask'],
+    ['한솔테크 정책자금 고객 회신 대기로 바꿔 줘', 'edit:c3:service=waiting_client:policyFund'],
+    ['한솔테크 법인설립 마무리했어', 'edit:c3:service=done:incorporation:ask'],
+  ]
+  const bad = want.filter(([q, w]) => pk(q) !== w).map(([q, w]) => `${q} → ${pk(q)} (기대 ${w})`)
+  check('D-988 업무 상태 말 — 시킨 말은 바로(시작 · 진행 중으로 · 완료로 · 보류 · 회신 대기로) · 한 일을 말한 것(끝났어 · 시작했어 · 마무리했어)은 한 번 누르게 · 업무 이름은 짧은 이름 · 앞 낱말 · 끝말 뗀 이름(벤처)', bad.length === 0, bad.join(' / '))
+  const keep: [string, string][] = [
+    ['한빛푸드 보류로 해 줘', 'stage:c1:hold'],
+    ['한솔테크 2차 미팅으로 옮겨 줘', 'stage:c3:m2'],
+  ]
+  const kept = keep.filter(([q, w]) => pk(q) !== w).map(([q, w]) => `${q} → ${pk(q)} (기대 ${w})`)
+  check('D-988 업무 이름이 없으면 예전 영업 단계 그대로(보류 · 2차 미팅)', kept.length === 0, kept.join(' / '))
+  const not = ['한솔테크 정책자금 어디까지 했어', '한솔테크 정책자금 끝났어?', '한솔테크 정책자금 안 끝났어', '한솔테크 정책자금 시작하지 마', '한솔테크 정책자금 내일 시작해 줘', '정책자금 업무 시작해 줘', '한솔테크 정책자금 서류 끝났어', '한솔테크 정책자금 시작해도 돼', '한솔테크 업무 시작해 줘', '한솔테크 계약 완료']
+  const wrong = not.filter((q) => serviceStatusCommand(normalizeSpoken(q), cs) !== null)
+  check('D-988 받지 않는 말 — 묻는 말 · 안 했다 · 하지 마 · 날짜(할 일 옮기기) · 업체 없음 · 서류 · 해도 돼 · 업무 이름 없음 · 계약', wrong.length === 0, wrong.join(' / '))
+  // 결과 — 업무 탭과 같은 withService(활동 기록) · 되돌리기 · 이미 그 상태면 한 장 · 끝내면 D-985 받을 돈 한 줄
+  const rec = normalizeClientOps({ id: 'c3', companyName: '한솔테크(주)', status: 'active', fees: [{ id: 'f1', serviceKey: null, kind: 'interim', label: '잔금', amount: 10_000_000, agentFee: null, agentName: '', agentPaidAt: null, dueDate: '', receivedAt: null, note: '', conditionKind: 'project_done' }] } as never)
+  const r0 = { ...rec, services: { ...rec.services, policyFund: { ...rec.services.policyFund, status: 'in_progress' as const } } }
+  const cmd = serviceStatusCommand('한솔테크 정책자금 완료로 바꿔 줘', cs)!
+  const out = editOutcome(cmd, r0)
+  const back = out.type === 'write' ? out.revert(out.next) : null
+  check("D-988 완료로 — 그 업무만 '완료' · 활동 기록 한 줄 · 머리 '… 정책자금 업무를 '완료' 로 바꿨어요' · 받을 돈 줄 '잔금 10,000,000원, 받을 때인지 확인해 주세요' + [수금 탭 열기] · 되돌리기 = 진행 중",
+    out.type === 'write' && out.next.services.policyFund.status === 'done' && out.next.activity[0]?.kind === 'service_status' && out.result.title === "한솔테크(주) 정책자금 업무를 '완료' 로 바꿨어요" && out.result.rows.some((r) => r.label === '받을 돈' && r.value === '잔금 10,000,000원, 받을 때인지 확인해 주세요') && out.result.links.some((l) => l.path.endsWith('?tab=fees')) && back?.services.policyFund.status === 'in_progress',
+    out.type === 'write' ? out.result : out.type)
+  const same = editOutcome(serviceStatusCommand('한솔테크 정책자금 진행 중으로 바꿔 줘', cs)!, r0)
+  const ask = askBeforeWrite(editOutcome({ ...cmd, ask: true }, r0) as never, '한솔테크(주)')
+  check("D-988 이미 그 상태면 저장 없이 '이미 …' 한 장 · 한 번 누르는 판 머리 '업무 상태를 이렇게 바꿀까요?'(바꿨다고 쓰지 않음)", same.type === 'info' && /이미 '진행 중'/.test(same.result.title) && ask.title === '한솔테크(주) — 업무 상태를 이렇게 바꿀까요?' && !/바꿨어요/.test(ask.title), [same.type === 'info' ? same.result.title : same.type, ask.title])
 }
 
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)

@@ -8,7 +8,8 @@
  * 날짜가 있는 말('2차 미팅 금요일로 옮겨 줘')은 할 일 옮기기(D-764)다 — 여기서 받지 않는다.
  * 이 파일은 말 읽기만(가볍게) — 결과 글 · 저장은 clientEditResult.ts · useClientAct 가.
  */
-import { SALES_STAGE_LABEL, type SalesStage } from '../../types/clientOps'
+import { SALES_STAGE_LABEL, type SalesStage, type ServiceStatus } from '../../types/clientOps'
+import { SERVICES, SERVICE_STATUS_LABEL } from '../../content/clientOpsCatalog'
 import { SALES_INTERESTS } from '../../content/salesCatalog'
 import { spokenWon } from './writeCommand'
 import { FEE_WORDS } from './feeCommand'
@@ -79,7 +80,7 @@ export function stageCommand(text: string, clients: readonly NamedClient[] = [],
   return { clientId: ids[0], stage: hit[0], heard: `${name} 영업 단계 → ${SALES_STAGE_LABEL[hit[0]]}` }
 }
 
-export type EditField = 'contactPhone' | 'contactName' | 'representativeName' | 'employeeCount' | 'contactEmail' | 'industry' | 'salesSource' | 'salesReferrer' | 'salesInterest' | 'salesFee' | 'feeDue'
+export type EditField = 'contactPhone' | 'contactName' | 'representativeName' | 'employeeCount' | 'contactEmail' | 'industry' | 'salesSource' | 'salesReferrer' | 'salesInterest' | 'salesFee' | 'feeDue' | 'service'
 
 /** 사실 창고 칸에 적는 값 — 회사 숫자(D-800 `TalkNumber`)와 회사 기본 정보(D-839 주소 · 설립일 · 사업자등록번호) */
 export interface EditFact {
@@ -110,9 +111,11 @@ export interface ClientEditCommand {
   append?: boolean
   /** D-959 받기로 한 날 고치기 — 말한 돈 이름(잔금 · 계약금 · 중도금 · 성공보수 · 없으면 []) */
   feeWords?: string[]
+  /** D-988 업무 상태 — '○○ 정책자금 업무 시작해 줘 · ○○ 벤처 끝났어' (업무 탭 칸 · 같은 withService) */
+  svc?: { key: string; label: string; status: ServiceStatus }
 }
 
-export const EDIT_FIELD_LABEL: Record<EditField, string> = { contactPhone: '전화', contactName: '담당자', representativeName: '대표', employeeCount: '직원 수', contactEmail: '이메일', industry: '업종', salesSource: '유입 경로', salesReferrer: '소개한 사람', salesInterest: '관심 분야', salesFee: '예상 수수료', feeDue: '받기로 한 날' }
+export const EDIT_FIELD_LABEL: Record<EditField, string> = { contactPhone: '전화', contactName: '담당자', representativeName: '대표', employeeCount: '직원 수', contactEmail: '이메일', industry: '업종', salesSource: '유입 경로', salesReferrer: '소개한 사람', salesInterest: '관심 분야', salesFee: '예상 수수료', feeDue: '받기로 한 날', service: '업무 상태' }
 
 const EDIT_VERB = /(바꿔|고쳐|수정|변경|정정|업데이트|(?:로|으로)\s*(?:해\s*줘|해줘|해\s*주세요|적어|넣어))/
 const PHONE = /(0\d{1,2})[-\s.]?(\d{3,4})[-\s.]?(\d{4})/
@@ -293,4 +296,62 @@ export function factChangedSay(text: string): string | null {
     return `${field} ${after}로 바꿔 줘`
   }
   return null
+}
+
+/* ------------------------------------------------------------------ */
+/* D-988 말로 업무 상태 바꾸기 — '○○ 정책자금 업무 시작해 줘 · ○○ 벤처 끝났어 · ○○ 특허 보류해 줘'      */
+/* ------------------------------------------------------------------ */
+
+/**
+ * 업무 탭의 상태 칸(시작 전 · 진행 중 · 고객 회신 대기 · 완료 · 보류)을 말로. 이름을 말한 업체 하나 + 업무 이름 하나가 분명할 때만.
+ *  - 시킨 말('…시작해 줘 · 완료로 바꿔 줘 · 보류 처리해 줘')은 바로 하고 [되돌리기] · 한 일을 말한 것('끝났어 · 시작했어')은 한 번 누르게
+ *  - 묻는 말 · 하지 말라는 말 · 안 했다는 말 · 날짜가 있는 말(할 일 옮기기)은 받지 않는다 · 업무 이름이 둘 이상 맞으면 받지 않는다(지어내 고르지 않는다)
+ *  - 업무 이름은 업무 탭에 보이는 항목(SERVICES — 팀장은 상품표 항목) — 짧은 이름 · 전체 이름 · 앞 낱말('벤처인증 (혁신성장유형)' → '벤처인증') · 끝말을 뗀 이름('벤처인증' → '벤처')
+ */
+const SVC_STATUS: readonly [ServiceStatus, RegExp][] = [
+  ['done', /(?:끝났|끝냈|끝났습니다|마쳤|마무리\s*(?:했|됐|지었)|완료\s*(?:했|됐|되었|됨|처리|로|으로|야|입니다|예요|$))/],
+  ['in_progress', /(?:시작|착수)\s*(?:해\s*줘|해줘|해\s*주세요|할게|하자|합니다|했(?:어|다|음|습니다)?|함|됐|처리)|진행\s*중\s*(?:으로|로)/],
+  ['waiting_client', /(?:고객\s*)?(?:회신|답|자료)\s*(?:기다려|기다리는\s*중|대기)|회신\s*대기\s*(?:로|으로)?/],
+  ['on_hold', /보류\s*(?:해\s*줘|해줘|해\s*주세요|했(?:어|다)?|로|으로|처리|함)|(?:업무를?|일을?)\s*(?:멈춰|중단)/],
+]
+/** 시킨 말 — 바로 한다 */
+const SVC_ORDER = /(?:해\s*줘|해줘|해\s*주세요|(?:로|으로)\s*(?:바꿔|변경|돌려|옮겨|해)|처리\s*해)/
+const SVC_NOT = /(\?|어디까지|언제|뭐|몇|얼마|왜|어떻게|됐나|했나|했니|됐니|끝났나|끝났니|인가|일까|할까|알려|보여|일정|할\s*일|할일|메모|기록해|서류|입금|받았|보냈|미팅|통화|계약)/
+function svcNames(m: { label: string; shortLabel: string }): string[] {
+  const out = new Set<string>()
+  const add = (x: string) => {
+    const v = x.replace(/\s+/g, ' ').trim()
+    if (v.length >= 2) out.add(v)
+  }
+  add(m.shortLabel)
+  add(m.label)
+  add(m.label.split(/[\s·(]/)[0])
+  add(m.shortLabel.replace(/(?:인증|설립|신청|대행|컨설팅|관리)$/, ''))
+  return [...out]
+}
+function namedService(t: string): { key: string; label: string } | null {
+  const hits = SERVICES.filter((m) =>
+    svcNames(m).some((n) => new RegExp(`(?:^|\\s)${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:\\s|업무|일|은|는|이|가|을|를|도|$)`).test(t)),
+  )
+  return hits.length === 1 ? { key: hits[0].key, label: hits[0].shortLabel } : null
+}
+
+export function serviceStatusCommand(text: string, clients: readonly NamedClient[] = [], aliases: Readonly<Record<string, string>> = {}): ClientEditCommand | null {
+  const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim())
+  if (t.length < 6 || t.length > 50 || SVC_NOT.test(t) || HAS_DATE.test(t) || negated(t) || askish(t)) return null
+  const st = SVC_STATUS.find(([, re]) => re.test(t))
+  if (!st) return null
+  const ids = findClients(t, clients, aliases)
+  if (ids.length !== 1) return null
+  const svc = namedService(t)
+  if (!svc) return null
+  const name = clients.find((c) => c.id === ids[0])?.companyName ?? '업체'
+  return {
+    clientId: ids[0],
+    field: 'service',
+    value: st[0],
+    heard: `${name} ${svc.label} 업무 → ${SERVICE_STATUS_LABEL[st[0]]}`,
+    svc: { key: svc.key, label: svc.label, status: st[0] },
+    ...(SVC_ORDER.test(t) ? {} : { ask: true }),
+  }
 }

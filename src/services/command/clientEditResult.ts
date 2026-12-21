@@ -7,7 +7,9 @@
 import { josa } from '../../lib/josa'
 import { SALES_STAGE_LABEL, emptySales, type ClientOpsRecord } from '../../types/clientOps'
 import { withActivity } from '../clientOpsActivity'
-import { withFee } from '../clientOpsService'
+import { withFee, withService } from '../clientOpsService'
+import { SERVICE_STATUS_LABEL } from '../../content/clientOpsCatalog'
+import { doneClaimText, newDoneClaims } from '../feeStatus'
 import { FEE_WORDS } from './feeCommand'
 import { readFact, withFactValue } from '../customerFacts'
 import { salesMoveBlocked, salesStageOf, withSalesStage } from '../salesPipeline'
@@ -31,11 +33,12 @@ export const APPLY_ACTION = 'apply:go'
  */
 export function askBeforeWrite(out: Extract<ActOutcome, { type: 'write' }>, name: string): CommandResult {
   const stage = out.result.kind === 'stage'
+  const svc = out.undoLabel.endsWith('업무 상태 바꾸기')
   return {
     ...out.result,
     // '지금' 줄은 아직 그 값이 아니다 — '바꾼 뒤' 로
     rows: out.result.rows.map((r) => (r.label === '지금' ? { ...r, label: '바꾼 뒤' } : r)),
-    title: stage ? `${name} — 영업 단계를 이렇게 옮길까요?` : `${name} — 이렇게 바꿀까요?`,
+    title: stage ? `${name} — 영업 단계를 이렇게 옮길까요?` : svc ? `${name} — 업무 상태를 이렇게 바꿀까요?` : `${name} — 이렇게 바꿀까요?`,
     notes: ['맞으면 아래 단추를 누르세요 — 누르기 전에는 바뀌지 않아요'],
     actions: [{ id: APPLY_ACTION, label: stage ? '이렇게 옮기기' : '이렇게 바꾸기', primary: true }],
   }
@@ -228,7 +231,43 @@ function feeDueOutcome(cmd: ClientEditCommand, record: ClientOpsRecord): ActOutc
   }
 }
 
+/**
+ * D-988 말로 업무 상태 — 업무 탭과 같은 `withService`(활동 기록 한 줄) · 되돌리기는 그 업무만 예전 상태로.
+ * 끝내서(또는 마지막 열린 업무를 멈춰서) 그 끝을 조건으로 걸어 둔 돈이 받을 때가 된 것 같으면 D-985 와 같은 글 한 줄 + [수금 탭](바꾸지 않는다 — 확인함이 묻는다).
+ */
+function serviceOutcome(cmd: ClientEditCommand, record: ClientOpsRecord): ActOutcome {
+  const name = record.companyName
+  const svc = cmd.svc
+  const base = { kind: 'client-edit', heard: [cmd.heard], aiText: '' }
+  const work = { label: '업무 탭 열기', path: `/ops/clients/${encodeURIComponent(record.id)}?tab=work${svc ? `&svc=${encodeURIComponent(svc.key)}` : ''}` }
+  const cur = svc ? record.services[svc.key] : undefined
+  if (!svc || !cur) return { type: 'info', result: { ...base, ok: false, title: `${name} — 그 업무 칸을 찾지 못했어요. 업무 탭에서 바꿔 주세요`, rows: [], links: [work] } }
+  const from = SERVICE_STATUS_LABEL[cur.status]
+  const to = SERVICE_STATUS_LABEL[svc.status]
+  if (cur.status === svc.status) return { type: 'info', result: { ...base, ok: true, title: `${name} ${svc.label} — 이미 '${to}' 예요`, rows: [{ label: '업무', value: `${svc.label} · ${to}`, strong: true }], links: [work] } }
+  const next = withService(record, svc.key, { status: svc.status })
+  const claim = doneClaimText(newDoneClaims(record, next))
+  return {
+    type: 'write',
+    next,
+    revert: (latest) => (latest.services[svc.key]?.status === svc.status ? withService(latest, svc.key, { status: cur.status }) : latest),
+    undoLabel: `${name} ${svc.label} 업무 상태 바꾸기`,
+    result: {
+      ...base,
+      ok: true,
+      title: `${name} ${svc.label} 업무를 '${to}' 로 바꿨어요`,
+      rows: [
+        { label: '전에', value: from },
+        { label: '지금', value: to, strong: true },
+        ...(claim ? [{ label: '받을 돈', value: claim }] : []),
+      ],
+      links: [work, ...(claim ? [{ label: '수금 탭 열기', path: `/ops/clients/${encodeURIComponent(record.id)}?tab=fees` }] : [])],
+    },
+  }
+}
+
 export function editOutcome(cmd: ClientEditCommand, record: ClientOpsRecord, now: string = new Date().toISOString(), basic = false): ActOutcome {
+  if (cmd.field === 'service') return serviceOutcome(cmd, record)
   if (cmd.field === 'feeDue') return feeDueOutcome(cmd, record)
   if (cmd.field === 'fact') return factOutcome(cmd, record, now, basic)
   if (cmd.field === 'salesSource' || cmd.field === 'salesReferrer' || cmd.field === 'salesInterest' || cmd.field === 'salesFee') return salesOutcome(cmd as ClientEditCommand & { field: keyof typeof SALES_KEY }, record, now)
