@@ -71,7 +71,7 @@ import { applyMine, conflictRows, mergeClientEdits, type MergeConflict } from '.
 /* 기본값 · 정규화 (예전 형식 자동 승격 포함)                            */
 /* ------------------------------------------------------------------ */
 
-function defaultService(): ServiceState {
+export function defaultService(): ServiceState {
   return {
     status: 'not_started',
     dueDate: '',

@@ -507,6 +507,8 @@ const withCretop = (r: ClientOpsRecord): ClientOpsRecord => ({
     const svc = [{ key: 'policyFund', label: '정책자금 · 정부지원금', shortLabel: '정책자금' }, { key: 'venture', label: '벤처인증 (혁신성장유형)', shortLabel: '벤처인증' }, { key: 'custom_lab', label: '기업부설연구소 설립', shortLabel: '연구소 설립' }, { key: 'custom_lab2', label: '연구소 사후관리', shortLabel: '연구소 관리' }, { key: 'custom_emp', label: '고용지원금 신청 대행', shortLabel: '고용지원금' }]
     check('D-984 미리 고르기 — 정책자금 → 정책자금 칸 · 고용지원금 → 그 칸 · 연구소처럼 맞는 칸이 둘이면 고르지 않음 · 맞는 칸이 없거나(절세 설계) 한 글자 이름 0 · 같은 칸 두 번 0',
       pitchServiceMatch(['정책자금', '고용지원금', '연구소', '절세 설계', '세', '정책자금'], svc).join() === 'policyFund,custom_emp' && pitchServiceMatch([], svc).length === 0 && pitchServiceMatch(['벤처인증'], svc).join() === 'venture' && pitchServiceMatch(['정책자금'], []).length === 0, pitchServiceMatch(['정책자금', '고용지원금', '연구소', '절세 설계', '세', '정책자금'], svc).join())
+    check('D-984 미리 고르기 — 일부만 겹치는 이름은 고르지 않음(연구소 ↔ 연구소 사후관리 · 정책자금 신청 ↔ 정책자금 · 자금 ↔ 정책자금) · 전체 이름이 같으면 고름 · 띄어쓰기는 하나로',
+      pitchServiceMatch(['연구소'], [{ key: 'c1', label: '연구소 사후관리', shortLabel: '연구소 관리' }]).length === 0 && pitchServiceMatch(['정책자금 신청', '자금'], svc).length === 0 && pitchServiceMatch(['연구소 사후관리'], svc).join() === 'custom_lab2' && pitchServiceMatch(['연구소  설립 '], svc).join() === 'custom_lab', pitchServiceMatch(['연구소'], [{ key: 'c1', label: '연구소 사후관리', shortLabel: '연구소 관리' }]).join())
     check("D-984 비어 있는 '다음 단계' 칸에 넣는 글 — 금액 · 판정 0", PITCH_START_NEXT === '진행 준비 — 서류 · 일정 잡기')
   }
   // D-215: 직원 수를 모르면 정책자금은 1~4명(소상공인)으로 계산된다 — 가정이라고 알리고 '좋음' 으로 단정하지 않는다

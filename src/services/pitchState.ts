@@ -256,15 +256,16 @@ export function pitchReplyLine(n: PitchReplyNote | undefined, today: string): st
 export const PITCH_START_NEXT = '진행 준비 — 서류 · 일정 잡기'
 
 /**
- * D-984 제안한 것(이름) → 미리 골라 둘 업무 칸. **이름이 그대로 맞고 그 이름에 맞는 칸이 하나뿐일 때만** —
- * 추천 모듈과 업무 항목(기본 6종 · 팀장 상품표 · 직접 만든 것)은 1:1 이 아니라서, 애매하면 고르지 않고 사람이 고른다.
+ * D-984 제안한 것(이름) → 미리 골라 둘 업무 칸. **이름이 글자 그대로 같고(짧은 이름이나 전체 이름) 그런 칸이 하나뿐일 때만** —
+ * 추천 모듈과 업무 항목(기본 6종 · 팀장 상품표 · 직접 만든 것)은 1:1 이 아니라서, 일부만 겹치는 이름('연구소' ↔ '연구소 사후관리')은 고르지 않고 사람이 고른다.
  */
 export function pitchServiceMatch(picks: readonly string[], services: readonly { key: string; label: string; shortLabel: string }[]): string[] {
   const out: string[] = []
   for (const raw of picks) {
     const pick = raw.replace(/\s+/g, ' ').trim()
     if (pick.length < 2) continue
-    const hit = services.filter((s) => s.shortLabel === pick || s.label === pick || s.label.includes(pick) || (s.shortLabel.length >= 2 && pick.includes(s.shortLabel)))
+    const same = (t: string) => t.replace(/\s+/g, ' ').trim() === pick
+    const hit = services.filter((s) => same(s.shortLabel) || same(s.label))
     if (hit.length === 1 && !out.includes(hit[0].key)) out.push(hit[0].key)
   }
   return out

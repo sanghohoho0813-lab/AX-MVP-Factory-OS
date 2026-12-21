@@ -8,12 +8,12 @@
  *  - 넣지 못했으면 'failed' — 이미 있어서 안 넣은 것과 가른다(조용히 '끝남' 으로 보이지 않게 알린다).
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { contractStageOf, type ClientOpsRecord, type DiagnosisGiven } from '../../types/clientOps'
+import { contractStageOf, type ClientOpsRecord, type ContractStage, type DiagnosisGiven } from '../../types/clientOps'
 import type { JournalEntry } from '../../types/bridge'
 import { listJournalFor } from '../../services/journalService'
 import { PITCH_FOLLOW_KEY, PITCH_REPLY_KEY, PITCH_START_NEXT, pitchFollowText, pitchReplyDone, pitchReplyHistory, pitchReplyLine, pitchReplyText, pitchServiceMatch, pitchStateOf, type PitchState } from '../../services/pitchState'
 import { startableServices } from '../../content/clientOpsCatalog'
-import { withService } from '../../services/clientOpsService'
+import { defaultService, withService } from '../../services/clientOpsService'
 import { ensureFollowTodo, recordPitchReply, type PitchFollowResult } from '../../services/pitchFollow'
 import type { PitchReplyChoice } from './PitchReplySheet'
 import { useToast } from '../ui/toastContext'
@@ -37,7 +37,8 @@ export interface PitchReplyControl {
 
 /** D-984 '관심 있음' 뒤 이어 하기 — 업체 화면의 두 탭이 같은 것을 쓴다(계약 완료 창과 같은 '시작할 업무' 목록) */
 export interface PitchYesControl {
-  contracted: boolean
+  /** 계약 단계 — 계약 중(signed)일 때만 업무를 연다 · 계약 전(pre) · 끝난(closed) 업체는 계약할 때 */
+  stage: ContractStage
   services: { key: string; label: string; shortLabel: string }[]
   /** 제안한 이름 → 미리 골라 둘 칸(이름이 그대로 맞는 하나뿐일 때만) */
   preselect: (picks: readonly string[]) => string[]
@@ -193,27 +194,34 @@ export function usePitchFollow(opts: {
   // D-984 '관심 있음' 뒤 — 계약 중인 업체만 업무를 연다(계약 전 · 끝난 업체는 계약 완료 창에서) · 고른 것만 · 적어 둔 '다음 단계' 는 덮지 않는다
   const yesNext = useMemo<PitchYesControl | null>(() => {
     if (!enabled || blind || !commit) return null
-    const services = startableServices(record.services).map((s) => ({ key: s.key, label: s.label, shortLabel: s.shortLabel }))
+    const services = startableServices(record.services, 'work').map((s) => ({ key: s.key, label: s.label, shortLabel: s.shortLabel }))
+    const stage = contractStageOf(record.status)
     return {
-      contracted: contractStageOf(record.status) === 'signed',
+      stage,
       services,
       preselect: (picks) => pitchServiceMatch(picks, services),
       start: async (keys) => {
+        if (stage !== 'signed') return false
         let next = record
-        const started: string[] = []
+        const names: string[] = []
         for (const k of keys) {
+          // 업무 탭에 있지만 이 업체 기록에는 아직 칸이 없는 항목(나중에 만든 항목) — 시작 전 칸으로 보고 시작한다
+          if (!next.services[k]) next = { ...next, services: { ...next.services, [k]: defaultService() } }
           const cur = next.services[k]
-          if (!cur || cur.status !== 'not_started') continue
+          // 시작 전 · 이미 '진행 중'(앞서 누른 저장이 실패해 화면만 바뀌어 있을 수 있다 — 다시 저장해 서버도 '진행 중' 으로) 만 · 그 사이 다른 상태가 된 칸은 건드리지 않는다
+          if (cur.status !== 'not_started' && cur.status !== 'in_progress') continue
           next = withService(next, k, { status: 'in_progress', ...(cur.nextStep.trim() ? {} : { nextStep: PITCH_START_NEXT }) })
-          started.push(services.find((s) => s.key === k)?.shortLabel ?? k)
+          names.push(services.find((s) => s.key === k)?.shortLabel ?? k)
         }
-        if (started.length === 0) {
-          showToast('이미 시작한 업무예요 — 업무 탭에서 보세요')
+        if (names.length === 0) {
+          showToast('고른 업무가 그사이 바뀌었어요 — 업무 탭에서 보세요')
           return true
         }
-        const ok = await commit(next).catch(() => false)
-        showToast(ok ? `${started.join(' · ')} 업무를 '진행 중' 으로 시작했어요 — 업무 탭` : '업무를 시작하지 못했어요 — 다시 눌러 주세요')
-        return ok
+        // 저장이 실패하면 저장 길이 알리고 다시 불러온다 — 같은 말을 또 띄우지 않는다(창은 열린 채 · 다시 누를 수 있다)
+        const ok = await commit(next).catch(() => null)
+        if (ok === null) showToast('업무를 시작하지 못했어요 — 다시 눌러 주세요')
+        else if (ok) showToast(`${names.join(' · ')} 업무를 '진행 중' 으로 시작했어요 — 업무 탭`)
+        return ok === true
       },
     }
   }, [enabled, blind, commit, record, showToast])

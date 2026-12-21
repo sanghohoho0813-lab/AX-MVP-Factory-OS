@@ -92,7 +92,8 @@ export function TopPicksCard({
   const [yes, setYes] = useState<{ picks: string[]; company: string } | null>(null)
   const yesPicks = yes?.picks ?? null
   // 서류 요청 문구를 열 수 있는 제안 — 맞춤 추천의 '아직 받을 서류' 문구 그대로(제안 이름이 같은 것만)
-  const yesRequests = yesPicks && onPickRequest ? insights.filter((i) => i.request && yesPicks.includes(i.label)).map((i) => ({ label: i.label, open: () => onPickRequest(i) })) : []
+  const requestsFor = (names: readonly string[]) => (onPickRequest ? insights.filter((i) => i.request && names.includes(i.label)).map((i) => ({ label: i.label, open: () => onPickRequest(i) })) : [])
+  const yesRequests = yesPicks ? requestsFor(yesPicks) : []
   const hasMore = picks.some((p) => p.headline || p.amount || p.last) || more > 0 || need.length > 0 || asks.length > 0 || waiting.length > 0 || !!(onDiagnosis && diagNote)
   return (
     <section data-testid="top-picks" aria-labelledby="top-picks-title" className="rounded-(--radius-panel) border border-brand-200 bg-white px-4 py-4 shadow-sm sm:px-5">
@@ -152,7 +153,8 @@ export function TopPicksCard({
             // 저장하면 반응 단추가 사라진다(확인을 마친 줄) — 제안 이름 · 업체 이름을 먼저 잡아 둔다
             const now = { picks: [...pitchReply.picks], company: pitchReply.companyName }
             const ok = await pitchReply.save(choice)
-            if (ok && choice.reply === 'yes' && pitchYes) setYes(now)
+            // 계약 중이 아니고 받을 서류도 없으면 이어 할 것이 없다 — 창을 띄우지 않는다(반응은 이미 남았다)
+            if (ok && choice.reply === 'yes' && pitchYes && (pitchYes.stage === 'signed' || requestsFor(now.picks).length > 0)) setYes(now)
             return ok
           }}
           onClose={() => setReplyOpen(false)}
@@ -161,7 +163,7 @@ export function TopPicksCard({
       {yesPicks && pitchYes && (
         <PitchYesSheet
           companyName={yes?.company ?? ''}
-          contracted={pitchYes.contracted}
+          stage={pitchYes.stage}
           services={pitchYes.services}
           preselect={pitchYes.preselect(yesPicks)}
           requests={yesRequests}

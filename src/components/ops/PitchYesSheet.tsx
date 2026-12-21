@@ -3,13 +3,15 @@
  *
  * 예전에는 반응을 남기면 창이 닫히고 '… 진행 준비' 할 일만 남았다 — 업무를 시작하려면 업무 탭으로, 서류를 받으려면 맞춤 추천으로 따로 가야 했다.
  *  - 계약 중인 업체: 업무로 시작(계약 완료 창과 같은 '시작할 업무' 목록 · 이름이 그대로 맞는 칸만 미리 고름 · 고른 것만 '진행 중').
- *  - 계약 전(잠재고객) · 계약이 끝난 업체: 업무는 계약(재계약)할 때 — 영업 관리 '계약 완료' 창에서 시작한다고만 알린다(계약 없이 업무를 열지 않는다).
+ *  - 계약 전(잠재고객): 업무는 계약할 때 — 영업 관리 '계약 완료' 창에서 시작한다고만 · 계약이 끝난 업체: 다시 계약하면 그때(계약 없이 업무를 열지 않는다).
+ *    이런 업체에 받을 서류도 없으면 창을 열지 않는다(부르는 쪽 — 할 것이 없는 창을 띄우지 않게).
  *  - 서류 요청 문구: 맞춤 추천의 '아직 받을 서류' 문구 창 그대로(복사만 · 보내지 않음).
  * 새 칸 · 새 표 0 · 금액 0. 고르지 않고 닫아도 아무것도 바뀌지 않는다.
  */
 import { useState } from 'react'
 import { Modal } from '../ui/Modal'
 import { Button } from '../ui/Button'
+import type { ContractStage } from '../../types/clientOps'
 
 export interface PitchYesRequest {
   label: string
@@ -18,7 +20,7 @@ export interface PitchYesRequest {
 
 export function PitchYesSheet({
   companyName,
-  contracted,
+  stage,
   services,
   preselect,
   requests,
@@ -26,8 +28,8 @@ export function PitchYesSheet({
   onClose,
 }: {
   companyName: string
-  /** 계약 중인 업체인가(계약 전 · 끝난 업체는 업무를 여기서 열지 않는다) */
-  contracted: boolean
+  /** 계약 단계 — 계약 중(signed)일 때만 업무를 연다 */
+  stage: ContractStage
   /** 시작 전인 업무 칸(계약 완료 창과 같은 목록) */
   services: readonly { key: string; shortLabel: string }[]
   /** 미리 골라 둘 칸(이름이 그대로 맞는 것만) */
@@ -38,9 +40,11 @@ export function PitchYesSheet({
   onStart: (keys: string[]) => Promise<boolean>
   onClose: () => void
 }) {
+  // 연 때의 목록을 그대로 — 저장하는 동안(화면이 먼저 '진행 중' 으로 바뀐다) · 실패해 다시 읽는 동안 칸이 사라지거나 바뀌지 않게
+  const [list] = useState(() => services)
   const [chosen, setChosen] = useState<string[]>(() => preselect.filter((k) => services.some((s) => s.key === k)))
   const [busy, setBusy] = useState(false)
-  const canStart = contracted && services.length > 0
+  const canStart = stage === 'signed' && list.length > 0
   const start = async () => {
     if (busy || chosen.length === 0) return
     setBusy(true)
@@ -77,7 +81,7 @@ export function PitchYesSheet({
           <fieldset>
             <legend className="t-sub font-semibold text-slate-700">업무로 시작</legend>
             <div className="mt-1.5 flex flex-wrap gap-1.5">
-              {services.map((s) => {
+              {list.map((s) => {
                 const on = chosen.includes(s.key)
                 return (
                   <button
@@ -98,7 +102,11 @@ export function PitchYesSheet({
           </fieldset>
         ) : (
           <p className="t-sub break-keep text-slate-600" data-testid="pitch-yes-note">
-            {contracted ? '시작 전인 업무 항목이 없어요 — 업무 탭에서 항목을 더해 시작하세요.' : '업무는 계약하면 영업 관리 [계약 완료] 창에서 시작해요.'}
+            {stage === 'signed'
+              ? '시작 전인 업무 항목이 없어요 — 업무 탭에서 항목을 더해 시작하세요.'
+              : stage === 'closed'
+                ? '계약이 끝난 업체예요 — 다시 계약하면 그때 업무를 시작해요.'
+                : '업무는 계약하면 영업 관리 [계약 완료] 창에서 시작해요.'}
           </p>
         )}
         {requests.length > 0 && (

@@ -464,6 +464,7 @@ check("P21 오늘 — 개요에서 뽑은 업체도 '확인 날을 기다리는 
     await page.goto(`${BASE}/ops/clients/${target}?tab=smart`, { waitUntil: 'networkidle' })
     await page.getByTestId('top-picks-reply').waitFor({ timeout: 10000 }).catch(() => {})
     const nextBefore2 = (await keyed('pitch:next', target)).length
+    const recPre = await page.evaluate((id) => JSON.parse(localStorage.getItem('axmvp.v1.operations_clients') || '[]').find((x) => x.id === id), target)
     await page.getByTestId('top-picks-reply').click()
     await page.getByTestId('pitch-reply-sheet').waitFor({ timeout: 8000 })
     await page.locator('[data-testid="pitch-reply-choice"][data-reply="yes"]').click()
@@ -482,7 +483,8 @@ check("P21 오늘 — 개요에서 뽑은 업체도 '확인 날을 기다리는 
     const contractedNow = recBefore.status !== 'waiting' && recBefore.status !== 'completed'
     const chips = await page.getByTestId('pitch-yes-service').evaluateAll((els) => els.map((e) => ({ key: e.getAttribute('data-key'), on: e.getAttribute('aria-pressed') === 'true', label: e.textContent?.trim() })))
     const notStarted = Object.entries(recBefore.services).filter(([, v]) => v.status === 'not_started').map(([k]) => k)
-    check("P24 '관심 있음' 저장 뒤 이어 하기 창 — 계약 중인 업체 · 시작 전인 업무만 칩(시작한 업무 0) · 고르기 전 아무것도 안 바뀜", (await yesSheet.count()) === 1 && contractedNow && chips.length > 0 && chips.every((c) => notStarted.includes(c.key)), { contractedNow, chips, notStarted })
+    const untouched = Object.keys(recPre.services).every((k) => recBefore.services[k]?.status === recPre.services[k].status && recBefore.services[k]?.nextStep === recPre.services[k].nextStep)
+    check("P24 '관심 있음' 저장 뒤 이어 하기 창 — 계약 중인 업체 · 시작 전인 업무만 칩(시작한 업무 0) · 고르기 전 업무 칸 아무것도 안 바뀜", (await yesSheet.count()) === 1 && contractedNow && chips.length > 0 && chips.every((c) => notStarted.includes(c.key)) && untouched, { contractedNow, chips, notStarted, untouched })
     const policyChip = chips.find((c) => c.key === 'policyFund')
     const pitchedPolicy = (recBefore.diagnosisGiven?.[0]?.lines ?? []).some((l) => l.pick && l.label === '정책자금')
     check("P24b 제안한 이름이 그대로 맞는 칸만 미리 고름(정책자금 → 정책자금) · 다른 칸은 고르지 않음", (!policyChip || policyChip.on === pitchedPolicy) && chips.filter((c) => c.on).every((c) => c.key === 'policyFund'), { chips, pitchedPolicy })
@@ -491,13 +493,32 @@ check("P21 오늘 — 개요에서 뽑은 업체도 '확인 날을 기다리는 
     const want = chips.find((c) => c.on)?.key ?? chips[0].key
     if (!chips.some((c) => c.on)) await page.locator(`[data-testid="pitch-yes-service"][data-key="${want}"]`).click()
     const startLabel = flat(await page.getByTestId('pitch-yes-start').innerText())
+    // 저장이 한 번 실패하면 — 창은 열린 채 · 칩 그대로 · 저장된 칸 그대로 · 다시 누르면 실제로 저장된다('이미 시작' 으로 닫히지 않는다)
+    await page.evaluate(() => {
+      window.__pitchSet = Storage.prototype.setItem
+      Storage.prototype.setItem = function (k, v) {
+        if (k === 'axmvp.v1.operations_clients') throw new DOMException('가득 참', 'QuotaExceededError')
+        return window.__pitchSet.call(this, k, v)
+      }
+    })
+    await page.getByTestId('pitch-yes-start').click()
+    await page.waitForTimeout(900)
+    const tFail = await toastText()
+    const failChips = await page.getByTestId('pitch-yes-service').evaluateAll((els) => els.map((e) => e.getAttribute('data-key')))
+    await page.evaluate(() => {
+      Storage.prototype.setItem = window.__pitchSet
+    })
+    await page.waitForTimeout(600)
+    const recFail = await page.evaluate((id) => JSON.parse(localStorage.getItem('axmvp.v1.operations_clients') || '[]').find((x) => x.id === id), target)
+    check("P24e 저장이 실패하면 창은 열린 채 · 칩 그대로 · 저장된 업무 칸 그대로(시작 전) · '시작했어요' 라고 말하지 않음", (await yesSheet.count()) === 1 && failChips.join() === chips.map((c) => c.key).join() && recFail.services[want].status === 'not_started' && !tFail.includes('시작했어요') && (await page.getByTestId('pitch-yes-start').isEnabled()), { tFail, failChips, st: recFail.services[want].status })
     await page.getByTestId('pitch-yes-start').click()
     await page.waitForTimeout(900)
     const tStart = await toastText()
     const recAfter = await page.evaluate((id) => JSON.parse(localStorage.getItem('axmvp.v1.operations_clients') || '[]').find((x) => x.id === id), target)
     const others = Object.keys(recBefore.services).filter((k) => k !== want).every((k) => recAfter.services[k].status === recBefore.services[k].status)
     check("P24c [업무 1개 시작] → 그 칸만 '진행 중' · 비어 있던 다음 단계 = '진행 준비 — 서류 · 일정 잡기' · 다른 칸 그대로 · 알림 '… 업무를 진행 중으로 시작했어요' · 창 닫힘", startLabel === '업무 1개 시작' && recAfter.services[want].status === 'in_progress' && (recBefore.services[want].nextStep.trim() ? recAfter.services[want].nextStep === recBefore.services[want].nextStep : recAfter.services[want].nextStep === '진행 준비 — 서류 · 일정 잡기') && others && tStart.includes("업무를 '진행 중' 으로 시작했어요") && (await yesSheet.count()) === 0, { startLabel, want, st: recAfter.services[want], tStart })
-    check('P24d 업무 탭 활동 기록에 상태 바뀜 한 줄(업무 탭과 같은 저장 길)', (recAfter.activity ?? recAfter.activities ?? []).length > (recBefore.activity ?? recBefore.activities ?? []).length, [(recBefore.activity ?? []).length, (recAfter.activity ?? []).length])
+    const act0 = (recAfter.activity ?? [])[0]
+    check("P24d 업무 탭 활동 기록 맨 위에 그 업무의 상태 바뀜 한 줄('… → 진행 중' — 업무 탭과 같은 저장 길)", !!act0 && act0.kind === 'service_status' && act0.serviceKey === want && act0.text.endsWith('→ 진행 중') && (recAfter.activity ?? []).filter((a) => a.kind === 'service_status' && a.serviceKey === want && !(recPre.activity ?? []).some((p) => p.id === a.id)).length === 1, act0)
   }
   // 한 달이 넘은 확인 기록 없는 진단서 — 줄에서는 내리되 '확인을 마친 곳' 이 아니라 따로 센다
   await page.evaluate((id) => {

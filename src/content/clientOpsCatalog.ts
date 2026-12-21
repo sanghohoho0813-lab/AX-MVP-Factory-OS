@@ -183,10 +183,12 @@ export function builtinServicesHidden(): boolean {
 
 /**
  * 지금 '진행 중' 으로 시작할 수 있는 업무 — 아직 시작 전인 칸만.
- * 계약 완료 창과 제안 '관심 있음' 뒤 이어 하기(D-984)가 같은 목록을 쓴다 — 팀장 화면은 기본 6종 대신 팀장이 상품표에서 고른 항목(D-188).
+ * 계약 완료 창과 제안 '관심 있음' 뒤 이어 하기(D-984)가 같은 함수를 쓴다 — 팀장 화면은 기본 6종 대신 팀장이 상품표에서 고른 항목(D-188).
+ *  - 'contract'(계약 완료 창 · 예전 그대로): 대표 화면은 기본 6종만.
+ *  - 'work'(이어 하기): 업무 탭에 보이는 항목 그대로 — 대표가 직접 만든 항목도(제안 이름과 같은 항목을 대표 화면에서도 고를 수 있게).
  */
-export function startableServices(services: Readonly<Record<string, { status?: string } | undefined>>): ServiceMeta[] {
-  return (builtinsHidden ? SERVICES : BUILTIN_SERVICES).filter((s) => (services[s.key]?.status ?? 'not_started') === 'not_started')
+export function startableServices(services: Readonly<Record<string, { status?: string } | undefined>>, scope: 'contract' | 'work' = 'contract'): ServiceMeta[] {
+  return (builtinsHidden || scope === 'work' ? SERVICES : BUILTIN_SERVICES).filter((s) => (services[s.key]?.status ?? 'not_started') === 'not_started')
 }
 
 /** 업무 칸에 적어 둔 것이 있나 — '해당 없음' 만 고른 칸은 적어 둔 것으로 보지 않는다 */
