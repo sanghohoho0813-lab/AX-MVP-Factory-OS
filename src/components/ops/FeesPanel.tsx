@@ -17,7 +17,7 @@ import { FEE_CONDITION_LABEL, FEE_CONDITION_ORDER } from '../../types/clientOps'
 import { FEE_KIND_LABEL, FEE_KIND_ORDER, SERVICES } from '../../content/clientOpsCatalog'
 import { withFee, withNewFee, withoutFee } from '../../services/clientOpsService'
 import { agentShares, feeMathOf, feeTotals, marginPct, marginText } from '../../services/feeMath'
-import { FEE_STATE_LABEL, conditionText, feeStateOf, fundingFactsOf, isConditional, moneyPlanOf, type FeeState, type FundingFacts } from '../../services/feeStatus'
+import { FEE_STATE_LABEL, conditionText, doneClaimsOf, feeStateOf, fundingFactsOf, isConditional, moneyPlanOf, type FeeState, type FundingFacts } from '../../services/feeStatus'
 import { daysLeftFrom, dueText } from '../../services/clientOpsAlerts'
 import { formatKrw, formatKrwCompact, krwTile } from '../../lib/format'
 import { Button } from '../ui/Button'
@@ -86,6 +86,8 @@ function FeeLine({
   const m = feeMathOf(fee)
   const service = fee.serviceKey ? SERVICES.find((s) => s.key === fee.serviceKey)?.shortLabel : null
   const patch = (p: Partial<FeeItem>) => onChange(withFee(record, fee.id, p))
+  // D-985 그 조건(프로젝트 완료 · 그 업무 완료)이 된 것 같은 돈 — 확인함과 같은 함수 · 저절로 바꾸지 않고 [조건 충족됨] 을 사람이 누른다
+  const ready = state === 'waiting' && doneClaimsOf(record).some((c) => c.fee.id === fee.id)
 
   // D-631 고치기(연필) 단추 — 입금된 줄은 상태 줄 오른쪽 끝에, 아직인 줄은 [입금 확인] 줄 오른쪽 끝에
   const editBtn = (
@@ -117,6 +119,11 @@ function FeeLine({
           <>
             {cond && <span className="t-sub break-keep text-slate-700">{cond}</span>}
             <FeeStateBadge state={state} />
+            {ready && (
+              <span className="t-sub font-semibold break-keep text-brand-700" data-testid="fee-claim-ready">
+                업무를 끝냈어요 — 받을 때인지 확인
+              </span>
+            )}
             {left !== null && (state === 'overdue' || state === 'scheduled' || state === 'claimable') && <span className={`t-sub ${state === 'overdue' ? 'font-bold text-danger-700' : 'text-slate-500'}`}>{dueText(left)}</span>}
           </>
         )}

@@ -25,6 +25,14 @@ export const WHATS_NEW_MAX = 10
 
 export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
   {
+    id: 'done-claim',
+    date: '2026-12-22',
+    title: "업무를 끝내면 '잔금 — 프로젝트 완료 후' 를 받을 때인지 물어봐요",
+    how: "업무 탭에서 '완료' 로 바꾸면 그 끝을 조건으로 걸어 둔 돈을 알려 드리고, 확인할 것에 '받을 때가 됐나요?' 한 줄이 올라와요. [네] 를 누르면 '지금 받을 돈' 으로 옮겨요(입금은 직접 확인)",
+    path: '/ops/decide',
+    cta: '확인할 것 보기',
+  },
+  {
     id: 'recall-birthday',
     date: '2026-12-15',
     title: "'○○ 대표님 골프 좋아한다고 했었나' — 적어 둔 것을 낱말로 찾아 드려요",
@@ -96,14 +104,6 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
     how: "'이번 달 성과 알려 줘 · 지난달 실적 · 올해 성과' 라고 물어보세요 — 매출 · 비용 · 계약 · 할 일 · 서류함 기록 그대로 세요",
     path: '/',
     cta: '오늘에서 물어보기',
-  },
-  {
-    id: 'paste-to-todo',
-    date: '2026-12-14',
-    title: 'ChatGPT 답 · 회의 정리를 붙여 넣으면 할 일 · 업체 기록으로',
-    how: "여러 줄 글을 붙여 넣고 '할 일로 넣어 줘' 또는 '○○ 기록해 줘' — 할 일은 날짜까지 나눠 한 번 누르면 들어가요",
-    path: '/',
-    cta: '오늘에서 붙여 넣어 보기',
   },
 ]
 

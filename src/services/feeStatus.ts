@@ -89,6 +89,49 @@ export function isWaiting(fee: FeeItem, f: FundingFacts = NO_FUNDING): boolean {
   return !fee.receivedAt && isConditional(fee) && !conditionMet(fee, f)
 }
 
+/**
+ * D-985 업무를 끝냈는데 그 끝을 조건으로 걸어 둔 돈이 아직 '조건 대기' — 받을 때인지 사람에게 물을 것.
+ * 저절로 '충족' 으로 바꾸지 않는다(프로젝트가 끝났는지 · 고객이 받아들였는지는 사람이 안다). 묻는 곳은 확인함 · 수금 탭 한 줄 · 업무를 끝낸 순간의 알림.
+ *  - 그 업무에 걸린 돈(serviceKey 있음): 그 업무가 '완료' 면 — 프로젝트 완료 · 직접 적은 조건 둘 다
+ *  - 계약 전체에 걸린 돈(serviceKey 없음 — 계약 완료 창의 '잔금 · 프로젝트 완료 후'): 프로젝트 완료 조건만 ·
+ *    완료한 업무가 하나 이상이고 진행 중 · 고객 회신 대기 · 보류인 업무가 하나도 없을 때
+ *  - 정책자금 조건(실제 입금으로 저절로) · 지원사업 신청 건의 성공보수(협약 · 입금 뒤 — 신청 건이 따로 챙긴다)는 묻지 않는다
+ * at = 그 조건을 채운 업무가 끝난 가장 늦은 날(YYYY-MM-DD · 예전 기록이라 모르면 '') — 다시 열었다 끝내면 새로 묻는 열쇠.
+ */
+export interface DoneClaim {
+  fee: FeeItem
+  /** 끝낸 업무(이 돈의 조건을 채운 것) */
+  done: string[]
+  at: string
+}
+
+export function doneClaimsOf(record: Pick<ClientOpsRecord, 'fees' | 'services' | 'fundingApplications'>): DoneClaim[] {
+  const f = fundingFactsOf(record.fundingApplications)
+  const appFees = new Set((record.fundingApplications ?? []).map((a) => a.successFeeId).filter((x): x is string => !!x))
+  const entries = Object.entries(record.services ?? {}).filter(([, v]) => !!v)
+  const doneKeys = entries.filter(([, v]) => v.status === 'done').map(([k]) => k)
+  const open = entries.some(([, v]) => v.status === 'in_progress' || v.status === 'waiting_client' || v.status === 'on_hold')
+  const dayOf = (keys: readonly string[]) =>
+    keys
+      .map((k) => (record.services[k]?.completedAt ?? '').slice(0, 10))
+      .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))
+      .sort()
+      .pop() ?? ''
+  const out: DoneClaim[] = []
+  for (const fee of record.fees ?? []) {
+    if (fee.receivedAt || appFees.has(fee.id) || !isConditional(fee) || conditionMet(fee, f)) continue
+    if (fee.serviceKey) {
+      if (fee.conditionKind !== 'project_done' && fee.conditionKind !== 'custom') continue
+      if (record.services[fee.serviceKey]?.status !== 'done') continue
+      out.push({ fee, done: [fee.serviceKey], at: dayOf([fee.serviceKey]) })
+    } else {
+      if (fee.conditionKind !== 'project_done' || doneKeys.length === 0 || open) continue
+      out.push({ fee, done: doneKeys, at: dayOf(doneKeys) })
+    }
+  }
+  return out
+}
+
 /** 화면 한 줄 — '정책자금 1억원 이상 조달 시' · '10월 15일' · '계약 시' */
 export function conditionText(fee: Pick<FeeItem, 'conditionKind' | 'conditionText' | 'dueDate'>): string {
   const k = fee.conditionKind

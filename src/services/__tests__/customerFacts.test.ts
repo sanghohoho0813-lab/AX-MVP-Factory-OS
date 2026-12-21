@@ -13,6 +13,7 @@ import { fullYearFromReturns, mergeVatTrend, readVatReturn, vatReturnValue, vatY
 import { readSiteReport } from '../siteReportDoc'
 import { normalizeClientOps, withCustomDocument, withDocument, withDocUploadLog, withoutCustomDocument } from '../clientOpsService'
 import { buildDecisions, undoDecision, withDecisionAnswer, isImportantFactKey } from '../decisions'
+import { doneClaimsOf, feeStateOf } from '../feeStatus'
 import { docUploadLogOf, batchOfLog, analyzeUploadedDocs } from '../docAutoAnalyze'
 import { companyNoAnchor, foreignDocOf } from '../foreignDoc'
 import { newestOf, otherCellSuggestion, withDedupedShelf } from '../docShelf'
@@ -1275,6 +1276,55 @@ await (async () => {
   check('D-204 다른 칸으로 옮겨도 폴더 경로가 파일을 따라감', !!toKey && moved?.record.documents[toKey as never]?.folderPath === '비원미래/정관 개정_260410', toKey)
   const gone = withoutDocumentFile(r, 'financialStatements', { withDoc: withDocument, withoutCustom: withoutCustomDocument })
   check('D-204 파일을 빼면 폴더 경로도 지워져 폴더 보기에서 빠짐', (gone.documents.financialStatements.folderPath ?? '') === '' && !folderAt(docFolderTree(gone), '비원미래/재무'))
+}
+
+/* ---------------- D-985 업무를 끝냈는데 그 끝을 조건으로 걸어 둔 돈 — 받을 때인지 묻기 ---------------- */
+{
+  const fee = (id: string, over: Record<string, unknown>) => ({ id, serviceKey: null, kind: 'interim', label: '잔금', amount: 10_000_000, agentFee: null, agentName: '', agentPaidAt: null, dueDate: '', receivedAt: null, note: '', conditionKind: 'project_done', ...over })
+  const mk = (services: Record<string, { status: string; completedAt?: string | null }>, fees: unknown[], apps: unknown[] = []) => {
+    const r = normalizeClientOps({ id: 'd985', companyName: '끝냄상사', status: 'active', fees, fundingApplications: apps } as never)
+    const svc = { ...r.services }
+    for (const [k, v] of Object.entries(services)) svc[k as never] = { ...svc[k as never], status: v.status, completedAt: v.completedAt ?? null } as never
+    return { ...r, services: svc } as ClientOpsRecord
+  }
+  // 계약 전체 '잔금 — 프로젝트 완료 후': 진행한 업무가 모두 끝나야
+  const open1 = mk({ policyFund: { status: 'done', completedAt: '2026-12-18T03:00:00.000Z' }, venture: { status: 'in_progress' } }, [fee('f1', {})])
+  check('D-985 계약 전체 잔금(프로젝트 완료 후) — 진행 중인 업무가 남았으면 묻지 않음', doneClaimsOf(open1).length === 0)
+  const allDone = mk({ policyFund: { status: 'done', completedAt: '2026-12-18T03:00:00.000Z' }, venture: { status: 'done', completedAt: '2026-12-20T03:00:00.000Z' } }, [fee('f1', {})])
+  const c1 = doneClaimsOf(allDone)
+  check('D-985 진행한 업무가 모두 완료 → 묻는다(끝낸 업무 둘 · 가장 늦게 끝낸 날)', c1.length === 1 && c1[0].done.length === 2 && c1[0].at === '2026-12-20', c1.map((c) => ({ d: c.done, at: c.at })))
+  check('D-985 보류 · 고객 회신 대기인 업무가 있어도 묻지 않음 · 끝낸 업무가 하나도 없어도 묻지 않음',
+    doneClaimsOf(mk({ policyFund: { status: 'done' }, venture: { status: 'on_hold' } }, [fee('f1', {})])).length === 0 && doneClaimsOf(mk({ policyFund: { status: 'done' }, venture: { status: 'waiting_client' } }, [fee('f1', {})])).length === 0 && doneClaimsOf(mk({}, [fee('f1', {})])).length === 0)
+  // 그 업무에 걸린 돈 — 그 업무만 끝나면(다른 업무가 진행 중이어도) · 직접 적은 조건도
+  const own = mk({ venture: { status: 'done', completedAt: '2026-12-19T01:00:00.000Z' }, policyFund: { status: 'in_progress' } }, [fee('f2', { serviceKey: 'venture', kind: 'success', label: '벤처인증 성공보수', conditionKind: 'custom', conditionText: '벤처확인서 발급 시' })])
+  check('D-985 그 업무에 걸린 돈(직접 적은 조건) — 그 업무가 끝나면 다른 업무가 진행 중이어도 묻는다', doneClaimsOf(own).length === 1 && doneClaimsOf(own)[0].done.join() === 'venture')
+  // 묻지 않는 것: 입금 · 이미 충족 · 정책자금 조건 · 지원사업 신청 건 성공보수 · 날짜로 받는 돈 · 계약 전체의 직접 조건
+  const skip = mk({ policyFund: { status: 'done' } }, [
+    fee('a', { receivedAt: '2026-12-01' }),
+    fee('b', { conditionMetAt: '2026-12-01' }),
+    fee('c', { conditionKind: 'funding_executed' }),
+    fee('d', { conditionKind: 'custom', conditionText: '지원사업 협약 · 지원금 입금 뒤' }),
+    fee('e', { conditionKind: 'date', dueDate: '2027-01-10' }),
+    fee('g', { conditionKind: 'custom', serviceKey: 'policyFund' }),
+  ], [{ id: 'app1', successFeeId: 'g' }])
+  check('D-985 묻지 않는 돈 — 입금 · 이미 충족 · 정책자금 조건(실제 입금으로 저절로) · 계약 전체의 직접 조건 · 날짜 · 지원사업 신청 건 성공보수', doneClaimsOf(skip).length === 0, doneClaimsOf(skip).map((c) => c.fee.id))
+  // 확인함 '받을 돈' 한 줄 → [네, 받을 때예요] = 조건 충족(오늘) · 입금 아님 · 활동 한 줄 → 다시 묻지 않음 · 되돌리기
+  const ds = buildDecisions(allDone, '2026-12-21', [])
+  const q = ds.find((d) => d.id.startsWith('claim:'))
+  check("D-985 확인함 — '잔금 10,000,000원 — 받을 때가 됐나요?' · 받을 돈 종류 · 끝낸 업무 · 받는 조건", !!q && q.kind === 'money' && q.title === '잔금 10,000,000원 — 받을 때가 됐나요?' && q.why.includes('진행한 업무를 모두 끝냈어요') && q.why.includes('12/20') && q.why.includes('프로젝트 완료 시') && q.openPath?.endsWith('?tab=fees') === true, q && { t: q.title, w: q.why })
+  const yes = withDecisionAnswer(allDone, q!, 'yes', [], '2026-12-21T01:00:00.000Z')
+  const f1 = yes.fees.find((f) => f.id === 'f1')!
+  check('D-985 [네] → 조건 충족 12/21 · 입금은 아님 · 지금 받을 돈(청구 가능) · 활동 한 줄 · 다시 묻지 않음', f1.conditionMetAt === '2026-12-21' && f1.receivedAt === null && feeStateOf(f1, '2026-12-21') === 'claimable' && yes.activity[0]?.text.includes('받을 때가 됨') && !buildDecisions(yes, '2026-12-21', []).some((d) => d.id.startsWith('claim:')), { f1, a: yes.activity[0] })
+  const back = undoDecision(yes, allDone, yes, q!.id)
+  check('D-985 되돌리기 → 조건 대기로 · 활동 줄 빠짐 · 다시 묻는다', !back.fees.find((f) => f.id === 'f1')?.conditionMetAt && !back.activity.some((a) => a.text.includes('받을 때가 됨')) && buildDecisions(back, '2026-12-21', []).some((d) => d.id === q!.id))
+  const no = withDecisionAnswer(allDone, q!, 'no', [], '2026-12-21T01:00:00.000Z')
+  check("D-985 [아직이에요] → 그대로(조건 대기) · 13일 뒤엔 안 묻고 14일 뒤 다시(받을 돈 규칙)", !no.fees.find((f) => f.id === 'f1')?.conditionMetAt && !buildDecisions(no, '2027-01-03', []).some((d) => d.id === q!.id) && buildDecisions(no, '2027-01-04', []).some((d) => d.id === q!.id))
+  // 그 사이 입금된 돈은 [네] 를 눌러도 바꾸지 않는다
+  const paid = { ...allDone, fees: allDone.fees.map((f) => ({ ...f, receivedAt: '2026-12-21' })) }
+  check('D-985 그 사이 입금된 돈 — [네] 를 눌러도 조건 칸 · 활동 그대로', !withDecisionAnswer(paid, q!, 'yes', [], '2026-12-21T01:00:00.000Z').fees[0].conditionMetAt && withDecisionAnswer(paid, q!, 'yes', [], '2026-12-21T01:00:00.000Z').activity.length === paid.activity.length)
+  // 다시 열었다 끝내면(끝낸 날이 바뀜) 새로 묻는다
+  const again = mk({ policyFund: { status: 'done', completedAt: '2026-12-18T03:00:00.000Z' }, venture: { status: 'done', completedAt: '2027-01-15T03:00:00.000Z' } }, [fee('f1', {})])
+  check('D-985 [아직이에요] 뒤 업무를 다시 열었다 끝내면 새로 묻는다(끝낸 날이 열쇠)', buildDecisions({ ...again, decided: no.decided }, '2027-01-16', []).some((d) => d.id.startsWith('claim:f1@2027-01-15')))
 }
 
 /* ---------------- D-209 서류함 안정화(점검 결과) ---------------- */

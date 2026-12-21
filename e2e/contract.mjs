@@ -214,6 +214,62 @@ for (const [w, h, tag] of [
   await ctx.close()
 }
 
+/* ---------- CASE 5 (D-985) 업무를 끝내면 '잔금 — 프로젝트 완료 후' 를 받을 때인지 묻는다 ---------- */
+{
+  const { ctx, page, errors } = await fresh(1440, 900)
+  const id = 'cli_wooil'
+  await page.evaluate((cid) => {
+    const cs = JSON.parse(localStorage.getItem('axmvp.v1.operations_clients') ?? '[]')
+    const r = cs.find((x) => x.id === cid)
+    r.status = 'active'
+    for (const k of Object.keys(r.services)) r.services[k] = { ...r.services[k], status: 'not_started', completedAt: null }
+    r.services.policyFund = { ...r.services.policyFund, status: 'in_progress', startedAt: '2026-11-01T00:00:00.000Z' }
+    r.fees = [
+      { id: 'd985a', serviceKey: null, kind: 'deposit', label: '계약금', amount: 5_000_000, agentFee: null, agentName: '', agentPaidAt: null, dueDate: '', receivedAt: '2026-11-01', note: '', conditionKind: 'on_contract' },
+      { id: 'd985b', serviceKey: null, kind: 'interim', label: '잔금', amount: 10_000_000, agentFee: null, agentName: '', agentPaidAt: null, dueDate: '', receivedAt: null, note: '', conditionKind: 'project_done' },
+    ]
+    r.decided = {}
+    localStorage.setItem('axmvp.v1.operations_clients', JSON.stringify(cs))
+  }, id)
+  // 끝내기 전 — 수금 탭에 '업무를 끝냈어요' 없음 · 확인함에 그 줄 없음
+  await page.goto(`${BASE}/ops/clients/${id}?tab=fees`, { waitUntil: 'networkidle' })
+  await page.waitForTimeout(600)
+  check('CASE 5 (D-985): 업무가 진행 중이면 잔금은 조건 대기 · 받을 때 표시 없음', (await page.getByTestId('fee-claim-ready').count()) === 0 && (await page.locator('[data-testid="fee-line"][data-fee-id="d985b"] [data-testid="fee-state"]').getAttribute('data-state')) === 'waiting')
+  // 업무 탭에서 정책자금을 '완료' 로 → 알림 '… 받을 때인지 확인해 주세요' + [수금 탭]
+  await page.goto(`${BASE}/ops/clients/${id}?tab=work&svc=policyFund`, { waitUntil: "networkidle" })
+  await page.waitForTimeout(600)
+  await page.locator('select[aria-label$=" 상태"]').filter({ has: page.locator('option[value="done"]') }).first().waitFor({ timeout: 8000 })
+  const pfLabel = await page.evaluate(() => [...document.querySelectorAll('select[aria-label$=" 상태"]')].map((x) => x.getAttribute('aria-label')).find((a) => a?.startsWith('정책자금')))
+  await page.locator(`select[aria-label="${pfLabel}"]`).selectOption('done')
+  await page.waitForTimeout(900)
+  const toast = (await page.locator('[role="status"], [data-testid="toast"]').allInnerTexts().catch(() => [])).join(' | ').replace(/\s+/g, ' ')
+  const afterDone = await rec(page, id)
+  check("CASE 5: 업무를 '완료' 로 → 알림 '정책자금 완료 — 잔금 10,000,000원, 받을 때인지 확인해 주세요' · 잔금은 아직 조건 대기(저절로 바꾸지 않음)", toast.includes('정책자금 완료') && toast.includes('잔금') && toast.includes('받을 때인지 확인') && afterDone.services.policyFund.status === 'done' && !afterDone.fees.find((f) => f.id === 'd985b').conditionMetAt, toast)
+  await page.getByRole('button', { name: '수금 탭' }).first().click()
+  await page.waitForTimeout(700)
+  check("CASE 5: [수금 탭] → 잔금 줄에 '업무를 끝냈어요 — 받을 때인지 확인' · [조건 충족됨] 단추 그대로", page.url().includes('tab=fees') && (await page.locator('[data-testid="fee-line"][data-fee-id="d985b"] [data-testid="fee-claim-ready"]').count()) === 1 && (await page.getByRole('button', { name: '잔금 조건 충족됨' }).count()) === 1, page.url())
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/case5-fees-ready.png`, fullPage: false })
+  // 확인할 것 모두 보기 — '잔금 10,000,000원 — 받을 때가 됐나요?' → [네, 받을 때예요] → 청구 가능 · 입금 아님
+  await page.goto(`${BASE}/ops/decide`, { waitUntil: 'networkidle' })
+  await page.waitForTimeout(900)
+  const row = page.locator('[data-testid="decision"]').filter({ hasText: '받을 때가 됐나요?' })
+  await row.first().waitFor({ timeout: 8000 }).catch(() => {})
+  const rowText = (await row.first().innerText().catch(() => '')).replace(/\s+/g, ' ')
+  check("CASE 5: 확인함 — '잔금 10,000,000원 — 받을 때가 됐나요?' · 받을 돈 종류 · '진행한 업무를 모두 끝냈어요'", (await row.count()) === 1 && rowText.includes('잔금 10,000,000원 — 받을 때가 됐나요?') && (await row.first().getAttribute('data-kind')) === 'money', rowText)
+  if ((await row.first().getByTestId('decision-yes').count()) === 0) await row.first().getByTestId('decision-toggle').click().catch(() => {})
+  await row.first().getByTestId('decision-yes').click()
+  await page.waitForTimeout(900)
+  const yesToast = (await page.locator('[role="status"], [data-testid="toast"]').allInnerTexts().catch(() => [])).join(' | ').replace(/\s+/g, ' ')
+  const afterYes = await rec(page, id)
+  const rest = afterYes.fees.find((f) => f.id === 'd985b')
+  check("CASE 5: [네, 받을 때예요] → 조건 충족(오늘) · 입금 아님 · 알림 '지금 받을 돈 으로 옮겼어요' · 활동 한 줄 · 줄이 사라짐", !!rest.conditionMetAt && rest.receivedAt === null && yesToast.includes('지금 받을 돈') && afterYes.activity.some((a) => a.text.includes('받을 때가 됨')) && (await page.locator('[data-testid="decision"]').filter({ hasText: '받을 때가 됐나요?' }).count()) === 0, { rest, yesToast })
+  await page.goto(`${BASE}/ops/clients/${id}?tab=fees`, { waitUntil: 'networkidle' })
+  await page.waitForTimeout(600)
+  check("CASE 5: 수금 탭 — 잔금 '청구 가능' · 받을 때 표시 사라짐 · 지금 받을 돈에 1,000만", (await page.locator('[data-testid="fee-line"][data-fee-id="d985b"] [data-testid="fee-state"]').getAttribute('data-state')) === 'claimable' && (await page.getByTestId('fee-claim-ready').count()) === 0 && /지금 받을 돈 1,000만원/.test(await tiles(page)), await tiles(page))
+  check('CASE 5: 오류 0 · 가로 넘침 0', errors.length === 0 && (await overflow(page)) <= 0, errors.join(' | '))
+  await ctx.close()
+}
+
 await browser.close()
 console.log(`\ncontract: ${pass} passed, ${fail} failed`)
 if (fail > 0) process.exit(1)

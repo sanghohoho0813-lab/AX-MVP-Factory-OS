@@ -34,13 +34,13 @@ import { matchesFor, type GrantNotice } from './grants/grantMatch'
 import { profileOfRecord } from './grants/grantProfile'
 import { applicationFor, withGrantChallenge } from './grants/grantApply'
 import { grantBriefOf, type GrantBrief } from './grants/grantBrief'
-import { feeStateOf, fundingFactsOf } from './feeStatus'
-import { withService } from './clientOpsService'
+import { conditionText, doneClaimsOf, feeStateOf, fundingFactsOf } from './feeStatus'
+import { withFee, withService } from './clientOpsService'
 import { withActivity } from './clientOpsActivity'
 import { addDaysLocal, friendlyDate, nextSuggestions, withNextAction } from './clientOpsNextAction'
 import { salesStageOf } from './salesPipeline'
 import { salesRecontacts, lastSalesTouch } from './salesSignals'
-import { SERVICES } from '../content/clientOpsCatalog'
+import { SERVICES, allServiceMetas } from '../content/clientOpsCatalog'
 import type { ServiceKey } from '../types/clientOps'
 import { koCompare } from '../lib/koCompare'
 
@@ -58,6 +58,8 @@ export type DecisionEffect =
   | { type: 'copy'; text: string; log?: string; docs?: { key: string; label: string }[] }
   | { type: 'next'; text: string; date: string }
   | { type: 'due'; serviceKey: ServiceKey; date: string }
+  /** D-985 업무를 끝내 받을 때가 된 돈 — 조건 충족(오늘)으로(입금은 아니다) */
+  | { type: 'fee-claim'; feeId: string }
   /** D-183: 서류함 파일 옮기기 — to 는 moveTargets 의 값(고르는 결정이면 답할 때 채운다) */
   | { type: 'shelf-move'; fromKey: string; to: string }
   /** D-183: 겹친 서류 — keep 만 남긴다(파일은 보관함에 그대로) */
@@ -122,6 +124,8 @@ const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`
 const isYmd = (d: string | null | undefined): d is string => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d)
 const daysBetween = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000)
 const won = (n: number) => `${n.toLocaleString('ko-KR')}원`
+/** 업무 이름 — 모르는 칸(지운 항목)은 '업무' (serviceMeta 처럼 첫 항목 이름으로 바꿔 부르지 않는다) */
+const serviceName = (key: string) => (SERVICES.find((m) => m.key === key) ?? allServiceMetas().find((m) => m.key === key))?.shortLabel ?? '업무'
 
 
 /** 받을 돈 — 입금 요청 문구(고객에게 보내는 말 · 안쪽 말 없음) */
@@ -306,6 +310,31 @@ export function buildDecisions(record: ClientOpsRecord, today: string, notices: 
         openPath: `/ops/clients/${record.id}?tab=fees`,
         rank: 18,
         doneText: '입금 요청 문구를 복사했습니다 — 카톡에 붙여 보내세요',
+      })
+    }
+  } catch {
+    // 돈 계산이 실패해도 다른 결정 거리는 보인다
+  }
+
+  // 5b) D-985 업무를 끝냈는데 그 끝을 조건으로 걸어 둔 돈(잔금 · 프로젝트 완료 후 등)이 아직 '조건 대기' — 받을 때인지 묻는다.
+  //     맞으면 조건 충족(오늘) → '지금 받을 돈' 으로. 저절로 바꾸지 않는다 · 업체마다 둘까지 · 아니라면 2주 뒤 다시(받을 돈 규칙 D-161)
+  try {
+    for (const c of doneClaimsOf(record).slice(0, 2)) {
+      const f = c.fee
+      const names = c.done.map(serviceName)
+      const what = names.length > 2 ? `${names.slice(0, 2).join(' · ')} 외 ${names.length - 2}개` : names.join(' · ')
+      push({
+        id: `claim:${f.id}@${c.at}`,
+        kind: 'money',
+        title: `${f.label || '대금'}${f.amount ? ` ${won(f.amount)}` : ''} — 받을 때가 됐나요?`,
+        why: `${f.serviceKey ? `${what} 업무를 끝냈어요` : `진행한 업무를 모두 끝냈어요(${what})`}${c.at ? ` · ${md(c.at)}` : ''} · 받는 조건: ${conditionText(f) || '조건'}`,
+        yesLabel: '네, 받을 때예요',
+        noLabel: '아직이에요',
+        effect: { type: 'fee-claim', feeId: f.id },
+        openPath: `/ops/clients/${record.id}?tab=fees`,
+        rank: 17,
+        doneText: "'지금 받을 돈' 으로 옮겼어요 — 수금 탭에서 받을 날을 정하거나 입금 확인",
+        noText: '그대로 두었어요 — 2주 뒤에 다시 물어요',
       })
     }
   } catch {
@@ -611,6 +640,14 @@ export function withDecisionAnswer(record: ClientOpsRecord, d: Pick<Decision, 'i
     next = withNextAction(next, d.effect.text, d.effect.date, { at: now })
   } else if (d.effect.type === 'due' && answer === 'yes') {
     if (next.services[d.effect.serviceKey]) next = withService(next, d.effect.serviceKey, { dueDate: d.effect.date })
+  } else if (d.effect.type === 'fee-claim' && answer === 'yes') {
+    const feeId = d.effect.feeId
+    const fee = next.fees.find((f) => f.id === feeId)
+    // 그 사이 입금 · 충족된 돈은 건드리지 않는다
+    if (fee && !fee.receivedAt && !fee.conditionMetAt) {
+      next = withFee(next, feeId, { conditionMetAt: localDateOf(now) })
+      next = withActivity(next, 'fee_added', `${fee.label || '대금'} · 받을 때가 됨(업무 끝남 — 조건 충족)`, fee.serviceKey, now)
+    }
   } else if (d.effect.type === 'shelf-move' && answer === 'yes' && d.effect.to) {
     next = moveDocTo(next, d.effect.fromKey, d.effect.to)?.record ?? next
   } else if (d.effect.type === 'shelf-dedupe' && answer === 'yes') {
