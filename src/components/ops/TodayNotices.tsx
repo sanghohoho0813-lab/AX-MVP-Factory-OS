@@ -183,7 +183,7 @@ function NoticeSheet({
             <li key={n.key} className="flex flex-col gap-2 py-3 first:pt-0" data-testid="notice-row" data-kind={n.kind} data-client={n.clientId}>
               <div className="flex min-w-0 items-center gap-2">
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span className="t-meta font-semibold text-slate-500">{KIND_WORD[n.kind]}</span>
+                  <span className="t-meta font-semibold text-slate-500">{n.kindWord ?? KIND_WORD[n.kind]}</span>
                   <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
                     <Link to={`/ops/clients/${n.clientId}`} className="tap t-body font-bold [overflow-wrap:anywhere] text-slate-900 hover:text-brand-700 hover:underline" onClick={onClose}>
                       {n.companyName}

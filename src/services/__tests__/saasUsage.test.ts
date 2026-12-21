@@ -1226,6 +1226,30 @@ async function run() {
       signed.text.startsWith('안녕하세요, 김한빛 대표님. 홍길동 팀장입니다.') && noticeWho({ representativeName: '', contactName: '이과장' }) === '이과장님' && noticeWho({ representativeName: '', contactName: '' }) === '대표님' &&
         wonShortText(3_300_000) === '330만원' && wonShortText(200_000_000) === '2억원' && wonShortText(12_345) === '12,345원',
     )
+    // D-986 조건을 채웠다고 사람이 적은 돈(날짜 없음) → 청구 안내 · 보낸 뒤 7일 조용 · 그 뒤 '청구드린 … 아직' · 90일 넘으면 수금 탭에서
+    {
+      const claimRec = (fees: unknown[], notices: Record<string, string> = {}) => ({ ...rec, nextAction: '', nextActionDueDate: '', docRequests: [], fees, notices })
+      const done = fee('cl', { kind: 'interim', label: '잔금', amount: 10_000_000, conditionKind: 'project_done', conditionMetAt: '2026-11-22' })
+      const c1 = outboundNotices([claimRec([done])], today)
+      check("K53 D-986 조건을 채운 잔금(날짜 없음) → '잔금 1,000만원 · 청구할 때' · '맡겨 주신 일을 마무리해 … 청구드립니다' · 영업자 0 · 입금 안내 종류",
+        c1.length === 1 && c1[0].kind === 'fee' && c1[0].title === '잔금 1,000만원 · 청구할 때' && c1[0].text.includes('맡겨 주신 일을 마무리해 잔금 1,000만원 청구드립니다') && !c1[0].text.includes('박영업') && c1[0].mark.type === 'notice' && c1[0].mark.id === 'fee:cl' && c1[0].kindWord === '청구 안내', c1.map((n) => [n.title, n.text]))
+      const custom = fee('cu', { label: '벤처인증 성공보수', amount: 5_000_000, conditionKind: 'custom', conditionText: '벤처확인서 발급 시', conditionMetAt: '2026-11-23' })
+      check("K53 D-986 직접 적은 조건 — '말씀드린 조건(벤처확인서 발급 시)이 되어'", outboundNotices([claimRec([custom])], today)[0]?.text.includes('말씀드린 조건(벤처확인서 발급 시)이 되어 벤처인증 성공보수 500만원 청구드립니다') === true)
+      const quiet = outboundNotices([claimRec([done], { 'fee:cl': '2026-11-20' })], today)
+      const again = outboundNotices([claimRec([done], { 'fee:cl': '2026-11-16' })], today)
+      check("K53 D-986 [보냈어요] 뒤 7일 동안은 다시 안 띄움 · 8일째 아직이면 '잔금 1,000만원 · 청구한 지 8일 · 입금 전' · '11월 16일(월) 청구드린 … 아직 확인되지 않아'",
+        quiet.length === 0 && again.length === 1 && again[0].title === '잔금 1,000만원 · 청구한 지 8일 · 입금 전' && again[0].text.includes('청구드린 잔금 1,000만원 건이 아직 확인되지 않아'), again.map((n) => [n.title, n.text]))
+      const none = [
+        fee('w', { conditionKind: 'project_done' }),
+        fee('r', { conditionKind: 'project_done', conditionMetAt: '2026-11-22', receivedAt: '2026-11-23' }),
+        fee('old', { conditionKind: 'project_done', conditionMetAt: '2026-08-01' }),
+        fee('auto', { conditionKind: 'funding_executed' }),
+        fee('plain', { conditionKind: '' }),
+      ]
+      check('K53 D-986 띄우지 않는 돈 — 조건 대기 · 입금 · 조건을 채운 지 90일 넘음 · 사람이 적지 않은 정책자금 조건 · 조건도 날짜도 없는 예전 돈', outboundNotices([claimRec(none, {})], today).length === 0, outboundNotices([claimRec(none, {})], today).map((n) => n.title))
+      const dated = fee('dt', { conditionKind: 'project_done', conditionMetAt: '2026-11-22', dueDate: '2026-11-20' })
+      check('K53 D-986 날짜가 있으면 예전 입금 안내 그대로(청구 안내로 두 번 나오지 않음)', outboundNotices([claimRec([dated])], today).map((n) => n.title).join() === '착수금 330만원 · 예정일 4일 지남')
+    }
     const internal = { ...rec, nextAction: '견적서 보내기', fees: [], docRequests: [] }
     const later = { ...rec, nextActionDueDate: '2026-11-27', fees: [], docRequests: [] }
     const todayMeet = { ...rec, nextActionDueDate: today, fees: [], docRequests: [] }

@@ -188,7 +188,7 @@ export function useClientAct(deps: {
       }
       const result = sentDoneResult(r.saved, n, cmd.heard, { closedRequest: r.closedRequest, todoDone: r.todoDone, left: noticesOf(r.saved, today).length })
       setState({ q, result, busy: false, undo })
-      rememberUndo(`보낸 안내 — ${n.companyName} ${NOTICE_KIND_WORD[n.kind] ?? '안내'}`, undo)
+      rememberUndo(`보낸 안내 — ${n.companyName} ${n.kindWord ?? NOTICE_KIND_WORD[n.kind] ?? '안내'}`, undo)
       speakResult(result.title)
     } catch (e) {
       const title = errorText(e, '보낸 것으로 적지 못했어요 — 오늘 [보낼 안내] 에서 눌러 주세요')

@@ -147,7 +147,7 @@ export function noticeSection(clients: readonly ClientOpsRecord[], today: string
     name: '오늘 고객에게 보낼 안내(문구는 오늘 [보낼 안내] 에 만들어져 있음)',
     rows: list.slice(0, 20).map((n) => {
       const c = byId.get(n.clientId)
-      return { 업체: n.companyName, 종류: NOTICE_KIND_WORD[n.kind], 내용: safeText(n.title, c ? personNames(c) : [], 120) }
+      return { 업체: n.companyName, 종류: n.kindWord ?? NOTICE_KIND_WORD[n.kind], 내용: safeText(n.title, c ? personNames(c) : [], 120) }
     }),
     total: list.length,
   }

@@ -334,7 +334,8 @@ export function buildDecisions(record: ClientOpsRecord, today: string, notices: 
         openPath: `/ops/clients/${record.id}?tab=fees`,
         // 받기로 한 날이 지난 돈(18) 다음 — 늦은 돈이 위
         rank: 19,
-        doneText: "'지금 받을 돈' 으로 옮겼어요 — 들어오면 수금 탭에서 [입금 확인]",
+        // D-986 조건을 채운 돈은 오늘 '보낼 안내' 에 청구 문구로 뜬다(복사만 · 보내는 것은 사람)
+        doneText: "'지금 받을 돈' 으로 옮겼어요 — 청구 문구는 오늘 '보낼 안내' 에 · 들어오면 수금 탭에서 [입금 확인]",
         noText: '그대로 두었어요 — 2주 뒤에 다시 물어요',
       })
     }

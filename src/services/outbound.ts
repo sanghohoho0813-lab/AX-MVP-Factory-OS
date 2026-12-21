@@ -5,6 +5,7 @@
  *   - 약속 안내   다음 약속이 미팅 · 상담 · 방문이고 내일(또는 오늘)이면 → '내일 ○시 미팅 확인차 연락드립니다'
  *   - 서류 독촉   보낸 서류 요청에 아직 안 온 것이 있고 3일이 지났으면 → 남은 것만 다시 부탁(D-512 다시 요청과 같은 글)
  *   - 받을 돈     받기로 한 날이 2일 안 · 오늘 · 지났으면(조건 대기는 빼고 — D-140 수금 상태 그대로) → 입금 안내
+ *                 조건을 채웠다고 사람이 적었는데 날짜가 없는 돈(D-986) → 청구 안내 · 보낸 지 7일 넘게 아직이면 다시
  *   - 첫 인사     상담 신청 링크로 들어온 잠재고객에게 아직 연락 전이면(D-658) → '상담 신청 감사합니다 · 통화 편한 시간'
  *   - 받았어요    부탁한 서류가 들어왔으면(이틀 안 · D-666) → '잘 받았습니다 · 받은 서류 · 아직 남은 서류(+ 올리기 주소)'
  * 보내는 것은 사람이다 — 앱은 문구만 만든다(외부 발송 · 비용 0). [보냈어요] 를 누르면 업체 기록에 남고 목록에서 빠진다.
@@ -16,7 +17,7 @@ import type { ClientOpsRecord } from '../types/clientOps'
 import { addDaysLocal, friendlyDate, splitNextTime } from './clientOpsNextAction'
 import { openRequests, requestProgress, resendText, withRequestClosed, withRequestResent } from './docRequests'
 import { uploadHintLines } from './uploadHint'
-import { feeStateOf, fundingFactsOf } from './feeStatus'
+import { feeStateOf, fundingFactsOf, isConditional } from './feeStatus'
 import { withActivity } from './clientOpsActivity'
 
 export type NoticeKind = 'hello' | 'meet' | 'docs' | 'got' | 'fee'
@@ -50,6 +51,8 @@ export interface OutboundNotice {
   todoId?: string
   /** 작을수록 위 */
   rank: number
+  /** D-986 종류 이름을 따로 — 청구 안내('입금 안내' 종류 안의 한 갈래 · 고르는 말 · 표는 kind 그대로) */
+  kindWord?: string
 }
 
 /** 약속 글이 대표님을 뵙는 일일 때만(내부 할 일 '서류 독촉 전화' · '견적서 쓰기' 는 안내하지 않는다) */
@@ -267,10 +270,58 @@ function docsNotices(record: ClientOpsRecord, today: string, sender: string, ski
   return out
 }
 
+/**
+ * D-986 청구 안내 — 조건을 채웠다고 사람이 적은 돈(확인함 [네, 받을 때예요] · 수금 탭 [조건 충족됨])인데 받을 날이 없으면,
+ * 날짜가 없다는 까닭으로 보낼 안내 판에 안 떴다(입금 안내는 받기로 한 날이 있는 돈만). 그 돈을 '청구할 때' 로 띄운다.
+ *  - 처음: '맡겨 주신 일을 마무리해 잔금 1,000만원 청구드립니다' · [보냈어요] 뒤 7일 동안은 다시 안 띄움 · 그 뒤 아직이면 '청구드린 … 건이 아직 확인되지 않아'
+ *  - 조건을 채운 지 90일이 넘으면 여기 말고 수금 탭에서(오래된 기록이 매일 쌓이지 않게 — 입금 안내와 같은 날 수)
+ *  - 저절로 채워지는 정책자금 조건(실제 입금 · 사람이 적은 날 없음)은 아직 띄우지 않는다
+ */
+function claimNotice(record: ClientOpsRecord, fee: ClientOpsRecord['fees'][number], today: string, sender: string): OutboundNotice | null {
+  const metAt = fee.conditionMetAt ?? ''
+  if (fee.receivedAt || DAY.test(fee.dueDate ?? '') || !isConditional(fee) || !DAY.test(metAt)) return null
+  if (daysBetween(metAt, today) > FEE_STALE_DAYS || metAt > today) return null
+  const id = `fee:${fee.id}`
+  const sentAt = record.notices?.[id]
+  if (sentAt && daysBetween(sentAt, today) < FEE_QUIET_DAYS) return null
+  const label = (fee.label ?? '').trim() || '대금'
+  const amount = typeof fee.amount === 'number' && Number.isFinite(fee.amount) && fee.amount > 0 ? fee.amount : null
+  const money = amount ? ` ${wonShortText(amount)}` : ''
+  const why =
+    fee.conditionKind === 'project_done'
+      ? '맡겨 주신 일을 마무리해'
+      : fee.conditionKind === 'custom' && (fee.conditionText ?? '').trim()
+        ? `말씀드린 조건(${(fee.conditionText ?? '').trim()})이 되어`
+        : '말씀드린 조건이 되어'
+  const again = !!sentAt && DAY.test(sentAt)
+  const title = again ? `${label}${money} · 청구한 지 ${daysBetween(sentAt as string, today)}일 · 입금 전` : `${label}${money} · 청구할 때`
+  const ask = again
+    ? `${friendlyDate(sentAt as string)} 청구드린 ${label}${money} 건이 아직 확인되지 않아 연락드립니다. 혹시 이미 보내셨다면 알려 주세요. 바로 확인해 보겠습니다.`
+    : `${why} ${label}${money} 청구드립니다. 편하실 때 입금 부탁드립니다. 이미 보내셨다면 이 메시지는 넘기셔도 됩니다.`
+  return {
+    key: `${record.id}|${id}`,
+    kind: 'fee',
+    clientId: record.id,
+    companyName: record.companyName || '(이름 없음)',
+    title,
+    text: [greet(record, sender), ask, '감사합니다.'].join('\n'),
+    phone: record.contactPhone ?? '',
+    mark: { type: 'notice', id },
+    // 지난 돈(2) 다음 · 오늘 돈(4)과 같은 자리 — 받을 때가 된 돈
+    rank: 4,
+    kindWord: '청구 안내',
+  }
+}
+
 function feeNotices(record: ClientOpsRecord, today: string, sender: string): OutboundNotice[] {
   const out: OutboundNotice[] = []
   const funding = fundingFactsOf(record.fundingApplications)
   for (const fee of record.fees ?? []) {
+    const claim = claimNotice(record, fee, today, sender)
+    if (claim) {
+      out.push(claim)
+      continue
+    }
     if (fee.receivedAt || !DAY.test(fee.dueDate ?? '')) continue
     const state = feeStateOf(fee, today, funding)
     const left = daysBetween(today, fee.dueDate)
