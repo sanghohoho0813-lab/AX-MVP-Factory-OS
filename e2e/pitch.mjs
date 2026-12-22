@@ -729,6 +729,24 @@ await page.keyboard.press('Escape')
   await p9.waitForTimeout(1200)
   const body9 = flat(await p9.locator('main').innerText())
   check(`P25 D-999 맞춤 추천 정책자금 카드 — '${label} 업력 7년 — 그 뒤엔 … 후보에서 빠져요'`, body9.includes(`${label} 업력 7년 — 그 뒤엔 `) && body9.includes('후보에서 빠져요'), body9.slice(0, 400))
+  // D-1000 창업 3년 특례가 60일 뒤 끝나는 업체(연구소 없음) — 맞춤 추천 연구소 카드 '…까지 창업 3년 — 그 뒤엔 … 연구전담요원 3명(지금 2명)'
+  const labEnd = addDays(today9, 60)
+  const labEst = `${Number(labEnd.slice(0, 4)) - 3}${labEnd.slice(4)}`
+  await p9.evaluate((est) => {
+    const all = JSON.parse(localStorage.getItem('axmvp.v1.operations_clients') || '[]')
+    const c = JSON.parse(JSON.stringify(all.find((x) => x.id === 'cli_cliff')))
+    c.id = 'cli_labsoon'
+    c.companyName = '특례기술(주)'
+    c.establishedAt = est
+    if (c.factValues && typeof c.factValues === 'object') c.factValues.establishedAt = est
+    all.push(c)
+    localStorage.setItem('axmvp.v1.operations_clients', JSON.stringify(all))
+  }, labEst)
+  await p9.goto(`${BASE}/ops/clients/cli_labsoon?tab=smart`, { waitUntil: 'networkidle' })
+  await p9.waitForTimeout(1200)
+  const labLabel = labEnd.slice(0, 4) === today9.slice(0, 4) ? md(labEnd) : `${labEnd.slice(0, 4)}.${Number(labEnd.slice(5, 7))}.${Number(labEnd.slice(8, 10))}`
+  const body10 = flat(await p9.locator('main').innerText())
+  check(`P27 D-1000 연구소 카드 — '${labLabel}까지 창업 3년 — 그 뒤엔 … 연구전담요원 3명(지금 2명)'(연구소가 있거나 규모가 중기업이면 없음)`, body10.includes(`${labLabel}까지 창업 3년 — 그 뒤엔 `) && body10.includes('연구전담요원 3명(지금 2명)'), body10.slice(0, 500))
   await p9.setViewportSize({ width: 390, height: 844 })
   await openToday(p9)
   check('P26 D-999 390 — 오늘 줄 넘침 0', (await overflowX(p9)) <= 1, await overflowX(p9))
