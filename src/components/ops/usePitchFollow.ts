@@ -145,7 +145,7 @@ export function usePitchFollow(opts: {
   // 상태 한 줄 — 오늘 '먼저 제안할 것' 과 같은 칩(cardRecoChips · 지원사업 공고 수는 빼고) · 같은 함수
   const line = useMemo(() => {
     if (!enabled || !hasGiven || mine === undefined || adding || !engine) return null
-    let chips: { key: string; label: string; tone: string }[] = []
+    let chips: { key: string; label: string; tone: string; soon?: { on: string; why: string } }[] = []
     try {
       chips = engine.cardRecoChips(record, today, 0, usable)
     } catch {
