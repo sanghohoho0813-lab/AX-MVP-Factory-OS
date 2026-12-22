@@ -8,6 +8,7 @@
 import { addMo, formatDday, getDdayFrom } from './dates'
 import { claimDeadlineOf, claimRuleOf, dayBefore, endWindowExpiresOn, type ClaimDeadline } from './claimRules'
 import { leaveRoundPlan, REST_LABEL, type LeaveProgramId, type LeaveRoundPlan } from './leaveRounds'
+import { coverRoundPlan, type CoverProgramId, type CoverRoundPlan } from './coverRounds'
 import type { Program, ProgramRound } from './programs'
 
 export interface EmployeeRound extends ProgramRound {
@@ -193,6 +194,24 @@ export function roundSchedule(startDate: string, program: Pick<Program, 'rounds'
  */
 export function leaveSchedule(id: LeaveProgramId, startDate: string, endDate: string, today: Date, paid?: readonly boolean[]): { schedule: RoundSchedule; plan: LeaveRoundPlan } | null {
   const plan = leaveRoundPlan(id, startDate, endDate)
+  if (!plan) return null
+  const items: ScheduleItem[] = plan.rounds.map((r) => ({ label: r.label, month: r.month, amount: r.amount, date: r.date, claim: r.claim }))
+  return { schedule: scheduleOf(items, today, paid), plan }
+}
+
+/**
+ * D-1005 대체인력 · 업무분담을 실제 기간으로 센 회차 표 — 시작일 · 휴직(단축) 끝나는 날 · 규모(+ 준 임금 · 수당 · 인수인계)로(`coverRoundPlan`).
+ * 날짜가 맞지 않거나 규모를 안 골랐으면 null(화면은 규칙표 예시 회차로). 세지 않는 기간(2026년 전 시작)은 빈 표 + plan.notes.
+ */
+export function coverSchedule(
+  id: CoverProgramId,
+  startDate: string,
+  endDate: string,
+  opts: { small: boolean | null; pay?: number | null; handover?: boolean },
+  today: Date,
+  paid?: readonly boolean[],
+): { schedule: RoundSchedule; plan: CoverRoundPlan } | null {
+  const plan = coverRoundPlan(id, startDate, endDate, opts)
   if (!plan) return null
   const items: ScheduleItem[] = plan.rounds.map((r) => ({ label: r.label, month: r.month, amount: r.amount, date: r.date, claim: r.claim }))
   return { schedule: scheduleOf(items, today, paid), plan }

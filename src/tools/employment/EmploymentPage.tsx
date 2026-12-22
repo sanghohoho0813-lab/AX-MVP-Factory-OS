@@ -32,8 +32,9 @@ import { FactSendButton } from '../shared/FactSendButton'
 import { DEFAULT_PROGRAMS, PROGRAM_LIST, ROUNDS_CHECK_NOTE, roundsMismatch, roundsSum } from './lib/programs'
 import { fD, fDFull } from './lib/dates'
 import { fMan, fProgramAmt } from './lib/format'
-import { leaveSchedule, roundSchedule, type RoundKind } from './lib/schedule'
-import { isLeaveProgram, leaveCapText, leaveDateRule, LEAVE_END_LABEL, LEAVE_WORD, spanText } from './lib/leaveRounds'
+import { coverSchedule, leaveSchedule, roundSchedule, type RoundKind } from './lib/schedule'
+import { COVER_END_LABEL, COVER_PAY_LABEL, coverDateRule, isCoverProgram, smallOf } from './lib/coverRounds'
+import { isLeaveProgram, leaveCapText, leaveDateRule, leaveSpan, LEAVE_END_LABEL, LEAVE_WORD, spanText } from './lib/leaveRounds'
 import { claimRuleOf, sourceLine } from './lib/claimRules'
 import { leaveReturnDeadline, roundDeadlines } from './lib/toolDeadlines'
 import { notYetRegistered, youthEmployeeRecord, youthEnrollDeadlines, youthEnrollItems, type YouthEnrollItem } from './lib/rosterEnroll'
@@ -298,8 +299,14 @@ interface ScheduleForm {
   programId: string
   startDate: string
   paid: boolean[]
-  /** D-982 육아휴직 · 단축 끝나는 날(마지막 날) — 넣으면 회차 · 금액 · 신청기한을 실제 기간으로 */
+  /** D-982 육아휴직 · 단축 끝나는 날(마지막 날) — 넣으면 회차 · 금액 · 신청기한을 실제 기간으로 · D-1005 대체인력 · 업무분담은 휴직(단축) 끝나는 날 */
   endDate?: string
+  /** D-1005 대체인력 · 업무분담 — 회사 규모(피보험자 30인 미만 'small' · 이상 'large' · 안 고름 '') */
+  size?: '' | 'small' | 'large'
+  /** D-1005 실제로 준 대체인력 월 임금 · 월 업무분담 수당(원 · 글자 그대로 — 비우면 월 최대로) */
+  pay?: string
+  /** D-1005 대체인력 — 육아휴직 복직 뒤 1개월 인수인계도 했는가 */
+  handover?: boolean
 }
 
 const EMPTY_SCHEDULE: ScheduleForm = { programId: 'youth_jump', startDate: '', paid: [] }
@@ -320,11 +327,23 @@ function ScheduleTab() {
   const example = useMemo(() => roundSchedule(form.startDate, program, today, form.paid, { exactBase: true }), [form.startDate, program, today, form.paid])
   // D-982 육아휴직 · 단축은 끝날을 넣으면 그 기간으로 센 회차(나머지 절반 · 신청기한까지) — 비우면 규칙표 12개월 예시 그대로
   const leaveId = isLeaveProgram(program.id) ? program.id : null
-  const endDate = leaveId ? (form.endDate ?? '') : ''
+  // D-1005 대체인력 · 업무분담도 휴직(단축) 끝나는 날 · 규모를 넣으면 그 기간으로 센 회차(3개월마다 전액 · 신청기한까지) — 규모를 안 고르면 규칙표 예시 그대로
+  const coverId = isCoverProgram(program.id) ? program.id : null
+  const endDate = leaveId || coverId ? (form.endDate ?? '') : ''
   const leave = useMemo(() => (leaveId && form.startDate && endDate ? leaveSchedule(leaveId, form.startDate, endDate, today, form.paid) : null), [leaveId, form.startDate, endDate, today, form.paid])
-  const plan = leave?.plan ?? null
-  const sch = leave?.schedule ?? example
-  const endBad = !!(leaveId && form.startDate && endDate && !leave)
+  const small = coverId ? smallOf(form.size) : null
+  const payWon = coverId ? Number((form.pay ?? '').replace(/[^\d]/g, '')) || null : null
+  const handover = coverId === 'replace_worker' && !!form.handover
+  const cover = useMemo(
+    () => (coverId && form.startDate && endDate ? coverSchedule(coverId, form.startDate, endDate, { small, pay: payWon, handover }, today, form.paid) : null),
+    [coverId, form.startDate, endDate, small, payWon, handover, today, form.paid],
+  )
+  const leavePlan = leave?.plan ?? null
+  const coverPlan = cover?.plan ?? null
+  const plan = leavePlan ?? coverPlan
+  const sch = leave?.schedule ?? cover?.schedule ?? example
+  // 끝날이 시작일보다 앞(날짜가 맞지 않음) — 규모를 안 고른 것과 가른다
+  const endBad = !!((leaveId || coverId) && form.startDate && endDate && !leaveSpan(form.startDate, endDate))
   const baseRule = claimRuleOf(program.id)
   // D-981 회차를 세는 날 — 신청기한 기준일(계속고용 · 전환 등) 아니면 규칙표의 회차 기준(육아휴직 · 단축 · 대체인력 · 업무분담은 그 시작일)
   const baseName = baseRule && !baseRule.baseIsHire && baseRule.claim.length ? baseRule.baseLabel : (program.roundBase ?? '')
@@ -339,16 +358,17 @@ function ScheduleTab() {
       return { ...f, paid }
     })
   // 다른 지원금 · 다른 끝날이면 다른 회차표다 — 앞의 '받음' 표시를 넘기지 않는다
-  const pickProgram = (id: string) => setForm((f) => ({ ...f, programId: id, paid: [], endDate: '' }))
+  const pickProgram = (id: string) => setForm((f) => ({ ...f, programId: id, paid: [], endDate: '', pay: '', handover: false }))
 
   const summary = form.startDate
     ? [
         `${program.name} 회차 일정 (${roundName || '입사일'} ${fDFull(form.startDate)}${plan ? ` ~ ${fDFull(plan.span.end)} · ${spanText(plan.span.months, plan.span.restDays)}` : ''})`,
         ...sch.rows.map((r) => `· ${r.label}: ${fD(r.date)} ${r.ddayLabel} · ${fMan(r.amount)} · ${r.kind}${r.claimBy && !r.isPaid ? ` · ${claimCell(r)}` : ''}`),
-        ...(plan?.hold ? [] : [`총 ${fMan(sch.total)} · 받은 ${fMan(sch.received)} · 남은 ${fMan(sch.remaining)}${plan?.capped ? ` (${leaveCapText(plan.programId)})` : ''}`]),
+        ...(plan?.hold ? [] : [`총 ${fMan(sch.total)} · 받은 ${fMan(sch.received)} · 남은 ${fMan(sch.remaining)}${leavePlan?.capped ? ` (${leaveCapText(leavePlan.programId)})` : ''}`]),
         ...(!plan && roundsMismatch(program) ? [`${ROUNDS_CHECK_NOTE} (규칙표 총액 ${fMan(program.totalAmount)})`] : []),
         // D-981 육아휴직 · 단축은 끝날을 넣지 않으면 12개월 예시 회차 — 나머지 절반 날짜는 끝난 날에 따라 달라진다
         ...(leaveId && !plan ? ['※ 회차는 12개월 예시 — 끝나는 날을 넣으면 그 기간으로 다시 셉니다'] : []),
+        ...(coverId && !plan ? ['※ 회차는 한 달 예시 — 끝나는 날 · 회사 규모를 넣으면 그 기간으로 다시 셉니다'] : []),
         ...(plan ? plan.notes.map((n) => `※ ${n}`) : []),
         `신청: ${program.applyUrl}`,
       ].join('\n')
@@ -379,11 +399,51 @@ function ScheduleTab() {
             <input type="date" aria-label={LEAVE_END_LABEL[leaveId]} value={endDate} min={form.startDate || undefined} onChange={(e) => setForm((f) => ({ ...f, endDate: e.target.value, paid: e.target.value === (f.endDate ?? '') ? f.paid : [] }))} className={inputCls} />
           </Field>
         )}
+        {coverId && (
+          <>
+            <Field
+              label={`③ ${COVER_END_LABEL[coverId]}`}
+              hint={endBad ? `끝나는 날이 ${baseShort}보다 앞이에요` : endDate ? '이 기간으로 회차 · 신청기한을 셉니다' : '넣으면 회차 · 신청기한까지 실제 날짜로'}
+            >
+              {/* 끝날이 바뀌면 회차표가 달라진다 — '받음' 표시를 넘기지 않는다 */}
+              <input type="date" aria-label={COVER_END_LABEL[coverId]} value={endDate} min={form.startDate || undefined} onChange={(e) => setForm((f) => ({ ...f, endDate: e.target.value, paid: e.target.value === (f.endDate ?? '') ? f.paid : [] }))} className={inputCls} />
+            </Field>
+            <ChoiceGroup
+              label="④ 회사 규모(고용보험 피보험자)"
+              value={form.size ?? ''}
+              options={[
+                { value: 'small', label: '30인 미만' },
+                { value: 'large', label: '30인 이상' },
+              ]}
+              onChange={(v) => setForm((f) => ({ ...f, size: v }))}
+              hint={small === null ? '규모마다 월 금액이 달라요 — 고르면 실제 기간으로 셉니다' : undefined}
+            />
+            <Field label={`⑤ ${COVER_PAY_LABEL[coverId]}(선택)`} hint={coverId === 'replace_worker' ? '그 80%까지 받아요 — 비우면 월 최대로 셉니다' : '준 수당까지 받아요 — 비우면 월 최대로 셉니다'}>
+              <input
+                type="text"
+                inputMode="numeric"
+                aria-label={COVER_PAY_LABEL[coverId]}
+                placeholder="예: 2,500,000"
+                value={form.pay ?? ''}
+                onChange={(e) => setForm((f) => ({ ...f, pay: e.target.value }))}
+                className={inputCls}
+              />
+            </Field>
+            {coverId === 'replace_worker' && (
+              <label className="flex min-h-10 items-center gap-2 t-sub text-slate-700">
+                {/* 인수인계 회차가 생기고 없어지면 회차표가 달라진다 — '받음' 표시를 넘기지 않는다 */}
+                <input type="checkbox" className="size-5 shrink-0" checked={!!form.handover} onChange={(e) => setForm((f) => ({ ...f, handover: e.target.checked, paid: [] }))} />
+                육아휴직 복직 뒤 1개월 인수인계도 했어요
+              </label>
+            )}
+          </>
+        )}
         <Surface className="flex flex-col gap-1 p-3">
           <span className="t-body font-medium text-slate-800">{program.name}</span>
           {/* D-982 끝날을 넣었으면 '회차는 12개월 예시' 문장은 맞지 않는다 — 그 문장만 빼고 보인다 */}
-          <span className="t-sub break-keep text-slate-600">{plan ? program.note.replace(/\s*회차는 12개월[^.]*예시\./, '') : program.note}</span>
-          {roundsMismatch(program) && (
+          <span className="t-sub break-keep text-slate-600">{plan ? program.note.replace(/\s*회차는 12개월[^.]*예시\./, '').replace(/\s*(?:총액은|회차 · 총액은)[^.]*예시\./, '') : program.note}</span>
+          {/* D-1005 실제 기간으로 센 회차면 규칙표 예시 회차의 합과 견줄 까닭이 없다 */}
+          {!plan && roundsMismatch(program) && (
             <span className="t-meta break-keep text-amber-700">
               {ROUNDS_CHECK_NOTE} — 회차 합 {fMan(roundsSum(program))} · 규칙표 총액 {fMan(program.totalAmount)}
             </span>
@@ -440,7 +500,7 @@ function ScheduleTab() {
               </div>
               <p className="t-card font-bold break-keep text-slate-900">
                 총 {fMan(sch.total)} 중 <span className="text-success-700">{fMan(sch.received)}</span> 받음 · 남은 {fMan(sch.remaining)}
-                {plan?.capped && <span className="t-sub font-medium text-amber-700"> ({leaveCapText(plan.programId)})</span>}
+                {leavePlan?.capped && <span className="t-sub font-medium text-amber-700"> ({leaveCapText(leavePlan.programId)})</span>}
               </p>
               <div className="mt-1 flex flex-wrap gap-2">
                 <CopyButton text={summary} />
@@ -450,11 +510,11 @@ function ScheduleTab() {
                   verdict={null}
                   verdictLabel={`${program.name} · 총 ${fMan(sch.total)}`}
                   summary={summary}
-                  data={{ tab: 'schedule', programId: program.id, startDate: form.startDate, ...(plan ? { endDate: plan.span.end } : {}), rows: sch.rows, total: sch.total, received: sch.received, remaining: sch.remaining }}
+                  data={{ tab: 'schedule', programId: program.id, startDate: form.startDate, ...(plan ? { endDate: plan.span.end } : {}), ...(coverPlan ? { size: form.size, monthly: coverPlan.monthly, handover } : {}), rows: sch.rows, total: sch.total, received: sch.received, remaining: sch.remaining }}
                   deadlines={[
                     ...roundDeadlines(`${program.name}(${roundName || '입사'} ${fD(form.startDate)})`, sch.rows, { mergeSameDue: !!plan }),
                     // D-1001 끝날로 센 회차면 복직(단축 끝) 날도 — 나머지 절반은 그 뒤 6개월 계속 고용해야
-                    ...(plan && plan.rounds.length > 0 ? leaveReturnDeadline(`${program.name}(${roundName || '입사'} ${fD(form.startDate)})`, plan.programId, plan.span.end, today) : []),
+                    ...(leavePlan && leavePlan.rounds.length > 0 ? leaveReturnDeadline(`${program.name}(${roundName || '입사'} ${fD(form.startDate)})`, leavePlan.programId, leavePlan.span.end, today) : []),
                   ]}
                 />
               </div>
@@ -514,7 +574,7 @@ function ScheduleTab() {
               </table>
             </Surface>
             <p className="t-meta break-keep text-slate-400">
-              {plan ? leaveDateRule(plan.programId) : '신청 가능일은 기준일에 회차 개월을 더한 날입니다.'} '신청 지연' 은 지금이라도 신청하면 되는 것, '기한 만료' 는 신청기한까지 지난 것입니다. 신청기한은 공식 문서로 확인한 지원금 · 회차만 적었습니다(★ 는 운영기관 확인).
+              {leavePlan ? leaveDateRule(leavePlan.programId) : coverPlan ? coverDateRule(coverPlan.programId) : '신청 가능일은 기준일에 회차 개월을 더한 날입니다.'} '신청 지연' 은 지금이라도 신청하면 되는 것, '기한 만료' 는 신청기한까지 지난 것입니다. 신청기한은 공식 문서로 확인한 지원금 · 회차만 적었습니다(★ 는 운영기관 확인).
               {sourceLine(program.id) ? ` 기준: ${sourceLine(program.id)}` : ''}
             </p>
           </>

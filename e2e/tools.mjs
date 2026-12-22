@@ -993,6 +993,70 @@ for (const vp of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
   await ctx.close()
 }
 
+/* ---- D-1005 대체인력 · 업무분담 — 휴직 끝나는 날 · 회사 규모로 회차 · 금액 · 신청기한을 실제 기간으로 ---- */
+for (const vp of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+  const mob = vp.width < 500
+  const ctx = await browser.newContext({ viewport: vp, isMobile: mob, hasTouch: mob, locale: 'ko-KR' })
+  await ctx.addInitScript(() => localStorage.setItem('axmvp.chatfirst.v1', JSON.stringify({ all: 'direct' })))
+  const page = await ctx.newPage()
+  const errs = []
+  page.on('pageerror', (e) => errs.push(String(e).slice(0, 160)))
+  const tag = `D-1005 ${vp.width}`
+  await page.goto(BASE + '/tools/employment/schedule', { waitUntil: 'networkidle' })
+  await page.waitForTimeout(600)
+  await page.getByLabel('지원금', { exact: true }).selectOption('replace_worker')
+  await page.waitForTimeout(300)
+  const main = page.locator('main')
+  const rows = page.locator('table tbody tr')
+  const endBox = page.getByLabel('휴가 · 휴직 끝나는 날', { exact: true })
+  check(`${tag} 대체인력을 고르면 ③ 휴가 · 휴직 끝나는 날 · ④ 회사 규모 · ⑤ 월 임금(선택) · 인수인계 칸`,
+    (await endBox.count()) === 1 && (await page.getByRole('button', { name: '30인 미만', exact: true }).count()) === 1 && (await page.getByLabel('대체인력 월 임금', { exact: true }).count()) === 1 && (await page.getByText('육아휴직 복직 뒤 1개월 인수인계도 했어요').count()) === 1)
+  await page.getByLabel('대체인력 사용 시작일', { exact: true }).fill('2026-03-02')
+  await endBox.fill('2026-10-11')
+  await page.waitForTimeout(400)
+  check(`${tag} 규모를 고르기 전: 규칙표 한 달 예시 그대로(1회차) · '규모마다 월 금액이 달라요'`, (await rows.count()) === 1 && (await main.innerText()).includes('규모마다 월 금액이 달라요'))
+  await page.getByRole('button', { name: '30인 미만', exact: true }).click()
+  await page.waitForTimeout(400)
+  const tableText = await page.locator('table').innerText()
+  check(`${tag} 30인 미만: 3회차(3개월 · 6개월 · 7개월 10일) · 예시 회차 0`, (await rows.count()) === 3 && tableText.includes('3차(7개월 10일)') && !tableText.includes('예시'), tableText.slice(0, 200))
+  const claims = await page.getByTestId('round-claim-by').allInnerTexts()
+  check(`${tag} 신청기한: 모두 2027.10.10까지(휴직 끝난 날부터 12개월)`, claims.length === 3 && claims.every((c) => c.includes('2027.10.10까지')), claims)
+  check(`${tag} 총 약 1,025만 원(월 140만 × 7개월 10일) · 왼쪽 안내에 '예시' 문장 · 예시 회차 합 경고 없음`, /총 1,025만/.test(await main.innerText()) && !(await main.innerText()).includes('휴직 12개월 + 인수인계 3개월 예시') && !(await main.innerText()).includes('회차별 금액 확인 필요'), (await main.innerText()).match(/총 [^ ]+/)?.[0])
+  await page.getByLabel('대체인력 월 임금', { exact: true }).fill('1,500,000')
+  await page.waitForTimeout(400)
+  check(`${tag} 임금 150만 → 80% 120만으로 · 총 약 879만`, /총 879만/.test(await main.innerText()), (await main.innerText()).match(/총 [^ ]+/)?.[0])
+  await page.getByText('육아휴직 복직 뒤 1개월 인수인계도 했어요').click()
+  await page.waitForTimeout(400)
+  const claims2 = await page.getByTestId('round-claim-by').allInnerTexts()
+  check(`${tag} 인수인계 → 회차 하나 더('복직 뒤 인수인계(1개월)') · 그 기한 2027.11.10까지`, (await rows.count()) === 4 && (await page.locator('table').innerText()).includes('복직 뒤 인수인계(1개월)') && claims2[3]?.includes('2027.11.10까지'), claims2)
+  await page.reload({ waitUntil: 'networkidle' })
+  await page.waitForTimeout(600)
+  check(`${tag} 새로 고쳐도 끝날 · 규모 · 임금 · 인수인계 그대로`, (await page.getByLabel('휴가 · 휴직 끝나는 날', { exact: true }).inputValue()) === '2026-10-11' && (await page.getByRole('button', { name: '30인 미만', exact: true }).getAttribute('aria-pressed')) === 'true' && (await rows.count()) === 4)
+  if (!mob) {
+    const fold = page.getByText('이렇게 셌어요', { exact: true })
+    await fold.click()
+    await page.waitForTimeout(200)
+    const foldText = await main.innerText()
+    check(`${tag} '이렇게 셌어요' — 임금의 80%(120만 원) · 인수인계 앞 2개월 한도 · 단축 대체 · 업무분담과 중복 불가(★)`, foldText.includes('80%(120만 원)') && foldText.includes('휴가 · 휴직 시작 전 2개월') && foldText.includes('함께 받지 못해요'))
+    await page.getByLabel('지원금', { exact: true }).selectOption('work_share')
+    await page.waitForTimeout(300)
+    check(`${tag} 업무분담으로 바꾸면 끝날 · 수당 비움 · 인수인계 칸 없음 · 이름 '휴직 · 단축 끝나는 날'`, (await page.getByLabel('휴직 · 단축 끝나는 날', { exact: true }).inputValue()) === '' && (await page.getByText('육아휴직 복직 뒤 1개월 인수인계도 했어요').count()) === 0 && (await page.getByLabel('월 업무분담 수당', { exact: true }).inputValue()) === '')
+    await page.getByLabel('업무분담 시작일', { exact: true }).fill('2026-04-01')
+    await page.getByLabel('휴직 · 단축 끝나는 날', { exact: true }).fill('2026-12-31')
+    await page.waitForTimeout(400)
+    check(`${tag} 업무분담 4/1 ~ 12/31 · 30인 미만(골라 둔 규모 그대로) → 180만씩 세 회차 · 총 540만`, (await rows.count()) === 3 && /총 540만/.test(await main.innerText()))
+    await page.getByLabel('업무분담 시작일', { exact: true }).fill('2025-11-03')
+    await page.waitForTimeout(400)
+    check(`${tag} 2026년 전에 시작 → 회차로 세지 않음 · 붙이기 단추 0`, (await page.getByTestId('leave-hold').count()) === 1 && (await rows.count()) === 0 && (await page.getByTestId('tool-attach-quick').count()) === 0)
+  } else {
+    const sw = await page.evaluate(() => document.documentElement.scrollWidth)
+    check(`${tag} 휴대폰 옆 넘침 0`, sw <= vp.width, String(sw))
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/d1005-cover-390.png`, fullPage: true })
+  }
+  check(`${tag} 화면 오류 0`, errs.length === 0, errs.join(' | '))
+  await ctx.close()
+}
+
 await browser.close()
 console.log(`\n도구함(도구·붙이기·업체 연동·서류 부족·기한·검색): ${pass} passed, ${fail} failed`)
 process.exit(fail > 0 ? 1 : 0)

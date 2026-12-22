@@ -12,7 +12,8 @@ import { addMo, calcAgeDetailed, calcMilitaryLimit, fD, formatDday, getDdayFrom,
 import { fMan, fProgramAmt, fmtBizNo, fmtPhone, clampMoney, clampRate } from '../lib/format'
 import { YOUTH_JUMP_SMALL_EXCEPTIONS, buildAnswers, checkWage, diagnoseHiring, youthGate, type HiringAnswers } from '../lib/eligibility'
 import { basicIncomeTax, computePayroll, pensionBaseLimits, RATE_LABELS, RATES_2026 } from '../lib/payroll'
-import { buildRounds, employeeRoundClaim, leaveRegisterRounds, leaveSchedule, roundDate, roundSchedule, sumReceived, sumRemaining } from '../lib/schedule'
+import { buildRounds, coverSchedule, employeeRoundClaim, leaveRegisterRounds, leaveSchedule, roundDate, roundSchedule, sumReceived, sumRemaining } from '../lib/schedule'
+import { HANDOVER_LABEL, coverMonthly, coverRoundPlan, smallOf } from '../lib/coverRounds'
 import { REST_LABEL, leaveRoundPlan, leaveSpan, spanMonths } from '../lib/leaveRounds'
 import { periodEnd } from '../lib/dates'
 import {
@@ -1602,6 +1603,44 @@ check('ROSTER_FIELDS 9', ROSTER_FIELDS.length === 9 && ROSTER_FIELDS[0].key === 
     JSON.stringify(leaveReturnDeadline('육아휴직 지원금', 'parental_leave', '2026-10-11', new Date(2026, 8, 20))) === JSON.stringify([{ date: '2026-10-12', title: '육아휴직 지원금 복직 — 6개월 계속 고용 확인', note: '나머지 절반은 복직 뒤 6개월 계속 고용해야 받아요' }]) &&
       leaveReturnDeadline('육아휴직 지원금', 'parental_leave', '2026-10-11', new Date(2026, 9, 13)).length === 0 && leaveBackDay('2027-02-28') === '2027-03-01' && leaveBackDay('2026-12-31') === '2027-01-01' && leaveBackDay('') === '' &&
       leaveReturnDeadline('육아기 근로시간 단축 지원금', 'parental_reduce', '2026-10-11', new Date(2026, 8, 20))[0]?.date === '2026-10-11')
+}
+// D-1005 대체인력 · 업무분담 — 시작일 · 휴직(단축) 끝나는 날 · 규모(+ 준 임금 · 수당 · 인수인계)로 센 회차 · 금액 · 신청기한
+{
+  const won = (n: number) => n
+  const a = coverRoundPlan('replace_worker', '2026-03-02', '2026-10-11', { small: true })!
+  check("D-1005 대체인력 30인 미만 3/2 ~ 10/11(7개월 10일) — 3개월마다 전액 · 1차 420만(6/2) · 2차 420만(9/2) · 3차(7개월 10일) 140만 × (1 + 10/31) · 총액 · 회차 이름",
+    a.hold === '' && a.monthly === won(1_400_000) && a.basis === 'cap' && a.rounds.length === 3
+      && a.rounds.map((r) => `${r.label}:${r.amount}:${r.date}`).join('|') === '1차(3개월):4200000:2026-06-02|2차(6개월):4200000:2026-09-02|3차(7개월 10일):1851613:2026-10-12'
+      && a.total === 4_200_000 * 2 + 1_851_613, JSON.stringify(a.rounds))
+  check('D-1005 신청기한 — 휴직 끝난 날부터 12개월(2027.10.11 · 알리는 날은 하루 앞) · 모든 회차 같은 기한',
+    a.rounds.every((r) => r.claim.known && r.claim.expiresOn === '2027-10-11' && r.claim.date === '2027-10-10'), JSON.stringify(a.rounds.map((r) => r.claim)))
+  const h = coverRoundPlan('replace_worker', '2026-03-02', '2026-10-11', { small: true, handover: true })!
+  const last = h.rounds[h.rounds.length - 1]
+  check("D-1005 복직 뒤 인수인계 1개월 — 회차 하나 더(140만 · 11/12부터 · 기한은 그 1개월이 지난 날부터 12개월 = 2027.11.11)",
+    h.rounds.length === 4 && last.label === HANDOVER_LABEL && last.handover && last.amount === 1_400_000 && last.date === '2026-11-12' && last.claim.expiresOn === '2027-11-11', JSON.stringify(last))
+  check('D-1005 규모 · 준 돈 — 30인 이상 130만 · 임금 150만이면 80% 120만(준 돈으로) · 임금 200만이면 160만 > 월 최대라 140만(over) · 업무분담 60만/40만 · 수당 30만이면 30만',
+    coverMonthly('replace_worker', false) === 1_300_000 && coverRoundPlan('replace_worker', '2026-03-02', '2026-10-11', { small: true, pay: 1_500_000 })!.monthly === 1_200_000
+      && coverRoundPlan('replace_worker', '2026-03-02', '2026-10-11', { small: true, pay: 1_500_000 })!.basis === 'pay'
+      && coverRoundPlan('replace_worker', '2026-03-02', '2026-10-11', { small: true, pay: 2_000_000 })!.basis === 'over'
+      && coverRoundPlan('replace_worker', '2026-03-02', '2026-10-11', { small: true, pay: 2_000_000 })!.monthly === 1_400_000
+      && coverMonthly('work_share', true) === 600_000 && coverMonthly('work_share', false) === 400_000 && coverMonthly('work_share', true, 300_000) === 300_000)
+  const w = coverRoundPlan('work_share', '2026-04-01', '2026-12-31', { small: true })!
+  check('D-1005 업무분담 4/1 ~ 12/31(꽉 찬 9개월) — 180만씩 세 회차 · 기한 2027.12.31 · 인수인계 회차 없음(대체인력만)',
+    w.rounds.map((r) => `${r.amount}:${r.date}`).join('|') === '1800000:2026-07-01|1800000:2026-10-01|1800000:2027-01-01'
+      && w.rounds.every((r) => r.claim.expiresOn === '2027-12-31') && coverRoundPlan('work_share', '2026-04-01', '2026-12-31', { small: true, handover: true })!.rounds.length === 3, JSON.stringify(w.rounds))
+  const before = coverRoundPlan('replace_worker', '2025-11-03', '2026-05-02', { small: true })!
+  check('D-1005 세지 않는 것 — 2026년 전에 시작(그해 기준 · 금액 0 · 까닭 한 줄) · 규모를 안 고름 · 끝날이 앞 → null',
+    before.hold === 'before' && before.rounds.length === 0 && before.total === 0 && before.notes[0].includes('2026년 전에 시작한 대체인력')
+      && coverRoundPlan('replace_worker', '2026-03-02', '2026-10-11', { small: null }) === null
+      && coverRoundPlan('replace_worker', '2026-03-02', '2026-03-01', { small: true }) === null
+      && smallOf('small') === true && smallOf('large') === false && smallOf('') === null && smallOf(undefined) === null)
+  check("D-1005 ★ 줄 — 월 최대로 셌다(임금의 80%까지) · 인수인계 앞 2개월 한도 · 단축 대체 120만 · 같은 휴직 업무분담과 중복 불가 · 2027년 몫은 그해 기준이 나오면",
+    a.notes.some((n) => n.startsWith('★ 월 최대 140만 원으로 셌어요')) && a.notes.some((n) => n.includes('휴가 · 휴직 시작 전 2개월')) && a.notes.some((n) => n.includes('120만'))
+      && a.notes.some((n) => n.includes('함께 받지 못해요')) && !a.notes.some((n) => n.includes('2027년 이후'))
+      && coverRoundPlan('replace_worker', '2026-09-01', '2027-03-31', { small: true })!.notes.some((n) => n.includes('2027년 이후 몫은 그해 기준이 나오면')), JSON.stringify(a.notes))
+  const sch = coverSchedule('replace_worker', '2026-03-02', '2026-10-11', { small: true }, new Date(2026, 9, 20), [true, false, false])!
+  check('D-1005 회차 표 — 1차 받음 · 남은 2 · 같은 기한(merge 대상) · 첫 줄 지급 완료',
+    sch.schedule.rows.length === 3 && sch.schedule.received === 4_200_000 && sch.schedule.remaining === 4_200_000 + 1_851_613 && sch.schedule.rows[0].kind === '지급 완료', JSON.stringify(sch.schedule.rows.map((r) => r.kind)))
 }
 console.log(`\nemployment: ${passed} passed, ${failed} failed`)
 if (failed > 0) process.exit(1)

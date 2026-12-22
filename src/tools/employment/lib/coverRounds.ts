@@ -1,0 +1,182 @@
+/**
+ * 대체인력 지원금 · 동료 업무분담 지원금 — 시작일 · 휴직(단축) 끝나는 날 · 회사 규모로 센 회차.
+ *
+ * 회차 일정 탭에서 이 둘을 고르면 규칙표의 '한 달 예시' 대신 실제 기간으로 센다(육아휴직 · 단축 회차 `leaveRounds` 와 같은 꼴).
+ *  - 금액은 childcareRules 한 표(규모별 월 최대 · 임금 80% · 수당까지) — 여기에 숫자를 따로 적지 않는다.
+ *  - 신청기한은 claimRules endWindow 한 표(휴직 · 단축 끝난 날부터 12개월 · 대체인력의 복직 뒤 1개월분은 그 1개월이 지난 날부터 12개월).
+ *  - 3개월마다 그 기간 몫 전부(2026년부터 · 대체인력은 쓰는 동안 전액 — 육아휴직처럼 절반을 나중으로 미루지 않는다).
+ *  - 한 달이 안 되는 끝 기간은 그 일수를 남은 날이 시작하는 달의 날 수로 나눠 센다(육아 회차와 같은 셈 `spanMonths`).
+ *  - 실제로 준 임금 · 수당을 적지 않으면 월 최대로 센다(★ 줄 — 실제 임금의 80% · 실제 수당이 적으면 그만큼).
+ *  - 세지 않는 것: 2026.1.1 전에 시작한 것(그해 기준 · 지급 방식이 달랐다) · 끝날이 시작일보다 앞선 것 · 규모를 모르는 것.
+ *  - 인수인계 앞 2개월 한도 · 단축 대체(월 120만 · 시간 비례) · 단축 · 배우자 출산휴가 업무분담은 이 화면이 모른다 — ★ 글로만.
+ */
+
+import { CHILDCARE } from './childcareRules'
+import { claimRuleOf, dayBefore, endWindowExpiresOn, type ClaimDeadline } from './claimRules'
+import { addDays, periodEnd } from './dates'
+import { leaveSpan, spanText, type LeaveSpan } from './leaveRounds'
+
+export type CoverProgramId = 'replace_worker' | 'work_share'
+
+export function isCoverProgram(id: string | null | undefined): id is CoverProgramId {
+  return id === 'replace_worker' || id === 'work_share'
+}
+
+/** ③ 칸 이름 — 신청기한 표의 기준일 이름과 같은 날(휴직 · 단축이 끝나는 날) */
+export const COVER_END_LABEL: Record<CoverProgramId, string> = { replace_worker: '휴가 · 휴직 끝나는 날', work_share: '휴직 · 단축 끝나는 날' }
+
+/** 실제로 준 돈 칸 이름 — 대체인력은 임금(80%까지) · 업무분담은 수당(그만큼까지) */
+export const COVER_PAY_LABEL: Record<CoverProgramId, string> = { replace_worker: '대체인력 월 임금', work_share: '월 업무분담 수당' }
+
+/** 인수인계 회차 이름 — 복직 뒤 1개월(대체인력만) */
+export const HANDOVER_LABEL = '복직 뒤 인수인계(1개월)'
+
+/** 규모별 월 최대 */
+export function coverCap(id: CoverProgramId, small: boolean): number {
+  const t = id === 'replace_worker' ? CHILDCARE.replace : CHILDCARE.share
+  return small ? t.small : t.large
+}
+
+/** 실제로 준 돈으로 센 한 달 몫(대체인력은 임금의 80% · 업무분담은 수당 그대로) — 모르면 null */
+export function coverByPay(id: CoverProgramId, pay?: number | null): number | null {
+  if (!pay || !Number.isFinite(pay) || pay <= 0) return null
+  return id === 'replace_worker' ? Math.floor(pay * 0.8) : Math.floor(pay)
+}
+
+/** 한 달 지원액 — 월 최대와 실제로 준 돈으로 센 몫 가운데 적은 것. 준 돈을 모르면 월 최대 */
+export function coverMonthly(id: CoverProgramId, small: boolean, pay?: number | null): number {
+  const by = coverByPay(id, pay)
+  return by === null ? coverCap(id, small) : Math.min(coverCap(id, small), by)
+}
+
+export interface CoverRound {
+  label: string
+  /** 몇 개월째 몫까지(꽉 찬 달) — 인수인계는 그 뒤 1개월 */
+  month: number
+  amount: number
+  /** 신청 가능일 — 그 3개월(끝 기간)이 끝난 다음 날 · 인수인계는 복직하고 1개월이 지난 다음 날 */
+  date: string
+  handover: boolean
+  claim: ClaimDeadline
+}
+
+export interface CoverRoundPlan {
+  programId: CoverProgramId
+  span: LeaveSpan
+  monthly: number
+  /** 'cap' 준 돈을 몰라 월 최대로 · 'pay' 준 돈으로 · 'over' 준 돈으로 센 몫이 월 최대보다 많아 월 최대로 */
+  basis: 'cap' | 'pay' | 'over'
+  rounds: CoverRound[]
+  total: number
+  /** 세지 않은 까닭 — 'before'(2026년 전 시작) · ''(셈) */
+  hold: '' | 'before'
+  notes: string[]
+}
+
+/** '140만 원' · '112만 3천 원' 대신 만 원 아래는 원까지 — '112만 원'(딱 떨어지면) · '1,123,000원' */
+const won = (n: number) => (n % 10_000 === 0 ? `${n / 10_000}만 원` : `${n.toLocaleString('ko-KR')}원`)
+
+const UNKNOWN: ClaimDeadline = { date: '', expiresOn: '', known: false, text: '' }
+
+function claimOf(exp: string, text: string): ClaimDeadline {
+  return exp ? { date: dayBefore(exp), expiresOn: exp, known: true, text } : UNKNOWN
+}
+
+/**
+ * 회차 일정 탭의 한 장 — 시작일 · 끝날이 맞고 규모를 골랐을 때만(아니면 null · 화면은 규칙표 예시 회차 그대로).
+ * small: 30인 미만이면 true · 이상이면 false · 모르면 null(세지 않는다 — 단가가 다르다).
+ */
+export function coverRoundPlan(
+  id: CoverProgramId,
+  start: string | null | undefined,
+  end: string | null | undefined,
+  opts: { small: boolean | null; pay?: number | null; handover?: boolean },
+): CoverRoundPlan | null {
+  const span = leaveSpan(start, end)
+  if (!span || opts.small === null) return null
+  const small = opts.small
+  const cap = coverCap(id, small)
+  const by = coverByPay(id, opts.pay)
+  const monthly = by === null ? cap : Math.min(cap, by)
+  const basisOf: CoverRoundPlan['basis'] = by === null ? 'cap' : by < cap ? 'pay' : 'over'
+  const base = { programId: id, span, monthly, basis: basisOf }
+  if (span.start < CHILDCARE.appliesFrom) {
+    return {
+      ...base,
+      rounds: [],
+      total: 0,
+      hold: 'before',
+      notes: [`2026년 전에 시작한 ${id === 'replace_worker' ? '대체인력' : '업무분담'} — 그해 기준(지급 방식 · 금액)이라 이 회차로 세지 않았어요`, '★ 이미 신청했는지 · 신청기한이 남았는지 — 고용24 · 고용센터에서 확인'],
+    }
+  }
+  const basis = claimRuleOf(id)?.basis ?? ''
+  const during = claimOf(endWindowExpiresOn(id, span.end, 'during'), basis)
+
+  const chunks: { months: number; frac: number; days: number }[] = []
+  for (let done = 0; done < span.months; done += 3) {
+    const m = Math.min(3, span.months - done)
+    chunks.push({ months: done + m, frac: m, days: 0 })
+  }
+  if (span.restDays > 0) {
+    const f = span.restDays / span.restMonthDays
+    const last = chunks[chunks.length - 1]
+    // 꽉 찬 3개월이 아닌 마지막 회차에 남은 날을 붙인다 — 3개월을 채운 뒤에 남은 날은 따로 한 회차(육아 회차와 같다)
+    if (last && last.frac < 3) {
+      last.frac += f
+      last.days = span.restDays
+    } else chunks.push({ months: span.months, frac: f, days: span.restDays })
+  }
+  const rounds: CoverRound[] = chunks.map((c, i) => {
+    const lastDay = c.days > 0 || i === chunks.length - 1 ? span.end : periodEnd(span.start, c.months)
+    return { label: `${i + 1}차(${spanText(c.months, c.days)})`, month: c.months, amount: Math.round(monthly * c.frac), date: addDays(lastDay, 1), handover: false, claim: during }
+  })
+  // 대체인력 — 육아휴직 복직 뒤 1개월 인수인계(같은 단가 · 그 1개월이 지난 날부터 12개월 안)
+  if (id === 'replace_worker' && opts.handover) {
+    const after = periodEnd(addDays(span.end, 1), 1)
+    rounds.push({ label: HANDOVER_LABEL, month: span.months + 1, amount: monthly, date: addDays(after, 1), handover: true, claim: claimOf(endWindowExpiresOn(id, span.end, 'rest'), basis) })
+  }
+
+  const notes: string[] = []
+  const R = CHILDCARE.replace
+  const S = CHILDCARE.share
+  if (span.restDays > 0) notes.push(`한 달이 안 되는 끝 기간(${span.restDays}일)은 그 달 날 수(${span.restMonthDays}일)로 나눠 셌어요`)
+  if (id === 'replace_worker') {
+    notes.push(
+      basisOf === 'pay'
+        ? `대체인력 월 임금의 80%(${won(monthly)})로 셌어요 — 월 최대 ${won(cap)}`
+        : basisOf === 'over'
+          ? `대체인력 월 임금의 80%가 월 최대 ${won(cap)}보다 많아 월 최대로 셌어요`
+          : `★ 월 최대 ${won(cap)}으로 셌어요 — ${R.wageCap}라 실제 임금이 적으면 그만큼 줄어요`,
+    )
+    notes.push(`★ 인수인계는 ${R.before} · ${R.after}까지만 같은 단가 — 시작일이 휴직 2개월 전보다 앞이면 그 앞 기간은 빼고 세요`)
+    if (!opts.handover) notes.push('육아휴직 복직 뒤 1개월 인수인계를 했으면 그 한 달도 받아요 — 이 일정에는 넣지 않았어요')
+    notes.push(`★ ${R.paid}`)
+    notes.push('★ 근로시간 단축 대체는 월 120만 원 · 줄인 시간 비례 — 이 일정은 휴가 · 휴직 대체로 셌어요')
+    notes.push(`★ ${R.sizeRule}`)
+  } else {
+    notes.push(
+      basisOf === 'pay'
+        ? `준 업무분담 수당(${won(monthly)})으로 셌어요 — 월 최대 ${won(cap)}`
+        : basisOf === 'over'
+          ? `준 업무분담 수당이 월 최대 ${won(cap)}보다 많아 월 최대로 셌어요`
+          : `★ 월 최대 ${won(cap)}으로 셌어요 — ${S.when}`,
+    )
+    notes.push('★ 단축 업무분담은 월 20만 원 · 배우자 출산휴가는 1명당 한 번 — 이 일정은 육아휴직 업무분담으로 셌어요')
+    notes.push(`★ ${S.sizeRule}`)
+  }
+  notes.push(`★ ${CHILDCARE.noOverlap[0]}`)
+  if (Number(span.end.slice(0, 4)) > CHILDCARE.knownYear) notes.push(`${CHILDCARE.knownYear + 1}년 이후 몫은 그해 기준이 나오면 다시 — 지금은 ${CHILDCARE.knownYear}년 기준으로 본 참고(★)`)
+  return { ...base, rounds, total: rounds.reduce((a, r) => a + r.amount, 0), hold: '', notes }
+}
+
+/** 회차 일정 꼬리 글 — 신청 가능일을 어떻게 셌는지 */
+export function coverDateRule(id: CoverProgramId): string {
+  return id === 'replace_worker'
+    ? '쓰는 동안 3개월(마지막은 남은 기간)이 끝난 다음 날부터 그 몫 전부 — 복직 뒤 인수인계 1개월은 그 1개월이 지난 다음 날부터 신청할 수 있어요.'
+    : '3개월(마지막은 남은 기간)이 끝난 다음 날부터 그 몫 전부를 신청할 수 있어요.'
+}
+
+/** 규모 고르기 값(저장 꼴 '' · 'small' · 'large') → 30인 미만이면 true · 이상이면 false · 안 골랐으면 null */
+export function smallOf(v: string | null | undefined): boolean | null {
+  return v === 'small' ? true : v === 'large' ? false : null
+}
