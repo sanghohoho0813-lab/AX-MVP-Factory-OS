@@ -74,7 +74,7 @@
 > "다음 단계 고도화해 줘" 를 받으면 [`MIRAE_AI_LAB_OS_NEXT_STEP_PLAYBOOK.md`](MIRAE_AI_LAB_OS_NEXT_STEP_PLAYBOOK.md) → 이 칸 → 맨 위 ★ → `DECISIONS.md` 끝 → 최신 `main` 코드 순서로 읽는다.
 > 지난 실행의 자세한 것은 `DECISIONS.md` 에 남는다 — 여기에는 **지금 상태와 다음에 볼 것만** 적는다.
 
-**마지막 실행:** 2026-12-22(스물두 번째 · 20시간 진행 열두 번째 회차) · **D-998 · D-999 · D-1000**(청년도약 2025년 채용분 신청기한을 원문대로 · 정책자금 · 연구소 '곧 넘는 문턱' — 같은 진단을 그 칸만 바꿔 다시 돌려 빠지는 후보 · 늘어나는 인원을 카드 · 오늘 왜 지금에). 그 앞: 12/22 D-997 · D-996 · D-992 ~ D-995 · D-991 · D-990 · D-989 · D-988 · D-987 · D-986 · D-985 · 12/21 D-984 · D-983 · D-982 · D-981 · 12/20 D-980 · 12/17 D-979 · D-978 · D-977 · D-976 · 12/16 D-975 · D-973 · D-974.
+**마지막 실행:** 2026-12-22(스물일곱 번째 · 20시간 진행 열네 번째 회차) · **D-1001 ~ D-1005**(복직 예정 알림 · 제안을 마친 업체도 문턱 전에 다시 · 지원사업 업력 문턱 · 연간 보고 다음 1년 검토 줄에 문턱 날 · 대체인력 · 업무분담 회차를 실제 기간으로 + 설계서 빈자리 신청 마감을 이른 날로). **main 반영은 대표 확인 대기**(12/22 오후부터 main 밀어 넣기가 자동 승인되지 않음 — 작업 브랜치 `claude/growth-network-v6` 에는 올림). 그 앞: 12/22 D-998 · D-999 · D-1000 · D-997 · D-996 · D-992 ~ D-995 · D-991 · D-990 · D-989 · D-988 · D-987 · D-986 · D-985 · 12/21 D-984 · D-983 · D-982 · D-981 · 12/20 D-980 · 12/17 D-979 · D-978 · D-977 · D-976 · 12/16 D-975 · D-973 · D-974.
 
 **지금 상태(코드 · 시험으로 확인한 것):**
 
@@ -110,6 +110,7 @@
   업무를 끝내면 고객에게 알릴 문구도 오늘 '보낼 안내' 에(D-994 — '벤처인증 마무리 · 알려 드릴 때' · 14일 안 · 업체마다 한 줄 · [보냈어요] = 'done:' 기록 · 같은 끝으로 잔금 청구 안내가 뜨면 완료 안내는 따로 안 띄움 · 보내지 않는다) · 오늘 '먼저 제안할 것' 의 왜 지금에 '12/14 벤처인증 일을 마쳤어요 — 다음 제안할 때'(D-995 · 30일 안 · 글만).
   업무를 '회신 대기' 로 둔 지 7일 넘으면 오늘 '보낼 안내' 에 회신 부탁 문구(D-997 — 무엇을 기다리는지는 내부 글이라 업무 이름까지만 · 업체마다 7일 조용 · 서류를 부탁 · 받은 지 7일 안이면 그 연락에 맡김).
   **곧 넘는 문턱(D-999 · D-1000)** — 판정이 난 업체에 반년 안에 넘는 문턱이 있으면 카드 · 모듈 한 줄 · AI '뭐부터 제안해?' · 오늘 줄 왜 지금에 한 줄: 정책자금은 업력 1 · 3 · 7년 · 대표 만 40세에 같은 진단에서 빠지는 세부 후보('2027.2.15 업력 7년 — 그 뒤엔 창업기반지원자금 후보에서 빠져요') · 연구소는 창업 3년 특례가 끝나 늘어나는 연구전담요원 수('6/10까지 창업 3년 — 그 뒤엔 연구전담요원 3명(지금 2명)'). 규칙을 따로 적지 않고 모듈 함수를 다시 돌린다 · 글만(줄 차례 그대로) · 이미 제안을 마친 업체는 다시 올리지 않는다(다음 후보).
+  문턱은 제안 · 확인을 마친 업체도 60일 안이면 오늘 줄 맨 앞(D-1002 · 문턱 하나에 한 번) · 지원사업 '창업 n년 이내' 공고 매칭 근거(D-1003) · 재계약 전 연간 보고 '다음 1년 검토해 볼 것'(D-1004 · 고객용 글 — 대표 나이 문턱은 비움)에도. 육아휴직 · 단축이 30일 안에 끝나면 고용지원금 대시보드에 복직 예정(D-1001) · 대체인력 · 업무분담은 회차 일정 탭에서 실제 기간 · 규모로(D-1005).
   업무 상태는 말로도 바꾼다(D-988 — '○○ 정책자금 업무 시작해 줘 · ○○ 벤처 끝났어 · ○○ 특허 보류해 줘' · 업무 탭과 같은 저장 · 끝내면 같은 받을 돈 줄 · 상태 말이 업무 이름 바로 뒤에 붙은 것만 · 한 일을 말한 것은 한 번 누르게).
 - 운영 계정 · 실제 고객사로는 확인하지 못했다(연습 모드 견본 + 로컬 PostgreSQL). **운영에서 고객 화면에 연결된 실제 고객 계정이 문의 · 서류를 보낸 기록은 아직 없다** — 고객 검증 전.
 
@@ -117,9 +118,9 @@
 
 | 순위 | 후보 | 메모 |
 |---|---|---|
-| ★ | (대표 지시로 연 길) 고용지원금 후속: 대체인력 · 업무분담 회차를 실제 기간으로(규모 · 임금 80% · 인수인계를 알아야 함) · 채용 · 전환 · 복직 예정의 미래 상담 기회(등록 직원의 끝날 `leaveEndDate` 로 복직 예정을 알 수 있게 됨) · 정년 퇴직일 · 종전 정년 칸 · 확인 못 한 기한 보완 · 미청구 발굴 · 정년 도래를 말로 묻는 길 | 원본 화면 등록 때 끝날은 D-992 로 끝남(이미 등록한 직원에 끝날을 넣어 다시 세는 단추는 받은 금액과 얽혀 안 함). 2027년 기준은 고시 · 지침이 나온 뒤에 |
-| 1 | 넓은 회귀 점검의 남은 것 — 클라우드 흉내 열 가지(files · originals · uplink · folder · draft · pack · overwritten · panel · radar · session)와 진짜 DB 시험 여섯 가지(custwalk · isolation · clientconflict · modconflict · restore · growthportal) | 화면 시험 60여 개는 12/22 에 돌림(시험 두 개를 앱에 맞춤 · 앱 오류 0 — `DECISIONS.md` 넓은 회귀 점검) · 컨테이너가 자주 다시 켜져 긴 시험은 걸음마다 결과를 남기며 돌린다 |
-| 1-b | '곧 넘는 문턱' 을 이미 제안을 마친 업체에도 — 확인을 마친 곳이 반년 안 문턱을 만나면 다시 줄에 올릴지(줄 차례를 바꾸는 일) | 근거를 보고 — 지금은 '아직 제안 전' 줄의 글만 |
+| ★ | (대표 지시로 연 길) 고용지원금 후속: 원본 화면(직원 등록)에서 대체인력 · 업무분담도 끝날 · 규모로 등록(D-992 육아휴직 · 단축처럼 — 회차 일정 탭은 D-1005 로 됨) · 채용 · 전환 예정의 미래 상담 기회(무엇을 근거로 '예정' 을 아는지부터) · 정년 퇴직일 · 종전 정년 칸 · 확인 못 한 기한 보완 · 정년 도래를 말로 묻는 길 | 복직 예정 알림은 D-1001 로 · 대체인력 · 업무분담 실제 회차는 D-1005 로 끝남. 2027년 기준은 고시 · 지침이 나온 뒤에 |
+| 1 | (대표 승인) 12/22 묶음(D-998 ~ D-1005)의 main 반영 — 작업 브랜치에는 올렸고 최종 점검도 녹색이지만, 이번 회차부터 main(운영) 반영이 자동 승인되지 않아 대표 확인을 기다림 | 승인되면 `git push origin HEAD:refs/heads/main`(fast-forward) 한 번 |
+| 1-b | 곧 넘는 문턱의 남은 자리 — 고객 관리 카드 띠 · 영업 미팅 준비 화면에 문턱 날 한 줄(지금은 카드 · 오늘 줄 · AI 한 장 · 연간 보고 · 지원사업 근거) | 실사용에서 어디서 찾는지 보고 — 같은 `Insight.soon` 만 읽게 |
 | 2 | 업무를 끝냈을 때 · 정책자금이 들어왔을 때 고객 화면에 진행 소식 초안([고객에게 알리기] → 고객 화면 탭의 공개 창 `PublishUpdateModal` 에 글을 채워 열기 · 공개는 사람이) | 운영에 고객 화면에 연결된 실제 고객이 아직 없다 — 쓰일 곳이 생기면 |
 | 3 | 고객이 답변 · 확인 결과를 봤는지 · 답변에 다시 답했을 때(`customer_reply`) | 고객 화면 쪽 기록이 있어야 한다 — OS 쪽에서 읽을 수 있는 것이 무엇인지부터(고객 화면 저장소는 승인 없이 못 고친다) |
 
@@ -129,9 +130,10 @@
 2. 제안 '보류' 상태 칸을 둘지(D-974 2) — 지금 '보류' 는 메모와 다시 연락할 할 일뿐이다.
 3. 대표가 팀장의 제안 확인 할 일 · 반응 메모를 보게 할지(업무 일기 접근 범위 — D-974 3).
 4. 고객 화면에 낸 **서류 요청을 거두는 단추**를 둘지(D-977) — 지금은 고객이 올릴 때만 풀린다. 서류 상태에 '거둠' 을 더하는 일이라(고객 화면에 보이는 값 · DB 검사 값) 묻는다. 그때까지는 서류함에 같은 서류가 있으면 줄에서 빠지고, 그 밖은 30일 뒤 오늘 줄에서 내려간다.
-5. (이어 오는 것) 판정 엔진 서버 이전 범위 · 첫 시범 고객 · 운영 DB · 결제 켜기 — §9-1 · `docs/ANTI_COPY_PLAN.md`.
+5. 반응이 '필요 없음' 인 업체도 곧 넘는 문턱 때문에 오늘 줄 맨 앞으로 다시 올릴지(D-1002 — 지금은 올리고 반응을 글에 같이 보인다 · 빼려면 반응으로 줄을 가르는 일이라 결정).
+6. (이어 오는 것) 판정 엔진 서버 이전 범위 · 첫 시범 고객 · 운영 DB · 결제 켜기 — §9-1 · `docs/ANTI_COPY_PLAN.md`.
 
-**검증 메모:** 마지막 변경 뒤에 돌린 시험과 숫자는 `DECISIONS.md` D-1000 끝 '잰 것' 에(곧 넘는 문턱을 손대면 `npm run test:facts` · `test:labcare` · `test:homeask` · `qa:pitch`(9번 묶음 P24 ~ P27) · `qa:detail` · `qa:link` · 맞춤 추천 · 지원사업이 엔진 묶음에 들어가니 `node scripts/build-growth-engine.mjs` + `qa:db` · `qa:pilot` · 그 앞 D-997 끝 · 보낼 안내를 손대면 `npm run test:saasusage` · `qa:outbound` · 열쇠가 바뀌면 묶음 + `qa:db` · `qa:pilot` · 그 앞 D-996 끝 · 기업인증 판정을 손대면 `npm run test:cert` · `qa:cert` · `qa:certai` · `qa:link` · `qa:detail` · 묶음 + `qa:db` · `qa:pilot` · 그 앞 D-995 끝 · 보낼 안내 · 왜 지금을 손대면 `npm run test:saasusage` · `test:facts` · `qa:outbound` · `qa:pitch` · 보낼 안내 기록 열쇠를 바꾸면 묶음 `node scripts/build-growth-engine.mjs` + `qa:db` · `qa:pilot` · 원본 화면 등록 회차를 손대면 `npm run test:employment` · `qa:modsafe`(D-992 등록 · 고쳐 저장 · 회차 없이) · `qa:tools` · `qa:enroll` · 회차 일정 · 설계서 회차를 손대면 `npm run test:employment` · `test:scenarios` · `qa:tools`(D-982 회차 일정 끝날 · PC/휴대폰) · `qa:plan` · 규칙표를 손대면 `npm run test:employment` · `qa:modsafe`(원본 화면 예전 표 갱신) · `qa:tools` · `qa:enroll` · 묶음 `node scripts/build-growth-engine.mjs` · 설계서를 손대면 `npm run test:scenarios` · `qa:plan` · `qa:scenarios` · `qa:talk` · `qa:voicecmd` · 고용지원금을 손대면 `npm run test:employment` · `qa:enroll` · `qa:modsafe` · `qa:matrix` · `qa:link` · `qa:plan` · `qa:scenarios` · 묶음 `node scripts/build-growth-engine.mjs` · 붙이기 부품을 건드리면 `qa:tools` · `qa:connect`). 그 앞 것은 D-982 · D-981 · D-980 끝 '잰 것' 에(제안 · 반응 줄을 손대면 `npm run test:facts` · `qa:pitch` · `qa:diag` · `qa:talk` · `qa:detail`). 시험은 늘 최종 커밋 기준으로 다시 돌린다.
+**검증 메모:** 마지막 변경 뒤에 돌린 시험과 숫자는 `DECISIONS.md` D-1005 끝 '잰 것' 에(대체인력 · 업무분담 회차 · 설계서 빈자리를 손대면 `npm run test:employment` · `test:scenarios` · `qa:tools`(D-1005 묶음 1440 · 390) · `qa:plan` · `qa:modsafe` · 연간 보고 검토 줄을 손대면 `npm run test:growth` · `qa:growth`(G16c2) · 그 앞 D-1000 끝 · 곧 넘는 문턱을 손대면 `npm run test:facts` · `test:labcare` · `test:homeask` · `qa:pitch`(9번 묶음 P24 ~ P27) · `qa:detail` · `qa:link` · 맞춤 추천 · 지원사업이 엔진 묶음에 들어가니 `node scripts/build-growth-engine.mjs` + `qa:db` · `qa:pilot` · 그 앞 D-997 끝 · 보낼 안내를 손대면 `npm run test:saasusage` · `qa:outbound` · 열쇠가 바뀌면 묶음 + `qa:db` · `qa:pilot` · 그 앞 D-996 끝 · 기업인증 판정을 손대면 `npm run test:cert` · `qa:cert` · `qa:certai` · `qa:link` · `qa:detail` · 묶음 + `qa:db` · `qa:pilot` · 그 앞 D-995 끝 · 보낼 안내 · 왜 지금을 손대면 `npm run test:saasusage` · `test:facts` · `qa:outbound` · `qa:pitch` · 보낼 안내 기록 열쇠를 바꾸면 묶음 `node scripts/build-growth-engine.mjs` + `qa:db` · `qa:pilot` · 원본 화면 등록 회차를 손대면 `npm run test:employment` · `qa:modsafe`(D-992 등록 · 고쳐 저장 · 회차 없이) · `qa:tools` · `qa:enroll` · 회차 일정 · 설계서 회차를 손대면 `npm run test:employment` · `test:scenarios` · `qa:tools`(D-982 회차 일정 끝날 · PC/휴대폰) · `qa:plan` · 규칙표를 손대면 `npm run test:employment` · `qa:modsafe`(원본 화면 예전 표 갱신) · `qa:tools` · `qa:enroll` · 묶음 `node scripts/build-growth-engine.mjs` · 설계서를 손대면 `npm run test:scenarios` · `qa:plan` · `qa:scenarios` · `qa:talk` · `qa:voicecmd` · 고용지원금을 손대면 `npm run test:employment` · `qa:enroll` · `qa:modsafe` · `qa:matrix` · `qa:link` · `qa:plan` · `qa:scenarios` · 묶음 `node scripts/build-growth-engine.mjs` · 붙이기 부품을 건드리면 `qa:tools` · `qa:connect`). 그 앞 것은 D-982 · D-981 · D-980 끝 '잰 것' 에(제안 · 반응 줄을 손대면 `npm run test:facts` · `qa:pitch` · `qa:diag` · `qa:talk` · `qa:detail`). 시험은 늘 최종 커밋 기준으로 다시 돌린다.
 
 ---
 
