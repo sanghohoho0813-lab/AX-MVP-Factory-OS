@@ -25,6 +25,7 @@ import { grantWhatIfs, whatIfLine } from './grants/grantWhatIf'
 import { runDiagnosis } from '../tools/policyFunding/diagnosis'
 import { policyInputFromFacts } from '../tools/policyFunding/clientInput'
 import { prefillPolicyInput, savedPolicyFor } from '../tools/policyFunding/lib/clientSaved'
+import { policyCliff } from '../tools/policyFunding/lib/policyCliff'
 import { policyEvidence } from './policyEvidence'
 import { policyApplyAsk, policyApplyMessage } from './policyApply'
 import { judge } from '../tools/startupTax/lib/judgement'
@@ -66,6 +67,8 @@ export interface Insight {
   last?: { label: string; at: string }
   /** D-313: 판정이 난 모듈의 '아직 받을 서류' 카톡 문구(정책자금 신청 서류) — 받을 것이 없으면 없음 */
   request?: { label: string; title: string; description: string; text: string; count: number }
+  /** D-999 곧 넘는 문턱 — 그날 뒤 같은 진단에서 후보가 빠질 때만(정책자금 업력 · 대표 나이). 오늘 '먼저 제안할 것' 의 왜 지금 */
+  soon?: { on: string; why: string }
 }
 
 /** 원 → '1,440만원' · 1억 이상은 '1.2억원' */
@@ -153,7 +156,8 @@ const policyInsight: Provider = ({ record, facts, today }) => {
   const mod = saved ? prefillPolicyInput(saved.input, facts, { touched: saved.touched, record, today }).next : null
   const core = mod ? [] : missing.filter((m) => m !== '매출')
   if (core.length) return { key: 'policy-funding', label: '정책자금', tone: 'need', headline: `${josa(core.join(' · '), '을/를')} 알면 바로 판정해요`, detail: '사업자등록증을 올리면 설립일 · 업종이 저절로 들어가요.', missing: core, openPath: open, openLabel: '정책자금 진단', action: null }
-  const r = runDiagnosis(mod ?? { ...input, ...ev.input })
+  const inp = mod ?? { ...input, ...ev.input }
+  const r = runDiagnosis(inp)
   const level = r.likelihoodLevel ?? r.headline?.level ?? '보통'
   // D-215: 직원 수를 모르면 1~4명(소상공인)으로 계산된다 — '높음' 으로 단정하지 않고 가정이라고 알린다(진단 화면에서 직접 골랐으면 가정이 아니다)
   const noHeadcount = assumed.includes('직원 수') && !saved?.touched.has('employees')
@@ -167,6 +171,8 @@ const policyInsight: Provider = ({ record, facts, today }) => {
   // D-313 판정이 났으면(볼 만함 · 바로 제안) 아직 받을 신청 서류를 카톡 문구로
   const ask = tone === 'good' || tone === 'maybe' ? policyApplyAsk(r.documentChecks ?? [], ev.want) : null
   const askText = ask ? policyApplyMessage(record, ask, r.topAgency) : ''
+  // D-999 곧 넘는 문턱(업력 1 · 3 · 7년 · 대표 만 40세) — 판정이 났을 때만 · 같은 진단을 그 칸만 바꿔 다시 돌려 빠지는 후보가 있을 때만
+  const cliff = tone === 'good' || tone === 'maybe' ? policyCliff(inp, r, facts, today) : null
   return {
     key: 'policy-funding',
     label: '정책자금',
@@ -174,6 +180,7 @@ const policyInsight: Provider = ({ record, facts, today }) => {
     headline: `진행 가능성 ${level} · 추천 기관 ${r.topAgency}`,
     detail: [
       more.length ? `${why} · ${josa(more.join(' · '), '을/를')} 알면 더 정확해요${noHeadcount ? '(지금은 직원 1~4명 · 소상공인으로 가정)' : ''}` : why,
+      cliff?.card ?? '',
       ...ev.notes.slice(0, 3),
       docsLine,
     ]
@@ -188,6 +195,7 @@ const policyInsight: Provider = ({ record, facts, today }) => {
     openPath: open,
     openLabel: '정책자금 진단 열기',
     action: tone === 'good' || tone === 'maybe' ? `정책자금 상담 — ${r.topAgency} 쪽으로 준비` : null,
+    ...(cliff ? { soon: { on: cliff.on, why: cliff.why } } : {}),
     ...(ask && askText
       ? {
           request: {
@@ -947,6 +955,8 @@ export interface RecoChip {
   key: string
   label: string
   tone: 'good' | 'maybe'
+  /** D-999 곧 넘는 문턱(카드의 soon 그대로) — 오늘 '먼저 제안할 것' 의 왜 지금 */
+  soon?: { on: string; why: string }
 }
 
 /**
@@ -957,7 +967,7 @@ export function cardRecoChips(record: ClientOpsRecord, today: string, grantFit: 
   const ins = buildInsights(record, today, [], (k) => k !== 'grants' && usable(k), true).filter(isPick)
   // D-384 신고서에 빠진 공제가 드러난 카드(경정청구 세무사와 검토)는 띠에도 '· 경정청구' — 고객 관리에서 돌려받을 세금이 있는 업체가 바로 보이게
   const refund = (i: Insight) => /경정청구 세무사와 검토/.test(i.action ?? '')
-  const chips: RecoChip[] = ins.map((i) => ({ key: i.key, label: refund(i) ? `${i.label} · 경정청구` : i.label, tone: i.tone as RecoChip['tone'] }))
+  const chips: RecoChip[] = ins.map((i) => ({ key: i.key, label: refund(i) ? `${i.label} · 경정청구` : i.label, tone: i.tone as RecoChip['tone'], ...(i.soon ? { soon: i.soon } : {}) }))
   return withGrantChip(chips, grantFit, usable)
 }
 

@@ -41,6 +41,11 @@ function recentDocsDay(c: ClientOpsRecord, today: string): string {
   return gap <= DOCS_FRESH_DAYS ? day : ''
 }
 
+/** D-999 추천 칩에 실린 곧 넘는 문턱 가운데 가장 이른 것(카드의 soon 그대로 — 새로 계산하지 않는다) */
+function soonOf(chips: readonly { soon?: { on: string; why: string } }[]): { on: string; why: string } | undefined {
+  return chips.flatMap((c) => (c.soon ? [c.soon] : [])).sort((a, b) => a.on.localeCompare(b.on))[0]
+}
+
 /** D-995 최근에 마친 업무 — 30일 안 · 이 기기 날짜 · 이름은 업무 탭 짧은 이름(둘까지) */
 const DONE_FRESH_DAYS = 30
 function recentDone(c: ClientOpsRecord, today: string): { day: string; what: string } | undefined {
@@ -99,7 +104,7 @@ export function TodayPicks({
           return { c, chips, good: chips.filter((x) => x.tone === 'good').length, score: reco.scores.get(c.id) ?? 0 }
         })
         .filter((p) => p.chips.length > 0)
-        .map((p) => ({ ...p, pitch: pitchStateOf(p.c, p.chips, journal, today, { meetOn: meets?.get(p.c.id) ?? '', doneOn: recentDone(p.c, today), docsOn: recentDocsDay(p.c, today), blind }) }))
+        .map((p) => ({ ...p, pitch: pitchStateOf(p.c, p.chips, journal, today, { meetOn: meets?.get(p.c.id) ?? '', soon: soonOf(p.chips), doneOn: recentDone(p.c, today), docsOn: recentDocsDay(p.c, today), blind }) }))
         // 같은 'follow' 안에서는 기한이 된 할 일이 있는 곳이 확인 기록 없는 곳보다 먼저
         .sort(
           (a, b) =>

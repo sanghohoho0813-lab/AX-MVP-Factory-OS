@@ -458,6 +458,8 @@ export function clientVerdictResult(ask: Extract<ClientAsk, { kind: 'verdict' }>
     rows.push({ label: `${x.label} · ${TONE_LABEL[x.tone]}`, value: x.headline, strong: i === 0 })
     if (x.amount) rows.push({ label: `${x.label} 금액`, value: x.amount })
     if (x.missing.length) notes.push(`${x.label} — 더 필요한 것: ${x.missing.slice(0, 4).join(' · ')}`)
+    // D-999 곧 넘는 문턱 — 카드와 같은 글(그날 뒤 같은 진단에서 후보가 빠진다)
+    if (x.soon) notes.push(`${x.label} — ${x.soon.why}`)
   }
   // 무엇을 제안할지 물은 말(모듈을 짚지 않음)에만 — 이미 드린 것을 또 제안하라고 읽히지 않게
   const pitchLine = !want.size && pitch.trim() ? pitch.trim() : ''
@@ -466,7 +468,7 @@ export function clientVerdictResult(ask: Extract<ClientAsk, { kind: 'verdict' }>
   if (pitchLine) notes.unshift(`제안 상태 — ${pitchLine}`)
   notes.push('맞춤 추천 카드 · 모듈 화면과 같은 판정이에요(규칙 계산)')
   const first = picks[0]
-  const aiText = [`${name} 모듈 판정(규칙 계산 · 글자 그대로)`, ...picks.map((x) => `- ${x.label}: ${TONE_LABEL[x.tone]} — ${x.headline}${x.amount ? ` (${x.amount})` : ''}${x.missing.length ? ` · 더 필요한 것: ${x.missing.slice(0, 4).join(', ')}` : ''}`), ...(pitchLine ? [`- 제안 상태(진단서를 인쇄 · 복사한 기록과 전달 · 반응 확인 할 일 — 고객이 받았는지는 확인 전): ${pitchLine}`] : []), ...(replyLine ? [`- ${replyLine}(담당자가 남긴 고객 반응 — 반응 이름 · 날만)`] : [])].join('\n')
+  const aiText = [`${name} 모듈 판정(규칙 계산 · 글자 그대로)`, ...picks.map((x) => `- ${x.label}: ${TONE_LABEL[x.tone]} — ${x.headline}${x.amount ? ` (${x.amount})` : ''}${x.missing.length ? ` · 더 필요한 것: ${x.missing.slice(0, 4).join(', ')}` : ''}${x.soon ? ` · 곧 넘는 문턱: ${x.soon.why}` : ''}`), ...(pitchLine ? [`- 제안 상태(진단서를 인쇄 · 복사한 기록과 전달 · 반응 확인 할 일 — 고객이 받았는지는 확인 전): ${pitchLine}`] : []), ...(replyLine ? [`- ${replyLine}(담당자가 남긴 고객 반응 — 반응 이름 · 날만)`] : [])].join('\n')
   return {
     kind: 'client-verdict',
     ok: true,

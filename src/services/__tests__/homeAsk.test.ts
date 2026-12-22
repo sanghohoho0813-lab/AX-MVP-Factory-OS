@@ -696,6 +696,14 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   check('D-767 판정 한 장 — 받은 판정 줄 그대로(이름표 · 한 줄 · 금액 · 더 필요한 것) · 모듈 열기 · 맞춤 추천', v1.ok && v1.rows[0].label === '정책자금 · 가능성 높음' && v1.rows[0].value === '운전자금 1억 안팎 — 중진공 먼저' && v1.rows[1].value === '최대 1억원' && (v1.notes ?? []).some((n) => n.includes('재무제표')) && v1.links[0].path === '/tools/policy-funding?client=c1' && v1.links.some((l) => l.path === '/ops/clients/c1?tab=smart') && v1.aiText.includes('운전자금 1억 안팎'), v1)
   const v2 = clientVerdictResult(vAsk('한빛푸드 뭐부터 제안해?'), rec, insights as never)
   const v3 = clientVerdictResult(vAsk('한빛푸드 창업감면 받을 수 있어?'), rec, insights as never)
+  {
+    // D-999 곧 넘는 문턱 — 카드의 soon 그대로 한 줄(모듈을 짚은 물음에도) · AI 글에도 · 없으면 예전 그대로
+    const withSoon = [ins('policy-funding', '정책자금', 'good', '운전자금 1억 안팎 — 중진공 먼저', { soon: { on: '2027-02-15', why: '2027.2.15 업력 7년 — 그 전에 창업기반지원자금 볼 때' } }), insights[1], insights[2]]
+    const vs = clientVerdictResult(vAsk('한빛푸드 뭐부터 제안해?'), rec, withSoon as never)
+    const vs1 = clientVerdictResult(vAsk('한빛푸드 정책자금 돼?'), rec, withSoon as never)
+    check("D-999 판정 한 장에 '정책자금 — 2027.2.15 업력 7년 — 그 전에 창업기반지원자금 볼 때' · AI 글 '곧 넘는 문턱' · 모듈을 짚어도",
+      (vs.notes ?? []).includes('정책자금 — 2027.2.15 업력 7년 — 그 전에 창업기반지원자금 볼 때') && vs.aiText.includes('곧 넘는 문턱: 2027.2.15 업력 7년') && (vs1.notes ?? []).some((n) => n.includes('업력 7년')), vs.notes)
+  }
   check("D-767 '뭐부터 제안해?' = 가능성 있는 것만(자료 부족은 빼고) · 판정 없는 모듈은 지어내지 않음(ok 아님)", v2.rows.filter((r) => r.label.includes(' · ')).length === 2 && !v2.rows.some((r) => r.label.startsWith('연구소')) && !v3.ok && v3.rows.length === 0, { v2: v2.rows, v3: v3.title })
   // D-971 이미 제안한 업체 — '뭐부터 제안해?' 한 장에 지금 상태 한 줄(모듈을 짚은 물음 · 드린 적 없는 업체는 예전 그대로)
   {

@@ -691,6 +691,51 @@ const reportsBefore = await page.evaluate(() => JSON.parse(localStorage.getItem(
 check('P23 초안을 열어 본 것만으로는 발행 0(공유는 사람이 눌러야)', reportsBefore === 0, reportsBefore)
 await page.keyboard.press('Escape')
 
+/* ---- 9. D-999 곧 넘는 문턱 — 업력 7년이 50일 뒤인 업체: 오늘 줄 '왜 지금' · 맞춤 추천 정책자금 카드 같은 값 ---- */
+{
+  const ctx9 = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+  const p9 = await ctx9.newPage()
+  p9.on('pageerror', (e) => errors.push(String(e)))
+  await p9.goto(BASE + '/', { waitUntil: 'domcontentloaded' })
+  await p9.evaluate(seedScript())
+  const today9 = await p9.evaluate(() => {
+    const d = new Date()
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  })
+  // 7년 되는 날 = 오늘 + 50일 → 설립일 = 그날의 7년 전
+  const cliffDay = addDays(today9, 50)
+  const est = `${Number(cliffDay.slice(0, 4)) - 7}${cliffDay.slice(4)}`
+  await p9.evaluate((est) => {
+    const all = JSON.parse(localStorage.getItem('axmvp.v1.operations_clients') || '[]')
+    const h = all.find((x) => x.id === 'cli_hansol')
+    const c = JSON.parse(JSON.stringify(h))
+    c.id = 'cli_cliff'
+    c.companyName = '문턱정밀(주)'
+    c.businessNumber = ''
+    c.corporateNumber = ''
+    c.establishedAt = est
+    if (c.factValues && typeof c.factValues === 'object') c.factValues.establishedAt = est
+    delete c.diagnosisGiven
+    all.push(c)
+    localStorage.setItem('axmvp.v1.operations_clients', JSON.stringify(all))
+  }, est)
+  await openToday(p9)
+  const r9 = await rows(p9)
+  const cliffRow = r9.find((r) => r.id === 'cli_cliff')
+  const label = cliffDay.slice(0, 4) === today9.slice(0, 4) ? md(cliffDay) : `${cliffDay.slice(0, 4)}.${Number(cliffDay.slice(5, 7))}.${Number(cliffDay.slice(8, 10))}`
+  check(`P24 D-999 업력 7년이 50일 뒤인 업체 — 오늘 줄 '아직 제안 전 · ${label} 업력 7년 — 그 전에 … 볼 때'(문턱이 지난 한솔테크는 없음)`,
+    !!cliffRow && cliffRow.stage === 'new' && cliffRow.text.includes(`아직 제안 전 · ${label} 업력 7년 — 그 전에 `) && / 볼 때/.test(cliffRow.text) && !(r9.find((r) => r.id === 'cli_hansol')?.text ?? '').includes('업력'), { r9, est })
+  await p9.goto(`${BASE}/ops/clients/cli_cliff?tab=smart`, { waitUntil: 'networkidle' })
+  await p9.waitForTimeout(1200)
+  const body9 = flat(await p9.locator('main').innerText())
+  check(`P25 D-999 맞춤 추천 정책자금 카드 — '${label} 업력 7년 — 그 뒤엔 … 후보에서 빠져요'`, body9.includes(`${label} 업력 7년 — 그 뒤엔 `) && body9.includes('후보에서 빠져요'), body9.slice(0, 400))
+  await p9.setViewportSize({ width: 390, height: 844 })
+  await openToday(p9)
+  check('P26 D-999 390 — 오늘 줄 넘침 0', (await overflowX(p9)) <= 1, await overflowX(p9))
+  await shot(p9.getByTestId('today-picks'), '9-cliff-390')
+  await ctx9.close()
+}
+
 check('화면 오류(pageerror) 0', errors.length === 0, errors.slice(0, 3))
 await browser.close()
 console.log(`\n제안 → 후속 흐름: ${pass} passed, ${fail} failed`)

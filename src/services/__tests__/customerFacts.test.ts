@@ -55,7 +55,8 @@ import { credentialsOf } from '../grants/grantProfile'
 import { latestFullYear, looksLikeVatCert, readVatCert, sameMonthsLastYear, trendShort, vatSummary, vatTrendOf } from '../vatDoc'
 import { policyApplyAsk, policyApplyMessage } from '../policyApply'
 import { requestFollowUpText } from '../recoRequest'
-import { runDiagnosis } from '../../tools/policyFunding/diagnosis'
+import { runDiagnosis, SAMPLE_INPUT } from '../../tools/policyFunding/diagnosis'
+import { cliffDayLabel, policyCliff } from '../../tools/policyFunding/lib/policyCliff'
 import { policyInputFromFacts } from '../../tools/policyFunding/clientInput'
 import { certificateValue, parseCertificateDocument } from '../certDocParser'
 import { readIncomeCert } from '../incomeDoc'
@@ -462,6 +463,47 @@ const withCretop = (r: ClientOpsRecord): ClientOpsRecord => ({
         && d3.text === '아직 제안 전 · 오늘 맡은 일을 마쳤어요 — 다음 제안할 때'
         && d4.text === '아직 제안 전', `${d1.text} / ${d2.text} / ${d3.text} / ${d4.text}`)
     }
+    {
+      // D-999 곧 넘는 문턱 — 약속 다음 · 마친 일 · 받은 서류 앞 · 지난 날 · 오늘은 안 씀
+      const soon = { on: '2027-02-15', why: '2027.2.15 업력 7년 — 그 전에 창업기반지원자금 볼 때' }
+      const e1 = pitchStateOf({ id: 'c1' }, chipsNow, [], '2026-12-16', { soon, doneOn: { day: '2026-12-14', what: '벤처인증' }, docsOn: '2026-12-10' })
+      const e2 = pitchStateOf({ id: 'c1' }, chipsNow, [], '2026-12-16', { meetOn: '2026-12-18', soon })
+      const e3 = pitchStateOf({ id: 'c1' }, chipsNow, [], '2026-12-16', { soon: { on: '2026-12-16', why: 'x' }, doneOn: { day: '2026-12-14', what: '벤처인증' } })
+      check("D-999 곧 넘는 문턱 = 왜 지금(약속 다음 · 마친 일 앞) · 오늘 · 지난 문턱은 안 씀",
+        e1.text === `아직 제안 전 · ${soon.why}` && e1.stage === 'new'
+        && e2.text === '아직 제안 전 · 12/18 약속 전에 준비할 때'
+        && e3.text === '아직 제안 전 · 12/14 벤처인증 일을 마쳤어요 — 다음 제안할 때', `${e1.text} / ${e2.text} / ${e3.text}`)
+      // 같은 엔진을 그 칸만 바꿔 다시 — 업력 3~7년 → 7년 이상이면 창업기반지원자금이 빠진다
+      const T = '2026-12-22'
+      const inp = { ...SAMPLE_INPUT, years: '3~7년' as const }
+      const base = runDiagnosis(inp)
+      const c7 = policyCliff(inp, base, { establishedAt: '2020-02-15', representativeBirth: '' }, T)
+      check("D-999 업력 7년 문턱(55일 뒤) — 그날 · '업력 7년' · 빠지는 후보 창업기반지원자금 · 카드 · 왜 지금 글",
+        !!c7 && c7.on === '2027-02-15' && c7.what === '업력 7년' && c7.lost.includes('창업기반지원자금')
+        && c7.card === '2027.2.15 업력 7년 — 그 뒤엔 창업기반지원자금 후보에서 빠져요' && c7.why === '2027.2.15 업력 7년 — 그 전에 창업기반지원자금 볼 때', JSON.stringify(c7))
+      const far = policyCliff(inp, base, { establishedAt: '2020-08-01', representativeBirth: '' }, T)
+      const near = policyCliff(inp, base, { establishedAt: '2019-12-30', representativeBirth: '' }, T)
+      check('D-999 반년(180일) 넘게 남은 문턱은 없음 · 8일 뒤는 있음(올해면 M/D)', far === null && !!near && near.on === '2026-12-30' && near.card.startsWith('12/30 업력 7년'), JSON.stringify([far, near?.card]))
+      // 진단 화면에서 다른 구간을 골랐으면(업체 기록은 3~7년인데 입력은 1~3년) 그 값을 믿는다 — 다시 세지 않음
+      const picked = { ...SAMPLE_INPUT, years: '1~3년' as const }
+      check('D-999 진단 입력의 업력이 업체 기록과 다르면(사람이 고름) 문턱 없음 · 이미 7년 이상 · 설립일 모름도 없음',
+        policyCliff(picked, runDiagnosis(picked), { establishedAt: '2020-02-15', representativeBirth: '' }, T) === null
+        && policyCliff({ ...SAMPLE_INPUT, years: '7년 이상' }, runDiagnosis({ ...SAMPLE_INPUT, years: '7년 이상' }), { establishedAt: '2015-01-01', representativeBirth: '' }, T) === null
+        && policyCliff(inp, base, { establishedAt: '', representativeBirth: '' }, T) === null)
+      // 2월 29일 설립 — 평년에는 3월 1일에 꽉 찬 해(카드가 업력을 세는 셈 그대로)
+      const leap = policyCliff(inp, base, { establishedAt: '2020-02-29', representativeBirth: '' }, T)
+      check("D-999 2/29 설립 → 7년 문턱은 2027.3.1(다른 해면 해까지 적음)", !!leap && leap.on === '2027-03-01' && cliffDayLabel('2027-03-01', T) === '2027.3.1' && cliffDayLabel('2026-12-30', T) === '12/30', JSON.stringify(leap?.on))
+      // 업력 1~3년 + 청년 대표 → 3년이 되면 청년창업이 빠진다
+      const young = { ...SAMPLE_INPUT, years: '1~3년' as const, ceoAge: '만 39세 이하' as const }
+      const c3 = policyCliff(young, runDiagnosis(young), { establishedAt: '2024-01-20', representativeBirth: '1995-05-05' }, T)
+      check("D-999 업력 3년 문턱 — 청년창업 후보가 빠짐", !!c3 && c3.on === '2027-01-20' && c3.what === '업력 3년' && c3.lost.includes('청년창업'), JSON.stringify(c3))
+      // 대표 만 40세 — 그 칸만 바꿔 돌려 달라지는 것이 없으면 알리지 않는다(헛알림 0)
+      const mid = { ...SAMPLE_INPUT, years: '3~7년' as const, ceoAge: '만 39세 이하' as const }
+      const age40 = policyCliff(mid, runDiagnosis(mid), { establishedAt: '2022-06-01', representativeBirth: '1987-01-10' }, T)
+      const age40young = policyCliff(young, runDiagnosis(young), { establishedAt: '2025-06-01', representativeBirth: '1987-01-10' }, T)
+      check("D-999 대표 만 40세 — 같은 진단이 그대로면 없음 · 청년창업이 빠지면 '대표님 만 40세'",
+        age40 === null && !!age40young && age40young.on === '2027-01-10' && age40young.what === '대표님 만 40세' && age40young.lost.includes('청년창업'), JSON.stringify([age40, age40young]))
+    }
     const sWait = pitchStateOf(givenAt('2026-12-15'), chipsNow, [todo({ dueDate: '2026-12-18' })], '2026-12-16')
     check("D-974 뽑았고 확인 날이 아직 — 'waiting' · '12/15 진단서 요약 복사 — 12/18 에 전달 · 반응 확인'('드림' 이라고 쓰지 않는다) · 오늘 줄에서 내린다", sWait.stage === 'waiting' && sWait.text === '12/15 진단서 요약 복사 — 12/18 에 전달 · 반응 확인' && !pitchActionable(sWait.stage) && sWait.follow?.id === 't1' && !sWait.checked && pitchStateOf(givenAt('2026-12-15', undefined, 'print'), chipsNow, [todo({ dueDate: '2026-12-18' })], '2026-12-16').text === '12/15 진단서 인쇄 — 12/18 에 전달 · 반응 확인', sWait.text)
     const sFollow = pitchStateOf(givenAt('2026-12-12'), chipsNow, [todo({ dueDate: '2026-12-15' })], '2026-12-16')
@@ -554,6 +596,16 @@ const withCretop = (r: ClientOpsRecord): ClientOpsRecord => ({
   const withEmp = { ...full, employeeCount: '25' } as typeof full
   const pfYes = buildInsights(withEmp, '2026-10-02', []).find((i) => i.key === 'policy-funding')
   check('D-215 정책자금: 직원 수를 알면 가정 문구 없음', !!pfYes && !pfYes.missing.some((m) => m.startsWith('직원 수')) && !/소상공인으로 가정/.test(pfYes.detail), JSON.stringify(pfYes?.missing))
+  {
+    // D-999 곧 넘는 문턱 — 카드 글(detail) · soon · 추천 칩이 같은 값(카드 = 모듈 '이 업체' 한 줄 = 오늘 왜 지금)
+    const soonRec = { ...full, employeeCount: '25', establishedAt: '2020-02-15' } as typeof full
+    const pfS = buildInsights(soonRec, '2026-12-22', []).find((i) => i.key === 'policy-funding')
+    const chipS = cardRecoChips(soonRec, '2026-12-22', 0).find((c) => c.key === 'policy-funding')
+    const pfFar = buildInsights({ ...soonRec, establishedAt: '2020-08-01' } as typeof full, '2026-12-22', []).find((i) => i.key === 'policy-funding')
+    check("D-999 정책자금 카드 — 7년 문턱이 55일 뒤면 detail 에 '그 뒤엔 … 후보에서 빠져요' · soon · 칩에도 같은 값 · 멀면 없음",
+      !!pfS && /2027\.2\.15 업력 7년 — 그 뒤엔 .+ 후보에서 빠져요/.test(pfS.detail) && pfS.soon?.on === '2027-02-15' && /그 전에 .+ 볼 때$/.test(pfS.soon?.why ?? '')
+      && chipS?.soon?.why === pfS.soon?.why && !!pfFar && !pfFar.soon && !/업력 7년/.test(pfFar.detail), JSON.stringify([pfS?.tone, pfS?.detail, pfS?.soon, chipS]))
+  }
   // D-215: 명부 진단 뒤에 회차 일정을 붙여도 고용지원금 카드는 명부 판정을 보여 준다
   const rosterTr = { id: 'tr1', toolKey: 'employment', title: '고용지원금 명부 진단', verdict: 'candidates', verdictLabel: '후보 지원금 2건', summary: '고용지원금 명부 진단\n· 청년 1명', data: { tab: 'roster', subsidyTotal: 12_000_000 }, deadlines: [], createdAt: '2026-10-01T00:00:00Z', publishedUpdateId: null }
   const schedTr = { id: 'tr2', toolKey: 'employment', title: '고용지원금 · 회차 일정 · 김청년', verdict: null, verdictLabel: '', summary: '', data: { tab: 'schedule' }, deadlines: [], createdAt: '2026-10-02T00:00:00Z', publishedUpdateId: null }
