@@ -601,6 +601,29 @@ check('혜택 문장 조합은 표 순서 유지', composed.split('\n').length =
   const viaRecord = clientLabFeasibility(rec, TODAY, {})
   check('D-618 업체 기록 하나로 낸 한 줄 = 같은 값으로 채운 화면의 한 줄(따로 놀지 않음)', viaRecord.line.headline === l1.headline && viaRecord.line.detail === l1.detail && viaRecord.result.verdict === '추가 확인 필요', JSON.stringify(viaRecord.line))
 
+  {
+    // D-1000 창업 3년 특례(소기업 2명)가 반년 안에 끝나면 — 같은 인원 기준을 '3년 지남' 으로 다시 세어 늘어날 때만 한 줄 · 왜 지금
+    const T1 = new Date(2027, 0, 20)
+    const s3 = labVerdictLine(f3, assessFeasibility(assessInputOf(f3, T1)), T1)
+    check("D-1000 소기업 · 특례 끝날 141일 뒤 → '6/10까지 창업 3년 — 그 뒤엔 연구전담요원 3명(지금 2명)' · soon(다음 날 · 왜 지금)",
+      s3.detail.includes('6/10까지 창업 3년 — 그 뒤엔 연구전담요원 3명(지금 2명)') && s3.soon?.on === '2027-06-11' && s3.soon?.why === '6/10까지 창업 3년 — 그 전에 연구소 볼 때', JSON.stringify(s3))
+    const s1 = labVerdictLine(f1, assessFeasibility(assessInputOf(f1, T1)), T1)
+    check("D-1000 규모를 모르면 '소기업이면 연구전담요원 3명(지금 2명)'", s1.detail.includes('그 뒤엔 소기업이면 연구전담요원 3명(지금 2명)') && !!s1.soon, s1.detail)
+    const rA = assessFeasibility(assessInputOf(answered, T1))
+    const sA = labVerdictLine(answered, rA, T1)
+    check(`D-1000 후보자 ${rA.eligibleCount}명이 인정되면 — 지금 기준은 되지만 그 뒤엔 모자란다고`, rA.eligibleCount === 2 ? sA.detail.includes('지금 인정 2명으로는 모자라요') : !sA.detail.includes('모자라요'), JSON.stringify({ n: rA.eligibleCount, d: sA.detail }))
+    const vf = { ...f3, isVenture: true }
+    const lastDay = new Date(2027, 5, 10)
+    const after = new Date(2027, 5, 11)
+    check('D-1000 벤처(특례와 상관없이 2명) · 반년 넘게 남음 · 특례가 이미 끝남 → 없음 · 마지막 날은 있음',
+      !labVerdictLine(vf, assessFeasibility(assessInputOf(vf, T1)), T1).soon
+      && !labVerdictLine(f3, assessFeasibility(assessInputOf(f3, TODAY)), TODAY).soon
+      && !labVerdictLine(f3, assessFeasibility(assessInputOf(f3, after)), after).soon
+      && labVerdictLine(f3, assessFeasibility(assessInputOf(f3, lastDay)), lastDay).soon?.why === '6/10까지 창업 3년 — 그 전에 연구소 볼 때')
+    const viaRec = clientLabFeasibility(rec, T1, {})
+    check('D-1000 업체 기록 하나로 낸 한 줄도 같은 줄(카드 = 모듈)', viaRec.line.detail === s1.detail && viaRec.line.soon?.on === '2027-06-11', viaRec.line.detail)
+  }
+
   // D-619 답은 업체 기록에도 붙는다([업체 기록에 붙이기] 때 같이) — 다른 기기 · 같이 쓰는 사람 화면은 그 답으로 판정한다
   type Rec = typeof rec
   const attach = (form: unknown, at: string, id = 'r1') => ({ id, toolKey: 'labcare', title: '설립 가능성 체크', verdict: null, verdictLabel: '기업부설연구소 가능', summary: '', data: { kind: 'assess', form }, deadlines: [], createdAt: at, publishedUpdateId: null })

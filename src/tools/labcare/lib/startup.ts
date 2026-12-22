@@ -31,3 +31,11 @@ export function businessAgeLabel(establishedAt: string, today: Date): string {
   if (y === 0) return `${m}개월`;
   return m === 0 ? `${y}년` : `${y}년 ${m}개월`;
 }
+
+/** 설립일 + years 년 되는 날(특례가 적용되는 마지막 날 · 그날 포함) 'YYYY-MM-DD' — 설립일을 모르면 '' (D-1000) */
+export function startupYearsEnd(establishedAt: string, years = 3): string {
+  const est = parseYmd(establishedAt);
+  if (!est) return "";
+  const end = addMonthsClamped(est, years * 12);
+  return `${end.getFullYear()}-${String(end.getMonth() + 1).padStart(2, "0")}-${String(end.getDate()).padStart(2, "0")}`;
+}

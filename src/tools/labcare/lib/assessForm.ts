@@ -14,7 +14,8 @@ import { sharedToolKey } from '../../shared/toolStorage'
 import type { ActivityNature, CompanySize, FeasibilityInput, FeasibilityResult, IndustryField, LabTypeChoice, NegativeActivity, ResearcherCandidate } from '../types'
 import { isExcludedIndustryText } from './assessmentOptions'
 import { assessFeasibility, requiredForLab } from './feasibility'
-import { businessAgeLabel, withinStartupYears } from './startup'
+import { businessAgeLabel, startupYearsEnd, withinStartupYears } from './startup'
+import { dayLabelFrom } from '../../shared/dayLabel'
 
 /** 화면이 들고 있는 값 그대로(이 브라우저에 남기는 모양과 같다) */
 export interface AssessForm {
@@ -237,6 +238,48 @@ export interface LabVerdictLine {
   detail: string
   /** 판정에 더 필요한 것(이것만 넣으면 판정이 나온다) */
   needs: string[]
+  /** D-1000 창업 3년 특례가 반년 안에 끝나 연구전담요원 기준이 늘어날 때 — on = 특례가 끝난 다음 날 · why = 오늘 '먼저 제안할 것' 의 왜 지금 */
+  soon?: { on: string; why: string }
+}
+
+/** D-1000 특례가 끝나는 날을 알리는 앞날 수(정책자금 문턱과 같은 반년) */
+export const LAB_STARTUP_SOON_DAYS = 180
+
+const isoDayOf = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+
+/**
+ * D-1000 창업 3년 특례(소기업 연구전담요원 2명)가 반년 안에 끝나는가 — 같은 인원 기준(requiredForLab)을 '3년 지남' 으로 다시 세어 늘어날 때만.
+ * 규모를 모르면 '소기업이면' 으로 센다(카드 · 모듈 한 줄이 이미 그렇게 말한다). 벤처 · 연구원 창업 · 중기업처럼 특례와 상관없으면 늘지 않아 없음.
+ */
+export function labStartupSoon(
+  form: Pick<AssessForm, 'establishedAt'>,
+  input: FeasibilityInput,
+  today: Date,
+  sizeSettled: boolean,
+  eligible: number | null,
+): { on: string; end: string; before: number; after: number; card: string; why: string } | null {
+  if (input.withinStartup3y !== true) return null
+  const end = startupYearsEnd(form.establishedAt)
+  if (!end) return null
+  const t = isoDayOf(today)
+  const days = Math.round((Date.parse(`${end}T00:00:00Z`) - Date.parse(`${t}T00:00:00Z`)) / 86_400_000)
+  // 특례가 끝난 다음 날이 반년 안일 때만(오늘이 마지막 날이어도 알린다)
+  if (days < 0 || days + 1 > LAB_STARTUP_SOON_DAYS) return null
+  const base: FeasibilityInput = sizeSettled ? input : { ...input, companySize: '소기업', sizeConfirmed: true }
+  const before = requiredForLab(base)
+  const after = requiredForLab({ ...base, withinStartup3y: false, businessMonths: Math.max(base.businessMonths, 37) })
+  if (after <= before) return null
+  const label = dayLabelFrom(end, t)
+  const short = eligible !== null && eligible >= before && eligible < after ? ` — 지금 인정 ${eligible}명으로는 모자라요` : ''
+  const nextDay = new Date(Date.parse(`${end}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10)
+  return {
+    on: nextDay,
+    end,
+    before,
+    after,
+    card: `${label}까지 창업 3년 — 그 뒤엔 ${sizeSettled ? '' : '소기업이면 '}연구전담요원 ${after}명(지금 ${before}명)${short}`,
+    why: `${label}까지 창업 3년 — 그 전에 연구소 볼 때`,
+  }
 }
 
 const TONE_OF: Record<FeasibilityResult['verdict'], LabTone> = {
@@ -271,14 +314,18 @@ export function labVerdictLine(form: AssessForm, result: FeasibilityResult, toda
     : `소기업이면 기업부설연구소는 연구전담요원 ${reqIfSmall}명 · 연구개발전담부서는 1명부터(중기업 5명)`
   const basis = [startupText, headcount].filter(Boolean).join(' — ')
 
+  // D-1000 창업 3년 특례가 반년 안에 끝나면 한 줄 — 후보자를 적었으면 지금 인정 인원으로 모자라는지도
+  const soon = labStartupSoon(form, input, today, sizeSettled, blank ? null : result.eligibleCount)
+  const soonPart = soon ? { soon: { on: soon.on, why: soon.why } } : {}
   if (blank) {
     // 후보자를 적기 전 — 판정 이름은 모듈과 같이 '추가 확인 필요', 무엇을 넣으면 되는지를 먼저 말한다
     return {
       tone: 'need',
       verdict: result.verdict,
       headline: `연구소 설립 — ${needs.slice(0, 2).join(' · ')}만 넣으면 바로 판정돼요`,
-      detail: basis,
+      detail: [basis, soon?.card ?? ''].filter(Boolean).join(' · '),
       needs,
+      ...soonPart,
     }
   }
   const count = `인정 가능 ${result.eligibleCount}명 · 추가 확인 ${result.reviewCount}명 · 필요 ${result.requiredResearchers}명`
@@ -287,8 +334,9 @@ export function labVerdictLine(form: AssessForm, result: FeasibilityResult, toda
     tone: TONE_OF[result.verdict],
     verdict: result.verdict,
     headline: `${result.verdict} — ${result.recommendedType} · ${count}`,
-    detail: [first, basis].filter(Boolean).join(' · '),
+    detail: [first, basis, soon?.card ?? ''].filter(Boolean).join(' · '),
     needs,
+    ...soonPart,
   }
 }
 

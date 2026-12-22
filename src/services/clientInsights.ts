@@ -684,6 +684,8 @@ const labInsight: Provider = ({ record, facts, today }) => {
       openPath: assessOpen,
       openLabel: '연구소 설립 가능성',
       action: '연구소 — 연구개발비가 있어 설립 검토',
+      // D-1000 창업 3년 특례가 반년 안에 끝나면 — 왜 지금(글은 모듈 한 줄과 같은 판정에서)
+      ...(fe.line.soon ? { soon: fe.line.soon } : {}),
     }
   }
   // D-618 연구소가 없고 붙여 둔 결과도 없으면 — 모듈의 설립 가능성 체크와 같은 규칙 · 같은 입력으로 판정한다.
@@ -701,6 +703,8 @@ const labInsight: Provider = ({ record, facts, today }) => {
     openPath: assessOpen,
     openLabel: '연구소 설립 가능성',
     action: line.tone === 'good' ? `연구소 — ${line.verdict}` : null,
+    // D-1000 창업 3년 특례가 반년 안에 끝나면 — 모듈 한 줄(labVerdictLine)이 정한 그대로
+    ...(line.soon ? { soon: line.soon } : {}),
   }
 }
 

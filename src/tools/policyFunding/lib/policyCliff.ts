@@ -13,6 +13,7 @@ import { runDiagnosis } from '../diagnosis'
 import { ceoAgeBand, yearsBand } from '../clientInput'
 import type { DiagnosisInput, DiagnosisResult, LikelihoodLevel } from '../types'
 import { ageOf, yearsInBusiness } from '../../shared/clientPrefill'
+import { dayLabelFrom } from '../../shared/dayLabel'
 
 /** 이 날 수 안에 넘는 문턱만 — 신청 · 심사에 한두 달이 걸려 반년 앞부터 알린다 */
 export const POLICY_CLIFF_DAYS = 180
@@ -54,13 +55,8 @@ function flipDay<T>(today: Date, band: (d: Date) => T): string {
   return ''
 }
 
-/** 날 표시 — 올해면 '3/15' · 다른 해면 '2027.3.15' */
-export function cliffDayLabel(on: string, today: string): string {
-  const m = DAY.exec(on)
-  if (!m) return on
-  const md = `${Number(m[2])}/${Number(m[3])}`
-  return today.slice(0, 4) === m[1] ? md : `${m[1]}.${Number(m[2])}.${Number(m[3])}`
-}
+/** 날 표시 — 올해면 '3/15' · 다른 해면 '2027.3.15'(연구소 특례 끝날과 같은 함수) */
+export const cliffDayLabel = dayLabelFrom
 
 const levelOf = (r: DiagnosisResult): LikelihoodLevel => r.likelihoodLevel ?? r.headline?.level ?? '보통'
 const trackNames = (r: DiagnosisResult) => (r.specialTracks ?? []).map((t) => t.name)
