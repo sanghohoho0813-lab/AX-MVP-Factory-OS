@@ -458,8 +458,11 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
     await page.waitForTimeout(1000)
     const back = plus(end, 1)
     const backTo = page.url()
-    await page.goto(BASE + '/tools/employment/dashboard', { waitUntil: 'networkidle' })
-    await page.waitForTimeout(1200)
+    await page.goto(BASE + '/tools/employment/dashboard?client=cli_hansol', { waitUntil: 'networkidle' })
+    await page.waitForTimeout(1500)
+    // '오늘 바로 해야 할 일' 은 접힌 채로 열린다 — 펼친다
+    await page.getByText('오늘 바로 해야 할 일').first().click().catch(() => {})
+    await page.waitForTimeout(500)
     const dash = ((await page.locator('main').innerText().catch(() => '')) || '').replace(/\s+/g, ' ')
     const i = dash.indexOf('최복직')
     check(`D-1001 원본 화면 대시보드 — 열흘 뒤 끝나는 육아휴직: '복직 예정' · '${back} 복직 — 그 뒤 6개월 계속 고용해야 나머지 절반을 받아요'`, dash.includes('복직 예정') && dash.includes(`${back} 복직 — 그 뒤 6개월 계속 고용해야 나머지 절반을 받아요`), i >= 0 ? dash.slice(Math.max(0, i - 120), i + 160) : dash.slice(0, 300))
