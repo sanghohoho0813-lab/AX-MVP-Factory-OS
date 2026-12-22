@@ -421,7 +421,7 @@ await ctx.close()
   await rows7.first().getByTestId('notice-sent').click()
   await p7.waitForTimeout(800)
   const rec8 = (await stored(p7)).find((c) => c.id === 'c_fin')
-  check("N18 D-994 [보냈어요] → 업체 기록 'done:2026-11-21' · 그 줄 빠짐 · 업무 상태는 그대로(완료)", rec8?.notices?.['done:2026-11-21'] === '2026-11-24' && (await sheet7.locator('[data-testid="notice-row"][data-kind="done"]').count()) === 0 && rec8?.services?.venture?.status === 'done', JSON.stringify({ notices: rec8?.notices }))
+  check("N18 D-994 [보냈어요] → 업체 기록 'done:2026-11-21@venture' · 그 줄 빠짐 · 업무 상태는 그대로(완료)", rec8?.notices?.['done:2026-11-21@venture'] === '2026-11-24' && (await sheet7.locator('[data-testid="notice-row"][data-kind="done"]').count()) === 0 && rec8?.services?.venture?.status === 'done', JSON.stringify({ notices: rec8?.notices }))
   await c7.close()
 }
 

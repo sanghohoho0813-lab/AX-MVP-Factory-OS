@@ -1272,12 +1272,12 @@ async function run() {
         const dRec = (services: Record<string, unknown>, notices: Record<string, string> = {}, status = 'active') => ({ ...claimRec([], notices), status, services: { ...rec.services, ...services } })
         const d1 = outboundNotices([dRec(svc('venture', '2026-11-21'))] as never, today).filter((n) => n.kind === 'done')
         check("K53 D-994 업무 완료(11/21) → '벤처인증 마무리 · 알려 드릴 때' · '맡겨 주신 벤처인증 일을 마무리했습니다' · 다음 대화를 여는 말 · 금액 · 영업자 0 · 종류 이름 '완료 안내'",
-          d1.length === 1 && d1[0].title === '벤처인증 마무리 · 알려 드릴 때' && d1[0].text.includes('맡겨 주신 벤처인증 일을 마무리했습니다.') && d1[0].text.includes('편하신 때 알려 주세요') && !/\d\s*(?:만|억)?\s*원/.test(d1[0].text) && !d1[0].text.includes('박영업') && d1[0].mark.type === 'notice' && d1[0].mark.id === 'done:2026-11-21' && NOTICE_KIND_WORD.done === '완료 안내',
+          d1.length === 1 && d1[0].title === '벤처인증 마무리 · 알려 드릴 때' && d1[0].text.includes('맡겨 주신 벤처인증 일을 마무리했습니다.') && d1[0].text.includes('편하신 때 알려 주세요') && !/\d\s*(?:만|억)?\s*원/.test(d1[0].text) && !d1[0].text.includes('박영업') && d1[0].mark.type === 'notice' && d1[0].mark.id === 'done:2026-11-21@venture' && NOTICE_KIND_WORD.done === '완료 안내',
           d1.map((n) => [n.title, n.text]))
         const two = outboundNotices([dRec({ ...svc('venture', '2026-11-18'), ...svc('policyFund', '2026-11-21') })] as never, today).filter((n) => n.kind === 'done')
         const after = outboundNotices([dRec({ ...svc('venture', '2026-11-18'), ...svc('policyFund', '2026-11-23') }, { 'done:2026-11-21': '2026-11-21' })] as never, today).filter((n) => n.kind === 'done')
         check("K53 D-994 같은 업체에서 둘 끝냄 → 한 줄('벤처인증 · 정책자금 마무리') · 보낸 뒤(done:11/21) 새로 끝낸 정책자금(11/23)만 다시 한 줄",
-          two.length === 1 && two[0].title === '벤처인증 · 정책자금 마무리 · 알려 드릴 때' && after.length === 1 && after[0].title === '정책자금 마무리 · 알려 드릴 때' && after[0].mark.type === 'notice' && after[0].mark.id === 'done:2026-11-23', [two.map((n) => n.title), after.map((n) => n.title)])
+          two.length === 1 && two[0].title === '벤처인증 · 정책자금 마무리 · 알려 드릴 때' && after.length === 1 && after[0].title === '정책자금 마무리 · 알려 드릴 때' && after[0].mark.type === 'notice' && after[0].mark.id === 'done:2026-11-23@policyFund', [two.map((n) => n.title), after.map((n) => n.title)])
         const none = [
           outboundNotices([dRec(svc('venture', '2026-11-21'), { 'done:2026-11-21': '2026-11-22' })] as never, today),
           outboundNotices([dRec(svc('venture', '2026-11-01'))] as never, today),
@@ -1286,12 +1286,21 @@ async function run() {
           outboundNotices([dRec(svc('venture', null))] as never, today),
         ].map((list) => list.filter((n) => n.kind === 'done').length)
         check('K53 D-994 띄우지 않는 것 — 이미 알림 · 끝낸 지 14일 넘음 · 계약 전 업체 · 진행 중 · 끝낸 날 모름', none.every((n) => n === 0), none)
+        // 독립 검토 반영 — 같은 날 나중에 끝낸 업무도 따로 · 다시 열었다 끝낸 업무도 새로 · 새 열쇠로 보낸 업무는 다시 안 뜸
+        const sameDay = outboundNotices([dRec({ ...svc('venture', '2026-11-21'), ...svc('policyFund', '2026-11-21') }, { 'done:2026-11-21@venture': '2026-11-21' })] as never, today).filter((n) => n.kind === 'done')
+        const both = outboundNotices([dRec({ ...svc('venture', '2026-11-21'), ...svc('policyFund', '2026-11-21') }, { 'done:2026-11-21@policyFund+venture': '2026-11-21' })] as never, today).filter((n) => n.kind === 'done')
+        check("K53 D-994 같은 날 오전 벤처를 알린 뒤 오후에 끝낸 정책자금 → '정책자금 마무리' 한 줄 · 둘 다 알렸으면 0",
+          sameDay.length === 1 && sameDay[0].title === '정책자금 마무리 · 알려 드릴 때' && sameDay[0].mark.type === 'notice' && sameDay[0].mark.id === 'done:2026-11-21@policyFund' && both.length === 0,
+          [sameDay.map((n) => [n.title, n.mark]), both.length])
         // 끝낸 뒤 '프로젝트 완료 후' 잔금을 받을 때라고 적었으면(11/22) 청구 안내 한 통만 — '맡겨 주신 일을 마무리해 잔금 …' 이 같은 말을 한다 · 끝내기 전에 채운 조건이면 완료 안내는 그대로
         const withClaim = outboundNotices([{ ...dRec(svc('venture', '2026-11-21')), fees: [done] }] as never, today)
         const earlierMet = outboundNotices([{ ...dRec(svc('venture', '2026-11-21')), fees: [{ ...done, conditionMetAt: '2026-11-10' }] }] as never, today)
         check("K53 D-994 같은 업무 끝으로 잔금 청구 안내가 뜨면 완료 안내는 따로 안 띄움(한 업체에 두 통 0) · 끝내기 전에 채운 조건이면 완료 안내 그대로",
           withClaim.filter((n) => n.kind === 'done').length === 0 && withClaim.some((n) => n.kind === 'fee' && n.text.includes('맡겨 주신 일을 마무리해')) && earlierMet.filter((n) => n.kind === 'done').length === 1,
           [withClaim.map((n) => n.kind + ':' + n.title), earlierMet.map((n) => n.kind + ':' + n.title)])
+        const received = outboundNotices([{ ...dRec(svc('venture', '2026-11-21')), fees: [{ ...done, receivedAt: '2026-11-23' }] }] as never, today).filter((n) => n.kind === 'done')
+        const otherWork = outboundNotices([{ ...dRec(svc('venture', '2026-11-21')), fees: [{ ...done, serviceKey: 'policyFund' }] }] as never, today).filter((n) => n.kind === 'done')
+        check('K53 D-994 청구 안내가 실제로 안 뜨는 돈(이미 받음) · 다른 업무에 걸린 잔금 때문에는 완료 안내를 숨기지 않음', received.length === 1 && otherWork.length === 1, [received.length, otherWork.length])
         check("K53 D-994 보낸 기록 'done:날짜' 는 업체 기록을 다시 읽어도 남는다(normalizeNotices — 빠지면 [보냈어요] 뒤에도 다시 뜬다)", normalizeNotices({ 'done:2026-11-21': '2026-11-22', 'fee:x': '2026-11-20', 'bad key': '2026-11-20' }).notices?.['done:2026-11-21'] === '2026-11-22' && !normalizeNotices({ 'bad key': '2026-11-20' }).notices)
       }
       // D-997 회신 부탁 — 업무를 '회신 대기' 로 둔 지 7일이 넘었으면 다시 여쭤볼 문구 한 줄(업체마다 · 보낸 뒤 7일 조용 · 60일 넘으면 확인함에서만)
@@ -1319,6 +1328,16 @@ async function run() {
           replies({ ...wRec(wsvc('venture', '2026-11-14')), docRequests: rec.docRequests }),
         ].map((l) => l.length)
         check('K53 D-997 띄우지 않는 것 — 6일째 · 60일 넘음 · 계약 전 업체 · 진행 중 · 기다린 날 모름 · 같은 날 서류 다시 부탁이 뜬 업체(한 업체에 보내 주세요 두 통 0)', none.every((n) => n === 0), none)
+        // 독립 검토 반영 — 7일 조용은 업체마다(다른 업무가 기준을 넘어도 이틀 만에 또 0) · 서류를 부탁 · 다시 부탁 · 다 받았다고 알린 지 7일 안 · 고객이 서류를 올린 지 7일 안이면 0
+        const twoDays = replies(wRec({ ...wsvc('venture', '2026-11-10'), ...wsvc('policyFund', '2026-11-16') }, { 'reply:2026-11-10': '2026-11-22' }))
+        const resent = replies({ ...wRec(wsvc('venture', '2026-11-10')), docRequests: [{ ...rec.docRequests[0], sentAt: '2026-11-01', resentAt: '2026-11-24' }] })
+        const closed = replies({ ...wRec(wsvc('venture', '2026-11-10')), docRequests: [{ ...rec.docRequests[0], sentAt: '2026-11-01', closedAt: '2026-11-23' }] })
+        const gotSent = replies(wRec(wsvc('venture', '2026-11-10'), { 'got:r1:2': '2026-11-22' }))
+        const uploaded = replies({ ...wRec(wsvc('venture', '2026-11-10')), docUploads: [{ id: 'u1', at: '2026-11-21T03:00:00.000Z', files: 1, placed: [], entered: [] }] })
+        const oldReply = replies(wRec(wsvc('venture', '2026-11-10'), { 'reply:2026-09-01': '2026-09-02' }))
+        check("K53 D-997 업체마다 7일 조용 · 서류 다시 부탁 · 요청 끝냄 · 받았다고 알림 · 고객이 올린 서류 7일 안이면 회신 부탁 0 · 이번 기다림 전의 옛 회신 부탁은 '다시' 가 아님",
+          twoDays.length === 0 && resent.length === 0 && closed.length === 0 && gotSent.length === 0 && uploaded.length === 0 && oldReply.length === 1 && oldReply[0].title === '벤처인증 회신 · 14일째 기다림',
+          [twoDays.length, resent.length, closed.length, gotSent.length, uploaded.length, oldReply.map((n) => n.title)])
         check("K53 D-997 보낸 기록 'reply:날짜' 는 업체 기록을 다시 읽어도 남는다", normalizeNotices({ 'reply:2026-11-14': '2026-11-20' }).notices?.['reply:2026-11-14'] === '2026-11-20')
       }
       const before = { fees: [sf], fundingApplications: apps([{ executedAmount: 30_000_000, executedAt: '2026-11-10' }]) }

@@ -302,7 +302,7 @@ function claimNotice(record: ClientOpsRecord, fee: ClientOpsRecord['fees'][numbe
       : fee.conditionKind === 'custom' && (fee.conditionText ?? '').trim()
         ? `말씀드린 조건(${(fee.conditionText ?? '').trim()})이 되어`
         : '말씀드린 조건이 되어'
-  const again = !!sentAt && DAY.test(sentAt)
+  const again = !!sentAt
   const title = again ? `${label}${money} · 청구한 지 ${daysBetween(sentAt as string, today)}일 · 입금 전` : `${label}${money} · 청구할 때`
   const ask = again
     ? `${friendlyDate(sentAt as string)} 청구드린 ${label}${money} 건이 아직 확인되지 않아 연락드립니다. 혹시 이미 보내셨다면 알려 주세요. 바로 확인해 보겠습니다.`
@@ -327,27 +327,44 @@ export const DONE_NOTICE_DAYS = 14
 
 /**
  * D-994 맡은 업무를 끝냈다고 알리기 — 업무 탭에서 '완료' 로 바꾼(이 기기 날짜) 업무가 14일 안에 있고 아직 안 알렸으면 한 줄.
- *   - 업체마다 한 줄 · 지난번 완료 안내를 보낸 뒤에 끝낸 업무만(열쇠 'done:<가장 늦게 끝낸 날>' — 보낸 날 이후 새로 끝내면 다시)
+ *   - 업체마다 한 줄 · 아직 알리지 않은 업무만(열쇠 'done:<가장 늦게 끝낸 날>@<업무+업무>' — 같은 날 나중에 끝낸 업무 · 다시 열었다 끝낸 업무도 새로)
  *   - 글은 한 일만 — '맡겨 주신 벤처인증 일을 마무리했습니다' · 결과를 따로 전했다고 쓰지 않는다 · 금액 · 수수료 · 판정 0
  *   - 다음 대화를 여는 말('결과와 앞으로 챙기실 것을 말씀드리고 싶은데 편하신 때') — 사후 관리 · 다음 제안의 첫 단추
  * 계약 전 업체는 띄우지 않는다(업무는 계약한 업체의 것) · 끝낸 뒤 '프로젝트 완료 후' 돈을 받을 때라고 적었으면 그 청구 안내가 같은 말을 하니 띄우지 않는다.
  */
 function doneNotice(record: ClientOpsRecord, today: string, sender: string): OutboundNotice | null {
   if (contractStageOf(record.status) === 'pre') return null
-  const sentDays = Object.keys(record.notices ?? {}).filter((k) => k.startsWith('done:')).map((k) => k.slice(5)).filter((d) => DAY.test(d))
-  const lastSent = sentDays.sort().at(-1) ?? ''
+  const notices = record.notices ?? {}
+  // 이미 알린 업무 — 'done:<날>@<업무+업무>'(그날 그 업무들) · 예전 열쇠 'done:<날>' 은 그날까지 끝낸 업무를 다 알린 것으로
+  const told = new Set<string>()
+  let toldUpTo = ''
+  for (const k of Object.keys(notices)) {
+    if (!k.startsWith('done:')) continue
+    const [day, list] = k.slice(5).split('@')
+    if (!DAY.test(day)) continue
+    if (list === undefined) toldUpTo = day > toldUpTo ? day : toldUpTo
+    else for (const key of list.split('+')) told.add(`${key}@${day}`)
+  }
+  const fees = record.fees ?? []
+  // '프로젝트 완료 후' 돈을 이 업무를 끝낸 뒤에 받을 때라고 적었고 그 청구 안내가 실제로 뜨거나(이미 보냈으면) — '맡겨 주신 일을 마무리해 …' 가 같은 말을 하니 이 업무는 빼고 알린다
+  const claimTold = (key: string, day: string) =>
+    fees.some((f) => {
+      if (f.conditionKind !== 'project_done' || !DAY.test(f.conditionMetAt ?? '') || (f.conditionMetAt ?? '') < day) return false
+      if (f.serviceKey && f.serviceKey !== key) return false
+      const sent = notices[`fee:${f.id}`] ?? ''
+      return claimNotice(record, f, today, '') !== null || (DAY.test(sent) && sent >= day)
+    })
   const done = Object.entries(record.services ?? {})
     .filter(([, v]) => !!v && v.status === 'done' && !!v.completedAt)
     .map(([key, v]) => ({ key, day: localDateOf(v.completedAt ?? null) }))
-    .filter((x) => DAY.test(x.day) && x.day <= today && daysBetween(x.day, today) <= DONE_NOTICE_DAYS && (!lastSent || x.day > lastSent))
-    .sort((a, b) => a.day.localeCompare(b.day))
+    .filter((x) => DAY.test(x.day) && x.day <= today && daysBetween(x.day, today) <= DONE_NOTICE_DAYS && !told.has(`${x.key}@${x.day}`) && !(toldUpTo && x.day <= toldUpTo) && !claimTold(x.key, x.day))
+    .sort((a, b) => a.day.localeCompare(b.day) || a.key.localeCompare(b.key))
   if (!done.length) return null
-  // '프로젝트 완료 후' 돈을 이 업무들을 끝낸 뒤에 받을 때라고 적었으면 그 청구 안내가 '맡겨 주신 일을 마무리해 …' 로 같은 말을 한다 — 한 업체에 두 통 보내지 않게
-  const claimSays = (record.fees ?? []).some((f) => f.conditionKind === 'project_done' && DAY.test(f.conditionMetAt ?? '') && (f.conditionMetAt ?? '') >= done[0].day)
-  if (claimSays) return null
   const latest = done[done.length - 1].day
-  const id = `done:${latest}`
-  if (record.notices?.[id]) return null
+  // 같은 날 나중에 끝낸 업무도 따로 알리게 — 열쇠에 업무를 담는다(너무 길면 예전 꼴 — 그날까지 다 알린 것으로)
+  const listed = `done:${latest}@${done.map((x) => x.key).join('+')}`
+  const id = listed.length <= 125 ? listed : `done:${latest}`
+  if (notices[id]) return null
   const names = [...new Set(done.map((x) => SERVICES.find((m) => m.key === x.key)?.shortLabel ?? '').filter(Boolean))].slice(0, 3)
   const what = names.length ? names.join(' · ') : '맡겨 주신'
   return {
@@ -383,10 +400,21 @@ function replyNotice(record: ClientOpsRecord, today: string, sender: string): Ou
     .filter((x) => DAY.test(x.day) && x.day <= today && daysBetween(x.day, today) >= WAITING_TOO_LONG_DAYS && daysBetween(x.day, today) <= REPLY_STALE_DAYS)
     .sort((a, b) => a.day.localeCompare(b.day))
   if (!waiting.length) return null
+  const notices = record.notices ?? {}
+  const recent = (d: string) => DAY.test(d) && d <= today && daysBetween(d, today) < FEE_QUIET_DAYS
+  // 서류를 부탁 · 다시 부탁했거나 받았다고 알렸거나 고객이 서류를 올린 지 7일 안이면 — 그 연락에 맡긴다('다 받았습니다' 바로 뒤 '아직 못 받아' 0)
+  const docTouched =
+    (record.docRequests ?? []).some((r) => recent(r.resentAt ?? r.sentAt ?? '') || recent(r.closedAt ?? '')) ||
+    Object.entries(notices).some(([k, v]) => k.startsWith('got:') && recent(v)) ||
+    (record.docUploads ?? []).some((u) => { const d = localDateOf(u.at ?? null); return recent(d) && d >= waiting[0].day })
+  if (docTouched) return null
+  // 7일 조용은 업체마다 — 가장 최근에 보낸 회신 부탁부터(업무가 하나 더 기준을 넘어도 이틀 만에 또 띄우지 않는다)
+  const lastSent = Object.entries(notices).filter(([k, v]) => k.startsWith('reply:') && DAY.test(v)).map(([, v]) => v).sort().at(-1) ?? ''
+  if (lastSent && daysBetween(lastSent, today) < FEE_QUIET_DAYS) return null
   const latest = waiting[waiting.length - 1].day
   const id = `reply:${latest}`
-  const sentAt = record.notices?.[id]
-  if (sentAt && DAY.test(sentAt) && daysBetween(sentAt, today) < FEE_QUIET_DAYS) return null
+  // 이번에 기다리기 시작한 뒤에 보낸 회신 부탁이 있으면 '다시 여쭤본'
+  const sentAt = lastSent && lastSent >= waiting[0].day ? lastSent : ''
   const names = [...new Set(waiting.map((x) => SERVICES.find((m) => m.key === x.key)?.shortLabel ?? '').filter(Boolean))].slice(0, 3)
   const what = names.length ? `${names.join(' · ')} 진행을 위해` : '진행을 위해'
   const waited = daysBetween(waiting[0].day, today)
