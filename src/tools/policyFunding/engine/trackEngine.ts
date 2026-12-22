@@ -92,7 +92,8 @@ function evalSignal(key: string, p: Profile): { hit: boolean; reason?: string } 
   }
 }
 
-export function detectSpecialTracks(profile: Profile): SpecialTrackCandidate[] {
+/** limit — 화면에 보이는 후보 수(기본 5) · D-999 문턱 견주기는 자르기 전 전체(Infinity)를 본다 */
+export function detectSpecialTracks(profile: Profile, limit = 5): SpecialTrackCandidate[] {
   const out: SpecialTrackCandidate[] = [];
 
   const sb = smallBizStatus(profile);
@@ -172,10 +173,10 @@ export function detectSpecialTracks(profile: Profile): SpecialTrackCandidate[] {
     });
   }
 
-  // 높음 먼저, 최대 5개
+  // 높음 먼저, 최대 5개(limit)
   return out
     .sort((a, b) => (a.level === b.level ? 0 : a.level === "높음" ? -1 : 1))
-    .slice(0, 5);
+    .slice(0, limit);
 }
 
 export function trackCount(): number {

@@ -493,16 +493,21 @@ const withCretop = (r: ClientOpsRecord): ClientOpsRecord => ({
       // 2월 29일 설립 — 평년에는 3월 1일에 꽉 찬 해(카드가 업력을 세는 셈 그대로)
       const leap = policyCliff(inp, base, { establishedAt: '2020-02-29', representativeBirth: '' }, T)
       check("D-999 2/29 설립 → 7년 문턱은 2027.3.1(다른 해면 해까지 적음)", !!leap && leap.on === '2027-03-01' && cliffDayLabel('2027-03-01', T) === '2027.3.1' && cliffDayLabel('2026-12-30', T) === '12/30', JSON.stringify(leap?.on))
-      // 업력 1~3년 + 청년 대표 → 3년이 되면 청년창업이 빠진다
+      // 업력 1~3년 + 청년 대표 → 3년이 되면 청년창업은 가점만 잃어 순위가 밀릴 뿐 7년까지 여전히 후보 — '빠진다' 고 하지 않는다(독립 검토 P1)
       const young = { ...SAMPLE_INPUT, years: '1~3년' as const, ceoAge: '만 39세 이하' as const }
       const c3 = policyCliff(young, runDiagnosis(young), { establishedAt: '2024-01-20', representativeBirth: '1995-05-05' }, T)
-      check("D-999 업력 3년 문턱 — 청년창업 후보가 빠짐", !!c3 && c3.on === '2027-01-20' && c3.what === '업력 3년' && c3.lost.includes('청년창업'), JSON.stringify(c3))
-      // 대표 만 40세 — 그 칸만 바꿔 돌려 달라지는 것이 없으면 알리지 않는다(헛알림 0)
+      check("D-999 업력 3년 문턱 — 순위만 밀리는 청년창업은 '빠짐' 에 넣지 않음(자격 목록 전체로 견줌)", !(c3?.lost ?? []).includes('청년창업'), JSON.stringify(c3))
+      // 대표 만 40세 — 그 칸만 바꿔 돌려 달라지는 것이 없으면 알리지 않는다(헛알림 0) · 글에 날짜 없음(생년월일을 되짚지 못하게)
       const mid = { ...SAMPLE_INPUT, years: '3~7년' as const, ceoAge: '만 39세 이하' as const }
       const age40 = policyCliff(mid, runDiagnosis(mid), { establishedAt: '2022-06-01', representativeBirth: '1987-01-10' }, T)
       const age40young = policyCliff(young, runDiagnosis(young), { establishedAt: '2025-06-01', representativeBirth: '1987-01-10' }, T)
-      check("D-999 대표 만 40세 — 같은 진단이 그대로면 없음 · 청년창업이 빠지면 '대표님 만 40세'",
-        age40 === null && !!age40young && age40young.on === '2027-01-10' && age40young.what === '대표님 만 40세' && age40young.lost.includes('청년창업'), JSON.stringify([age40, age40young]))
+      check("D-999 대표 만 40세 — 같은 진단이 그대로면 없음 · 청년창업이 빠지면 '반년 안에 대표님 만 40세 — 그 뒤엔 청년창업 후보에서 빠져요'(날짜 0)",
+        age40 === null && !!age40young && age40young.on === '2027-01-10' && age40young.what === '대표님 만 40세' && age40young.lost.includes('청년창업')
+        && age40young.card === '반년 안에 대표님 만 40세 — 그 뒤엔 청년창업 후보에서 빠져요' && !/\d+\/\d+|\d{4}\./.test(age40young.card + age40young.why), JSON.stringify([age40, age40young]))
+      // 저장된 진단 답이 그 칸을 붙들고 있으면(날이 지나도 카드가 그대로) 말하지 않는다
+      check('D-999 live — 업력 칸이 저장된 답에 붙들려 있으면 업력 문턱 없음 · 나이 칸이면 나이 문턱 없음',
+        policyCliff(inp, base, { establishedAt: '2020-02-15', representativeBirth: '' }, T, { years: false }) === null
+        && policyCliff(young, runDiagnosis(young), { establishedAt: '2025-06-01', representativeBirth: '1987-01-10' }, T, { age: false }) === null)
     }
     const sWait = pitchStateOf(givenAt('2026-12-15'), chipsNow, [todo({ dueDate: '2026-12-18' })], '2026-12-16')
     check("D-974 뽑았고 확인 날이 아직 — 'waiting' · '12/15 진단서 요약 복사 — 12/18 에 전달 · 반응 확인'('드림' 이라고 쓰지 않는다) · 오늘 줄에서 내린다", sWait.stage === 'waiting' && sWait.text === '12/15 진단서 요약 복사 — 12/18 에 전달 · 반응 확인' && !pitchActionable(sWait.stage) && sWait.follow?.id === 't1' && !sWait.checked && pitchStateOf(givenAt('2026-12-15', undefined, 'print'), chipsNow, [todo({ dueDate: '2026-12-18' })], '2026-12-16').text === '12/15 진단서 인쇄 — 12/18 에 전달 · 반응 확인', sWait.text)

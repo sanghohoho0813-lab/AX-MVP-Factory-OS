@@ -22,7 +22,7 @@ import { certInsightOf } from '../certification/integration/certInsight'
 import { matchesFor, type GrantNotice } from './grants/grantMatch'
 import { credentialsOf, profileOfRecord, missingForMatch } from './grants/grantProfile'
 import { grantWhatIfs, whatIfLine } from './grants/grantWhatIf'
-import { runDiagnosis } from '../tools/policyFunding/diagnosis'
+import { DEFAULT_INPUT as DEFAULT_POLICY_INPUT, runDiagnosis } from '../tools/policyFunding/diagnosis'
 import { policyInputFromFacts } from '../tools/policyFunding/clientInput'
 import { prefillPolicyInput, savedPolicyFor } from '../tools/policyFunding/lib/clientSaved'
 import { policyCliff } from '../tools/policyFunding/lib/policyCliff'
@@ -172,7 +172,9 @@ const policyInsight: Provider = ({ record, facts, today }) => {
   const ask = tone === 'good' || tone === 'maybe' ? policyApplyAsk(r.documentChecks ?? [], ev.want) : null
   const askText = ask ? policyApplyMessage(record, ask, r.topAgency) : ''
   // D-999 곧 넘는 문턱(업력 1 · 3 · 7년 · 대표 만 40세) — 판정이 났을 때만 · 같은 진단을 그 칸만 바꿔 다시 돌려 빠지는 후보가 있을 때만
-  const cliff = tone === 'good' || tone === 'maybe' ? policyCliff(inp, r, facts, today) : null
+  // 저장된 진단 답이 업력 · 대표 나이 칸을 붙들고 있으면(기본값이 아니거나 사람이 고침) 날이 지나도 카드가 그대로 — 그 문턱은 말하지 않는다
+  const live = saved ? { years: saved.input.years === DEFAULT_POLICY_INPUT.years && !saved.touched.has('years'), age: (saved.input.ceoAge ?? '미확인') === '미확인' && !saved.touched.has('ceoAge') } : {}
+  const cliff = tone === 'good' || tone === 'maybe' ? policyCliff(inp, r, facts, today, live) : null
   return {
     key: 'policy-funding',
     label: '정책자금',
@@ -679,13 +681,14 @@ const labInsight: Provider = ({ record, facts, today }) => {
       label: '연구소',
       tone: 'maybe',
       headline: `연구개발비를 쓰는데(${amt}${pct ? ` · ${pct}` : ''}) 연구소가 없어요 — 연구소(전담부서)를 만들면 연구 · 인력개발비 세액공제 대상`,
-      detail: '연구 인력(학위 · 경력)과 독립된 연구 공간이 있으면 인정받을 수 있어요 · 세액공제는 인정 뒤 쓴 연구개발비부터(★ 세무사)',
+      // D-1000 창업 3년 특례가 반년 안에 끝나면 그 근거 한 줄도(오늘 줄 왜 지금과 같은 판정에서)
+      detail: ['연구 인력(학위 · 경력)과 독립된 연구 공간이 있으면 인정받을 수 있어요 · 세액공제는 인정 뒤 쓴 연구개발비부터(★ 세무사)', fe.line.soon?.card ?? ''].filter(Boolean).join(' · '),
       missing: ['연구 인력(학위 · 경력)', '연구 공간'],
       openPath: assessOpen,
       openLabel: '연구소 설립 가능성',
       action: '연구소 — 연구개발비가 있어 설립 검토',
       // D-1000 창업 3년 특례가 반년 안에 끝나면 — 왜 지금(글은 모듈 한 줄과 같은 판정에서)
-      ...(fe.line.soon ? { soon: fe.line.soon } : {}),
+      ...(fe.line.soon ? { soon: { on: fe.line.soon.on, why: fe.line.soon.why } } : {}),
     }
   }
   // D-618 연구소가 없고 붙여 둔 결과도 없으면 — 모듈의 설립 가능성 체크와 같은 규칙 · 같은 입력으로 판정한다.
@@ -703,8 +706,8 @@ const labInsight: Provider = ({ record, facts, today }) => {
     openPath: assessOpen,
     openLabel: '연구소 설립 가능성',
     action: line.tone === 'good' ? `연구소 — ${line.verdict}` : null,
-    // D-1000 창업 3년 특례가 반년 안에 끝나면 — 모듈 한 줄(labVerdictLine)이 정한 그대로
-    ...(line.soon ? { soon: line.soon } : {}),
+    // D-1000 창업 3년 특례가 반년 안에 끝나면 — 모듈 한 줄(labVerdictLine)이 정한 그대로(글은 이미 detail 에)
+    ...(line.soon ? { soon: { on: line.soon.on, why: line.soon.why } } : {}),
   }
 }
 

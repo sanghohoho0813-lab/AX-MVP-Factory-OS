@@ -569,6 +569,14 @@ export function assessHeadlineFor(input: DiagnosisInput): HeadlineAssessment {
   return headlineOf(buildProfile(input));
 }
 
+/**
+ * D-999 이 입력으로 자격이 되는 세부 자금 후보 이름 전부 — 화면 목록(높음 먼저 · 5개)으로 자르기 전.
+ * '곧 넘는 문턱' 이 순위만 밀린 후보를 '빠진다' 고 말하지 않게 견주는 쪽은 이 목록을 본다.
+ */
+export function eligibleTrackNames(rawInput: DiagnosisInput): string[] {
+  return detectSpecialTracks(buildProfile(normalizeInput(rawInput)), Infinity).map((t) => t.name);
+}
+
 // ── 오케스트레이션 ──
 export function runKnowledgeDiagnosis(rawInput: DiagnosisInput): DiagnosisResult {
   const input = normalizeInput(rawInput);
