@@ -457,11 +457,15 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
     await page.getByRole('button', { name: '직원 저장' }).click()
     await page.waitForTimeout(1000)
     const back = plus(end, 1)
-    await empApp.getByRole('button', { name: /대시보드/ }).first().click().catch(() => {})
-    await page.waitForTimeout(800)
-    const dash = ((await empApp.innerText().catch(() => '')) || '').replace(/\s+/g, ' ')
+    const backTo = page.url()
+    await page.goto(BASE + '/tools/employment/dashboard', { waitUntil: 'networkidle' })
+    await page.waitForTimeout(1200)
+    const dash = ((await page.locator('main').innerText().catch(() => '')) || '').replace(/\s+/g, ' ')
     const i = dash.indexOf('최복직')
     check(`D-1001 원본 화면 대시보드 — 열흘 뒤 끝나는 육아휴직: '복직 예정' · '${back} 복직 — 그 뒤 6개월 계속 고용해야 나머지 절반을 받아요'`, dash.includes('복직 예정') && dash.includes(`${back} 복직 — 그 뒤 6개월 계속 고용해야 나머지 절반을 받아요`), i >= 0 ? dash.slice(Math.max(0, i - 120), i + 160) : dash.slice(0, 300))
+    // 아래 시험이 쓰던 화면으로 돌아간다
+    await page.goto(backTo, { waitUntil: 'networkidle' })
+    await page.waitForTimeout(1200)
   }
 
   // 내부 보고서 — 이름의 태그가 글자로만
