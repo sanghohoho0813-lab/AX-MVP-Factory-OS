@@ -203,6 +203,11 @@ check('ANN-05 함께 한 기록 = 숫자만(보낸 보고서 5편 · 열어 보�
 check('ANN-06 다음 1년 검토 — 먼저 제안할 것 3개까지 · 모두 꺼진 채(직원이 켜야 나감) · 금액 0 · 출처 = 판정 열쇠', (annSec('review')?.lines.length ?? 0) === 3 && annSec('review')!.lines.every((l) => !l.on && !/만원|억|원\b/.test(l.text) && l.source?.type === 'insight') && annSec('review')!.lines[0].text.startsWith('고용지원금'))
 check('ANN-07 발행 모양 — 꺼진 검토 줄 · 빈 "남은 것" 칸은 안 나감', !JSON.stringify(draftPayload(ann).sections).includes('함께 검토해 볼 만해요') && !draftPayload(ann).sections.some((x) => x.key === 'limits'))
 check('ANN-08 제목 · 요약 — 해까지 쓴 기간 · 자금은 건수만(합계 0)', ann.title === '연간 보고 (2026.3/15 ~ 2026.11/27)' && ann.summary.includes('확보한 자금 2건') && !/만원/.test(ann.summary), [ann.title, ann.summary])
+// D-1004 곧 넘는 문턱이 있는 검토 줄 — 그 날을 넣은 글 · 여전히 꺼진 채 · 없는 줄은 예전 글 그대로
+const annSoon = buildReportDraft({ record: yearRec, today, kind: 'annual', period: draftPeriod('contract', yearRec, today), docs, updates, picks: [{ key: 'policy-funding', label: '정책자금', soon: '2027.2.15 업력 7년이 되기 전에' }, { key: 'lab', label: '기업부설연구소' }, { key: 'x', label: '셋째', soon: '  ' }] })
+const soonLines = (annSoon.sections.find((x) => x.key === 'review')?.lines ?? []).map((l) => `${l.on ? 'on' : 'off'}:${l.text}`)
+check('ANN-10 D-1004 검토 줄에 곧 넘는 문턱 — "정책자금 — 2027.2.15 업력 7년이 되기 전에 함께 검토해 볼 만해요" · 꺼진 채 · 없거나 빈 글이면 예전 글',
+  soonLines.join('|') === 'off:정책자금 — 2027.2.15 업력 7년이 되기 전에 함께 검토해 볼 만해요|off:기업부설연구소 — 함께 검토해 볼 만해요|off:셋째 — 함께 검토해 볼 만해요', soonLines)
 check('ANN-09 수수료 · 메모 · 내부 글은 연간에도 0', !JSON.stringify(draftPayload(ann)).includes('300만원') && !JSON.stringify(draftPayload(ann)).includes('채무'))
 const mon = buildReportDraft({ record: rec, today: '2026-12-03', kind: 'monthly', period: draftPeriod('last_month', rec, '2026-12-03'), docs, updates })
 check('MON-05 지난달 월간 보고 — 이름은 그 달(11월 월간 보고) · 경과 보고와 같은 칸', mon.title === '11월 월간 보고' && mon.sections.map((x) => x.key).join(',').startsWith('now,done') && mon.periodEnd === '2026-11-30', [mon.title, mon.periodEnd])

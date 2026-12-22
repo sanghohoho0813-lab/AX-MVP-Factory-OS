@@ -209,8 +209,9 @@ export function buildReportDraft(input: {
   period: { from: string; to: string }
   docs?: readonly PortalDocLite[]
   updates?: readonly PortalUpdateLite[]
-  /** 연간 — '다음 1년 검토해 볼 것'(맞춤 추천 '먼저 제안할 것' 과 같은 판정 · 부르는 쪽이 계산해 넘긴다) */
-  picks?: readonly { key: string; label: string }[]
+  /** 연간 — '다음 1년 검토해 볼 것'(맞춤 추천 '먼저 제안할 것' 과 같은 판정 · 부르는 쪽이 계산해 넘긴다)
+   *  soon = D-1004 곧 넘는 문턱의 고객용 글('2027.2.15 업력 7년이 되기 전에' — 카드 `Insight.soon.customer` 그대로 · 없으면 예전 글) */
+  picks?: readonly { key: string; label: string; soon?: string }[]
   /** 연간 — 이 기간에 이 업체와 주고받은 것(보낸 보고서 · 그중 열어 본 것) */
   history?: { reports: number; reportsSeen: number }
 }): ReportDraft {
@@ -298,7 +299,7 @@ export function buildReportDraft(input: {
     const rec: DraftLine[] = []
     if (input.history && input.history.reports > 0) rec.push(line(`보내 드린 보고서 ${input.history.reports}편${input.history.reportsSeen ? ` · 열어 보신 것 ${input.history.reportsSeen}편` : ''}`, { source: { type: 'history', id: 'reports' } }))
     if (verified > 0) rec.push(line(`확인을 마친 자료 ${verified}개`, { source: { type: 'history', id: 'documents' } }))
-    const review = (input.picks ?? []).slice(0, 3).map((p) => line(`${p.label} — 함께 검토해 볼 만해요`, { on: false, source: { type: 'insight', id: p.key } }))
+    const review = (input.picks ?? []).slice(0, 3).map((p) => line(`${p.label} — ${p.soon?.trim() ? `${p.soon.trim()} ` : ''}함께 검토해 볼 만해요`, { on: false, source: { type: 'insight', id: p.key } }))
     add('done', '함께 한 일', done, true)
     add('now', '지금 진행 중', now)
     add('money', '확보한 자금', money)

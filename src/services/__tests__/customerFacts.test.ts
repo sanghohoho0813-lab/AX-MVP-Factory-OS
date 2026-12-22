@@ -508,6 +508,14 @@ const withCretop = (r: ClientOpsRecord): ClientOpsRecord => ({
       check('D-999 live — 업력 칸이 저장된 답에 붙들려 있으면 업력 문턱 없음 · 나이 칸이면 나이 문턱 없음',
         policyCliff(inp, base, { establishedAt: '2020-02-15', representativeBirth: '' }, T, { years: false }) === null
         && policyCliff(young, runDiagnosis(young), { establishedAt: '2025-06-01', representativeBirth: '1987-01-10' }, T, { age: false }) === null)
+      // D-1004 고객에게 가는 글(연간 보고) — 업력 문턱은 해까지 쓴 날 · 후보 이름 0 · 대표 나이 문턱은 '' (다른 계정이 생년월일을 되짚지 못하게)
+      check("D-1004 고객용 글 — 업력 '2027.2.15 업력 7년이 되기 전에'(올해여도 해까지 · 후보 이름 0) · 대표 나이만 있으면 ''",
+        c7?.customer === '2027.2.15 업력 7년이 되기 전에' && near?.customer === '2026.12.30 업력 7년이 되기 전에' && age40young?.customer === '', JSON.stringify([c7?.customer, near?.customer, age40young?.customer]))
+      // 청년 대표 · 업력 3~7년 — 대표 나이 문턱(1/10)은 이 구간 진단을 바꾸지 않아 없음 · 업력 문턱의 고객용 글이 남는다
+      const midYoung = { ...SAMPLE_INPUT, years: '3~7년' as const, ceoAge: '만 39세 이하' as const }
+      const both = policyCliff(midYoung, runDiagnosis(midYoung), { establishedAt: '2020-03-01', representativeBirth: '1987-01-10' }, T)
+      check("D-1004 청년 대표 · 업력 7년 문턱 — 고객용 글 '2027.3.1 업력 7년이 되기 전에'(나이 · 생년월일 0)",
+        both?.what === '업력 7년' && both.customer === '2027.3.1 업력 7년이 되기 전에', JSON.stringify(both))
     }
     {
       // D-1002 제안 · 확인을 마친 업체도 곧 넘는 문턱이 두 달 안이면 다시 줄에(맨 앞 'fresh') — 진단서가 그 두 달 창 전에 나갔을 때만(문턱 하나에 한 번) · 두 달 넘으면 그대로 · 확인 날을 기다리는 곳은 그대로
@@ -622,6 +630,7 @@ const withCretop = (r: ClientOpsRecord): ClientOpsRecord => ({
     check("D-999 정책자금 카드 — 7년 문턱이 55일 뒤면 detail 에 '그 뒤엔 … 후보에서 빠져요' · soon · 칩에도 같은 값 · 멀면 없음",
       !!pfS && /2027\.2\.15 업력 7년 — 그 뒤엔 .+ 후보에서 빠져요/.test(pfS.detail) && pfS.soon?.on === '2027-02-15' && /그 전에 .+ 볼 때$/.test(pfS.soon?.why ?? '')
       && chipS?.soon?.why === pfS.soon?.why && !!pfFar && !pfFar.soon && !/업력 7년/.test(pfFar.detail), JSON.stringify([pfS?.tone, pfS?.detail, pfS?.soon, chipS]))
+    check("D-1004 카드 soon 에 고객용 글 — '2027.2.15 업력 7년이 되기 전에'(연간 보고 다음 1년 검토 줄이 이 글을 쓴다)", pfS?.soon?.customer === '2027.2.15 업력 7년이 되기 전에', JSON.stringify(pfS?.soon))
   }
   // D-215: 명부 진단 뒤에 회차 일정을 붙여도 고용지원금 카드는 명부 판정을 보여 준다
   const rosterTr = { id: 'tr1', toolKey: 'employment', title: '고용지원금 명부 진단', verdict: 'candidates', verdictLabel: '후보 지원금 2건', summary: '고용지원금 명부 진단\n· 청년 1명', data: { tab: 'roster', subsidyTotal: 12_000_000 }, deadlines: [], createdAt: '2026-10-01T00:00:00Z', publishedUpdateId: null }

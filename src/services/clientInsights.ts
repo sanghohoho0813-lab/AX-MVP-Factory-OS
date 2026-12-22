@@ -67,8 +67,9 @@ export interface Insight {
   last?: { label: string; at: string }
   /** D-313: 판정이 난 모듈의 '아직 받을 서류' 카톡 문구(정책자금 신청 서류) — 받을 것이 없으면 없음 */
   request?: { label: string; title: string; description: string; text: string; count: number }
-  /** D-999 곧 넘는 문턱 — 그날 뒤 같은 진단에서 후보가 빠질 때만(정책자금 업력 · 대표 나이). 오늘 '먼저 제안할 것' 의 왜 지금 */
-  soon?: { on: string; why: string }
+  /** D-999 곧 넘는 문턱 — 그날 뒤 같은 진단에서 후보가 빠질 때만(정책자금 업력 · 대표 나이). 오늘 '먼저 제안할 것' 의 왜 지금 ·
+   *  customer = 고객에게 가는 글(D-1004 연간 보고 — 업력 · 창업 3년 특례만 · 대표 나이는 '') */
+  soon?: { on: string; why: string; customer?: string }
 }
 
 /** 원 → '1,440만원' · 1억 이상은 '1.2억원' */
@@ -197,7 +198,7 @@ const policyInsight: Provider = ({ record, facts, today }) => {
     openPath: open,
     openLabel: '정책자금 진단 열기',
     action: tone === 'good' || tone === 'maybe' ? `정책자금 상담 — ${r.topAgency} 쪽으로 준비` : null,
-    ...(cliff ? { soon: { on: cliff.on, why: cliff.why } } : {}),
+    ...(cliff ? { soon: { on: cliff.on, why: cliff.why, customer: cliff.customer } } : {}),
     ...(ask && askText
       ? {
           request: {
@@ -688,7 +689,7 @@ const labInsight: Provider = ({ record, facts, today }) => {
       openLabel: '연구소 설립 가능성',
       action: '연구소 — 연구개발비가 있어 설립 검토',
       // D-1000 창업 3년 특례가 반년 안에 끝나면 — 왜 지금(글은 모듈 한 줄과 같은 판정에서)
-      ...(fe.line.soon ? { soon: { on: fe.line.soon.on, why: fe.line.soon.why } } : {}),
+      ...(fe.line.soon ? { soon: { on: fe.line.soon.on, why: fe.line.soon.why, customer: fe.line.soon.customer } } : {}),
     }
   }
   // D-618 연구소가 없고 붙여 둔 결과도 없으면 — 모듈의 설립 가능성 체크와 같은 규칙 · 같은 입력으로 판정한다.
@@ -707,7 +708,7 @@ const labInsight: Provider = ({ record, facts, today }) => {
     openLabel: '연구소 설립 가능성',
     action: line.tone === 'good' ? `연구소 — ${line.verdict}` : null,
     // D-1000 창업 3년 특례가 반년 안에 끝나면 — 모듈 한 줄(labVerdictLine)이 정한 그대로(글은 이미 detail 에)
-    ...(line.soon ? { soon: { on: line.soon.on, why: line.soon.why } } : {}),
+    ...(line.soon ? { soon: { on: line.soon.on, why: line.soon.why, customer: line.soon.customer } } : {}),
   }
 }
 

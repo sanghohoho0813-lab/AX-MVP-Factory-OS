@@ -609,6 +609,9 @@ check('혜택 문장 조합은 표 순서 유지', composed.split('\n').length =
       s3.detail.includes('6/10까지 창업 3년 — 그 뒤엔 연구전담요원 3명(지금 2명)') && s3.soon?.on === '2027-06-11' && s3.soon?.why === '6/10까지 창업 3년 — 그 전에 연구소 볼 때', JSON.stringify(s3))
     const s1 = labVerdictLine(f1, assessFeasibility(assessInputOf(f1, T1)), T1)
     check("D-1000 규모를 모르면 '소기업이면 연구전담요원 3명(지금 2명)' · 왜 지금에도 '소기업이면'", s1.detail.includes('그 뒤엔 소기업이면 연구전담요원 3명(지금 2명)') && s1.soon?.why === '6/10까지 창업 3년 — 소기업이면 그 전에 연구소 볼 때', JSON.stringify(s1.soon))
+    // D-1004 고객에게 가는 글 — 특례가 끝나는 날만(해까지) · 인원 숫자 · '소기업이면' 짐작 0
+    check("D-1004 연구소 고객용 글 '창업 3년 특례가 2027.6.10에 끝나기 전에' — 규모를 알든 모르든 같은 글 · 숫자 0",
+      s3.soon?.customer === '창업 3년 특례가 2027.6.10에 끝나기 전에' && s1.soon?.customer === s3.soon?.customer && !/명|소기업/.test(s3.soon?.customer ?? ''), JSON.stringify([s3.soon?.customer, s1.soon?.customer]))
     const no = { ...answered, isExcludedIndustry: true }
     const rNo = assessFeasibility(assessInputOf(no, T1))
     check(`D-1000 판정이 '현재 진행 비추천'(제외 업종)이면 특례 끝날을 말하지 않음 — ${rNo.verdict}`, rNo.verdict !== '현재 진행 비추천' || (!labVerdictLine(no, rNo, T1).soon && !labVerdictLine(no, rNo, T1).detail.includes('창업 3년 — 그 뒤엔')), rNo.verdict)

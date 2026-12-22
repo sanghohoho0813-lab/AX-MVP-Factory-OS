@@ -16,7 +16,7 @@ import { eligibleTrackNames } from '../engine/knowledgeEngine'
 import { ceoAgeBand, yearsBand } from '../clientInput'
 import type { DiagnosisInput, DiagnosisResult, LikelihoodLevel } from '../types'
 import { ageOf, yearsInBusiness } from '../../shared/clientPrefill'
-import { dayLabelFrom } from '../../shared/dayLabel'
+import { dayLabelFrom, fullDayLabel } from '../../shared/dayLabel'
 
 /** 이 날 수 안에 넘는 문턱만 — 신청 · 심사에 한두 달이 걸려 반년 앞부터 알린다 */
 export const POLICY_CLIFF_DAYS = 180
@@ -34,6 +34,12 @@ export interface PolicyCliff {
   card: string
   /** 오늘 '먼저 제안할 것' 의 왜 지금 — '3/15 업력 7년 — 그 전에 창업기반지원자금 볼 때' */
   why: string
+  /**
+   * D-1004 고객에게 가는 글(연간 보고 '다음 1년 검토해 볼 것') — '2027.3.15 업력 7년이 되기 전에'.
+   * 업력 문턱만(대표 나이는 고객 화면의 다른 계정에게 생년월일을 알리게 되어 '') · 후보 이름 · 가능성은 쓰지 않는다.
+   * 가장 이른 문턱이 대표 나이여도 업력 문턱이 있으면 그 글.
+   */
+  customer: string
 }
 
 const RANK: Record<LikelihoodLevel, number> = { 높음: 3, 보통: 2, 낮음: 1 }
@@ -110,7 +116,7 @@ export function policyCliff(
     if (on && nextBand) {
       const w = worse(base, { ...input, years: nextBand })
       const what = `업력 ${step}년`
-      if (w.lost.length || w.drop) found.push({ on, what, ...w, ...cliffText(`${cliffDayLabel(on, today)} ${what}`, w.lost, w.drop) })
+      if (w.lost.length || w.drop) found.push({ on, what, ...w, ...cliffText(`${cliffDayLabel(on, today)} ${what}`, w.lost, w.drop), customer: `${fullDayLabel(on)} ${what}이 되기 전에` })
     }
   }
 
@@ -122,9 +128,11 @@ export function policyCliff(
     if (on) {
       const w = worse(base, { ...input, ceoAge: '40~49세', bonusItems: (input.bonusItems ?? []).filter((b) => b !== YOUTH_BONUS) })
       const what = '대표님 만 40세'
-      if (w.lost.length || w.drop) found.push({ on, what, ...w, ...cliffText(`반년 안에 ${what}`, w.lost, w.drop) })
+      if (w.lost.length || w.drop) found.push({ on, what, ...w, ...cliffText(`반년 안에 ${what}`, w.lost, w.drop), customer: '' })
     }
   }
 
-  return found.sort((a, b) => a.on.localeCompare(b.on))[0] ?? null
+  const first = found.sort((a, b) => a.on.localeCompare(b.on))[0]
+  if (!first) return null
+  return { ...first, customer: first.customer || (found.find((f) => f.customer)?.customer ?? '') }
 }

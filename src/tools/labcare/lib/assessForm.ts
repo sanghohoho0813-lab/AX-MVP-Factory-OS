@@ -15,7 +15,7 @@ import type { ActivityNature, CompanySize, FeasibilityInput, FeasibilityResult, 
 import { isExcludedIndustryText } from './assessmentOptions'
 import { assessFeasibility, requiredForLab } from './feasibility'
 import { businessAgeLabel, startupYearsEnd, withinStartupYears } from './startup'
-import { dayLabelFrom } from '../../shared/dayLabel'
+import { dayLabelFrom, fullDayLabel } from '../../shared/dayLabel'
 
 /** 화면이 들고 있는 값 그대로(이 브라우저에 남기는 모양과 같다) */
 export interface AssessForm {
@@ -239,7 +239,7 @@ export interface LabVerdictLine {
   /** 판정에 더 필요한 것(이것만 넣으면 판정이 나온다) */
   needs: string[]
   /** D-1000 창업 3년 특례가 반년 안에 끝나 연구전담요원 기준이 늘어날 때 — on = 특례가 끝난 다음 날 · why = 오늘 '먼저 제안할 것' 의 왜 지금 · card = 이 줄 detail 에 붙인 글 */
-  soon?: { on: string; why: string; card: string }
+  soon?: { on: string; why: string; card: string; customer: string }
 }
 
 /** D-1000 특례가 끝나는 날을 알리는 앞날 수(정책자금 문턱과 같은 반년) */
@@ -257,7 +257,7 @@ export function labStartupSoon(
   today: Date,
   sizeSettled: boolean,
   eligible: number | null,
-): { on: string; end: string; before: number; after: number; card: string; why: string } | null {
+): { on: string; end: string; before: number; after: number; card: string; why: string; customer: string } | null {
   if (input.withinStartup3y !== true) return null
   const end = startupYearsEnd(form.establishedAt)
   if (!end) return null
@@ -279,6 +279,8 @@ export function labStartupSoon(
     after,
     card: `${label}까지 창업 3년 — 그 뒤엔 ${sizeSettled ? '' : '소기업이면 '}연구전담요원 ${after}명(지금 ${before}명)${short}`,
     why: `${label}까지 창업 3년 — ${sizeSettled ? '' : '소기업이면 '}그 전에 연구소 볼 때`,
+    // D-1004 고객에게 가는 글 — 인원 숫자 · 규모 짐작 없이 특례가 끝나는 날만
+    customer: `창업 3년 특례가 ${fullDayLabel(end)}에 끝나기 전에`,
   }
 }
 
@@ -317,7 +319,7 @@ export function labVerdictLine(form: AssessForm, result: FeasibilityResult, toda
   // D-1000 창업 3년 특례가 반년 안에 끝나면 한 줄 — 후보자를 적었으면 지금 인정 인원으로 모자라는지도 ·
   // 판정이 '현재 진행 비추천'(제외 업종 등)이면 특례 끝날은 상관이 없어 말하지 않는다
   const soon = blank || TONE_OF[result.verdict] !== 'no' ? labStartupSoon(form, input, today, sizeSettled, blank ? null : result.eligibleCount) : null
-  const soonPart = soon ? { soon: { on: soon.on, why: soon.why, card: soon.card } } : {}
+  const soonPart = soon ? { soon: { on: soon.on, why: soon.why, card: soon.card, customer: soon.customer } } : {}
   if (blank) {
     // 후보자를 적기 전 — 판정 이름은 모듈과 같이 '추가 확인 필요', 무엇을 넣으면 되는지를 먼저 말한다
     return {

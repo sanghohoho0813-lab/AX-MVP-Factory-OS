@@ -205,6 +205,20 @@ const monTitle = await page.getByTestId('report-title').inputValue()
 check("G15c 월간 초안 제목 'n월 월간 보고'", /^\d{1,2}월 월간 보고$/.test(monTitle), monTitle)
 await page.keyboard.press('Escape')
 await page.getByTestId('report-sheet').waitFor({ state: 'detached' }).catch(() => {})
+// D-1004 업력 7년이 50일 뒤인 업체로 — 연간 보고 '다음 1년 검토' 의 정책자금 줄에 그 날(해까지) · 꺼진 채
+const cliffDay = (() => { const d = new Date(Date.now() + 9 * 3600 * 1000 + 50 * 86400000); return d.toISOString().slice(0, 10) })()
+const cliffEst = `${Number(cliffDay.slice(0, 4)) - 7}${cliffDay.slice(4)}`
+await page.evaluate((est) => {
+  const k = 'axmvp.v1.operations_clients'
+  const all = JSON.parse(localStorage.getItem(k) || '[]')
+  for (const c of all) {
+    if (c.id !== 'cli_hansol') continue
+    c.establishedAt = est
+    if (c.factValues && typeof c.factValues === 'object') c.factValues.establishedAt = est
+  }
+  localStorage.setItem(k, JSON.stringify(all))
+}, cliffEst)
+await page.goto(TAB, { waitUntil: 'networkidle' })
 await page.getByTestId('report-create').click()
 await page.locator('[data-testid="report-kind"][data-kind="annual"]').click()
 const annPeriods = await page.getByTestId('report-period').evaluateAll((els) => els.map((e) => `${e.getAttribute('data-period')}:${e.getAttribute('aria-pressed')}:${e.hasAttribute('disabled')}`))
@@ -216,7 +230,13 @@ const annKeys = await page.getByTestId('report-section').evaluateAll((els) => el
 const reviewOn = await page.locator('[data-testid="report-section"][data-key="review"] [data-testid="report-line"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-on')))
 check('G16b 연간 초안 — 제목에 계약일부터의 기간 · 칸(함께 한 일 · 다음 1년 검토 · 남은 것)', annTitle.startsWith('연간 보고 (2025.3/15 ~') && annKeys[0] === 'done' && annKeys.includes('review') && annKeys.at(-1) === 'limits', { annTitle, annKeys })
 check('G16c 다음 1년 검토 줄은 맞춤 추천 판정에서 · 모두 꺼진 채', reviewOn.length >= 1 && reviewOn.every((x) => x === '0'), reviewOn)
+const reviewTexts = await page.locator('[data-testid="report-section"][data-key="review"] [data-testid="report-line-text"]').evaluateAll((els) => els.map((e) => e.value))
+const cliffFull = `${cliffDay.slice(0, 4)}.${Number(cliffDay.slice(5, 7))}.${Number(cliffDay.slice(8, 10))}`
+check(`G16c2 D-1004 업력 7년이 50일 뒤 — 정책자금 줄 '정책자금 — ${cliffFull} 업력 7년이 되기 전에 함께 검토해 볼 만해요'(후보 이름 · 금액 0)`,
+  reviewTexts.includes(`정책자금 — ${cliffFull} 업력 7년이 되기 전에 함께 검토해 볼 만해요`) && reviewTexts.every((x) => !/후보|만원|억/.test(x)), reviewTexts)
 await shot(page, 'growth-09-annual-edit')
+await page.locator('[data-testid="report-section"][data-key="review"]').scrollIntoViewIfNeeded()
+await shot(page, 'growth-09b-annual-review')
 await page.getByTestId('report-preview-toggle').click()
 const annPv = (await page.getByTestId('report-preview').innerText()) ?? ''
 check('G16d 고객 화면으로 보기 — 꺼진 검토 줄 · 빈 "남은 것" 칸 0 · 수수료 0', !annPv.includes('함께 검토해 볼 만해요') && !annPv.includes('남은 것') && !annPv.includes('300만원'), annPv.slice(0, 300))

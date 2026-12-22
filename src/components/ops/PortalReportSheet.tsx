@@ -112,14 +112,15 @@ export function PortalReportSheet({
   const makeDraft = async () => {
     if (making) return
     const range = draftPeriod(period, record, today, lastEnd)
-    let picks: { key: string; label: string }[] = []
+    let picks: { key: string; label: string; soon?: string }[] = []
     let history: { reports: number; reportsSeen: number } | undefined
     if (kind === 'annual') {
       setMaking(true)
       // 다음 1년 검토 — 맞춤 추천 '먼저 제안할 것' 과 같은 판정 · 같은 순서(D-618 판정은 한 곳). 실패해도 초안은 나온다
       try {
         const { buildInsights, topPicks } = await import('../../services/clientInsights')
-        picks = topPicks(buildInsights(record, today, [], (k) => featureUsable(ent, k)), 3).map((i) => ({ key: i.key, label: i.label }))
+        // D-1004 곧 넘는 문턱이 있으면 그 날(고객용 글 — 업력 · 창업 3년 특례만)
+        picks = topPicks(buildInsights(record, today, [], (k) => featureUsable(ent, k)), 3).map((i) => ({ key: i.key, label: i.label, ...(i.soon?.customer ? { soon: i.soon.customer } : {}) }))
       } catch {
         picks = []
       }
