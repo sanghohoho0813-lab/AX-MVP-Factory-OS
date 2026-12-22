@@ -206,7 +206,8 @@ check("G15c 월간 초안 제목 'n월 월간 보고'", /^\d{1,2}월 월간 보�
 await page.keyboard.press('Escape')
 await page.getByTestId('report-sheet').waitFor({ state: 'detached' }).catch(() => {})
 // D-1004 업력 7년이 50일 뒤인 업체로 — 연간 보고 '다음 1년 검토' 의 정책자금 줄에 그 날(해까지) · 꺼진 채
-const cliffDay = (() => { const d = new Date(Date.now() + 9 * 3600 * 1000 + 50 * 86400000); return d.toISOString().slice(0, 10) })()
+// 50일 뒤가 2/29 이면 51일 뒤로(7년 전 같은 날이 없는 해가 있다)
+const cliffDay = (() => { const at = (n) => new Date(Date.now() + 9 * 3600 * 1000 + n * 86400000).toISOString().slice(0, 10); const d = at(50); return d.endsWith('-02-29') ? at(51) : d })()
 const cliffEst = `${Number(cliffDay.slice(0, 4)) - 7}${cliffDay.slice(4)}`
 await page.evaluate((est) => {
   const k = 'axmvp.v1.operations_clients'

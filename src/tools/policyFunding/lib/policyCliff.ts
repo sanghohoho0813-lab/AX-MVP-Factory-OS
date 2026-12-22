@@ -37,7 +37,7 @@ export interface PolicyCliff {
   /**
    * D-1004 고객에게 가는 글(연간 보고 '다음 1년 검토해 볼 것') — '2027.3.15 업력 7년이 되기 전에'.
    * 업력 문턱만(대표 나이는 고객 화면의 다른 계정에게 생년월일을 알리게 되어 '') · 후보 이름 · 가능성은 쓰지 않는다.
-   * 가장 이른 문턱이 대표 나이여도 업력 문턱이 있으면 그 글.
+   * 카드가 말하는 문턱(가장 이른 것)과 늘 같은 문턱 — 그것이 대표 나이면 ''(보고서에만 다른 날이 나가지 않게).
    */
   customer: string
 }
@@ -132,7 +132,5 @@ export function policyCliff(
     }
   }
 
-  const first = found.sort((a, b) => a.on.localeCompare(b.on))[0]
-  if (!first) return null
-  return { ...first, customer: first.customer || (found.find((f) => f.customer)?.customer ?? '') }
+  return found.sort((a, b) => a.on.localeCompare(b.on))[0] ?? null
 }

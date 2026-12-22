@@ -975,7 +975,7 @@ export function cardRecoChips(record: ClientOpsRecord, today: string, grantFit: 
   const ins = buildInsights(record, today, [], (k) => k !== 'grants' && usable(k), true).filter(isPick)
   // D-384 신고서에 빠진 공제가 드러난 카드(경정청구 세무사와 검토)는 띠에도 '· 경정청구' — 고객 관리에서 돌려받을 세금이 있는 업체가 바로 보이게
   const refund = (i: Insight) => /경정청구 세무사와 검토/.test(i.action ?? '')
-  const chips: RecoChip[] = ins.map((i) => ({ key: i.key, label: refund(i) ? `${i.label} · 경정청구` : i.label, tone: i.tone as RecoChip['tone'], ...(i.soon ? { soon: i.soon } : {}) }))
+  const chips: RecoChip[] = ins.map((i) => ({ key: i.key, label: refund(i) ? `${i.label} · 경정청구` : i.label, tone: i.tone as RecoChip['tone'], ...(i.soon ? { soon: { on: i.soon.on, why: i.soon.why } } : {}) }))
   return withGrantChip(chips, grantFit, usable)
 }
 

@@ -279,8 +279,9 @@ export function labStartupSoon(
     after,
     card: `${label}까지 창업 3년 — 그 뒤엔 ${sizeSettled ? '' : '소기업이면 '}연구전담요원 ${after}명(지금 ${before}명)${short}`,
     why: `${label}까지 창업 3년 — ${sizeSettled ? '' : '소기업이면 '}그 전에 연구소 볼 때`,
-    // D-1004 고객에게 가는 글 — 인원 숫자 · 규모 짐작 없이 특례가 끝나는 날만
-    customer: `창업 3년 특례가 ${fullDayLabel(end)}에 끝나기 전에`,
+    // D-1004 고객에게 가는 글 — 인원 숫자 없이 특례가 끝나는 날만. 규모를 모르면 특례가 있는지부터 모르니 ''(카드는 '소기업이면' 으로 말한다) ·
+    // 마지막 날이 오늘이면 ''(발행하는 순간 지난 말)
+    customer: sizeSettled && days >= 1 ? `창업 3년 특례가 ${fullDayLabel(end)}에 끝나기 전에` : '',
   }
 }
 

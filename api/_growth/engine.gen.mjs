@@ -1771,15 +1771,15 @@ function Jt(e, t = 3) {
 }
 //#endregion
 //#region src/tools/shared/dayLabel.ts
-function Yt(e) {
-	let t = /^(\d{4})-(\d{2})-(\d{2})$/.exec(e);
-	return t ? `${t[1]}.${Number(t[2])}.${Number(t[3])}` : e;
-}
-function Xt(e, t) {
+function Yt(e, t) {
 	let n = /^(\d{4})-(\d{2})-(\d{2})$/.exec(e);
 	if (!n) return e;
 	let r = `${Number(n[2])}/${Number(n[3])}`;
 	return t.slice(0, 4) === n[1] ? r : `${n[1]}.${Number(n[2])}.${Number(n[3])}`;
+}
+function Xt(e) {
+	let t = /^(\d{4})-(\d{2})-(\d{2})$/.exec(e);
+	return t ? `${t[1]}.${Number(t[2])}.${Number(t[3])}` : e;
 }
 //#endregion
 //#region src/tools/labcare/lib/assessForm.ts
@@ -1921,7 +1921,7 @@ function un(e, t, n, r, i) {
 		businessMonths: Math.max(c.businessMonths, 37)
 	});
 	if (u <= l) return null;
-	let d = Xt(a, o), f = i !== null && i >= l && i < u ? ` — 지금 인정 ${i}명으로는 모자라요` : "";
+	let d = Yt(a, o), f = i !== null && i >= l && i < u ? ` — 지금 인정 ${i}명으로는 모자라요` : "";
 	return {
 		on: new Date(Date.parse(`${a}T00:00:00Z`) + 864e5).toISOString().slice(0, 10),
 		end: a,
@@ -1929,7 +1929,7 @@ function un(e, t, n, r, i) {
 		after: u,
 		card: `${d}까지 창업 3년 — 그 뒤엔 ${r ? "" : "소기업이면 "}연구전담요원 ${u}명(지금 ${l}명)${f}`,
 		why: `${d}까지 창업 3년 — ${r ? "" : "소기업이면 "}그 전에 연구소 볼 때`,
-		customer: `창업 3년 특례가 ${Yt(a)}에 끝나기 전에`
+		customer: r && s >= 1 ? `창업 3년 특례가 ${Xt(a)}에 끝나기 전에` : ""
 	};
 }
 var dn = {
@@ -8967,7 +8967,7 @@ function Sc(e, t, n, r) {
 		t.sido ? i.regions.length && !rc(i.regions, t) ? o("region", "지역", "no", `${e} 업체만 (이 업체는 ${t.sido})`) : i.cities.length === 0 ? o("region", "지역", "ok", `${e} — ${[t.sido, t.city].filter(Boolean).join(" ")}`) : t.city ? i.cities.includes(t.city) ? o("region", "지역", "ok", `${e} — ${t.sido} ${t.city}`) : o("region", "지역", "no", `${e} 업체만 (이 업체는 ${t.sido} ${t.city})`) : o("region", "지역", "unknown", `${e} 업체만 — 시·군·구를 확인해야 해요`) : o("region", "지역", "unknown", `${e} 업체만 — 회사 주소를 적으면 바로 확인돼요`);
 	}
 	if (i.withinYears !== null || i.minYears !== null) {
-		let r = [i.withinYears === null ? "" : `창업 ${i.withinYears}년 이내`, i.minYears === null ? "" : `업력 ${i.minYears}년 이상`].filter(Boolean).join(" · "), a = fc(t.years, i.minYears, i.withinYears === null ? null : i.withinYears - 1), s = a === "ok" && i.withinYears !== null && t.years && t.years.lo === t.years.hi && t.years.hi + 1 >= i.withinYears && t.yearsNextOn && t.yearsNextOn > n && !(e.applyStart && t.yearsNextOn <= e.applyStart) && (e.applyEnd ? t.yearsNextOn <= e.applyEnd : (sc(n, t.yearsNextOn) ?? 999) <= 180) ? ` · ${Xt(t.yearsNextOn, n)}부터 업력 ${i.withinYears}년 — 신청일로 업력을 보면 그 전에 신청` : "";
+		let r = [i.withinYears === null ? "" : `창업 ${i.withinYears}년 이내`, i.minYears === null ? "" : `업력 ${i.minYears}년 이상`].filter(Boolean).join(" · "), a = fc(t.years, i.minYears, i.withinYears === null ? null : i.withinYears - 1), s = a === "ok" && i.withinYears !== null && t.years && t.years.lo === t.years.hi && t.years.hi + 1 >= i.withinYears && t.yearsNextOn && t.yearsNextOn > n && !(e.applyStart && t.yearsNextOn <= e.applyStart) && (e.applyEnd ? t.yearsNextOn <= e.applyEnd : (sc(n, t.yearsNextOn) ?? 999) <= 180) ? ` · ${Yt(t.yearsNextOn, n)}부터 업력 ${i.withinYears}년 — 신청일로 업력을 보면 그 전에 신청` : "";
 		o("years", "업력", a, a === "unknown" && !t.years ? `${r} — 설립일을 적으면 확인돼요` : `${r} — ${mc(t.years, "년")}${s}`);
 	}
 	if (i.industries.length || i.excludeIndustries.length) {
@@ -16480,7 +16480,7 @@ function nf(e, t, n) {
 	let o = tf(e, a);
 	return o >= 1 && o <= 180 ? $d(a) : "";
 }
-var rf = Xt, af = (e) => e.likelihoodLevel ?? e.headline?.level ?? "보통";
+var rf = Yt, af = (e) => e.likelihoodLevel ?? e.headline?.level ?? "보통";
 function of(e, t) {
 	let n = new Set(kd(t)), r = [...new Set((e.specialTracks ?? []).map((e) => e.name).filter((e) => !n.has(e)))], i = af(e), a = af(jd(t));
 	return {
@@ -16514,7 +16514,7 @@ function cf(e, t, n, r, i = {}) {
 				what: a,
 				...n,
 				...sf(`${rf(i, r)} ${a}`, n.lost, n.drop),
-				customer: `${Yt(i)} ${a}이 되기 전에`
+				customer: `${Xt(i)} ${a}이 되기 전에`
 			});
 		}
 	}
@@ -16536,11 +16536,7 @@ function cf(e, t, n, r, i = {}) {
 			});
 		}
 	}
-	let f = o.sort((e, t) => e.on.localeCompare(t.on))[0];
-	return f ? {
-		...f,
-		customer: f.customer || (o.find((e) => e.customer)?.customer ?? "")
-	} : null;
+	return o.sort((e, t) => e.on.localeCompare(t.on))[0] ?? null;
 }
 //#endregion
 //#region src/services/policyApply.ts
