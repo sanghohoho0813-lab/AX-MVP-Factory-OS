@@ -209,7 +209,7 @@ export function lawBasis(): BasisSection[] {
       basis: `고용보험법 시행령 · 시행규칙, 고용노동부 고시 · 사업운영 지침 — ${CLAIM_RULES_CHECKED_ON} 확인(2027년 기준은 확정 전이라 넣지 않음)`,
       rows: Object.values(CLAIM_RULES).map((r) => ({
         label: DEFAULT_PROGRAMS[r.programId]?.name ?? r.programId,
-        value: `${[r.basis, ...r.claim.map((c) => c.text)].join(' · ')} · 감원 제한: ${r.layoff.kind === 'restricted' ? r.layoff.window : r.layoff.kind === 'none' ? '없음' : '확인 못 함'} · 기준일: ${r.baseLabel} — ${r.source?.doc ?? ''}${r.source?.effective ? `(${r.source.effective})` : ''}`,
+        value: `${[r.basis, ...r.claim.map((c) => c.text)].join(' · ')} · 감원 제한: ${r.layoff.kind === 'restricted' ? r.layoff.window : r.layoff.kind === 'none' ? '없음' : '확인 못 함'} · 기준일: ${r.baseLabel} — ${[r.source, ...r.claim.map((c) => c.source)].filter((x, i, a): x is NonNullable<typeof x> => !!x && a.findIndex((y) => y?.doc === x.doc) === i).map((x) => `${x.doc}${x.effective ? `(${x.effective})` : ''}`).join(' · ')}`,
       })),
       usedIn: '고용지원금 › 회차 일정 · 오늘 할 일 알림 · 채용 진단 · 명부 진단의 미청구 지원금 발굴',
       note: "신청 가능일이 지난 것은 '신청 지연', 신청기한까지 지난 것은 '기한 만료' 로 가른다. 기한을 확인하지 못한 지원금 · 회차는 만료라고 하지 않는다. 이미 등록한 직원의 회차 · 받은 금액은 새 기준으로 바꾸지 않는다.",

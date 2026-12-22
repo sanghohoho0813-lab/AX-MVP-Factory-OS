@@ -69,6 +69,8 @@ export interface ClaimWindow {
   span?: number
   /** 사람이 읽는 한 줄 */
   text: string
+  /** 이 기한만 다른 문서에서 확인했으면 그 문서(예: 2025년 채용분 — 2025년 지침) · 비우면 그 지원금의 source */
+  source?: RuleSource
 }
 
 export type LayoffKind =
@@ -137,7 +139,8 @@ const SRC_RULE51: RuleSource = {
  * 규칙표 — 값과 출처는 아래 표 하나에만 적는다.
  * (hireWindow.ts 의 참여 신청 기한 · schedule.ts 의 최종 기한 · eligibility.ts 의 감원 제한 · 미청구 발굴이 모두 여기서 읽는다)
  *
- * 2027년 채용분 · 2025년 이전 채용분의 기한은 그 해 지침을 확인하지 못했다 — 범위(from · to) 밖은 '모름' 으로 둔다.
+ * 2027년 채용분 · 2024년 이전 채용분의 기한은 그 해 지침을 확인하지 못했다 — 범위(from · to) 밖은 '모름' 으로 둔다
+ * (청년도약 2025년 채용분은 2025년 사업운영 지침 원문으로 확인 — D-998 · 2026년과 같은 셈).
  */
 export const CLAIM_RULES: Record<string, ClaimRule> = {
   youth_jump: {
@@ -146,6 +149,23 @@ export const CLAIM_RULES: Record<string, ClaimRule> = {
     baseIsHire: true,
     participate: { kind: 'within', months: 3 },
     claim: [
+      {
+        // D-998 2025년 채용분 — 2025년 지침의 '신청 기한' 항목(1회차 · 2 · 3회차 · 최종 — 채용일로부터 1년이 되는 날이 속한 달의 익월부터 2개월 이내 · 도과 시 지원 제외)
+        //       지침의 예시: 2025.2.23 채용 → 3회차 마감 2026.4.30(1년 되는 날 2026.2.22 — 첫날을 넣어 셈) · 2026년 채용분과 같은 셈이다
+        from: '2025-01-01',
+        to: '2026-01-01',
+        months: 2,
+        count: 'monthAfter',
+        rounds: 'each',
+        finalMonth: 12,
+        text: '2025년 채용분도 같음 — 6 · 9 · 12개월이 되는 날이 속한 달의 다음 달부터 2개월 안 · 채용 1년이 되는 달의 다음 달부터 2개월이 지나면 지원 제외',
+        source: {
+          doc: '2025년 청년일자리도약장려금 사업운영 지침 일부 개정안(2025.1)',
+          url: 'https://www.moel.go.kr/news/notice/noticeView.do?bbs_seq=20250100907',
+          effective: '2025.1.1 ~ 12.31 채용분',
+          checkedOn: '2026-12-22',
+        },
+      },
       {
         from: '2026-01-01',
         to: '2027-01-01',
@@ -176,7 +196,8 @@ export const CLAIM_RULES: Record<string, ClaimRule> = {
       { from: EMP_PROMO_18M_FROM, months: 18, count: 'fromBase', rounds: 'first', text: '고용한 날부터 1년 6개월 안에 첫 신청(2026.7.1 부터 고용한 근로자) — 지나면 지원 제외' },
     ],
     layoff: { kind: 'restricted', window: '고용 3개월 전 ~ 고용 후 1년 · 고용조정 이직(그 근로자보다 나중에 고용한 사람은 제외)' },
-    basis: '고용한 달의 다음 달부터 6개월마다 신청 · 6개월 이상 고용을 유지해야 지급',
+    // D-998 고시 제2026-52호 제19조② 는 '첫 번째 주기' 의 기한만 정한다 — 2회차 이후 회차의 신청기한은 고시에 따로 적혀 있지 않다(원문 확인 · 2026-12-22)
+    basis: '고용한 달의 다음 달부터 6개월마다 신청 · 6개월 이상 고용을 유지해야 지급 · 2회차 이후 회차의 신청기한은 고시에 따로 적혀 있지 않음',
     verified: true,
     source: { ...SRC_GOSI, doc: '고용보험법 시행규칙 제45조 · ' + SRC_GOSI.doc + ' 제19조' },
   },

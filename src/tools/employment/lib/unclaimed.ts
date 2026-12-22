@@ -322,7 +322,7 @@ export function findUnclaimed(input: UnclaimedInput): UnclaimedItem[] {
             estimate: null,
           })
         } else if (!last.known && (w.monthsSinceHire ?? 99) <= 15) {
-          // 그 해 지침의 지급 신청 기한을 확인하지 못한 채용분(2025년 이전) — 채용 1년 남짓이면 '만료' 라고 단정하지 않는다
+          // 그 해 지침의 지급 신청 기한을 확인하지 못한 채용분(2024년 이전 · 2027년 — 2025년은 D-998 로 확인) — 채용 1년 남짓이면 '만료' 라고 단정하지 않는다
           put({
             ...head,
             status: 'preMissed',
