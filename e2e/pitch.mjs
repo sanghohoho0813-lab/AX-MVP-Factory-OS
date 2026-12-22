@@ -725,6 +725,22 @@ await page.keyboard.press('Escape')
   const label = cliffDay.slice(0, 4) === today9.slice(0, 4) ? md(cliffDay) : `${cliffDay.slice(0, 4)}.${Number(cliffDay.slice(5, 7))}.${Number(cliffDay.slice(8, 10))}`
   check(`P24 D-999 업력 7년이 50일 뒤인 업체 — 오늘 줄 '아직 제안 전 · ${label} 업력 7년 — 그 전에 … 볼 때'(문턱이 지난 한솔테크는 없음)`,
     !!cliffRow && cliffRow.stage === 'new' && cliffRow.text.includes(`아직 제안 전 · ${label} 업력 7년 — 그 전에 `) && / 볼 때/.test(cliffRow.text) && !(r9.find((r) => r.id === 'cli_hansol')?.text ?? '').includes('업력'), { r9, est })
+  // D-1002 이미 진단서를 드리고 반응까지 확인한 업체라도 — 문턱이 두 달 안이면 다시 줄 맨 앞('다시 드릴 때')
+  await p9.evaluate((today) => {
+    const all = JSON.parse(localStorage.getItem('axmvp.v1.operations_clients') || '[]')
+    const c = all.find((x) => x.id === 'cli_cliff')
+    const at = new Date(Date.now() - 5 * 86400000).toISOString()
+    c.diagnosisGiven = [{ id: 'dg_cliff', at, how: 'print', lines: [{ key: 'policy-funding', label: '정책자금', tone: 'maybe', pick: true }], requests: [] }]
+    localStorage.setItem('axmvp.v1.operations_clients', JSON.stringify(all))
+    const js = JSON.parse(localStorage.getItem('axmvp.v1.ops_journal_entries') || '[]')
+    js.push({ id: 'j_cliff_follow', entryDate: today, entryType: 'follow_up', serviceKey: 'pitch:follow', content: '문턱정밀(주) 맞춤 진단서 전달 · 반응 확인', clientId: 'cli_cliff', dueDate: today, completed: true, completedAt: new Date(Date.now() - 2 * 86400000).toISOString() })
+    localStorage.setItem('axmvp.v1.ops_journal_entries', JSON.stringify(js))
+  }, today9)
+  await openToday(p9)
+  const r9b = await rows(p9)
+  const again = r9b.find((r) => r.id === 'cli_cliff')
+  check(`P24b D-1002 진단서 · 반응 확인까지 마친 업체도 문턱이 두 달 안이면 맨 앞 '다시 드릴 때' — '… 진단서 전달 · 반응 확인함 — ${label} 업력 7년 — 그 전에 …'`,
+    !!again && again.stage === 'fresh' && r9b[0]?.id === 'cli_cliff' && again.text.includes('진단서 전달 · 반응 확인함 — ') && again.text.includes(`${label} 업력 7년 — 그 전에 `), r9b)
   await p9.goto(`${BASE}/ops/clients/cli_cliff?tab=smart`, { waitUntil: 'networkidle' })
   await p9.waitForTimeout(1200)
   const body9 = flat(await p9.locator('main').innerText())

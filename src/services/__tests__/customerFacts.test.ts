@@ -509,6 +509,17 @@ const withCretop = (r: ClientOpsRecord): ClientOpsRecord => ({
         policyCliff(inp, base, { establishedAt: '2020-02-15', representativeBirth: '' }, T, { years: false }) === null
         && policyCliff(young, runDiagnosis(young), { establishedAt: '2025-06-01', representativeBirth: '1987-01-10' }, T, { age: false }) === null)
     }
+    {
+      // D-1002 제안 · 확인을 마친 업체도 곧 넘는 문턱이 두 달 안이면 다시 줄에(맨 앞 'fresh') · 두 달 넘으면 그대로 · 확인 날을 기다리는 곳은 그대로
+      const soonIn = (days: number) => ({ on: new Date(Date.UTC(2026, 11, 16 + days)).toISOString().slice(0, 10), why: '문턱 — 그 전에 창업기반지원자금 볼 때' })
+      const done = pitchStateOf(givenAt('2026-12-12'), chipsNow, [doneAt('2026-12-15T02:00:00.000Z')], '2026-12-16', { soon: soonIn(50) })
+      const far = pitchStateOf(givenAt('2026-12-12'), chipsNow, [doneAt('2026-12-15T02:00:00.000Z')], '2026-12-16', { soon: soonIn(70) })
+      const stale = pitchStateOf(givenAt('2026-10-01'), chipsNow, [], '2026-12-16', { soon: soonIn(30) })
+      const wait = pitchStateOf(givenAt('2026-12-15'), chipsNow, [todo({ dueDate: '2026-12-18' })], '2026-12-16', { soon: soonIn(10) })
+      check("D-1002 확인을 마친 곳 + 문턱 50일 뒤 → 'fresh' · '12/12 진단서 전달 · 반응 확인함 — 문턱 — 그 전에 … 볼 때' · 70일 뒤면 settled 그대로 · 확인 기록 없이 한 달 넘은 곳도 다시 · 확인 날을 기다리는 곳은 그대로",
+        done.stage === 'fresh' && done.text === '12/12 진단서 전달 · 반응 확인함 — 문턱 — 그 전에 창업기반지원자금 볼 때' && pitchActionable(done.stage) && done.fresh.length === 0
+        && far.stage === 'settled' && stale.stage === 'fresh' && stale.text.endsWith('— 문턱 — 그 전에 창업기반지원자금 볼 때') && wait.stage === 'waiting', [done.text, far.stage, stale.text, wait.stage])
+    }
     const sWait = pitchStateOf(givenAt('2026-12-15'), chipsNow, [todo({ dueDate: '2026-12-18' })], '2026-12-16')
     check("D-974 뽑았고 확인 날이 아직 — 'waiting' · '12/15 진단서 요약 복사 — 12/18 에 전달 · 반응 확인'('드림' 이라고 쓰지 않는다) · 오늘 줄에서 내린다", sWait.stage === 'waiting' && sWait.text === '12/15 진단서 요약 복사 — 12/18 에 전달 · 반응 확인' && !pitchActionable(sWait.stage) && sWait.follow?.id === 't1' && !sWait.checked && pitchStateOf(givenAt('2026-12-15', undefined, 'print'), chipsNow, [todo({ dueDate: '2026-12-18' })], '2026-12-16').text === '12/15 진단서 인쇄 — 12/18 에 전달 · 반응 확인', sWait.text)
     const sFollow = pitchStateOf(givenAt('2026-12-12'), chipsNow, [todo({ dueDate: '2026-12-15' })], '2026-12-16')

@@ -165,7 +165,7 @@ export function TodayPicks({
         <HelpHeading
           id="today-picks-title"
           label="오늘 먼저 제안할 것"
-          help="업체 기록 · 서류로 맞는 모듈을 규칙으로 가려 보여 줘요(AI 아님). 차례는 진단서 뒤 새 추천이 생긴 곳 → 전달 · 반응을 확인할 곳 → 아직 제안 전인 곳. 인쇄 · 복사만으로는 받으신 것으로 보지 않아요 — [반응 남기기] 로 들은 반응을 적어야 끝나요. 확인 날을 기다리는 곳은 줄에서 내리고 아래 숫자로만 보여요. 초록은 가능성 높음 · 노랑은 검토해 볼 만함."
+          help="업체 기록 · 서류로 맞는 모듈을 규칙으로 가려 보여 줘요(AI 아님). 차례는 진단서 뒤 새 추천이 생겼거나 곧 넘는 문턱(업력 · 창업 3년 특례)이 두 달 안인 곳 → 전달 · 반응을 확인할 곳 → 아직 제안 전인 곳. 인쇄 · 복사만으로는 받으신 것으로 보지 않아요 — [반응 남기기] 로 들은 반응을 적어야 끝나요. 확인 날을 기다리는 곳은 줄에서 내리고 아래 숫자로만 보여요. 초록은 가능성 높음 · 노랑은 검토해 볼 만함."
           className="t-section flex items-center gap-2 break-keep text-slate-900"
         >
           <Lightbulb aria-hidden="true" className="size-5 shrink-0 text-amber-500" />
