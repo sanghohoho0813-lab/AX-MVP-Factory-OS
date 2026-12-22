@@ -45,3 +45,24 @@ export function roundDeadlines(programName: string, rows: readonly ScheduleRow[]
   }
   return out
 }
+
+/**
+ * D-1001 육아휴직 · 단축이 끝나는 다음 날(복직 · 단축 끝) 한 줄 — 나머지 절반은 그 뒤 6개월 계속 고용해야 받는다(회차 표 그대로 · 알리기만).
+ * 끝날을 넣어 센 회차(회차가 있을 때)만 · 이미 지난 날은 심지 않는다. 제목에 사람 이름 없음(프로그램 이름 그대로).
+ */
+export function leaveReturnDeadline(programName: string, programId: string, end: string, today: Date): ToolDeadline[] {
+  const back = leaveBackDay(end)
+  if (!back) return []
+  const t = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
+  if (back < t) return []
+  const word = programId === 'parental_reduce' ? '단축 끝' : '복직'
+  return [{ date: back, title: `${programName} ${word} — 6개월 계속 고용 확인`, note: `나머지 절반은 ${word} 뒤 6개월 계속 고용해야 받아요` }]
+}
+
+/** 끝난 날(YYYY-MM-DD)의 다음 날 — 복직 · 단축 끝(꼴이 아니면 '') */
+export function leaveBackDay(end: string | null | undefined): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(end ?? '')
+  if (!m) return ''
+  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + 1))
+  return Number.isNaN(d.getTime()) ? '' : d.toISOString().slice(0, 10)
+}

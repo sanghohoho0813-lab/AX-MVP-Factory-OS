@@ -35,7 +35,7 @@ import { fMan, fProgramAmt } from './lib/format'
 import { leaveSchedule, roundSchedule, type RoundKind } from './lib/schedule'
 import { isLeaveProgram, leaveCapText, leaveDateRule, LEAVE_END_LABEL, LEAVE_WORD, spanText } from './lib/leaveRounds'
 import { claimRuleOf, sourceLine } from './lib/claimRules'
-import { roundDeadlines } from './lib/toolDeadlines'
+import { leaveReturnDeadline, roundDeadlines } from './lib/toolDeadlines'
 import { notYetRegistered, youthEmployeeRecord, youthEnrollDeadlines, youthEnrollItems, type YouthEnrollItem } from './lib/rosterEnroll'
 import { listRows, saveRow } from '../../services/moduleData'
 import { findUnclaimed, unclaimedDeadlines, unclaimedForRecord, type RegisteredEmp } from './lib/unclaimed'
@@ -451,7 +451,11 @@ function ScheduleTab() {
                   verdictLabel={`${program.name} · 총 ${fMan(sch.total)}`}
                   summary={summary}
                   data={{ tab: 'schedule', programId: program.id, startDate: form.startDate, ...(plan ? { endDate: plan.span.end } : {}), rows: sch.rows, total: sch.total, received: sch.received, remaining: sch.remaining }}
-                  deadlines={roundDeadlines(`${program.name}(${roundName || '입사'} ${fD(form.startDate)})`, sch.rows, { mergeSameDue: !!plan })}
+                  deadlines={[
+                    ...roundDeadlines(`${program.name}(${roundName || '입사'} ${fD(form.startDate)})`, sch.rows, { mergeSameDue: !!plan }),
+                    // D-1001 끝날로 센 회차면 복직(단축 끝) 날도 — 나머지 절반은 그 뒤 6개월 계속 고용해야
+                    ...(plan && plan.rounds.length > 0 ? leaveReturnDeadline(`${program.name}(${roundName || '입사'} ${fD(form.startDate)})`, plan.programId, plan.span.end, today) : []),
+                  ]}
                 />
               </div>
               {plan && plan.notes.length > 0 && (

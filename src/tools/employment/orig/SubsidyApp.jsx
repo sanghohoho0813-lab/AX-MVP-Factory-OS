@@ -20,6 +20,7 @@ import { normBirthCell, SIX_DIGIT_BIRTH_HEADER } from "../lib/birthCell"; // [D-
 import { parseBulkPaste as parseExcelData, makeCompanyFinder } from "../lib/excelImport";
 import { escHtml, escDeep } from "../lib/htmlEscape";
 import { hireWindowOf, hireWindowBlocks, enrollWindowOf, enrollBadgeText, enrollSpanText } from "../lib/hireWindow";
+import { leaveBackDay } from "../lib/toolDeadlines"; // [D-1001] 육아휴직 · 단축이 끝나는 다음 날(복직 · 단축 끝)
 import { roundDate, leaveRegisterRounds, employeeRoundClaim } from "../lib/schedule"; // [D-992] 회차에 적힌 날(끝날과 함께 등록한 육아 회차) · 없으면 입사일 + 개월
 import { leaveRoundPlan } from "../lib/leaveRounds";
 import { claimDeadlineOf } from "../lib/claimRules"; // 지원금별 신청기한 · 감원 제한 한 표(공식 문서 확인) // [D-137] 입사일로 본 신청 기한 · [D-138] 등록 직원 참여신청 기한
@@ -1301,6 +1302,17 @@ function DdayAlerts(props){
           pri:expired?3:(dday<0?0:1),sort:expired?0:dday /* 만료는 급한 줄 아래 */
         });
       });
+    });
+    // 1-b) [D-1001] 육아휴직 · 단축이 30일 안에 끝나면(복직 · 단축 끝) — 나머지 절반은 그 뒤 6개월 계속 고용해야 받는다(lib/companyMeta ddayAlerts 와 같은 줄)
+    props.employees.forEach(function(emp){
+      if(emp.status==="resigned"||emp.status==="completed")return;
+      if(emp.programId!=="parental_leave"&&emp.programId!=="parental_reduce")return;
+      var back=leaveBackDay(emp.leaveEndDate); var dday=back?getDday(back):null;
+      if(dday===null||dday<0||dday>Math.max(ddayLimit,30))return;
+      var rs=emp.rounds||[]; if(rs.length>0&&rs[rs.length-1].isPaid)return;
+      var company=props.companies.find(function(c){return c.id===emp.companyId;});
+      var word=emp.programId==="parental_reduce"?"단축 끝":"복직";
+      list.push({id:"back-"+emp.id,kind:word+" 예정",kindColor:"var(--color-brand-600)",title:emp.name,sub:(company?company.name+" · ":"")+back+" "+word+" — 그 뒤 6개월 계속 고용해야 나머지 절반을 받아요",dday:dday,companyId:emp.companyId,pri:1,sort:dday});
     });
     // 2) 서류 미완료 (업체 단위 집계)
     props.companies.forEach(function(c){

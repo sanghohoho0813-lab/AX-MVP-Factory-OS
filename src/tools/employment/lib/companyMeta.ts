@@ -18,6 +18,7 @@ import { employeeRoundClaim, roundDate } from './schedule' // D-992 회차에 �
 import { EMP_STAGE_LABEL, EMP_STAGES, empReceived, type EmpRecord } from './empRecords'
 import { enrollBadgeText, enrollSpanText, enrollWindowOf } from './hireWindow'
 import { COMPANY_DEFAULT_DOCS } from './programs'
+import { leaveBackDay } from './toolDeadlines'
 
 /* ------------------------------------------------------------------ */
 /* 표 (원본 그대로)                                                       */
@@ -352,6 +353,9 @@ export interface AlertTask {
   sort: number
 }
 
+/** D-1001 복직 · 단축 끝을 미리 알리는 날 수(대표님께 '6개월 계속 고용' 을 알릴 여유) */
+export const LEAVE_BACK_NOTICE_DAYS = 30
+
 /** 원본 1251줄 DdayAlerts — 오늘 바로 해야 할 일 */
 export function ddayAlerts(
   employees: readonly EmpRecord[],
@@ -400,6 +404,19 @@ export function ddayAlerts(
         sort: expired ? 0 : dday,
       })
     })
+  }
+  // D-1001 육아휴직 · 단축이 30일 안에 끝나면(복직 · 단축 끝) — 나머지 절반은 그 뒤 6개월 계속 고용해야 받는다(미리 대표님께 알릴 때)
+  for (const emp of employees) {
+    if (emp.stage === 'resigned' || emp.stage === 'completed') continue
+    if (emp.programId !== 'parental_leave' && emp.programId !== 'parental_reduce') continue
+    const back = leaveBackDay(emp.leaveEndDate)
+    const dday = back ? getDdayFrom(back, today) : null
+    if (dday === null || dday < 0 || dday > Math.max(ddayLimit, LEAVE_BACK_NOTICE_DAYS)) continue
+    // 나머지 절반(마지막 회차)을 이미 받았으면 알릴 것 없음
+    if (emp.rounds.length > 0 && emp.rounds[emp.rounds.length - 1].isPaid) continue
+    const company = companies.find((c) => c.id === emp.clientId)
+    const word = emp.programId === 'parental_reduce' ? '단축 끝' : '복직'
+    list.push({ id: `back-${emp.id}`, kind: `${word} 예정`, kindColor: '#2563EB', title: emp.name, sub: `${company ? `${company.name} · ` : ''}${back} ${word} — 그 뒤 6개월 계속 고용해야 나머지 절반을 받아요`, dday, clientId: emp.clientId, pri: 1, sort: dday })
   }
   for (const c of companies) {
     let miss = c.meta.companyDocs.filter((d) => !d.done).length
