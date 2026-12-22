@@ -12,9 +12,9 @@
  */
 
 import { CHILDCARE } from './childcareRules'
-import { claimRuleOf, dayBefore, endWindowExpiresOn, type ClaimDeadline } from './claimRules'
+import { claimRuleOf, dayBefore, endWindowExpiresOn, layoffRuleOf, type ClaimDeadline } from './claimRules'
 import { addDays, periodEnd } from './dates'
-import { leaveSpan, spanText, type LeaveSpan } from './leaveRounds'
+import { leaveSpan, spanMonths, spanText, type LeaveSpan } from './leaveRounds'
 
 export type CoverProgramId = 'replace_worker' | 'work_share'
 
@@ -23,7 +23,13 @@ export function isCoverProgram(id: string | null | undefined): id is CoverProgra
 }
 
 /** ③ 칸 이름 — 신청기한 표의 기준일 이름과 같은 날(휴직 · 단축이 끝나는 날) */
-export const COVER_END_LABEL: Record<CoverProgramId, string> = { replace_worker: '휴가 · 휴직 끝나는 날', work_share: '휴직 · 단축 끝나는 날' }
+export const COVER_END_LABEL: Record<CoverProgramId, string> = { replace_worker: '휴가 · 휴직 끝나는 날', work_share: '육아휴직 끝나는 날' }
+
+/** ③ 칸 설명 — 대체인력이 그만둔 날 · 업무분담을 그친 날이 아니라 직원의 휴가 · 휴직 마지막 날(신청기한이 그날부터 센다) */
+export const COVER_END_HINT: Record<CoverProgramId, string> = {
+  replace_worker: '대체인력이 그만둔 날이 아니라 직원의 휴가 · 휴직 마지막 날 — 복직 뒤 인수인계 달은 아래 칸으로',
+  work_share: '직원의 육아휴직 마지막 날 — 단축 업무분담은 단가가 달라 이 일정으로 세지 않아요',
+}
 
 /** 실제로 준 돈 칸 이름 — 대체인력은 임금(80%까지) · 업무분담은 수당(그만큼까지) */
 export const COVER_PAY_LABEL: Record<CoverProgramId, string> = { replace_worker: '대체인력 월 임금', work_share: '월 업무분담 수당' }
@@ -98,7 +104,7 @@ export function coverRoundPlan(
   const cap = coverCap(id, small)
   const by = coverByPay(id, opts.pay)
   const monthly = by === null ? cap : Math.min(cap, by)
-  const basisOf: CoverRoundPlan['basis'] = by === null ? 'cap' : by < cap ? 'pay' : 'over'
+  const basisOf: CoverRoundPlan['basis'] = by === null ? 'cap' : by <= cap ? 'pay' : 'over'
   const base = { programId: id, span, monthly, basis: basisOf }
   if (span.start < CHILDCARE.appliesFrom) {
     return {
@@ -151,7 +157,10 @@ export function coverRoundPlan(
     notes.push(`★ 인수인계는 ${R.before} · ${R.after}까지만 같은 단가 — 시작일이 휴직 2개월 전보다 앞이면 그 앞 기간은 빼고 세요`)
     if (!opts.handover) notes.push('육아휴직 복직 뒤 1개월 인수인계를 했으면 그 한 달도 받아요 — 이 일정에는 넣지 않았어요')
     notes.push(`★ ${R.paid}`)
-    notes.push('★ 근로시간 단축 대체는 월 120만 원 · 줄인 시간 비례 — 이 일정은 휴가 · 휴직 대체로 셌어요')
+    notes.push('★ 대체인력이 휴직이 끝나기 전에 그만두면 그날까지만 — 그 뒤 몫은 빼고 세요')
+    notes.push(`★ 근로시간 단축 대체는 월 ${won(R.reduceMonthly)} · 줄인 시간 비례 — 이 일정은 휴가 · 휴직 대체로 셌어요`)
+    const layoff = layoffRuleOf(id)
+    if (layoff.kind === 'restricted') notes.push(`★ 감원 제한 — ${layoff.window}`)
     notes.push(`★ ${R.sizeRule}`)
   } else {
     notes.push(
@@ -161,11 +170,16 @@ export function coverRoundPlan(
           ? `준 업무분담 수당이 월 최대 ${won(cap)}보다 많아 월 최대로 셌어요`
           : `★ 월 최대 ${won(cap)}으로 셌어요 — ${S.when}`,
     )
-    notes.push('★ 단축 업무분담은 월 20만 원 · 배우자 출산휴가는 1명당 한 번 — 이 일정은 육아휴직 업무분담으로 셌어요')
+    notes.push(`★ 단축 업무분담은 월 ${won(S.reduceMonthly)} · 배우자 출산휴가는 1명당 한 번 — 이 일정은 육아휴직 업무분담으로 셌어요`)
     notes.push(`★ ${S.sizeRule}`)
   }
   notes.push(`★ ${CHILDCARE.noOverlap[0]}`)
-  if (Number(span.end.slice(0, 4)) > CHILDCARE.knownYear) notes.push(`${CHILDCARE.knownYear + 1}년 이후 몫은 그해 기준이 나오면 다시 — 지금은 ${CHILDCARE.knownYear}년 기준으로 본 참고(★)`)
+  // 휴직이 2026년 전에 시작했으면 그해 기준일 수 있다(이 화면은 휴직 시작일을 모른다 — 설계서는 휴직 시작일로 가른다)
+  if (span.start.slice(0, 4) === String(CHILDCARE.knownYear)) notes.push(`★ 휴직이 ${CHILDCARE.knownYear}년 전에 시작했으면 그해 기준일 수 있어요 — 고용센터 확인`)
+  // 육아휴직은 1년 6개월까지 — 끝 해를 잘못 넣으면 금액 · 기한이 조용히 늘어난다
+  if (spanMonths(span) > CHILDCARE.leave.maxMonths) notes.push(`★ 넣은 기간이 ${spanText(span.months, span.restDays)}예요 — 육아휴직은 1년 6개월까지라 끝나는 날을 다시 보세요(넣은 기간 그대로 셌어요)`)
+  const lastDayCounted = rounds.length ? addDays(rounds[rounds.length - 1].date, -1) : span.end
+  if (Number(lastDayCounted.slice(0, 4)) > CHILDCARE.knownYear) notes.push(`${CHILDCARE.knownYear + 1}년 이후 몫은 그해 기준이 나오면 다시 — 지금은 ${CHILDCARE.knownYear}년 기준으로 본 참고(★)`)
   return { ...base, rounds, total: rounds.reduce((a, r) => a + r.amount, 0), hold: '', notes }
 }
 

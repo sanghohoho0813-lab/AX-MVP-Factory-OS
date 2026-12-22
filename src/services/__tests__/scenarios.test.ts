@@ -1089,6 +1089,13 @@ const formatWonText = (v: string) => formatWon(Number(v.replace(/[^\d-]/g, '')) 
   check('CC19 나머지 기한까지 지남(오늘 2027-12-01 > 2027-10-04) — 회사 장려금 · 빈자리 "신청기한이 지났어요" · 금액 0 · 합계 0 · 신청 할 일 0', gone.firstWon === 0 && gone.blocks.filter((b) => b.key !== 'worker').every((b) => b.state === 'none' && b.won === 0 && b.headline.includes('신청기한이 지났어요')) && gone.actions.map((a) => a.id).join() === 'talk', [gone.blocks.map((b) => `${b.key}:${b.state}:${b.headline}`), gone.actions.map((a) => a.id)])
   const ended = buildSituationPlan('childcare', full, today, 1, undefined, { start: '2026-01-05', months: 6 })
   check('CC20 이미 끝난 휴직(2026-01-05 ~ 07-04 · 기한 안) — 지난 회차는 지금 받을 몫(1년 안 180만) · 빈자리는 "했는지 확인" · 복직 할 일 없음 · 지난 날 0 · 아직 신청 안 했다고 본 가정', ended.firstWon === 1_800_000 && ended.actions.map((a) => a.id).join() === 'talk,cover,apply1,rest' && ended.actions.find((a) => a.id === 'cover')!.text.includes('맡았는지 확인') && ended.actions.find((a) => a.id === 'apply1')?.when === '지금' && ended.actions.every((a) => a.date > today) && ended.blocks[0].assumptions.some((x) => x.includes('이미 끝났어요')), [ended.firstWon, ended.blocks[0].headline, ended.blocks[0].assumptions, ended.actions.map((a) => `${a.id}:${a.when}:${a.date}:${a.text}`)])
+  // D-1005 빈자리(대체인력 · 업무분담) 신청 마감은 이른 쪽 — 휴직 끝(2027-11-01)부터 12개월 = 2028.10.31 · 복직 뒤 인수인계 1개월 몫만 2028.11.30(예전에는 늦은 쪽 하나만 '마감' 으로 — 한 달 늦게)
+  const coverFut = buildSituationPlan('childcare', full, today, 1, undefined, { start: '2026-11-02', months: 12 }).blocks.find((b) => b.key === 'cover')!
+  check('CC30 빈자리 신청 마감 — 휴직 중 몫 · 업무분담 2028.10.31까지 · 인수인계 몫 2028.11.30까지(늦은 날을 마감이라 하지 않음)',
+    coverFut.lines.some((l) => l.startsWith('신청 마감 — 2028.10.31까지 · 복직 뒤 인수인계 1개월 몫은 2028.11.30까지')), coverFut.lines.filter((l) => l.includes('마감')))
+  const coverRest = buildSituationPlan('childcare', full, '2027-07-20', 1, undefined, { start: '2026-01-05', months: 6 }).blocks.find((b) => b.key === 'cover')!
+  check('CC31 휴직 중 몫 · 업무분담 기한(2027.7.3)이 지나고 인수인계 몫(2027.8.3)만 남음 — "인수인계 1개월 몫만 …까지"',
+    coverRest.lines.some((l) => l.includes('신청기한이 지났어요(2027.7.3까지였어요)') && l.includes('인수인계 1개월 몫만 2027.8.3까지')), coverRest.lines.filter((l) => l.includes('기한') || l.includes('마감')))
   const big = normalizeClientOps({ ...full, id: 'big', employeeCount: '800' } as unknown as Partial<ClientOpsRecord>)
   const bg = buildSituationPlan('childcare', big, today, 1, undefined, { start: '2026-11-02', months: 12 })
   check('CC21 직원 800명 · 중소기업 확인 없음 — 우선지원대상기업인지부터(금액 0 · 합계 0 · 할 일은 확인 하나)', bg.firstWon === 0 && bg.blocks.filter((b) => b.key !== 'worker').every((b) => b.state === 'need' && b.won === 0 && b.headline.includes('우선지원대상기업')) && bg.actions.map((a) => a.id).join() === 'talk', bg.blocks.map((b) => b.headline))

@@ -542,7 +542,9 @@ function leaveTiming(today: string, leave: NonNullable<SituationPlan['leave']>) 
   const gone = (exp: string) => !!exp && today > exp
   const duringExp = endWindowExpiresOn('parental_leave', leave.end, 'during')
   const restExp = endWindowExpiresOn('parental_leave', leave.end, 'rest')
-  const repExp = endWindowExpiresOn('replace_worker', leave.end, 'rest') || endWindowExpiresOn('replace_worker', leave.end)
+  // D-1005 대체인력의 휴직 중 몫 · 업무분담은 휴직 끝난 날부터 12개월 — 복직 뒤 인수인계 1개월 몫만 그 1개월이 지난 날부터 12개월(늦은 쪽을 '마감' 으로 말하면 한 달 늦게 알린다)
+  const repDuringExp = endWindowExpiresOn('replace_worker', leave.end)
+  const repRestExp = endWindowExpiresOn('replace_worker', leave.end, 'rest')
   const shareExp = endWindowExpiresOn('work_share', leave.end)
   return {
     /** 2026년 전에 시작한 휴직 — 그해 기준(2025 특례 월 200만원 등)이라 이 표로 세지 않는다 */
@@ -552,10 +554,15 @@ function leaveTiming(today: string, leave: NonNullable<SituationPlan['leave']>) 
     ended: leave.end < today,
     duringLast: duringExp ? dayBefore(duringExp) : '',
     restLast: restExp ? dayBefore(restExp) : '',
-    coverLast: [repExp, shareExp].filter(Boolean).sort().map(dayBefore).pop() ?? '',
+    /** 대체인력 휴직 중 몫 · 업무분담 마감(이른 쪽) */
+    coverLast: [repDuringExp, shareExp].filter(Boolean).sort().map(dayBefore)[0] ?? '',
+    /** 대체인력 복직 뒤 인수인계 1개월 몫 마감 */
+    coverRestLast: repRestExp ? dayBefore(repRestExp) : '',
+    /** 휴직 중 몫 · 업무분담은 지났고 인수인계 몫만 남음 */
+    coverDuringGone: gone(repDuringExp) && gone(shareExp),
     duringGone: gone(duringExp),
     restGone: gone(restExp),
-    coverGone: gone(repExp) && gone(shareExp),
+    coverGone: gone(repRestExp || repDuringExp) && gone(shareExp),
   }
 }
 type LeaveTiming = ReturnType<typeof leaveTiming>
@@ -653,7 +660,7 @@ function coverBlock(record: ClientOpsRecord, facts: ClientFacts, leave: NonNulla
   const deadline = `신청기한 — 대체인력: ${claimRuleOf('replace_worker')?.basis ?? ''} · 업무분담: ${claimRuleOf('work_share')?.basis ?? ''}`
   if (tooBigFor(record, facts)) return childcareHold(base, `직원 300명 이상 — ${CHILDCARE.leave.who}(중소기업 등)인지 알아야 해요(아니면 받지 못해요)`, [deadline])
   if (t.before) return childcareHold(base, '2026년 전에 시작한 휴직 — 그해 기준(대체인력 금액 등이 달라요)이라 이 한 장으로 세지 않아요', ['★ 대체인력을 썼거나 동료가 나눠 맡았는지 · 신청기한이 남았는지 — 고용24에서 확인', deadline])
-  if (t.coverGone) return childcareHold(base, `대체인력 · 업무분담 신청기한이 지났어요(${mdText(t.coverLast)}까지였어요)`, [deadline], 'none')
+  if (t.coverGone) return childcareHold(base, `대체인력 · 업무분담 신청기한이 지났어요(${mdText(t.coverRestLast || t.coverLast)}까지였어요)`, [deadline], 'none')
   const small = size !== null && size < R.smallUnder
   const repMonthly = small ? R.small : R.large
   const shareMonthly = size === null ? S.large : size < S.smallUnder ? S.small : S.large
@@ -670,7 +677,9 @@ function coverBlock(record: ClientOpsRecord, facts: ClientFacts, leave: NonNulla
     ...CHILDCARE.noOverlap,
     `★ ${CHILDCARE.leave.special.blocks}`,
     ...CHILDCARE.unsure,
-    `신청 마감 — ${mdText(t.coverLast)}까지(${claimRuleOf('replace_worker')?.basis ?? ''} · 업무분담: ${claimRuleOf('work_share')?.basis ?? ''})`,
+    t.coverDuringGone
+      ? `휴직 중 몫 · 업무분담은 신청기한이 지났어요(${mdText(t.coverLast)}까지였어요) — 복직 뒤 인수인계 1개월 몫만 ${mdText(t.coverRestLast)}까지`
+      : `신청 마감 — ${mdText(t.coverLast)}까지 · 복직 뒤 인수인계 1개월 몫은 ${mdText(t.coverRestLast)}까지(${claimRuleOf('replace_worker')?.basis ?? ''} · 업무분담: ${claimRuleOf('work_share')?.basis ?? ''})`,
   ]
   const assumptions = [
     ...(size === null ? [`직원 수를 몰라 ${R.smallUnder}인 이상 금액으로 계산 — ${R.smallUnder}인 미만이면 대체인력 월 ${man(R.small)} · 업무분담 월 ${man(S.small)}`] : []),
@@ -731,7 +740,7 @@ function childcareActions(today: string, leave: NonNullable<SituationPlan['leave
   if (!t.coverGone) {
     out.push(
       t.ended
-        ? { id: 'cover', when: '지금', text: `휴직 동안 대체인력을 뽑았거나 동료가 업무를 나눠 맡았는지 확인 — 했다면 그 지원금도 신청(${mdText(t.coverLast)}까지)`, date: coverDate }
+        ? { id: 'cover', when: '지금', text: t.coverDuringGone ? `복직 뒤 1개월 인수인계를 했는지 확인 — 했다면 그 한 달 몫 대체인력 지원금 신청(${mdText(t.coverRestLast)}까지)` : `휴직 동안 대체인력을 뽑았거나 동료가 업무를 나눠 맡았는지 확인 — 했다면 그 지원금도 신청(${mdText(t.coverLast)}까지)`, date: coverDate }
         : { id: 'cover', when: started ? '지금(휴직 중)' : '휴직 시작 전', text: `빈자리 정하기 — 대체인력 채용(${CHILDCARE.replace.before}부터 인정) 또는 동료 업무분담 수당(특례를 받으면 대체인력은 안 돼요)`, date: coverDate },
     )
   }

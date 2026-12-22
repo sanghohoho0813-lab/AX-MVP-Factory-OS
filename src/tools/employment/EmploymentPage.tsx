@@ -32,8 +32,9 @@ import { FactSendButton } from '../shared/FactSendButton'
 import { DEFAULT_PROGRAMS, PROGRAM_LIST, ROUNDS_CHECK_NOTE, roundsMismatch, roundsSum } from './lib/programs'
 import { fD, fDFull } from './lib/dates'
 import { fMan, fProgramAmt } from './lib/format'
+import { wonOf } from '../../lib/format'
 import { coverSchedule, leaveSchedule, roundSchedule, type RoundKind } from './lib/schedule'
-import { COVER_END_LABEL, COVER_PAY_LABEL, coverDateRule, isCoverProgram, smallOf } from './lib/coverRounds'
+import { COVER_END_HINT, COVER_END_LABEL, COVER_PAY_LABEL, coverDateRule, isCoverProgram, smallOf } from './lib/coverRounds'
 import { isLeaveProgram, leaveCapText, leaveDateRule, leaveSpan, LEAVE_END_LABEL, LEAVE_WORD, spanText } from './lib/leaveRounds'
 import { claimRuleOf, sourceLine } from './lib/claimRules'
 import { leaveReturnDeadline, roundDeadlines } from './lib/toolDeadlines'
@@ -332,7 +333,8 @@ function ScheduleTab() {
   const endDate = leaveId || coverId ? (form.endDate ?? '') : ''
   const leave = useMemo(() => (leaveId && form.startDate && endDate ? leaveSchedule(leaveId, form.startDate, endDate, today, form.paid) : null), [leaveId, form.startDate, endDate, today, form.paid])
   const small = coverId ? smallOf(form.size) : null
-  const payWon = coverId ? Number((form.pay ?? '').replace(/[^\d]/g, '')) || null : null
+  // '250만 · 1,500,000.00' 처럼 적어도 원으로(숫자만 남기면 250만이 250원 · 소수점이 100배가 된다 — D-149 와 같은 읽기)
+  const payWon = coverId ? wonOf(form.pay ?? '') || null : null
   const handover = coverId === 'replace_worker' && !!form.handover
   const cover = useMemo(
     () => (coverId && form.startDate && endDate ? coverSchedule(coverId, form.startDate, endDate, { small, pay: payWon, handover }, today, form.paid) : null),
@@ -344,6 +346,8 @@ function ScheduleTab() {
   const sch = leave?.schedule ?? cover?.schedule ?? example
   // 끝날이 시작일보다 앞(날짜가 맞지 않음) — 규모를 안 고른 것과 가른다
   const endBad = !!((leaveId || coverId) && form.startDate && endDate && !leaveSpan(form.startDate, endDate))
+  // 끝날은 맞는데 규모를 안 골랐다 — 예시 회차를 보이지 않는다(같은 제목으로 붙이면 먼저 붙인 실제 기한이 예시로 덮인다)
+  const coverNoSize = !!(coverId && form.startDate && endDate && !endBad && small === null)
   const baseRule = claimRuleOf(program.id)
   // D-981 회차를 세는 날 — 신청기한 기준일(계속고용 · 전환 등) 아니면 규칙표의 회차 기준(육아휴직 · 단축 · 대체인력 · 업무분담은 그 시작일)
   const baseName = baseRule && !baseRule.baseIsHire && baseRule.claim.length ? baseRule.baseLabel : (program.roundBase ?? '')
@@ -362,7 +366,9 @@ function ScheduleTab() {
 
   const summary = form.startDate
     ? [
-        `${program.name} 회차 일정 (${roundName || '입사일'} ${fDFull(form.startDate)}${plan ? ` ~ ${fDFull(plan.span.end)} · ${spanText(plan.span.months, plan.span.restDays)}` : ''})`,
+        coverPlan
+          ? `${program.name} 회차 일정 (${roundName} ${fDFull(form.startDate)} · ${COVER_END_LABEL[coverPlan.programId]} ${fDFull(coverPlan.span.end)} · ${spanText(coverPlan.span.months, coverPlan.span.restDays)} · ${small ? '30인 미만' : '30인 이상'} · 월 ${fMan(coverPlan.monthly)}${coverPlan.basis === 'cap' ? '(월 최대 — 준 돈 모름)' : ''})`
+          : `${program.name} 회차 일정 (${roundName || '입사일'} ${fDFull(form.startDate)}${plan ? ` ~ ${fDFull(plan.span.end)} · ${spanText(plan.span.months, plan.span.restDays)}` : ''})`,
         ...sch.rows.map((r) => `· ${r.label}: ${fD(r.date)} ${r.ddayLabel} · ${fMan(r.amount)} · ${r.kind}${r.claimBy && !r.isPaid ? ` · ${claimCell(r)}` : ''}`),
         ...(plan?.hold ? [] : [`총 ${fMan(sch.total)} · 받은 ${fMan(sch.received)} · 남은 ${fMan(sch.remaining)}${leavePlan?.capped ? ` (${leaveCapText(leavePlan.programId)})` : ''}`]),
         ...(!plan && roundsMismatch(program) ? [`${ROUNDS_CHECK_NOTE} (규칙표 총액 ${fMan(program.totalAmount)})`] : []),
@@ -403,7 +409,7 @@ function ScheduleTab() {
           <>
             <Field
               label={`③ ${COVER_END_LABEL[coverId]}`}
-              hint={endBad ? `끝나는 날이 ${baseShort}보다 앞이에요` : endDate ? '이 기간으로 회차 · 신청기한을 셉니다' : '넣으면 회차 · 신청기한까지 실제 날짜로'}
+              hint={endBad ? `끝나는 날이 ${baseShort}보다 앞이에요` : COVER_END_HINT[coverId]}
             >
               {/* 끝날이 바뀌면 회차표가 달라진다 — '받음' 표시를 넘기지 않는다 */}
               <input type="date" aria-label={COVER_END_LABEL[coverId]} value={endDate} min={form.startDate || undefined} onChange={(e) => setForm((f) => ({ ...f, endDate: e.target.value, paid: e.target.value === (f.endDate ?? '') ? f.paid : [] }))} className={inputCls} />
@@ -415,7 +421,8 @@ function ScheduleTab() {
                 { value: 'small', label: '30인 미만' },
                 { value: 'large', label: '30인 이상' },
               ]}
-              onChange={(v) => setForm((f) => ({ ...f, size: v }))}
+              // 고르기 전에는 예시 회차였다 — 그 '받음' 표시를 실제 1차로 넘기지 않는다(미만 ↔ 이상은 회차가 같아 그대로)
+              onChange={(v) => setForm((f) => ({ ...f, size: v, paid: f.size ? f.paid : [] }))}
               hint={small === null ? '규모마다 월 금액이 달라요 — 고르면 실제 기간으로 셉니다' : undefined}
             />
             <Field label={`⑤ ${COVER_PAY_LABEL[coverId]}(선택)`} hint={coverId === 'replace_worker' ? '그 80%까지 받아요 — 비우면 월 최대로 셉니다' : '준 수당까지 받아요 — 비우면 월 최대로 셉니다'}>
@@ -432,7 +439,7 @@ function ScheduleTab() {
             {coverId === 'replace_worker' && (
               <label className="flex min-h-10 items-center gap-2 t-sub text-slate-700">
                 {/* 인수인계 회차가 생기고 없어지면 회차표가 달라진다 — '받음' 표시를 넘기지 않는다 */}
-                <input type="checkbox" className="size-5 shrink-0" checked={!!form.handover} onChange={(e) => setForm((f) => ({ ...f, handover: e.target.checked, paid: [] }))} />
+                <input type="checkbox" className="size-5 shrink-0" checked={!!form.handover} onChange={(e) => setForm((f) => ({ ...f, handover: e.target.checked, paid: f.paid.slice(0, e.target.checked ? rowCount : Math.max(0, rowCount - 1)) }))} />
                 육아휴직 복직 뒤 1개월 인수인계도 했어요
               </label>
             )}
@@ -479,6 +486,15 @@ function ScheduleTab() {
               <span className="t-sub break-keep text-slate-500">날짜를 고치면 회차 · 신청기한이 나옵니다.</span>
             </Surface>
           </div>
+        ) : coverNoSize ? (
+          // D-1005 대체인력 · 업무분담은 규모마다 단가가 달라 규모를 고를 때까지 세지 않는다 — 예시 회차를 보이지 않는다(붙이기 단추 0)
+          <div data-testid="cover-nosize">
+            <Surface edge="warning" showEdge className="flex flex-col gap-1 p-4 sm:p-5">
+              <span className="t-meta font-medium text-slate-500">회차 일정</span>
+              <p className="t-card font-bold break-keep text-slate-900">회사 규모를 고르면 회차 · 신청기한이 나와요</p>
+              <span className="t-sub break-keep text-slate-500">30인 미만 · 이상에 따라 월 금액이 달라요.</span>
+            </Surface>
+          </div>
         ) : plan?.hold ? (
           // D-982 세지 않는 기간(2026년 전 시작 · 30일 미만) — 금액 · 회차 없이 까닭과 확인할 것만
           <div data-testid="leave-hold">
@@ -510,7 +526,7 @@ function ScheduleTab() {
                   verdict={null}
                   verdictLabel={`${program.name} · 총 ${fMan(sch.total)}`}
                   summary={summary}
-                  data={{ tab: 'schedule', programId: program.id, startDate: form.startDate, ...(plan ? { endDate: plan.span.end } : {}), ...(coverPlan ? { size: form.size, monthly: coverPlan.monthly, handover } : {}), rows: sch.rows, total: sch.total, received: sch.received, remaining: sch.remaining }}
+                  data={{ tab: 'schedule', programId: program.id, startDate: form.startDate, ...(plan ? { endDate: plan.span.end } : {}), ...(coverPlan ? { size: form.size, monthly: coverPlan.monthly, basis: coverPlan.basis, ...(payWon ? { pay: payWon } : {}), ...(coverPlan.programId === 'replace_worker' ? { handover } : {}) } : {}), rows: sch.rows, total: sch.total, received: sch.received, remaining: sch.remaining }}
                   deadlines={[
                     ...roundDeadlines(`${program.name}(${roundName || '입사'} ${fD(form.startDate)})`, sch.rows, { mergeSameDue: !!plan }),
                     // D-1001 끝날로 센 회차면 복직(단축 끝) 날도 — 나머지 절반은 그 뒤 6개월 계속 고용해야

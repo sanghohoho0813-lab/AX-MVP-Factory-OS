@@ -10,6 +10,7 @@ import { BOSU_FLOOR_2026, DIAG_CATS, ELIG, EXCL, MIN_WAGE_2026, MIN_WAGE_MONTH_2
 import { COMPANY_DEFAULT_DOCS, DEFAULT_PROGRAMS, PROGRAM_CHECKLISTS, PROGRAM_ENABLED_DEFAULTS, PROGRAM_LIST, programForRegion, roundsMismatch, roundsSum, type Program } from '../lib/programs'
 import { addMo, calcAgeDetailed, calcMilitaryLimit, fD, formatDday, getDdayFrom, parseJumin, toYMD, youthAgeAt, youthByYears } from '../lib/dates'
 import { fMan, fProgramAmt, fmtBizNo, fmtPhone, clampMoney, clampRate } from '../lib/format'
+import { wonOf } from '../../../lib/format'
 import { YOUTH_JUMP_SMALL_EXCEPTIONS, buildAnswers, checkWage, diagnoseHiring, youthGate, type HiringAnswers } from '../lib/eligibility'
 import { basicIncomeTax, computePayroll, pensionBaseLimits, RATE_LABELS, RATES_2026 } from '../lib/payroll'
 import { buildRounds, coverSchedule, employeeRoundClaim, leaveRegisterRounds, leaveSchedule, roundDate, roundSchedule, sumReceived, sumRemaining } from '../lib/schedule'
@@ -1638,9 +1639,24 @@ check('ROSTER_FIELDS 9', ROSTER_FIELDS.length === 9 && ROSTER_FIELDS[0].key === 
     a.notes.some((n) => n.startsWith('★ 월 최대 140만 원으로 셌어요')) && a.notes.some((n) => n.includes('휴가 · 휴직 시작 전 2개월')) && a.notes.some((n) => n.includes('120만'))
       && a.notes.some((n) => n.includes('함께 받지 못해요')) && !a.notes.some((n) => n.includes('2027년 이후'))
       && coverRoundPlan('replace_worker', '2026-09-01', '2027-03-31', { small: true })!.notes.some((n) => n.includes('2027년 이후 몫은 그해 기준이 나오면')), JSON.stringify(a.notes))
+  check("D-1005 검토 — 임금 '250만'(wonOf) = 250만 원 → 80% 200만 > 월 최대라 140만('over') · 175만 → 80% 140만 = 월 최대면 '준 돈으로'('pay') · 감원 제한 ★ · 기간 1년 6개월 넘으면 ★",
+    coverRoundPlan('replace_worker', '2026-03-02', '2026-10-11', { small: true, pay: wonOf('250만') })!.basis === 'over'
+      && coverRoundPlan('replace_worker', '2026-03-02', '2026-10-11', { small: true, pay: 1_750_000 })!.basis === 'pay'
+      && wonOf('1,500,000.00') === 1_500_000
+      && a.notes.some((n) => n.startsWith('★ 감원 제한 —')) && !w.notes.some((n) => n.startsWith('★ 감원 제한'))
+      && coverRoundPlan('work_share', '2026-01-05', '2027-12-31', { small: true })!.notes.some((n) => n.includes('육아휴직은 1년 6개월까지')) && !w.notes.some((n) => n.includes('1년 6개월까지')))
+  check('D-1005 검토 — 12월에 휴직이 끝나 인수인계 달이 다음 해면 그해 기준 ★ · 인수인계 기한은 윤년 끝까지(1/31 끝 → 2028.2.29)',
+    coverRoundPlan('replace_worker', '2026-06-01', '2026-12-20', { small: true, handover: true })!.notes.some((n) => n.includes('2027년 이후 몫'))
+      && !coverRoundPlan('replace_worker', '2026-06-01', '2026-12-20', { small: true })!.notes.some((n) => n.includes('2027년 이후 몫'))
+      && coverRoundPlan('replace_worker', '2026-09-01', '2027-01-31', { small: true, handover: true })!.rounds.at(-1)!.claim.expiresOn === '2028-02-29')
   const sch = coverSchedule('replace_worker', '2026-03-02', '2026-10-11', { small: true }, new Date(2026, 9, 20), [true, false, false])!
   check('D-1005 회차 표 — 1차 받음 · 남은 2 · 같은 기한(merge 대상) · 첫 줄 지급 완료',
     sch.schedule.rows.length === 3 && sch.schedule.received === 4_200_000 && sch.schedule.remaining === 4_200_000 + 1_851_613 && sch.schedule.rows[0].kind === '지급 완료', JSON.stringify(sch.schedule.rows.map((r) => r.kind)))
+  // 달력에 심는 기한 — 같은 날 마감인 휴직 중 몫은 한 줄로 · 인수인계 몫은 따로 한 줄(받은 1차는 빠짐)
+  const schH = coverSchedule('replace_worker', '2026-03-02', '2026-10-11', { small: true, handover: true }, new Date(2026, 9, 20))!
+  const dl = roundDeadlines('대체인력 지원금(대체인력 사용 시작일 3/2)', schH.schedule.rows, { mergeSameDue: true }).filter((d) => d.hard)
+  check('D-1005 붙이는 기한 — 휴직 중 몫 마감 2027-10-10 한 줄(세 회차) · 인수인계 마감 2027-11-10 한 줄',
+    dl.length === 2 && dl[0].date === '2027-10-10' && dl[1].date === '2027-11-10' && dl[0].title.includes('외 2개 회차'), JSON.stringify(dl))
 }
 console.log(`\nemployment: ${passed} passed, ${failed} failed`)
 if (failed > 0) process.exit(1)

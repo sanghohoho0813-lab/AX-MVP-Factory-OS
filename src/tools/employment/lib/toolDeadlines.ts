@@ -15,7 +15,7 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 export function roundDeadlines(programName: string, rows: readonly ScheduleRow[], opts?: { mergeSameDue?: boolean }): ToolDeadline[] {
   const out: ToolDeadline[] = []
   // 같은 날 같은 마감이 여러 회차에 걸리면(육아휴직 중 몫은 모두 '끝난 날부터 12개월' — D-982) 한 줄로 — 달력에 같은 마감 네 줄이 서지 않게.
-  // 끝날로 센 육아 회차만(opts.mergeSameDue) — 다른 지원금의 기한 줄 · '놓치면 끝나는 기한' 수는 예전 그대로
+  // 끝날로 센 회차만(opts.mergeSameDue — 육아휴직 · 단축 D-982 · 대체인력 · 업무분담 D-1005) — 다른 지원금의 기한 줄 · '놓치면 끝나는 기한' 수는 예전 그대로
   const hardAt = new Map<string, { at: number; labels: string[]; final: boolean }>()
   for (const r of rows) {
     if (r.isPaid) continue
