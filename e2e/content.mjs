@@ -403,7 +403,10 @@ const errors = []
   await mode(page, 'situation')
   const sitKeys = await page.getByTestId('content-situation').evaluateAll((els) => els.map((e) => e.getAttribute('data-key')))
   const nowText = await page.getByTestId('content-situation-now').allInnerTexts()
-  check('D1 상황 예시 12가지 · 지금 때(이번 달 이야기)가 맨 앞', sitKeys.length === 12 && sitKeys[0] === 'season' && nowText.length >= 1 && /11월/.test(nowText[0]), { sitKeys, nowText })
+  // 맨 앞은 '지금 때' 표시가 붙은 상황 — 시험 날짜를 따라 바뀐다(11월엔 계절 · 12월 말엔 성탄절) · 그 표시 글에 이번 달 · 다음 달 이야기
+  const firstNow = await page.getByTestId('content-situation').first().getByTestId('content-situation-now').count()
+  const monthNow = new Date().getMonth() + 1
+  check('D1 상황 예시 12가지 · 지금 때(이번 달 이야기)가 맨 앞', sitKeys.length === 12 && firstNow === 1 && nowText.length >= 1 && new RegExp(`${monthNow}월|${(monthNow % 12) + 1}월`).test(nowText.join(' ')), { sitKeys, nowText, firstNow })
   await mode(page, 'situation')
   if (SHOTS) await page.getByTestId('content-situations').screenshot({ path: `${SHOTS}/content-d208-situations.png` })
 
