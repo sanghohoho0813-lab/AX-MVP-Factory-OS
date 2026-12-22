@@ -79,6 +79,16 @@ export function JobDock({ week }: { week?: ReactNode }) {
     }
   }, [pathname, shown.length])
   const boxRef = useRef<HTMLDivElement>(null)
+  // 알약이 떠 있는 동안 본문 아래 여백을 그만큼 늘린다 — 휴대폰에서 끝까지 내려도 맨 아래 줄([더 보기] 같은)이 알약에 가려 눌리지 않던 것
+  const docked = shown.length > 0 || !!week
+  useEffect(() => {
+    if (!docked) return
+    const root = document.documentElement
+    root.style.setProperty('--job-dock-room', '3.5rem')
+    return () => {
+      root.style.removeProperty('--job-dock-room')
+    }
+  }, [docked])
   // 돌아가는 일이 있으면 1초마다 지난 시간
   useEffect(() => {
     if (running.length === 0) return

@@ -554,11 +554,12 @@ details[open] > .sum-chev::before {
 }
 
 /* 하단 내비게이션이 가리지 않도록 본문 아래에 확보하는 여백 */
+/* 작업판 알약(JobDock)이 떠 있는 동안은 그 높이만큼 더 — 맨 아래 줄을 알약 위로 올려 누를 수 있게(--job-dock-room 은 JobDock 이 켠다) */
 .pb-safe-nav {
-  padding-bottom: calc(4.5rem + env(safe-area-inset-bottom, 0px));
+  padding-bottom: calc(4.5rem + env(safe-area-inset-bottom, 0px) + var(--job-dock-room, 0px));
 }
 @media (min-width: 1024px) {
-  .pb-safe-nav { padding-bottom: 2rem; }
+  .pb-safe-nav { padding-bottom: calc(2rem + var(--job-dock-room, 0px)); }
 }
 
 .pt-safe {
