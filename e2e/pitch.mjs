@@ -729,7 +729,8 @@ await page.keyboard.press('Escape')
   await p9.evaluate((today) => {
     const all = JSON.parse(localStorage.getItem('axmvp.v1.operations_clients') || '[]')
     const c = all.find((x) => x.id === 'cli_cliff')
-    const at = new Date(Date.now() - 5 * 86400000).toISOString()
+    // 문턱이 두 달 창에 들어오기 전(70일 전)에 드린 진단서 — 문턱 때문에 다시 올린다(창 안에서 다시 드렸으면 올리지 않는다 · 단위 시험)
+    const at = new Date(Date.now() - 70 * 86400000).toISOString()
     c.diagnosisGiven = [{ id: 'dg_cliff', at, how: 'print', lines: [{ key: 'policy-funding', label: '정책자금', tone: 'maybe', pick: true }], requests: [] }]
     localStorage.setItem('axmvp.v1.operations_clients', JSON.stringify(all))
     const js = JSON.parse(localStorage.getItem('axmvp.v1.ops_journal_entries') || '[]')

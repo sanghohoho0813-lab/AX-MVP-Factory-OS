@@ -51,18 +51,29 @@ export function roundDeadlines(programName: string, rows: readonly ScheduleRow[]
  * 끝날을 넣어 센 회차(회차가 있을 때)만 · 이미 지난 날은 심지 않는다. 제목에 사람 이름 없음(프로그램 이름 그대로).
  */
 export function leaveReturnDeadline(programName: string, programId: string, end: string, today: Date): ToolDeadline[] {
-  const back = leaveBackDay(end)
-  if (!back) return []
+  const r = leaveReturnOf(programId, end)
+  if (!r) return []
   const t = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
-  if (back < t) return []
-  const word = programId === 'parental_reduce' ? '단축 끝' : '복직'
-  return [{ date: back, title: `${programName} ${word} — 6개월 계속 고용 확인`, note: `나머지 절반은 ${word} 뒤 6개월 계속 고용해야 받아요` }]
+  if (r.day < t) return []
+  return [{ date: r.day, title: `${programName} ${r.word} — 6개월 계속 고용 확인`, note: `나머지 절반은 ${r.word} 뒤 6개월 계속 고용해야 받아요` }]
+}
+
+/**
+ * D-1001 알릴 날과 말 — 육아휴직은 끝난 다음 날 '복직' · 단축은 '단축 끝나는 날' 칸 그대로(그날이 단축 끝 · 6개월은 다음 날부터).
+ * 날짜가 아니면 null.
+ */
+export function leaveReturnOf(programId: string, end: string | null | undefined): { day: string; word: '복직' | '단축 끝' } | null {
+  const back = leaveBackDay(end)
+  if (!back) return null
+  return programId === 'parental_reduce' ? { day: String(end), word: '단축 끝' } : { day: back, word: '복직' }
 }
 
 /** 끝난 날(YYYY-MM-DD)의 다음 날 — 복직 · 단축 끝(꼴이 아니면 '') */
 export function leaveBackDay(end: string | null | undefined): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(end ?? '')
   if (!m) return ''
-  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + 1))
-  return Number.isNaN(d.getTime()) ? '' : d.toISOString().slice(0, 10)
+  // 없는 날('2026-02-30')은 받지 않는다 — 넘어간 날로 세지 않게
+  const day = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])))
+  if (Number.isNaN(day.getTime()) || day.toISOString().slice(0, 10) !== `${m[1]}-${m[2]}-${m[3]}`) return ''
+  return new Date(day.getTime() + 86_400_000).toISOString().slice(0, 10)
 }

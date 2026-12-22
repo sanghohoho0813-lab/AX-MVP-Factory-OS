@@ -23,7 +23,7 @@ import { SERVICES } from '../../content/clientOpsCatalog'
 import type { ClientReco } from './useClientReco'
 import { HelpHeading } from '../ui/fold'
 import { improvedSinceGiven } from '../../services/diagnosisGiven'
-import { PITCH_ORDER, pitchActionable, pitchStateOf, type PitchEntry, type PitchState } from '../../services/pitchState'
+import { PITCH_ORDER, pitchActionable, pitchStateOf, soonOfChips, type PitchEntry, type PitchState } from '../../services/pitchState'
 import { featureUsable, useEntitlements } from '../../lib/entitlementsStore'
 import { localDateOf } from '../../lib/appClock'
 import { koCompare } from '../../lib/koCompare'
@@ -41,11 +41,6 @@ function recentDocsDay(c: ClientOpsRecord, today: string): string {
   return gap <= DOCS_FRESH_DAYS ? day : ''
 }
 
-/** D-999 추천 칩에 실린 곧 넘는 문턱 가운데 가장 이른 것(카드의 soon 그대로 — 새로 계산하지 않는다) */
-function soonOf(chips: readonly { soon?: { on: string; why: string } }[]): { on: string; why: string } | undefined {
-  return chips.flatMap((c) => (c.soon ? [c.soon] : [])).sort((a, b) => a.on.localeCompare(b.on))[0]
-}
-
 /** D-995 최근에 마친 업무 — 30일 안 · 이 기기 날짜 · 이름은 업무 탭 짧은 이름(둘까지) */
 const DONE_FRESH_DAYS = 30
 function recentDone(c: ClientOpsRecord, today: string): { day: string; what: string } | undefined {
@@ -60,11 +55,12 @@ function recentDone(c: ClientOpsRecord, today: string): { day: string; what: str
 }
 
 /** 줄의 다음 행동 하나 — 단계마다 이미 있는 화면으로 */
-function nextStep(stage: PitchState['stage'], clientId: string): { label: string; to: string } {
+function nextStep(stage: PitchState['stage'], clientId: string, improved = true): { label: string; to: string } {
   const base = `/ops/clients/${clientId}`
   // D-975 반응은 줄의 [반응 남기기] 로 그 자리에서 — 링크는 그 업체의 기록(업무 일기)을 보러 가는 길
   if (stage === 'follow') return { label: '기록 보기 →', to: `${base}?tab=journal` }
-  if (stage === 'fresh') return { label: '달라진 것 보고 다시 드리기 →', to: `${base}?tab=smart` }
+  // D-1002 판정이 좋아진 것이 아니라 곧 넘는 문턱 때문에 다시 올린 줄이면 그 말로
+  if (stage === 'fresh') return { label: improved ? '달라진 것 보고 다시 드리기 →' : '문턱 전에 다시 드리기 →', to: `${base}?tab=smart` }
   return { label: '근거 보고 제안 준비 →', to: `${base}?tab=smart` }
 }
 
@@ -104,7 +100,7 @@ export function TodayPicks({
           return { c, chips, good: chips.filter((x) => x.tone === 'good').length, score: reco.scores.get(c.id) ?? 0 }
         })
         .filter((p) => p.chips.length > 0)
-        .map((p) => ({ ...p, pitch: pitchStateOf(p.c, p.chips, journal, today, { meetOn: meets?.get(p.c.id) ?? '', soon: soonOf(p.chips), doneOn: recentDone(p.c, today), docsOn: recentDocsDay(p.c, today), blind }) }))
+        .map((p) => ({ ...p, pitch: pitchStateOf(p.c, p.chips, journal, today, { meetOn: meets?.get(p.c.id) ?? '', soon: soonOfChips(p.chips), doneOn: recentDone(p.c, today), docsOn: recentDocsDay(p.c, today), blind }) }))
         // 같은 'follow' 안에서는 기한이 된 할 일이 있는 곳이 확인 기록 없는 곳보다 먼저
         .sort(
           (a, b) =>
@@ -165,7 +161,7 @@ export function TodayPicks({
         <HelpHeading
           id="today-picks-title"
           label="오늘 먼저 제안할 것"
-          help="업체 기록 · 서류로 맞는 모듈을 규칙으로 가려 보여 줘요(AI 아님). 차례는 진단서 뒤 새 추천이 생겼거나 곧 넘는 문턱(업력 · 창업 3년 특례)이 두 달 안인 곳 → 전달 · 반응을 확인할 곳 → 아직 제안 전인 곳. 인쇄 · 복사만으로는 받으신 것으로 보지 않아요 — [반응 남기기] 로 들은 반응을 적어야 끝나요. 확인 날을 기다리는 곳은 줄에서 내리고 아래 숫자로만 보여요. 초록은 가능성 높음 · 노랑은 검토해 볼 만함."
+          help="업체 기록 · 서류로 맞는 모듈을 규칙으로 가려 보여 줘요(AI 아님). 차례는 진단서 뒤 새 추천이 생겼거나 곧 넘는 문턱(업력 · 대표 나이 · 창업 3년 특례)이 두 달 안인 곳 → 전달 · 반응을 확인할 곳 → 아직 제안 전인 곳. 인쇄 · 복사만으로는 받으신 것으로 보지 않아요 — [반응 남기기] 로 들은 반응을 적어야 끝나요. 확인 날을 기다리는 곳은 줄에서 내리고 아래 숫자로만 보여요. 초록은 가능성 높음 · 노랑은 검토해 볼 만함."
           className="t-section flex items-center gap-2 break-keep text-slate-900"
         >
           <Lightbulb aria-hidden="true" className="size-5 shrink-0 text-amber-500" />
@@ -220,8 +216,8 @@ export function TodayPicks({
                   반응 남기기
                 </button>
               )}
-              <Link to={nextStep(pitch.stage, c.id).to} className="tap t-sub inline-flex min-h-10 shrink-0 items-center font-semibold text-brand-700 hover:underline" data-testid="today-pick-go">
-                {nextStep(pitch.stage, c.id).label}
+              <Link to={nextStep(pitch.stage, c.id, pitch.fresh.length > 0).to} className="tap t-sub inline-flex min-h-10 shrink-0 items-center font-semibold text-brand-700 hover:underline" data-testid="today-pick-go">
+                {nextStep(pitch.stage, c.id, pitch.fresh.length > 0).label}
               </Link>
             </span>
             {/* 왜 지금 · 확인할 것 — 휴대폰에서는 단추보다 먼저 읽히게(차례만 바꾼다) */}

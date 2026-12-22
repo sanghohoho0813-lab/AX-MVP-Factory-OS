@@ -199,8 +199,12 @@ export async function runCommand(plan: CommandPlan, env: RunEnv): Promise<Comman
         if (!plan.ask.modules.length) {
           const entries = await env.loadJournal().catch(() => null)
           if (entries) {
-            const { pitchStateOf, pitchReplyHistory, pitchReplyShort } = await import('../pitchState')
-            if (record.diagnosisGiven?.length) pitch = pitchStateOf(record, cardRecoChips(record, env.today, 0, usable), entries, env.today, { blind: env.blind }).text
+            const { pitchStateOf, pitchReplyHistory, pitchReplyShort, soonOfChips } = await import('../pitchState')
+            if (record.diagnosisGiven?.length) {
+              const chips = cardRecoChips(record, env.today, 0, usable)
+              // D-1002 오늘 줄과 같은 곧 넘는 문턱(칩의 soon) — 한 장 안에서 '새로 제안할 것 없음' 과 '곧 넘는 문턱' 이 엇갈리지 않게
+              pitch = pitchStateOf(record, chips, entries, env.today, { blind: env.blind, soon: soonOfChips(chips) }).text
+            }
             if (!env.blind) {
               const last = pitchReplyHistory(entries, record.id)[0]
               lastReply = pitchReplyShort(last, env.today)

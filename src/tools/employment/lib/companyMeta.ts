@@ -18,7 +18,7 @@ import { employeeRoundClaim, roundDate } from './schedule' // D-992 회차에 �
 import { EMP_STAGE_LABEL, EMP_STAGES, empReceived, type EmpRecord } from './empRecords'
 import { enrollBadgeText, enrollSpanText, enrollWindowOf } from './hireWindow'
 import { COMPANY_DEFAULT_DOCS } from './programs'
-import { leaveBackDay } from './toolDeadlines'
+import { leaveReturnOf } from './toolDeadlines'
 
 /* ------------------------------------------------------------------ */
 /* 표 (원본 그대로)                                                       */
@@ -409,14 +409,13 @@ export function ddayAlerts(
   for (const emp of employees) {
     if (emp.stage === 'resigned' || emp.stage === 'completed') continue
     if (emp.programId !== 'parental_leave' && emp.programId !== 'parental_reduce') continue
-    const back = leaveBackDay(emp.leaveEndDate)
-    const dday = back ? getDdayFrom(back, today) : null
-    if (dday === null || dday < 0 || dday > Math.max(ddayLimit, LEAVE_BACK_NOTICE_DAYS)) continue
-    // 나머지 절반(마지막 회차)을 이미 받았으면 알릴 것 없음
-    if (emp.rounds.length > 0 && emp.rounds[emp.rounds.length - 1].isPaid) continue
+    // 회차가 없으면(30일 미만 · 2026년 전 시작 — '회차 없이' 등록) 받을 나머지 절반도 없다 · 나머지 절반(마지막 회차)을 이미 받았어도 알릴 것 없음
+    if (emp.rounds.length === 0 || emp.rounds[emp.rounds.length - 1].isPaid) continue
+    const ret = leaveReturnOf(emp.programId, emp.leaveEndDate)
+    const dday = ret ? getDdayFrom(ret.day, today) : null
+    if (!ret || dday === null || dday < 0 || dday > Math.max(ddayLimit, LEAVE_BACK_NOTICE_DAYS)) continue
     const company = companies.find((c) => c.id === emp.clientId)
-    const word = emp.programId === 'parental_reduce' ? '단축 끝' : '복직'
-    list.push({ id: `back-${emp.id}`, kind: `${word} 예정`, kindColor: '#2563EB', title: emp.name, sub: `${company ? `${company.name} · ` : ''}${back} ${word} — 그 뒤 6개월 계속 고용해야 나머지 절반을 받아요`, dday, clientId: emp.clientId, pri: 1, sort: dday })
+    list.push({ id: `back-${emp.id}`, kind: `${ret.word} 예정`, kindColor: '#2563EB', title: emp.name, sub: `${company ? `${company.name} · ` : ''}${ret.day} ${ret.word} — 그 뒤 6개월 계속 고용해야 나머지 절반을 받아요`, dday, clientId: emp.clientId, pri: 1, sort: dday })
   }
   for (const c of companies) {
     let miss = c.meta.companyDocs.filter((d) => !d.done).length

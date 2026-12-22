@@ -78,7 +78,8 @@ function countOf(text: string): number | null {
 
 /** D-1003 만 업력이 full + 1 이 되는 첫날 — 설립일과 같은 달 · 날(2/29 는 평년 3/1)을 보고 같은 셈(yearsInBusiness)으로 확인 */
 function nextYearOn(establishedAt: string, today: string, full: number): { yearsNextOn?: string } {
-  const m = /^(\d{4})\D(\d{1,2})\D(\d{1,2})/.exec(establishedAt ?? '')
+  // '2020-01-10' · '2020.01.10' · '20200110' · 앞뒤 빈칸(yearsInBusiness 가 읽는 꼴)
+  const m = /^(\d{4})\D?(\d{1,2})\D?(\d{1,2})/.exec((establishedAt ?? '').trim())
   if (!m) return {}
   const iso = (d: Date) => d.toISOString().slice(0, 10)
   const guess = new Date(Date.UTC(Number(m[1]) + full + 1, Number(m[2]) - 1, Number(m[3])))

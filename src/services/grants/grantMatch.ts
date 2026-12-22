@@ -474,7 +474,9 @@ export function matchGrant(notice: GrantNotice, p: CompanyProfile, today: string
     const want = [r.withinYears !== null ? `창업 ${r.withinYears}년 이내` : '', r.minYears !== null ? `업력 ${r.minYears}년 이상` : ''].filter(Boolean).join(' · ')
     const st = rangeCheck(p.years, r.minYears, r.withinYears !== null ? r.withinYears - 1 : null)
     // D-1003 지금은 '창업 n년 이내' 인데 마감 전(마감이 없으면 반년 안)에 만 업력이 n년이 되면 — 그날 전에 신청할 까닭
+    // 접수가 열리는 날보다 앞이면 신청할 수 있는 날이 없어 '그 전에 신청' 이라고 하지 않는다
     const turn = st === 'ok' && r.withinYears !== null && p.years && p.years.lo === p.years.hi && p.years.hi + 1 >= r.withinYears && p.yearsNextOn && p.yearsNextOn > today
+      && !(notice.applyStart && p.yearsNextOn <= notice.applyStart)
       && (notice.applyEnd ? p.yearsNextOn <= notice.applyEnd : (daysBetween(today, p.yearsNextOn) ?? 999) <= 180)
       ? ` · ${dayLabelFrom(p.yearsNextOn, today)}부터 업력 ${r.withinYears}년 — 신청일로 업력을 보면 그 전에 신청`
       : ''

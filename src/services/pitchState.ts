@@ -59,6 +59,11 @@ export type PitchStage = 'fresh' | 'follow' | 'new' | 'waiting' | 'settled'
 /** D-1002 제안을 마친 업체를 곧 넘는 문턱 때문에 다시 줄에 올리는 앞날 수(문턱 날이 이 안이면) */
 export const PITCH_SOON_REOPEN_DAYS = 60
 
+/** D-999 추천 칩에 실린 곧 넘는 문턱 가운데 가장 이른 것(카드의 soon 그대로 — 오늘 줄 · 업체 화면 · AI 한 장이 같이 쓴다) */
+export function soonOfChips(chips: readonly { soon?: { on: string; why: string } }[]): { on: string; why: string } | undefined {
+  return chips.flatMap((c) => (c.soon ? [c.soon] : [])).sort((a, b) => a.on.localeCompare(b.on))[0]
+}
+
 /** 오늘 줄 차례 — 작을수록 먼저 */
 export const PITCH_ORDER: Record<PitchStage, number> = { fresh: 0, follow: 1, new: 2, waiting: 3, settled: 4 }
 
@@ -388,7 +393,10 @@ export function pitchStateOf(
   if (open && DAY.test(open.dueDate) && open.dueDate <= today) return { ...base, stage: 'follow', text: `${did}${nth} — 전달 · 반응 확인할 때` }
   if (open) return { ...base, stage: 'waiting', text: `${did} — ${DAY.test(open.dueDate) ? `${md(open.dueDate)} 에 전달 · 반응 확인` : '전달 · 반응 확인 할 일 있음'}` }
   // D-1002 제안을 마친 업체라도 곧 넘는 문턱(D-999 · D-1000)이 두 달 안이면 다시 드릴 때 — 그날이 지나면 후보가 빠진다(줄 맨 앞 · 글에 그 문턱)
-  const reopen = ctx.soon && DAY.test(ctx.soon.on) && ctx.soon.on > today && Math.round((utc(ctx.soon.on) - utc(today)) / 86_400_000) <= PITCH_SOON_REOPEN_DAYS ? ctx.soon.why : ''
+  // 문턱 하나에 한 번만 — 진단서가 그 두 달 창에 들어오기 전에 나갔을 때만(문턱 때문에 다시 드리고 확인까지 했으면 다시 올리지 않는다)
+  const soonDays = ctx.soon && DAY.test(ctx.soon.on) ? Math.round((utc(ctx.soon.on) - utc(today)) / 86_400_000) : -1
+  const givenBefore = ctx.soon && DAY.test(ctx.soon.on) ? Math.round((utc(ctx.soon.on) - utc(givenOn)) / 86_400_000) > PITCH_SOON_REOPEN_DAYS : false
+  const reopen = ctx.soon && soonDays > 0 && soonDays <= PITCH_SOON_REOPEN_DAYS && givenBefore ? ctx.soon.why : ''
   if (checked) {
     if (reopen) return { ...base, stage: 'fresh', text: `${when} 진단서 전달 · 반응 확인함${reply ? ` · ${reply}` : ''} — ${reopen}` }
     return { ...base, stage: 'settled', text: `${when} 진단서 전달 · 반응 확인함${reply ? ` · ${reply}` : ''} — 그 뒤 새로 제안할 것 없음` }

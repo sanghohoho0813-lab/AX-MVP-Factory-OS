@@ -150,8 +150,10 @@ const verdictOf = (rules: Partial<GrantRules>, p: Partial<CompanyProfile>) => ma
     check('D-1003 마감 뒤에 만 7년 · 업력이 더 남음(만 5년) · 날을 모름 · 상시 접수인데 반년 넘게 남음 → 그 줄 없음',
       !yr({ applyEnd: '2026-10-15' }, '2026-10-20').includes('부터 업력') && !yr({ applyEnd: '2026-11-30' }, '2026-10-20', 5).includes('부터 업력') && !yr({ applyEnd: '2026-11-30' }, undefined).includes('부터 업력') &&
         !yr({ applyEnd: '', deadlineKind: 'always' }, '2027-06-01').includes('부터 업력') && yr({ applyEnd: '', deadlineKind: 'always' }, '2027-02-01').includes('2027.2.1부터 업력 7년'))
+    check('D-1003 접수 전 공고인데 접수가 열리기 전에 만 7년이 되면 — 신청할 수 있는 날이 없어 그 줄 없음', !yr({ applyStart: '2026-10-25', applyEnd: '2026-11-30' }, '2026-10-20').includes('부터 업력') && yr({ applyStart: '2026-10-05', applyEnd: '2026-11-30' }, '2026-10-20').includes('10/20부터 업력 7년'))
     const pr = profileOfRecord(normalizeClientOps({ id: 'cY', companyName: '연차', establishedAt: '2020-02-29', status: 'active' } as never), '2026-10-01')
-    check('D-1003 업체 기록 → 만 업력이 느는 날(2/29 설립은 평년 3/1)', pr.yearsNextOn === '2027-03-01' && pr.years?.lo === 6, pr)
+    const pr2 = profileOfRecord({ ...normalizeClientOps({ id: 'cZ', companyName: '숫자만', status: 'active' } as never), establishedAt: '20200110' } as never, '2026-10-01')
+    check("D-1003 업체 기록 → 만 업력이 느는 날(2/29 설립은 평년 3/1 · 숫자만 적은 '20200110' 도)", pr.yearsNextOn === '2027-03-01' && pr.years?.lo === 6 && pr2.yearsNextOn === '2027-01-10', [pr.yearsNextOn, pr2.yearsNextOn])
   }
   check('업력: 칩 1~3년 · 3년 이내 = 맞음', verdictOf({ withinYears: 3 }, { years: YEARS_CHIPS[1].range }) === 'fit')
   check('업력: 3년 이상 · 만 3년 = 맞음', verdictOf({ minYears: 3 }, { years: exact(3) }) === 'fit')

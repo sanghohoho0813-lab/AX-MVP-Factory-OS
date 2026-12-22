@@ -15,7 +15,7 @@ import { quoted } from '../../lib/josa'
 import type { PitchYesSales } from './PitchYesSheet'
 import type { JournalEntry } from '../../types/bridge'
 import { listJournalFor } from '../../services/journalService'
-import { PITCH_FOLLOW_KEY, PITCH_REPLY_KEY, pitchFollowText, pitchReplyDone, pitchReplyHistory, pitchReplyLine, pitchReplyText, pitchServiceMatch, pitchStateOf, type PitchState } from '../../services/pitchState'
+import { PITCH_FOLLOW_KEY, PITCH_REPLY_KEY, pitchFollowText, pitchReplyDone, pitchReplyHistory, pitchReplyLine, pitchReplyText, pitchServiceMatch, pitchStateOf, soonOfChips, type PitchState } from '../../services/pitchState'
 import { startableServices } from '../../content/clientOpsCatalog'
 import { ensureFollowTodo, recordPitchReply, withPitchStart, type PitchFollowResult } from '../../services/pitchFollow'
 import type { PitchReplyChoice } from './PitchReplySheet'
@@ -151,7 +151,8 @@ export function usePitchFollow(opts: {
     } catch {
       return null
     }
-    return pitchStateOf(record, chips, mine, today, { blind })
+    // D-1002 오늘 줄과 같은 곧 넘는 문턱(칩의 soon) — 업체 화면이 '새로 제안할 것 없음' 이라고 따로 말하지 않게
+    return pitchStateOf(record, chips, mine, today, { blind, soon: soonOfChips(chips) })
   }, [enabled, hasGiven, mine, adding, engine, record, today, usable, blind])
 
   // D-975 반응 남기기 — 확인이 아직 안 끝난 진단서(확인할 때 · 확인 날을 기다림)에만. 고객이 확인 날보다 먼저 답했을 때도 여기서 바로

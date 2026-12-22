@@ -20,7 +20,7 @@ import { normBirthCell, SIX_DIGIT_BIRTH_HEADER } from "../lib/birthCell"; // [D-
 import { parseBulkPaste as parseExcelData, makeCompanyFinder } from "../lib/excelImport";
 import { escHtml, escDeep } from "../lib/htmlEscape";
 import { hireWindowOf, hireWindowBlocks, enrollWindowOf, enrollBadgeText, enrollSpanText } from "../lib/hireWindow";
-import { leaveBackDay } from "../lib/toolDeadlines"; // [D-1001] 육아휴직 · 단축이 끝나는 다음 날(복직 · 단축 끝)
+import { leaveReturnOf } from "../lib/toolDeadlines"; // [D-1001] 육아휴직 다음 날 복직 · 단축 끝나는 날
 import { roundDate, leaveRegisterRounds, employeeRoundClaim } from "../lib/schedule"; // [D-992] 회차에 적힌 날(끝날과 함께 등록한 육아 회차) · 없으면 입사일 + 개월
 import { leaveRoundPlan } from "../lib/leaveRounds";
 import { claimDeadlineOf } from "../lib/claimRules"; // 지원금별 신청기한 · 감원 제한 한 표(공식 문서 확인) // [D-137] 입사일로 본 신청 기한 · [D-138] 등록 직원 참여신청 기한
@@ -1307,12 +1307,12 @@ function DdayAlerts(props){
     props.employees.forEach(function(emp){
       if(emp.status==="resigned"||emp.status==="completed")return;
       if(emp.programId!=="parental_leave"&&emp.programId!=="parental_reduce")return;
-      var back=leaveBackDay(emp.leaveEndDate); var dday=back?getDday(back):null;
-      if(dday===null||dday<0||dday>Math.max(ddayLimit,30))return;
-      var rs=emp.rounds||[]; if(rs.length>0&&rs[rs.length-1].isPaid)return;
+      /* 회차 없이 등록(30일 미만 · 2026년 전 시작 — leaveHold)했거나 나머지 절반을 이미 받았으면 알릴 것 없음 */
+      var rs=emp.rounds||[]; if(emp.leaveHold||rs.length===0||rs[rs.length-1].isPaid)return;
+      var ret=leaveReturnOf(emp.programId,emp.leaveEndDate); var dday=ret?getDday(ret.day):null;
+      if(!ret||dday===null||dday<0||dday>Math.max(ddayLimit,30))return;
       var company=props.companies.find(function(c){return c.id===emp.companyId;});
-      var word=emp.programId==="parental_reduce"?"단축 끝":"복직";
-      list.push({id:"back-"+emp.id,kind:word+" 예정",kindColor:"var(--color-brand-600)",title:emp.name,sub:(company?company.name+" · ":"")+back+" "+word+" — 그 뒤 6개월 계속 고용해야 나머지 절반을 받아요",dday:dday,companyId:emp.companyId,pri:1,sort:dday});
+      list.push({id:"back-"+emp.id,kind:ret.word+" 예정",kindColor:"var(--color-brand-600)",title:emp.name,sub:(company?company.name+" · ":"")+ret.day+" "+ret.word+" — 그 뒤 6개월 계속 고용해야 나머지 절반을 받아요",dday:dday,companyId:emp.companyId,pri:1,sort:dday});
     });
     // 2) 서류 미완료 (업체 단위 집계)
     props.companies.forEach(function(c){

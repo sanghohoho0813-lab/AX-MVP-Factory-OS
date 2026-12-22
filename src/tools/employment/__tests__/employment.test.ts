@@ -1595,11 +1595,13 @@ check('ROSTER_FIELDS 9', ROSTER_FIELDS.length === 9 && ROSTER_FIELDS[0].key === 
     back(rec(), new Date(2026, 7, 1)).length === 0 && back(rec(), new Date(2026, 9, 13)).length === 0 && back(rec({ stage: 'resigned' }), new Date(2026, 8, 20)).length === 0 &&
       back(rec({ stage: 'completed' }), new Date(2026, 8, 20)).length === 0 && back(rec({ rounds: reg.rounds.map((r, i, a) => (i === a.length - 1 ? { ...r, isPaid: true } : r)) }), new Date(2026, 8, 20)).length === 0 &&
       back(rec({ leaveEndDate: undefined }), new Date(2026, 8, 20)).length === 0)
-  const red = back(rec({ programId: 'parental_reduce' }), new Date(2026, 9, 12))
-  check("D-1001 단축은 '단축 끝 예정' · 그날 당일(D-0)도", red.length === 1 && red[0].kind === '단축 끝 예정' && red[0].sub.includes('2026-10-12 단축 끝 — 그 뒤 6개월') && red[0].dday === 0, red)
+  const red = back(rec({ programId: 'parental_reduce' }), new Date(2026, 9, 11))
+  check("D-1001 단축은 '단축 끝 예정' · 칸에 넣은 끝나는 날 그대로(10/11) · 그날 당일(D-0)도", red.length === 1 && red[0].kind === '단축 끝 예정' && red[0].sub.includes('2026-10-11 단축 끝 — 그 뒤 6개월') && red[0].dday === 0, red)
+  check("D-1001 회차 없이 등록한 직원(30일 미만 · 2026년 전 — 회차 0)은 '나머지 절반' 을 말하지 않음 · 없는 날짜는 받지 않음", back(rec({ rounds: [] }), new Date(2026, 8, 20)).length === 0 && leaveBackDay('2026-02-30') === '' && back(rec({ leaveEndDate: '2026-02-30' }), new Date(2026, 1, 10)).length === 0)
   check("D-1001 회차 일정 붙이기 — 복직 날 한 줄('… 복직 — 6개월 계속 고용 확인') · 지난 날은 심지 않음 · 다음 날 셈(2/28 → 3/1 · 12/31 → 1/1)",
     JSON.stringify(leaveReturnDeadline('육아휴직 지원금', 'parental_leave', '2026-10-11', new Date(2026, 8, 20))) === JSON.stringify([{ date: '2026-10-12', title: '육아휴직 지원금 복직 — 6개월 계속 고용 확인', note: '나머지 절반은 복직 뒤 6개월 계속 고용해야 받아요' }]) &&
-      leaveReturnDeadline('육아휴직 지원금', 'parental_leave', '2026-10-11', new Date(2026, 9, 13)).length === 0 && leaveBackDay('2027-02-28') === '2027-03-01' && leaveBackDay('2026-12-31') === '2027-01-01' && leaveBackDay('') === '')
+      leaveReturnDeadline('육아휴직 지원금', 'parental_leave', '2026-10-11', new Date(2026, 9, 13)).length === 0 && leaveBackDay('2027-02-28') === '2027-03-01' && leaveBackDay('2026-12-31') === '2027-01-01' && leaveBackDay('') === '' &&
+      leaveReturnDeadline('육아기 근로시간 단축 지원금', 'parental_reduce', '2026-10-11', new Date(2026, 8, 20))[0]?.date === '2026-10-11')
 }
 console.log(`\nemployment: ${passed} passed, ${failed} failed`)
 if (failed > 0) process.exit(1)
