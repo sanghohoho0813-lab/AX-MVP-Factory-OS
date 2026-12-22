@@ -62,6 +62,11 @@ const vc = byKind(v1, 'venture_cert')[0]
 check('ENG-06 벤처 미보유 · 업력 2년 6개월 지남 → 기한 위험 HIGH · 기한 = 3년 도달 60일 전', vc?.fit === 'HIGH' && vc?.deadline === '2026-11-16' && vc?.scopeKey === 'cert:venture:none', vc)
 const v2 = growthCandidates(rec({ id: 'v2', establishedAt: '2023-03-02', customFields: [cf('벤처기업', '인정번호 2025-1 · 확인일 2025-06-01 · 2028-05-31까지 · 벤처확인기관', 'credential')] } as never), { today: '2026-11-30', notices: [] })
 check('ENG-07 벤처 보유 → 벤처 후보 0 · 창업 3년 안 확인 → 창업벤처 감면(담당자 판단 · 2027-12-31 전)', !byKind(v2, 'venture_cert').length && byKind(v2, 'startup_venture_tax').length === 1 && byKind(v2, 'startup_venture_tax')[0].hard, kinds(v2))
+{
+  // D-996 업무 탭에서 벤처인증을 끝냈는데 확인서가 아직 — 엔진도 벤처 후보 대신 확인서 요청(기업인증 판정과 같은 규칙)
+  const vw = growthCandidates(rec({ id: 'vw', establishedAt: '2024-01-15', services: { venture: { status: 'done', completedAt: '2026-07-10T03:00:00.000Z' } } } as never), { today: '2026-08-01', notices: [] })
+  check('ENG-07b D-996 벤처 업무를 끝낸 업체 — 벤처 후보 0 · 벤처기업확인서 요청 한 줄(보유로 보지 않음)', !byKind(vw, 'venture_cert').length && vw.asks.some((a) => a.serviceId === 'CERT01' && /벤처기업확인서/.test(a.ask)) && byKind(v1, 'venture_cert').length === 1, { kinds: kinds(vw), asks: vw.asks })
+}
 check('ENG-08 설립일 모르면 벤처 후보 대신 설립일 요청(짐작 0)', !byKind(e0, 'venture_cert').length && e0.asks.some((a) => a.serviceId === 'CERT01' && /설립일/.test(a.ask)))
 
 // 메인비즈 · 이노비즈 — 업력 3년 90일 전 · 설립일이 확인됐으면 confirmed

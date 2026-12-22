@@ -479,7 +479,7 @@ var he = /^\d{4}-\d{2}-\d{2}$/;
 function ge(e) {
 	if (!e || typeof e != "object" || Array.isArray(e)) return {};
 	let t = {};
-	for (let [n, r] of Object.entries(e).slice(-300)) !/^(meet|fee|hello|got|done):[^\s]{1,120}$/.test(n) || typeof r != "string" || !he.test(r) || (t[n] = r);
+	for (let [n, r] of Object.entries(e).slice(-300)) !/^(meet|fee|hello|got|done|reply):[^\s]{1,120}$/.test(n) || typeof r != "string" || !he.test(r) || (t[n] = r);
 	return Object.keys(t).length ? { notices: t } : {};
 }
 //#endregion
@@ -19237,8 +19237,14 @@ function qm(e, t, n) {
 	}
 }
 function Jm(e, t, n, r, i) {
-	let a = n.today, o = t.establishedAt, s = !!o && Wm(e, "establishedAt"), c = ps(e), l = (e) => c.some((t) => t.key === e), u = bt(e, a), d = xt(e);
-	if (!u && !l("venture")) if (!o) i.push({
+	let a = n.today, o = t.establishedAt, c = !!o && Wm(e, "establishedAt"), l = ps(e), u = (e) => l.some((t) => t.key === e), d = bt(e, a), f = xt(e);
+	if (Zr(Qr(e.services?.venture, a, s), a, l.find((e) => e.key === "venture") ?? null).on && !d) i.push({
+		kind: "venture_cert",
+		serviceId: "CERT01",
+		ask: "벤처기업확인서(업무 탭 벤처인증 완료 뒤 아직 없음)",
+		why: "받은 확인서가 들어와야 벤처 보유로 보고 다음 혜택을 계산할 수 있어요"
+	});
+	else if (!d && !u("venture")) if (!o) i.push({
 		kind: "venture_cert",
 		serviceId: "CERT01",
 		ask: "설립일(사업자등록증 · 법인등기부)",
@@ -19263,13 +19269,13 @@ function Jm(e, t, n, r, i) {
 			hard: !1
 		});
 	}
-	if (o && d && d <= Bm(o, 36) && d <= "2027-12-31" && r.push({
+	if (o && f && f <= Bm(o, 36) && f <= "2027-12-31" && r.push({
 		kind: "startup_venture_tax",
 		serviceId: "TAX03",
 		scopeKey: "once",
 		title: "창업벤처 세액감면 적용을 확인해 보세요",
 		reason: "창업 3년 안에 벤처확인을 받으셨어요 — 감면 대상인지 세무사와 함께 확인해요",
-		internalNote: `설립 ${o} · 벤처 확인일 ${d}(3년 안 · 2027-12-31 전) — 기산 · 제1항 제외 · 업종 · 취소/만료 · 법인전환 확인`,
+		internalNote: `설립 ${o} · 벤처 확인일 ${f}(3년 안 · 2027-12-31 전) — 기산 · 제1항 제외 · 업종 · 취소/만료 · 법인전환 확인`,
 		fit: "HIGH",
 		customerFit: "MEDIUM",
 		eligibility: "precheck",
@@ -19288,7 +19294,7 @@ function Jm(e, t, n, r, i) {
 			"innobiz",
 			"CERT03",
 			"이노비즈"
-		]]) l(n) || t > 0 && t <= 90 && r.push({
+		]]) u(n) || t > 0 && t <= 90 && r.push({
 			kind: "mainbiz_innobiz",
 			serviceId: i,
 			scopeKey: `cert:${n}:none`,
@@ -19297,35 +19303,35 @@ function Jm(e, t, n, r, i) {
 			internalNote: `업력 3년 도달 ${e}(${t}일 남음) · 업종 · 제외 조건${n === "innobiz" ? " · 기술 혁신 근거" : " · 경영혁신 실적"} 확인 · 강제 취득 아님`,
 			fit: "MEDIUM",
 			customerFit: "MEDIUM",
-			eligibility: s ? "confirmed" : "precheck",
+			eligibility: c ? "confirmed" : "precheck",
 			deadline: e,
 			noticeId: null,
 			linkUrl: null,
-			needs: s ? [] : ["설립일 확인(사업자등록증)"],
+			needs: c ? [] : ["설립일 확인(사업자등록증)"],
 			hard: !1
 		});
 	}
-	let f = {
+	let p = {
 		venture: "CERT01",
 		mainbiz: "CERT02",
 		innobiz: "CERT03",
 		iso9001: "CERT04",
 		iso14001: "CERT05"
-	}, p = {
+	}, m = {
 		venture: "벤처확인",
 		mainbiz: "메인비즈",
 		innobiz: "이노비즈",
 		iso9001: "ISO9001",
 		iso14001: "ISO14001"
 	};
-	for (let e of c) {
-		let t = f[e.key];
+	for (let e of l) {
+		let t = p[e.key];
 		if (!t) continue;
 		if (!e.validUntil) {
 			i.push({
 				kind: "cert_renewal",
 				serviceId: t,
-				ask: `${p[e.key]} 확인서(유효기간)`,
+				ask: `${m[e.key]} 확인서(유효기간)`,
 				why: "만료 · 갱신 일정을 걸려면"
 			});
 			continue;
@@ -19335,7 +19341,7 @@ function Jm(e, t, n, r, i) {
 			kind: "cert_renewal",
 			serviceId: t,
 			scopeKey: `cert:${e.key}:${e.validUntil}`,
-			title: `${p[e.key]} 유효기간이 다가와요`,
+			title: `${m[e.key]} 유효기간이 다가와요`,
 			reason: `${e.validUntil}까지예요 — 갱신 준비를 미리 시작해요`,
 			internalNote: `${n.phase} · ${n.daysLeft}일 남음 · 준비 ${n.todoOn}${n.graceUntil ? ` · 연장 ${n.graceUntil}` : ""} · ${n.why}`,
 			fit: n.phase === "todo" || n.phase === "grace" ? "HIGH" : "MEDIUM",

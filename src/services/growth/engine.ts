@@ -20,6 +20,8 @@ import { profileOfRecord } from '../grants/grantProfile'
 import { clientFacts, ventureConfirmedAt, ventureValidOn, type ClientFacts } from '../../tools/shared/clientPrefill'
 import { heldCertifications } from '../../certification/integration/clientContext'
 import { renewalPlan } from '../../certification/core/renewal'
+import { ventureWorkDoneOf, ventureWorkPendingOn } from '../../certification/core/ventureWork'
+import { localDateOf } from '../../lib/appClock'
 import type { CertificationKey } from '../../certification/core/types'
 import { refundDeadline } from '../yearPlan'
 import { customFactValue } from '../customerFacts'
@@ -208,8 +210,11 @@ function certCandidates(record: ClientOpsRecord, facts: ClientFacts, ctx: Engine
   const ventureNow = ventureValidOn(record, today)
   const ventureAt = ventureConfirmedAt(record)
 
+  // D-996 업무 탭에서 벤처인증을 끝냈는데 그 확인서가 아직이면 — 다시 권하지 않고 확인서부터(기업인증 판정 · 말로 묻는 답과 같은 규칙)
+  const ventureWork = ventureWorkPendingOn(ventureWorkDoneOf(record.services?.venture, today, localDateOf), today, held.find((h) => h.key === 'venture') ?? null)
+  if (ventureWork.on && !ventureNow) asks.push({ kind: 'venture_cert', serviceId: 'CERT01', ask: '벤처기업확인서(업무 탭 벤처인증 완료 뒤 아직 없음)', why: '받은 확인서가 들어와야 벤처 보유로 보고 다음 혜택을 계산할 수 있어요' })
   // 벤처확인 — 미보유면 창업 초기부터 안내 · 2년차 강화 · 2년 6개월~2년 8개월 기한 위험(3년 전 확인일 · 리드타임 1.5~2개월은 계획 버퍼)
-  if (!ventureNow && !has('venture')) {
+  else if (!ventureNow && !has('venture')) {
     if (!est) asks.push({ kind: 'venture_cert', serviceId: 'CERT01', ask: '설립일(사업자등록증 · 법인등기부)', why: '창업 3년 안 벤처확인 기한을 계산하려면' })
     else {
       const months = facts.months ?? 0
