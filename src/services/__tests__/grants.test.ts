@@ -141,6 +141,18 @@ const verdictOf = (rules: Partial<GrantRules>, p: Partial<CompanyProfile>) => ma
   check('업력: 칩 3~7년(만 3~6) · 7년 이내 = 맞음', verdictOf({ withinYears: 7 }, { years: YEARS_CHIPS[2].range }) === 'fit')
   check('업력: 칩 3~7년 · 5년 이내 = 확인 필요(걸침)', verdictOf({ withinYears: 5 }, { years: YEARS_CHIPS[2].range }) === 'check')
   check('업력: 칩 7년 이상 · 7년 이내 = 안 맞음', verdictOf({ withinYears: 7 }, { years: YEARS_CHIPS[3].range }) === 'no')
+  {
+    // D-1003 지금은 '창업 7년 이내' 에 맞지만 마감 전에 만 7년이 되면 — 그날 전에 신청할 까닭(맞음은 그대로)
+    const yr = (over: Partial<GrantNotice>, next: string | undefined, years = 6) => matchGrant(notice({ withinYears: 7 }, over), { ...EMPTY_PROFILE, sido: '경기', industry: '제조업', years: exact(years), ...(next ? { yearsNextOn: next } : {}) }, TODAY).reasons.find((x) => x.key === 'years')?.text ?? ''
+    const m1 = yr({ applyEnd: '2026-11-30' }, '2026-10-20')
+    check("D-1003 마감(11/30) 전에 만 7년(10/20) — '… · 10/20부터 업력 7년 — 신청일로 업력을 보면 그 전에 신청'",
+      m1.endsWith(' · 10/20부터 업력 7년 — 신청일로 업력을 보면 그 전에 신청') && verdictOf({ withinYears: 7 }, { years: exact(6) }) === 'fit', m1)
+    check('D-1003 마감 뒤에 만 7년 · 업력이 더 남음(만 5년) · 날을 모름 · 상시 접수인데 반년 넘게 남음 → 그 줄 없음',
+      !yr({ applyEnd: '2026-10-15' }, '2026-10-20').includes('부터 업력') && !yr({ applyEnd: '2026-11-30' }, '2026-10-20', 5).includes('부터 업력') && !yr({ applyEnd: '2026-11-30' }, undefined).includes('부터 업력') &&
+        !yr({ applyEnd: '', deadlineKind: 'always' }, '2027-06-01').includes('부터 업력') && yr({ applyEnd: '', deadlineKind: 'always' }, '2027-02-01').includes('2027.2.1부터 업력 7년'))
+    const pr = profileOfRecord(normalizeClientOps({ id: 'cY', companyName: '연차', establishedAt: '2020-02-29', status: 'active' } as never), '2026-10-01')
+    check('D-1003 업체 기록 → 만 업력이 느는 날(2/29 설립은 평년 3/1)', pr.yearsNextOn === '2027-03-01' && pr.years?.lo === 6, pr)
+  }
   check('업력: 칩 1~3년 · 3년 이내 = 맞음', verdictOf({ withinYears: 3 }, { years: YEARS_CHIPS[1].range }) === 'fit')
   check('업력: 3년 이상 · 만 3년 = 맞음', verdictOf({ minYears: 3 }, { years: exact(3) }) === 'fit')
   check('업력: 3년 이상 · 만 2년 = 안 맞음', verdictOf({ minYears: 3 }, { years: exact(2) }) === 'no')

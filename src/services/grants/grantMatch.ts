@@ -10,6 +10,7 @@
  *    그래서 '창업 7년 이내' 와 '3~7년' 처럼 걸치면 '확인 필요' 가 된다(지어내지 않는다).
  */
 
+import { dayLabelFrom } from '../../tools/shared/dayLabel'
 import { nowDate, todayLocalDate } from '../../lib/appClock'
 import { josa } from '../../lib/josa'
 
@@ -160,6 +161,8 @@ export interface CompanyProfile {
   industry: string
   /** 만 업력 */
   years: Range | null
+  /** D-1003 만 업력이 한 해 느는 날(설립일을 알 때만 · 'YYYY-MM-DD') — '창업 n년 이내' 공고를 마감 전에 넘는지 */
+  yearsNextOn?: string
   employees: Range | null
   /** 매출(백만원) */
   revenueM: Range | null
@@ -470,7 +473,12 @@ export function matchGrant(notice: GrantNotice, p: CompanyProfile, today: string
   if (r.withinYears !== null || r.minYears !== null) {
     const want = [r.withinYears !== null ? `창업 ${r.withinYears}년 이내` : '', r.minYears !== null ? `업력 ${r.minYears}년 이상` : ''].filter(Boolean).join(' · ')
     const st = rangeCheck(p.years, r.minYears, r.withinYears !== null ? r.withinYears - 1 : null)
-    add('years', '업력', st, st === 'unknown' && !p.years ? `${want} — 설립일을 적으면 확인돼요` : `${want} — ${rangeText(p.years, '년')}`)
+    // D-1003 지금은 '창업 n년 이내' 인데 마감 전(마감이 없으면 반년 안)에 만 업력이 n년이 되면 — 그날 전에 신청할 까닭
+    const turn = st === 'ok' && r.withinYears !== null && p.years && p.years.lo === p.years.hi && p.years.hi + 1 >= r.withinYears && p.yearsNextOn && p.yearsNextOn > today
+      && (notice.applyEnd ? p.yearsNextOn <= notice.applyEnd : (daysBetween(today, p.yearsNextOn) ?? 999) <= 180)
+      ? ` · ${dayLabelFrom(p.yearsNextOn, today)}부터 업력 ${r.withinYears}년 — 신청일로 업력을 보면 그 전에 신청`
+      : ''
+    add('years', '업력', st, st === 'unknown' && !p.years ? `${want} — 설립일을 적으면 확인돼요` : `${want} — ${rangeText(p.years, '년')}${turn}`)
   }
 
   // 업종

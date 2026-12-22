@@ -76,6 +76,20 @@ function countOf(text: string): number | null {
   return Number.isFinite(n) ? n : null
 }
 
+/** D-1003 만 업력이 full + 1 이 되는 첫날 — 설립일과 같은 달 · 날(2/29 는 평년 3/1)을 보고 같은 셈(yearsInBusiness)으로 확인 */
+function nextYearOn(establishedAt: string, today: string, full: number): { yearsNextOn?: string } {
+  const m = /^(\d{4})\D(\d{1,2})\D(\d{1,2})/.exec(establishedAt ?? '')
+  if (!m) return {}
+  const iso = (d: Date) => d.toISOString().slice(0, 10)
+  const guess = new Date(Date.UTC(Number(m[1]) + full + 1, Number(m[2]) - 1, Number(m[3])))
+  for (let i = -2; i <= 2; i++) {
+    const d = new Date(guess.getTime() + i * 86_400_000)
+    const prev = new Date(d.getTime() - 86_400_000)
+    if (yearsInBusiness(establishedAt, iso(d))?.fullYears === full + 1 && yearsInBusiness(establishedAt, iso(prev))?.fullYears === full) return iso(d) > today ? { yearsNextOn: iso(d) } : {}
+  }
+  return {}
+}
+
 export function profileOfRecord(record: ClientOpsRecord, today: string): CompanyProfile {
   const { sido, city, sidoAlt } = placeOf(record.businessAddress ?? '')
   const industry = [record.industry, record.businessCategory, record.businessItem].map((s) => (s ?? '').trim()).filter(Boolean).join(' · ')
@@ -92,6 +106,7 @@ export function profileOfRecord(record: ClientOpsRecord, today: string): Company
     city,
     industry,
     years: yrs ? exact(yrs.fullYears) : null,
+    ...(yrs ? nextYearOn(record.establishedAt, today, yrs.fullYears) : {}),
     employees: emp !== null ? exact(emp) : null,
     revenueM: revM !== null && revM >= 0 ? exact(revM) : null,
     ceoAge: age !== null ? exact(age) : null,
