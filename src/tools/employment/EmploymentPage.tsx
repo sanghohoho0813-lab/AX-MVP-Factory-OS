@@ -34,7 +34,7 @@ import { fD, fDFull } from './lib/dates'
 import { fMan, fProgramAmt } from './lib/format'
 import { wonOf } from '../../lib/format'
 import { coverSchedule, leaveSchedule, roundSchedule, type RoundKind } from './lib/schedule'
-import { COVER_END_HINT, COVER_END_LABEL, COVER_PAY_LABEL, coverDateRule, isCoverProgram, smallOf } from './lib/coverRounds'
+import { COVER_END_HINT, COVER_END_LABEL, COVER_PAY_LABEL, coverDateRule, coverPayRead, isCoverProgram, smallOf } from './lib/coverRounds'
 import { isLeaveProgram, leaveCapText, leaveDateRule, leaveSpan, LEAVE_END_LABEL, LEAVE_WORD, spanText } from './lib/leaveRounds'
 import { claimRuleOf, sourceLine } from './lib/claimRules'
 import { leaveReturnDeadline, roundDeadlines } from './lib/toolDeadlines'
@@ -334,7 +334,9 @@ function ScheduleTab() {
   const leave = useMemo(() => (leaveId && form.startDate && endDate ? leaveSchedule(leaveId, form.startDate, endDate, today, form.paid) : null), [leaveId, form.startDate, endDate, today, form.paid])
   const small = coverId ? smallOf(form.size) : null
   // '250만 · 1,500,000.00' 처럼 적어도 원으로(숫자만 남기면 250만이 250원 · 소수점이 100배가 된다 — D-149 와 같은 읽기)
-  const payWon = coverId ? wonOf(form.pay ?? '') || null : null
+  // 만 원 아래('250')는 원으로 읽으면 한 달 몫이 200원이 된다 — 버리고 월 최대로 센 뒤 한 줄 알린다(원본 화면 등록 창과 같은 coverPayRead)
+  const payRead = coverId ? coverPayRead(wonOf(form.pay ?? '')) : { pay: null, tiny: null }
+  const payWon = payRead.pay
   const handover = coverId === 'replace_worker' && !!form.handover
   const cover = useMemo(
     () => (coverId && form.startDate && endDate ? coverSchedule(coverId, form.startDate, endDate, { small, pay: payWon, handover }, today, form.paid) : null),
@@ -425,7 +427,16 @@ function ScheduleTab() {
               onChange={(v) => setForm((f) => ({ ...f, size: v, paid: f.size ? f.paid : [] }))}
               hint={small === null ? '규모마다 월 금액이 달라요 — 고르면 실제 기간으로 셉니다' : undefined}
             />
-            <Field label={`⑤ ${COVER_PAY_LABEL[coverId]}(선택)`} hint={coverId === 'replace_worker' ? '그 80%까지 받아요 — 비우면 월 최대로 셉니다' : '준 수당까지 받아요 — 비우면 월 최대로 셉니다'}>
+            <Field
+              label={`⑤ ${COVER_PAY_LABEL[coverId]}(선택)`}
+              hint={
+                payRead.tiny !== null
+                  ? `${payRead.tiny.toLocaleString('ko-KR')}원으로 읽었어요 — 만 원 단위면 '250만' 처럼 적어 주세요(지금은 월 최대로 셈)`
+                  : coverId === 'replace_worker'
+                    ? '그 80%까지 받아요 — 비우면 월 최대로 셉니다'
+                    : '준 수당까지 받아요 — 비우면 월 최대로 셉니다'
+              }
+            >
               <input
                 type="text"
                 inputMode="numeric"

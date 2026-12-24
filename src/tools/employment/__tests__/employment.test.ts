@@ -14,7 +14,8 @@ import { wonOf } from '../../../lib/format'
 import { YOUTH_JUMP_SMALL_EXCEPTIONS, buildAnswers, checkWage, diagnoseHiring, youthGate, type HiringAnswers } from '../lib/eligibility'
 import { basicIncomeTax, computePayroll, pensionBaseLimits, RATE_LABELS, RATES_2026 } from '../lib/payroll'
 import { buildRounds, coverRegisterRounds, coverSchedule, employeeRoundClaim, leaveRegisterRounds, leaveSchedule, roundDate, roundSchedule, sumReceived, sumRemaining } from '../lib/schedule'
-import { HANDOVER_LABEL, coverMonthly, coverRoundPlan, smallOf } from '../lib/coverRounds'
+import { HANDOVER_LABEL, coverMonthly, coverPayRead, coverRoundPlan, smallOf } from '../lib/coverRounds'
+import { coverFormOf } from '../lib/coverRegister'
 import { REST_LABEL, leaveRoundPlan, leaveSpan, spanMonths } from '../lib/leaveRounds'
 import { periodEnd } from '../lib/dates'
 import {
@@ -1691,6 +1692,37 @@ check('ROSTER_FIELDS 9', ROSTER_FIELDS.length === 9 && ROSTER_FIELDS[0].key === 
     soon.some((t) => t.kind === '신청 임박' && t.dday === 5) && late.filter((t) => t.kind === '기한 만료').length === 3 && late.some((t) => t.sub.includes(HANDOVER_LABEL) && t.kind === '신청 지연')
       && ddayAlerts([rec], comps, new Date(2026, 8, 20), 30).every((t) => !t.id.startsWith('back-')),
     { late: late.map((t) => [t.kind, t.sub]), soon: soon.map((t) => [t.kind, t.dday]) })
+}
+// D-1006 검토 — 등록 창 칸 읽기(coverFormOf): 규모만 고른 것 · 일찍 그만둠 · 인수인계 달 · 단축 대체 · 적은 임금
+{
+  const base = { programId: 'replace_worker', replaceStart: '2026-03-02', leaveEnd: '2026-10-11', size: 'small' }
+  const sizeOnly = coverFormOf({ programId: 'replace_worker', replaceStart: '2026-03-02', size: 'small' })!
+  const wsNone = coverFormOf({ programId: 'work_share', size: 'large' })!
+  check('D-1006 규모만 고르고 날짜를 안 넣으면 실제 기간으로 세 달라는 뜻이 아님(예시 회차 · 저장 안 막음) · 업무분담은 시작일 · 끝날 하나만 넣어도 물음',
+    !sizeOnly.asked && !wsNone.asked && coverFormOf({ programId: 'work_share', leaveStart: '2026-03-02' })!.asked && coverFormOf(base)!.asked && coverFormOf({ programId: 'youth_jump' }) === null)
+  const early = coverFormOf({ ...base, replaceEnd: '2026-08-31', handover: true })!
+  const ePlan = coverRegisterRounds('replace_worker', early.start, early.countEnd, { small: early.small, handover: early.handover })!
+  const eClaim = employeeRoundClaim({ programId: 'replace_worker', hireDate: '2026-03-02', leaveEndDate: early.leaveEnd }, 0, ePlan.rounds[0])
+  check('D-1006 대체인력이 휴직 끝나기 전에 그만둠(8/31) — 회차는 8/31 까지(마지막 회차 9/1) · 인수인계 칸 없음 · 기한은 휴직 끝나는 날(10/11)부터 2027-10-11',
+    early.early && early.countEnd === '2026-08-31' && !early.canHand && !early.handover && ePlan.rounds.at(-1)!.date === '2026-09-01' && ePlan.rounds.every((r) => r.label !== HANDOVER_LABEL) && eClaim.expiresOn === '2027-10-11',
+    { early, rounds: ePlan.rounds.map((r) => `${r.label}|${r.date}|${r.amount}`), eClaim })
+  const same = coverFormOf({ ...base, replaceEnd: '2026-10-11', handover: true })!
+  const mid = coverFormOf({ ...base, replaceEnd: '2026-10-25', handover: true })!
+  const full = coverFormOf({ ...base, replaceEnd: '2026-11-11', handover: true })!
+  check('D-1006 인수인계 달 — 대체 종료일 = 휴직 끝 · 복직 열흘 뒤 퇴사는 칸 없음 · 넣지 않았다고 알림(handGap) / 복직 뒤 1개월 끝(11/11)까지 일했거나 종료일을 모르면 칸 보임',
+    !same.canHand && same.handGap && !same.handover && !mid.canHand && mid.handGap && !mid.early && full.canHand && full.handover && !full.handGap && coverFormOf({ ...base, handover: true })!.handover,
+    { same, mid, full })
+  const backwards = coverFormOf({ ...base, replaceEnd: '2026-02-20' })!
+  check('D-1006 대체 종료일이 대체 시작일보다 앞 — 일찍 그만둠으로 읽고 회차 못 만듦(null → 그 칸을 짚는 알림)',
+    backwards.early && coverRegisterRounds('replace_worker', backwards.start, backwards.countEnd, { small: true }) === null)
+  const short = coverFormOf({ ...base, replaceReason: '육아기 근로시간 단축', handover: true })!
+  const mat = coverFormOf({ ...base, replaceReason: '출산전후휴가', handover: true })!
+  check('D-1006 근로시간 단축 대체는 세지 않음(shortCut) · 출산전후휴가 대체는 인수인계 칸 없음 · 업무분담은 인수인계 없음',
+    short.shortCut && !short.canHand && !mat.shortCut && !mat.canHand && !mat.handover && !coverFormOf({ programId: 'work_share', leaveStart: '2026-03-02', leaveEnd: '2026-10-11', handover: true })!.handover)
+  check("D-1006 준 임금 — '250만 · 2,500,000' 은 원으로 · '250' 처럼 만 원 아래는 버리고 월 최대(알림용 tiny) · 빈칸은 모름",
+    coverFormOf({ ...base, payText: '250만' })!.pay === 2_500_000 && coverFormOf({ ...base, payText: '2,500,000' })!.pay === 2_500_000
+      && coverFormOf({ ...base, payText: '250' })!.pay === null && coverFormOf({ ...base, payText: '250' })!.tinyPay === 250 && coverFormOf({ ...base, payText: '' })!.pay === null && coverFormOf({ ...base, payText: '' })!.tinyPay === null
+      && coverPayRead(9_999).pay === null && coverPayRead(10_000).pay === 10_000)
 }
 console.log(`\nemployment: ${passed} passed, ${failed} failed`)
 if (failed > 0) process.exit(1)

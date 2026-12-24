@@ -512,6 +512,22 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
     await m2.getByLabel('월 업무분담 수당').fill('30만').catch(() => {})
     await page.waitForTimeout(200)
     const hasHand = (await m2.getByLabel('복직 뒤 1개월 인수인계').count()) > 0
+    // 휴대폰 폭(390)에서도 칸이 넘치지 않는지 — 창을 연 채 폭만 바꿔 잰다
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.waitForTimeout(400)
+    const box390 = m2.getByTestId('emp-cover-span')
+    await box390.scrollIntoViewIfNeeded().catch(() => {})
+    if (process.env.MODSAFE_SHOTS) await box390.screenshot({ path: `${process.env.MODSAFE_SHOTS}/d1006-cover-390.png` }).catch(() => {})
+    const fit390 = await box390.evaluate((el) => {
+      const r = el.getBoundingClientRect()
+      const over = [...el.querySelectorAll('*')].filter((k) => { const b = k.getBoundingClientRect(); return b.width > 0 && (b.right > r.right + 1 || b.left < r.left - 1) }).length
+      return { w: Math.round(r.width), over, vw: window.innerWidth, right: Math.round(r.right) }
+    }).catch(() => null)
+    const btnH = await m2.getByRole('button', { name: '30인 이상' }).evaluate((b) => Math.round(b.getBoundingClientRect().height)).catch(() => 0)
+    const dateW = await box390.evaluate((el) => Math.min(...[...el.querySelectorAll('input[type=date]')].map((i) => Math.round(i.getBoundingClientRect().width)))).catch(() => 0)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.waitForTimeout(300)
+    check('D-1006 390 — 업무분담 칸 안의 것이 상자 밖으로 넘치지 않음 · 상자가 화면 안 · 규모 단추 40px 이상 · 날짜 칸은 한 줄에 하나(잘리지 않게 200px 이상)', !!fit390 && fit390.over === 0 && fit390.right <= fit390.vw && btnH >= 40 && dateW >= 200, { fit390, btnH, dateW })
     await page.getByRole('button', { name: '직원 저장' }).click()
     await page.waitForTimeout(1000)
     const jung = (await employees(page)).find((e) => e.name === '정분담')
@@ -537,6 +553,44 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
     const lee = (await employees(page)).find((e) => e.name === '이단축')
     check("D-1006 근로시간 단축 대체 — '이 칸으로 세지 않아요' · 저장하면 날짜 없는 예시 회차(그대로)",
       n3.includes('세지 않아요') && (lee?.rounds ?? []).length > 0 && (lee?.rounds ?? []).every((r) => !r.date), { n3, rounds: lee?.rounds })
+    // 대체인력이 휴직 끝나기 전에 그만둠(대체 종료일 8/31 < 휴직 끝 10/11) — 그날까지만 · 인수인계 칸 없음 · 끝날 칸은 휴직 끝 / 임금 '250' 은 월 최대로 · 알림 한 줄
+    await empApp.getByRole('button', { name: '+ 직원 추가' }).first().click()
+    await page.waitForTimeout(400)
+    const m4 = page.locator('#hr-orig-portal')
+    await m4.getByPlaceholder('홍길동').fill('최조기')
+    await m4.getByRole('button', { name: /대체인력 지원금/ }).first().click().catch(() => {})
+    await page.waitForTimeout(200)
+    await m4.locator('input[type=date]').first().fill('2026-03-02')
+    await m4.getByLabel('대체 시작일').fill('2026-03-02').catch(() => {})
+    await m4.getByLabel('대체 종료일').fill('2026-08-31').catch(() => {})
+    await m4.getByLabel('휴가 · 휴직 끝나는 날').fill('2026-10-11').catch(() => {})
+    await m4.getByRole('button', { name: '30인 미만' }).click().catch(() => {})
+    await m4.getByLabel('대체인력 월 임금').fill('250').catch(() => {})
+    await page.waitForTimeout(200)
+    const n4 = await flat(m4.getByTestId('emp-cover-note'))
+    const hand4 = (await m4.getByLabel('복직 뒤 1개월 인수인계').count()) > 0
+    await page.getByRole('button', { name: '직원 저장' }).click()
+    await page.waitForTimeout(1000)
+    const choi = (await employees(page)).find((e) => e.name === '최조기')
+    const cr = choi?.rounds ?? []
+    check("D-1006 대체인력이 휴직 끝나기 전에 그만둠 — '2026.8.31까지만 셌어요' · 인수인계 칸 없음 · 마지막 회차 9/1 · 인수인계 회차 0 · 끝날 칸 10/11 / 임금 '250' → '250원으로 읽었어요' · 월 최대 140만으로",
+      n4.includes('까지만 셌어요') && !n4.includes('2026-08-31') && n4.includes('250원으로 읽었어요') && !hand4 && cr.length > 0 && cr[cr.length - 1].date === '2026-09-01' && cr.every((r) => !String(r.label).includes('인수인계')) && cr[0].amount === 4200000 && choi?.leaveEndDate === '2026-10-11',
+      { n4, hand4, rounds: cr.map((r) => `${r.label}|${r.date}|${r.amount}`), end: choi?.leaveEndDate })
+    // 예전처럼 대체 시작일만 넣고 규모만 눌러도(끝나는 날 없음) 막히지 않고 예시 회차로 저장
+    await empApp.getByRole('button', { name: '+ 직원 추가' }).first().click()
+    await page.waitForTimeout(400)
+    const m5 = page.locator('#hr-orig-portal')
+    await m5.getByPlaceholder('홍길동').fill('박예전')
+    await m5.getByRole('button', { name: /대체인력 지원금/ }).first().click().catch(() => {})
+    await page.waitForTimeout(200)
+    await m5.locator('input[type=date]').first().fill('2026-03-02')
+    await m5.getByLabel('대체 시작일').fill('2026-03-02').catch(() => {})
+    await m5.getByRole('button', { name: '30인 미만' }).click().catch(() => {})
+    await page.getByRole('button', { name: '직원 저장' }).click()
+    await page.waitForTimeout(1000)
+    const old = (await employees(page)).find((e) => e.name === '박예전')
+    check('D-1006 예전처럼 대체 시작일 · 규모만(끝나는 날 없음) — 막히지 않고 예시 회차(날짜 없음)로 저장 · 끝날 칸 없음',
+      !!old && (old.rounds ?? []).length > 0 && (old.rounds ?? []).every((r) => !r.date) && !old.leaveEndDate, old ? { rounds: old.rounds, end: old.leaveEndDate } : 'not saved')
   }
 
   // D-1001 육아휴직이 열흘 뒤 끝나는 직원 — 대시보드 '오늘 바로 해야 할 일' 에 '복직 예정 · … 복직 — 그 뒤 6개월 계속 고용해야 나머지 절반을 받아요'

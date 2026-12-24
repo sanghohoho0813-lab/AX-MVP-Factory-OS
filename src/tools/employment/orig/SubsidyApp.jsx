@@ -23,8 +23,8 @@ import { hireWindowOf, hireWindowBlocks, enrollWindowOf, enrollBadgeText, enroll
 import { leaveReturnOf } from "../lib/toolDeadlines"; // [D-1001] 육아휴직 다음 날 복직 · 단축 끝나는 날
 import { roundDate, leaveRegisterRounds, coverRegisterRounds, employeeRoundClaim } from "../lib/schedule"; // [D-992] 회차에 적힌 날(끝날과 함께 등록한 육아 회차) · 없으면 입사일 + 개월
 import { leaveRoundPlan } from "../lib/leaveRounds";
-import { coverRoundPlan, isCoverProgram, smallOf, COVER_END_LABEL, COVER_END_HINT, COVER_PAY_LABEL } from "../lib/coverRounds"; // [D-1006] 대체인력 · 업무분담도 등록 때 실제 기간 회차
-import { wonOf } from "../../../lib/format";
+import { coverRoundPlan, isCoverProgram, COVER_END_LABEL, COVER_END_HINT, COVER_PAY_LABEL } from "../lib/coverRounds"; // [D-1006] 대체인력 · 업무분담도 등록 때 실제 기간 회차
+import { coverFormOf } from "../lib/coverRegister";
 import { claimDeadlineOf } from "../lib/claimRules"; // 지원금별 신청기한 · 감원 제한 한 표(공식 문서 확인) // [D-137] 입사일로 본 신청 기한 · [D-138] 등록 직원 참여신청 기한
 
 // ── 상수 ──────────────────────────────────────────────────
@@ -3848,23 +3848,10 @@ function EmpCard(props){
 }
 
 // ── EmpModal (add/edit employee) ──────────────────────────
-/* [D-1006] 대체인력 · 업무분담 등록 칸 읽기 — 저장 · 미리보기가 같은 값으로.
-   대체인력은 '대체 시작일' 이 시작 · ③ 은 직원의 휴가 · 휴직 마지막 날(신청기한이 그날부터) · 대체인력이 그 전에 그만뒀으면(대체 종료일) 그날까지만 센다.
-   근로시간 단축 대체는 줄인 시간 비례라 세지 않는다 · 인수인계 1개월은 육아휴직 대체만 */
+/* [D-1006] 대체인력 · 업무분담 등록 칸 읽기 — 저장 · 미리보기가 같은 값으로(lib/coverRegister.ts coverFormOf) */
 function coverInputOf(st){
-  var id=st.programId[0];
-  if(!isCoverProgram(id))return null;
-  var rw=id==="replace_worker";
-  var start=rw?st.replaceStartDate[0]:st.leaveStart[0];
-  var leaveEnd=st.leaveEnd[0];
-  var reason=rw?st.replaceReason[0]:"";
-  var shortCut=reason==="육아기 근로시간 단축";
-  var canHand=rw&&(reason===""||reason==="육아휴직");
-  var rEnd=rw?st.replaceEndDate[0]:"";
-  var early=!!(rw&&rEnd&&leaveEnd&&rEnd<leaveEnd);
-  return {id:id,rw:rw,start:start,leaveEnd:leaveEnd,countEnd:early?rEnd:leaveEnd,early:early,rEnd:rEnd,shortCut:shortCut,canHand:canHand,
-    handover:canHand&&!early&&!!st.coverHandover[0],small:smallOf(st.coverSize[0]),pay:wonOf(String(st.coverPay[0]||""))||null,
-    asked:!!(leaveEnd||st.coverSize[0]||(!rw&&st.leaveStart[0]))};
+  return coverFormOf({programId:st.programId[0],replaceStart:st.replaceStartDate[0],leaveStart:st.leaveStart[0],leaveEnd:st.leaveEnd[0],
+    replaceReason:st.replaceReason[0],replaceEnd:st.replaceEndDate[0],size:st.coverSize[0],payText:String(st.coverPay[0]||""),handover:!!st.coverHandover[0]});
 }
 function EmpModal(props){
   var programs=props.programs,company=props.company;
@@ -3945,7 +3932,7 @@ function EmpModal(props){
       if(!st.startDate[0]){toast("입사일을 넣어 주세요 — 입사일이 없으면 회차 · 알림에 나오지 않아요","warn");return;}
       if(cv.small===null){toast("회사 규모(30인 미만 · 이상)를 골라 주세요 — 규모마다 월 지원액이 달라요","warn");return;}
       cp=coverRegisterRounds(st.programId[0],cv.start,cv.countEnd,{small:cv.small,pay:cv.pay,handover:cv.handover});
-      if(!cp){toast("끝나는 날이 시작일보다 앞이에요 — 날짜를 확인하세요","warn");return;}
+      if(!cp){toast(cv.early?"대체 종료일이 대체 시작일보다 앞이에요 — 날짜를 확인하세요":"끝나는 날이 시작일보다 앞이에요 — 날짜를 확인하세요","warn");return;}
       if(cp.hold&&!window.confirm(cp.note+" — 회차 없이 등록할까요?"))return;
     }
     var pl=lp||cp;
@@ -3962,6 +3949,10 @@ function EmpModal(props){
     if(ls)leaveFields.leaveStartDate=ls;
     if(le)leaveFields.leaveEndDate=le;
     if(pl?pl.hold:(keepLeave&&!!init.leaveHold))leaveFields.leaveHold=true;
+    // 예전 기록에 있던 칸을 이번에 비웠으면 비운 값으로 싣는다(고쳐 저장은 예전 기록 위에 덮어 쓴다 — 남은 끝날로 기한을 세거나 '회차 없이' 가 남지 않게)
+    if(!ls&&init.leaveStartDate)leaveFields.leaveStartDate="";
+    if(!le&&init.leaveEndDate)leaveFields.leaveEndDate="";
+    if(!leaveFields.leaveHold&&init.leaveHold)leaveFields.leaveHold=false;
     var certDocs=!progChanged&&init.certDocs?init.certDocs:freshCert;
     var empDocs=!progChanged&&init.employeeDocs?init.employeeDocs:freshEmpDocs;
     props.onSave({
@@ -4084,7 +4075,7 @@ function EmpModal(props){
             :"두 날을 넣으면 그 기간으로 회차를 만들어요(비우면 12개월 예시).";
           return(
             <div data-testid="emp-leave-span" style={{padding:"12px 14px",background:"#fff",border:"1px solid #E2E8F0",borderRadius:10}}>
-              <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12}}>
+              <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(170px,1fr))",gap:12}}>
                 <div><Label>{word} 시작일</Label><input type="date" aria-label={word+" 시작일"} style={inp} value={st.leaveStart[0]} onChange={function(e){st.leaveStart[1](e.target.value);}}/></div>
                 <div><Label>{word} 끝나는 날</Label><input type="date" aria-label={word+" 끝나는 날"} style={inp} value={st.leaveEnd[0]} onChange={function(e){st.leaveEnd[1](e.target.value);}}/></div>
               </div>
@@ -4172,21 +4163,21 @@ function EmpModal(props){
             :cv.start&&cv.leaveEnd?"회사 규모를 고르면 회차를 만들어요 — 규모마다 월 지원액이 달라요."
             :cv.rw?"휴가 · 휴직 끝나는 날과 규모를 넣으면 대체 시작일부터 그 기간으로 회차를 만들어요(비우면 예시 회차)."
             :"두 날과 규모를 넣으면 그 기간으로 회차를 만들어요(비우면 예시 회차).";
-          var hint=cv.canHand?COVER_END_HINT[cv.id]:COVER_END_HINT[cv.id].split(" — ")[0];
+          var hint=cv.rw&&!cv.canHand?COVER_END_HINT[cv.id].split(" — ")[0]:COVER_END_HINT[cv.id];
           var sizeBtn=function(v,label){var on=st.coverSize[0]===v;return(
             <button type="button" aria-pressed={on} onClick={function(){st.coverSize[1](on?"":v);}}
               style={{flex:1,minHeight:40,padding:"8px 10px",borderRadius:8,border:"1px solid "+(on?"var(--color-brand-600)":"#E2E8F0"),background:"#fff",color:on?"var(--color-brand-600)":"#475569",fontWeight:on?700:500,cursor:"pointer"}}>{label}</button>
           );};
           return(
             <div data-testid="emp-cover-span" style={{padding:"12px 14px",background:"#fff",border:"1px solid #E2E8F0",borderRadius:10,display:"grid",gap:10}}>
-              <div style={{display:"grid",gridTemplateColumns:cv.rw?"1fr":"1fr 1fr",gap:12}}>
+              <div style={{display:"grid",gridTemplateColumns:cv.rw?"1fr":"repeat(auto-fit,minmax(170px,1fr))",gap:12}}>
                 {!cv.rw&&<div><Label>업무분담 시작일</Label><input type="date" aria-label="업무분담 시작일" style={inp} value={st.leaveStart[0]} onChange={function(e){st.leaveStart[1](e.target.value);}}/></div>}
                 <div><Label>{COVER_END_LABEL[cv.id]}</Label><input type="date" aria-label={COVER_END_LABEL[cv.id]} style={inp} value={st.leaveEnd[0]} onChange={function(e){st.leaveEnd[1](e.target.value);}}/></div>
               </div>
               <div style={{fontSize:"var(--fs-sub)",color:"#64748B",lineHeight:1.5,marginTop:-4}}>{hint}</div>
-              <div><Label>회사 규모</Label><div style={{display:"flex",gap:8}}>{sizeBtn("small","30인 미만")}{sizeBtn("large","30인 이상")}</div></div>
-              <div><Label>{COVER_PAY_LABEL[cv.id]}(선택)</Label><input aria-label={COVER_PAY_LABEL[cv.id]} style={inp} inputMode="numeric" placeholder="예: 250만 — 비우면 월 최대로 셈" value={st.coverPay[0]} onChange={function(e){st.coverPay[1](e.target.value);}}/></div>
-              {cv.canHand&&!cv.early&&(
+              {fresh&&<div><Label>회사 규모</Label><div style={{display:"flex",gap:8}}>{sizeBtn("small","30인 미만")}{sizeBtn("large","30인 이상")}</div></div>}
+              {fresh&&<div><Label>{COVER_PAY_LABEL[cv.id]}(선택)</Label><input aria-label={COVER_PAY_LABEL[cv.id]} style={inp} inputMode="numeric" placeholder="예: 250만 — 비우면 월 최대로 셈" value={st.coverPay[0]} onChange={function(e){st.coverPay[1](e.target.value);}}/></div>}
+              {fresh&&cv.canHand&&(
                 <label style={{display:"flex",alignItems:"center",gap:8,fontSize:"var(--fs-sub)",color:"#475569",cursor:"pointer"}}>
                   <input type="checkbox" aria-label="복직 뒤 1개월 인수인계" checked={!!st.coverHandover[0]} onChange={function(e){st.coverHandover[1](e.target.checked);}} style={{width:18,height:18}}/>
                   육아휴직 복직 뒤 1개월 인수인계도 했어요
@@ -4194,7 +4185,9 @@ function EmpModal(props){
               )}
               <div data-testid="emp-cover-note" style={{fontSize:"var(--fs-sub)",color:"#475569",lineHeight:1.6}}>
                 <div>{note}</div>
-                {plan&&plan.rounds.length>0&&cv.early&&<div>대체 종료일({cv.rEnd})까지만 셌어요 — 그만둔 뒤 몫은 없어요 · 신청기한은 휴가 · 휴직 끝나는 날부터</div>}
+                {plan&&plan.rounds.length>0&&cv.early&&<div>대체 종료일({fD(cv.rEnd)})까지만 셌어요 — 그만둔 뒤 몫은 없어요 · 신청기한은 휴가 · 휴직 끝나는 날부터</div>}
+                {fresh&&cv.handGap&&<div>대체 종료일이 복직 뒤 1개월이 지나기 전이라 인수인계 달은 넣지 않았어요(★ 일한 날만큼은 고용센터 확인)</div>}
+                {fresh&&cv.tinyPay!==null&&<div>적은 값을 {cv.tinyPay.toLocaleString()}원으로 읽었어요 — 만 원 단위면 '250만' 처럼 적어 주세요(지금은 월 최대로 셈)</div>}
                 {basis&&<div>{basis}</div>}
               </div>
             </div>

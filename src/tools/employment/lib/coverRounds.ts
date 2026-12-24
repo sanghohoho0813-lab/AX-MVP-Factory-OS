@@ -49,6 +49,15 @@ export function coverByPay(id: CoverProgramId, pay?: number | null): number | nu
   return id === 'replace_worker' ? Math.floor(pay * 0.8) : Math.floor(pay)
 }
 
+/** 준 임금 · 수당으로 보기에 너무 적은 값(만 원 아래) — '250' 을 250원으로 읽어 한 달 몫이 200원이 되지 않게 월 최대로 센다(화면이 한 줄 알린다) */
+export const COVER_PAY_MIN = 10_000
+
+/** 칸에서 읽은 원 → 셀 때 쓰는 값 · 너무 적어 버린 값(알림용) */
+export function coverPayRead(won: number | null | undefined): { pay: number | null; tiny: number | null } {
+  if (won === null || won === undefined || !Number.isFinite(won) || won <= 0) return { pay: null, tiny: null }
+  return won < COVER_PAY_MIN ? { pay: null, tiny: won } : { pay: won, tiny: null }
+}
+
 /** 한 달 지원액 — 월 최대와 실제로 준 돈으로 센 몫 가운데 적은 것. 준 돈을 모르면 월 최대 */
 export function coverMonthly(id: CoverProgramId, small: boolean, pay?: number | null): number {
   const by = coverByPay(id, pay)
