@@ -13,7 +13,7 @@ import { fMan, fProgramAmt, fmtBizNo, fmtPhone, clampMoney, clampRate } from '..
 import { wonOf } from '../../../lib/format'
 import { YOUTH_JUMP_SMALL_EXCEPTIONS, buildAnswers, checkWage, diagnoseHiring, youthGate, type HiringAnswers } from '../lib/eligibility'
 import { basicIncomeTax, computePayroll, pensionBaseLimits, RATE_LABELS, RATES_2026 } from '../lib/payroll'
-import { buildRounds, coverSchedule, employeeRoundClaim, leaveRegisterRounds, leaveSchedule, roundDate, roundSchedule, sumReceived, sumRemaining } from '../lib/schedule'
+import { buildRounds, coverRegisterRounds, coverSchedule, employeeRoundClaim, leaveRegisterRounds, leaveSchedule, roundDate, roundSchedule, sumReceived, sumRemaining } from '../lib/schedule'
 import { HANDOVER_LABEL, coverMonthly, coverRoundPlan, smallOf } from '../lib/coverRounds'
 import { REST_LABEL, leaveRoundPlan, leaveSpan, spanMonths } from '../lib/leaveRounds'
 import { periodEnd } from '../lib/dates'
@@ -1657,6 +1657,40 @@ check('ROSTER_FIELDS 9', ROSTER_FIELDS.length === 9 && ROSTER_FIELDS[0].key === 
   const dl = roundDeadlines('대체인력 지원금(대체인력 사용 시작일 3/2)', schH.schedule.rows, { mergeSameDue: true }).filter((d) => d.hard)
   check('D-1005 붙이는 기한 — 휴직 중 몫 마감 2027-10-10 한 줄(세 회차) · 인수인계 마감 2027-11-10 한 줄',
     dl.length === 2 && dl[0].date === '2027-10-10' && dl[1].date === '2027-11-10' && dl[0].title.includes('외 2개 회차'), JSON.stringify(dl))
+}
+// D-1006 원본 화면에서 대체인력 · 업무분담을 끝날 · 규모와 함께 등록 — 회차 일정 탭과 같은 회차(날짜 · 금액) · 신청기한은 끝날로
+{
+  const reg = coverRegisterRounds('replace_worker', '2026-03-02', '2026-10-11', { small: true, handover: true })!
+  const plan = coverRoundPlan('replace_worker', '2026-03-02', '2026-10-11', { small: true, handover: true })!
+  check('D-1006 등록 회차 = 회차 일정 탭과 같은 네 회차(날짜 · 금액 · 이름 · 인수인계 포함) · 합계 · 받은 것 0 · 바로 저장 모양',
+    !!reg && !reg.hold && reg.rounds.map((r) => `${r.label}|${r.date}|${r.amount}`).join(',') === plan.rounds.map((r) => `${r.label}|${r.date}|${r.amount}`).join(',')
+      && reg.total === plan.total && reg.rounds.length === 4 && reg.rounds.every((r) => r.isPaid === false && r.received === 0), reg?.rounds)
+  check('D-1006 규모를 모르면 · 날이 비면 · 끝날이 앞이면 null(예시 회차 그대로) · 육아 · 다른 지원금 null · 업무분담은 인수인계를 넘겨도 회차에 넣지 않음',
+    coverRegisterRounds('replace_worker', '2026-03-02', '2026-10-11', { small: null }) === null && coverRegisterRounds('work_share', '2026-03-02', '', { small: true }) === null
+      && coverRegisterRounds('work_share', '2026-05-01', '2026-04-30', { small: true }) === null && coverRegisterRounds('parental_leave', '2026-03-02', '2026-10-11', { small: true }) === null
+      && coverRegisterRounds('work_share', '2026-03-02', '2026-10-11', { small: true, handover: true })!.rounds.every((r) => !r.label.includes('인수인계')))
+  const held = coverRegisterRounds('work_share', '2025-11-03', '2026-04-30', { small: false })!
+  check('D-1006 2026년 전 시작 → hold · 회차 0 · 까닭 한 줄', held.hold && held.rounds.length === 0 && held.total === 0 && held.note.includes('2026년 전'))
+  const emp = { programId: 'replace_worker', hireDate: '2026-03-02', leaveEndDate: '2026-10-11' }
+  const c0 = employeeRoundClaim(emp, 0, reg.rounds[0])
+  const cH = employeeRoundClaim(emp, 3, reg.rounds[3])
+  check('D-1006 신청기한 — 휴직 중 몫 2027-10-11(알리는 날 하루 앞) · 인수인계 몫 2027-11-11 — 회차 일정 탭 · 설계서와 같은 값',
+    c0.known && c0.expiresOn === '2027-10-11' && c0.date === '2027-10-10' && cH.known && cH.expiresOn === '2027-11-11' && c0.expiresOn === plan.rounds[0].claim.expiresOn && cH.expiresOn === plan.rounds[3].claim.expiresOn, [c0, cH])
+  const ws = coverRegisterRounds('work_share', '2026-03-02', '2026-10-11', { small: true })!
+  const w0 = employeeRoundClaim({ programId: 'work_share', hireDate: '2026-01-05', leaveEndDate: '2026-10-11' }, 0, ws.rounds[0])
+  check('D-1006 업무분담 기한도 끝날로 · 끝날을 모르거나 날짜 회차가 아니면 예전 그대로(claimDeadlineOf)',
+    w0.known && w0.expiresOn === coverRoundPlan('work_share', '2026-03-02', '2026-10-11', { small: true })!.rounds[0].claim.expiresOn
+      && JSON.stringify(employeeRoundClaim({ programId: 'replace_worker', hireDate: '2026-03-02' }, 0, reg.rounds[0])) === JSON.stringify(claimDeadlineOf('replace_worker', '2026-03-02', { index: 0, month: reg.rounds[0].month }))
+      && JSON.stringify(employeeRoundClaim(emp, 0, { month: 1, label: '1회차' })) === JSON.stringify(claimDeadlineOf('replace_worker', '2026-03-02', { index: 0, month: 1 })), w0)
+  // 알림 — 회차 날짜는 회차에 적힌 날 · 기한이 지나면 '기한 만료' · 육아 아닌 직원은 '복직 예정' 줄 0
+  const comps = [{ id: 'c1', name: '대체상사', meta: emptyCompanyMeta() }]
+  const rec = { id: 'e9', clientId: 'c1', name: '김대체', hireDate: '2026-03-02', birthDate: '', empType: '정규직', programId: 'replace_worker', stage: 'preparing', rounds: reg.rounds, docs: [], memo: '', leaveEndDate: '2026-10-11' } as never
+  const late = ddayAlerts([rec], comps, new Date(2027, 9, 20), 7).filter((t) => t.title === '김대체')
+  const soon = ddayAlerts([rec], comps, new Date(2026, 4, 28), 7).filter((t) => t.title === '김대체')
+  check("D-1006 알림 — 6/2 회차는 5/28 에 '신청 임박'(입사일 + 개월이 아니라 회차 날) · 2027-10-20 은 휴직 중 몫 셋 '기한 만료' · 인수인계 몫은 아직 · '복직 예정' 줄 0",
+    soon.some((t) => t.kind === '신청 임박' && t.dday === 5) && late.filter((t) => t.kind === '기한 만료').length === 3 && late.some((t) => t.sub.includes(HANDOVER_LABEL) && t.kind === '신청 지연')
+      && ddayAlerts([rec], comps, new Date(2026, 8, 20), 30).every((t) => !t.id.startsWith('back-')),
+    { late: late.map((t) => [t.kind, t.sub]), soon: soon.map((t) => [t.kind, t.dday]) })
 }
 console.log(`\nemployment: ${passed} passed, ${failed} failed`)
 if (failed > 0) process.exit(1)

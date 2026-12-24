@@ -8,7 +8,7 @@
 import { addMo, formatDday, getDdayFrom } from './dates'
 import { claimDeadlineOf, claimRuleOf, dayBefore, endWindowExpiresOn, type ClaimDeadline } from './claimRules'
 import { leaveRoundPlan, REST_LABEL, type LeaveProgramId, type LeaveRoundPlan } from './leaveRounds'
-import { coverRoundPlan, type CoverProgramId, type CoverRoundPlan } from './coverRounds'
+import { coverRoundPlan, HANDOVER_LABEL, isCoverProgram, type CoverProgramId, type CoverRoundPlan } from './coverRounds'
 import type { Program, ProgramRound } from './programs'
 
 export interface EmployeeRound extends ProgramRound {
@@ -39,7 +39,7 @@ export function roundDate(startDate: string, round: Pick<ProgramRound, 'month'> 
 }
 
 /**
- * D-993 등록한 직원 회차의 신청기한 — 끝날과 함께 등록한 육아휴직 · 단축의 날짜 회차는 기한 표의 endWindow
+ * D-993 등록한 직원 회차의 신청기한 — 끝날과 함께 등록한 육아휴직 · 단축(D-1006 대체인력 · 업무분담도)의 날짜 회차는 기한 표의 endWindow
  * (휴직 중 몫 = 끝난 날부터 · 나머지 절반 = 그 뒤 기간 — 회차 일정 탭 · 설계서와 같은 값 `endWindowExpiresOn`), 그 밖은 예전 그대로 `claimDeadlineOf`.
  * 날짜 회차가 아니거나 끝날을 모르면 육아 지원금은 예전처럼 '모름'(만료라고 단정하지 않는다).
  */
@@ -55,6 +55,12 @@ export function employeeRoundClaim(
     const exp = endWindowExpiresOn(id, emp.leaveEndDate, part)
     return exp ? { date: dayBefore(exp), expiresOn: exp, known: true, text: claimRuleOf(id)?.basis ?? '' } : UNKNOWN_CLAIM
   }
+  // D-1006 끝날과 함께 등록한 대체인력 · 업무분담 회차 — 휴직 중 몫은 끝난 날부터 · 복직 뒤 인수인계 1개월 몫은 그 달이 지난 날부터(회차 일정 탭 coverRoundPlan 과 같은 값)
+  if (isCoverProgram(id) && isDay(round.date) && isDay(emp.leaveEndDate)) {
+    const part = id === 'replace_worker' && round.label === HANDOVER_LABEL ? 'rest' : 'during'
+    const exp = endWindowExpiresOn(id, emp.leaveEndDate, part)
+    return exp ? { date: dayBefore(exp), expiresOn: exp, known: true, text: claimRuleOf(id)?.basis ?? '' } : UNKNOWN_CLAIM
+  }
   return claimDeadlineOf(id, emp.startDate || emp.hireDate || '', { index, month: round.month })
 }
 
@@ -66,6 +72,29 @@ export function employeeRoundClaim(
 export function leaveRegisterRounds(programId: string, start: string | null | undefined, end: string | null | undefined): { rounds: EmployeeRound[]; total: number; hold: boolean; note: string } | null {
   if (programId !== 'parental_leave' && programId !== 'parental_reduce') return null
   const plan = leaveRoundPlan(programId, start, end)
+  if (!plan) return null
+  return {
+    rounds: plan.rounds.map((r) => ({ label: r.label, month: r.month, amount: r.amount, date: r.date, isPaid: false, received: 0 })),
+    total: plan.total,
+    hold: !!plan.hold,
+    note: plan.notes[0] ?? '',
+  }
+}
+
+/**
+ * D-1006 원본 화면에서 대체인력 · 업무분담 직원을 새로 등록할 때 — 시작일 · 직원의 휴가 · 휴직 끝나는 날 · 회사 규모를 받았으면 그 기간의 회차
+ * (회차 일정 탭과 같은 coverRoundPlan — 3개월마다 그 몫 전부 · 대체인력은 고르면 복직 뒤 인수인계 1개월).
+ * 날이 비었거나 끝날이 앞이거나 규모를 모르면 null(예시 회차 그대로 — 부르는 쪽이 까닭을 알린다) · 2026년 전 시작은 hold(회차 0 · 까닭 한 줄).
+ * 이미 등록한 직원의 회차는 이 함수로 다시 만들지 않는다(받은 금액 · 사람이 고친 회차를 덮지 않게).
+ */
+export function coverRegisterRounds(
+  programId: string,
+  start: string | null | undefined,
+  end: string | null | undefined,
+  opts: { small: boolean | null; pay?: number | null; handover?: boolean },
+): { rounds: EmployeeRound[]; total: number; hold: boolean; note: string } | null {
+  if (!isCoverProgram(programId)) return null
+  const plan = coverRoundPlan(programId, start, end, { small: opts.small, pay: opts.pay ?? null, handover: programId === 'replace_worker' && !!opts.handover })
   if (!plan) return null
   return {
     rounds: plan.rounds.map((r) => ({ label: r.label, month: r.month, amount: r.amount, date: r.date, isPaid: false, received: 0 })),

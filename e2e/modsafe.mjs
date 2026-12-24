@@ -436,6 +436,109 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
     check("D-992 2026년 전에 시작한 휴직 — '… 회차 없이 등록할까요?' → 회차 0 · 합계 0 · 고쳐 저장(연락처 저장됨)해도 회차 0 · 합계 0 그대로", asked.includes('회차 없이 등록할까요') && (hold1?.rounds ?? [1]).length === 0 && hold1?.totalExpected === 0 && hold1?.leaveHold === true && hold2?.phone === '010-2222-3333' && (hold2?.rounds ?? [1]).length === 0 && hold2?.totalExpected === 0, { asked, r1: hold1?.rounds?.length, t1: hold1?.totalExpected, r2: hold2?.rounds?.length, t2: hold2?.totalExpected })
   }
 
+  // D-1006 대체인력 · 업무분담을 휴직 끝나는 날 · 규모와 함께 새로 등록 — 회차 일정 탭과 같은 함수의 회차(날짜 · 금액) · 규모를 안 고르면 저장 안 함
+  {
+    await page.evaluate(() => {
+      for (let i = 0; i < localStorage.length; i += 1) {
+        const k = localStorage.key(i) ?? ''
+        if (!k.includes('employment') || !k.includes('orig')) continue
+        const rows = JSON.parse(localStorage.getItem(k) ?? '[]')
+        const row = rows.find((r) => (r.data ?? r).key === 'programs')
+        if (!row) continue
+        ;(row.data ?? row).value.replace_worker.enabled = true
+        ;(row.data ?? row).value.work_share.enabled = true
+        localStorage.setItem(k, JSON.stringify(rows))
+      }
+    })
+    await page.reload({ waitUntil: 'networkidle' })
+    await page.waitForTimeout(900)
+    await empApp.getByRole('button', { name: /직원 \(/ }).first().click().catch(() => {})
+    await page.waitForTimeout(400)
+    const flat = async (loc) => ((await loc.innerText().catch(() => '')) || '').replace(/\s+/g, ' ')
+    await empApp.getByRole('button', { name: '+ 직원 추가' }).first().click()
+    await page.waitForTimeout(400)
+    const m = page.locator('#hr-orig-portal')
+    await m.getByPlaceholder('홍길동').fill('김대체')
+    const rw = m.getByRole('button', { name: /대체인력 지원금/ })
+    const hasRw = (await rw.count()) > 0
+    if (hasRw) await rw.first().click()
+    await page.waitForTimeout(200)
+    const n0 = await flat(m.getByTestId('emp-cover-note'))
+    await m.locator('input[type=date]').first().fill('2026-03-02')
+    await m.getByLabel('대체 시작일').fill('2026-03-02').catch(() => {})
+    await m.getByLabel('휴가 · 휴직 끝나는 날').fill('2026-10-11').catch(() => {})
+    await page.waitForTimeout(200)
+    const n1 = await flat(m.getByTestId('emp-cover-note'))
+    // 규모를 고르기 전에 저장 → 저장 안 됨(창이 열린 채)
+    await page.getByRole('button', { name: '직원 저장' }).click()
+    await page.waitForTimeout(700)
+    const notYet = !(await employees(page)).some((e) => e.name === '김대체')
+    await m.getByRole('button', { name: '30인 미만' }).click().catch(() => {})
+    await m.getByLabel('복직 뒤 1개월 인수인계').check().catch(() => {})
+    await page.waitForTimeout(200)
+    const n2 = await flat(m.getByTestId('emp-cover-note'))
+    if (process.env.MODSAFE_SHOTS) await m.getByTestId('emp-cover-span').screenshot({ path: `${process.env.MODSAFE_SHOTS}/d1006-cover-span.png` }).catch(() => {})
+    check("D-1006 직원 추가 · 대체인력 — '휴가 · 휴직 끝나는 날' 칸 · 비었을 때 '비우면 예시 회차' · 규모 전 '규모를 고르면' · 규모를 안 고르고 저장하면 저장 안 됨 · 고르면 '회차 4개 · 1,165만 원' · 월 최대 줄",
+      hasRw && n0.includes('비우면 예시 회차') && n1.includes('회사 규모를 고르면') && notYet && n2.includes('회차 4개') && n2.includes('1,165만 원') && n2.includes('월 최대'), { hasRw, n0, n1, notYet, n2 })
+    await page.getByRole('button', { name: '직원 저장' }).click()
+    await page.waitForTimeout(1000)
+    const kim = (await employees(page)).find((e) => e.name === '김대체')
+    const shape = (e) => (e?.rounds ?? []).map((r) => `${r.date ?? ''}:${r.amount}`).join(',')
+    check('D-1006 저장 → 회차 넷(6/2 420만 · 9/2 420만 · 10/12 1,851,613 · 인수인계 11/12 140만) · 예상 합계 11,651,613 · 끝날 칸 · 대체 시작일 그대로 · 규모 칸은 싣지 않음',
+      shape(kim) === '2026-06-02:4200000,2026-09-02:4200000,2026-10-12:1851613,2026-11-12:1400000' && kim?.totalExpected === 11651613 && kim?.leaveEndDate === '2026-10-11' && kim?.replaceStartDate === '2026-03-02' && !('leaveStartDate' in (kim ?? {})) && !('coverSize' in (kim ?? {})),
+      { shape: shape(kim), total: kim?.totalExpected, end: kim?.leaveEndDate })
+    // 고쳐 저장해도 회차 · 합계 그대로
+    if ((await empApp.locator('tr', { hasText: '김대체' }).count()) === 0) await empApp.getByRole('button', { name: '📋 표' }).click().catch(() => {})
+    await page.waitForTimeout(300)
+    await empApp.locator('tr', { hasText: '김대체' }).locator('button[title="고치기"]').first().click().catch(() => {})
+    await page.waitForTimeout(500)
+    const editNote = await flat(page.locator('#hr-orig-portal').getByTestId('emp-cover-note'))
+    await page.locator('#hr-orig-portal').getByPlaceholder('010-0000-0000').fill('010-5555-6666')
+    await page.getByRole('button', { name: '직원 저장' }).click()
+    await page.waitForTimeout(1000)
+    const kim2 = (await employees(page)).find((e) => e.name === '김대체')
+    check("D-1006 이미 등록한 직원 고치기 — '회차는 그대로 둬요' · 연락처 저장 · 회차 · 합계 그대로", editNote.includes('회차는 그대로 둬요') && kim2?.phone === '010-5555-6666' && shape(kim2) === shape(kim) && kim2?.totalExpected === 11651613, { editNote, total: kim2?.totalExpected })
+    // 업무분담 — 시작일 · 육아휴직 끝나는 날 · 30인 이상 · 수당 '30만' → 월 30만으로 세 회차
+    await empApp.getByRole('button', { name: '+ 직원 추가' }).first().click()
+    await page.waitForTimeout(400)
+    const m2 = page.locator('#hr-orig-portal')
+    await m2.getByPlaceholder('홍길동').fill('정분담')
+    await m2.getByRole('button', { name: /동료 업무분담 지원금/ }).first().click().catch(() => {})
+    await page.waitForTimeout(200)
+    await m2.locator('input[type=date]').first().fill('2024-03-04')
+    await m2.getByLabel('업무분담 시작일').fill('2026-03-02').catch(() => {})
+    await m2.getByLabel('육아휴직 끝나는 날').fill('2026-10-11').catch(() => {})
+    await m2.getByRole('button', { name: '30인 이상' }).click().catch(() => {})
+    await m2.getByLabel('월 업무분담 수당').fill('30만').catch(() => {})
+    await page.waitForTimeout(200)
+    const hasHand = (await m2.getByLabel('복직 뒤 1개월 인수인계').count()) > 0
+    await page.getByRole('button', { name: '직원 저장' }).click()
+    await page.waitForTimeout(1000)
+    const jung = (await employees(page)).find((e) => e.name === '정분담')
+    check('D-1006 업무분담 저장 → 세 회차(6/2 90만 · 9/2 90만 · 10/12 396,774) · 합계 2,196,774 · 시작일 · 끝날 칸 · 인수인계 칸 없음',
+      shape(jung) === '2026-06-02:900000,2026-09-02:900000,2026-10-12:396774' && jung?.totalExpected === 2196774 && jung?.leaveStartDate === '2026-03-02' && jung?.leaveEndDate === '2026-10-11' && !hasHand,
+      { shape: shape(jung), total: jung?.totalExpected, hasHand })
+    // 근로시간 단축 대체 — 줄인 시간 비례라 세지 않는다(예시 회차 그대로 · 날짜 회차 0)
+    await empApp.getByRole('button', { name: '+ 직원 추가' }).first().click()
+    await page.waitForTimeout(400)
+    const m3 = page.locator('#hr-orig-portal')
+    await m3.getByPlaceholder('홍길동').fill('이단축')
+    await m3.getByRole('button', { name: /대체인력 지원금/ }).first().click().catch(() => {})
+    await page.waitForTimeout(200)
+    await m3.locator('input[type=date]').first().fill('2026-03-02')
+    await m3.getByLabel('대체 사유').selectOption('육아기 근로시간 단축').catch(() => {})
+    await m3.getByLabel('대체 시작일').fill('2026-03-02').catch(() => {})
+    await m3.getByLabel('휴가 · 휴직 끝나는 날').fill('2026-10-11').catch(() => {})
+    await m3.getByRole('button', { name: '30인 미만' }).click().catch(() => {})
+    await page.waitForTimeout(200)
+    const n3 = await flat(m3.getByTestId('emp-cover-note'))
+    await page.getByRole('button', { name: '직원 저장' }).click()
+    await page.waitForTimeout(1000)
+    const lee = (await employees(page)).find((e) => e.name === '이단축')
+    check("D-1006 근로시간 단축 대체 — '이 칸으로 세지 않아요' · 저장하면 날짜 없는 예시 회차(그대로)",
+      n3.includes('세지 않아요') && (lee?.rounds ?? []).length > 0 && (lee?.rounds ?? []).every((r) => !r.date), { n3, rounds: lee?.rounds })
+  }
+
   // D-1001 육아휴직이 열흘 뒤 끝나는 직원 — 대시보드 '오늘 바로 해야 할 일' 에 '복직 예정 · … 복직 — 그 뒤 6개월 계속 고용해야 나머지 절반을 받아요'
   {
     const today = await page.evaluate(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` })
