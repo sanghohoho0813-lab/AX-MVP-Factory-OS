@@ -534,6 +534,23 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
     check('D-1006 업무분담 저장 → 세 회차(6/2 90만 · 9/2 90만 · 10/12 396,774) · 합계 2,196,774 · 시작일 · 끝날 칸 · 인수인계 칸 없음',
       shape(jung) === '2026-06-02:900000,2026-09-02:900000,2026-10-12:396774' && jung?.totalExpected === 2196774 && jung?.leaveStartDate === '2026-03-02' && jung?.leaveEndDate === '2026-10-11' && !hasHand,
       { shape: shape(jung), total: jung?.totalExpected, hasHand })
+    // 고쳐 저장하며 끝나는 날 · 시작일을 지우면 — '신청기한을 셀 수 없어요' 한 줄 · 예전 값이 남지 않고 빈 값으로 · 회차 · 합계 그대로
+    if ((await empApp.locator('tr', { hasText: '정분담' }).count()) === 0) await empApp.getByRole('button', { name: '📋 표' }).click().catch(() => {})
+    await page.waitForTimeout(300)
+    await empApp.locator('tr', { hasText: '정분담' }).locator('button[title="고치기"]').first().click().catch(() => {})
+    await page.waitForTimeout(500)
+    const me = page.locator('#hr-orig-portal')
+    await me.getByLabel('육아휴직 끝나는 날').fill('').catch(() => {})
+    await me.getByLabel('업무분담 시작일').fill('').catch(() => {})
+    await page.waitForTimeout(200)
+    const clrNote = await flat(me.getByTestId('emp-cover-note'))
+    const sizeOnEdit = await me.getByRole('button', { name: '30인 이상' }).count()
+    await page.getByRole('button', { name: '직원 저장' }).click()
+    await page.waitForTimeout(1000)
+    const jung2 = (await employees(page)).find((e) => e.name === '정분담')
+    check("D-1006 고쳐 저장하며 끝나는 날 · 시작일을 지움 — '신청기한을 셀 수 없어요' · 고칠 때 규모 칸 없음 · 저장된 끝날 · 시작일은 빈 값(예전 값이 남지 않음) · 회차 · 합계 그대로",
+      clrNote.includes('신청기한을 셀 수 없어요') && sizeOnEdit === 0 && jung2?.leaveEndDate === '' && jung2?.leaveStartDate === '' && shape(jung2) === shape(jung) && jung2?.totalExpected === 2196774,
+      { clrNote, sizeOnEdit, end: jung2?.leaveEndDate, start: jung2?.leaveStartDate, total: jung2?.totalExpected })
     // 근로시간 단축 대체 — 줄인 시간 비례라 세지 않는다(예시 회차 그대로 · 날짜 회차 0)
     await empApp.getByRole('button', { name: '+ 직원 추가' }).first().click()
     await page.waitForTimeout(400)

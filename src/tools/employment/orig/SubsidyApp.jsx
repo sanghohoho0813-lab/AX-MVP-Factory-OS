@@ -4068,7 +4068,7 @@ function EmpModal(props){
           var word=st.programId[0]==="parental_leave"?"휴직":"단축";
           var fresh=!init.id||init.programId!==st.programId[0];
           var plan=st.leaveStart[0]&&st.leaveEnd[0]?leaveRoundPlan(st.programId[0],st.leaveStart[0],st.leaveEnd[0]):null;
-          var note=!fresh?"이미 등록한 직원의 회차는 그대로 둬요 — 회차 일정 탭에서 이 기간으로 셀 수 있어요."
+          var note=!fresh?(init.leaveEndDate&&!st.leaveEnd[0]?"끝나는 날을 지우면 이 직원 회차의 신청기한을 셀 수 없어요 — 회차 · 금액은 그대로예요.":"이미 등록한 직원의 회차는 그대로 둬요 — 회차 일정 탭에서 이 기간으로 셀 수 있어요.")
             :plan&&plan.rounds.length?"이 기간으로 회차 "+plan.rounds.length+"개 · "+fMan(plan.total)+" — 저장하면 이대로 등록해요."
             :plan&&plan.hold?plan.notes[0]
             :st.leaveStart[0]&&st.leaveEnd[0]?"끝나는 날이 시작일보다 앞이에요 — 날짜를 확인해 주세요."
@@ -4155,7 +4155,7 @@ function EmpModal(props){
           var dateOk=cv.start&&cv.countEnd?!!coverRoundPlan(cv.id,cv.start,cv.countEnd,{small:true}):false;
           var plan=fresh&&dateOk&&cv.small!==null&&!cv.shortCut?coverRoundPlan(cv.id,cv.start,cv.countEnd,{small:cv.small,pay:cv.pay,handover:cv.handover}):null;
           var basis=plan&&plan.rounds.length?(plan.notes.find(function(n){return n.indexOf("월 최대")>=0;})||""):"";
-          var note=!fresh?"이미 등록한 직원의 회차는 그대로 둬요 — 회차 일정 탭에서 이 기간으로 셀 수 있어요."
+          var note=!fresh?(init.leaveEndDate&&!st.leaveEnd[0]?"끝나는 날을 지우면 이 직원 회차의 신청기한을 셀 수 없어요 — 회차 · 금액은 그대로예요.":"이미 등록한 직원의 회차는 그대로 둬요 — 회차 일정 탭에서 이 기간으로 셀 수 있어요.")
             :cv.shortCut?"근로시간 단축 대체는 줄인 시간에 비례해서 이 칸으로 세지 않아요 — 예시 회차로 등록돼요."
             :plan&&plan.rounds.length?"이 기간으로 회차 "+plan.rounds.length+"개 · "+fMan(plan.total)+" — 저장하면 이대로 등록해요."
             :plan&&plan.hold?plan.notes[0]
@@ -4187,7 +4187,7 @@ function EmpModal(props){
                 <div>{note}</div>
                 {plan&&plan.rounds.length>0&&cv.early&&<div>대체 종료일({fD(cv.rEnd)})까지만 셌어요 — 그만둔 뒤 몫은 없어요 · 신청기한은 휴가 · 휴직 끝나는 날부터</div>}
                 {fresh&&cv.handGap&&<div>대체 종료일이 복직 뒤 1개월이 지나기 전이라 인수인계 달은 넣지 않았어요(★ 일한 날만큼은 고용센터 확인)</div>}
-                {fresh&&cv.tinyPay!==null&&<div>적은 값을 {cv.tinyPay.toLocaleString()}원으로 읽었어요 — 만 원 단위면 '250만' 처럼 적어 주세요(지금은 월 최대로 셈)</div>}
+                {fresh&&cv.tinyPay!==null&&<div>적은 값을 {cv.tinyPay.toLocaleString("ko-KR")}원으로 읽었어요 — 만 원 단위면 '250만' 처럼 적어 주세요(지금은 월 최대로 셈)</div>}
                 {basis&&<div>{basis}</div>}
               </div>
             </div>
