@@ -315,6 +315,22 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   check('D-502 고쳐 말하면 마지막 말 — "청년 뽑는대. 아 아니다 청년은 안 뽑는대"', ans('청년 뽑는대. 아 아니다 청년은 안 뽑는대') === 'hireYouth:no:fact')
   const rec0 = normalizeClientOps({ id: 'cli_talk', companyName: '말테크', establishedAt: '2019-03-02', employeeCount: '12명', industry: '소프트웨어 개발', address: '서울특별시 강남구 테헤란로 1', annualRevenue: '3500000000' } as Parameters<typeof normalizeClientOps>[0])
   const stored = withScenarioAnswer(rec0, 'hireYouth', 'yes', '2026-11-02T00:00:00Z')
+  // D-1009 독립 검토 — 끝난 일 · 안 한다 · 모른다를 '있음' 으로 읽지 않는다(고객에게 '지난번에 … 하셨죠' 로 나간다)
+  const one = (t: string, k: string) => talkAnswers(t).find((a) => a.key === k)?.a ?? '-'
+  const talk: [string, string, string][] = [
+    ['가지급금은 작년에 다 정리했대', 'loan', 'no'], ['가지급금 다 갚았대', 'loan', 'no'], ['가지급금이 뭐냐고 물어보심', 'loan', '-'], ['가지급금 있는지 모르겠대', 'loan', '-'],
+    ['가지급금 2억 정도 있대', 'loan', 'yes'], ['가지급금 정리하고 싶대', 'loan', 'yes'],
+    ['청년 채용은 안 한대', 'hireYouth', 'no'], ['지난달에 청년 한 명 뽑았대', 'hireYouth', '-'], ['청년 채용은 포기했대', 'hireYouth', 'no'], ['청년 두 명 뽑을 거래', 'hireYouth', 'yes'], ['작년에 청년 뽑았고 올해 청년 더 뽑는대', 'hireYouth', 'yes'],
+    ['계약직은 다 정규직으로 바꿨대', 'contract', 'no'], ['계약직은 안 쓴대', 'contract', 'no'], ['계약직 세 명 있대', 'contract', 'yes'], ['계약직을 정규직으로 바꿀 생각이래', 'contract', 'yes'],
+    ['아버지가 은퇴하시고 대표님이 물려받았대', 'retire', '-'], ['내년쯤 은퇴 생각하신대', 'retire', 'yes'],
+    ['기계 부품 회사래', 'facility', '-'], ['기계 하나 사려고 한대', 'facility', 'yes'], ['설비 견적 받아 봤대', 'facility', 'yes'], ['작년에 설비 교체했대', 'facility', '-'], ['장비 사장님이 소개해 줬대', 'facility', '-'],
+    ['인테리어 업체래', 'interior', '-'], ['매장 인테리어 하려고 한대', 'interior', 'yes'], ['인테리어는 작년에 끝냈대', 'interior', '-'],
+    ['저축은행 대출은 다 갚았대', 'highRateLoan', 'no'], ['저축은행 대출이 있대', 'highRateLoan', 'yes'],
+    ['아들한테 지분 이미 증여했대', 'succession', '-'], ['아들한테 지분 넘기고 싶대', 'succession', 'yes'], ['육아휴직 갔던 직원 복직했대', 'childcare', 'no'],
+    ['청년 채용은 어렵대', 'hireYouth', '-'], ['신입보다 경력자 뽑는대', 'hireYouth', '-'], ['퇴직금 중간정산은 작년에 했대', 'retire', '-'], ['딸이 주식 투자한대', 'succession', '-'],
+  ]
+  const off = talk.filter(([t, k, w]) => one(t, k) !== w).map(([t, k, w]) => `${t} → ${one(t, k)}(바른 값 ${w})`)
+  check('D-1009 끝난 일 · 안 한다는 말 · 모른다는 말은 있음으로 읽지 않는다 · 지금 있는 것 · 계획은 그대로', off.length === 0, off.join(' / '))
   const facts = newFacts(talkAnswers('청년 뽑는대, 가지급금도 있어'), (k) => scenarioAnswer(stored, k))
   check('D-502 이미 같은 답이 적힌 사정은 다시 기록하자고 안 함 · 가정은 기록 대상 아님', facts.map((f) => f.key).join(',') === 'loan' && newFacts(talkAnswers('청년 뽑으면 얼마?'), () => null).length === 0)
   // 실제 엔진 — 청년 채용 '예' 를 넣으면 전에 물어보던 상황이 맞음으로 열린다

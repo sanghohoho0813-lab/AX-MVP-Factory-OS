@@ -97,7 +97,7 @@ export function ApptResultSheet({
   const heard = useMemo(() => (outcome === 'done' ? apptHeard(said, record, today) : { answers: [], numbers: [], next: null }), [outcome, said, record, today])
   const words = heardWords(heard)
   /** 보내 주시기로 한 서류 — '요청한 서류' 에 같이 적어 두면 3일째 다시 부탁할 때 · 받았는지 볼 때 빠지지 않는다 */
-  const docs = useMemo(() => (outcome === 'done' ? newPromisedDocs(said, record) : []), [outcome, said, record, today])
+  const docs = useMemo(() => (outcome === 'done' ? newPromisedDocs(said, record, doneOn && doneOn <= today ? doneOn : today) : []), [outcome, said, record, today, doneOn])
   const read = heard.next ? { on: true, ...(({ base, time }) => ({ text: base, time }))(splitNextTime(heard.next.text)), date: heard.next.date } : null
   const next = nextSet ?? read ?? { on: false, text: '', time: '', date: '' }
   const patchNext = (p: Partial<typeof next>) => setNextSet({ ...next, ...p })
@@ -296,7 +296,7 @@ export function ApptResultSheet({
         )}
 
         {outcome === 'done' && words.length > 0 && check(heardOn, setHeardOn, 'appt-heard', <>업체 정보에도 적기 — <strong className="font-semibold">{words.slice(0, 4).join(' · ')}</strong>{words.length > 4 ? ` 외 ${words.length - 4}` : ''}</>)}
-        {outcome === 'done' && docs.length > 0 && check(docsOn, setDocsOn, 'appt-docs', <>받을 서류로 적기 — <strong className="font-semibold">{docs.slice(0, 3).join(' · ')}</strong>{docs.length > 3 ? ` 외 ${docs.length - 3}` : ''}</>)}
+        {outcome === 'done' && docs.length > 0 && check(docsOn, setDocsOn, 'appt-docs', <>받을 서류로 적기 — <strong className="font-semibold">{docs.slice(0, 3).map((d) => `${d.name}${d.due ? `(${apptMd(d.due)}까지)` : ''}`).join(' · ')}</strong>{docs.length > 3 ? ` 외 ${docs.length - 3}` : ''}</>)}
         {outcome === 'done' && stage?.canMove && check(move, setMove, 'appt-move', <>영업 단계를 <strong className="font-semibold">{stage.label}</strong>{particle(stage.label, '으로/로')} 옮기기</>)}
 
         {(outcome === 'done' || outcome === 'canceled') && (

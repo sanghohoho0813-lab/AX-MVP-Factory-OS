@@ -7,7 +7,7 @@
  *  - 계약 준비 체크 10 · 필수 서류 14
  * 원본의 색(C.*)만 뺐다. 규칙 계산이다(LLM 호출 없음).
  */
-import { STRATEGY_LIBRARY, recommendedStrategiesFor } from "./salesEngine.js";
+import { STRATEGY_LIBRARY, docsToAsk, recommendedStrategiesFor, scoredStrategies } from "./salesEngine.js";
 
 // [D-120] 로컬(한국) 날짜 — 원본은 UTC 날짜라 오전 9시 전에는 어제로 찍혔다
 function todayISO() {
@@ -90,11 +90,22 @@ function buildDefaultPackages() {
   return defs.map((d, i) => { const s = STRATEGY_LIBRARY.find((x) => x.id === d[3]) || {}; const fit = d[5] || s.fit || "상담 과정에서 확인 필요"; const docs = d[6] || s.docs || ["재무제표", "정관"]; const point = d[7] || `${d[0]} 중심 제안 후 연계 패키지로 확장. 적용 여부는 세부 요건 확인 필요.`; return { id: "pkg" + i, name: d[0], cat: d[1], fee: d[2], strat: d[3], desc: d[4], fit, docs, caution: s.risk || "적용 여부는 세부 요건 확인 필요, 세무사 검토 권장", simple: s.pitch || d[4], kakao: `대표님, ${d[0]} 관련해서 ${docs.slice(0, 2).join(", ")} 정도를 먼저 확인해보면 좋겠습니다. 자료 확인 후 검토 가능성이 있는 부분만 정리드리겠습니다.`, point, sample: true }; });
 }
 const DEFAULT_PACKAGES = buildDefaultPackages();
-function matchPackages(item, packages) {
-  const strats = recommendedStrategiesFor(item);
-  const out = []; const seen = new Set();
-  for (const s of strats) { const pkg = packages.find((p) => p.strat === s.id && !seen.has(p.id)); if (pkg) { seen.add(pkg.id); out.push({ pkg, reason: recoReason(item, s) }); } if (out.length >= 3) break; }
-  if (out.length < 3) { for (const pkg of packages) { if (!seen.has(pkg.id)) { seen.add(pkg.id); out.push({ pkg, reason: "고객 상황에 따라 검토 가능성이 있는 항목입니다." }); } if (out.length >= 3) break; } }
+const LAB_SETUP = "기업부설연구소 설립 패키지";
+const LAB_CARE = "연구소 사후관리 패키지";
+/**
+ * 추천 상품 3 — 근거가 있는 것(grounded)부터: 관심사 · 고민 낱말 · 맞춤 추천의 판정(item.judged). 이미 계약한 상품(skip)은 빼고.
+ * D-1010 3개가 안 되면 상품표 앞쪽을 '참고' 로만 더한다(grounded: false — 골라 두지 않는다). 연구소가 없는 회사에 사후관리를, 있는 회사에 설립을 권하지 않는다.
+ */
+function matchPackages(item, packages, skip) {
+  const out = []; const seen = new Set(packages.filter((p) => skip && skip.has(p.name)).map((p) => p.id));
+  const wrongLab = item?.hasLab ? LAB_SETUP : LAB_CARE;
+  const add = (pkg, reason, grounded) => { if (pkg && pkg.name !== wrongLab && !seen.has(pkg.id) && out.length < 3) { seen.add(pkg.id); out.push({ pkg, reason, grounded }); } };
+  const ranked = [
+    ...scoredStrategies(item).map((s) => ({ score: s.score, reason: recoReason(item, s), pkg: s.id === "rndtax" ? packages.find((p) => p.name === LAB_CARE) : packages.find((p) => p.strat === s.id && !seen.has(p.id)) })),
+    ...(item?.judged || []).filter((j) => j.pkg).map((j) => ({ score: j.score, reason: judgedReason(j), pkg: packages.find((p) => p.name === j.pkg) })),
+  ].sort((a, b) => b.score - a.score);
+  for (const r of ranked) add(r.pkg, r.reason, true);
+  for (const pkg of packages) add(pkg, "상품표에서 참고로 — 이 업체 기록에 근거는 아직 없어요", false);
   return out;
 }
 function buildProposal(item, pkgs, mode, profile) {
@@ -102,7 +113,7 @@ function buildProposal(item, pkgs, mode, profile) {
   const name = getCompanyName(item) || item.name;
   const div = "━━━━━━━━━━━━━━━━";
   const dateK = todayISO().replace(/-/g, ".");
-  const docs = Array.from(new Set(pkgs.flatMap((x) => x.docs || []))).slice(0, 12);
+  const docs = docsToAsk(item, Array.from(new Set(pkgs.flatMap((x) => x.docs || [])))).slice(0, 12);
   const L = [];
   L.push(div, `[${name} 법인컨설팅 제안 초안]`, `작성일: ${dateK}`, `담당: ${staffLine(p)}`, `구분: ${mode === "internal" ? "내부 검토용" : "대표님 공유용"}`, div, "");
   L.push("■ 고객 현황 요약", companyLine(item, mode === "internal" ? `단계 ${stageOf(item.stage).label}` : ""));
@@ -113,7 +124,7 @@ function buildProposal(item, pkgs, mode, profile) {
   { const br = bundleReason(pkgs.map((x) => x.name)); if (br) L.push(`   ※ 함께 검토 이유: ${br}`); }
   L.push("", "■ 진행 절차", "1) 자료 확인 → 2) 우선순위 정리 → 3) 진행 범위 정리 → 4) 실무 진행 (각 단계는 자료 확인 후 판단)", "");
   const mpl = monthlyPlanText(item, null, mode); if (mpl.length) { L.push(...mpl, ""); }
-  L.push("■ 요청자료"); docs.forEach((d) => L.push(`☐ ${d}`));
+  L.push("■ 요청자료"); if (docs.length) docs.forEach((d) => L.push(`☐ ${d}`)); else L.push("필요한 자료는 모두 받았습니다.");
   if (mode === "internal") { L.push("", "■ [내부] 영업·클로징 포인트", `· 영업 포인트: ${pkgs[0] ? pkgs[0].point : ""}`, "· 클로징: 우선 1개 패키지부터 단계적으로 진행 제안", "· 예상 반론: \"세무사 있어요 / 비용?\" → 검토 포인트 정리·단계적 범위 제안으로 대응", `· 다음 액션: ${item.nextAction || "자료 요청"}`); }
   else { L.push("", "■ 제안 금액 안내", "제안 금액은 월납 플랜 기준으로 협의 후 정리되며, 고객 재무상황을 확인한 뒤 조정될 수 있습니다."); }
   L.push("", "■ 다음 미팅 제안", "자료 확인 후 실제 적용 가능성이 있는 부분만 추려서 다시 정리드리겠습니다. 부담 없이 우선순위만 함께 확인하는 자리로 봐주시면 됩니다.", "");
@@ -176,14 +187,20 @@ function scopeKakaoSet(item, pkg) {
 }
 const PROPOSAL_STATES = ["제안 전", "제안서 작성", "제안 완료", "견적 전달", "검토 중", "조건 조율", "계약 예정", "계약 완료", "보류"];
 const CONTRACT_CHECKLIST = ["고객사 기본정보 확인", "담당자/대표 연락처 확인", "제안 범위 확인", "예상 수임료 확인", "제외 업무 설명 완료", "필요자료 목록 전달", "세무사/전문가 검토 필요사항 안내", "계약서 또는 업무범위서 발송", "착수금/입금 조건 협의", "다음 미팅 일정 정리"];
+/** D-1010 맞춤 추천에서 온 까닭 — 그 머리글 그대로 */
+function judgedReason(j) {
+  return `맞춤 추천 — ${j.why}`;
+}
 function recoReason(item, s) {
+  const j = (item?.judged || []).find((x) => x.strat === s.id);
+  if (j) return judgedReason(j);
   const bits = [];
   if (Number(item?.ceoAge) >= 55) bits.push(`대표 ${item.ceoAge}세`);
   if (Number(item?.estYears) >= 10) bits.push(`업력 ${item.estYears}년`);
   if (Number(item?.empCount) >= 20) bits.push(`직원 ${item.empCount}명`);
   const its = (item?.interests || []).filter((i) => s.fields.includes(i));
   if (its.length) bits.push(`${its.join("·")} 관심`);
-  return (bits.length ? bits.join(", ") + " → " : "") + `${s.name} 검토 가능성(자료 확인 후 판단)`;
+  return (bits.length ? bits.join(", ") + " → " : "") + `${s.name.replace(/\s*(검토|점검)$/, "")} 검토 가능성(자료 확인 후 판단)`;
 }
 function topRecommendations(item) {
   return recommendedStrategiesFor(item).slice(0, 3).map((s) => ({
@@ -203,7 +220,9 @@ function buildKakaoSet(item) {
 function buildDocRequestText(item) {
   const main = recommendedStrategiesFor(item)[0];
   const name = getCompanyName(item) || item.name;
-  return `대표님, ${name} 관련 ${main.name} 검토를 위해 ${main.docs.join(", ")} 정도를 확인하면 좋겠습니다. 자료 확인 후 적용 가능성과 우선 점검이 필요한 항목을 정리드리겠습니다. (적용 여부는 세부 요건 확인이 필요합니다.)`;
+  const ask = docsToAsk(item, main.docs);
+  if (!ask.length) return `대표님, ${name} 관련 ${main.name} 검토에 필요한 자료는 모두 받았습니다. 확인한 뒤 적용 가능성과 우선 점검이 필요한 항목을 정리해 연락드리겠습니다. (적용 여부는 세부 요건 확인이 필요합니다.)`;
+  return `대표님, ${name} 관련 ${main.name} 검토를 위해 ${ask.join(", ")} 정도를 확인하면 좋겠습니다. 자료 확인 후 적용 가능성과 우선 점검이 필요한 항목을 정리드리겠습니다. (적용 여부는 세부 요건 확인이 필요합니다.)`;
 }
 /* [D-577] '담당' 줄 — 이름 · 직함 · 소속. 소속(org)이 비어 있으면 ' · ' 를 달지 않는다
    (구독 고객이 내 브랜드의 회사 이름을 아직 안 적었을 때 — 대표 회사 이름을 대신 붙이지 않는다) */
@@ -222,7 +241,7 @@ function extraCheckItems(item) {
 }
 function visitRequestDocs(item) {
   const recoDocs = topRecommendations(item).flatMap((r) => r.docs);
-  return Array.from(new Set([...VISIT_BASE_DOCS, ...recoDocs])).slice(0, 12);
+  return docsToAsk(item, Array.from(new Set([...VISIT_BASE_DOCS, ...recoDocs]))).slice(0, 12);
 }
 function visitReasonText(item, mode) {
   const main = recommendedStrategiesFor(item)[0];
@@ -319,7 +338,7 @@ function buildVisitReport(item, mode, profile) {
   }
   L.push("", "■ 추가로 확인하면 좋은 항목", extraCheckItems(item).join(", "), "");
   L.push("■ 요청 자료 체크리스트");
-  visitRequestDocs(item).forEach((d) => L.push(`☐ ${d}`));
+  { const ask = visitRequestDocs(item); if (ask.length) ask.forEach((d) => L.push(`☐ ${d}`)); else L.push("필요한 자료는 모두 받았습니다."); }
   L.push("", "■ 다음 미팅 제안", "자료 확인 후 실제 적용 가능성이 있는 부분만 추려서 다시 정리드리겠습니다. 부담 없이 현재 상황과 우선순위만 함께 확인하는 자리로 봐주시면 됩니다.", "");
   L.push(div, `담당: ${staffLine(p)}`);
   if (p.phone) L.push(`연락처: ${p.phone}`);

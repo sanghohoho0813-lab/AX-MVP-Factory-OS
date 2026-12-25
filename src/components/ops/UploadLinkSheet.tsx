@@ -15,7 +15,7 @@ import { useToast } from '../ui/toastContext'
 import { copyText } from '../../lib/copyText'
 import { allDocumentMetas } from '../../services/clientOpsDocuments'
 import { collectMissingDocuments } from '../../services/clientOpsMessages'
-import { pendingDocKeys, requestLinesOf, requestProgress, sameOpenRequest } from '../../services/docRequests'
+import { dueMd, pendingDocKeys, requestLinesOf, requestProgress, sameOpenRequest } from '../../services/docRequests'
 import { documentFileUrl } from '../../services/clientOpsService'
 import {
   UPLOAD_CHANGED,
@@ -376,7 +376,7 @@ function ReadyView({
       ) : (
         asked && (
           <p className={`t-sub break-keep ${!asked.done && asked.waitingDays >= 3 ? 'font-semibold text-danger-700' : 'text-slate-700'}`} data-testid="upload-link-asked" data-days={asked.waitingDays}>
-            {asked.done ? '부탁한 서류를 다 받았어요' : `${asked.waitingDays === 0 ? '오늘 부탁함' : `부탁한 지 ${asked.waitingDays}일째`} · 받은 ${asked.got}/${asked.total}`}
+            {asked.done ? '부탁한 서류를 다 받았어요' : `${asked.due ? `${dueMd(asked.due)}까지 주시기로` : asked.waitingDays === 0 ? '오늘 부탁함' : `부탁한 지 ${asked.waitingDays}일째`} · 받은 ${asked.got}/${asked.total}`}
           </p>
         )
       )}

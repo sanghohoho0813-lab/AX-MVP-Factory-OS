@@ -273,20 +273,31 @@ export function scoreTier(score) {
   return SCORE_TIERS.find((t) => score >= t.min) || SCORE_TIERS[SCORE_TIERS.length - 1];
 }
 
-export function recommendedStrategiesFor(item) {
+/**
+ * 점수가 난 전략 전부(높은 것 먼저).
+ * D-1010 item.judged — 맞춤 추천의 판정(judgedOffers.ts)을 같은 줄에 세운다. 연구소가 있는 회사(item.hasLab)에는 설립 대신 세액공제 · 사후관리로.
+ */
+export function scoredStrategies(item) {
   const tags = item?.interests || [];
   const text = `${item?.concern || ""} ${item?.memo || ""} ${item?.industry || ""} ${item?.field || ""} ${item?.keywords || ""} ${item?.summary || ""}`;
-  let arr = STRATEGY_LIBRARY.map((s) => {
+  const judged = item?.judged || [];
+  return STRATEGY_LIBRARY.map((s) => {
     let score = 0;
     s.fields.forEach((f) => {
       if (tags.includes(f)) score += 15;
       if (text.includes(f)) score += 10;
     });
     if (s.id === "succession" && Number(item?.ceoAge) >= 50 && Number(item?.estYears) >= 10) score += 20;
-    if (s.id === "rd" && ["제조업", "IT/소프트웨어"].includes(item?.industry)) score += 10;
+    if (s.id === (item?.hasLab ? "rndtax" : "rd") && ["제조업", "IT/소프트웨어"].includes(item?.industry)) score += 10;
+    const j = judged.find((x) => x.strat === s.id);
+    if (j) score += j.score;
+    if (s.id === "rd" && item?.hasLab) score = 0;
     return { ...s, score };
-  });
-  arr = arr.filter((x) => x.score > 0).sort((a, b) => b.score - a.score);
+  }).filter((x) => x.score > 0).sort((a, b) => b.score - a.score);
+}
+
+export function recommendedStrategiesFor(item) {
+  const arr = scoredStrategies(item);
   return arr.length ? arr.slice(0, 3) : STRATEGY_LIBRARY.slice(0, 3);
 }
 
@@ -459,6 +470,16 @@ const MEETING_THEMES = {
     ],
   },
 };
+/** D-1010 이미 받아 둔 서류(item.gotDoc)는 다시 달라고 하지 않는다 · 같은 서류를 두 이름('4대보험 사업장 가입자명부' · '재무제표')으로 두 번 부탁하지 않는다 */
+export function docsToAsk(item, list) {
+  const seen = new Set();
+  return list.filter((d) => {
+    const key = d.replace(/\([^)]*\)|사업장|\s/g, "");
+    if (seen.has(key) || item?.gotDoc?.(d)) return false;
+    seen.add(key);
+    return true;
+  });
+}
 function buildMeetingPlan(item, stage) {
   const strategies = recommendedStrategiesFor(item);
   const main = strategies[0];
@@ -485,7 +506,7 @@ function buildMeetingPlan(item, stage) {
       avoid: pb.avoid,
       next: `2차 미팅에서는 ${main.name}을 중심으로 자료 기반 진단을 보여주는 흐름이 좋습니다. (적용 가능성과 리스크는 자료 확인 후 판단)`,
       kakao: `대표님, 오늘 말씀 나눈 내용을 정리해보니 ${pb.label} 관련해서 ${main.name} 쪽은 한 번 자료 기준으로 확인해볼 필요가 있어 보입니다.\n정확한 판단은 ${main.docs.slice(0, 3).join(", ")} 등을 본 뒤 가능하므로, 우선 필요한 자료를 정리해서 보내드리겠습니다. (세무사 검토 권장 부분은 함께 안내드리겠습니다.)`,
-      docs: Array.from(new Set([...finDocs, ...main.docs])),
+      docs: docsToAsk(item, Array.from(new Set([...finDocs, ...main.docs]))),
     };
   }
   if (stage === "m2") {
@@ -496,7 +517,7 @@ function buildMeetingPlan(item, stage) {
       approach: `이번 미팅은 ${main.name}을 첫 번째 이슈로 잡고, 이후 ${strategies.slice(1).map((s) => s.name).join(" → ") || "추가 점검"} 순서로 확장하는 것이 좋습니다. (각 항목은 자료 확인 후 판단)`,
       objections: DEFAULT_M2_OBJ,
       close: `대표님, 오늘 바로 전부 진행하자는 의미는 아닙니다. 우선 ${main.name}부터 정리하고, 나머지는 회사 상황에 맞춰 단계적으로 보시는 게 좋겠습니다.`,
-      docs: Array.from(new Set(strategies.flatMap((s) => s.docs))).slice(0, 10),
+      docs: docsToAsk(item, Array.from(new Set(strategies.flatMap((s) => s.docs)))).slice(0, 10),
       fee: strategies.map((s) => `${s.name}: ${s.fee}`).join("\n"),
     };
   }

@@ -38,23 +38,28 @@ const SIDE = new RegExp(`(?:${NOUN})\\s*(?:자료|준비|메모|기록|정리|�
 const ASKING = /(\?|언제|누구|어디|뭐|무슨|몇|얼마|어떻게|왜\s|할까|될까|(?:줘|주세요|줄래)\s*[.!~]*$)/
 /**
  * 못 만났다는 이야기 — 만남이 이루어지지 않았다. '연구소 신청을 못 했대 · 지원금 못 받았대 · 대출 안 됐대 · 제안 계약하재' 같은 들은 말은 아니다:
- * 통화는 '전화 (안 · 못) 받' 처럼 바로 붙었거나 사이에 사람만 있을 때만 · '안' 은 낱말의 끝 글자가 아닐 때만 · '안 나왔다' 는 사람이 앞에 있을 때만.
+ * 통화는 '전화 (안 · 못) 받' 처럼 바로 붙었거나 사이에 사람 · 까닭만 있을 때만 · '안' 은 낱말의 끝 글자가 아닐 때만 · '안 나왔다 · 출장 중' 은 사람이 앞에 있을 때만 ·
+ * '못 봤어' 는 바로 앞에서 본 것이 서류 · 물건이 아닐 때만('재무제표는 못 봤어' 는 만난 이야기다).
  */
 const WHO = '(?:대표|사장|담당|이사|부장|과장|실장|팀장)[가-힣]{0,4}'
 const NOT_MET = new RegExp(
   [
     `(?:통화|전화)(?:을|를|가|이|는|도)?\\s*(?:안|못)\\s*(?:받|됐|되|돼)`,
-    `(?:통화|전화)\\s*(?:했|드렸|걸었)(?:는데|더니|지만)\\s*(?:${WHO}\\s*)?(?:계속|또|아직)?\\s*(?:안|못)\\s*받`,
-    `연결(?:이|은)?\\s*안`,
+    `(?:통화|전화)\\s*(?:했|드렸|걸었)(?:는데|더니|지만)\\s*(?:${WHO}\\s*)?(?:(?!자격|요건|조건|부족|심사|서류|신청)[가-힣\\s]{1,12}(?:서|라)\\s*)?(?:계속|또|아직)?\\s*(?:안|못)\\s*받`,
+    `(?:안|못)\\s*통화|통화\\s*중이|연결(?:이|은)?\\s*안`,
     `못\\s*(?:만나|만났|만난|뵙|뵈|뵀)`,
-    `${WHO}\\s*(?:얼굴도\\s*)?못\\s*(?:보고|봤|봐)`,
     `못\\s*갔(?!대|다)`,
     `(?:${NOUN})(?:은|는|을|를)?\\s*못\\s*(?:했|하|해|가)`,
     `(?<![가-힣])안\\s*(?:계시|계셔|계셨|계신|오셔|오셨|만나|만났)`,
     `${WHO}\\s*안\\s*(?:나오|나왔)`,
-    `헛걸음|자리에\\s*없|부재\\s*중`,
+    `(?:${WHO}|(?:는데|더니|지만))\\s*(?:출장|외근|휴가)\\s*(?:중|가)`,
+    `헛걸음|자리에\\s*없|부재\\s*중|아무도\\s*(?:없|안\\s*계)|문(?:이|을|은)?\\s*(?:닫혀|닫았|잠겨|잠겼)|(?:전화기|핸드폰|휴대폰|폰)(?:이|가|은|는)?\\s*꺼(?:져|졌)`,
   ].join('|'),
 )
+/** '못 봤어' 의 바로 앞 낱말 — 사람이거나 까닭('바빠서 · 외근 중이라') · 만남 낱말이면 못 만난 것 */
+const NOT_SEEN = new RegExp(`(?:${WHO}|(?:대표님\\s*)?얼굴(?:도|을|은)?|[가-힣]{1,8}(?:서|라)|(?:${NOUN}|찾아)[가-힣]{0,3}(?:는데|더니|지만|다가))\\s*(?:결국\\s*|또\\s*|잠깐도\\s*)?못\\s*(?:보고|봤|봐)`)
+const SEEN_THING = /(?:자료|서류|제표|명부|증명서|계약서|견적서|통장|장부|시설|공장|설비|현장|정관|등본)(?:을|를|은|는|이|가|도)?\s*(?:[가-힣]{1,8}(?:서|라)\s*)?못\s*(?:보고|봤|봐)/
+const notMet = (t: string): boolean => NOT_MET.test(t) || (NOT_SEEN.test(t) && !SEEN_THING.test(t))
 const PUT_OFF = /미루|미뤄|미룬|미뤘|연기(?:하|됐|해|했|되)|취소|펑크|무산|바꾸(?:자|재|기로)/g
 /** 그 만남을 미루자 · 취소하자는 이야기인가 — '계약은 다음 달로 미루재' 처럼 다른 것을 미룬 말은 아니다 */
 function putOff(memo: string): boolean {
@@ -67,18 +72,24 @@ function putOff(memo: string): boolean {
 
 /** 날을 콕 집지 않은 지난 이야기 — 오늘 약속이 아니다 */
 const EARLIER = /지난\s*(?:주|달|번)|저번|(?:며칠|얼마)\s*전|예전/
-/** '지난주 · 저번 주 · 지난달에 방문했는데' — 약속한 날이 그 기간 안일 때만 그 약속이다(이번 주 약속이 밀려 있어도 지난주 이야기로 닫지 않는다) */
+/**
+ * '지난주 · 저번 주 · 지지난주 · 지난달에 방문했는데' — 약속한 날이 그 기간 안일 때만 그 약속이다(이번 주 약속이 밀려 있어도 지난주 이야기로 닫지 않는다).
+ * 만남 말 바로 앞에 붙은 때만 본다(사이에는 업체 이름 · '잠깐' 같은 말 두 낱말까지) — '지난달 매출 5억 찍었대 방문했는데' 의 지난달은 매출 이야기다.
+ */
+const PAST_SPAN = /(지지난|저저번|지난|저번)\s*(주|달)(?:에|에는|엔)?\s*(?:[월화수목금토일]요일(?:에|날)?\s*)?(?:(?!\S*(?:이|가|은|는|을|를|대|래|서|고|억|만)\s)\S{1,14}\s+){0,2}$/
 function outsidePast(lead: string, date: string, today: string): boolean {
-  if (/(?:지난|저번)\s*달/.test(lead)) {
-    const [y, m] = [Number(today.slice(0, 4)), Number(today.slice(5, 7))]
-    return date.slice(0, 7) !== (m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`)
+  const m = PAST_SPAN.exec(lead)
+  if (!m) return false
+  const back = /지지난|저저번/.test(m[1]) ? 2 : 1
+  if (m[2] === '달') {
+    const d = new Date(Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)) - 1 - back, 1))
+    return date.slice(0, 7) !== d.toISOString().slice(0, 7)
   }
-  if (!/(?:지난|저번)\s*주/.test(lead)) return false
   const monday = new Date(`${today}T00:00:00Z`)
-  monday.setUTCDate(monday.getUTCDate() - ((monday.getUTCDay() + 6) % 7))
-  const thisWeek = monday.toISOString().slice(0, 10)
-  monday.setUTCDate(monday.getUTCDate() - 7)
-  return !(date >= monday.toISOString().slice(0, 10) && date < thisWeek)
+  monday.setUTCDate(monday.getUTCDate() - ((monday.getUTCDay() + 6) % 7) - 7 * back)
+  const from = monday.toISOString().slice(0, 10)
+  monday.setUTCDate(monday.getUTCDate() + 7)
+  return !(date >= from && date < monday.toISOString().slice(0, 10))
 }
 
 /** 말한 차수('2차 미팅했어')와 적어 둔 약속의 차수가 다르면 그 약속이 아니다 */
@@ -136,7 +147,7 @@ export function apptSaid(
   const result = !moved && !cancel && quiet && RESULT.test(t)
   if (!moved && !cancel && !result && (ASKING.test(t) || askish(t))) return null
   // '방문했다가 못 만났어' — 다녀왔지만 만나지 못했다: 창만 연다(무엇으로 적을지는 사람이)
-  const missed = !moved && !cancel && !result && NOT_MET.test(t) && new RegExp(`(?:${NOUN})`).test(t)
+  const missed = !moved && !cancel && !result && notMet(t) && new RegExp(`(?:${NOUN})`).test(t)
   const open: ApptOpen | null = moved ? 'moved' : cancel ? 'canceled' : result || missed ? '1' : !negated(t) && (DID.test(t) || WENT.test(t)) ? 'done' : null
   if (!open) return null
   const w = whose(t, clients, aliases, focusId, today)
@@ -159,7 +170,7 @@ export function apptSaid(
  */
 export function apptInMemo(memo: string, record: ApptClient, today: string, nowMin = 24 * 60): { doneOn: string } | null {
   const date = record.nextActionDueDate ?? ''
-  if (!has(record) || !date || !apptDue(date, record.nextAction ?? '', today, nowMin) || NOT_MET.test(memo) || putOff(memo)) return null
+  if (!has(record) || !date || !apptDue(date, record.nextAction ?? '', today, nowMin) || notMet(memo) || putOff(memo)) return null
   const met = new RegExp(`(?:[1-9]\\s*차\\s*)?(?:${NOUN})(?:을|를|은|는|도)?\\s*(?:했|하고\\s*[왔옴]|끝났|끝냈|마쳤|마치고|나눴|다녀)|만났|만나고|다녀\\s*왔|갔다\\s*왔|뵙고|뵀|뵈었|들렀`).exec(memo)
   if (!met || !apptFits(met[0], record.nextAction ?? '')) return null
   const lead = memo.slice(0, met.index)

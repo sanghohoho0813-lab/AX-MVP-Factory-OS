@@ -6,6 +6,7 @@ import { normalizeClientOps } from '../clientOpsService'
 import { buildInsights, topPicks, type Insight } from '../clientInsights'
 import { withScenarioAnswer } from '../scenarioAnswers'
 import { withPromisedDocs } from '../promisedDocs'
+import { judgedOffersOf, offersFrom } from '../judgedOffers'
 import { HESITATE, TALK_CAUTION, faqSearch, practiceDeck, stepsText, meetingScript, meetingScriptText, scenarioTalk, scenarioTopic, talkCard, talkText, talkTopic } from '../consultTalk'
 import { runScenarios } from '../scenarios'
 import type { ClientOpsRecord } from '../../types/clientOps'
@@ -270,11 +271,25 @@ check(
   check("T32 말할 문장은 대표님 말씀에서 시작 — '재무제표를 보니'(아직 못 봤다) 0 · 금액 0", taxCard.topic === 'loan' && taxCard.say[0].startsWith('대표님, 지난번에 가지급금이 있다고 하셨죠.') && !taxCard.say.join(' ').includes('재무제표를 보니') && empCard.say[0].includes('청년일자리도약장려금을 검토해 볼 만해요') && !/[0-9](?:만|억)/.test([...taxCard.say, ...empCard.say].join(' ')), { t: taxCard.say, e: empCard.say })
   const docs = hs.sections.find((s) => s.id === 'docs')?.lines ?? []
   check('T32b 그 추천에 필요한 서류는 받을 서류 칸에 — 명부 · 재무제표', docs.includes('· 4대보험 가입자 명부') && docs.includes('· 최근 재무제표'), docs)
-  const waiting = withPromisedDocs(heardRec, ['최근 재무제표', '4대보험 가입자 명부'], { id: 'pd', from: '미팅', met: today, today, at })
+  const waiting = withPromisedDocs(heardRec, [{ name: '최근 재무제표', due: '' }, { name: '4대보험 가입자 명부', due: '' }], { id: 'pd', from: '미팅', met: today, at })
   const wAsk = meetingScript(waiting, buildInsights(waiting, today, [])).sections.find((s) => s.id === 'ask')!.lines
   check("T32c 이미 보내 주시기로 한 서류는 '받아 볼 수 있을까요?' 가 아니라 언제 받을지로 한 줄", wAsk[0] === '지난번에 부탁드린 4대보험 가입자 명부 · 최근 재무제표는 언제쯤 받을 수 있을까요?' && !wAsk.some((l) => /받아 볼 수 있을까요/.test(l)), wAsk)
   const plain = meetingScript(empty, buildInsights(empty, today, []))
   check('T33 들은 것이 없으면 대본은 예전 그대로', JSON.stringify(plain) === JSON.stringify(meetingScript({ companyName: empty.companyName }, buildInsights(empty, today, []))) && plain.sections[1].lines.includes('올해 사람을 더 뽑을 계획이 있으세요?'))
+}
+
+// D-1010 맞춤 추천 → 영업 화면 추천(한 판정)
+{
+  const at = '2026-10-14T01:00:00.000Z'
+  const heardRec = (['hireYouth', 'loan'] as const).reduce((r, k) => withScenarioAnswer(r, k, 'yes', at), empty)
+  const offers = judgedOffersOf(heardRec, today, () => true)
+  check('J1 말씀하신 것이 앞 — 채용 → 고용지원금 · 가지급금 → 가지급금 정리 · 까닭은 카드 머리글 그대로', offers.some((o) => o.strat === 'employ' && o.why.includes('말씀하신 청년 채용 계획')) && offers.some((o) => o.strat === 'suspense' && o.why.includes('가지급금')), offers)
+  check('J2 모듈이 닫힌 계정 · 판정이 없는 업체는 빈 목록 → 예전 그대로', judgedOffersOf(heardRec, today, () => false).length === 0 && judgedOffersOf(empty, today, () => true).length === 0, judgedOffersOf(empty, today, () => true))
+  const zero = { ...heardRec, taxProfile: { ...heardRec.taxProfile, loanBalance: '0' } }
+  check('J3 서류로 0원이 확인된 가지급금은 권하지 않는다', !judgedOffersOf(zero, today, () => true).some((o) => o.strat === 'suspense'), judgedOffersOf(zero, today, () => true))
+  const picks = topPicks(ins)
+  const from = offersFrom(ins, heardRec)
+  check('J4 먼저 제안할 것이 난 모듈은 상품 추천에도(상품이 없는 창업감면만 빼고)', picks.filter((i) => ['policy', 'employment', 'labcare'].includes(i.key)).every((i) => from.some((o) => o.why === i.headline)), { picks: picks.map((i) => `${i.key}:${i.headline}`), from })
 }
 
 console.log(`\nconsultTalk: ${passed} passed, ${failed} failed`)

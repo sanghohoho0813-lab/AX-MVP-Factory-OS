@@ -125,7 +125,7 @@ async function cloudList(workspaceId: string, moduleKey: string, bucket: string,
         .eq('module_key', moduleKey)
         .eq('bucket', bucket)
       if (clientIds) query = query.in('client_id', [...clientIds])
-      const page = query.order('updated_at', { ascending: false })
+      const page = query.order('updated_at', { ascending: false }).order('id')
       const { data, error } = await (from ? page.range(from, from + LIST_PAGE - 1) : page)
       if (error) {
         if (missingTable(error.message)) return null

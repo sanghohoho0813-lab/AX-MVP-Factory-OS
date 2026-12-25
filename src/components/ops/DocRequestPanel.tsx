@@ -139,7 +139,7 @@ function RequestRow({
           </span>
           {!p.done && (
             <span data-testid="doc-req-days" className={`t-sub font-semibold ${late ? 'text-danger-700' : 'text-slate-700'}`}>
-              {p.waitingDays === 0 ? '오늘 보냄' : `${p.waitingDays}일째 기다리는 중`}
+              {p.due ? `${md(p.due)}까지 주시기로` : p.waitingDays === 0 ? '오늘 보냄' : `${p.waitingDays}일째 기다리는 중`}
             </span>
           )}
         </p>

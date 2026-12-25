@@ -24,7 +24,7 @@ import { formatNumberOf } from '../../lib/format'
 import type { ClientOpsRecord, DocumentKey, ServiceKey, ServiceStatus } from '../../types/clientOps'
 import { SERVICES, SERVICE_STATUS_LABEL, isServiceOpen } from '../../content/clientOpsCatalog'
 import { clientOpsProgress, daysLeftFrom, dueText } from '../../services/clientOpsAlerts'
-import { pendingDocKeys, requestSummary } from '../../services/docRequests'
+import { dueMd, pendingDocKeys, requestSummary } from '../../services/docRequests'
 import { serviceLine } from '../../services/serviceLine'
 import { GENDER_LABEL, yearsInBusiness, regionOf } from '../../services/clientOpsProfile'
 import { ageOf } from '../../tools/shared/clientPrefill'
@@ -407,7 +407,7 @@ export function ClientBoardCard({
               'data-done': docReq.done ? '1' : '0',
               className: `${onDocs ? 'tap self-start text-left hover:underline ' : ''}t-sub flex flex-wrap items-baseline gap-x-1.5 font-semibold ${docReq.done ? 'text-success-700' : docReq.waitingDays >= 3 ? 'text-danger-700' : 'text-slate-700'}`,
             },
-            docReq.done ? `요청한 서류 다 받음 · ${docReq.got}/${docReq.total}` : `서류 요청 ${docReq.waitingDays === 0 ? '오늘' : `${docReq.waitingDays}일째`} · ${docReq.got}/${docReq.total} 받음`,
+            docReq.done ? `요청한 서류 다 받음 · ${docReq.got}/${docReq.total}` : `서류 요청 ${docReq.due ? `${dueMd(docReq.due)}까지` : docReq.waitingDays === 0 ? '오늘' : `${docReq.waitingDays}일째`} · ${docReq.got}/${docReq.total} 받음`,
           )}
         {/* D-159: 맞는 지원사업 · 사업자번호 · 업무 조각 · 돈 줄은 휴대폰에서 접어 둔다(펼쳐보기) */}
         <div className="contents" data-testid="card-more">

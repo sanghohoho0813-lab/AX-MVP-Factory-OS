@@ -7,15 +7,18 @@
 
 import type { ClientOpsRecord, SalesMeetingNote, SalesStage } from '../types/clientOps'
 import { emptySales } from '../types/clientOps'
+import { todayLocalDate } from '../lib/appClock'
 import { withActivity } from './clientOpsActivity'
 import { salesStageOf } from './salesPipeline'
 import { allDocumentMetas } from './clientOpsDocuments'
 import { withCustomDocument } from './clientOpsService'
-import { usableFactValue, wonOf } from './customerFacts'
+import { hasDocNamed } from './docRequests'
+import { researchLabOf, usableFactValue, wonOf } from './customerFacts'
 import {
   analyzeTranscript,
   deriveInterests,
   parseMemo,
+  type JudgedOffer,
   type SalesEngineItem,
   type TranscriptAnalysis,
 } from './salesEngine'
@@ -77,8 +80,8 @@ export function factSalesDefaults(record: ClientOpsRecord, today: Date = new Dat
   return { revenueM, ceoAge }
 }
 
-/** 고객 기록 → 엔진이 읽는 한 줄 */
-export function toEngineItem(record: ClientOpsRecord, today: Date = new Date()): SalesEngineItem {
+/** 고객 기록 → 엔진이 읽는 한 줄. judged = 맞춤 추천의 판정(D-1010 `judgedOffers` — 안 주면 관심사만으로) */
+export function toEngineItem(record: ClientOpsRecord, today: Date = new Date(), judged: readonly JudgedOffer[] = []): SalesEngineItem {
   const s = record.sales
   const emp = parseInt(String(record.employeeCount ?? '').replace(/[^0-9]/g, ''), 10)
   const fact = !s?.revenueM || !s?.ceoAge ? factSalesDefaults(record, today) : { revenueM: null, ceoAge: null }
@@ -96,6 +99,9 @@ export function toEngineItem(record: ClientOpsRecord, today: Date = new Date()):
     stage: LEGACY_KEY[salesStageOf(record)],
     nextDate: record.nextActionDueDate || '',
     flags: s?.flags ?? {},
+    judged,
+    hasLab: researchLabOf(record) !== '',
+    gotDoc: (label) => hasDocNamed(record, label, todayLocalDate(today)),
   }
 }
 

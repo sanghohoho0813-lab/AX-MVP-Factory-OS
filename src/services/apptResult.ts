@@ -182,8 +182,8 @@ export function withApptResult(record: ClientOpsRecord, input: ApptInput, ctx: {
     if (first && rec.sales && met !== ctx.today) rec = { ...rec, sales: { ...rec.sales, meetings: [{ ...first, at: `${met}T03:00:00.000Z` }, ...rest] } }
   } else rec = withActivity(rec, 'appt', `약속 · ${apptMd(met)} ${name} — 했어요`, null, ctx.at)
   if (moving && stage) rec = withSalesStage(rec, stage.to, ctx.at)
-  const docs = input.docs && memo ? newPromisedDocs(memo, record) : []
-  rec = withPromisedDocs(rec, docs, { id: generateId(), from: name, met, today: ctx.today, at: ctx.at })
+  const docs = input.docs && memo ? newPromisedDocs(memo, record, met) : []
+  rec = withPromisedDocs(rec, docs, { id: generateId(), from: name, met, at: ctx.at })
   rec = withNext(rec)
   return {
     next: rec,
@@ -197,7 +197,9 @@ export function withApptResult(record: ClientOpsRecord, input: ApptInput, ctx: {
  * 그 뒤에 다른 데서 고친 칸은 그대로 · 더한 줄(미팅 기록 · 활동 기록)은 그 줄만 뺀다 · 약속 글과 날짜는 한 짝(하나라도 고쳤으면 둘 다 그대로).
  */
 export function undoAppt(latest: ClientOpsRecord, prev: ClientOpsRecord, saved: ClientOpsRecord): ClientOpsRecord {
-  const { merged } = mergeClientEdits(saved, prev, latest)
+  // 처음 생긴 칸(요청한 서류 · 들은 답)은 '비어 있던 것' 으로 놓고 견준다 — 없던 칸이라고 두면 그 뒤 더한 줄과 섞여 되돌려지지 않는다
+  const before = { ...prev, docRequests: prev.docRequests ?? [], decided: prev.decided ?? {} }
+  const { merged } = mergeClientEdits(saved, before, latest)
   const same = latest.nextAction === saved.nextAction && latest.nextActionDueDate === saved.nextActionDueDate
   return { ...merged, nextAction: same ? prev.nextAction : latest.nextAction, nextActionDueDate: same ? prev.nextActionDueDate : latest.nextActionDueDate }
 }

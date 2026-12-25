@@ -41,7 +41,8 @@ export interface ReportProfile {
 export const PKG_CATEGORIES: string[]
 export function buildDefaultPackages(): SalesPackage[]
 export const DEFAULT_PACKAGES: SalesPackage[]
-export function matchPackages(item: ProposalItem, packages: SalesPackage[]): { pkg: SalesPackage; reason: string }[]
+/** 추천 상품 3 — grounded: 이 업체 기록에 근거가 있는 것(false 는 상품표에서 참고로 채운 것) */
+export function matchPackages(item: ProposalItem, packages: SalesPackage[], skip?: ReadonlySet<string>): { pkg: SalesPackage; reason: string; grounded: boolean }[]
 export function buildProposal(item: ProposalItem, pkgs: SalesPackage[], mode: 'internal' | 'client', profile?: Partial<ReportProfile>): string
 
 export const SCOPE_TEMPLATES: Record<string, string[]>

@@ -20,6 +20,7 @@ import { retireCardLine } from '../tools/employment/lib/retirePlan'
 import { latestToolResult, latestEmploymentRoster } from './toolResultGroups'
 import { certInsightOf } from '../certification/integration/certInsight'
 import { matchesFor, type GrantNotice } from './grants/grantMatch'
+import { hasDocNamed } from './docRequests'
 import { credentialsOf, profileOfRecord, missingForMatch } from './grants/grantProfile'
 import { grantWhatIfs, whatIfLine } from './grants/grantWhatIf'
 import { DEFAULT_INPUT as DEFAULT_POLICY_INPUT, runDiagnosis } from '../tools/policyFunding/diagnosis'
@@ -622,8 +623,8 @@ const employmentInsight: Provider = ({ record, facts, today }) => {
         : refundText
           ? `${refundText} · 1차 추정`
           : undefined
-  // 명부로 볼 것이 없는데 뽑을 계획 · 사정을 들었으면 그 이야기로(명부 판정이 있으면 설명에 한 줄)
-  if (heard && !candidates && refund.won <= 0 && credit <= 0)
+  // 명부로 볼 것이 없는데 뽑을 계획 · 사정을 들었으면 그 이야기로(명부 판정이 있으면 설명에 한 줄). 정년은 명부에 생년월일이 있으니 명부가 먼저다
+  if (heard && heard.preset !== 'emp-retire-keep' && !candidates && refund.won <= 0 && credit <= 0)
     return { key: 'employment', label: '고용지원금', tone: 'maybe', headline: heard.headline, detail: [heard.detail, `명부 진단 · ${roster.verdictLabel || roster.title}`, unclaimedLine, retireLine, creditLine, refund.line].filter(Boolean).join(' · '), missing: [], openPath: heardPath(heard, record), openLabel: '상황 예시로 보기', action: null, heard: heard.say }
   const first = hard ? `청년도약 참여신청 기한 ${hard}명 — 지나면 신청 불가` : (roster.summary.split('\n')[1] ?? '').replace(/^·\s*/, '')
   return {
@@ -795,7 +796,7 @@ const taxInsight: Provider = ({ record, facts, today, light }) => {
   const open = `/tools/tax${q(record)}`
   const hasShares = record.shareholderRegister.length > 0
   const filled = Object.values(record.taxProfile ?? {}).filter((v) => String(v).trim() !== '').length
-  if (!hasShares && filled === 0 && !heardTax(record, { loan: false, shares: false, salary: false, ceoStart: false }).length) return { key: 'tax', label: '절세 설계', tone: 'need', headline: '주주명부 · 대표 급여를 알면 급여 · 배당 · 퇴직금 절세를 계산해요', detail: '', missing: ['주주명부', '대표 급여'], openPath: open, openLabel: '절세 설계', action: null }
+  if (!hasShares && filled === 0 && !heardTax(record, { loan: false, shares: false, salary: false, ceoStart: false, statements: false }).length) return { key: 'tax', label: '절세 설계', tone: 'need', headline: '주주명부 · 대표 급여를 알면 급여 · 배당 · 퇴직금 절세를 계산해요', detail: '', missing: ['주주명부', '대표 급여'], openPath: open, openLabel: '절세 설계', action: null }
   const { profile, filledKeys } = filledTaxProfile(record, today)
   const p = viewProfile(profile)
   const preset = (id: string) => `${open}&preset=${id}`
@@ -850,7 +851,7 @@ const taxInsight: Provider = ({ record, facts, today, light }) => {
     }
   }
   // D-1009 대표님이 말한 가지급금 · 퇴직금 · 자녀 지분 — 숫자를 아직 몰라도(계산이 난 것 뒤에 · 금액은 지어내지 않는다)
-  for (const h of heardTax(record, { loan: String(profile.loanBalance ?? '').trim() !== '', shares: hasShares, salary: p.monthlySalary > 0, ceoStart: !!p.ceoStartDate && (p.monthlySalary > 0 || !filledKeys.includes('ceoStartDate')) }))
+  for (const h of heardTax(record, { loan: String(profile.loanBalance ?? '').trim() !== '', shares: hasShares, salary: p.monthlySalary > 0, ceoStart: !!p.ceoStartDate && (p.monthlySalary > 0 || !filledKeys.includes('ceoStartDate')), statements: hasDocNamed(record, '재무제표', today) }))
     found.push({ tone: 'maybe', headline: h.headline, short: `말씀하신 ${h.label}`, amount: '', action: null, openPath: heardPath(h, record), openLabel: '상황 예시로 보기', note: h.detail, heard: h })
   const top = found[0]
   if (!top) {

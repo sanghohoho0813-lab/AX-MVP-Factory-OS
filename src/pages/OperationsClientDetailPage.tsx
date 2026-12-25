@@ -445,10 +445,12 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
   const today = todayLocalDate()
   /**
    * D-1007 이 화면 밖의 저장(약속 결과 · 되돌리기)이 낸 판을 받는다. 이 화면이 저장하는 중이면 그 저장이 끝난 뒤에 —
-   * 도중에 바꿔 끼우면 방금 친 글자를 '내가 되돌린 것' 으로 읽어 지운다. 그 저장은 서버의 새 판과 합쳐지므로, 끝난 판이 더 새것이면 그대로 둔다.
+   * 도중에 바꿔 끼우면 방금 친 글자를 '내가 되돌린 것' 으로 읽어 지운다. 그 저장은 서버의 새 판과 합쳐진다.
+   * 지금 판이 더 새것이면(되돌리기가 업무 일기를 지우는 사이 다른 칸을 고쳐 저장한 것) 늦게 온 판을 끼우지 않는다 — 그 고침이 다음 저장에서 사라진다.
    */
   const adoptSaved = useCallback((saved: ClientOpsRecord) => {
     const put = () => {
+      if (latestRef.current?.id === saved.id && latestRef.current.updatedAt >= saved.updatedAt) return
       latestRef.current = saved
       setRecord(saved)
       setSavedAt(Date.now())

@@ -12,6 +12,7 @@ import { localDateOf } from '../lib/appClock'
 import { withActivity } from './clientOpsActivity'
 import { salesStageOf, withSalesStage } from './salesPipeline'
 import { toEngineItem } from './salesMeeting'
+import type { JudgedOffer } from './salesEngine'
 import { DEFAULT_PACKAGES, type ProposalItem, type SalesPackage } from './salesProposal'
 
 /** 상품표 — 원본 40종에 고친 가격(만원)을 덮는다 */
@@ -71,10 +72,10 @@ export function feeSplit(pkgs: SalesPackage[], kinds: Record<string, FeeKind> | 
 }
 
 /** 고객 기록 → 제안 문서가 읽는 한 줄 (월납 제안 값 포함) */
-export function toProposalItem(record: ClientOpsRecord, today: Date = new Date()): ProposalItem {
+export function toProposalItem(record: ClientOpsRecord, today: Date = new Date(), judged: readonly JudgedOffer[] = []): ProposalItem {
   const m = record.sales?.proposal?.monthly
   return {
-    ...toEngineItem(record, today),
+    ...toEngineItem(record, today, judged),
     ...(m ? { proposalMonthlyPremium: m.premium, proposalMonths: m.months, proposalRefundRate: m.rate } : {}),
     ...(m?.netIncome ? { netIncome: m.netIncome } : {}),
   }

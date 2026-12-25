@@ -14,6 +14,7 @@ import type { ClientFacts } from '../tools/shared/clientPrefill'
 import { diagnoseHiring, type HiringAnswers } from '../tools/employment/lib/eligibility'
 import { DEFAULT_PROGRAMS } from '../tools/employment/lib/programs'
 import { josa } from '../lib/josa'
+import { wonOf } from './customerFacts'
 import { placeOf } from './grants/grantMatch'
 import { scenarioAnswer, type QuestionKey } from './scenarioAnswers'
 import { scenarioPreset, type ScenarioPreset } from './scenarioPresets'
@@ -114,21 +115,26 @@ export interface TaxKnown {
   shares: boolean
   salary: boolean
   ceoStart: boolean
+  /** 재무제표를 이미 받아 두었다 — 다시 달라고 하지 않는다 */
+  statements: boolean
 }
 
 export function heardTax(record: Pick<ClientOpsRecord, 'decided'>, known: TaxKnown): HeardNeed[] {
   const yes = (q: QuestionKey) => scenarioAnswer(record, q) === 'yes'
   const detail = '대표님 말씀으로 본 1차 후보'
   const salary = known.salary ? [] : ['대표 급여']
+  const lack = [...(known.shares ? [] : ['주주명부']), ...(known.statements ? [] : ['최근 재무제표'])]
   const out: HeardNeed[] = []
   if (yes('loan') && !known.loan)
     out.push({
       label: '가지급금',
-      headline: '말씀하신 가지급금 — 재무제표로 잔액을 확인하면 해마다 새는 돈을 계산해요',
+      headline: known.statements ? '말씀하신 가지급금 — 받아 둔 재무제표에서는 못 찾았어요 · 잔액만 여쭤보면 해마다 새는 돈을 계산해요' : '말씀하신 가지급금 — 재무제표로 잔액을 확인하면 해마다 새는 돈을 계산해요',
       detail,
-      missing: ['최근 재무제표', ...salary],
+      missing: [known.statements ? '가지급금 잔액' : '최근 재무제표', ...salary],
       preset: 'tax-loan',
-      say: '대표님, 지난번에 가지급금이 있다고 하셨죠. 재무제표로 잔액만 확인하면, 그대로 둘 때 해마다 얼마가 새는지 보여 드릴 수 있어요.',
+      say: known.statements
+        ? '대표님, 지난번에 가지급금이 있다고 하셨죠. 보내 주신 재무제표에서는 바로 보이지 않아서요 — 지금 잔액이 얼마쯤인지 알려 주시면, 그대로 둘 때 해마다 얼마가 새는지 보여 드릴 수 있어요.'
+        : '대표님, 지난번에 가지급금이 있다고 하셨죠. 재무제표로 잔액만 확인하면, 그대로 둘 때 해마다 얼마가 새는지 보여 드릴 수 있어요.',
     })
   if (yes('retire') && !(known.ceoStart && known.salary))
     out.push({
@@ -142,11 +148,11 @@ export function heardTax(record: Pick<ClientOpsRecord, 'decided'>, known: TaxKno
   if (yes('succession'))
     out.push({
       label: '자녀 지분 이전',
-      headline: `말씀하신 자녀 지분 이전 — ${known.shares ? '재무제표로 주식 가치를 보면' : '주주명부 · 재무제표를 받으면'} 증여 · 승계 길을 견줘요`,
+      headline: `말씀하신 자녀 지분 이전 — ${lack.length ? `${josa(lack.map((x) => x.replace('최근 ', '')).join(' · '), '을/를')} 받으면` : '받아 둔 주주명부 · 재무제표로'} 증여 · 승계 길을 견줘요`,
       detail,
-      missing: [...(known.shares ? [] : ['주주명부']), '최근 재무제표'],
+      missing: lack,
       preset: 'tax-succession',
-      say: `대표님, 지난번에 자녀분께 지분을 넘기실 계획이 있다고 하셨죠. ${known.shares ? '재무제표로 주식 가치를 보면' : '주주명부와 재무제표를 주시면'} 어떤 길이 세금이 덜 드는지 견줘 드려요.`,
+      say: `대표님, 지난번에 자녀분께 지분을 넘기실 계획이 있다고 하셨죠. ${lack.length === 2 ? '주주명부와 재무제표를 주시면' : lack.length ? `${josa(lack[0].replace('최근 ', ''), '을/를')} 주시면` : '받아 둔 주주명부와 재무제표로'} 어떤 길이 세금이 덜 드는지 견줘 드려요.`,
     })
   return out
 }
@@ -182,8 +188,10 @@ export interface HeardFollow {
 
 export function heardFollow(record: Partial<Pick<ClientOpsRecord, 'decided' | 'taxProfile'>>): HeardFollow {
   const decided = { decided: record.decided }
-  const loanKnown = String(record.taxProfile?.loanBalance ?? '').trim() !== ''
-  const on = FOLLOW.filter((f) => scenarioAnswer(decided, f.q) === 'yes')
+  const loan = String(record.taxProfile?.loanBalance ?? '').trim()
+  const loanKnown = loan !== ''
+  // 서류로 0원이 확인된 가지급금은 다시 꺼내지 않는다
+  const on = FOLLOW.filter((f) => scenarioAnswer(decided, f.q) === 'yes' && !(f.q === 'loan' && loanKnown && wonOf(loan) === 0))
   return {
     labels: on.slice(0, 3).map((f) => f.label),
     asks: on.filter((f) => !(f.q === 'loan' && loanKnown)).slice(0, 3).map((f) => f.ask),

@@ -489,6 +489,18 @@ const clientsBadge = async (page) => ((await page.locator('aside [data-nav-badge
   const rec = page.getByTestId('recommended')
   check('상품·제안: 추천 3이 골라진 채 시작 — 가업승계 사전점검 먼저', (await rec.getByRole('button', { pressed: true }).count()) === 3 && ((await rec.innerText()) ?? '').indexOf('가업승계 사전점검') >= 0)
   check('상품·제안: 합계 = 원본 가격 합 (500 + 200 + 200 = 900만원)', ((await page.getByTestId('proposal-sum').innerText()) ?? '').includes('900만원'), await page.getByTestId('proposal-sum').innerText())
+  // D-1010: 추천은 맞춤 추천과 같은 판정 — 상품 까닭이 그 업체 맞춤 추천 카드의 머리글 그대로
+  {
+    const why = /맞춤 추천 — (.+)/.exec((await rec.innerText()) ?? '')?.[1]?.trim() ?? ''
+    const p2 = await ctx.newPage()
+    await p2.goto(BASE + '/ops/clients/cli_prop?tab=smart', { waitUntil: 'networkidle' })
+    await p2.waitForTimeout(1200)
+    for (const b of await p2.getByRole('button', { name: /모두 보기|모두 펼치기|더 보기|나머지/ }).all()) await b.click().catch(() => {})
+    await p2.waitForTimeout(300)
+    const cards = ((await p2.locator('main').innerText()) ?? '').replace(/\s+/g, ' ')
+    check('상품·제안(D-1010): 추천 까닭 = 그 업체 맞춤 추천 카드 글 그대로', why.length > 5 && cards.includes(why.replace(/\s+/g, ' ')), why)
+    await p2.close()
+  }
   const doc1 = (await page.getByTestId('proposal-doc').innerText()) ?? ''
   // D-167: 문서는 방문 리포트 · 필요 서류(요청 자료) 둘 — 제안서 · 업무범위서 · 견적 카톡 · 상황별 카톡은 숨김
   check('상품·제안(D-167): 문서 두 가지 — 방문 리포트가 먼저', (await page.getByTestId('proposal-docs').getByRole('button').count()) === 2 && doc1.includes('[법인컨설팅 사전 점검 리포트]') && doc1.includes('제안정밀'), doc1.slice(0, 120))

@@ -14,6 +14,7 @@ import { allDocumentMetas } from './clientOpsDocuments'
 import { uploadHintLines } from './uploadHint'
 import { requestFollowUpText } from './recoFollowUp'
 import { withActivity } from './clientOpsActivity'
+import { documentStatus } from './clientOpsAlerts'
 
 /**
  * D-532 보관 ≠ 표시. 예전에는 업체마다 요청 기록을 12개만 남기고 넘으면 **끝내지 않은 요청까지** 오래된 것부터 버렸다(읽을 때도 12개로 잘랐다).
@@ -138,7 +139,7 @@ const stampOf = (state: { uploadedAt?: string; updatedAt: string | null } | unde
 /** [보냈어요] 한 번 → 요청 기록(줄이 없으면 null) */
 export function newDocRequest(
   record: Pick<ClientOpsRecord, 'customDocuments' | 'documents'>,
-  input: { id: string; title: string; text: string; today: string; nowIso: string; todoId?: string },
+  input: { id: string; title: string; text: string; today: string; nowIso: string; todoId?: string; dueOn?: string },
 ): DocRequest | null {
   const lines = requestLinesOf(input.text)
   if (!lines.length) return null
@@ -154,6 +155,7 @@ export function newDocRequest(
     title: input.title.slice(0, 60),
     items,
     ...(input.todoId ? { todoId: input.todoId } : {}),
+    ...(input.dueOn && input.dueOn > input.today ? { dueOn: input.dueOn } : {}),
   }
 }
 
@@ -193,8 +195,10 @@ export interface RequestProgress {
   got: number
   /** 다 받음 */
   done: boolean
-  /** 보낸(다시 보낸) 날부터 오늘까지 */
+  /** 보낸(다시 보낸 · 주시기로 한) 날부터 오늘까지 */
   waitingDays: number
+  /** 아직 오지 않은 '주시기로 한 날' — 그 전에는 독촉하지 않는다(없으면 '') */
+  due: string
   pending: ItemView[]
 }
 
@@ -213,15 +217,23 @@ export function requestProgress(record: Pick<ClientOpsRecord, 'customDocuments' 
     total: items.length,
     got,
     done: items.length > 0 && got === items.length,
-    waitingDays: dayDiff(req.resentAt ?? req.sentAt, today),
+    waitingDays: dayDiff(req.resentAt ?? req.dueOn ?? req.sentAt, today),
+    due: !req.resentAt && req.dueOn && today < req.dueOn ? req.dueOn : '',
     pending: items.filter((x) => !x.got),
   }
 }
+
+/** '2027-01-20' → '1/20' */
+export const dueMd = (d: string): string => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`
 
 /** 끝내지 않은 요청(최근 것 먼저) */
 export function openRequests(record: Pick<ClientOpsRecord, 'docRequests'>): DocRequest[] {
   return (record.docRequests ?? []).filter((r) => !r.closedAt)
 }
+
+/** 같은 서류를 부르는 두 이름 — '주주명부(최근 것)' 와 '주주명부' · '통장사본' 과 '통장 사본' · '정관 사본' 과 '정관'(칸이 없는 서류도 두 줄이 되지 않게) */
+const bare = (s: string) => compact(s).replace(/^최근|지급|임원/g, '').replace(/사본$|원본$|(?<=증명)원$/, '')
+const sameName = (a: string, b: string): boolean => bare(a) !== '' && bare(a) === bare(b)
 
 /** 이름들 가운데 이미 부탁해 두고 기다리는 것(D-1009) — 같은 서류를 처음처럼 다시 묻거나 요청이 두 줄이 되지 않게 */
 export function awaitedNames(record: Partial<Pick<ClientOpsRecord, 'docRequests' | 'customDocuments' | 'documents'>>, names: readonly string[]): string[] {
@@ -230,19 +242,31 @@ export function awaitedNames(record: Partial<Pick<ClientOpsRecord, 'docRequests'
   const waiting = openRequests(rec).flatMap((r) => requestProgress(rec, r, '').pending)
   return names.filter((n) => {
     const keys = slotsFor(rec, n)
-    return waiting.some((w) => w.item.label === n || w.keys.some((k) => keys.includes(k)))
+    return waiting.some((w) => sameName(w.item.label, n) || w.keys.some((k) => keys.includes(k)))
+  })
+}
+
+/** D-1010 이 이름의 서류를 이미 받아 두었나 — 유효기간이 지난 것 · 어느 칸인지 모르는 이름은 아니다(다시 받아야 하니까) */
+export function hasDocNamed(record: Pick<ClientOpsRecord, 'customDocuments' | 'documents'>, label: string, today: string): boolean {
+  const metas = allDocumentMetas(record)
+  return slotsFor(record, label).some((k) => {
+    const state = record.documents[k]
+    return !!state && documentStatus(k, state, today, metas.find((m) => m.key === k)).usable
   })
 }
 
 /** 업체 한 곳의 회신 대기 한 줄(고객 관리 카드 · 오늘) — 끝내지 않은 요청이 없으면 null */
-export function requestSummary(record: ClientOpsRecord, today: string): { got: number; total: number; waitingDays: number; done: boolean } | null {
+export function requestSummary(record: ClientOpsRecord, today: string): { got: number; total: number; waitingDays: number; due: string; done: boolean } | null {
   const open = openRequests(record)
   if (!open.length) return null
   const ps = open.map((r) => requestProgress(record, r, today))
   const total = ps.reduce((s, p) => s + p.total, 0)
   const got = ps.reduce((s, p) => s + p.got, 0)
   const waiting = ps.filter((p) => !p.done)
-  return { got, total, waitingDays: waiting.length ? Math.max(...waiting.map((p) => p.waitingDays)) : 0, done: waiting.length === 0 }
+  const waitingDays = waiting.length ? Math.max(...waiting.map((p) => p.waitingDays)) : 0
+  // 기다리는 요청이 모두 '주시기로 한 날' 전이면 가장 이른 날
+  const due = waiting.length && waiting.every((p) => p.due) ? waiting.map((p) => p.due).sort()[0] : ''
+  return { got, total, waitingDays, due, done: waiting.length === 0 }
 }
 
 /** 서류함 칸 → 이 칸을 기다리는 요청(아직 안 온 것만) — 칸 알약 '요청함 · N일째' */
@@ -465,6 +489,7 @@ export function normalizeDocRequests(value: unknown): { docRequests?: DocRequest
       ...(typeof v.todoId === 'string' && v.todoId ? { todoId: v.todoId.slice(0, 80) } : {}),
       ...(typeof v.resentAt === 'string' && DAY.test(v.resentAt) ? { resentAt: v.resentAt } : {}),
       ...(typeof v.closedAt === 'string' && DAY.test(v.closedAt) ? { closedAt: v.closedAt } : {}),
+      ...(typeof v.dueOn === 'string' && DAY.test(v.dueOn) ? { dueOn: v.dueOn } : {}),
     })
   }
   return out.length ? { docRequests: pruneDocRequests(out) } : {}

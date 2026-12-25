@@ -429,7 +429,7 @@ export function meetingScript(record: Pick<ClientOpsRecord, 'companyName'> & Par
   sections.push({
     id: 'ask',
     title: '먼저 여쭤볼 것',
-    lines: [...new Set([...(asked.length ? [`지난번에 부탁드린 ${josa(asked.map(shortName).join(' · '), '은/는')} 언제쯤 받을 수 있을까요?`] : []), ...need.filter((n) => !asked.includes(n)).map(askLine), ...heard.asks, ...(heard.hire ? [] : ['올해 사람을 더 뽑을 계획이 있으세요?']), ...(heard.fund ? [] : ['요즘 회사 자금은 어디에 가장 많이 필요하세요?'])])],
+    lines: [...new Set([...(asked.length ? [`지난번에 부탁드린 ${josa(asked.map(shortName).join(' · '), '은/는')} 언제쯤 받을 수 있을까요?`] : []), ...need.filter((n) => !asked.includes(n) && !(n === '가지급금 잔액' && heard.asks.some((x) => x.includes('가지급금')))).map(askLine), ...heard.asks, ...(heard.hire ? [] : ['올해 사람을 더 뽑을 계획이 있으세요?']), ...(heard.fund ? [] : ['요즘 회사 자금은 어디에 가장 많이 필요하세요?'])])],
   })
   picks.forEach(({ p, card }, i) => {
     sections.push({ id: `pick-${p.key}`, key: p.key, title: `제안 ${i + 1} · ${p.label}`, lines: card.say, faq: card.faq.slice(0, 2) })

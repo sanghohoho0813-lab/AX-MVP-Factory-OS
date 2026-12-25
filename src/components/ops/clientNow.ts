@@ -3,7 +3,7 @@
  */
 import { useMemo } from 'react'
 import type { ClientOpsRecord } from '../../types/clientOps'
-import { requestSummary } from '../../services/docRequests'
+import { dueMd, requestSummary } from '../../services/docRequests'
 import { outboundNotices } from '../../services/outbound'
 import { useSenderLine } from '../layout/useCurrentUser'
 
@@ -31,8 +31,8 @@ export function clientNowItems(record: ClientOpsRecord, today: string, sender: s
   if (req) {
     out.push({
       kind: 'docreq',
-      short: req.done ? '서류 다 받음' : req.waitingDays === 0 ? '서류 요청함' : `서류 ${req.waitingDays}일째`,
-      label: req.done ? '요청한 서류' : `서류 요청 ${req.waitingDays === 0 ? '오늘' : `${req.waitingDays}일째`}`,
+      short: req.done ? '서류 다 받음' : req.due || req.waitingDays === 0 ? '서류 요청함' : `서류 ${req.waitingDays}일째`,
+      label: req.done ? '요청한 서류' : `서류 요청 ${req.due ? `${dueMd(req.due)}까지` : req.waitingDays === 0 ? '오늘' : `${req.waitingDays}일째`}`,
       value: `${req.got}/${req.total}`,
       go: '서류함에서 보기',
       danger: !req.done && req.waitingDays >= 3,

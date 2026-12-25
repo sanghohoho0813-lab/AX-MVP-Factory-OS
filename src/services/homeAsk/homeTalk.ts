@@ -64,7 +64,7 @@ const RULES: readonly { key: QuestionKey; topic: RegExp; act?: RegExp }[] = [
   { key: 'researchStaff', topic: /연구원|연구\s*인력|개발자|엔지니어|이공계|개발\s*인력|연구\s*전담/, act: /있|두|둔|뽑|채용|근무|일하|맡/ },
   { key: 'prototype', topic: /시제품|시작품|프로토\s*타입|개발\s*재료|재료비/ },
   { key: 'conversion', topic: /법인\s*전환|법인으로\s*(바꿨|바꾼|전환)|개인(사업자)?에서\s*법인/, act: /했|한\s*(회사|곳|업체)|됐|된|바꿨|바꾼|전환한/ },
-  { key: 'facility', topic: /설비|기계|장비|생산\s*라인|공장\s*증설/, act: /사|살|구입|구매|투자|들이|들일|견적|도입|증설|바꾸|교체/ },
+  { key: 'facility', topic: /설비|기계|장비|생산\s*라인|공장\s*증설/, act: /(?<![가-힣])사(?!장|업|무|람|이|용|진|실|정|측)|(?:을|를)\s*사|살|구입|구매|투자|들이|들일|견적|도입|증설|바꾸|교체/ },
   { key: 'succession', topic: /자녀|아들|딸|자식|2\s*세|가업/, act: /지분|주식|물려|넘기|넘겨|승계|증여/ },
   { key: 'loan', topic: /가지급금/ },
   { key: 'retire', topic: /퇴임|은퇴|퇴직금\s*(중간\s*)?정산|물러나/ },
@@ -72,7 +72,7 @@ const RULES: readonly { key: QuestionKey; topic: RegExp; act?: RegExp }[] = [
   { key: 'giftToCorp', topic: /회사에\s*(현금|부동산|건물|땅|자산)|(현금|부동산|건물|땅|자산)(을|를)?\s*회사에/, act: /넣|증여|출자|이전|옮기/ },
   { key: 'flexWork', topic: /유연\s*근무|재택|시차\s*출퇴근|원격\s*근무/ },
   { key: 'retireKeep', topic: /정년/, act: /됐|된|되는|될|앞둔|넘은|넘긴|곧|다가/ },
-  { key: 'interior', topic: /인테리어|리모델링|매장\s*공사|사무실\s*공사/ },
+  { key: 'interior', topic: /(?:인테리어|리모델링)(?!\s*(?:업|회사|전문|사업|시공|자재|디자인))|매장\s*공사|사무실\s*공사/ },
   { key: 'highRateLoan', topic: /고금리|제\s*2\s*금융|저축\s*은행|캐피탈|카드\s*론|대부\s*업/ },
   { key: 'salesDrop', topic: /매출/, act: /줄었|줄어|떨어|급감|반\s*토막|감소|빠졌/ },
   { key: 'acquired', topic: /인수|양수|넘겨\s*받|사업\s*양도|권리금/ },
@@ -80,7 +80,35 @@ const RULES: readonly { key: QuestionKey; topic: RegExp; act?: RegExp }[] = [
 ]
 
 /** '없음' 으로 읽는 말 — 같은 마디 안에서만 */
-const NEG = /없|않|아니|안\s*(뽑|해|하|할|사|살|들|써|쓸|넣|넘|줄|둬|둘)|못\s*(뽑|사|해)|말고/
+const NEG = /없|않|아니|(?<![가-힣])안\s*(뽑|해|하|한|할|했|사|산|살|들|써|쓰|쓴|쓸|썼|넣|넘|줄|둬|둘|둔)|못\s*(뽑|사|해)|말고|포기|취소/
+/** 모르거나 물어본 말('가지급금이 뭐냐고 물어보심 · 있는지 모르겠대') — 있다 · 없다 어느 쪽도 아니다 */
+const UNSURE = /모르|몰라|뭐냐|뭔지|뭐지|무엇인지|있는지|있을지|되는지|궁금|물어|여쭤|기억이?\s*안/
+/** 이미 끝난 일을 '지금 있음 · 앞으로의 계획' 으로 읽지 않게 — no: 이제 없다 · skip: 계획이 아니다(답을 적지 않는다) */
+const SETTLED = /(?:정리|상환|해결|청산|처리)\s*(?:했|됐|되었|된|완료|끝)|갚았|갚은|없앴|털었|털어\s*냈|끝났|끝냈/
+const HIRED = /뽑았|뽑은|채용했|고용했|충원했|(?:채용|충원)\s*(?:완료|끝)|들어왔|입사했|구했/
+/** 계획이라고 하기 어려운 말('어렵대 · 부담스럽대 · 신입보다 경력자') */
+const HIRE_NOT = new RegExp(`${HIRED.source}|어렵|부담|힘들|말겠|(?:청년|신입|\\d+\\s*대)보다|대신`)
+const BOUGHT = /샀|들였|들여놨|(?:구입|구매|도입|증설|교체|투자|공사|인테리어|리모델링)(?:은|는|을|를|도)?\s*(?:다\s*)?(?:했|끝|마쳤|완료)|바꿨|끝났|끝냈|마쳤/
+const HANDED = /물려\s*받|(?:승계|증여|이전)(?:는|은|를|을)?\s*(?:다\s*)?(?:했|끝|마쳤|완료)|넘겼|넘겨\s*줬/
+const OTHERS = /아버지|어머니|아버님|어머님|선대|창업주|전\s*대표|예전\s*대표|직원|부장|이사님?|공장장|상무|전무/
+const DONE: Partial<Record<QuestionKey, { re: RegExp; no?: true }>> = {
+  loan: { re: SETTLED, no: true },
+  lendToCorp: { re: SETTLED, no: true },
+  highRateLoan: { re: SETTLED, no: true },
+  contract: { re: /(?:정규직|무기\s*계약)(?:직)?(?:으로)?\s*(?:다\s*)?(?:바꿨|바꾼|전환했|전환됐|전환\s*완료)|(?:다|모두|전부)\s*(?:나갔|끝났|그만)/, no: true },
+  childcare: { re: /복직했|복귀했|끝났|끝냈|다녀왔/, no: true },
+  hireYouth: { re: HIRE_NOT },
+  hireSenior: { re: HIRE_NOT },
+  hireWoman: { re: HIRE_NOT },
+  hireDisabled: { re: HIRE_NOT },
+  facility: { re: BOUGHT },
+  interior: { re: BOUGHT },
+  succession: { re: new RegExp(`${HANDED.source}|투자`) },
+  retire: { re: new RegExp(`${OTHERS.source}|(?:정산|퇴임|은퇴)(?:은|는|을|를)?\\s*(?:(?:다|이미|벌써|올해|재?작년에?|지난달에?|\\d+년\\s*전에?)\\s*){0,2}(?:했|받았|끝|마쳤|완료)|받았`) },
+  retireKeep: { re: /나갔|퇴사했|퇴직했|그만뒀|그만두셨/ },
+}
+/** 끝난 일을 말하면서 앞으로를 같이 말한 마디('뽑았는데 또 뽑을 거래') */
+const MORE = /(?<![가-힣])(?:더|또|추가로)(?![가-힣])|예정|계획|생각|할\s*거|뽑을/
 /** 가정(사실이 아님) — 기록하자고 하지 않는다 */
 const IF = /하면|한다면|할\s*경우|된다면|되면|라면|이면|으면|\?|까요|ㄹ까/
 
@@ -103,8 +131,12 @@ export function talkAnswers(text: string): TalkAnswer[] {
     for (const r of RULES) {
       if (!r.topic.test(c)) continue
       if (r.act && !r.act.test(c.replace(r.topic, ' '))) continue
+      if (UNSURE.test(c)) continue
+      const done = DONE[r.key]
+      const over = !!done && done.re.test(c) && !MORE.test(c)
+      if (over && !done.no) continue
       out.delete(r.key)
-      out.set(r.key, { key: r.key, a: NEG.test(c) ? 'no' : 'yes', mode: IF.test(c) ? 'if' : 'fact', label: TALK_LABEL[r.key], phrase: c.slice(0, 60) })
+      out.set(r.key, { key: r.key, a: over || NEG.test(c) ? 'no' : 'yes', mode: IF.test(c) ? 'if' : 'fact', label: TALK_LABEL[r.key], phrase: c.slice(0, 60) })
     }
   }
   return [...out.values()]

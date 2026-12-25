@@ -75,6 +75,7 @@ import {
   type TranscriptAnalysis,
 } from '../../services/salesEngine'
 import { todayLocalDate, localDateOf } from '../../lib/appClock'
+import { useJudgedOffers } from '../../components/sales/useJudgedOffers'
 import { SALES_STAGE_LABEL, SALES_STAGE_ORDER, type ClientOpsRecord, type SalesStage } from '../../types/clientOps'
 import { josa, particle } from '../../lib/josa'
 import { SALES_SIMPLE } from '../../config/salesSimple'
@@ -644,7 +645,9 @@ function MeetingContent({ workspaceId }: { workspaceId: string | null }) {
   const pick = (id: string) => setParams((p) => { const n = new URLSearchParams(p); n.set('client', id); n.delete('round'); return n })
   const setRound = (r: Round) => setParams((p) => { const n = new URLSearchParams(p); if (record) n.set('client', record.id); n.set('round', String(r)); return n }, { replace: true })
 
-  const item = useMemo(() => (record ? toEngineItem(record) : null), [record])
+  // D-1010 '먼저 볼 전략' · '핵심 이슈' 도 맞춤 추천과 같은 판정으로(읽는 동안은 관심사만으로)
+  const judged = useJudgedOffers(record, today)
+  const item = useMemo(() => (record ? toEngineItem(record, new Date(`${today}T00:00:00`), judged ?? []) : null), [record, today, judged])
   const score = item ? scoreLead(item) : 0
   const tier = scoreTier(score)
   const theme = item ? MEETING_THEMES[detectTheme(item)] : null
@@ -962,6 +965,11 @@ function MoreList({ items, first = 5 }: { items: string[]; first?: number }) {
   )
 }
 
+/** 요청할 자료 — 서류함에 이미 있는 것은 뺀다(D-1010). 남은 것이 없으면 그렇다고 */
+function DocsToAsk({ items }: { items: string[] }) {
+  return items.length > 0 ? <PillList items={items} /> : <p className="t-sub break-keep text-slate-600">필요한 자료는 서류함에 모두 있어요.</p>
+}
+
 /** 첫 연락 — 첫 마디 · 전화 대본만 펼쳐 두고 나머지는 접기 (원본 buildLeadPlan 문구 그대로) */
 function FirstContactPlan({ item }: { item: EngineItem }) {
   const p = buildLeadPlan(item)
@@ -979,6 +987,12 @@ function FirstContactPlan({ item }: { item: EngineItem }) {
   )
 }
 
+/** 맞춤 추천에서 온 전략이면 그 까닭(머리글 그대로) */
+const judgedWhy = (item: EngineItem, strat: string): string | undefined => {
+  const j = item.judged?.find((x) => x.strat === strat)
+  return j && `맞춤 추천 — ${j.why}`
+}
+
 /** 1차 영업 대본 — 크레탑 분석기 아래 접어 둔다. 규칙으로 고른 전략 3가지 도 여기 */
 function FirstMeetingScript({ item }: { item: EngineItem }) {
   const p = buildMeetingPlan(item, 'm1')
@@ -993,7 +1007,7 @@ function FirstMeetingScript({ item }: { item: EngineItem }) {
           <MoreList items={p.questions} />
         </ScriptBlock>
         <ScriptBlock title="요청할 자료">
-          <PillList items={p.docs} />
+          <DocsToAsk items={p.docs} />
         </ScriptBlock>
         <ScriptBlock title="먼저 볼 전략 3가지">
           <ol className="grid gap-2 lg:grid-cols-3">
@@ -1002,7 +1016,7 @@ function FirstMeetingScript({ item }: { item: EngineItem }) {
                 <span className="t-sub font-bold text-slate-900">
                   <span className="ramp-text tabular-nums" style={rampAt(i, 3)}>{i + 1}.</span> {st.name}
                 </span>
-                <span className="t-meta break-keep text-slate-600">{st.fit}</span>
+                <span className="t-meta break-keep text-slate-600">{judgedWhy(item, st.id) ?? st.fit}</span>
                 <span className="t-meta text-slate-500">
                   수임료 {st.fee}
                   {st.needTaxPro ? ' · 세무사 검토 필요' : ''}
@@ -1081,7 +1095,7 @@ function LaterRoundPlan({ record, item, round, onGoFirst }: { record: ClientOpsR
                 </ScriptBlock>
               )}
               <ScriptBlock title="받을 자료">
-                <PillList items={p.docs} />
+                <DocsToAsk items={p.docs} />
               </ScriptBlock>
               <ScriptBlock title="수임료 범위 (내부)" text={p.fee} />
             </div>

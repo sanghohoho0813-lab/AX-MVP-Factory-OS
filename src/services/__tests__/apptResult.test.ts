@@ -4,8 +4,9 @@
 import { apptDue, apptPath, tidyTime } from '../apptDue'
 import { apptHeard, apptStageOf, heardWords, saveApptResult, undoAppt, withApptResult, type ApptInput } from '../apptResult'
 import { closesByMeeting, isMeetingAppt } from '../apptKind'
-import { newPromisedDocs, promisedDocs } from '../promisedDocs'
-import { requestProgress, slotsFor } from '../docRequests'
+import { newPromisedDocs, promisedDocs, readPromised } from '../promisedDocs'
+import { newDocRequest, normalizeDocRequests, requestProgress, slotsFor } from '../docRequests'
+import { outboundNotices } from '../outbound'
 import { wrapResult } from '../command/askCommand'
 import { apptInMemo, apptSaid, type ApptClient } from '../command/apptCommand'
 import { planCommand } from '../command/router'
@@ -282,12 +283,66 @@ const get = async (id: string) => (await listClients(null)).find((c) => c.id ===
   const prog = req ? requestProgress(p.next, req, T) : null
   check('PD-04 기다린 날은 만난 날부터 · 재무제표는 서류함 칸과 이어짐', prog?.waitingDays === 2 && prog.got === 0 && prog.items[0].keys.length === 1, prog)
   check('PD-05 체크를 끄거나 말하지 않으면 요청을 만들지 않는다', !withApptResult(visit, input({ memo, docs: false }), { today: T, at: AT }).next.docRequests?.length && !withApptResult(visit, input({ memo: '직원 늘었대', docs: true }), { today: T, at: AT }).next.docRequests?.length)
-  const again = newPromisedDocs('재무제표랑 정관 보내 주신대', p.next)
+  const again = newPromisedDocs('재무제표랑 정관 보내 주신대', p.next, T).map((d) => d.name)
   check('PD-06 이미 부탁해 두고 기다리는 서류는 뺀다', same(again, ['정관']), again)
   const undone = undoAppt({ ...p.next, companyPhone: '02-333-4444' }, visit, p.next)
   check('PD-07 되돌리면 그 요청 줄만 사라지고 그 뒤 고친 칸은 남는다', !(undone.docRequests ?? []).length && undone.companyPhone === '02-333-4444' && undone.nextAction === visit.nextAction, undone.docRequests)
   const labels = ['최근 재무제표', '사업자등록증', '법인등기부등본', '4대보험 가입자 명부', '중소기업 확인서', '크레탑 기업종합보고서', '대표자 건강보험 득실확인서', '대표자 신분증 사본']
   check('PD-08 기본 서류 이름은 서류함 칸 하나와 이어진다', labels.every((l) => slotsFor(visit, l).length === 1), labels.map((l) => [l, slotsFor(visit, l)]))
+}
+
+{
+  // 독립 검토(D-1009)에서 틀리게 읽던 말들
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+  const rows: [string, string[]][] = [
+    ['재무제표는 이미 받았고 주주명부는 다음 주에 보내 주신대', ['주주명부']],
+    ['재무제표는 못 주고 주주명부만 보내 주신대', ['주주명부']],
+    ['재무제표는 안 되고 정관은 보내 준대', ['정관']],
+    ['재무제표 말고 주주명부 보내 주신대', ['주주명부']],
+    ['정관은 없고 주주명부는 준대', ['주주명부']],
+    ['재무제표 보고 연락 주신대', []],
+    ['정관 바꿔 주기로 했어', []],
+    ['재무제표 기준으로 정책자금 가능 금액 뽑아 주기로 했어', []],
+    ['재무제표 분석 결과 보내 주기로 했어', []],
+    ['재무제표는 세무사한테 받아서 보내 주신대요', ['최근 재무제표']],
+    ['국세 · 지방세 납세증명서 보내 주신대', ['국세 납세증명서', '지방세 납세증명서']],
+    ['정관은 없대요 주주명부는 보내 주신대요', ['주주명부']],
+    ['정관을 바꿔야 해서 등기부등본 보내 주신대', ['법인등기부등본']],
+    ['재무제표에 가지급금이 있대 정리해 주기로 했어', []],
+    ['재무제표하고 주주명부 준대', ['최근 재무제표', '주주명부']],
+  ]
+  check('PD-09 이미 받은 것 · 못 주는 것 · 그걸로 할 일은 받을 서류가 아니다', rows.every(([t, w]) => same(promisedDocs(t), w)), rows.map(([t, w]) => [t, promisedDocs(t), w]).filter(([, a, b]) => !same(a, b)))
+  const due = (t: string) => readPromised(t, '2026-12-24')[0]?.due
+  check('PD-10 주시기로 한 날 — 날짜 · 다음 주(그 주 금요일) · 다음 달(말일) · 때를 안 말하면 빈칸', same([due('재무제표는 1월 20일에 보내 주시기로 했어'), due('재무제표 다음 주에 보내 주신대'), due('재무제표 다음 달에 보내 주신대'), due('재무제표 월요일에 보내 주신대'), due('재무제표 보내 주신대')], ['2027-01-20', '2027-01-01', '2027-01-31', '2026-12-28', '']), [due('재무제표는 1월 20일에 보내 주시기로 했어'), due('재무제표 다음 주에 보내 주신대'), due('재무제표 다음 달에 보내 주신대'), due('재무제표 월요일에 보내 주신대'), due('재무제표 보내 주신대')])
+  const visit = lead({ nextAction: '14시 방문', nextActionDueDate: T })
+  const p = withApptResult(visit, input({ memo: '재무제표는 20일 뒤에 보내 주신대. 정관은 내일 보내 주신대', docs: true }), { today: T, at: AT }).next
+  const [a, b] = [p.docRequests?.find((r) => r.items[0].label === '최근 재무제표'), p.docRequests?.find((r) => r.items[0].label === '정관')]
+  const at = (r: typeof a, d: string) => r && requestProgress(p, r, d)
+  check('PD-11 말한 날 전에는 기다린 날 0 · 그날부터 센다 · 말한 날이 다르면 요청을 나눈다', at(a, '2026-09-20')?.waitingDays === 0 && at(a, '2026-09-20')?.due === '2026-09-25' && at(a, '2026-09-29')?.waitingDays === 4 && at(b, '2026-09-09')?.waitingDays === 3, p.docRequests)
+  const nudged = (d: string) => outboundNotices([p], d, '담당자').filter((n) => n.kind === 'docs').map((n) => n.key)
+  check('PD-12 보낼 안내 — 말한 날 전에 "아직 도착하지 않아" 를 띄우지 않는다', nudged('2026-09-20').length === 1 && nudged('2026-09-29').length === 2, [nudged('2026-09-20'), nudged('2026-09-29')])
+  check('PD-13 저장된 값을 다시 읽어도 주시기로 한 날이 남는다', normalizeDocRequests(p.docRequests).docRequests?.find((r) => r.id === a?.id)?.dueOn === '2026-09-25')
+  const asked = { ...visit, docRequests: [newDocRequest(visit, { id: 'q', title: '요청', text: '1. 주주명부(최근 것)\n2. 통장사본\n3. 정관 사본\n4. 임원 퇴직금 규정', today: T, nowIso: AT })!] }
+  check('PD-14 칸이 없는 서류도 이름이 조금 다르다고 두 줄이 되지 않는다', newPromisedDocs('주주명부랑 통장 사본이랑 정관이랑 퇴직금 지급 규정 보내 주신대', asked, T).length === 0, newPromisedDocs('주주명부랑 통장 사본이랑 정관이랑 퇴직금 지급 규정 보내 주신대', asked, T))
+  const held = { ...visit, documents: { ...visit.documents, [slotsFor(visit, '사업자등록증')[0]]: { ...visit.documents[slotsFor(visit, '사업자등록증')[0]], received: true, uploadedAt: AT, updatedAt: AT } } }
+  check('PD-15 서류함에 쓸 수 있는 것이 있으면 다시 부탁하지 않는다 · 새로 준다고 하면 적는다', newPromisedDocs('사업자등록증 보내 주신대', held, T).length === 0 && newPromisedDocs('사업자등록증 새로 떼서 보내 주신대', held, T).length === 1)
+  const bareRec = { ...visit, docRequests: undefined, decided: undefined }
+  const done = withApptResult(bareRec, input({ memo: '재무제표 보내 주신대. 청년 한 명 뽑을 계획이래', docs: true }), { today: T, at: AT }).next
+  const more = { ...done, docRequests: [...(done.docRequests ?? []), newDocRequest(visit, { id: 'other', title: '다른 요청', text: '1. 정관', today: T, nowIso: AT })!] }
+  const back = undoAppt(more, bareRec, done)
+  check('PD-16 요청이 하나도 없던 업체 — 되돌리면 이 약속의 요청 · 들은 답만 사라지고 뒤에 더한 요청은 남는다', same((back.docRequests ?? []).map((r) => r.id), ['other']) && Object.keys(back.decided ?? {}).length === 0 && Object.keys(done.decided ?? {}).length > 0, [back.docRequests, back.decided])
+}
+
+{
+  const m = (t: string, r = visitOn('2026-09-03')) => apptInMemo(t, r, T)
+  function visitOn(d: string) { return lead({ nextAction: '14시 방문', nextActionDueDate: d }) }
+  const callOn = lead({ nextAction: '통화', nextActionDueDate: '2026-09-03' })
+  const missedSaid = ['방문했는데 못 봤어 다음에 다시 가기로', '방문했는데 대표님 얼굴 못 봤어', '방문했는데 대표님이 외근 중이라 못 봤어', '방문했는데 아무도 없었어', '방문했는데 문이 닫혀 있었어', '방문했는데 대표님 출장 중이셨어']
+  check('AV-26 못 만났다는 말로 약속을 닫지 않는다', missedSaid.every((t) => m(t) === null) && ['전화했는데 대표님이 바빠서 못 받으셨어', '전화했는데 전화기가 꺼져 있대', '전화했더니 통화 중이래 내일 다시 하기로', '전화했는데 직원이 받아서 대표님은 못 통화했어'].every((t) => m(t, callOn) === null), missedSaid.filter((t) => m(t)))
+  const metSaid = ['방문했는데 재무제표는 바빠서 못 봤어', '방문했는데 지원금 못 받았대', '방문했는데 직원들이 출장 중이라 조용했어', '방문했는데 지난달 매출 5억 찍었대', '지난주에 납품이 많아서 바빴대 방문했는데', '지난달 매출 5억 찍었대 방문했는데']
+  check('AV-27 만난 이야기는 그대로 닫는다(다른 이야기의 지난주 · 지난달에 걸리지 않게)', metSaid.every((t) => m(t) !== null) && m('전화했는데 자격이 안 돼서 지원금 못 받았대', callOn) !== null, metSaid.filter((t) => !m(t)))
+  // T = 2026-09-05(토) — 지지난주 8/17 ~ 8/23 · 지난주 8/24 ~ 8/30
+  check('AV-28 지지난주는 지지난주 약속만', m('지지난주에 방문했는데 직원 늘었대', visitOn('2026-08-20')) !== null && m('지지난주에 방문했는데 직원 늘었대', visitOn('2026-08-27')) === null && m('지난주에 방문했는데 직원 늘었대', visitOn('2026-08-27')) !== null)
 }
 
 // ------------- 다른 화면 길 -------------

@@ -947,6 +947,8 @@ export interface DocRequest {
   resentAt?: string
   /** [요청 끝내기] 한 날 */
   closedAt?: string
+  /** 고객이 주시기로 한 날(D-1009) — 있으면 기다린 날은 이 날부터 */
+  dueOn?: string
 }
 
 /** D-220: 임시등록 표시 — 언제 · 어디서(마케팅 도구) · 부탁한 동료(있으면) */

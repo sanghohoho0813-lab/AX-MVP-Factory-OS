@@ -17,6 +17,20 @@ export interface SalesEngineItem {
   flags?: Record<string, boolean>
   corpType?: string
   juPosition?: string
+  /** D-1010 맞춤 추천의 판정 — 없으면 관심사만으로(예전 그대로) */
+  judged?: readonly JudgedOffer[]
+  /** 연구소 · 전담부서가 있다 — '설립' 을 권하지 않는다 */
+  hasLab?: boolean
+  /** 이 이름의 서류를 이미 받아 두었나 — '요청할 자료' 에서 뺀다 */
+  gotDoc?: (label: string) => boolean
+}
+
+/** 맞춤 추천 하나 → 전략(또는 전략에 없는 상품 이름) · 까닭 · 줄 세우는 점수 */
+export interface JudgedOffer {
+  strat: string
+  pkg?: string
+  why: string
+  score: number
 }
 
 export interface Strategy {
@@ -34,6 +48,7 @@ export interface Strategy {
   needTaxPro: boolean
 }
 export const STRATEGY_LIBRARY: Strategy[]
+export function docsToAsk(item: SalesEngineItem, list: string[]): string[]
 export const NEED_WEIGHT: Record<string, number>
 export const STAGE_WEIGHT: Record<string, number>
 export function scoreLead(item: SalesEngineItem): number
@@ -48,6 +63,8 @@ export interface ScoreTier {
 export const SCORE_TIERS: ScoreTier[]
 export function scoreTier(score: number): ScoreTier
 
+/** 점수가 난 전략 전부(높은 것 먼저) — 근거가 하나도 없으면 [] */
+export function scoredStrategies(item: SalesEngineItem): (Strategy & { score: number })[]
 export function recommendedStrategiesFor(item: SalesEngineItem): (Strategy & { score?: number })[]
 
 export interface LeadPlan {

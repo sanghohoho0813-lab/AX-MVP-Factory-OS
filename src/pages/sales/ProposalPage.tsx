@@ -22,6 +22,8 @@ import { Button } from '../../components/ui/Button'
 import { SalesTabs } from '../../components/sales/SalesTabs'
 import { CopyButton, PillList, StageBadge } from '../../components/sales/salesParts'
 import { rampAt } from '../../components/sales/salesColor'
+import { useJudgedOffers } from '../../components/sales/useJudgedOffers'
+import type { JudgedOffer } from '../../services/salesEngine'
 import { useCurrentUser, useOrgName } from '../../components/layout/useCurrentUser'
 import { listClients, saveClient } from '../../services/clientOpsService'
 import { listRows, saveRow } from '../../services/moduleData'
@@ -222,9 +224,12 @@ function ProposalWork({
   records,
   catalog,
   kinds,
+  judged,
   onSave,
 }: {
   record: ClientOpsRecord
+  /** 맞춤 추천의 판정(D-1010) */
+  judged: readonly JudgedOffer[]
   records: ClientOpsRecord[]
   catalog: SalesPackage[]
   kinds: Record<string, FeeKind>
@@ -236,13 +241,16 @@ function ProposalWork({
   // D-577 '담당' 줄의 소속 — 외부 구독 고객은 내 브랜드의 회사(대표 회사 이름이 고객 문서에 나가지 않게)
   const org = useOrgName()
   const profile = { consultant: me.name, title: me.title, org }
-  const item = useMemo(() => toProposalItem(record), [record])
+  const today = todayLocalDate()
+  const item = useMemo(() => toProposalItem(record, new Date(`${today}T00:00:00`), judged), [record, today, judged])
   const saved = record.sales?.proposal
-  const recommended = useMemo(() => matchPackages(item, catalog), [item, catalog])
+  // D-1010 맞춤 추천과 같은 판정으로 · 이미 계약한 상품은 빼고
+  const recommended = useMemo(() => matchPackages(item, catalog, contractedNamesOf(record)), [item, catalog, record])
+  const grounded = recommended.filter((r) => r.grounded)
 
-  // 고른 상품 — 저장된 제안이 있으면 그것, 없으면 추천 3
+  // 고른 상품 — 저장된 제안이 있으면 그것, 없으면 근거가 있는 추천(상품표에서 참고로 채운 것은 사람이 고른다)
   const initial = useMemo(() => {
-    const names = saved?.packages?.length ? saved.packages : recommended.map((r) => r.pkg.name)
+    const names = saved?.packages?.length ? saved.packages : recommended.filter((r) => r.grounded).map((r) => r.pkg.name)
     return {
       names,
       status: saved?.status ?? '제안 전',
@@ -342,14 +350,18 @@ function ProposalWork({
         <details data-testid="recommend-basis" className="t-sub rounded-(--radius-control) border border-slate-200 bg-slate-50 px-3 py-2 text-slate-600">
           <summary className="sum-chev tap cursor-pointer font-semibold text-slate-700">추천 기준 보기</summary>
           <ul className="mt-1.5 flex list-disc flex-col gap-0.5 pl-5 break-keep">
+            <li><b>맞춤 추천</b>(업체 화면의 먼저 제안할 것)과 같은 판정 — 대표님이 말씀하신 것 +25점 · 서류로 판정이 난 것 +22점 · 검토해 볼 것 +9점</li>
             <li>미팅에서 확인한 <b>관심사</b>와 맞는 주제 +15점</li>
             <li>고민 · 메모 · 업종에 나온 <b>낱말</b>(가지급금 · 승계 · 연구소 …) +10점</li>
             <li>대표 50세 이상 · 업력 10년 이상이면 <b>가업승계</b> +20점, 제조 · IT 업종이면 <b>연구소</b> +10점</li>
-            <li>점수 높은 주제 순으로 상품표에서 맞는 상품을 골랐고, 3개가 안 되면 상품표 앞쪽 상품으로 채웁니다.</li>
+            <li>점수 높은 주제 순으로 상품표에서 맞는 상품을 골랐고, 3개가 안 되면 상품표 앞쪽 상품을 ‘참고’로 보여 줍니다(골라 두지는 않아요). 이미 계약한 상품은 빼요.</li>
           </ul>
         </details>
+        {grounded.length === 0 && (
+          <p data-testid="recommend-none" className="t-sub break-keep text-slate-600">아직 이 업체에 근거가 있는 추천이 없어요 — 서류를 올리거나 관심사를 적으면 나와요. 아래는 참고예요.</p>
+        )}
         <ul className="grid gap-2 lg:grid-cols-3" data-testid="recommended">
-          {recommended.map(({ pkg, reason }, i) => {
+          {recommended.map(({ pkg, reason, grounded: basis }, i) => {
             const on = d.names.includes(pkg.name)
             return (
               <li key={pkg.id}>
@@ -361,7 +373,7 @@ function ProposalWork({
                 >
                   <span className="t-meta inline-flex items-center gap-1.5 font-semibold ramp-text" style={rampAt(PKG_CATEGORIES.indexOf(pkg.cat), PKG_CATEGORIES.length)}>
                     <span aria-hidden="true" className="ramp-dot size-1.5 rounded-full" style={rampAt(PKG_CATEGORIES.indexOf(pkg.cat), PKG_CATEGORIES.length)} />
-                    추천 {i + 1} · {pkg.cat}
+                    {basis ? `추천 ${i + 1}` : '참고'} · {pkg.cat}
                   </span>
                   <span className="t-sub font-bold text-slate-900">{pkg.name}</span>
                   <span className="t-meta tabular-nums text-slate-600">{amountText(pkg, kinds)} · {pkgDuration(pkg)}</span>
@@ -637,6 +649,8 @@ function ProposalContent({ workspaceId }: { workspaceId: string | null }) {
   const clientId = params.get('client') ?? firstPick?.id ?? ''
   const record = live.find((r) => r.id === clientId) ?? null
 
+  const judged = useJudgedOffers(record, today)
+
   const setView = (v: 'client' | 'catalog') => setParams((p) => { const n = new URLSearchParams(p); if (v === 'catalog') n.set('view', 'catalog'); else n.delete('view'); return n }, { replace: true })
   // D-124: 업체를 바꾸면 기록을 남긴다(뒤로가기로 앞 업체)
   const pick = (id: string) => setParams((p) => { const n = new URLSearchParams(p); n.set('client', id); return n })
@@ -749,7 +763,11 @@ function ProposalContent({ workspaceId }: { workspaceId: string | null }) {
                 {record.sales?.proposal && <Badge tone="brand">{record.sales.proposal.status}</Badge>}
                 {(record.sales?.interests?.length ?? 0) > 0 && stageReached(record, 'm1done') && <PillList items={record.sales?.interests ?? []} />}
               </p>
-              <ProposalWork key={record.id} record={record} records={records} catalog={catalog} kinds={kinds} onSave={(n, m) => persist(n, m)} />
+              {judged ? (
+                <ProposalWork key={record.id} record={record} records={records} catalog={catalog} kinds={kinds} judged={judged} onSave={(n, m) => persist(n, m)} />
+              ) : (
+                <p role="status" className="t-sub text-slate-500">맞춤 추천을 읽는 중…</p>
+              )}
             </>
           )}
         </>
