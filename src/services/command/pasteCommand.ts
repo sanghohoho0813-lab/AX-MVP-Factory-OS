@@ -17,6 +17,8 @@ export interface PasteNote {
   memo: string
   /** 판에 보일 '알아들은 것'(없으면 '붙여 넣은 글 → 업체 기록') */
   heard?: string
+  /** D-1007 만나고 온 말('방문했는데 …') — 적어 둔 약속과 맞으면 그 약속도 같이 '했어요' 로 닫는다 */
+  met?: boolean
 }
 
 export interface PasteCmd {
@@ -236,5 +238,5 @@ export function debriefCommand(text: string, clients: readonly NamedClient[], al
   if (heardOnly && !items.length) return null
   const said = heardOnly ? '들은 말' : '만나고 온 말'
   const heard = items.length ? `${said} → 업체 기록 · 할 일 ${items.length}개` : `${said} → 업체 기록`
-  return { items, note: { clientId, memo: t.slice(0, 1500), heard }, asked: true, heard }
+  return { items, note: { clientId, memo: t.slice(0, 1500), heard, ...(heardOnly ? {} : { met: true }) }, asked: true, heard }
 }

@@ -55,6 +55,9 @@ export interface CommandResult {
   aiText: string
 }
 
+/** '응 · 적어 줘' 한 마디로 누를 수 있는 판인가 — 단추가 하나이거나 · 주 단추 하나에 '기록만' 이 곁들여진 판 */
+export const onePrimary = (list?: readonly CommandAction[]): boolean => list?.length === 1 || (!!list && list.filter((a) => a.primary).length === 1 && list.every((a) => a.primary || a.id === 'memo'))
+
 export const won = (n: number): string => `${Math.round(n).toLocaleString('ko-KR')}원`
 /** 1085만원 · 1억 2,000만원 */
 export const manWon = (n: number): string => {

@@ -19,7 +19,7 @@ import { planCommand, type CommandPlan } from '../../services/command/router'
 import { guideResult, guideSubject } from '../../services/command/guideCommand'
 import { loadGrantNotices, loadUploadWaiting, runCommand, runnable } from '../../services/command/runner'
 import { startJob } from '../../services/jobs/jobBus'
-import type { CommandResult } from '../../services/command/types'
+import { onePrimary, type CommandResult } from '../../services/command/types'
 import { CommandResultCard } from '../command/CommandResultCard'
 import { listJournal } from '../../services/journalService'
 import { TodoCommandCard } from './TodoCommandCard'
@@ -464,7 +464,7 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
   const pendingAsk = (): { yes: () => void; no: () => void } | null => {
     const list: { yes: () => void; no: () => void }[] = []
     if (cmd && !cmd.busy && cmd.saved.length === 0 && cmd.items.length > 0) list.push({ yes: () => void todo.save(), no: todo.close })
-    if (quick.state && !quick.state.busy && !quick.state.undo && quick.state.result?.actions?.length === 1) list.push({ yes: quick.act, no: quick.close })
+    if (quick.state && !quick.state.busy && !quick.state.undo && onePrimary(quick.state.result?.actions)) list.push({ yes: () => quick.act(), no: quick.close })
     const act = clientAct.state
     if (act && !act.busy && !act.undo && act.result?.actions?.length === 1) {
       const id = act.result.actions[0].id

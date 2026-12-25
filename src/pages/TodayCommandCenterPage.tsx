@@ -79,6 +79,8 @@ import {
   updateJournalEntry,
 } from '../services/journalService'
 import { usePitchReplySheet } from '../components/ops/usePitchReplySheet'
+import { useApptResult } from '../components/ops/useApptResult'
+import { apptDue, minutesNow } from '../services/apptDue'
 import { isOpenEvent, listEvents, updateEvent } from '../services/customerBridgeService'
 import {
   buildDaySummary,
@@ -817,6 +819,8 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
   }
   // D-975 반응 남기기 창 — '먼저 제안할 것' 줄 · 확인 할 일을 눌렀을 때 뜨는 창이 같이 쓴다(저장 · 다시 읽기 · 알림은 위 journalMutate)
   const pitchReply = usePitchReplySheet({ workspaceId, userId, clients, today, run: journalMutate, onClientSaved: onNoticeSaved })
+  // D-1007 지난 약속(미팅 · 방문 · 통화)의 결과를 그 줄에서 — 들은 말 · 다음 약속 · 영업 단계를 저장 한 번에(업체 화면 · 일정과 같은 창)
+  const appt = useApptResult({ workspaceId, userId, clients, today, onClientSaved: onNoticeSaved, onJournal: () => void listJournal(workspaceId).then(setJournal, () => undefined) })
 
   const setEventStatus = async (event: CustomerEvent, status: CustomerEventStatus) => {
     try {
@@ -1093,6 +1097,8 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
                   <ul className="flex flex-col divide-y divide-slate-100 rounded-(--radius-control) border border-slate-200 bg-white">
                     {(phone && !showAllAppts ? appointments.slice(0, PHONE_ROWS) : appointments).map((e) => {
                       const late = (e.daysLeft ?? 0) < 0
+                      // D-1007 지났거나(날짜 · 오늘 시각) 오늘 시각 없이 적은 약속이면 결과를 남길 때
+                      const due = appt.enabled ? apptDue(e.date, e.title, today, minutesNow(now)) : null
                       return (
                         // D-631 PC 줄 높이를 같게(56px) — 전화 단추가 있는 줄만 68px, 없는 줄은 50px 이라 목록이 들쭉날쭉했다
                         <li key={e.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 lg:min-h-14 lg:py-1.5">
@@ -1103,14 +1109,19 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
                             {e.clientName}
                           </Link>
                           <span className="t-body min-w-0 flex-[1_1_8rem] break-keep text-slate-700">{e.title}</span>
-                          <span className="ml-auto flex shrink-0 items-center gap-2">
+                          <span className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-x-3 gap-y-1">
                             {/* D-508 오늘 · 내일 미팅 · 상담이면 — 그 업체 판정 그대로 말하기 대본(미팅 순서 · 고객에게 이렇게 말하세요) */}
-                            {!customer && (e.daysLeft === 0 || e.daysLeft === 1) && MEETING_WORDS.test(e.title) && (
+                            {!customer && due !== 'now' && (e.daysLeft === 0 || e.daysLeft === 1) && MEETING_WORDS.test(e.title) && (
                               <Link to={`/ops/clients/${e.clientId}?tab=smart&talk=1`} className="tap t-sub inline-flex items-center font-semibold text-slate-700 hover:text-brand-700 hover:underline" data-testid="today-appt-talk">
                                 말하기 대본
                               </Link>
                             )}
-                            {prospectIds.has(e.clientId) ? (
+                            {due && (
+                              <button type="button" onClick={() => appt.open(e.clientId)} data-testid="today-appt-result" data-guide="fn-appt-result" className="tap t-sub inline-flex min-h-10 items-center font-semibold sm:min-h-0 text-brand-700 hover:underline">
+                                결과 남기기
+                              </button>
+                            )}
+                            {due === 'late' || due === 'now' || (due && !prospectIds.has(e.clientId)) ? null : prospectIds.has(e.clientId) ? (
                               <Link to={`/sales/meeting?client=${e.clientId}`} className="tap t-sub inline-flex items-center font-semibold text-brand-700 hover:underline">
                                 미팅 준비 →
                               </Link>
@@ -1506,6 +1517,7 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
 
 
       {pitchReply.sheet}
+      {appt.sheet}
 
       {todoPick && (
         <TodoActionSheet

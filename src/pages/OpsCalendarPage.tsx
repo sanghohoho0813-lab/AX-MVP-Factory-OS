@@ -2,7 +2,7 @@ import { ArrangeArea, ArrangeItem } from '../components/ui/arrange'
 import { usePageLayout, visibilityOf } from '../lib/pageLayout'
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type LiHTMLAttributes } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ChevronDown, ChevronLeft, ChevronRight, Plus, TriangleAlert } from 'lucide-react'
+import { CalendarCheck2, ChevronDown, ChevronLeft, ChevronRight, Plus, TriangleAlert } from 'lucide-react'
 import { WorkspaceScope } from '../components/workspace/WorkspaceScope'
 import { useToast } from '../components/ui/toastContext'
 import { listClients } from '../services/clientOpsService'
@@ -28,7 +28,7 @@ import {
   type ScheduleKind,
 } from '../services/clientOpsSchedule'
 import { dueText } from '../services/clientOpsAlerts'
-import { nowIso, todayLocalDate } from '../lib/appClock'
+import { nowIso, todayLocalDate, nowDate } from '../lib/appClock'
 import type { ClientOpsRecord } from '../types/clientOps'
 import type { JournalEntry } from '../types/bridge'
 import { TodoActionSheet, TodoComposer, TodoRow, type TodoAction, type TodoEdits } from '../components/journal/TodoBoard'
@@ -45,6 +45,8 @@ import { MARK_BG, markOf, useTodoMarks } from '../services/todoMarks'
 import { ghostsByDate, recordMove, shortDay, todoDay, useTodoTrail } from '../services/todoTrail'
 import { PrivateNote } from '../components/journal/PrivateNote'
 import { usePitchReplySheet } from '../components/ops/usePitchReplySheet'
+import { useApptResult } from '../components/ops/useApptResult'
+import { apptDue, minutesNow } from '../services/apptDue'
 import { useIsPhone } from '../lib/useIsPhone'
 
 // D-646 머리 [AI 도우미] 단추는 달력을 그린 뒤에 받는다
@@ -200,6 +202,9 @@ function CalendarContent({ workspaceId, userId }: { workspaceId: string | null; 
   }
   // D-975 확인 할 일(진단서 · 맞는 공고)을 눌렀을 때 — 들은 반응을 남기는 창(오늘 화면과 같은 훅 · 같은 저장 길)
   const pitchReply = usePitchReplySheet({ workspaceId, userId, clients: records, today, run: mutate, onClientSaved: (saved) => setRecords((rs) => rs.map((r) => (r.id === saved.id ? saved : r))) })
+
+  // D-1007 지난 약속의 결과(오늘 화면 · 업체 화면과 같은 창)
+  const appt = useApptResult({ workspaceId, userId, clients: records, today, onClientSaved: (saved) => setRecords((rs) => rs.map((r) => (r.id === saved.id ? saved : r))), onJournal: () => void listJournal(workspaceId).then(setJournal, () => undefined) })
 
   /** D-150: 이번에 넣은 반복 할 일(실패 뒤 다시 누를 때 건너뛰려고) */
   const savedTodoKeys = useRef(new Set<string>())
@@ -939,6 +944,7 @@ function CalendarContent({ workspaceId, userId }: { workspaceId: string | null; 
                           key={e.id}
                           event={e}
                           onOpen={() => navigate(`/ops/clients/${e.clientId}`)}
+                          onResult={appt.enabled && e.kind === 'next' && !e.done && apptDue(e.date, e.title, today, minutesNow(nowDate())) ? () => appt.open(e.clientId) : undefined}
                           onTodo={() =>
                             void mutate(
                               () =>
@@ -1006,6 +1012,7 @@ function CalendarContent({ workspaceId, userId }: { workspaceId: string | null; 
         />
       )}
       {pitchReply.sheet}
+      {appt.sheet}
     </div>
   )
 }
@@ -1014,9 +1021,12 @@ export function EventRow({
   event,
   onOpen,
   onTodo,
+  onResult,
 }: {
   event: ScheduleEvent
   onOpen: () => void
+  /** D-1007 지난 · 오늘 약속이면 결과 남기기(없으면 단추를 두지 않는다) */
+  onResult?: () => void
   /** 이 마감을 내 할 일로 옮긴다 (없으면 단추를 두지 않는다) */
   onTodo?: () => void
 }) {
@@ -1061,16 +1071,32 @@ export function EventRow({
         )}
       </button>
       {/* D-122: 카드 모서리에 떠 있던 '+' 는 남은 날 배지를 가렸고 뜻도 몰랐다 — 카드 아래 글자 단추로 */}
-      {onTodo && (
-        <button
-          type="button"
-          aria-label={`${event.clientName} ${event.title} — 할 일로 넣기`}
-          onClick={onTodo}
-          className="tap t-sub -mt-px inline-flex items-center gap-1 self-end rounded-b-(--radius-control) border border-t-0 border-slate-200 bg-slate-50 px-3 py-1.5 font-semibold text-brand-700 hover:bg-brand-50"
-        >
-          <Plus aria-hidden="true" className="size-4" />
-          할 일로 넣기
-        </button>
+      {(onResult || onTodo) && (
+        <div className="flex flex-wrap justify-end gap-2">
+        {onResult && (
+          <button
+            type="button"
+            aria-label={`${event.clientName} ${event.title} — 결과 남기기`}
+            onClick={onResult}
+            data-testid="calendar-appt-result"
+            className="tap t-sub -mt-px inline-flex items-center gap-1 rounded-b-(--radius-control) border border-t-0 border-slate-200 bg-slate-50 px-3 py-1.5 font-semibold text-brand-700 hover:bg-brand-50"
+          >
+            <CalendarCheck2 aria-hidden="true" className="size-4" />
+            결과 남기기
+          </button>
+        )}
+        {onTodo && (
+          <button
+            type="button"
+            aria-label={`${event.clientName} ${event.title} — 할 일로 넣기`}
+            onClick={onTodo}
+            className="tap t-sub -mt-px inline-flex items-center gap-1 rounded-b-(--radius-control) border border-t-0 border-slate-200 bg-slate-50 px-3 py-1.5 font-semibold text-brand-700 hover:bg-brand-50"
+          >
+            <Plus aria-hidden="true" className="size-4" />
+            할 일로 넣기
+          </button>
+        )}
+        </div>
       )}
     </li>
   )

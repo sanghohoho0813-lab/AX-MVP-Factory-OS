@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react'
 import {
   Archive,
   Banknote,
+  CalendarCheck2,
   CalendarClock,
   FileCheck2,
   FileSignature,
@@ -39,6 +40,7 @@ const KIND_ICON: Record<ActivityKind, LucideIcon> = {
   sales: TrendingUp,
   care: HeartHandshake,
   notice: Send,
+  appt: CalendarCheck2,
 }
 
 /** 종류별 색 — 화면 테마와 분리된 고정 분류색을 쓴다 */
@@ -58,6 +60,7 @@ const KIND_CLASS: Record<ActivityKind, string> = {
   sales: 'bg-brand-50 text-brand-700',
   care: 'bg-brand-50 text-brand-700',
   notice: 'bg-brand-50 text-brand-700',
+  appt: 'bg-brand-50 text-brand-700',
 }
 
 const PAGE = 12

@@ -1,0 +1,334 @@
+/**
+ * D-1007 약속 결과 창 — 지난 약속(미팅 · 방문 · 통화)을 그 자리에서 닫는다.
+ *
+ *  - 셋 중 하나를 고른다: 했어요 · 옮겼어요(미뤄진 것 · 당겨진 것) · 취소됐어요. 고르기 전에는 다른 칸이 나오지 않는다.
+ *  - 했어요: 들은 말(말로 적기) → 읽은 업체 사정 · 다음 약속을 보여 주고(고칠 수 있다) · 계약 전이면 영업 단계까지 저장 한 번.
+ *  - 읽은 것은 글에 있는 것만 — 없는 날짜 · 반응을 지어내지 않는다. 규칙 계산(AI 아님) · 외부 발송 0.
+ *  - 저장은 부르는 훅(useApptResult)이 한 길로 한다.
+ */
+import { useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { Modal } from '../ui/Modal'
+import { Button } from '../ui/Button'
+import { MicButton, MicCancel } from '../chat/MicButton'
+import { DictationBar } from '../chat/DictationBar'
+import { useMicInput } from '../../lib/useMicInput'
+import { NextStepFields } from './NextStepEditor'
+import { APPT_OUTCOMES, APPT_OUTCOME_LABEL, apptHeard, apptMd, apptName, apptStageOf, heardWords, type ApptInput, type ApptOutcome, type ApptRef } from '../../services/apptResult'
+import { friendlyDate, joinNextTime, relativeDay, splitNextTime, suggestsFirstMeeting } from '../../services/clientOpsNextAction'
+import { withSalesStage } from '../../services/salesPipeline'
+import { particle } from '../../lib/josa'
+import type { ClientOpsRecord } from '../../types/clientOps'
+
+const SAVE_LABEL: Record<ApptOutcome, string> = { done: '기록하기', moved: '날짜 옮기기', canceled: '취소로 적기' }
+const chip = (on: boolean) => `tap t-sub min-h-10 rounded-full border px-3 font-semibold ${on ? 'border-brand-600 text-brand-700' : 'border-slate-300 text-slate-600 hover:border-slate-400'}`
+
+export function ApptResultSheet({
+  record,
+  seen,
+  today,
+  initial = null,
+  initialTo,
+  initialWhy = '',
+  draft,
+  onDraft,
+  onSave,
+  onDetail,
+  onClose,
+}: {
+  record: ClientOpsRecord
+  /** 연 때의 약속 — 창이 열린 동안 다른 데서 바뀌어도 이 약속의 결과를 적는다(저장할 때 다시 견준다) */
+  seen: ApptRef
+  today: string
+  /** 말로 연 창은 고른 채로('방문했어' → 했어요) */
+  initial?: ApptOutcome | null
+  /** 말한 새 날짜 · 시각('목요일로 미뤄졌어') */
+  initialTo?: { date?: string; time?: string }
+  /** 그사이 약속이 바뀌어 창을 다시 그릴 때 적어 둔 까닭 */
+  initialWhy?: string
+  /** 닫았다 다시 열어도 적던 말이 남게(이 탭 안) */
+  draft: string
+  onDraft: (text: string) => void
+  /** 저장 — 됐으면 true(창을 닫는다) · 실패면 false(적은 것을 그대로 둔다) */
+  onSave: (input: ApptInput) => Promise<boolean>
+  /** 계약 전 미팅 — 받을 자료 · 관심사까지 적는 미팅 준비 화면으로(적던 말을 들고) */
+  onDetail: (round: 1 | 2 | 3, memo: string) => void
+  onClose: () => void
+}) {
+  const name = apptName(seen.text)
+  const seenTime = splitNextTime(seen.text).time
+  const late = seen.date !== '' && seen.date < today
+  const [outcome, setOutcome] = useState<ApptOutcome | null>(initial)
+  const [memo, setMemoState] = useState(draft)
+  const setMemo = (v: string) => {
+    setMemoState(v)
+    onDraft(v)
+  }
+  /** 까닭(옮겼어요 · 취소됐어요) — 들은 말과 섞이지 않게 따로 */
+  const [why, setWhy] = useState(initialWhy)
+  const [doneOn, setDoneOn] = useState(late ? seen.date : today)
+  const [otherDay, setOtherDay] = useState(false)
+  const [heardOn, setHeardOn] = useState(true)
+  // 영업 단계 — 차수를 아는 미팅이면 켜 두고, 모르면(그냥 '방문') 꺼 둔다. 창이 열린 동안 고정
+  const [stage] = useState(() => apptStageOf(record, seen.text))
+  const [move, setMove] = useState(() => stage?.sure ?? false)
+  const [busy, setBusy] = useState(false)
+
+  // 다음 약속 — 들은 말에 날짜가 있으면 저절로 펼쳐 채운다. 사람이 한 번 만지면 그대로 둔다
+  const [nextSet, setNextSet] = useState<{ on: boolean; text: string; time: string; date: string } | null>(null)
+  const [moved, setMoved] = useState(() => ({ text: name, time: initialTo?.time ?? seenTime, date: initialTo?.date ?? '' }))
+  const [toM1, setToM1] = useState(true)
+
+  const sendRef = useRef<(full: string) => void>(() => undefined)
+  const mic = useMicInput(memo, setMemo, (full) => sendRef.current(full))
+  const said = mic.liveText
+  /** 듣는 중에 창을 닫거나 다른 결과를 고르면 — 마이크를 끄고 지금까지 들은 말은 칸에 남긴다 */
+  const settleMic = () => {
+    if (!mic.listening) return
+    const kept = mic.liveText
+    mic.cancel()
+    setMemo(kept)
+  }
+  const choose = (o: ApptOutcome) => {
+    if (o !== 'done') settleMic()
+    setOutcome(o)
+  }
+  const heard = useMemo(() => (outcome === 'done' ? apptHeard(said, record, today) : { answers: [], numbers: [], next: null }), [outcome, said, record, today])
+  const words = heardWords(heard)
+  const read = heard.next ? { on: true, ...(({ base, time }) => ({ text: base, time }))(splitNextTime(heard.next.text)), date: heard.next.date } : null
+  const next = nextSet ?? read ?? { on: false, text: '', time: '', date: '' }
+  const patchNext = (p: Partial<typeof next>) => setNextSet({ ...next, ...p })
+  /** 옮긴 뒤 단계에 맞는 '자주 쓰는 말'(1차를 마쳤으면 '자료 받기 · 2차 미팅') */
+  const suggestFor = useMemo(() => (outcome === 'done' && stage?.canMove && move ? withSalesStage(record, stage.to) : record), [outcome, stage, move, record])
+  const firstMeeting = outcome !== 'moved' && next.on && suggestsFirstMeeting(suggestFor, next.text, next.date)
+
+  const nextFilled = next.on && (next.text.trim() !== '' || next.date !== '')
+  const past = (d: string) => d !== '' && d < today
+  const movedText = joinNextTime(moved.text.trim() || name, moved.time)
+  const sameMove = moved.date === seen.date && movedText === seen.text
+  const blocked = !outcome || busy || (outcome === 'moved' ? !moved.date || past(moved.date) || sameMove : past(next.on ? next.date : ''))
+  const noted = !!stage && (stage.sure || (stage.canMove && move))
+
+  const save = async (text: string) => {
+    if (!outcome || blocked) return
+    // 듣던 마지막 말이 방금 굳었으면 그 말에서 다시 읽는다(사람이 고친 다음 약속은 그대로)
+    const last = outcome === 'done' && !nextSet ? apptHeard(text, record, today).next : null
+    setBusy(true)
+    try {
+      const ok = await onSave({
+        outcome,
+        memo: outcome === 'done' ? text : why,
+        doneOn,
+        next: outcome === 'moved' ? { text: movedText, date: moved.date } : nextFilled ? { text: joinNextTime(next.text.trim() || name, next.time), date: next.date } : last,
+        heard: heardOn,
+        move: !!stage?.canMove && move,
+        toM1: firstMeeting && toM1,
+      })
+      if (ok) onClose()
+    } finally {
+      setBusy(false)
+    }
+  }
+  sendRef.current = (full) => void save(full)
+
+  // 셋 중 하나 고르기 — 화살표 키로 옮기고 Tab 은 고른 칸 하나에만 선다(반응 남기기 창과 같은 꼴)
+  const group = useRef<HTMLDivElement>(null)
+  const onArrow = (e: KeyboardEvent<HTMLDivElement>) => {
+    const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0
+    if (!step) return
+    e.preventDefault()
+    const at = outcome ? APPT_OUTCOMES.indexOf(outcome) : step > 0 ? -1 : 0
+    const to = APPT_OUTCOMES[(at + step + APPT_OUTCOMES.length) % APPT_OUTCOMES.length]
+    choose(to)
+    group.current?.querySelector<HTMLButtonElement>(`[data-outcome="${to}"]`)?.focus()
+  }
+
+  const check = (on: boolean, set: (v: boolean) => void, testId: string, text: React.ReactNode) => (
+    <label className="t-sub flex min-h-10 cursor-pointer items-center gap-2 text-slate-700">
+      <input type="checkbox" checked={on} onChange={(e) => set(e.target.checked)} data-testid={testId} className="size-5 shrink-0 accent-brand-600" />
+      <span className="min-w-0 break-keep">{text}</span>
+    </label>
+  )
+
+  return (
+    <Modal
+      open
+      size="md"
+      title={`${record.companyName} — 약속 결과`}
+      // 저장하는 동안에는 닫지 않는다 — 닫힌 뒤 저장이 실패하면 적은 말이 사라진다
+      onClose={() => {
+        if (busy) return
+        settleMic()
+        onClose()
+      }}
+      footer={
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {outcome === 'done' && stage && (
+            <button type="button" onClick={() => {
+              settleMic()
+              onDetail(stage.round, said)
+            }} disabled={busy} data-testid="appt-detail" className="tap t-sub mr-auto min-h-10 font-semibold text-slate-600 hover:text-brand-700 hover:underline">
+              받을 자료까지 자세히 적기
+            </button>
+          )}
+          <Button variant="primary" disabled={blocked} onClick={() => {
+            // 듣는 중이면 마지막 말이 굳은 뒤 저장 · 아직 아무 말도 안 했으면 마이크만 끄고 적힌 그대로
+            if (mic.listening && outcome === 'done' && said.trim() !== memo.trim()) return mic.sendNow()
+            settleMic()
+            void save(memo)
+          }} data-testid="appt-save">
+            {busy ? '저장 중…' : outcome ? SAVE_LABEL[outcome] : '기록하기'}
+          </Button>
+        </div>
+      }
+    >
+      <div className="flex flex-col gap-3" data-testid="appt-sheet">
+        <p className="t-body break-keep text-slate-800" data-testid="appt-what">
+          <strong className="font-semibold">{name}</strong>
+          {seen.date && (
+            <span className="text-slate-600">
+              {' '}
+              · {friendlyDate(seen.date)}
+              {seenTime ? ` ${seenTime}` : ''} · <span className="whitespace-nowrap">{relativeDay(seen.date, today)}</span>
+            </span>
+          )}
+        </p>
+        <div ref={group} role="radiogroup" aria-label="약속 결과" onKeyDown={onArrow} className="grid grid-cols-3 gap-1 rounded-(--radius-control) bg-slate-100 p-1">
+          {APPT_OUTCOMES.map((o, i) => (
+            <button
+              key={o}
+              type="button"
+              role="radio"
+              aria-checked={outcome === o}
+              tabIndex={outcome === o || (!outcome && i === 0) ? 0 : -1}
+              onClick={() => choose(o)}
+              data-testid="appt-outcome"
+              data-outcome={o}
+              className={`tap t-body min-h-11 rounded-(--radius-control) px-1.5 py-2 leading-snug font-semibold break-keep ${outcome === o ? 'bg-white text-slate-900 shadow-sm ring-1 ring-slate-300' : 'text-slate-600 hover:bg-white/60'}`}
+            >
+              {APPT_OUTCOME_LABEL[o]}
+            </button>
+          ))}
+        </div>
+
+        {outcome === 'done' && late && (
+          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="언제 했나요">
+            <span className="t-sub mr-1 font-semibold text-slate-700">언제 했나요?</span>
+            {[
+              { d: seen.date, label: `약속한 날 ${apptMd(seen.date)}` },
+              { d: today, label: '오늘' },
+            ].map((x) => (
+              <button
+                key={x.d}
+                type="button"
+                aria-pressed={!otherDay && doneOn === x.d}
+                onClick={() => {
+                  setOtherDay(false)
+                  setDoneOn(x.d)
+                }}
+                data-testid="appt-done-on"
+                data-date={x.d}
+                className={chip(!otherDay && doneOn === x.d)}
+              >
+                {x.label}
+              </button>
+            ))}
+            {otherDay ? (
+              <input
+                type="date"
+                value={doneOn}
+                max={today}
+                onChange={(e) => setDoneOn(e.target.value && e.target.value <= today ? e.target.value : seen.date)}
+                aria-label="실제로 한 날짜"
+                data-testid="appt-done-date"
+                className="t-sub h-10 rounded-(--radius-control) border border-slate-300 bg-white px-2 text-slate-700"
+              />
+            ) : (
+              <button type="button" onClick={() => setOtherDay(true)} data-testid="appt-done-other" className={chip(false)}>
+                다른 날
+              </button>
+            )}
+          </div>
+        )}
+
+        {outcome === 'moved' && (
+          <div className="flex flex-col gap-3" data-testid="appt-moved">
+            <NextStepFields record={record} today={today} text={moved.text} time={moved.time} date={moved.date} onText={(text) => setMoved((m) => ({ ...m, text }))} onTime={(time) => setMoved((m) => ({ ...m, time }))} onDate={(date) => setMoved((m) => ({ ...m, date }))} />
+            {past(moved.date) && <p className="t-sub text-danger-700">지난 날이에요 — 바뀐 날짜를 골라 주세요</p>}
+          </div>
+        )}
+
+        {outcome && (
+          <div className="flex flex-col gap-1">
+            <div className="flex min-h-10 items-center justify-between gap-2">
+              <label htmlFor="appt-memo" className="t-sub font-semibold text-slate-700">
+                {outcome === 'done' ? '들은 말' : '까닭'}(선택)
+              </label>
+              {outcome === 'done' && (
+                <span className="flex items-center">
+                  <MicCancel mic={mic} testId="appt-mic-cancel" />
+                  <MicButton mic={mic} testId="appt-mic" />
+                </span>
+              )}
+            </div>
+            <textarea
+              id="appt-memo"
+              value={outcome === 'done' ? said : why}
+              readOnly={outcome === 'done' && mic.listening}
+              onChange={(e) => (outcome === 'done' ? setMemo : setWhy)(e.target.value)}
+              rows={outcome === 'done' ? 3 : 1}
+              maxLength={4000}
+              placeholder={outcome === 'done' ? '예: 직원 2명 더 뽑는대요. 9월 17일 오후 2시에 다시 방문하기로' : '예: 대표님 출장'}
+              className="t-body min-h-11 w-full resize-y rounded-(--radius-control) border border-slate-300 px-3 py-2 break-keep focus:border-brand-500 focus:outline-none"
+              data-testid="appt-memo"
+            />
+            {outcome === 'done' && mic.listening && <DictationBar speaking={mic.speaking} elapsedMs={mic.elapsedMs} idleLeftMs={mic.idleLeftMs} prefix="appt" />}
+            {outcome === 'done' && (
+              <p className="t-meta break-keep text-slate-500" data-testid="appt-memo-where">
+                {noted ? '미팅 기록에 남아요 — 다음 미팅 준비 때 다시 보여요' : '내 업무 일기에 남아요 — 나만 봐요'}
+              </p>
+            )}
+          </div>
+        )}
+
+        {outcome === 'done' && words.length > 0 && check(heardOn, setHeardOn, 'appt-heard', <>업체 정보에도 적기 — <strong className="font-semibold">{words.slice(0, 4).join(' · ')}</strong>{words.length > 4 ? ` 외 ${words.length - 4}` : ''}</>)}
+        {outcome === 'done' && stage?.canMove && check(move, setMove, 'appt-move', <>영업 단계를 <strong className="font-semibold">{stage.label}</strong>{particle(stage.label, '으로/로')} 옮기기</>)}
+
+        {(outcome === 'done' || outcome === 'canceled') && (
+          <div className="flex flex-col gap-2" data-testid="appt-next">
+            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="다음 약속">
+              <span className="t-sub mr-1 font-semibold text-slate-700">다음 약속</span>
+              <button type="button" aria-pressed={!next.on} onClick={() => patchNext({ on: false })} data-testid="appt-next-off" className={chip(!next.on)}>
+                안 정함
+              </button>
+              <button type="button" aria-pressed={next.on} onClick={() => patchNext({ on: true, text: next.text || (outcome === 'canceled' ? name : ''), time: next.time || (outcome === 'canceled' ? seenTime : '') })} data-testid="appt-next-on" className={chip(next.on)}>
+                정하기
+              </button>
+            </div>
+            {/* 들은 말에서 읽은 날짜는 한 줄로 — 맞으면 그대로 저장 · 다르면 [고치기] */}
+            {read && !nextSet && (
+              <div className="flex flex-wrap items-center gap-x-2 rounded-(--radius-control) border border-slate-200 px-3 py-1" data-testid="appt-next-read">
+                <span className="t-sub min-w-0 flex-1 break-keep text-slate-800">
+                  <strong className="font-semibold">
+                    {friendlyDate(read.date)}
+                    {read.time ? ` ${read.time}` : ''}
+                  </strong>{' '}
+                  {read.text || name} <span className="text-slate-500">— 들은 말에서 읽었어요</span>
+                </span>
+                <button type="button" onClick={() => setNextSet({ ...read })} data-testid="appt-next-fix" className="tap t-sub min-h-10 font-semibold text-brand-700 hover:underline">
+                  고치기
+                </button>
+              </div>
+            )}
+            {next.on && nextSet && (
+              <>
+                <NextStepFields record={suggestFor} today={today} text={next.text} time={next.time} date={next.date} onText={(text) => patchNext({ text })} onTime={(time) => patchNext({ time })} onDate={(date) => patchNext({ date })} />
+                {past(next.date) && <p className="t-sub text-danger-700">지난 날이에요 — 다음 약속 날짜를 골라 주세요</p>}
+              </>
+            )}
+            {firstMeeting && check(toM1, setToM1, 'appt-tom1', <>영업 단계를 <strong className="font-semibold">1차 미팅 예정</strong>으로 옮기기</>)}
+          </div>
+        )}
+      </div>
+    </Modal>
+  )
+}

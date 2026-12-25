@@ -1,0 +1,141 @@
+/**
+ * D-1007 약속 결과 창을 여는 한 길 — 오늘 '업체 약속' · 업체 화면 '다음 약속' · 일정의 약속 줄이 같이 쓴다.
+ *
+ *  - 창 · 저장 함수는 누를 때 받는다(첫 화면이 무거워지지 않게).
+ *  - 저장하면 업체 기록 한 번 + (했어요면) 내 업무 일기 한 줄 · 알림 띠의 [되돌리기] 와 '방금 거 취소해 줘' 가 같은 되돌리기다.
+ *  - 대표가 팀장 화면을 볼 때는 열지 않는다(대표 이름의 기록을 팀장 작업공간에 만들지 않는다).
+ */
+import { Suspense, lazy, useCallback, useState, type ReactNode } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { useToast } from '../ui/toastContext'
+import { useViewingPilot } from '../../auth/osAccess'
+import { nowIso } from '../../lib/appClock'
+import { errorText } from '../../lib/errorText'
+import { forgetUndo, rememberUndo } from '../../services/command/lastUndo'
+import { writeDraft } from '../../services/meetingDraft'
+import { splitNextTime } from '../../services/clientOpsNextAction'
+import type { ClientOpsRecord } from '../../types/clientOps'
+import type { ApptInput, ApptOutcome, ApptRef } from '../../services/apptResult'
+
+const LEFT_TEXT = "약속은 되돌렸어요 — 업무 일기의 '했어요' 줄은 못 지웠어요. 업무 일기에서 지워 주세요"
+
+const ApptResultSheet = lazy(() => import('./ApptResultSheet').then((m) => ({ default: m.ApptResultSheet })))
+
+/** 닫았다 다시 열어도 적던 말이 남게 — 이 탭 메모리만(약속이 바뀌면 새로) */
+const drafts = new Map<string, string>()
+const draftOf = (id: string, a: ApptRef) => `${id}|${a.date}|${a.text}`
+
+export function useApptResult(o: {
+  workspaceId: string | null
+  userId: string | null
+  clients: readonly ClientOpsRecord[]
+  today: string
+  /** 저장된 업체 기록 — 그 화면의 업체 목록을 바꾼다 */
+  onClientSaved: (saved: ClientOpsRecord) => void
+  /** 업무 일기가 늘거나 줄었을 때 — 그 화면의 일기를 다시 읽는다 */
+  onJournal?: () => void
+}): {
+  enabled: boolean
+  open: (clientId: string, opts?: { outcome?: ApptOutcome; to?: { date?: string; time?: string } }) => void
+  sheet: ReactNode
+} {
+  const { workspaceId, userId, clients, today, onClientSaved, onJournal } = o
+  const { showToast } = useToast()
+  const navigate = useNavigate()
+  const enabled = useViewingPilot() === null
+  const [target, setTarget] = useState<{ record: ClientOpsRecord; seen: ApptRef; outcome: ApptOutcome | null; to?: { date?: string; time?: string }; why?: string } | null>(null)
+
+  const open = useCallback(
+    (clientId: string, opts?: { outcome?: ApptOutcome; to?: { date?: string; time?: string } }) => {
+      if (!enabled) {
+        showToast('팀장 화면을 보는 동안에는 약속 결과를 적지 않아요 — 담당자 화면에서 남겨요')
+        return
+      }
+      const record = clients.find((c) => c.id === clientId)
+      if (!record) return
+      if (!record.nextAction.trim() && !record.nextActionDueDate) {
+        showToast(`${record.companyName}에 적어 둔 약속이 없어요 — 업체 화면 '다음 약속' 에서 정할 수 있어요`)
+        return
+      }
+      setTarget({ record, seen: { text: record.nextAction, date: record.nextActionDueDate }, outcome: opts?.outcome ?? null, to: opts?.to })
+    },
+    [enabled, clients, showToast],
+  )
+
+  const save = async (t: NonNullable<typeof target>, input: ApptInput): Promise<boolean> => {
+    try {
+      const { saveApptResult } = await import('../../services/apptResult')
+      const res = await saveApptResult({ workspaceId, userId, clientId: t.record.id, seen: t.seen, input, today, at: nowIso() })
+      onClientSaved(res.record)
+      if (res.kind === 'changed') {
+        // 적던 말을 잃지 않게 창은 그대로 — 지금 약속으로 바꿔 보여 주고 사람이 다시 누른다
+        const seen = { text: res.record.nextAction, date: res.record.nextActionDueDate }
+        if (!seen.text.trim() && !seen.date) {
+          showToast('다른 곳에서 이미 정리한 약속이에요 — 적은 말은 복사해서 업무 일기에 남겨 주세요')
+          return false
+        }
+        if (input.outcome === 'done' && input.memo.trim()) drafts.set(draftOf(t.record.id, seen), input.memo)
+        // 옮길 날 · 까닭도 그대로 들고 간다
+        const to = input.outcome === 'moved' && input.next ? { date: input.next.date, time: splitNextTime(input.next.text).time } : undefined
+        setTarget({ record: res.record, seen, outcome: input.outcome, to, why: input.outcome === 'done' ? '' : input.memo })
+        showToast('약속이 그사이 바뀌었어요 — 창 맨 위의 지금 약속이 맞으면 다시 눌러 주세요')
+        return false
+      }
+      drafts.delete(draftOf(t.record.id, t.seen))
+      if (input.outcome === 'done') onJournal?.()
+      const undo = async () => {
+        const back = await res.undo()
+        onClientSaved(back.record)
+        onJournal?.()
+        return back.journalLeft
+      }
+      const again = async () => {
+        if (await undo()) showToast(LEFT_TEXT)
+      }
+      rememberUndo(`약속 결과 — ${res.done}`, again)
+      showToast(res.done, {
+        label: '되돌리기',
+        onClick: () => {
+          forgetUndo(again)
+          void undo().then(
+            (left) => showToast(left ? LEFT_TEXT : '되돌렸어요'),
+            (cause) => showToast(errorText(cause, '되돌리지 못했어요 — 업체 화면에서 고쳐 주세요')),
+          )
+        },
+      })
+      return true
+    } catch (cause) {
+      showToast(errorText(cause, '결과를 저장하지 못했어요 — 적은 말은 그대로예요. 다시 눌러 주세요'))
+      return false
+    }
+  }
+
+  const sheet = target ? (
+    <Suspense fallback={null}>
+      <ApptResultSheet
+        key={draftOf(target.record.id, target.seen)}
+        record={target.record}
+        seen={target.seen}
+        today={today}
+        initial={target.outcome}
+        initialTo={target.to}
+        initialWhy={target.why}
+        draft={drafts.get(draftOf(target.record.id, target.seen)) ?? ''}
+        onDraft={(v) => {
+          const k = draftOf(target.record.id, target.seen)
+          if (v.trim()) drafts.set(k, v)
+          else drafts.delete(k)
+        }}
+        onSave={(input) => save(target, input)}
+        onDetail={(round, memo) => {
+          if (memo.trim()) writeDraft(target.record.id, round, memo)
+          setTarget(null)
+          navigate(`/sales/meeting?client=${encodeURIComponent(target.record.id)}&round=${round}`)
+        }}
+        onClose={() => setTarget(null)}
+      />
+    </Suspense>
+  ) : null
+
+  return { enabled, open, sheet }
+}

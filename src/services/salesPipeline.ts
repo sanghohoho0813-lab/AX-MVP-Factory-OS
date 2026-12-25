@@ -179,6 +179,11 @@ export function salesStageOf(record: Pick<ClientOpsRecord, 'sales' | 'status'>):
   return contractStageOf(record.status) === 'pre' ? 'lead' : 'contracted'
 }
 
+/** 미팅을 기록하며 이 단계로 옮겨도 되나 — 뒤로는 안 옮기고 계약 완료 · 보류 · 이탈은 건드리지 않는다(미팅 준비의 기록 칸 · 약속 결과 창이 같이 쓴다) */
+export function canMoveStage(from: SalesStage, to: SalesStage): boolean {
+  return SALES_STAGE_ORDER.indexOf(to) > SALES_STAGE_ORDER.indexOf(from) && from !== 'contracted' && from !== 'hold' && from !== 'lost'
+}
+
 /**
  * 이 업체가 그 단계까지 와 본 적이 있나 (D-124) — 단계마다 보일 것만 보이게 하려고.
  * 지금 단계 · 지나온 단계 이력 · 적어 둔 미팅 기록 중 가장 멀리 간 것으로 본다.

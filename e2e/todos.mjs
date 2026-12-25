@@ -189,7 +189,9 @@ check('D-201 할 일 창: 저장하면 창이 닫힌다', (await page.getByRole(
 await page.getByText('고쳐 적은 할 일').first().click()
 await page.waitForTimeout(400)
 await page.getByLabel('할 일 내용 고치기').fill('두 번 고친 할 일')
-await page.getByLabel('할 일 기한 고치기').fill('2026-12-24')
+// 날짜를 박아 두면 그날이 지나 '밀린 할 일' 로 오늘 칸에 남는다 — 늘 30일 뒤로
+const LATER = ((d) => (d.setDate(d.getDate() + 30), `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`))(new Date())
+await page.getByLabel('할 일 기한 고치기').fill(LATER)
 // 업체도 그 자리에서 바꾼다 — 잘못 붙였다고 지우고 다시 적지 않는다
 const clientPick = page.getByLabel('할 일 업체 고치기')
 check('할 일: 업체 고르는 칸이 있다', (await clientPick.count()) === 1)
@@ -200,7 +202,7 @@ const movedDue = await page.evaluate(() =>
   JSON.parse(localStorage.getItem('axmvp.v1.ops_journal_entries') ?? '[]').find((x) => x.content === '두 번 고친 할 일'),
 )
 check('할 일: 다시 고칠 수 있다', movedDue !== undefined)
-check('할 일: 기한도 고칠 수 있다', movedDue?.dueDate === '2026-12-24', JSON.stringify(movedDue?.dueDate))
+check('할 일: 기한도 고칠 수 있다', movedDue?.dueDate === LATER, JSON.stringify(movedDue?.dueDate))
 check('할 일: 업체도 고칠 수 있다', movedDue?.clientId === 'cli_daum', JSON.stringify(movedDue?.clientId))
 // '오늘 할 일' 목록에서만 빠진다 — 오늘 적은 기록이므로 '무슨 일이 있었나요' 에는 남는다
 const todoBox = (await page.getByRole('region', { name: '오늘 할 일' }).first().innerText()) ?? ''

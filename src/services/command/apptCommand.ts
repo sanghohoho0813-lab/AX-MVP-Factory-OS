@@ -1,0 +1,132 @@
+/**
+ * D-1007 말로 약속 결과 — '○○ 방문 다녀왔어 · 미팅 끝났어 · 통화했어 · 미팅 취소됐어 · 방문 목요일로 미뤄졌어'.
+ *
+ * 말한 업체의 '다음 약속' 과 맞을 때만 약속 결과 창으로 잇는다(창은 고른 채 열리고, 저장은 사람이 누른다).
+ *  - 맞는 할 일이 있으면 예전처럼 그 할 일이 먼저다(useTodoEdit) — 없을 때만 약속으로.
+ *  - 했다는 말은 날짜가 된 약속만(앞날의 약속을 '했어요' 로 열지 않는다) · 통화했다는 말로 방문 약속을 닫지 않는다.
+ *  - 하지 말라는 말 · 안 했다는 말 · 묻는 말은 받지 않는다.
+ *  - 이름을 안 말했으면 오늘 약속이 하나뿐이고 · 다른 사람 이야기가 섞이지 않았고('세무사 만났어') · 그 시각이 지났을 때만.
+ */
+import { findClients, type NamedClient } from '../homeAsk/homeAsk'
+import { apptDue, apptPath, type ApptOpen } from '../apptDue'
+import { isCallAppt, isMeetingAppt } from '../apptKind'
+import { askish, negated } from './spoken'
+import { pastDateOf } from './writeCommand'
+
+export type ApptClient = NamedClient & { nextAction?: string; nextActionDueDate?: string }
+export interface ApptSaid {
+  clientId: string
+  open: ApptOpen
+  path: string
+  /** 업체 이름 */
+  name: string
+}
+
+const NOUN = '방문|미팅|회의|면담|상담|통화|전화|약속'
+const TAIL = '(?:어요|어|었어요?|음|네요?|습니다|다)?\\s*[.!~]*$'
+const BRISK = '(?:잘\\s*|다\\s*|방금\\s*|지금\\s*|막\\s*)?'
+const DID = new RegExp(`(?:${NOUN})(?:을|를|은|는|도)?\\s*${BRISK}(?:했|하고\\s*왔|마쳤|마치고\\s*왔|끝났|끝냈|보고\\s*왔|완료(?:했|됐|함)?)${TAIL}`)
+const WENT = new RegExp(`(?:다녀왔|갔다\\s*왔|만났|만나고\\s*왔|뵙고\\s*왔|뵀|뵈었)${TAIL}`)
+/** 만남 낱말과 '취소' 사이에는 조사 · 때 말만 — '방문 알림 취소 · 방문 완료 취소 · 미팅 준비 취소' 는 약속을 취소한 것이 아니다 */
+const CANCELED = new RegExp(
+  `(?:${NOUN})(?:\\s*(?:약속|일정|건))?\\s*(?:이|가|은|는|을|를|도)?\\s*(?:(?:갑자기|급하게|오늘|내일|당일에?|또|결국|그냥|다)\\s*)?(?:취소\\s*(?:됐|되었|됬|했|하셨|하재|하자|한대|된대|래|해|시켜)|안\\s*하기로\\s*했|펑크\\s*났|무산\\s*됐)`,
+)
+/** 결과를 적겠다는 말('방문 결과 남겨 줘') — 창만 연다(무엇을 고를지는 사람이) */
+const RESULT = new RegExp(`(?:${NOUN})(?:\\s*약속)?\\s*결과(?:를|는)?\\s*(?:좀\\s*)?(?:남겨|남길|적어|적을|기록|입력)`)
+/** 만남에 딸린 일('미팅 자료 정리 · 방문 준비') — 약속 그 자체가 아니다 */
+const SIDE = new RegExp(`(?:${NOUN})\\s*(?:자료|준비|메모|기록|정리|보고|알림|알람|장소|안내|비용|비|시간표|명단|녹음|요약|일지)`)
+const ASKING = /(\?|언제|누구|어디|뭐|무슨|몇|얼마|어떻게|왜\s|할까|될까|(?:줘|주세요|줄래)\s*[.!~]*$)/
+/** 못 만났다는 이야기 — 만남이 이루어지지 않았다('연구소 신청을 못 했대' 같은 들은 말은 아니다) */
+const NOT_MET = new RegExp(`못\\s*(?:만|뵙|뵈|뵀|보고|봤|갔)|(?:${NOUN})(?:은|는|을|를)?\\s*못\\s*(?:했|하|해|가)|안\\s*(?:계|나오|나왔|오셔|오셨|만나|만났)|헛걸음|자리에\\s*없|부재\\s*중`)
+const PUT_OFF = /미루|미뤄|미룬|미뤘|연기(?:하|됐|해|했|되)|취소|펑크|무산|바꾸(?:자|재|기로)/g
+/** 그 만남을 미루자 · 취소하자는 이야기인가 — '계약은 다음 달로 미루재' 처럼 다른 것을 미룬 말은 아니다 */
+function putOff(memo: string): boolean {
+  for (const m of memo.matchAll(PUT_OFF)) {
+    const topic = [...memo.slice(Math.max(0, m.index - 24), m.index).matchAll(/([가-힣A-Za-z0-9]+)(?:은|는|을|를)\s/g)].pop()?.[1] ?? ''
+    if (!topic || new RegExp(`${NOUN}|날짜|시간|일정|대표|사장`).test(topic)) return true
+  }
+  return false
+}
+
+/** 말한 차수('2차 미팅했어')와 적어 둔 약속의 차수가 다르면 그 약속이 아니다 */
+const nthOf = (t: string): string => /([1-9])\s*차/.exec(t)?.[1] ?? ''
+
+/** 말한 만남과 적어 둔 약속이 같은 갈래인가 — 통화는 통화끼리 · 방문 · 미팅 · 상담은 대면끼리 · 말한 낱말이 약속 글에 그대로 있으면 언제나 */
+export function apptFits(text: string, appt: string): boolean {
+  const [said, kept] = [nthOf(text), nthOf(appt)]
+  if (said && kept && said !== kept) return false
+  const nouns = text.match(new RegExp(NOUN, 'g')) ?? []
+  if (nouns.some((n) => n !== '약속' && appt.includes(n))) return true
+  const call = nouns.some((n) => n === '통화' || n === '전화')
+  if (call) return isCallAppt(appt)
+  return isMeetingAppt(appt)
+}
+
+const has = (c: ApptClient): boolean => !!(c.nextAction ?? '').trim()
+
+/** 이름 없이 한 말 — 만남 · 때 · 끝맺음 말을 다 빼고도 남는 낱말이 있으면('세무사 만났어 · 은행 다녀왔어 · 어제 미팅했어') 그 업체 이야기로 보지 않는다 */
+const PLAIN_WORDS =
+  /방문|미팅|회의|면담|상담|통화|전화|약속|일정|결과|[1-9]\s*차|오늘|방금|아까|지금|대표님|대표|사장님|담당자님?|거기|그\s*업체|그쪽|취소|안\s*하기로|펑크|무산|갑자기|급하게|당일에?|결국|완료|다녀왔|갔다\s*왔|만나고\s*왔|뵙고\s*왔|만났|뵀|뵈었|보고\s*왔|하고\s*왔|마치고\s*왔|마쳤|끝났|끝냈|했|됐|되었|하셨|났|함|하재|하자|한대|된대|시켜|남겨|남길|적어|적을|기록|입력|해|줘|주세요|게|어요|어|었|음|네요?|습니다|막|잘|다|좀|(?:을|를|은|는|이|가|도|랑|하고|께|에)(?=\s|$)|[\s.!~]/g
+const plainOnly = (t: string): boolean => t.replace(PLAIN_WORDS, '') === ''
+
+/** 어느 업체의 약속인가 — 이름을 말한 업체 하나 · 골라 둔 업체 · 아무 말이 없으면 오늘 약속이 하나뿐일 때만 그 업체 */
+function whose(t: string, clients: readonly ApptClient[], aliases: Readonly<Record<string, string>>, focusId: string | null, today: string): { c: ApptClient; named: boolean } | null {
+  const ids = findClients(t, clients, aliases)
+  if (ids.length > 1) return null
+  if (ids[0]) {
+    const c = clients.find((x) => x.id === ids[0])
+    return c ? { c, named: true } : null
+  }
+  if (focusId) {
+    const c = clients.find((x) => x.id === focusId)
+    return c ? { c, named: false } : null
+  }
+  const todays = clients.filter((c) => !c.archivedAt && has(c) && c.nextActionDueDate === today && apptFits(t, c.nextAction ?? ''))
+  return todays.length === 1 && t.length <= 20 ? { c: todays[0], named: false } : null
+}
+
+export function apptSaid(
+  text: string,
+  clients: readonly ApptClient[],
+  aliases: Readonly<Record<string, string>> = {},
+  focusId: string | null = null,
+  today = '',
+  moved?: { date?: string; time?: string },
+  /** 지금 몇 분 — 이름을 안 말한 '방문했어' 는 약속 시각이 지났을 때만(모르면 하루 끝으로 본다) */
+  nowMin = 24 * 60,
+): ApptSaid | null {
+  const t = String(text ?? '').replace(/\s+/g, ' ').trim()
+  if (t.length < 4 || t.length > 60 || !today || SIDE.test(t)) return null
+  // '취소해 줘 · 결과 남겨 줘' 는 창만 연다(저장은 사람이) — 시키는 말끝도 받는다
+  const quiet = !/(\?|언제|누구|어디|뭐|무슨|몇|얼마|어떻게|왜\s|할까|될까)/.test(t) && !negated(t) && !askish(t)
+  const cancel = !moved && quiet && CANCELED.test(t)
+  const result = !moved && !cancel && quiet && RESULT.test(t)
+  if (!moved && !cancel && !result && (ASKING.test(t) || askish(t))) return null
+  const open: ApptOpen | null = moved ? 'moved' : cancel ? 'canceled' : result ? '1' : !negated(t) && (DID.test(t) || WENT.test(t)) ? 'done' : null
+  if (!open) return null
+  const w = whose(t, clients, aliases, focusId, today)
+  if (!w || !has(w.c) || !apptFits(t, w.c.nextAction ?? '')) return null
+  const { c } = w
+  const date = c.nextActionDueDate ?? ''
+  if (!w.named && open !== 'moved' && !plainOnly(t)) return null
+  if ((open === 'done' || open === '1') && !(date !== '' && date <= today)) return null
+  if (!w.named && open === 'done' && !apptDue(date, c.nextAction ?? '', today, nowMin)) return null
+  // 옮기라는 말은 무엇을 옮길지(방문 · 미팅 …) 말했을 때만 — '○○ 목요일로 옮겨 줘' 만으로 약속을 짚지 않는다
+  if (open === 'moved' && !new RegExp(NOUN).test(t)) return null
+  return { clientId: c.id, open, path: apptPath(c.id, open, moved), name: c.companyName }
+}
+
+/**
+ * 만나고 온 말 한 마디(D-919) 속의 만남이 적어 둔 약속인가 — 그 약속을 '했어요' 로 닫을 날(말한 날 · 없으면 약속한 날).
+ * 맨 앞의 만남 말('통화했는데 …' 의 통화)만 약속과 견준다 — 뒤에 나온 만남('… 방문은 다음 주로')은 앞으로의 이야기다.
+ * 못 만났다 · 미루자 · 취소했다가 들어 있으면 닫지 않는다(말은 기록으로만 남는다).
+ */
+export function apptInMemo(memo: string, record: ApptClient, today: string): { doneOn: string } | null {
+  const date = record.nextActionDueDate ?? ''
+  if (!has(record) || !date || date > today || NOT_MET.test(memo) || putOff(memo)) return null
+  const met = new RegExp(`(?:[1-9]\\s*차\\s*)?(?:${NOUN})(?:을|를|은|는|도)?\\s*(?:했|하고\\s*[왔옴]|끝났|끝냈|마쳤|마치고|나눴|다녀)|만났|만나고|다녀\\s*왔|갔다\\s*왔|뵙고|뵀|뵈었|들렀`).exec(memo)
+  if (!met || !apptFits(met[0], record.nextAction ?? '')) return null
+  const lead = memo.slice(0, met.index)
+  const said = /오늘|방금|아까/.test(lead) ? today : (pastDateOf(lead, today)?.date ?? '')
+  return { doneOn: said && said <= today ? said : date }
+}

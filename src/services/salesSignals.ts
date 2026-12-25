@@ -11,6 +11,7 @@
 
 import { isCustomerAudience } from '../config/customerAudience'
 import type { ClientOpsRecord } from '../types/clientOps'
+import { apptPath } from './apptDue'
 import { salesStageOf } from './salesPipeline'
 import { toEngineItem } from './salesMeeting'
 import { scoreLead } from './salesEngine'
@@ -47,6 +48,7 @@ export function salesActionPath(action: string, clientId: string): string {
   // D-617 외부 구독 고객에게는 상품·제안 화면이 없다 — 견적 · 제안 일도 그 업체 화면(다음 약속 · 메모)으로
   if (/견적|업무범위|제안서|검토 상황/.test(action)) return isCustomerAudience() ? `/ops/clients/${clientId}` : `/sales/proposal?client=${clientId}`
   if (/다음 (할 일|약속) 정하기/.test(action)) return `/ops/clients/${clientId}`
+  if (action === '결과 남기기') return apptPath(clientId)
   return `/sales/meeting?client=${clientId}`
 }
 
@@ -64,7 +66,8 @@ export function salesRisks(records: ClientOpsRecord[], today: string, now: Date 
     if (r.nextActionDueDate && r.nextActionDueDate < today) {
       const d = daysSince(r.nextActionDueDate, new Date(`${today}T00:00:00`)) ?? 0
       reason = `다음 약속 ${d}일 지남`
-      action = '연락하기'
+      // D-1007 지난 약속은 결과부터 — 했는지 · 날짜가 바뀌었는지 · 취소됐는지를 그 업체의 약속 결과 창에서
+      action = '결과 남기기'
     } else if (p?.status === '제안 완료' && (touch === null || touch >= 7)) {
       reason = '제안 완료 후 7일 이상 후속 없음'
       action = '견적 · 업무범위서 보내기'

@@ -750,12 +750,14 @@ export function __forgetClientSnapshots(): void {
  * SYNC-2 저장 소식 — 다른 곳 고침과 합쳐 저장했을 때 · 같은 칸이 겹쳐 고르기가 필요할 때 · 고른 뒤 저장했을 때.
  * SYNC-6 saved — 이 업체 저장이 끝났고 뒤에 줄 선 저장이 더 없다(합쳐 저장 · 고른 뒤 저장도 마지막에 이것이 온다).
  *   업체 상세 밖 목록 화면이 이 판으로 바꿔 끼운다. 줄 서 있는 동안은 보내지 않는다 — 그 사이 화면에서 더 고친 것을 덮지 않게(D-125).
+ * D-1007 refreshed — 지금 저장된 판 위에서 고친 저장(editClient — 약속 결과 · 그 되돌리기). 업체 화면도 이 판으로 맞춘다.
  */
 export type ClientSaveNews =
   | { kind: 'merged'; record: ClientOpsRecord }
   | { kind: 'conflict'; error: ClientSaveConflictError }
   | { kind: 'resolved'; record: ClientOpsRecord }
   | { kind: 'saved'; record: ClientOpsRecord }
+  | { kind: 'refreshed'; record: ClientOpsRecord }
 const saveNewsListeners = new Set<(n: ClientSaveNews) => void>()
 export function onClientSaveNews(fn: (n: ClientSaveNews) => void): () => void {
   saveNewsListeners.add(fn)
@@ -851,31 +853,78 @@ const pendingSaves = new Map<string, number>()
 const pendingOf = (id: string) => pendingSaves.get(id) ?? 0
 
 export function saveClient(record: ClientOpsRecord): Promise<ClientOpsRecord> {
-  const prev = saveChains.get(record.id) ?? Promise.resolve()
-  pendingSaves.set(record.id, pendingOf(record.id) + 1)
+  return inSaveLane(record.id, async () => {
+    const saved = await saveClientNow(record)
+    return { saved, out: saved }
+  })
+}
+
+/** 업체마다 한 줄 — 이 줄 안에서는 같은 업체의 다른 저장이 끼어들지 않는다 */
+function inSaveLane<T>(id: string, job: () => Promise<{ saved: ClientOpsRecord | null; out: T }>): Promise<T> {
+  const prev = saveChains.get(id) ?? Promise.resolve()
+  pendingSaves.set(id, pendingOf(id) + 1)
   const run = prev
     .catch(() => undefined)
     .then(async () => {
       let saved: ClientOpsRecord | null = null
       try {
-        saved = await saveClientNow(record)
-        return saved
+        const res = await job()
+        saved = res.saved
+        return res.out
       } finally {
         // 이 저장이 끝나는 순간(부른 쪽이 결과를 받기 전) 줄에서 뺀다 — 더 줄 선 저장이 없으면 목록 화면들에 이 판을 알린다
-        const left = pendingOf(record.id) - 1
-        if (left > 0) pendingSaves.set(record.id, left)
+        const left = pendingOf(id) - 1
+        if (left > 0) pendingSaves.set(id, left)
         else {
-          pendingSaves.delete(record.id)
+          pendingSaves.delete(id)
           if (saved) announce({ kind: 'saved', record: saved })
         }
       }
     })
   const tail = run.catch(() => undefined)
-  saveChains.set(record.id, tail)
+  saveChains.set(id, tail)
   void tail.then(() => {
-    if (saveChains.get(record.id) === tail) saveChains.delete(record.id)
+    if (saveChains.get(id) === tail) saveChains.delete(id)
   })
   return run
+}
+
+/**
+ * D-1007 지금 저장된 기록을 읽어 그 위에서 고친다 — 읽기 · 고치기 · 쓰기가 업체 저장 줄 안에서 한 번에.
+ *  - 이 창의 앞 저장이 아직 도는 중이면 그 저장이 끝난 뒤에 읽는다(방금 고친 칸을 옛 값으로 덮지 않게).
+ *  - 읽고 쓰는 사이 다른 기기가 먼저 고쳤으면 새 판을 다시 읽어 edit 를 다시 부른다(세 번까지) — 그래서 칸이 겹쳐 고르는 일이 없다.
+ *  - edit 가 null 을 주면 쓰지 않고 읽은 판을 돌려준다.
+ * 저장한 판은 열려 있는 업체 화면에도 알린다(refreshed) — 그 화면이 옛 기록을 들고 있다가 되덮지 않게.
+ */
+export async function editClient(
+  workspaceId: string | null,
+  id: string,
+  edit: (fresh: ClientOpsRecord) => ClientOpsRecord | null | Promise<ClientOpsRecord | null>,
+): Promise<ClientOpsRecord> {
+  const res = await inSaveLane(id, async () => {
+    for (let attempt = 0; ; attempt += 1) {
+      const fresh = await readClientNow(workspaceId, id)
+      if (!fresh) throw new Error('업체를 찾지 못했습니다 — 지워졌거나 볼 수 없는 업체입니다.')
+      const next = await edit(fresh)
+      if (!next) return { saved: null, out: { record: fresh, wrote: false } }
+      const saved = await writeClientRow(normalizeClientOps({ ...next, updatedAt: nowIso() }), fresh.updatedAt)
+      if (saved) return { saved, out: { record: saved, wrote: true } }
+      if (attempt >= 3) throw new ClientSaveConflictError(fresh)
+    }
+  })
+  if (res.wrote) announce({ kind: 'refreshed', record: res.record })
+  return res.record
+}
+
+async function readClientNow(workspaceId: string | null, id: string): Promise<ClientOpsRecord | null> {
+  if (isLocal()) return readLocal().find((c) => c.id === id) ?? null
+  if (!workspaceId) throw new Error('선택된 작업공간이 없습니다.')
+  const { data, error } = await getSupabaseClient().from('operations_clients').select('*').eq('id', id).eq('workspace_id', workspaceId).maybeSingle()
+  if (error) throw error
+  if (!data) return null
+  const record = fromRow(data as Record<string, unknown>)
+  rememberSnapshot(record)
+  return record
 }
 
 /**
@@ -921,14 +970,13 @@ function rememberVersion(id: string, from: string, to: string): void {
   ownVersions.set(id, own)
 }
 
-async function saveClientNow(record: ClientOpsRecord, attempt = 0): Promise<ClientOpsRecord> {
-  const next = normalizeClientOps({ ...record, updatedAt: nowIso() })
+/** 한 줄 쓰기 — base 판 그대로일 때만(0줄이면 null · 로컬은 늘 쓴다) */
+async function writeClientRow(next: ClientOpsRecord, base: string): Promise<ClientOpsRecord | null> {
   if (isLocal()) {
     writeLocal(readLocal().map((item) => (item.id === next.id ? next : item)))
     return next
   }
   if (!next.workspaceId) throw new Error('선택된 작업공간이 없습니다.')
-  const base = expectedVersion(record)
   let query = getSupabaseClient()
     .from('operations_clients')
     .update({
@@ -943,7 +991,17 @@ async function saveClientNow(record: ClientOpsRecord, attempt = 0): Promise<Clie
   if (base) query = query.eq('updated_at', base)
   const { data, error } = await query.select().maybeSingle()
   if (error) throw error
-  if (!data) {
+  if (!data) return null
+  const saved = fromRow(data as Record<string, unknown>)
+  rememberVersion(saved.id, base, saved.updatedAt)
+  rememberSnapshot(saved)
+  return saved
+}
+
+async function saveClientNow(record: ClientOpsRecord, attempt = 0): Promise<ClientOpsRecord> {
+  const next = normalizeClientOps({ ...record, updatedAt: nowIso() })
+  const saved = await writeClientRow(next, isLocal() ? '' : expectedVersion(record))
+  if (!saved) {
     // 0줄 — 판이 바뀌었거나(다른 곳이 먼저 고침) 업체가 없다(지워짐 · 권한 없음)
     const { data: cur, error: readError } = await getSupabaseClient().from('operations_clients').select('*').eq('id', next.id).eq('workspace_id', next.workspaceId).maybeSingle()
     if (readError) throw readError
@@ -967,9 +1025,6 @@ async function saveClientNow(record: ClientOpsRecord, attempt = 0): Promise<Clie
     }
     throw new Error('업체를 찾지 못했습니다 — 지워졌거나 볼 수 없는 업체입니다.')
   }
-  const saved = fromRow(data as Record<string, unknown>)
-  rememberVersion(saved.id, base, saved.updatedAt)
-  rememberSnapshot(saved)
   return saved
 }
 

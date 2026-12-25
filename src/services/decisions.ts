@@ -38,6 +38,7 @@ import { conditionText, doneClaimsOf, feeStateOf, fundingFactsOf } from './feeSt
 import { withFee, withService } from './clientOpsService'
 import { withActivity } from './clientOpsActivity'
 import { addDaysLocal, friendlyDate, nextSuggestions, withNextAction } from './clientOpsNextAction'
+import { apptPath } from './apptDue'
 import { salesStageOf } from './salesPipeline'
 import { salesRecontacts, lastSalesTouch } from './salesSignals'
 import { SERVICES, allServiceMetas } from '../content/clientOpsCatalog'
@@ -86,6 +87,8 @@ export interface Decision {
   effect: DecisionEffect
   /** 더 볼 곳(업체 상세 탭 · 모듈) */
   openPath: string | null
+  /** 그 링크의 글 — 없으면 '자세히' */
+  openLabel?: string
   /** 작을수록 먼저 */
   rank: number
   /** D-160: [맞아요] 뒤 알림 글(없으면 효과 종류로 정한다) */
@@ -378,7 +381,9 @@ export function buildDecisions(record: ClientOpsRecord, today: string, notices: 
         yesLabel: '다시 잡기',
         noLabel: '그대로',
         effect: { type: 'next', text, date },
-        openPath: `/ops/clients/${record.id}`,
+        // D-1007 이미 다녀왔는데 적지 않은 약속일 수 있다 — 다시 잡기만 묻지 않고 결과를 남기는 길도
+        openPath: apptPath(record.id),
+        openLabel: '이미 했어요 · 취소됐어요',
         rank: 28,
         doneText: `다음 약속을 ${md(date)}로 다시 잡았습니다`,
       })

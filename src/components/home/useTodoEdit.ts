@@ -4,6 +4,7 @@
  * '끝났어 · 했어' 처럼 흔한 말(casual)은 맞는 할 일이 없으면 판 없이 보통 물음으로 넘긴다(onMiss).
  */
 import { useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { updateJournalEntry } from '../../services/journalService'
 import { dailyPatch, isDailyTodo, todoDoneOn, touchesDaily } from '../../services/journalKind'
 import { recordMove, todoDay } from '../../services/todoTrail'
@@ -35,6 +36,8 @@ export interface TodoEditDeps {
   clientName: (id: string) => string
   /** 흔한 말인데 맞는 할 일이 없을 때 — 보통 물음으로 */
   onMiss?: (q: string) => void
+  /** D-1007 약속 결과 창으로 옮기기 직전 — AI 비서가 그 대화에 한 장을 남긴다 */
+  onAppt?: (appt: { path: string; name: string }) => void
   onRecorded?: () => void
 }
 
@@ -55,6 +58,7 @@ function nearestOpen(entries: readonly JournalEntry[], today: string, move: bool
 
 export function useTodoEdit(deps: TodoEditDeps) {
   const { showToast } = useToast()
+  const navigate = useNavigate()
   const [state, setState] = useState<TodoEditState | null>(null)
   const depsRef = useRef(deps)
   depsRef.current = deps
@@ -131,6 +135,14 @@ export function useTodoEdit(deps: TodoEditDeps) {
     const m = matchTodoEdit(cmd, entries, today, depsRef.current.clientName, Date.parse(nowIso()))
     const ready = { ...base, busy: false }
     if (m.picked.length) return apply(ready, m.picked)
+    // D-1007 맞는 할 일이 없고 그 업체에 적어 둔 약속이면 — 약속 결과 창으로('했어요 · 바뀌었어요' 를 고른 채 · 저장은 사람이)
+    if (cmd.appt && !m.choices.length) {
+      setState(null)
+      depsRef.current.onAppt?.(cmd.appt)
+      navigate(cmd.appt.path)
+      showToast(`${cmd.appt.name} 약속 결과 — 맞으면 저장을 누르세요`)
+      return
+    }
     if (cmd.casual && !m.choices.length) {
       // '얘기했어' 처럼 할 일과 상관없는 말 — 판 없이 보통 물음으로
       setState(null)

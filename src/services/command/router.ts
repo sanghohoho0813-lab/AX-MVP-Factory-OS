@@ -19,6 +19,7 @@ import { postedAsk, type PostedAsk } from './postedRun'
 import { postMarkCommand, subEndCommand, type PostMark, type SubEnd } from './finishCommand'
 import { memoryAsk, type MemoryAsk } from './memoryAsk'
 import { recallAsk, type RecallAsk } from './recallCommand'
+import { apptSaid } from './apptCommand'
 import { metAsk, type MetAsk } from './metCommand'
 import { remindListAsk } from './remindRun'
 import type { NameFix } from './nameFix'
@@ -511,6 +512,12 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
   // 0‴′ 서류 발급처(D-825) — '사업자등록증은 어디서 떼 · 납세증명서 어디서 발급받아'(서류 이름 + 묻는 꼬리가 둘 다 있을 때만 · 업체 이름이 있어도 답은 같다)
   const where = docWhereAsk(text)
   if (where) return { kind: 'doc-where', ask: where }
+  // D-1007 약속 결과 — '○○ 방문 취소됐어 · 취소해 줘' 는 그 업체 약속 결과 창으로(창에서 사람이 저장 — 말로 지우지 않는다) · 적어 둔 약속이 없으면 아래 안내 그대로
+  //   ('○○ 방문했어 · 미뤄졌어' 는 할 일 끝내기 · 옮기기 자리에서 맞는 할 일이 먼저)
+  const apptAt = (moved?: { date?: string; time?: string }) => apptSaid(text, ctx.clients, ctx.aliases ?? {}, ctx.focusClientId ?? null, ctx.today, moved, ctx.nowMin ?? localNowMin(ctx.today))
+  const said = apptAt()
+  const apptOpen = (a: NonNullable<ReturnType<typeof apptAt>>): CommandPlan => ({ kind: 'open', path: a.path, label: `${a.name} 약속 결과`, heard: `${a.name} — 약속 결과 남기기`, toast: `${a.name} 약속 결과 — 맞으면 저장을 누르세요` })
+  if (said?.open === 'canceled' || said?.open === '1') return apptOpen(said)
   // 0″ 지우라는 말(D-777) — 말로는 지우지 않는다('방금 … 지워 줘' 는 위에서 취소로)
   const refuse = refuseAsk(text, ctx.clients, ctx.aliases ?? {})
   if (refuse) return { kind: 'refuse', cmd: refuse }
@@ -649,14 +656,21 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
     const y4 = /(?:19|20)\d{2}/.exec(YEAR_DATE.exec(text)?.[0] ?? '')?.[0]
     if (!y4 || !String((edit as { to?: string }).to ?? '').startsWith(y4)) return null
   }
-  if (edit) return { kind: 'todo-edit', cmd: edit }
+  if (edit) {
+    const appt = edit.action === 'done' ? said : edit.action === 'move' && (edit.to || edit.time) && !edit.all && !edit.recent ? apptAt({ ...(edit.to ? { date: edit.to } : {}), ...(edit.time ? { time: edit.time } : {}) }) : null
+    return { kind: 'todo-edit', cmd: appt ? { ...edit, appt: { path: appt.path, name: appt.name } } : edit }
+  }
+  if (said) return apptOpen(said)
   // D-943 말끝 없이 옮길 때만 말한 것('세무사 미팅 목요일로 · 3시 미팅 4시로 · 대성기계 방문 다음 주로') — 옮기는 말로 읽되 늘 한 번 누르게(무엇을 옮길지 낱말이 있을 때만)
   if (!edit && text.length <= 30 && BARE_MOVE.test(text) && !askish(text) && !negated(text)) {
     const e2 = todoEditCommand(`${text.replace(/[.!~]+$/, '')} 옮겨 줘`, ctx.today, ctx.clients, ctx.aliases ?? {})
     // '맨 위에 거 · 첫 번째 거' 처럼 자리를 가리킨 말은 낱말이 아니다(찾을 수 없다 — 대화가 받는다)
     const real = e2 ? e2.words.filter((w) => !/^(?:맨|위에?|아래|밑에?|첫|첫째|번째|두|세|둘째|셋째|그|이|저|거|것|건|위|앞|뒤|끝)$/.test(w)) : []
     // D-956 '안 한 거 다 내일로 · 밀린 거 다 오늘로' — 낱말이 없어도 무엇인지(밀린 · 안 끝낸 · 오늘 것) 말했으면
-    if (e2 && e2.action === 'move' && (real.length || e2.clientId || (e2.scope !== 'any' && e2.all))) return { kind: 'todo-edit', cmd: { ...e2, ask: true } }
+    if (e2 && e2.action === 'move' && (real.length || e2.clientId || (e2.scope !== 'any' && e2.all))) {
+      const appt = e2.to || e2.time ? apptAt({ ...(e2.to ? { date: e2.to } : {}), ...(e2.time ? { time: e2.time } : {}) }) : null
+      return { kind: 'todo-edit', cmd: { ...e2, ask: true, ...(appt ? { appt: { path: appt.path, name: appt.name } } : {}) } }
+    }
   }
   // 1″′ 여러 업체를 한 번에(D-822) — '고객 한꺼번에 등록하고 싶어' 가 이름이 '한꺼번에' 인 새 업체 창을 열던 것 · 엑셀 목록 붙여넣기 창으로
   if (!named.length && bulkAsk(text) && !negated(text)) return { kind: 'open', path: '/ops/clients?bulk=1', label: '여러 업체 한 번에 등록', heard: '여러 업체 한 번에 등록', toast: '여러 업체 등록 창을 열었어요 — 엑셀에서 목록을 복사해 붙여넣으세요' }

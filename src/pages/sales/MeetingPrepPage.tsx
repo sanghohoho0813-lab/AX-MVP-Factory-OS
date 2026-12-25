@@ -43,7 +43,9 @@ import { registerFromCretop } from '../../services/salesIntake'
 import { companyKey } from '../../services/salesCretop'
 import { requestedDocsStatus, withSalesPath } from '../../services/salesJourney'
 import { listClients, saveClient } from '../../services/clientOpsService'
-import { CLOSING_ROUNDS, closingRoundOf, salesStageLabelOf, salesStageOf, stageReached, withClosingRound, withSalesStage } from '../../services/salesPipeline'
+import { readDraft, writeDraft } from '../../services/meetingDraft'
+import { closesByMeeting } from '../../services/apptKind'
+import { CLOSING_ROUNDS, canMoveStage, closingRoundOf, salesStageLabelOf, salesStageOf, stageReached, withClosingRound, withSalesStage } from '../../services/salesPipeline'
 import { SALES_INTERESTS } from '../../content/salesCatalog'
 import {
   factSalesDefaults,
@@ -242,27 +244,6 @@ function ProfileEditor({ record, onSave }: { record: ClientOpsRecord; onSave: (n
 /* 미팅 기록                                                             */
 /* ------------------------------------------------------------------ */
 
-/**
- * 적던 미팅 메모 — 차수 · 고객을 바꾸거나 새로고침해도 이 탭에 남는다(D-120). 저장되면 지운다.
- * sessionStorage 라 이 브라우저 탭 안에서만 산다(다른 사람 · 다른 기기로 가지 않는다).
- */
-const draftKey = (id: string, round: number) => `axmvp.meetingDraft.${id}.${round}`
-function readDraft(id: string, round: number): string {
-  try {
-    return sessionStorage.getItem(draftKey(id, round)) ?? ''
-  } catch {
-    return ''
-  }
-}
-function writeDraft(id: string, round: number, text: string) {
-  try {
-    if (text.trim() === '') sessionStorage.removeItem(draftKey(id, round))
-    else sessionStorage.setItem(draftKey(id, round), text)
-  } catch {
-    /* 저장 공간이 없어도 화면은 돈다 */
-  }
-}
-
 /** 미팅에서 받기로 한 자료 → 보낼 카톡 한 덩어리 */
 function docRequestText(record: ClientOpsRecord, docs: string[], withGreeting = true): string {
   const who = record.representativeName || record.contactName || record.companyName
@@ -321,7 +302,7 @@ function MeetingRecorder({ record, round, today, onSave, onNextRound, onPinRound
   // D-171: 클로징은 3차가 아닐 수도 — 고른 차수(3 · 4 · 5)로 부른다
   const roundNo = round === 3 ? closingRoundOf(record) : round
   const targetLabel = target === 'closing' ? `${closingRoundOf(record)}차 클로징` : SALES_STAGE_LABEL[target]
-  const canMove = SALES_STAGE_ORDER.indexOf(target) > SALES_STAGE_ORDER.indexOf(stage) && stage !== 'contracted' && stage !== 'hold' && stage !== 'lost'
+  const canMove = canMoveStage(stage, target)
   const [text, setTextState] = useState(() => readDraft(record.id, round))
   const setText = (v: string) => {
     setTextState(v)
@@ -359,6 +340,8 @@ function MeetingRecorder({ record, round, today, onSave, onNextRound, onPinRound
   const save = async () => {
     if (!result || saving) return
     let rec = withMeetingNote(record, { round, roundNo, text, analysis: result, nextAction: next, nextActionDueDate: due, ...(round === 1 ? { interests } : {}) })
+    // D-1007 다음 약속을 비우고 저장해도 방금 기록한 그 미팅이 'n일 지남' 으로 남지 않게(다른 차수의 약속은 그대로)
+    if (!next.trim() && closesByMeeting(record, roundNo, today)) rec = { ...rec, nextAction: '', nextActionDueDate: '' }
     if (slots.length > 0) rec = withDocSlots(rec, slots)
     if (canMove && move) rec = withSalesStage(rec, target)
     setSaving(true)
@@ -923,7 +906,7 @@ function MeetingContent({ workspaceId }: { workspaceId: string | null }) {
                     {record.sales?.meetings?.map((m) => (
                       <li key={m.id} className="rounded-(--radius-control) border border-slate-200 bg-white p-3">
                         <p className="t-meta text-slate-500">
-                          {localDateOf(m.at)} · {m.roundNo ?? m.round}차 · {m.reaction}
+                          {[localDateOf(m.at), `${m.roundNo ?? m.round}차`, m.reaction].filter(Boolean).join(' · ')}
                         </p>
                         <p className="t-sub mt-1 break-keep whitespace-pre-line text-slate-700">{m.text}</p>
                         {m.issues.length > 0 && <div className="mt-1.5"><PillList items={m.issues} /></div>}

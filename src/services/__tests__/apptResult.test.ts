@@ -1,0 +1,260 @@
+/**
+ * D-1007 약속 결과 남기기 — 규칙(때 · 단계 · 읽은 말 · 기록) · 저장 한 길(두 번 눌러도 한 번 · 바뀌면 저장 안 함 · 실패하면 일기 거둠 · 되돌리기) · 말로 하는 길.
+ */
+import { apptDue, apptPath, tidyTime } from '../apptDue'
+import { apptHeard, apptStageOf, heardWords, saveApptResult, undoAppt, withApptResult, type ApptInput } from '../apptResult'
+import { closesByMeeting, isMeetingAppt } from '../apptKind'
+import { wrapResult } from '../command/askCommand'
+import { apptInMemo, apptSaid, type ApptClient } from '../command/apptCommand'
+import { planCommand } from '../command/router'
+import { recallAsk, recallResult } from '../command/recallCommand'
+import { metResult } from '../command/metCommand'
+import { withSalesStage } from '../salesPipeline'
+import { listClients, normalizeClientOps, onClientSaveNews, saveClient } from '../clientOpsService'
+import { listJournal } from '../journalService'
+import { salesRisks, salesActionPath, lastSalesTouch } from '../salesSignals'
+import { buildDecisions } from '../decisions'
+import { STORAGE_KEYS, writeJson } from '../../storage/localStore'
+import type { ClientOpsRecord } from '../../types/clientOps'
+
+// 업체 기록만 저장이 막힌 때(저장 공간 가득 참 흉내) — 업무 일기는 그대로 저장된다
+let failClient = false
+const realStringify = JSON.stringify.bind(JSON)
+JSON.stringify = ((v: unknown, ...r: []) => {
+  if (failClient && Array.isArray(v) && v[0] && typeof v[0] === 'object' && 'companyName' in v[0]) throw new Error('저장 공간이 없습니다')
+  return realStringify(v, ...r)
+}) as typeof JSON.stringify
+
+let passed = 0
+let failed = 0
+function check(name: string, ok: boolean, detail?: unknown) {
+  if (ok) {
+    passed++
+    console.log(`PASS  ${name}`)
+  } else {
+    failed++
+    console.log(`FAIL  ${name}${detail === undefined ? '' : ' — ' + JSON.stringify(detail)?.slice(0, 700)}`)
+  }
+}
+
+const T = '2026-09-05'
+const AT = '2026-09-05T01:00:00.000Z'
+const mk = (id: string, name: string, p: Record<string, unknown>) =>
+  normalizeClientOps({ id, companyName: name, status: 'active', services: {}, documents: {}, fees: [], updatedAt: AT, createdAt: AT, archivedAt: null, ...p } as never) as ClientOpsRecord
+const visit = mk('c1', '우일산업', { status: 'active', nextAction: '중간 점검 방문 · 오후 2시', nextActionDueDate: '2026-09-03', employeeCount: '10' })
+const lead = (p: Record<string, unknown> = {}, stage = 'm1sched') =>
+  mk('p1', '미래바이오랩', { status: 'waiting', nextAction: '1차 미팅 · 오전 10시', nextActionDueDate: '2026-09-04', sales: { stage, source: '소개', referrer: '', interests: [], concern: '', expectedFee: null, history: [], movedAt: AT }, ...p })
+const input = (p: Partial<ApptInput>): ApptInput => ({ outcome: 'done', memo: '', next: null, heard: true, move: false, ...p })
+
+// ------------- 때 -------------
+check('AR-01 결과를 물을 때 — 지난 날 · 오늘 시각 지남 · 오늘 시각 없음 · 아직 · 날짜 없음',
+  apptDue('2026-09-03', '방문', T, 600) === 'late' && apptDue(T, '미팅 · 오전 9시', T, 550) === 'now' && apptDue(T, '미팅', T, 550) === 'today' &&
+  apptDue(T, '미팅 · 오후 2시', T, 550) === null && apptDue('2026-09-06', '미팅', T, 550) === null && apptDue('', '미팅', T, 550) === null)
+
+// ------------- 단계 -------------
+{
+  const a = apptStageOf(lead(), '1차 미팅 · 오전 10시')
+  check('AR-02 1차 미팅 예정 업체의 1차 미팅 → 한 단계 앞으로 · 확실', a?.round === 1 && a.canMove && a.sure, a)
+  check('AR-03 계약한 업체의 방문은 단계 없음 · 혼자 하는 일(미팅 준비 · 견적서 보내기)도 없음', apptStageOf(visit, visit.nextAction) === null && apptStageOf(lead(), '미팅 준비') === null && apptStageOf(lead(), '견적서 보내기') === null)
+  const v = apptStageOf(lead({}, 'lead'), '방문 · 오후 2시')
+  check('AR-04 차수를 모르는 방문은 확실하지 않음(체크 꺼 둠)', v !== null && v.sure === false, v)
+  check('AR-05 이미 지난 단계로는 안 옮김', apptStageOf(lead({}, 'closing'), '1차 미팅')?.canMove === false)
+  check('AR-06 보류 · 이탈한 업체는 없음', apptStageOf(lead({}, 'hold'), '1차 미팅') === null && apptStageOf(lead({}, 'lost'), '1차 미팅') === null)
+}
+
+// ------------- 읽은 말 -------------
+{
+  const h = apptHeard('직원 32명으로 늘었고 청년 2명 뽑는대요. 9월 17일 오후 2시에 2차 미팅 하기로 했어요', visit, T)
+  check('AR-07 들은 말 → 숫자 · 사정 · 다음 약속(날짜)', h.next?.date === '2026-09-17' && h.numbers.length + h.answers.length > 0, h)
+  check('AR-08 읽은 낱말 한 줄', heardWords(h).some((w) => /32명/.test(w)), heardWords(h))
+  check('AR-09 다녀온 날 이야기는 다음 약속이 아니다', apptHeard('9월 3일에 방문해서 봤어요', visit, T).next === null && apptHeard('오늘 다녀왔어요', visit, T).next === null)
+}
+
+// ------------- 기록 -------------
+{
+  const p = withApptResult(visit, input({ memo: '대표님 만족하심' }), { today: T, at: AT })
+  check('AR-10 방문 했어요 → 약속 비움 · 활동 기록 한 줄 · 일기에 들은 말 · 만난 날', p.next.nextAction === '' && p.next.nextActionDueDate === '' && p.journal?.entryDate === '2026-09-03' && /대표님 만족하심/.test(p.journal.content) && p.next.activity[0].text.includes('9/3 중간 점검 방문') , { a: p.next.activity[0], j: p.journal })
+  const q = withApptResult(lead(), input({ memo: '가지급금 정리 필요', move: true, next: { text: '2차 미팅 · 오후 2시', date: '2026-09-17' } }), { today: T, at: AT })
+  check('AR-11 1차 미팅 했어요 → 미팅 기록 한 줄(만난 날) · 단계 앞으로 · 다음 약속 · 일기에는 들은 말을 두 번 적지 않음',
+    q.next.sales?.meetings?.length === 1 && q.next.sales.meetings[0].text === '가지급금 정리 필요' && q.next.sales.meetings[0].at.startsWith('2026-09-04') && q.next.sales.stage !== 'm1sched' && q.next.nextActionDueDate === '2026-09-17' && !!q.journal && !q.journal.content.includes('가지급금'), { s: q.next.sales, j: q.journal })
+  check('AR-12 받을 자료를 지어내지 않는다', (q.next.sales?.meetings?.[0].nextDocs ?? []).length === 0)
+  const m = withApptResult(visit, input({ outcome: 'moved', memo: '대표님 출장', next: { text: '중간 점검 방문 · 오후 3시', date: '2026-09-10' } }), { today: T, at: AT })
+  check('AR-13 날짜 바뀜 → 날짜 · 시각만 · 일기 0 · 단계 그대로', m.next.nextAction === '중간 점검 방문 · 오후 3시' && m.next.nextActionDueDate === '2026-09-10' && m.journal === null && m.next.activity[0].text.includes('대표님 출장'))
+  const c = withApptResult(lead(), input({ outcome: 'canceled' }), { today: T, at: AT })
+  check('AR-14 취소 → 약속 비움 · 단계 그대로 · 일기 0', c.next.nextAction === '' && c.next.sales?.stage === 'm1sched' && c.journal === null)
+  check('AR-15 바뀜 · 취소는 만난 것으로 치지 않는다(마지막 접촉 그대로)', lastSalesTouch(c.next) === lastSalesTouch(lead()) || !String(lastSalesTouch(c.next)).startsWith('2026-09-05'), { a: lastSalesTouch(c.next), b: lastSalesTouch(lead()) })
+  const off = withApptResult(visit, input({ memo: '직원 32명으로 늘었대요', heard: false }), { today: T, at: AT })
+  const on = withApptResult(visit, input({ memo: '직원 32명으로 늘었대요' }), { today: T, at: AT })
+  check('AR-16 업체 정보에도 적기를 끄면 그대로 · 켜면 바뀜', off.next.employeeCount === visit.employeeCount && on.next.employeeCount !== visit.employeeCount, { off: off.next.employeeCount, on: on.next.employeeCount })
+  check('AR-17 앞날을 만난 날로 받지 않는다', withApptResult(visit, input({ doneOn: '2026-09-20' }), { today: T, at: AT }).journal?.entryDate === '2026-09-03')
+}
+
+// ------------- 저장 -------------
+writeJson(STORAGE_KEYS.operationsClients, [visit, lead()])
+const get = async (id: string) => (await listClients(null)).find((c) => c.id === id) as ClientOpsRecord
+{
+  const seen = { text: visit.nextAction, date: visit.nextActionDueDate }
+  const args = { workspaceId: null, userId: null, clientId: 'c1', seen, input: input({ memo: '직원 32명으로 늘었대요', next: { text: '전화', date: '2026-09-12' } }), today: T, at: AT }
+  const [a, b] = await Promise.all([saveApptResult(args), saveApptResult(args)])
+  const js = (await listJournal(null)).filter((e) => e.clientId === 'c1')
+  check('AR-18 빠르게 두 번 저장해도 한 번 — 둘째는 바뀜 · 일기 한 줄', a.kind === 'saved' && b.kind === 'changed' && js.length === 1, { a: a.kind, b: b.kind, n: js.length })
+  const now = await get('c1')
+  check('AR-19 저장된 것 — 다음 약속 · 직원 수', now.nextAction === '전화' && now.nextActionDueDate === '2026-09-12' && /32/.test(now.employeeCount), { n: now.nextAction, e: now.employeeCount })
+  // 그 사이 다른 칸을 고침 → 되돌려도 그 칸은 남는다
+  await saveClient({ ...now, notes: '다른 데서 적은 메모' })
+  if (a.kind === 'saved') await a.undo()
+  const back = await get('c1')
+  check('AR-20 되돌리기 — 약속 · 직원 수 그 전으로 · 일기 지움 · 다른 데서 고친 메모는 그대로', back.nextAction === visit.nextAction && back.nextActionDueDate === visit.nextActionDueDate && back.employeeCount === visit.employeeCount && back.notes === '다른 데서 적은 메모' && (await listJournal(null)).filter((e) => e.clientId === 'c1').length === 0, { n: back.nextAction, e: back.employeeCount, m: back.notes })
+}
+{
+  const seen = { text: visit.nextAction, date: visit.nextActionDueDate }
+  failClient = true
+  let err = ''
+  await saveApptResult({ workspaceId: null, userId: null, clientId: 'c1', seen, input: input({ memo: '메모' }), today: T, at: AT }).catch((e: unknown) => (err = String(e)))
+  failClient = false
+  check('AR-21 업체 기록을 못 고치면 일기도 거둔다 · 약속 그대로', err !== '' && (await listJournal(null)).filter((e) => e.clientId === 'c1').length === 0 && (await get('c1')).nextAction === visit.nextAction, { err })
+  await saveClient({ ...(await get('c1')), nextActionDueDate: '2026-09-09' })
+  const r = await saveApptResult({ workspaceId: null, userId: null, clientId: 'c1', seen, input: input({}), today: T, at: AT })
+  check('AR-22 다른 기기에서 약속을 먼저 옮겼으면 저장하지 않는다', r.kind === 'changed' && r.record.nextActionDueDate === '2026-09-09' && (await listJournal(null)).filter((e) => e.clientId === 'c1').length === 0)
+}
+{
+  const prev = lead()
+  const p = withApptResult(prev, input({ memo: '가지급금 정리 필요', move: true }), { today: T, at: AT })
+  const edited = { ...p.next, nextAction: '내가 새로 적은 약속', nextActionDueDate: '2026-09-20' }
+  const u = await undoAppt(edited, prev, p.next)
+  check('AR-23 되돌리기 — 그 사이 새로 적은 약속은 덮지 않는다 · 단계 · 미팅 기록은 되돌림', u.nextAction === '내가 새로 적은 약속' && u.nextActionDueDate === '2026-09-20' && u.sales?.stage === 'm1sched' && (u.sales.meetings ?? []).length === 0, u.sales)
+}
+
+{
+  // 단계 · 미팅 기록을 바꾼 뒤 — 다른 영업 칸 · 다른 숫자를 고쳤어도 이 저장이 한 것은 모두 되돌아온다(반만 되돌리지 않는다)
+  const prev = lead()
+  const p = withApptResult(prev, input({ memo: '직원 32명으로 늘었대요', move: true }), { today: T, at: AT })
+  const later = { ...p.next, companyPhone: '02-000-0000', sales: { ...p.next.sales!, referrer: '김 이사', expectedFee: 3_000_000 } }
+  const u = undoAppt(later, prev, p.next)
+  check('AR-30 되돌리기 — 그 뒤 소개한 사람 · 수수료 · 전화를 고쳤어도 단계 · 미팅 기록 · 약속은 돌아오고 고친 칸은 남는다',
+    u.nextAction === prev.nextAction && u.sales?.stage === 'm1sched' && (u.sales.meetings ?? []).length === 0 && u.sales.history.length === prev.sales!.history.length && u.sales.referrer === '김 이사' && u.sales.expectedFee === 3_000_000 && u.companyPhone === '02-000-0000' && u.employeeCount === prev.employeeCount, u.sales)
+  const moved2 = withSalesStage(p.next, 'm2', '2026-09-05T05:00:00.000Z')
+  const v = undoAppt(moved2, prev, p.next)
+  check('AR-31 되돌리기 — 그 뒤에 단계를 또 옮겼으면 단계는 그대로 두고 미팅 기록 · 약속만', v.sales?.stage === 'm2' && (v.sales.meetings ?? []).length === 0 && v.nextAction === prev.nextAction, v.sales)
+}
+{
+  // 앞 저장이 아직 도는 중에 결과를 저장 — 방금 고친 칸이 사라지지 않는다 · 소식이 업체 화면까지 간다
+  await saveClient({ ...(await get('c1')), nextAction: visit.nextAction, nextActionDueDate: visit.nextActionDueDate })
+  const seen = { text: visit.nextAction, date: visit.nextActionDueDate }
+  const news: string[] = []
+  const off = onClientSaveNews((n) => news.push(n.kind))
+  const before = await get('c1')
+  const first = saveClient({ ...before, companyPhone: '02-111-2222' })
+  const r = await saveApptResult({ workspaceId: null, userId: null, clientId: 'c1', seen, input: input({}), today: T, at: AT })
+  await first
+  const now = await get('c1')
+  check('AR-32 앞 저장이 도는 중이어도 그 칸이 남는다 · 열린 업체 화면에도 알린다', r.kind === 'saved' && now.companyPhone === '02-111-2222' && now.nextAction === '' && news.includes('refreshed'), { p: now.companyPhone, news })
+  news.length = 0
+  if (r.kind === 'saved') {
+    const u = await r.undo()
+    check('AR-33 되돌리기도 알린다 · 일기까지 지움', news.includes('refreshed') && u.journalLeft === false && u.record.nextAction === visit.nextAction && u.record.companyPhone === '02-111-2222', { news, u: u.record.nextAction })
+  }
+  off()
+}
+
+// ------------- 말로 -------------
+{
+  const cs = [visit, lead(), mk('c3', '한솔테크', { status: 'active', nextAction: '대표님 통화 · 오전 11시', nextActionDueDate: '2026-09-05' }), mk('c4', '다움에너지', { status: 'active', nextAction: '3분기 점검 방문', nextActionDueDate: '2026-09-20' })]
+  const say = (t: string, f: string | null = null) => apptSaid(t, cs, {}, f, T)
+  check('AV-01 우일산업 방문 다녀왔어 → 했어요 창', say('우일산업 방문 다녀왔어')?.path === apptPath('c1', 'done'))
+  check('AV-02 미래바이오랩 미팅 끝났어 · 만났어', say('미래바이오랩 미팅 끝났어')?.open === 'done' && say('미래바이오랩 대표님 만났어요')?.open === 'done')
+  check('AV-03 통화했다는 말로 방문 약속을 닫지 않는다 · 통화 약속은 통화로', say('우일산업 통화했어') === null && say('한솔테크 통화했어')?.open === 'done')
+  check('AV-04 앞날의 약속은 했어요로 열지 않는다', say('다움에너지 방문했어') === null)
+  check('AV-05 취소됐어 → 취소 창 · 계약 취소는 아니다 · 상담 신청 취소도 아니다', say('다움에너지 방문 취소됐어')?.open === 'canceled' && say('다움에너지 계약 취소됐어') === null && say('다움에너지 상담 신청 취소됐어') === null)
+  check('AV-06 안 했다 · 묻는 말 · 시키는 말은 받지 않는다', say('우일산업 방문 안 했어') === null && say('우일산업 방문했어?') === null && say('우일산업 방문 언제 했어') === null && say('우일산업 방문 메모해 줘') === null)
+  check('AV-07 이름을 안 말해도 오늘 약속이 하나뿐이면 그 업체', say('통화했어')?.clientId === 'c3' && say('방문했어') === null)
+  check('AV-07b 이름 없이 다른 사람 · 다른 날 이야기는 그 업체로 끌고 가지 않는다', ['세무사랑 통화했어', '세무사 통화했어', '은행 전화했어', '어제 통화했어', '거래처 통화 끝났어', '세무사 통화 취소됐어'].every((t) => say(t) === null), ['세무사랑 통화했어', '세무사 통화했어', '은행 전화했어', '어제 통화했어', '거래처 통화 끝났어', '세무사 통화 취소됐어'].map((t) => [t, say(t)?.name]))
+  {
+    const at4 = [{ id: 'z', companyName: '미래바이오랩', nextAction: '1차 미팅 · 오후 4시', nextActionDueDate: T }]
+    const s4 = (t: string, m: number) => apptSaid(t, at4, {}, null, T, undefined, m)
+    check('AV-07c 이름 없는 했어요는 그 시각이 지난 뒤에만 · 이름을 말하면 오늘 것은 언제나 · 취소는 시각 전에도', s4('미팅했어', 9 * 60) === null && s4('미팅했어', 17 * 60)?.open === 'done' && s4('미래바이오랩 미팅했어', 9 * 60)?.open === 'done' && s4('미팅 취소됐어', 9 * 60)?.open === 'canceled')
+    check('AV-07d 차수가 다르면 그 약속이 아니다', s4('미래바이오랩 2차 미팅했어', 17 * 60) === null && s4('미래바이오랩 1차 미팅했어', 17 * 60)?.open === 'done')
+  }
+  check('AV-08 고른 업체가 있으면 그 업체', say('방문 다녀왔어', 'c1')?.clientId === 'c1')
+  const ctx = { today: T, clients: cs }
+  const p1 = planCommand('우일산업 방문 다녀왔어', ctx as never)
+  check('AV-09 길잡이 — 맞는 할 일이 먼저 · 없으면 약속으로(붙임)', p1?.kind === 'todo-edit' ? p1.cmd.appt?.path === apptPath('c1', 'done') : p1?.kind === 'open' && p1.path === apptPath('c1', 'done'), p1)
+  const p2 = planCommand('우일산업 방문 9월 10일로 미뤄졌어', ctx as never)
+  check('AV-10 날짜가 바뀐 소식 → 그 날짜를 채운 창', p2?.kind === 'todo-edit' && p2.cmd.appt?.path === apptPath('c1', 'moved', { date: '2026-09-10' }), p2)
+  const p3 = planCommand('다움에너지 방문 취소됐어', ctx as never)
+  check('AV-11 취소 소식 → 바로 창', p3?.kind === 'open' && p3.path === apptPath('c4', 'canceled'), p3)
+  const p4 = planCommand('우일산업 방문했는데 직원 32명으로 늘었대', ctx as never)
+  check('AV-11b 취소하지 마 · 취소할까 · 적어 둔 약속이 없는 업체의 취소는 창을 열지 않는다', planCommand('다움에너지 방문 취소하지 마', ctx as never)?.kind !== 'open' && say('다움에너지 방문 취소할까') === null && say('다움에너지 방문 취소해 줘')?.open === 'canceled' && apptSaid('다움에너지 방문 취소해 줘', [mk('c4', '다움에너지', { status: 'active', nextAction: '', nextActionDueDate: '' })], {}, null, T) === null)
+  check('AV-12 만나고 온 말 → 기록 판(그 약속도 같이)', p4?.kind === 'paste-note' ? p4.cmd.met === true : p4?.kind === 'paste' && p4.cmd.note?.met === true, p4)
+  check('AV-13 약속 이야기인지 — 말한 날 · 약속한 날', apptInMemo('어제 우일산업 방문했는데 직원 늘었대', visit, T)?.doneOn === '2026-09-04' && apptInMemo('우일산업 방문했는데 늘었대', visit, T)?.doneOn === '2026-09-03' && apptInMemo('우일산업 통화했는데 늘었대', visit, T) === null)
+  {
+    const m = (t: string, r: ApptClient = visit) => apptInMemo(t, r, T)
+    const first = { id: 'z', companyName: '미래바이오랩', nextAction: '1차 미팅', nextActionDueDate: '2026-09-04' }
+    const nope = [
+      ['미래바이오랩 통화했는데 미팅은 다음 주로 미루재 직원 20명이래', first],
+      ['우일산업 통화했는데 다음 주에 방문하기로 했어', visit],
+      ['우일산업 통화했는데 9월 3일 방문은 못 해서 다음 주로 미루기로 했어', visit],
+      ['우일산업 방문했는데 대표님이 안 계셔서 못 만났어 다음에 다시 가기로 했어', visit],
+      ['미래바이오랩 2차 미팅했는데 직원 20명이래', first],
+    ] as const
+    check('AV-13b 통화만 했다 · 못 만났다 · 미루자는 말로 적어 둔 약속을 닫지 않는다', nope.every(([t, r]) => m(t, r) === null), nope.map(([t, r]) => [t, m(t, r)]))
+    const yes = [
+      ['우일산업 방문했는데 연구소 신청을 아직 못 했대', visit],
+      ['우일산업 방문했는데 계약은 다음 달로 미루재', visit],
+      ['우일산업 다녀왔는데 직원 32명이래', visit],
+      ['미래바이오랩 1차 미팅했는데 가지급금이 3억이래', first],
+    ] as const
+    check('AV-13c 만난 것이 분명하면 닫는다(다른 것을 못 했다 · 미룬다는 들은 말은 상관없다)', yes.every(([t, r]) => m(t, r) !== null), yes.map(([t, r]) => [t, m(t, r)]))
+  }
+  {
+    // 이미 되던 말은 그대로 — 약속이 적혀 있는 업체라도
+    const kind = (t: string) => planCommand(t, ctx as never)
+    const same = ['우일산업 방문 알림 취소해 줘', '우일산업 방문 완료 취소해 줘', '우일산업 미팅 준비 취소해 줘', '우일산업 상담 메모 취소해 줘', '세무사 상담 취소했어']
+    check('AV-16 알림 · 완료 · 준비 · 메모 취소 · 남의 상담 취소는 약속 취소 창이 아니다', same.every((t) => { const p = kind(t); return !(p?.kind === 'open' && p.path.includes('appt=')) }), same.map((t) => [t, kind(t)?.kind]))
+    const canceled = ['우일산업 방문 취소됐어', '우일산업 방문 갑자기 취소됐대', '우일산업 방문 일정 취소됐어요', '우일산업 방문이 취소됐어', '우일산업 방문 취소해 줘']
+    check('AV-17 약속을 취소했다는 말은 취소 창', canceled.every((t) => { const p = kind(t); return p?.kind === 'open' && p.path === apptPath('c1', 'canceled') }), canceled.map((t) => [t, kind(t)]))
+    const res = kind('우일산업 방문 결과 남겨 줘')
+    check('AV-18 방문 결과 남겨 줘 → 고르지 않은 채 창', res?.kind === 'open' && res.path === apptPath('c1', '1'), res)
+    check('AV-19 방문 완료했어 · 완료 → 했어요 창', say('우일산업 방문 완료했어')?.open === 'done' && say('우일산업 방문 완료')?.open === 'done')
+    const side = kind('우일산업 방문 자료 정리 목요일로 옮겨 줘')
+    check('AV-20 딸린 일(자료 정리)을 옮기는 말에 약속을 붙이지 않는다', side?.kind === 'todo-edit' && !side.cmd.appt, side)
+  }
+  check('AV-14 방금 거 취소해 줘 · 할 일 옮기기는 예전 그대로', planCommand('방금 거 취소해 줘', ctx as never)?.kind !== 'open' && !(planCommand('잔금 청구 금요일로 옮겨 줘', ctx as never) as { cmd?: { appt?: unknown } })?.cmd?.appt)
+  // 기록에서 찾기 — 미팅 기록 글
+  const met = withApptResult(lead(), input({ memo: '골프를 좋아하신다고 함', move: true }), { today: T, at: AT }).next
+  const ra = recallAsk('기록에서 골프 찾아 줘', [met]) ?? recallAsk('골프 얘기 나온 업체 어디였지', [met])
+  const rr = ra ? recallResult(ra, [met], [], [], T) : null
+  {
+    const line = (content: string) => ({ id: 'j1', workspaceId: null, userId: null, entryType: 'note', entryDate: '2026-09-03', content, clientId: 'c1', serviceKey: 'appt:done', completed: false, completedAt: null, dueDate: null, createdAt: AT, updatedAt: AT }) as never
+    const ask = { kind: 'met', focus: 'meet', span: 'day', day: '2026-09-03', dayWord: '9월 3일', count: false } as never
+    const r1 = metResult(ask, [visit], [line('중간 점검 방문 — 했어요\n연구소 준비 중이고 채용 예정이래요')], T)
+    const r2 = metResult({ ...(ask as object), focus: 'call' } as never, [visit], [line('중간 점검 방문 — 했어요\n세무사와 통화하기로')], T)
+    check('AV-21 들은 말에 예정 · 준비가 있어도 만난 업체에 나온다 · 들은 말의 통화는 통화가 아니다', r1.rows.length === 1 && r2.rows.length === 0, { r1, r2 })
+  }
+  check('AV-15 미팅 기록에만 적힌 말도 기록에서 찾기에 나온다', !!rr && JSON.stringify(rr.rows).includes('골프'), { ra, rr })
+}
+
+// ------------- 다른 화면 길 -------------
+{
+  const r = salesRisks([lead()], T)[0]
+  check('AR-24 영업 신호 — 지난 약속은 결과 남기기 → 약속 결과 창', r?.action === '결과 남기기' && salesActionPath(r.action, 'p1') === apptPath('p1'), r)
+  const d = buildDecisions(lead({ nextActionDueDate: '2026-08-20' }), T, []).find((x) => x.id.startsWith('next'))
+  check('AR-25 확인할 것 — 지난 약속 줄에 결과를 남기는 길', d?.openPath === apptPath('p1') && !!d.openLabel, d)
+  check('AR-26 만나는 약속인지', isMeetingAppt('2차 미팅') && !isMeetingAppt('견적서 보내기'))
+}
+
+{
+  const c = (nextAction: string, nextActionDueDate: string) => closesByMeeting({ nextAction, nextActionDueDate }, 1, T)
+  check('AR-27 미팅 준비에서 다음 약속을 비우고 저장 — 그 차수 · 지난 만남만 거둔다', c('1차 미팅 · 오전 10시', '2026-09-04') && c('사무실 방문', T) && !c('2차 미팅', T) && !c('1차 미팅', '2026-09-08') && !c('견적서 보내기', '2026-09-04') && !c('1차 미팅', ''))
+  const w = (nowMin?: number) => wrapResult({ today: T, tomorrow: '2026-09-06', entries: [], notices: [], kindWord: {}, overdue: { count: 0, sum: 0, first: '' }, did: { total: 0, finished: 0, latest: '' }, clients: [{ id: 'a', companyName: '가나', nextAction: '방문', nextActionDueDate: '2026-09-03' }, { id: 'b', companyName: '다라', nextAction: '2차 미팅 · 오후 2시', nextActionDueDate: T }, { id: 'c', companyName: '마바', nextAction: '미팅', nextActionDueDate: '2026-09-09' }], nowMin })
+  const row = (x: ReturnType<typeof w>) => x.rows.find((r) => r.label.startsWith('결과 안 적은 약속'))
+  check('AR-28 하루 마무리 — 지난 약속 중 결과를 안 적은 것(가장 최근 것부터 · 그 창으로) · 아직 시각 전인 오늘 약속은 뺀다', row(w(13 * 60))?.value === '가나 · 방문' && row(w(18 * 60))?.label === '결과 안 적은 약속 2건' && w(18 * 60).links?.some((l) => l.path === apptPath('b')) === true, [row(w(13 * 60)), row(w(18 * 60)), w(18 * 60).links])
+}
+
+{
+  const h = apptHeard('9월 17일 3시에 다시 방문하기로', lead(), T).next
+  check('AR-29 시각을 3시라고만 말해도 고르기 칸과 같은 꼴 — 오후 3시 · 2시 30분은 오후 2시 반 · 못 읽으면 그대로', h?.text === '방문 · 오후 3시' && tidyTime('2시 30분') === '오후 2시 반' && tidyTime('오전 10시') === '오전 10시' && tidyTime('') === '' && apptPath('a', 'moved', { date: '2026-09-10', time: '3시' }).endsWith(encodeURIComponent('오후 3시')), h)
+}
+
+console.log(`\napptResult: ${passed} passed, ${failed} failed`)
+if (failed) process.exit(1)

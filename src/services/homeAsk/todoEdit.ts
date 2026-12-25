@@ -52,6 +52,8 @@ export interface TodoEditCommand {
   toClient?: string
   /** D-904 가리키는 말('그거 · 거기 미팅')로 이어받은 것 — 한 줄로 분명해도 바로 바꾸지 않고 그 줄을 보여 주고 한 번 누르게 한다 */
   ask?: boolean
+  /** D-1007 맞는 할 일이 없으면 이 업체의 '다음 약속' 결과 창으로(말한 만남이 적어 둔 약속과 맞을 때만 — 길잡이가 붙인다) */
+  appt?: { path: string; name: string }
   /** 화면에 보일 '알아들은 것' */
   heard: string
 }

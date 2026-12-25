@@ -438,7 +438,7 @@ export function DecisionList({
             ) : (
               d.openPath && (
                 <Link to={d.openPath} className="tap t-sub ml-auto inline-flex items-center gap-1 font-semibold text-brand-700 hover:underline">
-                  자세히 <ArrowRight aria-hidden="true" className="size-4" />
+                  {d.openLabel ?? '자세히'} <ArrowRight aria-hidden="true" className="size-4" />
                 </Link>
               )
             )}

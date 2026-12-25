@@ -12,6 +12,7 @@
  *   S7 다른 작업공간 사람(팀장 토큰) → 합치기로도 대표 업체를 못 고침(RLS 그대로)
  *   S8 글자마다 저장(업체 상세) — 합쳐 저장한 뒤 이어 친 글자: 그대로 보내면 내 앞 글자가 '겹친 칸' 으로 잘못 잡힘(재현) → 화면처럼 얹어 보내면 겹침 0
  *   S9 SYNC-6 저장 끝 소식(saved) — 줄 선 저장이 끝난 뒤 한 번만 · 마지막 판 · 합쳐 저장도 마지막에 합친 판 · 막히면 없음 → 고른 뒤 고른 판 · 실패(RLS)면 없음
+ *   S10 D-1007 약속 결과 — 읽고 쓰는 사이 다른 기기가 고치면 다시 읽어 저장 · 되돌려도 남이 고친 번호는 남음 · 앞 저장이 도는 중이어도 안 사라짐 · 두 기기 동시 = 한 곳만 · 팀장 토큰 막힘
  *   U  화면(진짜 앱 · 대표 로그인 · 업체 상세 › 업체 정보 수정): 다른 기기가 담당자를 고친 사이 휴대폰 번호 입력 → '합쳐서 저장' 한 줄 · DB 둘 다 · 화면 담당자도 새 값
  *      → 같은 칸(담당자)을 다르게 → 화면 아래 고르기 판(겹친 칸 · 두 값) · DB 그대로 → [내가 고친 것으로 저장] → DB · 화면 내 값 · 판 닫힘 · 390 넘침 0
  *   U7 SYNC-6 업체 상세 오른쪽에서 업체명을 고치면 왼쪽 업체 목록도 바로 새 이름(예전: 다른 업체로 옮길 때까지 옛 이름)
@@ -400,6 +401,73 @@ try {
     const r = await tryErr(A.saveClient({ ...a, contactName: '팀장이 또 바꾸려 함' }))
     globalThis.__PGRST_JWT = jwt(OWNER)
     check('S9d 저장 실패(다른 작업공간 · RLS) → 저장 끝 소식 0(목록이 못 저장한 판을 보이지 않음)', !r.ok && savedNews.A.length === 0, { n: savedNews.A.length })
+  }
+
+  // S10 D-1007 약속 결과 — 지금 저장된 판 위에서 고치는 길(editClient) · 되돌리기는 이 저장이 한 것만
+  const T = '2026-12-16'
+  const AT = '2026-12-16T03:00:00.000Z'
+  const setAppt = async (text = '중간 점검 방문', date = '2026-12-15') => {
+    const a = await fresh(A, ID)
+    await A.saveClient({ ...a, nextAction: text, nextActionDueDate: date })
+    return { text, date }
+  }
+  const input = (o = {}) => ({ outcome: 'done', memo: '대표님 만족하심', next: null, heard: true, move: false, ...o })
+  const args = (seen, o) => ({ workspaceId: WS, userId: OWNER.id, clientId: ID, seen, input: input(o), today: T, at: AT })
+  const journalN = () => Number(sql(`select count(*) from public.ops_journal_entries where client_id = '${ID}' and service_key = 'appt:done'`))
+  {
+    const seen = await setAppt()
+    const n0 = journalN()
+    let calls = 0
+    const b = await fresh(B, ID)
+    const saved = await A.editClient(WS, ID, async (f) => {
+      calls += 1
+      if (calls === 1) await B.saveClient({ ...b, contactPhone: '010-5555-5555' })
+      return { ...f, industry: '제조(S10a)' }
+    })
+    const db = dbOf(ID)
+    check('S10a 읽고 쓰는 사이 다른 기기가 고침 → 다시 읽어 그 위에 저장(두 번째에) · 둘 다 남음 · 겹침 고르기 없음', calls === 2 && saved.contactPhone === '010-5555-5555' && db.phone === '010-5555-5555' && db.industry === '제조(S10a)' && seen.text !== '' && journalN() === n0, { calls, db })
+  }
+  {
+    const seen = await setAppt()
+    const n0 = journalN()
+    const r = await A.saveApptResult(args(seen))
+    const mid = await fresh(A, ID)
+    const n1 = journalN()
+    // 결과를 저장한 뒤 다른 기기가 전화번호를 고침 → 되돌려도 그 번호는 남는다
+    const b = await fresh(B, ID)
+    await B.saveClient({ ...b, contactPhone: '010-7777-0000' })
+    const u = await r.undo()
+    const end = await fresh(A, ID)
+    check('S10b 했어요 저장 → 약속 비움 · 업무 일기 한 줄 → 다른 기기가 번호를 고친 뒤 되돌리기 → 약속 돌아옴 · 번호 남음 · 일기 지움', r.kind === 'saved' && mid.nextAction === '' && n1 === n0 + 1 && end.nextAction === seen.text && end.nextActionDueDate === seen.date && end.contactPhone === '010-7777-0000' && journalN() === n0 && u.journalLeft === false, { k: r.kind, mid: mid.nextAction, end: [end.nextAction, end.contactPhone], n0, n1 })
+  }
+  {
+    const seen = await setAppt()
+    const a = await fresh(A, ID)
+    news.A.length = 0
+    // 같은 창의 앞 저장(전화번호)이 도는 중에 결과 저장 → 그 번호가 사라지지 않는다
+    const first = A.saveClient({ ...a, contactPhone: '010-1212-3434' })
+    const r = await A.saveApptResult(args(seen))
+    await first
+    const end = await fresh(A, ID)
+    check('S10c 앞 저장이 도는 중에 결과 저장 → 고친 번호 남음 · 약속 비움 · 열린 업체 화면에 알림', r.kind === 'saved' && end.contactPhone === '010-1212-3434' && end.nextAction === '' && news.A.includes('refreshed'), { p: end.contactPhone, na: end.nextAction, news: news.A })
+    await r.undo()
+  }
+  {
+    const seen = await setAppt()
+    const n0 = journalN()
+    const [x, y] = await Promise.all([A.saveApptResult(args(seen)), B.saveApptResult(args(seen))])
+    const kinds = [x.kind, y.kind].sort().join()
+    check('S10d 두 기기가 같은 약속의 결과를 동시에 → 한 곳만 저장 · 다른 곳은 바뀜 · 업무 일기 한 줄', kinds === 'changed,saved' && journalN() === n0 + 1, { kinds, n: journalN() - n0 })
+    await (x.kind === 'saved' ? x : y).undo()
+  }
+  {
+    const seen = await setAppt()
+    const n0 = journalN()
+    globalThis.__PGRST_JWT = jwt(PILOT)
+    const r = await tryErr(A.saveApptResult({ ...args(seen), userId: PILOT.id }))
+    globalThis.__PGRST_JWT = jwt(OWNER)
+    const end = await fresh(A, ID)
+    check('S10e 다른 작업공간 사람(팀장 토큰)은 약속 결과를 못 남긴다 · 약속 · 일기 그대로', !r.ok && end.nextAction === seen.text && journalN() === n0, { ok: r.ok, n: journalN() - n0 })
   }
 
   await browserPart(ID)

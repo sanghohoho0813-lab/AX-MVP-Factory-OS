@@ -9,6 +9,8 @@ import type { ClientOpsRecord } from '../../types/clientOps'
 import type { Expense, FinanceSettings, Income, Subscription } from '../finance/financeCore'
 import type { GrantNotice } from '../grants/grantMatch'
 import { startJob, type Job } from '../jobs/jobBus'
+import { nowDate } from '../../lib/appClock'
+import { minutesNow } from '../apptDue'
 import { runContentCommand } from './contentCommand'
 import type { CommandPlan } from './router'
 import { scheduleAnswer, type ScheduleClient } from './scheduleCommand'
@@ -302,7 +304,7 @@ export async function runCommand(plan: CommandPlan, env: RunEnv): Promise<Comman
         const rows = ((weekSection(entries, env.records ?? [], env.today, '오늘 한 일', { from: env.today, to: env.today, label: '오늘' })?.rows ?? []) as Record<string, string>[]).filter((r) => r.상태 === '끝냄' || r.상태 === '')
         const t = new Date(`${env.today}T00:00:00Z`)
         t.setUTCDate(t.getUTCDate() + 1)
-        result = wrapResult({ ...brief, did: { total: rows.length, finished: rows.filter((r) => r.상태 === '끝냄').length, latest: rows[rows.length - 1]?.내용 ?? '' }, tomorrow: t.toISOString().slice(0, 10) })
+        result = wrapResult({ ...brief, did: { total: rows.length, finished: rows.filter((r) => r.상태 === '끝냄').length, latest: rows[rows.length - 1]?.내용 ?? '' }, tomorrow: t.toISOString().slice(0, 10), nowMin: minutesNow(nowDate()) })
       } else result = briefResult(brief)
     } else if (plan.kind === 'help') {
       const { helpResult } = await import('./askCommand')

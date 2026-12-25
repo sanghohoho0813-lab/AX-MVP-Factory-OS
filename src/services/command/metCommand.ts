@@ -8,6 +8,7 @@
 import type { JournalEntry } from '../../types/bridge'
 import type { ClientOpsRecord } from '../../types/clientOps'
 import { localDateOf } from '../../lib/appClock'
+import { APPT_DONE_KEY } from '../apptDue'
 import { JOURNAL_TYPE_LABEL } from '../journalService'
 import type { CommandResult, CommandRow } from './types'
 import { pastDateOf } from './writeCommand'
@@ -113,12 +114,14 @@ const md = (iso: string) => `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10
 export function metResult(ask: MetAsk, records: readonly ClientOpsRecord[], journal: readonly JournalEntry[], today: string): CommandResult {
   const name = new Map(records.map((r) => [r.id, r.companyName]))
   const { from, to } = rangeOf(ask.span, today, ask.day)
+  // D-1007 약속 결과 줄은 첫 줄('방문 — 했어요')만 본다 — 그 밑은 들은 말이라 '예정 · 준비' 가 들어 있어도 만난 것은 만난 것이다
+  const head = (j: JournalEntry) => (j.serviceKey === APPT_DONE_KEY ? j.content.split('\n')[0] : j.content)
   const fits = (j: JournalEntry) =>
-    ask.focus === 'call' ? j.entryType === 'call' || CALL.test(j.content) : ask.focus === 'meet' ? MEET.test(j.content) : j.entryType === 'call' || CALL.test(j.content) || MEET.test(j.content) || /연락/.test(j.content)
+    ask.focus === 'call' ? j.entryType === 'call' || CALL.test(head(j)) : ask.focus === 'meet' ? MEET.test(head(j)) : j.entryType === 'call' || CALL.test(head(j)) || MEET.test(head(j)) || /연락/.test(head(j))
   const hits = journal
     .filter((j) => j.clientId && name.has(j.clientId) && j.serviceKey !== 'personal' && !(j.entryType === 'follow_up' && !j.completed))
     .map((j) => ({ j, day: j.entryType === 'follow_up' && j.completedAt ? localDateOf(j.completedAt) : j.entryDate }))
-    .filter((x) => x.day && x.day >= from && x.day <= to && x.day <= today && fits(x.j) && (x.j.entryType === 'follow_up' || !PLAN.test(x.j.content)))
+    .filter((x) => x.day && x.day >= from && x.day <= to && x.day <= today && fits(x.j) && (x.j.entryType === 'follow_up' || !PLAN.test(head(x.j))))
     .sort((a, b) => b.day.localeCompare(a.day) || b.j.createdAt.localeCompare(a.j.createdAt))
   // 업체마다 가장 최근 한 줄
   const seen = new Set<string>()

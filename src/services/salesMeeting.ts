@@ -225,7 +225,7 @@ export function withMeetingNote(record: ClientOpsRecord, opts: MeetingRecordOpti
     next = { ...next, nextAction: opts.nextAction.trim(), nextActionDueDate: opts.nextActionDueDate ?? next.nextActionDueDate }
   }
   const topics = note.issues.slice(0, 3).join(' · ')
-  return withActivity(next, 'sales', `${opts.round === 3 && opts.roundNo && opts.roundNo > 3 ? opts.roundNo : opts.round}차 미팅 기록 — ${note.reaction}${topics ? ` · ${topics}` : ''}${confirmed ? ` · 관심사 확인: ${confirmed.join(' · ') || '없음'}` : learned.length ? ` · 관심사 더함: ${learned.join(' · ')}` : ''}`, null, at)
+  return withActivity(next, 'sales', `${opts.round === 3 && opts.roundNo && opts.roundNo > 3 ? opts.roundNo : opts.round}차 미팅 기록${[note.reaction, topics].filter(Boolean).length ? ` — ${[note.reaction, topics].filter(Boolean).join(' · ')}` : ''}${confirmed ? ` · 관심사 확인: ${confirmed.join(' · ') || '없음'}` : learned.length ? ` · 관심사 더함: ${learned.join(' · ')}` : ''}`, null, at)
 }
 
 /** 미팅 주제(원본 규칙 이름) → 영업 관심사 (D-122) */

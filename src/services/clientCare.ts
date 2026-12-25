@@ -81,6 +81,7 @@ const ACTIVITY_WHAT: Partial<Record<ClientOpsRecord['activity'][number]['kind'],
   tool: '분석 · 판정',
   sales: '영업',
   care: '안부 연락',
+  appt: '약속',
 }
 
 /** 마지막으로 챙긴 날과 무엇으로 챙겼는지 */

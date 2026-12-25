@@ -14,6 +14,7 @@ import type { CostCategory, CostLine, Expense, FinanceSettings, Income, MonthSum
 import { particle, quoted } from '../../lib/josa'
 import { dropLeadFiller } from '../homeAsk/todoCommand'
 import { dailyDoneOn, isDailyTodo } from '../journalKind'
+import { apptDue, apptPath } from '../apptDue'
 import type { OutboundNotice } from '../outbound'
 import type { BestMonthAsk, CompareAsk, TopSpendAsk } from './moneyCompare'
 import type { CommandResult, CommandRow } from './types'
@@ -566,6 +567,7 @@ const CLIENT_SAYS: readonly { say: (name: string) => string; pro?: boolean }[] =
   { say: (n) => `${n} 메모해 줘 다음 주에 다시 통화하기로 함` },
   // D-980 — 보이는 보기는 38줄까지라 끝에(보기 차례를 밀어내지 않게)
   { say: (n) => `${n} 직원 육아휴직 쓰면 얼마 받아`, pro: true },
+  { say: (n) => `${n} 방문 다녀왔어` },
 ]
 
 export function helpResult(basic: boolean, sampleClient = ''): CommandResult {
@@ -706,6 +708,8 @@ export interface WrapInput extends BriefInput {
   did: { total: number; finished: number; latest: string }
   /** 내일(YYYY-MM-DD) */
   tomorrow: string
+  /** 지금 몇 분 — 오늘 약속의 시각이 지났는지(모르면 하루가 끝난 것으로 본다) */
+  nowMin?: number
 }
 
 /** 하루 마무리 한 장 — 오늘 브리핑 · 한 일 돌아보기 · 일정이 쓰는 값 그대로(새 계산 없음 · 쓰는 일 0 — 남은 것을 옮기는 것은 말 한 번으로) */
@@ -721,12 +725,17 @@ export function wrapResult(inp: WrapInput): CommandResult {
   const dailyOpen = daily.filter((e) => !dailyDoneOn(e, today))
   const next = todos.filter((e) => !e.completed && e.dueDate === tomorrow)
   const meets = inp.clients.filter((c) => !c.archivedAt && c.nextAction && c.nextActionDueDate === tomorrow)
+  // D-1007 날짜 · 시각이 지난 업체 약속 — 했는지 안 적힌 것(오늘 화면 [결과 남기기] 와 같은 판정)
+  const unsaid = inp.clients
+    .filter((c) => !c.archivedAt && c.nextAction && ['late', 'now'].includes(apptDue(c.nextActionDueDate ?? '', c.nextAction, today, inp.nowMin ?? 24 * 60) ?? ''))
+    .sort((a, b) => (b.nextActionDueDate ?? '').localeCompare(a.nextActionDueDate ?? ''))
   const more = (n: number, unit: string) => (n > 1 ? ` 외 ${n - 1}${unit}` : '')
   const rows: CommandRow[] = []
   if (open.length) rows.push({ label: `오늘 남은 할 일 ${open.length}개`, value: `${open[0].content}${who(open[0])}${more(open.length, '개')}`, strong: true })
   else if (dueToday.length) rows.push({ label: '오늘 할 일', value: `${dueToday.length}개 모두 끝냈어요` })
   if (late.length) rows.push({ label: `늦은 할 일 ${late.length}개`, value: `${late[0].content}${who(late[0])}${more(late.length, '개')}` })
   if (daily.length) rows.push({ label: '매일 하는 일', value: dailyOpen.length ? `${dailyOpen.length}개 남음 — ${dailyOpen[0].content}` : '오늘 치 다 했어요' })
+  if (unsaid.length) rows.push({ label: `결과 안 적은 약속 ${unsaid.length}건`, value: `${unsaid[0].companyName} · ${unsaid[0].nextAction}${more(unsaid.length, '건')}` })
   if (inp.notices.length) rows.push({ label: `아직 안 보낸 안내 ${inp.notices.length}건`, value: `${inp.notices[0].companyName} · ${inp.kindWord[inp.notices[0].kind] ?? '안내'}${more(inp.notices.length, '건')}` })
   if (did.total) rows.push({ label: `오늘 한 것 ${did.total}건`, value: `${did.finished ? `끝낸 할 일 ${did.finished}건` : '남긴 기록'}${did.latest ? ` — ${did.latest}` : ''}` })
   // D-968 내일 생일인 대표님 — 줄로만(머리 글 · 저녁 알림은 그대로 — 남은 일이 있을 때만 온다)
@@ -747,6 +756,7 @@ export function wrapResult(inp: WrapInput): CommandResult {
     says,
     links: [
       { label: '일정에서 보기', path: '/ops/calendar' },
+      ...(unsaid.length ? [{ label: `${unsaid[0].companyName} 약속 결과 남기기`, path: apptPath(unsaid[0].id) }] : []),
       ...(inp.notices.length ? [{ label: '보낼 안내 판 열기', path: '/?notices=1' }] : []),
     ],
     aiText: '',

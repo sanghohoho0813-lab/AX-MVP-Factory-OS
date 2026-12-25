@@ -11,6 +11,7 @@ import type { Memory } from '../assistant/model'
 import { findClients, type NamedClient } from '../homeAsk/homeAsk'
 import { dropLeadFiller } from '../homeAsk/todoCommand'
 import { JOURNAL_TYPE_LABEL } from '../journalService'
+import { localDateOf } from '../../lib/appClock'
 import { particle } from '../../lib/josa'
 import type { CommandResult, CommandRow } from './types'
 
@@ -169,6 +170,8 @@ export function recallResult(ask: RecallAsk, records: readonly ClientOpsRecord[]
     if (r.notes?.trim()) pool.push({ day: '', clientId: r.id, what: '업체 메모', text: r.notes })
     const concern = r.sales?.concern?.trim()
     if (concern) pool.push({ day: '', clientId: r.id, what: '영업 · 고민', text: concern })
+    // D-1007 미팅 준비 · 약속 결과 창에서 적은 말(미팅 기록)도 — 업무 일기에는 들어 있지 않다
+    for (const m of r.sales?.meetings ?? []) if (m.text.trim()) pool.push({ day: localDateOf(m.at), clientId: r.id, what: `${m.roundNo ?? m.round}차 미팅 기록`, text: m.text })
   }
   for (const m of memories ?? []) {
     const nm = m.clientId ? nameOf.get(m.clientId) : undefined

@@ -24,12 +24,86 @@ import type { ClientOpsRecord } from '../../types/clientOps'
 
 const inputClass = 'mt-1 w-full rounded-(--radius-control) border border-slate-300 bg-white px-3 py-2.5 text-[1rem] text-slate-900 focus:border-brand-500 focus:outline-none'
 
+/** 무엇을 · 언제 · 몇 시에 — 다음 약속 고치기와 약속 결과 창(ApptResultSheet)이 같은 칸을 쓴다 */
+export function NextStepFields({
+  record,
+  today,
+  text,
+  time,
+  date,
+  onText,
+  onTime,
+  onDate,
+}: {
+  record: ClientOpsRecord
+  today: string
+  text: string
+  time: string
+  date: string
+  onText: (v: string) => void
+  onTime: (v: string) => void
+  onDate: (v: string) => void
+}) {
+  return (
+    <>
+      <label className="block text-[0.9375rem] font-medium text-slate-700">
+        무엇을
+        <input value={text} onChange={(e) => onText(e.target.value)} placeholder="예) 1차 미팅, 자료 받기, 견적 회신 확인" className={inputClass} />
+      </label>
+      <div className="flex flex-wrap gap-2" aria-label="자주 쓰는 말">
+        {nextSuggestions(record).map((s) => (
+          <button key={s} type="button" onClick={() => onText(s)} className="tap rounded-full border border-slate-300 bg-white px-3.5 py-1.5 text-[0.9375rem] font-medium text-slate-700 hover:border-brand-400 hover:text-brand-700">
+            {s}
+          </button>
+        ))}
+      </div>
+      <label className="block text-[0.9375rem] font-medium text-slate-700">
+        언제
+        <input type="date" value={date} onChange={(e) => onDate(e.target.value)} aria-label="날짜" className={inputClass} />
+      </label>
+      <div className="flex flex-wrap gap-2" aria-label="날짜 빨리 고르기">
+        {NEXT_QUICK_DAYS.map((q) => {
+          const v = addDaysLocal(today, q.days)
+          const on = date === v
+          return (
+            <button
+              key={q.label}
+              type="button"
+              aria-pressed={on}
+              onClick={() => onDate(v)}
+              className={`tap rounded-full border px-3.5 py-1.5 text-[0.9375rem] font-medium ${on ? 'border-brand-600 bg-brand-600 text-white' : 'border-slate-300 bg-white text-slate-700 hover:border-brand-400'}`}
+            >
+              {q.label}
+            </button>
+          )
+        })}
+      </div>
+      {/* D-651 몇 시에 — 미팅 메모가 '오후 2시' 까지 알아듣는데 손으로 적을 칸이 없었다(고르지 않아도 된다) */}
+      <label className="block text-[0.9375rem] font-medium text-slate-700">
+        몇 시에 <span className="font-normal text-slate-500">(안 골라도 돼요)</span>
+        <select value={time} onChange={(e) => onTime(e.target.value)} aria-label="시각" data-testid="next-step-time" className={inputClass}>
+          <option value="">시각 안 정함</option>
+          {/* 예전에 적은 시각이 목록에 없으면(예: 오후 2시 10분) 그대로 남긴다 */}
+          {time && !NEXT_TIME_OPTIONS.includes(time) && <option value={time}>{time}</option>}
+          {NEXT_TIME_OPTIONS.map((t) => (
+            <option key={t} value={t}>
+              {t}
+            </option>
+          ))}
+        </select>
+      </label>
+      {date && <p className="t-sub text-slate-600">→ {friendlyDate(date)}{time ? ` ${time}` : ''} · {relativeDay(date, today)}</p>}
+    </>
+  )
+}
+
 export function NextStepEditor({
   record,
   today,
   onSave,
   label = '다음 약속',
   hideLabel = false,
+  onResult,
 }: {
   record: ClientOpsRecord
   today: string
@@ -38,6 +112,8 @@ export function NextStepEditor({
   label?: string,
   /** D-126: 바깥 카드가 이미 '다음 약속' 이라고 말할 때 — 같은 말을 두 번 쓰지 않는다 */
   hideLabel?: boolean
+  /** D-1007 지난 · 오늘 약속이면 결과 남기기(없으면 단추를 두지 않는다) */
+  onResult?: () => void
 }) {
   const [open, setOpen] = useState(false)
   // D-651 '몇 시에' — 글 뒤의 ' · 오후 2시' 를 떼어 칸에 넣고, 저장할 때 다시 붙인다(저장 모양 그대로)
@@ -88,6 +164,11 @@ export function NextStepEditor({
             <span className="text-slate-500">아직 정하지 않았습니다</span>
           )}
         </span>
+        {onResult && (
+          <Button size="sm" variant="primary" onClick={onResult} data-testid="next-step-result" data-guide="fn-appt-result">
+            결과 남기기
+          </Button>
+        )}
         <Button size="sm" variant="secondary" onClick={start} data-testid="next-step-edit">
           <Pencil aria-hidden="true" className="size-4" />
           {record.nextAction || record.nextActionDueDate ? '고치기' : '정하기'}
@@ -103,53 +184,7 @@ export function NextStepEditor({
         <CalendarClock aria-hidden="true" className="size-5 text-brand-600" />
         {label} 정하기
       </p>
-      <label className="block text-[0.9375rem] font-medium text-slate-700">
-        무엇을
-        <input value={text} onChange={(e) => setText(e.target.value)} placeholder="예) 1차 미팅, 자료 받기, 견적 회신 확인" className={inputClass} />
-      </label>
-      <div className="flex flex-wrap gap-2" aria-label="자주 쓰는 말">
-        {nextSuggestions(record).map((s) => (
-          <button key={s} type="button" onClick={() => setText(s)} className="tap rounded-full border border-slate-300 bg-white px-3.5 py-1.5 text-[0.9375rem] font-medium text-slate-700 hover:border-brand-400 hover:text-brand-700">
-            {s}
-          </button>
-        ))}
-      </div>
-      <label className="block text-[0.9375rem] font-medium text-slate-700">
-        언제
-        <input type="date" value={date} onChange={(e) => setDate(e.target.value)} aria-label="날짜" className={inputClass} />
-      </label>
-      <div className="flex flex-wrap gap-2" aria-label="날짜 빨리 고르기">
-        {NEXT_QUICK_DAYS.map((q) => {
-          const v = addDaysLocal(today, q.days)
-          const on = date === v
-          return (
-            <button
-              key={q.label}
-              type="button"
-              aria-pressed={on}
-              onClick={() => setDate(v)}
-              className={`tap rounded-full border px-3.5 py-1.5 text-[0.9375rem] font-medium ${on ? 'border-brand-600 bg-brand-600 text-white' : 'border-slate-300 bg-white text-slate-700 hover:border-brand-400'}`}
-            >
-              {q.label}
-            </button>
-          )
-        })}
-      </div>
-      {/* D-651 몇 시에 — 미팅 메모가 '오후 2시' 까지 알아듣는데 손으로 적을 칸이 없었다(고르지 않아도 된다) */}
-      <label className="block text-[0.9375rem] font-medium text-slate-700">
-        몇 시에 <span className="font-normal text-slate-500">(안 골라도 돼요)</span>
-        <select value={time} onChange={(e) => setTime(e.target.value)} aria-label="시각" data-testid="next-step-time" className={inputClass}>
-          <option value="">시각 안 정함</option>
-          {/* 예전에 적은 시각이 목록에 없으면(예: 오후 2시 10분) 그대로 남긴다 */}
-          {time && !NEXT_TIME_OPTIONS.includes(time) && <option value={time}>{time}</option>}
-          {NEXT_TIME_OPTIONS.map((t) => (
-            <option key={t} value={t}>
-              {t}
-            </option>
-          ))}
-        </select>
-      </label>
-      {date && <p className="t-sub text-slate-600">→ {friendlyDate(date)}{time ? ` ${time}` : ''} · {relativeDay(date, today)}</p>}
+      <NextStepFields record={record} today={today} text={text} time={time} date={date} onText={setText} onTime={setTime} onDate={setDate} />
       {firstMeeting && (
         <label className="t-sub flex items-center gap-2 text-slate-700">
           <input type="checkbox" checked={move} onChange={(e) => setMove(e.target.checked)} className="size-5 shrink-0 accent-brand-600" />

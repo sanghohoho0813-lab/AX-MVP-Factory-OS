@@ -16,7 +16,7 @@ import { compoundParts } from '../services/command/compound'
 import { confirmSay } from '../services/command/confirmSay'
 import { planCommand, type CommandPlan, type PlanContext } from '../services/command/router'
 import { cardOnly, loadGrantNotices, loadUploadWaiting, runCommand, runnable } from '../services/command/runner'
-import { commandSection, type CommandResult } from '../services/command/types'
+import { commandSection, onePrimary, type CommandResult } from '../services/command/types'
 import { startJob } from '../services/jobs/jobBus'
 import { useLazyScreenSearch, type ScreenSearchFn } from '../components/guide/useLazyScreenSearch'
 import { commandSubject, openCommandTarget } from '../services/homeAsk/homeOpen'
@@ -498,6 +498,7 @@ export function AssistantPage() {
     clientName,
     onRecorded: () => void listJournal(ws).then(setJournal).catch(() => undefined),
     onMiss: (q) => void sendRef.current(q, [], undefined, true),
+    onAppt: (a) => logRuleRef.current({ kind: 'todo-edit', ok: true, title: `${a.name} 약속 결과 창을 열었어요 — 그 창에서 저장하면 적혀요`, heard: ['말로 약속 결과'], rows: [], links: [{ label: '업체 화면 열기', path: a.path.split('?')[0] }], aiText: '' }),
   })
   // D-769 말로 쓰기 — 메모 · 비용/매출 적기 · 방금 거 취소 · 설정 말(오늘 대화창과 같은 길)
   const quick = useQuickAct({ clientName, onRecorded: () => void listJournal(ws).then(setJournal).catch(() => undefined), records: () => clients, rerun: (t) => void sendRef.current(t, [], undefined, false) })
@@ -590,7 +591,7 @@ export function AssistantPage() {
       const waiting: { yes: () => void; no: () => void }[] = []
       const c = todo.cmd
       if (c && !c.busy && c.saved.length === 0 && c.items.length > 0) waiting.push({ yes: () => void todo.save(), no: todo.close })
-      if (quick.state && !quick.state.busy && !quick.state.undo && quick.state.result?.actions?.length === 1) waiting.push({ yes: quick.act, no: quick.close })
+      if (quick.state && !quick.state.busy && !quick.state.undo && onePrimary(quick.state.result?.actions)) waiting.push({ yes: () => quick.act(), no: quick.close })
       const act = clientAct.state
       if (act && !act.busy && !act.undo && act.result?.actions?.length === 1) {
         const id = act.result.actions[0].id

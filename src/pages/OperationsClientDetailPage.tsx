@@ -95,7 +95,9 @@ import {
   servicesNeeding,
   isServiceOpen,
 } from '../content/clientOpsCatalog'
-import { nowIso, todayLocalDate } from '../lib/appClock'
+import { nowDate, nowIso, todayLocalDate } from '../lib/appClock'
+import { APPT_PARAM, apptDue, minutesNow } from '../services/apptDue'
+import { useApptResult } from '../components/ops/useApptResult'
 import { formatFileSize, krwTile } from '../lib/format'
 import {
   CONTRACT_KIND_LABEL,
@@ -441,6 +443,34 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
   const [deleting, setDeleting] = useState(false)
 
   const today = todayLocalDate()
+  // D-1007 약속 결과 창 — 오늘 · 일정과 같은 창. ?appt=1(확인할 것 · 영업 신호) · done · moved · canceled(말로) 로 들어오면 바로 연다
+  const appt = useApptResult({
+    workspaceId,
+    userId,
+    clients: useMemo(() => (record ? [record] : []), [record]),
+    today,
+    onClientSaved: (saved) => {
+      latestRef.current = saved
+      setRecord(saved)
+      setSavedAt(Date.now())
+    },
+  })
+  const { enabled: apptEnabled, open: openAppt } = appt
+  const apptParam = searchParams.get(APPT_PARAM)
+  useEffect(() => {
+    if (!apptParam || !recordName) return
+    const outcome = (['done', 'moved', 'canceled'] as const).find((x) => x === apptParam)
+    openAppt(clientId, { outcome, to: { date: searchParams.get('appt_date') ?? undefined, time: searchParams.get('appt_time') ?? undefined } })
+    setSearchParams(
+      (cur) => {
+        const next = new URLSearchParams(cur)
+        for (const k of [APPT_PARAM, 'appt_date', 'appt_time']) next.delete(k)
+        return next
+      },
+      { replace: true },
+    )
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 들어온 그때 한 번만(주소 값은 바로 지운다)
+  }, [apptParam, recordName])
   /* D-660 · D-667 이 업체에서 지금 할 것 — 알약 하나(받은 서류 · 보낼 안내 · 서류 요청). 순서 안의 탭에서는 '일 순서 안내' 줄 자리에 선다 */
   const nowItems = useClientNow(record, today, upl.state?.files.length ?? 0, tab === 'docs')
   const [nowSheet, setNowSheet] = useState<'list' | 'notices' | null>(null)
@@ -631,7 +661,8 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
     () =>
       onClientSaveNews((n) => {
         // SYNC-6 'saved'(목록 화면용 — 저장마다 온다)는 듣지 않는다: 이 화면은 예전 그대로 합쳐 저장 · 고른 뒤만 맞춘다(제 저장은 제가 받는다)
-        if ((n.kind !== 'merged' && n.kind !== 'resolved') || n.record.id !== clientId || loopRef.current) return
+        // D-1007 'refreshed' — 다른 화면에서 저장한 약속 결과를 되돌리면(알림 띠 · '방금 거 취소해 줘') 이 화면이 옛 기록으로 되덮지 않게
+        if ((n.kind !== 'merged' && n.kind !== 'resolved' && n.kind !== 'refreshed') || n.record.id !== clientId || loopRef.current) return
         latestRef.current = n.record
         setRecord(n.record)
         setSavedAt(Date.now())
@@ -1213,6 +1244,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
               today={today}
               hideLabel
               label="다음 약속"
+              onResult={apptEnabled && apptDue(record.nextActionDueDate, record.nextAction, today, minutesNow(nowDate())) ? () => openAppt(record.id) : undefined}
               onSave={async (n, msg) => {
                 const ok = await commit(n)
                 if (ok) showToast(msg)
@@ -2401,6 +2433,8 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
           }}
         />
       )}
+
+      {appt.sheet}
 
       {originalsOpen && <DocOriginalsSheet record={record} today={today} onClose={() => setOriginalsOpen(false)} />}
 

@@ -6,6 +6,7 @@
 import { quoted } from '../../lib/josa'
 import { useContext, useRef, useState } from 'react'
 import { AuthContext } from '../../auth/authContext'
+import { useViewingPilot } from '../../auth/osAccess'
 import { todayLocalDate } from '../../lib/appClock'
 import { errorText } from '../../lib/errorText'
 import { runNavAct } from '../../lib/navAct'
@@ -53,6 +54,9 @@ export function useQuickAct(deps: {
   const [state, setState] = useState<QuickActState | null>(null)
   const depsRef = useRef(deps)
   depsRef.current = deps
+  /** 대표가 팀장 화면을 보는 중 — 약속 결과는 담당자 화면에서만 닫는다 */
+  const viewingRef = useRef(false)
+  viewingRef.current = useViewingPilot() !== null
   const ws = auth?.currentWorkspaceId ?? null
   const uid = auth?.session?.user.id ?? null
 
@@ -70,7 +74,7 @@ export function useQuickAct(deps: {
   /** D-778 한 번 누르면 적을 것('주유비 6만 원 썼어') */
   const pending = useRef<Extract<QuickPlan, { kind: 'money-write' }>['cmd'] | null>(null)
   /** D-819 한 번 누르면 할 것(로그아웃) */
-  const pendingAct = useRef<(() => Promise<void>) | null>(null)
+  const pendingAct = useRef<((id?: string) => Promise<void>) | null>(null)
 
   /** confirmed — D-904 한 번 누르는 판에서 누른 뒤(이어받은 메모) */
   const run = async (raw: string, plan: QuickPlan, confirmed = false): Promise<void> => {
@@ -285,7 +289,7 @@ export function useQuickAct(deps: {
    * D-910 붙여 넣은 글 → 그 업체 기록 — 원문은 업무 일기 메모 · 말한 숫자 · 사정 · 다음 약속은 대화창 '들은 말' 과 같은 talkFound/applyTalk.
    * 늘 한 번 누르게(붙여 넣은 글은 시킨 말이 아니다) · 누른 뒤 [되돌리기](메모 지움 · 바뀐 칸은 그 전 값으로).
    */
-  const pasteNote = async (q: string, plan: Extract<QuickPlan, { kind: 'paste-note' }>, today: string, confirmed: boolean) => {
+  const pasteNote = async (q: string, plan: Extract<QuickPlan, { kind: 'paste-note' }>, today: string, confirmed: boolean, memoOnly = false) => {
     const cmd = plan.cmd
     const record = depsRef.current.records?.().find((r) => r.id === cmd.clientId)
     if (!record) {
@@ -295,12 +299,21 @@ export function useQuickAct(deps: {
     setState({ q, result: null, busy: true })
     try {
       const [{ talkFound, applyTalk, hasTalk }, { TALK_LABEL, TALK_NUMBER_LABEL }] = await Promise.all([import('../../services/homeAsk/talkApply'), import('../../services/homeAsk/homeTalk')])
-      const found = talkFound(cmd.memo, record, today)
       const name = record.companyName
+      // D-1007 '방문했는데 …' 가 적어 둔 약속 이야기면 그 약속도 같이 닫는다 — 약속 결과 창과 같은 저장 길(한 번에 · 되돌리기도 한 번에)
+      //   (팀장 화면을 보는 동안에는 약속을 건드리지 않는다 — 약속 결과 창과 같게)
+      const appt = cmd.met && !memoOnly && !viewingRef.current ? (await import('../../services/command/apptCommand')).apptInMemo(cmd.memo, record, today) : null
+      const ar = appt ? await import('../../services/apptResult') : null
+      const heardAll = ar ? ar.apptHeard(cmd.memo, record, today) : talkFound(cmd.memo, record, today)
+      // '기록만' 은 적어 둔 약속을 그대로 둔다 — 들은 다음 약속으로 덮지 않는다
+      const found = memoOnly ? { ...heardAll, next: null } : heardAll
+      const stage = ar ? ar.apptStageOf(record, record.nextAction) : null
       const lines = cmd.memo.split('\n').filter((l) => l.trim())
       const rows = [
         { label: '업체', value: name },
-        { label: '메모(업무 일기)', value: `${lines[0].slice(0, 60)}${lines.length > 1 ? ` 외 ${lines.length - 1}줄` : ''}` },
+        ...(ar && appt ? [{ label: '지난 약속', value: `${ar.apptMd(appt.doneOn)} ${ar.apptName(record.nextAction)} — 했어요`, strong: true }] : []),
+        ...(stage?.sure && stage.canMove ? [{ label: '영업 단계', value: stage.label, strong: true }] : []),
+        { label: stage?.sure ? '미팅 기록' : '메모(업무 일기)', value: `${lines[0].slice(0, 60)}${lines.length > 1 ? ` 외 ${lines.length - 1}줄` : ''}` },
         ...found.numbers.map((n) => ({ label: TALK_NUMBER_LABEL[n.key] ?? n.label, value: `${n.display}${n.asOf ? ` (${n.asOf}년)` : ''}`, strong: true })),
         ...found.answers.map((a) => ({ label: TALK_LABEL[a.key], value: a.a === 'yes' ? '있음' : '없음', strong: true })),
         ...(found.next ? [{ label: '다음 약속', value: `${md(found.next.date)} ${found.next.text}`, strong: true }] : []),
@@ -308,7 +321,7 @@ export function useQuickAct(deps: {
       const heard = [cmd.heard ?? '붙여 넣은 글 → 업체 기록']
       const links = [{ label: '업체 업무 일기 열기', path: `/ops/clients/${encodeURIComponent(record.id)}?tab=journal` }]
       if (!confirmed) {
-        pendingAct.current = () => run(q, plan, true)
+        pendingAct.current = (id) => (id === 'memo' ? pasteNote(q, plan, today, true, true) : run(q, plan, true))
         return setState({
           q,
           result: {
@@ -317,13 +330,36 @@ export function useQuickAct(deps: {
             title: `${name} 기록에 남길까요?`,
             heard,
             rows,
-            notes: [hasTalk(found) ? '원문은 업무 일기 메모로 · 숫자 · 사정 · 다음 약속은 업체 기록 칸에 들어가요' : '원문을 업무 일기 메모로 남겨요', '맞으면 아래 단추를 누르세요 — 누르기 전에는 아무것도 바뀌지 않아요'],
-            actions: [{ id: 'write', label: '기록에 남기기', primary: true }],
+            notes: [stage?.sure ? '원문은 미팅 기록으로 · 숫자 · 사정 · 다음 약속은 업체 기록 칸에 들어가요' : hasTalk(found) ? '원문은 업무 일기 메모로 · 숫자 · 사정 · 다음 약속은 업체 기록 칸에 들어가요' : '원문을 업무 일기 메모로 남겨요', '맞으면 아래 단추를 누르세요 — 누르기 전에는 아무것도 바뀌지 않아요'],
+            actions: [{ id: 'write', label: '기록에 남기기', primary: true }, ...(appt ? [{ id: 'memo', label: '기록만 (약속은 그대로)' }] : [])],
             links: [],
             aiText: '',
           },
           busy: false,
         })
+      }
+      if (ar && appt) {
+        const res = await ar.saveApptResult({
+          workspaceId: ws,
+          userId: uid,
+          clientId: record.id,
+          seen: ar.apptOf(record),
+          input: { outcome: 'done', memo: cmd.memo, doneOn: appt.doneOn, next: found.next, heard: true, move: stage?.sure ?? false },
+          today,
+          at: new Date().toISOString(),
+        })
+        if (res.kind === 'changed') return setState({ q, result: { kind: 'paste-note', ok: false, title: `${name} 약속이 그사이 바뀌었어요 — 다시 말해 주세요`, heard, rows: [], links, aiText: '' }, busy: false })
+        depsRef.current.onRecorded?.()
+        return done(
+          q,
+          { kind: 'paste-note', ok: true, title: `${name} 기록에 남겼어요 — 지난 약속도 했다고 적었어요`, heard, rows, links, aiText: '' },
+          async () => {
+            const back = await res.undo()
+            depsRef.current.onRecorded?.()
+            if (back.journalLeft) showToast('약속은 되돌렸어요 — 업무 일기의 \'했어요\' 줄은 못 지웠어요. 업무 일기에서 지워 주세요')
+          },
+          `업체 기록 — ${name}`,
+        )
       }
       const [{ createJournalEntry, deleteJournalEntry }, { saveClient }] = await Promise.all([import('../../services/journalService'), import('../../services/clientOpsService')])
       const entry = await createJournalEntry(ws, uid, { entryType: 'note', entryDate: today, content: cmd.memo, clientId: record.id })
@@ -713,14 +749,14 @@ export function useQuickAct(deps: {
   }
 
   /** D-778 결과 한 장의 단추 — 알아들은 그대로 적는다 */
-  const act = () => {
+  const act = (id?: string) => {
     const c = pending.current
     const cur = state
     const other = pendingAct.current
     if (other && cur && !cur.busy) {
       pendingAct.current = null
       setState({ ...cur, busy: true })
-      void other().catch((e) => fail(cur.q, e, '하지 못했어요 — 잠시 뒤 다시 해 주세요'))
+      void other(id).catch((e) => fail(cur.q, e, '하지 못했어요 — 잠시 뒤 다시 해 주세요'))
       return
     }
     if (!c || !cur || cur.busy) return
