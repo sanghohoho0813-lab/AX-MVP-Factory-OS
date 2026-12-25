@@ -593,7 +593,9 @@ const withCretop = (r: ClientOpsRecord): ClientOpsRecord => ({
     const hold = (stage: string, status?: string) => ({ stage, status })
     check("D-1011 확인 할 일을 끝낼 때 — 계약 · 이탈 · 보류로 옮김 · '계약 완료 · 보류' 로 저장 = 끝 · 되돌리면 다시 열기 · 이미 계약한 업체의 추가 제안 · 상태만 고침 · 단계만 앞으로는 그대로",
       offerSettleOf(hold('m2', '견적 전달'), hold('contracted', '견적 전달')) === 'close' && offerSettleOf(hold('m2', '견적 전달'), hold('lost', '견적 전달')) === 'close' && offerSettleOf(hold('m2', '견적 전달'), hold('hold', '견적 전달')) === 'close' && offerSettleOf(hold('m2', '견적 전달'), hold('m2', '보류')) === 'close'
-      && offerSettleOf(hold('contracted', '견적 전달'), hold('contracted', '계약 완료')) === 'close' && offerSettleOf(hold('hold', '견적 전달'), hold('m2', '견적 전달')) === 'open' && offerSettleOf(hold('contracted', '계약 완료'), hold('contracted', '견적 전달')) === 'open'
+      && offerSettleOf(hold('contracted', '견적 전달'), hold('contracted', '계약 완료')) === 'close' && offerSettleOf(hold('hold', '견적 전달'), hold('m2', '견적 전달')) === 'open' && offerSettleOf(hold('contracted', '계약 완료'), hold('m2', '견적 전달')) === 'open'
+      // 계약으로 끝난 앞 제안의 할 일을 다음 초안이 되살리지 않는다 · 끝난 단계끼리 옮겨도 닫는다 · 상태가 아직 보류면 단계만 되돌려도 열지 않는다
+      && offerSettleOf(hold('contracted', '계약 완료'), hold('contracted', '제안서 작성')) === '' && offerSettleOf(hold('hold', '견적 전달'), hold('lost', '견적 전달')) === 'close' && offerSettleOf(hold('lost', '보류'), hold('m2', '보류')) === '' && offerSettleOf(hold('m2', '보류'), hold('m2', '검토 중')) === 'open'
       && offerSettleOf(hold('contracted', '견적 전달'), hold('contracted', '검토 중')) === '' && offerSettleOf(hold('m2', '견적 전달'), hold('closing', '검토 중')) === '' && offerSettleOf(hold('lead'), hold('m1sched')) === '')
     const oNote = pitchReplyText('later', ['가지급금 리스크 정리'], '연말 결산 뒤에', 'offer')
     const oHist = pitchReplyHistory([note(oNote, { id: 'o1', createdAt: '2026-12-20T02:00:00.000Z', entryDate: '2026-12-20' }), note('맞춤 진단서 반응 — 관심 있음 · 제안: 정책자금')], 'c1')

@@ -121,6 +121,15 @@ if ((await mover.count()) > 0) {
   const back = await journal('pitch:offer')
   check("O4e 영업 보드에서 '보류' 로 옮기면 확인 할 일도 끝 · [되돌리기] 하면 다시 열림(두 줄 0)", held.length === 1 && held[0].done && back.length === 1 && !back[0].done, { held, back })
 } else check('O4e 영업 보드에서 단계 고르는 칸을 찾음', false, await page.locator('select').evaluateAll((els) => els.slice(0, 8).map((e) => e.getAttribute('aria-label'))))
+// 상태를 '보류' 로 저장했다가 다시 '검토 중' — 끝났던 줄이 옮겨 둔 확인 날 그대로 다시 열린다
+await setDue(addDays(today, 9))
+await openOffer()
+await saveAs('보류')
+const paused = await journal('pitch:offer')
+await saveAs('검토 중')
+const resumed = await journal('pitch:offer')
+check("O4f 제안 상태 '보류' 로 저장하면 할 일 끝 · 다시 '검토 중' 이면 그 줄이 확인 날 그대로 다시 열림(두 줄 0)", paused.length === 1 && paused[0].done && resumed.length === 1 && !resumed[0].done && resumed[0].due === addDays(today, 9), { paused, resumed })
+await saveAs('견적 전달')
 // 그 뒤 새 초안을 '제안서 작성' 으로 저장해도 — 반응 창은 고객이 받은 것(할 일의 글)으로
 await page.goto(`${BASE}/`, { waitUntil: 'networkidle' })
 await page.waitForTimeout(1500)

@@ -235,12 +235,18 @@ export function offerDidOf(offer: { at: string; status: string }, today: string)
 type OfferHolder = { stage: string; status: string | undefined }
 const offerStageDone = (stage: string): boolean => stage === 'contracted' || stage === 'lost' || stage === 'hold'
 const offerStatusDone = (status: string | undefined): boolean => status === '계약 완료' || status === '보류'
-/** 'close' 방금 끝난 일이 됨(열린 확인 할 일을 끝낸다) · 'open' 되돌림(방금 끝낸 것을 다시 연다) · '' 그대로 */
+/**
+ * 단계나 제안 상태가 바뀐 저장에서만 —
+ *  'close' 방금 옮긴 단계 · 상태가 끝난 것(보류 → 이탈처럼 끝난 단계끼리 옮겨도 · 그 사이 새로 낸 제안의 할 일이 남지 않게)
+ *  'open'  되돌림 — 단계도 상태도 더는 끝난 것이 아닐 때만(이미 계약한 업체의 다음 초안이 계약으로 끝난 앞 제안의 할 일을 되살리지 않게)
+ *  ''      그대로
+ */
 export function offerSettleOf(before: OfferHolder, after: OfferHolder): 'close' | 'open' | '' {
-  const was = [offerStageDone(before.stage), offerStatusDone(before.status)]
-  const now = [offerStageDone(after.stage), offerStatusDone(after.status)]
-  if ((!was[0] && now[0]) || (!was[1] && now[1])) return 'close'
-  return (was[0] && !now[0]) || (was[1] && !now[1]) ? 'open' : ''
+  const stageMoved = before.stage !== after.stage
+  const statusMoved = before.status !== after.status
+  if ((stageMoved && offerStageDone(after.stage)) || (statusMoved && offerStatusDone(after.status))) return 'close'
+  const was = offerStageDone(before.stage) || offerStatusDone(before.status)
+  return was && !offerStageDone(after.stage) && !offerStatusDone(after.status) ? 'open' : ''
 }
 
 /**

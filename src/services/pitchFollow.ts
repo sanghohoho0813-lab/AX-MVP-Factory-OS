@@ -8,7 +8,7 @@
  *    '확인함' 은 언제나 사람이 누른 기록에서만 읽힌다.
  */
 import { createJournalEntry, listJournalFor, updateJournalEntry } from './journalService'
-import { CLOCK_SLACK_MS, OFFER_FOLLOW_KEY, PITCH_NEXT_KEY, PITCH_REPLY_KEY, PITCH_START_NEXT, isPitchFollow, offerFollowText, offerSent, offerSettleOf, openPitchFollows, pitchChecked, pitchFollowPlan, type PitchReply } from './pitchState'
+import { CLOCK_SLACK_MS, OFFER_FOLLOW_KEY, PITCH_NEXT_KEY, PITCH_REPLY_KEY, PITCH_START_NEXT, isPitchFollow, offerFollowNames, offerFollowText, offerSent, offerSettleOf, openPitchFollows, pitchChecked, pitchFollowPlan, type PitchReply } from './pitchState'
 import { defaultService, withService } from './clientOpsService'
 import { salesStageOf } from './salesPipeline'
 import type { JournalEntry } from '../types/bridge'
@@ -129,15 +129,15 @@ export function recordPitchReply(a: {
 const sameOffer = (a: SalesProposal, b: SalesProposal): boolean =>
   JSON.stringify([a.packages, a.feeManwon, a.monthly ?? null]) === JSON.stringify([b.packages, b.feeManwon, b.monthly ?? null])
 
-/** 이번 저장으로 제안이 새로 나갔나 — 처음 나감 · 상품이나 금액이 바뀜 · 견적을 건넴. 나간 뒤 상태만 고친 것(검토 중 · 조건 조율 …)은 아니다 */
+/** 이번 저장으로 제안이 새로 나갔나 — 처음 나감 · 상품이나 금액이 바뀜 · 견적을 건넴. 나간 뒤 상태만 고친 것(검토 중 · 조건 조율 …) · 보류했다 다시 여는 것은 아니다 */
 export const offerHanded = (prev: SalesProposal | undefined, next: SalesProposal): boolean =>
-  !prev || !offerSent(prev.status) || !sameOffer(prev, next) || (next.status === '견적 전달' && prev.status !== '견적 전달')
+  !prev || !(offerSent(prev.status) || prev.status === '보류') || !sameOffer(prev, next) || (next.status === '견적 전달' && prev.status !== '견적 전달')
 
 /**
  * D-1011 영업 관리에서 저장한 제안이 고객에게 나간 상태면 3일 뒤 '영업 제안 반응 확인' 할 일 한 줄(진단서 · 공고 안내와 같은 길).
  *  - '제안 전 · 제안서 작성 · 계약 완료 · 보류' 로 저장하면 넣지 않는다.
  *  - 새로 나간 것이 아니면(상태만 고침 · 그대로 다시 저장) 사람이 옮겨 둔 확인 날을 건드리지 않고 다시 묻지도 않는다 —
- *    이 제안의 확인 할 일이 한 번도 없었을 때만 넣는다(앞서 넣기에 실패했거나 · 이 기능 전에 저장한 제안).
+ *    이 제안의 확인 할 일이 한 번도 없었을 때(앞서 넣기에 실패 · 이 기능 전에 저장한 제안) · 보류했다 다시 열었는데 열린 줄이 없을 때만 넣는다.
  */
 export async function ensureOfferFollow(a: {
   workspaceId: string | null
@@ -150,16 +150,31 @@ export async function ensureOfferFollow(a: {
 }): Promise<PitchFollowResult> {
   const { prev, next } = a
   if (!next || !offerSent(next.status)) return { kind: 'skipped' }
+  const slot = slotOf(a.workspaceId, a.clientId, OFFER_FOLLOW_KEY)
   if (!offerHanded(prev, next)) {
     try {
-      const mine = offerFollowText(next.packages)
-      const rows = (await listJournalFor(a.workspaceId, a.clientId, OFFER_FOLLOW_KEY)).filter((e) => isPitchFollow(e, OFFER_FOLLOW_KEY) && e.clientId === a.clientId)
-      if (rows.some((e) => !e.completed || e.content === mine)) return { kind: 'skipped' }
+      // 같은 줄(lane)에서 — 보류를 되돌려 방금 다시 연 할 일까지 보고 정한다
+      const stay = await inLane(slot, async () => {
+        const mine = offerFollowText(next.packages)
+        const rows = (await listJournalFor(a.workspaceId, a.clientId, OFFER_FOLLOW_KEY)).filter((e) => isPitchFollow(e, OFFER_FOLLOW_KEY) && e.clientId === a.clientId)
+        const open = rows.find((e) => !e.completed)
+        if (open) {
+          // 앞서 글을 고치다 실패해 예전 상품으로 남은 줄 — 확인 날은 두고 글만 맞춘다(사람이 고쳐 쓴 글은 그대로)
+          if (open.content !== mine && offerFollowNames(open.content).length > 0) await updateJournalEntry(open, { content: mine })
+          return true
+        }
+        // 이 제안을 이미 확인했으면 다시 묻지 않는다(사람이 고쳐 쓴 글도 이 제안의 것으로 본다)
+        return prev?.status !== '보류' && rows.some((e) => e.content === mine || offerFollowNames(e.content).length === 0)
+      })
+      if (stay) return { kind: 'skipped' }
     } catch {
       return { kind: 'failed' }
     }
   }
-  return ensureFollowTodo({ workspaceId: a.workspaceId, userId: a.userId, clientId: a.clientId, key: OFFER_FOLLOW_KEY, day: a.today, content: (was) => offerFollowText(next.packages, was) })
+  const made = await ensureFollowTodo({ workspaceId: a.workspaceId, userId: a.userId, clientId: a.clientId, key: OFFER_FOLLOW_KEY, day: a.today, content: (was) => offerFollowText(next.packages, was) })
+  // 새 제안의 할 일이 생겼으니 앞 제안의 것은 되돌리기로 다시 열지 않는다
+  if (made.kind !== 'failed') settled.delete(slot)
+  return made
 }
 
 /** 이 창에서 저절로 끝낸 확인 할 일 — 단계를 잘못 옮겨 되돌리면 그것만 다시 연다 */
@@ -167,27 +182,29 @@ const settled = new Map<string, JournalEntry[]>()
 
 /**
  * D-1011 업체를 저장한 뒤 — 계약 · 이탈 · 보류로 넘어갔으면 열려 있던 '영업 제안 반응 확인' 을 끝내고, 되돌렸으면 방금 끝낸 것만 다시 연다.
- * 못 해도 업체 저장에는 영향이 없다(할 일은 그대로 남는다). 바뀐 것이 없으면 아무것도 읽지 않는다.
+ * 못 해도 업체 저장에는 영향이 없다(할 일은 그대로 남는다). 바뀐 것이 없으면 아무것도 읽지 않는다. 할 일을 바꿨으면 true.
  */
-export async function settleOfferFollow(workspaceId: string | null, before: ClientOpsRecord | null | undefined, after: ClientOpsRecord): Promise<void> {
-  if (!before || before === after) return
+export async function settleOfferFollow(workspaceId: string | null, before: ClientOpsRecord | null | undefined, after: ClientOpsRecord): Promise<boolean> {
+  if (!before || before === after) return false
   const of = (r: ClientOpsRecord) => ({ stage: salesStageOf(r) as string, status: r.sales?.proposal?.status })
   const act = offerSettleOf(of(before), of(after))
-  if (!act) return
+  if (!act) return false
   const slot = slotOf(workspaceId, after.id, OFFER_FOLLOW_KEY)
-  await inLane(slot, async () => {
+  return inLane(slot, async () => {
     if (act === 'open') {
       const back = settled.get(slot) ?? []
       settled.delete(slot)
+      if (back.length === 0 || openPitchFollows(await listJournalFor(workspaceId, after.id, OFFER_FOLLOW_KEY), after.id, OFFER_FOLLOW_KEY).length > 0) return false // 이미 열린 줄이 있으면 두 줄로 만들지 않는다
       for (const e of back) await updateJournalEntry(e, { completed: false })
-      return
+      return true
     }
     const open = openPitchFollows(await listJournalFor(workspaceId, after.id, OFFER_FOLLOW_KEY), after.id, OFFER_FOLLOW_KEY)
-    if (open.length === 0) return
+    if (open.length === 0) return false
     const done: JournalEntry[] = []
     for (const e of open) done.push(await updateJournalEntry(e, { completed: true }))
     settled.set(slot, done)
-  }).catch(() => undefined)
+    return true
+  }).catch(() => false)
 }
 
 /** 알림 띠에 붙일 한 마디 — 넣음 · 옮김 · 못 넣음(이미 있어 그대로 · 넣지 않음이면 '') */

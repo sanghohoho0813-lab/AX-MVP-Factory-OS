@@ -35,6 +35,8 @@ export interface ClientActState {
 export function useClientAct(deps: {
   records: () => readonly ClientOpsRecord[]
   onSaved?: (r: ClientOpsRecord) => void
+  /** 업무 일기(할 일)가 같이 바뀌었을 때 — 그 화면의 할 일 목록을 다시 읽는다 */
+  onJournal?: () => void
   /** 저장 대신 그 화면으로(계약 완료 창 — D-779) */
   onGo?: (path: string, toast: string) => void
   /** D-797 [보냈어요] — 누르기 직전 기록을 새로 읽을 작업공간 · 보낸 글을 적을 사람(빈 값이면 안 적음) · 고객에게 가는 글의 보내는 사람 줄 */
@@ -144,7 +146,7 @@ export function useClientAct(deps: {
       const saved = await saveClient(out.next)
       depsRef.current.onSaved?.(saved)
       // D-1011 말로 이탈 · 보류로 옮겼으면 열려 있던 '영업 제안 반응 확인' 할 일도 끝낸다(되돌리면 다시 연다)
-      const settle = (a: ClientOpsRecord | undefined, b: ClientOpsRecord) => void import('../../services/pitchFollow').then((m) => m.settleOfferFollow(depsRef.current.workspaceId?.() ?? b.workspaceId ?? null, a, b)).catch(() => undefined)
+      const settle = (a: ClientOpsRecord | undefined, b: ClientOpsRecord) => void import('../../services/pitchFollow').then((m) => m.settleOfferFollow(depsRef.current.workspaceId?.() ?? b.workspaceId ?? null, a, b)).then((moved) => (moved ? depsRef.current.onJournal?.() : undefined)).catch(() => undefined)
       settle(before, saved)
       const undo = async () => {
         const back = await saveClient(out.revert(latestOf(saved)))

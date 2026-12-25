@@ -276,6 +276,7 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
   const senderLine = useSenderLine()
   const clientAct = useClientAct({
     records: () => clients,
+    onJournal: () => onRecorded?.(),
     // D-797 [보냈어요] — 보낼 안내 판과 같은 작업공간 · 같은 사람(대표가 팀장 화면을 볼 때는 보낸 글을 적지 않는다) · 같은 보내는 사람 줄
     workspaceId: () => auth?.currentWorkspaceId ?? null,
     logOwner: () => (viewingNow ? '' : (auth?.session?.user.id ?? 'local')),
