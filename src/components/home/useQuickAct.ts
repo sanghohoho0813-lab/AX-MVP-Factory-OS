@@ -357,7 +357,7 @@ export function useQuickAct(deps: {
           async () => {
             const back = await res.undo()
             depsRef.current.onRecorded?.()
-            if (back.journalLeft) showToast('약속은 되돌렸어요 — 업무 일기의 \'했어요\' 줄은 못 지웠어요. 업무 일기에서 지워 주세요')
+            if (back.journalLeft) showToast('약속은 되돌렸어요 — 업무 일기의 \'했어요\' 줄은 남아 있어요. 필요 없으면 업무 일기에서 지워 주세요')
           },
           `업체 기록 — ${name}`,
         )
