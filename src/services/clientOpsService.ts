@@ -894,6 +894,7 @@ function inSaveLane<T>(id: string, job: () => Promise<{ saved: ClientOpsRecord |
  *  - 이 창의 앞 저장이 아직 도는 중이면 그 저장이 끝난 뒤에 읽는다(방금 고친 칸을 옛 값으로 덮지 않게).
  *  - 읽고 쓰는 사이 다른 기기가 먼저 고쳤으면 새 판을 다시 읽어 edit 를 다시 부른다(세 번까지) — 그래서 칸이 겹쳐 고르는 일이 없다.
  *  - edit 가 null 을 주면 쓰지 않고 읽은 판을 돌려준다.
+ * 이 저장 뒤에는 이 창의 예전 판으로 하는 저장도 '다른 곳에서 고친 것' 처럼 합쳐 저장한다(restartVersions).
  * 저장한 판은 열려 있는 업체 화면에도 알린다(refreshed) — 그 화면이 옛 기록을 들고 있다가 되덮지 않게.
  */
 export async function editClient(
@@ -907,7 +908,7 @@ export async function editClient(
       if (!fresh) throw new Error('업체를 찾지 못했습니다 — 지워졌거나 볼 수 없는 업체입니다.')
       const next = await edit(fresh)
       if (!next) return { saved: null, out: { record: fresh, wrote: false } }
-      const saved = await writeClientRow(normalizeClientOps({ ...next, updatedAt: nowIso() }), fresh.updatedAt)
+      const saved = await writeClientRow(normalizeClientOps({ ...next, updatedAt: nowIso() }), fresh.updatedAt, true)
       if (saved) return { saved, out: { record: saved, wrote: true } }
       if (attempt >= 3) throw new ClientSaveConflictError(fresh)
     }
@@ -970,8 +971,16 @@ function rememberVersion(id: string, from: string, to: string): void {
   ownVersions.set(id, own)
 }
 
-/** 한 줄 쓰기 — base 판 그대로일 때만(0줄이면 null · 로컬은 늘 쓴다) */
-async function writeClientRow(next: ClientOpsRecord, base: string): Promise<ClientOpsRecord | null> {
+/**
+ * editClient 가 저장한 판 — 이 창의 예전 판을 들고 있는 화면을 '최신' 으로 치지 않는다.
+ * 그 화면들은 이 저장이 한 일(약속을 비움 · 다른 기기 고침까지 읽어 들임)을 모르므로, 다음 저장이 통째로 덮지 않고 합치기(mergeClientEdits)로 가게 한다.
+ */
+function restartVersions(id: string, to: string): void {
+  ownVersions.set(id, { seen: new Set<string>(), latest: to })
+}
+
+/** 한 줄 쓰기 — base 판 그대로일 때만(0줄이면 null · 로컬은 늘 쓴다) · restart = editClient 의 쓰기 */
+async function writeClientRow(next: ClientOpsRecord, base: string, restart = false): Promise<ClientOpsRecord | null> {
   if (isLocal()) {
     writeLocal(readLocal().map((item) => (item.id === next.id ? next : item)))
     return next
@@ -993,7 +1002,8 @@ async function writeClientRow(next: ClientOpsRecord, base: string): Promise<Clie
   if (error) throw error
   if (!data) return null
   const saved = fromRow(data as Record<string, unknown>)
-  rememberVersion(saved.id, base, saved.updatedAt)
+  if (restart) restartVersions(saved.id, saved.updatedAt)
+  else rememberVersion(saved.id, base, saved.updatedAt)
   rememberSnapshot(saved)
   return saved
 }

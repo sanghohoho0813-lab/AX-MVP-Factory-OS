@@ -11,6 +11,7 @@ import { todayLocalDate } from '../../lib/appClock'
 import { errorText } from '../../lib/errorText'
 import { runNavAct } from '../../lib/navAct'
 import { speakResult } from '../../lib/speakPref'
+import { minutesNow } from '../../services/apptDue'
 import type { CommandPlan } from '../../services/command/router'
 import { forgetUndo, rememberUndo, runLastUndo, undoOther } from '../../services/command/lastUndo'
 import { NAV_DONE } from '../../services/command/navCommand'
@@ -302,7 +303,7 @@ export function useQuickAct(deps: {
       const name = record.companyName
       // D-1007 '방문했는데 …' 가 적어 둔 약속 이야기면 그 약속도 같이 닫는다 — 약속 결과 창과 같은 저장 길(한 번에 · 되돌리기도 한 번에)
       //   (팀장 화면을 보는 동안에는 약속을 건드리지 않는다 — 약속 결과 창과 같게)
-      const appt = cmd.met && !memoOnly && !viewingRef.current ? (await import('../../services/command/apptCommand')).apptInMemo(cmd.memo, record, today) : null
+      const appt = cmd.met && !memoOnly && !viewingRef.current ? (await import('../../services/command/apptCommand')).apptInMemo(cmd.memo, record, today, minutesNow(new Date())) : null
       const ar = appt ? await import('../../services/apptResult') : null
       const heardAll = ar ? ar.apptHeard(cmd.memo, record, today) : talkFound(cmd.memo, record, today)
       // '기록만' 은 적어 둔 약속을 그대로 둔다 — 들은 다음 약속으로 덮지 않는다

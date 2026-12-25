@@ -281,8 +281,12 @@ async function saveNow(a: Parameters<typeof saveApptResult>[0]): Promise<ApptSav
       const back = await editClient(a.workspaceId, a.clientId, (latest) => undoAppt(latest, before, record))
       let journalLeft = false
       if (made && entry) {
+        const mine: JournalEntry = entry
         try {
-          await deleteJournalEntry(entry)
+          // 그 사이 사람이 그 일기 줄을 고쳤으면 지우지 않는다
+          const kept = (await listJournalFor(a.workspaceId, a.clientId, APPT_DONE_KEY)).find((e) => e.id === mine.id)
+          if (kept && kept.content !== mine.content) journalLeft = true
+          else if (kept) await deleteJournalEntry(kept)
         } catch {
           journalLeft = true
         }

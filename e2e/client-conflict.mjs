@@ -116,6 +116,8 @@ async function browserPart(ID) {
   const session = (u) => ({ access_token: jwt(u), token_type: 'bearer', expires_in: 3600, expires_at: 4102444800, refresh_token: `refresh-${u.id}`, user: userObj(u) })
   const whoOf = (auth) => USERS.find((u) => jwt(u) === (auth ?? '').replace(/^Bearer /, '')) ?? null
   const json = (body, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) })
+  /** 느린 저장 흉내 — 0 이면 그대로 */
+  let slowPatch = 0
   const route = async (r) => {
     const req = r.request()
     const url = new URL(req.url())
@@ -136,6 +138,7 @@ async function browserPart(ID) {
       const fwd = { ...headers }
       delete fwd['host']
       if (!whoOf(fwd['authorization'])) delete fwd['authorization']
+      if (slowPatch > 0 && req.method() === 'PATCH' && p.endsWith('/operations_clients')) await new Promise((ok) => setTimeout(ok, slowPatch))
       const res = await r.fetch({ url: `http://127.0.0.1:${PGRST_PORT}${p.slice('/rest/v1'.length)}${url.search}`, headers: fwd })
       return r.fulfill({ status: res.status(), headers: { ...res.headers(), 'access-control-allow-origin': '*' }, body: await res.text() })
     }
@@ -211,6 +214,37 @@ async function browserPart(ID) {
     const nameAfter = (await sideRow.innerText().catch(() => '')).trim()
     check('U7 오른쪽 상세에서 업체명을 고치면 왼쪽 업체 목록도 새로 고치지 않고 새 이름(예전: 옛 이름 그대로)', /충돌시험 정밀/.test(nameBefore) && !nameBefore.includes('새 이름') && nameAfter.includes('충돌시험 정밀(새 이름)') && dbOf(ID).name === '충돌시험 정밀(새 이름)', { nameBefore, nameAfter, db: dbOf(ID).name })
     await page.getByTestId('client-sidelist').screenshot({ path: '/tmp/claude-0/clientconflict-sidelist.png' }).catch(() => {})
+
+    // U8 D-1007 느린 인터넷 — 번호를 두 번 고쳐 저장이 도는 사이 약속 결과까지 저장해도 마지막 번호가 남는다
+    {
+      const day = new Date(Date.now() + 9 * 3_600_000 - 86_400_000).toISOString().slice(0, 10)
+      const s8 = await fresh(A, ID)
+      await A.saveClient({ ...s8, nextAction: '중간 점검 방문', nextActionDueDate: day })
+      await page.goto(`${BASE}/ops/clients/${ID}?tab=overview`, { waitUntil: 'networkidle' })
+      const again = page.getByRole('button', { name: /업체 정보 수정/ }).first()
+      if ((await again.getAttribute('aria-expanded')) !== 'true') await again.click()
+      const tel = page.getByLabel('담당자 휴대폰')
+      await tel.waitFor()
+      // 창 조각을 미리 받아 둔다(느린 저장 안에 다 누르게)
+      const openResult = page.getByRole('button', { name: '결과 남기기' }).first()
+      await openResult.click()
+      await page.getByTestId('appt-sheet').waitFor()
+      await page.keyboard.press('Escape')
+      await page.getByTestId('appt-sheet').waitFor({ state: 'detached' })
+      slowPatch = 2000
+      await tel.fill('010-8181-0000')
+      await page.waitForTimeout(150)
+      await tel.fill('010-8181-9292')
+      await openResult.click()
+      await page.getByTestId('appt-outcome').filter({ hasText: '했어요' }).click()
+      await page.getByTestId('appt-memo').fill('느린 저장 시험')
+      await page.getByTestId('appt-save').click()
+      await page.getByTestId('appt-sheet').waitFor({ state: 'detached', timeout: 20000 }).catch(() => {})
+      await page.waitForTimeout(5000)
+      slowPatch = 0
+      const e8 = await fresh(A, ID)
+      check('U8 저장이 도는 사이 약속 결과를 남겨도 — 마지막에 친 번호 남음 · 약속 비움 · 화면 칸도 같은 번호', e8.contactPhone === '010-8181-9292' && e8.nextAction === '' && (await tel.inputValue()) === '010-8181-9292', { p: e8.contactPhone, na: e8.nextAction, shown: await tel.inputValue() })
+    }
 
     // L SYNC-6 영업 보드 — 같은 칸(영업 단계) 고르기 → 카드가 고른 칸으로 바로(만든 업체는 계약 고객이라 잠재고객으로 돌려 둔다)
     const a3b = await fresh(A, ID)
@@ -468,6 +502,32 @@ try {
     globalThis.__PGRST_JWT = jwt(OWNER)
     const end = await fresh(A, ID)
     check('S10e 다른 작업공간 사람(팀장 토큰)은 약속 결과를 못 남긴다 · 약속 · 일기 그대로', !r.ok && end.nextAction === seen.text && journalN() === n0, { ok: r.ok, n: journalN() - n0 })
+  }
+
+  {
+    // S10f 결과를 저장한 뒤, 예전 판을 들고 있던 화면이 저장해도 — 그 화면이 고친 칸만 얹히고 비운 약속 · 다른 기기 고침은 그대로
+    const seen = await setAppt()
+    const held = await fresh(A, ID)
+    const b = await fresh(B, ID)
+    await B.saveClient({ ...b, contactName: '다른기기담당' })
+    const r = await A.saveApptResult(args(seen))
+    const late = await A.saveClient({ ...held, contactPhone: '010-3434-5656' })
+    const end = await fresh(A, ID)
+    check('S10f 약속을 닫은 뒤 예전 판을 든 화면의 저장 → 약속이 되살아나지 않음 · 다른 기기 담당자 남음 · 내 번호 저장', r.kind === 'saved' && late.nextAction === '' && end.nextAction === '' && end.contactName === '다른기기담당' && end.contactPhone === '010-3434-5656', { na: end.nextAction, who: end.contactName, p: end.contactPhone })
+    // S10g 결과 저장과 거의 같이 나간(줄 뒤에 선) 예전 판 저장도 같다
+    const seen2 = await setAppt()
+    const held2 = await fresh(A, ID)
+    const [r2] = await Promise.all([A.saveApptResult(args(seen2)), A.saveClient({ ...held2, industry: '뒤에 선 저장' })])
+    const end2 = await fresh(A, ID)
+    check('S10g 결과 저장 바로 뒤에 선 예전 판 저장 → 약속은 비운 채 · 고친 업종 저장', end2.industry === '뒤에 선 저장' && (r2.kind === 'saved' ? end2.nextAction === '' : end2.nextAction === seen2.text), { k: r2.kind, na: end2.nextAction, i: end2.industry })
+    // S10h 되돌린 뒤 — 되돌리기 전 판을 든 화면이 저장해도 약속이 다시 비워지지 않는다
+    const seen3 = await setAppt()
+    const r3 = await A.saveApptResult(args(seen3))
+    const held3 = await fresh(A, ID)
+    await r3.undo()
+    await A.saveClient({ ...held3, contactPhone: '010-9090-1212' })
+    const end3 = await fresh(A, ID)
+    check('S10h 되돌린 뒤 되돌리기 전 판을 든 화면의 저장 → 약속은 돌아온 채 · 번호 저장', end3.nextAction === seen3.text && end3.contactPhone === '010-9090-1212', { na: end3.nextAction, p: end3.contactPhone })
   }
 
   await browserPart(ID)

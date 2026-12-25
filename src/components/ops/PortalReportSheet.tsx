@@ -117,12 +117,13 @@ export function PortalReportSheet({
     let history: { reports: number; reportsSeen: number } | undefined
     // D-1008 받은 고용지원금 — 성과 보고서와 같은 기록. 못 읽으면 빼고 만들고 그렇다고 알린다
     let subsidy: SubsidyBook | undefined
+    let unread = false
     if (featureUsable(ent, 'employment')) {
       setMaking(true)
       try {
         subsidy = (await loadSubsidyBooks(workspaceId, [record.id])).get(record.id)
       } catch {
-        showToast('고용지원금 기록을 읽지 못해 받은 고용지원금은 빼고 만들었어요.')
+        unread = true
       }
       setMaking(false)
     }
@@ -140,7 +141,8 @@ export function PortalReportSheet({
       history = { reports: inRange.length, reportsSeen: inRange.filter((r) => seenReportIds?.has(r.id)).length }
       setMaking(false)
     }
-    setDraft(buildReportDraft({ record, today, kind, period: range, docs, updates, picks, history, subsidy }))
+    const made = buildReportDraft({ record, today, kind, period: range, docs, updates, picks, history, subsidy })
+    setDraft(unread && kind !== 'consult_summary' ? { ...made, leftOut: '고용지원금 기록을 읽지 못해 받은 고용지원금은 빼고 만들었어요. 창을 닫았다 다시 만들면 다시 읽어요.' } : made)
     setView('edit')
   }
 
@@ -299,6 +301,8 @@ export function PortalReportSheet({
 
         {!done && draft && view === 'edit' && (
           <div className="flex flex-col gap-4" data-testid="report-edit">
+            {/* D-1008 화면에만 — 고객에게 가는 글에는 없다 */}
+            {draft.leftOut && <p className="t-sub break-keep text-slate-600" data-testid="report-left-out">{draft.leftOut}</p>}
             <label className="flex flex-col gap-1">
               <span className="t-sub font-semibold text-slate-700">제목</span>
               <input value={draft.title} maxLength={120} onChange={(e) => patch((d) => ({ ...d, title: e.target.value }))} className="t-body min-h-11 rounded-(--radius-control) border border-slate-300 px-3" data-testid="report-title" />

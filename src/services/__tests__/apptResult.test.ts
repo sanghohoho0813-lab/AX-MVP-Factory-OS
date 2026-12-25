@@ -185,6 +185,7 @@ const get = async (id: string) => (await listClients(null)).find((c) => c.id ===
   check('AV-11 취소 소식 → 바로 창', p3?.kind === 'open' && p3.path === apptPath('c4', 'canceled'), p3)
   const p4 = planCommand('우일산업 방문했는데 직원 32명으로 늘었대', ctx as never)
   check('AV-11b 취소하지 마 · 취소할까 · 적어 둔 약속이 없는 업체의 취소는 창을 열지 않는다', planCommand('다움에너지 방문 취소하지 마', ctx as never)?.kind !== 'open' && say('다움에너지 방문 취소할까') === null && say('다움에너지 방문 취소해 줘')?.open === 'canceled' && apptSaid('다움에너지 방문 취소해 줘', [mk('c4', '다움에너지', { status: 'active', nextAction: '', nextActionDueDate: '' })], {}, null, T) === null)
+  check('AV-11c 다녀왔지만 못 만났다 · 전화를 안 받았다 → 했어요로 고르지 않고 창만', say('우일산업 방문했다가 못 만났어')?.open === '1' && say('우일산업 방문 못 했어')?.open === '1' && say('다움에너지 방문 못 가')?.open !== 'done', [say('우일산업 방문했다가 못 만났어'), say('우일산업 방문 못 했어')])
   check('AV-12 만나고 온 말 → 기록 판(그 약속도 같이)', p4?.kind === 'paste-note' ? p4.cmd.met === true : p4?.kind === 'paste' && p4.cmd.note?.met === true, p4)
   check('AV-13 약속 이야기인지 — 말한 날 · 약속한 날', apptInMemo('어제 우일산업 방문했는데 직원 늘었대', visit, T)?.doneOn === '2026-09-04' && apptInMemo('우일산업 방문했는데 늘었대', visit, T)?.doneOn === '2026-09-03' && apptInMemo('우일산업 통화했는데 늘었대', visit, T) === null)
   {
@@ -197,6 +198,8 @@ const get = async (id: string) => (await listClients(null)).find((c) => c.id ===
       ['우일산업 방문했는데 대표님이 안 계셔서 못 만났어 다음에 다시 가기로 했어', visit],
       ['미래바이오랩 2차 미팅했는데 직원 20명이래', first],
     ] as const
+    const todayPm = { id: 'z', companyName: '우일산업', nextAction: '방문 · 오후 3시', nextActionDueDate: T }
+    check('AV-13c 아직 그 시각 전인 오늘 약속 · 지난주 · 전화를 안 받은 이야기는 그 약속이 아니다', apptInMemo('우일산업 방문했는데 직원 늘었대', todayPm, T, 10 * 60) === null && apptInMemo('우일산업 방문했는데 직원 늘었대', todayPm, T, 16 * 60)?.doneOn === T && apptInMemo('지난주에 우일산업 방문했는데 직원 늘었대', todayPm, T, 16 * 60) === null && apptInMemo('우일산업 전화했는데 안 받으셔서 문자 남겼어', { ...todayPm, nextAction: '확인 통화' }, T, 16 * 60) === null)
     check('AV-13b 통화만 했다 · 못 만났다 · 미루자는 말로 적어 둔 약속을 닫지 않는다', nope.every(([t, r]) => m(t, r) === null), nope.map(([t, r]) => [t, m(t, r)]))
     const yes = [
       ['우일산업 방문했는데 연구소 신청을 아직 못 했대', visit],
@@ -246,6 +249,7 @@ const get = async (id: string) => (await listClients(null)).find((c) => c.id ===
 {
   const c = (nextAction: string, nextActionDueDate: string) => closesByMeeting({ nextAction, nextActionDueDate }, 1, T)
   check('AR-27 미팅 준비에서 다음 약속을 비우고 저장 — 그 차수 · 지난 만남만 거둔다', c('1차 미팅 · 오전 10시', '2026-09-04') && c('사무실 방문', T) && !c('2차 미팅', T) && !c('1차 미팅', '2026-09-08') && !c('견적서 보내기', '2026-09-04') && !c('1차 미팅', ''))
+  check('AR-27b 오늘 약속은 그 시각이 지난 뒤에만 거둔다(예전 미팅을 아침에 늦게 적은 것)', !closesByMeeting({ nextAction: '방문 · 오후 3시', nextActionDueDate: T }, 1, T, 10 * 60) && closesByMeeting({ nextAction: '방문 · 오후 3시', nextActionDueDate: T }, 1, T, 16 * 60))
   const w = (nowMin?: number) => wrapResult({ today: T, tomorrow: '2026-09-06', entries: [], notices: [], kindWord: {}, overdue: { count: 0, sum: 0, first: '' }, did: { total: 0, finished: 0, latest: '' }, clients: [{ id: 'a', companyName: '가나', nextAction: '방문', nextActionDueDate: '2026-09-03' }, { id: 'b', companyName: '다라', nextAction: '2차 미팅 · 오후 2시', nextActionDueDate: T }, { id: 'c', companyName: '마바', nextAction: '미팅', nextActionDueDate: '2026-09-09' }], nowMin })
   const row = (x: ReturnType<typeof w>) => x.rows.find((r) => r.label.startsWith('결과 안 적은 약속'))
   check('AR-28 하루 마무리 — 지난 약속 중 결과를 안 적은 것(가장 최근 것부터 · 그 창으로) · 아직 시각 전인 오늘 약속은 뺀다', row(w(13 * 60))?.value === '가나 · 방문' && row(w(18 * 60))?.label === '결과 안 적은 약속 2건' && w(18 * 60).links?.some((l) => l.path === apptPath('b')) === true, [row(w(13 * 60)), row(w(18 * 60)), w(18 * 60).links])

@@ -9,9 +9,9 @@
  *   - 실제로 받았다고 적은 것만 — 예상액 · 신청 전 · 받은 날이나 금액을 모르는 회차는 넣지 않고 몇 건인지만 화면에 알린다.
  *   - 고객 종이에 직원 이름 · 생년월일 · 메모는 싣지 않는다(지원금 이름 · 직원 수 · 입금 횟수만).
  *   - 직원에게 바로 주는 돈(출산전후휴가 급여 · 육아휴직 급여 …)은 이 모듈의 회차에 없다 — 회사가 받는 지원금만.
- *   - 같은 지원금을 지원사업 신청 건으로도 적어 두었으면 두 번 세지 않는다(신청 건을 남기고 이쪽을 뺀다).
+ *   - 같은 지원금의 입금을 지원사업 신청 건으로도 적어 두었으면 두 번 세지 않는다 — **그 보고서에 실제로 실린 입금 줄**과 이름이 같을 때만 이쪽을 뺀다
+ *     (신청 건에 입금일이 비었거나 다른 기간이면 그 줄은 실리지 않으므로, 이쪽을 빼면 받은 돈이 통째로 사라진다).
  */
-import type { ClientOpsRecord } from '../types/clientOps'
 import type { ModuleRow } from './moduleData'
 import { listRows } from './moduleData'
 
@@ -69,19 +69,14 @@ export function subsidyBookOf(rows: readonly Pick<ModuleRow, 'id' | 'clientId' |
 /** 이름 견주기 — 띄어쓰기 · 괄호 · 가운뎃점을 뺀다('육아휴직 지원금(사업주)' = '육아휴직지원금') */
 const plain = (s: string) => s.replace(/\([^)]*\)/g, '').replace(/[\s·ㆍ・,]/g, '')
 
-/** 지원사업 신청 건에 같은 이름으로 돈을 적어 둔 지원금인가 */
-function inFunding(record: Pick<ClientOpsRecord, 'fundingApplications'>, name: string): boolean {
-  const key = plain(name)
-  if (key.length < 4) return false
-  return record.fundingApplications.some((a) => {
-    if (!((a.executedAmount ?? 0) > 0) && !(a.status === 'selected' && (a.approvedAmount ?? 0) > 0)) return false
-    const other = plain(a.programName ?? '')
-    return other.length >= 4 && (other.includes(key) || key.includes(other))
-  })
+/** 같은 지원금 이름인가 — 한쪽이 다른 쪽을 담고 있으면('2026 청년일자리도약장려금' ⊃ '청년일자리도약장려금') */
+export function sameSubsidy(a: string, b: string): boolean {
+  const [x, y] = [plain(a), plain(b)]
+  return x.length >= 4 && y.length >= 4 && (x.includes(y) || y.includes(x))
 }
 
-/** 그 기간에 받은 것 — 지원금마다 한 줄 · 신청 건과 겹치는 이름은 뺀다 */
-export function subsidyLines(book: SubsidyBook, record: Pick<ClientOpsRecord, 'fundingApplications'>, inRange: (day: string) => boolean): { lines: SubsidyLine[]; overlap: string[] } {
+/** 그 기간에 받은 것 — 지원금마다 한 줄 · paidNames(그 보고서에 이미 입금으로 실린 신청 건)와 겹치는 이름은 뺀다 */
+export function subsidyLines(book: SubsidyBook, paidNames: readonly string[], inRange: (day: string) => boolean): { lines: SubsidyLine[]; overlap: string[] } {
   const by = new Map<string, SubsidyLine & { ids: Set<string> }>()
   for (const p of book.paid) {
     if (!inRange(p.date)) continue
@@ -95,7 +90,7 @@ export function subsidyLines(book: SubsidyBook, record: Pick<ClientOpsRecord, 'f
   const lines: SubsidyLine[] = []
   const overlap: string[] = []
   for (const { ids, ...l } of by.values()) {
-    if (inFunding(record, l.name)) overlap.push(l.name)
+    if (paidNames.some((n) => sameSubsidy(n, l.name))) overlap.push(l.name)
     else lines.push({ ...l, people: ids.size })
   }
   return { lines, overlap }
@@ -108,7 +103,7 @@ export const subsidyNote = (l: Pick<SubsidyLine, 'people' | 'times'>) => `직원
 export function subsidyLeftText(book: SubsidyBook, overlap: readonly string[]): string {
   const out: string[] = []
   if (book.unclear > 0) out.push(`받은 날이나 금액이 비어 있는 고용지원금 ${book.unclear}건은 넣지 않았어요.`)
-  if (overlap.length) out.push(`${overlap.join(' · ')} — 지원사업 신청 건에 같은 이름이 있어 그쪽 금액만 넣었어요.`)
+  if (overlap.length) out.push(`${overlap.join(' · ')} — 지원사업 신청 건에도 같은 이름의 입금이 있어 그쪽 금액만 넣었어요.`)
   return out.join(' ')
 }
 
@@ -116,8 +111,8 @@ export function subsidyLeftText(book: SubsidyBook, overlap: readonly string[]): 
 async function programNames(workspaceId: string | null): Promise<(id: string) => string> {
   const [{ DEFAULT_PROGRAMS }, orig, old] = await Promise.all([
     import('../tools/employment/lib/programs'),
-    listRows(workspaceId, 'employment', 'orig').catch(() => []),
-    listRows(workspaceId, 'employment', 'programs').catch(() => []),
+    listRows(workspaceId, 'employment', 'orig'),
+    listRows(workspaceId, 'employment', 'programs'),
   ])
   const saved = orig.find((r) => r.data.key === 'programs')?.data.value as Record<string, { name?: unknown }> | undefined
   const custom = new Map<string, string>()
@@ -132,8 +127,11 @@ async function programNames(workspaceId: string | null): Promise<(id: string) =>
 export async function loadSubsidyBooks(workspaceId: string | null, clientIds: readonly string[]): Promise<Map<string, SubsidyBook>> {
   const out = new Map<string, SubsidyBook>()
   if (!clientIds.length) return out
-  const want = new Set(clientIds)
-  const rows = (await listRows(workspaceId, 'employment', 'employees')).filter((r) => want.has(r.clientId))
+  const want = [...new Set(clientIds)]
+  // 주소 길이를 넘지 않게 80곳씩
+  const parts: string[][] = []
+  for (let i = 0; i < want.length; i += 80) parts.push(want.slice(i, i + 80))
+  const rows = (await Promise.all(parts.map((ids) => listRows(workspaceId, 'employment', 'employees', ids)))).flat()
   if (!rows.length) return out
   const nameOf = await programNames(workspaceId)
   for (const id of want) out.set(id, subsidyBookOf(rows, id, nameOf))

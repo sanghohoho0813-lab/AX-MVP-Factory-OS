@@ -233,6 +233,7 @@ export function careMessage(record: ClientOpsRecord, item: CareItem, today: stri
   }
   const done: string[] = []
   if (r.headline.securedBasis !== 'none') done.push(`${r.headline.securedBasis === 'executed' ? '자금 확보' : '지원사업 선정'} ${wonShort(r.headline.securedTotal)}`)
+  if (r.headline.pendingTotal) done.push(`지원사업 선정 ${wonShort(r.headline.pendingTotal)}`)
   if (r.done.length) done.push(r.done.slice(-3).map((d) => d.label).join(' · '))
   if (done.length) lines.push(`${item.reason === 'anniversary' ? '지난 1년' : '그동안'} 함께 ${done.join(', ')}까지 해 왔습니다.`)
   const next = r.next[0]

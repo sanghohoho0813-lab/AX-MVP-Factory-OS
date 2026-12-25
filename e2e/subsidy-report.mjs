@@ -100,6 +100,7 @@ async function pc() {
   const lines = await page.getByTestId('report-sheet').locator('textarea, input[type=text]').evaluateAll((l) => l.map((x) => x.value).join(' | '))
   const sheet = lines + ' ' + flat(await page.getByTestId('report-sheet').innerText())
   check("S5 고객 보고서 초안 '확보한 자금' 에도 같은 줄(이름 0)", sheet.includes('청년일자리도약장려금 — 입금 확인 710만원 (직원 2명 · 2번 입금)') && !/김가나|이다라/.test(sheet), sheet)
+  check('S5b 초안을 만들 때도 넣지 못한 회차를 화면에 알린다(고객에게 가는 글은 아님)', /1건은 넣지 않았어요/.test(flat(await page.getByTestId('report-left-out').innerText().catch(() => ''))) && !lines.includes('넣지 않았어요'), sheet.slice(0, 200))
   // S4 신청 건에 같은 지원금
   await page.evaluate(() => {
     const K = 'axmvp.v1.operations_clients'
@@ -111,6 +112,19 @@ async function pc() {
   await report(page, 'cli_hansol')
   const tile2 = flat(await page.getByTestId('report-preview').getByTestId('report-tile-확보한 자금').innerText())
   check('S4 신청 건에 같은 지원금을 적어 두었으면 두 번 세지 않고 그렇다고 알린다', tile2 === '710만원' && /같은 이름/.test(await page.getByTestId('report-subsidy-left').innerText()), tile2)
+  // S8 다른 사업의 선정 금액 — 받은 돈에 가려지지 않는다
+  await page.evaluate(() => {
+    const K = 'axmvp.v1.operations_clients'
+    const l = JSON.parse(localStorage.getItem(K))
+    const c = l.find((x) => x.id === 'cli_hansol')
+    c.fundingApplications = [{ ...c.fundingApplications[0], id: 'sf', programName: '스마트공장 구축 지원', approvedAmount: 50000000, executedAmount: null, executedAt: '' }]
+    localStorage.setItem(K, JSON.stringify(l))
+  })
+  await report(page, 'cli_hansol')
+  await page.getByTestId('report-kakao').click()
+  await page.waitForTimeout(200)
+  const k8 = await page.evaluate(() => navigator.clipboard.readText())
+  check('S8 카톡 요약 — 받은 710만원과 선정(입금 전) 5,000만원을 따로 두 줄', k8.includes('확보한 자금(입금): 710만원') && k8.includes('선정된 지원금(입금 전): 5,000만원'), k8)
   // S6 기록 없는 업체
   const none = await report(page, 'cli_wooil')
   check('S6 직원 기록이 없는 업체 — 예전 그대로 · 안내 줄 없음', !/고용|도약/.test(none) && (await page.getByTestId('report-subsidy-left').count()) === 0, none.slice(0, 300))

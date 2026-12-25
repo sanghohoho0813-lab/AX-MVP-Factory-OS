@@ -19,7 +19,7 @@ import type { ClientOpsRecord, ServiceKey } from '../types/clientOps'
 import { isGrantBookmark } from '../types/clientOps'
 import { SERVICES, SERVICE_STATUS_LABEL } from '../content/clientOpsCatalog'
 import { buildClientReport, reportFrom, wonShort } from './clientReport'
-import type { SubsidyBook } from './subsidyIncome'
+import { subsidyLeftText, type SubsidyBook } from './subsidyIncome'
 import { documentStatus, documentsWithExpiry } from './clientOpsAlerts'
 import { documentMetaOf } from './clientOpsDocuments'
 import { localDateOf } from '../lib/appClock'
@@ -121,6 +121,8 @@ export interface ReportDraft {
   summary: string
   staffNote: string
   sections: DraftSection[]
+  /** D-1008 화면에만 — 초안에 넣지 못한 고용지원금(고객에게 보내지 않는다) */
+  leftOut?: string
 }
 
 /** 고객 화면 서류(브릿지 portal_documents) 가운데 초안에 쓰는 칸 */
@@ -343,7 +345,8 @@ export function buildReportDraft(input: {
         : kind === 'annual' ? `연간 보고 (${fullRange})`
           : `${monthTitle} ${REPORT_KIND_LABEL[kind]} (${range})`
 
-  return { kind, title, periodStart: period.from, periodEnd: period.to, summary, staffNote: '', sections }
+  const leftOut = kind !== 'consult_summary' && input.subsidy ? subsidyLeftText(input.subsidy, rep.subsidyOverlap) : ''
+  return { kind, title, periodStart: period.from, periodEnd: period.to, summary, staffNote: '', sections, ...(leftOut ? { leftOut } : {}) }
 }
 
 /** 발행할 모양 — 켠 줄만 · 줄의 출처는 내부 감사용(고객 투영에 없음) */

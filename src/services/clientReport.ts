@@ -15,7 +15,7 @@ import { SERVICES, SERVICE_STATUS_LABEL } from '../content/clientOpsCatalog'
 import { allDocumentMetas } from './clientOpsDocuments'
 import { daysLeftFrom, documentStatus, documentsWithExpiry } from './clientOpsAlerts'
 import { localDateOf } from '../lib/appClock'
-import { EMPTY_SUBSIDY, subsidyLines, subsidyNote, type SubsidyBook } from './subsidyIncome'
+import { EMPTY_SUBSIDY, sameSubsidy, subsidyLines, subsidyNote, type SubsidyBook } from './subsidyIncome'
 
 export type ReportPeriod = 'year' | 'last12' | 'contract'
 
@@ -54,6 +54,8 @@ export interface ClientReport {
     /** 확보한 자금 — 실제 입금된 지원금 · 정책자금 합계(없으면 선정 금액 합계) */
     securedTotal: number
     securedBasis: 'executed' | 'selected' | 'none'
+    /** D-1008 입금된 것이 있어 securedTotal 에 들지 않은 선정 금액(아직 입금 전) — 글에서 따로 말한다 */
+    pendingTotal: number
     selectedCount: number
     doneCount: number
     documentsReady: number
@@ -122,7 +124,9 @@ export function buildClientReport(record: ClientOpsRecord, today: string, period
     }
   }
   // D-1008 받은 고용지원금 — 지원금마다 한 줄(그 기간의 마지막 입금일)
-  const sub = subsidyLines(subsidy, record, inRange)
+  // 신청 건이 '선정 · 입금 전' 으로만 적혀 있고 실제로는 받았으면 받은 줄로 바꾼다(한 사업 한 줄 · 입금 먼저)
+  const sub = subsidyLines(subsidy, money.filter((m) => m.kind === 'executed').map((m) => m.name), inRange)
+  for (let i = money.length - 1; i >= 0; i--) if (money[i].kind === 'selected' && sub.lines.some((l) => sameSubsidy(l.name, money[i].name))) money.splice(i, 1)
   for (const l of sub.lines) money.push({ name: l.name, kind: 'executed', amount: l.amount, date: l.date, note: subsidyNote(l) })
   money.sort((x, y) => x.date.localeCompare(y.date))
   const executedTotal = money.filter((m) => m.kind === 'executed').reduce((s, m) => s + m.amount, 0)
@@ -186,6 +190,7 @@ export function buildClientReport(record: ClientOpsRecord, today: string, period
     headline: {
       securedTotal: executedTotal || selectedTotal,
       securedBasis: executedTotal ? 'executed' : selectedTotal ? 'selected' : 'none',
+      pendingTotal: executedTotal ? selectedTotal : 0,
       selectedCount,
       doneCount: done.length,
       documentsReady,
@@ -208,6 +213,7 @@ export function reportKakao(r: ClientReport): string {
   const who = r.representativeName ? `${r.representativeName} 대표님` : `${r.companyName} 담당자님`
   const lines = [`안녕하세요, ${who}.`, `${REPORT_PERIOD_LABEL[r.period]}(${md(r.from)} ~ ${md(r.to)}) 함께 만든 성과를 정리해 드립니다.`, '']
   if (r.headline.securedBasis !== 'none') lines.push(`· ${r.headline.securedBasis === 'executed' ? '확보한 자금(입금)' : '선정된 지원금'}: ${wonShort(r.headline.securedTotal)}`)
+  if (r.headline.pendingTotal) lines.push(`· 선정된 지원금(입금 전): ${wonShort(r.headline.pendingTotal)}`)
   if (r.headline.selectedCount) lines.push(`· 지원사업 선정: ${r.headline.selectedCount}건`)
   if (r.done.length) lines.push(`· 끝낸 업무: ${r.done.map((d) => d.label).join(' · ')}`)
   if (r.inProgress.length) lines.push(`· 진행 중: ${r.inProgress.map((d) => d.label).join(' · ')}`)

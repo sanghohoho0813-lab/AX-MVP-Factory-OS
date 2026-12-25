@@ -44,6 +44,7 @@ import { companyKey } from '../../services/salesCretop'
 import { requestedDocsStatus, withSalesPath } from '../../services/salesJourney'
 import { listClients, saveClient } from '../../services/clientOpsService'
 import { readDraft, writeDraft } from '../../services/meetingDraft'
+import { minutesNow } from '../../services/apptDue'
 import { closesByMeeting } from '../../services/apptKind'
 import { CLOSING_ROUNDS, canMoveStage, closingRoundOf, salesStageLabelOf, salesStageOf, stageReached, withClosingRound, withSalesStage } from '../../services/salesPipeline'
 import { SALES_INTERESTS } from '../../content/salesCatalog'
@@ -341,7 +342,7 @@ function MeetingRecorder({ record, round, today, onSave, onNextRound, onPinRound
     if (!result || saving) return
     let rec = withMeetingNote(record, { round, roundNo, text, analysis: result, nextAction: next, nextActionDueDate: due, ...(round === 1 ? { interests } : {}) })
     // D-1007 다음 약속을 비우고 저장해도 방금 기록한 그 미팅이 'n일 지남' 으로 남지 않게(다른 차수의 약속은 그대로)
-    if (!next.trim() && closesByMeeting(record, roundNo, today)) rec = { ...rec, nextAction: '', nextActionDueDate: '' }
+    if (!next.trim() && closesByMeeting(record, roundNo, today, minutesNow(new Date()))) rec = { ...rec, nextAction: '', nextActionDueDate: '' }
     if (slots.length > 0) rec = withDocSlots(rec, slots)
     if (canMove && move) rec = withSalesStage(rec, target)
     setSaving(true)

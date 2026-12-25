@@ -110,15 +110,16 @@ function missingTable(message: string): boolean {
   return /module_data/.test(message) && /(does not exist|not find|schema cache)/i.test(message)
 }
 
-async function cloudList(workspaceId: string, moduleKey: string, bucket: string): Promise<ModuleRow[] | null> {
+async function cloudList(workspaceId: string, moduleKey: string, bucket: string, clientIds?: readonly string[]): Promise<ModuleRow[] | null> {
   try {
-    const { data, error } = await getSupabaseClient()
+    let query = getSupabaseClient()
       .from('module_data')
       .select('*')
       .eq('workspace_id', workspaceId)
       .eq('module_key', moduleKey)
       .eq('bucket', bucket)
-      .order('updated_at', { ascending: false })
+    if (clientIds) query = query.in('client_id', [...clientIds])
+    const { data, error } = await query.order('updated_at', { ascending: false })
     if (error) {
       if (missingTable(error.message)) return null
       throw error
@@ -148,16 +149,19 @@ function fromRow(row: Record<string, unknown>): ModuleRow {
 /* 바깥에서 쓰는 것                                                      */
 /* ------------------------------------------------------------------ */
 
+/** clientIds 를 주면 그 업체 것만(D-1008 — 한 업체의 보고서를 만들며 작업공간 전체를 읽지 않게 · 많아도 잘리지 않게) */
 export async function listRows(
   workspaceId: string | null,
   moduleKey: string,
   bucket: string,
+  clientIds?: readonly string[],
 ): Promise<ModuleRow[]> {
   if (isCloud() && workspaceId) {
-    const cloud = await cloudList(workspaceId, moduleKey, bucket)
+    const cloud = await cloudList(workspaceId, moduleKey, bucket, clientIds)
     if (cloud) return cloud
   }
-  return readLocal(keyOf(moduleKey, bucket, workspaceId))
+  const rows = readLocal(keyOf(moduleKey, bucket, workspaceId))
+  return clientIds ? rows.filter((r) => clientIds.includes(r.clientId)) : rows
 }
 
 /** D-521 내보내기용 — 어느 상자 · 갈래의 줄인지까지 */

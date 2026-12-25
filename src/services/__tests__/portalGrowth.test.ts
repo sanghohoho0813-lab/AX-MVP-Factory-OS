@@ -506,6 +506,19 @@ check('GS-03 꺼진 것이 있을 때만 할 일 한 줄 — 꺼진 번호 · �
   const dr = buildReportDraft({ record: bare, today, kind: 'progress', period: draftPeriod('2w', bare, today), subsidy: book })
   const ml = dr.sections.find((x) => x.key === 'money')?.lines ?? []
   check("SUB-08 고객 보고서 초안 '확보한 자금' — 입금 확인 720만원(직원 2명 · 2번 입금) · 이름 0", ml.some((l) => l.text === '청년일자리도약장려금 — 입금 확인 720만원 (직원 2명 · 2번 입금)') && !JSON.stringify(dr).includes('김비밀'), ml)
+  {
+    const app = (o: Record<string, unknown>) => ({ ...rec, fundingApplications: [{ ...rec.fundingApplications[0], id: 'yj', programName: '2026 청년 일자리 도약 장려금', status: 'selected', resultAt: '2026-10-01', approvedAmount: 7_200_000, executedAmount: null, executedAt: '', ...o }] }) as unknown as ClientOpsRecord
+    const names = (x: ReturnType<typeof buildClientReport>) => x.money.map((m) => `${m.name}|${m.kind}|${m.amount}`).join(' / ')
+    const noDate = buildClientReport(app({ status: 'submitted', executedAmount: 7_200_000 }), today, 'year', undefined, book)
+    const old = buildClientReport(app({ status: 'submitted', executedAmount: 7_200_000, executedAt: '2025-03-02' }), today, 'year', undefined, book)
+    check('SUB-10 신청 건의 입금이 그 보고서에 안 실리면(입금일 빈칸 · 다른 해) 받은 지원금을 빼지 않는다', noDate.headline.securedTotal === 7_900_000 && old.headline.securedTotal === 7_900_000 && !noDate.subsidyOverlap.length, [names(noDate), names(old)])
+    const picked = buildClientReport(app({}), today, 'year', undefined, book)
+    check('SUB-11 같은 지원금이 선정(입금 전)으로만 적혀 있고 실제로 받았으면 — 받은 줄 하나로', picked.money.length === 2 && picked.money.every((m) => m.kind === 'executed') && picked.headline.pendingTotal === 0, names(picked))
+    const other = buildClientReport(app({ programName: '스마트공장 구축 지원', approvedAmount: 50_000_000 }), today, 'year', undefined, book)
+    check('SUB-12 다른 사업의 선정 금액은 받은 돈에 가려지지 않는다 — 카톡에 두 줄로(합치지 않음)', other.headline.securedTotal === 7_900_000 && other.headline.pendingTotal === 50_000_000 && reportKakao(other).includes('선정된 지원금(입금 전): 5,000만원'), reportKakao(other))
+    const lo = buildReportDraft({ record: app({ executedAmount: 7_200_000, executedAt: '2026-11-20' }), today, kind: 'progress', period: draftPeriod('2w', bare, today), subsidy: book })
+    check('SUB-13 고객 보고서 초안 — 넣지 못한 것은 화면에만(발행 글에는 없음)', !!lo.leftOut?.includes('2건은 넣지 않았어요') && !JSON.stringify(draftPayload(lo)).includes('넣지 않았어요') && buildReportDraft({ record: bare, today, kind: 'progress', period: draftPeriod('2w', bare, today) }).leftOut === undefined, lo.leftOut)
+  }
   const msg0 = careMessage(r30, items30[0], today, '홍길동')
   const msg1 = careMessage(r30, items30[0], today, '홍길동', book)
   check("SUB-09 재계약 문구의 '자금 확보' 도 보고서와 같은 숫자", msg0 !== msg1 && /자금 확보 [0-9,]+만원|자금 확보 [0-9.]+억원/.test(msg1), msg1)

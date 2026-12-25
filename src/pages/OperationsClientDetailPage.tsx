@@ -443,17 +443,28 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
   const [deleting, setDeleting] = useState(false)
 
   const today = todayLocalDate()
+  /**
+   * D-1007 이 화면 밖의 저장(약속 결과 · 되돌리기)이 낸 판을 받는다. 이 화면이 저장하는 중이면 그 저장이 끝난 뒤에 —
+   * 도중에 바꿔 끼우면 방금 친 글자를 '내가 되돌린 것' 으로 읽어 지운다. 그 저장은 서버의 새 판과 합쳐지므로, 끝난 판이 더 새것이면 그대로 둔다.
+   */
+  const adoptSaved = useCallback((saved: ClientOpsRecord) => {
+    const put = () => {
+      latestRef.current = saved
+      setRecord(saved)
+      setSavedAt(Date.now())
+    }
+    if (!loopRef.current) return put()
+    void loopRef.current.then(() => {
+      if (!loopRef.current && (latestRef.current?.updatedAt ?? '') < saved.updatedAt) put()
+    })
+  }, [])
   // D-1007 약속 결과 창 — 오늘 · 일정과 같은 창. ?appt=1(확인할 것 · 영업 신호) · done · moved · canceled(말로) 로 들어오면 바로 연다
   const appt = useApptResult({
     workspaceId,
     userId,
     clients: useMemo(() => (record ? [record] : []), [record]),
     today,
-    onClientSaved: (saved) => {
-      latestRef.current = saved
-      setRecord(saved)
-      setSavedAt(Date.now())
-    },
+    onClientSaved: (saved) => adoptSaved(saved),
   })
   const { enabled: apptEnabled, open: openAppt } = appt
   const apptParam = searchParams.get(APPT_PARAM)
@@ -662,12 +673,13 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
       onClientSaveNews((n) => {
         // SYNC-6 'saved'(목록 화면용 — 저장마다 온다)는 듣지 않는다: 이 화면은 예전 그대로 합쳐 저장 · 고른 뒤만 맞춘다(제 저장은 제가 받는다)
         // D-1007 'refreshed' — 다른 화면에서 저장한 약속 결과를 되돌리면(알림 띠 · '방금 거 취소해 줘') 이 화면이 옛 기록으로 되덮지 않게
-        if ((n.kind !== 'merged' && n.kind !== 'resolved' && n.kind !== 'refreshed') || n.record.id !== clientId || loopRef.current) return
+        if (n.kind === 'refreshed' && n.record.id === clientId) return adoptSaved(n.record)
+        if ((n.kind !== 'merged' && n.kind !== 'resolved') || n.record.id !== clientId || loopRef.current) return
         latestRef.current = n.record
         setRecord(n.record)
         setSavedAt(Date.now())
       }),
-    [clientId],
+    [clientId, adoptSaved],
   )
 
   /** 지금 화면의 가장 새 기록 — 기다린 뒤(파일 올리기 등) 이것에 얹어 저장한다 */
