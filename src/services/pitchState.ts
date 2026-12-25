@@ -29,6 +29,8 @@
  *   - 반응은 **보여 주기만** 한다(상태 줄 끝 '· 관심 있음'). 단계 · 줄 차례는 반응으로 가르지 않는다 —
  *     '보류' 를 시스템 상태로 만드는 것은 대표 결정이다(다시 연락할 날은 할 일의 기한일 뿐).
  *   - '아직 전달 전' 은 확인한 것이 아니다 — 확인 할 일의 기한만 옮긴다(확인함으로 읽히지 않는다).
+ *
+ * D-1011 영업 관리에서 고객에게 나간 제안(견적 전달 · 검토 중 …)도 같은 길 — service_key 'pitch:offer' · 3일 뒤 '영업 제안 반응 확인'.
  */
 import type { DiagnosisGiven } from '../types/clientOps'
 import { improvedSinceGiven } from './diagnosisGiven'
@@ -38,6 +40,10 @@ import { localDateOf } from '../lib/appClock'
 export const PITCH_FOLLOW_KEY = 'pitch:follow'
 /** D-974 맞는 공고를 알린 뒤의 반응 확인 할 일 */
 export const GRANT_FOLLOW_KEY = 'pitch:grants'
+/** D-1011 영업 관리에서 고객에게 나간 제안(상품 · 제안 화면에서 저장)의 반응 확인 할 일 */
+export const OFFER_FOLLOW_KEY = 'pitch:offer'
+/** 무엇에 대한 반응인가 — 맞춤 진단서 · 맞는 공고 안내 · 영업 제안 */
+export type PitchKind = 'diag' | 'grants' | 'offer'
 /** D-975 확인한 반응 메모(업무 일기 메모 한 줄) · 반응 뒤의 다음 할 일 */
 export const PITCH_REPLY_KEY = 'pitch:reply'
 export const PITCH_NEXT_KEY = 'pitch:next'
@@ -55,6 +61,9 @@ export const PITCH_FOLLOW_DAYS = 3
 export const CLOCK_SLACK_MS = 10 * 60_000
 
 export type PitchStage = 'fresh' | 'follow' | 'new' | 'waiting' | 'settled'
+
+/** D-1011 영업 제안을 며칠 전 것까지 '제안했다' 로 말할지 */
+export const OFFER_RECENT_DAYS = 90
 
 /** D-1002 제안을 마친 업체를 곧 넘는 문턱 때문에 다시 줄에 올리는 앞날 수(문턱 날이 이 안이면) */
 export const PITCH_SOON_REOPEN_DAYS = 60
@@ -189,32 +198,74 @@ export function pitchFollowPlan(
   return { act: open.dueDate === due && (open.content ?? content) === content ? 'keep' : 'move', due, content }
 }
 
-const REPLY_HEAD = '맞춤 진단서 반응'
-const GRANT_REPLY_HEAD = '맞는 공고 안내 반응'
+/** 반응 메모의 머리말 · 제안한 것을 부르는 말 · 지난 반응 줄의 괄호 말 */
+const KIND_WORDS: Record<PitchKind, { head: string; what: string; short: string }> = {
+  diag: { head: '맞춤 진단서 반응', what: '제안', short: '진단서' },
+  grants: { head: '맞는 공고 안내 반응', what: '공고', short: '공고 안내' },
+  offer: { head: '영업 제안 반응', what: '제안', short: '영업 제안' },
+}
+const PITCH_KINDS: readonly PitchKind[] = ['diag', 'grants', 'offer']
+
+/** D-1011 고객에게 나간 제안의 상태 — 사람이 상품 · 제안 화면에서 고른 것('제안 전 · 제안서 작성' 은 아직 우리 쪽 · '계약 완료 · 보류' 는 확인할 것이 아니다) */
+const OFFER_SENT = new Set(['제안 완료', '견적 전달', '검토 중', '조건 조율', '계약 예정'])
+export const offerSent = (status: string | undefined): boolean => OFFER_SENT.has(status ?? '')
+
+const OFFER_FOLLOW_HEAD = '영업 제안 반응 확인'
+/** D-1011 영업 제안을 저장한 뒤 넣을 할 일 한 줄 — 상품 이름 셋까지(금액 0). 사람이 고쳐 쓴 글(prev)은 덮지 않는다 */
+export function offerFollowText(packages: readonly string[], prev = ''): string {
+  if (prev.trim() && !prev.startsWith(OFFER_FOLLOW_HEAD)) return prev
+  const names = packages.map((p) => p.replace(/\s+/g, ' ').trim()).filter(Boolean)
+  return `${OFFER_FOLLOW_HEAD}${names.length ? ` — 제안: ${names.slice(0, 3).join(' · ')}${names.length > 3 ? ` 외 ${names.length - 3}개` : ''}` : ''}`
+}
+
+/** 우리가 적은 확인 할 일의 글에서 제안한 상품 이름(셋까지 · '외 n개' 포함) — 사람이 고쳐 쓴 글이면 [] */
+export function offerFollowNames(content: string): string[] {
+  const at = content.startsWith(`${OFFER_FOLLOW_HEAD} — 제안: `) ? OFFER_FOLLOW_HEAD.length + ' — 제안: '.length : -1
+  const tail = at < 0 ? '' : content.slice(at).trim()
+  return tail ? [tail] : []
+}
+
+/** 저장된 영업 제안 한 마디 — '영업 제안(견적 전달 · 12/14 저장)'. 날은 마지막으로 저장한 날이다(언제 드렸는지는 기록에 없다) */
+export function offerDidOf(offer: { at: string; status: string }, today: string): string {
+  const when = offer.at === today ? '오늘' : md(offer.at)
+  return `영업 제안(${offer.status}${when ? ` · ${when} 저장` : ''})`
+}
+
+/** D-1011 영업 제안의 반응을 더 물을 일이 없어졌나 — 계약 · 이탈 · 보류한 업체, '계약 완료 · 보류' 로 저장한 제안 */
+type OfferHolder = { stage: string; status: string | undefined }
+const offerStageDone = (stage: string): boolean => stage === 'contracted' || stage === 'lost' || stage === 'hold'
+const offerStatusDone = (status: string | undefined): boolean => status === '계약 완료' || status === '보류'
+/** 'close' 방금 끝난 일이 됨(열린 확인 할 일을 끝낸다) · 'open' 되돌림(방금 끝낸 것을 다시 연다) · '' 그대로 */
+export function offerSettleOf(before: OfferHolder, after: OfferHolder): 'close' | 'open' | '' {
+  const was = [offerStageDone(before.stage), offerStatusDone(before.status)]
+  const now = [offerStageDone(after.stage), offerStatusDone(after.status)]
+  if ((!was[0] && now[0]) || (!was[1] && now[1])) return 'close'
+  return (was[0] && !now[0]) || (was[1] && !now[1]) ? 'open' : ''
+}
 
 /**
  * D-975 반응 메모 한 줄 — '맞춤 진단서 반응 — 관심 있음 · 제안: 정책자금 · 연구소 · 들은 말: …'.
  * 무엇을 제안했는지(이름 셋까지)와 사람이 적은 말만 — 금액 · 판정 숫자를 지어 넣지 않는다.
  */
-export function pitchReplyText(reply: Exclude<PitchReply, 'unsent'>, picks: readonly string[], memo = '', kind: 'diag' | 'grants' = 'diag'): string {
+export function pitchReplyText(reply: Exclude<PitchReply, 'unsent'>, picks: readonly string[], memo = '', kind: PitchKind = 'diag'): string {
   const names = picks.map((p) => p.replace(/\s+/g, ' ').trim()).filter(Boolean).slice(0, 3)
   const said = memo.replace(/\s+/g, ' ').trim().slice(0, 300)
-  return `${kind === 'grants' ? GRANT_REPLY_HEAD : REPLY_HEAD} — ${PITCH_REPLY_LABEL[reply]}${names.length ? ` · ${kind === 'grants' ? '공고' : '제안'}: ${names.join(' · ')}` : ''}${said ? ` · 들은 말: ${said}` : ''}`
+  return `${KIND_WORDS[kind].head} — ${PITCH_REPLY_LABEL[reply]}${names.length ? ` · ${KIND_WORDS[kind].what}: ${names.join(' · ')}` : ''}${said ? ` · 들은 말: ${said}` : ''}`
 }
 
 /** 반응 메모에서 반응 이름만 — 우리가 적은 꼴이 아니면 '' */
-export function pitchReplyOf(content: string, kind: 'diag' | 'grants' = 'diag'): string {
-  const head = `${kind === 'grants' ? GRANT_REPLY_HEAD : REPLY_HEAD} — `
+export function pitchReplyOf(content: string, kind: PitchKind = 'diag'): string {
+  const head = `${KIND_WORDS[kind].head} — `
   if (!content.startsWith(head)) return ''
   const rest = content.slice(head.length)
   return (['yes', 'later', 'no'] as const).map((k) => PITCH_REPLY_LABEL[k]).find((l) => rest === l || rest.startsWith(`${l} · `)) ?? ''
 }
 
-/** D-983 남긴 반응 메모 한 줄을 읽은 것 — 언제 · 무엇에(진단서 · 공고 안내) · 반응 · 제안한 이름 · 들은 말 */
+/** D-983 남긴 반응 메모 한 줄을 읽은 것 — 언제 · 무엇에(진단서 · 공고 안내 · 영업 제안) · 반응 · 제안한 이름 · 들은 말 */
 export interface PitchReplyNote {
   /** 적은 날 YYYY-MM-DD */
   date: string
-  kind: 'diag' | 'grants'
+  kind: PitchKind
   label: string
   /** 제안 · 공고 이름(적은 그대로 · ' · ' 로 이은 글) */
   names: string
@@ -231,15 +282,15 @@ export function pitchReplyHistory(journal: readonly PitchEntry[], clientId: stri
   for (const e of journal) {
     if (e.entryType !== 'note' || e.serviceKey !== PITCH_REPLY_KEY || e.clientId !== clientId) continue
     const content = (e.content ?? '').replace(/\s+/g, ' ').trim()
-    const kind = pitchReplyOf(content, 'grants') ? 'grants' : pitchReplyOf(content) ? 'diag' : null
+    const kind = PITCH_KINDS.find((k) => pitchReplyOf(content, k)) ?? null
     if (!kind) continue
     const label = pitchReplyOf(content, kind)
-    const head = `${kind === 'grants' ? GRANT_REPLY_HEAD : REPLY_HEAD} — ${label}`
+    const head = `${KIND_WORDS[kind].head} — ${label}`
     let rest = content.slice(head.length)
     const saidAt = rest.indexOf(' · 들은 말: ')
     const said = saidAt >= 0 ? rest.slice(saidAt + ' · 들은 말: '.length).trim() : ''
     if (saidAt >= 0) rest = rest.slice(0, saidAt)
-    const tag = kind === 'grants' ? ' · 공고: ' : ' · 제안: '
+    const tag = ` · ${KIND_WORDS[kind].what}: `
     const names = rest.startsWith(tag) ? rest.slice(tag.length).trim() : ''
     const date = (e.entryDate || (e.createdAt ?? '').slice(0, 10) || '').slice(0, 10)
     out.push({ date, kind, label, names, said, at: e.createdAt || date })
@@ -257,7 +308,7 @@ export function pitchReplyLine(n: PitchReplyNote | undefined, today: string): st
   // 글자(이모지 포함)로 자른다 — 반쪽 글자가 남지 않게
   const chars = Array.from(n.said)
   const said = chars.length > 80 ? `${chars.slice(0, 80).join('')}…` : n.said
-  return `지난 반응${when ? ` ${when}` : ''} ${n.label}(${n.kind === 'grants' ? '공고 안내' : '진단서'})${said ? ` — 들은 말: ${said}` : ''}`
+  return `지난 반응${when ? ` ${when}` : ''} ${n.label}(${KIND_WORDS[n.kind].short})${said ? ` — 들은 말: ${said}` : ''}`
 }
 
 /**
@@ -292,7 +343,7 @@ export function pitchServiceMatch(picks: readonly string[], services: readonly {
  *   관심 있음 → 진행 준비(내일) · 보류 → 다시 연락(1달 뒤) · 아직 전달 전 → 확인 날 옮기기(3일 뒤 — 글은 확인 할 일 그대로).
  *   필요 없음은 다음 할 일이 없다(null).
  */
-export function pitchReplyNext(reply: PitchReply, picks: readonly string[], kind: 'diag' | 'grants' = 'diag'): { content: string; days: readonly number[]; pick: number } | null {
+export function pitchReplyNext(reply: PitchReply, picks: readonly string[], kind: PitchKind = 'diag'): { content: string; days: readonly number[]; pick: number } | null {
   const names = picks.map((p) => p.replace(/\s+/g, ' ').trim()).filter(Boolean)
   const what = names.slice(0, 2).join(' · ')
   if (reply === 'yes') return { content: kind === 'grants' ? `${what || '공고'} 신청 준비 — 자격 · 서류 확인` : `${what || '제안'} 진행 준비 — 서류 · 일정 잡기`, days: [0, 1, 3], pick: 1 }
@@ -356,7 +407,7 @@ export function pitchDidOf(given: Pick<DiagnosisGiven, 'at' | 'how'>, today: str
  * chips 는 오늘 화면 · 고객 관리 카드의 추천 칩 그대로(판정을 따로 만들지 않는다).
  */
 export function pitchStateOf(
-  record: { id: string; diagnosisGiven?: readonly DiagnosisGiven[] },
+  record: { id: string; diagnosisGiven?: readonly DiagnosisGiven[]; sales?: { stage?: string; movedAt?: string; proposal?: { at: string; status: string } } | null },
   chips: readonly { key: string; label: string; tone: string }[],
   journal: readonly PitchEntry[],
   today: string,
@@ -368,8 +419,14 @@ export function pitchStateOf(
     // 약속이 가장 급하고 · 그다음 곧 넘는 문턱(D-999 — 그날이 지나면 후보가 빠진다) · 맡은 일을 마친 때(다음 제안의 때 — D-995) · 그다음 새로 받은 서류
     const done = ctx.doneOn && DAY.test(ctx.doneOn.day) ? `${ctx.doneOn.day === today ? '오늘' : md(ctx.doneOn.day)} ${ctx.doneOn.what ? `${ctx.doneOn.what} 일을` : '맡은 일을'} 마쳤어요 — 다음 제안할 때` : ''
     const soon = ctx.soon && DAY.test(ctx.soon.on) && ctx.soon.on > today ? ctx.soon.why : ''
+    // D-1011 영업 화면에서 이미 제안한 업체를 '아직 제안 전' 이라고 하지 않는다(석 달 안 · 글만 — 줄 차례는 그대로).
+    // 그 제안으로 계약까지 간 업체는 뺀다(제안 상태를 고치지 않고 단계만 옮긴 때도) — 끝난 제안이라 다음 제안의 상태가 아니다
+    const offer = record.sales?.proposal
+    const closed = record.sales?.stage === 'contracted' && !!offer && localDateOf(record.sales.movedAt ?? '') >= offer.at
+    const recent = !!offer && !closed && offerSent(offer.status) && DAY.test(offer.at) && offer.at <= today && (utc(today) - utc(offer.at)) / 86_400_000 <= OFFER_RECENT_DAYS
+    const offered = offer && recent ? `${offerDidOf(offer, today)} — 맞춤 진단서는 아직` : ''
     const why = ctx.meetOn ? `${ctx.meetOn === today ? '오늘' : md(ctx.meetOn)} 약속 전에 준비할 때` : soon || done || (ctx.docsOn ? `${md(ctx.docsOn)} 받은 서류로 판정이 나왔어요` : '')
-    return { stage: 'new', givenOn: '', days: 0, fresh: [], follow: null, checked: false, reply: '', did: '', text: `아직 제안 전${why ? ` · ${why}` : ''}` }
+    return { stage: 'new', givenOn: '', days: 0, fresh: [], follow: null, checked: false, reply: '', did: '', text: `${offered || '아직 제안 전'}${why ? ` · ${why}` : ''}` }
   }
   const days = Math.max(0, Math.round((utc(today) - utc(givenOn)) / 86_400_000))
   const fresh = improvedSinceGiven(record.diagnosisGiven as DiagnosisGiven[] | undefined, chips)

@@ -3,6 +3,7 @@
  *
  *  - 진단서(pitch:follow): 그 업체의 가장 최근 진단서 기록으로 무엇을 제안했는지 읽는다.
  *  - 맞는 공고(pitch:grants): 그 확인 할 일의 글에 적힌 공고 이름으로.
+ *  - 영업 제안(pitch:offer · D-1011): 그 확인 할 일의 글에 적힌 상품 이름으로(그 뒤 저장한 새 초안이 아니라 고객이 받은 것).
  *  - 저장은 한 곳(recordPitchReply) — 반응 메모 + 다음 할 일 + 확인 끝내기. 두 번 눌러도 한 번.
  *  - 대표가 팀장 화면을 볼 때는 열지 않는다(대표 이름의 기록을 팀장 작업공간에 만들지 않는다).
  */
@@ -12,7 +13,7 @@ import { contractStageOf, SALES_FLOW_STAGES, type ClientOpsRecord } from '../../
 import { contractReachable, nextSalesStep, nextSalesStepLabel, salesStageLabelOf, salesStageOf, withSalesStage } from '../../services/salesPipeline'
 import { quoted } from '../../lib/josa'
 import type { JournalEntry } from '../../types/bridge'
-import { GRANT_FOLLOW_KEY, PITCH_FOLLOW_KEY, grantFollowNames, pitchDidOf, pitchFollowText, pitchReplyDone, pitchReplyText, pitchServiceMatch } from '../../services/pitchState'
+import { GRANT_FOLLOW_KEY, OFFER_FOLLOW_KEY, PITCH_FOLLOW_KEY, grantFollowNames, offerDidOf, offerFollowNames, offerFollowText, offerSent, pitchDidOf, pitchFollowText, pitchReplyDone, pitchReplyText, pitchServiceMatch, type PitchKind } from '../../services/pitchState'
 import { recordPitchReply, withPitchStart } from '../../services/pitchFollow'
 import { listClients, saveClient } from '../../services/clientOpsService'
 import { startableServices } from '../../content/clientOpsCatalog'
@@ -25,7 +26,7 @@ import { PitchYesSheet } from './PitchYesSheet'
 interface ReplyTarget {
   clientId: string
   companyName: string
-  kind: 'diag' | 'grants'
+  kind: PitchKind
   key: string
   did: string
   picks: string[]
@@ -76,9 +77,24 @@ export function usePitchReplySheet(o: {
     (entry: JournalEntry): ReplyTarget | null => {
       if (entry.completed || entry.entryType !== 'follow_up' || !entry.clientId) return null
       if (entry.serviceKey === PITCH_FOLLOW_KEY) return diagTarget(entry.clientId)
-      if (entry.serviceKey !== GRANT_FOLLOW_KEY) return null
       const rec = clients.find((c) => c.id === entry.clientId)
       if (!rec) return null
+      if (entry.serviceKey === OFFER_FOLLOW_KEY) {
+        // 무엇을 제안했는지는 할 일의 글로 — 그 뒤 새 초안을 저장했어도 고객이 받은 것에 대한 반응이다. 저장된 제안이 그 글과 같을 때만 상태 · 저장한 날을 같이 적는다
+        const offer = rec.sales?.proposal
+        const same = !!offer && offerSent(offer.status) && offerFollowText(offer.packages) === entry.content
+        return {
+          clientId: rec.id,
+          companyName: rec.companyName,
+          kind: 'offer',
+          key: OFFER_FOLLOW_KEY,
+          did: same ? offerDidOf(offer, today) : '영업 제안',
+          picks: same ? offer.packages : offerFollowNames(entry.content),
+          since: entry.createdAt,
+          checkContent: entry.content,
+        }
+      }
+      if (entry.serviceKey !== GRANT_FOLLOW_KEY) return null
       return {
         clientId: rec.id,
         companyName: rec.companyName,
@@ -91,7 +107,7 @@ export function usePitchReplySheet(o: {
         checkContent: entry.content,
       }
     },
-    [clients, diagTarget],
+    [clients, diagTarget, today],
   )
 
   const openDiag = useCallback(
@@ -118,6 +134,7 @@ export function usePitchReplySheet(o: {
       onClose={() => setTarget(null)}
       onSave={async (choice) => {
         const t = target
+        const addOn = t.kind === 'offer' && clients.some((c) => c.id === t.clientId && contractStageOf(c.status) === 'signed')
         const ok = await run(
           () =>
             recordPitchReply({
@@ -132,11 +149,12 @@ export function usePitchReplySheet(o: {
               checkContent: target.checkContent,
               next: choice.next,
             }),
-          pitchReplyDone(choice.reply, choice.next),
+          `${pitchReplyDone(choice.reply, choice.next)}${addOn && choice.reply === 'yes' ? ' · 추가 계약은 영업 관리 › 상품 · 제안에서' : ''}`,
         )
-        if (ok && choice.reply === 'yes' && t.kind === 'diag') {
+        if (ok && choice.reply === 'yes' && t.kind !== 'grants') {
           const rec = clients.find((c) => c.id === t.clientId)
-          if (rec && ((contractStageOf(rec.status) === 'signed' && startableServices(rec.services, 'work').length > 0) || contractReachable(rec))) setYes({ clientId: t.clientId, companyName: t.companyName, picks: [...t.picks] })
+          // D-1011 영업 제안은 계약 전 업체만 '계약으로' 잇는다 — 이미 계약한 업체의 추가 제안은 추가 계약(돈)부터라 업무를 바로 열지 않는다
+          if (rec && ((t.kind === 'diag' && contractStageOf(rec.status) === 'signed' && startableServices(rec.services, 'work').length > 0) || contractReachable(rec))) setYes({ clientId: t.clientId, companyName: t.companyName, picks: [...t.picks] })
         }
         return ok
       }}

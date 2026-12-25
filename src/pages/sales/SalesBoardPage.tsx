@@ -31,6 +31,7 @@ import { SALES_FLOW, basicFlow, flowPosition } from '../../content/flowSteps'
 import { CopyButton } from '../../components/sales/salesParts'
 import { stageColor } from '../../components/sales/salesColor'
 import { salesActionPath, salesRecontacts, salesRisks } from '../../services/salesSignals'
+import { settleOfferFollow } from '../../services/pitchFollow'
 import { Button } from '../../components/ui/Button'
 import { Modal } from '../../components/ui/Modal'
 import { SalesTabs } from '../../components/sales/SalesTabs'
@@ -403,6 +404,7 @@ function BoardContent({ workspaceId }: { workspaceId: string | null }) {
       const saved = await saveClient(next)
       setRecords((list) => list.map((r) => (r === next ? saved : r))) // D-125: 그 사이 더 새로 고친 것이 있으면 늦게 온 응답으로 덮지 않는다
       showToast(`${record.companyName} — 계약 완료. 수금 항목 · 계약 정보를 넣었습니다. 업체 상세의 수금 탭에서 이어 갑니다.`)
+      void settleOfferFollow(workspaceId, record, next) // D-1011 열려 있던 '영업 제안 반응 확인' 은 끝난 일
       return true
     } catch (cause) {
       showToast(cause instanceof Error ? `${cause.message} — 다시 눌러 주세요.` : '저장하지 못했습니다. 다시 눌러 주세요.')
@@ -428,12 +430,14 @@ function BoardContent({ workspaceId }: { workspaceId: string | null }) {
       try {
         const saved = await saveClient(next)
         setRecords((list) => list.map((r) => (r === next ? saved : r))) // D-125: 그 사이 더 새로 고친 것이 있으면 늦게 온 응답으로 덮지 않는다
+        void settleOfferFollow(workspaceId, record, next) // D-1011 계약 · 이탈 · 보류로 옮기면 '영업 제안 반응 확인' 도 끝
         // D-122: 작은 고르는 칸이라 휴대폰에서 잘못 스치기 쉽다 — 옮긴 뒤 8초 동안 '되돌리기'
         const undo = async () => {
           setRecords((list) => list.map((r) => (r.id === record.id ? record : r)))
           try {
             const back = await saveClient(record)
             setRecords((list) => list.map((r) => (r.id === back.id ? back : r)))
+            void settleOfferFollow(workspaceId, next, record)
             showToast(`${record.companyName} — ${josa(SALES_STAGE_LABEL[salesStageOf(record)], '으로/로')} 되돌렸습니다.`)
           } catch (e) {
             showToast(e instanceof Error ? e.message : '되돌리지 못했습니다.')
@@ -451,7 +455,7 @@ function BoardContent({ workspaceId }: { workspaceId: string | null }) {
         void load()
       }
     },
-    [showToast, load, today, records],
+    [showToast, load, today, records, workspaceId],
   )
 
   // NX-2 업체는 만들어졌는데 영업 칸 저장만 실패했을 때 — 창 · 적은 내용은 그대로 두고, 다시 누르면 그 업체로 다시 저장(업체를 또 만들지 않음)

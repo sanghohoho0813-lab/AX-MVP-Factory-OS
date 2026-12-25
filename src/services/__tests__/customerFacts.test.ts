@@ -92,7 +92,7 @@ import { looksLikeCretop, looksLikeRoster } from '../docAutoAnalyze'
 import { buildInsights, cardRecoChips, withGrantChip, insightChanges, isPick, missingForPicks, recoScore, recommendNextSteps, topPicks, type Insight } from '../clientInsights'
 import { buildDiagnosis, customerText, diagnosisKakao, diagnosisNote, givenOf, meetingFollowUp, sinceLines, withDiagnosisGiven } from '../clientDiagnosis'
 import { sortClients } from '../clientOpsSort'
-import { GRANT_FOLLOW_KEY, PITCH_FOLLOW_DAYS, PITCH_FOLLOW_KEY, PITCH_ORDER, PITCH_UNCHECKED_DAYS, grantFollowText, needsPitchFollow, openPitchFollows, PITCH_NEXT_KEY, PITCH_REPLIES, PITCH_REPLY_KEY, PITCH_REPLY_LABEL, daysLabel, pitchActionable, pitchAddDays, pitchChecked, pitchFollowPlan, pitchFollowText, pitchReplyDone, pitchReplyHistory, pitchReplyLine, pitchReplyNext, pitchReplyOf, pitchReplyText, pitchServiceMatch, PITCH_START_NEXT, pitchStateOf } from '../pitchState'
+import { GRANT_FOLLOW_KEY, OFFER_FOLLOW_KEY, OFFER_RECENT_DAYS, offerDidOf, offerFollowNames, offerFollowText, offerSent, offerSettleOf, PITCH_FOLLOW_DAYS, PITCH_FOLLOW_KEY, PITCH_ORDER, PITCH_UNCHECKED_DAYS, grantFollowText, needsPitchFollow, openPitchFollows, PITCH_NEXT_KEY, PITCH_REPLIES, PITCH_REPLY_KEY, PITCH_REPLY_LABEL, daysLabel, pitchActionable, pitchAddDays, pitchChecked, pitchFollowPlan, pitchFollowText, pitchReplyDone, pitchReplyHistory, pitchReplyLine, pitchReplyNext, pitchReplyOf, pitchReplyText, pitchServiceMatch, PITCH_START_NEXT, pitchStateOf } from '../pitchState'
 import { recoRequestMessage, requestItemsFrom } from '../recoRequest'
 import { manwonText, policyDocsLine, smeConfirmed, waitingLabels, waitingNames } from '../clientInsights'
 import { loanPlan, retirePlan, salaryOrDividend, shareValueOf, viewProfile } from '../taxPlan'
@@ -585,6 +585,27 @@ const withCretop = (r: ClientOpsRecord): ClientOpsRecord => ({
     const longSaid = '가'.repeat(120)
     check("D-983 한 줄 — '지난 반응 12/10 보류(진단서) — 들은 말: …' · 오늘이면 '오늘' · 공고 안내는 '(공고 안내)' · 들은 말 80자에서 자름 · 없으면 빈 글 · 금액 0",
       pitchReplyLine(hist[1], '2026-12-21') === '지난 반응 12/10 보류(진단서) — 들은 말: 내년 예산 잡히면 · 다시 보자고 하심' && pitchReplyLine(hist[0], '2026-12-15') === '지난 반응 오늘 보류(공고 안내)' && pitchReplyLine({ ...hist[1], said: longSaid }, '2026-12-21').endsWith(`${'가'.repeat(80)}…`) && pitchReplyLine(undefined, '2026-12-21') === '' && !/\d\s*(?:만|억)?\s*원/.test(pitchReplyLine(hist[1], '2026-12-21')))
+    // D-1011 영업 관리에서 고객에게 나간 제안도 같은 길 — 어떤 상태가 나간 것인지 · 할 일 글 · 반응 메모 · 지난 반응 · '아직 제안 전' 이라고 하지 않기
+    check("D-1011 고객에게 나간 제안의 상태 — 제안 완료 · 견적 전달 · 검토 중 · 조건 조율 · 계약 예정만(제안 전 · 제안서 작성 · 계약 완료 · 보류 · 빈 값 아님)", ['제안 완료', '견적 전달', '검토 중', '조건 조율', '계약 예정'].every(offerSent) && ['제안 전', '제안서 작성', '계약 완료', '보류', '', undefined].every((x) => !offerSent(x)))
+    const oText = offerFollowText(['가지급금 리스크 정리', '연구소  설립', '정책자금 진단', '벤처인증'])
+    check("D-1011 할 일 글 — '영업 제안 반응 확인 — 제안: 셋까지 외 n개' · 금액 0 · 상품이 바뀌면 우리 글은 새로 · 사람이 고쳐 쓴 글은 그대로", oText === '영업 제안 반응 확인 — 제안: 가지급금 리스크 정리 · 연구소 설립 · 정책자금 진단 외 1개' && offerFollowText([]) === '영업 제안 반응 확인' && offerFollowText(['벤처인증'], oText) === '영업 제안 반응 확인 — 제안: 벤처인증' && offerFollowText(['벤처인증'], '박 대표님께 목요일에 전화') === '박 대표님께 목요일에 전화', oText)
+    check("D-1011 할 일 글에서 제안한 이름 읽기 — 우리 글만(고객이 받은 것) · 사람이 고쳐 쓴 글 · 이름 없는 글이면 []", offerFollowNames(oText).join() === '가지급금 리스크 정리 · 연구소 설립 · 정책자금 진단 외 1개' && offerFollowNames('박 대표님께 목요일에 전화').length === 0 && offerFollowNames('영업 제안 반응 확인').length === 0)
+    const hold = (stage: string, status?: string) => ({ stage, status })
+    check("D-1011 확인 할 일을 끝낼 때 — 계약 · 이탈 · 보류로 옮김 · '계약 완료 · 보류' 로 저장 = 끝 · 되돌리면 다시 열기 · 이미 계약한 업체의 추가 제안 · 상태만 고침 · 단계만 앞으로는 그대로",
+      offerSettleOf(hold('m2', '견적 전달'), hold('contracted', '견적 전달')) === 'close' && offerSettleOf(hold('m2', '견적 전달'), hold('lost', '견적 전달')) === 'close' && offerSettleOf(hold('m2', '견적 전달'), hold('hold', '견적 전달')) === 'close' && offerSettleOf(hold('m2', '견적 전달'), hold('m2', '보류')) === 'close'
+      && offerSettleOf(hold('contracted', '견적 전달'), hold('contracted', '계약 완료')) === 'close' && offerSettleOf(hold('hold', '견적 전달'), hold('m2', '견적 전달')) === 'open' && offerSettleOf(hold('contracted', '계약 완료'), hold('contracted', '견적 전달')) === 'open'
+      && offerSettleOf(hold('contracted', '견적 전달'), hold('contracted', '검토 중')) === '' && offerSettleOf(hold('m2', '견적 전달'), hold('closing', '검토 중')) === '' && offerSettleOf(hold('lead'), hold('m1sched')) === '')
+    const oNote = pitchReplyText('later', ['가지급금 리스크 정리'], '연말 결산 뒤에', 'offer')
+    const oHist = pitchReplyHistory([note(oNote, { id: 'o1', createdAt: '2026-12-20T02:00:00.000Z', entryDate: '2026-12-20' }), note('맞춤 진단서 반응 — 관심 있음 · 제안: 정책자금')], 'c1')
+    check("D-1011 반응 메모 · 지난 반응 — '지난 반응 12/20 보류(영업 제안) — 들은 말: …' · 진단서 상태 줄은 영업 제안의 반응을 읽지 않는다", oNote === '영업 제안 반응 — 보류 · 제안: 가지급금 리스크 정리 · 들은 말: 연말 결산 뒤에' && oHist.length === 2 && oHist[0].kind === 'offer' && oHist[0].names === '가지급금 리스크 정리' && pitchReplyLine(oHist[0], '2026-12-21') === '지난 반응 12/20 보류(영업 제안) — 들은 말: 연말 결산 뒤에' && pitchReplyOf(oNote) === '' && pitchStateOf(givenAt('2026-12-12'), chipsNow, [doneAt('2026-12-15T02:00:00.000Z'), note(oNote)], '2026-12-16').reply === '', oHist)
+    const offerRec = (at: string, status: string) => ({ id: 'c1', sales: { proposal: { at, status } } })
+    const oNew = pitchStateOf(offerRec('2026-12-14', '견적 전달'), chipsNow, [], '2026-12-16', { docsOn: '2026-12-15' })
+    const signedOffer = (movedAt: string) => ({ id: 'c1', sales: { stage: 'contracted', movedAt, proposal: { at: '2026-12-10', status: '견적 전달' } } })
+    check("D-1011 그 제안으로 계약까지 간 업체 — 제안 상태를 안 고쳤어도 '영업 제안(견적 전달)' 이라고 하지 않는다 · 계약 뒤에 새로 낸 추가 제안은 말한다", pitchStateOf(signedOffer('2026-12-14T02:00:00.000Z'), chipsNow, [], '2026-12-16').text === '아직 제안 전' && pitchStateOf(signedOffer('2026-12-01T02:00:00.000Z'), chipsNow, [], '2026-12-16').text === '영업 제안(견적 전달 · 12/10 저장) — 맞춤 진단서는 아직')
+    check(`D-1011 영업 화면에서 이미 제안한 업체 — '영업 제안(견적 전달 · 12/14 저장) — 맞춤 진단서는 아직'('아직 제안 전' 이 아니다 · 날은 저장한 날이라고 밝힌다 · 줄 차례는 그대로 new) · 제안서 작성 중 · ${OFFER_RECENT_DAYS}일 넘은 것은 예전 글 · 영업 제안의 확인 할 일은 진단서 상태를 바꾸지 않는다`,
+      oNew.stage === 'new' && oNew.text === '영업 제안(견적 전달 · 12/14 저장) — 맞춤 진단서는 아직 · 12/15 받은 서류로 판정이 나왔어요' && offerDidOf({ at: '2026-12-16', status: '검토 중' }, '2026-12-16') === '영업 제안(검토 중 · 오늘 저장)'
+      && pitchStateOf(offerRec('2026-12-14', '제안서 작성'), chipsNow, [], '2026-12-16').text === '아직 제안 전' && pitchStateOf(offerRec('2026-09-01', '검토 중'), chipsNow, [], '2026-12-16').text === '아직 제안 전'
+      && pitchStateOf(givenAt('2026-12-12'), chipsNow, [todo({ serviceKey: OFFER_FOLLOW_KEY, dueDate: '2026-12-15' })], '2026-12-16').follow === null, oNew.text)
     // D-984 '관심 있음' 뒤 업무로 시작 — 이름이 그대로 맞고 그 이름에 맞는 칸이 하나뿐일 때만 미리 고른다(애매하면 사람이 고른다)
     const svc = [{ key: 'policyFund', label: '정책자금 · 정부지원금', shortLabel: '정책자금' }, { key: 'venture', label: '벤처인증 (혁신성장유형)', shortLabel: '벤처인증' }, { key: 'custom_lab', label: '기업부설연구소 설립', shortLabel: '연구소 설립' }, { key: 'custom_lab2', label: '연구소 사후관리', shortLabel: '연구소 관리' }, { key: 'custom_emp', label: '고용지원금 신청 대행', shortLabel: '고용지원금' }]
     check('D-984 미리 고르기 — 정책자금 → 정책자금 칸 · 고용지원금 → 그 칸 · 연구소처럼 맞는 칸이 둘이면 고르지 않음 · 맞는 칸이 없거나(절세 설계) 한 글자 이름 0 · 같은 칸 두 번 0',

@@ -8,7 +8,7 @@
  * 모두 규칙 계산 · 문구 틀이다(LLM 호출 없음). 문구 · 가격 · 기준 값은 원본 그대로.
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { fromState } from '../../lib/navFrom'
 import { useDraftState } from '../../lib/useSessionDraft'
@@ -27,6 +27,7 @@ import type { JudgedOffer } from '../../services/salesEngine'
 import { useCurrentUser, useOrgName } from '../../components/layout/useCurrentUser'
 import { listClients, saveClient } from '../../services/clientOpsService'
 import { listRows, saveRow } from '../../services/moduleData'
+import { ensureOfferFollow, followNote, settleOfferFollow } from '../../services/pitchFollow'
 import { salesStageOf, stageReached } from '../../services/salesPipeline'
 import { SALES_PATH_INFO } from '../../services/salesJourney'
 import { amountText, catalogWithPrices, cleanKinds, cleanPrices, feeSplit, feeSum, FEE_KIND_LABEL, kindOf, toProposalItem, withContractPrep, withProposal, type FeeKind } from '../../services/salesOffer'
@@ -53,6 +54,8 @@ import {
   scopeKakaoSet,
   type SalesPackage,
 } from '../../services/salesProposal'
+import { AuthContext } from '../../auth/authContext'
+import { useViewingPilot } from '../../auth/osAccess'
 import { todayLocalDate } from '../../lib/appClock'
 import { SALES_STAGE_LABEL, SALES_STAGE_ORDER, type ClientOpsRecord } from '../../types/clientOps'
 import { josa } from '../../lib/josa'
@@ -226,6 +229,7 @@ function ProposalWork({
   kinds,
   judged,
   onSave,
+  onSaveOffer,
 }: {
   record: ClientOpsRecord
   /** 맞춤 추천의 판정(D-1010) */
@@ -234,6 +238,8 @@ function ProposalWork({
   catalog: SalesPackage[]
   kinds: Record<string, FeeKind>
   onSave: (next: ClientOpsRecord, msg: string) => void | boolean | Promise<boolean>
+  /** D-1011 제안 저장 — 저장한 뒤 고객에게 나간 제안이면 '영업 제안 반응 확인' 할 일까지 */
+  onSaveOffer: (next: ClientOpsRecord, msg: string) => void
 }) {
   /** D-122: 계약 완료 확인 시트(받을 날 · 영업자 · 계약 방식 · 보험 · 업무까지 한 번에) */
   const [closing, setClosing] = useState<ContractCloseDraft | null>(null)
@@ -309,7 +315,7 @@ function ProposalWork({
   })()
 
   const save = () =>
-    onSave(
+    onSaveOffer(
       withProposal(record, {
         packages: picked.map((p) => p.name),
         feeManwon: sum,
@@ -660,10 +666,12 @@ function ProposalContent({ workspaceId }: { workspaceId: string | null }) {
       showToast(msg)
       return true
     }
+    const before = record
     setRecords((list) => list.map((r) => (r.id === next.id ? next : r)))
     try {
       const saved = await saveClient(next)
       setRecords((list) => list.map((r) => (r === next ? saved : r))) // D-125: 그 사이 더 새로 고친 것이 있으면 늦게 온 응답으로 덮지 않는다
+      void settleOfferFollow(workspaceId, before, next) // D-1011 계약 · 보류로 바뀌었으면 열려 있던 '영업 제안 반응 확인' 을 끝낸다
       showToast(msg)
       return true
     } catch (cause) {
@@ -671,6 +679,19 @@ function ProposalContent({ workspaceId }: { workspaceId: string | null }) {
       void load(true)
       return false
     }
+  }
+
+  // D-1011 고객에게 나간 제안(제안 완료 · 견적 전달 · 검토 중 …)은 3일 뒤 '영업 제안 반응 확인' 할 일 한 줄 — 진단서 · 공고 안내와 같은 길.
+  // 대표가 팀장 화면을 볼 때는 넣지 않는다(대표 이름의 할 일이 팀장 작업공간에 생기지 않게)
+  const auth = useContext(AuthContext)
+  const userId = auth?.session?.user.id ?? null
+  const viewing = useViewingPilot() !== null
+  const saveOffer = async (next: ClientOpsRecord, msg: string) => {
+    const prev = record?.sales?.proposal
+    if (!(await persist(next, msg)) || viewing) return
+    // 날은 누른 그 순간의 오늘 — 밤새 열어 둔 화면이 어제 날로 세지 않게
+    const note = followNote(await ensureOfferFollow({ workspaceId, userId, clientId: next.id, today: todayLocalDate(), prev, next: next.sales?.proposal }), '영업 제안 반응 확인')
+    if (note) showToast(`${msg}${note}`)
   }
 
   const savePrice = async (id: string, fee: number | null) => {
@@ -764,7 +785,7 @@ function ProposalContent({ workspaceId }: { workspaceId: string | null }) {
                 {(record.sales?.interests?.length ?? 0) > 0 && stageReached(record, 'm1done') && <PillList items={record.sales?.interests ?? []} />}
               </p>
               {judged ? (
-                <ProposalWork key={record.id} record={record} records={records} catalog={catalog} kinds={kinds} judged={judged} onSave={(n, m) => persist(n, m)} />
+                <ProposalWork key={record.id} record={record} records={records} catalog={catalog} kinds={kinds} judged={judged} onSave={(n, m) => persist(n, m)} onSaveOffer={(n, m) => void saveOffer(n, m)} />
               ) : (
                 <p role="status" className="t-sub text-slate-500">맞춤 추천을 읽는 중…</p>
               )}

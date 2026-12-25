@@ -140,11 +140,16 @@ export function useClientAct(deps: {
         return
       }
       const { saveClient } = await import('../../services/clientOpsService')
+      const before = depsRef.current.records().find((r) => r.id === out.next.id)
       const saved = await saveClient(out.next)
       depsRef.current.onSaved?.(saved)
+      // D-1011 말로 이탈 · 보류로 옮겼으면 열려 있던 '영업 제안 반응 확인' 할 일도 끝낸다(되돌리면 다시 연다)
+      const settle = (a: ClientOpsRecord | undefined, b: ClientOpsRecord) => void import('../../services/pitchFollow').then((m) => m.settleOfferFollow(depsRef.current.workspaceId?.() ?? b.workspaceId ?? null, a, b)).catch(() => undefined)
+      settle(before, saved)
       const undo = async () => {
         const back = await saveClient(out.revert(latestOf(saved)))
         depsRef.current.onSaved?.(back)
+        settle(saved, back)
       }
       setState({ q, result: out.result, busy: false, undo })
       rememberUndo(out.undoLabel, undo)

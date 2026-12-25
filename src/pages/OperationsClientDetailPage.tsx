@@ -74,6 +74,7 @@ import {
   withoutNote,
   normalizeClientOps,
 } from '../services/clientOpsService'
+import { settleOfferFollow } from '../services/pitchFollow'
 import {
   buildClientAlerts,
   clientOpsProgress,
@@ -603,11 +604,17 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
 
   const commit = useCallback(
     (next: ClientOpsRecord): Promise<boolean> => {
+      const before = latestRef.current
       latestRef.current = next
       setRecord(next)
+      // D-1011 계약 · 이탈 · 보류로 바뀐 저장이면 열려 있던 '영업 제안 반응 확인' 할 일도 끝낸다(저장된 뒤에 · 되돌리면 다시 연다)
+      const settle = (run: Promise<boolean>): Promise<boolean> => {
+        void run.then((ok) => (ok ? settleOfferFollow(workspaceId, before, next) : undefined))
+        return run
+      }
       // 이미 저장 중이면 그 저장이 끝난 뒤 가장 새 기록으로 이어서 저장한다(아래 반복).
       // D-122: 기다린 사람에게도 '됐다' 를 미리 말하지 않는다 — 같은 결과를 기다려 받는다(실패하면 적던 칸이 남는다)
-      if (loopRef.current) return loopRef.current
+      if (loopRef.current) return settle(loopRef.current)
       const run = (async (): Promise<boolean> => {
         await Promise.resolve() // loopRef 에 먼저 걸고 시작한다
         try {
@@ -646,9 +653,9 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
         }
       })()
       loopRef.current = run
-      return run
+      return settle(run)
     },
-    [showToast, load],
+    [showToast, load, workspaceId],
   )
 
   /**

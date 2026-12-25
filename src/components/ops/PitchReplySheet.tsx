@@ -11,7 +11,7 @@
 import { useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Modal } from '../ui/Modal'
 import { Button } from '../ui/Button'
-import { PITCH_REPLIES, PITCH_REPLY_LABEL, daysLabel, pitchAddDays, pitchReplyNext, type PitchReply } from '../../services/pitchState'
+import { PITCH_REPLIES, PITCH_REPLY_LABEL, daysLabel, pitchAddDays, pitchReplyNext, type PitchKind, type PitchReply } from '../../services/pitchState'
 
 /** 창이 넘기는 값 — 저장 길(recordPitchReply)에 그대로 실린다 */
 export interface PitchReplyChoice {
@@ -46,7 +46,7 @@ export function PitchReplySheet({
   /** 그때 제안한 것(이름) */
   picks: readonly string[]
   today: string
-  kind?: 'diag' | 'grants'
+  kind?: PitchKind
   /** 저장 — 됐으면 true(창을 닫는다) · 실패면 false(적은 것을 그대로 둔다) */
   onSave: (choice: PitchReplyChoice) => Promise<boolean>
   onClose: () => void
