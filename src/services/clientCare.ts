@@ -17,6 +17,7 @@
 import type { ClientOpsRecord } from '../types/clientOps'
 import { contractStageOf } from '../types/clientOps'
 import { buildClientReport, wonShort } from './clientReport'
+import type { SubsidyBook } from './subsidyIncome'
 import { withActivity } from './clientOpsActivity'
 import { brand } from '../brand/brand.config'
 import { localDateOf, nowDate } from '../lib/appClock'
@@ -217,11 +218,11 @@ export function withCareSnooze(record: ClientOpsRecord, until: string): ClientOp
 const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`
 
 /** 안부 카톡 문구 — 고객이 봐도 되는 것만(성과 보고서와 같은 규칙) */
-export function careMessage(record: ClientOpsRecord, item: CareItem, today: string, sender?: string): string {
+export function careMessage(record: ClientOpsRecord, item: CareItem, today: string, sender?: string, subsidy?: SubsidyBook): string {
   const who = record.representativeName ? `${record.representativeName} 대표님` : `${record.companyName} 담당자님`
   // D-162: 보내는 사람 — 주지 않으면 대표(지금처럼). Pilot 화면은 자기 이름을 넘긴다
   const me = sender?.trim() || `${brand.brandNameKo} ${brand.ownerName} ${brand.ownerTitle}`
-  const r = buildClientReport(record, today, item.reason === 'anniversary' ? 'last12' : 'contract')
+  const r = buildClientReport(record, today, item.reason === 'anniversary' ? 'last12' : 'contract', undefined, subsidy)
   const lines = [`안녕하세요, ${who}. ${me}입니다.`]
   if (item.reason === 'renewal' && item.renewal) {
     lines.push(`함께한 계약이 ${md(item.renewal.endsAt)}에 마무리${item.renewal.daysLeft >= 0 ? '됩니다' : '되었습니다'}. 그동안 믿고 맡겨 주셔서 감사합니다.`)

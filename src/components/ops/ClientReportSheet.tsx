@@ -3,10 +3,13 @@
  * 화면 미리보기와 인쇄 종이는 같은 내용(ReportDocument). 인쇄할 때는 .print-document 만 찍힌다(index.css).
  */
 import { useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { createPortal } from 'react-dom'
 import { Copy, Printer } from 'lucide-react'
 import type { ClientOpsRecord } from '../../types/clientOps'
 import { buildClientReport, reportKakao, REPORT_PERIOD_LABEL, type ClientReport, type ReportPeriod } from '../../services/clientReport'
+import { subsidyLeftText } from '../../services/subsidyIncome'
+import { useSubsidyBook } from './useSubsidyBook'
 import { useSenderLine } from '../layout/useCurrentUser'
 import { formatKrwCompact } from '../../lib/format'
 import { Modal } from '../ui/Modal'
@@ -59,7 +62,7 @@ function ReportDocument({ r, printing, sender }: { r: ClientReport; printing?: b
                 <td className="w-16 py-1.5 align-top text-slate-600">{md(m.date)}</td>
                 <td className="py-1.5 align-top break-keep [overflow-wrap:anywhere] text-slate-900">
                   {m.name}
-                  <span className="block text-[0.875rem] text-slate-500">{m.kind === 'executed' ? `${m.selectedAt ? `선정 ${md(m.selectedAt)} → ` : ''}입금` : '선정 · 입금 전'}</span>
+                  <span className="block text-[0.875rem] text-slate-500">{m.note ?? (m.kind === 'executed' ? `${m.selectedAt ? `선정 ${md(m.selectedAt)} → ` : ''}입금` : '선정 · 입금 전')}</span>
                 </td>
                 <td className="py-1.5 text-right align-top font-semibold whitespace-nowrap text-slate-900">{won(m.amount)}</td>
               </tr>
@@ -127,11 +130,14 @@ function ReportDocument({ r, printing, sender }: { r: ClientReport; printing?: b
 
 export function ClientReportSheet({
   record,
+  workspaceId,
   today,
   initialPeriod = 'year',
   onClose,
 }: {
   record: ClientOpsRecord
+  /** D-1008 받은 고용지원금을 읽는 작업공간 */
+  workspaceId: string | null
   today: string
   /** D-212: 오늘 · 1주년 줄에서 열면 최근 12개월 */
   initialPeriod?: ReportPeriod
@@ -141,7 +147,9 @@ export function ClientReportSheet({
   const sender = useSenderLine()
   const { showToast } = useToast()
   const [period, setPeriod] = useState<ReportPeriod>(initialPeriod)
-  const r = useMemo(() => buildClientReport(record, today, period), [record, today, period])
+  const subsidy = useSubsidyBook(workspaceId, record.id)
+  const r = useMemo(() => buildClientReport(record, today, period, undefined, subsidy.book), [record, today, period, subsidy.book])
+  const left = subsidyLeftText(subsidy.book, r.subsidyOverlap)
   return (
     <>
       <Modal
@@ -151,10 +159,10 @@ export function ClientReportSheet({
         onClose={onClose}
         footer={
           <div className="flex flex-wrap justify-end gap-2">
-            <Button variant="secondary" data-testid="report-kakao" onClick={async () => showToast((await copyText(reportKakao(r))) ? '카톡 요약을 복사했습니다' : '복사하지 못했습니다')}>
+            <Button variant="secondary" data-testid="report-kakao" disabled={subsidy.state === 'loading'} onClick={async () => showToast((await copyText(reportKakao(r))) ? '카톡 요약을 복사했습니다' : '복사하지 못했습니다')}>
               <Copy aria-hidden="true" className="size-4" /> 카톡 요약
             </Button>
-            <Button variant="primary" data-testid="report-print-button" onClick={() => window.print()}>
+            <Button variant="primary" data-testid="report-print-button" disabled={subsidy.state === 'loading'} onClick={() => window.print()}>
               <Printer aria-hidden="true" className="size-4" /> 인쇄 · PDF로 저장
             </Button>
           </div>
@@ -179,6 +187,18 @@ export function ClientReportSheet({
           {r.inProgress.some((d) => d.nextStep) && (
             <p className="t-sub break-keep rounded-(--radius-control) border border-slate-200 bg-white px-3 py-2 text-warning-800" data-testid="report-nextstep-note">
               진행 중 업무의 '다음 단계' 글은 적어 둔 그대로 들어갑니다. 고객이 보면 안 되는 말이 있으면 업무 탭에서 고친 뒤 인쇄하세요.
+            </p>
+          )}
+          {subsidy.state === 'failed' && (
+            <p className="t-sub flex flex-wrap items-center gap-x-2 break-keep text-warning-800" data-testid="report-subsidy-failed">
+              고용지원금 기록을 읽지 못해 받은 고용지원금은 빠져 있어요.
+              <button type="button" onClick={subsidy.reload} className="tap min-h-10 font-semibold text-brand-700 hover:underline">다시 읽기</button>
+            </p>
+          )}
+          {left && (
+            <p className="t-sub flex flex-wrap items-center gap-x-2 break-keep text-slate-600" data-testid="report-subsidy-left">
+              <span>{left}</span>
+              <Link to={`/tools/employment/companies?client=${record.id}`} className="tap inline-flex min-h-10 items-center font-semibold text-brand-700 hover:underline sm:min-h-0">고용지원금에서 보기</Link>
             </p>
           )}
           <div className="rounded-(--radius-control) border border-slate-200 bg-white p-4">

@@ -35,6 +35,7 @@ import {
   type PortalUpdateLite,
   type ReportDraft,
 } from '../../services/portalGrowthRules'
+import { loadSubsidyBooks, type SubsidyBook } from '../../services/subsidyIncome'
 import { growthErrorText, publishReport, reportCustomerUrl, type PortalReport } from '../../services/portalGrowth'
 import { PortalReportView } from './PortalReportView'
 import { featureUsable, useEntitlements } from '../../lib/entitlementsStore'
@@ -114,6 +115,17 @@ export function PortalReportSheet({
     const range = draftPeriod(period, record, today, lastEnd)
     let picks: { key: string; label: string; soon?: string }[] = []
     let history: { reports: number; reportsSeen: number } | undefined
+    // D-1008 받은 고용지원금 — 성과 보고서와 같은 기록. 못 읽으면 빼고 만들고 그렇다고 알린다
+    let subsidy: SubsidyBook | undefined
+    if (featureUsable(ent, 'employment')) {
+      setMaking(true)
+      try {
+        subsidy = (await loadSubsidyBooks(workspaceId, [record.id])).get(record.id)
+      } catch {
+        showToast('고용지원금 기록을 읽지 못해 받은 고용지원금은 빼고 만들었어요.')
+      }
+      setMaking(false)
+    }
     if (kind === 'annual') {
       setMaking(true)
       // 다음 1년 검토 — 맞춤 추천 '먼저 제안할 것' 과 같은 판정 · 같은 순서(D-618 판정은 한 곳). 실패해도 초안은 나온다
@@ -128,7 +140,7 @@ export function PortalReportSheet({
       history = { reports: inRange.length, reportsSeen: inRange.filter((r) => seenReportIds?.has(r.id)).length }
       setMaking(false)
     }
-    setDraft(buildReportDraft({ record, today, kind, period: range, docs, updates, picks, history }))
+    setDraft(buildReportDraft({ record, today, kind, period: range, docs, updates, picks, history, subsidy }))
     setView('edit')
   }
 

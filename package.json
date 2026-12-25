@@ -98,6 +98,7 @@
     "qa:diag": "node e2e/diag.mjs",
     "qa:pitch": "node e2e/pitch.mjs",
     "qa:appt": "node e2e/appt.mjs",
+    "qa:subreport": "node e2e/subsidy-report.mjs",
     "qa:talk": "node e2e/talk.mjs",
     "qa:record": "node e2e/recorder.mjs",
     "qa:uxpick": "node e2e/uxpick.mjs",

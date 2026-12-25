@@ -14,8 +14,11 @@
  *  NEW: (D-686) 고객 화면 '새 결과 자료'(대표 고객 화면 보기 = 서버 0035 와 같은 규칙) — 그 계정 연결만 · 기록 전 공유 아님 · 그 계정이 열면 빠짐 · 다른 계정이 연 것은 안 셈
  *  REC: (D-689) 담당자가 고른 추천 — 공고 후보(맞음 · 확인 필요만 · 닫힌 것 0 · 금액 글 0 · 근거 한 줄 · 마감 · http 주소만) · 먼저 제안할 것 후보(금액 0) ·
  *       이미 올린 것 표시 · 금액 · 점수 막기 · 마감 글 · 관심 후속 줄(연락한 날 뒤만 · 한 업체 한 줄 · 내린 추천 0 · 맨 앞) · 꺼짐 알아보기
+ *  SUB: (D-1008) 받은 고용지원금 — 받은 회차만 · 지원금마다 한 줄 · 이름 0 · 신청 건과 두 번 0 · 초안 · 안부 문구 같은 숫자
  */
 import { normalizeClientOps } from '../clientOpsService'
+import { buildClientReport, reportKakao } from '../clientReport'
+import { subsidyBookOf, subsidyLeftText } from '../subsidyIncome'
 import type { ClientOpsRecord } from '../../types/clientOps'
 import {
   ASK_MAX,
@@ -465,6 +468,48 @@ check('GS-04 문의 한 줄(D-691) — 0건 · 다 답함(답 기다림 없음) 
 check('GS-03 꺼진 것이 있을 때만 할 일 한 줄 — 꺼진 번호 · 묶음 파일 이름 · 다시 실행해도 같음 / 모름만 있으면 null',
   (growthFixText([{ key: '0033', label: '', state: 'on' }, { key: '0036', label: '', state: 'off' }]) ?? '').startsWith('꺼진 것 0036 — ') && (growthFixText([{ key: '0036', label: '', state: 'off' }]) ?? '').includes('apply_0033_0036_all.sql') &&
   growthFixText([{ key: '0033', label: '', state: 'on' }, { key: '0034', label: '', state: 'unknown' }]) === null)
+
+// SUB (D-1008) 받은 고용지원금 → 성과 보고서 · 고객 보고서 초안 · 안부 문구
+{
+  const row = (id: string, programId: string, rounds: Record<string, unknown>[], clientId = 'c1') => ({ id, clientId, data: { name: '김비밀', birthDate: '1999-01-02', programId, rounds, memo: '내부 메모' } })
+  const nameOf = (id: string) => ({ youth_jump: '청년일자리도약장려금', parental_leave: '육아휴직 지원금(사업주)' })[id] ?? ''
+  const rows = [
+    row('e1', 'youth_jump', [
+      { month: 6, isPaid: true, received: 3_600_000, paidDate: '2026-11-20' },
+      { month: 9, isPaid: false, received: 0, amount: 1_800_000 },
+    ]),
+    row('e2', 'youth_jump', [
+      { month: 6, isPaid: true, received: '3600000', paidDate: '2026-11-25' },
+      { month: 9, isPaid: true, received: 1_800_000, paidDate: '2025-12-30' },
+    ]),
+    row('e3', 'parental_leave', [
+      { month: 3, isPaid: true, received: 450_000, paidDate: '' },
+      { month: 6, isPaid: true, received: 0, amount: 450_000, paidDate: '2026-11-21' },
+    ]),
+    row('e4', 'custom_x', [{ month: 1, isPaid: true, received: 700_000, paidDate: '2026-11-22' }]),
+    row('z1', 'youth_jump', [{ month: 6, isPaid: true, received: 9_000_000, paidDate: '2026-11-22' }], 'other'),
+  ]
+  const book = subsidyBookOf(rows, 'c1', nameOf)
+  check('SUB-01 받은 회차만 — 예상액 · 다른 업체 0 · 받은 날이나 금액을 모르는 둘은 세지 않고 몇 건인지만', book.paid.length === 4 && book.unclear === 2 && !book.paid.some((p) => p.amount === 9_000_000), book)
+  const bare = { ...rec, fundingApplications: [] } as ClientOpsRecord
+  const r = buildClientReport(bare, today, 'year', undefined, book)
+  check('SUB-02 올해 — 지원금마다 한 줄 · 720만(직원 2명 · 2번 입금 · 마지막 입금일) · 모르는 이름은 고용지원금 · 합계 790만',
+    r.money.length === 2 && r.money[1].name === '청년일자리도약장려금' && r.money[1].amount === 7_200_000 && r.money[1].note === '직원 2명 · 2번 입금' && r.money[1].date === '2026-11-25' && r.money[0].name === '고용지원금' && r.headline.securedTotal === 7_900_000 && r.headline.securedBasis === 'executed', r.money)
+  check('SUB-03 기간을 넓히면 작년에 받은 것도(3번 입금 · 900만)', buildClientReport(bare, today, 'last12', undefined, book).money.some((m) => m.amount === 9_000_000 && m.note === '직원 2명 · 3번 입금'))
+  check('SUB-04 직원 이름 · 생년월일 · 메모는 보고서 · 카톡 요약 어디에도 없음', !/김비밀|1999|내부 메모/.test(JSON.stringify(r) + reportKakao(r)) && reportKakao(r).includes('확보한 자금(입금): 790만원'), reportKakao(r))
+  const both = { ...rec, fundingApplications: [{ ...rec.fundingApplications[0], id: 'yj', programName: '2026 청년 일자리 도약 장려금', status: 'selected', resultAt: '2026-10-01', approvedAmount: 7_200_000, executedAmount: 7_200_000, executedAt: '2026-11-25' }] } as ClientOpsRecord
+  const b = buildClientReport(both, today, 'year', undefined, book)
+  check('SUB-05 신청 건에 같은 지원금을 적어 두었으면 두 번 세지 않는다(신청 건 하나 + 다른 지원금)', b.headline.securedTotal === 7_900_000 && b.money.length === 2 && b.subsidyOverlap.join() === '청년일자리도약장려금', b.money)
+  check('SUB-06 화면에만 알리는 글 — 넣지 못한 건수 · 겹친 이름 · 없으면 빈 글', subsidyLeftText(book, b.subsidyOverlap).includes('2건은 넣지 않았어요') && subsidyLeftText(book, b.subsidyOverlap).includes('같은 이름') && subsidyLeftText({ paid: [], unclear: 0 }, []) === '')
+  const plainR = buildClientReport(rec, today, 'year')
+  check('SUB-07 고용지원금 기록이 없으면 예전 그대로', JSON.stringify(plainR) === JSON.stringify(buildClientReport(rec, today, 'year', undefined, { paid: [], unclear: 0 })) && plainR.money.every((m) => m.note === undefined))
+  const dr = buildReportDraft({ record: bare, today, kind: 'progress', period: draftPeriod('2w', bare, today), subsidy: book })
+  const ml = dr.sections.find((x) => x.key === 'money')?.lines ?? []
+  check("SUB-08 고객 보고서 초안 '확보한 자금' — 입금 확인 720만원(직원 2명 · 2번 입금) · 이름 0", ml.some((l) => l.text === '청년일자리도약장려금 — 입금 확인 720만원 (직원 2명 · 2번 입금)') && !JSON.stringify(dr).includes('김비밀'), ml)
+  const msg0 = careMessage(r30, items30[0], today, '홍길동')
+  const msg1 = careMessage(r30, items30[0], today, '홍길동', book)
+  check("SUB-09 재계약 문구의 '자금 확보' 도 보고서와 같은 숫자", msg0 !== msg1 && /자금 확보 [0-9,]+만원|자금 확보 [0-9.]+억원/.test(msg1), msg1)
+}
 
 console.log(`\nportalGrowth: ${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)

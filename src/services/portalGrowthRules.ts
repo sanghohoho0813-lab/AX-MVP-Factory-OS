@@ -19,6 +19,7 @@ import type { ClientOpsRecord, ServiceKey } from '../types/clientOps'
 import { isGrantBookmark } from '../types/clientOps'
 import { SERVICES, SERVICE_STATUS_LABEL } from '../content/clientOpsCatalog'
 import { buildClientReport, reportFrom, wonShort } from './clientReport'
+import type { SubsidyBook } from './subsidyIncome'
 import { documentStatus, documentsWithExpiry } from './clientOpsAlerts'
 import { documentMetaOf } from './clientOpsDocuments'
 import { localDateOf } from '../lib/appClock'
@@ -214,12 +215,14 @@ export function buildReportDraft(input: {
   picks?: readonly { key: string; label: string; soon?: string }[]
   /** 연간 — 이 기간에 이 업체와 주고받은 것(보낸 보고서 · 그중 열어 본 것) */
   history?: { reports: number; reportsSeen: number }
+  /** D-1008 받은 고용지원금 — 성과 보고서와 같은 기록(부르는 쪽이 읽어 넘긴다) */
+  subsidy?: SubsidyBook
 }): ReportDraft {
   const { record, today, kind, period } = input
   const docs = input.docs ?? []
   const updates = input.updates ?? []
   const inRange = (d: string) => !!d && d >= period.from && d <= period.to
-  const rep = buildClientReport(record, today, 'year', period)
+  const rep = buildClientReport(record, today, 'year', period, input.subsidy)
 
   // 지금 진행 중 — 업무 이름 + 상태(고객에게 보여도 되는 말). 직원이 적은 '다음 단계' 글은 따로 · 꺼 둔 채
   const now: DraftLine[] = []
@@ -251,7 +254,7 @@ export function buildReportDraft(input: {
   const money: DraftLine[] = rep.money.map((m) =>
     line(
       m.kind === 'executed'
-        ? `${m.name} — 입금 확인 ${wonShort(m.amount)}${m.selectedAt ? ` (선정 ${md(m.selectedAt)})` : ''}`
+        ? `${m.name} — 입금 확인 ${wonShort(m.amount)}${m.selectedAt ? ` (선정 ${md(m.selectedAt)})` : m.note ? ` (${m.note})` : ''}`
         : `${m.name} — 선정 ${wonShort(m.amount)} (선정 금액 · 아직 입금 전)`,
       { date: m.date, source: { type: 'funding', id: m.name, at: m.date } },
     ),

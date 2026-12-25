@@ -2420,6 +2420,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
       {reportOpen && (
         <ClientReportSheet
           record={record}
+          workspaceId={workspaceId}
           today={today}
           initialPeriod={reportPeriodParam}
           onClose={() => {

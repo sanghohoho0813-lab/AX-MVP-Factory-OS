@@ -2,7 +2,7 @@
  * 업체 성과 보고서 (D-154) — 고객 미팅 · 재계약 때 드리는 '함께 만든 성과' 한 장.
  *
  * 고객에게 드리는 종이라 **고객이 봐도 되는 것만** 담는다.
- *   넣는 것: 확보한 자금(지원사업 선정 · 지원금/정책자금 실제 입금) · 끝낸 업무 · 진행 중인 업무와 다음 단계 ·
+ *   넣는 것: 확보한 자금(지원사업 선정 · 지원금/정책자금 실제 입금 · 고용지원금 받은 회차 D-1008) · 끝낸 업무 · 진행 중인 업무와 다음 단계 ·
  *            도구 판정의 요약 글(도구가 고객용으로 만든 summary) · 정리된 서류 수 · 다음에 챙길 것(마감 · 서류 만료).
  *   빼는 것: 수수료 · 수금 · 영업자 · 메모 · 업무 일기 · 영업 정보 · 내부 메모(note) · 도구 입력값(data).
  *
@@ -15,6 +15,7 @@ import { SERVICES, SERVICE_STATUS_LABEL } from '../content/clientOpsCatalog'
 import { allDocumentMetas } from './clientOpsDocuments'
 import { daysLeftFrom, documentStatus, documentsWithExpiry } from './clientOpsAlerts'
 import { localDateOf } from '../lib/appClock'
+import { EMPTY_SUBSIDY, subsidyLines, subsidyNote, type SubsidyBook } from './subsidyIncome'
 
 export type ReportPeriod = 'year' | 'last12' | 'contract'
 
@@ -32,6 +33,8 @@ export interface ReportMoneyLine {
   date: string
   /** 입금 줄에도 선정일을 함께(한 사업 한 줄) */
   selectedAt?: string
+  /** D-1008 고용지원금 — '직원 3명 · 4번 입금'(이름은 싣지 않는다) */
+  note?: string
 }
 
 export interface ReportNextLine {
@@ -56,6 +59,8 @@ export interface ClientReport {
     documentsReady: number
   }
   money: ReportMoneyLine[]
+  /** D-1008 지원사업 신청 건에 같은 이름이 있어 뺀 고용지원금(화면에만 알린다) */
+  subsidyOverlap: string[]
   done: { label: string; date: string }[]
   inProgress: { label: string; status: string; nextStep: string; dueDate: string }[]
   tools: { title: string; verdict: string; summary: string; date: string }[]
@@ -96,8 +101,10 @@ const serviceLabel = (key: ServiceKey) => SERVICES.find((s) => s.key === key)?.l
 /**
  * D-681 range — 고객 화면 경과 보고처럼 '최근 2주 · 지난 보고 이후' 같은 기간을 직접 줄 때(없으면 예전 그대로 period 로).
  * 성과 계산 규칙(선정 · 입금 한 줄 · 도구 목록 · 서류 수)은 같은 것을 쓴다 — 보고서마다 규칙이 갈리지 않게.
+ *
+ * D-1008 subsidy — 고용지원금 모듈에서 [수령 확인] 한 회차(부르는 쪽이 `loadSubsidyBooks` 로 읽어 넘긴다 · 없으면 예전 그대로).
  */
-export function buildClientReport(record: ClientOpsRecord, today: string, period: ReportPeriod = 'year', range?: { from: string; to: string }): ClientReport {
+export function buildClientReport(record: ClientOpsRecord, today: string, period: ReportPeriod = 'year', range?: { from: string; to: string }, subsidy: SubsidyBook = EMPTY_SUBSIDY): ClientReport {
   const from = range?.from ?? reportFrom(record, period, today)
   const to = range?.to ?? today
   const inRange = (d: string) => !!d && d >= from && d <= to
@@ -114,6 +121,9 @@ export function buildClientReport(record: ClientOpsRecord, today: string, period
       money.push({ name, kind: 'selected', amount: a.approvedAmount as number, date: dayOf(a.resultAt) })
     }
   }
+  // D-1008 받은 고용지원금 — 지원금마다 한 줄(그 기간의 마지막 입금일)
+  const sub = subsidyLines(subsidy, record, inRange)
+  for (const l of sub.lines) money.push({ name: l.name, kind: 'executed', amount: l.amount, date: l.date, note: subsidyNote(l) })
   money.sort((x, y) => x.date.localeCompare(y.date))
   const executedTotal = money.filter((m) => m.kind === 'executed').reduce((s, m) => s + m.amount, 0)
   const selectedTotal = money.filter((m) => m.kind === 'selected').reduce((s, m) => s + m.amount, 0)
@@ -181,6 +191,7 @@ export function buildClientReport(record: ClientOpsRecord, today: string, period
       documentsReady,
     },
     money,
+    subsidyOverlap: sub.overlap,
     done,
     inProgress,
     tools,

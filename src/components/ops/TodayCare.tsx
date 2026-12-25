@@ -18,6 +18,7 @@ import { useToast } from '../ui/toastContext'
 import { Button } from '../ui/Button'
 import { useSenderLine } from '../layout/useCurrentUser'
 import { Fold } from '../ui/fold'
+import { useSubsidyBooks } from './useSubsidyBook'
 
 const SHOW = 4
 
@@ -39,6 +40,8 @@ export function TodayCare({
   const [busy, setBusy] = useState<string | null>(null)
   const [all, setAll] = useState(false)
   const [renewing, setRenewing] = useState<CareItem | null>(null)
+  // D-1008 문구의 '자금 확보 …' 가 성과 보고서 숫자와 같게 — 받은 고용지원금도(챙길 곳이 있을 때만 읽는다)
+  const subsidy = useSubsidyBooks(workspaceId, items.map((i) => i.clientId))
   if (items.length === 0) return null
   const byId = new Map(clients.map((c) => [c.id, c]))
 
@@ -92,7 +95,7 @@ export function TodayCare({
                     size="sm"
                     variant="secondary"
                     data-testid="care-kakao"
-                    onClick={async () => showToast((await copyText(careMessage(rec, it, today, sender))) ? `${it.companyName} ${it.reason === 'renewal' ? '재계약' : '안부'} 문구를 복사했습니다` : '복사하지 못했습니다')}
+                    onClick={async () => showToast((await copyText(careMessage(rec, it, today, sender, subsidy.get(it.clientId)))) ? `${it.companyName} ${it.reason === 'renewal' ? '재계약' : '안부'} 문구를 복사했습니다` : '복사하지 못했습니다')}
                   >
                     <Copy aria-hidden="true" className="size-4" /> {it.reason === 'renewal' ? '재계약 문구' : '안부 카톡'}
                   </Button>
