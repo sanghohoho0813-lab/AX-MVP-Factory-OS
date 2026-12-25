@@ -197,7 +197,7 @@ export interface RequestProgress {
   done: boolean
   /** 보낸(다시 보낸 · 주시기로 한) 날부터 오늘까지 */
   waitingDays: number
-  /** 아직 오지 않은 '주시기로 한 날' — 그 전에는 독촉하지 않는다(없으면 '') */
+  /** '주시기로 한 날' — 그날까지는 독촉하지 않는다(없거나 지났으면 '') */
   due: string
   pending: ItemView[]
 }
@@ -218,13 +218,16 @@ export function requestProgress(record: Pick<ClientOpsRecord, 'customDocuments' 
     got,
     done: items.length > 0 && got === items.length,
     waitingDays: dayDiff(req.resentAt ?? req.dueOn ?? req.sentAt, today),
-    due: !req.resentAt && req.dueOn && today < req.dueOn ? req.dueOn : '',
+    due: !req.resentAt && req.dueOn && today <= req.dueOn ? req.dueOn : '',
     pending: items.filter((x) => !x.got),
   }
 }
 
 /** '2027-01-20' → '1/20' */
 export const dueMd = (d: string): string => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`
+
+/** 기다리는 글 하나로 — '1/20까지 주시기로' · '오늘 부탁' · '3일째'(약속한 날 전에 '오늘 부탁 · 0일째' 라고 하지 않게) */
+export const askedWhen = (days: number, due: string, zero = '오늘 부탁'): string => (due ? `${dueMd(due)}까지 주시기로` : days <= 0 ? zero : `${days}일째`)
 
 /** 끝내지 않은 요청(최근 것 먼저) */
 export function openRequests(record: Pick<ClientOpsRecord, 'docRequests'>): DocRequest[] {
@@ -270,14 +273,14 @@ export function requestSummary(record: ClientOpsRecord, today: string): { got: n
 }
 
 /** 서류함 칸 → 이 칸을 기다리는 요청(아직 안 온 것만) — 칸 알약 '요청함 · N일째' */
-export function pendingDocKeys(record: ClientOpsRecord, today: string): Map<DocumentKey, { days: number; renew: boolean }> {
-  const out = new Map<DocumentKey, { days: number; renew: boolean }>()
+export function pendingDocKeys(record: ClientOpsRecord, today: string): Map<DocumentKey, { days: number; due: string; renew: boolean }> {
+  const out = new Map<DocumentKey, { days: number; due: string; renew: boolean }>()
   for (const r of openRequests(record)) {
     const p = requestProgress(record, r, today)
     for (const v of p.pending) {
       for (const k of v.keys) {
         const prev = out.get(k)
-        if (!prev || prev.days < p.waitingDays) out.set(k, { days: p.waitingDays, renew: !!v.item.had })
+        if (!prev || prev.days < p.waitingDays) out.set(k, { days: p.waitingDays, due: p.due, renew: !!v.item.had })
       }
     }
   }

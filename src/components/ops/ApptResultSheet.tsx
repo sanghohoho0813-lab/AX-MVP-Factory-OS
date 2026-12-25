@@ -69,7 +69,8 @@ export function ApptResultSheet({
   const [doneOn, setDoneOn] = useState(late ? seen.date : today)
   const [otherDay, setOtherDay] = useState(false)
   const [heardOn, setHeardOn] = useState(true)
-  const [docsOn, setDocsOn] = useState(true)
+  /** 받을 서류 — 사람이 켜고 끈 것(null = 확실히 읽은 말이면 켠 채) */
+  const [docsSet, setDocsOn] = useState<boolean | null>(null)
   // 영업 단계 — 차수를 아는 미팅이면 켜 두고, 모르면(그냥 '방문') 꺼 둔다. 창이 열린 동안 고정
   const [stage] = useState(() => apptStageOf(record, seen.text))
   const [move, setMove] = useState(() => stage?.sure ?? false)
@@ -98,6 +99,8 @@ export function ApptResultSheet({
   const words = heardWords(heard)
   /** 보내 주시기로 한 서류 — '요청한 서류' 에 같이 적어 두면 3일째 다시 부탁할 때 · 받았는지 볼 때 빠지지 않는다 */
   const docs = useMemo(() => (outcome === 'done' ? newPromisedDocs(said, record, doneOn && doneOn <= today ? doneOn : today) : []), [outcome, said, record, today, doneOn])
+  const docsSure = docs.every((d) => d.sure)
+  const docsOn = docsSet ?? docsSure
   const read = heard.next ? { on: true, ...(({ base, time }) => ({ text: base, time }))(splitNextTime(heard.next.text)), date: heard.next.date } : null
   const next = nextSet ?? read ?? { on: false, text: '', time: '', date: '' }
   const patchNext = (p: Partial<typeof next>) => setNextSet({ ...next, ...p })
@@ -124,7 +127,7 @@ export function ApptResultSheet({
         doneOn,
         next: outcome === 'moved' ? { text: movedText, date: moved.date } : nextFilled ? { text: joinNextTime(next.text.trim() || name, next.time), date: next.date } : last,
         heard: heardOn,
-        docs: docsOn,
+        docs: docsSet ?? newPromisedDocs(text, record, doneOn && doneOn <= today ? doneOn : today).every((d) => d.sure),
         move: !!stage?.canMove && move,
         toM1: firstMeeting && toM1,
       })
@@ -296,7 +299,7 @@ export function ApptResultSheet({
         )}
 
         {outcome === 'done' && words.length > 0 && check(heardOn, setHeardOn, 'appt-heard', <>업체 정보에도 적기 — <strong className="font-semibold">{words.slice(0, 4).join(' · ')}</strong>{words.length > 4 ? ` 외 ${words.length - 4}` : ''}</>)}
-        {outcome === 'done' && docs.length > 0 && check(docsOn, setDocsOn, 'appt-docs', <>받을 서류로 적기 — <strong className="font-semibold">{docs.slice(0, 3).map((d) => `${d.name}${d.due ? `(${apptMd(d.due)}까지)` : ''}`).join(' · ')}</strong>{docs.length > 3 ? ` 외 ${docs.length - 3}` : ''}</>)}
+        {outcome === 'done' && docs.length > 0 && check(docsOn, setDocsOn, 'appt-docs', <>받을 서류로 적기 — <strong className="font-semibold">{docs.slice(0, 3).map((d) => `${d.name}${d.due ? `(${apptMd(d.due)}까지)` : ''}`).join(' · ')}</strong>{docs.length > 3 ? ` 외 ${docs.length - 3}` : ''}{docsSure ? '' : ' · 맞으면 켜 주세요'}</>)}
         {outcome === 'done' && stage?.canMove && check(move, setMove, 'appt-move', <>영업 단계를 <strong className="font-semibold">{stage.label}</strong>{particle(stage.label, '으로/로')} 옮기기</>)}
 
         {(outcome === 'done' || outcome === 'canceled') && (

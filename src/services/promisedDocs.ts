@@ -5,6 +5,7 @@
  *  - 그쪽이 준다는 말만 — '보내 달래 · 보내 드리기로'(내가 줄 것) · '보내 주셨어'(이미 받음) · '안 보내 준대' · '보내 주면'(가정)은 아니다
  *  - '보내기로 했어' 는 누가 보내는지 모르니 읽지 않는다
  *  - 이름은 서류 요청 문구가 쓰는 이름으로(서류함 칸과 이어지게) · 모르는 서류는 지어내지 않는다
+ *  - 아는 낱말로만 이루어진 말이 아니면 `sure: false` — 창은 체크를 끈 채 보여 준다(잘못 읽은 서류를 고객에게 다시 부탁하지 않게 · 사람이 켜야 적힌다)
  * 규칙으로 읽는다(AI 아님).
  */
 import type { ClientOpsRecord } from '../types/clientOps'
@@ -45,11 +46,11 @@ const HAND = '(?:보내|넘겨|전달해|전해|올려|챙겨|준비해|떼어?|
 const GIVES = '(?:주시기로|주기로|주신대|준대|주신다(?!면)|준다(?!면)|주신답|준답|주시겠(?:대|다)|주겠(?:대|다)|주실\\s*(?:거|예정)|줄\\s*(?:거|예정))'
 const PROMISE = new RegExp(`${HAND}\\s*(?:다\\s*)?${GIVES}|(?:보내시기로|보내신대|보낸대|보내신다(?!면)|보내겠대|보내겠다고\\s*(?:했|하|함))|(?<![가-힣])${GIVES}|(?<![가-힣])받기로\\s*(?:했(?!대|다)|하(?!신|래)|함)`, 'g')
 /** 마디를 끊는 말 — 앞 마디의 서류 이름을 끌고 오지 않게('이미 받았고 · 정관은 없고 · 못 주고 · 말고'). '받아서 · 뽑아서 보내 준대' 는 한 마디다 */
-const CUT = /[.!?\n]|(?:는데|지만|하고\s*나서|니까|(?<!받|뽑|떼|떼어|찾|모|만들|담|써|챙겨)(?:어서|아서)|(?:받았|받아\s*뒀|있|없|말|빼|됐|되|줬|줬다|주셨|왔|보냈|않|했|봤|넘겼|아니|하시|하셨)고|(?:없|맞|됐|많)대요?|(?<![가-힣])(?:못|안)\s*[가-힣]{1,4}고|(?<!찾아)(?<!알아)\s보고)(?=\s|$)/g
+const CUT = /[.!?\n]|(?:는데|지만|하고\s*나서|니까|(?<!받|뽑|떼|떼어|찾|모|만들|담|써|챙겨)(?:어서|아서)|(?:받았|받아\s*뒀|있|없|말|빼|됐|되|줬|줬다|주셨|왔|보냈|않|했|봤|넘겼|아니|하시|하셨)고|기로\s*하고|(?:없|맞|됐|많|보냈|보내셨|줬|주셨)대요?|보냈다고\s*하고|(?:받음|수령(?:\s*완료)?|받았음)[,\s]|대신|(?:있|없)으니|(?<![가-힣])안\s*[가-힣]{1,4}서|(?<![가-힣])(?:못|안)\s*[가-힣]{1,4}고|(?<!찾아)(?<!알아)\s보고)(?=\s|$)/g
 /** 서류에 적힌 이야기 · 서류를 고치는 이야기 — '재무제표에 가지급금이 있대 · 주주명부상 배우자 · 정관을 바꿔야 해서 · 정관 변경 비용' */
 const MENTION = /^\s*(?:에(?!게)|상(?=\s)|(?:을|를)?\s*(?:바꿔야|바꾸|고쳐야|고치|변경|개정))/
 /** 서류를 가리킨 것이 아니라 그걸로 할 일('재무제표 기준으로 … · 재무제표 분석 결과 · 보고 연락 주신대') */
-const ABOUT = /기준|토대|바탕|참고|가지고|결과|분석|검토|금액|한도|계산|연락|전화|답변|답장|회신|의견|피드백|설명/
+const ABOUT = /기준|토대|바탕|참고|가지고|결과|분석|검토|금액|한도|계산|연락|전화|답변|답장|회신|의견|피드백|설명|계약금|잔금|착수금|중도금|보증금|수수료|수임료|비용|대금|입금|\d\s*(?:만|천|억)/
 /** 낱말로 '주신대 · 주기로' 만 — '해 준대 · 알려 준대 · 바꿔 주기로' 는 서류를 준다는 말이 아니다 */
 const DOING = /[아어해려켜와워꿔겨쳐춰봐둬써져러혀여]\s*$/
 
@@ -57,24 +58,61 @@ export interface PromisedDoc {
   name: string
   /** 언제까지 주시기로 — 말한 날(모르면 '') */
   due: string
+  /** 아는 말로만 된 약속인가 — 모르는 말이 섞였으면 창에서 체크를 끈 채 보여 준다 */
+  sure: boolean
 }
 
 const addDays = (iso: string, n: number): string => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10)
 
-/** '다음 주에 · 다음 달에 · 1월 20일에 보내 주신대' → 기다리기 시작할 날. 주 · 달만 말했으면 그 주 금요일 · 그 달 말일(말한 때가 지난 뒤부터 기다린다) · 석 달 밖은 읽지 않는다 */
-function dueOf(clause: string, met: string): string {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(met)) return ''
+const lastDay = (y: number, m0: number): string => new Date(Date.UTC(y, m0 + 1, 0)).toISOString().slice(0, 10)
+const WD = '월화수목금토일'
+
+/** 때 말 하나 — '다음 주에 · 다음 주 화요일까지 · 1월 20일 · 2월에 · 월말 · 열흘 뒤' */
+const WHEN =
+  /(?:(?:다다음|다담|다음|담|이번)\s*주(?:\s*(?:[월화수목금토일]요일|초|중|말))?|(?:다음|이번|담)\s*달(?:\s*(?:\d{1,2}일|초|중순?|말|[첫둘셋넷]째\s*주))?|(?:내년\s*)?\d{1,2}월(?:\s*(?:\d{1,2}일|초|중순?|말|[첫둘셋넷]째\s*주))?|\d{1,2}\/\d{1,2}|(?<!\d)\d{1,2}일(?!\s*(?:뒤|후|안|이내|치|분))|(?:\d{1,2}일|하루|이틀|사흘|나흘|일주일|열흘|보름)\s*(?:뒤|후|안|이내)|내일\s*모레|오늘|내일|모레|글피|[월화수목금토일]요일|월말|이달\s*말|연말)(?:쯤|경)?(?:까지는|까지|에는|에|엔|\s*(?:안에|안으로|내로|중에|중으로)|은|는)?/g
+
+/**
+ * 때 말 → 기다리기 시작할 날. 주 · 달만 말했으면 그 주 금요일 · 그 달 말일(말한 때가 지난 뒤부터 기다린다) · 석 달 밖 · 모르는 꼴은 ''.
+ */
+function dueOf(when: string, met: string): string {
+  if (!when || !/^\d{4}-\d{2}-\d{2}$/.test(met)) return ''
+  const [y, m0, d0] = [Number(met.slice(0, 4)), Number(met.slice(5, 7)) - 1, Number(met.slice(8, 10))]
   let d = ''
-  const wk = /(다다음\s*주|다음\s*주|담주|이번\s*주)(?!\s*(?:[월화수목금토일]요일|초|말))/.exec(clause)
+  const wk = /^(다다음|다담|다음|담|이번)\s*주(?:\s*([월화수목금토일])요일|\s*(초|중|말))?/.exec(when)
+  const mon = /^(다음|이번|담)\s*달(?:\s*(?:(\d{1,2})일|(초|중순?|말|[첫둘셋넷]째)))?/.exec(when)
+  const abs = /^(?:내년\s*)?(\d{1,2})월(?:\s*(?:(\d{1,2})일|(초|중순?|말|[첫둘셋넷]째)))?/.exec(when)
+  const slash = /^(\d{1,2})\/(\d{1,2})/.exec(when)
+  const inMonth = (yy: number, mm: number, day: string | undefined, part: string | undefined) => {
+    const end = lastDay(yy, mm)
+    if (day) return Number(day) >= 1 && Number(day) <= Number(end.slice(8)) ? `${end.slice(0, 8)}${day.padStart(2, '0')}` : ''
+    if (part?.endsWith('째')) return `${end.slice(0, 8)}${String(('첫둘셋넷'.indexOf(part[0]) + 1) * 7).padStart(2, '0')}`
+    return part === '초' ? `${end.slice(0, 8)}10` : part?.startsWith('중') ? `${end.slice(0, 8)}20` : end
+  }
+  const nextOf = (mm: number, day?: number) => (mm < m0 || (mm === m0 && !!day && day < d0) ? y + 1 : y)
   if (wk) {
-    const day = (new Date(`${met}T00:00:00Z`).getUTCDay() + 6) % 7
-    d = addDays(met, 4 - day + (/다다음/.test(wk[1]) ? 14 : /이번/.test(wk[1]) ? 0 : 7))
-  } else if (/다음\s*달(?!\s*(?:\d|초|중순|말))/.test(clause)) {
-    const [y, m] = [Number(met.slice(0, 4)), Number(met.slice(5, 7))]
-    d = new Date(Date.UTC(y, m + 1, 0)).toISOString().slice(0, 10)
-  } else d = dateOfTalk(clause, met)
+    const at = (new Date(`${met}T00:00:00Z`).getUTCDay() + 6) % 7
+    const to = wk[2] ? WD.indexOf(wk[2]) : wk[3] === '초' ? 1 : wk[3] === '중' ? 3 : 4
+    d = addDays(met, to - at + (/^다(?:다음|담)/.test(wk[1]) ? 14 : wk[1] === '이번' ? 0 : 7))
+  } else if (mon) d = inMonth(y, m0 + (mon[1] === '이번' ? 0 : 1), mon[2], mon[3])
+  else if (abs) d = Number(abs[1]) >= 1 && Number(abs[1]) <= 12 ? inMonth(nextOf(Number(abs[1]) - 1, Number(abs[2] ?? 0)), Number(abs[1]) - 1, abs[2], abs[3]) : ''
+  else if (slash) d = Number(slash[1]) >= 1 && Number(slash[1]) <= 12 ? inMonth(nextOf(Number(slash[1]) - 1, Number(slash[2])), Number(slash[1]) - 1, slash[2], undefined) : ''
+  else if (/^(?:월말|이달\s*말)/.test(when)) d = lastDay(y, m0)
+  else if (/^연말/.test(when)) d = `${y}-12-31`
+  else {
+    const n = /^(하루|이틀|사흘|나흘|일주일|열흘|보름|\d{1,2}일)\s*(?:뒤|후|안|이내)/.exec(when)?.[1]
+    const days = n ? ({ 하루: 1, 이틀: 2, 사흘: 3, 나흘: 4, 일주일: 7, 열흘: 10, 보름: 15 } as Record<string, number>)[n] ?? Number(n.replace('일', '')) : 0
+    d = days ? addDays(met, days) : dateOfTalk(when, met)
+  }
   return d > met && d <= addDays(met, 92) ? d : ''
 }
+
+/** 약속하는 말에 흔히 섞이는 아는 낱말 — 이 밖의 낱말이 남으면 확실하지 않은 것으로 본다 */
+const KNOWN =
+  /대표님?|사장님?|담당자?|이사님?|부장님?|과장님?|대리님?|실장님?|팀장님?|경리|직원분?|회계사?|세무사(?:님|\s*사무실)?|노무사님?|법무사님?|세무서|은행|사모님|그쪽|본인|거기|한테|에게|에서|께서|측|쪽|새로|최신|최근|올해|작년|재작년|\d{2,4}\s*년(?:도|치|분)?|\d+\s*(?:개년|개월|년|달|부|장)(?:치|분)?|메일|이메일|카톡|카카오톡|문자|팩스|우편|등기|직접|사진|파일|스캔|원본|사본|바로|빨리|먼저|우선|모두|전부|다시|같이|함께|한\s*번에|한번에|하나|두\s*개|세\s*개|필요한|서류|자료|일단|아마|꼭|만|등|및|또|다|좀|것|거|각각|추가로|이미|필요|부탁(?:드렸|했)?(?:더니|고|는데)?|요청(?:드렸|했)?(?:더니|고|는데)?|달라고|했더니|하니까|하니|말해서|얘기해서|이야기해서|챙겨서|받아서|뽑아서|떼어서|떼서|찾아서|모아서|만들어서|정리해서|준비해서|보고/g
+const JOSA = /(?:이랑|하고|까지는|까지|에는|으로|로|랑|과|와|도|은|는|이|가|을|를|의|에|엔|요|님|서)/g
+const known = (rest: string): boolean => rest.replace(KNOWN, ' ').replace(/[\s·,/()~:'"-]+/g, ' ').trim().split(' ').every((w) => w.replace(JOSA, '') === '')
+/** 약속한 말 바로 뒤 — '보내 주기로 한 거 취소 · 보내 주실 거냐고 물어봤어' */
+const CALLED_OFF = /^[가-힣]{0,3}\s*(?:한\s*)?(?:거|것|건)?\s*(?:은|는)?\s*(?:취소|없던|말았|무산)|^[가-힣]{0,2}냐|^\s*(?:했다가|했는데\s*(?:안|못))/
 
 export function readPromised(memo: string, met = ''): PromisedDoc[] {
   const t = String(memo ?? '')
@@ -89,20 +127,37 @@ export function readPromised(memo: string, met = ''): PromisedDoc[] {
     let at = 0
     for (const c of all.matchAll(CUT)) at = c.index + c[0].length
     const clause = all.slice(at)
-    // '안 보내 준대 · 못 준대' · 내가 주는 말
-    if (/(?<![가-힣])(?:안|못)\s*$/.test(clause) || /(?<![가-힣])(?:내가|제가|우리가|저희가)(?![가-힣])/.test(clause)) continue
+    // '안 보내 준대 · 못 준대' · 내가 주는 말 · 없던 일
+    if (/(?<![가-힣])(?:안|못)\s*$/.test(clause) || /(?<![가-힣])(?:내가|제가|우리가|저희가)(?![가-힣])/.test(clause) || CALLED_OFF.test(t.slice(from))) continue
     if (!/^(?:보내|넘겨|전달|전해|올려|챙겨|준비|떼|뽑|가져|정리|찾아|공유|받기)/.test(m[0]) && DOING.test(clause)) continue
     let rest = clause
     const found: { at: number; end: number; name: string }[] = []
+    let mention = false
     for (const [re, name] of NAMES)
       rest = rest.replace(re, (hit, ...a) => {
         const start = a[a.length - 2] as number
-        if (!MENTION.test(clause.slice(start + hit.length))) found.push({ at: start, end: start + hit.length, name })
+        if (MENTION.test(clause.slice(start + hit.length))) mention = true
+        else found.push({ at: start, end: start + hit.length, name })
         return ' '.repeat(hit.length)
       })
     if (!found.length || ABOUT.test(clause.slice(Math.max(...found.map((f) => f.end))))) continue
-    const due = dueOf(clause, met)
-    for (const f of found.sort((x, y) => x.at - y.at)) if (!out.some((x) => x.name === f.name)) out.push({ name: f.name, due })
+    found.sort((x, y) => x.at - y.at)
+    // 때 말 — '12월 31일 기준' 은 서류의 날짜라 뺀다
+    const whens: { at: number; text: string }[] = []
+    rest = rest.replace(/(?:\d{2,4}\s*년\s*)?(?:\d{1,2}월(?:\s*\d{1,2}일|\s*말)?|작년\s*말|연말)\s*기준/g, (h) => ' '.repeat(h.length))
+    rest = rest.replace(WHEN, (h, ...a) => {
+      whens.push({ at: a[a.length - 2] as number, text: h })
+      return ' '.repeat(h.length)
+    })
+    const sure = !mention && known(rest)
+    found.forEach((f, i) => {
+      if (out.some((x) => x.name === f.name)) return
+      // 서류마다 자기 뒤에 붙은 때 말이 먼저('재무제표는 다음 주에, 주주명부는 다음 달에') · 없으면 그 마디의 마지막 때 말
+      const own = whens.find((w) => w.at >= f.end && w.at < (found[i + 1]?.at ?? Infinity)) ?? whens.at(-1)
+      const due = dueOf(own?.text ?? '', met)
+      // 때를 말했는데 읽지 못했으면(석 달 밖 · 지난 날) 확실하지 않다
+      out.push({ name: f.name, due, sure: sure && (!own || !met || !!due || /^오늘/.test(own.text)) })
+    })
   }
   return out.slice(0, 8)
 }

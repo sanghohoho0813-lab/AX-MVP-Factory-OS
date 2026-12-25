@@ -62,7 +62,7 @@ export function chipStateFor(
   today: string,
   dueSoonDays: number,
   /** D-520 이미 구한 요청함 칸(카드 한 장에서 한 번만) */
-  pending?: Map<DocumentKey, { days: number }>,
+  pending?: Map<DocumentKey, { days: number; due: string }>,
 ): ChipState {
   const st = record.services[key]
   const open = isServiceOpen(st.status)

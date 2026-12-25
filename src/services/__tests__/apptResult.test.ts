@@ -5,7 +5,8 @@ import { apptDue, apptPath, tidyTime } from '../apptDue'
 import { apptHeard, apptStageOf, heardWords, saveApptResult, undoAppt, withApptResult, type ApptInput } from '../apptResult'
 import { closesByMeeting, isMeetingAppt } from '../apptKind'
 import { newPromisedDocs, promisedDocs, readPromised } from '../promisedDocs'
-import { newDocRequest, normalizeDocRequests, requestProgress, slotsFor } from '../docRequests'
+import { askedWhen, newDocRequest, normalizeDocRequests, requestProgress, slotsFor } from '../docRequests'
+import { pendingDocs } from '../goalProgress'
 import { outboundNotices } from '../outbound'
 import { wrapResult } from '../command/askCommand'
 import { apptInMemo, apptSaid, type ApptClient } from '../command/apptCommand'
@@ -334,6 +335,35 @@ const get = async (id: string) => (await listClients(null)).find((c) => c.id ===
 }
 
 {
+  // 다섯 번째 독립 검토 — 돈 약속 · 이미 받은 것 · 취소 · 때 말(고객에게 다시 부탁하는 글로 나간다)
+  const MET = '2026-12-24' // 목
+  const read = (t: string) => readPromised(t, MET).map((d) => d.name + (d.due ? `@${d.due.slice(2)}` : '')).join('|')
+  const bad = (rows: [string, string][]) => rows.filter(([t, w]) => read(t) !== w).map(([t, w]) => `${t} → ${read(t) || '없음'}(바른 값 ${w || '없음'})`)
+  const money: [string, string][] = ['퇴직금 규정 정비 비용 200만 원 주시기로 했어', '통장 사본 보내 드리면 계약금 바로 주시기로 했어', '정관 정비 수수료는 다음 주에 주시기로 했어', '특허증 나오면 잔금 주신대', '임대차 계약서 쓰면 보증금 내 준대', '정관 1억 넘는 거 바꿔 주신대'].map((t) => [t, ''])
+  check('PD-17 돈을 주기로 한 말은 서류 약속이 아니다', bad(money).length === 0, bad(money))
+  const cut: [string, string][] = [
+    ['재무제표 받음, 주주명부 보내 주신대', '주주명부'], ['재무제표 이미 보냈대 정관도 보내 주신대', '정관'], ['재무제표 대신 부가세 신고서 보내 주신대', '부가세 과세표준증명'], ['재무제표 수령 완료, 정관 보내 주신대', '정관'],
+    ['재무제표는 보냈다고 하고 정관은 보내 주신대', '정관'], ['재무제표는 아직 안 나와서 주주명부 먼저 보내 주신대', '주주명부'], ['정관은 홈페이지에 있으니 주주명부 보내 주신대', '주주명부'],
+    ['재무제표 보내 주기로 한 거 취소', ''], ['재무제표 보내 주실 거냐고 물어봤어', ''], ['재무제표하고 주주명부 보내 주신대', '최근 재무제표|주주명부'],
+  ]
+  check('PD-18 이미 받은 것 · 대신 · 아직 없는 것 · 취소 · 물어본 것은 빼고 준다는 것만', bad(cut).length === 0, bad(cut))
+  const when: [string, string][] = [
+    ['이번 주는 바빠서 다음 주에 재무제표 보내 주신대', '최근 재무제표@27-01-01'], ['재무제표 2월에 보내 주신대', '최근 재무제표@27-02-28'], ['재무제표 내년 1월에 보내 주신대', '최근 재무제표@27-01-31'],
+    ['재무제표는 다음 주에, 주주명부는 다음 달에 보내 주신대', '최근 재무제표@27-01-01|주주명부@27-01-31'], ['재무제표 다담주에 보내 주신대', '최근 재무제표@27-01-08'], ['재무제표 1월 둘째 주까지 보내 주신대', '최근 재무제표@27-01-14'],
+    ['재무제표 일주일 안에 보내 주신대', '최근 재무제표@26-12-31'], ['재무제표 열흘 뒤에 보내 주신대', '최근 재무제표@27-01-03'], ['다음 달에 계약하기로 하고 재무제표 보내 주신대', '최근 재무제표'],
+    ['12월 31일 기준 재무제표 보내 주신대', '최근 재무제표'], ['재무제표랑 주주명부 다음 주 화요일까지 보내 주신대', '최근 재무제표@26-12-29|주주명부@26-12-29'], ['주주명부 월말에 보내 주신대', '주주명부@26-12-31'],
+  ]
+  check('PD-19 때 말 — 준다는 말에 붙은 때 · 서류마다 자기 때 · 달만 말하면 말일 · 다른 일의 때는 읽지 않는다', bad(when).length === 0, bad(when))
+  const sure = (t: string) => readPromised(t, MET).every((d) => d.sure)
+  check('PD-20 아는 말로만 된 약속이면 켠 채 · 모르는 말이 섞이거나 때를 못 읽었으면 끈 채 보여 준다', sure('대표님이 재무제표랑 주주명부 다음 주 화요일까지 보내 주신대') && sure('세무사 사무실에서 재무제표 메일로 보내 주기로 했어') && !sure('이번 주는 바빠서 다음 주에 재무제표 보내 주신대') && !sure('재무제표 연초에 보내 주신대'))
+  const visit = lead({ nextAction: '14시 방문', nextActionDueDate: T })
+  const p = withApptResult(visit, input({ memo: '재무제표는 20일 뒤에 보내 주신대', docs: true }), { today: T, at: AT }).next
+  const view = (d: string) => requestProgress(p, p.docRequests![0], d)
+  check("PD-21 약속한 그날까지는 '9/25까지 주시기로' · 다음 날부터 1일째", view('2026-09-25').due === '2026-09-25' && view('2026-09-26').due === '' && view('2026-09-26').waitingDays === 1 && askedWhen(0, '2026-09-25') === '9/25까지 주시기로' && askedWhen(0, '') === '오늘 부탁' && askedWhen(3, '') === '3일째')
+  check('PD-22 말로 묻는 답 · 맡긴 일도 같은 글(약속한 날 전에 0일째라고 하지 않는다)', pendingDocs(p, '2026-09-20').asked?.due === '2026-09-25' && pendingDocs(p, '2026-09-28').asked?.due === '' && pendingDocs(p, '2026-09-28').asked?.days === 3)
+}
+
+{
   const m = (t: string, r = visitOn('2026-09-03')) => apptInMemo(t, r, T)
   function visitOn(d: string) { return lead({ nextAction: '14시 방문', nextActionDueDate: d }) }
   const callOn = lead({ nextAction: '통화', nextActionDueDate: '2026-09-03' })
@@ -341,6 +371,10 @@ const get = async (id: string) => (await listClients(null)).find((c) => c.id ===
   check('AV-26 못 만났다는 말로 약속을 닫지 않는다', missedSaid.every((t) => m(t) === null) && ['전화했는데 대표님이 바빠서 못 받으셨어', '전화했는데 전화기가 꺼져 있대', '전화했더니 통화 중이래 내일 다시 하기로', '전화했는데 직원이 받아서 대표님은 못 통화했어'].every((t) => m(t, callOn) === null), missedSaid.filter((t) => m(t)))
   const metSaid = ['방문했는데 재무제표는 바빠서 못 봤어', '방문했는데 지원금 못 받았대', '방문했는데 직원들이 출장 중이라 조용했어', '방문했는데 지난달 매출 5억 찍었대', '지난주에 납품이 많아서 바빴대 방문했는데', '지난달 매출 5억 찍었대 방문했는데']
   check('AV-27 만난 이야기는 그대로 닫는다(다른 이야기의 지난주 · 지난달에 걸리지 않게)', metSaid.every((t) => m(t) !== null) && m('전화했는데 자격이 안 돼서 지원금 못 받았대', callOn) !== null, metSaid.filter((t) => !m(t)))
+  const hearsay = ['통화했는데 신용 등급 낮아서 못 받는대', '통화했는데 체납이라 대출 못 받는대', '통화했는데 휴가 중이라 다음 주에 자료 준대', '전화했는데 통화 중이라 좀 기다렸다가 얘기했어']
+  const insteadOf = ['방문했는데 대표님 출장 중이라 이사님 만났어', '방문했는데 담당자가 휴가 중이라 대표님만 뵀어', '방문했는데 지점 하나 문 닫았대', '방문했는데 직원이 아무도 없대 혼자 하신대', '방문했는데 기계를 못 봤어']
+  check('AV-29 들은 말(못 받는대 · 닫았대 · 없대)과 대신 만난 사람은 만난 것이다 · 직원만 만난 것은 아니다', hearsay.every((t) => m(t, callOn) !== null) && insteadOf.every((t) => m(t) !== null) && m('방문했는데 직원만 만났어 대표님 안 계셔서') === null && m('방문했는데 대표님은 못 만나고 직원이랑 얘기했어') === null, [...hearsay.filter((t) => !m(t, callOn)), ...insteadOf.filter((t) => !m(t))])
+  check("AV-30 '전화 상담' 약속은 '통화했어' 로도 닫힌다", m('통화했는데 직원 늘었대', lead({ nextAction: '전화 상담', nextActionDueDate: '2026-09-03' })) !== null)
   // T = 2026-09-05(토) — 지지난주 8/17 ~ 8/23 · 지난주 8/24 ~ 8/30
   check('AV-28 지지난주는 지지난주 약속만', m('지지난주에 방문했는데 직원 늘었대', visitOn('2026-08-20')) !== null && m('지지난주에 방문했는데 직원 늘었대', visitOn('2026-08-27')) === null && m('지난주에 방문했는데 직원 늘었대', visitOn('2026-08-27')) !== null)
 }

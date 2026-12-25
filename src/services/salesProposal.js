@@ -163,7 +163,7 @@ function buildScopeDoc(item, pkg, profile) {
   L.push("", "[별도 협의 범위]");
   SCOPE_EXCLUDED.forEach((x) => L.push(`· ${x}`));
   L.push("", "[고객 준비자료]");
-  (pkg.docs || []).forEach((d) => L.push(`☐ ${d}`));
+  { const docs = docsToAsk(item, pkg.docs || []); if (docs.length) docs.forEach((d) => L.push(`☐ ${d}`)); else L.push("필요한 자료는 모두 받았습니다."); }
   L.push("", "[진행 절차]", "1) 자료 확인 → 2) 우선순위 정리 → 3) 진행 범위 정리 → 4) 실무 진행 (각 단계는 자료 확인 후 판단)");
   const mpl = monthlyPlanText(item, null, "internal"); if (mpl.length) { L.push("", ...mpl); }
   L.push("", "[확인이 필요한 사항]", `${pkg.caution || "적용 여부는 세부 요건 확인 필요, 세무사 검토 권장"}`);
@@ -210,7 +210,7 @@ function topRecommendations(item) {
 }
 function buildKakaoSet(item) {
   const main = recommendedStrategiesFor(item)[0];
-  const docs = main.docs.slice(0, 3).join(", ");
+  const docs = docsToAsk(item, main.docs).slice(0, 3).join(", ") || "추가로 필요한 자료";
   return [
     ["1차 연락용", `대표님, 안녕하세요. ${safe(item.industry, "법인")} 대표님들 중에 ${main.name} 쪽을 미리 점검해두면 도움이 되는 경우가 많아 연락드렸습니다. 바로 무언가를 결정하시는 자리가 아니라 현재 상황만 짧게 확인드리는 자리로 봐주시면 됩니다.`],
     ["자료 요청용", `대표님, 말씀 주신 부분을 정확히 보려면 ${docs} 정도를 먼저 확인하면 좋겠습니다. 보내주시면 자료 확인 후 적용 가능성과 우선 점검이 필요한 항목만 추려서 정리드리겠습니다. (적용 여부는 세부 요건 확인이 필요합니다.)`],
@@ -254,7 +254,7 @@ function visitReasonText(item, mode) {
   return `${f ? f + " 등을 보면, " : "대표님 회사 상황을 보면, "}${main.name} 쪽은 시간이 지날수록 선택지가 줄어들 수 있는 부분이라 지금 한 번 가볍게 점검해두시면 좋습니다. 지금 무엇을 결정하시는 자리가 아니라, 혹시 놓치고 있을 수 있는 부분만 함께 확인해보는 자리로 편하게 봐주시면 됩니다.`;
 }
 function buildVisitKakaoSet(item) {
-  const docs = recommendedStrategiesFor(item)[0].docs.slice(0, 3).join(", ");
+  const docs = docsToAsk(item, recommendedStrategiesFor(item)[0].docs).slice(0, 3).join(", ") || "추가로 필요한 자료";
   return [
     ["1차 상담 후 자료 요청", `대표님, 오늘 시간 내주셔서 감사합니다. 말씀 주신 내용을 좀 더 정확히 보려면 ${docs} 정도를 먼저 확인해보면 좋을 것 같습니다. 편하실 때 보내주시면, 자료 확인 후 우선 점검이 필요한 부분만 추려서 정리해 드리겠습니다.`],
     ["자료 수령 후 검토 안내", `대표님, 자료 잘 받았습니다. 바로 결론을 내리기보다 내용을 차분히 살펴본 뒤, 실제 검토 가능성이 있는 항목만 추려서 다시 정리해 연락드리겠습니다. 세무사 검토가 필요한 부분은 따로 표시해서 함께 안내드리겠습니다.`],

@@ -473,11 +473,14 @@ const MEETING_THEMES = {
 /** D-1010 이미 받아 둔 서류(item.gotDoc)는 다시 달라고 하지 않는다 · 같은 서류를 두 이름('4대보험 사업장 가입자명부' · '재무제표')으로 두 번 부탁하지 않는다 */
 export function docsToAsk(item, list) {
   const seen = new Set();
-  return list.filter((d) => {
-    const key = d.replace(/\([^)]*\)|사업장|\s/g, "");
-    if (seen.has(key) || item?.gotDoc?.(d)) return false;
+  return list.flatMap((d) => {
+    const key = d.replace(/\([^)]*\)|사업장|최근\s*\d개년|\s/g, "");
+    if (seen.has(key)) return [];
     seen.add(key);
-    return true;
+    if (!item?.gotDoc?.(d)) return [d];
+    // 여러 해를 받는 서류는 한 장 받았다고 끝이 아니다 — 남은 해만 부탁한다
+    const years = /\d개년/.exec(d)?.[0];
+    return years ? [`${d.replace(/\(.*\)|최근\s*\d개년\s*/g, "").trim()}(${years} 가운데 아직 안 주신 해)`] : [];
   });
 }
 function buildMeetingPlan(item, stage) {

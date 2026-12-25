@@ -13,7 +13,7 @@
 import type { ClientOpsRecord, DocumentKey, ServiceKey, ServiceStatus } from '../types/clientOps'
 import { isServiceOpen, isServiceStarted, serviceMeta } from '../content/clientOpsCatalog'
 import { daysLeftFrom, missingDocumentsFor, type DocumentStatusView } from './clientOpsAlerts'
-import { pendingDocKeys } from './docRequests'
+import { askedWhen, pendingDocKeys } from './docRequests'
 
 export interface ServiceLine {
   status: ServiceStatus
@@ -33,21 +33,22 @@ export interface ServiceLine {
 const md = (iso: string) => `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}`
 
 /** pending = 이미 구한 요청함 칸(여러 업무를 그릴 때 한 번만 구하게) */
-export function serviceLine(record: ClientOpsRecord, key: ServiceKey, today: string, pending?: Map<DocumentKey, { days: number }>): ServiceLine {
+export function serviceLine(record: ClientOpsRecord, key: ServiceKey, today: string, pending?: Map<DocumentKey, { days: number; due: string }>): ServiceLine {
   const st = record.services[key]
   const meta = serviceMeta(key)
   const need = meta.requiredDocuments.length
   const missing = missingDocumentsFor(record, key, today)
   const req = pending ?? pendingDocKeys(record, today)
   const asked = missing.filter((m) => req.has(m.key))
-  const waiting = { count: asked.length, days: asked.reduce((d, m) => Math.max(d, req.get(m.key)?.days ?? 0), 0) }
+  const dues = asked.map((m) => req.get(m.key)?.due ?? '')
+  const waiting = { count: asked.length, days: asked.reduce((d, m) => Math.max(d, req.get(m.key)?.days ?? 0), 0), due: dues.length && dues.every(Boolean) ? [...dues].sort()[0] : '' }
   const open = isServiceOpen(st.status)
   const left = open && st.dueDate ? daysLeftFrom(today, st.dueDate) : null
   const due = open && st.dueDate ? { date: st.dueDate, daysLeft: left, overdue: left !== null && left < 0, soon: left !== null && left >= 0 && left <= 7 } : null
   const blocked = isServiceStarted(st.status) && missing.length > 0
   const parts: string[] = []
   if (need > 0 && st.status !== 'not_applicable') parts.push(`서류 ${need - missing.length}/${need}`)
-  if (waiting.count > 0) parts.push(`회신 대기 ${waiting.count}건 ${waiting.days === 0 ? '오늘 요청' : `${waiting.days}일째`}`)
+  if (waiting.count > 0) parts.push(`회신 대기 ${waiting.count}건 ${askedWhen(waiting.days, waiting.due, '오늘 요청')}`)
   if (due) parts.push(`목표 ${md(due.date)}${due.overdue ? ' 지남' : ''}`)
   if (st.nextStep.trim()) parts.push(`다음: ${st.nextStep.trim()}`)
   return { status: st.status, docs: { have: need - missing.length, need, missing }, waiting, due, next: st.nextStep.trim(), blocked, parts }

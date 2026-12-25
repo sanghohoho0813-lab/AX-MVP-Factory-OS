@@ -14,6 +14,7 @@ import { josa } from '../../lib/josa'
 import { SERVICES, SERVICE_STATUS_LABEL, isServiceTouched } from '../../content/clientOpsCatalog'
 import { clientOpsProgress, documentStatus, documentsWithExpiry } from '../clientOpsAlerts'
 import { allDocumentMetas } from '../clientOpsDocuments'
+import { askedWhen } from '../docRequests'
 import { certExpiries, certLatestUntil, credentialsOf } from '../grants/grantProfile'
 import { ventureWorkDoneOf, ventureWorkPendingOn } from '../../certification/core/ventureWork'
 import { localDateOf } from '../../lib/appClock'
@@ -399,7 +400,7 @@ export function clientInfoResult(ask: Extract<ClientAsk, { kind: 'info' }>, reco
         rows.push({ label: n.label, value: !v?.received ? '아직 받지 않았어요' : `받았어요${st?.issuedAt ? ` · ${st.issuedAt} 발급` : ''}${v.expired ? ` · 만료(${v.expiresOn})` : v.expiresOn ? ` · ${v.expiresOn}까지` : ''}`, strong: true })
         heads.push(`${n.label} ${!v?.received ? '아직 안 받음' : v.expired ? '받았지만 만료' : '받음'}`)
       }
-      if (p.asked) rows.push({ label: '요청한 서류', value: `받은 ${p.asked.got}/${p.asked.total} · ${p.asked.days === 0 ? '오늘 부탁' : `${p.asked.days}일째`}`, strong: only })
+      if (p.asked) rows.push({ label: '요청한 서류', value: `받은 ${p.asked.got}/${p.asked.total} · ${askedWhen(p.asked.days, p.asked.due)}`, strong: only })
       rows.push({ label: '아직 안 받은 서류', value: p.labels.length ? `${p.labels.length}개` : '없어요', strong: only && !p.asked })
       for (const l of p.labels.slice(0, 6)) rows.push({ label: '·', value: l })
       if (p.labels.length > 6) notes.push(`그 밖에 ${p.labels.length - 6}개 — 서류함에서 볼 수 있어요`)

@@ -19,7 +19,7 @@ import { filterClients, type ClientFilterKey } from '../clientOpsFilter'
 import { careList } from '../clientCare'
 import { cardRecoChips } from '../clientInsights'
 import { SCHEDULE_KIND_LABEL, buildAllSchedule, type ScheduleKind } from '../clientOpsSchedule'
-import { dueMd, requestSummary } from '../docRequests'
+import { askedWhen, requestSummary } from '../docRequests'
 import { feeStateOf, fundingFactsOf, moneyPlanOf } from '../feeStatus'
 import { clientFacts } from '../../tools/shared/clientPrefill'
 import { formatWon } from '../customerFacts'
@@ -333,7 +333,7 @@ export function runListAsk(ask: ListAsk, records: readonly ClientOpsRecord[], to
   if (ask.key === 'docs') {
     const rows = pick('docs').map((r) => {
       const s = requestSummary(r, today)
-      return { name: r.companyName, value: s ? `받은 ${s.got}/${s.total} · ${s.due ? `${dueMd(s.due)}까지` : s.waitingDays === 0 ? '오늘 부탁' : `${s.waitingDays}일째`}` : '요청함', rank: s?.waitingDays ?? 0 }
+      return { name: r.companyName, value: s ? `받은 ${s.got}/${s.total} · ${askedWhen(s.waitingDays, s.due)}` : '요청함', rank: s?.waitingDays ?? 0 }
     })
     return listResult(ask, rows, '서류를 덜 받은', view('docs'), '', '서류를 부탁해 두고 아직 못 받은 업체가 없어요')
   }

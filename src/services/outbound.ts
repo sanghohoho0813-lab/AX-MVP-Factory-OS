@@ -402,9 +402,10 @@ function replyNotice(record: ClientOpsRecord, today: string, sender: string): Ou
   if (!waiting.length) return null
   const notices = record.notices ?? {}
   const recent = (d: string) => DAY.test(d) && d <= today && daysBetween(d, today) < FEE_QUIET_DAYS
+  // 고객이 '1/20 에 주신다' 고 한 서류가 있으면 그날(+ 독촉 날)까지는 재촉하지 않는다
   // 서류를 부탁 · 다시 부탁했거나 받았다고 알렸거나 고객이 서류를 올린 지 7일 안이면 — 그 연락에 맡긴다('다 받았습니다' 바로 뒤 '아직 못 받아' 0)
   const docTouched =
-    (record.docRequests ?? []).some((r) => recent(r.resentAt ?? r.sentAt ?? '') || recent(r.closedAt ?? '')) ||
+    (record.docRequests ?? []).some((r) => recent(r.resentAt ?? r.sentAt ?? '') || recent(r.closedAt ?? '') || (!r.closedAt && !r.resentAt && !!r.dueOn && today < addDaysLocal(r.dueOn, DOCS_NUDGE_DAYS))) ||
     Object.entries(notices).some(([k, v]) => k.startsWith('got:') && recent(v)) ||
     (record.docUploads ?? []).some((u) => { const d = localDateOf(u.at ?? null); return recent(d) && d >= waiting[0].day })
   if (docTouched) return null

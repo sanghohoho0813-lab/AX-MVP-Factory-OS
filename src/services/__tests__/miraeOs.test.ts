@@ -1787,7 +1787,7 @@ check('묶음 표시: 메뉴에 없는 주소는 없음', screenGroupForPath('/z
   check('D-1010 맞춤 추천의 판정 차례 · 까닭 그대로 · 전략에 없는 상품은 이름으로', jm.map((x) => x.pkg.strat || x.pkg.name).join() === 'employ,suspense,차등배당/배당정책 검토' && jm[0].reason === '맞춤 추천 — 말씀하신 청년 채용 계획' && jm.every((x) => x.grounded), jm.map((x) => `${x.pkg.name} · ${x.reason}`).join(' / '))
   check('D-1010 이미 계약한 상품은 추천에서 뺀다', !matchPackages(judgedItem, DEFAULT_PACKAGES, new Set([jm[0].pkg.name])).some((x) => x.pkg.name === jm[0].pkg.name))
   const vr = buildVisitReport({ ...judgedItem, gotDoc: (l: string) => /재무제표|사업자등록증/.test(l) }, 'internal', { consultant: '담당', org: '', title: '' })
-  check('D-1010 방문 리포트 — 추천 = 맞춤 추천 · 받아 둔 서류는 요청 자료에서 뺀다', vr.includes('고용지원금') && vr.includes('말씀하신 청년 채용 계획') && !/☐ (재무제표|사업자등록증)/.test(vr) && /☐ 법인등기부등본/.test(vr), vr.slice(0, 900))
+  check('D-1010 방문 리포트 — 추천 = 맞춤 추천 · 받아 둔 서류는 요청 자료에서 뺀다(여러 해를 받는 서류는 남은 해만)', vr.includes('고용지원금') && vr.includes('말씀하신 청년 채용 계획') && !/☐ 사업자등록증/.test(vr) && /☐ 재무제표\(3개년 가운데 아직 안 주신 해\)/.test(vr) && !/최근 3개년/.test(vr) && /☐ 법인등기부등본/.test(vr), vr.slice(0, 900))
   check('D-1010 방문 리포트(대표님 공유용) — 우리 판정 까닭 글은 나가지 않는다', !buildVisitReport(judgedItem, 'client', { consultant: '담당', org: '', title: '' }).includes('맞춤 추천'))
   const pc = buildProposal(ds, mp.map((x) => x.pkg), 'client')
   const pi = buildProposal(ds, mp.map((x) => x.pkg), 'internal')

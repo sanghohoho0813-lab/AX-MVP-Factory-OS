@@ -9,7 +9,7 @@
 import type { ClientOpsRecord, DocumentKey, DocumentState } from '../../types/clientOps'
 import { allDocumentMetas } from '../clientOpsDocuments'
 import { BUILTIN_NAME_HINTS } from '../docNameHints'
-import { openRequests, requestProgress, withItemDone } from '../docRequests'
+import { askedWhen, openRequests, requestProgress, withItemDone } from '../docRequests'
 import { NOTICE_KIND_WORD, type OutboundNotice } from '../outbound'
 import type { DocDate, DocTick, SentTick } from './tickCommand'
 import type { CommandAction, CommandResult, CommandRow } from './types'
@@ -99,6 +99,8 @@ export interface DocTarget {
   key?: DocumentKey
   /** 부탁하고 기다린 날 */
   days?: number
+  /** 고객이 주시기로 한 날(그날까지만) */
+  due?: string
 }
 
 const compact = (s: string) => s.replace(/\([^)]*\)/g, '').replace(/[\s·・,.'"‘’“”]/g, '')
@@ -174,7 +176,7 @@ export function docTargets(cmd: Pick<DocTick, 'spoken' | 'all'>, record: ClientO
         continue
       }
       if (targets.some((t) => t.label === v.item.label)) continue
-      targets.push({ id: `doc:${targets.length}`, label: v.item.label, req: { id: r.id, label: v.item.label }, days: p.waitingDays })
+      targets.push({ id: `doc:${targets.length}`, label: v.item.label, req: { id: r.id, label: v.item.label }, days: p.waitingDays, due: p.due })
     }
   }
   // ② 서류함 칸(요청 줄이 이미 맡은 칸은 뺀다) — '다 받았어' 는 부탁한 서류만
@@ -217,7 +219,7 @@ export function revertDocTargets(latest: ClientOpsRecord, targets: readonly DocT
   return back
 }
 
-const docRow = (t: DocTarget, strong = false): CommandRow => ({ label: t.label, value: t.req ? `부탁한 서류 · ${t.days ? `${t.days}일째` : '오늘 부탁'}` : '서류함 칸 · 아직 안 받음', ...(strong ? { strong: true } : {}) })
+const docRow = (t: DocTarget, strong = false): CommandRow => ({ label: t.label, value: t.req ? `부탁한 서류 · ${askedWhen(t.days ?? 0, t.due ?? '')}` : '서류함 칸 · 아직 안 받음', ...(strong ? { strong: true } : {}) })
 export const DOC_ALL_ACTION = 'doc:all'
 
 /** 한 번 묻기 · 고르기 — 하나면 [받음으로 표시], 여럿이면 [모두] + 하나씩 */

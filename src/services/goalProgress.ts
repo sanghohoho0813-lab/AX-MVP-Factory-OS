@@ -15,7 +15,7 @@ import type { JournalEntry } from '../types/bridge'
 import type { ClientOpsRecord } from '../types/clientOps'
 import { SERVICES, SERVICE_KEYS, SERVICE_STATUS_LABEL, isServiceStarted, isServiceTouched } from '../content/clientOpsCatalog'
 import { missingDocumentsFor } from './clientOpsAlerts'
-import { openRequests, requestProgress } from './docRequests'
+import { askedWhen, openRequests, requestProgress } from './docRequests'
 import { moneyPlanOf } from './feeStatus'
 import { salesStageLabelOf, salesStageOf } from './salesPipeline'
 
@@ -63,16 +63,19 @@ export function goalTab(g: Goal): string {
   return g.what === 'docs' ? 'docs' : g.what === 'money' ? 'fees' : g.what === 'svc' ? 'work' : g.what === 'contract' ? 'overview' : 'overview'
 }
 
+/** 기다리는 요청이 모두 '주시기로 한 날' 전이면 가장 이른 날 */
+const dueOfAll = (list: readonly { due: string }[]): string => (list.length && list.every((p) => p.due) ? list.map((p) => p.due).sort()[0] : '')
+
 /**
  * 덜 받은 서류 — 요청한 서류가 있으면 그 요청(받음 n/m · 며칠째), 없으면 진행 중 업무의 빠진 서류.
  * 업체 한 줄 · 내일 준비 한 장 · 맡긴 일이 같은 함수(D-867 · D-909).
  */
-export function pendingDocs(record: ClientOpsRecord, today: string): { asked: { got: number; total: number; days: number } | null; labels: string[] } {
+export function pendingDocs(record: ClientOpsRecord, today: string): { asked: { got: number; total: number; days: number; due: string } | null; labels: string[] } {
   const open = openRequests(record).map((r) => requestProgress(record, r, today))
   const waiting = open.filter((p) => !p.done)
   if (waiting.length) {
     const labels = [...new Set(waiting.flatMap((p) => p.pending.map((x) => x.item.label)))]
-    return { asked: { got: open.reduce((s, p) => s + p.got, 0), total: open.reduce((s, p) => s + p.total, 0), days: Math.max(...waiting.map((p) => p.waitingDays)) }, labels }
+    return { asked: { got: open.reduce((s, p) => s + p.got, 0), total: open.reduce((s, p) => s + p.total, 0), days: Math.max(...waiting.map((p) => p.waitingDays)), due: dueOfAll(waiting) }, labels }
   }
   const labels = [...new Set(SERVICE_KEYS.filter((k) => isServiceStarted(record.services[k].status)).flatMap((k) => missingDocumentsFor(record, k, today).map((v) => v.label)))]
   return { asked: null, labels }
@@ -118,7 +121,7 @@ function docsState(record: ClientOpsRecord, today: string): GoalState {
     const got = open.reduce((s, p) => s + p.got, 0)
     const total = open.reduce((s, p) => s + p.total, 0)
     const days = Math.max(...waiting.map((p) => p.waitingDays))
-    return { done: false, line: `요청한 서류 ${got}/${total} 받음 · ${days}일째${extra.length ? ` · 업무에 필요한 서류 ${extra.length}개 더` : ''}`, left: labels.slice(0, 8) }
+    return { done: false, line: `요청한 서류 ${got}/${total} 받음 · ${askedWhen(days, dueOfAll(waiting), '0일째')}${extra.length ? ` · 업무에 필요한 서류 ${extra.length}개 더` : ''}`, left: labels.slice(0, 8) }
   }
   return { done: false, line: `받을 서류 ${labels.length}개 남음`, left: labels.slice(0, 8) }
 }

@@ -162,7 +162,7 @@ const SalesJourneyCard = lazy(() => import('../components/sales/SalesJourneyCard
 import { factNoteFor, readFact, withFactValue, withProfileFieldEdit, withProfileFieldTyped } from '../services/customerFacts'
 import { TodoComposer } from '../components/journal/TodoBoard'
 import { createJournalEntry, listJournal, updateJournalEntry } from '../services/journalService'
-import { pendingDocKeys, recordRequestSent, resendText, uploadDocsForRequest, withRequestResentLogged } from '../services/docRequests'
+import { dueMd, pendingDocKeys, recordRequestSent, resendText, uploadDocsForRequest, withRequestResentLogged } from '../services/docRequests'
 import { hintFromLink, openHint, sameHint, withUploadHint, withUploadLine } from '../services/uploadHint'
 import { ClientNowPill, ClientNowSheets } from '../components/ops/ClientNowRow'
 import { gotNoticeCount, useClientNow, type NowKind } from '../components/ops/clientNow'
@@ -833,7 +833,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
   }
 
   /** D-512 요청한 뒤 아직 안 온 서류 칸 — 칸 알약 '요청함 · N일째' */
-  const reqKeys = useMemo(() => (record ? pendingDocKeys(record, today) : new Map<DocumentKey, { days: number; renew: boolean }>()), [record, today])
+  const reqKeys = useMemo(() => (record ? pendingDocKeys(record, today) : new Map<DocumentKey, { days: number; due: string; renew: boolean }>()), [record, today])
   // D-518 받은 서류에서 읽었지만 아직 확인하지 않은 정보 — 칸마다 몇 개
   const reviewKeys = useMemo(() => (record ? docReviewCounts(record) : new Map<DocumentKey, number>()), [record])
   /** D-518 '확인할 정보' — 맞춤 추천 탭의 확인 칸으로 */
@@ -2027,7 +2027,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
                           ) : reqKeys.has(meta.key) ? (
                             // D-512 고객에게 부탁해 둔 서류는 '안 받음' 대신 '요청함 · N일째'(3일 넘으면 빨간 글자)
                             <span data-testid="doc-req-chip" className={`t-meta inline-flex shrink-0 items-center gap-1 rounded-full border border-slate-200 bg-white px-1.5 py-0.5 font-semibold ${(reqKeys.get(meta.key)?.days ?? 0) >= 3 ? 'text-danger-700' : 'text-slate-600'}`}>
-                              요청함 · {(reqKeys.get(meta.key)?.days ?? 0) === 0 ? '오늘' : `${reqKeys.get(meta.key)?.days}일째`}
+                              요청함 · {reqKeys.get(meta.key)?.due ? `${dueMd(reqKeys.get(meta.key)!.due)}까지` : (reqKeys.get(meta.key)?.days ?? 0) === 0 ? '오늘' : `${reqKeys.get(meta.key)?.days}일째`}
                             </span>
                           ) : (
                             // D-627 지금 필요한데 안 받은 칸은 알약 하나('지금 필요')

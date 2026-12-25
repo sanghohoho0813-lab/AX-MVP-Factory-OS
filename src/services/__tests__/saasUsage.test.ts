@@ -1335,6 +1335,10 @@ async function run() {
         const gotSent = replies(wRec(wsvc('venture', '2026-11-10'), { 'got:r1:2': '2026-11-22' }))
         const uploaded = replies({ ...wRec(wsvc('venture', '2026-11-10')), docUploads: [{ id: 'u1', at: '2026-11-21T03:00:00.000Z', files: 1, placed: [], entered: [] }] })
         const oldReply = replies(wRec(wsvc('venture', '2026-11-10'), { 'reply:2026-09-01': '2026-09-02' }))
+        // D-1009 고객이 '12/1 에 주신다' 고 한 서류를 기다리는 중 — 그날 + 3일까지는 회신 부탁도 띄우지 않는다 · 지나면 다시
+        const promisedRec = (dueOn: string) => ({ ...wRec(wsvc('venture', '2026-11-10')), docRequests: [{ ...rec.docRequests[0], sentAt: '2026-11-01', resentAt: undefined, closedAt: undefined, dueOn }] }) as Parameters<typeof replies>[0]
+        const kindsOf = (dueOn: string) => outboundNotices([promisedRec(dueOn)], today).map((n) => n.kind).join()
+        check('K53 D-1009 고객이 주시기로 한 날 전에는 서류 다시 부탁도 회신 부탁도 없다 · 날이 지나면 서류 다시 부탁 한 통만', !/docs|reply/.test(kindsOf('2026-12-01')) && kindsOf('2026-11-10').split(',').filter((k) => /docs|reply/.test(k)).join() === 'docs', [kindsOf('2026-12-01'), kindsOf('2026-11-10')])
         check("K53 D-997 업체마다 7일 조용 · 서류 다시 부탁 · 요청 끝냄 · 받았다고 알림 · 고객이 올린 서류 7일 안이면 회신 부탁 0 · 이번 기다림 전의 옛 회신 부탁은 '다시' 가 아님",
           twoDays.length === 0 && resent.length === 0 && closed.length === 0 && gotSent.length === 0 && uploaded.length === 0 && oldReply.length === 1 && oldReply[0].title === '벤처인증 회신 · 14일째 기다림',
           [twoDays.length, resent.length, closed.length, gotSent.length, uploaded.length, oldReply.map((n) => n.title)])

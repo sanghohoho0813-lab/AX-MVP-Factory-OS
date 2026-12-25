@@ -36,6 +36,7 @@ function targetOf(ins: Insight): Target | null {
     case 'employment':
       return { strat: 'employ' }
     case 'employment-refund':
+      // 상품표에 이 일의 상품이 없다 — 전략 줄에만 보인다(상품 · 가격을 지어내지 않는다)
       return { strat: 'integemploy' }
     case 'lab-refund':
       return { strat: 'rndtax' }
