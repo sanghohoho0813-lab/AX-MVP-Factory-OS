@@ -335,6 +335,8 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
     ['올해 청년 3명 채용했고 내년에도 뽑는대', 'hireYouth', 'yes'], ['신입 뽑는 게 부담스럽지만 올해 두 명은 뽑는대', 'hireYouth', 'yes'], ['신입 뽑는 거 부담스럽대', 'hireYouth', '-'], ['청년 채용했고 또 연락 주신대', 'hireYouth', '-'],
     ['아들이 회사 물려받을 거래', 'succession', 'yes'], ['아들이 회사 물려받기로 했대', 'succession', 'yes'], ['아들이 회사 물려받았대', 'succession', '-'],
     ['인테리어 했는데 다시 한대', 'interior', 'yes'], ['기계 투자 끝났고 추가로 또 산대', 'facility', 'yes'], ['장비 살펴보고 왔어', 'facility', '-'], ['설비가 낡아서 살리기 힘들대', 'facility', '-'], ['기계 하나 살 거래', 'facility', 'yes'],
+    ['가지급금 반 정도 정리했고 나머지는 내년에 하신대', 'loan', 'yes'], ['가지급금 거의 다 갚았대', 'loan', 'yes'], ['가지급금 다 털었는데 가수금이 좀 있대', 'loan', 'no'], ['계약직 세 명 중에 한 명은 정규직으로 바꿨대', 'contract', 'yes'],
+    ['대표님이 회사에 빌려준 돈 다 받았대', 'lendToCorp', 'no'], ['인테리어 새로 했대', 'interior', '-'], ['인테리어 새로 하신대', 'interior', 'yes'],
   ]
   const off = talk.filter(([t, k, w]) => one(t, k) !== w).map(([t, k, w]) => `${t} → ${one(t, k)}(바른 값 ${w})`)
   check('D-1009 끝난 일 · 안 한다는 말 · 모른다는 말은 있음으로 읽지 않는다 · 지금 있는 것 · 계획은 그대로', off.length === 0, off.join(' / '))
