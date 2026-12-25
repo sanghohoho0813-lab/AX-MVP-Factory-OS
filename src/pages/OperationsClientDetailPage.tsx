@@ -455,7 +455,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
     }
     if (!loopRef.current) return put()
     void loopRef.current.then(() => {
-      if (!loopRef.current && (latestRef.current?.updatedAt ?? '') < saved.updatedAt) put()
+      if (!loopRef.current) put()
     })
   }, [])
   // D-1007 약속 결과 창 — 오늘 · 일정과 같은 창. ?appt=1(확인할 것 · 영업 신호) · done · moved · canceled(말로) 로 들어오면 바로 연다

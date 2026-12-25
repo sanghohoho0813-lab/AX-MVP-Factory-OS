@@ -10,6 +10,7 @@
  */
 import type { ClientOpsRecord } from '../types/clientOps'
 import type { Insight } from './clientInsights'
+import { needsDocs } from './insightLabels'
 import { businessTypeOf } from '../tools/shared/clientPrefill'
 import { waitingNames } from './clientInsights'
 
@@ -79,7 +80,7 @@ export function requestItemsFrom(insights: readonly Insight[], opts: { individua
   const items: RequestItem[] = []
   const ours: string[] = []
   for (const ins of insights) {
-    if (ins.tone !== 'need') continue
+    if (!needsDocs(ins)) continue
     for (const raw of ins.missing) {
       // D-447 이미 서류에서 읽어 확인만 남은 것은 다시 달라고 하지 않는다
       if (opts.skip?.includes(raw)) continue

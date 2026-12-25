@@ -1107,5 +1107,48 @@ const formatWonText = (v: string) => formatWon(Number(v.replace(/[^\d-]/g, '')) 
   check('CC16 같은 업체 · 같은 입력이면 같은 결과(저장하지 않고 볼 때마다 계산)', JSON.stringify(buildSituationPlan('childcare', full, today, 1, undefined, { start: '2026-11-02', months: 12 })) === JSON.stringify(c1))
 }
 
+// ───────────── D-1009 상담에서 들은 사정 → 먼저 제안할 것(상황 예시와 같은 답) ─────────────
+{
+  const at = '2026-10-14T01:00:00.000Z'
+  const said = (r: ClientOpsRecord, ...qs: QuestionKey[]) => qs.reduce((x, k) => withScenarioAnswer(x, k, 'yes', at), r)
+  const bare = normalizeClientOps({ ...empty, id: 'heard', companyName: '가온정밀(주)', employeeCount: '12', businessAddress: '경기도 화성시 동탄대로 1' } as unknown as Partial<ClientOpsRecord>)
+  const card = (r: ClientOpsRecord, key: string, light = false) => buildInsights(r, today, [], () => true, light).find((i) => i.key === key)!
+  const before = card(bare, 'employment')
+  const emp = card(said(bare, 'hireYouth'), 'employment')
+  check('HN-01 청년 채용 계획을 들었으면 명부가 없어도 고용지원금이 검토해 볼 만함 — 금액은 말하지 않고 명부는 받을 것에 · 그 상황 예시로 열림',
+    before.tone === 'need' && emp.tone === 'maybe' && emp.headline === '말씀하신 청년 채용 계획 — 청년일자리도약장려금 후보예요' && !emp.amount && !/만원|억/.test(emp.headline + emp.detail) && emp.missing.includes('4대보험 가입자 명부') && emp.openPath === scenarioPath(scenarioPreset('emp-youth')!, 'heard') && emp.action === null, emp)
+  // 같은 채용 진단 — 상황 예시가 낸 지원금 이름과 카드의 이름이 같다
+  const pairs: [QuestionKey, string][] = [['hireYouth', 'emp-youth'], ['hireSenior', 'emp-senior'], ['hireWoman', 'emp-woman'], ['hireDisabled', 'emp-disabled'], ['childcare', 'emp-childcare'], ['contract', 'emp-convert'], ['retireKeep', 'emp-retire-keep']]
+  const same = pairs.map(([q, id]) => {
+    const r = said(bare, q)
+    const name = card(r, 'employment').headline.replace(/^.* — (?:정규직으로 바꾸면 |계속 고용하면 )?/, '').replace(/ 후보예요$/, '')
+    const run = runScenario(scenarioPreset(id)!, r, today)
+    return { q, fit: scenarioFit(scenarioPreset(id)!, fitContext(r, today)).kind, name, ok: JSON.stringify(run.lines).includes(name) && card(r, 'employment').tone === 'maybe' }
+  })
+  check('HN-02 말한 사정마다 — 상황 예시도 맞음 · 카드의 지원금 이름이 상황 예시 결과에 있음', same.every((x) => x.ok && x.fit === 'fit'), same)
+  const fifty = card(said(normalizeClientOps({ ...bare, employeeCount: '50' } as unknown as Partial<ClientOpsRecord>), 'contract'), 'employment')
+  check('HN-03 그 지원금이 안 맞는 회사(정규직 전환 — 30명 미만만)에 다른 지원금을 대신 말하지 않는다', fifty.tone === 'need' && !fifty.headline.includes('말씀하신'), fifty.headline)
+  const tiny = card(said(normalizeClientOps({ ...bare, employeeCount: '3' } as unknown as Partial<ClientOpsRecord>), 'hireYouth'), 'employment')
+  check('HN-03b 직원 5명 미만이면 예외 기업인지 확인하라고 같이 말한다', tiny.tone === 'maybe' && tiny.detail.includes('5인 미만'), tiny.detail)
+  const two = card(said(bare, 'contract', 'hireSenior', 'hireYouth'), 'employment')
+  check('HN-04 여럿을 들었으면 뽑을 계획부터 한 줄 · 나머지는 이름만', two.headline.includes('청년 채용 계획') && two.detail.includes('만 60세 이상 채용 계획 · 계약직 직원'), two)
+  check('HN-05 장애인 고용장려금은 뽑은 뒤 신청 — 뽑기 전에 신청하라고 하지 않는다', !card(said(bare, 'hireDisabled'), 'employment').detail.includes('뽑기 전') && card(said(bare, 'hireYouth'), 'employment').detail.includes('뽑기 전'))
+  check('HN-06 아니요 · 말하지 않은 것은 예전 그대로', JSON.stringify(card(withScenarioAnswer(bare, 'hireYouth', 'no', at), 'employment')) === JSON.stringify(before) && JSON.stringify(card(withScenarioAnswer(bare, 'loan', 'no', at), 'tax')) === JSON.stringify(card(bare, 'tax')))
+
+  const loan = card(said(bare, 'loan'), 'tax')
+  check('HN-07 가지급금이 있다고 들었으면 — 재무제표로 잔액을(지어낸 금액 0) · 가지급금 상황으로', card(bare, 'tax').tone === 'need' && loan.tone === 'maybe' && loan.headline.startsWith('말씀하신 가지급금') && !loan.amount && loan.missing.includes('최근 재무제표') && loan.openPath.includes('preset=tax-loan'), loan)
+  const known = card(said(normalizeClientOps({ ...bare, taxProfile: { loanBalance: '50,000,000', monthlySalary: '5,000,000' } } as unknown as Partial<ClientOpsRecord>), 'loan'), 'tax')
+  check('HN-08 잔액을 이미 알면 계산한 판정이 그대로 먼저', known.tone === 'good' && known.headline.startsWith('가지급금 5,000만원') && !known.detail.includes('말씀하신'), known)
+  const zero = card(said(normalizeClientOps({ ...bare, taxProfile: { loanBalance: '0' } } as unknown as Partial<ClientOpsRecord>), 'loan'), 'tax')
+  check('HN-09 잔액 0원이라고 적었으면 가지급금을 다시 말하지 않는다', !zero.headline.includes('말씀하신'), zero.headline)
+  const f = said(full, 'retire', 'succession')
+  const ft = card(f, 'tax')
+  check('HN-10 숫자로 난 판정이 있으면 들은 것은 그 밖에 한 줄 · 계산이 난 퇴직금은 두 번 말하지 않는다', ft.headline === card(full, 'tax').headline && ft.amount === card(full, 'tax').amount && ft.detail.includes('말씀하신 자녀 지분 이전') && !ft.detail.includes('말씀하신 대표 퇴직금'), ft)
+  const solo = card(said(normalizeClientOps({ ...bare, companyName: '가온', businessNumber: '123-45-67890' } as unknown as Partial<ClientOpsRecord>), 'loan'), 'tax')
+  check('HN-11 개인사업자에게는 법인 이야기(가지급금)를 하지 않는다', solo.label === '법인전환 검토', solo.label)
+  const light = (r: ClientOpsRecord) => ['employment', 'tax'].map((k) => card(r, k, true).tone).join()
+  check('HN-12 고객 관리 띠 · 오늘 줄(가벼운 계산)도 같은 색', ([['hireYouth', 'loan'], ['retire'], ['succession'], []] as QuestionKey[][]).every((qs) => light(said(bare, ...qs)) === ['employment', 'tax'].map((k) => card(said(bare, ...qs), k).tone).join()))
+}
+
 console.log(`\nscenarios: ${passed} passed, ${failed} failed`)
 if (failed > 0) process.exit(1)

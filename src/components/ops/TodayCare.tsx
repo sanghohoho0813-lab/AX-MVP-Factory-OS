@@ -9,7 +9,7 @@ import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
 import { Check, Copy, FileText, HeartHandshake, RefreshCcw } from 'lucide-react'
 import type { ClientOpsRecord } from '../../types/clientOps'
-import { careList, careMessage, careSnoozeUntil, withCareContactFor, withCareSnooze, type CareItem } from '../../services/clientCare'
+import { careLeftText, careList, careMessage, careSnoozeUntil, withCareContactFor, withCareSnooze, type CareItem } from '../../services/clientCare'
 import { addDay, contractEnd, endAfterYears, renewalDefaultEnd, renewalYears, withRenewal } from '../../services/contractRenewal'
 import { BottomSheet } from '../ui/primitives'
 import { listClients, saveClient } from '../../services/clientOpsService'
@@ -97,7 +97,12 @@ export function TodayCare({
                     data-testid="care-kakao"
                     // D-1008 받은 고용지원금을 읽는 동안에는 잠근다 — 누른 때에 따라 금액이 다르게 나가지 않게
                     disabled={subsidy.state === 'loading'}
-                    onClick={async () => showToast((await copyText(careMessage(rec, it, today, sender, subsidy.books.get(it.clientId)))) ? `${it.companyName} ${it.reason === 'renewal' ? '재계약' : '안부'} 문구를 복사했습니다${subsidy.state === 'failed' ? ' — 받은 고용지원금은 읽지 못해 빼고 적었어요' : ''}` : '복사하지 못했습니다')}
+                    onClick={async () => {
+                      const book = subsidy.books.get(it.clientId)
+                      const ok = await copyText(careMessage(rec, it, today, sender, book))
+                      const left = subsidy.state === 'failed' ? '받은 고용지원금은 읽지 못해 빼고 적었어요' : careLeftText(rec, it, today, book)
+                      showToast(ok ? `${it.companyName} ${it.reason === 'renewal' ? '재계약' : '안부'} 문구를 복사했습니다${left ? ` — ${left}` : ''}` : '복사하지 못했습니다')
+                    }}
                   >
                     <Copy aria-hidden="true" className="size-4" /> {it.reason === 'renewal' ? '재계약 문구' : '안부 카톡'}
                   </Button>

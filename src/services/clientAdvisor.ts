@@ -22,6 +22,7 @@ import { buildDocumentRequestMessage } from './clientOpsMessages'
 import { latestEmploymentRoster } from './toolResultGroups'
 import { customFactEntries, customFactValue, readFact, researchLabOf, usableFactValue } from './customerFacts'
 import { buildInsights, employmentRefund, labRefund, pastStartupRefund, policyDocsLine, recommendNextSteps, reliefYears, startupRefund, type Insight, type InsightTone } from './clientInsights'
+import { needsDocs } from './insightLabels'
 import { headcountOf } from '../tools/employment/lib/taxCredit'
 import { pendingFacts } from './customerFacts'
 import { josa } from '../lib/josa'
@@ -211,7 +212,7 @@ const ANSWERS: Record<string, (ctx: AdvisorContext) => AdvisorAnswer> = {
     const ins = ctx.insights ?? buildInsights(ctx.record, ctx.today, ctx.notices)
     const good = ins.filter((i) => i.tone === 'good' || i.tone === 'maybe')
     a.steps = good.map((i) => `${i.label} — ${i.headline}`)
-    a.missing = [...new Set(ins.filter((i) => i.tone === 'need').flatMap((i) => i.missing))].slice(0, 5)
+    a.missing = [...new Set(ins.filter(needsDocs).flatMap((i) => i.missing))].slice(0, 5)
     a.verdict = good.length ? { tone: 'good', text: `검토해 볼 만한 것 ${good.length}가지` } : { tone: 'need', text: '서류를 더 받으면 판정이 나와요' }
     a.copyText = [`[${name(ctx.record)} 요약]`, ...a.facts, '', '검토할 것:', ...a.steps.map((s) => `· ${s}`)].join('\n')
     return a
@@ -426,7 +427,7 @@ const ANSWERS: Record<string, (ctx: AdvisorContext) => AdvisorAnswer> = {
   docs: (ctx) => {
     const a = empty('docs', '받아야 할 서류')
     const ins = ctx.insights ?? buildInsights(ctx.record, ctx.today, ctx.notices)
-    a.docs = [...new Set(ins.filter((i) => i.tone === 'need').flatMap((i) => i.missing))].slice(0, 8)
+    a.docs = [...new Set(ins.filter(needsDocs).flatMap((i) => i.missing))].slice(0, 8)
     const msg = buildDocumentRequestMessage(ctx.record, ctx.today)
     a.facts = a.docs.length ? ['받으면 모듈 판정이 바로 나오는 것부터'] : []
     a.steps = ['받은 서류는 머리줄 [서류 올리기]로 한 번에 — 회사 정보 · 판정이 저절로 바뀌어요']

@@ -36,8 +36,25 @@ const RESULT = new RegExp(`(?:${NOUN})(?:\\s*약속)?\\s*결과(?:를|는)?\\s*(
 /** 만남에 딸린 일('미팅 자료 정리 · 방문 준비') — 약속 그 자체가 아니다 */
 const SIDE = new RegExp(`(?:${NOUN})\\s*(?:자료|준비|메모|기록|정리|보고|알림|알람|장소|안내|비용|비|시간표|명단|녹음|요약|일지)`)
 const ASKING = /(\?|언제|누구|어디|뭐|무슨|몇|얼마|어떻게|왜\s|할까|될까|(?:줘|주세요|줄래)\s*[.!~]*$)/
-/** 못 만났다는 이야기 — 만남이 이루어지지 않았다('연구소 신청을 못 했대' 같은 들은 말은 아니다) */
-const NOT_MET = new RegExp(`(?:통화|전화)[^.!]{0,14}(?:안\\s*(?:받|됐|되)|못\\s*받)|연결(?:이|은)?\\s*안|못\\s*(?:만|뵙|뵈|뵀|보고|봤|갔)|(?:${NOUN})(?:은|는|을|를)?\\s*못\\s*(?:했|하|해|가)|안\\s*(?:계|나오|나왔|오셔|오셨|만나|만났)|헛걸음|자리에\\s*없|부재\\s*중`)
+/**
+ * 못 만났다는 이야기 — 만남이 이루어지지 않았다. '연구소 신청을 못 했대 · 지원금 못 받았대 · 대출 안 됐대 · 제안 계약하재' 같은 들은 말은 아니다:
+ * 통화는 '전화 (안 · 못) 받' 처럼 바로 붙었거나 사이에 사람만 있을 때만 · '안' 은 낱말의 끝 글자가 아닐 때만 · '안 나왔다' 는 사람이 앞에 있을 때만.
+ */
+const WHO = '(?:대표|사장|담당|이사|부장|과장|실장|팀장)[가-힣]{0,4}'
+const NOT_MET = new RegExp(
+  [
+    `(?:통화|전화)(?:을|를|가|이|는|도)?\\s*(?:안|못)\\s*(?:받|됐|되|돼)`,
+    `(?:통화|전화)\\s*(?:했|드렸|걸었)(?:는데|더니|지만)\\s*(?:${WHO}\\s*)?(?:계속|또|아직)?\\s*(?:안|못)\\s*받`,
+    `연결(?:이|은)?\\s*안`,
+    `못\\s*(?:만나|만났|만난|뵙|뵈|뵀)`,
+    `${WHO}\\s*(?:얼굴도\\s*)?못\\s*(?:보고|봤|봐)`,
+    `못\\s*갔(?!대|다)`,
+    `(?:${NOUN})(?:은|는|을|를)?\\s*못\\s*(?:했|하|해|가)`,
+    `(?<![가-힣])안\\s*(?:계시|계셔|계셨|계신|오셔|오셨|만나|만났)`,
+    `${WHO}\\s*안\\s*(?:나오|나왔)`,
+    `헛걸음|자리에\\s*없|부재\\s*중`,
+  ].join('|'),
+)
 const PUT_OFF = /미루|미뤄|미룬|미뤘|연기(?:하|됐|해|했|되)|취소|펑크|무산|바꾸(?:자|재|기로)/g
 /** 그 만남을 미루자 · 취소하자는 이야기인가 — '계약은 다음 달로 미루재' 처럼 다른 것을 미룬 말은 아니다 */
 function putOff(memo: string): boolean {
@@ -50,6 +67,19 @@ function putOff(memo: string): boolean {
 
 /** 날을 콕 집지 않은 지난 이야기 — 오늘 약속이 아니다 */
 const EARLIER = /지난\s*(?:주|달|번)|저번|(?:며칠|얼마)\s*전|예전/
+/** '지난주 · 저번 주 · 지난달에 방문했는데' — 약속한 날이 그 기간 안일 때만 그 약속이다(이번 주 약속이 밀려 있어도 지난주 이야기로 닫지 않는다) */
+function outsidePast(lead: string, date: string, today: string): boolean {
+  if (/(?:지난|저번)\s*달/.test(lead)) {
+    const [y, m] = [Number(today.slice(0, 4)), Number(today.slice(5, 7))]
+    return date.slice(0, 7) !== (m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`)
+  }
+  if (!/(?:지난|저번)\s*주/.test(lead)) return false
+  const monday = new Date(`${today}T00:00:00Z`)
+  monday.setUTCDate(monday.getUTCDate() - ((monday.getUTCDay() + 6) % 7))
+  const thisWeek = monday.toISOString().slice(0, 10)
+  monday.setUTCDate(monday.getUTCDate() - 7)
+  return !(date >= monday.toISOString().slice(0, 10) && date < thisWeek)
+}
 
 /** 말한 차수('2차 미팅했어')와 적어 둔 약속의 차수가 다르면 그 약속이 아니다 */
 const nthOf = (t: string): string => /([1-9])\s*차/.exec(t)?.[1] ?? ''
@@ -134,6 +164,6 @@ export function apptInMemo(memo: string, record: ApptClient, today: string, nowM
   if (!met || !apptFits(met[0], record.nextAction ?? '')) return null
   const lead = memo.slice(0, met.index)
   const said = /오늘|방금|아까/.test(lead) ? today : (pastDateOf(lead, today)?.date ?? '')
-  if (said ? said < date : date === today && EARLIER.test(lead)) return null
+  if (said ? said < date : (date === today && EARLIER.test(lead)) || outsidePast(lead, date, today)) return null
   return { doneOn: said && said <= today ? said : date }
 }

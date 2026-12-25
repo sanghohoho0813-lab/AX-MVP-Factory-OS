@@ -42,7 +42,7 @@ import {
 } from '../portalGrowthRules'
 import { growthErrorText, isGrowthOff, reportCustomerUrl } from '../portalGrowth'
 import { contractEndText, currentTermEnd, endAfterYears, renewalDefaultEnd, renewalState, renewalYears, withRenewal } from '../contractRenewal'
-import { careList, careMessage, careSnoozeUntil, withCareContactFor } from '../clientCare'
+import { careLeftText, careList, careMessage, careSnoozeUntil, withCareContactFor } from '../clientCare'
 import { DOC_REVIEW_WAIT_DAYS, DOC_UPLOAD_MAX_DAYS, DOC_UPLOAD_WAIT_DAYS, heldDocTypes, isHeldDoc, waitingPortalDocs, REQUEST_WAIT_DAYS, RESULT_UNSEEN_DAYS, followUpReportKind, newResultIds, periodLabelFor, portalDocNudgeText, type OpenRequestLite, type PendingActionLite, type PendingDocLite, type SharedResultLite } from '../portalGrowthRules'
 import { withContractClose } from '../salesContract'
 import { RECO_LIMIT, amountIn, cleanLink, grantCandidates, pendingInterests, recoDeadlineText, recoInputProblem, recoInterestFollowUps, refKey, taskCandidates } from '../portalRecoRules'
@@ -514,6 +514,10 @@ check('GS-03 꺼진 것이 있을 때만 할 일 한 줄 — 꺼진 번호 · �
     check('SUB-10 신청 건의 입금이 그 보고서에 안 실리면(입금일 빈칸 · 다른 해) 받은 지원금을 빼지 않는다', noDate.headline.securedTotal === 7_900_000 && old.headline.securedTotal === 7_900_000 && !noDate.subsidyOverlap.length, [names(noDate), names(old)])
     const picked = buildClientReport(app({}), today, 'year', undefined, book)
     check('SUB-11 같은 지원금이 선정(입금 전)으로만 적혀 있고 실제로 받았으면 — 받은 줄 하나로', picked.money.length === 2 && picked.money.every((m) => m.kind === 'executed') && picked.headline.pendingTotal === 0, names(picked))
+    const big = buildClientReport(app({ approvedAmount: 36_000_000 }), today, 'year', undefined, book)
+    check('SUB-11b 선정 3,600만 가운데 720만만 받았으면 — 종이에는 받은 720만 한 줄 · 화면에는 나머지를 뺐다고 알린다(종이 · 카톡에는 없음)', big.money.length === 2 && big.headline.pendingTotal === 0 && big.subsidyShort.length === 1 && subsidyLeftText(book, big.subsidyOverlap, big.subsidyShort).includes('선정 3,600만원 가운데 받은 720만원만') && !reportKakao(big).includes('3,600') && picked.subsidyShort.length === 0, big.subsidyShort)
+    const care = careLeftText(app({ approvedAmount: 36_000_000 }), { clientId: 'c1', companyName: '가', reason: 'quiet' } as never, today, book)
+    check('SUB-14 안부 문구를 복사할 때도 넣지 못한 것을 알린다 · 받은 지원금 기록이 없으면 빈 글', care.includes('2건은 넣지 않았어요') && careLeftText(bare, { clientId: 'c1', companyName: '가', reason: 'quiet' } as never, today) === '', care)
     const other = buildClientReport(app({ programName: '스마트공장 구축 지원', approvedAmount: 50_000_000 }), today, 'year', undefined, book)
     check('SUB-12 다른 사업의 선정 금액은 받은 돈에 가려지지 않는다 — 카톡에 두 줄로(합치지 않음)', other.headline.securedTotal === 7_900_000 && other.headline.pendingTotal === 50_000_000 && reportKakao(other).includes('선정된 지원금(입금 전): 5,000만원'), reportKakao(other))
     const lo = buildReportDraft({ record: app({ executedAmount: 7_200_000, executedAt: '2026-11-20' }), today, kind: 'progress', period: draftPeriod('2w', bare, today), subsidy: book })

@@ -12,6 +12,8 @@
 import type { ClientOpsRecord } from '../types/clientOps'
 import { josa } from '../lib/josa'
 import { manwonText, missingForPicks, topPicks, type Insight } from './clientInsights'
+import { awaitedNames } from './docRequests'
+import { heardFollow } from './heardNeeds'
 import type { ScenarioRun } from './scenarios'
 import type { InsightTone } from './insightLabels'
 
@@ -265,6 +267,7 @@ const ASK_INFO: [RegExp, string][] = [
   [/매출/, '작년 매출은 어느 정도였나요?'],
   [/^직원\s*수/, '직원은 지금 몇 분이세요?'],
   [/설립일|창업일/, '회사는 언제 세우셨어요?'],
+  [/취임일/, '대표님은 언제 취임하셨어요?'],
   [/생년월일/, '대표님 나이(생년)를 여쭤봐도 될까요? 청년 감면 · 지원에 필요해서요.'],
   [/업종/, '주로 어떤 일을 하세요(업종)?'],
   [/주소/, '사업장 주소가 어디세요?'],
@@ -307,7 +310,16 @@ function sayLines(ins: Insight, topic: string): string[] {
   const pay = /—\s*(급여|배당)\s*쪽/.exec(ins.headline)
   const staff = /^직원\s+(\d+)명\s+—\s+(.+)$/.exec(ins.headline)
   const refund = topic.endsWith('-refund')
-  if (topic === 'policy' && policy) out.push(`대표님, 지금 받은 자료로 보면 정책자금은 ${policy[2]} 쪽이 가장 맞고, 진행 가능성은 '${policy[1]}'으로 보여요.`)
+  // D-1009 대표님이 하신 말로 나온 추천은 그 말에서 시작한다('재무제표를 보니' 라고 하지 않는다 — 아직 못 봤다)
+  const toFill = /^연구소 설립 — (.+)만 넣으면 바로 판정돼요$/.exec(ins.headline)
+  if (ins.heard) out.push(ins.heard)
+  // '연구소 설립. 기업 규모 …만 넣으면' 은 화면을 채우는 말이다 — 대표님께는 무엇을 알려 주시면 되는지로
+  else if (topic === 'lab' && toFill) {
+    out.push('대표님, 연구소를 세우실 수 있는지도 함께 봐 드릴 수 있어요. 인정을 받으면 연구원 인건비 같은 비용을 세금에서 덜어 줘요.')
+    out.push(`${josa(toFill[1].replace(/\([^)]*\)/g, ''), '을/를')} 알려 주시면 바로 판정해 드릴게요.`)
+    return out
+  }
+  else if (topic === 'policy' && policy) out.push(`대표님, 지금 받은 자료로 보면 정책자금은 ${policy[2]} 쪽이 가장 맞고, 진행 가능성은 '${policy[1]}'으로 보여요.`)
   else if (topic === 'loan' && loan) out.push(`대표님, 재무제표를 보니 가지급금이 ${loan[1]} 있어요. 그대로 두면 인정이자 · 세금으로 해마다 손해가 생겨요.`)
   else if (topic === 'retire' && retire) out.push(`대표님, 지금 규정대로 퇴직금을 한도까지 받으시면 세금을 떼고 약 ${retire[1]}이 남는 것으로 계산돼요.`)
   else if (topic === 'pay' && pay) out.push(`대표님이 1억을 더 가져가신다면, 이 회사 숫자로는 ${pay[1]} 쪽이 세금이 덜 나와요.`)
@@ -397,23 +409,27 @@ export const HESITATE: readonly TalkQA[] = [
  * 미팅 대본 한 장 — 먼저 제안할 것(같은 엔진 · 같은 순서) 그대로.
  * 제안이 없으면 '자료 받는 미팅'(판정에 필요한 것부터 여쭙기).
  */
-export function meetingScript(record: Pick<ClientOpsRecord, 'companyName'>, insights: readonly Insight[]): MeetingScript {
+export function meetingScript(record: Pick<ClientOpsRecord, 'companyName'> & Partial<Pick<ClientOpsRecord, 'decided' | 'taxProfile' | 'docRequests' | 'documents' | 'customDocuments'>>, insights: readonly Insight[]): MeetingScript {
   const company = record.companyName || '이 회사'
   const picks = topPicks(insights).map((p) => ({ p, card: talkCard(p) })).filter((x): x is { p: Insight; card: TalkCard } => !!x.card)
   const need = missingForPicks(insights, 4)
+  // D-1009 지난 상담에서 이미 들은 것 — 처음처럼 다시 묻지 않고 그다음을 여쭌다
+  const heard = heardFollow(record)
+  // 이미 부탁드린 서류는 '받아 볼 수 있을까요?' 가 아니라 언제 받을지로
+  const asked = awaitedNames(record, need)
   const sections: ScriptSection[] = []
   sections.push({
     id: 'open',
     title: '시작',
     lines: [
-      `대표님, 보내 주신 자료로 ${josa(company, '을/를')} 먼저 정리해 왔습니다.`,
+      heard.labels.length ? `대표님, 지난번에 말씀해 주신 ${heard.labels.join(' · ')} 이야기까지 넣어 ${josa(company, '을/를')} 먼저 정리해 왔습니다.` : `대표님, 보내 주신 자료로 ${josa(company, '을/를')} 먼저 정리해 왔습니다.`,
       picks.length ? `오늘은 바로 챙기실 수 있는 것 ${picks.length}가지를 말씀드리고, 필요한 자료를 정리해 드릴게요.` : '오늘은 회사 상황을 여쭙고, 받을 수 있는 지원을 판정하는 데 필요한 자료를 정리해 드릴게요.',
     ],
   })
   sections.push({
     id: 'ask',
     title: '먼저 여쭤볼 것',
-    lines: [...new Set([...need.map(askLine), '올해 사람을 더 뽑을 계획이 있으세요?', '요즘 회사 자금은 어디에 가장 많이 필요하세요?'])],
+    lines: [...new Set([...(asked.length ? [`지난번에 부탁드린 ${josa(asked.map(shortName).join(' · '), '은/는')} 언제쯤 받을 수 있을까요?`] : []), ...need.filter((n) => !asked.includes(n)).map(askLine), ...heard.asks, ...(heard.hire ? [] : ['올해 사람을 더 뽑을 계획이 있으세요?']), ...(heard.fund ? [] : ['요즘 회사 자금은 어디에 가장 많이 필요하세요?'])])],
   })
   picks.forEach(({ p, card }, i) => {
     sections.push({ id: `pick-${p.key}`, key: p.key, title: `제안 ${i + 1} · ${p.label}`, lines: card.say, faq: card.faq.slice(0, 2) })

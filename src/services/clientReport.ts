@@ -15,7 +15,7 @@ import { SERVICES, SERVICE_STATUS_LABEL } from '../content/clientOpsCatalog'
 import { allDocumentMetas } from './clientOpsDocuments'
 import { daysLeftFrom, documentStatus, documentsWithExpiry } from './clientOpsAlerts'
 import { localDateOf } from '../lib/appClock'
-import { EMPTY_SUBSIDY, sameSubsidy, subsidyLines, subsidyNote, type SubsidyBook } from './subsidyIncome'
+import { EMPTY_SUBSIDY, sameSubsidy, subsidyLines, subsidyNote, type SubsidyBook, type SubsidyShort } from './subsidyIncome'
 
 export type ReportPeriod = 'year' | 'last12' | 'contract'
 
@@ -63,6 +63,8 @@ export interface ClientReport {
   money: ReportMoneyLine[]
   /** D-1008 지원사업 신청 건에 같은 이름이 있어 뺀 고용지원금(화면에만 알린다) */
   subsidyOverlap: string[]
+  /** 신청 건에는 더 큰 금액이 '선정 · 입금 전' 으로 적혀 있던 고용지원금(화면에만 알린다 — 종이에는 받은 금액만) */
+  subsidyShort: SubsidyShort[]
   done: { label: string; date: string }[]
   inProgress: { label: string; status: string; nextStep: string; dueDate: string }[]
   tools: { title: string; verdict: string; summary: string; date: string }[]
@@ -126,7 +128,15 @@ export function buildClientReport(record: ClientOpsRecord, today: string, period
   // D-1008 받은 고용지원금 — 지원금마다 한 줄(그 기간의 마지막 입금일)
   // 신청 건이 '선정 · 입금 전' 으로만 적혀 있고 실제로는 받았으면 받은 줄로 바꾼다(한 사업 한 줄 · 입금 먼저)
   const sub = subsidyLines(subsidy, money.filter((m) => m.kind === 'executed').map((m) => m.name), inRange)
-  for (let i = money.length - 1; i >= 0; i--) if (money[i].kind === 'selected' && sub.lines.some((l) => sameSubsidy(l.name, money[i].name))) money.splice(i, 1)
+  const subsidyShort: SubsidyShort[] = []
+  for (let i = money.length - 1; i >= 0; i--) {
+    const m = money[i]
+    const got = m.kind === 'selected' ? sub.lines.filter((l) => sameSubsidy(l.name, m.name)) : []
+    if (!got.length) continue
+    const received = got.reduce((s, l) => s + l.amount, 0)
+    if (received < m.amount) subsidyShort.unshift({ name: m.name, selected: m.amount, received })
+    money.splice(i, 1)
+  }
   for (const l of sub.lines) money.push({ name: l.name, kind: 'executed', amount: l.amount, date: l.date, note: subsidyNote(l) })
   money.sort((x, y) => x.date.localeCompare(y.date))
   const executedTotal = money.filter((m) => m.kind === 'executed').reduce((s, m) => s + m.amount, 0)
@@ -197,6 +207,7 @@ export function buildClientReport(record: ClientOpsRecord, today: string, period
     },
     money,
     subsidyOverlap: sub.overlap,
+    subsidyShort,
     done,
     inProgress,
     tools,

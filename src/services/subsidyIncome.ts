@@ -99,11 +99,22 @@ export function subsidyLines(book: SubsidyBook, paidNames: readonly string[], in
 /** '직원 3명 · 4번 입금' */
 export const subsidyNote = (l: Pick<SubsidyLine, 'people' | 'times'>) => `직원 ${l.people}명 · ${l.times}번 입금`
 
+/** 신청 건의 선정 금액보다 덜 받은 지원금 — 종이에는 받은 금액만 실린다 */
+export interface SubsidyShort {
+  name: string
+  selected: number
+  received: number
+}
+
+const manwon = (n: number) => `${Math.round(n / 10_000).toLocaleString('ko-KR')}만원`
+
 /** 화면에만 — 종이에 넣지 못한 것(없으면 빈 글) */
-export function subsidyLeftText(book: SubsidyBook, overlap: readonly string[]): string {
+export function subsidyLeftText(book: SubsidyBook, overlap: readonly string[], short: readonly SubsidyShort[] = []): string {
   const out: string[] = []
   if (book.unclear > 0) out.push(`받은 날이나 금액이 비어 있는 고용지원금 ${book.unclear}건은 넣지 않았어요.`)
   if (overlap.length) out.push(`${overlap.join(' · ')} — 지원사업 신청 건에도 같은 이름의 입금이 있어 그쪽 금액만 넣었어요.`)
+  // 남은 금액이 더 들어올지는 모른다 — 종이에 '받을 돈' 으로 쓰지 않고 컨설턴트에게만 알린다
+  for (const x of short) out.push(`${x.name} — 선정 ${manwon(x.selected)} 가운데 받은 ${manwon(x.received)}만 넣었어요.`)
   return out.join(' ')
 }
 

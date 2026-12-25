@@ -149,7 +149,7 @@ export function ClientReportSheet({
   const [period, setPeriod] = useState<ReportPeriod>(initialPeriod)
   const subsidy = useSubsidyBook(workspaceId, record.id)
   const r = useMemo(() => buildClientReport(record, today, period, undefined, subsidy.book), [record, today, period, subsidy.book])
-  const left = subsidyLeftText(subsidy.book, r.subsidyOverlap)
+  const left = subsidyLeftText(subsidy.book, r.subsidyOverlap, r.subsidyShort)
   return (
     <>
       <Modal

@@ -23,10 +23,12 @@ import { mergeClientEdits } from './clientMerge'
 import { editClient } from './clientOpsService'
 import { applyTalk, talkFound, type TalkFound } from './homeAsk/talkApply'
 import { talkNext } from './homeAsk/homeTalk'
+import { newPromisedDocs, withPromisedDocs } from './promisedDocs'
 import { createJournalEntry, deleteJournalEntry, listJournalFor } from './journalService'
 import { analyzeTranscript, liveRoundOf, stageAfterMeeting, withMeetingNote } from './salesMeeting'
 import { canMoveStage, closingRoundOf, salesStageOf, withSalesStage } from './salesPipeline'
 import { josa, quoted } from '../lib/josa'
+import { generateId } from '../storage/localStore'
 
 export type ApptOutcome = 'done' | 'moved' | 'canceled'
 export const APPT_OUTCOMES: readonly ApptOutcome[] = ['done', 'moved', 'canceled']
@@ -119,6 +121,8 @@ export interface ApptInput {
   move: boolean
   /** 잠재 고객의 다음 약속이 '1차 미팅' 이면 '1차 미팅 예정' 으로 */
   toM1?: boolean
+  /** D-1009 보내 주시기로 한 서류를 '요청한 서류' 에도 적기 */
+  docs?: boolean
 }
 
 export interface ApptPlan {
@@ -178,11 +182,13 @@ export function withApptResult(record: ClientOpsRecord, input: ApptInput, ctx: {
     if (first && rec.sales && met !== ctx.today) rec = { ...rec, sales: { ...rec.sales, meetings: [{ ...first, at: `${met}T03:00:00.000Z` }, ...rest] } }
   } else rec = withActivity(rec, 'appt', `약속 · ${apptMd(met)} ${name} — 했어요`, null, ctx.at)
   if (moving && stage) rec = withSalesStage(rec, stage.to, ctx.at)
+  const docs = input.docs && memo ? newPromisedDocs(memo, record) : []
+  rec = withPromisedDocs(rec, docs, { id: generateId(), from: name, met, today: ctx.today, at: ctx.at })
   rec = withNext(rec)
   return {
     next: rec,
     journal: { entryType: isCallAppt(name) ? 'call' : 'note', content: `${name} — 했어요${memo ? `\n${noted ? '들은 말은 미팅 기록에 적었어요' : memo}` : ''}`, entryDate: met },
-    done: `${quoted(name, '을/를')} 했다고 적었어요${moving && stage ? ` · 영업 단계 ${stage.label}` : ''}${nextWord}`,
+    done: `${quoted(name, '을/를')} 했다고 적었어요${moving && stage ? ` · 영업 단계 ${stage.label}` : ''}${docs.length ? ` · 받을 서류 ${docs.length}가지` : ''}${nextWord}`,
   }
 }
 

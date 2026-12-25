@@ -517,7 +517,8 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
   const apptAt = (moved?: { date?: string; time?: string }) => apptSaid(text, ctx.clients, ctx.aliases ?? {}, ctx.focusClientId ?? null, ctx.today, moved, ctx.nowMin ?? localNowMin(ctx.today))
   const said = apptAt()
   const apptOpen = (a: NonNullable<ReturnType<typeof apptAt>>): CommandPlan => ({ kind: 'open', path: a.path, label: `${a.name} 약속 결과`, heard: `${a.name} — 약속 결과 남기기`, toast: `${a.name} 약속 결과 — 맞으면 저장을 누르세요` })
-  if (said?.open === 'canceled' || said?.open === '1') return apptOpen(said)
+  //   '방문했는데 못 만났어 다음 주에 다시 가기로 했어' 처럼 들은 말이 같이 있으면 창으로 가로채지 않는다(말한 것이 사라지지 않게 — 아래 기록 판이 받는다)
+  if (said?.open === 'canceled' || (said?.open === '1' && !debriefCommand(text, ctx.clients, ctx.aliases ?? {}, ctx.focusClientId ?? null, ctx.today))) return apptOpen(said)
   // 0″ 지우라는 말(D-777) — 말로는 지우지 않는다('방금 … 지워 줘' 는 위에서 취소로)
   const refuse = refuseAsk(text, ctx.clients, ctx.aliases ?? {})
   if (refuse) return { kind: 'refuse', cmd: refuse }

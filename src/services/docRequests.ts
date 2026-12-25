@@ -223,6 +223,17 @@ export function openRequests(record: Pick<ClientOpsRecord, 'docRequests'>): DocR
   return (record.docRequests ?? []).filter((r) => !r.closedAt)
 }
 
+/** 이름들 가운데 이미 부탁해 두고 기다리는 것(D-1009) — 같은 서류를 처음처럼 다시 묻거나 요청이 두 줄이 되지 않게 */
+export function awaitedNames(record: Partial<Pick<ClientOpsRecord, 'docRequests' | 'customDocuments' | 'documents'>>, names: readonly string[]): string[] {
+  if (!record.docRequests?.length || !record.documents) return []
+  const rec = { docRequests: record.docRequests, documents: record.documents, customDocuments: record.customDocuments ?? [] }
+  const waiting = openRequests(rec).flatMap((r) => requestProgress(rec, r, '').pending)
+  return names.filter((n) => {
+    const keys = slotsFor(rec, n)
+    return waiting.some((w) => w.item.label === n || w.keys.some((k) => keys.includes(k)))
+  })
+}
+
 /** 업체 한 곳의 회신 대기 한 줄(고객 관리 카드 · 오늘) — 끝내지 않은 요청이 없으면 null */
 export function requestSummary(record: ClientOpsRecord, today: string): { got: number; total: number; waitingDays: number; done: boolean } | null {
   const open = openRequests(record)

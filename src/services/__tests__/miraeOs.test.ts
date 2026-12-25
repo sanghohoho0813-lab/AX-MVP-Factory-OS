@@ -1859,6 +1859,13 @@ check('묶음 표시: 메뉴에 없는 주소는 없음', screenGroupForPath('/z
 
   const vr = buildVisitReport({ name: '대성정밀', industry: '제조업', revenue: 3500, empCount: 26, estYears: 18, ceoAge: 58, interests: ['가업승계'], stage: 'meeting1_scheduled' }, 'client', { consultant: '김상호', title: '대표', org: '미래' })
   check('방문 리포트: 사전 점검 · TOP3 · 담당자 줄', vr.includes('[법인컨설팅 사전 점검 리포트]') && vr.includes('우선 검토 후보 TOP 3') && vr.includes('담당: 김상호 대표 · 미래'))
+  // D-1009 고객에게 가는 글에 undefined · 빈 칸('-명 · -년 · 매출 0원') · 영업 단계가 나가지 않는다
+  check('D-1009 방문 리포트 · 제안서: 안내 문구가 비어도 채워짐 · 모르는 칸은 빼고 · 영업 단계는 내부용에만', (() => {
+    const prof = { consultant: '김상호', title: '대표', org: '미래' }
+    const few = { name: '가온정밀', industry: '제조업', revenue: null, empCount: 12, estYears: null, interests: [], stage: 'new' } as never
+    const docs = [buildVisitReport(few, 'client', prof), buildVisitReport({ name: '가온', stage: 'new', interests: [] } as never, 'client', prof), buildProposal(few, [], 'client', prof)] as string[]
+    return docs.every((d) => !/undefined|null|NaN|-명|-년|0원/.test(d) && !/단계 /.test(d.split('\n').find((l) => l.startsWith('제조업')) ?? '')) && docs[0].includes('제조업 · 직원 12명') && docs[0].includes('※ 본 리포트는 상담 전 사전 점검용 자료') && buildVisitReport(few, 'internal', prof).includes('상담 단계')
+  })())
   // D-577 구독 고객이 회사 이름을 아직 안 적었으면 '담당' 줄에 소속을 붙이지 않는다(대표 회사 이름 · 끝에 남는 ' · ' 0)
   const vrNoOrg = buildVisitReport({ name: '대성정밀', industry: '제조업', revenue: 3500, empCount: 26, estYears: 18, ceoAge: 58, interests: ['가업승계'], stage: 'meeting1_scheduled' }, 'client', { consultant: '박고객', title: '', org: '' })
   const staffLines = vrNoOrg.split('\n').filter((l) => l.startsWith('담당:'))

@@ -33,8 +33,7 @@ import {
   DEFAULT_GIFT_GOAL,
   calcNo,
 } from './taxPlan'
-import { diagnoseHiring, type HiringAnswers } from '../tools/employment/lib/eligibility'
-import { DEFAULT_PROGRAMS } from '../tools/employment/lib/programs'
+import { hiringPlanOf } from './heardNeeds'
 import { getTaxCreditEstimate } from '../tools/labcare/lib/taxCredit'
 import type { Client as LabClient } from '../tools/labcare/types'
 import { judge } from '../tools/startupTax/lib/judgement'
@@ -44,7 +43,6 @@ import { runDiagnosis } from '../tools/policyFunding/diagnosis'
 import { policyInputFromFacts } from '../tools/policyFunding/clientInput'
 import { policyAssumption, policyEvidence } from './policyEvidence'
 import { fitContext, scenarioFit, type FitContext, type FitKind, type ScenarioFit } from './scenarioFit'
-import { placeOf } from './grants/grantMatch'
 import { runCalcScenario } from './calcScenario'
 import { josa } from '../lib/josa'
 
@@ -244,22 +242,9 @@ function runTax(s: ScenarioPreset, record: ClientOpsRecord, today: string): Omit
 /* 고용지원금 — 채용 진단                                                 */
 /* ------------------------------------------------------------------ */
 
-const CAPITAL = new Set(['서울', '경기', '인천'])
-
-function regionOf(facts: ClientFacts): { region: HiringAnswers['region']; known: boolean } {
-  // D-242: '전라남도 · 충청북도 · 경상남도 …' 긴 이름도 — 예전에는 짧은 이름만 알아 이 업체들이 '주소 모름 → 수도권' 으로 계산됐다
-  const sido = placeOf(facts.address).sido
-  if (!sido) return { region: '수도권', known: false }
-  return { region: CAPITAL.has(sido) ? '수도권' : '비수도권', known: true }
-}
-
 function runHiring(s: ScenarioPreset, facts: ClientFacts): ReturnType<typeof runTax> {
   const h = s.hiring!
-  const { region, known } = regionOf(facts)
-  const answers: HiringAnswers = { ...h, milMonths: 0, region, companySize: facts.employeeCount, preApply: true, noLayoff: true, aboveFloor: true, youthEligible: true }
-  const rows = diagnoseHiring(answers, Object.values(DEFAULT_PROGRAMS))
-  const rec = rows.filter((r) => r.status === 'recommend')
-  const maybe = rows.filter((r) => r.status === 'maybe')
+  const { rows, rec, maybe, region, known } = hiringPlanOf(h, facts)
   const needs = [need('직원 수', facts.employeeCount === null ? '' : `${facts.employeeCount}명`), need('회사 주소(수도권 여부)', known ? `${region}` : '')]
   const top = rec[0] ?? maybe[0] ?? null
   const lines = [...rec, ...maybe].slice(0, 3).map((r) => `${r.status === 'recommend' ? '가능성 높음' : '검토'} · ${r.program.name} — 1명 최대 ${manwonText(r.program.totalAmount) || '금액 공고 확인'}${r.cautions[0] ? ` (★ ${r.cautions[0]})` : ''}`)

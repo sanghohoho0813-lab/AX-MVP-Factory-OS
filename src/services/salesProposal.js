@@ -27,6 +27,11 @@ function wonFromMillion(m) {
 function safe(v, fallback = "") {
   return v === undefined || v === null || v === "" ? fallback : v;
 }
+/** D-1009 회사 현황 한 줄 — 아는 것만(모르는 칸을 '-명 · -년 · 0원' 으로 적지 않는다) · 영업 단계는 내부 검토용에만 */
+function companyLine(item, stage) {
+  const parts = [safe(item.industry), Number(item.revenue) > 0 ? `매출 ${wonFromMillion(item.revenue)}` : "", safe(item.empCount) === "" ? "" : `직원 ${item.empCount}명`, safe(item.estYears) === "" ? "" : `업력 ${item.estYears}년`, stage];
+  return parts.filter(Boolean).join(" · ") || "자료 확인 후 정리";
+}
 function getCompanyName(c) {
   if (!c) return "";
   if (c.corpType === "주식회사") return c.juPosition === "뒤" ? `${c.name}(주)` : `(주)${c.name}`;
@@ -100,7 +105,7 @@ function buildProposal(item, pkgs, mode, profile) {
   const docs = Array.from(new Set(pkgs.flatMap((x) => x.docs || []))).slice(0, 12);
   const L = [];
   L.push(div, `[${name} 법인컨설팅 제안 초안]`, `작성일: ${dateK}`, `담당: ${staffLine(p)}`, `구분: ${mode === "internal" ? "내부 검토용" : "대표님 공유용"}`, div, "");
-  L.push("■ 고객 현황 요약", `${safe(item.industry, "-")} · 매출 ${wonFromMillion(item.revenue)} · 직원 ${safe(item.empCount, "-")}명 · 업력 ${safe(item.estYears, "-")}년 · 단계 ${stageOf(item.stage).label}`);
+  L.push("■ 고객 현황 요약", companyLine(item, mode === "internal" ? `단계 ${stageOf(item.stage).label}` : ""));
   if (item.concern) L.push(`주요 고민: ${item.concern}`);
   L.push("", "■ 현재 확인이 필요한 이슈", visitReasonText(item, mode), "");
   L.push("■ 제안 패키지");
@@ -293,7 +298,7 @@ function buildVisitReport(item, mode, profile) {
   const dateK = todayISO().replace(/-/g, ".");
   const L = [];
   L.push(div, "[법인컨설팅 사전 점검 리포트]", `고객사: ${name}`, `작성일: ${dateK}`, `담당: ${staffLine(p)}`, `구분: ${mode === "internal" ? "내부 검토용" : "대표님 공유용"}`, div, "");
-  L.push("■ 회사 현황 요약", `${safe(item.industry, "-")} · 매출 ${wonFromMillion(item.revenue)} · 직원 ${safe(item.empCount, "-")}명 · 업력 ${safe(item.estYears, "-")}년 · 상담 단계 ${stageOf(item.stage).label}`);
+  L.push("■ 회사 현황 요약", companyLine(item, mode === "internal" ? `상담 단계 ${stageOf(item.stage).label}` : ""));
   if (item.concern) L.push(`주요 고민: ${item.concern}`);
   if (item.financialSummary) {
     const fs = item.financialSummary;
@@ -319,7 +324,7 @@ function buildVisitReport(item, mode, profile) {
   L.push(div, `담당: ${staffLine(p)}`);
   if (p.phone) L.push(`연락처: ${p.phone}`);
   if (p.email) L.push(`이메일: ${p.email}`);
-  L.push("", `※ ${p.footer}`, div);
+  L.push("", `※ ${p.footer || REPORT_PROFILE_DEFAULT.footer}`, div);
   return L.join("\n");
 }
 

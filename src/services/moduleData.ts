@@ -110,21 +110,35 @@ function missingTable(message: string): boolean {
   return /module_data/.test(message) && /(does not exist|not find|schema cache)/i.test(message)
 }
 
+/** 한 번에 받는 줄 수 — 서버가 그 뒤를 조용히 자른다 */
+const LIST_PAGE = 1000
+
 async function cloudList(workspaceId: string, moduleKey: string, bucket: string, clientIds?: readonly string[]): Promise<ModuleRow[] | null> {
   try {
-    let query = getSupabaseClient()
-      .from('module_data')
-      .select('*')
-      .eq('workspace_id', workspaceId)
-      .eq('module_key', moduleKey)
-      .eq('bucket', bucket)
-    if (clientIds) query = query.in('client_id', [...clientIds])
-    const { data, error } = await query.order('updated_at', { ascending: false })
-    if (error) {
-      if (missingTable(error.message)) return null
-      throw error
+    const got = new Map<string, ModuleRow>()
+    // 첫 쪽은 예전 그대로 · 꽉 찼을 때만 이어 받는다(직원 기록이 1,000줄을 넘으면 오래된 줄이 말없이 빠졌다)
+    for (let from = 0; from < 50_000; from += LIST_PAGE) {
+      let query = getSupabaseClient()
+        .from('module_data')
+        .select('*')
+        .eq('workspace_id', workspaceId)
+        .eq('module_key', moduleKey)
+        .eq('bucket', bucket)
+      if (clientIds) query = query.in('client_id', [...clientIds])
+      const page = query.order('updated_at', { ascending: false })
+      const { data, error } = await (from ? page.range(from, from + LIST_PAGE - 1) : page)
+      if (error) {
+        if (missingTable(error.message)) return null
+        throw error
+      }
+      const size = got.size
+      for (const row of data ?? []) {
+        const r = fromRow(row as Record<string, unknown>)
+        got.set(r.id, r)
+      }
+      if ((data ?? []).length < LIST_PAGE || got.size === size) break
     }
-    const rows = (data ?? []).map((row) => fromRow(row as Record<string, unknown>))
+    const rows = [...got.values()]
     // D-535 이 창이 읽은 판을 기억 — 나중에 고쳐 저장할 때 '그새 다른 기기가 고쳤나' 를 이 판과 견준다
     for (const r of rows) rowVersions.set(r.id, r.updatedAt)
     return rows

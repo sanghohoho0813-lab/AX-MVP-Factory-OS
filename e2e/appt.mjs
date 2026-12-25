@@ -500,8 +500,67 @@ async function phone() {
   await t.ctx.close()
 }
 
+/* S · D-1009 상담에서 들은 말 → 받을 서류 · 다음 제안 · 말하기 대본(다시 적지 않는다) */
+async function heardFlow() {
+  const t = await open({ w: 1440, h: 900 })
+  const { page, go, settle, db, pick, sheet, save, undo } = t
+  const reqs = () =>
+    page.evaluate(() => {
+      const r = JSON.parse(localStorage.getItem('axmvp.v1.operations_clients')).find((x) => x.id === 'cli_mirae')
+      return (r.docRequests ?? []).filter((q) => !q.closedAt).map((q) => ({ names: (q.docs ?? q.items ?? []).map((d) => d.name ?? d), raw: JSON.stringify(q).slice(0, 300) }))
+    })
+  // 명부 · 재무제표를 아직 안 받은 새 손님으로
+  await page.evaluate(() => {
+    const K = 'axmvp.v1.operations_clients'
+    const l = JSON.parse(localStorage.getItem(K))
+    const r = l.find((x) => x.id === 'cli_mirae')
+    Object.assign(r, { employeeCount: '12', documents: [], docRequests: [], updatedAt: '2026-09-05T00:00:00.000Z' })
+    localStorage.setItem(K, JSON.stringify(l))
+  })
+  const before = await db()
+  const beforeReq = await reqs()
+  await go('/ops/clients/cli_mirae?appt=1')
+  await sheet.waitFor()
+  await pick('done')
+  await page.getByTestId('appt-memo').fill('청년 2명 뽑을 계획이고 가지급금이 좀 있대요. 재무제표랑 4대보험 명부는 다음 주에 보내 주시기로 했어요')
+  await settle(150)
+  const box = page.getByTestId('appt-docs')
+  const label = flat(await box.locator('xpath=ancestor-or-self::label[1]').innerText().catch(() => ''))
+  check('S1 보내 주기로 한 서류를 읽어 [받을 서류로 적기] 로 보여 준다(켜진 채)', /재무제표/.test(label) && /명부/.test(label) && (await box.isChecked()), label)
+  await shot(page, 'pc-docs')
+  await save.click()
+  await settle(500)
+  const s = await reqs()
+  check('S2 저장하면 서류함 요청 한 건 — 두 서류', s.length === beforeReq.length + 1 && /재무제표/.test(s.at(-1).raw) && /명부/.test(s.at(-1).raw), s)
+  await undo()
+  const u = await db()
+  check('S3 [되돌리기] 하면 서류 요청도 같이 빠진다', same(await reqs(), beforeReq) && same(u.mirae, before.mirae), await reqs())
+  // 다시 저장하고 추천 · 대본까지
+  await go('/ops/clients/cli_mirae?appt=1')
+  await sheet.waitFor()
+  await pick('done')
+  await page.getByTestId('appt-memo').fill('청년 2명 뽑을 계획이고 가지급금이 좀 있대요. 재무제표랑 4대보험 명부는 다음 주에 보내 주시기로 했어요')
+  await settle(150)
+  await save.click()
+  await settle(500)
+  await go('/ops/clients/cli_mirae?tab=docs')
+  const rows = flat(await page.getByTestId('doc-req-row').first().innerText().catch(() => ''))
+  check('S4 서류함 [요청한 서류] 에 0/2 로 보인다', /0\s*\/\s*2/.test(rows), rows)
+  await go('/ops/clients/cli_mirae?tab=insights')
+  const picks = flat(await page.getByTestId('top-picks').innerText().catch(() => ''))
+  check('S5 먼저 제안할 것 — 들은 청년 채용으로 고용지원금 · 금액은 말하지 않는다', /말씀하신 청년 채용 계획/.test(picks) && !/청년 채용 계획[^|]{0,60}\d+만원/.test(picks), picks.slice(0, 600))
+  await shot(page, 'pc-heard-picks')
+  await page.getByTestId('top-picks-talk').click()
+  await settle(300)
+  const talk = flat(await page.getByRole('dialog').first().innerText().catch(() => ''))
+  check('S6 말하기 대본 — 지난번 말씀에서 시작하고, 이미 들은 것을 다시 묻지 않는다', /지난번에 말씀해 주신 청년 채용/.test(talk) && /몇 분을 뽑으실 생각/.test(talk) && !/뽑으실 계획이 있으세요/.test(talk) && /지난번에 부탁드린 [^?]*재무제표[^?]*언제쯤 받을 수 있을까요/.test(talk) && !/재무제표를 받아 볼 수 있을까요/.test(talk), talk.slice(0, 700))
+  await shot(page, 'pc-heard-talk')
+  check('T6 화면 오류 0(들은 말)', t.errors.length === 0, t.errors)
+  await t.ctx.close()
+}
+
 const run = (name, f) => f().catch((e) => check(`${name} 끝까지 돌기`, false, String(e).slice(0, 600)))
-await Promise.all([run('PC 1', pcOne), run('PC 2', pcTwo)])
+await Promise.all([run('PC 1', pcOne), run('PC 2', pcTwo), run('들은 말', heardFlow)])
 await Promise.all([run('PC 3', pcThree), run('390', phone), run('AI 비서', helper)])
 await browser.close()
 console.log(`\nqa:appt — ${pass} 통과 · ${fail} 실패`)

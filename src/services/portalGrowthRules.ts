@@ -345,7 +345,7 @@ export function buildReportDraft(input: {
         : kind === 'annual' ? `연간 보고 (${fullRange})`
           : `${monthTitle} ${REPORT_KIND_LABEL[kind]} (${range})`
 
-  const leftOut = kind !== 'consult_summary' && input.subsidy ? subsidyLeftText(input.subsidy, rep.subsidyOverlap) : ''
+  const leftOut = kind !== 'consult_summary' && input.subsidy ? subsidyLeftText(input.subsidy, rep.subsidyOverlap, rep.subsidyShort) : ''
   return { kind, title, periodStart: period.from, periodEnd: period.to, summary, staffNote: '', sections, ...(leftOut ? { leftOut } : {}) }
 }
 

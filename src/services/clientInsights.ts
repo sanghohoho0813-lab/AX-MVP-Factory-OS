@@ -41,10 +41,11 @@ import { josa } from '../lib/josa'
 import { filledTaxProfile, loanPlan, retirePlan, salaryOrDividend, shareValueOf, viewProfile } from './taxPlan'
 import { CONVERT_MIN, businessIncomeOf, convertCompare, diligentLine } from './corpConvert'
 import { scenarioPath, scenarioPreset } from './scenarioPresets'
+import { heardHiring, heardTax, type HeardNeed } from './heardNeeds'
 import { refundOpen, reliefYearsOf, type ReliefYear } from './taxReturnDoc'
 
 // D-479 판정 이름표는 작은 파일에 — AI 지시문 묶음이 이름표 때문에 판정 엔진 전체를 받지 않게(여기서 다시 내보낸다)
-import { INSIGHT_TONE_LABEL, type InsightTone } from './insightLabels'
+import { INSIGHT_TONE_LABEL, needsDocs, type InsightTone } from './insightLabels'
 export { INSIGHT_TONE_LABEL }
 export type { InsightTone }
 
@@ -70,6 +71,8 @@ export interface Insight {
   /** D-999 곧 넘는 문턱 — 그날 뒤 같은 진단에서 후보가 빠질 때만(정책자금 업력 · 대표 나이). 오늘 '먼저 제안할 것' 의 왜 지금 ·
    *  customer = 고객에게 가는 글(D-1004 연간 보고 — 업력 · 창업 3년 특례만 · 대표 나이는 '') */
   soon?: { on: string; why: string; customer?: string }
+  /** D-1009 대표님이 상담에서 하신 말로 나온 추천 — 고객에게 읽을 첫 문장(말하기 대본) */
+  heard?: string
 }
 
 /** 원 → '1,440만원' · 1억 이상은 '1.2억원' */
@@ -534,9 +537,14 @@ export function startupRefund(establishedAt: string, facts: Pick<ClientFacts, 'b
   return { line: `${doc}에 창업중소기업 세액감면이 없어요${sme} — 그해 세금을 냈다면 경정청구 검토(5년 안 · ★ 세무사)`, claimed: false }
 }
 
+/** D-1009 들은 사정이 가리키는 상황 예시로 바로(같은 가정으로 열린다) */
+const heardPath = (h: HeardNeed, record: ClientOpsRecord): string => scenarioPath(scenarioPreset(h.preset)!, record.id)
+
 const employmentInsight: Provider = ({ record, facts, today }) => {
   const open = `/tools/employment/roster${q(record)}`
   const roster = latestEmploymentRoster(record)
+  // D-1009 '청년을 뽑을 계획' 처럼 대표님이 말한 것 — 명부가 없어도 그 이야기부터(상황 예시와 같은 채용 진단)
+  const heard = heardHiring(record, facts)
   // D-378 올린 신고서에 통합고용세액공제가 없으면 — 명부로 그해 인원을 세면 경정청구 금액까지
   const years = reliefYears(record, facts, today)
   if (!roster) {
@@ -549,6 +557,19 @@ const employmentInsight: Provider = ({ record, facts, today }) => {
     // D-403 원천세 신고서 여러 달 — 작년 같은 달보다 늘었으면 통합고용세액공제를 볼 때
     const yoy = yearOverYear(customFactValue(record, '원천세 인원 추이'))
     const yoyLine = yoy ? `원천세 신고 인원 ${yoy.before.ym} ${yoy.before.n}명 → ${yoy.now.ym} ${yoy.now.n}명(${yoy.now.n - yoy.before.n >= 0 ? '+' : ''}${yoy.now.n - yoy.before.n})${yoy.now.n > yoy.before.n ? ' — 늘었어요, 명부로 통합고용세액공제 확인' : ''}` : ''
+    if (heard)
+      return {
+        key: 'employment',
+        label: '고용지원금',
+        tone: 'maybe',
+        headline: heard.headline,
+        detail: [heard.detail, refund.line, yoyLine, durunuriLine(facts.employeeCount, 0)].filter(Boolean).join(' · '),
+        missing: heard.missing,
+        openPath: heardPath(heard, record),
+        openLabel: '상황 예시로 보기',
+        action: null,
+        heard: heard.say,
+      }
     return { key: 'employment', label: '고용지원금', tone: 'need', headline: '4대보험 가입자 명부를 올리면 직원별 지원금 후보를 바로 봐요', detail: [refund.line, yoyLine, wh && !yoyLine ? `원천세 신고서 ${wh}${whOld ? ' — 반년 넘었어요, 최근 달 신고서로 다시' : ''}` : '', '청년 · 고령 · 신규 입사 후보와 청년도약 참여신청 기한, 통합고용세액공제 예상까지.', durunuriLine(facts.employeeCount, 0)].filter(Boolean).join(' · '), missing: ['4대보험 가입자 명부'], openPath: open, openLabel: '명부 진단', action: null }
   }
   // 청년도약 참여신청 기한만 센다 — 명부 결과에는 다른 지원금의 '놓치면 끝나는 기한' 도 같이 붙는다
@@ -601,6 +622,9 @@ const employmentInsight: Provider = ({ record, facts, today }) => {
         : refundText
           ? `${refundText} · 1차 추정`
           : undefined
+  // 명부로 볼 것이 없는데 뽑을 계획 · 사정을 들었으면 그 이야기로(명부 판정이 있으면 설명에 한 줄)
+  if (heard && !candidates && refund.won <= 0 && credit <= 0)
+    return { key: 'employment', label: '고용지원금', tone: 'maybe', headline: heard.headline, detail: [heard.detail, `명부 진단 · ${roster.verdictLabel || roster.title}`, unclaimedLine, retireLine, creditLine, refund.line].filter(Boolean).join(' · '), missing: [], openPath: heardPath(heard, record), openLabel: '상황 예시로 보기', action: null, heard: heard.say }
   const first = hard ? `청년도약 참여신청 기한 ${hard}명 — 지나면 신청 불가` : (roster.summary.split('\n')[1] ?? '').replace(/^·\s*/, '')
   return {
     amount,
@@ -610,7 +634,7 @@ const employmentInsight: Provider = ({ record, facts, today }) => {
     tone: candidates || refund.won > 0 ? 'good' : credit > 0 ? 'maybe' : 'no',
     headline: !candidates && refund.won > 0 ? `${refund.year}년 신고서에 통합고용세액공제가 빠졌어요 — 경정청구로 돌려받을 수 있어 보여요` : creditHeadline ? '직원이 늘어 통합고용세액공제를 받을 수 있어 보여요' : roster.verdictLabel || roster.title,
     // D-336 2025년 이후 창업이면 세액공제와 창업감면을 같은 해 함께 못 받을 수 있다 — 금액을 볼 때 같이 알린다
-    detail: [refund.won > 0 ? refund.line : '', first.startsWith('[') ? '' : first, unclaimedLine, retireLine, creditLine, refund.won > 0 ? '' : refund.line, credit > 0 && startupCreditOverlap(facts.establishedAt) === 'excluded' ? '2025년 이후 창업 — 창업감면과 같은 해 함께 못 받을 수 있어 큰 쪽 선택(★ 세무사)' : '', seniorRuleLine(record, data?.counts?.seniorCount, empSido), durunuriLine(facts.employeeCount, newHires)].filter(Boolean).join(' · '),
+    detail: [refund.won > 0 ? refund.line : '', first.startsWith('[') ? '' : first, heard?.headline ?? '', unclaimedLine, retireLine, creditLine, refund.won > 0 ? '' : refund.line, credit > 0 && startupCreditOverlap(facts.establishedAt) === 'excluded' ? '2025년 이후 창업 — 창업감면과 같은 해 함께 못 받을 수 있어 큰 쪽 선택(★ 세무사)' : '', seniorRuleLine(record, data?.counts?.seniorCount, empSido), durunuriLine(facts.employeeCount, newHires)].filter(Boolean).join(' · '),
     missing: [],
     openPath: open,
     openLabel: '명부 진단 보기',
@@ -771,11 +795,11 @@ const taxInsight: Provider = ({ record, facts, today, light }) => {
   const open = `/tools/tax${q(record)}`
   const hasShares = record.shareholderRegister.length > 0
   const filled = Object.values(record.taxProfile ?? {}).filter((v) => String(v).trim() !== '').length
-  if (!hasShares && filled === 0) return { key: 'tax', label: '절세 설계', tone: 'need', headline: '주주명부 · 대표 급여를 알면 급여 · 배당 · 퇴직금 절세를 계산해요', detail: '', missing: ['주주명부', '대표 급여'], openPath: open, openLabel: '절세 설계', action: null }
+  if (!hasShares && filled === 0 && !heardTax(record, { loan: false, shares: false, salary: false, ceoStart: false }).length) return { key: 'tax', label: '절세 설계', tone: 'need', headline: '주주명부 · 대표 급여를 알면 급여 · 배당 · 퇴직금 절세를 계산해요', detail: '', missing: ['주주명부', '대표 급여'], openPath: open, openLabel: '절세 설계', action: null }
   const { profile, filledKeys } = filledTaxProfile(record, today)
   const p = viewProfile(profile)
   const preset = (id: string) => `${open}&preset=${id}`
-  const found: { tone: InsightTone; headline: string; short: string; amount: string; action: string | null; openPath: string; openLabel: string; note: string }[] = []
+  const found: { tone: InsightTone; headline: string; short: string; amount: string; action: string | null; openPath: string; openLabel: string; note: string; heard?: HeardNeed }[] = []
   if (p.loanBalance > 0) {
     const loan = light ? null : loanPlan(p)
     const year = loan?.ok ? loan.yearLoss : 0
@@ -825,6 +849,9 @@ const taxInsight: Provider = ({ record, facts, today, light }) => {
       })
     }
   }
+  // D-1009 대표님이 말한 가지급금 · 퇴직금 · 자녀 지분 — 숫자를 아직 몰라도(계산이 난 것 뒤에 · 금액은 지어내지 않는다)
+  for (const h of heardTax(record, { loan: String(profile.loanBalance ?? '').trim() !== '', shares: hasShares, salary: p.monthlySalary > 0, ceoStart: !!p.ceoStartDate && (p.monthlySalary > 0 || !filledKeys.includes('ceoStartDate')) }))
+    found.push({ tone: 'maybe', headline: h.headline, short: `말씀하신 ${h.label}`, amount: '', action: null, openPath: heardPath(h, record), openLabel: '상황 예시로 보기', note: h.detail, heard: h })
   const top = found[0]
   if (!top) {
     const lack = [!hasShares ? '주주명부' : '', p.monthlySalary > 0 ? '' : '대표 급여'].filter(Boolean)
@@ -839,12 +866,13 @@ const taxInsight: Provider = ({ record, facts, today, light }) => {
     label: '절세 설계',
     tone: top.tone,
     headline: top.headline,
-    detail: [others.length ? `그 밖에 · ${others.join(' · ')}` : '', top.note, '세금 계산기 식 그대로 · 실행 전 세무사 검토'].filter(Boolean).join(' · '),
-    missing: [!hasShares ? '주주명부' : '', p.monthlySalary > 0 ? '' : '대표 급여'].filter(Boolean),
+    detail: [others.length ? `그 밖에 · ${others.join(' · ')}` : '', top.note, top.heard ? '실행 전 세무사 검토' : '세금 계산기 식 그대로 · 실행 전 세무사 검토'].filter(Boolean).join(' · '),
+    missing: top.heard ? top.heard.missing : [!hasShares ? '주주명부' : '', p.monthlySalary > 0 ? '' : '대표 급여'].filter(Boolean),
     openPath: top.openPath,
     openLabel: top.openLabel,
     action: top.action,
     amount: top.amount || undefined,
+    ...(top.heard ? { heard: top.heard.say } : {}),
   }
 }
 
@@ -956,7 +984,7 @@ export function waitingLabels(names: readonly string[]): string[] {
 
 /** 아직 판정 못 한 모듈에 필요한 서류 · 정보 — 겹치지 않게, 많아야 n개 */
 export function missingForPicks(insights: readonly Insight[], n = 3): string[] {
-  return [...new Set(insights.filter((i) => i.tone === 'need').flatMap((i) => i.missing))].slice(0, n)
+  return [...new Set(insights.filter(needsDocs).flatMap((i) => i.missing))].slice(0, n)
 }
 
 export interface RecoChip {
@@ -1024,7 +1052,7 @@ export function recommendNextSteps(
     out.push({ id: 'shelf', text: `서류함 정리하기 — ${parts.join(' · ')}`, why: shelf.expired ? '만료된 서류는 신청 때 막혀요 — 새 발급본을 받아 두세요' : '열어 보고 맞는 칸으로 옮기거나 겹친 것을 지워요', href: '?tab=docs' })
   }
   for (const ins of insights) if ((ins.tone === 'good' || ins.tone === 'maybe') && ins.action) out.push({ id: `ins:${ins.key}`, text: ins.action, why: `${ins.label} — ${ins.detail || ins.headline}`, href: ins.openPath })
-  const docs = [...new Set(insights.filter((i) => i.tone === 'need').flatMap((i) => i.missing))]
+  const docs = [...new Set(insights.filter(needsDocs).flatMap((i) => i.missing))]
   if (docs.length) out.push({ id: 'docs', text: `${docs.slice(0, 3).join(' · ')} 받기`, why: '받으면 판정이 바로 나와요(서류 올리기 한 번으로)', href: null })
   return out.slice(0, 5)
 }

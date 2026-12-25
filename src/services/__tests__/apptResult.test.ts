@@ -4,6 +4,8 @@
 import { apptDue, apptPath, tidyTime } from '../apptDue'
 import { apptHeard, apptStageOf, heardWords, saveApptResult, undoAppt, withApptResult, type ApptInput } from '../apptResult'
 import { closesByMeeting, isMeetingAppt } from '../apptKind'
+import { newPromisedDocs, promisedDocs } from '../promisedDocs'
+import { requestProgress, slotsFor } from '../docRequests'
 import { wrapResult } from '../command/askCommand'
 import { apptInMemo, apptSaid, type ApptClient } from '../command/apptCommand'
 import { planCommand } from '../command/router'
@@ -235,6 +237,57 @@ const get = async (id: string) => (await listClients(null)).find((c) => c.id ===
     check('AV-21 들은 말에 예정 · 준비가 있어도 만난 업체에 나온다 · 들은 말의 통화는 통화가 아니다', r1.rows.length === 1 && r2.rows.length === 0, { r1, r2 })
   }
   check('AV-15 미팅 기록에만 적힌 말도 기록에서 찾기에 나온다', !!rr && JSON.stringify(rr.rows).includes('골프'), { ra, rr })
+}
+
+// ------------- 다시 본 것 — 못 만났다 · 지난 이야기 · 보내 주기로 한 서류(D-1009) -------------
+{
+  const cs = [visit, lead()]
+  const ctx = { today: T, clients: cs }
+  const lost = planCommand('우일산업 방문했는데 대표님 안 계셔서 못 만났어 다음 주에 다시 가기로 했어', ctx as never)
+  const lostCmd = lost as { kind?: string; cmd?: { note?: { memo?: string }; memo?: string } } | null
+  check('AV-22 못 만났지만 정한 것이 있는 말 — 빈 창으로 가로채지 않고 기록 판(말한 것이 남는다)', lost?.kind === 'paste' || lost?.kind === 'paste-note' ? !!(lostCmd?.cmd?.note?.memo ?? lostCmd?.cmd?.memo) : false, lost)
+  const m = (t: string, r: ApptClient) => apptInMemo(t, r, T, 18 * 60)
+  const call = { id: 'z', companyName: '우일산업', nextAction: '확인 통화', nextActionDueDate: '2026-09-04' }
+  const spoke = ['우일산업 통화했는데 지원금 못 받았대', '우일산업 통화했는데 대출 안 됐대', '우일산업 통화했는데 제안 계약하재', '우일산업 전화했는데 보조금 못 받아서 걱정이래']
+  check('AV-23 통화는 했다 — 지원금을 못 받았다 · 대출이 안 됐다 · 제안 계약하재는 못 만난 이야기가 아니다', spoke.every((t) => m(t, call) !== null), spoke.map((t) => [t, m(t, call)]))
+  const missed = ['우일산업 전화했는데 안 받으셔', '우일산업 전화했는데 대표님이 안 받아', '우일산업 통화가 안 됐어 문자 남겼어', '우일산업 전화를 못 받으셨대', '우일산업 통화했는데 대표님 부재중이래']
+  check('AV-24 전화를 안 받았다 · 통화가 안 됐다는 그대로 못 만난 이야기', missed.every((t) => m(t, call) === null), missed.map((t) => [t, m(t, call)]))
+  // T = 2026-09-05(토) · 이번 주 8/31 ~ · 지난주 8/24 ~ 8/30
+  check('AV-25 지난주에 방문했다는 말로 이번 주 밀린 약속을 닫지 않는다 · 지난주 약속은 닫는다', m('지난주에 우일산업 방문했는데 직원 늘었대', visit) === null && m('저번 주에 우일산업 방문했는데 직원 늘었대', visit) === null && m('지난주에 우일산업 방문했는데 직원 늘었대', { ...visit, nextActionDueDate: '2026-08-27' }) !== null && m('지난달에 우일산업 방문했는데 직원 늘었대', { ...visit, nextActionDueDate: '2026-08-20' }) !== null && m('지난달에 우일산업 방문했는데 직원 늘었대', visit) === null)
+}
+
+{
+  const same = (a: string[], b: string[]) => JSON.stringify(a) === JSON.stringify(b)
+  const give: [string, string[]][] = [
+    ['재무제표랑 주주명부 보내 주신대', ['최근 재무제표', '주주명부']],
+    ['직원 22명이래. 재무제표하고 정관은 다음 주에 보내주시기로 했어요', ['최근 재무제표', '정관']],
+    ['등기부등본 · 사업자등록증 챙겨 주신다고 함', ['법인등기부등본', '사업자등록증']],
+    ['4대보험 명부 금요일까지 준대', ['4대보험 가입자 명부']],
+    ['크레탑 보고서는 떼서 보내 주겠대', ['크레탑 기업종합보고서']],
+    ['주주명부 받기로 했어', ['주주명부']],
+    ['세무사한테 말해서 급여대장이랑 원천세 신고서 보내신대요', ['급여대장', '원천징수이행상황신고서']],
+    ['공장 건물 등기부등본도 준비해 주시기로', ['부동산 등기부등본']],
+  ]
+  check('PD-01 보내 주기로 한 서류 — 말한 이름을 요청 이름으로', give.every(([t, w]) => same(promisedDocs(t), w)), give.map(([t]) => [t, promisedDocs(t)]))
+  const none = [
+    '재무제표 보내 달래', '재무제표 보내 달라고 하셨어', '견적서랑 정관 초안 보내 드리기로 했어', '재무제표 보내 주셨어', '재무제표는 안 보내 준대', '재무제표 보내 주면 계산해 드린다고 했어', '재무제표 보내 주신다면 검토', '내가 주주명부 보내 주기로 했어', '재무제표 보내기로 했어',
+    '재무제표 보는 법 알려 준대', '벤처확인서 받기로 했대', '주주명부 정리가 안 됐대. 다음에 자료 보내 주신대', '재무제표를 봤는데 자료 보내 주신대', '',
+  ]
+  check('PD-02 내가 줄 것 · 이미 받은 것 · 가정 · 안 준다 · 누가 보내는지 모르는 말은 읽지 않는다', none.every((t) => promisedDocs(t).length === 0), none.map((t) => [t, promisedDocs(t)]).filter(([, d]) => (d as string[]).length))
+
+  const memo = '청년 뽑을 계획 있고 재무제표랑 주주명부 보내 주신대'
+  const p = withApptResult(visit, input({ memo, docs: true }), { today: T, at: AT })
+  const req = p.next.docRequests?.[0]
+  check('PD-03 했어요 → 요청한 서류 한 줄(만난 날 · 두 가지) · 활동 기록 · 알림 글', p.next.docRequests?.length === 1 && req?.sentAt === '2026-09-03' && same(req.items.map((i) => i.label), ['최근 재무제표', '주주명부']) && req.title === '중간 점검 방문에서 보내 주시기로 한 서류' && p.done.includes('받을 서류 2가지') && JSON.stringify(p.next.activity).includes('보내 주시기로 한 서류 — 최근 재무제표 · 주주명부'), { req, done: p.done })
+  const prog = req ? requestProgress(p.next, req, T) : null
+  check('PD-04 기다린 날은 만난 날부터 · 재무제표는 서류함 칸과 이어짐', prog?.waitingDays === 2 && prog.got === 0 && prog.items[0].keys.length === 1, prog)
+  check('PD-05 체크를 끄거나 말하지 않으면 요청을 만들지 않는다', !withApptResult(visit, input({ memo, docs: false }), { today: T, at: AT }).next.docRequests?.length && !withApptResult(visit, input({ memo: '직원 늘었대', docs: true }), { today: T, at: AT }).next.docRequests?.length)
+  const again = newPromisedDocs('재무제표랑 정관 보내 주신대', p.next)
+  check('PD-06 이미 부탁해 두고 기다리는 서류는 뺀다', same(again, ['정관']), again)
+  const undone = undoAppt({ ...p.next, companyPhone: '02-333-4444' }, visit, p.next)
+  check('PD-07 되돌리면 그 요청 줄만 사라지고 그 뒤 고친 칸은 남는다', !(undone.docRequests ?? []).length && undone.companyPhone === '02-333-4444' && undone.nextAction === visit.nextAction, undone.docRequests)
+  const labels = ['최근 재무제표', '사업자등록증', '법인등기부등본', '4대보험 가입자 명부', '중소기업 확인서', '크레탑 기업종합보고서', '대표자 건강보험 득실확인서', '대표자 신분증 사본']
+  check('PD-08 기본 서류 이름은 서류함 칸 하나와 이어진다', labels.every((l) => slotsFor(visit, l).length === 1), labels.map((l) => [l, slotsFor(visit, l)]))
 }
 
 // ------------- 다른 화면 길 -------------
