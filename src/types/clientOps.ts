@@ -679,6 +679,19 @@ export interface SalesProposal {
   at: string
   /** 월납 보험료 제안 — 만원 · 개월 · 환급률(%) · 직전년도 당기순이익(만원) */
   monthly?: { premium: number; months: number; rate: number; netIncome: number | null } | null
+  /** D-1012 제안서 한 장(상품표를 쓰지 않는 계정) — 컨설턴트가 직접 적은 항목. packages · feeManwon 은 여기서 나온 이름 · 합계 */
+  lines?: SalesOfferLine[]
+  /** 비용 조건 한 줄(부가세 · 나눠 받기 …) */
+  terms?: string
+  /** 제안서에 넣은 '말씀하신 것' */
+  heard?: string[]
+}
+
+/** D-1012 제안서 한 장의 항목 하나 — 이름 · 어디까지 해 드리는지 · 금액(만원, 정하지 않았으면 null) */
+export interface SalesOfferLine {
+  name: string
+  scope: string
+  fee: number | null
 }
 
 /** 미팅 한 번의 기록 — 적은 메모와 규칙 분석 결과 (D-114 2단계) */

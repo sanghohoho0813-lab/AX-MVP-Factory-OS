@@ -7,6 +7,7 @@
  *   [첫날] 빈 계정 — 메뉴의 모든 화면(390 · 1440): 화면 오류 0 · 옆 넘침 0 · 영어 원문 0 · 운영자 말 0 · 대표 자료 0
  *   [말]   오늘 대화창에 말을 넣는다(빈 계정 → 업체 · 할 일이 있는 계정): 말마다 무엇이 돌아왔는지 적고,
  *          '아무 일도 안 일어남' · 닫힌 화면 이름 · 모듈 판정 · 예상 금액이 고객에게 보이면 실패
+ *   [제안] 상담 결과 → 제안서 한 장 → 3일 뒤 반응 → 계약 완료 창 → 추가 제안(D-1012 · CUSTWALK_ONLY=offer 면 이것만)
  *   [기록] <폴더>/custwalk.json · custwalk.md(말 → 돌아온 것) · 사진
  *
  *   sudo node e2e/custwalk.mjs [사진 폴더]      (pg_ctlcluster 16 main start 먼저)
@@ -20,7 +21,7 @@ import { pathToFileURL } from 'node:url'
 
 const SHOTS = process.argv[2] ?? ''
 if (SHOTS) mkdirSync(SHOTS, { recursive: true })
-const ONLY = process.env.CUSTWALK_ONLY ?? '' // 'screens' | 'say' — 비우면 둘 다
+const ONLY = process.env.CUSTWALK_ONLY ?? '' // 'offer' | 'screens' | 'say' — 비우면 모두
 const REF = 'qawalk'
 const PORT = Number(process.env.CUSTWALK_PORT ?? 4547)
 const PGRST_PORT = Number(process.env.CUSTWALK_PGRST_PORT ?? 4546)
@@ -334,6 +335,152 @@ async function sayOnHome(page, text) {
 }
 
 try {
+  // ============================== 0. 제안서 한 장 — 상담 → 제안서 → 반응 → 계약 → 추가 제안(D-1012 · npm run qa:offersheet) ==============================
+  if (ONLY === '' || ONLY === 'offer') {
+  sql(`insert into public.operations_clients (workspace_id, id, company_name, status, next_action, next_action_due_date, payload) values ('${CWS}', 'cw-offer', '두레정밀(주)', 'waiting', '첫 미팅 · 오후 2시', current_date - 1, '{"representativeName":"정하늘","contactPhone":"010-6789-0123","industry":"정밀 가공","sales":{"stage":"m1sched","source":"소개","referrer":"","interests":[],"concern":"","expectedFee":null,"history":[]}}'::jsonb)`)
+  const day = (n) => sql(`select to_char((now() at time zone 'Asia/Seoul')::date + ${n}, 'YYYY-MM-DD')`)
+  const rec = (q) => sql(`select ${q} from public.operations_clients where id='cw-offer'`)
+  const jr = (key) => JSON.parse(sql(`select coalesce(json_agg(json_build_object('c', content, 'due', due_date, 'done', completed) order by created_at), '[]') from public.ops_journal_entries where client_id='cw-offer' and service_key='${key}'`) || '[]')
+  const { ctx, page } = await newPage({ width: 1440, height: 1000 })
+  await login(page, CUSTOMER)
+  page.setDefaultTimeout(8000)
+  const shot = async (n, full = false) => SHOTS && page.screenshot({ path: `${SHOTS}/${n}.png`, fullPage: full }).catch(() => {})
+  const go = async (u) => { await page.goto(BASE + u, { waitUntil: 'networkidle' }); await page.waitForTimeout(600) }
+  const T = (id) => page.getByTestId(id)
+  const flat = async (l) => (await l.innerText().catch(() => '')).replace(/\s+/g, ' ')
+  await page.evaluate(() => { window.__printed = 0 })
+  await page.addInitScript(() => { window.__printed = 0; window.print = () => { window.__printed += 1 }; Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (t) => { window.__copied = t } }, configurable: true }) })
+
+  // 1. 다녀온 상담 결과 — 들은 말
+  await go('/ops/clients/cw-offer?appt=1')
+  const dlg = page.getByRole('dialog').last()
+  await dlg.getByText('했어요', { exact: true }).first().click()
+  await dlg.locator('textarea').first().fill('대표님이 청년 2명 뽑을 계획이라고 하심. 작년 매출 23억, 직원 14명. 재무제표 보내 주시기로. 가지급금이 있어서 정리하고 싶다고 하심.')
+  await page.waitForTimeout(900)
+  await dlg.getByRole('button', { name: '기록하기' }).last().click()
+  await page.waitForTimeout(1500)
+
+  // 2. 미팅 준비 — 제안서로
+  await go('/sales/meeting?client=cw-offer')
+  await shot('o1-meeting', true)
+  const m = await mainText(page)
+  check('제안1 미팅 준비 — 상담 때 말씀하신 것 · [제안서 만들기] · 눌러도 안 열리던 말하기 대본 단추 0 · 크레탑 0', /상담 때 말씀하신 것 · [^\n]*청년 채용 계획/.test(m) && (await T('meeting-offer').count()) === 1 && (await T('meeting-talk').count()) === 0 && !/크레탑/.test(m), m.slice(0, 900))
+  await T('meeting-offer').click()
+  await T('offer-sheet').waitFor({ timeout: 8000 })
+  await shot('o2-step1')
+  const on1 = await T('offer-heard-chip').evaluateAll((l) => l.filter((x) => x.getAttribute('aria-pressed') === 'true').map((x) => x.textContent.replace(/^✓\s*/, '')))
+  check('제안2 1/4 — 들은 말이 켜진 채', on1.includes('청년 채용 계획') && on1.includes('가지급금 정리'), on1)
+  await T('offer-next').click()
+  await shot('o3-step2')
+  const c2 = await T('offer-line-chip').allInnerTexts()
+  check('제안3 2/4 — 들은 말과 맞는 이름이 앞에 · 아직 안 고르면 다음으로 못 감', /고용지원금/.test(c2.slice(0, 2).join()) && (await T('offer-next').isDisabled()), c2)
+  await T('offer-line-chip').filter({ hasText: '고용지원금' }).first().click()
+  await T('offer-line-input').fill('취업규칙 정비')
+  await T('offer-line-input').press('Enter')
+  await T('offer-next').click()
+  await T('offer-scope').first().fill('청년 2명 채용 전 요건 확인 · 신청')
+  await T('offer-fee').nth(0).fill('150')
+  await T('offer-fee').nth(1).fill('200')
+  await T('offer-term-chip').first().click()
+  await shot('o4-step3')
+  check('제안4 3/4 — 합계', (await flat(T('offer-sum'))) === '350만원', await flat(T('offer-sum')))
+  await T('offer-save').click()
+  await T('offer-preview').waitFor({ timeout: 8000 })
+  await shot('o5-step4')
+  const pv = await flat(T('offer-preview'))
+  const p1 = JSON.parse(rec("coalesce(payload->'sales'->'proposal','null')"))
+  check('제안5 저장 → 종이 — 말씀하신 것 · 항목 · 금액 · 합계 · 보내 주실 자료 · 보낸 사람 · 서버에 저장', /두레정밀\(주\) 제안서/.test(pv) && /청년 채용 계획/.test(pv) && /취업규칙 정비 200만원/.test(pv) && /350만원/.test(pv) && p1?.status === '제안서 작성' && p1.lines.length === 2 && p1.feeManwon === 350, { pv, p1 })
+  check('제안6 종이에 판정 · 예상 · 모듈 글 0', !/판정|예상|모듈|가능성/.test(pv), pv)
+  check('제안7 저장만으로는 할 일 0', jr('pitch:offer').length === 0)
+  await T('offer-copy').click()
+  await page.waitForTimeout(1200)
+  const copied = await page.evaluate(() => window.__copied ?? '')
+  await T('offer-print-button').click()
+  await page.waitForTimeout(1200)
+  const j1 = jr('pitch:offer')
+  check(`제안8 복사 · 인쇄 — 3일 뒤(${day(3)}) 반응 확인 한 줄(두 번 눌러도 한 줄 · 금액 0)`, copied.includes('취업규칙 정비') && (await page.evaluate(() => window.__printed)) === 1 && j1.length === 1 && j1[0].due === day(3) && j1[0].c === '영업 제안 반응 확인 — 제안: 고용지원금 · 취업규칙 정비', { copied, j1 })
+  // 종이 모양(PDF)
+  if (SHOTS) await page.pdf({ path: `${SHOTS}/offer.pdf`, format: 'A4', printBackground: true })
+  await page.keyboard.press('Escape')
+  await page.waitForTimeout(300)
+  check('제안9 닫으면 미팅 준비에 만든 제안서 한 줄', /350만원/.test(await mainText(page)) && /제안서 보기/.test(await mainText(page)))
+  await T('meeting-offer').click()
+  await T('offer-sheet').waitFor()
+  check('제안10 다시 열면 저장된 종이부터', (await T('offer-sheet').getAttribute('data-step')) === '4')
+  await page.keyboard.press('Escape')
+
+  // 3. 3일 뒤 — 오늘 할 일에서 반응
+  sql(`update public.ops_journal_entries set due_date=(now() at time zone 'Asia/Seoul')::date where client_id='cw-offer' and service_key='pitch:offer'`)
+  await go('/')
+  await shot('o6-today', true)
+  const row = page.getByText('영업 제안 반응 확인', { exact: false }).first()
+  await row.scrollIntoViewIfNeeded().catch(() => {})
+  await row.click()
+  await page.waitForTimeout(500)
+  await shot('o7-todo')
+  const rb = page.getByRole('button', { name: '반응 남기기' }).first()
+  check('제안11 오늘 할 일을 누르면 [반응 남기기]', (await rb.count()) === 1)
+  await rb.click()
+  await page.waitForTimeout(400)
+  await shot('o8-reply')
+  const rs = await flat(page.getByRole('dialog').last())
+  check('제안12 반응 창 — 무엇을 제안했는지(드렸다고 단정하지 않음)', /제안서\((?:오늘|\d+\/\d+) 만듦\)/.test(rs) && /고용지원금/.test(rs), rs)
+  await page.getByRole('dialog').last().getByText('관심 있음', { exact: false }).first().click()
+  await page.getByRole('dialog').last().getByRole('button', { name: /저장|기록/ }).last().click()
+  await page.waitForTimeout(1500)
+  await shot('o9-yes')
+  const ys = await flat(page.getByRole('dialog').last())
+  check('제안13 관심 있음 → 계약으로 잇는 창 · 닫힌 화면 안내 0', /계약 완료 창 열기/.test(ys) && !/맞춤 추천/.test(ys) && jr('pitch:offer').every((x) => x.done) && jr('pitch:reply').length === 1, { ys, r: jr('pitch:reply') })
+  await T('pitch-yes-open-close').click()
+  await page.waitForTimeout(1500)
+  await shot('o10-contract')
+  const cs = page.getByRole('dialog').last()
+  const labels = await cs.locator('input[aria-label^="수금 항목"]').evaluateAll((l) => l.map((x) => x.value))
+  check('제안14 계약 완료 창 — 제안서 항목 · 금액 그대로', labels.join('|') === '고용지원금|1,500,000|취업규칙 정비|2,000,000', labels)
+  await cs.getByRole('button', { name: /계약 완료|저장/ }).last().click()
+  await page.waitForTimeout(1800)
+  await shot('o11-after')
+  const f = JSON.parse(rec("payload->'fees'"))
+  check('제안15 저장 — 받을 돈 두 줄 · 계약 고객 · 제안은 계약 완료', f.length === 2 && f.reduce((s, x) => s + x.amount, 0) === 3_500_000 && rec('status') === 'active' && rec("payload->'sales'->'proposal'->>'status'") === '계약 완료', { f, st: rec('status') })
+  // 4. 추가 제안
+  await go('/ops/clients/cw-offer?tab=smart')
+  await shot('o12-smart', true)
+  check('제안16 계약한 업체 — 맞춤 추천에 [추가 제안서]', /추가 제안서/.test(await mainText(page)))
+  await T('smart-offer').click()
+  await T('offer-sheet').waitFor()
+  check('제안17 새 제안서는 처음부터(지난 제안 항목이 켜져 있지 않다)', (await T('offer-sheet').getAttribute('data-step')) === '1')
+  await page.keyboard.press('Escape')
+  await go('/ops/clients/cw-offer?tab=smart&talk=1')
+  await ctx.close()
+    // 390
+    {
+      const { ctx, page } = await newPage({ width: 390, height: 844 })
+      await login(page, CUSTOMER)
+      page.setDefaultTimeout(8000)
+      await page.goto(BASE + '/ops/clients/cw-offer?offer=1', { waitUntil: 'networkidle' })
+      await page.getByTestId('offer-sheet').waitFor({ timeout: 8000 })
+      const T = (id) => page.getByTestId(id)
+      const over = () => page.evaluate(() => { const d = [...document.querySelectorAll('[role="dialog"]')].at(-1); return { w: d.scrollWidth - d.clientWidth, small: [...d.querySelectorAll('button')].filter((b) => b.offsetParent && b.getBoundingClientRect().height < 40).map((b) => b.textContent.trim() + ':' + b.getBoundingClientRect().height) } })
+      const seen = []
+      await T('offer-heard-input').fill('상속 준비를 어디서부터 해야 할지 모르겠다고 하심 — 자녀가 회사에 들어온 지 2년')
+      await T('offer-heard-input-add').click()
+      seen.push(await over()); if (SHOTS) await page.screenshot({ path: `${SHOTS}/m1.png` })
+      await T('offer-next').click()
+      await T('offer-chips-more').click()
+      seen.push(await over()); if (SHOTS) await page.screenshot({ path: `${SHOTS}/m2.png` })
+      await T('offer-line-chip').filter({ hasText: '가업승계' }).first().click()
+      await T('offer-next').click()
+      seen.push(await over()); if (SHOTS) await page.screenshot({ path: `${SHOTS}/m3.png` })
+      await T('offer-save').click()
+      await T('offer-preview').waitFor()
+      seen.push(await over()); if (SHOTS) await page.screenshot({ path: `${SHOTS}/m4.png` })
+      check('제안18 390 — 네 단계 옆 넘침 0 · 단추 40px 이상', seen.every((x) => x.w <= 0 && x.small.length === 0), seen)
+      check('제안19 주소 값은 지워짐(새로 고쳐도 다시 안 열림) · 금액을 비우면 금액 협의', !page.url().includes('offer=1') && /금액 협의/.test(await T('offer-preview').innerText()))
+      await ctx.close()
+    }
+    sql(`delete from public.ops_journal_entries where client_id='cw-offer'; delete from public.operations_clients where id='cw-offer'`)
+  }
+  if (ONLY === 'offer') throw new Error('OFFER_ONLY')
   // ============================== 1. 첫날 — 빈 계정으로 화면 한 바퀴 ==============================
   const phone = await newPage({ width: 390, height: 844 })
   const pc = await newPage({ width: 1440, height: 900 })
@@ -549,8 +696,9 @@ try {
       )
     }
     check("D-822 '고객 한꺼번에 등록하고 싶어' → 엑셀 목록 붙여넣기 창(?bulk=1) · '가격 얼마야' → 이용 기간 한 장 · '다른 사람도 같이 쓸 수 있어' → 아직 열려 있지 않아요 · '○○ 서류 뭐 남았어' → 서류 한 장(AI 0)", of('고객 한꺼번에 등록하고 싶어').url === '/ops/clients?bulk=1' && of('가격 얼마야').kind === 'quick:account-plan' && of('다른 사람도 같이 쓸 수 있어').kind === 'quick:account-closed' && of('한솔테크 서류 뭐 남았어').kind === 'run:client-info' && of('한솔테크 서류 뭐 남았어').ai === 0, ['고객 한꺼번에 등록하고 싶어', '가격 얼마야', '다른 사람도 같이 쓸 수 있어', '한솔테크 서류 뭐 남았어'].map((q) => `${q} → ${of(q).kind} ${of(q).url} ai${of(q).ai}`))
-    const closedQs = ['정책자금 열어 줘', '고용지원금 계산기 열어 줘', '세금 계산기 열어 줘', '한솔테크 정책자금 열어 줘', '한솔테크 진단서 뽑아 줘', '한솔테크 말하기 대본 보여 줘', '한솔테크 제안서 만들어 줘']
+    const closedQs = ['정책자금 열어 줘', '고용지원금 계산기 열어 줘', '세금 계산기 열어 줘', '한솔테크 정책자금 열어 줘', '한솔테크 진단서 뽑아 줘', '한솔테크 말하기 대본 보여 줘']
     check("닫힌 화면: '정책자금 열어 줘 · 세금 계산기 열어 줘 · ○○ 진단서 뽑아 줘 …' → '아직 열려 있지 않아요' 한 장 + [문의하기](AI 로 넘겨 엉뚱한 답을 받지 않는다 · AI 0)", closedQs.every((q) => of(q).kind === 'quick:account-closed' && of(q).ai === 0 && /아직 열려 있지 않아요/.test(of(q).fresh) && /문의하기/.test(of(q).fresh)), closedQs.map((q) => `${q} → ${of(q).kind} ai${of(q).ai}`))
+    check("D-1012 '○○ 제안서 만들어 줘' → 그 업체의 제안서 한 장 창(닫힌 상품 · 제안 화면이 아님 · AI 0)", /한솔테크\(주\) 제안서/.test(of('한솔테크 제안서 만들어 줘').dialog ?? '') && of('한솔테크 제안서 만들어 줘').ai === 0 && !/아직 열려 있지 않아요/.test(of('한솔테크 제안서 만들어 줘').fresh), of('한솔테크 제안서 만들어 줘'))
     const toAssistant = report.says.filter((x) => /AI 비서/.test(x.fresh))
     check("고객 답 어디에도 'AI 비서' 가 없다(고객 계정에는 닫힌 화면 — 못 가는 곳으로 가는 단추 · 안내를 내밀지 않는다)", toAssistant.length === 0, toAssistant.map((x) => `${x.q} → ${x.fresh.match(/.{0,20}AI 비서.{0,20}/)?.[0]}`))
     check("조사: '스레드 글을 뽑았어요'('글를' 아님) · '한솔테크(주)는 지금 부탁할 서류가 없어요'('(주)은' 아님)", /스레드 글을 뽑았어요/.test(of('스레드 글 써 줘').fresh) && !/\(주\)은 /.test(of('한솔테크 서류 요청해 줘').fresh), [of('스레드 글 써 줘').fresh.slice(0, 80), of('한솔테크 서류 요청해 줘').fresh.slice(0, 80)])
@@ -602,7 +750,7 @@ try {
     writeFileSync(`${SHOTS}/custwalk.md`, md.join('\n'))
   }
 } catch (e) {
-  check('도는 중 멈춤 없음', false, String(e?.stack ?? e).slice(0, 600))
+  if (e?.message !== 'OFFER_ONLY') check('도는 중 멈춤 없음', false, String(e?.stack ?? e).slice(0, 600))
 } finally {
   await browser.close().catch(() => {})
   stop()

@@ -113,6 +113,8 @@ import { useClientSaveNews } from '../services/clientSaveNews'
 
 /** D-508 업체 약속 글이 미팅 · 상담이면 말하기 대본을 바로 */
 const MEETING_WORDS = /미팅|상담|방문|제안|만남|브리핑|설명회|회의/
+/** D-1012 제안서를 들고 갈 약속(구독 계정의 제안서 바로 가기) */
+const OFFER_WORDS = /2차|제안|견적/
 
 /** D-644 AI 도우미 칸은 아래쪽 — 첫 화면을 그리는 데 그 묶음을 기다리지 않는다 */
 const AiAssist = lazy(() => import('../components/ai/AiAssist').then((m) => ({ default: m.AiAssist })))
@@ -1114,6 +1116,12 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
                             {!customer && due !== 'now' && (e.daysLeft === 0 || e.daysLeft === 1) && MEETING_WORDS.test(e.title) && (
                               <Link to={`/ops/clients/${e.clientId}?tab=smart&talk=1`} className="tap t-sub inline-flex items-center font-semibold text-slate-700 hover:text-brand-700 hover:underline" data-testid="today-appt-talk">
                                 말하기 대본
+                              </Link>
+                            )}
+                            {/* D-1012 구독 계정 — 2차 미팅 · 제안 약속이면 제안서 한 장(이미 만들었으면 그 제안서) */}
+                            {customer && due !== 'now' && (e.daysLeft === 0 || e.daysLeft === 1) && prospectIds.has(e.clientId) && OFFER_WORDS.test(e.title) && (
+                              <Link to={`/ops/clients/${e.clientId}?offer=1`} className="tap t-sub inline-flex min-h-10 items-center font-semibold text-slate-700 hover:text-brand-700 hover:underline sm:min-h-0" data-testid="today-appt-offer" data-guide="fn-offer-sheet">
+                                제안서
                               </Link>
                             )}
                             {due && (

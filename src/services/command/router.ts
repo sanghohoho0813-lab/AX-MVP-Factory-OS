@@ -235,10 +235,10 @@ const CLIENT_DEEP: readonly { re: RegExp; path: (id: string) => string; label: s
  * D-789 모듈 · 영업 화면을 그 업체로 열기 — '○○ 정책자금 열어 줘' · '○○ 미팅 준비 열어 줘' · '○○ 홍보 글 만들어 줘'
  * 업체로 연 모듈은 다시 묻지 않는다(D-618 — ?client=). 예전에는 업체 화면만 열려 모듈을 다시 찾아 들어가야 했다.
  */
-const CLIENT_MODULES: readonly { re: RegExp; path: (id: string) => string; label: string; pro?: boolean }[] = [
+const CLIENT_MODULES: readonly { re: RegExp; path: (id: string) => string; label: string; pro?: boolean; /** D-1012 구독 고객 계정에서 대신 여는 곳 */ basic?: { path: (id: string) => string; label: string } }[] = [
   { re: /미팅\s*준비/, path: (id) => `/sales/meeting?client=${id}`, label: '미팅 준비' },
   // D-814 상품 · 제안(그 업체로 — 고객 계정에는 닫힌 화면이라 pro)
-  { re: /제안서|상품\s*제안/, path: (id) => `/sales/proposal?client=${id}`, label: '상품 · 제안', pro: true },
+  { re: /제안서|상품\s*제안/, path: (id) => `/sales/proposal?client=${id}`, label: '상품 · 제안', pro: true, basic: { path: (id) => `/ops/clients/${id}?offer=1`, label: '제안서 한 장' } },
   { re: /정책\s*자금/, path: (id) => `/tools/policy-funding?client=${id}`, label: '정책자금' },
   { re: /고용\s*지원금|채용\s*진단/, path: (id) => `/tools/employment?client=${id}`, label: '고용지원금' },
   { re: /연구소|전담\s*부서/, path: (id) => `/tools/labcare?client=${id}`, label: '연구소' },
@@ -702,6 +702,10 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
   // 1⁗″ 모듈 · 영업 화면을 그 업체로(D-789) — '○○ 정책자금 열어 줘' 가 업체 화면만 여는 대신 그 모듈이 그 업체로(문구 · 사례 글 말은 위에서 먼저 받는다)
   if (clientId && text.length <= 50 && (wantsOpen || MODULE_MAKE.test(text)) && !/(문구|문자|카톡|메시지|서류함|맞춤\s*추천|업체\s*화면|계산기|설계서)/.test(text)) {
     const mod = CLIENT_MODULES.find((m) => m.re.test(text))
+    if (mod && ctx.basic && mod.basic && /제안서/.test(text)) {
+      const name = ctx.clients.find((c) => c.id === clientId)?.companyName ?? '업체'
+      return { kind: 'open', path: mod.basic.path(encodeURIComponent(clientId)), label: `${name} · ${mod.basic.label}`, heard: `${name} ${mod.basic.label} 열기`, toast: `${name} — 제안서 만드는 창을 열었어요` }
+    }
     if (mod) {
       const name = ctx.clients.find((c) => c.id === clientId)?.companyName ?? '업체'
       const path = mod.path(encodeURIComponent(clientId))

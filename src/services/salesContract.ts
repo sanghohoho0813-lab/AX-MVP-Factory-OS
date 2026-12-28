@@ -112,6 +112,12 @@ export function agentRateOf(records: ClientOpsRecord[], agentName: string): numb
   return Math.round(mid * 10) / 10
 }
 
+/** D-1012 계약을 끝낸 뒤 새로 만든 제안이 있나 — 있으면 이번 계약은 새 계약이다(저장하면 그 제안도 '계약 완료' 가 되어 두 번 눌러도 다시 새 계약이 되지 않는다) */
+function hasNewOffer(record: Pick<ClientOpsRecord, 'sales'>): boolean {
+  const s = record.sales
+  return !!s?.proposal && s.proposal.status !== '계약 완료' && (s.pastProposals ?? []).some((p) => p.status === '계약 완료')
+}
+
 /** 확인 시트에 채워 둘 값 */
 export function contractCloseDraft(
   record: ClientOpsRecord,
@@ -120,13 +126,18 @@ export function contractCloseDraft(
   const s = record.sales
   // D-213: 이미 계약 고객이면 계약한 상품은 빼고(추가 계약만)
   const already = contractStageOf(record.status) !== 'pre' ? contractedNamesOf(record) : new Set<string>()
-  const picked = opts.products ?? []
-  const products = picked.filter((p) => !already.has(p.name))
-  const skipped = picked.filter((p) => already.has(p.name)).map((p) => p.name)
+  // D-1012 제안서 한 장으로 제안한 업체면 그 항목 · 금액 그대로(계약까지 끝난 제안은 지난 것)
+  const offered = opts.products || s?.proposal?.status === '계약 완료' ? [] : (s?.proposal?.lines ?? [])
+  // 계약을 끝낸 뒤 새로 만든 제안서면 같은 이름이라도 새 계약이다(고객이 받은 종이의 항목 · 합계와 같게). 그런 적이 없으면 이미 받을 돈에 있는 이름은 뺀다
+  const again = offered.length > 0 && hasNewOffer(record)
+  const taken = (name: string) => !again && already.has(name)
+  const picked = opts.products ?? offered.map((l) => ({ name: l.name, fee: l.fee ?? 0 }))
+  const products = picked.filter((p) => !taken(p.name))
+  const skipped = picked.filter((p) => taken(p.name)).map((p) => p.name)
   const lines: ContractCloseLine[] =
-    picked.length > 0
+    picked.length > 0 && (opts.products || products.length > 0)
       ? products.map((p) => ({ label: p.name, amount: p.fee > 0 ? p.fee * 10_000 : null }))
-      : s?.expectedFee
+      : s?.expectedFee && offered.length === 0
         ? [{ label: '계약금', amount: s.expectedFee }]
         : [{ label: '계약금', amount: null }]
   const agentName = (s?.referrer ?? '').trim()
@@ -165,7 +176,8 @@ export function withContractClose(record: ClientOpsRecord, d: ContractCloseDraft
   const have = new Set(next.fees.map((f) => f.label))
   // D-150: 이미 같은 계약 마무리로 넣은 줄(이름 · 금액 같음)만 건너뛴다 — 다시 눌러도 두 번 안 들어가게.
   // 이름만 같은 다른 줄은 '계약금 (2)' 로 따로 넣는다(예전에는 빠져서 금액 합계와 수금 항목이 안 맞았다)
-  const closedBefore = new Set(next.fees.filter((f) => f.note === '계약 완료에서').map((f) => `${f.label.replace(/\s*\(\d+\)$/, '')}|${f.amount ?? ''}`))
+  // D-1012 계약 뒤 새로 제안한 것이면 같은 일 · 같은 금액이라도 새 계약이다(예전에는 그 줄이 말없이 빠졌다)
+  const closedBefore = new Set(next.fees.filter((f) => f.note === '계약 완료에서' && !hasNewOffer(record)).map((f) => `${f.label.replace(/\s*\(\d+\)$/, '')}|${f.amount ?? ''}`))
   // D-210: 영업자 이름을 비우면(없으면 비워 두세요) 수수료도 없다 — 예전에는 이름 없는 10% 가 줄마다 붙어 받은 내 돈이 줄고 '이름 없음' 정산이 생겼다
   const rate = d.agentRatePct !== null && d.agentRatePct > 0 && d.agentName.trim() !== '' ? d.agentRatePct : null
   const added: FeeItem[] = []

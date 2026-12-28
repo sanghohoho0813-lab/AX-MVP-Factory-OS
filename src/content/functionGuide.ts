@@ -21,6 +21,8 @@ export interface FunctionGuide extends MenuGuide {
   hiddenForPilot?: boolean
   /** 외부 구독 고객 화면에는 없다 */
   basicHidden?: boolean
+  /** 외부 구독 고객 화면에만 있다(대표 · 팀장은 상품·제안 화면을 쓴다 — D-1012) */
+  basicOnly?: boolean
 }
 
 export const FUNCTION_GUIDES: Readonly<Record<string, FunctionGuide>> = {
@@ -361,6 +363,16 @@ export const FUNCTION_GUIDES: Readonly<Record<string, FunctionGuide>> = {
     why: '준비 없이 가서 물어볼 것을 빠뜨리는 일을 막으려고 있어요.',
     effect: '2차 미팅부터는 지난 미팅 메모와 이어서 물을 것이 같이 떠요.',
     next: '미팅이 끝나면 정리 문자까지 이어 줘요.',
+    basic: { effect: '2차 미팅부터는 지난 미팅 메모 · 상담 때 들은 말 · 제안서 한 장이 같이 떠요.' },
+  },
+  'fn-offer-sheet': {
+    label: '제안서 한 장',
+    menu: 'sales',
+    basicOnly: true,
+    what: '상담에서 들은 말 · 해 드릴 일 · 비용을 골라 종이 한 장으로 만들어요. 인쇄하거나 카톡 글로 복사해요.',
+    why: '상담은 잘 했는데 제안서를 따로 만드느라 며칠이 지나는 일을 줄이려고 있어요.',
+    effect: '인쇄 · 복사하면 3일 뒤 반응을 확인할 일이 생기고, 하기로 하시면 계약 완료 창이 이 항목 · 금액으로 채워져 열려요.',
+    next: '자주 쓰는 제안을 묶음으로 골라 쓰게 해요.',
   },
   'fn-sales-tab-proposal': {
     label: '상품·제안',
@@ -1289,6 +1301,6 @@ export const FUNCTION_GUIDES: Readonly<Record<string, FunctionGuide>> = {
 /** 이 메뉴 화면 안의 기능들(사용법 안내 화면에서 그 메뉴 줄 아래에 모아 보여 준다) */
 export function functionGuidesOf(menu: string, opts: { pilot?: boolean; basic?: boolean; ownerAi?: boolean } = {}): Array<{ key: string; guide: FunctionGuide }> {
   return Object.entries(FUNCTION_GUIDES)
-    .filter(([, g]) => g.menu === menu && !(opts.pilot && (g.hiddenForPilot || g.onlyOwner)) && !(opts.basic && g.basicHidden) && !(g.onlyOwner && opts.ownerAi === false))
+    .filter(([, g]) => g.menu === menu && !(opts.pilot && (g.hiddenForPilot || g.onlyOwner)) && !(opts.basic && g.basicHidden) && !(g.basicOnly && !opts.basic) && !(g.onlyOwner && opts.ownerAi === false))
     .map(([key, guide]) => ({ key, guide }))
 }

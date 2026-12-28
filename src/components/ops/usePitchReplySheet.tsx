@@ -56,9 +56,10 @@ export function usePitchReplySheet(o: {
   const { workspaceId, userId, clients, today, run, onClientSaved } = o
   const navigate = useNavigate()
   const { showToast } = useToast()
-  // 팀장 화면 보기 · 구독 고객 계정에서는 열지 않는다(고객 계정에는 제안 확인 할 일이 생길 길이 없지만 여기서도 한 번 더 막는다)
+  // 팀장 화면 보기에서는 열지 않는다 · 구독 고객 계정은 제안서 한 장(D-1012)의 확인 할 일만(진단서 · 공고 안내는 그 계정에 없는 화면이다)
   const customer = useCustomerAudience()
-  const enabled = useViewingPilot() === null && !customer
+  const mine = useViewingPilot() === null
+  const enabled = mine && !customer
   const [target, setTarget] = useState<ReplyTarget | null>(null)
   // D-987 '관심 있음' 을 남긴 진단서 — 업체 화면(D-984)과 같은 이어 하기 창(계약 중인 업체 · 시작 전인 업무가 있을 때만)
   const [yes, setYes] = useState<{ clientId: string; companyName: string; picks: string[] } | null>(null)
@@ -82,7 +83,7 @@ export function usePitchReplySheet(o: {
       if (entry.serviceKey === OFFER_FOLLOW_KEY) {
         // 무엇을 제안했는지는 할 일의 글로 — 그 뒤 새 초안을 저장했어도 고객이 받은 것에 대한 반응이다. 저장된 제안이 그 글과 같을 때만 상태 · 저장한 날을 같이 적는다
         const offer = rec.sales?.proposal
-        const same = !!offer && offerSent(offer.status) && offerFollowText(offer.packages) === entry.content
+        const same = !!offer && (offerSent(offer.status) || !!offer.lines?.length) && offerFollowText(offer.packages) === entry.content
         return {
           clientId: rec.id,
           companyName: rec.companyName,
@@ -116,12 +117,12 @@ export function usePitchReplySheet(o: {
     },
     [enabled, diagTarget],
   )
-  const canReplyTodo = useCallback((entry: JournalEntry) => enabled && todoTarget(entry) !== null, [enabled, todoTarget])
+  const canReplyTodo = useCallback((entry: JournalEntry) => (enabled || (mine && entry.serviceKey === OFFER_FOLLOW_KEY)) && todoTarget(entry) !== null, [enabled, mine, todoTarget])
   const openTodo = useCallback(
     (entry: JournalEntry) => {
-      if (enabled) setTarget(todoTarget(entry))
+      if (canReplyTodo(entry)) setTarget(todoTarget(entry))
     },
-    [enabled, todoTarget],
+    [canReplyTodo, todoTarget],
   )
 
   const sheet = target ? (
@@ -149,7 +150,7 @@ export function usePitchReplySheet(o: {
               checkContent: target.checkContent,
               next: choice.next,
             }),
-          `${pitchReplyDone(choice.reply, choice.next)}${addOn && choice.reply === 'yes' ? ' · 추가 계약은 영업 관리 › 상품 · 제안에서' : ''}`,
+          `${pitchReplyDone(choice.reply, choice.next)}${addOn && choice.reply === 'yes' ? customer ? ' · 추가 계약은 업체 화면 › 맞춤 추천의 [추가 제안서] 에서' : ' · 추가 계약은 영업 관리 › 상품 · 제안에서' : ''}`,
         )
         if (ok && choice.reply === 'yes' && t.kind !== 'grants') {
           const rec = clients.find((c) => c.id === t.clientId)
@@ -174,7 +175,8 @@ export function usePitchReplySheet(o: {
         services={yesServices}
         preselect={pitchServiceMatch(yes.picks, yesServices)}
         requests={[]}
-        onOpenClient={() => navigate(`/ops/clients/${yes.clientId}?tab=smart`)}
+        // 서류 요청 문구(맞춤 추천)는 구독 고객 계정에 없는 칸이다
+        onOpenClient={customer ? undefined : () => navigate(`/ops/clients/${yes.clientId}?tab=smart`)}
         sales={contractReachable(yesRec) ? { now: salesStageLabelOf(yesRec), next: yesStep ? nextSalesStepLabel(yesRec) : '', target: yesStep ?? '' } : null}
         onAdvance={async (target) => {
           try {

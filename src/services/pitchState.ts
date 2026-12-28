@@ -228,6 +228,8 @@ export function offerFollowNames(content: string): string[] {
 /** 저장된 영업 제안 한 마디 — '영업 제안(견적 전달 · 12/14 저장)'. 날은 마지막으로 저장한 날이다(언제 드렸는지는 기록에 없다) */
 export function offerDidOf(offer: { at: string; status: string }, today: string): string {
   const when = offer.at === today ? '오늘' : md(offer.at)
+  // D-1012 제안서 한 장 — '작성' 은 만든 것까지만(드렸는지는 이 창에서 사람이 고른다)
+  if (offer.status === '제안서 작성') return `제안서${when ? `(${when} 만듦)` : ''}`
   return `영업 제안(${offer.status}${when ? ` · ${when} 저장` : ''})`
 }
 

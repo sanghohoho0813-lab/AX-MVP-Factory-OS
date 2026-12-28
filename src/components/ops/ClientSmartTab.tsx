@@ -21,10 +21,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { clearDiagnosisRequest, diagnosisRequested } from '../../services/openDiagnosis'
 import { Link } from 'react-router-dom'
-import { ArrowRight, CalendarPlus, Check, CircleAlert, FileUp, History, MessageCircle, MessageSquareText, Sparkles } from 'lucide-react'
+import { ArrowRight, CalendarPlus, Check, CircleAlert, FileText, FileUp, History, MessageCircle, MessageSquareText, Sparkles } from 'lucide-react'
 import { activityTimeText } from '../../services/clientOpsActivity'
 import { usePitchFollow } from './usePitchFollow'
 import { latestToolResult } from '../../services/toolResultGroups'
+import { savedOfferLine } from '../../services/offerSheet'
+import { salesStageOf, stageReached } from '../../services/salesPipeline'
 import { useIsPilot } from '../../auth/osAccess'
 import { useCustomerAudience } from '../../config/customerAudience'
 import type { ClientOpsRecord, OpsAlert } from '../../types/clientOps'
@@ -77,7 +79,10 @@ export default function ClientSmartTab({
   userId,
   onCommitQuiet,
   onRequestText,
+  onOffer,
 }: {
+  /** D-1012 구독 계정 — 제안서 한 장(상품·제안 화면이 닫힌 계정만 준다) */
+  onOffer?: () => void
   /** D-191: '받으면 더 추천' 자료 요청 문구를 띄운다(업체 상세의 문구 창) · D-313 제목 · 설명이 다른 문구(정책자금 신청 서류)는 meta 로 */
   onRequestText?: (text: string, meta?: { title: string; description: string }) => void
   /** D-158: 확인할 것 — 할 일 만들 사람 · 알림 없이 저장(답마다 알림은 확인함이 띄운다) */
@@ -252,6 +257,22 @@ export default function ClientSmartTab({
       >
         {/* D-192: 아래 목차는 접어 두고 제목 줄만 — 한 번에 펼치거나 접기(맨 위 '먼저 제안할 것' 은 그대로 맨 위) */}
         <FoldAllButton className="-my-2 self-end" />
+
+        {/* 0. D-1012 구독 계정 — 상담한 업체의 제안서 한 장(잠재 단계에는 두지 않는다 — 상담부터) */}
+        {onOffer && (stageReached(record, 'm1done') || savedOfferLine(record) !== '') && (
+          <Surface className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3 sm:py-3" data-testid="smart-offer-row">
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="t-card flex min-w-0 items-center gap-2 font-bold break-keep text-slate-900">
+                <FileText aria-hidden="true" className="size-5 shrink-0 text-brand-600" />
+                {salesStageOf(record) === 'contracted' ? '추가 제안서' : '제안서 한 장'}
+              </span>
+              <span className="t-sub break-keep text-slate-500">{savedOfferLine(record) || '상담에서 들은 말로 만들어요'}</span>
+            </span>
+            <Button variant="secondary" onClick={onOffer} data-testid="smart-offer" data-guide="fn-offer-sheet">
+              {savedOfferLine(record) ? '제안서 보기' : '제안서 만들기'}
+            </Button>
+          </Surface>
+        )}
 
         {/* 1. 서류 올리기 — D-192: 설명 글은 ⓘ 로, 한 줄만 */}
         <Surface className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3 sm:py-3">

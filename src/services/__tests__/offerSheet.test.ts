@@ -1,0 +1,129 @@
+/**
+ * D-1012 제안서 한 장 — 들은 말 · 고를 이름 · 종이 글 · 저장(있던 제안 칸) · 계약 완료 창 · 반응 확인 할 일 · 말로 여는 길 · 구독 계정에만 보이는 안내.
+ */
+import { buildOfferDoc, cleanOffer, manText, offerChips, offerFeeOf, offerHeard, offerKakao, offerTotalText, savedOffer, savedOfferLine, toggleTerm, withOfferSheet, OFFER_LINES_MAX } from '../offerSheet'
+import { contractCloseDraft, withContractClose } from '../salesContract'
+import { offerDidOf, offerFollowNames, offerFollowText } from '../pitchState'
+import { withScenarioAnswer } from '../scenarioFit'
+import { newDocRequest, withDocRequest } from '../docRequests'
+import { normalizeClientOps } from '../clientOpsService'
+import { planCommand } from '../command/router'
+import { functionGuidesOf } from '../../content/functionGuide'
+import { whatsNewFor } from '../../content/whatsNew'
+import { brandForAi, normalizeBrand, BRAND_FIELDS } from '../brandProfile'
+import type { ClientOpsRecord } from '../../types/clientOps'
+
+let passed = 0
+let failed = 0
+function check(name: string, ok: boolean, detail?: unknown) {
+  if (ok) {
+    passed++
+    console.log(`PASS  ${name}`)
+  } else {
+    failed++
+    console.log(`FAIL  ${name}${detail === undefined ? '' : ' — ' + JSON.stringify(detail)?.slice(0, 900)}`)
+  }
+}
+const AT = '2026-12-28T03:00:00.000Z'
+const TODAY = '2026-12-28'
+const lead = (id: string, name: string, extra: Partial<ClientOpsRecord> = {}): ClientOpsRecord => normalizeClientOps({ id, companyName: name, status: 'lead', sales: { stage: 'm1done', interests: [], source: '', referrer: '' }, ...extra } as unknown as ClientOpsRecord)
+const me = { line: '한빛컨설팅 박지원', phone: '010-1234-5678', intro: '제조업 자금 · 고용 상담 12년' }
+
+const base = lead('c1', '한솔테크(주)')
+const heardRec = withScenarioAnswer(withScenarioAnswer(withScenarioAnswer(base, 'hireYouth', 'yes'), 'loan', 'yes'), 'succession', 'no')
+
+/* 들은 말 · 고를 이름 */
+{
+  const h = offerHeard({ ...heardRec, sales: { ...heardRec.sales!, concern: '대표님이 수수료에 민감함' } })
+  check('H1 말씀하신 것 — 있다고 답한 것만(없다고 한 것은 빼고)', h.said.join() === '청년 채용 계획,가지급금 정리', h)
+  check('H2 내가 적은 고민은 따로(켜야 들어간다)', h.mine === '대표님이 수수료에 민감함' && !h.said.includes(h.mine))
+  const chips = offerChips(heardRec, [heardRec], ['정책자금 대행', '법인설립'])
+  check('H3 고를 이름 — 들은 것부터 · 내 업무 · 관심사 · 같은 이름 한 번', chips[0].name === '고용지원금' && chips[1].name === '가지급금' && chips[0].heard && chips.some((c) => c.name === '정책자금 대행') && new Set(chips.map((c) => c.name)).size === chips.length, chips.map((c) => c.name))
+  check('H4 앞서 쓴 적 없으면 금액 · 하는 일은 비어 있다(지어내지 않는다)', chips.every((c) => c.fee === null && c.scope === ''))
+}
+
+/* 금액 글 */
+check('F1 적은 금액 읽기 — 쉼표 · 빈칸 · 0 · 너무 큰 수', offerFeeOf('1,200') === 1200 && offerFeeOf('') === null && offerFeeOf('0') === null && offerFeeOf('99999999') === 1_000_000)
+check('F2 만원 글 — 반올림하지 않는다', manText(350) === '350만원' && manText(12_350) === '1억 2,350만원' && manText(20_000) === '2억원')
+check('F3 비용 조건 켜고 끄기 — 직접 적은 말은 그대로', toggleTerm('', '부가세 별도') === '부가세 별도' && toggleTerm('부가세 별도', '이 금액은 30일 동안 유효') === '부가세 별도 · 이 금액은 30일 동안 유효' && toggleTerm('부가세 별도 · 계약할 때 절반 · 마칠 때 절반 · 카드 안 됨', '계약할 때 절반 · 마칠 때 절반') === '부가세 별도 · 카드 안 됨' && toggleTerm('부가세 별도', '부가세 별도') === '')
+
+/* 종이 */
+const input = { heard: ['청년 채용 계획', ' 청년 채용  계획 '], terms: '부가세 별도', lines: [{ name: '고용지원금', scope: '대상 확인 · 신청 대행', fee: 150 }, { name: '고용 지원금', scope: '', fee: 1 }, { name: '가지급금', scope: '', fee: null }, { name: ' ', scope: 'x', fee: 3 }] }
+{
+  const c = cleanOffer(input)
+  check('D1 다듬기 — 빈 이름 · 띄어쓰기만 다른 같은 이름은 뺀다', c.lines.map((l) => l.name).join() === '고용지원금,가지급금' && c.heard.length === 1, c)
+  check('D2 한 장에 6가지까지', cleanOffer({ heard: [], terms: '', lines: Array.from({ length: 9 }, (_, i) => ({ name: `일${i}`, scope: '', fee: 10 })) }).lines.length === OFFER_LINES_MAX)
+  const req = newDocRequest(heardRec, { id: 'r1', title: '상담 자료', text: '1. 사업자등록증\n2. 재무제표', today: TODAY, nowIso: AT, dueOn: '2027-01-08' })
+  const d = buildOfferDoc(req ? withDocRequest(heardRec, req) : heardRec, input, TODAY, me)
+  check('D7 요청해 둔 서류는 보내 주실 자료로 · 주시기로 한 날도', d.asks.length === 2 && d.asks.every((a) => a.by === '1/8'), d.asks)
+  check('D3 합계 · 금액 협의 따로', d.total === 150 && d.open === 1 && offerTotalText(d) === '150만원 · 금액 협의 1건 별도' && offerTotalText({ total: 0, open: 2 }) === '금액 협의')
+  const k = offerKakao(d)
+  check('D4 카톡 글 — 항목 · 금액 · 조건 · 보낸 사람 · 약속하지 않는 한 줄', k.startsWith('[한솔테크(주)] 제안서') && k.includes('1. 고용지원금 — 대상 확인 · 신청 대행 (150만원)') && k.includes('2. 가지급금 (금액 협의)') && k.includes('비용 조건: 부가세 별도') && k.includes('미리 약속드리지 않습니다') && k.endsWith('한빛컨설팅 박지원\n010-1234-5678'), k)
+  check('D5 고객에게 가는 글에 우리 말 0(모듈 · 판정 · 예상 · 가능성)', !/모듈|판정|예상|가능성|수수료|메모/.test(k), k)
+  check('D6 보내 주실 자료 — 요청해 둔 것만', buildOfferDoc(heardRec, input, TODAY, me).asks.length === 0)
+}
+
+/* 저장 */
+const saved = withOfferSheet(heardRec, input, AT)
+{
+  const p = saved.sales!.proposal!
+  check('S1 있던 제안 칸에 — 이름 · 합계는 예전 모양 그대로 · 상태는 만든 것까지만', p.packages.join() === '고용지원금,가지급금' && p.feeManwon === 150 && p.status === '제안서 작성' && p.lines!.length === 2 && p.terms === '부가세 별도' && p.heard!.join() === '청년 채용 계획' && saved.sales!.expectedFee === 1_500_000, p)
+  const back = normalizeClientOps(JSON.parse(JSON.stringify(saved))).sales!.proposal!
+  check('S2 저장했다 다시 읽어도 그대로', (Object.keys({ ...p, ...back }) as (keyof typeof p)[]).every((k) => JSON.stringify(back[k]) === JSON.stringify(p[k])), [back, p])
+  check('S3 바뀐 것이 없으면 기록 그대로(만든 날을 건드리지 않는다)', withOfferSheet(saved, input, '2026-12-30T03:00:00.000Z') === saved)
+  const sent = { ...saved, sales: { ...saved.sales!, proposal: { ...p, status: '견적 전달' } } }
+  check('S4 나간 제안을 내용 그대로 다시 저장해도 상태를 내리지 않는다', withOfferSheet(sent, input, AT) === sent)
+  check('S5 내용을 고치면 다시 작성', withOfferSheet(sent, { ...input, terms: '' }, AT).sales!.proposal!.status === '제안서 작성')
+  check('S6 빈 제안은 저장하지 않는다', withOfferSheet(heardRec, { heard: ['말'], terms: '', lines: [] }, AT) === heardRec)
+  check('S7 한 줄 — 이름 · 금액 · 만든 날', savedOfferLine(saved) === '고용지원금 · 가지급금 · 150만원 · 12/28 만듦', savedOfferLine(saved))
+  check('S8 상품표로 저장한 예전 제안은 제안서 한 장이 아니다', savedOffer(normalizeClientOps({ ...base, sales: { ...base.sales!, proposal: { packages: ['정관정비 패키지'], feeManwon: 150, status: '견적 전달', monthly: null, at: TODAY } } } as ClientOpsRecord)) === null)
+  const next = offerChips(base, [base, saved], [])
+  const same = next.find((c) => c.name === '고용지원금')!
+  check('S9 다음 업체에서 같은 이름이면 내가 앞서 쓴 하는 일 · 금액을 이어 채운다', same.fee === 150 && same.scope === '대상 확인 · 신청 대행', same)
+}
+
+/* 계약 완료 창 */
+{
+  const d = contractCloseDraft(saved, { today: TODAY })
+  check('C1 계약 완료 창 — 제안서의 항목 · 금액 그대로(금액 협의는 빈칸)', JSON.stringify(d.lines) === JSON.stringify([{ label: '고용지원금', amount: 1_500_000 }, { label: '가지급금', amount: null }]), d.lines)
+  const signed = withContractClose(saved, { ...d, lines: [{ label: '고용지원금', amount: 1_500_000 }, { label: '가지급금', amount: 2_000_000 }] }, AT)
+  check('C2 계약하면 받을 돈 두 줄 · 계약 금액 350만원 · 제안은 계약 완료', signed.fees.length === 2 && signed.contract.cashAmount === 3_500_000 && signed.sales!.proposal!.status === '계약 완료' && savedOffer(signed) === null)
+  check('C3 계약 뒤 다시 열면 끝난 제안의 금액을 또 넣지 않는다', contractCloseDraft(signed, { today: TODAY }).lines.every((l) => l.label !== '고용지원금'), contractCloseDraft(signed, { today: TODAY }).lines)
+  const add = withOfferSheet(signed, { heard: [], terms: '', lines: [{ name: '고용지원금', scope: '', fee: 150 }, { name: '연구소', scope: '', fee: 300 }] }, '2027-02-01T03:00:00.000Z')
+  const addDraft = contractCloseDraft(add, { today: '2027-02-01' })
+  check('C4 추가 제안 — 앞 제안은 지난 것으로 남고 새 종이의 항목 · 합계 그대로(같은 이름의 일을 다시 맡겨도)', add.sales!.pastProposals!.length === 1 && addDraft.lines.map((l) => `${l.label}${l.amount}`).join() === '고용지원금1500000,연구소3000000' && !addDraft.skipped, addDraft)
+  const twice = withContractClose(add, addDraft, '2027-02-01T03:00:00.000Z')
+  check('C6 추가 계약 — 받을 돈은 따로(고용지원금 (2)) · 계약 금액은 더해짐', twice.fees.map((f) => f.label).join() === '고용지원금,가지급금,고용지원금 (2),연구소' && twice.contract.cashAmount === 8_000_000, [twice.fees.map((f) => f.label), twice.contract.cashAmount])
+  check('C9 추가 계약을 두 번 눌러도 한 번', withContractClose(twice, addDraft, '2027-02-01T03:00:01.000Z').fees.length === 4)
+  // 계약 완료 창을 거치지 않고 받을 돈을 직접 적은 업체 — 같은 돈을 두 번 잡지 않는다
+  const byHand = normalizeClientOps({ ...saved, status: 'active', fees: [{ id: 'f1', serviceKey: null, kind: 'deposit', label: '고용지원금', amount: 1_500_000, agentFee: null, agentName: '', agentPaidAt: null, dueDate: '', receivedAt: null, note: '' }] } as ClientOpsRecord)
+  const hd = contractCloseDraft(byHand, { today: TODAY })
+  check('C7 이미 받을 돈에 있는 이름은 빼고 뺐다고 알린다', hd.lines.map((l) => l.label).join() === '가지급금' && hd.skipped?.join() === '고용지원금', hd)
+  const all = contractCloseDraft({ ...byHand, fees: [...byHand.fees, { ...byHand.fees[0], id: 'f2', label: '가지급금' }] }, { today: TODAY })
+  check('C8 다 들어 있으면 합계를 한 줄로 또 넣지 않는다', all.lines.length === 1 && all.lines[0].amount === null, all.lines)
+  check('C5 상품표로 제안한 업체(대표 · 팀장)는 예전 그대로 — 예상 수임료 한 줄', contractCloseDraft(normalizeClientOps({ ...base, sales: { ...base.sales!, expectedFee: 5_000_000, proposal: { packages: ['정관정비 패키지'], feeManwon: 500, status: '견적 전달', monthly: null, at: TODAY } } } as ClientOpsRecord), { today: TODAY }).lines[0].label === '계약금')
+}
+
+/* 반응 확인 */
+{
+  const t = offerFollowText(saved.sales!.proposal!.packages)
+  check('R1 3일 뒤 할 일 글 — 이름만(금액 0)', t === '영업 제안 반응 확인 — 제안: 고용지원금 · 가지급금' && offerFollowNames(t).join() === '고용지원금 · 가지급금', t)
+  check('R2 반응 창의 한 일 — 만든 것까지만(드렸다고 하지 않는다)', offerDidOf({ at: '2026-12-28', status: '제안서 작성' }, '2026-12-31') === '제안서(12/28 만듦)', offerDidOf({ at: '2026-12-28', status: '제안서 작성' }, '2026-12-31'))
+}
+
+/* 말 · 안내 · 내 정보 */
+{
+  const ctx = { clients: [{ id: 'c1', companyName: '한솔테크(주)' }], today: TODAY }
+  const b = planCommand('한솔테크 제안서 만들어 줘', { ...ctx, basic: true } as never) as { kind: string; path?: string } | null
+  const o = planCommand('한솔테크 제안서 만들어 줘', ctx as never) as { kind: string; path?: string } | null
+  check('V1 말로 — 구독 계정은 제안서 창 · 대표는 상품 · 제안 그대로', b?.path === '/ops/clients/c1?offer=1' && !!o?.path?.startsWith('/sales/proposal?client=c1'), [b, o])
+  const c = planCommand('한솔테크 상품 제안 열어 줘', { ...ctx, basic: true } as never) as { kind: string; path?: string } | null
+  check('V2 구독 계정에 닫힌 상품 · 제안은 그대로 닫힘', !c?.path?.startsWith('/sales/proposal') && !c?.path?.includes('offer=1'), c)
+  check('G1 안내 글 — 구독 계정에만', functionGuidesOf('sales', { pilot: true, basic: true }).some((x) => x.key === 'fn-offer-sheet') && !functionGuidesOf('sales').some((x) => x.key === 'fn-offer-sheet') && !functionGuidesOf('sales', { pilot: true }).some((x) => x.key === 'fn-offer-sheet'))
+  check('G2 새로 생긴 것 — 구독 계정에만', whatsNewFor({ marketingOpen: true, basic: true })[0].id === 'offer-sheet' && !whatsNewFor({ marketingOpen: true, basic: false }).some((x) => x.id === 'offer-sheet'))
+  const brand = normalizeBrand({ name: '박지원', phone: '010-1234-5678' })
+  check('B1 연락처는 저장하되 AI 에 보내지 않는다', brand.phone === '010-1234-5678' && !('phone' in brandForAi(brand)) && !!BRAND_FIELDS.find((f) => f.key === 'phone')?.local)
+}
+
+console.log(`\n${passed} passed, ${failed} failed`)
+if (failed > 0) process.exit(1)

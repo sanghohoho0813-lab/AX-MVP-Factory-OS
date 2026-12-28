@@ -7,7 +7,7 @@
  */
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { KanbanSquare, Presentation } from 'lucide-react'
+import { FileText, KanbanSquare, Presentation } from 'lucide-react'
 import { Disclosure } from '../ui/primitives'
 import { Button } from '../ui/Button'
 import { daysInStage, isProspect, salesMoveBlocked, salesStageOf, stageReached, withSalesInfo, withSalesStage } from '../../services/salesPipeline'
@@ -40,11 +40,14 @@ export function ClientSalesCard({
   record,
   onSave,
   onContract,
+  onOffer,
 }: {
   record: ClientOpsRecord
   onSave: (next: ClientOpsRecord) => void
   /** D-122: '계약 완료' 를 고르면 — 주면 확인 시트(수금 · 계약 정보 한 번에)를 연다 */
   onContract?: () => void
+  /** D-1012 구독 계정 — 제안서 한 장 */
+  onOffer?: () => void
 }) {
   const stage = salesStageOf(record)
   const prospect = isProspect(record)
@@ -112,7 +115,13 @@ export function ClientSalesCard({
               {prospect && stage !== 'contracted' ? ' · 계약 완료로 옮기면 계약 고객이 됩니다' : ''}
               {salesMoveBlocked(record, 'closing') ? " · 계약 전으로 되돌리려면 위 '계약 상태' 에서" : ''}
             </p>
-            <span className="ml-auto flex items-center gap-3 pb-2">
+            <span className="ml-auto flex flex-wrap items-center gap-x-3 gap-y-1 pb-2">
+              {onOffer && (
+                <button type="button" onClick={onOffer} data-testid="sales-offer" data-guide="fn-offer-sheet" className="tap t-sub inline-flex min-h-10 items-center gap-1 font-medium text-brand-700 hover:underline sm:min-h-0">
+                  <FileText aria-hidden="true" className="size-4" />
+                  제안서
+                </button>
+              )}
               <Link to={`/sales/meeting?client=${record.id}`} className="t-sub inline-flex items-center gap-1 font-medium text-brand-700 hover:underline">
                 <Presentation aria-hidden="true" className="size-4" />
                 미팅 준비

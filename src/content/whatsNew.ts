@@ -19,11 +19,22 @@ export interface WhatsNewItem {
   cta?: string
   /** 마케팅 · 브랜딩 화면이 열린 계정에만 */
   marketing?: boolean
+  /** 외부 구독 고객 계정에만(D-1012 — 대표 · 팀장 화면에는 없는 단추) */
+  basicOnly?: boolean
 }
 
 export const WHATS_NEW_MAX = 10
 
 export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
+  {
+    id: 'offer-sheet',
+    date: '2026-12-28',
+    title: '상담에서 들은 말로 제안서 한 장을 만들어요',
+    how: "영업 관리 › 미팅 준비에서 업체를 고르고 [제안서 만들기] 를 누르세요 — 말씀하신 것 · 해 드릴 일 · 비용만 고르면 인쇄하거나 카톡 글로 복사할 수 있어요. 3일 뒤 반응을 확인할 일이 생기고, 계약할 때 항목 · 금액을 다시 적지 않아도 돼요",
+    path: '/sales/meeting',
+    cta: '미팅 준비 열기',
+    basicOnly: true,
+  },
   {
     id: 'appt-result',
     date: '2026-12-25',
@@ -97,19 +108,11 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
     path: '/',
     cta: '오늘에서 말해 보기',
   },
-  {
-    id: 'free-time',
-    date: '2026-12-14',
-    title: "'내일 3시에 시간 돼?' — 빈 시간을 바로 알려요",
-    how: "'내일 3시에 시간 돼? · 목요일 오후 비어? · 이번 주 언제 비어?' 라고 물어보세요 — 잡힌 일 · 가까운 빈 때 · 약속 없는 날을 보여 줘요. 이어서 '그럼 그때 ○○ 미팅 넣어 줘' 라고 하면 그 시각으로 넣을 판이 떠요",
-    path: '/',
-    cta: '오늘에서 말해 보기',
-  },
 ]
 
 /** 이 계정에 보일 것만 — 마케팅 화면이 닫힌 계정에는 마케팅 줄을 빼고, 열 개까지 */
-export function whatsNewFor(opts: { marketingOpen: boolean }): WhatsNewItem[] {
-  return WHATS_NEW.filter((x) => opts.marketingOpen || !x.marketing).slice(0, WHATS_NEW_MAX)
+export function whatsNewFor(opts: { marketingOpen: boolean; /** 외부 구독 고객 계정인가 — false 면 그 계정에만 있는 줄을 뺀다 */ basic?: boolean }): WhatsNewItem[] {
+  return WHATS_NEW.filter((x) => (opts.marketingOpen || !x.marketing) && !(x.basicOnly && opts.basic === false)).slice(0, WHATS_NEW_MAX)
 }
 
 /** '2026-11-11' → '11월 11일' */

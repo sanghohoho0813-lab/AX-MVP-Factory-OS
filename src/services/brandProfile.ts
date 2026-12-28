@@ -34,6 +34,8 @@ export interface BrandProfile {
   address: string
   website: string
   remember: string
+  /** D-1012 고객에게 드리는 문서(제안서 한 장)에 넣을 연락처 */
+  phone: string
 }
 
 /** D-754 내 정보 화면의 묶음 — 나 · 내 회사(사업자) · AI 에게 바라는 것 · AI 가 기억할 것 */
@@ -43,11 +45,12 @@ export type BrandKey = keyof BrandProfile
 
 /**
  * group — 내 정보 화면의 묶음 · extra — 설정 › 내 브랜드 칸에는 그리지 않는 새 칸(D-754 · 내 정보 화면에서만)
- * local — 이 기기 · 작업공간에 저장만 하고 AI 에는 보내지 않는 칸(사업자등록번호 · 주소)
+ * local — 이 기기 · 작업공간에 저장만 하고 AI 에는 보내지 않는 칸(사업자등록번호 · 주소 · 연락처)
  */
 export const BRAND_FIELDS: ReadonlyArray<{ key: BrandKey; label: string; placeholder: string; max: number; long?: boolean; core?: boolean; group: BrandGroup; extra?: true; local?: true }> = [
   { key: 'name', label: '부르는 이름', placeholder: '예: 박 컨설턴트 · 이 대표', max: 40, core: true, group: 'me' },
   { key: 'company', label: '회사 · 브랜드', placeholder: '예: ○○경영컨설팅', max: 60, core: true, group: 'company' },
+  { key: 'phone', label: '연락처', placeholder: '예: 010-0000-0000 — 제안서 끝에 들어가요', max: 40, group: 'me', extra: true, local: true },
   { key: 'industry', label: '업종 · 분야', placeholder: '예: 정책자금 컨설팅', max: 80, core: true, group: 'me' },
   { key: 'specialties', label: '전문분야', placeholder: '예: 정책자금 · 고용지원금 · 기업부설연구소', max: 200, core: true, group: 'me' },
   { key: 'audience', label: '주요 고객', placeholder: '예: 제조업 중소기업 대표(50~60대)', max: 200, core: true, group: 'me' },
@@ -86,7 +89,7 @@ const BUCKET = 'profile'
 const rowId = (workspaceId: string | null) => `brand_${workspaceId ?? 'local'}`
 
 export function emptyBrand(): BrandProfile {
-  return { name: '', company: '', industry: '', specialties: '', audience: '', tone: '', intro: '', facts: '', avoid: '', ending: '', benchmarks: '', ceo: '', bizNo: '', bizKind: '', founded: '', staff: '', address: '', website: '', remember: '' }
+  return { name: '', company: '', industry: '', specialties: '', audience: '', tone: '', intro: '', facts: '', avoid: '', ending: '', benchmarks: '', ceo: '', bizNo: '', bizKind: '', founded: '', staff: '', address: '', website: '', remember: '', phone: '' }
 }
 
 /** 저장 · 서버로 보내기 전 — 칸마다 앞뒤 빈칸 · 최대 글자 수 */

@@ -183,6 +183,7 @@ import { ActivityLog } from '../components/ops/ActivityLog'
 // D-713 펼칠 때만 불러온다(AI 비서 기록 읽기 부품)
 const ClientAiWork = lazy(() => import('../components/assistant/ClientAiWork').then((m) => ({ default: m.ClientAiWork })))
 import { ClientSalesCard } from '../components/sales/ClientSalesCard'
+import { useOfferSheet } from '../components/sales/useOfferSheet'
 import { SALES_SIMPLE } from '../config/salesSimple'
 import { isProspect, salesStageOf, withSalesStage } from '../services/salesPipeline'
 import { ContractCard } from '../components/ops/ContractCard'
@@ -485,6 +486,23 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
     )
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 들어온 그때 한 번만(주소 값은 바로 지운다)
   }, [apptParam, recordName])
+  // D-1012 제안서 한 장(구독 계정만) — ?offer=1 로 들어오면 바로 연다(미팅 준비 · 영업 신호 · 말로)
+  const offerSheet = useOfferSheet({ workspaceId, userId, onSaved: adoptSaved })
+  const { enabled: offerEnabled, open: openOffer } = offerSheet
+  const offerParam = searchParams.get('offer') === '1'
+  useEffect(() => {
+    if (!offerParam || !recordName) return
+    if (offerEnabled && latestRef.current) openOffer(latestRef.current)
+    setSearchParams(
+      (cur) => {
+        const next = new URLSearchParams(cur)
+        next.delete('offer')
+        return next
+      },
+      { replace: true },
+    )
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 들어온 그때 한 번만(주소 값은 바로 지운다)
+  }, [offerParam, recordName])
   /* D-660 · D-667 이 업체에서 지금 할 것 — 알약 하나(받은 서류 · 보낼 안내 · 서류 요청). 순서 안의 탭에서는 '일 순서 안내' 줄 자리에 선다 */
   const nowItems = useClientNow(record, today, upl.state?.files.length ?? 0, tab === 'docs')
   const [nowSheet, setNowSheet] = useState<'list' | 'notices' | null>(null)
@@ -710,8 +728,25 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
         all = []
       }
     }
-    setClosing(contractCloseDraft(record, { today, records: all.length > 0 ? all : [record] }))
+    // 목록을 읽는 사이 저장된 것(방금 만든 제안서)이 있으면 그 판으로
+    const now = latestRef.current?.id === record.id ? latestRef.current : record
+    setClosing(contractCloseDraft(now, { today, records: all.length > 0 ? all : [now] }))
   }
+  // D-1012 ?contract=1 — 제안서 창 · 미팅 준비의 [계약 완료 창 열기]
+  const contractParam = searchParams.get('contract') === '1'
+  useEffect(() => {
+    if (!contractParam || !recordName) return
+    void openClose()
+    setSearchParams(
+      (cur) => {
+        const next = new URLSearchParams(cur)
+        next.delete('contract')
+        return next
+      },
+      { replace: true },
+    )
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 들어온 그때 한 번만(주소 값은 바로 지운다)
+  }, [contractParam, recordName])
 
   /**
    * 계약 단계 변경 — 인라인 select 와 더보기 시트가 함께 쓴다.
@@ -1145,6 +1180,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
       {tab === 'smart' && (
         <Suspense fallback={<p className="t-sub text-slate-500">맞춤 추천을 계산하는 중…</p>}>
           <ClientSmartTab
+            onOffer={offerEnabled ? () => openOffer(latestRef.current ?? record) : undefined}
             record={record}
             today={today}
             workspaceId={workspaceId}
@@ -1405,7 +1441,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
           </Suspense>
         )}
 
-        <ClientSalesCard record={record} onSave={(next) => void commit(next)} onContract={openClose} />
+        <ClientSalesCard record={record} onSave={(next) => void commit(next)} onContract={openClose} onOffer={offerEnabled ? () => openOffer(latestRef.current ?? record) : undefined} />
 
         {/* D-124: 계약 전(잠재고객)이고 적힌 계약 정보도 없으면 빈 계약 카드를 띄우지 않는다 — 계약은 영업 카드의 '계약 완료' 에서 */}
         {(!isProspect(record) || hasContractInfo(record)) && (
@@ -2457,6 +2493,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
       )}
 
       {appt.sheet}
+      {offerSheet.sheet}
 
       {originalsOpen && <DocOriginalsSheet record={record} today={today} onClose={() => setOriginalsOpen(false)} />}
 
@@ -2977,7 +3014,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
           onClose={() => setClosing(null)}
           onSubmit={async (d) => {
             const ok = await commit(withContractClose(record, d))
-            if (ok) showToast(`${record.companyName} — 계약 완료. 수금 항목 · 계약 정보를 넣었습니다.`)
+            if (ok) showToast(`${record.companyName} — ${contractStageOf(record.status) === 'pre' ? '계약 완료' : '추가 계약'}. 수금 항목 · 계약 정보를 넣었습니다.`)
             return ok
           }}
           onStageOnly={async () => {

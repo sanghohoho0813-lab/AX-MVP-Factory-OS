@@ -16,6 +16,7 @@ import {
   type ClientOpsRecord,
   type SalesInfo,
   type SalesMeetingNote,
+  type SalesOfferLine,
   type SalesProposal,
   type SalesStage,
   type SalesStageEvent,
@@ -60,9 +61,20 @@ const strList = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is
 /** 미팅 기록은 이만큼만 남긴다 */
 const MEETING_LIMIT = 30
 
+/** D-1012 제안서 한 장의 항목 — 이름이 있는 줄만(없던 기록 모양은 그대로) */
+function normalizeOfferLines(v: unknown): SalesOfferLine[] {
+  if (!Array.isArray(v)) return []
+  return v
+    .filter((x): x is Record<string, unknown> => !!x && typeof x === 'object' && str((x as Record<string, unknown>).name).trim() !== '')
+    .map((x) => ({ name: str(x.name).trim(), scope: str(x.scope).trim(), fee: typeof x.fee === 'number' && Number.isFinite(x.fee) && x.fee > 0 ? x.fee : null }))
+    .slice(0, 12)
+}
+
 function normalizeProposal(p: Record<string, unknown>): SalesProposal {
   const n = (v: unknown, d: number) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : d)
   const m = p.monthly && typeof p.monthly === 'object' ? (p.monthly as Record<string, unknown>) : null
+  const lines = normalizeOfferLines(p.lines)
+  const heard = strList(p.heard)
   return {
     packages: [...new Set(strList(p.packages))],
     feeManwon: n(p.feeManwon, 0),
@@ -71,6 +83,9 @@ function normalizeProposal(p: Record<string, unknown>): SalesProposal {
     monthly: m && n(m.premium, 0) > 0
       ? { premium: n(m.premium, 0), months: n(m.months, 84) || 84, rate: n(m.rate, 100), netIncome: typeof m.netIncome === 'number' && m.netIncome > 0 ? m.netIncome : null }
       : null,
+    ...(lines.length ? { lines } : {}),
+    ...(str(p.terms).trim() ? { terms: str(p.terms).trim() } : {}),
+    ...(heard.length ? { heard } : {}),
   }
 }
 

@@ -6,7 +6,7 @@
  *  - '계약 완료' 로 넘기면 영업 단계 · 계약 단계가 바뀌고, 고른 상품마다 수금 항목(계약금)이 생긴다.
  */
 
-import type { ClientOpsRecord, FeeItem, SalesProposal } from '../types/clientOps'
+import type { ClientOpsRecord, FeeItem } from '../types/clientOps'
 import { emptySales } from '../types/clientOps'
 import { localDateOf } from '../lib/appClock'
 import { withActivity } from './clientOpsActivity'
@@ -86,28 +86,8 @@ export function feeSum(pkgs: SalesPackage[]): number {
   return pkgs.reduce((s, p) => s + (Number(p.fee) || 0), 0)
 }
 
-/**
- * 제안 저장 — 고른 상품 · 합계 · 상태 · 월납. 예상 수임료(원)도 합계로 맞춘다.
- * 바뀐 것이 없으면 그대로 돌려준다.
- */
-export function withProposal(
-  record: ClientOpsRecord,
-  next: Omit<SalesProposal, 'at'>,
-  at: string = new Date().toISOString(),
-): ClientOpsRecord {
-  const base = record.sales ?? emptySales(salesStageOf(record), at)
-  const prev = base.proposal
-  const proposal: SalesProposal = { ...next, packages: [...new Set(next.packages)], at: localDateOf(at) }
-  const same = prev && JSON.stringify({ ...prev, at: '' }) === JSON.stringify({ ...proposal, at: '' })
-  if (same) return record
-  const expectedFee = proposal.feeManwon > 0 ? proposal.feeManwon * 10_000 : base.expectedFee
-  // D-122: 계약한 제안을 새 상품 제안(추가 계약)이 덮으면 지난 제안으로 옮긴다 — 예전에는 처음 계약 내용이 사라졌다
-  const archive = prev && prev.status === '계약 완료' && prev.packages.join('|') !== proposal.packages.join('|')
-  const pastProposals = archive ? [prev, ...(base.pastProposals ?? [])].slice(0, 10) : base.pastProposals
-  const out = { ...record, sales: { ...base, proposal, expectedFee, ...(pastProposals ? { pastProposals } : {}) } }
-  const bits = [proposal.status, proposal.packages.length ? `${proposal.packages.length}개 · ${proposal.feeManwon.toLocaleString('ko-KR')}만원` : '', proposal.monthly ? `월납 ${proposal.monthly.premium.toLocaleString('ko-KR')}만원` : '']
-  return withActivity(out, 'sales', `제안 저장 — ${bits.filter(Boolean).join(' · ')}`, null, at)
-}
+/** 제안 저장은 proposalRecord 에(상품표를 쓰지 않는 제안서 한 장도 같은 함수로 저장한다 — D-1012) */
+export { withProposal } from './proposalRecord'
 
 /** 계약 준비 체크 켜고 끄기 */
 export function withContractPrep(record: ClientOpsRecord, item: string, on: boolean, at: string = new Date().toISOString()): ClientOpsRecord {

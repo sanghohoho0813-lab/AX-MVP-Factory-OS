@@ -17,8 +17,8 @@
 
 import { useCustomerAudience } from '../../config/customerAudience'
 import { MeetingGrantTalk } from '../../components/grants/MeetingGrantTalk'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useLocation, useSearchParams } from 'react-router-dom'
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { fromState } from '../../lib/navFrom'
 import { NEXT_QUICK_DAYS } from '../../services/clientOpsNextAction'
 import { useDraftState } from '../../lib/useSessionDraft'
@@ -44,7 +44,11 @@ import { companyKey } from '../../services/salesCretop'
 import { requestedDocsStatus, withSalesPath } from '../../services/salesJourney'
 import { listClients, saveClient } from '../../services/clientOpsService'
 import { readDraft, writeDraft } from '../../services/meetingDraft'
-import { minutesNow } from '../../services/apptDue'
+import { apptDue, apptPath, minutesNow } from '../../services/apptDue'
+import { AuthContext } from '../../auth/authContext'
+import { useViewingPilot } from '../../auth/osAccess'
+import { useOfferSheet } from '../../components/sales/useOfferSheet'
+import { offerHeard, savedOfferLine } from '../../services/offerSheet'
 import { closesByMeeting } from '../../services/apptKind'
 import { CLOSING_ROUNDS, canMoveStage, closingRoundOf, salesStageLabelOf, salesStageOf, stageReached, withClosingRound, withSalesStage } from '../../services/salesPipeline'
 import { SALES_INTERESTS } from '../../content/salesCatalog'
@@ -297,7 +301,7 @@ function ShareTextButton({ text }: { text: string }) {
   )
 }
 
-function MeetingRecorder({ record, round, today, onSave, onNextRound, onPinRound }: { record: ClientOpsRecord; round: 1 | 2 | 3; today: string; onSave: (next: ClientOpsRecord, msg: string) => Promise<boolean>; onNextRound: () => void; onPinRound: () => void }) {
+function MeetingRecorder({ record, round, today, onSave, onNextRound, onPinRound, onOffer }: { record: ClientOpsRecord; round: 1 | 2 | 3; today: string; /** D-1012 구독 계정 — 제안서 한 장 */ onOffer?: () => void; onSave: (next: ClientOpsRecord, msg: string) => Promise<boolean>; onNextRound: () => void; onPinRound: () => void }) {
   const customer = useCustomerAudience()
   const stage = salesStageOf(record)
   const target = stageAfterMeeting(round)
@@ -412,6 +416,18 @@ function MeetingRecorder({ record, round, today, onSave, onNextRound, onPinRound
           {round >= 2 && !customer && (
             <Link to={`/sales/proposal?client=${record.id}`} data-testid="wrapup-proposal" className={LINK_BUTTON.primary}>
               {round === 2 ? '제안서 · 견적 만들기' : '계약 준비 · 계약 완료로'}
+              <ChevronRight aria-hidden="true" className="size-4" />
+            </Link>
+          )}
+          {/* D-1012 구독 계정 — 상담 뒤에는 제안서 한 장, 클로징 뒤에는 계약 완료 창 */}
+          {customer && onOffer && round < 3 && (
+            <Button variant="primary" size="sm" onClick={onOffer} data-testid="wrapup-offer">
+              제안서 만들기
+            </Button>
+          )}
+          {customer && round === 3 && salesStageOf(record) !== 'contracted' && (
+            <Link to={`/ops/clients/${record.id}?contract=1`} data-testid="wrapup-contract" className={LINK_BUTTON.primary}>
+              계약 완료 창 열기
               <ChevronRight aria-hidden="true" className="size-4" />
             </Link>
           )}
@@ -581,7 +597,9 @@ function MeetingRecorder({ record, round, today, onSave, onNextRound, onPinRound
 
 function MeetingContent({ workspaceId }: { workspaceId: string | null }) {
   const location = useLocation()
+  const navigate = useNavigate()
   const { showToast } = useToast()
+  const userId = useContext(AuthContext)?.session?.user.id ?? null
   const today = todayLocalDate()
   const [params, setParams] = useSearchParams()
   const [records, setRecords] = useState<ClientOpsRecord[]>([])
@@ -632,6 +650,9 @@ function MeetingContent({ workspaceId }: { workspaceId: string | null }) {
   // D-617 외부 구독 고객은 크레탑(전문 모듈 · D-562)이 닫혀 있다 — 1차 준비는 '항목만 바로 고르기' 하나
   const customer = useCustomerAudience()
   const prepMode = customer ? 'direct' : savedPrepMode
+  // D-1012 구독 계정에는 상품·제안 화면이 없다 — 제안서 한 장을 여기서 만든다
+  const canResult = useViewingPilot() === null
+  const offer = useOfferSheet({ workspaceId, userId, onSaved: (saved) => setRecords((list) => list.map((r) => (r.id === saved.id ? saved : r))) })
   const setPrepMode = (m: 'cretop' | 'direct') => {
     setPrepModeState(m)
     try {
@@ -694,7 +715,7 @@ function MeetingContent({ workspaceId }: { workspaceId: string | null }) {
     <div className="flex flex-col gap-4">
       <ScreenTitle
         title="영업 관리"
-        sub={`${today} · 미팅 준비 — 1차는 ${customer ? '물어볼 항목 고르기' : '크레탑 분석기 또는 항목 바로 고르기'}, 2차부터 앞 미팅 메모 · 이어서 물을 것`}
+        sub={`${today} · 미팅 준비 — 1차는 ${customer ? '물어볼 항목 고르기' : '크레탑 분석기 또는 항목 바로 고르기'}, 2차부터 앞 미팅 메모 · ${customer ? '제안서' : '이어서 물을 것'}`}
       />
       <SalesTabs />
 
@@ -753,12 +774,21 @@ function MeetingContent({ workspaceId }: { workspaceId: string | null }) {
                   {theme && <span className="t-sub text-slate-500">미팅 테마 · {theme.label}</span>}
                 </div>
                 {/* D-508 이 업체 맞춤 추천 판정 그대로 만든 말하기 대본(미팅 순서 · 제안마다 '고객에게 이렇게 말하세요') */}
+                {customer ? (
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <Button variant="secondary" onClick={() => offer.open(record)} data-testid="meeting-offer" data-guide="fn-offer-sheet">
+                      <FileText aria-hidden="true" className="size-4" /> {savedOfferLine(record) ? '제안서 보기' : '제안서 만들기'}
+                    </Button>
+                    {savedOfferLine(record) && <span className="t-sub min-w-0 break-keep text-slate-600">{savedOfferLine(record)}</span>}
+                  </div>
+                ) : (
                 <Link to={`/ops/clients/${record.id}?tab=smart&talk=1`} state={fromState(location)} data-testid="meeting-talk" className="tap t-sub inline-flex min-h-10 items-center gap-1.5 self-start rounded-(--radius-control) border border-slate-200 bg-white px-3 font-semibold text-slate-800 hover:border-brand-400">
                   <MessageCircle aria-hidden="true" className="size-4" /> 판정 그대로 말하기 대본 — 미팅 순서 · 고객에게 이렇게 말하세요
                 </Link>
+                )}
                 <div className="border-t border-slate-100 pt-2.5">
                   {/* D-218: 업체를 바꾸면 새로 — 예전엔 열어 둔 고치기 창이 앞 업체의 글 · 날짜를 다음 업체로 가져갔다 */}
-                  <NextStepEditor key={record.id} record={record} today={today} onSave={(n, m) => persist(n, m)} />
+                  <NextStepEditor key={record.id} record={record} today={today} onSave={(n, m) => persist(n, m)} onResult={canResult && apptDue(record.nextActionDueDate, record.nextAction, today, minutesNow(new Date())) ? () => navigate(apptPath(record.id)) : undefined} />
                 </div>
               </section>
 
@@ -886,7 +916,7 @@ function MeetingContent({ workspaceId }: { workspaceId: string | null }) {
                 </>
               )}
 
-              {(round === 2 || round === 3) && <LaterRoundPlan record={record} item={item} round={round} onGoFirst={() => setRound(1)} />}
+              {(round === 2 || round === 3) && <LaterRoundPlan record={record} item={item} round={round} onGoFirst={() => setRound(1)} onOffer={customer ? () => offer.open(record) : undefined} />}
 
               {round !== 0 && !ahead && <MeetingRecorder
                   key={`${record.id}-${round}`}
@@ -896,6 +926,7 @@ function MeetingContent({ workspaceId }: { workspaceId: string | null }) {
                   onSave={persist}
                   // D-125: 저장하면 마무리 카드(카톡 · 전화 · 다음 약속) — 다음 차수로는 누를 때 간다
                   onNextRound={() => setRound((round + 1) as Round)}
+                  onOffer={customer ? () => offer.open(record) : undefined}
                   onPinRound={() => {
                     if (params.get('round') === null) setPin({ id: record.id, round })
                   }}
@@ -925,6 +956,7 @@ function MeetingContent({ workspaceId }: { workspaceId: string | null }) {
           )}
         </>
       )}
+      {offer.sheet}
     </div>
   )
 }
@@ -1036,7 +1068,7 @@ function FirstMeetingScript({ item }: { item: EngineItem }) {
  * 2차 · 3차 — 운영 OS 흐름(D-121): 크레탑 전략에서 이어서 물을 것 → 이번 차수 핵심 대본 → 제안 · 계약으로.
  * 원본 대본의 나머지(진행 순서 · 거절과 답 · 수임료 · 전략)는 '더 보기' 로 접는다.
  */
-function LaterRoundPlan({ record, item, round, onGoFirst }: { record: ClientOpsRecord; item: EngineItem; round: 2 | 3; onGoFirst: () => void }) {
+function LaterRoundPlan({ record, item, round, onGoFirst, onOffer }: { record: ClientOpsRecord; item: EngineItem; round: 2 | 3; onGoFirst: () => void; /** D-1012 구독 계정 — 제안서 한 장 */ onOffer?: () => void }) {
   // D-617 외부 구독 고객 — 상품·제안(제안서 · 견적 · 계약 준비) 바로 가기 칸 없음
   const customer = useCustomerAudience()
   const proposal = record.sales?.proposal ?? null
@@ -1050,6 +1082,35 @@ function LaterRoundPlan({ record, item, round, onGoFirst }: { record: ClientOpsR
       </HintTip>
       <CretopFollowUp record={record} round={round} onGoFirst={onGoFirst} />
     </section>
+  )
+  // D-1012 구독 계정에는 크레탑 전략 · 상품·제안 화면이 없다 — 들은 말 → 제안서 한 장 → 계약 완료 창으로 잇는다
+  const said = customer ? offerHeard(record).said : []
+  const saidRow = said.length > 0 && (
+    <p data-testid="meeting-said" className="t-sub rounded-(--radius-control) border border-slate-200 bg-white px-3.5 py-3 break-keep text-slate-700">
+      <b className="text-slate-900">상담 때 말씀하신 것</b> · {said.join(' · ')}
+    </p>
+  )
+  const offerLine = customer ? savedOfferLine(record) : ''
+  const cardClass = 'flex min-h-10 w-full items-center gap-2.5 rounded-(--radius-control) border border-slate-200 bg-white px-3.5 py-3 text-left hover:bg-slate-50'
+  const offerCard = onOffer && (
+    <button type="button" onClick={onOffer} data-testid="meeting-offer-card" data-guide="fn-offer-sheet" className={cardClass}>
+      <FileText aria-hidden="true" className="size-5 shrink-0 text-brand-600" />
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="t-sub font-bold text-slate-900">제안서 한 장</span>
+        <span className="t-meta break-keep text-slate-500">{offerLine || '아직 없어요 — 2차 미팅 전에 만들어 두세요'}</span>
+      </span>
+      <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-slate-400" />
+    </button>
+  )
+  const contractCard = customer && salesStageOf(record) !== 'contracted' && (
+    <Link to={`/ops/clients/${record.id}?contract=1`} data-testid="meeting-contract-card" className={cardClass}>
+      <Check aria-hidden="true" className="size-5 shrink-0 text-brand-600" />
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="t-sub font-bold text-slate-900">계약 완료 창</span>
+        <span className="t-meta break-keep text-slate-500">{offerLine ? '제안서의 항목 · 금액으로 채워져 열려요' : '하기로 하셨으면 계약일 · 금액을 적어요'}</span>
+      </span>
+      <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-slate-400" />
+    </Link>
   )
   const nextLink = (
     <Link
@@ -1077,14 +1138,15 @@ function LaterRoundPlan({ record, item, round, onGoFirst }: { record: ClientOpsR
     const p = buildMeetingPlan(item, 'm2')
     return (
       <>
-        {followUp}
+        {!customer && followUp}
         {prevNotes}
+        {saidRow}
         <div data-testid="meeting-plan" className="flex flex-col gap-3">
           <ScriptBlock title="핵심 이슈 3가지">
             <NumberedList items={p.topIssues.map((t) => t.replace(/^\d+\.\s*/, ''))} />
           </ScriptBlock>
           {SALES_SIMPLE.showScripts && <ScriptBlock title="마무리 말" text={p.close} copy />}
-          {!customer && nextLink}
+          {customer ? offerCard : nextLink}
           <Disclosure title={SALES_SIMPLE.showScripts ? '더 보기 — 목표 · 진행 순서 · 거절과 답 · 받을 자료 · 수임료' : '더 보기 — 목표 · 받을 자료 · 수임료'}>
             <div className="flex flex-col gap-3">
               <ScriptBlock title="목표" text={p.goal} />
@@ -1107,13 +1169,14 @@ function LaterRoundPlan({ record, item, round, onGoFirst }: { record: ClientOpsR
   const p = buildMeetingPlan(item, 'm3')
   return (
     <>
-      {followUp}
+      {!customer && followUp}
       {prevNotes}
+      {saidRow}
       <div data-testid="meeting-plan" className="flex flex-col gap-3">
         {SALES_SIMPLE.showScripts && <ScriptBlock title="1차 계약 제안" text={p.proposal} copy />}
         {SALES_SIMPLE.showScripts && <ScriptBlock title="가격 이야기" text={p.priceTalk} copy />}
         {SALES_SIMPLE.showScripts && <ScriptBlock title="'생각해 볼게요' 에 대한 답" text={p.holdTalk} copy />}
-        {!customer && nextLink}
+        {customer ? <>{contractCard}{offerCard}</> : nextLink}
         <Disclosure title="더 보기 — 목표 · 전략">
           <div className="flex flex-col gap-3">
             <ScriptBlock title="목표" text={p.goal} />

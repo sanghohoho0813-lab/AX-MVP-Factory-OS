@@ -8,12 +8,14 @@ import { Link } from 'react-router-dom'
 import { ArrowRight, ChevronDown } from 'lucide-react'
 import { useIsPilot } from '../../auth/osAccess'
 import { usePilotMarketingScreens } from '../../config/pilotMarketing'
+import { useCustomerAudience } from '../../config/customerAudience'
 import { whatsNewDateLabel, whatsNewFor } from '../../content/whatsNew'
 
 export function WhatsNew({ testId = 'whats-new' }: { testId?: string }) {
   const pilot = useIsPilot()
   const pilotMarketing = usePilotMarketingScreens()
-  const items = whatsNewFor({ marketingOpen: !pilot || pilotMarketing })
+  const customer = useCustomerAudience()
+  const items = whatsNewFor({ marketingOpen: !pilot || pilotMarketing, basic: customer })
   if (items.length === 0) return null
   return (
     <details className="group rounded-(--radius-panel) border border-slate-200 bg-white" data-testid={testId}>
