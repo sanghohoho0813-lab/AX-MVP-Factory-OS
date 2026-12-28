@@ -317,7 +317,9 @@ async function helper() {
   await go('/assistant')
   await page.getByTestId('as-input').fill('우일산업 방문 다녀왔어')
   await page.getByTestId('as-input').press('Enter')
-  await settle(900)
+  // 창 조각은 따로 받는다 — 정해진 시간이 아니라 뜰 때까지(8초) 기다린다
+  await sheet.waitFor({ timeout: 8000 }).catch(() => {})
+  await settle(300)
   check('N1 AI 비서에서 말해도 그 업체 결과 창(AI 로 보내지 않는다)', page.url().includes('cli_wooil') && (await sheet.isVisible().catch(() => false)), page.url())
   await page.keyboard.press('Escape')
   await settle(200)
