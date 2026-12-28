@@ -114,6 +114,16 @@ const saved = withOfferSheet(heardRec, input, AT)
   // 상품표로 만든 제안(대표 · 팀장)은 예전 그대로 — 되돌렸다 다시 계약해도 같은 돈 한 줄
   const own = { ...base, status: 'waiting', fees: [{ id: 'f9', serviceKey: null, kind: 'deposit', label: '계약금', amount: 3_000_000, agentFee: null, agentName: '', agentPaidAt: null, dueDate: '', receivedAt: null, note: '계약 완료에서' }], sales: { ...base.sales!, expectedFee: 3_000_000, proposal: { packages: ['정관정비', '벤처'], feeManwon: 300, status: '견적 전달', monthly: null, at: TODAY }, pastProposals: [{ packages: ['정관정비'], feeManwon: 300, status: '계약 완료', monthly: null, at: TODAY }] } } as ClientOpsRecord
   check('C14 대표 · 팀장의 상품표 제안은 예전 그대로(되돌렸다 다시 계약 — 한 줄)', [own, { ...own, status: 'active' } as ClientOpsRecord].every((r) => withContractClose(r, contractCloseDraft(r, { today: TODAY }), AT).fees.length === 1))
+  check('C15 되돌린 계약을 금액만 바꿔 다시 — 앞서 넣은 받을 돈이 남아 있다고 알린다', (() => {
+    const r = withOfferSheet(undone, { heard: [], terms: '', lines: [{ name: '고용지원금', scope: '', fee: 500 }] }, '2027-02-01T03:00:00.000Z')
+    return !!contractCloseDraft(r, { today: '2027-02-01' }).notes?.[0]?.includes('고용지원금 1,500,000원')
+  })())
+  // 제안서 한 장이 생기기 전에 계약한 업체(지난 계약 제안 0) · 끝난 업체의 추가 계약
+  const old = normalizeClientOps({ ...base, status: 'completed', contract: { ...base.contract, signedAt: '2025-01-10' } } as ClientOpsRecord)
+  const oldAdd = withOfferSheet(old, { heard: [], terms: '', lines: [{ name: '연구소', scope: '', fee: 300 }] }, AT)
+  const od = contractCloseDraft(oldAdd, { today: TODAY })
+  const closed = withContractClose(oldAdd, { ...od, termYears: 1 }, AT)
+  check('C16 예전에 계약한 업체의 추가 계약 — 받을 날은 오늘부터 · 1년이면 끝나는 날은 내년 · 계약일은 그대로 · 끝난 업체는 계약 중으로', od.dueFrom === TODAY && !!od.notes?.[0]?.includes('2025-01-10') && closed.contract.signedAt === '2025-01-10' && closed.contract.endsAt === '2027-12-27' && closed.contract.termFrom === TODAY && closed.status === 'active', [od, closed.contract, closed.status])
   // 계약 완료 창을 거치지 않고 받을 돈을 직접 적은 업체 — 같은 돈을 두 번 잡지 않는다
   const byHand = normalizeClientOps({ ...saved, status: 'active', fees: [{ id: 'f1', serviceKey: null, kind: 'deposit', label: '고용지원금', amount: 1_500_000, agentFee: null, agentName: '', agentPaidAt: null, dueDate: '', receivedAt: null, note: '' }] } as ClientOpsRecord)
   const hd = contractCloseDraft(byHand, { today: TODAY })

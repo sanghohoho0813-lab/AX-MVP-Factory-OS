@@ -55,6 +55,8 @@ interface Draft {
   typedLine?: string
   /** 이 글을 쓰기 시작할 때 저장돼 있던 제안 — 그 사이 다른 기기에서 저장했으면 저장된 것부터 보인다 */
   base?: string
+  /** 저장된 것을 먼저 보이는 동안 따로 둔 '쓰다 만 글' — 열거나 지울 때까지 남는다 */
+  older?: Draft
 }
 type Step = 1 | 2 | 3 | 4
 
@@ -245,7 +247,7 @@ export function OfferSheet({
     const fresh: Draft = saved
       ? { heard: saved.heard ?? [], terms: saved.terms ?? '', lines: (saved.lines ?? []).map((l) => ({ name: l.name, scope: l.scope, fee: l.fee ? String(l.fee) : '' })) }
       : { heard: heardBase.said, terms: '', lines: [] }
-    return { draft: fits ? kept : fresh, stale: fits ? null : kept }
+    return { draft: fits ? kept : fresh, stale: fits ? (kept.older ?? null) : kept }
   })
   const [d, setDraft] = useState<Draft>(first.draft)
   // 이 기기에 쓰던 글이 있는데 그 뒤 저장 · 계약이 있었다 — 저장된 것을 먼저 보이고 쓰던 글은 누르면
@@ -270,11 +272,26 @@ export function OfferSheet({
   const set = (patch: Partial<Draft>) => {
     const next = { ...d, ...patch, base: savedJson }
     setDraft(next)
-    writeDraft(record.id, next)
+    writeDraft(record.id, { ...next, older: stale ?? undefined })
+  }
+  /** 쓰다 만 글 열기 — 지금 고치던 글이 있으면 자리를 바꿔 둘 다 남긴다 */
+  const openStale = () => {
+    if (!stale) return
+    const { older: _, ...old } = stale
+    const next = { ...old, base: savedJson }
+    const mine = isSaved || d === first.draft ? null : d
+    setStale(mine)
+    setDraft(next)
+    writeDraft(record.id, { ...next, older: mine ?? undefined })
+    setStep(1)
+  }
+  const dropStale = () => {
+    setStale(null)
+    writeDraft(record.id, isSaved && !typed ? null : { ...d, base: savedJson, older: undefined })
   }
   // 저장된 것과 같아지면 이 탭에 남긴 것은 지운다(다음에 열면 저장된 것부터)
   useEffect(() => {
-    if (isSaved && !typed && !stale) writeDraft(record.id, null)
+    if (isSaved && !typed) writeDraft(record.id, stale)
   }, [isSaved, typed, stale, record.id])
 
   const chips = useMemo(() => offerChips(record, records, SERVICES.map((s) => (isCustomServiceKey(s.key) ? s.label : s.shortLabel))), [record, records])
@@ -333,7 +350,7 @@ export function OfferSheet({
     setBusy(true)
     try {
       if (await onSave(inputOf(d))) {
-        writeDraft(record.id, null)
+        writeDraft(record.id, stale)
         show()
       }
     } finally {
@@ -414,19 +431,22 @@ export function OfferSheet({
             {STEP_TITLE[step]}
           </p>
 
+          {/* 저장하는 동안은 못 고친다 — 고친 글이 종이에만 나가고 기록에는 안 남는 일이 없게 */}
+          <fieldset disabled={busy} className="flex min-w-0 flex-col gap-3">
+
           {stale && (
             <p className="t-sub break-keep text-slate-600" data-testid="offer-stale">
               이 기기에 쓰다 만 글이 있어요 — 그 뒤에 {saved ? '저장된 제안서를 보이고 있어요.' : '계약이나 저장이 있었어요.'}{' '}
               <button
                 type="button"
                 className="tap min-h-10 font-semibold text-brand-700 hover:underline"
-                onClick={() => {
-                  set(stale)
-                  setStale(null)
-                  setStep(1)
-                }}
+                onClick={openStale}
               >
                 쓰던 글 열기
+              </button>
+              {' · '}
+              <button type="button" className="tap min-h-10 font-semibold text-slate-600 hover:underline" onClick={dropStale}>
+                지우기
               </button>
             </p>
           )}
@@ -483,7 +503,7 @@ export function OfferSheet({
                         <X aria-hidden="true" className="size-4" />
                       </button>
                     </span>
-                    <input value={l.scope} maxLength={OFFER_SCOPE_MAX} aria-label={`${l.name} 어디까지 해 드리는지`} placeholder="어디까지 해 드리는지 한 줄(선택)" onChange={(e) => patchLine(i, { scope: e.target.value, past: false })} className={inputClass} data-testid="offer-scope" />
+                    <input value={l.scope} maxLength={OFFER_SCOPE_MAX} aria-label={`${l.name} 어디까지 해 드리는지`} placeholder="어디까지 해 드리는지 한 줄(선택)" onChange={(e) => patchLine(i, { scope: e.target.value, past: l.fee ? l.past : false })} className={inputClass} data-testid="offer-scope" />
                     <span className="flex flex-wrap items-center gap-2">
                       <input
                         value={l.fee ? Number(l.fee).toLocaleString('ko-KR') : ''}
@@ -543,6 +563,7 @@ export function OfferSheet({
               </p>
             </>
           )}
+          </fieldset>
         </div>
       </Modal>
       {step === 4 &&

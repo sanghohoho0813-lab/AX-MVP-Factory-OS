@@ -154,10 +154,14 @@ export function contractCloseDraft(
   const kind: ContractKind | '' = record.contract.kind || kindFromPath || (monthly ? 'mixed' : '')
   const names = [...products.map((p) => p.name), ...(already.size ? [] : [...(s?.proposal?.packages ?? []), ...(s?.interests ?? [])])]
   const terms = offered.length ? (s?.proposal?.terms ?? '') : ''
-  const signedBefore = again && record.contract.signedAt && record.contract.signedAt < opts.today ? record.contract.signedAt : ''
+  const pre = contractStageOf(record.status) === 'pre'
+  const signedBefore = offered.length && !pre && record.contract.signedAt && record.contract.signedAt < opts.today ? record.contract.signedAt : ''
+  // 계약을 되돌린 업체 — 그때 넣은 받을 돈은 남아 있다(이름 · 금액이 같은 것만 저절로 건너뛴다)
+  const left = pre ? record.fees.filter((f) => f.note === '계약 완료에서') : []
   const notes = offered.length
     ? [
-        signedBefore ? `추가 계약이에요 — 계약일은 처음 계약한 날(${signedBefore}) 그대로 두었어요.` : '',
+        signedBefore ? `추가 계약이에요 — 계약일은 처음 계약한 날(${signedBefore}) 그대로 두었고, 받을 돈은 있던 것에 더해져요.` : '',
+        left.length ? `앞서 계약할 때 넣은 받을 돈이 남아 있어요 — ${left.map((f) => `${f.label}${f.amount ? ` ${f.amount.toLocaleString('ko-KR')}원` : ''}`).join(' · ')}. 겹치면 저장한 뒤 수금 탭에서 빼세요.` : '',
         skipped.length ? `이미 받을 돈에 있어 뺐어요 — ${skipped.join(' · ')}` : '',
         terms ? `제안서 비용 조건 — ${terms}${/절반|나눠|나누|분할|잔금|중도금/.test(terms) ? '. 받을 날이 다른 돈은 줄을 나누고, 저장한 뒤 수금 탭에서 날을 고치세요.' : ''}` : '',
       ].filter(Boolean)
@@ -189,6 +193,8 @@ export function withContractClose(record: ClientOpsRecord, d: ContractCloseDraft
   // D-213: 이미 계약한 업체인지(추가 계약) — 단계를 옮기기 전에 본다
   const wasSigned = contractStageOf(record.status) !== 'pre' && /^\d{4}-\d{2}-\d{2}$/.test(record.contract.signedAt ?? '')
   let next = withSalesStage(record, 'contracted', at)
+  // D-1012 끝난 업체에 새 제안서로 다시 계약했으면 계약 중으로 — '끝남' 이면 새로 받을 돈이 확인할 것에 안 뜬다
+  if (next.status === 'completed' && record.sales?.proposal?.lines?.length && record.sales.proposal.status !== '계약 완료') next = { ...next, status: 'active' }
   const signedAt = /^\d{4}-\d{2}-\d{2}$/.test(d.signedAt) ? d.signedAt : localDateOf(at)
 
   // 수금 항목
@@ -244,7 +250,8 @@ export function withContractClose(record: ClientOpsRecord, d: ContractCloseDraft
     cashAmount: wantsCash ? (wasSigned && addedSum > 0 ? (next.contract.cashAmount ?? 0) + addedSum : (next.contract.cashAmount ?? (total > 0 ? total : null))) : next.contract.cashAmount,
     policies,
     // D-684 계약 기간을 골랐을 때만 끝나는 날(고르지 않으면 있던 값 그대로 · 짐작 0)
-    ...(d.termYears && endAfterYears(signedAt, d.termYears) ? { endsAt: endAfterYears(signedAt, d.termYears) } : {}),
+    // D-1012 추가 계약이면 처음 계약일이 아니라 오늘부터 센다(지난 날이 끝나는 날이 되지 않게)
+    ...(d.termYears && endAfterYears(d.dueFrom || signedAt, d.termYears) ? { endsAt: endAfterYears(d.dueFrom || signedAt, d.termYears), ...(d.dueFrom ? { termFrom: d.dueFrom } : {}) } : {}),
   })
 
   // 업무 시작
