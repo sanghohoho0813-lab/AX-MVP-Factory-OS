@@ -95,8 +95,8 @@ export function ContractCloseSheet({
         </div>
         <div className="-mt-2 flex flex-wrap gap-1.5">
           {[7, 14, 30].map((n) => (
-            <button key={n} type="button" onClick={() => setD({ ...d, dueDate: addDaysLocal(d.signedAt || d.dueDate, n) })} className={chip(false)}>
-              계약 {n}일 뒤
+            <button key={n} type="button" onClick={() => setD({ ...d, dueDate: addDaysLocal(d.dueFrom || d.signedAt || d.dueDate, n) })} className={chip(false)}>
+              {d.dueFrom ? '오늘부터' : '계약'} {n}일 뒤
             </button>
           ))}
         </div>
@@ -128,6 +128,11 @@ export function ContractCloseSheet({
 
         <fieldset className="flex flex-col gap-2">
           <legend className="t-sub font-medium text-slate-700">받을 돈 (수금 항목)</legend>
+          {(d.notes ?? []).map((n) => (
+            <p key={n} className="t-sub mt-1 break-keep text-slate-600 [overflow-wrap:anywhere]" data-testid="contract-close-note">
+              {n}
+            </p>
+          ))}
           {d.lines.map((l, i) => (
             <div key={i} className="flex flex-wrap items-end gap-2">
               <label className="t-meta min-w-0 flex-[1_1_10rem] text-slate-500">

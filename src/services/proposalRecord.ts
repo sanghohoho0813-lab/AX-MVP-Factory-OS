@@ -24,7 +24,8 @@ export function withProposal(
   if (same) return record
   const expectedFee = proposal.feeManwon > 0 ? proposal.feeManwon * 10_000 : base.expectedFee
   // D-122: 계약한 제안을 새 상품 제안(추가 계약)이 덮으면 지난 제안으로 옮긴다 — 예전에는 처음 계약 내용이 사라졌다
-  const archive = prev && prev.status === '계약 완료' && prev.packages.join('|') !== proposal.packages.join('|')
+  // D-1012 제안서 한 장은 이름이 같아도 새 제안이다 — 계약한 금액이 말없이 덮이지 않게
+  const archive = prev && prev.status === '계약 완료' && (prev.packages.join('|') !== proposal.packages.join('|') || (!!proposal.lines?.length && proposal.status !== '계약 완료'))
   const pastProposals = archive ? [prev, ...(base.pastProposals ?? [])].slice(0, 10) : base.pastProposals
   const out = { ...record, sales: { ...base, proposal, expectedFee, ...(pastProposals ? { pastProposals } : {}) } }
   const bits = [proposal.status, proposal.packages.length ? `${proposal.packages.length}개 · ${proposal.feeManwon.toLocaleString('ko-KR')}만원` : '', proposal.monthly ? `월납 ${proposal.monthly.premium.toLocaleString('ko-KR')}만원` : '']

@@ -48,6 +48,10 @@ export interface ContractCloseDraft {
   skipped?: string[]
   /** D-684 계약 기간(년) — 고르면 계약일부터 그만큼 뒤 하루 전이 끝나는 날. 0 · 없음 = 정하지 않음(있던 끝나는 날 그대로) */
   termYears?: number
+  /** D-1012 제안서에서 채웠을 때 알려 줄 것 — 뺀 항목 · 나눠 받기로 한 조건 · 추가 계약 */
+  notes?: string[]
+  /** D-1012 추가 계약이면 받을 날을 세는 첫날(오늘) — 처음 계약일에서 세면 지난 날이 된다 */
+  dueFrom?: string
 }
 
 /** 고른 상품 한 줄 — 금액은 만원 */
@@ -112,10 +116,14 @@ export function agentRateOf(records: ClientOpsRecord[], agentName: string): numb
   return Math.round(mid * 10) / 10
 }
 
-/** D-1012 계약을 끝낸 뒤 새로 만든 제안이 있나 — 있으면 이번 계약은 새 계약이다(저장하면 그 제안도 '계약 완료' 가 되어 두 번 눌러도 다시 새 계약이 되지 않는다) */
-function hasNewOffer(record: Pick<ClientOpsRecord, 'sales'>): boolean {
+/**
+ * D-1012 계약 중인 업체에 새로 만든 제안서 한 장이 있나 — 있으면 이번 계약은 새 계약이다
+ * (저장하면 그 제안도 '계약 완료' 가 되어 두 번 눌러도 다시 새 계약이 되지 않는다).
+ * 계약을 되돌려 '계약 전' 이 된 업체는 아니다 — 그때 넣은 받을 돈이 남아 있어 같은 줄을 또 넣으면 두 번 잡힌다. 상품표로 만든 제안(대표 · 팀장)은 예전 그대로.
+ */
+function hasNewOffer(record: Pick<ClientOpsRecord, 'sales' | 'status'>): boolean {
   const s = record.sales
-  return !!s?.proposal && s.proposal.status !== '계약 완료' && (s.pastProposals ?? []).some((p) => p.status === '계약 완료')
+  return !!s?.proposal?.lines?.length && s.proposal.status !== '계약 완료' && contractStageOf(record.status) !== 'pre' && (s.pastProposals ?? []).some((p) => p.status === '계약 완료')
 }
 
 /** 확인 시트에 채워 둘 값 */
@@ -145,6 +153,15 @@ export function contractCloseDraft(
   const kindFromPath = s?.path ? PATH_TO_KIND[s.path] : ''
   const kind: ContractKind | '' = record.contract.kind || kindFromPath || (monthly ? 'mixed' : '')
   const names = [...products.map((p) => p.name), ...(already.size ? [] : [...(s?.proposal?.packages ?? []), ...(s?.interests ?? [])])]
+  const terms = offered.length ? (s?.proposal?.terms ?? '') : ''
+  const signedBefore = again && record.contract.signedAt && record.contract.signedAt < opts.today ? record.contract.signedAt : ''
+  const notes = offered.length
+    ? [
+        signedBefore ? `추가 계약이에요 — 계약일은 처음 계약한 날(${signedBefore}) 그대로 두었어요.` : '',
+        skipped.length ? `이미 받을 돈에 있어 뺐어요 — ${skipped.join(' · ')}` : '',
+        terms ? `제안서 비용 조건 — ${terms}${/절반|나눠|나누|분할|잔금|중도금/.test(terms) ? '. 받을 날이 다른 돈은 줄을 나누고, 저장한 뒤 수금 탭에서 날을 고치세요.' : ''}` : '',
+      ].filter(Boolean)
+    : []
   return {
     signedAt: record.contract.signedAt || opts.today,
     dueDate: addDaysLocal(opts.today, 7),
@@ -155,6 +172,8 @@ export function contractCloseDraft(
     monthlyPremium: monthly?.premium ? monthly.premium * 10_000 : null,
     services: servicesForProducts(names).filter((k) => record.services[k]?.status === 'not_started' || record.services[k] === undefined),
     ...(skipped.length ? { skipped } : {}),
+    ...(notes.length ? { notes } : {}),
+    ...(signedBefore ? { dueFrom: opts.today } : {}),
   }
 }
 

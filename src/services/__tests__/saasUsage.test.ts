@@ -1815,8 +1815,8 @@ async function run() {
     const bad = WHATS_NEW.filter((x) => /모듈|판정|예상 금액|롱폼|썸네일|벤치마킹|캡션|해시태그|포맷|훅/.test(`${x.title} ${x.how} ${x.cta ?? ''}`) || x.title.length < 8 || x.how.length < 12 || !/^\d{4}-\d{2}-\d{2}$/.test(x.date) || (x.path !== undefined && !x.path.startsWith('/')))
     check(
       'K31 새로 생긴 것(D-593) — 열 개까지 · 최근 것이 위 · 열쇠 겹침 0 · 고객 글(모듈 · 판정 · 예상 금액 · 업계 말 0) · 갈 화면은 전부 고객에게 열린 주소 · 마케팅이 닫힌 계정에는 마케팅 줄 빠짐(닫힌 주소 0) · 날짜 "11월 11일"',
-      WHATS_NEW.length >= 5 && WHATS_NEW.length <= WHATS_NEW_MAX && new Set(ids).size === ids.length && ids.join() === sorted.join() && bad.length === 0 && closedForCustomer.length === 0 && closedNoMarketing.length === 0 &&
-        whatsNewFor({ marketingOpen: false }).every((x) => !x.marketing) && whatsNewFor({ marketingOpen: true }).length === WHATS_NEW.length && whatsNewFor({ marketingOpen: false }).length === WHATS_NEW.filter((x) => !x.marketing).length &&
+      WHATS_NEW.length >= 5 && [true, false].every((basic) => whatsNewFor({ marketingOpen: true, basic }).length <= WHATS_NEW_MAX) && WHATS_NEW.filter((x) => !x.basicOnly).length <= WHATS_NEW_MAX && new Set(ids).size === ids.length && ids.join() === sorted.join() && bad.length === 0 && closedForCustomer.length === 0 && closedNoMarketing.length === 0 &&
+        whatsNewFor({ marketingOpen: false }).every((x) => !x.marketing) && whatsNewFor({ marketingOpen: true, basic: false }).length === WHATS_NEW.filter((x) => !x.basicOnly).length && whatsNewFor({ marketingOpen: false }).length === WHATS_NEW.filter((x) => !x.marketing).length &&
         whatsNewDateLabel('2026-11-11') === '11월 11일' && whatsNewDateLabel('2026-01-05') === '1월 5일' && whatsNewDateLabel('언젠가') === '언젠가' && hasMenuGuide('fn-whats-new'),
       JSON.stringify({ n: WHATS_NEW.length, bad: bad.map((x) => x.id), closed: closedForCustomer.map((x) => x.id), closed2: closedNoMarketing.map((x) => x.id), order: ids.join() === sorted.join() }),
     )

@@ -35,7 +35,7 @@ const heardRec = withScenarioAnswer(withScenarioAnswer(withScenarioAnswer(base, 
 /* 들은 말 · 고를 이름 */
 {
   const h = offerHeard({ ...heardRec, sales: { ...heardRec.sales!, concern: '대표님이 수수료에 민감함' } })
-  check('H1 말씀하신 것 — 있다고 답한 것만(없다고 한 것은 빼고)', h.said.join() === '청년 채용 계획,가지급금 정리', h)
+  check('H1 말씀하신 것 — 있다고 답한 것만(없다고 한 것은 빼고)', h.said.join() === '청년 채용 계획,가지급금', h)
   check('H2 내가 적은 고민은 따로(켜야 들어간다)', h.mine === '대표님이 수수료에 민감함' && !h.said.includes(h.mine))
   const chips = offerChips(heardRec, [heardRec], ['정책자금 대행', '법인설립'])
   check('H3 고를 이름 — 들은 것부터 · 내 업무 · 관심사 · 같은 이름 한 번', chips[0].name === '고용지원금' && chips[1].name === '가지급금' && chips[0].heard && chips.some((c) => c.name === '정책자금 대행') && new Set(chips.map((c) => c.name)).size === chips.length, chips.map((c) => c.name))
@@ -77,6 +77,10 @@ const saved = withOfferSheet(heardRec, input, AT)
   check('S6 빈 제안은 저장하지 않는다', withOfferSheet(heardRec, { heard: ['말'], terms: '', lines: [] }, AT) === heardRec)
   check('S7 한 줄 — 이름 · 금액 · 만든 날', savedOfferLine(saved) === '고용지원금 · 가지급금 · 150만원 · 12/28 만듦', savedOfferLine(saved))
   check('S8 상품표로 저장한 예전 제안은 제안서 한 장이 아니다', savedOffer(normalizeClientOps({ ...base, sales: { ...base.sales!, proposal: { packages: ['정관정비 패키지'], feeManwon: 150, status: '견적 전달', monthly: null, at: TODAY } } } as ClientOpsRecord)) === null)
+  const other = { ...saved, id: 'other', companyName: '다움에너지', representativeName: '이서준', sales: { ...saved.sales!, proposal: { ...p, lines: [{ name: '연구소', scope: '다움에너지 공장 증설에 맞춘 설립', fee: 300 }, { name: '다움에너지 정관', scope: '', fee: 100 }] } } } as ClientOpsRecord
+  const oc = offerChips(base, [base, other], [])
+  check('S10 다른 업체 이름이 든 글은 이어 채우지 않는다(금액은 이어 채움)', oc.find((c) => c.name === '연구소')!.scope === '' && oc.find((c) => c.name === '연구소')!.fee === 300 && !oc.some((c) => c.name.includes('다움에너지')), oc.slice(0, 4))
+  check('S11 서류로 0원이 확인된 가지급금은 말씀하신 것에 넣지 않는다', !offerHeard({ ...heardRec, taxProfile: { ...(heardRec.taxProfile ?? {}), loanBalance: '0원' } } as ClientOpsRecord).said.includes('가지급금') && offerHeard({ ...heardRec, taxProfile: { ...(heardRec.taxProfile ?? {}), loanBalance: '' } } as ClientOpsRecord).said.includes('가지급금'))
   const next = offerChips(base, [base, saved], [])
   const same = next.find((c) => c.name === '고용지원금')!
   check('S9 다음 업체에서 같은 이름이면 내가 앞서 쓴 하는 일 · 금액을 이어 채운다', same.fee === 150 && same.scope === '대상 확인 · 신청 대행', same)
@@ -95,6 +99,21 @@ const saved = withOfferSheet(heardRec, input, AT)
   const twice = withContractClose(add, addDraft, '2027-02-01T03:00:00.000Z')
   check('C6 추가 계약 — 받을 돈은 따로(고용지원금 (2)) · 계약 금액은 더해짐', twice.fees.map((f) => f.label).join() === '고용지원금,가지급금,고용지원금 (2),연구소' && twice.contract.cashAmount === 8_000_000, [twice.fees.map((f) => f.label), twice.contract.cashAmount])
   check('C9 추가 계약을 두 번 눌러도 한 번', withContractClose(twice, addDraft, '2027-02-01T03:00:01.000Z').fees.length === 4)
+  // 같은 이름으로 금액만 바꾼 추가 제안 — 계약했던 금액이 덮이지 않고, 새 금액이 계약 창에
+  const more = withOfferSheet(signed, { heard: [], terms: '계약할 때 절반 · 마칠 때 절반', lines: [{ name: '고용지원금', scope: '', fee: 500 }, { name: '가지급금', scope: '', fee: 200 }] }, '2027-02-01T03:00:00.000Z')
+  const md = contractCloseDraft(more, { today: '2027-02-01' })
+  check('C10 같은 항목을 금액만 바꿔 다시 제안 — 계약했던 제안은 지난 것으로 · 계약 창에는 새 금액', more.sales!.pastProposals?.[0]?.status === '계약 완료' && md.lines.map((l) => `${l.label}${l.amount}`).join() === '고용지원금5000000,가지급금2000000', [more.sales!.pastProposals, md.lines])
+  check('C11 추가 계약 알림 — 처음 계약일 그대로 · 나눠 받기로 한 조건 · 받을 날은 오늘부터', !!md.notes?.[0]?.includes('추가 계약') && !!md.notes?.[1]?.includes('수금 탭에서') && md.dueFrom === '2027-02-01' && !contractCloseDraft(saved, { today: TODAY }).dueFrom, md)
+  const sameAgain = withOfferSheet(signed, { heard: [], terms: '', lines: [{ name: '고용지원금', scope: '', fee: 150 }, { name: '가지급금', scope: '', fee: 200 }] }, '2027-02-01T03:00:00.000Z')
+  check('C12 이듬해 같은 일 · 같은 금액으로 다시 계약해도 받을 돈이 들어간다', withContractClose(sameAgain, contractCloseDraft(sameAgain, { today: '2027-02-01' }), '2027-02-01T03:00:00.000Z').fees.length === 4)
+  // 계약을 되돌려 '계약 전' 이 된 뒤 고쳐서 다시 계약 — 남아 있는 받을 돈을 또 넣지 않는다
+  const undone = { ...signed, status: 'waiting' } as ClientOpsRecord
+  const redo = withOfferSheet(undone, { heard: [], terms: '', lines: [{ name: '고용지원금', scope: '', fee: 150 }, { name: '가지급금', scope: '', fee: 200 }, { name: '취업규칙', scope: '', fee: 100 }] }, '2027-02-01T03:00:00.000Z')
+  const redone = withContractClose(redo, contractCloseDraft(redo, { today: '2027-02-01' }), '2027-02-01T03:00:00.000Z')
+  check('C13 계약을 되돌렸다 고쳐 다시 계약 — 같은 돈을 두 번 잡지 않는다', redone.fees.map((f) => f.label).join() === '고용지원금,가지급금,취업규칙', redone.fees.map((f) => f.label))
+  // 상품표로 만든 제안(대표 · 팀장)은 예전 그대로 — 되돌렸다 다시 계약해도 같은 돈 한 줄
+  const own = { ...base, status: 'waiting', fees: [{ id: 'f9', serviceKey: null, kind: 'deposit', label: '계약금', amount: 3_000_000, agentFee: null, agentName: '', agentPaidAt: null, dueDate: '', receivedAt: null, note: '계약 완료에서' }], sales: { ...base.sales!, expectedFee: 3_000_000, proposal: { packages: ['정관정비', '벤처'], feeManwon: 300, status: '견적 전달', monthly: null, at: TODAY }, pastProposals: [{ packages: ['정관정비'], feeManwon: 300, status: '계약 완료', monthly: null, at: TODAY }] } } as ClientOpsRecord
+  check('C14 대표 · 팀장의 상품표 제안은 예전 그대로(되돌렸다 다시 계약 — 한 줄)', [own, { ...own, status: 'active' } as ClientOpsRecord].every((r) => withContractClose(r, contractCloseDraft(r, { today: TODAY }), AT).fees.length === 1))
   // 계약 완료 창을 거치지 않고 받을 돈을 직접 적은 업체 — 같은 돈을 두 번 잡지 않는다
   const byHand = normalizeClientOps({ ...saved, status: 'active', fees: [{ id: 'f1', serviceKey: null, kind: 'deposit', label: '고용지원금', amount: 1_500_000, agentFee: null, agentName: '', agentPaidAt: null, dueDate: '', receivedAt: null, note: '' }] } as ClientOpsRecord)
   const hd = contractCloseDraft(byHand, { today: TODAY })

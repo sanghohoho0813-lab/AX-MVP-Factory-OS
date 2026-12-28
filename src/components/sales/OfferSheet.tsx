@@ -43,13 +43,18 @@ interface DraftLine {
   name: string
   scope: string
   fee: string
-  /** 앞서 내가 쓴 금액을 이어 채운 줄 — 맞는지 보라고 알린다 */
+  /** 앞서 내가 쓴 글 · 금액을 이어 채운 줄 — 맞는지 보라고 알린다 */
   past?: boolean
 }
 interface Draft {
   heard: string[]
   lines: DraftLine[]
   terms: string
+  /** 직접 적기 칸에 적고 아직 [넣기] 를 안 누른 글 — 창을 닫아도 남고 [다음] 이면 들어간다 */
+  typedHeard?: string
+  typedLine?: string
+  /** 이 글을 쓰기 시작할 때 저장돼 있던 제안 — 그 사이 다른 기기에서 저장했으면 저장된 것부터 보인다 */
+  base?: string
 }
 type Step = 1 | 2 | 3 | 4
 
@@ -93,13 +98,10 @@ function Chip({ on, onClick, children, testId }: { on: boolean; onClick: () => v
   )
 }
 
-/** 직접 적어 넣기 — Enter 로도 */
-function AddRow({ label, placeholder, max, onAdd, testId }: { label: string; placeholder: string; max: number; onAdd: (text: string) => void; testId: string }) {
-  const [text, setText] = useState('')
+/** 직접 적어 넣기 — Enter 로도. 적은 글은 창이 들고 있다(못 넣으면 글이 남는다) */
+function AddRow({ label, placeholder, max, text, onText, onAdd, testId }: { label: string; placeholder: string; max: number; text: string; onText: (text: string) => void; onAdd: () => void; testId: string }) {
   const add = () => {
-    if (!text.trim()) return
-    onAdd(text.trim())
-    setText('')
+    if (text.trim()) onAdd()
   }
   return (
     <div className="flex items-center gap-2">
@@ -108,7 +110,7 @@ function AddRow({ label, placeholder, max, onAdd, testId }: { label: string; pla
         maxLength={max}
         aria-label={label}
         placeholder={placeholder}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => onText(e.target.value)}
         onKeyDown={(e) => {
           if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
           e.preventDefault()
@@ -237,15 +239,21 @@ export function OfferSheet({
   const [heardBase] = useState(() => offerHeard(record))
   const saved = savedOffer(record)
   const savedJson = saved ? JSON.stringify(cleanOffer({ heard: saved.heard ?? [], lines: saved.lines ?? [], terms: saved.terms ?? '' })) : ''
-  const [d, setDraft] = useState<Draft>(() => {
+  const [first] = useState(() => {
     const kept = readDraft(record.id)
-    if (kept) return kept
-    if (saved) return { heard: saved.heard ?? [], terms: saved.terms ?? '', lines: (saved.lines ?? []).map((l) => ({ name: l.name, scope: l.scope, fee: l.fee ? String(l.fee) : '' })) }
-    return { heard: heardBase.said, terms: '', lines: [] }
+    const fits = !!kept && (kept.base ?? '') === savedJson
+    const fresh: Draft = saved
+      ? { heard: saved.heard ?? [], terms: saved.terms ?? '', lines: (saved.lines ?? []).map((l) => ({ name: l.name, scope: l.scope, fee: l.fee ? String(l.fee) : '' })) }
+      : { heard: heardBase.said, terms: '', lines: [] }
+    return { draft: fits ? kept : fresh, stale: fits ? null : kept }
   })
+  const [d, setDraft] = useState<Draft>(first.draft)
+  // 이 기기에 쓰던 글이 있는데 그 뒤 저장 · 계약이 있었다 — 저장된 것을 먼저 보이고 쓰던 글은 누르면
+  const [stale, setStale] = useState<Draft | null>(first.stale)
   const clean = useMemo(() => cleanOffer(inputOf(d)), [d])
   const isSaved = savedJson !== '' && JSON.stringify(clean) === savedJson
-  const [step, setStep] = useState<Step>(() => (isSaved ? 4 : 1))
+  const typed = !!(d.typedHeard?.trim() || d.typedLine?.trim())
+  const [step, setStep] = useState<Step>(() => (isSaved && !typed ? 4 : 1))
   const [busy, setBusy] = useState(false)
   // [저장하고 보기] 자리에 [카톡 글] · [인쇄] 가 온다 — 두 번 누른 것이 복사 · 인쇄로 이어지지 않게 반 초 꺼 둔다
   const [settling, setSettling] = useState(false)
@@ -260,23 +268,47 @@ export function OfferSheet({
   }, [settling])
   const [more, setMore] = useState(false)
   const set = (patch: Partial<Draft>) => {
-    const next = { ...d, ...patch }
+    const next = { ...d, ...patch, base: savedJson }
     setDraft(next)
     writeDraft(record.id, next)
   }
   // 저장된 것과 같아지면 이 탭에 남긴 것은 지운다(다음에 열면 저장된 것부터)
   useEffect(() => {
-    if (isSaved) writeDraft(record.id, null)
-  }, [isSaved, record.id])
+    if (isSaved && !typed && !stale) writeDraft(record.id, null)
+  }, [isSaved, typed, stale, record.id])
 
   const chips = useMemo(() => offerChips(record, records, SERVICES.map((s) => (isCustomServiceKey(s.key) ? s.label : s.shortLabel))), [record, records])
   const nameKey = (n: string) => n.replace(/\s+/g, '')
   const has = (name: string) => d.lines.some((l) => nameKey(l.name) === nameKey(name))
+  const newLine = (name: string): DraftLine => {
+    const was = chips.find((c) => nameKey(c.name) === nameKey(name))
+    return { name, scope: was?.scope ?? '', fee: was?.fee ? String(was.fee) : '', ...(was?.fee || was?.scope ? { past: true } : {}) }
+  }
   const toggleLine = (name: string) => {
     if (has(name)) return set({ lines: d.lines.filter((l) => nameKey(l.name) !== nameKey(name)) })
     if (d.lines.length >= OFFER_LINES_MAX) return toast(`한 장에는 ${OFFER_LINES_MAX}가지까지 담아요`)
-    const was = chips.find((c) => nameKey(c.name) === nameKey(name))
-    set({ lines: [...d.lines, { name, scope: was?.scope ?? '', fee: was?.fee ? String(was.fee) : '', ...(was?.fee ? { past: true } : {}) }] })
+    set({ lines: [...d.lines, newLine(name)] })
+  }
+  /** 직접 적기 칸의 글을 넣는다 — 자리가 없으면 글을 남기고 false */
+  const addTyped = (kind: 'typedHeard' | 'typedLine', then?: Step): boolean => {
+    const text = (d[kind] ?? '').trim()
+    if (kind === 'typedHeard') {
+      const dup = d.heard.includes(text)
+      if (text && !dup && d.heard.length >= OFFER_HEARD_MAX) {
+        toast(`말씀하신 것은 ${OFFER_HEARD_MAX}가지까지 담아요`)
+        return false
+      }
+      if (text) set({ typedHeard: '', heard: dup ? d.heard : [...d.heard, text] })
+    } else {
+      const dup = has(text)
+      if (text && !dup && d.lines.length >= OFFER_LINES_MAX) {
+        toast(`한 장에는 ${OFFER_LINES_MAX}가지까지 담아요`)
+        return false
+      }
+      if (text) set({ typedLine: '', lines: dup ? d.lines : [...d.lines, newLine(text)] })
+    }
+    if (then) setStep(then)
+    return true
   }
   const patchLine = (i: number, patch: Partial<DraftLine>) => set({ lines: d.lines.map((l, n) => (n === i ? { ...l, ...patch } : l)) })
   const toggleHeard = (h: string) => {
@@ -292,6 +324,8 @@ export function OfferSheet({
   const heardChips = [...new Set([...heardBase.said, ...(heardBase.mine ? [heardBase.mine] : []), ...d.heard])]
   // 고른 것은 목록 앞쪽에 없어도 늘 보이게
   const shownChips = [...chips.filter((c, i) => more || i < CHIPS_FIRST || has(c.name)).map((c) => c.name), ...d.lines.map((l) => l.name).filter((n) => !chips.some((c) => nameKey(c.name) === nameKey(n)))]
+
+  const noLine = step === 2 && d.lines.length === 0 && !d.typedLine?.trim()
 
   const saveAndShow = async () => {
     if (busy) return
@@ -362,8 +396,8 @@ export function OfferSheet({
                 </Button>
               )}
               {step < 3 ? (
-                <Button variant="primary" onClick={() => setStep((step + 1) as Step)} disabled={step === 2 && d.lines.length === 0} data-testid="offer-next">
-                  {step === 2 && d.lines.length === 0 ? '해 드릴 일을 고르세요' : '다음'}
+                <Button variant="primary" onClick={() => addTyped(step === 1 ? 'typedHeard' : 'typedLine', (step + 1) as Step)} disabled={noLine} data-testid="offer-next">
+                  {noLine ? '해 드릴 일을 고르세요' : '다음'}
                 </Button>
               ) : (
                 <Button variant="primary" onClick={() => void saveAndShow()} disabled={busy || clean.lines.length === 0} data-testid="offer-save">
@@ -380,6 +414,23 @@ export function OfferSheet({
             {STEP_TITLE[step]}
           </p>
 
+          {stale && (
+            <p className="t-sub break-keep text-slate-600" data-testid="offer-stale">
+              이 기기에 쓰다 만 글이 있어요 — 그 뒤에 {saved ? '저장된 제안서를 보이고 있어요.' : '계약이나 저장이 있었어요.'}{' '}
+              <button
+                type="button"
+                className="tap min-h-10 font-semibold text-brand-700 hover:underline"
+                onClick={() => {
+                  set(stale)
+                  setStale(null)
+                  setStep(1)
+                }}
+              >
+                쓰던 글 열기
+              </button>
+            </p>
+          )}
+
           {step === 1 && (
             <>
               <p className="t-sub break-keep text-slate-600">{heardChips.length ? '제안서 맨 위에 넣을 것만 남기세요.' : '상담 때 들은 고민을 적으면 제안서 맨 위에 들어가요. 없으면 다음으로.'}</p>
@@ -392,7 +443,7 @@ export function OfferSheet({
                   ))}
                 </div>
               )}
-              <AddRow label="말씀하신 것 직접 적기" placeholder="예: 운영자금이 필요하심" max={OFFER_SCOPE_MAX} onAdd={(t) => !d.heard.includes(t) && toggleHeard(t)} testId="offer-heard-input" />
+              <AddRow label="말씀하신 것 직접 적기" placeholder="예: 운영자금이 필요하심" max={OFFER_SCOPE_MAX} text={d.typedHeard ?? ''} onText={(t) => set({ typedHeard: t })} onAdd={() => addTyped('typedHeard')} testId="offer-heard-input" />
               {memo && (
                 <p className="t-meta line-clamp-4 break-keep text-slate-500 [overflow-wrap:anywhere]" data-testid="offer-memo">
                   지난 미팅 메모(제안서에는 안 들어가요) — {memo}
@@ -416,7 +467,7 @@ export function OfferSheet({
                   </button>
                 )}
               </div>
-              <AddRow label="해 드릴 일 직접 적기" placeholder="예: 취업규칙 정비" max={OFFER_NAME_MAX} onAdd={(t) => !has(t) && toggleLine(t)} testId="offer-line-input" />
+              <AddRow label="해 드릴 일 직접 적기" placeholder="예: 취업규칙 정비" max={OFFER_NAME_MAX} text={d.typedLine ?? ''} onText={(t) => set({ typedLine: t })} onAdd={() => addTyped('typedLine')} testId="offer-line-input" />
             </>
           )}
 
@@ -432,7 +483,7 @@ export function OfferSheet({
                         <X aria-hidden="true" className="size-4" />
                       </button>
                     </span>
-                    <input value={l.scope} maxLength={OFFER_SCOPE_MAX} aria-label={`${l.name} 어디까지 해 드리는지`} placeholder="어디까지 해 드리는지 한 줄(선택)" onChange={(e) => patchLine(i, { scope: e.target.value })} className={inputClass} data-testid="offer-scope" />
+                    <input value={l.scope} maxLength={OFFER_SCOPE_MAX} aria-label={`${l.name} 어디까지 해 드리는지`} placeholder="어디까지 해 드리는지 한 줄(선택)" onChange={(e) => patchLine(i, { scope: e.target.value, past: false })} className={inputClass} data-testid="offer-scope" />
                     <span className="flex flex-wrap items-center gap-2">
                       <input
                         value={l.fee ? Number(l.fee).toLocaleString('ko-KR') : ''}
@@ -444,7 +495,7 @@ export function OfferSheet({
                         data-testid="offer-fee"
                       />
                       <span className="t-sub text-slate-600">만원</span>
-                      {l.past && <span className="t-meta break-keep text-slate-500">앞서 쓴 금액이에요 — 맞는지 보세요</span>}
+                      {l.past && <span className="t-meta break-keep text-slate-500">{l.fee ? '앞서 쓴 금액이에요' : '앞서 쓴 글이에요'} — 맞는지 보세요</span>}
                     </span>
                   </li>
                 ))}

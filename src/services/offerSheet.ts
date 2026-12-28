@@ -15,6 +15,7 @@ import { openRequests, requestProgress, dueMd } from './docRequests'
 import { offerSent } from './pitchState'
 import { scenarioAnswer, type QuestionKey } from './scenarioAnswers'
 import { withProposal } from './proposalRecord'
+import { wonOf } from '../lib/format'
 
 /** 한 장에 담는 항목 수 · 글자 수 */
 export const OFFER_LINES_MAX = 6
@@ -36,7 +37,7 @@ export function toggleTerm(terms: string, term: string): string {
   return tidy(terms.replace(term, ''), OFFER_TERMS_MAX).replace(/(?:· ?){2,}/g, '· ').replace(/^· ?| ?·$/g, '').trim()
 }
 
-/** 상담에서 '있다' 고 답한 것 → 종이에 쓰는 말 · 먼저 보일 제안 이름 */
+/** 상담에서 '있다' 고 답한 것 → 종이에 쓰는 말(물은 것까지만 — '정리하고 싶다' 처럼 앞서가지 않는다) · 먼저 보일 제안 이름 */
 const HEARD: readonly [QuestionKey, string, string][] = [
   ['hireYouth', '청년 채용 계획', '고용지원금'],
   ['hireSenior', '만 60세 이상 채용 계획', '고용지원금'],
@@ -44,7 +45,7 @@ const HEARD: readonly [QuestionKey, string, string][] = [
   ['hireDisabled', '장애인 채용 계획', '고용지원금'],
   ['childcare', '직원 육아휴직', '고용지원금'],
   ['contract', '계약직 직원', '고용지원금'],
-  ['retireKeep', '정년이 된 직원 계속 고용', '고용지원금'],
+  ['retireKeep', '정년을 맞는 직원', '고용지원금'],
   ['flexWork', '유연근무 도입', '고용지원금'],
   ['facility', '기계 · 설비 구입 계획', '정책자금'],
   ['interior', '매장 · 사무실 공사 계획', '정책자금'],
@@ -52,10 +53,16 @@ const HEARD: readonly [QuestionKey, string, string][] = [
   ['salesDrop', '최근 매출 감소', '정책자금'],
   ['prototype', '시제품 · 개발 비용', '연구소'],
   ['researchStaff', '연구 · 개발 인력', '연구소'],
-  ['loan', '가지급금 정리', '가지급금'],
-  ['retire', '대표 퇴직금 준비', '임원퇴직금'],
+  ['loan', '가지급금', '가지급금'],
+  ['retire', '대표 퇴임 · 퇴직금', '임원퇴직금'],
   ['succession', '자녀 지분 이전', '가업승계'],
 ]
+
+/** '있다' 고 답했고 서류로 뒤집히지 않은 것(서류로 0원이 확인된 가지급금은 꺼내지 않는다 — heardNeeds 와 같게) */
+const heardYes = (record: ClientOpsRecord): (typeof HEARD)[number][] => {
+  const loan = String(record.taxProfile?.loanBalance ?? '').trim()
+  return HEARD.filter(([q]) => scenarioAnswer(record, q) === 'yes' && !(q === 'loan' && loan !== '' && wonOf(loan) === 0))
+}
 
 export interface OfferHeard {
   /** 대표님이 상담에서 말씀하신 것 — 처음부터 켜 둔다 */
@@ -66,7 +73,7 @@ export interface OfferHeard {
 
 export function offerHeard(record: ClientOpsRecord): OfferHeard {
   return {
-    said: HEARD.filter(([q]) => scenarioAnswer(record, q) === 'yes').map(([, label]) => label).slice(0, OFFER_HEARD_MAX),
+    said: heardYes(record).map(([, label]) => label).slice(0, OFFER_HEARD_MAX),
     mine: tidy(record.sales?.concern ?? '', OFFER_SCOPE_MAX),
   }
 }
@@ -95,7 +102,16 @@ export function pastOfferLines(records: readonly ClientOpsRecord[]): SalesOfferL
 
 /** 고를 이름 — 들은 것 · 관심사 → 앞서 쓴 것 → 내 업무 항목 → 관심사 목록. 하는 일 · 금액은 내가 앞서 쓴 것만 이어 채운다 */
 export function offerChips(record: ClientOpsRecord, records: readonly ClientOpsRecord[], services: readonly string[]): OfferChip[] {
+  // 다른 업체 이름 · 그 대표 이름이 든 글은 이어 채우지 않는다 — 이 업체 종이에 인쇄되지 않게
+  const others = records
+    .filter((r) => r.id !== record.id)
+    .flatMap((r) => [r.companyName.replace(/\(주\)|㈜|주식회사|유한회사/g, ''), r.representativeName ?? ''])
+    .map(key)
+    .filter((n) => n.length >= 2)
+  const clear = (t: string) => !others.some((n) => key(t).includes(n))
   const past = pastOfferLines(records)
+    .filter((l) => clear(l.name))
+    .map((l) => (clear(l.scope) ? l : { ...l, scope: '' }))
   const out: OfferChip[] = []
   const add = (raw: string, heard = false) => {
     const name = tidy(raw, OFFER_NAME_MAX)
@@ -103,7 +119,7 @@ export function offerChips(record: ClientOpsRecord, records: readonly ClientOpsR
     const was = past.find((p) => key(p.name) === key(name))
     out.push({ name, scope: was?.scope ?? '', fee: was?.fee ?? null, heard })
   }
-  for (const [q, , name] of HEARD) if (scenarioAnswer(record, q) === 'yes') add(name, true)
+  for (const [, , name] of heardYes(record)) add(name, true)
   for (const x of record.sales?.interests ?? []) add(x, true)
   for (const p of past) add(p.name)
   for (const s of services) add(s)
