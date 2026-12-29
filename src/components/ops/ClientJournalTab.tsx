@@ -25,6 +25,7 @@ export function ClientJournalTab({
   userId,
   onCommit,
   latest,
+  onKakao,
 }: {
   record: ClientOpsRecord
   workspaceId: string | null
@@ -33,6 +34,8 @@ export function ClientJournalTab({
   onCommit?: (next: ClientOpsRecord) => Promise<boolean>
   /** 저장 중에도 가장 새 기록 */
   latest?: () => ClientOpsRecord | null
+  /** D-1031 카톡 대화 붙여넣기 창(없으면 단추도 없다) */
+  onKakao?: (text?: string) => boolean
 }) {
   const { showToast } = useToast()
   const today = todayLocalDate()
@@ -78,6 +81,7 @@ export function ClientJournalTab({
         defaultClientId={record.id}
         onCreate={(input) => mutate(() => createJournalEntry(workspaceId, userId, { ...input, clientId: record.id }), '기록했습니다.')}
         talkTestId="journal-talk"
+        onKakao={onKakao && ((text) => onKakao(text))}
         onTalkRecord={
           onCommit &&
           (async (_id, found) => {
@@ -87,6 +91,11 @@ export function ClientJournalTab({
           })
         }
       />
+      {onKakao && (
+        <button type="button" onClick={() => onKakao()} data-guide="fn-kakao" data-testid="journal-kakao" className="tap t-sub -mt-2 min-h-10 self-start font-semibold text-brand-700 hover:underline">
+          카톡 대화 붙여넣기
+        </button>
+      )}
       {loading ? (
         <p className="py-6 text-center text-[0.9375rem] text-slate-500">불러오는 중…</p>
       ) : (

@@ -22,6 +22,7 @@
  *  - 그 말만으로 이미 읽히는 말은 건드리지 않는다(업체 이름만 말한 것 '다움에너지는?' 만 ② 가 먼저).
  *  - 10분이 지난 앞 말은 잊는다.
  */
+import { isKakaoTalk } from '../kakaoShape'
 import { findClients, normName, tokensOf } from '../homeAsk/homeAsk'
 import { planCommand, type CommandPlan, type PlanContext } from './router'
 import { docSwap, segSwap } from './listCommand'
@@ -307,6 +308,7 @@ export function lastSaid(): LastSay | null {
  * now · last.at 은 ms. ctx 는 그 대화창이 길잡이에 주는 것 그대로.
  */
 export function followUp(raw: string, last: LastSay | null, now: number, ctx: FollowContext, depth = 0): FollowUp | null {
+  if (isKakaoTalk(raw)) return null
   const t = String(raw ?? '').replace(/\s+/g, ' ').trim()
   // 이어 묻는 말은 짧다(24자) — 가리키는 말('거기 · 그 업체')을 분명히 한 말은 길어도 받는다(D-903 · '거기 가서 서류 받아 오기 내일 할 일에 넣어 줘')
   if (!last || now - last.at > WINDOW_MS || t.length < 2 || t.length > (stripClientRef(t) !== null ? 60 : 24)) return null

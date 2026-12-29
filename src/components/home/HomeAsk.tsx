@@ -76,6 +76,8 @@ export interface HomeAskProps {
   prepare: (question: string, clientIds: string[], intents: HomeIntent[], docs: readonly ChatDoc[]) => Promise<{ bundle: AssistBundle; rule: RuleAnswer; docCompany?: DocCompany | null; plans?: PlanChip[]; talk?: HomeTurn['talk'] }>
   /** D-499 답에서 할 일을 넣은 뒤 — 오늘 할 일 목록을 다시 읽게 */
   onRecorded?: () => void
+  /** D-1031 카톡 대화 창 */
+  onKakao?: (text: string, clientId: string | null) => boolean
   /** D-502 말한 업체 사정을 업체에 기록(성공하면 true) */
   onRecordTalk?: (clientId: string, answers: readonly TalkAnswer[], numbers?: readonly TalkNumber[], next?: TalkNext) => Promise<boolean>
   /** D-829 다른 대화창(찾기 · 오른쪽 판)에서 넘어온 말 — id 가 바뀔 때마다 한 번, 여기서 적은 것과 같은 길로 */
@@ -99,7 +101,7 @@ function saveHomeAskBig(on: boolean) {
   }
 }
 
-export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRecordTalk, autoAsk }: HomeAskProps) {
+export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRecordTalk, autoAsk, onKakao }: HomeAskProps) {
   // D-563 외부 구독 고객 계정 — 모듈 판정을 약속하는 말을 쓰지 않는다
   const customer = useCustomerAudience()
   // D-730 AI 비서 기억 창고를 같이 쓴다(대표 · 내부 팀장 — 구독 고객 · 대표가 팀장 화면으로 볼 때는 0)
@@ -345,6 +347,11 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
       plan = planCommand(raw, { ...planCtx, skip: ['doc-date'] })
     }
     if (!plan) return false
+    // D-1031 붙여 넣은 카톡 대화 · '카톡 대화 정리해 줘' — 약속 · 받을 서류 · 할 일을 골라 적는 창으로(AI 로 보내지 않는다)
+    if (plan.kind === 'kakao') {
+      if (onKakao?.(plan.text, plan.clientId)) setText('')
+      return true
+    }
     // D-917 '이거 할 일로 넣어 줘 · 방금 답 한솔테크 기록에 남겨 줘' — 바로 앞 답(AI · 규칙 정리)을 붙여 넣은 글처럼(같은 판 · 한 번 누르게)
     if (plan.kind === 'answer-ref') {
       const last = [...turns].reverse().find((t) => t.status !== 'pending' && t.answer)

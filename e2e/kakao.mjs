@@ -1,0 +1,250 @@
+/**
+ * qa:kakao — D-1031 카톡 대화 붙여넣기(연습 모드 · 390 / 1440).
+ *
+ *   K1 오늘 대화창에 붙여 넣고 보내면 — AI 로 가지 않고 골라 적는 창 · 이름으로 업체 · 약속 · 서류(언제까지) · 내가 할 일 · 업체 사정
+ *   K2 [기록에 남기기] → 업무 일기(내 대화 그대로) · 다음 약속 · 요청한 서류 두 줄(주시기로 / 부탁만) · 직원 수 · 할 일 → [되돌리기] 그 전 그대로
+ *   K3 끈 것은 적지 않는다 · 같은 대화를 또 붙이면 새 말만 · 다 적은 대화면 저장 단추 꺼짐
+ *   K4 업체 화면 업무 일기 [카톡 대화 붙여넣기] → 붙이는 칸 · 내보낸 파일 · 카톡이 아닌 파일은 안내
+ *   K5 누가 고객인지 모르면 묻는다 · 또렷하지 않은 약속은 비우고 날짜 정하기 · 이미 적힌 약속은 저절로 안 바꿈
+ *   K6 말로 '카톡 대화 붙여 넣을게' · AI 비서에 붙여 넣기 · 찾기에 붙여 넣기 · 업무 일기 칸 한 줄 안내
+ *   K7 저장 실패하면 붙여 넣은 글 그대로 · 두 번 눌러도 한 벌
+ *   K8 390 · 1440 넘침 0 · 단추 40px · JS 오류 0
+ */
+import { mkdirSync } from 'node:fs'
+import { chromium } from 'playwright'
+import { seedScript } from './seed.mjs'
+
+const BASE = process.argv[2] ?? 'http://localhost:4390'
+const SHOTS = process.argv[3] ?? ''
+if (SHOTS) mkdirSync(SHOTS, { recursive: true })
+let pass = 0
+let fail = 0
+const check = (n, c, d) => {
+  if (c) {
+    pass++
+    console.log('PASS ', n)
+  } else {
+    fail++
+    console.log('FAIL ', n, d === undefined ? '' : String(typeof d === 'string' ? d : JSON.stringify(d)).slice(0, 1100))
+  }
+}
+const CLIENTS = 'axmvp.v1.operations_clients'
+const T = '2026-12-30'
+const browser = await chromium.launch()
+const errs = []
+const open = async (phone) => {
+  const ctx = await browser.newContext(phone ? { viewport: { width: 390, height: 844 }, deviceScaleFactor: SHOTS ? 2 : 1, hasTouch: true, isMobile: true, locale: 'ko-KR', timezoneId: 'Asia/Seoul' } : { viewport: { width: 1440, height: 900 }, deviceScaleFactor: SHOTS ? 2 : 1, locale: 'ko-KR', timezoneId: 'Asia/Seoul' })
+  await ctx.clock.install({ time: new Date(`${T}T10:00:00+09:00`) })
+  const p = await ctx.newPage()
+  p.on('pageerror', (e) => errs.push(String(e).slice(0, 200)))
+  await p.goto(BASE + '/', { waitUntil: 'domcontentloaded' })
+  await p.evaluate(seedScript())
+  return p
+}
+let page = await open(true)
+const T_ = (id) => page.getByTestId(id)
+const shot = async (name) => {
+  if (!SHOTS) return
+  await page.waitForTimeout(450)
+  await page.screenshot({ path: `${SHOTS}/${name}.png` })
+}
+const flat = async (l) => (await l.innerText()).replace(/\s+/g, ' ').trim()
+const all = () => page.evaluate((k) => JSON.parse(localStorage.getItem(k) || '[]'), CLIENTS)
+const one = async (id) => (await all()).find((c) => c.id === id)
+const edit = (id, patch) => page.evaluate(({ k, id, patch }) => { const l = JSON.parse(localStorage.getItem(k)); Object.assign(l.find((c) => c.id === id), patch); localStorage.setItem(k, JSON.stringify(l)) }, { k: CLIENTS, id, patch })
+/** 이 브라우저의 업무 일기 — 저장 열쇠 이름을 몰라도 되게 */
+const journal = (id) => page.evaluate((cid) => Object.keys(localStorage).flatMap((k) => { try { const v = JSON.parse(localStorage.getItem(k)); return Array.isArray(v) ? v.filter((e) => e && e.entryType && e.clientId === cid) : [] } catch { return [] } }), id)
+const go = async (path) => {
+  await page.goto(BASE + path, { waitUntil: 'networkidle' })
+  await page.waitForTimeout(400)
+}
+const wide = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+const small = () => page.evaluate(() => [...document.querySelectorAll('[role=dialog] button, [role=dialog] select, [role=dialog] label, [role=dialog] summary, [role=dialog] input[type=date]')].filter((e) => e.offsetParent && !e.querySelector('textarea, select') && e.getBoundingClientRect().height < 39.5 && !(e.tagName === 'LABEL' && e.getAttribute('for'))).map((e) => `${e.tagName} ${e.innerText?.slice(0, 20)} ${Math.round(e.getBoundingClientRect().height)}`))
+const inner = () => page.evaluate(() => { const d = document.querySelector('[data-testid=kakao-sheet]'); return d ? d.scrollWidth - d.clientWidth : -1 })
+const me = (t, at = '오후 3:10') => `[김상호] [${at}] ${t}`
+const you = (t, at = '오후 3:12') => `[김한솔 대표] [${at}] ${t}`
+const RAW = [
+  '--------------- 2026년 12월 29일 화요일 ---------------',
+  me('대표님, 정책자금 신청에 사업자등록증이랑 정관, 주주명부 부탁드립니다'),
+  you('정관은 내일 보내드릴게요'),
+  you('직원 12명이고 내년에 청년 2명 더 뽑을 계획이에요', '오후 3:14'),
+  me('네 견적서도 내일까지 보내드리겠습니다', '오후 3:15'),
+  me('다음 주 화요일 오후 2시에 방문드려도 괜찮으실까요?', '오후 3:16'),
+  you('네 좋습니다', '오후 3:20'),
+].join('\n')
+
+const ids = (await all()).map((c) => [c.id, c.companyName, c.status])
+const [A, B] = ids.filter((c) => c[2] === 'active')
+// 사업자등록증은 이미 받아 둔 업체 — 다시 달라고 적지 않아야 한다
+await edit(A[0], { representativeName: '김한솔', employeeCount: '', nextAction: '', nextActionDueDate: '', docRequests: [], notes: [] })
+const before = await one(A[0])
+const hadJournal = (await journal(A[0])).length
+
+/* K1 오늘 대화창에 붙여 넣기 */
+const llm = []
+page.on('request', (r) => { if (/\/api\//.test(r.url())) llm.push(r.url()) })
+await go('/')
+const box = page.getByTestId('home-ask').locator('textarea')
+await box.click()
+await box.fill(RAW)
+await box.press('Enter')
+await T_('kakao-sheet').waitFor()
+await T_('kakao-next').waitFor()
+await shot('kk-01-read')
+const sheet = await flat(T_('kakao-sheet'))
+check('K1a 이름으로 업체 · 약속(말한 날부터 센 다음 주 화요일) · 서류(내일 = 12/30까지) · 내가 할 일 · 업체 사정', (await T_('kakao-client').inputValue()) === A[0] && /1월 5일|1\/5/.test(sheet) && sheet.includes('정관 · 12/30까지 주시기로') && sheet.includes('주주명부') && sheet.includes('이미 받아 둔 것은 뺐어요 — 사업자등록증') && sheet.includes('견적서 보내기') && sheet.includes('12명'), sheet)
+check('K1b 질문칸은 비우고 AI 로 보내지 않는다', (await box.inputValue()) === '' && llm.filter((u) => /assist|ai-run/.test(u)).length === 0, llm)
+check('K1c 창 넘침 0 · 40px', (await wide()) <= 0 && (await inner()) <= 0 && (await small()).length === 0, [await wide(), await inner(), await small()])
+
+/* K2 저장 → 되돌리기 */
+const saveBtn = T_('kakao-save')
+await saveBtn.dblclick()
+await page.waitForFunction(({ k, id }) => JSON.parse(localStorage.getItem(k)).find((c) => c.id === id)?.nextActionDueDate === '2027-01-05', { k: CLIENTS, id: A[0] })
+await page.waitForTimeout(500)
+const saved = await one(A[0])
+const rows = await journal(A[0])
+const reqs = saved.docRequests.map((r) => `${r.items.map((i) => i.label).join()}@${r.dueOn ?? ''}`)
+await shot('kk-02-saved')
+check('K2a 다음 약속 · 요청한 서류 두 줄(주시기로 / 부탁만) · 직원 수 — 한 벌', saved.nextAction.includes('오후 2시') && reqs.length === 2 && reqs.includes('정관@2026-12-30') && reqs.includes('주주명부@') && saved.employeeCount.includes('12'), [saved.nextAction, reqs, saved.employeeCount])
+check('K2b 업무 일기 한 줄(대화 그대로 · 말한 날) + 할 일 한 줄(내일까지) — 두 번 눌러도 한 벌', rows.length === hadJournal + 2 && rows.some((e) => e.content.startsWith('카톡으로 이야기함') && e.entryDate === '2026-12-29' && e.content.includes('고객: 정관은 내일')) && rows.some((e) => e.entryType === 'follow_up' && e.content === '견적서 보내기' && e.dueDate === '2026-12-30'), rows.map((e) => [e.content.slice(0, 60), e.dueDate]))
+await page.getByRole('button', { name: '되돌리기' }).first().click()
+await page.waitForFunction(({ k, id }) => !JSON.parse(localStorage.getItem(k)).find((c) => c.id === id)?.nextActionDueDate, { k: CLIENTS, id: A[0] })
+await page.waitForTimeout(400)
+const undone = await one(A[0])
+check('K2c [되돌리기] → 약속 · 서류 · 직원 수 · 일기 · 할 일 모두 그 전', (undone.docRequests ?? []).length === 0 && undone.employeeCount === before.employeeCount && (await journal(A[0])).length === hadJournal, [undone.docRequests, undone.employeeCount, (await journal(A[0])).length])
+
+/* K3 끄기 · 또 붙여 넣기 */
+const paste = async (raw) => {
+  await go('/')
+  await box.click()
+  await box.fill(raw)
+  await box.press('Enter')
+  await T_('kakao-sheet').waitFor()
+  await page.waitForTimeout(500)
+}
+await paste(RAW)
+await T_('kakao-next-on').uncheck()
+await T_('kakao-doc').nth(1).uncheck()
+await T_('kakao-heard-on').uncheck()
+await T_('kakao-save').click()
+await T_('kakao-sheet').waitFor({ state: 'detached' })
+const off = await one(A[0])
+check('K3a 끈 약속 · 서류 · 사정은 적지 않는다', !off.nextActionDueDate && off.docRequests.length === 1 && off.employeeCount === before.employeeCount, [off.nextActionDueDate, off.docRequests.length, off.employeeCount])
+await paste(RAW)
+const keptAll = await flat(T_('kakao-sheet'))
+check('K3b 다 적어 둔 대화 → 새로 적을 말이 없어요 · 저장 꺼짐', keptAll.includes('이미 다 적어 둔 대화') && (await T_('kakao-save').isDisabled()), keptAll)
+await shot('kk-03-kept')
+await paste(`${RAW}\n${you('재무제표도 금요일까지 챙겨드릴게요', '오후 5:01')}\n${you('혹시 벤처인증은 언제쯤 나올까요?', '오후 5:02')}`)
+const more = await flat(T_('kakao-sheet'))
+check('K3c 이어진 대화는 새 말만 — 새 서류 · 답 안 한 말은 오늘 할 일', more.includes('재무제표') && more.includes('1/1까지') && !more.includes('주주명부') && more.includes('카톡 답하기') && more.includes('적을 대화 2마디'), more)
+await T_('kakao-save').click()
+await T_('kakao-sheet').waitFor({ state: 'detached' })
+check('K3d 새 말만 일기에 · 요청한 서류 +1', (await journal(A[0])).filter((e) => e.content.startsWith('카톡으로')).length === 2 && (await one(A[0])).docRequests.length === 2)
+
+/* K4 업체 화면 */
+await go(`/ops/clients/${B[0]}?tab=journal`)
+await T_('journal-kakao').click()
+await T_('kakao-text').waitFor()
+await shot('kk-04-empty')
+check('K4a 붙여 넣는 칸 · 넘침 0 · 40px', (await wide()) <= 0 && (await small()).length === 0, await small())
+await T_('kakao-file').setInputFiles({ name: 'memo.txt', mimeType: 'text/plain', buffer: Buffer.from('그냥 메모예요') })
+await page.waitForTimeout(300)
+const notKakao = await flat(T_('kakao-sheet'))
+await T_('kakao-file').setInputFiles({ name: 'KakaoTalkChats.txt', mimeType: 'text/plain', buffer: Buffer.from('박대표 님과 카카오톡 대화\n저장한 날짜 : 2026-12-30 09:00:11\n\n2026년 12월 28일 월요일\n2026년 12월 28일 오후 3:12, 김상호 : 급여대장 보내주실 수 있을까요?\n2026년 12월 28일 오후 3:15, 박대표 : 네 목요일까지 보내드릴게요\n') })
+await T_('kakao-docs').waitFor()
+const fileRead = await flat(T_('kakao-sheet'))
+await shot('kk-05-file')
+check('K4b 카톡이 아닌 파일은 안내 · 내보낸 파일은 바로 읽는다(업체를 다시 묻지 않음)', notKakao.includes('내보낸 대화가 아니에요') && fileRead.includes('급여대장') && fileRead.includes('12/31까지') && (await T_('kakao-client').count()) === 0, [notKakao, fileRead])
+await T_('kakao-save').click()
+await T_('kakao-sheet').waitFor({ state: 'detached' })
+await page.waitForTimeout(500)
+check('K4c 저장하면 업무 일기 탭에 바로 보인다', (await page.locator('main').innerText()).includes('카톡으로 이야기함'))
+
+/* K5 모를 때 */
+await edit(A[0], { nextAction: '계약서 전달 · 오후 4시', nextActionDueDate: '2027-01-07' })
+await go(`/ops/clients/${A[0]}?tab=journal`)
+await T_('journal-kakao').click()
+await T_('kakao-text').fill('[햇살] [오후 6:12] 다음 주 수요일 오전 10시에 통화 가능하세요?\n[담쟁이] [오후 6:13] 네 좋아요')
+await T_('kakao-who').waitFor()
+await shot('kk-06-who')
+const blockedWho = await T_('kakao-save').isDisabled()
+await T_('kakao-who').getByRole('button', { name: '담쟁이' }).click()
+await T_('kakao-next').waitFor()
+const undated = await T_('kakao-day').count()
+const nextLine = await flat(T_('kakao-next'))
+check('K5a 고객이 누구인지 · 언제인지 모르면 그것만 묻는다', blockedWho && undated === 1)
+check('K5b 이미 적힌 약속이 있으면 저절로 바꾸지 않는다(끈 채 · 무엇 대신인지)', !(await T_('kakao-next-on').isChecked()) && nextLine.includes('1/7 계약서 전달 대신'), nextLine)
+await T_('kakao-day').fill('2026-12-22')
+await page.waitForTimeout(200)
+const pastRead = await T_('kakao-next').count()
+check("K5c '다음 주' 는 말한 날부터 — 지난 약속은 적지 않는다", pastRead === 0 || (await flat(T_('kakao-next'))).includes('12월 30일') || (await flat(T_('kakao-next'))).includes('12/30') || (await flat(T_('kakao-next'))).includes('오늘'), pastRead ? await flat(T_('kakao-next')) : '')
+await T_('kakao-again').click()
+await T_('kakao-text').fill(`${me('다음 주 수요일 3시에 방문드려도 될까요?')}\n${you('수요일은 어렵습니다 목요일 어떠세요')}`)
+await T_('kakao-next').waitFor()
+const vague = await flat(T_('kakao-next'))
+await T_('kakao-next-set').click()
+await shot('kk-07-vague')
+check('K5d 또렷하지 않은 약속은 비우고 알린다 → [날짜 정하기]', vague.includes('또렷하지 않아') && (await T_('kakao-save').isDisabled()), vague)
+
+/* K6 다른 길 */
+await go('/')
+await box.click()
+await box.fill('카톡 대화 붙여 넣을게')
+await box.press('Enter')
+await T_('kakao-text').waitFor()
+check('K6a 말로 열기', true)
+await go('/journal')
+await page.getByLabel('기록 내용').fill(RAW)
+await T_('capture-kakao').waitFor()
+await shot('kk-08-capture')
+await T_('capture-kakao-open').click()
+await T_('kakao-sheet').waitFor()
+check('K6b 업무 일기 칸에 붙이면 한 줄 안내 → 창', (await T_('kakao-client').inputValue()) === A[0])
+
+/* K7 저장 실패 */
+await go('/')
+await edit(A[0], { nextAction: '', nextActionDueDate: '' })
+await paste(`${me('주주명부 부탁드려요', '오후 8:10')}\n${you('넵', '오후 8:12')}`)
+await page.evaluate((k) => {
+  const set = Storage.prototype.setItem
+  window.__restore = () => { Storage.prototype.setItem = set }
+  Storage.prototype.setItem = function (key, v) { if (key === k) throw new Error('quota'); return set.call(this, key, v) }
+}, CLIENTS)
+const jBefore = (await journal(A[0])).length
+await T_('kakao-save').click()
+await page.waitForTimeout(700)
+const stillOpen = await T_('kakao-sheet').count()
+const jFail = (await journal(A[0])).length
+await page.evaluate(() => window.__restore())
+await T_('kakao-save').click()
+await T_('kakao-sheet').waitFor({ state: 'detached' })
+check('K7 저장 실패 → 창 · 글 그대로 · 일기만 남지 않음 → 다시 누르면 한 벌', stillOpen === 1 && jFail === jBefore && (await journal(A[0])).length === jBefore + 1, [stillOpen, jBefore, jFail, (await journal(A[0])).length])
+check('K8a 390 넘침 0', (await wide()) <= 0)
+
+/* 1440 — AI 비서 · 찾기 */
+page = await open(false)
+await edit(A[0], { representativeName: '김한솔', nextAction: '', nextActionDueDate: '', docRequests: [] })
+await go('/assistant')
+const ask = page.getByLabel('AI 비서에게 말하기')
+await ask.click()
+await ask.fill(RAW)
+await ask.press('Enter')
+await T_('kakao-sheet').waitFor()
+await T_('kakao-next').waitFor()
+await shot('kk-09-assistant')
+check('K6c AI 비서에 붙여 넣어도 같은 창 · 대화는 만들지 않는다', (await T_('kakao-client').inputValue()) === A[0] && (await ask.inputValue()) === '')
+await page.keyboard.press('Escape')
+await go('/money')
+await page.keyboard.press('Control+k')
+const find = page.getByRole('dialog').locator('input').first()
+await find.fill(RAW.replace(/\n/g, ' '))
+await page.waitForTimeout(500)
+await page.keyboard.press('Enter')
+await T_('kakao-sheet').waitFor({ timeout: 8000 }).catch(() => {})
+check('K6d 찾기에 붙여 넣어도 같은 창 — 주소에 대화가 없다', (await T_('kakao-sheet').count()) === 1 && !decodeURIComponent(page.url()).includes('사업자등록증'), page.url())
+await shot('kk-10-find')
+check('K8b 1440 넘침 0 · JS 오류 0', (await wide()) <= 0 && errs.length === 0, errs)
+
+console.log(`\nqa:kakao — PASS ${pass} · FAIL ${fail}`)
+await browser.close()
+process.exit(fail ? 1 : 0)

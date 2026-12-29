@@ -5,9 +5,9 @@ import { brand } from '../../brand/brand.config'
 import { useBrandProfile } from '../../services/brandProfile'
 import { useCustomerAudience } from '../../config/customerAudience'
 
-const UNNAMED_PILOT = '팀장님'
+export const UNNAMED_PILOT = '팀장님'
 /** 이름을 아직 적지 않은 팀장 등급 계정(auth/currentUser 의 기본 이름) */
-const UNNAMED_USER = '사용자'
+export const UNNAMED_USER = '사용자'
 
 /**
  * 지금 쓰는 사람 (D-103) — 사이드바 아래·머리줄 사용자 칸이 같이 쓴다.

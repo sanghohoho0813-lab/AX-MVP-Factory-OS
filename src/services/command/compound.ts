@@ -12,6 +12,7 @@
  *  - 할 일 넣기만 이어 말한 것('A 넣고 B 도 넣어 줘')은 나누지 않는다 — 할 일 길잡이가 한 판에 여러 줄로 받는다(D-760).
  *  - 화면을 옮기는 말(열기 · 뒤로) · 되돌리기 · 계정 말 · 도움말이 낀 말은 나누지 않는다 · 들은 말('…달라고 하심')도.
  */
+import { isKakaoTalk } from '../kakaoShape'
 import { findClients } from '../homeAsk/homeAsk'
 import { planCommand, type CommandPlan, type PlanContext } from './router'
 import { normalizeSpoken } from './spoken'
@@ -168,6 +169,7 @@ function split(text: string, carry: Carry | null, ctx: PlanContext, depth: numbe
  */
 export function compoundParts(raw: string, ctx: PlanContext): CompoundPart[] | null {
   // D-910 붙여 넣은 여러 줄 글은 이어 말한 것이 아니다 — 붙여 넣기 길이 받는다
+  if (isKakaoTalk(String(raw ?? ''))) return null
   if (/\n/.test(String(raw ?? '')) && planCommand(String(raw), ctx)?.kind === 'paste') return null
   const text = String(raw ?? '').replace(/\s+/g, ' ').trim().replace(/[.!~]+$/, '')
   if (text.length < 12 || text.length > 160) return null

@@ -10,6 +10,7 @@ import { ClientPickerOptions } from '../ops/ClientPickerOptions'
 import { TalkCard } from '../home/TalkCard'
 import { hasTalk, talkFound, type TalkFound } from '../../services/homeAsk/talkApply'
 import { errorText } from '../../lib/errorText'
+import { isKakaoTalk } from '../../services/kakaoShape'
 import { generateId } from '../../storage/localStore'
 
 /**
@@ -27,6 +28,7 @@ export function QuickCapture({
   talkTestId = 'capture-talk',
   autoTalk = false,
   inject = null,
+  onKakao,
 }: {
   clients: ClientOpsRecord[]
   defaultClientId?: string | null
@@ -47,6 +49,8 @@ export function QuickCapture({
   autoTalk?: boolean
   /** D-654 바깥(미팅 녹음 정리)에서 이 칸에 글을 덧붙인다 — id 가 바뀔 때마다 한 번, 적던 글은 덮지 않고 아래에 */
   inject?: { id: number; text: string } | null
+  /** D-1031 카톡 대화를 붙여 넣었으면 — 약속 · 받을 서류까지 골라 적는 창으로(열었으면 true — 적던 글은 비운다) */
+  onKakao?: (text: string, clientId: string | null) => boolean
 }) {
   const [told, setTold] = useState<{ clientId: string; company: string; found: TalkFound; saved: boolean } | null>(null)
   const [talkBusy, setTalkBusy] = useState(false)
@@ -165,6 +169,22 @@ export function QuickCapture({
         aria-label="기록 내용"
         className="t-body w-full resize-y rounded-(--radius-control) border border-slate-300 px-3 py-3 focus:border-brand-500 focus:outline-none"
       />
+
+      {onKakao && isKakaoTalk(content) && (
+        <div className="mt-2 flex flex-wrap items-center gap-x-3 rounded-(--radius-control) border border-slate-300 px-3 py-1" data-testid="capture-kakao">
+          <span className="t-sub break-keep text-slate-800">카톡 대화네요 — 약속 · 받을 서류까지 골라 적을까요?</span>
+          <button
+            type="button"
+            onClick={() => {
+              if (onKakao(content, clientId || null)) clearContent()
+            }}
+            data-testid="capture-kakao-open"
+            className="tap t-sub min-h-10 font-semibold text-brand-700 hover:underline"
+          >
+            골라 적기
+          </button>
+        </div>
+      )}
 
       {expanded && (
         <>

@@ -7,6 +7,7 @@ import { AiSoonButton } from '../components/ui/AiSoonButton'
 import { ScheduleTabs } from '../components/journal/ScheduleTabs'
 import { ConfirmModal } from '../components/ui/ConfirmModal'
 import { useToast } from '../components/ui/toastContext'
+import { useKakao } from '../components/ops/useKakao'
 import { QuickCapture } from '../components/journal/QuickCapture'
 import { JournalList } from '../components/journal/JournalList'
 import { listClients, editClient } from '../services/clientOpsService'
@@ -68,6 +69,15 @@ function JournalContent({ workspaceId, userId }: { workspaceId: string | null; u
     void load()
   }, [load])
 
+  // D-1031 카톡 대화를 붙여 넣으면 약속 · 받을 서류까지 골라 적는 창(오늘 · 업체 화면과 같은 창)
+  const kakao = useKakao({
+    workspaceId,
+    userId,
+    clients,
+    today,
+    onClientSaved: (saved) => setClients((cs) => cs.map((c) => (c.id === saved.id ? saved : c))),
+    onJournal: () => void load(),
+  })
   const clientNames = useMemo(() => new Map(clients.map((c) => [c.id, c.companyName])), [clients])
 
   const visible = useMemo(
@@ -123,6 +133,7 @@ function JournalContent({ workspaceId, userId }: { workspaceId: string | null; u
       <QuickCapture
         clients={clients}
         onCreate={(input) => mutate(() => createJournalEntry(workspaceId, userId, input), '기록했습니다.')}
+        onKakao={kakao.enabled ? kakao.open : undefined}
         // D-506 업체를 골라 적은 메모 → 사정 · 숫자 · 다음 약속 [그 업체에 기록] — 저장 직전에 새로 읽는다(다른 창에서 고친 것을 덮지 않게)
         onTalkRecord={async (id, found) => {
           try {
@@ -203,6 +214,7 @@ function JournalContent({ workspaceId, userId }: { workspaceId: string | null; u
         />
       )}
 
+      {kakao.sheet}
       <ConfirmModal
         open={pendingDelete !== null}
         title="기록 삭제"

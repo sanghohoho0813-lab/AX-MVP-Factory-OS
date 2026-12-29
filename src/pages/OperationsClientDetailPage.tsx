@@ -230,6 +230,8 @@ import {
 } from '../components/ui/primitives'
 import { loadCustomServicesIntoCatalog } from '../services/customServiceService'
 import { ServiceCatalogModal } from '../components/ops/ServiceCatalogModal'
+import { useKakao } from '../components/ops/useKakao'
+import { takeKakao } from '../services/kakaoHand'
 import { ClientJournalTab } from '../components/ops/ClientJournalTab'
 import { ClientSharedFiles } from '../components/ops/FilesTab'
 import { DocFileActions } from '../components/ops/DocFileActions'
@@ -504,6 +506,30 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
     )
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 들어온 그때 한 번만(주소 값은 바로 지운다)
   }, [apptParam, recordName])
+  // D-1031 카톡 대화 붙여넣기 — 업무 일기 탭 단추 · 다른 대화창에서 들고 온 대화(?kakao=1)
+  const kakao = useKakao({
+    workspaceId,
+    userId,
+    clients: useMemo(() => (record ? [record] : []), [record]),
+    today,
+    onClientSaved: (saved) => adoptSaved(saved),
+    onJournal: () => setJournalTick((n) => n + 1),
+  })
+  const { open: openKakao } = kakao
+  const [journalTick, setJournalTick] = useState(0)
+  const kakaoParam = searchParams.get('kakao') === '1'
+  useEffect(() => {
+    if (!kakaoParam || !recordName) return
+    openKakao(takeKakao(), clientId)
+    setSearchParams(
+      (cur) => {
+        const next = new URLSearchParams(cur)
+        next.delete('kakao')
+        return next
+      },
+      { replace: true },
+    )
+  }, [kakaoParam, recordName, clientId, openKakao, setSearchParams])
   // D-1012 제안서 한 장(구독 계정만) — ?offer=1 로 들어오면 바로 연다(미팅 준비 · 영업 신호 · 말로)
   const offerSheet = useOfferSheet({ workspaceId, userId, onSaved: adoptSaved })
   const { enabled: offerEnabled, open: openOffer } = offerSheet
@@ -2715,7 +2741,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
 
       {tab === 'journal' && (
         <>
-          <ClientJournalTab record={record} workspaceId={workspaceId} userId={userId} onCommit={commit} latest={current} />
+          <ClientJournalTab record={record} workspaceId={workspaceId} userId={userId} onCommit={commit} latest={current} onKakao={kakao.enabled ? (text) => openKakao(text, record.id) : undefined} key={journalTick} />
           <NotesSection
             record={record}
             allowAdd={false}
@@ -2746,6 +2772,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
       )}
 
       {appt.sheet}
+      {kakao.sheet}
       {offerSheet.sheet}
       {monthNews.sheet(newsDue)}
       {refer.sheet(referDue)}

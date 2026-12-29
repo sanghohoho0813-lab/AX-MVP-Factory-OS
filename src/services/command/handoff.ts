@@ -12,6 +12,7 @@ import { NAV_DONE, type NavAct } from './navCommand'
 import { followUp, type LastSay } from './followUp'
 import { planCommand, planHeard } from './router'
 import type { SettingCommand } from './writeCommand'
+import { handKakao } from '../kakaoHand'
 
 export interface Handoff {
   path: string
@@ -79,6 +80,13 @@ export function commandHandoff(
     return hit ? { path: hit.path, toast: `${hit.label} 화면을 열었어요`, label: `${hit.label} 열기`, said: t } : null
   }
   if (opts.skipTax && (plan.kind === 'salary' || plan.kind === 'calc' || (plan.kind === 'open' && plan.path.startsWith('/tools/tax')))) return null
+  // D-1031 카톡 대화 — 골라 적는 창이 있는 화면으로 들고 간다(업체를 알면 그 업체 화면 · 모르면 오늘)
+  if (plan.kind === 'kakao') {
+    handKakao(plan.text)
+    // 보고 있는 업체가 있으면 그 업체로 — 대화 속에 나온 다른 업체 이름은 상관없다
+    const id = plan.clientId ?? opts.focusClientId ?? null
+    return { path: id ? `/ops/clients/${encodeURIComponent(id)}?tab=journal&kakao=1` : '/?kakao=1', toast: '카톡 대화 창을 열었어요', label: '카톡 대화 골라 적기' }
+  }
   if (plan.kind === 'open') return { path: plan.path, toast: plan.toast ?? `${plan.label} 화면을 열었어요`, label: `${plan.label} 열기`, said: t }
   // D-802 화면 손짓은 어느 대화창에서 말해도 그 자리에서
   if (plan.kind === 'nav') return { path: '', toast: NAV_DONE[plan.cmd.act], label: plan.cmd.heard, nav: plan.cmd.act }

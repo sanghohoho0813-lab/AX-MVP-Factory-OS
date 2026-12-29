@@ -13,6 +13,7 @@ import { nowDate, todayLocalDate } from '../../lib/appClock'
 import { findClients, type NamedClient } from '../homeAsk/homeAsk'
 import { dateOfTalk } from '../homeAsk/homeTalk'
 import { goalCommand, goalListAsk, type GoalCmd } from './goalCommand'
+import { isKakaoTalk } from '../kakaoShape'
 import { answerRefAsk, debriefCommand, pasteCommand, type AnswerRef, type PasteCmd, type PasteNote } from './pasteCommand'
 import { perfAsk, type PerfAsk } from './perfRun'
 import { postedAsk, type PostedAsk } from './postedRun'
@@ -94,6 +95,8 @@ export type CommandPlan =
   | { kind: 'reminders' }
   /** D-910 붙여 넣은 여러 줄 글 → 할 일(넣을 할 일 판 · 한 번 누르게) · 업체 기록(그 업체 기록 판 · 한 번 누르게) */
   | { kind: 'paste'; cmd: PasteCmd }
+  /** D-1031 카톡 대화 — 약속 · 받을 서류 · 할 일을 골라 적는 창(text '' = 붙여 넣을 칸부터) */
+  | { kind: 'kakao'; text: string; clientId: string | null }
   /** D-910 붙여 넣은 글의 업체 기록 — 판이 쓰는 꼴(길잡이는 'paste' 로 돌려준다) */
   | { kind: 'paste-note'; cmd: PasteNote }
   /** D-912 성과 한 장 — '이번 달 성과 알려 줘 · 지난달 실적 · 올해 성과' */
@@ -320,7 +323,19 @@ const WHERE_DROP: ReadonlySet<CommandPlan['kind']> = new Set<CommandPlan['kind']
 /** D-943 말끝 없이 옮길 날 · 시각만 — '…목요일로 · …4시로 · …다음 주로 · …15일로' */
 const BARE_MOVE = /\S\s+(?:(?:(?:이번|다음)\s*주\s*)?[월화수목금토일]요일|\d{1,2}\s*월\s*\d{1,2}\s*일|\d{1,2}\s*일|다음\s*주|다음\s*달|월말|말일|주말|내일|모레|글피|(?:(?:오전|오후|아침|저녁|낮|밤)\s*)?\d{1,2}\s*시(?:\s*(?:반|\d{1,2}\s*분))?)\s*(?:으로|로)\s*[.!~]*$/
 
+/** '카톡 대화 정리해 줘 · 한솔테크 카톡 대화 붙여 넣을게 · 카톡 내용 기록하고 싶어' */
+const KAKAO_ASK = /(?:카톡|카카오톡|카카오)\s*(?:대화|내용|얘기|이야기)(?:를|을|도)?\s*(?:좀\s*)?(?:붙여\s*넣|정리|기록|옮겨|적어|남기|남겨|넣어|넣을|저장)/
 export function planCommand(raw: string, ctx: PlanContext): CommandPlan | null {
+  // D-1031 붙여 넣은 카톡 대화 — 고객과 나눈 말이 통째로 AI 로 가지 않게 맨 먼저. 첫 줄에 업체 이름을 적었으면 그 업체로(대화 속 이름은 다른 업체 이야기일 수 있다)
+  if (isKakaoTalk(raw)) {
+    const first = String(raw).trim().split(/\r?\n/)[0]
+    const ids = isKakaoTalk(first) ? [] : findClients(first, ctx.clients, ctx.aliases ?? {})
+    return { kind: 'kakao', text: String(raw), clientId: ids.length === 1 ? ids[0] : (ctx.focusClientId ?? null) }
+  }
+  if (KAKAO_ASK.test(raw) && String(raw).trim().length <= 40 && !/\?|어떻게|방법|했|됐|(?:하|지)\s*마/.test(raw)) {
+    const ids = findClients(raw, ctx.clients, ctx.aliases ?? {})
+    return { kind: 'kakao', text: '', clientId: ids.length === 1 ? ids[0] : (ctx.focusClientId ?? null) }
+  }
   // D-910 붙여 넣은 여러 줄 글(ChatGPT · Claude 답 · 회의록) — 줄을 하나로 뭉쳐 읽기 전에(뭉치면 엉뚱한 할 일 한 줄이 된다)
   if (/\n/.test(String(raw ?? ''))) {
     // 이름을 안 말한 글은 고른 업체(그 업체 화면 · [+] 로 고른 업체)로
@@ -994,6 +1009,7 @@ export function planHeard(p: CommandPlan): string {
   if (p.kind === 'goals') return '맡긴 일 보기'
   if (p.kind === 'reminders') return '알려 달라고 한 일 보기'
   if (p.kind === 'paste') return p.cmd.heard
+  if (p.kind === 'kakao') return '카톡 대화 골라 적기'
   if (p.kind === 'paste-note') return p.cmd.heard ?? '붙여 넣은 글 → 업체 기록'
   if (p.kind === 'perf') return p.ask.heard
   if (p.kind === 'posted' || p.kind === 'memory' || p.kind === 'recall' || p.kind === 'met') return p.ask.heard

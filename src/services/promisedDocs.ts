@@ -40,6 +40,10 @@ const NAMES: readonly [RegExp, string][] = [
   [/통장\s*사본/g, '통장 사본'],
   [/특허증|특허\s*등록증/g, '특허증'],
   [/(?:설비|기계|장비|공사|인테리어)\s*견적서?/g, '설비 견적서'],
+  [/(?:법인\s*)?인감\s*증명서?/g, '인감증명서'],
+  [/주민\s*등록\s*(?:등본|초본|등초본)/g, '주민등록등본'],
+  [/가족\s*관계\s*증명서?/g, '가족관계증명서'],
+  [/소득\s*금액\s*증명원?/g, '소득금액증명'],
 ]
 
 const HAND = '(?:보내|넘겨|전달해|전해|올려|챙겨|준비해|떼어?|뽑아|가져다|정리해|찾아|공유해)'
@@ -55,12 +59,26 @@ const ABOUT = /기준|토대|바탕|참고|가지고|결과|분석|검토|금액
 /** 낱말로 '주신대 · 주기로' 만 — '해 준대 · 알려 준대 · 바꿔 주기로' 는 서류를 준다는 말이 아니다 */
 const DOING = /[아어해려켜와워꿔겨쳐춰봐둬써져러혀여]\s*$/
 
+/** D-1031 글에 나온 서류 이름(요청 이름으로) — '사업자등록증이랑 재무제표 부탁드려요' */
+export function docNamesIn(text: string): string[] {
+  let t = String(text ?? '').replace(/국세\s*(?:[·,/]|와|랑|이랑|하고|및)?\s*지방세\s*((?:납세|완납)\s*증명서?)/g, '국세 $1 지방세 $1')
+  const out: { at: number; name: string }[] = []
+  for (const [re, name] of NAMES)
+    t = t.replace(re, (hit, ...a) => {
+      out.push({ at: a[a.length - 2] as number, name })
+      return ' '.repeat(hit.length)
+    })
+  return [...new Set(out.sort((x, y) => x.at - y.at).map((x) => x.name))]
+}
+
 export interface PromisedDoc {
   name: string
   /** 언제까지 주시기로 — 말한 날(모르면 '') */
   due: string
   /** 아는 말로만 된 약속인가 — 모르는 말이 섞였으면 창에서 체크를 끈 채 보여 준다 */
   sure: boolean
+  /** D-1031 내가 부탁만 한 것(고객이 언제 주겠다고 하지는 않았다) */
+  asked?: boolean
 }
 
 const addDays = (iso: string, n: number): string => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10)

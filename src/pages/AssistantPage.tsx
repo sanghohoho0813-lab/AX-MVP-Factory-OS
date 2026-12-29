@@ -48,6 +48,7 @@ import { todayLocalDate } from '../lib/appClock'
 import { repeatLabel, todoDayLabel } from '../services/homeAsk/todoCommand'
 import { goalsOf } from '../services/goalProgress'
 import { fixTodoNames, nearClientFix } from '../services/command/nameFix'
+import { useKakao } from '../components/ops/useKakao'
 import { answerPaste } from '../services/command/pasteCommand'
 import { todoEditDoneText } from '../services/homeAsk/todoEdit'
 import { TODO_KIND_LABEL } from '../services/journalKind'
@@ -506,6 +507,15 @@ export function AssistantPage() {
     onAppt: (a) => logRuleRef.current({ kind: 'todo-edit', ok: true, title: `${a.name} 약속 결과 창을 열었어요 — 그 창에서 저장하면 적혀요`, heard: ['말로 약속 결과'], rows: [], links: [{ label: '업체 화면 열기', path: a.path.split('?')[0] }], aiText: '' }),
   })
   // D-769 말로 쓰기 — 메모 · 비용/매출 적기 · 방금 거 취소 · 설정 말(오늘 대화창과 같은 길)
+  // D-1031 카톡 대화 — 골라 적는 창(오늘 · 업체 화면과 같은 창)
+  const kakao = useKakao({
+    workspaceId: ws,
+    userId: auth?.session?.user.id ?? null,
+    clients,
+    today,
+    onClientSaved: (saved) => setClients((list) => list.map((r) => (r.id === saved.id ? saved : r))),
+    onJournal: () => void listJournal(ws).then(setJournal, () => undefined),
+  })
   const quick = useQuickAct({ clientName, onRecorded: () => void listJournal(ws).then(setJournal).catch(() => undefined), records: () => clients, rerun: (t) => void sendRef.current(t, [], undefined, false) })
   // D-771 말로 수금 확인 · D-775 영업 단계 · D-776 업체 정보 — 오늘 대화창과 같은 길
   const senderLine = useSenderLine()
@@ -825,6 +835,11 @@ export function AssistantPage() {
         return
       }
       plan = { kind: 'paste', cmd: got }
+    }
+    // D-1031 카톡 대화 — 골라 적는 창(AI 로 보내지 않는다 · 대화에 남기지 않는다)
+    if (plan?.kind === 'kakao') {
+      if (kakao.open(plan.text, plan.clientId)) setText('')
+      return
     }
     // D-910 붙여 넣은 여러 줄 글 — 할 일 판 · 업체 기록 판(둘 다 한 번 누르게 · 오늘 대화창과 같은 길)
     if (plan?.kind === 'paste') {
@@ -1993,6 +2008,7 @@ export function AssistantPage() {
           )}
         </aside>
       ) : null}
+      {kakao.sheet}
       {/* D-883 붙인 파일을 서류함에 — 업체 화면과 같은 '서류 올리기' 창(읽기 · 칸 분류 · 저장 · 회사 정보 채우기) · 저장이 끝나면 vaultDone 이 대화에 적는다 */}
       {vault && vaultRecord ? (
         <Suspense fallback={null}>

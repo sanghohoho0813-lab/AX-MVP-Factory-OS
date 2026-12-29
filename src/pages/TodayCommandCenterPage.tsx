@@ -82,6 +82,8 @@ import {
   updateJournalEntry,
 } from '../services/journalService'
 import { usePitchReplySheet } from '../components/ops/usePitchReplySheet'
+import { useKakao } from '../components/ops/useKakao'
+import { takeKakao } from '../services/kakaoHand'
 import { useApptResult } from '../components/ops/useApptResult'
 import { apptDue, minutesNow } from '../services/apptDue'
 import { apptName, isMeetingAppt } from '../services/apptKind'
@@ -857,6 +859,23 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
   // D-1007 지난 약속(미팅 · 방문 · 통화)의 결과를 그 줄에서 — 들은 말 · 다음 약속 · 영업 단계를 저장 한 번에(업체 화면 · 일정과 같은 창)
   const appt = useApptResult({ workspaceId, userId, clients, today, onClientSaved: onNoticeSaved, onJournal: () => void listJournal(workspaceId).then(setJournal, () => undefined) })
 
+  // D-1031 붙여 넣은 카톡 대화 → 약속 · 받을 서류 · 할 일을 골라 적는 창(업체 화면 · AI 비서와 같은 창)
+  const kakao = useKakao({ workspaceId, userId, clients, today, onClientSaved: onNoticeSaved, onJournal: () => void listJournal(workspaceId).then(setJournal, () => undefined) })
+  const { open: openKakao } = kakao
+  const kakaoParam = searchParams.get('kakao') === '1'
+  useEffect(() => {
+    if (!kakaoParam || loading) return
+    openKakao(takeKakao())
+    setSearchParams(
+      (cur) => {
+        const next = new URLSearchParams(cur)
+        next.delete('kakao')
+        return next
+      },
+      { replace: true },
+    )
+  }, [kakaoParam, loading, openKakao, setSearchParams])
+
   const setEventStatus = async (event: CustomerEvent, status: CustomerEventStatus) => {
     try {
       const updated = await updateEvent(event, { status })
@@ -988,7 +1007,7 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
         {/* D-497 맨 위 대화창 — 처음엔 보이고, 화면 꾸미기로 숨길 수 있다(대표 · 팀장 — AI 도우미와 같은 자격) */}
         {assistOn(aiAccess) && (
           <ArrangeItem id="ask" label="무엇이든 물어보기(대화창)" hint="업체 이름과 함께 물으면 그 업체 판정 · 서류로 답해요">
-            <HomeAsk clients={clients} suggestions={homeTips} canAI={assistOn(aiAccess)} prepare={homePrepare} autoAsk={autoAsk} onRecordTalk={recordTalk} onRecorded={() => void listJournal(workspaceId).then(setJournal).catch(() => undefined)} />
+            <HomeAsk onKakao={openKakao} clients={clients} suggestions={homeTips} canAI={assistOn(aiAccess)} prepare={homePrepare} autoAsk={autoAsk} onRecordTalk={recordTalk} onRecorded={() => void listJournal(workspaceId).then(setJournal).catch(() => undefined)} />
           </ArrangeItem>
         )}
         {phone && (
@@ -1384,6 +1403,7 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
               clients={active}
               compact
               onCreate={(input) => journalMutate(() => createJournalEntry(workspaceId, userId, input), '기록했습니다.')}
+              onKakao={kakao.enabled ? openKakao : undefined}
               // D-506 업체를 골라 적은 메모 → 사정 · 숫자 · 다음 약속 [그 업체에 기록](대화창과 같은 저장 길)
               onTalkRecord={(id, f) => recordTalk(id, f.answers, f.numbers, f.next ?? undefined)}
             />
@@ -1570,6 +1590,7 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
 
       {pitchReply.sheet}
       {appt.sheet}
+      {kakao.sheet}
 
       {todoPick && (
         <TodoActionSheet

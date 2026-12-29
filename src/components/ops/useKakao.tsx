@@ -1,0 +1,86 @@
+/**
+ * D-1031 카톡 대화 창을 여는 한 길 — 오늘(대화창에 붙여 넣기) · 업체 화면(업무 일기) · AI 비서가 같이 쓴다.
+ * 창 · 저장 함수는 누를 때 받는다. 대표가 팀장 화면을 볼 때는 열지 않는다(대표 이름의 기록을 팀장 작업공간에 만들지 않는다).
+ */
+import { Suspense, lazy, useCallback, useState, type ReactNode } from 'react'
+import { useToast } from '../ui/toastContext'
+import { useViewingPilot } from '../../auth/osAccess'
+import { UNNAMED_PILOT, UNNAMED_USER, useCurrentUser } from '../layout/useCurrentUser'
+import { nowIso } from '../../lib/appClock'
+import { errorText } from '../../lib/errorText'
+import { forgetUndo, rememberUndo } from '../../services/command/lastUndo'
+import type { KakaoInput } from '../../services/kakaoSave'
+import type { ClientOpsRecord } from '../../types/clientOps'
+
+const KakaoSheet = lazy(() => import('./KakaoSheet').then((m) => ({ default: m.KakaoSheet })))
+const LEFT = '업체 기록은 되돌렸어요 — 업무 일기 · 할 일 줄은 남아 있어요. 필요 없으면 업무 일기에서 지워 주세요'
+
+export function useKakao(o: {
+  workspaceId: string | null
+  userId: string | null
+  clients: readonly ClientOpsRecord[]
+  today: string
+  onClientSaved: (saved: ClientOpsRecord) => void
+  onJournal?: () => void
+}): { enabled: boolean; open: (text?: string, clientId?: string | null) => boolean; sheet: ReactNode } {
+  const { workspaceId, userId, clients, today, onClientSaved, onJournal } = o
+  const { showToast } = useToast()
+  const enabled = useViewingPilot() === null
+  // 카톡에 뜨는 내 이름 — 회사 이름을 붙이지 않은 이름만
+  const { name } = useCurrentUser()
+  const me = name === UNNAMED_PILOT || name === UNNAMED_USER || name === 'Pilot' ? '' : name
+  const [target, setTarget] = useState<{ text: string; clientId: string | null; n: number } | null>(null)
+
+  const open = useCallback(
+    (text = '', clientId: string | null = null): boolean => {
+      if (!enabled) {
+        showToast('팀장 화면을 보는 동안에는 대화를 적지 않아요 — 담당자 화면에서 남겨요')
+        return false
+      }
+      setTarget((t) => ({ text, clientId, n: (t?.n ?? 0) + 1 }))
+      return true
+    },
+    [enabled, showToast],
+  )
+
+  const save = async (clientId: string, input: KakaoInput): Promise<boolean> => {
+    try {
+      const { saveKakao } = await import('../../services/kakaoSave')
+      const res = await saveKakao({ workspaceId, userId, clientId, input, today, at: nowIso() })
+      onClientSaved(res.record)
+      onJournal?.()
+      const undo = async () => {
+        const back = await res.undo()
+        onClientSaved(back.record)
+        onJournal?.()
+        return back.left
+      }
+      const again = async () => {
+        if (await undo()) showToast(LEFT)
+      }
+      rememberUndo('카톡 대화 기록', again)
+      showToast(`${res.record.companyName} — ${res.done}`, {
+        label: '되돌리기',
+        onClick: () => {
+          forgetUndo(again)
+          void undo().then(
+            (left) => showToast(left ? LEFT : '되돌렸어요'),
+            (cause) => showToast(errorText(cause, '되돌리지 못했어요 — 업체 화면에서 고쳐 주세요')),
+          )
+        },
+      })
+      return true
+    } catch (cause) {
+      showToast(errorText(cause, '대화를 저장하지 못했어요 — 붙여 넣은 글은 그대로예요. 다시 눌러 주세요'))
+      return false
+    }
+  }
+
+  const sheet = target ? (
+    <Suspense fallback={null}>
+      <KakaoSheet key={target.n} clients={clients} clientId={target.clientId} text={target.text} me={me} today={today} workspaceId={workspaceId} onSave={save} onClose={() => setTarget(null)} />
+    </Suspense>
+  ) : null
+
+  return { enabled, open, sheet }
+}
