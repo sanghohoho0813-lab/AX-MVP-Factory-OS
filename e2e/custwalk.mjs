@@ -1657,7 +1657,9 @@ try {
     const T = (id) => page.getByTestId(id)
     const flat = async (l) => (await l.innerText().catch(() => '')).replace(/\s+/g, ' ')
     const go = async (u) => { await page.goto(BASE + u, { waitUntil: 'networkidle' }); await page.waitForTimeout(500) }
-    const RAW = ['[나컨설] [오후 3:10] 대표님 주주명부랑 정관 부탁드립니다', '[정가람 대표] [오후 3:12] 정관은 내일 보내드릴게요', '[나컨설] [오후 3:15] 네 견적서는 모레까지 보내드리겠습니다', '[정가람 대표] [오후 3:16] 직원은 12명이고 작년 매출 31억입니다', '[정가람 대표] [오후 3:17] 주민번호는 800101-1234567 이에요'].join('\n')
+    // 날짜 줄을 같이 넣는다 — 없으면 앱이 '아직 오지 않은 오후 3시' 를 어제로 읽어(맞는 읽기) 새벽에 돌릴 때만 기대한 날이 하루 어긋났다
+    const [ty, tm, td] = day(0).split('-').map(Number)
+    const RAW = [`--------------- ${ty}년 ${tm}월 ${td}일 ${'일월화수목금토'[new Date(Date.UTC(ty, tm - 1, td)).getUTCDay()]}요일 ---------------`, '[나컨설] [오후 3:10] 대표님 주주명부랑 정관 부탁드립니다', '[정가람 대표] [오후 3:12] 정관은 내일 보내드릴게요', '[나컨설] [오후 3:15] 네 견적서는 모레까지 보내드리겠습니다', '[정가람 대표] [오후 3:16] 직원은 12명이고 작년 매출 31억입니다', '[정가람 대표] [오후 3:17] 주민번호는 800101-1234567 이에요'].join('\n')
     const sentAi = []
     page.on('request', (r) => { if (r.url().includes('/api/ai') && /주주명부|정관/.test(r.postData() ?? '')) sentAi.push(r.postData()) })
     const paste = async (t) => {
