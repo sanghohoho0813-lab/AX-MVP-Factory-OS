@@ -487,12 +487,13 @@ try {
   await page.waitForTimeout(500)
   await shot('o13-addon')
   const cc = await flat(T('contract-close'))
-  check('제안21 추가 계약 창 — 새 금액 500만원 · 처음 계약일 그대로 · 나눠 받기로 한 조건 · 받을 날은 오늘부터', (await page.locator('input[aria-label="수금 항목 1 금액"]').inputValue()) === '5,000,000' && /추가 계약이에요/.test(cc) && /계약할 때 절반/.test(cc) && /오늘부터 7일 뒤/.test(cc), cc)
+  const feeCells = await T('contract-close').locator('input[aria-label^="수금 항목"]').evaluateAll((l) => l.map((x) => x.value))
+  check('제안21 추가 계약 창 — 새 금액 500만원(절반 · 절반으로 나눠) · 처음 계약일 그대로 · 나눠 받기로 한 조건 · 받을 날은 오늘부터', feeCells.join('|') === '고용지원금 계약금|2,500,000|고용지원금 잔금|2,500,000' && /추가 계약이에요/.test(cc) && /계약할 때 절반/.test(cc) && /오늘부터 7일 뒤/.test(cc), cc)
   await T('contract-close-save').click()
   await page.waitForTimeout(1800)
   const f2 = JSON.parse(rec("payload->'fees'"))
   const past = JSON.parse(rec("coalesce(payload->'sales'->'pastProposals','[]')"))
-  check('제안22 추가 계약 저장 — 받을 돈 세 줄(850만원) · 첫 계약 제안(350만원)은 지난 제안으로', f2.length === 3 && f2.reduce((x, y) => x + y.amount, 0) === 8_500_000 && past.some((x) => x.status === '계약 완료' && x.feeManwon === 350), { f2: f2.map((x) => [x.label, x.amount]), past })
+  check('제안22 추가 계약 저장 — 받을 돈 네 줄(850만원) · 첫 계약 제안(350만원)은 지난 제안으로', f2.length === 4 && f2.reduce((x, y) => x + y.amount, 0) === 8_500_000 && past.some((x) => x.status === '계약 완료' && x.feeManwon === 350), { f2: f2.map((x) => [x.label, x.amount]), past })
   await ctx.close()
     // 390
     {
@@ -520,7 +521,8 @@ try {
       check('제안19 주소 값은 지워짐(새로 고쳐도 다시 안 열림) · 금액을 비우면 금액 협의', !page.url().includes('offer=1') && /금액 협의/.test(await T('offer-preview').innerText()))
       await ctx.close()
     }
-    sql(`delete from public.ops_journal_entries where client_id='cw-offer'; delete from public.operations_clients where id='cw-offer'`)
+    // 이 묶음이 만든 업무 항목도 치운다 — 다음 묶음(계약 뒤)이 처음 만드는 것부터 잰다
+    sql(`delete from public.ops_journal_entries where client_id='cw-offer'; delete from public.operations_clients where id='cw-offer'; delete from public.ops_custom_services where workspace_id='${CWS}'`)
   }
   if (ONLY === 'offer') throw new Error('OFFER_ONLY')
   // ============================== 0′. 계약 뒤 끝까지 — 계약 → 업무 → 완료 → 잔금 → 청구 문구 → 보고 → 재계약(D-1013 · npm run qa:afterwork) ==============================
