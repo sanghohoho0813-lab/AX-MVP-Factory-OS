@@ -43,6 +43,8 @@ import {
 } from 'lucide-react'
 import { FileArchive, FlaskConical, FolderOpen, HardDrive, Link2, ListChecks, ListTree, PenLine, ShieldCheck } from 'lucide-react'
 import { usePilotMarketingScreens } from '../config/pilotMarketing'
+import { ConfirmModal } from '../components/ui/ConfirmModal'
+import { useUnsavedChangesGuard } from '../lib/useUnsavedChangesGuard'
 import { consentDayText, withCaseConsent } from '../services/marketing/clientCase'
 import { DocOriginalsSheet } from '../components/ops/DocOriginalsSheet'
 import { originalItems } from '../services/docOriginals'
@@ -61,7 +63,7 @@ import {
   onClientSaveNews,
   saveClient,
   ClientSaveConflictError,
-  LateSavedError,
+  askClientConflict,
   storeDocumentFile,
   withContract,
   withCustomDocument,
@@ -468,8 +470,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
   const adoptSaved = useCallback((saved: ClientOpsRecord) => {
     const put = () => {
       if (latestRef.current?.id === saved.id && latestRef.current.updatedAt >= saved.updatedAt) return
-      latestRef.current = saved
-      setRecord(saved)
+      takeRef.current(saved)
       setSavedAt(Date.now())
     }
     if (!loopRef.current) return put()
@@ -607,6 +608,37 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
   const commitRef = useRef<((next: ClientOpsRecord, typed?: boolean) => Promise<boolean>) | null>(null)
   /** 저장하지 못한 채 서버도 다시 못 읽었다 — 연결되면 저절로 맞춘다. kept = 칸에 적던 글이 남아 있다 */
   const [outOfSync, setOutOfSync] = useState<'' | 'read' | 'kept'>('')
+  /** 남겨 둔 글을 저절로 다시 저장해 보는 때 — 읽기만 되고 저장이 계속 안 되면 간격을 늘린다(8초 → 1분) · told = 이미 알렸다 */
+  const autoRef = useRef({ next: 0, wait: 8000, told: false })
+
+  /**
+   * D-1025 다른 곳에서 저장된 판을 이 화면에 — 아직 저장 못 하고 남겨 둔 글이 있으면 그 위에 다시 얹는다
+   * (예전에는 약속 결과 · 제안서 창이 저장한 판으로 바뀌며 남겨 둔 글이 빠지고, 다음 저장이 그 글을 '저장된 것' 으로 치웠다).
+   * 같은 칸이 겹치면 덮지 않고 고르기 판에서 묻는다. 돌려주는 값은 '아직 저장할 글이 남아 있나'.
+   */
+  const take = (found: ClientOpsRecord): boolean => {
+    const kept = loopRef.current ? undefined : triesRef.current[0]
+    let shown = found
+    let left = false
+    if (kept?.before && kept.after.id === found.id) {
+      const next = keptOnto(kept.before, kept.after, found)
+      if (next.conflicts.length) askClientConflict(found, kept.after, next.record, next.conflicts)
+      else if (next.left) {
+        left = true
+        shown = next.record
+      }
+    }
+    if (!loopRef.current) {
+      triesRef.current = left ? [{ before: found, after: shown, typed: true }] : []
+      setOutOfSync(left ? 'kept' : '')
+      if (!left) autoRef.current = { next: 0, wait: 8000, told: false }
+    }
+    latestRef.current = shown
+    setRecord(shown)
+    return left
+  }
+  const takeRef = useRef(take)
+  takeRef.current = take
 
   const load = useCallback(
     async (quiet = false) => {
@@ -624,20 +656,24 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
         const found = hit ? normalizeClientOps(hit) : null
         // 조용히 다시 읽는 사이 또 고쳤으면 그 저장이 가장 새 것이다
         if (quiet && (loopRef.current || latestRef.current !== at)) return
-        latestRef.current = found
-        setRecord(found)
         setNotFound(found === null)
-        const kept = triesRef.current[0]
         const failed = failedRef.current
-        triesRef.current = []
         failedRef.current = []
-        setOutOfSync('')
-        if (!quiet || !found) return
+        if (!quiet || !found) {
+          triesRef.current = []
+          setOutOfSync('')
+          latestRef.current = found
+          setRecord(found)
+          return
+        }
+        const left = takeRef.current(found)
         // D-1025 답만 못 받았던 것이면 그렇다고 — 또 누르지 않게
         if (failed.some((t) => alreadyIn(t, found))) showToast('조금 전에 누른 것이 저장돼 있었어요 — 또 누르지 않아도 돼요.')
-        if (!kept?.before) return
-        const next = keptOnto(kept.before, kept.after, found)
-        if (next.left) void commitRef.current?.(next.record, true)
+        // 남겨 둔 글을 다시 저장 — 저장만 계속 안 되는 때에 쉬지 않고 되풀이하지 않게 간격을 둔다
+        if (!left || Date.now() < autoRef.current.next || !latestRef.current) return
+        const auto = autoRef.current
+        autoRef.current = { ...auto, next: Date.now() + auto.wait, wait: Math.min(auto.wait * 2, 60_000) }
+        void commitRef.current?.(latestRef.current, true)
       } catch (cause) {
         if (!quiet) showToast(cause instanceof Error ? cause.message : '불러오지 못했습니다.')
       } finally {
@@ -674,9 +710,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
           // 읽는 사이 이 화면에서 고친 것이 있으면 덮지 않는다 — 그 저장 결과가 최신이다
           if (latestRef.current !== mine) return
           if ((hit.updatedAt ?? '') > (mine.updatedAt ?? '')) {
-            const fresh = normalizeClientOps(hit)
-            latestRef.current = fresh
-            setRecord(fresh)
+            takeRef.current(normalizeClientOps(hit))
             showToast('다른 곳에서 고친 내용이 있어 새로 불러왔습니다.')
           }
         } catch {
@@ -733,10 +767,18 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
             const target: ClientOpsRecord | null = latestRef.current
             if (!target) break
             const sending = triesRef.current.length
-            const saved: ClientOpsRecord = await saveClient(target)
+            let saved: ClientOpsRecord
+            try {
+              saved = await saveClient(target)
+            } catch (cause) {
+              // 겹쳐서 막히는 사이 더 적었으면 그 글까지 담아 다시 묻는다(고르기 판의 '내가 고친 것' 이 앞 글자까지만 들고 있지 않게)
+              if (cause instanceof ClientSaveConflictError && cause.conflicts.length > 0 && latestRef.current !== target) continue
+              throw cause
+            }
             triesRef.current = triesRef.current.slice(sending)
             if (latestRef.current === target) {
               setOutOfSync('')
+              autoRef.current = { next: 0, wait: 8000, told: false }
               latestRef.current = saved
               setRecord(saved)
               setSavedAt(Date.now())
@@ -749,8 +791,10 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
           // D-1025 저장이 안 됐으면 화면도 저장 전으로 — 예전에는 다시 읽기마저 실패하면 저장 안 된 받을 돈 줄이 저장된 것처럼 남고, 다시 누르면 두 줄이 됐다
           const offline = answerLost(cause)
           const tries = triesRef.current
+          // 칸에 적던 글은 까닭이 무엇이든 남긴다 — 겹친 칸이면 고르기 판이 그 글을 들고 있다
+          const asked = cause instanceof ClientSaveConflictError && cause.conflicts.length > 0
           if (latestRef.current && tries.length) {
-            const back = withoutFailed(latestRef.current, tries, offline || cause instanceof LateSavedError)
+            const back = withoutFailed(latestRef.current, tries, !asked)
             latestRef.current = back.record
             setRecord(back.record)
             triesRef.current = back.kept ? [{ before: tries[0].before, after: back.record, typed: true }] : []
@@ -758,9 +802,14 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
             setOutOfSync(back.kept ? 'kept' : 'read')
           }
           const kept = triesRef.current.length > 0
+          const told = autoRef.current.told
+          autoRef.current.told = kept
           if (cause instanceof ClientSaveConflictError) {
-            if (cause.conflicts.length === 0) showToast(`${cause.message}.`)
-          } else if (kept) showToast('아직 저장하지 못했어요 — 적은 글은 그대로 두었어요. 연결되면 저절로 저장할게요.')
+            if (cause.conflicts.length === 0 && !(kept && told)) showToast(`${cause.message}.`)
+          } else if (kept) {
+            // 저절로 다시 해 보는 동안 같은 말을 되풀이하지 않는다(위쪽 '아직 저장 전' 줄이 그대로 있다)
+            if (!told) showToast(offline ? '아직 저장하지 못했어요 — 적은 글은 그대로 두었어요. 연결되면 저절로 저장할게요.' : `${errorText(cause, '저장하지 못했어요')} — 적은 글은 그대로 두었어요. 잠시 뒤 다시 저장해 볼게요.`)
+          }
           else showToast(offline ? '인터넷 연결이 끊긴 것 같아요 — 저장하지 못해 저장 전으로 되돌렸어요. 연결되면 다시 눌러 주세요.' : `${errorText(cause, '저장하지 못했어요')} — 저장 전으로 되돌렸어요.`)
           void load(true)
           return false
@@ -775,20 +824,23 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
   )
   commitRef.current = commit
 
-  // D-1025 서버를 다시 못 읽은 채면 — 연결되는 대로(또는 8초마다) 저절로 맞추고, 남겨 둔 글을 저장한다. 그 전에 창을 닫으려 하면 한 번 묻는다
+  // D-1025 서버를 다시 못 읽은 채면 — 연결되는 대로(또는 8초마다) 저절로 맞추고, 남겨 둔 글을 저장한다. 그 전에 나가려 하면 한 번 묻는다
   useEffect(() => {
     if (!outOfSync) return
     const again = () => void load(true)
+    const online = () => {
+      autoRef.current.next = 0
+      again()
+    }
     const timer = window.setInterval(again, 8000)
-    const ask = (e: BeforeUnloadEvent) => e.preventDefault()
-    window.addEventListener('online', again)
-    if (outOfSync === 'kept') window.addEventListener('beforeunload', ask)
+    window.addEventListener('online', online)
     return () => {
       window.clearInterval(timer)
-      window.removeEventListener('online', again)
-      window.removeEventListener('beforeunload', ask)
+      window.removeEventListener('online', online)
     }
   }, [outOfSync, load])
+  // 창을 닫을 때도 · 앱 안에서 다른 화면으로 갈 때도 묻는다 — 옮기면 남겨 둔 글을 저장해 줄 화면이 없어진다
+  const { blocker: leaving } = useUnsavedChangesGuard(outOfSync === 'kept')
 
   /**
    * D-489 '무슨 서류인가요?' 로 맞는 칸에 옮기면 그 파일을 다시 읽어 회사 정보로(사업자등록증 → 번호 · 설립일 …).
@@ -820,8 +872,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
         // D-1007 'refreshed' — 다른 화면에서 저장한 약속 결과를 되돌리면(알림 띠 · '방금 거 취소해 줘') 이 화면이 옛 기록으로 되덮지 않게
         if (n.kind === 'refreshed' && n.record.id === clientId) return adoptSaved(n.record)
         if ((n.kind !== 'merged' && n.kind !== 'resolved') || n.record.id !== clientId || loopRef.current) return
-        latestRef.current = n.record
-        setRecord(n.record)
+        takeRef.current(n.record)
         setSavedAt(Date.now())
       }),
     [clientId, adoptSaved],
@@ -1146,12 +1197,30 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
   return (
     <div className="flex flex-col gap-5">
       <SavedBadge savedAt={savedAt} />
+      <ConfirmModal
+        open={leaving.state === 'blocked'}
+        title="아직 저장하지 못한 글이 있어요"
+        message="지금 나가면 방금 적은 글이 사라져요. 여기 있으면 잠시 뒤 저절로 다시 저장해 볼게요."
+        confirmLabel="저장하지 않고 나가기"
+        cancelLabel="여기 있기"
+        danger
+        onConfirm={() => leaving.proceed?.()}
+        onCancel={() => leaving.reset?.()}
+      />
       {outOfSync === 'kept' && (
         <div role="status" data-testid="unsaved-bar" className="flex flex-wrap items-center justify-between gap-2 rounded-(--radius-control) border border-slate-200 bg-white px-4 py-2.5">
           <p className="t-body break-keep text-slate-900">
             적은 글이 <b className="font-semibold text-danger-700">아직 저장 전</b>이에요 — 연결되면 저절로 저장해요.
           </p>
-          <Button size="sm" variant="secondary" onClick={() => void load(true)}>
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => {
+              autoRef.current.next = 0
+              autoRef.current.told = false
+              void load(true)
+            }}
+          >
             지금 저장
           </Button>
         </div>

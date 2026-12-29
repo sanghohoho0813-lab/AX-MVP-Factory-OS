@@ -13,11 +13,13 @@ export function useSerialSave<T extends { id: string }>(
   save: (record: T) => Promise<T>,
   onSaved: (saved: T) => void,
   onError: (cause: unknown, id: string) => void,
+  /** D-1025 저장 중에 또 고쳐서 한 번 더 저장하는 동안, 앞의 것은 이미 저장됐다 — 뒤 저장이 실패해도 앞 것까지 되돌리지 않게 */
+  onStep?: (saved: T) => void,
 ): (next: T) => Promise<boolean> {
   const latest = useRef(new Map<string, T>())
   const running = useRef(new Map<string, Promise<boolean>>())
-  const cb = useRef({ save, onSaved, onError })
-  cb.current = { save, onSaved, onError }
+  const cb = useRef({ save, onSaved, onError, onStep })
+  cb.current = { save, onSaved, onError, onStep }
 
   return useCallback((next: T): Promise<boolean> => {
     const id = next.id
@@ -36,6 +38,7 @@ export function useSerialSave<T extends { id: string }>(
             cb.current.onSaved(saved)
             return true
           }
+          cb.current.onStep?.(saved)
         }
       } catch (cause) {
         latest.current.delete(id)

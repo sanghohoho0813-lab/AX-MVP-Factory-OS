@@ -5,7 +5,7 @@
  * 고객에게는 어떤 경로로도 노출되지 않는다(고객 투영 RPC 는 이 테이블을 읽지 않는다).
  */
 
-import { insertOnce, sameSig } from './insertOnce'
+import { answerLost, insertOnce, sameSig } from './insertOnce'
 import { getDataModeConfig } from '../data/dataMode'
 import { getSupabaseClient } from '../lib/supabase/client'
 import { nowIso, todayLocalDate } from '../lib/appClock'
@@ -62,6 +62,11 @@ export interface CreateJournalInput {
   serviceKey?: string | null
   dueDate?: string
   pinned?: boolean
+  /**
+   * D-1025 적는 칸이 들고 있는 이 글의 번호 — 저장됐는데 답만 못 받은 글을 고쳐서 다시 누르면 그 줄을 고친다(두 줄이 되지 않게).
+   * 저장이 끝나거나 글을 지우고 새로 적으면 칸이 새 번호로 바꾼다.
+   */
+  draftId?: string
 }
 
 /* ------------------------------------------------------------------ */
@@ -255,14 +260,19 @@ export async function listJournal(workspaceId: string | null): Promise<JournalEn
   return out
 }
 
+/** D-1025 답을 못 받은 글의 번호 — 이미 들어가 있을 수 있다 */
+const lostDrafts = new Set<string>()
+
 export async function createJournalEntry(
   workspaceId: string | null,
   ownerId: string | null,
-  input: CreateJournalInput,
+  given: CreateJournalInput,
 ): Promise<JournalEntry> {
+  const { draftId, ...input } = given
   const content = input.content.trim()
   if (!content) throw new Error('내용을 입력해 주세요.')
   const entry = normalize({
+    ...(draftId ? { id: draftId } : {}),
     content,
     entryType: input.entryType ?? 'note',
     entryDate: input.entryDate ?? todayLocalDate(),
@@ -279,6 +289,21 @@ export async function createJournalEntry(
     return entry
   }
   if (!workspaceId || !ownerId) throw new Error('로그인과 작업공간이 필요합니다.')
+  /** 앞서 답을 못 받은 그 글이 들어가 있으면 — 지금 적힌 글로 고친다 */
+  const fixed = async (): Promise<JournalEntry | null> => {
+    const got = draftId ? await readJournalEntry(workspaceId, draftId) : null
+    if (!got) return null
+    const { entryType, entryDate, clientId, projectId, serviceKey, dueDate, pinned } = entry
+    return updateJournalEntry(got, { content, entryType, entryDate, clientId, projectId, serviceKey, dueDate, pinned })
+  }
+  const again = !!draftId && lostDrafts.has(draftId)
+  if (again && draftId) {
+    const was = await fixed()
+    if (was) {
+      lostDrafts.delete(draftId)
+      return was
+    }
+  }
   return insertOnce({
     sig: sameSig('journal', workspaceId, { ownerId, ...input, content }),
     id: entry.id,
@@ -293,7 +318,20 @@ export async function createJournalEntry(
       return data ? fromRow(data as Record<string, unknown>) : null
     },
     same: (got) => got.content === entry.content && got.completed === entry.completed && got.dueDate === entry.dueDate && got.entryDate === entry.entryDate,
-  })
+  }).then(
+    (made) => {
+      if (draftId) lostDrafts.delete(draftId)
+      return made
+    },
+    async (cause: unknown) => {
+      if (draftId && answerLost(cause)) lostDrafts.add(draftId)
+      // 없는 것을 보고 다시 넣는 사이 늦게 들어왔다 — 그 줄을 고친다
+      const late = again && (cause as { code?: unknown } | null)?.code === '23505' ? await fixed().catch(() => null) : null
+      if (!late) throw cause
+      if (draftId) lostDrafts.delete(draftId)
+      return late
+    },
+  )
 }
 
 /**

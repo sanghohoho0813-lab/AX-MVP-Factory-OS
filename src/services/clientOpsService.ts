@@ -66,7 +66,7 @@ import { normalizeDocRequests } from './docRequests'
 import { normalizeNotices } from './outbound'
 import { normalizeUploadHint } from './uploadHint'
 import { normalizeCaseConsent } from './marketing/clientCase'
-import { applyMine, conflictRows, editsOnto, mergeClientEdits, type MergeConflict, rebaseOnOwn, recordGap } from './clientMerge'
+import { applyMine, bothAdded, conflictRows, editsOnto, mergeClientEdits, type MergeConflict, rebaseOnOwn, recordGap } from './clientMerge'
 import { sentMemory } from './sentMark'
 
 /* ------------------------------------------------------------------ */
@@ -1157,7 +1157,6 @@ async function saveClientNow(
     if (readError) throw readError
     if (cur) {
       const latest = fromRow(cur as Record<string, unknown>)
-      const read0 = snapshotOf(latest.id, latest.updatedAt) // 이 판을 이 창의 어느 화면이 이미 읽었나
       rememberSnapshot(latest)
       // D-1022 답을 못 받은 내 앞 저장이 그대로 들어가 있다 — 그 판을 이어 고친다(합치지 않는다 · 묻지 않는다)
       const mine = attempt < 3 ? lost.find((x) => recordGap(x.wrote, latest) === 0) : undefined
@@ -1167,8 +1166,10 @@ async function saveClientNow(
         if (saw && marks.from < mine.mark && sent.updatedAt === mine.sent.updatedAt) {
           // 같은 것을 다시 누른 것 — 이미 들어가 있으니 또 넣지 않고 저장된 것으로
           if (sameContent(sent, mine.sent)) return tookClientRow(latest, record.updatedAt, false)
-          // 고쳐서 다시 누른 것(앞 고침이 하나도 안 남아 있다) — 두 줄이 되지 않게 지금 저장된 것을 먼저 보여 준다
-          if (!read0 && recordGap(mine.sent, saw) > 0 && recordGap(editsOnto(mine.sent, saw, sent), sent) === 0) throw new LateSavedError(latest)
+          // 고쳐서 다시 누른 것(앞 고침이 하나도 안 남아 있다) — 두 줄이 되지 않게 지금 저장된 것을 먼저 보여 준다.
+          // 둘 다 같은 목록(받을 돈 · 메모 …)에 줄을 더했을 때만이다 — 메모를 적고 서류를 넣은 것처럼 서로 다른 고침은 아래에서 둘 다 들어간다.
+          // 그 사이 다른 화면이 목록을 읽었어도 같다 — 이 화면은 아직 그 전 판을 보고 눌렀다(sent.updatedAt)
+          if (bothAdded(saw, mine.sent, sent) && recordGap(editsOnto(mine.sent, saw, sent), sent) === 0) throw new LateSavedError(latest)
         }
         rememberVersion(latest.id, record.updatedAt, latest.updatedAt)
         return saveClientNow(saw ? rebaseOnOwn(sent, [saw, mine.sent], latest) : editsOnto(mine.sent, sent, latest), undefined, marks, attempt + 1, sent)
@@ -1191,6 +1192,11 @@ async function saveClientNow(
     throw new Error('업체를 찾지 못했습니다 — 지워졌거나 볼 수 없는 업체입니다.')
   }
   return saved
+}
+
+/** D-1025 저장 못 하고 남겨 둔 글이 다른 기기 고침과 같은 칸에서 겹쳤다 — 덮지 않고 같은 고르기 판에서 묻는다 */
+export function askClientConflict(latest: ClientOpsRecord, mine: ClientOpsRecord, merged: ClientOpsRecord, conflicts: MergeConflict[]): void {
+  announce({ kind: 'conflict', error: new ClientSaveConflictError(latest, { mine, merged, conflicts }) })
 }
 
 /**

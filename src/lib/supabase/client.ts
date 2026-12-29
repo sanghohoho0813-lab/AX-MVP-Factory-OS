@@ -1,10 +1,12 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { getDataModeConfig } from '../../data/dataMode'
 import { CLOUD_WRITE_EVENT } from '../deviceView'
+import { withPatience } from './patience'
 
 /** 자료를 쓰는 요청이 끝나면 창에 알린다(D-164 보기 무대 — PC · 휴대폰 화면이 서로 새로 읽게). 요청 자체는 그대로. */
+const patientFetch = withPatience((input, init) => fetch(input, init))
 const notifyingFetch: typeof fetch = async (input, init) => {
-  const res = await fetch(input, init)
+  const res = await patientFetch(input, init)
   try {
     const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase()
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url

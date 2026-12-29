@@ -8,6 +8,7 @@ import { AuthContext } from '../../auth/authContext'
 import { useViewingPilot } from '../../auth/osAccess'
 import { createJournalEntry, deleteJournalEntry, readJournalEntry } from '../../services/journalService'
 import { draftFields } from '../../services/journalKind'
+import { generateId } from '../../storage/localStore'
 import { todoCommandSummary, todoDates, type TodoCommandItem } from '../../services/homeAsk/todoCommand'
 import { todayLocalDate } from '../../lib/appClock'
 import { errorText } from '../../lib/errorText'
@@ -33,6 +34,8 @@ export interface TodoCmdState {
   /** D-1025 앞서 들어간 줄(남은 줄을 마저 넣으면 다시 합쳐 보인다) */
   doneItems?: CmdItem[]
   busy: boolean
+  /** D-1025 넣다가 답을 못 받은 줄 → 그때 보낸 번호(글을 고쳐 다시 넣어도 그 줄을 고친다) */
+  tried?: Record<string, string>
   /** D-1015 줄 → 넣은 할 일(한 줄로 들어간 것만) */
   ids: Record<string, string>
   /** D-1015 업체의 다음 약속으로 옮긴 줄 */
@@ -74,6 +77,7 @@ export function useTodoCommand(onRecorded?: () => void) {
     // D-1025 들어간 줄 — 판에 남은(못 넣은) 줄과 섞어 '넣었어요' 라고 하지 않게 따로 든다
     const doneItems: CmdItem[] = [...(cmd.doneItems ?? [])]
     const ids: Record<string, string> = { ...cmd.ids }
+    const tried: Record<string, string> = { ...cmd.tried }
     // D-918 알려 달라고 한 줄 — 넣은 할 일 id 를 이 기기에 표시(그 시각에 알린다)
     const remindMade: { id: string; lead?: number }[] = []
     let failure: unknown = null
@@ -85,8 +89,10 @@ export function useTodoCommand(onRecorded?: () => void) {
       // D-908 반복이면 날짜마다 한 줄(일정 화면의 반복과 같은 날짜) · 매일 고정은 한 줄
       const dates = it.daily ? [it.date || today] : todoDates(it, today)
       for (let j = 0; j < dates.length; j += 1) {
+        const draftId = (j === 0 && tried[it.key]) || generateId()
         try {
           const entry = await createJournalEntry(auth?.currentWorkspaceId ?? null, auth?.session?.user.id ?? null, {
+            draftId,
             entryType: 'follow_up',
             entryDate: today,
             content: it.content.trim(),
@@ -94,10 +100,12 @@ export function useTodoCommand(onRecorded?: () => void) {
             ...draftFields({ kind: it.kind, daily: it.daily, dueDate: dates[j] }),
           })
           made.push(entry)
+          delete tried[it.key]
           if (dates.length === 1) ids[it.key] = entry.id
           if (it.remind) remindMade.push({ id: entry.id, ...(it.remindLead ? { lead: it.remindLead } : {}) })
         } catch (e) {
           failure = e
+          tried[it.key] = draftId
           if (it.repeat && j > 0) doneItems.push({ ...it, key: `${it.key}_${j}`, repeat: { ...it.repeat, count: j } })
           // 못 넣은 날짜부터 남긴다(다시 누르면 그 날짜부터)
           left.push(it.repeat ? { ...it, date: dates[j], repeat: { ...it.repeat, count: dates.length - j } } : it)
@@ -118,7 +126,7 @@ export function useTodoCommand(onRecorded?: () => void) {
       })
     if (failure) {
       // 넣은 것은 그대로 · 못 넣은 줄만 판에 남긴다(다시 누르면 그 줄만)
-      setCmd({ ...cmd, items: left, saved: all, part: all.length > 0, doneItems, ids, busy: false })
+      setCmd({ ...cmd, items: left, saved: all, part: all.length > 0, doneItems, ids, tried, busy: false })
       showToast(made.length ? `${made.length}개는 넣었고 ${left.length}개는 못 넣었어요 — [넣기] 를 한 번 더 눌러 주세요` : errorText(failure, '할 일을 넣지 못했어요 — 잠시 뒤 다시 눌러 주세요'))
       return
     }

@@ -61,8 +61,9 @@ export async function sureSave<T>(save: () => Promise<T>): Promise<T> {
     return await save()
   } catch (cause) {
     if (!answerLost(cause)) throw cause
+    const from = Date.now()
     for (const ms of lostWaits.ms) {
-      if (offline()) break
+      if (offline() || Date.now() - from > lostWaits.total) break
       if (ms) await sleep(ms)
       try {
         return await save()

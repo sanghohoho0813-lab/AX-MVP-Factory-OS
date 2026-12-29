@@ -173,6 +173,27 @@ function apart(a: unknown, b: unknown): number {
   }
   return 1
 }
+/** 줄마다 적히는 기록(언제 무엇을 했나) — 무엇을 해도 한 줄씩 늘어나 '같은 것을 또 넣었다' 는 표시가 못 된다 */
+const LOG_KEYS = new Set(['activity'])
+/**
+ * D-1025 두 고침이 같은 목록에 저마다 새 줄을 더했나 — 앞의 것이 저장됐는지 모르는 채 고쳐서 다시 누르면 두 줄이 되는 꼴.
+ * (번호가 있는 줄은 번호로, 없는 줄은 늘어난 수로 본다)
+ */
+export function bothAdded(saw: unknown, a: unknown, b: unknown): boolean {
+  if (Array.isArray(a) && Array.isArray(b)) {
+    const had = Array.isArray(saw) ? saw : []
+    // 낱말뿐인 목록(고른 준비 서류 · 관심 분야)은 겹쳐도 한 벌이다
+    if (![...a, ...b].some((x) => x && typeof x === 'object')) return false
+    const idOf = (x: unknown) => (x && typeof x === 'object' && 'id' in x ? String((x as { id: unknown }).id) : '')
+    const ids = new Set(had.map(idOf))
+    const more = (list: unknown[]) => (list.some(idOf) ? list.some((x) => !ids.has(idOf(x))) : list.length > had.length)
+    return more(a) && more(b)
+  }
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) || Array.isArray(b)) return false
+  const from = (saw && typeof saw === 'object' ? saw : {}) as Record<string, unknown>
+  return Object.keys(a).some((k) => !LOG_KEYS.has(k) && bothAdded(from[k], (a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]))
+}
+
 /** 만든 때 · 저장한 때를 뺀 두 기록의 차이 */
 export const recordGap = (a: ClientOpsRecord, b: ClientOpsRecord): number => apart({ ...a, createdAt: '', updatedAt: '' }, { ...b, createdAt: '', updatedAt: '' })
 

@@ -24,7 +24,8 @@ import { editClient } from './clientOpsService'
 import { applyTalk, talkFound, type TalkFound } from './homeAsk/talkApply'
 import { talkNext } from './homeAsk/talkAppt'
 import { datedPromises, newPromisedDocs, withDatedPromises, withPromisedDocs } from './promisedDocs'
-import { createJournalEntry, deleteJournalEntry, listJournalFor } from './journalService'
+import { answerLost } from './insertOnce'
+import { createJournalEntry, deleteJournalEntry, listJournalFor, updateJournalEntry } from './journalService'
 import { analyzeTranscript, liveRoundOf, stageAfterMeeting, withMeetingNote } from './salesMeeting'
 import { canMoveStage, closingRoundOf, salesStageOf, withSalesStage } from './salesPipeline'
 import { josa, quoted } from '../lib/josa'
@@ -274,7 +275,11 @@ export function saveApptResult(a: {
   return run
 }
 
+/** D-1025 업체 기록 저장의 답을 못 받아 남겨 둔 일기 줄 — 들어갔는지 모르니 거두지 않고, 다시 저장하면 그 줄을 쓴다 */
+const leftEntries = new Map<string, string>()
+
 async function saveNow(a: Parameters<typeof saveApptResult>[0]): Promise<ApptSaved> {
+  const leftKey = `${a.clientId}|${a.seen.date}|${a.seen.text}`
   let plan: ApptPlan | null = null
   let prev: ClientOpsRecord | null = null
   let entry: JournalEntry | null = null
@@ -297,7 +302,12 @@ async function saveNow(a: Parameters<typeof saveApptResult>[0]): Promise<ApptSav
       // 업무 일기 먼저 — 업체 기록을 먼저 고치면, 일기가 실패했을 때 약속이 이미 비어 있어 들은 말을 다시 남길 길이 없다
       if (p.journal && !entry) {
         const j = p.journal
-        entry = (await listJournalFor(a.workspaceId, a.clientId, APPT_DONE_KEY)).find((e) => e.entryDate === j.entryDate && e.content === j.content) ?? null
+        const rows = await listJournalFor(a.workspaceId, a.clientId, APPT_DONE_KEY)
+        const left = rows.find((e) => e.id === leftEntries.get(leftKey)) ?? null
+        if (left) {
+          entry = left.content === j.content && left.entryDate === j.entryDate ? left : await updateJournalEntry(left, { content: j.content, entryDate: j.entryDate })
+          made = true
+        } else entry = rows.find((e) => e.entryDate === j.entryDate && e.content === j.content) ?? null
         if (!entry) {
           entry = await createJournalEntry(a.workspaceId, a.userId, { ...j, clientId: a.clientId, serviceKey: APPT_DONE_KEY })
           made = true
@@ -306,10 +316,14 @@ async function saveNow(a: Parameters<typeof saveApptResult>[0]): Promise<ApptSav
       return p.next
     })
   } catch (cause) {
+    // 답만 못 받았으면 업체 기록은 고쳐졌을 수 있다 — 일기를 거두면 들은 말만 사라진다
+    const kept = entry as JournalEntry | null
+    if (made && kept && answerLost(cause)) leftEntries.set(leftKey, kept.id)
     // 업체 기록을 못 고쳤으면 방금 넣은 일기도 거둔다(약속은 남았는데 '했어요' 만 남지 않게)
-    await dropEntry()
+    else await dropEntry()
     throw cause
   }
+  leftEntries.delete(leftKey)
   const done = plan as ApptPlan | null
   const before = prev as ClientOpsRecord | null
   if (!done || !before) {

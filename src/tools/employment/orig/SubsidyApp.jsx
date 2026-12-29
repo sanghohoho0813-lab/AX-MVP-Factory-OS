@@ -4353,11 +4353,11 @@ function CompDet(props){
     if(st2[0]){
       var prev=st2[0];
       /* [D-1025] 저장이 끝난 뒤에만 '저장되었습니다' */
-      Promise.resolve(props.onPatchEmployee(empData.id,empData)).then(function(ok){if(ok!==false)toast("직원 정보가 저장되었습니다.","success");});
-      if(prev.status!==empData.status&&props.onLog)props.onLog(company.id,empData.name+" 상태가 '"+stLabel(prev.status)+"' → '"+stLabel(empData.status)+"'"+particle(stLabel(empData.status),"으로/로")+" 변경됨","상태변경");
+      Promise.resolve(props.onPatchEmployee(empData.id,empData)).then(function(ok){if(ok===false)return;toast("직원 정보가 저장되었습니다.","success");
+      if(prev.status!==empData.status&&props.onLog)props.onLog(company.id,empData.name+" 상태가 '"+stLabel(prev.status)+"' → '"+stLabel(empData.status)+"'"+particle(stLabel(empData.status),"으로/로")+" 변경됨","상태변경");});
     } else {
-      Promise.resolve(props.onSaveEmployee(empData)).then(function(ok){if(ok!==false)toast("직원이 등록되었습니다.","success");});
-      if(props.onLog)props.onLog(company.id,empData.name+" 대상자 등록","상태변경");
+      Promise.resolve(props.onSaveEmployee(empData)).then(function(ok){if(ok===false)return;toast("직원이 등록되었습니다.","success");
+      if(props.onLog)props.onLog(company.id,empData.name+" 대상자 등록","상태변경");});
     }
     st1[1](false);
     st2[1](null);
@@ -4366,8 +4366,8 @@ function CompDet(props){
     if(st3[0]){
       var before=st3[0].rounds||[];
       var newlyPaid=rounds.filter(function(r,i){return r.isPaid&&!(before[i]&&before[i].isPaid);});
-      Promise.resolve(props.onPatchEmployee(st3[0].id,{rounds:rounds})).then(function(ok){if(ok!==false)toast("회차 지급 상태가 저장되었습니다.","success");});
-      if(newlyPaid.length>0&&props.onLog)props.onLog(company.id,st3[0].name+" "+newlyPaid.map(function(r){return r.label;}).join(",")+" 지급 확인("+fMan(newlyPaid.reduce(function(s,r){return s+(r.received||0);},0))+")","지급확인");
+      Promise.resolve(props.onPatchEmployee(st3[0].id,{rounds:rounds})).then(function(ok){if(ok===false)return;toast("회차 지급 상태가 저장되었습니다.","success");
+      if(newlyPaid.length>0&&props.onLog)props.onLog(company.id,st3[0].name+" "+newlyPaid.map(function(r){return r.label;}).join(",")+" 지급 확인("+fMan(newlyPaid.reduce(function(s,r){return s+(r.received||0);},0))+")","지급확인");}); /* [D-1025] 업무 기록도 저장된 뒤에만 */
     }
     st3[1](null);st4[1](null);
   }
@@ -4417,7 +4417,7 @@ function CompDet(props){
     var allChecked=allIds.length>0&&allIds.every(function(id){return selSet.has(id);});
     function toggleSelect(id){var cur=stSelected[0].slice();var i=cur.indexOf(id);if(i>=0)cur.splice(i,1);else cur.push(id);stSelected[1](cur);}
     function toggleAll(){if(allChecked)stSelected[1]([]);else stSelected[1](allIds);}
-    function bulkStatus(s){var n=stSelected[0].length;stSelected[0].forEach(function(id){props.onPatchEmployee(id,{status:s});});if(n>0&&props.onLog)props.onLog(company.id,n+"명 상태를 '"+stLabel(s)+"'"+particle(stLabel(s),"으로/로")+" 일괄 변경","상태변경");stSelected[1]([]);toast(n+"명 상태가 변경되었습니다.","success");}
+    function bulkStatus(s){Promise.all(stSelected[0].map(function(id){return props.onPatchEmployee(id,{status:s});})).then(function(oks){var n=oks.filter(function(ok){return ok!==false;}).length;if(n===0)return;if(props.onLog)props.onLog(company.id,n+"명 상태를 '"+stLabel(s)+"'"+particle(stLabel(s),"으로/로")+" 일괄 변경","상태변경");toast(n+"명 상태가 변경되었습니다."+(n<oks.length?" "+(oks.length-n)+"명은 저장하지 못했어요.":""),"success");});stSelected[1]([]);}
     function bulkCopy(){var rows=filteredEmps.filter(function(e){return selSet.has(e.id);});var text=rows.map(function(e){var p=programs[e.programId];var s=STS.find(function(s){return s.key===e.status;})||STS[0];return[e.name,(s?s.label:""),(p?p.name:""),e.startDate||""].join("\t");}).join("\n");navigator.clipboard.writeText(text);}
     function getNextDday(emp){if(!emp.startDate)return null;var ddays=(emp.rounds||[]).filter(function(r){return!r.isPaid;}).map(function(r){return getDday(roundDate(emp.startDate,r));}).filter(function(d){return d!==null&&d>=0;});return ddays.length?Math.min.apply(null,ddays):null;}
     function getRcv(emp){return(emp.rounds||[]).reduce(function(s,r){return s+(r.isPaid?r.received||0:0);},0);}
@@ -6551,11 +6551,14 @@ function KanbanBoard(props){
   function move(empId,newStatus){
     var e=employees.find(function(x){return x.id===empId;});
     if(e&&normStatus(e.status)===newStatus){ stMenu[1](null); return; }
-    onPatch(empId,{status:newStatus});
     var sl=(STS.find(function(s){return s.key===newStatus;})||{}).label||newStatus;
-    if(e&&props.onLog)props.onLog(e.companyId,e.name+" 상태 → '"+sl+"'","상태변경");
     stMenu[1](null);
-    toast("'"+sl+"'"+particle(sl,"으로/로")+" 상태가 변경되었습니다.","success");
+    /* [D-1025] 저장이 끝난 뒤에만 기록 · '변경되었습니다' */
+    Promise.resolve(onPatch(empId,{status:newStatus})).then(function(ok){
+      if(ok===false)return;
+      if(e&&props.onLog)props.onLog(e.companyId,e.name+" 상태 → '"+sl+"'","상태변경");
+      toast("'"+sl+"'"+particle(sl,"으로/로")+" 상태가 변경되었습니다.","success");
+    });
   }
 
   // 파이프라인 요약

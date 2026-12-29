@@ -579,6 +579,8 @@ function OperationsHubContent({ workspaceId, myWorkspaces = [] }: { workspaceId:
       showToast(errorText(cause, '저장하지 못했어요 — 잠시 뒤 다시 눌러 주세요'))
       void load()
     },
+    // 앞 고침은 저장됐다 — 뒤 고침이 실패하면 여기로 되돌린다(앞 고침까지 사라진 것처럼 보이면 또 넣는다)
+    (saved) => beforeSave.current.set(saved.id, saved),
   )
   const quickSave = useCallback(
     async (next: ClientOpsRecord): Promise<boolean> => {

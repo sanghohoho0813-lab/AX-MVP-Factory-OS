@@ -61,9 +61,18 @@ export function ClientSalesCard({
   // D-120: 기록 객체가 아니라 '값' 으로 비교한다 — 회사 정보 등 다른 칸을 저장해도 적던 영업 칸이 지워지지 않게
   const baseKey = JSON.stringify(base)
   const [seen, setSeen] = useState(baseKey)
-  if (seen !== baseKey) {
+  // D-1025 저장하는 동안은 칸을 건드리지 않는다 — 저장이 안 되면 화면이 저장 전으로 돌아가는데, 그때 적던 것 · 그 사이 더 고친 것이 지워졌다
+  const [saving, setSaving] = useState(false)
+  if (seen !== baseKey && !saving) {
     setSeen(baseKey)
     setDraft(base)
+  }
+  /** 막 끝난 저장이 보낸 값('*' = 저장 안 됨) — 화면이 새 기록으로 바뀐 뒤 한 번 맞춘다 */
+  const [after, setAfter] = useState('')
+  if (after && !saving) {
+    setAfter('')
+    setSeen(baseKey)
+    if (after !== '*' && JSON.stringify(draft) === after) setDraft(base)
   }
   const dirty = JSON.stringify(draft) !== JSON.stringify(base)
   const days = daysInStage(record)
@@ -78,7 +87,9 @@ export function ClientSalesCard({
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setDraft((d) => ({ ...d, [k]: v }))
   const save = async () => {
     const fee = parseInt(draft.feeManwon, 10)
-    const typed = draft
+    const typed = JSON.stringify(draft)
+    // 저장하는 동안의 값 바뀜은 여기 몫이다(끝난 뒤에 맞춘다)
+    setSaving(true)
     const ok = await onSave(
       withSalesInfo(record, {
         source: draft.source,
@@ -88,8 +99,9 @@ export function ClientSalesCard({
         expectedFee: Number.isFinite(fee) && fee > 0 ? fee * 10_000 : null,
       }),
     )
-    // D-1025 저장이 안 되면 화면이 저장 전으로 돌아가며 칸도 비워진다 — 적던 것을 다시 넣는다
-    if (!ok) window.setTimeout(() => setDraft(typed), 0)
+    // 됐으면 — 그 사이 더 고친 것이 없을 때만 저장된 값으로 · 안 됐거나 더 고쳤으면 칸은 그대로(지금 값이 본 것이 된다)
+    setAfter(ok ? typed : '*')
+    setSaving(false)
   }
 
   return (

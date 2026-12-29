@@ -249,10 +249,29 @@ export function EmploymentOrig({
 
   /* ---------------- 직원 ---------------- */
   // D-1022 고친 칸만 — 그새 다른 기기에서 받은 돈 · 회차를 적었으면 합쳐 저장하고 화면에도 넣는다(예전에는 이 화면이 읽은 옛 내용으로 통째로 덮었다)
+  /** D-1025 저장이 안 된 직원 → 저장된 마지막 내용. 다음 저장이 '고치기 전' 을 이것으로 견줘야 못 들어간 칸(회차 입금 확인 등)이 같이 들어간다 */
+  const unsaved = useRef(new Map<string, Rec>())
+  const lines = useRef(new Map<string, Promise<unknown>>())
   const putEmployee = useCallback(
     async (e: Rec, was?: Rec) => {
+      const id = String(e.id)
       const mine = employeeRowData(e)
-      const saved = await saveRowChecked(workspaceId, MODULE, 'employees', { id: String(e.id), clientId: String(e.companyId), data: mine, ...(was ? { before: employeeRowData(was) } : {}) })
+      // 같은 직원은 차례대로 — 앞 저장이 실패했는지 알고 나서 견준다
+      const run = (lines.current.get(id) ?? Promise.resolve()).then(async () => {
+        const from = unsaved.current.get(id) ?? was
+        try {
+          const row = await saveRowChecked(workspaceId, MODULE, 'employees', { id, clientId: String(e.companyId), data: mine, ...(from ? { before: employeeRowData(from) } : {}) })
+          unsaved.current.delete(id)
+          return row
+        } catch (cause) {
+          if (from) unsaved.current.set(id, from)
+          throw cause
+        }
+      })
+      const tail = run.catch(() => undefined)
+      lines.current.set(id, tail)
+      const saved = await run
+      if (lines.current.get(id) === tail) lines.current.delete(id)
       const news = othersOf(mine, saved.data)
       const now = ref.current
       if (now && Object.keys(news).length) commit({ ...now, employees: now.employees.map((x) => (x.id === e.id ? { ...x, ...unlessTouched(news, mine, x) } : x)) })

@@ -15,6 +15,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AiAssist } from '../../components/ai/AiAssist'
 import { salesBundle } from '../../services/aiAssist/builders'
 import { useIsPhone } from '../../lib/useIsPhone'
+import { savedBook } from '../../lib/savedBook'
 import { Link, useNavigate, useLocation, useSearchParams } from 'react-router-dom'
 import { fromState } from '../../lib/navFrom'
 import { useQueryInUrl } from '../../lib/useQueryInUrl'
@@ -417,6 +418,7 @@ function BoardContent({ workspaceId }: { workspaceId: string | null }) {
     }
   }
 
+  const [book] = useState(() => savedBook<ClientOpsRecord>())
   const move = useCallback(
     async (record: ClientOpsRecord, stage: SalesStage, direct = false) => {
       if (stage === 'contracted' && !direct && salesStageOf(record) !== 'contracted') {
@@ -430,9 +432,11 @@ function BoardContent({ workspaceId }: { workspaceId: string | null }) {
       }
       const next = withSalesStage(record, stage)
       if (next === record) return
+      book.start(record)
       setRecords((list) => list.map((r) => (r.id === next.id ? next : r)))
       try {
         const saved = await saveClient(next)
+        book.done(saved)
         setRecords((list) => list.map((r) => (r === next ? saved : r))) // D-125: 그 사이 더 새로 고친 것이 있으면 늦게 온 응답으로 덮지 않는다
         void settleOfferFollow(workspaceId, record, next) // D-1011 계약 · 이탈 · 보류로 옮기면 '영업 제안 반응 확인' 도 끝
         // D-122: 작은 고르는 칸이라 휴대폰에서 잘못 스치기 쉽다 — 옮긴 뒤 8초 동안 '되돌리기'
@@ -461,12 +465,14 @@ function BoardContent({ workspaceId }: { workspaceId: string | null }) {
         )
       } catch (cause) {
         // D-1025 저장이 안 됐으면 카드도 옮기기 전 칸으로 — 다시 읽기까지 실패하면 옮겨진 것처럼 남았다
-        setRecords((list) => list.map((r) => (r === next ? record : r)))
+        //   (연달아 옮긴 것이 모두 실패하면 마지막으로 저장된 칸으로)
+        const back = book.back(next.id) ?? record
+        setRecords((list) => list.map((r) => (r === next ? back : r)))
         showToast(errorText(cause, '저장하지 못했어요 — 잠시 뒤 다시 옮겨 주세요'))
         void load()
       }
     },
-    [showToast, load, today, records, workspaceId],
+    [showToast, load, today, records, workspaceId, book],
   )
 
   // NX-2 업체는 만들어졌는데 영업 칸 저장만 실패했을 때 — 창 · 적은 내용은 그대로 두고, 다시 누르면 그 업체로 다시 저장(업체를 또 만들지 않음)

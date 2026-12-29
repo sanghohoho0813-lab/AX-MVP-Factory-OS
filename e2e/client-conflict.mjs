@@ -336,6 +336,29 @@ async function browserPart(ID) {
       await page.getByTestId('unsaved-bar').waitFor({ state: 'detached', timeout: 8000 }).catch(() => {})
       const end = dbOf(ID)
       check('N4 끊긴 채 적은 번호 → "아직 저장 전" 띠 · 칸에 그대로 · 이어지면 저절로 저장 · 그 사이 다른 기기 고침도 남음 · 띠 사라짐', bar && still === '010-6767-6767' && dbThen === before && end.phone === '010-6767-6767' && end.industry === '끊긴 사이 다른 기기' && !(await page.getByTestId('unsaved-bar').isVisible().catch(() => false)), { bar, still, dbThen, end })
+
+      // 끊긴 채 적은 번호 ↔ 그 사이 다른 기기가 같은 칸을 다르게 — 덮지 않고 묻는다
+      net = 'off'
+      await tel2.fill('010-7878-7878')
+      await page.getByTestId('unsaved-bar').waitFor({ timeout: 15000 }).catch(() => {})
+      const other2 = await fresh(A, ID)
+      await A.saveClient({ ...other2, contactPhone: '010-9999-1111' })
+      // 앱 안에서 다른 화면으로 가려 하면 — 먼저 묻는다(옮기면 저장해 줄 화면이 없어진다)
+      await page.locator('a[href="/"]').first().click()
+      const ask = page.getByRole('dialog').filter({ hasText: '아직 저장하지 못한 글이 있어요' })
+      const asked = await ask.waitFor({ timeout: 6000 }).then(() => true, () => false)
+      await page.screenshot({ path: '/tmp/claude-0/clientconflict-leave.png' }).catch(() => {})
+      await ask.getByRole('button', { name: '여기 있기' }).click().catch(() => {})
+      check('N4b 저장 못 한 글이 있는데 다른 화면으로 가려 하면 → 먼저 묻기 · [여기 있기] → 그 화면 · 적은 번호 그대로', asked && page.url().includes(ID) && (await tel2.inputValue()) === '010-7878-7878', { asked, url: page.url() })
+      net = ''
+      const pickSheet = page.getByTestId('client-conflict')
+      const came = await pickSheet.waitFor({ timeout: 25000 }).then(() => true, () => false)
+      const heldDb = dbOf(ID).phone
+      await page.screenshot({ path: '/tmp/claude-0/clientconflict-kept.png' }).catch(() => {})
+      const sheetText = came ? await pickSheet.innerText() : ''
+      await pickSheet.getByTestId('client-conflict-mine').click().catch(() => {})
+      for (let i = 0; i < 20 && dbOf(ID).phone !== '010-7878-7878'; i += 1) await page.waitForTimeout(300)
+      check('N4c 끊긴 채 적은 번호를 그 사이 다른 기기가 다르게 고침 → 말없이 덮지 않고 고르기 판(둘 다 보임) · 고른 것으로 저장', came && heldDb === '010-9999-1111' && /010-7878-7878/.test(sheetText) && /010-9999-1111/.test(sheetText) && dbOf(ID).phone === '010-7878-7878', { came, heldDb, sheetText: sheetText.slice(0, 200), db: dbOf(ID).phone })
     }
 
     // L SYNC-6 영업 보드 — 같은 칸(영업 단계) 고르기 → 카드가 고른 칸으로 바로(만든 업체는 계약 고객이라 잠재고객으로 돌려 둔다)

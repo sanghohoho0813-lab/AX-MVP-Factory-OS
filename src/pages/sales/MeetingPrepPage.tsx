@@ -20,6 +20,7 @@ import { MeetingGrantTalk } from '../../components/grants/MeetingGrantTalk'
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { fromState } from '../../lib/navFrom'
+import { savedBook } from '../../lib/savedBook'
 import { NEXT_QUICK_DAYS, friendlyDate } from '../../services/clientOpsNextAction'
 import { useDraftState } from '../../lib/useSessionDraft'
 import { Check, ChevronDown, ChevronRight, FileText, MessageCircle, NotebookPen, Phone, Presentation, ScanSearch, Send } from 'lucide-react'
@@ -809,6 +810,7 @@ function MeetingContent({ workspaceId }: { workspaceId: string | null }) {
   const tier = scoreTier(score)
   const theme = item ? MEETING_THEMES[detectTheme(item)] : null
 
+  const [book] = useState(() => savedBook<ClientOpsRecord>())
   /** 저장 — 됐으면 true. 실패하면 알리고 저장된 내용으로 조용히 다시 읽는다 */
   const persist = async (next: ClientOpsRecord, msg: string): Promise<boolean> => {
     if (next === record) {
@@ -816,16 +818,20 @@ function MeetingContent({ workspaceId }: { workspaceId: string | null }) {
       return true
     }
     const prev = records.find((r) => r.id === next.id)
+    if (prev) book.start(prev)
     setRecords((list) => list.map((r) => (r.id === next.id ? next : r)))
     try {
       const saved = await saveClient(next)
+      book.done(saved)
       setRecords((list) => list.map((r) => (r === next ? saved : r))) // D-125: 그 사이 더 새로 고친 것이 있으면 늦게 온 응답으로 덮지 않는다
       showToast(msg)
       return true
     } catch (cause) {
       // D-218: 저장이 안 됐으면 화면도 저장 전으로 — 예전엔 다시 읽기마저 실패하면(인터넷 끊김) 저장 안 된 미팅 기록 · 단계가
       // 저장된 것처럼 남고, 다시 누르면 같은 미팅 기록이 두 번 쌓였다
-      if (prev) setRecords((list) => list.map((r) => (r === next ? prev : r)))
+      // 연달아 고친 것이 모두 실패하면 '저장 안 된 첫 번째' 가 아니라 마지막으로 저장된 기록으로
+      const back = book.back(next.id) ?? prev
+      if (back) setRecords((list) => list.map((r) => (r === next ? back : r)))
       showToast(saveFailMessage(cause))
       void load(true)
       return false

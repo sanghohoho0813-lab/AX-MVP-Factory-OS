@@ -8,9 +8,10 @@
  * 모두 규칙 계산 · 문구 틀이다(LLM 호출 없음). 문구 · 가격 · 기준 값은 원본 그대로.
  */
 
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { fromState } from '../../lib/navFrom'
+import { savedBook } from '../../lib/savedBook'
 import { useDraftState } from '../../lib/useSessionDraft'
 import { ChevronDown, ChevronRight, FileSignature, PackageSearch, Search } from 'lucide-react'
 import { WorkspaceScope } from '../../components/workspace/WorkspaceScope'
@@ -268,12 +269,17 @@ function ProposalWork({
   // 저장된 제안이 바뀌었을 때만 칸을 새로 채운다 — 계약 준비 체크처럼 다른 것을 저장해도 고르던 상품은 그대로
   const savedKey = JSON.stringify(saved ?? null)
   // D-1025 저장하는 동안 · 저장이 안 됐을 때 지킬 값 — 저장이 실패하면 고르던 상품 · 월납이 저장 전 것으로 돌아갔다(미팅 준비와 같은 길)
-  const holdRef = useRef<typeof d | null>(null)
+  //   저장하는 동안에는 칸을 건드리지 않는다 — 끝난 뒤, 됐고 그 사이 더 고친 것이 없을 때만 저장된 값으로 맞춘다
+  const [saving, setSaving] = useState(false)
+  const [after, setAfter] = useState('')
   const [seenKey, setSeenKey] = useState(savedKey)
-  if (seenKey !== savedKey) {
+  if (after && !saving) {
+    setAfter('')
     setSeenKey(savedKey)
-    if (holdRef.current) setD(holdRef.current)
-    else resetD()
+    if (JSON.stringify(d) === after) resetD()
+  } else if (seenKey !== savedKey && !saving) {
+    setSeenKey(savedKey)
+    resetD()
   }
   const [doc, setDoc] = useState<DocKey>(DOCS.some((x) => x.key === 'client') ? 'client' : 'visit')
   const [scopePkg, setScopePkg] = useState(0)
@@ -315,7 +321,8 @@ function ProposalWork({
   })()
 
   const save = async () => {
-    holdRef.current = d
+    const sent = JSON.stringify(d)
+    setSaving(true)
     const ok = await onSaveOffer(
       withProposal(record, {
         packages: picked.map((p) => p.name),
@@ -325,8 +332,8 @@ function ProposalWork({
       }),
       '제안을 저장했습니다. 예상 수임료도 합계로 맞췄습니다.',
     )
-    if (ok) holdRef.current = null
-    else setD(holdRef.current ?? d)
+    setAfter(ok ? sent : '*')
+    setSaving(false)
   }
 
   const prep = new Set(record.sales?.contractPrep ?? [])
@@ -665,22 +672,26 @@ function ProposalContent({ workspaceId }: { workspaceId: string | null }) {
   // D-124: 업체를 바꾸면 기록을 남긴다(뒤로가기로 앞 업체)
   const pick = (id: string) => setParams((p) => { const n = new URLSearchParams(p); n.set('client', id); return n })
 
+  const [book] = useState(() => savedBook<ClientOpsRecord>())
   const persist = async (next: ClientOpsRecord, msg: string): Promise<boolean> => {
     if (next === record) {
       showToast(msg)
       return true
     }
     const before = record
+    if (before) book.start(before)
     setRecords((list) => list.map((r) => (r.id === next.id ? next : r)))
     try {
       const saved = await saveClient(next)
+      book.done(saved)
       setRecords((list) => list.map((r) => (r === next ? saved : r))) // D-125: 그 사이 더 새로 고친 것이 있으면 늦게 온 응답으로 덮지 않는다
       void settleOfferFollow(workspaceId, before, next) // D-1011 계약 · 보류로 바뀌었으면 열려 있던 '영업 제안 반응 확인' 을 끝낸다
       showToast(msg)
       return true
     } catch (cause) {
-      // D-1025 저장이 안 됐으면 화면도 저장 전으로(다시 읽기까지 실패하면 저장된 것처럼 남았다)
-      if (before) setRecords((list) => list.map((r) => (r === next ? before : r)))
+      // D-1025 저장이 안 됐으면 화면도 저장 전으로(다시 읽기까지 실패하면 저장된 것처럼 남았다) — 연달아 고쳤으면 마지막으로 저장된 기록으로
+      const back = book.back(next.id) ?? before
+      if (back) setRecords((list) => list.map((r) => (r === next ? back : r)))
       showToast(cause instanceof Error ? `${cause.message} — 다시 눌러 주세요.` : '저장하지 못했습니다. 다시 눌러 주세요.')
       void load(true)
       return false

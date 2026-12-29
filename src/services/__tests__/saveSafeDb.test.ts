@@ -3,7 +3,7 @@
  *  P 업체 기록(잇달아 누름 · 늦은 저장 · 되돌리기 · 서류) · M 모듈 기록 · C 상품표 · F 돈 · 할 일 · 업체 한 벌 · K 컨설팅 프로젝트
  */
 import { ctl, getSupabaseClient, tableOf } from './fakeSupabase'
-import { __forgetClientSnapshots, createClient, editClient, LateSavedError, listClients, normalizeClientOps, saveClient, withDocument, withNewFee, withService } from '../clientOpsService'
+import { __forgetClientSnapshots, askClientConflict, createClient, editClient, LateSavedError, listClients, normalizeClientOps, onClientSaveNews, saveClient, withDocument, withNewFee, withService } from '../clientOpsService'
 import { mergeClientEdits, mergeRow, ontoNow, undoEdits, undoLeft } from '../clientMerge'
 import { salesStageOf, withSalesStage } from '../salesPipeline'
 import { withContractPrep } from '../salesOffer'
@@ -12,7 +12,10 @@ import { saveCatalogItem } from '../catalogPrices'
 import { listExpenses, saveExpense } from '../finance/financeStore'
 import { createJournalEntry } from '../journalService'
 import { getProject, overStored, saveProject } from '../consultingStudioService'
-import { __forgetUnsure, lostWaits } from '../insertOnce'
+import { __forgetUnsure, answerLost, lostWaits } from '../insertOnce'
+import { savedBook } from '../../lib/savedBook'
+import { patience, waitFor, withPatience } from '../../lib/supabase/patience'
+import { errorText, OFFLINE_TEXT } from '../../lib/errorText'
 import { publishUpdate, requestDocument } from '../customerBridgeService'
 import { saveThreadPost } from '../marketing/threads'
 import { alreadyIn, keptOnto, withoutFailed, type CommitTry } from '../commitUndo'
@@ -568,6 +571,95 @@ const fees = (id: string) => stored(id).fees.map((f) => f.amount)
   const list = await listClients(WM)
   const names = new Set(list.map((r) => r.companyName))
   check('S15 업체 2,300곳 — 빠지는 곳 없이 모두 · 겹침 0 · 최근에 고친 순서 그대로', list.length === 2300 && names.size === 2300 && list.every((r, i) => !i || list[i - 1].updatedAt >= r.updatedAt), [list.length, names.size])
+}
+
+/* ------------------------------------------------------------------ */
+/* D-1025 독립 검토에서 나온 것                                            */
+/* ------------------------------------------------------------------ */
+{
+  const WR = 'ws-review'
+  const rowOf = (id: string) => tableOf('operations_clients').get(id) as Record<string, unknown>
+  const now = async (id: string) => (await listClients(WR)).find((r) => r.id === id) as ClientOpsRecord
+  const phone = async (table: string, id: string, f: (p: Record<string, unknown>) => Record<string, unknown>) => {
+    const r = tableOf(table).get(id) as Record<string, unknown>
+    await getSupabaseClient().from(table).update({ payload: f(r.payload as Record<string, unknown>) } as never).eq('id', id)
+  }
+  const waits = lostWaits.ms
+  lostWaits.ms = []
+
+  // 1 — 남겨 둔 글 ↔ 다른 기기가 같은 칸을 다르게
+  const a0 = await createClient(WR, { companyName: '검토 하나' })
+  const typed = { ...a0, notes: 'PC 메모' }
+  await phone('operations_clients', a0.id, (p) => ({ ...p, notes: '휴대폰에서 길게 적은 상담 메모', industry: '제조' }))
+  const clash = keptOnto(a0, typed, await now(a0.id))
+  check('R1 남겨 둔 글이 다른 기기 글과 같은 칸이면 — 덮지 않고 묻는다', clash.conflicts.length === 1 && clash.record.notes === '휴대폰에서 길게 적은 상담 메모' && clash.record.industry === '제조', JSON.stringify(clash.conflicts))
+  const news: string[] = []
+  const stop = onClientSaveNews((n) => news.push(n.kind))
+  askClientConflict(await now(a0.id), typed, clash.record, clash.conflicts)
+  stop()
+  check('R2 고르기 판으로 간다', news.join() === 'conflict')
+  // 답만 못 받았고 그 뒤 휴대폰이 이어 적었다 — 내 글은 이미 들어 있다
+  const u0 = await createClient(WR, { companyName: '검토 둘' })
+  const first = { ...u0, notes: '첫 줄' }
+  ctl.loseNext = 1
+  await saveClient(first).catch(() => 0)
+  await phone('operations_clients', u0.id, (p) => ({ ...p, notes: '첫 줄 + 휴대폰에서 이어 적음' }))
+  const landed = keptOnto(u0, first, await now(u0.id))
+  check('R3 이미 들어간 내 글을 다른 기기가 이어 적었으면 — 그대로(예전 글로 되돌리지 않는다)', !landed.left && landed.conflicts.length === 0 && landed.record.notes === '첫 줄 + 휴대폰에서 이어 적음')
+  const n0 = await createClient(WR, { companyName: '검토 셋' })
+  await phone('operations_clients', n0.id, (p) => ({ ...p, contactPhone: '010-1234-5678' }))
+  check('R4 번호 · 숫자는 앞머리가 같아도 다른 값 — 묻는다', keptOnto(n0, { ...n0, contactPhone: '010-1234' }, await now(n0.id)).conflicts.length === 1)
+
+  // 3 — 답을 못 받고, 그 사이 목록을 다시 읽고, 금액을 고쳐 다시 누름
+  const f0 = await createClient(WR, { companyName: '검토 넷' })
+  const fee = { kind: 'deposit' as const, label: '계약금', amount: 3_000_000, dueDate: '2026-12-31' }
+  ctl.loseNext = 1
+  await saveClient(withNewFee(f0, fee)).catch(() => 0)
+  await listClients(WR)
+  const late = await saveClient(withNewFee(f0, { ...fee, amount: 5_000_000 })).then(() => '저장', (e: unknown) => (e instanceof LateSavedError ? '먼저 저장된 것' : String(e)))
+  check('R5 답을 못 받은 돈을 고쳐 다시 눌러도 — 목록을 사이에 읽었어도 두 줄이 되지 않는다', late === '먼저 저장된 것' && ((rowOf(f0.id).payload as { fees: unknown[] }).fees.length === 1), late)
+
+  // 5 — 못 들어간 칸은 다음 저장의 '고치기 전' 을 저장된 내용으로 두면 같이 들어간다
+  await saveRowChecked(WR, 'employment', 'employees', { id: 'er1', clientId: 'c', data: { a: 1, b: 1, c: 1 } })
+  await listRows(WR, 'employment', 'employees')
+  ctl.failNext = 1
+  await saveRowChecked(WR, 'employment', 'employees', { id: 'er1', clientId: 'c', data: { a: 2, b: 1, c: 1 }, before: { a: 1, b: 1, c: 1 } }).catch(() => 0)
+  await phone('module_data', 'er1', (p) => ({ ...p, c: 9 }))
+  const row = await saveRowChecked(WR, 'employment', 'employees', { id: 'er1', clientId: 'c', data: { a: 2, b: 5, c: 1 }, before: { a: 1, b: 1, c: 1 } })
+  check('R6 앞서 못 들어간 칸도 다음 저장에 같이 · 다른 기기 칸은 그대로', JSON.stringify(row.data) === JSON.stringify({ a: 2, b: 5, c: 9 }), JSON.stringify(row.data))
+
+  // 10 — 답을 못 받은 할 일을 고쳐 다시
+  const mine = () => [...tableOf('ops_journal_entries').values()].filter((r) => (r as Record<string, unknown>).workspace_id === WR) as Record<string, unknown>[]
+  const todo = { entryType: 'follow_up' as const, entryDate: '2026-12-29', content: '전화', clientId: null, dueDate: '2026-12-30' }
+  ctl.loseNext = 1
+  await createJournalEntry(WR, 'u1', { ...todo, draftId: 'draft-1' }).catch(() => 0)
+  await createJournalEntry(WR, 'u1', { ...todo, content: '오후 3시 전화', dueDate: '2026-12-31', draftId: 'draft-1' })
+  check('R7 답을 못 받은 할 일을 고쳐 다시 넣으면 — 그 줄을 고친다(한 줄)', mine().length === 1 && mine()[0].content === '오후 3시 전화' && mine()[0].due_date === '2026-12-31', JSON.stringify(mine().map((r) => r.content)))
+  await createJournalEntry(WR, 'u1', { ...todo, content: '견적서 보내기', draftId: 'draft-2' })
+  ctl.failNext = 1
+  await createJournalEntry(WR, 'u1', { ...todo, content: '서류 받기', draftId: 'draft-3' }).catch(() => 0)
+  await createJournalEntry(WR, 'u1', { ...todo, content: '서류 받기(2부)', draftId: 'draft-3' })
+  check('R8 다른 할 일은 새 줄 · 정말 안 들어간 것은 고친 글로 한 줄', mine().map((r) => r.content).sort().join() === ['견적서 보내기', '서류 받기(2부)', '오후 3시 전화'].sort().join(), JSON.stringify(mine().map((r) => r.content)))
+  lostWaits.ms = waits
+
+  // 7 — 연달아 고친 것이 모두 실패하면 마지막으로 저장된 기록으로
+  const book = savedBook<{ id: string; v: number }>()
+  book.start({ id: 'x', v: 0 })
+  book.start({ id: 'x', v: 1 })
+  check('R9 연달아 고친 둘이 모두 실패 — 둘 다 저장된 기록으로', book.back('x')?.v === 0 && book.back('x')?.v === 0 && book.back('x') === undefined)
+  book.start({ id: 'x', v: 0 })
+  book.start({ id: 'x', v: 1 })
+  book.done({ id: 'x', v: 10 })
+  check('R10 앞의 것은 저장되고 뒤의 것만 실패 — 앞의 것이 저장된 기록으로', book.back('x')?.v === 10)
+
+  // 답이 오지 않는 통신
+  const keep = { ...patience }
+  patience.ms = 40
+  const hang: typeof fetch = (_u, init) => new Promise((_r, no) => init?.signal?.addEventListener('abort', () => no(new DOMException('aborted', 'AbortError'))))
+  const err = await withPatience(hang)('https://x.test/rest/v1/operations_clients', { method: 'POST', body: '{}' }).then(() => null, (e: Error) => e)
+  check('R11 답이 오지 않으면 접고 답을 못 받은 것으로 친다', !!err && answerLost(err) && errorText(err, '-') === OFFLINE_TEXT, String(err))
+  check('R12 파일 올리기 · 로그인은 건드리지 않는다 · 긴 글은 더 기다린다', waitFor('https://x.test/storage/v1/object/a') === 0 && waitFor('https://x.test/auth/v1/token') === 0 && waitFor('https://x.test/rest/v1/a', { body: 'x'.repeat(1024 * 100) }) > patience.ms)
+  Object.assign(patience, keep)
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)

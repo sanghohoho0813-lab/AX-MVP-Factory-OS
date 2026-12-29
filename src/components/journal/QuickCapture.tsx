@@ -10,6 +10,7 @@ import { ClientPickerOptions } from '../ops/ClientPickerOptions'
 import { TalkCard } from '../home/TalkCard'
 import { hasTalk, talkFound, type TalkFound } from '../../services/homeAsk/talkApply'
 import { errorText } from '../../lib/errorText'
+import { generateId } from '../../storage/localStore'
 
 /**
  * 빠른 기록 — "무슨 일이 있었나요?" 한 줄이면 저장된다.
@@ -70,6 +71,9 @@ export function QuickCapture({
   }, [inject, content, setContent])
   // D-122: 저장 중에 Ctrl+Enter 를 또 눌러도 한 번만 — 단추는 막혀도 단축키는 막히지 않았다
   const busyRef = useRef(false)
+  /** D-1025 이 글의 번호 — 저장됐는데 답만 못 받은 글을 고쳐서 다시 [기록] 해도 한 줄. 글을 지우고 새로 적으면 새 번호 */
+  const draftRef = useRef('')
+  if (!content.trim() && !busy) draftRef.current = ''
 
   const submit = async () => {
     if (busyRef.current) return
@@ -86,14 +90,17 @@ export function QuickCapture({
     busyRef.current = true
     setBusy(true)
     setError('')
+    draftRef.current ||= generateId()
     try {
       const ok = await onCreate({
+        draftId: draftRef.current,
         content: text,
         entryType: type,
         clientId: clientId || null,
         dueDate: type === 'follow_up' ? dueDate : '',
       })
       if (ok === false) return
+      draftRef.current = ''
       // D-506 업체를 골랐으면 그 메모에서 업체 사정 · 숫자 · 다음 약속(이미 같은 값이면 안 보임)
       const rec = onTalkRecord && clientId ? clients.find((c) => c.id === clientId) : undefined
       if (rec && onTalkRecord) {

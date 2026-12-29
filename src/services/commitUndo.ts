@@ -7,7 +7,7 @@
  *  - 칸에 바로 적는 글(typed)은 남긴다 — 걷어 내면 적던 글이 사라진다. 연결되면 다시 저장한다.
  */
 import type { ClientOpsRecord } from '../types/clientOps'
-import { editsOnto, recordGap, undoEdits } from './clientMerge'
+import { type MergeConflict, editsOnto, mergeClientEdits, recordGap, undoEdits } from './clientMerge'
 
 export interface CommitTry {
   before: ClientOpsRecord | null
@@ -27,10 +27,18 @@ export function withoutFailed(now: ClientOpsRecord, tries: readonly CommitTry[],
   return { record, kept: recordGap(record, first) > 0 }
 }
 
-/** 남겨 둔 글을 방금 읽은 기록 위에 — 이미 들어가 있으면(답만 못 받았던 것) 그대로 */
-export function keptOnto(base: ClientOpsRecord, kept: ClientOpsRecord, found: ClientOpsRecord): { record: ClientOpsRecord; left: boolean } {
-  const record = editsOnto(base, kept, found)
-  return { record, left: recordGap(record, found) > 0 }
+/** 숫자 · 날짜 칸은 앞머리가 같아도 다른 값이다('1000' ↔ '10000') */
+const JUST_NUMBER = /^[\d\s,.:/~-]+$/
+/** 다른 기기가 내 글을 이어 적었다 — 내 글은 이미 들어가 있으니 겹친 것이 아니다 */
+const continued = (c: MergeConflict): boolean => typeof c.mine === 'string' && typeof c.theirs === 'string' && c.mine.trim().length > 1 && !JUST_NUMBER.test(c.mine) && c.theirs.startsWith(c.mine)
+
+/**
+ * 남겨 둔 글을 방금 읽은 기록 위에 — 이미 들어가 있으면(답만 못 받았던 것) 그대로.
+ * 그 사이 다른 기기가 같은 칸을 다르게 고쳤으면 덮지 않는다: conflicts 를 고르기 판으로 넘긴다(record 는 겹친 칸만 먼저 저장된 값).
+ */
+export function keptOnto(base: ClientOpsRecord, kept: ClientOpsRecord, found: ClientOpsRecord): { record: ClientOpsRecord; left: boolean; conflicts: MergeConflict[] } {
+  const { merged, conflicts } = mergeClientEdits(base, kept, found)
+  return { record: merged, left: recordGap(merged, found) > 0, conflicts: conflicts.filter((c) => !continued(c)) }
 }
 
 /** 못 저장한 고침이 지금 저장된 기록에 이미 들어 있나(답만 못 받았던 것) */
