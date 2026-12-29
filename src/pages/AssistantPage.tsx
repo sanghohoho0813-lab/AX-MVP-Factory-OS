@@ -82,6 +82,8 @@ import { attachFileOf, keepAttachFile } from '../services/assistant/attachFiles'
 import { claimsAction, fileAsk, vaultTarget } from '../services/assistant/vault'
 import { doSaysOf, splitSteps, stepsLeft } from '../services/assistant/doSay'
 import { handNewClientDocs, type HandoffDoc } from '../services/docHandoff'
+import { CARD_PATH, handCards } from '../services/cardHand'
+import { cardSaid } from '../services/docPut'
 import { docCompanyFrom } from '../services/docTarget'
 import type { DocBatchSummary } from '../services/docAutoAnalyze'
 
@@ -685,6 +687,11 @@ export function AssistantPage() {
             asked === 'vault' ? '아래 [파일 넣기] 로 서류를 다시 붙이기만 하면 이어서 넣어요(다시 말하지 않아도 돼요).' : '서류를 다시 붙이고 "이 서류로 업체 등록해 줘" 라고 말해 주세요.',
           ],
         })
+      } else if (asked === 'new' && cardSaid(question)) {
+        // D-1037 명함은 서류가 아니다 — 서류함에 넣지 않고 칸만 채우는 창으로
+        handCards(keptFiles.map((k) => k.file))
+        go = CARD_PATH
+        bot = say('명함으로 등록 창으로 넘겼어요', { rows: [{ label: '파일', value: names }], notes: ['창에서 사진과 맞춰 보고 [등록] 을 눌러 주세요(아직 등록되지 않았어요).'] })
       } else if (asked === 'new' && target.clientId) {
         // 새로 등록해 달라고 했는데 이미 있는 업체 — 두 번 등록하지 않고 알려 준다(넣을지는 한 마디로)
         const cname = clientName(target.clientId) || '업체'

@@ -27,6 +27,14 @@ export const WHATS_NEW_MAX = 10
 
 export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
   {
+    id: 'biz-card',
+    date: '2026-12-30',
+    title: '받은 명함을 찍으면 잠재고객으로 등록돼요',
+    how: '영업 관리 › [새 잠재고객] › [명함이 있으면 찍어서 등록] 에서 명함을 찍거나 사진을 고르세요. 여러 장도 한 번에 돼요. 읽은 글자를 사진과 맞춰 보고 등록하면 첫 인사 문구까지 이어져요.',
+    path: '/sales/board?card=1',
+    cta: '명함으로 등록하기',
+  },
+  {
     id: 'kakao-talk',
     date: '2026-12-30',
     title: '고객과 나눈 카톡을 붙여 넣으면 약속 · 서류 · 할 일로 정리돼요',
@@ -88,14 +96,6 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
     date: '2026-12-30',
     title: '맡은 일을 잘 마친 고객에게 소개를 부탁하는 글을 만들어 줘요',
     how: '업체 화면 › 더보기 › [소개 부탁] — 부탁 글과 그대로 전달할 글을 따로 복사해 보내세요. 그 주소로 신청이 들어오면 누구 소개인지 저절로 적혀요.',
-    path: '/ops/clients',
-    cta: '고객 관리 열기',
-  },
-  {
-    id: 'month-news',
-    date: '2026-12-30',
-    title: '매달 받는 고객에게 이번 달에 한 일을 한 통으로 보내요',
-    how: '업체 화면 › 더보기 › [이번 달 한 일 알리기] — 끝낸 업무 · 통화 · 만난 날 · 정리한 서류가 이미 적혀 있어요. 보낼 줄만 남기고 복사하세요.',
     path: '/ops/clients',
     cta: '고객 관리 열기',
   },

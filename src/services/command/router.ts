@@ -30,7 +30,8 @@ import type { UndoNoun } from './lastUndo'
 import { contentCommand, type ContentCommand } from './contentCommand'
 import { prepQuery, scheduleQuery, type ScheduleQuery } from './scheduleCommand'
 import { askForms, askish, negated, normalizeSpoken, lookForms, plainSpeech, plainWords, pleaseForms, rephrasings, respace, stripClientRef, trimFillers, wishForms, wordForms, yearDates } from './spoken'
-import { registerCommand, registerPath } from './registerCommand'
+import { CARD_PATH } from '../cardHand'
+import { cardAsk, registerCommand, registerPath } from './registerCommand'
 import { clientAsk, type ClientAsk } from './clientCommand'
 import { briefAsk, helpAsk, invoiceAsk, moneyAsk, noticeAsk, spendAsk, subsAsk, wrapAsk, type MoneyAsk } from './askCommand'
 import { bestMonthAsk, compareAsk, monthsOf, periodMoneyAsk, topSpendAsk } from './moneyCompare'
@@ -720,6 +721,8 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
   }
   // 1″′ 여러 업체를 한 번에(D-822) — '고객 한꺼번에 등록하고 싶어' 가 이름이 '한꺼번에' 인 새 업체 창을 열던 것 · 엑셀 목록 붙여넣기 창으로
   if (!named.length && bulkAsk(text) && !negated(text)) return { kind: 'open', path: '/ops/clients?bulk=1', label: '여러 업체 한 번에 등록', heard: '여러 업체 한 번에 등록', toast: '여러 업체 등록 창을 열었어요 — 엑셀에서 목록을 복사해 붙여넣으세요' }
+  // D-1037 '오늘 받은 명함 등록해 줘' — 명함으로 등록 창(업체 이름을 말하지 않았을 때 · 저장은 사람이)
+  if (!named.length && cardAsk(text) && !negated(text)) return { kind: 'open', path: CARD_PATH, label: '명함으로 등록', heard: '명함으로 등록', toast: '명함 사진을 고르면 이름 · 전화 · 회사를 읽어 드려요' }
   // 1″ 업체 등록(D-765) — 등록 창이 이름 · 대표 · 전화가 채워진 채로 · 이미 있는 이름이면 그 업체 화면
   const reg = registerCommand(text, ctx.clients, ctx.aliases ?? {})
   if (reg) {

@@ -60,7 +60,8 @@ import { loadCustomServicesIntoCatalog } from '../services/customServiceService'
 import { withNewProspect } from '../services/salesPipeline'
 import { findClientForCretop } from '../services/clientMatch'
 import { getDataModeConfig } from '../data/dataMode'
-import { CloudUpload, Handshake } from 'lucide-react'
+import { CloudUpload, Handshake, IdCard } from 'lucide-react'
+import { CARD_PATH } from '../services/cardHand'
 import {
   createClient,
   saveBytesAs,
@@ -1061,7 +1062,12 @@ function OperationsHubContent({ workspaceId, myWorkspaces = [] }: { workspaceId:
                 </button>
                   </>
                 )}
-                {/* D-181: 고객 종류 — 중소기업 고객 · 컨설턴트 고객(대표만 · 팀장 화면에는 없다) · 휴대폰은 거르기 줄 오른쪽 끝에 작게 */}
+                {/* D-1037: 명함은 서류가 아니다 — 서류함에 넣지 않고 칸만 채우는 창으로 */}
+              <Link to={CARD_PATH} className="tap t-sub flex min-h-10 items-center gap-1.5 self-start justify-self-start font-semibold text-brand-700 hover:underline" data-testid="new-client-card">
+                <IdCard aria-hidden="true" className="size-4" />
+                명함이 있으면 찍어서 등록 ›
+              </Link>
+              {/* D-181: 고객 종류 — 중소기업 고객 · 컨설턴트 고객(대표만 · 팀장 화면에는 없다) · 휴대폰은 거르기 줄 오른쪽 끝에 작게 */}
                 {!pilot && (records.length > 0 || ctype === 'consultant') && (
                   <div role="tablist" aria-label="고객 종류" data-testid="client-type-tabs" className="order-3 ml-auto inline-flex gap-1 rounded-(--radius-control) bg-slate-100 p-1 sm:order-1 sm:ml-0">
                     {CLIENT_TYPES.map((t) => {

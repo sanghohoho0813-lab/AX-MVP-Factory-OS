@@ -45,6 +45,7 @@ import { BotRow, CutLine, MeBubble, StreamBubble, TypingBubble } from '../chat/b
 import { handDocsTo, handNewClientDocs } from '../../services/docHandoff'
 import { docsNamed } from '../../services/command/tickRun'
 import { josa } from '../../lib/josa'
+import { CARD_PATH, handCards } from '../../services/cardHand'
 import { fileAsk } from '../../services/assistant/vault'
 import { CLAIM_NOTE, claimsAction } from '../../services/assistant/claim'
 import { doSaysOf, splitSteps } from '../../services/assistant/doSay'
@@ -497,6 +498,13 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
     const { docPutOf } = await import('../../services/docPut')
     const put = await docPutOf(ask, said, pinned ?? '', sent.map((d) => ({ fileName: d.file.name, text: d.text, method: d.method })), clients, homeAliases())
     const nameOf = (id: string) => byId.get(id)?.companyName ?? '업체'
+    if (put.to === 'card') {
+      handCards(sent.map((d) => d.file))
+      setText('')
+      setDocs([])
+      navigate(CARD_PATH)
+      return
+    }
     if (put.to === 'many') {
       showToast(`어느 업체 서류인지 정하지 못했어요(${put.candidates.map(nameOf).join(' · ')}) — 업체 이름을 같이 말해 주세요`)
       return

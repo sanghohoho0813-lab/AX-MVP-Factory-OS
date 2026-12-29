@@ -32,13 +32,14 @@ const SOURCE_WORDS: readonly [RegExp, string][] = [
   [/소개/, '소개'],
   [/광고/, '광고'],
   [/세미나|교육|강의/, '교육/세미나'],
+  [/모임|명함|포럼|행사/, '모임/명함'],
 ]
 /** '스레드 보고 · 소개로 · 광고 보고 (문의 · 연락) 온' — 어디서 왔는지 말한 대목 */
-const VIA = /(스레드|인스타(?:그램)?|유튜브|쇼츠|블로그|상담\s*(?:신청\s*)?링크|홈페이지|광고|세미나|교육|강의|(?:[가-힣]{2,4}\s*(?:님|씨|대표님?)?\s*)?소개)\s*(?:을|를)?\s*(?:보고|통해(?:서)?|타고|으로|로|받고|받아서)\s*(?:문의|연락|상담\s*신청|전화)?\s*(?:(?:이|가)\s*)?(?:온|옴|왔|한|해\s*온|준|들어온)/
+const VIA = /(스레드|인스타(?:그램)?|유튜브|쇼츠|블로그|상담\s*(?:신청\s*)?링크|홈페이지|광고|세미나|교육|강의|(?:[가-힣]{2,4}\s*(?:님|씨|대표님?)?\s*)?소개)\s*(?:을|를)?\s*(?:보고|통해(?:서)?|타고|으로|로|받고|받아서)\s*(?:문의|연락|상담\s*신청|전화)?\s*(?:(?:이|가)\s*)?(?:온|옴|왔|한|해\s*온|준|들어온)|(모임|포럼|행사|세미나|교육|강의)\s*에서\s*(?:만난|뵌|알게\s*된|인사한|인사\s*나눈|명함\s*(?:받은|나눈|교환한))/
 export function sourceOf(t: string): string {
   const v = VIA.exec(t)
   if (!v) return ''
-  const hit = SOURCE_WORDS.find(([re]) => re.test(v[1]))
+  const hit = SOURCE_WORDS.find(([re]) => re.test(v[1] ?? v[2]))
   return hit ? hit[1] : ''
 }
 
@@ -61,6 +62,13 @@ function cleanName(s: string): string {
     .replace(/(?:을|를|은|는|이|가|도|으로|로)$/, '')
     .replace(/^['"‘“]|['"’”]$/g, '')
     .trim()
+}
+
+/** D-1037 '명함 등록할게 · 오늘 받은 명함 등록해 줘 · 명함 찍을게 · 명함으로 업체 등록' — 명함으로 등록 창을 연다(만들기 · 주문 · 하는 법은 아니다) */
+export function cardAsk(text: string): boolean {
+  const t = text.replace(/\s+/g, ' ').trim().replace(/[.!~]+$/, '')
+  if (t.length < 5 || t.length > 40 || /\?$|어떻게|방법|어디|얼마|언제|몇|디자인|주문|제작|인쇄|만들|파\s*줘|새로\s*파|문구|인사/.test(t) || forbids(t)) return false
+  return /명함(?:\s*(?:\d+|한|두|세|네|다섯|여러)\s*(?:장|개))?\s*(?:을|를|으로|로|이|도|좀|사진(?:을|으로)?)*\s*(?:새\s*)?(?:(?:업체|고객|잠재\s*고객|연락처)(?:으로|로|를|을)?\s*)?(?:등록|추가|저장|입력|스캔|찍|읽|넣)/.test(t)
 }
 
 export function registerCommand(text: string, clients: readonly NamedClient[] = [], aliases: Readonly<Record<string, string>> = {}): RegisterCommand | null {

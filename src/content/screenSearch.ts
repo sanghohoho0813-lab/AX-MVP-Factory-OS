@@ -94,6 +94,7 @@ export const EXTRA_SCREENS: readonly ExtraScreen[] = [
   { parent: 'money', label: '통장 내역으로 확인', aliases: ['통장 내역', '은행 거래내역', '입출금 내역', '거래 내역', '통장 맞춰 보기'], path: '/money?bank=1', what: '은행 거래내역을 넣으면 어느 업체에서 들어온 돈인지 짚어 줘요.' },
   { parent: 'help', label: '새로 생긴 기능', aliases: ['새로 생긴 것', '새 기능', '새로운 기능', '업데이트'], path: '/guide', what: '최근에 새로 생긴 기능을 한 줄씩 봐요.' },
   { parent: 'calendar', label: '업무 일기', aliases: ['일지', '전체 기록', '기록 보기'], path: '/journal', what: '그날그날 적은 기록을 한곳에서 봐요.' },
+  { parent: 'sales', label: '명함으로 등록', aliases: ['명함 등록', '명함 사진', '명함 스캔', '명함 찍기'], path: '/sales/board?card=1', what: '받은 명함을 찍으면 이름 · 전화 · 회사를 읽어 잠재고객으로 등록해요.' },
   { parent: 'sales', label: '미팅 준비', path: '/sales/meeting', what: '미팅 전에 챙길 것을 한 화면에서 준비해요.' },
   { parent: 'sales', label: '상품 · 제안', aliases: ['상품 제안', '제안서 만들기'], path: '/sales/proposal', what: '고객에게 제안할 상품을 고르고 제안서를 만들어요.', basicHidden: true },
   { parent: 'sales', label: '영업 전략', path: '/sales/strategy', what: '영업 방향을 정리해요.', basicHidden: true },

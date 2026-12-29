@@ -11,7 +11,7 @@
 
 import { undoEdits } from '../../services/clientMerge'
 import { GrowingList } from '../../components/ui/GrowingList'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AiAssist } from '../../components/ai/AiAssist'
 import { salesBundle } from '../../services/aiAssist/builders'
 import { useIsPhone } from '../../lib/useIsPhone'
@@ -20,7 +20,7 @@ import { Link, useNavigate, useLocation, useSearchParams } from 'react-router-do
 import { fromState } from '../../lib/navFrom'
 import { useQueryInUrl } from '../../lib/useQueryInUrl'
 import { CallButton } from '../../components/ops/opsControls'
-import { BellRing, CalendarCheck, ChevronDown, ChevronRight, CirclePlus, Coins, Hourglass, KanbanSquare, Presentation, Route, ScanSearch, Search, TrendingUp } from 'lucide-react'
+import { BellRing, CalendarCheck, ChevronDown, ChevronRight, CirclePlus, Coins, Hourglass, IdCard, KanbanSquare, Presentation, Route, ScanSearch, Search, TrendingUp } from 'lucide-react'
 import { useClientGrantSummaries, type ClientGrantSummary } from '../../components/grants/useGrants'
 import { WorkspaceScope } from '../../components/workspace/WorkspaceScope'
 import { useToast } from '../../components/ui/toastContext'
@@ -85,6 +85,8 @@ import { ClientTypePicker } from '../../components/ops/ClientTypePicker'
 import { HintTip } from '../../components/ui/fold'
 import { EDGE_BOX } from '../../components/ui/edge'
 import { useClientSaveNews } from '../../services/clientSaveNews'
+
+const CardIntake = lazy(() => import('../../components/sales/CardIntake').then((m) => ({ default: m.CardIntake })))
 
 const PICK_KEY = 'axmvp.sales.board.stage'
 
@@ -200,7 +202,7 @@ const EMPTY_FORM: ProspectForm = { companyName: '', contactName: '', contactPhon
 
 const inputClass = 'mt-1 w-full rounded-(--radius-control) border border-slate-300 bg-white px-3 py-2 text-[0.9375rem] text-slate-800 focus:border-brand-500 focus:outline-none'
 
-function NewProspectModal({ open, busy, records, fromContent = false, initial = null, onClose, onSubmit }: { open: boolean; busy: boolean; records: ClientOpsRecord[]; fromContent?: boolean; initial?: Partial<ProspectForm> | null; onClose: () => void; onSubmit: (f: ProspectForm) => void }) {
+function NewProspectModal({ open, busy, records, fromContent = false, initial = null, onCard, onClose, onSubmit }: { /** D-1037 손으로 적는 대신 명함으로 */ onCard: () => void; open: boolean; busy: boolean; records: ClientOpsRecord[]; fromContent?: boolean; initial?: Partial<ProspectForm> | null; onClose: () => void; onSubmit: (f: ProspectForm) => void }) {
   const [f, setF] = useState<ProspectForm>(() => ({ ...EMPTY_FORM, ...(initial ?? {}) }))
   const pilot = useIsPilot()
   // NX-2 같은 업체가 이미 있으면 먼저 알린다(고객 관리 등록 · 크레탑과 같은 규칙) — 예전엔 같은 업체가 두 번 생겼다. 다른 업체면 그대로 등록
@@ -225,6 +227,10 @@ function NewProspectModal({ open, busy, records, fromContent = false, initial = 
         </>
       }
     >
+      <button type="button" disabled={busy} onClick={onCard} className="tap t-sub mb-3 flex min-h-10 items-center gap-1.5 font-semibold text-brand-700 hover:underline" data-testid="prospect-card" data-guide="fn-card">
+        <IdCard aria-hidden="true" className="size-4" />
+        명함이 있으면 찍어서 등록 ›
+      </button>
       {!pilot && (
         <div className="mb-3">
           <ClientTypePicker value={f.clientType} onChange={(t) => set('clientType', t)} testId="prospect-client-type" />
@@ -331,6 +337,13 @@ function BoardContent({ workspaceId }: { workspaceId: string | null }) {
     if (searchParams.get('new') === '1') {
       setSearchParams((p) => { const n = new URLSearchParams(p); for (const k of ['new', 'from', 'name', 'ceo', 'phone', 'source', 'ref']) n.delete(k); return n }, { replace: true })
     }
+  }, [searchParams, setSearchParams])
+  // D-1037 명함으로 등록 — ?card=1 은 한 번만(뒤로 가기로 또 열리지 않게)
+  const [cardOpen, setCardOpen] = useState(false)
+  useEffect(() => {
+    if (searchParams.get('card') !== '1') return
+    setCardOpen(true)
+    setSearchParams((p) => { const n = new URLSearchParams(p); n.delete('card'); return n }, { replace: true })
   }, [searchParams, setSearchParams])
   const [busy, setBusy] = useState(false)
   // 좁은 화면에서는 한 번에 한 칸만 — 고른 칸을 기억한다
@@ -797,6 +810,10 @@ function BoardContent({ workspaceId }: { workspaceId: string | null }) {
             <Button variant="primary" className="mt-5" onClick={() => setFormOpen(true)}>
               <CirclePlus aria-hidden="true" className="size-4" />첫 잠재고객 등록
             </Button>
+            <button type="button" onClick={() => setCardOpen(true)} className="tap t-sub mx-auto mt-3 flex min-h-10 items-center gap-1.5 font-semibold text-brand-700 hover:underline" data-testid="board-card">
+              <IdCard aria-hidden="true" className="size-4" />
+              받은 명함으로 등록 ›
+            </button>
           </div>
         ) : (
           <>
@@ -854,7 +871,19 @@ function BoardContent({ workspaceId }: { workspaceId: string | null }) {
         </ArrangeItem>
       </ArrangeArea>
 
-      <NewProspectModal open={formOpen} busy={busy} records={records} fromContent={fromContent} initial={initial} onClose={closeForm} onSubmit={(f) => void create(f)} />
+      <NewProspectModal open={formOpen} busy={busy} records={records} fromContent={fromContent} initial={initial} onCard={() => { closeForm(); setCardOpen(true) }} onClose={closeForm} onSubmit={(f) => void create(f)} />
+      {cardOpen && (
+        <Suspense fallback={null}>
+          <CardIntake
+            clients={records}
+            today={today}
+            workspaceId={workspaceId}
+            onSaved={(saved) => setRecords((list) => [...saved.filter((s) => !list.some((r) => r.id === s.id)), ...list.map((r) => saved.find((s) => s.id === r.id) ?? r)])}
+            onReload={() => void load()}
+            onClose={() => setCardOpen(false)}
+          />
+        </Suspense>
+      )}
       {closing && (
         <ContractCloseSheet
           record={closing.record}

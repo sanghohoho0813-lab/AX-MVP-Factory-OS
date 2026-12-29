@@ -451,14 +451,20 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
   })
 }
 
-async function ocrImage(input: HTMLCanvasElement | Blob, onProgress?: ProgressFn): Promise<string> {
+type OcrRead<T> = (worker: OcrWorker, input: HTMLCanvasElement | Blob, onProgress?: ProgressFn) => Promise<T>
+
+function ocrImage(input: HTMLCanvasElement | Blob, onProgress?: ProgressFn): Promise<string> {
+  return ocrRead(input, (worker, src, tell) => ocrWith(worker, src, tell), onProgress)
+}
+
+async function ocrRead<T>(input: HTMLCanvasElement | Blob, read: OcrRead<T>, onProgress?: ProgressFn): Promise<T> {
   try {
-    return await ocrImageOnce(input, onProgress)
+    return await ocrImageOnce(input, read, onProgress)
   } catch (e) {
     if (e instanceof OfficeReadError) throw e
     // D-471 인식기가 멈췄으면 버리고 새로 켜서 한 번 더 — 그래도 안 되면 까닭 한 줄
     try {
-      return await ocrImageOnce(input, onProgress)
+      return await ocrImageOnce(input, read, onProgress)
     } catch (e2) {
       if (e2 instanceof OfficeReadError) throw e2
       throw new OfficeReadError(OCR_START_FAIL_NOTE)
@@ -466,7 +472,7 @@ async function ocrImage(input: HTMLCanvasElement | Blob, onProgress?: ProgressFn
   }
 }
 
-async function ocrImageOnce(input: HTMLCanvasElement | Blob, onProgress?: ProgressFn): Promise<string> {
+async function ocrImageOnce<T>(input: HTMLCanvasElement | Blob, read: OcrRead<T>, onProgress?: ProgressFn): Promise<T> {
   const slot = await takeSlot()
   slot.progressTo = onProgress
   try {
@@ -479,7 +485,7 @@ async function ocrImageOnce(input: HTMLCanvasElement | Blob, onProgress?: Progre
     }
     let broken = false
     try {
-      return await ocrWith(worker, input, onProgress)
+      return await read(worker, input, onProgress)
     } catch (e) {
       broken = true
       throw e
@@ -595,6 +601,57 @@ async function ocrWith(worker: OcrWorker, input: HTMLCanvasElement | Blob, onPro
   }
   const tail = [...(reads.length ? reads.map((t) => `${REREAD_MARK} ${t}`) : [REREAD_MARK]), ...dateLines]
   return `${text}\n${tail.join('\n')}`
+}
+
+/** 명함 그림의 너비 — 1000 이면 작은 번호가 틀리고, 더 키워도 나아지지 않는다(명함 16장으로 잰 값) */
+const CARD_WIDTH = 1600
+
+/**
+ * D-1037 명함 사진 한 장 — 로고 · 이름 · 번호가 여기저기 흩어져 있어 서류처럼(한 덩어리 글로) 읽으면 이름과 회사 이름을 자주 건너뛴다.
+ * 흩어진 글로 한 번(text) · 서류처럼 한 번(extra) 읽어 둘 다 준다 — 맞추는 것은 bizCard.readCard. 이 기기에서만 읽는다(사진을 보내지 않는다).
+ */
+export async function readCardPhoto(file: File, onProgress?: ProgressFn): Promise<{ text: string; extra: string }> {
+  onProgress?.(0, '사진 여는 중')
+  const canvas = await imageToCanvas(file)
+  if (!canvas) throw new OfficeReadError(imageOpenFailNote(file))
+  return ocrRead(
+    canvas,
+    async (worker, src, tell) => {
+      let c = cardCanvas(src as HTMLCanvasElement)
+      await worker.setParameters({ tessedit_pageseg_mode: '11' as never })
+      let first = (await worker.recognize(c, { rotateAuto: true })).data
+      if ((first.confidence ?? 100) < TURN_CHECK_BELOW) {
+        tell?.(0.5, '명함 방향 확인 중')
+        const tries: { deg: number; conf: number }[] = []
+        for (const deg of [90, 270, 180]) {
+          const r = await worker.recognize(turnedCanvas(c, deg, 1000))
+          tries.push({ deg, conf: r.data.confidence ?? 0 })
+        }
+        const deg = pickQuarterTurn(first.confidence ?? 0, tries)
+        if (deg) {
+          c = cardCanvas(turnedCanvas(src as HTMLCanvasElement, deg, 4000))
+          first = (await worker.recognize(c, { rotateAuto: true })).data
+        }
+      }
+      tell?.(0.7, '한 번 더 읽는 중')
+      await worker.setParameters({ tessedit_pageseg_mode: '6' as never })
+      const second = (await worker.recognize(c, { rotateAuto: true })).data
+      return { text: first.text ?? '', extra: second.text ?? '' }
+    },
+    onProgress,
+  )
+}
+
+function cardCanvas(src: HTMLCanvasElement): HTMLCanvasElement {
+  const c = document.createElement('canvas')
+  c.width = CARD_WIDTH
+  c.height = Math.max(1, Math.round((src.height * CARD_WIDTH) / src.width))
+  const ctx = c.getContext('2d')
+  if (!ctx) return src
+  ctx.imageSmoothingQuality = 'high'
+  ctx.filter = 'grayscale(1)'
+  ctx.drawImage(src, 0, 0, c.width, c.height)
+  return c
 }
 
 /** 글자가 의미 있게 들어있는지 (스캔본 판별) */

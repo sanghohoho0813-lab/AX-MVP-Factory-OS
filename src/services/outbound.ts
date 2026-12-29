@@ -27,6 +27,7 @@ import { autoMetOn, feeStateOf, fundingFactsOf, isConditional, lateTogether, lat
 import { withActivity } from './clientOpsActivity'
 import { customerWho } from './customerWho'
 import { HELLO_NEXT_ACTION, leftWords, type LeftWords } from './leftWords'
+import { metLines, readCardTodo } from './cardMet'
 import { twinOf } from './clientTwin'
 import { referIndex, referredBy, thanksNotices, type ReferIndex } from './referral'
 import { AGAIN_LOG, journalTouch, recontactNow, recontactsToday, type Recontact } from './recontact'
@@ -95,7 +96,7 @@ export const MEET_NOTICE_WORDS = /미팅|상담|방문|제안|만남|브리핑|�
  * 상담 신청 링크로 들어온 잠재고객의 '상담 신청 — 연락드리기' 가 약속으로 잡혀 '… 연락드리기 일정 확인차 연락드립니다' 가 나왔다.
  * '제안서 보내기' · '미팅 준비' · '방문 일정 잡기' · '상담 신청(들어온 것)' 도 같은 까닭.
  */
-export const MEET_NOTICE_SKIP = /연락\s*드리기|연락하기|전화\s*(?:드리기|하기)|회신|답장|보내기|보내\s*드리기|준비|작성|쓰기|정리|독촉|잡기|상담\s*신청/
+export const MEET_NOTICE_SKIP = /연락\s*드리기|연락하기|전화\s*(?:드리기|하기)|회신|답장|보내기|보내\s*드리기|준비|작성|쓰기|정리|독촉|잡기|상담\s*신청|명함\s*인사/
 
 /** 상담 신청 링크로 들어온 잠재고객의 첫 할 일 — 글은 leftWords 한 곳(D-658 · D-1014) */
 export { HELLO_NEXT_ACTION }
@@ -186,6 +187,29 @@ function helloNotice(record: ClientOpsRecord, today: string, sender: string): Ou
     mark: { type: 'notice', id },
     // 새 문의는 맨 위 — 오래 기다린 곳이 먼저
     rank: -1 - Math.min(waited, 99) / 100,
+  }
+}
+
+/** D-1037 명함을 받은 분께 첫 인사 — 만난 날 · 곳은 내가 적은 그대로. 보내면 '명함 인사 드리기' 는 끝난 일이다 */
+function cardNotice(record: ClientOpsRecord, today: string, sender: string): OutboundNotice | null {
+  const text = (record.nextAction ?? '').trim()
+  const met = readCardTodo(text)
+  const date = record.nextActionDueDate
+  if (!met || !date || !DAY.test(date)) return null
+  const waited = daysBetween(date, today)
+  if (waited < 0 || waited > HELLO_KEEP_DAYS) return null
+  const id = `hello:${date}`
+  if (record.notices?.[id]) return null
+  return {
+    key: `${record.id}|${id}`,
+    kind: 'hello',
+    clientId: record.id,
+    companyName: record.companyName || '(이름 없음)',
+    title: `명함 받은 분 · ${waited === 0 ? '오늘 등록' : `${waited}일째 인사 전`}`,
+    text: [greet(record, sender), ...metLines(met, today)].join('\n'),
+    phone: record.contactPhone ?? '',
+    mark: { type: 'notice', id, closeNext: { text: record.nextAction, date } },
+    rank: -0.8 - Math.min(waited, 99) / 1000,
   }
 }
 
@@ -667,7 +691,7 @@ export function outboundNotices(clients: readonly ClientOpsRecord[], today: stri
   let index: ReferIndex | undefined
   for (const c of clients) {
     if (c.archivedAt) continue
-    const hello = helloNotice(c, today, sender)
+    const hello = helloNotice(c, today, sender) ?? cardNotice(c, today, sender)
     if (hello) {
       const twin = twinOf(c, among)
       // D-1023 누구 소개로 온 분인지 보고 전화한다(화면에만 — 문구에는 넣지 않는다)

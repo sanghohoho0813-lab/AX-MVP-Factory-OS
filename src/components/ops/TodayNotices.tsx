@@ -110,9 +110,12 @@ export function NoticesSheet({
   today,
   workspaceId,
   journal,
+  peek,
   onSaved,
   onClose,
 }: {
+  /** D-1037 하나뿐이면 문구를 펼친 채로 */
+  peek?: boolean
   clients: ClientOpsRecord[]
   /** D-1026 업무 일기 — 있어야 '다시 연락' 이 나온다 */
   journal?: readonly JournalEntry[] | null
@@ -126,11 +129,12 @@ export function NoticesSheet({
   const sender = useSenderLine()
   const bank = useBankLine()
   const items = useMemo(() => outboundNotices(clients, today, sender, among, journal, bank), [clients, today, sender, among, journal, bank])
-  return createPortal(<NoticeSheet items={items} today={today} workspaceId={workspaceId} clients={clients} onSaved={onSaved} onClose={onClose} />, document.body)
+  return createPortal(<NoticeSheet items={items} first={peek && items.length === 1 ? items[0].key : null} today={today} workspaceId={workspaceId} clients={clients} onSaved={onSaved} onClose={onClose} />, document.body)
 }
 
 function NoticeSheet({
   items,
+  first = null,
   today,
   workspaceId,
   clients,
@@ -139,6 +143,8 @@ function NoticeSheet({
   onClose,
 }: {
   items: OutboundNotice[]
+  /** 처음부터 펼쳐 둘 문구 */
+  first?: string | null
   today: string
   workspaceId: string | null
   clients: ClientOpsRecord[]
@@ -152,7 +158,7 @@ function NoticeSheet({
   const viewing = useViewingPilot() !== null
   const logOwner = viewing ? '' : (auth?.session?.user.id ?? 'local')
   const [all, setAll] = useState(false)
-  const [peek, setPeek] = useState<string | null>(null)
+  const [peek, setPeek] = useState<string | null>(first)
   const [busy, setBusy] = useState<string | null>(null)
   const [copied, setCopied] = useState<string | null>(null)
   const [gather, setGather] = useState<{ a: ClientOpsRecord; others: ClientOpsRecord[] } | null>(null)
