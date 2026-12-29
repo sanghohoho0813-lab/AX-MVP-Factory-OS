@@ -3,6 +3,7 @@
  *
  * 돈이 들어온 것까지는 적는데 세금계산서는 컨설턴트가 달마다 따로 외워야 했다(다음 달 10일을 넘기면 늦은 발행이 된다).
  *  - 발행은 홈택스에서 사람이 한다. 여기는 **언제까지 · 어디에 · 얼마**를 모아 주고, 했다고 적는 곳이다(보내지 않는다).
+ *  - 작성일자(발행하는 날이 아니라 받은 · 마친 날)를 같이 알려 준다 — 다음 달에 오늘 날짜로 적으면 틀린 발행이 된다.
  *  - 먼저 묻는다 — 세금계산서를 발행하지 않는 분(프리랜서 등)에게는 아무것도 띄우지 않는다. 켠 달보다 앞의 돈은 들추지 않는다.
  *  - 아직 안 들어온 돈은 일을 마쳤거나(그 업무 완료 · 조건을 채움) 매달 받기로 한 날이 지난 것만 — 계약금을 못 받았는데 발행하라고 하지 않는다.
  *  - 금액은 수금 탭에 적힌 그대로다. 부가세가 들어 있는지는 사람이 고른 대로만 나눠 보여 준다(짐작하지 않는다).
@@ -16,8 +17,7 @@
 import type { ClientOpsRecord, FeeItem } from '../types/clientOps'
 import { withActivity } from './clientOpsActivity'
 import { editClient, withFee } from './clientOpsService'
-import { autoMetOn, isConditional } from './feeStatus'
-import { localDateOf } from '../lib/appClock'
+import { autoMetOn, isConditional, workDoneOn } from './feeStatus'
 import { KR_PUBLIC_HOLIDAYS } from './krHolidays'
 import type { InvoiceSettings } from './finance/financeCore'
 
@@ -67,35 +67,53 @@ export interface InvoiceRow {
   deadline: string
   /** 기한이 지난 날 수(안 지났으면 0) */
   late: number
+  /** 켜기 전에 발행할 때였던 돈 — 이미 발행했는지부터 확인 */
+  check: boolean
+  /** 이 돈에 부가세가 들어 있나 — 그 돈에 적은 값 · 없으면 설정 값 */
+  vat: InvoiceSettings['vat']
 }
 
-/** 이 돈의 발행일을 세는 날 — 아직 발행할 때가 아니면 null */
-function baseOf(record: ClientOpsRecord, f: FeeItem, today: string, from: string): { base: string; why: InvoiceWhy } | null {
+/**
+ * 이 돈의 발행일을 세는 날 — 아직 발행할 때가 아니면 null.
+ *  - 일을 마친 날 · 매달 받기로 한 날 · 받은 날 가운데 **가장 이른 날**(늦게 말하는 것보다 먼저 말하는 쪽이 낫다).
+ *    사람이 [조건 충족됨] 을 늦게 눌러도 일을 마친 날 · 자금이 들어온 날이 앞이면 그날이다 — 누른 날로 기한이 뒤로 가지 않는다.
+ *  - 켠 달보다 앞에 이미 받은 돈은 통째로 들추지 않는다(그때 발행했을 돈을 또 발행하라고 하지 않는다).
+ *  - 켠 달보다 앞에 발행할 때였는데 돈만 이번에 들어온 것은 새 기한을 지어내지 않고 '이미 발행했는지 확인' 으로(check).
+ */
+function baseOf(record: ClientOpsRecord, f: FeeItem, today: string, from: string): { base: string; why: InvoiceWhy; check: boolean } | null {
+  const paidOn = f.receivedAt && DAY.test(f.receivedAt) && f.receivedAt <= today ? f.receivedAt : ''
+  if (paidOn && paidOn.slice(0, 7) < from) return null
   const found: { base: string; why: InvoiceWhy }[] = []
-  const add = (base: string, why: InvoiceWhy) => {
-    // 켠 달보다 앞의 날은 세지 않는다 — 예전에 끝낸 일이라도 이번에 돈이 들어왔으면 들어온 날로
-    if (DAY.test(base) && base <= today && base.slice(0, 7) >= from) found.push({ base, why })
+  const add = (base: string | null | undefined, why: InvoiceWhy) => {
+    if (base && DAY.test(base) && base <= today) found.push({ base, why })
   }
   if (f.monthly) add(f.dueDate, 'month')
-  // 일을 마쳤다 — 그 돈을 건 업무를 끝낸 날 · 사람이 조건을 채웠다고 적은 날 · 정책자금이 실제로 들어온 날
-  //  조건이 걸린 돈은 조건을 채운 날만 본다(일은 끝났어도 '입금되면 받기로 한' 돈은 아직이다)
-  const work = f.serviceKey ? record.services[f.serviceKey] : undefined
-  if (isConditional(f)) add(f.conditionMetAt || autoMetOn(f.conditionKind, record.fundingApplications), 'done')
-  else if (work?.status === 'done' && work.completedAt) add(localDateOf(work.completedAt), 'done')
-  if (f.receivedAt) add(f.receivedAt, 'received')
+  // 계약금은 일을 시작하며 받는 돈이다 — 일이 끝난 날로 세지 않는다
+  //  지원사업 신청 건의 성공보수는 일이 아니라 협약 · 입금 뒤에 받는다(그 신청 건이 따로 챙긴다)
+  const done = f.kind === 'deposit' || (record.fundingApplications ?? []).some((x) => x.successFeeId === f.id) ? '' : workDoneOn(record, f)
+  if (isConditional(f)) {
+    //  조건이 걸린 돈은 조건이 채워졌을 때만(일은 끝났어도 '입금되면 받기로 한' 돈은 아직이다) · '프로젝트 완료 후' 는 일을 마친 것이 조건이다
+    const auto = autoMetOn(f.conditionKind, record.fundingApplications)
+    add(f.conditionMetAt, 'done')
+    add(auto, 'done')
+    if (f.conditionKind === 'project_done' || (f.conditionKind === 'custom' && f.conditionMetAt)) add(done, 'done')
+  } else add(done, 'done')
+  add(paidOn, 'received')
   if (!found.length) return null
-  // 가장 이른 날 — 늦게 말하는 것보다 하루라도 먼저 말하는 쪽이 낫다
-  return found.reduce((a, b) => (b.base < a.base ? b : a))
+  const first = found.reduce((a, b) => (b.base < a.base ? b : a))
+  if (first.base.slice(0, 7) >= from) return { ...first, check: false }
+  return paidOn ? { ...first, check: true } : null
 }
 
-/** 발행할 것 — 기한이 이른 것부터. 켜 두지 않았으면 빈 목록 */
+/** 발행할 것 — 기한이 이른 것부터('이미 발행했는지 확인' 할 것은 맨 뒤). 켜 두지 않았으면 빈 목록 */
 export function invoiceRows(records: readonly ClientOpsRecord[], settings: InvoiceSettings | undefined, today: string): InvoiceRow[] {
   if (!settings?.on) return []
   const out: InvoiceRow[] = []
   for (const r of records) {
-    if (r.archivedAt) continue
     for (const f of r.fees ?? []) {
       if (f.invoiceAt || !f.amount || f.amount <= 0) continue
+      // 보관한 업체도 이미 받은 돈은 발행해야 한다(매출에 세는 것과 같은 규칙) · 안 받은 돈만 빼고
+      if (r.archivedAt && !f.receivedAt) continue
       const b = baseOf(r, f, today, settings.from)
       if (!b) continue
       const deadline = invoiceDeadline(b.base)
@@ -110,11 +128,13 @@ export function invoiceRows(records: readonly ClientOpsRecord[], settings: Invoi
         why: b.why,
         paid: !!f.receivedAt,
         deadline,
-        late: deadline < today ? Math.round((Date.parse(today) - Date.parse(deadline)) / 86_400_000) : 0,
+        late: !b.check && deadline < today ? Math.round((Date.parse(today) - Date.parse(deadline)) / 86_400_000) : 0,
+        check: b.check,
+        vat: f.invoiceVat ?? settings.vat,
       })
     }
   }
-  return out.sort((a, b) => a.deadline.localeCompare(b.deadline) || a.base.localeCompare(b.base) || a.clientName.localeCompare(b.clientName, 'ko'))
+  return out.sort((a, b) => Number(a.check) - Number(b.check) || a.deadline.localeCompare(b.deadline) || a.base.localeCompare(b.base) || a.clientName.localeCompare(b.clientName, 'ko'))
 }
 
 const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`
@@ -125,20 +145,27 @@ export function invoiceWhyText(r: Pick<InvoiceRow, 'why' | 'base' | 'paid'>): st
   return `${md(r.base)} ${what}${r.paid ? '' : ' · 아직 안 받음'}`
 }
 
-/** 한 줄 요약 — '세금계산서 발행할 것 3건 · 1/11까지' */
-export function invoiceSummary(rows: readonly InvoiceRow[]): { count: number; when: string; late: number } {
-  const late = rows.filter((r) => r.late > 0).length
-  const next = rows.find((r) => r.late === 0)
-  return { count: rows.length, when: late ? `${late}건 기한 지남` : next ? `${md(next.deadline)}까지` : '', late }
+/** 언제까지 — '1/11까지' · '1/11까지였어요 · 9일 지남' · '이미 발행했는지 확인' */
+export function invoiceWhenText(r: Pick<InvoiceRow, 'deadline' | 'late' | 'check'>): string {
+  return r.check ? '이미 발행했는지 확인해 주세요' : r.late ? `${md(r.deadline)}까지였어요 · ${r.late}일 지남` : `${md(r.deadline)}까지`
 }
 
-/** 기한이 이만큼 안으로 다가왔을 때만 먼저 알린다(오늘 화면 · 아침 한 장) */
+/** 한 줄 요약 — '세금계산서 3건 · 1/11까지'. 확인만 할 것은 발행할 것이 없을 때만 센다 */
+export function invoiceSummary(rows: readonly InvoiceRow[]): { count: number; when: string; late: number } {
+  const main = rows.filter((r) => !r.check)
+  if (!main.length) return { count: rows.length, when: rows.length ? '발행했는지 확인' : '', late: 0 }
+  const late = main.filter((r) => r.late > 0).length
+  const next = main.find((r) => r.late === 0)
+  return { count: main.length, when: late ? `${late}건 기한 지남` : next ? `${md(next.deadline)}까지` : '', late }
+}
+
+/** 기한이 이만큼 안으로 다가왔을 때만 먼저 알린다(오늘 화면) */
 const SOON_DAYS = 5
 export function invoiceSoon(rows: readonly InvoiceRow[], today: string): InvoiceRow[] {
   const d = new Date(`${today}T00:00:00Z`)
   d.setUTCDate(d.getUTCDate() + SOON_DAYS)
   const until = d.toISOString().slice(0, 10)
-  return rows.filter((r) => r.deadline <= until)
+  return rows.filter((r) => !r.check && r.deadline <= until)
 }
 
 /* ------------------------------------------------------------------ */
@@ -184,6 +211,8 @@ const wonText = (n: number) => `${n.toLocaleString('ko-KR')}원`
 export function invoiceCopyText(r: ClientOpsRecord, row: Pick<InvoiceRow, 'label' | 'amount' | 'base'>, vat: InvoiceSettings['vat']): string {
   const s = invoiceSplit(row.amount, vat)
   return [
+    // 발행하는 날이 아니라 돈을 받은(일을 마친) 날 — 다음 달 10일까지 봐주는 것은 작성일자를 그 달로 적을 때다(제34조 ③)
+    `작성일자: ${row.base}`,
     ...invoiceBuyer(r).rows.map((x) => `${x.label}: ${x.value}`),
     `품목: ${row.label}`,
     ...(s ? [`공급가액: ${wonText(s.supply)}`, `세액: ${wonText(s.tax)}`, `합계: ${wonText(s.total)}`] : [`금액: ${wonText(row.amount)}`]),
@@ -255,22 +284,32 @@ export async function markInvoiced(workspaceId: string | null, picks: readonly P
   return done
 }
 
-/** 되돌리기 — 우리가 적은 값 그대로인 것만 */
-export async function undoInvoiced(workspaceId: string | null, d: Pick<InvoiceDone, 'wrote'>, edit: EditFn = editClient): Promise<ClientOpsRecord[]> {
-  const out: ClientOpsRecord[] = []
+/** 이 돈에 부가세가 들어 있는지만 적는다(활동 기록 없음 — 발행한 것이 아니다) */
+export async function saveFeeVat(workspaceId: string | null, row: Pick<InvoiceRow, 'clientId' | 'feeId'>, vat: 'excl' | 'incl', edit: EditFn = editClient): Promise<ClientOpsRecord> {
+  return edit(workspaceId, row.clientId, (fresh) => (fresh.fees.some((f) => f.id === row.feeId && f.invoiceVat !== vat) ? withFee(fresh, row.feeId, { invoiceVat: vat }) : null))
+}
+
+/** 되돌리기 — 우리가 적은 값 그대로인 것만. 한 곳이 안 돼도 나머지는 되돌리고, 안 된 곳은 이름으로 알린다 */
+export async function undoInvoiced(workspaceId: string | null, d: Pick<InvoiceDone, 'wrote'>, edit: EditFn = editClient): Promise<{ records: ClientOpsRecord[]; failed: number }> {
+  const records: ClientOpsRecord[] = []
+  let failed = 0
   for (const clientId of new Set(d.wrote.map((w) => w.clientId))) {
     const mine = d.wrote.filter((w) => w.clientId === clientId)
-    out.push(
-      await edit(workspaceId, clientId, (fresh) => {
-        const back = mine.filter((w) => fresh.fees.some((f) => f.id === w.feeId && f.invoiceAt === w.at))
-        if (!back.length) return null
-        const ids = new Set(back.map((w) => w.feeId))
-        const acts = new Set(back.flatMap((w) => w.activityIds))
-        return { ...fresh, fees: fresh.fees.map((f) => (ids.has(f.id) ? { ...f, invoiceAt: undefined } : f)), activity: fresh.activity.filter((a) => !acts.has(a.id)) }
-      }),
-    )
+    try {
+      records.push(
+        await edit(workspaceId, clientId, (fresh) => {
+          const back = mine.filter((w) => fresh.fees.some((f) => f.id === w.feeId && f.invoiceAt === w.at))
+          if (!back.length) return null
+          const ids = new Set(back.map((w) => w.feeId))
+          const acts = new Set(back.flatMap((w) => w.activityIds))
+          return { ...fresh, fees: fresh.fees.map((f) => (ids.has(f.id) ? { ...f, invoiceAt: undefined } : f)), activity: fresh.activity.filter((a) => !acts.has(a.id)) }
+        }),
+      )
+    } catch {
+      failed += 1
+    }
   }
-  return out
+  return { records, failed }
 }
 
 export const invoiceMd = md

@@ -172,9 +172,8 @@ export interface DoneClaim {
   at: string
 }
 
-export function doneClaimsOf(record: Pick<ClientOpsRecord, 'fees' | 'services' | 'fundingApplications'> & { contract?: Pick<ClientOpsRecord['contract'], 'signedAt' | 'termFrom'> }): DoneClaim[] {
-  const f = fundingFactsOf(record.fundingApplications)
-  const appFees = new Set((record.fundingApplications ?? []).map((a) => a.successFeeId).filter((x): x is string => !!x))
+/** 끝낸 업무를 읽는 한 곳 — 이번 계약 안에서 끝낸 업무 · 끝낸 날(받을 돈 묻기 · 세금계산서가 같이 쓴다) */
+function doneReader(record: DoneSource) {
   // 끝낸 날은 이 기기 날짜로(완료 시각은 UTC — 한국 오전 9시 전에 끝내면 하루 이르게 읽힌다 · D-120)
   const dayOf = (k: string) => {
     const d = localDateOf(record.services[k]?.completedAt ?? null)
@@ -184,9 +183,27 @@ export function doneClaimsOf(record: Pick<ClientOpsRecord, 'fees' | 'services' |
   const from = [record.contract?.termFrom, record.contract?.signedAt].find((x) => !!x && /^\d{4}-\d{2}-\d{2}$/.test(x)) ?? ''
   const doneThisTerm = (k: string) => record.services[k]?.status === 'done' && (!from || (dayOf(k) !== '' && dayOf(k) >= from))
   const entries = Object.entries(record.services ?? {}).filter(([, v]) => !!v)
-  const doneKeys = entries.filter(([k]) => doneThisTerm(k)).map(([k]) => k)
-  const open = entries.some(([, v]) => v.status === 'in_progress' || v.status === 'waiting_client' || v.status === 'on_hold')
-  const lastDay = (keys: readonly string[]) => keys.map(dayOf).filter(Boolean).sort().pop() ?? ''
+  return {
+    doneThisTerm,
+    doneKeys: entries.filter(([k]) => doneThisTerm(k)).map(([k]) => k),
+    open: entries.some(([, v]) => v.status === 'in_progress' || v.status === 'waiting_client' || v.status === 'on_hold'),
+    lastDay: (keys: readonly string[]) => keys.map(dayOf).filter(Boolean).sort().pop() ?? '',
+  }
+}
+
+type DoneSource = Pick<ClientOpsRecord, 'services'> & { contract?: Pick<ClientOpsRecord['contract'], 'signedAt' | 'termFrom'> }
+
+/** D-1029 이 돈이 걸린 일을 마친 날 — 그 업무(업무를 안 고른 '프로젝트 완료 후' 돈은 계약의 일 전부)를 이번 계약 안에서 끝냈을 때만. 아니면 '' */
+export function workDoneOn(record: DoneSource, fee: Pick<FeeItem, 'serviceKey' | 'conditionKind'>): string {
+  const r = doneReader(record)
+  if (fee.serviceKey) return r.doneThisTerm(fee.serviceKey) ? r.lastDay([fee.serviceKey]) : ''
+  return fee.conditionKind === 'project_done' && r.doneKeys.length > 0 && !r.open ? r.lastDay(r.doneKeys) : ''
+}
+
+export function doneClaimsOf(record: Pick<ClientOpsRecord, 'fees' | 'services' | 'fundingApplications'> & { contract?: Pick<ClientOpsRecord['contract'], 'signedAt' | 'termFrom'> }): DoneClaim[] {
+  const f = fundingFactsOf(record.fundingApplications)
+  const appFees = new Set((record.fundingApplications ?? []).map((a) => a.successFeeId).filter((x): x is string => !!x))
+  const { doneThisTerm, doneKeys, open, lastDay } = doneReader(record)
   const out: DoneClaim[] = []
   for (const fee of record.fees ?? []) {
     if (fee.receivedAt || appFees.has(fee.id) || !isConditional(fee) || conditionMet(fee, f)) continue

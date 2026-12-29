@@ -409,6 +409,8 @@ export function invoiceAsk(text: string, today: string): MoneyAsk | null {
   const t = dropLeadFiller(String(text ?? '').replace(/\s+/g, ' ').trim())
   if (t.length < 6 || t.length > 40 || !INVOICE.test(t) || !INVOICE_WHAT.test(t)) return null
   if (/(어떻게|방법|왜|(?:했|냈|끊었|뗐)(?:어|음|다|습니다)|넣어|적어|메모|할\s*일|일정|가산세|수정|취소|써\s*줘)/.test(t)) return null
+  // 이미 발행한 것을 묻는 말 · 알림을 넣으라는 말 · 받는 쪽 · 보관 · 대행 · 안 하면 어떻게 되는지는 '발행할 것' 목록으로 답하지 않는다(뜻이 거꾸로다)
+  if (/(?<!안\s?)(?:발행한|끊은|뗀)\s*(?:거|것|건|곳|업체|데|세금)/.test(t) || /라고|하게\s|(?:내일|모레|요일|\d+\s*일)\s*(?:에\s*)?알려/.test(t) || /(받아야|받을\s*수|받으면|보관|대행|안내|문구|문자|안\s*(?:하|끊으|떼)면|비용|매입)/.test(t)) return null
   return { ym: today.slice(0, 7), label: '세금계산서', focus: 'invoice' }
 }
 

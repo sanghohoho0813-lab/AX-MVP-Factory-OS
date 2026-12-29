@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom'
 import { ChevronDown, ExternalLink } from 'lucide-react'
 import type { ClientOpsRecord } from '../../types/clientOps'
 import type { InvoiceSettings } from '../../services/finance/financeCore'
-import { HOMETAX_URL, INVOICE_LAW, invoiceAskText, invoiceBuyer, invoiceCopyText, invoiceFrom, invoiceMd as md, invoiceRows, invoiceSplit, invoiceWhyText, markInvoiced, undoInvoiced, type InvoiceRow } from '../../services/taxInvoice'
+import { HOMETAX_URL, INVOICE_LAW, invoiceAskText, invoiceBuyer, invoiceCopyText, invoiceFrom, invoiceMd as md, invoiceRows, invoiceSplit, invoiceWhenText, invoiceWhyText, markInvoiced, saveFeeVat, undoInvoiced, type InvoiceRow } from '../../services/taxInvoice'
 import { patchSettings } from '../../services/finance/financeStore'
 import { customerWho } from '../../services/customerWho'
 import { copyText } from '../../lib/copyText'
@@ -42,21 +42,60 @@ export function InvoiceSheet({
   // 처음에는 아무것도 고르지 않는다 — 발행하지 않은 것이 발행한 것으로 적히지 않게
   const [picked, setPicked] = useState<string[]>([])
   const [open, setOpen] = useState('')
+  /** 발행한 날 — 며칠 뒤에 적는 일이 많아 고를 수 있게(처음엔 오늘) */
+  const [day, setDay] = useState(today)
+  const dayOk = /^20\d{2}-\d{2}-\d{2}$/.test(day) && day <= today
   const [shown, setShown] = useState(PAGE)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const on = rows.filter((r) => picked.includes(r.key))
   const toggle = (key: string) => setPicked((l) => (l.includes(key) ? l.filter((k) => k !== key) : [...l, key]))
 
-  const keep = async (next: InvoiceSettings, close = false) => {
-    if (busy) return
+  /** 바꿀 칸만 — 열어 둔 창이 다른 기기에서 고친 설정(끄기 · 환율)을 되살리지 않게 그 순간 저장된 설정 위에 */
+  const keep = async (fix: Partial<InvoiceSettings>, close = false): Promise<InvoiceSettings | null> => {
+    if (busy) return null
     setBusy(true)
     setError('')
     try {
-      // 그 순간 저장된 설정 위에 이 칸만(다른 기기에서 바꾼 환율을 덮지 않게)
-      const saved = await patchSettings(workspaceId, (now) => ({ ...now, invoice: next }))
-      onSettings(saved.invoice ?? next)
+      const saved = await patchSettings(workspaceId, (now) => ({ ...now, invoice: { ...(now.invoice ?? { on: false, from: invoiceFrom(today) }), ...fix } }))
+      if (saved.invoice) onSettings(saved.invoice)
       if (close) onClose()
+      return saved.invoice ?? null
+    } catch (cause) {
+      setError(errorText(cause, '저장하지 못했어요 — 잠시 뒤 다시 눌러 주세요'))
+      return null
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const stop = async () => {
+    const from = settings?.from
+    const saved = await keep({ on: false }, true)
+    if (saved)
+      showToast('이제 세금계산서를 챙기지 않아요', {
+        label: '되돌리기',
+        onClick: () =>
+          void patchSettings(workspaceId, (now) => ({ ...now, invoice: { ...(now.invoice ?? saved), on: true, from: from ?? saved.from } }))
+            .then((s) => {
+              if (s.invoice) onSettings(s.invoice)
+              showToast('다시 챙겨요')
+            })
+            .catch((cause) => showToast(errorText(cause, '되돌리지 못했어요 — [적기] 에서 다시 켜 주세요'))),
+      })
+  }
+
+  /** 부가세 — 그 돈에만 적는다. 처음 고른 것은 다른 돈의 첫 값으로도 쓴다 */
+  const setVat = async (row: InvoiceRow, vat: 'excl' | 'incl') => {
+    if (busy || row.vat === vat) return
+    setBusy(true)
+    setError('')
+    try {
+      onSaved([await saveFeeVat(workspaceId, row, vat)])
+      if (!settings?.vat) {
+        const saved = await patchSettings(workspaceId, (now) => (now.invoice && !now.invoice.vat ? { ...now, invoice: { ...now.invoice, vat } } : now))
+        if (saved.invoice) onSettings(saved.invoice)
+      }
     } catch (cause) {
       setError(errorText(cause, '저장하지 못했어요 — 잠시 뒤 다시 눌러 주세요'))
     } finally {
@@ -78,10 +117,9 @@ export function InvoiceSheet({
         onClick: () =>
           void undoInvoiced(workspaceId, done)
             .then((back) => {
-              onSaved(back)
-              showToast('되돌렸어요')
-            })
-            .catch((cause) => showToast(errorText(cause, '모두 되돌리지는 못했어요 — 업체 수금 탭에서 봐 주세요'))),
+              onSaved(back.records)
+              showToast(back.failed ? `${back.failed}곳은 되돌리지 못했어요 — 그 업체 수금 탭에서 고쳐 주세요` : '되돌렸어요')
+            }),
       })
     else if (done.already && !done.failed.length) showToast('그 사이 이미 적혀 있었어요')
     if (done.failed.length) setError(`${done.failed.slice(0, 3).join(' · ')}${done.failed.length > 3 ? ` 등 ${done.failed.length}곳` : ''} — 저장하지 못했어요. 다시 골라 눌러 주세요.`)
@@ -103,10 +141,10 @@ export function InvoiceSheet({
         footer={
           <div className="flex flex-col gap-2">
             {errorLine}
-            <Button variant="primary" className="w-full" disabled={busy} onClick={() => void keep({ ...(settings?.vat ? { vat: settings.vat } : {}), on: true, from: invoiceFrom(today) })} data-testid="invoice-on">
+            <Button variant="primary" className="w-full" disabled={busy} onClick={() => void keep({ on: true, from: invoiceFrom(today) })} data-testid="invoice-on">
               네, 챙겨 주세요
             </Button>
-            <Button className="w-full" disabled={busy} onClick={() => void keep({ ...(settings?.vat ? { vat: settings.vat } : {}), on: false, from: settings?.from ?? invoiceFrom(today) }, true)} data-testid="invoice-off">
+            <Button className="w-full" disabled={busy} onClick={() => void keep({ on: false }, true)} data-testid="invoice-off">
               발행하지 않아요
             </Button>
           </div>
@@ -126,9 +164,15 @@ export function InvoiceSheet({
       footer={
         <div className="flex flex-col gap-2">
           {errorLine}
+          {on.length > 0 && (
+            <label className="t-sub flex items-center justify-between gap-3 font-semibold text-slate-700">
+              발행한 날
+              <input type="date" value={day} max={today} onChange={(e) => setDay(e.target.value)} className="t-body h-11 rounded-(--radius-control) border border-slate-300 bg-white px-3 tabular-nums" data-testid="invoice-day" />
+            </label>
+          )}
           {rows.length > 0 && (
-            <Button variant="primary" className="w-full" onClick={() => void mark(on, today)} disabled={busy || on.length === 0} data-testid="invoice-save">
-              {busy ? '적는 중' : on.length === 0 ? '발행한 것을 고르세요' : `${on.length}건 발행했어요`}
+            <Button variant="primary" className="w-full" onClick={() => void mark(on, day)} disabled={busy || on.length === 0 || !dayOk} data-testid="invoice-save">
+              {busy ? '적는 중' : on.length === 0 ? '발행한 것을 고르세요' : !dayOk ? '발행한 날을 고르세요' : `${on.length}건 발행했어요`}
             </Button>
           )}
         </div>
@@ -154,7 +198,7 @@ export function InvoiceSheet({
                           <span className="t-sub block break-keep text-slate-600">
                             {r.label} · {invoiceWhyText(r)}
                           </span>
-                          <span className={`t-sub block font-semibold ${r.late ? 'text-danger-700' : 'text-slate-700'}`}>{r.late ? `${md(r.deadline)}까지였어요 · ${r.late}일 지남` : `${md(r.deadline)}까지`}</span>
+                          <span className={`t-sub block font-semibold break-keep ${r.late ? 'text-danger-700' : 'text-slate-700'}`}>{invoiceWhenText(r)}</span>
                         </span>
                         <span className="t-body shrink-0 font-bold text-slate-900 tabular-nums">{formatKrw(r.amount)}</span>
                       </label>
@@ -162,7 +206,7 @@ export function InvoiceSheet({
                         <ChevronDown aria-hidden="true" className={`size-5 transition-transform ${opened ? 'rotate-180' : ''}`} />
                       </button>
                     </div>
-                    {opened && record && <InvoiceInfo record={record} row={r} vat={settings.vat} sender={sender} onVat={(vat) => void keep({ ...settings, vat })} onNone={() => void mark([r], 'none')} onCopy={copy} onLeave={onClose} />}
+                    {opened && record && <InvoiceInfo record={record} row={r} sender={sender} onVat={(vat) => void setVat(r, vat)} onNone={() => void mark([r], 'none')} onCopy={copy} onLeave={onClose} />}
                   </li>
                 )
               })}
@@ -179,7 +223,7 @@ export function InvoiceSheet({
           <a href={HOMETAX_URL} target="_blank" rel="noreferrer" className={`${SMALL} gap-1.5`} data-testid="invoice-hometax">
             홈택스 열기 <ExternalLink aria-hidden="true" className="size-4" />
           </a>
-          <button type="button" onClick={() => void keep({ ...settings, on: false }, true)} className="tap t-sub ml-auto min-h-10 px-2 font-semibold text-slate-500 underline underline-offset-2" data-testid="invoice-stop">
+          <button type="button" onClick={() => void stop()} className="tap t-sub ml-auto min-h-10 px-2 font-semibold text-slate-500 underline underline-offset-2" data-testid="invoice-stop">
             그만 챙기기
           </button>
         </div>
@@ -195,7 +239,6 @@ export function InvoiceSheet({
 function InvoiceInfo({
   record,
   row,
-  vat,
   sender,
   onVat,
   onNone,
@@ -204,7 +247,6 @@ function InvoiceInfo({
 }: {
   record: ClientOpsRecord
   row: InvoiceRow
-  vat: InvoiceSettings['vat']
   sender: string
   onVat: (v: 'excl' | 'incl') => void
   onNone: () => void
@@ -212,19 +254,21 @@ function InvoiceInfo({
   onLeave: () => void
 }) {
   const buyer = invoiceBuyer(record)
+  const vat = row.vat
   const split = invoiceSplit(row.amount, vat)
   return (
     <div className="mb-3 flex flex-col gap-3 rounded-(--radius-control) border border-slate-200 bg-white p-3" data-testid="invoice-info">
       <dl className="flex flex-col gap-1">
-        {[...buyer.rows, ...(split ? [{ label: '공급가액', value: formatKrw(split.supply) }, { label: '세액', value: formatKrw(split.tax) }, { label: '합계', value: formatKrw(split.total) }] : [])].map((x) => (
+        {[{ label: '작성일자', value: row.base }, ...buyer.rows, ...(split ? [{ label: '공급가액', value: formatKrw(split.supply) }, { label: '세액', value: formatKrw(split.tax) }, { label: '합계', value: formatKrw(split.total) }] : [])].map((x) => (
           <div key={x.label} className="t-sub flex gap-3">
             <dt className="w-28 shrink-0 whitespace-nowrap text-slate-500">{x.label}</dt>
             <dd className="min-w-0 flex-1 font-medium break-keep text-slate-900 [overflow-wrap:anywhere]">{x.value}</dd>
           </div>
         ))}
       </dl>
-      <div className="flex flex-wrap items-center gap-2" role="group" aria-label="수금에 적은 금액">
-        <span className="t-sub w-full break-keep text-slate-600">수금에 적은 금액에 부가세가</span>
+      <p className="t-sub break-keep text-slate-600">홈택스의 작성일자는 오늘이 아니라 {md(row.base)}로 적으세요.</p>
+      <div className="flex flex-wrap items-center gap-2" role="group" aria-label="이 돈의 부가세">
+        <span className="t-sub w-full break-keep text-slate-600">이 돈에 적은 금액에 부가세가</span>
         {(['excl', 'incl'] as const).map((v) => (
           <button key={v} type="button" aria-pressed={vat === v} onClick={() => onVat(v)} className={`tap t-sub inline-flex min-h-10 items-center rounded-full border px-3 font-semibold ${vat === v ? 'border-brand-500 text-brand-700' : 'border-slate-200 text-slate-600'} bg-white hover:bg-slate-50`} data-testid={`invoice-vat-${v}`}>
             {VAT_LABEL[v]}

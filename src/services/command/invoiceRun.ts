@@ -1,7 +1,7 @@
 /** D-1029 '세금계산서 발행할 거 있어' 한 장 — 매출 · 비용 화면의 창과 같은 목록(taxInvoice) · 읽기만 */
 import type { ClientOpsRecord } from '../../types/clientOps'
 import type { InvoiceSettings } from '../finance/financeCore'
-import { invoiceMd, invoiceRows, invoiceSummary, invoiceWhyText } from '../taxInvoice'
+import { invoiceRows, invoiceSummary, invoiceWhenText, invoiceWhyText } from '../taxInvoice'
 import type { CommandResult } from './types'
 import { won } from './types'
 
@@ -16,8 +16,8 @@ export function invoiceResult(records: readonly ClientOpsRecord[] | null, settin
   return {
     ...base,
     ok: true,
-    title: `세금계산서 발행할 것 ${s.count}건 — ${s.when}`,
-    rows: rows.slice(0, 8).map((r) => ({ label: r.clientName, value: `${r.label} ${won(r.amount)} · ${invoiceWhyText(r)} · ${invoiceMd(r.deadline)}까지`, strong: r.late > 0 })),
+    title: rows.every((r) => r.check) ? `세금계산서 ${s.count}건 — 이미 발행했는지 확인해 주세요` : `세금계산서 발행할 것 ${s.count}건 — ${s.when}`,
+    rows: rows.slice(0, 8).map((r) => ({ label: r.clientName, value: `${r.label} ${won(r.amount)} · ${invoiceWhyText(r)} · ${invoiceWhenText(r)}`, strong: r.late > 0 })),
     notes: [...(rows.length > 8 ? [`그 밖에 ${rows.length - 8}건 — 창에서 모두 볼 수 있어요`] : []), '받은 달의 다음 달 10일까지예요(쉬는 날이면 다음 영업일) · 발행은 홈택스에서 직접'],
   }
 }

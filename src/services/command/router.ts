@@ -795,6 +795,11 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
     const work = workListAsk(text)
     if (work) return { kind: 'list', ask: work }
   }
+  // 5°″ 세금계산서 발행할 것(D-1029) — '세금계산서 발행 안 한 거 있어' 가 '안 끝낸 할 일' 로 읽히기 전에
+  if (!named.length) {
+    const invoice = invoiceAsk(text, ctx.today)
+    if (invoice) return { kind: 'money', ask: invoice }
+  }
   // 5 일정 묻기
   // D-926 업체 이름을 같이 말한 일정 물음('한솔테크 이번 주 일정 · 내일 한솔테크 뭐 있어')은 이름을 빼고 읽어 본다(전에는 이름 때문에 못 읽었다) — 그 업체 것만으로
   // D-937 고른 업체가 있을 때의 '이제 · 지금 뭐 해야 돼' 는 그 업체 남은 일(D-857 그대로) — 오늘 일정으로 가로채지 않는다
@@ -856,8 +861,6 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
     if (inbox) return { kind: 'inbox', ask: inbox }
     if (briefAsk(text)) return { kind: 'brief' }
     // D-792 정기 결제 목록 — '정기 결제 뭐 있어' · '구독료 얼마 나가'
-    const invoice = invoiceAsk(text, ctx.today)
-    if (invoice) return { kind: 'money', ask: invoice }
     const subs = subsAsk(text, ctx.today)
     if (subs) return { kind: 'money', ask: subs }
     // D-868 가장 많이 번 · 쓴 달('매출 제일 많은 달 언제야') — 그 해의 달 요약을 줄 세운 한 장

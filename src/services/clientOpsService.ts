@@ -352,6 +352,7 @@ function upgradeFees(raw: Partial<ClientOpsRecord> & LegacyShape): FeeItem[] {
       ...(typeof f.monthly === 'string' && f.monthly !== '' ? { monthly: f.monthly.slice(0, 60) } : {}),
       // D-1029 세금계산서
       ...(typeof f.invoiceAt === 'string' && /^(?:\d{4}-\d{2}-\d{2}|none)$/.test(f.invoiceAt) ? { invoiceAt: f.invoiceAt } : {}),
+      ...(f.invoiceVat === 'excl' || f.invoiceVat === 'incl' ? { invoiceVat: f.invoiceVat } : {}),
     }) as FeeItem)
   }
 

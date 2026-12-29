@@ -13,6 +13,7 @@ import { useNavigate } from 'react-router-dom'
 import { Check, ChevronDown, Pencil, Plus, Repeat, Undo2 } from 'lucide-react'
 import { withInvoice } from '../../services/taxInvoice'
 import { ClientInvoiceLine } from '../money/InvoiceLine'
+import { InvoiceDay } from '../money/InvoiceDay'
 import { useFold } from '../ui/fold'
 import type { ClientOpsRecord, FeeConditionKind, FeeItem, FeeKind, ServiceKey } from '../../types/clientOps'
 import { FEE_CONDITION_LABEL, FEE_CONDITION_ORDER } from '../../types/clientOps'
@@ -261,15 +262,7 @@ function FeeLine({
             </label>
           )}
           {/* D-1029 세금계산서 — 받기 전에 먼저 발행했거나 날짜를 고칠 때 */}
-          <label className="t-sub flex flex-wrap items-center gap-2 font-medium text-slate-600">
-            세금계산서 발행한 날
-            <input type="date" aria-label={`${fee.label} 세금계산서 발행한 날`} value={fee.invoiceAt && fee.invoiceAt !== 'none' ? fee.invoiceAt : ''} onChange={(e) => void onChange(withInvoice(record, fee.id, e.target.value))} className="t-body h-11 rounded-(--radius-control) border border-slate-300 bg-white px-3 tabular-nums" />
-            {fee.invoiceAt === 'none' && (
-              <button type="button" onClick={() => void onChange(withInvoice(record, fee.id, ''))} className="tap min-h-10 text-slate-500 underline">
-                발행 안 하는 돈 — 다시 챙기기
-              </button>
-            )}
-          </label>
+          <InvoiceDay key={fee.invoiceAt ?? ''} label={fee.label} at={fee.invoiceAt ?? ''} onSave={(at) => void onChange(withInvoice(record, fee.id, at))} />
           {/* 영업자 — 이 항목에서 나갈 수수료 */}
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
             <label className="t-sub flex items-center gap-1.5 text-slate-600">

@@ -218,6 +218,8 @@ export interface FeeItem {
   monthly?: string
   /** D-1029 세금계산서를 발행한 날(YYYY-MM-DD) · 'none' = 발행하지 않는 돈. 없으면 아직 */
   invoiceAt?: string
+  /** D-1029 이 돈에 부가세가 들어 있는지(따로 excl · 포함 incl). 없으면 매출 · 비용 설정의 값 */
+  invoiceVat?: 'excl' | 'incl'
 }
 
 /**
