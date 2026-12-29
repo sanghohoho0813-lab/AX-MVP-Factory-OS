@@ -75,22 +75,12 @@ function askOf(record: Pick<ClientOpsRecord, 'fees'>, a: FundingApplication, tod
   return null
 }
 
-/** 이 업체에 지금 물을 것 — 오래 기다린 것부터 */
+/** 이 업체에 지금 물을 것 — 오래 기다린 것부터(확인함 · 업체 화면의 '지원사업 신청' 탭이 물을 것이 있을 때 보이는 것도 이 함수) */
 export function applyAsks(record: Pick<ClientOpsRecord, 'fundingApplications' | 'fees'>, today: string): ApplyAsk[] {
   return record.fundingApplications
     .map((a) => askOf(record, a, today))
     .filter((v): v is ApplyAsk => v !== null)
     .sort((a, b) => b.days - a.days)
-}
-
-/** 아직 끝나지 않은 신청이 있나 — 업체 화면이 '지원사업 신청' 탭을 보일지(손으로 적은 건도) */
-export function hasLiveApplication(record: Pick<ClientOpsRecord, 'fundingApplications' | 'fees'>, today: string): boolean {
-  return record.fundingApplications.some((a) => {
-    if (isGrantBookmark(a)) return false
-    if (a.status === 'watching' || a.status === 'preparing' || a.status === 'submitted' || a.status === 'reviewing') return true
-    const on = dayOf(a.resultAt) || dayOf(a.updatedAt)
-    return paidOpen(record, a) && (!on || daysBetween(on, today) <= PAID_ASK_MAX)
-  })
 }
 
 export interface ApplyAnswer {

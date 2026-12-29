@@ -59,7 +59,7 @@ import { recommendNextSteps } from '../clientInsights'
 import { buildClientReport } from '../clientReport'
 import { DECISION_BULK_KINDS, buildDecisions, paymentReminderMessage, undoDecision, weekdayOnOrAfter, withDecisionAnswer } from '../decisions'
 import { buildClientAlerts } from '../clientOpsAlerts'
-import { applyAsks, hasLiveApplication } from '../grants/applyFollow'
+import { applyAsks } from '../grants/applyFollow'
 import { clip, grantBriefOf } from '../grants/grantBrief'
 import { DIGEST_LIMIT, defaultDigestPicks, digestCandidates, digestExtra, digestHistory, digestMessage, digestSheet, digestSummary, noticeDay, sentIndexOf, type DigestItem } from '../grants/grantDigest'
 import type { SentRecord } from '../grants/grantStore'
@@ -1609,7 +1609,7 @@ https://www.bizinfo.go.kr/web/lay1/bbs/S1T122C128/AS/74/view.do?pblancId=PBLN_00
   check('AF14 확정 금액을 모르면 금액을 지어내지 않고 신청 건으로 보낸다', !!q5.yesPath && q5.yesPath.endsWith('?tab=funding') && withDecisionAnswer(r3, { ...q5, effect: { type: 'apply', ask: 'paid', appId: 'j', amount: null } }, 'yes', [], AT) === r3)
   check('AF15 그 사이 다른 곳에서 정리했으면 덮지 않는다', withDecisionAnswer(y1, q1, 'yes', [], AT) === y1 && withDecisionAnswer(pick('rejected'), { ...q2, effect: { type: 'apply', ask: 'result', appId: 'i', result: 'selected' } }, 'yes', [], AT).fundingApplications[0].status === 'rejected')
   check('AF16 한 번에 모두 맞아요 에는 없다 · 한 업체에 둘까지(오래 기다린 것부터)', !DECISION_BULK_KINDS.includes('apply') && ds(rec([app('m', { applyDueDate: '2026-09-30' }), app('n', { applyDueDate: '2026-09-01' }), app('o', { applyDueDate: '2026-09-20' })])).map((d) => d.id.split(':')[2].slice(0, 1)).join('') === 'no')
-  check('AF17 신청 탭 — 손으로 적은 건도 끝날 때까지 · 끝난 건 · 도전 체크만은 없음', hasLiveApplication(rec([app('p', { status: 'submitted' })]), T) && hasLiveApplication(r3, T) && !hasLiveApplication(y3, T) && !hasLiveApplication(rec([app('q', { status: 'rejected' }), app('r', { status: 'given_up' }), app('s', { noticeId: 'n2', status: 'watching' })]), T))
+  check('AF17 물을 것이 있을 때만 — 손으로 적은 건도 때가 되면 · 끝난 건 · 도전 체크만은 없음', applyAsks(r3, T).length === 1 && applyAsks(y3, T).length === 0 && applyAsks(rec([app('q', { status: 'rejected' })]), T).length === 0 && applyAsks(rec([app('r', { status: 'given_up' }), app('s', { noticeId: 'n2', status: 'watching' })]), T).length === 0)
   const byHand = applyNews(r3, r3.fundingApplications[0], 'selected').kakao
   check('AF18 손으로 적은 건의 고객 글 — 승인 · 약정(지원금 수령 · 협약이라고 하지 않는다)', byHand.includes('승인되었습니다') && byHand.includes('60,000,000원') && !/협약|지원금 수령/.test(byHand) && applyNews(r4, r4.fundingApplications[0], 'selected').kakao.includes('선정되었습니다'), byHand)
 }

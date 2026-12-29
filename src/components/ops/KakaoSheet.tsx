@@ -145,7 +145,7 @@ export function KakaoSheet({
   // 다음 약속 — 앞날에 적힌 약속이 있으면 저절로 바꾸지 않는다
   const now = record && (record.nextAction.trim() || record.nextActionDueDate) && (!record.nextActionDueDate || record.nextActionDueDate >= today) ? { text: record.nextAction, date: record.nextActionDueDate } : null
   const said = read?.next && !(now && now.date === read.next.date && splitNextTime(now.text).time === splitNextTime(read.next.text).time) ? read.next : null
-  const readNext = said ? { on: !now, ...(({ base: b, time }) => ({ text: b, time }))(splitNextTime(said.text)), date: said.date } : null
+  const readNext = said ? { on: !now && !!read?.nextSure, ...(({ base: b, time }) => ({ text: b, time }))(splitNextTime(said.text)), date: said.date } : null
   const next = nextSet ?? readNext ?? { on: false, text: '', time: '', date: '' }
   const past = next.on && next.date !== '' && next.date < today
 
@@ -325,7 +325,7 @@ export function KakaoSheet({
                     <>
                       {said && !nextSet && (
                         <div className="flex flex-wrap items-center gap-x-3">
-                          {check(next.on, () => setNextSet({ ...next, on: !next.on }), 'kakao-next-on', <><strong className="font-semibold">{dayWord(said.date)}{next.time ? ` ${next.time}` : ''}</strong> {next.text}{now ? ` — 지금 적힌 ${now.date ? `${apptMd(now.date)} ` : ''}${splitNextTime(now.text).base || '약속'} 대신` : ''}</>)}
+                          {check(next.on, () => setNextSet({ ...next, on: !next.on }), 'kakao-next-on', <><strong className="font-semibold">{dayWord(said.date)}{next.time ? ` ${next.time}` : ''}</strong> {next.text}{now ? ` — 지금 적힌 ${now.date ? `${apptMd(now.date)} ` : ''}${splitNextTime(now.text).base || '약속'} 대신` : ''}{read.nextSure ? '' : <span className="text-slate-500"> — 맞으면 켜 주세요</span>}</>)}
                           <button type="button" onClick={() => setNextSet({ ...next, on: true })} data-testid="kakao-next-fix" className="tap t-sub min-h-10 font-semibold text-brand-700 hover:underline">
                             고치기
                           </button>
@@ -333,8 +333,8 @@ export function KakaoSheet({
                       )}
                       {!said && !nextSet && (
                         <div className="flex flex-wrap items-center gap-x-3">
-                          <span className="t-sub break-keep text-slate-700">만날 날 이야기가 있었는데 또렷하지 않아 비워 뒀어요{read.maybe && read.maybe.date >= today ? ` — ${dayWord(read.maybe.date)} 이야기가 있었어요` : ''}</span>
-                          <button type="button" onClick={() => { const m = read.maybe && read.maybe.date >= today ? splitNextTime(read.maybe.text) : null; setNextSet({ on: true, text: m?.base ?? '', time: m?.time ?? '', date: read.maybe && m ? read.maybe.date : '' }) }} data-testid="kakao-next-set" className="tap t-sub min-h-10 font-semibold text-brand-700 hover:underline">
+                          <span className="t-sub break-keep text-slate-700">만날 날 이야기가 있었는데 또렷하지 않아 비워 뒀어요{read.maybe && read.maybe.date >= today ? ` — 처음엔 ${dayWord(read.maybe.date)}${splitNextTime(read.maybe.text).time ? ` ${splitNextTime(read.maybe.text).time}` : ''} 이야기였어요` : ''}</span>
+                          <button type="button" onClick={() => setNextSet({ on: true, text: read.maybe ? splitNextTime(read.maybe.text).base : '', time: '', date: '' })} data-testid="kakao-next-set" className="tap t-sub min-h-10 font-semibold text-brand-700 hover:underline">
                             날짜 정하기
                           </button>
                         </div>

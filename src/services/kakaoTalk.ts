@@ -57,37 +57,60 @@ function clockOf(half: string | undefined, h: string, m: string): string {
 
 
 /** 비밀번호 이야기 둘레에서도 지우지 않는 것 — 전화 · 사업자번호 · 날짜 · 시각 · 주소 · 메일 · 파일 */
-const PLAIN_RUN = /^(?:\(?0\d{1,2}\)?-?\d{3,4}-?\d{4}|1[5-9]\d{2}-?\d{4}|\d{3}-\d{2}-\d{5}|\d{2,4}[./-]\d{1,2}(?:[./-]\d{1,2})?|\d{1,2}\/\d{1,2}|\d{1,2}:\d{2}|https?:.*|www\..*|.+\.(?:com|net|org|kr|io)(?:\/.*)?|[^@\s]+@[^@\s]+\.[a-z]{2,}|.+\.(?:pdf|jpe?g|png|xlsx?|docx?|hwpx?|pptx?|zip|txt))$/i
-const COUNTED = /^\s*(?:원|만|억|천|%|퍼|년|월|일|명|개|건|시|분|호|층|평|번지|부|장|통)/
-/** 암호 꼴(영문 · 숫자 · 기호가 섞인 토막)과 홀로 선 숫자를 지운다 */
-function hideRuns(text: string): string {
-  return text.replace(/[\x21-\x7e]{4,60}/g, (run: string, at: number) => {
-    const core = run.replace(/^[("'[<]+|[)"'\]>.,~]+$/g, '')
-    if (core.length < 4 || PLAIN_RUN.test(core)) return run
-    if (/^[\d,.~-]+$/.test(core)) return core.includes(',') || COUNTED.test(text.slice(at + run.length)) ? run : HIDDEN_SECRET
-    return /[A-Za-z0-9]/.test(core) && /[\d!@#$%^&*?_+=]/.test(core) ? HIDDEN_SECRET : run
-  })
+const PLAIN_RUN = /^(?:\(?0\d{1,2}\)?-?\d{3,4}-?\d{4}|1[5-9]\d{2}-?\d{4}|\d{3}-\d{2}-\d{5}|\d{2,4}[./-]\d{1,2}(?:[./-]\d{1,2})?|\d{1,2}\/\d{1,2}|\d{1,2}:\d{2}|https?:.*|www\..*|.+\.(?:com|net|org|kr|io)(?:\/.*)?|[^@\s]+@[^@\s]+\.[a-z]{2,}|.+\.(?:pdf|jpe?g|png|xlsx?|docx?|hwpx?|pptx?|zip|txt)|(?:ISO|IATF|KS|KC|HACCP)[-_]?\d.*)$/i
+/** 띄어 쓴 전화 · 사이를 말한 시각 — 통째로 지키고 나머지만 본다 */
+const PLAIN_SPAN = /(\(?0\d{1,2}\)?[-. ]\d{3,4}[-. ]\d{4}|\d{1,2}:\d{2}\s*[~-]\s*\d{1,2}:\d{2}|\d{6}-0\d{6})/
+const COUNTED = /^\s*(?:원|만|억|천|%|퍼|년|월|일|명|개|건|시|분|호|층|평|번지|부|장|통|정도)/
+/** 영문 · 숫자 · 기호가 다 섞인 여덟 자 넘는 토막 — 비밀번호 이야기가 없어도 암호로 본다 */
+const LOOKS_PASS = /^(?=.*[A-Za-z])(?=.*\d)(?=.*[!@#$%^&*?])[\x21-\x7e]{8,}$/
+/** 암호 꼴(영문 · 숫자 · 기호가 섞인 토막)을 지운다 — digits 면 홀로 선 숫자도 */
+function hideRuns(text: string, near: 'secret' | 'login' | ''): string {
+  return text
+    .split(PLAIN_SPAN)
+    .map((part, i, all) =>
+      i % 2
+        ? part
+        : part.replace(/[\x21-\x7e]{4,60}/g, (run: string, at: number) => {
+            const core = run.replace(/^[("'[<]+|[)"'\]>.,~]+$/g, '')
+            if (core.length < 4 || PLAIN_RUN.test(core)) return run
+            if (!near) return LOOKS_PASS.test(core) ? HIDDEN_SECRET : run
+            const digits = /^[\d,.~-]+$/.test(core)
+            if (digits) return near === 'login' || core.includes(',') || COUNTED.test(part.slice(at + run.length) || (all[i + 1] ?? '')) || /(?:매출|연봉|급여|월급|금액|자본금|대출|잔액|이익|가지급금|가수금|계좌|은행|우편번호|사업자(?:등록)?번호|법인(?:등록)?번호|등록번호|인증서\s*번호|특허(?:번호)?)[^\d]{0,6}$/.test(part.slice(0, at)) ? run : HIDDEN_SECRET
+            return /[A-Za-z0-9]/.test(core) && /[\d!@#$%^&*?_+=]/.test(core) ? HIDDEN_SECRET : run
+          }),
+    )
+    .join('')
 }
-/** 계정을 물었거나 알려 주는 말 — 다음 말에 아이디 · 암호가 온다 */
-const LOGIN_TALK = /(?:계정|아이디|로그인|접속\s*정보|인증서)(?!\s*(?:만들|새로))/
+/** 계정을 물었거나 알려 주는 말 — 다음 말에 아이디 · 암호가 온다('계정과목 · 벤처인증서' 는 아니다) */
+const LOGIN_TALK = /계정(?!\s*과목)|아이디|로그인|접속|(?:공동|공인|금융)\s*인증서|홈\s*[택텍]\s*스|위\s*택스|정부\s*24/
+/** 비밀번호라는 말이 없어도 뒤에 비밀 숫자가 오는 말 */
+const SECRET_TALK = /뒷\s*자리|본인\s*인증|OTP|인증\s*번호|보안\s*카드|카드[^.\n]{0,8}(?:번호|숫자|자리)/i
 
 /**
  * 줄마다 — 붙어 온 빈칸 뭉치를 하나로(표를 붙여 넣은 말) · 비밀번호 · 주민등록번호는 읽기 전에 지운다(할 일 · 물음 · 파일 이름 어디에도 남지 않게).
- * 비밀번호 · 계정 이야기가 나온 줄과 그 뒤 네 마디 · 바로 앞 한 마디에서는 암호 꼴 토막을 모두 지운다 — '이게 비밀번호예요' 는 암호를 보낸 다음에 온다.
+ * 비밀번호 · 계정 이야기가 나온 줄부터 열두 마디(사이에 '네 · 잠시만요 · 찾아볼게요' 가 끼어도) · 바로 앞 한 마디에서는 암호 꼴 토막을 모두 지운다 — '이게 비밀번호예요' 는 암호를 보낸 다음에 온다.
  */
 function cleaned(lines: readonly KakaoLine[]): KakaoLine[] {
   const said = lines.map((l) => l.text.replace(/[^\S\n]+/g, ' ').trim())
-  const near = said.map(() => false)
+  const near = said.map((): 'secret' | 'login' | '' => '')
   said.forEach((t, i) => {
-    if (saysSecret(t)) for (let n = Math.max(0, i - 1); n <= i + 4 && n < near.length; n += 1) near[n] = true
-    else if (LOGIN_TALK.test(t)) for (let n = i; n <= i + 3 && n < near.length; n += 1) near[n] = true
+    const secret = saysSecret(t) || SECRET_TALK.test(t)
+    if (!secret && !LOGIN_TALK.test(t)) return
+    let real = 0
+    for (let n = Math.max(0, i - (secret ? 1 : 0)); n <= i + 12 && n < near.length; n += 1) {
+      // 숫자만 온 말은 묻고 난 뒤 몇 마디까지만 — 한참 뒤의 금액을 지우지 않게(짧은 대꾸는 세지 않는다)
+      if (n > i && said[n].replace(/\s/g, '').length > 8) real += 1
+      if (secret && real <= 4) near[n] = 'secret'
+      else if (!near[n]) near[n] = 'login'
+    }
   })
   return lines.map((l, i) => {
     const line = said[i]
     const runs = line.split(/\s+/)
     // 영문 · 숫자 토막만 온 말('hansol77 Hansol77!!')은 통째로
-    const alone = near[i] && !!line && runs.every((r) => /^[\x21-\x7e]+$/.test(r)) && runs.some((r) => r.length >= 4 && !PLAIN_RUN.test(r)) && !/^[A-Za-z]{1,3}$/.test(line)
-    const text = alone ? HIDDEN_SECRET : near[i] ? hideRuns(scrubSecrets(saysSecret(line) ? line.replace(/\s+/g, ' ') : line)) : scrubSecrets(line)
+    const odd = (r: string) => r.length >= 4 && !PLAIN_RUN.test(r) && (near[i] === 'secret' || !/^[\d,.~-]+$/.test(r))
+    const alone = near[i] !== '' && !!line && !PLAIN_SPAN.test(line) && runs.every((r) => /^[\x21-\x7e]+$/.test(r)) && runs.some(odd) && !/^[A-Za-z]{1,3}$/.test(line)
+    const text = alone ? HIDDEN_SECRET : hideRuns(scrubSecrets(saysSecret(line) ? line.replace(/\s+/g, ' ') : line), near[i])
     return { ...l, text, ...(l.file ? { file: l.file === '사진' ? l.file : scrubSecrets(l.file.replace(/\s+/g, ' ')) } : {}) }
   })
 }
@@ -251,9 +274,11 @@ export interface KakaoRead {
   docs: PromisedDoc[]
   /** 다음 약속 — 정해진 것만 */
   next: TalkNext | null
+  /** 켜 둔 채 내밀어도 되는가 — 아니면 끈 채 '맞으면 켜 주세요' */
+  nextSure: boolean
   /** 만날 날 이야기가 있었는데 또렷하지 않아 비워 뒀다 — 창이 '날을 골라 주세요' 라고 알린다 */
   unsettled: boolean
-  /** 비워 둔 까닭이 된 그 약속 — [날짜 정하기] 를 누르면 여기서 고친다(저절로 적지 않는다) */
+  /** 비워 두기 전에 이야기한 그 약속 — 글로만 보여 준다(칸에 미리 넣지 않는다) */
   maybe: TalkNext | null
   /** 내가 하기로 한 것 */
   mine: { text: string; date: string }[]
@@ -274,12 +299,12 @@ const sentences = (t: string): string[] => (t.replace(RANGE, '$1∼').match(SENT
 
 /** 그러자는 말머리 — 낱말이 거기서 끝나야 한다('네이버로 · 예정된 회의가') */
 const YES_HEAD =
-  /^(?:(?:네+에*|넵+|넹+|예+|옙+|응+)(?=[^가-힣]|$|알겠|좋|괜찮|가능|그렇게|감사)|(?:감사합니다|고맙습니다|안녕하세요|확인했습니다|확인했어요|ㅇㅇ|ㅇㅋ|오케이|ok|좋(?:아요|습니다|네요|아용|습니당|지요|죠|겠어요|겠네요)|알겠(?:습니다|어요|습니당)|그럼요|그래요|그러시죠|그렇게\s*(?:하|해)[가-힣]*|(?:가능|괜찮)(?:합니다|해요|습니다|아요|아용)|맞(?:습니다|아요)|[ㅎㅋ]+|\^\^)(?![가-힣]))/i
-const YES_WORD = /^(?:네|넵|넹|예|옙|응|ㅇㅇ|ㅇㅋ|오케이|ok|좋|알겠|그럼|그래|그러|그렇게|가능|괜찮|맞)/i
-const YES_FIRM = /^(?:ㅇㅋ|오케이|ok|좋|알겠|그럼|그래|그러|그렇게|가능|괜찮|맞)/i
+  /^(?:(?:네+[에넵넹]*|넵+|넹+|예+|옙+|응+)(?=[^가-힣]|$|알겠|좋|괜찮|가능|그렇게|감사)|(?:감사합니다|고맙습니다|안녕하세요|확인했습니다|확인했어요|ㅇㅇ|ㅇㅋ|오케이요?|오키|콜|ok|좋(?:아요|습니다|네요|아용|습니당|지요|죠|겠어요|겠네요)|알겠(?:습니다|어요|습니당)|그럼요|그래요|그러시죠|그렇게\s*(?:하|해)[가-힣]*|(?:가능|괜찮)(?:합니다|해요|습니다|아요|아용)|(?:가능|괜찮)[을할]\s*(?:것|거)\s*같(?:습니다|아요)|(?:시간\s*)?(?:됩니다|돼요|됩니당)|문제\s*없(?:습니다|어요)|맞(?:습니다|아요)|[ㅎㅋ]+|\^\^|👍)(?![가-힣]))/iu
+const YES_WORD = /^(?:네|넵|넹|예|옙|응|ㅇㅇ|ㅇㅋ|오케이|오키|콜|ok|좋|알겠|그럼|그래|그러|그렇게|가능|괜찮|맞|시간|됩|돼|문제|👍)/iu
+/** 말머리 앞의 감탄사 · 부르는 말('아 네 · 대표님 네 · 저는 좋습니다') */
+const CALLING = /^(?:(?:아+|앗|오+|어+|엇|와|저는|저도|저희는|저희도)(?=[\s,~!.])|[가-힣]{0,4}\s?(?:대표|사장|이사|부장|과장|차장|실장|팀장|소장|선생|컨설턴트)님)[\s,.!~]*/
 /** 그러자고 한 것처럼 시작해도 아직 정한 것이 아닌 말('네 근데 제가 확인하고 말씀드릴게요' · '넵 확인해볼게요' · '알겠습니다 남편이랑 상의해볼게요') */
 const WAVER = /근데|그런데|다만|잠시|잠깐|여쭤|여쭈|물어|상의|의논|고민|생각해|글쎄|모르|아마|그렇네|확인해\s*(?:볼|보)|확인\s*(?:하고|해\s*보고|후)|보고\s*(?:연락|말씀)|봐야|(?:연락|말씀|전화|회신)\s*(?:을\s*)?드(?:릴|리겠)|(?:시|날|요일|시간|일정)[^.!?]*\?/
-const WAIT_FOR_ME = /잠시|잠깐|여쭤|여쭈|물어\s*보|상의|의논|고민|생각해|글쎄|모르겠|확인해\s*(?:볼|보고)|확인\s*(?:하고|후)/
 /** 못 만난다 · 다른 때로 — 날을 다시 말하지 않아도 */
 const OFF_ALONE = /취소|미루|미뤄|연기|늦춰|늦출|늦추|당겨|당길|앞당|못\s*(?:가|갈|뵐|뵙|봬|오|나갈|나가)|안\s*(?:오셔|오시|가셔)|급한\s*일|외근|출장(?!비)|바빠|바쁘/
 /** 다른 사람이 바쁜 이야기('요즘 직원들이 바빠서')는 만날 약속과 상관없다 */
@@ -297,7 +322,7 @@ const COMING = /오시|오세|오셔|오십|와\s*주|갈\s*(?:게|께)|가겠|�
 const THIRD = /(?:기관|공단|은행|진흥원|심사\S{0,2}|세무서|노동청|노동부|기보|신보|중진공|소진공|평가\S{0,2}|조사관|감리)\s*(?:에서|이|가|께서|님이|님께서|분이|직원\S*)?\s[^.]*(?:나옵|나온|나오|오신|오십|온다|온대|옵니다|방문하|방문\s*나)/
 
 const CLOCK_WORDS: Record<string, number> = { 한: 1, 두: 2, 세: 3, 네: 4, 다섯: 5, 여섯: 6, 일곱: 7, 여덟: 8, 아홉: 9, 열: 10, 열한: 11, 열두: 12 }
-const CLOCK_TAIL = String.raw`\s*시(?!\s*간)(?=$|[\s.,?!~∼]|[에반쯤까로는은도이가부요면정로])\s*(반|(\d{1,2})\s*분)?`
+const CLOCK_TAIL = String.raw`\s*시(?!\s*간)(?=$|[\s\d.,?!~∼]|[에반쯤까로는은도이가부요면정로])\s*(반|(\d{1,2})\s*분)?`
 const NUM_CLOCK = new RegExp(String.raw`(?<!\d)(\d{1,2})${CLOCK_TAIL}`, 'g')
 const WORD_CLOCK = new RegExp(String.raw`(?<![가-힣])(열한|열두|다섯|여섯|일곱|여덟|아홉|열|한|두|세|네)${CLOCK_TAIL}`, 'g')
 /** 말 속의 시각 — 오전 · 오후를 접은 분('2시 반' 과 '14:30' 은 같다) */
@@ -321,6 +346,42 @@ const PAST_TALK = /작년|재작년|저번|어제|그저께|지난\s*(?:주|달|
 /** 말하는 때를 가리키는 오전 · 오후 — 안 적었으면 일하는 시간으로(1 ~ 6시는 오후) */
 const isPm = (time: string): boolean => (/오전|아침/.test(time) ? false : /오후|저녁|점심|밤/.test(time) ? true : ((h) => h >= 12 || h < 7)(Number(/(\d{1,2})\s*시/.exec(time)?.[1] ?? 12)))
 
+/** 정한 뒤에 이런 말이 하나라도 있으면 켜 두지 않는다 — 꺼 둔 채 보여 주고 사람이 켠다 */
+const DOUBT =
+  /못|그냥|안\s|안[되된될됩돼오가만]|않|어렵|어려|힘들|힘드|죄송|미안|취소|보류|패스|나중|담에|다음에|다시|뒤로|미루|미룰|미뤄|당겨|바꾸|바꿔|바뀌|변경|생겨|생겼|생길|걸렸|걸려|아파|아프|병원|입원|장례|상을|다른|말고|됐고|됐습|됐어|필요\s*없|관심|싫|그만|지\s*마|하루만|이틀|고민|상의|생각|물어|여쭤|스케줄|해외|휴가|혹시|아니|아뇨|누구|무슨|잘못|결정|얘기|와이프|남편|지나고|이후로|말로\s*해|전날|다담|담담|빨리|일찍|늦|글쎄|모르/
+/** 정한 약속과 상관없거나 그대로라는 것이 뻔한 말 */
+const PLAIN_TALK =
+  /감사|부탁\s*드|고생|알고\s*있|메모|고맙|수고|좋은\s*(?:하루|저녁|주말|밤|시간|한\s*주)|즐거운|[화파]이팅|기다리|기다릴|조심|들어가세요|복\s*많이|알겠|준비|챙기|챙겨|도착하|사무실에\s*있|(?:넣어|적어)\s*(?:두|놓)|안녕|보내|보낼|자료|서류|전달|입금|이체|계좌|주소|주차|건물|\d[\d,.]*\s*(?:명|억|만|천|원|%|년|개|건|층|호|평)|가지급금|매출|직원|대출|자금|세금|부가세|법인|특허|인증|연구소|채용|공장|설비|기계|계약서|견적|제안서|거래처|이익|급여|퇴직|보험|등기|지분|주주|배당/
+const REMOTE = /통화|전화|줌(?=[\s으로이]|$)|zoom|화상|비대면|온라인/i
+const IN_PERSON = /방문|찾아|오세요|오시|만나|뵙|뵐|봬/
+/** 이 말이 있어도 약속을 켜 둔 채 내밀어도 되는가 — 뻔한 말이 아니면 모두 '사람이 켜기' 로 */
+function calm(s: string, day: string, hit: TalkNext, byCustomer: boolean): boolean {
+  const rest = unyes(s).rest
+  if (!/[가-힣A-Za-z0-9]/.test(rest)) return true
+  const said = about(s, day, hit, byCustomer)
+  if (DOUBT.test(rest) || (WAVER.test(rest) && !(said === 'same' && LOGISTICS.test(rest) && !/근데|그런데|다만|확인|상의|아마/.test(rest)))) return false
+  const remote = REMOTE.test(hit.text)
+  if (remote ? IN_PERSON.test(rest) : REMOTE.test(rest) && (byCustomer || !/드리/.test(rest))) return false
+  if (byCustomer && /(?:제가|저희가)[^.]*갈\s*(?:게|께)/.test(rest)) return false
+  return said === 'same' || (said === 'none' && (docNamesIn(rest).length > 0 || PLAIN_TALK.test(rest) || (!byCustomer && CALL_AGAIN.test(rest)) || THEY_BUSY.test(rest)))
+}
+/** 말머리('네 · 좋습니다 · 아 네 대표님')를 떼고 남은 말 */
+function unyes(t: string): { rest: string; yes: boolean } {
+  let rest = t.trim()
+  let yes = false
+  for (;;) {
+    const c = CALLING.exec(rest)
+    if (c) {
+      rest = rest.slice(c[0].length)
+      continue
+    }
+    const m = YES_HEAD.exec(rest)
+    if (!m) return { rest, yes }
+    yes = yes || YES_WORD.test(m[0])
+    rest = rest.slice(m[0].length).replace(/^[\s,.!~ㅎㅋ^ㅠㅜ]+/, '')
+  }
+}
+
 /** 정한 약속(hit) 뒤에 나온 말 — 상관없는 말 / 그대로라는 말 / 흔드는 말. 모르면 흔드는 말로 본다(틀린 약속을 적느니 사람이 적는다) */
 function about(s: string, day: string, hit: TalkNext, byCustomer: boolean): 'none' | 'same' | 'off' {
   const clocks = clocksIn(s)
@@ -329,6 +390,8 @@ function about(s: string, day: string, hit: TalkNext, byCustomer: boolean): 'non
   if (PAST_TALK.test(s) && !MEETY.test(s) && !COMING.test(s) && !clocks.length && !/[월화수목금토일](?:요일|욜)/.test(s) && !NO.test(s)) return 'none'
   const logi = LOGISTICS.test(s)
   if (NO.test(s) && !(logi && !/못|안\s|말고|어렵|취소|바꾸|바꿔|늦/.test(s))) return 'off'
+  // 말한 날 뒤에 드리는 연락은 만나는 날을 바꾸지 않는다('내일 확인해서 전화드리겠습니다')
+  if (!byCustomer && CALL_AGAIN.test(s) && !/다시|시간|일정|날짜/.test(s) && !clocks.length && !REMOTE.test(hit.text)) return 'none'
   // 다른 날 · 다른 때
   const { time } = splitNextTime(hit.text)
   const [own] = clocksIn(time)
@@ -352,27 +415,44 @@ function about(s: string, day: string, hit: TalkNext, byCustomer: boolean): 'non
   return STILL.test(s) ? 'same' : 'off'
 }
 
-/** 상대의 답이 그러자는 말인가 — 말머리('네')를 떼고 남은 말까지 본다. '네 제가 그날은 병원이라 · 넵 확인해볼게요' 는 아니다 */
-function agreed(reply: string, day: string, hit: TalkNext, byCustomer: boolean): boolean {
-  let rest = reply.trim()
-  let yes = false
-  let firm = false
-  for (;;) {
-    const m = YES_HEAD.exec(rest)
-    if (!m) break
-    yes = yes || YES_WORD.test(m[0])
-    firm = firm || YES_FIRM.test(m[0])
-    rest = rest.slice(m[0].length).replace(/^[\s,.!~ㅎㅋ^ㅠㅜ]+/, '')
-  }
-  if (/^[?]/.test(rest)) return false
+/** 상대의 답이 그러자는 말인가 — 말머리('네')를 떼고 남은 말까지 본다. no 는 정해지지 않음 · maybe 는 사람이 켜기 */
+function agreed(reply: string, day: string, hit: TalkNext, byCustomer: boolean): 'yes' | 'maybe' | 'no' {
+  const { rest, yes } = unyes(reply)
+  if (/^[?]/.test(rest)) return 'no'
   let same = false
+  let clear = true
   for (const s of sentences(rest)) {
     const said = about(s, day, hit, byCustomer)
-    if (said === 'off') return false
+    if (said === 'off' || (WAVER.test(s) && said !== 'same')) return 'no'
     if (said === 'same') same = true
-    else if (WAVER.test(s) || (!firm && !STILL.test(s))) return false
+    if (!calm(s, day, hit, byCustomer)) clear = false
   }
-  return yes || same
+  return yes || same ? (clear ? 'yes' : 'maybe') : 'no'
+}
+
+/** 요일만 말한 약속은 앞에서 이야기한 주를 이어받는다 — '다음 주 어떠세요?' → '목요일 2시요' 는 다음 주 목요일이다 */
+const ONLY_WEEKDAY = /[월화수목금토일](?:요일|욜)/
+const OWN_DAY = /(?:다음|담|이번|그)\s*(?:다음\s*)?주(?!소|식|차|문)|\d\s*일(?!\s*(?:치|분|간|정도))|\d\s*월(?!요일)|\d\s*\/\s*\d|내일|모레|글피|오늘/
+const FRAME = /다다음\s*주|다담주|그\s*다음\s*주|(?:다음|담|이번)\s*주(?!소|식|차|문)|[첫둘셋넷]째\s*주|마지막\s*주|\d\s*월(?!요일)|다음\s*달|연휴|명절|구정|설\s*(?:지나|쇠|뒤|이후)|월말|말쯤/g
+/** 어느 주인지 규칙으로 정하지 못하는 말 */
+const VAGUE_WEEK = /그\s*다음\s*주|다다음\s*주|다담주|[첫둘셋넷]째\s*주|마지막\s*주|연휴|명절|구정|설\s*(?:지나|쇠|뒤|이후)/
+const mondayOf = (d: string): string => addDays(d, -((new Date(`${d}T00:00:00Z`).getUTCDay() + 6) % 7))
+/** s 를 말한 날(day)부터 읽되 앞말의 주를 이어받는다 · 어느 주인지 모르면 null */
+function talkNextIn(s: string, day: string, before: readonly KakaoLine[], prev: TalkNext | null, whole = s): TalkNext | null {
+  if (VAGUE_WEEK.test(whole)) return null
+  const plain = talkNext(s, day)
+  if (!plain || !ONLY_WEEKDAY.test(whole) || OWN_DAY.test(whole)) return plain
+  for (const l of [...before].reverse().slice(0, 8)) {
+    if (l.file || !l.day) continue
+    const f = [...l.text.matchAll(FRAME)].at(-1)?.[0]
+    if (!f) continue
+    if (/^(?:다음|담)\s*주/.test(f)) return talkNext(s.replace(ONLY_WEEKDAY, (d) => `다음 주 ${d}`), l.day)
+    if (/^이번/.test(f)) return plain
+    return null
+  }
+  if (!prev) return plain
+  const want = '월화수목금토일'.indexOf(ONLY_WEEKDAY.exec(whole)![0][0])
+  return { ...plain, date: addDays(mondayOf(prev.date), want) }
 }
 
 /** '미팅은 언제가 편하세요?' 처럼 때를 물은 말 */
@@ -380,62 +460,108 @@ const WHEN_ASK = /언제|몇\s*시|어느\s*(?:날|요일|시간)|편하(?:신|�
 /** 날과 때만 적은 답 — '금요일 오후 4시요' */
 const BARE_WHEN = /^(?:네+|넵|예|음+|저는|저희는|그럼)?[\s,]*((?:[월화수목금토일](?:요일|욜)|내일|모레|(?:다음|이번)\s*주|\d{1,2}\s*월|\d{1,2}\s*일|\d{1,2}\s*\/\s*\d{1,2}|오전|오후|\d{1,2}\s*시|반|\d{1,2}\s*분|\d{1,2}:\d{2}|에|쯤|\s)+)(?:이요|요|이에요|예요|로|정도|좋(?:아요|습니다|겠어요|겠습니다)|괜찮(?:아요|습니다)|가능(?:해요|합니다)|편(?:해요|합니다)|부탁\S*|어떠세요|어떨까요|오세요|\s)*[.!?~]*$/
 
-function apptOf(lines: readonly KakaoLine[], side: (w: string) => Side, today: string, fresh: readonly boolean[]): { next: TalkNext | null; unsettled: boolean; maybe: TalkNext | null } {
+/** 만나자는 낱말 없이 날과 때만 물은 말 — '다음 주 화요일 2시 어떠세요? · 화요일 2시에 가겠습니다' */
+const JUST_WHEN = /(?:(?:다음|이번)\s*주\s*)?(?:[월화수목금토일](?:요일|욜)|내일|모레|\d{1,2}\s*월\s*\d{1,2}\s*일|\d{1,2}\s*\/\s*\d{1,2}|\d{1,2}\s*일)\s*(?:오전|오후)?\s*(?:\d{1,2}\s*시(?!\s*간)(?:\s*반|\s*\d{1,2}\s*분)?|\d{1,2}:\d{2})/
+const JUST_MEET = /어떠|어때|어떨까|괜찮|가능|되세|되시|돼요|될까|하시죠|하죠|가겠|가도|갈\s*(?:게|께)|오실|오시|만날|봐요|볼까/
+
+interface ApptRead {
+  next: TalkNext | null
+  /** 켜 둔 채 내밀어도 되는가 — 상대가 그러자고 했고 그 뒤에 나온 말이 모두 뻔한 말일 때만 */
+  sure: boolean
+  unsettled: boolean
+  maybe: TalkNext | null
+}
+const timeOf = (n: TalkNext): string => splitNextTime(n.text).time
+
+function apptOf(lines: readonly KakaoLine[], side: (w: string) => Side, today: string, fresh: readonly boolean[]): ApptRead {
   /** 서류 · 자료 날짜('금요일까지 보내드릴게요')는 만날 날이 아니다 */
   const unsettled = lines.some((l, i) => fresh[i] && !l.file && side(l.who) !== '다른 분' && sentences(l.text).some((s) => MEETY.test(s) && DAY_TALK.test(s) && !/까지/.test(s)))
   const other = (i: number, n: number) => side(lines[n].who) !== side(lines[i].who) && side(lines[n].who) !== '다른 분' && !lines[n].file
   /** by = 정해진 줄 — 말한 줄이거나, 물었으면 그러자고 한 답 */
-  let got: { at: number; by: number; next: TalkNext } | null = null
-  /** 답이 없거나 또렷하지 않아 정하지 못한 마지막 때 — [날짜 정하기] 에 미리 적어 준다 */
+  let got: { at: number; by: number; next: TalkNext; sure: boolean } | null = null
+  /** 답이 없거나 또렷하지 않아 정하지 못한 마지막 때 — 무슨 이야기였는지 보여 준다 */
   let asked: TalkNext | null = null
   lines.forEach((l, i) => {
     if (!l.day || l.file || side(l.who) === '다른 분') return
+    const reader = (s: string, whole = s) => talkNextIn(s, l.day, lines.slice(0, i), got?.next ?? asked, whole)
     for (const s of sentences(l.text)) {
-      if (/∼/.test(s) || THIRD.test(s)) continue
+      if (/∼/.test(s) || THIRD.test(s) || /(?:드리|하|가)라고\s*(?:하|전|말)/.test(s)) continue
       const invite = INVITE.test(s) && DAY_TALK.test(s) && !NO.test(s)
-      const asks = invite || /\?\s*$/.test(s) || ASK_END.test(s)
+      let asks = invite || /\?\s*$/.test(s) || ASK_END.test(s)
       let cand: TalkNext | null = null
       let bare = false
-      if (invite) cand = talkNext(`${s.replace(INVITE, '')} 방문 하기로`, l.day)
+      /** 만나는 방법을 말하지 않았다 — 켜 두지 않는다 */
+      let guess = false
+      if (invite) cand = reader(`${s.replace(INVITE, '')} 방문 하기로`, s)
       else if (asks) {
         const cut = s.replace(ASK_END, '').replace(/\?\s*$/, '').trim()
-        if (MEETY.test(cut)) cand = talkNext(/방문|미팅|통화|전화|상담|회의/.test(cut.slice(-6)) ? `${cut} 하기로` : cut, l.day)
+        if (MEETY.test(cut)) cand = reader(/방문|미팅|통화|전화|상담|회의/.test(cut.slice(-6)) ? `${cut} 하기로` : cut, s)
       }
       if (!cand && !MEETY.test(s)) {
         // '언제가 편하세요?' → '금요일 오후 4시요' → 물은 쪽이 받아야 정해진다
         const q = lines.slice(Math.max(0, i - 3), i).filter((_, n) => other(i, Math.max(0, i - 3) + n)).at(-1)?.text ?? ''
         const when = WHEN_ASK.test(q) && (MEETY.test(q) || /편하|시간|뵈|봬/.test(q)) && !NOT_MEET.test(q) ? BARE_WHEN.exec(s)?.[1]?.trim() : ''
         if (when && DAY_TALK.test(when) && clocksIn(when).length === 1) {
-          cand = talkNext(`${when} ${/방문|찾아/.test(q) ? '방문' : /통화|전화/.test(q) ? '통화' : '미팅'} 하기로`, l.day)
+          cand = reader(`${when} ${/방문|찾아/.test(q) ? '방문' : /통화|전화/.test(q) ? '통화' : '미팅'} 하기로`, s)
           bare = !!cand
+        }
+        const just = !cand && !NOT_MEET.test(s) && !NO.test(s) && JUST_MEET.test(s) ? JUST_WHEN.exec(s)?.[0] : ''
+        if (just) {
+          cand = reader(`${just} ${/가겠|가도|갈\s*(?:게|께)|오실|오시/.test(s) ? '방문' : '미팅'} 하기로`, s)
+          guess = !!cand
+          asks = asks || guess
         }
       }
       let next: TalkNext | null = null
       let by = i
+      let sure = false
+      // 상대의 첫 답 — 거절 · 머뭇거림 · 다른 날을 말했으면 정해진 것이 아니다
+      const r = lines.findIndex((_, n) => n > i && other(i, n))
+      const level = (c: TalkNext) => (r >= 0 ? agreed(lines[r].text.replace(/\s+/g, ' '), lines[r].day || l.day, c, side(lines[r].who) === '고객') : 'none')
       if (asks || bare) {
         if (!cand || cand.date < today) continue
         asked = cand
-        // 상대가 그러자고 한 첫 답 — 거절 · 머뭇거림 · 다른 날을 말했으면 정해진 것이 아니다
-        const r = lines.findIndex((_, n) => n > i && other(i, n))
-        if (r >= 0 && agreed(lines[r].text.replace(/\s+/g, ' '), lines[r].day || l.day, cand, side(lines[r].who) === '고객')) {
+        const v = level(cand)
+        if (v === 'yes' || v === 'maybe') {
           next = cand
           by = r
+          sure = v === 'yes' && !guess
         }
-      } else next = NO.test(s) && !MEETY.test(s) ? null : talkNext(s, l.day)
-      // 날을 이미 정했는데 '다음 주에 뵙겠습니다' 는 새 약속이 아니다
-      if (next && next.date >= today && !(got && /날짜\s*잡기/.test(next.text))) got = { at: i, by, next }
+      } else if (!(NO.test(s) && !MEETY.test(s))) {
+        next = reader(s)
+        // 정하자는 말에 답이 없거나 다른 말뿐이면 꺼 둔 채
+        if (next) sure = level(next) === 'yes'
+      }
+      if (!next || next.date < today) continue
+      // 정한 날 · 때를 다시 말한 것('네 화요일에 봬요 · 5일 2시에 뵐게요')은 그대로라는 말이다 — 시각 · 방문을 잃지 않게
+      if (got && next.date === got.next.date && REMOTE.test(next.text) === REMOTE.test(got.next.text) && (!timeOf(next) || clocksIn(timeOf(next)).join() === clocksIn(timeOf(got.next)).join())) continue
+      // 날을 이미 정했는데 '다음 주에 뵙겠습니다 · 내일 전화드리겠습니다' 는 새 약속이 아니다
+      if (got && (/날짜\s*잡기/.test(next.text) || (timeOf(got.next) && !timeOf(next) && REMOTE.test(next.text) && !REMOTE.test(got.next.text)))) continue
+      // '1월 5일 수요일' 처럼 날과 요일이 어긋나면 사람이 고른다
+      const week = /[월화수목금토일](?=요일|욜)/.exec(s)?.[0]
+      if (week && OWN_DAY.test(s) && !/주/.test(s) && '일월화수목금토'[new Date(`${next.date}T00:00:00Z`).getUTCDay()] !== week) sure = false
+      got = { at: i, by, next, sure }
     }
   })
-  const hit = got as { at: number; by: number; next: TalkNext } | null
-  if (!hit) return { next: null, unsettled: unsettled || (asked !== null && fresh.some(Boolean)), maybe: asked as TalkNext | null }
+  const hit = got as { at: number; by: number; next: TalkNext; sure: boolean } | null
+  const none = (maybe: TalkNext | null, un: boolean): ApptRead => ({ next: null, sure: false, unsettled: un, maybe })
+  if (!hit) return none(asked as TalkNext | null, unsettled || (asked !== null && fresh.some(Boolean)))
   // 정한 뒤에 바꾸자는 말 · 못 만난다는 말 · 다른 날 이야기가 있으면 비워 둔다 — 틀린 약속을 적느니 사람이 적는다
-  const answer = hit.by === hit.at ? lines.findIndex((_, n) => n > hit.at && other(hit.at, n)) : -1
-  const shaken =
-    (answer >= 0 && WAIT_FOR_ME.test(lines[answer].text)) ||
-    lines.some((l, n) => n > hit.at && n !== hit.by && !l.file && side(l.who) !== '다른 분' && sentences(l.text.replace(/\n/g, '. ')).some((s) => about(s, l.day || hit.next.date, hit.next, side(l.who) === '고객') === 'off'))
-  if (shaken) return { next: null, unsettled: true, maybe: hit.next }
+  const later = lines.flatMap((l, n) => (n > hit.at && n !== hit.by && !l.file && side(l.who) !== '다른 분' ? sentences(l.text.replace(/\n/g, '. ')).map((s) => ({ s, day: l.day || hit.next.date, his: side(l.who) === '고객' })) : []))
+  if (later.some((x) => about(x.s, x.day, hit.next, x.his) === 'off')) return none(hit.next, true)
+  // 내가 정해서 말한 약속 — 상대의 첫 답이 그러자는 말도 상관없는 뻔한 말도 아니면('아니요 · 누구세요? · 관심 없습니다') 정해진 것이 아니다
+  if (hit.by === hit.at) {
+    const n = lines.findIndex((_, k) => k > hit.at && other(hit.at, k))
+    if (n >= 0) {
+      const his = side(lines[n].who) === '고객'
+      const day = lines[n].day || hit.next.date
+      const text = lines[n].text.replace(/\s+/g, ' ')
+      if (agreed(text, day, hit.next, his) === 'no' && !sentences(text).every((s) => calm(s, day, hit.next, his))) return none(hit.next, true)
+    }
+  }
   // 이미 적어 둔 대화에서 정한 약속이면 새로 적을 것이 아니다 — 그 뒤에 인사 한마디가 늘었다고 다시 묻지 않는다
-  return fresh[hit.at] || fresh[hit.by] ? { next: hit.next, unsettled: false, maybe: null } : { next: null, unsettled: false, maybe: null }
+  if (!fresh[hit.at] && !fresh[hit.by]) return none(null, false)
+  return { next: hit.next, sure: hit.sure && later.every((x) => calm(x.s, x.day, hit.next, x.his)), unsettled: false, maybe: null }
 }
 
 /** 고객 말 → 약속 읽기가 아는 꼴로('내일 보내드릴게요' → '내일 보내 주시기로') */
@@ -447,7 +573,7 @@ const asHeard = (s: string): string =>
     .replace(/(?<=[가-힣)]\s)(?:드릴\s*(?:게|께)요?|드리겠습니다)/g, '주시기로')
 const GIVING = /주시기로/
 
-const ASKED = /받을\s*수\s*있|받아\s*볼\s*수|부탁|보내\s*(?:주|줘)|전달\s*(?:해\s*)?주|주시면|주세요|주실\s*수|준비해\s*주|챙겨\s*주|필요(?:합니다|해요|하|한)/
+const ASKED = /받을\s*수\s*있|받아\s*볼\s*수|부탁|보내\s*(?:주(?!신(?!다)|셔서|셨)|줘)|전달\s*(?:해\s*)?주(?!신|셔서|셨)|주시면|주세요|주실\s*수|주셔야|필요\s*서류|구비\s*서류|준비해\s*주|챙겨\s*주|필요(?:합니다|해요|하|한)/
 const NOT_ASKED = /보내\s*드|드렸|드리겠|드릴\s*(?:게|께)|받았|잘\s*받|감사(?!하겠|드리겠|합니다\s*[.!~]*$)/
 /** 내가 보낸 것을 봐 달라 · 보고 연락 달라 — 서류를 부탁한 말이 아니다 */
 const TO_READ = /보시고|보신|봤|보고\s*(?:연락|말씀|회신)|검토|수정본|초안|회신/
@@ -456,17 +582,21 @@ const LISTED = /(?:습니다|니다|세요|(?<!이)[아어해려네군겠]요|�
 /** 내 말에서 부탁한 서류 — 부탁한 문장에 든 것 + 같은 말에 이름만 줄줄이 적은 것 */
 function askedIn(text: string): string[] {
   const all = docClauses(text)
-  if (!all.some((s) => ASKED.test(s) && !NOT_ASKED.test(s) && !TO_READ.test(s))) return []
-  return [...new Set(all.filter((s) => !TO_READ.test(s) && !NOT_ASKED.test(s) && (ASKED.test(s) || !LISTED.test(s))).flatMap((s) => docNamesIn(s)))]
+  if (!all.some((s) => ASKED.test(s) && !NOT_ASKED.test(s) && !TO_READ.test(s) && !GOT.test(s))) return []
+  return [...new Set(all.filter((s) => !TO_READ.test(s) && !NOT_ASKED.test(s) && !NO_NEED.test(s) && !GOT.test(s) && (ASKED.test(s) || !LISTED.test(s))).flatMap((s) => docNamesIn(s)))]
 }
 /** 받았다는 내 말('잘 받았습니다 · 확인했습니다') */
-const GOT = /받았|받아\s*(?:보|봤)|확인\s*(?:했|됐|되었)|(?:잘|다)\s*왔|도착|들어왔/
+const GOT = /보내\s*주(?:신(?!다)|셔서|셨)|전달\s*해?\s*주(?:신(?!다)|셔서|셨)|받았|받아\s*(?:보|봤)|확인\s*(?:했|됐|되었)|(?:잘|다)\s*왔|도착|들어왔/
 /** 이미 보냈다 · 드렸다는 말('말씀드렸듯이 · 부탁드렸던' 은 아니다) */
-const SENT_ALREADY = /보냈|보낸\s*(?:거|것|건)|보내\s*(?:드렸|놨|놓았|놓은|뒀|두었)|(?<!(?:말씀|연락|부탁|전화|문의|안내|설명)\s?)드(?:렸|린\s*(?:거|것|건))|송부|전송\s*(?:했|완료|하였|됐)|발송\s*(?:했|완료)|제출\s*(?:했|완료)|(?:팩스|메일|카톡|우편)\S*\s*(?:넣었|넣어\s*(?:놨|드렸))|올렸|올려\s*(?:놨|드렸)|첨부/
+const SENT_ALREADY = /보냈|보냄(?![가-힣])|보내\s*주(?:셨|신)|전달\s*(?:했|드렸|하셨)|공유\s*(?:했|드렸)|(?<![가-힣])줬|제출한|갔을|여기\s*(?:요|있|드)|이미\s*있으|메일\s*확인|보낸\s*(?:거|것|건)|보내\s*(?:드렸|놨|놓았|놓은|뒀|두었)|(?<!(?:말씀|연락|부탁|전화|문의|안내|설명)\s?)드(?:렸|린\s*(?:거|것|건))|송부|전송\s*(?:했|완료|하였|됐)|발송\s*(?:했|완료)|제출\s*(?:했|완료)|(?:팩스|메일|카톡|우편)\S*\s*(?:넣었|넣어\s*(?:놨|드렸))|올렸|올려\s*(?:놨|드렸)|첨부/
 /** 가진 것을 물은 말 — 주겠다고 하면 그때 받을 서류가 된다 */
-const HAVE_ASK = /있(?:으신가요|으세요|나요|으실까요|으신지요)\s*\??\s*$/
+const HAVE_ASK = /(?:준비\s*(?:되|하|됐)\S*(?:나요|까요|죠)|있(?:으신가요|으세요|나요|으실까요|으신지요))\s*\??\s*$/
 /** '재무제표는 받았고 주주명부만 부탁드려요' — 받은 것과 부탁한 것을 가른다 */
-const docClauses = (t: string): string[] => sentences(t).flatMap((s) => s.split(/(?<=(?:받았|확인했|도착했|들어왔|왔|보냈|드렸)(?:고요?|는데요?|으니까?|으며|습니다|어요|지만))[,\s]+/)).filter(Boolean)
+const docClauses = (t: string): string[] => sentences(t).flatMap((s) => s.split(/(?<=(?:받았|확인했|도착했|들어왔|왔|보냈|드렸|주셨)(?:고요?|는데요?|으니까?|으며|습니다|어요|지만)|말고|있고|있고요|있으니|있으니까|있습니다|없고|없고요|됐고|됐고요)[,\s]+/)).filter(Boolean)
+/** 받을 필요가 없는 것 — '재무제표 말고 · 사업자등록증은 있고요 · 안 주셔도 돼요' */
+const NO_NEED = /말고$|주셨(?:고요?|으니까?|습니다|어요)$|있(?:고요?|으니까?|습니다)$|없고요?$|됐고요?$|필요\s*없|안\s*(?:주셔도|보내\s*주셔도|보내셔도)|찾았/
+/** 고객이 없다고 한 것 — 지우지 않고 끈 채 둔다 */
+const NO_SUCH = /없(?:는데|어요|습니다|네요|을)|모르겠|어려울|어려워|힘들/
 
 const WHEN_CUT = /(?:오늘|내일|모레|글피|금일|명일|(?:다다음|다음|이번)\s*주(?:\s*[월화수목금토일]요일)?|[월화수목금토일]요일|\d{1,2}\s*월\s*\d{1,2}\s*일|\d{1,2}\s*\/\s*\d{1,2}|(?<!\d)\d{1,2}일|오전|오후|저녁|아침|점심|(?<![가-힣])중|(?<![가-힣])안|\d{1,2}\s*시(?:\s*\d{1,2}\s*분|\s*반)?)(?:까지|에|으로|중으로|중에|안에|쯤)?(?=\s|$)/g
 /** '네 세무사님께 받아서 내일 보내 주시기로' 처럼 무엇인지 따로 말하지 않은 말인가 — 다른 물건을 말했으면('인감도장도 …') 앞에 부탁한 서류 이야기가 아니다 */
@@ -497,6 +627,11 @@ function docsOf(lines: readonly KakaoLine[], side: (w: string) => Side, fresh: r
         for (const name of got) out.delete(name)
         if (!got.length) blur()
       }
+      if (NO_NEED.test(l.text) || docClauses(l.text).some((s) => NO_NEED.test(s))) {
+        const off = docClauses(l.text).filter((s) => NO_NEED.test(s)).flatMap((s) => docNamesIn(s))
+        for (const name of off) out.delete(name)
+        if (!off.length && /안\s*(?:주|보내)|찾았/.test(l.text)) blur()
+      }
       const names = askedIn(l.text)
       if (!names.length) {
         const have = sentences(l.text).filter((s) => HAVE_ASK.test(s)).flatMap((s) => docNamesIn(s))
@@ -514,6 +649,14 @@ function docsOf(lines: readonly KakaoLine[], side: (w: string) => Side, fresh: r
       for (const name of sent) out.delete(name)
       if (!sent.length && last && /둘\s*다|모두|전부|(?<![가-힣])다\s/.test(l.text)) for (const name of last.names) out.delete(name)
       else if (!sent.length) blur()
+    }
+    if (NO_SUCH.test(l.text)) {
+      const none = docClauses(l.text).filter((s) => NO_SUCH.test(s)).flatMap((s) => docNamesIn(s))
+      if (none.length) for (const name of none) {
+        const d = out.get(name)
+        if (d) out.set(name, { ...d, sure: false })
+      }
+      else if (asked && i - (asked as { at: number }).at <= 3) blur()
     }
     for (const s of sentences(l.text)) {
       const heard = asHeard(s)
@@ -535,15 +678,19 @@ function docsOf(lines: readonly KakaoLine[], side: (w: string) => Side, fresh: r
   return [...out.values()].slice(0, 10)
 }
 
-const DOING = /(보내|전달|작성|준비|확인|알아|검토|계산|정리|만들|연락|전화|뽑|신청|접수|문의|견적)/
+const DOING = /(보내|전달|작성|준비|확인|알아|검토|계산|정리|만들|연락|전화|뽑|신청|접수|문의|견적|발행)/
 /** 고객이 언제 주느냐고 물은 것 — '제안서 언제 주시나요?' → '제안서' */
 const WHEN_GIVE = /([가-힣A-Za-z0-9]{2,12}?)\s*(?:은|는|이|가|도)?\s*(?:혹시\s*)?언제(?:쯤|까지)?\s*(?:까지\s*)?(?:주|보내|받|나오)/
 const GIVE_ONLY = /^(?:네+|넵|예)?[\s,]*(?:[^,]{0,16}?(?:까지|에|중으로|안으로|안에)\s*)?(?:드리겠습니다|드릴\s*(?:게|께)요)[.!~\s]*$/
 const WILL = /(드리겠|드릴\s*(?:게|께)|하겠습니다|할\s*(?:게|께)요|보겠습니다|볼\s*(?:게|께)요|드리도록|놓겠습니다|놓을\s*(?:게|께)요|두겠습니다)/
 /** 인사 · 대꾸 · 만나는 약속(다음 약속이 받는다) */
 const MANNERS = /부탁\s*드리|감사|기다리|인사\s*드리|알겠습니다|참고하|유의|찾아\s*뵙|방문\s*드리|뵙겠|뵐\s*(?:게|께)|죄송|말씀\s*드리(?:겠|면)|조심|축하/
+/** 그때가 돼야 하는 일('보내 주시면 · 도착하면 · 필요하시면')은 오늘 할 일이 아니다 */
+const ONLY_IF = /(?<!그러|그렇)(?:시면|으면|되면|나오면|하면|오면)(?=[\s,])|(?:할|될|올|갈|나올)\s*때|전날|최선/
 /** 고객이 부탁한 것 — '계약서 사본 하나 보내주세요' → '계약서 사본 하나' */
-const WANTS = /([가-힣A-Za-z0-9 ]{2,24}?)\s*(?:을|를|은|는|도)?\s*(?:좀\s*)?(?:보내|전달해|알려|확인해|준비해|뽑아|검토해)\s*(?:주|줘|줄)/
+const WANTS = /([가-힣A-Za-z0-9 ]{2,24}?)\s*(?:을|를|은|는|도)?\s*(?:좀\s*)?(?:(?:보내|전달해|알려|확인해|준비해|뽑아|검토해)\s*(?:주|줘|줄)|부탁)/
+/** 무엇을 드린다고 같이 말한 것 — '제안서 금요일까지 드리겠습니다' */
+const GIVE_THING = /^(?:(?:네+|넵|예|그럼)[\s,]+)?([가-힣A-Za-z0-9]{0,8}(?:서|안|표|자료|견적|목록|양식|본))(?:은|는|을|를)?\s+[^,]{0,14}(?:까지|에|중으로|안으로)\s*(?:드리겠습니다|드릴\s*(?:게|께)요)/
 /** 내 말 '견적서 내일까지 보내드리겠습니다' → '견적서 보내기' */
 function dutyText(s: string): string {
   const t = s
@@ -556,7 +703,7 @@ function dutyText(s: string): string {
     .trim()
   const end = t
     .replace(/(보내)\s*(?:드리|드릴|놓).*$/, '보내기')
-    .replace(/(전달|연락|전화|확인|검토|작성|준비|정리|문의|신청|접수|계산)\s*(?:을|를)?\s*(?:해\s*)?(?:서\s*)?(?:드리|드릴|하겠|할|해\s*보|보겠|볼|해\s*두|해\s*놓).*$/, '$1하기')
+    .replace(/(전달|연락|전화|확인|검토|작성|준비|정리|문의|신청|접수|계산|발행)\s*(?:을|를)?\s*(?:해\s*)?(?:서\s*)?(?:드리|드릴|하겠|할|해\s*보|보겠|볼|해\s*두|해\s*놓).*$/, '$1하기')
     .replace(/(알아)\s*(?:봐|보).*$/, '알아보기')
     .replace(/(만들|뽑)(?:어|아)\s*(?:드리|드릴|보내|놓|두).*$/, '$1기')
     .replace(/\s*(?:알려|말씀)\s*(?:드리|드릴).*$/, ' 알려 드리기')
@@ -569,7 +716,10 @@ function dutiesOf(lines: readonly KakaoLine[], side: (w: string) => Side, today:
   lines.forEach((l, i) => {
     if (side(l.who) !== '나' || l.file || !fresh[i]) return
     for (const s of sentences(l.text)) {
-      const give = GIVE_ONLY.test(s) ? lines.slice(Math.max(0, i - 3), i).filter((x) => side(x.who) === '고객' && !x.file).flatMap((x) => sentences(x.text)).map((x) => WHEN_GIVE.exec(x)?.[1] ?? '').filter(Boolean).at(-1) : ''
+      if (ONLY_IF.test(s)) continue
+      const own = GIVE_THING.exec(s)?.[1] ?? ''
+      const want0 = (re: RegExp) => lines.slice(Math.max(0, i - 3), i).filter((x) => side(x.who) === '고객' && !x.file).flatMap((x) => sentences(x.text)).map((x) => re.exec(x)?.[1]?.trim() ?? '').filter(Boolean).at(-1) ?? ''
+      const give = own || (GIVE_ONLY.test(s) ? want0(WHEN_GIVE) || want0(WANTS) : '')
       if (!give && (!WILL.test(s) || !DOING.test(s) || MANNERS.test(s) || /\?\s*$/.test(s))) continue
       let text = give ? `${give.replace(/(?:은|는|이|가)$/, '')} 보내기` : dutyText(s)
       if (/^(?:\S{2,4}기|\S{2,3}하기)$/.test(text)) {
@@ -577,10 +727,11 @@ function dutiesOf(lines: readonly KakaoLine[], side: (w: string) => Side, today:
         if (want) text = `${want.replace(/^(?:네|그럼|그리고|혹시|저희|제|대표님|그런데|근데)[,\s]+/, '')} ${text}`
       }
       // 무엇을 할지 없는 말('확인하겠습니다 · 보내드릴게요')은 앞말 없이는 할 일이 되지 않는다
-      if (text.replace(/\s/g, '').length < 5 || text.length > 40) continue
+      if (text.replace(/\s/g, '').length < 5 || text.length > 40 || ONLY_IF.test(text)) continue
       // 그 뒤에 보냈으면 한 일이다
       const after = lines.slice(i + 1).filter((x) => side(x.who) === '나')
       if (/보내|전달|만들|뽑|작성/.test(text) && after.some((x) => (x.file && x.file !== '사진') || SENT_ALREADY.test(x.text))) continue
+      if (/보내기$/.test(text) && lines.slice(i + 1).some((x) => side(x.who) === '고객' && /받았/.test(x.text))) continue
       const said = l.day ? dateOfTalk(s, l.day) : ''
       const date = said && said >= today ? said : today
       if (!out.some((x) => x.text === text)) out.push({ text, date })
@@ -604,6 +755,7 @@ export function readTalk(talk: KakaoTalk, customers: readonly string[], today: s
     heard: theirs.filter((l) => !l.file).map((l) => l.text).join('\n').slice(0, 4000),
     docs: docsOf(lines, side, fresh),
     next: appt.next,
+    nextSure: appt.sure,
     unsettled: appt.unsettled,
     maybe: appt.maybe,
     mine: dutiesOf(lines, side, today, fresh),
