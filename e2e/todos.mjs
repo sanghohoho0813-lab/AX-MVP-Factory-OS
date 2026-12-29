@@ -536,7 +536,7 @@ if ((await moveBtn.count()) > 0) {
   await pp.locator('[data-testid="me-group"][data-group="company"]').click()
   await pp.waitForTimeout(400)
   const sheet = pp.getByTestId('me-sheet')
-  check("D-754 내 회사 · 사업자 판 — 회사 이름 · 대표자 · 사업자등록번호 · 업태 · 설립일 · 직원 수 · 주소 · 홈페이지 · 사업자등록번호와 주소에 'AI 에 안 보냄'", (await sheet.locator('input').count()) === 8 && (await sheet.getByTestId('me-local').count()) === 2)
+  check("D-754 내 회사 · 사업자 판 — 회사 이름 · 대표자 · 사업자등록번호 · 업태 · 설립일 · 직원 수 · 주소 · 홈페이지 · 받을 계좌 · 사업자등록번호 · 주소 · 계좌에 'AI 에 안 보냄'", (await sheet.locator('input').count()) === 9 && (await sheet.getByTestId('me-local').count()) === 3)
   await pp.getByTestId('me-company').fill('미래랩 시험회사')
   await pp.getByTestId('me-bizNo').fill('123-45-67890')
   await pp.getByTestId('me-staff').fill('3명')
@@ -551,7 +551,7 @@ if ((await moveBtn.count()) > 0) {
   await pp.waitForTimeout(700)
   const cnt2 = ((await pp.locator('[data-testid="me-group"][data-group="company"]').getByTestId('me-group-count').textContent()) ?? '').trim()
   const cntR = ((await pp.locator('[data-testid="me-group"][data-group="remember"]').getByTestId('me-group-count').textContent()) ?? '').trim()
-  check("D-754 저장 → '3/8' · 기억할 것 '1/1' · 새로 고쳐도 그대로", cnt === '3/8' && cnt2 === '3/8' && cntR === '1/1', { cnt, cnt2, cntR })
+  check("D-754 저장 → '3/9' · 기억할 것 '1/1' · 새로 고쳐도 그대로", cnt === '3/9' && cnt2 === '3/9' && cntR === '1/1', { cnt, cnt2, cntR })
   if (SHOTS) await pp.screenshot({ path: `${SHOTS}/me-pc.png` }).catch(() => {})
   // 할 일 적는 칸 · 일정 빠른 적기의 업체 고르기에 '내 회사 · 미래랩 시험회사'
   await pp.goto(BASE + '/', { waitUntil: 'networkidle' })

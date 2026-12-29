@@ -33,6 +33,7 @@ dist-ssr
 # contract test build output
 .contract-out
 .monthlyfee-out
+.taxinvoice-out
 .bank-out
 .monthnews-out
 .savesafe-out

@@ -234,6 +234,14 @@ export async function runCommand(plan: CommandPlan, env: RunEnv): Promise<Comman
         else job.fail(result.title)
         return result
       }
+      if (plan.ask.focus === 'invoice') {
+        // D-1029 세금계산서 발행할 것 — 매출 · 비용 화면의 창과 같은 목록
+        const { invoiceResult } = await import('./invoiceRun')
+        result = invoiceResult(m ? env.records ?? [] : null, m?.settings.invoice, env.today)
+        if (result.ok) job.done({ detail: result.title.slice(0, 60) })
+        else job.fail(result.title)
+        return result
+      }
       const moneyInput = { records: env.records ?? [], subscriptions: m?.subscriptions ?? [], expenses: m?.expenses ?? [], settings: m?.settings ?? DEFAULT_SETTINGS, incomes: m?.incomes ?? [] }
       if (plan.ask.best) {
         // D-868 가장 많이 번 · 쓴 달 — 그 해 달마다의 달 요약(매출 · 비용 화면과 같은 함수)을 줄 세우기만(올해는 이번 달까지)

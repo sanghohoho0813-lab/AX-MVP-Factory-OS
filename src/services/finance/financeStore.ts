@@ -111,3 +111,8 @@ export async function saveSettings(workspaceId: string | null, s: FinanceSetting
   await saveRow(workspaceId, MODULE, 'settings', { id: settingsId(workspaceId), data: clean as unknown as Record<string, unknown> })
   return clean
 }
+
+/** 그 순간 저장된 설정 위에 고친 칸만 — 다른 기기에서 바꾼 다른 칸을 덮지 않는다 */
+export async function patchSettings(workspaceId: string | null, fix: (now: FinanceSettings) => FinanceSettings): Promise<FinanceSettings> {
+  return saveSettings(workspaceId, fix(await loadSettings(workspaceId)))
+}

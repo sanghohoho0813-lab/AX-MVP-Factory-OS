@@ -27,6 +27,14 @@ export const WHATS_NEW_MAX = 10
 
 export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
   {
+    id: 'tax-invoice',
+    date: '2026-12-30',
+    title: '세금계산서를 언제까지 발행할지 챙겨 줘요',
+    how: '돈을 받으면 다음 달 10일까지 발행할 것이 매출 · 비용에 모여요. 상대 회사 정보와 금액을 복사해 홈택스에 옮기고 [발행했어요] 를 누르세요.',
+    path: '/money?invoice=1',
+    cta: '세금계산서 챙기기',
+  },
+  {
     id: 'contract-start',
     date: '2026-12-30',
     title: '계약하면 고객에게 보낼 첫 안내 글이 만들어져요',
@@ -90,14 +98,6 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
     how: "업체 › 수금 › [항목 넣기] › [매달 받는 돈] 에서 금액과 '매달 며칠' 만 고르면 달마다 받을 돈으로 들어가요 — 계약 완료 창 · 제안서에서도 [매달] 로 적을 수 있어요. 받을 날이 되면 매출 · 비용의 [한 번에 확인] 에서 통장과 견주며 들어온 줄만 고르면 여러 업체가 한 번에 적혀요",
     path: '/money?receive=1',
     cta: '받을 돈 한 번에 확인',
-  },
-  {
-    id: 'client-import',
-    date: '2026-12-30',
-    title: '쓰던 고객 엑셀을 넣으면 계약 끝나는 날 · 받을 돈 · 메모까지 옮겨 와요',
-    how: "고객 관리 › 더보기 › [여러 업체 한 번에 등록] 에서 엑셀 파일을 고르세요 — 전화번호만이 아니라 계약일 · 끝나는 날 · 잔금 · 업무 · 비고까지 제자리에 넣고, 마치면 지금 챙길 곳을 바로 알려 드려요. 이미 있는 업체는 빈 칸만 채우고, 잘못 넣었으면 [되돌리기] 로 한 번에 되돌려요",
-    path: '/ops/clients?bulk=1',
-    cta: '고객 목록 옮기기',
   },
   {
     id: 'offer-sheet',

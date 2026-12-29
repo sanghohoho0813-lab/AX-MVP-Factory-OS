@@ -350,6 +350,8 @@ function upgradeFees(raw: Partial<ClientOpsRecord> & LegacyShape): FeeItem[] {
       ...(typeof f.conditionMetAt === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(f.conditionMetAt) ? { conditionMetAt: f.conditionMetAt } : {}),
       // D-1019 매달 받는 돈의 묶음 열쇠
       ...(typeof f.monthly === 'string' && f.monthly !== '' ? { monthly: f.monthly.slice(0, 60) } : {}),
+      // D-1029 세금계산서
+      ...(typeof f.invoiceAt === 'string' && /^(?:\d{4}-\d{2}-\d{2}|none)$/.test(f.invoiceAt) ? { invoiceAt: f.invoiceAt } : {}),
     }) as FeeItem)
   }
 

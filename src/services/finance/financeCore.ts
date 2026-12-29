@@ -98,6 +98,17 @@ export interface FinanceSettings {
   rateSet: boolean
   /** D-150: 환율을 바꾼 기록 — 그 달부터 그 환율. 달러 정기 결제의 지난 달 금액이 지금 환율로 바뀌지 않게 */
   rateHistory?: { from: string; usdKrw: number }[]
+  /** D-1029 세금계산서 챙기기 — 아직 묻지 않았으면 없음 */
+  invoice?: InvoiceSettings
+}
+
+/** D-1029 세금계산서 챙기기 설정(작업공간에 하나) */
+export interface InvoiceSettings {
+  on: boolean
+  /** 이 달에 받은 돈부터(YYYY-MM) — 그 앞은 이미 챙긴 것으로 본다 */
+  from: string
+  /** 수금 탭에 적는 금액 — 부가세 별도 / 포함. 안 골랐으면 나누지 않는다 */
+  vat?: 'excl' | 'incl'
 }
 
 export const DEFAULT_SETTINGS: FinanceSettings = { usdKrw: 1400, rateSet: false }
@@ -573,7 +584,10 @@ export function normalizeSettings(raw: unknown): FinanceSettings {
         .map((e) => ({ from: e.from as string, usdKrw: e.usdKrw as number }))
         .slice(-36)
     : []
-  return { usdKrw: rate, rateSet: r.rateSet === true, ...(history.length ? { rateHistory: history } : {}) }
+  const inv = (r.invoice && typeof r.invoice === 'object' ? r.invoice : null) as Record<string, unknown> | null
+  const invoice: InvoiceSettings | null =
+    inv && typeof inv.on === 'boolean' && typeof inv.from === 'string' && /^\d{4}-\d{2}$/.test(inv.from) ? { on: inv.on, from: inv.from, ...(inv.vat === 'excl' || inv.vat === 'incl' ? { vat: inv.vat } : {}) } : null
+  return { usdKrw: rate, rateSet: r.rateSet === true, ...(history.length ? { rateHistory: history } : {}), ...(invoice ? { invoice } : {}) }
 }
 
 /** '28,000' · '2.8만' · '1억 2천' · '$20' → 숫자. 못 읽으면 null */

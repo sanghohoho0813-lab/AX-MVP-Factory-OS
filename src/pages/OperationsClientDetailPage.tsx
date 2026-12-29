@@ -2703,7 +2703,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
 
       {tab === 'consulting' && <ClientConsultingTab record={record} workspaceId={workspaceId} />}
 
-      {tab === 'fees' && <FeesPanel record={record} onChange={commit} today={today} />}
+      {tab === 'fees' && <FeesPanel record={record} onChange={commit} today={today} onSaved={adoptSaved} />}
 
       {tab === 'ai' && (
         <Suspense fallback={<p className="t-sub text-slate-500">AI 전략실을 여는 중…</p>}>

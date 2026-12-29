@@ -12,7 +12,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react
 import { AiAssist } from '../components/ai/AiAssist'
 import { moneyBundle } from '../services/aiAssist/builders'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Check, ChevronLeft, ChevronRight, Download, Landmark, Plus, Receipt, Repeat } from 'lucide-react'
+import { Check, ChevronLeft, ChevronRight, Download, Landmark, Plus, Receipt, ReceiptText, Repeat } from 'lucide-react'
 import { WorkspaceScope } from '../components/workspace/WorkspaceScope'
 import { useToast } from '../components/ui/toastContext'
 import { Button } from '../components/ui/Button'
@@ -20,6 +20,8 @@ import { Blank, BottomSheet, MetricTile, ScreenTitle, Section } from '../compone
 import { ArrangeArea, ArrangeItem } from '../components/ui/arrange'
 import { ExpenseSheet, IncomeSheet, RateSheet, SubscriptionSheet } from '../components/money/MoneySheets'
 import { ReceiveSheet } from '../components/money/ReceiveSheet'
+import { InvoiceSheet } from '../components/money/InvoiceSheet'
+import { InvoiceRowButton } from '../components/money/InvoiceLine'
 import type { BankSaved } from '../components/money/BankSheet'
 import { duePayments } from '../services/duePayments'
 import { monthlyIncome } from '../services/monthlyFee'
@@ -51,7 +53,7 @@ import {
   type Subscription,
   withRate,
 } from '../services/finance/financeCore'
-import { listExpenses, listIncomes, listSubscriptions, loadSettings, removeExpense, removeIncome, removeSubscription, saveExpense, saveIncome, saveSettings, saveSubscription } from '../services/finance/financeStore'
+import { listExpenses, listIncomes, listSubscriptions, loadSettings, removeExpense, removeIncome, removeSubscription, saveExpense, saveIncome, patchSettings, saveSubscription } from '../services/finance/financeStore'
 import { hintFor } from '../content/sectionHints'
 
 const BankSheet = lazy(() => import('../components/money/BankSheet'))
@@ -206,6 +208,8 @@ function MoneyContent({ workspaceId }: { workspaceId: string | null }) {
         }
       />
       {receiving && <ReceiveSheet records={records} today={today} workspaceId={workspaceId} onSaved={mergeRecords} onClose={() => setParam('receive', '')} onBank={() => setParams((p) => { const n = new URLSearchParams(p); n.delete('receive'); n.set('bank', '1'); return n }, { replace: true })} />}
+      {/* D-1029 세금계산서 챙기기 — 설정을 읽은 뒤에만(안 읽고 물으면 이미 고른 답을 덮는다) */}
+      {params.get('invoice') === '1' && loaded && <InvoiceSheet records={records} settings={settings.invoice} today={today} workspaceId={workspaceId} onSettings={(invoice) => setSettings((now) => ({ ...now, invoice }))} onSaved={mergeRecords} onClose={() => setParam('invoice', '')} />}
       {/* D-1020 통장 내역 — 읽기 규칙은 이 창을 열 때만 불러온다 */}
       {params.get('bank') === '1' && loaded && (
         <Suspense fallback={null}>
@@ -221,6 +225,7 @@ function MoneyContent({ workspaceId }: { workspaceId: string | null }) {
                 { kind: 'expense', tab: 'cost', testid: 'expense-open', label: '비용 적기', desc: '그때그때 쓴 돈 — 교통 · 식대 · 수수료', Icon: Receipt },
                 { kind: 'sub', tab: 'subs', testid: 'sub-open', label: '정기 결제 넣기', desc: '매달 · 해마다 나가는 것 — ChatGPT · Claude', Icon: Repeat },
                 { kind: 'bank', tab: '', testid: 'bank-open', label: '통장 내역으로 한 번에', desc: '은행 엑셀을 넣으면 어느 업체 돈인지 짚어 줘요', Icon: Landmark },
+                { kind: 'invoice', tab: '', testid: 'invoice-choice', label: '세금계산서 챙기기', desc: '받은 돈마다 언제까지 발행할지 알려 줘요', Icon: ReceiptText },
               ] as const
             )
               .slice()
@@ -232,10 +237,10 @@ function MoneyContent({ workspaceId }: { workspaceId: string | null }) {
                     type="button"
                     data-testid={c.testid}
                     data-current={c.tab === tab ? '1' : undefined}
-                    data-guide={c.kind === 'bank' ? 'fn-bank' : undefined}
+                    data-guide={c.kind === 'bank' ? 'fn-bank' : c.kind === 'invoice' ? 'fn-invoice' : undefined}
                     onClick={() => {
                       setChooser(false)
-                      if (c.kind === 'bank') setParam('bank', '1')
+                      if (c.kind === 'bank' || c.kind === 'invoice') setParam(c.kind, '1')
                       else setSheet({ kind: c.kind })
                     }}
                     className="tap flex w-full items-center gap-3 rounded-(--radius-control) px-1 py-3 text-left hover:bg-slate-50"
@@ -342,6 +347,7 @@ function MoneyContent({ workspaceId }: { workspaceId: string | null }) {
                   <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-slate-400" />
                 </button>
               )}
+              {isNow && loaded && <InvoiceRowButton records={records} settings={settings.invoice} today={today} onOpen={() => setParam('invoice', '1')} />}
               <Section title={`${Number(ym.slice(5, 7))}월 매출`} hint={hintFor('매출 상세')} count={sum.revenue.lines.length}>
                 {sum.revenue.lines.length === 0 ? (
                   <Blank title={isPast ? '이 달에 들어온 돈이 없어요.' : '이번 달 받을 돈이 아직 없어요. 업체 수금에 적으면 여기로 저절로 와요.'} />
@@ -691,7 +697,7 @@ function MoneyContent({ workspaceId }: { workspaceId: string | null }) {
           onSave={async (s) => {
             // D-150: 환율을 바꾸면 이번 달부터 — 지난 달 달러 정기 결제는 예전 환율 그대로
             try {
-              setSettings(await saveSettings(workspaceId, s.usdKrw !== settings.usdKrw ? withRate(settings, s.usdKrw, ymOf(today)) : { ...settings, ...s }))
+              setSettings(await patchSettings(workspaceId, (now) => (s.usdKrw !== now.usdKrw ? withRate(now, s.usdKrw, ymOf(today)) : { ...now, ...s })))
             } catch {
               // D-211: 저장이 막히면 창을 그대로 두고 알린다(예전: 아무 말 없이 멈춰 있었다)
               showToast('환율을 저장하지 못했습니다. 잠시 뒤 다시 눌러 주세요.')

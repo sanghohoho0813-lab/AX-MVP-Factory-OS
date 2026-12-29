@@ -947,7 +947,8 @@ function Et(e) {
 		...wt(e.conditionKind) ? { conditionKind: e.conditionKind } : {},
 		...typeof e.conditionText == "string" && e.conditionText.trim() !== "" ? { conditionText: e.conditionText.slice(0, 80) } : {},
 		...typeof e.conditionMetAt == "string" && /^\d{4}-\d{2}-\d{2}$/.test(e.conditionMetAt) ? { conditionMetAt: e.conditionMetAt } : {},
-		...typeof e.monthly == "string" && e.monthly !== "" ? { monthly: e.monthly.slice(0, 60) } : {}
+		...typeof e.monthly == "string" && e.monthly !== "" ? { monthly: e.monthly.slice(0, 60) } : {},
+		...typeof e.invoiceAt == "string" && /^(?:\d{4}-\d{2}-\d{2}|none)$/.test(e.invoiceAt) ? { invoiceAt: e.invoiceAt } : {}
 	}));
 	let t = [], n = o();
 	return (e.contractDepositAmount != null || e.contractDepositReceived) && t.push({

@@ -31,7 +31,7 @@ import { prepQuery, scheduleQuery, type ScheduleQuery } from './scheduleCommand'
 import { askForms, askish, negated, normalizeSpoken, lookForms, plainSpeech, plainWords, pleaseForms, rephrasings, respace, stripClientRef, trimFillers, wishForms, wordForms, yearDates } from './spoken'
 import { registerCommand, registerPath } from './registerCommand'
 import { clientAsk, type ClientAsk } from './clientCommand'
-import { briefAsk, helpAsk, moneyAsk, noticeAsk, spendAsk, subsAsk, wrapAsk, type MoneyAsk } from './askCommand'
+import { briefAsk, helpAsk, invoiceAsk, moneyAsk, noticeAsk, spendAsk, subsAsk, wrapAsk, type MoneyAsk } from './askCommand'
 import { bestMonthAsk, compareAsk, monthsOf, periodMoneyAsk, topSpendAsk } from './moneyCompare'
 import { feeCommand, type FeeCommand } from './feeCommand'
 import { monthlyFeeCommand } from './monthlyCommand'
@@ -853,6 +853,8 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
     if (inbox) return { kind: 'inbox', ask: inbox }
     if (briefAsk(text)) return { kind: 'brief' }
     // D-792 정기 결제 목록 — '정기 결제 뭐 있어' · '구독료 얼마 나가'
+    const invoice = invoiceAsk(text, ctx.today)
+    if (invoice) return { kind: 'money', ask: invoice }
     const subs = subsAsk(text, ctx.today)
     if (subs) return { kind: 'money', ask: subs }
     // D-868 가장 많이 번 · 쓴 달('매출 제일 많은 달 언제야') — 그 해의 달 요약을 줄 세운 한 장
@@ -969,7 +971,7 @@ export function planHeard(p: CommandPlan): string {
   if (p.kind === 'content') return p.cmd.heard.join(' · ')
   if (p.kind === 'schedule') return p.query.prep ? `${p.query.label} 준비` : `${p.query.label} 일정`
   if (p.kind === 'client') return p.ask.heard
-  if (p.kind === 'money') return p.ask.focus === 'subs' ? '정기 결제' : `${p.ask.label} 돈`
+  if (p.kind === 'money') return p.ask.focus === 'subs' ? '정기 결제' : p.ask.focus === 'invoice' ? '세금계산서 발행할 것' : `${p.ask.label} 돈`
   if (p.kind === 'notices') return '오늘 보낼 안내'
   if (p.kind === 'help') return '말로 시킬 수 있는 것'
   if (p.kind === 'brief') return p.wrap ? '하루 마무리' : '오늘 브리핑'

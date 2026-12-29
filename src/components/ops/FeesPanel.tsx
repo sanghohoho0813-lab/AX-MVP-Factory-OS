@@ -11,6 +11,8 @@ import { useMoneyWords } from './useMoneyWords'
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Check, ChevronDown, Pencil, Plus, Repeat, Undo2 } from 'lucide-react'
+import { withInvoice } from '../../services/taxInvoice'
+import { ClientInvoiceLine } from '../money/InvoiceLine'
 import { useFold } from '../ui/fold'
 import type { ClientOpsRecord, FeeConditionKind, FeeItem, FeeKind, ServiceKey } from '../../types/clientOps'
 import { FEE_CONDITION_LABEL, FEE_CONDITION_ORDER } from '../../types/clientOps'
@@ -138,6 +140,11 @@ function FeeLine({
             {m.marginPct !== null && <span className="ml-1 font-bold text-brand-700">{marginText(m.marginPct)}</span>}
           </span>
         )}
+        {detail && fee.invoiceAt && fee.invoiceAt !== 'none' && (
+          <span className="t-sub text-slate-500" data-testid="fee-invoiced">
+            세금계산서 {md(fee.invoiceAt)}
+          </span>
+        )}
         {/* D-631 입금된 줄은 되돌리기 · 고치기를 이 줄에 — 작은 아이콘 둘만 따로 한 줄을 차지하고 있었다 */}
         {state === 'received' && confirm === null && (
           <>
@@ -253,6 +260,16 @@ function FeeLine({
               />
             </label>
           )}
+          {/* D-1029 세금계산서 — 받기 전에 먼저 발행했거나 날짜를 고칠 때 */}
+          <label className="t-sub flex flex-wrap items-center gap-2 font-medium text-slate-600">
+            세금계산서 발행한 날
+            <input type="date" aria-label={`${fee.label} 세금계산서 발행한 날`} value={fee.invoiceAt && fee.invoiceAt !== 'none' ? fee.invoiceAt : ''} onChange={(e) => void onChange(withInvoice(record, fee.id, e.target.value))} className="t-body h-11 rounded-(--radius-control) border border-slate-300 bg-white px-3 tabular-nums" />
+            {fee.invoiceAt === 'none' && (
+              <button type="button" onClick={() => void onChange(withInvoice(record, fee.id, ''))} className="tap min-h-10 text-slate-500 underline">
+                발행 안 하는 돈 — 다시 챙기기
+              </button>
+            )}
+          </label>
           {/* 영업자 — 이 항목에서 나갈 수수료 */}
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
             <label className="t-sub flex items-center gap-1.5 text-slate-600">
@@ -309,10 +326,13 @@ export function FeesPanel({
   record,
   onChange,
   today,
+  onSaved,
 }: {
   record: ClientOpsRecord
   onChange: (next: ClientOpsRecord) => void | boolean | Promise<boolean>
   today: string
+  /** 창에서 이미 저장한 기록을 화면에 받아들인다(D-1029 세금계산서 창) */
+  onSaved?: (saved: ClientOpsRecord) => void
 }) {
   const moneyWords = useMoneyWords()
   const navigate = useNavigate()
@@ -464,6 +484,8 @@ export function FeesPanel({
               )}
             </p>
           )}
+
+          {onSaved && <ClientInvoiceLine record={record} today={today} onSaved={onSaved} />}
 
           {once.length > 0 && (
             <ul className="divide-y divide-slate-100 rounded-(--radius-panel) border border-slate-200 bg-white">

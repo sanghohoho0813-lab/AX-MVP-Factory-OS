@@ -18,6 +18,7 @@ import { useMoneyWords } from '../components/ops/useMoneyWords'
 import { useIsPhone } from '../lib/useIsPhone'
 import { usePageLayout, visibilityOf } from '../lib/pageLayout'
 import { TodayCharges } from '../components/money/TodayCharges'
+import { TodayInvoiceLink } from '../components/money/InvoiceLine'
 import { TodayCare } from '../components/ops/TodayCare'
 import { TodayNotices } from '../components/ops/TodayNotices'
 import { TodayUploads } from '../components/ops/TodayUploads'
@@ -1347,8 +1348,9 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
             </div>
 
             {/* D-122: 오늘 화면에 안 보이던 돈 두 가지 — 영업자에게 줄 돈 · 받을 날을 안 정한 수금 */}
-            {((!pilot && agentPayable > 0) || noDueFees.length > 0) && (
-              <p data-testid="today-money-notes" className="t-sub flex flex-wrap gap-x-4 gap-y-1 break-keep text-slate-600">
+            {/* D-1029 기한이 닷새 안인 세금계산서 — 없으면 아무것도 그리지 않는다 */}
+            <p data-testid="today-money-notes" className="t-sub flex flex-wrap gap-x-4 gap-y-1 break-keep text-slate-600 empty:hidden">
+                <TodayInvoiceLink records={active} workspaceId={workspaceId} today={today} />
                 {!pilot && agentPayable > 0 && (
                   <Link to="/ops/agents" className="tap inline-flex items-center font-semibold text-warning-700 hover:underline">
                     영업자에게 줄 돈 {krwTile(agentPayable)} (고객 입금됨) →
@@ -1359,8 +1361,7 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
                     받을 날을 안 정한 수금 {noDueFees.length}건 →
                   </Link>
                 )}
-              </p>
-            )}
+            </p>
           </Fold>
         </ArrangeItem>
         <ArrangeItem id="capture" label="무슨 일이 있었나요? (메모 · 기록)" hint="빠른 기록 · 오늘 적은 메모" span="narrow">

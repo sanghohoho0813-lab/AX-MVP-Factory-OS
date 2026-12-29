@@ -216,6 +216,8 @@ export interface FeeItem {
   conditionMetAt?: string | null
   /** D-1019 매달 받는 돈(자문료 · 기장료)의 묶음 열쇠 — 같은 묶음이면 같은 값. 없으면 한 번 받는 돈 */
   monthly?: string
+  /** D-1029 세금계산서를 발행한 날(YYYY-MM-DD) · 'none' = 발행하지 않는 돈. 없으면 아직 */
+  invoiceAt?: string
 }
 
 /**
