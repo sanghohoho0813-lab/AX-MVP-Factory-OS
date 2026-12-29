@@ -315,7 +315,7 @@ function dutyText(s: string): string {
     .replace(/(만들|뽑)(?:어|아)\s*(?:드리|드릴|보내|놓|두).*$/, '$1기')
     .replace(/\s*(?:알려|말씀)\s*(?:드리|드릴).*$/, ' 알려 드리기')
   // '견적서도 보내기' → '견적서 보내기'('한도 · 정도' 는 그대로)
-  return /기$/.test(end) ? end.replace(/([서표부증장본료안획])도(?=\s)/g, '$1').trim() : ''
+  return /기$/.test(end) ? end.replace(/([서표부증장본료안획])도(?=\s)/g, '$1').replace(/(?<=[가-힣]{2})(?:은|는|을|를)(?=\s+\S+기$)/, '').trim() : ''
 }
 
 function dutiesOf(lines: readonly KakaoLine[], isCustomer: (w: string) => boolean, today: string, fresh: readonly boolean[]): { text: string; date: string }[] {

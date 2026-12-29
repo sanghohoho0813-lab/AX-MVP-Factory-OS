@@ -15,6 +15,7 @@
  *   [통장] 은행 파일 → 받을 돈 입금 · 매출 · 비용 → 중간에 끊겨도 남은 것만 → 다시 넣어도 0(D-1020 · CUSTWALK_ONLY=bank 면 이것만)
  *   [한 일] 매달 받는 고객 → 오늘 'n월 한 일 알리기' → 글 → 보냈어요(D-1021 · CUSTWALK_ONLY=news 면 이것만)
  *   [소개] 부탁 글 · 신청 주소 → 소개받은 분이 신청 → 누구 소개인지 → 감사 인사(D-1023 · CUSTWALK_ONLY=refer 면 이것만)
+ *   [카톡] 카톡 대화 붙여 넣기 → 약속 · 서류 · 할 일 → 답이 끊겨도 한 벌 → 되돌리기(D-1031 · CUSTWALK_ONLY=kakao 면 이것만)
  *   [첫 글] 내 분야 → 주제 · 내 고객의 관심 주제 → AI 완성 글 → 올렸어요 → 시작 길(D-1024 · CUSTWALK_ONLY=post 면 이것만)
  *   [계약 뒤] 계약 완료 → 업무 시작 → 완료 → 잔금 → 청구 문구 → 보고 → 재계약(D-1013 · CUSTWALK_ONLY=after 면 이것만)
  *   [기록] <폴더>/custwalk.json · custwalk.md(말 → 돌아온 것) · 사진
@@ -1641,6 +1642,68 @@ try {
     sql(`delete from public.ops_journal_entries where client_id in ('cw-r1', '${lead}'); delete from public.operations_clients where workspace_id='${CWS}' and id in ('cw-r1', '${lead}')`)
   }
   if (ONLY === 'refer') throw new Error('OFFER_ONLY')
+  // ============================== [카톡] ==============================
+  if (ONLY === '' || ONLY === 'kakao') {
+    const day = (n) => sql(`select to_char((now() at time zone 'Asia/Seoul')::date + ${n}, 'YYYY-MM-DD')`)
+    const rec = (q) => sql(`select ${q} from public.operations_clients where id='cw-k1'`)
+    const rows = (w = '') => Number(sql(`select count(*) from public.ops_journal_entries where client_id='cw-k1' ${w}`))
+    const payload = { representativeName: '정가람', contactPhone: '010-5151-2222', sales: { stage: 'proposal', interests: [], needs: [], objections: [], memo: '' } }
+    sql(`insert into public.operations_clients (workspace_id, id, company_name, status, next_action, next_action_due_date, payload) values ('${CWS}', 'cw-k1', '가람정밀', 'active', '', null, '${JSON.stringify(payload)}'::jsonb)`)
+    const { ctx, page } = await newPage({ width: 390, height: 844 })
+    await login(page, CUSTOMER)
+    page.setDefaultTimeout(12000)
+    const shot = async (n) => SHOTS && page.screenshot({ path: `${SHOTS}/${n}.png` }).catch(() => {})
+    const T = (id) => page.getByTestId(id)
+    const flat = async (l) => (await l.innerText().catch(() => '')).replace(/\s+/g, ' ')
+    const go = async (u) => { await page.goto(BASE + u, { waitUntil: 'networkidle' }); await page.waitForTimeout(500) }
+    const RAW = ['[나컨설] [오후 3:10] 대표님 주주명부랑 정관 부탁드립니다', '[정가람 대표] [오후 3:12] 정관은 내일 보내드릴게요', '[나컨설] [오후 3:15] 네 견적서는 모레까지 보내드리겠습니다', '[정가람 대표] [오후 3:16] 직원은 12명이고 작년 매출 31억입니다', '[정가람 대표] [오후 3:17] 주민번호는 800101-1234567 이에요'].join('\n')
+    const sentAi = []
+    page.on('request', (r) => { if (r.url().includes('/api/ai') && /주주명부|정관/.test(r.postData() ?? '')) sentAi.push(r.postData()) })
+    const paste = async (t) => {
+      await go('/')
+      const box = page.getByTestId('home-ask').locator('textarea')
+      await box.click()
+      await box.fill(t)
+      await box.press('Enter')
+      await T('kakao-sheet').waitFor()
+      await page.waitForTimeout(900)
+    }
+    await paste(RAW)
+    const read = await flat(T('kakao-sheet'))
+    await shot('k1-read')
+    check('카톡1 구독 고객의 오늘 대화창에 붙이면 — 이름으로 업체 · 받을 서류 · 내가 할 일 · 사정 · AI 로 나간 것 0', (await T('kakao-client').inputValue()) === 'cw-k1' && read.includes('정관') && read.includes('주시기로') && read.includes('견적서 보내기') && read.includes('12명') && sentAi.length === 0, [read, sentAi.length])
+    // 업체 기록은 서버에 들어갔는데 답을 못 받는다(한 번) · 두 번 누른다
+    let cut = 0
+    await page.route('**/rest/v1/operations_clients*', async (r) => {
+      if (r.request().method() === 'GET' || cut) return r.fallback()
+      cut += 1
+      return route({ request: () => r.request(), fetch: (o) => r.fetch(o), abort: (...x) => r.abort(...x), fulfill: () => r.abort() })
+    })
+    await T('kakao-save').dblclick()
+    await T('kakao-sheet').waitFor({ state: 'detached', timeout: 45000 }).catch(() => {})
+    if (await T('kakao-sheet').count()) { await T('kakao-save').click(); await T('kakao-sheet').waitFor({ state: 'detached', timeout: 45000 }) }
+    await page.waitForTimeout(800)
+    const reqs = JSON.parse(rec("coalesce(payload->'docRequests','[]'::jsonb)") || '[]')
+    check('카톡2 답을 못 받아도 업무 일기 · 요청한 서류 · 할 일이 한 벌', cut === 1 && rows("and service_key='kakao:talk'") === 1 && rows("and service_key='kakao:todo'") === 1 && reqs.length === 2 && reqs.some((r) => r.dueOn === day(1)) && rec("payload->>'employeeCount'").includes('12'), [cut, rows(), reqs])
+    check('카톡3 주민등록번호는 서버에 남지 않는다', !/800101|1234567/.test(sql(`select string_agg(content,' ') from public.ops_journal_entries where client_id='cw-k1'`)) && !/800101/.test(rec('payload::text')))
+    await paste(RAW)
+    check('카톡4 같은 대화를 또 붙이면 새로 적을 말이 없다', (await flat(T('kakao-sheet'))).includes('이미 다 적어 둔 대화') && (await T('kakao-save').isDisabled()))
+    await paste(`${RAW}\n[정가람 대표] [오후 6:30] 혹시 벤처인증은 언제쯤 나올까요?`)
+    const more = await flat(T('kakao-sheet'))
+    await T('kakao-save').click()
+    await T('kakao-sheet').waitFor({ state: 'detached' })
+    await page.waitForTimeout(800)
+    const two = rows()
+    await page.getByRole('button', { name: '되돌리기' }).first().click()
+    await page.waitForTimeout(2500)
+    check('카톡5 이어진 말만 · 답 안 한 말은 할 일 → [되돌리기] 는 이번 것만', more.includes('적을 대화 1마디') && more.includes('카톡 답하기') && two === 4 && rows() === 2 && JSON.parse(rec("coalesce(payload->'docRequests','[]'::jsonb)")).length === 2, [more, two, rows()])
+    await go('/ops/clients/cw-k1?tab=journal')
+    check('카톡6 업체 화면 업무 일기에 그 대화 · 단추 · 넘침 0 · AI 0', (await page.locator('main').innerText()).includes('카톡으로 이야기함') && (await T('journal-kakao').count()) === 1 && (await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)) <= 0 && sentAi.length === 0)
+    await shot('k2-journal')
+    await ctx.close()
+    sql(`delete from public.ops_journal_entries where client_id='cw-k1'; delete from public.operations_clients where workspace_id='${CWS}' and id='cw-k1'`)
+  }
+  if (ONLY === 'kakao') throw new Error('OFFER_ONLY')
   // ============================== [첫 글] ==============================
   if (ONLY === '' || ONLY === 'post') {
     const { ctx, page } = await newPage({ width: 390, height: 844 })
