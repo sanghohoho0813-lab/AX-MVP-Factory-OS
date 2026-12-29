@@ -9,7 +9,7 @@ import { ConfirmModal } from '../components/ui/ConfirmModal'
 import { useToast } from '../components/ui/toastContext'
 import { QuickCapture } from '../components/journal/QuickCapture'
 import { JournalList } from '../components/journal/JournalList'
-import { listClients, saveClient } from '../services/clientOpsService'
+import { listClients, editClient } from '../services/clientOpsService'
 import {
   JOURNAL_TYPES,
   JOURNAL_TYPE_LABEL,
@@ -127,9 +127,7 @@ function JournalContent({ workspaceId, userId }: { workspaceId: string | null; u
         onTalkRecord={async (id, found) => {
           try {
             const { applyTalk } = await import('../services/homeAsk/talkApply')
-            const fresh = (await listClients(workspaceId).catch(() => null))?.find((c) => c.id === id) ?? clients.find((c) => c.id === id)
-            if (!fresh) return false
-            const saved = await saveClient(applyTalk(fresh, found, nowIso()))
+            const saved = await editClient(workspaceId, id, (fresh) => applyTalk(fresh, found, nowIso()))
             setClients((cs) => cs.map((c) => (c.id === saved.id ? saved : c)))
             showToast(`${saved.companyName}에 기록했어요 — 회사 정보 · 상황 예시 · 다음 할 일`)
             return true

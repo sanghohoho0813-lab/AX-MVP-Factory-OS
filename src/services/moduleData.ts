@@ -140,7 +140,11 @@ async function cloudList(workspaceId: string, moduleKey: string, bucket: string,
     }
     const rows = [...got.values()]
     // D-535 이 창이 읽은 판을 기억 — 나중에 고쳐 저장할 때 '그새 다른 기기가 고쳤나' 를 이 판과 견준다
-    for (const r of rows) rowVersions.set(r.id, r.updatedAt)
+    for (const r of rows) {
+      rowVersions.set(r.id, r.updatedAt)
+      // 새로 읽었으면 화면도 이 판을 들고 있다 — 예전에 합친 것을 또 얹지 않는다(취소한 입금이 되살아나지 않게). 저장이 줄 서 있으면 그 저장이 끝날 때까지 둔다
+      if (!rowChains.has(r.id)) mergedAs.delete(r.id)
+    }
     return rows
   } catch (cause) {
     if (cause instanceof Error && missingTable(cause.message)) return null
@@ -176,6 +180,16 @@ export async function listRows(
   }
   const rows = readLocal(keyOf(moduleKey, bucket, workspaceId))
   return clientIds ? rows.filter((r) => clientIds.includes(r.clientId)) : rows
+}
+
+/** 한 줄만 — 없으면 null(D-1022 답을 못 받은 저장이 정말 들어갔나 볼 때) */
+export async function readRow(workspaceId: string | null, moduleKey: string, bucket: string, id: string): Promise<ModuleRow | null> {
+  if (isCloud() && workspaceId) {
+    const { data, error } = await getSupabaseClient().from('module_data').select('*').eq('id', id).eq('workspace_id', workspaceId).maybeSingle()
+    if (!error) return data ? fromRow(data as Record<string, unknown>) : null
+    if (!missingTable(error.message)) throw error
+  }
+  return readLocal(keyOf(moduleKey, bucket, workspaceId)).find((r) => r.id === id) ?? null
 }
 
 /** D-521 내보내기용 — 어느 상자 · 갈래의 줄인지까지 */
@@ -245,7 +259,10 @@ export async function saveRow(
       if (error) {
         if (!missingTable(error.message)) throw error
       } else if (data) {
-        return fromRow(data as Record<string, unknown>)
+        const saved = fromRow(data as Record<string, unknown>)
+        // D-1022 이 창이 방금 쓴 판 — 기억하지 않으면 새로 만든 줄을 처음 고칠 때 내 앞 저장을 다른 기기 것으로 본다(지운 칸이 되살아났다)
+        rowVersions.set(saved.id, saved.updatedAt)
+        return saved
       }
     } catch (cause) {
       if (!(cause instanceof Error && missingTable(cause.message))) throw cause
@@ -270,19 +287,20 @@ export async function saveRow(
  *   2. 그새 다른 기기가 고쳤으면 → 그 판을 같은 모듈의 `<갈래>.overwritten` 에 **보관해 두고** 내 것을 저장한다 + OS 띠로 알린다.
  *      보관 줄은 백업(전체 내보내기 · 모듈 기록)에 그대로 담긴다. 보관을 못 하면 덮지 않고 오류를 낸다(두 판 모두 지킨다).
  *   3. 그 줄이 그새 지워졌으면 → 다시 만든다(내 글을 잃지 않게).
- *   이 창이 그 줄을 읽은 적이 없으면(새 줄 · 처음) → 예전 saveRow 그대로.
+ *   이 창이 그 줄을 읽은 적이 없으면(새 줄 · 처음) → 넣기만 한다. 번호가 정해진 줄을 다른 기기가 먼저 만들었으면 그 위에 합친다(D-1022).
  * 로컬 모드(브라우저 하나)는 예전 그대로.
  */
 export async function saveRowChecked(
   workspaceId: string | null,
   moduleKey: string,
   bucket: string,
-  input: { id?: string; clientId?: string; data: Record<string, unknown> },
+  /** before — D-1022 고치기 전 내용. 있으면 그새 다른 기기가 고친 **다른 칸**은 덮지 않고 합친다(같은 칸을 고쳤을 때만 보관해 두고 덮는다) */
+  input: { id?: string; clientId?: string; data: Record<string, unknown>; before?: Record<string, unknown> },
 ): Promise<ModuleRow> {
   const id = input.id
   if (!id || !isCloud() || !workspaceId) return saveRow(workspaceId, moduleKey, bucket, input)
   const prev = rowChains.get(id) ?? Promise.resolve()
-  const run = prev.catch(() => undefined).then(() => saveCheckedNow(workspaceId, moduleKey, bucket, { ...input, id }))
+  const run = prev.catch(() => undefined).then(async () => saveCheckedNow(workspaceId, moduleKey, bucket, { ...input, id, data: await overMerged(id, input) }))
   const tail = run.catch(() => undefined)
   rowChains.set(id, tail)
   void tail.then(() => {
@@ -291,32 +309,61 @@ export async function saveRowChecked(
   return run
 }
 
+/** D-1022 다른 기기 것과 합쳐 저장한 줄 — 화면이 그 칸을 받아 가기 전에 이미 줄 서 있던 다음 저장이 합친 것을 지우지 않게 */
+const mergedAs = new Map<string, { sent: Record<string, unknown>; stored: Record<string, unknown> }>()
+async function overMerged(id: string, input: { data: Record<string, unknown>; before?: Record<string, unknown> }): Promise<Record<string, unknown>> {
+  const m = mergedAs.get(id)
+  if (!m) return input.data
+  const { mergeRow, sameValue } = await import('./clientMerge')
+  const seen = input.before ?? input.data
+  const news = Object.keys({ ...m.stored, ...m.sent }).filter((k) => !sameValue(m.stored[k], m.sent[k]))
+  if (news.every((k) => sameValue(seen[k], m.stored[k]))) {
+    mergedAs.delete(id)
+    return input.data
+  }
+  const data = mergeRow(m.sent, input.data, m.stored).data
+  mergedAs.set(id, { sent: input.data, stored: data })
+  return data
+}
+
+/** D-1022 답을 못 받은 저장들 — 넘긴 내용(몇 개까지). 서버에 이미 들어가 있으면 다른 기기 것이 아니라 내 것이다 */
+const unanswered = new Map<string, Record<string, unknown>[]>()
+const plain = (v: unknown): unknown => JSON.parse(JSON.stringify(v ?? {}))
+
 async function saveCheckedNow(
   workspaceId: string,
   moduleKey: string,
   bucket: string,
-  input: { id: string; clientId?: string; data: Record<string, unknown> },
+  input: { id: string; clientId?: string; data: Record<string, unknown>; before?: Record<string, unknown> },
 ): Promise<ModuleRow> {
   const base = rowVersions.get(input.id)
-  if (!base) {
-    const row = await saveRow(workspaceId, moduleKey, bucket, input)
-    rowVersions.set(row.id, row.updatedAt)
-    return row
-  }
   const db = getSupabaseClient()
   const now = nowIso()
-  const { data, error } = await db
-    .from('module_data')
-    .update({ client_id: input.clientId || null, payload: input.data, updated_at: now })
-    .eq('id', input.id)
-    .eq('workspace_id', workspaceId)
-    .eq('updated_at', base)
-    .select()
-    .maybeSingle()
-  if (error) {
-    if (missingTable(error.message)) return saveRow(workspaceId, moduleKey, bucket, input)
+  const lost = unanswered.get(input.id) ?? []
+  unanswered.set(input.id, [...lost, input.data].slice(-6))
+  // 이 창이 읽은 적 없는 줄(처음 저장) — 넣기만 한다. 다른 기기가 먼저 같은 번호로 만들었으면 아래에서 합친다(덮지 않는다)
+  const { data, error } = base
+    ? await db
+        .from('module_data')
+        .update({ client_id: input.clientId || null, payload: input.data, updated_at: now })
+        .eq('id', input.id)
+        .eq('workspace_id', workspaceId)
+        .eq('updated_at', base)
+        .select()
+        .maybeSingle()
+    : await db
+        .from('module_data')
+        .insert({ id: input.id, workspace_id: workspaceId, module_key: moduleKey, bucket, client_id: input.clientId || null, payload: input.data, updated_at: now })
+        .select()
+        .maybeSingle()
+  if (error && (base || error.code !== '23505')) {
+    if (missingTable(error.message)) {
+      unanswered.delete(input.id)
+      return saveRow(workspaceId, moduleKey, bucket, input)
+    }
     throw error
   }
+  unanswered.delete(input.id)
   if (data) {
     const row = fromRow(data as Record<string, unknown>)
     rowVersions.set(row.id, row.updatedAt)
@@ -325,6 +372,38 @@ async function saveCheckedNow(
   // 0줄 — 판이 바뀌었거나(다른 기기가 먼저 고침) 줄이 없다(지워짐)
   const { data: cur, error: readError } = await db.from('module_data').select('*').eq('id', input.id).eq('workspace_id', workspaceId).maybeSingle()
   if (readError) throw readError
+  if (cur && lost.length) {
+    const { sameValue } = await import('./clientMerge')
+    const there = (cur as { payload?: unknown }).payload ?? {}
+    if (lost.some((x) => sameValue(there, plain(x)))) {
+      // 답을 못 받은 내 앞 저장이 그대로 들어가 있다 — 그 판을 이어 고친다(합치지 않는다 · 알리지 않는다)
+      rowVersions.set(input.id, String((cur as Record<string, unknown>).updated_at ?? ''))
+      return saveCheckedNow(workspaceId, moduleKey, bucket, input)
+    }
+  }
+  let clash = true
+  const before = input.before ?? (base ? null : {})
+  if (cur && before) {
+    const theirs = cur as Record<string, unknown>
+    const { mergeRow } = await import('./clientMerge')
+    const both = mergeRow(before, input.data, (theirs.payload ?? {}) as Record<string, unknown>)
+    mergedAs.set(input.id, { sent: input.data, stored: both.data })
+    input = { ...input, data: both.data }
+    clash = both.clash
+  }
+  if (cur && !clash) {
+    // 겹친 칸이 없다 — 방금 읽은 판 위에만 쓴다(그 사이 또 바뀌었으면 처음부터)
+    const at = String((cur as Record<string, unknown>).updated_at ?? '')
+    const again = await db.from('module_data').update({ client_id: input.clientId || null, payload: input.data, updated_at: nowIso() }).eq('id', input.id).eq('workspace_id', workspaceId).eq('updated_at', at).select().maybeSingle()
+    if (again.error) throw again.error
+    if (again.data) {
+      const row = fromRow(again.data as Record<string, unknown>)
+      rowVersions.set(row.id, row.updatedAt)
+      return row
+    }
+    rowVersions.set(input.id, at)
+    return saveCheckedNow(workspaceId, moduleKey, bucket, { ...input, before: (cur as { payload?: Record<string, unknown> }).payload ?? {} })
+  }
   if (cur) {
     const theirs = cur as Record<string, unknown>
     const keepId = `ow_${input.id}_${Date.now().toString(36)}`.slice(0, 120)
@@ -488,6 +567,8 @@ export async function restoreOverwritten(workspaceId: string, entryId: string): 
       () => undefined,
       () => undefined,
     )
+  // 되돌린 판이 지금 것이다 — 예전에 합친 것을 다음 저장에 또 얹지 않는다
+  mergedAs.delete(entry.originalId)
   return { recreated: !cur }
 }
 
@@ -501,7 +582,11 @@ export async function deleteRow(
     try {
       const { error } = await getSupabaseClient().from('module_data').delete().eq('id', id).eq('workspace_id', workspaceId)
       if (error && !missingTable(error.message)) throw error
-      if (!error) return
+      if (!error) {
+        rowVersions.delete(id)
+        mergedAs.delete(id)
+        return
+      }
     } catch (cause) {
       if (!(cause instanceof Error && missingTable(cause.message))) throw cause
     }

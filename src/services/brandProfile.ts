@@ -138,8 +138,18 @@ export async function loadBrand(workspaceId: string | null): Promise<BrandProfil
   return profile
 }
 
-export async function saveBrand(workspaceId: string | null, input: BrandProfile): Promise<BrandProfile> {
-  const profile = normalizeBrand(input)
+/**
+ * 고친 칸만 저장한다(D-1022) — 저장 직전에 다시 읽은 것 위에, 화면이 보고 있던 것(seen)과 달라진 칸만 얹는다.
+ * 예전에는 처음 읽기가 한 번 실패하면 칸이 모두 비어 보였고, 거기서 한 칸만 적어 저장하면 나머지 칸이 전부 지워졌다.
+ * 다시 읽기가 안 되면 저장하지 않는다(적은 글은 화면에 그대로).
+ */
+export async function saveBrand(workspaceId: string | null, input: BrandProfile, seen?: BrandProfile): Promise<BrandProfile> {
+  const base = seen ?? (current.loaded && current.workspaceId === workspaceId ? current.profile : emptyBrand())
+  const want = normalizeBrand(input)
+  const rows = await listRows(workspaceId, MODULE, BUCKET)
+  const next: BrandProfile = { ...normalizeBrand((rows.find((r) => r.id === rowId(workspaceId)) ?? rows[0])?.data) }
+  for (const f of BRAND_FIELDS) if (want[f.key] !== base[f.key]) next[f.key] = want[f.key]
+  const profile = normalizeBrand(next)
   await saveRow(workspaceId, MODULE, BUCKET, { id: rowId(workspaceId), data: { ...profile } })
   current = { workspaceId, profile, loaded: true }
   emit()

@@ -108,7 +108,8 @@ function parseRow(data: Record<string, unknown> | null | undefined): SentEntry[]
   return items.map(sentOf).filter((x): x is SentEntry => !!x)
 }
 
-async function readMonth(ws: string | null, owner: string, at: string): Promise<SentEntry[]> {
+/** strict — D-1022 쓰기 전에 읽을 때. 못 읽었으면 던진다(빈 달로 보고 저장하면 그 달 기록이 새 한 줄만 남는다) */
+async function readMonth(ws: string | null, owner: string, at: string, strict = false): Promise<SentEntry[]> {
   const id = sentRowId(ws, owner, at)
   const [{ getDataModeConfig }, md] = await Promise.all([import('../data/dataMode'), import('./moduleData')])
   if (ws && getDataModeConfig().mode === 'supabase') {
@@ -117,11 +118,15 @@ async function readMonth(ws: string | null, owner: string, at: string): Promise<
       const data = row?.data as Record<string, unknown> | undefined
       if (data && typeof data.owner === 'string' && data.owner !== owner) return []
       return parseRow(data)
-    } catch {
+    } catch (cause) {
+      if (strict) throw cause
       // 아래 이 브라우저 기록으로
     }
   }
-  const rows = await md.listRows(ws, SENT_MODULE, SENT_BUCKET).catch(() => [])
+  const rows = await md.listRows(ws, SENT_MODULE, SENT_BUCKET).catch((cause: unknown) => {
+    if (strict) throw cause
+    return []
+  })
   return parseRow(rows.find((r) => r.id === id)?.data)
 }
 
@@ -138,7 +143,7 @@ export function recordSent(ws: string | null, owner: string, entry: SentEntry): 
   return queued(() => recordSentNow(ws, owner, entry))
 }
 async function recordSentNow(ws: string | null, owner: string, entry: SentEntry): Promise<void> {
-  const cur = await readMonth(ws, owner, entry.at)
+  const cur = await readMonth(ws, owner, entry.at, true)
   const items = mergeSent(cur, [entry])
   const { saveRow } = await import('./moduleData')
   await saveRow(ws, SENT_MODULE, SENT_BUCKET, { id: sentRowId(ws, owner, entry.at), data: { v: 1, owner, month: entry.at.slice(0, 7), items } })
@@ -149,7 +154,7 @@ export function removeSent(ws: string | null, owner: string, id: string, at: str
   return queued(() => removeSentNow(ws, owner, id, at))
 }
 async function removeSentNow(ws: string | null, owner: string, id: string, at: string): Promise<void> {
-  const cur = await readMonth(ws, owner, at)
+  const cur = await readMonth(ws, owner, at, true)
   if (!cur.some((e) => e.id === id)) return
   const { saveRow } = await import('./moduleData')
   await saveRow(ws, SENT_MODULE, SENT_BUCKET, { id: sentRowId(ws, owner, at), data: { v: 1, owner, month: at.slice(0, 7), items: cur.filter((e) => e.id !== id) } })

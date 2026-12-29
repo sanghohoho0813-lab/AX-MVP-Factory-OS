@@ -62,7 +62,7 @@ import { JournalList } from '../components/journal/JournalList'
 import { EventCard } from '../components/ops/EventCard'
 import { useRequestAnswers } from '../components/ops/useRequestAnswer'
 import { LinkCustomerModal } from '../components/ops/LinkCustomerModal'
-import { listClients, saveClient } from '../services/clientOpsService'
+import { listClients, editClient } from '../services/clientOpsService'
 import { salesActionPath, salesRecontacts, salesRisks } from '../services/salesSignals'
 import { agentLedger, agentLedgerTotals, netAmountOf } from '../services/feeMath'
 import { CallButton } from '../components/ops/opsControls'
@@ -756,10 +756,8 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
     async (clientId: string, answers: readonly TalkAnswer[], numbers: readonly TalkNumber[] = [], next?: TalkNext): Promise<boolean> => {
       const { applyTalk } = await import('../services/homeAsk/talkApply')
       try {
-        const fresh = (await listClients(workspaceId).catch(() => null))?.find((c) => c.id === clientId) ?? clients.find((c) => c.id === clientId)
-        if (!fresh) return false
-        // D-505 업무 일기 메모와 같은 길(숫자 → 사정 → 다음 약속)
-        const saved = await saveClient(applyTalk(fresh, { answers: [...answers], numbers: [...numbers], next: next ?? null }, nowIso()))
+        // D-505 업무 일기 메모와 같은 길(숫자 → 사정 → 다음 약속) · D-1022 못 읽었으면 화면의 옛 기록으로 저장하지 않고 알린다
+        const saved = await editClient(workspaceId, clientId, (fresh) => applyTalk(fresh, { answers: [...answers], numbers: [...numbers], next: next ?? null }, nowIso()))
         setClients((cs) => cs.map((c) => (c.id === saved.id ? saved : c)))
         return true
       } catch (cause) {
@@ -767,7 +765,7 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
         return false
       }
     },
-    [workspaceId, clients, showToast],
+    [workspaceId, showToast],
   )
 
   /** 할 일 시트에서 고른 것을 실행한다 */

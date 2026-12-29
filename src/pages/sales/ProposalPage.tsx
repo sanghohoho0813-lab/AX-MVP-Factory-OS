@@ -26,7 +26,7 @@ import { useJudgedOffers } from '../../components/sales/useJudgedOffers'
 import type { JudgedOffer } from '../../services/salesEngine'
 import { useCurrentUser, useOrgName } from '../../components/layout/useCurrentUser'
 import { listClients, saveClient } from '../../services/clientOpsService'
-import { listRows, saveRow } from '../../services/moduleData'
+import { loadCatalog, saveCatalogItem } from '../../services/catalogPrices'
 import { ensureOfferFollow, followNote, settleOfferFollow } from '../../services/pitchFollow'
 import { salesStageOf, stageReached } from '../../services/salesPipeline'
 import { SALES_PATH_INFO } from '../../services/salesJourney'
@@ -59,9 +59,6 @@ import { useViewingPilot } from '../../auth/osAccess'
 import { todayLocalDate } from '../../lib/appClock'
 import { SALES_STAGE_LABEL, SALES_STAGE_ORDER, type ClientOpsRecord } from '../../types/clientOps'
 import { josa } from '../../lib/josa'
-
-const CATALOG_MODULE = 'sales-os'
-const CATALOG_BUCKET = 'catalog'
 
 const inputClass = 'mt-1 w-full rounded-(--radius-control) border border-slate-300 bg-white px-3 py-2 text-[0.9375rem] text-slate-800 focus:border-brand-500 focus:outline-none'
 
@@ -616,10 +613,10 @@ function ProposalContent({ workspaceId }: { workspaceId: string | null }) {
   const view = params.get('view') === 'catalog' ? 'catalog' : 'client'
   const [records, setRecords] = useState<ClientOpsRecord[]>([])
   const [prices, setPrices] = useState<Record<string, number>>({})
-  const [priceRowId, setPriceRowId] = useState<string | undefined>(undefined)
   // D-167: 상품마다 금액 종류(수수료 · 보험) — 고른 것만 따로 저장
   const [kinds, setKinds] = useState<Record<string, FeeKind>>({})
-  const [kindRowId, setKindRowId] = useState<string | undefined>(undefined)
+  // D-1022 상품표를 못 읽었으면 원본 값으로 보인다고 알린다(고친 가격이 없는 것이 아니다)
+  const [catalogFail, setCatalogFail] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
@@ -627,14 +624,13 @@ function ProposalContent({ workspaceId }: { workspaceId: string | null }) {
     try {
       // D-122: 저장 실패 뒤 다시 읽을 때는 화면을 비우지 않는다 — 적던 제안서 초안이 사라지지 않게
       if (!quiet) setLoading(true)
-      const [list, rows] = await Promise.all([listClients(workspaceId), listRows(workspaceId, CATALOG_MODULE, CATALOG_BUCKET).catch(() => [])])
+      const [list, rows] = await Promise.all([listClients(workspaceId), loadCatalog(workspaceId).catch(() => null)])
       setRecords(list)
-      const row = rows.find((r) => r.data.key === 'prices')
-      setPriceRowId(row?.id)
-      setPrices(cleanPrices((row?.data.value as Record<string, unknown>) ?? {}))
-      const kindRow = rows.find((r) => r.data.key === 'kinds')
-      setKindRowId(kindRow?.id)
-      setKinds(cleanKinds((kindRow?.data.value as Record<string, unknown>) ?? {}))
+      if (rows) {
+        setPrices(cleanPrices(rows.prices))
+        setKinds(cleanKinds(rows.kinds))
+      }
+      setCatalogFail(!rows)
       setError('')
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : '업체 목록을 불러오지 못했습니다.')
@@ -696,14 +692,9 @@ function ProposalContent({ workspaceId }: { workspaceId: string | null }) {
   }
 
   const savePrice = async (id: string, fee: number | null) => {
-    const next = { ...prices }
-    if (fee === null) delete next[id]
-    else next[id] = fee
-    const clean = cleanPrices(next)
-    setPrices(clean)
     try {
-      const row = await saveRow(workspaceId, CATALOG_MODULE, CATALOG_BUCKET, { id: priceRowId, clientId: '', data: { key: 'prices', value: clean } })
-      setPriceRowId(row.id)
+      setPrices(cleanPrices(await saveCatalogItem(workspaceId, 'prices', id, fee, cleanPrices)))
+      setCatalogFail(false)
       showToast(fee === null ? '원본 가격으로 되돌렸습니다.' : '가격을 고쳤습니다.')
     } catch (cause) {
       showToast(cause instanceof Error ? cause.message : '가격을 저장하지 못했습니다.')
@@ -711,11 +702,9 @@ function ProposalContent({ workspaceId }: { workspaceId: string | null }) {
   }
 
   const saveKind = async (id: string, kind: FeeKind) => {
-    const clean = cleanKinds({ ...kinds, [id]: kind })
-    setKinds(clean)
     try {
-      const row = await saveRow(workspaceId, CATALOG_MODULE, CATALOG_BUCKET, { id: kindRowId, clientId: '', data: { key: 'kinds', value: clean } })
-      setKindRowId(row.id)
+      setKinds(cleanKinds(await saveCatalogItem(workspaceId, 'kinds', id, kind, cleanKinds)))
+      setCatalogFail(false)
       showToast(`${josa(FEE_KIND_LABEL[kind], '으로/로')} 바꿨습니다.`)
     } catch (cause) {
       showToast(cause instanceof Error ? cause.message : '저장하지 못했습니다.')
@@ -742,6 +731,14 @@ function ProposalContent({ workspaceId }: { workspaceId: string | null }) {
       {error && (
         <p role="alert" className="rounded-(--radius-control) border border-slate-200 bg-white px-4 py-3 text-[0.9375rem] text-danger-700">
           {error}
+        </p>
+      )}
+      {catalogFail && !loading && (
+        <p role="alert" className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-(--radius-control) border border-slate-200 bg-white px-4 py-3 text-[0.9375rem] text-danger-700" data-testid="catalog-read-fail">
+          고친 가격을 읽지 못해 원본 가격으로 보여요
+          <button type="button" onClick={() => void load(true)} className="tap font-semibold text-brand-700">
+            다시 읽기
+          </button>
         </p>
       )}
 

@@ -39,7 +39,19 @@ export async function loadConversations(ws: string | null, owner: string): Promi
     .sort(sortConv)
 }
 
-export async function saveConversation(ws: string | null, c: Conversation): Promise<void> {
+/** 대화마다 한 줄 — 잇달아 저장할 때 먼저 보낸 것이 늦게 닿아 뒤의 말을 지우지 않게 */
+const chatLanes = new Map<string, Promise<unknown>>()
+export function saveConversation(ws: string | null, c: Conversation): Promise<void> {
+  const run = (chatLanes.get(c.id) ?? Promise.resolve()).catch(() => undefined).then(() => putConversation(ws, c))
+  const tail = run.catch(() => undefined)
+  chatLanes.set(c.id, tail)
+  void tail.then(() => {
+    if (chatLanes.get(c.id) === tail) chatLanes.delete(c.id)
+  })
+  return run
+}
+
+async function putConversation(ws: string | null, c: Conversation): Promise<void> {
   const fit = fitForSave(c)
   await saveRow(ws, ASSISTANT_MODULE, CHAT_BUCKET, {
     id: fit.id,

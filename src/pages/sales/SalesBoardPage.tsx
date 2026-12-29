@@ -9,6 +9,7 @@
  * 모양은 운영 OS 규칙을 따른다 — 원본의 여러 색 단계 표시 대신 테마색 하나와 회색, 급한 것만 경고색.
  */
 
+import { undoEdits } from '../../services/clientMerge'
 import { GrowingList } from '../../components/ui/GrowingList'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AiAssist } from '../../components/ai/AiAssist'
@@ -37,7 +38,7 @@ import { Modal } from '../../components/ui/Modal'
 import { SalesTabs } from '../../components/sales/SalesTabs'
 import { ScrollHintRow } from '../../components/ui/ScrollHintRow'
 import { LINK_BUTTON } from '../../components/sales/salesStyle'
-import { createClient, editClient, listClients, saveClient } from '../../services/clientOpsService'
+import { createClient, editClient, listClients, normalizeClientOps, saveClient } from '../../services/clientOpsService'
 import { contractCloseDraft, contractSavedText, withContractClose, type ContractCloseDraft } from '../../services/salesContract'
 import { findClientForCretop } from '../../services/salesCretop'
 import { ContractCloseSheet } from '../../components/sales/ContractCloseSheet'
@@ -434,9 +435,14 @@ function BoardContent({ workspaceId }: { workspaceId: string | null }) {
         const undo = async () => {
           setRecords((list) => list.map((r) => (r.id === record.id ? record : r)))
           try {
-            const back = await saveClient(record)
+            // D-1022 옮긴 단계만 되돌린다 — 다른 데서 적은 것은 그대로(저장된 판에는 다른 기기 고침이 합쳐져 있을 수 있어 '내가 바꾼 것' 으로 견준다)
+            const back = await editClient(workspaceId, record.id, (now) => undoEdits(record, normalizeClientOps(next), now))
             setRecords((list) => list.map((r) => (r.id === back.id ? back : r)))
-            void settleOfferFollow(workspaceId, next, record)
+            if (salesStageOf(back) !== salesStageOf(record)) {
+              showToast(`${record.companyName} — 그 뒤에 영업 단계를 또 고쳐서 되돌리지 않았어요(지금 ${SALES_STAGE_LABEL[salesStageOf(back)]})`)
+              return
+            }
+            void settleOfferFollow(workspaceId, next, back)
             showToast(`${record.companyName} — ${josa(SALES_STAGE_LABEL[salesStageOf(record)], '으로/로')} 되돌렸습니다.`)
           } catch (e) {
             showToast(e instanceof Error ? e.message : '되돌리지 못했습니다.')

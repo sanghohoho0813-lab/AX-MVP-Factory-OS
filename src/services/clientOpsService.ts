@@ -6,6 +6,7 @@
  * 자동으로 새 형식으로 승격한다. 기존에 입력한 내용은 사라지지 않는다.
  */
 
+import { insertOnce, sameSig } from './insertOnce'
 import { getDataModeConfig } from '../data/dataMode'
 import { getSupabaseClient } from '../lib/supabase/client'
 import { generateId, notifyStoreChanged, readJson, STORAGE_KEYS, writeJson } from '../storage/localStore'
@@ -65,7 +66,8 @@ import { normalizeDocRequests } from './docRequests'
 import { normalizeNotices } from './outbound'
 import { normalizeUploadHint } from './uploadHint'
 import { normalizeCaseConsent } from './marketing/clientCase'
-import { applyMine, conflictRows, mergeClientEdits, type MergeConflict } from './clientMerge'
+import { applyMine, conflictRows, editsOnto, mergeClientEdits, type MergeConflict, rebaseOnOwn, recordGap } from './clientMerge'
+import { sentMemory } from './sentMark'
 
 /* ------------------------------------------------------------------ */
 /* 기본값 · 정규화 (예전 형식 자동 승격 포함)                            */
@@ -746,6 +748,9 @@ function snapshotOf(id: string, version: string): ClientOpsRecord | null {
 export function __forgetClientSnapshots(): void {
   snapshots.clear()
   ownVersions.clear()
+  sentRecords.clear()
+  sentAs.clear()
+  unanswered.clear()
 }
 
 /**
@@ -828,21 +833,33 @@ export async function createClient(
     return record
   }
   if (!workspaceId) throw new Error('선택된 작업공간이 없습니다.')
-  const { data, error } = await getSupabaseClient()
-    .from('operations_clients')
-    .insert({
-      id: record.id,
-      workspace_id: workspaceId,
-      company_name: record.companyName,
-      status: record.status,
-      next_action: record.nextAction,
-      next_action_due_date: record.nextActionDueDate || null,
-      payload: payloadOf(record),
-    })
-    .select()
-    .single()
-  if (error) throw error
-  const created = fromRow(data as Record<string, unknown>)
+  const created = await insertOnce({
+    // 같이 넣는 것(계약일 · 받을 돈)까지 같아야 같은 업체다 — 새로 지은 번호 · 시각은 뺀다
+    sig: sameSig('client', workspaceId, record),
+    id: record.id,
+    insert: async (id) => {
+      const { data, error } = await getSupabaseClient()
+        .from('operations_clients')
+        .insert({
+          id,
+          workspace_id: workspaceId,
+          company_name: record.companyName,
+          status: record.status,
+          next_action: record.nextAction,
+          next_action_due_date: record.nextActionDueDate || null,
+          payload: payloadOf({ ...record, id }),
+        })
+        .select()
+        .single()
+      if (error) throw error
+      return fromRow(data as Record<string, unknown>)
+    },
+    find: async (id) => {
+      const { data, error } = await getSupabaseClient().from('operations_clients').select('*').eq('id', id).eq('workspace_id', workspaceId).maybeSingle()
+      if (error) throw error
+      return data ? fromRow(data as Record<string, unknown>) : null
+    },
+  })
   rememberSnapshot(created)
   return created
 }
@@ -857,10 +874,36 @@ const saveChains = new Map<string, Promise<unknown>>()
 const pendingSaves = new Map<string, number>()
 const pendingOf = (id: string) => pendingSaves.get(id) ?? 0
 
+/** D-1022 넘긴 기록의 표시 → 넘긴 내용(sentMark) · 저장된 판 → 그때 넘긴 내용 */
+const sentRecords = sentMemory<ClientOpsRecord>()
+const sentAs = new Map<string, ClientOpsRecord>()
+const SENT_MAX = 60
+/** 답을 못 받은 저장이 넘긴 내용(업체마다 몇 개) — 서버에 이미 들어가 있으면 다른 기기 것이 아니라 내 것이다 */
+const unanswered = new Map<string, ClientOpsRecord[]>()
+
 export function saveClient(record: ClientOpsRecord): Promise<ClientOpsRecord> {
+  if (isLocal())
+    return inSaveLane(record.id, async () => {
+      const saved = await saveClientNow(record, undefined)
+      return { saved, out: saved }
+    })
+  const from = sentRecords.markOf(record)
+  const sent = normalizeClientOps(record)
+  const mark = sentRecords.mark(record, sent)
   return inSaveLane(record.id, async () => {
-    const saved = await saveClientNow(record)
-    return { saved, out: saved }
+    try {
+      const saved = await saveClientNow(record, sentRecords.sentBy(from))
+      sentAs.set(`${saved.id}|${saved.updatedAt}`, sent)
+      while (sentAs.size > SENT_MAX) {
+        const oldest = sentAs.keys().next().value
+        if (oldest === undefined) break
+        sentAs.delete(oldest)
+      }
+      return { saved, out: saved }
+    } catch (cause) {
+      sentRecords.forget(mark)
+      throw cause
+    }
   })
 }
 
@@ -968,10 +1011,31 @@ function expectedVersion(record: ClientOpsRecord): string {
   return record.updatedAt && own?.seen.has(record.updatedAt) ? own.latest : record.updatedAt
 }
 
+/**
+ * D-1022 이 창의 앞 저장이 끝나기 전에 고친 것 · 옛 판을 들고 온 저장 — 그 뒤 저장된 것(이 창 · 합쳐진 다른 기기 고침)을 덮지 않게 가장 새 판 위에 고친 칸만.
+ * from = 이 기록이 이어받은, 앞에 넘긴 내용(sentMark). 모르면 판으로 어림하고, 판도 기억하지 못하면 예전 그대로.
+ */
+function ontoOwnLatest(record: ClientOpsRecord, from: ClientOpsRecord | undefined): ClientOpsRecord {
+  const own = ownVersions.get(record.id)
+  const newest = own ? snapshotOf(record.id, own.latest) : null
+  if (!own || !newest || !record.updatedAt) return record
+  const mine = normalizeClientOps(record)
+  if (from) {
+    // 앞에 넘긴 것과 똑같으면 — 한 번 더 누른 것(그대로) 이거나, 그 뒤 고친 것을 그때로 되돌린 것(가장 새 판이 화면이 넘긴 것일 때만)
+    const base = recordGap(from, mine) === 0 ? (sentAs.get(`${record.id}|${own.latest}`) ?? from) : from
+    return editsOnto(base, mine, newest)
+  }
+  if (record.updatedAt === own.latest || !own.seen.has(record.updatedAt) || !snapshotOf(record.id, record.updatedAt)) return record
+  const chain = [...own.seen]
+  // 사이의 판을 잊었으면 남은 판으로만 견준다
+  const versions = [...chain.slice(chain.indexOf(record.updatedAt)), own.latest].flatMap((v) => [snapshotOf(record.id, v), sentAs.get(`${record.id}|${v}`)]).filter((v): v is ClientOpsRecord => !!v)
+  return rebaseOnOwn(mine, versions, newest)
+}
+
 function rememberVersion(id: string, from: string, to: string): void {
   const own = ownVersions.get(id) ?? { seen: new Set<string>(), latest: to }
-  if (from) own.seen.add(from)
   if (own.latest && own.latest !== to) own.seen.add(own.latest)
+  if (from) own.seen.add(from)
   own.latest = to
   ownVersions.set(id, own)
 }
@@ -1013,9 +1077,13 @@ async function writeClientRow(next: ClientOpsRecord, base: string, restart = fal
   return saved
 }
 
-async function saveClientNow(record: ClientOpsRecord, attempt = 0): Promise<ClientOpsRecord> {
+async function saveClientNow(input: ClientOpsRecord, from: ClientOpsRecord | undefined, attempt = 0): Promise<ClientOpsRecord> {
+  const record = isLocal() ? input : ontoOwnLatest(input, from)
   const next = normalizeClientOps({ ...record, updatedAt: nowIso() })
+  const lost = unanswered.get(next.id) ?? []
+  if (!isLocal()) unanswered.set(next.id, [...lost, next].slice(-6))
   const saved = await writeClientRow(next, isLocal() ? '' : expectedVersion(record))
+  unanswered.delete(next.id) // 답을 받았다(0줄도 답이다)
   if (!saved) {
     // 0줄 — 판이 바뀌었거나(다른 곳이 먼저 고침) 업체가 없다(지워짐 · 권한 없음)
     const { data: cur, error: readError } = await getSupabaseClient().from('operations_clients').select('*').eq('id', next.id).eq('workspace_id', next.workspaceId).maybeSingle()
@@ -1023,12 +1091,18 @@ async function saveClientNow(record: ClientOpsRecord, attempt = 0): Promise<Clie
     if (cur) {
       const latest = fromRow(cur as Record<string, unknown>)
       rememberSnapshot(latest)
+      // D-1022 답을 못 받은 내 앞 저장이 그대로 들어가 있다 — 그 판을 이어 고친다(합치지 않는다 · 묻지 않는다)
+      const mine = attempt < 3 ? lost.find((x) => recordGap(x, latest) === 0) : undefined
+      if (mine) {
+        rememberVersion(latest.id, record.updatedAt, latest.updatedAt)
+        return saveClientNow(editsOnto(mine, normalizeClientOps(record), latest), undefined, attempt + 1)
+      }
       // SYNC-2 이 화면이 읽은 판을 기억하고 있으면 — 다른 곳 고침과 합친다. 서로 다른 칸이면 합친 판으로 다시 저장(세 번까지)
       const read = snapshotOf(record.id, record.updatedAt)
       if (read && attempt < 3) {
         const { merged, conflicts } = mergeClientEdits(read, record, latest)
         if (conflicts.length === 0) {
-          const saved = await saveClientNow(merged, attempt + 1)
+          const saved = await saveClientNow(merged, undefined, attempt + 1)
           announce({ kind: 'merged', record: saved })
           return saved
         }

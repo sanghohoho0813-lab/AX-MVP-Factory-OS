@@ -15,6 +15,7 @@
  *  - updatedAt 은 견주지 않는다(판 표시) — 합친 판은 먼저 저장된 판 위에 얹는다.
  */
 import { SALES_STAGE_LABEL, type ClientOpsRecord, type SalesStage } from '../types/clientOps'
+import { carryMark } from './sentMark'
 
 type Json = unknown
 type Obj = Record<string, unknown>
@@ -53,11 +54,20 @@ export function sameValue(a: unknown, b: unknown): boolean {
   return false
 }
 
+/** 칸 이름에 . [ ] 가 들어 있으면 길로 잘못 나뉜다 — 다른 글자로 바꿔 싣고 읽을 때 되돌린다 */
+const keyStep = (k: string): string => k.replace(/[.[\]]/g, (c) => ({ '.': '\u0001', '[': '\u0002', ']': '\u0003' })[c] as string)
+const stepKey = (s: string): string => s.replace(/[\u0001-\u0003]/g, (c) => ({ '\u0001': '.', '\u0002': '[', '\u0003': ']' })[c] as string)
+
 function mergeValue(base: unknown, mine: unknown, theirs: unknown, path: string, out: MergeConflict[]): unknown {
   if (sameValue(mine, base)) return theirs
   if (sameValue(theirs, base)) return mine
   if (sameValue(mine, theirs)) return mine
   // 둘 다 다르게 바꿨다
+  // 서류 칸에 서로 다른 파일을 넣었으면 칸째로 한쪽 — 이쪽 파일에 저쪽 발급일이 섞이지 않게
+  if (isObj(mine) && isObj(theirs) && mine.storagePath && theirs.storagePath && mine.storagePath !== theirs.storagePath) {
+    out.push({ path, mine, theirs })
+    return theirs
+  }
   if (isObj(mine) && isObj(theirs) && (base === undefined || base === null || isObj(base))) return mergeObject(isObj(base) ? base : {}, mine, theirs, path, out)
   if (isIdList(mine) && isIdList(theirs) && (base === undefined || base === null || isIdList(base))) return mergeIdList(isIdList(base) ? base : [], mine, theirs, path, out)
   if (isPrimList(mine) && isPrimList(theirs) && (base === undefined || base === null || isPrimList(base))) return mergePrimList(isPrimList(base) ? base : [], mine, theirs)
@@ -69,7 +79,7 @@ function mergeObject(base: Obj, mine: Obj, theirs: Obj, path: string, out: Merge
   const res: Obj = {}
   const keys = new Set([...Object.keys(theirs), ...Object.keys(mine), ...Object.keys(base)])
   for (const k of keys) {
-    const v = mergeValue(base[k], mine[k], theirs[k], path ? `${path}.${k}` : k, out)
+    const v = mergeValue(base[k], mine[k], theirs[k], path ? `${path}.${keyStep(k)}` : keyStep(k), out)
     if (v !== undefined) res[k] = v
   }
   return res
@@ -126,7 +136,100 @@ export function mergeClientEdits(base: ClientOpsRecord, mine: ClientOpsRecord, t
     return o
   }
   const merged = mergeObject(strip(base), strip(mine), strip(theirs), '', conflicts) as unknown as ClientOpsRecord
-  return { merged: { ...merged, id: theirs.id, workspaceId: theirs.workspaceId, updatedAt: theirs.updatedAt }, conflicts }
+  return { merged: carryMark(theirs, { ...merged, id: theirs.id, workspaceId: theirs.workspaceId, updatedAt: theirs.updatedAt }), conflicts }
+}
+
+/**
+ * D-1022 모듈 기록 한 줄도 같은 법으로 — 내가 고친 칸 · 줄만 먼저 저장된 판 위에. 같은 칸을 둘 다 다르게 고쳤으면 내 것으로 하고 clash 로 알린다
+ * (부르는 쪽이 그쪽 판을 '덮인 내용' 에 보관한다).
+ */
+export function mergeRow(before: Obj, mine: Obj, theirs: Obj): { data: Obj; clash: boolean; conflicts: MergeConflict[] } {
+  const conflicts: MergeConflict[] = []
+  const data = mergeObject(before, mine, theirs, '', conflicts)
+  return conflicts.length ? { data: applyMine(data as unknown as ClientOpsRecord, conflicts) as unknown as Obj, clash: true, conflicts } : { data, clash: false, conflicts }
+}
+
+/* ------------------------------------------------------------------ */
+/* 같은 창에서 늦게 온 저장                                                */
+/* ------------------------------------------------------------------ */
+
+/** 두 판이 얼마나 다른가 — 칸 · 줄(id 목록은 줄마다)의 수 */
+function apart(a: unknown, b: unknown): number {
+  if (sameValue(a, b)) return 0
+  if (isObj(a) && isObj(b)) {
+    let n = 0
+    for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) n += apart(a[k], b[k])
+    return n
+  }
+  if (isIdList(a) && isIdList(b) && (a.length || b.length)) {
+    const bm = new Map(b.map((x) => [x.id, x]))
+    let n = 0
+    for (const x of a) {
+      const y = bm.get(x.id)
+      n += y ? apart(x, y) : 1
+      bm.delete(x.id)
+    }
+    return n + bm.size || 1
+  }
+  return 1
+}
+/** 만든 때 · 저장한 때를 뺀 두 기록의 차이 */
+export const recordGap = (a: ClientOpsRecord, b: ClientOpsRecord): number => apart({ ...a, createdAt: '', updatedAt: '' }, { ...b, createdAt: '', updatedAt: '' })
+
+/** 처음 생긴 칸(요청한 서류 · 답 · 보낸 안내)은 '비어 있던 것' 으로 놓고 견준다 — 없던 칸이라고 두면 그 뒤 더한 줄과 섞여 되돌려지지 않는다 */
+const withBlanks = (r: ClientOpsRecord): ClientOpsRecord => ({ ...r, docRequests: r.docRequests ?? [], decided: r.decided ?? {}, notices: r.notices ?? {} })
+/** 되돌리기 — before → after 로 바뀐 칸만 그 전 값으로 · 그 뒤(now) 다른 데서 고친 칸은 그대로 */
+export const undoEdits = (before: ClientOpsRecord, after: ClientOpsRecord, now: ClientOpsRecord): ClientOpsRecord => mergeClientEdits(withBlanks(after), withBlanks(before), withBlanks(now)).merged
+/** 오래 걸린 일(파일 읽기)의 결과를 지금 기록 위에 — start 를 보고 만든 made 의 고침만 얹는다(같은 칸이면 그 사이 사람이 고친 것이 먼저) */
+export const ontoNow = (start: ClientOpsRecord, made: ClientOpsRecord, now: ClientOpsRecord): ClientOpsRecord => (now === start ? made : mergeClientEdits(start, made, now).merged)
+
+/** 되돌렸는데 그대로 남은 칸 이름 — 그 뒤에 또 고친 칸은 되돌리지 않는다(그렇다고 알린다) */
+export const undoLeft = (before: ClientOpsRecord, after: ClientOpsRecord, now: ClientOpsRecord): string[] => conflictLabels(mergeClientEdits(withBlanks(after), withBlanks(before), withBlanks(now)).conflicts)
+
+/** base 를 보고 만든 mine 의 고침만 onto 위에 — 같은 칸이면 나중에 누른 mine 이 이긴다 */
+export function editsOnto(base: ClientOpsRecord, mine: ClientOpsRecord, onto: ClientOpsRecord): ClientOpsRecord {
+  const { merged, conflicts } = mergeClientEdits(base, mine, onto)
+  return conflicts.length ? applyMine(merged, conflicts) : merged
+}
+
+const activityIds = (r: ClientOpsRecord): Set<string> => new Set((r.activity ?? []).map((x) => x.id))
+
+/**
+ * D-1022 이 창의 저장이 차례로 넘긴 판들(versions — 이 기록이 읽은 판부터 가장 새 판까지) 위에 늦게 온 저장을 얹는다.
+ *
+ * 예전에는 이 창의 옛 판을 들고 온 저장도 '최신' 으로 쳐서 업체를 통째로 썼다 — 서류를 다시 읽는 몇 초 사이 적은 메모 · 돈이 말없이 사라졌다.
+ * 보통은 넘긴 기록의 표시(sentMark)로 무엇을 보고 고친 것인지 안다. 여기는 표시가 끊긴 기록을 어림하는 길이다.
+ *  - 한 판을 두 모습으로 견준다 — 저장된 그대로(다른 기기 고침이 합쳐졌을 수 있다) · 내가 넘긴 그대로
+ *  - 어느 판이 새로 남긴 활동 기록을 들고 있으면 적어도 그 판을 본 것이다(완료 → 바로 진행 중 — 칸만 보면 그 전 판과 더 닮았다)
+ *  - 그 가운데 **가장 덜 다른 판**을 보고 고친 것으로 본다(같으면 새 판). 바뀐 것이 담겼는지 한 걸음씩 보면, 적었다 지운 칸에서 틀린다
+ *  - 어느 판과 똑같으면 그 판으로 되돌린 것이다(켰다가 끈 체크) → 마지막에 넘긴 판에서 달라진 것이 곧 그 고침이다
+ *  - latest 는 저장된 가장 새 판(다른 기기 고침이 합쳐졌을 수 있다) — 늘 그 위에 고친 칸만 얹는다
+ */
+export function rebaseOnOwn(record: ClientOpsRecord, versions: readonly ClientOpsRecord[], latest: ClientOpsRecord = versions[versions.length - 1]): ClientOpsRecord {
+  if (versions.length < 2) return record
+  const mine = activityIds(record)
+  let floor = 0
+  // '새로 남긴' 은 그 앞의 어느 판에도 없던 것 — 바로 앞 판에만 없던 것은(내가 넘긴 모습에는 없는 휴대폰 기록) 새것이 아니다
+  const old = activityIds(versions[0])
+  for (let i = 1; i < versions.length; i++) {
+    const ids = activityIds(versions[i])
+    if ([...ids].some((x) => mine.has(x) && !old.has(x))) floor = i
+    for (const x of ids) old.add(x)
+  }
+  let at = versions.length - 1
+  let least = Infinity
+  for (let i = 0; i < versions.length; i++) {
+    const gap = recordGap(versions[i], record)
+    if (gap === 0) {
+      at = versions.length - 1
+      break
+    }
+    if (i >= floor && gap <= least) {
+      least = gap
+      at = i
+    }
+  }
+  return editsOnto(versions[at], record, latest)
 }
 
 /* ------------------------------------------------------------------ */
@@ -139,7 +242,7 @@ function stepsOf(path: string): Step[] {
   const steps: Step[] = []
   const re = /([^.[\]]+)|\[([^\]]+)\]/g
   let m: RegExpExecArray | null
-  while ((m = re.exec(path))) steps.push(m[1] !== undefined ? { key: m[1] } : { id: m[2] })
+  while ((m = re.exec(path))) steps.push(m[1] !== undefined ? { key: stepKey(m[1]) } : { id: m[2] })
   return steps
 }
 
@@ -171,7 +274,7 @@ export function applyMine(merged: ClientOpsRecord, conflicts: readonly MergeConf
       }
     }
   }
-  return root as unknown as ClientOpsRecord
+  return carryMark(merged, root as unknown as ClientOpsRecord)
 }
 
 const FIELD_LABEL: Record<string, string> = {

@@ -6,6 +6,7 @@
  *  - 넣기는 서류 올리기와 같은 길(uploadLinkAccept) — 덮지 않고 '(2)' 칸 · 글자 읽어 회사 정보 · 되돌리기.
  *  - 0031 전 · 로컬 모드 · 쓸 수 없는 사람(허락 없는 대표 등)은 상태가 none/missing → 아무것도 안 그린다.
  */
+import { ontoNow, undoEdits } from '../../services/clientMerge'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Check, Copy, Inbox, Link2, Send } from 'lucide-react'
 import type { ClientOpsRecord, DocumentKey } from '../../types/clientOps'
@@ -16,7 +17,7 @@ import { copyText } from '../../lib/copyText'
 import { allDocumentMetas } from '../../services/clientOpsDocuments'
 import { collectMissingDocuments } from '../../services/clientOpsMessages'
 import { dueMd, pendingDocKeys, requestLinesOf, requestProgress, sameOpenRequest } from '../../services/docRequests'
-import { documentFileUrl } from '../../services/clientOpsService'
+import { documentFileUrl, normalizeClientOps } from '../../services/clientOpsService'
 import {
   UPLOAD_CHANGED,
   UPLOAD_DAYS,
@@ -492,42 +493,85 @@ function InboxView({
     else window.open(url, '_blank')
   }
 
-  /** 파일들을 칸에 넣고 한 번에 저장 — 실패하면 받은 상태로 되돌린다 */
+  /**
+   * 파일들을 칸에 넣고 한 번에 저장 — 서류함에 저장된 뒤에만 '넣은 것' 으로 바꾼다(D-1022).
+   * 예전에는 먼저 '넣은 것' 으로 바꾸고 파일을 읽어, 읽는 사이 창을 닫거나 인터넷이 끊기면 받은 목록에도 서류함에도 없는 파일이 생겼다.
+   */
   const accept = async (list: UploadedFile[]) => {
-    const base = current() ?? record
-    let rec = base
-    const taken: UploadedFile[] = []
-    const labels: string[] = []
+    const start = current() ?? record
+    const labels = new Map<string, string>()
     let entered = 0
     try {
-      const { placeUploadedFile } = await import('../../services/uploadLinkAccept')
-      for (const f of list) {
-        const d = await decideUploadedFile(f.id, 'accepted')
-        if (!d.changed) continue
-        taken.push(f)
-        const out = await placeUploadedFile(rec, f, (chosen[f.id] ?? f.docKey) as DocumentKey | '')
-        rec = out.record
-        labels.push(out.label)
-        entered += out.entered
-      }
-      if (taken.length === 0) {
-        showToast('이미 넣은 서류예요')
+      const holds = (r: ClientOpsRecord, f: UploadedFile) => Object.values(r.documents).some((d) => !!d?.storagePath && d.storagePath === f.storagePath)
+      // 다른 기기에서 이미 넣거나 뺀 서류는 건너뛴다(뺀 서류를 다시 넣지 않게) — 못 읽으면 이 화면이 아는 대로
+      const link = await loadUploadLink(record.workspaceId, record.id)
+      const waiting = link.status === 'ready' && link.state.role === 'writer' ? link.state.files : []
+      const open = link.status === 'ready' && link.state.role === 'writer' ? list.filter((f) => waiting.some((x) => x.id === f.id)) : list
+      if (open.length === 0) {
+        showToast('다른 화면에서 이미 처리한 서류예요')
         return
       }
-      if (!(await onCommit(rec))) throw new Error('save')
-      const head = taken.length === 1 ? `'${labels[0]}' 칸에 넣었어요` : `서류 ${taken.length}개를 칸에 넣었어요`
-      showToast(`${head}${entered ? ` · 회사 정보 ${entered}개 채움` : ''}`, {
+      // 저장은 됐는데 받은 목록에서 빼지 못했던 것 — 칸에 또 넣지 않고 목록만 맞춘다
+      const had = open.filter((f) => holds(current() ?? start, f))
+      let todo = open.filter((f) => !had.includes(f))
+      let undo: (() => Promise<UploadedFile[] | null>) | null = null
+      if (todo.length > 0) {
+        const { placeUploadedFile } = await import('../../services/uploadLinkAccept')
+        const put = async (on: ClientOpsRecord, files: UploadedFile[]) => {
+          let rec = on
+          for (const f of files) {
+            const out = await placeUploadedFile(rec, f, (chosen[f.id] ?? f.docKey) as DocumentKey | '')
+            rec = out.record
+            labels.set(f.id, out.label)
+            entered += out.entered
+          }
+          return rec
+        }
+        // 읽는 사이 이 업체에 적은 것(메모 · 돈 · 다른 서류) 위에 얹는다 — 그 사이 같은 칸이 찼으면 '(2)' 칸에 다시 넣는다
+        let before = current() ?? start
+        let next = await put(start, todo)
+        before = current() ?? start
+        next = ontoNow(start, next, before)
+        for (let turn = 0; turn < 3; turn += 1) {
+          const lost = todo.filter((f) => !holds(next, f))
+          if (lost.length === 0) break
+          const over = await put(next, lost)
+          const now = current() ?? before
+          next = now === before ? over : ontoNow(before, over, now)
+          before = now
+        }
+        todo = todo.filter((f) => holds(next, f))
+        if (todo.length === 0) throw new Error('save')
+        if (!(await onCommit(next))) throw new Error('save')
+        const after = normalizeClientOps(next)
+        // 넣은 뒤 그 칸을 또 고쳤으면(발급일을 적음) 그 서류는 그대로 둔다 → 정말 빠진 서류만 돌려준다
+        const placed = todo
+        undo = async () => {
+          const back = undoEdits(before, after, current() ?? after)
+          return (await onCommit(back)) ? placed.filter((f) => !holds(back, f)) : null
+        }
+      }
+      const marks = await Promise.allSettled([...had, ...todo].map((f) => decideUploadedFile(f.id, 'accepted')))
+      const stuck = marks.filter((m) => m.status === 'rejected').length
+      if (todo.length === 0) {
+        showToast(stuck ? '서류함에는 이미 있어요 — 받은 목록에서 빼지 못했어요. 다시 눌러 주세요' : '이미 넣은 서류예요')
+        return
+      }
+      const head = todo.length === 1 ? `'${labels.get(todo[0].id) ?? ''}' 칸에 넣었어요` : `서류 ${todo.length}개를 칸에 넣었어요`
+      const back = undo
+      showToast(`${head}${entered ? ` · 회사 정보 ${entered}개 채움` : ''}${stuck ? ' — 받은 목록에서는 아직 못 뺐어요. 다시 누르면 목록만 정리돼요' : ''}`, {
         label: '되돌리기',
         onClick: () => {
           void (async () => {
-            if (!(await onCommit(base))) return showToast('되돌리지 못했어요 — 다시 눌러 주세요')
-            await Promise.all(taken.map((f) => decideUploadedFile(f.id, 'uploaded').catch(() => null)))
-            showToast('되돌렸어요 — 고객이 올린 서류로 다시 보여요')
+            const out = back ? await back() : null
+            if (!out) return showToast('되돌리지 못했어요 — 다시 눌러 주세요')
+            await Promise.all(out.map((f) => decideUploadedFile(f.id, 'uploaded').catch(() => null)))
+            const kept = todo.length - out.length
+            showToast(kept ? `${out.length ? '되돌렸어요 — ' : ''}그 뒤 칸을 고친 서류 ${kept}개는 서류함에 그대로 뒀어요` : '되돌렸어요 — 고객이 올린 서류로 다시 보여요')
           })()
         },
       })
     } catch (cause) {
-      await Promise.all(taken.map((f) => decideUploadedFile(f.id, 'uploaded').catch(() => null)))
       showToast(cause instanceof Error && cause.message === 'save' ? '서류함에 넣지 못했어요 — 다시 눌러 주세요' : uploadErrorText(cause))
     }
   }

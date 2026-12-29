@@ -1300,7 +1300,7 @@ function Turn({ turn, live = '', last = false, onDo, onDoStep, names, record, on
               next={turn.talk.next}
               changes={turn.talk.changes}
               saved={!!turn.talk.saved}
-              savedText={`${turn.talk.company}에 기록했어요 — 회사 정보 · 상황 예시 · 다음 할 일에 들어가고, 들은 말은 업무 일기에 상담 메모로 남겼어요`}
+              savedText={turn.talk.memoLeft ? `${turn.talk.company}에 기록했어요 — 들은 말은 업무 일기에 아직 못 남겼어요` : `${turn.talk.company}에 기록했어요 — 회사 정보 · 상황 예시 · 다음 할 일에 들어가고, 들은 말은 업무 일기에 상담 메모로 남겼어요`}
               busy={talkBusy}
               onRecord={
                 onRecordTalk &&
@@ -1311,10 +1311,21 @@ function Turn({ turn, live = '', last = false, onDo, onDoStep, names, record, on
                   const ok = await onRecordTalk(tk.clientId, tk.answers, tk.numbers ?? [], tk.next).catch(() => false)
                   setTalkBusy(false)
                   if (ok) {
-                    markTalkSaved(turn.id)
-                    // D-504 들은 말 그대로 업무 일기에 '상담 메모'(언제 무엇을 들었나 — 고객에게는 안 보임)
-                    await createJournalEntry(auth?.currentWorkspaceId ?? null, auth?.session?.user.id ?? null, { entryType: 'note', entryDate: todayLocalDate(), content: `상담 메모 — ${turn.q}`.slice(0, 500), clientId: tk.clientId }).then(() => onRecorded?.()).catch(() => undefined)
-                    showToast(`${tk.company}에 기록했어요 — 상황 예시를 다시 맞췄어요`)
+                    // D-504 들은 말 그대로 업무 일기에 '상담 메모'(언제 무엇을 들었나 — 고객에게는 안 보임) · D-1022 못 남겼으면 그렇다고 하고 다시 남길 수 있게
+                    const leaveMemo = async (): Promise<boolean> => {
+                      try {
+                        await createJournalEntry(auth?.currentWorkspaceId ?? null, auth?.session?.user.id ?? null, { entryType: 'note', entryDate: todayLocalDate(), content: `상담 메모 — ${turn.q}`, clientId: tk.clientId })
+                        markTalkSaved(turn.id)
+                        onRecorded?.()
+                        return true
+                      } catch {
+                        markTalkSaved(turn.id, true)
+                        return false
+                      }
+                    }
+                    const again = () => void leaveMemo().then((done) => (done ? showToast('업무 일기에 상담 메모로 남겼어요') : showToast('아직 못 남겼어요 — 잠시 뒤 다시', { label: '다시 남기기', onClick: again })))
+                    if (await leaveMemo()) showToast(`${tk.company}에 기록했어요 — 상황 예시를 다시 맞췄어요`)
+                    else showToast(`${tk.company}에는 기록했는데 들은 말은 업무 일기에 못 남겼어요`, { label: '다시 남기기', onClick: again })
                   }
                 })
               }

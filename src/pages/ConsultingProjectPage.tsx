@@ -44,6 +44,8 @@ import {
   listPromptPackages,
   loadProjectBundle,
   recordDecision,
+  createArtifact,
+  overStored,
   saveProject,
 } from '../services/consultingStudioService'
 import { applyTask } from '../domain/consulting/applyTask'
@@ -137,24 +139,55 @@ function ProjectContent({ workspaceId, userId }: { workspaceId: string | null; u
     void load()
   }, [load])
 
-  const flush = useCallback(async () => {
-    if (!dirty.current || !latest.current) return
-    dirty.current = false
-    try {
-      const saved = await saveProject(latest.current)
-      if (!dirty.current) {
-        latest.current = saved
-        setProject(saved)
+  /** D-1022 같은 칸을 다른 기기에서 먼저 고쳤으면 — 이 화면 글로 저장하되 그쪽 글은 산출물(메모)로 남긴다 */
+  const keepTheirs = useCallback(
+    async (theirs: string[]) => {
+      try {
+        const kept = await createArtifact(workspaceId, { projectId, type: 'NOTE', title: `다른 기기에서 적은 글 — ${today}`, stageKey: 'S0', content: theirs.join('\n\n'), source: 'manual' })
+        setArtifacts((list) => [kept, ...list])
+        showToast('다른 기기에서 같은 칸을 먼저 고쳤어요 — 이 화면 글로 저장하고, 그쪽 글은 결과물에 메모로 남겨 뒀어요')
+      } catch {
+        showToast('다른 기기에서 같은 칸을 먼저 고쳤어요 — 이 화면 글로 저장했어요. 그쪽 글은 남겨 두지 못했으니 그 기기에서 확인해 주세요')
       }
-      setSavedAt(Date.now())
-      setSaveFailed(false)
-    } catch (cause) {
-      // MUX-P0 저장 실패 — 예전에는 서버 값을 다시 읽어 적던 내용을 덮어썼다. 이제 화면에 그대로 두고 다음 수정 · [다시 저장] 때 다시 보낸다
-      dirty.current = true
-      setSaveFailed(true)
-      showToast(`${cause instanceof Error ? cause.message : '저장하지 못했습니다.'} — 적은 내용은 이 화면에 그대로 있어요.`)
-    }
-  }, [showToast])
+    },
+    [workspaceId, projectId, today, showToast],
+  )
+
+  /** 저장은 한 번에 하나 — 저장하는 사이 또 적었으면 끝난 뒤 이어서 저장한다(늦게 온 앞 저장이 방금 적은 글을 지우지 않게) · 다 저장했으면 true */
+  const flushing = useRef<Promise<boolean> | null>(null)
+  const flush = useCallback((): Promise<boolean> => {
+    if (flushing.current) return flushing.current
+    const run = (async (): Promise<boolean> => {
+      while (dirty.current && latest.current) {
+        dirty.current = false
+        const sent = latest.current
+        try {
+          const saved = await saveProject(sent, keepTheirs)
+          // D-1022 저장하는 사이 또 적었으면 그 글을 저장된 판(다른 기기에서 고친 것이 합쳐졌을 수 있다) 위에
+          const typed = latest.current
+          if (typed && typed.id !== sent.id) break // 그 사이 다른 프로젝트로 옮겼다 — 이 화면에 넣지 않는다
+          const over = typed && typed !== sent ? overStored(sent, typed, saved) : null
+          latest.current = over?.project ?? saved
+          setProject(latest.current)
+          setSavedAt(Date.now())
+          setSaveFailed(false)
+          if (over?.theirs.length) void keepTheirs(over.theirs)
+        } catch (cause) {
+          // MUX-P0 저장 실패 — 예전에는 서버 값을 다시 읽어 적던 내용을 덮어썼다. 이제 화면에 그대로 두고 다음 수정 · [다시 저장] 때 다시 보낸다
+          dirty.current = true
+          setSaveFailed(true)
+          showToast(`${cause instanceof Error ? cause.message : '저장하지 못했습니다.'} — 적은 내용은 이 화면에 그대로 있어요.`)
+          return false
+        }
+      }
+      return true
+    })()
+    flushing.current = run
+    void run.finally(() => {
+      flushing.current = null
+    })
+    return run
+  }, [showToast, keepTheirs])
 
   const update = useCallback(
     (fn: (p: ConsultingProject) => ConsultingProject) => {
@@ -229,20 +262,10 @@ function ProjectContent({ workspaceId, userId }: { workspaceId: string | null; u
       const outcome = { ...applied, project: keepLegacyVenture(base, applied.project) }
       latest.current = outcome.project
       setProject(outcome.project)
-      dirty.current = false
-      try {
-        const saved = await saveProject(outcome.project)
-        latest.current = saved
-        setProject(saved)
-        setSavedAt(Date.now())
-        setSaveFailed(false)
-      } catch (cause) {
-        // MUX-P0 화면 값은 그대로 두고 다시 보낼 수 있게(서버 값으로 덮어쓰지 않는다)
-        dirty.current = true
-        setSaveFailed(true)
-        showToast(`${cause instanceof Error ? cause.message : '저장하지 못했습니다.'} — 적은 내용은 이 화면에 그대로 있어요.`)
-        return
-      }
+      dirty.current = true
+      if (timer.current) window.clearTimeout(timer.current)
+      // 저장 실패면 화면 값은 그대로 두고(서버 값으로 덮어쓰지 않는다) flush 가 알린다
+      if (!(await flush())) return
       for (const d of outcome.decisions.slice(0, 4)) {
         try {
           await recordDecision({ workspaceId, userId }, outcome.project, d)
@@ -253,7 +276,7 @@ function ProjectContent({ workspaceId, userId }: { workspaceId: string | null; u
       setDecisions(await listDecisions(workspaceId, projectId).catch(() => decisions))
       window.scrollTo({ top: 0, behavior: 'smooth' })
     },
-    [artifacts, prompts, evidence, today, workspaceId, userId, projectId, decisions, showToast],
+    [artifacts, prompts, evidence, today, workspaceId, userId, projectId, decisions, flush],
   )
 
   const goTo = useCallback(
@@ -462,5 +485,7 @@ function ProjectContent({ workspaceId, userId }: { workspaceId: string | null; u
 }
 
 export function ConsultingProjectPage() {
-  return <WorkspaceScope>{({ workspaceId, userId }) => <ProjectContent workspaceId={workspaceId} userId={userId} />}</WorkspaceScope>
+  // D-1022 프로젝트마다 새 화면 — 저장하는 사이 다른 프로젝트로 옮겨도(Ctrl K) 두 글이 섞이지 않는다
+  const { projectId = '' } = useParams()
+  return <WorkspaceScope>{({ workspaceId, userId }) => <ProjectContent key={projectId} workspaceId={workspaceId} userId={userId} />}</WorkspaceScope>
 }

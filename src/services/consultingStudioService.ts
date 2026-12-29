@@ -8,6 +8,8 @@
  * 외부 AI API 호출은 없다. 프롬프트 꾸러미는 사람이 복사해 나가고 결과를 붙여 넣는다.
  */
 
+import { mergeRow, sameValue } from './clientMerge'
+import { carryMark, sentMemory } from './sentMark'
 import { getDataModeConfig } from '../data/dataMode'
 import { getSupabaseClient } from '../lib/supabase/client'
 import { nowIso, todayLocalDate } from '../lib/appClock'
@@ -140,7 +142,9 @@ export async function getProject(workspaceId: string | null, id: string): Promis
   const ws = needWs(workspaceId)
   const { data, error } = await getSupabaseClient().from('consulting_projects').select('*').eq('workspace_id', ws).eq('id', id).maybeSingle()
   if (error) wrap(error)
-  return data ? projectFromRow(data as Record<string, unknown>) : null
+  const got = data ? projectFromRow(data as Record<string, unknown>) : null
+  if (got) rememberLoaded(got)
+  return got
 }
 
 /**
@@ -174,11 +178,50 @@ export async function createProject(
   return projectFromRow(data as Record<string, unknown>)
 }
 
+/** D-1022 이 창이 읽은 · 저장한 판들(최근 몇 개) — 화면이 들고 있는 판을 찾아 '내가 무엇을 고쳤나' 를 견준다(다른 화면이 새로 읽어도 헷갈리지 않게) */
+const loadedAs = new Map<string, ConsultingProject[]>()
+const rememberLoaded = (p: ConsultingProject): void => {
+  loadedAs.set(p.id, [p, ...(loadedAs.get(p.id) ?? []).filter((x) => x.updatedAt !== p.updatedAt)].slice(0, 6))
+}
+/** 이 창이 저장한 판 — 여기서 덮인 글은 다른 기기 것이 아니다 */
+const ownSaved = new Map<string, Set<string>>()
+const sentProjects = sentMemory<ConsultingProject>()
+/** 답을 못 받은 저장이 쓴 내용 — 서버에 이미 들어가 있으면 다른 기기 글이 아니라 내 글이다 */
+const unanswered = new Map<string, ConsultingProject[]>()
+const plain = (p: ConsultingProject): unknown => JSON.parse(JSON.stringify({ ...p, updatedAt: '' }))
+const saveLanes = new Map<string, Promise<unknown>>()
+const rowOf = (p: ConsultingProject) => p as unknown as Record<string, unknown>
+
+/** 덮인 그쪽 값을 사람이 읽을 글로(칸이 여럿인 목록 · 묶음도 — 번호 · 저장한 때는 뺀다) */
+function wordsOf(v: unknown, key = ''): string[] {
+  if (/^(id|key|updatedAt|createdAt|startedAt|completedAt)$/.test(key)) return []
+  if (typeof v === 'string') return v.trim() ? [v.trim()] : []
+  if (Array.isArray(v)) return v.flatMap((x) => { const w = wordsOf(x).join(' · '); return w ? [w] : [] })
+  if (v && typeof v === 'object') return Object.entries(v).flatMap(([k, x]) => wordsOf(x, k))
+  return []
+}
+/** 다른 기기가 먼저 고친 판 위에 내가 고친 칸만(예전에는 프로젝트를 통째로 덮어 다른 기기에서 적은 단계 글이 사라졌다) */
+const onStored = (base: ConsultingProject, mine: ConsultingProject, stored: ConsultingProject): { project: ConsultingProject; theirs: string[] } => {
+  const { data, conflicts } = mergeRow(rowOf(base), rowOf(mine), rowOf(stored))
+  return {
+    project: carryMark(stored, normalizeProject({ ...(data as unknown as ConsultingProject), id: stored.id, workspaceId: stored.workspaceId, updatedAt: stored.updatedAt })),
+    // 내 글로 덮인 그쪽 글 — 부르는 쪽이 남겨 둔다(저장한 때만 다른 칸은 글이 아니다)
+    theirs: conflicts.flatMap((c) => { const w = wordsOf(c.theirs, c.path.split('.').at(-1)).join('\n'); return w ? [w] : [] }),
+  }
+}
+/** 저장하는 사이 또 적은 글을 저장된 판 위에 — theirs = 그 사이 합쳐졌는데 내 글로 덮인 다른 기기 글 */
+export const overStored = onStored
+
 /**
  * 프로젝트 저장. D-180: 어떤 화면·코드에서 불러도 예전 벤처 기록(S10~S16 · 벤처 탭 · 현장실사 · 벤처 핵심문장 ·
  * 벤처 신청 최신 기준)은 지금 저장된 값 그대로 둔다 — 저장된 것을 한 번 읽고 → 잠긴 칸만 되돌리고 → 쓴다.
+ * D-1022 같은 프로젝트의 저장은 부른 순서대로 한 줄로 — 늦게 온 앞 저장이 뒤에 적은 글을 덮지 않게.
  */
-export async function saveProject(project: ConsultingProject): Promise<ConsultingProject> {
+export async function saveProject(
+  project: ConsultingProject,
+  /** 같은 칸을 다른 기기에서 먼저 고쳤을 때 — 이 저장으로 덮인 그쪽 글 */
+  onOverwrote?: (theirs: string[]) => void | Promise<void>,
+): Promise<ConsultingProject> {
   const incoming = normalizeProject({ ...project, updatedAt: nowIso() })
   if (isLocal()) {
     const list = projectsLocal()
@@ -188,13 +231,52 @@ export async function saveProject(project: ConsultingProject): Promise<Consultin
     return next
   }
   const ws = needWs(incoming.workspaceId)
+  const from = sentProjects.markOf(project)
+  const mark = sentProjects.mark(project, incoming)
+  const run = (saveLanes.get(project.id) ?? Promise.resolve())
+    .catch(() => undefined)
+    .then(() => saveProjectNow(ws, incoming, sentProjects.sentBy(from), project.updatedAt))
+  const tail = run.catch(() => sentProjects.forget(mark))
+  saveLanes.set(project.id, tail)
+  void tail.then(() => {
+    if (saveLanes.get(project.id) === tail) saveLanes.delete(project.id)
+  })
+  const { saved, theirs } = await run
+  if (theirs.length) await onOverwrote?.(theirs)
+  return saved
+}
+
+async function saveProjectNow(ws: string, incoming: ConsultingProject, from: ConsultingProject | undefined, version: string): Promise<{ saved: ConsultingProject; theirs: string[] }> {
   const db = getSupabaseClient()
-  const cur = await db.from('consulting_projects').select('*').eq('id', incoming.id).eq('workspace_id', ws).maybeSingle()
-  if (cur.error) wrap(cur.error)
-  const next = cur.data ? keepLegacyVenture(projectFromRow(cur.data as Record<string, unknown>), incoming) : incoming
-  const { data, error } = await db.from('consulting_projects').update(projectToRow(next, ws)).eq('id', next.id).eq('workspace_id', ws).select().single()
-  if (error) wrap(error)
-  return projectFromRow(data as Record<string, unknown>)
+  for (let attempt = 0; ; attempt += 1) {
+    const cur = await db.from('consulting_projects').select('*').eq('id', incoming.id).eq('workspace_id', ws).maybeSingle()
+    if (cur.error) wrap(cur.error)
+    const stored = cur.data ? projectFromRow(cur.data as Record<string, unknown>) : null
+    const seen = loadedAs.get(incoming.id) ?? []
+    // 이 창이 앞에 넘긴 것에서 이어 고쳤으면 그것과 · 아니면 화면이 읽은 판과 견준다
+    const lost = stored ? unanswered.get(incoming.id)?.find((x) => sameValue(plain(x), plain(stored))) : undefined
+    const base = lost ?? from ?? seen.find((p) => p.updatedAt === version) ?? seen[0]
+    const both = stored && base && (lost || from || stored.updatedAt !== base.updatedAt) ? onStored(base, incoming, stored) : { project: incoming, theirs: [] }
+    const theirs = lost || (stored && ownSaved.get(incoming.id)?.has(stored.updatedAt)) ? [] : both.theirs
+    const next = stored ? keepLegacyVenture(stored, both.project) : both.project
+    let write = db.from('consulting_projects').update(projectToRow(next, ws)).eq('id', next.id).eq('workspace_id', ws)
+    // 읽고 쓰는 사이 또 바뀌었으면 다시 읽어 얹는다
+    if (stored && attempt < 3) write = write.eq('updated_at', stored.updatedAt)
+    unanswered.set(incoming.id, [...(unanswered.get(incoming.id) ?? []), next].slice(-6))
+    const { data, error } = await write.select().maybeSingle()
+    if (error) wrap(error)
+    unanswered.delete(incoming.id)
+    if (!data) {
+      if (stored && attempt < 3) continue
+      throw new Error('프로젝트를 찾지 못했습니다 — 지워졌거나 볼 수 없는 프로젝트입니다.')
+    }
+    const saved = projectFromRow(data as Record<string, unknown>)
+    rememberLoaded(saved)
+    const own = ownSaved.get(saved.id) ?? new Set<string>()
+    own.add(saved.updatedAt)
+    ownSaved.set(saved.id, own)
+    return { saved, theirs }
+  }
 }
 
 /** 프로젝트 삭제 — 산출물·프롬프트·결정·증빙도 함께 지운다 (supabase 는 cascade) */

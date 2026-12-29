@@ -14,7 +14,8 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { presetAssumptions, scenarioPreset } from '../../../services/scenarioPresets'
 import { PresetNote } from '../../shared/PresetNote'
 import { clientFacts } from '../../shared/clientPrefill'
-import { deleteRow, listRows, saveRow } from '../../../services/moduleData'
+import { deleteRow, listRows, saveRowChecked } from '../../../services/moduleData'
+import { sameValue } from '../../../services/clientMerge'
 import { canUploadFiles, documentFileUrl, uploadModuleFile } from '../../../services/clientOpsService'
 import { useToast } from '../../../components/ui/toastContext'
 import type { ClientOpsRecord } from '../../../types/clientOps'
@@ -36,6 +37,11 @@ import {
 import { scrubRrnDeep } from '../lib/privacy'
 import { mergeImportedCompany } from '../lib/excelImport'
 import './hr-orig.css'
+
+/** 저장된 것 가운데 내가 보낸 것과 다른 칸 — 다른 기기가 고쳐 합쳐진 것 */
+const othersOf = (mine: Rec, saved: Rec): Rec => Object.fromEntries(Object.entries(saved).filter(([k, v]) => !sameValue(v, mine[k])))
+/** 그 가운데 저장하는 사이 이 화면에서 또 고친 칸은 뺀다 */
+const unlessTouched = (news: Rec, mine: Rec, now: Rec): Rec => Object.fromEntries(Object.entries(news).filter(([k]) => sameValue(now[k], mine[k])))
 
 interface Loaded {
   clients: ClientOpsRecord[]
@@ -61,7 +67,8 @@ async function loadAll(workspaceId: string | null, clients: ClientOpsRecord[]): 
   ])
   const byId = new Map(clients.map((c) => [c.id, c]))
   const metaRows = new Map<string, { id: string; data: Rec }>()
-  for (const r of metaList) if (r.clientId) metaRows.set(r.clientId, { id: r.id, data: r.data })
+  // D-1022 한 업체에 줄이 둘이면(예전 첫 저장 두 번) 나중에 고친 줄 — 목록은 새것부터 온다
+  for (const r of metaList) if (r.clientId && !metaRows.has(r.clientId)) metaRows.set(r.clientId, { id: r.id, data: r.data })
   const employeesAll = empList.filter((r) => byId.has(r.clientId)).map((r) => toOrigEmployee(r))
 
   // 업체 = 고용지원금 기록이 있는 고객 운영 업체 (업체 줄이 있거나 · 직원이 있거나). 지운 업체(removedAt)는 뺀다
@@ -169,10 +176,16 @@ export function EmploymentOrig({
       const cid = String(company.id)
       const os = cur.clients.find((c) => c.id === cid)
       const row = cur.metaRows.get(cid)
-      const saved = await saveRow(workspaceId, MODULE, 'companies', { id: row?.id, clientId: cid, data: companyMetaOf(company, os) })
-      ref.current?.metaRows.set(cid, { id: saved.id, data: saved.data })
+      const mine = companyMetaOf(company, os)
+      const saved = await saveRowChecked(workspaceId, MODULE, 'companies', { id: row?.id ?? `emp_co:${cid}`, clientId: cid, data: mine, before: row?.data })
+      const now = ref.current
+      if (!now) return
+      now.metaRows.set(cid, { id: saved.id, data: saved.data })
+      // 다른 기기가 고친 칸이 합쳐졌으면 화면에도(그 뒤 이 화면에서 또 고친 칸은 그대로)
+      const news = othersOf(mine, saved.data)
+      if (os && Object.keys(news).length) commit({ ...now, companies: now.companies.map((c) => (String(c.id) === cid ? toOrigCompany(os, { ...c, ...unlessTouched(news, mine, c) }) : c)) })
     },
-    [workspaceId],
+    [workspaceId, commit],
   )
 
   const saveCompany = useCallback(
@@ -217,7 +230,7 @@ export function EmploymentOrig({
       try {
         for (const id of ids) {
           const row = cur.metaRows.get(id)
-          const saved = await saveRow(workspaceId, MODULE, 'companies', { id: row?.id, clientId: id, data: { ...(row?.data ?? {}), removedAt: new Date().toISOString() } })
+          const saved = await saveRowChecked(workspaceId, MODULE, 'companies', { id: row?.id ?? `emp_co:${id}`, clientId: id, data: { ...(row?.data ?? {}), removedAt: new Date().toISOString() }, before: row?.data })
           ref.current?.metaRows.set(id, { id: saved.id, data: saved.data })
           done.add(id)
         }
@@ -235,32 +248,41 @@ export function EmploymentOrig({
   )
 
   /* ---------------- 직원 ---------------- */
+  // D-1022 고친 칸만 — 그새 다른 기기에서 받은 돈 · 회차를 적었으면 합쳐 저장하고 화면에도 넣는다(예전에는 이 화면이 읽은 옛 내용으로 통째로 덮었다)
+  const putEmployee = useCallback(
+    async (e: Rec, was?: Rec) => {
+      const mine = employeeRowData(e)
+      const saved = await saveRowChecked(workspaceId, MODULE, 'employees', { id: String(e.id), clientId: String(e.companyId), data: mine, ...(was ? { before: employeeRowData(was) } : {}) })
+      const news = othersOf(mine, saved.data)
+      const now = ref.current
+      if (now && Object.keys(news).length) commit({ ...now, employees: now.employees.map((x) => (x.id === e.id ? { ...x, ...unlessTouched(news, mine, x) } : x)) })
+    },
+    [workspaceId, commit],
+  )
+
   const saveEmployee = useCallback(
     async (emp: Rec) => {
       const cur = ref.current
       if (!cur) return
       const e: Rec = { ...emp, companyId: remap.current.get(String(emp.companyId)) ?? emp.companyId }
-      const employees = cur.employees.some((x) => x.id === e.id) ? cur.employees.map((x) => (x.id === e.id ? e : x)) : [...cur.employees, e]
-      commit({ ...cur, employees })
-      await saveRow(workspaceId, MODULE, 'employees', { id: String(e.id), clientId: String(e.companyId), data: employeeRowData(e) })
+      const was = cur.employees.find((x) => x.id === e.id)
+      commit({ ...cur, employees: was ? cur.employees.map((x) => (x.id === e.id ? e : x)) : [...cur.employees, e] })
+      await putEmployee(e, was)
     },
-    [commit, workspaceId],
+    [commit, putEmployee],
   )
 
   const patchEmployee = useCallback(
     (id: string, patch: Rec) => {
       const cur = ref.current
       if (!cur) return
-      let next: Rec | undefined
-      const employees = cur.employees.map((e) => {
-        if (e.id !== id) return e
-        next = { ...e, ...patch }
-        return next
-      })
-      commit({ ...cur, employees })
-      if (next) void saveRow(workspaceId, MODULE, 'employees', { id, clientId: String(next.companyId), data: employeeRowData(next) }).catch(fail)
+      const was = cur.employees.find((e) => e.id === id)
+      if (!was) return
+      const next: Rec = { ...was, ...patch }
+      commit({ ...cur, employees: cur.employees.map((e) => (e.id === id ? next : e)) })
+      void putEmployee(next, was).catch(fail)
     },
-    [commit, workspaceId, fail],
+    [commit, putEmployee, fail],
   )
 
   const deleteEmployees = useCallback(
@@ -324,7 +346,8 @@ export function EmploymentOrig({
       const cur = ref.current
       if (!cur) return
       const rowId = key === 'programs' ? cur.programsRowId : cur.profileRowId
-      const saved = await saveRow(workspaceId, MODULE, 'orig', { id: rowId, clientId: '', data: scrubRrnDeep({ key, value }) })
+      // D-1022 첫 저장이 돌아오기 전에 또 저장해도 한 줄 — 번호를 먼저 정한다
+      const saved = await saveRowChecked(workspaceId, MODULE, 'orig', { id: rowId ?? `emp_${key}:${workspaceId ?? 'local'}`, clientId: '', data: scrubRrnDeep({ key, value }) })
       if (ref.current) {
         if (key === 'programs') ref.current.programsRowId = saved.id
         else ref.current.profileRowId = saved.id
@@ -361,7 +384,7 @@ export function EmploymentOrig({
       const memos = { ...cur.memos, [dateKey]: list }
       if (!list.length) delete memos[dateKey]
       commit({ ...cur, memos })
-      void saveRow(workspaceId, MODULE, 'calendar', { id: cur.memoRowId, clientId: '', data: scrubRrnDeep({ memos }) })
+      void saveRowChecked(workspaceId, MODULE, 'calendar', { id: cur.memoRowId ?? `emp_memo:${workspaceId ?? 'local'}`, clientId: '', data: scrubRrnDeep({ memos }) })
         .then((saved) => {
           if (ref.current) ref.current.memoRowId = saved.id
         })

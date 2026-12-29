@@ -427,7 +427,8 @@ export function useQuickAct(deps: {
       const base = { kind: 'goal', heard: [cmd.heard], links, aiText: '' }
       if (st.done) return setState({ q, result: { ...base, ok: true, title: `${name} — 이미 ${goalDoneText(cmd)} · 맡길 것이 없어요`, rows }, busy: false })
       if (st.empty) return setState({ q, result: { ...base, ok: false, title: `${name} — ${st.line}`, rows: [], notes: ['그 칸을 먼저 적으면 맡길 수 있어요'] }, busy: false })
-      const entries = await listJournal(ws).catch(() => [])
+      // D-1022 못 읽었으면 '맡긴 적 없음' 이 아니다 — 같은 일을 두 줄로 만들지 않게 멈춘다
+      const entries = await listJournal(ws)
       const dup = entries.find((e) => e.entryType === 'follow_up' && !e.completed && e.clientId === record.id && e.serviceKey === goalKey(cmd))
       if (dup) return setState({ q, result: { ...base, ok: true, title: `${name} ${label} — 이미 맡겨 두셨어요`, rows, notes: ["어디까지 왔는지는 '맡긴 일 어떻게 돼 가' 로 물어보세요"] }, busy: false })
       if (cmd.ask && !confirmed) {

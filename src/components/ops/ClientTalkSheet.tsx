@@ -7,6 +7,8 @@
  *  - [미팅 메모] 여쭤볼 것을 보며 대표님 답을 적기 → 업무 일기 · 사정 · 숫자 · 다음 약속은 [이 업체에 기록] 한 번(업무 일기와 같은 길, D-505)
  * 컨설턴트가 보는 메모다(고객 종이가 아니다) — 수수료 · 영업자 · 업무 일기는 없다. 규칙으로 만든 글이다('AI' 아님).
  */
+import { undoEdits, undoLeft } from '../../services/clientMerge'
+import { normalizeClientOps } from '../../services/clientOpsService'
 import { useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
@@ -267,16 +269,6 @@ function AskFinder({ insights }: { insights: readonly Insight[] }) {
   )
 }
 
-/** D-659 메모 [되돌리기] — 예전 기록으로 돌리되, 메모가 건드리지 않는 칸(서류 요청 · 올리기 링크 사본 · 보낸 안내)은 지금 것을 남긴다 */
-function keepSince(before: ClientOpsRecord, now: ClientOpsRecord): ClientOpsRecord {
-  const next: ClientOpsRecord = { ...before }
-  for (const k of ['docRequests', 'uploadHint', 'notices'] as const) {
-    if (now[k] === undefined) delete next[k]
-    else (next as unknown as Record<string, unknown>)[k] = now[k]
-  }
-  return next
-}
-
 /** 미팅 메모 — 여쭤볼 것(미팅 순서와 같은 줄)을 보며 답을 적으면 업무 일기 + 읽은 것 [이 업체에 기록] */
 function MemoView({ record, insights, asks, memo }: { record: ClientOpsRecord; insights: readonly Insight[]; asks: readonly string[]; memo: TalkMemoTarget }) {
   const { showToast } = useToast()
@@ -367,16 +359,20 @@ function MemoView({ record, insights, asks, memo }: { record: ClientOpsRecord; i
         onTalkRecord={async (_id, found) => {
           // D-651 [기록] 한 번 — 업무 일기 + 이 업체(사정 · 숫자 · 다음 약속). 잘못 읽었으면 되돌리기(업무 일기 글은 그대로)
           const before = record
-          const ok = await memo.onCommit(applyTalk(record, found, nowIso())).catch(() => false)
+          const after = applyTalk(record, found, nowIso())
+          const ok = await memo.onCommit(after).catch(() => false)
           if (ok)
             showToast(`업무 일기에 적고 ${record.companyName}에도 기록했어요 — 판정 · 미팅 순서를 다시 맞췄어요`, {
               label: '되돌리기',
-              onClick: () =>
+              onClick: () => {
+                // D-659 되돌리는 것은 메모가 고친 칸만 — 그 사이 적은 서류 요청 · 올리기 링크 사본 · 보낸 안내는 그대로 둔다
+                const made = normalizeClientOps(after)
+                const left = undoLeft(before, made, latest.current)
                 void memo
-                  // D-659 되돌리는 것은 메모가 고친 칸만 — 그 사이 적은 서류 요청 · 올리기 링크 사본 · 보낸 안내는 그대로 둔다
-                  .onCommit(keepSince(before, latest.current))
+                  .onCommit(undoEdits(before, made, latest.current))
                   .catch(() => false)
-                  .then((back) => showToast(back ? `${record.companyName} 기록을 되돌렸어요 — 업무 일기 글은 그대로예요` : '되돌리지 못했어요 — 업체 화면에서 고쳐 주세요')),
+                  .then((back) => showToast(back ? `${record.companyName} 기록을 되돌렸어요 — ${left.length ? `그 뒤 또 고친 칸(${left.slice(0, 2).join(' · ')})은 그대로예요` : '업무 일기 글은 그대로예요'}` : '되돌리지 못했어요 — 업체 화면에서 고쳐 주세요'))
+              },
             })
           else showToast('업무 일기에는 적었어요 — 업체 기록은 못 했어요. 아래 [기록] 을 다시 눌러 주세요')
           return ok

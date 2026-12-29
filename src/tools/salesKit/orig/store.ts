@@ -116,8 +116,10 @@ async function persist(): Promise<void> {
   // 목록에서 빠진 업체 — 영업 기록만 지운다(고객 운영 업체는 그대로)
   for (const [id, row] of [...accountRows]) {
     if (byId.has(id)) continue
+    // D-1022 업체 목록을 못 읽었거나 아직 없는 업체면 '뺀 것' 이 아니다 — 지우지 않는다(목록 읽기 실패 한 번에 영업 기록이 모두 지워질 수 있었다)
+    if (!salesOsClientOf(id)) continue
     accountRows.delete(id)
-    jobs.push(deleteRow(workspace, MODULE, 'accounts', row.id).catch(() => undefined))
+    jobs.push(deleteRow(workspace, MODULE, 'accounts', row.id).catch(() => void accountRows.set(id, row)))
   }
   const { leads: _l, companies: _c, ...misc } = d
   void _l
@@ -200,7 +202,8 @@ export async function hydrateSalesStore(input: HydrateSalesInput): Promise<void>
     miscJson = ''
   }
   cache = { ...misc, leads, companies }
-  hydratedFor = input.workspaceId
+  // 업체를 하나도 못 읽었는데 영업 기록은 있으면 다 읽은 것이 아니다 — 다음에 열 때 다시 읽는다
+  hydratedFor = input.clients.length || !accounts.length ? input.workspaceId : undefined
 }
 
 /** 설정의 '전체 초기화' — 이 모듈의 영업 기록만 지운다. 고객 운영 업체는 그대로 */

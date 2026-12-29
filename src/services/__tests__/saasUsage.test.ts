@@ -1706,7 +1706,7 @@ async function run() {
     check(
       'K51 D-651 미팅 메모 — [기록] 한 번에 업무 일기 + 이 업체(autoTalk) · 알림 "업무 일기에 적고 …에도 기록했어요" + [되돌리기](그 전 기록으로) · 읽을 것 없을 때만 "업무 일기에 적었어요"',
       /autoTalk = false/.test(qc) && /else if \(autoTalk\)/.test(qc) && /talkTestId="talk-memo-talk"\n\s+autoTalk/.test(talk) && /업무 일기에 적고 \$\{record\.companyName\}에도 기록했어요/.test(talk) &&
-        /label: '되돌리기'/.test(talk) && /\.onCommit\(keepSince\(before, latest\.current\)\)/.test(talk) /* D-659 되돌려도 그 사이 적은 서류 요청은 남김 */ && /if \(!hasTalk\(talkFound\(input\.content, record, todayLocalDate\(\)\)\)\) showToast\('업무 일기에 적었어요'\)/.test(talk),
+        /label: '되돌리기'/.test(talk) && /\.onCommit\(undoEdits\(before, made, latest\.current\)\)/.test(talk) /* D-659 · D-1022 되돌려도 그 사이 적은 것은 남김 */ && /if \(!hasTalk\(talkFound\(input\.content, record, todayLocalDate\(\)\)\)\) showToast\('업무 일기에 적었어요'\)/.test(talk),
     )
     // ⑥ 오늘 '할 일 n건' 누르면 같은 화면 할 일 칸으로 · ⑦ 1차 미팅 항목 — 분야 7개 단추 · 누른 분야만 펼침
     const today = src('src/pages/TodayCommandCenterPage.tsx')

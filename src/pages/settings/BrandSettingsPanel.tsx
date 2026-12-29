@@ -39,12 +39,15 @@ function BrandForm() {
   const [draft, setDraft] = useState<BrandProfile>(emptyBrand())
   const [ready, setReady] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [readFail, setReadFail] = useState(false)
+  const [tries, setTries] = useState(0)
   // D-566 마케팅 시작 길의 '끝인사 적기' 가 ?brand=more 로 데려온다 — 그 칸이 든 '더 적기' 를 펼친 채
   const wantMore = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('brand') === 'more'
   const [more, setMore] = useState(wantMore)
 
   useEffect(() => {
     let alive = true
+    setReadFail(false)
     loadBrand(workspaceId)
       .then((p) => {
         if (!alive) return
@@ -52,11 +55,15 @@ function BrandForm() {
         setMore(wantMore || Boolean(p.intro || p.facts || p.avoid || p.ending || p.benchmarks))
         setReady(true)
       })
-      .catch(() => alive && setReady(true))
+      .catch(() => {
+        if (!alive) return
+        setReadFail(true)
+        setReady(true)
+      })
     return () => {
       alive = false
     }
-  }, [workspaceId])
+  }, [workspaceId, tries])
 
   const changed = BRAND_FIELDS.some((f) => !f.extra && draft[f.key] !== stored.profile[f.key])
   const filled = brandFilled(draft)
@@ -94,6 +101,14 @@ function BrandForm() {
         <p className="t-sub break-keep text-slate-600">
           AI 가 내 업종 · 말투 · 고객에 맞춰 씁니다. <b className="font-semibold text-slate-800">확인된 사실</b> 칸에 적은 숫자 · 경력만 사실로 쓰고, 적지 않은 실적은 만들지 않습니다.
         </p>
+        {readFail && (
+          <p className="t-sub break-keep text-rose-700" data-testid="brand-read-fail">
+            적어 둔 내용을 읽지 못해 빈 칸으로 보여요 — 지워진 것이 아니에요.{' '}
+            <button type="button" onClick={() => setTries((n) => n + 1)} className="tap font-semibold underline underline-offset-2">
+              다시 읽기
+            </button>
+          </p>
+        )}
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">{BRAND_FIELDS.filter((f) => f.core).map(field)}</div>
         {/* D-754 내 회사(사업자) · AI 가 기억할 것은 내 정보 화면에서 */}
         <button type="button" onClick={() => setMore((v) => !v)} aria-expanded={more} className="tap t-sub self-start font-semibold text-brand-700 underline-offset-2 hover:underline" data-testid="brand-more">

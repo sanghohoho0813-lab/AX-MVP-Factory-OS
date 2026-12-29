@@ -95,7 +95,8 @@ export function useDecisionAnswer({
     if (d.effect.type !== 'copy' || !d.effect.docs?.length) return 0
     const link = linkOf?.(d.clientId)
     if (!link) return 0
-    const have = await listDocuments(workspaceId, link.id).catch(() => [])
+    // D-1022 못 읽었으면 '요청한 적 없음' 이 아니다 — 같은 서류를 두 번 요청하지 않게 멈춘다(부르는 쪽이 못 올렸다고 알린다)
+    const have = await listDocuments(workspaceId, link.id)
     let n = 0
     for (const doc of d.effect.docs) {
       if (have.some((x) => x.documentType === doc.key && x.status === 'requested')) continue

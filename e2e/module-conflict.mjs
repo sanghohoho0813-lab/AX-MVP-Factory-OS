@@ -112,6 +112,27 @@ try {
   await A.saveRowChecked(WS, MOD, 'del', { id: 'd1', data: { text: '지워진 줄에 고친 것' } })
   check('M4 다른 기기가 지운 줄 → 다시 만들어 내 글 남음 · 보관 0', textOf('d1') === '지워진 줄에 고친 것' && kept('del') === 0)
 
+  // M6 ~ M8 (D-1022) 고치기 전 내용을 같이 주면 — 다른 칸은 합치고, 같은 칸만 보관한 뒤 덮는다
+  const row0 = { text: '처음', memo: '', rounds: [{ id: 'r1', paid: false }, { id: 'r2', paid: false }] }
+  const get = (id) => JSON.parse(sql(`select payload from public.module_data where id = '${id}'`))
+  await A.saveRow(WS, MOD, 'emp', { id: 'e1', data: row0 })
+  await A.listRows(WS, MOD, 'emp')
+  await B.listRows(WS, MOD, 'emp')
+  await B.saveRowChecked(WS, MOD, 'emp', { id: 'e1', data: { ...row0, rounds: [{ id: 'r1', paid: true }, { id: 'r2', paid: false }] }, before: row0 })
+  const m1 = { ...row0, memo: '서류 받음' }
+  const m2 = { ...m1, text: '이어 고침' }
+  const [s1, s2] = await Promise.all([A.saveRowChecked(WS, MOD, 'emp', { id: 'e1', data: m1, before: row0 }), A.saveRowChecked(WS, MOD, 'emp', { id: 'e1', data: m2, before: m1 })])
+  const got1 = get('e1')
+  check('M6 휴대폰의 수령 확인 + PC 에서 연달아 고친 메모 · 글 → 셋 다 남음 · 보관 0 · 돌려준 줄에도 합친 것', got1.rounds[0].paid === true && got1.memo === '서류 받음' && got1.text === '이어 고침' && kept('emp') === 0 && s1.data.rounds[0].paid === true && s2.data.rounds[0].paid === true, { got1, kept: kept('emp') })
+  await A.saveRowChecked(WS, MOD, 'emp', { id: 'e1', data: { ...s2.data, rounds: [{ id: 'r1', paid: false }, { id: 'r2', paid: false }] }, before: s2.data })
+  check('M7 합친 것을 본 뒤 내가 되돌린 칸은 되돌린 대로', get('e1').rounds[0].paid === false && kept('emp') === 0, get('e1'))
+  await B.listRows(WS, MOD, 'emp')
+  const seen = get('e1')
+  await A.saveRowChecked(WS, MOD, 'emp', { id: 'e1', data: { ...seen, memo: 'PC 메모' }, before: seen })
+  await B.saveRowChecked(WS, MOD, 'emp', { id: 'e1', data: { ...seen, memo: '휴대폰 메모', text: '휴대폰 글' }, before: seen })
+  const keptEmp = sql(`select payload->'data'->>'memo' from public.module_data where module_key = '${MOD}' and bucket = 'emp${A.OVERWRITTEN_SUFFIX}'`)
+  check('M8 같은 칸을 다르게 고침 → 나중 것으로 저장하고 먼저 것은 보관', get('e1').memo === '휴대폰 메모' && get('e1').text === '휴대폰 글' && kept('emp') === 1 && keptEmp === 'PC 메모', { now: get('e1'), keptEmp })
+
   // M5 읽은 적 없는 줄
   await C.saveRowChecked(WS, MOD, 'fresh', { id: 'f1', data: { text: '새 줄' } })
   check('M5 처음 저장하는 줄 → 예전처럼 저장 · 보관 0', textOf('f1') === '새 줄' && kept('fresh') === 0)
@@ -239,7 +260,7 @@ try {
     p0 === 'error' && p1 === true && p2 === '팀장 본인 정의' && p3 === 'ok' && ownerRows.length === 0 && wsOf('self-check') === WS,
     { p0, p1, p2, p3, ownerRows: ownerRows.length })
 } catch (e) {
-  check('실행 중 오류 없음', false, String(e).slice(0, 300))
+  check('실행 중 오류 없음', false, e?.message ?? JSON.stringify(e))
 } finally {
   try {
     process.kill(-pgrst.pid)

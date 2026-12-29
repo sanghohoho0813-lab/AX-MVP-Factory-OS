@@ -35,10 +35,13 @@ export function MePage() {
   const { showToast } = useToast()
   const [base, setBase] = useState<BrandProfile>(emptyBrand())
   const [ready, setReady] = useState(false)
+  const [readFail, setReadFail] = useState(false)
+  const [tries, setTries] = useState(0)
   const [open, setOpen] = useState<BrandGroup | null>(null)
 
   useEffect(() => {
     let alive = true
+    setReadFail(false)
     loadBrand(workspaceId)
       .then((p) => {
         if (!alive) return
@@ -46,12 +49,14 @@ export function MePage() {
         setReady(true)
       })
       .catch(() => {
-        if (alive) setReady(true)
+        if (!alive) return
+        setReadFail(true)
+        setReady(true)
       })
     return () => {
       alive = false
     }
-  }, [workspaceId])
+  }, [workspaceId, tries])
   // 다른 화면(설정 › 내 브랜드 · 마케팅 첫 설정)에서 고친 것도 따라온다
   useEffect(() => {
     if (stored.loaded && stored.workspaceId === workspaceId) setBase(stored.profile)
@@ -72,6 +77,14 @@ export function MePage() {
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-4" data-testid="me-page" data-ready={ready ? '1' : '0'}>
       <ScreenTitle title="내 정보" sub="적어 두면 AI 가 기억하고 써요" />
+      {readFail && !(stored.loaded && stored.workspaceId === workspaceId) && (
+        <p className="t-sub break-keep text-rose-700" data-testid="me-read-fail">
+          적어 둔 내용을 읽지 못해 비어 보여요 — 지워진 것이 아니에요.{' '}
+          <button type="button" onClick={() => setTries((n) => n + 1)} className="tap font-semibold underline underline-offset-2">
+            다시 읽기
+          </button>
+        </p>
+      )}
       <ul className="flex flex-col divide-y divide-slate-100 rounded-(--radius-card) border border-slate-200 bg-white">
         {BRAND_GROUPS.map((g) => {
           const f = groupFilled(base, g.key)

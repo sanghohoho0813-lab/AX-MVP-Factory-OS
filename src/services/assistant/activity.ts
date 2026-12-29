@@ -171,24 +171,29 @@ function parseMonth(data: Record<string, unknown> | null | undefined): ActivityE
   return items.map(activityOf).filter((x): x is ActivityEntry => !!x)
 }
 
-async function readMonth(ws: string | null, owner: string, at: string): Promise<ActivityEntry[]> {
+/** strict — D-1022 쓰기 전에 읽을 때. 못 읽었으면 던진다(빈 달로 보고 저장하면 그 달 기록이 새 한 줄만 남는다) */
+async function readMonth(ws: string | null, owner: string, at: string, strict = false): Promise<ActivityEntry[]> {
   const id = monthRowId(ws, owner, at)
   // 클라우드 — 그 달 줄 하나만 읽는다(작업공간의 모든 줄을 읽지 않게). 서버 표가 없거나 못 읽으면 이 브라우저 기록으로
   if (ws && getDataModeConfig().mode === 'supabase') {
     try {
       const row = await readModuleRow(ws, id)
       return parseMonth(row?.data)
-    } catch {
+    } catch (cause) {
+      if (strict) throw cause
       // 아래 이 브라우저 기록으로
     }
   }
-  const rows = await listRows(ws, ASSISTANT_MODULE, ACTIVITY_BUCKET).catch(() => [])
+  const rows = await listRows(ws, ASSISTANT_MODULE, ACTIVITY_BUCKET).catch((cause: unknown) => {
+    if (strict) throw cause
+    return []
+  })
   return parseMonth(rows.find((r) => r.id === id)?.data)
 }
 
 /** 한 줄 더 — 그 달 줄을 다시 읽어 합친 뒤 저장(다른 기기 · 다른 탭이 그새 넣은 것을 지우지 않게) */
 export async function recordActivity(ws: string | null, owner: string, entry: ActivityEntry): Promise<void> {
-  const cur = await readMonth(ws, owner, entry.at)
+  const cur = await readMonth(ws, owner, entry.at, true)
   const items = mergeActivity(cur, [entry])
   await saveRow(ws, ASSISTANT_MODULE, ACTIVITY_BUCKET, { id: monthRowId(ws, owner, entry.at), data: { v: 1, owner, month: entry.at.slice(0, 7), items } })
 }

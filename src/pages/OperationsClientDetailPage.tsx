@@ -49,7 +49,7 @@ import { withoutProvisional } from '../services/marketingTrial'
 import { DocFolderView } from '../components/ops/DocFolderView'
 import { readDocView, writeDocView, type DocView } from '../lib/docViewPref'
 import { useAuth } from '../auth/AuthProvider'
-import { applyMine, mergeClientEdits } from '../services/clientMerge'
+import { ontoNow } from '../services/clientMerge'
 import { getDataModeConfig } from '../data/dataMode'
 import {
   canUploadFiles,
@@ -674,18 +674,11 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
         await Promise.resolve() // loopRef 에 먼저 걸고 시작한다
         try {
           // SYNC-2(D-547) 글자마다 저장하는 화면이라, 앞 저장이 도는 사이 친 글자는 그 앞 판(옛 판)에서 나온다.
-          // 다음 저장 전에 '그 사이 고친 것만' 방금 저장된 판(다른 곳 고침과 합쳐졌을 수도 있다)에 얹는다 — 내 앞 글자를 남의 고침으로 보지 않게.
-          let prevTarget: ClientOpsRecord | null = null
-          let prevSaved: ClientOpsRecord | null = null
+          // D-1022 '그 사이 고친 것만' 저장된 판에 얹는 일은 saveClient 가 한다(넘긴 기록의 표시로 무엇을 보고 고쳤는지 안다) —
+          //   여기서 한 번 더 얹으면, 세 번째 글자부터 다른 기기가 고친 칸을 '내가 되돌린 것' 으로 읽었다.
           for (;;) {
-            let target: ClientOpsRecord | null = latestRef.current
+            const target: ClientOpsRecord | null = latestRef.current
             if (!target) break
-            if (prevTarget && prevSaved && target.updatedAt !== prevSaved.updatedAt) {
-              const m = mergeClientEdits(prevTarget, target, prevSaved)
-              const rebased = m.conflicts.length > 0 ? applyMine(m.merged, m.conflicts) : m.merged
-              if (latestRef.current === target) latestRef.current = rebased
-              target = rebased
-            }
             const saved: ClientOpsRecord = await saveClient(target)
             if (latestRef.current === target) {
               latestRef.current = saved
@@ -693,8 +686,6 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
               setSavedAt(Date.now())
               break
             }
-            prevTarget = target
-            prevSaved = saved
           }
           return true
         } catch (cause) {
@@ -722,9 +713,13 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
       if (!ok) return
       showToast(`'${to}' 칸으로 옮겼습니다.`)
       const { rereadMovedDoc } = await import('../services/docMoveReread')
-      const out = await rereadMovedDoc(latestRef.current ?? next, key)
-      if (!out || out.record === (latestRef.current ?? next)) return
-      if (await commit(out.record)) showToast(out.entered > 0 ? `옮긴 서류를 다시 읽어 회사 정보 ${out.entered}개를 채웠습니다.` : '옮긴 서류를 다시 읽었습니다 — 확인할 것이 있으면 맞춤 추천에 보여요.')
+      const start = latestRef.current ?? next
+      const out = await rereadMovedDoc(start, key)
+      if (!out || out.record === start) return
+      // D-1022 읽는 몇 초 사이 적은 메모 · 돈을 옛 기록으로 덮지 않는다 · 그 사이 다른 업체로 옮겼으면 이 화면에 넣지 않는다
+      const now = latestRef.current
+      if (now && now.id !== start.id) return
+      if (await commit(ontoNow(start, out.record, now ?? start))) showToast(out.entered > 0 ? `옮긴 서류를 다시 읽어 회사 정보 ${out.entered}개를 채웠습니다.` : '옮긴 서류를 다시 읽었습니다 — 확인할 것이 있으면 맞춤 추천에 보여요.')
     })
   }
 

@@ -404,6 +404,8 @@ export function AssistantPage() {
 
   const putConv = useCallback(
     (c: Conversation, persist = true) => {
+      // 다음 줄이 바로 이 대화에 이어 적어도 방금 것이 빠지지 않게(화면이 다시 그려지기 전에도 최신)
+      convsRef.current = [c, ...convsRef.current.filter((x) => x.id !== c.id)]
       setConvs((list) => [c, ...list.filter((x) => x.id !== c.id)].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)))
       if (persist) void saveConversation(ws, c).catch(() => showToast('대화를 저장하지 못했어요 — 이 화면에는 남아 있어요. 잠시 뒤 다시 말하면 함께 저장돼요.'))
     },
@@ -1006,7 +1008,7 @@ export function AssistantPage() {
       const explicit = explicitMemory(question)
       const found = [...split.memories, ...(explicit ? [{ text: explicit, ref: '' }] : [])]
       const fresh = freshMemories(found, memRef.current).slice(0, attach.length ? 5 : 3)
-      const mems: Memory[] = fresh.map((f) => ({
+      const tried: Memory[] = fresh.map((f) => ({
         id: `aim_${generateId()}`,
         text: f.text,
         clientId: res.idOf(f.ref) ?? conv.clientId ?? '',
@@ -1017,10 +1019,6 @@ export function AssistantPage() {
         createdAt: nowIso(),
         updatedAt: nowIso(),
       }))
-      if (mems.length) {
-        setMemories((list) => [...mems, ...list])
-        void Promise.allSettled(mems.map((m) => saveMemory(ws, m)))
-      }
       const botMsg: ChatMessage = {
         id: `m_${generateId()}`,
         role: 'assistant',
@@ -1030,7 +1028,6 @@ export function AssistantPage() {
         provider: res.run.provider,
         model: res.run.servedModel || res.run.model,
         ms: res.run.ms,
-        ...(mems.length ? { memoryIds: mems.map((m) => m.id) } : {}),
         note: sentLine(ctx.sent),
         // D-883 AI 는 OS 의 자료를 바꾸지 못한다 — '넣었습니다 · 옮겼습니다' 라고 답하면 화면이 한 줄을 붙인다(모듈이 한 일의 설명은 빼고)
         ...(!moduleResult && claimsAction(split.body) ? { claim: true as const } : {}),
@@ -1038,8 +1035,18 @@ export function AssistantPage() {
         ...(stepCards.length ? { doShown: stepCards.map((x) => x.say) } : {}),
         ...(stepTaps.length ? { doSteps: stepTaps } : {}),
       }
+      // 답부터 남긴다 — 기억을 저장하는 사이 창을 닫아도 답은 대화에 있다
       conv = withMessage(currentConv(conv.id) ?? conv, botMsg, nowIso())
       putConv(conv)
+      // D-1022 '기억했어요' 는 저장된 것만 — 못 저장한 기억을 했다고 하지 않는다
+      const kept = await Promise.allSettled(tried.map((m) => saveMemory(ws, m)))
+      const mems = tried.filter((_, i) => kept[i].status === 'fulfilled')
+      if (mems.length) setMemories((list) => [...mems, ...list])
+      if (mems.length) {
+        conv = replaceMessage(currentConv(conv.id) ?? conv, botMsg.id, { memoryIds: mems.map((m) => m.id) }, nowIso())
+        putConv(conv)
+      }
+      if (mems.length < tried.length) showToast(explicit ? '기억하지 못했어요 — 인터넷을 확인하고 다시 말해 주세요' : `이번 답에서 배운 것 ${tried.length - mems.length}개를 저장하지 못했어요`)
       if (doSay && doCard) {
         // 읽기만 하는 한 장 — AI 답 바로 아래에(규칙 계산 그대로 · 이어 묻는 말은 이 말을 이어받는다)
         // (방금 넣은 AI 답 바로 뒤 — 화면 상태가 아직 안 바뀌었으니 방금 만든 대화에 잇는다. 상태에서 다시 읽으면 AI 답이 빠진 옛 대화에 붙는다)
@@ -1171,11 +1178,16 @@ export function AssistantPage() {
     },
     openDoc: (msgId, index) => setPanel({ kind: 'doc', msgId, index }),
     undoMemory: (msgId, memoryId) => {
-      setMemories((list) => list.filter((m) => m.id !== memoryId))
-      void removeMemory(ws, memoryId).catch(() => undefined)
-      const m = findMsg(msgId)
-      if (m) putConv(replaceMessage(active, msgId, { memoryIds: (m.memoryIds ?? []).filter((x) => x !== memoryId) }, nowIso()))
-      showToast('기억에서 뺐어요')
+      // D-1022 저장된 곳에서 빠진 뒤에만 뺐다고 한다(못 뺐는데 뺐다고 하면 그 기억이 다음 답에도 계속 쓰인다)
+      void removeMemory(ws, memoryId).then(
+        () => {
+          setMemories((list) => list.filter((m) => m.id !== memoryId))
+          const m = findMsg(msgId)
+          if (m) putConv(replaceMessage(currentConv(active.id) ?? active, msgId, { memoryIds: (m.memoryIds ?? []).filter((x) => x !== memoryId) }, nowIso()))
+          showToast('기억에서 뺐어요')
+        },
+        () => showToast('기억에서 빼지 못했어요 — 잠시 뒤 다시 눌러 주세요'),
+      )
     },
     addTodo: (msgId, index) => {
       const m = findMsg(msgId)
@@ -1185,7 +1197,7 @@ export function AssistantPage() {
         try {
           const due = dueFromWhen(item.when, today)
           await createJournalEntry(ws, auth?.session?.user.id ?? null, { entryType: 'follow_up', entryDate: today, content: todoText(item), clientId: active.clientId || null, dueDate: due })
-          putConv(replaceMessage(active, msgId, { doneTodos: [...(m.doneTodos ?? []), index] }, nowIso()))
+          putConv(replaceMessage(currentConv(active.id) ?? active, msgId, { doneTodos: [...(m.doneTodos ?? []), index] }, nowIso()))
           showToast(due === today ? '오늘 할 일에 넣었어요' : `할 일에 넣었어요 · 기한 ${due.slice(5).replace('-', '/')}`)
           void listJournal(ws).then(setJournal).catch(() => undefined)
         } catch {
@@ -1199,7 +1211,7 @@ export function AssistantPage() {
       const m = findMsg(msgId)
       const i = (m?.doSteps ?? []).indexOf(say)
       if (!m || i < 0 || busy) return
-      const next = replaceMessage(active, msgId, { doDone: [...(m.doDone ?? []), i] }, nowIso())
+      const next = replaceMessage(currentConv(active.id) ?? active, msgId, { doDone: [...(m.doDone ?? []), i] }, nowIso())
       putConv(next)
       void send(say, [], next)
     },
@@ -1264,7 +1276,7 @@ export function AssistantPage() {
   const saveDoc = (body: string) => {
     if (panel?.kind !== 'doc' || !openDoc?.answer || !docItem) return
     const items = openDoc.answer.items.map((it) => (it === docItem ? { ...it, body } : it))
-    putConv(replaceMessage(active, openDoc.id, { answer: { ...openDoc.answer, items } }, nowIso()))
+    putConv(replaceMessage(currentConv(active.id) ?? active, openDoc.id, { answer: { ...openDoc.answer, items } }, nowIso()))
     showToast('문서를 고쳐 저장했어요')
   }
 
@@ -1931,11 +1943,18 @@ export function AssistantPage() {
                 if (!cur) return
                 const m = { ...cur, pinned, updatedAt: nowIso() }
                 setMemories((list) => list.map((x) => (x.id === id ? m : x)))
-                void saveMemory(ws, m).catch(() => undefined)
+                void saveMemory(ws, m).catch(() => {
+                  setMemories((list) => list.map((x) => (x.id === id ? cur : x)))
+                  showToast('저장하지 못했어요 — 잠시 뒤 다시 눌러 주세요')
+                })
               }}
               onRemove={(id) => {
+                const cur = memRef.current.find((m) => m.id === id)
                 setMemories((list) => list.filter((m) => m.id !== id))
-                void removeMemory(ws, id).catch(() => undefined)
+                void removeMemory(ws, id).catch(() => {
+                  if (cur) setMemories((list) => (list.some((m) => m.id === id) ? list : [cur, ...list]))
+                  showToast('기억을 지우지 못했어요 — 잠시 뒤 다시 눌러 주세요')
+                })
               }}
               onOpenSource={(cid) => {
                 if (!convsRef.current.some((c) => c.id === cid)) {

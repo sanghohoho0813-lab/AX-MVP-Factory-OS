@@ -5,6 +5,7 @@
  * 고객에게는 어떤 경로로도 노출되지 않는다(고객 투영 RPC 는 이 테이블을 읽지 않는다).
  */
 
+import { insertOnce, sameSig } from './insertOnce'
 import { getDataModeConfig } from '../data/dataMode'
 import { getSupabaseClient } from '../lib/supabase/client'
 import { nowIso, todayLocalDate } from '../lib/appClock'
@@ -278,13 +279,21 @@ export async function createJournalEntry(
     return entry
   }
   if (!workspaceId || !ownerId) throw new Error('로그인과 작업공간이 필요합니다.')
-  const { data, error } = await getSupabaseClient()
-    .from('ops_journal_entries')
-    .insert(toRow(entry, workspaceId, ownerId))
-    .select()
-    .single()
-  if (error) throw error
-  return fromRow(data as Record<string, unknown>)
+  return insertOnce({
+    sig: sameSig('journal', workspaceId, { ownerId, ...input, content }),
+    id: entry.id,
+    insert: async (id) => {
+      const { data, error } = await getSupabaseClient().from('ops_journal_entries').insert(toRow({ ...entry, id }, workspaceId, ownerId)).select().single()
+      if (error) throw error
+      return fromRow(data as Record<string, unknown>)
+    },
+    find: async (id) => {
+      const { data, error } = await getSupabaseClient().from('ops_journal_entries').select('*').eq('id', id).eq('workspace_id', workspaceId).maybeSingle()
+      if (error) throw error
+      return data ? fromRow(data as Record<string, unknown>) : null
+    },
+    same: (got) => got.content === entry.content && got.completed === entry.completed && got.dueDate === entry.dueDate && got.entryDate === entry.entryDate,
+  })
 }
 
 /**

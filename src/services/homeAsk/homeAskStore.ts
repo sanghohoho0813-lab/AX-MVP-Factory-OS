@@ -43,7 +43,7 @@ export interface HomeTurn {
   /** D-501 물어본 업체에 맞는 상황 예시(최대 3) — 누르면 그 업체 숫자로 모듈이 열린다 */
   plans?: PlanChip[]
   /** D-502 질문에서 읽은 업체 사정(상황 질문의 답 · 아직 업체에 없는 것만) — [업체에 기록] 한 번 */
-  talk?: { clientId: string; company: string; answers: TalkAnswer[]; numbers?: TalkNumber[]; changes?: string[]; next?: TalkNext; saved?: boolean }
+  talk?: { clientId: string; company: string; answers: TalkAnswer[]; numbers?: TalkNumber[]; changes?: string[]; next?: TalkNext; saved?: boolean; /** D-1022 들은 말을 업무 일기에 아직 못 남겼다 */ memoLeft?: boolean }
   /** D-638 AI 요청 번호 — 답을 기다리다 화면이 닫혀도 다시 열면 이 번호로 답을 받아 온다(두 번 세지 않음) */
   rid?: string
   /** D-638 다시 받아 오는 중 */
@@ -355,8 +355,8 @@ export function rateTurn(id: string, vote: { up: true } | { up: false; reason: D
 }
 
 /** D-502 말한 사정을 업체에 기록했다 */
-export function markTalkSaved(id: string): void {
-  commit((cur) => cur.map((t) => (t.id === id && t.talk ? { ...t, talk: { ...t.talk, saved: true } } : t)))
+export function markTalkSaved(id: string, memoLeft = false): void {
+  commit((cur) => cur.map((t) => (t.id === id && t.talk ? { ...t, talk: { ...t.talk, saved: true, memoLeft: memoLeft || undefined } } : t)))
 }
 
 /** D-899 그 줄의 '시킬 말' 을 길잡이로 읽어 본 결과(한 번만 읽는다 — 새로 고쳐도 다시 실행하지 않게 적어 둔다) */

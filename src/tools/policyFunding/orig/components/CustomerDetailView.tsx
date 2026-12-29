@@ -171,8 +171,10 @@ function CustomerEditor({
   const handleDelete = () => {
     const ok = window.confirm(`'${customer.companyName}' 상담 기록을 지울까요? (고객 관리 업체는 그대로 남습니다)`);
     if (!ok) return;
-    deleteCustomer(customer.id);
-    router.push("/dashboard");
+    void deleteCustomer(customer.id).then((done) => {
+      if (done) router.push("/dashboard");
+      else showNotice("지우지 못했습니다. 인터넷 연결을 확인하고 다시 눌러 주세요.");
+    });
   };
 
   return (

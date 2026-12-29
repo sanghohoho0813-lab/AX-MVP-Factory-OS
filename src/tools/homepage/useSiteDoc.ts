@@ -8,7 +8,7 @@
  * D-208 고침: 저장이 실패하면 5초 · 15초 · 30초 · 60초 뒤 다시 저장(그 사이 또 고치면 그것까지). 실패한 채 창을 닫으려 하면 묻는다.
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { listRows, saveRow } from '../../services/moduleData'
+import { listRows, saveRowChecked } from '../../services/moduleData'
 import { normalizeSiteDoc, type SiteDoc } from '../../services/siteBuilder'
 import { rowSubjectId, subjectRow } from '../../services/marketingTrial'
 
@@ -86,7 +86,7 @@ export function useSiteDoc(clientId: string | null, workspaceId: string | null):
     chain.current = chain.current.then(async () => {
       setSave('saving')
       try {
-        const row = await saveRow(workspaceId, SITE_MODULE, SITE_BUCKET, { id: rowId.current ?? undefined, ...subjectRow(clientId, { doc: d }) })
+        const row = await saveRowChecked(workspaceId, SITE_MODULE, SITE_BUCKET, { id: rowId.current ?? undefined, ...subjectRow(clientId, { doc: d }) })
         rowId.current = row.id
         retry.current.n = 0
         // 저장하는 동안 또 고쳤으면 기다리는 중으로 남긴다

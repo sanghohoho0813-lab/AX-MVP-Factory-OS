@@ -35,6 +35,8 @@ dist-ssr
 .monthlyfee-out
 .bank-out
 .monthnews-out
+.savesafe-out
+.savesafedb-out
 .progress-out
 .persistence-out
 .onboarding-out

@@ -20,7 +20,7 @@ import { useToast } from '../../components/ui/toastContext'
 import { allServiceMetas, isServiceStarted, normalizeServiceStatus } from '../../content/clientOpsCatalog'
 import { errorText } from '../../lib/errorText'
 import { withActivity } from '../../services/clientOpsActivity'
-import { listClients, saveClient } from '../../services/clientOpsService'
+import { listClients, editClient } from '../../services/clientOpsService'
 import {
   CASE_PART_KEYS,
   CASE_PART_LABEL,
@@ -165,10 +165,8 @@ export function useClientCase({
       if (busy) return
       setBusy(h.keys[0])
       try {
-        // 열어 둔 사이 다른 창 · 다른 사람이 이 업체를 고쳤을 수 있다 — 지금 판을 다시 읽고 그 위에 적는다
-        const fresh = (await listClients(ws).catch(() => null))?.find((c) => c.id === h.clientId) ?? clients?.find((c) => c.id === h.clientId)
-        if (!fresh) throw new Error('이 업체를 찾지 못했어요 — 고객 관리에서 확인해 주세요.')
-        const saved = await saveClient(withActivity(withCaseConsent(fresh, on, today), 'profile', on ? '사례 공개 허락받음 — 공개 글에 회사 이름을 써도 됨' : '사례 공개 허락 취소 — 공개 글에 회사 이름을 쓰지 않음'))
+        // 열어 둔 사이 다른 창 · 다른 사람이 이 업체를 고쳤을 수 있다 — 지금 판을 읽고 그 위에 적는다(못 읽으면 저장하지 않는다)
+        const saved = await editClient(ws, h.clientId, (fresh) => withActivity(withCaseConsent(fresh, on, today), 'profile', on ? '사례 공개 허락받음 — 공개 글에 회사 이름을 써도 됨' : '사례 공개 허락 취소 — 공개 글에 회사 이름을 쓰지 않음'))
         setClients((list) => (list ?? []).map((c) => (c.id === saved.id ? saved : c)))
         setAsking('')
         showToast(on ? `${saved.companyName} — 허락받은 날을 업체 기록에 남겼어요.` : `${saved.companyName} — 허락을 취소했어요.`)

@@ -126,12 +126,18 @@ export function updateCustomer(id: string, patch: Partial<Customer>): Customer |
 }
 
 /** 상담 기록만 지운다 — 고객 운영 업체는 그대로 남는다 */
-export function deleteCustomer(id: string): void {
-  cacheVal = cacheVal.filter((c) => c.id !== id)
+export async function deleteCustomer(id: string): Promise<boolean> {
   const rowId = rowIdOf.get(id)
+  try {
+    // D-1022 저장된 곳에서 지운 뒤에만 화면에서 뺀다(못 지웠는데 사라졌다가 새로 열면 다시 나타나던 것)
+    if (rowId) await deleteRow(workspace, MODULE, BUCKET, rowId)
+  } catch {
+    return false
+  }
+  cacheVal = cacheVal.filter((c) => c.id !== id)
   rowIdOf.delete(id)
-  if (rowId) void deleteRow(workspace, MODULE, BUCKET, rowId).catch(() => undefined)
   emit()
+  return true
 }
 
 // 진단 결과(input + result)를 고객 레코드로 변환 — 이 OS 에서는 고객 운영 업체를 골라야 한다

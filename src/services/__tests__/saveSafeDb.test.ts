@@ -1,0 +1,417 @@
+/**
+ * D-1022 저장한 것이 말없이 사라지지 않는다 — 진짜 저장 함수로(메모리 클라우드 · 다른 기기는 표를 바로 고친다).
+ *  P 업체 기록(잇달아 누름 · 늦은 저장 · 되돌리기 · 서류) · M 모듈 기록 · C 상품표 · F 돈 · 할 일 · 업체 한 벌 · K 컨설팅 프로젝트
+ */
+import { ctl, getSupabaseClient, tableOf } from './fakeSupabase'
+import { __forgetClientSnapshots, createClient, editClient, listClients, normalizeClientOps, saveClient, withDocument, withService } from '../clientOpsService'
+import { mergeClientEdits, mergeRow, ontoNow, undoEdits, undoLeft } from '../clientMerge'
+import { salesStageOf, withSalesStage } from '../salesPipeline'
+import { withContractPrep } from '../salesOffer'
+import { deleteRow, listRows, saveRow, saveRowChecked } from '../moduleData'
+import { saveCatalogItem } from '../catalogPrices'
+import { listExpenses, saveExpense } from '../finance/financeStore'
+import { createJournalEntry } from '../journalService'
+import { getProject, overStored, saveProject } from '../consultingStudioService'
+import type { ClientNote, ClientOpsRecord, DocumentKey } from '../../types/clientOps'
+
+let passed = 0
+let failed = 0
+function check(name: string, ok: boolean, detail?: unknown) {
+  if (ok) {
+    passed++
+    console.log(`PASS  ${name}`)
+  } else {
+    failed++
+    console.log(`FAIL  ${name}${detail === undefined ? '' : ' — ' + JSON.stringify(detail).slice(0, 500)}`)
+  }
+}
+type Obj = Record<string, unknown>
+const W = 'w1'
+const note = (id: string, text: string): ClientNote => ({ id, text, pinned: false, createdAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z' })
+const stored = (id: string): ClientOpsRecord => {
+  const r = tableOf('operations_clients').get(id)!
+  return normalizeClientOps({ ...(r.payload as Partial<ClientOpsRecord>), id, workspaceId: W, companyName: String(r.company_name), status: r.status as ClientOpsRecord['status'], updatedAt: String(r.updated_at) })
+}
+/** 다른 기기 — 이 창을 거치지 않고 표를 바로 고친다 */
+const phone = async (table: string, id: string, f: (p: Obj) => Obj) => {
+  const r = tableOf(table).get(id)!
+  await getSupabaseClient().from(table).update({ id, payload: f(structuredClone(r.payload as Obj)) }).eq('id', id)
+}
+const fresh = (name: string) => {
+  __forgetClientSnapshots()
+  return createClient(W, { companyName: name })
+}
+const REPORT = 'cretopReport' as DocumentKey
+const file = (fileName: string, storagePath: string) => ({ received: true, fileName, storagePath, issuedAt: '' })
+
+/* P — 업체 기록 */
+{
+  const v0 = await fresh('가')
+  const v1 = await saveClient({ ...v0, notes_list: [note('n1', '적은 메모')] })
+  await phone('operations_clients', v0.id, (p) => ({ ...p, contactPhone: '010-9999-0000' }))
+  await saveClient({ ...v1, industry: '금속' })
+  await saveClient(withDocument(v0, REPORT, file('a.pdf', 'w1/a.pdf')))
+  const d = stored(v0.id)
+  check('P1 다른 기기 고침이 끼어든 뒤 늦게 온 서류 저장 → 메모 · 연락처 · 업종 · 서류가 다 남는다', d.notes_list?.length === 1 && d.contactPhone === '010-9999-0000' && d.industry === '금속' && d.documents[REPORT]?.fileName === 'a.pdf', { n: d.notes_list?.length, p: d.contactPhone, i: d.industry })
+}
+{
+  const v0 = await fresh('나')
+  const v1 = await saveClient({ ...v0, notes_list: [note('n1', '적은 메모')] })
+  const v2 = await saveClient({ ...v1, contactName: '김' })
+  await saveClient({ ...v2, contactName: '' })
+  await saveClient(withDocument(v0, REPORT, file('a.pdf', 'w1/a.pdf')))
+  const d = stored(v0.id)
+  check('P2 적었다 지운 칸이 있어도 늦은 저장이 메모를 지우지 않는다', d.notes_list?.length === 1 && d.documents[REPORT]?.fileName === 'a.pdf', d.notes_list)
+}
+{
+  let v0 = await fresh('다')
+  v0 = await saveClient(withSalesStage(v0, 'closing'))
+  __forgetClientSnapshots()
+  v0 = (await listClients(W)).find((r) => r.id === v0.id)!
+  const a = withContractPrep(v0, 'A', true)
+  const b = withContractPrep(a, 'B', true)
+  const c = withContractPrep(b, 'B', false)
+  await Promise.all([a, b, c].map((r) => saveClient(r)))
+  const prep = JSON.stringify(stored(v0.id).sales?.contractPrep ?? null)
+  check('P3 계약 준비를 빠르게 켰다 끄면 끈 것이 남는다', prep === JSON.stringify(normalizeClientOps(c).sales?.contractPrep ?? null), prep)
+  const x = { ...stored(v0.id), notes_list: [note('n5', '잠깐')] }
+  const y = { ...x, notes_list: [] }
+  await Promise.all([x, y, { ...y, industry: '도매' }].map((r) => saveClient(r)))
+  check('P4 넣자마자 지운 메모가 되살아나지 않는다', (stored(v0.id).notes_list ?? []).length === 0 && stored(v0.id).industry === '도매', stored(v0.id).notes_list)
+}
+{
+  const v0 = await fresh('라')
+  await phone('operations_clients', v0.id, (p) => ({ ...p, contactPhone: '010-1212-3434' }))
+  const next = withSalesStage(v0, 'm1sched')
+  const saved = await saveClient(next)
+  const back = await editClient(W, v0.id, (now) => undoEdits(v0, normalizeClientOps(next), now))
+  check('P5 영업 단계 되돌리기는 단계만 — 저장할 때 합쳐진 다른 기기 연락처는 남는다', salesStageOf(saved) === 'm1sched' && salesStageOf(back) === salesStageOf(v0) && back.contactPhone === '010-1212-3434', { s: salesStageOf(back), p: back.contactPhone })
+  const later = { ...withSalesStage(back, 'm1done'), updatedAt: back.updatedAt }
+  check('P6 그 뒤 또 고친 칸은 되돌리지 않고 그렇다고 알린다', undoLeft(v0, normalizeClientOps(next), later).length > 0 && undoLeft(v0, normalizeClientOps(next), normalizeClientOps(next)).length === 0)
+}
+{
+  const start = await fresh('마')
+  const mine = withDocument(start, REPORT, { ...file('고객.pdf', 'w1/cust.pdf'), issuedAt: '2026-11-01' })
+  const theirs = withDocument(start, REPORT, file('내가 올림.pdf', 'w1/mine.pdf'))
+  const cell = ontoNow(start, mine, theirs).documents[REPORT]
+  check('P7 같은 칸에 서로 다른 파일 — 칸째로 한쪽(저쪽 발급일이 섞이지 않는다)', cell?.storagePath === 'w1/mine.pdf' && !cell.issuedAt, cell)
+  const c = mergeClientEdits(start, mine, theirs)
+  check('P8 그 칸은 겹친 것 하나로 센다', c.conflicts.length === 1 && c.conflicts[0].path.startsWith('documents.'), c.conflicts.map((x) => x.path))
+}
+
+/* M — 모듈 기록 */
+{
+  const M = 'employment'
+  const B = 'employees'
+  const base = { memo: '', rounds: [{ id: 'r1', paid: false }] }
+  await saveRow(W, M, B, { id: 'e1', data: base })
+  await listRows(W, M, B)
+  await phone('module_data', 'e1', () => ({ ...base, rounds: [{ id: 'r1', paid: true }] }))
+  await saveRowChecked(W, M, B, { id: 'e1', data: { ...base, memo: 'a' }, before: base })
+  await phone('module_data', 'e1', () => ({ memo: 'a', rounds: [{ id: 'r1', paid: false }] }))
+  const now = (await listRows(W, M, B)).find((r) => r.id === 'e1')!.data
+  await saveRowChecked(W, M, B, { id: 'e1', data: { ...now, memo: 'ab' }, before: now })
+  check('M1 휴대폰에서 취소한 수령 확인이 되살아나지 않는다', JSON.stringify(tableOf('module_data').get('e1')?.payload) === JSON.stringify({ memo: 'ab', rounds: [{ id: 'r1', paid: false }] }), tableOf('module_data').get('e1')?.payload)
+
+  await listRows(W, M, 'companies')
+  await getSupabaseClient().from('module_data').insert({ id: 'emp_co:c1', workspace_id: W, module_key: M, bucket: 'companies', client_id: 'c1', payload: { payday: 25, log: [{ id: 'n1', text: '휴대폰 기록' }] } })
+  const first = await saveRowChecked(W, M, 'companies', { id: 'emp_co:c1', clientId: 'c1', data: { fee: 10, log: [] } })
+  check('M2 처음 저장인데 다른 기기가 먼저 만든 줄이면 그 위에 합친다', first.data.payday === 25 && first.data.fee === 10 && (first.data.log as unknown[]).length === 1, first.data)
+  ctl.loseNext = 1
+  const lost = await saveRowChecked(W, M, 'companies', { id: 'emp_co:c2', clientId: 'c2', data: { fee: 5 } }).then(() => '', (e: { message?: string }) => String(e.message))
+  await saveRowChecked(W, M, 'companies', { id: 'emp_co:c2', clientId: 'c2', data: { fee: 5, payday: 10 } })
+  check('M3 답을 못 받은 첫 저장 뒤 다시 저장해도 그대로 들어간다', lost.includes('fetch') && JSON.stringify(tableOf('module_data').get('emp_co:c2')?.payload) === JSON.stringify({ fee: 5, payday: 10 }), tableOf('module_data').get('emp_co:c2')?.payload)
+  await deleteRow(W, M, 'companies', 'emp_co:c2')
+  await saveRowChecked(W, M, 'companies', { id: 'emp_co:c2', clientId: 'c2', data: { fee: 7 } })
+  check('M4 지운 뒤 같은 번호로 다시 만들면 새 내용만', JSON.stringify(tableOf('module_data').get('emp_co:c2')?.payload) === '{"fee":7}')
+  const dotted = mergeRow({ memos: { a: 1 } }, { memos: { 'x.y[0]': '내 것' } }, { memos: { a: 1, 'x.y[0]': '그쪽' } })
+  check('M5 이름에 점 · 괄호가 든 칸도 그 칸에', dotted.clash && (dotted.data.memos as Obj)['x.y[0]'] === '내 것' && Object.keys(dotted.data.memos as Obj).length === 1, dotted.data)
+}
+
+/* C — 상품표 */
+{
+  const same = (v: Obj) => v
+  await saveCatalogItem(W, 'prices', 'z', 1, same)
+  ctl.delay = 5
+  await Promise.all([saveCatalogItem(W, 'prices', 'A', 100, same), saveCatalogItem(W, 'prices', 'B', 200, same)])
+  ctl.delay = 0
+  const v = (tableOf('module_data').get('catalog_prices:w1')?.payload as Obj).value as Obj
+  check('C1 가격 둘을 잇달아 고쳐도 둘 다 남는다', v.A === 100 && v.B === 200 && v.z === 1, v)
+}
+
+/* F — 한 벌 */
+{
+  const inp = { date: '2026-12-29', name: '커피', category: 'etc', amount: 5000, currency: 'KRW', payMethod: 'corp_card', memo: '', clientId: '' } as unknown as Parameters<typeof saveExpense>[1]
+  ctl.loseNext = 2
+  const told = await saveExpense(W, inp).then(() => '', (e: { message?: string }) => String(e.message))
+  await saveExpense(W, inp)
+  check('F1 답을 못 받고 다시 누르면 한 줄', told.includes('fetch') && (await listExpenses(W)).length === 1)
+  ctl.loseNext = 2
+  await saveExpense(W, { ...inp, name: '택시' }).catch(() => null)
+  const taxi = (await listExpenses(W)).find((e) => e.name === '택시')!
+  await saveExpense(W, { ...taxi, amount: 9000, memo: '고침' })
+  await saveExpense(W, { ...inp, name: '택시' })
+  const rides = (await listExpenses(W)).filter((e) => e.name === '택시').map((e) => e.amount).sort()
+  check('F2 목록에서 고친 돈을 같은 이름의 새 돈이 덮지 않는다', JSON.stringify(rides) === '[5000,9000]', rides)
+
+  const todo = { entryType: 'follow_up', entryDate: '2026-12-29', content: '가 업체 전화', clientId: 'c1', dueDate: '2026-12-30' } as unknown as Parameters<typeof createJournalEntry>[2]
+  ctl.loseNext = 2
+  await createJournalEntry(W, 'u1', todo).catch(() => null)
+  const table = tableOf('ops_journal_entries')
+  const row = [...table.values()][0]
+  await getSupabaseClient().from('ops_journal_entries').update({ id: row.id, completed: true, status: 'done' }).eq('id', row.id)
+  const again = await createJournalEntry(W, 'u1', todo)
+  check('F3 이미 끝낸 할 일을 새 할 일이라고 돌려주지 않는다', !again.completed && again.id !== row.id && table.size === 2, again)
+
+  ctl.loseNext = 2
+  await createClient(W, { companyName: '한' }, (m) => ({ ...m, notes: '첫 번째' })).catch(() => null)
+  const other = await createClient(W, { companyName: '한' }, (m) => ({ ...m, notes: '이름만 같은 다른 곳' }))
+  check('F4 이름만 같은 다른 업체를 앞 업체라고 돌려주지 않는다', other.notes === '이름만 같은 다른 곳', other.notes)
+  ctl.loseNext = 2
+  const make = () => createClient(W, { companyName: '두' }, (m) => ({ ...m, notes_list: [note(`n_${Math.random()}`, '옮긴 메모')] }))
+  await make().catch(() => null)
+  const two = await make()
+  check('F5 새로 지은 번호가 달라도 같은 업체면 한 벌', [...tableOf('operations_clients').values()].filter((r) => r.company_name === '두').length === 1 && two.companyName === '두')
+}
+
+/* K — 컨설팅 프로젝트 */
+{
+  const T = tableOf('consulting_projects')
+  T.set('p1', { id: 'p1', workspace_id: W, client_id: 'c1', title: 't', status: 'active', current_stage: 'S1', payload: {}, created_at: 'a', updated_at: '2026-01-01' })
+  type P = NonNullable<Awaited<ReturnType<typeof getProject>>>
+  const withNote = (p: P, s: string, text: string): P => {
+    const x = structuredClone(p) as unknown as { stages: Record<string, { note?: string }> }
+    x.stages[s].note = text
+    return x as unknown as P
+  }
+  const noteOf = (p: P, s: string) => (p as unknown as { stages: Record<string, { note?: string }> }).stages[s].note
+  const p = (await getProject(W, 'p1'))!
+  T.set('p1', { ...T.get('p1')!, payload: withNote(p, 'S1', '휴대폰 긴 글') as unknown as Obj, updated_at: '2026-01-02' })
+  const lost: string[] = []
+  const saved = await saveProject(withNote(p, 'S1', '이 화면 글'), (t) => void lost.push(...t))
+  check('K1 같은 칸이면 이 화면 글로 저장하고 그쪽 글을 돌려준다', noteOf(saved, 'S1') === '이 화면 글' && lost.includes('휴대폰 긴 글'), lost)
+  const held = (await getProject(W, 'p1'))!
+  T.set('p1', { ...T.get('p1')!, payload: withNote(held, 'S2', '휴대폰 S2') as unknown as Obj, updated_at: '2026-01-03' })
+  await getProject(W, 'p1')
+  const s2 = await saveProject(withNote(held, 'S3', '이 화면 S3'))
+  check('K2 다른 화면이 새로 읽은 뒤에도 옛 판에서 고친 것만 얹는다', noteOf(s2, 'S2') === '휴대폰 S2' && noteOf(s2, 'S3') === '이 화면 S3', { s2: noteOf(s2, 'S2') })
+}
+
+/* Q — 두 번째 독립 검토에서 재현된 것: 앞 저장이 끝나기 전에 이어 누른 고침 */
+{
+  const st = (r: ClientOpsRecord) => r.services.policyFund?.status
+  for (const [a, b, c] of [['in_progress', 'done', 'in_progress'], ['in_progress', 'waiting_client', 'in_progress'], ['not_started', 'in_progress', 'not_started']] as const) {
+    let v0 = await fresh('잘못 누름')
+    await saveClient(withService(v0, 'policyFund', { status: a }))
+    v0 = (await listClients(W)).find((r) => r.id === v0.id)!
+    const x = withService(v0, 'policyFund', { status: b })
+    const y = withService(x, 'policyFund', { status: c })
+    const [, last] = await Promise.all([saveClient(x), saveClient(y)])
+    const d = stored(v0.id)
+    check(`Q1 업무 ${a} → ${b} → 바로 ${c} — 마지막에 누른 것이 남는다`, st(d) === c && st(last) === c && !d.services.policyFund?.completedAt, { s: st(d), c: d.services.policyFund?.completedAt })
+  }
+  const kinds: [string, (r: ClientOpsRecord) => ClientOpsRecord, (r: ClientOpsRecord) => ClientOpsRecord][] = [
+    ['영업 단계', (r) => withSalesStage(r, 'closing'), (r) => withSalesStage(r, 'm1done')],
+    ['서류 받음', (r) => withDocument(r, REPORT, { received: true }), (r) => withDocument(r, REPORT, { received: false })],
+  ]
+  for (const [name, one, back] of kinds) {
+    let v0 = await fresh('되돌림')
+    await saveClient(withSalesStage(v0, 'm1done'))
+    v0 = (await listClients(W)).find((r) => r.id === v0.id)!
+    const x = one(v0)
+    const y = back(x)
+    await Promise.all([saveClient(x), saveClient(y)])
+    const d = stored(v0.id)
+    check(`Q2 ${name} — 누르자마자 되돌린 것이 남는다`, salesStageOf(d) === 'm1done' && !d.documents[REPORT]?.received, { s: salesStageOf(d) })
+  }
+  // 표시가 끊긴 기록(칸을 새로 만들어 넘기는 곳)도
+  let v0 = await fresh('표시 없음')
+  await saveClient(withService(v0, 'policyFund', { status: 'in_progress' }))
+  v0 = (await listClients(W)).find((r) => r.id === v0.id)!
+  const x = withService(v0, 'policyFund', { status: 'done' })
+  const y = JSON.parse(JSON.stringify(withService(x, 'policyFund', { status: 'in_progress' }))) as ClientOpsRecord
+  await Promise.all([saveClient(x), saveClient(y)])
+  check('Q3 표시가 끊긴 기록도 활동 기록으로 알아본다', st(stored(v0.id)) === 'in_progress', st(stored(v0.id)))
+}
+{
+  const v1 = await saveClient(withSalesStage(await fresh('휴대폰 끼어듦'), 'm1sched'))
+  await phone('operations_clients', v1.id, (p) => ({ ...p, contactPhone: '010-9999-0000' }))
+  const x = withService(v1, 'policyFund', { status: 'in_progress' })
+  const y = withService(x, 'venture', { status: 'done' })
+  const [, last] = await Promise.all([saveClient(x), saveClient(y)])
+  const d = stored(v1.id)
+  check('Q4 잇달아 둘을 고쳐도 그 사이 휴대폰에서 고친 연락처가 남는다', d.contactPhone === '010-9999-0000' && last.contactPhone === '010-9999-0000' && d.services.policyFund?.status === 'in_progress' && d.services.venture?.status === 'done', { p: d.contactPhone })
+}
+{
+  // 앞 저장이 실패했으면 다음 저장이 그 고침까지
+  const v1 = await saveClient(withSalesStage(await fresh('앞 저장 실패'), 'm1sched'))
+  const x = { ...v1, industry: '금속' }
+  ctl.failNext = 1
+  await saveClient(x).catch(() => undefined)
+  await saveClient({ ...x, contactName: '김' })
+  const d = stored(v1.id)
+  check('Q5 앞 저장이 실패했으면 다음 저장이 그 고침까지 싣는다', d.industry === '금속' && d.contactName === '김', { i: d.industry, c: d.contactName })
+  // 그 뒤 고친 것을 예전 기록 그대로 되돌리기 · 같은 기록 두 번 저장
+  const before = { ...stored(v1.id) }
+  const b1 = await saveClient(before)
+  const c1 = await saveClient({ ...before, contactName: '박' })
+  await saveClient(before)
+  check('Q6 앞에 넘긴 기록을 그대로 다시 넘기면 그때로 되돌린다', stored(v1.id).contactName === '김', { b: b1.contactName, c: c1.contactName, d: stored(v1.id).contactName })
+  const two = { ...stored(v1.id), contactName: '최' }
+  await Promise.all([saveClient(two), saveClient(two)])
+  check('Q7 같은 것을 두 번 눌러도 그대로', stored(v1.id).contactName === '최')
+}
+{
+  tableOf('module_data').clear()
+  await listRows(W, 'homepage', 'sites')
+  const doc = (ids: string[]) => ({ doc: { title: '첫 제목', blocks: ids.map((id) => ({ id, t: id })) } })
+  const made = await saveRowChecked(W, 'homepage', 'sites', { data: doc(['b1', 'b2', 'b3']) })
+  const r = await saveRowChecked(W, 'homepage', 'sites', { id: made.id, data: doc(['b3', 'b1']) })
+  const ids = ((r.data.doc as { blocks: { id: string }[] }).blocks ?? []).map((b) => b.id).join('')
+  check('Q8 새로 만든 줄에서 지운 칸이 되살아나지 않는다 · 덮인 내용 보관 0', ids === 'b3b1' && tableOf('module_data').size === 1, { ids, n: tableOf('module_data').size })
+  // 답을 못 받은 첫 저장 뒤 지우고 다시 저장
+  ctl.loseNext = 1
+  const log = (ids2: string[], fee: number) => ({ log: ids2.map((id) => ({ id })), fee })
+  await saveRowChecked(W, 'employment', 'companies', { id: 'emp_co:c9', clientId: 'c9', data: log(['a', 'b'], 5) }).catch(() => undefined)
+  const again = await saveRowChecked(W, 'employment', 'companies', { id: 'emp_co:c9', clientId: 'c9', data: log(['a'], 7) })
+  check('Q9 답을 못 받은 첫 저장 뒤 지운 줄 — 되살아나지 않는다 · 다른 기기 알림 0', (again.data.log as unknown[]).length === 1 && again.data.fee === 7 && tableOf('module_data').size === 2, again.data)
+  // 고쳐 저장도 — 답을 못 받았으면 내 것으로 알아본다
+  ctl.loseNext = 1
+  await saveRowChecked(W, 'employment', 'companies', { id: 'emp_co:c9', clientId: 'c9', data: log(['a', 'c'], 7) }).catch(() => undefined)
+  const third = await saveRowChecked(W, 'employment', 'companies', { id: 'emp_co:c9', clientId: 'c9', data: log(['a'], 9) })
+  check('Q10 답을 못 받은 고침도 — 보관 · 알림 없이 이어 고친다', (third.data.log as unknown[]).length === 1 && third.data.fee === 9 && tableOf('module_data').size === 2, { d: third.data, n: tableOf('module_data').size })
+}
+{
+  tableOf('consulting_projects').set('q1', { id: 'q1', workspace_id: W, client_id: 'c1', title: 't', status: 'active', current_stage: 'S1', payload: {}, created_at: 'a', updated_at: '2026-01-01' })
+  const p = (await getProject(W, 'q1'))!
+  const k = Object.keys(p.factsheet)[0]
+  const set = (x: typeof p, patch: Obj, at: string): typeof p => ({ ...x, factsheet: { ...x.factsheet, [k]: { ...x.factsheet[k], ...patch, updatedAt: at } } })
+  const lost: string[] = []
+  const a = set(p, { value: '12명' }, '2026-12-29T01:00:00.000Z')
+  const b = set(a, { value: '15명', source: '4대보험 명부' }, '2026-12-29T01:00:01.200Z')
+  await Promise.all([saveProject(a, (t) => void lost.push(...t)), saveProject(b, (t) => void lost.push(...t))])
+  const f = (await getProject(W, 'q1'))!.factsheet[k]
+  check('Q11 컨설팅 프로젝트 — 겹친 내 저장을 다른 기기 글로 알리지 않는다', lost.length === 0 && f.value === '15명' && f.source === '4대보험 명부', { lost, f })
+  const mine = (await getProject(W, 'q1'))!
+  await phone('consulting_projects', 'q1', (x) => {
+    const fs = (x.factsheet ?? {}) as Record<string, Obj>
+    return { ...x, factsheet: { ...fs, [k]: { ...fs[k], source: '휴대폰에서 고친 출처', updatedAt: '2026-12-29T02:00:00.000Z' } } }
+  })
+  await saveProject(set(mine, { value: '20명' }, '2026-12-29T02:00:05.000Z'), (t) => void lost.push(...t))
+  const g = (await getProject(W, 'q1'))!.factsheet[k]
+  check('Q12 다른 칸만 고쳤으면 알리지 않는다(저장한 때는 글이 아니다) · 둘 다 남는다', lost.length === 0 && g.value === '20명' && g.source === '휴대폰에서 고친 출처', { lost, g })
+}
+
+/* R — 세 번째 독립 검토에서 재현된 것: 휴대폰 고침이 합쳐진 뒤 · 답을 못 받은 뒤 */
+{
+  const phoneRec = async (id: string, f: (r: ClientOpsRecord) => ClientOpsRecord) => {
+    const { id: _i, workspaceId: _w, companyName: _c, updatedAt: _u, status, ...payload } = f(stored(id))
+    await getSupabaseClient().from('operations_clients').update({ id, payload, status } as Obj).eq('id', id)
+  }
+  // 휴대폰 고침(활동 기록이 남는다)이 합쳐진 뒤 — 그때 읽은 기록으로 늦게 끝난 서류 올리기
+  const v1 = await saveClient({ ...(await fresh('휴대폰 뒤 늦은 저장')), industry: '제조' })
+  await phoneRec(v1.id, (r) => withService(r, 'venture', { status: 'in_progress' }))
+  const v2 = await saveClient({ ...v1, contactName: '김' })
+  await saveClient({ ...v2, notes_list: [note('m', '올리는 사이 적은 메모')], industry: '건설' })
+  await saveClient(withDocument(v2, REPORT, file('a.pdf', 'x')))
+  let d = stored(v1.id)
+  check('R1 휴대폰 고침이 합쳐진 뒤에도 — 늦게 끝난 저장이 그 사이 적은 메모 · 업종을 지우지 않는다', d.notes_list.length === 1 && d.industry === '건설' && d.documents[REPORT]?.fileName === 'a.pdf' && d.services.venture?.status === 'in_progress', { n: d.notes_list.length, i: d.industry })
+  await saveClient(withSalesStage(v2, 'm1done'))
+  d = stored(v1.id)
+  check('R2 예전 기록으로 영업 단계를 옮겨도', d.notes_list.length === 1 && salesStageOf(d) === 'm1done' && d.industry === '건설', { n: d.notes_list.length, s: salesStageOf(d) })
+
+  // editClient 뒤 같은 기록을 그대로 한 번 더 넘김
+  const e1 = await saveClient({ ...(await fresh('같은 기록 다시')), industry: '제조' })
+  const X = { ...e1, contactName: '김' }
+  await saveClient(X)
+  await editClient(W, e1.id, (r) => ({ ...r, nextAction: '2차 미팅', nextActionDueDate: '2027-01-05' }))
+  await saveClient(X)
+  check('R3 그 사이 다른 창이 잡은 약속을 되돌리지 않는다', stored(e1.id).contactName === '김' && String(tableOf('operations_clients').get(e1.id)!.next_action) === '2차 미팅', tableOf('operations_clients').get(e1.id)!.next_action)
+
+  // 업체 화면 — 글자마다 저장(앞 저장이 도는 사이 친 글자는 이어서 · 화면이 하는 그대로)
+  const t1 = await saveClient({ ...(await fresh('글자마다 저장')), industry: '제조' })
+  await phone('operations_clients', t1.id, (p) => ({ ...p, contactPhone: '010-1111-1111' }))
+  let screen = t1
+  let latest = t1
+  let loop: Promise<void> | null = null
+  const commit = (next: ClientOpsRecord) => {
+    latest = next
+    screen = next
+    loop ??= (async () => {
+      await Promise.resolve()
+      for (;;) {
+        const target = latest
+        const saved = await saveClient(target)
+        if (latest === target) {
+          latest = saved
+          screen = saved
+          break
+        }
+      }
+      loop = null
+    })()
+  }
+  ctl.delay = 12
+  for (const word of ['간', '간판', '간판 제', '간판 제작', '간판 제작업']) {
+    commit({ ...screen, businessItem: word })
+    await new Promise((r) => setTimeout(r, 21))
+  }
+  while (loop) await loop
+  ctl.delay = 0
+  d = stored(t1.id)
+  check('R4 글자마다 저장하는 동안에도 휴대폰에서 고친 연락처가 남는다', d.contactPhone === '010-1111-1111' && d.businessItem === '간판 제작업', { p: d.contactPhone, b: d.businessItem })
+
+  // 답을 못 받은 저장 — 서버에는 들어갔다
+  const st = () => stored(a0.id).services.policyFund?.status
+  const a0 = await saveClient(withService(await fresh('답 못 받음'), 'policyFund', { status: 'in_progress' }))
+  const x = withService(a0, 'policyFund', { status: 'done' })
+  ctl.loseNext = 1
+  await saveClient(x).catch(() => undefined)
+  const wasDone = st()
+  await saveClient(withService(x, 'policyFund', { status: 'in_progress' }))
+  check('R5 답을 못 받은 뒤 되돌린 것이 남는다', wasDone === 'done' && st() === 'in_progress', { wasDone, now: st() })
+  const typed = { ...stored(a0.id), industry: '제조' }
+  ctl.loseNext = 1
+  await saveClient(typed).catch(() => undefined)
+  const more = await saveClient({ ...typed, industry: '제조업' }).catch((e: Error) => e.message)
+  check('R6 답을 못 받은 뒤 같은 칸을 이어 적어도 내게 묻지 않는다', typeof more !== 'string' && stored(a0.id).industry === '제조업', more)
+}
+{
+  tableOf('module_data').clear()
+  const log = (ids: string[], fee: number) => ({ log: ids.map((id) => ({ id })), fee })
+  const at = { id: 'emp_co:r7', clientId: 'r7' }
+  const row = await saveRowChecked(W, 'employment', 'companies', { ...at, data: log(['a', 'b'], 1) })
+  ctl.loseNext = 1
+  await saveRowChecked(W, 'employment', 'companies', { ...at, data: log(['a', 'b', 'c'], 2), before: row.data }).catch(() => undefined)
+  ctl.failNext = 1
+  await saveRowChecked(W, 'employment', 'companies', { ...at, data: log(['a', 'b'], 3), before: row.data }).catch(() => undefined)
+  const r = await saveRowChecked(W, 'employment', 'companies', { ...at, data: log(['a'], 4), before: row.data })
+  check('R7 답 못 받음 → 끊김 → 저장 — 지운 줄이 되살아나지 않는다 · 보관 0', (r.data.log as unknown[]).length === 1 && tableOf('module_data').size === 1, { d: r.data, n: tableOf('module_data').size })
+}
+{
+  const put = (id: string) => tableOf('consulting_projects').set(id, { id, workspace_id: W, client_id: `c${id}`, title: id, status: 'active', current_stage: 'S1', payload: {}, created_at: 'a', updated_at: '2026-01-01' })
+  type P = NonNullable<Awaited<ReturnType<typeof getProject>>>
+  const text = (p: P, s: 'S1' | 'S2', note2: string): P => ({ ...p, stages: { ...p.stages, [s]: { ...p.stages[s], note: note2 } } })
+  put('r8')
+  const p = (await getProject(W, 'r8'))!
+  const lost: string[] = []
+  const x = text(p, 'S1', '첫 글')
+  ctl.delay = 20
+  const first = saveProject(x, (t) => void lost.push(...t)).catch(() => 'lost')
+  await new Promise((r) => setTimeout(r, 30))
+  ctl.loseNext = 1
+  const answer = await first
+  ctl.delay = 0
+  await saveProject(text(x, 'S1', '첫 글 이어서'), (t) => void lost.push(...t))
+  check('R8 프로젝트 — 답을 못 받은 내 글을 다른 기기 글로 알리지 않는다', answer === 'lost' && lost.length === 0 && (await getProject(W, 'r8'))!.stages.S1.note === '첫 글 이어서', { answer, lost })
+  put('r9')
+  const q = (await getProject(W, 'r9'))!
+  await phone('consulting_projects', 'r9', (o) => ({ ...o, stages: text(q, 'S2', '휴대폰에서 적은 글').stages }))
+  const one = text(q, 'S1', 'A')
+  const saved = await saveProject(one)
+  const over = overStored(one, text(one, 'S2', '여기 글'), saved)
+  check('R9 저장하는 사이 같은 칸을 적었으면 — 덮이는 휴대폰 글을 알려 준다', over.project.stages.S2.note === '여기 글' && over.theirs.join() === '휴대폰에서 적은 글', over.theirs)
+}
+
+console.log(`\n${passed} passed, ${failed} failed`)
+if (failed) process.exit(1)

@@ -6,10 +6,33 @@
  */
 import { generateId } from '../../storage/localStore'
 import { nowIso } from '../../lib/appClock'
-import { deleteRow, listRows, saveRow } from '../moduleData'
+import { insertOnce, sameContent, sameSig } from '../insertOnce'
+import { deleteRow, listRows, readRow, saveRow } from '../moduleData'
 import { DEFAULT_SETTINGS, normalizeExpense, normalizeIncome, normalizeSettings, normalizeSubscription, type Expense, type FinanceSettings, type Income, type Subscription } from './financeCore'
 
 const MODULE = 'finance'
+
+/** 저장 — 새로 적는 것은 답을 못 받고 다시 눌러도 한 줄(D-1022 insertOnce) · 있던 줄 고치기는 그 번호 그대로 */
+async function putNew<T extends { id: string; clientId?: string }>(bucket: string, workspaceId: string | null, input: { id?: string }, clean: T): Promise<T> {
+  const put = async (id: string): Promise<T> => {
+    const { id: _i, ...data } = clean
+    void _i
+    await saveRow(workspaceId, MODULE, bucket, { id, clientId: clean.clientId || undefined, data: data as unknown as Record<string, unknown> })
+    return { ...clean, id }
+  }
+  if (input.id) return put(input.id)
+  return insertOnce({
+    sig: sameSig(bucket, workspaceId, input),
+    id: clean.id,
+    insert: put,
+    // 이미 들어간 줄이면 다시 쓰지 않는다 — 그 뒤 고친 금액을 덮지 않게
+    find: async (id) => {
+      const row = await readRow(workspaceId, MODULE, bucket, id)
+      return row ? ({ ...(row.data as unknown as T), id } as T) : null
+    },
+    same: (got) => sameContent(got, clean),
+  })
+}
 
 export async function listSubscriptions(workspaceId: string | null): Promise<Subscription[]> {
   const rows = await listRows(workspaceId, MODULE, 'subscriptions')
@@ -17,15 +40,12 @@ export async function listSubscriptions(workspaceId: string | null): Promise<Sub
 }
 
 export async function saveSubscription(workspaceId: string | null, input: Omit<Subscription, 'id' | 'createdAt' | 'updatedAt'> & { id?: string; createdAt?: string }): Promise<Subscription> {
-  const id = input.id ?? `sub_${generateId()}`
+  const newId = input.id ?? `sub_${generateId()}`
   const now = nowIso()
-  const clean = normalizeSubscription({ ...input, createdAt: input.createdAt ?? now, updatedAt: now }, id, now)
+  const clean = normalizeSubscription({ ...input, createdAt: input.createdAt ?? now, updatedAt: now }, newId, now)
   if (!clean) throw new Error('이름을 적어 주세요.')
   if (!(clean.amount > 0)) throw new Error('금액을 적어 주세요.')
-  const { id: _i, ...data } = clean
-  void _i
-  await saveRow(workspaceId, MODULE, 'subscriptions', { id, data: data as unknown as Record<string, unknown> })
-  return clean
+  return putNew('subscriptions', workspaceId, input, clean)
 }
 
 export async function removeSubscription(workspaceId: string | null, id: string): Promise<void> {
@@ -41,14 +61,11 @@ export async function listExpenses(workspaceId: string | null): Promise<Expense[
 }
 
 export async function saveExpense(workspaceId: string | null, input: Omit<Expense, 'id' | 'createdAt' | 'updatedAt'> & { id?: string; createdAt?: string }): Promise<Expense> {
-  const id = input.id ?? `exp_${generateId()}`
+  const newId = input.id ?? `exp_${generateId()}`
   const now = nowIso()
-  const clean = normalizeExpense({ ...input, createdAt: input.createdAt ?? now, updatedAt: now }, id, now)
+  const clean = normalizeExpense({ ...input, createdAt: input.createdAt ?? now, updatedAt: now }, newId, now)
   if (!clean) throw new Error('금액과 날짜를 확인해 주세요.')
-  const { id: _i, ...data } = clean
-  void _i
-  await saveRow(workspaceId, MODULE, 'expenses', { id, clientId: clean.clientId || undefined, data: data as unknown as Record<string, unknown> })
-  return clean
+  return putNew('expenses', workspaceId, input, clean)
 }
 
 export async function removeExpense(workspaceId: string | null, id: string): Promise<void> {
@@ -65,14 +82,11 @@ export async function listIncomes(workspaceId: string | null): Promise<Income[]>
 }
 
 export async function saveIncome(workspaceId: string | null, input: Omit<Income, 'id' | 'createdAt' | 'updatedAt'> & { id?: string; createdAt?: string }): Promise<Income> {
-  const id = input.id ?? `inc_${generateId()}`
+  const newId = input.id ?? `inc_${generateId()}`
   const now = nowIso()
-  const clean = normalizeIncome({ ...input, createdAt: input.createdAt ?? now, updatedAt: now }, id, now)
+  const clean = normalizeIncome({ ...input, createdAt: input.createdAt ?? now, updatedAt: now }, newId, now)
   if (!clean) throw new Error('금액과 날짜를 확인해 주세요.')
-  const { id: _i, ...data } = clean
-  void _i
-  await saveRow(workspaceId, MODULE, 'incomes', { id, clientId: clean.clientId || undefined, data: data as unknown as Record<string, unknown> })
-  return clean
+  return putNew('incomes', workspaceId, input, clean)
 }
 
 export async function removeIncome(workspaceId: string | null, id: string): Promise<void> {

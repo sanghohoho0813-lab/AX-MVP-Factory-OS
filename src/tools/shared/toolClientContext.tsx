@@ -97,7 +97,11 @@ function FrameInner({ workspaceId, children, bare }: { workspaceId: string | nul
 
   const loadClients = useCallback(() => {
     if (!cache.current) {
-      cache.current = listClients(workspaceId).catch(() => [] as ClientOpsRecord[])
+      // D-1022 못 읽은 것을 '업체 없음' 으로 기억하지 않는다 — 다음에 부를 때 다시 읽는다
+      cache.current = listClients(workspaceId).catch(() => {
+        cache.current = null
+        return [] as ClientOpsRecord[]
+      })
     }
     return cache.current
   }, [workspaceId])
@@ -192,7 +196,10 @@ export function ToolClientScope({ workspaceId, client, children }: { workspaceId
     cache.current = null
   }, [workspaceId])
   const loadClients = useCallback(() => {
-    if (!cache.current) cache.current = listClients(workspaceId).catch(() => [] as ClientOpsRecord[])
+    cache.current ??= listClients(workspaceId).catch(() => {
+      cache.current = null
+      return [] as ClientOpsRecord[]
+    })
     return cache.current
   }, [workspaceId])
   const replaceClient = useCallback((record: ClientOpsRecord) => {

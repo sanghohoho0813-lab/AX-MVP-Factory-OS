@@ -13,6 +13,7 @@
  *   S8 글자마다 저장(업체 상세) — 합쳐 저장한 뒤 이어 친 글자: 그대로 보내면 내 앞 글자가 '겹친 칸' 으로 잘못 잡힘(재현) → 화면처럼 얹어 보내면 겹침 0
  *   S9 SYNC-6 저장 끝 소식(saved) — 줄 선 저장이 끝난 뒤 한 번만 · 마지막 판 · 합쳐 저장도 마지막에 합친 판 · 막히면 없음 → 고른 뒤 고른 판 · 실패(RLS)면 없음
  *   S10 D-1007 약속 결과 — 읽고 쓰는 사이 다른 기기가 고치면 다시 읽어 저장 · 되돌려도 남이 고친 번호는 남음 · 앞 저장이 도는 중이어도 안 사라짐 · 두 기기 동시 = 한 곳만 · 팀장 토큰 막힘
+ *   S11 D-1022 같은 창에서 늦게 온 저장(서류 읽기) — 그 사이 적은 메모 · 돈이 안 사라짐 · 옛 기록 그대로는 되돌리기 · 같은 칸은 나중 것 · 바로 지운 줄은 안 되살아남
  *   U  화면(진짜 앱 · 대표 로그인 · 업체 상세 › 업체 정보 수정): 다른 기기가 담당자를 고친 사이 휴대폰 번호 입력 → '합쳐서 저장' 한 줄 · DB 둘 다 · 화면 담당자도 새 값
  *      → 같은 칸(담당자)을 다르게 → 화면 아래 고르기 판(겹친 칸 · 두 값) · DB 그대로 → [내가 고친 것으로 저장] → DB · 화면 내 값 · 판 닫힘 · 390 넘침 0
  *   U7 SYNC-6 업체 상세 오른쪽에서 업체명을 고치면 왼쪽 업체 목록도 바로 새 이름(예전: 다른 업체로 옮길 때까지 옛 이름)
@@ -367,6 +368,30 @@ try {
     news.A.length = 0
     const rs = await Promise.all([1, 2, 3].map((n) => tryErr(A.saveClient({ ...a, notes: `연달아 ${n}` }))))
     check('S6 같은 기기에서 기다리지 않고 세 번 → 막힘 0 · 마지막(3) · 합치기 소식 0', rs.every((x) => x.ok) && dbOf(ID).notes === '연달아 3' && !news.A.includes('conflict'), { notes: dbOf(ID).notes, errs: rs.filter((x) => !x.ok).map((x) => x.e?.message), news: news.A })
+  }
+
+  // S11 D-1022 같은 창에서 늦게 온 저장 — 서류를 다시 읽는 몇 초 사이 적은 메모 · 돈이 사라지지 않는다
+  {
+    const v0 = await fresh(A, ID)
+    news.A.length = 0
+    // 서류를 읽는 동안(v0 을 들고 있음) 화면에서 메모와 받을 돈을 적었다
+    const v1 = await A.saveClient({ ...v0, notes: '읽는 사이 적은 메모', fees: [...v0.fees, { id: 'late_fee', label: '착수금', amount: 1_000_000, dueDate: '2027-01-10', receivedAt: null, note: '', serviceKey: null }] })
+    const late = await tryErr(A.saveClient({ ...v0, corporateNumber: '110111-7654321', establishedAt: '2019-05-02' }))
+    const now = await fresh(B, ID)
+    check('S11 늦게 온 저장(서류 읽기) → 그 사이 적은 메모 · 받을 돈 그대로 · 읽은 번호도 들어감 · 고르기 판 0', late.ok && now.notes === '읽는 사이 적은 메모' && now.fees.some((f) => f.id === 'late_fee') && now.corporateNumber === '110111-7654321' && !news.A.includes('conflict'), { ok: late.ok, notes: now.notes, fees: now.fees.map((f) => f.id), corp: now.corporateNumber })
+    // 되돌리기 — 옛 기록을 그대로 다시 저장하면 그 판으로
+    const back = await A.saveClient(v1)
+    check('S11b 옛 기록 그대로 저장(되돌리기)은 그 판으로', back.notes === '읽는 사이 적은 메모' && back.corporateNumber === v0.corporateNumber, { corp: back.corporateNumber })
+    // 같은 칸을 늦게 온 저장이 또 고쳤으면 나중에 누른 쪽
+    const w0 = await fresh(A, ID)
+    await A.saveClient({ ...w0, notes: '먼저' })
+    const w2 = await A.saveClient({ ...w0, notes: '나중', companyPhone: '02-555-0101' })
+    check('S11c 같은 칸이면 나중에 누른 저장', w2.notes === '나중' && w2.companyPhone === '02-555-0101', { notes: w2.notes })
+    // 이어 친 저장 — 앞 저장을 담고 있으면 지운 것도 그대로
+    const x0 = await fresh(A, ID)
+    const x1 = { ...x0, notes_list: [{ id: 'fast', text: '바로 지울 메모', createdAt: '2026-12-29T00:00:00.000Z' }, ...x0.notes_list], activity: [{ id: 'act_fast1', at: '2026-12-29T00:00:00.000Z', kind: 'note', text: '메모', serviceKey: null }, ...x0.activity] }
+    const [, y2] = await Promise.all([A.saveClient(x1), A.saveClient({ ...x1, notes_list: x0.notes_list, activity: [{ id: 'act_fast2', at: '2026-12-29T00:00:01.000Z', kind: 'note', text: '메모 지움', serviceKey: null }, ...x1.activity] })])
+    check('S11d 답을 기다리지 않고 바로 지운 메모는 되살아나지 않는다', !y2.notes_list.some((n) => n.id === 'fast') && y2.activity.some((x) => x.id === 'act_fast2'), y2.notes_list.map((n) => n.id))
   }
 
   // S7 다른 작업공간 사람(팀장)

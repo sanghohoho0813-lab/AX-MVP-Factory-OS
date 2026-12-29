@@ -577,7 +577,7 @@ export function helpResult(basic: boolean, sampleClient = ''): CommandResult {
   const groups = SAY_GROUPS.filter((g) => !(basic && g.pro) && !(!basic && g.basicOnly))
   const name = sampleClient.replace(/\(주\)|㈜|주식회사/g, '').trim()
   const withClient = name ? CLIENT_SAYS.filter((c) => !(basic && c.pro)).map((c) => c.say(name)) : []
-  const says = [...groups.flatMap((g) => g.says.slice(0, 2)), ...withClient].slice(0, 38)
+  const says = [...groups.flatMap((g) => g.says.slice(0, 2)), ...withClient].slice(0, 40)
   return {
     kind: 'help',
     ok: true,
