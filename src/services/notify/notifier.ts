@@ -9,6 +9,8 @@ import { nowDate, todayLocalDate } from '../../lib/appClock'
 import { notifyPermission, readNotifyPref } from '../../lib/notifyPref'
 import { listJournal } from '../journalService'
 import { listClients } from '../clientOpsService'
+import type { InvoiceSettings } from '../finance/financeCore'
+import { loadSettings } from '../finance/financeStore'
 import { briefResult, wrapResult } from '../command/askCommand'
 import { briefInputOf } from '../command/briefInput'
 import type { JournalEntry } from '../../types/bridge'
@@ -72,6 +74,8 @@ export function startNotifier(opts: NotifierOptions): () => void {
   /** 업무 일기를 읽었나 — 못 읽었으면 '다시 연락' 을 세지 않는다(어제 통화한 곳이 아침 한 장에 들어가지 않게) */
   let journalRead = false
   let records: ClientOpsRecord[] = []
+  /** D-1033 세금계산서 챙기기를 켠 작업공간만 — 아침 한 장에 건수 */
+  let invoice: InvoiceSettings | undefined
   let loaded = 0
   let loading: Promise<void> | null = null
   let ticking = false
@@ -79,12 +83,13 @@ export function startNotifier(opts: NotifierOptions): () => void {
   const load = (): Promise<void> => {
     if (loading) return loading
     loading = (async () => {
-      const [j, c] = await Promise.all([listJournal(opts.workspaceId).catch(() => null), listClients(opts.workspaceId).catch(() => null)])
+      const [j, c, s] = await Promise.all([listJournal(opts.workspaceId).catch(() => null), listClients(opts.workspaceId).catch(() => null), loadSettings(opts.workspaceId).catch(() => null)])
       if (j) {
         entries = j
         journalRead = true
       }
       if (c) records = c
+      if (s) invoice = s.invoice
       loaded = Date.now()
     })().finally(() => {
       loading = null
@@ -106,7 +111,7 @@ export function startNotifier(opts: NotifierOptions): () => void {
       if (notifyPermission() !== 'granted') return
       let brief: { title: string; quiet: boolean } | null = null
       try {
-        const r = briefResult(briefInputOf(today, entries, records, records, journalRead ? entries : null))
+        const r = briefResult(briefInputOf(today, entries, records, records, journalRead ? entries : null, invoice))
         brief = { title: r.title, quiet: r.rows.length === 0 }
       } catch {
         brief = null

@@ -314,7 +314,8 @@ export async function runCommand(plan: CommandPlan, env: RunEnv): Promise<Comman
       const [{ briefResult }, { briefInputOf }] = await Promise.all([import('./askCommand'), import('./briefInput')])
       const read = await env.loadJournal().catch(() => null)
       const entries = read ?? []
-      const brief = briefInputOf(env.today, entries, env.records ?? [], env.clients, env.blind ? null : read)
+      const invoice = env.records?.length ? await import('../finance/financeStore').then((m) => m.loadSettings(env.workspaceId)).then((x) => x.invoice).catch(() => undefined) : undefined
+      const brief = briefInputOf(env.today, entries, env.records ?? [], env.clients, env.blind ? null : read, invoice)
       if (plan.wrap) {
         // D-866 하루 마무리 — 오늘 한 것은 한 일 돌아보기(D-801 · weekSection)와 같은 줄에서 끝낸 할 일 · 남긴 기록만(아직 안 끝낸 할 일은 '남은 것' 쪽)
         const [{ wrapResult }, { weekSection }] = await Promise.all([import('./askCommand'), import('../assistant/turn')])

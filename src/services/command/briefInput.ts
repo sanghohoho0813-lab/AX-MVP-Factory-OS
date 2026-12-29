@@ -6,10 +6,12 @@ import type { JournalEntry } from '../../types/bridge'
 import type { ClientOpsRecord } from '../../types/clientOps'
 import { NOTICE_KIND_WORD, outboundNotices } from '../outbound'
 import { moneyPlanOf } from '../feeStatus'
+import type { InvoiceSettings } from '../finance/financeCore'
+import { invoiceRows, invoiceSoon, invoiceSummary } from '../taxInvoice'
 import type { BriefInput } from './askCommand'
 import { goalDoneText, goalsOf } from '../goalProgress'
 
-export function briefInputOf(today: string, entries: readonly JournalEntry[], records: readonly ClientOpsRecord[], clients: BriefInput['clients'] = records, /** D-1026 업무 일기를 못 읽었거나 남의 화면이면 null — '다시 연락' 을 세지 않는다 */ journal: readonly JournalEntry[] | null = entries): BriefInput {
+export function briefInputOf(today: string, entries: readonly JournalEntry[], records: readonly ClientOpsRecord[], clients: BriefInput['clients'] = records, /** D-1026 업무 일기를 못 읽었거나 남의 화면이면 null — '다시 연락' 을 세지 않는다 */ journal: readonly JournalEntry[] | null = entries, /** D-1033 세금계산서 설정(켠 작업공간만 센다 · 못 읽었으면 비운다) */ invoice?: InvoiceSettings): BriefInput {
   const live = records.filter((r) => !r.archivedAt)
   const late = live.map((r) => ({ name: r.companyName, overdue: moneyPlanOf(r, today).overdue })).filter((x) => x.overdue > 0).sort((a, b) => b.overdue - a.overdue)
   // D-911 맡긴 일(D-909) — 다 된 것은 아침 한 장에도(같은 goalsOf)
@@ -23,6 +25,8 @@ export function briefInputOf(today: string, entries: readonly JournalEntry[], re
   const t1 = new Date(`${today}T00:00:00Z`)
   t1.setUTCDate(t1.getUTCDate() + 1)
   const birthdaysTomorrow = bornOn(t1.toISOString().slice(5, 10))
+  // D-1033 기한이 닷새 안이거나 지난 세금계산서 — 오늘 화면 칩과 같은 함수
+  const bills = invoice ? invoiceSummary(invoiceSoon(invoiceRows(records, invoice, today), today)) : null
   return {
     today,
     entries,
@@ -30,6 +34,7 @@ export function briefInputOf(today: string, entries: readonly JournalEntry[], re
     notices: outboundNotices(records, today, '', records, journal),
     kindWord: NOTICE_KIND_WORD,
     overdue: { count: late.length, sum: late.reduce((s, x) => s + x.overdue, 0), first: late[0]?.name ?? '' },
+    ...(bills && bills.count > 0 ? { invoices: bills } : {}),
     ...(birthdays.length ? { birthdays } : {}),
     ...(birthdaysTomorrow.length ? { birthdaysTomorrow } : {}),
     ...(goals.length ? { goals: { open: goals.length, done: doneGoals.length, firstDone: doneGoals[0] ? `${doneGoals[0].record?.companyName ?? ''} ${goalDoneText(doneGoals[0].goal)}` : '' } } : {}),

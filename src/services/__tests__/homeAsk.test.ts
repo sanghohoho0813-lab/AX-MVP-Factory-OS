@@ -7111,6 +7111,21 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
 }
 
 
+// ---------------------------------------------------------------- D-1033 아침 한 장에 세금계산서 기한
+{
+  const fee = (id: string, receivedAt: string, extra: Record<string, unknown> = {}) => ({ id, label: '착수금', amount: 3_000_000, dueDate: '', receivedAt, serviceKey: null, conditionKind: null, ...extra })
+  const recs = [normalizeClientOps({ id: 'i1', companyName: '한솔테크(주)', status: 'active', fees: [fee('a', '2026-12-05'), fee('b', '2026-12-08', { invoiceAt: '2026-12-09' })] } as unknown as Parameters<typeof normalizeClientOps>[0])]
+  const on = { on: true, from: '2026-12', vat: 'included' } as unknown as Parameters<typeof briefInputOf>[5]
+  const at = (today: string, set = on) => briefResult(briefInputOf(today, [], recs, recs, null, set))
+  const near = at('2027-01-08')
+  const bad: string[] = []
+  if (!(near.title === '오늘 — 세금계산서 1건' && near.rows.some((r) => r.label === '세금계산서 발행 1건' && r.value === '1/11까지') && near.links?.some((l) => l.path === '/money?invoice=1'))) bad.push(`기한 앞 → ${near.title} ${JSON.stringify(near.rows)}`)
+  if (!/기한 지남/.test(at('2027-01-13').rows.find((r) => r.label.startsWith('세금계산서'))?.value ?? '')) bad.push('기한 지남')
+  if (at('2026-12-20').rows.some((r) => r.label.startsWith('세금계산서'))) bad.push('아직 먼 기한에도 줄')
+  if (at('2027-01-08', null as never).rows.some((r) => r.label.startsWith('세금계산서')) || at('2027-01-08', { on: false } as never).rows.some((r) => r.label.startsWith('세금계산서'))) bad.push('안 켰는데 줄')
+  check('D-1033 아침 한 장 — 기한이 닷새 안이거나 지난 세금계산서만 · 켠 곳만 · 머리 글은 건수만(업체 이름 0)', bad.length === 0, bad)
+}
+
 // ---------------------------------------------------------------- D-965 아침 한 장에 오늘 생일인 대표님
 {
   const T = '2026-12-15'

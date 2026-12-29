@@ -36,7 +36,7 @@ import { Button } from '../components/ui/Button'
 import { PageHeader } from '../components/ui/PageHeader'
 import { ScheduleTabs } from '../components/journal/ScheduleTabs'
 import { CalendarQuickSheet, HolidayImportSheet, type QuickTodoInput } from '../components/journal/CalendarQuickSheet'
-import { addDays, addDaysOff, dateLabel, daysOffByDate, listDaysOff, missingPublicHolidays, monthWorkdays, prevWorkday, removeDayOff, type DayOff, type DayOffKind } from '../services/daysOff'
+import { addDays, addDaysOff, dateLabel, daysOffByDate, listDaysOff, missingPublicHolidays, holidayYearToAdd, monthWorkdays, prevWorkday, removeDayOff, type DayOff, type DayOffKind } from '../services/daysOff'
 import { readRaw, writeRaw } from '../storage/localStore'
 import { HintTip } from '../components/ui/fold'
 import { hintFor } from '../content/sectionHints'
@@ -165,7 +165,8 @@ function CalendarContent({ workspaceId, userId }: { workspaceId: string | null; 
   // D-646 AI 도우미에 보낼 자료는 단추를 눌렀을 때 만든다(그 묶음도 그때 받는다)
   const assistBuild = useCallback(async () => (await import('../services/aiAssist/builders')).calendarBundle({ today, events: buildAllSchedule(records, today), journal, clients: records, daysOff }), [today, records, journal, daysOff])
   const workdays = useMemo(() => monthWorkdays(ym[0], ym[1], offSet), [ym, offSet])
-  const missingHolidays = useMemo(() => missingPublicHolidays(ym[0], daysOff), [ym, daysOff])
+  const holidayYear = holidayYearToAdd(ym[0], ym[1], today, daysOff)
+  const missingHolidays = useMemo(() => missingPublicHolidays(holidayYear, daysOff), [holidayYear, daysOff])
   const pickedOff = picked ? (offMap.get(picked) ?? []) : []
 
   const activeClients = useMemo(
@@ -781,7 +782,7 @@ function CalendarContent({ workspaceId, userId }: { workspaceId: string | null; 
                 </div>
                 {missingHolidays.length > 0 && (
                   <button type="button" onClick={() => setHolidayImport(true)} data-testid="holiday-import-open" data-guide="fn-calendar-holiday" className="tap t-sub inline-flex min-h-10 items-center gap-1 self-start rounded-(--radius-control) px-1 font-semibold text-brand-700 hover:underline">
-                    {ym[0]}년 공휴일 넣기 ({missingHolidays.length}일)
+                    {holidayYear}년 공휴일 넣기 ({missingHolidays.length}일)
                     <ChevronRight aria-hidden="true" className="size-4" />
                   </button>
                 )}
@@ -981,7 +982,7 @@ function CalendarContent({ workspaceId, userId }: { workspaceId: string | null; 
           onClose={() => setQuick(null)}
         />
       )}
-      {holidayImport && <HolidayImportSheet year={ym[0]} items={missingHolidays} onSave={saveDaysOff} onClose={() => setHolidayImport(false)} />}
+      {holidayImport && <HolidayImportSheet year={holidayYear} items={missingHolidays} onSave={saveDaysOff} onClose={() => setHolidayImport(false)} />}
 
       {todoPick && (
         <TodoActionSheet

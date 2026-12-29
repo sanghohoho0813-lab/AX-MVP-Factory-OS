@@ -336,7 +336,7 @@ function docsNotices(record: ClientOpsRecord, today: string, sender: string, ski
  *  - 조건을 채운 지 90일이 넘으면 여기 말고 수금 탭에서(오래된 기록이 매일 쌓이지 않게 — 입금 안내와 같은 날 수)
  *  - 저절로 채워지는 정책자금 조건(실제 입금 · 사람이 적은 날 없음)은 아직 띄우지 않는다
  */
-function claimNotice(record: ClientOpsRecord, fee: ClientOpsRecord['fees'][number], today: string, sender: string, bank = ''): OutboundNotice | null {
+function claimNotice(record: ClientOpsRecord, fee: ClientOpsRecord['fees'][number], today: string, sender: string, bank = ''): FeeNotice | null {
   // D-991 사람이 채운 날이 없으면 정책자금 실제 입금으로 채워진 날(입금일 — 모르면 '' 라 안 띄움)
   const metAt = fee.conditionMetAt || autoMetOn(fee.conditionKind, record.fundingApplications)
   if (fee.receivedAt || DAY.test(fee.dueDate ?? '') || !isConditional(fee) || !DAY.test(metAt)) return null
@@ -372,7 +372,57 @@ function claimNotice(record: ClientOpsRecord, fee: ClientOpsRecord['fees'][numbe
     // 지난 돈(2) 다음 · 오늘 돈(4)과 같은 자리 — 받을 때가 된 돈
     rank: 4,
     kindWord: '청구 안내',
+    part: {
+      name: `${label}${money}`,
+      amount,
+      say: again ? `${friendlyDate(sentAt as string)} 청구드렸으나 아직 확인되지 않았습니다` : `${partWhy(fee, label, why)} 청구드립니다`,
+      when: again ? `청구한 지 ${daysBetween(sentAt as string, today)}일` : '청구할 때',
+    },
   }
+}
+
+/** D-1033 받을 돈 안내 하나 — 같은 업체에 둘이 넘으면 한 통으로 묶을 때 쓸 조각을 같이 들고 다닌다(화면 · 저장에는 안 나간다) */
+type FeeNotice = OutboundNotice & { part: { /** '잔금 200만원' */ name: string; amount: number | null; /** 고객 글의 한 줄 */ say: string; /** 우리 화면의 때 — '예정일 3일 지남' */ when: string } }
+
+/** 묶은 글에서는 어느 일의 돈인지도 — '맡겨 주신 일' 이 두 줄이면 고객이 가르지 못한다(이름에 이미 있으면 그대로) */
+function partWhy(fee: ClientOpsRecord['fees'][number], label: string, why: string): string {
+  const work = fee.conditionKind === 'project_done' && fee.serviceKey ? serviceCallName(fee.serviceKey) : ''
+  return work && !label.includes(work) ? `맡겨 주신 ${work} 일을 마무리해` : why.replace(/\s*말씀드린$/, '')
+}
+
+/**
+ * D-1033 같은 업체에 받을 돈 안내가 둘 넘으면 한 통으로 — 계약금은 지났고 잔금은 오늘이면 카톡이 두 통 나갔다.
+ * 돈마다 한 줄 · 금액을 다 알면 합계 · [보냈어요] 는 그 돈 모두에(되돌리기도 한 번에). 하나뿐이면 예전 글 그대로.
+ */
+function oneFeeLetter(record: ClientOpsRecord, list: readonly FeeNotice[], sender: string, bank: string): OutboundNotice[] {
+  const plain = (n: FeeNotice): OutboundNotice => {
+    const { part: _part, ...rest } = n
+    void _part
+    return rest
+  }
+  if (list.length < 2) return list.map(plain)
+  const sorted = [...list].sort((a, b) => a.rank - b.rank)
+  const first = sorted[0]
+  const ids = sorted.flatMap((n) => (n.mark.type === 'notice' ? [n.mark.id] : []))
+  const total = sorted.every((n) => n.part.amount !== null) ? sorted.reduce((sum, n) => sum + (n.part.amount ?? 0), 0) : null
+  const claims = sorted.every((n) => n.kindWord)
+  return [
+    {
+      ...plain(first),
+      title: `받을 돈 ${sorted.length}건${total ? ` ${wonShortText(total)}` : ''} · ${first.part.when}`,
+      text: [
+        greet(record, sender),
+        `입금 부탁드릴 것이 ${sorted.length}건 있어 한 번에 안내드립니다.`,
+        ...sorted.map((n) => `- ${n.part.name}: ${n.part.say}`),
+        ...(total ? [`모두 ${wonShortText(total)}입니다.`] : []),
+        ...accountLine(bank),
+        '혹시 이미 보내셨다면 알려 주세요. 바로 확인해 보겠습니다.',
+        '감사합니다.',
+      ].join('\n'),
+      mark: { type: 'notice', id: ids[0], more: { ids: ids.slice(1), resend: [], close: [] } },
+      kindWord: claims ? '청구 안내' : undefined,
+    },
+  ]
 }
 
 /** D-994 업무를 끝낸 지 며칠 안에 완료 안내를 띄울까 */
@@ -490,10 +540,11 @@ function replyNotice(record: ClientOpsRecord, today: string, sender: string): Ou
   }
 }
 
-function feeNotices(record: ClientOpsRecord, today: string, sender: string, bank: string): OutboundNotice[] {
-  const out: OutboundNotice[] = []
+function feeNotices(record: ClientOpsRecord, today: string, sender: string, bank: string, skip?: ReadonlySet<string>): OutboundNotice[] {
+  const out: FeeNotice[] = []
   const funding = fundingFactsOf(record.fundingApplications)
   for (const fee of record.fees ?? []) {
+    if (skip?.has(`fee:${fee.id}`)) continue
     const claim = claimNotice(record, fee, today, sender, bank)
     if (claim) {
       out.push(claim)
@@ -520,6 +571,8 @@ function feeNotices(record: ClientOpsRecord, today: string, sender: string, bank
     const dayText = friendlyDate(fee.dueDate)
     let title: string
     let ask: string
+    const when = state === 'overdue' ? `예정일 ${-left}일 지남` : left === 0 ? '오늘 입금 예정' : `${left === 1 ? '내일' : `${left}일 뒤`} 입금 예정`
+    const say = state === 'overdue' ? `${dayText} 입금 예정이었으나 아직 확인되지 않았습니다` : left === 0 ? `오늘 ${dayText} 입금 예정입니다` : `입금 예정일은 ${dayText}입니다`
     if (state === 'overdue') {
       title = `${label}${money} · 예정일 ${-left}일 지남`
       ask = `${dayText} 입금 예정이었던 ${label}${money} 건이 아직 확인되지 않아 연락드립니다. 혹시 이미 보내셨다면 알려 주세요. 바로 확인해 보겠습니다.`
@@ -541,9 +594,10 @@ function feeNotices(record: ClientOpsRecord, today: string, sender: string, bank
       mark: { type: 'notice', id },
       // 지난 돈(2) → 오늘(4) → 곧(5) · 지난 돈은 오래 지난 것이 위
       rank: state === 'overdue' ? 2 - Math.min(-left, 99) / 100 : left === 0 ? 4 : 5,
+      part: { name: `${label}${money}`, amount, say, when },
     })
   }
-  return out
+  return oneFeeLetter(record, out, sender, bank)
 }
 
 /* ------------------------------------------------------------------ */
@@ -632,7 +686,7 @@ export function outboundNotices(clients: readonly ClientOpsRecord[], today: stri
       for (const id of start.reqs) gotReqs.add(id)
     }
     const docs = docsNotices(c, today, sender, gotReqs)
-    out.push(...got, ...docs, ...feeNotices(c, today, sender, bank).filter((n) => n.mark.type !== 'notice' || !start?.fees.has(n.mark.id)))
+    out.push(...got, ...docs, ...feeNotices(c, today, sender, bank, start?.fees))
     const done = doneNotice(c, today, sender)
     if (done) out.push(done)
     // D-997 서류를 다시 부탁하거나 받았다고 알리는 날이면 회신 부탁은 그 글에 맡긴다

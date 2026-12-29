@@ -131,6 +131,15 @@ export function missingPublicHolidays(year: number, existing: readonly DayOff[])
   return (KR_PUBLIC_HOLIDAYS[year] ?? []).filter((h) => !have.has(h.date))
 }
 
+/**
+ * D-1034 '○년 공휴일 넣기' 가 권할 해 — 보통은 보고 있는 달력의 해. 올해 12월을 보고 있으면 다음 해가 먼저다
+ * (연말에 1월 일정을 잡는데 지난 열두 달 치를 넣으라고 권했다). 다음 해를 다 넣었으면 보고 있는 해로.
+ */
+export function holidayYearToAdd(viewYear: number, viewMonth: number, today: string, existing: readonly DayOff[]): number {
+  const yearEnd = viewMonth === 12 && today.startsWith(`${viewYear}-12`)
+  return yearEnd && missingPublicHolidays(viewYear + 1, existing).length > 0 ? viewYear + 1 : viewYear
+}
+
 /* ---------------- 저장 ---------------- */
 
 export async function listDaysOff(workspaceId: string | null): Promise<DayOff[]> {

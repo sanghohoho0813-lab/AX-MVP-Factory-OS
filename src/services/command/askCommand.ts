@@ -631,6 +631,8 @@ export interface BriefInput {
   kindWord: Readonly<Record<string, string>>
   /** 받을 날이 지난 돈 — 업체 수 · 합계 · 가장 큰 곳 이름 */
   overdue: { count: number; sum: number; first: string }
+  /** D-1033 기한이 닷새 안이거나 지난 세금계산서 — 건수 · '1/11까지' */
+  invoices?: { count: number; when: string; late: number }
   /** D-911 맡긴 일(D-909) — 아직 안 끝낸 수 · 다 된 수 · 다 된 첫 줄 */
   goals?: { open: number; done: number; firstDone: string }
   /** D-965 오늘 생일인 대표님 — 업체 이름만(대표 이름 · 나이는 싣지 않는다) */
@@ -658,6 +660,8 @@ export function briefResult(inp: BriefInput): CommandResult {
   if (meets.length) rows.push({ label: `업체 약속 ${meets.length}건`, value: `${meets[0].companyName} · ${meets[0].nextAction}${meets.length > 1 ? ` 외 ${meets.length - 1}건` : ''}` })
   if (inp.notices.length) rows.push({ label: `보낼 안내 ${inp.notices.length}건`, value: `${inp.notices[0].companyName} · ${inp.kindWord[inp.notices[0].kind] ?? '안내'}${inp.notices.length > 1 ? ` 외 ${inp.notices.length - 1}건` : ''}` })
   if (inp.overdue.count) rows.push({ label: `받을 날 지난 돈 ${inp.overdue.count}곳`, value: `${won(inp.overdue.sum)}${inp.overdue.first ? ` — ${inp.overdue.first}${inp.overdue.count > 1 ? ' 등' : ''}` : ''}` })
+  // D-1033 세금계산서는 늦으면 되돌릴 수 없는 일 — 아침 한 장에도
+  if (inp.invoices) rows.push({ label: `세금계산서 발행 ${inp.invoices.count}건`, value: inp.invoices.when, strong: inp.invoices.late > 0 })
   // D-965 오늘 생일인 대표님 — 회사 정보 '대표 생년월일' 칸의 달 · 날만(이번 달 생일 목록 D-874 와 같은 칸)
   const bd = inp.birthdays ?? []
   if (bd.length) rows.push({ label: `오늘 생일 ${bd.length}분`, value: `${bd[0]} 대표님${bd.length > 1 ? ` 외 ${bd.length - 1}분` : ''} — 축하 한마디 어때요` })
@@ -669,6 +673,7 @@ export function briefResult(inp: BriefInput): CommandResult {
     meets.length ? `약속 ${meets.length}건` : '',
     inp.notices.length ? `보낼 안내 ${inp.notices.length}건` : '',
     inp.overdue.count ? `받을 날 지난 돈 ${inp.overdue.count}곳` : '',
+    inp.invoices ? `세금계산서 ${inp.invoices.count}건` : '',
     inp.goals?.done ? `맡긴 일 다 됨 ${inp.goals.done}개` : '',
     bd.length ? `대표님 생일 ${bd.length}분` : '',
   ].filter(Boolean)
@@ -683,6 +688,7 @@ export function briefResult(inp: BriefInput): CommandResult {
     links: [
       { label: '일정에서 보기', path: '/ops/calendar' },
       ...(inp.notices.length ? [{ label: '보낼 안내 판 열기', path: '/?notices=1' }] : []),
+      ...(inp.invoices ? [{ label: '세금계산서 보기', path: '/money?invoice=1' }] : []),
       ...(inp.overdue.count ? [{ label: '매출 · 비용 열기', path: '/money' }] : []),
     ],
     aiText: '',

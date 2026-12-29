@@ -111,7 +111,7 @@ import { buildClientSchedule } from '../clientOpsSchedule'
 import { agendaWhen, buildAgenda } from '../upcomingAgenda'
 import { withToolDeadlineDone } from '../toolResultGroups'
 import { localDateOf } from '../../lib/appClock'
-import { KR_PUBLIC_HOLIDAYS, addDaysOff, daysOffByDate, listDaysOff, missingPublicHolidays, monthWorkdays, prevWorkday, rangeDates, removeDayOff, toDayOff, weekdayOf } from '../daysOff'
+import { KR_PUBLIC_HOLIDAYS, addDaysOff, daysOffByDate, listDaysOff, missingPublicHolidays, holidayYearToAdd, monthWorkdays, prevWorkday, rangeDates, removeDayOff, toDayOff, weekdayOf } from '../daysOff'
 import { repeatDates } from '../repeatDates'
 import { feeStateOf, fundingFactsOf, moneyPlanOf, isWaiting } from '../feeStatus'
 import { planLines, recommendedMethod, withContractPlan } from '../contractPlan'
@@ -2197,6 +2197,8 @@ check('묶음 표시: 메뉴에 없는 주소는 없음', screenGroupForPath('/z
   const existing = [{ id: '1', date: '2026-10-03', name: '개천절', kind: 'holiday' as const }]
   const miss = missingPublicHolidays(2026, existing)
   check('공휴일 넣기: 이미 있는 날은 빼고 보여 준다 · 모르는 해는 0', miss.length === KR_PUBLIC_HOLIDAYS[2026].length - 1 && !miss.some((h) => h.date === '2026-10-03') && missingPublicHolidays(2031, []).length === 0)
+  const y27 = KR_PUBLIC_HOLIDAYS[2027].map((h, i) => ({ id: `y${i}`, ...h }))
+  check('D-1034 12월에는 다음 해 공휴일부터 권한다 · 다른 달 · 지난 해 달력 · 다음 해를 다 넣었으면 보는 해', holidayYearToAdd(2026, 12, '2026-12-30', []) === 2027 && holidayYearToAdd(2026, 11, '2026-12-30', []) === 2026 && holidayYearToAdd(2026, 12, '2026-11-02', []) === 2026 && holidayYearToAdd(2026, 12, '2026-12-30', y27) === 2026 && holidayYearToAdd(2027, 1, '2027-01-04', []) === 2027)
   check('날짜별 묶기', daysOffByDate([...existing, { id: '2', date: '2026-10-03', name: '회사 휴무', kind: 'company' }]).get('2026-10-03')?.length === 2)
   // 저장(로컬) — 같은 날 같은 이름은 두 번 안 들어감 · 지우기
   const ws = 'ws-dayoff-test'

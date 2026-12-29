@@ -258,6 +258,25 @@ await loadCustomServicesIntoCatalog(null)
   check('S14 "○○ 계약 첫 안내 문구 보여 줘" → 같은 글 한 장 · 계약금 안내를 달라고 해도 그 글', ask?.kind === 'client' && ask.ask?.kinds.join() === 'start' && card.texts?.[0].body === text && clientTextResult({ kind: 'text', kinds: ['fee'], heard: '', clientId: 's1' } as never, signed, of(signed), NOTICE_KIND_WORD, TODAY).texts?.[0].body === text, { ask, card: card.title })
   check('S15 AI 로 가는 자료에 계좌 · 글이 없다', !JSON.stringify(noticeSection([signed], TODAY, []) ?? {}).includes('110-123') && !JSON.stringify(noticeSection([signed], TODAY, []) ?? {}).includes('함께하게') && card.aiText === '')
   const claim = withFee(withService(signed, SERVICES.find((x) => x.label === '벤처인증 대행')!.key, { status: 'done' }), signed.fees.find((f) => f.label === '벤처인증 대행 잔금')!.id, { conditionMetAt: TODAY })
+  /* D-1033 같은 업체에 받을 돈 안내가 둘 넘으면 한 통으로 */
+  {
+    const [v, j] = ['벤처인증 대행', '정관 정비'].map((l) => SERVICES.find((x) => x.label === l)!.key)
+    const both = withService(withService(signed, v, { status: 'done' }), j, { status: 'done' })
+    const rest = both.fees.filter((f) => /잔금/.test(f.label)).map((f) => f.id)
+    const metAll = rest.reduce((r2, id) => withFee(r2, id, { conditionMetAt: TODAY }), both)
+    const feesOf = (x: ClientOpsRecord, d = TODAY) => of(x, d).filter((n) => n.kind === 'fee')
+    const late3 = { ...metAll, fees: metAll.fees.map((f) => (f.dueDate ? { ...f, dueDate: day(-3) } : f)) }
+    const [one] = feesOf(late3)
+    check('Z1 지난 계약금 + 끝낸 두 일의 잔금 = 안내 한 통 · 돈마다 한 줄 · 합계 · 계좌 한 번', feesOf(late3).length === 1 && one.title === '받을 돈 3건 450만원 · 예정일 3일 지남' && /- 계약금\(절반\) 225만원: \d+월 \d+일\(.\) 입금 예정이었으나 아직 확인되지 않았습니다/.test(one.text) && one.text.includes('- 벤처인증 대행 잔금 150만원: 맡겨 주신 일을 마무리해 청구드립니다') && one.text.includes('- 정관 정비 잔금 75만원: ') && one.text.includes('모두 450만원입니다.') && one.text.split(BANK).length === 2 && !/undefined|null|part/.test(one.text), one)
+    const sentAll = withNoticeSent(late3, one, TODAY, AT)
+    check('Z2 [보냈어요] 는 세 돈 모두에 · 이레 동안 조용 · 여드레째 다시 한 통("청구드렸으나") · 되돌리면 그대로', Object.keys(sentAll.record.notices ?? {}).filter((k) => k.startsWith('fee:')).length === 3 && feesOf(sentAll.record, day(6)).length === 0 && feesOf(sentAll.record, day(7)).length === 1 && /청구드렸으나 아직 확인되지 않았습니다/.test(feesOf(sentAll.record, day(7))[0].text) && feesOf(sentAll.undo(sentAll.record))[0]?.text === one.text, feesOf(sentAll.record, day(7)))
+    const single = { ...late3, fees: late3.fees.map((f) => (rest.includes(f.id) ? { ...f, receivedAt: TODAY } : f)) }
+    check('Z3 남은 돈이 하나뿐이면 예전 글 그대로', feesOf(single).length === 1 && /건이 아직 확인되지 않아 연락드립니다/.test(feesOf(single)[0].text) && !('part' in feesOf(single)[0]))
+    const claimsOnly = { ...metAll, fees: metAll.fees.map((f) => (f.dueDate ? { ...f, receivedAt: TODAY } : f)) }
+    check('Z4 받을 때가 된 잔금만 둘이면 "청구 안내" · 하나는 금액을 모르면 합계를 말하지 않는다', feesOf(claimsOnly)[0].kindWord === '청구 안내' && feesOf(claimsOnly)[0].title === '받을 돈 2건 225만원 · 청구할 때' && (() => { const x = { ...claimsOnly, fees: claimsOnly.fees.map((f) => (f.id === rest[0] ? { ...f, amount: null } : f)) } as ClientOpsRecord; const [n] = feesOf(x); return n.title === '받을 돈 2건 · 청구할 때' && !/모두/.test(n.text) })(), feesOf(claimsOnly)[0])
+    const fund = { ...claimsOnly, fees: [...claimsOnly.fees, { ...claimsOnly.fees[0], id: 'fx', label: '성공보수', amount: 3_000_000, dueDate: '', receivedAt: null, serviceKey: null, conditionKind: 'funding_executed', conditionMetAt: TODAY }] } as unknown as ClientOpsRecord
+    check('Z5 정책자금 성공보수 줄도 말이 된다', feesOf(fund)[0].text.includes('- 성공보수 300만원: 정책자금이 입금되어 청구드립니다'), feesOf(fund)[0].text)
+  }
   check('S17 맡은 일을 벌써 끝냈으면 첫 안내는 거둔다(마무리 인사 · 청구 안내와 두 통이 되지 않게)', !of(claim).some((n) => n.kind === 'start') && !of(withService(signed, SERVICES.find((x) => x.label === '정관 정비')!.key, { status: 'done' })).some((n) => n.kind === 'start') && of(withService(signed, SERVICES.find((x) => x.label === '정관 정비')!.key, { status: 'waiting_client' })).some((n) => n.kind === 'start'), of(claim).map((n) => n.kind))
   const late = { ...signed, fees: signed.fees.map((f) => (f.dueDate ? { ...f, dueDate: day(-1) } : f)) }
   check('S18 받을 날이 지났어도 날짜 없는 줄로 두지 않는다', /계약금\(절반\) 225만원 · 예정일 \d+월 \d+일/.test(of(late).find((n) => n.kind === 'start')?.text ?? ''), of(late).map((n) => n.text))
