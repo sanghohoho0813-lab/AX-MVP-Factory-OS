@@ -244,7 +244,7 @@ import { generateId } from '../storage/localStore'
 import { ClientConsultingTab } from '../components/consulting/ClientConsultingTab'
 import { SERVICE_STATUS_LOOK } from '../components/ops/serviceStatusLook'
 import { josa } from '../lib/josa'
-import { withApplyDocDone } from '../services/grants/grantApply'
+import { activeApplications, withApplyDocDone } from '../services/grants/grantApply'
 import { usePortalDocRequests } from '../components/grants/usePortalDocRequests'
 import { ClientReportSheet } from '../components/ops/ClientReportSheet'
 import type { ReportPeriod } from '../services/clientReport'
@@ -1385,7 +1385,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
         className="sticky top-16 z-20 -mx-4 bg-[color-mix(in_srgb,var(--theme-surface,#fff)_95%,transparent)] backdrop-blur sm:-mx-6 lg:-mx-10"
         innerClassName="flex gap-1 border-b border-slate-200 px-4 sm:px-6 lg:px-10"
       >
-        {DETAIL_TABS.filter((t) => !(pilot && PILOT_HIDDEN_TABS.has(t.key)) && (!t.hidden || t.key === tab)).map((t) => {
+        {DETAIL_TABS.filter((t) => !(pilot && PILOT_HIDDEN_TABS.has(t.key)) && (!t.hidden || t.key === tab || (t.key === 'funding' && activeApplications(record).length > 0))).map((t) => {
           // D-236: 맞춤 추천 숫자 = 탭 안 · 개요 줄과 같은 것(확인할 정보 + 지금 챙길 것). 예전에는 '심각' 만 세어 개요 줄 숫자와 달랐다 — 빨간색은 확인할 정보 · 심각이 있을 때만
           const smartRed = t.key === 'smart' && pendingFacts(record).length + alerts.filter((a) => a.severity === 'critical').length > 0
           const badge =
