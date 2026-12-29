@@ -5,6 +5,7 @@
  */
 
 import { useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { isKakaoTalk, pastedTalk } from '../../services/kakaoShape'
 import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
 import { Search, CornerDownLeft } from 'lucide-react'
@@ -244,7 +245,8 @@ export function SearchDialog({ onClose }: { onClose: () => void }) {
     if (aiOn && query.trim().length >= 2) {
       // 적은 말을 이름에 되풀이하지 않는다(찾기 결과처럼 보여 '찾은 자료' 로 오해되지 않게 — 적은 말은 위 칸에 이미 있다)
       const ask: Hit = { group: 'AI 비서', label: 'AI 비서에게 이대로 묻기', sublabel: '기억 · 업체 자료 · 할 일을 같이 보고 답해요', onSelect: () => { navigate(`/assistant?ask=${encodeURIComponent(query.trim())}`); close() } }
-      if (hand) return [...list, ask]
+      // 나눈 대화를 주소에 싣지 않는다
+      if (hand) return isKakaoTalk(query) ? list : [...list, ask]
       return looksLikeQuestion(query) || list.length === 0 ? [ask, ...list] : [...list, ask]
     }
     return list
@@ -294,6 +296,15 @@ export function SearchDialog({ onClose }: { onClose: () => void }) {
             readOnly={mic.listening}
             onChange={(e) => {
               if (!mic.listening) setQuery(e.target.value)
+            }}
+            onPaste={(e) => {
+              // 한 줄 칸이라 붙여 넣으면 줄이 모두 붙는다 — 카톡 대화는 통째로 골라 적는 창으로
+              const talk = mic.listening ? '' : pastedTalk(e)
+              const hand = talk ? commandHandoff(talk, todayLocalDate(), { allowAssistant: aiOn, clients: opsClients, basic: customer, toToday: !aiOn }) : null
+              if (!hand) return
+              e.preventDefault()
+              close()
+              follow(hand)
             }}
             onKeyDown={(e) => {
               if (mic.listening && e.key === 'Enter') {

@@ -25,6 +25,10 @@ const half = (v: string) => (/[！-～　]/.test(v) ? v.replace(/[！-～]/g, (c
 /** 제목이 비밀 칸인가 — 고르개로도 넣지 못한다('주민세' 는 아니다) */
 export const isSecretHead = (head: string): boolean => /주민(?!세)|외국인\s*등록/.test(head) || PW_HEAD.test(half(head).trim())
 
+/** 비밀번호 이야기가 든 말인가 — 카톡은 '비밀번호 알려 주세요' 다음 말에 암호만 따로 온다 */
+export const saysSecret = (text: string): boolean => new RegExp(`${PW_WORD}|주민\\s*(?:등록)?\\s*번호`, 'i').test(half(text))
+export const HIDDEN_SECRET = HIDDEN_PW
+
 const thisYear = () => new Date().getFullYear()
 /** (19)65-03-01 + 뒤 일곱 자리(가린 것도). 가운데는 줄표 · 점 · 빈칸 · 괄호 · 쌍점 무엇이든 */
 const RRN = /(?<![0-9])(?<!\d[-.])(19|20)?([0-9]{2})([./-]?)([0-9]{2})([./-]?)([0-9]{2})([\s\-‐‑‒–—−~_./·:)]*)([1-8])([0-9*xX●○•＊]{6}|[0-9*]{3}[-\s][0-9*]{3})(?![0-9])/g

@@ -25,6 +25,7 @@ import { INSIGHT_TONE_LABEL } from '../insightLabels'
 import type { Insight } from '../clientInsights'
 import { clientFacts } from '../../tools/shared/clientPrefill'
 import { JOURNAL_TYPE_LABEL } from '../journalService'
+import { journalForAi } from '../kakaoShape'
 import { RefBook, clientRow, daysBetween, personNames, safeText, wonText } from './context'
 import type { AssistBundle, AssistRow, AssistSection } from './context'
 
@@ -68,7 +69,7 @@ export function memoSections(journal: readonly JournalEntry[], byId: ReadonlyMap
       name: '최근 30일 기록(메모 · 통화 · 결정 · 할 일)',
       rows: recent.slice(0, 120).map((j) => {
         const c = j.clientId ? byId.get(j.clientId) : undefined
-        return { ref: c ? book.client(c) : book.ref('t', j.id, '/journal'), 날짜: j.entryDate, 종류: JOURNAL_TYPE_LABEL[j.entryType] ?? j.entryType, 업체: c?.companyName ?? '', 내용: safeText(j.content, c ? personNames(c) : [], 120) }
+        return { ref: c ? book.client(c) : book.ref('t', j.id, '/journal'), 날짜: j.entryDate, 종류: JOURNAL_TYPE_LABEL[j.entryType] ?? j.entryType, 업체: c?.companyName ?? '', 내용: safeText(journalForAi(j), c ? personNames(c) : [], 120) }
       }),
       total: recent.length,
     },
@@ -126,7 +127,7 @@ export function todayBundle(i: TodayInput): AssistBundle {
   const todo = (j: JournalEntry): AssistRow => {
     const c = j.clientId ? byId.get(j.clientId) : undefined
     const ref = c ? book.client(c) : book.ref('t', j.id, '/journal')
-    return { ref, 할일: safeText(j.content, namesOf(byId, j.clientId), 200), 기한: j.dueDate, 업체: c?.companyName ?? '' }
+    return { ref, 할일: safeText(journalForAi(j), namesOf(byId, j.clientId), 200), 기한: j.dueDate, 업체: c?.companyName ?? '' }
   }
   const clientRef = (id: string | null | undefined, href?: string) => {
     const c = id ? byId.get(id) : undefined
@@ -400,7 +401,7 @@ export function calendarBundle(i: { today: string; events: ScheduleEvent[]; jour
           name: '내가 적은 할 일',
           rows: todos.slice(0, 60).map((j) => {
             const c = j.clientId ? byId.get(j.clientId) : undefined
-            return { ref: c ? book.client(c) : book.ref('t', j.id, '/journal'), 기한: todayLabel(j.dueDate), 할일: safeText(j.content, c ? personNames(c) : [], 160), 업체: c?.companyName ?? '', 밀림: j.dueDate < i.today ? '밀림' : '' }
+            return { ref: c ? book.client(c) : book.ref('t', j.id, '/journal'), 기한: todayLabel(j.dueDate), 할일: safeText(journalForAi(j), c ? personNames(c) : [], 160), 업체: c?.companyName ?? '', 밀림: j.dueDate < i.today ? '밀림' : '' }
           }),
           total: todos.length,
         },

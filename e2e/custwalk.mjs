@@ -16,6 +16,7 @@
  *   [한 일] 매달 받는 고객 → 오늘 'n월 한 일 알리기' → 글 → 보냈어요(D-1021 · CUSTWALK_ONLY=news 면 이것만)
  *   [소개] 부탁 글 · 신청 주소 → 소개받은 분이 신청 → 누구 소개인지 → 감사 인사(D-1023 · CUSTWALK_ONLY=refer 면 이것만)
  *   [카톡] 카톡 대화 붙여 넣기 → 약속 · 서류 · 할 일 → 답이 끊겨도 한 벌 → 되돌리기(D-1031 · CUSTWALK_ONLY=kakao 면 이것만)
+ *   [신청] 정책자금 신청 건을 손으로 적음 → 냈나요 → 결과 → 돈이 들어왔나요 → 성공보수 청구 문구 · 신청 건 없이 업무만 끝낸 곳(D-1032 · CUSTWALK_ONLY=apply 면 이것만)
  *   [첫 글] 내 분야 → 주제 · 내 고객의 관심 주제 → AI 완성 글 → 올렸어요 → 시작 길(D-1024 · CUSTWALK_ONLY=post 면 이것만)
  *   [계약 뒤] 계약 완료 → 업무 시작 → 완료 → 잔금 → 청구 문구 → 보고 → 재계약(D-1013 · CUSTWALK_ONLY=after 면 이것만)
  *   [기록] <폴더>/custwalk.json · custwalk.md(말 → 돌아온 것) · 사진
@@ -1704,6 +1705,109 @@ try {
     sql(`delete from public.ops_journal_entries where client_id='cw-k1'; delete from public.operations_clients where workspace_id='${CWS}' and id='cw-k1'`)
   }
   if (ONLY === 'kakao') throw new Error('OFFER_ONLY')
+  // ============================== [신청] ==============================
+  if (ONLY === '' || ONLY === 'apply') {
+    const day = (n) => sql(`select to_char((now() at time zone 'Asia/Seoul')::date + ${n}, 'YYYY-MM-DD')`)
+    const app = (id = 'cw-f1') => JSON.parse(sql(`select coalesce(payload->'fundingApplications'->0, '{}'::jsonb) from public.operations_clients where id='${id}'`) || '{}')
+    const patchApp = (o) => sql(`update public.operations_clients set payload = jsonb_set(payload, '{fundingApplications,0}', (payload->'fundingApplications'->0) || '${JSON.stringify(o)}'::jsonb) where id='cw-f1'`)
+    const fee = (id, service = null) => ({ id, serviceKey: service, kind: 'success', label: '성공보수', amount: 3000000, agentFee: null, agentName: '', agentPaidAt: null, dueDate: '', receivedAt: null, note: '', conditionKind: 'funding_executed' })
+    const put = (id, name, payload) => sql(`insert into public.operations_clients (workspace_id, id, company_name, status, next_action, next_action_due_date, payload) values ('${CWS}', '${id}', '${name}', 'active', '', null, '${JSON.stringify(payload)}'::jsonb)`)
+    put('cw-f1', '나래정밀', { representativeName: '최나래', contactPhone: '010-6161-3333', contract: { signedAt: day(-40) }, sales: { stage: 'signed', interests: [] }, fees: [fee('ff1')], services: { policyFund: { status: 'in_progress', nextTask: '', dueDate: '', note: '' } } })
+    put('cw-f2', '도담산업', { representativeName: '한도담', contactPhone: '010-6161-4444', contract: { signedAt: day(-40) }, sales: { stage: 'signed', interests: [] }, fees: [fee('ff2')], services: { policyFund: { status: 'in_progress', nextTask: '', dueDate: '', note: '' } } })
+    const { ctx, page } = await newPage({ width: 390, height: 844 })
+    await login(page, CUSTOMER)
+    page.setDefaultTimeout(12000)
+    const shot = async (n) => { if (!SHOTS) return; await page.waitForTimeout(350); await page.screenshot({ path: `${SHOTS}/${n}.png` }).catch(() => {}) }
+    const T = (id) => page.getByTestId(id)
+    const flat = async (l) => (await l.innerText().catch(() => '')).replace(/\s+/g, ' ')
+    const go = async (u) => { await page.goto(BASE + u, { waitUntil: 'networkidle' }); await page.waitForTimeout(600) }
+    const wide = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+    /** 오늘 '확인할 것' 에서 그 업체 · 그 물음 */
+    const ask = async (client, word) => {
+      await go('/ops/decide')
+      const row = page.locator(`[data-testid="decision"][data-client="${client}"]`).filter({ hasText: word }).first()
+      await row.waitFor({ timeout: 6000 }).catch(() => {})
+      // 휴대폰 목록은 접힌 줄 — 눌러서 답 단추를 편다
+      if ((await row.count()) && !(await row.getByTestId('decision-yes').isVisible().catch(() => false))) await row.getByRole('button').first().click()
+      await page.waitForTimeout(300)
+      return row
+    }
+    // 1. 신청 건을 손으로 — 업무 탭 정책자금 카드 [신청한 곳 적기](더보기 › 자금 · 지원사업 보기 와 같은 곳)
+    await go('/ops/clients/cw-f1?tab=services')
+    const workOpen = await page.getByRole('button', { name: /정책자금/ }).count()
+    if (workOpen) await page.getByRole('button', { name: /정책자금/ }).first().click()
+    await page.waitForTimeout(300)
+    if (await T('svc-funding').count()) { await shot('f0-work'); await T('svc-funding').first().click() }
+    else {
+      await go('/ops/clients/cw-f1')
+      await T('client-more').first().click()
+      await T('more-funding').click()
+    }
+    await page.getByRole('button', { name: '신청 건 추가' }).click()
+    await page.getByPlaceholder('예: 청년창업사관학교').fill('혁신성장 운전자금')
+    await page.getByPlaceholder('예: 중진공').fill('중진공')
+    await page.locator('section[aria-labelledby="funding"] input[type="date"]').last().fill(day(5))
+    await page.getByRole('button', { name: '추가', exact: true }).click()
+    await T('apply-stage').waitFor()
+    await page.waitForTimeout(900)
+    await shot('f1-added')
+    check('신청1 구독 고객이 정책자금 신청 건을 손으로 → 접수 단추가 있는 줄 · 넘침 0', app().programName === '혁신성장 운전자금' && (await T('apply-submitted').count()) === 1 && (await wide()) <= 0, app())
+    // 2. 마감이 지났는데 준비 중 → 냈나요
+    patchApp({ applyDueDate: day(-2) })
+    let row = await ask('cw-f1', '혁신성장')
+    const q1 = await flat(row)
+    await shot('f2-submit')
+    await row.getByTestId('decision-yes').click()
+    await page.waitForTimeout(1500)
+    check('신청2 마감이 지나면 냈는지 묻는다 → [냈어요] 접수(마감일로)', q1.includes('냈') && app().status === 'submitted' && app().submittedAt === day(-2), [q1, app()])
+    // 3. 접수한 지 한 달 → 결과가 나왔나요 → 고르기 → 되돌리기 → 다시
+    patchApp({ submittedAt: day(-31), applyDueDate: day(-31) })
+    row = await ask('cw-f1', '혁신성장')
+    const q2 = await flat(row)
+    await shot('f3-result')
+    await row.getByTestId('decision-choice').selectOption('selected').catch(async () => { await row.getByTestId('decision-choice').getByText(/승인|선정/).first().click() })
+    await row.getByTestId('decision-yes').click()
+    await page.waitForTimeout(1500)
+    const st1 = app().status
+    await page.getByRole('button', { name: '되돌리기' }).first().click()
+    await page.waitForTimeout(1500)
+    const st2 = app().status
+    row = await ask('cw-f1', '혁신성장')
+    await row.getByTestId('decision-choice').selectOption('selected').catch(async () => { await row.getByTestId('decision-choice').getByText(/승인|선정/).first().click() })
+    await row.getByTestId('decision-yes').click()
+    await page.waitForTimeout(1500)
+    check('신청3 접수한 지 한 달 → 결과를 묻는다 → 승인 → [되돌리기] 는 접수로 → 다시 승인', q2.includes('결과') && st1 === 'selected' && st2 === 'submitted' && app().status === 'selected', [q2, st1, st2, app()])
+    // 4. 승인된 지 2주 → 돈이 들어왔나요 → 입금액 → 성공보수를 받을 때
+    patchApp({ resultAt: day(-15), approvedAmount: 50000000 })
+    row = await ask('cw-f1', '혁신성장')
+    const q3 = await flat(row)
+    await shot('f4-paid')
+    await row.getByTestId('decision-yes').click()
+    await page.waitForTimeout(1500)
+    const paid = app()
+    check('신청4 승인된 지 2주 → 돈이 들어왔는지 → 확정 금액 그대로 입금으로', /들어왔/.test(q3) && paid.executedAmount === 50000000 && paid.executedAt === day(0), [q3, paid])
+    await go('/')
+    await T('today-notices-open').first().click()
+    await page.waitForTimeout(700)
+    const out = await flat(page.getByRole('dialog').first())
+    await shot('f5-outbound')
+    check("신청5 오늘 '보낼 안내' 에 나래정밀 성공보수 청구", out.includes('나래정밀') && out.includes('성공보수'), out.slice(0, 400))
+    // 5. 신청 건을 적지 않은 곳 — 업무만 끝내도 묻는다
+    row = await ask('cw-f2', '정책자금')
+    const before = await row.count()
+    sql(`update public.operations_clients set payload = jsonb_set(payload, '{services,policyFund}', '{"status":"done","nextTask":"","dueDate":"","note":"","completedAt":"${new Date().toISOString()}"}'::jsonb) where id='cw-f2'`)
+    row = await ask('cw-f2', '정책자금')
+    const q5 = await flat(row)
+    await shot('f6-no-app')
+    await row.getByTestId('decision-yes').click()
+    await page.waitForTimeout(1500)
+    const met = sql(`select payload->'fees'->0->>'conditionMetAt' from public.operations_clients where id='cw-f2'`)
+    check('신청6 신청 건 없이 정책자금 업무만 끝낸 곳도 돈이 들어왔는지 묻는다 → 받을 돈', before === 0 && q5.includes('정책자금이 들어왔나요') && met === day(0), [before, q5, met])
+    check('신청7 390 옆 넘침 0 · 전문 모듈 말 0', (await wide()) <= 0 && !PRO_WORDS.test([q1, q2, q3, q5].join(' ')), [q1, q2, q3, q5])
+    await ctx.close()
+    sql(`delete from public.ops_journal_entries where client_id in ('cw-f1','cw-f2'); delete from public.operations_clients where workspace_id='${CWS}' and id in ('cw-f1','cw-f2')`)
+  }
+  if (ONLY === 'apply') throw new Error('OFFER_ONLY')
   // ============================== [첫 글] ==============================
   if (ONLY === '' || ONLY === 'post') {
     const { ctx, page } = await newPage({ width: 390, height: 844 })

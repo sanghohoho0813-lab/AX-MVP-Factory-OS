@@ -7,6 +7,7 @@
  *   답마다 👍 · 👎(까닭) — 다음 답의 말하기 규칙으로 쌓인다. 화면 꾸미기로 숨길 수 있다(칸 id 'ask').
  */
 import { Fragment, useContext, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
+import { isKakaoTalk, pastedTalk } from '../../services/kakaoShape'
 import { AuthContext } from '../../auth/authContext'
 import { useViewingPilot } from '../../auth/osAccess'
 import { useBankLine, useSenderLine } from '../layout/useCurrentUser'
@@ -319,7 +320,7 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
   /** keep — D-831 이어 말한 뒤 마디: 앞 마디가 띄운 판을 접지 않는다(같이 보이게) */
   /** confirm — D-903 가리키는 말로 이어받은 쓰는 일: 바로 하지 않고 한 번 누르게 */
   const command = (raw: string, keep = false, confirm = false): boolean => {
-    if (docs.length > 0) return false
+    if (docs.length > 0 && !isKakaoTalk(raw)) return false
     const planCtx = { ...planCtxNow(), ...(confirm ? { confirm: true } : {}) }
     const foldOthers = (...fs: (() => void)[]) => {
       if (!keep) for (const f of fs) f()
@@ -849,6 +850,10 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
             maxLength={ASK_MAX_CHAT}
             onChange={(e) => {
               if (!listening) setText(e.target.value)
+            }}
+            onPaste={(e) => {
+              const talk = listening ? '' : pastedTalk(e)
+              if (talk && command(text.trim() ? `${text.trim()}\n${talk}` : talk)) e.preventDefault()
             }}
             onKeyDown={onKey}
             onFocus={() => {

@@ -350,7 +350,7 @@ function claimNotice(record: ClientOpsRecord, fee: ClientOpsRecord['fees'][numbe
   const why =
     fee.conditionKind === 'project_done'
       ? '맡겨 주신 일을 마무리해'
-      : !fee.conditionMetAt && (fee.conditionKind === 'funding_executed' || fee.conditionKind === 'funding_50m' || fee.conditionKind === 'funding_100m')
+      : fee.conditionKind === 'funding_executed' || fee.conditionKind === 'funding_50m' || fee.conditionKind === 'funding_100m'
         ? '정책자금이 입금되어 말씀드린'
       : fee.conditionKind === 'custom' && (fee.conditionText ?? '').trim()
         ? `말씀드린 조건(${(fee.conditionText ?? '').trim()})이 되어`

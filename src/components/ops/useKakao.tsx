@@ -2,7 +2,7 @@
  * D-1031 카톡 대화 창을 여는 한 길 — 오늘(대화창에 붙여 넣기) · 업체 화면(업무 일기) · AI 비서가 같이 쓴다.
  * 창 · 저장 함수는 누를 때 받는다. 대표가 팀장 화면을 볼 때는 열지 않는다(대표 이름의 기록을 팀장 작업공간에 만들지 않는다).
  */
-import { Suspense, lazy, useCallback, useState, type ReactNode } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useToast } from '../ui/toastContext'
 import { useViewingPilot } from '../../auth/osAccess'
 import { UNNAMED_PILOT, UNNAMED_USER, useCurrentUser } from '../layout/useCurrentUser'
@@ -30,6 +30,24 @@ export function useKakao(o: {
   const { name } = useCurrentUser()
   const me = name === UNNAMED_PILOT || name === UNNAMED_USER || name === 'Pilot' ? '' : name
   const [target, setTarget] = useState<{ text: string; clientId: string | null; n: number } | null>(null)
+
+  // 업체 화면은 그 업체만 안다 — 다른 업체 분과 나눈 대화를 붙였을 때 알아보게 창을 열 때 목록을 받는다
+  const [others, setOthers] = useState<readonly ClientOpsRecord[] | null>(null)
+  const alone = !!target && clients.length <= 1
+  useEffect(() => {
+    if (!alone) return
+    let alive = true
+    void import('../../services/clientOpsService')
+      .then((m) => m.listClients(workspaceId))
+      .then(
+        (list) => alive && setOthers(list),
+        () => alive && setOthers([]),
+      )
+    return () => {
+      alive = false
+    }
+  }, [alone, workspaceId])
+  const known = useMemo(() => (alone && others ? [...clients, ...others.filter((x) => !clients.some((c) => c.id === x.id))] : clients), [alone, others, clients])
 
   const open = useCallback(
     (text = '', clientId: string | null = null): boolean => {
@@ -78,7 +96,7 @@ export function useKakao(o: {
 
   const sheet = target ? (
     <Suspense fallback={null}>
-      <KakaoSheet key={target.n} clients={clients} clientId={target.clientId} text={target.text} me={me} today={today} workspaceId={workspaceId} onSave={save} onClose={() => setTarget(null)} />
+      <KakaoSheet key={target.n} clients={known} loading={alone && others === null} clientId={target.clientId} text={target.text} me={me} today={today} workspaceId={workspaceId} onSave={save} onClose={() => setTarget(null)} />
     </Suspense>
   ) : null
 

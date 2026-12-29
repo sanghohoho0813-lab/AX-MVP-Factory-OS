@@ -21,6 +21,7 @@
  *   - 휴대폰 · 창 · 카드 안(inline)은 예전처럼 아래에서 올라오는 판.
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { isKakaoTalk, pastedTalk } from '../../services/kakaoShape'
 import { InPageTools, MENU_ROW, useInPageTools } from '../layout/PageTools'
 import type { ReactNode } from 'react'
 import { createPortal } from 'react-dom'
@@ -912,7 +913,7 @@ function AssistPanel({
     }
     // D-761 말 한 마디로 일 시키기 — 화면 열기는 바로 · 할 일 · 급여 · 일정(· 마케팅 화면 밖에서는 콘텐츠)은 AI 비서가 이어서
     // D-782 업체 화면의 AI 도우미 — 이름을 말하지 않아도 이 업체 일로('2차 미팅으로 옮겨 줘' · '전화번호 …로 바꿔 줘'). 묻는 말은 이 판이 그대로 답한다
-    const hand = files.length ? null : handOf(text, true)
+    const hand = files.length && !isKakaoTalk(text) ? null : handOf(text, true)
     if (hand) {
       setAsk('')
       follow(hand)
@@ -1168,6 +1169,15 @@ function AssistPanel({
           maxLength={ASK_MAX_CHAT}
           onChange={(e) => {
             if (!mic.listening) setAsk(e.target.value)
+          }}
+          onPaste={(e) => {
+            // 카톡 대화는 칸에서 끊기기 전에 통째로 골라 적는 창으로
+            const talk = mic.listening ? '' : pastedTalk(e)
+            const hand = talk ? handOf(ask.trim() ? `${ask.trim()}\n${talk}` : talk, false) : null
+            if (!hand) return
+            e.preventDefault()
+            setAsk('')
+            follow(hand)
           }}
           onKeyDown={(e) => {
             // Enter = 보내기 · Shift+Enter = 줄바꿈(한글 조합 중에는 보내지 않음)

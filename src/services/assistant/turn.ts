@@ -15,6 +15,7 @@ import { ASSISTANT_ID, attachmentSection, memorySection, priorSection, type Chat
 import { activitySection, type ActivityEntry } from './activity'
 import { NOTICE_KIND_WORD, outboundNotices } from '../outbound'
 import { JOURNAL_TYPE_LABEL } from '../journalService'
+import { journalForAi } from '../kakaoShape'
 import { localDateOf } from '../../lib/appClock'
 import { isDailyTodo, todoDoneOn } from '../journalKind'
 import type { Expense, FinanceSettings, Income, Subscription } from '../finance/financeCore'
@@ -129,7 +130,7 @@ export function weekSection(journal: readonly JournalEntry[], clients: readonly 
     return {
       날짜: done ? dayOf(j.completedAt) : j.entryDate,
       종류: JOURNAL_TYPE_LABEL[j.entryType] ?? j.entryType,
-      내용: safeText(j.content, c ? personNames(c) : [], 140),
+      내용: safeText(journalForAi(j), c ? personNames(c) : [], 140),
       업체: c?.companyName ?? '',
       상태: done ? '끝냄' : j.completed ? '이후 끝냄' : j.entryType === 'follow_up' ? '할 일' : '',
     }
@@ -173,7 +174,7 @@ export function todoSection(journal: readonly JournalEntry[], clients: readonly 
   return {
     name: '내 할 일(늦은 것 · 오늘 · 7일 안)',
     rows: open.map((j) => ({
-      할일: safeText(j.content, names, 120),
+      할일: safeText(journalForAi(j), names, 120),
       기한: j.dueDate || '',
       상태: isDailyTodo(j) ? '매일' : j.dueDate && j.dueDate < today ? '늦음' : j.dueDate === today ? '오늘' : '',
       업체: j.clientId ? byId.get(j.clientId)?.companyName ?? '' : '',

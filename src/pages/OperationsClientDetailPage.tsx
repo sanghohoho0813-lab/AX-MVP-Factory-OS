@@ -513,7 +513,10 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
     userId,
     clients: useMemo(() => (record ? [record] : []), [record]),
     today,
-    onClientSaved: (saved) => adoptSaved(saved),
+    // 다른 업체에 적은 것이면 이 화면은 그대로
+    onClientSaved: (saved) => {
+      if (saved.id === clientId) adoptSaved(saved)
+    },
     onJournal: () => setJournalTick((n) => n + 1),
   })
   const { open: openKakao } = kakao
@@ -1997,6 +2000,14 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
                         />
                       </label>
                     </div>
+
+                    {/* D-1032 자금 일 — 신청한 곳을 적어 두면 냈는지 · 결과 · 입금까지 때마다 묻는다(적는 곳이 [더보기] 안에만 있었다) */}
+                    {/자금|지원금|지원사업/.test(meta.label) && (
+                      <button type="button" onClick={() => setTab('funding')} data-testid="svc-funding" className="tap t-sub inline-flex min-h-10 items-center gap-1.5 self-start text-left font-semibold break-keep text-brand-700 hover:underline">
+                        <Landmark aria-hidden="true" className="size-4 shrink-0" />
+                        {record.fundingApplications.length > 0 ? `신청 건 ${record.fundingApplications.length}건 보기` : '신청한 곳 적기 — 결과 · 입금까지 챙겨 드려요'}
+                      </button>
+                    )}
 
                     <label className="text-[0.875rem] font-medium text-slate-600">
                       메모

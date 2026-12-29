@@ -12,10 +12,11 @@ import { Button } from '../ui/Button'
 import { ClientPickerOptions } from './ClientPickerOptions'
 import { NextStepFields } from './NextStepEditor'
 import { apptHeard, apptMd, heardWords, replaceWords } from '../../services/apptResult'
-import { friendlyDate, joinNextTime, splitNextTime } from '../../services/clientOpsNextAction'
+import { addDaysLocal, friendlyDate, joinNextTime, splitNextTime } from '../../services/clientOpsNextAction'
+import { nowDate } from '../../lib/appClock'
 import { listJournalFor } from '../../services/journalService'
 import { docsToAsk, type KakaoInput } from '../../services/kakaoSave'
-import { KAKAO_KEY, clientsOfTalk, customersOf, freshOf, plainTalk, readKakaoTalk, readTalk, recentTalk, savedKeys, talkMemo, withDays } from '../../services/kakaoTalk'
+import { KAKAO_KEY, clientsOfTalk, customersOf, freshOf, meOf, plainTalk, readKakaoTalk, readTalk, recentTalk, savedKeys, talkMemo, withDays } from '../../services/kakaoTalk'
 import { isKakaoTalk } from '../../services/kakaoShape'
 import type { ClientOpsRecord } from '../../types/clientOps'
 
@@ -26,6 +27,7 @@ const dayWord = (d: string): string => friendlyDate(d)
 
 export function KakaoSheet({
   clients,
+  loading = false,
   clientId: given,
   text,
   me,
@@ -35,6 +37,8 @@ export function KakaoSheet({
   onClose,
 }: {
   clients: readonly ClientOpsRecord[]
+  /** 다른 업체 이름을 받는 중 — 다 받아 맞춰 보기 전에는 저장하지 않는다 */
+  loading?: boolean
   /** 업체 화면에서 열었으면 그 업체 */
   clientId: string | null
   text: string
@@ -64,7 +68,10 @@ export function KakaoSheet({
   }
   const [picked, setPicked] = useState<string | null>(given)
   const [theirs, setTheirs] = useState<string[] | null>(null)
-  const [lastDay, setLastDay] = useState(today)
+  /** 다른 업체 분 같다고 물은 뒤 사람이 고른 것 */
+  const [sureOf, setSureOf] = useState(false)
+  const [mineIs, setMineIs] = useState<string | null>(null)
+  const [chosenDay, setLastDay] = useState<string | null>(null)
   const [heardOn, setHeardOn] = useState(true)
   const [replaceOn, setReplaceOn] = useState(false)
   /** 끈 것 · 켠 것(처음 값과 다른 것만) */
@@ -76,13 +83,28 @@ export function KakaoSheet({
   /** 카톡 꼴이 아닌 글 — 고객이 보낸 말만 복사한 것으로 읽는다 */
   const bare = !!base && !readKakaoTalk(raw)
   const undated = !!base && !base.lines.some((l) => l.day)
+  // 날짜 없는 대화 — 마지막 말이 아직 오지 않은 시각이면 어제 나눈 것이다(어젯밤 대화를 아침에 붙여 넣음)
+  const lastDay = useMemo(() => {
+    if (chosenDay) return chosenDay
+    const at = base?.lines.at(-1)?.time ?? ''
+    const n = nowDate()
+    return undated && at > `${String(n.getHours()).padStart(2, '0')}:${String(n.getMinutes()).padStart(2, '0')}` ? addDaysLocal(today, -1) : today
+  }, [chosenDay, base, undated, today])
   const { talk, older } = useMemo(() => (base ? recentTalk(withDays(base, lastDay)) : { talk: null, older: 0 }), [base, lastDay])
   const found = useMemo(() => (talk ? clientsOfTalk(talk, clients.filter((c) => !c.archivedAt), me) : []), [talk, clients, me])
-  const id = picked ?? (found.length === 1 ? found[0].id : null)
+  /** 업체 화면 · 그 업체 대화에서 열었는데 말한 사람은 다른 업체 분 — 말없이 그 업체에 적지 않고 고르게 한다 */
+  const clash = !!given && !bare && found.length > 0 && !found.some((c) => c.id === given)
+  const id = clash && picked === given && !sureOf ? null : (picked ?? (found.length === 1 ? found[0].id : null))
   const record = clients.find((c) => c.id === id) ?? null
   const who = useMemo(() => (talk ? customersOf(talk, me, record) : { customers: [], sure: true }), [talk, me, record])
   const customers = theirs ?? who.customers
   const askWho = !!talk && !bare && (!who.sure || theirs !== null)
+  // 셋이 넘는 방 — 고객도 나도 아닌 분(세무사 · 직원)의 말은 내 할 일 · 약속으로 읽지 않는다. 누가 나인지 모르면 묻는다
+  const rest = useMemo(() => (talk ? talk.speakers.filter((s) => !customers.includes(s)) : []), [talk, customers])
+  const mine = useMemo(() => (mineIs === '' ? [] : mineIs && rest.includes(mineIs) ? [mineIs] : talk ? meOf(talk, customers, me) : []), [mineIs, rest, talk, customers, me])
+  const askMe = askWho && customers.length > 0 && rest.length > 1 && (mineIs !== null || mine.length === 0)
+  /** 아직 나를 안 골랐다 — 고르기 전에는 저장하지 않는다('' = 이 대화에 나는 없다) */
+  const noMe = askMe && mineIs === null
 
   // 앞서 적어 둔 대화 — 같은 말을 두 번 적지 않게
   const [kept, setKept] = useState<{ id: string; keys: ReadonlySet<string>; failed: boolean } | null>(null)
@@ -97,11 +119,11 @@ export function KakaoSheet({
       alive = false
     }
   }, [id, workspaceId])
-  const ready = !!id && kept?.id === id
+  const ready = !!id && kept?.id === id && !loading
 
-  const fresh = useMemo(() => (talk ? freshOf(talk, customers, kept?.id === id && kept ? kept.keys : new Set<string>()) : []), [talk, customers, kept, id])
+  const fresh = useMemo(() => (talk ? freshOf(talk, customers, kept?.id === id && kept ? kept.keys : new Set<string>(), mine) : []), [talk, customers, kept, id, mine])
   const count = fresh.filter(Boolean).length
-  const read = useMemo(() => (talk ? readTalk(talk, customers, today, fresh) : null), [talk, customers, today, fresh])
+  const read = useMemo(() => (talk ? readTalk(talk, customers, today, fresh, mine) : null), [talk, customers, today, fresh, mine])
   const day = read?.day || today
   const heard = useMemo(() => (read && record && read.heard ? apptHeard(read.heard, record, today, day) : null), [read, record, today, day])
   const words = heard ? heardWords(heard) : []
@@ -133,13 +155,14 @@ export function KakaoSheet({
   ]
   const todoOn = (k: string) => !flipped.has(k)
 
-  const blocked = busy || !talk || !record || !ready || count === 0 || past || (askWho && customers.length === 0 && !theirs) || (next.on && !next.date)
+  const blocked = noMe || busy || !talk || !record || !ready || count === 0 || past || (askWho && customers.length === 0 && !theirs) || (next.on && !next.date)
   const save = async () => {
     if (blocked || !talk || !record || !read) return
     setBusy(true)
     try {
       const ok = await onSave(record.id, {
-        memo: talkMemo(talk, customers, fresh),
+        memo: talkMemo(talk, customers, fresh, mine),
+        seen: { text: record.nextAction, date: record.nextActionDueDate },
         day,
         heard: read.heard,
         heardOn: heardOn && words.length > 0,
@@ -178,7 +201,7 @@ export function KakaoSheet({
       footer={
         talk ? (
           <div className="flex flex-wrap items-center justify-end gap-2">
-            <button type="button" onClick={() => { setRaw(''); setDraft(''); setTheirs(null); setNextSet(null); setFlipped(new Set()); setPicked(given) }} disabled={busy} data-testid="kakao-again" className="tap t-sub mr-auto min-h-10 font-semibold text-slate-600 hover:text-brand-700 hover:underline">
+            <button type="button" onClick={() => { setRaw(''); setDraft(''); setTheirs(null); setNextSet(null); setFlipped(new Set()); setPicked(given); setSureOf(false); setMineIs(null); setLastDay(null) }} disabled={busy} data-testid="kakao-again" className="tap t-sub mr-auto min-h-10 font-semibold text-slate-600 hover:text-brand-700 hover:underline">
               다시 붙여넣기
             </button>
             <Button variant="primary" disabled={blocked} onClick={() => void save()} data-testid="kakao-save">
@@ -221,6 +244,18 @@ export function KakaoSheet({
 
         {talk && (
           <>
+            {clash && (
+              <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="어느 업체" data-testid="kakao-clash">
+                <span className="t-sub w-full break-keep text-slate-800">
+                  <strong className="font-semibold">{found.slice(0, 2).map((c) => c.companyName).join(' · ')}</strong> 분과 나눈 대화 같아요 — 어느 업체에 적을까요?
+                </span>
+                {[...found.slice(0, 3), ...clients.filter((c) => c.id === given)].map((c) => (
+                  <button key={c.id} type="button" aria-pressed={id === c.id} onClick={() => { setPicked(c.id); setSureOf(true); setNextSet(null); setFlipped(new Set()) }} disabled={busy} className={chip(id === c.id)}>
+                    {c.companyName}
+                  </button>
+                ))}
+              </div>
+            )}
             {!given && (
               <label className="flex flex-wrap items-center gap-2">
                 <span className="t-sub font-semibold text-slate-900">어느 업체와 나눈 대화인가요?</span>
@@ -241,6 +276,19 @@ export function KakaoSheet({
                     {s}
                   </button>
                 ))}
+              </div>
+            )}
+            {askMe && (
+              <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="나" data-testid="kakao-me">
+                <span className="t-sub mr-1 font-semibold text-slate-900">나는 누구예요?</span>
+                {rest.map((s) => (
+                  <button key={s} type="button" aria-pressed={mine.includes(s)} onClick={() => { setMineIs(s); setNextSet(null) }} className={chip(mine.includes(s))}>
+                    {s}
+                  </button>
+                ))}
+                <button type="button" aria-pressed={mineIs === ''} onClick={() => { setMineIs(''); setNextSet(null) }} className={chip(mineIs === '')}>
+                  둘 다 아니에요
+                </button>
               </div>
             )}
             {undated && (
@@ -319,13 +367,13 @@ export function KakaoSheet({
                   </p>
                 )}
                 {!said && !nextSet && !read.unsettled && docs.length === 0 && todos.length === 0 && words.length === 0 && replaces.length === 0 && (
-                  <p className="t-sub break-keep text-slate-700" data-testid="kakao-none">약속 · 서류 이야기는 없네요 — 대화만 업무 일기에 남겨요.</p>
+                  <p className="t-sub break-keep text-slate-700" data-testid="kakao-none">{noMe ? '나를 고르면 내가 하기로 한 일도 찾아 드려요.' : '약속 · 서류 이야기는 없네요 — 대화만 업무 일기에 남겨요.'}</p>
                 )}
                 <details className="t-sub text-slate-700" data-testid="kakao-lines">
                   <summary className="sum-chev min-h-10 cursor-pointer py-2 font-semibold">
                     적을 대화 {count}마디{talk.lines.length > count ? ` · 이미 적은 ${talk.lines.length - count}마디는 빼고` : ''}{older > 0 ? ` · 두 주보다 앞 ${older}마디는 읽지 않았어요` : ''}
                   </summary>
-                  <p className="rounded-(--radius-control) border border-slate-200 px-3 py-2 break-keep whitespace-pre-line [overflow-wrap:anywhere] select-text">{talkMemo(talk, customers, fresh)}</p>
+                  <p className="rounded-(--radius-control) border border-slate-200 px-3 py-2 break-keep whitespace-pre-line [overflow-wrap:anywhere] select-text">{talkMemo(talk, customers, fresh, mine)}</p>
                 </details>
                 {kept?.failed && <p className="t-sub break-keep text-danger-700">앞서 적어 둔 대화를 확인하지 못했어요 — 같은 말이 두 번 적힐 수 있어요.</p>}
               </>

@@ -10,7 +10,7 @@ import { contactRead } from '../contactLine'
 import { takeKakao } from '../kakaoHand'
 import { docsToAsk, withKakao, type KakaoInput } from '../kakaoSave'
 import { isKakaoTalk } from '../kakaoShape'
-import { clientsOfTalk, customersOf, freshOf, plainTalk, readKakaoTalk, readTalk, recentTalk, savedKeys, talkMemo, withDays } from '../kakaoTalk'
+import { clientsOfTalk, customersOf, freshOf, meOf, plainTalk, readKakaoTalk, readTalk, recentTalk, savedKeys, talkMemo, withDays } from '../kakaoTalk'
 
 let pass = 0
 let fail = 0
@@ -106,6 +106,80 @@ check('R 두 주보다 앞 말은 읽지 않는다', recentTalk(readKakaoTalk(`2
   check('K4 주민등록번호 · 비밀번호는 남기지 않는다', !/8\d{5}-1\d{6}|qwer1234/.test(talkMemo(talkOf(you('주민번호 800101-1234567 이고 홈택스 비밀번호: qwer1234 입니다')), ['김한솔 대표'], [true])))
 }
 
+/* 독립 검토에서 나온 것 — 틀린 약속 · 남의 말 · 받은 서류 · 비밀번호 */
+const VISIT = me('다음 주 화요일 오후 2시에 방문드리겠습니다', '오후 3:00')
+const kept = (raw: string) => { const r = read(raw); return r.next ? `${r.next.date.slice(5)} ${r.next.text}` : r.unsettled ? '비움' : '없음' }
+for (const [n, tail] of [
+  ['다른 때로 바꿈', [you('네 알겠습니다'), you('대표님 수요일 3시로 할까요?'), me('네 좋습니다')]],
+  ['외근 · 다른 날', [you('제가 그날은 외근이라 목요일은 어떠세요?'), me('네 목요일 좋습니다')]],
+  ['세미나', [you('앗 그날 세미나가 있어요 ㅠㅠ'), me('아 그럼 다시 말씀드릴게요')]],
+  ['바빠서', [you('요즘 너무 바빠서요 제가 연락드릴게요')]],
+  ['시각만 늦춤', [you('네'), you('3시로 늦춰도 될까요?'), me('네 괜찮습니다')]],
+  ['취소', [you('네'), you('죄송한데 화요일 방문은 취소해 주세요')]],
+] as [string, string[]][]) check(`R1 정한 뒤 바뀐 약속은 비워 둔다 — ${n}`, kept([VISIT, ...tail].join('\n')) === '비움', kept([VISIT, ...tail].join('\n')))
+for (const [n, tail] of [
+  ['그대로', [you('네 알겠습니다')]],
+  ['같은 때를 다시', [you('네 화요일 2시에 뵙겠습니다')]],
+  ['서류 이야기', [you('네 정관은 내일 보내드릴게요'), me('네 감사합니다')]],
+  ['준비할 것', [you('네 그날 준비할 서류 있을까요?'), me('사업자등록증만 부탁드립니다')]],
+  ['내 다른 답', [you('네'), you('한도는 얼마나 나올까요?'), me('확인하고 말씀드리겠습니다')]],
+  ['주차', [you('네 좋습니다! 주차 되나요?')]],
+] as [string, string[]][]) check(`R1b 그대로인 약속은 지킨다 — ${n}`, kept([VISIT, ...tail].join('\n')).startsWith('01-05 '), kept([VISIT, ...tail].join('\n')))
+const ASK2 = me('다음 주 화요일 2시 방문 괜찮으세요?', '오후 3:00')
+for (const a of ['네 근데 제가 확인하고 말씀드릴게요', '네? 저 그날 부산인데요', '그때는 좀 그렇네요', '확인했습니다. 일정 보고 연락드릴게요', '네이버로 검색해보고 연락드릴게요', '예정된 회의가 있어서요 ㅠ', '아마 될 거예요', '네 시간 확인하고 연락드릴게요', '네 수요일은요?']) check(`R2 그러자고 한 것이 아니다 — ${a}`, kept([ASK2, you(a)].join('\n')) === '비움', kept([ASK2, you(a)].join('\n')))
+for (const a of ['네', '넵!', '네네', '네네 좋습니다', '네알겠습니다', '좋아요~ 그때 뵐게요', '네 그때 뵙겠습니다', '알겠습니다', '네 괜찮습니다', '그렇게 하시죠', '예 가능합니다', '넵 화요일 2시 좋습니다', 'ㅇㅋ', '감사합니다. 네 좋아요']) check(`R2b 그러자고 했다 — ${a}`, kept([ASK2, you(a)].join('\n')).startsWith('01-05 '), kept([ASK2, you(a)].join('\n')))
+check('R3 사람 이름 속 회사 이름 — 둘 다 내밀어 고르게', clientsOfTalk(readKakaoTalk('[김한솔] [오후 3:12] 네')!, [base({ id: 'a', companyName: '한솔', representativeName: '박철수' }), base({ id: 'b', companyName: '다움에너지', representativeName: '김한솔' })], ME).length === 2)
+const SECRET = [me('안녕하세요', '오후 2:00'), you('제 주민번호 800101-1234567 로 조회 좀 해주세요'), you('홈택스 비번 hansol77!! 인데 로그인 좀 확인해주세요'), me('공동인증서 비밀번호\nHansol77!!'), me('홈택스 비밀번호 알려주시겠어요?'), you('hansol88!!'), you('파일: 주민등록증_800101-1234567.jpg'), you('위 비밀번호로 확인해주세요')].join('\n')
+{
+  const t = talkOf(SECRET)
+  const r = readTalk(t, ['김한솔 대표'], T)
+  const all = JSON.stringify([t, r, talkMemo(t, ['김한솔 대표'], t.lines.map(() => true))])
+  check('R4 비밀번호 · 주민등록번호가 할 일 · 물음 · 파일 이름 · 일기 어디에도 없다', !/hansol77|hansol88|Hansol77|1234567/.test(all) && all.includes('비밀번호는 넣지 않음'), all.slice(0, 700))
+}
+{
+  const raw = [me('다음 주에 서류 정리해서 드리겠습니다', '오후 2:00'), '[박세무사] [오후 2:10] 재무제표는 제가 금요일까지 보내드릴게요', '[박세무사] [오후 2:11] 화요일 2시에 저희 사무실로 방문하시면 됩니다. 화요일 2시에 방문해 주세요', you('네 감사합니다', '오후 2:20')].join('\n')
+  const t = talkOf(raw)
+  const c = customersOf(t, ME, REC)
+  const mine = meOf(t, c.customers, ME)
+  const r = readTalk(t, c.customers, T, undefined, mine)
+  const memo = talkMemo(t, c.customers, t.lines.map(() => true), mine)
+  check('R5 셋이 있는 방 — 아는 고객만 켜고 묻는다 · 세무사 말은 내 할 일 · 약속이 아니다', !c.sure && c.customers.join() === '김한솔 대표' && mine.join() === '이상호' && !r.mine.some((m) => m.text.includes('재무제표')) && r.next === null && !r.docs.length, [c, mine, r.mine, r.next, r.docs])
+  check('R5b 일기에는 그분 이름으로 · 다시 붙여도 이미 적은 말', memo.includes('다른 분(박세무사): 재무제표') && freshOf(t, c.customers, savedKeys([memo]), mine).every((v) => !v), memo)
+  check('R5c 나를 모르면(이름 없음 · 둘이 남음) 사람에게 묻는다', meOf(t, ['김한솔 대표'], '').length === 0)
+}
+const askd = (raw: string) => read(raw).docs.map((d) => `${d.name}${d.sure ? '' : '?'}`).join(',')
+for (const [n, raw, want] of [
+  ['파일로 받음', [me('사업자등록증 부탁드립니다'), you('파일: 사업자등록증.pdf'), me('네 감사합니다')], ''],
+  ['받았다고 말함', [me('사업자등록증 부탁드립니다'), you('사진'), me('사업자등록증 잘 받았습니다 감사합니다')], ''],
+  ['사진 두 장', [me('사업자등록증 재무제표 부탁드립니다'), you('사진'), you('사진'), me('네 잘 받았습니다!')], '사업자등록증?,최근 재무제표?'],
+  ['메일로 보냄', [me('사업자등록증 재무제표 부탁드립니다'), you('둘 다 메일로 보냈어요'), me('확인했습니다')], '사업자등록증?,최근 재무제표?'],
+  ['보고 연락 달라', [me('재무제표 보시고 연락 주세요'), you('네')], ''],
+  ['잘 봤다', [me('재무제표 잘 봤습니다. 다음 주에 시간 되시는 날 알려주세요'), you('네')], ''],
+  ['수정본을 보냄', [me('정관 수정본 전달드려요. 검토 후 회신 부탁드립니다'), you('네')], ''],
+  ['목록으로 부탁', [me('아래 서류 부탁드립니다\n- 사업자등록증\n- 재무제표'), you('네')], '사업자등록증,최근 재무제표'],
+  ['주시면 감사', [me('정관 보내주시면 감사하겠습니다'), you('네')], '정관'],
+  ['부탁드려요 감사합니다', [me('정관 부탁드려요 감사합니다'), you('네')], '정관'],
+] as [string, string[], string][]) check(`R6 받을 서류 — ${n}`, askd(raw.join('\n')) === want, askd(raw.join('\n')))
+check('R10 빈칸이 잔뜩 든 말도 바로 읽는다', (() => {
+  const t0 = Date.now()
+  read([me(`방문${' '.repeat(6000)}괜찮으세요?`), you('네')].join('\n'))
+  return Date.now() - t0 < 500
+})())
+{
+  const raw = [VISIT, you('네 알겠습니다')].join('\n')
+  const t = talkOf(raw)
+  const saved = savedKeys([talkMemo(t, ['김한솔 대표'], t.lines.map(() => true))])
+  const more = talkOf(`${raw}\n${you('새해 복 많이 받으세요', '오후 9:00')}`)
+  const f = freshOf(more, ['김한솔 대표'], saved)
+  check('R12 이미 적은 약속은 인사 한마디가 늘었다고 다시 내밀지 않는다', f.filter(Boolean).length === 1 && readTalk(more, ['김한솔 대표'], T, f).next === null)
+  const asked = talkOf(`${ASK2}`)
+  const k2 = savedKeys([talkMemo(asked, ['김한솔 대표'], [true])])
+  const yes = talkOf(`${ASK2}\n${you('네 좋습니다')}`)
+  check('R12b 어제 물어본 것에 오늘 답이 왔으면 새로 정해진 것이다', readTalk(yes, ['김한솔 대표'], T, freshOf(yes, ['김한솔 대표'], k2)).next?.date === '2027-01-05')
+  const dated = (d: string, x: string) => readKakaoTalk(`2026년 12월 ${d}일 월요일\n${x}`)!
+  check('R12c 다른 날 같은 시각의 짧은 대답은 다른 말이다', freshOf(dated('29', you('네', '오전 9:01')), ['김한솔 대표'], savedKeys([talkMemo(dated('28', you('네', '오전 9:01')), ['김한솔 대표'], [true])]))[0] === true)
+}
+
 /* 저장 */
 const names = (r: { items: { label: string }[] }) => r.items.map((i) => i.label).join()
 const AT = '2026-12-30T01:00:00.000Z'
@@ -142,6 +216,17 @@ check('S8 고객이 한 말만 업체 사정으로 — 내가 한 말은 아니�
   const i = input([me('보통 직원 50명 넘는 곳은 혜택이 달라요'), you('아 네 그렇군요')].join('\n'))
   return heardWords(apptHeard(i.heard, REC, T, i.day)).length === 0
 })())
+
+{
+  const i = input([VISIT, you('네 알겠습니다')].join('\n'))
+  const other = { ...REC, nextAction: '계약 미팅 · 오전 10시', nextActionDueDate: '2026-12-31' }
+  const p = withKakao(other, { ...i, seen: { text: '', date: '' } }, { today: T, at: AT, id: 'k1' })
+  check('R8 창을 연 뒤 다른 기기에서 적은 약속은 덮지 않는다', p.next.nextActionDueDate === '2026-12-31' && p.keptNext === true)
+  check('R8b 본 그대로면 바꾼다', withKakao(other, { ...i, seen: { text: other.nextAction, date: other.nextActionDueDate } }, { today: T, at: AT, id: 'k1' }).next.nextActionDueDate === '2027-01-05')
+  const once = withKakao(REC, i, { today: T, at: AT, id: 'k1' }).next
+  const twice = withKakao(once, i, { today: T, at: AT, id: 'k1' }).next
+  check('R9 다시 눌러도 활동 기록이 한 줄', twice.activity.filter((a) => a.text.startsWith('카톡으로 이야기함')).length === 1)
+}
 
 /* 말 · 다른 대화창 */
 const ctx = { today: T, clients: [REC, base({ id: 'c2', companyName: '다움에너지', representativeName: '박다움' })] }

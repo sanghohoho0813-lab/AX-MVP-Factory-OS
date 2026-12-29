@@ -10,6 +10,7 @@
  * 저장: 기존 모듈 기록(새 표 · 운영 SQL 0). AI: 서버 단추 assistant.chat(문지기 · 팀장/고객 모델 제한 · 내부 자료 잠금 그대로).
  */
 import { Suspense, lazy, useCallback, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { isKakaoTalk, pastedTalk } from '../services/kakaoShape'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Brain, Building2, Check, ChevronRight, Download, History, ListIcon, ListTodo, Loader2, MessageSquarePlus, MessageSquareText, Mic, Paperclip, SendHorizontal, Square, X, Flag } from 'lucide-react'
 import { compoundParts } from '../services/command/compound'
@@ -747,7 +748,7 @@ export function AssistantPage() {
       return
     }
     // D-890 글을 못 읽은 파일만 붙이고 다른 것을 물으면(요약해 줘 · 이거 뭐야) — AI 가 모르는 내용을 지어내지 않게 규칙이 답한다. 서류함에 넣기는 된다
-    if (!plain && attach.length > 0 && attach.every((a) => a.unread)) {
+    if (!plain && attach.length > 0 && attach.every((a) => a.unread) && !isKakaoTalk(question)) {
       const now1 = nowIso()
       const isNew1 = !convsRef.current.some((c) => c.id === start.id)
       const userMsg1: ChatMessage = { id: `m_${generateId()}`, role: 'user', text: question, at: now1, attachments: attach }
@@ -794,7 +795,7 @@ export function AssistantPage() {
         return
       }
     }
-    let plan: CommandPlan | null = attach.length || plain ? null : planCommand(question, planCtx)
+    let plan: CommandPlan | null = (attach.length || plain) && !isKakaoTalk(question) ? null : planCommand(question, planCtx)
     // D-797 · D-798 '보냈어 · 받았어' — 맞는 안내 · 서류가 없으면 가로채지 않고 그 말의 다음 뜻으로
     if (plan?.kind === 'sent-tick' || plan?.kind === 'doc-tick') {
       if (plan.kind === 'sent-tick' ? clientAct.runSent(question, plan.cmd) : clientAct.runDoc(question, plan.cmd)) {
@@ -1861,7 +1862,16 @@ export function AssistantPage() {
               onKeyDown={onKey}
               // D-724 파일 · 캡처 사진을 붙여 넣으면(Ctrl V) 첨부로 — 글만 붙여 넣으면 예전처럼 글
               onPaste={(e) => {
-                if (blocked || !e.clipboardData.files.length) return
+                if (blocked) return
+                // 카톡 대화는 붙여 넣는 순간 골라 적는 창으로(대화 · 주소에 남기지 않는다)
+                const talk = listening ? '' : pastedTalk(e)
+                const plan = talk ? planCommand(text.trim() ? `${text.trim()}\n${talk}` : talk, { today, clients, aliases: homeAliases(), focusClientId: active?.clientId || undefined }) : null
+                if (plan?.kind === 'kakao' && kakao.open(plan.text, plan.clientId)) {
+                  e.preventDefault()
+                  setText('')
+                  return
+                }
+                if (!e.clipboardData.files.length) return
                 e.preventDefault()
                 void addFiles(e.clipboardData.files)
               }}

@@ -352,12 +352,13 @@ export function buildDecisions(record: ClientOpsRecord, today: string, notices: 
       const f = c.fee
       const names = c.done.map(serviceName).filter((n): n is string => !!n)
       const what = names.length > 2 ? `${names.slice(0, 2).join(' · ')} 외 ${names.length - 2}개` : names.join(' · ')
+      const funding = !!f.conditionKind?.startsWith('funding_')
       push({
         id: `claim:${f.id}@${c.at}`,
         kind: 'money',
-        title: `${f.label || '대금'}${f.amount ? ` ${won(f.amount)}` : ''} — 받을 때가 됐나요?`,
-        why: `${f.serviceKey ? `${what ? `${what} ` : ''}업무를 끝냈어요` : `진행한 업무를 모두 끝냈어요${what ? `(${what})` : ''}`}${c.at ? ` · ${md(c.at)}` : ''} · 받는 조건: ${conditionText(f) || '조건'}`,
-        yesLabel: '네, 받을 때예요',
+        title: `${f.label || '대금'}${f.amount ? ` ${won(f.amount)}` : ''} — ${funding ? '정책자금이 들어왔나요?' : '받을 때가 됐나요?'}`,
+        why: `${f.serviceKey || c.done.length === 1 ? `${what ? `${what} ` : ''}업무를 끝냈어요` : `진행한 업무를 모두 끝냈어요${what ? `(${what})` : ''}`}${c.at ? ` · ${md(c.at)}` : ''} · 받는 조건: ${conditionText(f) || '조건'}`,
+        yesLabel: funding ? '네, 들어왔어요' : '네, 받을 때예요',
         noLabel: '아직이에요',
         effect: { type: 'fee-claim', feeId: f.id },
         openPath: `/ops/clients/${record.id}?tab=fees`,

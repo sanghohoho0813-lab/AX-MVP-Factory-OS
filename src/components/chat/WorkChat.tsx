@@ -10,6 +10,7 @@
  * 대화는 모듈 · 회사마다 이 브라우저에 20개까지 남는다.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { pastedTalk } from '../../services/kakaoShape'
 import { Link, useNavigate } from 'react-router-dom'
 import { commandHandoff } from '../../services/command/handoff'
 import { forgetSaid, lastSaid } from '../../services/command/followUp'
@@ -429,6 +430,12 @@ export function WorkChat(p: WorkChatProps) {
           readOnly={mic.listening}
           onChange={(e) => {
             if (!mic.listening) setText(e.target.value.slice(0, ASK_MAX_CHAT))
+          }}
+          onPaste={(e) => {
+            const talk = mic.listening ? '' : pastedTalk(e)
+            if (!talk || busy || !p.ready) return
+            e.preventDefault()
+            send(text.trim() ? `${text.trim()}\n${talk}` : talk)
           }}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {

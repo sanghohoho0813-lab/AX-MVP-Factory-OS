@@ -17,3 +17,16 @@ export const kakaoLines = (raw: string): string => resplit(fromCsv(String(raw ??
 
 /** 카톡 대화 꼴인가 — 이 꼴의 줄이 하나라도 있으면(다른 글에는 나오지 않는 꼴이다) */
 export const isKakaoTalk = (raw: string): boolean => kakaoLines(raw).split(/\r?\n/).some((l) => PC.test(l.trim()) || PHONE.test(l.trim()))
+
+/** 붙여 넣는 순간 — 카톡 대화면 그 글 전부('' = 아니다). 질문칸은 2,000자에서 끊겨 맨 끝(가장 최근) 말이 말없이 사라졌다 · 한 줄 칸은 줄이 붙었다 */
+export function pastedTalk(e: { clipboardData: DataTransfer }): string {
+  const text = e.clipboardData.getData('text')
+  return text && isKakaoTalk(text) ? text : ''
+}
+
+/** 업무 일기에 적어 둔 카톡 대화 · 답할 말의 표시 */
+export const KAKAO_KEY = 'kakao:talk'
+export const KAKAO_TODO = 'kakao:todo'
+/** AI 에 같이 보내는 업무 일기 — 나눈 대화는 머리 한 줄만, 답할 말은 '카톡 답하기' 만(고객과 나눈 말을 그대로 보내지 않는다) */
+export const journalForAi = (j: { serviceKey: string | null; content: string }): string =>
+  j.serviceKey === KAKAO_KEY ? (j.content.split('\n')[0] ?? '') : j.serviceKey === KAKAO_TODO ? j.content.replace(/^(카톡 답하기) — [\s\S]*$/, '$1') : j.content

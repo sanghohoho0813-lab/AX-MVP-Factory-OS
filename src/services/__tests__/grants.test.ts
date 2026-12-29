@@ -53,7 +53,8 @@ import { answerFor } from '../clientAdvisor'
 import { applyNews, grantYearStats, withApplyExecuted, applicationBoard, applyDocViews, applyDocsFor, applyReadiness, applyStage, docIdentity, grantDocRequestMessage, openApplications, portalRequestTitles, successFeeAmount, withApplyDocDone, withApplyResult, withApplySubmitted, withGrantApplication, withGrantChallenge, withoutGrantChallenge, withResultDueDate, withSuccessFee } from '../grants/grantApply'
 import { documentsOf } from '../grants/grantText'
 import { buildClientSchedule } from '../clientOpsSchedule'
-import { feeStateOf, fundingFactsOf } from '../feeStatus'
+import { doneClaimsOf, feeStateOf, fundingFactsOf } from '../feeStatus'
+import { outboundNotices } from '../outbound'
 import { recommendNextSteps } from '../clientInsights'
 import { buildClientReport } from '../clientReport'
 import { DECISION_BULK_KINDS, buildDecisions, paymentReminderMessage, undoDecision, weekdayOnOrAfter, withDecisionAnswer } from '../decisions'
@@ -1611,6 +1612,30 @@ https://www.bizinfo.go.kr/web/lay1/bbs/S1T122C128/AS/74/view.do?pblancId=PBLN_00
   check('AF17 신청 탭 — 손으로 적은 건도 끝날 때까지 · 끝난 건 · 도전 체크만은 없음', hasLiveApplication(rec([app('p', { status: 'submitted' })]), T) && hasLiveApplication(r3, T) && !hasLiveApplication(y3, T) && !hasLiveApplication(rec([app('q', { status: 'rejected' }), app('r', { status: 'given_up' }), app('s', { noticeId: 'n2', status: 'watching' })]), T))
   const byHand = applyNews(r3, r3.fundingApplications[0], 'selected').kakao
   check('AF18 손으로 적은 건의 고객 글 — 승인 · 약정(지원금 수령 · 협약이라고 하지 않는다)', byHand.includes('승인되었습니다') && byHand.includes('60,000,000원') && !/협약|지원금 수령/.test(byHand) && applyNews(r4, r4.fundingApplications[0], 'selected').kakao.includes('선정되었습니다'), byHand)
+}
+
+/* D-1032 신청 건을 적지 않고 업무만 끝낸 정책자금 — 성공보수가 끝까지 '조건 대기' 로 남던 것 */
+{
+  const T = '2026-12-30'
+  const fee = (over: Record<string, unknown> = {}) => ({ id: 'pf', serviceKey: null, kind: 'success', label: '성공보수', amount: 3_000_000, agentFee: null, agentName: '', agentPaidAt: null, dueDate: '', receivedAt: null, note: '', conditionKind: 'funding_executed', ...over })
+  const mk = (services: Record<string, string>, fees: unknown[], apps: unknown[] = []) => {
+    const r = normalizeClientOps({ id: 'pf1', companyName: '나래정밀', status: 'active', fees, fundingApplications: apps } as never)
+    const svc = { ...r.services } as Record<string, unknown>
+    for (const [k, v] of Object.entries(services)) svc[k] = { ...(svc[k] as object), status: v, completedAt: v === 'done' ? '2026-12-28T03:00:00.000Z' : null }
+    return { ...r, services: svc } as ClientOpsRecord
+  }
+  const asked = (r: ClientOpsRecord) => doneClaimsOf(r).map((c) => c.fee.id).join()
+  check('PF1 정책자금 업무를 끝냈는데 신청 건이 없으면 묻는다(다른 업무가 진행 중이어도)', asked(mk({ policyFund: 'done', venture: 'in_progress' }, [fee()])) === 'pf')
+  check('PF2 아직 진행 중 · 다른 업무만 끝남이면 묻지 않는다', asked(mk({ policyFund: 'in_progress', venture: 'done' }, [fee()])) === '' && asked(mk({ policyFund: 'in_progress' }, [fee({ serviceKey: 'policyFund' })])) === '')
+  check('PF3 신청 건을 적어 두었으면(결과 · 입금액으로 본다) 묻지 않는다 — 떨어진 건도', asked(mk({ policyFund: 'done' }, [fee()], [{ id: 'x', programName: '운전자금', status: 'rejected' }])) === '')
+  check('PF4 지원사업 공고 건만 있으면 정책자금은 따로 묻는다', asked(mk({ policyFund: 'done' }, [fee()], [{ id: 'x', programName: '수출바우처', status: 'submitted', noticeId: 'n1' }])) === 'pf')
+  check('PF5 컨설턴트가 만든 업무(이름이 다름) — 맡은 일을 모두 끝내면', asked(mk({ custom_a: 'done' }, [fee()])) === 'pf' && asked(mk({ custom_a: 'done', venture: 'waiting_client' }, [fee()])) === '')
+  const r = mk({ policyFund: 'done' }, [fee()])
+  const q = buildDecisions(r, T, []).find((d) => d.id.startsWith('claim:pf'))
+  check('PF6 물음 — 정책자금이 들어왔는지', q?.title === '성공보수 3,000,000원 — 정책자금이 들어왔나요?' && q.yesLabel === '네, 들어왔어요', q)
+  const yes = withDecisionAnswer(r, q!, 'yes', [], '2026-12-30T01:00:00.000Z')
+  const n = outboundNotices([yes], T, '', [yes]).find((x) => x.kind === 'fee')
+  check("PF7 [네] → 오늘 '보낼 안내' 에 청구 문구", yes.fees[0].conditionMetAt === T && !!n?.text.includes('정책자금이 입금되어 말씀드린 성공보수 300만원 청구드립니다'), n?.text)
 }
 
 console.log(`\ngrants: ${pass} passed, ${fail} failed`)
