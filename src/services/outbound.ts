@@ -27,7 +27,7 @@ import { customerWho } from './customerWho'
 import { HELLO_NEXT_ACTION, leftWords, type LeftWords } from './leftWords'
 import { twinOf } from './clientTwin'
 
-export type NoticeKind = 'hello' | 'meet' | 'docs' | 'got' | 'fee' | 'done' | 'reply'
+export type NoticeKind = 'hello' | 'meet' | 'docs' | 'got' | 'fee' | 'done' | 'reply' | 'news'
 
 /** 종류를 사람 말로 — 보낼 안내 판의 작은 머리 글 · 오늘 대화창 답의 꼬리표(D-670) */
 export const NOTICE_KIND_WORD: Record<NoticeKind, string> = {
@@ -38,6 +38,7 @@ export const NOTICE_KIND_WORD: Record<NoticeKind, string> = {
   fee: '입금 안내',
   done: '완료 안내',
   reply: '회신 부탁',
+  news: '한 일 알리기',
 }
 
 export interface OutboundNotice {
@@ -643,12 +644,12 @@ export function withNoticeSent(
   }
 }
 
-/** 저장된 값 다듬기(clientOpsService.normalizeClientOps) — 'meet:' · 'fee:' · 'hello:' · 'got:' · 'done:' · 'reply:' 열쇠 · 날짜만 */
+/** 저장된 값 다듬기(clientOpsService.normalizeClientOps) — 'meet:' · 'fee:' · 'hello:' · 'got:' · 'done:' · 'reply:' · 'news:' 열쇠 · 날짜만 */
 export function normalizeNotices(value: unknown): { notices?: Record<string, string> } {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
   const out: Record<string, string> = {}
   for (const [k, v] of Object.entries(value as Record<string, unknown>).slice(-300)) {
-    if (!/^(meet|fee|hello|got|done|reply):[^\s]{1,120}$/.test(k) || typeof v !== 'string' || !DAY.test(v)) continue
+    if (!/^(meet|fee|hello|got|done|reply|news):[^\s]{1,120}$/.test(k) || typeof v !== 'string' || !DAY.test(v)) continue
     out[k] = v
   }
   return Object.keys(out).length ? { notices: out } : {}

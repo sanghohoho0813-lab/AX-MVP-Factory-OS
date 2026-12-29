@@ -6,9 +6,10 @@ import type { ClientOpsRecord } from '../../types/clientOps'
 import { dueMd, requestSummary } from '../../services/docRequests'
 import { outboundNotices } from '../../services/outbound'
 import { careItemFor } from '../../services/clientCare'
+import { monthWord } from '../../services/monthNews'
 import { useSenderLine } from '../layout/useCurrentUser'
 
-export type NowKind = 'uploads' | 'notices' | 'docreq' | 'renewal' | 'twin'
+export type NowKind = 'uploads' | 'notices' | 'docreq' | 'renewal' | 'twin' | 'news'
 
 export interface NowItem {
   kind: NowKind
@@ -23,7 +24,7 @@ export interface NowItem {
 }
 
 /** 이 업체에 지금 걸린 것(급한 순서) */
-export function clientNowItems(record: ClientOpsRecord, today: string, sender: string, uploads: number, inDocs: boolean, twinName = ''): NowItem[] {
+export function clientNowItems(record: ClientOpsRecord, today: string, sender: string, uploads: number, inDocs: boolean, twinName = '', newsYm = ''): NowItem[] {
   const out: NowItem[] = []
   // D-1018 같은 분의 기록이 하나 더 — 적기 전에 모으는 것이 먼저다(두 곳에 나눠 적히지 않게)
   if (twinName) out.push({ kind: 'twin', short: '같은 분 기록', label: '같은 분의 기록', value: twinName, go: '하나로 모으기', danger: false })
@@ -48,12 +49,14 @@ export function clientNowItems(record: ClientOpsRecord, today: string, sender: s
     const when = daysLeft > 0 ? `${daysLeft}일` : daysLeft === 0 ? '오늘' : `${-daysLeft}일 지남`
     out.push({ kind: 'renewal', short: `계약 끝 ${when}`, label: '계약 끝', value: `${dueMd(endsAt)}(${daysLeft > 0 ? `${when} 남음` : when})`, go: '재계약 챙기기', danger: daysLeft <= 0 })
   }
+  // D-1021 매달 받는 고객 — 25일부터 다음 달 10일까지 그 달에 한 일을 아직 안 알렸으면(부르는 쪽이 useMonthNewsDue 로 넘긴다)
+  if (newsYm) out.push({ kind: 'news', short: '한 일 알리기', label: '한 일 알리기', value: monthWord(newsYm), go: '글 만들기', danger: false })
   return out
 }
 
-export function useClientNow(record: ClientOpsRecord | null, today: string, uploads: number, inDocs: boolean, twinName = ''): NowItem[] {
+export function useClientNow(record: ClientOpsRecord | null, today: string, uploads: number, inDocs: boolean, twinName = '', newsYm = ''): NowItem[] {
   const sender = useSenderLine()
-  return useMemo(() => (record ? clientNowItems(record, today, sender, uploads, inDocs, twinName) : []), [record, today, sender, uploads, inDocs, twinName])
+  return useMemo(() => (record ? clientNowItems(record, today, sender, uploads, inDocs, twinName, newsYm) : []), [record, today, sender, uploads, inDocs, twinName, newsYm])
 }
 
 /** D-672 이 업체에 '받았다고 알리기' 가 걸려 있나 — 올린 서류를 넣은 그 판에서 바로 잇는다 */

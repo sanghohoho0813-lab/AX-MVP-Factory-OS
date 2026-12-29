@@ -556,6 +556,7 @@ const CLIENT_SAYS: readonly { say: (name: string) => string; pro?: boolean }[] =
   { say: (n) => `${n} 할 일 뭐 있어` },
   { say: (n) => `${n} 매출 30억으로 적어 줘` },
   { say: (n) => `${n} 최근에 뭐 했어` },
+  { say: (n) => `${n} 이번 달 한 일 보낼 글 써 줘` },
   { say: (n) => `${n} 서류 올리기 링크 줘` },
   { say: (n) => `${n} 정책자금 열어 줘`, pro: true },
   { say: (n) => `${n} 잔금 받았어` },

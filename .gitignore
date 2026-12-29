@@ -34,6 +34,7 @@ dist-ssr
 .contract-out
 .monthlyfee-out
 .bank-out
+.monthnews-out
 .progress-out
 .persistence-out
 .onboarding-out

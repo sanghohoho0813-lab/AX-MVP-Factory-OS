@@ -209,11 +209,29 @@ const CLIENT_TABS: readonly [RegExp, string, string][] = [
   [DOC_NAME, 'docs', '서류함'],
 ]
 
+const newsPath = (id: string): string => `/ops/clients/${id}?news=1`
+/** '한 일' 이라는 말 — '가능한 일정 · 만나기로 한 일정 · 성공한 일' 은 아니다 */
+const DID = '(?:^|[\\s,])한\\s*일(?!정|자|기|본|괄)'
+/** '지난달 · 11월 한 일' — 말한 달을 연다(말하지 않았으면 챙길 달) */
+function newsAt(path: string, text: string, today: string): string {
+  if (!path.endsWith('?news=1')) return path
+  const cur = today.slice(0, 7)
+  const named = Number(/(?<!\d)(1[0-2]|[1-9])월/.exec(text)?.[1] ?? 0)
+  const at = (n: number) => { const t = Number(cur.slice(0, 4)) * 12 + Number(cur.slice(5, 7)) - 1 + n; return `${Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, '0')}` }
+  if (/지난\s*달|저번\s*달|전달/.test(text)) return path.replace('news=1', `news=${at(-1)}`)
+  if (/이번\s*달|이달/.test(text)) return path.replace('news=1', `news=${cur}`)
+  if (!named) return path
+  const back = (Number(cur.slice(5, 7)) - named + 12) % 12
+  return back <= 2 ? path.replace('news=1', `news=${at(-back)}`) : path
+}
+
 /**
  * D-774 업체 화면의 깊은 길 — '○○ 말하기 대본 보여 줘' · '○○ 진단서 뽑아 줘' · '○○ 월간 보고 만들어 줘' · '○○ 사례로 스레드 글 써 줘'
  * 그 화면이 원래 받는 주소 값만 쓴다(새 길을 만들지 않는다). pro = 맞춤 추천(모듈 판정)에서 나오는 것 — 고객 계정에는 닫는다.
  */
-const CLIENT_DEEP: readonly { re: RegExp; path: (id: string) => string; label: string; pro?: boolean }[] = [
+const CLIENT_DEEP: readonly { re: RegExp; path: (id: string) => string; label: string; pro?: boolean; /** 구독 고객 계정에서 대신 여는 곳 */ basic?: { path: (id: string) => string; label: string } }[] = [
+  // D-1021 '○○ 12월 한 일 보낼 글 써 줘 · 한 일 알리기 열어 줘' — 고객에게 보낼 한 통(내가 보는 '한 일 정리해 줘' 는 예전대로 최근 기록 한 장)
+  { re: new RegExp(`^(?!.*(?:오늘|어제|그저께|이번\\s*주|지난\\s*주|금주|주간)).*${DID}.{0,12}(?:알리|알려\\s*드|보내|보낼|보고|글|문구)`), path: newsPath, label: '이번 달 한 일 알리기' },
   { re: /사례.{0,8}(?:릴스|쇼츠|틱톡|짧은\s*영상)/, path: (id) => `/marketing/shorts?case=${id}`, label: '이 업체 사례로 짧은 영상 대본' },
   { re: /사례.{0,8}(?:스레드|글|콘텐츠)|사례로\s*(?:써|쓰)/, path: (id) => `/marketing/threads?case=${id}`, label: '이 업체 사례로 글 쓰기' },
   { re: /말하기\s*대본|미팅\s*대본|상담\s*대본|(?<!릴스\s?)(?<!쇼츠\s?)(?<!영상\s?)(?<!유튜브\s?)대본/, path: (id) => `/ops/clients/${id}?tab=smart&talk=1`, label: '말하기 대본', pro: true },
@@ -221,7 +239,7 @@ const CLIENT_DEEP: readonly { re: RegExp; path: (id: string) => string; label: s
   // D-812 1년 자금 일정표(?year=1 — 맞춤 추천 화면이 원래 받는 주소 값)
   { re: /(?:1\s*년|일\s*년|연간)\s*(?:자금\s*)?(?:일정표|일정|계획표?)|자금\s*일정표?/, path: (id) => `/ops/clients/${id}?tab=smart&year=1`, label: '1년 자금 일정표', pro: true },
   { re: /연간\s*보고/, path: (id) => `/ops/clients/${id}?tab=portal&make=annual`, label: '연간 보고 만들기', pro: true },
-  { re: /월간\s*보고|이번\s*달\s*보고|지난달\s*보고/, path: (id) => `/ops/clients/${id}?tab=portal&make=monthly`, label: '월간 보고 만들기', pro: true },
+  { re: /월간\s*보고|이번\s*달\s*보고|지난달\s*보고/, path: (id) => `/ops/clients/${id}?tab=portal&make=monthly`, label: '월간 보고 만들기', pro: true, basic: { path: newsPath, label: '이번 달 한 일 알리기' } },
   { re: /경과\s*보고|진행\s*보고/, path: (id) => `/ops/clients/${id}?tab=portal&make=progress`, label: '경과 보고 만들기', pro: true },
   // D-789 그 화면이 원래 받는 주소 값 둘 더 — 성과 보고서(?report=1) · 고객이 올린 서류 넣기(?inbox=1 — 올린 것이 없으면 서류함만)
   { re: /성과\s*보고서?/, path: (id) => `/ops/clients/${id}?report=1`, label: '성과 보고서' },
@@ -697,10 +715,11 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
   // 1⁗ 업체 화면의 깊은 길(D-774) — 말하기 대본 · 진단서 · 보고 만들기 · 사례로 글 쓰기(할 일 · 메모 · 문구가 아닌 말만 여기까지 온다)
   // D-945 '○○ 말하기 대본 · ○○ 진단서'(업체 이름 + 그 이름뿐 — 말끝 없이)도 그 화면
   if (clientId && text.length <= 50 && (DEEP_DO.test(text) || /^\S+(?:\s+\S+)?\s+(?:말하기\s*대본|미팅\s*대본|상담\s*대본|맞춤\s*진단서|진단서)\s*\??$/.test(text))) {
-    const deep = CLIENT_DEEP.find((d) => d.re.test(text))
+    const found = CLIENT_DEEP.find((d) => d.re.test(text))
+    const deep = found && ctx.basic && found.basic ? { ...found.basic, pro: undefined } : found
     if (deep) {
       const name = ctx.clients.find((c) => c.id === clientId)?.companyName ?? '업체'
-      return { kind: 'open', path: deep.path(encodeURIComponent(clientId)), label: `${name} · ${deep.label}`, heard: `${name} ${deep.label}`, toast: `${name} — ${deep.label} 화면을 열었어요`, ...(deep.pro ? { pro: true } : {}) }
+      return { kind: 'open', path: newsAt(deep.path(encodeURIComponent(clientId)), text, ctx.today), label: `${name} · ${deep.label}`, heard: `${name} ${deep.label}`, toast: `${name} — ${deep.label} 화면을 열었어요`, ...(deep.pro ? { pro: true } : {}) }
     }
   }
   // 1⁗″ 모듈 · 영업 화면을 그 업체로(D-789) — '○○ 정책자금 열어 줘' 가 업체 화면만 여는 대신 그 모듈이 그 업체로(문구 · 사례 글 말은 위에서 먼저 받는다)

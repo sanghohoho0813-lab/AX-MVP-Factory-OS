@@ -191,6 +191,7 @@ import { ActivityLog } from '../components/ops/ActivityLog'
 const ClientAiWork = lazy(() => import('../components/assistant/ClientAiWork').then((m) => ({ default: m.ClientAiWork })))
 import { ClientSalesCard } from '../components/sales/ClientSalesCard'
 import { useOfferSheet } from '../components/sales/useOfferSheet'
+import { useMonthNews, useMonthNewsDue } from '../components/ops/useMonthNews'
 import { SALES_SIMPLE } from '../config/salesSimple'
 import { isProspect, salesStageOf, withSalesStage } from '../services/salesPipeline'
 import { ContractCard } from '../components/ops/ContractCard'
@@ -515,7 +516,25 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
   const [peers, setPeers] = useState<ClientOpsRecord[]>([])
   const twins = useMemo(() => (record && !viewingPilot ? twinsOf(record, peers) : []), [record, peers, viewingPilot])
   const [gather, setGather] = useState<{ a: ClientOpsRecord; others: ClientOpsRecord[]; manual?: boolean } | null>(null)
-  const nowItems = useClientNow(record, today, upl.state?.files.length ?? 0, tab === 'docs', twins.length > 1 ? `${twins.length}곳` : twins.length ? twins[0].companyName || '이름 없음' : '')
+  // D-1021 이번 달 한 일 알리기 — 지금 할 것 · [더보기] · ?news=1(말로) 이 같은 창
+  const monthNews = useMonthNews({ workspaceId, onSaved: adoptSaved })
+  const { enabled: newsEnabled, open: openNews } = monthNews
+  const newsDue = useMonthNewsDue(useMemo(() => (record ? [record] : []), [record]), today, workspaceId)
+  const newsParam = searchParams.get('news') ?? ''
+  useEffect(() => {
+    if (!newsParam || !recordName) return
+    if (latestRef.current) openNews(latestRef.current, /^\d{4}-(?:0[1-9]|1[0-2])$/.test(newsParam) && newsParam <= today.slice(0, 7) ? newsParam : undefined)
+    setSearchParams(
+      (cur) => {
+        const next = new URLSearchParams(cur)
+        next.delete('news')
+        return next
+      },
+      { replace: true },
+    )
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 들어온 그때 한 번만(주소 값은 바로 지운다)
+  }, [newsParam, recordName])
+  const nowItems = useClientNow(record, today, upl.state?.files.length ?? 0, tab === 'docs', twins.length > 1 ? `${twins.length}곳` : twins.length ? twins[0].companyName || '이름 없음' : '', newsDue.clients.length ? newsDue.ym : '')
   const [nowSheet, setNowSheet] = useState<'list' | 'notices' | 'renewal' | null>(null)
   const guideHostsNow = Boolean(flowPos.here) && flowPos.index >= 0
   const runNow = (what: NowKind | 'list') => {
@@ -524,6 +543,9 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
     if (what === 'twin') {
       const now = latestRef.current ?? record
       if (now && twins.length) setGather({ a: now, others: twins })
+    } else if (what === 'news') {
+      const now = latestRef.current ?? record
+      if (now) openNews(now, newsDue.ym || undefined)
     } else if (what === 'uploads') setUplView('inbox')
     else setTab('docs')
   }
@@ -2540,6 +2562,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
 
       {appt.sheet}
       {offerSheet.sheet}
+      {monthNews.sheet(newsDue)}
 
       {originalsOpen && <DocOriginalsSheet record={record} today={today} onClose={() => setOriginalsOpen(false)} />}
 
@@ -2641,6 +2664,22 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
                 <ClipboardCopy aria-hidden="true" className="size-4" />
                 진행 상황 보고 문구
               </Button>
+              {/* D-1021 그 달에 한 일 · 앞으로 할 일을 고객에게 — 줄을 고르고 고쳐 보낸다 */}
+              {newsEnabled && contractStageOf(record.status) !== 'pre' && (
+                <Button
+                  variant="ghost"
+                  className={MORE_ROW}
+                  data-testid="more-month-news"
+                  data-guide="fn-month-news"
+                  onClick={() => {
+                    setMoreOpen(false)
+                    openNews(record)
+                  }}
+                >
+                  <ListChecks aria-hidden="true" className="size-4" />
+                  이번 달 한 일 알리기
+                </Button>
+              )}
               {/* D-680 고객사 → 마케팅 — 이 업체를 고른 채로 스레드 쓰기의 사례 판이 열린다(이름을 가린 한 줄) */}
               {caseWriteOpen && (
                 <Button

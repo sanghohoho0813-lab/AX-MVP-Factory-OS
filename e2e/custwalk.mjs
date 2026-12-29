@@ -13,6 +13,7 @@
  *   [모으기] 이미 있는 고객이 상담 신청 링크로 또 들어옴 → 하나로 모으기 → 되돌리기(D-1018 · CUSTWALK_ONLY=gather 면 이것만)
  *   [매달] 제안서 [매달] → 계약 → 달마다 받을 돈 → 여러 업체 한 번에 입금(D-1019 · CUSTWALK_ONLY=monthly 면 이것만)
  *   [통장] 은행 파일 → 받을 돈 입금 · 매출 · 비용 → 중간에 끊겨도 남은 것만 → 다시 넣어도 0(D-1020 · CUSTWALK_ONLY=bank 면 이것만)
+ *   [한 일] 매달 받는 고객 → 오늘 'n월 한 일 알리기' → 글 → 보냈어요(D-1021 · CUSTWALK_ONLY=news 면 이것만)
  *   [계약 뒤] 계약 완료 → 업무 시작 → 완료 → 잔금 → 청구 문구 → 보고 → 재계약(D-1013 · CUSTWALK_ONLY=after 면 이것만)
  *   [기록] <폴더>/custwalk.json · custwalk.md(말 → 돌아온 것) · 사진
  *
@@ -1468,6 +1469,61 @@ try {
     sql(`delete from public.ops_journal_entries where client_id like 'cw-b%'; delete from public.operations_clients where workspace_id='${CWS}' and id in ('cw-b1','cw-b2'); delete from public.module_data where workspace_id='${CWS}' and id like '%_bank_%'`)
   }
   if (ONLY === 'bank') throw new Error('OFFER_ONLY')
+  // ============================== 0⁗″. 한 일 알리기 — 매달 받는 고객에게 그달 한 일 한 통(D-1021 · 390 · npm run qa:custwalk 의 한 묶음) ==============================
+  if (ONLY === '' || ONLY === 'news') {
+    // 25일 ~ 다음 달 10일에만 오늘 화면에 뜬다 — 실제 날짜가 그 밖이면 이 브라우저 시계만 이번 달 28일로(서버 날짜는 그대로)
+    const kst = sql(`select to_char((now() at time zone 'Asia/Seoul')::date, 'YYYY-MM-DD')`)
+    const day = Number(kst.slice(8))
+    const T0 = day >= 25 ? kst : `${kst.slice(0, 8)}28`
+    const ym = T0.slice(0, 7)
+    const word = `${Number(ym.slice(5))}월`
+    const rec = (q) => sql(`select ${q} from public.operations_clients where id='cw-n1'`)
+    const payload = {
+      representativeName: '정가람',
+      contract: { signedAt: '2026-03-02' },
+      fees: [{ id: 'cwn1a', label: `자문료 ${word}분`, amount: 300000, dueDate: `${ym}-28`, receivedAt: null, linkedService: null, note: '', monthly: 'mo_cwn1' }],
+      services: { venture: { status: 'done', dueDate: '', nextStep: '', note: '', startedAt: null, completedAt: `${ym}-05T03:00:00.000Z`, waitingSince: null } },
+      sales: { stage: 'closing', interests: [], needs: [], objections: [], memo: '가격에 예민하심' },
+    }
+    sql(`insert into public.operations_clients (workspace_id, id, company_name, status, next_action, next_action_due_date, payload) values ('${CWS}', 'cw-n1', '가람정밀', 'active', '', null, '${JSON.stringify(payload).replace(/'/g, "''")}'::jsonb)`)
+    const { ctx, page } = await newPage({ width: 390, height: 844 })
+    if (T0 !== kst) await ctx.clock.install({ time: new Date(`${T0}T10:00:00+09:00`) })
+    await login(page, CUSTOMER)
+    page.setDefaultTimeout(8000)
+    const shot = async (n) => SHOTS && page.screenshot({ path: `${SHOTS}/${n}.png` }).catch(() => {})
+    const T = (id) => page.getByTestId(id)
+    const flat = async (l) => (await l.innerText().catch(() => '')).replace(/\s+/g, ' ')
+    await page.goto(BASE + '/', { waitUntil: 'networkidle' })
+    await page.waitForTimeout(800)
+    if (!(await T('care-news').isVisible().catch(() => false))) await T('today-care').locator('button').first().click().catch(() => {})
+    const row = await flat(T('care-news'))
+    await T('care-news').click()
+    await page.locator('[data-testid=news-sheet][data-ready="1"]').waitFor()
+    await page.waitForTimeout(400)
+    const pick = await flat(T('news-sheet'))
+    await shot('w1-pick')
+    check('한일1 구독 고객의 오늘 — 매달 받는 고객 한 곳 → 바로 그 창 · 끝낸 업무가 적혀 있고 내부 메모 · 닫힌 말은 없음', row.includes(`${word} 한 일 알리기 · 1곳`) && pick.includes('마무리') && !/예민|모듈|판정|예상/.test(pick), { row, pick: pick.slice(0, 500) })
+    await T('news-own').fill('취업규칙 초안 검토')
+    await T('news-next').click()
+    await T('news-text').waitFor()
+    await page.waitForTimeout(600)
+    const text = await T('news-text').innerText()
+    const over = await page.evaluate(() => { const d = [...document.querySelectorAll('[role="dialog"]')].at(-1); return { w: d.scrollWidth - d.clientWidth, small: [...d.querySelectorAll('button')].filter((b) => b.offsetParent && b.getBoundingClientRect().height < 39.5).length } })
+    await shot('w2-text')
+    const sent0 = rec("payload->'notices'")
+    await T('news-sent').click()
+    await T('news-sheet').waitFor({ state: 'detached' })
+    await page.waitForTimeout(1200)
+    const sent1 = rec(`payload->'notices'->>'news:${ym}'`)
+    const log = sql(`select count(*) from public.module_data where workspace_id='${CWS}' and payload::text like '%취업규칙 초안 검토%'`)
+    check('한일2 글 → [보냈어요] 뒤에만 서버에 그달 한 번 · 보낸 글이 남음 · 대표 회사 이름 0 · 390 넘침 0 · 단추 40px', text.includes('· 취업규칙 초안 검토') && !/미래AI랩|김상호/.test(text) && !String(sent0).includes('news:') && sent1 === T0 && Number(log) >= 1 && over.w <= 0 && over.small === 0, { text, sent0, sent1, log, over })
+    await page.reload({ waitUntil: 'networkidle' })
+    await page.waitForTimeout(800)
+    check('한일3 새로 고쳐도 오늘에 다시 뜨지 않는다', !(await T('care-news').count()))
+    await ctx.close()
+    sql(`delete from public.ops_journal_entries where client_id='cw-n1'; delete from public.operations_clients where workspace_id='${CWS}' and id='cw-n1'; delete from public.module_data where workspace_id='${CWS}' and payload::text like '%취업규칙 초안 검토%'`)
+  }
+  if (ONLY === 'news') throw new Error('OFFER_ONLY')
   // ============================== 1. 첫날 — 빈 계정으로 화면 한 바퀴 ==============================
   const phone = await newPage({ width: 390, height: 844 })
   const pc = await newPage({ width: 1440, height: 900 })

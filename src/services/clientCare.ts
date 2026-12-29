@@ -99,6 +99,8 @@ export function lastTouchOf(record: ClientOpsRecord): { date: string; what: stri
     const what = ACTIVITY_WHAT[a.kind]
     if (what) take(localDay(a.at), what)
   }
+  // D-1021 달마다 보낸 '한 일 알리기' 도 챙긴 것이다
+  for (const [k, day] of Object.entries(record.notices ?? {})) if (k.startsWith('news:')) take(dayOf(day), '한 일 알리기')
   if (!best.date) {
     // D-1017 예전 계약 고객을 오늘 옮겨 왔으면 '1년째 조용' 이 아니다 — 여기에 등록하기 전의 연락은 알 수 없으니 등록한 날부터 센다
     const signed = dayOf(record.contract.signedAt)
