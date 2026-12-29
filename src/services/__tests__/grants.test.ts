@@ -58,6 +58,7 @@ import { recommendNextSteps } from '../clientInsights'
 import { buildClientReport } from '../clientReport'
 import { DECISION_BULK_KINDS, buildDecisions, paymentReminderMessage, undoDecision, weekdayOnOrAfter, withDecisionAnswer } from '../decisions'
 import { buildClientAlerts } from '../clientOpsAlerts'
+import { applyAsks, hasLiveApplication } from '../grants/applyFollow'
 import { clip, grantBriefOf } from '../grants/grantBrief'
 import { DIGEST_LIMIT, defaultDigestPicks, digestCandidates, digestExtra, digestHistory, digestMessage, digestSheet, digestSummary, noticeDay, sentIndexOf, type DigestItem } from '../grants/grantDigest'
 import type { SentRecord } from '../grants/grantStore'
@@ -1552,6 +1553,64 @@ https://www.bizinfo.go.kr/web/lay1/bbs/S1T122C128/AS/74/view.do?pblancId=PBLN_00
   if (prevKey === undefined) delete process.env.BIZINFO_API_KEY
   else process.env.BIZINFO_API_KEY = prevKey
   check('GF4 서버: fresh=<시각> → 302 fresh=1 · 모르는 칸 → 400 · 상태에 키 이름 · 서버 지역 0', r1.code === 302 && r1.loc === '/api/grants-feed?fresh=1' && r2 === 400 && r3 === '{"configured":true}', { r1, r2, r3 })
+}
+
+/* ---- D-1032 신청한 뒤 챙기기 — 냈나요 · 결과 나왔나요 · 돈이 들어왔나요 ---- */
+{
+  const T = '2026-10-06'
+  const AT = '2026-10-06T01:00:00Z'
+  const app = (id: string, over: Record<string, unknown> = {}) => ({ id, programName: `자금 ${id}`, institution: '중진공', status: 'preparing', applyDueDate: '', submittedAt: null, resultAt: null, requestedAmount: null, approvedAmount: null, note: '', createdAt: '2026-08-01T00:00:00Z', updatedAt: '2026-08-01T00:00:00Z', ...over })
+  const rec = (apps: unknown[], over: Record<string, unknown> = {}) => normalizeClientOps({ id: 'ap', companyName: '신청상사', status: 'working', fundingApplications: apps, ...over } as never)
+  const asks = (r: ReturnType<typeof rec>, t = T) => applyAsks(r, t).map((x) => `${x.kind}:${x.app.id}:${x.days}`)
+  const ds = (r: ReturnType<typeof rec>, t = T) => buildDecisions(r, t, []).filter((d) => d.kind === 'apply')
+
+  check('AF1 마감 전 · 마감 당일은 묻지 않고 하루 지나면 묻는다', asks(rec([app('a', { applyDueDate: '2026-10-06' })])).length === 0 && asks(rec([app('a', { applyDueDate: '2026-10-05' })]))[0] === 'submit:a:1')
+  check('AF2 도전 체크만 한 공고 · 마감일 없는 건은 묻지 않는다', asks(rec([app('b', { noticeId: 'n1', status: 'watching', applyDueDate: '2026-09-01' }), app('c')])).length === 0, asks(rec([app('b', { noticeId: 'n1', status: 'watching', applyDueDate: '2026-09-01' }), app('c')])))
+  check('AF3 결과 — 발표일 당일부터 · 전날은 아직', asks(rec([app('d', { status: 'submitted', submittedAt: '2026-09-20', resultDueDate: '2026-10-06' })]))[0] === 'result:d:0' && asks(rec([app('d', { status: 'submitted', submittedAt: '2026-08-01', resultDueDate: '2026-10-07' })])).length === 0)
+  check('AF4 발표일을 모르면 접수한 지 30일', asks(rec([app('e', { status: 'reviewing', submittedAt: '2026-09-06' })]))[0] === 'result:e:30' && asks(rec([app('e', { status: 'submitted', submittedAt: '2026-09-07' })])).length === 0)
+  check('AF5 입금 — 선정 2주 뒤 · 이미 적었거나 성공보수를 받았으면 묻지 않는다 · 1년 넘은 것은 들추지 않는다',
+    asks(rec([app('f', { status: 'selected', resultAt: '2026-09-22' })]))[0] === 'paid:f:14' &&
+    asks(rec([app('f', { status: 'selected', resultAt: '2026-09-23' })])).length === 0 &&
+    asks(rec([app('f', { status: 'selected', resultAt: '2026-09-01', executedAmount: 1000 })])).length === 0 &&
+    asks(rec([app('f', { status: 'selected', resultAt: '2026-09-01', successFeeId: 'x' })], { fees: [{ id: 'x', kind: 'success', label: '성공보수', amount: 100, dueDate: '', receivedAt: '2026-09-20', createdAt: AT, updatedAt: AT }] })).length === 0 &&
+    asks(rec([app('f', { status: 'selected', resultAt: '2025-09-01' })])).length === 0)
+
+  const r1 = rec([app('g', { applyDueDate: '2026-09-30' })])
+  const [q1] = ds(r1)
+  const y1 = withDecisionAnswer(r1, q1, 'yes', [], AT)
+  const n1 = withDecisionAnswer(r1, q1, 'no', [], AT)
+  check('AF6 [냈어요] → 접수 · 접수일은 오늘이 아니라 마감일 · 다시 안 묻고 30일 뒤 결과를 묻는다', y1.fundingApplications[0].status === 'submitted' && y1.fundingApplications[0].submittedAt === '2026-09-30' && ds(y1).length === 0 && ds(y1, '2026-10-30')[0]?.id === 'apply:result:g@2026-09-30', y1.fundingApplications[0])
+  check('AF7 [안 냈어요] → 신청 안 함 · 마감 지났다는 경고도 사라진다', n1.fundingApplications[0].status === 'given_up' && ds(n1).length === 0 && buildClientAlerts(r1, T).some((a) => a.kind === 'funding_overdue') && !buildClientAlerts(n1, T).some((a) => a.kind === 'funding_overdue'))
+  check('AF8 되돌리기 — 그 건만 · 그 사이 고친 다른 건은 그대로', (() => {
+    const two = rec([app('g', { applyDueDate: '2026-09-30' }), app('h', { applyDueDate: '2026-12-01' })])
+    const next = withDecisionAnswer(two, ds(two)[0], 'yes', [], AT)
+    const later = { ...next, fundingApplications: next.fundingApplications.map((a) => (a.id === 'h' ? { ...a, note: '서류 보냄' } : a)) }
+    const back = undoDecision(later, two, next, ds(two)[0].id)
+    return back.fundingApplications.find((a) => a.id === 'g')?.status === 'preparing' && back.fundingApplications.find((a) => a.id === 'h')?.note === '서류 보냄' && ds(back).length === 1 && back.activity.length === two.activity.length
+  })())
+  const r2 = rec([app('i', { status: 'submitted', submittedAt: '2026-08-20', resultDueDate: '2026-10-01' })])
+  const [q2] = ds(r2)
+  check('AF9 결과 — 고르지 않은 [결과 적기] 는 아무것도 안 바꾸고 답도 안 남는다', withDecisionAnswer(r2, q2, 'yes', [], AT) === r2 && q2.choices?.length === 2)
+  const pick = (v: 'selected' | 'rejected') => withDecisionAnswer(r2, { ...q2, effect: { type: 'apply', ask: 'result', appId: 'i', result: v } }, 'yes', [], AT)
+  check('AF10 고른 대로 — 선정(오늘) · 탈락', pick('selected').fundingApplications[0].status === 'selected' && pick('selected').fundingApplications[0].resultAt !== null && pick('rejected').fundingApplications[0].status === 'rejected')
+  const wait = withDecisionAnswer(r2, q2, 'no', [], AT)
+  check('AF11 [아직이에요] → 상태 그대로 · 2주 동안 조용 · 그 뒤 다시', wait.fundingApplications[0].status === 'submitted' && ds(wait).length === 0 && ds(wait, '2026-10-19').length === 0 && ds(wait, '2026-10-20').length === 1)
+
+  const r3 = rec([app('j', { status: 'selected', resultAt: '2026-09-10', approvedAmount: 60_000_000 })], { fees: [{ id: 'sf', kind: 'success', label: '성공보수', amount: 3_000_000, dueDate: '', receivedAt: null, conditionKind: 'funding_50m', createdAt: AT, updatedAt: AT }] })
+  const [q3] = ds(r3)
+  const y3 = withDecisionAnswer(r3, q3, 'yes', [], AT)
+  check('AF12 손으로 적은 정책자금 — [6,000만 원 다 들어왔어요] → 실제 입금액 · 5천만 조건 성공보수가 받을 때가 된다', q3.yesLabel.includes('60,000,000원') && y3.fundingApplications[0].executedAmount === 60_000_000 && feeStateOf(r3.fees[0], T, fundingFactsOf(r3.fundingApplications)) === 'waiting' && feeStateOf(y3.fees[0], T, fundingFactsOf(y3.fundingApplications)) !== 'waiting' && (q3.doneText ?? '').includes('성공보수') && (q3.doneText ?? '').includes('보낼 안내'), { q3, st: feeStateOf(r3.fees[0], T, fundingFactsOf(r3.fundingApplications)) })
+  const r4 = rec([app('k', { status: 'selected', resultAt: '2026-09-10', approvedAmount: 30_000_000, noticeId: 'n9', docs: [], successFeeId: 's9' })], { fees: [{ id: 's9', kind: 'success', label: '성공보수', amount: 3_000_000, dueDate: '', receivedAt: null, conditionKind: 'custom', conditionText: '입금 뒤', createdAt: AT, updatedAt: AT }] })
+  const y4 = withDecisionAnswer(r4, ds(r4)[0], 'yes', [], AT)
+  const b4 = undoDecision(y4, r4, y4, ds(r4)[0].id)
+  check('AF13 공고로 만든 건 — 걸어 둔 성공보수가 조건 충족 · 되돌리면 둘 다 그 전으로', y4.fees[0].conditionMetAt === '2026-10-06' && y4.fundingApplications[0].executedAmount === 30_000_000 && !b4.fees[0].conditionMetAt && !b4.fundingApplications[0].executedAmount)
+  const q5 = ds(rec([app('l', { status: 'selected', resultAt: '2026-09-10' })]))[0]
+  check('AF14 확정 금액을 모르면 금액을 지어내지 않고 신청 건으로 보낸다', !!q5.yesPath && q5.yesPath.endsWith('?tab=funding') && withDecisionAnswer(r3, { ...q5, effect: { type: 'apply', ask: 'paid', appId: 'j', amount: null } }, 'yes', [], AT) === r3)
+  check('AF15 그 사이 다른 곳에서 정리했으면 덮지 않는다', withDecisionAnswer(y1, q1, 'yes', [], AT) === y1 && withDecisionAnswer(pick('rejected'), { ...q2, effect: { type: 'apply', ask: 'result', appId: 'i', result: 'selected' } }, 'yes', [], AT).fundingApplications[0].status === 'rejected')
+  check('AF16 한 번에 모두 맞아요 에는 없다 · 한 업체에 둘까지(오래 기다린 것부터)', !DECISION_BULK_KINDS.includes('apply') && ds(rec([app('m', { applyDueDate: '2026-09-30' }), app('n', { applyDueDate: '2026-09-01' }), app('o', { applyDueDate: '2026-09-20' })])).map((d) => d.id.split(':')[2].slice(0, 1)).join('') === 'no')
+  check('AF17 신청 탭 — 손으로 적은 건도 끝날 때까지 · 끝난 건 · 도전 체크만은 없음', hasLiveApplication(rec([app('p', { status: 'submitted' })]), T) && hasLiveApplication(r3, T) && !hasLiveApplication(y3, T) && !hasLiveApplication(rec([app('q', { status: 'rejected' }), app('r', { status: 'given_up' }), app('s', { noticeId: 'n2', status: 'watching' })]), T))
+  const byHand = applyNews(r3, r3.fundingApplications[0], 'selected').kakao
+  check('AF18 손으로 적은 건의 고객 글 — 승인 · 약정(지원금 수령 · 협약이라고 하지 않는다)', byHand.includes('승인되었습니다') && byHand.includes('60,000,000원') && !/협약|지원금 수령/.test(byHand) && applyNews(r4, r4.fundingApplications[0], 'selected').kakao.includes('선정되었습니다'), byHand)
 }
 
 console.log(`\ngrants: ${pass} passed, ${fail} failed`)

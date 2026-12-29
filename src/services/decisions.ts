@@ -11,6 +11,7 @@
  *   next   (D-160) 다음 약속이 없거나 일주일 넘게 지남 — 맞으면 프로그램이 고른 약속 · 날짜로 잡는다
  *   followup (D-160) 오래 조용한 잠재고객 — 맞으면 다시 연락 문구를 복사(활동 기록에 남김)
  *   shelf    (D-183) 서류함 정리 — 기타 칸 파일을 맞는 칸으로(파일 이름으로 제안 · 모르면 고르기) · 겹친 서류는 최신 것만
+ *   apply    (D-1032) 신청한 뒤 챙기기 — 냈나요 · 결과 나왔나요 · 돈이 들어왔나요(grants/applyFollow)
  *   autofill (D-183) 서류에서 바로 넣은 중요한 값 — 맞으면 끝, 아니면 하나씩 다시 확인(값을 비우고 '맞나요?' 로)
  * 한 번 답한 것은 업체 기록 `decided` 에 남아 다시 묻지 않는다. 판정 글이 바뀌면(새 서류) 다시 묻는다.
  *
@@ -32,9 +33,9 @@ import { documentsWithExpiry } from './clientOpsAlerts'
 import { buildDocumentRequestMessage } from './clientOpsMessages'
 import { matchesFor, type GrantNotice } from './grants/grantMatch'
 import { profileOfRecord } from './grants/grantProfile'
-import { applicationFor, withGrantChallenge } from './grants/grantApply'
+import { applicationFor, withApplyExecuted, withGrantChallenge } from './grants/grantApply'
 import { grantBriefOf, type GrantBrief } from './grants/grantBrief'
-import { conditionText, doneClaimsOf, feeStateOf, fundingFactsOf, lateTogether, laterOfSameMonthly, quietMonth } from './feeStatus'
+import { conditionText, doneClaimsOf, feeStateOf, fundingClaimText, fundingFactsOf, newFundingClaims, lateTogether, laterOfSameMonthly, quietMonth } from './feeStatus'
 import { withFee, withService } from './clientOpsService'
 import { isMovedIn, withActivity } from './clientOpsActivity'
 import { addDaysLocal, friendlyDate, nextSuggestions, withNextAction } from './clientOpsNextAction'
@@ -48,6 +49,7 @@ import { koCompare } from '../lib/koCompare'
 // D-481 이름표 · 주말 피하기는 작은 파일에 — 오늘 화면이 판정 엔진을 받기 전에 그릴 수 있게(여기서 다시 내보낸다)
 import { DECISION_BULK_KINDS, DECISION_KIND_LABEL, weekdayOnOrAfter, type DecisionKind } from './decisionLabels'
 import { isRetryable, rejectReasonText, retryHits } from './grants/grantRetry'
+import { applyAsks, withApplyAnswer, type ApplyAnswer } from './grants/applyFollow'
 import { customerWho } from './customerWho'
 export { DECISION_BULK_KINDS, DECISION_KIND_LABEL, weekdayOnOrAfter }
 export type { DecisionKind }
@@ -72,6 +74,8 @@ export type DecisionEffect =
   | { type: 'clear-corp-number' }
   /** D-303: 주주명부에서 관계를 몰라 '기타' 로 둔 주주 — 고른 관계로(relation 은 답할 때 채운다) */
   | { type: 'holder-relation'; rowId: string; relation: string }
+  /** D-1032 신청한 뒤 — 냈나요 · 결과(고른 것은 답할 때 채운다) · 돈이 들어왔나요 */
+  | ({ type: 'apply' } & ApplyAnswer)
 
 export interface Decision {
   /** 업체 안에서 변하지 않는 이름 — 답을 이 이름으로 남긴다 */
@@ -92,6 +96,8 @@ export interface Decision {
   openLabel?: string
   /** 작을수록 먼저 */
   rank: number
+  /** D-1032 [맞아요] 가 답이 아니라 그 화면에서 적는 일이면 갈 곳(금액을 몰라 한 번에 못 적을 때) */
+  yesPath?: string
   /** D-160: [맞아요] 뒤 알림 글(없으면 효과 종류로 정한다) */
   doneText?: string
   /** D-182: 맞는 공고 — '자세히' 를 누르면 그 자리에서 펼칠 핵심(금액 · 기간 · 대상 · 맞는 조건) */
@@ -164,10 +170,10 @@ export function buildDecisions(record: ClientOpsRecord, today: string, notices: 
   const base = { clientId: record.id, clientName: record.companyName }
   const push = (d: Omit<Decision, 'clientId' | 'clientName'>) => {
     const prev = answered[d.id]
-    // D-161: 받을 돈 · 서류는 답한 뒤 14일이 지나도 그대로면 다시 묻는다(나중에 = 영영 아님). 다른 종류는 한 번 답하면 끝
+    // D-161: 받을 돈 · 서류(D-1032 신청한 일도)는 답한 뒤 14일이 지나도 그대로면 다시 묻는다(나중에 = 영영 아님). 다른 종류는 한 번 답하면 끝
     // D-210: 답한 날은 로컬 날짜로(한국 오전 9시 전에 답하면 UTC 로 하루 전이 되어 하루 일찍 다시 물었다)
     const answeredOn = prev ? localDateOf(prev.at) : ''
-    if (prev && !((d.kind === 'money' || d.kind === 'doc') && isYmd(answeredOn) && daysBetween(answeredOn, today) >= 14)) return
+    if (prev && !((d.kind === 'money' || d.kind === 'doc' || d.kind === 'apply') && isYmd(answeredOn) && daysBetween(answeredOn, today) >= 14)) return
     out.push({ ...base, ...d })
   }
 
@@ -364,6 +370,72 @@ export function buildDecisions(record: ClientOpsRecord, today: string, notices: 
     }
   } catch {
     // 돈 계산이 실패해도 다른 결정 거리는 보인다
+  }
+
+  // 5c) D-1032 신청한 뒤 — 냈는지 · 결과가 나왔는지 · 돈이 들어왔는지(업체마다 오래 기다린 둘). 답해야 성공보수 · 고객 보고까지 이어진다
+  try {
+    for (const q of applyAsks(record, today).slice(0, 2)) {
+      const a = q.app
+      const full = a.programName || '신청 건'
+      const name = full.length > 30 ? `${full.slice(0, 30)}…` : full
+      const path = `/ops/clients/${encodeURIComponent(record.id)}?tab=funding`
+      if (q.kind === 'submit') {
+        push({
+          id: `apply:submit:${a.id}@${q.on}`,
+          kind: 'apply',
+          title: `'${name}' 신청서를 냈나요?`,
+          why: `신청 마감(${md(q.on)})이 ${q.days}일 지났는데 아직 준비 중으로 있어요`,
+          yesLabel: '냈어요',
+          noLabel: '안 냈어요',
+          effect: { type: 'apply', ask: 'submit', appId: a.id },
+          openPath: path,
+          rank: 14,
+          doneText: `접수로 적었어요(접수일은 마감일 ${md(q.on)}로) — 결과가 나올 때쯤 다시 물어요`,
+          noText: '신청 안 함으로 적었어요 — 신청 건에서 언제든 바꿀 수 있어요',
+        })
+      } else if (q.kind === 'result') {
+        push({
+          id: `apply:result:${a.id}@${q.on}`,
+          kind: 'apply',
+          title: `'${name}' 결과가 나왔나요?`,
+          why: a.resultDueDate ? (q.days > 0 ? `결과 발표일(${md(q.on)})이 ${q.days}일 지났어요` : '오늘이 결과 발표일이에요') : `접수한 지 ${q.days}일 됐어요 · 발표일은 안 적혀 있어요`,
+          yesLabel: '결과 적기',
+          noLabel: '아직이에요',
+          effect: { type: 'apply', ask: 'result', appId: a.id, result: '' },
+          choices: [
+            { value: 'selected', label: '선정 · 승인됐어요' },
+            { value: 'rejected', label: '안 됐어요' },
+          ],
+          choiceLabel: '결과는',
+          choicePrompt: '결과 고르기',
+          openPath: path,
+          rank: 16,
+          doneText: '결과를 적었어요 — 신청 건에서 금액 · 고객에게 알리는 글까지 이어서 할 수 있어요',
+          noText: '그대로 두었어요 — 2주 뒤에 다시 물어요',
+        })
+      } else {
+        const amount = typeof a.approvedAmount === 'number' && a.approvedAmount > 0 ? a.approvedAmount : null
+        const after = amount ? withApplyExecuted(record, a.id, amount, today) : null
+        const claim = after ? (after.feeUnlocked ? fundingClaimText(after.record.fees.filter((f) => f.id === a.successFeeId)) : fundingClaimText(newFundingClaims(record, after.record))) : ''
+        push({
+          id: `apply:paid:${a.id}@${q.on}`,
+          kind: 'apply',
+          title: `'${name}' 돈이 들어왔나요?`,
+          why: `선정 · 승인된 지 ${q.days}일 됐어요${amount ? ` · 확정 금액 ${won(amount)}` : ' · 확정 금액은 안 적혀 있어요'}`,
+          yesLabel: amount ? `${won(amount)} 다 들어왔어요` : '들어왔어요 — 금액 적기',
+          noLabel: '아직이에요',
+          effect: { type: 'apply', ask: 'paid', appId: a.id, amount },
+          ...(amount ? {} : { yesPath: path }),
+          openPath: path,
+          ...(amount ? { openLabel: '금액 · 날짜가 달라요' } : {}),
+          rank: 17,
+          doneText: claim ? `들어온 돈을 적었어요 · ${claim}` : '들어온 돈을 적었어요',
+          noText: '그대로 두었어요 — 2주 뒤에 다시 물어요',
+        })
+      }
+    }
+  } catch {
+    // 신청 건 계산이 실패해도 다른 결정 거리는 보인다
   }
 
   // 6) 밀린 업무 — 진행 중 · 고객 대기인데 기한이 일주일 넘게 지남 → 2주 뒤로 다시 잡기
@@ -688,6 +760,13 @@ export function withDecisionAnswer(record: ClientOpsRecord, d: Pick<Decision, 'i
     const { rowId, relation } = d.effect
     if (answer === 'yes' && !relation) return record
     if (answer === 'yes') next = { ...next, shareholderRegister: next.shareholderRegister.map((h) => (h.id === rowId ? { ...h, relation: relation as ShareholderRelation } : h)) }
+  } else if (d.effect.type === 'apply') {
+    // 고르지 않은 [결과 적기] · 금액을 모르는 [들어왔어요] 는 아무것도 바꾸지 않고 답도 남기지 않는다
+    if (answer === 'yes' && ((d.effect.ask === 'result' && !d.effect.result) || (d.effect.ask === 'paid' && !d.effect.amount))) return record
+    const after = withApplyAnswer(next, d.effect, answer, localDateOf(now))
+    // 그 사이 다른 곳에서 정리했으면 답도 남기지 않는다(다음 물음을 막지 않게) — [아직이에요] 는 바꾸는 것이 없어 답만 남는다
+    if (after === next && (answer === 'yes' || d.effect.ask === 'submit')) return record
+    next = after
   } else if (d.effect.type === 'recheck' && answer === 'no') {
     next = withRecheckFacts(next, d.effect.items, d.effect.logId, now)
   } else if (d.effect.type === 'recheck' && answer === 'yes') {
@@ -739,6 +818,20 @@ export function undoDecision(latest: ClientOpsRecord, prev: ClientOpsRecord, nex
         const p = before.get(f.id)
         return n && p && JSON.stringify(f) === JSON.stringify(n) ? p : f
       })
+    } else if (k === 'fundingApplications') {
+      // D-1032 이 답이 바꾼 신청 건만 — 그 사이 같은 업체의 다른 건을 고쳤어도 이 건은 돌아간다 · 이 건을 또 고쳤으면 그대로
+      const before = new Map(prev.fundingApplications.map((f) => [f.id, f]))
+      const mine = new Map(next.fundingApplications.filter((f) => JSON.stringify(before.get(f.id)) !== JSON.stringify(f)).map((f) => [f.id, f]))
+      const gone = prev.fundingApplications.filter((f) => !next.fundingApplications.some((x) => x.id === f.id) && !latest.fundingApplications.some((x) => x.id === f.id))
+      out.fundingApplications = [
+        ...latest.fundingApplications.flatMap((f) => {
+          const n = mine.get(f.id)
+          if (!n || JSON.stringify(f) !== JSON.stringify(n)) return [f]
+          const p = before.get(f.id)
+          return p ? [p] : []
+        }),
+        ...gone,
+      ]
     } else if (k === 'services') {
       const svc = { ...latest.services }
       for (const key of Object.keys(next.services) as ServiceKey[]) {

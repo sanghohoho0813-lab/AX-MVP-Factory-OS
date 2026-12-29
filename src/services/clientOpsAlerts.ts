@@ -425,7 +425,7 @@ export function buildClientAlerts(record: ClientOpsRecord, today: string): OpsAl
         kind: 'funding_overdue',
         severity: 'critical',
         title: `${name} 신청 마감이 ${Math.abs(left)}일 지났습니다`,
-        detail: app.institution ? `${app.institution} · 아직 접수하지 않았습니다` : '아직 접수하지 않았습니다',
+        detail: app.institution ? `${app.institution} · 접수했는지 적혀 있지 않습니다` : '접수했는지 적혀 있지 않습니다',
         serviceKey: 'policyFund',
         dueDate: app.applyDueDate,
         daysLeft: left,

@@ -3,7 +3,7 @@
  * 맞아요: 정보 넣기 · 할 일 걸기 · 도전 체크 · 요청 문구 복사(결정마다 다름). 아니에요: 다시 묻지 않는다.
  */
 import { useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { ArrowRight, Check, CheckCheck, ChevronDown, ExternalLink, X } from 'lucide-react'
 import type { ClientOpsRecord } from '../../types/clientOps'
 import type { JournalEntry, PortalClientLink } from '../../types/bridge'
@@ -36,6 +36,7 @@ const KIND_CLASS: Record<DecisionKind, string> = {
   followup: 'border-slate-300 bg-slate-50 text-slate-700',
   shelf: 'border-cat-doc-200 bg-cat-doc-50 text-cat-doc-700',
   autofill: 'border-cat-client-200 bg-cat-client-50 text-cat-client-700',
+  apply: 'border-cat-fund-200 bg-cat-fund-50 text-cat-fund-700',
 }
 
 /**
@@ -141,6 +142,11 @@ export function useDecisionAnswer({
       // 복사는 위에서 이미 끝났다(클립보드는 누른 바로 그때만) — 엔진은 그 뒤에
       const { withDecisionAnswer } = await decisionsEngine()
       const next = withDecisionAnswer(rec, d, a, notices, nowIso())
+      // D-1032 그 사이 다른 곳에서 정리한 신청 건 — 저장할 것도 답으로 남길 것도 없다
+      if (d.effect.type === 'apply' && next === rec) {
+        showToast('그 사이 바뀐 신청 건이에요 — 신청 건에서 지금 상태를 봐 주세요')
+        return null
+      }
       let saved: ClientOpsRecord | null = null
       try {
         saved = await save(next)
@@ -205,7 +211,7 @@ export function useDecisionAnswer({
       for (const d of ds) {
         // 지우는 결정(주민등록번호일 수 있는 법인번호)은 한 번에 처리하지 않는다 — 하나씩 보고 누른다
         // D-303: 고르는 주주 관계는 하나씩(고르지 않은 [맞아요] 로 묻지 않게 되지 않도록)
-        if (d.effect.type === 'copy' || d.effect.type === 'clear-corp-number' || d.effect.type === 'holder-relation') continue
+        if (d.effect.type === 'copy' || d.effect.type === 'clear-corp-number' || d.effect.type === 'holder-relation' || d.effect.type === 'apply') continue
         const rec = fresh.get(d.clientId) ?? latest(d.clientId)
         if (!rec) continue
         // 할 일 먼저 — 기록 저장이 실패하면 지운다
@@ -350,6 +356,7 @@ export function DecisionList({
   const [openId, setOpenId] = useState<string | null>(null)
   // D-183: 고르는 결정 — 고른 칸(결정마다)
   const [picked, setPicked] = useState<Record<string, string>>({})
+  const navigate = useNavigate()
   return (
     <ul className="flex flex-col divide-y divide-slate-100 rounded-(--radius-panel) border border-slate-200 bg-white" data-testid="decision-list">
       {shown.map((d, idx) => {
@@ -409,6 +416,8 @@ export function DecisionList({
               className={idx === 0 ? '' : 'font-semibold text-slate-900'}
               disabled={busy !== null || (!!d.choices && !picked[`${d.clientId}:${d.id}`])}
               onClick={() => {
+                // D-1032 금액을 몰라 한 번에 못 적는 답은 적을 곳으로
+                if (d.yesPath) return void navigate(d.yesPath)
                 const choice = picked[`${d.clientId}:${d.id}`]
                 // D-183: 고르는 결정은 고른 칸으로 — 결정마다 effect 의 to 를 채워 넘긴다
                 onAnswer(
@@ -416,7 +425,9 @@ export function DecisionList({
                     ? { ...d, effect: { ...d.effect, to: choice } }
                     : d.choices && choice && d.effect.type === 'holder-relation'
                       ? { ...d, effect: { ...d.effect, relation: choice } }
-                      : d,
+                      : d.choices && choice && d.effect.type === 'apply'
+                        ? { ...d, effect: { ...d.effect, result: choice === 'selected' ? 'selected' : 'rejected' } }
+                        : d,
                   'yes',
                 )
               }}

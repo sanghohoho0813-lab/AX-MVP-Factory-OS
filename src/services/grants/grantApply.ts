@@ -521,6 +521,8 @@ export type ApplyNewsKind = 'submitted' | 'selected' | 'rejected'
  * 고객에게 알릴 소식 — 고객 화면 소식 · 카톡에 같은 글. 고객에게 보이는 글이라 우리 쪽 사정(성공보수 · 요율 · 메모)은 넣지 않는다.
  */
 export function applyNews(record: Pick<ClientOpsRecord, 'representativeName' | 'companyName'>, app: FundingApplication, kind: ApplyNewsKind): { title: string; body: string; kakao: string } {
+  // D-1032 손으로 적은 건은 정책자금(대출 · 보증)일 수 있다 — '협약 · 지원금 수령' 이라고 하지 않는다
+  const byHand = !app.docs && !app.noticeId
   const name = app.programName || '지원사업'
   const dayText = (iso?: string | null) => {
     if (!iso) return ''
@@ -532,6 +534,12 @@ export function applyNews(record: Pick<ClientOpsRecord, 'representativeName' | '
   if (kind === 'submitted') {
     title = `'${name}' 신청을 접수했습니다`
     body = app.resultDueDate ? `결과 발표는 ${dayText(app.resultDueDate)} 예정입니다. 결과가 나오면 바로 알려 드리겠습니다.` : '결과가 나오면 바로 알려 드리겠습니다.'
+  } else if (kind === 'selected' && byHand) {
+    title = `'${name}' 신청이 승인되었습니다`
+    body = `${app.approvedAmount ? `확정 금액은 ${app.approvedAmount.toLocaleString('ko-KR')}원입니다. ` : ''}약정부터 입금까지 이어서 안내드리겠습니다. 축하드립니다.`
+  } else if (byHand && kind === 'rejected') {
+    title = `'${name}' 결과 안내`
+    body = '아쉽게도 이번에는 승인되지 않았습니다. 까닭을 확인해 보완하고, 다음 방법을 함께 준비하겠습니다.'
   } else if (kind === 'selected') {
     title = `'${name}'에 선정되었습니다`
     body = `${app.approvedAmount ? `선정 금액은 ${app.approvedAmount.toLocaleString('ko-KR')}원입니다. ` : ''}협약 · 지원금 수령 절차를 이어서 안내드리겠습니다. 축하드립니다.`

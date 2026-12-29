@@ -36,6 +36,8 @@ export function ApplyStageBar({
   feesHref: string
 }) {
   const stage = applyStage(app)
+  // D-1032 손으로 적은 건(정책자금 등) — 접수 · 결과 · 알리기는 같이 쓰고, 성공보수 걸기만 없다(계약의 성공보수가 따로 있어 받을 돈이 두 번 생긴다 D-211). 들어온 돈은 위 '실제 입금액' 칸에
+  const byHand = !app.docs && !app.noticeId
   const [resultDue, setResultDue] = useState(app.resultDueDate ?? '')
   const [amount, setAmount] = useState(app.approvedAmount ? app.approvedAmount.toLocaleString('ko-KR') : '')
   const [rate, setRate] = useState<number | null>(10)
@@ -78,17 +80,26 @@ export function ApplyStageBar({
             />
           </label>
           <label className="t-sub font-medium text-slate-600">
-            선정 금액(알면)
+            {byHand ? '확정 금액(알면)' : '선정 금액(알면)'}
             <input inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="예: 3천만" className={`mt-1 block w-36 ${inputCls}`} aria-label="선정 금액" />
           </label>
           <Button size="sm" variant="primary" onClick={() => onUpdate((r) => withApplyResult(r, app.id, 'selected', won > 0 ? won : null), `${app.programName || '신청'} — 선정!`)} data-testid="apply-selected">
-            <CheckCircle2 aria-hidden="true" className="size-4" /> 선정됐어요
+            <CheckCircle2 aria-hidden="true" className="size-4" /> {byHand ? '승인 · 선정됐어요' : '선정됐어요'}
           </Button>
           <Button size="sm" variant="ghost" onClick={() => onUpdate((r) => withApplyResult(r, app.id, 'rejected'), `${app.programName || '신청'} — 탈락으로 적었습니다`)} data-testid="apply-rejected">
-            <XCircle aria-hidden="true" className="size-4" /> 탈락
+            <XCircle aria-hidden="true" className="size-4" /> {byHand ? '안 됐어요' : '탈락'}
           </Button>
         </div>
         <NewsRow record={record} app={app} kind="submitted" publish={publish} onUpdate={onUpdate} />
+      </div>
+    )
+  }
+
+  if (stage === 'selected' && byHand) {
+    return (
+      <div className="flex flex-col gap-2 border-t border-slate-100 pt-2.5" data-testid="apply-stage" data-stage="selected-hand">
+        {!app.executedAmount && <p className="t-sub text-slate-700">승인 · 선정{app.resultAt ? ` ${md(app.resultAt)}` : ''} — 돈이 들어오면 위 '실제 입금(실행)액' 칸에 적어 주세요. 그 돈을 조건으로 건 성공보수가 있으면 그때 받을 돈이 돼요</p>}
+        <NewsRow record={record} app={app} kind="selected" publish={publish} onUpdate={onUpdate} />
       </div>
     )
   }
@@ -165,7 +176,7 @@ export function ApplyStageBar({
       </div>
     )
   }
-  if (app.status === 'rejected' && (app.docs || app.noticeId)) {
+  if (app.status === 'rejected') {
     return (
       <div className="flex flex-col gap-2 border-t border-slate-100 pt-2.5" data-testid="apply-stage" data-stage="rejected">
         <NewsRow record={record} app={app} kind="rejected" publish={publish} onUpdate={onUpdate} />

@@ -4,7 +4,7 @@
  */
 import { addDaysLocal } from './clientOpsNextAction'
 
-export type DecisionKind = 'fact' | 'module' | 'grant' | 'doc' | 'money' | 'stale' | 'next' | 'followup' | 'shelf' | 'autofill'
+export type DecisionKind = 'fact' | 'module' | 'grant' | 'doc' | 'money' | 'stale' | 'next' | 'followup' | 'shelf' | 'autofill' | 'apply'
 
 export const DECISION_KIND_LABEL: Record<DecisionKind, string> = {
   fact: '자료에서 읽은 정보',
@@ -17,6 +17,7 @@ export const DECISION_KIND_LABEL: Record<DecisionKind, string> = {
   followup: '다시 연락',
   shelf: '서류함 정리',
   autofill: '바로 넣은 값',
+  apply: '신청한 일',
 }
 
 /** D-160: 한 번에 '모두 맞아요' 해도 되는 종류 — 복사(카톡 문구)는 하나씩 보내야 하므로 뺀다 */

@@ -258,8 +258,8 @@ export function FundingSection({
                     <GrantApplyChecklist record={record} app={a} today={today} onToggle={(label, done) => onToggleDoc(a.id, label, done)} docsHref={docsHref} portal={portal} />
                   )}
 
-                  {/* D-211: 지원사업(공고로 만든) 건만 — 손으로 적은 정책자금 건은 계약의 성공보수를 따로 갖고 있어 '수금에 걸기' 를 또 두면 받을 돈이 두 번 잡혔다 */}
-                  {onUpdate && (a.docs || a.noticeId) && <ApplyStageBar record={record} app={a} today={today} onUpdate={onUpdate} feesHref={feesHref ?? '?tab=fees'} publish={portal?.publish ?? null} />}
+                  {/* D-1032 손으로 적은 정책자금 건도 접수 → 결과 → 입금까지 같은 줄로(성공보수 걸기는 공고로 만든 건만 — ApplyStageBar 안에서 가른다 · D-211) */}
+                  {onUpdate && <ApplyStageBar record={record} app={a} today={today} onUpdate={onUpdate} feesHref={feesHref ?? '?tab=fees'} publish={portal?.publish ?? null} />}
 
                   {/* D-641 떨어진 건 — 까닭 남기기 · 다시 올라온 공고 [신청 준비] */}
                   {onUpdate && a.status === 'rejected' && <RejectRetryRow app={a} today={today} hit={hits.find((h) => h.app.id === a.id) ?? null} onUpdate={onUpdate} />}

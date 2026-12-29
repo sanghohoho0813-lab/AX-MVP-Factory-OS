@@ -1,0 +1,109 @@
+/**
+ * 신청한 뒤 챙기기 (D-1032) — 접수했는지 · 결과가 나왔는지 · 돈이 들어왔는지를 때가 되면 묻는다.
+ *
+ * 신청 건은 마감 전까지만 오늘 화면에 올라왔다. 접수한 뒤에는 아무도 묻지 않아 결과를 놓치고,
+ * 선정된 뒤 돈이 들어온 것을 적지 않으면 '입금되면 받기로 한' 성공보수가 끝까지 '조건 대기' 로 남았다.
+ *
+ *   submit  신청 마감이 지났는데 아직 준비 중 — 냈는지 · 안 냈는지
+ *   result  결과 발표일이 됐거나(모르면 접수한 지 30일) — 선정 · 탈락 · 아직
+ *   paid    선정 뒤 2주가 지났는데 들어온 돈을 안 적음 — 들어왔는지
+ *
+ * 묻기만 한다 — 저절로 바꾸지 않는다. 답은 확인함(decisions)이 받아 여기 함수로 적는다. 손으로 적은 정책자금 건도 같이 본다.
+ */
+import type { ClientOpsRecord, FundingApplication } from '../../types/clientOps'
+import { isGrantBookmark } from '../../types/clientOps'
+import { localDateOf } from '../../lib/appClock'
+import { withFunding } from '../clientOpsService'
+import { withApplyExecuted, withApplyResult } from './grantApply'
+
+export type ApplyAskKind = 'submit' | 'result' | 'paid'
+export interface ApplyAsk {
+  kind: ApplyAskKind
+  app: FundingApplication
+  /** 기준이 되는 날 — 마감일 · 발표일(모르면 접수한 날) · 결과 나온 날 */
+  on: string
+  /** 그날부터 지난 날 수 */
+  days: number
+}
+
+/** 발표일을 모르는 건은 접수한 지 이만큼 지나면 묻는다 */
+export const RESULT_ASK_DAYS = 30
+/** 선정 · 승인된 뒤 이만큼 지나면 돈이 들어왔는지 묻는다 */
+export const PAID_ASK_DAYS = 14
+/** 선정된 지 이보다 오래된 건은 들추지 않는다 */
+const PAID_ASK_MAX = 365
+
+const isYmd = (v: string | null | undefined): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v)
+const daysBetween = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000)
+const dayOf = (v: string | null | undefined): string => {
+  if (!v) return ''
+  if (isYmd(v)) return v
+  const d = localDateOf(v)
+  return isYmd(d) ? d : ''
+}
+
+/** 들어온 돈을 더 적을 것이 남았나 — 이미 적었거나, 이 건의 성공보수를 이미 받았으면 끝난 일이다 */
+const paidOpen = (record: Pick<ClientOpsRecord, 'fees'>, a: FundingApplication): boolean =>
+  a.status === 'selected' && !(typeof a.executedAmount === 'number' && a.executedAmount > 0) && !(a.successFeeId && record.fees.some((f) => f.id === a.successFeeId && !!f.receivedAt))
+
+function askOf(record: Pick<ClientOpsRecord, 'fees'>, a: FundingApplication, today: string): ApplyAsk | null {
+  if (a.status === 'watching' || a.status === 'preparing') {
+    // 도전 체크만 한 공고는 마감이 지나면 조용히 내려놓는다(D-157)
+    if (isGrantBookmark(a) || !isYmd(a.applyDueDate) || a.applyDueDate >= today) return null
+    return { kind: 'submit', app: a, on: a.applyDueDate, days: daysBetween(a.applyDueDate, today) }
+  }
+  if (a.status === 'submitted' || a.status === 'reviewing') {
+    if (isYmd(a.resultDueDate)) return a.resultDueDate <= today ? { kind: 'result', app: a, on: a.resultDueDate, days: daysBetween(a.resultDueDate, today) } : null
+    const sent = dayOf(a.submittedAt) || dayOf(a.updatedAt)
+    if (!sent) return null
+    const days = daysBetween(sent, today)
+    return days >= RESULT_ASK_DAYS ? { kind: 'result', app: a, on: sent, days } : null
+  }
+  if (paidOpen(record, a)) {
+    const on = dayOf(a.resultAt) || dayOf(a.updatedAt)
+    if (!on) return null
+    const days = daysBetween(on, today)
+    return days >= PAID_ASK_DAYS && days <= PAID_ASK_MAX ? { kind: 'paid', app: a, on, days } : null
+  }
+  return null
+}
+
+/** 이 업체에 지금 물을 것 — 오래 기다린 것부터 */
+export function applyAsks(record: Pick<ClientOpsRecord, 'fundingApplications' | 'fees'>, today: string): ApplyAsk[] {
+  return record.fundingApplications
+    .map((a) => askOf(record, a, today))
+    .filter((v): v is ApplyAsk => v !== null)
+    .sort((a, b) => b.days - a.days)
+}
+
+/** 아직 끝나지 않은 신청이 있나 — 업체 화면이 '지원사업 신청' 탭을 보일지(손으로 적은 건도) */
+export function hasLiveApplication(record: Pick<ClientOpsRecord, 'fundingApplications' | 'fees'>, today: string): boolean {
+  return record.fundingApplications.some((a) => {
+    if (isGrantBookmark(a)) return false
+    if (a.status === 'watching' || a.status === 'preparing' || a.status === 'submitted' || a.status === 'reviewing') return true
+    const on = dayOf(a.resultAt) || dayOf(a.updatedAt)
+    return paidOpen(record, a) && (!on || daysBetween(on, today) <= PAID_ASK_MAX)
+  })
+}
+
+export interface ApplyAnswer {
+  ask: ApplyAskKind
+  appId: string
+  /** result 에서 고른 것 */
+  result?: 'selected' | 'rejected' | ''
+  /** paid 에서 들어온 돈 — 확정 금액 그대로일 때만 */
+  amount?: number | null
+}
+
+/**
+ * 답을 신청 건에 적는다. 누른 그 순간 다시 봐서 그 사이 상태가 바뀌었으면 건드리지 않는다(같은 기록을 돌려준다).
+ * 접수한 날은 모른다 — 마감 전에 냈을 테니 마감일로 적는다(오늘로 적으면 마감 뒤에 낸 것이 된다).
+ */
+export function withApplyAnswer(record: ClientOpsRecord, v: ApplyAnswer, answer: 'yes' | 'no', today: string): ClientOpsRecord {
+  const ask = applyAsks(record, today).find((x) => x.app.id === v.appId && x.kind === v.ask)
+  if (!ask) return record
+  if (v.ask === 'submit') return withFunding(record, v.appId, answer === 'yes' ? { status: 'submitted', submittedAt: ask.app.submittedAt ?? ask.on } : { status: 'given_up' })
+  if (answer === 'no') return record
+  if (v.ask === 'result') return v.result === 'selected' || v.result === 'rejected' ? withApplyResult(record, v.appId, v.result) : record
+  return typeof v.amount === 'number' && v.amount > 0 ? withApplyExecuted(record, v.appId, v.amount, today).record : record
+}
