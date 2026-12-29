@@ -1092,7 +1092,7 @@ async function run() {
     check(
       'K50 D-650 고객 계정 — 수금 창: AX 금액 고르기 대신 금액 칸만(inputOnly) · 영업자 수수료 칸 숨김 / 계약 완료 창: 영업자 · 수수료 칸 숨김 · 저장에도 영업자 0',
       /useCustomerAudience\(\)/.test(plan) && /inputOnly=\{customer\}/.test(plan) && /options=\{customer \? \[\] : AX_QUICK_AMOUNTS/.test(plan) && /\{!customer && <section/.test(plan) &&
-        /useCustomerAudience\(\)/.test(close) && /\{!customer && <div[^>]*contract-close-agent/.test(close) && /onSubmit\(customer \? \{ \.\.\.d, agentName: '', agentRatePct: null \} : d\)/.test(close),
+        /useCustomerAudience\(\)/.test(close) && /\{!customer && <div[^>]*contract-close-agent/.test(close) && /let next = customer \? \{ \.\.\.d, agentName: '', agentRatePct: null \} : d/.test(close) && /onSubmit\(next\)/.test(close),
     )
     // ③ 미팅 준비 머리의 '준비 중' 자리 단추 0 · ④ 스레드 글 칸 이름에 틀 기호(U 등) 0 · 본인 댓글 칸 이름 짧게 · 글 쓰는 AI 단추의 두 번째 글은 '이 주제로 쓰기'
     const prep = src('src/pages/sales/MeetingPrepPage.tsx')

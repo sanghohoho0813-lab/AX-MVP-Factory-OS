@@ -10,6 +10,7 @@
  * 전문 모듈 판정은 고객 계정(기본 OS)에 닫는다(길잡이가 막는다 — D-563).
  */
 import type { ClientOpsRecord } from '../../types/clientOps'
+import { serviceStateOf } from '../../types/clientOps'
 import { josa } from '../../lib/josa'
 import { SERVICES, SERVICE_STATUS_LABEL, isServiceTouched } from '../../content/clientOpsCatalog'
 import { clientOpsProgress, documentStatus, documentsWithExpiry } from '../clientOpsAlerts'
@@ -250,19 +251,19 @@ export function clientInfoResult(ask: Extract<ClientAsk, { kind: 'info' }>, reco
       const wantDone = /(끝난|끝낸|완료)/.test(said)
       const wantDoing = /(진행중|하고있는)/.test(said)
       const picked = (m: { key: string; label: string; shortLabel: string }) => {
-        const st = record.services[m.key].status
+        const st = serviceStateOf(record.services, m.key).status
         return named(m) || (wantDone && st === 'done') || (wantDoing && (st === 'in_progress' || st === 'waiting_client'))
       }
       const sorted = [...touched].sort((a, b) => Number(picked(b)) - Number(picked(a)))
       for (const m of sorted.slice(0, 8)) {
-        const st = record.services[m.key]
+        const st = serviceStateOf(record.services, m.key)
         const due = md(st.dueDate)
         rows.push({ label: m.label, value: `${SERVICE_STATUS_LABEL[st.status]}${due ? ` · 목표 ${due}` : ''}${st.nextStep.trim() ? ` · 다음: ${st.nextStep.trim().slice(0, 40)}` : ''}`, strong: picked(m) || (only && sorted.length === 1) })
       }
       if (sorted.length > 8) notes.push(`그 밖에 ${sorted.length - 8}개 — 업무 탭에서 볼 수 있어요`)
       if (!touched.length) notes.push('업무 칸에 적어 둔 것이 아직 없어요 — 업체 화면 › 업무 탭에서 상태 · 다음 할 일을 적으면 여기서 보여요')
-      const doing = touched.filter((m) => record.services[m.key].status === 'in_progress' || record.services[m.key].status === 'waiting_client').length
-      const done = touched.filter((m) => record.services[m.key].status === 'done').length
+      const doing = touched.filter((m) => serviceStateOf(record.services, m.key).status === 'in_progress' || serviceStateOf(record.services, m.key).status === 'waiting_client').length
+      const done = touched.filter((m) => serviceStateOf(record.services, m.key).status === 'done').length
       heads.push(touched.length ? `업무 ${touched.length}개 · 진행 ${doing} · 완료 ${done}` : '적어 둔 업무 없음')
     } else if (f === 'finance') {
       // D-875 재무 숫자 — 모듈이 쓰는 값 그대로(clientFacts · 재무제표에서 확인한 것). 모르면 모른다고

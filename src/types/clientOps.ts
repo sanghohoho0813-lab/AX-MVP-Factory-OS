@@ -76,6 +76,17 @@ export interface ServiceState {
   waitingSince: string | null
 }
 
+/** 아무것도 안 한 업무 칸 — 읽기만(고칠 때는 clientOpsService.defaultService 로 새로 만든다) */
+const EMPTY_SERVICE: Readonly<ServiceState> = Object.freeze({ status: 'not_started', dueDate: '', nextStep: '', note: '', startedAt: null, completedAt: null, waitingSince: null })
+
+/**
+ * D-1013 업무 칸 읽기 — 업체를 읽은 뒤에 새 업무 항목이 생기면(계약 완료 창 · 업무 항목 추가 · 다른 기기) 그 업체 기록에는 아직 그 칸이 없다.
+ * 화면이 항목 목록으로 칸을 훑을 때 그 순간 멈추지 않게, 없는 칸은 '시작 전' 으로 읽는다(저장하지 않는다).
+ */
+export function serviceStateOf(services: Readonly<Record<ServiceKey, ServiceState | undefined>>, key: ServiceKey): Readonly<ServiceState> {
+  return services[key] ?? EMPTY_SERVICE
+}
+
 /* ------------------------------------------------------------------ */
 /* 서류                                                                 */
 /* ------------------------------------------------------------------ */

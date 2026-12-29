@@ -5,9 +5,10 @@ import { useMemo } from 'react'
 import type { ClientOpsRecord } from '../../types/clientOps'
 import { dueMd, requestSummary } from '../../services/docRequests'
 import { outboundNotices } from '../../services/outbound'
+import { careItemFor } from '../../services/clientCare'
 import { useSenderLine } from '../layout/useCurrentUser'
 
-export type NowKind = 'uploads' | 'notices' | 'docreq'
+export type NowKind = 'uploads' | 'notices' | 'docreq' | 'renewal'
 
 export interface NowItem {
   kind: NowKind
@@ -37,6 +38,13 @@ export function clientNowItems(record: ClientOpsRecord, today: string, sender: s
       go: '서류함에서 보기',
       danger: !req.done && req.waitingDays >= 3,
     })
+  }
+  // D-1013 계약 끝나는 날이 30일 안(끝난 뒤 30일까지) — 오늘 '안부 챙길 계약 고객' 과 같은 규칙 · 같은 줄(CareRow)을 이 업체 화면에서도
+  const care = careItemFor(record, today)
+  if (care?.reason === 'renewal' && care.renewal) {
+    const { endsAt, daysLeft } = care.renewal
+    const when = daysLeft > 0 ? `${daysLeft}일` : daysLeft === 0 ? '오늘' : `${-daysLeft}일 지남`
+    out.push({ kind: 'renewal', short: `계약 끝 ${when}`, label: '계약 끝', value: `${dueMd(endsAt)}(${daysLeft > 0 ? `${when} 남음` : when})`, go: '재계약 챙기기', danger: daysLeft <= 0 })
   }
   return out
 }

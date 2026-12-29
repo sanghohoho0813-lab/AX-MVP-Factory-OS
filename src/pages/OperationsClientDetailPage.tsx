@@ -94,7 +94,9 @@ import {
   SERVICE_STATUS_ORDER,
   isServiceStarted,
   servicesNeeding,
+  builtinServicesHidden,
   isServiceOpen,
+  isServiceTouched,
 } from '../content/clientOpsCatalog'
 import { nowDate, nowIso, todayLocalDate } from '../lib/appClock'
 import { APPT_PARAM, apptDue, minutesNow } from '../services/apptDue'
@@ -104,6 +106,7 @@ import {
   CONTRACT_KIND_LABEL,
   CONTRACT_STAGE_LABEL,
   contractStageOf,
+  serviceStateOf,
   statusForStage,
 } from '../types/clientOps'
 import { contractAgeShort, doneWorks, summarizeContract } from '../services/contractSummary'
@@ -192,7 +195,7 @@ import { ContractStageMenu } from '../components/ops/ContractStageMenu'
 import { FeesPanel } from '../components/ops/FeesPanel'
 import { InlineConfirm } from '../components/ui/InlineConfirm'
 import { ContractCloseSheet } from '../components/sales/ContractCloseSheet'
-import { contractCloseDraft, withContractClose, type ContractCloseDraft } from '../services/salesContract'
+import { contractCloseDraft, contractSavedText, withContractClose, type ContractCloseDraft } from '../services/salesContract'
 import { ScrollHintRow } from '../components/ui/ScrollHintRow'
 import { WorkHistoryCard } from '../components/ops/WorkHistoryCard'
 import { ToolResultsCard } from '../components/ops/ToolResultsCard'
@@ -505,10 +508,10 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
   }, [offerParam, recordName])
   /* D-660 · D-667 이 업체에서 지금 할 것 — 알약 하나(받은 서류 · 보낼 안내 · 서류 요청). 순서 안의 탭에서는 '일 순서 안내' 줄 자리에 선다 */
   const nowItems = useClientNow(record, today, upl.state?.files.length ?? 0, tab === 'docs')
-  const [nowSheet, setNowSheet] = useState<'list' | 'notices' | null>(null)
+  const [nowSheet, setNowSheet] = useState<'list' | 'notices' | 'renewal' | null>(null)
   const guideHostsNow = Boolean(flowPos.here) && flowPos.index >= 0
   const runNow = (what: NowKind | 'list') => {
-    if (what === 'list' || what === 'notices') return setNowSheet(what)
+    if (what === 'list' || what === 'notices' || what === 'renewal') return setNowSheet(what)
     setNowSheet(null)
     if (what === 'uploads') setUplView('inbox')
     else setTab('docs')
@@ -801,17 +804,31 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
     () =>
       record
         ? SERVICES.filter(
-            (m) => isServiceStarted(record.services[m.key].status) && record.services[m.key].status !== 'done',
+            (m) => isServiceStarted(serviceStateOf(record.services, m.key).status) && serviceStateOf(record.services, m.key).status !== 'done',
           )
         : [],
     [record],
   )
 
+  /**
+   * D-1013 업무 탭 줄 순서 — 직접 만든 업무 항목은 작업공간이 함께 쓰는 목록이라, 다른 업체와 계약하며 만든 일이 이 업체에도 '시작 전' 으로 있다.
+   * 기본 업무 여섯 가지를 쓰지 않는 계정은 이 업체에서 손댄 업무를 먼저, 나머지는 [다른 업무 항목] 으로 접는다(대표 화면은 예전 순서 그대로).
+   * 순서는 탭을 열 때 · 항목 수가 바뀔 때만 다시 정한다 — 상태를 고르는 순간 줄이 튀지 않게(D-558 과 같은 규칙).
+   */
+  const workKeysSig = SERVICES.map((s) => s.key).join('|')
+  /** 업무 탭에서 추가 계약을 저장하면 새로 시작한 업무가 접힌 채 남지 않게 다시 정한다 */
+  const [workRound, setWorkRound] = useState(0)
+  const workOrder = useMemo(() => {
+    const touched = new Set(record ? SERVICES.filter((s) => isServiceTouched(record.services[s.key])).map((s) => s.key) : [])
+    if (!builtinServicesHidden() || touched.size === 0) return { list: [...SERVICES], first: 5 }
+    return { list: [...SERVICES.filter((s) => touched.has(s.key)), ...SERVICES.filter((s) => !touched.has(s.key))], first: Math.min(5, touched.size) }
+  }, [workKeysSig, tab, record?.id, workRound]) // eslint-disable-line react-hooks/exhaustive-deps
+
   /** 가장 급한 업무 하나 — 업무 탭에서 이것만 펼친 채로 시작한다 */
   const firstUrgentKey = useMemo(() => {
     if (!record) return null
     for (const m of SERVICES) {
-      const st = record.services[m.key]
+      const st = serviceStateOf(record.services, m.key)
       if (!isServiceOpen(st.status)) continue
       const blocked = isServiceStarted(st.status) && missingDocumentsFor(record, m.key, today).length > 0
       const left = st.dueDate ? daysLeftFrom(today, st.dueDate) : null
@@ -832,7 +849,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
     if (!record) return new Set<DocumentKey>()
     const set = new Set<DocumentKey>()
     for (const s of SERVICES) {
-      if (!isServiceStarted(record.services[s.key].status)) continue
+      if (!isServiceStarted(serviceStateOf(record.services, s.key).status)) continue
       for (const d of missingDocumentsFor(record, s.key, today)) set.add(d.key)
     }
     return set
@@ -1169,11 +1186,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
         today={today}
         workspaceId={workspaceId}
         onRun={runNow}
-        onSaved={(saved) => {
-          latestRef.current = saved
-          setRecord(saved)
-          setSavedAt(Date.now())
-        }}
+        onSaved={adoptSaved}
         onClose={() => setNowSheet(null)}
       />
 
@@ -1325,10 +1338,10 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
                     type="button"
                     onClick={() => setTab('work', m.key)}
                     // D-129: 현황 카드와 같은 상태 조각(글자 + 바탕색)
-                    data-chip-status={record.services[m.key].status}
-                    className={`tap t-meta inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 font-medium hover:border-brand-500 ${SERVICE_STATUS_LOOK[record.services[m.key].status]}`}
+                    data-chip-status={serviceStateOf(record.services, m.key).status}
+                    className={`tap t-meta inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 font-medium hover:border-brand-500 ${SERVICE_STATUS_LOOK[serviceStateOf(record.services, m.key).status]}`}
                   >
-                    <span className="font-semibold">{m.shortLabel}</span> {SERVICE_STATUS_LABEL[record.services[m.key].status]}
+                    <span className="font-semibold">{m.shortLabel}</span> {SERVICE_STATUS_LABEL[serviceStateOf(record.services, m.key).status]}
                   </button>
                 </li>
               ))}
@@ -1528,7 +1541,9 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
           <div data-testid="work-empty" className="flex flex-col items-start gap-3 rounded-(--radius-panel) border border-dashed border-slate-300 bg-slate-50/60 px-5 py-5">
             <p className="text-[1rem] font-semibold break-keep text-slate-800">아직 업무 항목이 없습니다</p>
             <p className="t-sub break-keep text-slate-600">
-              [업무 항목 추가]를 누르면 상품표 40가지(기업부설연구소 설립 · 정책자금 컨설팅 · 가업승계 사전점검 …)에서 골라 바로 넣을 수 있어요.
+              {customer
+                ? '계약 완료로 저장할 때 시작할 업무를 고르면 여기에 들어와요. 지금 바로 적어 넣어도 됩니다.'
+                : '[업무 항목 추가]를 누르면 상품표 40가지(기업부설연구소 설립 · 정책자금 컨설팅 · 가업승계 사전점검 …)에서 골라 바로 넣을 수 있어요.'}
             </p>
             <Button variant="primary" onClick={() => setCatalogOpen(true)} data-testid="work-empty-add">
               <Plus aria-hidden="true" className="size-4" />
@@ -1538,8 +1553,8 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
         )}
         {/* D-631 한 줄의 두 카드는 같은 높이로(이름이 두 줄인 카드 옆 카드만 낮아 아래가 들쭉날쭉했다) — 펼친 카드는 두 칸을 다 쓰니 옆 카드가 없다 */}
         <div className="grid grid-cols-1 gap-2.5 xl:grid-cols-2">
-          {SERVICES.filter((meta, i) => workAll || i < 5 || meta.key === focusedService).map((meta) => {
-            const state = record.services[meta.key]
+          {workOrder.list.filter((meta, i) => workAll || i < workOrder.first || meta.key === focusedService).map((meta) => {
+            const state = serviceStateOf(record.services, meta.key)
             const missing = missingDocumentsFor(record, meta.key, today)
             const svcLine = serviceLine(record, meta.key, today, reqKeys)
             const started = isServiceStarted(state.status)
@@ -1776,10 +1791,10 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
           })}
         </div>
         {(() => {
-          const hidden = workAll ? 0 : SERVICES.filter((meta, i) => i >= 5 && meta.key !== focusedService).length
+          const hidden = workAll ? 0 : workOrder.list.filter((meta, i) => i >= workOrder.first && meta.key !== focusedService).length
           return hidden > 0 ? (
             <button type="button" onClick={() => setWorkAll(true)} data-testid="work-show-all" className="tap t-sub self-start rounded-(--radius-control) px-3 py-2 font-semibold text-brand-700 hover:bg-brand-50">
-              {hidden}개 더 보기
+              {workOrder.first < 5 ? `다른 업무 항목 ${hidden}개` : `${hidden}개 더 보기`}
             </button>
           ) : null
         })()}
@@ -2578,10 +2593,17 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
                 data-testid="more-status-report"
                 onClick={() => {
                   setMoreOpen(false)
+                  const text = buildStatusReportMessage(record, today)
+                  // D-1013 알릴 업무가 없으면 빈 문구 대신 업무 탭으로
+                  if (!text) {
+                    setTab('work')
+                    showToast('아직 시작한 업무가 없어요 — 업무를 진행 중으로 바꾸면 보고 문구가 만들어져요.')
+                    return
+                  }
                   setMessage({
                     title: '진행 상황 보고 문구',
                     description: '업무별 현재 상태와 다음 단계를 정리했습니다.',
-                    text: buildStatusReportMessage(record, today),
+                    text,
                   })
                 }}
               >
@@ -3013,8 +3035,14 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
           draft={closing}
           onClose={() => setClosing(null)}
           onSubmit={async (d) => {
-            const ok = await commit(withContractClose(record, d))
-            if (ok) showToast(`${record.companyName} — ${contractStageOf(record.status) === 'pre' ? '계약 완료' : '추가 계약'}. 수금 항목 · 계약 정보를 넣었습니다.`)
+            // D-1013 업무 항목을 만드는 사이 저장된 것이 있으면 그 판에
+            const now = latestRef.current?.id === record.id ? latestRef.current : record
+            const next = withContractClose(now, d)
+            const ok = await commit(next)
+            if (ok) {
+              showToast(contractSavedText(now, next, !!d.more))
+              setWorkRound((n) => n + 1)
+            }
             return ok
           }}
           onStageOnly={async () => {

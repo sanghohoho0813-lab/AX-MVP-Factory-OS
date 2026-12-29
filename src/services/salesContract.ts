@@ -17,18 +17,24 @@
 
 import type { ClientOpsRecord, ContractKind, FeeItem, InsurancePolicy, SalesPath, ServiceKey } from '../types/clientOps'
 import { contractStageOf, isCustomServiceKey } from '../types/clientOps'
-import { SERVICES } from '../content/clientOpsCatalog'
+import { SERVICES, builtinServicesHidden } from '../content/clientOpsCatalog'
 import { localDateOf } from '../lib/appClock'
 import { withActivity } from './clientOpsActivity'
 import { withContract, withService } from './clientOpsService'
 import { withSalesStage } from './salesPipeline'
 import { addDaysLocal } from './clientOpsNextAction'
 import { endAfterYears } from './contractRenewal'
+import { contractWorks, halfLines, isHalfTerm, workNameKey, type ContractWork } from './contractWork'
+import { PITCH_START_NEXT } from './pitchState'
 
 export interface ContractCloseLine {
   label: string
   /** 원 */
   amount: number | null
+  /** D-1013 맡은 일을 마치면 받을 돈(잔금) — 받을 날 대신 '마치면' 조건으로 */
+  onDone?: boolean
+  /** D-1013 그 잔금이 걸린 일 이름(works 의 name) */
+  work?: string
 }
 
 export interface ContractCloseDraft {
@@ -52,6 +58,16 @@ export interface ContractCloseDraft {
   notes?: string[]
   /** D-1012 추가 계약이면 받을 날을 세는 첫날(오늘) — 처음 계약일에서 세면 지난 날이 된다 */
   dueFrom?: string
+  /**
+   * D-1013 제안한 일 → 업무 항목(기본 업무 여섯 가지를 쓰지 않는 계정 · 제안서 한 장으로 제안한 업체만). 없으면 예전 그대로.
+   * 새 이름은 저장할 때 내 업무 항목에 만들고(customServiceService.ensureWorkItems) 그 열쇠를 채워 넘긴다.
+   */
+  works?: ContractWork[]
+  /** D-1013 이미 계약한 업체의 추가 계약인가(창을 연 때) — 다시 눌러 저장해도 알림 말이 바뀌지 않게 */
+  more?: boolean
+  /** D-1013 계약할 때 절반 · 마칠 때 절반으로 나눠 둔 상태인가 · 나누기 전 줄(그 뒤 줄을 고쳤으면 없음) */
+  half?: boolean
+  whole?: ContractCloseLine[]
 }
 
 /** 고른 상품 한 줄 — 금액은 만원 */
@@ -61,6 +77,8 @@ export interface ContractCloseProduct {
 }
 
 const baseLabel = (v: string) => v.replace(/\s*\(\d+\)$/, '').trim()
+/** D-1013 절반씩 나눠 넣은 줄('벤처인증 계약금' · '벤처인증 잔금')도 그 상품으로 읽는다 */
+const feeProduct = (v: string) => baseLabel(v).replace(/\s+(?:계약금|잔금)$/, '').trim()
 
 /**
  * D-213: 이 업체가 이미 계약한 상품 이름 — 수금 항목 이름 · 계약 완료로 저장된 제안(지금 · 지난) 상품.
@@ -68,7 +86,10 @@ const baseLabel = (v: string) => v.replace(/\s*\(\d+\)$/, '').trim()
  */
 export function contractedNamesOf(record: ClientOpsRecord): Set<string> {
   const out = new Set<string>()
-  for (const f of record.fees) out.add(baseLabel(f.label))
+  for (const f of record.fees) {
+    out.add(baseLabel(f.label))
+    if (feeProduct(f.label)) out.add(feeProduct(f.label))
+  }
   const s = record.sales
   if (s?.proposal?.status === '계약 완료') for (const n of s.proposal.packages) out.add(n)
   for (const p of s?.pastProposals ?? []) if (p.status === '계약 완료') for (const n of p.packages) out.add(n)
@@ -154,30 +175,43 @@ export function contractCloseDraft(
   const kind: ContractKind | '' = record.contract.kind || kindFromPath || (monthly ? 'mixed' : '')
   const names = [...products.map((p) => p.name), ...(already.size ? [] : [...(s?.proposal?.packages ?? []), ...(s?.interests ?? [])])]
   const terms = offered.length ? (s?.proposal?.terms ?? '') : ''
+  // D-1013 종이에 적은 조건이 '계약할 때 절반 · 마칠 때 절반' 이면 그대로 나눠 둔다
+  const half = isHalfTerm(terms) && lines.some((l) => (l.amount ?? 0) > 0)
+  // D-1013 계약할 일 → 업무 항목 — 기본 업무 여섯 가지를 쓰는 화면(대표)의 상품표 제안은 예전 그대로
+  const workItems = offered.length ? offered.filter((l) => !taken(l.name)) : products.length ? products.map((p) => ({ name: p.name })) : already.size ? [] : (s?.proposal?.packages ?? []).map((name) => ({ name }))
+  const works = offered.length || builtinServicesHidden() ? contractWorks(record, workItems, { again }) : undefined
   const pre = contractStageOf(record.status) === 'pre'
   const signedBefore = offered.length && !pre && record.contract.signedAt && record.contract.signedAt < opts.today ? record.contract.signedAt : ''
   // 계약을 되돌린 업체 — 그때 넣은 받을 돈은 남아 있다(이름 · 금액이 같은 것만 저절로 건너뛴다)
   const left = pre ? record.fees.filter((f) => f.note === '계약 완료에서') : []
+  // D-1013 다시 시작할 일에 지난번 잔금이 걸려 있으면 — 다시 시작하는 순간 '받을 때가 됐나요?' 가 새 일이 끝날 때까지 안 뜬다
+  const waiting = (works ?? []).filter((w) => w.state === 'done' && w.key).flatMap((w) => record.fees.filter((f) => f.serviceKey === w.key && f.conditionKind === 'project_done' && !f.conditionMetAt && !f.receivedAt))
+  const feeWords = (list: readonly FeeItem[]) => list.map((f) => `${f.label}${f.amount ? ` ${f.amount.toLocaleString('ko-KR')}원` : ''}`).join(' · ')
   const notes = offered.length
     ? [
         signedBefore ? `추가 계약이에요 — 계약일은 처음 계약한 날(${signedBefore}) 그대로 두었고, 받을 돈은 있던 것에 더해져요.` : '',
-        left.length ? `앞서 계약할 때 넣은 받을 돈이 남아 있어요 — ${left.map((f) => `${f.label}${f.amount ? ` ${f.amount.toLocaleString('ko-KR')}원` : ''}`).join(' · ')}. 겹치면 저장한 뒤 수금 탭에서 빼세요.` : '',
+        waiting.length ? `지난번에 아직 안 받은 잔금이 있어요 — ${feeWords(waiting)}. 수금 탭에서 받을 때가 됐는지 먼저 확인하세요.` : '',
         skipped.length ? `이미 받을 돈에 있어 뺐어요 — ${skipped.join(' · ')}` : '',
-        terms ? `제안서 비용 조건 — ${terms}${/절반|나눠|나누|분할|잔금|중도금/.test(terms) ? '. 받을 날이 다른 돈은 줄을 나누고, 저장한 뒤 수금 탭에서 날을 고치세요.' : ''}` : '',
+        terms ? `제안서 비용 조건 — ${terms}${half ? '. 그대로 계약금 · 잔금으로 나눠 두었어요.' : /절반|나눠|나누|분할|잔금|중도금/.test(terms) ? '. 받을 날이 다른 돈은 줄을 나누고, 저장한 뒤 수금 탭에서 날을 고치세요.' : ''}` : '',
       ].filter(Boolean)
     : []
+  if (left.length) notes.unshift(`앞서 계약할 때 넣은 받을 돈이 남아 있어요 — ${feeWords(left)}. 겹치면 저장한 뒤 수금 탭에서 빼세요.`)
   return {
     signedAt: record.contract.signedAt || opts.today,
     dueDate: addDaysLocal(opts.today, 7),
     kind,
-    lines,
+    lines: half ? halfLines(lines) : lines,
     agentName,
     agentRatePct: agentName ? agentRateOf(opts.records ?? [record], agentName) : null,
     monthlyPremium: monthly?.premium ? monthly.premium * 10_000 : null,
-    services: servicesForProducts(names).filter((k) => record.services[k]?.status === 'not_started' || record.services[k] === undefined),
+    // D-1013 works 가 맡은 이름으로 기본 업무를 또 짐작하지 않는다(한 가지 일이 업무 둘로 시작되지 않게)
+    services: servicesForProducts(works ? names.filter((n) => !works.some((w) => workNameKey(w.name) === workNameKey(n))) : names).filter((k) => (record.services[k]?.status === 'not_started' || record.services[k] === undefined) && !works?.some((w) => w.key === k)),
+    ...(works ? { works } : {}),
+    ...(half ? { half: true, whole: lines } : {}),
     ...(skipped.length ? { skipped } : {}),
     ...(notes.length ? { notes } : {}),
     ...(signedBefore ? { dueFrom: opts.today } : {}),
+    ...(pre ? {} : { more: true }),
   }
 }
 
@@ -206,7 +240,12 @@ export function withContractClose(record: ClientOpsRecord, d: ContractCloseDraft
   // D-210: 영업자 이름을 비우면(없으면 비워 두세요) 수수료도 없다 — 예전에는 이름 없는 10% 가 줄마다 붙어 받은 내 돈이 줄고 '이름 없음' 정산이 생겼다
   const rate = d.agentRatePct !== null && d.agentRatePct > 0 && d.agentName.trim() !== '' ? d.agentRatePct : null
   const added: FeeItem[] = []
-  for (const l of d.lines) {
+  // D-1013 잔금이 걸린 일 — 이번에 시작하거나 이미 하는 중인 업무면 그 업무에 건다(그 업무를 끝내면 '받을 때가 됐나요?')
+  const workKeyOf = (name: string | undefined) => (name ? ((d.works ?? []).find((w) => (w.on || w.state === 'running') && workNameKey(w.name) === workNameKey(name))?.key ?? null) : null)
+  // 이 계약에서 시작하는 일이 하나도 없으면 '마치면' 을 걸 곳이 없다 — 예전에 끝낸 다른 업무 때문에 바로 '받을 때' 라고 묻지 않게 날짜 없는 받을 돈으로
+  const anyWork = d.services.length > 0 || (d.works ?? []).some((w) => w.on || w.state === 'running')
+  for (const line of d.lines) {
+    const l = line.onDone && !anyWork ? { ...line, onDone: false, noDate: true } : { ...line, noDate: false }
     const base = l.label.trim() || '계약금'
     if (closedBefore.has(`${base}|${l.amount ?? ''}`)) continue
     let label = base
@@ -214,16 +253,17 @@ export function withContractClose(record: ClientOpsRecord, d: ContractCloseDraft
     have.add(label)
     added.push({
       id: newId('fee'),
-      serviceKey: null,
-      kind: 'deposit',
+      serviceKey: l.onDone ? workKeyOf(l.work) : null,
+      kind: line.onDone ? 'interim' : 'deposit',
       label,
       amount: l.amount,
       agentFee: rate !== null && l.amount ? Math.round((l.amount * rate) / 100) : null,
       agentName: rate !== null ? d.agentName.trim() : '',
       agentPaidAt: null,
-      dueDate: /^\d{4}-\d{2}-\d{2}$/.test(d.dueDate) ? d.dueDate : '',
+      dueDate: !l.onDone && !l.noDate && /^\d{4}-\d{2}-\d{2}$/.test(d.dueDate) ? d.dueDate : '',
       receivedAt: null,
       note: '계약 완료에서',
+      ...(l.onDone ? { conditionKind: 'project_done' as const } : {}),
     })
   }
   const addedSum = added.reduce((sum, f) => sum + (f.amount ?? 0), 0)
@@ -256,8 +296,17 @@ export function withContractClose(record: ClientOpsRecord, d: ContractCloseDraft
 
   // 업무 시작
   for (const key of d.services) {
-    if (!next.services[key] || next.services[key].status !== 'not_started') continue
+    if ((next.services[key]?.status ?? 'not_started') !== 'not_started') continue
     next = withService(next, key, { status: 'in_progress' })
+  }
+  // D-1013 제안한 일 — 켠 것만 · 비어 있는 다음 단계 · 메모에만 적는다(적어 둔 것은 덮지 않는다)
+  for (const w of d.works ?? []) {
+    if (!w.key || !w.on || w.state === 'running') continue
+    const cur = next.services[w.key]
+    if (cur?.status === 'in_progress' || cur?.status === 'waiting_client') continue
+    const was = cur?.status === 'done' ? localDateOf(cur.completedAt ?? '') : ''
+    const note = [cur?.note?.trim() ?? '', was ? `지난번 끝낸 날 ${was}` : '', w.scope && !(cur?.note ?? '').includes(w.scope) ? `계약한 일 — ${w.scope}` : ''].filter(Boolean).join('\n')
+    next = withService(next, w.key, { status: 'in_progress', note, ...(cur?.nextStep?.trim() ? {} : { nextStep: PITCH_START_NEXT }) })
   }
 
   // 제안 상태
@@ -275,4 +324,11 @@ export function contractGap(record: ClientOpsRecord): { cash: number; fees: numb
   const fees = record.fees.reduce((sum, f) => sum + (f.amount ?? 0), 0)
   const gap = cash - fees
   return gap === 0 ? null : { cash, fees, gap }
+}
+
+/** 저장한 뒤 알림 한 줄 — 실제로 들어간 것만(업무는 이번에 '진행 중' 이 된 수) */
+export function contractSavedText(before: ClientOpsRecord, after: ClientOpsRecord, more: boolean = contractStageOf(before.status) !== 'pre'): string {
+  const started = Object.entries(after.services).filter(([k, v]) => v.status === 'in_progress' && before.services[k]?.status !== 'in_progress').length
+  const what = more ? '추가 계약' : '계약 완료'
+  return `${before.companyName} — ${what}. 수금 항목 · 계약 정보를 넣${started ? `고 업무 ${started}개를 시작했습니다.` : '었습니다.'}`
 }

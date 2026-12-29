@@ -11,13 +11,16 @@
  */
 import { useMemo } from 'react'
 import { createPortal } from 'react-dom'
-import { ChevronRight, Inbox, ListChecks, MailQuestion, Send, type LucideIcon } from 'lucide-react'
+import { ChevronRight, Inbox, ListChecks, MailQuestion, RefreshCcw, Send, type LucideIcon } from 'lucide-react'
 import type { ClientOpsRecord } from '../../types/clientOps'
 import { BottomSheet } from '../ui/primitives'
 import { NoticesSheet } from './TodayNotices'
 import type { NowItem, NowKind } from './clientNow'
+import { careItemFor } from '../../services/clientCare'
+import { CareRow } from './CareRow'
+import { useSubsidyBooks } from './useSubsidyBook'
 
-const ICON: Record<NowKind, LucideIcon> = { uploads: Inbox, notices: Send, docreq: MailQuestion }
+const ICON: Record<NowKind, LucideIcon> = { uploads: Inbox, notices: Send, docreq: MailQuestion, renewal: RefreshCcw }
 
 /** 알약 하나 — 하나뿐이면 그 일로 바로, 여럿이면 목록 판으로 */
 export function ClientNowPill({ items, onRun }: { items: NowItem[]; onRun: (what: NowKind | 'list') => void }) {
@@ -54,7 +57,7 @@ export function ClientNowSheets({
   onSaved,
   onClose,
 }: {
-  sheet: 'list' | 'notices' | null
+  sheet: 'list' | 'notices' | 'renewal' | null
   items: NowItem[]
   record: ClientOpsRecord
   today: string
@@ -66,6 +69,7 @@ export function ClientNowSheets({
 }) {
   const list = useMemo(() => [record], [record])
   if (sheet === 'notices') return <NoticesSheet clients={list} today={today} workspaceId={workspaceId} onSaved={onSaved} onClose={onClose} />
+  if (sheet === 'renewal') return <RenewalSheet record={record} today={today} workspaceId={workspaceId} onSaved={onSaved} onClose={onClose} />
   if (sheet !== 'list') return null
   return createPortal(
     <BottomSheet title="이 업체에서 지금 할 것" onClose={onClose}>
@@ -88,6 +92,36 @@ export function ClientNowSheets({
         })}
         {items.length === 0 && <li className="t-body py-2 break-keep text-slate-700">지금 할 것을 다 했어요.</li>}
       </ul>
+    </BottomSheet>,
+    document.body,
+  )
+}
+
+/** D-1013 계약 끝 — 오늘 화면의 재계약 줄과 같은 부품(재계약 문구 · 성과 보고서 · 재계약했어요 · 연락했어요 · 다음에) */
+function RenewalSheet({ record, today, workspaceId, onSaved, onClose }: { record: ClientOpsRecord; today: string; workspaceId: string | null; onSaved: (record: ClientOpsRecord) => void; onClose: () => void }) {
+  const item = careItemFor(record, today)
+  const subsidy = useSubsidyBooks(workspaceId, useMemo(() => [record.id], [record.id]))
+  return createPortal(
+    <BottomSheet title="계약 끝 · 재계약" onClose={onClose}>
+      {item?.reason === 'renewal' ? (
+        <ul className="-mx-4" data-testid="client-renewal-sheet">
+          <CareRow
+            item={item}
+            record={record}
+            today={today}
+            workspaceId={workspaceId}
+            subsidy={subsidy}
+            showName={false}
+            onSaved={(saved) => {
+              onSaved(saved)
+              onClose()
+            }}
+            onLeave={onClose}
+          />
+        </ul>
+      ) : (
+        <p className="t-body py-2 break-keep text-slate-700">지금 챙길 재계약이 없어요.</p>
+      )}
     </BottomSheet>,
     document.body,
   )

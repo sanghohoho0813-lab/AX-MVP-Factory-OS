@@ -102,8 +102,8 @@ const saved = withOfferSheet(heardRec, input, AT)
   // 같은 이름으로 금액만 바꾼 추가 제안 — 계약했던 금액이 덮이지 않고, 새 금액이 계약 창에
   const more = withOfferSheet(signed, { heard: [], terms: '계약할 때 절반 · 마칠 때 절반', lines: [{ name: '고용지원금', scope: '', fee: 500 }, { name: '가지급금', scope: '', fee: 200 }] }, '2027-02-01T03:00:00.000Z')
   const md = contractCloseDraft(more, { today: '2027-02-01' })
-  check('C10 같은 항목을 금액만 바꿔 다시 제안 — 계약했던 제안은 지난 것으로 · 계약 창에는 새 금액', more.sales!.pastProposals?.[0]?.status === '계약 완료' && md.lines.map((l) => `${l.label}${l.amount}`).join() === '고용지원금5000000,가지급금2000000', [more.sales!.pastProposals, md.lines])
-  check('C11 추가 계약 알림 — 처음 계약일 그대로 · 나눠 받기로 한 조건 · 받을 날은 오늘부터', !!md.notes?.[0]?.includes('추가 계약') && !!md.notes?.[1]?.includes('수금 탭에서') && md.dueFrom === '2027-02-01' && !contractCloseDraft(saved, { today: TODAY }).dueFrom, md)
+  check('C10 같은 항목을 금액만 바꿔 다시 제안 — 계약했던 제안은 지난 것으로 · 계약 창에는 새 금액', more.sales!.pastProposals?.[0]?.status === '계약 완료' && md.whole?.map((l) => `${l.label}${l.amount}`).join() === '고용지원금5000000,가지급금2000000' && md.lines.reduce((n, l) => n + (l.amount ?? 0), 0) === 7_000_000, [more.sales!.pastProposals, md.lines])
+  check('C11 추가 계약 알림 — 처음 계약일 그대로 · 나눠 받기로 한 조건 · 받을 날은 오늘부터', !!md.notes?.[0]?.includes('추가 계약') && !!md.notes?.[1]?.includes('계약금 · 잔금으로 나눠 두었어요') && md.dueFrom === '2027-02-01' && !contractCloseDraft(saved, { today: TODAY }).dueFrom, md)
   const sameAgain = withOfferSheet(signed, { heard: [], terms: '', lines: [{ name: '고용지원금', scope: '', fee: 150 }, { name: '가지급금', scope: '', fee: 200 }] }, '2027-02-01T03:00:00.000Z')
   check('C12 이듬해 같은 일 · 같은 금액으로 다시 계약해도 받을 돈이 들어간다', withContractClose(sameAgain, contractCloseDraft(sameAgain, { today: '2027-02-01' }), '2027-02-01T03:00:00.000Z').fees.length === 4)
   // 계약을 되돌려 '계약 전' 이 된 뒤 고쳐서 다시 계약 — 남아 있는 받을 돈을 또 넣지 않는다
@@ -149,7 +149,7 @@ const saved = withOfferSheet(heardRec, input, AT)
   const c = planCommand('한솔테크 상품 제안 열어 줘', { ...ctx, basic: true } as never) as { kind: string; path?: string } | null
   check('V2 구독 계정에 닫힌 상품 · 제안은 그대로 닫힘', !c?.path?.startsWith('/sales/proposal') && !c?.path?.includes('offer=1'), c)
   check('G1 안내 글 — 구독 계정에만', functionGuidesOf('sales', { pilot: true, basic: true }).some((x) => x.key === 'fn-offer-sheet') && !functionGuidesOf('sales').some((x) => x.key === 'fn-offer-sheet') && !functionGuidesOf('sales', { pilot: true }).some((x) => x.key === 'fn-offer-sheet'))
-  check('G2 새로 생긴 것 — 구독 계정에만', whatsNewFor({ marketingOpen: true, basic: true })[0].id === 'offer-sheet' && !whatsNewFor({ marketingOpen: true, basic: false }).some((x) => x.id === 'offer-sheet'))
+  check('G2 새로 생긴 것 — 구독 계정에만', whatsNewFor({ marketingOpen: true, basic: true }).some((x) => x.id === 'offer-sheet') && !whatsNewFor({ marketingOpen: true, basic: false }).some((x) => x.id === 'offer-sheet'))
   const brand = normalizeBrand({ name: '박지원', phone: '010-1234-5678' })
   check('B1 연락처는 저장하되 AI 에 보내지 않는다', brand.phone === '010-1234-5678' && !('phone' in brandForAi(brand)) && !!BRAND_FIELDS.find((f) => f.key === 'phone')?.local)
 }

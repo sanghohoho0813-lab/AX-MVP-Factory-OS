@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Eye } from 'lucide-react'
 import type { ClientOpsRecord } from '../../types/clientOps'
+import { serviceStateOf } from '../../types/clientOps'
 import type { PortalClientLink, PortalUpdateCategory } from '../../types/bridge'
 import { Modal } from '../ui/Modal'
 import { Button } from '../ui/Button'
@@ -40,7 +41,7 @@ export function PublishUpdateModal({
   onPublished: () => void
 }) {
   const today = todayLocalDate()
-  const suggested = suggestCustomerStage(SERVICES.map((s) => record.services[s.key].status))
+  const suggested = suggestCustomerStage(SERVICES.map((s) => serviceStateOf(record.services, s.key).status))
   const [category, setCategory] = useState<PortalUpdateCategory>(initialDraft?.category ?? 'progress')
   const [title, setTitle] = useState(initialDraft?.title ?? '')
   const [body, setBody] = useState(initialDraft?.body ?? '')

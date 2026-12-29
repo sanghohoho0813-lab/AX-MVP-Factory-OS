@@ -12,8 +12,11 @@ import { Button } from '../ui/Button'
 import { formatKrw, wonOf } from '../../lib/format'
 import { addDaysLocal } from '../../services/clientOpsNextAction'
 import type { ContractCloseDraft } from '../../services/salesContract'
+import { contractWorks, halfLines, wholeLines, workNameKey } from '../../services/contractWork'
+import { ensureWorkItems } from '../../services/customServiceService'
+import { errorText } from '../../lib/errorText'
 import { startableServices } from '../../content/clientOpsCatalog'
-import { CONTRACT_KIND_LABEL, CONTRACT_KIND_ORDER, type ClientOpsRecord } from '../../types/clientOps'
+import { CONTRACT_KIND_LABEL, CONTRACT_KIND_ORDER, isCustomServiceKey, type ClientOpsRecord } from '../../types/clientOps'
 import { useCustomerAudience } from '../../config/customerAudience'
 
 const inputCls = 'mt-1 w-full rounded-(--radius-control) border border-slate-300 bg-white px-3 py-2.5 text-[1rem] text-slate-900 focus:border-brand-500 focus:outline-none'
@@ -46,17 +49,65 @@ export function ContractCloseSheet({
   const wantsIns = d.kind === 'insurance' || d.kind === 'mixed'
   const agentTotal = d.agentRatePct ? Math.round((total * d.agentRatePct) / 100) : 0
   // D-188: 팀장 화면은 기본 6종 대신 팀장이 상품표에서 고른 업무 항목에서 시작할 것을 고른다
-  const startable = startableServices(record.services)
+  // D-1013 제안한 일은 works 칩이 맡는다 — 같은 항목을 두 번 보이지 않는다
+  const works = d.works
+  const startable = startableServices(record.services).filter((s) => !works?.some((w) => w.key === s.key))
+  const [newWork, setNewWork] = useState('')
+  const [allWorks, setAllWorks] = useState(false)
+  // 계약할 일이 정해져 있으면 다른 업체와 쓰던 항목은 접어 둔다(고른 것은 늘 보임)
+  const shownStartable = !works || works.length === 0 || allWorks || startable.length <= 3 ? startable : startable.filter((s) => d.services.includes(s.key))
+  const anyWork = d.services.length > 0 || !!works?.some((w) => w.on || w.state === 'running')
+  const [err, setErr] = useState('')
 
   const run = async (fn: () => Promise<boolean>) => {
     if (busy) return
     setBusy(true)
-    const ok = await fn()
-    setBusy(false)
+    setErr('')
+    let ok = false
+    try {
+      ok = await fn()
+    } catch (cause) {
+      setErr(errorText(cause, '저장하지 못했어요. 적은 것은 그대로 있으니 다시 눌러 주세요.'))
+    } finally {
+      setBusy(false)
+    }
     if (ok) onClose()
   }
-  const setLine = (i: number, patch: Partial<ContractCloseDraft['lines'][number]>) =>
-    setD((cur) => ({ ...cur, lines: cur.lines.map((l, j) => (j === i ? { ...l, ...patch } : l)) }))
+  /** D-1013 켜 둔 일 가운데 업무 항목에 없는 것은 먼저 만들고(이름만) 그 열쇠로 저장한다 — 못 만들면 저장하지 않고 창에 남는다 */
+  const save = async (): Promise<boolean> => {
+    let next = customer ? { ...d, agentName: '', agentRatePct: null } : d
+    // 적어 두고 [더하기] 를 안 누른 일도 같이 시작한다(말없이 빠지지 않게)
+    if (works && newWork.trim()) next = withWork(next)
+    // 새 이름은 만들고 · 직접 만든 항목은 그 사이 다른 기기에서 내렸으면 되살린다
+    const fresh = (next.works ?? []).filter((w) => w.on && (!w.key || isCustomServiceKey(w.key))).map((w) => w.name)
+    if (fresh.length > 0) {
+      let keys: Awaited<ReturnType<typeof ensureWorkItems>>
+      try {
+        keys = await ensureWorkItems(record.workspaceId ?? null, fresh)
+      } catch (cause) {
+        setErr(errorText(cause, '업무 항목을 만들지 못해 아직 저장하지 않았어요. 다시 누르거나, 시작할 업무를 끄고 저장해 주세요.'))
+        return false
+      }
+      next = { ...next, works: (next.works ?? []).map((w) => ({ ...w, key: keys.get(w.name) ?? w.key })) }
+    }
+    return onSubmit(next)
+  }
+  const withWork = (cur: ContractCloseDraft): ContractCloseDraft => {
+    const [w] = contractWorks(record, [{ name: newWork.slice(0, 40) }], { again: true })
+    if (!w) return cur
+    const same = (x: { name: string }) => workNameKey(x.name) === workNameKey(w.name)
+    const list = cur.works ?? []
+    return { ...cur, works: list.some(same) ? list.map((x) => (same(x) ? { ...x, on: true } : x)) : [...list, w] }
+  }
+  const addWork = () => {
+    setD(withWork)
+    setNewWork('')
+  }
+  const setHalf = (half: boolean) =>
+    setD((cur) => (half === !!cur.half ? cur : half ? { ...cur, half: true, whole: cur.lines, lines: halfLines(cur.lines) } : { ...cur, half: false, lines: cur.whole ?? wholeLines(cur.lines), whole: undefined }))
+  /** 줄을 고치면 나누기 전 줄은 버린다 — 되돌릴 때 고친 금액 · 더한 줄이 말없이 사라지지 않게 */
+  const setLines = (edit: (lines: ContractCloseDraft['lines']) => ContractCloseDraft['lines']) => setD((cur) => ({ ...cur, whole: undefined, lines: edit(cur.lines) }))
+  const setLine = (i: number, patch: Partial<ContractCloseDraft['lines'][number]>) => setLines((lines) => lines.map((l, j) => (j === i ? { ...l, ...patch } : l)))
 
   return (
     <BottomSheet
@@ -72,13 +123,18 @@ export function ContractCloseSheet({
               단계만 옮기기
             </Button>
           )}
-          <Button variant="primary" onClick={() => void run(() => onSubmit(customer ? { ...d, agentName: '', agentRatePct: null } : d))} disabled={busy} data-testid="contract-close-save">
+          <Button variant="primary" onClick={() => void run(save)} disabled={busy} data-testid="contract-close-save">
             {busy ? '저장 중…' : '계약 완료로 저장'}
           </Button>
         </div>
       }
     >
-      <div data-testid="contract-close" className="flex flex-col gap-4">
+      <fieldset disabled={busy} data-testid="contract-close" className="flex min-w-0 flex-col gap-4">
+        {err && (
+          <p role="alert" className="t-sub font-semibold break-keep text-danger-700" data-testid="contract-close-error">
+            {err}
+          </p>
+        )}
         <p className="t-sub break-keep text-slate-600">
           아는 것으로 채워 두었습니다. 확인하고 저장하면 계약 정보 · 수금 항목{customer ? '' : ' · 영업자 수수료'} · 업무 시작까지 한 번에 들어갑니다.
         </p>
@@ -133,6 +189,16 @@ export function ContractCloseSheet({
               {n}
             </p>
           ))}
+          {/* D-1013 받는 때 — 계약하고 한 번에 · 계약할 때 절반 · 마칠 때 절반(잔금은 그 일을 끝내면 '받을 때가 됐나요?' 를 묻는다) */}
+          {works && (total > 0 || d.half) && (
+            <div className="mt-1.5 flex flex-wrap gap-1.5" data-testid="contract-close-half">
+              {[false, true].map((h) => (
+                <button key={String(h)} type="button" aria-pressed={!!d.half === h} onClick={() => setHalf(h)} className={chip(!!d.half === h)}>
+                  {h ? '절반은 마칠 때' : '계약하고 한 번에'}
+                </button>
+              ))}
+            </div>
+          )}
           {d.lines.map((l, i) => (
             <div key={i} className="flex flex-wrap items-end gap-2">
               <label className="t-meta min-w-0 flex-[1_1_10rem] text-slate-500">
@@ -150,14 +216,23 @@ export function ContractCloseSheet({
                 />
               </label>
               {d.lines.length > 1 && (
-                <button type="button" onClick={() => setD({ ...d, lines: d.lines.filter((_, j) => j !== i) })} className="tap mb-1 inline-flex items-center gap-1 rounded-(--radius-control) px-2 text-[0.875rem] text-slate-500 hover:bg-slate-100">
+                <button type="button" onClick={() => setLines((lines) => lines.filter((_, j) => j !== i))} className="tap mb-1 inline-flex items-center gap-1 rounded-(--radius-control) px-2 text-[0.875rem] text-slate-500 hover:bg-slate-100">
                   <X aria-hidden="true" className="size-4" /> 빼기
                 </button>
+              )}
+              {l.onDone && (
+                <p className="t-meta w-full text-slate-500" data-testid="contract-close-ondone">
+                  {l.work && works?.some((w) => workNameKey(w.name) === workNameKey(l.work ?? '') && (w.on || w.state === 'running'))
+                    ? `${l.work} 업무를 완료로 바꾸면 받을 때인지 물어요`
+                    : anyWork
+                      ? '시작한 업무를 모두 마치면 받을 때인지 물어요'
+                      : '시작할 업무가 없어 날짜 없는 받을 돈으로 들어가요 — 수금 탭에서 받을 날을 적으세요'}
+                </p>
               )}
             </div>
           ))}
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <button type="button" onClick={() => setD({ ...d, lines: [...d.lines, { label: '', amount: null }] })} className="tap t-sub inline-flex items-center gap-1 font-semibold text-brand-700 hover:underline">
+            <button type="button" onClick={() => setLines((lines) => [...lines, { label: '', amount: null }])} className="tap t-sub inline-flex items-center gap-1 font-semibold text-brand-700 hover:underline">
               <Plus aria-hidden="true" className="size-4" /> 항목 더하기
             </button>
             <span className="t-sub font-semibold text-slate-800 tabular-nums">합계 {formatKrw(total)}</span>
@@ -205,11 +280,30 @@ export function ContractCloseSheet({
           </label>
         )}
 
-        {startable.length > 0 && (
-          <fieldset>
+        {(startable.length > 0 || works) && (
+          <fieldset data-testid="contract-close-works">
             <legend className="t-sub font-medium text-slate-700">시작할 업무</legend>
             <div className="mt-1.5 flex flex-wrap gap-1.5">
-              {startable.map((s) => {
+              {(works ?? []).map((w) =>
+                w.state === 'running' ? (
+                  <span key={w.name} className="t-sub inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-slate-500">
+                    {w.name} · 이미 진행 중
+                  </span>
+                ) : (
+                  <button
+                    key={w.name}
+                    type="button"
+                    aria-pressed={w.on}
+                    data-work-state={w.state}
+                    onClick={() => setD({ ...d, works: (works ?? []).map((x) => (x.name === w.name ? { ...x, on: !x.on } : x)) })}
+                    className={`${chip(w.on)} max-w-full text-left break-keep [overflow-wrap:anywhere]`}
+                  >
+                    {w.name}
+                    {w.state === 'done' ? ' · 다시 시작' : ''}
+                  </button>
+                ),
+              )}
+              {shownStartable.map((s) => {
                 const on = d.services.includes(s.key)
                 return (
                   <button
@@ -223,11 +317,41 @@ export function ContractCloseSheet({
                   </button>
                 )
               })}
+              {shownStartable.length < startable.length && (
+                <button type="button" onClick={() => setAllWorks(true)} className={chip(false)} data-testid="contract-close-moreworks">
+                  내 업무 항목 {startable.length - shownStartable.length}개 더 보기
+                </button>
+              )}
             </div>
-            <p className="t-meta mt-1 text-slate-500">고른 업무는 '진행 중' 으로 시작합니다.</p>
+            {works && (
+              <div className="mt-2 flex items-end gap-2">
+                <label className="t-meta min-w-0 flex-1 text-slate-500">
+                  다른 일도 시작하면
+                  <input
+                    value={newWork}
+                    maxLength={40}
+                    onChange={(e) => setNewWork(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
+                      e.preventDefault()
+                      addWork()
+                    }}
+                    placeholder="예: 경영 자문"
+                    aria-label="시작할 업무 직접 적기"
+                    className={inputCls}
+                  />
+                </label>
+                <Button onClick={addWork} disabled={!newWork.trim()} data-testid="contract-close-addwork">
+                  더하기
+                </Button>
+              </div>
+            )}
+            <p className="t-meta mt-1 break-keep text-slate-500">
+              고른 업무는 {works ? '업무 탭에 ' : ''}'진행 중' 으로 시작합니다.{works?.some((w) => w.on && !w.key) ? ' 처음 쓰는 이름은 내 업무 항목에도 생겨요.' : ''}
+            </p>
           </fieldset>
         )}
-      </div>
+      </fieldset>
     </BottomSheet>
   )
 }

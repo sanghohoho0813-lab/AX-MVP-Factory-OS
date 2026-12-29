@@ -16,7 +16,7 @@
  * 규칙 글이다 — AI 가 쓰지 않는다. 수수료(영업자 몫) · 업무 일기 · 내부 메모는 문구에 넣지 않는다.
  */
 import { contractStageOf, type ClientOpsRecord } from '../types/clientOps'
-import { SERVICES, WAITING_TOO_LONG_DAYS } from '../content/clientOpsCatalog'
+import { WAITING_TOO_LONG_DAYS, serviceCallName } from '../content/clientOpsCatalog'
 import { localDateOf } from '../lib/appClock'
 import { addDaysLocal, friendlyDate, splitNextTime } from './clientOpsNextAction'
 import { openRequests, requestProgress, resendText, withRequestClosed, withRequestResent } from './docRequests'
@@ -365,7 +365,7 @@ function doneNotice(record: ClientOpsRecord, today: string, sender: string): Out
   const listed = `done:${latest}@${done.map((x) => x.key).join('+')}`
   const id = listed.length <= 125 ? listed : `done:${latest}`
   if (notices[id]) return null
-  const names = [...new Set(done.map((x) => SERVICES.find((m) => m.key === x.key)?.shortLabel ?? '').filter(Boolean))].slice(0, 3)
+  const names = [...new Set(done.map((x) => serviceCallName(x.key)).filter(Boolean))].slice(0, 3)
   const what = names.length ? names.join(' · ') : '맡겨 주신'
   return {
     key: `${record.id}|${id}`,
@@ -416,7 +416,7 @@ function replyNotice(record: ClientOpsRecord, today: string, sender: string): Ou
   const id = `reply:${latest}`
   // 이번에 기다리기 시작한 뒤에 보낸 회신 부탁이 있으면 '다시 여쭤본'
   const sentAt = lastSent && lastSent >= waiting[0].day ? lastSent : ''
-  const names = [...new Set(waiting.map((x) => SERVICES.find((m) => m.key === x.key)?.shortLabel ?? '').filter(Boolean))].slice(0, 3)
+  const names = [...new Set(waiting.map((x) => serviceCallName(x.key)).filter(Boolean))].slice(0, 3)
   const what = names.length ? `${names.join(' · ')} 진행을 위해` : '진행을 위해'
   const waited = daysBetween(waiting[0].day, today)
   const again = !!sentAt && DAY.test(sentAt)

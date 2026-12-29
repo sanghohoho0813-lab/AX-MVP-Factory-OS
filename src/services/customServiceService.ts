@@ -13,7 +13,8 @@
 
 import type { ServiceAccent, ServiceMeta } from '../content/clientOpsCatalog'
 import { SERVICES, clearBuiltinServiceUse, registerCustomServices } from '../content/clientOpsCatalog'
-import type { ServiceKey } from '../types/clientOps'
+import { isCustomServiceKey, type ServiceKey } from '../types/clientOps'
+import { workName, workNameKey } from './contractWork'
 import { getDataModeConfig } from '../data/dataMode'
 import { getSupabaseClient } from '../lib/supabase/client'
 import { STORAGE_KEYS, notifyStoreChanged, readJson, writeJson } from '../storage/localStore'
@@ -61,11 +62,17 @@ export function makeCustomServiceKey(): ServiceKey {
 
 /** 화면에 쓸 짧은 이름 — 비워 두면 라벨 앞부분을 쓴다 */
 function shortOf(label: string, shortLabel?: string): string {
-  const s = (shortLabel ?? '').trim()
-  if (s) return s
   const t = label.trim()
-  return t.length <= 5 ? t : t.slice(0, 5)
+  const s = (shortLabel ?? '').trim()
+  // D-1013 앞 다섯 글자만 자른 이름('경영 컨' · '기업부설연')으로 저장돼 있던 것은 읽을 때 다시 만든다 — 사람이 따로 적은 짧은 이름은 그대로
+  if (s && s !== t.slice(0, 5).trim()) return s
+  if (t.length <= SHORT_MAX) return t
+  // 길면 낱말이 끝나는 곳에서
+  const cut = t.slice(0, SHORT_MAX + 1)
+  const at = cut.lastIndexOf(' ')
+  return (at >= 4 ? cut.slice(0, at) : t.slice(0, SHORT_MAX)).replace(/\s*(?:및|·|\+|&|,|\/|-)\s*$/, '').trim()
 }
+const SHORT_MAX = 12
 
 /* ------------------------------------------------------------------ */
 /* 정규화 · 병합                                                        */
@@ -265,10 +272,12 @@ export async function loadCustomServicesIntoCatalog(
   try {
     list = await listCustomServices(workspaceId)
   } catch {
+    // D-1013 잠깐 끊겨 못 읽은 것이면 이 작업공간에서 이미 읽어 둔 항목을 비우지 않는다 — 비우면 하던 업무가 화면에서 사라졌다
+    if (catalogWorkspace === workspaceId && loadedWorkspace === workspaceId) return list
     // 표가 아직 없는 환경(마이그레이션 미적용)에서도 기본 6종으로 돌아가야 한다
     list = []
   }
-  registerCustomServices(list.filter((c) => !c.archived).map(toServiceMeta))
+  putInCatalog(workspaceId, list)
   return list
 }
 
@@ -278,9 +287,50 @@ export async function loadCustomServicesIntoCatalog(
  * 바뀌면(팀장 화면으로 보기 · 다른 계정) 앞 작업공간 항목이 남을 수 있었다 → 작업공간이 바뀌는 순간 기본 6종으로 비우고 그 작업공간 것만 다시 읽는다.
  */
 let catalogWorkspace: string | null | undefined
+/** 목록을 한 번이라도 읽어 올린 작업공간 */
+let loadedWorkspace: string | null | undefined
+
+function putInCatalog(workspaceId: string | null, list: readonly CustomService[]): void {
+  loadedWorkspace = workspaceId
+  registerCustomServices(list.filter((c) => !c.archived).map(toServiceMeta), list.filter((c) => c.archived).map(toServiceMeta))
+}
+
+/**
+ * D-1013 계약한 일 이름 → 내 업무 항목 열쇠 — 있으면 그것(내려 둔 것이면 되살림), 없으면 새로 만든다. 같은 이름을 두 번 만들지 않는다.
+ * 만든 뒤 화면 목록에도 올린다. 하나라도 못 만들면 오류 — 다시 누르면 만들어진 것은 그대로 쓰고 이어서 만든다.
+ */
+export async function ensureWorkItems(workspaceId: string | null, names: readonly string[]): Promise<Map<string, ServiceKey>> {
+  const out = new Map<string, ServiceKey>()
+  if (names.length === 0) return out
+  let list = await listCustomServices(workspaceId)
+  const live = (name: string) => list.find((c) => !c.archived && workNameKey(c.label) === workNameKey(name))
+  for (const name of names) {
+    const shown = SERVICES.find((s) => !isCustomServiceKey(s.key) && workNameKey(s.label) === workNameKey(name))
+    const has = live(name)
+    if (has || shown) {
+      out.set(name, has ? has.key : (shown as { key: ServiceKey }).key)
+      continue
+    }
+    const old = list.find((c) => c.archived && workNameKey(c.label) === workNameKey(name))
+    try {
+      const made = old ? await restoreCustomService(old) : await createCustomService(workspaceId, { label: workName(name) })
+      list = [...list.filter((c) => c.id !== made.id), made]
+      out.set(name, made.key)
+    } catch (cause) {
+      // 다른 기기 · 다른 탭에서 방금 같은 이름을 만들었으면 그것을 쓴다
+      list = await listCustomServices(workspaceId)
+      const now = live(name)
+      if (!now) throw cause
+      out.set(name, now.key)
+    }
+  }
+  if (catalogWorkspace === undefined || catalogWorkspace === workspaceId) putInCatalog(workspaceId, list)
+  return out
+}
 export function ensureCustomServiceCatalog(workspaceId: string | null): void {
   if (catalogWorkspace === workspaceId) return
   catalogWorkspace = workspaceId
+  loadedWorkspace = undefined
   clearBuiltinServiceUse()
   registerCustomServices([])
   void loadCustomServicesIntoCatalog(workspaceId).then(() => {

@@ -11,7 +11,7 @@
 
 import type { ClientOpsRecord, ServiceKey } from '../types/clientOps'
 import { isGrantBookmark } from '../types/clientOps'
-import { SERVICES, SERVICE_STATUS_LABEL } from '../content/clientOpsCatalog'
+import { SERVICE_STATUS_LABEL, serviceFullName } from '../content/clientOpsCatalog'
 import { allDocumentMetas } from './clientOpsDocuments'
 import { daysLeftFrom, documentStatus, documentsWithExpiry } from './clientOpsAlerts'
 import { localDateOf } from '../lib/appClock'
@@ -100,7 +100,7 @@ export function reportFrom(record: Pick<ClientOpsRecord, 'contract' | 'createdAt
   return dayOf(record.contract.signedAt) || dayOf(record.createdAt) || `${today.slice(0, 4)}-01-01`
 }
 
-const serviceLabel = (key: ServiceKey) => SERVICES.find((s) => s.key === key)?.label ?? String(key)
+const serviceLabel = (key: ServiceKey) => serviceFullName(key)
 
 /**
  * D-681 range — 고객 화면 경과 보고처럼 '최근 2주 · 지난 보고 이후' 같은 기간을 직접 줄 때(없으면 예전 그대로 period 로).

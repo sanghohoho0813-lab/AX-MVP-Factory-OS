@@ -11,6 +11,7 @@ import type {
   ServiceKey,
   ServiceStatus,
 } from '../types/clientOps'
+import { isCustomServiceKey } from '../types/clientOps'
 
 /* ------------------------------------------------------------------ */
 /* 표준 업무 6종                                                        */
@@ -155,6 +156,8 @@ export const SERVICE_KEYS: ServiceKey[] = SERVICES.map((s) => s.key)
 let builtinsHidden = false
 const usedBuiltins = new Set<ServiceKey>()
 let customMetas: ServiceMeta[] = []
+/** D-1013 내려 둔 항목 — 목록 · 고르기에는 안 나오고, 그 항목으로 일한 기록의 이름을 읽을 때만 쓴다 */
+let archivedMetas: ServiceMeta[] = []
 
 function rebuildServices(): void {
   const builtins = builtinsHidden ? BUILTIN_SERVICES.filter((s) => usedBuiltins.has(s.key)) : BUILTIN_SERVICES
@@ -164,8 +167,9 @@ function rebuildServices(): void {
 }
 
 /** 직접 만든 항목을 목록에 반영한다. 화면을 그리기 전에 한 번 불러 준다. */
-export function registerCustomServices(custom: ServiceMeta[]): void {
+export function registerCustomServices(custom: ServiceMeta[], archived: ServiceMeta[] = []): void {
   customMetas = custom
+  archivedMetas = archived
   rebuildServices()
 }
 
@@ -225,8 +229,30 @@ export function allServiceMetas(): ServiceMeta[] {
   return [...SERVICES, ...extra]
 }
 
+const knownMeta = (key: ServiceKey): ServiceMeta | undefined =>
+  SERVICES.find((s) => s.key === key) ?? BUILTIN_SERVICES.find((s) => s.key === key) ?? archivedMetas.find((s) => s.key === key)
+
 export function serviceMeta(key: ServiceKey): ServiceMeta {
-  return SERVICES.find((s) => s.key === key) ?? BUILTIN_SERVICES.find((s) => s.key === key) ?? SERVICES[0] ?? BUILTIN_SERVICES[0]
+  const known = knownMeta(key)
+  if (known) return known
+  // D-1013 이름을 모르는 직접 만든 항목(다른 기기에서 방금 만든 것 등)을 목록 맨 앞 업무의 이름 · 서류로 읽지 않는다
+  if (isCustomServiceKey(key)) return { key, label: '업무', shortLabel: '업무', description: '', requiredDocuments: [], recurring: false, order: 999, accent: 'neutral' }
+  return SERVICES[0] ?? BUILTIN_SERVICES[0]
+}
+
+/**
+ * D-1013 고객에게 가는 글(완료 안내 · 회신 부탁 · 보고서 · 수금 항목 이름)에 쓰는 업무 이름.
+ * 직접 만든 항목은 적은 이름 그대로 — 칩에 쓰는 짧은 이름은 앞 글자만 자른 것이라 고객 글에 '경영 컨 일을 마무리했습니다' 처럼 나갔다.
+ * 내려 둔 항목도 이름으로(예전에는 고객 보고서에 'custom_…' 열쇠가 그대로 나갔다). 모르면 ''.
+ */
+export function serviceCallName(key: ServiceKey): string {
+  const m = knownMeta(key)
+  return m ? (isCustomServiceKey(key) ? m.label : m.shortLabel) : ''
+}
+
+/** 업무의 온전한 이름 — 모르면 '업무' */
+export function serviceFullName(key: ServiceKey): string {
+  return knownMeta(key)?.label ?? '업무'
 }
 
 /* 업무 상태 표시 */

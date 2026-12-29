@@ -37,8 +37,8 @@ import { Modal } from '../../components/ui/Modal'
 import { SalesTabs } from '../../components/sales/SalesTabs'
 import { ScrollHintRow } from '../../components/ui/ScrollHintRow'
 import { LINK_BUTTON } from '../../components/sales/salesStyle'
-import { createClient, listClients, saveClient } from '../../services/clientOpsService'
-import { contractCloseDraft, withContractClose, type ContractCloseDraft } from '../../services/salesContract'
+import { createClient, editClient, listClients, saveClient } from '../../services/clientOpsService'
+import { contractCloseDraft, contractSavedText, withContractClose, type ContractCloseDraft } from '../../services/salesContract'
 import { findClientForCretop } from '../../services/salesCretop'
 import { ContractCloseSheet } from '../../components/sales/ContractCloseSheet'
 import { matchesClientSearch } from '../../services/clientOpsSearch'
@@ -398,13 +398,12 @@ function BoardContent({ workspaceId }: { workspaceId: string | null }) {
     setSearchParams((p) => { const n = new URLSearchParams(p); n.delete('close'); return n }, { replace: true })
   }, [closeParam, loading, records, today, setSearchParams])
   const saveClose = async (record: ClientOpsRecord, d: ContractCloseDraft): Promise<boolean> => {
-    const next = withContractClose(record, d)
-    setRecords((list) => list.map((r) => (r.id === next.id ? next : r)))
     try {
-      const saved = await saveClient(next)
-      setRecords((list) => list.map((r) => (r === next ? saved : r))) // D-125: 그 사이 더 새로 고친 것이 있으면 늦게 온 응답으로 덮지 않는다
-      showToast(`${record.companyName} — 계약 완료. 수금 항목 · 계약 정보를 넣었습니다. 업체 상세의 수금 탭에서 이어 갑니다.`)
-      void settleOfferFollow(workspaceId, record, next) // D-1011 열려 있던 '영업 제안 반응 확인' 은 끝난 일
+      // D-1013 그 순간 저장된 판에 얹는다 — 답을 못 받고 다시 눌렀을 때(실제로는 저장됨) 받을 돈이 두 벌 생기지 않게
+      const saved = await editClient(workspaceId, record.id, (fresh) => withContractClose(fresh, d))
+      setRecords((list) => list.map((r) => (r.id === saved.id ? saved : r)))
+      showToast(`${contractSavedText(record, saved, !!d.more)} 업체 상세에서 이어 갑니다.`)
+      void settleOfferFollow(workspaceId, record, saved) // D-1011 열려 있던 '영업 제안 반응 확인' 은 끝난 일
       return true
     } catch (cause) {
       showToast(cause instanceof Error ? `${cause.message} — 다시 눌러 주세요.` : '저장하지 못했습니다. 다시 눌러 주세요.')

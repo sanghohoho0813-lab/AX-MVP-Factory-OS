@@ -13,6 +13,7 @@
  */
 import type { JournalEntry } from '../types/bridge'
 import type { ClientOpsRecord } from '../types/clientOps'
+import { serviceStateOf } from '../types/clientOps'
 import { SERVICES, SERVICE_KEYS, SERVICE_STATUS_LABEL, isServiceStarted, isServiceTouched } from '../content/clientOpsCatalog'
 import { missingDocumentsFor } from './clientOpsAlerts'
 import { askedWhen, openRequests, requestProgress } from './docRequests'
@@ -77,7 +78,7 @@ export function pendingDocs(record: ClientOpsRecord, today: string): { asked: { 
     const labels = [...new Set(waiting.flatMap((p) => p.pending.map((x) => x.item.label)))]
     return { asked: { got: open.reduce((s, p) => s + p.got, 0), total: open.reduce((s, p) => s + p.total, 0), days: Math.max(...waiting.map((p) => p.waitingDays)), due: dueOfAll(waiting) }, labels }
   }
-  const labels = [...new Set(SERVICE_KEYS.filter((k) => isServiceStarted(record.services[k].status)).flatMap((k) => missingDocumentsFor(record, k, today).map((v) => v.label)))]
+  const labels = [...new Set(SERVICE_KEYS.filter((k) => isServiceStarted(serviceStateOf(record.services, k).status)).flatMap((k) => missingDocumentsFor(record, k, today).map((v) => v.label)))]
   return { asked: null, labels }
 }
 
@@ -110,7 +111,7 @@ function docsState(record: ClientOpsRecord, today: string): GoalState {
   const open = openRequests(record).map((r) => requestProgress(record, r, today))
   const waiting = open.filter((p) => !p.done)
   const reqLabels = [...new Set(waiting.flatMap((p) => p.pending.map((x) => x.item.label)))]
-  const svcLabels = [...new Set(SERVICE_KEYS.filter((k) => isServiceStarted(record.services[k].status)).flatMap((k) => missingDocumentsFor(record, k, today).map((v) => v.label)))]
+  const svcLabels = [...new Set(SERVICE_KEYS.filter((k) => isServiceStarted(serviceStateOf(record.services, k).status)).flatMap((k) => missingDocumentsFor(record, k, today).map((v) => v.label)))]
   const extra = svcLabels.filter((l) => !reqLabels.includes(l))
   const labels = [...reqLabels, ...extra]
   if (!labels.length) {
@@ -170,7 +171,7 @@ export function goalState(g: Goal, record: ClientOpsRecord, today: string): Goal
   const money = moneyState(record, today)
   if (!money.empty) parts.push(money)
   for (const s of SERVICES) {
-    const st = record.services[s.key]
+    const st = serviceStateOf(record.services, s.key)
     if (st && isServiceTouched(st) && st.status !== 'done' && st.status !== 'not_applicable' && st.status !== 'on_hold') parts.push(svcState(record, s.key, today))
   }
   const open = parts.filter((p) => !p.done)

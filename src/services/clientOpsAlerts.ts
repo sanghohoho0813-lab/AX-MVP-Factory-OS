@@ -22,7 +22,7 @@ import type {
   OpsAlert,
   ServiceKey,
 } from '../types/clientOps'
-import { isGrantBookmark } from '../types/clientOps'
+import { isCustomServiceKey, isGrantBookmark, serviceStateOf } from '../types/clientOps'
 import type { DocumentMeta } from '../content/clientOpsCatalog'
 import {
   DOC_EXPIRING_DAYS,
@@ -33,6 +33,7 @@ import {
   WAITING_TOO_LONG_DAYS,
   documentMeta,
   isServiceOpen,
+  isServiceTouched,
   serviceMeta,
 } from '../content/clientOpsCatalog'
 import { netAmountOf } from './feeMath'
@@ -191,10 +192,12 @@ export interface ClientOpsProgress {
 export function clientOpsProgress(record: ClientOpsRecord, today: string): ClientOpsProgress {
   // 보류와 해당 없음은 진척률 분모에서 뺀다.
   // 특허가 없는 회사에서 특허를 세면 영원히 100% 가 되지 않는다.
-  const applicable = SERVICES.filter(
-    (s) => record.services[s.key].status !== 'on_hold' && record.services[s.key].status !== 'not_applicable',
-  )
-  const servicesDone = applicable.filter((s) => record.services[s.key].status === 'done').length
+  // D-1013 직접 만든 항목은 손댄 업체에서만 센다 — 다른 업체와 계약하며 만든 일이 이 업체의 '남은 업무' 로 늘지 않게
+  const applicable = SERVICES.filter((s) => {
+    const st = serviceStateOf(record.services, s.key)
+    return st.status !== 'on_hold' && st.status !== 'not_applicable' && (!isCustomServiceKey(s.key) || isServiceTouched(st))
+  })
+  const servicesDone = applicable.filter((s) => serviceStateOf(record.services, s.key).status === 'done').length
   // 직접 만든 칸도 함께 센다 — 그 업체에 필요해서 만든 칸이다 (D-82)
   const documentMetas = allDocumentMetas(record)
   const documentsUsable = documentMetas.filter(
@@ -248,7 +251,7 @@ export function buildClientAlerts(record: ClientOpsRecord, today: string): OpsAl
   const name = record.companyName
 
   for (const meta of SERVICES) {
-    const state = record.services[meta.key]
+    const state = serviceStateOf(record.services, meta.key)
     if (!isServiceOpen(state.status)) continue
 
     // 1) 마감 초과 · 임박
@@ -333,7 +336,7 @@ export function buildClientAlerts(record: ClientOpsRecord, today: string): OpsAl
   // 5) 서류 유효기간 — D-148: 직접 만든 칸까지(같은 서류를 새로 받았으면 옛 칸은 뺌)
   for (const { meta, view } of documentsWithExpiry(record, today)) {
     const needed = SERVICES.filter(
-      (s) => s.requiredDocuments.includes(meta.key) && isServiceOpen(record.services[s.key].status),
+      (s) => s.requiredDocuments.includes(meta.key) && isServiceOpen(serviceStateOf(record.services, s.key).status),
     )
     if (view.expired) {
       push(out, {

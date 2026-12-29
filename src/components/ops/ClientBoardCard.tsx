@@ -18,7 +18,7 @@ import { useMoneyWords } from './useMoneyWords'
 import { createElement, useState } from 'react'
 import { ArrowRight, BellRing, ChevronDown, ChevronRight, FileUp, Inbox, Sparkles } from 'lucide-react'
 import { useFold } from '../ui/fold'
-import { CONTRACT_KIND_LABEL, CONTRACT_STAGE_LABEL, contractStageOf } from '../../types/clientOps'
+import { CONTRACT_KIND_LABEL, CONTRACT_STAGE_LABEL, contractStageOf, serviceStateOf } from '../../types/clientOps'
 import { salesStageLabelOf } from '../../services/salesPipeline'
 import { formatNumberOf } from '../../lib/format'
 import type { ClientOpsRecord, DocumentKey, ServiceKey, ServiceStatus } from '../../types/clientOps'
@@ -64,7 +64,7 @@ export function chipStateFor(
   /** D-520 이미 구한 요청함 칸(카드 한 장에서 한 번만) */
   pending?: Map<DocumentKey, { days: number; due: string }>,
 ): ChipState {
-  const st = record.services[key]
+  const st = serviceStateOf(record.services, key)
   const open = isServiceOpen(st.status)
   const left = st.dueDate ? daysLeftFrom(today, st.dueDate) : null
   const line = serviceLine(record, key, today, pending)

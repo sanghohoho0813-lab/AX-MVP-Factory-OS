@@ -17,7 +17,7 @@ import {
   FEE_KIND_LABEL,
   allServiceMetas,
   noteBuiltinServiceUse,
-  serviceMeta,
+  serviceCallName,
   normalizeServiceStatus,
 } from '../content/clientOpsCatalog'
 import {
@@ -1145,7 +1145,8 @@ export function withService(
   key: ServiceKey,
   patch: Partial<ServiceState>,
 ): ClientOpsRecord {
-  const prev = record.services[key]
+  // D-1013 방금 만든 업무 항목이라 이 기록에 아직 칸이 없으면 '시작 전' 에서 시작
+  const prev = record.services[key] ?? defaultService()
   const next: ServiceState = { ...prev, ...patch }
 
   // 상태 전환에 따른 시각 자동 기록
@@ -1334,7 +1335,7 @@ export function withNewFee(record: ClientOpsRecord, fee: Partial<FeeItem>): Clie
     kind,
     label:
       fee.label ??
-      (fee.serviceKey ? `${serviceMeta(fee.serviceKey).shortLabel} ${FEE_KIND_LABEL[kind]}` : FEE_KIND_LABEL[kind]),
+      (fee.serviceKey ? `${serviceCallName(fee.serviceKey) || '업무'} ${FEE_KIND_LABEL[kind]}` : FEE_KIND_LABEL[kind]),
     amount: fee.amount ?? null,
     agentFee: fee.agentFee ?? null,
     agentName: (fee.agentName ?? '').trim(),

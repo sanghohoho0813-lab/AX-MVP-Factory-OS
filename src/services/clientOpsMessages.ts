@@ -6,6 +6,7 @@
  */
 
 import type { ClientOpsRecord, DocumentKey, ServiceKey } from '../types/clientOps'
+import { isCustomServiceKey, serviceStateOf } from '../types/clientOps'
 import {
   DOCUMENTS,
   SERVICES,
@@ -13,6 +14,7 @@ import {
   documentMeta,
   isServiceOpen,
   isServiceStarted,
+  isServiceTouched,
   serviceMeta,
 } from '../content/clientOpsCatalog'
 import { documentStatus, documentsWithExpiry, dueText, daysLeftFrom } from './clientOpsAlerts'
@@ -52,7 +54,7 @@ export function collectMissingDocuments(
 ): MissingDocLine[] {
   // 대상 미지정 시: 실제로 착수한 업무(준비·진행·대기·접수)만 기준으로 한다.
   const targets =
-    serviceKeys ?? SERVICES.map((s) => s.key).filter((key) => isServiceStarted(record.services[key].status))
+    serviceKeys ?? SERVICES.map((s) => s.key).filter((key) => isServiceStarted(serviceStateOf(record.services, key).status))
 
   const byDoc = new Map<DocumentKey, MissingDocLine>()
   for (const key of targets) {
@@ -127,19 +129,24 @@ export function buildDocumentRequestMessage(
   ].join('\n')
 }
 
-/** 진행 상황 보고 문구 */
+/** 진행 상황 보고 문구 — 알릴 업무가 하나도 없으면 ''(빈 문구를 보내지 않게) */
 export function buildStatusReportMessage(record: ClientOpsRecord, today: string): string {
   const name = record.contactName ? `${record.contactName} 대표님` : '대표님'
-  const rows = SERVICES.filter((s) => record.services[s.key].status !== 'on_hold').map((s) => {
-    const st = record.services[s.key]
+  // D-1013 직접 만든 항목은 작업공간이 함께 쓰는 목록이다 — 이 업체에서 손대지 않은 것(다른 업체 일)을 고객 글에 '시작 전' 으로 넣지 않는다. '해당 없음' 도 알릴 일이 아니다
+  const rows = SERVICES.filter((s) => {
+    const st = serviceStateOf(record.services, s.key)
+    return st.status !== 'on_hold' && st.status !== 'not_applicable' && (!isCustomServiceKey(s.key) || isServiceTouched(st))
+  }).map((s) => {
+    const st = serviceStateOf(record.services, s.key)
     const due = st.dueDate ? ` (목표 ${st.dueDate}, ${dueText(daysLeftFrom(today, st.dueDate))})` : ''
     return `- ${s.label}: ${SERVICE_STATUS_LABEL[st.status]}${due}`
   })
 
   const nextSteps = SERVICES.filter(
-    (s) => isServiceOpen(record.services[s.key].status) && record.services[s.key].nextStep.trim() !== '',
-  ).map((s) => `- ${s.label}: ${record.services[s.key].nextStep}`)
+    (s) => isServiceOpen(serviceStateOf(record.services, s.key).status) && serviceStateOf(record.services, s.key).nextStep.trim() !== '',
+  ).map((s) => `- ${s.label}: ${serviceStateOf(record.services, s.key).nextStep}`)
 
+  if (rows.length === 0) return ''
   const out = [`안녕하세요, ${name}.`, ``, `${record.companyName} 진행 상황 공유드립니다.`, ``, ...rows]
   if (nextSteps.length > 0) out.push(``, `[다음 단계]`, ...nextSteps)
   out.push(``, `문의사항 있으시면 편하게 연락 주세요. 감사합니다.`)

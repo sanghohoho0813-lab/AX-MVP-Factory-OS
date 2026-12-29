@@ -6,7 +6,7 @@
  * 줄에는 회사 이름과 그 화면의 값만(사람 이름 · 전화 없음). 무거운 판정을 부르므로 runner 가 그때 import 한다.
  */
 import type { ClientOpsRecord, SalesStage } from '../../types/clientOps'
-import { SALES_STAGE_LABEL, SALES_STAGE_ORDER } from '../../types/clientOps'
+import { SALES_STAGE_LABEL, SALES_STAGE_ORDER, serviceStateOf } from '../../types/clientOps'
 import { SERVICES, SERVICE_STATUS_LABEL, isServiceTouched } from '../../content/clientOpsCatalog'
 import { clientOpsProgress, documentsWithExpiry, missingDocumentsFor } from '../clientOpsAlerts'
 import { allDocumentMetas } from '../clientOpsDocuments'
@@ -464,7 +464,7 @@ function docQueryResult(ask: ListAsk, live: readonly ClientOpsRecord[], today: s
       // 부탁했거나 시작한 업무에 필요한 서류가 있었고, 지금 남은 것이 없는 업체('서류 덜 받은 업체' 의 반대 — 같은 함수)
       rows = live.flatMap((r) => {
         const reqs = openRequests(r).map((x) => requestProgress(r, x, today))
-        const started = SERVICE_KEYS.filter((k) => isServiceStarted(r.services[k].status))
+        const started = SERVICE_KEYS.filter((k) => isServiceStarted(serviceStateOf(r.services, k).status))
         if (!reqs.length && !started.length) return []
         const left = reqs.reduce((n, p) => n + p.pending.length, 0) + started.reduce((n, k) => n + missingDocumentsFor(r, k, today).length, 0)
         const prog = clientOpsProgress(r, today)

@@ -11,6 +11,7 @@
 import { useState } from 'react'
 import { Check, Plus } from 'lucide-react'
 import type { ClientOpsRecord, FeeKind, ServiceKey, ServiceStatus } from '../../types/clientOps'
+import { serviceStateOf } from '../../types/clientOps'
 import {
   FEE_KIND_LABEL,
   FEE_KIND_ORDER,
@@ -57,7 +58,7 @@ export function ServiceStatusSheet({
   onClose: () => void
 }) {
   const meta = SERVICES.find((s) => s.key === serviceKey)
-  const state = record.services[serviceKey]
+  const state = serviceStateOf(record.services, serviceKey)
   if (!meta) return null
 
   const pick = (status: ServiceStatus) => {

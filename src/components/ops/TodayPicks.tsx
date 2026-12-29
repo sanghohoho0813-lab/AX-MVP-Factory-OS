@@ -19,7 +19,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Lightbulb } from 'lucide-react'
 import type { ClientOpsRecord } from '../../types/clientOps'
-import { SERVICES } from '../../content/clientOpsCatalog'
+import { serviceCallName } from '../../content/clientOpsCatalog'
 import type { ClientReco } from './useClientReco'
 import { HelpHeading } from '../ui/fold'
 import { improvedSinceGiven } from '../../services/diagnosisGiven'
@@ -50,7 +50,7 @@ function recentDone(c: ClientOpsRecord, today: string): { day: string; what: str
     .filter((x) => !!x.day && x.day <= today && (Date.parse(`${today}T00:00:00Z`) - Date.parse(`${x.day}T00:00:00Z`)) / 86_400_000 <= DONE_FRESH_DAYS)
     .sort((a, b) => b.day.localeCompare(a.day))
   if (!done.length) return undefined
-  const names = [...new Set(done.map((x) => SERVICES.find((m) => m.key === x.key)?.shortLabel ?? '').filter(Boolean))].slice(0, 2)
+  const names = [...new Set(done.map((x) => serviceCallName(x.key)).filter(Boolean))].slice(0, 2)
   return { day: done[0].day, what: names.join(' · ') }
 }
 

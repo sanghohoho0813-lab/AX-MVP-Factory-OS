@@ -721,7 +721,7 @@ check('funding: 14일 내 미접수만', fd.length === 1 && fd[0].programName ==
 /* ------------------------------------------------------------------ */
 {
   const custom = normalizeCustomService({ key: 'custom_iso1', label: 'ISO 인증', order: 100 })
-  check('custom: 짧은 이름은 라벨에서 만든다', custom.shortLabel === 'ISO 인')
+  check('custom: 짧은 이름은 라벨에서 만든다', custom.shortLabel === 'ISO 인증')
   const merged = mergeServices([custom])
   check('custom: 기본 6종 뒤에 붙는다', merged.length === BUILTIN_SERVICES.length + 1 && merged[merged.length - 1].key === 'custom_iso1')
   check('custom: 내린 항목은 빠진다', mergeServices([{ ...custom, archived: true }]).length === BUILTIN_SERVICES.length)

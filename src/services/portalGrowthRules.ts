@@ -17,7 +17,7 @@
  */
 import type { ClientOpsRecord, ServiceKey } from '../types/clientOps'
 import { isGrantBookmark } from '../types/clientOps'
-import { SERVICES, SERVICE_STATUS_LABEL } from '../content/clientOpsCatalog'
+import { SERVICE_STATUS_LABEL, serviceFullName } from '../content/clientOpsCatalog'
 import { buildClientReport, reportFrom, wonShort } from './clientReport'
 import { subsidyLeftText, type SubsidyBook } from './subsidyIncome'
 import { documentStatus, documentsWithExpiry } from './clientOpsAlerts'
@@ -186,7 +186,7 @@ export function draftPeriod(key: DraftPeriodKey, record: Pick<ClientOpsRecord, '
   return { from: reportFrom(record, key, today), to }
 }
 
-const serviceLabel = (key: ServiceKey) => SERVICES.find((s) => s.key === key)?.label ?? String(key)
+const serviceLabel = (key: ServiceKey) => serviceFullName(key)
 
 /** 부탁드릴 것은 5개까지(보완 먼저) · 다음 일정은 30일 안 4개까지 — 경과 보고는 짧아야 읽힌다 */
 export const ASK_MAX = 5

@@ -6,7 +6,7 @@
  */
 
 import type { ClientOpsRecord, ServiceKey } from '../types/clientOps'
-import { isGrantBookmark } from '../types/clientOps'
+import { isGrantBookmark, serviceStateOf } from '../types/clientOps'
 import {
   SERVICES,
   SERVICE_STATUS_LABEL,
@@ -89,7 +89,7 @@ export function buildClientSchedule(record: ClientOpsRecord, today: string): Sch
 
   // 업무 마감
   for (const meta of SERVICES) {
-    const st = record.services[meta.key]
+    const st = serviceStateOf(record.services, meta.key)
     if (!st.dueDate) continue
     const open = isServiceOpen(st.status)
     out.push({

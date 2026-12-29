@@ -23,7 +23,7 @@ import type {
   ServiceKey,
   ServiceStatus,
 } from '../../types/clientOps'
-import { CONTRACT_STAGE_LABEL, contractStageOf } from '../../types/clientOps'
+import { CONTRACT_STAGE_LABEL, contractStageOf, serviceStateOf } from '../../types/clientOps'
 import {
   SERVICE_STATUS_LABEL,
   isServiceOpen,
@@ -245,7 +245,7 @@ export function cellStateFor(
   today: string,
   dueSoonDays: number,
 ): CellState {
-  const state = record.services[key]
+  const state = serviceStateOf(record.services, key)
   const open = isServiceOpen(state.status)
   let daysLeft: number | null = null
   if (state.dueDate) {

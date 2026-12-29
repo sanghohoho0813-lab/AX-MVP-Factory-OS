@@ -32,7 +32,7 @@ import { salesStageOf, stageReached } from '../../services/salesPipeline'
 import { SALES_PATH_INFO } from '../../services/salesJourney'
 import { amountText, catalogWithPrices, cleanKinds, cleanPrices, feeSplit, feeSum, FEE_KIND_LABEL, kindOf, toProposalItem, withContractPrep, withProposal, type FeeKind } from '../../services/salesOffer'
 import { SALES_SIMPLE } from '../../config/salesSimple'
-import { contractCloseDraft, contractedNamesOf, withContractClose, type ContractCloseDraft } from '../../services/salesContract'
+import { contractCloseDraft, contractSavedText, contractedNamesOf, withContractClose, type ContractCloseDraft } from '../../services/salesContract'
 import { ContractCloseSheet } from '../../components/sales/ContractCloseSheet'
 import {
   CONTRACT_CHECKLIST,
@@ -594,7 +594,8 @@ function ProposalWork({
           draft={closing}
           onClose={() => setClosing(null)}
           onSubmit={async (d) => {
-            const ok = await onSave(withContractClose(record, d), `${record.companyName} — ${stage === 'contracted' ? '추가 계약' : '계약 완료'}. 수금 항목 · 계약 정보를 넣었습니다.`)
+            const next = withContractClose(record, d)
+            const ok = await onSave(next, contractSavedText(record, next, !!d.more))
             return ok !== false
           }}
         />

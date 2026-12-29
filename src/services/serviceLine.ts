@@ -11,6 +11,7 @@
  * 규칙 계산 — AI 아님. 기록 모양 그대로(DB 변경 없음).
  */
 import type { ClientOpsRecord, DocumentKey, ServiceKey, ServiceStatus } from '../types/clientOps'
+import { serviceStateOf } from '../types/clientOps'
 import { isServiceOpen, isServiceStarted, serviceMeta } from '../content/clientOpsCatalog'
 import { daysLeftFrom, missingDocumentsFor, type DocumentStatusView } from './clientOpsAlerts'
 import { askedWhen, pendingDocKeys } from './docRequests'
@@ -34,7 +35,7 @@ const md = (iso: string) => `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10
 
 /** pending = 이미 구한 요청함 칸(여러 업무를 그릴 때 한 번만 구하게) */
 export function serviceLine(record: ClientOpsRecord, key: ServiceKey, today: string, pending?: Map<DocumentKey, { days: number; due: string }>): ServiceLine {
-  const st = record.services[key]
+  const st = serviceStateOf(record.services, key)
   const meta = serviceMeta(key)
   const need = meta.requiredDocuments.length
   const missing = missingDocumentsFor(record, key, today)
