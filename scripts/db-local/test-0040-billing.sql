@@ -129,7 +129,7 @@ select qa.eq('S4 카드 저장 → 지금 결제 필요(무료 · 첫 결제 전
 select qa.eq('S5 결제 시작 → ok · 39000 · 주문 번호 모양 · 기간 = 지금 기간 끝 + 1달',
   (select concat_ws(' ', s->>'state', s->>'amount', ((s->>'orderId') ~ '^ax[0-9a-f]{16}-[0-9]{12}-f0-[0-9a-f]{6}$')::text,
      (abs(extract(epoch from (s->>'periodStart')::timestamptz - current_setting('qa.until1')::timestamptz)) < 2)::text,
-     ((s->>'periodEnd')::timestamptz = (s->>'periodStart')::timestamptz + interval '1 month')::text, s->>'billingKey')
+     ((s->>'periodEnd')::timestamptz = (((s->>'periodStart')::timestamptz at time zone 'Asia/Seoul') + interval '1 month') at time zone 'Asia/Seoul')::text, s->>'billingKey')
    from (select public.billing_server_begin('billing-test-secret-0123456789-abc', '24000000-0000-0000-0000-0000000000d1', 'first') s) x),
   'ok 39000 true true true bk_test_1');
 select qa.eq('S6 같은 결제 다시 시작(두 번 누름) → pending · 토스 안 부름', public.billing_server_begin('billing-test-secret-0123456789-abc', '24000000-0000-0000-0000-0000000000d1', 'first')->>'state', 'pending');
