@@ -693,21 +693,19 @@ try {
         return route({ request: () => r.request(), fetch: (o) => r.fetch(o), abort: (...x) => r.abort(...x), fulfill: () => r.abort() })
       })
       await T('contract-close-save').click()
-      await page.waitForTimeout(1500)
-      const lt = await toastText()
+      await T('contract-close').waitFor({ state: 'detached', timeout: 9000 }).catch(() => undefined)
+      await page.waitForTimeout(400)
+      const t2 = await toastText()
       const onServer = J('cw-after', "payload->'fees'")?.length
       const still = await T('contract-close').count()
       await shot('w20-lost')
-      await T('contract-close-save').click()
-      await page.waitForTimeout(1800)
       await ctx.unroute('**/rest/v1/operations_clients**')
-      const again = J('cw-after', "payload->'fees'")
-      check('계약뒤22 저장은 됐는데 답을 못 받음 → 창이 남고 다시 누르라고 · 다시 누르면 받을 돈은 한 벌 · 계약 금액도', lost === 1 && still === 1 && onServer === 4 && /다시 눌러/.test(lt) && !/Failed|TypeError/.test(lt) && again?.length === 4 && J('cw-after', "payload->'contract'->'cashAmount'") === 3750000 && (await T('contract-close').count()) === 0, { lost, still, onServer, lt, n: again?.length })
+      // D-1025 답만 한 번 못 받은 저장은 앱이 스스로 확인한다 — 다시 누르라고 하지 않는다
+      check('계약뒤22 저장은 됐는데 답을 못 받음 → 앱이 스스로 확인해 창이 닫힘 · 받을 돈은 한 벌 · 계약 금액도', lost === 1 && still === 0 && onServer === 4 && !/Failed|TypeError|저장하지 못/.test(t2) && J('cw-after', "payload->'contract'->'cashAmount'") === 3750000, { lost, still, onServer, t2 })
       const svc = J('cw-after', "payload->'services'")
       const extra = items().find((x) => x.l === '경영 자문')
       check('계약뒤23 [더하기] 를 안 누르고 적어만 둔 일도 업무로 시작', !!extra && svc?.[extra.k]?.status === 'in_progress', items())
-      const t2 = await toastText()
-      check('계약뒤24 다시 눌러 저장한 알림도 처음 계약은 계약 완료', /온누리산업\(주\) — 계약 완료\./.test(t2) && !/추가 계약/.test(t2), t2)
+      check('계약뒤24 확인해서 끝난 저장의 알림도 처음 계약은 계약 완료', /온누리산업\(주\) — 계약 완료\./.test(t2) && !/추가 계약/.test(t2), t2)
     }
     await ctx.close()
     // 390
