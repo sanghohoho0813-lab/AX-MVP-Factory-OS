@@ -92,8 +92,8 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   // D-496 매출 직접 적기 — 대표: "매출도 넣게 해 줘야 돼. 비용이랑 정기 결제만 넣게 돼 있네"
   await page.getByTestId('money-write').click()
   const choiceIds = await page.getByTestId('money-write-choices').locator('button').evaluateAll((els) => els.map((e) => `${e.dataset.testid}${e.dataset.current ? '*' : ''}`))
-  check('D-692 머리 단추는 [적기] 하나 → 판: 매출 적기 · 비용 적기 · 정기 결제 넣기 — 매출 탭에선 매출 적기가 맨 위(D-496 지금 탭 것 먼저)',
-    (await page.getByTestId('money-write').count()) === 1 && choiceIds.join('|') === 'income-open*|expense-open|sub-open|bank-open', choiceIds)
+  check('D-692 머리 단추는 [적기] 하나 → 판: 매출 적기 · 비용 적기 · 정기 결제 넣기 · 통장 내역 · 세금계산서 — 매출 탭에선 매출 적기가 맨 위(D-496 지금 탭 것 먼저)',
+    (await page.getByTestId('money-write').count()) === 1 && choiceIds.join('|') === 'income-open*|expense-open|sub-open|bank-open|invoice-choice', choiceIds)
   await page.getByTestId('income-open').click()
   await page.getByTestId('income-sheet').waitFor()
   await page.getByTestId('income-amount').fill('110만')
