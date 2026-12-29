@@ -630,6 +630,12 @@ export interface SalesInfo {
   source: string
   /** 소개한 사람 */
   referrer: string
+  /** D-1023 소개 주소로 들어온 신청 — 소개한 고객의 7자리 표시(lib/referTag). 이름은 볼 때마다 업체 기록에서 찾는다 */
+  referCode?: string
+  /** D-1023 신청한 분이 신청 화면에 직접 적은 '소개해 주신 분' — 소개한 사람 칸이 이 글 그대로일 때만(내가 고쳐 적으면 없어진다) */
+  referSaid?: string
+  /** D-1023 두 기록을 모았을 때 — 소개로 들어온 신청이 온 때 · 그 신청의 7자리(고맙다는 인사를 한 번만) */
+  referIn?: { at: string; lead: string }
   /** 관심사 (절세 · 가업승계 · 가지급금 …) */
   interests: string[]
   /** 대표의 고민 한 줄 */

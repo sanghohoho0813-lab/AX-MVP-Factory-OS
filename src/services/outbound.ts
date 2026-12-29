@@ -26,8 +26,9 @@ import { withActivity } from './clientOpsActivity'
 import { customerWho } from './customerWho'
 import { HELLO_NEXT_ACTION, leftWords, type LeftWords } from './leftWords'
 import { twinOf } from './clientTwin'
+import { referIndex, referredBy, thanksNotices, type ReferIndex } from './referral'
 
-export type NoticeKind = 'hello' | 'meet' | 'docs' | 'got' | 'fee' | 'done' | 'reply' | 'news'
+export type NoticeKind = 'hello' | 'meet' | 'docs' | 'got' | 'fee' | 'done' | 'reply' | 'news' | 'refer' | 'thanks'
 
 /** 종류를 사람 말로 — 보낼 안내 판의 작은 머리 글 · 오늘 대화창 답의 꼬리표(D-670) */
 export const NOTICE_KIND_WORD: Record<NoticeKind, string> = {
@@ -39,6 +40,8 @@ export const NOTICE_KIND_WORD: Record<NoticeKind, string> = {
   done: '완료 안내',
   reply: '회신 부탁',
   news: '한 일 알리기',
+  refer: '소개 부탁',
+  thanks: '감사 인사',
 }
 
 export interface OutboundNotice {
@@ -69,6 +72,10 @@ export interface OutboundNotice {
   said?: LeftWords | null
   /** D-1014 · D-1018 같은 분의 다른 기록(이미 있는 고객이 또 신청했을 수 있다) — 화면에만 */
   same?: { id: string; name: string } | null
+  /** D-1023 소개해 주신 분('정가람 대표님 (가람정밀)') — 화면에만 */
+  from?: string
+  /** D-1023 보내기 전에 사람이 볼 것(이름만 같은 소개한 분) — 화면에만 */
+  doubt?: string
   /** D-986 종류 이름을 따로 — 청구 안내('입금 안내' 종류 안의 한 갈래 · 고르는 말 · 표는 kind 그대로) */
   kindWord?: string
 }
@@ -525,15 +532,18 @@ function feeNotices(record: ClientOpsRecord, today: string, sender: string): Out
 /* 목록 · 보냈어요                                                        */
 /* ------------------------------------------------------------------ */
 
-/** 오늘 고객에게 보낼 안내 — 보관한 업체는 빼고 · 급한 것부터 */
-export function outboundNotices(clients: readonly ClientOpsRecord[], today: string, sender = ''): OutboundNotice[] {
+/** 오늘 고객에게 보낼 안내 — 보관한 업체는 빼고 · 급한 것부터. among = 같은 분 · 소개한 분을 찾아볼 전체 목록(업체 하나만 볼 때) */
+export function outboundNotices(clients: readonly ClientOpsRecord[], today: string, sender = '', among: readonly ClientOpsRecord[] = clients): OutboundNotice[] {
   const out: OutboundNotice[] = []
+  let index: ReferIndex | undefined
   for (const c of clients) {
     if (c.archivedAt) continue
     const hello = helloNotice(c, today, sender)
     if (hello) {
-      const twin = twinOf(c, clients)
-      out.push({ ...hello, same: twin ? { id: twin.id, name: twin.companyName || '(이름 없음)' } : null })
+      const twin = twinOf(c, among)
+      // D-1023 누구 소개로 온 분인지 보고 전화한다(화면에만 — 문구에는 넣지 않는다)
+      const by = referredBy(c, (index ??= referIndex(among)))
+      out.push({ ...hello, same: twin ? { id: twin.id, name: twin.companyName || '(이름 없음)' } : null, ...(by ? { from: by.label } : {}) })
     }
     const meet = meetNotice(c, today, sender)
     if (meet) out.push(meet)
@@ -548,6 +558,9 @@ export function outboundNotices(clients: readonly ClientOpsRecord[], today: stri
     const reply = got.length || docs.length ? null : replyNotice(c, today, sender)
     if (reply) out.push(reply)
   }
+  // D-1023 소개해 주신 분께 고맙다는 인사
+  const thanks = thanksNotices(among, today, sender)
+  out.push(...(among === clients ? thanks : thanks.filter((n) => clients.some((c) => c.id === n.clientId))))
   return out.sort((a, b) => a.rank - b.rank || a.companyName.localeCompare(b.companyName, 'ko'))
 }
 
@@ -649,7 +662,7 @@ export function normalizeNotices(value: unknown): { notices?: Record<string, str
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
   const out: Record<string, string> = {}
   for (const [k, v] of Object.entries(value as Record<string, unknown>).slice(-300)) {
-    if (!/^(meet|fee|hello|got|done|reply|news):[^\s]{1,120}$/.test(k) || typeof v !== 'string' || !DAY.test(v)) continue
+    if (!/^(meet|fee|hello|got|done|reply|news|refer|thanks):[^\s]{1,120}$/.test(k) || typeof v !== 'string' || !DAY.test(v)) continue
     out[k] = v
   }
   return Object.keys(out).length ? { notices: out } : {}

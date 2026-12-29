@@ -189,7 +189,7 @@ export async function runCommand(plan: CommandPlan, env: RunEnv): Promise<Comman
       else if (plan.ask.kind === 'text') {
         // D-773 보낼 문구 — 보낼 안내 판과 같은 글(그 업체 것만)
         const [{ clientTextResult }, { outboundNotices, NOTICE_KIND_WORD }] = await Promise.all([import('./clientCommand'), import('../outbound')])
-        result = clientTextResult(plan.ask, record, outboundNotices([record], env.today, env.sender ?? ''), NOTICE_KIND_WORD, env.today)
+        result = clientTextResult(plan.ask, record, outboundNotices([record], env.today, env.sender ?? '', env.records ?? [record]), NOTICE_KIND_WORD, env.today)
       } else {
         const { buildInsights, cardRecoChips } = await import('../clientInsights')
         const usable = env.usable ?? (() => true)

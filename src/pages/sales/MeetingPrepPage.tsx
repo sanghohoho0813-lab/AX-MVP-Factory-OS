@@ -84,7 +84,8 @@ import { useJudgedOffers } from '../../components/sales/useJudgedOffers'
 import { SALES_STAGE_LABEL, SALES_STAGE_ORDER, type ClientOpsRecord, type SalesStage } from '../../types/clientOps'
 import { josa, particle } from '../../lib/josa'
 import { SALES_SIMPLE } from '../../config/salesSimple'
-import { LeftWordsLine } from '../../components/sales/LeftWordsLine'
+import { FromLine, LeftWordsLine } from '../../components/sales/LeftWordsLine'
+import { referIndex, referredBy } from '../../services/referral'
 import { customerWho } from '../../services/customerWho'
 import { DirectPickPanel } from '../../components/sales/DirectPickPanel'
 import { HintTip } from '../../components/ui/fold'
@@ -947,6 +948,7 @@ function MeetingContent({ workspaceId }: { workspaceId: string | null }) {
                   {theme && <span className="t-sub text-slate-500">미팅 테마 · {theme.label}</span>}
                 </div>
                 {/* D-1014 신청하며 남긴 말 · 대표 고민 — 질문을 고르기 전에 먼저 읽는다 */}
+                {record.sales && <FromLine from={referredBy(record, referIndex(records))?.label} />}
                 <LeftWordsLine record={record} />
                 {/* D-508 이 업체 맞춤 추천 판정 그대로 만든 말하기 대본(미팅 순서 · 제안마다 '고객에게 이렇게 말하세요') */}
                 {customer ? (

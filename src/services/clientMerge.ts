@@ -381,6 +381,7 @@ const PATH_LABEL: Record<string, string> = {
   'sales.expectedFee': '예상 수임료',
   'sales.source': '어떻게 알게 됐나',
   'sales.referrer': '소개한 사람',
+  'sales.referCode': '소개한 분',
 }
 const FOLLOWERS: Record<string, readonly string[]> = { 'sales.stage': ['sales.history', 'sales.movedAt'] }
 

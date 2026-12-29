@@ -54,7 +54,9 @@ export const TEXT_KINDS: readonly [NoticeKind[], RegExp, string][] = [
   [['meet'], /약속|미팅|방문|상담\s*(?:일정|안내)|일정\s*안내/, '약속 안내'],
   [['docs', 'got'], /서류/, '서류'],
   [['fee'], /입금|잔금|계약금|성공\s*보수|수금|미수|청구|돈/, '입금 안내'],
-  [['hello'], /첫\s*인사|인사/, '첫 인사'],
+  [['thanks'], /감사\s*(?:인사|문자|문구|카톡|안내|메시지)/, '감사 인사'],
+  [['refer'], /소개\s*(?:를\s*)?(?:부탁|요청)/, '소개 부탁'],
+  [['hello'], /첫\s*인사|(?<!감사\s?)인사/, '첫 인사'],
   [['done'], /(?:완료|마무리)\s*(?:안내|문자|문구|알림)/, '완료 안내'],
   [['reply'], /회신\s*(?:부탁|요청|독촉|안내|문자|문구)/, '회신 부탁'],
 ]
@@ -316,6 +318,7 @@ export function clientInfoResult(ask: Extract<ClientAsk, { kind: 'info' }>, reco
       const d = daysInStage(record, new Date(`${today}T12:00:00`))
       rows.push({ label: '유입 경로', value: sales?.source || '적지 않았어요', strong: only })
       if (sales?.referrer) rows.push({ label: '소개한 사람', value: sales.referrer })
+      else if (sales?.referCode) rows.push({ label: '소개한 사람', value: '소개 주소로 신청한 분 — 업체 화면에서 봐요' })
       rows.push({ label: '관심 분야', value: sales?.interests.length ? sales.interests.join(' · ') : '적지 않았어요' })
       if (sales?.concern) rows.push({ label: '고민 · 망설임', value: sales.concern })
       rows.push({ label: '영업 단계', value: `${salesStageLabelOf(record)}${d !== null ? ` · ${d === 0 ? '오늘 옮김' : `${d}일째`}` : ''}` })

@@ -21,6 +21,7 @@ import { createJournalEntry, deleteJournalEntry, listJournal, readJournalEntry, 
 import { cameByLink, HELLO_NEXT_ACTION } from './leftWords'
 import { phoneDigits as digits } from './clientTwin'
 import { salesStageOf } from './salesPipeline'
+import { referCode } from '../lib/referTag'
 
 const nameOf = (r: Pick<ClientOpsRecord, 'companyName'>) => r.companyName.trim() || '(이름 없음)'
 
@@ -121,6 +122,10 @@ function gatherSales(keep: ClientOpsRecord, from: ClientOpsRecord): SalesInfo | 
     ...a,
     source: a.source || b.source,
     referrer: a.referrer || b.referrer,
+    // D-1023 소개 주소로 온 표시 — 남는 쪽에 소개한 사람이 적혀 있으면 그것이 먼저
+    ...(!a.referCode && !a.referrer && (b.referCode || b.referrer)
+      ? { ...(b.referCode ? { referCode: b.referCode } : {}), ...(b.referSaid ? { referSaid: b.referSaid } : {}), referIn: b.referIn ?? { at: from.createdAt, lead: referCode(from.id) } }
+      : {}),
     concern: pre ? a.concern.trim() || b.concern : a.concern,
     interests: [...new Set([...a.interests, ...b.interests])],
     expectedFee: a.expectedFee ?? b.expectedFee,

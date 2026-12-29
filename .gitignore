@@ -37,6 +37,7 @@ dist-ssr
 .monthnews-out
 .savesafe-out
 .savesafedb-out
+.refer-out
 .progress-out
 .persistence-out
 .onboarding-out

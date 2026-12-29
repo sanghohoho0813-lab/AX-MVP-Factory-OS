@@ -11,11 +11,13 @@
  */
 import { useEffect, useState, type ReactNode } from 'react'
 import { CheckCircle2 } from 'lucide-react'
+import { byFromQuery } from '../../lib/referTag'
 import {
   EMPTY_INTAKE_FORM,
   INTAKE_SOURCES,
   intakeErrorText,
   loadPublicIntakeForm,
+  messageMax,
   sourceFromQuery,
   submitPublicIntake,
   validateIntake,
@@ -36,7 +38,7 @@ function Shell({ children }: { children: ReactNode }) {
 
 export default function IntakeFormPage({ slug }: { slug: string }) {
   const [load, setLoad] = useState<PublicFormLoad | null>(null)
-  const [form, setForm] = useState<IntakeForm>(() => ({ ...EMPTY_INTAKE_FORM, source: typeof window !== 'undefined' ? sourceFromQuery(window.location.search) : '' }))
+  const [form, setForm] = useState<IntakeForm>(() => ({ ...EMPTY_INTAKE_FORM, source: typeof window !== 'undefined' ? sourceFromQuery(window.location.search) : '', by: typeof window !== 'undefined' ? byFromQuery(window.location.search) : '' }))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [done, setDone] = useState(false)
@@ -130,6 +132,11 @@ export default function IntakeFormPage({ slug }: { slug: string }) {
             {load.intro}
           </p>
         )}
+        {form.by && (
+          <p className="text-base font-semibold break-keep text-slate-800" data-testid="intake-referred">
+            소개받고 오셨네요. 반갑습니다.
+          </p>
+        )}
         <p className="text-base break-keep text-slate-700">이름과 연락처를 남겨 주시면 연락드려요. 1분이면 돼요.</p>
       </header>
       <form
@@ -165,31 +172,42 @@ export default function IntakeFormPage({ slug }: { slug: string }) {
           <span className="text-base font-semibold text-slate-800">
             궁금한 것 · 하고 싶은 말 <span className="font-normal text-slate-600">(안 적어도 돼요)</span>
           </span>
-          <textarea value={form.message} onChange={(e) => set('message', e.target.value)} rows={3} maxLength={500} className={`${inputCls} min-h-24 resize-y`} data-testid="intake-message" />
+          <textarea value={form.message} onChange={(e) => set('message', e.target.value)} rows={3} maxLength={messageMax(form)} className={`${inputCls} min-h-24 resize-y`} data-testid="intake-message" />
         </label>
-        <fieldset className="flex flex-col gap-1.5" data-testid="intake-sources">
-          <legend className="mb-1.5 text-base font-semibold text-slate-800">
-            어디서 보고 오셨어요? <span className="font-normal text-slate-600">(안 골라도 돼요)</span>
-          </legend>
-          <div className="flex flex-wrap gap-2">
-            {INTAKE_SOURCES.map((s) => {
-              const on = form.source === s
-              return (
-                <button
-                  key={s}
-                  type="button"
-                  aria-pressed={on}
-                  onClick={() => set('source', on ? '' : s)}
-                  className={`tap min-h-12 rounded-full border px-4 text-base font-semibold ${on ? 'border-brand-600 bg-brand-600 text-white' : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50'}`}
-                  data-testid="intake-source"
-                  data-source={s}
-                >
-                  {s}
-                </button>
-              )
-            })}
-          </div>
-        </fieldset>
+        {/* D-1023 소개 주소(?by=)로 왔으면 묻지 않는다 */}
+        {!form.by && (
+          <fieldset className="flex flex-col gap-1.5" data-testid="intake-sources">
+            <legend className="mb-1.5 text-base font-semibold text-slate-800">
+              어디서 보고 오셨어요? <span className="font-normal text-slate-600">(안 골라도 돼요)</span>
+            </legend>
+            <div className="flex flex-wrap gap-2">
+              {([...INTAKE_SOURCES, '소개'] as const).map((s) => {
+                const on = form.source === s
+                return (
+                  <button
+                    key={s}
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => set('source', on ? '' : s)}
+                    className={`tap min-h-12 rounded-full border px-4 text-base font-semibold ${on ? 'border-brand-600 bg-brand-600 text-white' : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50'}`}
+                    data-testid="intake-source"
+                    data-source={s}
+                  >
+                    {s}
+                  </button>
+                )
+              })}
+            </div>
+            {form.source === '소개' && (
+              <label className="mt-1 flex flex-col gap-1">
+                <span className="text-base font-semibold text-slate-800">
+                  소개해 주신 분 <span className="font-normal text-slate-600">(안 적어도 돼요)</span>
+                </span>
+                <input value={form.referrer} onChange={(e) => set('referrer', e.target.value)} maxLength={30} placeholder="예: ○○정밀 김 대표님" className={inputCls} data-testid="intake-referrer" />
+              </label>
+            )}
+          </fieldset>
+        )}
         {/* 사람 눈에 안 보이는 칸 — 로봇만 채운다(채우면 서버가 접수된 척만 한다) */}
         <div aria-hidden="true" style={{ position: 'absolute', left: '-10000px', top: 'auto', width: 1, height: 1, overflow: 'hidden' }}>
           <label>

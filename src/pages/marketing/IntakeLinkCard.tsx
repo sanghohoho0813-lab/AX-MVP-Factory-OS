@@ -9,7 +9,7 @@
  * 서버가 0027 전이거나 작업공간 주인이 아니면(대표가 팀장 화면을 볼 때 등) 아무것도 그리지 않는다.
  * 박스는 흰 바탕 + 얇은 회색 테두리 · 강조는 글자색(D-370). 마케팅 영역이라 15px 이상 · 쉬운 말(D-507).
  */
-import { useCallback, useContext, useEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowUp, Check, Copy, ExternalLink } from 'lucide-react'
 import { AuthContext } from '../../auth/authContext'
@@ -17,48 +17,18 @@ import { useCurrentUser } from '../../components/layout/useCurrentUser'
 import { saveBrand, useBrandProfile } from '../../services/brandProfile'
 import { copyText } from '../../services/grants/grantView'
 import {
-  INTAKE_CHANGED,
   defaultIntakeTitle,
   endingWithIntake,
   intakeErrorText,
   intakeLine,
   intakeUrl,
   koDay,
-  loadIntakeLink,
   offIntakeLink,
   rotateIntakeLink,
   saveIntakeLink,
   type IntakeState,
 } from '../../services/intakeLink'
-
-/** 이 작업공간의 링크 상태 — 바뀜 알림 · 창으로 돌아올 때 다시 읽는다 */
-export function useIntakeLink(workspaceId: string | null | undefined) {
-  const [state, setState] = useState<IntakeState | null>(null)
-  const alive = useRef(true)
-  const refresh = useCallback(async () => {
-    const r = await loadIntakeLink(workspaceId)
-    if (!alive.current) return
-    if (r.status === 'ready') setState(r.state)
-    else if (r.status === 'missing') setState(null)
-  }, [workspaceId])
-  useEffect(() => {
-    alive.current = true
-    setState(null)
-    void refresh()
-    const on = () => void refresh()
-    const onVis = () => {
-      if (document.visibilityState === 'visible') void refresh()
-    }
-    window.addEventListener(INTAKE_CHANGED, on)
-    document.addEventListener('visibilitychange', onVis)
-    return () => {
-      alive.current = false
-      window.removeEventListener(INTAKE_CHANGED, on)
-      document.removeEventListener('visibilitychange', onVis)
-    }
-  }, [refresh])
-  return { state, setState }
-}
+import { useIntakeLink } from './useIntakeLink'
 
 const btnPrimary = 'tap t-body inline-flex min-h-12 items-center gap-1.5 rounded-(--radius-control) bg-brand-600 px-4 font-bold text-white hover:bg-brand-700 disabled:opacity-60'
 const btnLine = 'tap t-body inline-flex min-h-11 items-center gap-1.5 rounded-(--radius-control) border border-slate-300 bg-white px-3.5 font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-60'

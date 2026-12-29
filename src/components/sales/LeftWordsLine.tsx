@@ -27,3 +27,13 @@ export function SaidLine({ said, max = 60, className = '' }: { said: LeftWords |
     </p>
   )
 }
+
+/** D-1023 누구 소개로 온 분인지 — '정가람 대표님 (가람정밀) 소개'. 화면에만(고객에게 보내는 글에는 넣지 않는다) */
+export function FromLine({ from, className = '' }: { from: string | null | undefined; className?: string }) {
+  if (!from) return null
+  return (
+    <p className={`t-sub min-w-0 [overflow-wrap:anywhere] break-keep text-slate-700 ${className}`} data-testid="referred-from">
+      <span className="font-semibold text-slate-600">소개</span> {from}
+    </p>
+  )
+}

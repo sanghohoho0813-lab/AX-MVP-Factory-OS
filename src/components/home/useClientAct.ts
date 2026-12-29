@@ -21,7 +21,8 @@ import { APPLY_ACTION, askBeforeWrite, type ActOutcome } from '../../services/co
 import type { DocTick, SentTick, DocDate } from '../../services/command/tickCommand'
 import { applyDocDate, docDateAskResult, docDateDoneResult, docDateNoneResult, docDateTargets, revertDocDate, applyDocTargets, DOC_ALL_ACTION, docAlreadyResult, docAskResult, docDoneResult, docNoneResult, docTargets, revertDocTargets, sentActionId, sentAskResult, sentChoices, sentDoneResult, sentNoneResult, sentPickResult, type DocTarget } from '../../services/command/tickRun'
 import { NOTICE_KIND_WORD, outboundNotices, type OutboundNotice } from '../../services/outbound'
-import type { ClientOpsRecord, DocumentKey } from '../../types/clientOps'
+import { referAskedNotice } from '../../services/referral'
+import { contractStageOf, type ClientOpsRecord, type DocumentKey } from '../../types/clientOps'
 import { useToast } from '../ui/toastContext'
 
 export interface ClientActState {
@@ -178,7 +179,7 @@ export function useClientAct(deps: {
   }
 
   /* ---------------- D-797 보냈어요 ---------------- */
-  const noticesOf = (record: ClientOpsRecord, today: string): OutboundNotice[] => outboundNotices([record], today, depsRef.current.sender?.() ?? '')
+  const noticesOf = (record: ClientOpsRecord, today: string): OutboundNotice[] => outboundNotices([record], today, depsRef.current.sender?.() ?? '', depsRef.current.records())
 
   const writeSent = async (q: string, cmd: SentTick, n: OutboundNotice) => {
     const today = todayLocalDate()
@@ -209,7 +210,9 @@ export function useClientAct(deps: {
     const q = raw.trim()
     const record = depsRef.current.records().find((r) => r.id === cmd.clientId)
     if (!record) return false
-    const choices = sentChoices(cmd, noticesOf(record, todayLocalDate()))
+    // D-1023 소개 부탁은 창에서 보낸 것이라 보낼 안내에 없다 — 말로 '부탁했어' 도 같은 자리에 적는다
+    const asked = cmd.kinds.includes('refer') && contractStageOf(record.status) !== 'pre' ? [referAskedNotice(record, todayLocalDate(), depsRef.current.sender?.() ?? '')] : []
+    const choices = sentChoices(cmd, [...noticesOf(record, todayLocalDate()), ...asked])
     if (!choices.length) {
       if (!cmd.sure) return false
       clearPending()

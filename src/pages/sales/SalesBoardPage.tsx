@@ -58,6 +58,7 @@ import {
 } from '../../services/salesPipeline'
 import { SALES_SOURCES, SALES_STALE_DAYS } from '../../content/salesCatalog'
 import { CONTENT_SOURCES } from '../../services/marketing/mkPath'
+import { referIndex, referredBy } from '../../services/referral'
 import { formatKrwCompact, krwTile } from '../../lib/format'
 import { todayLocalDate, localDateOf } from '../../lib/appClock'
 import {
@@ -107,7 +108,7 @@ function StageSelect({ record, onMove }: { record: ClientOpsRecord; onMove: (r: 
 }
 
 /** 보드 카드 한 장 — 이름 · 누구 · 어디서 왔나 · 예상 수임료 · 머문 날 · 다음 할 일 */
-function SalesCard({ record, today, grants, consultant = false, onOpen, onMove }: { record: ClientOpsRecord; today: string; grants?: ClientGrantSummary; consultant?: boolean; onOpen: () => void; onMove: (r: ClientOpsRecord, s: SalesStage) => void }) {
+function SalesCard({ record, today, from = '', grants, consultant = false, onOpen, onMove }: { record: ClientOpsRecord; today: string; /** D-1023 소개한 분 */ from?: string; grants?: ClientGrantSummary; consultant?: boolean; onOpen: () => void; onMove: (r: ClientOpsRecord, s: SalesStage) => void }) {
   const s = record.sales
   const stage = salesStageOf(record)
   const days = daysInStage(record)
@@ -132,7 +133,7 @@ function SalesCard({ record, today, grants, consultant = false, onOpen, onMove }
             <p className="t-meta truncate text-slate-500">
               {/* D-182: 컨설턴트 고객이면 보드에서도 보이게(대표 화면) */}
               {consultant && <span data-testid="sales-card-consultant" className="mr-1 rounded-full bg-slate-100 px-1.5 font-semibold text-slate-600">컨설턴트</span>}
-              {[who, s?.source, s?.referrer ? `소개 ${s.referrer}` : ''].filter(Boolean).join(' · ')}
+              {[who, s?.source, from ? `소개 ${from}` : ''].filter(Boolean).join(' · ')}
             </p>
           )}
           {s && s.interests.length > 0 && stageReached(record, 'm1done') && (
@@ -294,6 +295,8 @@ function BoardContent({ workspaceId }: { workspaceId: string | null }) {
   const [records, setRecords] = useState<ClientOpsRecord[]>([])
   // SYNC-6 업체 저장이 끝나면(합쳐 저장 · 같은 칸을 고른 뒤 포함) — 보드 카드도 그 판으로 바로
   useClientSaveNews(setRecords)
+  const refers = useMemo(() => referIndex(records), [records])
+  const fromOf = (r: ClientOpsRecord) => (r.sales ? (referredBy(r, refers)?.label ?? '') : '')
   const grantSums = useClientGrantSummaries(workspaceId, records, today)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -550,7 +553,7 @@ function BoardContent({ workspaceId }: { workspaceId: string | null }) {
           items={list}
           resetKey={stage}
           className={`grid gap-2 ${stage === 'hold' || stage === 'lost' ? 'sm:grid-cols-2 2xl:grid-cols-3' : ''}`}
-          render={(r) => <SalesCard key={r.id} record={r} today={today} grants={grantSums.get(r.id)} consultant={!pilot && clientTypeOf(r) === 'consultant'} onOpen={() => open(r)} onMove={(rec, s) => void move(rec, s)} />}
+          render={(r) => <SalesCard key={r.id} record={r} today={today} from={fromOf(r)} grants={grantSums.get(r.id)} consultant={!pilot && clientTypeOf(r) === 'consultant'} onOpen={() => open(r)} onMove={(rec, s) => void move(rec, s)} />}
         />
       )}
     </section>
@@ -823,7 +826,7 @@ function BoardContent({ workspaceId }: { workspaceId: string | null }) {
                   items={groups[picked]}
                   resetKey={picked}
                   className="grid gap-2 sm:grid-cols-2"
-                  render={(r) => <SalesCard key={r.id} record={r} today={today} grants={grantSums.get(r.id)} consultant={!pilot && clientTypeOf(r) === 'consultant'} onOpen={() => open(r)} onMove={(rec, s) => void move(rec, s)} />}
+                  render={(r) => <SalesCard key={r.id} record={r} today={today} from={fromOf(r)} grants={grantSums.get(r.id)} consultant={!pilot && clientTypeOf(r) === 'consultant'} onOpen={() => open(r)} onMove={(rec, s) => void move(rec, s)} />}
                 />
               )}
             </div>

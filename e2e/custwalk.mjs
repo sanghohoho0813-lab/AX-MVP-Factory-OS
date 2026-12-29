@@ -14,6 +14,7 @@
  *   [매달] 제안서 [매달] → 계약 → 달마다 받을 돈 → 여러 업체 한 번에 입금(D-1019 · CUSTWALK_ONLY=monthly 면 이것만)
  *   [통장] 은행 파일 → 받을 돈 입금 · 매출 · 비용 → 중간에 끊겨도 남은 것만 → 다시 넣어도 0(D-1020 · CUSTWALK_ONLY=bank 면 이것만)
  *   [한 일] 매달 받는 고객 → 오늘 'n월 한 일 알리기' → 글 → 보냈어요(D-1021 · CUSTWALK_ONLY=news 면 이것만)
+ *   [소개] 부탁 글 · 신청 주소 → 소개받은 분이 신청 → 누구 소개인지 → 감사 인사(D-1023 · CUSTWALK_ONLY=refer 면 이것만)
  *   [계약 뒤] 계약 완료 → 업무 시작 → 완료 → 잔금 → 청구 문구 → 보고 → 재계약(D-1013 · CUSTWALK_ONLY=after 면 이것만)
  *   [기록] <폴더>/custwalk.json · custwalk.md(말 → 돌아온 것) · 사진
  *
@@ -1524,6 +1525,90 @@ try {
     sql(`delete from public.ops_journal_entries where client_id='cw-n1'; delete from public.operations_clients where workspace_id='${CWS}' and id='cw-n1'; delete from public.module_data where workspace_id='${CWS}' and payload::text like '%취업규칙 초안 검토%'`)
   }
   if (ONLY === 'news') throw new Error('OFFER_ONLY')
+
+  // ============================== [소개] ==============================
+  if (ONLY === '' || ONLY === 'refer') {
+    const day = (n) => sql(`select to_char((now() at time zone 'Asia/Seoul')::date + ${n}, 'YYYY-MM-DD')`)
+    const rec = (id, q) => sql(`select ${q} from public.operations_clients where id='${id}'`)
+    const payload = { representativeName: '정가람', contactPhone: '010-5151-1111', contract: { signedAt: '2026-03-02' }, services: { venture: { status: 'done', dueDate: '', nextStep: '', note: '', startedAt: null, completedAt: `${day(-5)}T03:00:00.000Z`, waitingSince: null } }, care: { lastContactAt: day(0) }, notes: '수임료를 깎아 달라고 하심' }
+    sql(`insert into public.operations_clients (workspace_id, id, company_name, status, next_action, next_action_due_date, payload) values ('${CWS}', 'cw-r1', '가람정밀', 'active', '', null, '${JSON.stringify(payload).replace(/'/g, "''")}'::jsonb)`)
+    const { ctx, page } = await newPage({ width: 390, height: 844 })
+    await login(page, CUSTOMER)
+    page.setDefaultTimeout(8000)
+    const shot = async (n, p = page) => SHOTS && p.screenshot({ path: `${SHOTS}/${n}.png` }).catch(() => {})
+    const T = (id, p = page) => p.getByTestId(id)
+    const flat = async (l) => (await l.innerText().catch(() => '')).replace(/\s+/g, ' ')
+    const go = async (u, p = page) => { await p.goto(BASE + u, { waitUntil: 'networkidle' }); await p.waitForTimeout(500) }
+    const ready = () => page.locator('[data-testid=refer-sheet][data-ready="1"]').waitFor()
+    const openToday = async () => {
+      await go('/')
+      if (!(await T('care-refer').isVisible().catch(() => false))) await T('today-care').locator('button').first().click().catch(() => {})
+    }
+    // 1. 부탁 — 주소가 없으면 그 자리에서 만든다
+    await openToday()
+    const line = await flat(T('care-refer'))
+    await T('care-refer').click()
+    await ready()
+    const had = await T('refer-sheet').getAttribute('data-link')
+    if (await T('refer-make').count()) {
+      await T('refer-make').click()
+      await page.locator('[data-testid=refer-sheet][data-link="1"]').waitFor()
+    }
+    await page.waitForTimeout(400)
+    const ask = await T('refer-text-ask').inputValue()
+    const forward = await T('refer-text-forward').inputValue()
+    const url = forward.split('\n').at(-1)
+    await shot('r1-sheet')
+    check('소개1 구독 고객의 오늘 → 부탁 글 · 그 자리에서 만든 신청 주소가 전달할 글 끝에', line.includes('소개 부탁하기 좋은 곳 · 1곳') && /\/ask\/[0-9a-z]+\?by=[2-9a-z]{7}$/.test(url) && ask.includes('정가람 대표님'), { line, had, url })
+    check('소개2 글에 대표 회사 이름 · 내부 메모 · 소개하는 분 이름 0', !/미래AI랩|김상호|수임료|깎아/.test(ask + forward) && !/가람/.test(forward), forward)
+    await T('refer-sent').click()
+    await T('refer-sheet').waitFor({ state: 'detached' })
+    await page.waitForTimeout(1000)
+    check('소개3 [보냈어요] → 서버에 부탁한 날', rec('cw-r1', `payload->'notices'->>'refer:${day(0)}'`) === day(0), rec('cw-r1', "payload->'notices'"))
+    // 2. 소개받은 분이 그 주소로 신청(로그인 없음)
+    const guest = await newPage({ width: 390, height: 844 })
+    await go(new URL(url).pathname + new URL(url).search, guest.page)
+    const hello = await flat(guest.page.locator('main, body').first())
+    await T('intake-name', guest.page).fill('이새한')
+    await T('intake-company', guest.page).fill('새한테크')
+    await T('intake-phone', guest.page).fill('010-2222-3333')
+    await T('intake-message', guest.page).fill('직원 두 명 뽑으려고 해요')
+    await T('intake-consent', guest.page).check()
+    await shot('r2-ask', guest.page)
+    await T('intake-submit', guest.page).click()
+    await T('intake-done', guest.page).waitFor()
+    check('소개4 신청 화면 — 소개받고 오셨네요 · 누가 소개했는지는 보이지 않는다', hello.includes('소개받고 오셨네요') && !/가람|정가람/.test(hello), hello.slice(0, 300))
+    await guest.ctx.close()
+    const lead = sql(`select id from public.operations_clients where workspace_id='${CWS}' and company_name like '%새한테크%' limit 1`)
+    // 3. 들어온 신청 — 누구 소개인지
+    await go(`/ops/clients/${lead}`)
+    const from = await flat(T('referred-from').first())
+    const words = await flat(page.locator('main'))
+    await shot('r3-lead')
+    check('소개5 새 고객 화면 — 정가람 대표님 (가람정밀) 소개 · 남긴 말에는 표시가 보이지 않는다', from.includes('정가람 대표님 (가람정밀)') && words.includes('직원 두 명 뽑으려고 해요') && !/\(소개 [2-9a-z]{7}\)/.test(words), { from })
+    // 4. 고맙다는 인사
+    await go('/')
+    await T('today-notices-open').first().click()
+    const thanks = page.locator('[data-testid="notice-row"][data-kind="thanks"]').first()
+    await thanks.waitFor()
+    const hi = await flat(page.locator('[data-testid="notice-row"][data-kind="hello"]').first())
+    await shot('r4-thanks')
+    await thanks.getByRole('button', { name: '문구 보기' }).click().catch(() => {})
+    await page.waitForTimeout(300)
+    const said = await flat(thanks)
+    check('소개6 보낼 안내 — 첫 인사에 누구 소개인지 · 소개해 주신 분께 감사 인사(신청한 분 이야기 0)', hi.includes('정가람 대표님') && said.includes('가람정밀') && said.includes('소개해 주셔서 진심으로 감사합니다') && !/직원 두 명|이새한/.test(said), { hi, said })
+    await thanks.getByRole('button', { name: '보냈어요' }).click()
+    await page.waitForTimeout(1200)
+    check('소개7 감사 인사 [보냈어요] → 한 번만', new RegExp(`"thanks:${day(0)}@[2-9a-z]{7}"`).test(rec('cw-r1', "payload->'notices'")) && !(await page.locator('[data-testid="notice-row"][data-kind="thanks"]').count()), rec('cw-r1', "payload->'notices'"))
+    await openToday()
+    check('소개8 부탁한 뒤 · 막 소개해 준 뒤에는 오늘에 다시 뜨지 않는다', !(await T('care-refer').count()))
+    await go('/ops/clients/cw-r1?refer=1')
+    await ready()
+    check('소개9 가람정밀이 소개해 주신 곳 1', (await flat(T('refer-from'))).includes('소개해 주신 곳 1'), await flat(T('refer-sheet')))
+    await ctx.close()
+    sql(`delete from public.ops_journal_entries where client_id in ('cw-r1', '${lead}'); delete from public.operations_clients where workspace_id='${CWS}' and id in ('cw-r1', '${lead}')`)
+  }
+  if (ONLY === 'refer') throw new Error('OFFER_ONLY')
   // ============================== 1. 첫날 — 빈 계정으로 화면 한 바퀴 ==============================
   const phone = await newPage({ width: 390, height: 844 })
   const pc = await newPage({ width: 1440, height: 900 })

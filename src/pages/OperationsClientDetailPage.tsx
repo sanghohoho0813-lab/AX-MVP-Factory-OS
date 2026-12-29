@@ -5,7 +5,7 @@ import { useIsPilot } from '../auth/osAccess'
 import { useAiAssistAccess, useOwnerAiAccess } from '../auth/ownerAiAccess'
 import { useViewingPilot } from '../auth/osAccess'
 import { NextStepEditor } from '../components/ops/NextStepEditor'
-import { LeftWordsLine } from '../components/sales/LeftWordsLine'
+import { FromLine, LeftWordsLine } from '../components/sales/LeftWordsLine'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { LINK_BUTTON } from '../components/sales/salesStyle'
 import { ClientAssistButton } from '../components/ai/ClientAssistButton'
@@ -33,6 +33,7 @@ import {
   ShieldAlert,
   Trash2,
   Upload,
+  UserPlus,
   Users,
   Wrench,
   Presentation,
@@ -192,6 +193,8 @@ const ClientAiWork = lazy(() => import('../components/assistant/ClientAiWork').t
 import { ClientSalesCard } from '../components/sales/ClientSalesCard'
 import { useOfferSheet } from '../components/sales/useOfferSheet'
 import { useMonthNews, useMonthNewsDue } from '../components/ops/useMonthNews'
+import { useRefer, useReferDue } from '../components/ops/useRefer'
+import { referIndex, referredBy } from '../services/referral'
 import { SALES_SIMPLE } from '../config/salesSimple'
 import { isProspect, salesStageOf, withSalesStage } from '../services/salesPipeline'
 import { ContractCard } from '../components/ops/ContractCard'
@@ -534,7 +537,28 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
     )
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 들어온 그때 한 번만(주소 값은 바로 지운다)
   }, [newsParam, recordName])
-  const nowItems = useClientNow(record, today, upl.state?.files.length ?? 0, tab === 'docs', twins.length > 1 ? `${twins.length}곳` : twins.length ? twins[0].companyName || '이름 없음' : '', newsDue.clients.length ? newsDue.ym : '')
+  // D-1023 소개 — 부탁 글([더보기] · 지금 할 것 · ?refer=1) · 이 업체를 소개한 분
+  const everyone = useMemo(() => (record ? [record, ...peers.filter((p) => p.id !== record.id)] : []), [record, peers])
+  const refer = useRefer({ workspaceId, clients: everyone, onSaved: adoptSaved })
+  const { enabled: referEnabled, open: openRefer } = refer
+  const referDueAll = useReferDue(everyone, today)
+  const referDue = useMemo(() => referDueAll.filter((d) => d.client.id === record?.id), [referDueAll, record?.id])
+  const introducer = useMemo(() => (record?.sales ? referredBy(record, referIndex(everyone)) : null), [record, everyone])
+  const referParam = searchParams.get('refer') ?? ''
+  useEffect(() => {
+    if (!referParam || !recordName) return
+    if (latestRef.current) openRefer(latestRef.current)
+    setSearchParams(
+      (cur) => {
+        const next = new URLSearchParams(cur)
+        next.delete('refer')
+        return next
+      },
+      { replace: true },
+    )
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 들어온 그때 한 번만(주소 값은 바로 지운다)
+  }, [referParam, recordName])
+  const nowItems = useClientNow(record, today, upl.state?.files.length ?? 0, tab === 'docs', twins.length > 1 ? `${twins.length}곳` : twins.length ? twins[0].companyName || '이름 없음' : '', newsDue.clients.length ? newsDue.ym : '', everyone, referDue[0]?.moment.why ?? '')
   const [nowSheet, setNowSheet] = useState<'list' | 'notices' | 'renewal' | null>(null)
   const guideHostsNow = Boolean(flowPos.here) && flowPos.index >= 0
   const runNow = (what: NowKind | 'list') => {
@@ -546,6 +570,9 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
     } else if (what === 'news') {
       const now = latestRef.current ?? record
       if (now) openNews(now, newsDue.ym || undefined)
+    } else if (what === 'refer') {
+      const now = latestRef.current ?? record
+      if (now) openRefer(now)
     } else if (what === 'uploads') setUplView('inbox')
     else setTab('docs')
   }
@@ -1212,6 +1239,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
         sheet={nowSheet}
         items={nowItems}
         record={record}
+        among={everyone}
         today={today}
         workspaceId={workspaceId}
         onRun={runNow}
@@ -1368,6 +1396,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
             />
           </div>
           {/* D-1014 계약 전 — 상담 신청에 남긴 말(대표 고민)을 전화하기 전에 */}
+          {contractStageOf(record.status) === 'pre' && <FromLine from={introducer?.label} className="mt-2" />}
           <LeftWordsLine record={record} className="mt-2" />
         </div>
         {startedServices.length > 0 && (
@@ -1501,7 +1530,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
           </Suspense>
         )}
 
-        <ClientSalesCard record={record} onSave={(next) => void commit(next)} onContract={openClose} onOffer={offerEnabled ? () => openOffer(latestRef.current ?? record) : undefined} />
+        <ClientSalesCard record={record} introducer={introducer?.client ? introducer.label : ''} onSave={(next) => void commit(next)} onContract={openClose} onOffer={offerEnabled ? () => openOffer(latestRef.current ?? record) : undefined} />
 
         {/* D-124: 계약 전(잠재고객)이고 적힌 계약 정보도 없으면 빈 계약 카드를 띄우지 않는다 — 계약은 영업 카드의 '계약 완료' 에서 */}
         {(!isProspect(record) || hasContractInfo(record)) && (
@@ -1509,7 +1538,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
             <ContractCard record={record} today={today} hideTitle onSave={(next) => commit(withContract(record, next))} onPlan={() => setPlanOpen(true)} />
           </Fold>
         )}
-        {planOpen && <ContractPlanSheet record={record} today={today} onSave={commit} onClose={() => setPlanOpen(false)} />}
+        {planOpen && <ContractPlanSheet record={record} everyone={everyone} today={today} onSave={commit} onClose={() => setPlanOpen(false)} />}
 
         <Fold panel id="overview.history" title="해 드린 일" testId="fold-history" count={doneWorks(record).length} countTone="brand">
           <WorkHistoryCard record={record} hideTitle onOpen={(key) => setTab('work', key)} />
@@ -2558,6 +2587,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
       {appt.sheet}
       {offerSheet.sheet}
       {monthNews.sheet(newsDue)}
+      {refer.sheet(referDue)}
 
       {originalsOpen && <DocOriginalsSheet record={record} today={today} onClose={() => setOriginalsOpen(false)} />}
 
@@ -2673,6 +2703,22 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
                 >
                   <ListChecks aria-hidden="true" className="size-4" />
                   이번 달 한 일 알리기
+                </Button>
+              )}
+              {/* D-1023 부탁 글 + 그대로 전달할 글(내 상담 신청 주소) */}
+              {referEnabled && contractStageOf(record.status) !== 'pre' && (
+                <Button
+                  variant="ghost"
+                  className={MORE_ROW}
+                  data-testid="more-refer"
+                  data-guide="fn-refer"
+                  onClick={() => {
+                    setMoreOpen(false)
+                    openRefer(record)
+                  }}
+                >
+                  <UserPlus aria-hidden="true" className="size-4" />
+                  소개 부탁
                 </Button>
               )}
               {/* D-680 고객사 → 마케팅 — 이 업체를 고른 채로 스레드 쓰기의 사례 판이 열린다(이름을 가린 한 줄) */}

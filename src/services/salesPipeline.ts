@@ -5,6 +5,7 @@
  * 순환 참조를 피하려고 clientOpsService 를 읽지 않는다 — 타입과 활동 기록 도우미만 쓴다.
  */
 
+import { INTAKE_DEFAULT_SOURCE, isReferCode, readReferTag } from '../lib/referTag'
 import {
   SALES_FLOW_STAGES,
   SALES_STAGE_LABEL,
@@ -124,12 +125,22 @@ export function normalizeSales(v: unknown): SalesInfo | null {
   if (!stage) return null
   const fee = typeof s.expectedFee === 'number' && Number.isFinite(s.expectedFee) && s.expectedFee >= 0 ? s.expectedFee : null
   const history = normalizeHistory(s.history)
+  // D-1023 소개로 들어온 신청 — 남긴 말 맨 앞에 실려 온 표시를 떼어 따로 둔다. 서버가 적은 유입 경로('상담 링크') 그대로일 때 한 번만 —
+  //   떼고 나면 유입 경로가 '소개' 라 다시 떼지 않는다(신청한 분이 적은 '(소개: …)' · 내가 적은 고민이 잘리지 않게)
+  const refer = str(s.source).trim() === INTAKE_DEFAULT_SOURCE ? readReferTag(str(s.concern)) : { text: str(s.concern), referred: false, code: '', name: '' }
+  const referCode = refer.code || (isReferCode(s.referCode) ? s.referCode : '')
+  const referrer = str(s.referrer).trim() || refer.name
+  const referSaid = refer.name || str(s.referSaid).trim()
+  const cameIn = s.referIn && typeof s.referIn === 'object' ? (s.referIn as Record<string, unknown>) : null
   const out: SalesInfo = {
     stage,
-    source: str(s.source).trim(),
-    referrer: str(s.referrer).trim(),
+    source: refer.referred ? '소개' : str(s.source).trim(),
+    referrer,
+    ...(referCode ? { referCode } : {}),
+    ...(referSaid && referSaid === referrer ? { referSaid } : {}),
+    ...(cameIn && typeof cameIn.at === 'string' && isReferCode(cameIn.lead) ? { referIn: { at: cameIn.at, lead: cameIn.lead } } : {}),
     interests: Array.isArray(s.interests) ? [...new Set(s.interests.filter((x): x is string => typeof x === 'string' && x.trim() !== '').map((x) => x.trim()))] : [],
-    concern: str(s.concern),
+    concern: refer.text,
     expectedFee: fee,
     history,
     movedAt: str(s.movedAt) || history[history.length - 1]?.at || '',
@@ -348,7 +359,10 @@ export type SalesInfoPatch = Partial<Pick<SalesInfo, 'source' | 'referrer' | 'in
 /** 유입 경로 · 소개자 · 관심사 · 고민 · 예상 수임료 고치기 (영업 칸이 없으면 지금 단계로 만든다) */
 export function withSalesInfo(record: ClientOpsRecord, patch: SalesInfoPatch, at: string = new Date().toISOString()): ClientOpsRecord {
   const base = record.sales ?? emptySales(salesStageOf(record), at)
-  const merged = normalizeSales({ ...base, ...patch }) ?? base
+  // D-1023 소개한 사람을 직접 고쳐 적었으면 소개 주소로 온 표시보다 그 글이 맞다
+  // (소개한 사람을 다르게 적었거나 · 유입 경로를 소개가 아닌 것으로 바꿨을 때 — 잘못 전달된 주소로 온 분)
+  const retold = (patch.referrer !== undefined && patch.referrer.trim() !== '' && patch.referrer.trim() !== base.referrer) || (patch.source !== undefined && patch.source.trim() !== base.source && patch.source.trim() !== '소개')
+  const merged = normalizeSales({ ...base, ...patch, ...(retold ? { referCode: '' } : {}) }) ?? base
   const changed: string[] = []
   if (patch.source !== undefined && merged.source !== base.source) changed.push('유입 경로')
   if (patch.referrer !== undefined && merged.referrer !== base.referrer) changed.push('소개자')

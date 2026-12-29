@@ -19,7 +19,7 @@ import { BottomSheet } from '../ui/primitives'
 import { CallButton } from './opsControls'
 import { GatherSheet } from './GatherSheet'
 import { twinsOf } from '../../services/clientTwin'
-import { SaidLine } from '../sales/LeftWordsLine'
+import { FromLine, SaidLine } from '../sales/LeftWordsLine'
 import { useSenderLine } from '../layout/useCurrentUser'
 import { AuthContext } from '../../auth/authContext'
 import { useViewingPilot } from '../../auth/osAccess'
@@ -99,19 +99,22 @@ export function TodayNotices({
 /** D-667 판만 — 업체 화면 '지금 할 것' 알약이 연다(이 업체 것만 · 오늘 화면과 같은 판 · 같은 [보냈어요]) */
 export function NoticesSheet({
   clients,
+  among,
   today,
   workspaceId,
   onSaved,
   onClose,
 }: {
   clients: ClientOpsRecord[]
+  /** 업체 하나만 볼 때 — 소개한 분 · 같은 분을 찾아볼 전체 목록 */
+  among?: readonly ClientOpsRecord[]
   today: string
   workspaceId: string | null
   onSaved: (record: ClientOpsRecord) => void
   onClose: () => void
 }) {
   const sender = useSenderLine()
-  const items = useMemo(() => outboundNotices(clients, today, sender), [clients, today, sender])
+  const items = useMemo(() => outboundNotices(clients, today, sender, among), [clients, today, sender, among])
   return createPortal(<NoticeSheet items={items} today={today} workspaceId={workspaceId} clients={clients} onSaved={onSaved} onClose={onClose} />, document.body)
 }
 
@@ -212,6 +215,13 @@ function NoticeSheet({
                 {/* D-671 글 대신 전화로 — 첫 인사 · 약속 확인은 통화가 빠를 때가 많다(번호가 없으면 안 그림). 통화한 뒤에도 [보냈어요] 로 적는다 */}
                 <CallButton phone={n.phone} name={n.companyName} />
               </div>
+              {/* D-1023 누구 소개로 온 분인지 먼저 — 첫마디가 달라진다 */}
+              <FromLine from={n.from} />
+              {n.doubt && (
+                <p className="t-sub break-keep text-slate-700" data-testid="notice-doubt">
+                  {n.doubt}
+                </p>
+              )}
               {/* D-1014 무엇을 물었는지 보고 전화 · 인사한다 */}
               <SaidLine said={n.said} max={90} />
               {n.same && (

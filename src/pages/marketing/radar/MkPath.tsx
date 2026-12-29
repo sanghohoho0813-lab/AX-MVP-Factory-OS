@@ -20,7 +20,7 @@ import { LEAD_FROM_CONTENT_HREF, dailyMission, leadsThisMonth, mkPathNext, mkPat
 import { listClients } from '../../../services/clientOpsService'
 import { localDateOf, todayLocalDate } from '../../../lib/appClock'
 import { MARKETING_BASICS, readBasics } from '../../../content/marketingBasics'
-import { useIntakeLink } from '../IntakeLinkCard'
+import { useIntakeLink } from '../useIntakeLink'
 
 interface Post {
   status: string

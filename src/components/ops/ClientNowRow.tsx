@@ -11,7 +11,7 @@
  */
 import { useMemo } from 'react'
 import { createPortal } from 'react-dom'
-import { ChevronRight, ClipboardCheck, Inbox, ListChecks, MailQuestion, RefreshCcw, Send, Users, type LucideIcon } from 'lucide-react'
+import { ChevronRight, ClipboardCheck, Inbox, ListChecks, MailQuestion, RefreshCcw, Send, UserPlus, Users, type LucideIcon } from 'lucide-react'
 import type { ClientOpsRecord } from '../../types/clientOps'
 import { BottomSheet } from '../ui/primitives'
 import { NoticesSheet } from './TodayNotices'
@@ -20,7 +20,7 @@ import { careItemFor } from '../../services/clientCare'
 import { CareRow } from './CareRow'
 import { useSubsidyBooks } from './useSubsidyBook'
 
-const ICON: Record<NowKind, LucideIcon> = { uploads: Inbox, notices: Send, docreq: MailQuestion, renewal: RefreshCcw, twin: Users, news: ClipboardCheck }
+const ICON: Record<NowKind, LucideIcon> = { uploads: Inbox, notices: Send, docreq: MailQuestion, renewal: RefreshCcw, twin: Users, news: ClipboardCheck, refer: UserPlus }
 
 /** 알약 하나 — 하나뿐이면 그 일로 바로, 여럿이면 목록 판으로 */
 export function ClientNowPill({ items, onRun }: { items: NowItem[]; onRun: (what: NowKind | 'list') => void }) {
@@ -51,6 +51,7 @@ export function ClientNowSheets({
   sheet,
   items,
   record,
+  among,
   today,
   workspaceId,
   onRun,
@@ -60,6 +61,8 @@ export function ClientNowSheets({
   sheet: 'list' | 'notices' | 'renewal' | null
   items: NowItem[]
   record: ClientOpsRecord
+  /** 같은 분 · 소개한 분을 찾아볼 전체 목록 */
+  among?: readonly ClientOpsRecord[]
   today: string
   workspaceId: string | null
   onRun: (what: NowKind) => void
@@ -68,7 +71,7 @@ export function ClientNowSheets({
   onClose: () => void
 }) {
   const list = useMemo(() => [record], [record])
-  if (sheet === 'notices') return <NoticesSheet clients={list} today={today} workspaceId={workspaceId} onSaved={onSaved} onClose={onClose} />
+  if (sheet === 'notices') return <NoticesSheet clients={list} among={among} today={today} workspaceId={workspaceId} onSaved={onSaved} onClose={onClose} />
   if (sheet === 'renewal') return <RenewalSheet record={record} today={today} workspaceId={workspaceId} onSaved={onSaved} onClose={onClose} />
   if (sheet !== 'list') return null
   return createPortal(

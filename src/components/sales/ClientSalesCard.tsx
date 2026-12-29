@@ -41,6 +41,7 @@ export function ClientSalesCard({
   onSave,
   onContract,
   onOffer,
+  introducer = '',
 }: {
   record: ClientOpsRecord
   onSave: (next: ClientOpsRecord) => void
@@ -48,6 +49,8 @@ export function ClientSalesCard({
   onContract?: () => void
   /** D-1012 구독 계정 — 제안서 한 장 */
   onOffer?: () => void
+  /** D-1023 소개해 주신 우리 고객 — '정가람 대표님 (가람정밀)' */
+  introducer?: string
 }) {
   const stage = salesStageOf(record)
   const prospect = isProspect(record)
@@ -146,7 +149,7 @@ export function ClientSalesCard({
             {(draft.source === '소개' || draft.referrer !== '') && (
               <label className="block text-[0.875rem] text-slate-500">
                 소개한 사람
-                <input value={draft.referrer} onChange={(e) => set('referrer', e.target.value)} className={inputClass} />
+                <input value={draft.referrer} onChange={(e) => set('referrer', e.target.value)} placeholder={introducer} className={inputClass} />
               </label>
             )}
             <label className="block text-[0.875rem] text-slate-500">

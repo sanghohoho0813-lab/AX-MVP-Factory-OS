@@ -84,7 +84,8 @@ import { useApptResult } from '../components/ops/useApptResult'
 import { apptDue, minutesNow } from '../services/apptDue'
 import { isMeetingAppt } from '../services/apptKind'
 import { isFirstCall, leftWords } from '../services/leftWords'
-import { SaidLine } from '../components/sales/LeftWordsLine'
+import { FromLine, SaidLine } from '../components/sales/LeftWordsLine'
+import { referIndex, referredBy } from '../services/referral'
 import { isOpenEvent, listEvents, updateEvent } from '../services/customerBridgeService'
 import {
   buildDaySummary,
@@ -462,6 +463,13 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
   const prospectIds = useMemo(() => new Set(clients.filter(isProspect).map((c) => c.id)), [clients])
   /** D-1014 상담 신청하며 남긴 말 — 첫 통화 약속 줄 밑에(무엇을 물었는지 보고 전화하게) */
   const saidOf = useMemo(() => new Map(clients.filter((c) => isFirstCall(c.nextAction)).map((c) => [c.id, leftWords(c)])), [clients])
+  /** D-1023 누구 소개로 온 분인지 — 같은 첫 통화 줄에 */
+  const fromOf = useMemo(() => {
+    const first = clients.filter((c) => isFirstCall(c.nextAction) && (c.sales?.referCode || c.sales?.referrer))
+    if (!first.length) return new Map<string, string>()
+    const index = referIndex(clients)
+    return new Map(first.map((c) => [c.id, referredBy(c, index)?.label ?? '']))
+  }, [clients])
   /** 다음 약속 — 지난 것 · 오늘 · 내일 (D-120). 날짜 순 */
   const appointments = useMemo(
     () => schedule.filter((e) => e.kind === 'next' && e.daysLeft !== null && e.daysLeft <= 1).sort((a, b) => a.date.localeCompare(b.date)),
@@ -1147,6 +1155,7 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
                             {/* D-125: 약속 줄에서 바로 전화 */}
                             <CallButton phone={phoneOf(e.clientId)} name={e.clientName} />
                           </span>
+                          <FromLine from={fromOf.get(e.clientId)} className="basis-full" />
                           <SaidLine said={saidOf.get(e.clientId)} max={90} className="basis-full pb-1" />
                         </li>
                       )

@@ -145,6 +145,15 @@ export function agentRateOf(records: ClientOpsRecord[], agentName: string): numb
 }
 
 /**
+ * D-1023 계약 창 · 수금 계획의 영업자(수수료 받는 분) 칸에 미리 채울 이름 — 내가 적은 '소개한 사람'.
+ * 신청한 분이 신청 화면에 직접 적은 '소개해 주신 분' 은 고객이라 채우지 않는다(예전에 수수료를 준 이름이면 그대로).
+ */
+export function agentNameGuess(record: ClientOpsRecord, records: ClientOpsRecord[] = [record]): string {
+  const typed = (record.sales?.referrer ?? '').trim()
+  return typed && record.sales?.referSaid === typed && agentRateOf(records, typed) === null ? '' : typed
+}
+
+/**
  * D-1012 계약 중인 업체에 새로 만든 제안서 한 장이 있나 — 있으면 이번 계약은 새 계약이다
  * (저장하면 그 제안도 '계약 완료' 가 되어 두 번 눌러도 다시 새 계약이 되지 않는다).
  * 계약을 되돌려 '계약 전' 이 된 업체는 아니다 — 그때 넣은 받을 돈이 남아 있어 같은 줄을 또 넣으면 두 번 잡힌다. 상품표로 만든 제안(대표 · 팀장)은 예전 그대로.
@@ -176,7 +185,8 @@ export function contractCloseDraft(
       : s?.expectedFee && offered.length === 0
         ? [{ label: '계약금', amount: s.expectedFee }]
         : [{ label: '계약금', amount: null }]
-  const agentName = (s?.referrer ?? '').trim()
+  // D-1023 소개 주소 · 신청 화면에 적힌 '소개해 주신 분' 은 고객이다 — 영업자(수수료 받는 분)로 미리 채우지 않는다(예전에 수수료를 준 이름이면 그대로)
+  const agentName = agentNameGuess(record, opts.records)
   const monthly = s?.proposal?.monthly
   const kindFromPath = s?.path ? PATH_TO_KIND[s.path] : ''
   const kind: ContractKind | '' = record.contract.kind || kindFromPath || (monthly ? 'mixed' : '')

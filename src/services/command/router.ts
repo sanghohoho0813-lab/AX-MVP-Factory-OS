@@ -225,6 +225,9 @@ function newsAt(path: string, text: string, today: string): string {
   return back <= 2 ? path.replace('news=1', `news=${at(-back)}`) : path
 }
 
+/** '회사 소개 · 신제품 소개 · 서비스 소개' 의 소개는 고객을 소개받는 말이 아니다 */
+const REFER_BEFORE = ['회사', '업체', '자기', '제품', '상품', '서비스', '기업', '사업', '브랜드', '채널', '기술'].map((w) => `(?<!${w}\\s?)`).join('')
+
 /**
  * D-774 업체 화면의 깊은 길 — '○○ 말하기 대본 보여 줘' · '○○ 진단서 뽑아 줘' · '○○ 월간 보고 만들어 줘' · '○○ 사례로 스레드 글 써 줘'
  * 그 화면이 원래 받는 주소 값만 쓴다(새 길을 만들지 않는다). pro = 맞춤 추천(모듈 판정)에서 나오는 것 — 고객 계정에는 닫는다.
@@ -232,6 +235,8 @@ function newsAt(path: string, text: string, today: string): string {
 const CLIENT_DEEP: readonly { re: RegExp; path: (id: string) => string; label: string; pro?: boolean; /** 구독 고객 계정에서 대신 여는 곳 */ basic?: { path: (id: string) => string; label: string } }[] = [
   // D-1021 '○○ 12월 한 일 보낼 글 써 줘 · 한 일 알리기 열어 줘' — 고객에게 보낼 한 통(내가 보는 '한 일 정리해 줘' 는 예전대로 최근 기록 한 장)
   { re: new RegExp(`^(?!.*(?:오늘|어제|그저께|이번\\s*주|지난\\s*주|금주|주간)).*${DID}.{0,12}(?:알리|알려\\s*드|보내|보낼|보고|글|문구)`), path: newsPath, label: '이번 달 한 일 알리기' },
+  // D-1023 '○○ 소개 부탁 글 써 줘 · 소개 부탁해 줘' — 부탁 글 + 그대로 전달할 글('회사 소개 글 · 소개한 사람' 은 아니다)
+  { re: new RegExp(`${REFER_BEFORE}소개\\s*(?:(?:를|좀|해\\s*달라고|시켜\\s*달라고)?\\s*(?:부탁|요청)(?!\\s*(?:했|드렸|한|받))|(?:부탁\\s*)?(?:링크|주소))(?!.*(?:메일|발표|PPT|피피티))`), path: (id) => `/ops/clients/${id}?refer=1`, label: '소개 부탁' },
   { re: /사례.{0,8}(?:릴스|쇼츠|틱톡|짧은\s*영상)/, path: (id) => `/marketing/shorts?case=${id}`, label: '이 업체 사례로 짧은 영상 대본' },
   { re: /사례.{0,8}(?:스레드|글|콘텐츠)|사례로\s*(?:써|쓰)/, path: (id) => `/marketing/threads?case=${id}`, label: '이 업체 사례로 글 쓰기' },
   { re: /말하기\s*대본|미팅\s*대본|상담\s*대본|(?<!릴스\s?)(?<!쇼츠\s?)(?<!영상\s?)(?<!유튜브\s?)대본/, path: (id) => `/ops/clients/${id}?tab=smart&talk=1`, label: '말하기 대본', pro: true },

@@ -9,7 +9,7 @@ import { careItemFor } from '../../services/clientCare'
 import { monthWord } from '../../services/monthNews'
 import { useSenderLine } from '../layout/useCurrentUser'
 
-export type NowKind = 'uploads' | 'notices' | 'docreq' | 'renewal' | 'twin' | 'news'
+export type NowKind = 'uploads' | 'notices' | 'docreq' | 'renewal' | 'twin' | 'news' | 'refer'
 
 export interface NowItem {
   kind: NowKind
@@ -24,12 +24,12 @@ export interface NowItem {
 }
 
 /** 이 업체에 지금 걸린 것(급한 순서) */
-export function clientNowItems(record: ClientOpsRecord, today: string, sender: string, uploads: number, inDocs: boolean, twinName = '', newsYm = ''): NowItem[] {
+export function clientNowItems(record: ClientOpsRecord, today: string, sender: string, uploads: number, inDocs: boolean, twinName = '', newsYm = '', among: readonly ClientOpsRecord[] = [record], refer = ''): NowItem[] {
   const out: NowItem[] = []
   // D-1018 같은 분의 기록이 하나 더 — 적기 전에 모으는 것이 먼저다(두 곳에 나눠 적히지 않게)
   if (twinName) out.push({ kind: 'twin', short: '같은 분 기록', label: '같은 분의 기록', value: twinName, go: '하나로 모으기', danger: false })
   if (uploads > 0 && !inDocs) out.push({ kind: 'uploads', short: `받은 서류 ${uploads}`, label: '받은 서류', value: `${uploads}개`, go: '칸에 넣기', danger: false })
-  const notices = record.archivedAt ? 0 : outboundNotices([record], today, sender).length
+  const notices = record.archivedAt ? 0 : outboundNotices([record], today, sender, among).length
   if (notices > 0) out.push({ kind: 'notices', short: `보낼 안내 ${notices}`, label: '보낼 안내', value: `${notices}건`, go: '문구 보기', danger: false })
   const req = inDocs ? null : requestSummary(record, today)
   if (req) {
@@ -51,12 +51,14 @@ export function clientNowItems(record: ClientOpsRecord, today: string, sender: s
   }
   // D-1021 매달 받는 고객 — 25일부터 다음 달 10일까지 그 달에 한 일을 아직 안 알렸으면(부르는 쪽이 useMonthNewsDue 로 넘긴다)
   if (newsYm) out.push({ kind: 'news', short: '한 일 알리기', label: '한 일 알리기', value: monthWord(newsYm), go: '글 만들기', danger: false })
+  // D-1023 맡은 일을 잘 마친 지 2주 안 — 소개를 부탁하기 좋은 때
+  if (refer) out.push({ kind: 'refer', short: '소개 부탁', label: '소개 부탁', value: refer, go: '글 보기', danger: false })
   return out
 }
 
-export function useClientNow(record: ClientOpsRecord | null, today: string, uploads: number, inDocs: boolean, twinName = '', newsYm = ''): NowItem[] {
+export function useClientNow(record: ClientOpsRecord | null, today: string, uploads: number, inDocs: boolean, twinName = '', newsYm = '', among?: readonly ClientOpsRecord[], refer = ''): NowItem[] {
   const sender = useSenderLine()
-  return useMemo(() => (record ? clientNowItems(record, today, sender, uploads, inDocs, twinName, newsYm) : []), [record, today, sender, uploads, inDocs, twinName, newsYm])
+  return useMemo(() => (record ? clientNowItems(record, today, sender, uploads, inDocs, twinName, newsYm, among, refer) : []), [record, today, sender, uploads, inDocs, twinName, newsYm, among, refer])
 }
 
 /** D-672 이 업체에 '받았다고 알리기' 가 걸려 있나 — 올린 서류를 넣은 그 판에서 바로 잇는다 */

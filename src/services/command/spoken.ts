@@ -394,6 +394,8 @@ export function pleaseForms(text: string): string[] {
   const m = /^(.*?)(?:을|를|좀)?\s*부탁(?:해요?|합니다|드려요|드립니다|드릴게요|해\s*줘)$/.exec(t)
   const head = m?.[1]?.trim()
   if (!head || head.length < 2) return []
+  // D-1023 '○○ 소개 부탁해 줘' 는 '부탁' 이 할 일이다 — '소개해 줘'(그 업체를 알려 달라)로 바꿔 읽지 않는다
+  if (/소개$/.test(head)) return []
   const out = [`${head}해 줘${tail}`]
   if (!/말고|지\s*마|지\s*말|않/.test(head)) out.push(`${head} 알려 줘${tail}`, `${head} 보여 줘${tail}`)
   return out

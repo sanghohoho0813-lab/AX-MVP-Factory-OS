@@ -7,12 +7,13 @@
  */
 import { getDataModeConfig } from '../data/dataMode'
 import { getSupabaseClient } from '../lib/supabase/client'
+import { INTAKE_DEFAULT_SOURCE, NOT_TAG, referTag } from '../lib/referTag'
 
 /** 공개 화면 '어디서 보고 오셨어요?' — 서버가 받는 값(그 밖은 '상담 링크'). 영업 관리 유입 경로 목록 · 글 보고 온 곳 세기(D-574)와 같은 말 */
 export const INTAKE_SOURCES = ['스레드', '인스타', '유튜브', '블로그'] as const
 export type IntakeSource = (typeof INTAKE_SOURCES)[number]
 /** 경로를 안 고르면 서버가 적는 유입 경로 */
-export const INTAKE_DEFAULT_SOURCE = '상담 링크'
+export { INTAKE_DEFAULT_SOURCE }
 /** 링크로 들어온 잠재고객의 다음 할 일(서버가 적는 글 그대로) */
 export const INTAKE_NEXT_ACTION = '상담 신청 — 연락드리기'
 
@@ -111,13 +112,22 @@ export interface IntakeForm {
   phone: string
   email: string
   message: string
-  source: IntakeSource | ''
+  /** '소개' 는 서버가 받는 유입 경로 값이 아니다 — 하고 싶은 말 맨 앞 표시로 보낸다(lib/referTag) */
+  source: IntakeSource | '소개' | ''
+  /** D-1023 소개해 주신 분(적었으면) */
+  referrer: string
+  /** D-1023 소개 주소의 7자리(?by=) — 없으면 '' */
+  by: string
   consent: boolean
   /** 사람 눈에 안 보이는 칸 — 로봇이 채운다 */
   website: string
 }
 
-export const EMPTY_INTAKE_FORM: IntakeForm = { name: '', companyName: '', phone: '', email: '', message: '', source: '', consent: false, website: '' }
+export const EMPTY_INTAKE_FORM: IntakeForm = { name: '', companyName: '', phone: '', email: '', message: '', source: '', referrer: '', by: '', consent: false, website: '' }
+
+const introOf = (f: IntakeForm): string => referTag({ by: f.by, name: f.source === '소개' ? f.referrer : '', on: f.source === '소개' }) || (/^\(소개/.test(f.message.trim()) ? NOT_TAG : '')
+/** 하고 싶은 말 글자 수 — 서버는 표시까지 더해 500자에서 자른다 */
+export const messageMax = (f: IntakeForm): number => 500 - introOf(f).length
 
 /** 보내기 전 확인(서버와 같은 규칙) — 문제 있으면 사람 말로 한 줄, 없으면 '' */
 export function validateIntake(f: IntakeForm): string {
@@ -127,7 +137,7 @@ export function validateIntake(f: IntakeForm): string {
   if (!phone && !email) return '연락받을 휴대폰 번호(또는 이메일)를 적어 주세요.'
   if (phone && !/^[0-9+() -]{8,20}$/.test(phone)) return '휴대폰 번호는 숫자로 적어 주세요. 예: 010-1234-5678'
   if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return '이메일 모양이 맞지 않아요. 예: name@example.com'
-  if (f.message.length > 500) return '하고 싶은 말은 500자까지 적을 수 있어요.'
+  if (f.message.trim().length > messageMax(f)) return `하고 싶은 말은 ${messageMax(f)}자까지 적을 수 있어요.`
   if (!f.consent) return '연락을 위해 적은 내용을 보내는 데 동의해 주세요.'
   return ''
 }
@@ -238,8 +248,8 @@ export async function submitPublicIntake(slug: string, f: IntakeForm): Promise<'
       company_name: f.companyName.trim(),
       phone: f.phone.trim(),
       email: f.email.trim(),
-      message: f.message.trim(),
-      source: f.source,
+      message: `${introOf(f)}${f.message.trim()}`.trim(),
+      source: f.source === '소개' ? '' : f.source,
       consent: f.consent,
       website: f.website,
     },

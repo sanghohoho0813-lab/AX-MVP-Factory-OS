@@ -10,6 +10,7 @@ import type { ClientOpsRecord, FeeConditionKind, FeeKind } from '../../types/cli
 import { formatKrw, formatKrwCompact, wonOf } from '../../lib/format'
 import { AX_QUICK_AMOUNTS, PAY_METHOD_LABEL, planLines, recommendedMethod, whenText, withContractPlan, type PayMethod, type PlanLine, type When } from '../../services/contractPlan'
 import { moneyPlanOf } from '../../services/feeStatus'
+import { agentNameGuess } from '../../services/salesContract'
 import { addDaysLocal } from '../../services/clientOpsNextAction'
 import { BottomSheet } from '../ui/primitives'
 import { Button } from '../ui/Button'
@@ -139,11 +140,14 @@ const STEP = 't-section text-slate-900'
 
 export function ContractPlanSheet({
   record,
+  everyone,
   today,
   onSave,
   onClose,
 }: {
   record: ClientOpsRecord
+  /** 예전에 수수료를 준 영업자인지 볼 업체들(없으면 이 업체만) */
+  everyone?: ClientOpsRecord[]
   today: string
   onSave: (next: ClientOpsRecord) => void | boolean | Promise<boolean | void>
   onClose: () => void
@@ -161,7 +165,7 @@ export function ContractPlanSheet({
   const effRest: When = rest ?? (effMethod === 'after_funding' ? { kind: 'funding_executed' } : { kind: 'project_done' })
   const [lines, setLines] = useState<PlanLine[] | null>(null)
   const [agentOpen, setAgentOpen] = useState(false)
-  const [agentName, setAgentName] = useState(record.sales?.referrer ?? '')
+  const [agentName, setAgentName] = useState(() => agentNameGuess(record, everyone))
   const [agentRate, setAgentRate] = useState<number | null>(null)
   const [busy, setBusy] = useState(false)
   // D-650 고객 계정 — 대표님 상품(AX) 금액 · 영업자 수수료(영업자 정산 화면이 닫혀 있다 · D-562)를 보이지 않는다
