@@ -61,6 +61,7 @@ import { CONTENT_SOURCES } from '../../services/marketing/mkPath'
 import { referIndex, referredBy } from '../../services/referral'
 import { formatKrwCompact, krwTile } from '../../lib/format'
 import { todayLocalDate, localDateOf } from '../../lib/appClock'
+import { errorText } from '../../lib/errorText'
 import {
   SALES_FLOW_STAGES,
   SALES_STAGE_HINT,
@@ -459,7 +460,9 @@ function BoardContent({ workspaceId }: { workspaceId: string | null }) {
           { label: '되돌리기', onClick: () => void undo() },
         )
       } catch (cause) {
-        showToast(cause instanceof Error ? cause.message : '저장하지 못했습니다.')
+        // D-1025 저장이 안 됐으면 카드도 옮기기 전 칸으로 — 다시 읽기까지 실패하면 옮겨진 것처럼 남았다
+        setRecords((list) => list.map((r) => (r === next ? record : r)))
+        showToast(errorText(cause, '저장하지 못했어요 — 잠시 뒤 다시 옮겨 주세요'))
         void load()
       }
     },

@@ -108,10 +108,11 @@ export function FactInboxCard({ record, now, onCommit, preview = [] }: { record:
     setError('')
     const fixed = decisions.filter((d) => d.action === 'fix').length
     const rejected = decisions.filter((d) => d.action === 'reject').length
-    await onCommit(
+    const ok = await onCommit(
       withFactDecisions(record, decisions, now),
       `확인했습니다${fixed ? ` · 고친 것 ${fixed}건` : ''}${rejected ? ` · 뺀 것 ${rejected}건` : ''}.`,
     )
+    if (ok === false) return // D-1025 저장이 안 됐으면 고치던 칸을 그대로 둔다
     setFixing(false)
     setEdits({})
     setWrong({})
@@ -259,10 +260,11 @@ export function FactNumbersCard({ record, now, onCommit, hideTitle = false }: { 
       setError(def.kind === 'won' ? '금액을 읽지 못했습니다. 예: 12억 5,000만' : '다시 적어 주세요')
       return
     }
-    await onCommit(
+    const ok = await onCommit(
       withFactValue(record, key, v, { source: 'manual', status: estimated ? 'estimated' : 'entered', asOf: asOf.trim(), now }),
       v === '' ? `${josa(def.label, '을/를')} 비웠습니다.` : `${josa(def.label, '을/를')} 적었습니다.`,
     )
+    if (ok === false) return
     setEditing(null)
   }
   const confirmAll = async () => {

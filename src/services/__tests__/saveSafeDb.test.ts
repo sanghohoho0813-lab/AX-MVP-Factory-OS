@@ -3,7 +3,7 @@
  *  P 업체 기록(잇달아 누름 · 늦은 저장 · 되돌리기 · 서류) · M 모듈 기록 · C 상품표 · F 돈 · 할 일 · 업체 한 벌 · K 컨설팅 프로젝트
  */
 import { ctl, getSupabaseClient, tableOf } from './fakeSupabase'
-import { __forgetClientSnapshots, createClient, editClient, listClients, normalizeClientOps, saveClient, withDocument, withService } from '../clientOpsService'
+import { __forgetClientSnapshots, createClient, editClient, LateSavedError, listClients, normalizeClientOps, saveClient, withDocument, withNewFee, withService } from '../clientOpsService'
 import { mergeClientEdits, mergeRow, ontoNow, undoEdits, undoLeft } from '../clientMerge'
 import { salesStageOf, withSalesStage } from '../salesPipeline'
 import { withContractPrep } from '../salesOffer'
@@ -12,6 +12,10 @@ import { saveCatalogItem } from '../catalogPrices'
 import { listExpenses, saveExpense } from '../finance/financeStore'
 import { createJournalEntry } from '../journalService'
 import { getProject, overStored, saveProject } from '../consultingStudioService'
+import { __forgetUnsure, lostWaits } from '../insertOnce'
+import { publishUpdate, requestDocument } from '../customerBridgeService'
+import { saveThreadPost } from '../marketing/threads'
+import { alreadyIn, keptOnto, withoutFailed, type CommitTry } from '../commitUndo'
 import type { ClientNote, ClientOpsRecord, DocumentKey } from '../../types/clientOps'
 
 let passed = 0
@@ -27,6 +31,8 @@ function check(name: string, ok: boolean, detail?: unknown) {
 }
 type Obj = Record<string, unknown>
 const W = 'w1'
+// 아래 P ~ R 은 '끝내 답을 못 받은' 경우다 — 스스로 다시 보는 것(D-1025)은 맨 끝 S 에서 켠다
+lostWaits.ms = []
 const note = (id: string, text: string): ClientNote => ({ id, text, pinned: false, createdAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z' })
 const stored = (id: string): ClientOpsRecord => {
   const r = tableOf('operations_clients').get(id)!
@@ -142,11 +148,11 @@ const file = (fileName: string, storagePath: string) => ({ received: true, fileN
 /* F — 한 벌 */
 {
   const inp = { date: '2026-12-29', name: '커피', category: 'etc', amount: 5000, currency: 'KRW', payMethod: 'corp_card', memo: '', clientId: '' } as unknown as Parameters<typeof saveExpense>[1]
-  ctl.loseNext = 2
+  ctl.loseNext = 1
   const told = await saveExpense(W, inp).then(() => '', (e: { message?: string }) => String(e.message))
   await saveExpense(W, inp)
   check('F1 답을 못 받고 다시 누르면 한 줄', told.includes('fetch') && (await listExpenses(W)).length === 1)
-  ctl.loseNext = 2
+  ctl.loseNext = 1
   await saveExpense(W, { ...inp, name: '택시' }).catch(() => null)
   const taxi = (await listExpenses(W)).find((e) => e.name === '택시')!
   await saveExpense(W, { ...taxi, amount: 9000, memo: '고침' })
@@ -155,7 +161,7 @@ const file = (fileName: string, storagePath: string) => ({ received: true, fileN
   check('F2 목록에서 고친 돈을 같은 이름의 새 돈이 덮지 않는다', JSON.stringify(rides) === '[5000,9000]', rides)
 
   const todo = { entryType: 'follow_up', entryDate: '2026-12-29', content: '가 업체 전화', clientId: 'c1', dueDate: '2026-12-30' } as unknown as Parameters<typeof createJournalEntry>[2]
-  ctl.loseNext = 2
+  ctl.loseNext = 1
   await createJournalEntry(W, 'u1', todo).catch(() => null)
   const table = tableOf('ops_journal_entries')
   const row = [...table.values()][0]
@@ -163,11 +169,11 @@ const file = (fileName: string, storagePath: string) => ({ received: true, fileN
   const again = await createJournalEntry(W, 'u1', todo)
   check('F3 이미 끝낸 할 일을 새 할 일이라고 돌려주지 않는다', !again.completed && again.id !== row.id && table.size === 2, again)
 
-  ctl.loseNext = 2
+  ctl.loseNext = 1
   await createClient(W, { companyName: '한' }, (m) => ({ ...m, notes: '첫 번째' })).catch(() => null)
   const other = await createClient(W, { companyName: '한' }, (m) => ({ ...m, notes: '이름만 같은 다른 곳' }))
   check('F4 이름만 같은 다른 업체를 앞 업체라고 돌려주지 않는다', other.notes === '이름만 같은 다른 곳', other.notes)
-  ctl.loseNext = 2
+  ctl.loseNext = 1
   const make = () => createClient(W, { companyName: '두' }, (m) => ({ ...m, notes_list: [note(`n_${Math.random()}`, '옮긴 메모')] }))
   await make().catch(() => null)
   const two = await make()
@@ -461,6 +467,95 @@ for (const [label, last] of [['이어 적음', '첫 글 이어서'], ['다시 �
   await saveProject(last === '첫 글' ? mine : at(mine, 'S1', last), (t) => void told.push(...t))
   const d = (await getProject(W, id))!.stages
   check(`R13 프로젝트 — 휴대폰 글과 합친 저장의 답을 못 받은 뒤 ${label} → 휴대폰 글이 남는다`, first === '답 없음' && landed.S1.note === '첫 글' && landed.S2.note === '휴대폰에서 길게 적은 글' && d.S2.note === '휴대폰에서 길게 적은 글' && d.S1.note === last && told.length === 0, { first, landed: [landed.S1.note, landed.S2.note], S1: d.S1.note, S2: d.S2.note, told })
+}
+
+/* S — D-1025 저장은 됐는데 답만 못 받은 것을 저장 함수가 스스로 확인한다 · 화면은 저장 전으로 */
+const FEE = { kind: 'deposit' as const, label: '계약금', amount: 3_000_000, dueDate: '2026-12-31' }
+const fees = (id: string) => stored(id).fees.map((f) => f.amount)
+{
+  lostWaits.ms = [0]
+  const v0 = await fresh('에스')
+  ctl.loseNext = 1
+  const got = await saveClient(withNewFee(v0, FEE)).then((r) => r.fees.length, () => -1)
+  check('S1 업체 — 답만 못 받았으면 다시 보고 저장된 것으로(못 했다고 하지 않는다)', got === 1 && fees(v0.id).length === 1, { got, fees: fees(v0.id) })
+  ctl.failNext = 1
+  const two = await saveClient(withNewFee(stored(v0.id), { ...FEE, label: '중도금' })).then((r) => r.fees.length, () => -1)
+  check('S2 업체 — 닿지도 않았으면 한 번 더 보낸다(한 줄)', two === 2 && fees(v0.id).length === 2, { two })
+  await phone('operations_clients', v0.id, (p) => ({ ...p, contactPhone: '010-2222-2222' }))
+  const seen = (await listClients(W)).find((r) => r.id === v0.id)!
+  ctl.failNext = 1
+  const three = await saveClient({ ...seen, industry: '금속' }).then((r) => r.industry, () => '')
+  check('S3 업체 — 다시 보내도 다른 기기 고침은 그대로', three === '금속' && stored(v0.id).contactPhone === '010-2222-2222' && fees(v0.id).length === 2)
+}
+{
+  lostWaits.ms = []
+  const v0 = await fresh('다시 누름')
+  ctl.loseNext = 1
+  const first = await saveClient(withNewFee(v0, FEE)).then(() => '저장', () => '답 없음')
+  // 화면은 저장 전(v0)으로 되돌려 두었다 — 같은 금액으로 다시 [추가]
+  const again = await saveClient(withNewFee(v0, FEE)).then((r) => r.fees.length, (e: Error) => e.name)
+  check('S4 답을 못 받은 뒤 같은 것을 다시 눌러도 받을 돈은 한 줄 · 저장된 것으로 돌아온다', first === '답 없음' && again === 1 && fees(v0.id).length === 1, { again, fees: fees(v0.id) })
+}
+{
+  const v0 = await fresh('고쳐 다시 누름')
+  ctl.loseNext = 1
+  await saveClient(withNewFee(v0, FEE)).catch(() => undefined)
+  const err = await saveClient(withNewFee(v0, { ...FEE, amount: 5_000_000 })).then(() => null, (e: unknown) => e)
+  check('S5 금액을 고쳐 다시 누르면 — 넣지 않고 앞의 것이 저장돼 있다고 알려 준다', err instanceof LateSavedError && fees(v0.id).join() === '3000000', { fees: fees(v0.id) })
+  const next = await saveClient(withNewFee((await listClients(W)).find((r) => r.id === v0.id)!, { ...FEE, amount: 5_000_000 }))
+  check('S6 보고 나서 누르면 들어간다', next.fees.length === 2)
+}
+{
+  const v0 = await fresh('두 화면')
+  ctl.loseNext = 1
+  await saveClient(withNewFee(v0, FEE)).catch(() => undefined)
+  await listClients(W) // 다른 화면이 새 판을 읽었다
+  await saveClient(withNewFee(v0, FEE))
+  check('S7 그 사이 다른 화면이 새로 읽었어도 한 줄', fees(v0.id).length === 1, fees(v0.id))
+}
+{
+  lostWaits.ms = [0]
+  tableOf('module_data').clear()
+  ctl.loseNext = 1
+  const row = await saveRowChecked(W, 'employment', 'companies', { id: 'emp_co:s8', clientId: 's8', data: { fee: 5 } }).then((r) => r.data.fee, () => null)
+  check('S8 모듈 기록 — 답만 못 받았으면 저장된 것으로', row === 5 && tableOf('module_data').size === 1)
+  const post = { body: '첫 글', topic: '주제' } as unknown as Parameters<typeof saveThreadPost>[1]
+  lostWaits.ms = []
+  tableOf('module_data').clear()
+  ctl.loseNext = 1
+  const p1 = await saveThreadPost(W, post).then(() => '저장', () => '답 없음')
+  await saveThreadPost(W, post)
+  check('S9 스레드 글 — 답을 못 받고 다시 저장해도 한 편', p1 === '답 없음' && tableOf('module_data').size === 1, tableOf('module_data').size)
+  const news = { linkId: 'l1', category: 'progress' as const, title: '진행 소식', body: '접수했습니다', customerActionRequired: false }
+  ctl.loseNext = 1
+  await publishUpdate(W, news).catch(() => undefined)
+  await publishUpdate(W, news)
+  ctl.loseNext = 1
+  const ask = { linkId: 'l1', operationsClientId: 'c1', documentType: 'x', title: '사업자등록증', customerNote: '' }
+  await requestDocument(W, ask).catch(() => undefined)
+  await requestDocument(W, ask)
+  check('S10 고객 화면 — 답을 못 받고 다시 눌러도 소식 · 서류 요청은 하나씩', tableOf('portal_updates').size === 1 && tableOf('portal_documents').size === 1, [tableOf('portal_updates').size, tableOf('portal_documents').size])
+  __forgetUnsure()
+}
+{
+  const v0 = await fresh('화면')
+  const typed = { ...v0, industry: '제조' }
+  const pressed = withNewFee(typed, FEE)
+  const more = { ...pressed, businessItem: '간판' }
+  const tries: CommitTry[] = [
+    { before: v0, after: typed, typed: true },
+    { before: typed, after: pressed, typed: false },
+    { before: pressed, after: more, typed: true },
+  ]
+  const off = withoutFailed(more, tries, true)
+  check('S11 끊겼을 때 — 단추로 넣은 돈은 걷어 내고 적던 글은 남긴다', off.kept && off.record.fees.length === 0 && off.record.industry === '제조' && off.record.businessItem === '간판')
+  const no = withoutFailed(more, tries, false)
+  check('S12 거절됐을 때 — 저장 전 그대로', !no.kept && no.record === v0)
+  const phoneSide = normalizeClientOps({ ...v0, contactPhone: '010-3', industry: '제조' })
+  const kept = keptOnto(v0, off.record, phoneSide)
+  check('S13 연결되면 — 새로 읽은 것 위에 적던 글만 얹는다', kept.left && kept.record.contactPhone === '010-3' && kept.record.businessItem === '간판' && kept.record.fees.length === 0)
+  const landed = normalizeClientOps(pressed)
+  check('S14 답만 못 받았던 것인지 안다', alreadyIn(tries[1], landed) && !alreadyIn(tries[1], v0))
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)

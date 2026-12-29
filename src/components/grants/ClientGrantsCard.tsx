@@ -33,7 +33,7 @@ export function ClientGrantsCard({
   today: string
   onFill: () => void
   /** D-156: '도전해 볼 만함' 체크를 업체 기록에 저장 */
-  onCommit?: (next: ClientOpsRecord, message: string) => Promise<void>
+  onCommit?: (next: ClientOpsRecord, message: string) => Promise<boolean>
 }) {
   const [busy, setBusy] = useState(false)
   const navigate = useNavigate()

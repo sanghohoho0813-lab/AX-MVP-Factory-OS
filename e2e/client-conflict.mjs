@@ -119,8 +119,12 @@ async function browserPart(ID) {
   const json = (body, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) })
   /** 느린 저장 흉내 — 0 이면 그대로 */
   let slowPatch = 0
+  /** D-1025 인터넷 끊김 흉내 — 'off' 서버에 닿지도 않음 · 'lost' 저장은 닿고 답만 못 받음(그 뒤로도 끊김) */
+  let net = ''
+  let lostHits = 0
   const route = async (r) => {
     const req = r.request()
+    if (net === 'off' && req.url().includes('/rest/v1/')) return r.abort('internetdisconnected')
     const url = new URL(req.url())
     const p = decodeURIComponent(url.pathname)
     const headers = req.headers()
@@ -141,6 +145,11 @@ async function browserPart(ID) {
       if (!whoOf(fwd['authorization'])) delete fwd['authorization']
       if (slowPatch > 0 && req.method() === 'PATCH' && p.endsWith('/operations_clients')) await new Promise((ok) => setTimeout(ok, slowPatch))
       const res = await r.fetch({ url: `http://127.0.0.1:${PGRST_PORT}${p.slice('/rest/v1'.length)}${url.search}`, headers: fwd })
+      if (net === 'lost' && req.method() === 'PATCH' && p.endsWith('/operations_clients')) {
+        lostHits += 1
+        net = 'off'
+        return r.abort('connectionreset')
+      }
       return r.fulfill({ status: res.status(), headers: { ...res.headers(), 'access-control-allow-origin': '*' }, body: await res.text() })
     }
     return r.fulfill(json([]))
@@ -156,10 +165,14 @@ async function browserPart(ID) {
     await page.getByLabel('이메일').fill(OWNER.email)
     await page.getByLabel('비밀번호').fill('owner-pass')
     await page.getByRole('button', { name: /^로그인/ }).click()
-    await page.waitForURL((x) => !x.pathname.startsWith('/login'), { timeout: 15000 }).catch(() => {})
+    await page.waitForURL((x) => !x.pathname.startsWith('/login'), { timeout: 30000 }).catch(async () => console.log('로그인 뒤:', page.url(), (await page.innerText('body').catch(() => '')).slice(0, 400)))
     await page.goto(`${BASE}/ops/clients/${ID}?tab=overview`, { waitUntil: 'networkidle' })
     await page.waitForTimeout(800)
     const toggle = page.getByRole('button', { name: /업체 정보 수정/ }).first()
+    if (!(await toggle.isVisible().catch(() => false))) {
+      await page.screenshot({ path: '/tmp/claude-0/clientconflict-open.png' }).catch(() => {})
+      console.log('화면:', page.url(), (await page.innerText('body').catch(() => '')).slice(0, 300), errors)
+    }
     if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click()
     const phone = page.getByLabel('담당자 휴대폰')
     const contact = page.getByLabel('담당자 이름')
@@ -247,6 +260,84 @@ async function browserPart(ID) {
       check('U8 저장이 도는 사이 약속 결과를 남겨도 — 마지막에 친 번호 남음 · 약속 비움 · 화면 칸도 같은 번호', e8.contactPhone === '010-8181-9292' && e8.nextAction === '' && (await tel.inputValue()) === '010-8181-9292', { p: e8.contactPhone, na: e8.nextAction, shown: await tel.inputValue() })
     }
 
+    // N D-1025 인터넷이 끊긴 채 누른 것 — 저장된 척하지 않는다 · 다시 눌러도 받을 돈은 한 줄 · 적던 글은 남는다
+    {
+      const feesOf = () => JSON.parse(sql(`select coalesce(payload->'fees','[]') from public.operations_clients where id = '${ID}'`)).map((f) => f.amount)
+      const n0 = feesOf().length
+      await page.goto(`${BASE}/ops/clients/${ID}?tab=fees`, { waitUntil: 'networkidle' })
+      const lines = page.getByTestId('fee-line')
+      const seen0 = await lines.count()
+      const openAdd = async () => {
+        if (!(await page.getByTestId('fee-add').isVisible().catch(() => false))) await page.getByTestId('fee-add-open').click()
+      }
+      await openAdd()
+      const amount = page.locator('#fee-new-amount')
+      await amount.fill('3300000')
+      net = 'off'
+      await page.getByTestId('fee-add').getByRole('button', { name: '추가', exact: true }).click()
+      await page.getByText('저장 전으로 되돌렸어요').first().waitFor({ timeout: 15000 }).catch(() => {})
+      const told = await page.getByText('저장 전으로 되돌렸어요').first().isVisible().catch(() => false)
+      const shown = await lines.count()
+      const kept = await amount.inputValue().catch(() => '')
+      await page.screenshot({ path: '/tmp/claude-0/clientconflict-offline.png' }).catch(() => {})
+      check('N1 끊긴 채 받을 돈 [추가] → 못 했다고 알림 · 화면에 그 줄 없음(예전: 저장된 것처럼 남음) · 적은 금액은 칸에 그대로 · DB 그대로', told && shown === seen0 && kept.replace(/\D/g, '') === '3300000' && feesOf().length === n0, { told, shown, seen0, kept })
+      net = ''
+      await page.waitForTimeout(500)
+      await page.getByTestId('fee-add').getByRole('button', { name: '추가', exact: true }).click()
+      await page.waitForFunction((n) => document.querySelectorAll('[data-testid="fee-line"]').length > n, seen0, { timeout: 15000 }).catch(() => {})
+      check('N2 연결된 뒤 다시 [추가] → 한 줄만', feesOf().filter((a) => a === 3300000).length === 1 && (await lines.count()) === seen0 + 1, { db: feesOf() })
+
+      // 답만 한 번 못 받고 바로 이어짐 — 화면은 못 했다고 하지 않고 그 줄을 보여 준다
+      await page.getByText('저장 전으로 되돌렸어요').first().waitFor({ state: 'detached', timeout: 15000 }).catch(() => {})
+      await openAdd()
+      await amount.fill('5500000')
+      net = 'lost'
+      await page.getByTestId('fee-add').getByRole('button', { name: '추가', exact: true }).click()
+      for (let i = 0; i < 40 && lostHits < 1; i += 1) await page.waitForTimeout(50)
+      net = ''
+      await page.waitForFunction((n) => document.querySelectorAll('[data-testid="fee-line"]').length > n, seen0 + 1, { timeout: 15000 }).catch(() => {})
+      const blip = await page.getByText('저장 전으로 되돌렸어요').first().isVisible().catch(() => false)
+      check('N2b 저장은 됐는데 답만 한 번 못 받음 → 못 했다고 하지 않고 그 줄이 보임 · 한 줄', lostHits === 1 && !blip && (await lines.count()) === seen0 + 2 && feesOf().filter((a) => a === 5500000).length === 1, { lostHits, blip, n: await lines.count(), db: feesOf(), text: (await lines.allInnerTexts()).map((t) => t.slice(0, 60)) })
+
+      // 저장은 닿고 답만 못 받음 — 그 뒤로도 끊김. 다시 연결되면 저절로 저장된 것을 보여 준다
+      lostHits = 0
+      await openAdd()
+      await amount.fill('4400000')
+      net = 'lost'
+      await page.getByTestId('fee-add').getByRole('button', { name: '추가', exact: true }).click()
+      for (let i = 0; i < 100 && lostHits < 1; i += 1) await page.waitForTimeout(50)
+      await page.waitForFunction(() => /저장 전으로 되돌렸어요/.test(document.body.innerText), null, { timeout: 15000 }).catch(() => {})
+      const inDb = feesOf().filter((a) => a === 4400000).length
+      const hidden = await lines.count()
+      net = ''
+      await page.getByText('조금 전에 누른 것이 저장돼 있었어요').first().waitFor({ timeout: 15000 }).catch(() => {})
+      const toldLate = await page.getByText('조금 전에 누른 것이 저장돼 있었어요').first().isVisible().catch(() => false)
+      check('N3 저장은 됐는데 답만 못 받음 → 다시 이어지면 "저장돼 있었어요" 알림 · 그 줄이 저절로 보임 · 한 줄', lostHits === 1 && inDb === 1 && hidden === seen0 + 2 && toldLate && (await lines.count()) === seen0 + 3 && feesOf().filter((a) => a === 4400000).length === 1, { lostHits, inDb, hidden, toldLate, n: await lines.count() })
+
+      // 칸에 바로 적는 글 — 끊겨도 남고, 이어지면 저절로 저장
+      await page.goto(`${BASE}/ops/clients/${ID}?tab=overview`, { waitUntil: 'networkidle' })
+      const more = page.getByRole('button', { name: /업체 정보 수정/ }).first()
+      if ((await more.getAttribute('aria-expanded')) !== 'true') await more.click()
+      const tel2 = page.getByLabel('담당자 휴대폰')
+      await tel2.waitFor()
+      const before = dbOf(ID).phone
+      net = 'off'
+      await tel2.fill('010-6767-6767')
+      await page.getByTestId('unsaved-bar').waitFor({ timeout: 15000 }).catch(() => {})
+      const bar = await page.getByTestId('unsaved-bar').isVisible().catch(() => false)
+      const still = await tel2.inputValue()
+      const dbThen = dbOf(ID).phone
+      await page.getByTestId('unsaved-bar').scrollIntoViewIfNeeded().catch(() => {})
+      await page.screenshot({ path: '/tmp/claude-0/clientconflict-unsaved.png' }).catch(() => {})
+      const other = await fresh(A, ID)
+      await A.saveClient({ ...other, industry: '끊긴 사이 다른 기기' })
+      net = ''
+      for (let i = 0; i < 40 && dbOf(ID).phone !== '010-6767-6767'; i += 1) await page.waitForTimeout(500)
+      await page.getByTestId('unsaved-bar').waitFor({ state: 'detached', timeout: 8000 }).catch(() => {})
+      const end = dbOf(ID)
+      check('N4 끊긴 채 적은 번호 → "아직 저장 전" 띠 · 칸에 그대로 · 이어지면 저절로 저장 · 그 사이 다른 기기 고침도 남음 · 띠 사라짐', bar && still === '010-6767-6767' && dbThen === before && end.phone === '010-6767-6767' && end.industry === '끊긴 사이 다른 기기' && !(await page.getByTestId('unsaved-bar').isVisible().catch(() => false)), { bar, still, dbThen, end })
+    }
+
     // L SYNC-6 영업 보드 — 같은 칸(영업 단계) 고르기 → 카드가 고른 칸으로 바로(만든 업체는 계약 고객이라 잠재고객으로 돌려 둔다)
     const a3b = await fresh(A, ID)
     await A.saveClient({ ...a3b, status: 'waiting' })
@@ -277,6 +368,14 @@ async function browserPart(ID) {
     const dbEnd = sql(`select payload->'sales'->>'stage' from public.operations_clients where id = '${ID}'`)
     check('L2 [내가 고친 것으로 저장] → 새로 고치지 않아도 보드 카드가 고른 칸(1차 미팅 완료) · DB 같은 값(예전: 먼저 저장된 칸에 남아 보임)', colEnd === 'm1done' && dbEnd === 'm1done', { colEnd, dbEnd })
     await page.screenshot({ path: '/tmp/claude-0/clientconflict-board-after.png' }).catch(() => {})
+    // N5 D-1025 끊긴 채 카드를 옮기면 — 옮기기 전 칸으로 돌아온다
+    net = 'off'
+    await board.getByLabel('충돌시험 정밀(새 이름) 영업 단계').selectOption('m2')
+    await page.waitForFunction(() => !!document.querySelector('[data-testid="sales-board"] section[data-sales-col="m2"] select'), null, { timeout: 3000 }).catch(() => {})
+    await page.waitForFunction(() => !!document.querySelector('[data-testid="sales-board"] section[data-sales-col="m1done"] select'), null, { timeout: 15000 }).catch(() => {})
+    const colOff = await colOf()
+    net = ''
+    check('N5 끊긴 채 영업 카드를 옮기면 못 했다고 하고 옮기기 전 칸으로(예전: 옮겨진 것처럼 남음)', colOff === 'm1done' && sql(`select payload->'sales'->>'stage' from public.operations_clients where id = '${ID}'`) === 'm1done', { colOff })
     check('U6 화면 JS 오류 0', errors.length === 0, errors)
   } finally {
     await browser.close()

@@ -26,6 +26,8 @@ export interface TodoCommandCardProps {
   today: string
   /** 넣은 줄 수(0 이면 아직) */
   savedCount: number
+  /** D-1025 앞서 일부만 들어갔다 — 지금 줄들은 아직 못 넣은 줄 */
+  part?: boolean
   busy: boolean
   clientName: (id: string) => string
   onChange: (items: CmdItem[]) => void
@@ -54,9 +56,9 @@ const remindWord = (live: readonly CmdItem[]): string => {
 /** 글 맨 앞 시각('오후 3시 42분 …') */
 const TIMED = /^(?:(?:오전|오후|아침|저녁|낮|밤|새벽)\s)?\d{1,2}시/
 
-export function TodoCommandCard({ q, hideQ, items, today, savedCount, busy, clientName, onChange, onSave, onCancel, onUndo, onOpenCalendar, canAppt, onAppt, moved = {} }: TodoCommandCardProps) {
+export function TodoCommandCard({ q, hideQ, items, today, savedCount, part = false, busy, clientName, onChange, onSave, onCancel, onUndo, onOpenCalendar, canAppt, onAppt, moved = {} }: TodoCommandCardProps) {
   const movedCount = Object.keys(moved).length
-  const saved = savedCount > 0 || movedCount > 0
+  const saved = (savedCount > 0 && !part) || movedCount > 0
   const live = items.filter((it) => it.content.trim())
   const summary = todoCommandSummary(live, today)
   const patch = (key: string, p: Partial<CmdItem>) => onChange(items.map((it) => (it.key === key ? { ...it, ...p } : it)))
@@ -72,7 +74,7 @@ export function TodoCommandCard({ q, hideQ, items, today, savedCount, busy, clie
           {/* 한 줄로 흐르게(좁은 폭에서 제목 · 요약이 따로 두 줄로 갈라지지 않게) */}
           <p className="t-body font-semibold break-keep text-slate-900" data-testid="home-ask-cmd-head">
             {saved ? <Check aria-hidden="true" className="mr-1 inline size-4 align-[-0.15em] text-success-700" /> : null}
-            {saved ? (savedCount === 0 ? '다음 약속으로 적었어요' : `할 일 ${savedCount}개를 넣었어요`) : `할 일 ${live.length}개로 넣을게요`}
+            {saved ? (savedCount === 0 ? '다음 약속으로 적었어요' : `할 일 ${savedCount}개를 넣었어요`) : part ? `${savedCount}개는 넣었고 ${live.length}개가 남았어요` : `할 일 ${live.length}개로 넣을게요`}
             {summary ? <span className="t-sub ml-1.5 font-normal whitespace-nowrap text-slate-500">· {summary}</span> : null}
             {!saved && live.length > 1 && lines > live.length ? <span className="t-sub ml-1.5 font-normal whitespace-nowrap text-slate-500" data-testid="home-ask-cmd-lines">· 날짜마다 {lines}줄</span> : null}
             {/* D-918 알려 달라고 한 줄(시각이 있는 오늘 줄) — 그 시각에 이 기기로 */}
@@ -188,8 +190,13 @@ export function TodoCommandCard({ q, hideQ, items, today, savedCount, busy, clie
                   {busy ? '넣는 중…' : `${live.length}개 넣기`}
                 </Button>
                 <Button size="sm" variant="ghost" onClick={onCancel} disabled={busy} data-testid="home-ask-cmd-cancel">
-                  취소
+                  {part ? '그만두기' : '취소'}
                 </Button>
+                {part ? (
+                  <Button size="sm" variant="ghost" onClick={onUndo} disabled={busy} data-testid="home-ask-cmd-undo">
+                    넣은 것 되돌리기
+                  </Button>
+                ) : null}
                 <span className="t-meta text-slate-500">날짜 · 글은 눌러서 고쳐요</span>
               </>
             )}

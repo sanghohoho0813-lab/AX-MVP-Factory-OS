@@ -80,7 +80,9 @@ export function useDecisionAnswer({
         if (!cur) continue
         const { undoDecision } = await decisionsEngine()
         const saved = await saveRef.current(undoDecision(cur, st.prev, st.next, st.d.id))
-        if (saved) fresh.set(saved.id, saved)
+        // D-1025 업체 기록을 못 되돌렸으면 할 일도 지우지 않는다(할 일만 사라지고 '되돌렸습니다' 라고 했다)
+        if (!saved) throw new Error('저장하지 못했어요. 잠시 뒤 다시 해 주세요')
+        fresh.set(saved.id, saved)
       }
       for (const t of todos) await deleteJournalEntry(t)
       if (todos.length) onTodosRemoved?.(todos.map((t) => t.id))

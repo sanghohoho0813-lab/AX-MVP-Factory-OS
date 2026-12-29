@@ -84,6 +84,7 @@ import {
 } from '../services/clientOpsAlerts'
 import { DUE_SOON_DAYS } from '../content/clientOpsCatalog'
 import { todayLocalDate } from '../lib/appClock'
+import { errorText } from '../lib/errorText'
 import { krwTile } from '../lib/format'
 import { isContractClient, isProspect } from '../services/salesPipeline'
 import type { ClientOpsRecord, OpsAlert, AlertSeverity, ServiceKey } from '../types/clientOps'
@@ -561,16 +562,28 @@ function OperationsHubContent({ workspaceId, myWorkspaces = [] }: { workspaceId:
    * 먼저 화면을 바꾸고(기다림 없음) 저장에 실패하면 서버 값으로 되돌린다.
    */
   // D-120: 금액처럼 글자마다 저장하는 칸 — 늦게 온 예전 응답이 새 값을 덮지 않게 차례로 저장한다
+  // D-1025 고치기 전 기록 — 저장이 안 되면 화면을 먼저 이것으로 되돌린다(다시 읽기까지 실패하면 저장 안 된 받을 돈 줄이 저장된 것처럼 남았다)
+  const beforeSave = useRef(new Map<string, ClientOpsRecord>())
+  const recordsRef = useRef(records)
+  recordsRef.current = records
   const serialSave = useSerialSave<ClientOpsRecord>(
     saveClient,
-    (saved) => setRecords((prev) => prev.map((r) => (r.id === saved.id ? saved : r))),
-    (cause) => {
-      showToast(cause instanceof Error ? cause.message : '저장하지 못했습니다.')
+    (saved) => {
+      beforeSave.current.delete(saved.id)
+      setRecords((prev) => prev.map((r) => (r.id === saved.id ? saved : r)))
+    },
+    (cause, id) => {
+      const was = beforeSave.current.get(id)
+      beforeSave.current.delete(id)
+      if (was) setRecords((prev) => prev.map((r) => (r.id === id ? was : r)))
+      showToast(errorText(cause, '저장하지 못했어요 — 잠시 뒤 다시 눌러 주세요'))
       void load()
     },
   )
   const quickSave = useCallback(
     async (next: ClientOpsRecord): Promise<boolean> => {
+      const was = recordsRef.current.find((r) => r.id === next.id)
+      if (was && !beforeSave.current.has(next.id)) beforeSave.current.set(next.id, was)
       setRecords((prev) => prev.map((r) => (r.id === next.id ? next : r)))
       return serialSave(next)
     },

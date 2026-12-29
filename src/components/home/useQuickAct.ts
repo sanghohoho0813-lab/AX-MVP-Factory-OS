@@ -19,6 +19,7 @@ import type { CommandResult } from '../../services/command/types'
 import { won } from '../../services/command/types'
 import { useToast } from '../ui/toastContext'
 import { useSettingAct } from './useSettingAct'
+import type { JournalEntry } from '../../types/bridge'
 import type { ClientOpsRecord } from '../../types/clientOps'
 
 export type QuickPlan = Extract<CommandPlan, { kind: 'memo' | 'money-write' | 'money-fix' | 'undo' | 'setting' | 'refuse' | 'nav' | 'account' | 'goal' | 'paste-note' | 'name-fix' | 'post-mark' | 'sub-end' }>
@@ -366,7 +367,6 @@ export function useQuickAct(deps: {
         )
       }
       const [{ createJournalEntry, deleteJournalEntry }, { saveClient }] = await Promise.all([import('../../services/journalService'), import('../../services/clientOpsService')])
-      const entry = await createJournalEntry(ws, uid, { entryType: 'note', entryDate: today, content: cmd.memo, clientId: record.id })
       let saved: ClientOpsRecord | null = null
       let changed: string[] = []
       if (hasTalk(found)) {
@@ -377,6 +377,16 @@ export function useQuickAct(deps: {
         const b = record as unknown as Record<string, unknown>
         changed = Object.keys(a).filter((k) => k !== 'updatedAt' && a[k] !== b[k])
         saved = await saveClient(after)
+      }
+      // D-1025 업체 칸을 먼저 · 메모를 나중에 — 메모만 남고 '남기지 못했어요' 라고 해서 다시 하면 같은 메모가 두 번 남았다
+      let entry: JournalEntry
+      try {
+        entry = await createJournalEntry(ws, uid, { entryType: 'note', entryDate: today, content: cmd.memo, clientId: record.id })
+      } catch (e) {
+        if (!saved) throw e
+        depsRef.current.onRecorded?.()
+        fail(q, null, `${name} 업체 칸에는 적었는데 업무 일기에는 못 남겼어요 — 잠시 뒤 다시 해 주세요`)
+        return
       }
       depsRef.current.onRecorded?.()
       done(

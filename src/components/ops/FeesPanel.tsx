@@ -368,11 +368,12 @@ export function FeesPanel({
     )
     setAdding(false)
     if (ok === false) return
-    setAmount(0)
-    setAgentFee(0)
-    setAgentName('')
-    setDueDate('')
-    setCond('')
+    // 저장이 도는 사이 다음 줄을 적기 시작했으면 그 글은 두고, 넣은 값 그대로인 칸만 비운다
+    setAmount((now) => (now === amount ? 0 : now))
+    setAgentFee((now) => (now === agentFee ? 0 : now))
+    setAgentName((now) => (now === agentName ? '' : now))
+    setDueDate((now) => (now === dueDate ? '' : now))
+    setCond((now) => (now === cond ? '' : now))
   }
 
   const empty = record.fees.length === 0

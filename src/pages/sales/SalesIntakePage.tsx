@@ -11,7 +11,7 @@
  */
 import { useUnsavedChangesGuard } from '../../lib/useUnsavedChangesGuard'
 import { ConfirmModal } from '../../components/ui/ConfirmModal'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useLocation, useSearchParams } from 'react-router-dom'
 import { fromState } from '../../lib/navFrom'
 import { DueDateField } from '../../components/ops/opsControls'
@@ -178,14 +178,17 @@ function IntakeContent({ workspaceId }: { workspaceId: string | null }) {
     }
   }
 
+  const madeRef = useRef<{ ui: unknown; record: ClientOpsRecord } | null>(null)
   const save = async () => {
-    if (!ui) return
+    if (!ui || saving) return
     setSaving(true)
     try {
       const asType: ClientType = pilot || existing ? 'sme' : ctype
-      const res = await registerFromCretop({ workspaceId, ui, existing, source, contactName, contactPhone, meetingDate, file, ...(asType === 'consultant' ? { clientType: 'consultant' as const } : {}) })
-      if (!pilot && res.created) rememberClientTypeView(asType)
-      const what = res.created ? '잠재고객으로 등록했습니다' : `${res.record.companyName}에 붙였습니다`
+      // D-1025 앞서 만들다 뒤 단계만 실패한 업체 — 같은 보고서면 그 업체에 이어 붙인다(사업자번호가 없거나 목록을 못 읽었으면 두 곳이 됐다)
+      const half = !existing && madeRef.current?.ui === ui ? madeRef.current.record : null
+      const res = await registerFromCretop({ workspaceId, ui, existing: existing ?? half, onCreated: (record) => (madeRef.current = { ui, record }), source, contactName, contactPhone, meetingDate, file, ...(asType === 'consultant' ? { clientType: 'consultant' as const } : {}) })
+      if (!pilot && (res.created || half)) rememberClientTypeView(asType)
+      const what = res.created || half ? '잠재고객으로 등록했습니다' : `${res.record.companyName}에 붙였습니다`
       showToast(`${what} — 기본 정보 ${res.filled.length}칸${res.uploaded ? ' · 서류함에 보고서' : ''}.`)
       for (const w of res.warnings) showToast(w)
       allowNavigation()

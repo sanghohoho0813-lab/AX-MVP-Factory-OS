@@ -522,6 +522,7 @@ export function AssistantPage() {
    * 할 일 넣기 · 고치기 · 돈 적기 · 업체 기록 · 설정은 질문칸 위의 한 장에서만 보이고 대화에는 남지 않았다(서류함에 넣기 · 모듈 계산만 남았다).
    * 이제 말한 것과 끝난 한 장(누르는 단추는 빼고 읽기만)을 그 대화에 적는다 — 같은 대화에서 같은 결과는 한 번만.
    */
+  const addingTodo = useRef(new Set<string>())
   const ruleLog = useRef<{ convId: string; seen: Set<string> } | null>(null)
   const beginRule = (start: Conversation, question: string) => {
     const now = nowIso()
@@ -578,7 +579,8 @@ export function AssistantPage() {
       ok: true,
       title: [c.saved.length ? `할 일 ${c.saved.length}개를 넣었어요` : '', moved ? '업체의 다음 약속으로 적었어요' : ''].filter(Boolean).join(' · '),
       heard: ['말로 할 일 넣기'],
-      rows: c.items.slice(0, 12).map((it) => ({ label: `${todoDayLabel(it, today)}${it.repeat ? `부터 ${repeatLabel(it.repeat)}` : ''} · ${TODO_KIND_LABEL[it.kind]}`, value: it.content, strong: true })),
+      // D-1025 일부만 들어갔으면 들어간 줄만 적는다(못 넣은 줄이 '넣었어요' 로 남았다)
+      rows: (c.part ? (c.doneItems ?? []) : c.items).slice(0, 12).map((it) => ({ label: `${todoDayLabel(it, today)}${it.repeat ? `부터 ${repeatLabel(it.repeat)}` : ''} · ${TODO_KIND_LABEL[it.kind]}`, value: it.content, strong: true })),
       links: [{ label: '일정 열기', path: '/ops/calendar' }],
       aiText: '',
     })
@@ -1192,16 +1194,21 @@ export function AssistantPage() {
     addTodo: (msgId, index) => {
       const m = findMsg(msgId)
       const item = m?.answer?.items[index]
-      if (!m || !item) return
+      const key = `${msgId}:${index}`
+      // D-1025 넣는 중 · 이미 넣은 줄은 또 넣지 않는다(답을 기다리는 사이 두 번 누르면 두 줄이 됐다)
+      if (!m || !item || addingTodo.current.has(key) || m.doneTodos?.includes(index)) return
+      addingTodo.current.add(key)
       void (async () => {
         try {
           const due = dueFromWhen(item.when, today)
           await createJournalEntry(ws, auth?.session?.user.id ?? null, { entryType: 'follow_up', entryDate: today, content: todoText(item), clientId: active.clientId || null, dueDate: due })
-          putConv(replaceMessage(currentConv(active.id) ?? active, msgId, { doneTodos: [...(m.doneTodos ?? []), index] }, nowIso()))
+          putConv(replaceMessage(currentConv(active.id) ?? active, msgId, { doneTodos: [...new Set([...(currentConv(active.id)?.messages.find((x) => x.id === msgId)?.doneTodos ?? m.doneTodos ?? []), index])] }, nowIso()))
           showToast(due === today ? '오늘 할 일에 넣었어요' : `할 일에 넣었어요 · 기한 ${due.slice(5).replace('-', '/')}`)
           void listJournal(ws).then(setJournal).catch(() => undefined)
         } catch {
           showToast('할 일을 넣지 못했어요 — 잠시 뒤 다시 눌러 주세요.')
+        } finally {
+          addingTodo.current.delete(key)
         }
       })()
     },
@@ -1276,8 +1283,13 @@ export function AssistantPage() {
   const saveDoc = (body: string) => {
     if (panel?.kind !== 'doc' || !openDoc?.answer || !docItem) return
     const items = openDoc.answer.items.map((it) => (it === docItem ? { ...it, body } : it))
-    putConv(replaceMessage(currentConv(active.id) ?? active, openDoc.id, { answer: { ...openDoc.answer, items } }, nowIso()))
-    showToast('문서를 고쳐 저장했어요')
+    // D-1025 '저장했어요' 는 저장이 끝난 뒤에만
+    const next = replaceMessage(currentConv(active.id) ?? active, openDoc.id, { answer: { ...openDoc.answer, items } }, nowIso())
+    putConv(next, false)
+    void saveConversation(ws, next).then(
+      () => showToast('문서를 고쳐 저장했어요'),
+      () => showToast('고친 문서를 저장하지 못했어요 — 이 화면에는 남아 있어요. 잠시 뒤 다시 저장해 주세요.'),
+    )
   }
 
   // D-717 녹음 파일 → 80초 조각 → 서버 받아 적기(대표만) → '[m:ss] 말' 글을 첨부로
@@ -1688,6 +1700,7 @@ export function AssistantPage() {
               items={todo.cmd.items}
               today={today}
               savedCount={todo.cmd.saved.length}
+              part={todo.cmd.part}
               busy={todo.cmd.busy}
               clientName={clientName}
               onChange={todo.setItems}

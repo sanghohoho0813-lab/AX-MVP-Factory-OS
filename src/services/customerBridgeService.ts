@@ -12,6 +12,7 @@ import { getDataModeConfig } from '../data/dataMode'
 import { getSupabaseClient } from '../lib/supabase/client'
 import { nowIso, todayLocalDate } from '../lib/appClock'
 import { generateId, notifyStoreChanged, readJson, STORAGE_KEYS, writeJson } from '../storage/localStore'
+import { insertOnce, sameSig } from './insertOnce'
 import { isCustomerStage, suggestServiceForProduct, type CustomerStage } from '../config/serviceCatalog'
 import type {
   CustomerEvent,
@@ -682,6 +683,29 @@ export interface PublishUpdateInput {
   customerStage?: CustomerStage
 }
 
+/**
+ * D-1025 고객 화면에 보이는 줄을 넣는다 — 답만 못 받았을 때 다시 눌러도 고객에게 같은 소식 · 요청이 두 번 보이지 않게(번호를 정해 두고 한 벌).
+ */
+async function insertPortalRow<T extends { id: string }>(table: 'portal_updates' | 'portal_documents', row: Record<string, unknown> & { id: string; workspace_id: string }, read: (r: Record<string, unknown>) => T): Promise<T> {
+  const { id, ...content } = row
+  const insert = async (key?: string): Promise<T> => {
+    const { data, error } = await getSupabaseClient().from(table).insert({ ...content, ...(key ? { id: key } : {}) }).select().single()
+    if (error) throw error
+    return read(data as Record<string, unknown>)
+  }
+  if (!/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(id)) return insert() // 아주 오래된 브라우저 — 번호는 서버가 짓는다
+  return insertOnce({
+    sig: sameSig(table, row.workspace_id, content),
+    id,
+    insert,
+    find: async (key) => {
+      const { data, error } = await getSupabaseClient().from(table).select('*').eq('id', key).maybeSingle()
+      if (error) throw error
+      return data ? read(data as Record<string, unknown>) : null
+    },
+  })
+}
+
 /** "고객에게 공개" — 초안 저장이 아니라 바로 published 로 만든다. 취소는 archive 로. */
 export async function publishUpdate(workspaceId: string | null, input: PublishUpdateInput): Promise<PortalUpdate> {
   const title = input.title.trim()
@@ -719,24 +743,19 @@ export async function publishUpdate(workspaceId: string | null, input: PublishUp
       .eq('id', input.linkId)
     if (stageError) throw stageError
   }
-  const { data, error } = await client
-    .from('portal_updates')
-    .insert({
-      workspace_id: workspaceId,
-      portal_client_link_id: update.portalClientLinkId,
-      category: update.category,
-      title: update.title,
-      body: update.body,
-      status: 'published',
-      customer_action_required: update.customerActionRequired,
-      customer_action_label: update.customerActionLabel || null,
-      due_date: update.dueDate || null,
-      published_at: now,
-    })
-    .select()
-    .single()
-  if (error) throw error
-  return updateFromRow(data as Record<string, unknown>)
+  return insertPortalRow('portal_updates', {
+    id: update.id,
+    workspace_id: workspaceId,
+    portal_client_link_id: update.portalClientLinkId,
+    category: update.category,
+    title: update.title,
+    body: update.body,
+    status: 'published',
+    customer_action_required: update.customerActionRequired,
+    customer_action_label: update.customerActionLabel || null,
+    due_date: update.dueDate || null,
+    published_at: now,
+  }, updateFromRow)
 }
 
 export async function archiveUpdate(update: PortalUpdate): Promise<PortalUpdate> {
@@ -1107,24 +1126,19 @@ export async function requestDocument(
     return doc
   }
   if (!workspaceId) throw new Error('선택된 작업공간이 없습니다.')
-  const { data, error } = await getSupabaseClient()
-    .from('portal_documents')
-    .insert({
-      workspace_id: workspaceId,
-      portal_client_link_id: doc.portalClientLinkId,
-      operations_client_id: doc.operationsClientId,
-      document_type: doc.documentType,
-      title: doc.title,
-      source: 'internal',
-      visibility: 'internal_only',
-      status: 'requested',
-      customer_note: doc.customerNote || null,
-      requested_at: now,
-    })
-    .select()
-    .single()
-  if (error) throw error
-  return documentFromRow(data as Record<string, unknown>)
+  return insertPortalRow('portal_documents', {
+    id: doc.id,
+    workspace_id: workspaceId,
+    portal_client_link_id: doc.portalClientLinkId,
+    operations_client_id: doc.operationsClientId,
+    document_type: doc.documentType,
+    title: doc.title,
+    source: 'internal',
+    visibility: 'internal_only',
+    status: 'requested',
+    customer_note: doc.customerNote || null,
+    requested_at: now,
+  }, documentFromRow)
 }
 
 /** 고객이 올린 서류를 확인 완료 / 다시 요청으로 처리한다 (업로드됨 ≠ 검토완료) */
@@ -1183,26 +1197,21 @@ export async function shareDocument(
     return doc
   }
   if (!workspaceId) throw new Error('선택된 작업공간이 없습니다.')
-  const { data, error } = await getSupabaseClient()
-    .from('portal_documents')
-    .insert({
-      workspace_id: workspaceId,
-      portal_client_link_id: doc.portalClientLinkId,
-      operations_client_id: doc.operationsClientId,
-      document_type: doc.documentType,
-      title: doc.title,
-      storage_path: doc.storagePath,
-      file_name: doc.fileName,
-      source: 'internal',
-      visibility: 'shared_with_customer',
-      status: 'verified',
-      verified_at: now,
-      uploaded_at: now,
-    })
-    .select()
-    .single()
-  if (error) throw error
-  return documentFromRow(data as Record<string, unknown>)
+  return insertPortalRow('portal_documents', {
+    id: doc.id,
+    workspace_id: workspaceId,
+    portal_client_link_id: doc.portalClientLinkId,
+    operations_client_id: doc.operationsClientId,
+    document_type: doc.documentType,
+    title: doc.title,
+    storage_path: doc.storagePath,
+    file_name: doc.fileName,
+    source: 'internal',
+    visibility: 'shared_with_customer',
+    status: 'verified',
+    verified_at: now,
+    uploaded_at: now,
+  }, documentFromRow)
 }
 
 /** 로컬 데모 전용 — 고객이 요청받은 서류를 올린 것으로 흉내 낸다 */

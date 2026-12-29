@@ -94,7 +94,7 @@ export default function ClientSmartTab({
   alerts: OpsAlert[]
   lastBatch: DocBatchSummary | null
   onUpload: () => void
-  onCommit: (next: ClientOpsRecord, message: string) => Promise<void>
+  onCommit: (next: ClientOpsRecord, message: string) => Promise<boolean>
   onAlertOpen: (a: OpsAlert) => void
   onFill: () => void
 }) {

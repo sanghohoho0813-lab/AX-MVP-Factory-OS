@@ -8,6 +8,7 @@
  * 영업: 잠재고객에게 "대표님 회사 조건으로 지금 신청 가능한 사업 N건" — 연락할 이유가 된다.
  * 가망고객 스스로: 찾기 링크(/grants/find) — 로그인 없이 자기 조건으로 보고 알림을 신청한다.
  */
+import { errorText } from '../lib/errorText'
 import { AiAssist } from '../components/ai/AiAssist'
 import { grantsBundle } from '../services/aiAssist/builders'
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -218,9 +219,13 @@ function GrantsContent({ workspaceId }: { workspaceId: string | null }) {
     setAdding(false)
   }
   const addExamples = async () => {
-    const r = await addNotices(workspaceId, exampleNotices(today), notices)
-    await reload()
-    showToast(`예시 공고 ${r.added}개를 넣었습니다 — 실제 공고를 넣으면 지워 주세요`)
+    try {
+      const r = await addNotices(workspaceId, exampleNotices(today), notices)
+      await reload()
+      showToast(`예시 공고 ${r.added}개를 넣었습니다 — 실제 공고를 넣으면 지워 주세요`)
+    } catch (e) {
+      showToast(errorText(e, '예시 공고를 넣지 못했어요 — 잠시 뒤 다시 눌러 주세요'))
+    }
   }
 
   const current = notices.find((n) => n.id === openId) ?? null
@@ -491,7 +496,7 @@ function GrantsContent({ workspaceId }: { workspaceId: string | null }) {
             setEditing(current)
             setOpenId('')
           }}
-          onTogglePublish={() => void saveOne({ ...current, published: !current.published }, current.id)}
+          onTogglePublish={() => void saveOne({ ...current, published: !current.published }, current.id).catch((e) => showToast(errorText(e, '바꾸지 못했어요 — 잠시 뒤 다시 눌러 주세요')))}
           onDelete={() => {
             // MOD-1 지우기 실패가 조용히 묻히지 않게 — 공고는 그대로 두고 알린다
             void removeNotice(workspaceId, current).then(

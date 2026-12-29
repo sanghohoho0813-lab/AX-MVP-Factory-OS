@@ -110,8 +110,13 @@ export function useTodoEdit(deps: TodoEditDeps) {
     speakResult(`${head}. ${applied.map((a) => a.after.content).slice(0, 2).join(', ')}`)
     // D-769 '방금 거 취소해 줘' — 바꾸기 전으로
     rememberUndo(head, async () => {
-      await revert(base.cmd.action === 'move', applied)
+      const left = await revert(base.cmd.action === 'move', applied)
       depsRef.current.onRecorded?.()
+      if (left.length) {
+        // D-1025 못 되돌렸으면 그렇다고 — '되돌렸어요' 라고 하지 않는다(남은 것만 다시 되돌릴 수 있게)
+        setState({ ...base, phase: 'done', applied: left, choices: [], busy: false })
+        throw new Error(left.length < applied.length ? `${applied.length - left.length}개만 되돌렸어요 — 나머지는 [되돌리기] 를 다시 눌러 주세요` : '되돌리지 못했어요 — 잠시 뒤 다시 해 주세요')
+      }
       setState(null)
     })
   }
@@ -190,11 +195,11 @@ export function useTodoEdit(deps: TodoEditDeps) {
     if (!cur || cur.busy || !cur.applied.length) return
     setState({ ...cur, busy: true })
     const left = await revert(cur.cmd.action === 'move', cur.applied)
-    forgetUndo()
+    if (!left.length) forgetUndo()
     depsRef.current.onRecorded?.()
     if (left.length) {
       setState({ ...cur, applied: left, busy: false })
-      showToast('몇 개는 되돌리지 못했어요 — 할 일 목록에서 고쳐 주세요')
+      showToast(left.length < cur.applied.length ? '몇 개는 되돌리지 못했어요 — 한 번 더 눌러 주세요' : '되돌리지 못했어요 — 잠시 뒤 다시 눌러 주세요')
       return
     }
     setState(null)

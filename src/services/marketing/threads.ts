@@ -7,7 +7,7 @@
  */
 import { generateId } from '../../storage/localStore'
 import { nowIso, todayLocalDate } from '../../lib/appClock'
-import { deleteRow, listRows, saveRow } from '../moduleData'
+import { deleteRow, listRows, saveNewRow, saveRow } from '../moduleData'
 import { pickScopedRow, workspaceRowId } from '../workspaceRowId'
 import type { AssistAnswer } from '../aiAssist/client'
 import type { AssistContext } from '../aiAssist/context'
@@ -583,7 +583,9 @@ export async function saveThreadPost(workspaceId: string | null, input: ThreadIn
   if (!clean) throw new Error('글이 비어 있습니다.')
   const { id: _i, ...data } = clean
   void _i
-  await saveRow(workspaceId, THREADS_MODULE, THREADS_BUCKET, { id, ...(clean.clientId ? { clientId: clean.clientId } : {}), data: data as unknown as Record<string, unknown> })
+  const row = { ...(clean.clientId ? { clientId: clean.clientId } : {}), data: data as unknown as Record<string, unknown> }
+  if (!input.id) return { ...clean, id: (await saveNewRow(workspaceId, THREADS_MODULE, THREADS_BUCKET, row, 'thr_')).id }
+  await saveRow(workspaceId, THREADS_MODULE, THREADS_BUCKET, { id, ...row })
   return clean
 }
 

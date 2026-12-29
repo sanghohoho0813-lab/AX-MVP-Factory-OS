@@ -9,6 +9,7 @@
  */
 
 import { mergeRow, sameValue } from './clientMerge'
+import { sureSave } from './insertOnce'
 import { carryMark, sentMemory } from './sentMark'
 import { getDataModeConfig } from '../data/dataMode'
 import { getSupabaseClient } from '../lib/supabase/client'
@@ -235,7 +236,7 @@ export async function saveProject(
   const mark = sentProjects.mark(project, incoming)
   const run = (saveLanes.get(project.id) ?? Promise.resolve())
     .catch(() => undefined)
-    .then(() => saveProjectNow(ws, incoming, sentProjects.sentBy(from), project.updatedAt))
+    .then(() => sureSave(() => saveProjectNow(ws, incoming, sentProjects.sentBy(from), project.updatedAt)))
   const tail = run.catch(() => sentProjects.forget(mark))
   saveLanes.set(project.id, tail)
   void tail.then(() => {

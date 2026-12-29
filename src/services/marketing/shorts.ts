@@ -8,7 +8,7 @@
  */
 import { generateId } from '../../storage/localStore'
 import { nowIso, todayLocalDate } from '../../lib/appClock'
-import { deleteRow, listRows, saveRow } from '../moduleData'
+import { deleteRow, listRows, saveNewRow, saveRow } from '../moduleData'
 import type { AssistAnswer } from '../aiAssist/client'
 import type { AssistContext } from '../aiAssist/context'
 import { AX_AS_MONEY, AX_DENIED, HYPE, LINK, numberLint, principleLint } from './snsRules'
@@ -389,7 +389,9 @@ export async function saveShortPost(workspaceId: string | null, input: ShortInpu
   if (!clean) throw new Error('대본이 비어 있습니다.')
   const { id: _i, ...data } = clean
   void _i
-  await saveRow(workspaceId, SHORTS_MODULE, SHORTS_BUCKET, { id, ...(clean.clientId ? { clientId: clean.clientId } : {}), data: data as unknown as Record<string, unknown> })
+  const row = { ...(clean.clientId ? { clientId: clean.clientId } : {}), data: data as unknown as Record<string, unknown> }
+  if (!input.id) return { ...clean, id: (await saveNewRow(workspaceId, SHORTS_MODULE, SHORTS_BUCKET, row, 'sht_')).id }
+  await saveRow(workspaceId, SHORTS_MODULE, SHORTS_BUCKET, { id, ...row })
   return clean
 }
 export async function removeShortPost(workspaceId: string | null, id: string): Promise<void> {

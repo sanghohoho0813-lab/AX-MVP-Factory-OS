@@ -4,11 +4,13 @@
  * 업체의 신청 건 하나에 붙는다. 서류함에 있는 서류는 서류함을 보고 저절로(마감일 기준),
  * 신청서 · 사업계획서처럼 서류함에 없는 것은 체크해서 챙긴다. 모자란 것만 카톡 문구로 복사.
  */
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Send, AlertTriangle, CheckCircle2, Copy, ExternalLink, FolderOpen, XCircle } from 'lucide-react'
 import type { ClientOpsRecord, FundingApplication } from '../../types/clientOps'
 import { applyReadiness, grantDocRequestMessage, portalRequestTitles, type ApplyDocView } from '../../services/grants/grantApply'
 import { copyText } from '../consulting/studioParts'
+import { errorText } from '../../lib/errorText'
 import { useToast } from '../ui/toastContext'
 import { Button } from '../ui/Button'
 
@@ -41,14 +43,18 @@ export function GrantApplyChecklist({
   const { showToast } = useToast()
   const r = applyReadiness(record, app, today)
   const toAsk = portal ? portalRequestTitles(record, app, today, portal.requested) : []
+  const [asking, setAsking] = useState(false)
   const ask = async () => {
-    if (!portal || toAsk.length === 0) return
+    if (!portal || toAsk.length === 0 || asking) return
+    setAsking(true)
     try {
       // 서류함에 그 칸이 있으면 칸 이름(key)으로 — 고객이 올리면 바로 그 칸에 들어간다
       const n = await portal.request(toAsk.map((title) => ({ title, documentType: r.views.find((v) => v.label === title)?.docKey ?? 'grant_apply' })))
       showToast(`고객 화면에 서류 ${n}가지를 요청했습니다 — 고객이 올리면 서류함으로 들어와요`)
     } catch (cause) {
-      showToast(cause instanceof Error ? cause.message : '요청하지 못했습니다')
+      showToast(errorText(cause, '요청하지 못했습니다 — 잠시 뒤 다시 눌러 주세요'))
+    } finally {
+      setAsking(false)
     }
   }
   const copy = async () => {
@@ -122,7 +128,7 @@ export function GrantApplyChecklist({
           <Copy aria-hidden="true" className="size-4" /> {r.needFromClient.length ? `서류 요청 카톡 문구 (${r.needFromClient.length}가지)` : '다 받았다는 카톡 문구'}
         </Button>
         {portal && toAsk.length > 0 && (
-          <Button size="sm" variant="secondary" onClick={() => void ask()} data-testid="apply-portal">
+          <Button size="sm" variant="secondary" disabled={asking} onClick={() => void ask()} data-testid="apply-portal">
             <Send aria-hidden="true" className="size-4" /> 고객 화면에 요청 ({toAsk.length}가지)
           </Button>
         )}

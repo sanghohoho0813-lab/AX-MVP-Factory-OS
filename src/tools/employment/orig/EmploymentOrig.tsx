@@ -273,14 +273,21 @@ export function EmploymentOrig({
   )
 
   const patchEmployee = useCallback(
-    (id: string, patch: Rec) => {
+    /** 저장이 끝나면 true · 안 됐으면 알리고 false(D-1025 — '저장되었습니다' 는 이 답을 듣고) */
+    async (id: string, patch: Rec): Promise<boolean> => {
       const cur = ref.current
-      if (!cur) return
+      if (!cur) return false
       const was = cur.employees.find((e) => e.id === id)
-      if (!was) return
+      if (!was) return false
       const next: Rec = { ...was, ...patch }
       commit({ ...cur, employees: cur.employees.map((e) => (e.id === id ? next : e)) })
-      void putEmployee(next, was).catch(fail)
+      try {
+        await putEmployee(next, was)
+        return true
+      } catch (e) {
+        fail(e)
+        return false
+      }
     },
     [commit, putEmployee, fail],
   )
@@ -436,9 +443,15 @@ export function EmploymentOrig({
 
   const call = useCallback(
     <A extends unknown[]>(fn: (...a: A) => Promise<void>) =>
-      (...a: A) => {
-        void fn(...a).catch(fail)
-      },
+      /** 저장이 끝나면 true · 안 됐으면 알리고 false(D-1025) */
+      (...a: A): Promise<boolean> =>
+        fn(...a).then(
+          () => true,
+          (e) => {
+            fail(e)
+            return false
+          },
+        ),
     [fail],
   )
 

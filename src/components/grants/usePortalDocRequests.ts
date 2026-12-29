@@ -3,7 +3,7 @@
  * 연결이 없으면 null(단추를 숨긴다). 고객이 올린 파일은 고객 플랫폼 탭의 [서류함에 넣기](D-148)로 서류함에 들어온다.
  */
 import { useCallback, useEffect, useState } from 'react'
-import { listDocuments, listLinksForClient, publishUpdate, requestDocument } from '../../services/customerBridgeService'
+import { listDocuments, listLinksForClient, listUpdates, publishUpdate, requestDocument } from '../../services/customerBridgeService'
 
 export function usePortalDocRequests(workspaceId: string | null, clientId: string, note: string, enabled = true) {
   const [linkId, setLinkId] = useState<string | null>(null)
@@ -48,6 +48,9 @@ export function usePortalDocRequests(workspaceId: string | null, clientId: strin
   const publish = useCallback(
     async (title: string, body: string, result: boolean) => {
       if (!linkId) return
+      // D-1025 소식은 올라갔는데 업체 기록에 '올림' 을 못 적었던 것이면 또 올리지 않는다(같은 소식이 고객 화면에 두 번 보였다)
+      const had = await listUpdates(workspaceId, linkId)
+      if (had.some((u) => u.title.trim() === title.trim() && u.body.trim() === body.trim())) return
       await publishUpdate(workspaceId, { linkId, category: result ? 'result' : 'progress', title, body, customerActionRequired: false })
     },
     [linkId, workspaceId],

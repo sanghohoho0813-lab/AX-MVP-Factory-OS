@@ -20,6 +20,8 @@ export interface CretopIntakeInput {
   ui: CretopMiniUi
   /** 붙일 업체 — 없으면 새로 만든다 */
   existing: ClientOpsRecord | null
+  /** 새 업체를 만든 바로 그때(뒤 단계가 실패해도 화면이 안다) */
+  onCreated?: (record: ClientOpsRecord) => void
   source?: string
   contactName?: string
   contactPhone?: string
@@ -79,6 +81,8 @@ export async function registerFromCretop(input: CretopIntakeInput): Promise<Cret
       status: 'waiting',
       ...(input.clientType === 'consultant' ? { clientType: 'consultant' as const } : {}),
     }))
+  // D-1025 만든 업체를 화면에 바로 알린다 — 뒤 단계가 실패해 다시 누르면 또 만들지 않고 이 업체에 붙인다
+  if (created) input.onCreated?.(base)
   if (!created) {
     // D-150: 보관해 둔 업체에 크레탑을 다시 붙이면 보관을 푼다 — 예전에는 보드 · 목록에 안 보이는 업체에 들어가 '등록했는데 없다' 가 됐다
     if (base.archivedAt) {

@@ -28,6 +28,10 @@ export interface TodoCmdState {
   q: string
   items: CmdItem[]
   saved: JournalEntry[]
+  /** D-1025 일부만 들어가고 아직 못 넣은 줄이 판에 남아 있다 — items 는 못 넣은 줄뿐이다 */
+  part?: boolean
+  /** D-1025 앞서 들어간 줄(남은 줄을 마저 넣으면 다시 합쳐 보인다) */
+  doneItems?: CmdItem[]
   busy: boolean
   /** D-1015 줄 → 넣은 할 일(한 줄로 들어간 것만) */
   ids: Record<string, string>
@@ -67,6 +71,8 @@ export function useTodoCommand(onRecorded?: () => void) {
     const today = todayLocalDate()
     const made: JournalEntry[] = []
     const left: CmdItem[] = []
+    // D-1025 들어간 줄 — 판에 남은(못 넣은) 줄과 섞어 '넣었어요' 라고 하지 않게 따로 든다
+    const doneItems: CmdItem[] = [...(cmd.doneItems ?? [])]
     const ids: Record<string, string> = { ...cmd.ids }
     // D-918 알려 달라고 한 줄 — 넣은 할 일 id 를 이 기기에 표시(그 시각에 알린다)
     const remindMade: { id: string; lead?: number }[] = []
@@ -92,30 +98,33 @@ export function useTodoCommand(onRecorded?: () => void) {
           if (it.remind) remindMade.push({ id: entry.id, ...(it.remindLead ? { lead: it.remindLead } : {}) })
         } catch (e) {
           failure = e
+          if (it.repeat && j > 0) doneItems.push({ ...it, key: `${it.key}_${j}`, repeat: { ...it.repeat, count: j } })
           // 못 넣은 날짜부터 남긴다(다시 누르면 그 날짜부터)
           left.push(it.repeat ? { ...it, date: dates[j], repeat: { ...it.repeat, count: dates.length - j } } : it)
           break
         }
       }
+      if (!failure) doneItems.push(it)
     }
     markRemind(remindMade)
     if (made.length) onRecorded?.()
+    const all = [...cmd.saved, ...made]
+    // D-769 '방금 거 취소해 줘' — 넣은 할 일을 지우고 판을 닫는다(일부만 들어갔을 때도 들어간 것은 되돌릴 수 있게)
+    if (all.length)
+      rememberUndo(`할 일 ${all.length}개 넣기`, async () => {
+        for (const e of all) await deleteJournalEntry(e)
+        onRecorded?.()
+        setCmd(null)
+      })
     if (failure) {
       // 넣은 것은 그대로 · 못 넣은 줄만 판에 남긴다(다시 누르면 그 줄만)
-      setCmd({ ...cmd, items: left, saved: [...cmd.saved, ...made], ids, busy: false })
+      setCmd({ ...cmd, items: left, saved: all, part: all.length > 0, doneItems, ids, busy: false })
       showToast(made.length ? `${made.length}개는 넣었고 ${left.length}개는 못 넣었어요 — [넣기] 를 한 번 더 눌러 주세요` : errorText(failure, '할 일을 넣지 못했어요 — 잠시 뒤 다시 눌러 주세요'))
       return
     }
-    const all = [...cmd.saved, ...made]
-    setCmd({ ...cmd, items, saved: all, ids, busy: false })
-    showToast(`할 일 ${all.length}개를 넣었어요 · ${todoCommandSummary(items, today)}${remindNote(items, today)}`)
-    speakResult(`할 일 ${all.length}개를 넣었어요. ${items.map((i) => i.content).slice(0, 3).join(', ')}`)
-    // D-769 '방금 거 취소해 줘' — 넣은 할 일을 지우고 판을 닫는다
-    rememberUndo(`할 일 ${all.length}개 넣기`, async () => {
-      for (const e of all) await deleteJournalEntry(e)
-      onRecorded?.()
-      setCmd(null)
-    })
+    setCmd({ ...cmd, items: doneItems, saved: all, part: false, doneItems: undefined, ids, busy: false })
+    showToast(`할 일 ${all.length}개를 넣었어요 · ${todoCommandSummary(doneItems, today)}${remindNote(doneItems, today)}`)
+    speakResult(`할 일 ${all.length}개를 넣었어요. ${doneItems.map((i) => i.content).slice(0, 3).join(', ')}`)
   }
 
   const undo = async () => {
@@ -149,7 +158,7 @@ export function useTodoCommand(onRecorded?: () => void) {
     }
     forgetUndo()
     // 판이 돌아온다 — 고쳐서 다시 넣을 수 있게
-    setCmd({ ...cmd, saved: [], ids: {}, moved, busy: false })
+    setCmd({ ...cmd, items: cmd.part ? [...(cmd.doneItems ?? []), ...cmd.items] : cmd.items, part: false, doneItems: undefined, saved: [], ids: {}, moved, busy: false })
     showToast('되돌렸어요 — 고쳐서 다시 넣을 수 있어요')
   }
 

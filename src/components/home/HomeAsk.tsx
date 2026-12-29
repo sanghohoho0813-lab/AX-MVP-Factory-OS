@@ -913,6 +913,7 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
                 items={cmd.items}
                 today={todayLocalDate()}
                 savedCount={cmd.saved.length}
+                part={cmd.part}
                 busy={cmd.busy}
                 clientName={(id) => byId.get(id)?.companyName ?? ''}
                 onChange={todo.setItems}
@@ -1063,7 +1064,11 @@ function Turn({ turn, live = '', last = false, onDo, onDoStep, names, record, on
   const auth = useContext(AuthContext)
   // D-499 '다음에 할 일' 한 줄 → 할 일(물어본 첫 업체에 · 내일 기한) — 한 번 누르면 끝
   const company = names[0]?.name ?? turn.docs?.company?.name ?? ''
+  // D-1025 넣는 중인 줄 — 답을 기다리는 사이 또 눌러도 한 줄
+  const addingTodo = useRef(new Set<number>())
   const addTodo = async (text: string, index: number) => {
+    if (addingTodo.current.has(index)) return
+    addingTodo.current.add(index)
     const today = todayLocalDate()
     const due = addDaysLocal(today, 1)
     try {
@@ -1079,6 +1084,8 @@ function Turn({ turn, live = '', last = false, onDo, onDoStep, names, record, on
       showToast(`할 일에 넣었어요 · 기한 ${due.slice(5).replace('-', '/')}`)
     } catch {
       showToast('할 일에 넣지 못했습니다. 잠시 뒤 다시 눌러 주세요.')
+    } finally {
+      addingTodo.current.delete(index)
     }
   }
   const copyText = async (text: string, done: string) => {

@@ -7,6 +7,7 @@
  *  비용 탭    그 달 쓴 돈 + 정기 결제 + 영업자 수수료 · 분류별 · 엑셀(CSV)
  *  정기 결제  매월/해마다 며칠 · 다음 결제일 · 한 달 · 1년 합계 · 달러 환율
  */
+import { errorText } from '../lib/errorText'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { AiAssist } from '../components/ai/AiAssist'
 import { moneyBundle } from '../services/aiAssist/builders'
@@ -599,7 +600,13 @@ function MoneyContent({ workspaceId }: { workspaceId: string | null }) {
             sheet.item
               ? async () => {
                   const it = sheet.item as Income
-                  await removeIncome(workspaceId, it.id)
+                  try {
+                    await removeIncome(workspaceId, it.id)
+                  } catch (cause) {
+                    // D-1025 못 지웠으면 창을 연 채 알린다(아무 말 없이 그대로였다)
+                    showToast(errorText(cause, '지우지 못했어요 — 잠시 뒤 다시 눌러 주세요'))
+                    return
+                  }
                   setIncomes((prev) => prev.filter((x) => x.id !== it.id))
                   setSheet(null)
                   showToast('매출을 지웠습니다')
@@ -630,7 +637,13 @@ function MoneyContent({ workspaceId }: { workspaceId: string | null }) {
             sheet.item
               ? async () => {
                   const it = sheet.item as Expense
-                  await removeExpense(workspaceId, it.id)
+                  try {
+                    await removeExpense(workspaceId, it.id)
+                  } catch (cause) {
+                    // D-1025 못 지웠으면 창을 연 채 알린다(아무 말 없이 그대로였다)
+                    showToast(errorText(cause, '지우지 못했어요 — 잠시 뒤 다시 눌러 주세요'))
+                    return
+                  }
                   setExpenses((prev) => prev.filter((x) => x.id !== it.id))
                   setSheet(null)
                   showToast('비용을 지웠습니다')
@@ -656,7 +669,13 @@ function MoneyContent({ workspaceId }: { workspaceId: string | null }) {
             sheet.item
               ? async () => {
                   const it = sheet.item as Subscription
-                  await removeSubscription(workspaceId, it.id)
+                  try {
+                    await removeSubscription(workspaceId, it.id)
+                  } catch (cause) {
+                    // D-1025 못 지웠으면 창을 연 채 알린다(아무 말 없이 그대로였다)
+                    showToast(errorText(cause, '지우지 못했어요 — 잠시 뒤 다시 눌러 주세요'))
+                    return
+                  }
                   setSubs((prev) => prev.filter((x) => x.id !== it.id))
                   setSheet(null)
                   showToast('정기 결제를 지웠습니다')

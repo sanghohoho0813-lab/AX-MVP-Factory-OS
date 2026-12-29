@@ -19,6 +19,7 @@ import { useIsPilot, useViewingPilot } from '../../auth/osAccess'
 import { useCustomerAudience } from '../../config/customerAudience'
 import { useSenderLine } from '../layout/useCurrentUser'
 import { todayLocalDate } from '../../lib/appClock'
+import { errorText } from '../../lib/errorText'
 import { GRANT_FOLLOW_KEY, grantFollowText } from '../../services/pitchState'
 import { ensureFollowTodo, followNote } from '../../services/pitchFollow'
 
@@ -120,12 +121,15 @@ export function useGrantActions(o: {
   const mine = useSenderLine()
   const sender = pilot && customer ? mine : brand.brandNameKo
   const remember = useCallback(
-    async (clientId: string, ids: string[], channel: SentChannel, extra: SentExtra = {}) => {
+    /** 보낸 기록을 남겼으면 true */
+    async (clientId: string, ids: string[], channel: SentChannel, extra: SentExtra = {}): Promise<boolean> => {
       try {
         const rec = await recordSent(workspaceId, clientId, ids, channel, extra)
         setSent((prev) => [rec, ...prev])
+        return true
       } catch {
         // 보낸 기록을 못 남겨도 문구 복사는 된 것이다
+        return false
       }
     },
     [workspaceId, setSent],
@@ -181,9 +185,11 @@ export function useGrantActions(o: {
     async (client: GrantClient, items: readonly DigestItem[], note: string): Promise<boolean> => {
       if (items.length === 0) return false
       const ok = await copyText(digestText(client, items, note))
-      toast(ok ? `${client.record.companyName} — 공고 ${items.length}건 문구를 복사했습니다 · 보낸 기록에 남겼어요` : '복사하지 못했습니다')
+      if (!ok) toast('복사하지 못했습니다')
       if (ok) {
-        await remember(client.record.id, items.map((it) => it.match.notice.id), 'kakao', digestExtra(items, note))
+        // D-1025 '남겼어요' 는 실제로 남긴 뒤에만
+        const kept = await remember(client.record.id, items.map((it) => it.match.notice.id), 'kakao', digestExtra(items, note))
+        toast(`${client.record.companyName} — 공고 ${items.length}건 문구를 복사했습니다${kept ? ' · 보낸 기록에 남겼어요' : ' · 보낸 기록에는 못 남겼어요'}`)
         // 판이 닫히는 것을 기다리게 하지 않는다 — 할 일 알림은 따로 뜬다
         void followUp(client, items.map((it) => it.match.notice.title))
       }
@@ -214,10 +220,13 @@ export function useGrantActions(o: {
   )
 
   /** 계약 고객(고객 화면 계정이 연결된 업체) — 고객 화면 '안내' 로 올린다 */
+  // D-1025 올리는 중인 업체 — 답을 기다리는 사이 또 눌러도 같은 안내가 고객 화면에 두 번 올라가지 않게
+  const posting = useRef(new Set<string>())
   const toPortal = useCallback(
     async (client: GrantClient, matches: GrantMatch[]) => {
       const link = linkOf(client.record.id)
-      if (!link || matches.length === 0) return
+      if (!link || matches.length === 0 || posting.current.has(client.record.id)) return
+      posting.current.add(client.record.id)
       const one = matches.length === 1 ? matches[0] : null
       const title = one ? `맞는 지원사업: ${one.notice.title}`.slice(0, 120) : `맞는 지원사업 ${matches.length}건이 있습니다`
       const body = (one ? [one] : matches.slice(0, 8))
@@ -237,7 +246,9 @@ export function useGrantActions(o: {
         // D-211: 올린 글에 실제로 넣은 공고만 '보냄' 으로(예전: 9건째부터는 안 올렸는데 보낸 것으로 적혀 오늘 알림에서 사라졌다)
         await remember(client.record.id, (one ? [one] : matches.slice(0, 8)).map((m) => m.notice.id), 'portal')
       } catch (cause) {
-        toast(cause instanceof Error ? cause.message : '고객 화면에 올리지 못했습니다')
+        toast(errorText(cause, '고객 화면에 올리지 못했습니다 — 잠시 뒤 다시 눌러 주세요'))
+      } finally {
+        posting.current.delete(client.record.id)
       }
     },
     [linkOf, workspaceId, remember, toast],

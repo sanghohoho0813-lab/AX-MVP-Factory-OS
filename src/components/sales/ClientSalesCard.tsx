@@ -44,7 +44,8 @@ export function ClientSalesCard({
   introducer = '',
 }: {
   record: ClientOpsRecord
-  onSave: (next: ClientOpsRecord) => void
+  /** 저장이 안 됐으면 false — 적던 칸을 그대로 둔다 */
+  onSave: (next: ClientOpsRecord) => Promise<boolean>
   /** D-122: '계약 완료' 를 고르면 — 주면 확인 시트(수금 · 계약 정보 한 번에)를 연다 */
   onContract?: () => void
   /** D-1012 구독 계정 — 제안서 한 장 */
@@ -75,9 +76,10 @@ export function ClientSalesCard({
   ].filter(Boolean).join(' · ')
 
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setDraft((d) => ({ ...d, [k]: v }))
-  const save = () => {
+  const save = async () => {
     const fee = parseInt(draft.feeManwon, 10)
-    onSave(
+    const typed = draft
+    const ok = await onSave(
       withSalesInfo(record, {
         source: draft.source,
         referrer: draft.referrer,
@@ -86,6 +88,8 @@ export function ClientSalesCard({
         expectedFee: Number.isFinite(fee) && fee > 0 ? fee * 10_000 : null,
       }),
     )
+    // D-1025 저장이 안 되면 화면이 저장 전으로 돌아가며 칸도 비워진다 — 적던 것을 다시 넣는다
+    if (!ok) window.setTimeout(() => setDraft(typed), 0)
   }
 
   return (

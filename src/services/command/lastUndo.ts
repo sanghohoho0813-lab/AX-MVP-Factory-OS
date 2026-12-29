@@ -41,11 +41,17 @@ export function undoOther(noun: UndoNoun | '' | undefined, now = Date.now()): st
   return e && noun && !NOUN_LABEL[noun].test(e.label) ? e.label : ''
 }
 
-/** 되돌리고 무엇을 되돌렸는지 돌려준다 — 없으면 null */
+/** 되돌리고 무엇을 되돌렸는지 돌려준다 — 없으면 null · 못 되돌렸으면 던진다(D-1025 되돌릴 것은 남아 있어 다시 말하면 된다) */
 export async function runLastUndo(now = Date.now()): Promise<string | null> {
   const e = peekUndo(now)
   if (!e) return null
+  // 도는 동안 또 말해도 두 번 되돌리지 않게 먼저 비우고, 못 되돌렸으면 도로 넣는다
   last = null
-  await e.run()
+  try {
+    await e.run()
+  } catch (cause) {
+    if (!last) last = { ...e, at: now }
+    throw cause
+  }
   return e.label
 }

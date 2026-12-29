@@ -18,6 +18,7 @@ import { announceStorageFull, isQuotaError, StorageFullError } from '../storage/
 import { getSupabaseClient } from '../lib/supabase/client'
 import { generateId } from '../storage/localStore'
 import { nowIso } from '../lib/appClock'
+import { insertOnce, sameSig, sureSave } from './insertOnce'
 
 const PREFIX = 'axmvp.module.'
 
@@ -243,22 +244,25 @@ export async function saveRow(
 
   if (isCloud() && workspaceId) {
     try {
-      const { data, error } = await getSupabaseClient()
-        .from('module_data')
-        .upsert({
-          id: row.id,
-          workspace_id: workspaceId,
-          module_key: moduleKey,
-          bucket,
-          client_id: row.clientId || null,
-          payload: row.data,
-          updated_at: now,
-        })
-        .select()
-        .single()
-      if (error) {
-        if (!missingTable(error.message)) throw error
-      } else if (data) {
+      // D-1025 번호가 정해진 줄이라 다시 보내도 한 벌 — 답을 못 받으면 잠깐 쉬고 다시 보낸다
+      const data = await sureSave(async () => {
+        const { data, error } = await getSupabaseClient()
+          .from('module_data')
+          .upsert({
+            id: row.id,
+            workspace_id: workspaceId,
+            module_key: moduleKey,
+            bucket,
+            client_id: row.clientId || null,
+            payload: row.data,
+            updated_at: now,
+          })
+          .select()
+          .single()
+        if (error && !missingTable(error.message)) throw error
+        return data
+      })
+      if (data) {
         const saved = fromRow(data as Record<string, unknown>)
         // D-1022 이 창이 방금 쓴 판 — 기억하지 않으면 새로 만든 줄을 처음 고칠 때 내 앞 저장을 다른 기기 것으로 본다(지운 칸이 되살아났다)
         rowVersions.set(saved.id, saved.updatedAt)
@@ -276,6 +280,18 @@ export async function saveRow(
   else rows.unshift(row)
   writeLocal(key, rows)
   return row
+}
+
+/** D-1025 새 줄 하나 — 저장은 됐는데 답만 못 받아 다시 누르면 같은 번호로(같은 글이 두 줄이 되지 않게) */
+export async function saveNewRow(workspaceId: string | null, moduleKey: string, bucket: string, input: { clientId?: string; data: Record<string, unknown> }, prefix = ''): Promise<ModuleRow> {
+  const id = `${prefix}${generateId()}`
+  if (!isCloud() || !workspaceId) return saveRow(workspaceId, moduleKey, bucket, { ...input, id })
+  return insertOnce({
+    sig: sameSig(`${moduleKey}.${bucket}`, workspaceId, input),
+    id,
+    insert: (key) => saveRow(workspaceId, moduleKey, bucket, { ...input, id: key }),
+    find: (key) => readRow(workspaceId, moduleKey, bucket, key),
+  })
 }
 
 /**
@@ -300,7 +316,10 @@ export async function saveRowChecked(
   const id = input.id
   if (!id || !isCloud() || !workspaceId) return saveRow(workspaceId, moduleKey, bucket, input)
   const prev = rowChains.get(id) ?? Promise.resolve()
-  const run = prev.catch(() => undefined).then(async () => saveCheckedNow(workspaceId, moduleKey, bucket, { ...input, id, data: await overMerged(id, input) }))
+  const run = prev.catch(() => undefined).then(async () => {
+    const data = await overMerged(id, input)
+    return sureSave(() => saveCheckedNow(workspaceId, moduleKey, bucket, { ...input, id, data }))
+  })
   const tail = run.catch(() => undefined)
   rowChains.set(id, tail)
   void tail.then(() => {

@@ -945,19 +945,16 @@ function CalendarContent({ workspaceId, userId }: { workspaceId: string | null; 
                           event={e}
                           onOpen={() => navigate(`/ops/clients/${e.clientId}`)}
                           onResult={appt.enabled && e.kind === 'next' && !e.done && apptDue(e.date, e.title, today, minutesNow(nowDate())) ? () => appt.open(e.clientId) : undefined}
-                          onTodo={() =>
-                            void mutate(
-                              () =>
-                                createJournalEntry(workspaceId, userId, {
-                                  entryDate: today,
-                                  entryType: 'follow_up',
-                                  content: `${e.clientName} · ${e.title}`,
-                                  clientId: e.clientId,
-                                  dueDate: picked ?? today,
-                                }),
-                              '할 일로 옮겼습니다.',
-                            )
-                          }
+                          onTodo={() => {
+                            const content = `${e.clientName} · ${e.title}`
+                            const dueDate = picked ?? today
+                            // D-1025 두 번 눌러도 할 일은 한 줄(아직 안 끝낸 같은 줄이 있으면 더하지 않는다)
+                            if (journal.some((x) => !x.completed && x.clientId === e.clientId && x.content === content && x.dueDate === dueDate)) {
+                              showToast('이미 할 일에 있어요.')
+                              return
+                            }
+                            void mutate(() => createJournalEntry(workspaceId, userId, { entryDate: today, entryType: 'follow_up', content, clientId: e.clientId, dueDate }), '할 일로 옮겼습니다.')
+                          }}
                         />
                       ))}
                     </ul>

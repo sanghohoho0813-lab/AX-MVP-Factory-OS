@@ -8,7 +8,7 @@
  * 모두 규칙 계산 · 문구 틀이다(LLM 호출 없음). 문구 · 가격 · 기준 값은 원본 그대로.
  */
 
-import { useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { fromState } from '../../lib/navFrom'
 import { useDraftState } from '../../lib/useSessionDraft'
@@ -236,7 +236,7 @@ function ProposalWork({
   kinds: Record<string, FeeKind>
   onSave: (next: ClientOpsRecord, msg: string) => void | boolean | Promise<boolean>
   /** D-1011 제안 저장 — 저장한 뒤 고객에게 나간 제안이면 '영업 제안 반응 확인' 할 일까지 */
-  onSaveOffer: (next: ClientOpsRecord, msg: string) => void
+  onSaveOffer: (next: ClientOpsRecord, msg: string) => Promise<boolean>
 }) {
   /** D-122: 계약 완료 확인 시트(받을 날 · 영업자 · 계약 방식 · 보험 · 업무까지 한 번에) */
   const [closing, setClosing] = useState<ContractCloseDraft | null>(null)
@@ -267,10 +267,13 @@ function ProposalWork({
   const [d, setD, resetD] = useDraftState(`axmvp.draft.proposal.${record.id}`, initial)
   // 저장된 제안이 바뀌었을 때만 칸을 새로 채운다 — 계약 준비 체크처럼 다른 것을 저장해도 고르던 상품은 그대로
   const savedKey = JSON.stringify(saved ?? null)
+  // D-1025 저장하는 동안 · 저장이 안 됐을 때 지킬 값 — 저장이 실패하면 고르던 상품 · 월납이 저장 전 것으로 돌아갔다(미팅 준비와 같은 길)
+  const holdRef = useRef<typeof d | null>(null)
   const [seenKey, setSeenKey] = useState(savedKey)
   if (seenKey !== savedKey) {
     setSeenKey(savedKey)
-    resetD()
+    if (holdRef.current) setD(holdRef.current)
+    else resetD()
   }
   const [doc, setDoc] = useState<DocKey>(DOCS.some((x) => x.key === 'client') ? 'client' : 'visit')
   const [scopePkg, setScopePkg] = useState(0)
@@ -311,8 +314,9 @@ function ProposalWork({
     }
   })()
 
-  const save = () =>
-    onSaveOffer(
+  const save = async () => {
+    holdRef.current = d
+    const ok = await onSaveOffer(
       withProposal(record, {
         packages: picked.map((p) => p.name),
         feeManwon: sum,
@@ -321,6 +325,9 @@ function ProposalWork({
       }),
       '제안을 저장했습니다. 예상 수임료도 합계로 맞췄습니다.',
     )
+    if (ok) holdRef.current = null
+    else setD(holdRef.current ?? d)
+  }
 
   const prep = new Set(record.sales?.contractPrep ?? [])
   const prepDone = CONTRACT_CHECKLIST.filter((c) => prep.has(c)).length
@@ -672,6 +679,8 @@ function ProposalContent({ workspaceId }: { workspaceId: string | null }) {
       showToast(msg)
       return true
     } catch (cause) {
+      // D-1025 저장이 안 됐으면 화면도 저장 전으로(다시 읽기까지 실패하면 저장된 것처럼 남았다)
+      if (before) setRecords((list) => list.map((r) => (r === next ? before : r)))
       showToast(cause instanceof Error ? `${cause.message} — 다시 눌러 주세요.` : '저장하지 못했습니다. 다시 눌러 주세요.')
       void load(true)
       return false
@@ -683,12 +692,14 @@ function ProposalContent({ workspaceId }: { workspaceId: string | null }) {
   const auth = useContext(AuthContext)
   const userId = auth?.session?.user.id ?? null
   const viewing = useViewingPilot() !== null
-  const saveOffer = async (next: ClientOpsRecord, msg: string) => {
+  const saveOffer = async (next: ClientOpsRecord, msg: string): Promise<boolean> => {
     const prev = record?.sales?.proposal
-    if (!(await persist(next, msg)) || viewing) return
+    if (!(await persist(next, msg))) return false
+    if (viewing) return true
     // 날은 누른 그 순간의 오늘 — 밤새 열어 둔 화면이 어제 날로 세지 않게
     const note = followNote(await ensureOfferFollow({ workspaceId, userId, clientId: next.id, today: todayLocalDate(), prev, next: next.sales?.proposal }), '영업 제안 반응 확인')
     if (note) showToast(`${msg}${note}`)
+    return true
   }
 
   const savePrice = async (id: string, fee: number | null) => {
@@ -783,7 +794,7 @@ function ProposalContent({ workspaceId }: { workspaceId: string | null }) {
                 {(record.sales?.interests?.length ?? 0) > 0 && stageReached(record, 'm1done') && <PillList items={record.sales?.interests ?? []} />}
               </p>
               {judged ? (
-                <ProposalWork key={record.id} record={record} records={records} catalog={catalog} kinds={kinds} judged={judged} onSave={(n, m) => persist(n, m)} onSaveOffer={(n, m) => void saveOffer(n, m)} />
+                <ProposalWork key={record.id} record={record} records={records} catalog={catalog} kinds={kinds} judged={judged} onSave={(n, m) => persist(n, m)} onSaveOffer={saveOffer} />
               ) : (
                 <p role="status" className="t-sub text-slate-500">맞춤 추천을 읽는 중…</p>
               )}

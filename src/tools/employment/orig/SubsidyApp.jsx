@@ -1984,7 +1984,7 @@ function ExcelImport(props){
         catch(e1){
           console.error("[엑셀 가져오기] bulk 저장 실패 — 단건 저장으로 전환:",e1);
           for(var i2=0;i2<toSave.length;i2++){
-            try{ await io.onSaveEmployee(toSave[i2]); savedIds.push(toSave[i2].id); }
+            try{ if((await io.onSaveEmployee(toSave[i2]))===false)throw new Error("저장하지 못했습니다"); savedIds.push(toSave[i2].id); }
             catch(e2){ failedRows.push({name:toSave[i2].name,error:e2.message||"오류"}); }
           }
         }
@@ -4352,13 +4352,12 @@ function CompDet(props){
   function handleSaveEmp(empData){
     if(st2[0]){
       var prev=st2[0];
-      props.onPatchEmployee(empData.id,empData);
+      /* [D-1025] 저장이 끝난 뒤에만 '저장되었습니다' */
+      Promise.resolve(props.onPatchEmployee(empData.id,empData)).then(function(ok){if(ok!==false)toast("직원 정보가 저장되었습니다.","success");});
       if(prev.status!==empData.status&&props.onLog)props.onLog(company.id,empData.name+" 상태가 '"+stLabel(prev.status)+"' → '"+stLabel(empData.status)+"'"+particle(stLabel(empData.status),"으로/로")+" 변경됨","상태변경");
-      toast("직원 정보가 저장되었습니다.","success");
     } else {
-      props.onSaveEmployee(empData);
+      Promise.resolve(props.onSaveEmployee(empData)).then(function(ok){if(ok!==false)toast("직원이 등록되었습니다.","success");});
       if(props.onLog)props.onLog(company.id,empData.name+" 대상자 등록","상태변경");
-      toast("직원이 등록되었습니다.","success");
     }
     st1[1](false);
     st2[1](null);
@@ -4367,9 +4366,8 @@ function CompDet(props){
     if(st3[0]){
       var before=st3[0].rounds||[];
       var newlyPaid=rounds.filter(function(r,i){return r.isPaid&&!(before[i]&&before[i].isPaid);});
-      props.onPatchEmployee(st3[0].id,{rounds:rounds});
+      Promise.resolve(props.onPatchEmployee(st3[0].id,{rounds:rounds})).then(function(ok){if(ok!==false)toast("회차 지급 상태가 저장되었습니다.","success");});
       if(newlyPaid.length>0&&props.onLog)props.onLog(company.id,st3[0].name+" "+newlyPaid.map(function(r){return r.label;}).join(",")+" 지급 확인("+fMan(newlyPaid.reduce(function(s,r){return s+(r.received||0);},0))+")","지급확인");
-      toast("회차 지급 상태가 저장되었습니다.","success");
     }
     st3[1](null);st4[1](null);
   }

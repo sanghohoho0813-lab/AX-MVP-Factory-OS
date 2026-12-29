@@ -132,7 +132,8 @@ export function ClientYearPlanSheet({
   }
   const save = async () => {
     if (!pick || busy) return
-    const list = choices.filter((c) => pick.has(c.item.id))
+    // D-1025 앞서 걸린 것은 빼고(일부만 걸린 뒤 다시 누르면 앞의 것이 두 번 걸렸다)
+    const list = choices.filter((c) => pick.has(c.item.id) && !made.has(c.item.id))
     if (!list.length) return
     setBusy(true)
     let ok = 0
@@ -153,7 +154,7 @@ export function ClientYearPlanSheet({
     }
   }
   const shown = pick ? (more ? choices : choices.slice(0, 5)) : []
-  const pickedCount = pick ? choices.filter((c) => pick.has(c.item.id)).length : 0
+  const pickedCount = pick ? choices.filter((c) => pick.has(c.item.id) && !made.has(c.item.id)).length : 0
   return (
     <>
       <Modal
@@ -201,7 +202,7 @@ export function ClientYearPlanSheet({
             <ul className="flex flex-col divide-y divide-slate-200 rounded-(--radius-control) border border-slate-200 bg-white">
               {shown.map((c) => {
                 const dup = already.has(c.todo.content) || made.has(c.item.id)
-                const on = pick.has(c.item.id)
+                const on = pick.has(c.item.id) && !made.has(c.item.id)
                 return (
                   <li key={c.item.id} data-testid="year-todo-row" data-dup={dup ? '1' : undefined}>
                     <label className={`flex min-h-11 items-center gap-2.5 px-3.5 py-2 ${dup ? 'cursor-default' : 'cursor-pointer hover:bg-slate-50'}`}>

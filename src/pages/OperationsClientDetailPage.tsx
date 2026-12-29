@@ -51,6 +51,9 @@ import { DocFolderView } from '../components/ops/DocFolderView'
 import { readDocView, writeDocView, type DocView } from '../lib/docViewPref'
 import { useAuth } from '../auth/AuthProvider'
 import { ontoNow } from '../services/clientMerge'
+import { alreadyIn, type CommitTry, keptOnto, withoutFailed } from '../services/commitUndo'
+import { answerLost } from '../services/insertOnce'
+import { errorText } from '../lib/errorText'
 import { getDataModeConfig } from '../data/dataMode'
 import {
   canUploadFiles,
@@ -58,6 +61,7 @@ import {
   onClientSaveNews,
   saveClient,
   ClientSaveConflictError,
+  LateSavedError,
   storeDocumentFile,
   withContract,
   withCustomDocument,
@@ -597,9 +601,17 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
   /** 업체를 빨리 옮겨 다닐 때 늦게 온 예전 업체 응답을 버린다(D-122) */
   const loadSeq = useRef(0)
 
+  /** D-1025 아직 '저장됐다' 는 답을 못 받은 고침들(처음 것의 before = 마지막으로 확인된 기록) · 저장 못 해 걷어 낸 것들 */
+  const triesRef = useRef<CommitTry[]>([])
+  const failedRef = useRef<CommitTry[]>([])
+  const commitRef = useRef<((next: ClientOpsRecord, typed?: boolean) => Promise<boolean>) | null>(null)
+  /** 저장하지 못한 채 서버도 다시 못 읽었다 — 연결되면 저절로 맞춘다. kept = 칸에 적던 글이 남아 있다 */
+  const [outOfSync, setOutOfSync] = useState<'' | 'read' | 'kept'>('')
+
   const load = useCallback(
     async (quiet = false) => {
       const seq = ++loadSeq.current
+      const at = latestRef.current
       try {
         // 저장 실패 뒤 다시 읽을 때는 화면을 '불러오는 중' 으로 바꾸지 않는다 — 열어 둔 칸 · 적던 글이 사라지지 않게
         if (!quiet) setLoading(true)
@@ -610,11 +622,24 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
         setPeers(all)
         const hit = all.find((r) => r.id === clientId)
         const found = hit ? normalizeClientOps(hit) : null
+        // 조용히 다시 읽는 사이 또 고쳤으면 그 저장이 가장 새 것이다
+        if (quiet && (loopRef.current || latestRef.current !== at)) return
         latestRef.current = found
         setRecord(found)
         setNotFound(found === null)
+        const kept = triesRef.current[0]
+        const failed = failedRef.current
+        triesRef.current = []
+        failedRef.current = []
+        setOutOfSync('')
+        if (!quiet || !found) return
+        // D-1025 답만 못 받았던 것이면 그렇다고 — 또 누르지 않게
+        if (failed.some((t) => alreadyIn(t, found))) showToast('조금 전에 누른 것이 저장돼 있었어요 — 또 누르지 않아도 돼요.')
+        if (!kept?.before) return
+        const next = keptOnto(kept.before, kept.after, found)
+        if (next.left) void commitRef.current?.(next.record, true)
       } catch (cause) {
-        showToast(cause instanceof Error ? cause.message : '불러오지 못했습니다.')
+        if (!quiet) showToast(cause instanceof Error ? cause.message : '불러오지 못했습니다.')
       } finally {
         if (!quiet && seq === loadSeq.current) setLoading(false)
       }
@@ -685,8 +710,9 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
   // D-627 고객 플랫폼 연결 여부 칩은 머리에서 뺐다(고객 플랫폼 탭이 그대로 보여 준다) — 헤더용으로 따로 읽지 않는다
 
   const commit = useCallback(
-    (next: ClientOpsRecord): Promise<boolean> => {
+    (next: ClientOpsRecord, /** 칸에 바로 적는 글 — 저장이 안 돼도 화면에서 걷어 내지 않는다 */ typed = false): Promise<boolean> => {
       const before = latestRef.current
+      triesRef.current.push({ before, after: next, typed })
       latestRef.current = next
       setRecord(next)
       // D-1011 계약 · 이탈 · 보류로 바뀐 저장이면 열려 있던 '영업 제안 반응 확인' 할 일도 끝낸다(저장된 뒤에 · 되돌리면 다시 연다)
@@ -706,8 +732,11 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
           for (;;) {
             const target: ClientOpsRecord | null = latestRef.current
             if (!target) break
+            const sending = triesRef.current.length
             const saved: ClientOpsRecord = await saveClient(target)
+            triesRef.current = triesRef.current.slice(sending)
             if (latestRef.current === target) {
+              setOutOfSync('')
               latestRef.current = saved
               setRecord(saved)
               setSavedAt(Date.now())
@@ -717,8 +746,22 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
           return true
         } catch (cause) {
           // SYNC-2(D-547) 같은 칸이 겹쳤으면 화면 위 고르기 판이 알린다 — 같은 말을 또 띄우지 않는다(먼저 저장된 내용을 보여 주고, 고르면 그 판으로 바뀐다)
-          if (!(cause instanceof ClientSaveConflictError && cause.conflicts.length > 0))
-            showToast(cause instanceof Error ? `${cause.message} — 저장된 내용으로 다시 불러왔습니다.` : '저장하지 못했습니다. 저장된 내용으로 다시 불러왔습니다.')
+          // D-1025 저장이 안 됐으면 화면도 저장 전으로 — 예전에는 다시 읽기마저 실패하면 저장 안 된 받을 돈 줄이 저장된 것처럼 남고, 다시 누르면 두 줄이 됐다
+          const offline = answerLost(cause)
+          const tries = triesRef.current
+          if (latestRef.current && tries.length) {
+            const back = withoutFailed(latestRef.current, tries, offline || cause instanceof LateSavedError)
+            latestRef.current = back.record
+            setRecord(back.record)
+            triesRef.current = back.kept ? [{ before: tries[0].before, after: back.record, typed: true }] : []
+            failedRef.current = tries.filter((t) => !t.typed)
+            setOutOfSync(back.kept ? 'kept' : 'read')
+          }
+          const kept = triesRef.current.length > 0
+          if (cause instanceof ClientSaveConflictError) {
+            if (cause.conflicts.length === 0) showToast(`${cause.message}.`)
+          } else if (kept) showToast('아직 저장하지 못했어요 — 적은 글은 그대로 두었어요. 연결되면 저절로 저장할게요.')
+          else showToast(offline ? '인터넷 연결이 끊긴 것 같아요 — 저장하지 못해 저장 전으로 되돌렸어요. 연결되면 다시 눌러 주세요.' : `${errorText(cause, '저장하지 못했어요')} — 저장 전으로 되돌렸어요.`)
           void load(true)
           return false
         } finally {
@@ -730,6 +773,22 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
     },
     [showToast, load, workspaceId],
   )
+  commitRef.current = commit
+
+  // D-1025 서버를 다시 못 읽은 채면 — 연결되는 대로(또는 8초마다) 저절로 맞추고, 남겨 둔 글을 저장한다. 그 전에 창을 닫으려 하면 한 번 묻는다
+  useEffect(() => {
+    if (!outOfSync) return
+    const again = () => void load(true)
+    const timer = window.setInterval(again, 8000)
+    const ask = (e: BeforeUnloadEvent) => e.preventDefault()
+    window.addEventListener('online', again)
+    if (outOfSync === 'kept') window.addEventListener('beforeunload', ask)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('online', again)
+      window.removeEventListener('beforeunload', ask)
+    }
+  }, [outOfSync, load])
 
   /**
    * D-489 '무슨 서류인가요?' 로 맞는 칸에 옮기면 그 파일을 다시 읽어 회사 정보로(사업자등록증 → 번호 · 설립일 …).
@@ -1087,6 +1146,16 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
   return (
     <div className="flex flex-col gap-5">
       <SavedBadge savedAt={savedAt} />
+      {outOfSync === 'kept' && (
+        <div role="status" data-testid="unsaved-bar" className="flex flex-wrap items-center justify-between gap-2 rounded-(--radius-control) border border-slate-200 bg-white px-4 py-2.5">
+          <p className="t-body break-keep text-slate-900">
+            적은 글이 <b className="font-semibold text-danger-700">아직 저장 전</b>이에요 — 연결되면 저절로 저장해요.
+          </p>
+          <Button size="sm" variant="secondary" onClick={() => void load(true)}>
+            지금 저장
+          </Button>
+        </div>
+      )}
 
       {/* 헤더 — D-696 PC(lg) 는 두 칸: 왼쪽 이름 · 연락처 · 지금 할 것 / 오른쪽 동그라미 바로가기(휴대폰처럼 이름 아래에 두면 머리가 40px 넘게 길어져 회사 정보가 첫 화면 밖으로 밀렸다) */}
       <div className="flex flex-col gap-3 lg:grid lg:grid-cols-[minmax(0,1fr)_auto] lg:items-start lg:gap-x-6">
@@ -1274,7 +1343,9 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
             lastBatch={lastBatch}
             onUpload={openUpload}
             onCommit={async (next, msg) => {
-              if (await commit(next)) showToast(msg)
+              const ok = await commit(next)
+              if (ok) showToast(msg)
+              return ok
             }}
             userId={userId}
             onCommitQuiet={commit}
@@ -1497,7 +1568,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
             countTone={factCount.toConfirm > 0 ? 'warning' : 'neutral'}
             summary={factCount.toConfirm > 0 ? `확인할 숫자 ${factCount.toConfirm}개` : undefined}
           >
-            <FactNumbersCard record={record} now={nowIso()} hideTitle onCommit={async (next, msg) => { if (await commit(next)) showToast(msg) }} />
+            <FactNumbersCard record={record} now={nowIso()} hideTitle onCommit={async (next, msg) => { const ok = await commit(next); if (ok) showToast(msg); return ok }} />
           </Fold>
 
         {(pendingFacts(record).length > 0 || alerts.length > 0) && (
@@ -1530,7 +1601,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
           </Suspense>
         )}
 
-        <ClientSalesCard record={record} introducer={introducer?.client ? introducer.label : ''} onSave={(next) => void commit(next)} onContract={openClose} onOffer={offerEnabled ? () => openOffer(latestRef.current ?? record) : undefined} />
+        <ClientSalesCard record={record} introducer={introducer?.client ? introducer.label : ''} onSave={commit} onContract={openClose} onOffer={offerEnabled ? () => openOffer(latestRef.current ?? record) : undefined} />
 
         {/* D-124: 계약 전(잠재고객)이고 적힌 계약 정보도 없으면 빈 계약 카드를 띄우지 않는다 — 계약은 영업 카드의 '계약 완료' 에서 */}
         {(!isProspect(record) || hasContractInfo(record)) && (
@@ -1803,7 +1874,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
                         다음에 할 일
                         <input
                           value={state.nextStep}
-                          onChange={(e) => void commit(withService(record, meta.key, { nextStep: e.target.value }))}
+                          onChange={(e) => void commit(withService(record, meta.key, { nextStep: e.target.value }), true)}
                           placeholder="예: 선행기술 조사 결과 검토"
                           className={`mt-1 ${inputCls}`}
                         />
@@ -1814,7 +1885,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
                       메모
                       <textarea
                         value={state.note}
-                        onChange={(e) => void commit(withService(record, meta.key, { note: e.target.value }))}
+                        onChange={(e) => void commit(withService(record, meta.key, { note: e.target.value }), true)}
                         rows={2}
                         className={`mt-1 ${inputCls}`}
                       />
@@ -2288,7 +2359,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
                             {meta.key === 'jointCertificate' ? '보관 위치 (비밀번호는 적지 마세요)' : '메모'}
                             <input
                               value={state.note}
-                              onChange={(e) => void commit(withDocument(record, meta.key, { note: e.target.value }))}
+                              onChange={(e) => void commit(withDocument(record, meta.key, { note: e.target.value }), true)}
                               placeholder={
                                 meta.key === 'jointCertificate'
                                   ? '예: 대표님 USB / 회사 PC 바탕화면'
@@ -3067,34 +3138,34 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
         {infoOpen && (
         <Panel>
           <div className="grid gap-x-8 gap-y-1 sm:grid-cols-2">
-            <TextField label="업체명" value={record.companyName} onChange={(v) => void commit(withProfileFieldTyped(record, 'companyName', v, nowIso()))} />
-            <TextField label="설립일(개업일)" field="establishedAt" value={record.establishedAt} onChange={(v) => void commit(withProfileFieldTyped(record, 'establishedAt', v, nowIso()))} placeholder="2019-03-05" />
-            <TextField label="사업자등록번호" value={record.businessNumber} onChange={(v) => void commit(withProfileFieldTyped(record, 'businessNumber', v, nowIso()))} placeholder="000-00-00000" />
-            <TextField label="법인등록번호" value={record.corporateNumber} onChange={(v) => void commit(withProfileFieldTyped(record, 'corporateNumber', v, nowIso()))} />
-            <TextField label="업태" field="businessCategory" value={record.businessCategory} onChange={(v) => void commit(withProfileFieldTyped(record, 'businessCategory', v, nowIso()))} placeholder="예: 제조업" />
-            <TextField label="종목" value={record.businessItem} onChange={(v) => void commit(withProfileFieldTyped(record, 'businessItem', v, nowIso()))} placeholder="예: 간판 및 광고물 제조업" />
-            <TextField label="종목(그 외)" value={record.businessItemsExtra} onChange={(v) => void commit({ ...record, businessItemsExtra: v })} placeholder="여러 개면 · 로 이어서" />
-            <TextField label="업종(분류)" value={record.industry} onChange={(v) => void commit({ ...record, industry: v })} />
-            <TextField label="본점 주소" field="businessAddress" value={record.businessAddress} onChange={(v) => void commit(withProfileFieldTyped(record, 'businessAddress', v, nowIso()))} />
+            <TextField label="업체명" value={record.companyName} onChange={(v) => void commit(withProfileFieldTyped(record, 'companyName', v, nowIso()), true)} />
+            <TextField label="설립일(개업일)" field="establishedAt" value={record.establishedAt} onChange={(v) => void commit(withProfileFieldTyped(record, 'establishedAt', v, nowIso()), true)} placeholder="2019-03-05" />
+            <TextField label="사업자등록번호" value={record.businessNumber} onChange={(v) => void commit(withProfileFieldTyped(record, 'businessNumber', v, nowIso()), true)} placeholder="000-00-00000" />
+            <TextField label="법인등록번호" value={record.corporateNumber} onChange={(v) => void commit(withProfileFieldTyped(record, 'corporateNumber', v, nowIso()), true)} />
+            <TextField label="업태" field="businessCategory" value={record.businessCategory} onChange={(v) => void commit(withProfileFieldTyped(record, 'businessCategory', v, nowIso()), true)} placeholder="예: 제조업" />
+            <TextField label="종목" value={record.businessItem} onChange={(v) => void commit(withProfileFieldTyped(record, 'businessItem', v, nowIso()), true)} placeholder="예: 간판 및 광고물 제조업" />
+            <TextField label="종목(그 외)" value={record.businessItemsExtra} onChange={(v) => void commit({ ...record, businessItemsExtra: v }, true)} placeholder="여러 개면 · 로 이어서" />
+            <TextField label="업종(분류)" value={record.industry} onChange={(v) => void commit({ ...record, industry: v }, true)} />
+            <TextField label="본점 주소" field="businessAddress" value={record.businessAddress} onChange={(v) => void commit(withProfileFieldTyped(record, 'businessAddress', v, nowIso()), true)} />
 
             {/* 대표자와 담당자는 다른 사람일 수 있다 — 대표는 김대표인데 실무는 이과장이 하는 경우 */}
-            <TextField label="대표자 이름" value={record.representativeName} onChange={(v) => void commit(withProfileFieldTyped(record, 'representativeName', v, nowIso()))} placeholder="비우면 담당자 이름을 씁니다" />
-            <TextField label="대표자 생년월일" value={record.representativeBirth} onChange={(v) => void commit(withProfileFieldTyped(record, 'representativeBirth', v, nowIso()))} placeholder="1980-12-31" />
-            <TextField label="담당자 이름" value={record.contactName} onChange={(v) => void commit({ ...record, contactName: v })} />
-            <TextField label="담당자 직급" value={record.contactTitle} onChange={(v) => void commit({ ...record, contactTitle: v })} placeholder="예: 대표이사, 부장" />
-            <TextField label="상시근로자 수" field="employeeCount" value={record.employeeCount} onChange={(v) => void commit(withProfileFieldTyped(record, 'employeeCount', v, nowIso()))} placeholder="예: 5명(대표 포함)" />
-            <TextField label="주주·임원 구성" value={record.shareholders} onChange={(v) => void commit({ ...record, shareholders: v })} placeholder="예: 대표 60% · 배우자 40% / 등기임원 2명" />
+            <TextField label="대표자 이름" value={record.representativeName} onChange={(v) => void commit(withProfileFieldTyped(record, 'representativeName', v, nowIso()), true)} placeholder="비우면 담당자 이름을 씁니다" />
+            <TextField label="대표자 생년월일" value={record.representativeBirth} onChange={(v) => void commit(withProfileFieldTyped(record, 'representativeBirth', v, nowIso()), true)} placeholder="1980-12-31" />
+            <TextField label="담당자 이름" value={record.contactName} onChange={(v) => void commit({ ...record, contactName: v }, true)} />
+            <TextField label="담당자 직급" value={record.contactTitle} onChange={(v) => void commit({ ...record, contactTitle: v }, true)} placeholder="예: 대표이사, 부장" />
+            <TextField label="상시근로자 수" field="employeeCount" value={record.employeeCount} onChange={(v) => void commit(withProfileFieldTyped(record, 'employeeCount', v, nowIso()), true)} placeholder="예: 5명(대표 포함)" />
+            <TextField label="주주·임원 구성" value={record.shareholders} onChange={(v) => void commit({ ...record, shareholders: v }, true)} placeholder="예: 대표 60% · 배우자 40% / 등기임원 2명" />
 
-            <TextField label="담당자 휴대폰" value={record.contactPhone} onChange={(v) => void commit({ ...record, contactPhone: v })} placeholder="010-0000-0000" />
-            <TextField label="회사 대표번호" value={record.companyPhone} onChange={(v) => void commit({ ...record, companyPhone: v })} />
-            <TextField label="이메일" value={record.contactEmail} onChange={(v) => void commit({ ...record, contactEmail: v })} />
-            <TextField label="홈페이지" value={record.homepage} onChange={(v) => void commit({ ...record, homepage: v })} />
+            <TextField label="담당자 휴대폰" value={record.contactPhone} onChange={(v) => void commit({ ...record, contactPhone: v }, true)} placeholder="010-0000-0000" />
+            <TextField label="회사 대표번호" value={record.companyPhone} onChange={(v) => void commit({ ...record, companyPhone: v }, true)} />
+            <TextField label="이메일" value={record.contactEmail} onChange={(v) => void commit({ ...record, contactEmail: v }, true)} />
+            <TextField label="홈페이지" value={record.homepage} onChange={(v) => void commit({ ...record, homepage: v }, true)} />
           </div>
           <label className="mt-3 block text-[0.875rem] font-medium text-slate-600">
             메모
             <textarea
               value={record.notes}
-              onChange={(e) => void commit({ ...record, notes: e.target.value })}
+              onChange={(e) => void commit({ ...record, notes: e.target.value }, true)}
               rows={3}
               className={`mt-1 ${inputCls}`}
             />
@@ -3148,9 +3219,12 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
               put('businessItem', picked.businessItem)
               if (picked.businessItemsExtra) next.businessItemsExtra = picked.businessItemsExtra
               const filled = Object.values(picked).filter((v) => typeof v === 'string' && v.trim() !== '').length
-              void commit(withActivity(next, 'profile', `서류에서 기업 정보 ${filled}개 항목 반영`))
-              setImportOpen(false)
-              showToast('서류에서 읽은 정보를 반영했습니다.')
+              // D-1025 저장된 뒤에만 창을 닫고 '반영했습니다' — 안 됐으면 고른 것이 창에 남아 다시 누르면 된다
+              void commit(withActivity(next, 'profile', `서류에서 기업 정보 ${filled}개 항목 반영`)).then((ok) => {
+                if (!ok) return
+                setImportOpen(false)
+                showToast('서류에서 읽은 정보를 반영했습니다.')
+              })
             }}
           />
         </Suspense>

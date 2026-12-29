@@ -12,7 +12,7 @@ import { getDataModeConfig } from '../../data/dataMode'
 import { getSupabaseClient } from '../../lib/supabase/client'
 import { generateId } from '../../storage/localStore'
 import { localDateOf, nowIso } from '../../lib/appClock'
-import { deleteRow, listRows, saveRow } from '../moduleData'
+import { deleteRow, listRows, saveNewRow, saveRow } from '../moduleData'
 import { recordLocalEvent } from '../customerBridgeService'
 import { normalizeNotice, type GrantNotice } from './grantMatch'
 
@@ -265,7 +265,7 @@ export async function recordSent(workspaceId: string | null, clientId: string, n
   const comments = textMap(extra.comments)
   const note = extra.note?.trim() ? extra.note.trim().slice(0, 200) : ''
   const more = { ...(titles ? { titles } : {}), ...(comments ? { comments } : {}), ...(note ? { note } : {}) }
-  const row = await saveRow(workspaceId, MODULE, SENT, { clientId, data: { noticeIds, channel, at, ...more } })
+  const row = await saveNewRow(workspaceId, MODULE, SENT, { clientId, data: { noticeIds, channel, at, ...more } }, 'gs_')
   return { id: row.id, clientId, noticeIds, channel, at, ...more }
 }
 

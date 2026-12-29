@@ -6,7 +6,7 @@
  * 자동으로 새 형식으로 승격한다. 기존에 입력한 내용은 사라지지 않는다.
  */
 
-import { insertOnce, sameSig } from './insertOnce'
+import { answerLost, insertOnce, lookAgain, sameContent, sameSig } from './insertOnce'
 import { getDataModeConfig } from '../data/dataMode'
 import { getSupabaseClient } from '../lib/supabase/client'
 import { generateId, notifyStoreChanged, readJson, STORAGE_KEYS, writeJson } from '../storage/localStore'
@@ -879,7 +879,7 @@ const sentRecords = sentMemory<ClientOpsRecord>()
 const sentAs = new Map<string, ClientOpsRecord>()
 const SENT_MAX = 60
 /** 답을 못 받은 저장이 넘긴 내용(업체마다 몇 개) — 서버에 이미 들어가 있으면 다른 기기 것이 아니라 내 것이다 */
-const unanswered = new Map<string, { sent: ClientOpsRecord; wrote: ClientOpsRecord }[]>()
+const unanswered = new Map<string, { sent: ClientOpsRecord; wrote: ClientOpsRecord; mark: number }[]>()
 
 export function saveClient(record: ClientOpsRecord): Promise<ClientOpsRecord> {
   if (isLocal())
@@ -892,7 +892,7 @@ export function saveClient(record: ClientOpsRecord): Promise<ClientOpsRecord> {
   const mark = sentRecords.mark(record, sent)
   return inSaveLane(record.id, async () => {
     try {
-      const saved = await saveClientNow(record, sentRecords.sentBy(from))
+      const saved = await saveClientNow(record, sentRecords.sentBy(from), { from, own: mark })
       sentAs.set(`${saved.id}|${saved.updatedAt}`, sent)
       while (sentAs.size > SENT_MAX) {
         const oldest = sentAs.keys().next().value
@@ -1048,8 +1048,49 @@ function restartVersions(id: string, to: string): void {
   ownVersions.set(id, { seen: new Set<string>(), latest: to })
 }
 
+/**
+ * D-1025 앞 저장은 들어갔는데 답을 못 받아, 화면은 '못 했다' 고 보고 저장 전으로 되돌려 둔 뒤 다시 누른 것 — 또 넣으면 받을 돈이 두 번이 된다.
+ * 넣지 않고 지금 저장된 것을 보여 준다(더 넣을 것이 있으면 보고 누르게).
+ */
+export class LateSavedError extends ClientSaveConflictError {
+  constructor(latest: ClientOpsRecord) {
+    super(latest)
+    this.name = 'LateSavedError'
+    this.message = '조금 전에 누른 것이 저장돼 있었어요 — 또 넣지 않았어요. 지금 내용을 보고, 더 넣을 것이 있으면 다시 눌러 주세요'
+  }
+}
+
 /** 한 줄 쓰기 — base 판 그대로일 때만(0줄이면 null · 로컬은 늘 쓴다) · restart = editClient 의 쓰기 */
 async function writeClientRow(next: ClientOpsRecord, base: string, restart = false): Promise<ClientOpsRecord | null> {
+  if (isLocal() || !base) return putClientRow(next, base, restart)
+  try {
+    return await putClientRow(next, base, restart)
+  } catch (cause) {
+    if (!answerLost(cause)) throw cause
+    // D-1025 답을 못 받았다 — 잠깐 뒤 서버를 보고 가른다(들어갔으면 저장된 것 · 안 들어갔으면 한 번 더 · 그 사이 다른 곳이 고쳤으면 부르는 쪽이 합친다)
+    const look = await lookAgain(async () => {
+      const { data, error } = await getSupabaseClient().from('operations_clients').select('*').eq('id', next.id).eq('workspace_id', next.workspaceId as string).maybeSingle()
+      if (error) throw error
+      return data ? fromRow(data as Record<string, unknown>) : null
+    })
+    if (!look) throw cause
+    if (!look.seen) return null
+    if (recordGap(next, look.seen) === 0) return tookClientRow(look.seen, base, restart)
+    if (look.seen.updatedAt === base) return putClientRow(next, base, restart)
+    if (restart) throw cause // 고치는 함수를 다시 부르면 같은 줄을 두 번 넣을 수 있다
+    return null
+  }
+}
+
+/** 이 창이 저장한 판으로 기억 */
+function tookClientRow(saved: ClientOpsRecord, base: string, restart: boolean): ClientOpsRecord {
+  if (restart) restartVersions(saved.id, saved.updatedAt)
+  else rememberVersion(saved.id, base, saved.updatedAt)
+  rememberSnapshot(saved)
+  return saved
+}
+
+async function putClientRow(next: ClientOpsRecord, base: string, restart: boolean): Promise<ClientOpsRecord | null> {
   if (isLocal()) {
     writeLocal(readLocal().map((item) => (item.id === next.id ? next : item)))
     return next
@@ -1070,18 +1111,21 @@ async function writeClientRow(next: ClientOpsRecord, base: string, restart = fal
   const { data, error } = await query.select().maybeSingle()
   if (error) throw error
   if (!data) return null
-  const saved = fromRow(data as Record<string, unknown>)
-  if (restart) restartVersions(saved.id, saved.updatedAt)
-  else rememberVersion(saved.id, base, saved.updatedAt)
-  rememberSnapshot(saved)
-  return saved
+  return tookClientRow(fromRow(data as Record<string, unknown>), base, restart)
 }
 
-async function saveClientNow(input: ClientOpsRecord, from: ClientOpsRecord | undefined, attempt = 0, sent: ClientOpsRecord = normalizeClientOps(input)): Promise<ClientOpsRecord> {
+async function saveClientNow(
+  input: ClientOpsRecord,
+  from: ClientOpsRecord | undefined,
+  /** 넘긴 기록이 이어받은 표시 · 이번에 단 표시(차례대로 커진다) */
+  marks: { from: number; own: number } = { from: 0, own: 0 },
+  attempt = 0,
+  sent: ClientOpsRecord = normalizeClientOps(input),
+): Promise<ClientOpsRecord> {
   const record = isLocal() ? input : ontoOwnLatest(input, from)
   const next = normalizeClientOps({ ...record, updatedAt: nowIso() })
   const lost = unanswered.get(next.id) ?? []
-  if (!isLocal()) unanswered.set(next.id, [...lost, { sent, wrote: next }].slice(-6))
+  if (!isLocal()) unanswered.set(next.id, [...lost, { sent, wrote: next, mark: marks.own }].slice(-6))
   const saved = await writeClientRow(next, isLocal() ? '' : expectedVersion(record))
   unanswered.delete(next.id) // 답을 받았다(0줄도 답이다)
   if (!saved) {
@@ -1090,20 +1134,28 @@ async function saveClientNow(input: ClientOpsRecord, from: ClientOpsRecord | und
     if (readError) throw readError
     if (cur) {
       const latest = fromRow(cur as Record<string, unknown>)
+      const read0 = snapshotOf(latest.id, latest.updatedAt) // 이 판을 이 창의 어느 화면이 이미 읽었나
       rememberSnapshot(latest)
       // D-1022 답을 못 받은 내 앞 저장이 그대로 들어가 있다 — 그 판을 이어 고친다(합치지 않는다 · 묻지 않는다)
       const mine = attempt < 3 ? lost.find((x) => recordGap(x.wrote, latest) === 0) : undefined
       if (mine) {
-        rememberVersion(latest.id, record.updatedAt, latest.updatedAt)
         const saw = snapshotOf(sent.id, sent.updatedAt)
-        return saveClientNow(saw ? rebaseOnOwn(sent, [saw, mine.sent], latest) : editsOnto(mine.sent, sent, latest), undefined, attempt + 1, sent)
+        // D-1025 화면은 앞 저장이 안 된 줄 알고 저장 전으로 되돌려 두었다(앞에 넘긴 기록에서 이어 만든 것이 아니고 · 그때와 같은 판을 보고 있다)
+        if (saw && marks.from < mine.mark && sent.updatedAt === mine.sent.updatedAt) {
+          // 같은 것을 다시 누른 것 — 이미 들어가 있으니 또 넣지 않고 저장된 것으로
+          if (sameContent(sent, mine.sent)) return tookClientRow(latest, record.updatedAt, false)
+          // 고쳐서 다시 누른 것(앞 고침이 하나도 안 남아 있다) — 두 줄이 되지 않게 지금 저장된 것을 먼저 보여 준다
+          if (!read0 && recordGap(mine.sent, saw) > 0 && recordGap(editsOnto(mine.sent, saw, sent), sent) === 0) throw new LateSavedError(latest)
+        }
+        rememberVersion(latest.id, record.updatedAt, latest.updatedAt)
+        return saveClientNow(saw ? rebaseOnOwn(sent, [saw, mine.sent], latest) : editsOnto(mine.sent, sent, latest), undefined, marks, attempt + 1, sent)
       }
       // SYNC-2 이 화면이 읽은 판을 기억하고 있으면 — 다른 곳 고침과 합친다. 서로 다른 칸이면 합친 판으로 다시 저장(세 번까지)
       const read = snapshotOf(record.id, record.updatedAt)
       if (read && attempt < 3) {
         const { merged, conflicts } = mergeClientEdits(read, record, latest)
         if (conflicts.length === 0) {
-          const saved = await saveClientNow(merged, undefined, attempt + 1, sent)
+          const saved = await saveClientNow(merged, undefined, marks, attempt + 1, sent)
           announce({ kind: 'merged', record: saved })
           return saved
         }
