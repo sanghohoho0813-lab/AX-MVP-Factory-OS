@@ -1,0 +1,48 @@
+/**
+ * D-1024 글 · 대본 화면의 주제 칩 — 내 고객의 관심 주제 → 내 분야 → 나머지(services/marketing/myTopics).
+ *  - 다 읽기 전에는 칩을 그리지 않는다(누르려는 순간 자리가 바뀌지 않게) — 1.5초 안에 못 읽으면 예전 차례 그대로 그리고 그 뒤로 바꾸지 않는다.
+ *  - 업체는 이 작업공간 것만 읽는다(읽기만 · 이름 · 메모는 쓰지 않는다).
+ */
+import { useEffect, useMemo, useState } from 'react'
+import { listClients } from '../../services/clientOpsService'
+import { useBrandProfile } from '../../services/brandProfile'
+import { askedByClients, askedFact, askedLine, myTopics, type AskedCount, type MyTopic } from '../../services/marketing/myTopics'
+import { isMarketingCustomer } from '../../services/marketing/persona'
+import { readWeekTopics, topicChips, type TopicChip } from '../../services/marketing/quickStart'
+
+const WAIT_MS = 1500
+
+export function useMyTopics(workspaceId: string | null, today: string, prefs: { interests?: readonly string[] }, prefsLoaded: boolean, topic: string) {
+  const brand = useBrandProfile()
+  const customer = isMarketingCustomer()
+  const [asked, setAsked] = useState<AskedCount[] | null>(null)
+  const [late, setLate] = useState(false)
+  useEffect(() => {
+    let alive = true
+    setAsked(null)
+    setLate(false)
+    const t = window.setTimeout(() => alive && setLate(true), WAIT_MS)
+    void listClients(workspaceId)
+      .then((list) => alive && setAsked(askedByClients(list)))
+      .catch(() => alive && setAsked([]))
+    return () => {
+      alive = false
+      window.clearTimeout(t)
+    }
+  }, [workspaceId])
+  const known = asked !== null && prefsLoaded && (!customer || (brand.loaded && brand.workspaceId === workspaceId))
+  const [shown, setShown] = useState<{ ws: string | null; list: MyTopic[] } | null>(null)
+  useEffect(() => {
+    // 한 번 그린 차례는 그 화면에 있는 동안 그대로 둔다
+    if (shown?.ws === workspaceId) return
+    if (known) {
+      const p = brand.profile
+      setShown({ ws: workspaceId, list: myTopics({ asked, interests: customer ? prefs.interests : [], field: customer ? [p.specialties, p.industry].filter(Boolean).join(' · ') : '' }) })
+    } else if (late) setShown({ ws: workspaceId, list: myTopics({}) })
+  }, [known, late, workspaceId, shown, asked, prefs, brand.profile, customer])
+
+  const list = shown?.ws === workspaceId ? shown.list : null
+  const chips = useMemo<TopicChip[]>(() => topicChips(readWeekTopics(today), list ?? []), [today, list])
+  const mine = useMemo(() => (asked ?? []).find((a) => a.topic === topic.trim()), [asked, topic])
+  return { chips, ready: list !== null, line: (ai: boolean) => askedLine(mine, ai), fact: askedFact(mine) }
+}

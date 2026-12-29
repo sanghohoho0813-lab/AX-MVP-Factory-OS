@@ -19,7 +19,7 @@
  *   [더 보기] 는 들어올 때마다 접힌 채(펼친 것을 기억하지 않는다 · [모두 펼치기] 를 해 둔 사람만 처음부터 펼침). 2단계(글 칸)는 글이 생긴 뒤에야 그 아래에.
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ChevronDown, Flame, Loader2, NotebookPen, Pin, SlidersHorizontal, Sparkles, Wand2 } from 'lucide-react'
+import { ChevronDown, Flame, Loader2, NotebookPen, Pin, SlidersHorizontal, Sparkles, Users, Wand2 } from 'lucide-react'
 import { Button } from '../../components/ui/Button'
 import { Fold, HintTip, foldAllOpen } from '../../components/ui/fold'
 import type { TopicChip } from '../../services/marketing/quickStart'
@@ -61,7 +61,14 @@ export function QuickStart({
   reference,
   more,
   onHand,
+  waiting,
+  topicNote,
 }: {
+  /** D-1024 주제 칩을 아직 읽는 중 — 칩 자리만 비워 둔다(누르려는 순간 자리가 바뀌지 않게) */
+  waiting?: boolean
+  /** D-1024 고른 주제 아래 한 줄('내 고객 3곳이 고민으로 말한 주제예요') */
+  topicNote?: string
+
   /** D-630 [직접 쓰기] — AI · 뼈대 없이 빈 글 칸(2단계)을 바로 연다 */
   onHand?: () => void
   /** D-558 요청 한 줄(선택) — AI 에 [자료 · 요청] 으로 */
@@ -114,14 +121,16 @@ export function QuickStart({
   const [weekOpen, setWeekOpen] = useState(false)
   const weekPicked = week.some((c) => c.topic === topic)
   const chip = (c: TopicChip, tone: 'rose' | 'indigo', short?: string) => (
-    <button key={c.topic} type="button" aria-pressed={topic === c.topic} onClick={() => onPick(c.topic)} title={c.label || short ? c.topic : undefined} className={toneChip(tone, topic === c.topic)} data-testid={`${testPrefix}-qs-chip`} data-from={c.from} data-topic={c.topic}>
+    <button key={c.topic} type="button" aria-pressed={topic === c.topic} onClick={() => onPick(c.topic)} title={c.asked ? `${c.topic} — 내 고객 ${c.asked}곳의 관심 주제` : c.label || short ? c.topic : undefined} className={toneChip(tone, topic === c.topic)} data-testid={`${testPrefix}-qs-chip`} data-from={c.from} data-topic={c.topic}>
+      {c.asked ? <Users aria-hidden="true" className="size-4 shrink-0" /> : null}
       {c.label ?? short ?? c.topic}
+      {c.asked && c.asked >= 2 ? <span className="tabular-nums">{c.asked}곳</span> : null}
     </button>
   )
   // 칸 사이 가로선(안쪽 상자 대신) — 대표 "줄글 느낌 · 큰 박스 안에 가로선"
   const row = 'border-t border-slate-100 pt-3'
   const oursLabel = (
-    <HintTip tip="우리 분야 주제 — 늘 그대로예요. 영업 관리 › 전략에 모아 둔 상담 주제예요(정관 · 가지급금 · 정책자금 …). 고객이 실제로 묻는 것이라 글감으로 좋아요. 매주 바뀌지 않아요. 짧게 보이는 칩은 마우스를 올리면 온전한 이름이 보여요." label="우리 분야 주제" tight>
+    <HintTip tip="우리 분야 주제 — 늘 그대로예요. 사람 그림이 있는 것은 내 고객의 관심 주제(업체 기록에서 센 곳 수)예요. 영업 관리 › 전략에 모아 둔 상담 주제예요(정관 · 가지급금 · 정책자금 …). 고객이 실제로 묻는 것이라 글감으로 좋아요. 매주 바뀌지 않아요. 짧게 보이는 칩은 마우스를 올리면 온전한 이름이 보여요." label="우리 분야 주제" tight>
       <span className="t-sub flex min-w-0 flex-wrap items-center gap-x-1.5 font-semibold text-slate-800" data-testid={`${testPrefix}-qs-ours-label`}>
         {oursAll && <Pin aria-hidden="true" className="size-4 shrink-0 text-indigo-600" />}
         <span className={oursAll ? undefined : 'sr-only'}>우리 분야 주제</span>
@@ -141,6 +150,12 @@ export function QuickStart({
           className="t-body min-h-12 w-full min-w-0 rounded-(--radius-control) border border-slate-300 bg-white px-3"
           data-testid={`${testPrefix}-qs-topic`}
         />
+        {topicNote && (
+          <p className="t-sub -mt-1 break-keep text-slate-700" data-testid={`${testPrefix}-qs-asked`}>
+            {topicNote}
+          </p>
+        )}
+        {waiting && ours.length === 0 && <div aria-hidden="true" className="min-h-11" />}
         {ours.length > 0 && (
           <div className="flex flex-col gap-1.5" data-testid={`${testPrefix}-qs-ours`}>
             {/* D-627 '늘 그대로예요' 표시는 ? 설명 안으로(글자 수 한도)

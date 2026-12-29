@@ -15,6 +15,7 @@
  *   [통장] 은행 파일 → 받을 돈 입금 · 매출 · 비용 → 중간에 끊겨도 남은 것만 → 다시 넣어도 0(D-1020 · CUSTWALK_ONLY=bank 면 이것만)
  *   [한 일] 매달 받는 고객 → 오늘 'n월 한 일 알리기' → 글 → 보냈어요(D-1021 · CUSTWALK_ONLY=news 면 이것만)
  *   [소개] 부탁 글 · 신청 주소 → 소개받은 분이 신청 → 누구 소개인지 → 감사 인사(D-1023 · CUSTWALK_ONLY=refer 면 이것만)
+ *   [첫 글] 내 분야 → 주제 · 내 고객의 관심 주제 → AI 완성 글 → 올렸어요 → 시작 길(D-1024 · CUSTWALK_ONLY=post 면 이것만)
  *   [계약 뒤] 계약 완료 → 업무 시작 → 완료 → 잔금 → 청구 문구 → 보고 → 재계약(D-1013 · CUSTWALK_ONLY=after 면 이것만)
  *   [기록] <폴더>/custwalk.json · custwalk.md(말 → 돌아온 것) · 사진
  *
@@ -126,6 +127,8 @@ Object.assign(process.env, { SUPABASE_URL: `https://${REF}.supabase.co`, SUPABAS
 const aiCalls = [] // { sys, user }
 /** 'off' 면 AI 회사가 꺼진 것처럼(잔액 부족) — AI 가 꺼져도 답이 비지 않는지 본다 */
 let aiMode = 'on'
+/** 이 답을 대신 준다(글 쓰기 단추처럼 다른 모양의 답을 받는 곳) */
+let aiReply = null
 const AI_ANSWER = { headline: '가짜 AI 답 — 서류부터 챙기세요', items: [{ title: '서류 받기', tag: '먼저', detail: '사업자등록증과 재무제표를 먼저 받으면 다음 일이 빨라요' }], next: ['오전에 전화'], caution: '' }
 const realFetch = globalThis.fetch
 globalThis.fetch = async (input, init = {}) => {
@@ -143,7 +146,7 @@ globalThis.fetch = async (input, init = {}) => {
     const body = JSON.parse(String(init.body ?? '{}'))
     aiCalls.push({ sys: String(body.systemInstruction?.parts?.[0]?.text ?? ''), user: String(body.contents?.[0]?.parts?.map((x) => x.text ?? '').join('\n') ?? '') })
     if (aiMode === 'off') return new Response(JSON.stringify({ error: { code: 429, status: 'RESOURCE_EXHAUSTED', message: 'You exceeded your current quota, please check your plan and billing details.' } }), { status: 429 })
-    return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(AI_ANSWER) }] }, finishReason: 'STOP' }], usageMetadata: { promptTokenCount: 900, candidatesTokenCount: 120 } }), { status: 200 })
+    return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(aiReply ?? AI_ANSWER) }] }, finishReason: 'STOP' }], usageMetadata: { promptTokenCount: 900, candidatesTokenCount: 120 } }), { status: 200 })
   }
   if (url.includes('api.anthropic.com') || url.includes('api.openai.com')) return new Response('{}', { status: 500 })
   return realFetch(input, init)
@@ -1008,7 +1011,12 @@ try {
 
     // 2. 13번째에서 인터넷이 끊긴다 → 넣은 곳까지 남고 → 다시 누르면 남은 곳만. 이번에는 5번째에서 서버에는 들어갔는데 답만 못 받는다 → 또 누른다(목록 읽기가 느려도 두 벌 0)
     posts = 0
-    const cut = async (r) => (r.request().method() === 'POST' && ++posts === 13 ? r.abort() : r.fallback())
+    // D-1025 잠깐 끊긴 것은 저장이 스스로 이어 하므로 — 여기서는 '계속 끊긴 것' 을 흉내 낸다
+    let offNet = false
+    const cut = async (r) => {
+      if (r.request().method() === 'POST' && ++posts === 13) offNet = true
+      return offNet ? r.abort() : r.fallback()
+    }
     await page.route(LISTS, cut)
     await T('bulk-paste-submit').click()
     await page.waitForFunction(() => document.querySelector('[data-testid="bulk-paste-error"]')?.textContent?.includes('멈췄어요'), null, { timeout: 40000 })
@@ -1019,13 +1027,16 @@ try {
     await page.unroute(LISTS, cut)
     const left = await flat(T('bulk-paste-submit'))
     let more = 0
+    offNet = false
     const lost = async (r) => {
       const q = r.request()
+      if (offNet) return r.abort()
       if (q.method() === 'GET') await new Promise((f) => setTimeout(f, 1200))
       if (q.method() !== 'POST' || ++more !== 5) return r.fallback()
       const u = new URL(q.url())
       const h = q.headers()
       await realFetch(`http://127.0.0.1:${PGRST_PORT}${u.pathname.replace('/rest/v1', '')}${u.search}`, { method: 'POST', headers: { authorization: h.authorization, 'content-type': 'application/json', prefer: h.prefer ?? '' }, body: q.postData() })
+      offNet = true
       return r.abort()
     }
     await page.route(LISTS, lost)
@@ -1033,12 +1044,13 @@ try {
     await page.waitForFunction(() => document.querySelector('[data-testid="bulk-paste-error"]')?.textContent?.includes('멈췄어요'), null, { timeout: 60000 })
     const err2 = await flat(T('bulk-paste-error'))
     const half2 = count()
+    offNet = false
     await T('bulk-paste-submit').click()
     await T('bulk-done').waitFor({ timeout: 60000 })
     await page.unroute(LISTS, lost)
     const done = await flat(T('bulk-done'))
     await shot('m3-done')
-    check('옮겨 오기2 두 번 끊겨도 — 12곳은 남고 어디서 멈췄는지 말함 · 넣은 곳까지 되돌리기 단추 · 다시 누르면 남은 18곳만 · 답만 못 받은 17번째도 넣은 것으로 셈 · 서버에 30곳(두 벌 0)', half === 12 && halfUndo.includes('12곳 되돌리기') && half2 === 17 && err2.includes('5곳은 넣었고') && err.includes('12곳은 넣었고') && !OPERATOR_WORDS.test(err) && left.includes('18곳 등록') && count() === 30 && sql(`select count(*) from (select company_name from public.operations_clients where workspace_id='${CWS}' group by 1 having count(*) > 1) x`) === '0', { half, err, left, n: count() })
+    check('옮겨 오기2 두 번 끊겨도 — 12곳은 남고 어디서 멈췄는지 말함 · 넣은 곳까지 되돌리기 단추 · 다시 누르면 남은 18곳만 · 답만 못 받은 17번째도 두 벌로 넣지 않음 · 서버에 30곳(두 벌 0)', half === 12 && halfUndo.includes('12곳 되돌리기') && half2 === 17 && err2.includes('4곳은 넣었고') && err.includes('12곳은 넣었고') && !OPERATOR_WORDS.test(err) && left.includes('18곳 등록') && count() === 30 && sql(`select count(*) from (select company_name from public.operations_clients where workspace_id='${CWS}' group by 1 having count(*) > 1) x`) === '0', { half, half2, err, err2, left, n: count() })
     check("옮겨 오기3 결과 — '새로 30곳' · 지금 챙길 것(곧 끝나는 계약 · 받을 날이 지난 돈 · 한 달 안에 받을 돈 · 날 없는 돈 · 한참 지난 계약)", done.includes('새로 30곳을 등록했어요') && done.includes('가온정밀(주)') && done.includes('다솜테크') && done.includes('바른식품') && done.includes('나래푸드') && done.includes('라온물류'), done)
 
     // 3. 서버에 적힌 값
@@ -1609,6 +1621,79 @@ try {
     sql(`delete from public.ops_journal_entries where client_id in ('cw-r1', '${lead}'); delete from public.operations_clients where workspace_id='${CWS}' and id in ('cw-r1', '${lead}')`)
   }
   if (ONLY === 'refer') throw new Error('OFFER_ONLY')
+  // ============================== [첫 글] ==============================
+  if (ONLY === '' || ONLY === 'post') {
+    const { ctx, page } = await newPage({ width: 390, height: 844 })
+    await login(page, CUSTOMER)
+    page.setDefaultTimeout(8000)
+    const shot = async (n) => SHOTS && page.screenshot({ path: `${SHOTS}/post-${n}.png` }).catch(() => {})
+    const T = (id) => page.getByTestId(id)
+    const flat = async (l) => (await l.innerText().catch(() => '')).replace(/\s+/g, ' ').trim()
+    const go = async (u) => { await page.goto(BASE + u, { waitUntil: 'networkidle' }); await page.waitForTimeout(500) }
+    const chips = async (pre = 'thr') => { await T(`${pre}-qs-chip`).first().waitFor(); return (await T(`${pre}-qs-chip`).allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim()) }
+    const add = (id, name, rep, sales) => {
+      const payload = { representativeName: rep, contactPhone: '010-7373-0000', sales: { stage: 'lead', source: '소개', referrer: '', interests: [], concern: '', expectedFee: null, history: [], ...sales } }
+      sql(`insert into public.operations_clients (workspace_id, id, company_name, status, next_action, next_action_due_date, payload) values ('${CWS}', '${id}', '${name}', 'active', '', null, '${JSON.stringify(payload).replace(/'/g, "''")}'::jsonb)`)
+    }
+    // 1. 아무것도 모를 때 → 분야를 고르면 주제가 그 분야로
+    await go('/marketing/threads')
+    const before = await chips()
+    await go('/marketing')
+    await T('mk-start').waitFor()
+    await T('mk-start-name').fill('박서연')
+    await page.locator('[data-testid="mk-start-chip"][data-id="gov_money"]').click()
+    await T('mk-start-save').click()
+    await T('mk-path').waitFor()
+    check('첫 글1 분야를 알려 주면 시작 길 1/5 · 아직 고객이 없으면 관심 주제 줄 0', (await flat(T('mk-path-count'))).includes('1/5') && (await T('mk-path-asked').count()) === 0, await flat(T('mk-path')))
+    await go('/marketing/threads')
+    const mine = await chips()
+    await go('/marketing/shorts')
+    const mineS = await chips('sht')
+    check("첫 글2 '정부 돈' 을 고르면 글 · 대본 화면의 앞 주제가 정책자금 · 고용지원금 · 정부지원사업", before.slice(0, 3).join() !== mine.slice(0, 3).join() && mine.slice(0, 3).join() === '정책자금,고용지원금,정부지원사업' && mineS.slice(0, 3).join() === mine.slice(0, 3).join(), { before: before.slice(0, 3), mine: mine.slice(0, 3), mineS: mineS.slice(0, 3) })
+    // 2. 업체 기록에 고민이 쌓이면 → 그 주제가 맨 앞
+    add('cw-p1', '비밀정공', '김숨김', { concern: '가지급금이 3억 넘게 있어서 걱정이에요' })
+    add('cw-p2', '비밀푸드', '이숨김', { concern: '가지급금 정리하고 싶어요', interests: ['가지급금'] })
+    add('cw-p3', '비밀테크', '박숨김', { interests: ['가지급금', '벤처인증'] })
+    await go('/marketing')
+    await T('mk-path-asked').waitFor()
+    const row = await flat(T('mk-path-asked'))
+    await shot('path')
+    check('첫 글3 시작 길 — 내 고객의 관심 주제(많은 것 먼저 · 한 곳이면 수 없음) · 40px', /가지급금 3곳/.test(row) && /벤처인증(?! 1곳)/.test(row) && (await T('mk-path-asked-go').evaluateAll((xs) => Math.min(...xs.map((x) => Math.round(x.getBoundingClientRect().height))))) >= 40, row)
+    await go('/marketing/threads')
+    const asked = await chips()
+    await shot('chips')
+    check('첫 글4 글 화면 — 관심 주제 둘 다음에 내 분야', asked.slice(0, 3).join() === '가지급금 3곳,벤처인증,정책자금', asked.slice(0, 4))
+    await T('thr-qs-chip').first().click()
+    const note = await flat(T('thr-qs-asked'))
+    check('첫 글5 고르면 까닭 한 줄 — 고민으로 말한 곳만 센다(관심 칸만 있는 곳은 빼고)', note === '내 고객 3곳의 관심 주제예요 — 고민으로 말한 2곳은 글에도 써요.', note)
+    // 3. AI 에 가는 것 — 주제 이름과 곳 수뿐
+    const n0 = aiCalls.length
+    aiReply = { headline: '세 안', items: [{ title: '가지급금, 미루면 어떻게 될까요?', tag: 'B', body: '가지급금, 미루면 어떻게 될까요?\n상담에서 두 분이 같은 걱정을 하셨어요.', detail: '', when: '질문' }], next: [], note: '' }
+    await T('thr-qs-ai').click()
+    await page.waitForTimeout(600)
+    await T('thr-qs-ai').click()
+    await T('thr-body').waitFor()
+    await page.waitForFunction(() => (document.querySelector('[data-testid="thr-body"]')?.value ?? '').length > 5, null, { timeout: 15000 }).catch(() => {})
+    const sent = aiCalls.at(-1)?.user ?? ''
+    check("첫 글6 글 쓰는 AI 에 간 것 — '가지급금' 을 고민으로 말한 고객 2곳(회사 · 사람 이름 · 남긴 말 · 전화 0)", aiCalls.length === n0 + 1 && sent.includes("'가지급금'을 고민으로 말한 고객이 2곳") && !/비밀|숨김|3억|7373|정리하고 싶/.test(sent), sent.match(/.{0,60}고민으로.{0,60}/)?.[0] ?? sent.slice(0, 300))
+    aiReply = null
+    const body = await T('thr-body').inputValue()
+    await shot('draft')
+    check('첫 글7 완성 글이 글 칸에', body.length > 5, body)
+    await T('thr-body').fill('가지급금, 그냥 두면 어떻게 될까요?\n대표님들이 요즘 많이 물으세요.')
+    await T('thr-posted').click()
+    await page.waitForTimeout(1200)
+    const posted = sql(`select count(*) from public.module_data where workspace_id='${CWS}' and payload::text like '%대표님들이 요즘 많이 물으세요%'`)
+    check('첫 글8 [올렸어요] → 서버에 한 줄', posted === '1', posted)
+    await go('/marketing')
+    await T('mk-path').waitFor()
+    check('첫 글9 시작 길 — 주제 · 쓰기 · 올리기가 한 번에 끝나고 다음은 연락 받는 길', (await T('mk-path').getAttribute('data-next')) === 'ending' && (await flat(T('mk-path-count'))).includes('4/5') && (await T('mk-path-asked').count()) === 0, await flat(T('mk-path')))
+    check('첫 글10 390 옆 넘침 0', (await overflowX(page)) === 0)
+    await ctx.close()
+    sql(`delete from public.operations_clients where workspace_id='${CWS}' and id in ('cw-p1','cw-p2','cw-p3')`)
+    if (ONLY === '') sql(`delete from public.module_data where workspace_id='${CWS}'`)
+  }
+  if (ONLY === 'post') throw new Error('OFFER_ONLY')
   // ============================== 1. 첫날 — 빈 계정으로 화면 한 바퀴 ==============================
   const phone = await newPage({ width: 390, height: 844 })
   const pc = await newPage({ width: 1440, height: 900 })

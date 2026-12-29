@@ -24,11 +24,11 @@ import { CaseClientTag, useClientCase } from './ClientCase'
 import { BigChoices, DeleteTwice, FactsBox, HoverTip, InnerTabs, LintList, RewriteTable, ShareKit, StatInputs, StepTitle, TipBody, ToneSection, chip } from './snsParts'
 import { TONES, scrollAndFlash, toneChip, type Tone } from './snsTone'
 import { QuickStart } from './QuickStart'
-import { strategyTopicNames } from '../../services/salesStrategyTopics'
+import { useMyTopics } from './useMyTopics'
 import { FirstLineMaker } from './FirstLineMaker'
 import { PostingHowTo } from './PostingHowTo'
 import { Fold, HelpHeading, HintTip, openFold, useFold } from '../../components/ui/fold'
-import { readWeekTopics, recommendThread, topicChips, topicTag } from '../../services/marketing/quickStart'
+import { recommendThread, topicTag } from '../../services/marketing/quickStart'
 import { todayLocalDate } from '../../lib/appClock'
 import { AssistError, callAssist, type AssistAnswer } from '../../services/aiAssist/client'
 import { newRequestId, readChoice } from '../../services/aiAssist/store'
@@ -229,7 +229,7 @@ function Threads({ workspaceId }: { workspaceId: string | null }) {
   const store = useThreadPosts(workspaceId, readOnly)
   const week = useWeekRef(workspaceId, readOnly)
   // D-558 내 채널 설계 기준(본업 · 확인된 사실 · 말 원칙) — AI 완성 글 자료 · 내 태그(본업)에
-  const { prefs } = useRadarPrefs(workspaceId, readOnly)
+  const { prefs, loaded: prefsLoaded } = useRadarPrefs(workspaceId, readOnly)
   const brief = useMemo(() => briefOf(prefs), [prefs])
   const [params, setParams] = useSearchParams()
   const tab = tabOf(params.get('tab'))
@@ -259,6 +259,7 @@ function Threads({ workspaceId }: { workspaceId: string | null }) {
     next.delete('case')
     setParams(next, { replace: true })
   }, [params, setParams])
+  const mine = useMyTopics(workspaceId, todayLocalDate(), prefs, prefsLoaded, draft.topic)
   const setDraft = (fn: (d: Draft) => Draft) =>
     setDraftState((d) => {
       const n = fn(d)
@@ -321,7 +322,7 @@ function Threads({ workspaceId }: { workspaceId: string | null }) {
       )}
       {readOnly && <p className="t-sub rounded-(--radius-control) bg-slate-50 px-3 py-2 text-slate-600" data-testid="mk-viewas-note">팀장 화면을 보는 중에는 저장하지 않습니다 — AI 단추는 팀장님 화면 그대로 눌러 볼 수 있어요(회사마다 가장 싼 모델 · 답은 글 칸에만).</p>}
       {tab === 'write' && <DraftSyncLine sync={sync} testPrefix="thr" />}
-      {tab === 'write' && <WritePanel caseFor={caseFor} onCaseUsed={caseUsed} draft={draft} setDraft={setDraft} editing={editing} setEditing={setEditing} store={store} weekRef={week.ref} brief={brief} aiOk={aiOk} readOnly={readOnly} onRecords={() => go('records')} onLibrary={() => go('library')} onRoutine={() => go('routine')} />}
+      {tab === 'write' && <WritePanel mine={mine} caseFor={caseFor} onCaseUsed={caseUsed} draft={draft} setDraft={setDraft} editing={editing} setEditing={setEditing} store={store} weekRef={week.ref} brief={brief} aiOk={aiOk} readOnly={readOnly} onRecords={() => go('records')} onLibrary={() => go('library')} onRoutine={() => go('routine')} />}
       {tab === 'records' && <RecordsPanel store={store} readOnly={readOnly} onOpen={openPost} />}
       {tab === 'library' && <LibraryPanel onUse={pickTemplate} />}
       {tab === 'routine' && <RoutinePanel week={week} readOnly={readOnly} onWrite={() => go('write')} onRecords={() => go('records')} />}
@@ -335,7 +336,7 @@ type Store = ReturnType<typeof useThreadPosts>
 /* ① 오늘 쓸 글                                                         */
 /* ------------------------------------------------------------------ */
 
-function WritePanel({ caseFor, onCaseUsed, draft, setDraft, editing, setEditing, store, weekRef, brief, aiOk, readOnly, onRecords, onLibrary, onRoutine }: { /** D-680 주소 case=업체 — 그 업체로 사례 판을 연다 */ caseFor: string | null; onCaseUsed: () => void; draft: Draft; setDraft: (fn: (d: Draft) => Draft) => void; /** D-630 이번 방문에서 글 칸(2단계)을 열었나 */ editing: boolean; setEditing: (on: boolean) => void; store: Store; weekRef: WeekRef | null; brief: ChannelBrief; aiOk: boolean; readOnly: boolean; onRecords: () => void; onLibrary: () => void; onRoutine: () => void }) {
+function WritePanel({ mine, caseFor, onCaseUsed, draft, setDraft, editing, setEditing, store, weekRef, brief, aiOk, readOnly, onRecords, onLibrary, onRoutine }: { /** D-1024 내 고객의 관심 주제 · 내 분야 먼저 */ mine: ReturnType<typeof useMyTopics>; /** D-680 주소 case=업체 — 그 업체로 사례 판을 연다 */ caseFor: string | null; onCaseUsed: () => void; draft: Draft; setDraft: (fn: (d: Draft) => Draft) => void; /** D-630 이번 방문에서 글 칸(2단계)을 열었나 */ editing: boolean; setEditing: (on: boolean) => void; store: Store; weekRef: WeekRef | null; brief: ChannelBrief; aiOk: boolean; readOnly: boolean; onRecords: () => void; onLibrary: () => void; onRoutine: () => void }) {
   const { showToast } = useToast()
   const navigate = useNavigate()
   const today = todayLocalDate()
@@ -358,8 +359,10 @@ function WritePanel({ caseFor, onCaseUsed, draft, setDraft, editing, setEditing,
   const baseTags = useMemo(() => myTopicTags({ used: [...store.posts].sort((a, b) => b.savedAt.localeCompare(a.savedAt)).map((p) => p.tag), cores: briefCores(brief).map((c) => c.label) }), [store.posts, brief])
   const myTags = draft.tag && !baseTags.includes(cleanTag(draft.tag)) ? [cleanTag(draft.tag), ...baseTags].slice(0, 9) : baseTags
   const [tagInput, setTagInput] = useState('')
+  // D-1024 내 고객 여럿이 고민으로 말한 주제면 그 사실(주제 이름 · 곳 수뿐)도 글에 쓸 수 있게
+  const factsSent = [mine.fact, draft.facts].filter(Boolean).join('\n')
   const writeContext = (use: { goal: ThreadGoal | ''; template: ThreadTemplateKey | ''; tag: string }, revise?: { body: string; fixes: readonly string[] }) =>
-    withWriteExtras(threadsContext({ goal: use.goal, template: use.template, topic: draft.topic, tag: use.tag, facts: draft.facts, reference: draft.reference, recent: store.posts, today, weekRef, myTags }), { brief, request, revise })
+    withWriteExtras(threadsContext({ goal: use.goal, template: use.template, topic: draft.topic, tag: use.tag, facts: factsSent, reference: draft.reference, recent: store.posts, today, weekRef, myTags }), { brief, request, revise })
   /**
    * D-364 📐 한 단계씩 — 글이 아직 없으면 2단계(글 칸 · 규칙 검사)는 한 줄 + [직접 쓰기].
    * AI · 예시 · 빈 틀 · 기록표에서 연 글이 들어오면 펼치고, 쓰는 동안(글을 다 지워도) 접지 않는다. [모두 펼치기] 면 처음부터 펼침.
@@ -379,7 +382,7 @@ function WritePanel({ caseFor, onCaseUsed, draft, setDraft, editing, setEditing,
     setEditing(true)
     window.setTimeout(() => document.querySelector<HTMLTextAreaElement>('[data-testid="thr-body"]')?.focus({ preventScroll: true }), 80)
   }
-  const factsText = `${draft.facts}\n${draft.topic}`
+  const factsText = `${factsSent}\n${draft.topic}`
   const lint = useMemo(() => lintThreadPost({ body: draft.body, template: draft.template, tag: draft.tag, selfComment: draft.selfComment, recent: store.posts, id: draft.id, today, facts: factsText }), [draft.body, draft.template, draft.tag, draft.selfComment, draft.id, store.posts, today, factsText])
   // D-559 올리기 전 점수(규칙) — 규칙 검사 줄 + 공통 점검(기계 같은 말 · 긴 문장 · 첫 줄 숫자)
   const score = useMemo(() => scorePost({ kind: 'thread', text: draft.body, lines: lint.lines }), [draft.body, lint])
@@ -391,8 +394,6 @@ function WritePanel({ caseFor, onCaseUsed, draft, setDraft, editing, setEditing,
   // MUX-2 추천 형식(규칙) — 사람이 직접 고른 틀이 있으면 그것, 없으면 주제 · 오늘 계획 · 이번 주 잘 된 틀로
   const rec = useMemo(() => recommendThread({ topic: draft.topic, today, weekRef }), [draft.topic, today, weekRef])
   const eff = draft.template ? { goal: (draft.goal || templateOf(draft.template)?.goals[0] || rec.goal) as ThreadGoal, template: draft.template } : { goal: rec.goal, template: rec.template }
-  // D-602 우리 분야 주제 = 영업 관리 › 전략 키워드(대표 2026-11-12) · 이번 주 키워드는 칸 안에 접힌 한 줄로
-  const chips = useMemo(() => topicChips(readWeekTopics(today), strategyTopicNames()), [today])
   const pickTopic = (t: string) => {
     // 칩으로 새 주제를 고르면 형식도 그 주제에 맞춰 다시 추천 — 사람이 직접 고른 틀은 덮지 않는다
     if (draft.formatBy === 'hand' && draft.template) return set({ topic: t, tag: draft.tag || topicTag(t) })
@@ -671,7 +672,9 @@ function WritePanel({ caseFor, onCaseUsed, draft, setDraft, editing, setEditing,
         topic={draft.topic}
         onTopic={(t) => set({ topic: t })}
         onPick={pickTopic}
-        chips={chips}
+        chips={mine.chips}
+        waiting={!mine.ready}
+        topicNote={mine.line(aiOk)}
         recLabel={`${GOALS.find((g) => g.key === eff.goal)?.label ?? ''} · ${eff.template} ${templateOf(eff.template)?.name ?? ''}`}
         recWhy={rec.why}
         recTip={templateOf(eff.template) ? templateTip(templateOf(eff.template) as ThreadTemplate) : undefined}

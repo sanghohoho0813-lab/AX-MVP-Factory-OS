@@ -57,11 +57,11 @@ import { CaseClientTag, useClientCase } from './ClientCase'
 import { BigChoices, DeleteTwice, FactsBox, HoverTip, InnerTabs, LintList, RewriteTable, ShareKit, StatInputs, StepTitle, TipBody, ToneSection } from './snsParts'
 import { TONES, scrollAndFlash, toneChip, type Tone } from './snsTone'
 import { QuickStart } from './QuickStart'
-import { strategyTopicNames } from '../../services/salesStrategyTopics'
+import { useMyTopics } from './useMyTopics'
 import { FirstLineMaker } from './FirstLineMaker'
 import { PostingHowTo } from './PostingHowTo'
 import { Fold, HelpHeading, HintTip, openFold, useFold } from '../../components/ui/fold'
-import { readWeekTopics, recommendShort, topicChips } from '../../services/marketing/quickStart'
+import { recommendShort } from '../../services/marketing/quickStart'
 import { mkText } from '../../services/marketing/persona'
 import { exampleText } from '../../services/marketing/shorts'
 import { weekBadge } from '../../services/marketing/weekBadge'
@@ -153,7 +153,7 @@ function Shorts({ workspaceId }: { workspaceId: string | null }) {
   const aiOk = useMarketingAiOn()
   const store = useShortPosts(workspaceId, readOnly)
   // D-558 내 채널 설계 기준(본업 · 확인된 사실 · 말 원칙) — AI 완성 대본 자료에
-  const { prefs } = useRadarPrefs(workspaceId, readOnly)
+  const { prefs, loaded: prefsLoaded } = useRadarPrefs(workspaceId, readOnly)
   const brief = useMemo(() => briefOf(prefs), [prefs])
   const [params, setParams] = useSearchParams()
   const tab = tabOf(params.get('tab'))
@@ -183,6 +183,7 @@ function Shorts({ workspaceId }: { workspaceId: string | null }) {
     next.delete('case')
     setParams(next, { replace: true })
   }, [params, setParams])
+  const mine = useMyTopics(workspaceId, todayLocalDate(), prefs, prefsLoaded, draft.topic)
   const setDraft = (fn: (d: Draft) => Draft) =>
     setDraftState((d) => {
       const n = fn(d)
@@ -248,7 +249,7 @@ function Shorts({ workspaceId }: { workspaceId: string | null }) {
       )}
       {readOnly && <p className="t-sub rounded-(--radius-control) bg-slate-50 px-3 py-2 text-slate-600" data-testid="mk-viewas-note">팀장 화면을 보는 중에는 저장하지 않습니다 — AI 단추는 팀장님 화면 그대로 눌러 볼 수 있어요(회사마다 가장 싼 모델 · 답은 글 칸에만).</p>}
       {tab === 'write' && <DraftSyncLine sync={sync} testPrefix="sht" />}
-      {tab === 'write' && <WritePanel caseFor={caseFor} onCaseUsed={caseUsed} draft={draft} setDraft={setDraft} editing={editing} setEditing={setEditing} store={store} brief={brief} aiOk={aiOk} readOnly={readOnly} onRecords={() => go('records')} />}
+      {tab === 'write' && <WritePanel mine={mine} caseFor={caseFor} onCaseUsed={caseUsed} draft={draft} setDraft={setDraft} editing={editing} setEditing={setEditing} store={store} brief={brief} aiOk={aiOk} readOnly={readOnly} onRecords={() => go('records')} />}
       {tab === 'records' && <RecordsPanel store={store} readOnly={readOnly} onOpen={openPost} />}
       {tab === 'guide' && <GuidePanel onUse={pickFormat} />}
     </div>
@@ -261,7 +262,7 @@ type Store = ReturnType<typeof useShortPosts>
 /* 오늘 만들 영상                                                        */
 /* ------------------------------------------------------------------ */
 
-function WritePanel({ caseFor, onCaseUsed, draft, setDraft, editing, setEditing, store, brief, aiOk, readOnly, onRecords }: { /** D-680 주소 case=업체 — 그 업체로 사례 판을 연다 */ caseFor: string | null; onCaseUsed: () => void; draft: Draft; setDraft: (fn: (d: Draft) => Draft) => void; /** D-630 이번 방문에서 대본 칸(2단계)을 열었나 */ editing: boolean; setEditing: (on: boolean) => void; store: Store; brief: ChannelBrief; aiOk: boolean; readOnly: boolean; onRecords: () => void }) {
+function WritePanel({ mine, caseFor, onCaseUsed, draft, setDraft, editing, setEditing, store, brief, aiOk, readOnly, onRecords }: { /** D-1024 내 고객의 관심 주제 · 내 분야 먼저 */ mine: ReturnType<typeof useMyTopics>; /** D-680 주소 case=업체 — 그 업체로 사례 판을 연다 */ caseFor: string | null; onCaseUsed: () => void; draft: Draft; setDraft: (fn: (d: Draft) => Draft) => void; /** D-630 이번 방문에서 대본 칸(2단계)을 열었나 */ editing: boolean; setEditing: (on: boolean) => void; store: Store; brief: ChannelBrief; aiOk: boolean; readOnly: boolean; onRecords: () => void }) {
   const { showToast } = useToast()
   const navigate = useNavigate()
   const today = todayLocalDate()
@@ -276,8 +277,10 @@ function WritePanel({ caseFor, onCaseUsed, draft, setDraft, editing, setEditing,
   const [fix, setFix] = useState<{ busy: boolean; error: string; before: { script: string; caption: string; hashtags: string } | null; fixed: string; why?: 'fix' | 'new'; auto?: boolean }>({ busy: false, error: '', before: null, fixed: '' })
   // D-558 더 바라는 점 한 줄(이 화면에만 · AI 에 [자료 · 요청] 으로)
   const [request, setRequest] = useState('')
+  // D-1024 내 고객 여럿이 고민으로 말한 주제면 그 사실(주제 이름 · 곳 수뿐)도 글에 쓸 수 있게
+  const factsSent = [mine.fact, draft.facts].filter(Boolean).join('\n')
   const writeContext = (use: { aim: ShortAim | ''; format: ShortFormatKey | '' }, revise?: { body: string; fixes: readonly string[] }) =>
-    withWriteExtras(shortsContext({ platform: draft.platform, aim: use.aim, format: use.format, topic: draft.topic, facts: draft.facts, recent: store.posts, today }), { brief, request, revise })
+    withWriteExtras(shortsContext({ platform: draft.platform, aim: use.aim, format: use.format, topic: draft.topic, facts: factsSent, recent: store.posts, today }), { brief, request, revise })
   const [saving, setSaving] = useState(false)
   /**
    * D-364 📐 한 단계씩 — 대본이 아직 없으면 2단계는 한 줄 + [직접 쓰기](스레드 화면과 같다)
@@ -297,7 +300,7 @@ function WritePanel({ caseFor, onCaseUsed, draft, setDraft, editing, setEditing,
     setEditing(true)
     window.setTimeout(() => document.querySelector<HTMLTextAreaElement>('[data-testid="sht-script"]')?.focus({ preventScroll: true }), 80)
   }
-  const factsText = `${draft.facts}\n${draft.topic}`
+  const factsText = `${factsSent}\n${draft.topic}`
   const lint = useMemo(() => lintShort({ platform: draft.platform, aim: draft.aim, script: draft.script, caption: draft.caption, hashtags: draft.hashtags, facts: factsText }), [draft.platform, draft.aim, draft.script, draft.caption, draft.hashtags, factsText])
   // D-559 올리기 전 점수(규칙) — 대본 + 설명 글
   const score = useMemo(() => scorePost({ kind: 'short', text: draft.script.trim() ? `${draft.script}\n${draft.caption}` : '', lines: lint.lines }), [draft.script, draft.caption, lint])
@@ -310,8 +313,6 @@ function WritePanel({ caseFor, onCaseUsed, draft, setDraft, editing, setEditing,
   const rec = useMemo(() => recommendShort({ topic: draft.topic, platform: draft.platform, posts: store.posts, today }), [draft.topic, draft.platform, store.posts, today])
   const effFmt = draft.format ? formatOf(draft.format) : undefined
   const eff = effFmt ? { aim: (draft.aim || aimsOf(effFmt, draft.platform)[0]) as ShortAim, format: effFmt.key } : { aim: rec.aim, format: rec.format }
-  // D-602 우리 분야 주제 = 영업 관리 › 전략 키워드(스레드와 같은 목록) · 이번 주 키워드는 접힌 한 줄
-  const chips = useMemo(() => topicChips(readWeekTopics(today), strategyTopicNames()), [today])
   const pickTopic = (t: string) => {
     // 칩으로 새 주제를 고르면 목적 · 형식도 그 주제에 맞춰 다시 추천 — 사람이 직접 고른 형식은 덮지 않는다
     if (draft.formatBy === 'hand' && draft.format) return set({ topic: t })
@@ -595,7 +596,9 @@ function WritePanel({ caseFor, onCaseUsed, draft, setDraft, editing, setEditing,
         topic={draft.topic}
         onTopic={(t) => set({ topic: t })}
         onPick={pickTopic}
-        chips={chips}
+        chips={mine.chips}
+        waiting={!mine.ready}
+        topicNote={mine.line(aiOk)}
         recLabel={`${aimLabel(draft.platform, eff.aim)} · ${formatOf(eff.format)?.name ?? ''} (${formatOf(eff.format)?.seconds ?? ''})`}
         recWhy={rec.why}
         recTip={formatOf(eff.format) ? formatTip(formatOf(eff.format) as ShortFormat) : undefined}

@@ -124,19 +124,21 @@ export interface TopicChip {
   from: 'week' | 'ours'
   /** 칩에 보이는 짧은 이름(없으면 topic) */
   label?: string
+  /** D-1024 이 주제가 관심사로 적힌 내 고객 수 */
+  asked?: number
 }
 
 /** 주제 칩 — 이번 주 키워드 먼저, 그다음 우리 분야(겹치면 하나) */
-export function topicChips(week: readonly string[], ours: ReadonlyArray<string | { topic: string; short?: string }>): TopicChip[] {
+export function topicChips(week: readonly string[], ours: ReadonlyArray<string | { topic: string; short?: string; asked?: number }>): TopicChip[] {
   const seen = new Set<string>()
   const out: TopicChip[] = []
-  const add = (topic: string, from: TopicChip['from'], label?: string) => {
+  const add = (topic: string, from: TopicChip['from'], label?: string, asked?: number) => {
     const k = topic.replace(/\s+/g, '')
     if (!k || seen.has(k)) return
     seen.add(k)
-    out.push({ topic, from, ...(label ? { label } : {}) })
+    out.push({ topic, from, ...(label ? { label } : {}), ...(asked ? { asked } : {}) })
   }
   week.slice(0, WEEK_TOPICS_MAX).forEach((t) => add(t, 'week'))
-  ours.forEach((t) => (typeof t === 'string' ? add(t, 'ours') : add(t.topic, 'ours', t.short)))
+  ours.forEach((t) => (typeof t === 'string' ? add(t, 'ours') : add(t.topic, 'ours', t.short, t.asked)))
   return out
 }

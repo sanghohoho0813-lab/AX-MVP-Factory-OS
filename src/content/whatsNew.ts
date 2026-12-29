@@ -27,6 +27,15 @@ export const WHATS_NEW_MAX = 10
 
 export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
   {
+    id: 'my-topics',
+    date: '2026-12-30',
+    title: '글 주제가 내 분야 · 내 고객의 관심 주제부터 나와요',
+    how: '마케팅 › 스레드 · 릴스에서 주제를 고를 때, 고객 여러 곳이 관심 있는 주제가 맨 앞에 보여요. 주제 이름과 곳 수만 쓰고 고객 이름은 쓰지 않아요.',
+    path: '/marketing/threads',
+    cta: '글 쓰러 가기',
+    marketing: true,
+  },
+  {
     id: 'refer',
     date: '2026-12-30',
     title: '맡은 일을 잘 마친 고객에게 소개를 부탁하는 글을 만들어 줘요',

@@ -1008,7 +1008,7 @@ function RadarPage({ workspaceId }: { workspaceId: string | null }) {
           {/* D-564 대표가 아닌 계정이 처음 왔을 때 — 내 채널(이름 · 회사 · 분야 · 올릴 주제)부터. 적으면 다시 안 보인다 */}
           {!readOnly && customer && <MkStart workspaceId={workspaceId} picked={prefs.interests ?? []} prefsReady={prefsReady} onSaveInterests={(ids) => savePrefs({ ...prefs, interests: ids })} />}
           {/* D-566 처음 시작 길 — 지금 할 한 가지(다섯 걸음) → 다 하면 오늘의 한 가지(요일마다). 대표가 아닌 계정에만 */}
-          {!readOnly && customer && <MkPath workspaceId={workspaceId} ideas={notebook.ideas.length} interests={(prefs.interests ?? []).length} prefsReady={prefsReady} />}
+          {!readOnly && customer && <MkPath workspaceId={workspaceId} ideas={notebook.ideas} interests={(prefs.interests ?? []).length} prefsReady={prefsReady} />}
           {/* D-628 첫 화면 대화창(무엇을 만들까요?)은 오른쪽 판으로 — 가운데는 살펴보기 · 만들기 목록 · 지난번 하던 것(접힘). 처음은 [대화 시작] 카드 */}
           {readOnly ? null : (
             <PageChat scope="mk" auto={autoChat}>

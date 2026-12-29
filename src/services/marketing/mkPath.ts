@@ -9,6 +9,8 @@
  * 규칙 계산이다 — AI 가 아니다. 쉬운 말만 쓴다(D-507 — 업계 말 없이).
  */
 
+import { particle } from '../../lib/josa'
+
 export type PathKey = 'channel' | 'topic' | 'write' | 'post' | 'ending'
 
 export interface PathStep {
@@ -34,14 +36,26 @@ export interface PathInput {
   posted: number
   /** 내 브랜드 '끝인사 · 바라는 행동' 을 적었다 */
   ending: boolean
+  /** D-1024 담아 두고 아직 글로 쓰지 않은 주제(가장 최근 것) — 쓰러 갈 때 들고 간다 */
+  nextTopic?: string
 }
+
+/** D-1024 담아 둔 주제 가운데 아직 글 · 대본으로 쓰지 않은 것 하나(가장 최근에 담은 것) — 없으면 '' */
+export function unwrittenTopic(ideas: ReadonlyArray<{ topic: string; savedAt: string; status?: string; script?: string }>, posts: ReadonlyArray<{ topic: string }>): string {
+  const key = (t: string) => t.replace(/\s+/g, '')
+  const used = new Set(posts.map((p) => key(p.topic)))
+  return [...ideas].sort((a, b) => b.savedAt.localeCompare(a.savedAt)).find((i) => i.topic.trim() && !i.script && i.status !== 'filmed' && i.status !== 'published' && !used.has(key(i.topic)))?.topic.trim() ?? ''
+}
+
+/** 주제를 들고 쓰러 가는 주소 */
+export const writeHref = (kind: 'threads' | 'shorts', topic?: string): string => `/marketing/${kind}${topic ? `?topic=${encodeURIComponent(topic)}` : ''}`
 
 export function mkPathSteps(i: PathInput): PathStep[] {
   return [
     { key: 'channel', title: '내 채널 알려 주기', why: '누가 쓰는 글인지 정해져야 읽는 사람이 믿어요. 이름 · 분야만 적어도 글이 내 것으로 나와요.', action: '이름 · 분야 적기', href: '/settings', done: i.channel },
     // D-655 첫날 걷기 — 예전 글 '하나만 누르면 돼요' 와 달리 이 단계는 [콘텐츠에 담기](ideas > 0)로 끝난다. 누르기만 하고 돌아오면 2/5 그대로라 헷갈렸다
     { key: 'topic', title: '이번 주 주제 하나 고르기', why: '지금 찾는 주제로 써야 처음 보는 사람이 들어와요. 하나 골라 [콘텐츠에 담기] 하면 돼요.', action: '이번 주 주제 보기', href: '/marketing/youtube?view=plan', done: i.ideas > 0 || i.written > 0 },
-    { key: 'write', title: '짧은 글 한 편 쓰기', why: '잘 쓴 한 편보다 꾸준한 열 편이 고객을 데려와요. 초안은 프로그램이 써 주니 고치기만 하면 돼요.', action: '짧은 글 쓰러 가기', href: '/marketing/threads', done: i.written > 0 },
+    { key: 'write', title: '짧은 글 한 편 쓰기', why: i.nextTopic ? `담아 둔 주제 ‘${i.nextTopic}’${particle(i.nextTopic, '으로/로')} 바로 써요. 초안은 프로그램이 써 주니 고치기만 하면 돼요.` : '잘 쓴 한 편보다 꾸준한 열 편이 고객을 데려와요. 초안은 프로그램이 써 주니 고치기만 하면 돼요.', action: '짧은 글 쓰러 가기', href: writeHref('threads', i.nextTopic), done: i.written > 0 },
     { key: 'post', title: '올리고 [올렸어요] 누르기', why: '올려야 반응을 알 수 있어요. 올린 날을 남겨 두면 어떤 글이 잘됐는지 나중에 보여 드려요.', action: '써 둔 글 보기', href: '/marketing/threads', done: i.posted > 0 },
     { key: 'ending', title: '글 끝에 연락 받는 길 넣기', why: '글을 본 사람이 연락할 길이 없으면 고객이 되지 않아요. 한 번 적어 두면 글 끝에 저절로 붙어요.', action: '끝인사 적기', href: '/settings?brand=more', done: i.ending },
   ]
@@ -67,13 +81,13 @@ const DAILY: Record<DailyMission['key'], DailyMission> = {
   review: { key: 'review', title: '이번 주 올린 글 돌아보기', why: '반응이 좋았던 글을 알아야 다음 주에 같은 방법으로 또 쓸 수 있어요.', action: '만든 것 보기', href: '/marketing/youtube?view=make' },
 }
 
-/** 요일(0 일 ~ 6 토)마다 오늘의 한 가지 — 월 주제 · 화목토 짧은 글 · 수금 짧은 영상 · 일 돌아보기 */
-export function dailyMission(weekday: number): DailyMission {
+/** 요일(0 일 ~ 6 토)마다 오늘의 한 가지 — 월 주제 · 화목토 짧은 글 · 수금 짧은 영상 · 일 돌아보기. nextTopic: 담아 두고 아직 안 쓴 주제(글 · 대본 날에 들고 간다) */
+export function dailyMission(weekday: number, nextTopic = ''): DailyMission {
   const d = ((Math.trunc(weekday) % 7) + 7) % 7
   if (d === 0) return DAILY.review
   if (d === 1) return DAILY.topic
-  if (d === 3 || d === 5) return DAILY.short
-  return DAILY.thread
+  const m = d === 3 || d === 5 ? DAILY.short : DAILY.thread
+  return nextTopic ? { ...m, why: `담아 둔 주제 ‘${nextTopic}’${particle(nextTopic, '으로/로')} 바로 써요.`, href: writeHref(m.key === 'short' ? 'shorts' : 'threads', nextTopic) } : m
 }
 
 /** YYYY-MM-DD 가 든 주의 월요일 */

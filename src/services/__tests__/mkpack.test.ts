@@ -699,5 +699,49 @@ const allText = (p: ContentPack) => viewer(p).flatMap((x) => x.blocks.map((b) =>
   check('D574-L4 등록 창 주소 = 영업 관리 새 잠재고객 + 글에서 왔다는 표시', LEAD_FROM_CONTENT_HREF === '/sales/board?new=1&from=content')
 }
 
+{
+  /* D-1024 주제 — 내 고객의 관심 주제 → 내 분야 → 나머지(규칙 계산 · 이름 · 메모는 읽지 않는다) */
+  const { askedByClients, askedFact, askedLine, fieldsIn, myTopics, topicOfInterest } = await import('../marketing/myTopics')
+  const { dailyMission, mkPathSteps, unwrittenTopic, writeHref } = await import('../marketing/mkPath')
+  const { INTEREST_GROUPS } = await import('../marketing/interests')
+  const { SALES_INTERESTS } = await import('../../content/salesCatalog')
+  const { strategyTopicNames } = await import('../salesStrategyTopics')
+  const { normalizeClientOps } = await import('../clientOpsService')
+  type Rec = ReturnType<typeof normalizeClientOps>
+  const rec = (id: string, createdAt: string, sales: Record<string, unknown>, more: Record<string, unknown> = {}): Rec =>
+    normalizeClientOps({ id, companyName: `비밀상사${id}`, representativeName: `김비밀${id}`, createdAt, sales: { stage: 'lead', source: '', referrer: '', interests: [], concern: '', expectedFee: null, history: [], ...sales }, ...more } as unknown as Rec)
+  const list = [
+    rec('a', '2026-12-01T00:00:00.000Z', { concern: '가지급금이 3억 있어서 걱정이에요', interests: ['가지급금'] }),
+    rec('b', '2026-12-02T00:00:00.000Z', { concern: '가지급금 정리하고 싶어요. 대출은 말고요' }),
+    rec('c', '2026-12-03T00:00:00.000Z', { interests: ['정책자금', '절세', '법인세'] }),
+    rec('d', '2026-12-04T00:00:00.000Z', { interests: ['정책자금', '모르는분야'] }),
+    rec('e', '2026-12-05T00:00:00.000Z', { interests: ['정책자금'] }),
+    rec('f', '2026-12-06T00:00:00.000Z', { interests: ['정책자금'], concern: '정책자금 상담' }, { archivedAt: '2026-12-07T00:00:00.000Z' }),
+  ]
+  const asked = askedByClients(list)
+  check('D1024-A1 고민으로 말한 곳이 많은 것 먼저 → 적힌 곳이 많은 것 · 보관한 업체 · 모르는 이름 · 하지 않겠다는 말은 안 셈 · 한 업체의 절세 + 법인세는 한 번', asked.map((a) => `${a.short}:${a.count}/${a.heard}`).join(' ') === '가지급금:2/2 정책자금:3/0 절세:1/0', JSON.stringify(asked))
+  check('D1024-A2 셈에는 주제 이름과 수뿐(회사 · 사람 이름 · 남긴 말 0)', !/비밀|걱정|정리하고/.test(JSON.stringify(asked)))
+  check('D1024-A3 관심사 16가지는 모두 주제 목록의 이름으로 이어진다', SALES_INTERESTS.every((x) => strategyTopicNames().includes(topicOfInterest(x) ?? '')), SALES_INTERESTS.filter((x) => !topicOfInterest(x)))
+  check('D1024-A4 글에 쓸 사실은 고민으로 말한 곳이 둘부터(관심 분야 칸만으로는 안 씀) · 이름 0', askedFact(asked[0]).startsWith("'가지급금'을 고민으로 말한 고객이 2곳") && askedFact(asked[1]) === '' && askedFact({ ...asked[0], heard: 1 }) === '' && askedFact(undefined) === '')
+  check('D1024-A5 화면 한 줄 — 고민으로 말한 곳 · 관심 주제 · 한 곳이면 수를 말하지 않음 · 없으면 빈 글', askedLine(asked[0], true) === '내 고객 2곳이 고민으로 말한 주제예요 — 이 사실도 글에 써요.' && askedLine(asked[1]) === '내 고객 3곳의 관심 주제예요.' && askedLine(asked[2]) === '내 고객의 관심 주제예요.' && askedLine(undefined) === '' && askedLine({ ...asked[0], count: 3 }, true) === '내 고객 3곳의 관심 주제예요 — 고민으로 말한 2곳은 글에도 써요.' && askedLine({ ...asked[0], count: 3 }) === '내 고객 3곳의 관심 주제예요.')
+  const base = myTopics({}).map((t) => t.topic)
+  check('D1024-T1 아는 것이 없으면(대표 계정 포함) 전략 탭 차례 그대로', base.join('|') === strategyTopicNames().join('|'))
+  const mineList = myTopics({ asked, interests: ['gov_money'], field: '노무 · 고용지원금 컨설팅' })
+  check('D1024-T2 물은 것 둘 → 고른 분야 · 적은 분야를 돌아가며 · 겹치지 않음 · 하나도 빠지지 않음', mineList[0].topic === '가지급금 리스크 정리' && mineList[0].asked === 2 && mineList[1].topic === '정책자금 점검' && mineList[1].asked === 3 && /고용/.test(mineList[2].topic) && new Set(mineList.map((t) => t.topic)).size === mineList.length && strategyTopicNames().every((n) => mineList.some((t) => t.topic === n)), mineList.slice(0, 6))
+  const gov = myTopics({ interests: ['gov_money'] }).slice(0, 3).map((t) => t.topic)
+  check("D1024-T3 '정부 돈' 을 고르면 앞의 셋이 정책자금 · 고용지원금 · 정부지원사업", gov.join('|') === '정책자금 점검|고용지원금 점검|정부지원사업', gov)
+  check('D1024-T4 묶음 열 개 모두 고르면 앞의 셋이 달라진다(고른 것이 말없이 무시되지 않는다) · AX 낱말 0', INTEREST_GROUPS.every((g) => myTopics({ interests: [g.id] }).slice(0, 3).map((t) => t.topic).join('|') !== base.slice(0, 3).join('|')) && INTEREST_GROUPS.every((g) => !myTopics({ interests: [g.id] }).some((t) => /(?<![A-Za-z])AX(?![A-Za-z])/.test(t.topic))), INTEREST_GROUPS.map((g) => myTopics({ interests: [g.id] })[0].topic))
+  check('D1024-T5 적은 분야 글 — 나온 차례대로 · 모르는 글은 빈 목록', fieldsIn('노무사 · 정책자금 상담').join() === 'hr,gov_money' && fieldsIn('세무 기장').join() === 'tax' && fieldsIn('빵집').length === 0 && fieldsIn('').length === 0)
+  const ideas = [
+    { topic: '정책자금', savedAt: '2026-12-01', status: 'idea', script: '' },
+    { topic: '세무 조사', savedAt: '2026-12-03', status: 'idea', script: '' },
+    { topic: '환율', savedAt: '2026-12-04', status: 'published', script: '' },
+    { topic: '가업승계', savedAt: '2026-12-05', status: 'script', script: '대본' },
+  ]
+  check('D1024-P1 담아 두고 아직 안 쓴 주제 — 가장 최근 것 · 이미 글로 쓴 것 · 대본이 있는 것 · 올린 것은 빼고', unwrittenTopic(ideas, []) === '세무 조사' && unwrittenTopic(ideas, [{ topic: '세무조사' }]) === '정책자금' && unwrittenTopic([], []) === '')
+  const step = mkPathSteps({ channel: true, ideas: 1, written: 0, posted: 0, ending: false, nextTopic: '세무조사' }).find((s) => s.key === 'write')
+  check('D1024-P2 담은 주제를 들고 쓰러 간다(3번 걸음 · 오늘의 한 가지) · 조사 맞춤 · 없으면 예전 주소', step?.href === '/marketing/threads?topic=' + encodeURIComponent('세무조사') && !!step?.why.includes('‘세무조사’로 바로') && dailyMission(2, '정책자금').why.includes('‘정책자금’으로 바로') && dailyMission(3, '정책자금').href.startsWith('/marketing/shorts?topic=') && dailyMission(2).href === '/marketing/threads' && dailyMission(1, '정책자금').href === dailyMission(1).href && writeHref('threads') === '/marketing/threads', { step, d: dailyMission(2, '정책자금') })
+}
+
 console.log(`\nmkpack: ${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)
