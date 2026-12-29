@@ -1733,16 +1733,11 @@ try {
       return row
     }
     // 1. 신청 건을 손으로 — 업무 탭 정책자금 카드 [신청한 곳 적기](더보기 › 자금 · 지원사업 보기 와 같은 곳)
-    await go('/ops/clients/cw-f1?tab=services')
-    const workOpen = await page.getByRole('button', { name: /정책자금/ }).count()
-    if (workOpen) await page.getByRole('button', { name: /정책자금/ }).first().click()
-    await page.waitForTimeout(300)
-    if (await T('svc-funding').count()) { await shot('f0-work'); await T('svc-funding').first().click() }
-    else {
-      await go('/ops/clients/cw-f1')
-      await T('client-more').first().click()
-      await T('more-funding').click()
-    }
+    await go('/ops/clients/cw-f1?tab=work')
+    if (!(await T('svc-funding').count())) await page.locator('main').getByRole('button', { name: /정책자금/ }).first().click()
+    await T('svc-funding').first().scrollIntoViewIfNeeded()
+    await shot('f0-work')
+    await T('svc-funding').first().click()
     await page.getByRole('button', { name: '신청 건 추가' }).click()
     await page.getByPlaceholder('예: 청년창업사관학교').fill('혁신성장 운전자금')
     await page.getByPlaceholder('예: 중진공').fill('중진공')
