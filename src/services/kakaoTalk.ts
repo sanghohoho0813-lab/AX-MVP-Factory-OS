@@ -784,6 +784,23 @@ function dutiesOf(lines: readonly KakaoLine[], side: (w: string) => Side, today:
 const WAITS = /\?|(?:나요|까요|가요|은지요|는지요|을지요|주세요|부탁(?:드려요|드립니다|해요)|알려\s*주)[.!~\s]*$/
 
 /** customers = 고객 쪽 사람 이름 · fresh[i] = 아직 적어 두지 않은 말인가(비우면 모두 새 말) · mine = 나(비우면 고객 아닌 사람 모두) */
+/** 물음과 답이 다른 줄인 숫자 — '작년 매출이 어느 정도 되실까요?' → '31억 정도요' 를 '작년 매출 31억 정도요' 로. 물은 것이 하나로 또렷하고 답이 숫자로 시작할 때만 */
+const ASK_FIGURE = /얼마|몇|어느\s*정도|어떻게\s*되|\?\s*$/
+const NOT_WHOLE = /월\s*매출|월평균|한\s*달|분기|반기|목표|예상|예정|내년|올해|이번\s*달|늘|줄|증가|감소|청년|연구|신규|채용|뽑|퇴사|알바|아르바이트|일용|외국인|대출|부채|이익|거래처|경쟁|보통|업계|정도면|이상|미만|참석|오세|오시|같이|함께|교육|그만|육아|휴직|60세|고령|여성|장애/
+function answered(lines: readonly KakaoLine[], i: number, side: (w: string) => Side): string {
+  const text = lines[i].text
+  const said = text.trim().replace(/^(?:(?:네+|넵+|예|아|음+|한|약|대략|대충|거의|아마)[\s,.!~]+)+/, '')
+  const m = /^\d[\d,.]*\s*(억|명)/.exec(said)
+  if (!m || /매출|직원|종업원|인원|목표|예상|대출|안\s*(?:돼|되|됩)/.test(said)) return text
+  const q = i > 0 && side(lines[i - 1].who) === '나' && !lines[i - 1].file ? (sentences(lines[i - 1].text).at(-1) ?? '') : ''
+  if (!ASK_FIGURE.test(q) || NOT_WHOLE.test(q)) return text
+  const money = /매출/.test(q)
+  const staff = /직원|종업원|임직원/.test(q)
+  if (money === staff || (m[1] === '억') !== money) return text
+  const year = /재작년|작년|지난해|(?:20)?\d{2}\s*년(?=[가-힣도\s]*매출)/.exec(q)?.[0] ?? ''
+  return `${year} ${money ? '매출' : '직원'} ${said}`.trim()
+}
+
 export function readTalk(talk: KakaoTalk, customers: readonly string[], today: string, fresh: readonly boolean[] = talk.lines.map(() => true), mine?: readonly string[]): KakaoRead {
   const isCustomer = (w: string) => customers.includes(w)
   const side = (w: string) => sideOf(w, customers, mine)
@@ -793,7 +810,7 @@ export function readTalk(talk: KakaoTalk, customers: readonly string[], today: s
   const appt = apptOf(lines, side, today, fresh)
   const tail = lines.filter((l, i) => i > lastMine && fresh[i] && isCustomer(l.who) && !l.file && WAITS.test(l.text.trim()))
   return {
-    heard: theirs.filter((l) => !l.file).map((l) => l.text).join('\n').slice(0, 4000),
+    heard: lines.flatMap((l, i) => (fresh[i] && isCustomer(l.who) && !l.file ? [answered(lines, i, side)] : [])).join('\n').slice(0, 4000),
     docs: docsOf(lines, side, fresh),
     next: appt.next,
     nextSure: appt.sure,

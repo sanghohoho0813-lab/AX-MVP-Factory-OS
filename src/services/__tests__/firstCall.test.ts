@@ -205,6 +205,8 @@ const applied = (id: string, extra: Record<string, unknown> = {}): ClientOpsReco
 
   const nums = (t: string) => talkNumbers(t, 2026).map((n) => `${n.key}=${n.display}`).join()
   check('R5 남의 회사 · 늘고 준 만큼 · 직원 일부는 우리 회사 숫자가 아니다', ['경쟁사는 직원 80명이래', '거래처 매출이 100억이래', '아는 대표님이 매출 200억 하신대', '매출이 5억 늘었대', '배우자 직원 1명 등재돼 있대', '직원 3명이 퇴사했대', '청년 직원 3명 있대', '직원이 1명 줄었대'].every((t) => nums(t) === ''), ['경쟁사는 직원 80명이래', '매출이 5억 늘었대', '배우자 직원 1명 등재돼 있대'].map(nums))
+  check("R5c '…이요 · …이고요' 로 끝난 답도 읽는다", nums('매출 12억이요') === 'revenue=12억원' && nums('직원 14명이요') === 'employeeCount=14명' && nums('매출은 한 12억이고요 직원은 5명이요') === 'revenue=12억원,employeeCount=5명' && nums('매출이 12억이구요') === 'revenue=12억원', [nums('매출 12억이요'), nums('직원 14명이요'), nums('매출은 한 12억이고요 직원은 5명이요')])
+  check('R5d 되묻는 말 · 뒤에 다른 이야기가 붙은 말은 안 읽는다', ['직원 3명이요?', '직원 2명이요 뽑을 사람은', '매출 3억 대출이요', '직원 5명이요 퇴사했어요'].every((t) => nums(t) === ''), ['직원 3명이요?', '직원 2명이요 뽑을 사람은', '직원 5명이요 퇴사했어요'].map(nums))
   check('R5b 지금 숫자는 그대로 읽는다', nums('거래처 3곳에서 매출 35억이래') === 'revenue=35억원' && nums('매출이 30억에서 35억으로 늘었대') === 'revenue=35억원' && nums('직원 12명 중 3명이 청년') === 'employeeCount=12명' && nums('직원이 15명에서 12명으로 줄었대') === 'employeeCount=12명' && nums('배우자 직원 1명 포함해서 직원 12명') === 'employeeCount=12명' && nums('직원은 총 9명입니다') === 'employeeCount=9명', [nums('매출이 30억에서 35억으로 늘었대'), nums('배우자 직원 1명 포함해서 직원 12명')])
 
   const had = applied('r5', { employeeCount: '12명', factMeta: { employeeCount: { source: 'payrollRoster', status: 'entered', asOf: '', confirmedAt: '', updatedAt: AT } }, nextAction: '1차 미팅', nextActionDueDate: TODAY, sales: { stage: 'm1sched', interests: [] } })
