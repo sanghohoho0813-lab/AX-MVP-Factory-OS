@@ -56,6 +56,7 @@ export const TEXT_KINDS: readonly [NoticeKind[], RegExp, string][] = [
   [['fee'], /입금|잔금|계약금|성공\s*보수|수금|미수|청구|돈/, '입금 안내'],
   [['thanks'], /감사\s*(?:인사|문자|문구|카톡|안내|메시지)/, '감사 인사'],
   [['refer'], /소개\s*(?:를\s*)?(?:부탁|요청)/, '소개 부탁'],
+  [['start'], /계약\s*(?:첫\s*)?(?:안내|인사)|첫\s*안내|시작\s*안내/, '계약 첫 안내'],
   [['hello'], /첫\s*인사|(?<!감사\s?)인사/, '첫 인사'],
   [['done'], /(?:완료|마무리)\s*(?:안내|문자|문구|알림)/, '완료 안내'],
   [['reply'], /회신\s*(?:부탁|요청|독촉|안내|문자|문구)/, '회신 부탁'],
@@ -494,7 +495,10 @@ export function clientVerdictResult(ask: Extract<ClientAsk, { kind: 'verdict' }>
  */
 export function clientTextResult(ask: Extract<ClientAsk, { kind: 'text' }>, record: ClientOpsRecord, notices: readonly OutboundNotice[], kindWord: Readonly<Record<string, string>>, today: string): CommandResult {
   const name = record.companyName
-  const mine = notices.filter((n) => n.clientId === record.id && (ask.kinds.length === 0 || ask.kinds.includes(n.kind)))
+  const own = notices.filter((n) => n.clientId === record.id)
+  const hit = own.filter((n) => ask.kinds.length === 0 || ask.kinds.includes(n.kind))
+  // D-1028 계약금 안내를 달라고 했는데 그 돈이 계약 첫 안내에 들어 있으면 그 글을 준다
+  const mine = hit.length || !ask.kinds.includes('fee') ? hit : own.filter((n) => n.kind === 'start')
   const texts = mine.slice(0, 4).map((n) => ({ title: n.title, body: n.text, tag: kindWord[n.kind] ?? '안내' }))
   if (!texts.length && ask.kinds.includes('docs')) {
     const labels = pendingDocs(record, today).labels

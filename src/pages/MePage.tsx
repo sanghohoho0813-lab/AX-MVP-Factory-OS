@@ -7,16 +7,18 @@
  *  - 첫 화면은 묶음 네 줄(나에 대해 · 내 회사 · 사업자 · AI 에게 바라는 것 · AI 가 기억할 것)만 — 누르면 아래 판에서 그 묶음 칸을 적고 [저장].
  *  - 저장은 지금 작업공간의 '내 브랜드' 한 줄(services/brandProfile) — 모든 AI 단추 · 대화창 · AI 비서가 요청마다 같이 보낸다(callAssist).
  *    대표 계정은 지금 규칙 그대로 + [내 정보] 묶음, 팀장 · 구독 고객은 첫 줄 · [내 브랜드] 로.
- *  - 사업자등록번호 · 주소는 저장만 하고 AI 에 보내지 않는다(화면 · 서버 둘 다).
+ *  - 사업자등록번호 · 주소 · 받을 계좌는 저장만 하고 AI 에 보내지 않는다(화면 · 서버 둘 다).
  *  - 저장이 실패해도 적은 것은 판에 그대로 둔다(D-160).
  */
 import { useContext, useEffect, useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { ChevronRight, Lock } from 'lucide-react'
 import { AuthContext } from '../auth/authContext'
 import { ScreenTitle, BottomSheet } from '../components/ui/primitives'
 import { Button } from '../components/ui/Button'
 import { useToast } from '../components/ui/toastContext'
 import { errorText } from '../lib/errorText'
+import { accountText } from '../services/outbound'
 import {
   BRAND_FIELDS,
   BRAND_GROUPS,
@@ -33,11 +35,25 @@ export function MePage() {
   const workspaceId = useContext(AuthContext)?.currentWorkspaceId ?? null
   const stored = useBrandProfile()
   const { showToast } = useToast()
+  const navigate = useNavigate()
   const [base, setBase] = useState<BrandProfile>(emptyBrand())
   const [ready, setReady] = useState(false)
   const [readFail, setReadFail] = useState(false)
   const [tries, setTries] = useState(0)
+  // D-1028 보낼 안내의 '받을 계좌를 적어 두면 …' — ?open=company&at=bank 로 오면 그 묶음을 한 번 열고 그 칸에 커서
+  const [params, setParams] = useSearchParams()
   const [open, setOpen] = useState<BrandGroup | null>(null)
+  const [at, setAt] = useState('')
+  const want = params.get('open')
+  const wantAt = params.get('at') ?? ''
+  useEffect(() => {
+    if (!want || !ready) return
+    if (BRAND_GROUPS.some((g) => g.key === want)) {
+      setOpen(want as BrandGroup)
+      setAt(wantAt)
+    }
+    setParams({}, { replace: true })
+  }, [want, wantAt, ready, setParams])
 
   useEffect(() => {
     let alive = true
@@ -66,7 +82,13 @@ export function MePage() {
     try {
       const p = await saveBrand(workspaceId, next)
       setBase(p)
-      showToast('저장했어요 — 다음 AI 답부터 이 내용을 기억하고 써요.')
+      // AI 에 안 보내는 칸(사업자등록번호 · 주소 · 받을 계좌)만 고쳤으면 AI 이야기를 하지 않는다
+      const forAi = BRAND_FIELDS.some((f) => !f.local && next[f.key] !== base[f.key])
+      const bank = next.bank !== base.bank && accountText(next.bank) !== ''
+      showToast(
+        forAi ? '저장했어요 — 다음 AI 답부터 이 내용을 기억하고 써요.' : bank ? '저장했어요 — 입금 안내 문구에 이 계좌가 같이 들어가요.' : '저장했어요.',
+        bank ? { label: '보낼 안내 보기', onClick: () => navigate('/?notices=1') } : undefined,
+      )
       return true
     } catch (cause) {
       showToast(errorText(cause, '저장하지 못했어요 — 적은 내용은 그대로 있어요. 잠시 뒤 다시 눌러 주세요.'))
@@ -111,12 +133,22 @@ export function MePage() {
           )
         })}
       </ul>
-      {open && <GroupSheet key={open} group={open} base={base} onSave={save} onClose={() => setOpen(null)} />}
+      {open && <GroupSheet
+          key={open}
+          group={open}
+          at={at}
+          base={base}
+          onSave={save}
+          onClose={() => {
+            setOpen(null)
+            setAt('')
+          }}
+        />}
     </div>
   )
 }
 
-function GroupSheet({ group, base, onSave, onClose }: { group: BrandGroup; base: BrandProfile; onSave: (next: BrandProfile) => Promise<boolean>; onClose: () => void }) {
+function GroupSheet({ group, at, base, onSave, onClose }: { group: BrandGroup; /** 열자마자 커서를 둘 칸 */ at: string; base: BrandProfile; onSave: (next: BrandProfile) => Promise<boolean>; onClose: () => void }) {
   const meta = BRAND_GROUPS.find((g) => g.key === group)
   const fields = BRAND_FIELDS.filter((f) => f.group === group)
   const [draft, setDraft] = useState<BrandProfile>(base)
@@ -184,7 +216,7 @@ function GroupSheet({ group, base, onSave, onClose }: { group: BrandGroup; base:
                 data-testid={`me-${f.key}`}
               />
             ) : (
-              <input value={draft[f.key]} onChange={(e) => setDraft({ ...draft, [f.key]: e.target.value.slice(0, f.max) })} placeholder={f.placeholder} className={input} data-testid={`me-${f.key}`} />
+              <input value={draft[f.key]} onChange={(e) => setDraft({ ...draft, [f.key]: e.target.value.slice(0, f.max) })} placeholder={f.placeholder} className={input} data-testid={`me-${f.key}`} autoFocus={f.key === at} />
             )}
           </label>
         ))}

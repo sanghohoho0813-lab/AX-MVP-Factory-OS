@@ -11,6 +11,10 @@ import { clientTextResult } from '../command/clientCommand'
 import { planCommand } from '../command/router'
 import { runListAsk } from '../command/listRun'
 import { withProposal } from '../proposalRecord'
+import { contactRead, type ContactRead } from '../contactLine'
+import { missesOf } from '../missed'
+import { talkedOn } from '../recontact'
+import { withSalesStage } from '../salesPipeline'
 import { withScenarioAnswer } from '../scenarioAnswers'
 
 let pass = 0
@@ -78,6 +82,72 @@ const MADE_UP = /새로 나온|달라진|일정이 있|요건|한도|보증|금�
   check('J3 끝낸 할 일 — 전화 · 견적 보내기는 연락 · 미팅 자료 만들기 · 회의실 예약은 아니다', doneTodo('대표님께 전화드리기') === ago(3) && doneTodo('견적서 보내기') === ago(3) && !doneTodo('미팅 자료 만들기') && !doneTodo('회의실 예약'))
   check('J4 제안 뒤 [반응 확인] 을 끝낸 것 · 약속 [했어요] 도 연락이다', doneTodo('맞춤 진단서 전달 · 반응 확인', { serviceKey: 'pitch:follow' }) === ago(3) && doneTodo('영업 제안 반응 확인', { serviceKey: 'pitch:offer' }) === ago(3))
   check('J5 전화 기록(통화)이라도 안 받으신 것은 연락이 아니다', !touch({ entryType: 'call', content: '전화했는데 안 받으심' }) && touch({ entryType: 'call', content: '김대표님' }))
+}
+
+/* ---- 한 줄 읽기 표(독립 검토) ---- */
+{
+  const table: Record<Exclude<ContactRead, ''> | 'none', string[]> = {
+    talked: [
+      '2차 미팅 진행. 다음 주 계약 예정', '통화 - 다음주 화요일 방문 예정', '방문 상담 진행함. 다음 미팅 1/5 예정', '미팅 내용: 매출 20억, 내년 공장 이전 예정', '오전엔 전화 안 받으심, 오후에 통화됨',
+      '부재중 전화 와서 콜백, 통화함', '대표님은 못 만났고 부장님과 상담함', '통화함 — 자료는 아직 못 받음', '통화했는데 대출은 안 됐대', '전화 안 받으셔서 문자 드렸더니 답장 옴', '대표님이 전화 주심 — 정관 문의',
+      '방문했는데 대표님이 가지급금 걱정하심', '1차 미팅 완료', '사무실에서 대표님과 이야기 나눔', '통화 — 1월에 다시 하자고', '2차 미팅', '세무사 대동해서 미팅함', '대표님께 전화드렸더니 검토 중이라고', '통화 중에 직원 32명이라고 하심',
+    ],
+    sent: ['문자 남김', '카톡 드림', '견적서 메일로 보냄', '소개서 전달함', '안부 문자 보냄'],
+    tried: [
+      '전화드렸지만 받지 않으심', '전화 받지 않음', '전화 꺼져 있음', '통화중', '통화 실패', '통화 시도', '카톡 답장 없음', '회신 없음', '연락 두절', '방문했으나 안 계심', '방문했는데 문 닫혀 있음', '미팅 취소됨',
+      '카톡 보냈는데 답장 없음', '전화 여러 번 했는데 안 받으심', '부재중', '부재중 전화 옴', '연락이 닿지 않음', '찾아갔는데 못 만남', '전화 연결 안 됨', '통화 안 됨',
+    ],
+    none: ['세무사와 통화함', '은행에 문의함', '전화해보기', '연락 필요', '미팅 — 다음 주 화요일 오후 3시', '방문 - 1/5 예정', '미팅 자료 정리함', '정관 검토함', '제안 계획 세움', '다음 방안 계획', '통화 녹음 정리함', '내일 다시 전화드리기'],
+  }
+  const bad = Object.entries(table).flatMap(([want, list]) => list.map((t) => ({ t, got: contactRead(t) || 'none', want })).filter((x) => x.got !== want))
+  check('J6 한 줄 읽기 표 — 이야기함 · 보내기만 함 · 못 닿음 · 연락 아님', bad.length === 0, bad)
+  const callNo = ['전화드렸지만 받지 않으심', '통화중', '세무사와 통화함', '전화해보기', '연락 필요', '부재중'].filter((t) => contactRead(t, { call: true }) === 'talked')
+  const callYes = ['김대표님', '다음 주 방문 예정', '오전엔 전화 안 받으심, 오후에 통화됨', '매출 20억 · 직원 12명', '자료는 다음 주에 받기로', '세무사와 상의해 보겠다고 하심'].filter((t) => contactRead(t, { call: true }) !== 'talked')
+  check('J7 통화로 적은 기록 — 못 닿은 것 · 다른 곳과 한 통화 · 걸 일은 빼고 모두 통화', callNo.length === 0 && callYes.length === 0, { callNo, callYes })
+  const touch = (over: object) => journalTouch([j({ clientId: 'z', entryDate: ago(3), ...over })], T).get('z')
+  const again = touch({ entryType: 'follow_up', dueDate: ago(3), content: '한솔테크 다시 전화하기', completed: true, completedAt: at(3) })
+  const prep = touch({ entryType: 'follow_up', dueDate: ago(3), content: '연구소 설립 진행 준비', serviceKey: 'pitch:next', completed: true, completedAt: at(3) })
+  check('J8 "다시 전화하기" 를 끝낸 것만으로는 통화가 아니다 · 제안 준비를 끝낸 것도', again?.last === '' && again.tried === ago(3) && prep?.last === '' && !prep.tried, { again, prep })
+}
+
+/* ---- 독립 검토에서 나온 것 ---- */
+{
+  const why = (r: ClientOpsRecord, touch?: Parameters<typeof recontactOf>[3]) => recontactOf(r, T, '', touch)?.why ?? ''
+  const missLine = (n: number, over = '연락 안 됨 · 첫 통화 — 안 받으심 · 다시 걸 날 12/1') => ({ id: `ms${n}${over.length}`, at: at(n), kind: 'profile', text: over, serviceKey: null })
+  const quiet = rec('v1', { sales: sales('m1done', 100), notices: { [`again:${ago(70)}`]: ago(70), [`again:${ago(35)}`]: ago(35) } })
+  check('V1 두 번 연락해도 답이 없던 곳 — "답장 없음 · 안 받으심" 을 적었다고 처음부터 세지 않는다', why(quiet, journalTouch([j({ clientId: 'v1', entryDate: ago(40), content: '카톡 보냈는데 답장 없음' }), j({ clientId: 'v1', entryDate: ago(33), content: '전화드렸지만 받지 않으심' })], T).get('v1')) === '')
+  check('V1b 어제 걸었는데 안 받으신 곳은 며칠 조용히 · 일주일 뒤 다시', why(rec('v2', { sales: sales('m1done', 60) }), { last: '', open: false, tried: ago(1) }) === '' && why(rec('v2', { sales: sales('m1done', 60) }), { last: '', open: false, tried: ago(7) }) === 'talk')
+  const site = rec('v3', { createdAt: at(70), sales: { ...sales('lead', 70), source: '홈페이지 상담신청' }, activity: [missLine(60), missLine(62)] })
+  const link = rec('v4', { createdAt: at(3), sales: { ...sales('lead', 3), source: '상담 링크' }, activity: [missLine(1), { id: 'a', at: at(3), kind: 'sales', text: '상담 신청 링크로 직접 신청 — 잠재고객 등록 · 상담 링크', serviceKey: null }] })
+  check('V2 걸었던 분께 "연락이 늦었습니다" 라고 하지 않는다 — 홈페이지 신청 · 링크 · 말로 달라고 했을 때', why(site) === 'hello' && !recontactOf(site, T)?.text.includes('늦었') && !(recontactNow(link, T)?.text ?? '늦었').includes('늦었') && !(recontactNow(link, T)?.text ?? '').includes('신청해 주셔서 감사'), [recontactOf(site, T), recontactNow(link, T)?.text])
+  const lateSent = rec('v5', { createdAt: at(30), sales: { ...sales('lead', 30), source: '홈페이지 상담신청' }, notices: { [`again:${ago(5)}`]: ago(5) } })
+  check('V2c 늦은 첫 연락을 이미 보낸 분은 말로 달라고 해도 두 번째 글', recontactNow(lateSent, T)?.tries === 1 && !(recontactNow(lateSent, T)?.text ?? '늦었').includes('늦었') && (recontactNow(lateSent, T)?.text ?? '').includes('한 번 더 연락드립니다'), recontactNow(lateSent, T))
+  const m2 = [missLine(6), missLine(9)]
+  const called = rec('v6', { sales: sales('lead', 40), activity: m2 })
+  const spoke = journalTouch([j({ clientId: 'v6', entryType: 'call', entryDate: ago(2), content: '통화함 — 1/2 다시 통화하기로' })], T).get('v6')
+  check('V4 통화가 된 뒤에는 "앞서 2번 안 받으셨어요" 가 아니다 · 문자만 남긴 것은 그대로 센다', missesOf(called, talkedOn(called, spoke)).n === 0 && missesOf(called, talkedOn(called, journalTouch([j({ clientId: 'v6', entryDate: ago(5), content: '문자 남김' })], T).get('v6'))).n === 2, spoke)
+  const both = rec('v7', { activity: [missLine(3, '못 만남 · 12/26 방문 · 다시 걸 날 12/27')] })
+  check('V4b 못 뵌 것과 안 받으신 것은 따로 센다', missesOf(both, '', 'call').n === 0 && missesOf(both, '', 'meet').n === 1 && missesOf(both).n === 1)
+  const parked = rec('v8', { createdAt: at(80), sales: sales('hold', 31, { source: '소개', history: [{ at: at(80), from: null, to: 'lead' }, { at: at(31), from: 'lead', to: 'hold' }] }), activity: [missLine(40), missLine(45)] })
+  check('V5 보류로 옮긴 날은 이야기한 날이 아니다 — "지난번 연락드린 뒤로" 0 · 연락 기록 없음', lastContact(parked) === '' && why(parked) === 'hold' && recontactOf(parked, T)?.title === '보류한 지 31일 · 연락 기록 없음' && !recontactOf(parked, T)?.text.includes('지난번'), recontactOf(parked, T))
+  const stopped = withSalesStage({ ...quiet }, 'lost', at(95))
+  check('V5b 두 번 답이 없어 멈춘 곳을 이탈로 옮겨도 다시 시작하지 않는다 · 방금 보류한 곳은 한 달 조용히', recontactOf({ ...stopped, sales: { ...stopped.sales!, movedAt: at(95) } } as ClientOpsRecord, T) === null && why(rec('v9', { sales: sales('hold', 3, { history: [{ at: at(60), from: 'lead', to: 'm1done' }, { at: at(3), from: 'm1done', to: 'hold' }] }) })) === '')
+  const offer = (pk: string, d: number, r: ClientOpsRecord) => withProposal(r, { packages: [pk], status: '제안 완료', feeManwon: 300 } as never, at(d))
+  const twice = offer('고용지원금 챙기기', 1, offer('연구소 설립', 100, rec('w1', { sales: sales('m1done', 120) })))
+  check('V8 제안한 것이 바뀌면 그날부터 다시 센다 — 상태 · 개수가 같아도', lastContact(twice) === ago(1) && why(twice) === '' && lastContact(withProposal(twice, { packages: ['고용지원금 챙기기'], status: '제안 완료', feeManwon: 200 } as never, at(0))) === ago(1), [lastContact(twice), twice.activity.map((a) => a.text)])
+  const copied = rec('w2', { createdAt: at(120), sales: { ...sales('lead', 120), source: '홈페이지 상담신청' }, activity: [{ id: 'c', at: at(31), kind: 'sales', text: '다시 연락 문구 복사', serviceKey: null }] })
+  check('V9 문구를 복사한 것은 보낸 것이 아니다 — "보낸 지 31일" 0 · 복사한 뒤 며칠만 조용히', recontactOf(copied, T)?.tries === 0 && !/보낸 지/.test(recontactOf(copied, T)?.title ?? '보낸 지') && why({ ...copied, activity: [{ ...copied.activity[0], at: at(2) }] }) === '', recontactOf(copied, T))
+  const plan = withScenarioAnswer(rec('w3', { sales: { ...sales('lead', 20), source: '소개' }, nextAction: '다시 전화하기', nextActionDueDate: T }), 'facility', 'yes', at(5))
+  check('V10 이야기한 기록이 없는 곳에 "지난번에 말씀하신" 이라고 쓰지 않는다', why(plan) === 'planned' && !recontactOf(plan, T)?.text.includes('말씀하신'), recontactOf(plan, T)?.text)
+  const unread = rec('w4', { sales: sales('m2', 40, { proposal: { packages: ['연구소 설립'], status: '제안 완료', feeManwon: 300, at: ago(40) } }) })
+  const [blindOne, sureOne] = [againNoticeNow(unread, T, '', null), againNoticeNow(unread, T, '', [])]
+  check('V6 업무 일기를 못 읽었으면 "며칠 · 연락 없음" 이라고 말하지 않는다', blindOne?.title === '마지막 연락 확인 전' && /40일 · 연락 없음/.test(sureOne?.title ?? '') && !(againNoticeNow(site, T, '', null)?.text ?? '늦었').includes('늦었'), [blindOne?.title, sureOne?.title])
+  const three = Array.from({ length: 3 }, (_, i) => rec(`x${i}`, { sales: sales('hold', 40), nextAction: '다시 연락', nextActionDueDate: T }))
+  const talk = Array.from({ length: 3 }, (_, i) => rec(`y${i}`, { sales: sales('m1done', 31 + i) }))
+  const list = outboundNotices([...three, ...talk], T, '', [...three, ...talk], [])
+  const sentPlanned = three.map((r) => withNoticeSent(r, list.find((n) => n.clientId === r.id)!, T, at(0)).record)
+  const left = outboundNotices([...sentPlanned, ...talk], T, '', [...sentPlanned, ...talk], []).map((n) => n.clientId)
+  check('V12 약속한 연락 셋을 보내도 오늘 몫 세 곳은 그대로', list.length === 6 && left.join() === 'y0,y1,y2', left)
 }
 
 /* ---- 언제 · 왜 ---- */

@@ -353,7 +353,7 @@ export function useQuickAct(deps: {
           today,
           at: new Date().toISOString(),
         })
-        if (res.kind === 'changed') return setState({ q, result: { kind: 'paste-note', ok: false, title: `${name} 약속이 그사이 바뀌었어요 — 다시 말해 주세요`, heard, rows: [], links, aiText: '' }, busy: false })
+        if (res.kind !== 'saved') return setState({ q, result: { kind: 'paste-note', ok: false, title: `${name} 약속이 그사이 바뀌었어요 — 다시 말해 주세요`, heard, rows: [], links, aiText: '' }, busy: false })
         depsRef.current.onRecorded?.()
         return done(
           q,

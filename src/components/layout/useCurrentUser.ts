@@ -68,3 +68,13 @@ export function useSenderLine(): string {
   }
   return `${brand.brandNameKo} ${brand.ownerName} ${brand.ownerTitle}`
 }
+
+/**
+ * D-1028 고객이 입금할 계좌 — 지금 작업공간의 '내 정보' 에 적은 것만(다른 작업공간 것을 읽어 둔 동안에는 빈 값 — 남의 계좌가 글에 섞이지 않게).
+ * 아직 안 적었거나 못 읽었으면 ''.
+ */
+export function useBankLine(): string {
+  const workspaceId = useContext(AuthContext)?.currentWorkspaceId ?? null
+  const mine = useBrandProfile()
+  return mine.loaded && mine.workspaceId === workspaceId ? mine.profile.bank.trim() : ''
+}

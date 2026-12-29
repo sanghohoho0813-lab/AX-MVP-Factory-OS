@@ -29,7 +29,8 @@ import { answerLost } from './insertOnce'
 import { createJournalEntry, deleteJournalEntry, listJournalFor, updateJournalEntry } from './journalService'
 import { analyzeTranscript, liveRoundOf, stageAfterMeeting, withMeetingNote } from './salesMeeting'
 import { canMoveStage, closingRoundOf, salesStageOf, withSalesStage } from './salesPipeline'
-import { MISS_CALL_LOG, MISS_MEET_LOG, missKindOf, missNextText, missesOf, retryDefault } from './missed'
+import { MISS_CALL_LOG, MISS_MEET_LOG, lastMissId, missKindOf, missNextText, missesOf, retryDefault } from './missed'
+import { journalTouch, talkedOn, type ContactTouch } from './recontact'
 import { josa, quoted } from '../lib/josa'
 import { generateId } from '../storage/localStore'
 
@@ -43,6 +44,8 @@ export const apptOutcomeLabel = (o: ApptOutcome, text: string): string =>
 export interface ApptRef {
   text: string
   date: string
+  /** 창을 연 때 가장 최근의 '못 닿음' 줄 — 저장하려는데 새 줄이 있으면 이미 적힌 것이다(답만 못 받고 다시 누름 · 다른 기기) */
+  missId?: string
 }
 export const apptOf = (r: Pick<ClientOpsRecord, 'nextAction' | 'nextActionDueDate'>): ApptRef => ({ text: r.nextAction, date: r.nextActionDueDate })
 
@@ -149,7 +152,7 @@ export interface ApptPlan {
 
 const oneLine = (s: string, max: number): string => s.replace(/\s+/g, ' ').trim().slice(0, max)
 
-export function withApptResult(record: ClientOpsRecord, input: ApptInput, ctx: { today: string; at: string }): ApptPlan {
+export function withApptResult(record: ClientOpsRecord, input: ApptInput, ctx: { today: string; at: string; /** 업무 일기까지 본 마지막 이야기 — 못 닿은 횟수를 그 뒤부터 센다 */ touch?: ContactTouch }): ApptPlan {
   const { text, date } = apptOf(record)
   const name = apptName(text)
   const day = apptMd(date)
@@ -166,8 +169,9 @@ export function withApptResult(record: ClientOpsRecord, input: ApptInput, ctx: {
   // D-1027 못 닿았다 — 활동 기록 한 줄과 다시 걸 날만. 업무 일기 · 미팅 기록 · 영업 단계는 그대로(통화한 것으로 세지 않게)
   if (input.outcome === 'missed') {
     const kind = missKindOf(name) ?? 'call'
-    const nth = missesOf(record).n + 1
-    const to = { text: joinNextTime(missNextText(name, kind), splitNextTime(next?.text ?? '').time), date: next?.date || retryDefault(ctx.today, nth - 1) }
+    const since = talkedOn(record, ctx.touch)
+    const nth = missesOf(record, since, kind).n + 1
+    const to = { text: joinNextTime(missNextText(name, kind), splitNextTime(next?.text ?? '').time), date: next?.date || retryDefault(ctx.today, missesOf(record, since).n) }
     const again = `${friendlyDate(to.date)}${splitNextTime(to.text).time ? ` ${splitNextTime(to.text).time}` : ''}`
     const what = kind === 'meet' ? `${MISS_MEET_LOG} · ${day ? `${day} ` : ''}${name}` : `${MISS_CALL_LOG} · ${name} — 안 받으심`
     const rec = withActivity({ ...record, nextAction: to.text, nextActionDueDate: to.date }, 'profile', `${what}${nth > 1 ? ` · ${nth}번째` : ''}${memo ? ` · ${oneLine(memo, 80)}` : ''} · 다시 걸 날 ${again}`, null, ctx.at)
@@ -265,6 +269,8 @@ export type ApptSaved =
   | { kind: 'saved'; record: ClientOpsRecord; done: string; undo: () => Promise<ApptUndone> }
   /** 그 사이 약속이 바뀜(다른 기기 · 다른 창) — 저장하지 않았다 */
   | { kind: 'changed'; record: ClientOpsRecord }
+  /** 못 닿은 것이 이미 적혀 있다 — 또 적지 않았다(횟수가 두 번 늘지 않게) */
+  | { kind: 'already'; record: ClientOpsRecord; done: string }
 
 /** 업체마다 한 번에 하나씩 — 빠르게 두 번 눌러도 둘째는 '바뀜' 으로 읽혀 두 줄이 되지 않는다 */
 const lanes = new Map<string, Promise<unknown>>()
@@ -305,14 +311,22 @@ async function saveNow(a: Parameters<typeof saveApptResult>[0]): Promise<ApptSav
     entry = null
   }
   let record: ClientOpsRecord
+  let already = false
+  // 그 사이 업무 일기에 적힌 통화가 있으면 못 닿은 횟수는 그 뒤부터(못 읽으면 업체 기록만으로 센다)
+  const touch = a.input.outcome === 'missed' ? await listJournalFor(a.workspaceId, a.clientId).then((rows) => journalTouch(rows, a.today).get(a.clientId), () => undefined) : undefined
   try {
     record = await editClient(a.workspaceId, a.clientId, async (fresh) => {
+      if (a.input.outcome === 'missed' && a.seen.missId !== undefined && lastMissId(fresh) !== a.seen.missId && lastMissId(fresh)) {
+        already = true
+        plan = null
+        return null
+      }
       if (fresh.nextAction !== a.seen.text || fresh.nextActionDueDate !== a.seen.date) {
         plan = null
         return null
       }
       prev = fresh
-      const p = withApptResult(fresh, a.input, { today: a.today, at: a.at })
+      const p = withApptResult(fresh, a.input, { today: a.today, at: a.at, touch })
       plan = p
       // 업무 일기 먼저 — 업체 기록을 먼저 고치면, 일기가 실패했을 때 약속이 이미 비어 있어 들은 말을 다시 남길 길이 없다
       if (p.journal && !entry) {
@@ -341,6 +355,7 @@ async function saveNow(a: Parameters<typeof saveApptResult>[0]): Promise<ApptSav
   leftEntries.delete(leftKey)
   const done = plan as ApptPlan | null
   const before = prev as ClientOpsRecord | null
+  if (already) return { kind: 'already', record, done: `이미 적어 두었어요 — ${apptName(record.nextAction)} ${apptMd(record.nextActionDueDate)}` }
   if (!done || !before) {
     await dropEntry()
     return { kind: 'changed', record }

@@ -9,11 +9,11 @@
  *  - 이름을 안 말했으면 오늘 약속이 하나뿐이고 · 다른 사람 이야기가 섞이지 않았고('세무사 만났어') · 그 시각이 지났을 때만.
  */
 import { findClients, type NamedClient } from '../homeAsk/homeAsk'
-import { apptDue, apptPath, type ApptOpen } from '../apptDue'
+import { apptDue, apptPath, tidyTime, type ApptOpen } from '../apptDue'
 import { apptName, isCallAppt, isMeetingAppt } from '../apptKind'
 import { missKindOf, workdayFrom } from '../missed'
 import { dateOfTalk } from '../homeAsk/homeTalk'
-import type { TodoCommandItem } from '../homeAsk/todoCommand'
+import { withRelClock, type TodoCommandItem } from '../homeAsk/todoCommand'
 import { isFirstCall } from '../leftWords'
 import { askish, negated } from './spoken'
 import { pastDateOf } from './writeCommand'
@@ -73,7 +73,14 @@ const SEEN_THING = /(?:자료|서류|제표|명부|증명서|계약서|견적서
 const MET = /(?<!못\s?|안\s?|직원만\s?|직원이랑만\s?)(?:만났|뵀|뵈었|뵙고\s*왔|얘기했|이야기했|얘기\s*나눴|이야기\s*나눴|상담했)(?!대|다)/
 /** '못 만났다' 고 분명히 말했으면 다른 사람과 이야기했어도 닫지 않는다(헷갈리면 닫지 않는 쪽) */
 const MISSED = /못\s*(?:만나|만났|만난|뵙|뵈|뵀)/
-const notMet = (t: string): boolean => MISSED.test(t) || (!MET.test(t) && (NOT_MET.test(t) || (NOT_SEEN.test(t) && !SEEN_THING.test(t))))
+/** '안 받으면 문자 보내' — 아직 걸지 않은 이야기다 */
+const IF_NOT = /(?:안|못)\s*(?:받|되|돼|계시|계|만나|뵈)(?:으시|시)?(?:으면|면)|(?:받|되)지\s*(?:않|못)으?(?:시)?(?:으면|면)/
+/** 안 받으셨다가 나중에 이야기가 됐다('안 받다가 나중에 통화했어 · 안 받으시더니 전화 왔어') */
+const REACHED_LATER = /(?:안|못)\s*받.*(?:통화(?:를|도)?\s*(?:했|됐|됨|함)|(?:전화|연락)(?:가|이)?\s*(?:왔|옴|주셨|주심)|(?:나중에|결국|다시|이따가?)\s*(?:\S+\s+)?받으?셨)/
+/** 아직 걸지 못했다('전화 못 했어') — 안 받으신 것이 아니다 */
+const NOT_CALLED_YET = /(?:통화|전화|연락)(?:을|를|은|는|도)?\s*(?:아직\s*)?못\s*(?:했|하|해|드|걸)/
+const notMet = (t: string): boolean => !IF_NOT.test(t) && (MISSED.test(t) || (!REACHED_LATER.test(t) && notMetSaid(t)))
+const notMetSaid = (t: string): boolean => !MET.test(t) && (NOT_MET.test(t) || (NOT_SEEN.test(t) && !SEEN_THING.test(t)))
 const PUT_OFF = /미루|미뤄|미룬|미뤘|연기(?:하|됐|해|했|되)|취소|펑크|무산|바꾸(?:자|재|기로)/g
 /** 그 만남을 미루자 · 취소하자는 이야기인가 — '계약은 다음 달로 미루재' 처럼 다른 것을 미룬 말은 아니다 */
 function putOff(memo: string): boolean {
@@ -156,6 +163,7 @@ export function apptSaid(
   /** 지금 몇 분 — 이름을 안 말한 '방문했어' 는 약속 시각이 지났을 때만(모르면 하루 끝으로 본다) */
   nowMin = 24 * 60,
 ): ApptSaid | null {
+  const clockNow = nowMin < 24 * 60 ? nowMin : undefined
   const t = String(text ?? '').replace(/\s+/g, ' ').trim()
   if (t.length < 4 || t.length > 60 || !today || SIDE.test(t)) return null
   // '취소해 줘 · 결과 남겨 줘' 는 창만 연다(저장은 사람이) — 시키는 말끝도 받는다
@@ -165,7 +173,7 @@ export function apptSaid(
   if (!moved && !cancel && !result && (ASKING.test(t) || askish(t))) return null
   // '방문했다가 못 만났어 · 전화했는데 안 받아' — 닿지 못했다(D-1027 못 만난 것으로 고른 창 — 저장은 사람이)
   const missed = !moved && !cancel && !result && notMet(t) && new RegExp(`(?:${NOUN})`).test(t)
-  let open: ApptOpen | null = moved ? 'moved' : cancel ? 'canceled' : result || missed ? '1' : !negated(t) && (DID.test(t) || WENT.test(t) || CONTACTED.test(t)) ? 'done' : null
+  let open: ApptOpen | null = moved ? 'moved' : cancel ? 'canceled' : result || missed ? '1' : (!negated(t) || REACHED_LATER.test(t)) && (DID.test(t) || WENT.test(t) || CONTACTED.test(t)) ? 'done' : null
   if (!open) return null
   const w = whose(t, clients, aliases, focusId, today)
   if (!w || !has(w.c)) return null
@@ -185,35 +193,44 @@ export function apptSaid(
   const { c } = w
   const date = c.nextActionDueDate ?? ''
   // 말한 것과 적어 둔 약속이 같은 갈래일 때만 골라 준다(방문 약속인데 '전화했는데 안 받아' 면 창만)
-  const again = missed && open === '1' && apptFits(t, appt) && missKindOf(apptName(appt)) ? retryDate(t, today) : null
+  const again = missed && open === '1' && !NOT_CALLED_YET.test(t) && apptFits(t, appt) && missKindOf(apptName(appt)) ? retryWhen(t, today, clockNow) : null
   if (again !== null) open = 'missed'
   if (!w.named && open !== 'moved' && !plainOnly(t)) return null
   if ((open === 'done' || open === '1' || open === 'missed') && !(date !== '' && date <= today)) return null
   if (!w.named && open === 'done' && !apptDue(date, c.nextAction ?? '', today, nowMin)) return null
   // 옮기라는 말은 무엇을 옮길지(방문 · 미팅 …) 말했을 때만 — '○○ 목요일로 옮겨 줘' 만으로 약속을 짚지 않는다
   if (open === 'moved' && !new RegExp(NOUN).test(t)) return null
-  return { clientId: c.id, open, path: apptPath(c.id, open, open === 'missed' && again ? { date: again } : moved), name: c.companyName }
+  return { clientId: c.id, open, path: apptPath(c.id, open, open === 'missed' && again ? (again.date ? again : undefined) : moved), name: c.companyName }
 }
 
-/** '전화했는데 안 받아 내일 다시 걸게' 의 '내일' — 못 닿았다는 말 뒤에 나온 앞날만(앞의 '오늘 · 어제' 는 건 날이다) */
-function retryDate(t: string, today: string): string {
-  const tail = /(?:안|못)\s*(?:받|만나|만났|계시|계셔|계셨|뵀|뵈|봤|됐|돼|되)\S*\s+(.+)$/.exec(t)?.[1] ?? ''
-  const d = tail ? dateOfTalk(tail, today) : ''
-  return d && d > today ? d : ''
+/**
+ * '전화했는데 안 받아 내일 오후 3시에 다시 걸게' 의 때 — 못 닿았다는 말 뒤에 나온 것만(앞의 '오늘 · 어제' 는 건 날이다).
+ * '이따 4시에 · 오후에 · 30분 뒤에 다시 걸게' 는 오늘. 말하지 않았으면 date ''.
+ */
+function retryWhen(t: string, today: string, nowMin?: number): { date: string; time?: string } {
+  const tail = withRelClock(/(?:안|못)\s*(?:받|만나|만났|계시|계셔|계셨|뵀|뵈|봤|됐|돼|되)\S*\s+(.+)$/.exec(t)?.[1] ?? '', nowMin)
+  if (!tail) return { date: '' }
+  const said = /(?:(?:오전|오후|아침|점심|저녁|밤)\s*)?\d{1,2}\s*시(?:\s*(?:반|\d{1,2}\s*분))?/.exec(tail)?.[0] ?? ''
+  const time = said ? tidyTime(said) : ''
+  const d = dateOfTalk(tail, today)
+  if (d && d > today) return { date: d, ...(time ? { time } : {}) }
+  const again = /다시|걸|전화|연락|해\s*볼/.test(tail)
+  return again && (time || /이따|오늘|오후|저녁/.test(tail)) ? { date: today, ...(time ? { time } : {}) } : { date: '' }
 }
 
 /**
  * D-1027 적어 둔 약속 없이 건 전화를 안 받으셨다('우일산업 전화했는데 안 받아') → 다시 걸 할 일 한 줄(판에서 한 번 누르게).
  * 예전에는 AI 로 넘어가 아무것도 남지 않았다. 업체를 짚은 말만 · 세무사 · 은행 이야기는 아니다.
  */
-export function missedCallTodo(text: string, clients: readonly ApptClient[], aliases: Readonly<Record<string, string>> = {}, today = ''): TodoCommandItem | null {
+export function missedCallTodo(text: string, clients: readonly ApptClient[], aliases: Readonly<Record<string, string>> = {}, today = '', nowMin?: number): TodoCommandItem | null {
   const t = String(text ?? '').replace(/\s+/g, ' ').trim()
   if (t.length < 6 || t.length > 60 || !today || ASKING.test(t) || askish(t) || SIDE.test(t) || ELSEWHERE.test(t)) return null
-  if (!/통화|전화/.test(t) || !notMet(t)) return null
+  if (!/통화|전화/.test(t) || !notMet(t) || NOT_CALLED_YET.test(t)) return null
   const ids = findClients(t, clients, aliases)
   const c = ids.length === 1 ? clients.find((x) => x.id === ids[0]) : null
   if (!c || c.archivedAt) return null
-  return { content: `${c.companyName} 다시 전화하기`, date: retryDate(t, today) || workdayFrom(addDay(today)), daily: false, kind: 'work', clientId: c.id }
+  const when = retryWhen(t, today, nowMin)
+  return { content: `${when.time ? `${when.time} ` : ''}${c.companyName} 다시 전화하기`, date: when.date || workdayFrom(addDay(today)), daily: false, kind: 'work', clientId: c.id }
 }
 function addDay(day: string): string {
   const d = new Date(`${day}T00:00:00Z`)

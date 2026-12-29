@@ -10,7 +10,10 @@ import { buildStatusReportMessage } from '../clientOpsMessages'
 import { clientOpsProgress } from '../clientOpsAlerts'
 import { doneClaimsOf, newDoneClaims, doneClaimText } from '../feeStatus'
 import { mergeClientEdits } from '../clientMerge'
-import { outboundNotices } from '../outbound'
+import { NOTICE_KIND_WORD, outboundNotices, withNoticeSent } from '../outbound'
+import { planCommand } from '../command/router'
+import { clientTextResult } from '../command/clientCommand'
+import { noticeSection } from '../assistant/turn'
 import { buildClientReport } from '../clientReport'
 import { withOfferSheet } from '../offerSheet'
 import { clientNowItems } from '../../components/ops/clientNow'
@@ -200,6 +203,62 @@ await loadCustomServicesIntoCatalog(null)
   const item = (r: ClientOpsRecord) => clientNowItems(r, TODAY, '', 0, false).find((i) => i.kind === 'renewal')
   check('K1 끝나기 30일 안이면 업체 화면 지금 할 것에', item(c(19))?.short === '계약 끝 19일' && item(c(19))?.value.includes('19일 남음') && item(c(19))?.danger === false, item(c(19)))
   check('K2 지났으면 빨간 글 · 한참 남았으면 · 다음에를 눌렀으면 없음', item(c(-3))?.danger === true && !!item(c(-3))?.value.includes('3일 지남') && !item(c(90)) && !item(c(19, { care: { snoozeUntil: end(5) } } as Partial<ClientOpsRecord>)))
+}
+
+/* D-1028 계약 첫 안내 — 맡겨 주신 일 · 비용과 내는 때 · 보내 주실 서류 · 입금 계좌 */
+{
+  setBuiltinServicesHidden(true)
+  await loadCustomServicesIntoCatalog(null)
+  const day = (n: number, from = TODAY) => { const x = new Date(`${from}T00:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10) }
+  const BANK = '새봄은행 110-123-456789 (예금주 이준)'
+  const r = offer(lead('s1', { representativeName: '한도윤', notes: '깎아 달라고 함' } as Partial<ClientOpsRecord>), [{ name: '벤처인증 대행', scope: '사업계획서 · 실사 준비', fee: 300 }, { name: '정관 정비', fee: 150 }], HALF)
+  const d = contractCloseDraft(r, { today: TODAY, records: [r] })
+  const signed = await close(r, { ...d, agentName: '박영업', agentRatePct: 20 })
+  const of = (x: ClientOpsRecord, today = TODAY, bank = BANK) => outboundNotices([x], today, '한결컨설팅 이준', [x], null, bank)
+  const start = of(signed).find((n) => n.kind === 'start')
+  const text = start?.text ?? ''
+  check('S1 계약을 저장하면 첫 안내 한 통 — 맡겨 주신 일(하는 일까지) · 비용 · 합계 · 부가세 · 계좌', /함께하게 되어 감사합니다/.test(text) && text.includes('- 벤처인증 대행 — 사업계획서 · 실사 준비') && text.includes('- 정관 정비') && text.includes('■ 비용 (부가세 별도)') && text.includes('합계 450만원') && text.includes(`■ 입금 계좌\n${BANK}`) && start?.title === '새 계약 · 오늘', text)
+  check('S2 절반은 마칠 때 — 같은 이름을 두 번 적지 않는다 · 계약금은 날짜까지', /- 벤처인증 대행 잔금 150만원 · 일을 마치면/.test(text) && /- 계약금\(절반\) 225만원 · \d+월 \d+일\([월화수목금토일]\)까지/.test(text), text)
+  check('S3 영업자 · 수수료 · 내부 메모 · 다음 할 일은 고객 글에 없다', !/박영업|수수료|20%|깎아|계약한 일|undefined|null/.test(text), text)
+  check('S4 같은 돈을 말하는 입금 안내를 따로 띄우지 않는다', (() => {
+    const due = signed.fees.find((f) => f.dueDate)!
+    const soon = { ...signed, fees: signed.fees.map((f) => (f.id === due.id ? { ...f, dueDate: day(1) } : f)) }
+    const kinds = of(soon).map((n) => n.kind)
+    return kinds.filter((k) => k === 'start').length === 1 && !kinds.includes('fee')
+  })())
+  const sent = withNoticeSent(signed, start!, TODAY, AT)
+  const round = normalizeClientOps(JSON.parse(JSON.stringify(sent.record)))
+  check('S5 [보냈어요] → 다시 안 뜬다(저장했다 읽어도) · 되돌리면 다시', !of(round).some((n) => n.kind === 'start') && Object.keys(round.notices ?? {}).some((k) => k.startsWith('start:')) && of(sent.undo(sent.record)).some((n) => n.kind === 'start') && round.contract.start?.id === signed.contract.start?.id, round.notices)
+  check('S6 이레까지만 · 계약일이 앞날이면 그날부터', of(signed, day(7)).some((n) => n.kind === 'start') && !of(signed, day(8)).some((n) => n.kind === 'start'))
+  const old = await close(offer(lead('s2'), [{ name: '벤처인증 대행', fee: 300 }]), { ...contractCloseDraft(offer(lead('s2'), [{ name: '벤처인증 대행', fee: 300 }]), { today: TODAY }), signedAt: day(-40) })
+  check('S7 한참 전에 한 계약을 이제 적은 것 · 창을 거치지 않은 계약에는 뜨지 않는다', !of(old).some((n) => n.kind === 'start') && !of(normalizeClientOps({ ...lead('s3', { status: 'active' } as Partial<ClientOpsRecord>), fees: [] })).some((n) => n.kind === 'start'), of(old).map((n) => n.kind))
+  const paid = { ...signed, fees: signed.fees.map((f) => (f.dueDate ? { ...f, receivedAt: TODAY } : f)) }
+  const paidText = of(paid).find((n) => n.kind === 'start')?.text ?? ''
+  check('S8 이미 받은 계약금은 "입금 확인했습니다" · 남은 돈이 있으니 계좌는 그대로', /계약금\(절반\) 225만원 · .*입금 확인했습니다/.test(paidText) && paidText.includes(BANK), paidText)
+  check('S9 계좌를 안 적었거나 계좌 같지 않은 글이면 넣지 않는다(지어내지 않는다)', !/입금 계좌/.test(of(signed, TODAY, '').find((n) => n.kind === 'start')?.text ?? '입금 계좌') && !/입금 계좌/.test(of(signed, TODAY, '농협').find((n) => n.kind === 'start')?.text ?? '입금 계좌'))
+  const asked = { ...signed, docRequests: [{ id: 'dq', title: '서류 요청', items: [{ label: '법인등기부등본', where: '' }, { label: '주주명부', where: '' }], sentAt: day(-4), sentAtIso: `${day(-4)}T01:00:00.000Z` }] } as unknown as ClientOpsRecord
+  const askedNotes = of(asked)
+  const askedSent = withNoticeSent(asked, askedNotes.find((n) => n.kind === 'start')!, TODAY, AT).record
+  check('S10 기다리는 서류도 한 통에 — 서류 독촉을 따로 띄우지 않고 · 보내면 다시 부탁한 날도 오늘', askedNotes.length === 1 && askedNotes[0].text.includes('■ 보내 주실 서류\n- 법인등기부등본\n- 주주명부') && askedSent.docRequests?.[0].resentAt === TODAY && of(askedSent).length === 0, [askedNotes.map((n) => n.kind), of(askedSent).map((n) => n.kind)])
+  /* 추가 계약 — 새로 맡긴 것만 */
+  const moreDraft = { ...contractCloseDraft(offer(sent.record, [{ name: '연구소 관리', fee: 100 }]), { today: TODAY }), more: true }
+  const more = await close(offer(sent.record, [{ name: '연구소 관리', fee: 100 }]), moreDraft)
+  const moreText = of(more).find((n) => n.kind === 'start')?.text ?? ''
+  check('S11 추가 계약 — "이번에도 맡겨 주셔서" · 새 일 · 새 돈만', /이번에도 맡겨 주셔서 감사합니다/.test(moreText) && moreText.includes('연구소 관리') && !moreText.includes('벤처인증') && !moreText.includes('정관'), moreText)
+  check('S12 같은 창을 다시 저장해도(답을 못 받음) 첫 안내는 하나', withContractClose(signed, { ...d, works: d.works?.map((w) => ({ ...w, key: SERVICES.find((x) => x.label === w.name)?.key ?? null })) }, AT).contract.start?.id === signed.contract.start?.id)
+  const monthly = await close(offer(lead('s4'), [{ name: '경영 자문', fee: null }]), { ...contractCloseDraft(offer(lead('s4'), [{ name: '경영 자문', fee: null }]), { today: TODAY }), lines: [{ label: '경영 자문', amount: 500_000, monthly: { id: 'mo_s4', day: 25 } }] })
+  const mText = of(monthly).find((n) => n.kind === 'start')?.text ?? ''
+  check('S13 매달 받는 돈 — "매달 50만원 · 언제부터 매달 n일" 한 줄', (mText.match(/매달 50만원/g) ?? []).length === 1 && /부터 매달 (?:\d+일|말일)/.test(mText), { mText, fees: monthly.fees.length, start: monthly.contract.start })
+  /* 말 · AI */
+  const ask = planCommand('한솔테크 계약 첫 안내 문구 보여 줘', { today: TODAY, clients: [signed] } as never) as { kind?: string; ask?: { kind: string; kinds: string[] } } | null
+  const card = clientTextResult({ kind: 'text', kinds: ['start'], heard: '', clientId: 's1' } as never, signed, of(signed), NOTICE_KIND_WORD, TODAY)
+  check('S14 "○○ 계약 첫 안내 문구 보여 줘" → 같은 글 한 장 · 계약금 안내를 달라고 해도 그 글', ask?.kind === 'client' && ask.ask?.kinds.join() === 'start' && card.texts?.[0].body === text && clientTextResult({ kind: 'text', kinds: ['fee'], heard: '', clientId: 's1' } as never, signed, of(signed), NOTICE_KIND_WORD, TODAY).texts?.[0].body === text, { ask, card: card.title })
+  check('S15 AI 로 가는 자료에 계좌 · 글이 없다', !JSON.stringify(noticeSection([signed], TODAY, []) ?? {}).includes('110-123') && !JSON.stringify(noticeSection([signed], TODAY, []) ?? {}).includes('함께하게') && card.aiText === '')
+  const claim = withFee(withService(signed, SERVICES.find((x) => x.label === '벤처인증 대행')!.key, { status: 'done' }), signed.fees.find((f) => f.label === '벤처인증 대행 잔금')!.id, { conditionMetAt: TODAY })
+  check('S17 맡은 일을 벌써 끝냈으면 첫 안내는 거둔다(마무리 인사 · 청구 안내와 두 통이 되지 않게)', !of(claim).some((n) => n.kind === 'start') && !of(withService(signed, SERVICES.find((x) => x.label === '정관 정비')!.key, { status: 'done' })).some((n) => n.kind === 'start') && of(withService(signed, SERVICES.find((x) => x.label === '정관 정비')!.key, { status: 'waiting_client' })).some((n) => n.kind === 'start'), of(claim).map((n) => n.kind))
+  const late = { ...signed, fees: signed.fees.map((f) => (f.dueDate ? { ...f, dueDate: day(-1) } : f)) }
+  check('S18 받을 날이 지났어도 날짜 없는 줄로 두지 않는다', /계약금\(절반\) 225만원 · 예정일 \d+월 \d+일/.test(of(late).find((n) => n.kind === 'start')?.text ?? ''), of(late).map((n) => n.text))
+  check('S16 청구 · 입금 안내에도 계좌 한 줄', of(claim).filter((n) => n.kind === 'fee').every((n) => n.text.includes(`입금 계좌: ${BANK}`)) && of(claim).some((n) => n.kind === 'fee'), of(claim).map((n) => [n.kind, n.text]))
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)

@@ -9,7 +9,7 @@
 import { Fragment, useContext, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { AuthContext } from '../../auth/authContext'
 import { useViewingPilot } from '../../auth/osAccess'
-import { useSenderLine } from '../layout/useCurrentUser'
+import { useBankLine, useSenderLine } from '../layout/useCurrentUser'
 import { createJournalEntry } from '../../services/journalService'
 import type { TodoCommandItem } from '../../services/homeAsk/todoCommand'
 import { compoundParts, type CompoundPart } from '../../services/command/compound'
@@ -275,6 +275,7 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
   const quick = useQuickAct({ clientName: (id) => byId.get(id)?.companyName ?? '', onRecorded, hasClients: () => clients.length > 0, records: () => clients, rerun: (t) => submitRef.current(t) })
   // D-771 말로 수금 확인 — '○○ 잔금 받았어'(한 번 누르기) · '○○ 계약금 입금 처리해 줘'(바로 · 되돌리기) · D-775 영업 단계 · D-776 업체 정보 고치기. 저장 소식은 오늘 화면이 스스로 받는다(useClientSaveNews)
   const senderLine = useSenderLine()
+  const bankLine = useBankLine()
   const clientAct = useClientAct({
     records: () => clients,
     onJournal: () => onRecorded?.(),
@@ -282,6 +283,7 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
     workspaceId: () => auth?.currentWorkspaceId ?? null,
     logOwner: () => (viewingNow ? '' : (auth?.session?.user.id ?? 'local')),
     sender: () => senderLine,
+    bank: () => bankLine,
     basic: () => customer,
     onGo: (path, toast) => {
       navigate(path)
@@ -413,7 +415,7 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
     setText('')
     setOpen(true)
     setRuns((cur) => [...cur.slice(-3), { id, q, result: null }])
-    void runCommand(plan, { workspaceId: auth?.currentWorkspaceId ?? null, today: todayLocalDate(), clients, records: clients, loadMoney, loadGrants: () => loadGrantNotices(auth?.currentWorkspaceId ?? null), loadUploads: () => loadUploadWaiting(auth?.currentWorkspaceId ?? null), sender: senderLine, loadJournal: () => listJournal(auth?.currentWorkspaceId ?? null), blind: viewingNow !== null, source: 'home', path: '/', seenIf: watching, ...(memoryOn ? { loadMemories: () => import('../../services/assistant/store').then((m) => m.loadMemories(auth?.currentWorkspaceId ?? null, auth?.session?.user.id ?? 'local')) } : {}) })
+    void runCommand(plan, { workspaceId: auth?.currentWorkspaceId ?? null, today: todayLocalDate(), clients, records: clients, loadMoney, loadGrants: () => loadGrantNotices(auth?.currentWorkspaceId ?? null), loadUploads: () => loadUploadWaiting(auth?.currentWorkspaceId ?? null), sender: senderLine, bank: bankLine, loadJournal: () => listJournal(auth?.currentWorkspaceId ?? null), blind: viewingNow !== null, source: 'home', path: '/', seenIf: watching, ...(memoryOn ? { loadMemories: () => import('../../services/assistant/store').then((m) => m.loadMemories(auth?.currentWorkspaceId ?? null, auth?.session?.user.id ?? 'local')) } : {}) })
       .then((result) => {
         setRuns((cur) => cur.map((r) => (r.id === id ? { ...r, result } : r)))
         // D-770 켜 두었으면 결과 한 줄을 소리로

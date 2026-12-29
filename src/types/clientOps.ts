@@ -434,6 +434,23 @@ export interface ContractInfo {
   endsAt?: string
   /** D-684 지금 계약 기간이 시작한 날 — 재계약하면 앞 계약이 끝난 다음 날. 처음 계약이면 '' (= 계약일) */
   termFrom?: string
+  /** D-1028 계약 완료 창에서 가장 최근에 넣은 것 — 고객에게 보낼 '계약 첫 안내' 가 이번 계약 것만 말하게. 그 창을 거치지 않은 계약에는 없다 */
+  start?: ContractStart
+}
+
+/** D-1028 계약 완료 창 한 번에 넣은 받을 돈 · 시작한 업무 */
+export interface ContractStart {
+  id: string
+  /** 창에서 저장한 날 (YYYY-MM-DD) */
+  on: string
+  /** 받을 돈 줄(FeeItem.id) */
+  fees: string[]
+  /** 매달 받는 돈의 묶음 열쇠(FeeItem.monthly) */
+  monthly: string[]
+  /** 시작한 업무 */
+  works: ServiceKey[]
+  /** 이미 계약한 업체의 추가 계약 */
+  more?: true
 }
 
 export function emptyContract(): ContractInfo {

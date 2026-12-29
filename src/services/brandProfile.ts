@@ -36,6 +36,8 @@ export interface BrandProfile {
   remember: string
   /** D-1012 고객에게 드리는 문서(제안서 한 장)에 넣을 연락처 */
   phone: string
+  /** D-1028 고객이 입금할 계좌 — 입금 · 청구 · 계약 첫 안내 글에만(AI 에 안 보냄) */
+  bank: string
 }
 
 /** D-754 내 정보 화면의 묶음 — 나 · 내 회사(사업자) · AI 에게 바라는 것 · AI 가 기억할 것 */
@@ -45,7 +47,7 @@ export type BrandKey = keyof BrandProfile
 
 /**
  * group — 내 정보 화면의 묶음 · extra — 설정 › 내 브랜드 칸에는 그리지 않는 새 칸(D-754 · 내 정보 화면에서만)
- * local — 이 기기 · 작업공간에 저장만 하고 AI 에는 보내지 않는 칸(사업자등록번호 · 주소 · 연락처)
+ * local — 이 기기 · 작업공간에 저장만 하고 AI 에는 보내지 않는 칸(사업자등록번호 · 주소 · 연락처 · 받을 계좌)
  */
 export const BRAND_FIELDS: ReadonlyArray<{ key: BrandKey; label: string; placeholder: string; max: number; long?: boolean; core?: boolean; group: BrandGroup; extra?: true; local?: true }> = [
   { key: 'name', label: '부르는 이름', placeholder: '예: 박 컨설턴트 · 이 대표', max: 40, core: true, group: 'me' },
@@ -66,6 +68,7 @@ export const BRAND_FIELDS: ReadonlyArray<{ key: BrandKey; label: string; placeho
   { key: 'founded', label: '설립일 · 개업일', placeholder: '예: 2021-03-02', max: 20, group: 'company', extra: true },
   { key: 'staff', label: '직원 수', placeholder: '예: 3명', max: 20, group: 'company', extra: true },
   { key: 'address', label: '사업장 주소', placeholder: '예: 서울시 ○○구 ○○로 12', max: 120, group: 'company', extra: true, local: true },
+  { key: 'bank', label: '받을 계좌', placeholder: '예: ○○은행 000-000000-00-000 (예금주 ○○컨설팅)', max: 80, group: 'company', extra: true, local: true },
   { key: 'website', label: '홈페이지 · 채널 주소', placeholder: '예: https://… · 블로그 · 유튜브 주소', max: 200, group: 'company', extra: true },
   { key: 'remember', label: 'AI 가 기억할 것', placeholder: '예: 우리 대표 상품은 ○○ 패키지 · 상담은 평일 오후만 · 반말 쓰지 않기 (줄마다 하나)', max: 800, long: true, group: 'remember', extra: true },
 ]
@@ -89,7 +92,7 @@ const BUCKET = 'profile'
 const rowId = (workspaceId: string | null) => `brand_${workspaceId ?? 'local'}`
 
 export function emptyBrand(): BrandProfile {
-  return { name: '', company: '', industry: '', specialties: '', audience: '', tone: '', intro: '', facts: '', avoid: '', ending: '', benchmarks: '', ceo: '', bizNo: '', bizKind: '', founded: '', staff: '', address: '', website: '', remember: '', phone: '' }
+  return { name: '', company: '', industry: '', specialties: '', audience: '', tone: '', intro: '', facts: '', avoid: '', ending: '', benchmarks: '', ceo: '', bizNo: '', bizKind: '', founded: '', staff: '', address: '', website: '', remember: '', phone: '', bank: '' }
 }
 
 /** 저장 · 서버로 보내기 전 — 칸마다 앞뒤 빈칸 · 최대 글자 수 */
@@ -105,8 +108,9 @@ export function normalizeBrand(raw: unknown): BrandProfile {
   return out
 }
 
+/** 하는 일 · 고객을 아직 하나도 안 적었나 — 연락처 · 계좌처럼 저장만 하는 칸은 세지 않는다(그것만 적은 분께도 첫 설정을 권한다) */
 export function isBrandEmpty(b: BrandProfile | null | undefined): boolean {
-  return !b || BRAND_FIELDS.every((f) => !b[f.key])
+  return !b || BRAND_FIELDS.every((f) => f.local || !b[f.key])
 }
 
 /** 핵심 칸(이름 · 회사 · 업종 · 전문분야 · 고객 · 말투) 중 채운 수 */

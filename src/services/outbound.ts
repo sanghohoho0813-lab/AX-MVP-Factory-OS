@@ -8,6 +8,7 @@
  *                 조건을 채웠다고 사람이 적었는데 날짜가 없는 돈(D-986) → 청구 안내 · 보낸 지 7일 넘게 아직이면 다시
  *   - 첫 인사     상담 신청 링크로 들어온 잠재고객에게 아직 연락 전이면(D-658) → '상담 신청 감사합니다 · 통화 편한 시간'
  *   - 받았어요    부탁한 서류가 들어왔으면(이틀 안 · D-666) → '잘 받았습니다 · 받은 서류 · 아직 남은 서류(+ 올리기 주소)'
+ *   - 계약 첫 안내 계약 완료 창에서 저장했으면(이레 안 · D-1028 startNotice) → '맡겨 주신 일 · 비용과 내는 때 · 입금 계좌 · 보내 주실 서류'
  *   - 완료 안내   맡은 업무를 끝냈으면(14일 안 · D-994) → '맡겨 주신 ○○ 일을 마무리했습니다 · 결과와 앞으로 챙길 것을 말씀드릴 때'
  *   - 회신 부탁   업무를 '회신 대기' 로 둔 지 7일이 넘었으면(D-997) → '○○ 진행을 위해 여쭤본 내용을 아직 받지 못해 다시 연락드립니다'
  *   - 다시 연락   상담 · 제안 뒤 조용해진 잠재고객(D-1026 recontact — 하루 세 곳까지 · 업무 일기를 같이 볼 때만) → '지난번에 말씀드린 ○○ 제안은 살펴보셨는지'
@@ -30,8 +31,9 @@ import { twinOf } from './clientTwin'
 import { referIndex, referredBy, thanksNotices, type ReferIndex } from './referral'
 import { AGAIN_LOG, journalTouch, recontactNow, recontactsToday, type Recontact } from './recontact'
 import type { JournalEntry } from '../types/bridge'
+import { startBody, startParts } from './startNotice'
 
-export type NoticeKind = 'hello' | 'meet' | 'docs' | 'got' | 'fee' | 'done' | 'reply' | 'news' | 'refer' | 'thanks' | 'again'
+export type NoticeKind = 'hello' | 'meet' | 'docs' | 'got' | 'fee' | 'done' | 'reply' | 'news' | 'refer' | 'thanks' | 'again' | 'start'
 
 /** 종류를 사람 말로 — 보낼 안내 판의 작은 머리 글 · 오늘 대화창 답의 꼬리표(D-670) */
 export const NOTICE_KIND_WORD: Record<NoticeKind, string> = {
@@ -40,6 +42,7 @@ export const NOTICE_KIND_WORD: Record<NoticeKind, string> = {
   docs: '서류 다시 부탁',
   got: '받았다고 알리기',
   fee: '입금 안내',
+  start: '계약 첫 안내',
   done: '완료 안내',
   reply: '회신 부탁',
   news: '한 일 알리기',
@@ -137,6 +140,13 @@ export function wonShortText(n: number): string {
   }
   return won(n)
 }
+
+/**
+ * D-1028 입금 계좌 한 줄 — 컨설턴트가 '내 정보' 에 적어 둔 것 그대로. 번호가 안 보이면(은행 이름만 적은 것) 넣지 않는다.
+ * 계좌는 늘 부르는 쪽이 넘긴다 — 지금 작업공간의 내 정보에서만(다른 사람 계좌가 섞이지 않게).
+ */
+export const accountText = (bank: string): string => (bank.replace(/\D/g, '').length >= 6 ? bank.replace(/\s+/g, ' ').trim() : '')
+const accountLine = (bank: string): string[] => (accountText(bank) ? [`입금 계좌: ${accountText(bank)}`] : [])
 
 function greet(record: ClientOpsRecord, sender: string): string {
   const me = sender.trim()
@@ -325,7 +335,7 @@ function docsNotices(record: ClientOpsRecord, today: string, sender: string, ski
  *  - 조건을 채운 지 90일이 넘으면 여기 말고 수금 탭에서(오래된 기록이 매일 쌓이지 않게 — 입금 안내와 같은 날 수)
  *  - 저절로 채워지는 정책자금 조건(실제 입금 · 사람이 적은 날 없음)은 아직 띄우지 않는다
  */
-function claimNotice(record: ClientOpsRecord, fee: ClientOpsRecord['fees'][number], today: string, sender: string): OutboundNotice | null {
+function claimNotice(record: ClientOpsRecord, fee: ClientOpsRecord['fees'][number], today: string, sender: string, bank = ''): OutboundNotice | null {
   // D-991 사람이 채운 날이 없으면 정책자금 실제 입금으로 채워진 날(입금일 — 모르면 '' 라 안 띄움)
   const metAt = fee.conditionMetAt || autoMetOn(fee.conditionKind, record.fundingApplications)
   if (fee.receivedAt || DAY.test(fee.dueDate ?? '') || !isConditional(fee) || !DAY.test(metAt)) return null
@@ -355,7 +365,7 @@ function claimNotice(record: ClientOpsRecord, fee: ClientOpsRecord['fees'][numbe
     clientId: record.id,
     companyName: record.companyName || '(이름 없음)',
     title,
-    text: [greet(record, sender), ask, '감사합니다.'].join('\n'),
+    text: [greet(record, sender), ask, ...accountLine(bank), '감사합니다.'].join('\n'),
     phone: record.contactPhone ?? '',
     mark: { type: 'notice', id },
     // 지난 돈(2) 다음 · 오늘 돈(4)과 같은 자리 — 받을 때가 된 돈
@@ -479,11 +489,11 @@ function replyNotice(record: ClientOpsRecord, today: string, sender: string): Ou
   }
 }
 
-function feeNotices(record: ClientOpsRecord, today: string, sender: string): OutboundNotice[] {
+function feeNotices(record: ClientOpsRecord, today: string, sender: string, bank: string): OutboundNotice[] {
   const out: OutboundNotice[] = []
   const funding = fundingFactsOf(record.fundingApplications)
   for (const fee of record.fees ?? []) {
-    const claim = claimNotice(record, fee, today, sender)
+    const claim = claimNotice(record, fee, today, sender, bank)
     if (claim) {
       out.push(claim)
       continue
@@ -522,7 +532,7 @@ function feeNotices(record: ClientOpsRecord, today: string, sender: string): Out
       clientId: record.id,
       companyName: record.companyName || '(이름 없음)',
       title,
-      text: [greet(record, sender), ask, '감사합니다.'].join('\n'),
+      text: [greet(record, sender), ask, ...accountLine(bank), '감사합니다.'].join('\n'),
       phone: record.contactPhone ?? '',
       mark: { type: 'notice', id },
       // 지난 돈(2) → 오늘(4) → 곧(5) · 지난 돈은 오래 지난 것이 위
@@ -535,6 +545,34 @@ function feeNotices(record: ClientOpsRecord, today: string, sender: string): Out
 /* ------------------------------------------------------------------ */
 /* 목록 · 보냈어요                                                        */
 /* ------------------------------------------------------------------ */
+
+/**
+ * D-1028 계약 첫 안내 — 계약 완료 창에서 저장한 날부터 이레. 맡겨 주신 일 · 비용과 내는 때 · 계좌 · 보내 주실 서류를 한 통에.
+ * 이 글이 말한 받을 돈(날짜가 있는 것) · 기다리는 서류는 따로 띄우지 않고, [보냈어요] 면 그 안내도 오늘 보낸 것으로 같이 적는다.
+ */
+function startNotice(record: ClientOpsRecord, today: string, sender: string, bank: string, gotToday: boolean): { notice: OutboundNotice; fees: ReadonlySet<string>; reqs: readonly string[] } | null {
+  const p = startParts(record, today, wonShortText, gotToday)
+  if (!p) return null
+  const id = `start:${p.id}`
+  const fees = p.told.map((f) => `fee:${f}`)
+  const [first, ...rest] = p.resend
+  return {
+    fees: new Set(fees),
+    reqs: p.asked,
+    notice: {
+      key: `${record.id}|${id}`,
+      kind: 'start',
+      clientId: record.id,
+      companyName: record.companyName || '(이름 없음)',
+      title: `${p.more ? '추가 계약' : '새 계약'} · ${p.waited === 0 ? '오늘' : `${p.waited}일 전`}`,
+      text: [greet(record, sender), ...startBody(p, accountText(bank), wonShortText, p.docs.length ? uploadHintLines(record, today) : [])].join('\n'),
+      phone: record.contactPhone ?? '',
+      mark: { type: 'notice', id, ...(first ? { resendReqId: first } : {}), ...(fees.length || rest.length ? { more: { ids: fees, resend: rest, close: [] } } : {}) },
+      // 새 문의 · 오늘 약속 다음 — 계약한 날 바로 보내는 글
+      rank: 0.5,
+    },
+  }
+}
 
 /** D-1026 다시 연락 한 줄 — 늦은 첫 연락은 첫 인사 다음 · 약속한 연락은 오늘 돈 앞 · 나머지는 맨 아래(제안 뒤가 먼저) */
 export function againNotice(x: Recontact, today: string, at = 0): OutboundNotice {
@@ -557,15 +595,16 @@ export function againNotice(x: Recontact, today: string, at = 0): OutboundNotice
 
 /** D-1026 말로 달라고 한 다시 연락 글 · 영업 보드의 한 줄 — 아직 때가 아니어도(계약 전 업체만) */
 export function againNoticeNow(record: ClientOpsRecord, today: string, sender = '', journal?: readonly JournalEntry[] | null): OutboundNotice | null {
-  const x = recontactNow(record, today, sender, journal ? journalTouch(journal, today).get(record.id) : undefined)
+  const x = recontactNow(record, today, sender, journal ? journalTouch(journal, today).get(record.id) : undefined, !!journal)
   return x ? againNotice(x, today) : null
 }
 
 /**
  * 오늘 고객에게 보낼 안내 — 보관한 업체는 빼고 · 급한 것부터. among = 같은 분 · 소개한 분을 찾아볼 전체 목록(업체 하나만 볼 때).
+ * bank = 내 정보의 받을 계좌(D-1028) — 입금 · 청구 · 계약 첫 안내 글에 한 줄.
  * journal = 업무 일기(D-1026) — 넘겨야 '다시 연락' 이 나온다. 못 읽었거나 남의 화면(팀장 화면 보기)이면 넘기지 않는다 — 어제 통화한 곳에 다시 연락하라고 하지 않게.
  */
-export function outboundNotices(clients: readonly ClientOpsRecord[], today: string, sender = '', among: readonly ClientOpsRecord[] = clients, journal?: readonly JournalEntry[] | null): OutboundNotice[] {
+export function outboundNotices(clients: readonly ClientOpsRecord[], today: string, sender = '', among: readonly ClientOpsRecord[] = clients, journal?: readonly JournalEntry[] | null, bank = ''): OutboundNotice[] {
   const out: OutboundNotice[] = []
   let index: ReferIndex | undefined
   for (const c of clients) {
@@ -582,12 +621,18 @@ export function outboundNotices(clients: readonly ClientOpsRecord[], today: stri
     const got = gotNotices(c, today, sender)
     // '받았어요' 글이 남은 서류를 같이 부탁했으면 그 요청의 독촉은 따로 띄우지 않는다
     const gotReqs = new Set(got.flatMap((g) => (g.mark.type === 'notice' ? [g.mark.resendReqId ?? '', ...(g.mark.more?.resend ?? [])] : [])).filter(Boolean))
+    // D-1028 계약하고 처음 보내는 글 — 같은 돈 · 같은 서류를 말하는 안내는 그 글에 맡긴다(한 업체에 두 통 0)
+    const start = startNotice(c, today, sender, bank, got.length > 0)
+    if (start) {
+      out.push(start.notice)
+      for (const id of start.reqs) gotReqs.add(id)
+    }
     const docs = docsNotices(c, today, sender, gotReqs)
-    out.push(...got, ...docs, ...feeNotices(c, today, sender))
+    out.push(...got, ...docs, ...feeNotices(c, today, sender, bank).filter((n) => n.mark.type !== 'notice' || !start?.fees.has(n.mark.id)))
     const done = doneNotice(c, today, sender)
     if (done) out.push(done)
     // D-997 서류를 다시 부탁하거나 받았다고 알리는 날이면 회신 부탁은 그 글에 맡긴다
-    const reply = got.length || docs.length ? null : replyNotice(c, today, sender)
+    const reply = got.length || docs.length || start ? null : replyNotice(c, today, sender)
     if (reply) out.push(reply)
   }
   // D-1023 소개해 주신 분께 고맙다는 인사
@@ -610,13 +655,16 @@ export function pruneNotices(notices: Record<string, string> | undefined, today:
   return out
 }
 
+/** 보낸 기록에 남길 이름 — '새 계약 · 오늘' 은 나중에 읽으면 무엇인지 모른다 */
+export const sentTitle = (n: Pick<OutboundNotice, 'kind' | 'title'>): string => (n.kind === 'start' ? `${NOTICE_KIND_WORD.start}${n.title.startsWith('추가') ? '(추가 계약)' : ''}` : n.title)
+
 /**
  * [보냈어요] — 기록에 남기고(업체 활동 기록 한 줄 포함) 되돌리는 함수를 같이 준다.
  * 되돌리기는 그때의 최신 기록에 이 한 번만 거꾸로 얹는다(그 사이 다른 칸을 고쳤어도 그대로).
  */
 export function withNoticeSent(
   record: ClientOpsRecord,
-  notice: Pick<OutboundNotice, 'mark' | 'title'>,
+  notice: Pick<OutboundNotice, 'mark' | 'title' | 'kind'>,
   today: string,
   at: string = new Date().toISOString(),
 ): { record: ClientOpsRecord; undo: (latest: ClientOpsRecord) => ClientOpsRecord } {
@@ -691,7 +739,7 @@ export function withNoticeSent(
   }
   // '다시 연락' 은 앞머리로 갈라 적는다 — 그 연락 스스로를 '마지막 연락' 으로 세지 않게(recontact lastContact)
   const again = notice.mark.type === 'notice' && notice.mark.id.startsWith('again:')
-  next = withActivity(next, 'notice', `고객에게 안내 보냄 — ${again ? `${AGAIN_LOG} · ` : ''}${notice.title}`, null, at)
+  next = withActivity(next, 'notice', `고객에게 안내 보냄 — ${again ? `${AGAIN_LOG} · ` : ''}${sentTitle(notice)}`, null, at)
   const entryId = next.activity[0]?.id
   return {
     record: next,
@@ -702,12 +750,12 @@ export function withNoticeSent(
   }
 }
 
-/** 저장된 값 다듬기(clientOpsService.normalizeClientOps) — 'meet:' · 'fee:' · 'hello:' · 'got:' · 'done:' · 'reply:' · 'news:' · 'again:' 열쇠 · 날짜만 */
+/** 저장된 값 다듬기(clientOpsService.normalizeClientOps) — 'meet:' · 'fee:' · 'hello:' · 'got:' · 'done:' · 'reply:' · 'news:' · 'again:' · 'start:' 열쇠 · 날짜만 */
 export function normalizeNotices(value: unknown): { notices?: Record<string, string> } {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
   const out: Record<string, string> = {}
   for (const [k, v] of Object.entries(value as Record<string, unknown>).slice(-300)) {
-    if (!/^(meet|fee|hello|got|done|reply|news|refer|thanks|again):[^\s]{1,120}$/.test(k) || typeof v !== 'string' || !DAY.test(v)) continue
+    if (!/^(meet|fee|hello|got|done|reply|news|refer|thanks|again|start):[^\s]{1,120}$/.test(k) || typeof v !== 'string' || !DAY.test(v)) continue
     out[k] = v
   }
   return Object.keys(out).length ? { notices: out } : {}

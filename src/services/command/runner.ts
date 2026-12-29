@@ -36,6 +36,8 @@ export interface RunEnv {
   loadGrants?: () => Promise<GrantNotice[]>
   /** D-797 고객에게 가는 글의 보내는 사람 줄(보낼 안내 판과 같은 글이 되게 — useSenderLine) */
   sender?: string
+  /** D-1028 내 정보의 받을 계좌 — 입금 · 계약 첫 안내 글에 한 줄 */
+  bank?: string
   /** D-794 고객이 올리고 아직 서류함에 안 넣은 파일 수(업체 id → 수) — 오늘 '받은 서류' 와 같은 서버 값 */
   loadUploads?: () => Promise<Map<string, number>>
   /** 끝난 순간 그 화면을 보고 있나(보고 있으면 작업판에 '끝남' 줄을 남기지 않는다) */
@@ -191,7 +193,7 @@ export async function runCommand(plan: CommandPlan, env: RunEnv): Promise<Comman
         // D-773 보낼 문구 — 보낼 안내 판과 같은 글(그 업체 것만)
         const [{ clientTextResult }, { againNoticeNow, outboundNotices, NOTICE_KIND_WORD }] = await Promise.all([import('./clientCommand'), import('../outbound')])
         const journal = env.blind ? null : await env.loadJournal().catch(() => null)
-        const list = outboundNotices([record], env.today, env.sender ?? '', env.records ?? [record], journal)
+        const list = outboundNotices([record], env.today, env.sender ?? '', env.records ?? [record], journal, env.bank ?? '')
         // D-1026 '다시 연락 문구 줘' 는 아직 그럴 때가 아니어도 준다(계약 전 업체)
         const again = plan.ask.kinds.includes('again') && !list.some((n) => n.kind === 'again') ? againNoticeNow(record, env.today, env.sender ?? '', journal) : null
         result = clientTextResult(plan.ask, record, again ? [...list, again] : list, NOTICE_KIND_WORD, env.today)

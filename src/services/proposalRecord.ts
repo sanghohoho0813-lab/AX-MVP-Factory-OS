@@ -8,6 +8,9 @@ import { localDateOf } from '../lib/appClock'
 import { withActivity } from './clientOpsActivity'
 import { salesStageOf } from './salesPipeline'
 
+/** 제안한 것(상품 · 할 일)이 바뀐 저장의 꼬리 — 금액만 고친 것과 가른다(언제부터 답을 기다리는지 recontact 가 읽는다) */
+export const OFFER_CHANGED = '제안 내용 바꿈'
+
 /**
  * 제안 저장 — 고른 상품 · 합계 · 상태 · 월납. 예상 수임료(원)도 합계로 맞춘다.
  * 바뀐 것이 없으면 그대로 돌려준다.
@@ -28,6 +31,7 @@ export function withProposal(
   const archive = prev && prev.status === '계약 완료' && (prev.packages.join('|') !== proposal.packages.join('|') || (!!proposal.lines?.length && proposal.status !== '계약 완료'))
   const pastProposals = archive ? [prev, ...(base.pastProposals ?? [])].slice(0, 10) : base.pastProposals
   const out = { ...record, sales: { ...base, proposal, expectedFee, ...(pastProposals ? { pastProposals } : {}) } }
-  const bits = [proposal.status, proposal.packages.length ? `${proposal.packages.length}개 · ${proposal.feeManwon.toLocaleString('ko-KR')}만원` : '', proposal.monthly ? `월납 ${proposal.monthly.premium.toLocaleString('ko-KR')}만원` : '']
+  const changed = !!prev?.packages.length && [...prev.packages].sort().join('|') !== [...proposal.packages].sort().join('|')
+  const bits = [proposal.status, proposal.packages.length ? `${proposal.packages.length}개 · ${proposal.feeManwon.toLocaleString('ko-KR')}만원` : '', proposal.monthly ? `월납 ${proposal.monthly.premium.toLocaleString('ko-KR')}만원` : '', changed ? OFFER_CHANGED : '']
   return withActivity(out, 'sales', `제안 저장 — ${bits.filter(Boolean).join(' · ')}`, null, at)
 }

@@ -6,7 +6,7 @@
  *  - 읽은 것은 글에 있는 것만 — 없는 날짜 · 반응을 지어내지 않는다. 규칙 계산(AI 아님) · 외부 발송 0.
  *  - 저장은 부르는 훅(useApptResult)이 한 길로 한다.
  */
-import { useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Modal } from '../ui/Modal'
 import { Button } from '../ui/Button'
 import { MicButton, MicCancel } from '../chat/MicButton'
@@ -17,6 +17,8 @@ import { apptOutcomeLabel, apptOutcomes, apptHeard, apptMd, apptName, apptStageO
 import { datedPromises, newPromisedDocs } from '../../services/promisedDocs'
 import { NEXT_TIME_OPTIONS, friendlyDate, joinNextTime, relativeDay, splitNextTime } from '../../services/clientOpsNextAction'
 import { missKindOf, missNextText, missText, missWord, missesOf, retryDays, retryDefault } from '../../services/missed'
+import { journalTouch, talkedOn, type ContactTouch } from '../../services/recontact'
+import { listJournalFor } from '../../services/journalService'
 import { copyText } from '../../lib/copyText'
 import { suggestsFirstMeeting } from '../../services/apptKind'
 import { withSalesStage } from '../../services/salesPipeline'
@@ -30,6 +32,7 @@ const chip = (on: boolean) => `tap t-sub min-h-10 rounded-full border px-3 font-
 
 export function ApptResultSheet({
   record,
+  workspaceId,
   seen,
   today,
   initial = null,
@@ -43,6 +46,7 @@ export function ApptResultSheet({
   onClose,
 }: {
   record: ClientOpsRecord
+  workspaceId: string | null
   /** 연 때의 약속 — 창이 열린 동안 다른 데서 바뀌어도 이 약속의 결과를 적는다(저장할 때 다시 견준다) */
   seen: ApptRef
   today: string
@@ -93,8 +97,25 @@ export function ApptResultSheet({
   // D-1027 못 닿았을 때 — 앞서 몇 번 못 닿았는지 · 다시 걸 날(많이 못 닿았을수록 띄워 둔다)
   const outcomes = apptOutcomes(seen.text)
   const missKind = missKindOf(name) ?? 'call'
-  const [missed] = useState(() => missesOf(record))
-  const [retry, setRetry] = useState(() => ({ date: initial === 'missed' && initialTo?.date ? initialTo.date : retryDefault(today, missed.n), time: initial === 'missed' ? (initialTo?.time ?? '') : '' }))
+  // 업무 일기에 적은 통화가 있으면 횟수는 그 뒤부터 — 읽는 동안에는 업체 기록만으로
+  const [touch, setTouch] = useState<ContactTouch | undefined>(undefined)
+  const canMiss = outcomes.includes('missed')
+  useEffect(() => {
+    if (!canMiss) return
+    let alive = true
+    void listJournalFor(workspaceId, record.id).then(
+      (rows) => alive && setTouch(journalTouch(rows, today).get(record.id)),
+      () => undefined,
+    )
+    return () => {
+      alive = false
+    }
+  }, [canMiss, workspaceId, record.id, today])
+  const since = talkedOn(record, touch)
+  const missed = missesOf(record, since, missKind)
+  /** date '' = 아직 안 골랐다 — 못 닿은 횟수에 맞춰 저절로 */
+  const [picked, setRetry] = useState(() => ({ date: initial === 'missed' && initialTo?.date ? initialTo.date : null as string | null, time: initial === 'missed' ? (initialTo?.time ?? '') : '' }))
+  const retry = { ...picked, date: picked.date ?? retryDefault(today, missesOf(record, since).n) }
   const [retryOther, setRetryOther] = useState(false)
   const [copied, setCopied] = useState<'ok' | 'no' | ''>('')
   const smsText = missText(record, sender, { kind: missKind, name, date: seen.date, today, before: missed.n })

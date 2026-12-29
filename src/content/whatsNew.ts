@@ -27,6 +27,14 @@ export const WHATS_NEW_MAX = 10
 
 export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
   {
+    id: 'contract-start',
+    date: '2026-12-30',
+    title: '계약하면 고객에게 보낼 첫 안내 글이 만들어져요',
+    how: '계약을 저장하면 알림에 [첫 안내 보기] 가 떠요 — 맡겨 주신 일 · 비용과 내는 때 · 보내 주실 서류가 한 통이에요. 내 정보에 받을 계좌를 적어 두면 계좌도 같이 들어가요.',
+    path: '/me?open=company',
+    cta: '받을 계좌 적기',
+  },
+  {
     id: 'missed-call',
     date: '2026-12-30',
     title: '전화를 안 받으셨을 때도 적을 수 있어요',
@@ -90,14 +98,6 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
     how: "고객 관리 › 더보기 › [여러 업체 한 번에 등록] 에서 엑셀 파일을 고르세요 — 전화번호만이 아니라 계약일 · 끝나는 날 · 잔금 · 업무 · 비고까지 제자리에 넣고, 마치면 지금 챙길 곳을 바로 알려 드려요. 이미 있는 업체는 빈 칸만 채우고, 잘못 넣었으면 [되돌리기] 로 한 번에 되돌려요",
     path: '/ops/clients?bulk=1',
     cta: '고객 목록 옮기기',
-  },
-  {
-    id: 'meeting-memo',
-    date: '2026-12-29',
-    title: '미팅 메모 한 번으로 다음 약속 · 받을 서류 · 회사 숫자까지 적혀요',
-    how: "미팅 준비 › 미팅 기록에 '직원 12명, 재무제표는 금요일까지 보내 주시기로, 다음 주 수요일 10시에 2차 미팅' 처럼 적고 [메모 정리하기] 를 누르세요 — 읽은 것을 보여 드리고, 맞는 것만 켠 채 저장하면 돼요. 상담 신청 때 남기신 말도 첫 통화 · 미팅 준비에 같이 보여요",
-    path: '/sales/meeting',
-    cta: '미팅 준비 열기',
   },
   {
     id: 'offer-sheet',

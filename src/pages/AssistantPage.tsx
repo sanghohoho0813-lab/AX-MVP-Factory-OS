@@ -38,7 +38,7 @@ import { homeAliases } from '../services/homeAsk/homeAskStore'
 import { AuthContext } from '../auth/authContext'
 import { useAiAssistAccess } from '../auth/ownerAiAccess'
 import { useViewingPilot } from '../auth/osAccess'
-import { useSenderLine } from '../components/layout/useCurrentUser'
+import { useBankLine, useSenderLine } from '../components/layout/useCurrentUser'
 import { useToast } from '../components/ui/toastContext'
 import { copyText } from '../lib/copyText'
 import { errorText } from '../lib/errorText'
@@ -509,12 +509,14 @@ export function AssistantPage() {
   const quick = useQuickAct({ clientName, onRecorded: () => void listJournal(ws).then(setJournal).catch(() => undefined), records: () => clients, rerun: (t) => void sendRef.current(t, [], undefined, false) })
   // D-771 말로 수금 확인 · D-775 영업 단계 · D-776 업체 정보 — 오늘 대화창과 같은 길
   const senderLine = useSenderLine()
+  const bankLine = useBankLine()
   const clientAct = useClientAct({
     records: () => clients,
     // D-797 [보냈어요] — 보낼 안내 판과 같은 작업공간 · 같은 사람 · 같은 보내는 사람 줄
     workspaceId: () => ws,
     logOwner: () => (viewing ? '' : owner),
     sender: () => senderLine,
+    bank: () => bankLine,
     onGo: (path, toast) => {
       navigate(path)
       showToast(toast)
@@ -928,7 +930,7 @@ export function AssistantPage() {
     setBusyOf(conv.id, () => ({ convId: conv.id, startedAt: Date.now(), sent: null, abort }))
     const ask = question || '첨부한 글을 정리해 줘'
     /** 모듈을 돌릴 때 넘기는 것 — 말로 시킨 것 · AI 가 알아들은 시킬 말(D-897)이 같은 값으로 */
-    const cmdOpts = () => ({ workspaceId: ws, today, clients, records: clients, usable: (k: string) => featureUsable(ent, k), loadMoney, loadGrants: () => loadGrantNotices(ws), loadUploads: () => loadUploadWaiting(ws), sender: senderLine, loadJournal: async () => (journalRead ? journal : listJournal(ws)), loadMemories: async () => memories, source: 'assistant' as const, blind: viewing, path: `/assistant?c=${conv.id}`, seenIf: () => mountedRef.current && activeIdRef.current === conv.id && document.visibilityState === 'visible' })
+    const cmdOpts = () => ({ workspaceId: ws, today, clients, records: clients, usable: (k: string) => featureUsable(ent, k), loadMoney, loadGrants: () => loadGrantNotices(ws), loadUploads: () => loadUploadWaiting(ws), sender: senderLine, bank: bankLine, loadJournal: async () => (journalRead ? journal : listJournal(ws)), loadMemories: async () => memories, source: 'assistant' as const, blind: viewing, path: `/assistant?c=${conv.id}`, seenIf: () => mountedRef.current && activeIdRef.current === conv.id && document.visibilityState === 'visible' })
     // 모듈 결과 — 대화에 '도우미' 결과 한 장으로 먼저(AI 를 못 써도 답이 비지 않게)
     let moduleResult: CommandResult | null = null
     if (runnable(plan)) {

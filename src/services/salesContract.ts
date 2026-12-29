@@ -16,7 +16,7 @@
  */
 
 import { withoutPayer } from './payerNote'
-import type { ClientOpsRecord, ContractKind, FeeItem, InsurancePolicy, SalesPath, ServiceKey } from '../types/clientOps'
+import type { ClientOpsRecord, ContractKind, ContractStart, FeeItem, InsurancePolicy, SalesPath, ServiceKey } from '../types/clientOps'
 import { contractStageOf, isCustomServiceKey } from '../types/clientOps'
 import { SERVICES, builtinServicesHidden } from '../content/clientOpsCatalog'
 import { localDateOf } from '../lib/appClock'
@@ -360,7 +360,30 @@ export function withContractClose(record: ClientOpsRecord, d: ContractCloseDraft
 
   // 제안 상태
   if (next.sales?.proposal) next = { ...next, sales: { ...next.sales, proposal: { ...next.sales.proposal, status: '계약 완료', at: localDateOf(at) } } }
-  return next
+  const start = contractStartOf(record, next, added.map((f) => f.id), monthlyPlans.map((p) => p.id), wasSigned || !!d.more, localDateOf(at))
+  return start ? { ...next, contract: { ...next.contract, start } } : next
+}
+
+/**
+ * D-1028 이번에 실제로 넣은 것(받을 돈 · 매달 받는 돈 · 시작한 업무) — 고객에게 보낼 '계약 첫 안내' 가 이것만 말한다.
+ * 다시 눌러 새로 들어간 것이 없으면 앞 기록 그대로 · 같은 날 이어서 추가한 계약은 아직 안내를 안 보냈으면 한 통으로 합친다.
+ */
+function contractStartOf(before: ClientOpsRecord, after: ClientOpsRecord, fees: string[], monthly: string[], more: boolean, on: string): ContractStart | null {
+  const works = Object.entries(after.services)
+    .filter(([k, v]) => v.status === 'in_progress' && !['in_progress', 'waiting_client'].includes(before.services[k]?.status ?? 'not_started'))
+    .map(([k]) => k)
+  if (!fees.length && !monthly.length && !works.length) return null
+  const prev = before.contract.start
+  const join = prev && prev.on === on && !after.notices?.[`start:${prev.id}`] ? prev : null
+  const both = (a: readonly string[] | undefined, b: string[]) => [...new Set([...(a ?? []), ...b])]
+  return {
+    id: join?.id ?? newId('st'),
+    on,
+    fees: both(join?.fees, fees),
+    monthly: both(join?.monthly, monthly),
+    works: both(join?.works, works),
+    ...((join ? join.more : more) ? { more: true as const } : {}),
+  }
 }
 
 /**

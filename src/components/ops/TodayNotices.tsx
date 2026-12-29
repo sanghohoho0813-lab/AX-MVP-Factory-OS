@@ -12,7 +12,8 @@ import { Check, Copy, Send } from 'lucide-react'
 import type { ClientOpsRecord } from '../../types/clientOps'
 import type { JournalEntry } from '../../types/bridge'
 import { errorText } from '../../lib/errorText'
-import { NOTICE_KIND_WORD, outboundNotices, type OutboundNotice } from '../../services/outbound'
+import { NOTICE_KIND_WORD, accountText, outboundNotices, type OutboundNotice } from '../../services/outbound'
+import { useBrandProfile } from '../../services/brandProfile'
 import { markNoticeSent, skipAgain } from '../../services/noticeSend'
 import { copyText } from '../consulting/studioParts'
 import { useToast } from '../ui/toastContext'
@@ -22,7 +23,7 @@ import { CallButton } from './opsControls'
 import { GatherSheet } from './GatherSheet'
 import { twinsOf } from '../../services/clientTwin'
 import { FromLine, SaidLine } from '../sales/LeftWordsLine'
-import { useSenderLine } from '../layout/useCurrentUser'
+import { useBankLine, useSenderLine } from '../layout/useCurrentUser'
 import { AuthContext } from '../../auth/authContext'
 import { useViewingPilot } from '../../auth/osAccess'
 
@@ -55,7 +56,8 @@ export function TodayNotices({
   journal?: readonly JournalEntry[] | null
 }) {
   const sender = useSenderLine()
-  const items = useMemo(() => outboundNotices(clients, today, sender, clients, journal), [clients, today, sender, journal])
+  const bank = useBankLine()
+  const items = useMemo(() => outboundNotices(clients, today, sender, clients, journal, bank), [clients, today, sender, journal, bank])
   const [open, setOpen] = useState(openSignal > 0)
   useEffect(() => {
     if (openSignal > 0) setOpen(true)
@@ -122,7 +124,8 @@ export function NoticesSheet({
   onClose: () => void
 }) {
   const sender = useSenderLine()
-  const items = useMemo(() => outboundNotices(clients, today, sender, among, journal), [clients, today, sender, among, journal])
+  const bank = useBankLine()
+  const items = useMemo(() => outboundNotices(clients, today, sender, among, journal, bank), [clients, today, sender, among, journal, bank])
   return createPortal(<NoticeSheet items={items} today={today} workspaceId={workspaceId} clients={clients} onSaved={onSaved} onClose={onClose} />, document.body)
 }
 
@@ -154,6 +157,9 @@ function NoticeSheet({
   const [copied, setCopied] = useState<string | null>(null)
   const [gather, setGather] = useState<{ a: ClientOpsRecord; others: ClientOpsRecord[] } | null>(null)
   const shown = all ? items : items.slice(0, SHOW)
+  // D-1028 돈 이야기를 하는 글인데 받을 계좌를 아직 안 적어 뒀으면 한 줄(읽은 뒤에만 · 팀장 화면을 볼 때는 없음)
+  const mine = useBrandProfile()
+  const askBank = !viewing && mine.loaded && mine.workspaceId === workspaceId && !accountText(mine.profile.bank) && items.some((n) => n.kind === 'fee' || n.kind === 'start')
 
   const openGather = (id: string) => {
     const a = clients.find((c) => c.id === id)
@@ -224,6 +230,11 @@ function NoticeSheet({
           </p>
         ) : (
           <p className="t-sub break-keep text-slate-700">복사해서 보내고 [보냈어요] 를 누르면 목록에서 빠져요</p>
+        )}
+        {askBank && (
+          <Link to="/me?open=company&at=bank" onClick={onClose} className="tap t-sub flex min-h-10 items-center self-start font-semibold break-keep text-brand-700 hover:underline" data-testid="notice-bank">
+            받을 계좌를 적어 두면 입금 안내에 같이 들어가요 ›
+          </Link>
         )}
         <ul className="flex flex-col divide-y divide-slate-200">
           {shown.map((n) => (

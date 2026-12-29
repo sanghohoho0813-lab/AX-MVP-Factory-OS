@@ -15,6 +15,7 @@ import { errorText } from '../../lib/errorText'
 import { forgetUndo, rememberUndo } from '../../services/command/lastUndo'
 import { writeDraft } from '../../services/meetingDraft'
 import { splitNextTime } from '../../services/clientOpsNextAction'
+import { lastMissId } from '../../services/missed'
 import type { ClientOpsRecord } from '../../types/clientOps'
 import type { ApptInput, ApptOutcome, ApptRef } from '../../services/apptResult'
 
@@ -24,6 +25,7 @@ const ApptResultSheet = lazy(() => import('./ApptResultSheet').then((m) => ({ de
 
 /** 닫았다 다시 열어도 적던 말이 남게 — 이 탭 메모리만(약속이 바뀌면 새로) */
 const drafts = new Map<string, string>()
+const seenOf = (r: ClientOpsRecord): ApptRef => ({ text: r.nextAction, date: r.nextActionDueDate, missId: lastMissId(r) })
 const draftOf = (id: string, a: ApptRef) => `${id}|${a.date}|${a.text}`
 
 export function useApptResult(o: {
@@ -59,7 +61,7 @@ export function useApptResult(o: {
         showToast(`${record.companyName}에 적어 둔 약속이 없어요 — 업체 화면 '다음 약속' 에서 정할 수 있어요`)
         return
       }
-      setTarget({ record, seen: { text: record.nextAction, date: record.nextActionDueDate }, outcome: opts?.outcome ?? null, to: opts?.to })
+      setTarget({ record, seen: seenOf(record), outcome: opts?.outcome ?? null, to: opts?.to })
     },
     [enabled, clients, showToast],
   )
@@ -71,7 +73,7 @@ export function useApptResult(o: {
       onClientSaved(res.record)
       if (res.kind === 'changed') {
         // 적던 말을 잃지 않게 창은 그대로 — 지금 약속으로 바꿔 보여 주고 사람이 다시 누른다
-        const seen = { text: res.record.nextAction, date: res.record.nextActionDueDate }
+        const seen = seenOf(res.record)
         if (!seen.text.trim() && !seen.date) {
           showToast('다른 곳에서 이미 정리한 약속이에요 — 적은 말은 복사해서 업무 일기에 남겨 주세요')
           return false
@@ -84,6 +86,10 @@ export function useApptResult(o: {
         return false
       }
       drafts.delete(draftOf(t.record.id, t.seen))
+      if (res.kind === 'already') {
+        showToast(res.done)
+        return true
+      }
       if (input.outcome === 'done') onJournal?.()
       const undo = async () => {
         const back = await res.undo()
@@ -117,6 +123,7 @@ export function useApptResult(o: {
       <ApptResultSheet
         key={draftOf(target.record.id, target.seen)}
         record={target.record}
+        workspaceId={workspaceId}
         seen={target.seen}
         today={today}
         initial={target.outcome}

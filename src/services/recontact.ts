@@ -13,6 +13,7 @@ import { contractStageOf, type ClientOpsRecord } from '../types/clientOps'
 import type { JournalEntry } from '../types/bridge'
 import { localDateOf } from '../lib/appClock'
 import { APPT_DONE_KEY } from './apptDue'
+import { contactRead, type ContactRead } from './contactLine'
 import { josa } from '../lib/josa'
 import { topicsIn } from './askedTopics'
 import { customerWho } from './customerWho'
@@ -20,6 +21,7 @@ import { openRequests } from './docRequests'
 import { missesOf } from './missed'
 import { HELLO_NEXT_ACTION, cameByLink, isFirstCall, leftWords } from './leftWords'
 import { offerSent } from './pitchState'
+import { OFFER_CHANGED } from './proposalRecord'
 import { salesStageOf } from './salesPipeline'
 import { scenarioAnswer, type QuestionKey } from './scenarioAnswers'
 
@@ -45,6 +47,10 @@ export interface ContactTouch {
   last: string
   /** 앞으로 할 일(또는 일주일 안에 밀린 일)이 남아 있다 */
   open: boolean
+  /** 말을 주고받은 마지막 날(문자 · 자료를 보내기만 한 날은 아니다) — 못 닿은 횟수는 그 뒤부터 센다 */
+  talked?: string
+  /** 걸었지만 닿지 못한 마지막 날('전화 안 받으심 · 다시 전화하기' 를 끝낸 날) — 연락으로 세지 않고 며칠 조용히 둔다 */
+  tried?: string
 }
 
 export interface Recontact {
@@ -77,25 +83,6 @@ const between = (from: string, to: string): number => Math.round((Date.parse(`${
 /* 마지막 연락                                                           */
 /* ------------------------------------------------------------------ */
 
-/** 고객과 말을 주고받은 글인가 — 만남 · 통화 · 글 · 보내 드린 것 */
-const TALKED =
-  /미팅|상담|방문|회의|만남|만났|만나\s*(?:뵙|고)|뵙|뵀|뵈었|면담|찾아\s*(?:갔|뵈|뵙)|다녀\s*(?:옴|왔|와)|통화|전화(?!\s*번호)|연락(?!처)|카톡|(?<![가-힣])톡(?:\s|으로|을|드|보|남)|문자|메일|회신|답장|(?:견적서?|제안서?|소개서|진단서|계약서|자료)(?:를|을)?\s*(?:보내|보냄|전달|드림|드렸)/
-/** 만남 · 통화에 딸린 일('미팅 자료 만들기 · 통화 녹음 정리 · 회의실 예약 · 문자 발송 업체 비교') — 연락 그 자체가 아니다 */
-const SIDE_WORK = /(?:미팅|상담|방문|회의|통화|전화|문자|메일|카톡|연락)\s*(?:용\s*|할\s*)?(?:실\s*예약|실(?![가-힣])|자료|준비|날짜|일정|장소|시간|녹음|예약|비용|발송\s*업체|업체|양식|문구|대본|스크립트|교육)/g
-/** 지난 일로 적은 말('통화함 · 완료 · 설명드림 · 주시기로') — 앞으로 할 일이 같이 적혀 있어도 연락한 것이다 */
-const PAST = /했|하심|하셨|(?<![가-힣])함(?![가-힣])|[화의담문팅]함|완료|다녀|드림|드렸|왔|옴(?![가-힣])|받음|받았|나눔|나눴|뵀|뵈었|만났|만남(?:\s|$)|보냄|보냈|전달(?:함|했|\s*$)|끝|기로|라고|다고|한대|[가-힣]대(?:요)?(?:\s|[.,]|$)/
-/** 앞으로 할 일을 적어 둔 글 */
-const PLAN = /잡기|잡아|예정|준비|할\s*것|하기\s*$|드리기\s*$|해야|내일|모레|다음\s*(?:주|달)/
-/** 걸었지만 닿지 못한 것(D-1027) — 연락한 것으로 세지 않는다 */
-const MISSED = /(?:전화|통화|연락)[^.,]{0,12}(?:안|못)\s*(?:받|됐|됨|돼|되|함|했)|부재\s*중|부재(?=\s|$)|무응답|못\s*(?:만났|만남|만나|뵀|뵙|뵘)|헛걸음/
-
-/** 업무 일기 한 줄이 고객과의 연락인가 — todo 는 끝낸 할 일 */
-function talkedLine(head: string, todo: boolean): boolean {
-  if (MISSED.test(head)) return false
-  const rest = head.replace(SIDE_WORK, ' ')
-  return TALKED.test(rest) && (todo || PAST.test(rest) || !PLAN.test(rest))
-}
-
 /** 업무 일기 → 업체마다 마지막 연락 · 남은 할 일(개인 일정은 뺀다) */
 export function journalTouch(entries: readonly JournalEntry[], today: string): Map<string, ContactTouch> {
   const out = new Map<string, ContactTouch>()
@@ -108,22 +95,28 @@ export function journalTouch(entries: readonly JournalEntry[], today: string): M
     } else {
       const head = j.content.split('\n')[0]
       const day = j.completed && j.completedAt ? dayOf(j.completedAt) : dayOf(j.entryDate)
-      // 약속 결과('했어요') · 제안 뒤 '전달 · 반응 확인' 을 끝낸 것도 연락한 것이다
+      // 약속 결과('했어요') · 제안 뒤 '전달 · 반응 확인' 을 끝낸 것도 연락한 것이다(제안 준비 할 일 pitch:next 는 우리 일이다)
       const key = j.serviceKey ?? ''
-      const said = key === APPT_DONE_KEY || key.startsWith('pitch:') || (j.entryType === 'call' ? !MISSED.test(head) : talkedLine(head, todo))
-      if (day && day <= today && day > cur.last && said) cur.last = day
+      const read: ContactRead = key === APPT_DONE_KEY || (key.startsWith('pitch:') && key !== 'pitch:next') ? 'talked' : contactRead(head, { todo, call: j.entryType === 'call' })
+      if (day && day <= today) {
+        if ((read === 'talked' || read === 'sent') && day > cur.last) cur.last = day
+        if (read === 'talked' && day > (cur.talked ?? '')) cur.talked = day
+        if (read === 'tried' && day > (cur.tried ?? '')) cur.tried = day
+      }
     }
     out.set(j.clientId, cur)
   }
   return out
 }
 
+/** 치워 둔 단계 — 이야기가 오가서 옮긴 것이 아니다 */
+const PARKED: ReadonlySet<string> = new Set(['hold', 'lost'])
 const CONTACT_KINDS = new Set(['care', 'appt', 'notice'])
 const CONTACT_TEXT = /^(?:약속 (?:옮김|취소)|\d차 미팅 기록)/
 
 /**
  * 제안이 고객에게 나간 날 — 저장할 때마다 바뀌는 날(proposal.at)이 아니라 지금 상태 · 상품 수로 처음 저장한 날.
- * 금액 · 월납만 고친 저장은 새로 연락한 것이 아니다. 아직 안 나간 제안(초안)은 ''.
+ * 금액 · 월납만 고친 저장은 새로 연락한 것이 아니다(제안한 것이 바뀌었으면 그날부터). 아직 안 나간 제안(초안)은 ''.
  */
 export function offerOutOn(record: ClientOpsRecord): string {
   const p = record.sales?.proposal
@@ -134,17 +127,26 @@ export function offerOutOn(record: ClientOpsRecord): string {
     if (!a.text.startsWith('제안 저장 — ')) continue
     if (a.text !== same && !a.text.startsWith(`${same} · `)) break
     day = dayOf(a.at) || day
+    if (a.text.endsWith(` · ${OFFER_CHANGED}`)) break
   }
   return day
 }
 
+/** 이야기하고 단계를 옮긴 날들 · 미팅 기록 — 등록한 날(처음 단계) · 보류 · 이탈로 치운 날은 이야기한 날이 아니다 */
+function stageDays(record: ClientOpsRecord): string[] {
+  const s = record.sales
+  if (!s) return []
+  const days = (s.meetings ?? []).map((m) => dayOf(m.at))
+  for (const h of s.history) if (h.to !== 'lead' && !PARKED.has(h.to)) days.push(dayOf(h.at))
+  if (!PARKED.has(s.stage) && (s.history.length > 1 || s.stage !== 'lead')) days.push(dayOf(s.movedAt))
+  return days
+}
+/** 말을 주고받은 마지막 날(문자 · 안내를 보내기만 한 날은 아니다) — 못 닿은 횟수를 여기서부터 센다 */
+export const talkedOn = (record: ClientOpsRecord, touch?: ContactTouch): string => [touch?.talked ?? '', ...stageDays(record)].filter(Boolean).sort().at(-1) ?? ''
+
 /** 실제로 고객과 말을 주고받은 마지막 날 — 기록을 고친 날(updatedAt)은 아니다 */
 export function lastContact(record: ClientOpsRecord, touch?: ContactTouch): string {
-  const s = record.sales
-  const days: string[] = [touch?.last ?? '', dayOf(record.care?.lastContactAt)]
-  for (const m of s?.meetings ?? []) days.push(dayOf(m.at))
-  // 단계를 옮긴 것은 그만큼 이야기가 오갔다는 뜻 — 등록한 날(처음 단계)은 아니다
-  if (s && (s.history.length > 1 || s.stage !== 'lead')) days.push(dayOf(s.movedAt))
+  const days: string[] = [touch?.last ?? '', dayOf(record.care?.lastContactAt), ...stageDays(record)]
   days.push(offerOutOn(record))
   for (const a of record.activity) {
     if (a.text.includes(`— ${AGAIN_LOG}`)) continue
@@ -158,12 +160,10 @@ export function lastContact(record: ClientOpsRecord, touch?: ContactTouch): stri
   return days.filter(Boolean).sort().at(-1) ?? ''
 }
 
-/** 다시 연락한 날들(보낸 것으로 적은 것 · 예전 '다시 연락 문구 복사') */
-function againDays(record: ClientOpsRecord): string[] {
-  const out = Object.entries(record.notices ?? {}).filter(([k]) => k.startsWith('again:')).map(([, v]) => dayOf(v))
-  for (const a of record.activity) if (a.text === '다시 연락 문구 복사') out.push(dayOf(a.at))
-  return [...new Set(out.filter(Boolean))].sort()
-}
+/** 다시 연락한 날들 — [보냈어요] 로 적은 것만(문구를 복사한 것은 보낸 것이 아니다) */
+const againDays = (record: ClientOpsRecord): string[] => [...new Set(Object.entries(record.notices ?? {}).filter(([k]) => k.startsWith('again:')).map(([, v]) => dayOf(v)).filter(Boolean))].sort()
+/** 닿지 못했거나 문구만 복사한 마지막 날 — 며칠 조용히 둔다(보냈다고 치지 않는다) */
+const triedOn = (record: ClientOpsRecord, touch?: ContactTouch): string => [touch?.tried ?? '', ...record.activity.filter((a) => a.text === '다시 연락 문구 복사').map((a) => dayOf(a.at))].filter(Boolean).sort().at(-1) ?? ''
 
 /* ------------------------------------------------------------------ */
 /* 말씀하신 것                                                           */
@@ -215,7 +215,8 @@ export const appliedFirst = (record: ClientOpsRecord): boolean => cameByLink(rec
 function bodyOf(why: AgainWhy, record: ClientOpsRecord, o: { plan: string; asked: string; last: string; days: number; tries: number }): string {
   const { plan, asked } = o
   const p = record.sales?.proposal
-  const planAsk = plan ? `지난번에 말씀하신 ${josa(plan, '은/는')} 어떻게 되어 가시는지 궁금해 연락드립니다.` : ''
+  // 이야기한 기록이 있을 때만 '지난번에 말씀하신' — 연락한 적 없는 곳에 내가 적어 둔 계획을 들은 것처럼 쓰지 않는다
+  const planAsk = plan && o.last ? `지난번에 말씀하신 ${josa(plan, '은/는')} 어떻게 되어 가시는지 궁금해 연락드립니다.` : ''
   const NEW = '한번 인사드리고 회사 이야기를 들어 보고 싶어 연락드립니다.'
   // 다시 연락하기로 한 날 — 약속했다고 쓰지 않는다(부재중이라 내가 적어 둔 것일 수도 있다)
   if (why === 'planned') return planAsk || (o.last ? '지난번 연락드린 일로 다시 인사드립니다. 요즘 회사는 어떠신지 궁금합니다.' : appliedFirst(record) ? '상담 신청해 주신 일로 다시 연락드립니다.' : NEW)
@@ -224,6 +225,7 @@ function bodyOf(why: AgainWhy, record: ClientOpsRecord, o: { plan: string; asked
   if (why === 'offer' && p)
     return p.status === '조건 조율' || p.status === '계약 예정' ? '지난번에 말씀 나눈 건은 어떻게 생각하고 계신지 궁금해 연락드립니다.' : '지난번에 말씀드린 제안은 살펴보셨는지 궁금해 연락드립니다.'
   if (why === 'never') return NEW
+  if (!o.last) return appliedFirst(record) ? '상담 신청해 주신 일로 다시 연락드립니다.' : NEW
   return planAsk || '지난번 연락드린 뒤로 시간이 지나 다시 인사드립니다. 요즘 회사는 어떠신지 궁금합니다.'
 }
 
@@ -246,7 +248,7 @@ const offerName = (record: ClientOpsRecord): string => {
   return names.length ? `${names[0].slice(0, 16)}${names.length > 1 ? ` 외 ${names.length - 1}` : ''} ` : ''
 }
 
-function titleOf(why: AgainWhy, days: number, record: ClientOpsRecord): string {
+function titleOf(why: AgainWhy, days: number, record: ClientOpsRecord, last: string): string {
   switch (why) {
     case 'planned':
       return days > 0 ? `다시 연락하기로 한 날 · ${days}일 지남` : '오늘 다시 연락하기로 한 날'
@@ -257,9 +259,9 @@ function titleOf(why: AgainWhy, days: number, record: ClientOpsRecord): string {
     case 'hello':
       return `첫 인사 보낸 지 ${days}일 · 그 뒤 연락 없음`
     case 'hold':
-      return `보류 · 마지막 연락 ${days}일 전`
+      return last ? `보류 · 마지막 연락 ${days}일 전` : `보류한 지 ${days}일 · 연락 기록 없음`
     case 'lost':
-      return `마지막 연락 ${days}일 전 · 이탈`
+      return last ? `마지막 연락 ${days}일 전 · 이탈` : `이탈한 지 ${days}일 · 연락 기록 없음`
     case 'never':
       return `등록한 지 ${days}일 · 연락 기록 없음`
     default:
@@ -284,7 +286,7 @@ export function recontactOf(record: ClientOpsRecord, today: string, sender = '',
     why,
     last,
     days,
-    title: titleOf(why, days, record),
+    title: titleOf(why, days, record, last),
     said: saidOf(record).screen,
     text: againText(why, record, sender, { last, days, tries }),
     tries,
@@ -311,8 +313,15 @@ export function recontactOf(record: ClientOpsRecord, today: string, sender = '',
   const tries = agains.filter((d) => d > last).length
   if (tries >= AGAIN_TRIES) return null
   const quiet = last ? between(last, today) : 0
-  /** 늦은 첫 연락 — 이미 한 번 보냈으면 '아직 연락 전 · 연락이 늦었습니다' 가 아니라 답을 기다리는 곳이다 */
-  const lateOr = (days: number): Recontact => (tries > 0 ? { ...make('hello', '', days, tries), title: `첫 연락 보낸 지 ${between(lastAgain, today)}일 · 답 없음` } : make('late', '', days, tries))
+  // 걸었는데 못 닿았거나 문구만 복사해 둔 지 며칠 안 됐으면 조용히
+  const tried = triedOn(record, touch)
+  if (tried > last && between(tried, today) < AGAIN_DAYS.hello) return null
+  /** 늦은 첫 연락 — 이미 한 번 보냈거나 걸었으면 '아직 연락 전 · 연락이 늦었습니다' 가 아니라 답을 기다리는 곳이다 */
+  const lateOr = (days: number): Recontact => {
+    if (tries > 0) return { ...make('hello', '', days, tries), title: `첫 연락 보낸 지 ${between(lastAgain, today)}일 · 답 없음` }
+    if (touch?.tried) return { ...make('hello', '', days, tries), title: `걸었지만 못 닿은 지 ${between(touch.tried, today)}일` }
+    return make('late', '', days, tries)
+  }
 
   // ② 상담 신청 링크로 들어온 분 — 첫 인사를 못 보냈거나(늦음) · 보냈는데 답이 없거나
   if (next === HELLO_NEXT_ACTION && due && stage === 'lead') {
@@ -328,7 +337,17 @@ export function recontactOf(record: ClientOpsRecord, today: string, sender = '',
   if (miss.n > 0) {
     const gap = between(miss.day, today)
     if (gap < AGAIN_DAYS.hello) return null
-    if (!last && cameByLink(record)) return { ...make('hello', '', gap, tries), title: `전화 ${miss.n}번 안 받으심 · ${gap}일 전` }
+    if (!last && appliedFirst(record) && !PARKED.has(stage)) {
+      const calls = missesOf(record, last, 'call').n
+      return { ...make('hello', '', gap, tries), title: `${calls ? `전화 ${calls}번 안 받으심` : '뵙기로 했다가 못 만남'} · ${gap}일 전` }
+    }
+  }
+  // 보류 · 이탈로 치워 둔 곳 — 치운 날은 이야기한 날이 아니지만, 그날부터 그만큼은 조용히 둔다
+  if (stage === 'lost' || stage === 'hold') {
+    const parked = dayOf(record.sales?.movedAt)
+    const since = parked ? between(parked, today) : Number.POSITIVE_INFINITY
+    if (since < AGAIN_DAYS[stage] || (last !== '' && quiet < AGAIN_DAYS[stage])) return null
+    return last || parked ? make(stage, last, last ? quiet : since, tries) : null
   }
   if (!last) {
     const since = dayOf(record.createdAt)
@@ -336,8 +355,6 @@ export function recontactOf(record: ClientOpsRecord, today: string, sender = '',
     if (old < AGAIN_DAYS.never) return null
     return appliedFirst(record) ? lateOr(old) : make('never', '', old, tries)
   }
-  if (stage === 'lost') return quiet >= AGAIN_DAYS.lost ? make('lost', last, quiet, tries) : null
-  if (stage === 'hold') return quiet >= AGAIN_DAYS.hold ? make('hold', last, quiet, tries) : null
   if (offerSent(record.sales?.proposal?.status)) {
     // 제안한 날이 아니라 마지막으로 이야기한 날부터 — '제안드린 지' 는 제안한 뒤 다른 연락이 없을 때만
     const at = offerOutOn(record)
@@ -360,21 +377,33 @@ export function recontacts(records: readonly ClientOpsRecord[], today: string, s
 /** '보낼 안내' 에는 올리지 않고 영업 보드 · 확인할 것에서만 — 연락한 적 없는 곳 · 이탈한 곳 · 반년 넘게 조용한 곳 */
 export const againBoardOnly = (x: Pick<Recontact, 'why' | 'days'>): boolean => x.why === 'never' || x.why === 'lost' || (x.why !== 'late' && x.why !== 'planned' && x.days > AGAIN_STALE_DAYS)
 
-/** 이 업체에 보낼 다시 연락 글을 지금 — 아직 그럴 때가 아니어도(말로 달라고 했을 때 · 계약 전 업체만) */
-export function recontactNow(record: ClientOpsRecord, today: string, sender = '', touch?: ContactTouch): Recontact | null {
+/**
+ * 이 업체에 보낼 다시 연락 글을 지금 — 아직 그럴 때가 아니어도(말로 달라고 했을 때 · 계약 전 업체만).
+ * sure = 업무 일기까지 읽고 하는 말인가 — 못 읽었으면 '며칠 전 · 연락 없음 · 늦었습니다' 라고 말하지 않는다(어제 통화했을 수 있다).
+ */
+export function recontactNow(record: ClientOpsRecord, today: string, sender = '', touch?: ContactTouch, sure = true): Recontact | null {
+  if (record.archivedAt || contractStageOf(record.status) !== 'pre' || salesStageOf(record) === 'contracted') return null
   const due = recontactOf(record, today, sender, touch)
-  if (due || record.archivedAt || contractStageOf(record.status) !== 'pre' || salesStageOf(record) === 'contracted') return due
-  const last = lastContact(record, touch)
-  const why: AgainWhy = !last ? (appliedFirst(record) ? 'late' : 'never') : offerSent(record.sales?.proposal?.status) ? 'offer' : 'talk'
+  const last = due?.last ?? lastContact(record, touch)
+  const tries = due?.tries ?? againDays(record).filter((d) => d > last).length
+  /** 신청하신 분께 이미 걸었거나 보냈다 — '늦었습니다' 가 아니라 '다시 연락드립니다' */
+  const reached = tries > 0 || missesOf(record, last).n > 0 || !!touch?.tried
+  const base: AgainWhy = due?.why ?? (!last ? (appliedFirst(record) ? 'late' : 'never') : offerSent(record.sales?.proposal?.status) ? 'offer' : 'talk')
+  const why: AgainWhy = base === 'late' && (reached || !sure) ? 'hello' : base
   const made = dayOf(record.createdAt)
-  const days = last ? between(last, today) : made ? Math.max(0, between(made, today)) : 0
-  return { record, why, last, days, title: last ? (days > 0 ? `마지막 연락 ${days}일 전` : '오늘 연락한 곳') : '연락 기록 없음', said: saidOf(record).screen, text: againText(why, record, sender, { last, days, tries: 0 }), tries: 0 }
+  const days = due?.days ?? (last ? between(last, today) : made ? Math.max(0, between(made, today)) : 0)
+  const title = !sure && why !== 'planned' ? '마지막 연락 확인 전' : (due?.title ?? (last ? (days > 0 ? `마지막 연락 ${days}일 전` : '오늘 연락한 곳') : '연락 기록 없음'))
+  return { record, why, last, days, title, said: saidOf(record).screen, text: due && due.why === why ? due.text : againText(why, record, sender, { last, days, tries }), tries }
 }
+
+/** 하루 몇 곳 한도에 세지 않는 것 — 다시 연락하기로 한 날 · 늦은 첫 연락으로 보낸 것(보낸 기록의 글로 가른다) */
+const FREE_SENT = /다시 연락하기로 한 날|아직 연락 전/
+const sentFree = (r: ClientOpsRecord, today: string): boolean => r.activity.some((a) => a.text.includes(`— ${AGAIN_LOG}`) && FREE_SENT.test(a.text) && dayOf(a.at) === today)
 
 /** '보낼 안내' 에 오늘 올릴 것 — 하루 몇 곳만(오늘 이미 보낸 만큼 뺀다) */
 export function recontactsToday(records: readonly ClientOpsRecord[], today: string, sender = '', touch?: ReadonlyMap<string, ContactTouch> | null): Recontact[] {
   const list = recontacts(records, today, sender, touch).filter((x) => !againBoardOnly(x))
-  const done = records.filter((r) => dayOf(r.notices?.[`again:${today}`]) === today).length
+  const done = records.filter((r) => dayOf(r.notices?.[`again:${today}`]) === today && !sentFree(r, today)).length
   let room = Math.max(0, AGAIN_PER_DAY - done)
   return list.filter((x) => x.why === 'late' || x.why === 'planned' || room-- > 0)
 }

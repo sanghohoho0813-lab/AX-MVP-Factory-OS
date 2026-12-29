@@ -20,7 +20,7 @@ import type { ClientEditCommand, StageCommand } from '../../services/command/cli
 import { APPLY_ACTION, askBeforeWrite, type ActOutcome } from '../../services/command/clientEditResult'
 import type { DocTick, SentTick, DocDate } from '../../services/command/tickCommand'
 import { applyDocDate, docDateAskResult, docDateDoneResult, docDateNoneResult, docDateTargets, revertDocDate, applyDocTargets, DOC_ALL_ACTION, docAlreadyResult, docAskResult, docDoneResult, docNoneResult, docTargets, revertDocTargets, sentActionId, sentAskResult, sentChoices, sentDoneResult, sentNoneResult, sentPickResult, type DocTarget } from '../../services/command/tickRun'
-import { NOTICE_KIND_WORD, againNotice, againNoticeNow, outboundNotices, type OutboundNotice } from '../../services/outbound'
+import { NOTICE_KIND_WORD, againNoticeNow, outboundNotices, type OutboundNotice } from '../../services/outbound'
 import { recontactOf } from '../../services/recontact'
 import { referAskedNotice } from '../../services/referral'
 import { contractStageOf, type ClientOpsRecord, type DocumentKey } from '../../types/clientOps'
@@ -45,6 +45,8 @@ export function useClientAct(deps: {
   workspaceId?: () => string | null
   logOwner?: () => string
   sender?: () => string
+  /** D-1028 내 정보의 받을 계좌 — 입금 · 계약 첫 안내 글에 한 줄 */
+  bank?: () => string
   /** 구독 고객 화면 — 결과 글에 닫힌 기능(모듈 · 판정)을 말하지 않는다 */
   basic?: () => boolean
 }) {
@@ -180,12 +182,20 @@ export function useClientAct(deps: {
   }
 
   /* ---------------- D-797 보냈어요 ---------------- */
-  const noticesOf = (record: ClientOpsRecord, today: string): OutboundNotice[] => outboundNotices([record], today, depsRef.current.sender?.() ?? '', depsRef.current.records())
+  const noticesOf = (record: ClientOpsRecord, today: string): OutboundNotice[] => outboundNotices([record], today, depsRef.current.sender?.() ?? '', depsRef.current.records(), null, depsRef.current.bank?.() ?? '')
 
-  const writeSent = async (q: string, cmd: SentTick, n: OutboundNotice) => {
+  const writeSent = async (q: string, cmd: SentTick, seen: OutboundNotice) => {
     const today = todayLocalDate()
     setState((s) => (s ? { ...s, busy: true } : s))
     try {
+      let n = seen
+      // 다시 연락은 업무 일기를 읽고 적는다 — 기록에 '마지막 연락 n일 전' 이 사실로 남게(못 읽으면 며칠인지 적지 않는다)
+      if (seen.kind === 'again' && depsRef.current.workspaceId) {
+        const record = depsRef.current.records().find((r) => r.id === seen.clientId)
+        const { listJournalFor } = await import('../../services/journalService')
+        const rows = await listJournalFor(depsRef.current.workspaceId() ?? null, seen.clientId).catch(() => null)
+        n = (record && rows ? againNoticeNow(record, today, depsRef.current.sender?.() ?? '', rows) : null) ?? seen
+      }
       const { markNoticeSent } = await import('../../services/noticeSend')
       const r = await markNoticeSent(n, { workspaceId: depsRef.current.workspaceId?.() ?? null, logOwner: depsRef.current.logOwner?.() ?? '', today, known: depsRef.current.records() })
       depsRef.current.onSaved?.(r.saved)
@@ -214,13 +224,15 @@ export function useClientAct(deps: {
     // D-1023 소개 부탁은 창에서 보낸 것이라 보낼 안내에 없다 — 말로 '부탁했어' 도 같은 자리에 적는다
     const asked = cmd.kinds.includes('refer') && contractStageOf(record.status) !== 'pre' ? [referAskedNotice(record, todayLocalDate(), depsRef.current.sender?.() ?? '')] : []
     // D-1026 다시 연락은 업무 일기까지 봐야 '보낼 안내' 에 뜬다 — 말로 '다시 연락했어' 는 바로 그 업체 것으로 적는다
-    const saidAgain = cmd.kinds.includes('again') ? againNoticeNow(record, todayLocalDate(), depsRef.current.sender?.() ?? '') : null
+    // (일기를 읽기 전이라 '며칠 전 · 연락 없음' 이라고 말하지 않는다 — 보낸 것으로 적을 때 읽는다)
+    const againNow = () => againNoticeNow(record, todayLocalDate(), depsRef.current.sender?.() ?? '')
+    const saidAgain = cmd.kinds.includes('again') ? againNow() : null
     const again = saidAgain ? [saidAgain] : []
     const others = noticesOf(record, todayLocalDate())
     // '○○ 안내 보냈어'(무슨 안내인지 안 말함) — 다른 안내가 없고 다시 연락할 때가 된 곳이면 그것
     if (!again.length && !cmd.kinds.length && !others.length) {
-      const due = recontactOf(record, todayLocalDate(), depsRef.current.sender?.() ?? '')
-      if (due) again.push(againNotice(due, todayLocalDate()))
+      const due = recontactOf(record, todayLocalDate()) ? againNow() : null
+      if (due) again.push(due)
     }
     const choices = sentChoices(cmd, [...others, ...asked, ...again])
     if (!choices.length) {

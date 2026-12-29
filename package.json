@@ -208,6 +208,7 @@
     "qa:monthnews": "node e2e/monthnews.mjs",
     "qa:refer": "node e2e/refer.mjs",
     "qa:again": "node e2e/again.mjs",
+    "qa:start": "node e2e/start.mjs",
     "test:bank": "vite build --config vite.bank.config.mjs && node .bank-out/bank.mjs",
     "test:firstcall": "vite build --config vite.firstcall.config.mjs && node .firstcall-out/firstcall.mjs",
     "test:talkappt": "vite build --config vite.talkappt.config.mjs && node .talkappt-out/talkappt.mjs",

@@ -39,6 +39,7 @@ import type {
   ClientNote,
   ClientOpsRecord,
   ContractInfo,
+  ContractStart,
   CustomDocument,
   CustomProfileField,
   DiagnosisGiven,
@@ -192,7 +193,17 @@ function normalizeContract(raw: unknown): ContractInfo {
     // D-684 끝나는 날 · 이번 기간 시작 — 이 칸이 없던 기록은 '' (모름)
     endsAt: typeof c.endsAt === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(c.endsAt) ? c.endsAt : '',
     termFrom: typeof c.termFrom === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(c.termFrom) ? c.termFrom : '',
+    ...normalizeContractStart(c.start),
   }
+}
+
+/** D-1028 계약 완료 창에서 넣은 것 — 모양이 맞을 때만(없던 기록은 그대로 없다) */
+function normalizeContractStart(raw: unknown): { start?: ContractStart } {
+  if (raw === null || typeof raw !== 'object') return {}
+  const s = raw as Partial<ContractStart>
+  const ids = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x !== '').slice(0, 60) : [])
+  if (typeof s.id !== 'string' || !/^[\w-]{3,80}$/.test(s.id) || typeof s.on !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(s.on)) return {}
+  return { start: { id: s.id, on: s.on, fees: ids(s.fees), monthly: ids(s.monthly), works: ids(s.works) as ContractStart['works'], ...(s.more === true ? { more: true as const } : {}) } }
 }
 
 /**

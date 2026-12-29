@@ -8,7 +8,7 @@
 import type { ClientOpsRecord } from '../types/clientOps'
 import { editClient, listClients, saveClient } from './clientOpsService'
 import { listJournal, updateJournalEntry } from './journalService'
-import { withNoticeSent, type OutboundNotice } from './outbound'
+import { sentTitle, withNoticeSent, type OutboundNotice } from './outbound'
 import { AGAIN_SKIP_KEY, withAgainSkipped } from './recontact'
 
 export interface SentMark {
@@ -56,7 +56,7 @@ export async function markNoticeSent(n: OutboundNotice, o: SentMarkOptions): Pro
     if (!o.logOwner) return null
     try {
       const m = await import('./outboundLog')
-      await m.recordSent(o.workspaceId, o.logOwner, { id: sentId, at: sentAt, clientId: n.clientId, companyName: n.companyName, title: n.title, text: n.text, kind: n.kind })
+      await m.recordSent(o.workspaceId, o.logOwner, { id: sentId, at: sentAt, clientId: n.clientId, companyName: n.companyName, title: sentTitle(n), text: n.text, kind: n.kind })
       return m
     } catch {
       return null

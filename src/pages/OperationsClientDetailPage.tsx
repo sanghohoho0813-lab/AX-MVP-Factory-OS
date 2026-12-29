@@ -211,6 +211,7 @@ import { FeesPanel } from '../components/ops/FeesPanel'
 import { InlineConfirm } from '../components/ui/InlineConfirm'
 import { ContractCloseSheet } from '../components/sales/ContractCloseSheet'
 import { contractCloseDraft, contractSavedText, withContractClose, type ContractCloseDraft } from '../services/salesContract'
+import { hasStartNotice } from '../services/startNotice'
 import { ScrollHintRow } from '../components/ui/ScrollHintRow'
 import { WorkHistoryCard } from '../components/ops/WorkHistoryCard'
 import { ToolResultsCard } from '../components/ops/ToolResultsCard'
@@ -568,6 +569,21 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
   const leadTouch = useMemo(() => (leadJournal ? journalTouch(leadJournal, today) : null), [leadJournal, today])
   const nowItems = useClientNow(record, today, upl.state?.files.length ?? 0, tab === 'docs', twins.length > 1 ? `${twins.length}곳` : twins.length ? twins[0].companyName || '이름 없음' : '', newsDue.clients.length ? newsDue.ym : '', everyone, referDue[0]?.moment.why ?? '', leadJournal)
   const [nowSheet, setNowSheet] = useState<'list' | 'notices' | 'renewal' | null>(null)
+  // D-1028 계약을 저장한 알림의 [첫 안내 보기] — 영업 보드에서는 ?notices=1 로 이 화면의 보낼 안내를 연다
+  const noticesParam = searchParams.get('notices') === '1'
+  useEffect(() => {
+    if (!noticesParam || !recordName) return
+    setNowSheet('notices')
+    setSearchParams(
+      (cur) => {
+        const next = new URLSearchParams(cur)
+        next.delete('notices')
+        return next
+      },
+      { replace: true },
+    )
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 들어온 그때 한 번만(주소 값은 바로 지운다)
+  }, [noticesParam, recordName])
   const guideHostsNow = Boolean(flowPos.here) && flowPos.index >= 0
   const runNow = (what: NowKind | 'list') => {
     if (what === 'list' || what === 'notices' || what === 'renewal') return setNowSheet(what)
@@ -3315,7 +3331,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
             const next = withContractClose(now, d)
             const ok = await commit(next)
             if (ok) {
-              showToast(contractSavedText(now, next, !!d.more))
+              showToast(contractSavedText(now, next, !!d.more), hasStartNotice(next, today) ? { label: '첫 안내 보기', onClick: () => setNowSheet('notices') } : undefined)
               setWorkRound((n) => n + 1)
             }
             return ok

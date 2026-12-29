@@ -932,7 +932,7 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
   const recall = recallAsk(scoped, ctx.clients, ctx.aliases ?? {})
   if (recall) return { kind: 'recall', ask: recall }
   // D-1027 약속 없이 건 전화를 안 받으셨다('우일산업 전화했는데 안 받아') → 다시 걸 할 일 한 줄(한 번 누르게)
-  const missedCall = missedCallTodo(text, ctx.clients, ctx.aliases ?? {}, ctx.today)
+  const missedCall = missedCallTodo(text, ctx.clients, ctx.aliases ?? {}, ctx.today, ctx.nowMin)
   if (missedCall) return { kind: 'todo', items: [missedCall], ask: true }
   // 끝″ — 말끝 없이 적은 약속(D-826 · '다음 주 월요일 10시에 한솔테크 방문' · 다른 길잡이가 받지 않은 말만) → 넣을지 한 번 묻는 판
   // D-911 '다음 주에 ○○ 미팅 잡아 줘 · ○○ 대표님이랑 미팅 날짜 잡아 줘' — 시각을 안 말한 '잡아 줘' 는 약속을 잡으라는 할 일(한 번 누르게)

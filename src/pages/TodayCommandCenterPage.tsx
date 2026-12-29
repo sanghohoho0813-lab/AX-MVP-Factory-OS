@@ -63,7 +63,7 @@ import { EventCard } from '../components/ops/EventCard'
 import { useRequestAnswers } from '../components/ops/useRequestAnswer'
 import { LinkCustomerModal } from '../components/ops/LinkCustomerModal'
 import { listClients, editClient } from '../services/clientOpsService'
-import { journalTouch, recontacts } from '../services/recontact'
+import { journalTouch, talkedOn, recontacts } from '../services/recontact'
 import { salesActionPath, salesRisks } from '../services/salesSignals'
 import { agentLedger, agentLedgerTotals, netAmountOf } from '../services/feeMath'
 import { CallButton } from '../components/ops/opsControls'
@@ -465,16 +465,6 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
   const weekDue = useMemo(() => upcomingWithin(schedule, 6).filter((e) => !e.done && e.kind !== 'next'), [schedule])
   /** 계약 전 업체 — 약속 줄에서 '미팅 준비' 로, 나머지는 '업체 열기' 로 */
   const prospectIds = useMemo(() => new Set(clients.filter(isProspect).map((c) => c.id)), [clients])
-  /** D-1027 다시 걸 약속인 업체 → '앞서 2번 안 받으셨어요' */
-  const missedOf = useMemo(() => {
-    const out = new Map<string, string>()
-    for (const c of clients) {
-      if (!c.nextActionDueDate || !missKindOf(apptName(c.nextAction))) continue
-      const m = missesOf(c)
-      if (m.n > 0) out.set(c.id, missWord(m.n))
-    }
-    return out
-  }, [clients])
   /** D-1014 상담 신청하며 남긴 말 — 첫 통화 약속 줄 밑에(무엇을 물었는지 보고 전화하게) */
   const saidOf = useMemo(() => new Map(clients.filter((c) => isFirstCall(c.nextAction)).map((c) => [c.id, leftWords(c)])), [clients])
   /** D-1023 누구 소개로 온 분인지 — 같은 첫 통화 줄에 */
@@ -533,6 +523,18 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
   const salesRiskList = useMemo(() => salesRisks(clients, today), [clients, today])
   // D-1026 다시 연락할 곳 — 보낼 안내 · 영업 보드와 같은 함수 · 같은 업무 일기
   const leadTouch = useMemo(() => (leadJournal ? journalTouch(leadJournal, today) : null), [leadJournal, today])
+  /** D-1027 다시 걸 약속인 업체 → '앞서 2번 안 받으셨어요' */
+  const missedOf = useMemo(() => {
+    const out = new Map<string, string>()
+    for (const c of clients) {
+      if (!c.nextActionDueDate || !missKindOf(apptName(c.nextAction))) continue
+      // 그 뒤에 통화한 것이 업무 일기에 있으면 세지 않는다 · 못 뵌 것과 안 받으신 것은 따로
+      const since = talkedOn(c, leadTouch?.get(c.id))
+      const word = missWord(missesOf(c, since, 'call').n) || missWord(missesOf(c, since, 'meet').n, 'meet')
+      if (word) out.set(c.id, word)
+    }
+    return out
+  }, [clients, leadTouch])
   const salesRecontactList = useMemo(() => (leadTouch ? recontacts(clients, today, '', leadTouch) : []), [clients, today, leadTouch])
   const salesFlow = useMemo(() => {
     const flow = salesInFlow(clients)

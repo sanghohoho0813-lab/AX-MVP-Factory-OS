@@ -37,19 +37,26 @@ export interface Misses {
   day: string
 }
 
-/** 마지막으로 이야기한 뒤 못 닿은 횟수 — since 를 알면(업무 일기까지 본 마지막 연락일) 그 뒤 것만 */
-export function missesOf(record: Pick<ClientOpsRecord, 'activity'>, since = ''): Misses {
+/**
+ * 마지막으로 이야기한 뒤 못 닿은 횟수 — since 를 알면(업무 일기까지 본 마지막 이야기한 날) 그 뒤 것만.
+ * kind 를 주면 그 갈래만('뵙지 못함' 한 번을 '한 번 안 받으셨어요' 로 세지 않게).
+ */
+export function missesOf(record: Pick<ClientOpsRecord, 'activity'>, since = '', kind?: MissKind): Misses {
   const out: Misses = { n: 0, day: '' }
   for (const a of record.activity ?? []) {
     if (MISS_LINE.test(a.text)) {
       const day = localDateOf(a.at)
       if (since && day <= since) break
+      if (kind && !a.text.startsWith(kind === 'call' ? MISS_CALL_LOG : MISS_MEET_LOG)) continue
       out.n += 1
       if (day > out.day) out.day = day
     } else if (REACHED_KINDS.has(a.kind) || REACHED_TEXT.test(a.text)) break
   }
   return out
 }
+
+/** 가장 최근에 못 닿았다고 적은 줄(없으면 '') — 답을 못 받고 다시 누른 저장이 두 번 적히지 않게 */
+export const lastMissId = (record: Pick<ClientOpsRecord, 'activity'>): string => (record.activity ?? []).find((a) => MISS_LINE.test(a.text))?.id ?? ''
 
 /** 화면 한 마디 — '앞서 2번 안 받으셨어요' */
 export const missWord = (n: number, kind: MissKind = 'call'): string => (n > 0 ? `앞서 ${n}번 ${kind === 'call' ? '안 받으셨어요' : '못 만났어요'}` : '')
