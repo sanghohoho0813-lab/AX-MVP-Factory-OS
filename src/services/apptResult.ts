@@ -6,6 +6,7 @@
  *
  *  - 했어요: 들은 말 · 업체 사정 · 숫자 · 다음 약속 · 영업 단계를 저장 한 번에
  *  - 옮겼어요(날짜가 바뀜): 날짜 · 시각만 옮긴다  · 취소됐어요: 약속을 비운다(까닭 · 다시 잡을 날은 선택)
+ *  - 안 받으셨어요 · 못 만났어요(D-1027): 못 닿은 것만 적고 다시 걸 날로 — 통화했다고 · 약속을 옮겼다고 적지 않는다
  *  - 들은 말은 한 곳에만 — 계약 전 업체의 차수 미팅이면 미팅 기록(다음 미팅 준비가 읽는 곳) · 그 밖에는 내 업무 일기(나만 봄)
  *  - 저장 직전에 새로 읽어 그 약속이 그대로일 때만 저장한다(다른 기기에서 먼저 고친 약속을 덮지 않게)
  *  - 이 창의 앞 저장이 끝난 뒤에 읽고, 읽고 쓰는 사이 다른 기기가 고쳤으면 다시 읽어 다시 맞춘다(업체 기록의 editClient)
@@ -28,12 +29,15 @@ import { answerLost } from './insertOnce'
 import { createJournalEntry, deleteJournalEntry, listJournalFor, updateJournalEntry } from './journalService'
 import { analyzeTranscript, liveRoundOf, stageAfterMeeting, withMeetingNote } from './salesMeeting'
 import { canMoveStage, closingRoundOf, salesStageOf, withSalesStage } from './salesPipeline'
+import { MISS_CALL_LOG, MISS_MEET_LOG, missKindOf, missNextText, missesOf, retryDefault } from './missed'
 import { josa, quoted } from '../lib/josa'
 import { generateId } from '../storage/localStore'
 
-export type ApptOutcome = 'done' | 'moved' | 'canceled'
-export const APPT_OUTCOMES: readonly ApptOutcome[] = ['done', 'moved', 'canceled']
-export const APPT_OUTCOME_LABEL: Record<ApptOutcome, string> = { done: '했어요', moved: '옮겼어요', canceled: '취소됐어요' }
+export type ApptOutcome = 'done' | 'missed' | 'moved' | 'canceled'
+/** 고를 수 있는 것 — '못 만났어요' 는 통화 · 만남 약속에만(혼자 하는 일에는 없다) */
+export const apptOutcomes = (text: string): readonly ApptOutcome[] => (missKindOf(apptName(text)) ? ['done', 'missed', 'moved', 'canceled'] : ['done', 'moved', 'canceled'])
+export const apptOutcomeLabel = (o: ApptOutcome, text: string): string =>
+  o === 'missed' ? (missKindOf(apptName(text)) === 'meet' ? '못 만났어요' : '안 받으셨어요') : { done: '했어요', moved: '옮겼어요', canceled: '취소됐어요' }[o]
 
 /** 창이 본 약속 — 저장할 때 그대로인지 다시 본다 */
 export interface ApptRef {
@@ -121,7 +125,7 @@ export interface ApptInput {
   memo: string
   /** 실제로 한 날(했어요 — 비우면 약속한 날) */
   doneOn?: string
-  /** 다음 약속(했어요 · 취소 — 없으면 null) · 바뀐 날(옮겼어요 — 꼭) */
+  /** 다음 약속(했어요 · 취소 — 없으면 null) · 바뀐 날(옮겼어요 — 꼭) · 다시 걸 날(못 만났어요 — 글은 저절로) */
   next: { text: string; date: string } | null
   /** 들은 말에서 읽은 사정 · 숫자를 업체 정보에도 적기 */
   heard: boolean
@@ -157,6 +161,17 @@ export function withApptResult(record: ClientOpsRecord, input: ApptInput, ctx: {
     const to = next ?? { text, date }
     const rec = withActivity({ ...record, nextAction: to.text, nextActionDueDate: to.date }, 'profile', `약속 옮김 · ${name} ${day ? `${day} → ` : ''}${when}${memo ? ` · ${oneLine(memo, 80)}` : ''}`, null, ctx.at)
     return { next: rec, journal: null, done: `${quoted(name, '을/를')} ${josa(when, '으로/로')} 옮겼어요` }
+  }
+
+  // D-1027 못 닿았다 — 활동 기록 한 줄과 다시 걸 날만. 업무 일기 · 미팅 기록 · 영업 단계는 그대로(통화한 것으로 세지 않게)
+  if (input.outcome === 'missed') {
+    const kind = missKindOf(name) ?? 'call'
+    const nth = missesOf(record).n + 1
+    const to = { text: joinNextTime(missNextText(name, kind), splitNextTime(next?.text ?? '').time), date: next?.date || retryDefault(ctx.today, nth - 1) }
+    const again = `${friendlyDate(to.date)}${splitNextTime(to.text).time ? ` ${splitNextTime(to.text).time}` : ''}`
+    const what = kind === 'meet' ? `${MISS_MEET_LOG} · ${day ? `${day} ` : ''}${name}` : `${MISS_CALL_LOG} · ${name} — 안 받으심`
+    const rec = withActivity({ ...record, nextAction: to.text, nextActionDueDate: to.date }, 'profile', `${what}${nth > 1 ? ` · ${nth}번째` : ''}${memo ? ` · ${oneLine(memo, 80)}` : ''} · 다시 걸 날 ${again}`, null, ctx.at)
+    return { next: rec, journal: null, done: `${kind === 'meet' ? '못 만난' : '안 받으신'} 것으로 적었어요 · ${again}에 다시 전화` }
   }
 
   const cleared: ClientOpsRecord = { ...record, nextAction: '', nextActionDueDate: '' }

@@ -64,7 +64,7 @@ export function useClientNow(record: ClientOpsRecord | null, today: string, uplo
 }
 
 /** D-1026 이 업체의 업무 일기 — 계약 전 업체만 읽는다('다시 연락' 이 어제 통화한 곳에 뜨지 않게). 못 읽었거나 팀장 화면 보기면 null */
-export function useLeadJournal(record: ClientOpsRecord | null, workspaceId: string | null, off: boolean): readonly JournalEntry[] | null {
+export function useLeadJournal(record: ClientOpsRecord | null, workspaceId: string | null, off: boolean, /** 바뀌면 다시 읽는다(탭을 옮김 · 업체 기록 저장) — 방금 적은 통화가 바로 반영되게 */ version = ''): readonly JournalEntry[] | null {
   const id = !off && record && !record.archivedAt && contractStageOf(record.status) === 'pre' ? record.id : ''
   const [got, setGot] = useState<{ id: string; rows: JournalEntry[] } | null>(null)
   useEffect(() => {
@@ -77,7 +77,7 @@ export function useLeadJournal(record: ClientOpsRecord | null, workspaceId: stri
     return () => {
       alive = false
     }
-  }, [id, workspaceId])
+  }, [id, workspaceId, version])
   return got && got.id === id ? got.rows : null
 }
 

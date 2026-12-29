@@ -83,8 +83,9 @@ import {
 import { usePitchReplySheet } from '../components/ops/usePitchReplySheet'
 import { useApptResult } from '../components/ops/useApptResult'
 import { apptDue, minutesNow } from '../services/apptDue'
-import { isMeetingAppt } from '../services/apptKind'
+import { apptName, isMeetingAppt } from '../services/apptKind'
 import { isFirstCall, leftWords } from '../services/leftWords'
+import { missKindOf, missWord, missesOf } from '../services/missed'
 import { FromLine, SaidLine } from '../components/sales/LeftWordsLine'
 import { referIndex, referredBy } from '../services/referral'
 import { isOpenEvent, listEvents, updateEvent } from '../services/customerBridgeService'
@@ -464,6 +465,16 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
   const weekDue = useMemo(() => upcomingWithin(schedule, 6).filter((e) => !e.done && e.kind !== 'next'), [schedule])
   /** 계약 전 업체 — 약속 줄에서 '미팅 준비' 로, 나머지는 '업체 열기' 로 */
   const prospectIds = useMemo(() => new Set(clients.filter(isProspect).map((c) => c.id)), [clients])
+  /** D-1027 다시 걸 약속인 업체 → '앞서 2번 안 받으셨어요' */
+  const missedOf = useMemo(() => {
+    const out = new Map<string, string>()
+    for (const c of clients) {
+      if (!c.nextActionDueDate || !missKindOf(apptName(c.nextAction))) continue
+      const m = missesOf(c)
+      if (m.n > 0) out.set(c.id, missWord(m.n))
+    }
+    return out
+  }, [clients])
   /** D-1014 상담 신청하며 남긴 말 — 첫 통화 약속 줄 밑에(무엇을 물었는지 보고 전화하게) */
   const saidOf = useMemo(() => new Map(clients.filter((c) => isFirstCall(c.nextAction)).map((c) => [c.id, leftWords(c)])), [clients])
   /** D-1023 누구 소개로 온 분인지 — 같은 첫 통화 줄에 */
@@ -521,7 +532,8 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
   // D-118: 영업 신호 — 영업 관리 보드와 같은 규칙
   const salesRiskList = useMemo(() => salesRisks(clients, today), [clients, today])
   // D-1026 다시 연락할 곳 — 보낼 안내 · 영업 보드와 같은 함수 · 같은 업무 일기
-  const salesRecontactList = useMemo(() => recontacts(clients, today, '', leadJournal ? journalTouch(leadJournal, today) : null), [clients, today, leadJournal])
+  const leadTouch = useMemo(() => (leadJournal ? journalTouch(leadJournal, today) : null), [leadJournal, today])
+  const salesRecontactList = useMemo(() => (leadTouch ? recontacts(clients, today, '', leadTouch) : []), [clients, today, leadTouch])
   const salesFlow = useMemo(() => {
     const flow = salesInFlow(clients)
     return { count: flow.list.length, fee: flow.fee }
@@ -591,7 +603,7 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
   // D-282 맨 위 KPI — 화면이 이미 센 것만(확인할 것은 아래 '확인할 것' 칸과 같은 판정)
   // D-479 업체가 많으면 나눠 계산(다 모이기 전엔 0) — 결과는 아래 '확인할 것' 목록과 함께 쓴다
   // 아직 모으는 중이면 null — 숫자 칸에 지어낸 0 대신 '–'
-  const decisionCount = useAllDecisions(clients, today, grantNotices, usable)?.length ?? null
+  const decisionCount = useAllDecisions(clients, today, grantNotices, usable, leadTouch)?.length ?? null
   const scrollTo = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 
   /** D-239: AI 도우미에 보낼 오늘 자료 — 화면이 이미 계산한 목록 그대로 */
@@ -1128,7 +1140,11 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
                           <Link to={`/ops/clients/${e.clientId}`} className="tap t-body inline-flex items-center font-bold text-slate-900 hover:text-brand-700 hover:underline">
                             {e.clientName}
                           </Link>
-                          <span className="t-body min-w-0 flex-[1_1_8rem] break-keep text-slate-700">{e.title}</span>
+                          <span className="t-body min-w-0 flex-[1_1_8rem] break-keep text-slate-700">
+                            {e.title}
+                            {/* D-1027 앞서 몇 번 못 닿았는지 — 걸기 전에 보고 다른 시간에 건다 */}
+                            {missedOf.has(e.clientId) && <span className="t-sub block text-slate-500" data-testid="today-appt-missed">{missedOf.get(e.clientId)}</span>}
+                          </span>
                           <span className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-x-3 gap-y-1">
                             {/* D-508 오늘 · 내일 미팅 · 상담이면 — 그 업체 판정 그대로 말하기 대본(미팅 순서 · 고객에게 이렇게 말하세요) */}
                             {!customer && due !== 'now' && (e.daysLeft === 0 || e.daysLeft === 1) && MEETING_WORDS.test(e.title) && (
@@ -1230,6 +1246,7 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
             onTodo={(e) => setJournal((js) => [e, ...js])}
             linkOf={linkOf}
             onTodosRemoved={(ids) => setJournal((js) => js.filter((j) => !ids.includes(j.id)))}
+            touch={leadTouch}
           />
         </ArrangeItem>
         <ArrangeItem id="agenda" label="다가오는 마감 · 약속" span="wide">

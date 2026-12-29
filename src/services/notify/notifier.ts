@@ -69,6 +69,8 @@ export interface NotifierOptions {
 export function startNotifier(opts: NotifierOptions): () => void {
   let alive = true
   let entries: JournalEntry[] = []
+  /** 업무 일기를 읽었나 — 못 읽었으면 '다시 연락' 을 세지 않는다(어제 통화한 곳이 아침 한 장에 들어가지 않게) */
+  let journalRead = false
   let records: ClientOpsRecord[] = []
   let loaded = 0
   let loading: Promise<void> | null = null
@@ -78,7 +80,10 @@ export function startNotifier(opts: NotifierOptions): () => void {
     if (loading) return loading
     loading = (async () => {
       const [j, c] = await Promise.all([listJournal(opts.workspaceId).catch(() => null), listClients(opts.workspaceId).catch(() => null)])
-      if (j) entries = j
+      if (j) {
+        entries = j
+        journalRead = true
+      }
       if (c) records = c
       loaded = Date.now()
     })().finally(() => {
@@ -101,7 +106,7 @@ export function startNotifier(opts: NotifierOptions): () => void {
       if (notifyPermission() !== 'granted') return
       let brief: { title: string; quiet: boolean } | null = null
       try {
-        const r = briefResult(briefInputOf(today, entries, records))
+        const r = briefResult(briefInputOf(today, entries, records, records, journalRead ? entries : null))
         brief = { title: r.title, quiet: r.rows.length === 0 }
       } catch {
         brief = null
@@ -112,7 +117,7 @@ export function startNotifier(opts: NotifierOptions): () => void {
         try {
           const t = new Date(`${today}T00:00:00Z`)
           t.setUTCDate(t.getUTCDate() + 1)
-          const w = wrapResult({ ...briefInputOf(today, entries, records), did: { total: 0, finished: 0, latest: '' }, tomorrow: t.toISOString().slice(0, 10) })
+          const w = wrapResult({ ...briefInputOf(today, entries, records, records, journalRead ? entries : null), did: { total: 0, finished: 0, latest: '' }, tomorrow: t.toISOString().slice(0, 10) })
           wrap = { title: w.title, quiet: !w.title.startsWith('오늘 마무리 —') }
         } catch {
           wrap = null

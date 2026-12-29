@@ -15,6 +15,10 @@ import { NO_DECISIONS, useAllDecisionsState } from '../components/ops/useAllDeci
 import { useGrantData } from '../components/grants/useGrants'
 import { featureUsable, useEntitlements } from '../lib/entitlementsStore'
 import { listClients, saveClient } from '../services/clientOpsService'
+import { listJournal } from '../services/journalService'
+import { journalTouch } from '../services/recontact'
+import type { DecisionTouch } from '../services/decisions'
+import { useViewingPilot } from '../auth/osAccess'
 import { DECISION_BULK_KINDS, DECISION_KIND_LABEL, type DecisionKind } from '../services/decisionLabels'
 import { todayLocalDate } from '../lib/appClock'
 import type { ClientOpsRecord } from '../types/clientOps'
@@ -44,8 +48,18 @@ function DecideContent({ workspaceId, userId }: { workspaceId: string | null; us
       .finally(() => setLoaded(true))
   }, [workspaceId, showToast])
 
+  // D-1026 '다시 연락' 은 업무 일기의 통화까지 봐야 묻는다(못 읽었거나 팀장 화면을 볼 때는 묻지 않는다)
+  const lookingAt = useViewingPilot()
+  const [touch, setTouch] = useState<DecisionTouch>(null)
+  useEffect(() => {
+    let alive = true
+    if (lookingAt === null) listJournal(workspaceId).then((rows) => alive && setTouch(journalTouch(rows, today)), () => undefined)
+    return () => {
+      alive = false
+    }
+  }, [workspaceId, today, lookingAt])
   // D-479 업체가 많으면(60곳 넘게) 나눠서 모은다 — 모으는 동안 화면은 움직이고, 다 모이면 목록이 뜬다
-  const { list, pending } = useAllDecisionsState(records, today, notices, usable)
+  const { list, pending } = useAllDecisionsState(records, today, notices, usable, lookingAt === null ? touch : null)
   const all = list ?? NO_DECISIONS
   const gathering = pending && all.length === 0
   const shown = kind === 'all' ? all : all.filter((d) => d.kind === kind)

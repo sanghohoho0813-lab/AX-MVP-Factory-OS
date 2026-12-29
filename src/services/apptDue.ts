@@ -26,8 +26,8 @@ export function tidyTime(time: string): string {
 /** 업무 일기 한 줄의 표시(service_key) — 누구를 만났는지 묻는 말 · 업체 최근 기록이 보통 메모처럼 읽는다 */
 export const APPT_DONE_KEY = 'appt:done'
 
-/** 화면이 결과 창을 열라는 말 — `?appt=1`(고르지 않은 채) · done · moved · canceled(고른 채) */
-export type ApptOpen = '1' | 'done' | 'moved' | 'canceled'
+/** 화면이 결과 창을 열라는 말 — `?appt=1`(고르지 않은 채) · done · missed · moved · canceled(고른 채) */
+export type ApptOpen = '1' | 'done' | 'missed' | 'moved' | 'canceled'
 export const APPT_PARAM = 'appt'
 
 export const apptPath = (clientId: string, open: ApptOpen = '1', to?: { date?: string; time?: string }): string =>

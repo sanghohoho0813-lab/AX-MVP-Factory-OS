@@ -53,7 +53,7 @@ import { hintFor } from '../../content/sectionHints'
 import { recoRequestMessage } from '../../services/recoRequest'
 import { useGrantData } from '../grants/useGrants'
 import { featureUsable, useEntitlements } from '../../lib/entitlementsStore'
-import { buildDecisions } from '../../services/decisions'
+import { buildDecisions, type DecisionTouch } from '../../services/decisions'
 import { DecisionList, useDecisionAnswer } from './DecisionList'
 import { pendingFacts, withFactDecisions } from '../../services/customerFacts'
 import { AskVerdictPin, verdictRows } from './AskVerdictPin'
@@ -80,7 +80,10 @@ export default function ClientSmartTab({
   onCommitQuiet,
   onRequestText,
   onOffer,
+  touch = null,
 }: {
+  /** D-1026 이 업체의 업무 일기 마지막 연락 — 없으면 '다시 연락' 은 묻지 않는다 */
+  touch?: DecisionTouch
   /** D-1012 구독 계정 — 제안서 한 장(상품·제안 화면이 닫힌 계정만 준다) */
   onOffer?: () => void
   /** D-191: '받으면 더 추천' 자료 요청 문구를 띄운다(업체 상세의 문구 창) · D-313 제목 · 설명이 다른 문구(정책자금 신청 서류)는 meta 로 */
@@ -140,7 +143,7 @@ export default function ClientSmartTab({
   const feeToSet = useMemo(() => activeApplications(record).filter((a) => applyStage(a) === 'selected').map((a) => a.programName || '지원사업'), [record])
   const steps = useMemo(() => recommendNextSteps(insights, pending, shelf, applying, feeToSet), [insights, pending, shelf, applying, feeToSet])
   // D-158: 확인할 것 — 이 업체 것만(자료에서 읽은 정보는 위 '확인이 필요한 정보' 칸이 맡는다)
-  const decisions = useMemo(() => buildDecisions(record, today, notices, usable).filter((d) => d.kind !== 'fact'), [record, today, notices, ent]) // eslint-disable-line react-hooks/exhaustive-deps
+  const decisions = useMemo(() => buildDecisions(record, today, notices, usable, touch).filter((d) => d.kind !== 'fact'), [record, today, notices, ent, touch]) // eslint-disable-line react-hooks/exhaustive-deps
   const { answer, busy } = useDecisionAnswer({
     workspaceId,
     userId: userId ?? null,

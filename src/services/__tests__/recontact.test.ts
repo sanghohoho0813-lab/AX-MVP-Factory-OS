@@ -60,6 +60,26 @@ const MADE_UP = /새로 나온|달라진|일정이 있|요건|한도|보증|금�
   check('L7 업체 화면의 연락 기록 · 미팅 기록 · 제안한 날', lastContact(rec('카', { care: { lastContactAt: ago(9) } })) === ago(9) && lastContact(rec('타', { sales: { ...sales('m1done', 40), meetings: [{ id: 'm', round: 1, at: at(12), text: '메모', reaction: '', issues: [], hesitant: [], nextDocs: [] }] } })) >= ago(12))
 }
 
+/* ---- 업무 일기 읽기(D-1027 검토) ---- */
+{
+  const touch = (over: object) => journalTouch([j({ clientId: 'z', entryDate: ago(3), ...over })], T).get('z')?.last === ago(3)
+  const yes = [
+    '통화함 — 다음 주에 자료 보내 주시기로', '한솔 대표님 만나 뵙고 옴', '대표님 뵀음 · 직원 32명', '회사 다녀옴', '톡으로 안부', '카톡 드림', '견적서 보냄', '제안서 전달함', '계약서 보내 드림',
+    '2차 미팅 완료 — 다음 미팅은 1월 예정', '전화드렸더니 1월에 다시 하재', '문자 보냈음', '메일 회신 받음', '사무실 방문해서 설명드림', '상담 — 청년 채용 이야기',
+  ]
+  const no = [
+    '미팅 자료 만들기', '미팅 날짜 잡기', '통화 녹음 정리', '회의실 예약', '문자 발송 업체 비교', '방문 예정', '내일 전화드리기', '상담 준비', '전화했는데 안 받으심', '부재중', '찾아갔는데 못 만남', '연락처 정리', '가격표 정리', '전화 안 받음',
+  ]
+  const y = yes.filter((t) => !touch({ content: t }))
+  const n = no.filter((t) => touch({ content: t }))
+  check('J1 고객과 말을 주고받은 글은 연락이다', y.length === 0, y)
+  check('J2 준비 · 날짜 잡기 · 안 받으신 전화는 연락이 아니다', n.length === 0, n)
+  const doneTodo = (content: string, over: object = {}) => journalTouch([j({ clientId: 'z', entryType: 'follow_up', entryDate: ago(9), dueDate: ago(4), content, completed: true, completedAt: at(3), ...over })], T).get('z')?.last ?? ''
+  check('J3 끝낸 할 일 — 전화 · 견적 보내기는 연락 · 미팅 자료 만들기 · 회의실 예약은 아니다', doneTodo('대표님께 전화드리기') === ago(3) && doneTodo('견적서 보내기') === ago(3) && !doneTodo('미팅 자료 만들기') && !doneTodo('회의실 예약'))
+  check('J4 제안 뒤 [반응 확인] 을 끝낸 것 · 약속 [했어요] 도 연락이다', doneTodo('맞춤 진단서 전달 · 반응 확인', { serviceKey: 'pitch:follow' }) === ago(3) && doneTodo('영업 제안 반응 확인', { serviceKey: 'pitch:offer' }) === ago(3))
+  check('J5 전화 기록(통화)이라도 안 받으신 것은 연락이 아니다', !touch({ entryType: 'call', content: '전화했는데 안 받으심' }) && touch({ entryType: 'call', content: '김대표님' }))
+}
+
 /* ---- 언제 · 왜 ---- */
 {
   const why = (r: ClientOpsRecord, touch?: { last: string; open: boolean }) => recontactOf(r, T, '', touch)?.why ?? ''
@@ -67,6 +87,20 @@ const MADE_UP = /새로 나온|달라진|일정이 있|요건|한도|보증|금�
   const offered = (d: number, over: object = {}) => rec('b', { sales: sales('m2', d, { proposal: { packages: ['정책자금 준비'], status: '제안 완료', feeManwon: 300, at: ago(d) }, ...over }) })
   check('W2 제안드린 뒤 14일 — 13일은 아직', why(offered(14)) === 'offer' && why(offered(13)) === '')
   check('W2b 제안한 날과 마지막 연락한 날이 다르면 "제안드린 지" 라고 하지 않는다', (recontactOf(offered(40), T, '', { last: ago(20), open: false })?.title ?? '') === '제안 뒤 마지막 연락 20일 전')
+  const priced = offered(20)
+  const resaved = withProposal(priced, { packages: ['정책자금 준비'], status: '제안 완료', feeManwon: 250 } as never, at(1))
+  const resaved2 = withProposal(withProposal(rec('b9', { sales: sales('m1done', 40) }), { packages: ['정책자금 준비'], status: '제안 완료', feeManwon: 300 } as never, at(20)), { packages: ['정책자금 준비'], status: '제안 완료', feeManwon: 250 } as never, at(1))
+  check('W2d 금액만 고쳐 저장한 것은 새 연락이 아니다', lastContact(resaved2) === ago(20) && why(resaved2) === 'offer', [lastContact(resaved2), lastContact(resaved)])
+  const moved = withProposal(resaved2, { packages: ['정책자금 준비'], status: '견적 전달', feeManwon: 250 } as never, at(0))
+  check('W2e 상태가 바뀐 저장(견적 전달)은 그날로', lastContact(moved) === ago(0), lastContact(moved))
+  const draft = withProposal(rec('b3', { sales: sales('m1done', 40) }), { packages: ['x'], status: '제안서 작성', feeManwon: 300 } as never, at(2))
+  check('W2f 초안 저장은 연락이 아니다', lastContact(draft) === ago(40) && why(draft) === 'talk', lastContact(draft))
+  const docs = rec('b4', { sales: sales('m1done', 40), docRequests: [{ id: 'q', title: '서류 요청', items: [{ label: '재무제표', where: '', doneAt: ago(4) }], sentAt: ago(50), sentAtIso: at(50), closedAt: ago(4) }] })
+  check('W2g 부탁한 서류를 보내 주신 날도 연락', lastContact(docs) === ago(4) && why(docs) === '', lastContact(docs))
+  check('W2h 등록하며 같이 넣은 서류는 연락이 아니다', (() => {
+    const up = (n: number) => ({ id: 'u', at: at(n), files: 1, placed: [{ docKey: 'financials', label: '재무제표', fileName: 'a.pdf' }], entered: [], refreshed: [], asked: [], modules: [], other: 0 })
+    return lastContact(rec('b5', { createdAt: at(70), docUploads: [up(70)] })) === '' && lastContact(rec('b5', { createdAt: at(70), docUploads: [up(5)] })) === ago(5)
+  })())
   check('W2c 작성만 한 제안은 제안이 아니다', why(rec('b2', { sales: sales('m1done', 20, { proposal: { packages: ['x'], status: '제안서 작성', feeManwon: 300, at: ago(20) } }) })) === '')
   check('W3 보류 30일 · 이탈 90일 · 연락 기록 없음 60일', why(rec('c', { sales: sales('hold', 30) })) === 'hold' && why(rec('c', { sales: sales('lost', 89) })) === '' && why(rec('c', { sales: sales('lost', 90) })) === 'lost' && why(rec('c', { createdAt: at(60), sales: sales('lead', 60) })) === 'never' && why(rec('c', { createdAt: at(59), sales: sales('lead', 59) })) === '')
   check('W4 다음 약속이 앞날이면 · 할 일이 잡혀 있으면 · 서류를 기다리면 올리지 않는다',
@@ -78,6 +112,16 @@ const MADE_UP = /새로 나온|달라진|일정이 있|요건|한도|보증|금�
   const plan = (d: number, over: object = {}) => rec('g', { sales: sales('hold', 31), nextAction: '다시 연락드리기', nextActionDueDate: ago(d), ...over })
   check('W7 다시 연락하기로 한 날 — 그날부터 2주 · 그 뒤엔 조용한 날로 센다', why(plan(0)) === 'planned' && why(plan(14)) === 'planned' && why(plan(15)) === 'hold' && why(plan(-1)) === '')
   check('W7b 그날 뒤로 보냈거나 넘겼으면 다시 묻지 않는다', why(plan(3, { notices: { [`again:${ago(1)}`]: ago(1) } })) === '' && why(withAgainSkipped(plan(3), at(0))) === '')
+  check('W7c 그날 이미 통화했거나 · 새로 할 일을 잡아 두었으면 끝난 것', why(plan(3), { last: ago(1), open: false }) === '' && why(plan(3), { last: '', open: true }) === '' && why(plan(3), { last: ago(8), open: false }) === 'planned')
+  check('W7d "연락 주기로" 는 고객이 할 일 — 다시 연락하기로 한 날이 아니다', why(plan(3, { sales: sales('hold', 10), nextAction: '다시 연락 주기로 함' })) !== 'planned')
+  const closed = (() => {
+    const p = plan(0)
+    const n = againNoticeNow(p, T, '', [])
+    if (!n) return null
+    const sent = withNoticeSent(p, n, T, at(0))
+    return { sent: sent.record, back: sent.undo(sent.record), kept: sent.undo({ ...sent.record, nextAction: '1차 미팅', nextActionDueDate: ago(-3) }) }
+  })()
+  check("W7e [보냈어요] → 그 '다시 연락' 약속은 끝(또 묻지 않게) · 되돌리면 다시 · 그 사이 새 약속은 덮지 않는다", closed?.sent.nextAction === '' && closed.sent.nextActionDueDate === '' && closed.back.nextAction === '다시 연락드리기' && closed.kept.nextAction === '1차 미팅', closed)
   check('W8 계약한 업체 · 보관한 업체 · 끝난 업체는 없음', ['active', 'done'].every((s) => why(rec('h', { status: s, sales: sales('m1done', 60) })) === '') && why(rec('h', { sales: sales('m1done', 60), archivedAt: at(1) })) === '')
   const base = rec('i', { sales: sales('m1done', 100) })
   check('W9 보낸 뒤 30일 조용 · 답 없이 두 번이면 멈춤 · 그 뒤 만나면 처음부터',
@@ -97,6 +141,11 @@ const MADE_UP = /새로 나온|달라진|일정이 있|요건|한도|보증|금�
   check('H1 첫 인사를 못 보낸 채 2주 — 그 전엔 첫 인사 안내가 맡고 · 그 뒤엔 늦은 첫 연락', !recontactOf(lead(14), T) && recontactOf(lead(15), T)?.why === 'late' && /연락이 늦었습니다/.test(recontactOf(lead(15), T)?.text ?? ''))
   const greeted = (n: number, g: number) => lead(n, { notices: { [`hello:${ago(n)}`]: ago(g) } })
   check('H2 첫 인사를 보냈는데 답이 없음 — 7일 뒤 · 남긴 말의 주제로', !recontactOf(greeted(9, 6), T) && recontactOf(greeted(9, 7), T)?.why === 'hello' && (recontactOf(greeted(9, 7), T)?.text ?? '').includes('고용지원금 이야기로 상담 신청해 주신 일로'), recontactOf(greeted(9, 7), T)?.text)
+  const site = (n: number, over: object = {}) => rec('ks', { createdAt: at(n), sales: { ...sales('lead', n), source: '홈페이지 상담신청' }, ...over })
+  check('H2b 홈페이지로 신청한 분도 "처음 인사" 가 아니라 늦은 첫 연락', recontactOf(site(61), T)?.why === 'late' && recontactOf(rec('kt', { createdAt: at(61), sales: { ...sales('lead', 61), source: '지인 소개' } }), T)?.why === 'never')
+  check('H2c 어제 신청한 분에게 "연락이 늦었습니다" 라고 하지 않는다', !(recontactNow(lead(1), T)?.text ?? '늦었').includes('늦었') && (recontactNow(lead(1), T)?.text ?? '').includes('상담 신청해 주셔서 감사합니다'), recontactNow(lead(1), T)?.text)
+  const second = recontactOf(lead(50, { notices: { [`again:${ago(31)}`]: ago(31) } }), T)
+  check('H2d 늦은 첫 연락을 이미 보냈으면 두 번째 글 — "아직 연락 전 · 늦었습니다" 0 · 다시가 두 번 0', second?.title === '첫 연락 보낸 지 31일 · 답 없음' && !second.text.includes('늦었') && (second.text.match(/다시/g) ?? []).length <= 2 && !second.text.includes('일로 다시 연락드립니다. 한 번 더'), second)
   check('H3 첫 인사 안내와 같은 날 두 줄이 되지 않는다', outboundNotices([lead(3)], T, '', [lead(3)], []).map((n) => n.kind).join() === 'hello' && outboundNotices([lead(15)], T, '', [lead(15)], []).map((n) => n.kind).join() === 'again', outboundNotices([lead(15)], T, '', [lead(15)], []).map((n) => n.kind))
 }
 
@@ -105,10 +154,16 @@ const MADE_UP = /새로 나온|달라진|일정이 있|요건|한도|보증|금�
   const said = withScenarioAnswer(rec('m', { sales: sales('m1done', 40, { interests: ['연구소', '정책자금'] }) }), 'hireYouth', 'yes', at(40))
   const whys = ['planned', 'late', 'offer', 'hello', 'talk', 'hold', 'lost', 'never'] as const
   const withOffer = { ...said, sales: { ...said.sales!, proposal: { packages: ['고용지원금 챙기기', '연구소 설립', '벤처인증'], status: '견적 전달', feeManwon: 300, terms: '비싸다고 함', at: ago(20) } } } as ClientOpsRecord
-  const all = whys.flatMap((w) => [0, 1].map((n) => againText(w, withOffer, '한결컨설팅 이준', n)))
-  check('X1 여덟 가지 글 모두 — 확인 안 한 말 · 금액 · 관심사로 넘겨짚는 말 · 메모 0', all.every((t) => !MADE_UP.test(t.replace(/고용지원금 챙기기 · 연구소 설립/g, '')) && !t.includes('비싸') && !t.includes('300만')), all.find((t) => MADE_UP.test(t)))
+  const all = whys.flatMap((w) => [0, 1].map((n) => againText(w, withOffer, '한결컨설팅 이준', { last: ago(20), days: 20, tries: n })))
+  check('X1 여덟 가지 글 모두 — 확인 안 한 말 · 금액 · 관심사로 넘겨짚는 말 · 메모 0', all.every((t) => !MADE_UP.test(t) && !t.includes('비싸') && !t.includes('300만')), all.find((t) => MADE_UP.test(t)))
   check('X2 부르는 말 · 보내는 사람 · 거절하기 쉬운 끝말', all.every((t) => /^안녕하세요, 김대표님\. 한결컨설팅 이준입니다\.\n/.test(t) && t.includes('언제쯤 다시 연락드리면 좋을지만 알려 주세요')), all[0])
-  check('X3 제안은 이름 둘까지 · 두 번째는 "한 번 더"', all[4].includes('지난번에 말씀드린 고용지원금 챙기기 · 연구소 설립 등 제안은') && all[5].includes('한 번 더 연락드립니다.'), all[4])
+check('X3 제안 상품 이름은 고객 글에 쓰지 않는다(남이 볼 수 있다) · 두 번째는 "한 번 더"', all[4].includes('지난번에 말씀드린 제안은 살펴보셨는지') && all[5].includes('한 번 더 연락드립니다.') && all.every((t) => !/고용지원금 챙기기|연구소 설립|벤처인증/.test(t)), all[4])
+  const secret = rec('x9', { sales: sales('m2', 20, { proposal: { packages: ['가지급금 리스크 정리', '정관 정비 300만원'], status: '견적 전달', feeManwon: 300, at: ago(20) } }) })
+  check('X3b "가지급금 …" 같은 이름은 글에 없고 화면 줄에만', !/가지급금|정관|300/.test(recontactOf(secret, T)?.text ?? '가지급금') && (recontactOf(secret, T)?.title ?? '').startsWith('가지급금 리스크 정리 외 1 제안 뒤 20일'), recontactOf(secret, T))
+  const deal = rec('x8', { sales: sales('m2', 20, { proposal: { packages: ['연구소'], status: '조건 조율', feeManwon: 300, at: ago(20) } }) })
+  check('X3c 조건을 이야기하던 건은 "제안 살펴보셨는지" 가 아니다', (recontactOf(deal, T)?.text ?? '').includes('지난번에 말씀 나눈 건은 어떻게 생각하고 계신지'))
+  const planned = (o: { last: string }) => againText('planned', rec('x7'), '', { last: o.last, days: 0, tries: 0 })
+  check('X3d 다시 연락하기로 한 날 — 약속했다고 쓰지 않는다 · 연락한 적 없으면 첫 인사 말', !/하기로 해서/.test(planned({ last: ago(9) }) + planned({ last: '' })) && planned({ last: '' }).includes('한번 인사드리고') && !planned({ last: '' }).includes('다시 인사'))
   check('X4 글에 두 칸 띄움 · 빈 이름 0', all.every((t) => !/ {2}|undefined|null|\(\)/.test(t)))
   const loan = withScenarioAnswer(rec('n', { sales: sales('m1done', 40, { concern: '가지급금 정리하고 싶어 함' }) }), 'loan', 'yes', at(40))
   check('X5 내가 적은 고민(가지급금)은 고객 글에 없다', !(recontactOf(loan, T)?.text ?? '가지급금').includes('가지급금') && recontactOf(loan, T)?.said === '가지급금')
@@ -162,11 +217,18 @@ const MADE_UP = /새로 나온|달라진|일정이 있|요건|한도|보증|금�
   const leadAsk = (planCommand('연락 끊긴 잠재고객 누구야', { clients: [r], today: T } as never) as { ask: never }).ask
   const card = runListAsk(leadAsk, [r, rec('어제통화', { sales: sales('m1done', 60) }), rec('계약', { status: 'active', sales: sales('m1done', 60) })], T, () => true, [j({ clientId: '어제통화', entryType: 'call', entryDate: ago(1), content: '통화' })])
   check('S4c 답 = 영업 보드와 같은 목록(어제 통화한 곳 · 계약 고객 빠짐) · 영업 보드 · 보낼 안내로 가는 단추', card.rows.length === 1 && JSON.stringify(card.rows).includes('한솔테크') && card.links.map((l) => l.path).join() === '/sales/board,/?notices=1', [card.title, card.rows, card.links])
-  const q = (days: number, stage: string) => buildDecisions(rec('v', { createdAt: at(days + 5), sales: sales(stage, days) }), T, []).find((d) => d.kind === 'followup')
+  const q = (days: number, stage: string) => buildDecisions(rec('v', { createdAt: at(days + 5), sales: sales(stage, days) }), T, [], undefined, new Map()).find((d) => d.kind === 'followup')
   check('S5 확인할 것 — 보낼 안내가 맡는 곳은 묻지 않고(40일) · 반년 넘은 곳 · 이탈 · 연락한 적 없는 곳만', !q(40, 'm1done') && !!q(200, 'm1done') && !!q(100, 'lost') && !!q(70, 'lead'))
   check('S6 확인할 것의 글도 같은 글(확인 안 한 말 0)', [q(200, 'm1done'), q(100, 'lost'), q(70, 'lead')].every((d) => d?.effect.type === 'copy' && !MADE_UP.test(d.effect.text)))
+  check('S6b 업무 일기를 못 봤으면 묻지 않는다 · 어제 통화를 적었으면 묻지 않는다', (() => {
+    const v = rec('v', { createdAt: at(75), sales: sales('lead', 70) })
+    const ask1 = buildDecisions(v, T, []).some((d) => d.kind === 'followup')
+    const ask2 = buildDecisions(v, T, [], undefined, new Map([['v', { last: ago(1), open: false }]])).some((d) => d.kind === 'followup')
+    return !ask1 && !ask2
+  })())
+  check('S6c 업무 일기를 못 읽었으면 목록 대신 "지금은 알 수 없어요"', runListAsk(leadAsk, [r], T, () => true, null).title.includes('지금은 알 수 없어요'))
   const p = withProposal(rec('w', { sales: sales('m1done', 40) }), { packages: ['연구소 설립'], status: '제안 완료', feeManwon: 300 } as never, at(16))
-  check('S7 상품 · 제안에서 저장한 제안 → 16일 뒤', recontactOf(p, T)?.why === 'offer' && recontactOf(p, T)?.days === 16 && (recontactOf(p, T)?.text ?? '').includes('연구소 설립 제안은 살펴보셨는지'), recontactOf(p, T))
+  check('S7 상품 · 제안에서 저장한 제안 → 16일 뒤', recontactOf(p, T)?.why === 'offer' && recontactOf(p, T)?.days === 16 && (recontactOf(p, T)?.text ?? '').includes('제안은 살펴보셨는지') && recontactOf(p, T)?.title === '연구소 설립 제안 뒤 16일 · 연락 없음', recontactOf(p, T))
 }
 
 console.log(`다시 연락: ${pass} 통과 · ${fail} 실패`)

@@ -416,7 +416,9 @@ export function runListAsk(ask: ListAsk, records: readonly ClientOpsRecord[], to
   if (ask.key === 'docq') return docQueryResult(ask, live, today)
   if (ask.key === 'cert') return certResult(ask, live, today)
   if (ask.key === 'care' && ask.care === 'again') {
-    const items = recontacts([...live], today, '', journal ? journalTouch(journal, today) : null)
+    // 업무 일기(어제 통화 · 잡아 둔 할 일)를 못 봤으면 목록을 지어내지 않는다
+    if (!journal) return { kind: 'client-list', ok: false, title: '업무 일기를 읽지 못해 지금은 알 수 없어요 — 잠시 뒤 다시 물어봐 주세요', heard: [ask.heard], rows: [], links: [board], aiText: '' }
+    const items = recontacts([...live], today, '', journalTouch(journal, today))
     const rows = items.map((x, n) => ({ name: x.record.companyName, value: `${SALES_STAGE_LABEL[salesStageOf(x.record)]} · ${x.title}`, rank: -n }))
     const res = listResult(ask, rows, '다시 연락할', board, '', '지금 다시 연락할 잠재고객이 없어요 — 상담 · 제안 뒤 조용해지면 보여요', '잠재고객')
     return { ...res, links: [...res.links, { label: '보낼 안내 판 열기', path: '/?notices=1' }], notes: [...(res.notes ?? []).filter((n) => !/같은 기준/.test(n)), "영업 보드 '다시 연락할 곳' 과 같은 목록이에요 — 다음 약속을 잡아 둔 곳 · 얼마 전 연락한 곳은 뺐어요"] }

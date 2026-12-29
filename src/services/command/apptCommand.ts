@@ -5,11 +5,15 @@
  *  - 맞는 할 일이 있으면 예전처럼 그 할 일이 먼저다(useTodoEdit) — 없을 때만 약속으로.
  *  - 했다는 말은 날짜가 된 약속만(앞날의 약속을 '했어요' 로 열지 않는다) · 통화했다는 말로 방문 약속을 닫지 않는다.
  *  - 하지 말라는 말 · 안 했다는 말 · 묻는 말은 받지 않는다.
+ *  - D-1027 못 닿았다는 말('전화했는데 안 받으셔 · 방문했다가 못 만났어')은 '안 받으셨어요 · 못 만났어요' 를 고른 창으로 — 약속을 닫지 않는다.
  *  - 이름을 안 말했으면 오늘 약속이 하나뿐이고 · 다른 사람 이야기가 섞이지 않았고('세무사 만났어') · 그 시각이 지났을 때만.
  */
 import { findClients, type NamedClient } from '../homeAsk/homeAsk'
 import { apptDue, apptPath, type ApptOpen } from '../apptDue'
-import { isCallAppt, isMeetingAppt } from '../apptKind'
+import { apptName, isCallAppt, isMeetingAppt } from '../apptKind'
+import { missKindOf, workdayFrom } from '../missed'
+import { dateOfTalk } from '../homeAsk/homeTalk'
+import type { TodoCommandItem } from '../homeAsk/todoCommand'
 import { isFirstCall } from '../leftWords'
 import { askish, negated } from './spoken'
 import { pastDateOf } from './writeCommand'
@@ -159,7 +163,7 @@ export function apptSaid(
   const cancel = !moved && quiet && CANCELED.test(t)
   const result = !moved && !cancel && quiet && RESULT.test(t)
   if (!moved && !cancel && !result && (ASKING.test(t) || askish(t))) return null
-  // '방문했다가 못 만났어' — 다녀왔지만 만나지 못했다: 창만 연다(무엇으로 적을지는 사람이)
+  // '방문했다가 못 만났어 · 전화했는데 안 받아' — 닿지 못했다(D-1027 못 만난 것으로 고른 창 — 저장은 사람이)
   const missed = !moved && !cancel && !result && notMet(t) && new RegExp(`(?:${NOUN})`).test(t)
   let open: ApptOpen | null = moved ? 'moved' : cancel ? 'canceled' : result || missed ? '1' : !negated(t) && (DID.test(t) || WENT.test(t) || CONTACTED.test(t)) ? 'done' : null
   if (!open) return null
@@ -180,12 +184,41 @@ export function apptSaid(
   }
   const { c } = w
   const date = c.nextActionDueDate ?? ''
+  // 말한 것과 적어 둔 약속이 같은 갈래일 때만 골라 준다(방문 약속인데 '전화했는데 안 받아' 면 창만)
+  const again = missed && open === '1' && apptFits(t, appt) && missKindOf(apptName(appt)) ? retryDate(t, today) : null
+  if (again !== null) open = 'missed'
   if (!w.named && open !== 'moved' && !plainOnly(t)) return null
-  if ((open === 'done' || open === '1') && !(date !== '' && date <= today)) return null
+  if ((open === 'done' || open === '1' || open === 'missed') && !(date !== '' && date <= today)) return null
   if (!w.named && open === 'done' && !apptDue(date, c.nextAction ?? '', today, nowMin)) return null
   // 옮기라는 말은 무엇을 옮길지(방문 · 미팅 …) 말했을 때만 — '○○ 목요일로 옮겨 줘' 만으로 약속을 짚지 않는다
   if (open === 'moved' && !new RegExp(NOUN).test(t)) return null
-  return { clientId: c.id, open, path: apptPath(c.id, open, moved), name: c.companyName }
+  return { clientId: c.id, open, path: apptPath(c.id, open, open === 'missed' && again ? { date: again } : moved), name: c.companyName }
+}
+
+/** '전화했는데 안 받아 내일 다시 걸게' 의 '내일' — 못 닿았다는 말 뒤에 나온 앞날만(앞의 '오늘 · 어제' 는 건 날이다) */
+function retryDate(t: string, today: string): string {
+  const tail = /(?:안|못)\s*(?:받|만나|만났|계시|계셔|계셨|뵀|뵈|봤|됐|돼|되)\S*\s+(.+)$/.exec(t)?.[1] ?? ''
+  const d = tail ? dateOfTalk(tail, today) : ''
+  return d && d > today ? d : ''
+}
+
+/**
+ * D-1027 적어 둔 약속 없이 건 전화를 안 받으셨다('우일산업 전화했는데 안 받아') → 다시 걸 할 일 한 줄(판에서 한 번 누르게).
+ * 예전에는 AI 로 넘어가 아무것도 남지 않았다. 업체를 짚은 말만 · 세무사 · 은행 이야기는 아니다.
+ */
+export function missedCallTodo(text: string, clients: readonly ApptClient[], aliases: Readonly<Record<string, string>> = {}, today = ''): TodoCommandItem | null {
+  const t = String(text ?? '').replace(/\s+/g, ' ').trim()
+  if (t.length < 6 || t.length > 60 || !today || ASKING.test(t) || askish(t) || SIDE.test(t) || ELSEWHERE.test(t)) return null
+  if (!/통화|전화/.test(t) || !notMet(t)) return null
+  const ids = findClients(t, clients, aliases)
+  const c = ids.length === 1 ? clients.find((x) => x.id === ids[0]) : null
+  if (!c || c.archivedAt) return null
+  return { content: `${c.companyName} 다시 전화하기`, date: retryDate(t, today) || workdayFrom(addDay(today)), daily: false, kind: 'work', clientId: c.id }
+}
+function addDay(day: string): string {
+  const d = new Date(`${day}T00:00:00Z`)
+  d.setUTCDate(d.getUTCDate() + 1)
+  return d.toISOString().slice(0, 10)
 }
 
 /**

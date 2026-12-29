@@ -75,7 +75,8 @@ import {
   type SalesStage,
 } from '../../types/clientOps'
 import { josa } from '../../lib/josa'
-import { useIsPilot } from '../../auth/osAccess'
+import { useIsPilot, useViewingPilot } from '../../auth/osAccess'
+import { useSenderLine } from '../../components/layout/useCurrentUser'
 import { useCustomerAudience } from '../../config/customerAudience'
 import { isCustomerClosedSalesPath } from '../../config/salesTabs'
 import { CLIENT_TYPE_LABEL, clientTypeOf, rememberClientTypeView, type ClientType } from '../../services/clientType'
@@ -390,24 +391,21 @@ function BoardContent({ workspaceId }: { workspaceId: string | null }) {
   }, [all, records, today])
 
   const risks = useMemo(() => salesRisks(records, today), [records, today])
-  // D-1026 다시 연락할 곳 — 업무 일기(통화 · 잡아 둔 할 일)까지 본다. 읽는 동안은 그리지 않고, 못 읽었으면 업체 기록만으로
+  // D-1026 다시 연락할 곳 — 업무 일기(통화 · 잡아 둔 할 일)까지 봐야 안다. 읽는 동안 · 못 읽었을 때 · 팀장 화면 보기(그 일기는 내게 안 보인다)에는 그리지 않는다
+  const lookingAt = useViewingPilot()
+  const senderLine = useSenderLine()
   const [leadJournal, setLeadJournal] = useState<JournalEntry[] | null>(null)
-  const [journalRead, setJournalRead] = useState(false)
   useEffect(() => {
     let alive = true
     listJournal(workspaceId).then(
-      (rows) => {
-        if (!alive) return
-        setLeadJournal(rows)
-        setJournalRead(true)
-      },
-      () => alive && setJournalRead(true),
+      (rows) => alive && setLeadJournal(rows),
+      () => undefined,
     )
     return () => {
       alive = false
     }
   }, [workspaceId])
-  const recontacts = useMemo(() => (journalRead ? recontactsOf(records, today, '', leadJournal ? journalTouch(leadJournal, today) : null) : []), [records, today, leadJournal, journalRead])
+  const recontacts = useMemo(() => (leadJournal && lookingAt === null ? recontactsOf(records, today, senderLine, journalTouch(leadJournal, today)) : []), [records, today, leadJournal, lookingAt, senderLine])
   const assistBuild = useCallback(() => salesBundle(records, today, risks), [records, today, risks])
   // UIX-1(D-548) AI 도우미는 머리 단추 하나(일정 · 고객 관리와 같게) — 꾸미기에서 'AI 도우미'(sales-board:assist)를 숨기면 단추도 숨는다
   const salesLayout = usePageLayout('sales-board')
@@ -755,7 +753,7 @@ function BoardContent({ workspaceId }: { workspaceId: string | null }) {
             )}
             {recontacts.length > 0 && (
               <Disclosure title="다시 연락할 곳" hint={`${recontacts.length}곳 · 상담 · 제안 뒤 조용한 곳`} badge={<Badge>{recontacts.length}</Badge>}>
-                <AgainList items={recontacts} today={today} workspaceId={workspaceId} journal={leadJournal} onOpen={open} onSaved={(r) => setRecords((rs) => rs.map((x) => (x.id === r.id ? r : x)))} />
+                <AgainList items={recontacts} today={today} workspaceId={workspaceId} onOpen={open} onSaved={(r) => setRecords((rs) => rs.map((x) => (x.id === r.id ? r : x)))} />
               </Disclosure>
             )}
           </div>

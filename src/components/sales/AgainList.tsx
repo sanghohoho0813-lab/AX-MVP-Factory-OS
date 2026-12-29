@@ -5,15 +5,12 @@
 import { useContext, useState } from 'react'
 import { Check, Copy } from 'lucide-react'
 import type { ClientOpsRecord } from '../../types/clientOps'
-import type { JournalEntry } from '../../types/bridge'
 import type { Recontact } from '../../services/recontact'
-import { againNoticeNow } from '../../services/outbound'
+import { againNotice } from '../../services/outbound'
 import { markNoticeSent, skipAgain } from '../../services/noticeSend'
 import { errorText } from '../../lib/errorText'
 import { copyText } from '../consulting/studioParts'
 import { AuthContext } from '../../auth/authContext'
-import { useViewingPilot } from '../../auth/osAccess'
-import { useSenderLine } from '../layout/useCurrentUser'
 import { useToast } from '../ui/toastContext'
 import { SaidLine } from './LeftWordsLine'
 
@@ -23,21 +20,17 @@ export function AgainList({
   items,
   today,
   workspaceId,
-  journal,
   onOpen,
   onSaved,
 }: {
   items: readonly Recontact[]
   today: string
   workspaceId: string | null
-  journal: readonly JournalEntry[] | null
   onOpen: (r: ClientOpsRecord) => void
   onSaved: (r: ClientOpsRecord) => void
 }) {
   const { showToast } = useToast()
   const auth = useContext(AuthContext)
-  const viewing = useViewingPilot() !== null
-  const sender = useSenderLine()
   const [all, setAll] = useState(false)
   const [busy, setBusy] = useState('')
   const [copied, setCopied] = useState('')
@@ -61,8 +54,8 @@ export function AgainList({
       <ul className="flex flex-col divide-y divide-slate-100" data-testid="again-list">
         {items.slice(0, all ? undefined : SHOW).map((x) => {
           const r = x.record
-          const notice = againNoticeNow(r, today, sender, journal)
-          if (!notice) return null
+          // 이미 계산한 줄 그대로 — 줄마다 업무 일기를 다시 읽지 않는다
+          const notice = againNotice(x, today)
           return (
             <li key={r.id} className="flex flex-col gap-1 py-2" data-testid="again-row" data-client={r.id} data-why={x.why}>
               <span className="flex flex-wrap items-baseline gap-x-2">
@@ -87,28 +80,24 @@ export function AgainList({
                   {copied === r.id ? <Check aria-hidden="true" className="size-4" /> : <Copy aria-hidden="true" className="size-4" />}
                   연락 문구
                 </button>
-                {!viewing && (
-                  <>
-                    <button
-                      type="button"
-                      disabled={busy === r.id}
-                      onClick={() => void run(r.id, () => markNoticeSent(notice, { workspaceId, logOwner: auth?.session?.user.id ?? 'local', today, known: [r] }), `${r.companyName} — 보낸 것으로 적었어요`)}
-                      className="tap t-sub font-semibold text-brand-700 hover:underline"
-                      data-testid="again-sent"
-                    >
-                      {busy === r.id ? '적는 중…' : '보냈어요'}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busy === r.id}
-                      onClick={() => void run(r.id, () => skipAgain(r.id, workspaceId), `${r.companyName} — 이번엔 넘겼어요 · 한 달 뒤에 다시 보여요`)}
-                      className="tap t-sub font-semibold text-slate-600 hover:underline"
-                      data-testid="again-skip"
-                    >
-                      이번엔 넘기기
-                    </button>
-                  </>
-                )}
+                <button
+                  type="button"
+                  disabled={busy === r.id}
+                  onClick={() => void run(r.id, () => markNoticeSent(notice, { workspaceId, logOwner: auth?.session?.user.id ?? 'local', today, known: [r] }), `${r.companyName} — 보낸 것으로 적었어요`)}
+                  className="tap t-sub font-semibold text-brand-700 hover:underline"
+                  data-testid="again-sent"
+                >
+                  {busy === r.id ? '적는 중…' : '보냈어요'}
+                </button>
+                <button
+                  type="button"
+                  disabled={busy === r.id}
+                  onClick={() => void run(r.id, () => skipAgain(r.id, workspaceId), `${r.companyName} — 이번엔 넘겼어요 · 한 달 뒤에 다시 보여요`)}
+                  className="tap t-sub font-semibold text-slate-600 hover:underline"
+                  data-testid="again-skip"
+                >
+                  이번엔 넘기기
+                </button>
               </span>
             </li>
           )

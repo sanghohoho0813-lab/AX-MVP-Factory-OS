@@ -149,6 +149,8 @@ export function AssistantPage() {
   // D-771 말로 수금 확인 뒤 — 저장된 업체 판을 이 화면 목록에도(다음 물음 · 되돌리기가 최신 판을 보게)
   useClientSaveNews(setClients)
   const [journal, setJournal] = useState<JournalEntry[]>([])
+  /** 업무 일기를 읽었나 — 못 읽었으면 '다시 연락' 을 세지 않는다 */
+  const [journalRead, setJournalRead] = useState(false)
   const [loaded, setLoaded] = useState(false)
   const [loadError, setLoadError] = useState('')
   const [text, setText] = useState('')
@@ -264,6 +266,7 @@ export function AssistantPage() {
       if (m.status === 'fulfilled') setMemories(m.value)
       if (cl.status === 'fulfilled') setClients(cl.value)
       if (j.status === 'fulfilled') setJournal(j.value)
+      setJournalRead(j.status === 'fulfilled')
       setLoadError(c.status === 'rejected' || m.status === 'rejected' ? '지난 대화 · 기억을 못 읽었어요 — 새로 고쳐 주세요.' : '')
       setLoaded(true)
     })
@@ -925,7 +928,7 @@ export function AssistantPage() {
     setBusyOf(conv.id, () => ({ convId: conv.id, startedAt: Date.now(), sent: null, abort }))
     const ask = question || '첨부한 글을 정리해 줘'
     /** 모듈을 돌릴 때 넘기는 것 — 말로 시킨 것 · AI 가 알아들은 시킬 말(D-897)이 같은 값으로 */
-    const cmdOpts = () => ({ workspaceId: ws, today, clients, records: clients, usable: (k: string) => featureUsable(ent, k), loadMoney, loadGrants: () => loadGrantNotices(ws), loadUploads: () => loadUploadWaiting(ws), sender: senderLine, loadJournal: async () => journal, loadMemories: async () => memories, source: 'assistant' as const, blind: viewing, path: `/assistant?c=${conv.id}`, seenIf: () => mountedRef.current && activeIdRef.current === conv.id && document.visibilityState === 'visible' })
+    const cmdOpts = () => ({ workspaceId: ws, today, clients, records: clients, usable: (k: string) => featureUsable(ent, k), loadMoney, loadGrants: () => loadGrantNotices(ws), loadUploads: () => loadUploadWaiting(ws), sender: senderLine, loadJournal: async () => (journalRead ? journal : listJournal(ws)), loadMemories: async () => memories, source: 'assistant' as const, blind: viewing, path: `/assistant?c=${conv.id}`, seenIf: () => mountedRef.current && activeIdRef.current === conv.id && document.visibilityState === 'visible' })
     // 모듈 결과 — 대화에 '도우미' 결과 한 장으로 먼저(AI 를 못 써도 답이 비지 않게)
     let moduleResult: CommandResult | null = null
     if (runnable(plan)) {
@@ -955,6 +958,7 @@ export function AssistantPage() {
         memories: memRef.current,
         clients,
         journal,
+        journalRead,
         clientId: conv.clientId,
         today,
         activities,
@@ -1441,7 +1445,7 @@ export function AssistantPage() {
   const empty = active.messages.length === 0 && !busy
   // D-716 빈 화면 '오늘 먼저' — 묻기 전에 먼저 꺼내 주는 한 줄(규칙)
   // D-727 오늘 [보낼 안내] 판과 같은 목록의 수 — '오늘 먼저' 한 줄에 같이(누르면 보낼 안내 목록도 같이 보냄)
-  const noticeCount = useMemo(() => (empty ? outboundNotices(clients, today, '', clients, journal).length : 0), [empty, clients, journal, today])
+  const noticeCount = useMemo(() => (empty ? outboundNotices(clients, today, '', clients, journalRead ? journal : null).length : 0), [empty, clients, journal, journalRead, today])
   // D-915 맡긴 일(D-909) — 다 된 것 · 남은 것 수(그 화면 값 그대로 — goalsOf)
   const goalCount = useMemo(() => {
     if (!empty) return undefined

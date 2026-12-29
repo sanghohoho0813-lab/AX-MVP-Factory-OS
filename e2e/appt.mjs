@@ -1,5 +1,5 @@
 /**
- * qa:appt — D-1007 약속 결과 남기기(연습 모드 · 견본 자료 · AI 0 · 외부 발송 0).
+ * qa:appt — D-1007 · D-1027 약속 결과 남기기(연습 모드 · 견본 자료 · AI 0 · 외부 발송 0).
  *
  *   지난 '다음 약속' 을 그 줄에서 한 번에 닫는다 — 오늘 · 업체 화면 · 일정 · 확인할 것 · 말 한 마디가 모두 같은 창 · 같은 저장.
  *   A 오늘(기존 고객 방문): 고르기 전엔 저장 못 함 → 했어요 + 들은 말 → 직원 수 · 청년 채용 · 다음 방문을 읽음 → 저장 두 번 눌러도 한 줄 → [되돌리기] 로 전부 그대로
@@ -570,9 +570,110 @@ async function heardFlow() {
   await t.ctx.close()
 }
 
+/* U · D-1027 전화를 안 받으셨을 때 — 예전에는 적을 곳이 없어 'n일 지남' 으로 쌓이거나 '옮겼어요' 로 적혔다 */
+async function missedFlow() {
+  const t = await open({ w: 390, h: 844, touch: true })
+  const { page, go, settle, db, pick, sheet, save, undo } = t
+  await t.ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: BASE }).catch(() => {})
+  const put = (p) =>
+    page.evaluate((q) => {
+      const K = 'axmvp.v1.operations_clients'
+      const l = JSON.parse(localStorage.getItem(K))
+      Object.assign(l.find((x) => x.id === 'cli_mirae'), q)
+      localStorage.setItem(K, JSON.stringify(l))
+    }, p)
+  const last = () => page.evaluate(() => JSON.parse(localStorage.getItem('axmvp.v1.operations_clients')).find((x) => x.id === 'cli_mirae').activity[0]?.text ?? '')
+  const over = () => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+  await put({ nextAction: '첫 통화 · 오전 9시', nextActionDueDate: '2026-09-05' })
+  const before = await db()
+  await go('/')
+  const row = page.locator('li, div').filter({ has: page.getByTestId('today-appt-result') }).filter({ hasText: '미래바이오' }).last()
+  await row.getByTestId('today-appt-result').click()
+  await sheet.waitFor()
+  const choices = await page.getByTestId('appt-outcome').allInnerTexts()
+  check('U1 통화 약속에는 [안 받으셨어요] 가 있다 · 네 갈래', choices.map(flat).join() === '했어요,안 받으셨어요,옮겼어요,취소됐어요', choices)
+  // 고르기 칸의 시각 목록은 눌러야 보인다 — 글자 수에 세지 않는다
+  const chars = () => sheet.evaluate((el) => el.innerText.replace(/\s/g, '').length - [...el.querySelectorAll('option')].reduce((n, o) => n + o.text.replace(/\s/g, '').length, 0))
+  const c0 = await chars()
+  await pick('missed')
+  await settle(150)
+  const c1 = await chars()
+  const days = (await page.getByTestId('appt-retry').allInnerTexts()).map(flat)
+  const on = flat(await page.locator('[data-testid=appt-retry][aria-pressed=true]').innerText())
+  check('U2 다시 걸 날 — 오늘 · 다음 평일들(토 · 일은 건너뜀) · 다음 평일이 골라져 있다', days.length === 4 && /9\/7/.test(on), { days, on })
+  const sms = await page.getByTestId('appt-missed-text').innerText()
+  check('U3 남길 문자 — 부르는 말 · 연결이 되지 않아 · 약속 이름을 쓰지 않는다', /이미래 대표님/.test(sms) && /전화드렸는데 연결이 되지 않아/.test(sms) && !/첫 통화|번째/.test(sms), sms)
+  const low = await page.locator('[data-testid=appt-sheet] button, [data-testid=appt-sheet] select, [data-testid=appt-save]').evaluateAll((els) => els.filter((e) => e.offsetParent !== null).map((e) => ({ t: (e.innerText || e.getAttribute('aria-label') || '').slice(0, 20), h: Math.round(e.getBoundingClientRect().height) })).filter((x) => x.h < 40))
+  check('U4 390 — 옆 넘침 0 · 누르는 곳 40px · 새로 나온 글자 150자 이하', (await over()) <= 0 && low.length === 0 && c1 - c0 <= 150, { over: await over(), low, c0, c1 })
+  await shot(page, 'ph-missed')
+  await page.getByTestId('appt-missed-copy').click()
+  await settle(200)
+  const clip = await page.evaluate(() => navigator.clipboard.readText().catch(() => ''))
+  check('U5 [문구 복사] = 보이는 글 · 복사만으로는 아무것도 적지 않는다', clip === sms && same((await db()).mirae, before.mirae), clip)
+  await save.dblclick()
+  await settle(500)
+  const a = await db()
+  check('U6 저장 — 다시 걸 날로 · 단계 · 업무 일기는 그대로 · 두 번 눌러도 한 줄', a.mirae.next === '첫 통화' && a.mirae.due === '2026-09-07' && a.mirae.stage === before.mirae.stage && a.mirae.activity === before.mirae.activity + 1 && a.journal.length === 0, a)
+  check("U7 활동 기록 '연락 안 됨 · … 안 받으심 · 다시 걸 날'", /^연락 안 됨 · 첫 통화 — 안 받으심 · 다시 걸 날/.test(await last()), await last())
+  await undo()
+  check('U8 [되돌리기] — 전 그대로', same((await db()).mirae, before.mirae), await db())
+
+  // 두 번째 — 앞서 못 닿은 것을 걸기 전에 본다
+  await put({ activity: [{ id: 'm1', at: '2026-09-03T02:00:00.000Z', kind: 'profile', text: '연락 안 됨 · 첫 통화 — 안 받으심 · 다시 걸 날 9월 5일(토)', serviceKey: null }] })
+  await go('/')
+  const said = flat(await page.getByTestId('today-appt-missed').first().innerText().catch(() => ''))
+  check("U9 오늘 약속 줄에 '앞서 1번 안 받으셨어요'", said === '앞서 1번 안 받으셨어요', said)
+  await shot(page, 'ph-missed-row')
+  await go('/ops/clients/cli_mirae?appt=missed')
+  await sheet.waitFor()
+  await settle(200)
+  const again = flat(await page.getByTestId('appt-missed').innerText())
+  const on2 = flat(await page.locator('[data-testid=appt-retry][aria-pressed=true]').innerText())
+  check('U10 두 번째 — 앞 기록 · 하루 더 띄운 날 · 문자는 "다시 전화드렸는데"', /앞서 1번 안 받으셨어요 · 마지막 9\/3|앞서 1번 안 받으셨어요 · 마지막 9월 3일/.test(again) && /9\/8/.test(on2) && /다시 전화드렸는데/.test(again), { again, on2 })
+  await page.getByTestId('appt-memo').fill('직원분이 오후에 다시 걸라고 하심')
+  await page.getByTestId('appt-retry').first().click()
+  await page.getByTestId('appt-retry-time').selectOption('오후 3시')
+  await save.click()
+  await settle(500)
+  const b = await db()
+  check('U11 오늘 오후에 다시 — 날 · 시각 · 메모 · 2번째', b.mirae.next === '첫 통화 · 오후 3시' && b.mirae.due === '2026-09-05' && /2번째 · 직원분이 오후에/.test(await last()), [b.mirae, await last()])
+
+  // 만남 약속 — 말로
+  await go('/')
+  const box = page.getByTestId('home-ask-input').first()
+  const ask = async (text) => {
+    if (!(await box.isVisible().catch(() => false))) await page.getByTestId('home-ask').first().click()
+    await box.fill(text)
+    await box.press('Enter')
+    await settle(900)
+  }
+  await ask('우일산업 방문했는데 못 만났어')
+  await sheet.waitFor()
+  check('U12 말로 — 방문은 [못 만났어요] 가 골라진 창 · 뵙기로 한 날이 문자에', (await page.locator('[data-testid=appt-outcome][data-outcome=missed]').getAttribute('aria-checked')) === 'true' && /9월 3일에 뵙기로 했는데/.test(await page.getByTestId('appt-missed-text').innerText()), flat(await sheet.innerText()).slice(0, 300))
+  await save.click()
+  await settle(500)
+  check('U13 다시 잡는 전화로', (await db()).wooil.next === '전화해서 중간 점검 방문 다시 잡기', (await db()).wooil)
+  // 적어 둔 약속이 없는 업체
+  await page.evaluate(() => {
+    const K = 'axmvp.v1.operations_clients'
+    const l = JSON.parse(localStorage.getItem(K))
+    Object.assign(l.find((x) => x.companyName.startsWith('다움')), { nextAction: '', nextActionDueDate: '' })
+    localStorage.setItem(K, JSON.stringify(l))
+  })
+  await go('/')
+  await ask('다움에너지 전화했는데 안 받아')
+  const todo = flat(await page.getByTestId('home-ask').first().innerText())
+  const vals = await page.getByTestId('home-ask').first().locator('input, textarea').evaluateAll((els) => els.map((e) => e.value))
+  check('U14 약속이 없던 전화 — 다시 전화할 할 일을 한 번 누르면 넣게(바로 넣지 않는다)', /다움에너지 다시 전화하기/.test(todo + vals.join(' ')) && (await db()).journal.length === 0, { todo: todo.slice(0, 300), vals })
+  await shot(page, 'ph-missed-todo')
+  check('U15 화면 오류 0(못 닿은 약속)', t.errors.length === 0, t.errors)
+  await t.ctx.close()
+}
+
 const run = (name, f) => f().catch((e) => check(`${name} 끝까지 돌기`, false, String(e).slice(0, 600)))
 await Promise.all([run('PC 1', pcOne), run('PC 2', pcTwo), run('들은 말', heardFlow)])
 await Promise.all([run('PC 3', pcThree), run('390', phone), run('AI 비서', helper)])
+await run('못 닿은 약속', missedFlow)
 await browser.close()
 console.log(`\nqa:appt — ${pass} 통과 · ${fail} 실패`)
 process.exit(fail ? 1 : 0)

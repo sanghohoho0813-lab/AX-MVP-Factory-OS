@@ -8,7 +8,7 @@ import { ArrowRight, Check, CheckCheck, ChevronDown, ExternalLink, X } from 'luc
 import type { ClientOpsRecord } from '../../types/clientOps'
 import type { JournalEntry, PortalClientLink } from '../../types/bridge'
 import { DECISION_KIND_LABEL, weekdayOnOrAfter, type DecisionKind } from '../../services/decisionLabels'
-import type { Decision } from '../../services/decisions'
+import type { Decision, DecisionTouch } from '../../services/decisions'
 // D-481 답하기 · 되돌리기(판정 엔진 파일)는 누를 때 — 목록이 보일 때는 이미 받아 둔 상태라 바로 쓴다
 const decisionsEngine = () => import('../../services/decisions')
 import { saveClient } from '../../services/clientOpsService'
@@ -483,7 +483,10 @@ export function TodayDecisions({
   onTodo,
   linkOf,
   onTodosRemoved,
+  touch = null,
 }: {
+  /** D-1026 업무 일기의 마지막 연락 — 없으면 '다시 연락' 은 묻지 않는다 */
+  touch?: DecisionTouch
   linkOf?: (clientId: string) => PortalClientLink | null
   onTodosRemoved?: (ids: string[]) => void
   clients: ClientOpsRecord[]
@@ -496,7 +499,7 @@ export function TodayDecisions({
   onTodo: (e: JournalEntry) => void
 }) {
   // D-479 업체가 많으면 나눠 계산 — 다 모이기 전에는 칸을 그리지 않는다
-  const all = useAllDecisions(clients, today, notices, usable) ?? NO_DECISIONS
+  const all = useAllDecisions(clients, today, notices, usable, touch) ?? NO_DECISIONS
   const { answer, busy } = useDecisionAnswer({
     workspaceId,
     userId,

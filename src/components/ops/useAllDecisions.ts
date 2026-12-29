@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ClientOpsRecord } from '../../types/clientOps'
 import type { GrantNotice } from '../../services/grants/grantMatch'
-import type { Decision } from '../../services/decisions'
+import type { Decision, DecisionTouch } from '../../services/decisions'
 
 /*
  * D-481 판정 엔진(decisions → clientInsights · 정책자금 · 인증 · 절세)은 화면이 뜬 뒤 따로 받는다 — 오늘 화면 첫 그림이 이것을 기다리지 않게.
@@ -26,8 +26,8 @@ const SLICE_MS = 12
 /** 다 모이기 전 · 없을 때 쓰는 빈 목록(매번 새 배열을 만들지 않게) */
 export const NO_DECISIONS: Decision[] = []
 
-export function useAllDecisions(clients: readonly ClientOpsRecord[], today: string, notices: readonly GrantNotice[], usable: (key: string) => boolean): Decision[] | null {
-  return useAllDecisionsState(clients, today, notices, usable).list
+export function useAllDecisions(clients: readonly ClientOpsRecord[], today: string, notices: readonly GrantNotice[], usable: (key: string) => boolean, touch: DecisionTouch = null): Decision[] | null {
+  return useAllDecisionsState(clients, today, notices, usable, touch).list
 }
 
 /**
@@ -39,6 +39,8 @@ export function useAllDecisionsState(
   today: string,
   notices: readonly GrantNotice[],
   usable: (key: string) => boolean,
+  /** D-1026 업무 일기의 마지막 연락(useMemo 로 고정한 값) — 없으면 '다시 연락' 은 묻지 않는다 */
+  touch: DecisionTouch = null,
 ): { list: Decision[] | null; pending: boolean } {
   const [eng, setEng] = useState<Engine | null>(engine)
   useEffect(() => {
@@ -54,9 +56,9 @@ export function useAllDecisionsState(
   const [tick, setTick] = useState(0)
   const missing = useMemo(() => {
     void tick
-    return eng ? eng.missingDecisionCount(clients, today, notices, usable) : Number.POSITIVE_INFINITY
-  }, [eng, clients, today, notices, usable, tick])
-  const list = useMemo(() => (eng && missing <= DECISION_SYNC_MAX ? eng.buildAllDecisions(clients, today, notices, usable) : null), [eng, missing, clients, today, notices, usable])
+    return eng ? eng.missingDecisionCount(clients, today, notices, usable, touch) : Number.POSITIVE_INFINITY
+  }, [eng, clients, today, notices, usable, touch, tick])
+  const list = useMemo(() => (eng && missing <= DECISION_SYNC_MAX ? eng.buildAllDecisions(clients, today, notices, usable, touch) : null), [eng, missing, clients, today, notices, usable, touch])
   // 공고 · 권한이 늦게 들어와 다시 계산하는 동안은 직전 목록을 그대로(칸이 사라졌다 나타나지 않게)
   const last = useRef<Decision[] | null>(null)
   if (list) last.current = list
@@ -66,7 +68,7 @@ export function useAllDecisionsState(
     let handle = 0
     const step = () => {
       if (!alive) return
-      const left = eng.warmDecisions(clients, today, notices, usable, SLICE_MS)
+      const left = eng.warmDecisions(clients, today, notices, usable, SLICE_MS, touch)
       if (left > 0) handle = window.setTimeout(step, 0)
       else setTick((t) => t + 1)
     }
@@ -75,6 +77,6 @@ export function useAllDecisionsState(
       alive = false
       window.clearTimeout(handle)
     }
-  }, [eng, missing, clients, today, notices, usable])
+  }, [eng, missing, clients, today, notices, usable, touch])
   return { list: list ?? last.current, pending: list === null }
 }

@@ -178,6 +178,7 @@ import { createJournalEntry, listJournal, updateJournalEntry } from '../services
 import { dueMd, pendingDocKeys, recordRequestSent, resendText, todoStillWaiting, uploadDocsForRequest, withRequestResentLogged } from '../services/docRequests'
 import { hintFromLink, openHint, sameHint, withUploadHint, withUploadLine } from '../services/uploadHint'
 import { ClientNowPill, ClientNowSheets } from '../components/ops/ClientNowRow'
+import { journalTouch } from '../services/recontact'
 import { gotNoticeCount, useClientNow, useLeadJournal, type NowKind } from '../components/ops/clientNow'
 import { GatherSheet } from '../components/ops/GatherSheet'
 import { twinsOf } from '../services/clientTwin'
@@ -490,7 +491,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
   const apptParam = searchParams.get(APPT_PARAM)
   useEffect(() => {
     if (!apptParam || !recordName) return
-    const outcome = (['done', 'moved', 'canceled'] as const).find((x) => x === apptParam)
+    const outcome = (['done', 'missed', 'moved', 'canceled'] as const).find((x) => x === apptParam)
     openAppt(clientId, { outcome, to: { date: searchParams.get('appt_date') ?? undefined, time: searchParams.get('appt_time') ?? undefined } })
     setSearchParams(
       (cur) => {
@@ -563,7 +564,8 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
     )
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 들어온 그때 한 번만(주소 값은 바로 지운다)
   }, [referParam, recordName])
-  const leadJournal = useLeadJournal(record, workspaceId, viewingPilot)
+  const leadJournal = useLeadJournal(record, workspaceId, viewingPilot, `${tab}|${record?.updatedAt ?? ''}`)
+  const leadTouch = useMemo(() => (leadJournal ? journalTouch(leadJournal, today) : null), [leadJournal, today])
   const nowItems = useClientNow(record, today, upl.state?.files.length ?? 0, tab === 'docs', twins.length > 1 ? `${twins.length}곳` : twins.length ? twins[0].companyName || '이름 없음' : '', newsDue.clients.length ? newsDue.ym : '', everyone, referDue[0]?.moment.why ?? '', leadJournal)
   const [nowSheet, setNowSheet] = useState<'list' | 'notices' | 'renewal' | null>(null)
   const guideHostsNow = Boolean(flowPos.here) && flowPos.index >= 0
@@ -1407,6 +1409,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
         <Suspense fallback={<p className="t-sub text-slate-500">맞춤 추천을 계산하는 중…</p>}>
           <ClientSmartTab
             onOffer={offerEnabled ? () => openOffer(latestRef.current ?? record) : undefined}
+            touch={leadTouch}
             record={record}
             today={today}
             workspaceId={workspaceId}

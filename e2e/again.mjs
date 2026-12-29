@@ -2,7 +2,7 @@
  * qa:again — D-1026 상담 · 제안 뒤 조용해진 잠재고객에게 다시 연락(연습 모드 · 외부 발송 0).
  *
  *   G1 오늘 '보낼 안내' — 하루 세 곳(제안 뒤 → 이야기한 지 얼마 안 된 순) · 어제 통화한 곳 · 약속 잡아 둔 곳 · 할 일이 남은 곳 · 계약 고객은 없음
- *   G2 문구 — 드린 제안 이름 · 말씀하신 것(청년 채용) · 확인 안 한 말 · 금액 · 가지급금 0 / 화면에는 '말씀하신 것'
+ *   G2 문구 — 드린 제안(이름은 화면 줄에만) · 말씀하신 것(청년 채용) · 확인 안 한 말 · 금액 · 가지급금 0 / 화면에는 '말씀하신 것'
  *   G3 [보냈어요] → 그 줄만 빠지고 오늘은 더 채우지 않음 · 업체 활동 기록 · [되돌리기] 그대로
  *   G4 [이번엔 넘기기] → 다음 곳이 올라옴 · 보낸 기록 0 · [되돌리기]
  *   G5 영업 보드 '다시 연락할 곳' — 모두(연락한 적 없는 곳 · 이탈까지) · 같은 글 · [보냈어요]
@@ -99,7 +99,7 @@ const undo = async (page) => {
   const t1 = await row('c_offer').getByTestId('notice-text').innerText()
   await row('c_talk').getByTestId('notice-peek').click()
   const t2 = await row('c_talk').getByTestId('notice-text').innerText()
-  check('G2a 제안 뒤 — 제목에 며칠 · 글에 드린 제안 이름 · 금액 0', (await row('c_offer').getByTestId('notice-title').innerText()) === '제안드린 지 16일 · 그 뒤 연락 없음' && t1.startsWith('안녕하세요, 정가람 대표님.') && t1.includes('지난번에 말씀드린 연구소 설립 · 정책자금 준비 제안은 살펴보셨는지') && !/500|만원/.test(t1), t1)
+  check('G2a 제안 뒤 — 제목에 며칠 · 제안 이름은 화면 줄에만 · 고객 글에 이름 · 금액 0', (await row('c_offer').getByTestId('notice-title').innerText()) === '연구소 설립 외 1 제안 뒤 16일 · 연락 없음' && t1.startsWith('안녕하세요, 정가람 대표님.') && t1.includes('지난번에 말씀드린 제안은 살펴보셨는지') && !/500|만원|연구소|정책자금/.test(t1), t1)
   check('G2b 상담 뒤 — 말씀하신 청년 채용만 · 가지급금은 화면에만', t2.includes('지난번에 말씀하신 청년 채용은 어떻게 되어 가시는지') && !t2.includes('가지급금') && (await row('c_talk').innerText()).includes('가지급금'), [t2, await row('c_talk').innerText()])
   check('G2c 확인 안 한 말 0(새로 나온 · 달라진 · 한도 · 일정)', !/새로 나온|달라진|한도|일정이|보증|금리/.test(t1 + t2))
   if (SHOTS) await page.screenshot({ path: join(SHOTS, 'again-today-pc.png') })

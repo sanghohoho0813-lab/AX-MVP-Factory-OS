@@ -36,6 +36,8 @@ export interface TurnInput {
   memories: Memory[]
   clients: ClientOpsRecord[]
   journal: JournalEntry[]
+  /** 업무 일기를 읽었나(false 면 '다시 연락' 을 싣지 않는다) */
+  journalRead?: boolean
   /** 이 대화를 묶은 업체 */
   clientId: string
   today: string
@@ -212,7 +214,7 @@ export async function buildTurnContext(i: TurnInput): Promise<TurnContext> {
   const prior = maskSection(priorSection(i.prior), names)
   const acts = maskSection(activitySection(i.activities ?? [], focusIds, nameOf), names)
   const todos = todoSection(i.journal, i.clients, i.today)
-  const notices = noticeSection(i.clients, i.today, i.journal)
+  const notices = noticeSection(i.clients, i.today, i.journalRead === false ? null : i.journal)
   const week = weekSection(i.journal, i.clients, i.today, i.question)
   type Part = { bundle: AssistBundle; take?: (n: string) => boolean; rename?: (n: string) => string }
   let parts: Part[] = []

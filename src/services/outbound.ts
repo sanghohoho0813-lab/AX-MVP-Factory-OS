@@ -64,7 +64,7 @@ export interface OutboundNotice {
    * '받았어요' 는 같이: 남은 서류를 같은 글로 부탁했으면 그 요청의 '다시 부탁한 날' 도(resendReqId) · 다 받았으면 그 요청을 끝낸다(closeReqId · D-668).
    */
   mark:
-    | { type: 'notice'; id: string; resendReqId?: string; closeReqId?: string; /** D-1016 한 글로 같이 말한 다른 요청들 */ more?: { ids: string[]; resend: string[]; close: string[] } }
+    | { type: 'notice'; id: string; resendReqId?: string; closeReqId?: string; /** D-1026 '다시 연락' 으로 잡아 둔 다음 약속 — 보냈으면 그 약속은 끝난 것 */ closeNext?: { text: string; date: string }; /** D-1016 한 글로 같이 말한 다른 요청들 */ more?: { ids: string[]; resend: string[]; close: string[] } }
     | { type: 'resend'; reqId: string }
   /** D-668 그 요청으로 만든 '받았는지 확인' 할 일 — 다 받았다고 알리면 화면이 같이 끝낸다(이 파일은 업무 일기를 건드리지 않는다) */
   todoId?: string
@@ -537,8 +537,9 @@ function feeNotices(record: ClientOpsRecord, today: string, sender: string): Out
 /* ------------------------------------------------------------------ */
 
 /** D-1026 다시 연락 한 줄 — 늦은 첫 연락은 첫 인사 다음 · 약속한 연락은 오늘 돈 앞 · 나머지는 맨 아래(제안 뒤가 먼저) */
-function againNotice(x: Recontact, today: string, at: number): OutboundNotice {
+export function againNotice(x: Recontact, today: string, at = 0): OutboundNotice {
   const id = `again:${today}`
+  const closeNext = x.why === 'planned' ? { text: x.record.nextAction, date: x.record.nextActionDueDate } : null
   const said: LeftWords | null = x.said ? { label: '말씀하신 것', text: x.said } : leftWords(x.record)
   return {
     key: `${x.record.id}|${id}`,
@@ -549,7 +550,7 @@ function againNotice(x: Recontact, today: string, at: number): OutboundNotice {
     text: x.text,
     said,
     phone: x.record.contactPhone ?? '',
-    mark: { type: 'notice', id },
+    mark: { type: 'notice', id, ...(closeNext ? { closeNext } : {}) },
     rank: x.why === 'late' ? -0.5 : x.why === 'planned' ? 3.8 : 6 + at / 100,
   }
 }
@@ -557,7 +558,7 @@ function againNotice(x: Recontact, today: string, at: number): OutboundNotice {
 /** D-1026 말로 달라고 한 다시 연락 글 · 영업 보드의 한 줄 — 아직 때가 아니어도(계약 전 업체만) */
 export function againNoticeNow(record: ClientOpsRecord, today: string, sender = '', journal?: readonly JournalEntry[] | null): OutboundNotice | null {
   const x = recontactNow(record, today, sender, journal ? journalTouch(journal, today).get(record.id) : undefined)
-  return x ? againNotice(x, today, 0) : null
+  return x ? againNotice(x, today) : null
 }
 
 /**
@@ -675,6 +676,12 @@ export function withNoticeSent(
           return rest
         }),
       }))
+    }
+    // D-1026 다시 연락하기로 한 날의 글을 보냈다 — 그 약속은 끝난 것(남겨 두면 '날짜가 지났습니다' 로 또 묻는다). 되돌리면 그 사이 새 약속이 없을 때만 다시
+    const plan = mark.closeNext
+    if (plan && next.nextAction === plan.text && next.nextActionDueDate === plan.date) {
+      next = { ...next, nextAction: '', nextActionDueDate: '' }
+      steps.push((r) => (r.nextAction || r.nextActionDueDate ? r : { ...r, nextAction: plan.text, nextActionDueDate: plan.date }))
     }
     revert = (r) => steps.reduce((x, f) => f(x), r)
   } else {

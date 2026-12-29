@@ -9,6 +9,7 @@ import { Suspense, lazy, useCallback, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useToast } from '../ui/toastContext'
 import { useViewingPilot } from '../../auth/osAccess'
+import { useSenderLine } from '../layout/useCurrentUser'
 import { nowIso } from '../../lib/appClock'
 import { errorText } from '../../lib/errorText'
 import { forgetUndo, rememberUndo } from '../../services/command/lastUndo'
@@ -43,6 +44,7 @@ export function useApptResult(o: {
   const { showToast } = useToast()
   const navigate = useNavigate()
   const enabled = useViewingPilot() === null
+  const sender = useSenderLine()
   const [target, setTarget] = useState<{ record: ClientOpsRecord; seen: ApptRef; outcome: ApptOutcome | null; to?: { date?: string; time?: string }; why?: string } | null>(null)
 
   const open = useCallback(
@@ -76,7 +78,7 @@ export function useApptResult(o: {
         }
         if (input.outcome === 'done' && input.memo.trim()) drafts.set(draftOf(t.record.id, seen), input.memo)
         // 옮길 날 · 까닭도 그대로 들고 간다
-        const to = input.outcome === 'moved' && input.next ? { date: input.next.date, time: splitNextTime(input.next.text).time } : undefined
+        const to = (input.outcome === 'moved' || input.outcome === 'missed') && input.next ? { date: input.next.date, time: splitNextTime(input.next.text).time } : undefined
         setTarget({ record: res.record, seen, outcome: input.outcome, to, why: input.outcome === 'done' ? '' : input.memo })
         showToast('약속이 그사이 바뀌었어요 — 창 맨 위의 지금 약속이 맞으면 다시 눌러 주세요')
         return false
@@ -120,6 +122,7 @@ export function useApptResult(o: {
         initial={target.outcome}
         initialTo={target.to}
         initialWhy={target.why}
+        sender={sender}
         draft={drafts.get(draftOf(target.record.id, target.seen)) ?? ''}
         onDraft={(v) => {
           const k = draftOf(target.record.id, target.seen)

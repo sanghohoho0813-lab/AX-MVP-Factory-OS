@@ -2,15 +2,17 @@
  * D-1007 약속 결과 남기기 — 규칙(때 · 단계 · 읽은 말 · 기록) · 저장 한 길(두 번 눌러도 한 번 · 바뀌면 저장 안 함 · 실패하면 일기 거둠 · 되돌리기) · 말로 하는 길.
  */
 import { apptDue, apptPath, tidyTime } from '../apptDue'
-import { apptHeard, apptStageOf, heardWords, saveApptResult, undoAppt, withApptResult, type ApptInput } from '../apptResult'
+import { apptHeard, apptOf, apptOutcomeLabel, apptOutcomes, apptStageOf, heardWords, saveApptResult, undoAppt, withApptResult, type ApptInput } from '../apptResult'
 import { closesByMeeting, isMeetingAppt } from '../apptKind'
 import { newPromisedDocs, promisedDocs, readPromised } from '../promisedDocs'
 import { askedWhen, newDocRequest, normalizeDocRequests, requestProgress, slotsFor } from '../docRequests'
 import { pendingDocs } from '../goalProgress'
 import { outboundNotices } from '../outbound'
 import { wrapResult } from '../command/askCommand'
-import { apptInMemo, apptSaid, type ApptClient } from '../command/apptCommand'
+import { apptInMemo, apptSaid, missedCallTodo, type ApptClient } from '../command/apptCommand'
 import { planCommand } from '../command/router'
+import { missesOf, missKindOf, missText, retryDays } from '../missed'
+import { lastContact, recontactOf } from '../recontact'
 import { recallAsk, recallResult } from '../command/recallCommand'
 import { metResult } from '../command/metCommand'
 import { withSalesStage } from '../salesPipeline'
@@ -189,7 +191,8 @@ const get = async (id: string) => (await listClients(null)).find((c) => c.id ===
   check('AV-11 취소 소식 → 바로 창', p3?.kind === 'open' && p3.path === apptPath('c4', 'canceled'), p3)
   const p4 = planCommand('우일산업 방문했는데 직원 32명으로 늘었대', ctx as never)
   check('AV-11b 취소하지 마 · 취소할까 · 적어 둔 약속이 없는 업체의 취소는 창을 열지 않는다', planCommand('다움에너지 방문 취소하지 마', ctx as never)?.kind !== 'open' && say('다움에너지 방문 취소할까') === null && say('다움에너지 방문 취소해 줘')?.open === 'canceled' && apptSaid('다움에너지 방문 취소해 줘', [mk('c4', '다움에너지', { status: 'active', nextAction: '', nextActionDueDate: '' })], {}, null, T) === null)
-  check('AV-11c 다녀왔지만 못 만났다 · 전화를 안 받았다 → 했어요로 고르지 않고 창만', say('우일산업 방문했다가 못 만났어')?.open === '1' && say('우일산업 방문 못 했어')?.open === '1' && say('다움에너지 방문 못 가')?.open !== 'done', [say('우일산업 방문했다가 못 만났어'), say('우일산업 방문 못 했어')])
+check('AV-11c 다녀왔지만 못 만났다 → "못 만났어요" 를 고른 창(닫지 않는다)', say('우일산업 방문했다가 못 만났어')?.open === 'missed' && say('우일산업 방문 못 했어')?.open === 'missed' && say('다움에너지 방문 못 가')?.open !== 'done', [say('우일산업 방문했다가 못 만났어'), say('우일산업 방문 못 했어')])
+  check('AV-11d 방문 약속인데 전화를 안 받으셨다 → 무엇을 골랐다고 하지 않고 창만', say('우일산업 전화했는데 안 받아')?.open !== 'missed' && say('우일산업 전화했는데 안 받아')?.open !== 'done', say('우일산업 전화했는데 안 받아'))
   check('AV-12 만나고 온 말 → 기록 판(그 약속도 같이)', p4?.kind === 'paste-note' ? p4.cmd.met === true : p4?.kind === 'paste' && p4.cmd.note?.met === true, p4)
   check('AV-13 약속 이야기인지 — 말한 날 · 약속한 날', apptInMemo('어제 우일산업 방문했는데 직원 늘었대', visit, T)?.doneOn === '2026-09-04' && apptInMemo('우일산업 방문했는데 늘었대', visit, T)?.doneOn === '2026-09-03' && apptInMemo('우일산업 통화했는데 늘었대', visit, T) === null)
   {
@@ -400,6 +403,48 @@ const get = async (id: string) => (await listClients(null)).find((c) => c.id ===
 {
   const h = apptHeard('9월 17일 3시에 다시 방문하기로', lead(), T).next
   check('AR-29 시각을 3시라고만 말해도 고르기 칸과 같은 꼴 — 오후 3시 · 2시 30분은 오후 2시 반 · 못 읽으면 그대로', h?.text === '방문 · 오후 3시' && tidyTime('2시 30분') === '오후 2시 반' && tidyTime('오전 10시') === '오전 10시' && tidyTime('') === '' && apptPath('a', 'moved', { date: '2026-09-10', time: '3시' }).endsWith(encodeURIComponent('오후 3시')), h)
+}
+
+// ------------- D-1027 못 닿은 약속 -------------
+{
+  const call = mk('m1', '새봄푸드', { status: 'waiting', nextAction: '첫 통화 · 오전 10시', nextActionDueDate: '2026-09-04', representativeName: '한새봄', sales: { stage: 'lead', source: '소개', referrer: '', interests: [], concern: '', expectedFee: null, movedAt: AT, history: [] } })
+  const link = mk('m2', '봄날카페', { status: 'waiting', nextAction: '상담 신청 — 연락드리기', nextActionDueDate: '2026-09-04', representativeName: '', contactName: '김영희 과장', sales: { stage: 'lead', source: '상담 링크', referrer: '', interests: [], concern: '', expectedFee: null, movedAt: AT, history: [] }, activity: [{ id: 'a', at: AT, kind: 'sales', text: '상담 신청 링크로 직접 신청 — 잠재고객 등록 · 상담 링크', serviceKey: null }] })
+  const miss = (r: ClientOpsRecord, p: Partial<ApptInput> = {}, day = T) => withApptResult(r, input({ outcome: 'missed', ...p }), { today: day, at: `${day}T02:00:00.000Z` })
+
+  check('MS-01 고를 수 있는 답 — 통화 · 만남에만 · 혼자 하는 일에는 없음 · 부르는 말은 갈래마다', apptOutcomes('첫 통화 · 오전 10시').includes('missed') && apptOutcomes('1차 미팅').includes('missed') && !apptOutcomes('견적서 보내기').includes('missed') && apptOutcomeLabel('missed', '첫 통화') === '안 받으셨어요' && apptOutcomeLabel('missed', '중간 점검 방문') === '못 만났어요')
+  // 9/5 는 토요일
+  check('MS-02 다시 걸 날 — 주말 · 공휴일을 건너뛴다', retryDays('2026-09-05').join() === '2026-09-07,2026-09-08,2026-09-14' && retryDays('2026-09-23')[0] === '2026-09-28', [retryDays('2026-09-05'), retryDays('2026-09-23')])
+  const a = miss(call)
+  check('MS-03 한 줄만 남긴다 — 업무 일기 0 · 단계 그대로 · 약속은 다음 평일로 · 시각은 비움', a.journal === null && a.next.nextAction === '첫 통화' && a.next.nextActionDueDate === '2026-09-07' && a.next.sales?.stage === 'lead' && a.next.activity.length === call.activity.length + 1 && a.next.activity[0].text.startsWith('연락 안 됨 · 첫 통화 — 안 받으심 · 다시 걸 날'), a.next.activity[0])
+  const b = miss(a.next, { memo: '비서가 받음', next: { text: '첫 통화 · 오후 2시', date: '2026-09-09' } }, '2026-09-07')
+  check('MS-04 두 번째 — "2번째" · 메모 · 고른 날과 시각', /안 받으심 · 2번째 · 비서가 받음/.test(b.next.activity[0].text) && b.next.nextAction === '첫 통화 · 오후 2시' && b.next.nextActionDueDate === '2026-09-09' && missesOf(b.next).n === 2, b.next.activity[0])
+  const c = miss(b.next, {}, '2026-09-09')
+  check('MS-05 세 번째는 저절로 일주일 뒤', c.next.nextActionDueDate === '2026-09-16', c.next.nextActionDueDate)
+  const met = withApptResult(c.next, input({ outcome: 'done', memo: '통화함' }), { today: '2026-09-16', at: '2026-09-16T02:00:00.000Z' }).next
+  check('MS-06 통화가 되면 횟수는 처음부터', missesOf(met).n === 0 && missesOf(miss({ ...met, nextAction: '전화', nextActionDueDate: '2026-09-17' } as ClientOpsRecord, {}, '2026-09-17').next).n === 1)
+  check('MS-07 안 받으신 전화는 연락으로 세지 않는다', lastContact(c.next) === '' && lastContact(met) !== '', [lastContact(c.next), lastContact(met)])
+  const v = miss(visit)
+  check('MS-08 뵙지 못한 약속 → 다시 잡는 전화 · 언제의 약속이었는지', v.next.nextAction === '전화해서 중간 점검 방문 다시 잡기' && v.next.activity[0].text.startsWith('못 만남 · 9/3 중간 점검 방문'), v.next.activity[0])
+  const v2 = miss(v.next, {}, '2026-09-07')
+  check('MS-09 그 전화도 안 받으시면 같은 일 그대로(이름이 길어지지 않는다)', v2.next.nextAction === '전화해서 중간 점검 방문 다시 잡기' && /2번째/.test(v2.next.activity[0].text), v2.next.activity[0])
+  const text = (r: ClientOpsRecord, before = 0, date = T) => missText(r, '한결컨설팅 이준', { kind: missKindOf(apptOf(r).text) ?? 'call', name: apptOf(r).text, date, today: T, before })
+  check('MS-10 남길 문자 — 아는 것만 · 약속 이름 · 메모 · 횟수를 쓰지 않는다', text(call).startsWith('안녕하세요, 한새봄 대표님. 한결컨설팅 이준입니다.\n전화드렸는데 연결이 되지 않아') && !/첫 통화|번째|안 받/.test(text(call, 2)) && text(call, 1).includes('다시 전화드렸는데'), text(call, 1))
+  check('MS-11 상담 신청하신 분께는 신청해 주신 일로 · 대표인지 모르면 대표님이라 하지 않는다', text(link).includes('상담 신청해 주셔서 전화드렸는데') && !text(link).includes('대표님'), text(link))
+  check('MS-12 뵙지 못한 날을 그대로 — 지난 날은 날짜로 · 탓하지 않는다', text(visit, 0, '2026-09-03').includes('9월 3일에 뵙기로 했는데 뵙지 못해 연락드립니다') && !/안 계|안 나오/.test(text(visit, 0, '2026-09-03')), text(visit, 0, '2026-09-03'))
+
+  const cs = [call, link, visit, mk('m3', '한솔테크', { status: 'waiting' })]
+  const at7 = '2026-09-07'
+  const say7 = (t: string) => apptSaid(t, cs, {}, null, at7)
+  check('MS-13 말 — "전화했는데 안 받으셔" → "안 받으셨어요" 를 고른 창 · 다시 걸 날을 말했으면 채운 채', say7('새봄푸드 전화했는데 안 받으셔')?.path === apptPath('m1', 'missed') && say7('새봄푸드 전화했는데 안 받아 내일 다시 걸게')?.path === apptPath('m1', 'missed', { date: '2026-09-08' }), [say7('새봄푸드 전화했는데 안 받으셔'), say7('새봄푸드 전화했는데 안 받아 내일 다시 걸게')])
+  const ctx = { today: at7, clients: cs }
+  const p = planCommand('한솔테크 전화했는데 안 받아', ctx as never) as { kind?: string; items?: { content: string; date: string; clientId: string | null }[]; ask?: boolean } | null
+  check('MS-14 적어 둔 약속이 없으면 다시 걸 할 일 한 줄 — 한 번 누르게', p?.kind === 'todo' && p.ask === true && p.items?.length === 1 && p.items[0].content === '한솔테크 다시 전화하기' && p.items[0].date === '2026-09-08' && p.items[0].clientId === 'm3', p)
+  const other = ['세무사한테 전화했는데 안 받아', '한솔테크 전화 안 받으면 어떻게 해', '한솔테크 연구소 신청을 못 했대']
+  check('MS-15 다른 곳 · 묻는 말 · 들은 이야기는 이 길로 오지 않는다', other.every((t) => missedCallTodo(t, cs, {}, at7) === null), other.map((t) => missedCallTodo(t, cs, {}, at7)))
+  // 걸었는데 안 받으신 분께 '연락이 늦었습니다' 라고 하지 않는다
+  const late = { ...miss(link, {}, '2026-09-05').next, createdAt: '2026-09-04T01:00:00.000Z', nextAction: '', nextActionDueDate: '' } as ClientOpsRecord
+  const again = recontactOf(late, '2026-11-20')
+  check('MS-16 다시 연락할 때 — 걸었던 것을 안다("연락이 늦었습니다" 0)', !!again && !again.text.includes('늦었') && /전화 1번 안 받으심/.test(again.title), again)
 }
 
 console.log(`\napptResult: ${passed} passed, ${failed} failed`)

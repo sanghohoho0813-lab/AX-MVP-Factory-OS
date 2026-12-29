@@ -40,7 +40,7 @@ import { isMovedIn, withActivity } from './clientOpsActivity'
 import { addDaysLocal, friendlyDate, nextSuggestions, withNextAction } from './clientOpsNextAction'
 import { apptPath } from './apptDue'
 import { salesStageOf } from './salesPipeline'
-import { againBoardOnly, recontactOf } from './recontact'
+import { againBoardOnly, recontactOf, type ContactTouch } from './recontact'
 import { SERVICES, allServiceMetas } from '../content/clientOpsCatalog'
 import type { ServiceKey } from '../types/clientOps'
 import { koCompare } from '../lib/koCompare'
@@ -153,8 +153,11 @@ export function paymentReminderMessage(record: ClientOpsRecord, label: string, a
   return `${who}, 안녕하세요. ${what}의 입금 예정일(${Number(dueDate.slice(5, 7))}월 ${Number(dueDate.slice(8, 10))}일)이 지나 확인차 연락드립니다. 이미 보내셨다면 말씀 부탁드리고, 아직이시면 편하실 때 입금 부탁드립니다. 감사합니다.`
 }
 
+/** D-1026 업체마다 업무 일기에 적힌 마지막 연락(recontact journalTouch) — 못 읽었거나 남의 화면이면 null(그때는 '다시 연락' 을 묻지 않는다) */
+export type DecisionTouch = ReadonlyMap<string, ContactTouch> | null
+
 /** 업체 하나의 결정 거리 — 이미 답한 것은 뺀다 */
-export function buildDecisions(record: ClientOpsRecord, today: string, notices: readonly GrantNotice[], usable: (key: string) => boolean = () => true): Decision[] {
+export function buildDecisions(record: ClientOpsRecord, today: string, notices: readonly GrantNotice[], usable: (key: string) => boolean = () => true, touch: DecisionTouch = null): Decision[] {
   if (record.archivedAt !== null || contractStageOf(record.status) === 'closed') return []
   const answered = record.decided ?? {}
   const out: Decision[] = []
@@ -425,16 +428,17 @@ export function buildDecisions(record: ClientOpsRecord, today: string, notices: 
   }
 
   // 8) 다시 연락 — 연락한 적 없는 · 이탈한 · 반년 넘게 조용한 잠재고객만(D-1026 — 그 밖은 오늘 '보낼 안내' 가 하루 세 곳씩 맡는다 · 계약 고객은 '안부 챙길 계약 고객')
-  if (!contracted && stage !== 'contracted') {
+  //    업무 일기를 못 봤으면 묻지 않는다 — 어제 통화한 곳을 '연락한 날이 없어요' 라고 하지 않게
+  if (touch && !contracted && stage !== 'contracted') {
     try {
-      const rc = recontactOf(record, today)
+      const rc = recontactOf(record, today, '', touch.get(record.id))
       if (rc && againBoardOnly(rc)) {
         push({
           // 마지막 연락한 날로 — 저장만 해도 바뀌는 날(updatedAt)로 세면 다른 질문에 답할 때마다 새로 물었다(D-161)
           id: `followup:${rc.why}:${rc.last}`,
           kind: 'followup',
           title: `${rc.why === 'never' ? `등록한 지 ${rc.days}일 — 한번 인사드려 볼까요?` : `마지막 연락 ${rc.days}일 전 — 안부를 물어볼까요?`}`,
-          why: rc.said ? `말씀하신 것 · ${rc.said}` : rc.why === 'lost' ? '이탈로 둔 곳' : rc.why === 'never' ? '업체 기록에 연락한 날이 없어요' : '반년 넘게 조용한 곳',
+          why: rc.said ? `말씀하신 것 · ${rc.said}` : rc.why === 'lost' ? '이탈로 둔 곳' : rc.why === 'never' ? '연락한 기록이 없어요' : '반년 넘게 조용한 곳',
           yesLabel: '연락 문구 복사',
           noLabel: '안 함',
           effect: { type: 'copy', text: rc.text, log: '다시 연락 문구 복사' },
@@ -568,13 +572,13 @@ const HOLDER_CHOICES: { value: ShareholderRelation; label: string }[] = (['ceo',
 }))
 
 /** 여러 업체 — 업체마다 위에서 몇 개씩, 급한 것(작은 rank) 먼저 */
-export function buildAllDecisions(records: readonly ClientOpsRecord[], today: string, notices: readonly GrantNotice[], usable?: (key: string) => boolean): Decision[] {
-  return records.flatMap((r) => decisionsFor(r, today, notices, usable)).sort((a, b) => a.rank - b.rank || koCompare(a.clientName, b.clientName))
+export function buildAllDecisions(records: readonly ClientOpsRecord[], today: string, notices: readonly GrantNotice[], usable?: (key: string) => boolean, touch: DecisionTouch = null): Decision[] {
+  return records.flatMap((r) => decisionsFor(r, today, notices, usable, touch)).sort((a, b) => a.rank - b.rank || koCompare(a.clientName, b.clientName))
 }
 
 /*
  * D-479 오늘 화면은 '결정할 것' 숫자 띠와 목록이 같은 계산을 두 번 했고(업체마다 판정 엔진 전체), 업체 1,000곳이면 몇 초씩 멈췄다.
- * 업체별로 기억한다 — 기록 내용 · 오늘 날짜 · 공고 목록 · 권한이 그대로면 그대로 쓴다(buildDecisions 는 이 넷으로만 정해진다).
+ * 업체별로 기억한다 — 기록 내용 · 오늘 날짜 · 공고 목록 · 권한이 그대로면 그대로 쓴다(buildDecisions 는 이 넷 + 그 업체의 마지막 연락(D-1026)으로만 정해진다).
  */
 const decisionMemo = new Map<string, { rec: ClientOpsRecord; sig: string; ctx: string; list: Decision[] }>()
 const memoIds = new WeakMap<object, number>()
@@ -588,6 +592,10 @@ const memoIdOf = (o: object | undefined) => {
   }
   return id
 }
+const touchSig = (touch: DecisionTouch, id: string) => {
+  const t = touch?.get(id)
+  return touch ? `${t?.last ?? ''}/${t?.open ? 1 : 0}` : '-'
+}
 const recordSig = (r: ClientOpsRecord) => {
   try {
     return JSON.stringify(r)
@@ -596,12 +604,12 @@ const recordSig = (r: ClientOpsRecord) => {
   }
 }
 /** 기억해 둔 것으로 바로 낼 수 없는 업체 수(오늘 화면이 바로 계산할지 · 나눠 계산할지 고른다) */
-export function missingDecisionCount(records: readonly ClientOpsRecord[], today: string, notices: readonly GrantNotice[], usable?: (key: string) => boolean): number {
+export function missingDecisionCount(records: readonly ClientOpsRecord[], today: string, notices: readonly GrantNotice[], usable?: (key: string) => boolean, touch: DecisionTouch = null): number {
   const ctx = `${today}|${memoIdOf(notices)}|${memoIdOf(usable)}`
   let n = 0
   for (const r of records) {
     const m = decisionMemo.get(r.id)
-    if (!m || m.ctx !== ctx) n++
+    if (!m || m.ctx !== `${ctx}|${touchSig(touch, r.id)}`) n++
     else if (m.rec !== r) {
       const sig = recordSig(r)
       if (sig && sig === m.sig) m.rec = r
@@ -612,25 +620,25 @@ export function missingDecisionCount(records: readonly ClientOpsRecord[], today:
 }
 
 /** budgetMs 동안만 계산해 기억해 둔다 — 남은 업체 수를 돌려준다(0 이면 끝) */
-export function warmDecisions(records: readonly ClientOpsRecord[], today: string, notices: readonly GrantNotice[], usable: ((key: string) => boolean) | undefined, budgetMs: number): number {
+export function warmDecisions(records: readonly ClientOpsRecord[], today: string, notices: readonly GrantNotice[], usable: ((key: string) => boolean) | undefined, budgetMs: number, touch: DecisionTouch = null): number {
   const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now()
   const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now())
   const ctx = `${today}|${memoIdOf(notices)}|${memoIdOf(usable)}`
   let left = 0
   for (const r of records) {
     const m = decisionMemo.get(r.id)
-    if (m && m.ctx === ctx && m.rec === r) continue
+    if (m && m.ctx === `${ctx}|${touchSig(touch, r.id)}` && m.rec === r) continue
     if (now() - t0 >= budgetMs) {
       left++
       continue
     }
-    decisionsFor(r, today, notices, usable)
+    decisionsFor(r, today, notices, usable, touch)
   }
   return left
 }
 
-function decisionsFor(r: ClientOpsRecord, today: string, notices: readonly GrantNotice[], usable?: (key: string) => boolean): Decision[] {
-  const ctx = `${today}|${memoIdOf(notices)}|${memoIdOf(usable)}`
+function decisionsFor(r: ClientOpsRecord, today: string, notices: readonly GrantNotice[], usable?: (key: string) => boolean, touch: DecisionTouch = null): Decision[] {
+  const ctx = `${today}|${memoIdOf(notices)}|${memoIdOf(usable)}|${touchSig(touch, r.id)}`
   const m = decisionMemo.get(r.id)
   if (m && m.ctx === ctx) {
     if (m.rec === r) return m.list
@@ -640,7 +648,7 @@ function decisionsFor(r: ClientOpsRecord, today: string, notices: readonly Grant
       return m.list
     }
   }
-  const list = buildDecisions(r, today, notices, usable)
+  const list = buildDecisions(r, today, notices, usable, touch)
   decisionMemo.set(r.id, { rec: r, sig: recordSig(r), ctx, list })
   return list
 }

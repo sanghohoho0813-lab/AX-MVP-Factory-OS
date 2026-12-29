@@ -1,7 +1,7 @@
 /**
  * D-1007 약속 결과 창 — 지난 약속(미팅 · 방문 · 통화)을 그 자리에서 닫는다.
  *
- *  - 셋 중 하나를 고른다: 했어요 · 옮겼어요(미뤄진 것 · 당겨진 것) · 취소됐어요. 고르기 전에는 다른 칸이 나오지 않는다.
+ *  - 하나를 고른다: 했어요 · 안 받으셨어요/못 만났어요(통화 · 만남만) · 옮겼어요(미뤄진 것 · 당겨진 것) · 취소됐어요. 고르기 전에는 다른 칸이 나오지 않는다.
  *  - 했어요: 들은 말(말로 적기) → 읽은 업체 사정 · 다음 약속을 보여 주고(고칠 수 있다) · 계약 전이면 영업 단계까지 저장 한 번.
  *  - 읽은 것은 글에 있는 것만 — 없는 날짜 · 반응을 지어내지 않는다. 규칙 계산(AI 아님) · 외부 발송 0.
  *  - 저장은 부르는 훅(useApptResult)이 한 길로 한다.
@@ -13,9 +13,11 @@ import { MicButton, MicCancel } from '../chat/MicButton'
 import { DictationBar } from '../chat/DictationBar'
 import { useMicInput } from '../../lib/useMicInput'
 import { NextStepFields } from './NextStepEditor'
-import { APPT_OUTCOMES, APPT_OUTCOME_LABEL, apptHeard, apptMd, apptName, apptStageOf, heardWords, replaceWords, type ApptInput, type ApptOutcome, type ApptRef } from '../../services/apptResult'
+import { apptOutcomeLabel, apptOutcomes, apptHeard, apptMd, apptName, apptStageOf, heardWords, replaceWords, type ApptInput, type ApptOutcome, type ApptRef } from '../../services/apptResult'
 import { datedPromises, newPromisedDocs } from '../../services/promisedDocs'
-import { friendlyDate, joinNextTime, relativeDay, splitNextTime } from '../../services/clientOpsNextAction'
+import { NEXT_TIME_OPTIONS, friendlyDate, joinNextTime, relativeDay, splitNextTime } from '../../services/clientOpsNextAction'
+import { missKindOf, missNextText, missText, missWord, missesOf, retryDays, retryDefault } from '../../services/missed'
+import { copyText } from '../../lib/copyText'
 import { suggestsFirstMeeting } from '../../services/apptKind'
 import { withSalesStage } from '../../services/salesPipeline'
 import { particle } from '../../lib/josa'
@@ -23,7 +25,7 @@ import type { ClientOpsRecord } from '../../types/clientOps'
 import { isFirstCall } from '../../services/leftWords'
 import { LeftWordsLine } from '../sales/LeftWordsLine'
 
-const SAVE_LABEL: Record<ApptOutcome, string> = { done: '기록하기', moved: '날짜 옮기기', canceled: '취소로 적기' }
+const SAVE_LABEL: Record<ApptOutcome, string> = { done: '기록하기', missed: '기록하기', moved: '날짜 옮기기', canceled: '취소로 적기' }
 const chip = (on: boolean) => `tap t-sub min-h-10 rounded-full border px-3 font-semibold ${on ? 'border-brand-600 text-brand-700' : 'border-slate-300 text-slate-600 hover:border-slate-400'}`
 
 export function ApptResultSheet({
@@ -33,6 +35,7 @@ export function ApptResultSheet({
   initial = null,
   initialTo,
   initialWhy = '',
+  sender = '',
   draft,
   onDraft,
   onSave,
@@ -49,6 +52,8 @@ export function ApptResultSheet({
   initialTo?: { date?: string; time?: string }
   /** 그사이 약속이 바뀌어 창을 다시 그릴 때 적어 둔 까닭 */
   initialWhy?: string
+  /** 고객 글에 적을 내 이름(못 닿았을 때 남길 문자) */
+  sender?: string
   /** 닫았다 다시 열어도 적던 말이 남게(이 탭 안) */
   draft: string
   onDraft: (text: string) => void
@@ -61,7 +66,8 @@ export function ApptResultSheet({
   const name = apptName(seen.text)
   const seenTime = splitNextTime(seen.text).time
   const late = seen.date !== '' && seen.date < today
-  const [outcome, setOutcome] = useState<ApptOutcome | null>(initial)
+  // 말로 고른 채 연 창이라도 이 약속에 없는 고르기면(혼자 하는 일의 '못 만났어요') 고르지 않은 채로
+  const [outcome, setOutcome] = useState<ApptOutcome | null>(initial && apptOutcomes(seen.text).includes(initial) ? initial : null)
   const [memo, setMemoState] = useState(draft)
   const setMemo = (v: string) => {
     setMemoState(v)
@@ -83,6 +89,15 @@ export function ApptResultSheet({
   const [nextSet, setNextSet] = useState<{ on: boolean; text: string; time: string; date: string } | null>(null)
   const [moved, setMoved] = useState(() => ({ text: name, time: initialTo?.time ?? seenTime, date: initialTo?.date ?? '' }))
   const [toM1, setToM1] = useState(true)
+
+  // D-1027 못 닿았을 때 — 앞서 몇 번 못 닿았는지 · 다시 걸 날(많이 못 닿았을수록 띄워 둔다)
+  const outcomes = apptOutcomes(seen.text)
+  const missKind = missKindOf(name) ?? 'call'
+  const [missed] = useState(() => missesOf(record))
+  const [retry, setRetry] = useState(() => ({ date: initial === 'missed' && initialTo?.date ? initialTo.date : retryDefault(today, missed.n), time: initial === 'missed' ? (initialTo?.time ?? '') : '' }))
+  const [retryOther, setRetryOther] = useState(false)
+  const [copied, setCopied] = useState<'ok' | 'no' | ''>('')
+  const smsText = missText(record, sender, { kind: missKind, name, date: seen.date, today, before: missed.n })
 
   const sendRef = useRef<(full: string) => void>(() => undefined)
   const mic = useMicInput(memo, setMemo, (full) => sendRef.current(full))
@@ -128,7 +143,7 @@ export function ApptResultSheet({
   const past = (d: string) => d !== '' && d < today
   const movedText = joinNextTime(moved.text.trim() || name, moved.time)
   const sameMove = moved.date === seen.date && movedText === seen.text
-  const blocked = !outcome || busy || (outcome === 'moved' ? !moved.date || past(moved.date) || sameMove : past(next.on ? next.date : ''))
+  const blocked = !outcome || busy || (outcome === 'moved' ? !moved.date || past(moved.date) || sameMove : outcome === 'missed' ? !retry.date || past(retry.date) : past(next.on ? next.date : ''))
   const noted = !!stage && (stage.sure || (stage.canMove && move))
 
   const save = async (text: string) => {
@@ -141,7 +156,7 @@ export function ApptResultSheet({
         outcome,
         memo: outcome === 'done' ? text : why,
         doneOn,
-        next: outcome === 'moved' ? { text: movedText, date: moved.date } : nextFilled ? { text: joinNextTime(next.text.trim() || name, next.time), date: next.date } : last,
+        next: outcome === 'moved' ? { text: movedText, date: moved.date } : outcome === 'missed' ? { text: joinNextTime(missNextText(name, missKind), retry.time), date: retry.date } : nextFilled ? { text: joinNextTime(next.text.trim() || name, next.time), date: next.date } : last,
         heard: heardOn,
         replace: replaceOn,
         docs: docsPick ?? readDocs(text).every((d) => d.sure),
@@ -155,14 +170,14 @@ export function ApptResultSheet({
   }
   sendRef.current = (full) => void save(full)
 
-  // 셋 중 하나 고르기 — 화살표 키로 옮기고 Tab 은 고른 칸 하나에만 선다(반응 남기기 창과 같은 꼴)
+  // 하나 고르기 — 화살표 키로 옮기고 Tab 은 고른 칸 하나에만 선다(반응 남기기 창과 같은 꼴)
   const group = useRef<HTMLDivElement>(null)
   const onArrow = (e: KeyboardEvent<HTMLDivElement>) => {
     const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0
     if (!step) return
     e.preventDefault()
-    const at = outcome ? APPT_OUTCOMES.indexOf(outcome) : step > 0 ? -1 : 0
-    const to = APPT_OUTCOMES[(at + step + APPT_OUTCOMES.length) % APPT_OUTCOMES.length]
+    const at = outcome ? outcomes.indexOf(outcome) : step > 0 ? -1 : 0
+    const to = outcomes[(at + step + outcomes.length) % outcomes.length]
     choose(to)
     group.current?.querySelector<HTMLButtonElement>(`[data-outcome="${to}"]`)?.focus()
   }
@@ -218,8 +233,8 @@ export function ApptResultSheet({
           )}
         </p>
         {isFirstCall(seen.text) && <LeftWordsLine record={record} max={90} />}
-        <div ref={group} role="radiogroup" aria-label="약속 결과" onKeyDown={onArrow} className="grid grid-cols-3 gap-1 rounded-(--radius-control) bg-slate-100 p-1">
-          {APPT_OUTCOMES.map((o, i) => (
+        <div ref={group} role="radiogroup" aria-label="약속 결과" onKeyDown={onArrow} className={`grid gap-1 rounded-(--radius-control) bg-slate-100 p-1 ${outcomes.length === 4 ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'}`}>
+          {outcomes.map((o, i) => (
             <button
               key={o}
               type="button"
@@ -231,7 +246,7 @@ export function ApptResultSheet({
               data-outcome={o}
               className={`tap t-body min-h-11 rounded-(--radius-control) px-1.5 py-2 leading-snug font-semibold break-keep ${outcome === o ? 'bg-white text-slate-900 shadow-sm ring-1 ring-slate-300' : 'text-slate-600 hover:bg-white/60'}`}
             >
-              {APPT_OUTCOME_LABEL[o]}
+              {apptOutcomeLabel(o, seen.text)}
             </button>
           ))}
         </div>
@@ -283,11 +298,91 @@ export function ApptResultSheet({
           </div>
         )}
 
+        {outcome === 'missed' && (
+          <div className="flex flex-col gap-3" data-testid="appt-missed">
+            {missed.n > 0 && (
+              <p className="t-sub break-keep text-slate-700" data-testid="appt-missed-before">
+                {missWord(missed.n, missKind)} · 마지막 {apptMd(missed.day)}
+              </p>
+            )}
+            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="다시 걸 날">
+              <span className="t-sub mr-1 font-semibold text-slate-700">다시 걸 날</span>
+              {[today, ...retryDays(today)].map((d) => (
+                <button
+                  key={d}
+                  type="button"
+                  aria-pressed={!retryOther && retry.date === d}
+                  onClick={() => {
+                    setRetryOther(false)
+                    setRetry((x) => ({ ...x, date: d }))
+                  }}
+                  data-testid="appt-retry"
+                  data-date={d}
+                  className={chip(!retryOther && retry.date === d)}
+                >
+                  {d === today ? '오늘 이따' : `${apptMd(d)}(${friendlyDate(d).slice(-2, -1)})`}
+                </button>
+              ))}
+              {retryOther || ![today, ...retryDays(today)].includes(retry.date) ? (
+                <input
+                  type="date"
+                  value={retry.date}
+                  min={today}
+                  onChange={(e) => {
+                    setRetryOther(true)
+                    setRetry((x) => ({ ...x, date: e.target.value }))
+                  }}
+                  aria-label="다시 걸 날짜"
+                  data-testid="appt-retry-date"
+                  className="t-sub h-10 rounded-(--radius-control) border border-slate-300 bg-white px-2 text-slate-700"
+                />
+              ) : (
+                <button type="button" onClick={() => setRetryOther(true)} data-testid="appt-retry-other" className={chip(false)}>
+                  다른 날
+                </button>
+              )}
+              <select
+                value={retry.time}
+                onChange={(e) => setRetry((x) => ({ ...x, time: e.target.value }))}
+                aria-label="다시 걸 시각"
+                data-testid="appt-retry-time"
+                className="t-sub h-10 rounded-full border border-slate-300 bg-white pl-3 text-slate-700"
+              >
+                <option value="">시각 안 정함</option>
+                {retry.time && !NEXT_TIME_OPTIONS.includes(retry.time) && <option value={retry.time}>{retry.time}</option>}
+                {NEXT_TIME_OPTIONS.map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </select>
+            </div>
+            {past(retry.date) && <p className="t-sub text-danger-700">지난 날이에요 — 다시 걸 날을 골라 주세요</p>}
+            <div className="flex flex-col gap-1">
+              <div className="flex min-h-10 items-center justify-between gap-2">
+                <span className="t-sub font-semibold text-slate-700">남길 문자(선택)</span>
+                <button
+                  type="button"
+                  onClick={() => void copyText(smsText).then((ok) => setCopied(ok ? 'ok' : 'no'))}
+                  data-testid="appt-missed-copy"
+                  className="tap t-sub min-h-10 font-semibold text-brand-700 hover:underline"
+                >
+                  {copied === 'ok' ? '복사했어요' : '문구 복사'}
+                </button>
+              </div>
+              <p className="t-sub rounded-(--radius-control) border border-slate-200 px-3 py-2 break-keep whitespace-pre-line text-slate-800 select-text" data-testid="appt-missed-text">
+                {smsText}
+              </p>
+              {copied === 'no' && <p className="t-sub text-danger-700">복사하지 못했어요 — 글을 길게 눌러 복사해 주세요</p>}
+            </div>
+          </div>
+        )}
+
         {outcome && (
           <div className="flex flex-col gap-1">
             <div className="flex min-h-10 items-center justify-between gap-2">
               <label htmlFor="appt-memo" className="t-sub font-semibold text-slate-700">
-                {outcome === 'done' ? '들은 말' : '까닭'}(선택)
+                {outcome === 'done' ? '들은 말' : outcome === 'missed' ? '메모' : '까닭'}(선택)
               </label>
               {outcome === 'done' && (
                 <span className="flex items-center">
@@ -303,7 +398,7 @@ export function ApptResultSheet({
               onChange={(e) => (outcome === 'done' ? setMemo : setWhy)(e.target.value)}
               rows={outcome === 'done' ? 3 : 1}
               maxLength={4000}
-              placeholder={outcome === 'done' ? '예: 직원 2명 더 뽑는대요. 9월 17일 오후 2시에 다시 방문하기로' : '예: 대표님 출장'}
+              placeholder={outcome === 'done' ? '예: 직원 2명 더 뽑는대요. 9월 17일 오후 2시에 다시 방문하기로' : outcome === 'missed' ? '예: 직원분이 오후에 다시 걸라고 하심' : '예: 대표님 출장'}
               className="t-body min-h-11 w-full resize-y rounded-(--radius-control) border border-slate-300 px-3 py-2 break-keep focus:border-brand-500 focus:outline-none"
               data-testid="appt-memo"
             />

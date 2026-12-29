@@ -849,11 +849,11 @@ https://www.bizinfo.go.kr/web/lay1/bbs/S1T122C128/AS/74/view.do?pblancId=PBLN_00
 
   // 다시 연락 — 오래 조용한 잠재고객만
   const quiet = normalizeClientOps({ id: 'p1', companyName: '조용상사', representativeName: '최대표', status: 'waiting', updatedAt: '2026-07-01T00:00:00Z', activity: [{ id: 'a', kind: 'sales', text: '1차 미팅', serviceKey: null, at: '2026-07-01T00:00:00Z' }] } as never)
-  const fu = buildDecisions(quiet, T, []).find((d) => d.kind === 'followup')
+  const fu = buildDecisions(quiet, T, [], undefined, new Map()).find((d) => d.kind === 'followup')
   check('다시 연락: 97일 조용한 잠재고객은 오늘 보낼 안내가 맡는다(D-1026) — 확인할 것은 반년 넘게 조용한 곳부터', !fu, fu)
-  const older = buildDecisions(normalizeClientOps({ ...quiet, createdAt: '2026-01-01T00:00:00Z', activity: [], sales: { stage: 'm1done', movedAt: '2026-03-20T00:00:00Z', history: [{ at: '2026-03-01T00:00:00Z', from: null, to: 'lead' }, { at: '2026-03-20T00:00:00Z', from: 'lead', to: 'm1done' }] } } as never), T, []).find((d) => d.kind === 'followup')
+  const older = buildDecisions(normalizeClientOps({ ...quiet, createdAt: '2026-01-01T00:00:00Z', activity: [], sales: { stage: 'm1done', movedAt: '2026-03-20T00:00:00Z', history: [{ at: '2026-03-01T00:00:00Z', from: null, to: 'lead' }, { at: '2026-03-20T00:00:00Z', from: 'lead', to: 'm1done' }] } } as never), T, [], undefined, new Map()).find((d) => d.kind === 'followup')
   check('다시 연락: 200일 조용한 잠재고객 → 연락 문구(최대표님)', !!older && older.title.includes('200일') && older.effect.type === 'copy' && older.effect.text.includes('최대표님'), older)
-  check('다시 연락: 계약 고객은 아님(안부 칸이 맡는다)', !buildDecisions({ ...quiet, status: 'active' }, T, []).some((d) => d.kind === 'followup'))
+  check('다시 연락: 계약 고객은 아님(안부 칸이 맡는다)', !buildDecisions({ ...quiet, status: 'active' }, T, [], undefined, new Map()).some((d) => d.kind === 'followup'))
 
   // 순서 · 한 번에
   const all = buildDecisions({ ...svc, fees: base.fees }, T, [])
@@ -900,13 +900,13 @@ https://www.bizinfo.go.kr/web/lay1/bbs/S1T122C128/AS/74/view.do?pblancId=PBLN_00
   const T = '2026-10-06'
   const at = '2026-10-06T01:00:00Z'
   const hold = normalizeClientOps({ id: 'h1', companyName: '보류상사', representativeName: '정대표', status: 'waiting', createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-03-01T00:00:00Z', sales: { stage: 'hold', movedAt: '2026-03-01T00:00:00Z' }, activity: [{ id: 'a0', kind: 'sales', text: '보류', serviceKey: null, at: '2026-03-01T00:00:00Z' }] } as never)
-  const f1 = buildDecisions(hold, T, []).find((d) => d.kind === 'followup')!
+  const f1 = buildDecisions(hold, T, [], undefined, new Map()).find((d) => d.kind === 'followup')!
   const answeredHold = { ...withDecisionAnswer(hold, f1, 'no', [], at), updatedAt: at }
-  check('보류 업체: [안 함] 뒤 저장해도 같은 질문이 새로 나오지 않음', !!f1 && !buildDecisions(answeredHold, T, []).some((d) => d.kind === 'followup'), buildDecisions(answeredHold, T, []).map((d) => d.id))
+  check('보류 업체: [안 함] 뒤 저장해도 같은 질문이 새로 나오지 않음', !!f1 && !buildDecisions(answeredHold, T, [], undefined, new Map()).some((d) => d.kind === 'followup'), buildDecisions(answeredHold, T, []).map((d) => d.id))
   const lead = normalizeClientOps({ id: 'l1', companyName: '조용리드', status: 'waiting', createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-05-01T00:00:00Z', activity: [{ id: 'a1', kind: 'sales', text: '첫 연락', serviceKey: null, at: '2026-05-01T00:00:00Z' }] } as never)
   const empty = buildDecisions(lead, T, []).find((d) => d.kind === 'next')!
   const afterNo = { ...withDecisionAnswer(lead, empty, 'no', [], at), updatedAt: at }
-  check('다른 질문에 [아니에요] 해도 다시 연락 질문은 남는다(저장 ≠ 연락)', buildDecisions(afterNo, T, []).some((d) => d.kind === 'followup'))
+  check('다른 질문에 [아니에요] 해도 다시 연락 질문은 남는다(저장 ≠ 연락)', buildDecisions(afterNo, T, [], undefined, new Map()).some((d) => d.kind === 'followup'))
   const m = normalizeClientOps({ id: 'mm', companyName: '나중상사', status: 'active', fees: [{ id: 'f1', label: '계약금', amount: 1_000_000, dueDate: '2026-09-20', receivedAt: null }] } as never)
   const md = buildDecisions(m, T, []).find((d) => d.kind === 'money')!
   const later = withDecisionAnswer(m, md, 'no', [], at)

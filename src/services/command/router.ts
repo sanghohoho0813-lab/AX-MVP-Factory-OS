@@ -19,7 +19,7 @@ import { postedAsk, type PostedAsk } from './postedRun'
 import { postMarkCommand, subEndCommand, type PostMark, type SubEnd } from './finishCommand'
 import { memoryAsk, type MemoryAsk } from './memoryAsk'
 import { recallAsk, type RecallAsk } from './recallCommand'
-import { apptSaid } from './apptCommand'
+import { apptSaid, missedCallTodo } from './apptCommand'
 import { metAsk, type MetAsk } from './metCommand'
 import { remindListAsk } from './remindRun'
 import type { NameFix } from './nameFix'
@@ -542,7 +542,7 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
   const said = apptAt()
   const apptOpen = (a: NonNullable<ReturnType<typeof apptAt>>): CommandPlan => ({ kind: 'open', path: a.path, label: `${a.name} 약속 결과`, heard: `${a.name} — 약속 결과 남기기`, toast: `${a.name} 약속 결과 — 맞으면 저장을 누르세요` })
   //   '방문했는데 못 만났어 다음 주에 다시 가기로 했어' 처럼 들은 말이 같이 있으면 창으로 가로채지 않는다(말한 것이 사라지지 않게 — 아래 기록 판이 받는다)
-  if (said?.open === 'canceled' || (said?.open === '1' && !debriefCommand(text, ctx.clients, ctx.aliases ?? {}, ctx.focusClientId ?? null, ctx.today))) return apptOpen(said)
+  if (said?.open === 'canceled' || ((said?.open === '1' || said?.open === 'missed') && !debriefCommand(text, ctx.clients, ctx.aliases ?? {}, ctx.focusClientId ?? null, ctx.today))) return apptOpen(said)
   // 0″ 지우라는 말(D-777) — 말로는 지우지 않는다('방금 … 지워 줘' 는 위에서 취소로)
   const refuse = refuseAsk(text, ctx.clients, ctx.aliases ?? {})
   if (refuse) return { kind: 'refuse', cmd: refuse }
@@ -931,6 +931,9 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
   //   다른 길잡이가 받지 않은 말만(독립 검토 — 앞에 두었더니 '사업자등록번호 뭐였지 · 계약 기간 뭐였지 · 정책자금 어디까지 했었지' 를 가로챘다)
   const recall = recallAsk(scoped, ctx.clients, ctx.aliases ?? {})
   if (recall) return { kind: 'recall', ask: recall }
+  // D-1027 약속 없이 건 전화를 안 받으셨다('우일산업 전화했는데 안 받아') → 다시 걸 할 일 한 줄(한 번 누르게)
+  const missedCall = missedCallTodo(text, ctx.clients, ctx.aliases ?? {}, ctx.today)
+  if (missedCall) return { kind: 'todo', items: [missedCall], ask: true }
   // 끝″ — 말끝 없이 적은 약속(D-826 · '다음 주 월요일 10시에 한솔테크 방문' · 다른 길잡이가 받지 않은 말만) → 넣을지 한 번 묻는 판
   // D-911 '다음 주에 ○○ 미팅 잡아 줘 · ○○ 대표님이랑 미팅 날짜 잡아 줘' — 시각을 안 말한 '잡아 줘' 는 약속을 잡으라는 할 일(한 번 누르게)
   const arrange = meetArrange(scoped, ctx.today, ctx.clients, ctx.aliases ?? {})

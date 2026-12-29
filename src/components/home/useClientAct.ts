@@ -20,7 +20,8 @@ import type { ClientEditCommand, StageCommand } from '../../services/command/cli
 import { APPLY_ACTION, askBeforeWrite, type ActOutcome } from '../../services/command/clientEditResult'
 import type { DocTick, SentTick, DocDate } from '../../services/command/tickCommand'
 import { applyDocDate, docDateAskResult, docDateDoneResult, docDateNoneResult, docDateTargets, revertDocDate, applyDocTargets, DOC_ALL_ACTION, docAlreadyResult, docAskResult, docDoneResult, docNoneResult, docTargets, revertDocTargets, sentActionId, sentAskResult, sentChoices, sentDoneResult, sentNoneResult, sentPickResult, type DocTarget } from '../../services/command/tickRun'
-import { NOTICE_KIND_WORD, againNoticeNow, outboundNotices, type OutboundNotice } from '../../services/outbound'
+import { NOTICE_KIND_WORD, againNotice, againNoticeNow, outboundNotices, type OutboundNotice } from '../../services/outbound'
+import { recontactOf } from '../../services/recontact'
 import { referAskedNotice } from '../../services/referral'
 import { contractStageOf, type ClientOpsRecord, type DocumentKey } from '../../types/clientOps'
 import { useToast } from '../ui/toastContext'
@@ -213,9 +214,15 @@ export function useClientAct(deps: {
     // D-1023 소개 부탁은 창에서 보낸 것이라 보낼 안내에 없다 — 말로 '부탁했어' 도 같은 자리에 적는다
     const asked = cmd.kinds.includes('refer') && contractStageOf(record.status) !== 'pre' ? [referAskedNotice(record, todayLocalDate(), depsRef.current.sender?.() ?? '')] : []
     // D-1026 다시 연락은 업무 일기까지 봐야 '보낼 안내' 에 뜬다 — 말로 '다시 연락했어' 는 바로 그 업체 것으로 적는다
-    const againNotice = cmd.kinds.includes('again') ? againNoticeNow(record, todayLocalDate(), depsRef.current.sender?.() ?? '') : null
-    const again = againNotice ? [againNotice] : []
-    const choices = sentChoices(cmd, [...noticesOf(record, todayLocalDate()), ...asked, ...again])
+    const saidAgain = cmd.kinds.includes('again') ? againNoticeNow(record, todayLocalDate(), depsRef.current.sender?.() ?? '') : null
+    const again = saidAgain ? [saidAgain] : []
+    const others = noticesOf(record, todayLocalDate())
+    // '○○ 안내 보냈어'(무슨 안내인지 안 말함) — 다른 안내가 없고 다시 연락할 때가 된 곳이면 그것
+    if (!again.length && !cmd.kinds.length && !others.length) {
+      const due = recontactOf(record, todayLocalDate(), depsRef.current.sender?.() ?? '')
+      if (due) again.push(againNotice(due, todayLocalDate()))
+    }
+    const choices = sentChoices(cmd, [...others, ...asked, ...again])
     if (!choices.length) {
       if (!cmd.sure) return false
       clearPending()
