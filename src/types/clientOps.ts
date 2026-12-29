@@ -451,6 +451,8 @@ export interface ContractStart {
   works: ServiceKey[]
   /** 이미 계약한 업체의 추가 계약 */
   more?: true
+  /** 이번에 쓴 제안서가 있다 — 그 '어디까지' · 부가세 조건을 같이 말해도 된다(지난 제안의 조건이 새 계약에 붙지 않게) */
+  offer?: true
 }
 
 export function emptyContract(): ContractInfo {

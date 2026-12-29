@@ -556,7 +556,6 @@ const CLIENT_SAYS: readonly { say: (name: string) => string; pro?: boolean }[] =
   { say: (n) => `${n} 할 일 뭐 있어` },
   { say: (n) => `${n} 매출 30억으로 적어 줘` },
   { say: (n) => `${n} 최근에 뭐 했어` },
-  { say: (n) => `${n} 계약 첫 안내 문구 보여 줘` },
   { say: (n) => `${n} 이번 달 한 일 보낼 글 써 줘` },
   { say: (n) => `${n} 소개 부탁 글 써 줘` },
   { say: (n) => `${n} 서류 올리기 링크 줘` },
@@ -574,6 +573,7 @@ const CLIENT_SAYS: readonly { say: (name: string) => string; pro?: boolean }[] =
   { say: (n) => `${n} 전화했는데 안 받으셔` },
   { say: (n) => `${n} 제안서 만들어 줘` },
   { say: (n) => `${n} 자문료 매달 25일 30만 원 받기로 했어` },
+  { say: (n) => `${n} 계약 첫 안내 문구 보여 줘` },
 ]
 
 export function helpResult(basic: boolean, sampleClient = ''): CommandResult {

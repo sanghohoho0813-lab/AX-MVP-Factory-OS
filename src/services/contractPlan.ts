@@ -11,6 +11,7 @@ import type { ClientOpsRecord, FeeConditionKind, FeeItem, FeeKind } from '../typ
 import { FEE_CONDITION_LABEL } from '../types/clientOps'
 import { withActivity } from './clientOpsActivity'
 import { withContract } from './clientOpsService'
+import { withStartFees } from './contractStart'
 import { withSalesStage } from './salesPipeline'
 import { contractStageOf } from '../types/clientOps'
 
@@ -155,7 +156,7 @@ export function withContractPlan(record: ClientOpsRecord, lines: PlanLine[], o: 
     }
   })
   if (added.length === 0) return next
-  next = { ...next, fees: [...next.fees, ...added] }
+  next = withStartFees({ ...next, fees: [...next.fees, ...added] }, o.today, { fees: added.map((f) => f.id) })
   const sum = added.reduce((s, f) => s + (f.amount ?? 0), 0)
   const got = added.filter((f) => f.receivedAt).reduce((s, f) => s + (f.amount ?? 0), 0)
   return withActivity(next, 'fee_added', `수금 계획 ${added.length}개 · ${sum.toLocaleString('ko-KR')}원${got > 0 ? ` (오늘 입금 ${got.toLocaleString('ko-KR')}원)` : ''}`, null, at)

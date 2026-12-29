@@ -11,6 +11,7 @@ import { getDataModeConfig } from '../data/dataMode'
 import { getSupabaseClient } from '../lib/supabase/client'
 import { generateId, notifyStoreChanged, readJson, STORAGE_KEYS, writeJson } from '../storage/localStore'
 import { nowIso, todayLocalDate } from '../lib/appClock'
+import { withStartFees } from './contractStart'
 import { formatFileSize } from '../lib/format'
 import {
   DOCUMENTS,
@@ -203,7 +204,7 @@ function normalizeContractStart(raw: unknown): { start?: ContractStart } {
   const s = raw as Partial<ContractStart>
   const ids = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x !== '').slice(0, 60) : [])
   if (typeof s.id !== 'string' || !/^[\w-]{3,80}$/.test(s.id) || typeof s.on !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(s.on)) return {}
-  return { start: { id: s.id, on: s.on, fees: ids(s.fees), monthly: ids(s.monthly), works: ids(s.works) as ContractStart['works'], ...(s.more === true ? { more: true as const } : {}) } }
+  return { start: { id: s.id, on: s.on, fees: ids(s.fees), monthly: ids(s.monthly), works: ids(s.works) as ContractStart['works'], ...(s.more === true ? { more: true as const } : {}), ...(s.offer === true ? { offer: true as const } : {}) } }
 }
 
 /**
@@ -1520,7 +1521,7 @@ export function withNewFee(record: ClientOpsRecord, fee: Partial<FeeItem>): Clie
     ...(fee.conditionMetAt ? { conditionMetAt: fee.conditionMetAt } : {}),
   }
   const label = item.amount === null ? item.label : `${item.label} ${item.amount.toLocaleString('ko-KR')}원`
-  return withActivity({ ...record, fees: [...record.fees, withoutHiddenDue(item)] }, 'fee_added', `수금 항목 추가 — ${label}`)
+  return withActivity(withStartFees({ ...record, fees: [...record.fees, withoutHiddenDue(item)] }, todayLocalDate(), { fees: [item.id] }), 'fee_added', `수금 항목 추가 — ${label}`)
 }
 
 export function withFee(record: ClientOpsRecord, feeId: string, patch: Partial<FeeItem>): ClientOpsRecord {

@@ -2,6 +2,9 @@
  * D-1013 계약하면 업무가 실제로 시작된다 — 제안 항목 → 업무 항목 · 절반은 마칠 때 → 그 업무를 끝내면 묻는 잔금 → 청구 문구 ·
  * 고객 글의 업무 이름(짧게 자른 이름 · 내려 둔 항목) · 다른 업체 업무가 이 업체 글 · 숫자에 섞이지 않게 · 없는 칸 읽기.
  */
+import { withContractPlan } from '../contractPlan'
+import { sentChoices } from '../command/tickRun'
+import { withSalesStage } from '../salesPipeline'
 import { contractWorks, halfLines, isHalfTerm, wholeLines } from '../contractWork'
 import { contractCloseDraft, contractSavedText, contractedNamesOf, withContractClose, type ContractCloseDraft } from '../salesContract'
 import { createCustomService, ensureCustomServiceCatalog, ensureWorkItems, listCustomServices, loadCustomServicesIntoCatalog, normalizeCustomService, toServiceMeta, archiveCustomService } from '../customServiceService'
@@ -17,7 +20,7 @@ import { noticeSection } from '../assistant/turn'
 import { buildClientReport } from '../clientReport'
 import { withOfferSheet } from '../offerSheet'
 import { clientNowItems } from '../../components/ops/clientNow'
-import { normalizeClientOps, withFee, withService } from '../clientOpsService'
+import { normalizeClientOps, withFee, withNewFee, withService } from '../clientOpsService'
 import { serviceStateOf, type ClientOpsRecord } from '../../types/clientOps'
 import { todayLocalDate } from '../../lib/appClock'
 
@@ -259,6 +262,75 @@ await loadCustomServicesIntoCatalog(null)
   const late = { ...signed, fees: signed.fees.map((f) => (f.dueDate ? { ...f, dueDate: day(-1) } : f)) }
   check('S18 받을 날이 지났어도 날짜 없는 줄로 두지 않는다', /계약금\(절반\) 225만원 · 예정일 \d+월 \d+일/.test(of(late).find((n) => n.kind === 'start')?.text ?? ''), of(late).map((n) => n.text))
   check('S16 청구 · 입금 안내에도 계좌 한 줄', of(claim).filter((n) => n.kind === 'fee').every((n) => n.text.includes(`입금 계좌: ${BANK}`)) && of(claim).some((n) => n.kind === 'fee'), of(claim).map((n) => [n.kind, n.text]))
+
+  /* 두 번째 독립 검토 — 고객에게 가는 글이 사실과 달라지던 것 */
+  const go = (x: ClientOpsRecord, today = TODAY) => of(x, today).find((n) => n.kind === 'start')?.text ?? ''
+  {
+    const base = await close(offer(lead('t1'), [{ name: '벤처인증', fee: 500 }]), contractCloseDraft(offer(lead('t1'), [{ name: '벤처인증', fee: 500 }]), { today: TODAY }))
+    const cut = withFee(base, base.fees[0].id, { amount: 2_000_000 })
+    const split = withNewFee(cut, { kind: 'interim', label: '잔금', amount: 3_000_000, conditionKind: 'project_done' })
+    check('T1 계약 뒤 수금 탭에서 나눈 돈도 첫 안내에(빠진 채 합계를 말하지 않는다)', go(split).includes('- 잔금 300만원 · ') && go(split).includes('합계 500만원'), go(split))
+    const plan = withContractPlan(cut, [{ kind: 'interim', label: '잔금', amount: 3_000_000, when: { kind: 'project_done' } }] as never, { today: TODAY, total: 5_000_000 } as never)
+    check('T2 [계약 · 수금 한 번에] 로 더한 돈도', go(plan).includes('잔금 300만원') && go(plan).includes('합계 500만원'), go(plan))
+    const told = withNoticeSent(base, of(base).find((n) => n.kind === 'start')!, TODAY, AT).record
+    check('T3 이미 보낸 안내의 돈 목록은 바꾸지 않는다', withNewFee(told, { label: '잔금', amount: 1 }).contract.start?.fees.length === 1)
+  }
+  check('T4 끝나는 날을 모르는 매달 비용에 "언제까지" 를 지어내지 않는다 · 알면 말한다', !/까지\)/.test(mText) && /\(\d+년 \d+월까지\)/.test(go({ ...monthly, contract: { ...monthly.contract, endsAt: day(360) } })), mText)
+  {
+    const first = await close(offer(lead('t5'), [{ name: '벤처인증 대행', scope: '실사까지', fee: 300 }], '부가세 별도'), contractCloseDraft(offer(lead('t5'), [{ name: '벤처인증 대행', scope: '실사까지', fee: 300 }], '부가세 별도'), { today: TODAY }))
+    const told = withNoticeSent(first, of(first).find((n) => n.kind === 'start')!, TODAY, AT).record
+    const plain = { ...contractCloseDraft(told, { today: TODAY }), lines: [{ label: '특허 등록', amount: 2_000_000 }], works: undefined, services: [], more: true }
+    const again = withContractClose(told, plain as never, AT)
+    check('T5 새 제안서 없이 한 추가 계약에 지난 제안의 부가세 · 어디까지를 붙이지 않는다', go(first).includes('부가세 별도') && go(again).includes('특허 등록 200만원') && !/부가세|실사까지/.test(go(again)), go(again))
+    check('T6 저장했다 읽어도 같은 글', go(normalizeClientOps(JSON.parse(JSON.stringify(first)))) === go(first))
+  }
+  {
+    const moved = withSalesStage(lead('t7'), 'contracted', AT)
+    const off = offer(moved, [{ name: '벤처인증', fee: 300 }])
+    const s = await close(off, { ...contractCloseDraft(off, { today: TODAY }), more: true })
+    check('T7 단계만 옮겨 둔 첫 고객에게 "이번에도" 라고 하지 않는다', go(s).includes('함께하게 되어') && !go(s).includes('이번에도'), go(s))
+  }
+  {
+    const id = signed.fees.find((f) => f.dueDate)!.id
+    const at = (n: number) => ({ ...signed, fees: signed.fees.map((f) => (f.id === id ? { ...f, dueDate: day(n) } : f)) })
+    const fee = (x: ClientOpsRecord, n: number) => of(x, day(n)).filter((o) => o.kind === 'fee').length
+    const told = withNoticeSent(at(1), of(at(1)).find((n) => n.kind === 'start')!, TODAY, AT).record
+    check('T8 첫 안내를 보냈어도 입금 당일 · 지난 돈은 제때 알린다 · 같은 날은 또 보내지 않는다', fee(told, 0) === 0 && fee(told, 1) === 1 && fee(told, 3) === 1, [0, 1, 2, 3].map((n) => fee(told, n)))
+    const far = withNoticeSent(at(3), of(at(3)).find((n) => n.kind === 'start')!, TODAY, AT).record
+    check('T9 며칠 뒤 입금일을 미리 알리는 글은 첫 안내 뒤 건너뛴다(당일은 알린다)', fee(far, 1) === 0 && fee(far, 2) === 0 && fee(far, 3) === 1, [0, 1, 2, 3].map((n) => fee(far, n)))
+    check('T10 안 보내고 둔 채 받을 날이 지나면 지난 돈 안내가 뜬다', fee(at(1), 1) === 0 && fee(at(1), 2) === 1, [1, 2].map((n) => of(at(1), day(n)).map((o) => o.kind)))
+    const heard = sentChoices({ kinds: ['fee'] }, of(at(1)))
+    check('T11 "입금 안내 보냈어" 는 그 돈을 담은 첫 안내를 짚는다 · 약속 안내는 아니다', heard.length === 1 && heard[0].kind === 'start' && sentChoices({ kinds: ['meet'] }, of(at(1))).length === 0)
+  }
+  {
+    const off = offer(lead('t12'), [{ name: '벤처인증', fee: 300 }])
+    const s = await close(off, { ...contractCloseDraft(off, { today: TODAY }), signedAt: day(10) })
+    check('T12 계약일이 앞날이면 그날부터 이레', !go(s) && !go(s, day(9)) && !!go(s, day(10)) && !!go(s, day(17)) && !go(s, day(18)))
+  }
+  {
+    const off = offer(lead('t13'), [{ name: '벤처인증', fee: 100 }])
+    const a = await close(off, contractCloseDraft(off, { today: TODAY }))
+    const later = offer(a, [{ name: '특허 등록', fee: 200 }])
+    const b = await (async () => { const dd = { ...contractCloseDraft(later, { today: day(1) }), more: true }; const m = await ensureWorkItems(null, (dd.works ?? []).filter((w) => w.on).map((w) => w.name)); return withContractClose(later, { ...dd, works: (dd.works ?? []).map((w) => ({ ...w, key: w.key ?? m.get(w.name) ?? null })) }, `${day(1)}T03:00:00.000Z`) })()
+    check('T13 어제 계약의 안내를 아직 안 보냈으면 오늘 추가 계약과 한 통으로', go(b, day(1)).includes('벤처인증') && go(b, day(1)).includes('특허 등록') && go(b, day(1)).includes('함께하게'), go(b, day(1)))
+    const key = SERVICES.find((x) => x.label === '벤처인증')!.key
+    const doneA = withService(a, key, { status: 'done' })
+    const laterDone = offer(doneA, [{ name: '특허 등록', fee: 200 }])
+    const c = await close(laterDone, { ...contractCloseDraft(laterDone, { today: TODAY }), more: true })
+    check('T14 앞 계약의 일을 벌써 끝냈으면 새로 맡긴 것만 · "이번에도"', go(c).includes('특허 등록') && !go(c).includes('- 벤처인증\n') && go(c).includes('이번에도'), go(c))
+  }
+  {
+    const off = offer(lead('t15'), [{ name: '벤처인증', fee: 100 }])
+    const a = await close(off, contractCloseDraft(off, { today: TODAY }))
+    const mk = (n: string) => withContractClose(withNoticeSent(a, of(a).find((x) => x.kind === 'start')!, TODAY, AT).record, { ...contractCloseDraft(a, { today: TODAY }), lines: [{ label: n, amount: 1_000_000 }], works: undefined, services: [], more: true } as never, AT)
+    const told = withNoticeSent(a, of(a).find((x) => x.kind === 'start')!, TODAY, AT).record
+    const m = mergeClientEdits(told, mk('특허'), mk('연구소'))
+    check('T15 두 기기에서 추가 계약해도 내부 번호를 고르라고 하지 않는다 · 두 돈 다 산다', !m.conflicts.some((x) => x.path.startsWith('contract.start')) && m.merged.contract.start?.fees.length === 2, m.conflicts)
+  }
+  {
+    const fund = { ...signed, fees: [...signed.fees, { ...signed.fees[0], id: 'fx', label: '성공보수', amount: 1_000_000, dueDate: '', conditionKind: 'funding_executed' as const }], contract: { ...signed.contract, start: { ...signed.contract.start!, fees: [...signed.contract.start!.fees, 'fx'] } }, fundingApplications: [{ id: 'a1', executedAmount: 50_000_000, executedAt: day(-3) }] } as unknown as ClientOpsRecord
+    check('T16 정책자금이 벌써 입금됐으면 "입금되면" 이라고 하지 않는다', go(fund).includes('- 성공보수 100만원') && !go(fund).includes('입금되면') && go({ ...fund, fundingApplications: [] }).includes('정책자금이 입금되면'), go(fund))
+  }
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)

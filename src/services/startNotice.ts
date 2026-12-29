@@ -3,7 +3,7 @@
  *
  * 계약 완료 창에서 받을 돈 · 업무까지 넣었는데 정작 고객에게는 아무 안내가 없었다 — 무엇을 언제까지 얼마에 하기로 했는지,
  * 어디로 입금하면 되는지를 컨설턴트가 매번 새로 써야 했다.
- *  - 이번 계약 창에서 넣은 것만(contract.start) — 예전 계약의 돈 · 업무를 섞지 않는다. 창을 거치지 않은 계약(옮겨 온 업체 등)에는 뜨지 않는다.
+ *  - 이번 계약 창에서 넣은 것 + 안내를 보내기 전에 수금 탭에서 더한 돈만(contract.start) — 예전 계약의 돈 · 업무를 섞지 않는다. 창을 거치지 않은 계약(옮겨 온 업체 등)에는 뜨지 않는다.
  *  - 금액 · 받을 날은 지금 수금 탭의 줄 그대로(고쳤으면 고친 값 · 지웠으면 빠짐 · 이미 받았으면 '입금 확인했습니다').
  *  - 영업자 수수료 · 내부 메모 · 다음 할 일 · 보험 · 예상 금액 · 결과 약속은 넣지 않는다.
  */
@@ -14,12 +14,13 @@ import { friendlyDate } from './clientOpsNextAction'
 import { openRequests, requestProgress } from './docRequests'
 import { workNameKey } from './contractWork'
 import { dayWord, monthlySeries } from './monthlyFee'
+import { START_KEEP_DAYS, dayGap as days } from './contractStart'
+import { autoMetOn } from './feeStatus'
 
-/** 계약하고 이만큼 지나면 '첫 안내' 는 더 띄우지 않는다(늦은 첫 안내는 어색하다) */
-export const START_KEEP_DAYS = 7
+/** 계약일이 이보다 앞이면 예전 계약을 이제 적은 것으로 본다 */
+const OLD_CONTRACT_DAYS = 14
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/
-const days = (from: string, to: string): number => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000)
 
 export interface StartParts {
   id: string
@@ -36,7 +37,7 @@ export interface StartParts {
   total: number
   /** 아직 안 받은 줄이 있나 — 있으면 계좌를 같이 */
   owes: boolean
-  /** 이 글이 날짜까지 말한 받을 돈 — 같은 날 입금 안내를 따로 보내지 않게 */
+  /** 이 글이 날짜까지 말한 받을 돈 — 같은 날 입금 안내를 따로 보내지 않게(이미 지난 돈은 따로 알린다) */
   told: string[]
   /** 아직 기다리는 서류(오늘 부탁한 것은 빼고) */
   docs: { label: string; due: string }[]
@@ -47,7 +48,9 @@ export interface StartParts {
 }
 
 /** 그 돈을 언제 내나 — 고객 말로 */
-function whenText(f: FeeItem, today: string): string {
+function whenText(f: FeeItem, today: string, met: string): string {
+  // 정책자금이 벌써 입금된 돈 — '입금되면' 이라고 하지 않는다(청구 안내가 따로 말한다)
+  if (met) return ''
   if (f.conditionKind && f.conditionKind !== 'date' && f.conditionKind !== 'on_contract' && !f.conditionMetAt) {
     if (f.conditionKind === 'project_done') {
       const name = (f.serviceKey && serviceCallName(f.serviceKey)) || ''
@@ -68,17 +71,17 @@ export function startParts(record: ClientOpsRecord, today: string, money: (won: 
   const start = record.contract?.start
   if (!start || contractStageOf(record.status) !== 'signed') return null
   if (record.notices?.[`start:${start.id}`]) return null
-  const waited = days(start.on, today)
+  // 처음 계약인데 계약일이 한참 전이면(예전 계약을 이제 적은 것) 첫 안내가 아니다 · 아직 계약일 전이면 그날부터 이레
+  const signed = !start.more && DAY.test(record.contract.signedAt) ? record.contract.signedAt : ''
+  if (signed && days(signed, start.on) > OLD_CONTRACT_DAYS) return null
+  const waited = days(signed > start.on ? signed : start.on, today)
   if (waited < 0 || waited > START_KEEP_DAYS) return null
-  // 처음 계약인데 계약일이 한참 전이면(예전 계약을 이제 적은 것) 첫 안내가 아니다 · 아직 계약일 전이면 그날부터
-  const signed = record.contract.signedAt
-  if (!start.more && DAY.test(signed) && (signed > today || days(signed, start.on) > START_KEEP_DAYS)) return null
 
   // 맡은 일을 하나라도 벌써 끝냈으면 첫 안내의 때는 지났다 — 마무리 인사 · 청구 안내가 그 자리(한 업체에 두 통 0)
   if (start.works.some((k) => record.services[k]?.status === 'done')) return null
 
   const proposal = record.sales?.proposal
-  const offered = proposal?.status === '계약 완료' ? (proposal.lines ?? []) : []
+  const offered = start.offer && proposal?.status === '계약 완료' ? (proposal.lines ?? []) : []
   const works = start.works.flatMap((key) => {
     const name = serviceCallName(key)
     const st = record.services[key]?.status
@@ -89,19 +92,21 @@ export function startParts(record: ClientOpsRecord, today: string, money: (won: 
 
   const once = record.fees.filter((f) => start.fees.includes(f.id) && !f.monthly)
   const series = start.monthly.length ? monthlySeries(record, today).filter((s) => start.monthly.includes(s.id)) : []
+  // 끝나는 날을 모르면 '언제까지' 를 말하지 않는다 — 열두 달은 우리가 임시로 넣어 둔 줄 수다
+  const ends = DAY.test(record.contract.endsAt ?? '') && (record.contract.endsAt ?? '') >= today
   const costs = [
     ...once.flatMap((f) => {
       // 이름이 겹쳐 붙은 번호('계약금 (2)')는 우리끼리 쓰는 표시다
       const label = f.label.replace(/\s*\(\d+\)$/, '').trim() || '대금'
       const amount = f.amount && f.amount > 0 ? ` ${money(f.amount)}` : ''
       if (f.receivedAt) return [`${label}${amount} · ${friendlyDate(f.receivedAt)} 입금 확인했습니다`]
-      const when = whenText(f, today)
+      const when = whenText(f, today, f.conditionMetAt ? '' : autoMetOn(f.conditionKind, record.fundingApplications))
       return amount || when ? [`${label}${amount}${when ? ` · ${when}` : ''}`] : []
     }),
     ...series.map((s) => {
       const first = s.fees[0]?.dueDate ?? ''
       const [ly, lm] = s.last.split('-').map(Number)
-      return `${s.name} 매달 ${money(s.amount)} · ${first ? `${friendlyDate(first)}부터 ` : ''}매달 ${dayWord(s.day)}${s.fees.length > 1 && ly ? ` (${ly}년 ${lm}월까지)` : ''}`
+      return `${s.name} 매달 ${money(s.amount)} · ${first ? `${friendlyDate(first)}부터 ` : ''}매달 ${dayWord(s.day)}${ends && s.fees.length > 1 && ly ? ` (${ly}년 ${lm}월까지)` : ''}`
     }),
   ]
   if (!works.length && !costs.length) return null
@@ -120,7 +125,7 @@ export function startParts(record: ClientOpsRecord, today: string, money: (won: 
     vat: offered.length ? (/부가(?:가치)?세\s*(별도|포함)/.exec(proposal?.terms ?? '')?.[1] ?? '') : '',
     total: paid.length > 1 && paid.length === once.length ? paid.reduce((n, f) => n + (f.amount ?? 0), 0) : 0,
     owes: once.some((f) => !f.receivedAt) || series.some((s) => s.got < s.fees.length),
-    told: once.filter((f) => !f.receivedAt && DAY.test(f.dueDate)).map((f) => f.id),
+    told: once.filter((f) => !f.receivedAt && DAY.test(f.dueDate) && f.dueDate >= today).map((f) => f.id),
     docs,
     resend: waiting.filter((x) => !x.p.due).map((x) => x.req.id),
     asked: waiting.map((x) => x.req.id),

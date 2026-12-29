@@ -31,6 +31,7 @@ import { twinOf } from './clientTwin'
 import { referIndex, referredBy, thanksNotices, type ReferIndex } from './referral'
 import { AGAIN_LOG, journalTouch, recontactNow, recontactsToday, type Recontact } from './recontact'
 import type { JournalEntry } from '../types/bridge'
+import { startSentOn } from './contractStart'
 import { startBody, startParts } from './startNotice'
 
 export type NoticeKind = 'hello' | 'meet' | 'docs' | 'got' | 'fee' | 'done' | 'reply' | 'news' | 'refer' | 'thanks' | 'again' | 'start'
@@ -510,6 +511,9 @@ function feeNotices(record: ClientOpsRecord, today: string, sender: string, bank
     const id = `fee:${fee.id}`
     const sentAt = record.notices?.[id]
     if (sentAt && daysBetween(sentAt, today) < FEE_QUIET_DAYS) continue
+    // D-1028 계약 첫 안내가 이 돈을 말했으면 그날은 또 보내지 않고, 며칠 뒤 입금일을 미리 알리는 글도 건너뛴다(입금 당일 · 지난 돈은 그대로 알린다)
+    const told = startSentOn(record, fee.id)
+    if (told && (told === today || (state === 'scheduled' && daysBetween(told, today) < FEE_QUIET_DAYS))) continue
     const label = (owed.label ?? '').trim() || '대금'
     const amount = typeof owed.amount === 'number' && Number.isFinite(owed.amount) && owed.amount > 0 ? owed.amount : null
     const money = amount ? ` ${wonShortText(amount)}` : ''
@@ -548,7 +552,7 @@ function feeNotices(record: ClientOpsRecord, today: string, sender: string, bank
 
 /**
  * D-1028 계약 첫 안내 — 계약 완료 창에서 저장한 날부터 이레. 맡겨 주신 일 · 비용과 내는 때 · 계좌 · 보내 주실 서류를 한 통에.
- * 이 글이 말한 받을 돈(날짜가 있는 것) · 기다리는 서류는 따로 띄우지 않고, [보냈어요] 면 그 안내도 오늘 보낸 것으로 같이 적는다.
+ * 이 글이 말한 받을 돈(날짜가 있는 것) · 기다리는 서류는 같은 날 따로 띄우지 않는다. 보낸 뒤에도 입금 당일 · 지난 돈 안내는 제때 뜬다(startSentOn).
  */
 function startNotice(record: ClientOpsRecord, today: string, sender: string, bank: string, gotToday: boolean): { notice: OutboundNotice; fees: ReadonlySet<string>; reqs: readonly string[] } | null {
   const p = startParts(record, today, wonShortText, gotToday)
@@ -567,7 +571,7 @@ function startNotice(record: ClientOpsRecord, today: string, sender: string, ban
       title: `${p.more ? '추가 계약' : '새 계약'} · ${p.waited === 0 ? '오늘' : `${p.waited}일 전`}`,
       text: [greet(record, sender), ...startBody(p, accountText(bank), wonShortText, p.docs.length ? uploadHintLines(record, today) : [])].join('\n'),
       phone: record.contactPhone ?? '',
-      mark: { type: 'notice', id, ...(first ? { resendReqId: first } : {}), ...(fees.length || rest.length ? { more: { ids: fees, resend: rest, close: [] } } : {}) },
+      mark: { type: 'notice', id, ...(first ? { resendReqId: first } : {}), ...(rest.length ? { more: { ids: [], resend: rest, close: [] } } : {}) },
       // 새 문의 · 오늘 약속 다음 — 계약한 날 바로 보내는 글
       rank: 0.5,
     },

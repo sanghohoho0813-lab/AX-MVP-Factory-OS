@@ -23,7 +23,11 @@ const NOTICES_LINK = { label: '보낼 안내 판 열기', path: '/?notices=1' }
 
 /** 그 업체의 보낼 안내 가운데 말한 종류(종류를 말하지 않았으면 전부) */
 export function sentChoices(cmd: Pick<SentTick, 'kinds'>, notices: readonly OutboundNotice[]): OutboundNotice[] {
-  return cmd.kinds.length ? notices.filter((n) => cmd.kinds.includes(n.kind)) : [...notices]
+  if (!cmd.kinds.length) return [...notices]
+  const said = notices.filter((n) => cmd.kinds.includes(n.kind))
+  if (said.length) return said
+  // D-1028 계약 첫 안내가 입금 · 서류를 같이 말했으면 '입금 안내 보냈어' 는 그 글이다
+  return notices.filter((n) => n.kind === 'start' && ((cmd.kinds.includes('fee') && n.text.includes('■ 비용')) || (cmd.kinds.includes('docs') && n.text.includes('■ 보내 주실 서류'))))
 }
 
 const noticeRow = (n: OutboundNotice, strong = false): CommandRow => ({ label: NOTICE_KIND_WORD[n.kind] ?? '안내', value: n.title, ...(strong ? { strong: true } : {}) })

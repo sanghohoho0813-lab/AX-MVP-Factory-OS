@@ -10,7 +10,9 @@
  * 순수 함수 — 외부 호출 0 · AI 0.
  */
 import { contractStageOf, type ClientOpsRecord, type FeeItem } from '../types/clientOps'
+import { localDateOf, todayLocalDate } from '../lib/appClock'
 import { withActivity } from './clientOpsActivity'
+import { withStartFees } from './contractStart'
 import { contractEnd } from './contractRenewal'
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/
@@ -140,7 +142,7 @@ export function withMonthly(record: ClientOpsRecord, d: MonthlyDraft, at?: strin
   if (!(d.amount > 0) || !d.id || record.fees.some((f) => f.monthly === d.id)) return record
   const rows = rowsOf(d, monthlyDues(d))
   if (!rows.length) return record
-  const next = withCash(record, { ...record, fees: [...record.fees, ...rows] })
+  const next = withStartFees(withCash(record, { ...record, fees: [...record.fees, ...rows] }), at ? localDateOf(at) : todayLocalDate(), { monthly: [d.id] })
   return withActivity(next, 'fee_added', `매달 받는 돈 — ${cleanName(d.name)} 월 ${wonText(d.amount)} · 매달 ${dayWord(d.day)} · ${mdText(rows[0].dueDate)}부터 ${rows.length}번`, null, at)
 }
 

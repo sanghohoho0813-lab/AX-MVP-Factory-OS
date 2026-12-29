@@ -78,7 +78,10 @@ const IF_NOT = /(?:안|못)\s*(?:받|되|돼|계시|계|만나|뵈)(?:으시|시
 /** 안 받으셨다가 나중에 이야기가 됐다('안 받다가 나중에 통화했어 · 안 받으시더니 전화 왔어') */
 const REACHED_LATER = /(?:안|못)\s*받.*(?:통화(?:를|도)?\s*(?:했|됐|됨|함)|(?:전화|연락)(?:가|이)?\s*(?:왔|옴|주셨|주심)|(?:나중에|결국|다시|이따가?)\s*(?:\S+\s+)?받으?셨)/
 /** 아직 걸지 못했다('전화 못 했어') — 안 받으신 것이 아니다 */
-const NOT_CALLED_YET = /(?:통화|전화|연락)(?:을|를|은|는|도)?\s*(?:아직\s*)?못\s*(?:했|하|해|드|걸)/
+const COULD_NOT_CALL = /(?:통화|전화|연락)(?:을|를|은|는|도)?\s*(?:아직\s*)?못\s*(?:했|하|해|드|걸)/
+/** 걸었는데 이야기를 못 했다('전화했는데 통화 못 했어 · 안 받으셔서 통화를 못 했어') — 이건 걸어 본 것이다 */
+const DID_CALL = /(?:전화|통화|연락)(?:를|을)?\s*(?:했|드렸|걸었|해\s*봤|시도했)(?:는데|지만|더니|으나)|(?:안|못)\s*받/
+const notCalledYet = (t: string): boolean => COULD_NOT_CALL.test(t) && !DID_CALL.test(t)
 const notMet = (t: string): boolean => !IF_NOT.test(t) && (MISSED.test(t) || (!REACHED_LATER.test(t) && notMetSaid(t)))
 const notMetSaid = (t: string): boolean => !MET.test(t) && (NOT_MET.test(t) || (NOT_SEEN.test(t) && !SEEN_THING.test(t)))
 const PUT_OFF = /미루|미뤄|미룬|미뤘|연기(?:하|됐|해|했|되)|취소|펑크|무산|바꾸(?:자|재|기로)/g
@@ -193,7 +196,7 @@ export function apptSaid(
   const { c } = w
   const date = c.nextActionDueDate ?? ''
   // 말한 것과 적어 둔 약속이 같은 갈래일 때만 골라 준다(방문 약속인데 '전화했는데 안 받아' 면 창만)
-  const again = missed && open === '1' && !NOT_CALLED_YET.test(t) && apptFits(t, appt) && missKindOf(apptName(appt)) ? retryWhen(t, today, clockNow) : null
+  const again = missed && open === '1' && !notCalledYet(t) && apptFits(t, appt) && missKindOf(apptName(appt)) ? retryWhen(t, today, clockNow) : null
   if (again !== null) open = 'missed'
   if (!w.named && open !== 'moved' && !plainOnly(t)) return null
   if ((open === 'done' || open === '1' || open === 'missed') && !(date !== '' && date <= today)) return null
@@ -208,7 +211,7 @@ export function apptSaid(
  * '이따 4시에 · 오후에 · 30분 뒤에 다시 걸게' 는 오늘. 말하지 않았으면 date ''.
  */
 function retryWhen(t: string, today: string, nowMin?: number): { date: string; time?: string } {
-  const tail = withRelClock(/(?:안|못)\s*(?:받|만나|만났|계시|계셔|계셨|뵀|뵈|봤|됐|돼|되)\S*\s+(.+)$/.exec(t)?.[1] ?? '', nowMin)
+  const tail = withRelClock(/(?:안|못)\s*(?:받|만나|만났|계시|계셔|계셨|뵀|뵈|봤|됐|돼|되|했)\S*\s+(.+)$/.exec(t)?.[1] ?? '', nowMin)
   if (!tail) return { date: '' }
   const said = /(?:(?:오전|오후|아침|점심|저녁|밤)\s*)?\d{1,2}\s*시(?:\s*(?:반|\d{1,2}\s*분))?/.exec(tail)?.[0] ?? ''
   const time = said ? tidyTime(said) : ''
@@ -225,7 +228,7 @@ function retryWhen(t: string, today: string, nowMin?: number): { date: string; t
 export function missedCallTodo(text: string, clients: readonly ApptClient[], aliases: Readonly<Record<string, string>> = {}, today = '', nowMin?: number): TodoCommandItem | null {
   const t = String(text ?? '').replace(/\s+/g, ' ').trim()
   if (t.length < 6 || t.length > 60 || !today || ASKING.test(t) || askish(t) || SIDE.test(t) || ELSEWHERE.test(t)) return null
-  if (!/통화|전화/.test(t) || !notMet(t) || NOT_CALLED_YET.test(t)) return null
+  if (!/통화|전화/.test(t) || !notMet(t) || notCalledYet(t)) return null
   const ids = findClients(t, clients, aliases)
   const c = ids.length === 1 ? clients.find((x) => x.id === ids[0]) : null
   if (!c || c.archivedAt) return null

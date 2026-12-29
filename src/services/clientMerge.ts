@@ -70,6 +70,8 @@ function mergeValue(base: unknown, mine: unknown, theirs: unknown, path: string,
   }
   if (isObj(mine) && isObj(theirs) && (base === undefined || base === null || isObj(base))) return mergeObject(isObj(base) ? base : {}, mine, theirs, path, out)
   if (isIdList(mine) && isIdList(theirs) && (base === undefined || base === null || isIdList(base))) return mergeIdList(isIdList(base) ? base : [], mine, theirs, path, out)
+  // D-1028 두 기기에서 추가 계약을 했을 때 — 계약 첫 안내의 번호 · 날은 사람이 고를 것이 아니다(먼저 저장된 쪽으로 · 넣은 돈 · 업무는 둘 다 산다)
+  if (path.startsWith('contract.start.') && !Array.isArray(mine)) return theirs
   if (isPrimList(mine) && isPrimList(theirs) && (base === undefined || base === null || isPrimList(base))) return mergePrimList(isPrimList(base) ? base : [], mine, theirs)
   out.push({ path, mine, theirs })
   return theirs
