@@ -334,6 +334,11 @@ export function FeesPanel({
   const series = monthlySeries(record, today)
   const once = record.fees.filter((f) => !f.monthly)
   const [monthlyOpen, setMonthlyOpen] = useState(false)
+  const monthlyButton = (
+    <button type="button" onClick={() => setMonthlyOpen(true)} data-testid="monthly-open" data-guide="fn-monthly" className="tap t-sub inline-flex min-h-10 items-center gap-1.5 self-start font-medium text-slate-600 hover:text-brand-700">
+      <Repeat aria-hidden="true" className="size-4" /> 매달 받는 돈
+    </button>
+  )
   const [planOpen, setPlanOpen] = useState(false)
   const [addOpen, setAddOpen] = useState(false)
   // 한 줄 더 넣기(드물게) — 예전 입력 칸을 그대로 두되 접어 둔다
@@ -489,12 +494,12 @@ export function FeesPanel({
           <button type="button" onClick={() => setAddOpen(true)} data-testid="fee-add-open" className="tap t-sub inline-flex min-h-10 items-center gap-1.5 font-medium text-slate-600 hover:text-brand-700">
             <Plus aria-hidden="true" className="size-4" /> 항목 넣기
           </button>
-          <button type="button" onClick={() => setMonthlyOpen(true)} data-testid="monthly-open" data-guide="fn-monthly" className="tap t-sub inline-flex min-h-10 items-center gap-1.5 font-medium text-slate-600 hover:text-brand-700">
-            <Repeat aria-hidden="true" className="size-4" /> 매달 받는 돈
-          </button>
+          {/* 이미 받을 돈이 있는 업체는 [항목 넣기] 안에서 고른다(첫 화면 글자 수) */}
+          {once.length === 0 && monthlyButton}
         </div>
       ) : (
         <div className="flex flex-col gap-3 rounded-(--radius-panel) border border-slate-200 bg-white p-4" data-testid="fee-add">
+          {monthlyButton}
           <div className="flex flex-wrap items-end gap-2">
             <label className="text-[0.875rem] font-medium text-slate-600">
               종류

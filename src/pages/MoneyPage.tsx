@@ -317,7 +317,8 @@ function MoneyContent({ workspaceId }: { workspaceId: string | null }) {
                   <span className="t-body min-w-0 flex-1 font-semibold break-keep text-slate-900">
                     받을 날이 된 돈 {due.length}건
                   </span>
-                  <span className="t-sub shrink-0 font-semibold text-brand-700">한 번에 확인 ›</span>
+                  <span className="t-sub hidden shrink-0 font-semibold text-brand-700 sm:inline">한 번에 확인</span>
+                  <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-slate-400" />
                 </button>
               )}
               <Section title={`${Number(ym.slice(5, 7))}월 매출`} hint={hintFor('매출 상세')} count={sum.revenue.lines.length}>

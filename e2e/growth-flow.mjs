@@ -467,7 +467,12 @@ try {
     return { ctx, page }
   }
   const go = async (page, path) => {
-    await page.goto(OS + path, { waitUntil: 'networkidle' })
+    // 로그인 직후 앱이 스스로 옮기는 중이면 이 이동이 취소(ERR_ABORTED)된다 — 그때만 한 번 더
+    await page.goto(OS + path, { waitUntil: 'networkidle' }).catch(async (e) => {
+      if (!/ERR_ABORTED/.test(String(e))) throw e
+      await page.waitForTimeout(800)
+      await page.goto(OS + path, { waitUntil: 'networkidle' })
+    })
     await page.waitForTimeout(600)
   }
   const overflowX = (page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
