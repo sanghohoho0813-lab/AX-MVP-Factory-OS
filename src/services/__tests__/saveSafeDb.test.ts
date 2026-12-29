@@ -557,6 +557,18 @@ const fees = (id: string) => stored(id).fees.map((f) => f.amount)
   const landed = normalizeClientOps(pressed)
   check('S14 답만 못 받았던 것인지 안다', alreadyIn(tries[1], landed) && !alreadyIn(tries[1], v0))
 }
+{
+  const t = tableOf('operations_clients')
+  const WM = 'ws-many'
+  const { id: _i, workspace_id: _w, ...base } = [...t.values()][0] as Record<string, unknown>
+  for (let i = 0; i < 2300; i += 1) {
+    const id = `m${String(i * 7919 % 100000).padStart(6, '0')}`
+    t.set(id, { ...base, id, workspace_id: WM, company_name: `많은 업체 ${i}`, updated_at: new Date(Date.UTC(2026, 0, 1) + i * 60_000).toISOString() } as never)
+  }
+  const list = await listClients(WM)
+  const names = new Set(list.map((r) => r.companyName))
+  check('S15 업체 2,300곳 — 빠지는 곳 없이 모두 · 겹침 0 · 최근에 고친 순서 그대로', list.length === 2300 && names.size === 2300 && list.every((r, i) => !i || list[i - 1].updatedAt >= r.updatedAt), [list.length, names.size])
+}
 
 console.log(`\n${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)

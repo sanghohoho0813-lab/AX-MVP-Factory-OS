@@ -788,6 +788,28 @@ function isLocal(): boolean {
 /* 공개 API                                                             */
 /* ------------------------------------------------------------------ */
 
+/** 한 번에 받는 업체 수 — 서버가 그 뒤를 조용히 자른다 */
+const CLIENT_PAGE = 1000
+
+/**
+ * D-1025 업체가 1,000곳을 넘으면 오래 안 고친 곳이 말없이 목록 · 백업 · 겹침 찾기에서 빠졌다 — 첫 쪽이 꽉 찼을 때만 나머지를 이어 받는다.
+ * 번호 차례로 받는다(읽는 사이 누가 고쳐도 건너뛰는 업체가 없게).
+ */
+async function restOfClients(workspaceId: string, have: Set<string>): Promise<ClientOpsRecord[]> {
+  const more: ClientOpsRecord[] = []
+  let last = ''
+  for (let page = 0; page < 50; page += 1) {
+    const q = getSupabaseClient().from('operations_clients').select('*').eq('workspace_id', workspaceId)
+    const { data, error } = await (last ? q.gt('id', last) : q).order('id').limit(CLIENT_PAGE)
+    if (error) throw error
+    const rows = (data ?? []).map((row) => fromRow(row as Record<string, unknown>))
+    for (const r of rows) if (!have.has(r.id)) more.push(r)
+    if (rows.length < CLIENT_PAGE) break
+    last = rows[rows.length - 1].id
+  }
+  return more.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+}
+
 export async function listClients(workspaceId: string | null): Promise<ClientOpsRecord[]> {
   if (isLocal()) return readLocal().sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
   if (!workspaceId) throw new Error('선택된 작업공간이 없습니다.')
@@ -798,6 +820,7 @@ export async function listClients(workspaceId: string | null): Promise<ClientOps
     .order('updated_at', { ascending: false })
   if (error) throw error
   const list = (data ?? []).map((row) => fromRow(row as Record<string, unknown>))
+  if (list.length >= CLIENT_PAGE) list.push(...(await restOfClients(workspaceId, new Set(list.map((r) => r.id)))))
   for (const r of list) rememberSnapshot(r)
   // D-188: 팀장 화면에서 숨긴 기본 6종이라도 적어 둔 기록이 있으면 다시 보이게
   noteBuiltinServiceUse(list)

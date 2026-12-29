@@ -13,7 +13,8 @@ export const tableOf = (t: string): Map<string, Row> => {
 }
 /** loseNext — 다음 몇 번의 요청은 서버에는 닿고 답만 못 받는다 · failNext — 서버에 닿지도 못한다 · delay — 요청마다 걸리는 시간(ms) */
 /** loseNext = 답만 못 받는 요청 수 · skip = 그 앞에 답을 받는 요청 수 */
-export const ctl = { loseNext: 0, skip: 0, failNext: 0, delay: 0 }
+/** cap = 한 번에 돌려주는 줄 수의 상한(진짜 서버의 1,000줄) */
+export const ctl = { loseNext: 0, skip: 0, failNext: 0, delay: 0, cap: 1000 }
 const stamp = () => new Date(Date.UTC(2026, 11, 29, 0, 0, 0) + ++n * 1000).toISOString()
 
 class Query {
@@ -22,6 +23,7 @@ class Query {
   private where: ((r: Row) => boolean)[] = []
   private one = false
   private cut: [number, number] | null = null
+  private by: string | null = null
   private t: string
   constructor(t: string) {
     this.t = t
@@ -33,7 +35,8 @@ class Query {
   delete() { this.op = 'delete'; return this }
   eq(k: string, v: unknown) { this.where.push((r) => r[k] === v); return this }
   in(k: string, v: unknown[]) { this.where.push((r) => v.includes(r[k])); return this }
-  order() { return this }
+  gt(k: string, v: unknown) { this.where.push((r) => String(r[k]) > String(v)); return this }
+  order(k: string) { this.by ??= k; return this }
   limit() { return this }
   range(a: number, b: number) { this.cut = [a, b]; return this }
   single() { this.one = true; return this }
@@ -72,8 +75,9 @@ class Query {
       ctl.loseNext -= 1
       return { data: null, error: { code: '', message: 'TypeError: Failed to fetch' } }
     }
-    rows = structuredClone(rows).sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at)))
+    rows = structuredClone(rows).sort((a, b) => (this.by === 'id' ? (a.id < b.id ? -1 : 1) : String(b.updated_at).localeCompare(String(a.updated_at))))
     if (this.cut) rows = rows.slice(this.cut[0], this.cut[1] + 1)
+    rows = rows.slice(0, ctl.cap)
     return { data: this.one ? (rows[0] ?? null) : rows, error: null }
   }
   then<A, B>(ok: (r: Res) => A, no?: (e: unknown) => B) {
