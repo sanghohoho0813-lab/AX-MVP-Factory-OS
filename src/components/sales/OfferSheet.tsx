@@ -27,8 +27,8 @@ import {
   offerHeard,
   offerKakao,
   offerTotalText,
-  manText,
   savedOffer,
+  sumText,
   toggleTerm,
   type OfferDoc,
   type OfferInput,
@@ -43,6 +43,8 @@ interface DraftLine {
   name: string
   scope: string
   fee: string
+  /** D-1019 매달 받는 비용 */
+  monthly?: true
   /** 앞서 내가 쓴 글 · 금액을 이어 채운 줄 — 맞는지 보라고 알린다 */
   past?: boolean
 }
@@ -81,7 +83,7 @@ function writeDraft(id: string, d: Draft | null) {
   }
 }
 
-const inputOf = (d: Draft): OfferInput => ({ heard: d.heard, terms: d.terms, lines: d.lines.map((l) => ({ name: l.name, scope: l.scope, fee: offerFeeOf(l.fee) })) })
+const inputOf = (d: Draft): OfferInput => ({ heard: d.heard, terms: d.terms, lines: d.lines.map((l) => ({ name: l.name, scope: l.scope, fee: offerFeeOf(l.fee), ...(l.monthly ? { monthly: true as const } : {}) })) })
 
 const inputClass = 't-body min-h-10 w-full min-w-0 rounded-(--radius-control) border border-slate-300 bg-white px-3 py-2 text-slate-800 focus:border-brand-500 focus:outline-none'
 
@@ -161,7 +163,7 @@ function OfferDocument({ d, printing }: { d: OfferDoc; printing?: boolean }) {
             </span>
             <span className="flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
               <b className="min-w-0 text-[1rem] break-keep text-slate-900 [overflow-wrap:anywhere]">{l.name}</b>
-              <span className="text-[1rem] font-bold whitespace-nowrap text-slate-900 tabular-nums">{offerFeeText(l.fee)}</span>
+              <span className="text-[1rem] font-bold whitespace-nowrap text-slate-900 tabular-nums">{offerFeeText(l.fee, l.monthly)}</span>
               {l.scope && <span className="w-full text-[0.9375rem] break-keep text-slate-700 [overflow-wrap:anywhere]">{l.scope}</span>}
             </span>
           </li>
@@ -245,7 +247,7 @@ export function OfferSheet({
     const kept = readDraft(record.id)
     const fits = !!kept && (kept.base ?? '') === savedJson
     const fresh: Draft = saved
-      ? { heard: saved.heard ?? [], terms: saved.terms ?? '', lines: (saved.lines ?? []).map((l) => ({ name: l.name, scope: l.scope, fee: l.fee ? String(l.fee) : '' })) }
+      ? { heard: saved.heard ?? [], terms: saved.terms ?? '', lines: (saved.lines ?? []).map((l) => ({ name: l.name, scope: l.scope, fee: l.fee ? String(l.fee) : '', ...(l.monthly ? { monthly: true as const } : {}) })) }
       : { heard: heardBase.said, terms: '', lines: [] }
     return { draft: fits ? kept : fresh, stale: fits ? (kept.older ?? null) : kept }
   })
@@ -299,7 +301,7 @@ export function OfferSheet({
   const has = (name: string) => d.lines.some((l) => nameKey(l.name) === nameKey(name))
   const newLine = (name: string): DraftLine => {
     const was = chips.find((c) => nameKey(c.name) === nameKey(name))
-    return { name, scope: was?.scope ?? '', fee: was?.fee ? String(was.fee) : '', ...(was?.fee || was?.scope ? { past: true } : {}) }
+    return { name, scope: was?.scope ?? '', fee: was?.fee ? String(was.fee) : '', ...(was?.monthly ? { monthly: true as const } : {}), ...(was?.fee || was?.scope ? { past: true } : {}) }
   }
   const toggleLine = (name: string) => {
     if (has(name)) return set({ lines: d.lines.filter((l) => nameKey(l.name) !== nameKey(name)) })
@@ -336,7 +338,7 @@ export function OfferSheet({
 
   const sender = { line, phone: brand.profile.phone, intro: brand.profile.intro }
   const doc = buildOfferDoc(record, inputOf(d), today, sender)
-  const sum = doc.total
+  const sum = sumText(doc)
   const memo = record.sales?.meetings?.find((m) => m.text.trim())?.text.trim() ?? ''
   const heardChips = [...new Set([...heardBase.said, ...(heardBase.mine ? [heardBase.mine] : []), ...d.heard])]
   // 고른 것은 목록 앞쪽에 없어도 늘 보이게
@@ -515,14 +517,17 @@ export function OfferSheet({
                         data-testid="offer-fee"
                       />
                       <span className="t-sub text-slate-600">만원</span>
+                      <Chip on={!!l.monthly} testId="offer-monthly" onClick={() => patchLine(i, { monthly: l.monthly ? undefined : true })}>
+                        매달
+                      </Chip>
                       {l.past && <span className="t-meta break-keep text-slate-500">{l.fee ? '앞서 쓴 금액이에요' : '앞서 쓴 글이에요'} — 맞는지 보세요</span>}
                     </span>
                   </li>
                 ))}
               </ul>
-              {sum > 0 && (
+              {sum !== '' && (
                 <p className="t-body flex items-baseline justify-between gap-2 text-slate-700">
-                  합계 <b className="text-slate-900 tabular-nums" data-testid="offer-sum">{manText(sum)}</b>
+                  합계 <b className="text-slate-900 tabular-nums" data-testid="offer-sum">{sum}</b>
                 </p>
               )}
               <div className="flex flex-col gap-1.5">

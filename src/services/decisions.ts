@@ -34,7 +34,7 @@ import { matchesFor, type GrantNotice } from './grants/grantMatch'
 import { profileOfRecord } from './grants/grantProfile'
 import { applicationFor, withGrantChallenge } from './grants/grantApply'
 import { grantBriefOf, type GrantBrief } from './grants/grantBrief'
-import { conditionText, doneClaimsOf, feeStateOf, fundingFactsOf } from './feeStatus'
+import { conditionText, doneClaimsOf, feeStateOf, fundingFactsOf, lateTogether, laterOfSameMonthly, quietMonth } from './feeStatus'
 import { withFee, withService } from './clientOpsService'
 import { isMovedIn, withActivity } from './clientOpsActivity'
 import { addDaysLocal, friendlyDate, nextSuggestions, withNextAction } from './clientOpsNextAction'
@@ -312,19 +312,21 @@ export function buildDecisions(record: ClientOpsRecord, today: string, notices: 
   try {
     const funding = fundingFactsOf(record.fundingApplications)
     const late = record.fees
-      .filter((f) => feeStateOf(f, today, funding) === 'overdue')
+      // D-1019 매달 받는 돈은 며칠 틈을 두고 · 여러 달 밀려도 한 줄로
+      .filter((f) => feeStateOf(f, today, funding) === 'overdue' && !quietMonth(f, today) && !laterOfSameMonthly(f, record.fees))
       .sort((a, b) => a.dueDate.localeCompare(b.dueDate))
       .slice(0, 2)
     for (const f of late) {
       const days = daysBetween(f.dueDate, today)
+      const owed = lateTogether(f, record.fees, today)
       push({
         id: `money:${f.id}@${f.dueDate}`,
         kind: 'money',
-        title: `${f.label || '수금'}${f.amount ? ` ${won(f.amount)}` : ''} — 입금 요청 문구를 보낼까요?`,
+        title: `${owed.label || '수금'}${owed.amount ? ` ${won(owed.amount)}` : ''} — 입금 요청 문구를 보낼까요?`,
         why: `받기로 한 날(${md(f.dueDate)})이 ${days}일 지났습니다`,
         yesLabel: '요청 문구 복사',
         noLabel: '나중에',
-        effect: { type: 'copy', text: paymentReminderMessage(record, f.label, f.amount, f.dueDate), log: `입금 요청 문구 복사 · ${f.label || '수금'}` },
+        effect: { type: 'copy', text: paymentReminderMessage(record, owed.label, owed.amount, f.dueDate), log: `입금 요청 문구 복사 · ${owed.label || '수금'}` },
         openPath: `/ops/clients/${record.id}?tab=fees`,
         rank: 18,
         doneText: '입금 요청 문구를 복사했습니다 — 카톡에 붙여 보내세요',

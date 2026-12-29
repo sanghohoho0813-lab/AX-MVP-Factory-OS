@@ -23,9 +23,10 @@ import { withFee, withNewFee, withoutFee, withService } from '../../services/cli
 import { InlineConfirm } from '../ui/InlineConfirm'
 import { daysLeftFrom, dueText } from '../../services/clientOpsAlerts'
 import { netAmountOf } from '../../services/feeMath'
-import { conditionText, feeStateOf, fundingFactsOf, isConditional, isWaiting } from '../../services/feeStatus'
+import { conditionText, feeStateOf, fundingFactsOf, isConditional, isWaiting, notDueYet } from '../../services/feeStatus'
 import { FeeStateBadge } from './FeesPanel'
 import { formatKrw } from '../../lib/format'
+import { shortFees } from '../../services/monthlyFee'
 import { BottomSheet } from '../ui/primitives'
 import { Button } from '../ui/Button'
 import { parseAmount } from './opsControls'
@@ -128,7 +129,7 @@ export function ClientMoneySheet({
   // 내 몫 기준 (D-74) — 영업자에게 나갈 돈은 여기서 빼고 센다
   // D-140: 조건 대기(정책자금 조달 전 성공보수 등)는 못 받은 돈이 아니다
   const funding = fundingFactsOf(record.fundingApplications)
-  const unpaid = record.fees.filter((f) => f.receivedAt === null && !isWaiting(f, funding)).reduce((n, f) => n + netAmountOf(f), 0)
+  const unpaid = record.fees.filter((f) => f.receivedAt === null && !notDueYet(f, funding, today)).reduce((n, f) => n + netAmountOf(f), 0)
   const waiting = record.fees.filter((f) => isWaiting(f, funding)).reduce((n, f) => n + (f.amount ?? 0), 0)
 
   // D-210: 넣는 동안 [넣기] 를 막는다 — 두 번 누르면 같은 수금 줄이 둘 생겨 못 받은 돈이 두 배로 보였다
@@ -160,7 +161,8 @@ export function ClientMoneySheet({
         </p>
       ) : (
         <ul className="mt-3 flex flex-col gap-2">
-          {record.fees.map((fee) => {
+          {/* D-1019 매달 받는 돈 열두 줄을 늘어놓지 않는다 — 받을 달 · 다음 달 · 방금 받은 달만 */}
+          {shortFees(record, today).map((fee) => {
             const left = fee.dueDate ? daysLeftFrom(today, fee.dueDate) : null
             const overdue = fee.receivedAt === null && left !== null && left < 0
             return (

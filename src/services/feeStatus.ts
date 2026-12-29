@@ -115,9 +115,45 @@ export function feeStateOf(fee: FeeItem, today: string, f: FundingFacts = NO_FUN
   return 'undated'
 }
 
-/** 조건 대기인가 — '못 받은 돈' 에서 빼는 유일한 규칙 */
+/** 조건 대기인가 — '못 받은 돈' 에서 빼는 규칙(매달 받는 돈의 아직 안 온 달은 isLaterMonth · 둘을 같이 보는 것이 notDueYet) */
 export function isWaiting(fee: FeeItem, f: FundingFacts = NO_FUNDING): boolean {
   return !fee.receivedAt && isConditional(fee) && !conditionMet(fee, f)
+}
+
+/**
+ * D-1019 매달 받는 돈(자문료 · 기장료) 가운데 아직 안 온 달 — 일을 하지도 않은 달이라 '못 받은 돈' 이 아니다.
+ * (한 번에 나눠 받기로 한 돈은 예전 그대로 — 날이 앞이어도 아직 못 받은 계약금액이다.)
+ */
+export function isLaterMonth(fee: Pick<FeeItem, 'monthly' | 'receivedAt' | 'dueDate'>, today: string): boolean {
+  return !!fee.monthly && !fee.receivedAt && fee.dueDate > today
+}
+
+/** 매달 받는 돈은 받는 날에서 며칠은 통장을 확인할 틈을 준다 — 그날 바로 업체마다 빨간 줄을 띄우지 않는다(수금 탭 · 한 번에 확인 창에는 그날부터) */
+export const MONTHLY_GRACE_DAYS = 3
+const dayGap = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000)
+
+/** 알림 · 문구를 만들지 않을 달 — 아직 안 왔거나 받는 날이 지난 지 며칠 안 된 매달 받는 돈 */
+export function quietMonth(fee: Pick<FeeItem, 'monthly' | 'receivedAt' | 'dueDate'>, today: string): boolean {
+  return !!fee.monthly && !fee.receivedAt && !!fee.dueDate && dayGap(fee.dueDate, today) < MONTHLY_GRACE_DAYS
+}
+
+/** 같은 묶음에서 앞서 못 받은 달이 더 있으면 그 달 하나로 말한다(달마다 한 줄씩 쌓이지 않게) */
+export function laterOfSameMonthly(fee: Pick<FeeItem, 'id' | 'monthly' | 'dueDate'>, fees: readonly FeeItem[]): boolean {
+  return !!fee.monthly && fees.some((f) => f.monthly === fee.monthly && f.id !== fee.id && !f.receivedAt && f.dueDate !== '' && f.dueDate < fee.dueDate)
+}
+
+/** 매달 받는 돈이 여러 달 밀렸으면 같이(받는 날이 막 지난 달은 아직 밀린 것이 아니다) — '자문료 1월분 · 2월분' 60만원(newest = 그중 가장 늦은 달의 받는 날). 한 달이거나 한 번 받는 돈이면 그 줄 그대로 */
+export function lateTogether(fee: Pick<FeeItem, 'id' | 'monthly' | 'label' | 'amount' | 'dueDate'>, fees: readonly FeeItem[], today: string): { label: string; amount: number | null; newest: string } {
+  const late = fee.monthly ? fees.filter((f) => f.monthly === fee.monthly && !f.receivedAt && f.dueDate !== '' && f.dueDate <= today && !quietMonth(f, today)).sort((a, b) => a.dueDate.localeCompare(b.dueDate)) : []
+  if (late.length < 2) return { label: fee.label, amount: fee.amount, newest: fee.dueDate }
+  const month = (l: string) => /\d{1,2}월\s*분$/.exec(l)?.[0] ?? l
+  const label = late.length <= 3 ? [late[0].label, ...late.slice(1).map((f) => month(f.label))].join(' · ') : `${late[0].label} ~ ${month(late[late.length - 1].label)} ${late.length}번`
+  return { label, amount: late.reduce((s, f) => s + (f.amount ?? 0), 0) || null, newest: late[late.length - 1].dueDate }
+}
+
+/** '못 받은 돈' 에서 뺄 것 — 조건 대기 · 매달 받는 돈의 아직 안 온 달 */
+export function notDueYet(fee: FeeItem, f: FundingFacts, today: string): boolean {
+  return isWaiting(fee, f) || isLaterMonth(fee, today)
 }
 
 /**

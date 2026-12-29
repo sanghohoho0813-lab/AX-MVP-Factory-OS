@@ -100,7 +100,7 @@ export function useClientAct(deps: {
     const today = todayLocalDate()
     const record = depsRef.current.records().find((r) => r.id === cmd.clientId)
     if (!record) return false
-    const m = matchFees(cmd, record)
+    const m = matchFees(cmd, record, today)
     if (!m.picked && m.choices.length === 0) {
       if (!cmd.sure) return false
       clearPending()

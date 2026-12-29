@@ -57,6 +57,8 @@ export interface ImportInput {
   asNew?: boolean
   /** 업무 탭에 '진행 중' 으로 시작할 업무 이름 */
   works: readonly string[]
+  /** D-1019 매달 받는 돈을 달마다 받을 돈으로(끄면 메모) */
+  monthly?: boolean
   /** 앞서 답을 못 받은 저장 — 들어가 있으면 이번에 넣은 것으로 센다(되돌리기에서 빠지지 않게) */
   resume?: PendingSave
 }
@@ -111,7 +113,7 @@ async function runImport(workspaceId: string | null, input: ImportInput, onProgr
         { companyName: row.companyName, status: STATUS[kind], ...(kind === 'prospect' ? { sales: emptySales('lead') } : {}) },
         (made) => {
           pending = { id: made.id, before: null, at }
-          return fillFromRows(made, row, plan.joins.get(row.line), { today, at, workKeys, created: true }).record
+          return fillFromRows(made, row, plan.joins.get(row.line), { today, at, workKeys, created: true, monthly: input.monthly }).record
         },
       )
       pending = null
@@ -127,7 +129,7 @@ async function runImport(workspaceId: string | null, input: ImportInput, onProgr
         let was: ClientOpsRecord | null = null
         // 그 순간 저장된 판을 다시 읽어 빈 칸만 — 그사이 채워진 칸은 건드리지 않는다
         const after = await editClient(workspaceId, f.id, (now) => {
-          const { record, filled } = fillFromRows(now, f.row, plan.joins.get(f.row.line), { today, at, workKeys })
+          const { record, filled } = fillFromRows(now, f.row, plan.joins.get(f.row.line), { today, at, workKeys, monthly: input.monthly })
           was = filled.length ? now : null
           pending = was ? { id: f.id, before: was, at } : null
           return filled.length ? record : null

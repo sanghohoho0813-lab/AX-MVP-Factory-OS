@@ -34,6 +34,7 @@ import { clientAsk, type ClientAsk } from './clientCommand'
 import { briefAsk, helpAsk, moneyAsk, noticeAsk, spendAsk, subsAsk, wrapAsk, type MoneyAsk } from './askCommand'
 import { bestMonthAsk, compareAsk, monthsOf, periodMoneyAsk, topSpendAsk } from './moneyCompare'
 import { feeCommand, type FeeCommand } from './feeCommand'
+import { monthlyFeeCommand } from './monthlyCommand'
 import { clientEditCommand, factChangedSay, stageCommand, type ClientEditCommand, type StageCommand, serviceStatusCommand } from './clientEdit'
 import { calcCommand, type CalcCommand } from './calcCommand'
 import { designCommand, type DesignCommand } from './designCommand'
@@ -559,6 +560,9 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
     const fact = clientEditCommand(scoped, ctx.clients, ctx.aliases ?? {}, ctx.today)
     if (fact?.field === 'fact') return { kind: 'client-edit', cmd: fact }
   }
+  // D-1019 '○○ 자문료 매달 25일 30만 원 받기로 했어' — 내 장부의 한 줄 · 매달 할 일이 아니라 그 업체의 매달 받는 돈(늘 한 번 누르게)
+  const monthly = monthlyFeeCommand(scoped, ctx.clients, ctx.aliases ?? {})
+  if (monthly) return { kind: 'client-edit', cmd: monthly }
   const mw = moneyWrite(text, ctx.today, ctx.clients, ctx.aliases ?? {})
   if (mw) return { kind: 'money-write', cmd: mw }
   // D-840 돈 두 가지를 이어 말한 것('택시비 2만 원 적고 점심값 만 원도 적어 줘')은 한 줄로도 · 할 일 두 줄로도 읽지 않는다 — 이어 말하기(compound)가 한 가지씩 나눠 읽는다

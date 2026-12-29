@@ -13,7 +13,7 @@
  *  6) 진행 중인데 다음 할 일이 비어 있음
  */
 
-import { fundingFactsOf, isWaiting } from './feeStatus'
+import { fundingFactsOf, isWaiting, lateTogether, laterOfSameMonthly, notDueYet, quietMonth } from './feeStatus'
 import type {
   AlertSeverity,
   ClientOpsRecord,
@@ -206,7 +206,7 @@ export function clientOpsProgress(record: ClientOpsRecord, today: string): Clien
 
   // D-140: 조건 대기(정책자금 조달 전 성공보수 등)는 못 받은 돈이 아니다
   const funding = fundingFactsOf(record.fundingApplications)
-  const unpaid = record.fees.filter((f) => f.receivedAt === null && !isWaiting(f, funding))
+  const unpaid = record.fees.filter((f) => f.receivedAt === null && !notDueYet(f, funding, today))
   const unpaidAmount = unpaid.reduce((sum, f) => sum + (f.amount ?? 0), 0)
   const unpaidNet = unpaid.reduce((sum, f) => sum + netAmountOf(f), 0)
   const overduePayments = unpaid.filter((f) => {
@@ -374,17 +374,20 @@ export function buildClientAlerts(record: ClientOpsRecord, today: string): OpsAl
   const feeFunding = fundingFactsOf(record.fundingApplications)
   for (const fee of record.fees) {
     if (fee.receivedAt !== null || !fee.dueDate || isWaiting(fee, feeFunding)) continue
+    // D-1019 매달 받는 돈 — 아직 안 온 달 · 받는 날에서 며칠 안은 조용히 · 여러 달 밀렸으면 가장 오래된 달 한 줄
+    if (quietMonth(fee, today) || laterOfSameMonthly(fee, record.fees)) continue
     const left = daysLeftFrom(today, fee.dueDate)
     if (left === null) continue
     if (left < 0) {
+      const owed = lateTogether(fee, record.fees, today)
       push(out, {
         id: `${record.id}:fee:${fee.id}:overdue`,
         clientId: record.id,
         clientName: name,
         kind: 'payment_overdue',
         severity: 'critical',
-        title: `${fee.label} 입금 예정일이 ${Math.abs(left)}일 지났습니다`,
-        detail: fee.amount ? `${fee.amount.toLocaleString('ko-KR')}원 미입금` : '금액 미정',
+        title: `${owed.label} 입금 예정일이 ${Math.abs(left)}일 지났습니다`,
+        detail: owed.amount ? `${owed.amount.toLocaleString('ko-KR')}원 미입금` : '금액 미정',
         serviceKey: fee.serviceKey,
         dueDate: fee.dueDate,
         daysLeft: left,

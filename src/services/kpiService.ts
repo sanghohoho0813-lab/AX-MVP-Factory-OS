@@ -11,7 +11,7 @@
  * '측정 방법만 정함' 으로 둔다. 목표치는 어디에도 없다.
  */
 
-import { fundingFactsOf, isWaiting } from './feeStatus'
+import { fundingFactsOf, notDueYet } from './feeStatus'
 import { contractStageOf, isGrantBookmark } from '../types/clientOps'
 import type { ClientOpsRecord } from '../types/clientOps'
 import type { CustomerEvent, JournalEntry } from '../types/bridge'
@@ -147,7 +147,7 @@ function revenueMetrics(input: KpiInput): KpiMetric[] {
   // 지금 못 받은 돈 중 예정일이 지난 것 — D-140: 조건 대기는 빼고
   const unpaid = live.flatMap((r) => {
     const funding = fundingFactsOf(r.fundingApplications)
-    return r.fees.filter((f) => f.receivedAt === null && !isWaiting(f, funding))
+    return r.fees.filter((f) => f.receivedAt === null && !notDueYet(f, funding, input.today))
   })
   const overdue = unpaid.filter((f) => {
     if (!f.dueDate) return false

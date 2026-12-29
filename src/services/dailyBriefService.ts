@@ -11,7 +11,7 @@ import type { CustomerEvent, JournalEntry } from '../types/bridge'
 import type { ScheduleEvent } from './clientOpsSchedule'
 import { daysLeftFrom } from './clientOpsAlerts'
 import { netAmountOf } from './feeMath'
-import { fundingFactsOf, isWaiting } from './feeStatus'
+import { fundingFactsOf, notDueYet } from './feeStatus'
 import { localDateOf } from '../lib/appClock'
 import { eventSummary, isOpenEvent, waitingDays, waitingLevel, EVENT_TYPE_LABEL } from './customerBridgeService'
 
@@ -279,7 +279,8 @@ export function buildMoneySignals(clients: ClientOpsRecord[], today: string): Mo
     for (const f of c.fees) {
       if (f.receivedAt) continue
       // D-140: 조건 대기는 받을 시점이 아니다 — 받을 돈 · 늦은 돈 어디에도 넣지 않는다
-      if (isWaiting(f, funding)) continue
+      // D-1019 매달 받는 돈의 아직 안 온 달도
+      if (notDueYet(f, funding, today)) continue
       if (f.amount === null) {
         out.unknownAmount += 1
         continue

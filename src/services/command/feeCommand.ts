@@ -13,6 +13,8 @@ import { dropLeadFiller } from '../homeAsk/todoCommand'
 import { clientIsSubject } from '../homeAsk/todoEdit'
 import type { ClientOpsRecord, FeeItem } from '../../types/clientOps'
 import { spokenWon } from './writeCommand'
+import { askableFees } from '../monthlyFee'
+import { isLaterMonth } from '../feeStatus'
 import { askish } from './spoken'
 import type { CommandAction, CommandResult, CommandRow } from './types'
 import { won } from './types'
@@ -23,6 +25,8 @@ export interface FeeCommand {
   words: string[]
   /** 말한 금액(원) — 없으면 null */
   amount: number | null
+  /** D-1019 '1월분 받았어' — 매달 받는 돈의 어느 달 치인지 */
+  month?: number
   /** 분명히 적으라고 시킨 말인가 — 아니면 한 번 누르게 한다 */
   sure: boolean
   heard: string
@@ -33,8 +37,11 @@ export const FEE_WORDS: readonly [string, RegExp, FeeItem['kind'][]][] = [
   ['중도금', /중도금/, ['interim']],
   ['잔금', /잔금|잔액/, ['interim', 'success']],
   ['성공보수', /성공\s*보수|성과\s*보수|성공\s*수수료/, ['success']],
+  // D-1019 매달 받는 돈 — 이름에 그 말이 있는 것만(종류로 짐작하지 않는다)
+  ['자문료', /자문료|고문료|자문비/, []],
+  ['기장료', /기장료|기장\s*수수료|기장비/, []],
 ]
-const MONEY_WORD = /(잔금|잔액|계약금|착수금|선금|선수금|중도금|성공\s*보수|성과\s*보수|수수료|컨설팅\s*비|자문료|용역비|대금|돈|입금|수금|송금|완납|(?:\d|만|천|백|억)\s*원)/
+const MONEY_WORD = /(잔금|잔액|계약금|착수금|선금|선수금|중도금|성공\s*보수|성과\s*보수|수수료|컨설팅\s*비|자문료|고문료|자문비|기장료|기장비|용역비|대금|돈|입금|수금|송금|완납|(?:\d|만|천|백|억)\s*원)/
 /** 분명히 적으라는 말 */
 const SURE = /(?:(?:입금|수금|완납)\s*(?:처리|완료|체크)|(?:입금|수금|완납)\s*(?:으로|로)\s*(?=체크|표시|처리|바꿔|해\s*줘|해줘)|받았다고|받은\s*걸로|받은\s*것으로|들어왔다고|들어온\s*걸로|입금됐다고|입금\s*된\s*걸로|받음으로|받음\s*처리)\s*(?:로|으로)?\s*(?:해|적어|처리|표시|체크|바꿔|기록|올려|넣어|$)/
 /** 받았다는 말 · 입금 확인 — 묻는 말일 수도 있어 한 번 누르게 한다 */
@@ -59,13 +66,14 @@ export function feeCommand(text: string, clients: readonly NamedClient[] = [], a
   const words = FEE_WORDS.filter(([, re]) => re.test(t)).map(([w]) => w)
   const amount = spokenWon(t)?.won ?? null
   const name = clients.find((c) => c.id === ids[0])?.companyName ?? '업체'
-  return { clientId: ids[0], words, amount, sure, heard: `${name} ${words[0] ?? '돈'} 입금 확인` }
+  const month = monthOfTalk(t)
+  return { clientId: ids[0], words, amount, ...(month ? { month } : {}), sure, heard: `${name} ${words[0] ?? '돈'} 입금 확인` }
 }
 
 const hasWord = (fee: FeeItem, word: string): boolean => {
   const w = FEE_WORDS.find(([k]) => k === word)
   if (!w) return false
-  return w[1].test(fee.label) || (!FEE_WORDS.some(([, re]) => re.test(fee.label)) && w[2].includes(fee.kind))
+  return w[1].test(fee.label) || (!fee.monthly && !FEE_WORDS.some(([, re]) => re.test(fee.label)) && w[2].includes(fee.kind))
 }
 
 export interface FeeMatch {
@@ -77,12 +85,26 @@ export interface FeeMatch {
   exact: boolean
 }
 
+/** 'N월분 · N월 치' 라고 적힌 줄인가 */
+export const monthSaid = (label: string, month: number): boolean => new RegExp(`(?:^|\\D)${month}월\\s*(?:분|치)`).test(label)
+/** 말한 글에서 몇 월분인가(없으면 0) */
+export const monthOfTalk = (t: string): number => {
+  const n = Number(/(\d{1,2})\s*월\s*(?:분|치|달\s*치)/.exec(t)?.[1] ?? 0)
+  return n >= 1 && n <= 12 ? n : 0
+}
+
 /** 아직 안 받은 돈 가운데 말한 것 찾기 */
-export function matchFees(cmd: Pick<FeeCommand, 'words' | 'amount'>, record: Pick<ClientOpsRecord, 'fees'>): FeeMatch {
-  const unpaid = record.fees.filter((f) => !f.receivedAt)
+export function matchFees(cmd: Pick<FeeCommand, 'words' | 'amount' | 'month'>, record: Pick<ClientOpsRecord, 'fees'>, today: string): FeeMatch {
+  // D-1019 '1월분' 이라고 말했으면 그 달 · 아니면 매달 받는 돈은 받을 날이 된 달(없으면 다음 달)만
+  // 같은 이름의 달이 여럿(두 해 치)이면 받을 날이 된 것부터
+  const months = cmd.month ? record.fees.filter((f) => !f.receivedAt && monthSaid(f.label, cmd.month as number)) : []
+  const dueMonths = months.filter((f) => f.dueDate && f.dueDate <= today)
+  const inMonth = dueMonths.length ? dueMonths : months.slice(0, 1)
+  const unpaid = inMonth.length ? inMonth : askableFees(record, today)
   if (!unpaid.length) return { picked: null, choices: [], exact: false }
   let pool = unpaid
-  let exact = true
+  // 말한 달이 없으면(이미 받은 달) 다른 달을 바로 적지 않는다
+  let exact = !cmd.month || inMonth.length > 0
   if (cmd.words.length) {
     const byWord = unpaid.filter((f) => cmd.words.some((w) => hasWord(f, w)))
     if (byWord.length) pool = byWord
@@ -93,7 +115,8 @@ export function matchFees(cmd: Pick<FeeCommand, 'words' | 'amount'>, record: Pic
     if (byAmount.length) pool = byAmount
     else exact = false
   }
-  if (pool.length === 1) return { picked: pool[0], choices: [], exact }
+  // 아직 안 온 달은 미리 받은 것인지 사람이 한 번 누른다(같은 말을 두 번 해도 다음 달이 저절로 적히지 않게)
+  if (pool.length === 1) return { picked: pool[0], choices: [], exact: exact && !isLaterMonth(pool[0], today) }
   return { picked: null, choices: pool.slice(0, 5), exact: false }
 }
 
@@ -136,7 +159,8 @@ export function feePickResult(cmd: FeeCommand, record: ClientOpsRecord, choices:
 
 /** 적은 뒤 */
 export function feeDoneResult(record: ClientOpsRecord, fee: FeeItem, today: string, heard: string): CommandResult {
-  const left = record.fees.filter((f) => !f.receivedAt && f.id !== fee.id)
+  // D-1019 매달 받는 돈의 아직 안 온 달은 '받을 돈' 으로 세지 않는다
+  const left = record.fees.filter((f) => !f.receivedAt && f.id !== fee.id && !isLaterMonth(f, today))
   const leftSum = left.reduce((s, f) => s + (f.amount ?? 0), 0)
   return {
     kind: 'fee',

@@ -18,6 +18,8 @@ import { withActivity } from './clientOpsActivity'
 import {
   emptyMore, guessUnit, listFillText, readPerson, rowKindOf, splitPersonTitle, splitWorks, tableBirth, tableDate, tableTerm, tableWon, withPasteRow,
   type FillResult, type PasteCtx, type PasteMore, type RowKind, type WonUnit,
+  monthDayOf,
+  monthlyNameOfHead,
 } from './clientBulkMore'
 import { isScrubbed, isSecretHead, scrubCell, withoutMarks } from './clientBulkSecrets'
 import { BIZ_RE, CORP_RE, PHONE_RE, headKey, headerField, isHeaderRow, oneTable, roleOfRow, type PasteField, type TableRead } from './clientBulkHead'
@@ -46,6 +48,7 @@ export const PASTE_FIELD_LABEL: Record<PasteField, string> = {
   endsAt: '계약 끝나는 날',
   term: '계약 기간',
   amount: '계약 금액',
+  monthly: '매달 받는 돈(월 자문료 · 기장료)',
   unpaid: '받을 돈(미수 · 잔금)',
   dueDate: '받을 날',
   paid: '입금 여부 · 입금일',
@@ -61,7 +64,7 @@ export const PASTE_FIELDS = Object.keys(PASTE_FIELD_LABEL) as readonly PasteFiel
 /** 여러 칸이 함께 쓸 수 있는 것 */
 export const isSharedField = (f: PasteField): boolean => f === 'memo' || f === 'skip'
 /** 단위가 필요한 칸 */
-export const isWonField = (f: PasteField): boolean => f === 'amount' || f === 'unpaid' || f === 'revenue'
+export const isWonField = (f: PasteField): boolean => f === 'amount' || f === 'monthly' || f === 'unpaid' || f === 'revenue'
 
 /** 한 번에 새로 등록하는 곳 — 넘는 곳은 이어서 넣는다(이미 있는 곳은 세지 않는다) */
 export const PASTE_MAX_ROWS = 200
@@ -219,6 +222,9 @@ function companyScore(head: string, cells: string[]): number {
 const MOBILE = /^\(?01[016789]|^1[016789]\d{7,8}$/
 
 /** 칸마다 어느 항목인지 추측한다 — 제목 줄이 있으면 제목 먼저, 나머지는 칸 안의 모양으로 */
+/** 우리가 청구하거나 빼 가는 날 — 들어온 날이 아니다 */
+const BILLING_HEAD = /청구|출금|이체|CMS|^(매월|매달|월)/i
+
 export function guessColumns(cells: string[][], headerPick: boolean | null = null): ColumnGuess {
   const width = cells[0]?.length ?? 0
   if (width === 0) return { header: false, columns: [] }
@@ -257,6 +263,10 @@ export function guessColumns(cells: string[][], headerPick: boolean | null = nul
       const near = i >= 0 && ofContract(i) === 0 ? first.slice(0, i).reverse().find((h) => /계약|자문|기장|위임|인증|발급|보증|보험|대출|융자|특허|등록증|확인서|유효|벤처|이노비즈|메인비즈|ISO/i.test(headKey(h))) : undefined
       if (near && !/계약|자문|기장|위임/.test(headKey(near))) heads[i] = null
     }
+    // '청구일 · 출금일 · 자동이체일' 은 입금한 날이 아니다 — 매달 받는 돈이 있는 표에서만(매달 며칠) 쓰고, 입금 칸이 따로 있으면 그 칸이 먼저다
+    const billing = (i: number) => BILLING_HEAD.test(headKey(first[i]))
+    if (!heads.includes('monthly')) heads.forEach((h, i) => h === 'paid' && billing(i) && (heads[i] = null))
+    pickOne('paid', (i) => share(under(i), (x) => monthDayOf(x) !== null) + (billing(i) ? 0 : 0.5), () => null)
     // 매출이 두 해치면 가장 최근 해
     pickOne('revenue', (i) => Number(/(\d{2})\s*년/.exec(first[i])?.[1] ?? 0), () => null)
   }
@@ -481,7 +491,7 @@ export function rowsFromTable(cells: string[][], guess: ColumnGuess, today = '')
       if (v.length > max) keep(f, v)
       return v.slice(0, max)
     }
-    const won = (f: 'amount' | 'unpaid' | 'revenue'): number | null => {
+    const won = (f: 'amount' | 'monthly' | 'unpaid' | 'revenue'): number | null => {
       const raw = cell(f)
       if (/^(?:0+|0원|완납|완료)$/.test(raw)) return null
       const v = take(f, (x) => tableWon(x, units[at(f)] ?? 0, f === 'revenue' ? 'revenue' : 'fee'), (n) => n !== null)
@@ -527,9 +537,14 @@ export function rowsFromTable(cells: string[][], guess: ColumnGuess, today = '')
       if (!more.endsAt) more.endsAt = term.to
     }
     more.amount = won('amount')
+    more.monthly = won('monthly')
+    more.monthlyLabel = more.monthly ? monthlyNameOfHead(labelOf('monthly')) : ''
     more.unpaid = won('unpaid')
     more.unpaidLabel = more.unpaid ? (/잔금/.test(labelOf('unpaid')) && at('unpaid') >= 0 && heads.length ? '잔금' : '미수금') : ''
-    more.dueDate = take('dueDate', (x) => tableDate(x, 2010, year + 10))
+    // D-1019 '입금 예정일: 25일' — 매달 받는 돈이 있는 줄이면 매달 받는 날
+    const every = more.monthly && at('dueDate') >= 0 ? monthDayOf(cell('dueDate')) : null
+    if (every) more.payDay = every
+    else more.dueDate = take('dueDate', (x) => tableDate(x, 2010, year + 10))
     readPaid(cell('paid'))
     if (more.dueDate && !more.unpaid) more.memo.push(`${labelOf('dueDate')}: ${more.dueDate}`)
     const work = cell('work')
@@ -582,6 +597,17 @@ export function rowsFromTable(cells: string[][], guess: ColumnGuess, today = '')
     /** 입금 여부 · 입금일 — 잔금을 이미 받았으면 받을 돈이 아니다(메모로). 앞날이면 그날이 받을 날 */
     function readPaid(raw: string) {
       if (!raw) return
+      // D-1019 '25일 · 매월 25일 · 말일' — 그날 받았다는 말이 아니라 매달 받는 날(매달 받는 돈이 있는 줄만)
+      const every = more.monthly ? monthDayOf(raw) : null
+      if (every) {
+        more.payDay = every
+        return
+      }
+      // 청구 · 출금 · 이체한 날은 입금한 날이 아니다 — 받은 것으로 보지 않고 메모에
+      if (BILLING_HEAD.test(headKey(labelOf('paid')))) {
+        keep('paid')
+        return
+      }
       const day = tableDate(raw, 2010, year + 10)
       if (day && today && day > today) {
         if (more.unpaid && !more.dueDate) more.dueDate = day
@@ -674,7 +700,7 @@ function findTwin<T>(who: Who, key: string, seen: readonly Seen<T>[]): { hit: T;
   const hit = named.find((v) => v.how === 'same') ?? named.find((v) => v.how === 'unknown') ?? named[0]
   return hit ? { hit: hit.x, sure: hit.how !== 'other' } : null
 }
-const pieceOf = (r: PasteRow) => JSON.stringify([r.more.amount, r.more.unpaid, r.more.dueDate, r.more.signedAt, r.more.works])
+const pieceOf = (r: PasteRow) => JSON.stringify([r.more.amount, r.more.monthly, r.more.unpaid, r.more.dueDate, r.more.signedAt, r.more.works])
 
 /**
  * 등록 계획 — 이미 있는 업체 · 목록 안에서 겹치는 줄은 새로 만들지 않는다.
@@ -773,6 +799,7 @@ export function bulkExtrasLine(rows: readonly PasteRow[], joins: BulkPlan['joins
       ['계약일', n((r) => r.more.signedAt)],
       ['계약 끝나는 날', n((r) => r.more.endsAt)],
       ['계약 금액', n((r) => r.more.amount)],
+      ['매달 받는 돈', n((r) => r.more.monthly)],
       ['받을 돈', owed.length, owed.reduce((sum, x) => sum + x, 0)],
       ['다음 할 일', n((r) => r.more.nextAction || r.more.nextActionDueDate)],
       ['직원 수', n((r) => r.more.employeeCount)],
@@ -795,6 +822,7 @@ export function rowGist(r: PasteRow): string {
     m.kind === 'prospect' ? '잠재고객' : m.kind === 'closed' ? '끝난 고객' : '',
     m.signedAt || m.endsAt ? `계약 ${m.signedAt ? d(m.signedAt) : '?'}${m.endsAt ? ` ~ ${d(m.endsAt)}` : ''}` : '',
     m.amount ? `계약 금액 ${m.amount.toLocaleString('ko-KR')}원` : '',
+    m.monthly ? `${m.monthlyLabel} 매달 ${m.payDay ? `${m.payDay === 31 ? '말일' : `${m.payDay}일`} ` : ''}${m.monthly.toLocaleString('ko-KR')}원` : '',
     m.unpaid ? `${m.unpaidLabel} ${m.unpaid.toLocaleString('ko-KR')}원${m.dueDate ? `(${d(m.dueDate)})` : ''}` : '',
     m.works.join(', '),
     m.nextActionDueDate ? `${d(m.nextActionDueDate)} ${m.nextAction || '연락'}` : m.nextAction,
@@ -802,6 +830,13 @@ export function rowGist(r: PasteRow): string {
     m.employeeCount ? `직원 ${m.employeeCount.replace(/명$/, '')}명` : '',
     m.memo.length ? '메모' : '',
   ].filter(Boolean).join(' · ')
+}
+
+/** D-1019 매달 받는 돈이 적힌 계약 고객 — 받는 날까지 적힌 곳(day) · 날이 없어 메모로 남는 곳(noDay) */
+export function monthlyIn(rows: readonly PasteRow[], picked: RowKind | null): { day: number; noDay: number; amount: number } {
+  const live = rows.filter((r) => r.more.monthly && (kindOfRow(r, picked) ?? 'contract') === 'contract')
+  const day = live.filter((r) => r.more.payDay)
+  return { day: day.length, noDay: live.length - day.length, amount: day.reduce((n, r) => n + (r.more.monthly ?? 0), 0) }
 }
 
 /** D-1017 어느 업체인지 — 줄에 '구분' 이 있으면 그것, 없으면 사람이 고른 것 */

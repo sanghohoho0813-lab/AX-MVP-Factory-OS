@@ -20,6 +20,7 @@ import { withFee, withNewFee, withNewNote, withService } from './clientOpsServic
 import { serviceCallName, serviceFullName } from '../content/clientOpsCatalog'
 import { workNameKey } from './contractWork'
 import { MOVED_IN_TEXT, withActivity } from './clientOpsActivity'
+import { DEFAULT_MONTHS, LAST_DAY, countUntil, dayWord, monthlyName, monthlySeries, newMonthlyId, nextFirst, withMonthly } from './monthlyFee'
 
 /** 돈 칸의 단위 — 0 = 아직 모름(사람이 고르기 전에는 금액으로 넣지 않는다) */
 export type WonUnit = 0 | 1 | 1_000 | 10_000 | 1_000_000 | 100_000_000
@@ -44,6 +45,10 @@ export interface PasteMore {
   signedAt: string
   endsAt: string
   amount: number | null
+  /** D-1019 매달 받는 돈 — 한 달 금액 · 이름(제목 그대로) · 매달 며칠(모르면 null — 그때는 메모로) */
+  monthly: number | null
+  monthlyLabel: string
+  payDay: number | null
   unpaid: number | null
   /** 받을 돈 이름 — 제목이 '잔금' 이면 잔금, 아니면 미수금 */
   unpaidLabel: string
@@ -74,6 +79,9 @@ export const emptyMore = (): PasteMore => ({
   signedAt: '',
   endsAt: '',
   amount: null,
+  monthly: null,
+  monthlyLabel: '',
+  payDay: null,
   unpaid: null,
   unpaidLabel: '',
   unpaidOnce: false,
@@ -189,6 +197,22 @@ export function tableWon(raw: string, unit: WonUnit, kind: 'fee' | 'revenue' = '
   return won !== null && won >= 1_000 ? won : null
 }
 
+/** D-1019 매달 받는 날 한 칸 — '25일 · 매월 25일 · 말일 · 25' → 25(말일은 31). 해 · 달이 적힌 날짜는 매달 받는 날이 아니다 */
+export function monthDayOf(raw: string): number | null {
+  const t = raw.replace(/\s/g, '')
+  if (/^(?:매월|매달)?(?:말일|월말|말)$/.test(t)) return LAST_DAY
+  const m = /^(?:매월|매달)?(\d{1,2})일?$/.exec(t)
+  const d = m ? Number(m[1]) : 0
+  return d >= 1 && d <= 31 ? d : null
+}
+
+/** 제목 글을 돈 이름으로 — '월 자문료(만원)' → '자문료' · '월정액' 은 그대로 */
+export function monthlyNameOfHead(head: string): string {
+  const h = head.replace(/[(（[][^)）\]]*[)）\]]/g, '').replace(/\s+/g, '').trim()
+  const bare = h.replace(/^(?:월|매월|매달)(?=(?:자문|고문|기장|관리))/, '')
+  return /^(?:자문|고문|기장|관리)(?:료|비|수수료|보수)$/.test(bare) ? bare : /^매달받는돈/.test(h) || !h ? '자문료' : h.slice(0, 20)
+}
+
 /** 계약 기간 한 칸 — '2025.3.1 ~ 2026.2.28' · '1년'(시작한 날을 알 때) */
 export function tableTerm(raw: string, signedAt: string): { from: string; to: string } | null {
   const parts = raw.split(/\s*(?:~|∼|〜|～|–|—|부터|\s-\s)\s*/).map((p) => p.replace(/까지$/, '').trim())
@@ -298,6 +322,8 @@ export interface PasteCtx {
   workKeys?: ReadonlyMap<string, ServiceKey>
   /** 방금 새로 만든 업체 */
   created?: boolean
+  /** D-1019 매달 받는 돈을 달마다 받을 돈으로 — 끄면 적힌 그대로 메모에 */
+  monthly?: boolean
   /** 같은 목록의 둘째 줄부터 — 'add' 는 다른 계약이라 받을 돈을 더한다 · 'skip' 은 같은 줄이 되풀이된 것 · 'more' 는 받을 돈이 이미 적혀 있던 업체 */
   again?: 'add' | 'skip' | 'more'
 }
@@ -399,6 +425,20 @@ export function withPasteRow(record: ClientOpsRecord, row: PasteBase, ctx: Paste
         filled.push('받을 돈')
       }
     }
+    // D-1019 매달 받는 돈 — 받는 날까지 적혀 있을 때만 다음 달부터 줄로. 이미 매달 받는 돈이 있는 업체 · 계약이 끝난 업체는 메모로 알린다
+    if (m.monthly && ctx.again !== 'skip') {
+      const has = monthlySeries(next, ctx.today).filter((s) => s.next)
+      const name = m.monthlyLabel || '자문료'
+      const first = m.payDay ? nextFirst(ctx.today, m.payDay) : ''
+      const end = contractEnd(next.contract)
+      const count = m.payDay ? (end ? countUntil(first, m.payDay, end) : DEFAULT_MONTHS) : 0
+      if (has.some((s) => s.amount === m.monthly && s.name === monthlyName(name))) {
+        // 이미 받고 있는 그 돈 — 그대로
+      } else if (ctx.monthly && count > 0 && contractStageOf(next.status) === 'signed' && (has.length === 0 || ctx.again === 'add')) {
+        next = withMonthly(next, { id: newMonthlyId(), name, amount: m.monthly, day: m.payDay as number, first, count }, ctx.at)
+        filled.push('매달 받는 돈')
+      } else other(name, `매달 ${m.payDay ? `${dayWord(m.payDay)} ` : ''}${won(m.monthly)}`)
+    }
     for (const name of m.works) {
       const key = ctx.workKeys?.get(name)
       if (!key) continue
@@ -411,6 +451,7 @@ export function withPasteRow(record: ClientOpsRecord, row: PasteBase, ctx: Paste
     if (m.signedAt) memo.push(`계약일: ${m.signedAt}`)
     if (m.endsAt) memo.push(`계약 끝나는 날: ${m.endsAt}`)
     if (m.amount) memo.push(`계약 금액: ${won(m.amount)}`)
+    if (m.monthly) memo.push(`${m.monthlyLabel || '자문료'}: 매달 ${m.payDay ? `${dayWord(m.payDay)} ` : ''}${won(m.monthly)}`)
     if (m.unpaid) memo.push(`${m.unpaidLabel || '미수금'}: ${won(m.unpaid)}${m.dueDate ? ` (${m.dueDate})` : ''}`)
   }
   // 이미 있는 업체인데 목록의 구분이 지금 상태와 다르면 — 상태는 사람이 바꾼다

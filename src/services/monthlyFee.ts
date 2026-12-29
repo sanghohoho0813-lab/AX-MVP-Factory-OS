@@ -1,0 +1,311 @@
+/**
+ * D-1019 매달 받는 돈 — 자문료 · 기장료 · 관리 수수료처럼 계약 동안 달마다 들어오는 돈.
+ *
+ * 예전에는 받을 돈을 한 줄씩만 적을 수 있어, 1년 자문 계약이면 같은 줄을 열두 번 적거나 메모에 두었다(그래서 매출 예상 · 미수금 · 오늘 화면에 안 나왔다).
+ *
+ *  - 달마다 수금 항목 한 줄이다(새 표 · 새 원장 0). 그래서 매출 · 비용 · 미수금 · 말로 입금 확인이 있던 그대로 읽는다. 같은 묶음은 `FeeItem.monthly` 가 같다.
+ *  - 아직 안 온 달은 '못 받은 돈' 이 아니다(feeStatus.isLaterMonth).
+ *  - 받는 날 · 금액 · 언제까지는 사람이 고른다 — 지어내지 않는다. 계약이 끝나는 날을 알면 그날까지, 모르면 고른 달 수만큼.
+ *  - 받은 달은 어떤 일로도 고치거나 지우지 않는다(금액 바꾸기 · 그만 받기는 아직 안 받은 달만).
+ * 순수 함수 — 외부 호출 0 · AI 0.
+ */
+import { contractStageOf, type ClientOpsRecord, type FeeItem } from '../types/clientOps'
+import { withActivity } from './clientOpsActivity'
+import { contractEnd } from './contractRenewal'
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/
+const YM = /^\d{4}-\d{2}$/
+/** 말일 — 31 로 적으면 짧은 달은 그 달 끝 날 */
+export const LAST_DAY = 31
+/** 계약 끝나는 날을 모를 때 한 번에 넣는 달 수 */
+export const DEFAULT_MONTHS = 12
+/** 한 번에 넣는 가장 많은 달 수(잘못 고른 해가 몇백 줄을 만들지 않게) */
+export const MAX_MONTHS = 36
+/** 마지막 달이 이만큼 안에 오면 이어 받을지 묻는다 */
+export const MONTHLY_ENDING_DAYS = 30
+/** 마지막 달이 이만큼 지나면 더 묻지 않는다 */
+export const MONTHLY_ENDED_DAYS = 60
+
+const pad = (n: number) => String(n).padStart(2, '0')
+export const ymOfDay = (d: string) => d.slice(0, 7)
+
+export function addYm(ym: string, n: number): string {
+  const t = Number(ym.slice(0, 4)) * 12 + Number(ym.slice(5, 7)) - 1 + n
+  return `${Math.floor(t / 12)}-${pad((t % 12) + 1)}`
+}
+
+/** 그 달의 받는 날 — 31일(말일)은 그 달 끝 날 */
+export function dueIn(ym: string, day: number): string {
+  const last = new Date(Date.UTC(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)), 0)).getUTCDate()
+  return `${ym}-${pad(Math.min(Math.max(1, Math.round(day)), last))}`
+}
+
+export const dayWord = (day: number) => (day >= LAST_DAY ? '말일' : `${day}일`)
+
+export interface MonthlyDraft {
+  /** 이 묶음의 열쇠 — 창을 열 때 한 번 정한다(두 번 눌러도 · 답을 못 받고 다시 눌러도 한 벌) */
+  id: string
+  /** '자문료' */
+  name: string
+  /** 한 달 금액(원) */
+  amount: number
+  /** 받는 날 1~31(31 = 말일) */
+  day: number
+  /** 처음 받는 달 YYYY-MM */
+  first: string
+  /** 몇 번 */
+  count: number
+  /** 지난달 치를 받나 — 1월 25일에 12월분 */
+  prev?: boolean
+}
+
+export function newMonthlyId(): string {
+  return `m_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`
+}
+
+/** 오늘 이후 첫 받는 달 — 이번 달 받는 날이 지났으면 다음 달 */
+export function nextFirst(today: string, day: number): string {
+  const ym = ymOfDay(today)
+  return dueIn(ym, day) >= today ? ym : addYm(ym, 1)
+}
+
+/** 계약이 끝나는 날까지 몇 번 받나 — 지난달 치를 받으면 마지막 달 치가 그다음 달에 온다. 끝나는 날을 모르거나 이미 지났으면 0 */
+export function countUntil(first: string, day: number, endsAt: string, prev = false): number {
+  if (!YM.test(first) || !DAY.test(endsAt)) return 0
+  let n = 0
+  while (n < MAX_MONTHS) {
+    const ym = addYm(first, n)
+    if (prev ? addYm(ym, -1) > ymOfDay(endsAt) : dueIn(ym, day) > endsAt) break
+    n += 1
+  }
+  return n
+}
+
+export function monthlyDues(d: Pick<MonthlyDraft, 'first' | 'day' | 'count'>): string[] {
+  const n = Math.min(Math.max(0, Math.round(d.count)), MAX_MONTHS)
+  return YM.test(d.first) ? Array.from({ length: n }, (_, i) => dueIn(addYm(d.first, i), d.day)) : []
+}
+
+const TAIL = /\s*\d{1,2}월\s*분$/
+/** 몇 월 줄인가 — 받을 날을 며칠 옮겨도 그 줄은 그 달 것이다(줄 이름에 넣을 때의 달이 있다) */
+export function monthOf(f: Pick<FeeItem, 'id' | 'dueDate'>): string {
+  const m = /_(\d{4})(0[1-9]|1[0-2])$/.exec(f.id)
+  return m ? `${m[1]}-${m[2]}` : ymOfDay(f.dueDate)
+}
+
+/** '자문료 1월분' → '자문료' */
+export const monthlyName = (label: string): string => label.replace(TAIL, '').trim()
+export const monthlyLabel = (name: string, due: string, prev = false): string => `${name} ${Number((prev ? addYm(ymOfDay(due), -1) : ymOfDay(due)).slice(5, 7))}월분`
+
+const cleanName = (name: string) => monthlyName(name.replace(/\s+/g, ' ').trim()).slice(0, 30).trim() || '자문료'
+
+/** 계약 금액 칸을 받을 돈 합계에 맞춘다 — 더해서 넘치면 합계로, 뺐는데 앞서 딱 맞았으면 뺀 만큼. 적은 적 없거나 어긋나 있던 값은 건드리지 않는다 */
+function withCash(before: ClientOpsRecord, after: ClientOpsRecord): ClientOpsRecord {
+  const cash = before.contract.cashAmount
+  if (cash === null || cash <= 0) return after
+  const sum = (r: ClientOpsRecord) => r.fees.reduce((s, f) => s + (f.amount ?? 0), 0)
+  const was = sum(before)
+  const now = sum(after)
+  const next = now > was ? Math.max(cash, now) : cash === was ? now : cash
+  return next === cash ? after : { ...after, contract: { ...after.contract, cashAmount: next } }
+}
+
+const wonText = (n: number) => `${n.toLocaleString('ko-KR')}원`
+const mdText = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`
+
+/** 영업자 몫 — 앞 달과 같은 비율로(금액이 바뀌면 같이) */
+const agentShare = (from: Pick<FeeItem, 'amount' | 'agentFee'>, amount: number): number | null => (from.amount && from.agentFee && from.agentFee > 0 ? Math.round((from.agentFee * amount) / from.amount) : null)
+
+function rowsOf(d: MonthlyDraft, dues: readonly string[]): FeeItem[] {
+  const name = cleanName(d.name)
+  return dues.map((due) => ({
+    // 묶음 열쇠 + 달 — 같은 저장이 두 번 가도 같은 줄이다
+    id: `fee_${d.id}_${due.slice(0, 4)}${due.slice(5, 7)}`,
+    serviceKey: null,
+    kind: 'interim' as const,
+    label: monthlyLabel(name, due, d.prev),
+    amount: Math.round(d.amount),
+    agentFee: null,
+    agentName: '',
+    agentPaidAt: null,
+    dueDate: due,
+    receivedAt: null,
+    note: '매달 받는 돈',
+    monthly: d.id,
+  }))
+}
+
+/** 매달 받는 돈 넣기 — 달마다 한 줄. 이미 넣은 묶음이면(두 번 누름) 기록 그대로 */
+export function withMonthly(record: ClientOpsRecord, d: MonthlyDraft, at?: string): ClientOpsRecord {
+  if (!(d.amount > 0) || !d.id || record.fees.some((f) => f.monthly === d.id)) return record
+  const rows = rowsOf(d, monthlyDues(d))
+  if (!rows.length) return record
+  const next = withCash(record, { ...record, fees: [...record.fees, ...rows] })
+  return withActivity(next, 'fee_added', `매달 받는 돈 — ${cleanName(d.name)} 월 ${wonText(d.amount)} · 매달 ${dayWord(d.day)} · ${mdText(rows[0].dueDate)}부터 ${rows.length}번`, null, at)
+}
+
+export interface MonthlySeries {
+  id: string
+  name: string
+  /** 앞으로 받을 달의 금액(다 받았으면 마지막 달 금액) */
+  amount: number
+  day: number
+  prev: boolean
+  fees: FeeItem[]
+  got: number
+  /** 받을 날이 됐거나 지났는데 아직 안 받은 달(오래된 것부터) */
+  due: FeeItem[]
+  /** 다음에 받을 달(오늘보다 뒤) */
+  next: FeeItem | null
+  /** 마지막 달 받는 날 */
+  last: string
+  /** 마지막 달(YYYY-MM) — 이어 넣기는 그다음 달부터 */
+  lastYm: string
+  /** 마지막 달의 영업자 · 수수료 — 이어 넣는 달에도 같이('' · 0 = 없음) */
+  agentName: string
+  agentFee: number
+  /** 마지막 달 금액 — 이어 넣을 때(중간에 올렸으면 올린 금액으로) */
+  lastAmount: number
+}
+
+/** 이 업체의 매달 받는 돈 — 묶음마다 하나 */
+export function monthlySeries(record: Pick<ClientOpsRecord, 'fees'>, today: string): MonthlySeries[] {
+  const by = new Map<string, FeeItem[]>()
+  for (const f of record.fees) if (f.monthly) by.set(f.monthly, [...(by.get(f.monthly) ?? []), f])
+  return [...by.entries()].map(([id, list]) => {
+    const fees = [...list].sort((a, b) => monthOf(a).localeCompare(monthOf(b)) || a.dueDate.localeCompare(b.dueDate))
+    const open = fees.filter((f) => !f.receivedAt)
+    const dated = fees.filter((f) => DAY.test(f.dueDate))
+    const end = dated[dated.length - 1]
+    const sample = open.find((f) => f.dueDate >= today) ?? open[open.length - 1] ?? fees[fees.length - 1]
+    // 받는 날 — 말일 묶음은 2월 28일 · 4월 30일이 섞인다. 모두 그 달 끝 날이면 말일
+    // 한 달만 옮긴 날에 끌려가지 않게 가장 많이 나온 날로(같으면 앞달 · 30일은 2월에 28일이 되니 짧은 달은 빼고 본다)
+    const full = dated.filter((f) => ymOfDay(f.dueDate) === monthOf(f) && dueIn(monthOf(f), LAST_DAY) !== f.dueDate)
+    const days = (full.length ? full : dated).map((f) => Number(f.dueDate.slice(8, 10)))
+    const day = days.reduce((best, d) => (days.filter((x) => x === d).length > days.filter((x) => x === best).length ? d : best), days[0] ?? 0)
+    const allEnd = dated.length > 0 && dated.every((f) => dueIn(ymOfDay(f.dueDate), LAST_DAY) === f.dueDate)
+    const m = /(\d{1,2})월\s*분$/.exec(sample?.label ?? '')
+    return {
+      id,
+      name: monthlyName(sample?.label ?? '') || '매달 받는 돈',
+      amount: sample?.amount ?? 0,
+      day: allEnd ? LAST_DAY : day,
+      prev: !!m && DAY.test(sample.dueDate) && Number(m[1]) !== Number(monthOf(sample).slice(5, 7)),
+      fees,
+      got: fees.length - open.length,
+      due: open.filter((f) => DAY.test(f.dueDate) && f.dueDate <= today),
+      next: open.find((f) => f.dueDate > today) ?? null,
+      last: end?.dueDate ?? '',
+      lastYm: end ? monthOf(end) : '',
+      agentName: end?.agentName ?? '',
+      agentFee: end?.agentFee ?? 0,
+      lastAmount: end?.amount ?? sample?.amount ?? 0,
+    }
+  })
+}
+
+/**
+ * 물어보거나 보여 줄 받을 돈 — 매달 받는 돈은 받을 날이 된 달만, 그런 달이 없으면 다음 달 하나.
+ * (열두 달을 모두 늘어놓으면 '자문료 받았어' 가 어느 달인지 고르라고 되묻고, 목록은 같은 줄로 가득 찬다.)
+ */
+export function askableFees(record: Pick<ClientOpsRecord, 'fees'>, today: string): FeeItem[] {
+  const pick = new Set(monthlySeries(record, today).flatMap((s) => (s.due.length ? s.due : s.next ? [s.next] : [])).map((f) => f.id))
+  return record.fees.filter((f) => !f.receivedAt && (!f.monthly || pick.has(f.id)))
+}
+
+/** 이어 넣기 — 마지막 달 다음 달부터 같은 이름 · 금액 · 받는 날로. until(마지막 달 YYYY-MM)보다 뒤는 넣지 않는다 · 이미 있는 달은 건너뛴다 */
+export function withMonthlyMore(record: ClientOpsRecord, id: string, count: number, today: string, at?: string): ClientOpsRecord {
+  const s = monthlySeries(record, today).find((x) => x.id === id)
+  if (!s || !s.last || !(s.lastAmount > 0)) return record
+  const d: MonthlyDraft = { id, name: s.name, amount: s.lastAmount, day: s.day, first: addYm(s.lastYm, 1), count, prev: s.prev }
+  const have = new Set(record.fees.map((f) => f.id))
+  const rows = rowsOf(d, monthlyDues(d))
+    .filter((f) => !have.has(f.id))
+    .map((f) => (s.agentFee > 0 ? { ...f, agentName: s.agentName, agentFee: s.agentFee } : f))
+  if (!rows.length) return record
+  const next = withCash(record, { ...record, fees: [...record.fees, ...rows] })
+  return withActivity(next, 'fee_added', `매달 받는 돈 이어 넣기 — ${s.name} 월 ${wonText(s.lastAmount)} · ${mdText(rows[0].dueDate)}부터 ${rows.length}번`, null, at)
+}
+
+/** 이 달부터 금액 바꾸기 — 아직 안 받은 달만(받은 달은 그대로) */
+export function withMonthlyAmount(record: ClientOpsRecord, id: string, fromYm: string, amount: number, at?: string): ClientOpsRecord {
+  if (!(amount > 0) || !YM.test(fromYm)) return record
+  const hit = (f: FeeItem) => f.monthly === id && !f.receivedAt && monthOf(f) >= fromYm && f.amount !== Math.round(amount)
+  const rows = record.fees.filter(hit)
+  if (!rows.length) return record
+  const after: ClientOpsRecord = { ...record, fees: record.fees.map((f) => (hit(f) ? { ...f, amount: Math.round(amount), agentFee: f.agentPaidAt ? f.agentFee : (agentShare(f, Math.round(amount)) ?? f.agentFee) } : f)) }
+  return withActivity(withCash(record, after), 'fee_added', `매달 받는 돈 금액 — ${monthlyName(rows[0].label)} ${Number(fromYm.slice(5, 7))}월부터 월 ${wonText(Math.round(amount))}(${rows.length}번)`, null, at)
+}
+
+/** 이 달부터 그만 받기 — 아직 안 받은 그 달부터의 줄을 뺀다(그 앞의 못 받은 달은 남는다) */
+export function withoutMonthlyFrom(record: ClientOpsRecord, id: string, fromYm: string, at?: string): ClientOpsRecord {
+  if (!YM.test(fromYm)) return record
+  const hit = (f: FeeItem) => f.monthly === id && !f.receivedAt && monthOf(f) >= fromYm
+  const rows = record.fees.filter(hit)
+  if (!rows.length) return record
+  const after: ClientOpsRecord = { ...record, fees: record.fees.filter((f) => !hit(f)) }
+  const sum = rows.reduce((s, f) => s + (f.amount ?? 0), 0)
+  return withActivity(withCash(record, after), 'fee_added', `매달 받는 돈 그만 받기 — ${monthlyName(rows[0].label)} ${Number(fromYm.slice(5, 7))}월부터 ${rows.length}번 · ${wonText(sum)} 뺌`, null, at)
+}
+
+/** 방금 넣은 묶음 되돌리기 — 아직 안 받은 줄 · 그때 적은 활동 한 줄을 빼고, 그 뒤 고치지 않았으면 계약 금액도 넣기 전으로 */
+export function undoMonthly(latest: ClientOpsRecord, before: ClientOpsRecord, after: ClientOpsRecord, id: string): ClientOpsRecord {
+  const had = new Set(before.activity.map((a) => a.id))
+  const mine = new Set(after.activity.filter((a) => !had.has(a.id)).map((a) => a.id))
+  const fees = latest.fees.filter((f) => f.monthly !== id || !!f.receivedAt)
+  const all = !fees.some((f) => f.monthly === id)
+  const cash = all && latest.contract.cashAmount === after.contract.cashAmount ? before.contract.cashAmount : latest.contract.cashAmount
+  return { ...latest, fees, activity: all ? latest.activity.filter((a) => !mine.has(a.id)) : latest.activity, contract: { ...latest.contract, cashAmount: cash } }
+}
+
+const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000)
+
+/**
+ * 마지막 달이 다가온(지난) 묶음 — 계약 중이고 계약이 그 뒤로도 이어지거나 끝나는 날을 모를 때만 '이어 받을지' 묻는다.
+ * 계약이 같이 끝나면 재계약 줄이 묻는다(renewalMonthly).
+ */
+export function monthlyEnding(record: ClientOpsRecord, today: string): MonthlySeries[] {
+  if (record.archivedAt || contractStageOf(record.status) !== 'signed') return []
+  const end = contractEnd(record.contract)
+  return monthlySeries(record, today).filter((s) => {
+    if (!s.last || !(s.amount > 0)) return false
+    const left = daysBetween(today, s.last)
+    if (left > MONTHLY_ENDING_DAYS || left < -MONTHLY_ENDED_DAYS) return false
+    return !end || moreCount(s, end) > 0
+  })
+}
+
+/** 이 묶음을 계약이 끝나는 날까지 이으면 몇 번 더 — 끝나는 날을 모르면 1년 치 */
+export function moreCount(s: Pick<MonthlySeries, 'lastYm' | 'day' | 'prev'>, endsAt: string): number {
+  if (!s.lastYm) return 0
+  return endsAt ? countUntil(addYm(s.lastYm, 1), s.day, endsAt, s.prev) : DEFAULT_MONTHS
+}
+
+/** 좁은 창에 보일 줄 — 한 번 받는 돈은 모두 · 매달 받는 돈은 받을 날이 된 달 · 다음 달 하나 · 가장 최근에 받은 달 하나 */
+export function shortFees(record: Pick<ClientOpsRecord, 'fees'>, today: string): FeeItem[] {
+  const keep = new Set(monthlySeries(record, today).flatMap((s) => [...s.due, ...(s.next ? [s.next] : []), ...s.fees.filter((f) => f.receivedAt).slice(-1)].map((f) => f.id)))
+  return record.fees.filter((f) => !f.monthly || keep.has(f.id))
+}
+
+/** 재계약하면 새 끝나는 날까지 이어 받을 묶음 — 마지막 달을 받지 않고 그만둔 지 오래된 것은 빼고 */
+export function renewalMonthly(record: Pick<ClientOpsRecord, 'fees'>, newEnd: string, today: string): { series: MonthlySeries; count: number }[] {
+  if (!DAY.test(newEnd)) return []
+  return monthlySeries(record, today)
+    .filter((s) => s.last && s.lastAmount > 0 && daysBetween(s.last, today) <= MONTHLY_ENDED_DAYS)
+    .map((series) => ({ series, count: moreCount(series, newEnd) }))
+    .filter((x) => x.count > 0)
+}
+
+/** 매달 들어오는 돈 — 계약 중인 업체의 앞으로 받을 묶음(보관 · 끝난 업체 빼고) */
+export function monthlyIncome(records: readonly ClientOpsRecord[], today: string): { clients: number; amount: number } {
+  let clients = 0
+  let amount = 0
+  for (const r of records) {
+    if (r.archivedAt || contractStageOf(r.status) !== 'signed') continue
+    const live = monthlySeries(r, today).filter((s) => s.next)
+    if (!live.length) continue
+    clients += 1
+    amount += live.reduce((n, s) => n + (s.next?.amount ?? 0), 0)
+  }
+  return { clients, amount }
+}

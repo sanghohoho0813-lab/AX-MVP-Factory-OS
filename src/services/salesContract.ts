@@ -26,6 +26,7 @@ import { addDaysLocal } from './clientOpsNextAction'
 import { endAfterYears } from './contractRenewal'
 import { contractWorks, halfLines, isHalfTerm, workNameKey, type ContractWork } from './contractWork'
 import { PITCH_START_NEXT } from './pitchState'
+import { DEFAULT_MONTHS, MAX_MONTHS, countUntil, monthlyName, monthlySeries, newMonthlyId, nextFirst, withMonthly, type MonthlyDraft } from './monthlyFee'
 
 export interface ContractCloseLine {
   label: string
@@ -35,6 +36,8 @@ export interface ContractCloseLine {
   onDone?: boolean
   /** D-1013 그 잔금이 걸린 일 이름(works 의 name) */
   work?: string
+  /** D-1019 매달 받는 돈 — amount 는 한 달 금액. id 는 창을 열 때 정한 묶음 열쇠 · day 는 받는 날(31 = 말일 · 아직 안 골랐으면 null) */
+  monthly?: { id: string; day: number | null }
 }
 
 export interface ContractCloseDraft {
@@ -54,6 +57,8 @@ export interface ContractCloseDraft {
   skipped?: string[]
   /** D-684 계약 기간(년) — 고르면 계약일부터 그만큼 뒤 하루 전이 끝나는 날. 0 · 없음 = 정하지 않음(있던 끝나는 날 그대로) */
   termYears?: number
+  /** D-1019 창을 연 때 적혀 있던 끝나는 날 — 기간을 안 고르면 매달 받는 돈을 이 날까지 */
+  endsAt?: string
   /** D-1012 제안서에서 채웠을 때 알려 줄 것 — 뺀 항목 · 나눠 받기로 한 조건 · 추가 계약 */
   notes?: string[]
   /** D-1012 추가 계약이면 받을 날을 세는 첫날(오늘) — 처음 계약일에서 세면 지난 날이 된다 */
@@ -74,11 +79,12 @@ export interface ContractCloseDraft {
 export interface ContractCloseProduct {
   name: string
   fee: number
+  monthly?: boolean
 }
 
 const baseLabel = (v: string) => v.replace(/\s*\(\d+\)$/, '').trim()
 /** D-1013 절반씩 나눠 넣은 줄('벤처인증 계약금' · '벤처인증 잔금')도 그 상품으로 읽는다 */
-const feeProduct = (v: string) => baseLabel(v).replace(/\s+(?:계약금|잔금)$/, '').trim()
+const feeProduct = (v: string) => monthlyName(baseLabel(v)).replace(/\s+(?:계약금|잔금)$/, '').trim()
 
 /**
  * D-213: 이 업체가 이미 계약한 상품 이름 — 수금 항목 이름 · 계약 완료로 저장된 제안(지금 · 지난) 상품.
@@ -160,12 +166,12 @@ export function contractCloseDraft(
   // 계약을 끝낸 뒤 새로 만든 제안서면 같은 이름이라도 새 계약이다(고객이 받은 종이의 항목 · 합계와 같게). 그런 적이 없으면 이미 받을 돈에 있는 이름은 뺀다
   const again = offered.length > 0 && hasNewOffer(record)
   const taken = (name: string) => !again && already.has(name)
-  const picked = opts.products ?? offered.map((l) => ({ name: l.name, fee: l.fee ?? 0 }))
+  const picked = opts.products ?? offered.map((l) => ({ name: l.name, fee: l.fee ?? 0, ...(l.monthly ? { monthly: true } : {}) }))
   const products = picked.filter((p) => !taken(p.name))
   const skipped = picked.filter((p) => taken(p.name)).map((p) => p.name)
   const lines: ContractCloseLine[] =
     picked.length > 0 && (opts.products || products.length > 0)
-      ? products.map((p) => ({ label: p.name, amount: p.fee > 0 ? p.fee * 10_000 : null }))
+      ? products.map((p) => ({ label: p.name, amount: p.fee > 0 ? p.fee * 10_000 : null, ...(p.monthly ? { monthly: { id: newMonthlyId(), day: null } } : {}) }))
       : s?.expectedFee && offered.length === 0
         ? [{ label: '계약금', amount: s.expectedFee }]
         : [{ label: '계약금', amount: null }]
@@ -176,17 +182,18 @@ export function contractCloseDraft(
   const names = [...products.map((p) => p.name), ...(already.size ? [] : [...(s?.proposal?.packages ?? []), ...(s?.interests ?? [])])]
   const terms = offered.length ? (s?.proposal?.terms ?? '') : ''
   // D-1013 종이에 적은 조건이 '계약할 때 절반 · 마칠 때 절반' 이면 그대로 나눠 둔다
-  const half = isHalfTerm(terms) && lines.some((l) => (l.amount ?? 0) > 0)
+  const half = isHalfTerm(terms) && lines.some((l) => !l.monthly && (l.amount ?? 0) > 0)
   // D-1013 계약할 일 → 업무 항목 — 기본 업무 여섯 가지를 쓰는 화면(대표)의 상품표 제안은 예전 그대로
   const workItems = offered.length ? offered.filter((l) => !taken(l.name)) : products.length ? products.map((p) => ({ name: p.name })) : already.size ? [] : (s?.proposal?.packages ?? []).map((name) => ({ name }))
   const works = offered.length || builtinServicesHidden() ? contractWorks(record, workItems, { again }) : undefined
   const pre = contractStageOf(record.status) === 'pre'
   const signedBefore = offered.length && !pre && record.contract.signedAt && record.contract.signedAt < opts.today ? record.contract.signedAt : ''
   // 계약을 되돌린 업체 — 그때 넣은 받을 돈은 남아 있다(이름 · 금액이 같은 것만 저절로 건너뛴다)
-  const left = pre ? record.fees.filter((f) => f.note === '계약 완료에서') : []
+  const leftMonthly = pre ? monthlySeries(record, opts.today).filter((s) => s.next) : []
+  const left = pre ? [...record.fees.filter((f) => f.note === '계약 완료에서'), ...leftMonthly.map((s) => ({ label: `${s.name} 매달`, amount: s.amount }))] : []
   // D-1013 다시 시작할 일에 지난번 잔금이 걸려 있으면 — 다시 시작하는 순간 '받을 때가 됐나요?' 가 새 일이 끝날 때까지 안 뜬다
   const waiting = (works ?? []).filter((w) => w.state === 'done' && w.key).flatMap((w) => record.fees.filter((f) => f.serviceKey === w.key && f.conditionKind === 'project_done' && !f.conditionMetAt && !f.receivedAt))
-  const feeWords = (list: readonly FeeItem[]) => list.map((f) => `${f.label}${f.amount ? ` ${f.amount.toLocaleString('ko-KR')}원` : ''}`).join(' · ')
+  const feeWords = (list: readonly Pick<FeeItem, 'label' | 'amount'>[]) => list.map((f) => `${f.label}${f.amount ? ` ${f.amount.toLocaleString('ko-KR')}원` : ''}`).join(' · ')
   const notes = offered.length
     ? [
         signedBefore ? `추가 계약이에요 — 계약일은 처음 계약한 날(${signedBefore}) 그대로 두었고, 받을 돈은 있던 것에 더해져요.` : '',
@@ -206,6 +213,7 @@ export function contractCloseDraft(
     monthlyPremium: monthly?.premium ? monthly.premium * 10_000 : null,
     // D-1013 works 가 맡은 이름으로 기본 업무를 또 짐작하지 않는다(한 가지 일이 업무 둘로 시작되지 않게)
     services: servicesForProducts(works ? names.filter((n) => !works.some((w) => workNameKey(w.name) === workNameKey(n))) : names).filter((k) => (record.services[k]?.status === 'not_started' || record.services[k] === undefined) && !works?.some((w) => w.key === k)),
+    ...(record.contract.endsAt && record.contract.endsAt > opts.today ? { endsAt: record.contract.endsAt } : {}),
     ...(works ? { works } : {}),
     ...(half ? { half: true, whole: lines } : {}),
     ...(skipped.length ? { skipped } : {}),
@@ -217,6 +225,22 @@ export function contractCloseDraft(
 
 function newId(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`
+}
+
+/** 계약 기간을 골랐으면 끝나는 날, 아니면 있던 끝나는 날('' = 모름) */
+export function closeEndsAt(d: Pick<ContractCloseDraft, 'termYears' | 'dueFrom' | 'signedAt'>, had: string | undefined): string {
+  return (d.termYears ? endAfterYears(d.dueFrom || d.signedAt, d.termYears) : '') || had || ''
+}
+
+/** D-1019 계약 완료 창의 '매달' 줄 → 언제부터 몇 번 받나. 금액이나 받는 날을 아직 안 골랐으면 null(저장하지 않는다) */
+export function monthlyPlanOf(d: Pick<ContractCloseDraft, 'termYears' | 'dueFrom' | 'signedAt' | 'endsAt'>, l: ContractCloseLine, today: string): MonthlyDraft | null {
+  if (!l.monthly || !l.monthly.day || !(l.amount && l.amount > 0)) return null
+  const from = d.dueFrom || d.signedAt
+  const first = nextFirst(from > today ? from : today, l.monthly.day)
+  const end = closeEndsAt(d, d.endsAt)
+  // 끝나는 날을 아는데 그 전에 받는 날이 없으면 0 — 계약 뒤의 달을 지어내지 않는다(모를 때만 1년 치)
+  const count = Math.min(end && end >= today ? countUntil(first, l.monthly.day, end) : DEFAULT_MONTHS, MAX_MONTHS)
+  return { id: l.monthly.id, name: l.label, amount: l.amount, day: l.monthly.day, first, count }
 }
 
 /**
@@ -244,7 +268,7 @@ export function withContractClose(record: ClientOpsRecord, d: ContractCloseDraft
   const workKeyOf = (name: string | undefined) => (name ? ((d.works ?? []).find((w) => (w.on || w.state === 'running') && workNameKey(w.name) === workNameKey(name))?.key ?? null) : null)
   // 이 계약에서 시작하는 일이 하나도 없으면 '마치면' 을 걸 곳이 없다 — 예전에 끝낸 다른 업무 때문에 바로 '받을 때' 라고 묻지 않게 날짜 없는 받을 돈으로
   const anyWork = d.services.length > 0 || (d.works ?? []).some((w) => w.on || w.state === 'running')
-  for (const line of d.lines) {
+  for (const line of d.lines.filter((l) => !l.monthly)) {
     const l = line.onDone && !anyWork ? { ...line, onDone: false, noDate: true } : { ...line, noDate: false }
     const base = l.label.trim() || '계약금'
     if (closedBefore.has(`${base}|${l.amount ?? ''}`)) continue
@@ -266,15 +290,29 @@ export function withContractClose(record: ClientOpsRecord, d: ContractCloseDraft
       ...(l.onDone ? { conditionKind: 'project_done' as const } : {}),
     })
   }
-  const addedSum = added.reduce((sum, f) => sum + (f.amount ?? 0), 0)
+  // D-1019 매달 받는 돈 — 달마다 한 줄(같은 창에서 다시 저장해도 묶음 열쇠가 같아 한 벌)
+  const monthlyPlans = d.lines.flatMap((l) => {
+    const plan = monthlyPlanOf(d, l, localDateOf(at))
+    // 계약을 되돌렸다 다시 저장할 때 — 이름 · 한 달 금액이 같은 묶음이 아직 이어지고 있으면 또 넣지 않는다(새 제안서로 한 추가 계약은 새것)
+    const running = plan && !hasNewOffer(record) && monthlySeries(next, localDateOf(at)).some((s) => s.next && s.amount === plan.amount && workNameKey(s.name) === workNameKey(plan.name))
+    return plan && !running && !next.fees.some((f) => f.monthly === plan.id) ? [plan] : []
+  })
+  const monthlySum = monthlyPlans.reduce((sum, p) => sum + p.amount * p.count, 0)
+  const addedSum = added.reduce((sum, f) => sum + (f.amount ?? 0), 0) + monthlySum
   if (added.length > 0) {
     next = { ...next, fees: [...next.fees, ...added] }
-    const sum = addedSum
+    const sum = addedSum - monthlySum
     next = withActivity(next, 'fee_added', `수금 항목 ${added.length}개${sum > 0 ? ` ${sum.toLocaleString('ko-KR')}원` : ''}${d.dueDate ? ` · 받을 날 ${d.dueDate}` : ''}${rate !== null && d.agentName ? ` · 영업자 ${d.agentName} ${rate}%` : ''}`, null, at)
   }
 
+  for (const p of monthlyPlans) {
+    const had = new Set(next.fees.map((f) => f.id))
+    next = withMonthly(next, p, at)
+    if (rate !== null) next = { ...next, fees: next.fees.map((f) => (had.has(f.id) ? f : { ...f, agentFee: Math.round(((f.amount ?? 0) * rate) / 100), agentName: d.agentName.trim() })) }
+  }
+
   // 계약 정보 — 현금 금액은 수금 합계, 보험은 월납 한 줄(이미 같은 월납 보험이 있으면 더하지 않는다)
-  const total = d.lines.reduce((sum, l) => sum + (l.amount ?? 0), 0)
+  const total = d.lines.reduce((sum, l) => sum + (l.monthly ? 0 : (l.amount ?? 0)), 0) + monthlySum
   const wantsCash = d.kind === 'cash' || d.kind === 'mixed' || d.kind === ''
   const wantsIns = d.kind === 'insurance' || d.kind === 'mixed'
   const policies: InsurancePolicy[] = [...next.contract.policies]
@@ -287,7 +325,7 @@ export function withContractClose(record: ClientOpsRecord, d: ContractCloseDraft
     kind: d.kind,
     // D-213: 이미 계약한 업체의 추가 계약이면 계약 현금 금액에 이번에 더한 만큼 더한다 — 예전에는 처음 금액 그대로라
     // 계약 카드가 '수금 계획이 계약금액보다 많습니다' 라고 잘못 알렸다
-    cashAmount: wantsCash ? (wasSigned && addedSum > 0 ? (next.contract.cashAmount ?? 0) + addedSum : (next.contract.cashAmount ?? (total > 0 ? total : null))) : next.contract.cashAmount,
+    cashAmount: wantsCash ? (wasSigned && addedSum > 0 ? (record.contract.cashAmount ?? 0) + addedSum : (record.contract.cashAmount ?? (total > 0 ? total : null))) : record.contract.cashAmount,
     policies,
     // D-684 계약 기간을 골랐을 때만 끝나는 날(고르지 않으면 있던 값 그대로 · 짐작 0)
     // D-1012 추가 계약이면 처음 계약일이 아니라 오늘부터 센다(지난 날이 끝나는 날이 되지 않게)

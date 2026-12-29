@@ -18,6 +18,9 @@ import { Button } from '../components/ui/Button'
 import { Blank, BottomSheet, MetricTile, ScreenTitle, Section } from '../components/ui/primitives'
 import { ArrangeArea, ArrangeItem } from '../components/ui/arrange'
 import { ExpenseSheet, IncomeSheet, RateSheet, SubscriptionSheet } from '../components/money/MoneySheets'
+import { ReceiveSheet } from '../components/money/ReceiveSheet'
+import { duePayments } from '../services/duePayments'
+import { monthlyIncome } from '../services/monthlyFee'
 import { listClients } from '../services/clientOpsService'
 import { todayLocalDate } from '../lib/appClock'
 import type { ClientOpsRecord } from '../types/clientOps'
@@ -131,6 +134,11 @@ function MoneyContent({ workspaceId }: { workspaceId: string | null }) {
   const undated = useMemo(() => undatedRevenue(records, today), [records, today])
   const assistBuild = useCallback(() => moneyBundle({ today, ym, records, subscriptions: subs, expenses, settings, incomes }), [today, ym, records, subs, expenses, settings, incomes])
   const clientName = useCallback((id: string) => records.find((r) => r.id === id)?.companyName ?? '', [records])
+  // D-1019 받을 날이 된 돈 한 번에 확인 · 매달 들어오는 돈
+  const due = useMemo(() => duePayments(records, today), [records, today])
+  const monthly = useMemo(() => monthlyIncome(records, today), [records, today])
+  const receiving = params.get('receive') === '1'
+  const mergeRecords = (saved: ClientOpsRecord[]) => setRecords((list) => list.map((r) => saved.find((s) => s.id === r.id) ?? r))
   const isPast = ym < ymOf(today)
   const isNow = ym === ymOf(today)
 
@@ -185,6 +193,7 @@ function MoneyContent({ workspaceId }: { workspaceId: string | null }) {
           </Button>
         }
       />
+      {receiving && <ReceiveSheet records={records} today={today} workspaceId={workspaceId} onSaved={mergeRecords} onClose={() => setParam('receive', '')} />}
       {chooser && (
         <BottomSheet title="무엇을 적을까요?" onClose={() => setChooser(false)}>
           <ul className="-my-2 flex flex-col divide-y divide-slate-100" data-testid="money-write-choices">
@@ -302,6 +311,15 @@ function MoneyContent({ workspaceId }: { workspaceId: string | null }) {
 
           {tab === 'revenue' && (
             <>
+              {isNow && due.length > 0 && (
+                <button type="button" onClick={() => setParam('receive', '1')} data-testid="receive-open" data-guide="fn-receive" className="tap flex min-h-12 w-full items-center gap-3 rounded-(--radius-panel) border border-slate-200 bg-white px-4 py-2.5 text-left hover:bg-slate-50 sm:px-5">
+                  <Check aria-hidden="true" className="size-5 shrink-0 text-slate-500" />
+                  <span className="t-body min-w-0 flex-1 font-semibold break-keep text-slate-900">
+                    받을 날이 된 돈 {due.length}건
+                  </span>
+                  <span className="t-sub shrink-0 font-semibold text-brand-700">한 번에 확인 ›</span>
+                </button>
+              )}
               <Section title={`${Number(ym.slice(5, 7))}월 매출`} hint={hintFor('매출 상세')} count={sum.revenue.lines.length}>
                 {sum.revenue.lines.length === 0 ? (
                   <Blank title={isPast ? '이 달에 들어온 돈이 없어요.' : '이번 달 받을 돈이 아직 없어요. 업체 수금에 적으면 여기로 저절로 와요.'} />
@@ -362,6 +380,12 @@ function MoneyContent({ workspaceId }: { workspaceId: string | null }) {
 
               {/* D-627 글자 수 한도 — 6달 예상 · 시기 미정은 접은 한 줄(누르면 펼침 · 이 기기에 기억) */}
               <Section title="앞으로 6달 예상" fold={{ id: 'money.outlook' }}>
+                {monthly.amount > 0 && (
+                  <p className="t-body break-keep text-slate-900" data-testid="money-monthly">
+                    매달 들어오는 돈 <b>{moneyText(monthly.amount, 'KRW')}</b>
+                    <span className="t-sub text-slate-600"> · {monthly.clients}곳</span>
+                  </p>
+                )}
                 <ul className="flex flex-col gap-2 rounded-(--radius-panel) border border-slate-200 bg-white px-4 py-3 sm:px-5" data-testid="money-outlook">
                   {ahead.map((m) => {
                     const inn = m.revenue.received + m.revenue.expected

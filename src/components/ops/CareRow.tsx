@@ -8,6 +8,8 @@ import { Link } from 'react-router-dom'
 import { Check, Copy, FileText, RefreshCcw } from 'lucide-react'
 import type { ClientOpsRecord } from '../../types/clientOps'
 import { careLeftText, careMessage, careSnoozeUntil, withCareContactFor, withCareSnooze, type CareItem } from '../../services/clientCare'
+import { dayWord, renewalMonthly, withMonthlyMore } from '../../services/monthlyFee'
+import { formatKrwCompact } from '../../lib/format'
 import { addDay, contractEnd, endAfterYears, renewalDefaultEnd, renewalYears, withRenewal } from '../../services/contractRenewal'
 import { editClient } from '../../services/clientOpsService'
 import type { SubsidyBook } from '../../services/subsidyIncome'
@@ -136,8 +138,11 @@ export function CareRow({
             record={rec}
             busy={busy}
             onClose={() => setRenewing(false)}
-            onSave={async (newEnd) => {
-              if (await save((r) => withRenewal(r, newEnd, today), `${it.companyName} — 재계약을 적었습니다(${newEnd}까지)`)) setRenewing(false)
+            today={today}
+            onSave={async (newEnd, monthly) => {
+              // D-1019 고른 매달 돈은 새 계약 끝까지 이어 넣는다 — 누른 순간의 기록으로 다시 센다(두 번 눌러도 한 벌)
+              const change = (r: ClientOpsRecord) => renewalMonthly(r, newEnd, today).filter((m) => monthly.includes(m.series.id)).reduce((x, m) => withMonthlyMore(x, m.series.id, m.count, today), withRenewal(r, newEnd, today))
+              if (await save(change, `${it.companyName} — 재계약을 적었습니다(${newEnd}까지)`)) setRenewing(false)
             }}
           />,
           document.body,
@@ -147,11 +152,14 @@ export function CareRow({
 }
 
 /** D-684 [재계약했어요] — 새 계약 끝나는 날 고르기(지금 기간과 같은 햇수가 먼저) → 저장하면 계약 칸 · 활동 기록 · 오늘 연락함 */
-function RenewSheet({ record, busy, onClose, onSave }: { record: ClientOpsRecord; busy: boolean; onClose: () => void; onSave: (newEnd: string) => void | Promise<void> }) {
+function RenewSheet({ record, today, busy, onClose, onSave }: { record: ClientOpsRecord; today: string; busy: boolean; onClose: () => void; onSave: (newEnd: string, monthly: string[]) => void | Promise<void> }) {
   const oldEnd = contractEnd(record.contract)
   const from = oldEnd ? addDay(oldEnd, 1) : ''
   const [end, setEnd] = useState(() => renewalDefaultEnd(record.contract, renewalYears(record.contract)))
   const ok = /^\d{4}-\d{2}-\d{2}$/.test(end) && !!oldEnd && end > oldEnd
+  // D-1019 매달 받는 돈 — 새 계약 끝까지 이어 넣을지(금액은 그대로 · 바뀌었으면 수금 탭에서)
+  const monthly = ok ? renewalMonthly(record, end, today) : []
+  const [off, setOff] = useState<string[]>([])
   return (
     <BottomSheet
       title={`재계약 — ${record.companyName}`}
@@ -159,7 +167,7 @@ function RenewSheet({ record, busy, onClose, onSave }: { record: ClientOpsRecord
       footer={
         <div className="flex justify-end gap-2">
           <Button onClick={onClose}>취소</Button>
-          <Button variant="primary" data-testid="renew-save" disabled={!ok || busy} onClick={() => void onSave(end)}>
+          <Button variant="primary" data-testid="renew-save" disabled={!ok || busy} onClick={() => void onSave(end, monthly.map((m) => m.series.id).filter((id) => !off.includes(id)))}>
             {busy ? '저장 중…' : '저장'}
           </Button>
         </div>
@@ -193,6 +201,15 @@ function RenewSheet({ record, busy, onClose, onSave }: { record: ClientOpsRecord
           <input type="date" aria-label="새 계약 끝나는 날" value={end} min={from} onChange={(e) => setEnd(e.target.value)} className="t-body mt-1 h-12 w-full rounded-(--radius-control) border border-slate-300 px-3" />
         </label>
         {!ok && end !== '' && <p className="t-sub break-keep text-danger-700">앞 계약이 끝난 날({oldEnd})보다 뒤여야 해요.</p>}
+        {monthly.map((m) => (
+          <label key={m.series.id} className="tap flex min-h-11 cursor-pointer items-center gap-2.5" data-testid="renew-monthly">
+            <input type="checkbox" checked={!off.includes(m.series.id)} onChange={(e) => setOff((l) => (e.target.checked ? l.filter((x) => x !== m.series.id) : [...l, m.series.id]))} className="size-5 shrink-0 accent-brand-600" />
+            <span className="t-sub break-keep text-slate-800">
+              {m.series.name} 매달 {dayWord(m.series.day)} {formatKrwCompact(m.series.lastAmount)} — {m.count}번 이어 받기
+              {m.series.agentFee > 0 && ` · 영업자 ${m.series.agentName ? `${m.series.agentName} ` : ''}몫 달마다 ${formatKrwCompact(m.series.agentFee)}도 같이`}
+            </span>
+          </label>
+        ))}
         <p className="t-meta break-keep text-slate-500">저장하면 계약 칸 · 활동 기록에 적히고, 이 줄은 목록에서 빠져요. 금액이 바뀌었으면 업체 › 계약에서 고쳐 주세요.</p>
       </div>
     </BottomSheet>

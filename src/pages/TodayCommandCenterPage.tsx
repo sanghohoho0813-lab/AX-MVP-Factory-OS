@@ -1292,7 +1292,7 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
                 hint={
                   [
                     // D-125: 이번 주 들어올 돈을 먼저 — 대표가 가장 먼저 묻는 숫자
-                    weekIn.count > 0 ? `이번 주 받을 것 ${krwTile(weekIn.total)} · ${weekIn.count}건` : '',
+                    weekIn.count > 0 ? `이번 주 들어올 돈 ${krwTile(weekIn.total)} · ${weekIn.count}건` : '',
                     money.overdue.count > 0 ? `연체 ${money.overdue.count}건` : '',
                     money.scheduled.gross + money.overdue.gross !== money.scheduled.total + money.overdue.total
                       ? `청구 기준 ${krwTile(money.scheduled.gross + money.overdue.gross)}`
@@ -1302,7 +1302,8 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
                     .join(' · ') || undefined
                 }
                 // D-122: 연체가 있으면 가장 오래 밀린 업체의 수금 탭으로 바로
-                onClick={() => navigate(money.overdue.items[0] ? `/ops/clients/${money.overdue.items[0].clientId}?tab=fees` : money.scheduled.count > 0 ? '/ops/clients?filter=unpaid' : '/ops/clients')}
+                // D-1019 밀린 곳이 여럿이면 한 번에 확인하는 창으로
+                onClick={() => navigate(new Set(money.overdue.items.map((i) => i.clientId)).size > 1 ? '/money?receive=1' : money.overdue.items[0] ? `/ops/clients/${money.overdue.items[0].clientId}?tab=fees` : money.scheduled.count > 0 ? '/ops/clients?filter=unpaid' : '/ops/clients')}
               />
               {/* 새 요청은 '급한 일' 이 아니라 '새로 온 것' 이다 — 빨강 대신 브랜드색 */}
               {!pilot && (

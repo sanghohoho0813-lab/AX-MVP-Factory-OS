@@ -11,7 +11,10 @@ import { BottomSheet } from '../ui/primitives'
 import { Button } from '../ui/Button'
 import { formatKrw, wonOf } from '../../lib/format'
 import { addDaysLocal } from '../../services/clientOpsNextAction'
-import type { ContractCloseDraft } from '../../services/salesContract'
+import { monthlyPlanOf, type ContractCloseDraft } from '../../services/salesContract'
+import { dayWord, dueIn, newMonthlyId } from '../../services/monthlyFee'
+import { todayLocalDate } from '../../lib/appClock'
+import { MonthDaySelect } from '../ops/MonthlyFees'
 import { contractWorks, halfLines, wholeLines, workNameKey } from '../../services/contractWork'
 import { ensureWorkItems } from '../../services/customServiceService'
 import { errorText } from '../../lib/errorText'
@@ -24,6 +27,15 @@ const chip = (on: boolean) =>
   `tap t-sub rounded-full border px-3 py-1.5 font-semibold ${on ? 'border-brand-600 bg-brand-600 text-white' : 'border-slate-200 bg-white text-slate-700 hover:border-brand-300'}`
 
 const won = (n: number | null) => (n === null || n === 0 ? '' : n.toLocaleString('ko-KR'))
+
+/** 매달 줄 아래 한 줄 — 언제부터 몇 번인지(계약 기간을 고르면 그 끝까지) */
+function monthlyLineText(d: ContractCloseDraft, l: ContractCloseDraft['lines'][number], today: string): string {
+  const p = monthlyPlanOf(d, l, today)
+  if (!p) return l.monthly?.day ? '한 달 금액을 적으세요' : '며칠에 받는지 고르세요'
+  if (p.count === 0) return '계약이 끝나기 전에 받는 날이 없어요 — 계약 기간을 고르세요'
+  const first = dueIn(p.first, p.day)
+  return `${Number(first.slice(5, 7))}월 ${Number(first.slice(8, 10))}일부터 매달 ${dayWord(p.day)} · ${p.count}번 · 모두 ${formatKrw(p.amount * p.count)}`
+}
 
 export function ContractCloseSheet({
   record,
@@ -45,9 +57,13 @@ export function ContractCloseSheet({
   const [d, setD] = useState<ContractCloseDraft>(() => (customer ? { ...initial, agentName: '', agentRatePct: null } : initial))
   const [rateText, setRateText] = useState(() => (customer || initial.agentRatePct === null ? '' : String(initial.agentRatePct)))
   const [busy, setBusy] = useState(false)
-  const total = d.lines.reduce((s, l) => s + (l.amount ?? 0), 0)
+  const today = todayLocalDate()
+  // D-1019 매달 받는 돈은 따로 센다 — '합계 500만원 + 매달 30만원'
+  const total = d.lines.reduce((s, l) => s + (l.monthly ? 0 : (l.amount ?? 0)), 0)
+  const monthly = d.lines.reduce((s, l) => s + (l.monthly ? (l.amount ?? 0) : 0), 0)
+  const monthlyAll = d.lines.reduce((s, l) => { const p = monthlyPlanOf(d, l, today); return s + (p ? p.amount * p.count : 0) }, 0)
   const wantsIns = d.kind === 'insurance' || d.kind === 'mixed'
-  const agentTotal = d.agentRatePct ? Math.round((total * d.agentRatePct) / 100) : 0
+  const agentTotal = d.agentRatePct ? Math.round(((total + monthlyAll) * d.agentRatePct) / 100) : 0
   // D-188: 팀장 화면은 기본 6종 대신 팀장이 상품표에서 고른 업무 항목에서 시작할 것을 고른다
   // D-1013 제안한 일은 works 칩이 맡는다 — 같은 항목을 두 번 보이지 않는다
   const works = d.works
@@ -75,6 +91,16 @@ export function ContractCloseSheet({
   }
   /** D-1013 켜 둔 일 가운데 업무 항목에 없는 것은 먼저 만들고(이름만) 그 열쇠로 저장한다 — 못 만들면 저장하지 않고 창에 남는다 */
   const save = async (): Promise<boolean> => {
+    // D-1019 매달 받는 돈은 금액 · 받는 날을 골라야 달마다 줄이 생긴다 — 말없이 빠뜨리지 않는다
+    const half = d.lines.find((l) => l.monthly && !monthlyPlanOf(d, l, today))
+    if (half) {
+      setErr(`매달 받는 돈${half.label.trim() ? `(${half.label.trim()})` : ''}의 ${half.amount ? '받는 날' : '한 달 금액'}을 정해 주세요.`)
+      return false
+    }
+    if (d.lines.some((l) => monthlyPlanOf(d, l, today)?.count === 0)) {
+      setErr('매달 받는 돈 — 적혀 있는 계약 끝보다 뒤에 첫 받는 날이 와요. 계약 기간을 고르거나 받는 날을 바꿔 주세요.')
+      return false
+    }
     let next = customer ? { ...d, agentName: '', agentRatePct: null } : d
     // 적어 두고 [더하기] 를 안 누른 일도 같이 시작한다(말없이 빠지지 않게)
     if (works && newWork.trim()) next = withWork(next)
@@ -106,7 +132,10 @@ export function ContractCloseSheet({
   const setHalf = (half: boolean) =>
     setD((cur) => (half === !!cur.half ? cur : half ? { ...cur, half: true, whole: cur.lines, lines: halfLines(cur.lines) } : { ...cur, half: false, lines: cur.whole ?? wholeLines(cur.lines), whole: undefined }))
   /** 줄을 고치면 나누기 전 줄은 버린다 — 되돌릴 때 고친 금액 · 더한 줄이 말없이 사라지지 않게 */
-  const setLines = (edit: (lines: ContractCloseDraft['lines']) => ContractCloseDraft['lines']) => setD((cur) => ({ ...cur, whole: undefined, lines: edit(cur.lines) }))
+  const setLines = (edit: (lines: ContractCloseDraft['lines']) => ContractCloseDraft['lines']) => {
+    setErr('')
+    setD((cur) => ({ ...cur, whole: undefined, lines: edit(cur.lines) }))
+  }
   const setLine = (i: number, patch: Partial<ContractCloseDraft['lines'][number]>) => setLines((lines) => lines.map((l, j) => (j === i ? { ...l, ...patch } : l)))
 
   return (
@@ -115,6 +144,12 @@ export function ContractCloseSheet({
       onClose={onClose}
       footer={
         <div className="flex flex-wrap items-center justify-end gap-2">
+          {/* 저장 단추 바로 위 — 아래까지 내려가 누른 사람에게도 보이게 */}
+          {err && (
+            <p role="alert" className="t-sub w-full font-semibold break-keep text-danger-700" data-testid="contract-close-error">
+              {err}
+            </p>
+          )}
           <Button onClick={onClose} disabled={busy}>
             취소
           </Button>
@@ -130,11 +165,6 @@ export function ContractCloseSheet({
       }
     >
       <fieldset disabled={busy} data-testid="contract-close" className="flex min-w-0 flex-col gap-4">
-        {err && (
-          <p role="alert" className="t-sub font-semibold break-keep text-danger-700" data-testid="contract-close-error">
-            {err}
-          </p>
-        )}
         <p className="t-sub break-keep text-slate-600">
           아는 것으로 채워 두었습니다. 확인하고 저장하면 계약 정보 · 수금 항목{customer ? '' : ' · 영업자 수수료'} · 업무 시작까지 한 번에 들어갑니다.
         </p>
@@ -206,7 +236,7 @@ export function ContractCloseSheet({
                 <input value={l.label} aria-label={`수금 항목 ${i + 1} 이름`} onChange={(e) => setLine(i, { label: e.target.value })} className={inputCls} />
               </label>
               <label className="t-meta w-36 text-slate-500">
-                금액(원)
+                {l.monthly ? '한 달 금액(원)' : '금액(원)'}
                 <input
                   value={won(l.amount)}
                   inputMode="numeric"
@@ -219,6 +249,21 @@ export function ContractCloseSheet({
                 <button type="button" onClick={() => setLines((lines) => lines.filter((_, j) => j !== i))} className="tap mb-1 inline-flex items-center gap-1 rounded-(--radius-control) px-2 text-[0.875rem] text-slate-500 hover:bg-slate-100">
                   <X aria-hidden="true" className="size-4" /> 빼기
                 </button>
+              )}
+              {!l.onDone && (
+                <div className="flex w-full flex-wrap items-center gap-2" data-testid="contract-close-monthly">
+                  <button type="button" aria-pressed={!!l.monthly} onClick={() => setLine(i, { monthly: l.monthly ? undefined : { id: newMonthlyId(), day: null } })} className={`${chip(!!l.monthly)} min-h-10`}>
+                    매달 받아요
+                  </button>
+                  {l.monthly && (
+                    <>
+                      <MonthDaySelect label={`수금 항목 ${i + 1} 매달 받는 날`} value={l.monthly.day} onChange={(day) => setLine(i, { monthly: { id: l.monthly?.id ?? newMonthlyId(), day } })} />
+                      <span className="t-meta break-keep text-slate-600" data-testid="contract-close-monthly-plan">
+                        {monthlyLineText(d, l, today)}
+                      </span>
+                    </>
+                  )}
+                </div>
               )}
               {l.onDone && (
                 <p className="t-meta w-full text-slate-500" data-testid="contract-close-ondone">
@@ -235,7 +280,7 @@ export function ContractCloseSheet({
             <button type="button" onClick={() => setLines((lines) => [...lines, { label: '', amount: null }])} className="tap t-sub inline-flex items-center gap-1 font-semibold text-brand-700 hover:underline">
               <Plus aria-hidden="true" className="size-4" /> 항목 더하기
             </button>
-            <span className="t-sub font-semibold text-slate-800 tabular-nums">합계 {formatKrw(total)}</span>
+            <span className="t-sub font-semibold text-slate-800 tabular-nums">합계 {[total > 0 || monthly === 0 ? formatKrw(total) : '', monthly > 0 ? `매달 ${formatKrw(monthly)}` : ''].filter(Boolean).join(' + ')}</span>
           </div>
         </fieldset>
 

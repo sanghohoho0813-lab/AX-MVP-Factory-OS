@@ -214,6 +214,8 @@ export interface FeeItem {
   conditionText?: string
   /** 조건이 충족된 날 (사람이 '조건 충족됨' 을 누른 날). 아직이면 null · 없음 */
   conditionMetAt?: string | null
+  /** D-1019 매달 받는 돈(자문료 · 기장료)의 묶음 열쇠 — 같은 묶음이면 같은 값. 없으면 한 번 받는 돈 */
+  monthly?: string
 }
 
 /**
@@ -703,6 +705,8 @@ export interface SalesOfferLine {
   name: string
   scope: string
   fee: number | null
+  /** D-1019 매달 받는 비용(자문료 · 기장료) — fee 는 한 달 금액 */
+  monthly?: true
 }
 
 /** 미팅 한 번의 기록 — 적은 메모와 규칙 분석 결과 (D-114 2단계) */

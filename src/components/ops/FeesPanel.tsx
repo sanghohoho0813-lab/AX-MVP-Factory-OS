@@ -10,7 +10,7 @@
 import { useMoneyWords } from './useMoneyWords'
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Check, ChevronDown, Pencil, Plus, Undo2 } from 'lucide-react'
+import { Check, ChevronDown, Pencil, Plus, Repeat, Undo2 } from 'lucide-react'
 import { useFold } from '../ui/fold'
 import type { ClientOpsRecord, FeeConditionKind, FeeItem, FeeKind, ServiceKey } from '../../types/clientOps'
 import { FEE_CONDITION_LABEL, FEE_CONDITION_ORDER } from '../../types/clientOps'
@@ -24,6 +24,8 @@ import { Button } from '../ui/Button'
 import { InlineConfirm } from '../ui/InlineConfirm'
 import { AmountField, DueDateField, parseAmount } from './opsControls'
 import { ContractPlanSheet } from './ContractPlanSheet'
+import { MonthlyBlock, MonthlyFeeSheet } from './MonthlyFees'
+import { monthlySeries } from '../../services/monthlyFee'
 import { useIsPilot } from '../../auth/osAccess'
 import { HintTip } from '../ui/fold'
 import { hintFor } from '../../content/sectionHints'
@@ -323,11 +325,15 @@ export function FeesPanel({
   const m = moneyPlanOf(record, today)
   // D-985 그 조건(프로젝트 완료 · 그 업무 완료)이 된 것 같은 돈 — 확인함과 같은 함수 · 한 번만 센다
   const readyIds = new Set(doneClaimsOf(record).map((c) => c.fee.id))
-  const totals = feeTotals(record.fees, funding)
+  const totals = feeTotals(record.fees, funding, today)
   const shares = agentShares(record.fees)
   // D-213: 영업자 수수료 줄은 사람별 합과 같은 숫자로 — 금액을 아직 안 적은 항목의 영업자 몫도 센다(정산 화면과 같게).
   // 예전에는 합계가 그 몫을 빼고, 괄호 안 사람별 금액은 넣어 '200만 (이 200만 · 김 100만)' 처럼 안 맞았다
   const agentAll = shares.reduce((sum, s) => sum + s.amount, 0)
+  // D-1019 매달 받는 돈은 묶음 한 칸으로 — 아래 줄 목록에는 한 번 받는 돈만
+  const series = monthlySeries(record, today)
+  const once = record.fees.filter((f) => !f.monthly)
+  const [monthlyOpen, setMonthlyOpen] = useState(false)
   const [planOpen, setPlanOpen] = useState(false)
   const [addOpen, setAddOpen] = useState(false)
   // 한 줄 더 넣기(드물게) — 예전 입력 칸을 그대로 두되 접어 둔다
@@ -453,23 +459,40 @@ export function FeesPanel({
             </p>
           )}
 
-          <ul className="divide-y divide-slate-100 rounded-(--radius-panel) border border-slate-200 bg-white">
-            {(feesAll ? record.fees : record.fees.slice(0, 5)).map((fee) => (
-              <FeeLine key={fee.id} fee={fee} record={record} onChange={onChange} today={today} funding={funding} detail={feesDetail} ready={readyIds.has(fee.id)} />
-            ))}
-          </ul>
-          {!feesAll && record.fees.length > 5 && (
+          {once.length > 0 && (
+            <ul className="divide-y divide-slate-100 rounded-(--radius-panel) border border-slate-200 bg-white">
+              {(feesAll ? once : once.slice(0, 5)).map((fee) => (
+                <FeeLine key={fee.id} fee={fee} record={record} onChange={onChange} today={today} funding={funding} detail={feesDetail} ready={readyIds.has(fee.id)} />
+              ))}
+            </ul>
+          )}
+          {!feesAll && once.length > 5 && (
             <button type="button" onClick={() => setFeesAll(true)} data-testid="fees-show-all" className="tap t-sub self-start rounded-(--radius-control) px-3 py-2 font-semibold text-brand-700 hover:bg-brand-50">
-              {record.fees.length - 5}개 더 보기
+              {once.length - 5}개 더 보기
             </button>
           )}
+          {series.map((s) => (
+            <MonthlyBlock
+              key={s.id}
+              record={record}
+              series={s}
+              today={today}
+              onSave={onChange}
+              line={(fee) => <FeeLine key={fee.id} fee={fee} record={record} onChange={onChange} today={today} funding={funding} detail={feesDetail} />}
+            />
+          ))}
         </>
       )}
 
       {!addOpen ? (
-        <button type="button" onClick={() => setAddOpen(true)} data-testid="fee-add-open" className="tap t-sub inline-flex items-center gap-1.5 self-start font-medium text-slate-600 hover:text-brand-700">
-          <Plus aria-hidden="true" className="size-4" /> 항목 넣기
-        </button>
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
+          <button type="button" onClick={() => setAddOpen(true)} data-testid="fee-add-open" className="tap t-sub inline-flex min-h-10 items-center gap-1.5 font-medium text-slate-600 hover:text-brand-700">
+            <Plus aria-hidden="true" className="size-4" /> 항목 넣기
+          </button>
+          <button type="button" onClick={() => setMonthlyOpen(true)} data-testid="monthly-open" data-guide="fn-monthly" className="tap t-sub inline-flex min-h-10 items-center gap-1.5 font-medium text-slate-600 hover:text-brand-700">
+            <Repeat aria-hidden="true" className="size-4" /> 매달 받는 돈
+          </button>
+        </div>
       ) : (
         <div className="flex flex-col gap-3 rounded-(--radius-panel) border border-slate-200 bg-white p-4" data-testid="fee-add">
           <div className="flex flex-wrap items-end gap-2">
@@ -525,6 +548,7 @@ export function FeesPanel({
         </div>
       )}
 
+      {monthlyOpen && <MonthlyFeeSheet record={record} today={today} onSave={onChange} onClose={() => setMonthlyOpen(false)} />}
       {planOpen && <ContractPlanSheet record={record} today={today} onSave={onChange} onClose={() => setPlanOpen(false)} />}
     </section>
   )

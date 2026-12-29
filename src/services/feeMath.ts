@@ -12,7 +12,7 @@
  */
 
 import type { FeeItem } from '../types/clientOps'
-import { isWaiting, NO_FUNDING, type FundingFacts } from './feeStatus'
+import { isLaterMonth, isWaiting, NO_FUNDING, type FundingFacts } from './feeStatus'
 import { koCompare } from '../lib/koCompare'
 
 
@@ -85,7 +85,7 @@ export interface FeeTotals {
 }
 
 /** D-140: 조건 대기(정책자금 조달 전 성공보수 등)는 '못 받은 돈' 에 넣지 않는다 — 따로 센다 */
-export function feeTotals(fees: FeeItem[], funding: FundingFacts = NO_FUNDING): FeeTotals {
+export function feeTotals(fees: FeeItem[], funding: FundingFacts = NO_FUNDING, today = ''): FeeTotals {
   let gross = 0
   let agent = 0
   let unpaidGross = 0
@@ -103,7 +103,8 @@ export function feeTotals(fees: FeeItem[], funding: FundingFacts = NO_FUNDING): 
     }
     gross += m.gross
     agent += m.agent
-    if (f.receivedAt === null && isWaiting(f, funding)) {
+    // D-1019 매달 받는 돈의 아직 안 온 달도 '못 받은 돈' 이 아니다(today 를 주면)
+    if (f.receivedAt === null && (isWaiting(f, funding) || (today !== '' && isLaterMonth(f, today)))) {
       waitingGross += m.gross
       waitingNet += m.net ?? 0
     } else if (f.receivedAt === null) {

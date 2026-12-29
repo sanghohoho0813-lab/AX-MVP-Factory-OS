@@ -68,16 +68,19 @@ export function isHalfTerm(terms: string): boolean {
  * 계약할 때 절반 · 마칠 때 절반 — 계약금 한 줄 + 하는 일마다 잔금(그 업무를 끝내면 '받을 때가 됐나요?' 를 묻는다).
  * 합계는 그대로다 · 계약금은 만원 단위로 올림 · 금액이 없는 줄은 그대로 둔다.
  */
-export function halfLines(lines: readonly ContractCloseLine[]): ContractCloseLine[] {
+export function halfLines(all: readonly ContractCloseLine[]): ContractCloseLine[] {
+  // D-1019 매달 받는 돈은 나누지 않는다
+  const each = all.filter((l) => l.monthly)
+  const lines = all.filter((l) => !l.monthly)
   const priced = lines.filter((l) => (l.amount ?? 0) > 0)
-  if (priced.length === 0) return lines.map((l) => ({ ...l }))
+  if (priced.length === 0) return all.map((l) => ({ ...l }))
   const first = (n: number) => Math.min(n, Math.ceil(n / 2 / 10_000) * 10_000)
   const name = (l: ContractCloseLine) => l.label.trim()
   const one = priced.length === 1
   const of = (l: ContractCloseLine, word: string) => (name(l) && name(l) !== '계약금' ? `${name(l)} ${word}` : word)
   const deposit: ContractCloseLine = { label: one ? of(priced[0], '계약금') : '계약금(절반)', amount: priced.reduce((s, l) => s + first(l.amount as number), 0) }
   const rest = priced.map((l) => ({ label: of(l, '잔금'), amount: (l.amount as number) - first(l.amount as number), onDone: true, work: name(l) })).filter((l) => l.amount > 0)
-  return [deposit, ...rest, ...lines.filter((l) => !((l.amount ?? 0) > 0) && name(l)).map((l) => ({ ...l }))]
+  return [deposit, ...rest, ...lines.filter((l) => !((l.amount ?? 0) > 0) && name(l)).map((l) => ({ ...l })), ...each.map((l) => ({ ...l }))]
 }
 
 /** 나눠 둔 뒤 줄을 고쳤으면 고친 그대로 합친다 — 하는 일이 하나면 계약금 + 잔금을 한 줄로, 여럿이면 '마치면' 조건만 떼어 낸다. 합계는 그대로 */
@@ -86,5 +89,5 @@ export function wholeLines(lines: readonly ContractCloseLine[]): ContractCloseLi
   const work = rest.length === 1 ? (rest[0].work ?? '').trim() : ''
   const first = lines.find((l) => !l.onDone && (l.label.trim() === `${work} 계약금` || l.label.trim() === '계약금'))
   if (rest.length === 1 && first) return lines.filter((l) => l !== rest[0]).map((l) => (l === first ? { label: work || '계약금', amount: (first.amount ?? 0) + (rest[0].amount ?? 0) } : { ...l }))
-  return lines.map((l) => ({ label: l.label, amount: l.amount }))
+  return lines.map((l) => ({ label: l.label, amount: l.amount, ...(l.monthly ? { monthly: l.monthly } : {}) }))
 }

@@ -24,6 +24,7 @@ import { BULK_FILE_ACCEPT, readBulkFile } from '../../services/clientBulkFile'
 import {
   PASTE_FIELDS, PASTE_FIELD_LABEL, bulkExtrasLine, bulkSummaryLine, guessColumns, isSharedField, isWonField, planBulk, planWorks, readTable, rowGist, rowsFromTable, skippedHeads, unitAt, wonSample,
   type PasteField,
+  monthlyIn,
 } from '../../services/clientBulkPaste'
 
 const KINDS: Array<{ key: RowKind; label: string; hint: string }> = [
@@ -78,6 +79,8 @@ export function BulkClientPasteSheet({
   const [units, setUnits] = useState<Record<number, WonUnit>>({})
   const [fillOn, setFillOn] = useState(true)
   const [worksOff, setWorksOff] = useState<string[]>([])
+  /** D-1019 매달 받는 돈을 달마다 받을 돈으로 */
+  const [monthlyOn, setMonthlyOn] = useState(true)
   const [done, setDone] = useState<ImportResult | null>(null)
   const [finished, setFinished] = useState(false)
   const [askUndo, setAskUndo] = useState(false)
@@ -137,6 +140,7 @@ export function BulkClientPasteSheet({
   const noKind = plan.add.filter((r) => !r.more.kind).length
   const works = planWorks(plan, kind)
   const worksShown = works.length <= WORKS_MAX ? works : []
+  const monthly = monthlyIn([...plan.add, ...(fillOn ? plan.fills.map((f) => f.row) : [])], kind)
   const canRun = !busy && (plan.add.length > 0 ? noKind === 0 || !!kind : fills.length > 0)
   const shown = plan.add.slice(0, 6)
   const noCompany = cells.length > 0 && !guess.columns.includes('companyName')
@@ -154,6 +158,7 @@ export function BulkClientPasteSheet({
     setKind(null)
     setUnits({})
     setWorksOff([])
+    setMonthlyOn(true)
     setFillOn(true)
     setAsNew(false)
     setFileNote('')
@@ -200,7 +205,7 @@ export function BulkClientPasteSheet({
     setProgress(0)
     const on = worksShown.map((w) => w.name).filter((w) => !worksOff.includes(w))
     try {
-      const res = await importClients(workspaceId, { rows: read.rows, kind, fillExisting: fillOn, asNew, works: on, resume: stop ?? undefined }, setProgress)
+      const res = await importClients(workspaceId, { rows: read.rows, kind, fillExisting: fillOn, asNew, works: on, monthly: monthlyOn, resume: stop ?? undefined }, setProgress)
       setDone((prev) => (prev ? joinImports(prev, res) : res))
       setFinished(true)
       // 한 번에 넣는 수를 넘었으면 목록과 고른 것을 그대로 둔다 — 결과 화면에서 이어서 넣는다
@@ -595,6 +600,19 @@ export function BulkClientPasteSheet({
           </fieldset>
         )}
 
+        {(monthly.day > 0 || monthly.noDay > 0) && !noCompany && (
+          <div className="flex flex-col gap-1" data-testid="bulk-paste-monthly">
+            {monthly.day > 0 && (
+              <label className="tap t-body flex min-h-11 cursor-pointer items-center gap-2.5 text-slate-900">
+                <input type="checkbox" checked={monthlyOn} onChange={(e) => setMonthlyOn(e.target.checked)} disabled={busy} className="size-5 shrink-0 accent-brand-600" />
+                <span className="break-keep">
+                  매달 받는 돈 {monthly.day}곳 · 월 {monthly.amount.toLocaleString('ko-KR')}원 — 다음 받는 날부터 달마다 받을 돈으로
+                </span>
+              </label>
+            )}
+            {monthly.noDay > 0 && <p className="t-sub break-keep text-slate-600">매달 며칠에 받는지 안 적힌 {monthly.noDay}곳은 메모에 적어 둬요 — 업체 수금 탭에서 넣으세요.</p>}
+          </div>
+        )}
         {worksShown.length > 0 && !noCompany && (
           <fieldset data-testid="bulk-paste-works">
             <legend className="t-sub font-semibold break-keep text-slate-800">업무 탭에서 바로 시작할 일 — 끄면 메모에만 남아요</legend>

@@ -181,7 +181,7 @@ import { addDaysLocal } from '../services/clientOpsNextAction'
 import { FundingSection } from '../components/ops/FundingSection'
 import { HANDED_EVENT, takeHandedDocs, type HandoffDoc } from '../services/docHandoff'
 import { netAmountOf } from '../services/feeMath'
-import { doneClaimText, fundingClaimText, fundingFactsOf, isWaiting, newDoneClaims, newFundingClaims } from '../services/feeStatus'
+import { doneClaimText, fundingClaimText, fundingFactsOf, newDoneClaims, notDueYet, newFundingClaims } from '../services/feeStatus'
 import { withActivity } from '../services/clientOpsActivity'
 import { CLIENT_TYPE_LABEL, clientTypeOf, rememberClientTypeView, withClientType } from '../services/clientType'
 import { allDocumentMetas, emptyDocumentState } from '../services/clientOpsDocuments'
@@ -1162,7 +1162,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
             t.key === 'smart' ? pendingFacts(record).length + alerts.length
               : t.key === 'overview' ? 0
               : t.key === 'docs' ? urgentDocs.size
-                : t.key === 'fees' ? record.fees.filter((f) => !f.receivedAt && !isWaiting(f, fundingFactsOf(record.fundingApplications))).length
+                : t.key === 'fees' ? record.fees.filter((f) => !f.receivedAt && !notDueYet(f, fundingFactsOf(record.fundingApplications), today)).length
                   : t.key === 'funding' ? record.fundingApplications.filter((a) => a.status === 'watching' || a.status === 'preparing').length
                     : 0
           return (

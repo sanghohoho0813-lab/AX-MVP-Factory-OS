@@ -12,7 +12,7 @@ import { SALES_STAGE_LABEL, type SalesStage, type ServiceStatus } from '../../ty
 import { SERVICES, SERVICE_STATUS_LABEL } from '../../content/clientOpsCatalog'
 import { SALES_INTERESTS } from '../../content/salesCatalog'
 import { spokenWon } from './writeCommand'
-import { FEE_WORDS } from './feeCommand'
+import { FEE_WORDS, monthOfTalk } from './feeCommand'
 import { dateOfTalk } from '../homeAsk/homeTalk'
 import { findClients, type NamedClient } from '../homeAsk/homeAsk'
 import { talkNumbers } from '../homeAsk/homeTalk'
@@ -80,7 +80,7 @@ export function stageCommand(text: string, clients: readonly NamedClient[] = [],
   return { clientId: ids[0], stage: hit[0], heard: `${name} 영업 단계 → ${SALES_STAGE_LABEL[hit[0]]}` }
 }
 
-export type EditField = 'contactPhone' | 'contactName' | 'representativeName' | 'employeeCount' | 'contactEmail' | 'industry' | 'salesSource' | 'salesReferrer' | 'salesInterest' | 'salesFee' | 'feeDue' | 'service'
+export type EditField = 'contactPhone' | 'contactName' | 'representativeName' | 'employeeCount' | 'contactEmail' | 'industry' | 'salesSource' | 'salesReferrer' | 'salesInterest' | 'salesFee' | 'feeDue' | 'service' | 'monthlyFee'
 
 /** 사실 창고 칸에 적는 값 — 회사 숫자(D-800 `TalkNumber`)와 회사 기본 정보(D-839 주소 · 설립일 · 사업자등록번호) */
 export interface EditFact {
@@ -113,9 +113,13 @@ export interface ClientEditCommand {
   feeWords?: string[]
   /** D-988 업무 상태 — '○○ 정책자금 업무 시작해 줘 · ○○ 벤처 끝났어' (업무 탭 칸 · 같은 withService) */
   svc?: { key: string; label: string; status: ServiceStatus }
+  /** D-1019 매달 받는 돈 — 며칠인지 안 말했으면 day 는 null(넣지 않고 물어본다) */
+  monthly?: { name: string; amount: number; day: number | null; months?: number; from?: number | 'next'; until?: number }
+  /** 'N월분' 이라고 말한 달(받기로 한 날 고치기) */
+  feeMonth?: number
 }
 
-export const EDIT_FIELD_LABEL: Record<EditField, string> = { contactPhone: '전화', contactName: '담당자', representativeName: '대표', employeeCount: '직원 수', contactEmail: '이메일', industry: '업종', salesSource: '유입 경로', salesReferrer: '소개한 사람', salesInterest: '관심 분야', salesFee: '예상 수수료', feeDue: '받기로 한 날', service: '업무 상태' }
+export const EDIT_FIELD_LABEL: Record<EditField, string> = { contactPhone: '전화', contactName: '담당자', representativeName: '대표', employeeCount: '직원 수', contactEmail: '이메일', industry: '업종', salesSource: '유입 경로', salesReferrer: '소개한 사람', salesInterest: '관심 분야', salesFee: '예상 수수료', feeDue: '받기로 한 날', service: '업무 상태', monthlyFee: '매달 받는 돈' }
 
 const EDIT_VERB = /(바꿔|고쳐|수정|변경|정정|업데이트|(?:로|으로)\s*(?:해\s*줘|해줘|해\s*주세요|적어|넣어))/
 const PHONE = /(0\d{1,2})[-\s.]?(\d{3,4})[-\s.]?(\d{4})/
@@ -207,12 +211,14 @@ function feeDueCommand(t: string, clients: readonly NamedClient[], aliases: Read
   if (ids.length !== 1) return null
   // 날을 콕 집어 말했을 때만 — '잔금 다음 주에 준대' 같은 느슨한 말은 대화가 '들은 말' 로 받는다(D-767)
   if (!FEE_DUE_DAY.test(t)) return null
-  const date = dateOfTalk(t, today)
+  // '3월분 3월 28일에 들어온대' — 어느 달 것인지는 따로 읽고 날짜에서 뺀다
+  const feeMonth = monthOfTalk(t)
+  const date = dateOfTalk(feeMonth ? t.replace(/\d{1,2}\s*월\s*(?:분|치|달\s*치)/, ' ') : t, today)
   if (!date) return null
   const name = clients.find((c) => c.id === ids[0])?.companyName ?? '업체'
   const feeWords = FEE_WORDS.filter(([, re]) => re.test(t)).map(([w]) => w)
   // 남이 알려 준 소식은 바꾸라는 말이 아니다 — 한 번 누르게
-  return { clientId: ids[0], field: 'feeDue', value: date, heard: `${name} 받기로 한 날 고치기`, feeWords, ...(FEE_DUE_EDIT.test(t) ? {} : { ask: true }) }
+  return { clientId: ids[0], field: 'feeDue', value: date, heard: `${name} 받기로 한 날 고치기`, feeWords, ...(feeMonth ? { feeMonth } : {}), ...(FEE_DUE_EDIT.test(t) ? {} : { ask: true }) }
 }
 
 export function clientEditCommand(text: string, clients: readonly NamedClient[] = [], aliases: Readonly<Record<string, string>> = {}, today = ''): ClientEditCommand | null {

@@ -17,7 +17,7 @@ import { serviceStateOf } from '../types/clientOps'
 import { SERVICES, SERVICE_KEYS, SERVICE_STATUS_LABEL, isServiceStarted, isServiceTouched } from '../content/clientOpsCatalog'
 import { missingDocumentsFor } from './clientOpsAlerts'
 import { askedWhen, openRequests, requestProgress } from './docRequests'
-import { moneyPlanOf } from './feeStatus'
+import { isLaterMonth, moneyPlanOf } from './feeStatus'
 import { salesStageLabelOf, salesStageOf } from './salesPipeline'
 
 export type GoalWhat = 'docs' | 'money' | 'contract' | 'svc' | 'all'
@@ -130,12 +130,16 @@ function docsState(record: ClientOpsRecord, today: string): GoalState {
 function moneyState(record: ClientOpsRecord, today: string): GoalState {
   const m = moneyPlanOf(record, today)
   if (m.planned <= 0 && m.contract <= 0) return { done: false, empty: true, line: '돈 탭에 받을 돈이 아직 적혀 있지 않아요', left: [] }
-  const remain = m.now + m.later
-  if (remain <= 0 && m.unknownCount === 0) return { done: true, line: `받은 돈 ${man(m.received)} — 남은 돈 없음`, left: [] }
+  // D-1019 매달 받는 돈의 아직 안 온 달은 '남은 돈' 이 아니다 — 빼지 않으면 1년 내내 · 이어 넣으면 영영 끝나지 않는다
+  const ahead = record.fees.reduce((n, f) => n + (isLaterMonth(f, today) ? (f.amount ?? 0) : 0), 0)
+  const later = Math.max(0, m.later - ahead)
+  const remain = m.now + later
+  if (remain <= 0 && m.unknownCount === 0 && m.received <= 0 && ahead > 0) return { done: false, line: '아직 받을 날이 된 달이 없어요', left: [] }
+  if (remain <= 0 && m.unknownCount === 0) return { done: true, line: `받은 돈 ${man(m.received)} — ${ahead > 0 ? '지금까지 받을 돈은 다 받음' : '남은 돈 없음'}`, left: [] }
   const left: string[] = []
   if (m.overdue) left.push(`받을 날 지난 돈 ${man(m.overdue)}`)
   if (m.now - m.overdue > 0) left.push(`지금 청구할 돈 ${man(m.now - m.overdue)}`)
-  if (m.later) left.push(`조건부 · 예정 ${man(m.later)}`)
+  if (later) left.push(`조건부 · 예정 ${man(later)}`)
   if (m.unknownCount) left.push(`금액을 안 적은 항목 ${m.unknownCount}개`)
   return { done: false, line: `받은 돈 ${man(m.received)} · 남은 돈 ${man(remain)}`, left }
 }

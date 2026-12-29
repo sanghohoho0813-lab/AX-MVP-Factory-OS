@@ -21,7 +21,7 @@ import { localDateOf } from '../lib/appClock'
 import { addDaysLocal, friendlyDate, splitNextTime } from './clientOpsNextAction'
 import { openRequests, requestProgress, resendText, todoStillWaiting, withRequestClosed, withRequestResent } from './docRequests'
 import { uploadHintLines } from './uploadHint'
-import { autoMetOn, feeStateOf, fundingFactsOf, isConditional } from './feeStatus'
+import { autoMetOn, feeStateOf, fundingFactsOf, isConditional, lateTogether, laterOfSameMonthly, quietMonth } from './feeStatus'
 import { withActivity } from './clientOpsActivity'
 import { customerWho } from './customerWho'
 import { HELLO_NEXT_ACTION, leftWords, type LeftWords } from './leftWords'
@@ -477,16 +477,19 @@ function feeNotices(record: ClientOpsRecord, today: string, sender: string): Out
       continue
     }
     if (fee.receivedAt || !DAY.test(fee.dueDate ?? '')) continue
+    // D-1019 매달 받는 돈 — 달마다 '내일 입금일' 을 업체마다 띄우지 않는다(며칠 지나도 안 들어온 것만 · 여러 달 밀렸으면 한 줄)
+    if (quietMonth(fee, today) || laterOfSameMonthly(fee, record.fees)) continue
     const state = feeStateOf(fee, today, funding)
     const left = daysBetween(today, fee.dueDate)
+    const owed = lateTogether(fee, record.fees, today)
     const due =
-      state === 'overdue' ? left >= -FEE_STALE_DAYS : state === 'claimable' ? left === 0 : state === 'scheduled' ? left >= 1 && left <= FEE_AHEAD_DAYS : false
+      state === 'overdue' ? daysBetween(owed.newest, today) <= FEE_STALE_DAYS : state === 'claimable' ? left === 0 : state === 'scheduled' ? left >= 1 && left <= FEE_AHEAD_DAYS : false
     if (!due) continue
     const id = `fee:${fee.id}`
     const sentAt = record.notices?.[id]
     if (sentAt && daysBetween(sentAt, today) < FEE_QUIET_DAYS) continue
-    const label = (fee.label ?? '').trim() || '대금'
-    const amount = typeof fee.amount === 'number' && Number.isFinite(fee.amount) && fee.amount > 0 ? fee.amount : null
+    const label = (owed.label ?? '').trim() || '대금'
+    const amount = typeof owed.amount === 'number' && Number.isFinite(owed.amount) && owed.amount > 0 ? owed.amount : null
     const money = amount ? ` ${wonShortText(amount)}` : ''
     const dayText = friendlyDate(fee.dueDate)
     let title: string

@@ -363,7 +363,8 @@ function re(e) {
 	return Array.isArray(e) ? e.filter((e) => !!e && typeof e == "object" && A(e.name).trim() !== "").map((e) => ({
 		name: A(e.name).trim(),
 		scope: A(e.scope).trim(),
-		fee: typeof e.fee == "number" && Number.isFinite(e.fee) && e.fee > 0 ? e.fee : null
+		fee: typeof e.fee == "number" && Number.isFinite(e.fee) && e.fee > 0 ? e.fee : null,
+		...e.monthly === !0 ? { monthly: !0 } : {}
 	})).slice(0, 12) : [];
 }
 function ie(e) {
@@ -835,7 +836,8 @@ function ft(e) {
 		note: e.note ?? "",
 		...ut(e.conditionKind) ? { conditionKind: e.conditionKind } : {},
 		...typeof e.conditionText == "string" && e.conditionText.trim() !== "" ? { conditionText: e.conditionText.slice(0, 80) } : {},
-		...typeof e.conditionMetAt == "string" && /^\d{4}-\d{2}-\d{2}$/.test(e.conditionMetAt) ? { conditionMetAt: e.conditionMetAt } : {}
+		...typeof e.conditionMetAt == "string" && /^\d{4}-\d{2}-\d{2}$/.test(e.conditionMetAt) ? { conditionMetAt: e.conditionMetAt } : {},
+		...typeof e.monthly == "string" && e.monthly !== "" ? { monthly: e.monthly.slice(0, 60) } : {}
 	}));
 	let t = [], n = o();
 	return (e.contractDepositAmount != null || e.contractDepositReceived) && t.push({

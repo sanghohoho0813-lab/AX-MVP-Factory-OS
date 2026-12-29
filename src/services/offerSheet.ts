@@ -83,6 +83,8 @@ export interface OfferChip {
   /** 지난번에 같은 이름으로 적은 것(없으면 '' · null) */
   scope: string
   fee: number | null
+  /** 지난번에 매달 받는 비용으로 적었나 */
+  monthly?: true
   /** 상담에서 들은 것 · 관심사와 맞는 이름 */
   heard: boolean
 }
@@ -117,7 +119,7 @@ export function offerChips(record: ClientOpsRecord, records: readonly ClientOpsR
     const name = tidy(raw, OFFER_NAME_MAX)
     if (!name || out.some((c) => key(c.name) === key(name))) return
     const was = past.find((p) => key(p.name) === key(name))
-    out.push({ name, scope: was?.scope ?? '', fee: was?.fee ?? null, heard })
+    out.push({ name, scope: was?.scope ?? '', fee: was?.fee ?? null, ...(was?.monthly ? { monthly: true as const } : {}), heard })
   }
   for (const [, , name] of heardYes(record)) add(name, true)
   for (const x of record.sales?.interests ?? []) add(x, true)
@@ -152,7 +154,7 @@ export function cleanOffer(input: OfferInput): { heard: string[]; lines: SalesOf
   for (const l of input.lines) {
     const name = tidy(l.name, OFFER_NAME_MAX)
     if (!name || lines.some((x) => key(x.name) === key(name))) continue
-    lines.push({ name, scope: tidy(l.scope, OFFER_SCOPE_MAX), fee: l.fee && l.fee > 0 ? Math.min(Math.round(l.fee), FEE_MAX) : null })
+    lines.push({ name, scope: tidy(l.scope, OFFER_SCOPE_MAX), fee: l.fee && l.fee > 0 ? Math.min(Math.round(l.fee), FEE_MAX) : null, ...(l.monthly ? { monthly: true as const } : {}) })
   }
   return {
     heard: [...new Set(input.heard.map((h) => tidy(h, OFFER_SCOPE_MAX)).filter(Boolean))].slice(0, OFFER_HEARD_MAX),
@@ -174,8 +176,10 @@ export interface OfferDoc {
   today: string
   heard: string[]
   lines: SalesOfferLine[]
-  /** 적은 금액의 합(만원) · 금액을 비운 항목 수 */
+  /** 적은 금액의 합(만원 · 매달 받는 비용은 따로) · 금액을 비운 항목 수 */
   total: number
+  /** 매달 받는 비용의 한 달 합(만원) */
+  monthly: number
   open: number
   terms: string
   asks: { label: string; by: string }[]
@@ -200,21 +204,35 @@ export function buildOfferDoc(record: ClientOpsRecord, input: OfferInput, today:
     companyName: record.companyName,
     today,
     ...c,
-    total: c.lines.reduce((s, l) => s + (l.fee ?? 0), 0),
+    ...offerSums(c.lines),
     open: c.lines.filter((l) => l.fee === null).length,
     asks: offerAsks(record, today),
-    steps: ['이 제안서로 해 드릴 일과 비용을 정합니다', '계약하고 필요한 자료를 받습니다', '진행하면서 중간 상황을 알려 드립니다', '마치면 결과와 앞으로 챙기실 것을 정리해 드립니다'],
+    steps: [
+      '이 제안서로 해 드릴 일과 비용을 정합니다',
+      '계약하고 필요한 자료를 받습니다',
+      '진행하면서 중간 상황을 알려 드립니다',
+      // D-1019 매달 받는 일만 있으면 '마치는 날' 이 없다
+      ...(c.lines.length > 0 && c.lines.every((l) => l.monthly) ? [] : ['마치면 결과와 앞으로 챙기실 것을 정리해 드립니다']),
+    ],
     note: '지원금 · 자금 · 인증처럼 심사가 있는 일은 결과를 미리 약속드리지 않습니다.',
     sender: { line: sender.line.trim(), phone: sender.phone.trim(), intro: sender.intro.replace(/\s+/g, ' ').trim() },
   }
 }
 
-export const offerFeeText = (fee: number | null): string => (fee === null ? '금액 협의' : manText(fee))
+export const offerFeeText = (fee: number | null, monthly?: boolean): string => (fee === null ? '금액 협의' : `${monthly ? '매달 ' : ''}${manText(fee)}`)
+
+/** 한 번 받는 비용과 매달 받는 비용은 더하지 않는다 — '350만원 + 매달 30만원' */
+export function offerSums(lines: readonly SalesOfferLine[]): { total: number; monthly: number } {
+  const sum = (m: boolean) => lines.filter((l) => !!l.monthly === m).reduce((s, l) => s + (l.fee ?? 0), 0)
+  return { total: sum(false), monthly: sum(true) }
+}
+export const sumText = (d: { total: number; monthly: number }): string => [d.total > 0 ? manText(d.total) : '', d.monthly > 0 ? `매달 ${manText(d.monthly)}` : ''].filter(Boolean).join(' + ')
 
 /** 합계 한 줄 — 금액을 하나도 안 적었으면 '금액 협의' */
-export function offerTotalText(d: Pick<OfferDoc, 'total' | 'open'>): string {
-  if (d.total <= 0) return '금액 협의'
-  return `${manText(d.total)}${d.open ? ` · 금액 협의 ${d.open}건 별도` : ''}`
+export function offerTotalText(d: Pick<OfferDoc, 'total' | 'monthly' | 'open'>): string {
+  const sum = sumText(d)
+  if (!sum) return '금액 협의'
+  return `${sum}${d.open ? ` · 금액 협의 ${d.open}건 별도` : ''}`
 }
 
 /** 카톡으로 보낼 글 — 종이와 같은 내용 */
@@ -222,7 +240,7 @@ export function offerKakao(d: OfferDoc): string {
   const out: string[] = [`[${d.companyName}] 제안서`, '', '대표님, 상담 때 말씀 나눈 내용으로 제안드립니다.', '']
   if (d.heard.length) out.push('■ 말씀하신 것', ...d.heard.map((h) => `- ${h}`), '')
   out.push('■ 해 드릴 일')
-  d.lines.forEach((l, i) => out.push(`${i + 1}. ${l.name}${l.scope ? ` — ${l.scope}` : ''} (${offerFeeText(l.fee)})`))
+  d.lines.forEach((l, i) => out.push(`${i + 1}. ${l.name}${l.scope ? ` — ${l.scope}` : ''} (${offerFeeText(l.fee, l.monthly)})`))
   if (d.lines.length > 1) out.push(`합계 ${offerTotalText(d)}`)
   if (d.terms) out.push(`비용 조건: ${d.terms}`)
   out.push('')
@@ -247,6 +265,7 @@ export function withOfferSheet(record: ClientOpsRecord, input: OfferInput, at?: 
     record,
     {
       packages: c.lines.map((l) => l.name),
+      // 매달 받는 비용은 한 달 치만 — 몇 달이 될지는 계약할 때 정한다(예상 금액을 부풀리지 않게)
       feeManwon: c.lines.reduce((s, l) => s + (l.fee ?? 0), 0),
       status: '제안서 작성',
       monthly: null,
@@ -269,5 +288,5 @@ export function savedOfferLine(record: ClientOpsRecord): string {
   const p = savedOffer(record)
   if (!p) return ''
   const names = p.packages.slice(0, 2).join(' · ')
-  return [`${names}${p.packages.length > 2 ? ` 외 ${p.packages.length - 2}개` : ''}`, p.feeManwon > 0 ? manText(p.feeManwon) : '금액 협의', p.at ? `${dueMd(p.at)} 만듦` : ''].filter(Boolean).join(' · ')
+  return [`${names}${p.packages.length > 2 ? ` 외 ${p.packages.length - 2}개` : ''}`, sumText(offerSums(p.lines ?? [])) || '금액 협의', p.at ? `${dueMd(p.at)} 만듦` : ''].filter(Boolean).join(' · ')
 }

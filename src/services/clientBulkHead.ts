@@ -9,7 +9,7 @@ import { rowKindOf, unitOfHead, type RowKind, type WonUnit } from './clientBulkM
 export type PasteField =
   | 'companyName' | 'representativeName' | 'contactName' | 'contactTitle' | 'contactPhone' | 'companyPhone' | 'contactEmail'
   | 'businessNumber' | 'corporateNumber' | 'businessAddress' | 'industry' | 'employeeCount' | 'revenue' | 'establishedAt' | 'representativeBirth'
-  | 'kind' | 'signedAt' | 'endsAt' | 'term' | 'amount' | 'unpaid' | 'dueDate' | 'paid' | 'work' | 'nextAction' | 'nextActionDueDate'
+  | 'kind' | 'signedAt' | 'endsAt' | 'term' | 'amount' | 'monthly' | 'unpaid' | 'dueDate' | 'paid' | 'work' | 'nextAction' | 'nextActionDueDate'
   | 'memo' | 'skip'
 
 export const BIZ_RE = /^\d{3}[-\s]?\d{2}[-\s]?\d{5}$/
@@ -40,9 +40,11 @@ const HEADS: ReadonlyArray<readonly [PasteField, RegExp]> = [
   ['endsAt', /^((계약|자문|기장|위임|용역|관리|서비스)*(종료|만료|만기)(일|일자|날짜|예정일)|(계약|자문|기장|위임|용역)(종료|만료|만기)|만기|계약끝(나는날)?|(재계약|갱신)예정일)$/],
   ['signedAt', /^((최초|최근)?계약(일|일자|날짜|시작일?|체결일|개시일)|(자문|기장|위임|용역|관리|서비스)(계약)?(시작|개시|체결|계약)일|시작일)$/],
   ['amount', /^(총?계약(금액|액|총액)|총금액|컨설팅(비|비용|금액|료)|용역(비|금액|료)|수임료)$/],
+  // D-1019 매달 받는 돈 — '자문료' 만 적힌 칸은 한 번 받은 돈인지 매달인지 몰라 메모로(칸 고르개에서 바꾼다)
+  ['monthly', /^((월|매월|매달)(자문|고문|기장|관리|정기)?(료|비|수수료|보수|금액|액|정액|회비|청구액?|납부액?|결제액?)|월정액료?|기장(료|비|수수료|보수))$/],
   ['unpaid', /^(총|누적|전체)?(미수(잔)?금?(액)?|잔금(액)?|미입금(액)?|미납금?(액)?|받을(돈|금액)|남은(돈|금액)|잔여(금|금액|대금)|(미수)?잔액)(합계|누계|총액)?$/],
   ['dueDate', /^((미수금?|잔금)?(입금|수금|결제|납부|납입|지급)예정일?|잔금(예정)?일|받을날|입금기한)$/],
-  ['paid', /^(잔금|미수금?)?(입금|수금|납부|납입|결제|완납)(여부|상태|확인|유무|완료일?|일|일자|날짜)$/],
+  ['paid', /^(매월|매달|월)?(잔금|미수금?)?(입금|수금|납부|납입|결제|완납|청구|출금|이체|자동이체|CMS|CMS출금)(여부|상태|확인|유무|완료일?|일|일자|날짜)$/],
   ['work', /^((진행|계약|의뢰|자문|관리)?업무(명|내용)?|(진행|계약)?(서비스|상품)(명)?|맡은일|(컨설팅|자문)(내용|항목|분야|종류)|계약(내용|항목)|의뢰(내용|사항|건)|진행(내용|건|사업))$/],
   ['nextActionDueDate', /^(기한|(다음|차기)(할일|일정|약속|연락|미팅|방문|상담)(일|일자|날짜|기한|예정일)|(미팅|방문|상담|연락)예정일|예정일)$/],
   ['nextAction', /^((다음|차기)?(할일|일정|약속|연락)|(다음|차기)(미팅|방문|상담)|해야할일|후속(조치|관리|업무)?|팔로업|to-?do)$/i],

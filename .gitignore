@@ -32,6 +32,7 @@ dist-ssr
 
 # contract test build output
 .contract-out
+.monthlyfee-out
 .progress-out
 .persistence-out
 .onboarding-out

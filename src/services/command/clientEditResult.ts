@@ -10,7 +10,10 @@ import { withActivity } from '../clientOpsActivity'
 import { withFee, withService } from '../clientOpsService'
 import { SERVICE_STATUS_LABEL } from '../../content/clientOpsCatalog'
 import { doneClaimText, newDoneClaims } from '../feeStatus'
-import { FEE_WORDS } from './feeCommand'
+import { DEFAULT_MONTHS, addYm, askableFees, countUntil, dayWord, monthlyDues, monthlySeries, nextFirst, undoMonthly, withMonthly, ymOfDay } from '../monthlyFee'
+import { contractEnd } from '../contractRenewal'
+import { todayLocalDate } from '../../lib/appClock'
+import { FEE_WORDS, monthSaid } from './feeCommand'
 import { readFact, withFactValue } from '../customerFacts'
 import { salesMoveBlocked, salesStageOf, withSalesStage } from '../salesPipeline'
 import { EDIT_FIELD_LABEL, type ClientEditCommand, type StageCommand } from './clientEdit'
@@ -34,13 +37,14 @@ export const APPLY_ACTION = 'apply:go'
 export function askBeforeWrite(out: Extract<ActOutcome, { type: 'write' }>, name: string): CommandResult {
   const stage = out.result.kind === 'stage'
   const svc = out.undoLabel.endsWith('업무 상태 바꾸기')
+  const add = out.undoLabel.endsWith('매달 받는 돈 넣기')
   return {
     ...out.result,
     // '지금' 줄은 아직 그 값이 아니다 — '바꾼 뒤' 로
     rows: out.result.rows.map((r) => (r.label === '지금' ? { ...r, label: '바꾼 뒤' } : r)),
-    title: stage ? `${name} — 영업 단계를 이렇게 옮길까요?` : svc ? `${name} — 업무 상태를 이렇게 바꿀까요?` : `${name} — 이렇게 바꿀까요?`,
+    title: stage ? `${name} — 영업 단계를 이렇게 옮길까요?` : svc ? `${name} — 업무 상태를 이렇게 바꿀까요?` : add ? `${name} — 매달 받는 돈으로 넣을까요?` : `${name} — 이렇게 바꿀까요?`,
     notes: ['맞으면 아래 단추를 누르세요 — 누르기 전에는 바뀌지 않아요'],
-    actions: [{ id: APPLY_ACTION, label: stage ? '이렇게 옮기기' : '이렇게 바꾸기', primary: true }],
+    actions: [{ id: APPLY_ACTION, label: stage ? '이렇게 옮기기' : add ? '넣기' : '이렇게 바꾸기', primary: true }],
   }
 }
 
@@ -189,15 +193,75 @@ function salesOutcome(cmd: ClientEditCommand & { field: keyof typeof SALES_KEY }
  * D-959 받기로 한 날 — 그 업체의 안 받은 돈에서 말한 이름(잔금 · 계약금 …)으로 하나를 고른다.
  * 하나로 안 정해지면 고치지 않고 목록만 보여 준다(어느 돈인지 말해 달라고) · 저장은 돈 탭과 같은 withFee.
  */
+/** D-1019 매달 받는 돈 넣기 — 수금 탭 [매달 받는 돈] 과 같은 함수(withMonthly). 며칠인지 모르거나 이미 같은 이름이 있으면 넣지 않고 말한다 */
+function monthlyOutcome(cmd: ClientEditCommand, record: ClientOpsRecord): ActOutcome {
+  const name = record.companyName
+  const m = cmd.monthly
+  const base = { kind: 'client-edit', heard: [cmd.heard], aiText: '' }
+  const link = { label: '업체 돈 탭 열기', path: `${clientPath(record.id)}?tab=fees` }
+  const today = todayLocalDate()
+  const day = (d: string) => `${d.slice(0, 4) === today.slice(0, 4) ? '' : `${d.slice(0, 4)}년 `}${Number(d.slice(5, 7))}월 ${Number(d.slice(8, 10))}일`
+  if (!m) return { type: 'info', result: { ...base, ok: false, title: `${name} — 다시 말해 주세요`, rows: [], links: [link] } }
+  if (m.day === null) {
+    return { type: 'info', result: { ...base, ok: false, title: `${name} ${m.name} — 매달 며칠에 받나요?`, rows: [{ label: '한 달', value: won(m.amount) }], notes: [`예: "${name} ${m.name} 매달 25일 ${won(m.amount)} 받기로 했어"`], links: [link] } }
+  }
+  const same = monthlySeries(record, today).find((s) => s.name === m.name && s.next)
+  if (same) {
+    return { type: 'info', result: { ...base, ok: true, title: `${name} — ${same.name}는 이미 매달 받고 있어요`, rows: [{ label: '지금', value: `매달 ${dayWord(same.day)} ${won(same.amount)}`, strong: true }], notes: ['금액 · 끝나는 달은 돈 탭의 그 칸 [고치기] 에서 바꿔요'], links: [link] } }
+  }
+  // '3월부터' 는 앞으로 올 3월 · '다음 달부터' 는 다음 달(말하지 않았으면 다음에 오는 받는 날)
+  const auto = nextFirst(today, m.day)
+  const comingYm = (month: number, after: string) => {
+    let ym = `${after.slice(0, 4)}-${String(month).padStart(2, '0')}`
+    if (ym < after) ym = addYm(ym, 12)
+    return ym
+  }
+  const first = m.from === 'next' ? addYm(ymOfDay(today), 1) : m.from ? comingYm(m.from, auto) : auto
+  const end = contractEnd(record.contract)
+  const untilEnd = countUntil(first, m.day, end)
+  const until = m.until ? comingYm(m.until, first) : ''
+  const count = until ? (Number(until.slice(0, 4)) - Number(first.slice(0, 4))) * 12 + Number(until.slice(5, 7)) - Number(first.slice(5, 7)) + 1 : (m.months ?? (untilEnd || (end >= today ? 0 : DEFAULT_MONTHS)))
+  if (count <= 0) {
+    return { type: 'info', result: { ...base, ok: false, title: `${name} — 계약이 ${day(end)}에 끝나서 그 전에 받는 날이 없어요`, rows: [{ label: '말한 것', value: `매달 ${dayWord(m.day)} ${won(m.amount)}` }], notes: [`몇 번 받는지 같이 말해 주세요 — "${name} ${m.name} 매달 ${dayWord(m.day)} ${won(m.amount)} 6번 받기로 했어"`], links: [link] } }
+  }
+  // 같은 말이 두 번 저장돼도 한 벌 — 무엇을 · 언제부터로 정해지는 열쇠. 예전에 그만 받은 같은 묶음이 있으면 새 묶음으로
+  const key = `m_say_${first}_${m.day}_${m.amount}_${encodeURIComponent(m.name).replace(/%/g, '')}`
+  let id = key
+  for (let n = 2; record.fees.some((f) => f.monthly === id); n++) id = `${key}_${n}`
+  const draft = { id, name: m.name, amount: m.amount, day: m.day, first, count }
+  const dues = monthlyDues(draft)
+  const next = withMonthly(record, draft)
+  return {
+    type: 'write',
+    next,
+    revert: (latest) => undoMonthly(latest, record, next, id),
+    undoLabel: `${name} 매달 받는 돈 넣기`,
+    result: {
+      ...base,
+      ok: true,
+      title: `${name} ${m.name}를 매달 받는 돈으로 넣었어요`,
+      rows: [
+        { label: '매달', value: `${dayWord(m.day)} ${won(m.amount)}`, strong: true },
+        { label: '언제부터', value: `${day(dues[0])} ~ ${day(dues[dues.length - 1])} · ${dues.length}번` },
+      ],
+      notes: ['달 · 금액은 돈 탭의 그 칸 [고치기] 에서 바꿔요'],
+      links: [link],
+    },
+  }
+}
+
 function feeDueOutcome(cmd: ClientEditCommand, record: ClientOpsRecord): ActOutcome {
   const name = record.companyName
   const base = { kind: 'client-edit', heard: [cmd.heard], aiText: '' }
   const link = { label: '업체 돈 탭 열기', path: `${clientPath(record.id)}?tab=fees` }
-  const open = (record.fees ?? []).filter((f) => !f.receivedAt)
+  const open = askableFees(record, todayLocalDate())
   const kinds = new Set(FEE_WORDS.filter(([w]) => (cmd.feeWords ?? []).includes(w)).flatMap(([, , k]) => k))
   // 이름이 칸 이름에 그대로 있으면 그것부터('잔금' 칸) — 없으면 종류로(잔금 = 중도금 · 성공보수)
   const byLabel = open.filter((f) => (cmd.feeWords ?? []).some((w) => f.label.replace(/\s+/g, '').includes(w)))
-  const named = byLabel.length ? byLabel : kinds.size ? open.filter((f) => kinds.has(f.kind)) : open
+  const wide = byLabel.length ? byLabel : kinds.size ? open.filter((f) => kinds.has(f.kind)) : open
+  // 'N월분' 이라고 말했으면 그 달만 — 없으면 고르지 않는다(다른 달의 날을 바꾸지 않게)
+  const inMonth = cmd.feeMonth ? record.fees.filter((f) => !f.receivedAt && monthSaid(f.label, cmd.feeMonth as number)) : []
+  const named = !cmd.feeMonth ? wide : inMonth.length > 1 ? inMonth.slice(0, 1) : inMonth
   const md = (d: string) => (/^\d{4}-\d{2}-\d{2}$/.test(d) ? `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}` : '')
   const line = (f: (typeof open)[number]) => ({ label: f.label, value: `${f.amount === null ? '금액 미정' : won(f.amount)}${f.dueDate ? ` · 받기로 한 날 ${md(f.dueDate)}` : ''}` })
   if (!open.length) return { type: 'info', result: { ...base, ok: true, title: `${name} — 아직 안 받은 돈이 없어요`, rows: [], links: [link] } }
@@ -269,6 +333,7 @@ function serviceOutcome(cmd: ClientEditCommand, record: ClientOpsRecord): ActOut
 export function editOutcome(cmd: ClientEditCommand, record: ClientOpsRecord, now: string = new Date().toISOString(), basic = false): ActOutcome {
   if (cmd.field === 'service') return serviceOutcome(cmd, record)
   if (cmd.field === 'feeDue') return feeDueOutcome(cmd, record)
+  if (cmd.field === 'monthlyFee') return monthlyOutcome(cmd, record)
   if (cmd.field === 'fact') return factOutcome(cmd, record, now, basic)
   if (cmd.field === 'salesSource' || cmd.field === 'salesReferrer' || cmd.field === 'salesInterest' || cmd.field === 'salesFee') return salesOutcome(cmd as ClientEditCommand & { field: keyof typeof SALES_KEY }, record, now)
   const name = record.companyName
