@@ -234,6 +234,19 @@ if (apptCount) {
 }
 
 // T13 미팅 메모 — 여쭤볼 것을 보며 답 적기 → 업무 일기 · [이 업체에 기록]
+// 어제 다녀온 약속으로 — 아직 앞날인 약속은 저절로 바꾸지 않고 묻는다(D-1016 · T13-5 가 그 길)
+const setAppt = (days) =>
+  page.evaluate((n) => {
+    const k = 'axmvp.v1.operations_clients'
+    const list = JSON.parse(localStorage.getItem(k) ?? '[]')
+    const t = new Date()
+    const d = new Date(t.getFullYear(), t.getMonth(), t.getDate() + n)
+    const ymd = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+    for (const c of list) if (c.id === 'cli_hansol') Object.assign(c, { nextAction: '2차 미팅 — 정책자금 · 연구소 제안', nextActionDueDate: ymd })
+    localStorage.setItem(k, JSON.stringify(list))
+    return ymd
+  }, days)
+await setAppt(-1)
 await page.goto(BASE + '/ops/clients/cli_hansol?tab=smart&talk=1', { waitUntil: 'networkidle' })
 await page.getByTestId('talk-sheet').waitFor()
 const scriptAsks = await page.getByTestId('talk-script-section').filter({ hasText: '먼저 여쭤볼 것' }).locator('li').allInnerTexts()
@@ -302,6 +315,27 @@ if (memoShown) {
   if (asksDocs) check("T13-4b D-659 메모를 되돌려도 그 사이 적은 '미팅 뒤 자료 요청' 은 그대로(되돌리는 것은 메모가 고친 칸만)", (back.docRequests ?? []).some((r) => r.title === '미팅 뒤 자료 요청'), JSON.stringify((back.docRequests ?? []).map((r) => r.title)))
 }
 await page.keyboard.press('Escape')
+
+// T13-5 D-1016 내일 약속이 남아 있는데 새 약속을 적으면 — 숫자 · 사정은 바로, 약속은 '지금 → 새' 로 보여 주고 한 번 묻는다
+{
+  const kept = await setAppt(1)
+  await page.goto(BASE + '/ops/clients/cli_hansol?tab=smart&talk=1', { waitUntil: 'networkidle' })
+  await page.locator('[data-testid="talk-tab"][data-key="memo"]').click()
+  await page.getByTestId('talk-memo').locator('textarea[aria-label="기록 내용"]').fill('직원 23명, 다음 주 화요일 오후 2시 2차 미팅')
+  await page.getByTestId('talk-memo').getByRole('button', { name: '기록', exact: true }).click()
+  const card = page.locator('[data-testid="talk-memo-talk"][data-saved="0"]')
+  await card.getByTestId('home-ask-talk-save').waitFor({ timeout: 8000 }).catch(() => {})
+  await page.waitForTimeout(500)
+  const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('axmvp.v1.operations_clients') ?? '[]').find((c) => c.id === 'cli_hansol') ?? {})
+  const mid = await read()
+  const line = (await card.getByTestId('home-ask-talk-next').innerText().catch(() => '')).replace(/\s+/g, ' ')
+  check('T13-5 앞날 약속이 있으면 숫자만 바로 적고 약속은 묻는다(지금 → 새)', mid.employeeCount === '23명' && mid.nextActionDueDate === kept && /정책자금 · 연구소 제안 → /.test(line), { e: mid.employeeCount, d: mid.nextActionDueDate, line })
+  await card.getByTestId('home-ask-talk-save').click().catch(() => {})
+  await page.locator('[data-testid="talk-memo-talk"][data-saved="1"]').waitFor({ timeout: 8000 }).catch(() => {})
+  const end = await read()
+  check('T13-6 누르면 그 약속으로 바뀐다', end.nextActionDueDate > kept && /2차 미팅/.test(end.nextAction ?? ''), { d: end.nextActionDueDate, n: end.nextAction })
+  await page.keyboard.press('Escape')
+}
 
 // T7 390
 const ph = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
