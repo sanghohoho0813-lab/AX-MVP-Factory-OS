@@ -348,10 +348,16 @@ const isPm = (time: string): boolean => (/오전|아침/.test(time) ? false : /�
 
 /** 정한 뒤에 이런 말이 하나라도 있으면 켜 두지 않는다 — 꺼 둔 채 보여 주고 사람이 켠다 */
 const DOUBT =
-  /못|그냥|안\s|안[되된될됩돼오가만]|않|어렵|어려|힘들|힘드|죄송|미안|취소|보류|패스|나중|담에|다음에|다시|뒤로|미루|미룰|미뤄|당겨|바꾸|바꿔|바뀌|변경|생겨|생겼|생길|걸렸|걸려|아파|아프|병원|입원|장례|상을|다른|말고|됐고|됐습|됐어|필요\s*없|관심|싫|그만|지\s*마|하루만|이틀|고민|상의|생각|물어|여쭤|스케줄|해외|휴가|혹시|아니|아뇨|누구|무슨|잘못|결정|얘기|와이프|남편|지나고|이후로|말로\s*해|전날|다담|담담|빨리|일찍|늦|글쎄|모르/
+  /못|그냥|안\s|안[되된될됩돼오가만]|않|어렵|어려|힘들|힘드|죄송|미안|취소|보류|패스|나중|담에|다음에|다시|뒤로|미루|미룰|미뤄|당겨|바꾸|바꿔|바뀌|변경|생겨|생겼|생길|걸렸|걸려|아파|아프|병원|입원|장례|상을|다른|말고|됐고|됐습|됐어|필요\s*없|관심|싫|그만|지\s*마|하루만|이틀|고민|상의|생각|물어|여쭤|스케줄|해외|휴가|혹시|아니|아뇨|누구|무슨|잘못|결정|얘기|와이프|남편|지나고|이후로|말로\s*해|전날|다담|담담|빨리|일찍|늦|글쎄|모르|부담|빠듯|불이\s*나|어수선|고장|다쳤|다쳐|감사(?:가|를|\s*(?:나|중|기간))|사고가|준비\s*중이라/
 /** 정한 약속과 상관없거나 그대로라는 것이 뻔한 말 */
 const PLAIN_TALK =
-  /감사|부탁\s*드|고생|알고\s*있|메모|고맙|수고|좋은\s*(?:하루|저녁|주말|밤|시간|한\s*주)|즐거운|[화파]이팅|기다리|기다릴|조심|들어가세요|복\s*많이|알겠|준비|챙기|챙겨|도착하|사무실에\s*있|(?:넣어|적어)\s*(?:두|놓)|안녕|보내|보낼|자료|서류|전달|입금|이체|계좌|주소|주차|건물|\d[\d,.]*\s*(?:명|억|만|천|원|%|년|개|건|층|호|평)|가지급금|매출|직원|대출|자금|세금|부가세|법인|특허|인증|연구소|채용|공장|설비|기계|계약서|견적|제안서|거래처|이익|급여|퇴직|보험|등기|지분|주주|배당/
+  /감사(?:합|해|드|한|했)|부탁\s*드|고생|알고\s*있|메모|고맙|수고|좋은\s*(?:하루|저녁|주말|밤|시간|한\s*주)|즐거운|[화파]이팅|기다리|기다릴|조심|들어가세요|복\s*많이|알겠|준비|챙기|챙겨|도착하|사무실에\s*있|(?:넣어|적어)\s*(?:두|놓)|안녕|보내|보낼|자료|서류|전달|입금|이체|계좌|주소|주차|건물|\d[\d,.]*\s*(?:명|억|만|천|원|%|년|개|건|층|호|평)/
+/** 회사 사정 이야기 — 숫자 · 물음 · 계획 · 걱정('될까 모르겠네요')이면 약속과 상관없는 이야기다. 그 밖의 말('거래처에서 급하게 오라네요 · 자금은 해결됐어요')은 사람이 본다 */
+const BIZ = /매출|이익|직원|재무제표|자금|대출|한도|금리|세금|부가세|가지급금|가수금|신용|서류|등기|정관|주주|지분|배당|특허|인증|연구소|지원금|채용|공장|설비|기계|거래처|급여|퇴직|보험|법인|계약서|견적|제안서/
+const BIZ_PLAIN = /\d|어떻|언제|얼마|어느|몇|가능|되나|될까|되는지|있나|있을까|인가|건가|궁금|계획|예정이|하려고|뽑|늘었|늘어|줄었|줄어/
+/** 만나지 못한다는 뜻일 수 있는 말 — 회사 이야기 속에서도 그대로 의심한다 */
+const HARD =
+  /못\s*(?:가|갈|뵐|뵙|봬|오|나|할|볼|만)|그냥|부담|빠듯|비용|(?<=[가-힣])만\s|얘기|이야기|상의|물어|여쭤|생각|고민|취소|보류|미루|미룰|미뤄|뒤로|나중|담에|다음에|그만|하지\s*말|관심|의미|필요\s*없|여유|됐|이미|급하|안\s*(?:하|할|되|돼|될|만나|오)|다른\s*(?:데|곳)|바뀌|바꾸|바꿔|병원|입원|해외|휴가|출장|반대|교육|회의|행사|고장/
 const REMOTE = /통화|전화|줌(?=[\s으로이]|$)|zoom|화상|비대면|온라인/i
 const IN_PERSON = /방문|찾아|오세요|오시|만나|뵙|뵐|봬/
 /** 이 말이 있어도 약속을 켜 둔 채 내밀어도 되는가 — 뻔한 말이 아니면 모두 '사람이 켜기' 로 */
@@ -359,10 +365,13 @@ function calm(s: string, day: string, hit: TalkNext, byCustomer: boolean): boole
   const rest = unyes(s).rest
   if (!/[가-힣A-Za-z0-9]/.test(rest)) return true
   const said = about(s, day, hit, byCustomer)
-  if (DOUBT.test(rest) || (WAVER.test(rest) && !(said === 'same' && LOGISTICS.test(rest) && !/근데|그런데|다만|확인|상의|아마/.test(rest)))) return false
+  if (said === 'none' && BIZ.test(rest) && BIZ_PLAIN.test(rest) && !HARD.test(rest) && !/[월화수목금토일](?:요일|욜)|그날|그때|오세|오시|방문|만나|뵙|뵐/.test(rest)) return true
+  if (DOUBT.test(rest) || (WAVER.test(rest) && (byCustomer || said !== 'none') && !(said === 'same' && LOGISTICS.test(rest) && !/근데|그런데|다만|확인|상의|아마/.test(rest)))) return false
   const remote = REMOTE.test(hit.text)
-  if (remote ? IN_PERSON.test(rest) : REMOTE.test(rest) && (byCustomer || !/드리/.test(rest))) return false
+  if (remote ? IN_PERSON.test(rest) : REMOTE.test(rest) && (byCustomer || !/드리/.test(rest) || /우선|대신|먼저/.test(rest))) return false
   if (byCustomer && /(?:제가|저희가)[^.]*갈\s*(?:게|께)/.test(rest)) return false
+  // 내 말은 바꾸자는 낱말이 없으면 그대로다 — 바꿀 때는 그렇다고 말한다
+  if (!byCustomer && said === 'none') return true
   return said === 'same' || (said === 'none' && (docNamesIn(rest).length > 0 || PLAIN_TALK.test(rest) || (!byCustomer && CALL_AGAIN.test(rest)) || THEY_BUSY.test(rest)))
 }
 /** 말머리('네 · 좋습니다 · 아 네 대표님')를 떼고 남은 말 */
@@ -473,6 +482,19 @@ interface ApptRead {
 }
 const timeOf = (n: TalkNext): string => splitNextTime(n.text).time
 
+/** 상대가 먼저 내민 날 · 때를 받은 말인가 — '목요일 3시쯤?' → '네 좋습니다 목요일 오후 3시에 찾아뵙겠습니다' */
+function tookUp(lines: readonly KakaoLine[], i: number, next: TalkNext, side: (w: string) => Side, s: string): boolean {
+  if (!unyes(s).yes && !unyes(lines[i].text).yes) return false
+  const from = lines.slice(Math.max(0, i - 3), i).filter((x) => side(x.who) !== side(lines[i].who) && side(x.who) !== '다른 분' && !x.file).at(-1)
+  if (!from || NO.test(from.text)) return false
+  const week = '일월화수목금토'[new Date(`${next.date}T00:00:00Z`).getUTCDay()]
+  const days = [...from.text.matchAll(/([월화수목금토일])(?:요일|욜)/g)].map((m) => m[1])
+  const sameDay = days.length > 0 ? days.every((d) => d === week) : /내일|모레|글피|\d\s*일(?!\s*(?:치|분|간|정도))|\d\s*\/\s*\d/.test(from.text) && dateOfTalk(from.text, from.day) === next.date
+  const [own] = clocksIn(timeOf(next))
+  const clocks = clocksIn(from.text)
+  return sameDay && own !== undefined && (clocks.length > 0 ? clocks.every((c) => c === own) : /같은\s*시간/.test(from.text))
+}
+
 function apptOf(lines: readonly KakaoLine[], side: (w: string) => Side, today: string, fresh: readonly boolean[]): ApptRead {
   /** 서류 · 자료 날짜('금요일까지 보내드릴게요')는 만날 날이 아니다 */
   const unsettled = lines.some((l, i) => fresh[i] && !l.file && side(l.who) !== '다른 분' && sentences(l.text).some((s) => MEETY.test(s) && DAY_TALK.test(s) && !/까지/.test(s)))
@@ -530,7 +552,7 @@ function apptOf(lines: readonly KakaoLine[], side: (w: string) => Side, today: s
       } else if (!(NO.test(s) && !MEETY.test(s))) {
         next = reader(s)
         // 정하자는 말에 답이 없거나 다른 말뿐이면 꺼 둔 채
-        if (next) sure = level(next) === 'yes'
+        if (next) sure = level(next) === 'yes' || tookUp(lines, i, next, side, s)
       }
       if (!next || next.date < today) continue
       // 정한 날 · 때를 다시 말한 것('네 화요일에 봬요 · 5일 2시에 뵐게요')은 그대로라는 말이다 — 시각 · 방문을 잃지 않게
@@ -581,9 +603,11 @@ const NOT_ASKED = /보내\s*드|드렸|드리겠|드릴\s*(?:게|께)|받았|잘
 const TO_READ = /보시고|보신|봤|보고\s*(?:연락|말씀|회신)|검토|수정본|초안|회신/
 /** 풀이말 없이 이름만 적은 줄('- 사업자등록증 · 재무제표 3년치') */
 const LISTED = /(?:습니다|니다|세요|(?<!이)[아어해려네군겠]요|게요|까요|나요|시고|봤|했)/
+/** 앞의 인사를 뗀 말 — '네 감사합니다 재무제표 보내주세요' → '재무제표 보내주세요' */
+const bare = (s: string): string => s.replace(/^(?:(?:네+|넵+|넹|예|아|감사합니다|고맙습니다|알겠습니다|좋습니다|확인했습니다|대표님|사장님)[\s,.!~]+)+(?=\S{2})/, '')
 /** 내 말에서 부탁한 서류 — 부탁한 문장에 든 것 + 같은 말에 이름만 줄줄이 적은 것 */
 function askedIn(text: string): string[] {
-  const all = docClauses(text)
+  const all = docClauses(text).map(bare)
   if (!all.some((s) => ASKED.test(s) && !NOT_ASKED.test(s) && !TO_READ.test(s) && !GOT.test(s))) return []
   return [...new Set(all.filter((s) => !TO_READ.test(s) && !NOT_ASKED.test(s) && !NO_NEED.test(s) && !GOT.test(s) && (ASKED.test(s) || !LISTED.test(s))).flatMap((s) => docNamesIn(s)))]
 }
@@ -610,6 +634,8 @@ function docsOf(lines: readonly KakaoLine[], side: (w: string) => Side, fresh: r
   const out = new Map<string, PromisedDoc>()
   /** 내가 마지막으로 부탁한 서류 · 어느 줄에서 */
   let asked: { at: number; names: string[] } | null = null
+  /** '필요 서류는 아래와 같습니다' — 그 뒤 한 줄씩 보낸 이름은 부탁한 서류다 */
+  let listing = -1
   /** 무엇인지 모르지만 보냈다 · 받았다 — 기다리던 서류를 끈 채 묻는다('맞으면 켜 주세요') */
   const blur = () => {
     for (const [name, d] of out) out.set(name, { ...d, sure: false })
@@ -627,23 +653,29 @@ function docsOf(lines: readonly KakaoLine[], side: (w: string) => Side, fresh: r
       if (GOT.test(l.text)) {
         const got = docClauses(l.text).filter((s) => GOT.test(s)).flatMap((s) => docNamesIn(s))
         for (const name of got) out.delete(name)
-        if (!got.length) blur()
+        // 바로 앞에 이름이 있는 서류 파일이 왔으면 그 파일을 받았다는 말이다 — 아직 안 온 다른 서류까지 흐리지 않는다
+        const came = lines.slice(Math.max(0, i - 3), i).some((x) => x.file && x.file !== '사진' && side(x.who) === '고객' && docNamesIn(x.file.replace(/[_\-.]+/g, ' ')).length > 0)
+        if (!got.length && !came && !/입금/.test(l.text)) blur()
       }
       if (NO_NEED.test(l.text) || docClauses(l.text).some((s) => NO_NEED.test(s))) {
         const off = docClauses(l.text).filter((s) => NO_NEED.test(s)).flatMap((s) => docNamesIn(s))
         for (const name of off) out.delete(name)
         if (!off.length && /안\s*(?:주|보내)|찾았/.test(l.text)) blur()
       }
-      const names = askedIn(l.text)
+      if (/서류|자료|아래/.test(l.text) && (ASKED.test(l.text) || /안내|같습니다|목록|리스트/.test(l.text)) && !/보내\s*드|드렸|드린|저희가|첨부/.test(l.text)) listing = i
+      const item = listing >= 0 && i - listing <= 10 && /^\s*(?:\d{1,2}\s*[.)]|[-·•▪*])\s*/.test(l.text) && !LISTED.test(l.text)
+      const names = item ? docNamesIn(l.text) : askedIn(l.text)
       if (!names.length) {
         const have = sentences(l.text).filter((s) => HAVE_ASK.test(s)).flatMap((s) => docNamesIn(s))
         if (have.length) asked = { at: i, names: have }
         return
       }
-      asked = { at: i, names }
+      asked = { at: i, names: item && asked && i - (asked as { at: number }).at <= 2 ? [...(asked as { names: string[] }).names, ...names] : names }
       if (fresh[i]) for (const name of names) if (!out.has(name)) out.set(name, { name, due: '', sure: true, asked: true })
       return
     }
+    // '필요한 서류가 뭐예요?' — 그 뒤 내가 적어 준 목록이 부탁한 서류다
+    if (/서류|자료/.test(l.text) && /뭐|무엇|뭘|어떤|알려/.test(l.text)) listing = i
     // 이미 보냈다는 서류는 받을 것이 아니다
     if (SENT_ALREADY.test(l.text)) {
       const sent = docClauses(l.text).filter((s) => SENT_ALREADY.test(s)).flatMap((s) => docNamesIn(s))
@@ -665,7 +697,11 @@ function docsOf(lines: readonly KakaoLine[], side: (w: string) => Side, fresh: r
       if (!GIVING.test(heard) || /\?\s*$/.test(s)) continue
       const said = readPromised(heard, l.day)
       if (said.length) {
-        if (fresh[i]) for (const d of said) out.set(d.name, d)
+        // 부탁한 서류를 준다는 말이 또렷하지 않아도 부탁한 것은 그대로 받을 서류다
+        if (fresh[i]) for (const d of said) {
+          const was = out.get(d.name)
+          out.set(d.name, was?.sure && !d.sure ? { ...was, due: d.due || was.due } : d)
+        }
         continue
       }
       // '네 내일 보내드릴게요' — 바로 앞에 부탁한 서류(열 마디 안)
@@ -717,7 +753,9 @@ function dutiesOf(lines: readonly KakaoLine[], side: (w: string) => Side, today:
   const out: { text: string; date: string }[] = []
   lines.forEach((l, i) => {
     if (side(l.who) !== '나' || l.file || !fresh[i]) return
-    for (const s of sentences(l.text)) {
+    for (const raw of sentences(l.text)) {
+      // '네 감사합니다 견적서는 내일까지 보내드리겠습니다' — 앞의 인사를 떼고 본다
+      const s = bare(raw)
       if (ONLY_IF.test(s)) continue
       const own = GIVE_THING.exec(s)?.[1] ?? ''
       const want0 = (re: RegExp) => lines.slice(Math.max(0, i - 3), i).filter((x) => side(x.who) === '고객' && !x.file).flatMap((x) => sentences(x.text)).map((x) => re.exec(x)?.[1]?.trim() ?? '').filter(Boolean).at(-1) ?? ''
@@ -729,6 +767,7 @@ function dutiesOf(lines: readonly KakaoLine[], side: (w: string) => Side, today:
         if (want) text = `${want.replace(/^(?:네|그럼|그리고|혹시|저희|제|대표님|그런데|근데)[,\s]+/, '')} ${text}`
       }
       // 무엇을 할지 없는 말('확인하겠습니다 · 보내드릴게요')은 앞말 없이는 할 일이 되지 않는다
+      if (/^(?:다시\s*)?(?:확인|검토|알아)\s*(?:하고|해서|해\s*보고|보고|한\s*(?:뒤|후)|후|뒤)(?:에)?\s*(?:다시\s*)?(?:연락|전화|확인|알려\s*드리|말씀)\S*기$/.test(text)) continue
       if (text.replace(/\s/g, '').length < 5 || text.length > 40 || ONLY_IF.test(text)) continue
       // 그 뒤에 보냈으면 한 일이다
       const after = lines.slice(i + 1).filter((x) => side(x.who) === '나')
