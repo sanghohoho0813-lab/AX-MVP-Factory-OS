@@ -208,7 +208,8 @@ await ctx.close()
 
 // ---------------------------------------------------------------- D-658 새 상담 신청 첫 인사 · D-660 업체 머리 '지금 할 것'
 {
-  const lead = base('c_lead', '홍길동', { contactName: '홍길동', representativeName: '', nextAction: '상담 신청 — 연락드리기', nextActionDueDate: '2026-11-24', status: 'waiting' })
+  // D-1018 다른 업체들과 번호가 같으면 '같은 분의 기록' 줄이 뜬다 — 이 분은 제 번호로
+  const lead = base('c_lead', '홍길동', { contactName: '홍길동', contactPhone: '010-9999-1111', representativeName: '', nextAction: '상담 신청 — 연락드리기', nextActionDueDate: '2026-11-24', status: 'waiting' })
   const { ctx: c4, page: p4 } = await open({ width: 1440, height: 900 }, [CLIENTS[0], CLIENTS[2], lead])
   const chip = p4.getByTestId('today-notices-open')
   await chip.waitFor({ timeout: 10_000 })
@@ -244,7 +245,7 @@ await ctx.close()
     helloText,
   )
   const call = first.getByTestId('call-button')
-  check('N1b D-671 줄마다 전화 단추 — 글 대신 바로 통화(tel: 번호 · 44px) · 문구 · 수수료가 주소에 실리지 않음', (await call.getAttribute('href')) === 'tel:01011112222' && ((await call.boundingBox())?.height ?? 0) >= 44 && (await sheet4.getByTestId('call-button').count()) === 3, await call.getAttribute('href'))
+  check('N1b D-671 줄마다 전화 단추 — 글 대신 바로 통화(tel: 번호 · 44px) · 문구 · 수수료가 주소에 실리지 않음', (await call.getAttribute('href')) === 'tel:01099991111' && ((await call.boundingBox())?.height ?? 0) >= 44 && (await sheet4.getByTestId('call-button').count()) === 3, await call.getAttribute('href'))
   if (SHOTS) await p4.screenshot({ path: join(SHOTS, 'outbound-hello-pc.png') })
   await first.getByTestId('notice-sent').click()
   await p4.waitForTimeout(700)

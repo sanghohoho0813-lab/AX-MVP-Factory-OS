@@ -112,7 +112,9 @@ export function BulkClientPasteSheet({
     [auto, override, width, units, tableUnit],
   )
   const read = useMemo(() => rowsFromTable(cells, guess, today), [cells, guess, today])
-  const plan = useMemo(() => planBulk(read.rows, records, today, { asNew }), [read, records, today, asNew])
+  // 방금 넣은 곳은 목록을 다시 읽기 전에도 '이미 있음' 으로 — 멈춘 뒤 단추 숫자가 잠깐 예전 그대로 보이지 않게
+  const known = useMemo(() => [...records, ...(done?.added ?? []).filter((a) => !records.some((r) => r.id === a.id))], [records, done])
+  const plan = useMemo(() => planBulk(read.rows, known, today, { asNew }), [read, known, today, asNew])
   const fillsOf = new Map(plan.fills.map((f) => [f.row.line, f.filled]))
   const skips = [
     ...plan.dupes.map((d) => {

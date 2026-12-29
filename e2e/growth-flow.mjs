@@ -426,8 +426,14 @@ try {
       const fwd = { ...headers }
       delete fwd['host']
       if (!whoOf(fwd['authorization'])) delete fwd['authorization']
-      const res = await r.fetch({ url: `http://127.0.0.1:${PGRST_PORT}${p.slice('/rest/v1'.length)}${url.search}`, headers: fwd })
-      return r.fulfill({ status: res.status(), headers: { ...res.headers(), 'access-control-allow-origin': '*' }, body: await res.text() })
+      // 화면이 이미 넘어간(새로 고친) 요청이면 답을 줄 곳이 없다 — 시험 장치가 죽지 않게 그 요청만 버린다
+      try {
+        const res = await r.fetch({ url: `http://127.0.0.1:${PGRST_PORT}${p.slice('/rest/v1'.length)}${url.search}`, headers: fwd })
+        return await r.fulfill({ status: res.status(), headers: { ...res.headers(), 'access-control-allow-origin': '*' }, body: await res.text() })
+      } catch (cause) {
+        if (/disposed|has been closed|already handled/i.test(String(cause?.message))) return undefined
+        throw cause
+      }
     }
     return r.fulfill(jr([]))
   }
