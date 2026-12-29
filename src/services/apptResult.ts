@@ -84,10 +84,10 @@ export function apptStageOf(record: ClientOpsRecord, text: string): ApptStage | 
 /* 들은 말에서 읽는 것                                                      */
 /* ------------------------------------------------------------------ */
 
-/** 들은 말에서 읽은 업체 사정 · 숫자(이미 적힌 같은 값은 빼고) · 다음 약속(오늘 뒤 · 반년 안만 — 다녀온 날 이야기를 다음 약속으로 읽지 않게) */
-export function apptHeard(memo: string, record: ClientOpsRecord, today: string): TalkFound {
+/** 들은 말에서 읽은 업체 사정 · 숫자(이미 적힌 같은 값은 빼고) · 다음 약속(오늘 뒤 · 반년 안만 — 다녀온 날 이야기를 다음 약속으로 읽지 않게). met: 만난 날 */
+export function apptHeard(memo: string, record: ClientOpsRecord, today: string, met = today): TalkFound {
   const found = talkFound(memo, { ...record, nextAction: '', nextActionDueDate: '' }, today)
-  const next = talkNext(memo, today)
+  const next = talkNext(memo, today, met)
   const near = next && next.date > today && next.date <= addDays(today, 183) ? next : null
   const at = near ? splitNextTime(near.text) : null
   return { answers: found.answers, numbers: found.numbers, next: near && at ? { ...near, text: joinNextTime(at.base, tidyTime(at.time)) } : null }
@@ -175,7 +175,7 @@ export function withApptResult(record: ClientOpsRecord, input: ApptInput, ctx: {
   const noted = !!stage && (stage.sure || moving)
   let rec = cleared
   if (memo) {
-    const f = apptHeard(memo, cleared, ctx.today)
+    const f = apptHeard(memo, cleared, ctx.today, met)
     rec = applyTalk(rec, { answers: input.heard ? f.answers : [], numbers: numbersToWrite(f, { heard: input.heard, replace: !!input.replace }), next: null }, ctx.at)
   }
   if (noted && stage) {
@@ -191,8 +191,8 @@ export function withApptResult(record: ClientOpsRecord, input: ApptInput, ctx: {
     if (first && rec.sales && met !== ctx.today) rec = { ...rec, sales: { ...rec.sales, meetings: [{ ...first, at: `${met}T03:00:00.000Z` }, ...rest] } }
   } else rec = withActivity(rec, 'appt', `약속 · ${apptMd(met)} ${name} — 했어요`, null, ctx.at)
   if (moving && stage) rec = withSalesStage(rec, stage.to, ctx.at)
-  const docs = input.docs && memo ? newPromisedDocs(memo, record, met) : []
-  if (input.docs && memo) rec = withDatedPromises(rec, datedPromises(memo, record, met), ctx.at)
+  const docs = input.docs && memo ? newPromisedDocs(memo, record, met, ctx.today) : []
+  if (input.docs && memo) rec = withDatedPromises(rec, datedPromises(memo, record, met, ctx.today), ctx.at)
   rec = withPromisedDocs(rec, docs, { id: generateId(), from: name, met, at: ctx.at })
   rec = withNext(rec)
   return {

@@ -98,7 +98,9 @@ export function ApptResultSheet({
     if (o !== 'done') settleMic()
     setOutcome(o)
   }
-  const heard = useMemo(() => (outcome === 'done' ? apptHeard(said, record, today) : { answers: [], numbers: [], next: null }), [outcome, said, record, today])
+  /** 만난 날 — '다음 주 화요일' 은 그날부터 센다(약속도 서류도 같은 날로) */
+  const met = doneOn && doneOn <= today ? doneOn : today
+  const heard = useMemo(() => (outcome === 'done' ? apptHeard(said, record, today, met) : { answers: [], numbers: [], next: null }), [outcome, said, record, today, met])
   const words = heardWords(heard)
   /** 서류에서 읽은 값 · 확인한 값과 다른 숫자(직원 수 12명 → 32명) — 사람이 켤 때만 바꾼다 */
   const replaces = replaceWords(heard)
@@ -106,12 +108,9 @@ export function ApptResultSheet({
   const replaceOn = replaces.length > 0 && replaceSet === replaces.join('|')
   const setReplaceOn = (on: boolean) => setReplaceSet(on ? replaces.join('|') : '')
   /** 보내 주시기로 한 서류 — '요청한 서류' 에 같이 적어 두면 3일째 다시 부탁할 때 · 받았는지 볼 때 빠지지 않는다 */
-  const readDocs = (memo: string) => {
-    const met = doneOn && doneOn <= today ? doneOn : today
-    return [...newPromisedDocs(memo, record, met), ...datedPromises(memo, record, met)]
-  }
+  const readDocs = (memo: string) => [...newPromisedDocs(memo, record, met, today), ...datedPromises(memo, record, met, today)]
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const docs = useMemo(() => (outcome === 'done' ? readDocs(said) : []), [outcome, said, record, today, doneOn])
+  const docs = useMemo(() => (outcome === 'done' ? readDocs(said) : []), [outcome, said, record, today, met])
   const docsSure = docs.every((d) => d.sure)
   // 켜고 끈 것은 그때 보인 서류에만 — 말이 이어져 다른 서류가 읽히면 처음 값으로
   const docsOf = docs.map((d) => d.name + d.due).join('|')
@@ -135,7 +134,7 @@ export function ApptResultSheet({
   const save = async (text: string) => {
     if (!outcome || blocked) return
     // 듣던 마지막 말이 방금 굳었으면 그 말에서 다시 읽는다(사람이 고친 다음 약속은 그대로)
-    const last = outcome === 'done' && !nextSet ? apptHeard(text, record, today).next : null
+    const last = outcome === 'done' && !nextSet ? apptHeard(text, record, today, met).next : null
     setBusy(true)
     try {
       const ok = await onSave({

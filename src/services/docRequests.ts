@@ -441,7 +441,8 @@ export async function recordRequestSent(opts: {
   const lines = opts.dedupe ? requestLinesOf(opts.text) : []
   const asked = awaitedNames(first, lines.map((l) => l.label))
   if (asked.length) {
-    const resend = (rec: ClientOpsRecord) => requestsWaiting(rec, asked).reduce((r, q) => withRequestResentLogged(r, q.id, opts.today, opts.nowIso), rec)
+    // 오늘 이미 다시 부탁했다고 적은 요청은 그대로 — 뒤 저장이 안 돼 다시 눌러도 '서류 다시 부탁함' 이 두 줄이 되지 않게
+    const resend = (rec: ClientOpsRecord) => requestsWaiting(rec, asked).reduce((r, q) => (q.resentAt === opts.today ? r : withRequestResentLogged(r, q.id, opts.today, opts.nowIso)), rec)
     const fresh = lines.filter((l) => !asked.includes(l.label))
     if (!(await opts.commit(resend(first)))) return false
     if (!fresh.length) return '서류함 ‘요청한 서류’ 에 다시 보낸 날로 적었어요'

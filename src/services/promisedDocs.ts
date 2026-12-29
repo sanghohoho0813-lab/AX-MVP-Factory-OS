@@ -8,8 +8,9 @@
  *  - 아는 낱말로만 이루어진 말이 아니면 `sure: false` — 창은 체크를 끈 채 보여 준다(잘못 읽은 서류를 고객에게 다시 부탁하지 않게 · 사람이 켜야 적힌다)
  * 규칙으로 읽는다(AI 아님).
  */
-import type { ClientOpsRecord } from '../types/clientOps'
-import { awaitedNames, hasDocNamed, newDocRequest, requestsWaiting, withDocRequest, withRequestDue } from './docRequests'
+import type { ClientOpsRecord, DocRequestItem } from '../types/clientOps'
+import { awaitedNames, hasDocNamed, itemView, newDocRequest, requestsWaiting, withDocRequest, withRequestDue } from './docRequests'
+import { generateId } from '../storage/localStore'
 import { dateOfTalk } from './homeAsk/homeTalk'
 import { withActivity } from './clientOpsActivity'
 
@@ -74,7 +75,16 @@ const WHEN =
 /**
  * 때 말 → 기다리기 시작할 날. 주 · 달만 말했으면 그 주 금요일 · 그 달 말일(말한 때가 지난 뒤부터 기다린다) · 석 달 밖 · 모르는 꼴은 ''.
  */
-function dueOf(when: string, met: string): string {
+function dueOf(when: string, met: string, today = met): string {
+  // D-1016 만난 날부터 센다 · 그렇게 센 날이 이미 지났으면(1/8 미팅을 1/13 에 '다음 주 화요일까지') 적는 오늘부터 — 다음 약속 읽기와 같은 규칙
+  if (today > met && !/\d\s*월|\d\s*\/|(?<!\d)\d{1,2}일(?!\s*(?:뒤|후|안|이내))/.test(when)) {
+    const byMet = dueFrom(when, met)
+    return byMet > today ? byMet : dueFrom(when, today)
+  }
+  return dueFrom(when, met)
+}
+
+function dueFrom(when: string, met: string): string {
   if (!when || !/^\d{4}-\d{2}-\d{2}$/.test(met)) return ''
   const [y, m0, d0] = [Number(met.slice(0, 4)), Number(met.slice(5, 7)) - 1, Number(met.slice(8, 10))]
   let d = ''
@@ -114,7 +124,7 @@ const known = (rest: string): boolean => rest.replace(KNOWN, ' ').replace(/[\s·
 /** 약속한 말 바로 뒤 — '보내 주기로 한 거 취소 · 보내 주실 거냐고 물어봤어' */
 const CALLED_OFF = /^[가-힣]{0,3}\s*(?:한\s*)?(?:거|것|건)?\s*(?:은|는)?\s*(?:취소|없던|말았|무산)|^[가-힣]{0,2}냐|^\s*(?:했다가|했는데\s*(?:안|못))/
 
-export function readPromised(memo: string, met = ''): PromisedDoc[] {
+export function readPromised(memo: string, met = '', today = met): PromisedDoc[] {
   const t = String(memo ?? '')
     .replace(/[ \t]+/g, ' ')
     // '국세 · 지방세 납세증명서' — 둘 다
@@ -154,7 +164,7 @@ export function readPromised(memo: string, met = ''): PromisedDoc[] {
       if (out.some((x) => x.name === f.name)) return
       // 서류마다 자기 뒤에 붙은 때 말이 먼저('재무제표는 다음 주에, 주주명부는 다음 달에') · 없으면 그 마디의 마지막 때 말
       const own = whens.find((w) => w.at >= f.end && w.at < (found[i + 1]?.at ?? Infinity)) ?? whens.at(-1)
-      const due = dueOf(own?.text ?? '', met)
+      const due = dueOf(own?.text ?? '', met, today)
       // 때를 말했는데 읽지 못했으면(석 달 밖 · 지난 날) 확실하지 않다
       out.push({ name: f.name, due, sure: sure && (!own || !met || !!due || /^오늘/.test(own.text)) })
     })
@@ -167,30 +177,51 @@ export const promisedDocs = (memo: string): string[] => readPromised(memo).map((
 /** 받아 둔 것이 있어도 새로 받기로 한 말 — '재무제표 새로 뽑아 준대' */
 const RENEW = /새로|다시|최신|수정|바뀐|올해\s*(?:것|거|꺼)|작년\s*(?:것|거|꺼)|\d{2,4}\s*년/
 /** 새로 적을 것만 — 이미 부탁해 두고 기다리는 서류 · 서류함에 쓸 수 있는 것이 있는 서류는 뺀다 */
-export function newPromisedDocs(memo: string, record: ClientOpsRecord, met: string): PromisedDoc[] {
-  const docs = readPromised(memo, met)
+export function newPromisedDocs(memo: string, record: ClientOpsRecord, met: string, today = met): PromisedDoc[] {
+  const docs = readPromised(memo, met, today)
   const asked = awaitedNames(record, docs.map((d) => d.name))
   const held = (name: string) => !RENEW.test(memo) && hasDocNamed(record, name, met)
   return docs.filter((d) => !asked.includes(d.name) && !held(d.name))
 }
 
 /** D-1016 이미 부탁해 둔 서류 가운데 언제까지 주시겠다고 새로 말한 것 — 그 요청의 '주시기로 한 날' 을 고친다(안 고치면 약속한 날 전에 독촉한다) */
-export function datedPromises(memo: string, record: ClientOpsRecord, met: string): PromisedDoc[] {
-  const docs = readPromised(memo, met).filter((d) => d.due)
+export function datedPromises(memo: string, record: ClientOpsRecord, met: string, today = met): PromisedDoc[] {
+  const docs = readPromised(memo, met, today).filter((d) => d.due)
   const asked = awaitedNames(record, docs.map((d) => d.name))
   return docs.filter((d) => asked.includes(d.name) && requestsWaiting(record, [d.name]).some((r) => r.dueOn !== d.due || !!r.resentAt))
 }
 
-/** 부탁해 둔 요청에 새로 말한 날 — 한 요청의 여러 서류를 다른 날로 말했으면 늦은 날 */
-export function withDatedPromises(record: ClientOpsRecord, docs: readonly PromisedDoc[], at: string): ClientOpsRecord {
+/**
+ * 부탁해 둔 요청에 새로 말한 날. 한 요청의 서류를 모두 같은 날로 말했으면 그 요청의 날로 ·
+ * 일부만 말했거나 날이 다르면 **줄을 나눈다** — '정관은 2월 말에' 한마디로 같이 부탁한 재무제표 · 주주명부까지 2월 말로 미뤄지지 않게.
+ */
+export function withDatedPromises(record: ClientOpsRecord, docs: readonly PromisedDoc[], at: string, newId: () => string = generateId): ClientOpsRecord {
   let next = record
   const names: string[] = []
   for (const r of requestsWaiting(record, docs.map((d) => d.name))) {
-    const mine = docs.filter((d) => awaitedNames({ ...record, docRequests: [r] }, [d.name]).length > 0)
-    const due = mine.map((d) => d.due).sort().at(-1)
-    if (!due) continue
-    next = withRequestDue(next, r.id, due)
-    names.push(...mine.map((d) => `${d.name}(${Number(d.due.slice(5, 7))}/${Number(d.due.slice(8))}까지)`))
+    const dueOfItem = (item: DocRequestItem) => docs.find((d) => awaitedNames({ ...record, docRequests: [{ ...r, items: [item] }] }, [d.name]).length > 0)?.due ?? ''
+    const waiting = r.items.filter((it) => !itemView(record, r, it).got)
+    const byDue = new Map<string, DocRequestItem[]>()
+    for (const it of waiting) byDue.set(dueOfItem(it), [...(byDue.get(dueOfItem(it)) ?? []), it])
+    const dues = [...byDue.keys()].filter(Boolean).sort()
+    if (!dues.length) continue
+    // 남는 줄(날을 말하지 않은 서류) — 없으면 가장 이른 날의 줄이 처음 요청을 이어받는다
+    const stay = byDue.has('') ? '' : dues[0]
+    if (stay) next = withRequestDue(next, r.id, stay)
+    const moved = dues.filter((d) => d !== stay)
+    if (moved.length) {
+      const gone = new Set(moved.flatMap((d) => byDue.get(d) ?? []))
+      const { todoId: _todo, resentAt: _again, ...base } = r
+      void _todo
+      void _again
+      next = {
+        ...next,
+        docRequests: (next.docRequests ?? []).flatMap((x) =>
+          x.id !== r.id ? [x] : [{ ...x, items: x.items.filter((it) => !gone.has(it)) }, ...moved.map((d) => ({ ...base, id: newId(), items: byDue.get(d) ?? [], dueOn: d }))],
+        ),
+      }
+    }
+    names.push(...docs.filter((d) => d.due && waiting.some((it) => dueOfItem(it) === d.due && awaitedNames({ ...record, docRequests: [{ ...r, items: [it] }] }, [d.name]).length > 0)).map((d) => `${d.name}(${Number(d.due.slice(5, 7))}/${Number(d.due.slice(8))}까지)`))
   }
   return names.length ? withActivity(next, 'notice', `부탁한 서류 — 주시기로 한 날 ${[...new Set(names)].slice(0, 3).join(' · ')}`, null, at) : record
 }

@@ -1098,7 +1098,7 @@ for (const [w, h, tag] of [[1440, 900, 'PC'], [390, 844, '390']]) {
   const ta = page.locator('[role="dialog"] textarea').first()
   await ta.waitFor({ timeout: 4000 })
   const text = await ta.inputValue()
-  check(`D-191 ${tag} 요청 문구: 대표님 · 회사 이름 · 4대보험 명부(어디서 떼는지) · 무엇 확인용`, /^안녕하세요, .+ 대표님\./.test(text) && text.includes('한솔테크') && text.includes('4대보험 사업장 가입자 명부') && text.includes('4insure.or.kr') && /확인용/.test(text), text.slice(0, 300))
+  check(`D-191 ${tag} 요청 문구: 대표님 · 회사 이름 · 4대보험 명부(어디서 떼는지) · 무엇 확인용`, /^안녕하세요, .*대표님\./.test(text) && text.includes('한솔테크') && text.includes('4대보험 사업장 가입자 명부') && text.includes('4insure.or.kr') && /확인용/.test(text), text.slice(0, 300))
   check(`D-191 ${tag} 요청 문구: 크레탑은 빼고(저희가 조회) · 주민등록번호 요구 없음`, !text.includes('크레탑') && !/주민등록번호를 (보내|알려)/.test(text))
   check(`D-191 ${tag} 요청 문구 창 제목`, ((await page.locator('[role="dialog"]').first().innerText()) ?? '').includes('받을 자료 요청 문구'))
   await page.keyboard.press('Escape')

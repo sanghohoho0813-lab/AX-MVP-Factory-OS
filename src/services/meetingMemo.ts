@@ -15,6 +15,7 @@ import type { TranscriptAnalysis } from './salesEngine'
 import { APPT_DONE_KEY, apptDue, minutesNow } from './apptDue'
 import { closesByMeeting } from './apptKind'
 import { apptHeard, heardWords, numbersToWrite, replaceWords } from './apptResult'
+import { splitNextTime } from './clientOpsNextAction'
 import { isFirstCall } from './leftWords'
 import { editClient } from './clientOpsService'
 import { applyTalk, type TalkFound } from './homeAsk/talkApply'
@@ -69,15 +70,17 @@ export function metDay(record: ClientOpsRecord, roundNo: number, today: string):
 
 export function readMeeting(text: string, record: ClientOpsRecord, roundNo: number, today: string, nowMin = minutesNow(new Date()), met = today): MeetingRead {
   const analysis = analyzeTranscript(text)
-  const promised = newPromisedDocs(text, record, met)
+  const promised = newPromisedDocs(text, record, met, today)
   const received = requestedDocsStatus(record, analysis.nextDocs)
     .filter((d) => d.received || hasDocNamed(record, d.name, today))
     .map((d) => d.name)
   const rest = analysis.nextDocs.filter((d) => !received.includes(d.trim()) && !promised.some((p) => sameDoc(p.name, d)))
   const asked = awaitedNames(record, [...new Set([...promisedDocs(text), ...rest])])
-  const f = apptHeard(text, record, today)
+  const f = apptHeard(text, record, today, met)
   const kept = keptNext(record, roundNo, today, nowMin)
-  const said = f.next ? { text: f.next.text, date: f.next.date } : null
+  const heardNext = f.next ? { text: f.next.text, date: f.next.date } : null
+  // '2차 미팅은 27일 그대로 하기로' — 잡아 둔 것과 같은 날 · 같은 약속이면 잡아 둔 글(시각까지)을 그대로 둔다
+  const said = heardNext && kept && heardNext.date === kept.date && !splitNextTime(heardNext.text).time && splitNextTime(kept.text).base.includes(heardNext.text) ? null : heardNext
   // 차수를 말한 미팅('2차 미팅은 수요일로')은 그 말이 먼저 · 차수 없이 들은 약속은 잡아 둔 것을 덮지 않고 곁에
   const saidFirst = !!said && (!kept || /\d\s*차/.test(said.text))
   return {
@@ -86,7 +89,7 @@ export function readMeeting(text: string, record: ClientOpsRecord, roundNo: numb
     asks: rest.filter((d) => !asked.includes(d)),
     had: received,
     asked,
-    dated: datedPromises(text, record, met),
+    dated: datedPromises(text, record, met, today),
     heard: { answers: f.answers, numbers: f.numbers },
     words: heardWords(f),
     replaces: replaceWords(f),

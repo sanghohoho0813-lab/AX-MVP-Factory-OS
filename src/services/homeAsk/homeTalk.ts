@@ -11,6 +11,7 @@
  *  - '~하면 · ~한다면 · ~할 경우 · 물음표' 는 사실이 아니라 가정 — 기록하자고 하지 않고, 그 가정으로 설계만 보여 준다.
  *  - 저장은 대표가 [기록] 을 누를 때만(최종 확인 한 번).
  */
+import { normalizeSpoken } from '../command/spoken'
 import type { QuestionKey } from '../scenarioAnswers'
 import { KR_PUBLIC_HOLIDAYS } from '../krHolidays'
 
@@ -214,19 +215,26 @@ const MONEY = /\d[\d,]*(?:\.\d+)?\s*억(?:\s*\d[\d,]*\s*천?\s*만)?|\d[\d,]*(?:
 const MONEY_TOPICS: readonly { key: TalkNumberKey; re: RegExp }[] = [
   { key: 'operatingProfit', re: /영업\s*이익/ },
   { key: 'netIncome', re: /당기\s*순\s*이익|순\s*이익/ },
-  { key: 'revenue', re: /(?:연\s*)?매출(?:액)?(?!\s*(?:총\s*이익|원가))/ },
+  { key: 'revenue', re: /(?:연\s*)?매출(?:액)?(?!\s*(?:총\s*이익|원가|채권|처|세금|계산서|할인|대금))/ },
   { key: 'totalLiabilities', re: /부채(?:\s*총액)?(?!\s*비율)/ },
-  { key: 'totalAssets', re: /자산(?:\s*총액)?/ },
+  { key: 'totalAssets', re: /자산(?:\s*총액)?(?!\s*(?:가|관리|운용))/ },
 ]
+/** D-1016 회사 전체 · 한 해 숫자가 아닌 말 — '월 매출 3억 · 온라인 매출 · 개인 자산 20억 · 유동자산'(판정이 쓰는 칸이라 잘못 적느니 안 적는다) */
+const PART_MONEY = /(?:(?<![가-힣\d])월|한\s*달|월\s*평균|매달|매월|하루|일\s*평균|주간|분기|반기|상반기|하반기|\d\s*월|온라인|오프라인|수출|해외|국내|내수|신규|개인|대표님?|사장님?|사모님|부동산|금융|유동|비유동|고정|유형|무형|재고|당좌|투자|담보|가업)\s*(?:의\s*)?$/
+const PER_PERIOD = /(?:^|\s)(?:월|한\s*달에?|매달|매월|하루에?|분기에?)\s*(?:에|평균|약|한)?\s*$/
+/** 예전 값이라는 말 — '20명 있었는데 · 20억이었는데'(뒤에 지금 값이 이어진다) */
+const WAS = /^\s*원?\s*(?:정도|쯤)?\s*(?:이?\s*있었|이었|였)/
+/** 이어지는 지금 값 — '지금은 12명 · 35억으로 늘었대' */
+const NOW_LEAD = /^(?:지금은?|현재는?|이제는?|올해는?|올해|요즘은?|최근에는?|작년에는?|거의|약|한|\s)*/
 const EXPECT = /예상|목표|전망|될\s*것|예정|정도\s*될|찍을|바라보/
 const STAFF = /(?:직원|근로자|인원|사원|상시\s*근로자|식구)\s*(?:이|은|는|수|수가|가)?\s*(?:총|모두|전부)?\s*(?:약)?\s*(?:\d{1,4}\s*명에서\s*)?(\d{1,4})\s*명/
 /** D-1016 우리 회사 숫자가 아닌 말 — '경쟁사는 직원 80명 · 거래처 매출이 100억'('거래처 3곳에서 매출 35억' 은 우리 매출이다) */
-const NOT_OURS = /(?:경쟁\s*(?:사|업체)|동종\s*(?:업계|업체)?|같은\s*업종|업계|거래처|납품처|협력사|친구|지인|아는\s*(?:대표님?|사장님?|업체|회사|분|곳)|옆\s*(?:회사|공장|집)|모회사|자회사|관계사|계열사)(?:들|네)?(?:은|는|이|가|의|도|한테는)?\s+(?:(?!\S*(?:에서|한테|으로|우리|저희)(?:\s|$))\S+\s+){0,2}(?:연\s*)?(?:매출|직원|인원|영업\s*이익|순\s*이익|자산|부채)/
+const NOT_OURS = /(?:경쟁\s*(?:사|업체)|동종\s*(?:업계|업체)?|같은\s*업종|업계|거래처|납품처|협력사|친구|지인|아는\s*(?:대표님?|사장님?|업체|회사|분|곳)|옆\s*(?:회사|공장|집)|모회사|자회사|관계사|계열사)(?:들|네)?(?:은|는|이|가|의|도|한테는)?\s+(?!소개|추천|통해|통한|덕분)(?:(?!\S*(?:에서|한테|으로|우리|저희)(?:\s|$))\S+\s+){0,2}(?:연\s*)?(?:매출|직원|인원|영업\s*이익|순\s*이익|자산|부채)/
 /** 숫자가 '얼마' 가 아니라 '얼마만큼' — '5억 늘었대 · 3억 줄었대'('35억으로 늘었대' 는 지금 숫자다) */
 const BY_AMOUNT = /^\s*원?\s*(?:정도|쯤|가량|이나|씩|이|은|을)?\s*(?:더\s*)?(?:늘|증가|줄|감소|떨어|올랐|올라|빠졌|빠져|깎)/
 /** 직원 일부 — '배우자 직원 1명 · 청년 직원 3명 · 직원 2명이 퇴사' 는 전체 직원 수가 아니다 */
-const PART_BEFORE = /(?:배우자|가족|신규|신입|청년|퇴사(?:한)?|여자|여성|남자|남성|장애인|외국인|계약직|정규직|기간제|사무직?|생산직?|현장직?|영업직?|연구직?|관리직?|고령|시니어|육아|휴직|파견|일용직?|단기|알바|추가|새|새로운|모자란|부족한|나간|그만둔)\s*$/
-const PART_AFTER = /^\s*(?:씩|이나)?\s*(?:더|추가|퇴사|휴직|입사|등재|나갔|나간|나가|그만|들어|육아|출산|결근|쉬고|쉰|충원|늘|줄|모자라|부족|필요|교육|만\s)|^(?:이|은|을|가|도|만)\s+(?!다\s|모두|전부|전원|같이|맞|일하|일해|일한|근무|있|재직|넘|정도|된|되|돼|안\s*되|4대|상시)/
+const PART_BEFORE = /(?:본사|공장|지점|지사|매장|사무실|현장|물류\s*센터|센터|배우자|가족|신규|신입|청년|퇴사(?:한)?|여자|여성|남자|남성|장애인|외국인|계약직|정규직|기간제|사무직?|생산직?|현장직?|영업직?|연구직?|관리직?|고령|시니어|육아|휴직|파견|일용직?|단기|알바|추가|새|새로운|모자란|부족한|나간|그만둔)\s*$/
+const PART_AFTER = /^\s*(?:까지|만큼)|^\s*(?:씩|이나|이|은|을|가|도)?\s*(?:곧|이번에|이번\s*달에?|다음\s*달에?|지난\s*달에?|최근에?|조만간|올해|갑자기|한꺼번에|한\s*번에)?\s*(?:더|추가|퇴사|휴직|입사|등재|나갔|나간|나가|그만|들어|육아|출산|결근|쉬고|쉰|충원|늘|줄|모자라|부족|필요|교육)|^(?:이|은|을|가|도|만)\s+(?!다\s|모두|전부|전원|같이|맞|일하|일해|일한|근무|있|재직|넘|정도|된|되|돼|안\s*되|4대|상시)/
 
 function yearOf(clause: string, thisYear: number): string {
   if (/재작년/.test(clause)) return String(thisYear - 2)
@@ -247,8 +255,20 @@ export function talkNumbers(text: string, thisYear: number): TalkNumber[] {
     out.delete(n.key)
     out.set(n.key, n)
   }
-  for (const c of clausesOf(text)) {
+  /** 앞 마디에서 예전 값만 말한 것 — 바로 다음 마디의 '35억으로 늘었대 · 지금은 12명' 이 지금 값이다 */
+  let was: TalkNumberKey | null = null
+  // 말로 받아 적은 '직원 열두 명 · 매출 삼십오억' 도 숫자로(D-830 과 같은 읽기)
+  for (const c of clausesOf(text).map(normalizeSpoken)) {
+    const before0 = was
+    was = null
     if (IF.test(c) || NOT_OURS.test(c)) continue
+    if (before0) {
+      const lead = c.replace(NOW_LEAD, '')
+      const m = before0 === 'employeeCount' ? /^(\d{1,4})\s*명/.exec(lead) : new RegExp(`^(${MONEY.source})\\s*원?`).exec(lead)
+      const won = m && before0 !== 'employeeCount' ? wonOfTalk(m[1]) : null
+      if (m && before0 === 'employeeCount') put({ key: 'employeeCount', value: `${Number(m[1])}명`, display: `${Number(m[1])}명`, asOf: '', label: TALK_NUMBER_LABEL.employeeCount, phrase: c.slice(0, 60) })
+      else if (m && won && !BY_AMOUNT.test(lead.slice(m[0].length))) put({ key: before0, value: String(won), display: wonText(won), asOf: yearOf(c, thisYear), label: TALK_NUMBER_LABEL[before0], phrase: c.slice(0, 60) })
+    }
     let rest = c
     for (const t of MONEY_TOPICS) {
       const m = t.re.exec(rest)
@@ -258,7 +278,12 @@ export function talkNumbers(text: string, thisYear: number): TalkNumber[] {
       // 뒤에 없으면 바로 앞에 붙은 숫자만('35억 매출') — 앞 주제의 숫자를 가져오지 않게
       // '5억에서 8억으로 늘었대' 는 8억
       const a = MONEY.exec(after.replace(new RegExp(`(${MONEY.source})\\s*원?\\s*에서\\s*(?=\\d)`), (h) => ' '.repeat(h.length)))
-      if (a && BY_AMOUNT.test(rest.slice(m.index + m[0].length + a.index + a[0].length))) continue
+      const tail = a ? rest.slice(m.index + m[0].length + a.index + a[0].length) : ''
+      if (a && (BY_AMOUNT.test(tail) || PER_PERIOD.test(after.slice(0, a.index)))) continue
+      if (PART_MONEY.test(before)) {
+        rest = rest.slice(0, m.index) + ' '.repeat(m[0].length) + rest.slice(m.index + m[0].length)
+        continue
+      }
       const b = a ? null : new RegExp(`(${MONEY.source})\\s*(?:의|짜리)?\\s*$`).exec(before)
       const moneyText = a ? a[0] : b ? b[1] : ''
       // 한 마디에 '매출 35억에 영업이익 3억' 처럼 두 주제가 있으면 앞 주제가 쓴 부분은 지운다
@@ -266,12 +291,16 @@ export function talkNumbers(text: string, thisYear: number): TalkNumber[] {
       const won = moneyText ? wonOfTalk(moneyText) : null
       if (won === null || won <= 0) continue
       rest = rest.replace(moneyText, ' '.repeat(moneyText.length))
-      const key: TalkNumberKey = t.key === 'revenue' && EXPECT.test(c) ? 'expectedRevenue' : t.key
+      // '작년 매출 35억 올해 목표 50억' 의 목표는 뒤의 돈 이야기다
+      const near = a ? `${c.slice(0, m.index + m[0].length)}${after.slice(0, a.index)} ${tail.replace(/(?:올해|금년|내년)?\s*(?:매출\s*)?(?:예상|목표|전망)[가-힣]*\s*(?:이|은|는|을)?\s*\d.*$/, '')}` : c
+      const key: TalkNumberKey = t.key === 'revenue' && EXPECT.test(near) ? 'expectedRevenue' : t.key
+      if (WAS.test(tail)) was = key
       put({ key, value: String(won), display: wonText(won), asOf: key === 'expectedRevenue' ? String(thisYear) : yearOf(c, thisYear), label: TALK_NUMBER_LABEL[key], phrase: c.slice(0, 60) })
     }
     // '배우자 직원 1명 포함해서 직원 12명' — 일부를 말한 것은 건너뛰고 전체를
     const s = [...c.matchAll(new RegExp(STAFF.source, 'g'))].find((m) => !PART_BEFORE.test(c.slice(0, m.index)) && !PART_AFTER.test(c.slice(m.index + m[0].length)))
-    if (s && !HIRE.test(c.replace(STAFF, ' '))) {
+    if (s && WAS.test(c.slice(s.index + s[0].length))) was = 'employeeCount'
+    else if (s && !HIRE.test(c.replace(STAFF, ' '))) {
       const n = Number(s[1])
       if (n > 0 && n < 5000) put({ key: 'employeeCount', value: `${n}명`, display: `${n}명`, asOf: '', label: TALK_NUMBER_LABEL.employeeCount, phrase: c.slice(0, 60) })
     }
@@ -317,9 +346,12 @@ const realIso = (y: number, m: number, d: number): string => {
   return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d ? isoOf(t) : ''
 }
 
+const DAY_THEN_WEEKDAY = /((?<!주\s*)\d{1,2}\s*일|(?<![\d/])\d{1,2}\s*\/\s*\d{1,2})\s*(?:[(（]\s*[월화수목금토일](?:요일)?\s*[)）]|[월화수목금토일]요일)/g
+
 /** 마디의 날짜 말 → 날짜(오늘 기준 · 지난 날은 '') — 주는 월요일부터 */
 export function dateOfTalk(clause: string, today: string): string {
-  const c = clause
+  // D-1016 '1월 27일 수요일 · 27일(수)' — 날짜가 먼저다(예전에는 요일만 읽어 이번 주 수요일로 들어갔다)
+  const c = clause.replace(DAY_THEN_WEEKDAY, '$1 ')
   // D-898 해까지 말한 날짜('2028년 3월 2일') — 그 해 그날(전에는 해를 버려 올해 · 내년 그날로 읽었다). 지난 날은 다른 날짜 말처럼 읽지 않는다
   const full = /(?<!\d)((?:19|20)\d{2})\s*년\s*(\d{1,2})\s*월\s*(\d{1,2})\s*일/.exec(c)
   if (full) {
@@ -500,17 +532,47 @@ function looseDate(c: string, today: string, monday: string, dow: number): strin
  * D-1016 우리와의 약속이 아닌 말 — '화요일에 세무사 미팅 · 은행 방문은 수요일 · 거래처랑 통화'. '세무사님도 같이 뵙기로' 는 우리 약속이다.
  */
 const OUTSIDER = /(?:세무사|회계사|노무사|법무사|변호사|관세사|변리사|은행|거래처|직원|재단|기금|기보|신보|소진공|중진공|공단|진흥원|경쟁사|가족|병원|구청|시청|군청|세무서|관공서|보험사|건물주|투자사|투자자|바이어|협력사|납품처|원청)(?!\S*\s*(?:도\s*)?(?:같이|함께|모시고|동석))[가-힣]{0,6}(?:\s+(?!다음|담주|이번|내일|모레|\d|[월화수목금토일]요일)\S{1,6}){0,2}\s*(?:만나|만남|미팅|방문|상담|통화|전화|회의|보기로|뵙|약속|면담)[가-힣]*/g
-/** 앞으로의 일이라는 말 */
-const AHEAD = /다음|담주|다담주|내일|모레|글피|내년|기로|자고|자셔|재(?:요|$|\s)|달라|오라|라고|(?<![았었했갔왔])다고|예정|계획|잡(?!고\s*왔)|요청|정했|정해|정하|확정|(?:할|갈|올|볼|뵐|드릴|만날)\s*(?:거|게|예정|것)|(?:뒤|후)에/
-/** 이미 지난 일이라는 말 — '지난 화요일에 방문했어 · 화요일에 방문했고' 를 다가오는 화요일로 읽지 않게 */
+/** 앞으로의 일이라는 말 — 지난 말('방문했 · 통화했')이 있어도 이것이 있으면 약속이다 */
+const AHEAD = /다음\s*(?:주|달|번|에)|담주|다담주|내일|모레|글피|내년|기로|자고|자셔|재(?:요|$|\s)|달라|(?:오|가|하|보)시?라고|(?:한|온|간|된|본|운|할|올|갈|될)다고|예정|계획(?!서)|잡(?!고\s*왔)|요청(?!서)|정했|정해|정하|확정|(?:할|갈|올|볼|뵐|드릴|만날)\s*(?:거|게|예정|것)|(?:일|주|달)\s*(?:뒤|후)/
+/** 이미 지난 일이라는 말 — '어제 방문 · 며칠 전 통화' */
 const PAST_DAY = /지난|저번|어제|어저께|그제|그저께|작년|아까|며칠\s*전|얼마\s*전/
-const PAST_END = /(?:했|갔|왔|봤|뵀|뵈었|만났|나눴|드렸|받았|마쳤|끝났|끝냈|들렀)(?:어|습니다|음|다|지|는데|고|던|네|대|고요|거든)?/
+const PAST_END = /(?:했|갔|왔|봤|뵀|뵈었|만났|나눴|드렸|받았|마쳤|끝났|끝냈|들렀)(?:어|습니다|음|을|다|지|는데|고|던|네|대|고요|거든|더니)?|(?:미팅|방문|통화|상담)\s*(?:을|를)?\s*(?:잘\s*|다\s*)?(?:함|마침|끝남|완료|진행(?!\s*(?:예정|하|할|해)))/
+/** 약속을 잡았다는 말의 '했 · 드렸' — '뵙는 걸로 했어 · 방문 예약했음 · 일정 말씀드렸어' 는 지난 만남이 아니다 */
+const SET_UP = /(?:걸로|것으로|기로)\s*(?:말씀|얘기|이야기)?\s*(?:했|드렸)\S*|(?:일정|날짜|시간|약속|방문|미팅|통화|상담)(?:을|를|은|는|으로)?\s*(?:예약|확인|변경|말씀|확정|조율|안내|제안|부탁|신청|약속|요청)\s*(?:을\s*)?(?:완료|했|드렸|하셨|받았|주셨)\S*/g
 /** 그날은 안 된다는 말 */
-const CANT = /(?:어렵|어려|힘들|불가|바쁘|바빠|출장|휴무|휴가|연차)[가-힣]*|취소[가-힣]*|(?<![가-힣])안\s*(?:된|돼|되|됨|될)[가-힣]*|(?<![가-힣])못\s*(?:가|오|만나|뵙|뵈|하|해|된|돼|되|나오)[가-힣]*|시간이?\s*(?:안|없)[가-힣\s]{0,3}(?:서|고|대|다)|말고|빼고|[가-힣]+(?:셔서|라서|니까|느라|때문에)(?=\s.*(?:요일|\d\s*일|\d\s*\/\s*\d|내일|모레))|[가-힣]다가(?=\s.*(?:요일|\d|내일|모레))|(?<=요일|\d\s*일)(?:\s*(?:오전|오후)?\s*\d{1,2}\s*시)?\s*에서(?=\s.*(?:요일|\d|내일|모레)[^.]*로\s)/g
+const CANT = /(?:어렵|어려|힘들|불가|바쁘|바빠|출장|휴무|휴가|연차)[가-힣]*|취소[가-힣]*|(?<![가-힣])안\s*(?:된|돼|되|됨|될)[가-힣]*|(?<![가-힣])못\s*(?:가|오|만나|뵙|뵈|하|해|된|돼|되|나오)[가-힣]*|시간이?\s*(?:안|없)[가-힣\s]{0,3}(?:서|고|대|다)|말고|빼고/
 /** '안 되면 목요일' — 첫 번째로 고른 날은 앞쪽 */
 const CANT_IF = /(?:어려우|힘들|바쁘|안\s*되|못\s*하|못\s*오|못\s*가|취소되|취소하)[가-힣]*면|안\s*되면/
-const WEEK_WORD = /다다음\s*주|다음\s*주|담주/
 const MEET_WORD = /(?:\d\s*차\s*)?(?:만나|미팅|방문|찾아|통화|전화|보기로|뵙|약속|상담|들르)/
+/** 다른 만남을 가리키기만 하는 말 — '2차 미팅 전에 · 미팅 때 · 통화에서' 는 그 약속의 날을 말한 것이 아니다 */
+const MEET_REF = /(?:\d\s*차\s*)?(?:만나기|미팅|방문|통화|전화|상담|뵙기|보기|면담)\s*(?:하기\s*)?(?:전에|전까지|전날|때(?:는|까지)?(?![가-힣])|(?:후|뒤)(?:에)?(?![가-힣])|에서|하면서|하면(?![가-힣]))/g
+const CLOCK = '(?:(?:오전|오후|아침|저녁|낮)\\s*)?\\d{1,2}\\s*시(?!간)(?:\\s*(?:반|\\d{1,2}\\s*분))?'
+/** '1월 20일까지 · 금요일 3시까지 · 화요일 전에 · 월요일마다' — 만나는 날이 아니라 기한 · 되풀이('화요일 2시까지 오시기로' 는 약속) */
+const NOT_DAY = new RegExp(`^\\s*(?:${CLOCK}\\s*)?(?:까지|이전|전에|전까지|안으로|내로|마감|마다)(?!\\s*(?:오시|오기로|방문|가기로|뵙|찾아))`)
+/** 날의 까닭 — '25일이 급여일이라 · 월요일은 회의가 있어서' */
+const BECAUSE = /(?:이라서?|이어서|여서|때문에|있어서|셔서|니까|느라)\s/
+/** '목요일 미팅을 금요일로 변경' · '화요일에서 목요일로' */
+const MOVED_TO = new RegExp(`^\\s*(?:${CLOCK})?\\s*(?:으로|로)\\s*(?:다시\\s*)?(?:변경|바꾸|바꿨|바꿔|바뀌|바뀐|바뀜|옮|미루|미뤄|미뤘|당겨|당기|당겼|연기|조정|수정|하기로|하재|하자|했|잡)`)
+const MOVED_FROM = new RegExp(`^\\s*(?:${CLOCK})?\\s*에서\\s`)
+/** 마디의 날짜 말 하나하나 — 무엇의 날인지는 뒤에 붙은 말로 가른다 */
+const DAY_WORD = new RegExp(
+  [
+    '(?:19|20)\\d{2}\\s*년\\s*\\d{1,2}\\s*월\\s*\\d{1,2}\\s*일',
+    '(?:(?:내년|명년)\\s*)?(?<!\\d)\\d{1,2}\\s*월\\s*\\d{1,2}\\s*일',
+    '(?<![\\d/.])\\d{1,2}\\s*\\/\\s*\\d{1,2}(?![\\d/])',
+    '(?:다음|이번)\\s*달\\s*\\d{1,2}\\s*일|이달\\s*\\d{1,2}\\s*일',
+    '(?:(?:다다음\\s*주|다음\\s*주|이번\\s*주|담주)(?:에는|에|는|은)?\\s*)?[월화수목금토일]요일',
+    '내일\\s*모레|글피|모레|내일|오늘',
+    '\\d{1,2}\\s*(?:일|주)\\s*(?:뒤|후)',
+    LOOSE_DATE.source,
+    SOFT_DATE.source,
+  ].join('|'),
+  'g',
+)
+/** 날짜를 못 박지 않은 말 — '다음 주에 만나재 · 1월 중에' 는 날을 잡아야 하는 일이다(그 주 월요일 약속이 아니다) */
+const NO_EXACT_DAY = new RegExp(`^(?:${SOFT_DATE.source}|${MONTH_PART_SRC}|${MID_SRC}|다음\\s*주\\s*초|담주\\s*초|다음\\s*달\\s*(?:초|말)|월초|월말|(?:이번\\s*달|이달)\\s*말|연말)`)
+/** 날짜 · 시각을 뺀 나머지가 '…로 하재 · 가능하대' 뿐인가 — 그럴 때만 앞 마디의 만남을 이어받는다 */
+const LIGHT = /^(?:으로|로|에|은|는|이|가|도|쯤|정도|그냥|대신|차라리|아니면|그럼|제일|더|또|다시|\s)*(?:(?:하|바꾸|바꿨|바꿔|변경|옮|미루|미뤘|가능|괜찮|좋|되|된|돼|됐|시간|비|편하|보자|보재|잡|정했|정하|달라|오라|했|어때)[가-힣]*\s*)*$/
 
 /** 통화에서 잡은 방문은 방문이다 — 뒤에 말한 것이 그 약속('방문 전에 통화하기로' 는 통화) */
 function meetKind(c: string): string {
@@ -523,53 +585,138 @@ function meetKind(c: string): string {
   return visit >= 0 ? '방문' : call >= 0 && meet < 0 ? '통화' : '미팅'
 }
 
+/** 적는 꼴 고르기 — '14:00' → '14시' · '다음 주 화 2시' → '화요일' · '차주' → '다음 주' */
+const tidyWhen = (text: string): string =>
+  String(text ?? '')
+    .replace(/(?<![\d:])([01]?\d|2[0-3]):([0-5]\d)(?![\d:])/g, (_, h: string, m: string) => `${Number(h)}시${m === '00' ? '' : ` ${Number(m)}분`}`)
+    .replace(/(?<![가-힣])차주(?=\s|에|는)/g, '다음 주')
+    .replace(/(?<![가-힣])금주(?=\s|에|는)/g, '이번 주')
+    .replace(/((?:다다음|다음|이번)\s*주|담주)\s*([월화수목금토일])(?=\s*(?:\d|오전|오후|저녁|아침|에\s))/g, '$1 $2요일')
+/** 쉼표로 나눠 적은 한 약속 — '1월 20일 2시, 2차 미팅' · '2차 미팅, 1월 20일 2시'(날과 만남이 서로 상대 쪽에만 있을 때) */
+function joinSplit(list: string[]): string[] {
+  const out: string[] = []
+  const days = (c: string) => [...c.matchAll(DAY_WORD)]
+  const onlyDay = (c: string) => days(c).length === 1 && !MEET.test(c) && LIGHT.test(c.replace(DAY_WORD, ' ').replace(new RegExp(CLOCK, 'g'), ' ').trim())
+  const onlyMeet = (c: string) => /^(?:\d\s*차|다음|차기)?\s*(?:미팅|방문|통화|상담|면담|전화)(?:은|는|하기로)?$/.test(c)
+  for (const c of list) {
+    const last = out.at(-1)
+    if (last && ((onlyDay(last) && MEET.test(c) && !days(c).length && !CANT.test(c)) || (onlyMeet(last) && onlyDay(c)))) out[out.length - 1] = `${last} ${c}`
+    else out.push(c)
+  }
+  return out
+}
+
+interface DayTok {
+  at: number
+  text: string
+  /** 다음 날짜 말 앞까지 */
+  tail: string
+  /** 요일만 말했을 때 앞에서 이어받은 '다음 주' */
+  week: string
+}
+
+/** 만남 낱말이 그 '안 된다' 의 대상인가 — '화요일 미팅은 어렵대 · 방문 못 한대'(그렇다) · '화요일 3시 방문 - 바쁘셔서 30분만'(아니다) */
+function cantOf(tail: string): boolean {
+  const no = CANT.exec(tail)
+  if (!no) return false
+  const before = tail.slice(0, no.index)
+  const meet = [...before.matchAll(new RegExp(MEET.source, 'g'))].at(-1)
+  if (!meet) return true
+  const between = before.slice(meet.index + meet[0].length)
+  return /^\s*(?:은|는|이|가|을|를|도|조차)(?:\s|$)/.test(between) || !between.trim()
+}
+
 /**
- * 말에서 다음 약속 읽기 — 약속 낱말 + 날짜가 한 마디에 있을 때만. 물음표 마디는 빼고, 여러 번이면 마지막 말(차수를 말한 미팅이 있으면 그것이 먼저).
- * D-1016 남의 약속 · 지난 일은 읽지 않고 · '화요일은 어렵고 목요일 3시' 는 목요일로.
+ * 말에서 다음 약속 읽기 — 약속 낱말 + 날짜가 한 마디에 있을 때만. 물음표 마디는 빼고 · 차수를 말한 미팅 → 만나는 약속 → 통화 차례 · 같으면 마지막 말.
+ * D-1016 날짜마다 무엇의 날인지 가린다: 기한('금요일까지') · 되풀이('월요일마다') · 안 되는 날 · 옮기기 전 날 · 남의 약속 · 지난 일은 약속의 날이 아니다.
+ * met: 만난 날(지난 미팅을 오늘 적을 때) — '다음 주 화요일' 은 만난 날부터 센다. 그렇게 센 날이 이미 지났으면 적는 오늘부터.
  */
-export function talkNext(text: string, today: string): TalkNext | null {
-  let out: (TalkNext & { nth: boolean }) | null = null
+export function talkNext(text: string, today: string, met = today): TalkNext | null {
+  type Cand = TalkNext & { score: number }
+  let cands: Cand[] = []
   /** 앞 마디가 '그날은 안 된다' 였으면 — 만남 낱말 · 주 · 날짜를 이어받는다('2차 미팅은 다음 주 화요일은 어렵고 목요일 3시로') */
-  type Carry = { meet: string; week: string; day: string }
-  let carry: Carry | null = null
-  for (const whole of clausesOf(text)) {
-    const from: Carry | null = carry
+  let carry: { meet: string; week: string; day: DayTok | null } | null = null
+  const dayOfTok = (k: DayTok): string => {
+    const said = `${k.week ? `${k.week} ` : ''}${k.text}${k.tail}`
+    const exact = /\d\s*월|\d\s*\/\s*\d|\d\s*일(?!\s*(?:뒤|후))/.test(k.text)
+    const byMet = dateOfTalk(said, met)
+    const d = met === today || byMet > today ? byMet : exact ? '' : dateOfTalk(said, today)
+    // '1/12 1차 미팅' 처럼 이미 지난 날이 내년으로 넘어간 것은 약속이 아니다
+    return d && exact && !/년/.test(k.text) && d > plus(today, 200) ? '' : d
+  }
+  for (const whole of joinSplit(clausesOf(tidyWhen(text)).map(normalizeSpoken))) {
+    const from = carry
     carry = null
     if (/\?/.test(whole)) continue
-    let c = whole
-    // '거래처 미팅이 화요일이라 목요일 3시에 2차 미팅' — 남의 약속과 그 날을 같이 뺀다
-    const mine = c.replace(OUTSIDER, ' ')
-    if (mine !== c) c = mine.replace(/^.*[월화수목금토일]요일\s*(?:이라서?|이어서|이니까?)\s/, '')
+    const c = whole.replace(OUTSIDER, ' ').replace(MEET_REF, (h) => ' '.repeat(h.length)).replace(DAY_THEN_WEEKDAY, '$1 ')
     if (!c.trim()) continue
-    const no = [...c.matchAll(CANT)].at(-1)
-    if (no && CANT_IF.test(c)) c = `${c.slice(0, no.index)} ${MEET.test(c.slice(0, no.index)) ? '' : (MEET_WORD.exec(c)?.[0] ?? '')}`
-    else if (no) {
-      const before = c.slice(0, no.index)
-      const after = c.slice(no.index + no[0].length)
-      const held: Carry = { meet: MEET_WORD.exec(before)?.[0] ?? out?.text.split(' · ')[0] ?? '', week: WEEK_WORD.exec(before)?.[0] ?? '', day: /\d\s*시/.test(before) ? before : '' }
-      if (!/요일|\d|내일|모레|글피/.test(after)) {
-        carry = held
-        continue
-      }
-      c = `${MEET.test(after) ? '' : held.meet} ${held.week && !WEEK_WORD.test(after) && !/이번\s*주|\d\s*월/.test(after) ? after.replace(/([월화수목금토일]요일)/, `${held.week} $1`) : after}`
-    } else if (from && (dateOfTalk(c, today) || (from.day && /\d\s*시/.test(c)))) {
-      if (from.week && !WEEK_WORD.test(c) && !/이번\s*주/.test(c)) c = c.replace(/([월화수목금토일]요일)/, `${from.week} $1`)
-      if (!MEET.test(c)) c = `${from.meet} ${c}`
+    const hits = [...c.matchAll(DAY_WORD)]
+    const toks: DayTok[] = hits.map((m, i) => ({ at: m.index, text: m[0], tail: c.slice(m.index + m[0].length, hits[i + 1]?.index ?? c.length), week: '' }))
+    // 앞 날짜의 '다음 주' 를 이어받는다 — '다음 주 화요일은 어렵고 목요일'
+    let week = from?.week ?? ''
+    for (const k of toks) {
+      const own = /다다음\s*주|다음\s*주|담주|이번\s*주/.exec(k.text)?.[0] ?? ''
+      if (own) week = /요일/.test(k.text) && own !== '이번 주' ? own : ''
+      else if (/^[월화수목금토일]요일/.test(k.text)) k.week = week
     }
-    if (!MEET.test(c)) continue
-    if (PAST_DAY.test(c) && !AHEAD.test(c)) continue
-    if (PAST_END.test(c) && !AHEAD.test(c)) continue
-    const date: string = dateOfTalk(c, today) || (from?.day ? dateOfTalk(from.day, today) : '')
+    const cant = toks.filter((k) => cantOf(k.tail) && !CANT_IF.test(k.tail))
+    const either = toks.findIndex((k) => CANT_IF.test(k.tail))
+    const movedAt = toks.findLastIndex((k) => MOVED_TO.test(k.tail))
+    const mine = toks.filter(
+      (k, i) =>
+        !cant.includes(k) &&
+        (either < 0 || i <= either) &&
+        (i >= movedAt || !(MOVED_FROM.test(k.tail) || MEET.test(k.tail) || cant.length > 0)) &&
+        !NOT_DAY.test(k.tail) &&
+        !/까지$/.test(k.text) &&
+        !/(?:지난|저번|매|격)\s*(?:주|달|번)?\s*$/.test(c.slice(0, k.at)),
+    )
+    const noWay = cant.length > 0 || (toks.length === 0 && CANT.test(c))
+    // '그날 안 된대 · 취소됐대' 만 말했으면 앞에서 읽은 약속도 없던 일
+    if (noWay && !toks.length && !c.replace(new RegExp(CANT.source, 'g'), ' ').replace(/그날|그때|그건|대표님|사장님|제가|갑자기|일이|생겨서?|근데|그런데|결국|[은는이가도,\s]/g, '')) {
+      carry = { meet: cands.at(-1)?.text.split(' · ')[0] ?? '', week: '', day: null }
+      cands = []
+      continue
+    }
+    const meetHere = MEET.test(c)
+    if (noWay && !mine.length) {
+      const last = cant.at(-1) ?? null
+      carry = { meet: MEET_WORD.exec(c)?.[0] ?? (last ? (cands.at(-1)?.text.split(' · ')[0] ?? '') : ''), week: /다다음\s*주|다음\s*주|담주/.exec(last?.text ?? '')?.[0] ?? last?.week ?? '', day: last && /\d\s*시/.test(last.tail) ? last : null }
+      continue
+    }
+    const time = (t: string) => {
+      // D-847 '1시간 정도 미팅하기로' 의 '시간' 은 시각이 아니다
+      const tm = /(오전|오후|아침|저녁|낮)?\s*(\d{1,2})\s*시(?!간)(?:\s*(반|\d{1,2}\s*분))?/.exec(t)
+      return tm ? `${tm[1] ? `${tm[1]} ` : ''}${tm[2]}시${tm[3] ? ` ${tm[3].replace(/\s/g, '')}` : ''}` : ''
+    }
+    // 만남 낱말이 없는 마디 — 안 된다던 날을 바꿔 말한 것('목요일 3시로 하재')만 앞의 만남을 이어받는다
+    let meetText = c
+    if (!meetHere) {
+      const pick = mine.at(-1)
+      const held = from?.meet || (cant.length || /안\s*돼|안\s*되|어렵|못\s/.test(c) ? (cands.at(-1)?.text.split(' · ')[0] ?? '') : '')
+      if (!held || !pick || !LIGHT.test(pick.tail.replace(new RegExp(CLOCK, 'g'), ' ').trim())) continue
+      meetText = held
+    }
+    if ((PAST_DAY.test(c) || PAST_END.test(c.replace(SET_UP, ' '))) && !AHEAD.test(c)) continue
+    // 만남 낱말이 바로 뒤에 붙은 날 → 까닭으로 말한 날('25일이 급여일이라')은 빼고 → 마지막에 말한 날
+    const near = mine.filter((k) => {
+      const m = MEET.exec(k.tail)
+      return !!m && !BECAUSE.test(k.tail.slice(0, m.index))
+    })
+    const tok = near.at(movedAt >= 0 || /이나|또는|아니면/.test(c) ? 0 : -1) ?? mine.filter((k) => !BECAUSE.test(`${k.tail} `)).at(-1)
+    const dayTok = tok ?? (!toks.length && from?.day && time(c) ? from.day : null)
+    if (!dayTok) continue
+    const date = dayOfTok(dayTok)
     if (!date) continue
-    const nth = /(\d)\s*차/.exec(c)
-    if (out?.nth && !nth) continue
-    // D-847 '1시간 정도 미팅하기로' 의 '시간' 은 시각이 아니다
-    const tm = /(오전|오후|아침|저녁|낮)?\s*(\d{1,2})\s*시(?!간)(?:\s*(반|\d{1,2}\s*분))?/.exec(c)
-    const time = tm ? `${tm[1] ? `${tm[1]} ` : ''}${tm[2]}시${tm[3] ? ` ${tm[3].replace(/\s/g, '')}` : ''}` : ''
-    out = { text: `${nth ? `${nth[1]}차 ` : ''}${meetKind(c)}${time ? ` · ${time}` : ''}`, date, phrase: whole.slice(0, 60), nth: !!nth }
+    const vague = NO_EXACT_DAY.test(dayTok.text)
+    const at = (tok ? time(tok.tail) : '') || (toks.length <= 1 ? time(c) : '')
+    if (date === today && !at && !AHEAD.test(c) && !/있/.test(c)) continue
+    const about = tok && MEET.test(tok.tail) ? tok.tail : meetText
+    const nth = /(\d)\s*차/.exec(about)?.[1] ?? /(\d)\s*차/.exec(meetText)?.[1] ?? ''
+    const kind = meetKind(about)
+    const score = (date > today ? 100 : 0) + (nth ? 50 - Number(nth) : 0) + (kind === '통화' ? 0 : 20) + (vague ? 0 : 10)
+    cands.push({ text: `${nth ? `${nth}차 ` : ''}${kind}${vague ? ' 날짜 잡기' : at ? ` · ${at}` : ''}`, date, phrase: whole.slice(0, 60), score })
   }
-  if (!out) return null
-  const { nth: _nth, ...rest } = out
-  void _nth
-  return rest
+  const best = cands.reduce<Cand | null>((b, x) => (!b || x.score >= b.score ? x : b), null)
+  return best ? { text: best.text, date: best.date, phrase: best.phrase } : null
 }
