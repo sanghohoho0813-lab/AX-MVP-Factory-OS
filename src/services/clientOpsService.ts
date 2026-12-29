@@ -879,7 +879,7 @@ const sentRecords = sentMemory<ClientOpsRecord>()
 const sentAs = new Map<string, ClientOpsRecord>()
 const SENT_MAX = 60
 /** 답을 못 받은 저장이 넘긴 내용(업체마다 몇 개) — 서버에 이미 들어가 있으면 다른 기기 것이 아니라 내 것이다 */
-const unanswered = new Map<string, ClientOpsRecord[]>()
+const unanswered = new Map<string, { sent: ClientOpsRecord; wrote: ClientOpsRecord }[]>()
 
 export function saveClient(record: ClientOpsRecord): Promise<ClientOpsRecord> {
   if (isLocal())
@@ -1077,11 +1077,11 @@ async function writeClientRow(next: ClientOpsRecord, base: string, restart = fal
   return saved
 }
 
-async function saveClientNow(input: ClientOpsRecord, from: ClientOpsRecord | undefined, attempt = 0): Promise<ClientOpsRecord> {
+async function saveClientNow(input: ClientOpsRecord, from: ClientOpsRecord | undefined, attempt = 0, sent: ClientOpsRecord = normalizeClientOps(input)): Promise<ClientOpsRecord> {
   const record = isLocal() ? input : ontoOwnLatest(input, from)
   const next = normalizeClientOps({ ...record, updatedAt: nowIso() })
   const lost = unanswered.get(next.id) ?? []
-  if (!isLocal()) unanswered.set(next.id, [...lost, next].slice(-6))
+  if (!isLocal()) unanswered.set(next.id, [...lost, { sent, wrote: next }].slice(-6))
   const saved = await writeClientRow(next, isLocal() ? '' : expectedVersion(record))
   unanswered.delete(next.id) // 답을 받았다(0줄도 답이다)
   if (!saved) {
@@ -1092,17 +1092,18 @@ async function saveClientNow(input: ClientOpsRecord, from: ClientOpsRecord | und
       const latest = fromRow(cur as Record<string, unknown>)
       rememberSnapshot(latest)
       // D-1022 답을 못 받은 내 앞 저장이 그대로 들어가 있다 — 그 판을 이어 고친다(합치지 않는다 · 묻지 않는다)
-      const mine = attempt < 3 ? lost.find((x) => recordGap(x, latest) === 0) : undefined
+      const mine = attempt < 3 ? lost.find((x) => recordGap(x.wrote, latest) === 0) : undefined
       if (mine) {
         rememberVersion(latest.id, record.updatedAt, latest.updatedAt)
-        return saveClientNow(editsOnto(mine, normalizeClientOps(record), latest), undefined, attempt + 1)
+        const saw = snapshotOf(sent.id, sent.updatedAt)
+        return saveClientNow(saw ? rebaseOnOwn(sent, [saw, mine.sent], latest) : editsOnto(mine.sent, sent, latest), undefined, attempt + 1, sent)
       }
       // SYNC-2 이 화면이 읽은 판을 기억하고 있으면 — 다른 곳 고침과 합친다. 서로 다른 칸이면 합친 판으로 다시 저장(세 번까지)
       const read = snapshotOf(record.id, record.updatedAt)
       if (read && attempt < 3) {
         const { merged, conflicts } = mergeClientEdits(read, record, latest)
         if (conflicts.length === 0) {
-          const saved = await saveClientNow(merged, undefined, attempt + 1)
+          const saved = await saveClientNow(merged, undefined, attempt + 1, sent)
           announce({ kind: 'merged', record: saved })
           return saved
         }

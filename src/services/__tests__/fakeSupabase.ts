@@ -12,7 +12,8 @@ export const tableOf = (t: string): Map<string, Row> => {
   return got
 }
 /** loseNext — 다음 몇 번의 요청은 서버에는 닿고 답만 못 받는다 · failNext — 서버에 닿지도 못한다 · delay — 요청마다 걸리는 시간(ms) */
-export const ctl = { loseNext: 0, failNext: 0, delay: 0 }
+/** loseNext = 답만 못 받는 요청 수 · skip = 그 앞에 답을 받는 요청 수 */
+export const ctl = { loseNext: 0, skip: 0, failNext: 0, delay: 0 }
 const stamp = () => new Date(Date.UTC(2026, 11, 29, 0, 0, 0) + ++n * 1000).toISOString()
 
 class Query {
@@ -66,7 +67,8 @@ class Query {
         })
       if (this.op === 'delete') for (const r of rows) table.delete(r.id)
     }
-    if (ctl.loseNext > 0) {
+    if (ctl.loseNext > 0 && ctl.skip > 0) ctl.skip -= 1
+    else if (ctl.loseNext > 0) {
       ctl.loseNext -= 1
       return { data: null, error: { code: '', message: 'TypeError: Failed to fetch' } }
     }

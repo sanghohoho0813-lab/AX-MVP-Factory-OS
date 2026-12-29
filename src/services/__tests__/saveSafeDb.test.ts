@@ -413,5 +413,55 @@ const file = (fileName: string, storagePath: string) => ({ received: true, fileN
   check('R9 저장하는 사이 같은 칸을 적었으면 — 덮이는 휴대폰 글을 알려 준다', over.project.stages.S2.note === '여기 글' && over.theirs.join() === '휴대폰에서 적은 글', over.theirs)
 }
 
+/* D-1022 휴대폰 고침이 합쳐진 저장의 답을 못 받은 뒤 — 이 화면은 그 고침을 모른다. 모르는 것을 '지웠다' 로 읽지 않는다 */
+for (const [label, edit] of [['이어 고침', (x: ClientOpsRecord) => ({ ...x, businessItem: '간판' })], ['같은 칸을 또 고침', (x: ClientOpsRecord) => ({ ...x, industry: '제조업' })], ['그대로 다시 누름', (x: ClientOpsRecord) => ({ ...x })]] as const) {
+  const v0 = await fresh('합친 답')
+  await phone('operations_clients', v0.id, (p) => ({ ...p, contactPhone: '010-1111-1111', notes_list: [note('ph', '휴대폰 메모')] }))
+  const mine = { ...v0, industry: '제조' }
+  Object.assign(ctl, { skip: 2, loseNext: 1 })
+  const first = await saveClient(mine).then(() => '저장', () => '답 없음')
+  const landed = stored(v0.id)
+  await saveClient(edit(mine))
+  const d = stored(v0.id)
+  check(`R10 업체 — 휴대폰 고침과 합친 저장의 답을 못 받은 뒤 ${label} → 휴대폰 번호 · 메모가 남는다`, first === '답 없음' && landed.industry === '제조' && landed.contactPhone === '010-1111-1111' && d.contactPhone === '010-1111-1111' && d.notes_list?.length === 1 && d.industry === edit(mine).industry && d.businessItem === edit(mine).businessItem, { first, landed: [landed.industry, landed.contactPhone], phone: d.contactPhone, notes: d.notes_list?.length, industry: d.industry })
+}
+{
+  const v0 = await fresh('다시 읽은 메모')
+  const start = (await listClients(W)).find((r) => r.id === v0.id)!
+  ctl.loseNext = 1
+  await saveClient({ ...start, notes_list: [note('m', '적은 메모')] }).catch(() => undefined)
+  const shown = (await listClients(W)).find((r) => r.id === v0.id)!
+  await saveClient(withDocument(start, REPORT, file('a.pdf', 'w1/a.pdf')))
+  const d = stored(v0.id)
+  check('R11 업체 — 답은 못 받았지만 다시 읽어 보인 메모를, 메모 전에 연 서류 저장이 지우지 않는다', shown.notes_list?.length === 1 && d.notes_list?.length === 1 && d.documents[REPORT]?.fileName === 'a.pdf', { shown: shown.notes_list?.length, after: d.notes_list?.length })
+}
+{
+  await listClients(W)
+  const v0 = await fresh('다시 비운 번호')
+  ctl.loseNext = 1
+  await saveClient({ ...v0, industry: '제조' }).catch(() => undefined)
+  await phone('operations_clients', v0.id, (p) => ({ ...p, contactPhone: '010-9' }))
+  const shown = (await listClients(W)).find((r) => r.id === v0.id)!
+  await phone('operations_clients', v0.id, (p) => ({ ...p, contactPhone: '' }))
+  await saveClient({ ...shown, businessItem: '간판' })
+  const d = stored(v0.id)
+  check('R12 업체 — 휴대폰에서 다시 비운 번호를 다른 칸 저장이 되살리지 않는다', d.contactPhone === '' && d.industry === '제조' && d.businessItem === '간판', { phone: d.contactPhone, industry: d.industry, item: d.businessItem })
+}
+for (const [label, last] of [['이어 적음', '첫 글 이어서'], ['다시 저장', '첫 글']] as const) {
+  const id = `r13-${last.length}`
+  tableOf('consulting_projects').set(id, { id, workspace_id: W, client_id: 'c', title: 'A', status: 'active', current_stage: 'S1', payload: {}, created_at: 'a', updated_at: '2026-01-01' })
+  const p = (await getProject(W, id))!
+  const at = (x: typeof p, stage: 'S1' | 'S2', text: string) => ({ ...x, stages: { ...x.stages, [stage]: { ...x.stages[stage], note: text } } })
+  await phone('consulting_projects', id, (o) => ({ ...o, stages: at(p, 'S2', '휴대폰에서 길게 적은 글').stages }))
+  Object.assign(ctl, { skip: 1, loseNext: 1 })
+  const mine = at(p, 'S1', '첫 글')
+  const told: string[] = []
+  const first = await saveProject(mine, (t) => void told.push(...t)).then(() => '저장', () => '답 없음')
+  const landed = (await getProject(W, id))!.stages
+  await saveProject(last === '첫 글' ? mine : at(mine, 'S1', last), (t) => void told.push(...t))
+  const d = (await getProject(W, id))!.stages
+  check(`R13 프로젝트 — 휴대폰 글과 합친 저장의 답을 못 받은 뒤 ${label} → 휴대폰 글이 남는다`, first === '답 없음' && landed.S1.note === '첫 글' && landed.S2.note === '휴대폰에서 길게 적은 글' && d.S2.note === '휴대폰에서 길게 적은 글' && d.S1.note === last && told.length === 0, { first, landed: [landed.S1.note, landed.S2.note], S1: d.S1.note, S2: d.S2.note, told })
+}
+
 console.log(`\n${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)

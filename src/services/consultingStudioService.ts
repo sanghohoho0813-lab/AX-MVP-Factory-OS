@@ -187,7 +187,7 @@ const rememberLoaded = (p: ConsultingProject): void => {
 const ownSaved = new Map<string, Set<string>>()
 const sentProjects = sentMemory<ConsultingProject>()
 /** 답을 못 받은 저장이 쓴 내용 — 서버에 이미 들어가 있으면 다른 기기 글이 아니라 내 글이다 */
-const unanswered = new Map<string, ConsultingProject[]>()
+const unanswered = new Map<string, { sent: ConsultingProject; wrote: ConsultingProject }[]>()
 const plain = (p: ConsultingProject): unknown => JSON.parse(JSON.stringify({ ...p, updatedAt: '' }))
 const saveLanes = new Map<string, Promise<unknown>>()
 const rowOf = (p: ConsultingProject) => p as unknown as Record<string, unknown>
@@ -254,15 +254,15 @@ async function saveProjectNow(ws: string, incoming: ConsultingProject, from: Con
     const stored = cur.data ? projectFromRow(cur.data as Record<string, unknown>) : null
     const seen = loadedAs.get(incoming.id) ?? []
     // 이 창이 앞에 넘긴 것에서 이어 고쳤으면 그것과 · 아니면 화면이 읽은 판과 견준다
-    const lost = stored ? unanswered.get(incoming.id)?.find((x) => sameValue(plain(x), plain(stored))) : undefined
+    const lost = stored ? unanswered.get(incoming.id)?.find((x) => sameValue(plain(x.wrote), plain(stored)))?.sent : undefined
     const base = lost ?? from ?? seen.find((p) => p.updatedAt === version) ?? seen[0]
     const both = stored && base && (lost || from || stored.updatedAt !== base.updatedAt) ? onStored(base, incoming, stored) : { project: incoming, theirs: [] }
-    const theirs = lost || (stored && ownSaved.get(incoming.id)?.has(stored.updatedAt)) ? [] : both.theirs
+    const theirs = stored && ownSaved.get(incoming.id)?.has(stored.updatedAt) ? [] : both.theirs
     const next = stored ? keepLegacyVenture(stored, both.project) : both.project
     let write = db.from('consulting_projects').update(projectToRow(next, ws)).eq('id', next.id).eq('workspace_id', ws)
     // 읽고 쓰는 사이 또 바뀌었으면 다시 읽어 얹는다
     if (stored && attempt < 3) write = write.eq('updated_at', stored.updatedAt)
-    unanswered.set(incoming.id, [...(unanswered.get(incoming.id) ?? []), next].slice(-6))
+    unanswered.set(incoming.id, [...(unanswered.get(incoming.id) ?? []), { sent: incoming, wrote: next }].slice(-6))
     const { data, error } = await write.select().maybeSingle()
     if (error) wrap(error)
     unanswered.delete(incoming.id)
