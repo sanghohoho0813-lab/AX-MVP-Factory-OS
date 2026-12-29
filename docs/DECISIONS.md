@@ -16796,3 +16796,4 @@ qa:db · qa:pilot 은 돌리지 않음(DB · 권한 · api · 저장 방식 변�
 **하지 않은 것** — 새 표 · DB 변경 0 · 서버 규칙 변경 0 · 저장되는 모양 그대로.
 **남긴 한계** — 끊긴 채 창을 강제로 닫으면(휴대폰 앱 종료) 아직 저장 전인 글은 남지 않는다 · 상담 신청 화면에서 같은 연락처로 하루 안에 다시 보낸 글이 버려지는 것은 DB 함수를 고쳐야 해서 대표 결정으로 남겼다.
 **시험** — `npm run test:savesafe` 27 + 79 · `npm run qa:clientconflict` 48(진짜 DB · 두 기기 · 끊김 · 답만 못 받음 · 화면 옮기기).
+**마지막 점검(D-1021 ~ D-1025 한 묶음 · 소스 46255fe)** — 단위 78개 묶음 · 엔진 묶음 대조 · 빌드 · `qa:db` 1,649 · `qa:custwalk` 161 · `qa:pilot` · `qa:growthconnect` · `qa:growthportal` · `qa:growthflow` · `qa:clientconflict` · `qa:modconflict` · `qa:uplink` · 서류 파일과 다른 기기 이어 쓰기 7묶음 · 화면 시험 70여 묶음 모두 실패 0. 진짜 운영 계정 · 진짜 AI 답 · 실제 은행 파일로는 확인하지 않았다.
