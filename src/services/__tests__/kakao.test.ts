@@ -8,7 +8,7 @@ import { followUp } from '../command/followUp'
 import { commandHandoff } from '../command/handoff'
 import { contactRead } from '../contactLine'
 import { takeKakao } from '../kakaoHand'
-import { docsToAsk, withKakao, type KakaoInput } from '../kakaoSave'
+import { docsToAsk, filesToPut, filesTodoText, withKakao, type KakaoInput } from '../kakaoSave'
 import { isKakaoTalk } from '../kakaoShape'
 import { clientsOfTalk, sureClient, customersOf, freshOf, meOf, plainTalk, readKakaoTalk, readTalk, recentTalk, savedKeys, talkMemo, withDays } from '../kakaoTalk'
 
@@ -431,6 +431,14 @@ check('C6 다른 대화창에서는 창이 있는 화면으로 들고 간다 —
   const got = takeKakao()
   return h?.path === '/ops/clients/c1?tab=journal&kakao=1' && got === RAW && takeKakao() === ''
 })())
+
+/* R33 카톡으로 받은 파일 → 서류함(D-1036) */
+{
+  const doc = (fileName: string, received = true) => ({ received, fileName }) as never
+  const rec = { documents: { bizReg: doc('사업자등록증 (주)한솔.pdf'), fin: doc('재무제표.pdf', false) } } as never
+  check('R33a 서류함에 있는 파일은 빼고 · 같은 이름은 한 번 · 받은 표시가 풀린 것은 다시', filesToPut(rec, ['사업자등록증  (주)한솔.PDF', '재무제표.pdf', '재무제표.pdf', '사진', '사진']).join() === '재무제표.pdf,사진,사진')
+  check('R33b 할 일 글', filesTodoText(['재무제표.pdf', '사진', '사진']) === '카톡으로 받은 서류 넣기 — 재무제표.pdf 외 2개' && filesTodoText(['사진']) === '카톡으로 받은 서류 넣기 — 사진')
+}
 
 console.log(`kakao: ${pass} passed · ${fail} failed`)
 if (fail) process.exit(1)

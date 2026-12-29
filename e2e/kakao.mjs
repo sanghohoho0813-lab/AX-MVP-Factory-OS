@@ -9,6 +9,7 @@
  *   K6 말로 '카톡 대화 붙여 넣을게' · AI 비서에 붙여 넣기 · 찾기에 붙여 넣기 · 업무 일기 칸 한 줄 안내
  *   K7 저장 실패하면 붙여 넣은 글 그대로 · 두 번 눌러도 한 벌
  *   K8 390 · 1440 넘침 0 · 단추 40px · JS 오류 0
+ *   K10 카톡으로 받은 파일 → 기록을 남기면 이어서 [파일 고르기] → 그 업체 서류 올리기(고른 파일 그대로) · [나중에] 는 내일 할 일 한 줄 · 이미 서류함에 있는 파일은 빼고
  *   K9 붙여 넣는 순간 — 2,000자 넘는 대화도 맨 끝 말까지(오늘 · 찾기 · AI 비서 — 오른쪽 AI 도우미는 qa:voicecmd) · 다른 업체 화면이면 어느 업체인지 묻기 · 셋이 있는 방은 나를 묻기 · 어젯밤 대화는 어제로 · 다른 기기에서 적은 약속 지킴 · 비밀번호 0
  */
 import { mkdirSync } from 'node:fs'
@@ -340,6 +341,51 @@ await ask.click()
 await pasteInto(ask, LONG)
 await T_('kakao-next').waitFor({ timeout: 8000 }).catch(() => {})
 check('K9j AI 비서도 붙여 넣는 순간 창으로', (await T_('kakao-next').count()) === 1 && (await ask.inputValue()) === '')
+/* K10 카톡으로 받은 파일 → 서류함(D-1036) */
+{
+  const file = (name) => [you(`파일: ${name}`, '오후 6:10')].join('\n')
+  const talk = (n) => [RAW, you('요청하신 거 보냅니다', '오후 6:09'), file(`사업자등록증_${n}.pdf`), file(`재무제표_${n}.pdf`), you('사진 2장', '오후 6:11')].join('\n')
+  await page.context().close()
+  page = await open(true)
+  await go('/')
+  await edit(A[0], { representativeName: '김한솔', nextAction: '', nextActionDueDate: '', docRequests: [], notes: [] })
+  await go('/')
+  const b1 = page.getByTestId('home-ask').locator('textarea')
+  await b1.click()
+  await b1.fill(talk('A'))
+  await b1.press('Enter')
+  await T_('kakao-sheet').waitFor()
+  await page.waitForTimeout(500)
+  const line = await flat(T_('kakao-files'))
+  check('K10a 읽은 창에 받은 파일 수 · 이름 · 이어진다는 말', line.includes('파일 3개') && line.includes('사업자등록증_A.pdf') && line.includes('서류함에 넣는 창으로'), line)
+  await T_('kakao-save').click()
+  await T_('kakao-files-step').waitFor({ timeout: 8000 })
+  const step = await flat(T_('kakao-files-step'))
+  await shot('kk-10-files')
+  check('K10b 기록을 남기면 이어서 받은 파일 — 이름 · 사진 · 하나뿐인 진한 단추 · 넘침 0 · 40px', step.includes('사업자등록증_A.pdf') && step.includes('재무제표_A.pdf') && step.includes('사진') && step.includes('파일 고르기') && (await wide()) <= 0 && (await inner()) <= 0 && (await small()).length === 0, [step, await small()])
+  await T_('kakao-files-later').click()
+  await page.waitForTimeout(700)
+  const later = (await journal(A[0])).filter((e) => e.content.startsWith('카톡으로 받은 서류 넣기'))
+  check('K10c [나중에] → 내일 할 일 한 줄 · 창 닫힘 · 서류함은 그대로(받은 것으로 적지 않는다)', later.length === 1 && later[0].dueDate === '2026-12-31' && later[0].content.includes('외 2개') && (await T_('kakao-files-step').count()) === 0 && !Object.values((await one(A[0])).documents ?? {}).some((d) => /_A\.pdf/.test(d.fileName ?? '')), later)
+  // 새 파일이 든 대화 → 바로 고른다
+  await b1.click()
+  await b1.fill(talk('B'))
+  await b1.press('Enter')
+  await T_('kakao-sheet').waitFor()
+  await page.waitForTimeout(500)
+  await T_('kakao-save').click()
+  await T_('kakao-files-step').waitFor({ timeout: 8000 })
+  await T_('kakao-files-input').setInputFiles([
+    { name: '사업자등록증_B.txt', mimeType: 'text/plain', buffer: Buffer.from('사업자등록증\n등록번호 : 123-81-45678\n법인명(단체명) : 한솔테크 주식회사\n대표자 : 김한솔\n개업연월일 : 2019 년 03 월 04 일\n') },
+  ])
+  await page.waitForURL(/\/ops\/clients\//, { timeout: 8000 })
+  await page.waitForTimeout(2500)
+  const main = await flat(page.locator('body'))
+  await shot('kk-10-upload')
+  const now10 = await one(A[0])
+  check('K10d 고른 파일은 그 업체 서류 올리기로 — 읽고 칸에', page.url().includes(A[0]) && (main.includes('사업자등록증_B.txt') || Object.values(now10.documents ?? {}).some((d) => d.fileName === '사업자등록증_B.txt')), main.slice(0, 700))
+}
+
 check('K8b 1440 넘침 0 · JS 오류 0', (await wide()) <= 0 && errs.length === 0, errs)
 
 console.log(`\nqa:kakao — PASS ${pass} · FAIL ${fail}`)

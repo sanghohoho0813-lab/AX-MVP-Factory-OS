@@ -11,11 +11,12 @@ import { Modal } from '../ui/Modal'
 import { Button } from '../ui/Button'
 import { ClientPickerOptions } from './ClientPickerOptions'
 import { NextStepFields } from './NextStepEditor'
+import { KakaoFiles } from './KakaoFiles'
 import { apptHeard, apptMd, heardWords, replaceWords } from '../../services/apptResult'
 import { addDaysLocal, friendlyDate, joinNextTime, splitNextTime } from '../../services/clientOpsNextAction'
 import { nowDate } from '../../lib/appClock'
 import { listJournalFor } from '../../services/journalService'
-import { docsToAsk, type KakaoInput } from '../../services/kakaoSave'
+import { docsToAsk, filesToPut, type KakaoInput } from '../../services/kakaoSave'
 import { KAKAO_KEY, clientsOfTalk, customersOf, freshOf, meOf, plainTalk, readKakaoTalk, readTalk, recentTalk, savedKeys, sureClient, talkMemo, withDays } from '../../services/kakaoTalk'
 import { isKakaoTalk } from '../../services/kakaoShape'
 import type { ClientOpsRecord } from '../../types/clientOps'
@@ -34,6 +35,8 @@ export function KakaoSheet({
   today,
   workspaceId,
   onSave,
+  onFiles,
+  onFilesLater,
   onClose,
 }: {
   clients: readonly ClientOpsRecord[]
@@ -47,6 +50,10 @@ export function KakaoSheet({
   today: string
   workspaceId: string | null
   onSave: (clientId: string, input: KakaoInput) => Promise<boolean>
+  /** 카톡으로 받은 파일을 골랐다 — 그 업체 서류 올리기로 */
+  onFiles: (clientId: string, files: File[]) => void
+  /** 받은 파일은 나중에 — 할 일 한 줄 */
+  onFilesLater: (clientId: string, files: readonly string[]) => Promise<boolean>
   onClose: () => void
 }) {
   const [draft, setDraft] = useState(text)
@@ -78,6 +85,8 @@ export function KakaoSheet({
   const [flipped, setFlipped] = useState<ReadonlySet<string>>(new Set())
   const [nextSet, setNextSet] = useState<{ on: boolean; text: string; time: string; date: string } | null>(null)
   const [busy, setBusy] = useState(false)
+  /** 대화를 적은 뒤 — 카톡으로 받은 파일 넣기 */
+  const [got, setGot] = useState<{ clientId: string; name: string; files: string[] } | null>(null)
 
   const base = useMemo(() => readKakaoTalk(raw) ?? plainTalk(raw), [raw])
   /** 카톡 꼴이 아닌 글 — 고객이 보낸 말만 복사한 것으로 읽는다 */
@@ -155,6 +164,9 @@ export function KakaoSheet({
   ]
   const todoOn = (k: string) => !flipped.has(k)
 
+  /** 고객이 보낸 파일 가운데 서류함에 아직 없는 것 */
+  const files = useMemo(() => (record && read ? filesToPut(record, read.files) : []), [record, read])
+
   const blocked = noMe || busy || !talk || !record || !ready || count === 0 || past || (askWho && customers.length === 0 && !theirs) || (next.on && !next.date)
   const save = async () => {
     if (blocked || !talk || !record || !read) return
@@ -171,7 +183,9 @@ export function KakaoSheet({
         next: next.on && next.date ? { text: joinNextTime(next.text.trim() || '연락', next.time), date: next.date } : null,
         todos: todos.filter((t) => todoOn(t.key)).map(({ text: t, date }) => ({ text: t, date })),
       })
-      if (ok) onClose()
+      if (!ok) return
+      if (files.length) setGot({ clientId: record.id, name: record.companyName, files })
+      else onClose()
     } finally {
       setBusy(false)
     }
@@ -189,6 +203,28 @@ export function KakaoSheet({
       {body}
     </section>
   )
+
+  if (got) {
+    return (
+      <Modal open size="md" title={`${got.name} — 카톡으로 받은 파일`} onClose={() => { if (!busy) onClose() }}>
+        <KakaoFiles
+          files={got.files}
+          busy={busy}
+          onPick={(list) => {
+            onFiles(got.clientId, list)
+            onClose()
+          }}
+          onLater={() => {
+            setBusy(true)
+            void onFilesLater(got.clientId, got.files).then((ok) => {
+              setBusy(false)
+              if (ok) onClose()
+            })
+          }}
+        />
+      </Modal>
+    )
+  }
 
   return (
     <Modal
@@ -372,9 +408,9 @@ export function KakaoSheet({
                       {replaces.length > 0 && check(replaceOn, () => setReplaceOn(!replaceOn), 'kakao-replace', <>서류에서 확인한 값 바꾸기 — {replaces.join(' · ')} · 맞으면 켜 주세요</>)}
                     </>,
                   )}
-                {read.files.length > 0 && (
+                {files.length > 0 && (
                   <p className="t-sub break-keep text-slate-700" data-testid="kakao-files">
-                    고객이 카톡으로 보낸 파일 {read.files.length}개{read.files.some((f) => f !== '사진') ? `(${read.files.filter((f) => f !== '사진').slice(0, 2).join(' · ')})` : ''} — 카톡에서 내려받아 서류함에 올려 주세요.
+                    고객이 카톡으로 보낸 파일 {files.length}개{files.some((f) => f !== '사진') ? `(${files.filter((f) => f !== '사진').slice(0, 2).join(' · ')})` : ''} — 기록을 남기면 서류함에 넣는 창으로 이어져요.
                   </p>
                 )}
                 {!said && !nextSet && !read.unsettled && docs.length === 0 && todos.length === 0 && words.length === 0 && replaces.length === 0 && (

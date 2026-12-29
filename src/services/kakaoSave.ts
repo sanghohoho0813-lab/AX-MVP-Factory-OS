@@ -18,10 +18,9 @@ import { awaitedNames, hasDocNamed, newDocRequest, requestsWaiting, withDocReque
 import { applyTalk } from './homeAsk/talkApply'
 import { createJournalEntry, deleteJournalEntry, listJournalFor } from './journalService'
 import { KAKAO_KEY, KAKAO_TODO } from './kakaoShape'
+export { KAKAO_TODO }
 import { withDatedPromises, withPromisedDocs, type PromisedDoc } from './promisedDocs'
 import { generateId } from '../storage/localStore'
-
-/** 이 대화에서 만든 할 일 */
 
 export interface KakaoInput {
   /** 업무 일기 글(kakaoTalk talkMemo) */
@@ -50,6 +49,27 @@ export function docsToAsk(record: ClientOpsRecord, docs: readonly PromisedDoc[],
     held: docs.filter((d) => !asked.includes(d.name) && hasDocNamed(record, d.name, met)).map((d) => d.name),
     dated: docs.filter((d) => !!d.due && asked.includes(d.name) && requestsWaiting(record, [d.name]).some((r) => r.dueOn !== d.due || !!r.resentAt)),
   }
+}
+
+/** 고객이 보낸 파일 가운데 서류함에 아직 없는 것(파일 이름이 같으면 이미 넣은 것) · 같은 이름은 한 번 */
+export function filesToPut(record: Pick<ClientOpsRecord, 'documents'>, files: readonly string[]): string[] {
+  const norm = (n: string) => n.normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase()
+  const have = new Set(Object.values(record.documents ?? {}).flatMap((d) => (d.received && d.fileName ? [norm(d.fileName)] : [])))
+  const seen = new Set<string>()
+  return files.filter((f) => {
+    if (f === '사진') return true
+    const k = norm(f)
+    if (have.has(k) || seen.has(k)) return false
+    seen.add(k)
+    return true
+  })
+}
+
+/** 받은 파일을 나중에 넣기로 한 할 일 — '카톡으로 받은 서류 넣기 — 재무제표.pdf 외 2개' */
+export function filesTodoText(files: readonly string[]): string {
+  const named = files.filter((f) => f !== '사진')
+  const head = (named[0] ?? '사진').slice(0, 60)
+  return `카톡으로 받은 서류 넣기 — ${head}${files.length > 1 ? ` 외 ${files.length - 1}개` : ''}`
 }
 
 export function withKakao(record: ClientOpsRecord, input: KakaoInput, ctx: { today: string; at: string; id?: string }): { next: ClientOpsRecord; docs: number; keptNext: boolean } {

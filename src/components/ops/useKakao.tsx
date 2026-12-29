@@ -3,12 +3,14 @@
  * 창 · 저장 함수는 누를 때 받는다. 대표가 팀장 화면을 볼 때는 열지 않는다(대표 이름의 기록을 팀장 작업공간에 만들지 않는다).
  */
 import { Suspense, lazy, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { useToast } from '../ui/toastContext'
 import { useViewingPilot } from '../../auth/osAccess'
 import { UNNAMED_PILOT, UNNAMED_USER, useCurrentUser } from '../layout/useCurrentUser'
 import { nowIso } from '../../lib/appClock'
 import { errorText } from '../../lib/errorText'
 import { forgetUndo, rememberUndo } from '../../services/command/lastUndo'
+import { handDocsTo } from '../../services/docHandoff'
 import type { KakaoInput } from '../../services/kakaoSave'
 import type { ClientOpsRecord } from '../../types/clientOps'
 
@@ -26,6 +28,7 @@ export function useKakao(o: {
 }): { enabled: boolean; open: (text?: string, clientId?: string | null) => boolean; sheet: ReactNode } {
   const { workspaceId, userId, clients, today, onClientSaved, onJournal } = o
   const { showToast } = useToast()
+  const navigate = useNavigate()
   const enabled = useViewingPilot() === null
   // 카톡에 뜨는 내 이름 — 회사 이름을 붙이지 않은 이름만
   const { name } = useCurrentUser()
@@ -63,6 +66,7 @@ export function useKakao(o: {
   )
 
   const save = async (clientId: string, input: KakaoInput): Promise<boolean> => {
+    const n = target?.n
     try {
       const { saveKakao } = await import('../../services/kakaoSave')
       const res = await saveKakao({ workspaceId, userId, clientId, input, today, at: nowIso() })
@@ -70,6 +74,8 @@ export function useKakao(o: {
       onJournal?.()
       const undo = async () => {
         const back = await res.undo()
+        // '받은 파일 넣기' 걸음이 열려 있으면 닫는다 — 거둔 대화를 적어 뒀다고 하지 않게
+        setTarget((t) => (t?.n === n ? null : t))
         onClientSaved(back.record)
         onJournal?.()
         return back.keptAppt ? KEPT : back.left ? LEFT : ''
@@ -96,9 +102,30 @@ export function useKakao(o: {
     }
   }
 
+  /** 카톡으로 받은 파일 → 그 업체 서류 올리기(대화창에 붙인 서류와 같은 길) */
+  const putFiles = (clientId: string, files: File[]) => {
+    handDocsTo(clientId, files.map((file) => ({ file })))
+    navigate(`/ops/clients/${encodeURIComponent(clientId)}`)
+  }
+  const laterFiles = async (clientId: string, files: readonly string[]): Promise<boolean> => {
+    try {
+      const [{ filesTodoText, KAKAO_TODO }, { createJournalEntry, listJournalFor }, { addDaysLocal }] = await Promise.all([import('../../services/kakaoSave'), import('../../services/journalService'), import('../../services/clientOpsNextAction')])
+      const content = filesTodoText(files)
+      const had = await listJournalFor(workspaceId, clientId, KAKAO_TODO)
+      // 답을 못 받고 다시 눌러도 한 줄
+      if (!had.some((e) => !e.completed && e.content === content)) await createJournalEntry(workspaceId, userId, { content, entryType: 'follow_up', entryDate: today, dueDate: addDaysLocal(today, 1), clientId, serviceKey: KAKAO_TODO })
+      onJournal?.()
+      showToast('내일 할 일에 넣었어요 — 카톡으로 받은 서류 넣기')
+      return true
+    } catch (cause) {
+      showToast(errorText(cause, '할 일을 넣지 못했어요 — 다시 눌러 주세요'))
+      return false
+    }
+  }
+
   const sheet = target ? (
     <Suspense fallback={null}>
-      <KakaoSheet key={target.n} clients={known} loading={alone && others === null} clientId={target.clientId} text={target.text} me={me} today={today} workspaceId={workspaceId} onSave={save} onClose={() => setTarget(null)} />
+      <KakaoSheet key={target.n} clients={known} loading={alone && others === null} clientId={target.clientId} text={target.text} me={me} today={today} workspaceId={workspaceId} onSave={save} onFiles={putFiles} onFilesLater={laterFiles} onClose={() => setTarget(null)} />
     </Suspense>
   ) : null
 
