@@ -80,6 +80,7 @@ const TOPICS: readonly Topic[] = [
   { key: 'fn-refer', path: '/ops/clients', heard: '소개 부탁하는 법', re: /(?<!회사\s?)(?<!자기\s?)소개.{0,10}(부탁|요청|받으려면|받는|받고\s*싶|늘리|시켜\s*달라)/, says: ['○○ 소개 부탁 글 써 줘'] },
   { key: 'fn-bank', path: '/money?bank=1', heard: '통장 내역으로 입금 확인하는 법', re: /(통장|은행|입출금|거래)\s*(?:거래\s*)?(?:내역|파일|엑셀|기록).{0,14}(넣|올리|올려|적|정리|맞추|맞춰|확인|붙여|등록|가져오|불러오|대조)/, strict: true },
   { key: 'fn-invoice', path: '/money?invoice=1', heard: '세금계산서 챙기는 법', re: /세금\s*계산서.{0,12}(챙기|챙겨|관리|발행|끊|기록|적)/, says: ['세금계산서 발행할 거 있어'] },
+  { key: 'fn-me', path: '/me?open=company&at=bank', heard: '내 계좌 적는 법', re: /(?:^|\s)(?:내\s*|제\s*|우리\s*|입금\s*|받을\s*|입금\s*받을\s*)?계좌(?:\s*번호)?(?:는|를|을|은)?\s.{0,10}(적|넣|등록|바꾸|바꿔|수정|저장)/ },
   { key: 'fn-receive', path: '/money?receive=1', heard: '입금 한 번에 확인하는 법', re: /(입금|수금|받을\s*돈).{0,8}(한\s*번에|한꺼번에|몰아서|여러\s*(?:업체|곳)).{0,10}(적|넣|확인|처리|기록)|(한\s*번에|한꺼번에|몰아서)\s*(입금|수금).{0,6}(적|넣|확인|처리|기록)/, strict: true },
   { key: 'fn-clients-add', path: '/ops/clients?new=1', heard: '업체 등록하는 법', re: /(업체|고객|거래처|회사).{0,8}(등록|추가)/, says: ['새 업체 ○○ 등록해 줘'] },
   { key: 'fn-docs-request', path: '/ops/clients', heard: '서류 요청하는 법', re: /서류.{0,12}(요청|부탁|달라)/, says: ['○○ 서류 요청해 줘'] },

@@ -7275,5 +7275,40 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
   check("D-988 이미 그 상태면 저장 없이 '이미 …' 한 장 · 한 번 누르는 판 머리 '업무 상태를 이렇게 바꿀까요?'(바꿨다고 쓰지 않음)", same.type === 'info' && /이미 '진행 중'/.test(same.result.title) && ask.title === '한솔테크(주) — 업무 상태를 이렇게 바꿀까요?' && !/바꿨어요/.test(ask.title), [same.type === 'info' ? same.result.title : same.type, ask.title])
 }
 
+// ---------- D-1030 내 기록에 있는 돈 · 받을 계좌 · 견적서 — AI 로 새던 말(구독 계정으로 걸어 보며 찾음) ----------
+{
+  const T = '2026-12-30'
+  const cs = [{ id: 'c3', companyName: '한솔테크(주)' }]
+  const say = (q: string, basic = false) => {
+    const p = planCommand(q, { today: T, clients: cs, basic } as never)
+    if (!p) return 'AI'
+    if (p.kind === 'money') return `money:${p.ask.focus}:${p.ask.label}`
+    if (p.kind === 'how') return `how:${p.ask.key}`
+    if (p.kind === 'open') return `open:${p.path}`
+    return p.kind
+  }
+  const want: [string, string][] = [
+    ['이번 달 얼마 받았어', 'money:revenue:이번 달(12월)'],
+    ['지난달 얼마 들어왔지', 'money:revenue:지난달(11월)'],
+    ['오늘 얼마 받았어', 'money:revenue:오늘'],
+    ['이번 주에 얼마 받았어', 'money:revenue:이번 주'],
+    ['올해 얼마 받았어', 'money:revenue:올해(2026년)'],
+    ['아직 못 받은 돈 있어', 'money:receivable:이번 달(12월)'],
+    ['밀린 돈 있어', 'money:receivable:이번 달(12월)'],
+    ['입금 안 된 거 있어', 'money:receivable:이번 달(12월)'],
+    ['내 계좌 등록하고 싶어', 'open:/me?open=company&at=bank'],
+    ['입금 계좌 바꿔 줘', 'open:/me?open=company&at=bank'],
+    ['계좌번호 어디에 적어', 'how:fn-me'],
+  ]
+  const off = want.filter(([q, w]) => say(q) !== w || say(q, true) !== w).map(([q, w]) => `${q} → ${say(q)} · 고객 ${say(q, true)} (기대 ${w})`)
+  check("D-1030 '이번 달 얼마 받았어 · 못 받은 돈 있어 · 밀린 돈 있어' 는 내 기록의 돈 한 장 · '내 계좌 등록' 은 받을 계좌 칸으로(구독 계정도 같게)", off.length === 0, off.join(' / '))
+  check("D-1030 '○○ 견적서 만들어 줘' = 제안서와 같은 창(구독 계정은 제안서 한 장 · 대표는 상품 · 제안) · '견적서 보내야 돼' 는 할 일 그대로",
+    say('한솔테크 견적서 만들어 줘', true) === 'open:/ops/clients/c3?offer=1' && say('한솔테크 견적서 만들어 줘') === 'open:/sales/proposal?client=c3' && say('한솔테크 견적서 보내야 돼', true) === 'todo',
+    [say('한솔테크 견적서 만들어 줘', true), say('한솔테크 견적서 만들어 줘'), say('한솔테크 견적서 보내야 돼', true)])
+  const not = ['정책자금 얼마 받았어', '월급 얼마 받았어', '컨설팅비 얼마 받아', '못 받은 서류 있어', '고객 계좌번호 적어 줘', '한솔테크 계좌번호 적어 줘 123-456-78901', '계좌 등록하지 마']
+  const wrong = not.filter((q) => /^money|^open:\/me/.test(say(q, true))).map((q) => `${q} → ${say(q, true)}`)
+  check('D-1030 받지 않는 말 — 정책자금 · 월급 · 얼마 받을지(가격) · 서류 · 고객 계좌 · 번호를 같이 말한 것 · 하지 말라는 말', wrong.length === 0, wrong.join(' / '))
+}
+
 console.log(`\nhomeAsk: ${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)

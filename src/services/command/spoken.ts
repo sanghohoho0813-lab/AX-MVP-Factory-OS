@@ -207,10 +207,18 @@ const WORD_SWAPS: [RegExp, string][] = [
   [/오늘은/g, '오늘'],
   [/연락처|폰\s*번호|핸드폰\s*번호|휴대폰\s*번호/g, '전화번호'],
 ]
+/** 받은 돈 · 못 받은 돈을 묻는 다른 꼴 — 온 말이 이 꼴일 때만(업체 · 항목 · 조건이 붙은 말은 그대로) */
+const GOT_ASK = /^((?:오늘|어제|이번\s*주|금주|지난\s*주|저번\s*주|이번\s*달|이달|지난\s*달|저번\s*달|올해|금년|작년|\d{1,2}\s*월)(?:에|엔|에는|은|는)?)\s*(?:돈\s*(?:을|은)?\s*)?(?:총\s*|모두\s*|다\s*해서\s*)?얼마(?:나|를)?\s*(?:받았|들어왔)(?:어|지|나|니|을까)?\s*[?.!~]*$/
+const OWED_ASK = /^(?:아직\s*)?(?:못\s*받은\s*돈|안\s*받은\s*돈|안\s*들어온\s*돈|밀린\s*돈|(?:입금|수금)\s*안\s*된\s*(?:거|것|돈|건))\s*(?:이|은|좀)?\s*(?:있어|있나|있지|있니|있을까|남았어|남았나|남아\s*있어)\s*[?.!~]*$/
+
 export function wordForms(text: string): string[] {
   const all = String(text ?? '')
   let t = all
   const out: string[] = []
+  // '이번 달 얼마 받았어 · 아직 못 받은 돈 있어' — 내 기록에 있는 돈인데 길잡이가 못 읽어 AI 로 넘어갔다(AI 는 그 숫자를 모른다)
+  const got = GOT_ASK.exec(all.trim())
+  if (got) out.push(`${got[1]} 들어온 돈 얼마야`)
+  if (OWED_ASK.test(all.trim())) out.push('못 받은 돈 얼마야')
   for (const [re, to] of WORD_SWAPS) {
     const one = all.replace(re, to)
     if (one !== all) out.push(one)

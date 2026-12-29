@@ -262,7 +262,7 @@ const CLIENT_DEEP: readonly { re: RegExp; path: (id: string) => string; label: s
 const CLIENT_MODULES: readonly { re: RegExp; path: (id: string) => string; label: string; pro?: boolean; /** D-1012 구독 고객 계정에서 대신 여는 곳 */ basic?: { path: (id: string) => string; label: string } }[] = [
   { re: /미팅\s*준비/, path: (id) => `/sales/meeting?client=${id}`, label: '미팅 준비' },
   // D-814 상품 · 제안(그 업체로 — 고객 계정에는 닫힌 화면이라 pro)
-  { re: /제안서|상품\s*제안/, path: (id) => `/sales/proposal?client=${id}`, label: '상품 · 제안', pro: true, basic: { path: (id) => `/ops/clients/${id}?offer=1`, label: '제안서 한 장' } },
+  { re: /제안서|견적서|상품\s*제안/, path: (id) => `/sales/proposal?client=${id}`, label: '상품 · 제안', pro: true, basic: { path: (id) => `/ops/clients/${id}?offer=1`, label: '제안서 한 장' } },
   { re: /정책\s*자금/, path: (id) => `/tools/policy-funding?client=${id}`, label: '정책자금' },
   { re: /고용\s*지원금|채용\s*진단/, path: (id) => `/tools/employment?client=${id}`, label: '고용지원금' },
   { re: /연구소|전담\s*부서/, path: (id) => `/tools/labcare?client=${id}`, label: '연구소' },
@@ -274,7 +274,7 @@ const CLIENT_MODULES: readonly { re: RegExp; path: (id: string) => string; label
   { re: /홈페이지/, path: (id) => `/tools/homepage?client=${id}`, label: '홈페이지 만들기' },
 ]
 /** 모듈을 열라는 말(화면 · 모듈 이름 + 열어 · 보여 · 가 줘) 또는 만드는 모듈(홍보 글 · 홈페이지)을 만들어 달라는 말 */
-const MODULE_MAKE = /(홍보\s*글|블로그\s*글|체험단|홈페이지|제안서).{0,8}(만들어|써\s*줘|쓰자|만들자|시작|뽑아)/
+const MODULE_MAKE = /(홍보\s*글|블로그\s*글|체험단|홈페이지|제안서|견적서).{0,8}(만들어|써\s*줘|쓰자|만들자|시작|뽑아)/
 /** D-803 백업을 받으라는 말 */
 const BACKUP = /^(?:(?:자료|데이터|전체|내\s*자료)\s*)?백업\s*(?:파일\s*)?(?:좀\s*)?(?:받아|내려\s*받아|내려받아|해|떠|만들어)\s*(?:줘요?|주세요|놔|둬)?\s*[.!]*$/
 /** D-799 홈으로 */
@@ -498,6 +498,9 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
     // D-824 '내 정보 바꾸고 싶어 · 회사 이름 바꾸고 싶어 · 내 이름 바꿔 줘' — 내 정보 화면(나 · 내 회사)
     if (text.length <= 24 && !negated(text) && (/^(?:내\s*(?:정보|프로필|회사\s*(?:정보|이름)?|이름|상호|브랜드)|(?:우리\s*)?회사\s*이름|상호)\s*(?:를|을|은|는|좀)?\s*(?:어디서\s*|어떻게\s*)?(?:바꾸|바꿔|수정|변경|고치|고쳐|적어|적고|입력)/.test(text) || /^내\s*(?:채널(?:\s*분야)?|분야)\s*(?:를|을|좀)?\s*(?:바꾸고\s*싶|바꿀래|바꿔\s*줘|수정하고\s*싶|고치고\s*싶|고쳐\s*줘)/.test(text)))
       return { kind: 'open', path: '/me', label: '내 정보', heard: '내 정보 열기', toast: '내 정보를 열었어요 — 고치고 [저장] 을 누르세요' }
+    // '내 계좌 등록하고 싶어 · 입금 계좌 바꿔 줘' — 받을 계좌 칸으로(고객 계좌 · 번호를 같이 말한 말은 받지 않는다 · 저장은 사람이)
+    if (text.length <= 24 && !negated(text) && /^(?:(?:내|제|우리|입금\s*받을|입금|받을)\s*)?계좌(?:\s*번호)?\s*(?:를|을|은|는|좀)?\s*(?:등록|추가|바꾸|바꿔|바뀌|수정|변경|고치|고쳐|적어|적고|넣어|넣고|입력)\D*$/.test(text))
+      return { kind: 'open', path: '/me?open=company&at=bank', label: '받을 계좌', heard: '받을 계좌 적는 칸 열기', toast: '받을 계좌 칸을 열었어요 — 적고 [저장] 을 누르세요' }
     if (exportAsk(text)) return { kind: 'open', path: '/settings?tab=data', label: '내 자료 내려받기', heard: '자료 내려받는 곳 열기', toast: '설정 › 데이터를 열었어요 — [전체 내려받기] 를 누르세요' }
     const out = signoutAsk(text)
     if (out) return { kind: 'account', ask: out }
@@ -730,7 +733,7 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
   // 1⁗″ 모듈 · 영업 화면을 그 업체로(D-789) — '○○ 정책자금 열어 줘' 가 업체 화면만 여는 대신 그 모듈이 그 업체로(문구 · 사례 글 말은 위에서 먼저 받는다)
   if (clientId && text.length <= 50 && (wantsOpen || MODULE_MAKE.test(text)) && !/(문구|문자|카톡|메시지|서류함|맞춤\s*추천|업체\s*화면|계산기|설계서)/.test(text)) {
     const mod = CLIENT_MODULES.find((m) => m.re.test(text))
-    if (mod && ctx.basic && mod.basic && /제안서/.test(text)) {
+    if (mod && ctx.basic && mod.basic && /제안서|견적서/.test(text)) {
       const name = ctx.clients.find((c) => c.id === clientId)?.companyName ?? '업체'
       return { kind: 'open', path: mod.basic.path(encodeURIComponent(clientId)), label: `${name} · ${mod.basic.label}`, heard: `${name} ${mod.basic.label} 열기`, toast: `${name} — 제안서 만드는 창을 열었어요` }
     }
