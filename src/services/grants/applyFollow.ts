@@ -75,7 +75,7 @@ function askOf(record: Pick<ClientOpsRecord, 'fees'>, a: FundingApplication, tod
   return null
 }
 
-/** 이 업체에 지금 물을 것 — 오래 기다린 것부터(확인함 · 업체 화면의 '지원사업 신청' 탭이 물을 것이 있을 때 보이는 것도 이 함수) */
+/** 이 업체에 지금 물을 것 — 오래 기다린 것부터(확인함이 이 함수로 묻는다) */
 export function applyAsks(record: Pick<ClientOpsRecord, 'fundingApplications' | 'fees'>, today: string): ApplyAsk[] {
   return record.fundingApplications
     .map((a) => askOf(record, a, today))

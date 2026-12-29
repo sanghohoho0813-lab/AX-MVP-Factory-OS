@@ -788,7 +788,7 @@ async function run() {
     fnMissing.length === 0 && fnThin.length === 0 && fnNoMenu.length === 0 && fnBadBasic.length === 0 && usedFn.size >= 50 && functionGuidesOf('sales').length === 6 /* D-1016 메모 정리하기 */ &&
       !functionGuidesOf('client-ops', { pilot: true }).some((x) => ['fn-client-portal', 'fn-client-consulting', 'fn-client-ai'].includes(x.key)) &&
       !functionGuidesOf('client-ops', { pilot: true, basic: true }).some((x) => x.key === 'fn-client-funding') &&
-      functionGuidesOf('client-ops').length === CLIENT_DETAIL_TABS.length + 31 /* D-1023 소개 부탁 · D-1019 매달 받는 돈 · D-1018 같은 분의 기록 모으기 · D-654 녹음해서 적기 · D-667 지금 할 것 · D-680 이 업체 사례로 글 쓰기 · D-681 고객에게 보낼 보고서 · D-689 고객에게 추천 · D-713 이 업체로 AI 비서에게 묻기 · D-975 반응 남기기 */ && functionGuidesOf('client-ops', { pilot: true }).every((x) => !x.key.startsWith('fn-talk-')) && functionGuidesOf('decide').length === 2 && functionGuidesOf('calendar').length === 4 /* D-757 주간 · 월간 · 연간 */ && functionGuidesOf('today').length === 10 /* D-1007 약속 결과 남기기 · D-653 보낼 안내 · D-657 받은 서류 · D-681 고객 화면 챙길 것 · D-684 재계약했어요 · D-899 바로 하기 */ && functionGuidesOf('mk-threads').length === 7 /* D-680 내 고객 사례 넣기 · 고객 이름 가리기 */ && functionGuidesOf('mk-plan').length === 1 && functionGuidesOf('mk-shorts').length === 1 && functionGuidesOf('mk-week').length === 2 && functionGuidesOf('mk-make').length === 2 && functionGuidesOf('mk-top').length === 1 && functionGuidesOf('mk-basics').length === 4 && functionGuidesOf('settings', { pilot: true, basic: true }).some((x) => x.key === 'fn-export') && functionGuidesOf('settings', { pilot: true, basic: true }).some((x) => x.key === 'fn-textscale') && menuGuide('fn-client-smart').what.includes('제도') && !menuGuide('fn-client-smart', { basic: true }).what.includes('제도') && hasMenuGuide('fn-search'),
+      functionGuidesOf('client-ops').length === CLIENT_DETAIL_TABS.length + 32 /* D-1031 카톡 대화 붙여넣기 · D-1023 소개 부탁 · D-1019 매달 받는 돈 · D-1018 같은 분의 기록 모으기 · D-654 녹음해서 적기 · D-667 지금 할 것 · D-680 이 업체 사례로 글 쓰기 · D-681 고객에게 보낼 보고서 · D-689 고객에게 추천 · D-713 이 업체로 AI 비서에게 묻기 · D-975 반응 남기기 */ && functionGuidesOf('client-ops', { pilot: true }).every((x) => !x.key.startsWith('fn-talk-')) && functionGuidesOf('decide').length === 2 && functionGuidesOf('calendar').length === 4 /* D-757 주간 · 월간 · 연간 */ && functionGuidesOf('today').length === 10 /* D-1007 약속 결과 남기기 · D-653 보낼 안내 · D-657 받은 서류 · D-681 고객 화면 챙길 것 · D-684 재계약했어요 · D-899 바로 하기 */ && functionGuidesOf('mk-threads').length === 7 /* D-680 내 고객 사례 넣기 · 고객 이름 가리기 */ && functionGuidesOf('mk-plan').length === 1 && functionGuidesOf('mk-shorts').length === 1 && functionGuidesOf('mk-week').length === 2 && functionGuidesOf('mk-make').length === 2 && functionGuidesOf('mk-top').length === 1 && functionGuidesOf('mk-basics').length === 4 && functionGuidesOf('settings', { pilot: true, basic: true }).some((x) => x.key === 'fn-export') && functionGuidesOf('settings', { pilot: true, basic: true }).some((x) => x.key === 'fn-textscale') && menuGuide('fn-client-smart').what.includes('제도') && !menuGuide('fn-client-smart', { basic: true }).what.includes('제도') && hasMenuGuide('fn-search'),
     `missing=${fnMissing.join()} thin=${fnThin.join()} nomenu=${fnNoMenu.join()} basic=${fnBadBasic.join()} used=${usedFn.size}`,
   )
   // 받는 쪽이 없으면 일까지 건너뛰는 꼴 — `onSaved?.(await undo())` 는 onSaved 가 없을 때 undo 도 부르지 않는다(말로 한 [보냈어요] 되돌리기가 실제로 안 되던 까닭)
@@ -1206,19 +1206,21 @@ async function run() {
     const list = outboundNotices([rec, archived], today)
     const kinds = list.map((n) => `${n.kind}:${n.mark.type === 'notice' ? n.mark.id : n.mark.reqId}`)
     check(
-      'K53 D-653 고르기 · 순서 — 내일 약속 → 지난 돈 → 서류 4일째 → 오늘 돈 → 곧(2일 안) 돈 · 조건 대기 · 받은 돈 · 먼 날 · 90일 넘은 · 1일째 요청 · 보관 업체는 없음',
-      kinds.join('|') === 'meet:meet:2026-11-25|fee:fee:over|docs:r1|fee:fee:today|fee:fee:soon',
+      'K53 D-653 고르기 · 순서 — 내일 약속 → 돈(한 업체는 한 통 D-1033 — 지난 · 오늘 · 2일 안) → 서류 4일째 · 조건 대기 · 받은 돈 · 먼 날 · 90일 넘은 · 1일째 요청 · 보관 업체는 없음',
+      kinds.join('|') === 'meet:meet:2026-11-25|fee:fee:over|docs:r1',
       kinds,
     )
     const meet = list[0]
     const over = list[1]
     const docs = list[2]
+    /** 돈이 한 건뿐이면 예전 글 그대로 */
+    const one = (id: string) => outboundNotices([{ ...rec, fees: rec.fees.filter((f) => f.id === id) }], today).find((n) => n.kind === 'fee')
     check(
       "K53 D-653 문구 — '김한빛 대표님' · 내일 날짜 · 시각 · 약속 이름 · 지난 돈 금액(330만원) · 예정일 · 서류 남은 것만 · 1억 5,000만원 · 영업자 이름 · 수수료 0",
       meet.title === '내일 2차 미팅 · 오후 2시' && meet.text.startsWith('안녕하세요, 김한빛 대표님.') && meet.text.includes('내일 11월 25일(수) 오후 2시 2차 미팅 일정 확인차') &&
-        over.title === '착수금 330만원 · 예정일 4일 지남' && over.text.includes('11월 20일(금) 입금 예정이었던 착수금 330만원 건이') &&
+        over.title === '받을 돈 3건 · 예정일 4일 지남' && over.text.includes('착수금 330만원: 11월 20일(금) 입금 예정이었으나') && over.text.includes('잔금: 오늘 11월 24일(화) 입금 예정') && over.text.includes('중도금 1억 5,000만원: 입금 예정일은 11월 26일(목)') &&
         docs.title === '서류 2가지 · 4일째 안 옴' && docs.text.includes('1. 대표님 생년월일') && docs.text.includes('2. 주주 구성 메모') &&
-        list[4].title === '중도금 1억 5,000만원 · 2일 뒤 입금 예정' && list[3].title === '잔금 · 오늘 입금 예정' &&
+        one('over')?.title === '착수금 330만원 · 예정일 4일 지남' && one('over')?.text.includes('11월 20일(금) 입금 예정이었던 착수금 330만원 건이') === true && one('soon')?.title === '중도금 1억 5,000만원 · 2일 뒤 입금 예정' && one('today')?.title === '잔금 · 오늘 입금 예정' &&
         list.every((n) => !n.text.includes('박영업') && !n.text.includes('50만원') && n.phone === '010-1234-5678'),
       list.map((n) => [n.title, n.text]),
     )
@@ -1374,9 +1376,9 @@ async function run() {
     const after = outboundNotices([s3.record], today).map((n) => n.kind)
     const undone = s1.undo(s3.record)
     check(
-      'K53 D-653 보냈어요 — 약속 · 돈은 notices · 서류는 그 요청의 다시 부탁한 날 · 활동 기록 한 줄씩 · 셋 다 목록에서 빠짐 · 약속만 되돌리면 약속만 다시',
+      'K53 D-653 보냈어요 — 약속 · 돈은 notices · 서류는 그 요청의 다시 부탁한 날 · 활동 기록 한 줄씩 · 셋 다 목록에서 빠짐(돈은 한 통에 든 셋 모두) · 약속만 되돌리면 약속만 다시',
       s3.record.notices?.['meet:2026-11-25'] === today && s3.record.notices?.['fee:over'] === today && s3.record.docRequests?.find((r) => r.id === 'r1')?.resentAt === today &&
-        s3.record.activity.slice(0, 3).every((a) => a.kind === 'notice' && a.text.startsWith('고객에게 안내 보냄 — ')) && after.join(',') === 'fee,fee' &&
+        s3.record.activity.slice(0, 3).every((a) => a.kind === 'notice' && a.text.startsWith('고객에게 안내 보냄 — ')) && after.join(',') === '' && s3.record.notices?.['fee:today'] === today && s3.record.notices?.['fee:soon'] === today &&
         !undone.notices?.['meet:2026-11-25'] && undone.notices?.['fee:over'] === today && outboundNotices([undone], today)[0]?.kind === 'meet' &&
         undone.activity.filter((a) => a.kind === 'notice').length === 2 && s3.undo(s3.record).docRequests?.find((r) => r.id === 'r1')?.resentAt === undefined,
       { notices: s3.record.notices, after, undone: undone.notices },
