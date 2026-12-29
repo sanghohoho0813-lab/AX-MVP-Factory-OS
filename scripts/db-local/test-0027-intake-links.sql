@@ -55,7 +55,7 @@ reset role;
 -- ---------- 로그인 안 한 사람(공개 화면) ----------
 select set_config('request.jwt.claim.sub', '', false);
 set role anon;
-select qa.eq('A1 공개 화면 = 제목 · 소개만', (select public.public_intake_form(slug)::text from qa.slugs where k = 'P'), '{"intro": "정책자금 · 고용지원금 상담", "title": "팀장 상담"}');
+select qa.eq('A1 공개 화면 = 제목 · 소개(+ 0042 표시)만', (select public.public_intake_form(slug)::text from qa.slugs where k = 'P'), '{"again": true, "intro": "정책자금 · 고용지원금 상담", "title": "팀장 상담"}');
 select qa.eq('A2 대문자 · 앞뒤 빈칸 주소도 같은 화면', (select (public.public_intake_form('  ' || upper(slug) || ' ') ->> 'title') from qa.slugs where k = 'P'), '팀장 상담');
 select qa.eq('A3 없는 주소 = null', coalesce(public.public_intake_form('000000000000')::text, 'null') || ' ' || coalesce(public.public_intake_form('')::text, 'null') || ' ' || coalesce(public.public_intake_form(null)::text, 'null'), 'null null null');
 select qa.no('A4 주인 상태 함수 부를 수 없음', $q$select public.intake_link_state((select v from qa.ids where k = 'P'))$q$);

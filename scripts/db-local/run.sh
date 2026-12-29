@@ -205,6 +205,14 @@ su postgres -c "psql -q -d $DB -c \"update public.billing_config set survey_days
 if [ "$a $w $rb $b $d9" = "4 0 falsefalse$n0 4 9일" ] && [ "$n0" -ge 1 ]; then out="$out
 PASS  확인 SQL(0041): 1~4 '좋음' · 오류 0 → 되돌리기 → 앱 · 대표 함수 못 부름 · 설문 답 그대로($n0) → 다시 → '좋음' · 대표가 바꾼 날 수 그대로"; else out="$out
 FAIL  확인 SQL(0041): 좋음 $a/4 · 오류 $w · 되돌린 뒤 [$rb] (답 $n0) · 다시 $b/4 · 날 수 [$d9]"; fi
+# D-1035 0042 확인(verify_after_0042.sql) — 전부 넣은 DB: 1~3 '좋음' → 되돌리기(0027 의 두 함수 그대로) → '없음' → 다시 → '좋음'
+v42() { su postgres -c "psql -At -F '|' -d $DB -c \"\$(cat supabase/manual/verify_after_0042.sql)\"" 2>&1; }
+a=$(v42 | grep -cE '^[1-3]\|.*\|좋음$'); w=$(v42 | grep -c ERROR)
+psqlq < supabase/manual/rollback_0042.sql > /dev/null 2>&1; r1=$(v42 | grep -cE '^[12]\|.*\|없음$'); r3=$(v42 | grep -cE '^3\|.*\|좋음$')
+psqlq < supabase/migrations/20261230000042_intake_again.sql > /dev/null 2>&1; b=$(v42 | grep -cE '^[1-3]\|.*\|좋음$')
+if [ "$a $w $r1 $r3 $b" = "3 0 2 1 3" ]; then out="$out
+PASS  확인 SQL(0042): 1~3 '좋음' · 오류 0 → 되돌리기 → 예전 함수(권한 그대로) → 다시 → '좋음'"; else out="$out
+FAIL  확인 SQL(0042): 좋음 $a/3 · 오류 $w · 되돌린 뒤 $r1/2 · 권한 $r3 · 다시 $b/3"; fi
 echo "$out"
 pass=$(echo "$out" | grep -c '^PASS'); bad=$(echo "$out" | grep -cE '^FAIL|ERROR')
 echo "통과 $pass · 실패 $bad"

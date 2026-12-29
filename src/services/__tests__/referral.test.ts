@@ -4,7 +4,7 @@ import type { ClientOpsRecord } from '../../types/clientOps'
 import { byFromQuery, readReferTag, referCode, referTag, withBy } from '../../lib/referTag'
 import { REFER_SKIP, recentGood, referAskText, referDue, referForwardText, referIndex, referLink, referMoment, referNotice, referredBy, referredFrom, thanksNotices, withReferSkipped, withoutReferSkipped } from '../referral'
 import { outboundNotices, withNoticeSent } from '../outbound'
-import { EMPTY_INTAKE_FORM, messageMax, validateIntake, type IntakeForm } from '../intakeLink'
+import { EMPTY_INTAKE_FORM, messageMax, noteSent, validateIntake, type IntakeForm } from '../intakeLink'
 import { withSalesInfo } from '../salesPipeline'
 import { agentNameGuess, contractCloseDraft } from '../salesContract'
 import { gatheredRecord } from '../clientGather'
@@ -219,6 +219,25 @@ const applied = (id: string, concern: string, over: object = {}) =>
   for (const t of ['한솔테크 소개 부탁했어', '한솔테크 소개 부탁 문자 보냈어', '한솔테크 소개 부탁했다고 적어 줘']) check(`말 '${t}'`, sentTick(t, names)?.kinds.join() === 'refer', sentTick(t, names))
   check("'감사 인사 보냈어' 는 첫 인사가 아니다", sentTick('한솔테크 감사 인사 보냈어', names)?.kinds.join() === 'thanks' && sentTick('한솔테크 첫 인사 보냈어', names)?.kinds.join() === 'hello')
   check('그냥 감사 문자 써 달라는 말은 예전 그대로', clientAsk('한솔테크 감사 문자 써 줘', names)?.kind !== 'text')
+}
+
+/* D-1035 하루 안에 다시 보낸 글 — 서버가 적지 않는 것을 '전달됐어요' 라고 하지 않게 */
+{
+  const mem = () => {
+    const m = new Map<string, string>()
+    return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), all: () => [...m.entries()].join('|') }
+  }
+  const s = mem()
+  const f = (message: string, over: object = {}) => ({ ...EMPTY_INTAKE_FORM, name: '박다시', phone: '010-2222-0001', message, ...over })
+  const at = Date.parse('2026-12-30T01:00:00Z')
+  const H = 3600_000
+  check('처음 보냄은 그냥 보낸 것', noteSent('abc', f('정책자금 상담'), at, s) === false)
+  check('번호 · 글을 그대로 남기지 않는다', !/2222|정책자금|박다시/.test(s.all()), s.all())
+  check('하루 안에 다른 글이면 새 글은 안 들어간 것', noteSent('abc', f('급합니다', { phone: '01022220001' }), at + 3 * H, s) === true)
+  check('같은 글 · 빈 글이면 버려진 것이 없다', noteSent('abc', f('정책자금  상담 '), at + 3 * H, s) === false && noteSent('abc', f(''), at + 3 * H, s) === false)
+  check('다른 연락처 · 다른 주소는 새 신청', noteSent('abc', f('급합니다', { phone: '010-3333-0001' }), at + 3 * H, s) === false && noteSent('def', f('급합니다'), at + 3 * H, s) === false)
+  check('다시 보냈다고 하루를 새로 세지 않는다', noteSent('abc', f('또'), at + 23 * H, s) === true && noteSent('abc', f('또'), at + 25 * H, s) === false)
+  check('저장 공간을 막아 둔 브라우저 · 깨진 값', noteSent('abc', f('글'), at, null) === false && noteSent('abc', f('글'), at, { getItem: () => '{x', setItem: () => { throw new Error('full') } }) === false)
 }
 
 /* 말로 */

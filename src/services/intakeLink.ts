@@ -224,7 +224,8 @@ export const offIntakeLink = (workspaceId: string) => call('intake_link_off', { 
 
 // ---------------------------------------------------------------- 서버 — 공개 화면(로그인 없음)
 
-export type PublicFormLoad = { status: 'open'; title: string; intro: string } | { status: 'closed' } | { status: 'error' }
+/** appends — 서버가 하루 안에 다시 보낸 글도 이어 적는다(0042 적용 뒤). 아니면 처음 것만 남는다 */
+export type PublicFormLoad = { status: 'open'; title: string; intro: string; appends: boolean } | { status: 'closed' } | { status: 'error' }
 
 export async function loadPublicIntakeForm(slug: string): Promise<PublicFormLoad> {
   if (!slug || getDataModeConfig().mode !== 'supabase') return { status: 'closed' }
@@ -233,10 +234,60 @@ export async function loadPublicIntakeForm(slug: string): Promise<PublicFormLoad
     if (error) return isIntakeMissing(error) ? { status: 'closed' } : { status: 'error' }
     if (!data || typeof data !== 'object') return { status: 'closed' }
     const o = data as Record<string, unknown>
-    return { status: 'open', title: str(o.title) || '상담 신청', intro: str(o.intro) }
+    return { status: 'open', title: str(o.title) || '상담 신청', intro: str(o.intro), appends: o.again === true }
   } catch {
     return { status: 'error' }
   }
+}
+
+/**
+ * D-1035 이 기기에서 보낸 신청 — 하루 안에 같은 연락처로 다시 보내면 서버(0027)는 'ok' 만 돌려주고 새로 적은 글을 적지 않는다.
+ * 그때 '전달됐어요' 라고 하지 않으려고 주소마다 '언제 보냈나' 만 이 브라우저에 남긴다(번호는 그대로 두지 않고 알아볼 수 없는 숫자로).
+ */
+const SENT_KEY = (slug: string): string => `axmvp.asked.${slug}`
+const DAY_MS = 24 * 60 * 60 * 1000
+const markOf = (text: string): string => {
+  let h = 0x811c9dc5
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193) >>> 0
+  return h.toString(36)
+}
+type SentStore = Pick<Storage, 'getItem' | 'setItem'>
+type SentForm = Pick<IntakeForm, 'phone' | 'email' | 'message'>
+/** m 누구(연락처) · w 무슨 글 · at 처음 보낸 때 */
+interface SentMark { m: string; w: string; at: number }
+const whoOf = (f: SentForm): string => markOf(f.phone.replace(/[^0-9]/g, '') || f.email.trim().toLowerCase())
+const wordsOf = (f: SentForm): string => markOf(f.message.replace(/\s+/g, ' ').trim())
+const sentOf = (store: SentStore, slug: string, now: number): SentMark[] => {
+  try {
+    const list = JSON.parse(store.getItem(SENT_KEY(slug)) ?? '[]') as unknown
+    return Array.isArray(list) ? (list as SentMark[]).filter((x) => x && typeof x.m === 'string' && typeof x.at === 'number' && now - x.at >= 0 && now - x.at < DAY_MS) : []
+  } catch {
+    return []
+  }
+}
+/** 저장 공간을 막아 둔 브라우저(사생활 보호 모드)에서는 읽기만 해도 오류가 난다 — 신청 결과가 '안 됐어요' 로 바뀌지 않게 */
+const browserStore = (): SentStore | null => {
+  try {
+    return typeof window === 'undefined' ? null : window.localStorage
+  } catch {
+    return null
+  }
+}
+/**
+ * 방금 보낸 것을 적어 두고, 새로 적은 글이 버려졌는지 돌려준다 — 하루 안에 같은 연락처로 '다른 글' 을 또 보냈을 때만 참.
+ * 처음 보낸 때는 그대로 둔다(다시 보냈다고 하루를 새로 세지 않는다 · 서버와 같은 셈).
+ */
+export function noteSent(slug: string, f: SentForm, now = Date.now(), store: SentStore | null = browserStore()): boolean {
+  if (!store) return false
+  const list = sentOf(store, slug, now)
+  const before = list.find((x) => x.m === whoOf(f))
+  if (before) return f.message.trim() !== '' && before.w !== wordsOf(f)
+  try {
+    store.setItem(SENT_KEY(slug), JSON.stringify([...list, { m: whoOf(f), w: wordsOf(f), at: now }].slice(-10)))
+  } catch {
+    // 못 남겨도 신청은 그대로 간다
+  }
+  return false
 }
 
 /** 'ok' = 접수됨(같은 연락처 다시 · 로봇 칸도 ok) · 'closed' = 그 사이 주소가 닫힘 */

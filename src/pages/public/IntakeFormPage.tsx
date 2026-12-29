@@ -18,6 +18,7 @@ import {
   intakeErrorText,
   loadPublicIntakeForm,
   messageMax,
+  noteSent,
   sourceFromQuery,
   submitPublicIntake,
   validateIntake,
@@ -41,7 +42,7 @@ export default function IntakeFormPage({ slug }: { slug: string }) {
   const [form, setForm] = useState<IntakeForm>(() => ({ ...EMPTY_INTAKE_FORM, source: typeof window !== 'undefined' ? sourceFromQuery(window.location.search) : '', by: typeof window !== 'undefined' ? byFromQuery(window.location.search) : '' }))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [done, setDone] = useState(false)
+  const [done, setDone] = useState<'' | 'sent' | 'again'>('')
   const [tries, setTries] = useState(0)
 
   useEffect(() => {
@@ -70,7 +71,11 @@ export default function IntakeFormPage({ slug }: { slug: string }) {
     try {
       const r = await submitPublicIntake(slug, form)
       if (r === 'closed') setLoad({ status: 'closed' })
-      else setDone(true)
+      else {
+        // 하루 안에 같은 연락처로 또 보낸 글은 서버가 적지 않는다(0042 전) — 그때는 '전달됐어요' 라고 하지 않는다
+        const dropped = noteSent(slug, form) && load?.status === 'open' && !load.appends
+        setDone(dropped ? 'again' : 'sent')
+      }
     } catch (cause) {
       setError(intakeErrorText(cause))
     } finally {
@@ -106,6 +111,17 @@ export default function IntakeFormPage({ slug }: { slug: string }) {
         <button type="button" onClick={() => setTries((n) => n + 1)} className="tap min-h-12 rounded-(--radius-control) border border-slate-300 bg-white px-4 text-base font-semibold text-slate-800 hover:bg-slate-50">
           다시 열기
         </button>
+      </Shell>
+    )
+  }
+  if (done === 'again') {
+    return (
+      <Shell>
+        <div className="flex flex-col items-start gap-2" role="status" data-testid="intake-again">
+          <CheckCircle2 aria-hidden="true" className="size-9 text-success-600" />
+          <h1 className="text-xl font-bold break-keep text-slate-900">신청은 이미 들어가 있어요 — 곧 연락드릴게요</h1>
+          <p className="text-base break-keep text-slate-700">먼저 보내신 신청이 전달돼 있어요. 방금 적으신 글은 따로 전달되지 않았으니, 연락드릴 때 말씀해 주세요.</p>
+        </div>
       </Shell>
     )
   }
