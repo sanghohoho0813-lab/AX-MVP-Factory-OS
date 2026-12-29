@@ -3,9 +3,7 @@
  *
  * 위험 신호(원본 riskSignals 5규칙, 한 업체에 하나 · 먼저 맞는 것):
  *   다음 할 일 날짜 지남 → 제안 완료 뒤 7일 후속 없음 → 견적 전달 뒤 7일 변화 없음 → 점수 70+ 인데 다음 할 일 없음 → 예상 수임료 300만+ 인데 미팅 기록 없음
- * 재접촉 명분(원본 recontactList): 60일 넘게 활동 없음 · 보류 30일 지남 이 **시점 이유** 이고,
- *   직원 · 연구소 · 정책자금 관심은 **덧붙이는 이유** 다. 원본은 직원만 있어도 거의 모든 업체를 올렸는데,
- *   목록이 업체 수만큼 길어져 쓸모가 없어서 시점 이유가 있는 곳만 올린다(DECISIONS D-117).
+ * 다시 연락할 곳은 recontact.ts 한 곳이 고른다(D-1026 — 예전 '재접촉 명분' 은 확인하지 않은 말을 고객 문구에 넣었다).
  * 순수 함수 · 규칙 계산.
  */
 
@@ -16,7 +14,6 @@ import { salesStageOf } from './salesPipeline'
 import { toEngineItem } from './salesMeeting'
 import { scoreLead } from './salesEngine'
 import type { ProposalTopic } from './salesLibrary'
-import { customerWho } from './customerWho'
 
 const DAY = 86_400_000
 
@@ -85,49 +82,6 @@ export function salesRisks(records: ClientOpsRecord[], today: string, now: Date 
     if (reason) out.push({ record: r, reason, action })
   }
   return out.slice(0, 10)
-}
-
-export interface SalesRecontact {
-  record: ClientOpsRecord
-  reasons: string[]
-  /** 복사할 연락 문구 (원본 문구 틀) */
-  ment: string
-  /** 마지막 활동 뒤 지난 날 */
-  days: number
-}
-
-/** 다시 연락할 곳 — 오래 조용한 곳부터 최대 12곳 */
-export function salesRecontacts(records: ClientOpsRecord[], now: Date = new Date()): SalesRecontact[] {
-  const out: SalesRecontact[] = []
-  for (const r of records) {
-    if (r.archivedAt !== null) continue
-    const stage = salesStageOf(r)
-    const ds = daysSince(lastSalesTouch(r), now) ?? 999
-    // D-125: 안쪽 이유(대표가 보는 것)와 고객에게 보내는 문구를 나눈다 — 예전에는 '관리 접점 회복이 필요합니다' 같은
-    // 안쪽 말이 그대로 고객 카톡에 들어갔다
-    const timing: string[] = []
-    if (ds >= 60) timing.push(ds >= 999 ? '연락 기록 없음' : `${ds}일째 연락 없음`)
-    const heldDays = daysSince(r.sales?.movedAt, now) ?? 0
-    if (stage === 'hold' && heldDays >= 30) timing.push(`보류한 지 ${heldDays}일 — 다시 연락할 때`)
-    if (timing.length === 0) continue
-    const extra: string[] = []
-    const emp = parseInt(String(r.employeeCount ?? '').replace(/[^0-9]/g, ''), 10)
-    const it = r.sales?.interests ?? []
-    if (Number.isFinite(emp) && emp > 0) extra.push('직원 수가 바뀌었으면 고용지원금 다시 보기')
-    if (it.includes('연구소')) extra.push('연구소 · 인증 요건 다시 보기')
-    if (it.includes('정책자금')) extra.push('정책자금 · 보증 다시 보기')
-    const reasons = [...timing, ...extra].slice(0, 2)
-    const hook = it.includes('정책자금')
-      ? '새로 나온 정책자금 · 보증 일정이 있어 한번 살펴봐 드리면 좋을 것 같아 연락드렸습니다.'
-      : it.includes('연구소')
-        ? '연구소 · 인증 쪽 요건이 달라진 부분이 있어 확인해 드리려고 연락드렸습니다.'
-        : Number.isFinite(emp) && emp > 0
-          ? '요즘 직원 채용은 어떠신지, 고용지원금 받을 수 있는 부분이 있는지 확인해 드리려고 연락드렸습니다.'
-          : '요즘 회사 사정은 어떠신지, 도와드릴 부분이 있는지 여쭤보려고 연락드렸습니다.'
-    const who = customerWho(r, `${r.companyName} 대표님`)
-    out.push({ record: r, reasons, days: ds, ment: `${who}, 오랜만에 안부 드립니다. ${hook} 편하실 때 10분 정도 통화 가능하실까요?` })
-  }
-  return out.sort((a, b) => b.days - a.days).slice(0, 12)
 }
 
 /** 제안 주제 → 연락할 고객 (원본 relatedCustomersForTopic 규칙: 관심사 · 메모/고민 낱말 · 업종) */

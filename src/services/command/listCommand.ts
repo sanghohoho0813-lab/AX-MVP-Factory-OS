@@ -57,7 +57,8 @@ export interface ListAsk {
   /** D-952 key = stage — 그 단계에 오래(영업 보드 '오래 머묾' 과 같은 날 수) 머문 곳만 */
   stale?: boolean
   /** key = care — 재계약 · 1주년 · 오래 조용 가운데 하나만 물었을 때 */
-  care?: 'renewal' | 'anniversary' | 'quiet'
+  /** 'again' = 계약 전 업체 가운데 다시 연락할 곳(D-1026 — 영업 보드와 같은 목록) */
+  care?: 'renewal' | 'anniversary' | 'quiet' | 'again'
   /** key = rank */
   by?: RankBy
   /** key = rank · by = signedIn | addedIn */
@@ -74,6 +75,9 @@ export interface ListAsk {
   cert?: { certs: CertName[]; have: boolean }
   heard: string
 }
+
+/** D-1026 계약 전 업체인데 조용한 곳을 묻는 말 */
+const LEAD_QUIET = /(?:잠재\s*고객|가망\s*고객|상담|미팅|제안|견적|만나).{0,10}(?:연락\s*(?:이\s*)?(?:없|뜸|끊|안\s*(?:한|된|하)|못\s*한)|답(?:장)?\s*(?:이\s*)?없|조용)|(?:연락\s*(?:이\s*)?(?:없는|뜸한|끊긴|안\s*[한된]|못\s*한)|조용한)\s*(?:잠재|가망)\s*고객/
 
 /** 여러 업체를 가리키는 말 */
 const MANY = /(업체|고객|회사|거래처|(?<![가-힣])곳|군데|(?:있는|된|되는|받은|지난|남은|인|한|준|낸)\s*데)/
@@ -504,6 +508,8 @@ export function listAsk(text: string): ListAsk | null {
     if (docq2) return docq2
   }
   if (DEADLINE.test(t) && !/(재계약|계약\s*(?:기간|만료|종료)|할\s*일|할일|일정)/.test(t)) return { key: 'deadline', heard: '다가오는 마감 · 기한' }
+  // D-1026 잠재고객 · 상담 · 제안을 말한 '연락 끊긴 …' 은 계약 고객 목록이 아니라 계약 전 업체 목록('제안하고 연락 없는 업체 어디야' 에 계약 고객을 답했다)
+  if (LEAD_QUIET.test(t) && (WHICH.test(t) || /(?:업체|고객|회사|곳)(?:들)?\s*\??$/.test(t))) return { key: 'care', care: 'again', heard: '다시 연락할 잠재고객' }
   // D-940 '요즘 연락 없는 고객 · 연락 뜸한 업체'(묻는 말끝 없이 이름만 말해도) — 오래 조용한 계약 고객 목록
   if (/^(?:요즘\s*|최근\s*|한동안\s*|오래\s*)?연락\s*(?:이\s*)?(?:없는|뜸한|끊긴|안\s*한|못\s*한)\s*(?:계약\s*)?(?:고객|업체|거래처|회사)(?:들|사)?\s*(?:은|는)?\s*(?:누구(?:야)?|어디(?:야)?|있어|있나|알려\s*줘|보여\s*줘|뭐\s*있어)?\s*\??$/.test(t)) return { key: 'care', care: 'quiet', heard: '오래 조용한 계약 고객' }
   if (!MANY.test(t) || !WHICH.test(t)) return null

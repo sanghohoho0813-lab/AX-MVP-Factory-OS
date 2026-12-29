@@ -640,25 +640,67 @@ function qe(e) {
 	return e;
 })();
 //#endregion
+//#region src/lib/josa.ts
+var Je = {
+	0: !0,
+	1: !0,
+	2: !1,
+	3: !0,
+	4: !1,
+	5: !1,
+	6: !0,
+	7: !0,
+	8: !0,
+	9: !1
+}, Ye = /* @__PURE__ */ new Set([
+	"l",
+	"m",
+	"n",
+	"r"
+]);
+function Xe(e) {
+	let t = e.replace(/[\s)\]}'"’”·.,!?]+$/u, "").replace(/\([^()]*\)$/u, "").trimEnd().slice(-1);
+	if (!t) return null;
+	let n = t.charCodeAt(0);
+	if (n >= 44032 && n <= 55203) {
+		let e = (n - 44032) % 28;
+		return e === 0 ? "none" : e === 8 ? "rieul" : "some";
+	}
+	return t in Je ? t === "1" || t === "7" || t === "8" ? "rieul" : Je[t] ? "some" : "none" : /[a-z]/i.test(t) ? Ye.has(t.toLowerCase()) ? t.toLowerCase() === "l" || t.toLowerCase() === "r" ? "rieul" : "some" : "none" : null;
+}
+function Ze(e, t) {
+	let [n, r] = t.split("/"), i = Xe(e);
+	return t === "으로/로" ? i === "some" ? n : r : i === "some" || i === "rieul" ? n : r;
+}
+function M(e, t) {
+	return `${e}${Ze(e, t)}`;
+}
+//#endregion
+//#region src/services/scenarioAnswers.ts
+var Qe = (e) => `scn.${e}`;
+function $e(e, t) {
+	return e.decided?.[Qe(t)]?.a ?? null;
+}
+//#endregion
 //#region src/services/outbound.ts
-var Je = /^\d{4}-\d{2}-\d{2}$/;
-function Ye(e) {
+var et = /^\d{4}-\d{2}-\d{2}$/;
+function tt(e) {
 	if (!e || typeof e != "object" || Array.isArray(e)) return {};
 	let t = {};
-	for (let [n, r] of Object.entries(e).slice(-300)) !/^(meet|fee|hello|got|done|reply|news|refer|thanks):[^\s]{1,120}$/.test(n) || typeof r != "string" || !Je.test(r) || (t[n] = r);
+	for (let [n, r] of Object.entries(e).slice(-300)) !/^(meet|fee|hello|got|done|reply|news|refer|thanks|again):[^\s]{1,120}$/.test(n) || typeof r != "string" || !et.test(r) || (t[n] = r);
 	return Object.keys(t).length ? { notices: t } : {};
 }
 //#endregion
 //#region src/services/marketing/clientCase.ts
-var Xe = /^\d{4}-\d{2}-\d{2}$/;
-function Ze(e) {
+var nt = /^\d{4}-\d{2}-\d{2}$/;
+function rt(e) {
 	if (!e || typeof e != "object") return {};
 	let t = e.at;
-	return typeof t == "string" && Xe.test(t.trim()) ? { caseConsent: { at: t.trim() } } : {};
+	return typeof t == "string" && nt.test(t.trim()) ? { caseConsent: { at: t.trim() } } : {};
 }
 //#endregion
 //#region src/services/clientOpsService.ts
-function Qe() {
+function it() {
 	return {
 		status: "not_started",
 		dueDate: "",
@@ -669,10 +711,10 @@ function Qe() {
 		waitingSince: null
 	};
 }
-function $e() {
-	return Object.fromEntries(b().map((e) => [e.key, Qe()]));
+function at() {
+	return Object.fromEntries(b().map((e) => [e.key, it()]));
 }
-function et() {
+function ot() {
 	return {
 		received: !1,
 		issuedAt: "",
@@ -683,16 +725,16 @@ function et() {
 		updatedAt: null
 	};
 }
-function tt() {
-	return Object.fromEntries(w.map((e) => [e.key, et()]));
+function st() {
+	return Object.fromEntries(w.map((e) => [e.key, ot()]));
 }
-function nt(e) {
-	let t = $e();
+function ct(e) {
+	let t = at();
 	if (e.services && typeof e.services == "object") {
 		let n = e.services, r = /* @__PURE__ */ new Set([...b().map((e) => e.key), ...Object.keys(n).filter(c)]);
 		for (let e of r) {
 			let r = n[e];
-			t[e] ??= Qe(), r && (t[e] = {
+			t[e] ??= it(), r && (t[e] = {
 				...t[e],
 				...r,
 				status: x(r.status)
@@ -717,7 +759,7 @@ function nt(e) {
 		note: [t.policyFund.note, n].filter(Boolean).join("\n")
 	}), t;
 }
-function rt(e) {
+function lt(e) {
 	if (typeof e != "object" || !e) return d();
 	let t = e, n = t.kind === "cash" || t.kind === "insurance" || t.kind === "mixed" ? t.kind : "";
 	return {
@@ -738,7 +780,7 @@ function rt(e) {
 		termFrom: typeof t.termFrom == "string" && /^\d{4}-\d{2}-\d{2}$/.test(t.termFrom) ? t.termFrom : ""
 	};
 }
-var it = [
+var ut = [
 	"manual",
 	"businessRegistration",
 	"corporateRegistry",
@@ -757,32 +799,32 @@ var it = [
 	"withholding",
 	"vatReturn",
 	"siteReport"
-], at = (e) => typeof e == "string" && it.includes(e), ot = (e) => typeof e == "string" ? e : "";
-function st(e) {
+], dt = (e) => typeof e == "string" && ut.includes(e), ft = (e) => typeof e == "string" ? e : "";
+function pt(e) {
 	if (!e || typeof e != "object" || Array.isArray(e)) return {};
 	let t = {};
 	for (let [n, r] of Object.entries(e)) {
 		if (!r || typeof r != "object") continue;
 		let e = r.status === "confirmed" || r.status === "estimated" ? r.status : "entered";
 		t[n] = {
-			source: at(r.source) ? r.source : "manual",
+			source: dt(r.source) ? r.source : "manual",
 			status: e,
-			asOf: ot(r.asOf),
-			confirmedAt: ot(r.confirmedAt),
-			updatedAt: ot(r.updatedAt),
+			asOf: ft(r.asOf),
+			confirmedAt: ft(r.confirmedAt),
+			updatedAt: ft(r.updatedAt),
 			...Array.isArray(r.dismissed) ? { dismissed: r.dismissed.filter((e) => typeof e == "string") } : {},
 			...r.byPerson === !0 ? { byPerson: !0 } : {}
 		};
 	}
 	return t;
 }
-function ct(e) {
+function mt(e) {
 	if (!e || typeof e != "object" || Array.isArray(e)) return {};
 	let t = {};
 	for (let [n, r] of Object.entries(e)) typeof r == "string" && r.trim() !== "" && (t[n] = r);
 	return t;
 }
-var lt = [
+var ht = [
 	"ceo",
 	"spouse",
 	"child",
@@ -793,36 +835,36 @@ var lt = [
 	"corp",
 	"other"
 ];
-function ut(e) {
+function gt(e) {
 	return Array.isArray(e) ? e.filter((e) => e && typeof e == "object").map((e) => {
 		let t = (e) => {
 			let t = typeof e == "number" ? e : Number(String(e ?? "").replace(/,/g, ""));
 			return Number.isFinite(t) && t > 0 ? t : 0;
 		};
 		return {
-			id: ot(e.id) || r(),
-			name: ot(e.name),
-			relation: lt.includes(e.relation) ? e.relation : "other",
+			id: ft(e.id) || r(),
+			name: ft(e.name),
+			relation: ht.includes(e.relation) ? e.relation : "other",
 			shares: Math.floor(t(e.shares)),
 			acquirePrice: t(e.acquirePrice)
 		};
 	}) : [];
 }
-function dt(e) {
+function _t(e) {
 	return Array.isArray(e) ? e.filter((e) => e && typeof e == "object" && typeof e.key == "string" && typeof e.value == "string" && e.value.trim() !== "").map((e) => ({
-		id: ot(e.id) || r(),
+		id: ft(e.id) || r(),
 		key: e.key,
 		value: e.value,
-		source: at(e.source) ? e.source : "manual",
-		asOf: ot(e.asOf),
-		ref: ot(e.ref),
-		foundAt: ot(e.foundAt),
+		source: dt(e.source) ? e.source : "manual",
+		asOf: ft(e.asOf),
+		ref: ft(e.ref),
+		foundAt: ft(e.foundAt),
 		...typeof e.label == "string" && e.label.trim() !== "" ? { label: e.label.trim() } : {},
 		...p(e.group) ? { group: e.group } : {},
 		...typeof e.note == "string" && e.note.trim() !== "" ? { note: e.note.trim().slice(0, 80) } : {}
 	})) : [];
 }
-function ft(e) {
+function vt(e) {
 	return Array.isArray(e) ? e.map((e) => ({
 		id: typeof e?.id == "string" && e.id !== "" ? e.id : r(),
 		group: p(e?.group) ? e.group : "identity",
@@ -830,7 +872,7 @@ function ft(e) {
 		value: typeof e?.value == "string" ? e.value : ""
 	})).filter((e) => e.label.trim() !== "") : [];
 }
-function pt(e) {
+function yt(e) {
 	return Array.isArray(e) ? e.map((e) => ({
 		id: typeof e?.id == "string" && e.id !== "" ? e.id : r(),
 		key: typeof e?.key == "string" && e.key !== "" ? e.key : D(),
@@ -839,16 +881,16 @@ function pt(e) {
 		sensitive: e?.sensitive === !0
 	})).filter((e) => e.label !== "") : [];
 }
-var mt = (e) => typeof e == "string" && u.includes(e);
-function ht(e) {
+var bt = (e) => typeof e == "string" && u.includes(e);
+function xt(e) {
 	let t = e.conditionKind;
 	return (t === "funding_executed" || t === "funding_50m" || t === "funding_100m" || t === "project_done" || t === "custom") && e.dueDate ? {
 		...e,
 		dueDate: ""
 	} : e;
 }
-function gt(e) {
-	if (Array.isArray(e.fees)) return e.fees.map((e) => ht({
+function St(e) {
+	if (Array.isArray(e.fees)) return e.fees.map((e) => xt({
 		id: e.id ?? r(),
 		serviceKey: e.serviceKey ?? null,
 		kind: e.kind ?? "deposit",
@@ -860,7 +902,7 @@ function gt(e) {
 		dueDate: typeof e.dueDate == "string" ? e.dueDate : "",
 		receivedAt: typeof e.receivedAt == "string" ? e.receivedAt : null,
 		note: e.note ?? "",
-		...mt(e.conditionKind) ? { conditionKind: e.conditionKind } : {},
+		...bt(e.conditionKind) ? { conditionKind: e.conditionKind } : {},
 		...typeof e.conditionText == "string" && e.conditionText.trim() !== "" ? { conditionText: e.conditionText.slice(0, 80) } : {},
 		...typeof e.conditionMetAt == "string" && /^\d{4}-\d{2}-\d{2}$/.test(e.conditionMetAt) ? { conditionMetAt: e.conditionMetAt } : {},
 		...typeof e.monthly == "string" && e.monthly !== "" ? { monthly: e.monthly.slice(0, 60) } : {}
@@ -892,11 +934,11 @@ function gt(e) {
 		note: ""
 	}), t;
 }
-function _t(e) {
+function Ct(e) {
 	let t = (e?.note ?? "").trim(), n = /0\d{1,2}[\s.-]?\d{3,4}[\s.-]?\d{4}/.exec(t);
 	return n ? n[0] : "";
 }
-function vt(e) {
+function wt(e) {
 	if (!e || typeof e != "object") return {};
 	let t = {};
 	for (let [n, r] of Object.entries(e).slice(-300)) {
@@ -908,7 +950,7 @@ function vt(e) {
 	}
 	return Object.keys(t).length ? { decided: t } : {};
 }
-function yt(e) {
+function Tt(e) {
 	if (!Array.isArray(e)) return {};
 	let t = (e, t = 200) => typeof e == "string" ? e.slice(0, t) : "", n = (e, t, n) => Array.isArray(e) ? e.filter((e) => e && typeof e == "object").slice(0, t).map((e) => n(e)).filter((e) => e !== null) : [], r = [];
 	for (let i of e.slice(0, 5)) {
@@ -964,7 +1006,7 @@ function yt(e) {
 	}
 	return r.length ? { docUploads: r } : {};
 }
-function bt(e) {
+function Et(e) {
 	if (!Array.isArray(e)) return {};
 	let t = (e, t = 80) => typeof e == "string" ? e.slice(0, t) : "", n = [];
 	for (let r of e.slice(0, 5)) {
@@ -987,12 +1029,12 @@ function bt(e) {
 	}
 	return n.length ? { diagnosisGiven: n } : {};
 }
-function xt(e) {
+function Dt(e) {
 	if (!e || typeof e != "object") return {};
 	let t = e, n = (e) => typeof e == "string" && /^\d{4}-\d{2}-\d{2}$/.test(e) ? e : "", r = {};
 	return n(t.lastContactAt) && (r.lastContactAt = n(t.lastContactAt)), n(t.snoozeUntil) && (r.snoozeUntil = n(t.snoozeUntil)), Object.keys(r).length ? { care: r } : {};
 }
-function St(e) {
+function Ot(e) {
 	if (!e || typeof e != "object") return {};
 	let t = e;
 	if (typeof t.at != "string" || !t.at) return {};
@@ -1003,8 +1045,8 @@ function St(e) {
 		...n ? { requestedBy: n } : {}
 	} };
 }
-function Ct(e) {
-	let t = a(), n = pt(e.customDocuments), i = tt();
+function kt(e) {
+	let t = a(), n = yt(e.customDocuments), i = st();
 	if (e.documents && typeof e.documents == "object") {
 		let t = e.documents, r = /* @__PURE__ */ new Set([
 			...w.map((e) => e.key),
@@ -1014,7 +1056,7 @@ function Ct(e) {
 		]);
 		for (let e of r) {
 			let n = t[e];
-			i[e] ??= et(), n && (i[e] = {
+			i[e] ??= ot(), n && (i[e] = {
 				...i[e],
 				...n
 			}, i[e].fileName && !i[e].received && (i[e] = {
@@ -1022,13 +1064,13 @@ function Ct(e) {
 				received: !0
 			}));
 		}
-	} else for (let e of n) i[e.key] ??= et();
+	} else for (let e of n) i[e.key] ??= ot();
 	return {
 		id: e.id ?? r(),
 		workspaceId: e.workspaceId ?? null,
 		companyName: e.companyName ?? "",
 		contactName: e.contactName ?? "",
-		contactPhone: e.contactPhone || (e.legacyPhoneMoved ? "" : _t(i.representativePhone)),
+		contactPhone: e.contactPhone || (e.legacyPhoneMoved ? "" : Ct(i.representativePhone)),
 		legacyPhoneMoved: !0,
 		contactEmail: e.contactEmail ?? "",
 		businessNumber: e.businessNumber ?? "",
@@ -1051,17 +1093,17 @@ function Ct(e) {
 		nextAction: e.nextAction ?? "",
 		nextActionDueDate: e.nextActionDueDate ?? "",
 		notes: e.notes ?? "",
-		services: nt(e),
+		services: ct(e),
 		documents: i,
-		contract: rt(e.contract),
-		customFields: ft(e.customFields),
-		factMeta: st(e.factMeta),
-		factValues: ct(e.factValues),
-		factInbox: dt(e.factInbox),
-		shareholderRegister: ut(e.shareholderRegister),
-		taxProfile: ct(e.taxProfile),
+		contract: lt(e.contract),
+		customFields: vt(e.customFields),
+		factMeta: pt(e.factMeta),
+		factValues: mt(e.factValues),
+		factInbox: _t(e.factInbox),
+		shareholderRegister: gt(e.shareholderRegister),
+		taxProfile: mt(e.taxProfile),
 		customDocuments: n,
-		fees: gt(e),
+		fees: St(e),
 		notes_list: Array.isArray(e.notes_list) ? e.notes_list.map((e) => ({
 			id: e.id ?? r(),
 			text: typeof e.text == "string" ? e.text : "",
@@ -1099,7 +1141,7 @@ function Ct(e) {
 			createdAt: e.createdAt ?? t,
 			updatedAt: e.updatedAt ?? t
 		})) : [],
-		toolResults: Tt(e.toolResults),
+		toolResults: jt(e.toolResults),
 		sales: de(e.sales),
 		activity: Array.isArray(e.activity) ? e.activity.filter((e) => e && typeof e.text == "string" && typeof e.at == "string").map((e) => ({
 			id: e.id ?? r(),
@@ -1108,23 +1150,23 @@ function Ct(e) {
 			serviceKey: e.serviceKey ?? null,
 			at: e.at
 		})).slice(0, 200) : [],
-		...xt(e.care),
-		...vt(e.decided),
-		...yt(e.docUploads),
-		...bt(e.diagnosisGiven),
+		...Dt(e.care),
+		...wt(e.decided),
+		...Tt(e.docUploads),
+		...Et(e.diagnosisGiven),
 		...qe(e.docRequests),
-		...Ye(e.notices),
+		...tt(e.notices),
 		...Ne(e.uploadHint),
-		...Ze(e.caseConsent),
+		...rt(e.caseConsent),
 		...e.portalInvite && typeof e.portalInvite == "object" && /^\d{4}-\d{2}-\d{2}$/.test(String(e.portalInvite.at ?? "")) ? { portalInvite: { at: String(e.portalInvite.at) } } : {},
 		...e.clientType === "consultant" ? { clientType: "consultant" } : {},
-		...St(e.provisional),
+		...Ot(e.provisional),
 		archivedAt: typeof e.archivedAt == "string" ? e.archivedAt : null,
 		createdAt: e.createdAt ?? t,
 		updatedAt: e.updatedAt ?? t
 	};
 }
-function wt(e) {
+function At(e) {
 	if (!Array.isArray(e)) return [];
 	let t = [];
 	for (let n of e) {
@@ -1141,7 +1183,7 @@ function wt(e) {
 	}
 	return t.slice(0, 24);
 }
-function Tt(e) {
+function jt(e) {
 	if (!Array.isArray(e)) return [];
 	let t = [];
 	for (let n of e) {
@@ -1155,56 +1197,20 @@ function Tt(e) {
 			verdictLabel: typeof e.verdictLabel == "string" ? e.verdictLabel : "",
 			summary: typeof e.summary == "string" ? e.summary : "",
 			data: e.data ?? null,
-			deadlines: wt(e.deadlines),
+			deadlines: At(e.deadlines),
 			createdAt: typeof e.createdAt == "string" ? e.createdAt : a(),
 			publishedUpdateId: typeof e.publishedUpdateId == "string" ? e.publishedUpdateId : null,
-			...Et(e.openPath) ? { openPath: Et(e.openPath) } : {}
+			...Mt(e.openPath) ? { openPath: Mt(e.openPath) } : {}
 		});
 	}
 	return t;
 }
-function Et(e) {
+function Mt(e) {
 	return typeof e == "string" && /^\/(tools\/[\w\-/]*|assistant)(\?[\w\-=&%.]*)?$/.test(e) ? e : "";
 }
 //#endregion
-//#region src/lib/josa.ts
-var Dt = {
-	0: !0,
-	1: !0,
-	2: !1,
-	3: !0,
-	4: !1,
-	5: !1,
-	6: !0,
-	7: !0,
-	8: !0,
-	9: !1
-}, Ot = /* @__PURE__ */ new Set([
-	"l",
-	"m",
-	"n",
-	"r"
-]);
-function kt(e) {
-	let t = e.replace(/[\s)\]}'"’”·.,!?]+$/u, "").replace(/\([^()]*\)$/u, "").trimEnd().slice(-1);
-	if (!t) return null;
-	let n = t.charCodeAt(0);
-	if (n >= 44032 && n <= 55203) {
-		let e = (n - 44032) % 28;
-		return e === 0 ? "none" : e === 8 ? "rieul" : "some";
-	}
-	return t in Dt ? t === "1" || t === "7" || t === "8" ? "rieul" : Dt[t] ? "some" : "none" : /[a-z]/i.test(t) ? Ot.has(t.toLowerCase()) ? t.toLowerCase() === "l" || t.toLowerCase() === "r" ? "rieul" : "some" : "none" : null;
-}
-function At(e, t) {
-	let [n, r] = t.split("/"), i = kt(e);
-	return t === "으로/로" ? i === "some" ? n : r : i === "some" || i === "rieul" ? n : r;
-}
-function M(e, t) {
-	return `${e}${At(e, t)}`;
-}
-//#endregion
 //#region src/services/customerFacts.ts
-var jt = [
+var Nt = [
 	{
 		key: "companyName",
 		label: "회사명",
@@ -1345,10 +1351,10 @@ var jt = [
 		kind: "text"
 	}
 ];
-function Mt(e) {
-	return jt.find((t) => t.key === e);
+function Pt(e) {
+	return Nt.find((t) => t.key === e);
 }
-var Nt = {
+var Ft = {
 	manual: "직접 적음",
 	businessRegistration: "사업자등록증",
 	corporateRegistry: "법인등기부등본",
@@ -1367,42 +1373,42 @@ var Nt = {
 	withholding: "원천세 신고서",
 	vatReturn: "부가세 신고서",
 	siteReport: "사업장현황신고서"
-}, Pt = {
+}, It = {
 	confirmed: "확인됨",
 	entered: "적어 둠",
 	estimated: "예상값"
 };
-function Ft(e) {
+function Lt(e) {
 	let t = Number(String(e).replace(/[,\s원]/g, ""));
 	return Number.isFinite(t) && String(e).trim() !== "" ? t : null;
 }
-function It(e) {
+function Rt(e) {
 	let t = e < 0 ? "-" : "", n = Math.abs(Math.round(e));
 	if (n < 1e4) return `${t}${n.toLocaleString("ko-KR")}원`;
 	let r = Math.floor(n / 1e8), i = Math.round(n % 1e8 / 1e4);
 	return r > 0 && i > 0 ? `${t}${r.toLocaleString("ko-KR")}억 ${i.toLocaleString("ko-KR")}만원` : r > 0 ? `${t}${r.toLocaleString("ko-KR")}억원` : i > 0 ? `${t}${i.toLocaleString("ko-KR")}만원` : `${t}${n.toLocaleString("ko-KR")}원`;
 }
-function Lt(e, t) {
+function zt(e, t) {
 	if (!t) return "";
 	if (e?.kind === "won") {
-		let e = Ft(t);
-		return e === null ? t : It(e);
+		let e = Lt(t);
+		return e === null ? t : Rt(e);
 	}
 	return e?.kind === "count" && /^\d+$/.test(t.trim()) ? `${t.trim()}명` : t;
 }
-function Rt(e, t) {
+function Bt(e, t) {
 	return t.field ? (e[t.field] ?? "").trim() : (e.factValues?.[t.key] ?? "").trim();
 }
-function zt(e, t) {
-	let n = Mt(t);
+function Vt(e, t) {
+	let n = Pt(t);
 	if (!n) return null;
-	let r = Rt(e, n), i = e.factMeta?.[t], a = r ? i?.status ?? "entered" : "missing", o = r ? i?.source ?? "manual" : null, s = r ? [Nt[o] + (i?.asOf ? ` ${i.asOf}` : ""), Pt[a]].join(" · ") : "";
+	let r = Bt(e, n), i = e.factMeta?.[t], a = r ? i?.status ?? "entered" : "missing", o = r ? i?.source ?? "manual" : null, s = r ? [Ft[o] + (i?.asOf ? ` ${i.asOf}` : ""), It[a]].join(" · ") : "";
 	return {
 		key: t,
 		label: n.label,
 		group: n.group,
 		value: r,
-		display: Lt(n, r),
+		display: zt(n, r),
 		status: a,
 		source: o,
 		sourceLabel: s,
@@ -1413,7 +1419,7 @@ function zt(e, t) {
 	};
 }
 function N(e, t) {
-	let n = zt(e, t);
+	let n = Vt(e, t);
 	return n && n.status !== "missing" ? n.value : "";
 }
 function P(e) {
@@ -1426,21 +1432,21 @@ function F(e, t) {
 	let n = t.replace(/\s/g, "");
 	return P(e).find(([e]) => e.slice(3).replace(/\s/g, "").startsWith(n))?.[1] ?? "";
 }
-function Bt(e) {
-	let t = F(e, "연구개발비"), n = /^(?:(20\d{2})년\s*)?([^(]+?)\s*(?:\(|$)/.exec(t), r = n ? Ht(n[2]) : null;
+function Ht(e) {
+	let t = F(e, "연구개발비"), n = /^(?:(20\d{2})년\s*)?([^(]+?)\s*(?:\(|$)/.exec(t), r = n ? Wt(n[2]) : null;
 	return n && r !== null && r > 0 ? {
 		won: r,
 		year: n[1] ?? "",
 		text: t
 	} : null;
 }
-function Vt(e) {
+function Ut(e) {
 	let t = N(e, "researchLab").trim();
 	if (t && !/^(없음|아니오|아니요|미보유|해당\s*없음|-)$/.test(t)) return t;
 	let n = P(e).find(([e]) => /^cf:(기업부설연구소|연구개발전담부서)/.test(e));
 	return n ? `${n[0].slice(3).replace(/\s*\(\d+\)$/, "")}(${n[1]})` : "";
 }
-function Ht(e) {
+function Wt(e) {
 	let t = e.replace(/[\s,원]/g, "");
 	if (!t) return null;
 	let n = /^(-?)(?:(\d+(?:\.\d+)?)억)?(?:(\d+(?:\.\d+)?)천만)?(?:(\d+(?:\.\d+)?)만)?(\d+)?$/.exec(t);
@@ -1452,8 +1458,8 @@ function Ht(e) {
 }
 //#endregion
 //#region src/services/clientOrder.ts
-var Ut = /\(주\)|㈜|주식회사|\(유\)|유한회사|유한책임회사|합자회사|합명회사|회사법인|\(사\)|사단법인|재단법인/;
-function Wt(e) {
+var Gt = /\(주\)|㈜|주식회사|\(유\)|유한회사|유한책임회사|합자회사|합명회사|회사법인|\(사\)|사단법인|재단법인/;
+function Kt(e) {
 	if ((e.corporateNumber ?? "").trim() !== "") return "corporation";
 	let t = (e.businessNumber ?? "").replace(/\D/g, "");
 	if (t.length === 10) {
@@ -1469,11 +1475,11 @@ function Wt(e) {
 		].includes(e)) return "corporation";
 		if (e >= 1 && e <= 79 || e >= 90 && e <= 99) return "individual";
 	}
-	return Ut.test(e.companyName) ? "corporation" : "individual";
+	return Gt.test(e.companyName) ? "corporation" : "individual";
 }
 //#endregion
 //#region src/tools/shared/clientPrefill.ts
-var Gt = [
+var qt = [
 	{
 		value: "real_estate",
 		words: [
@@ -1548,14 +1554,14 @@ var Gt = [
 		]
 	}
 ];
-function Kt(e) {
+function Jt(e) {
 	let t = (e ?? "").replace(/\s/g, "");
 	if (!t) return "";
-	for (let e of Gt) if (e.words.some((e) => t.includes(e))) return e.value;
+	for (let e of qt) if (e.words.some((e) => t.includes(e))) return e.value;
 	return "";
 }
-function qt(e) {
-	if (Wt({
+function Yt(e) {
+	if (Kt({
 		companyName: e.companyName ?? "",
 		businessNumber: e.businessNumber,
 		corporateNumber: e.corporateNumber
@@ -1563,13 +1569,13 @@ function qt(e) {
 	let t = (e.businessNumber ?? "").replace(/\D/g, ""), n = t.length === 10 ? Number(t.slice(3, 5)) : null;
 	return n !== null && (n >= 1 && n <= 79 || n >= 90 && n <= 99) ? "individual" : "";
 }
-function Jt(e) {
+function Xt(e) {
 	let t = /(\d{1,3}(?:,\d{3})+|\d+)/.exec(e ?? "");
 	if (!t) return null;
 	let n = Number(t[1].replace(/,/g, ""));
 	return Number.isFinite(n) ? n : null;
 }
-function Yt(e, t) {
+function Zt(e, t) {
 	let n = /^(\d{4})-(\d{2})-(\d{2})$/.exec(e ?? "");
 	if (!n) return null;
 	let r = Number(n[1]), i = Number(n[2]), a = Number(n[3]), o = new Date(r, i - 1, a);
@@ -1577,70 +1583,70 @@ function Yt(e, t) {
 	let s = (t.getFullYear() - r) * 12 + (t.getMonth() - (i - 1));
 	return t.getDate() < a && --s, s < 0 ? null : s;
 }
-function Xt(e, t) {
-	let n = Yt(e, t);
+function Qt(e, t) {
+	let n = Zt(e, t);
 	return n === null ? null : Math.floor(n / 12);
 }
-function Zt(e, t) {
+function $t(e, t) {
 	if (!/^\d{4}-\d{2}-\d{2}$/.test(e ?? "")) return null;
 	let n = /* @__PURE__ */ new Date(`${e}T00:00:00`);
 	if (Number.isNaN(n.getTime())) return null;
 	let r = t.getFullYear() - n.getFullYear(), i = t.getMonth() - n.getMonth();
 	return (i < 0 || i === 0 && t.getDate() < n.getDate()) && --r, r < 0 ? null : r;
 }
-var Qt = /(\d{4}-\d{2}-\d{2})\s*까지/;
-function $t(e, t) {
-	let n = P(e).filter(([e]) => /^cf:중소기업\s*확인/.test(e)).map(([, e]) => e).filter((e) => !((Qt.exec(e)?.[1] ?? "9999") < t));
+var en = /(\d{4}-\d{2}-\d{2})\s*까지/;
+function tn(e, t) {
+	let n = P(e).filter(([e]) => /^cf:중소기업\s*확인/.test(e)).map(([, e]) => e).filter((e) => !((en.exec(e)?.[1] ?? "9999") < t));
 	return n.some((e) => /중기업/.test(e)) ? "중기업" : n.some((e) => /소기업|소상공인/.test(e)) ? "소기업" : "";
 }
-function en(e, t) {
-	return P(e).some(([e, n]) => /^cf:벤처기업/.test(e) && !((Qt.exec(n)?.[1] ?? "9999") < t));
+function nn(e, t) {
+	return P(e).some(([e, n]) => /^cf:벤처기업/.test(e) && !((en.exec(n)?.[1] ?? "9999") < t));
 }
-function tn(e) {
+function rn(e) {
 	return P(e).filter(([e]) => /^cf:벤처기업/.test(e)).map(([, e]) => /확인일\s*(\d{4}-\d{2}-\d{2})/.exec(e)?.[1] ?? "").filter(Boolean).sort()[0] ?? "";
 }
-function nn(e, t) {
-	let n = zt(e, t);
+function an(e, t) {
+	let n = Vt(e, t);
 	if (!n || n.status === "missing") return null;
-	let r = Ft(n.value);
+	let r = Lt(n.value);
 	return r === null ? null : {
 		won: r,
 		asOf: n.asOf,
 		estimated: n.status === "estimated"
 	};
 }
-var rn = (e) => `${e.getFullYear()}-${String(e.getMonth() + 1).padStart(2, "0")}-${String(e.getDate()).padStart(2, "0")}`;
-function an(e, t) {
+var on = (e) => `${e.getFullYear()}-${String(e.getMonth() + 1).padStart(2, "0")}-${String(e.getDate()).padStart(2, "0")}`;
+function sn(e, t) {
 	let n = N(e, "establishedAt"), r = N(e, "representativeBirth");
 	return {
 		companyName: N(e, "companyName"),
-		businessType: qt(e),
+		businessType: Yt(e),
 		representativeBirth: r,
 		establishedAt: n,
-		industry: Kt(e.industry) || Kt(e.businessItem) || Kt(e.businessCategory),
+		industry: Jt(e.industry) || Jt(e.businessItem) || Jt(e.businessCategory),
 		industryText: (e.industry ?? "").trim() || [e.businessCategory, e.businessItem].map((e) => (e ?? "").trim()).filter(Boolean).join(" "),
-		employeeCount: Jt(N(e, "employeeCount")),
-		years: Xt(n, t),
-		months: Yt(n, t),
-		representativeAge: Zt(r, t),
+		employeeCount: Xt(N(e, "employeeCount")),
+		years: Qt(n, t),
+		months: Zt(n, t),
+		representativeAge: $t(r, t),
 		representativeName: N(e, "representativeName"),
 		businessNumber: N(e, "businessNumber"),
 		corporateNumber: N(e, "corporateNumber"),
 		address: N(e, "businessAddress"),
-		revenue: nn(e, "revenue"),
-		operatingProfit: nn(e, "operatingProfit"),
-		netIncome: nn(e, "netIncome"),
-		totalAssets: nn(e, "totalAssets"),
-		totalLiabilities: nn(e, "totalLiabilities"),
-		ventureConfirmedAt: tn(e),
-		ventureValidNow: en(e, rn(t)),
-		smeSize: $t(e, rn(t))
+		revenue: an(e, "revenue"),
+		operatingProfit: an(e, "operatingProfit"),
+		netIncome: an(e, "netIncome"),
+		totalAssets: an(e, "totalAssets"),
+		totalLiabilities: an(e, "totalLiabilities"),
+		ventureConfirmedAt: rn(e),
+		ventureValidNow: nn(e, on(t)),
+		smeSize: tn(e, on(t))
 	};
 }
 //#endregion
 //#region src/tools/shared/toolStorage.ts
-var on = null;
-function sn(e, t = on) {
+var cn = null;
+function ln(e, t = cn) {
 	if (!t) return e;
 	let n = `${e}@ws.${t}`;
 	try {
@@ -1653,38 +1659,38 @@ function sn(e, t = on) {
 }
 //#endregion
 //#region src/tools/labcare/lib/assessmentOptions.ts
-function cn(e) {
+function un(e) {
 	return /유흥|카지노|사행|도박|가상자산|블록체인.?매매/.test(e ?? "");
 }
 //#endregion
 //#region src/tools/labcare/lib/feasibility.ts
-function ln(e) {
+function dn(e) {
 	return e.withinStartup3y === !0 ? "within" : e.withinStartup3y === !1 ? "over" : e.withinStartup3y === null ? "unknown" : e.businessMonths <= 36 ? "within" : "over";
 }
-function un(e) {
-	return e.sizeConfirmed !== !1 && e.companySize === "소기업" && ln(e) === "within";
+function fn(e) {
+	return e.sizeConfirmed !== !1 && e.companySize === "소기업" && dn(e) === "within";
 }
-function dn(e) {
-	let t = ln(e);
+function pn(e) {
+	let t = dn(e);
 	return t === "over" ? !1 : e.sizeConfirmed === !1 || e.companySize === "소기업" && t === "unknown";
 }
-function fn(e) {
+function mn(e) {
 	if (e.isOverseasLab) return 5;
 	if (e.isVenture || e.isResearcherFounded) return 2;
 	switch (e.companySize) {
-		case "소기업": return un(e) ? 2 : 3;
+		case "소기업": return fn(e) ? 2 : 3;
 		case "중기업": return e.becameMediumWithinYear ? 3 : 5;
 		case "중견기업": return 7;
 		case "대기업": return 10;
 	}
 }
-var pn = [
+var hn = [
 	"인정 가능",
 	"추가 확인 필요",
 	"인정 어려움"
 ];
-function mn(e, t) {
-	let n = hn(e, t);
+function gn(e, t) {
+	let n = _n(e, t);
 	return n.relaxed && n.rank === 0 && t.sizeConfirmed === !1 ? {
 		rank: 1,
 		note: `${n.note} — ★ 기업 규모를 골라야 중소기업 완화 기준을 쓸 수 있습니다`
@@ -1693,7 +1699,7 @@ function mn(e, t) {
 		note: n.note
 	};
 }
-function hn(e, t) {
+function _n(e, t) {
 	let n = t.companySize === "소기업" || t.companySize === "중기업", r = e.major !== "비이공계", i = e.education === "박사" || e.education === "석사" || e.education === "학사", a = t.industryField === "산업디자인 분야" || t.industryField === "서비스 분야";
 	if (r && i) return {
 		rank: 0,
@@ -1748,20 +1754,20 @@ function hn(e, t) {
 		note: "현재 입력 기준 학력·자격·경력 요건이 확인되지 않습니다"
 	};
 }
-function gn(e, t) {
-	let n = [], r = mn(e, t), i = r.rank;
+function vn(e, t) {
+	let n = [], r = gn(e, t), i = r.rank;
 	n.push(r.note);
 	let a = (e) => {
 		i = Math.max(i, e);
 	};
-	return e.fullTime || (a(2), n.push("비상근 — 연구전담요원은 상시 근무가 필요합니다 (상근 전환 전 인정 어려움)")), e.insured || (a(1), n.push("4대보험 가입(예정) 확인 필요 — 미가입 상태로는 등록이 어렵습니다")), e.isCeo ? un(t) && i === 0 ? (a(1), n.push("대표자 — 창업 3년 이내 소기업 예외 가능성 있음 (대표자 카드 참고, 전담성 확인 필요 · ★ 예외 세부 요건 확인)")) : i === 0 && dn(t) ? (a(1), n.push("대표자 — 설립일·기업 규모를 확인해야 창업 3년 이내 소기업 예외를 볼 수 있습니다 (지금은 예외를 적용하지 않음)")) : (a(2), n.push("대표자 — 창업 3년 이내 소기업 외에는 연구전담요원 인정이 어렵습니다")) : (e.researchDedicated || (a(2), n.push("연구업무 전담이 아님 — 연구전담요원은 연구개발 업무만 전담해야 합니다")), e.hasOtherDuties && (a(2), n.push("생산·판매·관리 등 다른 업무 겸직 — 겸직 해소 전 인정이 어렵습니다")), e.isRegisteredExec && (a(1), n.push("등기임원 — 업무영역·전담성에 따라 인정이 제한될 수 있어 확인 필요"))), e.daytimeGradSchool && (a(1), n.push("주간 일반대학원 재학 — 원칙적으로 등록 불가하나, 국가연구개발사업 참여 석사과정 등 예외 해당 여부 확인 필요")), e.dutyDescription.trim() || (a(1), n.push("실제 담당할 연구업무 내용 입력 필요")), {
+	return e.fullTime || (a(2), n.push("비상근 — 연구전담요원은 상시 근무가 필요합니다 (상근 전환 전 인정 어려움)")), e.insured || (a(1), n.push("4대보험 가입(예정) 확인 필요 — 미가입 상태로는 등록이 어렵습니다")), e.isCeo ? fn(t) && i === 0 ? (a(1), n.push("대표자 — 창업 3년 이내 소기업 예외 가능성 있음 (대표자 카드 참고, 전담성 확인 필요 · ★ 예외 세부 요건 확인)")) : i === 0 && pn(t) ? (a(1), n.push("대표자 — 설립일·기업 규모를 확인해야 창업 3년 이내 소기업 예외를 볼 수 있습니다 (지금은 예외를 적용하지 않음)")) : (a(2), n.push("대표자 — 창업 3년 이내 소기업 외에는 연구전담요원 인정이 어렵습니다")) : (e.researchDedicated || (a(2), n.push("연구업무 전담이 아님 — 연구전담요원은 연구개발 업무만 전담해야 합니다")), e.hasOtherDuties && (a(2), n.push("생산·판매·관리 등 다른 업무 겸직 — 겸직 해소 전 인정이 어렵습니다")), e.isRegisteredExec && (a(1), n.push("등기임원 — 업무영역·전담성에 따라 인정이 제한될 수 있어 확인 필요"))), e.daytimeGradSchool && (a(1), n.push("주간 일반대학원 재학 — 원칙적으로 등록 불가하나, 국가연구개발사업 참여 석사과정 등 예외 해당 여부 확인 필요")), e.dutyDescription.trim() || (a(1), n.push("실제 담당할 연구업무 내용 입력 필요")), {
 		candidate: e,
-		verdict: pn[i],
+		verdict: hn[i],
 		notes: n
 	};
 }
-var _n = "창업 3년 경과 시 대표자는 연구전담요원에서 제외되므로, 사전에 변경신고 또는 연구전담요원 교체(충원)를 검토해야 합니다.";
-function vn(e) {
+var yn = "창업 3년 경과 시 대표자는 연구전담요원에서 제외되므로, 사전에 변경신고 또는 연구전담요원 교체(충원)를 검토해야 합니다.";
+function bn(e) {
 	let t = e.candidates.find((e) => e.isCeo);
 	if (!t) return {
 		applicable: !1,
@@ -1770,8 +1776,8 @@ function vn(e) {
 		cautions: ["대표자 겸직을 검토하려면 후보자에 대표자를 추가해 주세요."],
 		threeYearNote: ""
 	};
-	let n = un(e), r = ln(e), i = mn(t, e), a = [];
-	if (!n && dn(e)) {
+	let n = fn(e), r = dn(e), i = gn(t, e), a = [];
+	if (!n && pn(e)) {
 		let t = e.sizeConfirmed === !1;
 		return {
 			applicable: !0,
@@ -1782,7 +1788,7 @@ function vn(e) {
 				...r === "unknown" ? ["설립일을 적어야 창업 3년 이내 특례를 봅니다."] : [],
 				"대표자는 기업경영 업무를 수행하므로 원칙적으로 연구전담요원이 될 수 없습니다."
 			],
-			threeYearNote: _n
+			threeYearNote: yn
 		};
 	}
 	return n ? i.rank >= 2 ? {
@@ -1790,28 +1796,28 @@ function vn(e) {
 		verdict: "인정 어려움",
 		basis: "창업 3년 이내 소기업이지만, 현재 입력 기준 대표자의 학력·자격·경력 요건이 확인되지 않습니다.",
 		cautions: [i.note],
-		threeYearNote: _n
+		threeYearNote: yn
 	} : (a.push("대표자가 실제로 연구개발 업무를 수행하는지(전담성)에 대한 소명이 필요합니다."), a.push("★ 대표자 예외의 세부 요건은 편람으로 다시 확인하세요."), t.insured || a.push("대표자의 4대보험 가입 확인이 필요합니다."), t.dutyDescription.trim() || a.push("대표자가 담당할 연구업무 내용을 구체적으로 정리해 두세요."), i.rank === 1 ? {
 		applicable: !0,
 		verdict: "추가 확인 필요",
 		basis: "창업 3년 이내 소기업 대표자로 예외 가능성은 있으나, 자격 요건(학력·경력 등)에 추가 확인이 필요합니다.",
 		cautions: [i.note, ...a],
-		threeYearNote: _n
+		threeYearNote: yn
 	} : {
 		applicable: !0,
 		verdict: "가능성 있음",
 		basis: "창업 3년 이내 소기업의 대표자로서 자격 요건을 충족하는 것으로 보입니다. 연구업무 수행을 전제로 연구전담요원 포함 가능성이 있습니다 (현재 입력 기준).",
 		cautions: a,
-		threeYearNote: _n
+		threeYearNote: yn
 	}) : {
 		applicable: !0,
 		verdict: "인정 어려움",
 		basis: `현재 입력 기준 ${e.companySize === "소기업" ? "창업일로부터 3년이 경과한 소기업" : `${e.companySize}${r === "within" ? " (창업 3년 이내라도 소기업이 아님)" : ""}`}으로, 대표자의 연구전담요원 겸직 예외(창업 3년 이내 소기업)에 해당하지 않습니다.`,
 		cautions: ["대표자는 기업경영 업무를 수행하므로 원칙적으로 연구전담요원이 될 수 없습니다.", "벤처기업 여부와 관계없이, 예외는 '창업 3년 이내 소기업'에만 적용됩니다."],
-		threeYearNote: _n
+		threeYearNote: yn
 	};
 }
-function yn(e) {
+function xn(e) {
 	let t = [], n = "신고대상으로 보임", r = (e) => {
 		let t = [
 			"신고대상으로 보임",
@@ -1825,14 +1831,14 @@ function yn(e) {
 		notes: t
 	};
 }
-function bn(e) {
+function Sn(e) {
 	let t = [], n = e.negativeActivities, r = n.includes("수익 목적의 위탁연구 중심"), i;
 	return e.activityNature === "해당 없음" ? (i = "부적합 가능성", t.push("새로운 개발·기술적 개선에 해당하는 활동이 확인되지 않습니다.")) : r ? (i = "부적합 가능성", t.push("수익창출 목적의 위탁연구가 주된 활동이면 연구개발활동으로 인정받기 어렵습니다. (공동연구·국책과제 수행을 위한 일부 위탁은 인정 가능)")) : e.activityNature === "애매함" ? (i = "보완 필요", t.push("연구개발 과제의 신규성·목표를 구체화하면 인정 가능성을 높일 수 있습니다.")) : n.length >= 3 ? (i = "부적합 가능성", t.push(`제외활동 성격(${n.slice(0, 3).join(", ")} 등)이 다수 확인됩니다 — 과제 재설계 검토가 필요합니다.`)) : n.length >= 1 ? (i = "보완 필요", t.push(`일부 활동(${n.join(", ")})은 연구개발 범위에서 제외됩니다 — 신고용 과제에서는 분리·보완이 필요합니다.`)) : (i = "연구개발활동 적합", t.push(e.activityNature === "새로운 제품·공정·서비스 개발" ? "사업화 이전 단계의 새로운 개발 활동으로 인정 가능성이 있습니다 (현재 입력 기준)." : "기존 제품·서비스의 기술적 개선 활동으로 인정 가능성이 있습니다 (현재 입력 기준).")), !e.preCommercial && i === "연구개발활동 적합" && (i = "보완 필요", t.push("사업화 이전 단계인지 확인 필요 — 이미 양산·판매 중인 기술의 단순 운영은 제외됩니다.")), {
 		verdict: i,
 		notes: t
 	};
 }
-function xn(e) {
+function Cn(e) {
 	let t = [];
 	if (!e.hasSpace) return {
 		verdict: "진행 어려움",
@@ -1852,18 +1858,18 @@ function xn(e) {
 		notes: t
 	};
 }
-var Sn = {
+var wn = {
 	"기업부설연구소 가능": "현재 입력 기준, 기업부설연구소 설립 요건을 충족하는 것으로 보입니다. 설립 전 증빙자료 확인이 필요합니다.",
 	"연구개발전담부서 우선 추천": "현재 입력 기준, 연구개발전담부서부터 진행하는 것이 현실적입니다. 인력 보강 후 연구소 전환을 검토할 수 있습니다.",
 	"보완 후 가능": "방향은 적합합니다. 보완 항목을 정리한 뒤 진행하는 것을 권장합니다 (보완 후 진행 권장).",
 	"현재 진행 비추천": "현재 입력 기준으로는 인정이 어려워 보입니다. 선결 과제를 해결한 뒤 재검토를 권장합니다.",
 	"추가 확인 필요": "현재 입력만으로는 판단이 어렵습니다. 표시된 확인 항목을 점검한 뒤 다시 판정해 주세요."
 };
-function Cn(e) {
-	let t = e.candidates.map((t) => gn(t, e)), n = t.filter((e) => e.verdict === "인정 가능").length, r = t.filter((e) => e.verdict === "추가 확인 필요").length, i = vn(e), a = yn(e), o = bn(e), s = xn(e), c = fn(e), l = a.verdict === "신고대상 부적합 가능성" || o.verdict === "부적합 가능성", u = s.verdict === "보완 필요" || s.verdict === "진행 어려움" || o.verdict === "보완 필요", d = e.sizeConfirmed === !1, f = a.verdict === "추가 확인 필요" || s.verdict === "추가 확인 필요" || d, p = n >= c, m = n >= 1, h = e.desiredType === "연구개발전담부서", g, _;
+function Tn(e) {
+	let t = e.candidates.map((t) => vn(t, e)), n = t.filter((e) => e.verdict === "인정 가능").length, r = t.filter((e) => e.verdict === "추가 확인 필요").length, i = bn(e), a = xn(e), o = Sn(e), s = Cn(e), c = mn(e), l = a.verdict === "신고대상 부적합 가능성" || o.verdict === "부적합 가능성", u = s.verdict === "보완 필요" || s.verdict === "진행 어려움" || o.verdict === "보완 필요", d = e.sizeConfirmed === !1, f = a.verdict === "추가 확인 필요" || s.verdict === "추가 확인 필요" || d, p = n >= c, m = n >= 1, h = e.desiredType === "연구개발전담부서", g, _;
 	l || n === 0 && r === 0 ? (g = "현재 진행 비추천", _ = "추가 검토") : n === 0 ? (g = "추가 확인 필요", _ = "추가 검토") : h ? u ? (g = "보완 후 가능", _ = "연구개발전담부서") : f ? (g = "추가 확인 필요", _ = "연구개발전담부서") : (g = "연구개발전담부서 우선 추천", _ = "연구개발전담부서") : p ? u ? (g = "보완 후 가능", _ = "기업부설연구소") : f ? (g = "추가 확인 필요", _ = "기업부설연구소") : (g = "기업부설연구소 가능", _ = "기업부설연구소") : m ? u ? (g = "보완 후 가능", _ = "전담부서 선설립 후 연구소 전환") : f ? (g = "추가 확인 필요", _ = "전담부서 선설립 후 연구소 전환") : (g = "연구개발전담부서 우선 추천", _ = "전담부서 선설립 후 연구소 전환") : (g = "추가 확인 필요", _ = "추가 검토");
 	let v = _ === "기업부설연구소" ? c : _ === "추가 검토" ? h ? 1 : c : 1, y = Math.max(0, v - n), b = [];
-	d && b.push("★ 기업 규모를 골라 주세요 — 규모마다 연구소 인원 기준이 다릅니다 (소기업 3명·창업 3년 이내 2명 / 중기업 5명 / 중견기업 7명 / 대기업 10명)."), !d && e.companySize === "소기업" && ln(e) === "unknown" && b.push("설립일을 적어야 창업 3년 이내 특례(연구원 2명 · 대표자 예외)를 봅니다 — 지금은 특례 없이 봤습니다."), !d && e.companySize === "중기업" && e.becameMediumWithinYear && b.push("★ 소기업→중기업 전환 1년 이내 3명 기준은 확인 필요 — 아니면 5명입니다."), a.verdict !== "신고대상으로 보임" && b.push(...a.notes.filter((e) => !e.includes("특이사항이 없습니다"))), o.verdict !== "연구개발활동 적합" && b.push(...o.notes), s.verdict !== "물적요건 충족" && b.push(...s.notes.filter((e) => !e.includes("부합합니다"))), y > 0 && b.push(`자격을 갖춘 연구전담요원 ${y}명 추가 확보가 필요합니다.`), r > 0 && b.push(`'추가 확인 필요' 후보 ${r}명의 자격(경력·전담성·4대보험 등) 증빙을 확인하세요.`), e.candidates.some((e) => !e.fullTime) && b.push("비상근 후보의 상근 전환이 필요합니다."), i.applicable && i.verdict !== "인정 어려움" && i.verdict !== "해당 없음" && b.push("대표자의 연구업무 전담성 소명 자료(업무분장 등)를 준비하세요.");
+	d && b.push("★ 기업 규모를 골라 주세요 — 규모마다 연구소 인원 기준이 다릅니다 (소기업 3명·창업 3년 이내 2명 / 중기업 5명 / 중견기업 7명 / 대기업 10명)."), !d && e.companySize === "소기업" && dn(e) === "unknown" && b.push("설립일을 적어야 창업 3년 이내 특례(연구원 2명 · 대표자 예외)를 봅니다 — 지금은 특례 없이 봤습니다."), !d && e.companySize === "중기업" && e.becameMediumWithinYear && b.push("★ 소기업→중기업 전환 1년 이내 3명 기준은 확인 필요 — 아니면 5명입니다."), a.verdict !== "신고대상으로 보임" && b.push(...a.notes.filter((e) => !e.includes("특이사항이 없습니다"))), o.verdict !== "연구개발활동 적합" && b.push(...o.notes), s.verdict !== "물적요건 충족" && b.push(...s.notes.filter((e) => !e.includes("부합합니다"))), y > 0 && b.push(`자격을 갖춘 연구전담요원 ${y}명 추가 확보가 필요합니다.`), r > 0 && b.push(`'추가 확인 필요' 후보 ${r}명의 자격(경력·전담성·4대보험 등) 증빙을 확인하세요.`), e.candidates.some((e) => !e.fullTime) && b.push("비상근 후보의 상근 전환이 필요합니다."), i.applicable && i.verdict !== "인정 어려움" && i.verdict !== "해당 없음" && b.push("대표자의 연구업무 전담성 소명 자료(업무분장 등)를 준비하세요.");
 	let x = [];
 	switch (g) {
 		case "기업부설연구소 가능":
@@ -1897,62 +1903,62 @@ function Cn(e) {
 		facility: s,
 		improvements: b,
 		strategy: x,
-		summary: Sn[g]
+		summary: wn[g]
 	};
 }
 //#endregion
 //#region src/tools/labcare/lib/deadlines.ts
-var wn = /^(\d{4})-(\d{2})-(\d{2})$/;
-function Tn(e) {
-	let t = wn.exec(e ?? "");
+var En = /^(\d{4})-(\d{2})-(\d{2})$/;
+function Dn(e) {
+	let t = En.exec(e ?? "");
 	if (!t) return null;
 	let n = Number(t[1]), r = Number(t[2]) - 1, i = Number(t[3]), a = new Date(n, r, i);
 	return a.getFullYear() !== n || a.getMonth() !== r || a.getDate() !== i ? null : a;
 }
-function En(e, t) {
+function On(e, t) {
 	let n = new Date(e.getFullYear(), e.getMonth() + t, 1), r = new Date(n.getFullYear(), n.getMonth() + 1, 0).getDate();
 	return new Date(n.getFullYear(), n.getMonth(), Math.min(e.getDate(), r));
 }
 //#endregion
 //#region src/tools/labcare/lib/startup.ts
-function Dn(e, t, n = 3) {
-	let r = Tn(e);
+function kn(e, t, n = 3) {
+	let r = Dn(e);
 	if (!r) return null;
 	let i = new Date(t.getFullYear(), t.getMonth(), t.getDate());
 	if (r.getTime() > i.getTime()) return null;
-	let a = En(r, n * 12);
+	let a = On(r, n * 12);
 	return i.getTime() <= a.getTime();
 }
-function On(e, t) {
-	let n = Yt(e, t);
+function An(e, t) {
+	let n = Zt(e, t);
 	if (n === null) return "";
 	let r = Math.floor(n / 12), i = n % 12;
 	return r === 0 ? `${i}개월` : i === 0 ? `${r}년` : `${r}년 ${i}개월`;
 }
-function kn(e, t = 3) {
-	let n = Tn(e);
+function jn(e, t = 3) {
+	let n = Dn(e);
 	if (!n) return "";
-	let r = En(n, t * 12);
+	let r = On(n, t * 12);
 	return `${r.getFullYear()}-${String(r.getMonth() + 1).padStart(2, "0")}-${String(r.getDate()).padStart(2, "0")}`;
 }
 //#endregion
 //#region src/tools/shared/dayLabel.ts
-function An(e, t) {
+function Mn(e, t) {
 	let n = /^(\d{4})-(\d{2})-(\d{2})$/.exec(e);
 	if (!n) return e;
 	let r = `${Number(n[2])}/${Number(n[3])}`;
 	return t.slice(0, 4) === n[1] ? r : `${n[1]}.${Number(n[2])}.${Number(n[3])}`;
 }
-function jn(e) {
+function Nn(e) {
 	let t = /^(\d{4})-(\d{2})-(\d{2})$/.exec(e);
 	return t ? `${t[1]}.${Number(t[2])}.${Number(t[3])}` : e;
 }
 //#endregion
 //#region src/tools/labcare/lib/assessForm.ts
-var Mn = 0;
-function Nn() {
-	return Mn += 1, {
-		id: `cand-${Date.now()}-${Mn}`,
+var Pn = 0;
+function Fn() {
+	return Pn += 1, {
+		id: `cand-${Date.now()}-${Pn}`,
 		name: "",
 		isCeo: !1,
 		isRegisteredExec: !1,
@@ -1968,7 +1974,7 @@ function Nn() {
 		dutyDescription: ""
 	};
 }
-function Pn() {
+function In() {
 	return {
 		desiredType: "아직 모름",
 		companyName: "",
@@ -2001,21 +2007,21 @@ function Pn() {
 		equipmentInSpace: !0,
 		isInfoServiceOrSW: !1,
 		pick: 1,
-		candidates: [Nn()]
+		candidates: [Fn()]
 	};
 }
-var Fn = "axmvp.tools.labcare.assessForm", In = (e) => e ? `${Fn}.${e}` : sn(Fn), Ln = "_savedAt";
-function Rn(e) {
+var Ln = "axmvp.tools.labcare.assessForm", Rn = (e) => e ? `${Ln}.${e}` : ln(Ln), zn = "_savedAt";
+function Bn(e) {
 	try {
 		if (typeof localStorage > "u") return {};
-		let t = localStorage.getItem(In(e)), n = t ? JSON.parse(t) : null;
+		let t = localStorage.getItem(Rn(e)), n = t ? JSON.parse(t) : null;
 		return n && typeof n == "object" ? n : {};
 	} catch {
 		return {};
 	}
 }
-function zn(e) {
-	let t = Pn();
+function Vn(e) {
+	let t = In();
 	if (!e) return t;
 	let n = t;
 	for (let t of Object.keys(n)) {
@@ -2024,15 +2030,15 @@ function zn(e) {
 	}
 	return n;
 }
-function Bn(e, t) {
+function Hn(e, t) {
 	let n = {}, r = [];
-	return t.companyName && !e.companyName.trim() && (n.companyName = t.companyName, r.push("회사명")), t.industryText && !e.industry.trim() && (n.industry = t.industryText, n.customIndustry = !0, n.isExcludedIndustry = cn(t.industryText), r.push("업종")), t.establishedAt && !e.establishedAt && (n.establishedAt = t.establishedAt, r.push("설립일")), t.employeeCount !== null && e.employeeCount === "" && (n.employeeCount = String(t.employeeCount)), t.smeSize && !e.sizeConfirmed && (n.companySize = t.smeSize, n.sizeConfirmed = !0, r.push(`중소기업 확인서의 기업 규모(${t.smeSize})`)), t.ventureValidNow && !e.isVenture && (n.isVenture = !0, r.push("벤처기업 확인")), {
+	return t.companyName && !e.companyName.trim() && (n.companyName = t.companyName, r.push("회사명")), t.industryText && !e.industry.trim() && (n.industry = t.industryText, n.customIndustry = !0, n.isExcludedIndustry = un(t.industryText), r.push("업종")), t.establishedAt && !e.establishedAt && (n.establishedAt = t.establishedAt, r.push("설립일")), t.employeeCount !== null && e.employeeCount === "" && (n.employeeCount = String(t.employeeCount)), t.smeSize && !e.sizeConfirmed && (n.companySize = t.smeSize, n.sizeConfirmed = !0, r.push(`중소기업 확인서의 기업 규모(${t.smeSize})`)), t.ventureValidNow && !e.isVenture && (n.isVenture = !0, r.push("벤처기업 확인")), {
 		patch: n,
 		filled: r
 	};
 }
-function Vn(e, t) {
-	let n = Yt(e.establishedAt, t);
+function Un(e, t) {
+	let n = Zt(e.establishedAt, t);
 	return {
 		desiredType: e.desiredType,
 		companyName: e.companyName,
@@ -2044,7 +2050,7 @@ function Vn(e, t) {
 		isVenture: e.isVenture,
 		isResearcherFounded: e.isResearcherFounded,
 		businessMonths: n ?? 999,
-		withinStartup3y: Dn(e.establishedAt, t),
+		withinStartup3y: kn(e.establishedAt, t),
 		becameMediumWithinYear: e.companySize === "중기업" && e.becameMediumWithinYear,
 		employeeCount: Number(e.employeeCount) || 0,
 		isOverseasLab: e.isOverseasLab,
@@ -2067,27 +2073,27 @@ function Vn(e, t) {
 		candidates: e.candidates
 	};
 }
-function Hn(e) {
+function Wn(e) {
 	return e.candidates.every((e) => !e.name.trim() && !e.dutyDescription.trim() && !e.researchYears && !e.isCeo && e.education === "학사" && e.cert === "없음");
 }
-var Un = (e) => `${e.getFullYear()}-${String(e.getMonth() + 1).padStart(2, "0")}-${String(e.getDate()).padStart(2, "0")}`;
-function Wn(e, t, n, r, i) {
+var Gn = (e) => `${e.getFullYear()}-${String(e.getMonth() + 1).padStart(2, "0")}-${String(e.getDate()).padStart(2, "0")}`;
+function Kn(e, t, n, r, i) {
 	if (t.withinStartup3y !== !0) return null;
-	let a = kn(e.establishedAt);
+	let a = jn(e.establishedAt);
 	if (!a) return null;
-	let o = Un(n), s = Math.round((Date.parse(`${a}T00:00:00Z`) - Date.parse(`${o}T00:00:00Z`)) / 864e5);
+	let o = Gn(n), s = Math.round((Date.parse(`${a}T00:00:00Z`) - Date.parse(`${o}T00:00:00Z`)) / 864e5);
 	if (s < 0 || s + 1 > 180) return null;
 	let c = r ? t : {
 		...t,
 		companySize: "소기업",
 		sizeConfirmed: !0
-	}, l = fn(c), u = fn({
+	}, l = mn(c), u = mn({
 		...c,
 		withinStartup3y: !1,
 		businessMonths: Math.max(c.businessMonths, 37)
 	});
 	if (u <= l) return null;
-	let d = An(a, o), f = i !== null && i >= l && i < u ? ` — 지금 인정 ${i}명으로는 모자라요` : "";
+	let d = Mn(a, o), f = i !== null && i >= l && i < u ? ` — 지금 인정 ${i}명으로는 모자라요` : "";
 	return {
 		on: new Date(Date.parse(`${a}T00:00:00Z`) + 864e5).toISOString().slice(0, 10),
 		end: a,
@@ -2095,26 +2101,26 @@ function Wn(e, t, n, r, i) {
 		after: u,
 		card: `${d}까지 창업 3년 — 그 뒤엔 ${r ? "" : "소기업이면 "}연구전담요원 ${u}명(지금 ${l}명)${f}`,
 		why: `${d}까지 창업 3년 — ${r ? "" : "소기업이면 "}그 전에 연구소 볼 때`,
-		customer: r && s >= 1 ? `창업 3년 특례가 ${jn(a)}에 끝나기 전에` : ""
+		customer: r && s >= 1 ? `창업 3년 특례가 ${Nn(a)}에 끝나기 전에` : ""
 	};
 }
-var Gn = {
+var qn = {
 	"기업부설연구소 가능": "good",
 	"연구개발전담부서 우선 추천": "good",
 	"보완 후 가능": "maybe",
 	"현재 진행 비추천": "no",
 	"추가 확인 필요": "need"
 };
-function Kn(e, t, n) {
-	let r = Vn(e, n), i = r.withinStartup3y, a = On(e.establishedAt, n), o = [];
+function Jn(e, t, n) {
+	let r = Un(e, n), i = r.withinStartup3y, a = An(e.establishedAt, n), o = [];
 	!e.sizeConfirmed && !e.isVenture && !e.isResearcherFounded && !e.isOverseasLab && o.push("기업 규모(소기업 · 중기업)");
-	let s = Hn(e);
+	let s = Wn(e);
 	s && o.push("연구전담요원 후보(학위 · 전공 · 경력)"), e.establishedAt || o.push("설립일");
-	let c = fn(r), l = fn({
+	let c = mn(r), l = mn({
 		...r,
 		companySize: "소기업",
 		sizeConfirmed: !0
-	}), u = o[0] !== "기업 규모(소기업 · 중기업)", d = [i === !0 ? `창업 3년 이내${a ? `(${a})` : ""}` : i === !1 && a ? `업력 ${a}` : "", u ? `기업부설연구소는 연구전담요원 ${c}명 · 연구개발전담부서는 1명이 필요해요` : `소기업이면 기업부설연구소는 연구전담요원 ${l}명 · 연구개발전담부서는 1명부터(중기업 5명)`].filter(Boolean).join(" — "), f = s || Gn[t.verdict] !== "no" ? Wn(e, r, n, u, s ? null : t.eligibleCount) : null, p = f ? { soon: {
+	}), u = o[0] !== "기업 규모(소기업 · 중기업)", d = [i === !0 ? `창업 3년 이내${a ? `(${a})` : ""}` : i === !1 && a ? `업력 ${a}` : "", u ? `기업부설연구소는 연구전담요원 ${c}명 · 연구개발전담부서는 1명이 필요해요` : `소기업이면 기업부설연구소는 연구전담요원 ${l}명 · 연구개발전담부서는 1명부터(중기업 5명)`].filter(Boolean).join(" — "), f = s || qn[t.verdict] !== "no" ? Kn(e, r, n, u, s ? null : t.eligibleCount) : null, p = f ? { soon: {
 		on: f.on,
 		why: f.why,
 		card: f.card,
@@ -2130,7 +2136,7 @@ function Kn(e, t, n) {
 	};
 	let m = `인정 가능 ${t.eligibleCount}명 · 추가 확인 ${t.reviewCount}명 · 필요 ${t.requiredResearchers}명`, h = t.improvements[0] ?? "";
 	return {
-		tone: Gn[t.verdict],
+		tone: qn[t.verdict],
 		verdict: t.verdict,
 		headline: `${t.verdict} — ${t.recommendedType} · ${m}`,
 		detail: [
@@ -2142,29 +2148,29 @@ function Kn(e, t, n) {
 		...p
 	};
 }
-function qn(e) {
+function Yn(e) {
 	return !!e && typeof e == "object" && !Array.isArray(e);
 }
-function Jn(e) {
+function Xn(e) {
 	let t = e.candidates;
-	if (t !== void 0 && !(Array.isArray(t) && t.length > 0 && t.every((e) => qn(e) && typeof e.id == "string"))) return !1;
+	if (t !== void 0 && !(Array.isArray(t) && t.length > 0 && t.every((e) => Yn(e) && typeof e.id == "string"))) return !1;
 	let n = e.negativeActivities;
 	return !(n !== void 0 && !(Array.isArray(n) && n.every((e) => typeof e == "string")));
 }
-function Yn(e) {
+function Zn(e) {
 	let t = null;
 	for (let n of e?.toolResults ?? []) {
 		if (n.toolKey !== "labcare") continue;
 		let e = n.data;
-		e?.kind !== "assess" || !qn(e.form) || !Jn(e.form) || (!t || Date.parse(n.createdAt) > Date.parse(t.at)) && (t = {
+		e?.kind !== "assess" || !Yn(e.form) || !Xn(e.form) || (!t || Date.parse(n.createdAt) > Date.parse(t.at)) && (t = {
 			form: e.form,
 			at: n.createdAt
 		});
 	}
 	return t;
 }
-function Xn(e, t) {
-	let n = e[Ln], r = typeof n == "string" ? n : "", i = Object.keys(e).some((e) => e !== Ln);
+function Qn(e, t) {
+	let n = e[zn], r = typeof n == "string" ? n : "", i = Object.keys(e).some((e) => e !== zn);
 	return t ? i && r && Date.parse(r) >= Date.parse(t.at) ? {
 		saved: e,
 		from: "local",
@@ -2179,23 +2185,23 @@ function Xn(e, t) {
 		at: r
 	};
 }
-function Zn(e) {
-	return Xn(Rn(e.id), Yn(e));
+function $n(e) {
+	return Qn(Bn(e.id), Zn(e));
 }
-function Qn(e, t, n = Zn(e).saved) {
-	let r = zn(n), i = {
+function er(e, t, n = $n(e).saved) {
+	let r = Vn(n), i = {
 		...r,
-		...Bn(r, an(e, t)).patch
-	}, a = Cn(Vn(i, t));
+		...Hn(r, sn(e, t)).patch
+	}, a = Tn(Un(i, t));
 	return {
 		form: i,
 		result: a,
-		line: Kn(i, a, t)
+		line: Jn(i, a, t)
 	};
 }
 //#endregion
 //#region src/services/withholdingReport.ts
-function $n(e) {
+function tr(e) {
 	let t = [...String(e || "").matchAll(/(20\d{2}-\d{2})\s*(\d{1,4})명/g)].map((e) => ({
 		ym: e[1],
 		n: Number(e[2])
@@ -2209,17 +2215,17 @@ function $n(e) {
 }
 //#endregion
 //#region src/tools/employment/lib/dates.ts
-function er(e, t) {
+function nr(e, t) {
 	return new Date(e, t, 0).getDate();
 }
-function tr(e, t, n) {
-	return !Number.isInteger(e) || !Number.isInteger(t) || !Number.isInteger(n) || e < 1800 || e > 2200 || t < 1 || t > 12 || n < 1 || n > er(e, t) ? null : {
+function rr(e, t, n) {
+	return !Number.isInteger(e) || !Number.isInteger(t) || !Number.isInteger(n) || e < 1800 || e > 2200 || t < 1 || t > 12 || n < 1 || n > nr(e, t) ? null : {
 		y: e,
 		m: t,
 		d: n
 	};
 }
-function nr(e) {
+function ir(e) {
 	if (e == null || e === "") return null;
 	if (e instanceof Date) return Number.isNaN(e.getTime()) ? null : {
 		y: e.getFullYear(),
@@ -2237,50 +2243,50 @@ function nr(e) {
 		};
 	}
 	let n = t.match(/^(\d{4})(\d{2})(\d{2})$/);
-	if (n) return tr(Number(n[1]), Number(n[2]), Number(n[3]));
+	if (n) return rr(Number(n[1]), Number(n[2]), Number(n[3]));
 	let r = t.match(/^(\d{4})\s*[-./년]\s*(\d{1,2})\s*[-./월]\s*(\d{1,2})\s*[.일]?$/);
-	return r ? tr(Number(r[1]), Number(r[2]), Number(r[3])) : null;
+	return r ? rr(Number(r[1]), Number(r[2]), Number(r[3])) : null;
 }
-var rr = (e) => e < 10 ? "0" + e : String(e);
-function ir(e) {
-	return e.y + "-" + rr(e.m) + "-" + rr(e.d);
-}
-function ar(e) {
-	let t = nr(e);
-	return t ? ir(t) : "";
-}
-function or(e, t) {
-	let n = nr(e), r = Number(t);
-	if (!n || !Number.isFinite(r)) return "";
-	let i = n.y * 12 + (n.m - 1) + Math.trunc(r), a = Math.floor(i / 12), o = i - a * 12 + 1, s = tr(a, o, Math.min(n.d, er(a, o)));
-	return s ? ir(s) : "";
+var ar = (e) => e < 10 ? "0" + e : String(e);
+function or(e) {
+	return e.y + "-" + ar(e.m) + "-" + ar(e.d);
 }
 function sr(e) {
+	let t = ir(e);
+	return t ? or(t) : "";
+}
+function cr(e, t) {
+	let n = ir(e), r = Number(t);
+	if (!n || !Number.isFinite(r)) return "";
+	let i = n.y * 12 + (n.m - 1) + Math.trunc(r), a = Math.floor(i / 12), o = i - a * 12 + 1, s = rr(a, o, Math.min(n.d, nr(a, o)));
+	return s ? or(s) : "";
+}
+function lr(e) {
 	let t = Number(e);
 	return !Number.isFinite(t) || t <= 0 ? 0 : Math.min(Math.floor(t), 72);
 }
-function cr(e, t) {
+function ur(e, t) {
 	if (e == null || !Number.isFinite(e)) return null;
 	if (e < 15 || e > 39) return "fail";
-	let n = sr(t), r = e * 12 - n;
+	let n = lr(t), r = e * 12 - n;
 	return e * 12 + 11 - n < 420 ? "ok" : r >= 420 ? "fail" : "border";
 }
 //#endregion
 //#region src/tools/employment/lib/claimRules.ts
-var lr = "2026-12-17", ur = {
+var dr = "2026-12-17", fr = {
 	kind: "unverified",
 	window: ""
-}, dr = "2026-07-01", fr = {
+}, pr = "2026-07-01", mr = {
 	doc: "고용창출장려금 · 고용안정장려금의 신청 및 지급에 관한 규정(고용노동부 고시 제2026-52호)",
 	url: "https://www.moel.go.kr/info/lawinfo/instruction/view.do?bbs_seq=20260700052",
 	effective: "2026.7.1 시행",
-	checkedOn: lr
-}, pr = {
+	checkedOn: dr
+}, hr = {
 	doc: "고용보험법 시행령 제29조 · 시행규칙 제51조",
 	url: "https://www.law.go.kr/법령/고용보험법시행규칙",
 	effective: "2026.9.18 시행",
-	checkedOn: lr
-}, mr = {
+	checkedOn: dr
+}, gr = {
 	youth_jump: {
 		programId: "youth_jump",
 		baseLabel: "채용일",
@@ -2322,7 +2328,7 @@ var lr = "2026-12-17", ur = {
 			doc: "2026년 청년일자리도약장려금 사업운영 지침(2026.10 개정)",
 			url: "https://www.moel.go.kr/news/notice/noticeView.do?bbs_seq=20261000802",
 			effective: "2026.1.1 ~ 12.31 채용분",
-			checkedOn: lr
+			checkedOn: dr
 		}
 	},
 	emp_promo: {
@@ -2331,13 +2337,13 @@ var lr = "2026-12-17", ur = {
 		baseIsHire: !0,
 		participate: { kind: "none" },
 		claim: [{
-			to: dr,
+			to: pr,
 			months: 12,
 			count: "fromBase",
 			rounds: "first",
 			text: "고용한 날부터 12개월 안에 첫 신청(2026.6.30 까지 고용한 근로자) — 지나면 지원 제외"
 		}, {
-			from: dr,
+			from: pr,
 			months: 18,
 			count: "fromBase",
 			rounds: "first",
@@ -2350,8 +2356,8 @@ var lr = "2026-12-17", ur = {
 		basis: "고용한 달의 다음 달부터 6개월마다 신청 · 6개월 이상 고용을 유지해야 지급 · 2회차 이후 회차의 신청기한은 고시에 따로 적혀 있지 않음",
 		verified: !0,
 		source: {
-			...fr,
-			doc: "고용보험법 시행규칙 제45조 · " + fr.doc + " 제19조"
+			...mr,
+			doc: "고용보험법 시행규칙 제45조 · " + mr.doc + " 제19조"
 		}
 	},
 	senior_continue: {
@@ -2376,7 +2382,7 @@ var lr = "2026-12-17", ur = {
 			doc: "고령자 고용안정지원금 지급 규정(고용노동부 고시 제2026-36호) 제12조 · 2026년 고령자 계속고용장려금 가이드북",
 			url: "https://www.moel.go.kr/info/lawinfo/instruction/view.do?bbs_seq=20260501132",
 			effective: "2026.6.1 시행",
-			checkedOn: lr
+			checkedOn: dr
 		}
 	},
 	parental_leave: {
@@ -2395,7 +2401,7 @@ var lr = "2026-12-17", ur = {
 			restAfter: 6
 		},
 		verified: !0,
-		source: pr
+		source: hr
 	},
 	parental_reduce: {
 		programId: "parental_reduce",
@@ -2413,7 +2419,7 @@ var lr = "2026-12-17", ur = {
 			restAfter: 6
 		},
 		verified: !0,
-		source: pr
+		source: hr
 	},
 	replace_worker: {
 		programId: "replace_worker",
@@ -2431,7 +2437,7 @@ var lr = "2026-12-17", ur = {
 			restAfter: 1
 		},
 		verified: !0,
-		source: pr
+		source: hr
 	},
 	work_share: {
 		programId: "work_share",
@@ -2446,7 +2452,7 @@ var lr = "2026-12-17", ur = {
 		basis: "업무분담 시작 다음 달부터 3개월마다 — 종료일부터 12개월 안",
 		endWindow: { months: 12 },
 		verified: !0,
-		source: pr
+		source: hr
 	},
 	disabled_emp: {
 		programId: "disabled_emp",
@@ -2464,7 +2470,7 @@ var lr = "2026-12-17", ur = {
 			doc: "장애인고용촉진 및 직업재활법 제40조 · 장애인고용장려금 지급기준(고용노동부 고시 제2025-32호)",
 			url: "https://www.kead.or.kr/edhowapply/cntntsPage.do?menuId=MENU0686",
 			effective: "2025.6.11 시행",
-			checkedOn: lr
+			checkedOn: dr
 		}
 	},
 	regular_convert: {
@@ -2485,8 +2491,8 @@ var lr = "2026-12-17", ur = {
 		basis: "참여 신청 · 승인 뒤 전환 — 전환한 달의 다음 달부터 12개월 안에 신청(3개월마다)",
 		verified: !0,
 		source: {
-			...fr,
-			doc: fr.doc + " 제19조"
+			...mr,
+			doc: mr.doc + " 제19조"
 		}
 	},
 	worklife45: {
@@ -2507,21 +2513,21 @@ var lr = "2026-12-17", ur = {
 		basis: "근로조건을 바꾼 달의 다음 달부터 12개월 안에 신청(3개월마다)",
 		verified: !0,
 		source: {
-			...fr,
-			doc: fr.doc + " 제19조"
+			...mr,
+			doc: mr.doc + " 제19조"
 		}
 	}
 };
-function hr(e) {
-	return mr[e]?.layoff ?? ur;
+function _r(e) {
+	return gr[e]?.layoff ?? fr;
 }
-function gr(e) {
-	let t = mr[e]?.source;
+function vr(e) {
+	let t = gr[e]?.source;
 	return t ? `${t.doc}${t.effective ? `(${t.effective})` : ""} · ${t.checkedOn} 확인` : "";
 }
 //#endregion
 //#region src/tools/employment/lib/programs.ts
-function _r(e, t, n) {
+function yr(e, t, n) {
 	let r = [];
 	for (let n = 0; n < t; n += 3) {
 		let i = Math.min(3, t - n);
@@ -2537,14 +2543,14 @@ function _r(e, t, n) {
 		label: n
 	}), r;
 }
-function vr(e) {
+function br(e) {
 	return Array.from({ length: 12 }, (t, n) => ({
 		month: (n + 1) * 3,
 		amount: e,
 		label: `${Math.floor(n / 4) + 1}년 차 ${n % 4 + 1}분기`
 	}));
 }
-var yr = {
+var xr = {
 	youth_jump: {
 		id: "youth_jump",
 		name: "청년일자리도약장려금",
@@ -2937,7 +2943,7 @@ var yr = {
 		group: "재직자유지",
 		color: "#475569",
 		totalAmount: 108e5,
-		rounds: vr(9e5),
+		rounds: br(9e5),
 		companyDocs: [
 			"지급신청서",
 			"취업규칙(정년 명문화)",
@@ -3022,7 +3028,7 @@ var yr = {
 		group: "육아",
 		color: "#059669",
 		totalAmount: 36e5,
-		rounds: _r(3e5, 12, "나머지 절반(복직 6개월 뒤)"),
+		rounds: yr(3e5, 12, "나머지 절반(복직 6개월 뒤)"),
 		companyDocs: [
 			"육아휴직 확인서",
 			"사업자등록증",
@@ -3058,7 +3064,7 @@ var yr = {
 		group: "육아",
 		color: "#059669",
 		totalAmount: 36e5,
-		rounds: _r(3e5, 12, "나머지 절반(단축 끝 6개월 뒤)"),
+		rounds: yr(3e5, 12, "나머지 절반(단축 끝 6개월 뒤)"),
 		companyDocs: [
 			"근로시간 단축 확인서",
 			"사업자등록증",
@@ -3271,40 +3277,40 @@ var yr = {
 			special: ["일자리나누기"]
 		}
 	}
-}, br = { senior_continue: {
+}, Sr = { senior_continue: {
 	totalAmount: 144e5,
-	rounds: vr(12e5)
+	rounds: br(12e5)
 } };
-function xr(e, t) {
-	let n = br[e.id], r = yr[e.id];
+function Cr(e, t) {
+	let n = Sr[e.id], r = xr[e.id];
 	return !n || !r || t !== "비수도권" || e.totalAmount !== r.totalAmount ? e : {
 		...e,
 		totalAmount: n.totalAmount,
 		rounds: n.rounds.map((e) => ({ ...e }))
 	};
 }
-var Sr = [
+var wr = [
 	"youth_jump",
 	"emp_promo",
 	"senior_continue",
 	"senior_intern",
 	"saeil_women"
 ];
-function Cr(e, t) {
+function Tr(e, t) {
 	let n = 0;
 	for (let r of e || []) {
-		let e = yr[r.key];
-		!e || !Sr.includes(r.key) || (n += (Number(r.candidateCount) || 0) * Math.round(xr(e, t).totalAmount / 1e4) * 1e4);
+		let e = xr[r.key];
+		!e || !wr.includes(r.key) || (n += (Number(r.candidateCount) || 0) * Math.round(Cr(e, t).totalAmount / 1e4) * 1e4);
 	}
 	return n;
 }
-Object.values(yr);
+Object.values(xr);
 //#endregion
 //#region src/services/workRules.ts
-function wr(e) {
+function Er(e) {
 	return e.trim() ? /조항 없음/.test(e) ? "no" : /조항 있음|정년 폐지|계속고용 제도 있음/.test(e) ? "yes" : null : null;
 }
-function Tr(e) {
+function Dr(e) {
 	let t = String(e || "");
 	if (/정\s*년\s*(?:없음|폐지)(?!\s*(?:을|를)?\s*(?:검토|예정|계획|추진|고려))/.test(t)) return {
 		age: null,
@@ -3316,12 +3322,12 @@ function Tr(e) {
 		abolished: !1
 	};
 }
-function Er(e) {
+function Or(e) {
 	let t = String(e || "");
-	return t.trim() ? Tr(t).abolished ? "abolish" : /조항\s*없음/.test(t) ? "none" : /재\s*고\s*용/.test(t) && /있음|조항/.test(t) ? "rehire" : /연\s*장/.test(t) && !/연\s*장\s*(?:을|를)?\s*(?:검토|예정|계획|추진|고려)/.test(t) ? "extend" : null : null;
+	return t.trim() ? Dr(t).abolished ? "abolish" : /조항\s*없음/.test(t) ? "none" : /재\s*고\s*용/.test(t) && /있음|조항/.test(t) ? "rehire" : /연\s*장/.test(t) && !/연\s*장\s*(?:을|를)?\s*(?:검토|예정|계획|추진|고려)/.test(t) ? "extend" : null : null;
 }
-function Dr(e) {
-	let t = String(e ?? ""), n = Tr(t), r = Er(t), i = !!t.trim();
+function kr(e) {
+	let t = String(e ?? ""), n = Dr(t), r = Or(t), i = !!t.trim();
 	return n.abolished || r === "abolish" ? {
 		basis: "abolished",
 		age: 60,
@@ -3348,43 +3354,43 @@ function Dr(e) {
 		filled: i
 	};
 }
-var Or = (e) => e ? `${e.slice(0, 4)}년 ${e.slice(5)}분기` : "", kr = (e) => `${e.slice(0, 4)}-${String((Number(e.slice(5)) - 1) * 3 + 1).padStart(2, "0")}-01`, Ar = (e) => {
-	let t = nr(or(kr(e), 3));
+var Ar = (e) => e ? `${e.slice(0, 4)}년 ${e.slice(5)}분기` : "", jr = (e) => `${e.slice(0, 4)}-${String((Number(e.slice(5)) - 1) * 3 + 1).padStart(2, "0")}-01`, Mr = (e) => {
+	let t = ir(cr(jr(e), 3));
 	return t ? (/* @__PURE__ */ new Date(Date.UTC(t.y, t.m - 1, t.d) - 864e5)).toISOString().slice(0, 10) : "";
 };
-mr.senior_continue?.claim[0]?.text, gr("senior_continue").replace(/\s*제\d+조/, "");
-function jr(e, t, n) {
+gr.senior_continue?.claim[0]?.text, vr("senior_continue").replace(/\s*제\d+조/, "");
+function Nr(e, t, n) {
 	let r = e;
 	if (!r || typeof r.soon != "number" || typeof r.later != "number" || r.soon + r.later <= 0) return "";
-	let i = r.soon + r.later, a = typeof r.asOf == "string" && /^\d{4}-\d{2}$/.test(r.asOf) ? `${Number(r.asOf.slice(0, 4))}년 ${Number(r.asOf.slice(5, 7))}월 진단` : "", o = t ? ar(t) : "";
+	let i = r.soon + r.later, a = typeof r.asOf == "string" && /^\d{4}-\d{2}$/.test(r.asOf) ? `${Number(r.asOf.slice(0, 4))}년 ${Number(r.asOf.slice(5, 7))}월 진단` : "", o = t ? sr(t) : "";
 	if (n != null) {
-		let e = Dr(n);
+		let e = kr(n);
 		if (e.basis !== r.basis || e.age !== r.age || (e.type ?? null) !== (r.type ?? null)) return `정년 도래 예정 ${i}명${a ? `(${a})` : ""} — 그 뒤 정년 · 계속고용 칸이 바뀌었어요 · 명부를 다시 진단해 주세요`;
 	}
 	let s = typeof r.firstQ == "string" && /^\d{4}-[1-4]$/.test(r.firstQ) ? r.firstQ : "";
-	if (s && o && Ar(s) < o) return `정년 도래 예정${a ? `(${a})` : ""} — 진단 뒤 정년에 이른 직원이 있어요 · 명부를 다시 진단해 주세요`;
+	if (s && o && Mr(s) < o) return `정년 도래 예정${a ? `(${a})` : ""} — 진단 뒤 정년에 이른 직원이 있어요 · 명부를 다시 진단해 주세요`;
 	let c = `5년 안 ${i}명${r.soon > 0 ? `(1년 안 ${r.soon}명)` : ""}`, l = r.basis === "rule" && typeof r.age == "number" ? `회사 정년 ${r.age}세 기준` : r.basis === "extended" ? "정년을 늘린 회사 · 늘리기 전 정년 확인 전" : r.basis === "abolished" ? "정년 폐지 회사 · 없애기 전 정년 확인 전" : "정년 규정 확인 전 · 만 60세 기준 참고", u = r.type === "rehire" ? "계속고용 대상 확인 상담" : r.type === "extend" || r.type === "abolish" ? "시행일 · 종전 정년 확인 상담" : r.type === "none" ? "계속고용제도 준비 상담" : "정년 · 계속고용 조항 확인 상담";
-	return `정년 도래 예정 ${c}${s ? ` · 첫 도래 ${Or(s)}` : ""}(${l}${a ? ` · ${a}` : ""}) — ${u}`;
+	return `정년 도래 예정 ${c}${s ? ` · 첫 도래 ${Ar(s)}` : ""}(${l}${a ? ` · ${a}` : ""}) — ${u}`;
 }
 //#endregion
 //#region src/tools/employment/lib/unclaimed.ts
-function Mr(e, t) {
+function Pr(e, t) {
 	let n = e;
 	if (!n || typeof n.open != "number" || n.open <= 0) return "";
-	let r = t ? ar(t) : "", i = typeof n.nearest == "string" && /^\d{4}-\d{2}-\d{2}$/.test(n.nearest) && (!r || n.nearest >= r) ? n.nearest : "", a = i && typeof n.urgent == "number" && n.urgent > 0 ? `임박 ${n.urgent}건 포함 ` : "", o = i ? ` · 가장 가까운 기한 ${Number(i.slice(5, 7))}/${Number(i.slice(8, 10))}` : "";
+	let r = t ? sr(t) : "", i = typeof n.nearest == "string" && /^\d{4}-\d{2}-\d{2}$/.test(n.nearest) && (!r || n.nearest >= r) ? n.nearest : "", a = i && typeof n.urgent == "number" && n.urgent > 0 ? `임박 ${n.urgent}건 포함 ` : "", o = i ? ` · 가장 가까운 기한 ${Number(i.slice(5, 7))}/${Number(i.slice(8, 10))}` : "";
 	return `미청구 지원금 확인할 것 ${a}${n.open}건${o}`;
 }
 //#endregion
 //#region src/services/toolResultGroups.ts
-function Nr(e, t) {
+function Fr(e, t) {
 	return e.toolResults.find((e) => e.toolKey === t) ?? null;
 }
-function Pr(e) {
+function Ir(e) {
 	return e.toolResults.find((e) => e.toolKey === "employment" && e.data?.tab === "roster") ?? null;
 }
 //#endregion
 //#region src/certification/rules/officialRules.ts
-var Fr = "2026-10-07", Ir = "이노비즈넷 혜택 안내(innobiz.net, 2026-02 갱신) — 2026-10-07 확인 · 기관 규정 원문 대조 전", Lr = "중소벤처24 메인비즈 혜택 안내(smes.go.kr/mainbiz) — 2026-10-07 확인 · 기관 규정 원문 대조 전", Rr = {
+var Lr = "2026-10-07", Rr = "이노비즈넷 혜택 안내(innobiz.net, 2026-02 갱신) — 2026-10-07 확인 · 기관 규정 원문 대조 전", zr = "중소벤처24 메인비즈 혜택 안내(smes.go.kr/mainbiz) — 2026-10-07 확인 · 기관 규정 원문 대조 전", Br = {
 	key: "innobiz",
 	label: "이노비즈",
 	summary: "기술혁신형 중소기업 — 기술 경쟁력과 혁신 시스템을 갖춘 중소기업 확인",
@@ -3409,7 +3415,7 @@ var Fr = "2026-10-07", Ir = "이노비즈넷 혜택 안내(innobiz.net, 2026-02 
 			url: "https://www.law.go.kr/LSW/flDownload.do?flSeq=166082013"
 		}
 	],
-	checkedAt: Fr,
+	checkedAt: Lr,
 	unverified: ["기술보증기금 개별기술수준 평가표의 항목별 배점(이노비즈넷 한글 파일 — 4영역 · 약 34항목 · 14등급까지만 확인)", "혜택 숫자(보증료 · 조달 가점 · 세무조사 유예 기간)는 이노비즈넷 안내 기준 — 기보 · 조달청 · 국세청 규정 원문 대조 전"],
 	validYears: 3,
 	renewalNote: "확인서 발급일부터 3년(제12조④). 만료 90일 전부터 만료 후 30일까지 연장 신청(제15조①) — 만료 전에 확정되려면 만료 35일 전까지 신청. 연장은 기술 · 경영진단 60점 이상(별표4). 만료 후 30일이 지나면 신규로. 연장되면 번호 앞에 R.",
@@ -3463,7 +3469,7 @@ var Fr = "2026-10-07", Ir = "이노비즈넷 혜택 안내(innobiz.net, 2026-02 
 			tags: ["guarantee", "funding"],
 			conditional: !0,
 			figure: "한도 30억→50억(최대 70억) · 보증료 0.2%p 감면",
-			source: Ir,
+			source: Rr,
 			target: "기보 보증을 쓰는 업체 · 심사 결과에 따라"
 		},
 		{
@@ -3473,7 +3479,7 @@ var Fr = "2026-10-07", Ir = "이노비즈넷 혜택 안내(innobiz.net, 2026-02 
 			tags: ["procurement", "trust"],
 			conditional: !0,
 			figure: "물품 2.0~2.5점 · 일반용역 1.5점",
-			source: Ir,
+			source: Rr,
 			target: "조달 입찰에 참여하는 업체"
 		},
 		{
@@ -3483,7 +3489,7 @@ var Fr = "2026-10-07", Ir = "이노비즈넷 혜택 안내(innobiz.net, 2026-02 
 			tags: ["tax_audit"],
 			conditional: !0,
 			figure: "수도권 2년 · 지방 3년 · 관세조사 1년",
-			source: Ir,
+			source: Rr,
 			target: "국세청 요건에 맞는 업체"
 		},
 		{
@@ -3492,7 +3498,7 @@ var Fr = "2026-10-07", Ir = "이노비즈넷 혜택 안내(innobiz.net, 2026-02 
 			detail: "특허 출원 우선심사를 신청할 수 있음",
 			tags: ["ip"],
 			conditional: !0,
-			source: Ir,
+			source: Rr,
 			target: "특허를 출원하는 업체"
 		},
 		{
@@ -3501,7 +3507,7 @@ var Fr = "2026-10-07", Ir = "이노비즈넷 혜택 안내(innobiz.net, 2026-02 
 			detail: "중기부 R&D 과제에서 우대되는 사업이 있음 — 공고별 확인",
 			tags: ["rnd"],
 			conditional: !0,
-			source: Ir
+			source: Rr
 		},
 		{
 			id: "military",
@@ -3510,7 +3516,7 @@ var Fr = "2026-10-07", Ir = "이노비즈넷 혜택 안내(innobiz.net, 2026-02 
 			tags: ["hiring"],
 			conditional: !0,
 			figure: "산업기능요원 4점 · 전문연구요원 5점",
-			source: Ir,
+			source: Rr,
 			target: "병역지정업체를 신청하는 업체"
 		},
 		{
@@ -3520,7 +3526,7 @@ var Fr = "2026-10-07", Ir = "이노비즈넷 혜택 안내(innobiz.net, 2026-02 
 			tags: ["ip"],
 			conditional: !0,
 			figure: "1/3 감면",
-			source: Ir
+			source: Rr
 		}
 	],
 	evidence: [
@@ -3565,7 +3571,7 @@ var Fr = "2026-10-07", Ir = "이노비즈넷 혜택 안내(innobiz.net, 2026-02 
 			why: "기술사업화 · 품질 관리 증빙"
 		}
 	]
-}, zr = {
+}, Vr = {
 	key: "mainbiz",
 	label: "메인비즈",
 	summary: "경영혁신형 중소기업 — 경영 혁신 활동으로 경쟁력을 높인 중소기업 확인",
@@ -3608,7 +3614,7 @@ var Fr = "2026-10-07", Ir = "이노비즈넷 혜택 안내(innobiz.net, 2026-02 
 			url: "https://www.smes.go.kr/mainbiz/usr/mainbizInfo/descriptMainbiz.do"
 		}
 	],
-	checkedAt: Fr,
+	checkedAt: Lr,
 	unverified: ["혜택 숫자(보증료 · 조달 가점 · 세무조사 유예 기간)는 중소벤처24 안내 기준 — 기관 규정 원문 대조 전", "제외 업종 'I55~56' 중 음식점업(KSIC 561) · 비알콜 음료점(5622)도 제외인지 — 표 이름은 '숙박업 및 주점업'뿐(메인비즈 고객센터 확인 필요)"],
 	validYears: 3,
 	renewalNote: "확인서 발급일부터 3년(제12조③). 만료 90일 전부터 만료 후 30일까지 연장 신청(제15조①) — 만료 전에 확정되려면 만료 35일 전까지 신청. 연장은 경영혁신 진단 700점 이상(별표2). 연장되면 번호 앞에 R.",
@@ -3688,7 +3694,7 @@ var Fr = "2026-10-07", Ir = "이노비즈넷 혜택 안내(innobiz.net, 2026-02 
 			tags: ["tax_audit"],
 			conditional: !0,
 			figure: "수도권 최대 2년 · 지방 최대 3년 · 관세조사 1년",
-			source: Lr,
+			source: zr,
 			target: "처음 받은 확인서 유효기간(3년) 안에서만"
 		},
 		{
@@ -3698,7 +3704,7 @@ var Fr = "2026-10-07", Ir = "이노비즈넷 혜택 안내(innobiz.net, 2026-02 
 			tags: ["guarantee", "funding"],
 			conditional: !0,
 			figure: "신보 0.1%p(협회 정회원 0.2%p) · 기보 0.1%p",
-			source: Lr,
+			source: zr,
 			target: "보증을 쓰는 업체"
 		},
 		{
@@ -3708,7 +3714,7 @@ var Fr = "2026-10-07", Ir = "이노비즈넷 혜택 안내(innobiz.net, 2026-02 
 			tags: ["procurement", "trust"],
 			conditional: !0,
 			figure: "물품 2점(제조기업 자기 제품 2.5점) · 일반용역 1.5점",
-			source: Lr,
+			source: zr,
 			target: "조달 입찰에 참여하는 업체"
 		},
 		{
@@ -3718,7 +3724,7 @@ var Fr = "2026-10-07", Ir = "이노비즈넷 혜택 안내(innobiz.net, 2026-02 
 			tags: ["rnd"],
 			conditional: !0,
 			figure: "가점 1점(사업별)",
-			source: Lr
+			source: zr
 		},
 		{
 			id: "military",
@@ -3727,7 +3733,7 @@ var Fr = "2026-10-07", Ir = "이노비즈넷 혜택 안내(innobiz.net, 2026-02 
 			tags: ["hiring"],
 			conditional: !0,
 			figure: "산업기능요원 4점",
-			source: Lr,
+			source: zr,
 			target: "병역지정업체를 신청하는 업체"
 		}
 	],
@@ -3773,7 +3779,7 @@ var Fr = "2026-10-07", Ir = "이노비즈넷 혜택 안내(innobiz.net, 2026-02 
 			why: "경영 혁신 활동 증빙"
 		}
 	]
-}, Br = {
+}, Hr = {
 	key: "venture",
 	label: "벤처기업",
 	summary: "벤처기업확인 — 투자 · 연구개발 · 혁신성장 유형 중 하나로 확인",
@@ -3804,7 +3810,7 @@ var Fr = "2026-10-07", Ir = "이노비즈넷 혜택 안내(innobiz.net, 2026-02 
 			url: "https://www.smes.go.kr/venturein/board/viewNotiBoard?menuId=4060000&bbsSvcDvsnCd=&bbsSn=6087"
 		}
 	],
-	checkedAt: Fr,
+	checkedAt: Lr,
 	unverified: [
 		"벤처기업확인서 발급번호 형식(고시에 형식 없음 — 서식은 \"제 호\" 뿐)",
 		"별표1 '인터넷산업' 줄의 업종 코드(가이드북에도 코드 없음 — 기타 산업과 같은 5%)",
@@ -3897,7 +3903,7 @@ var Fr = "2026-10-07", Ir = "이노비즈넷 혜택 안내(innobiz.net, 2026-02 
 			why: "혁신성장유형 평가"
 		}
 	]
-}, Vr = {
+}, Ur = {
 	key: "lab",
 	label: "기업부설연구소",
 	summary: "기업부설연구소 · 연구개발전담부서 인정",
@@ -3913,7 +3919,7 @@ var Fr = "2026-10-07", Ir = "이노비즈넷 혜택 안내(innobiz.net, 2026-02 
 		effective: "2026-02-01",
 		url: "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=283223"
 	}],
-	checkedAt: Fr,
+	checkedAt: Lr,
 	unverified: [],
 	validYears: null,
 	renewalNote: "유효기간은 없음. 연구전담요원 수 · 독립 공간을 계속 지키고, 회사(이름 · 소재지 · 대표자 · 업종) · 연구소(연구소장 · 연구개발인력 · 연구공간)가 바뀌면 30일 안에 변경 신고(시행령 제7조④ · 시행규칙 제5조①) — 1년 넘게 안 하면 인정이 취소될 수 있음(법 제8조①).",
@@ -3982,8 +3988,8 @@ var Fr = "2026-10-07", Ir = "이노비즈넷 혜택 안내(innobiz.net, 2026-02 
 			why: "연구조직 확인"
 		}
 	]
-}, Hr = {
-	checkedAt: Fr,
+}, Wr = {
+	checkedAt: Lr,
 	prepareDaysBefore: 90,
 	renewal: {
 		noticeDays: 120,
@@ -4001,13 +4007,13 @@ var Fr = "2026-10-07", Ir = "이노비즈넷 혜택 안내(innobiz.net, 2026-02 
 		"인증심사(1 · 2단계)",
 		"인증서 · 매년 사후심사"
 	]
-}, Ur = {
-	venture: Br,
-	lab: Vr,
-	innobiz: Rr,
-	mainbiz: zr,
+}, Gr = {
+	venture: Hr,
+	lab: Ur,
+	innobiz: Br,
+	mainbiz: Vr,
 	iso9001: {
-		...Hr,
+		...Wr,
 		key: "iso9001",
 		label: "ISO 9001",
 		summary: "품질경영시스템 — B2B 납품 · 품질 관리 체계가 중요한 업체에서 검토",
@@ -4082,7 +4088,7 @@ var Fr = "2026-10-07", Ir = "이노비즈넷 혜택 안내(innobiz.net, 2026-02 
 		]
 	},
 	iso14001: {
-		...Hr,
+		...Wr,
 		key: "iso14001",
 		label: "ISO 14001",
 		summary: "환경경영시스템 — 환경 관리 요구가 있는 업종(제조 · 건설 · 화학 등)에서 검토",
@@ -4133,7 +4139,7 @@ var Fr = "2026-10-07", Ir = "이노비즈넷 혜택 안내(innobiz.net, 2026-02 
 		}]
 	},
 	iso45001: {
-		...Hr,
+		...Wr,
 		key: "iso45001",
 		label: "ISO 45001",
 		summary: "안전보건경영시스템 — 현장 · 제조 · 건설처럼 안전보건 관리가 중요한 사업장에서 검토",
@@ -4173,7 +4179,7 @@ var Fr = "2026-10-07", Ir = "이노비즈넷 혜택 안내(innobiz.net, 2026-02 
 			why: "안전보건 체계 출발점"
 		}]
 	}
-}, Wr = {
+}, Kr = {
 	venture: 2,
 	small: 3,
 	smallStartup: 2,
@@ -4182,10 +4188,10 @@ var Fr = "2026-10-07", Ir = "이노비즈넷 혜택 안내(innobiz.net, 2026-02 
 	midLarge: 7,
 	large: 10,
 	dept: 1
-}, Gr = {
+}, qr = {
 	minExpenseWon: 5e7,
 	minRatio: .05
-}, Kr = [
+}, Jr = [
 	{
 		row: "의약품",
 		ksic: ["21"],
@@ -4298,14 +4304,14 @@ var Fr = "2026-10-07", Ir = "이노비즈넷 혜택 안내(innobiz.net, 2026-02 
 			8
 		]
 	}
-], qr = {
+], Yr = {
 	row: "기타 제조업",
 	pct: [
 		5,
 		5,
 		5
 	]
-}, Jr = {
+}, Xr = {
 	row: "기타 산업",
 	pct: [
 		5,
@@ -4313,34 +4319,34 @@ var Fr = "2026-10-07", Ir = "이노비즈넷 혜택 안내(innobiz.net, 2026-02 
 		5
 	]
 };
-function Yr(e, t) {
+function Zr(e, t) {
 	if (!e || !/^\d{2,5}$/.test(e)) return null;
 	let n = t === null || t < 5e9 ? 0 : t < 1e10 ? 1 : 2, r = null;
-	for (let t of Kr) for (let n of t.ksic) e.startsWith(n) && (!r || n.length > r.p.length) && (r = {
+	for (let t of Jr) for (let n of t.ksic) e.startsWith(n) && (!r || n.length > r.p.length) && (r = {
 		p: n,
 		line: t
 	});
-	let i = Kr.filter((t) => t.ksic.some((t) => t.length > e.length && t.startsWith(e))), a = r ? r.line : null, o = Number(e.slice(0, 2)) >= 10 && Number(e.slice(0, 2)) <= 34, s = a ?? (o ? qr : Jr);
+	let i = Jr.filter((t) => t.ksic.some((t) => t.length > e.length && t.startsWith(e))), a = r ? r.line : null, o = Number(e.slice(0, 2)) >= 10 && Number(e.slice(0, 2)) <= 34, s = a ?? (o ? Yr : Xr);
 	return i.some((e) => e.pct.join() !== s.pct.join()) ? null : {
 		ratio: s.pct[n] / 100,
 		row: s.row
 	};
 }
-var Xr = "이노비즈넷 신규신청 · 현장평가 제출서류 표(innobiz.net/authen/authen2_1.asp, 2026-10-07 확인)", Zr = "중소벤처24 메인비즈 절차 및 방법 · 현장평가 준비서류 표(smes.go.kr/mainbiz/usr/mainbizInfo/mainbizGuide.do, 2026-10-07 확인)";
-`${Xr}`, `${Xr}`, `${Xr}`, `${Xr}`, `${Xr}`, `${Xr}`, `${Zr}`, `${Zr}`, `${Zr}`, `${Zr}`, `${Zr}`;
+var Qr = "이노비즈넷 신규신청 · 현장평가 제출서류 표(innobiz.net/authen/authen2_1.asp, 2026-10-07 확인)", $r = "중소벤처24 메인비즈 절차 및 방법 · 현장평가 준비서류 표(smes.go.kr/mainbiz/usr/mainbizInfo/mainbizGuide.do, 2026-10-07 확인)";
+`${Qr}`, `${Qr}`, `${Qr}`, `${Qr}`, `${Qr}`, `${Qr}`, `${$r}`, `${$r}`, `${$r}`, `${$r}`, `${$r}`;
 //#endregion
 //#region src/certification/rules/industryMap.ts
-function Qr(e) {
+function ei(e) {
 	let t = e.replace(/\s+/g, " "), n = /(?:KSIC|업종\s*코드|산업\s*분류(?:\s*코드)?|표준산업분류)\s*[:：(]?\s*[A-U]?\s*(\d{2,5})/i.exec(t);
 	if (n) return n[1];
 	let r = /[(（]\s*[A-U]\s*(\d{5})\s*[)）]/.exec(t);
 	return r ? r[1] : null;
 }
-function $r(e) {
+function ti(e) {
 	let t = Number(e.slice(0, 2));
 	return t <= 3 ? "A" : t <= 8 ? "B" : t <= 34 ? "C" : t === 35 ? "D" : t <= 39 ? "E" : t <= 42 ? "F" : t <= 47 ? "G" : t <= 52 ? "H" : t <= 56 ? "I" : t <= 63 ? "J" : t <= 66 ? "K" : t === 68 ? "L" : t <= 73 ? "M" : t <= 76 ? "N" : t === 84 ? "O" : t === 85 ? "P" : t <= 87 ? "Q" : t <= 91 ? "R" : t <= 96 ? "S" : t <= 98 ? "T" : "U";
 }
-var ei = {
+var ni = {
 	manufacturing: "제조업",
 	construction: "건설업",
 	agriculture: "농업",
@@ -4349,7 +4355,7 @@ var ei = {
 	bio: "바이오업",
 	environment: "환경업",
 	design: "전문디자인업"
-}, ti = /* @__PURE__ */ "55112.55113.55119.55909.56111.56112.56113.56114.56119.56120.56131.56132.56191.56192.56193.56194.56199.56211.56212.56219.56220.68111.68112.68119.68121.68122.68129.68221.91121.91223.91291.91249.96111.96112.96113.96119.96121.96122.96129.96912.96913.96921.96922.96991.96992.96993.96999".split("."), ni = /숙박|모텔|여관|음식점|식당|한식|카페|커피|제과점|주점|호프|부동산\s*(임대|중개|개발|공급)|임대업|골프장|노래\s*연습|노래방|무도장|갬블|이용업|미용|네일|피부\s*관리|세탁|목욕|사우나|마사지|결혼\s*상담|예식장|점술/, ri = [
+}, ri = /* @__PURE__ */ "55112.55113.55119.55909.56111.56112.56113.56114.56119.56120.56131.56132.56191.56192.56193.56194.56199.56211.56212.56219.56220.68111.68112.68119.68121.68122.68129.68221.91121.91223.91291.91249.96111.96112.96113.96119.96121.96122.96129.96912.96913.96921.96922.96991.96992.96993.96999".split("."), ii = /숙박|모텔|여관|음식점|식당|한식|카페|커피|제과점|주점|호프|부동산\s*(임대|중개|개발|공급)|임대업|골프장|노래\s*연습|노래방|무도장|갬블|이용업|미용|네일|피부\s*관리|세탁|목욕|사우나|마사지|결혼\s*상담|예식장|점술/, ai = [
 	"58211",
 	"58212",
 	"58219",
@@ -4357,7 +4363,7 @@ var ei = {
 	"58222",
 	"62010",
 	"62021"
-], ii = [
+], oi = [
 	"01",
 	"02",
 	"03",
@@ -4375,7 +4381,7 @@ var ei = {
 	"73",
 	"39",
 	"86"
-], ai = [
+], si = [
 	"20",
 	"21",
 	"29",
@@ -4388,14 +4394,14 @@ var ei = {
 	"37",
 	"38"
 ];
-function oi(e) {
+function ci(e) {
 	if (e.startsWith("732")) return "design";
-	let t = $r(e);
+	let t = ti(e);
 	return t === "C" ? "manufacturing" : t === "F" ? "construction" : e.startsWith("01") ? "agriculture" : "non_manufacturing";
 }
-function si(e) {
-	let t = oi(e);
-	if (e.length === 5 && ri.includes(e)) return {
+function li(e) {
+	let t = ci(e);
+	if (e.length === 5 && ai.includes(e)) return {
 		sector: "software",
 		candidates: []
 	};
@@ -4403,7 +4409,7 @@ function si(e) {
 		sector: "design",
 		candidates: []
 	};
-	let n = e.length < 5 && ri.some((t) => t.startsWith(e)), r = ii.some((t) => e.startsWith(t) || e.length < t.length && t.startsWith(e)), i = ai.some((t) => e.startsWith(t) || e.length < t.length && t.startsWith(e)), a = [
+	let n = e.length < 5 && ai.some((t) => t.startsWith(e)), r = oi.some((t) => e.startsWith(t) || e.length < t.length && t.startsWith(e)), i = si.some((t) => e.startsWith(t) || e.length < t.length && t.startsWith(e)), a = [
 		...n ? ["software"] : [],
 		...r ? ["bio"] : [],
 		...i ? ["environment"] : []
@@ -4416,7 +4422,7 @@ function si(e) {
 		candidates: []
 	};
 }
-function ci(e) {
+function ui(e) {
 	switch (e) {
 		case "manufacturing":
 		case "food": return "manufacturing";
@@ -4432,14 +4438,14 @@ function ci(e) {
 		default: return null;
 	}
 }
-function li(e, t, n) {
-	if (e && e.length === 5 && ti.includes(e)) return {
+function di(e, t, n) {
+	if (e && e.length === 5 && ri.includes(e)) return {
 		weight: "must",
 		state: "no",
 		text: `이노비즈 제외 업종(별표2 · KSIC ${e})`
 	};
 	if (e) {
-		let t = si(e), n = e.length < 5 ? ti.filter((t) => t.startsWith(e)) : [];
+		let t = li(e), n = e.length < 5 ? ri.filter((t) => t.startsWith(e)) : [];
 		if (n.length) return {
 			weight: "core",
 			state: "warn",
@@ -4449,11 +4455,11 @@ function li(e, t, n) {
 		return t.sector ? {
 			weight: "core",
 			state: "ok",
-			text: `신청 가능한 업종 — ${ei[t.sector]} 평가표(KSIC ${e}${r})`
+			text: `신청 가능한 업종 — ${ni[t.sector]} 평가표(KSIC ${e}${r})`
 		} : {
 			weight: "core",
 			state: "ok",
-			text: `신청 가능한 업종(KSIC ${e}) — 업종 평가표 추가 확인 필요: ${t.candidates.map((e) => ei[e]).join(" · ")} 중(바이오 · 환경은 신청 기술 분야로 정함)${r}`
+			text: `신청 가능한 업종(KSIC ${e}) — 업종 평가표 추가 확인 필요: ${t.candidates.map((e) => ni[e]).join(" · ")} 중(바이오 · 환경은 신청 기술 분야로 정함)${r}`
 		};
 	}
 	if (!t && !n) return {
@@ -4461,23 +4467,23 @@ function li(e, t, n) {
 		state: "unknown",
 		text: "업종 — 확인 필요"
 	};
-	if (ni.test(n.replace(/\s+/g, ""))) return {
+	if (ii.test(n.replace(/\s+/g, ""))) return {
 		weight: "note",
 		state: "warn",
 		text: "세부 업종 확인 필요 — 업종 이름이 제외 업종(별표2 숙박 · 음식 · 부동산 · 개인서비스 등)과 비슷함 · KSIC 코드로 확인"
 	};
-	let r = ci(t);
+	let r = ui(t);
 	return {
 		weight: "note",
 		state: "unknown",
-		text: `세부 업종 확인 필요 — ${r ? `${ei[r]} 평가표로 보임 · ` : ""}제외 업종(별표2) 여부는 KSIC 코드로 확인`
+		text: `세부 업종 확인 필요 — ${r ? `${ni[r]} 평가표로 보임 · ` : ""}제외 업종(별표2) 여부는 KSIC 코드로 확인`
 	};
 }
-var ui = [
+var fi = [
 	["5621", "주점업"],
 	["46331", "주류 도매업"],
 	["46333", "담배 도매업"]
-], di = "주점 · 주류/담배 도매 · 숙박(관광숙박 제외), 불건전 게임 · 오락용품은 일부", fi = [
+], pi = "주점 · 주류/담배 도매 · 숙박(관광숙박 제외), 불건전 게임 · 오락용품은 일부", mi = [
 	["33402", "불건전 영상게임기 제조만"],
 	["33409", "도박게임장비 등 불건전 오락용품 제조만"],
 	["46102", "담배 중개만"],
@@ -4485,22 +4491,22 @@ var ui = [
 	["55", "숙박업(관광진흥법상 관광숙박업은 신청 가능)"],
 	["561", "음식점업(표 코드 I55~56 에 들지만 표 이름은 '숙박업 및 주점업' — 고객센터 확인)"],
 	["5622", "비알콜 음료점(표 이름에 없음 — 고객센터 확인)"]
-], pi = /도박|사행|카지노|경마|복권|유흥|주점|게임장|성인|담배|주류\s*도매|숙박|모텔/;
-function mi(e, t) {
+], hi = /도박|사행|카지노|경마|복권|유흥|주점|게임장|성인|담배|주류\s*도매|숙박|모텔/;
+function gi(e, t) {
 	if (e) {
-		let t = ui.find(([t]) => e.startsWith(t));
+		let t = fi.find(([t]) => e.startsWith(t));
 		if (t) return {
 			weight: "must",
 			state: "no",
 			text: `메인비즈 제외 업종(운영규정 제3조① — KSIC ${e} ${t[1]})`
 		};
-		let n = fi.find(([t]) => e.startsWith(t));
+		let n = mi.find(([t]) => e.startsWith(t));
 		if (n) return {
 			weight: "note",
 			state: "warn",
 			text: `세부 사업내용 확인 필요 — KSIC ${e}: ${n[1]} 제외 · 실제 사업 내용으로 확인`
 		};
-		let r = [...ui, ...fi].filter(([t]) => t.startsWith(e) && t !== e);
+		let r = [...fi, ...mi].filter(([t]) => t.startsWith(e) && t !== e);
 		return r.length ? {
 			weight: "note",
 			state: "warn",
@@ -4511,14 +4517,14 @@ function mi(e, t) {
 			text: `제외 업종 아님(KSIC ${e})`
 		};
 	}
-	return t ? pi.test(t) ? {
+	return t ? hi.test(t) ? {
 		weight: "note",
 		state: "warn",
-		text: `세부 업종 확인 필요 — 업종 이름에 제외 업종(${di})과 비슷한 말이 있음 · KSIC 코드 · 실제 사업 내용으로 확인`
+		text: `세부 업종 확인 필요 — 업종 이름에 제외 업종(${pi})과 비슷한 말이 있음 · KSIC 코드 · 실제 사업 내용으로 확인`
 	} : {
 		weight: "note",
 		state: "unknown",
-		text: `세부 업종 확인 필요 — 제외 업종(${di}) 여부는 KSIC 코드로 확인`
+		text: `세부 업종 확인 필요 — 제외 업종(${pi}) 여부는 KSIC 코드로 확인`
 	} : {
 		weight: "must",
 		state: "unknown",
@@ -4527,35 +4533,35 @@ function mi(e, t) {
 }
 //#endregion
 //#region src/certification/core/renewal.ts
-var hi = 864e5, gi = (e, t) => Math.round((Date.parse(`${t}T00:00:00Z`) - Date.parse(`${e}T00:00:00Z`)) / hi), _i = (e, t) => {
+var _i = 864e5, vi = (e, t) => Math.round((Date.parse(`${t}T00:00:00Z`) - Date.parse(`${e}T00:00:00Z`)) / _i), yi = (e, t) => {
 	let n = /* @__PURE__ */ new Date(`${e}T00:00:00Z`);
 	return n.setUTCDate(n.getUTCDate() + t), n.toISOString().slice(0, 10);
-}, vi = {
+}, bi = {
 	ok: "유효",
 	notice: "갱신 준비 시기",
 	todo: "갱신 서류 준비",
 	grace: "만료 — 연장 신청 가능 기간",
 	expired: "만료"
-}, yi = (e, t) => (!e.from || t >= e.from) && (!e.until || t <= e.until), bi = /^\d{4}-\d{2}-\d{2}$/;
-function xi(e, t, n = "") {
-	let r = Ur[e], i = r.renewalRules ?? [], a = i.find((e) => yi(e, t));
+}, xi = (e, t) => (!e.from || t >= e.from) && (!e.until || t <= e.until), Si = /^\d{4}-\d{2}-\d{2}$/;
+function Ci(e, t, n = "") {
+	let r = Gr[e], i = r.renewalRules ?? [], a = i.find((e) => xi(e, t));
 	if (!a) return r.renewal ?? null;
 	let o = a.until ? i.find((e) => e.from && e.from > a.until) : void 0;
-	if (!o || !bi.test(n)) return a;
-	let s = o.from, c = _i(n, -a.todoDays);
+	if (!o || !Si.test(n)) return a;
+	let s = o.from, c = yi(n, -a.todoDays);
 	return c >= s ? {
 		...o,
 		why: `${o.why} · 신청할 때(${c} 무렵)는 이미 이 기준이 시행 중`
-	} : _i(n, a.graceDaysAfter) > a.until ? {
+	} : yi(n, a.graceDaysAfter) > a.until ? {
 		...a,
 		ruleEndsOn: a.until,
 		why: `${a.why} · ${s}부터는 새 기준(${o.why.split(" — ")[1] ?? o.why}) — ${a.until}까지 신청해야 지금 기준으로 이어짐`
 	} : a;
 }
-function Si(e, t, n) {
-	let r = xi(e, n, t);
-	if (!r || !bi.test(t) || !Number.isFinite(Date.parse(`${t}T00:00:00Z`))) return null;
-	let i = gi(n, t), a = _i(t, -r.noticeDays), o = _i(t, -r.todoDays), s = r.graceDaysAfter > 0 ? _i(t, r.graceDaysAfter) : "";
+function wi(e, t, n) {
+	let r = Ci(e, n, t);
+	if (!r || !Si.test(t) || !Number.isFinite(Date.parse(`${t}T00:00:00Z`))) return null;
+	let i = vi(n, t), a = yi(t, -r.noticeDays), o = yi(t, -r.todoDays), s = r.graceDaysAfter > 0 ? yi(t, r.graceDaysAfter) : "";
 	s && r.ruleEndsOn && s > r.ruleEndsOn && (s = r.ruleEndsOn > t ? r.ruleEndsOn : "");
 	let c = r.ruleEndsOn && r.ruleEndsOn < t ? r.ruleEndsOn : "";
 	return {
@@ -4572,7 +4578,7 @@ function Si(e, t, n) {
 }
 //#endregion
 //#region src/certification/core/types.ts
-var Ci = {
+var Ti = {
 	held: "보유 중",
 	now: "지금 추천",
 	possible: "진행 가능",
@@ -4582,40 +4588,40 @@ var Ci = {
 	not_needed: "지금은 굳이 필요 없음",
 	ineligible: "지금은 신청할 수 없음",
 	need_info: "추가 확인 필요"
-}, wi = {
+}, Ei = {
 	none: "없음",
 	under_50m: "5천만원 미만",
 	"50m_100m": "5천만~1억원",
 	over_100m: "1억원 이상",
 	unknown: "모름"
-}, Ti = (e) => Math.abs(e) >= 1e8 ? `${Math.round(e / 1e7) / 10}억원` : `${Math.round(e / 1e4).toLocaleString()}만원`;
-function Ei(e) {
+}, Di = (e) => Math.abs(e) >= 1e8 ? `${Math.round(e / 1e7) / 10}억원` : `${Math.round(e / 1e4).toLocaleString()}만원`;
+function Oi(e) {
 	return e.rndExpense === null ? !e.rndRange || e.rndRange === "unknown" ? null : e.rndRange !== "none" : e.rndExpense > 0;
 }
-function Di(e) {
-	return e.rndExpense === null ? e.rndRange && e.rndRange !== "unknown" ? `${wi[e.rndRange]}(범위)` : "" : Ti(e.rndExpense);
+function ki(e) {
+	return e.rndExpense === null ? e.rndRange && e.rndRange !== "unknown" ? `${Ei[e.rndRange]}(범위)` : "" : Di(e.rndExpense);
 }
-function Oi(e) {
+function Ai(e) {
 	return e.rndExpense === null && (e.rndRange === "50m_100m" || e.rndRange === "over_100m");
 }
 //#endregion
 //#region src/certification/core/benefits.ts
-var ki = {
+var ji = {
 	funding: (e) => e.policyFundPlan ? "정책자금 계획이 있어 자금 · 보증 심사에 활용할 가능성이 높습니다." : null,
 	guarantee: (e) => e.policyFundPlan ? "보증을 끼고 자금을 쓰실 계획이라 보증 우대를 활용할 수 있습니다." : null,
 	procurement: (e) => e.procurement ? "공공 조달 · 입찰 계획이 있어 가점이 직접 도움이 됩니다." : e.b2b ? "B2B 납품이 많아 대외 평가에서 쓰일 수 있습니다." : null,
 	rnd: (e) => e.rndPlan ? "정부 R&D 과제 계획이 있어 우대 · 가점이 도움이 됩니다." : e.researchUnit === "lab" || e.researchUnit === "dept" ? "연구조직이 있어 R&D 과제와 이어 쓰기 좋습니다." : null,
 	tax_audit: (e) => e.revenue !== null && e.revenue >= 5e9 ? "매출 규모가 커서 세무조사 유예의 실익이 있을 수 있습니다." : null,
-	tax_credit: (e) => Ei(e) ? "연구개발비가 있어 세액공제 · 감면을 함께 검토할 만합니다." : null,
+	tax_credit: (e) => Oi(e) ? "연구개발비가 있어 세액공제 · 감면을 함께 검토할 만합니다." : null,
 	trust: (e) => e.b2b ? "거래처 · 납품처에 내미는 신뢰 자료가 됩니다." : null,
 	hiring: (e) => e.employees !== null && e.employees >= 10 ? "직원이 늘어나는 중이라 인력 지원 가점을 쓸 수 있습니다." : null,
 	ip: (e) => e.patents !== null && e.patents > 0 ? "특허가 있어 지식재산 우대를 바로 쓸 수 있습니다." : null,
 	export: (e) => e.exportPlan ? "수출 · 해외 거래 계획이 있어 바이어 요구에 대응됩니다." : null
 };
-function Ai(e, t, n = 4) {
+function Mi(e, t, n = 4) {
 	let r = [];
 	for (let n of e) {
-		let e = n.tags.map((e) => ki[e](t)).find((e) => e !== null);
+		let e = n.tags.map((e) => ji[e](t)).find((e) => e !== null);
 		e && r.push({
 			id: n.id,
 			title: n.title,
@@ -4627,7 +4633,7 @@ function Ai(e, t, n = 4) {
 }
 //#endregion
 //#region src/certification/core/readiness.ts
-function ji(e) {
+function Ni(e) {
 	let t = e.filter((e) => e.weight === "must");
 	if (t.some((e) => e.state === "no")) return "very_low";
 	if (t.some((e) => e.state === "unknown")) return "unknown";
@@ -4637,7 +4643,7 @@ function ji(e) {
 	let r = n.filter((e) => e.state !== "unknown"), i = r.reduce((e, t) => e + (t.state === "ok" ? 2 : +(t.state === "warn")), 0) / (r.length * 2);
 	return i >= .85 ? "very_high" : i >= .65 ? "high" : i >= .45 ? "medium" : i >= .25 ? "low" : "very_low";
 }
-function Mi(e) {
+function Pi(e) {
 	let t = {
 		ok: 0,
 		warn: 1,
@@ -4649,14 +4655,14 @@ function Mi(e) {
 		text: e.text
 	}));
 }
-var Ni = {
+var Fi = {
 	very_high: 5,
 	high: 4,
 	medium: 3,
 	low: 2,
 	very_low: 1,
 	unknown: 0
-}, Pi = {
+}, Ii = {
 	iso9001: (e) => {
 		let t = [];
 		t.push(e.b2b === null ? {
@@ -4740,13 +4746,13 @@ var Ni = {
 		};
 	}
 };
-function Fi(e) {
+function Li(e) {
 	return [
 		"iso9001",
 		"iso14001",
 		"iso45001"
 	].map((t) => {
-		let n = Ur[t], r = e.held.find((e) => e.key === t), i = r?.validUntil ? Si(t, r.validUntil, e.today) : null, a = !!r && i?.phase === "expired", o = a ? void 0 : r, s = Pi[t](e), c = o ? [{
+		let n = Gr[t], r = e.held.find((e) => e.key === t), i = r?.validUntil ? wi(t, r.validUntil, e.today) : null, a = !!r && i?.phase === "expired", o = a ? void 0 : r, s = Ii[t](e), c = o ? [{
 			weight: "must",
 			state: "ok",
 			text: `${n.label} 보유${o.note ? ` · ${o.note}` : ""}`
@@ -4754,18 +4760,18 @@ function Fi(e) {
 			weight: "core",
 			state: "no",
 			text: `이전 ${n.label} 만료 ${r.validUntil}(${-i.daysLeft}일 지남) — 다시 인증 받아야 함`
-		}, ...s.checks] : s.checks, l = n.evidence.filter((t) => e.evidence.some((e) => e.id === t.id && e.have)).map((e) => e.label), u = n.evidence.length ? l.length / n.evidence.length : 1, d = ji(c), f = d === "unknown" ? d : u < 1 / 3 && Ni[d] > 3 ? "medium" : u < .75 && Ni[d] > 4 ? "high" : d;
+		}, ...s.checks] : s.checks, l = n.evidence.filter((t) => e.evidence.some((e) => e.id === t.id && e.have)).map((e) => e.label), u = n.evidence.length ? l.length / n.evidence.length : 1, d = Ni(c), f = d === "unknown" ? d : u < 1 / 3 && Fi[d] > 3 ? "medium" : u < .75 && Fi[d] > 4 ? "high" : d;
 		return {
 			key: t,
 			label: n.label,
-			readiness: o ? "very_high" : (s.rec === "not_needed" || s.rec === "low_priority") && Ni[f] > 2 ? "low" : f,
+			readiness: o ? "very_high" : (s.rec === "not_needed" || s.rec === "low_priority") && Fi[f] > 2 ? "low" : f,
 			recommendation: o ? "held" : s.rec,
-			oneLine: o ? i && (i.phase === "notice" || i.phase === "todo") ? `${vi[i.phase]} — ${i.validUntil} 만료(${i.daysLeft}일 남음) · 인증기관과 갱신심사 날짜 잡기` : `이미 보유 중 — 매년 사후심사 · 3년 갱신${i ? `(${i.validUntil}까지)` : ""}` : a ? `이전 인증 만료(${r.validUntil}) — 다시 인증 · ${s.line}` : s.line,
-			reasons: Mi(c),
+			oneLine: o ? i && (i.phase === "notice" || i.phase === "todo") ? `${bi[i.phase]} — ${i.validUntil} 만료(${i.daysLeft}일 남음) · 인증기관과 갱신심사 날짜 잡기` : `이미 보유 중 — 매년 사후심사 · 3년 갱신${i ? `(${i.validUntil}까지)` : ""}` : a ? `이전 인증 만료(${r.validUntil}) — 다시 인증 · ${s.line}` : s.line,
+			reasons: Pi(c),
 			missingFacts: c.filter((e) => e.state === "unknown").map((e) => e.text.split(" — ")[0]),
 			missingEvidence: n.evidence.filter((e) => !l.includes(e.label)).map((e) => e.label),
 			haveEvidence: l,
-			benefits: Ai(n.benefits, e),
+			benefits: Mi(n.benefits, e),
 			timing: o ? "사후심사 일정 관리" : s.rec === "possible" ? "거래처 · 입찰 일정에 맞춰 검토" : "필요가 생기면",
 			nextAction: {
 				label: "상담 요청",
@@ -4783,16 +4789,16 @@ function Fi(e) {
 		};
 	});
 }
-var Ii = "확인서 서류함에 넣기", Li = /^\d{4}-\d{2}-\d{2}$/, Ri = (e, t) => Math.round((Date.parse(`${t}T00:00:00Z`) - Date.parse(`${e}T00:00:00Z`)) / 864e5), zi = (e, t) => {
+var Ri = "확인서 서류함에 넣기", zi = /^\d{4}-\d{2}-\d{2}$/, Bi = (e, t) => Math.round((Date.parse(`${t}T00:00:00Z`) - Date.parse(`${e}T00:00:00Z`)) / 864e5), Vi = (e, t) => {
 	let n = /* @__PURE__ */ new Date(`${e}T00:00:00Z`);
 	return n.setUTCDate(n.getUTCDate() + t), n.toISOString().slice(0, 10);
 };
-function Bi(e, t, n) {
+function Hi(e, t, n) {
 	let r = {
 		on: "",
 		renewal: !1
 	};
-	return !Li.test(e) || e > t || Ri(e, t) > 1095 ? r : n ? !Li.test(n.validUntil) || n.validUntil >= zi(e, 365) ? r : {
+	return !zi.test(e) || e > t || Bi(e, t) > 1095 ? r : n ? !zi.test(n.validUntil) || n.validUntil >= Vi(e, 365) ? r : {
 		on: e,
 		renewal: !0
 	} : {
@@ -4800,22 +4806,22 @@ function Bi(e, t, n) {
 		renewal: !1
 	};
 }
-function Vi(e, t, n) {
+function Ui(e, t, n) {
 	if (!e || e.status !== "done" || !e.completedAt) return "";
 	let r = n(e.completedAt);
-	return !Li.test(r) || r > t ? "" : Ri(r, t) <= 1095 ? r : "";
+	return !zi.test(r) || r > t ? "" : Bi(r, t) <= 1095 ? r : "";
 }
 //#endregion
 //#region src/certification/core/assess.ts
-var Hi = 864e5;
-function Ui(e, t) {
-	return Math.round((Date.parse(`${t}T00:00:00Z`) - Date.parse(`${e}T00:00:00Z`)) / Hi);
+var Wi = 864e5;
+function Gi(e, t) {
+	return Math.round((Date.parse(`${t}T00:00:00Z`) - Date.parse(`${e}T00:00:00Z`)) / Wi);
 }
-function Wi(e, t) {
+function Ki(e, t) {
 	let n = /* @__PURE__ */ new Date(`${e}T00:00:00Z`);
 	return n.setUTCDate(n.getUTCDate() + t), n.toISOString().slice(0, 10);
 }
-function Gi(e, t) {
+function qi(e, t) {
 	if (e.months === null) return "";
 	let n = /^(\d{4})-(\d{2})-(\d{2})$/.exec(e.establishedAt ?? "");
 	if (n) {
@@ -4827,33 +4833,33 @@ function Gi(e, t) {
 	let i = /* @__PURE__ */ new Date(`${e.today.slice(0, 7)}-01T00:00:00Z`);
 	return i.setUTCMonth(i.getUTCMonth() + r), i.toISOString().slice(0, 7);
 }
-var Ki = (e) => Math.abs(e) >= 1e8 ? `${Math.round(e / 1e7) / 10}억원` : `${Math.round(e / 1e4).toLocaleString()}만원`;
-function qi(e, t) {
+var Ji = (e) => Math.abs(e) >= 1e8 ? `${Math.round(e / 1e7) / 10}억원` : `${Math.round(e / 1e4).toLocaleString()}만원`;
+function Yi(e, t) {
 	return e.held.find((e) => e.key === t) ?? null;
 }
-function Ji(e, t) {
-	let n = qi(e, t);
+function Xi(e, t) {
+	let n = Yi(e, t);
 	if (!n || !n.validUntil) return null;
-	let r = Si(t, n.validUntil, e.today);
+	let r = wi(t, n.validUntil, e.today);
 	return r && (r.phase === "expired" || r.phase === "grace") ? {
 		h: n,
 		plan: r
 	} : null;
 }
-function Yi(e, t) {
-	let n = qi(e, t);
+function Zi(e, t) {
+	let n = Yi(e, t);
 	if (!n) return null;
-	let r = Ji(e, t);
+	let r = Xi(e, t);
 	return r && r.plan.phase === "expired" ? null : n;
 }
-function Xi(e) {
-	return Bi(e.ventureWorkDoneOn ?? "", e.today, qi(e, "venture"));
+function Qi(e) {
+	return Hi(e.ventureWorkDoneOn ?? "", e.today, Yi(e, "venture"));
 }
-var Zi = "받은 확인서를 서류함에 넣거나(글을 읽으면) 회사 정보 '보유 인증' 칸에 적으면 '보유 중' 으로 봐요";
-function Qi(e, t) {
-	let n = Ji(t, e.key);
+var $i = "받은 확인서를 서류함에 넣거나(글을 읽으면) 회사 정보 '보유 인증' 칸에 적으면 '보유 중' 으로 봐요";
+function ea(e, t) {
+	let n = Xi(t, e.key);
 	if (!n || n.plan.phase !== "expired") return e;
-	let r = -n.plan.daysLeft, i = e.key === "venture" ? Xi(t).on : "";
+	let r = -n.plan.daysLeft, i = e.key === "venture" ? Qi(t).on : "";
 	return i ? {
 		...e,
 		oneLine: `이전 인증 만료(${n.h.validUntil}) · ${e.oneLine}`,
@@ -4865,7 +4871,7 @@ function Qi(e, t) {
 			validUntil: n.h.validUntil,
 			daysLeft: n.plan.daysLeft,
 			prepareFrom: n.plan.todoOn,
-			note: Ur[e.key].renewalNote,
+			note: Gr[e.key].renewalNote,
 			phase: "expired",
 			graceUntil: n.plan.graceUntil
 		},
@@ -4881,14 +4887,14 @@ function Qi(e, t) {
 			validUntil: n.h.validUntil,
 			daysLeft: n.plan.daysLeft,
 			prepareFrom: n.plan.todoOn,
-			note: Ur[e.key].renewalNote,
+			note: Gr[e.key].renewalNote,
 			phase: "expired",
 			graceUntil: n.plan.graceUntil
 		},
 		expired: !0
 	};
 }
-function $i(e, t) {
+function ta(e, t) {
 	let n = [], r = [];
 	for (let i of e.evidence) {
 		let e = t.evidence.find((e) => e.id === i.id);
@@ -4899,7 +4905,7 @@ function $i(e, t) {
 		missing: r
 	};
 }
-function ea(e) {
+function na(e) {
 	return e.size === "mid_large" || e.size === "large" ? {
 		weight: "must",
 		state: "no",
@@ -4918,10 +4924,10 @@ function ea(e) {
 		text: `중소기업 여부 · 확인 필요${e.employees !== null && e.employees < 50 && (e.revenue === null || e.revenue < 4e10) ? ` — 직원 ${e.employees}명으로 중소기업으로 보이지만 확정 아님` : ""}(중소기업확인서로 확인)`
 	};
 }
-function ta(e) {
+function ra(e) {
 	return e.filter((e) => e.state === "unknown").map((e) => e.text.split(" — ")[0].replace(/\s*·?\s*확인 필요.*$/, "").replace(/\(.*\)$/, "").trim());
 }
-function na(e, t) {
+function ia(e, t) {
 	if (e.years === null) return {
 		weight: "must",
 		state: "unknown",
@@ -4932,14 +4938,14 @@ function na(e, t) {
 		state: "ok",
 		text: `업력 ${t}년 이상 충족(${e.years}년)`
 	};
-	let n = Gi(e, t);
+	let n = qi(e, t);
 	return {
 		weight: "must",
 		state: "no",
 		text: `업력 ${e.years}년 — ${t}년 이상 필요${n ? `(${n} 부터 가능)` : ""}`
 	};
 }
-function ra(e) {
+function aa(e) {
 	return e.exclusionFlags.length ? {
 		weight: "must",
 		state: "no",
@@ -4954,7 +4960,7 @@ function ra(e) {
 		text: "체납 · 회생 같은 제외 사유 확인된 것 없음(신청 전 최종 확인)"
 	};
 }
-var ia = {
+var oa = {
 	very_high: 5,
 	high: 4,
 	medium: 3,
@@ -4962,22 +4968,22 @@ var ia = {
 	very_low: 1,
 	unknown: 0
 };
-function aa(e, t) {
-	return e !== "unknown" && ia[e] > ia[t] ? t : e;
+function sa(e, t) {
+	return e !== "unknown" && oa[e] > oa[t] ? t : e;
 }
-function oa(e, t) {
+function ca(e, t) {
 	if (t === 0) return "very_high";
 	let n = e / t;
 	return n < 1 / 3 ? "medium" : n < .75 ? "high" : "very_high";
 }
-function sa(e, t, n, r, i, a, o, s, c) {
-	let l = $i(e, t), u = qi(t, e.key), d;
+function la(e, t, n, r, i, a, o, s, c) {
+	let l = ta(e, t), u = Yi(t, e.key), d;
 	if (u && u.validUntil) {
-		let n = Si(e.key, u.validUntil, t.today), r = Ui(t.today, u.validUntil);
+		let n = wi(e.key, u.validUntil, t.today), r = Gi(t.today, u.validUntil);
 		d = {
 			validUntil: u.validUntil,
 			daysLeft: r,
-			prepareFrom: n ? n.noticeOn : Wi(u.validUntil, -e.prepareDaysBefore),
+			prepareFrom: n ? n.noticeOn : Ki(u.validUntil, -e.prepareDaysBefore),
 			note: e.renewalNote,
 			...n ? {
 				phase: n.phase,
@@ -4985,7 +4991,7 @@ function sa(e, t, n, r, i, a, o, s, c) {
 			} : {}
 		};
 	}
-	let f = c ?? ji(n), p = r === "held" ? f : aa(f, oa(l.have.length, l.have.length + l.missing.length)), m = Mi(n);
+	let f = c ?? Ni(n), p = r === "held" ? f : sa(f, ca(l.have.length, l.have.length + l.missing.length)), m = Pi(n);
 	return p !== f && m.push({
 		state: "warn",
 		text: `제출 자료 ${l.have.length}/${l.have.length + l.missing.length} 준비 — 자료가 더 모이면 준비도가 올라갑니다`
@@ -4999,14 +5005,14 @@ function sa(e, t, n, r, i, a, o, s, c) {
 		missingFacts: s,
 		missingEvidence: l.missing,
 		haveEvidence: l.have,
-		benefits: Ai(e.benefits, t),
+		benefits: Mi(e.benefits, t),
 		timing: a,
 		nextAction: o,
 		...d ? { renewal: d } : {}
 	};
 }
-function ca(e, t) {
-	let n = qi(t, e.key), r = [{
+function ua(e, t) {
+	let n = Yi(t, e.key), r = [{
 		weight: "must",
 		state: "ok",
 		text: `${e.label} 보유${n.note ? ` · ${n.note}` : ""}`
@@ -5016,7 +5022,7 @@ function ca(e, t) {
 		state: "unknown",
 		text: "유효기간 — 확인서로 확인 필요"
 	});
-	let i = n.validUntil ? Si(e.key, n.validUntil, t.today) : null, a, o = "이미 보유 중입니다", s = "held", c = {
+	let i = n.validUntil ? wi(e.key, n.validUntil, t.today) : null, a, o = "이미 보유 중입니다", s = "held", c = {
 		label: "보유 인증 관리",
 		kind: "wait"
 	};
@@ -5027,13 +5033,13 @@ function ca(e, t) {
 		weight: "core",
 		state: "warn",
 		text: `유효기간 ${i.validUntil} 지남 · 연장 신청 마지막 날 ${i.graceUntil}`
-	})) : i.phase === "todo" || i.phase === "notice" ? (a = `${vi[i.phase]} — 만료까지 ${i.daysLeft}일(${i.validUntil})`, o = i.phase === "todo" ? "갱신 서류를 준비할 때입니다" : "갱신 준비 시기가 다가왔습니다", c = {
+	})) : i.phase === "todo" || i.phase === "notice" ? (a = `${bi[i.phase]} — 만료까지 ${i.daysLeft}일(${i.validUntil})`, o = i.phase === "todo" ? "갱신 서류를 준비할 때입니다" : "갱신 준비 시기가 다가왔습니다", c = {
 		label: "갱신 준비 시작",
 		kind: "renew"
-	}) : a = `유효 · ${i.validUntil} 까지(갱신 준비 ${i.noticeOn} 부터)` : a = e.validYears ? "유효기간을 적어 두면 갱신 준비일을 알려 드립니다" : "요건 유지 · 변경 신고 관리", sa(e, t, r, s, o, a, c, n.validUntil || !e.validYears ? [] : ["유효기간"], "very_high");
+	}) : a = `유효 · ${i.validUntil} 까지(갱신 준비 ${i.noticeOn} 부터)` : a = e.validYears ? "유효기간을 적어 두면 갱신 준비일을 알려 드립니다" : "요건 유지 · 변경 신고 관리", la(e, t, r, s, o, a, c, n.validUntil || !e.validYears ? [] : ["유효기간"], "very_high");
 }
-function la(e) {
-	let t = e.researchUnit === "lab" || e.researchUnit === "dept", n = (e.patents ?? 0) > 0, r = Ei(e) === !0 || e.rndPlan === !0;
+function da(e) {
+	let t = e.researchUnit === "lab" || e.researchUnit === "dept", n = (e.patents ?? 0) > 0, r = Oi(e) === !0 || e.rndPlan === !0;
 	return {
 		lab: t,
 		patents: n,
@@ -5045,15 +5051,15 @@ function la(e) {
 		].filter(Boolean).length
 	};
 }
-function ua(e) {
-	let t = Ur.innobiz;
-	if (Yi(e, "innobiz")) return ca(t, e);
-	let n = la(e), r = [
-		ea(e),
-		na(e, 3),
-		ra(e)
+function fa(e) {
+	let t = Gr.innobiz;
+	if (Zi(e, "innobiz")) return ua(t, e);
+	let n = da(e), r = [
+		na(e),
+		ia(e, 3),
+		aa(e)
 	];
-	r.push(li(e.ksic, e.industryGroup, e.industryText)), r.push(e.researchUnit === null ? {
+	r.push(di(e.ksic, e.industryGroup, e.industryText)), r.push(e.researchUnit === null ? {
 		weight: "core",
 		state: "unknown",
 		text: "연구조직(연구소 · 전담부서) — 확인 필요"
@@ -5077,14 +5083,14 @@ function ua(e) {
 		weight: "core",
 		state: "warn",
 		text: "특허 없음 — 기술 성과 증빙 보강 필요"
-	}), r.push(Ei(e) === null && e.rndPlan === null ? {
+	}), r.push(Oi(e) === null && e.rndPlan === null ? {
 		weight: "core",
 		state: "unknown",
 		text: "연구개발 활동 · 비용 — 확인 필요"
 	} : n.rnd ? {
 		weight: "core",
 		state: "ok",
-		text: Ei(e) ? `연구개발비 ${Di(e)}` : "연구개발 계획 있음"
+		text: Oi(e) ? `연구개발비 ${ki(e)}` : "연구개발 계획 있음"
 	} : {
 		weight: "core",
 		state: "warn",
@@ -5100,11 +5106,11 @@ function ua(e) {
 	} : {
 		weight: "core",
 		state: "ok",
-		text: `매출 ${Ki(e.revenue)}`
+		text: `매출 ${Ji(e.revenue)}`
 	});
-	let i = e.researchUnit !== null && e.patents !== null && (Ei(e) !== null || e.rndPlan !== null), a = ji(r), o = i && n.count === 0 ? aa(a, "low") : n.count === 1 ? aa(a, "medium") : a, s = ta(r), c = e.years !== null && e.years < 3, l = r.some((e) => e.weight === "must" && e.state === "no"), u, d, f, p;
+	let i = e.researchUnit !== null && e.patents !== null && (Oi(e) !== null || e.rndPlan !== null), a = Ni(r), o = i && n.count === 0 ? sa(a, "low") : n.count === 1 ? sa(a, "medium") : a, s = ra(r), c = e.years !== null && e.years < 3, l = r.some((e) => e.weight === "must" && e.state === "no"), u, d, f, p;
 	if (c) {
-		let t = Gi(e, 3);
+		let t = qi(e, 3);
 		u = "too_early", d = `업력 3년 이상부터 신청 가능${t ? ` — ${t} 부터` : ""}`, f = n.lab ? "그 사이 연구소 · 특허를 쌓아 두면 바로 신청" : "먼저 연구소 · 벤처로 기반을 만들고 3년 차에", p = {
 			label: "업력 되는 날 알림",
 			kind: "wait"
@@ -5128,17 +5134,17 @@ function ua(e) {
 		label: "보강할 것 보기",
 		kind: "collect_docs"
 	});
-	return sa(t, e, r, u, d, f, p, s, o);
+	return la(t, e, r, u, d, f, p, s, o);
 }
-function da(e, t) {
-	let n = Ur.mainbiz;
-	if (Yi(e, "mainbiz")) return ca(n, e);
+function pa(e, t) {
+	let n = Gr.mainbiz;
+	if (Zi(e, "mainbiz")) return ua(n, e);
 	let r = [
-		ea(e),
-		na(e, 3),
-		ra(e)
+		na(e),
+		ia(e, 3),
+		aa(e)
 	];
-	if (r.push(mi(e.ksic, e.industryText)), e.totalAssets !== null && e.totalLiabilities !== null) {
+	if (r.push(gi(e.ksic, e.industryText)), e.totalAssets !== null && e.totalLiabilities !== null) {
 		let t = e.totalAssets - e.totalLiabilities;
 		if (t <= 0) r.push({
 			weight: "must",
@@ -5169,7 +5175,7 @@ function da(e, t) {
 	} : e.operatingProfit > 0 ? {
 		weight: "core",
 		state: "ok",
-		text: `영업이익 ${Ki(e.operatingProfit)}`
+		text: `영업이익 ${Ji(e.operatingProfit)}`
 	} : {
 		weight: "core",
 		state: "warn",
@@ -5197,9 +5203,9 @@ function da(e, t) {
 		state: "warn",
 		text: "취업규칙 · 인사 · 교육 기록 보강"
 	});
-	let a = ji(r), o = ta(r), s = r.find((e) => e.weight === "must" && e.state === "no"), c = e.years !== null && e.years < 3, l = la(e), u, d, f, p;
+	let a = Ni(r), o = ra(r), s = r.find((e) => e.weight === "must" && e.state === "no"), c = e.years !== null && e.years < 3, l = da(e), u, d, f, p;
 	if (c) {
-		let t = Gi(e, 3);
+		let t = qi(e, 3);
 		u = "too_early", d = `업력 3년 이상부터${t ? ` — ${t} 부터` : ""}`, f = "그 사이 사업계획 · 성과 관리 기록을 쌓아 두기", p = {
 			label: "업력 되는 날 알림",
 			kind: "wait"
@@ -5223,35 +5229,35 @@ function da(e, t) {
 		label: "보강할 것 보기",
 		kind: "collect_docs"
 	});
-	return sa(n, e, r, u, d, f, p, o, a);
+	return la(n, e, r, u, d, f, p, o, a);
 }
-function fa(e) {
-	let t = Ur.venture, n = Xi(e);
-	if (Yi(e, "venture")) {
-		let r = ca(t, e);
+function ma(e) {
+	let t = Gr.venture, n = Qi(e);
+	if (Zi(e, "venture")) {
+		let r = ua(t, e);
 		return n.on ? {
 			...r,
 			recommendation: "held",
 			oneLine: "재확인 업무를 끝냈어요 — 새 확인서를 서류함에 넣어 주세요",
 			reasons: [{
 				state: "warn",
-				text: `새 벤처기업확인서 — 벤처인증 업무 완료(${n.on}) · ${Zi}`
+				text: `새 벤처기업확인서 — 벤처인증 업무 완료(${n.on}) · ${$i}`
 			}, ...r.reasons],
 			timing: "새 확인서를 넣은 뒤",
 			nextAction: {
-				label: Ii,
+				label: Ri,
 				kind: "collect_docs"
 			},
 			renewal: void 0
 		} : r;
 	}
 	if (n.on) return {
-		...sa(t, e, [{
+		...la(t, e, [{
 			weight: "must",
 			state: "unknown",
-			text: `벤처기업확인서 — 벤처인증 업무 완료(${n.on}) · ${Zi}`
+			text: `벤처기업확인서 — 벤처인증 업무 완료(${n.on}) · ${$i}`
 		}], "need_info", "벤처인증 업무를 끝냈어요 — 받은 확인서를 서류함에 넣어 주세요", "확인서를 서류함에 넣은 뒤", {
-			label: Ii,
+			label: Ri,
 			kind: "collect_docs"
 		}, ["벤처기업확인서"]),
 		missingEvidence: ["벤처기업확인서"],
@@ -5271,27 +5277,27 @@ function fa(e) {
 		state: "warn",
 		text: "연구조직 없음 — 연구개발유형은 연구소 · 전담부서 필요"
 	});
-	let a = Ki(Gr.minExpenseWon);
+	let a = Ji(qr.minExpenseWon);
 	e.rndExpense === null ? e.rndRange === "none" || e.rndRange === "under_50m" ? i.push({
 		weight: "core",
 		state: "warn",
-		text: `연구개발비 ${Di(e)} — ${a} 미만이면 연구개발유형 기준 미달`
-	}) : Oi(e) ? i.push({
+		text: `연구개발비 ${ki(e)} — ${a} 미만이면 연구개발유형 기준 미달`
+	}) : Ai(e) ? i.push({
 		weight: "core",
 		state: "unknown",
-		text: `정확한 연구개발비 확인 필요 — 고른 범위(${wi[e.rndRange]})로는 공식 판단 불가(${a} 이상 · 매출 대비 비율)`
+		text: `정확한 연구개발비 확인 필요 — 고른 범위(${Ei[e.rndRange]})로는 공식 판단 불가(${a} 이상 · 매출 대비 비율)`
 	}) : i.push({
 		weight: "core",
 		state: "unknown",
 		text: `연구개발비 — ${a} 이상인지 확인 필요`
-	}) : i.push(e.rndExpense >= Gr.minExpenseWon ? {
+	}) : i.push(e.rndExpense >= qr.minExpenseWon ? {
 		weight: "core",
 		state: "ok",
-		text: `연구개발비 ${Ki(e.rndExpense)}(${a} 이상)`
+		text: `연구개발비 ${Ji(e.rndExpense)}(${a} 이상)`
 	} : {
 		weight: "core",
 		state: "warn",
-		text: `연구개발비 ${Ki(e.rndExpense)} — ${a} 미만`
+		text: `연구개발비 ${Ji(e.rndExpense)} — ${a} 미만`
 	});
 	let o = e.years !== null && e.years < 3, s = o || e.revenue === 0 ? !0 : null;
 	if (o) i.push({
@@ -5300,8 +5306,8 @@ function fa(e) {
 		text: "창업 3년 미만 — 매출 대비 비율 미적용(법 제2조의2 단서 · 5천만원 이상은 그대로)"
 	});
 	else if (e.rndExpense !== null && e.revenue !== null && e.revenue > 0) {
-		let t = e.rndExpense / e.revenue, n = (e) => `${Math.round(e * 1e3) / 10}%`, r = Yr(e.ksic, e.revenue);
-		r ? s = t >= r.ratio : t < Gr.minRatio && (s = !1), r ? i.push(t >= r.ratio ? {
+		let t = e.rndExpense / e.revenue, n = (e) => `${Math.round(e * 1e3) / 10}%`, r = Zr(e.ksic, e.revenue);
+		r ? s = t >= r.ratio : t < qr.minRatio && (s = !1), r ? i.push(t >= r.ratio ? {
 			weight: "core",
 			state: "ok",
 			text: `매출 대비 연구개발비 ${n(t)}(기준 ${n(r.ratio)} 이상 · 별표1 '${r.row}')`
@@ -5333,36 +5339,36 @@ function fa(e) {
 		state: "warn",
 		text: c ? `등록 특허 없음 · ${c} — 혁신성장유형은 사업계획 · 기술성으로 평가` : "특허 없음 — 혁신성장유형은 사업계획 · 기술성으로 평가"
 	});
-	let l = ji(i), u = ta(i), d = r && (e.rndExpense ?? 0) >= Gr.minExpenseWon, f = d && s !== !1, p = r && Oi(e), m, h, g;
-	l === "unknown" ? (m = "need_info", h = `${u.slice(0, 2).join(", ")} 확인이 먼저 필요`, g = "정보를 채우면 유형을 골라 드립니다") : f ? (m = "now", h = "연구개발유형 요건에 가까움 — 연구소 · 연구개발비 증빙으로", g = e.policyFundPlan ? "정책자금 신청 전에 준비 추천" : "지금 진행 추천") : d && s === !1 ? (m = "possible", h = "연구개발비 금액은 넘지만 매출 대비 비율이 기준 미만 — 비율을 맞추거나 혁신성장유형으로 검토", g = "연구개발비 비율을 맞춘 뒤(또는 혁신성장유형)") : p ? (m = "possible", h = "연구개발유형 가능성 — 정확한 연구개발비 확인 필요", g = "재무제표로 정확한 연구개발비를 확인한 뒤") : (e.patents ?? 0) > 0 || e.rndPlan ? (m = "possible", h = "혁신성장유형 검토 추천 — 기술성 · 성장성 평가", g = "사업계획서를 갖추고 검토") : !r && e.rndPlan === !1 && Ei(e) !== !0 ? (m = "low_priority", h = "연구개발 · 특허 · 혁신 제품 계획이 생기면 검토 — 지금은 우선순위 낮음", g = "기술 · 혁신 계획이 생기면") : r ? (m = "possible", h = "연구개발비를 쌓으면 연구개발유형 가능", g = "연구개발비 5천만원 이상 쌓인 뒤") : (m = "after_fix", h = "연구소(또는 전담부서)를 먼저 — 연구개발유형 길이 열림", g = "연구소 먼저 추천");
-	let _ = m === "low_priority" ? aa(l, "low") : m !== "now" && l === "very_high" ? "high" : l;
-	return sa(t, e, i, m, h, g, {
+	let l = Ni(i), u = ra(i), d = r && (e.rndExpense ?? 0) >= qr.minExpenseWon, f = d && s !== !1, p = r && Ai(e), m, h, g;
+	l === "unknown" ? (m = "need_info", h = `${u.slice(0, 2).join(", ")} 확인이 먼저 필요`, g = "정보를 채우면 유형을 골라 드립니다") : f ? (m = "now", h = "연구개발유형 요건에 가까움 — 연구소 · 연구개발비 증빙으로", g = e.policyFundPlan ? "정책자금 신청 전에 준비 추천" : "지금 진행 추천") : d && s === !1 ? (m = "possible", h = "연구개발비 금액은 넘지만 매출 대비 비율이 기준 미만 — 비율을 맞추거나 혁신성장유형으로 검토", g = "연구개발비 비율을 맞춘 뒤(또는 혁신성장유형)") : p ? (m = "possible", h = "연구개발유형 가능성 — 정확한 연구개발비 확인 필요", g = "재무제표로 정확한 연구개발비를 확인한 뒤") : (e.patents ?? 0) > 0 || e.rndPlan ? (m = "possible", h = "혁신성장유형 검토 추천 — 기술성 · 성장성 평가", g = "사업계획서를 갖추고 검토") : !r && e.rndPlan === !1 && Oi(e) !== !0 ? (m = "low_priority", h = "연구개발 · 특허 · 혁신 제품 계획이 생기면 검토 — 지금은 우선순위 낮음", g = "기술 · 혁신 계획이 생기면") : r ? (m = "possible", h = "연구개발비를 쌓으면 연구개발유형 가능", g = "연구개발비 5천만원 이상 쌓인 뒤") : (m = "after_fix", h = "연구소(또는 전담부서)를 먼저 — 연구개발유형 길이 열림", g = "연구소 먼저 추천");
+	let _ = m === "low_priority" ? sa(l, "low") : m !== "now" && l === "very_high" ? "high" : l;
+	return la(t, e, i, m, h, g, {
 		label: "벤처 준비 확인",
 		kind: "collect_docs"
 	}, u, _);
 }
-function pa(e) {
-	return Yi(e, "venture") ? Wr.venture : e.size === "small" || e.size === null && e.employees !== null && e.employees < 50 ? e.months !== null && e.months < 36 ? Wr.smallStartup : Wr.small : e.size === "medium" ? Wr.medium : e.size === "mid_large" ? Wr.midLarge : e.size === "large" ? Wr.large : null;
+function ha(e) {
+	return Zi(e, "venture") ? Kr.venture : e.size === "small" || e.size === null && e.employees !== null && e.employees < 50 ? e.months !== null && e.months < 36 ? Kr.smallStartup : Kr.small : e.size === "medium" ? Kr.medium : e.size === "mid_large" ? Kr.midLarge : e.size === "large" ? Kr.large : null;
 }
-function ma(e) {
-	let t = Ur.lab;
-	if (e.researchUnit === "lab" || qi(e, "lab")) {
-		let n = qi(e, "lab") ?? {
+function ga(e) {
+	let t = Gr.lab;
+	if (e.researchUnit === "lab" || Yi(e, "lab")) {
+		let n = Yi(e, "lab") ?? {
 			key: "lab",
 			validUntil: "",
 			note: ""
 		};
-		return ca(t, {
+		return ua(t, {
 			...e,
 			held: [...e.held.filter((e) => e.key !== "lab"), n]
 		});
 	}
-	let n = pa(e), r = [];
+	let n = ha(e), r = [];
 	e.researchers === null ? r.push({
 		weight: "must",
 		state: "unknown",
 		text: `연구전담요원 수 — 확인 필요${n ? `(${n}명 이상)` : ""}`
-	}) : n === null && e.researchers >= Wr.dept ? r.push({
+	}) : n === null && e.researchers >= Kr.dept ? r.push({
 		weight: "must",
 		state: "unknown",
 		text: `기업 규모 — 확인 필요(연구전담요원 ${e.researchers}명 · 연구소 기준은 규모에 따라 2~10명)`
@@ -5370,7 +5376,7 @@ function ma(e) {
 		weight: "must",
 		state: "ok",
 		text: `연구전담요원 ${e.researchers}명(기준 ${n}명 이상)`
-	}) : e.researchers >= Wr.dept ? r.push({
+	}) : e.researchers >= Kr.dept ? r.push({
 		weight: "core",
 		state: "warn",
 		text: `연구전담요원 ${e.researchers}명 — 연구소 기준(${n ?? "?"}명) 미만, 전담부서는 가능`
@@ -5382,7 +5388,7 @@ function ma(e) {
 		weight: "core",
 		state: "unknown",
 		text: "독립된 연구공간 — 현장 확인 필요"
-	}), r.push(Ei(e) === !0 ? {
+	}), r.push(Oi(e) === !0 ? {
 		weight: "core",
 		state: "ok",
 		text: "연구개발 활동 · 비용 있음"
@@ -5395,33 +5401,33 @@ function ma(e) {
 		state: "unknown",
 		text: "연구개발 활동 — 확인 필요"
 	});
-	let i = ji(r), a = ta(r), o = e.researchers !== null && n !== null && e.researchers < n && e.researchers >= 1, s = e.researchers === 0 && e.rndPlan === !1 && Ei(e) !== !0, c = e.researchUnit === "dept" ? "possible" : s ? "not_needed" : i === "very_low" ? "after_fix" : o ? "possible" : i === "unknown" ? "need_info" : "now";
-	return sa(t, e, r, c, e.researchUnit === "dept" ? "전담부서 보유 — 인원이 늘면 연구소로 전환 검토" : s ? "연구개발 계획이 생기면 검토 — 지금은 필요 없음" : o ? "연구개발전담부서부터 — 인원이 늘면 연구소로" : c === "need_info" ? "연구 인력 · 공간 조건 확인 필요" : c === "after_fix" ? "연구 인력을 먼저 갖춰야 함" : "연구 인력 조건 충족 — 공간 · 서류 준비", c === "now" ? "지금 진행 추천 — 벤처 · 이노비즈의 바탕" : c === "not_needed" ? "연구개발을 시작할 때" : "인력 · 공간을 갖춘 뒤", {
+	let i = Ni(r), a = ra(r), o = e.researchers !== null && n !== null && e.researchers < n && e.researchers >= 1, s = e.researchers === 0 && e.rndPlan === !1 && Oi(e) !== !0, c = e.researchUnit === "dept" ? "possible" : s ? "not_needed" : i === "very_low" ? "after_fix" : o ? "possible" : i === "unknown" ? "need_info" : "now";
+	return la(t, e, r, c, e.researchUnit === "dept" ? "전담부서 보유 — 인원이 늘면 연구소로 전환 검토" : s ? "연구개발 계획이 생기면 검토 — 지금은 필요 없음" : o ? "연구개발전담부서부터 — 인원이 늘면 연구소로" : c === "need_info" ? "연구 인력 · 공간 조건 확인 필요" : c === "after_fix" ? "연구 인력을 먼저 갖춰야 함" : "연구 인력 조건 충족 — 공간 · 서류 준비", c === "now" ? "지금 진행 추천 — 벤처 · 이노비즈의 바탕" : c === "not_needed" ? "연구개발을 시작할 때" : "인력 · 공간을 갖춘 뒤", {
 		label: "연구소 화면 열기",
 		kind: "open_tool"
 	}, a, i);
 }
-function ha(e) {
-	let t = Qi(ua(e), e);
+function _a(e) {
+	let t = ea(fa(e), e);
 	return [
-		ma(e),
-		Qi(fa(e), e),
+		ga(e),
+		ea(ma(e), e),
 		t,
-		Qi(da(e, t), e),
-		...Fi(e)
+		ea(pa(e, t), e),
+		...Li(e)
 	];
 }
 //#endregion
 //#region src/services/vatReturnDoc.ts
-function ga(e) {
+function va(e) {
 	return [...String(e || "").matchAll(/(20\d{2})-(\d{2})~(\d{2})\s+(-?[\d,]+)원/g)].map((e) => ({
 		from: `${e[1]}-${e[2]}`,
 		to: `${e[1]}-${e[3]}`,
 		base: Number(e[4].replace(/,/g, ""))
 	}));
 }
-function _a(e) {
-	let t = ga(e).sort((e, t) => e.to.localeCompare(t.to) || e.from.localeCompare(t.from)), n = t[t.length - 1];
+function ya(e) {
+	let t = va(e).sort((e, t) => e.to.localeCompare(t.to) || e.from.localeCompare(t.from)), n = t[t.length - 1];
 	if (!n) return null;
 	let r = (e) => `${Number(e.slice(0, 4)) - 1}${e.slice(4)}`, i = t.find((e) => e.from === r(n.from) && e.to === r(n.to));
 	return !i || i.base <= 0 ? null : {
@@ -5430,18 +5436,18 @@ function _a(e) {
 		pct: Math.round((n.base - i.base) / i.base * 100)
 	};
 }
-function va(e) {
+function ba(e) {
 	return `${e.cur.from.slice(0, 4)}년 ${Number(e.cur.from.slice(5))}~${Number(e.cur.to.slice(5))}월 작년 같은 기간보다 ${e.pct > 0 ? "+" : ""}${e.pct}%`;
 }
 //#endregion
 //#region src/services/vatDoc.ts
-var ya = String.raw`(20\d{2})\s*[.\-/년]\s*(\d{1,2})\s*[.\-/월]\s*(\d{1,2})\s*일?`;
-RegExp(`${ya}\\s*[~∼～\\-]\\s*${ya}`), new RegExp(ya, "g");
-function ba(e) {
+var xa = String.raw`(20\d{2})\s*[.\-/년]\s*(\d{1,2})\s*[.\-/월]\s*(\d{1,2})\s*일?`;
+RegExp(`${xa}\\s*[~∼～\\-]\\s*${xa}`), new RegExp(xa, "g");
+function Sa(e) {
 	let t = /(\d{4}년보다\s*[+-]?\d+%)/.exec(e)?.[1], n = /(20\d{2})년 (\d{1,2})개월 [^(]*\([^)]*작년 같은 기간보다\s*([+-]?\d+%)\)/.exec(e);
 	return [t ?? "", n ? `${n[1]}년 ${n[2]}개월 작년보다 ${n[3]}` : ""].filter(Boolean).join(" · ");
 }
-function xa(e) {
+function Ca(e) {
 	let t = /\d{4}년보다 ([+-]?\d+)%/.exec(e)?.[1], n = /작년 같은 기간보다 ([+-]?\d+)%/.exec(e)?.[1];
 	return {
 		trend3y: ((e) => e === void 0 ? null : Number(e) >= 3 ? "증가" : Number(e) <= -3 ? "감소" : "유지")(t),
@@ -5450,15 +5456,15 @@ function xa(e) {
 }
 //#endregion
 //#region src/tools/employment/lib/taxCredit.ts
-var Sa = [
+var wa = [
 	"서울",
 	"경기",
 	"인천"
 ];
-function Ca(e) {
-	return e ? Sa.indexOf(e) >= 0 ? "metro" : "local" : null;
+function Ta(e) {
+	return e ? wa.indexOf(e) >= 0 ? "metro" : "local" : null;
 }
-var wa = 2026, Ta = {
+var Ea = 2026, Da = {
 	metro: {
 		youth: [
 			700,
@@ -5483,7 +5489,7 @@ var wa = 2026, Ta = {
 			1300
 		]
 	}
-}, Ea = (e, t, n) => ({
+}, Oa = (e, t, n) => ({
 	youth: e,
 	normal: t,
 	schedule: {
@@ -5500,11 +5506,11 @@ var wa = 2026, Ta = {
 	},
 	table: n
 });
-function Da(e, t, n = wa - 1) {
-	let r = n >= wa;
+function ka(e, t, n = Ea - 1) {
+	let r = n >= Ea;
 	if (t === "sme") {
 		if (r) {
-			let t = Ta[e === "local" ? "local" : "metro"];
+			let t = Da[e === "local" ? "local" : "metro"];
 			return {
 				youth: t.youth[0],
 				normal: t.normal[0],
@@ -5512,20 +5518,20 @@ function Da(e, t, n = wa - 1) {
 				table: 2026
 			};
 		}
-		return e === "local" ? Ea(1550, 950, 2023) : Ea(1450, 850, 2023);
+		return e === "local" ? Oa(1550, 950, 2023) : Oa(1450, 850, 2023);
 	}
-	return t === "mid" && !r ? Ea(800, 450, 2023) : Ea(0, 0, r ? 2026 : 2023);
+	return t === "mid" && !r ? Oa(800, 450, 2023) : Oa(0, 0, r ? 2026 : 2023);
 }
-function Oa(e, t, n) {
+function Aa(e, t, n) {
 	return [
 		0,
 		1,
 		2
 	].map((r) => (e.schedule.youth[r] * t + e.schedule.normal[r] * n) * 1e4);
 }
-var ka = (e) => Math.floor(e * 100 + 1e-6) / 100, Aa = (e, t) => Math.max(0, Math.round((ka(e) - ka(t)) * 100) / 100);
-function ja(e) {
-	let t = e || {}, n = typeof t.prevTotal == "number" && typeof t.curTotal == "number", r = n ? Aa(t.curTotal, t.prevTotal) : null, i = typeof t.prevYouth == "number" && typeof t.curYouth == "number", a = i ? Aa(t.curYouth, t.prevYouth) : null, o = a != null && r != null ? Math.min(a, r) : a, s = r != null && o != null ? Math.max(0, Math.round((r - o) * 100) / 100) : null, c = Number(t.unitYouth) || 0, l = Number(t.unitNormal) || 0, u = o == null ? null : Math.round(o * c * 1e4), d = s == null ? null : Math.round(s * l * 1e4), f = (u || 0) + (d || 0), p = r != null && a != null && a > r;
+var ja = (e) => Math.floor(e * 100 + 1e-6) / 100, Ma = (e, t) => Math.max(0, Math.round((ja(e) - ja(t)) * 100) / 100);
+function Na(e) {
+	let t = e || {}, n = typeof t.prevTotal == "number" && typeof t.curTotal == "number", r = n ? Ma(t.curTotal, t.prevTotal) : null, i = typeof t.prevYouth == "number" && typeof t.curYouth == "number", a = i ? Ma(t.curYouth, t.prevYouth) : null, o = a != null && r != null ? Math.min(a, r) : a, s = r != null && o != null ? Math.max(0, Math.round((r - o) * 100) / 100) : null, c = Number(t.unitYouth) || 0, l = Number(t.unitNormal) || 0, u = o == null ? null : Math.round(o * c * 1e4), d = s == null ? null : Math.round(s * l * 1e4), f = (u || 0) + (d || 0), p = r != null && a != null && a > r;
 	return {
 		computable: n,
 		youthKnown: i,
@@ -5539,11 +5545,11 @@ function ja(e) {
 		needsRecheck: p
 	};
 }
-function Ma(e, t, n) {
-	let r = Da(t ?? "metro", n, e.cur.year);
+function Pa(e, t, n) {
+	let r = ka(t ?? "metro", n, e.cur.year);
 	return {
 		units: r,
-		estimate: ja({
+		estimate: Na({
 			region: t,
 			sizeType: n,
 			prevTotal: e.prev.total,
@@ -5555,10 +5561,10 @@ function Ma(e, t, n) {
 		})
 	};
 }
-function Na(e) {
+function Fa(e) {
 	return String(Math.round(e * 100) / 100);
 }
-function Pa(e) {
+function Ia(e) {
 	let t = e, n = (e) => {
 		let t = e;
 		return !!t && typeof t.year == "number" && typeof t.total == "number" && typeof t.youth == "number" && typeof t.actualMonths == "number";
@@ -5567,44 +5573,44 @@ function Pa(e) {
 }
 //#endregion
 //#region src/services/creditScoreDoc.ts
-function Fa(e) {
+function La(e) {
 	let t = [...String(e || "").replace(/20\d{2}\s*[.\-/년]\s*\d{1,2}\s*[.\-/월]\s*\d{1,2}\s*일?/g, " ").matchAll(/(?<!\d)(\d{3})(?!\d)\s*점?/g)].map((e) => Number(e[1])).filter((e) => e >= 100 && e <= 999);
 	return t.length ? Math.min(...t) : null;
 }
-function Ia(e) {
+function Ra(e) {
 	return /(20\d{2}-\d{2}-\d{2})\s*조회/.exec(String(e || ""))?.[1] ?? "";
 }
-function La(e) {
+function za(e) {
 	return e >= 900 ? "900점 이상" : e >= 800 ? "800점대" : e >= 700 ? "700점대" : e >= 600 ? "600점대" : "600점 미만";
 }
 //#endregion
 //#region src/services/taxCalc.ts
-var Ra = new Intl.NumberFormat("ko-KR");
+var Ba = new Intl.NumberFormat("ko-KR");
 function I(e) {
 	if (e == null || isNaN(e)) return "-";
 	let t = e < 0 ? "-" : "", n = Math.round(Math.abs(e));
-	return t + Ra.format(n) + "원";
+	return t + Ba.format(n) + "원";
 }
 function L(e, t) {
 	return e == null || !Number.isFinite(e) ? "-" : (e * 100).toFixed(t === void 0 ? 1 : t) + "%";
 }
-var za = /^(?:(\d*(?:\.\d+)?)천)?(?:(\d*(?:\.\d+)?)백)?(?:(\d*(?:\.\d+)?)십)?(\d+(?:\.\d+)?)?$/, Ba = /^(?:([\d.천백십]*)조)?(?:([\d.천백십]*)억)?(?:([\d.천백십]*)만)?([\d.천백십]*)$/;
-function Va(e) {
+var Va = /^(?:(\d*(?:\.\d+)?)천)?(?:(\d*(?:\.\d+)?)백)?(?:(\d*(?:\.\d+)?)십)?(\d+(?:\.\d+)?)?$/, Ha = /^(?:([\d.천백십]*)조)?(?:([\d.천백십]*)억)?(?:([\d.천백십]*)만)?([\d.천백십]*)$/;
+function Ua(e) {
 	if (e === "") return 1;
-	let t = za.exec(e);
+	let t = Va.exec(e);
 	if (!t) return null;
 	let n = (e) => e === void 0 ? 0 : e === "" ? 1 : Number(e);
 	return n(t[1]) * 1e3 + n(t[2]) * 100 + n(t[3]) * 10 + (t[4] ? Number(t[4]) : 0);
 }
-function Ha(e) {
+function Wa(e) {
 	let t = String(e ?? "").replace(/[\s,]/g, "").replace(/원$/, ""), n = !1, r = /^\((.+)\)$/.exec(t);
 	if (r && (n = !0, t = r[1]), /^[-△]/.test(t) && (n = !n, t = t.slice(1)), t === "") return null;
-	let i = Ba.exec(t);
+	let i = Ha.exec(t);
 	if (!i) return null;
 	let [, a, o, s, c] = i, l = 0;
 	if (a === void 0 && o === void 0 && s === void 0) {
 		if (c === "") return null;
-		let e = /^\d+(?:\.\d+)?$/.test(c) ? Number(c) : Va(c);
+		let e = /^\d+(?:\.\d+)?$/.test(c) ? Number(c) : Ua(c);
 		if (e === null) return null;
 		l = e;
 	} else {
@@ -5614,30 +5620,30 @@ function Ha(e) {
 			[s, 1e4]
 		]) {
 			if (e === void 0) continue;
-			let n = Va(e);
+			let n = Ua(e);
 			if (n === null) return null;
 			l += n * t;
 		}
 		if (c) {
-			let e = Va(c);
+			let e = Ua(c);
 			if (e === null) return null;
 			l += s === void 0 && o !== void 0 && /[천백십]/.test(c) ? e * 1e4 : e;
 		}
 	}
 	return n ? -l : l;
 }
-function Ua(e) {
-	let t = String(e ?? "").replace(/[\s,]/g, "").replace(/원$/, ""), n = Ha(t);
+function Ga(e) {
+	let t = String(e ?? "").replace(/[\s,]/g, "").replace(/원$/, ""), n = Wa(t);
 	if (n !== null && Number.isFinite(n)) return n;
 	let r = parseFloat(t);
 	return isNaN(r) ? 0 : r;
 }
-function Wa(e) {
+function Ka(e) {
 	return e.kind === "rows";
 }
-function Ga(e) {
+function qa(e) {
 	let t = {}, n = (e) => {
-		Wa(e) ? t[e.id] = e.defaults.map((e) => ({ ...e })) : t[e.id] = e.default;
+		Ka(e) ? t[e.id] = e.defaults.map((e) => ({ ...e })) : t[e.id] = e.default;
 	};
 	for (let t of e.shared ?? []) t.fields.forEach(n);
 	for (let t of e.subs) for (let e of t.groups) e.fields.forEach(n);
@@ -5645,7 +5651,7 @@ function Ga(e) {
 }
 function R(e) {
 	return {
-		num: (t) => Ua(typeof e[t] == "string" ? e[t] : ""),
+		num: (t) => Ga(typeof e[t] == "string" ? e[t] : ""),
 		str: (t) => typeof e[t] == "string" ? e[t] : "",
 		rows: (t) => Array.isArray(e[t]) ? e[t] : []
 	};
@@ -5654,7 +5660,7 @@ var z = (e, t, n) => ({
 	k: e,
 	v: t,
 	cls: n
-}), Ka = (e) => ({
+}), Ja = (e) => ({
 	k: e,
 	v: "",
 	cls: "divider"
@@ -5676,18 +5682,18 @@ var z = (e, t, n) => ({
 	type: "select",
 	default: r,
 	options: n
-}), qa = (e, t, n) => ({
+}), Ya = (e, t, n) => ({
 	id: e,
 	label: t,
 	type: "date",
 	default: n
-}), Ja = (e, t, n) => ({
+}), Xa = (e, t, n) => ({
 	id: e,
 	label: t,
 	type: "text",
 	default: n
 });
-function Ya(e) {
+function Za(e) {
 	let { num: t, str: n } = R(e), r = t("g_principal"), i = t("g_rate") / 100, a = t("g_corp") / 100, o = t("g_inc") / 100, s = t("g_ins") / 100, c = n("g_debt") === "있음", l = t("g_borrow") / 100, u = Math.max(1, Math.min(10, Math.round(t("g_years")))), d = [], f = 0;
 	for (let e = 1; e <= 10; e++) {
 		let t = r * i, n = t * a, u = t * o, p = t * s, m = c ? r * l * a : 0, h = n + u + p + m;
@@ -5760,19 +5766,19 @@ var U = {
 	corpLow: .11,
 	corpHigh: .22
 };
-function Xa(e) {
+function Qa(e) {
 	let t;
 	return t = e <= 5e6 ? e * .7 : e <= 15e6 ? 35e5 + (e - 5e6) * .4 : e <= 45e6 ? 75e5 + (e - 15e6) * .15 : e <= 1e8 ? 12e6 + (e - 45e6) * .05 : 1475e4 + (e - 1e8) * .02, Math.min(t, U.earnedCap);
 }
-function Za(e) {
+function $a(e) {
 	return e <= 14e6 ? e * .06 : e <= 5e7 ? e * .15 - 126e4 : e <= 88e6 ? e * .24 - 576e4 : e <= 15e7 ? e * .35 - 1544e4 : e <= 3e8 ? e * .38 - 1994e4 : e <= 5e8 ? e * .4 - 2594e4 : e <= 1e9 ? e * .42 - 3594e4 : e * .45 - 6594e4;
 }
-function Qa(e) {
+function eo(e) {
 	return e <= 33e6 ? 74e4 : e <= 7e7 ? Math.max(74e4 - (e - 33e6) * .008, 66e4) : e <= 12e7 ? Math.max(66e4 - (e - 7e7) * .5, 5e5) : Math.max(5e5 - (e - 12e7) * .5, 2e5);
 }
-function $a(e) {
-	let t = e * 12, n = Math.round(Math.min(e, U.natPensionCap) * U.natPension) * 12, r = Math.round(e * U.health) * 12, i = Math.round(Math.round(e * U.health) * U.ltc) * 12, a = n + r + i, o = Xa(t), s = o + U.basicDeduct + a, c = Math.max(t - s, 0), l = Math.round(Math.max(Za(c), 0)), u = l <= 13e5 ? l * .55 : 715e3 + (l - 13e5) * .3;
-	u = Math.min(u, Qa(t));
+function to(e) {
+	let t = e * 12, n = Math.round(Math.min(e, U.natPensionCap) * U.natPension) * 12, r = Math.round(e * U.health) * 12, i = Math.round(Math.round(e * U.health) * U.ltc) * 12, a = n + r + i, o = Qa(t), s = o + U.basicDeduct + a, c = Math.max(t - s, 0), l = Math.round(Math.max($a(c), 0)), u = l <= 13e5 ? l * .55 : 715e3 + (l - 13e5) * .3;
+	u = Math.min(u, eo(t));
 	let d = Math.max(l - u - U.stdCredit, 0), f = Math.round(d * U.local), p = d + f + a, m = Math.round(t * U.corpLow), h = Math.round(t * U.corpHigh), g = p - m, _ = p - h;
 	return {
 		annual: t,
@@ -5796,11 +5802,11 @@ function $a(e) {
 		effRate: p / t
 	};
 }
-function eo(e) {
-	let { num: t } = R(e), n = $a(t("s_monthly")), r = [];
+function no(e) {
+	let { num: t } = R(e), n = to(t("s_monthly")), r = [];
 	for (let e = 1e6; e <= 2e7; e += 1e6) r.push({
 		m: e,
-		r: $a(e)
+		r: to(e)
 	});
 	let i = r[0], a = r[0];
 	return r.forEach((e) => {
@@ -5829,13 +5835,13 @@ function eo(e) {
 			title: "법인세 절감 & 순유출 비교",
 			tone: "dark",
 			lines: [
-				Ka("과표 2억 이하 법인 (11%)"),
+				Ja("과표 2억 이하 법인 (11%)"),
 				z("법인세 절감액", I(n.corpSaveLow)),
 				z("실질 순유출액", I(n.netOutLow), "big"),
-				Ka("과표 2억 초과 법인 (22%)"),
+				Ja("과표 2억 초과 법인 (22%)"),
 				z("법인세 절감액", I(n.corpSaveHigh)),
 				z("실질 순유출액", I(n.netOutHigh), "big"),
-				Ka("법인세율 무관"),
+				Ja("법인세율 무관"),
 				z("세후 실수령액", I(n.afterTax)),
 				z("개인 실효부담률", L(n.effRate))
 			]
@@ -5872,7 +5878,7 @@ function eo(e) {
 		}]
 	};
 }
-function to(e) {
+function ro(e) {
 	let t = e.shares, n = e.ratePct / 100, r = e.asset, i = e.debt, a = e.reBook, o = e.reFair, s = r - i + (o - a) - e.severance + e.goodwill, c = t > 0 ? s / t : 0, l = r + o - a > 0 ? o / (r + o - a) : 0, u = e.income, d = e.months, f = e.caps, p = [
 		0,
 		0,
@@ -5911,8 +5917,8 @@ function to(e) {
 		priceRatio: s === 0 ? 0 : D / s
 	};
 }
-function no(e) {
-	let { num: t, str: n } = R(e), r = to({
+function io(e) {
+	let { num: t, str: n } = R(e), r = ro({
 		shares: t("v_shares"),
 		ratePct: t("v_rate"),
 		asset: t("v_asset"),
@@ -5959,11 +5965,11 @@ function no(e) {
 		}]
 	};
 }
-function ro(e) {
+function ao(e) {
 	return e <= 1e8 ? e * .1 : e <= 5e8 ? e * .2 - 1e7 : e <= 1e9 ? e * .3 - 6e7 : e <= 3e9 ? e * .4 - 16e7 : e * .5 - 46e7;
 }
-function io(e) {
-	let { num: t, str: n } = R(e), r = t("h_re"), i = t("h_fin"), a = t("h_etc"), o = t("h_gift"), s = t("h_exempt"), c = t("h_due"), l = t("h_funeral"), u = t("h_debt"), d = Math.min(Math.max(l, 5e6), 15e6), f = r + i + a + o - s - (c + d + u), p = n("h_spouse") === "예", m = t("h_children"), h = t("h_minor"), g = t("h_minor_yr"), _ = t("h_old"), v = t("h_disabled"), y = t("h_disabled_yr"), b = m * 5e7, x = h * 1e7 * g, S = _ * 5e7, C = v * 1e7 * y, w = 2e8 + b + x + S + C, T = Math.max(5e8, w), E = t("h_spouse_actual"), D = t("h_spouse_legal"), O = p ? Math.min(Math.max(Math.min(E, D), 5e8), 3e9) : 0, k = i, ee = k <= 2e7 ? k : Math.min(Math.max(k * .2, 2e7), 2e8), te = n("h_house_ok") === "예", ne = t("h_house_val"), re = te ? Math.min(ne, 6e8) : 0, ie = T + O + ee + re, ae = Math.max(f - ie, 0), A = ro(ae), j = n("h_skip"), oe = A * (j === "할증30%" ? .3 : j === "할증40%(미성년20억초과)" ? .4 : 0), se = t("h_gift_credit"), ce = A + oe - se, le = ce * .03;
+function oo(e) {
+	let { num: t, str: n } = R(e), r = t("h_re"), i = t("h_fin"), a = t("h_etc"), o = t("h_gift"), s = t("h_exempt"), c = t("h_due"), l = t("h_funeral"), u = t("h_debt"), d = Math.min(Math.max(l, 5e6), 15e6), f = r + i + a + o - s - (c + d + u), p = n("h_spouse") === "예", m = t("h_children"), h = t("h_minor"), g = t("h_minor_yr"), _ = t("h_old"), v = t("h_disabled"), y = t("h_disabled_yr"), b = m * 5e7, x = h * 1e7 * g, S = _ * 5e7, C = v * 1e7 * y, w = 2e8 + b + x + S + C, T = Math.max(5e8, w), E = t("h_spouse_actual"), D = t("h_spouse_legal"), O = p ? Math.min(Math.max(Math.min(E, D), 5e8), 3e9) : 0, k = i, ee = k <= 2e7 ? k : Math.min(Math.max(k * .2, 2e7), 2e8), te = n("h_house_ok") === "예", ne = t("h_house_val"), re = te ? Math.min(ne, 6e8) : 0, ie = T + O + ee + re, ae = Math.max(f - ie, 0), A = ao(ae), j = n("h_skip"), oe = A * (j === "할증30%" ? .3 : j === "할증40%(미성년20억초과)" ? .4 : 0), se = t("h_gift_credit"), ce = A + oe - se, le = ce * .03;
 	return {
 		re: r,
 		fin: i,
@@ -5981,8 +5987,8 @@ function io(e) {
 		finalTax: Math.max(ce - le, 0)
 	};
 }
-function ao(e) {
-	let t = io(e);
+function so(e) {
+	let t = oo(e);
 	return { blocks: [{
 		id: "h_out",
 		title: "상속세 계산 결과",
@@ -6002,9 +6008,9 @@ function ao(e) {
 		]
 	}] };
 }
-function oo(e) {
-	let t = io(e), { rows: n } = R(e), r = t.re + t.fin + t.etc, i = t.finalTax, a = 0, o = n("h2_rows").map((e) => {
-		let t = Ua(e.ratio) / 100 || 0;
+function co(e) {
+	let t = oo(e), { rows: n } = R(e), r = t.re + t.fin + t.etc, i = t.finalTax, a = 0, o = n("h2_rows").map((e) => {
+		let t = Ga(e.ratio) / 100 || 0;
 		return a += t, {
 			name: e.name ?? "",
 			rel: e.rel ?? "",
@@ -6014,7 +6020,7 @@ function oo(e) {
 		z("총 상속재산가액", I(r)),
 		z("납부할 상속세", I(i)),
 		z("지분율 합계", L(a)),
-		Ka("상속인별 배분")
+		Ja("상속인별 배분")
 	], c = 0, l = 0;
 	return o.forEach((e) => {
 		let t = e.ratio * r, n = e.ratio * i;
@@ -6026,7 +6032,7 @@ function oo(e) {
 		lines: s
 	}] };
 }
-function so(e) {
+function lo(e) {
 	let { num: t, str: n } = R(e), r = t("j_fair"), i = t("j_cost"), a = t("j_qty"), o = t("j_price"), s = n("j_rel"), c = n("j_major"), l = r * a, u = i * a, d = s === "상증세법상 특수관계인" ? Math.min(l * .3, 3e8) : 3e8, f = l - d, p = l + d, m = "정상거래";
 	o < f ? m = "저가거래" : o > p && (m = "고가거래");
 	let h = o - u, g = 0;
@@ -6051,12 +6057,12 @@ function so(e) {
 		]
 	}] };
 }
-function co(e) {
+function uo(e) {
 	return e === "배우자" ? 6e8 : e === "직계존속(성년)" ? 5e7 : e === "직계존속(미성년)" ? 2e7 : e === "직계비속" ? 5e7 : e === "기타친족" ? 1e7 : 0;
 }
-function lo(e) {
+function fo(e) {
 	let { num: t, str: n } = R(e), r = (e) => {
-		let r = t("k_fair" + e), i = t("k_qty" + e), a = t("k_prior" + e), o = n("k_rel" + e), s = r * i + a, c = co(o), l = Math.max(s - c, 0), u = ro(l), d = ro(Math.max(a - c, 0));
+		let r = t("k_fair" + e), i = t("k_qty" + e), a = t("k_prior" + e), o = n("k_rel" + e), s = r * i + a, c = uo(o), l = Math.max(s - c, 0), u = ao(l), d = ao(Math.max(a - c, 0));
 		return {
 			total: s,
 			ded: c,
@@ -6066,7 +6072,7 @@ function lo(e) {
 			finalTax: u - d
 		};
 	}, i = r("1"), a = r("2"), o = (e, t) => [
-		Ka(e),
+		Ja(e),
 		z("증여재산가액", I(t.total)),
 		z("증여공제", I(t.ded)),
 		z("과세표준", I(t.base)),
@@ -6081,24 +6087,24 @@ function lo(e) {
 		lines: [...o("예시1", i), ...o("예시2", a)]
 	}] };
 }
-function uo(e) {
+function po(e) {
 	return e <= 12e6 ? e * .06 : e <= 46e6 ? e * .15 - 108e4 : e <= 88e6 ? e * .24 - 522e4 : e <= 15e7 ? e * .35 - 149e5 : e <= 3e8 ? e * .38 - 194e5 : e <= 5e8 ? e * .4 - 254e5 : e <= 1e9 ? e * .42 - 354e5 : e * .45 - 654e5;
 }
-function fo(e) {
-	let { num: t } = R(e), n = t("q_pay"), r = t("q_basic"), i = t("q_credit"), a = t("q_health"), o = Xa(n), s = n - o - r, c = Math.max(uo(s), 0), l = c - i, u = l + l * .1, d = u + a, f = d / n, p = t("q_corptax_base"), m = Math.min(p, 2e8) * .1 + Math.max(p - 2e8, 0) * .2, h = m * (t("q_sme") / 100), g = t("q_mintax"), _ = m - h - g - t("q_rnd") + (Math.min(p, 2e8) * .01 + Math.max(p - 2e8, 0) * .02), v = _ / p;
+function mo(e) {
+	let { num: t } = R(e), n = t("q_pay"), r = t("q_basic"), i = t("q_credit"), a = t("q_health"), o = Qa(n), s = n - o - r, c = Math.max(po(s), 0), l = c - i, u = l + l * .1, d = u + a, f = d / n, p = t("q_corptax_base"), m = Math.min(p, 2e8) * .1 + Math.max(p - 2e8, 0) * .2, h = m * (t("q_sme") / 100), g = t("q_mintax"), _ = m - h - g - t("q_rnd") + (Math.min(p, 2e8) * .01 + Math.max(p - 2e8, 0) * .02), v = _ / p;
 	return { blocks: [{
 		id: "q_out",
 		title: "개인 부담 vs 법인 부담",
 		tone: "dark",
 		lines: [
-			Ka("대표 개인 부담"),
+			Ja("대표 개인 부담"),
 			z("근로소득공제", I(o)),
 			z("과세표준", I(s)),
 			z("산출세액", I(c)),
 			z("납부소득세(지방세포함)", I(u)),
 			z("담세액 계(소득세+건보료)", I(d), "highlight"),
 			z("부담률", L(f)),
-			Ka("법인 부담"),
+			Ja("법인 부담"),
 			z("법인세 산출세액", I(m)),
 			z("중소기업특별세액감면액", I(h)),
 			z("납부법인세", I(_), "highlight"),
@@ -6106,7 +6112,7 @@ function fo(e) {
 		]
 	}] };
 }
-function po(e) {
+function ho(e) {
 	let { num: t, str: n } = R(e), r = new Date(n("r_start")), i = new Date(n("r_end")), a = t("r_mult_pre"), o = t("r_mult_post"), s = t("r_avg1"), c = t("r_avg2"), l = t("r_avg3"), u = new Date(2019, 11, 31), d = (2019 - r.getFullYear()) * 12 + (12 - (r.getMonth() + 1)) + 1;
 	r > u && (d = 0);
 	let f = r > u ? r : new Date(2020, 0, 1), p = (i.getFullYear() - f.getFullYear()) * 12 + (i.getMonth() - f.getMonth()) + 1;
@@ -6126,12 +6132,12 @@ function po(e) {
 		]
 	}] };
 }
-function mo(e) {
+function go(e) {
 	let { num: t, str: n } = R(e), r = new Date(n("t_start")), i = new Date(n("t_end")), a = t("t_amount"), o = Math.ceil(((i.getFullYear() - r.getFullYear()) * 12 + (i.getMonth() - r.getMonth())) / 12), s;
 	s = o <= 5 ? o * 1e6 : o <= 10 ? (o - 5) * 2e6 + 5e6 : o <= 20 ? (o - 10) * 25e5 + 15e6 : (o - 20) * 3e6 + 4e7;
 	let c = a - s, l = o > 0 ? c * 12 / o : 0, u;
 	u = l < 8e6 ? l : l < 7e7 ? (l - 8e6) * .6 + 8e6 : l < 1e8 ? (l - 7e7) * .55 + 452e5 : l < 3e8 ? (l - 1e8) * .45 + 617e5 : (l - 3e8) * .35 + 1517e5;
-	let d = l - u, f = Math.max(uo(d), 0), p = Math.floor(f * o / 12 / 10) * 10, m = Math.floor(p * .1 / 10) * 10, h = p + m, g = a > 0 ? h / a : 0;
+	let d = l - u, f = Math.max(po(d), 0), p = Math.floor(f * o / 12 / 10) * 10, m = Math.floor(p * .1 / 10) * 10, h = p + m, g = a > 0 ? h / a : 0;
 	return { blocks: [{
 		id: "t_out",
 		title: "퇴직소득세 계산 결과",
@@ -6151,21 +6157,21 @@ function mo(e) {
 		]
 	}] };
 }
-function ho(e) {
+function _o(e) {
 	return e > 0 ? e <= 2e8 ? e * .09 : e <= 2e10 ? e * .19 - 2e7 : e <= 3e11 ? e * .21 - 42e7 : e * .24 - 942e7 : 0;
 }
-function go(e) {
+function vo(e) {
 	return e > 0 ? e <= 2e8 ? e * .1 : e <= 2e10 ? e * .2 - 2e7 : e <= 3e11 ? e * .22 - 42e7 : e * .25 - 942e7 : 0;
 }
-function _o(e, t, n, r) {
+function yo(e, t, n, r) {
 	for (let i = 0; i < 80; i++) {
 		let i = (n + r) / 2;
 		e(i) < t ? n = i : r = i;
 	}
 	return (n + r) / 2;
 }
-function vo(e) {
-	let { rows: t } = R(e), n = t("w_share_rows"), r = n.map((e) => e.name ?? ""), i = n.map((e) => e.cat ?? ""), a = n.map((e) => Ua(e.qty) || 0), o = a.reduce((e, t) => e + t, 0), s = a.map((e) => o > 0 ? e / o : 0), c = s.filter((e, t) => !i[t].startsWith("여러 명 합침"));
+function bo(e) {
+	let { rows: t } = R(e), n = t("w_share_rows"), r = n.map((e) => e.name ?? ""), i = n.map((e) => e.cat ?? ""), a = n.map((e) => Ga(e.qty) || 0), o = a.reduce((e, t) => e + t, 0), s = a.map((e) => o > 0 ? e / o : 0), c = s.filter((e, t) => !i[t].startsWith("여러 명 합침"));
 	return {
 		names: r,
 		cats: i,
@@ -6175,7 +6181,7 @@ function vo(e) {
 		total: o
 	};
 }
-function yo(e, t, n, r) {
+function xo(e, t, n, r) {
 	let i = [];
 	return n.names.forEach((e, t) => {
 		if (n.ratios[t] <= 0) return;
@@ -6203,20 +6209,20 @@ function yo(e, t, n, r) {
 		rows: i
 	};
 }
-function bo(e) {
+function So(e) {
 	let t = [];
 	return e.names.forEach((n, r) => {
 		e.qtys[r] <= 0 || t.push(z(`${n} (${e.cats[r] || "-"})`, L(e.ratios[r])));
 	}), t.push(z("지배주주(최대주주) 지분율", L(e.maxRatio), "highlight")), t;
 }
-function xo(e) {
-	let { num: t } = R(e), n = vo(e), r = t("w1_principal"), i = t("w1_rate") / 100, a = r * i, o = a * n.maxRatio;
+function Co(e) {
+	let { num: t } = R(e), n = bo(e), r = t("w1_principal"), i = t("w1_rate") / 100, a = r * i, o = a * n.maxRatio;
 	return {
 		blocks: [{
 			id: "w_share",
 			title: "주주별 지분율",
 			tone: "light",
-			lines: bo(n)
+			lines: So(n)
 		}, {
 			id: "w1_out",
 			title: "판정 결과",
@@ -6228,12 +6234,12 @@ function xo(e) {
 				z("과세되지 않는 대여원금 한도", I(i * n.maxRatio > 0 ? 1e8 / (i * n.maxRatio) : 0))
 			]
 		}],
-		tables: [yo("w1_table", "주주별 증여의제 판정", n, a)]
+		tables: [xo("w1_table", "주주별 증여의제 판정", n, a)]
 	};
 }
-function So(e) {
-	let { num: t } = R(e), n = vo(e), r = t("w2_income"), i = t("w2_amount"), a = r + i, o = go(r), s = go(a), c = s - o, l = a > 0 ? s * Math.min(i / a, 1) : 0, u = i - l, d = n.maxRatio > 0 ? _o((e) => {
-		let t = r + e, i = go(t);
+function wo(e) {
+	let { num: t } = R(e), n = bo(e), r = t("w2_income"), i = t("w2_amount"), a = r + i, o = vo(r), s = vo(a), c = s - o, l = a > 0 ? s * Math.min(i / a, 1) : 0, u = i - l, d = n.maxRatio > 0 ? yo((e) => {
+		let t = r + e, i = vo(t);
 		return (e - (t > 0 ? i * Math.min(e / t, 1) : 0)) * n.maxRatio;
 	}, 1e8, 0, 0x9184e72a000) : NaN;
 	return {
@@ -6241,7 +6247,7 @@ function So(e) {
 			id: "w_share",
 			title: "주주별 지분율",
 			tone: "light",
-			lines: bo(n)
+			lines: So(n)
 		}, {
 			id: "w2_out",
 			title: "판정 결과",
@@ -6256,12 +6262,12 @@ function So(e) {
 				z("과세되지 않는 채무면제액 한도(지배주주 기준)", I(d))
 			]
 		}],
-		tables: [yo("w2_table", "주주별 증여의제 판정", n, u)]
+		tables: [xo("w2_table", "주주별 증여의제 판정", n, u)]
 	};
 }
-function Co(e) {
-	let { num: t } = R(e), n = vo(e), r = t("w3_income"), i = t("w3_amount"), a = r + i, o = go(r), s = go(a), c = s - o, l = a > 0 ? s * Math.min(i / a, 1) : 0, u = i - l, d = n.maxRatio > 0 ? _o((e) => {
-		let t = r + e, i = go(t);
+function To(e) {
+	let { num: t } = R(e), n = bo(e), r = t("w3_income"), i = t("w3_amount"), a = r + i, o = vo(r), s = vo(a), c = s - o, l = a > 0 ? s * Math.min(i / a, 1) : 0, u = i - l, d = n.maxRatio > 0 ? yo((e) => {
+		let t = r + e, i = vo(t);
 		return (e - (t > 0 ? i * Math.min(e / t, 1) : 0)) * n.maxRatio;
 	}, 1e8, 0, 0x9184e72a000) : NaN;
 	return {
@@ -6269,7 +6275,7 @@ function Co(e) {
 			id: "w_share",
 			title: "주주별 지분율",
 			tone: "light",
-			lines: bo(n)
+			lines: So(n)
 		}, {
 			id: "w3_out",
 			title: "판정 결과",
@@ -6284,12 +6290,12 @@ function Co(e) {
 				z("과세되지 않는 증여가액 한도(지배주주 기준)", I(d))
 			]
 		}],
-		tables: [yo("w3_table", "주주별 증여의제 판정", n, u)]
+		tables: [xo("w3_table", "주주별 증여의제 판정", n, u)]
 	};
 }
-function wo(e) {
-	let { num: t } = R(e), n = vo(e), r = t("w4_income"), i = t("w4_div"), a = t("w4_ratio") / 100, o = a < .2 ? .3 : a < .5 ? .8 : 1, s = i * o, c = r + (i - s), l = go(c), u = i * (1 - a), d = u - l, f = n.maxRatio > 0 ? _o((e) => {
-		let t = e * (1 - o), i = go(r + t);
+function Eo(e) {
+	let { num: t } = R(e), n = bo(e), r = t("w4_income"), i = t("w4_div"), a = t("w4_ratio") / 100, o = a < .2 ? .3 : a < .5 ? .8 : 1, s = i * o, c = r + (i - s), l = vo(c), u = i * (1 - a), d = u - l, f = n.maxRatio > 0 ? yo((e) => {
+		let t = e * (1 - o), i = vo(r + t);
 		return (e * (1 - a) - i) * n.maxRatio;
 	}, 1e8, 0, 0x9184e72a000) : NaN;
 	return {
@@ -6297,7 +6303,7 @@ function wo(e) {
 			id: "w_share",
 			title: "주주별 지분율",
 			tone: "light",
-			lines: bo(n)
+			lines: So(n)
 		}, {
 			id: "w4_out",
 			title: "판정 결과",
@@ -6312,26 +6318,26 @@ function wo(e) {
 				z("과세되지 않는 배당금액 한도(지배주주 기준)", I(f))
 			]
 		}],
-		tables: [yo("w4_table", "주주별 증여의제 판정", n, d)]
+		tables: [xo("w4_table", "주주별 증여의제 판정", n, d)]
 	};
 }
-function To(e) {
+function Do(e) {
 	return Math.min(3e8, e * .3);
 }
-function Eo(e, t) {
+function Oo(e, t) {
 	let { rows: n } = R(e);
 	return n(t).map((e) => ({
 		name: e.name ?? "",
 		cat: e.cat ?? "개인",
-		qty: Ua(e.qty) || 0,
-		extra: Ua(e.extra) || 0
+		qty: Ga(e.qty) || 0,
+		extra: Ga(e.extra) || 0
 	}));
 }
-function Do(e) {
-	let { num: t } = R(e), n = t("x1_fair"), r = t("x1_issue"), i = Eo(e, "x1_rows"), a = i.reduce((e, t) => e + t.qty, 0), o = i.reduce((e, t) => e + t.extra, 0), s = a > 0 || o > 0 ? (a * n + o * r) / (a + o) : 0, c = To(a * n), l = [];
+function ko(e) {
+	let { num: t } = R(e), n = t("x1_fair"), r = t("x1_issue"), i = Oo(e, "x1_rows"), a = i.reduce((e, t) => e + t.qty, 0), o = i.reduce((e, t) => e + t.extra, 0), s = a > 0 || o > 0 ? (a * n + o * r) / (a + o) : 0, c = Do(a * n), l = [];
 	return i.forEach((e) => {
 		if (e.extra <= 0) return;
-		let t = (s - r) * e.extra, n = e.cat === "법인" ? ho(Math.max(t, 0)) : 0, i = t - n, a = i >= c;
+		let t = (s - r) * e.extra, n = e.cat === "법인" ? _o(Math.max(t, 0)) : 0, i = t - n, a = i >= c;
 		l.push({
 			best: a,
 			cells: [
@@ -6372,12 +6378,12 @@ function Do(e) {
 		}]
 	};
 }
-function Oo(e) {
-	let { num: t } = R(e), n = t("x2_fair"), r = t("x2_redeem"), i = Eo(e, "x2_rows"), a = i.reduce((e, t) => e + t.qty, 0), o = i.reduce((e, t) => e + t.extra, 0), s = a - o, c = s > 0 ? (a * n - o * r) / s : 0, l = To(a * n), u = [];
+function Ao(e) {
+	let { num: t } = R(e), n = t("x2_fair"), r = t("x2_redeem"), i = Oo(e, "x2_rows"), a = i.reduce((e, t) => e + t.qty, 0), o = i.reduce((e, t) => e + t.extra, 0), s = a - o, c = s > 0 ? (a * n - o * r) / s : 0, l = Do(a * n), u = [];
 	return i.forEach((e) => {
 		let t = e.qty - e.extra, r = a > 0 ? e.qty / a : 0, i = s > 0 ? t / s : 0;
 		if (i <= r || t <= 0) return;
-		let o = (c - n) * t, d = e.cat === "법인" ? ho(Math.max(o, 0)) : 0, f = o - d, p = f >= l;
+		let o = (c - n) * t, d = e.cat === "법인" ? _o(Math.max(o, 0)) : 0, f = o - d, p = f >= l;
 		u.push({
 			best: p,
 			cells: [
@@ -6421,13 +6427,13 @@ function Oo(e) {
 		}]
 	};
 }
-function ko(e, t) {
+function jo(e, t) {
 	let n = t[0];
 	for (let r of t) if (r[0] <= e) n = r;
 	else break;
 	return n;
 }
-var Ao = [
+var Mo = [
 	[
 		0,
 		0,
@@ -6469,11 +6475,11 @@ var Ao = [
 		.45
 	]
 ];
-function jo(e) {
-	let t = ko(e, Ao);
+function No(e) {
+	let t = jo(e, Mo);
 	return e * t[2] - t[1];
 }
-var Mo = [
+var Po = [
 	[
 		0,
 		0,
@@ -6500,12 +6506,12 @@ var Mo = [
 		.02
 	]
 ];
-function No(e) {
+function Fo(e) {
 	if (e <= 5e6) return e * .7;
-	let t = ko(e, Mo);
+	let t = jo(e, Po);
 	return t[1] + t[2] * (e - t[0]);
 }
-var Po = [
+var Io = [
 	[
 		0,
 		0,
@@ -6527,12 +6533,12 @@ var Po = [
 		.1
 	]
 ];
-function Fo(e) {
+function Lo(e) {
 	if (e <= 35e5) return e;
-	let t = ko(e, Po);
+	let t = jo(e, Io);
 	return Math.min(9e6, t[1] + t[2] * (e - t[0]));
 }
-var Io = [
+var Ro = [
 	[
 		0,
 		0,
@@ -6554,12 +6560,12 @@ var Io = [
 		3e6
 	]
 ];
-function Lo(e) {
+function zo(e) {
 	if (e <= 5) return 1e6 * e;
-	let t = ko(e, Io);
+	let t = jo(e, Ro);
 	return t[1] + t[2] * (e - t[0]);
 }
-var Ro = [
+var Bo = [
 	[
 		0,
 		0,
@@ -6586,19 +6592,19 @@ var Ro = [
 		.35
 	]
 ];
-function zo(e) {
+function Vo(e) {
 	if (e <= 8e6) return e;
-	let t = ko(e, Ro);
+	let t = jo(e, Bo);
 	return t[1] + t[2] * (e - t[0]);
 }
-function Bo(e, t) {
+function Ho(e, t) {
 	let n = new Date(e), r = new Date(t);
 	if (isNaN(n.getTime()) || isNaN(r.getTime()) || r < n) return 0;
 	let i = r.getFullYear() - n.getFullYear(), a = new Date(n.getFullYear() + i, n.getMonth(), n.getDate()), o = i;
 	return a > r && o--, new Date(n.getFullYear() + o, n.getMonth(), n.getDate()).getTime() !== r.getTime() && o++, Math.max(o, 1);
 }
-function Vo(e, t) {
-	let { num: n, str: r } = R(e), i = n(`${t}_qty`), a = n(`${t}_transferPrice`), o = n(`${t}_acquirePrice`), s = n(`${t}_totalShares`), c = n(`${t}_heldShares`), l = r(`${t}_isSme`) === "중소기업", u = r(`${t}_under1yr`) === "1년미만", d = r(`${t}_isMajor`) === "대주주", f = r(`${t}_basicDed`) === "여", p = s > 0 ? c / s : 0, m = c * a, h = p >= .04 || m >= 1e9 ? "대주주" : "소액주주", g = i * a, _ = i * o, v = g * .0035, y = g - _ - v, b = Math.max(y, 0), x = f ? Math.min(b, 25e5) : 0, S = Math.max(b - x, 0), C = d ? u && !l ? .3 : S <= 3e8 ? .2 : .25 : l ? .1 : .2, w = d && !(u && !l) && S > 3e8 ? S * .25 - 15e6 : S * C, T = w * .1, E = w + T, D = E + v, O = n(`${t}_retireAmt`), k = Bo(r(`${t}_startDate`), r(`${t}_endDate`)), ee = Lo(k), te = Math.max(O - ee, 0), ne = k > 0 ? te / k * 12 : 0, re = zo(ne), ie = Math.max(ne - re, 0), ae = jo(ie), A = k > 0 ? ae / 12 * k : 0, j = A * .1, oe = A + j, se = n(`${t}_interest`), ce = n(`${t}_dividend`), le = n(`${t}_business`), ue = n(`${t}_salary`), de = n(`${t}_pension`), fe = n(`${t}_other`), pe = n(`${t}_personalDed`), me = n(`${t}_otherDed`), he = n(`${t}_specialCredit`), ge = n(`${t}_otherCredit`), _e = se, ve = se + ce, ye = Math.max(0, Math.min(ve - 2e7, ce)) * .11, be = ce + ye, xe = le, Se = No(ue), Ce = Math.max(ue - Se, 0), we = Fo(de), Te = Math.max(de - we, 0), Ee = fe, De = _e + be + xe + Ce + Te + Ee, Oe = pe + me, ke = Math.max(De - Oe, 0), Ae = jo(ke), je = Math.min(ve, 2e7) * .14 + jo(Math.max(ke - ye - Math.min(ve, 2e7), 0)), Me = Math.max(Ae, je), Ne = Me === Ae ? Math.min(ye, Math.max(Ae - je, 0)) : 0, Pe = ue <= 33e6 ? 74e4 : ue <= 7e7 ? Math.max(74e4 - (ue - 33e6) * .008, 66e4) : Math.max(66e4 - (ue - 7e7) * .5, 5e5), Fe = De === 0 ? 0 : Me * Ce / De, Ie = Math.min(Pe, Fe <= 13e5 ? Fe * .55 : 715e3 + (Fe - 13e5) * .3), Le = Ne + Ie + he + ge, Re = Math.max(Me - Le, 0), ze = Re * .1, Be = Re + ze, Ve = De === 0 ? 0 : Be / De, He = D + oe + Be, Ue = b + O + De, We = Ue - He;
+function Uo(e, t) {
+	let { num: n, str: r } = R(e), i = n(`${t}_qty`), a = n(`${t}_transferPrice`), o = n(`${t}_acquirePrice`), s = n(`${t}_totalShares`), c = n(`${t}_heldShares`), l = r(`${t}_isSme`) === "중소기업", u = r(`${t}_under1yr`) === "1년미만", d = r(`${t}_isMajor`) === "대주주", f = r(`${t}_basicDed`) === "여", p = s > 0 ? c / s : 0, m = c * a, h = p >= .04 || m >= 1e9 ? "대주주" : "소액주주", g = i * a, _ = i * o, v = g * .0035, y = g - _ - v, b = Math.max(y, 0), x = f ? Math.min(b, 25e5) : 0, S = Math.max(b - x, 0), C = d ? u && !l ? .3 : S <= 3e8 ? .2 : .25 : l ? .1 : .2, w = d && !(u && !l) && S > 3e8 ? S * .25 - 15e6 : S * C, T = w * .1, E = w + T, D = E + v, O = n(`${t}_retireAmt`), k = Ho(r(`${t}_startDate`), r(`${t}_endDate`)), ee = zo(k), te = Math.max(O - ee, 0), ne = k > 0 ? te / k * 12 : 0, re = Vo(ne), ie = Math.max(ne - re, 0), ae = No(ie), A = k > 0 ? ae / 12 * k : 0, j = A * .1, oe = A + j, se = n(`${t}_interest`), ce = n(`${t}_dividend`), le = n(`${t}_business`), ue = n(`${t}_salary`), de = n(`${t}_pension`), fe = n(`${t}_other`), pe = n(`${t}_personalDed`), me = n(`${t}_otherDed`), he = n(`${t}_specialCredit`), ge = n(`${t}_otherCredit`), _e = se, ve = se + ce, ye = Math.max(0, Math.min(ve - 2e7, ce)) * .11, be = ce + ye, xe = le, Se = Fo(ue), Ce = Math.max(ue - Se, 0), we = Lo(de), Te = Math.max(de - we, 0), Ee = fe, De = _e + be + xe + Ce + Te + Ee, Oe = pe + me, ke = Math.max(De - Oe, 0), Ae = No(ke), je = Math.min(ve, 2e7) * .14 + No(Math.max(ke - ye - Math.min(ve, 2e7), 0)), Me = Math.max(Ae, je), Ne = Me === Ae ? Math.min(ye, Math.max(Ae - je, 0)) : 0, Pe = ue <= 33e6 ? 74e4 : ue <= 7e7 ? Math.max(74e4 - (ue - 33e6) * .008, 66e4) : Math.max(66e4 - (ue - 7e7) * .5, 5e5), Fe = De === 0 ? 0 : Me * Ce / De, Ie = Math.min(Pe, Fe <= 13e5 ? Fe * .55 : 715e3 + (Fe - 13e5) * .3), Le = Ne + Ie + he + ge, Re = Math.max(Me - Le, 0), ze = Re * .1, Be = Re + ze, Ve = De === 0 ? 0 : Be / De, He = D + oe + Be, Ue = b + O + De, We = Ue - He;
 	return {
 		gainAmt: b,
 		total1: D,
@@ -6692,11 +6698,11 @@ function Vo(e, t) {
 		]
 	};
 }
-function Ho(e) {
-	return (t) => ({ blocks: Vo(t, e).blocks });
+function Wo(e) {
+	return (t) => ({ blocks: Uo(t, e).blocks });
 }
-function Uo(e) {
-	let t = Vo(e, "inc_a"), n = Vo(e, "inc_b"), r = t.taxSum - n.taxSum, i = [
+function Go(e) {
+	let t = Uo(e, "inc_a"), n = Uo(e, "inc_b"), r = t.taxSum - n.taxSum, i = [
 		{ cells: [
 			"이자소득",
 			I(t.interestAmt),
@@ -6788,7 +6794,7 @@ function Uo(e) {
 		}]
 	};
 }
-function Wo(e, t) {
+function Ko(e, t) {
 	return [
 		{
 			title: "① 주식 양도소득세 (비상장주식 기준)",
@@ -6796,7 +6802,7 @@ function Wo(e, t) {
 				B(`${e}_qty`, "양도 주식수 (주)", t.qty),
 				B(`${e}_transferPrice`, "1주당 양도가액 (원)", t.transferPrice),
 				B(`${e}_acquirePrice`, "1주당 취득가액 (원)", t.acquirePrice),
-				qa(`${e}_transferDate`, "양도시기", t.transferDate),
+				Ya(`${e}_transferDate`, "양도시기", t.transferDate),
 				B(`${e}_totalShares`, "발행주식총수 (주)", t.totalShares),
 				B(`${e}_heldShares`, "보유 주식수 (주)", t.heldShares),
 				H(`${e}_isSme`, "중소기업 여부", ["중소기업", "비중소기업"], t.isSme),
@@ -6809,8 +6815,8 @@ function Wo(e, t) {
 			title: "② 퇴직소득세",
 			fields: [
 				B(`${e}_retireAmt`, "퇴직금액 (원)", t.retireAmt),
-				qa(`${e}_startDate`, "기산일(입사일)", t.startDate),
-				qa(`${e}_endDate`, "중간정산일/퇴직일", t.endDate)
+				Ya(`${e}_startDate`, "기산일(입사일)", t.startDate),
+				Ya(`${e}_endDate`, "중간정산일/퇴직일", t.endDate)
 			]
 		},
 		{
@@ -6830,7 +6836,7 @@ function Wo(e, t) {
 		}
 	];
 }
-var Go = {
+var qo = {
 	qty: "10000",
 	transferPrice: "10000",
 	acquirePrice: "5000",
@@ -6854,20 +6860,20 @@ var Go = {
 	otherDed: "0",
 	specialCredit: "0",
 	otherCredit: "0"
-}, Ko = {
-	...Go,
+}, Jo = {
+	...qo,
 	transferPrice: "5000",
 	transferDate: "2025-05-03",
 	startDate: "2010-01-01",
 	endDate: "2020-03-02"
-}, qo = [
+}, Yo = [
 	"타인",
 	"배우자",
 	"직계존속(성년)",
 	"직계존속(미성년)",
 	"직계비속",
 	"기타친족"
-], Jo = [
+], Xo = [
 	{
 		key: "t2",
 		no: "01",
@@ -6881,7 +6887,7 @@ var Go = {
 				title: "월 급여 입력",
 				fields: [B("s_monthly", "월 급여 (원)", "10000000")]
 			}],
-			compute: eo
+			compute: no
 		}]
 	},
 	{
@@ -6914,7 +6920,7 @@ var Go = {
 						B("q_mintax", "최저한세적용 세액공제", "0")
 					]
 				}],
-				compute: fo,
+				compute: mo,
 				note: "세율표는 일반 누진세율 기준입니다(6~45%, 8단계). 정확한 세액은 세무사 등 전문가 확인이 필요합니다."
 			},
 			{
@@ -6923,8 +6929,8 @@ var Go = {
 				groups: [{
 					title: "근속·정관 정보",
 					fields: [
-						qa("r_start", "기산일(입사일)", "2011-01-01"),
-						qa("r_end", "퇴직일", "2021-01-01"),
+						Ya("r_start", "기산일(입사일)", "2011-01-01"),
+						Ya("r_end", "퇴직일", "2021-01-01"),
 						V("r_mult_pre", "소득세법상 지급배수 (~2019.12.31, 최대3배)", "3", {
 							step: "0.1",
 							max: 3
@@ -6938,7 +6944,7 @@ var Go = {
 						B("r_avg3", "퇴직일 소급 1년 총급여액 (정관 규정 없을 시, 원)", "60000000")
 					]
 				}],
-				compute: po,
+				compute: ho,
 				note: "소득세법상 임원 퇴직소득한도: 2019.12.31까지는 3년 연평균환산액×10%×근무월수/12×정관배수(최대3배), 2020.1.1 이후는 최대 2배를 적용합니다."
 			},
 			{
@@ -6947,12 +6953,12 @@ var Go = {
 				groups: [{
 					title: "퇴직급여 & 근속 정보",
 					fields: [
-						qa("t_start", "기산일", "1998-05-25"),
-						qa("t_end", "퇴사일", "2022-12-31"),
+						Ya("t_start", "기산일", "1998-05-25"),
+						Ya("t_end", "퇴사일", "2022-12-31"),
 						B("t_amount", "퇴직급여액(원)", "1200000000")
 					]
 				}],
-				compute: mo,
+				compute: go,
 				note: "소득세율은 퇴사연도 기준 종합소득세 누진세율(8단계, 6~45%)을 적용하였습니다. 실제 세무처리는 전문가 확인이 필요합니다."
 			}
 		]
@@ -6967,20 +6973,20 @@ var Go = {
 			{
 				key: "inc_a",
 				label: "1안",
-				groups: Wo("inc_a", Go),
-				compute: Ho("inc_a")
+				groups: Ko("inc_a", qo),
+				compute: Wo("inc_a")
 			},
 			{
 				key: "inc_b",
 				label: "2안",
-				groups: Wo("inc_b", Ko),
-				compute: Ho("inc_b")
+				groups: Ko("inc_b", Jo),
+				compute: Wo("inc_b")
 			},
 			{
 				key: "inc_cmp",
 				label: "요약비교",
 				groups: [],
-				compute: Uo,
+				compute: Go,
 				note: "본 자료는 참고용입니다. 특수관계 여부에 따라 증여세가 별도로 발생할 수 있으며, 정확한 세액계산 시 추가 검토가 필요합니다."
 			}
 		],
@@ -7006,7 +7012,7 @@ var Go = {
 					H("j_major", "대주주 여부", ["대주주", "대주주 외(소액주주)"], "대주주")
 				]
 			}],
-			compute: so,
+			compute: lo,
 			note: "상증세법 §35 / 동법시행령 §26 (이익의 증여) · 증권거래세법 §7 · 소득세법 §101 (부당행위계산). 본 자료는 참고용이며 실제 신고 시 전문가와 상담하시기 바랍니다."
 		}, {
 			key: "j2",
@@ -7017,7 +7023,7 @@ var Go = {
 					B("k_fair1", "1주당 시가(원)", "120000"),
 					B("k_qty1", "증여주식 수", "1000"),
 					B("k_prior1", "10년 내 기증여액(원)", "100000000"),
-					H("k_rel1", "증여자와의 관계", qo, "직계존속(미성년)")
+					H("k_rel1", "증여자와의 관계", Yo, "직계존속(미성년)")
 				]
 			}, {
 				title: "예시2",
@@ -7025,10 +7031,10 @@ var Go = {
 					B("k_fair2", "1주당 시가(원)", "500000"),
 					B("k_qty2", "증여주식 수", "1000"),
 					B("k_prior2", "10년 내 기증여액(원)", "200000000"),
-					H("k_rel2", "증여자와의 관계", qo, "직계존속(미성년)")
+					H("k_rel2", "증여자와의 관계", Yo, "직계존속(미성년)")
 				]
 			}],
-			compute: lo,
+			compute: fo,
 			note: "기증여액: 동일인으로부터 10년 이내 증여받은 금액(1천만원 초과분 합산) · 증여세 신고: 증여일이 속하는 달의 말일로부터 3개월 이내 · 주식증여는 취득세 없음."
 		}]
 	},
@@ -7124,7 +7130,7 @@ var Go = {
 					title: "입력값",
 					fields: [B("w1_principal", "대여원금(원)", "5000000000"), V("w1_rate", "적정이자율(당좌대출이자율, %)", "4.6", { step: "0.01" })]
 				}],
-				compute: xo
+				compute: Co
 			},
 			{
 				key: "w2",
@@ -7133,7 +7139,7 @@ var Go = {
 					title: "입력값",
 					fields: [B("w2_income", "채무면제 전 특정법인 사업연도 소득금액(원)", "200000000"), B("w2_amount", "채무면제액(원)", "350000000")]
 				}],
-				compute: So
+				compute: wo
 			},
 			{
 				key: "w3",
@@ -7142,7 +7148,7 @@ var Go = {
 					title: "입력값",
 					fields: [B("w3_income", "증여 전 특정법인 사업연도 소득금액(원)", "1500000000"), B("w3_amount", "증여가액(금전·주식·현물 등, 원)", "200000000")]
 				}],
-				compute: Co
+				compute: To
 			},
 			{
 				key: "w4",
@@ -7155,7 +7161,7 @@ var Go = {
 						V("w4_ratio", "배당지급법인(피출자법인)에 대한 지분율(%)", "50", { step: "0.1" })
 					]
 				}],
-				compute: wo
+				compute: Eo
 			}
 		],
 		note: "판정기준: 거래이익(정산금액)×주주 지분율이 1억원 이상이면 그 지분에 대해 증여세가 과세됩니다(금전무상대여는 법인세상당액 차감 없이 직접 판정). 본 계산기는 참고용 시뮬레이션 도구입니다."
@@ -7230,7 +7236,7 @@ var Go = {
 					]
 				}]
 			}],
-			compute: Do
+			compute: ko
 		}, {
 			key: "x2",
 			label: "유상감자",
@@ -7295,7 +7301,7 @@ var Go = {
 					]
 				}]
 			}],
-			compute: Oo
+			compute: Ao
 		}],
 		note: "판정기준(상증세법 §39/§39의2, 동법시행령 §29): 이익 ≥ 기준금액(Min(3억원, 시가×30%))이면 과세. 이익을 얻은 자가 법인(특정법인 등)인 경우 법인세상당액을 차감한 정산이익을 기준으로 판정합니다(\"구분\" 열에 \"법인\"으로 표시된 행). 본 계산기는 일부 주주 전부 실권 + 특정인(법인 포함) 불균등 인수·보유라는 실무상 대표적 패턴을 기준으로 한 간편 계산기이며, 정교한 지분율별 안분 계산이 필요한 경우 세무사와 상담하시기 바랍니다."
 	},
@@ -7339,7 +7345,7 @@ var Go = {
 					})
 				]
 			}],
-			compute: Ya
+			compute: Za
 		}]
 	},
 	{
@@ -7395,7 +7401,7 @@ var Go = {
 					], "해당없음"), B("h_gift_credit", "증여세액공제(기납부)", "20000000")]
 				}
 			],
-			compute: ao,
+			compute: so,
 			note: "본 계산기는 2026년 7월 현재 시행 중인 「상속세 및 증여세법」 기준입니다. 개정안(국회 계류 중)은 반영되지 않았습니다. 실제 신고 시 세무사와 상담하시기 바랍니다."
 		}, {
 			key: "i2",
@@ -7448,7 +7454,7 @@ var Go = {
 					]
 				}]
 			}],
-			compute: oo,
+			compute: co,
 			note: "상속세는 상속인 각자가 실제 받은 재산 비율대로 연대납세의무를 부담합니다(상증세법 §3조의2). 배우자 법정상속분은 자녀의 1.5배입니다."
 		}]
 	},
@@ -7465,7 +7471,7 @@ var Go = {
 				{
 					title: "① 법인 기본 정보",
 					fields: [
-						Ja("v_name", "법인명", "ㅇㅇㅇ"),
+						Xa("v_name", "법인명", "ㅇㅇㅇ"),
 						B("v_shares", "평가일 현재 발행주식수(주)", "138000"),
 						B("v_par", "액면가(원)", "5000"),
 						V("v_rate", "적용이자율(순손익가치환원율)", "10", {
@@ -7518,68 +7524,68 @@ var Go = {
 					]
 				}
 			],
-			compute: no,
+			compute: io,
 			note: "가중치는 결산연도 3, 직전연도 2, 1년전 1을 적용합니다. 자본거래가 없으면 0으로 두세요."
 		}],
 		note: "※ 부동산 비율 = 부동산 시가 ÷ (자산총액 + 부동산평가차액) · 특수법인/부동산과다보유법인 자동판정은 참고용이며, 실제 반영값은 위 \"법인 구분 직접 선택\"입니다."
 	}
 ];
-function Yo(e) {
-	return Jo.find((t) => t.key === e);
+function Zo(e) {
+	return Xo.find((t) => t.key === e);
 }
 //#endregion
 //#region src/services/taxPlan.ts
-var Xo = [
+var Qo = [
 	"일반법인",
 	"부동산과다보유법인",
 	"특수법인"
 ];
-function Zo(e, t) {
-	let n = Yo(e), r = n ? Ga(n)[t] : void 0;
+function $o(e, t) {
+	let n = Zo(e), r = n ? qa(n)[t] : void 0;
 	if (typeof r != "string") throw Error(`계산기 ${e} 에 ${t} 칸이 없습니다`);
 	return r;
 }
-var Qo = (() => {
-	let e = $a(1e6);
+var es = (() => {
+	let e = to(1e6);
 	return {
 		low: e.corpSaveLow / e.annual,
 		high: e.corpSaveHigh / e.annual
 	};
 })(), W = {
-	personalDed: Zo("t9", "inc_a_personalDed"),
-	loanRate: Zo("t1", "g_rate"),
-	loanIns: Zo("t1", "g_ins"),
-	loanBorrow: Zo("t1", "g_borrow"),
-	loanYears: Zo("t1", "g_years"),
-	retireMultPre: Zo("t6", "r_mult_pre"),
-	retireMultPost: Zo("t6", "r_mult_post"),
-	valuationRate: Zo("t3", "v_rate"),
-	corpRateLow: Qo.low,
-	corpRateHigh: Qo.high
+	personalDed: $o("t9", "inc_a_personalDed"),
+	loanRate: $o("t1", "g_rate"),
+	loanIns: $o("t1", "g_ins"),
+	loanBorrow: $o("t1", "g_borrow"),
+	loanYears: $o("t1", "g_years"),
+	retireMultPre: $o("t6", "r_mult_pre"),
+	retireMultPost: $o("t6", "r_mult_post"),
+	valuationRate: $o("t3", "v_rate"),
+	corpRateLow: es.low,
+	corpRateHigh: es.high
 };
 function G(e) {
 	if (!e) return 0;
 	let t = e.replace(/[\s,]/g, "");
 	if (!/[조억만]/.test(t) && /[천백십]/.test(t)) return 0;
-	let n = Ha(t);
+	let n = Wa(t);
 	return n !== null && Number.isFinite(n) ? Math.round(n) : 0;
 }
-var $o = {
+var ts = {
 	억: 1e8,
 	만: 1e4,
 	천: 1e3
 };
-function es(e, t = 0) {
+function ns(e, t = 0) {
 	if (!e || e.trim() === "") return t;
 	let n = e.replace(/[,%\s]/g, ""), r = /^(\d+(?:\.\d+)?)(억|만|천)(?:(\d+(?:\.\d+)?)(만|천))?[^\d]*$/.exec(n);
 	if (r) {
-		let e = Number(r[1]) * $o[r[2]] + (r[3] ? Number(r[3]) * $o[r[4]] : 0);
+		let e = Number(r[1]) * ts[r[2]] + (r[3] ? Number(r[3]) * ts[r[4]] : 0);
 		return Number.isFinite(e) ? e : t;
 	}
 	let i = n.replace(/[^\d.]+$/, ""), a = Number(i);
 	return Number.isFinite(a) && i !== "" ? a : t;
 }
-function ts(e) {
+function rs(e) {
 	let t = (t) => e[t] && e[t].trim() !== "" ? G(e[t]) : null, n = e.corpBand === "2억 초과" ? "2억 초과" : "2억 이하";
 	return {
 		monthlySalary: Math.max(0, G(e.monthlySalary)),
@@ -7587,16 +7593,16 @@ function ts(e) {
 		loanBalance: Math.max(0, G(e.loanBalance)),
 		retainedEarnings: Math.max(0, G(e.retainedEarnings)),
 		corpBand: n,
-		corpRate: n === "2억 초과" ? Qo.high : Qo.low,
-		totalShares: Math.floor(es(e.totalShares)),
+		corpRate: n === "2억 초과" ? es.high : es.low,
+		totalShares: Math.floor(ns(e.totalShares)),
 		par: Math.max(0, G(e.par)),
 		perShareManual: Math.max(0, G(e.perShareManual)),
-		vRate: es(e.vRate, Number(W.valuationRate)) || Number(W.valuationRate),
+		vRate: ns(e.vRate, Number(W.valuationRate)) || Number(W.valuationRate),
 		vAsset: Math.max(0, G(e.vAsset)),
 		vDebt: Math.max(0, G(e.vDebt)),
 		vReBook: Math.max(0, G(e.vReBook)),
 		vReFair: Math.max(0, G(e.vReFair)),
-		vType: Xo.includes(e.vType ?? "") ? e.vType : "일반법인",
+		vType: Qo.includes(e.vType ?? "") ? e.vType : "일반법인",
 		vInc: [
 			t("vInc0"),
 			t("vInc1"),
@@ -7608,22 +7614,22 @@ function ts(e) {
 		estateOther: Math.max(0, G(e.estateOther)),
 		estateDebt: Math.max(0, G(e.estateDebt)),
 		spouseAlive: e.spouseAlive !== "없음",
-		children: Math.max(0, Math.floor(es(e.children, 0))),
+		children: Math.max(0, Math.floor(ns(e.children, 0))),
 		priorGift: Math.max(0, G(e.priorGift)),
-		retireMult: Math.min(Number(W.retireMultPost), Math.max(0, es(e.retireMult, Number(W.retireMultPost)))),
-		ceoAge: e.ceoAge && e.ceoAge.trim() !== "" && !Number.isNaN(es(e.ceoAge, NaN)) ? Math.floor(es(e.ceoAge)) : null,
-		bizYears: e.bizYears && e.bizYears.trim() !== "" && !Number.isNaN(es(e.bizYears, NaN)) ? es(e.bizYears) : null,
-		bizAssetRatio: e.bizAssetRatio && e.bizAssetRatio.trim() !== "" ? Math.min(100, Math.max(0, es(e.bizAssetRatio))) / 100 : 1,
+		retireMult: Math.min(Number(W.retireMultPost), Math.max(0, ns(e.retireMult, Number(W.retireMultPost)))),
+		ceoAge: e.ceoAge && e.ceoAge.trim() !== "" && !Number.isNaN(ns(e.ceoAge, NaN)) ? Math.floor(ns(e.ceoAge)) : null,
+		bizYears: e.bizYears && e.bizYears.trim() !== "" && !Number.isNaN(ns(e.bizYears, NaN)) ? ns(e.bizYears) : null,
+		bizAssetRatio: e.bizAssetRatio && e.bizAssetRatio.trim() !== "" ? Math.min(100, Math.max(0, ns(e.bizAssetRatio))) / 100 : 1,
 		bizAssetRatioGiven: !!(e.bizAssetRatio && e.bizAssetRatio.trim() !== "")
 	};
 }
-function ns(e, t) {
+function is(e, t) {
 	let n = /^(\d{4})-(\d{2})-(\d{2})$/.exec(e), r = /^(\d{4})-(\d{2})-(\d{2})$/.exec(t);
 	if (!n || !r) return null;
 	let i = Number(r[1]) - Number(n[1]);
 	return Number(r[2]) * 100 + Number(r[3]) < Number(n[2]) * 100 + Number(n[3]) && --i, i >= 0 ? i : null;
 }
-function rs(e) {
+function as(e) {
 	if (!e) return null;
 	for (let t of e.toolResults) {
 		if (t.toolKey !== "cretop") continue;
@@ -7636,7 +7642,7 @@ function rs(e) {
 	}
 	return null;
 }
-function is(e, t, n = "") {
+function os(e, t, n = "") {
 	if (!e) return [];
 	let r = [], i = (e) => !t[e] || t[e].trim() === "", a = e.factValues, o = (e, t, n) => {
 		t && t.trim() !== "" && i(e) && r.push({
@@ -7646,17 +7652,17 @@ function is(e, t, n = "") {
 		});
 	};
 	o("vAsset", a.totalAssets, "회사 정보 · 자산"), o("vDebt", a.totalLiabilities, "회사 정보 · 부채"), o("vInc2", a.netIncome, "회사 정보 · 순이익(결산 연도로)");
-	let s = rs(e);
+	let s = as(e);
 	if (s && s.shares > 0 && o("totalShares", String(s.shares), "크레탑 보고서 · 발행주식수"), e.establishedAt && o("ceoStartDate", e.establishedAt, "설립일 — 대표가 설립 때부터 임원이면 그대로"), n) {
-		let t = e.representativeBirth ? ns(e.representativeBirth, n) : null;
+		let t = e.representativeBirth ? is(e.representativeBirth, n) : null;
 		t !== null && o("ceoAge", String(t), "회사 정보 · 대표 생년월일");
-		let r = e.establishedAt ? ns(e.establishedAt, n) : null;
+		let r = e.establishedAt ? is(e.establishedAt, n) : null;
 		r !== null && o("bizYears", String(r), "설립일부터 — 대표가 그때부터 경영했으면 그대로");
 	}
 	return r;
 }
-function as(e, t) {
-	let n = Object.fromEntries(Object.entries(e.taxProfile ?? {}).filter(([, e]) => typeof e == "string" && e.trim() !== "")), r = is(e, n, t), i = { ...n };
+function ss(e, t) {
+	let n = Object.fromEntries(Object.entries(e.taxProfile ?? {}).filter(([, e]) => typeof e == "string" && e.trim() !== "")), r = os(e, n, t), i = { ...n };
 	for (let e of r) i[e.key] = e.value;
 	return {
 		profile: i,
@@ -7664,11 +7670,11 @@ function as(e, t) {
 		filledKeys: r.map((e) => e.key)
 	};
 }
-function os(e, t) {
+function cs(e, t) {
 	return e.totalShares > 0 ? e.totalShares : t.reduce((e, t) => e + t.shares, 0);
 }
-function ss(e, t) {
-	let n = os(e, t), r = [];
+function ls(e, t) {
+	let n = cs(e, t), r = [];
 	if (e.perShareManual > 0) return {
 		perShare: e.perShareManual,
 		total: e.perShareManual * n,
@@ -7692,7 +7698,7 @@ function ss(e, t) {
 		"결산 연도"
 	].filter((t, n) => e.vInc[n] === null);
 	a.length > 0 && r.push(`${a.join(" · ")} 순이익이 없어 0원으로 계산했습니다 — 적으면 더 정확해집니다.`);
-	let o = to({
+	let o = ro({
 		shares: n,
 		ratePct: e.vRate,
 		asset: e.vAsset,
@@ -7727,32 +7733,32 @@ function ss(e, t) {
 		notes: r
 	};
 }
-function cs(e) {
+function us(e) {
 	return e.find((e) => e.relation === "ceo") ?? null;
 }
-var ls = /* @__PURE__ */ new Map(), us = 5e3;
-function ds(e, t, n) {
-	let r = `${e}\u0001${t}\u0001${JSON.stringify(n)}`, i = ls.get(r);
+var ds = /* @__PURE__ */ new Map(), fs = 5e3;
+function ps(e, t, n) {
+	let r = `${e}\u0001${t}\u0001${JSON.stringify(n)}`, i = ds.get(r);
 	if (i) return i;
-	let a = Yo(e), o = a?.subs.find((e) => e.key === t);
+	let a = Zo(e), o = a?.subs.find((e) => e.key === t);
 	if (!a || !o) throw Error(`계산기 ${e}/${t} 가 없습니다`);
 	let s = o.compute({
-		...Ga(a),
+		...qa(a),
 		...n
 	});
-	return ls.size >= us && ls.clear(), ls.set(r, s), s;
+	return ds.size >= fs && ds.clear(), ds.set(r, s), s;
 }
-function fs(e, t, n, r = 0) {
+function ms(e, t, n, r = 0) {
 	let i = ((e.blocks.find((e) => e.id === t)?.lines.filter((e) => e.k === n) ?? [])[r]?.v ?? "").replace(/[,원\s]/g, "");
 	if (i === "" || i === "-") return NaN;
 	let a = Number(i);
 	return Number.isFinite(a) ? a : NaN;
 }
-function ps(e, t, n) {
+function hs(e, t, n) {
 	return e.blocks.find((e) => e.id === t)?.lines.find((e) => e.k === n)?.v ?? "";
 }
 var K = (e) => String(Math.round(e));
-function ms(e, t, n, r, i = 0x9184e72a000) {
+function gs(e, t, n, r, i = 0x9184e72a000) {
 	let a = r;
 	for (; e(a) < t;) {
 		if (a >= i) return null;
@@ -7765,7 +7771,7 @@ function ms(e, t, n, r, i = 0x9184e72a000) {
 	}
 	return a;
 }
-function hs(e) {
+function _s(e) {
 	let t = "inc_a";
 	return {
 		[`${t}_qty`]: K(e.qty ?? 0),
@@ -7793,23 +7799,23 @@ function hs(e) {
 		[`${t}_otherCredit`]: "0"
 	};
 }
-function gs(e) {
-	let t = hs(e), n = ds("t9", "inc_a", t);
+function vs(e) {
+	let t = _s(e), n = ps("t9", "inc_a", t);
 	return {
-		gainTax: fs(n, "inc_a_out1", "⑫ 양도소득세 총부담액"),
-		retireTax: fs(n, "inc_a_out2", "⑩ 퇴직소득세 총부담액"),
-		incomeTax: fs(n, "inc_a_out3", "종합소득세 총부담세액"),
-		autoMajor: ps(n, "inc_a_out1", "자동판정 참고값"),
+		gainTax: ms(n, "inc_a_out1", "⑫ 양도소득세 총부담액"),
+		retireTax: ms(n, "inc_a_out2", "⑩ 퇴직소득세 총부담액"),
+		incomeTax: ms(n, "inc_a_out3", "종합소득세 총부담세액"),
+		autoMajor: hs(n, "inc_a_out1", "자동판정 참고값"),
 		values: t
 	};
 }
-var _s = [
+var ys = [
 	"01 대표이사 급여 최적화 계산기의 식 그대로 — 근로소득공제(소득세법 §47) · 기본세율(§55) · 근로소득세액공제(§59) · 지방소득세 10%",
 	"국민연금 4.75%(상한 월 659만원) · 건강보험 3.595% · 장기요양 13.14% — 대표이사는 고용·산재보험 제외로 가정",
 	"법인세 절감은 과표 2억 이하 11% · 초과 22%(지방소득세 포함)로 가정 — 01 계산기와 같다",
 	"임원 보수는 정관 · 주주총회 결의 한도 안에서, 같은 직위 임원보다 지나치게 많으면 손금불산입될 수 있다(법인세법 시행령 §43)"
-], vs = (e) => `${Math.round(e).toLocaleString("ko-KR")}원`;
-function ys(e, t, n, r = []) {
+], bs = (e) => `${Math.round(e).toLocaleString("ko-KR")}원`;
+function xs(e, t, n, r = []) {
 	return {
 		key: e,
 		label: t,
@@ -7827,13 +7833,13 @@ function ys(e, t, n, r = []) {
 		verify: []
 	};
 }
-function bs(e, t) {
-	let n = e.p.monthlySalary, r = $a(n), i = ms((e) => $a(e).afterTax - r.afterTax, t, n, n + t / 6);
+function Ss(e, t) {
+	let n = e.p.monthlySalary, r = to(n), i = gs((e) => to(e).afterTax - r.afterTax, t, n, n + t / 6);
 	if (i === null) return {
-		...ys("salary", "급여 올리기", "찾지 못했습니다."),
+		...xs("salary", "급여 올리기", "찾지 못했습니다."),
 		newMonthly: n
 	};
-	let a = Math.ceil(i / 1e3) * 1e3, o = $a(a), s = e.p.corpRate === Qo.high, c = o.personalTotal - r.personalTotal, l = (s ? o.corpSaveHigh : o.corpSaveLow) - (s ? r.corpSaveHigh : r.corpSaveLow);
+	let a = Math.ceil(i / 1e3) * 1e3, o = to(a), s = e.p.corpRate === es.high, c = o.personalTotal - r.personalTotal, l = (s ? o.corpSaveHigh : o.corpSaveLow) - (s ? r.corpSaveHigh : r.corpSaveLow);
 	return {
 		key: "salary",
 		label: "급여 올리기(1년)",
@@ -7844,9 +7850,9 @@ function bs(e, t) {
 		corpSaving: l,
 		netBurden: c - l,
 		net: o.afterTax - r.afterTax,
-		lines: [`월 급여 ${vs(n)} → ${vs(a)} (12개월)`, `개인 실효부담률 ${(o.effRate * 100).toFixed(1)}%`],
+		lines: [`월 급여 ${bs(n)} → ${bs(a)} (12개월)`, `개인 실효부담률 ${(o.effRate * 100).toFixed(1)}%`],
 		conditions: [...n === 0 ? ["지금 급여를 적지 않아 0원에서 올리는 것으로 계산했습니다 — 실제 세금은 더 많습니다."] : [], "임원 보수 한도(정관 · 주주총회 결의) 안이어야 비용(손금)으로 인정됩니다."],
-		basis: _s,
+		basis: ys,
 		open: {
 			calc: "t2",
 			sub: "main",
@@ -7865,19 +7871,19 @@ function bs(e, t) {
 		newMonthly: a
 	};
 }
-var xs = [
+var Cs = [
 	"03 2026 소득세 계산기(종합소득세)의 식 그대로 — 지금 급여에 배당만 더했을 때 늘어나는 세금",
 	"금융소득(이자+배당) 2천만원 초과분은 종합과세(소득세법 §14) · 배당가산(Gross-up) · 배당세액공제(§56) · 분리과세와 비교해 큰 세액(§62)",
 	"배당은 법인 비용이 아니다 — 법인세 절감 없음",
 	"배당은 배당 가능한 이익(상법 §462) 안에서만, 지분율대로(균등배당)"
 ];
-function Ss(e, t, n, r) {
-	let i = gs({
+function ws(e, t, n, r) {
+	let i = vs({
 		today: e.today,
 		salary: t,
 		insDed: n,
 		interest: e.p.otherFinIncome
-	}).incomeTax, a = ms((r) => r - (gs({
+	}).incomeTax, a = gs((r) => r - (vs({
 		today: e.today,
 		salary: t,
 		insDed: n,
@@ -7885,7 +7891,7 @@ function Ss(e, t, n, r) {
 		dividend: r
 	}).incomeTax - i), r, 0, r * 1.2);
 	if (a === null) return null;
-	let o = Math.ceil(a / 1e3) * 1e3, s = gs({
+	let o = Math.ceil(a / 1e3) * 1e3, s = vs({
 		today: e.today,
 		salary: t,
 		insDed: n,
@@ -7899,17 +7905,17 @@ function Ss(e, t, n, r) {
 		values: s.values
 	};
 }
-function Cs(e, t) {
-	let n = cs(e.reg), r = e.sv.totalShares, i = n && r > 0 ? n.shares / r : 1;
-	if (n && r > 0 && n.shares <= 0) return ys("dividend", "배당", "주주명부에 대표 주식이 0주라 배당으로는 대표가 받을 수 없습니다.", xs);
-	let a = $a(e.p.monthlySalary), o = Ss(e, a.annual, a.insTotal, t);
-	if (!o) return ys("dividend", "배당", "찾지 못했습니다.", xs);
+function Ts(e, t) {
+	let n = us(e.reg), r = e.sv.totalShares, i = n && r > 0 ? n.shares / r : 1;
+	if (n && r > 0 && n.shares <= 0) return xs("dividend", "배당", "주주명부에 대표 주식이 0주라 배당으로는 대표가 받을 수 없습니다.", Cs);
+	let a = to(e.p.monthlySalary), o = ws(e, a.annual, a.insTotal, t);
+	if (!o) return xs("dividend", "배당", "찾지 못했습니다.", Cs);
 	let s = i > 0 ? o.dividend / i : o.dividend, c = [
 		...n ? [] : ["주주명부에 대표가 없어 대표 지분 100%로 계산했습니다."],
-		...i < 1 ? [`지분율대로 나누므로 다른 주주도 ${vs(s - o.dividend)}을 받습니다(그 주주의 세금은 따로).`] : [],
+		...i < 1 ? [`지분율대로 나누므로 다른 주주도 ${bs(s - o.dividend)}을 받습니다(그 주주의 세금은 따로).`] : [],
 		"지분율과 다르게 나누는 차등배당은 증여 · 초과배당(§45의5) 과세 문제 — 세무사 확인."
 	], l = !0, u = "";
-	return e.p.retainedEarnings > 0 && s > e.p.retainedEarnings ? (l = !1, u = `배당 가능한 이익 ${vs(e.p.retainedEarnings)}보다 많이 필요합니다(${vs(s)}).`) : e.p.retainedEarnings === 0 && c.push("배당 가능한 이익(미처분이익잉여금)을 적으면 된다 · 안 된다를 가립니다."), {
+	return e.p.retainedEarnings > 0 && s > e.p.retainedEarnings ? (l = !1, u = `배당 가능한 이익 ${bs(e.p.retainedEarnings)}보다 많이 필요합니다(${bs(s)}).`) : e.p.retainedEarnings === 0 && c.push("배당 가능한 이익(미처분이익잉여금)을 적으면 된다 · 안 된다를 가립니다."), {
 		key: "dividend",
 		label: "배당",
 		ok: l,
@@ -7919,9 +7925,9 @@ function Cs(e, t) {
 		corpSaving: 0,
 		netBurden: o.tax,
 		net: o.dividend - o.tax,
-		lines: [`대표 배당 ${vs(o.dividend)}${i < 1 ? ` (지분 ${(i * 100).toFixed(1)}% · 회사 전체 배당 ${vs(s)})` : ""}`],
+		lines: [`대표 배당 ${bs(o.dividend)}${i < 1 ? ` (지분 ${(i * 100).toFixed(1)}% · 회사 전체 배당 ${bs(s)})` : ""}`],
 		conditions: c,
-		basis: xs,
+		basis: Cs,
 		open: {
 			calc: "t9",
 			sub: "inc_a",
@@ -7940,15 +7946,15 @@ function Cs(e, t) {
 		fromEarnings: s
 	};
 }
-var ws = [
+var Es = [
 	"03 2026 소득세 계산기(퇴직소득세)의 식 그대로 — 근속연수공제 · 환산급여공제 · 연분연승(소득세법 §48 · §55)",
 	"임원 퇴직소득 한도(소득세법 §22③)는 02 퇴직급여 계산(임원퇴직급여산출액)의 식 — 넘는 부분은 근로소득",
 	"정관 한도 안의 임원 퇴직금은 법인 비용(법인세법 시행령 §44) — 법인세 절감",
 	"실제로 퇴임할 때만(현실적 퇴직) — 임원 퇴직금 중간정산은 법정 사유가 있을 때만 된다"
 ];
-function Ts(e, t) {
+function Ds(e, t) {
 	let n = e.p.monthlySalary * 12;
-	return fs(ds("t6", "p2", {
+	return ms(ps("t6", "p2", {
 		r_start: t,
 		r_end: e.today,
 		r_mult_pre: W.retireMultPre,
@@ -7958,7 +7964,7 @@ function Ts(e, t) {
 		r_avg3: K(n)
 	}), "r_out", "정관 규정 있을 시 퇴직소득한도");
 }
-function Es(e, t, n, r, i) {
+function Os(e, t, n, r, i) {
 	let a = {
 		p: e,
 		reg: t,
@@ -7966,16 +7972,16 @@ function Es(e, t, n, r, i) {
 		today: i
 	};
 	return {
-		salary: bs(a, r),
-		dividend: Cs(a, r)
+		salary: Ss(a, r),
+		dividend: Ts(a, r)
 	};
 }
-var Ds = [
+var ks = [
 	"07 가지급금 손실계산기의 식 그대로 — 인정이자(법인세법 시행령 §89, 07 계산기 기본 인정이자율)의 법인세 · 대표 소득세(상여처분) · 4대보험, 차입금이 있으면 지급이자 손금불산입(법인세법 §28)",
 	"대표 한계세율은 지금 급여로 01 계산기에서 구했다",
 	"갚으려면 대표가 세후로 잔액만큼 필요하다 — \"현금 가져오기\" 목표로 가장 싼 길을 본다"
 ];
-function Os(e) {
+function As(e) {
 	let t = e.loanBalance;
 	if (!(t > 0)) return {
 		ok: !1,
@@ -7985,10 +7991,10 @@ function Os(e) {
 		tenYear: 0,
 		marginalPct: 0,
 		lines: [],
-		basis: Ds,
+		basis: ks,
 		open: null
 	};
-	let n = e.monthlySalary, r = $a(n), i = $a(n + 1e5), a = Math.min(.495, Math.max(.066, (i.finalTax + i.localTax - (r.finalTax + r.localTax)) / 12e5)), o = {
+	let n = e.monthlySalary, r = to(n), i = to(n + 1e5), a = Math.min(.495, Math.max(.066, (i.finalTax + i.localTax - (r.finalTax + r.localTax)) / 12e5)), o = {
 		g_principal: K(t),
 		g_rate: W.loanRate,
 		g_years: W.loanYears,
@@ -7997,16 +8003,16 @@ function Os(e) {
 		g_ins: W.loanIns,
 		g_debt: "없음",
 		g_borrow: W.loanBorrow
-	}, s = ds("t1", "main", o);
+	}, s = ps("t1", "main", o);
 	return {
 		ok: !0,
 		message: "",
-		yearLoss: fs(s, "g_out", "연간 손실액 (1년차 기준)"),
-		fiveYear: fs(s, "g_out", "분석기간(5년) 누적손실"),
-		tenYear: fs(s, "g_out", "10년 방치 시 누적손실"),
+		yearLoss: ms(s, "g_out", "연간 손실액 (1년차 기준)"),
+		fiveYear: ms(s, "g_out", "분석기간(5년) 누적손실"),
+		tenYear: ms(s, "g_out", "10년 방치 시 누적손실"),
 		marginalPct: a * 100,
-		lines: [`가지급금 ${vs(t)} · 인정이자 ${W.loanRate}%(07 계산기 기본값) · 대표 한계세율 ${(a * 100).toFixed(1)}% · 회사 차입금 없음으로 가정`],
-		basis: Ds,
+		lines: [`가지급금 ${bs(t)} · 인정이자 ${W.loanRate}%(07 계산기 기본값) · 대표 한계세율 ${(a * 100).toFixed(1)}% · 회사 차입금 없음으로 가정`],
+		basis: ks,
 		open: {
 			calc: "t1",
 			sub: "main",
@@ -8019,11 +8025,11 @@ function Os(e) {
 			values: o,
 			blockId: "g_out",
 			k: "연간 손실액 (1년차 기준)",
-			expect: fs(s, "g_out", "연간 손실액 (1년차 기준)")
+			expect: ms(s, "g_out", "연간 손실액 (1년차 기준)")
 		}
 	};
 }
-function ks(e, t) {
+function js(e, t) {
 	if (!e.ceoStartDate) return {
 		ok: !1,
 		message: "대표 취임일(퇴직금 기산일)을 적어 주세요.",
@@ -8031,7 +8037,7 @@ function ks(e, t) {
 		tax: 0,
 		net: 0,
 		lines: [],
-		basis: ws,
+		basis: Es,
 		open: null
 	};
 	if (!(e.monthlySalary > 0)) return {
@@ -8041,10 +8047,10 @@ function ks(e, t) {
 		tax: 0,
 		net: 0,
 		lines: [],
-		basis: ws,
+		basis: Es,
 		open: null
 	};
-	let n = Ts({
+	let n = Ds({
 		p: e,
 		reg: [],
 		sv: {
@@ -8056,7 +8062,7 @@ function ks(e, t) {
 			notes: []
 		},
 		today: t
-	}, e.ceoStartDate), r = gs({
+	}, e.ceoStartDate), r = vs({
 		today: t,
 		retireAmt: n,
 		startDate: e.ceoStartDate
@@ -8076,7 +8082,7 @@ function ks(e, t) {
 		tax: r.retireTax,
 		net: n - r.retireTax,
 		lines: [`취임 ${e.ceoStartDate} ~ 오늘 · 정관 배수 ${e.retireMult}배 · 최근 급여 = 지금 급여로 가정`],
-		basis: ws,
+		basis: Es,
 		open: {
 			calc: "t6",
 			sub: "p2",
@@ -8095,23 +8101,23 @@ function ks(e, t) {
 }
 //#endregion
 //#region src/services/policyEvidence.ts
-var As = 90, js = (e) => /^\d{4}-\d{2}-\d{2}/.test(e) ? e.slice(0, 10) : "", Ms = (e, t) => Math.round((Date.parse(`${t}T00:00:00Z`) - Date.parse(`${e}T00:00:00Z`)) / 864e5);
-function Ns(e) {
+var Ms = 90, Ns = (e) => /^\d{4}-\d{2}-\d{2}/.test(e) ? e.slice(0, 10) : "", Ps = (e, t) => Math.round((Date.parse(`${t}T00:00:00Z`) - Date.parse(`${e}T00:00:00Z`)) / 864e5);
+function Fs(e) {
 	let t = e.replace(/\s/g, "");
 	return /지방세/.test(t) && /납세|완납/.test(t) ? "local" : /4대보험|사회보험/.test(t) && /완납/.test(t) ? "insurance" : /^(?:국세)?(?:납세증명서|국세완납증명서?)/.test(t) || /국세.*(?:납세|완납)/.test(t) ? "national" : null;
 }
-function Ps(e, t) {
+function Is(e, t) {
 	let n = {
 		national: null,
 		local: null,
 		insurance: null
 	};
 	for (let r of k(e)) {
-		let i = Ns(r.label), a = e.documents?.[r.key];
+		let i = Fs(r.label), a = e.documents?.[r.key];
 		if (!i || !a || !(a.received || a.fileName)) continue;
-		let o = js(a.issuedAt) || js(a.uploadedAt ?? "") || js(a.updatedAt ?? "");
+		let o = Ns(a.issuedAt) || Ns(a.uploadedAt ?? "") || Ns(a.updatedAt ?? "");
 		if (!o) continue;
-		let s = Ms(o, t);
+		let s = Ps(o, t);
 		if (s < 0) continue;
 		let c = n[i];
 		(!c || s < c.age) && (n[i] = {
@@ -8122,38 +8128,38 @@ function Ps(e, t) {
 	}
 	return n;
 }
-var Fs = (e) => `${Number(e.slice(5, 7))}/${Number(e.slice(8, 10))}`;
-function Is(e, t, n) {
-	let r = {}, i = [], a = [], o = Ps(e, n), s = (e) => !!o[e] && o[e].age <= As;
-	s("national") && s("local") ? (r.taxArrears = "없음", i.push(`세금 체납 없음(국세 ${Fs(o.national.day)} · 지방세 ${Fs(o.local.day)} 납세증명서)`)) : (["national", "local"].filter((e) => o[e] && !s(e)).length && i.push(`납세증명서가 ${As}일보다 오래됐어요 — 새로 받으면 체납 확인`), s("national") || a.push("국세 납세증명서"), s("local") || a.push("지방세 납세증명서")), s("insurance") ? (r.insuranceArrears = "없음", i.push(`4대보험 체납 없음(${Fs(o.insurance.day)} 완납증명서)`)) : (o.insurance && i.push(`4대보험 완납증명서가 ${As}일보다 오래됐어요`), a.push("4대보험 완납증명서"));
+var Ls = (e) => `${Number(e.slice(5, 7))}/${Number(e.slice(8, 10))}`;
+function Rs(e, t, n) {
+	let r = {}, i = [], a = [], o = Is(e, n), s = (e) => !!o[e] && o[e].age <= Ms;
+	s("national") && s("local") ? (r.taxArrears = "없음", i.push(`세금 체납 없음(국세 ${Ls(o.national.day)} · 지방세 ${Ls(o.local.day)} 납세증명서)`)) : (["national", "local"].filter((e) => o[e] && !s(e)).length && i.push(`납세증명서가 ${Ms}일보다 오래됐어요 — 새로 받으면 체납 확인`), s("national") || a.push("국세 납세증명서"), s("local") || a.push("지방세 납세증명서")), s("insurance") ? (r.insuranceArrears = "없음", i.push(`4대보험 체납 없음(${Ls(o.insurance.day)} 완납증명서)`)) : (o.insurance && i.push(`4대보험 완납증명서가 ${Ms}일보다 오래됐어요`), a.push("4대보험 완납증명서"));
 	let c = t.totalAssets && !t.totalAssets.estimated ? t.totalAssets.won : null, l = t.totalLiabilities && !t.totalLiabilities.estimated ? t.totalLiabilities.won : null;
 	c !== null && l !== null && c > 0 && l >= c && (r.debtRatioStatus = "높음", i.push(`자본잠식(자산 ${Math.round(c / 1e6).toLocaleString("ko-KR")}백만 ≤ 부채 ${Math.round(l / 1e6).toLocaleString("ko-KR")}백만) — 부결의 흔한 원인`));
-	let u = [], d = F(e, "대표 신용점수"), f = Fa(d);
+	let u = [], d = F(e, "대표 신용점수"), f = La(d);
 	if (f !== null) {
-		r.creditBand = La(f);
-		let e = Ia(d), t = e && Ms(e, n) > As ? ` · ${Fs(e)} 조회 — 석 달 넘었어요, 새로 확인` : "", a = d.replace(/\s*·\s*20\d{2}-\d{2}-\d{2}\s*조회/, "").slice(0, 30);
+		r.creditBand = za(f);
+		let e = Ra(d), t = e && Ps(e, n) > Ms ? ` · ${Ls(e)} 조회 — 석 달 넘었어요, 새로 확인` : "", a = d.replace(/\s*·\s*20\d{2}-\d{2}-\d{2}\s*조회/, "").slice(0, 30);
 		(f < 700 ? i : u).push(`대표 신용 ${a}${f < 600 ? " — 일반 기관은 어려워요" : f < 700 ? " — 한도가 줄 수 있어요" : ""}${t}`);
 	}
-	let p = Ks(e, n), m = Us(e, t), h = [...p.items, ...m.filter((e) => !p.items.includes(e))];
-	h.length && (r.bonusItems = h, u.push(`가점 ${h.map((e) => Hs[e] ?? e).join(", ")}`));
-	let g = _a(F(e, "부가세 신고 추이")), _ = F(e, "매출 추이") || (g ? `부가세 신고 ${va(g)}` : "");
+	let p = Js(e, n), m = Gs(e, t), h = [...p.items, ...m.filter((e) => !p.items.includes(e))];
+	h.length && (r.bonusItems = h, u.push(`가점 ${h.map((e) => Ws[e] ?? e).join(", ")}`));
+	let g = ya(F(e, "부가세 신고 추이")), _ = F(e, "매출 추이") || (g ? `부가세 신고 ${ba(g)}` : "");
 	if (_) {
-		let e = xa(_);
+		let e = Ca(_);
 		e.trend3y && !r.revenueTrend3y && (r.revenueTrend3y = e.trend3y), e.thisYear && !r.thisYearTrend && (r.thisYearTrend = e.thisYear);
-		let t = ba(_), n = t && _.length > 60 ? t : _;
+		let t = Sa(_), n = t && _.length > 60 ? t : _;
 		e.trend3y === "증가" || e.thisYear === "전년보다 증가" ? u.push(`매출 증가(${n.replace(/\(부가세 과세표준 · /, "(").slice(0, 60)})`) : (e.trend3y === "감소" || e.thisYear === "감소") && i.push(`매출 감소(${n.slice(0, 60)}) — 부결 사유가 되기 쉬워요`);
 	}
-	let v = Rs(e, n);
+	let v = Bs(e, n);
 	v?.grew && (r.strengths = ["고용증가"]), v && v.youth > 0 && (r.youthEmployment = "있음"), v?.line && (v.grew || v.youth > 0 ? u : i).push(v.line), i.unshift(...u);
-	let y = Bs(e, n);
+	let y = Hs(e, n);
 	return y.have.length && (r.haveDocs = y.have), y.expired.length && i.push(`기한 지난 서류: ${y.expired.join(", ")} — 새로 받기`), p.expired.length && i.push(`만료라 가점에서 뺀 인증: ${p.expired.join(", ")}`), {
 		input: r,
 		notes: i,
 		want: a
 	};
 }
-function Ls(e, t) {
-	let n = $n(F(e, "원천세 인원 추이"));
+function zs(e, t) {
+	let n = tr(F(e, "원천세 인원 추이"));
 	if (!n || (Number(t.slice(0, 4)) - Number(n.now.ym.slice(0, 4))) * 12 + Number(t.slice(5, 7)) - Number(n.now.ym.slice(5, 7)) > 12) return null;
 	let r = `원천세 신고 ${n.before.ym} ${n.before.n}명 → ${n.now.ym} ${n.now.n}명`;
 	return n.now.n > n.before.n ? {
@@ -8166,11 +8172,11 @@ function Ls(e, t) {
 		line: `직원이 줄었어요(${r}) — 고용 유지 조건이 있는 자금은 확인`
 	} : null;
 }
-function Rs(e, t) {
-	let n = Pr(e);
-	if (!n) return Ls(e, t);
-	let r = n.data, i = Pa(r?.headcount), a = i?.asOf || js(n.createdAt);
-	if (a && Ms(a, t) > 400) return {
+function Bs(e, t) {
+	let n = Ir(e);
+	if (!n) return zs(e, t);
+	let r = n.data, i = Ia(r?.headcount), a = i?.asOf || Ns(n.createdAt);
+	if (a && Ps(a, t) > 400) return {
 		grew: !1,
 		youth: 0,
 		line: "4대보험 명부가 1년 넘었어요 — 새로 받으면 고용 증가 확인"
@@ -8181,7 +8187,7 @@ function Rs(e, t) {
 		youth: o,
 		line: `청년 직원 ${o}명(4대보험 명부)`
 	} : null;
-	let s = `${i.prev.year}년 평균 ${Na(i.prev.total)}명`, c = `${i.cur.year}년 ${i.cur.actualMonths < 12 ? "예상 " : ""}${Na(i.cur.total)}명`, l = o > 0 ? `, 청년 ${o}명` : "", u = i.basis === "current" ? ", 지금 직원만 있는 명부" : "";
+	let s = `${i.prev.year}년 평균 ${Fa(i.prev.total)}명`, c = `${i.cur.year}년 ${i.cur.actualMonths < 12 ? "예상 " : ""}${Fa(i.cur.total)}명`, l = o > 0 ? `, 청년 ${o}명` : "", u = i.basis === "current" ? ", 지금 직원만 있는 명부" : "";
 	return i.cur.total > i.prev.total ? {
 		grew: !0,
 		youth: o,
@@ -8196,7 +8202,7 @@ function Rs(e, t) {
 		line: `청년 직원 ${o}명(4대보험 명부)`
 	} : null;
 }
-var zs = [
+var Vs = [
 	["bizReg", (e, t) => e === "businessRegistration" || /^사업자등록증/.test(t)],
 	["financial", (e, t) => e === "financialStatements" || /재무제표|재무상태표|손익계산서|세무조정계산서|법인세(?:과세표준)?.*신고서/.test(t)],
 	["vat", (e, t) => /과세표준증명|부가(?:가치)?세.*증명|면세.*수입금액증명/.test(t)],
@@ -8218,20 +8224,20 @@ var zs = [
 	["idCard", (e, t) => e === "representativeId" || /신분증/.test(t)],
 	["salesEvidence", (e, t) => /세금계산서|카드매출|POS|매출(?:내역|명세|정산)|정산내역/i.test(t)]
 ];
-function Bs(e, t) {
-	let { have: n, expired: r } = Vs(e, t);
+function Hs(e, t) {
+	let { have: n, expired: r } = Us(e, t);
 	return {
 		have: n,
 		expired: r
 	};
 }
-function Vs(e, t) {
+function Us(e, t) {
 	let n = /* @__PURE__ */ new Set(), r = [], i = [];
 	for (let a of k(e)) {
 		let o = e.documents?.[a.key];
 		if (!o || !(o.received || o.fileName)) continue;
-		let s = a.label.replace(/\s+/g, ""), c = zs.filter(([, e]) => e(a.key, s)).map(([e]) => e);
-		if (/소득금액증명|종합소득세.*신고/.test(s) && qt(e) === "individual" && !c.includes("financial") && c.push("financial"), c.length) {
+		let s = a.label.replace(/\s+/g, ""), c = Vs.filter(([, e]) => e(a.key, s)).map(([e]) => e);
+		if (/소득금액증명|종합소득세.*신고/.test(s) && Yt(e) === "individual" && !c.includes("financial") && c.push("financial"), c.length) {
 			if (Re(a.key, {
 				...o,
 				received: !0
@@ -8245,7 +8251,7 @@ function Vs(e, t) {
 	}
 	let a = (e) => {
 		let t = e.replace(/\s*\(\d+\)$/, "").replace(/\s+/g, "");
-		return zs.filter(([, e]) => e("", t)).every(([e]) => n.has(e));
+		return Vs.filter(([, e]) => e("", t)).every(([e]) => n.has(e));
 	};
 	return {
 		have: [...n],
@@ -8253,7 +8259,7 @@ function Vs(e, t) {
 		keys: i
 	};
 }
-var Hs = {
+var Ws = {
 	"특허 보유": "특허",
 	"기업부설연구소 보유": "연구소",
 	"만39세 이하 청년기업": "청년기업(대표 만 39세 미만)",
@@ -8261,7 +8267,7 @@ var Hs = {
 	"고용지원금 참여": "청년 고용지원금 참여",
 	"매출 또는 영업이익 10% 이상 증가": "매출 · 순이익 10% 이상 증가"
 };
-function Us(e, t) {
+function Gs(e, t) {
 	let n = [];
 	typeof t.representativeAge == "number" && t.representativeAge >= 19 && t.representativeAge < 39 && n.push("만39세 이하 청년기업");
 	let r = P(e).some(([e]) => /수출\s*유망/.test(e)), i = k(e).some((t) => /수출\s*실적/.test(t.label) && !!(e.documents?.[t.key]?.received || e.documents?.[t.key]?.fileName));
@@ -8273,7 +8279,7 @@ function Us(e, t) {
 	let f = /매출의\s*(\d+(?:\.\d+)?)%/.exec(F(e, "연구개발비"));
 	return f && Number(f[1]) >= 5 && n.push("연구개발비 비중 5% 이상"), n;
 }
-var Ws = [
+var Ks = [
 	{
 		item: "특허 보유",
 		text: /특허/,
@@ -8309,8 +8315,8 @@ var Ws = [
 		text: /사회적\s*기업/,
 		cert: /^사회적기업/
 	}
-], Gs = /^(없음|아니오|아니요|미보유|해당\s*없음|-)$/;
-function Ks(e, t) {
+], qs = /^(없음|아니오|아니요|미보유|해당\s*없음|-)$/;
+function Js(e, t) {
 	let n = {
 		certs: N(e, "certifications"),
 		patents: N(e, "patents"),
@@ -8319,8 +8325,8 @@ function Ks(e, t) {
 		name: e.slice(3).trim(),
 		value: t
 	})), i = [], a = [];
-	for (let e of Ws) {
-		let o = e.item === "특허 보유" ? !!n.patents && !Gs.test(n.patents.trim()) : e.item === "기업부설연구소 보유" ? !!n.lab && !Gs.test(n.lab.trim()) && e.text.test(n.lab) : e.text.test(n.certs), s = (e) => /(\d{4}-\d{2}-\d{2})\s*까지/.exec(e)?.[1], c = r.filter((t) => e.cert.test(t.name.replace(/\s*\(\d+\)$/, ""))), l = c.filter((e) => !((s(e.value) ?? "9999") < t));
+	for (let e of Ks) {
+		let o = e.item === "특허 보유" ? !!n.patents && !qs.test(n.patents.trim()) : e.item === "기업부설연구소 보유" ? !!n.lab && !qs.test(n.lab.trim()) && e.text.test(n.lab) : e.text.test(n.certs), s = (e) => /(\d{4}-\d{2}-\d{2})\s*까지/.exec(e)?.[1], c = r.filter((t) => e.cert.test(t.name.replace(/\s*\(\d+\)$/, ""))), l = c.filter((e) => !((s(e.value) ?? "9999") < t));
 		if (c.length && !l.length) {
 			a.push(`${c[0].name.replace(/\s*\(\d+\)$/, "")}(${c.map((e) => s(e.value)).sort().pop()}까지)`);
 			continue;
@@ -8351,7 +8357,7 @@ var q = {
 	procurement: "공공 조달",
 	exportPlan: "수출",
 	exclusion: "제외 사유(체납 · 회생 등)"
-}, qs = {
+}, Ys = {
 	b2b: null,
 	procurement: null,
 	exportPlan: null,
@@ -8365,7 +8371,7 @@ var q = {
 	patents: null,
 	size: null,
 	exclusion: null
-}, Js = [
+}, Xs = [
 	["venture", /벤처기업|벤처\s*확인|벤처인증/],
 	["innobiz", /이노비즈|inno-?biz|기술혁신형/i],
 	["mainbiz", /메인비즈|main-?biz|경영혁신형/i],
@@ -8374,47 +8380,47 @@ var q = {
 	["iso14001", /ISO\s*14001/i],
 	["iso45001", /ISO\s*45001/i]
 ];
-function Ys(e) {
-	for (let [t, n] of Js) if (n.test(e)) return t;
+function Zs(e) {
+	for (let [t, n] of Xs) if (n.test(e)) return t;
 	return null;
 }
-function Xs(e) {
+function Qs(e) {
 	let t = /(20\d{2})[-.년\s]+(\d{1,2})[-.월\s]+(\d{1,2})\s*일?\s*(?:까지|만료)/.exec(e) ?? /~\s*(20\d{2})[-.](\d{1,2})[-.](\d{1,2})/.exec(e);
 	return t ? `${t[1]}-${t[2].padStart(2, "0")}-${t[3].padStart(2, "0")}` : "";
 }
-function Zs(e) {
+function $s(e) {
 	let t = /* @__PURE__ */ new Map();
 	for (let n of e.customFields ?? []) {
 		if (n.group !== "credential") continue;
-		let e = Ys(n.label) ?? Ys(n.value);
+		let e = Zs(n.label) ?? Zs(n.value);
 		e && t.set(e, {
 			key: e,
-			validUntil: Xs(n.value),
+			validUntil: Qs(n.value),
 			note: n.value.slice(0, 80)
 		});
 	}
 	let n = N(e, "certifications");
 	for (let e of n.split(/[,·/\n]/)) {
-		let n = Ys(e);
+		let n = Zs(e);
 		n && !t.has(n) && t.set(n, {
 			key: n,
-			validUntil: Xs(e),
+			validUntil: Qs(e),
 			note: e.trim().slice(0, 80)
 		});
 	}
 	return [...t.values()];
 }
-function Qs(e, t) {
+function ec(e, t) {
 	let n = N(e, "researchLab"), r = (e.customFields ?? []).filter((e) => e.group === "credential").map((e) => e.label).join(" ");
 	return t.some((e) => e.key === "lab") || /기업부설연구소/.test(`${n} ${r}`) ? "lab" : /전담부서/.test(`${n} ${r}`) ? "dept" : /없음|없다|미보유/.test(n) ? "none" : null;
 }
-function $s(e) {
+function tc(e) {
 	let t = N(e, "patents"), n = (e.customFields ?? []).filter((e) => e.group === "credential" && /특허/.test(e.label)).length;
 	if (!t) return n > 0 ? n : null;
 	let r = /(\d+)\s*건/.exec(t);
 	return r && Number(r[1]) === 0 || !r && /없음|없다|미보유/.test(t) ? n : Math.max(r ? Number(r[1]) : t.split(/[,·/\n]/).filter((e) => e.trim()).length, n);
 }
-var ec = {
+var nc = {
 	fin3: {
 		keys: ["financialStatements"],
 		label: /재무제표|재무상태표|손익계산서/
@@ -8436,10 +8442,10 @@ var ec = {
 	env: { label: /환경|배출/ },
 	safety: { label: /안전|위험성\s*평가/ }
 };
-function tc(e, t) {
-	let n = k(e), r = new Set(Object.values(Ur).flatMap((e) => e.evidence.map((e) => e.id))), i = [];
+function rc(e, t) {
+	let n = k(e), r = new Set(Object.values(Gr).flatMap((e) => e.evidence.map((e) => e.id))), i = [];
 	for (let a of r) {
-		let r = ec[a] ?? {}, o = Object.values(Ur).flatMap((e) => e.evidence).find((e) => e.id === a)?.label ?? a, s = !1, c = !1;
+		let r = nc[a] ?? {}, o = Object.values(Gr).flatMap((e) => e.evidence).find((e) => e.id === a)?.label ?? a, s = !1, c = !1;
 		for (let i of n) {
 			if (!((r.keys ?? []).includes(i.key) || r.label && r.label.test(i.label))) continue;
 			let n = e.documents?.[i.key];
@@ -8460,27 +8466,27 @@ function tc(e, t) {
 	}
 	return i;
 }
-function nc(e) {
+function ic(e) {
 	let t = e.replace(/\s+/g, "");
 	return t ? /소프트웨어|SW|정보통신|IT|플랫폼|앱|시스템통합|데이터/i.test(t) ? "software" : /농업|영농|재배|축산|원예|작물|농산물생산/.test(t) ? "agriculture" : /바이오|의약|제약|의료기기/.test(t) ? "bio" : /환경|폐기물|재활용|수처리/.test(t) ? "environment" : /디자인/.test(t) ? "design" : /식품|음식료|제과|음료/.test(t) ? "food" : /제조|생산|가공|금속|기계|전자|부품|화학|플라스틱|섬유/.test(t) ? "manufacturing" : /건설|공사|인테리어|토목|전기공사/.test(t) ? "construction" : /도매|소매|유통|판매|쇼핑몰|무역/.test(t) ? "retail" : /서비스|컨설팅|교육|광고|마케팅|여행|운송|물류|임대/.test(t) ? "service" : "other" : "";
 }
-var rc = /* @__PURE__ */ new Set([
+var ac = /* @__PURE__ */ new Set([
 	"in_progress",
 	"waiting_client",
 	"done"
 ]);
-function ic(e) {
+function oc(e) {
 	return e.filter((e) => e.status === "certified" || e.status === "renewal").map((e) => ({
 		key: e.cert,
 		validUntil: e.validUntil,
 		note: [e.number && `번호 ${e.number}`, e.certifiedAt && `인증일 ${e.certifiedAt}`].filter(Boolean).join(" · ")
 	}));
 }
-var ac = {
+var sc = {
 	lab: "기업부설연구소",
 	dept: "연구개발전담부서",
 	none: "없음"
-}, oc = (e) => /기업부설연구소|연구소/.test(e) && !/없음|없다|미보유/.test(e) ? "lab" : /전담부서/.test(e) ? "dept" : /없음|없다|미보유/.test(e) ? "none" : null, sc = /* @__PURE__ */ new Set([
+}, cc = (e) => /기업부설연구소|연구소/.test(e) && !/없음|없다|미보유/.test(e) ? "lab" : /전담부서/.test(e) ? "dept" : /없음|없다|미보유/.test(e) ? "none" : null, lc = /* @__PURE__ */ new Set([
 	"businessRegistration",
 	"corporateRegistry",
 	"cretop",
@@ -8488,9 +8494,9 @@ var ac = {
 	"payrollRoster",
 	"certificate"
 ]);
-function cc(e, t, n, r) {
-	let i = zt(e, "researchLab"), a = i && i.status === "confirmed" ? oc(i.value) : null, o = a ? gc(e, "researchLab", "researchUnit", ac[a]) : null, s = r.some((e) => e.key === "lab" && !/연구소 관리 기록/.test(e.note)), c = (e.customFields ?? []).filter((e) => e.group === "credential").map((e) => e.label).join(" "), l = s || /기업부설연구소/.test(c) ? "lab" : /전담부서/.test(c) ? "dept" : null, u = [];
-	a && i && sc.has(i.source ?? "") && u.push({
+function uc(e, t, n, r) {
+	let i = Vt(e, "researchLab"), a = i && i.status === "confirmed" ? cc(i.value) : null, o = a ? vc(e, "researchLab", "researchUnit", sc[a]) : null, s = r.some((e) => e.key === "lab" && !/연구소 관리 기록/.test(e.note)), c = (e.customFields ?? []).filter((e) => e.group === "credential").map((e) => e.label).join(" "), l = s || /기업부설연구소/.test(c) ? "lab" : /전담부서/.test(c) ? "dept" : null, u = [];
+	a && i && lc.has(i.source ?? "") && u.push({
 		value: a,
 		item: o
 	}), l && u.push({
@@ -8498,7 +8504,7 @@ function cc(e, t, n, r) {
 		item: {
 			field: "researchUnit",
 			label: q.researchUnit,
-			value: ac[l],
+			value: sc[l],
 			state: "confirmed",
 			from: "회사 정보 인증서 칸"
 		}
@@ -8507,7 +8513,7 @@ function cc(e, t, n, r) {
 		item: {
 			field: "researchUnit",
 			label: q.researchUnit,
-			value: ac[n.lab.unit],
+			value: sc[n.lab.unit],
 			state: "confirmed",
 			from: `연구소 관리 기록(인정 ${n.lab.recognizedAt})`
 		}
@@ -8518,19 +8524,19 @@ function cc(e, t, n, r) {
 	let d = u[0];
 	if (d) return t.researchUnit && t.researchUnit !== d.value ? {
 		...d,
-		conflict: `연구조직 — 고른 값 '${ac[t.researchUnit]}' 대신 ${d.item?.from ?? "확인된 정보"} '${ac[d.value]}'`
+		conflict: `연구조직 — 고른 값 '${sc[t.researchUnit]}' 대신 ${d.item?.from ?? "확인된 정보"} '${sc[d.value]}'`
 	} : d;
 	if (t.researchUnit) return {
 		value: t.researchUnit,
-		item: vc("researchUnit", ac[t.researchUnit])
+		item: bc("researchUnit", sc[t.researchUnit])
 	};
-	let f = Qs(e, r);
+	let f = ec(e, r);
 	return {
 		value: f,
-		item: f ? gc(e, "researchLab", "researchUnit") ?? null : null
+		item: f ? vc(e, "researchLab", "researchUnit") ?? null : null
 	};
 }
-function lc(e, t) {
+function dc(e, t) {
 	if (t.lab?.researchers) {
 		let n = {
 			field: "researchers",
@@ -8553,17 +8559,17 @@ function lc(e, t) {
 		item: null
 	} : {
 		value: e.researchers,
-		item: vc("researchers", `${e.researchers}명`)
+		item: bc("researchers", `${e.researchers}명`)
 	};
 }
-function uc(e, t, n) {
-	let r = zt(e, "patents"), i = (e.customFields ?? []).filter((e) => e.group === "credential" && /특허/.test(e.label)).length;
+function fc(e, t, n) {
+	let r = Vt(e, "patents"), i = (e.customFields ?? []).filter((e) => e.group === "credential" && /특허/.test(e.label)).length;
 	if (r && r.status === "confirmed") {
-		let n = $s(e), i = gc(e, "patents", "patents");
-		return t.patents !== null && n !== null && t.patents !== n && _c("patents", t) !== r.value ? {
+		let n = tc(e), i = vc(e, "patents", "patents");
+		return t.patents !== null && n !== null && t.patents !== n && yc("patents", t) !== r.value ? {
 			value: n,
 			item: i,
-			conflict: `특허 — 고른 값 ${_c("patents", t)} 대신 회사 정보(확인) ${r.display}`
+			conflict: `특허 — 고른 값 ${yc("patents", t)} 대신 회사 정보(확인) ${r.display}`
 		} : {
 			value: n,
 			item: i
@@ -8579,14 +8585,14 @@ function uc(e, t, n) {
 		};
 		return t.patents !== null && t.patents >= i ? {
 			value: t.patents,
-			item: vc("patents", _c("patents", t))
+			item: bc("patents", yc("patents", t))
 		} : t.patents === null ? {
 			value: i,
 			item: e
 		} : {
 			value: i,
 			item: e,
-			conflict: `특허 — 고른 값 ${_c("patents", t)} 대신 인증서 칸 특허증 ${i}건`
+			conflict: `특허 — 고른 값 ${yc("patents", t)} 대신 인증서 칸 특허증 ${i}건`
 		};
 	}
 	if (n && n.patentStatus === "registered") {
@@ -8599,7 +8605,7 @@ function uc(e, t, n) {
 		};
 		return t.patents !== null && t.patents >= 1 ? {
 			value: t.patents,
-			item: vc("patents", _c("patents", t))
+			item: bc("patents", yc("patents", t))
 		} : t.patents === 0 ? {
 			value: 1,
 			item: r,
@@ -8610,14 +8616,14 @@ function uc(e, t, n) {
 		};
 	}
 	return t.patents === null ? {
-		value: $s(e),
-		item: gc(e, "patents", "patents")
+		value: tc(e),
+		item: vc(e, "patents", "patents")
 	} : {
 		value: t.patents,
-		item: vc("patents", _c("patents", t))
+		item: bc("patents", yc("patents", t))
 	};
 }
-function dc(e, t) {
+function pc(e, t) {
 	let n = /중소기업\s*(확인서|기준\s*확인|확인)/;
 	for (let r of k(e)) {
 		if (!n.test(r.label)) continue;
@@ -8626,11 +8632,11 @@ function dc(e, t) {
 	}
 	return (e.customFields ?? []).some((e) => e.group === "credential" && n.test(`${e.label} ${e.value}`)) ? !0 : n.test(N(e, "certifications"));
 }
-function fc(e) {
+function mc(e) {
 	let t = (e.customFields ?? []).find((e) => e.group === "credential" && /중소기업\s*확인/.test(e.label)), n = t ? /(소기업\(소상공인\)|소상공인|소기업|중기업)/.exec(t.value) : null;
 	return n ? n[1] : "";
 }
-function pc(e, t, n) {
+function hc(e, t, n) {
 	let r = [
 		t.industryText,
 		N(e, "businessItem"),
@@ -8638,14 +8644,14 @@ function pc(e, t, n) {
 		...(e.customFields ?? []).map((e) => `${e.label} ${e.value}`)
 	];
 	for (let e of r) {
-		let t = e ? Qr(e) : null;
+		let t = e ? ei(e) : null;
 		if (t) return t;
 	}
 	return n.ksic;
 }
-function mc(e, t, n = qs, r = {}) {
-	let i = an(e, /* @__PURE__ */ new Date(`${t}T00:00:00`)), a = Zs(e);
-	for (let e of ic(r.lives ?? [])) {
+function gc(e, t, n = Ys, r = {}) {
+	let i = sn(e, /* @__PURE__ */ new Date(`${t}T00:00:00`)), a = $s(e);
+	for (let e of oc(r.lives ?? [])) {
 		let t = a.find((t) => t.key === e.key);
 		t ? e.validUntil && (!t.validUntil || e.validUntil > t.validUntil) && (t.validUntil = e.validUntil) : a.push(e);
 	}
@@ -8654,11 +8660,11 @@ function mc(e, t, n = qs, r = {}) {
 		validUntil: "",
 		note: `연구소 관리 기록 · 인정 ${r.lab.recognizedAt}${r.lab.number ? ` · ${r.lab.number}` : ""}`
 	});
-	let o = cc(e, n, r, a), c = lc(n, r), l = uc(e, n, r.legacy), u = dc(e, t), d = [
+	let o = uc(e, n, r, a), c = dc(n, r), l = fc(e, n, r.legacy), u = pc(e, t), d = [
 		o.conflict,
 		c.conflict,
 		l.conflict
-	].filter((e) => !!e), f = e.services?.policyFund, p = e.services?.venture, m = Vi(p, t, s);
+	].filter((e) => !!e), f = e.services?.policyFund, p = e.services?.venture, m = Ui(p, t, s);
 	return {
 		companyName: i.companyName || e.companyName,
 		entity: i.businessType === "corporation" ? "corporation" : i.businessType === "individual" ? "individual" : null,
@@ -8666,8 +8672,8 @@ function mc(e, t, n = qs, r = {}) {
 		months: i.months,
 		.../^\d{4}-\d{2}-\d{2}$/.test(i.establishedAt) ? { establishedAt: i.establishedAt } : {},
 		industryText: i.industryText,
-		industryGroup: nc(i.industryText),
-		ksic: pc(e, i, n),
+		industryGroup: ic(i.industryText),
+		ksic: hc(e, i, n),
 		employees: i.employeeCount,
 		size: n.size,
 		smeDoc: u,
@@ -8676,7 +8682,7 @@ function mc(e, t, n = qs, r = {}) {
 		netIncome: i.netIncome?.won ?? null,
 		totalAssets: i.totalAssets?.won ?? null,
 		totalLiabilities: i.totalLiabilities?.won ?? null,
-		rndExpense: n.rndExactMan === null ? Bt(e)?.won ?? null : n.rndExactMan * 1e4,
+		rndExpense: n.rndExactMan === null ? Ht(e)?.won ?? null : n.rndExactMan * 1e4,
 		rndRange: n.rndRange,
 		researchUnit: o.value,
 		researchers: c.value,
@@ -8685,12 +8691,12 @@ function mc(e, t, n = qs, r = {}) {
 		b2b: n.b2b,
 		procurement: n.procurement,
 		exportPlan: n.exportPlan,
-		policyFundPlan: n.policyFundPlan ?? (f && rc.has(f.status) ? !0 : null),
-		rndPlan: n.rndPlan ?? (p && rc.has(p.status) ? !0 : null),
+		policyFundPlan: n.policyFundPlan ?? (f && ac.has(f.status) ? !0 : null),
+		rndPlan: n.rndPlan ?? (p && ac.has(p.status) ? !0 : null),
 		exclusionFlags: n.exclusion ? ["제외 사유 있음(체납 · 회생 · 체불 명단 공개 · 산재 공표 등 — 운영규정 제3조② 조건과 기간 확인)"] : [],
-		...yc(e, i, t) ? { arrearsClear: !0 } : {},
-		evidence: tc(e, t),
-		basis: xc(e, i, n, {
+		...xc(e, i, t) ? { arrearsClear: !0 } : {},
+		evidence: rc(e, t),
+		basis: Cc(e, i, n, {
 			unit: o,
 			researchers: c,
 			patents: l,
@@ -8702,45 +8708,45 @@ function mc(e, t, n = qs, r = {}) {
 		today: t
 	};
 }
-var hc = "컨설턴트 선택(회사 정보 미확인)";
-function gc(e, t, n, r) {
-	let i = zt(e, t);
+var _c = "컨설턴트 선택(회사 정보 미확인)";
+function vc(e, t, n, r) {
+	let i = Vt(e, t);
 	return !i || i.status === "missing" ? null : {
 		field: n,
 		label: q[n],
 		value: r ?? i.display,
 		state: i.status === "confirmed" ? "confirmed" : "estimated",
-		from: `${i.source ? Nt[i.source] : "직접 적음"}${i.asOf ? ` ${i.asOf}` : ""}${i.status === "confirmed" ? "" : " · 확인 전"}`
+		from: `${i.source ? Ft[i.source] : "직접 적음"}${i.asOf ? ` ${i.asOf}` : ""}${i.status === "confirmed" ? "" : " · 확인 전"}`
 	};
 }
-function _c(e, t) {
+function yc(e, t) {
 	return e === "patents" ? t.patents === null ? "" : t.patents === 0 ? "없음" : `${t.patents}건${t.patents >= 3 ? " 이상" : ""}` : t.researchUnit === null ? "" : {
 		lab: "기업부설연구소",
 		dept: "연구개발전담부서",
 		none: "없음"
 	}[t.researchUnit];
 }
-var vc = (e, t) => ({
+var bc = (e, t) => ({
 	field: e,
 	label: q[e],
 	value: t,
 	state: "estimated",
-	from: hc
+	from: _c
 });
-function yc(e, t, n) {
-	let r = Is(e, t, n);
+function xc(e, t, n) {
+	let r = Rs(e, t, n);
 	return r.input.taxArrears === "없음" && r.input.insuranceArrears === "없음";
 }
-var bc = (e) => e === null ? "" : e ? "예" : "아니오";
-function xc(e, t, n, r) {
+var Sc = (e) => e === null ? "" : e ? "예" : "아니오";
+function Cc(e, t, n, r) {
 	let i = [], a = (e) => e && i.push(e);
-	a(gc(e, "establishedAt", "years", t.years === null ? void 0 : `${t.years}년(설립 ${N(e, "establishedAt")})`)), a(gc(e, "businessItem", "industry") ?? gc(e, "businessCategory", "industry") ?? (t.industryText ? {
+	a(vc(e, "establishedAt", "years", t.years === null ? void 0 : `${t.years}년(설립 ${N(e, "establishedAt")})`)), a(vc(e, "businessItem", "industry") ?? vc(e, "businessCategory", "industry") ?? (t.industryText ? {
 		field: "industry",
 		label: q.industry,
 		value: t.industryText,
 		state: "estimated",
 		from: "업체 기본 정보 · 확인 전"
-	} : null)), a(gc(e, "employeeCount", "employees")), r.smeDoc ? a({
+	} : null)), a(vc(e, "employeeCount", "employees")), r.smeDoc ? a({
 		field: "size",
 		label: q.size,
 		value: n.size ? {
@@ -8748,11 +8754,11 @@ function xc(e, t, n, r) {
 			medium: "중기업",
 			mid_large: "중견 이상",
 			large: "대기업"
-		}[n.size] : fc(e) || "중소기업",
+		}[n.size] : mc(e) || "중소기업",
 		state: "confirmed",
 		from: "중소기업확인서"
 	}) : n.size ? a({
-		...vc("size", {
+		...bc("size", {
 			small: "소기업",
 			medium: "중기업",
 			mid_large: "중견 이상",
@@ -8771,15 +8777,15 @@ function xc(e, t, n, r) {
 		["operatingProfit", "operatingProfit"],
 		["totalAssets", "totalAssets"],
 		["totalLiabilities", "totalLiabilities"]
-	]) a(gc(e, t, n));
-	let o = Bt(e);
+	]) a(vc(e, t, n));
+	let o = Ht(e);
 	n.rndExactMan === null ? o ? a({
 		field: "rndExpense",
 		label: q.rndExpense,
 		value: o.text.replace(/\s*\([^)]*\)\s*$/, ""),
 		state: "estimated",
 		from: "서류함 재무제표 · 세무조정계산서에서 읽음"
-	}) : n.rndRange && n.rndRange !== "unknown" && a(vc("rndExpense", n.rndRange === "none" ? "없음" : `${wi[n.rndRange]}(범위 — 정확한 금액 확인 필요)`)) : a({
+	}) : n.rndRange && n.rndRange !== "unknown" && a(bc("rndExpense", n.rndRange === "none" ? "없음" : `${Ei[n.rndRange]}(범위 — 정확한 금액 확인 필요)`)) : a({
 		field: "rndExpense",
 		label: q.rndExpense,
 		value: n.rndExactMan === 0 ? "없음" : `${n.rndExactMan.toLocaleString()}만원`,
@@ -8790,7 +8796,7 @@ function xc(e, t, n, r) {
 		["b2b", "b2b"],
 		["procurement", "procurement"],
 		["exportPlan", "exportPlan"]
-	]) n[e] !== null && a(vc(t, bc(n[e])));
+	]) n[e] !== null && a(bc(t, Sc(n[e])));
 	return n.exclusion !== null && a({
 		field: "exclusion",
 		label: q.exclusion,
@@ -8801,8 +8807,8 @@ function xc(e, t, n, r) {
 }
 //#endregion
 //#region src/certification/integration/certInsight.ts
-function Sc(e, t) {
-	let n = ha(mc(e, t)), r = n.filter((e) => e.recommendation === "now"), i = n.filter((e) => e.recommendation === "possible"), a = n.filter((e) => !e.expired && e.renewal?.phase === "grace" && e.renewal.graceUntil);
+function wc(e, t) {
+	let n = _a(gc(e, t)), r = n.filter((e) => e.recommendation === "now"), i = n.filter((e) => e.recommendation === "possible"), a = n.filter((e) => !e.expired && e.renewal?.phase === "grace" && e.renewal.graceUntil);
 	if (a.length) return {
 		tone: "good",
 		headline: `${a.map((e) => e.label).join(" · ")} 연장 신청 — ${a[0].renewal.graceUntil}까지`,
@@ -8838,14 +8844,14 @@ function Sc(e, t) {
 	let c = n.find((e) => e.recommendation === "need_info");
 	return {
 		tone: "need",
-		headline: c ? `${c.label} — ${Ci.need_info}` : "지금 진행할 인증은 없어요",
+		headline: c ? `${c.label} — ${Ti.need_info}` : "지금 진행할 인증은 없어요",
 		detail: c?.oneLine ?? "",
 		missing: [...new Set(n.flatMap((e) => e.missingFacts))].slice(0, 3)
 	};
 }
 //#endregion
 //#region src/services/grants/grantMatch.ts
-var Cc = {
+var Tc = {
 	money: "지원금·대출",
 	hr: "인력지원",
 	marketing: "마케팅",
@@ -8853,17 +8859,17 @@ var Cc = {
 	export: "수출",
 	startup: "창업",
 	etc: "기타"
-}, wc = {
+}, Ec = {
 	venture: "벤처기업",
 	innobiz: "이노비즈",
 	mainbiz: "메인비즈",
 	lab: "기업부설연구소",
 	women: "여성기업"
-}, Tc = {
+}, Dc = {
 	micro: "소상공인",
 	small: "중소기업",
 	mid: "중견기업"
-}, Ec = {
+}, Oc = {
 	regions: [],
 	cities: [],
 	withinYears: null,
@@ -8879,10 +8885,10 @@ var Cc = {
 	womenCeo: !1,
 	certs: [],
 	preStartupOnly: !1
-}, Dc = 0xe8d4a51000, Oc = (e) => ({
+}, kc = 0xe8d4a51000, Ac = (e) => ({
 	lo: e,
 	hi: e
-}), kc = [
+}), jc = [
 	"서울",
 	"부산",
 	"대구",
@@ -8900,7 +8906,7 @@ var Cc = {
 	"경북",
 	"경남",
 	"제주"
-], Ac = [
+], Mc = [
 	[/^서울/, "서울"],
 	[/^부산/, "부산"],
 	[/^대구/, "대구"],
@@ -8919,22 +8925,22 @@ var Cc = {
 	[/^(경상남|경남)/, "경남"],
 	[/^제주/, "제주"]
 ];
-function jc(e) {
+function Nc(e) {
 	let t = e.trim();
-	for (let [e, n] of Ac) if (e.test(t)) return n;
+	for (let [e, n] of Mc) if (e.test(t)) return n;
 	return "";
 }
-function Mc(e) {
+function Pc(e) {
 	let t = e.trim();
 	if (/^전남광주|^광주전남/.test(t)) return ["전남", "광주"];
-	let n = jc(t);
+	let n = Nc(t);
 	return n ? [n] : [];
 }
-function Nc(e) {
-	return /^[가-힣]{1,4}[시군구]$/.test(e) && !/(특구|지구|특별|광역|자치)/.test(e) && !jc(e);
+function Fc(e) {
+	return /^[가-힣]{1,4}[시군구]$/.test(e) && !/(특구|지구|특별|광역|자치)/.test(e) && !Nc(e);
 }
-function Pc(e) {
-	let t = e.trim().split(/\s+/).filter(Boolean), n = t.length ? Mc(t[0]) : [], r = n[0] ?? "";
+function Ic(e) {
+	let t = e.trim().split(/\s+/).filter(Boolean), n = t.length ? Pc(t[0]) : [], r = n[0] ?? "";
 	return r ? {
 		sido: r,
 		city: t[1] && /[시군구]$/.test(t[1]) ? t[1] : "",
@@ -8945,34 +8951,34 @@ function Pc(e) {
 		sidoAlt: ""
 	};
 }
-function Fc(e, t) {
+function Lc(e, t) {
 	return e.includes(t.sido) || !!t.sidoAlt && e.includes(t.sidoAlt);
 }
-function Ic(e) {
+function Rc(e) {
 	let t = [];
 	return /벤처/.test(e) && t.push("venture"), /이노비즈|기술혁신형/.test(e) && t.push("innobiz"), /메인비즈|경영혁신형/.test(e) && t.push("mainbiz"), /연구소|연구개발전담/.test(e) && t.push("lab"), /여성기업/.test(e) && t.push("women"), t;
 }
-var Lc = 864e5;
-function Rc(e) {
+var zc = 864e5;
+function Bc(e) {
 	if (!/^\d{4}-\d{2}-\d{2}$/.test(e)) return null;
 	let t = Date.UTC(Number(e.slice(0, 4)), Number(e.slice(5, 7)) - 1, Number(e.slice(8, 10)));
-	return Number.isFinite(t) ? Math.round(t / Lc) : null;
+	return Number.isFinite(t) ? Math.round(t / zc) : null;
 }
-function zc(e, t) {
-	let n = Rc(e), r = Rc(t);
+function Vc(e, t) {
+	let n = Bc(e), r = Bc(t);
 	return n === null || r === null ? null : r - n;
 }
-var Bc = (e) => `${Number(e.slice(5, 7))}월 ${Number(e.slice(8, 10))}일`;
-function Vc(e) {
+var Hc = (e) => `${Number(e.slice(5, 7))}월 ${Number(e.slice(8, 10))}일`;
+function Uc(e) {
 	let t = i();
 	return o(t) === e ? `${String(t.getHours()).padStart(2, "0")}:${String(t.getMinutes()).padStart(2, "0")}` : "";
 }
-function Hc(e, t, n = Vc(t)) {
-	let r = e.applyStart ? zc(t, e.applyStart) : null;
+function Wc(e, t, n = Uc(t)) {
+	let r = e.applyStart ? Vc(t, e.applyStart) : null;
 	if (r !== null && r > 0) return {
 		state: "upcoming",
-		days: e.applyEnd ? zc(t, e.applyEnd) : null,
-		label: `${Bc(e.applyStart)} 접수 시작`,
+		days: e.applyEnd ? Vc(t, e.applyEnd) : null,
+		label: `${Hc(e.applyStart)} 접수 시작`,
 		urgent: !1,
 		open: !1
 	};
@@ -8983,7 +8989,7 @@ function Hc(e, t, n = Vc(t)) {
 		urgent: !1,
 		open: !0
 	};
-	let i = e.applyEnd ? zc(t, e.applyEnd) : null;
+	let i = e.applyEnd ? Vc(t, e.applyEnd) : null;
 	if (i !== null && i < 0) return {
 		state: "closed",
 		days: i,
@@ -9047,27 +9053,27 @@ function Hc(e, t, n = Vc(t)) {
 	} : {
 		state: "later",
 		days: i,
-		label: `${Bc(e.applyEnd)} 마감`,
+		label: `${Hc(e.applyEnd)} 마감`,
 		urgent: !1,
 		open: !0
 	};
 }
-function Uc(e) {
+function Gc(e) {
 	return e.state === "closed" ? 1e9 : e.state === "upcoming" ? 1e8 + (e.days ?? 0) : e.state === "always" ? 1e7 : e.state === "unknown" ? 1e6 : e.state === "first_come" ? e.days === null ? 5e5 : e.days + .5 : e.days ?? 5e5;
 }
-function Wc(e, t, n) {
+function Kc(e, t, n) {
 	if (t === null && n === null) return "ok";
 	if (!e) return "unknown";
 	let r = t ?? -Infinity, i = n ?? Infinity;
 	return e.lo >= r && e.hi <= i ? "ok" : e.hi < r || e.lo > i ? "no" : "unknown";
 }
-var Gc = (e) => e >= 100 ? `${(e / 100).toLocaleString("ko-KR", { maximumFractionDigits: 1 })}억원` : `${e.toLocaleString("ko-KR")}백만원`;
-function Kc(e, t) {
+var qc = (e) => e >= 100 ? `${(e / 100).toLocaleString("ko-KR", { maximumFractionDigits: 1 })}억원` : `${e.toLocaleString("ko-KR")}백만원`;
+function Jc(e, t) {
 	if (!e) return "";
-	let n = (e) => t === "won" ? Gc(e) : `${e.toLocaleString("ko-KR")}${t === "년" ? "년" : t}`;
+	let n = (e) => t === "won" ? qc(e) : `${e.toLocaleString("ko-KR")}${t === "년" ? "년" : t}`;
 	return e.hi >= 0xe8d4a51000 / 10 ? t === "년" ? `업력 ${e.lo}년 이상` : `${n(e.lo)} 이상` : t === "년" && e.lo <= 0 ? `업력 ${e.hi + 1}년 미만` : e.lo === e.hi ? t === "년" ? `업력 ${e.lo}년(${e.lo + 1}년 차)` : n(e.lo) : t === "년" ? `업력 ${e.lo}~${e.hi}년` : e.lo <= 0 ? `${n(e.hi)} 이하` : `${n(e.lo)}~${n(e.hi)}`;
 }
-var qc = /* @__PURE__ */ new Set([
+var Yc = /* @__PURE__ */ new Set([
 	"region",
 	"years",
 	"industry",
@@ -9076,7 +9082,7 @@ var qc = /* @__PURE__ */ new Set([
 	"ceoAge",
 	"women",
 	"certs"
-]), Jc = [
+]), Xc = [
 	["제조", /제조|생산|가공|공장|부품|금속|기계|화학|섬유|식품/],
 	["정보통신", /정보통신|소프트웨어|ICT|SW|IT|프로그램|플랫폼|앱|시스템\s*개발|웹\s*개발/i],
 	["지식서비스", /지식\s*서비스|컨설팅|디자인|연구\s*개발|엔지니어링|교육\s*서비스/],
@@ -9086,23 +9092,23 @@ var qc = /* @__PURE__ */ new Set([
 	["농림·수산", /농업|임업|어업|수산|농식품|축산|농산|영농/],
 	["관광", /관광|여행/],
 	["콘텐츠", /콘텐츠|문화|영상|게임|출판|방송|공연/]
-], Yc = /제조|생산|가공|공장/, Xc = /도매|소매|도소매|유통|판매|쇼핑몰|무역|상사|임대|대여|렌탈|수리/;
-function Zc(e) {
-	return Jc.filter(([t, n]) => t === "제조" ? Yc.test(e) || n.test(e) && !Xc.test(e) : n.test(e)).map(([e]) => e);
+], Zc = /제조|생산|가공|공장/, Qc = /도매|소매|도소매|유통|판매|쇼핑몰|무역|상사|임대|대여|렌탈|수리/;
+function $c(e) {
+	return Xc.filter(([t, n]) => t === "제조" ? Zc.test(e) || n.test(e) && !Qc.test(e) : n.test(e)).map(([e]) => e);
 }
-function Qc(e, t) {
-	let n = e.replace(/[\s·,./]/g, ""), r = Zc(e);
+function el(e, t) {
+	let n = e.replace(/[\s·,./]/g, ""), r = $c(e);
 	return t.some((e) => {
 		let t = e.replace(/[\s·,./]/g, "");
 		return t ? n.includes(t) ? !0 : r.some((e) => e.replace(/[\s·,./]/g, "") === t) : !1;
 	});
 }
-function $c(e) {
+function tl(e) {
 	return /제조|건설|운수|광업/.test(e) ? 9 : 4;
 }
-function el(e, t, n, r) {
+function nl(e, t, n, r) {
 	let i = {
-		...Ec,
+		...Oc,
 		...e.rules
 	}, a = [], o = (e, t, n, r) => a.push({
 		key: e,
@@ -9112,45 +9118,45 @@ function el(e, t, n, r) {
 	});
 	if (i.regions.length === 0 && i.cities.length === 0) o("region", "지역", "ok", "전국");
 	else {
-		let e = rl(i);
-		t.sido ? i.regions.length && !Fc(i.regions, t) ? o("region", "지역", "no", `${e} 업체만 (이 업체는 ${t.sido})`) : i.cities.length === 0 ? o("region", "지역", "ok", `${e} — ${[t.sido, t.city].filter(Boolean).join(" ")}`) : t.city ? i.cities.includes(t.city) ? o("region", "지역", "ok", `${e} — ${t.sido} ${t.city}`) : o("region", "지역", "no", `${e} 업체만 (이 업체는 ${t.sido} ${t.city})`) : o("region", "지역", "unknown", `${e} 업체만 — 시·군·구를 확인해야 해요`) : o("region", "지역", "unknown", `${e} 업체만 — 회사 주소를 적으면 바로 확인돼요`);
+		let e = al(i);
+		t.sido ? i.regions.length && !Lc(i.regions, t) ? o("region", "지역", "no", `${e} 업체만 (이 업체는 ${t.sido})`) : i.cities.length === 0 ? o("region", "지역", "ok", `${e} — ${[t.sido, t.city].filter(Boolean).join(" ")}`) : t.city ? i.cities.includes(t.city) ? o("region", "지역", "ok", `${e} — ${t.sido} ${t.city}`) : o("region", "지역", "no", `${e} 업체만 (이 업체는 ${t.sido} ${t.city})`) : o("region", "지역", "unknown", `${e} 업체만 — 시·군·구를 확인해야 해요`) : o("region", "지역", "unknown", `${e} 업체만 — 회사 주소를 적으면 바로 확인돼요`);
 	}
 	if (i.withinYears !== null || i.minYears !== null) {
-		let r = [i.withinYears === null ? "" : `창업 ${i.withinYears}년 이내`, i.minYears === null ? "" : `업력 ${i.minYears}년 이상`].filter(Boolean).join(" · "), a = Wc(t.years, i.minYears, i.withinYears === null ? null : i.withinYears - 1), s = a === "ok" && i.withinYears !== null && t.years && t.years.lo === t.years.hi && t.years.hi + 1 >= i.withinYears && t.yearsNextOn && t.yearsNextOn > n && !(e.applyStart && t.yearsNextOn <= e.applyStart) && (e.applyEnd ? t.yearsNextOn <= e.applyEnd : (zc(n, t.yearsNextOn) ?? 999) <= 180) ? ` · ${An(t.yearsNextOn, n)}부터 업력 ${i.withinYears}년 — 신청일로 업력을 보면 그 전에 신청` : "";
-		o("years", "업력", a, a === "unknown" && !t.years ? `${r} — 설립일을 적으면 확인돼요` : `${r} — ${Kc(t.years, "년")}${s}`);
+		let r = [i.withinYears === null ? "" : `창업 ${i.withinYears}년 이내`, i.minYears === null ? "" : `업력 ${i.minYears}년 이상`].filter(Boolean).join(" · "), a = Kc(t.years, i.minYears, i.withinYears === null ? null : i.withinYears - 1), s = a === "ok" && i.withinYears !== null && t.years && t.years.lo === t.years.hi && t.years.hi + 1 >= i.withinYears && t.yearsNextOn && t.yearsNextOn > n && !(e.applyStart && t.yearsNextOn <= e.applyStart) && (e.applyEnd ? t.yearsNextOn <= e.applyEnd : (Vc(n, t.yearsNextOn) ?? 999) <= 180) ? ` · ${Mn(t.yearsNextOn, n)}부터 업력 ${i.withinYears}년 — 신청일로 업력을 보면 그 전에 신청` : "";
+		o("years", "업력", a, a === "unknown" && !t.years ? `${r} — 설립일을 적으면 확인돼요` : `${r} — ${Jc(t.years, "년")}${s}`);
 	}
 	if (i.industries.length || i.excludeIndustries.length) {
 		let e = i.industries.length ? `${i.industries.join(" · ")} 업종` : `${i.excludeIndustries.join(" · ")} 제외`;
-		t.industry.trim() ? i.excludeIndustries.length && Qc(t.industry, i.excludeIndustries) ? o("industry", "업종", "no", `${i.excludeIndustries.join(" · ")} 업종은 안 됨 (이 업체: ${t.industry.slice(0, 20)})`) : i.industries.length && !Qc(t.industry, i.industries) ? o("industry", "업종", Zc(t.industry).length ? "no" : "unknown", Zc(t.industry).length ? `${e}만 (이 업체: ${t.industry.slice(0, 20)})` : `${e} — 이 업체(${t.industry.slice(0, 20)})가 해당하는지 확인`) : o("industry", "업종", "ok", `${e} — ${t.industry.slice(0, 20)}`) : o("industry", "업종", "unknown", `${e} — 업종을 적으면 확인돼요`);
+		t.industry.trim() ? i.excludeIndustries.length && el(t.industry, i.excludeIndustries) ? o("industry", "업종", "no", `${i.excludeIndustries.join(" · ")} 업종은 안 됨 (이 업체: ${t.industry.slice(0, 20)})`) : i.industries.length && !el(t.industry, i.industries) ? o("industry", "업종", $c(t.industry).length ? "no" : "unknown", $c(t.industry).length ? `${e}만 (이 업체: ${t.industry.slice(0, 20)})` : `${e} — 이 업체(${t.industry.slice(0, 20)})가 해당하는지 확인`) : o("industry", "업종", "ok", `${e} — ${t.industry.slice(0, 20)}`) : o("industry", "업종", "unknown", `${e} — 업종을 적으면 확인돼요`);
 	}
 	if (i.minEmployees !== null || i.maxEmployees !== null) {
 		let e = [i.minEmployees === null ? "" : `${i.minEmployees}명 이상`, i.maxEmployees === null ? "" : `${i.maxEmployees}명 이하`].filter(Boolean).join(" · ");
-		o("employees", "직원 수", Wc(t.employees, i.minEmployees, i.maxEmployees), t.employees ? `${e} — ${Kc(t.employees, "명")}` : `${e} — 직원 수를 적으면 확인돼요`);
+		o("employees", "직원 수", Kc(t.employees, i.minEmployees, i.maxEmployees), t.employees ? `${e} — ${Jc(t.employees, "명")}` : `${e} — 직원 수를 적으면 확인돼요`);
 	}
 	if (i.minRevenueM !== null || i.maxRevenueM !== null) {
-		let e = [i.minRevenueM === null ? "" : `매출 ${Gc(i.minRevenueM)} 이상`, i.maxRevenueM === null ? "" : `매출 ${Gc(i.maxRevenueM)} 이하`].filter(Boolean).join(" · ");
-		o("revenue", "매출", Wc(t.revenueM, i.minRevenueM, i.maxRevenueM), t.revenueM ? `${e} — ${Kc(t.revenueM, "won")}` : `${e} — 매출을 적으면 확인돼요`);
+		let e = [i.minRevenueM === null ? "" : `매출 ${qc(i.minRevenueM)} 이상`, i.maxRevenueM === null ? "" : `매출 ${qc(i.maxRevenueM)} 이하`].filter(Boolean).join(" · ");
+		o("revenue", "매출", Kc(t.revenueM, i.minRevenueM, i.maxRevenueM), t.revenueM ? `${e} — ${Jc(t.revenueM, "won")}` : `${e} — 매출을 적으면 확인돼요`);
 	}
 	if (i.sizes.length) {
-		let e = i.sizes.map((e) => Tc[e]).join(" · ");
+		let e = i.sizes.map((e) => Dc[e]).join(" · ");
 		if (i.sizes.includes("small") || i.sizes.includes("mid")) {
 			let n = i.sizes.includes("small") ? t.revenueM && t.revenueM.lo > 15e4 ? "unknown" : "ok" : "unknown";
 			o("size", "규모", n, n === "ok" ? `${e} — 중소기업` : `${e} — 규모 확인 필요`);
 		} else {
-			let n = $c(t.industry);
-			o("size", "규모", t.employees ? t.employees.hi <= n ? "ok" : t.employees.lo > n ? "no" : "unknown" : "unknown", `${e}(상시 ${n + 1}명 미만) — ${t.employees ? Kc(t.employees, "명") : "직원 수를 적으면 확인돼요"}`);
+			let n = tl(t.industry);
+			o("size", "규모", t.employees ? t.employees.hi <= n ? "ok" : t.employees.lo > n ? "no" : "unknown" : "unknown", `${e}(상시 ${n + 1}명 미만) — ${t.employees ? Jc(t.employees, "명") : "직원 수를 적으면 확인돼요"}`);
 		}
 	}
-	if (i.youthCeo && o("ceoAge", "대표 나이", Wc(t.ceoAge, null, 39), t.ceoAge ? `대표 만 39세 이하 — ${Kc(t.ceoAge, "세")}` : "대표 만 39세 이하 — 대표 생년월일을 적으면 확인돼요"), i.womenCeo) {
+	if (i.youthCeo && o("ceoAge", "대표 나이", Kc(t.ceoAge, null, 39), t.ceoAge ? `대표 만 39세 이하 — ${Jc(t.ceoAge, "세")}` : "대표 만 39세 이하 — 대표 생년월일을 적으면 확인돼요"), i.womenCeo) {
 		let e = t.female === null ? "unknown" : t.female ? "ok" : "no";
 		o("women", "여성 대표", e, e === "unknown" ? "여성 대표(여성기업) — 대표 성별을 적으면 확인돼요" : e === "ok" ? "여성 대표 — 맞음" : "여성 대표 업체만");
 	}
 	if (i.certs.length) {
-		let e = i.certs.map((e) => wc[e]).join(" · "), n = i.certs.filter((e) => t.certs.includes(e)), r = n.length ? "ok" : t.certsKnown ? "no" : "unknown";
-		o("certs", "인증", r, r === "ok" ? `${e} 중 하나 — ${n.map((e) => wc[e]).join(" · ")} 있음` : r === "no" ? `${e} 중 하나가 있어야 해요` : `${e} 중 하나 — 인증을 적으면 확인돼요`);
+		let e = i.certs.map((e) => Ec[e]).join(" · "), n = i.certs.filter((e) => t.certs.includes(e)), r = n.length ? "ok" : t.certsKnown ? "no" : "unknown";
+		o("certs", "인증", r, r === "ok" ? `${e} 중 하나 — ${n.map((e) => Ec[e]).join(" · ")} 있음` : r === "no" ? `${e} 중 하나가 있어야 해요` : `${e} 중 하나 — 인증을 적으면 확인돼요`);
 	}
 	i.preStartupOnly && o("preStartup", "대상", "no", "예비창업자(아직 사업자가 없는 분) 대상 공고");
-	let s = a.some((e) => e.state === "ok" && qc.has(e.key) && !(e.key === "region" && i.regions.length === 0 && i.cities.length === 0)) || i.sizes.includes("micro") && a.some((e) => e.key === "size" && e.state === "ok"), c = [
+	let s = a.some((e) => e.state === "ok" && Yc.has(e.key) && !(e.key === "region" && i.regions.length === 0 && i.cities.length === 0)) || i.sizes.includes("micro") && a.some((e) => e.key === "size" && e.state === "ok"), c = [
 		t.sido ? "" : "지역(주소)",
 		t.years ? "" : "업력(설립일)",
 		t.industry.trim() ? "" : "업종"
@@ -9162,21 +9168,21 @@ function el(e, t, n, r) {
 		verdict: l ? "no" : u > 0 ? "check" : s ? "fit" : "general",
 		reasons: a,
 		unknownCount: u,
-		deadline: r ?? Hc(e, n)
+		deadline: r ?? Wc(e, n)
 	};
 }
-function tl(e, t, n, r = {}) {
-	return e.map((e) => el(e, t, n)).filter((e) => e.deadline.state !== "closed" && (r.includeUpcoming || e.deadline.state !== "upcoming") && (r.includeNo || e.verdict !== "no")).sort((e, t) => nl(e.verdict) - nl(t.verdict) || Uc(e.deadline) - Uc(t.deadline) || e.notice.title.localeCompare(t.notice.title));
+function rl(e, t, n, r = {}) {
+	return e.map((e) => nl(e, t, n)).filter((e) => e.deadline.state !== "closed" && (r.includeUpcoming || e.deadline.state !== "upcoming") && (r.includeNo || e.verdict !== "no")).sort((e, t) => il(e.verdict) - il(t.verdict) || Gc(e.deadline) - Gc(t.deadline) || e.notice.title.localeCompare(t.notice.title));
 }
-function nl(e) {
+function il(e) {
 	return e === "fit" ? 0 : e === "check" ? 1 : e === "general" ? 2 : 3;
 }
-function rl(e) {
+function al(e) {
 	return [e.regions.join(" · "), e.cities.join(" · ")].filter(Boolean).join(" ");
 }
 //#endregion
 //#region src/services/clientOpsProfile.ts
-function il(e) {
+function ol(e) {
 	let t = e.trim(), n = /^(\d{4})[-./](\d{1,2})[-./](\d{1,2})$/.exec(t);
 	if (n ||= /^(\d{4})(\d{2})(\d{2})$/.exec(t), !n) return null;
 	let [r, i, a] = [
@@ -9190,14 +9196,14 @@ function il(e) {
 		a
 	];
 }
-function al(e, t = o()) {
-	let n = il(e), r = il(t);
+function sl(e, t = o()) {
+	let n = ol(e), r = ol(t);
 	if (!n || !r) return null;
 	let i = r[0] - n[0];
 	return (r[1] < n[1] || r[1] === n[1] && r[2] < n[2]) && --i, i >= 0 && i < 150 ? i : null;
 }
-function ol(e, t = o()) {
-	let n = il(e), r = il(t);
+function cl(e, t = o()) {
+	let n = ol(e), r = ol(t);
 	if (!n || !r) return null;
 	let i = r[0] - n[0];
 	return (r[1] < n[1] || r[1] === n[1] && r[2] < n[2]) && --i, i < 0 || i > 200 ? null : {
@@ -9207,15 +9213,15 @@ function ol(e, t = o()) {
 }
 //#endregion
 //#region src/services/grants/grantText.ts
-var sl = /(20\d{2})\s*[.\-/년]\s*(\d{1,2})\s*[.\-/월]\s*(\d{1,2})\s*일?|(20\d{2})(\d{2})(\d{2})/g;
-function cl(e, t, n) {
+var ll = /(20\d{2})\s*[.\-/년]\s*(\d{1,2})\s*[.\-/월]\s*(\d{1,2})\s*일?|(20\d{2})(\d{2})(\d{2})/g;
+function ul(e, t, n) {
 	let r = Number(t), i = Number(n);
 	return r < 1 || r > 12 || i < 1 || i > 31 || new Date(Date.UTC(Number(e), r - 1, i)).getUTCMonth() !== r - 1 ? "" : `${e}-${String(r).padStart(2, "0")}-${String(i).padStart(2, "0")}`;
 }
-function ll(e) {
+function dl(e) {
 	let t = [];
-	for (let n of e.matchAll(sl)) {
-		let e = n[1] ? cl(n[1], n[2], n[3]) : cl(n[4], n[5], n[6]);
+	for (let n of e.matchAll(ll)) {
+		let e = n[1] ? ul(n[1], n[2], n[3]) : ul(n[4], n[5], n[6]);
 		e && t.push({
 			date: e,
 			at: n.index ?? 0,
@@ -9224,7 +9230,7 @@ function ll(e) {
 	}
 	return t;
 }
-function ul(e, t) {
+function fl(e, t) {
 	let n = e.slice(t, t + 24), r = /^\s*\.?\s*(?:\([^)]{0,4}\)\s*)?(\d{1,2})\s*:\s*(\d{2})/.exec(n);
 	if (r && Number(r[1]) <= 24 && Number(r[2]) < 60) return `${r[1].padStart(2, "0")}:${r[2]}`;
 	let i = /^\s*\.?\s*(?:\([^)]{0,4}\)\s*)?(오전|오후)?\s*(\d{1,2})\s*시(?:\s*(\d{1,2})\s*분)?/.exec(n);
@@ -9234,9 +9240,9 @@ function ul(e, t) {
 	}
 	return "";
 }
-function dl(e) {
-	let t = e.replace(/\s+/g, " "), n = ll(t), r = n.map((e) => e.date), i = /선착순|소진\s*시|예산\s*소진|조기\s*마감|모집\s*(?:완료|마감|규모\s*충족)/.test(t), a = /상시|수시\s*(접수|모집)|연중/.test(t), o = (e) => {
-		let r = n[e] ? ul(t, n[e].end) : "";
+function pl(e) {
+	let t = e.replace(/\s+/g, " "), n = dl(t), r = n.map((e) => e.date), i = /선착순|소진\s*시|예산\s*소진|조기\s*마감|모집\s*(?:완료|마감|규모\s*충족)/.test(t), a = /상시|수시\s*(접수|모집)|연중/.test(t), o = (e) => {
+		let r = n[e] ? fl(t, n[e].end) : "";
 		return r ? { applyEndTime: r } : {};
 	};
 	if (r.length >= 2) return {
@@ -9248,9 +9254,9 @@ function dl(e) {
 	if (r.length === 1) {
 		let e = /^\s*\.?\s*(?:\([^)]{0,4}\)\s*)?(?:\d{1,2}\s*:\s*\d{2}\s*)?[~∼]\s*(\d{1,2})\s*[.\-/월]\s*(\d{1,2})(?!\d)\s*일?\.?/.exec(t.slice(n[0].end, n[0].end + 40));
 		if (e) {
-			let a = Number(r[0].slice(0, 4)), o = cl(String(Number(e[1]) < Number(r[0].slice(5, 7)) ? a + 1 : a), e[1], e[2]);
+			let a = Number(r[0].slice(0, 4)), o = ul(String(Number(e[1]) < Number(r[0].slice(5, 7)) ? a + 1 : a), e[1], e[2]);
 			if (o && o >= r[0]) {
-				let a = ul(t, n[0].end + e.index + e[0].length);
+				let a = fl(t, n[0].end + e.index + e[0].length);
 				return {
 					applyStart: r[0],
 					applyEnd: o,
@@ -9277,7 +9283,7 @@ function dl(e) {
 		deadlineKind: i ? "first_come" : a ? "always" : "date"
 	};
 }
-var fl = [
+var ml = [
 	["export", /수출|해외\s*(진출|마케팅|판로)|글로벌|무역/],
 	["hr", /인력|채용|고용|일자리|인건비|재취업|일\s*·?\s*생활\s*균형|근로/],
 	["rnd", /R&D|기술\s*개발|연구\s*개발|기술혁신|실증|시제품|개발\s*지원|AI|인공지능|스마트공장|디지털/i],
@@ -9285,12 +9291,12 @@ var fl = [
 	["startup", /창업|스타트업|예비\s*창업|초기\s*기업/],
 	["money", /융자|대출|보증|정책\s*자금|자금\s*지원|지원금|보조금|바우처|포상|이차\s*보전|경영\s*안정/]
 ];
-function pl(e, t = "") {
-	for (let [t, n] of fl) if (n.test(e)) return t;
-	for (let [e, n] of fl) if (n.test(t)) return e;
+function hl(e, t = "") {
+	for (let [t, n] of ml) if (n.test(e)) return t;
+	for (let [e, n] of ml) if (n.test(t)) return e;
 	return "etc";
 }
-var ml = [
+var gl = [
 	["제조", /제조/],
 	["정보통신", /정보통신|ICT|소프트웨어|SW\b/i],
 	["지식서비스", /지식\s*서비스/],
@@ -9301,9 +9307,9 @@ var ml = [
 	["관광", /관광/],
 	["콘텐츠", /콘텐츠|문화산업/]
 ];
-function hl(e, t = e, n = "") {
+function _l(e, t = e, n = "") {
 	let r = {
-		...Ec,
+		...Oc,
 		regions: [],
 		cities: [],
 		industries: [],
@@ -9314,11 +9320,11 @@ function hl(e, t = e, n = "") {
 	c && (r.withinYears = Number(c[1]));
 	let l = /업력\s*(\d{1,2})\s*년\s*이상/.exec(o);
 	l && (r.minYears = Number(l[1])), /(?:만\s*)?39\s*세\s*이하|청년\s*(?:창업|기업|대표|사업자)/.test(o) && (r.youthCeo = !0), /여성\s*(?:기업|대표|창업|CEO)/i.test(i) && (r.womenCeo = !0);
-	let u = Ic(i).filter((e) => e !== "women" || !r.womenCeo);
+	let u = Rc(i).filter((e) => e !== "women" || !r.womenCeo);
 	/(?:보유|인증|확인)\s*(?:기업|업체)|(?:벤처|이노비즈|메인비즈)\s*(?:기업|인증)/.test(i) && (r.certs = u);
 	let d = [];
 	/소상공인/.test(i) && d.push("micro"), /중소\s*기업|중소\s*·\s*중견|중소·중견/.test(i) && d.push("small"), /중견/.test(i) && d.push("mid"), r.sizes = d;
-	for (let [e, t] of ml) {
+	for (let [e, t] of gl) {
 		let n = !1, a = !1;
 		for (let e of i.matchAll(new RegExp(t.source, t.flags.includes("g") ? t.flags : `${t.flags}g`))) {
 			let t = e.index ?? 0, r = i.slice(t + e[0].length, t + e[0].length + 12), o = i.slice(Math.max(0, t - 14), t);
@@ -9337,31 +9343,31 @@ function hl(e, t = e, n = "") {
 	}
 	/예비\s*창업/.test(i) && !/(기업|업체|개인사업자|법인사업자|소상공인|법인|창업\s*\d)/.test(i.replace(/예비\s*창업자?/g, "")) && (r.preStartupOnly = !0);
 	let h = /^\s*\[([^\]]{2,10})\]/.exec(n);
-	if (h) for (let e of h[1].split(/[ㆍ·,/\s]+/)) for (let t of Mc(e)) r.regions.includes(t) || r.regions.push(t);
+	if (h) for (let e of h[1].split(/[ㆍ·,/\s]+/)) for (let t of Pc(e)) r.regions.includes(t) || r.regions.push(t);
 	for (let e of s.matchAll(/([가-힣]{1,6}(?:특별자치시|특별자치도|광역시|특별시|도)?)\s*([가-힣]{1,5}[시군구])?\s*(?:내\s*)?(?:소재|관내|에\s*본사|주된\s*사무소)/g)) {
-		let t = Mc(e[1]);
+		let t = Pc(e[1]);
 		for (let e of t) r.regions.includes(e) || r.regions.push(e);
 		let n = e[2] ?? (t.length === 0 ? e[1] : "");
-		n && Nc(n) && !r.cities.includes(n) && r.cities.push(n);
+		n && Fc(n) && !r.cities.includes(n) && r.cities.push(n);
 	}
 	return r;
 }
-function gl(e, t) {
+function vl(e, t) {
 	if (e.regions.length) return e;
-	let n = t.trim().split(/\s+/), r = n.length ? Mc(n[0]) : [];
+	let n = t.trim().split(/\s+/), r = n.length ? Pc(n[0]) : [];
 	if (r.length === 0) return e;
 	if (e.cities.length) return {
 		...e,
 		regions: r
 	};
-	let i = n[1] && Nc(n[1]) ? n[1] : "";
+	let i = n[1] && Fc(n[1]) ? n[1] : "";
 	return {
 		...e,
 		regions: r,
 		cities: i ? [i] : []
 	};
 }
-var _l = {
+var yl = {
 	금융: "money",
 	기술: "rnd",
 	인력: "hr",
@@ -9370,12 +9376,12 @@ var _l = {
 	창업: "startup",
 	경영: "etc",
 	기타: "etc"
-}, vl = (e) => e.replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
-function yl(e) {
+}, bl = (e) => e.replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
+function xl(e) {
 	let t = /^(\d{4})-?(\d{2})-?(\d{2})/.exec(e.trim());
 	return t && Number(t[2]) >= 1 && Number(t[2]) <= 12 && Number(t[3]) >= 1 && Number(t[3]) <= 31 ? `${t[1]}-${t[2]}-${t[3]}` : "";
 }
-function bl(e) {
+function Sl(e) {
 	let t;
 	try {
 		t = JSON.parse(e);
@@ -9387,30 +9393,30 @@ function bl(e) {
 	}
 	let n = t, r = Array.isArray(t) ? t : Array.isArray(n?.jsonArray) ? n.jsonArray : Array.isArray(n?.response?.items) ? n.response.items : [], i = [], a = 0;
 	for (let e of r) {
-		let t = (t) => typeof e?.[t] == "string" ? vl(e[t]) : "", n = t("pblancNm");
+		let t = (t) => typeof e?.[t] == "string" ? bl(e[t]) : "", n = t("pblancNm");
 		if (!n) {
 			a += 1;
 			continue;
 		}
-		let r = t("trgetNm"), o = t("bsnsSumryCn").slice(0, 1200), s = t("hashtags"), c = hl(`${r}`, `${o}`, n), l = s.split(/[,#\s]+/).filter(Boolean), u = [...new Set(l.flatMap((e) => kc.includes(e) ? [e] : Mc(e)))];
+		let r = t("trgetNm"), o = t("bsnsSumryCn").slice(0, 1200), s = t("hashtags"), c = _l(`${r}`, `${o}`, n), l = s.split(/[,#\s]+/).filter(Boolean), u = [...new Set(l.flatMap((e) => jc.includes(e) ? [e] : Pc(e)))];
 		if (u.length > 0 && u.length <= 3) for (let e of u) c.regions.includes(e) || c.regions.push(e);
 		let d = `${n} ${r} ${o}`;
-		if (u.length <= 3) for (let e of l) e.length >= 3 && Nc(e) && d.includes(e) && !c.cities.includes(e) && c.cities.push(e);
+		if (u.length <= 3) for (let e of l) e.length >= 3 && Fc(e) && d.includes(e) && !c.cities.includes(e) && c.cities.push(e);
 		let f = /^\s*\[[^\]]{1,12}\]\s*([가-힣]{2,4}[시군구])\s/.exec(n);
-		f && Nc(f[1]) && !c.cities.includes(f[1]) && c.cities.push(f[1]);
-		for (let e of l) for (let [t, n] of ml) n.test(e) && !c.industries.includes(t) && !c.excludeIndustries.includes(t) && c.industries.push(t);
+		f && Fc(f[1]) && !c.cities.includes(f[1]) && c.cities.push(f[1]);
+		for (let e of l) for (let [t, n] of gl) n.test(e) && !c.industries.includes(t) && !c.excludeIndustries.includes(t) && c.industries.push(t);
 		if (c.withinYears === null) {
 			let e = /(?:창업|업력)\s*(\d{1,2})\s*년\s*(?:이하|이내|미만)/.exec(s);
 			e && (c.withinYears = Number(e[1]));
 		}
-		c = gl(c, t("jrsdInsttNm"));
+		c = vl(c, t("jrsdInsttNm"));
 		let p = t("pblancUrl"), m = /^https?:\/\//.test(p) ? p : p.startsWith("/") ? `https://www.bizinfo.go.kr${p}` : "", h = t("pldirSportRealmLclasCodeNm");
 		i.push({
 			title: n.slice(0, 200),
 			agency: t("jrsdInsttNm").slice(0, 80),
 			operator: t("excInsttNm").slice(0, 80),
-			category: pl(n, "") === "etc" ? _l[h] ?? pl(n, `${r} ${o}`) : pl(n, ""),
-			...dl(t("reqstBeginEndDe")),
+			category: hl(n, "") === "etc" ? yl[h] ?? hl(n, `${r} ${o}`) : hl(n, ""),
+			...pl(t("reqstBeginEndDe")),
 			amountText: "",
 			target: r.slice(0, 600),
 			summary: o,
@@ -9418,7 +9424,7 @@ function bl(e) {
 			rules: c,
 			source: "bizinfo",
 			...t("pblancId") ? { externalId: t("pblancId").slice(0, 40) } : {},
-			...yl(t("creatPnttm")) ? { postedAt: yl(t("creatPnttm")) } : {}
+			...xl(t("creatPnttm")) ? { postedAt: xl(t("creatPnttm")) } : {}
 		});
 	}
 	return {
@@ -9426,18 +9432,18 @@ function bl(e) {
 		skipped: a
 	};
 }
-function xl(e) {
+function Cl(e) {
 	if (!e) return null;
 	let t = /^(\d{1,9})-(\d{0,12})$/.exec(e);
 	if (!t) return null;
-	let n = Number(t[1]), r = t[2] === "" ? Dc : Number(t[2]);
+	let n = Number(t[1]), r = t[2] === "" ? kc : Number(t[2]);
 	return r >= n ? {
 		lo: n,
 		hi: r
 	} : null;
 }
-function Sl(e) {
-	let t = new URLSearchParams(e.startsWith("?") ? e.slice(1) : e), n = kc.includes(t.get("r") ?? "") ? t.get("r") : "", r = (t.get("k") ?? "").split(".").filter((e) => [
+function wl(e) {
+	let t = new URLSearchParams(e.startsWith("?") ? e.slice(1) : e), n = jc.includes(t.get("r") ?? "") ? t.get("r") : "", r = (t.get("k") ?? "").split(".").filter((e) => [
 		"venture",
 		"innobiz",
 		"mainbiz",
@@ -9449,91 +9455,91 @@ function Sl(e) {
 		sido: n,
 		city: n ? (t.get("c") ?? "").slice(0, 10) : "",
 		industry: (t.get("i") ?? "").slice(0, 30),
-		years: xl(t.get("y")),
-		employees: xl(t.get("e")),
-		revenueM: xl(t.get("m")),
-		ceoAge: xl(t.get("a")),
+		years: Cl(t.get("y")),
+		employees: Cl(t.get("e")),
+		revenueM: Cl(t.get("m")),
+		ceoAge: Cl(t.get("a")),
 		female: t.get("f") === "1" || t.get("f") !== "0" && null,
 		certs: r,
 		certsKnown: t.has("k")
 	};
 }
-[...Object.keys(Cc).map((e) => ({
+[...Object.keys(Tc).map((e) => ({
 	key: e,
-	label: Cc[e]
+	label: Tc[e]
 }))];
 //#endregion
 //#region src/services/grants/grantProfile.ts
-function Cl(e, t) {
+function Tl(e, t) {
 	let n = N(e, "researchLab").trim(), r = n && !/^(없음|아니오|아니요|미보유|해당\s*없음|-)$/.test(n) ? /전담/.test(n) ? "연구개발전담" : "연구소" : "", i = [N(e, "certifications"), r].join(" "), a = [], o = /* @__PURE__ */ new Set();
 	for (let [n, r] of P(e)) {
 		if (!n.startsWith("cf:") || !String(r).trim()) continue;
-		let e = n.slice(3), i = Ic(e);
+		let e = n.slice(3), i = Rc(e);
 		if (!i.length) continue;
 		let s = /(\d{4}-\d{2}-\d{2})\s*까지/.exec(String(r))?.[1];
 		s && s < t ? i.forEach((e) => o.add(e)) : a.push(e);
 	}
-	let s = new Set(Ic(a.join(" ")));
+	let s = new Set(Rc(a.join(" ")));
 	return {
-		certs: [.../* @__PURE__ */ new Set([...Ic(i), ...s])].filter((e) => !o.has(e) || s.has(e)),
+		certs: [.../* @__PURE__ */ new Set([...Rc(i), ...s])].filter((e) => !o.has(e) || s.has(e)),
 		known: i.trim() !== "" || a.length > 0 || o.size > 0,
 		expired: [...o].filter((e) => !s.has(e))
 	};
 }
-function wl(e) {
+function El(e) {
 	let t = /(\d[\d,]*)/.exec(e ?? "");
 	if (!t) return null;
 	let n = Number(t[1].replace(/,/g, ""));
 	return Number.isFinite(n) ? n : null;
 }
-function Tl(e, t, n) {
+function Dl(e, t, n) {
 	let r = /^(\d{4})\D?(\d{1,2})\D?(\d{1,2})/.exec((e ?? "").trim());
 	if (!r) return {};
 	let i = (e) => e.toISOString().slice(0, 10), a = new Date(Date.UTC(Number(r[1]) + n + 1, Number(r[2]) - 1, Number(r[3])));
 	for (let r = -2; r <= 2; r++) {
 		let o = new Date(a.getTime() + r * 864e5), s = /* @__PURE__ */ new Date(o.getTime() - 864e5);
-		if (ol(e, i(o))?.fullYears === n + 1 && ol(e, i(s))?.fullYears === n) return i(o) > t ? { yearsNextOn: i(o) } : {};
+		if (cl(e, i(o))?.fullYears === n + 1 && cl(e, i(s))?.fullYears === n) return i(o) > t ? { yearsNextOn: i(o) } : {};
 	}
 	return {};
 }
-function El(e, t) {
-	let { sido: n, city: r, sidoAlt: i } = Pc(e.businessAddress ?? ""), a = [
+function Ol(e, t) {
+	let { sido: n, city: r, sidoAlt: i } = Ic(e.businessAddress ?? ""), a = [
 		e.industry,
 		e.businessCategory,
 		e.businessItem
-	].map((e) => (e ?? "").trim()).filter(Boolean).join(" · "), o = e.establishedAt ? ol(e.establishedAt, t) : null, s = wl(e.employeeCount ?? ""), c = Ft(N(e, "revenue")), l = c === null ? typeof e.sales?.revenueM == "number" ? e.sales.revenueM : null : Math.round(c / 1e6), u = e.representativeBirth ? al(e.representativeBirth, t) : typeof e.sales?.ceoAge == "number" ? e.sales.ceoAge : null, d = Cl(e, t), f = {
+	].map((e) => (e ?? "").trim()).filter(Boolean).join(" · "), o = e.establishedAt ? cl(e.establishedAt, t) : null, s = El(e.employeeCount ?? ""), c = Lt(N(e, "revenue")), l = c === null ? typeof e.sales?.revenueM == "number" ? e.sales.revenueM : null : Math.round(c / 1e6), u = e.representativeBirth ? sl(e.representativeBirth, t) : typeof e.sales?.ceoAge == "number" ? e.sales.ceoAge : null, d = Tl(e, t), f = {
 		name: e.companyName,
 		sido: n,
 		...i ? { sidoAlt: i } : {},
 		city: r,
 		industry: a,
-		years: o ? Oc(o.fullYears) : null,
-		...o ? Tl(e.establishedAt, t, o.fullYears) : {},
-		employees: s === null ? null : Oc(s),
-		revenueM: l !== null && l >= 0 ? Oc(l) : null,
-		ceoAge: u === null ? null : Oc(u),
+		years: o ? Ac(o.fullYears) : null,
+		...o ? Dl(e.establishedAt, t, o.fullYears) : {},
+		employees: s === null ? null : Ac(s),
+		revenueM: l !== null && l >= 0 ? Ac(l) : null,
+		ceoAge: u === null ? null : Ac(u),
 		female: e.representativeGender === "female" || e.representativeGender !== "male" && null,
 		certs: d.certs,
 		certsKnown: d.known
 	}, p = e.sales?.grantQuery;
 	if (p) {
-		let e = Sl(p);
+		let e = wl(p);
 		!f.sido && e.sido && (f.sido = e.sido, f.city = e.city), f.industry ||= e.industry, f.years ??= e.years, f.employees ??= e.employees, f.revenueM ??= e.revenueM, f.ceoAge ??= e.ceoAge, f.female ??= e.female, !f.certsKnown && e.certsKnown && (f.certs = e.certs, f.certsKnown = !0);
 	}
 	return f;
 }
-function Dl(e) {
+function kl(e) {
 	let t = [];
 	return e.sido || t.push("회사 주소"), e.industry || t.push("업종"), e.years || t.push("설립일"), e.employees || t.push("직원 수"), e.revenueM || t.push("매출"), t;
 }
 //#endregion
 //#region src/certification/ui/certNav.ts
-function Ol(e, t) {
+function Al(e, t) {
 	return `/tools/cert-os/${e}${t ? `?client=${t}` : ""}`;
 }
 //#endregion
 //#region src/services/grants/grantWhatIf.ts
-var kl = {
+var jl = {
 	venture: {
 		label: "벤처기업 확인을 받으면",
 		renew: "벤처기업 확인을 다시 받으면",
@@ -9564,8 +9570,8 @@ var kl = {
 		short: "여성기업",
 		section: null
 	}
-}, Al = /* @__PURE__ */ new Set(["certs", "employees"]);
-function jl(e, t, n, r = {}) {
+}, Ml = /* @__PURE__ */ new Set(["certs", "employees"]);
+function Nl(e, t, n, r = {}) {
 	let i = /* @__PURE__ */ new Map(), a = r.clientId ?? null, o = new Set(r.expired ?? []), s = (e, t, n) => {
 		let r = i.get(e) ?? {
 			...t,
@@ -9575,37 +9581,37 @@ function jl(e, t, n, r = {}) {
 		r.gained.some((e) => e.notice.id === n.notice.id) || (r.gained.push(n), n.verdict === "fit" && (r.fit += 1)), i.set(e, r);
 	};
 	for (let r of e) {
-		let e = Hc(r, n);
+		let e = Wc(r, n);
 		if (e.state === "closed" || e.state === "upcoming") continue;
-		let i = el(r, t, n, e);
+		let i = nl(r, t, n, e);
 		if (i.verdict !== "no") continue;
 		let c = i.reasons.filter((e) => e.state === "no");
-		if (!(c.length !== 1 || !Al.has(c[0].key))) if (c[0].key === "certs") for (let i of r.rules.certs) {
+		if (!(c.length !== 1 || !Ml.has(c[0].key))) if (c[0].key === "certs") for (let i of r.rules.certs) {
 			if (t.certs.includes(i) || i === "women" && t.female === !1) continue;
-			let c = el(r, {
+			let c = nl(r, {
 				...t,
 				certs: [...t.certs, i],
 				certsKnown: !0
 			}, n, e);
 			if (c.verdict === "no") continue;
-			let l = kl[i], u = o.has(i);
+			let l = jl[i], u = o.has(i);
 			s(`cert:${i}`, {
 				key: `cert:${i}`,
 				label: u ? l.renew : l.label,
 				short: l.short,
 				renew: u,
 				next: l.section ? {
-					label: `기업인증 › ${wc[i]}에서 준비`,
-					href: Ol(l.section, a)
+					label: `기업인증 › ${Ec[i]}에서 준비`,
+					href: Al(l.section, a)
 				} : null
 			}, c);
 		}
 		else {
 			let i = r.rules.minEmployees;
 			if (i === null || !t.employees || t.employees.hi >= i) continue;
-			let o = el(r, {
+			let o = nl(r, {
 				...t,
-				employees: Oc(i)
+				employees: Ac(i)
 			}, n, e);
 			if (o.verdict === "no") continue;
 			let c = i - t.employees.hi;
@@ -9622,47 +9628,47 @@ function jl(e, t, n, r = {}) {
 		}
 	}
 	let c = [...i.values()];
-	for (let e of c) e.gained.sort((e, t) => nl(e.verdict) - nl(t.verdict) || Uc(e.deadline) - Uc(t.deadline) || e.notice.title.localeCompare(t.notice.title));
+	for (let e of c) e.gained.sort((e, t) => il(e.verdict) - il(t.verdict) || Gc(e.deadline) - Gc(t.deadline) || e.notice.title.localeCompare(t.notice.title));
 	return c.sort((e, t) => t.gained.length - e.gained.length || t.fit - e.fit || e.key.localeCompare(t.key));
 }
-function Ml(e, t = 3) {
+function Pl(e, t = 3) {
 	return e.slice(0, t).map((e) => `${e.short} +${e.gained.length}`).join(" · ");
 }
 //#endregion
 //#region src/tools/policyFunding/types.ts
-function Nl(e) {
+function Fl(e) {
 	return e >= 70 ? "높음" : e >= 50 ? "보통" : "낮음";
 }
-var Pl = {
+var Il = {
 	낮음: 0,
 	보통: 1,
 	높음: 2
 };
-function Fl(e, t) {
-	return Pl[e] <= Pl[t] ? e : t;
+function Ll(e, t) {
+	return Il[e] <= Il[t] ? e : t;
 }
-var Il = [
+var Rl = [
 	"1년 미만",
 	"1~3년",
 	"3~7년",
 	"7년 이상"
-], Ll = [
+], zl = [
 	"1억 미만",
 	"1~5억",
 	"5~10억",
 	"10~30억",
 	"30억 이상"
-], Rl = [
+], Bl = [
 	"0명",
 	"1~4명",
 	"5~9명",
 	"10명 이상"
-], zl = [
+], Vl = [
 	"우수",
 	"보통",
 	"낮음",
 	"알 수 없음"
-], Bl = {
+], Hl = {
 	meta: {
 		title: "기관별 판단 기준",
 		source: "김팀장 정책자금 전자책 PART 1 + 부록 승인 케이스 패턴",
@@ -10034,7 +10040,7 @@ var Il = [
 			note: "거절 원인이 기관·구조 문제일 수 있음"
 		}
 	]
-}, Vl = {
+}, Ul = {
 	meta: {
 		title: "정책자금 업종별 승인 케이스 데이터베이스",
 		source: "김팀장 정책자금 전자책 PART 1 보너스 자료 — 업종별 승인 케이스 DB (p.126~133, 미래경영지원센터)",
@@ -12027,7 +12033,7 @@ var Il = [
 			]
 		}
 	]
-}, Hl = {
+}, Wl = {
 	meta: {
 		title: "심사 체크포인트",
 		source: "김팀장 정책자금 전자책 PART 1 + 부록 승인 케이스 패턴",
@@ -12171,7 +12177,7 @@ var Il = [
 			coachAction: "field-review-playbook.json으로 실사 전 체크·예상 질문·방어 논리 준비."
 		}
 	]
-}, Ul = {
+}, Gl = {
 	meta: {
 		title: "신청 전 제한사항 · 5대 체크리스트 · 90일 사전관리",
 		source: "김팀장 정책자금 전자책 PART 1",
@@ -12275,7 +12281,7 @@ var Il = [
 			"대표자 신용관리(연체·고금리 채무 정리)"
 		]
 	}
-}, Wl = {
+}, Kl = {
 	meta: {
 		title: "탈락 원인 진단 · 담당자 대응법",
 		source: "김팀장 정책자금 전자책 PART 1 + 부록 승인 케이스 패턴",
@@ -12383,7 +12389,7 @@ var Il = [
 		],
 		note: "거절 원인이 대표 개인·구조 문제(임원 등재 등)면 보완이 아니라 기관 전환이 답일 수 있음."
 	}
-}, Gl = {
+}, ql = {
 	meta: {
 		title: "사업계획서 작성 로직 — 질문 세트",
 		source: "김팀장 정책자금 전자책 PART 1",
@@ -12595,7 +12601,7 @@ var Il = [
 			]
 		}
 	]
-}, Kl = {
+}, Jl = {
 	meta: {
 		title: "상담/클로징/서류요청/반박 멘트 스크립트",
 		source: "김팀장 정책자금 전자책 PART 1 + 부록 승인 케이스 패턴",
@@ -12711,7 +12717,7 @@ var Il = [
 			]
 		}
 	]
-}, ql = {
+}, Yl = {
 	meta: {
 		title: "업셀링 항목 카탈로그",
 		source: "김팀장 정책자금 전자책 PART 1 + 컨설팅 확장 로직",
@@ -12865,7 +12871,7 @@ var Il = [
 			cautions: ["장기 설계·세무 전문가 협업 필요"]
 		}
 	]
-}, Jl = {
+}, Xl = {
 	meta: {
 		title: "업셀링 판단 로직(트리거 규칙)",
 		source: "김팀장 정책자금 전자책 PART 1 + 컨설팅 확장 로직",
@@ -12942,7 +12948,7 @@ var Il = [
 			action: "재조달(더 좋은 조건) + 세액공제·절세 정산"
 		}]
 	}
-}, Yl = {
+}, Zl = {
 	meta: {
 		title: "계약/고객 보호 고지",
 		source: "김팀장 정책자금 전자책 PART 1 (컨설팅 범위·수수료·고객 보호)",
@@ -12993,7 +12999,7 @@ var Il = [
 		}
 	],
 	coachNote: "고객 보호와 투명한 고지가 신뢰의 핵심. 절대 '무조건 승인'을 약속하지 말 것."
-}, Xl = {
+}, Ql = {
 	meta: {
 		title: "실사/면담 준비 플레이북",
 		source: "김팀장 정책자금 전자책 PART 1 + 부록 승인 케이스 패턴",
@@ -13079,14 +13085,14 @@ var Il = [
 };
 //#endregion
 //#region src/tools/policyFunding/engine/caseMatcher.ts
-function Zl(e) {
+function $l(e) {
 	if (!e) return null;
 	let t = e.match(/(\d+(?:\.\d+)?)\s*년/);
 	if (t) return parseFloat(t[1]);
 	let n = e.match(/(\d+)\s*개월/);
 	return n ? parseInt(n[1], 10) / 12 : null;
 }
-function Ql(e) {
+function eu(e) {
 	return [
 		.5,
 		2,
@@ -13094,7 +13100,7 @@ function Ql(e) {
 		8
 	][e] ?? 2;
 }
-function $l(e) {
+function tu(e) {
 	if (!e) return null;
 	let t = /월\s*매출/.test(e), n = [...e.matchAll(/(\d+(?:\.\d+)?)\s*억/g)].map((e) => parseFloat(e[1]));
 	if (n.length) return n[n.length - 1];
@@ -13105,19 +13111,19 @@ function $l(e) {
 	}
 	return null;
 }
-function eu(e) {
+function nu(e) {
 	return e ? /900|우수/.test(e) ? 3 : /800|700|보통/.test(e) ? 2 : /600|낮|저신용|등급 하락/.test(e) ? 1 : /300|초저신용|바닥/.test(e) ? 0 : null : null;
 }
-function tu(e) {
+function ru(e) {
 	return e.veryLowCredit ? 0 : e.lowCredit ? 1 : e.highCredit ? 3 : e.input.credit === "보통" ? 2 : null;
 }
-function nu(e) {
+function iu(e) {
 	if (!e) return null;
 	if (/1인|0명|없/.test(e)) return 0;
 	let t = e.match(/(\d+)\s*명/);
 	return t ? parseInt(t[1], 10) : null;
 }
-function ru(e) {
+function au(e) {
 	return [
 		0,
 		2,
@@ -13125,10 +13131,10 @@ function ru(e) {
 		12
 	][e] ?? 2;
 }
-function iu(e, t, n, r) {
+function ou(e, t, n, r) {
 	return e === null || t === null ? r * .5 : r * Math.max(0, 1 - Math.abs(e - t) / n);
 }
-function au(e) {
+function su(e) {
 	return {
 		운전자금: "운전자금",
 		시설자금: "시설자금",
@@ -13137,18 +13143,18 @@ function au(e) {
 		긴급자금: "긴급자금"
 	}[e] ?? "운전자금";
 }
-function ou(e, t, n) {
+function cu(e, t, n) {
 	let r = 0;
 	e.industryCategory === t.industryCategory && (r += 24);
-	let i = au(t.input.purpose);
+	let i = su(t.input.purpose);
 	(e.fundingPurpose.includes(t.input.purpose) || e.searchTags.includes(i)) && (r += 14);
 	let a = new Set(e.searchTags), o = t.tags.filter((e) => e !== t.industryCategory && a.has(e)).length;
 	r += Math.min(10, o * 4);
 	let s = e.searchTags.join(" ") + " " + e.situation + " " + e.strategy + " " + e.keyPoint, c = 0;
 	for (let e of t.strengthKeywords) s.includes(e) && (c += 1);
-	return r += Math.min(12, c * 4), e.institutions.some((e) => e.includes(n) || n.includes(e)) && (r += 10), r += iu(Zl(e.businessAge), Ql(t.yearsIdx), 8, 8), r += iu($l(e.revenue), t.revenueEok, 15, 8), r += iu(eu(e.creditStatus), tu(t), 3, 6), /법인/.test(e.industry + e.title + s) === t.isCorp && (r += 4), r += iu(nu(e.employees), ru(t.employeesIdx), 10, 4), Math.round(Math.min(100, r));
+	return r += Math.min(12, c * 4), e.institutions.some((e) => e.includes(n) || n.includes(e)) && (r += 10), r += ou($l(e.businessAge), eu(t.yearsIdx), 8, 8), r += ou(tu(e.revenue), t.revenueEok, 15, 8), r += ou(nu(e.creditStatus), ru(t), 3, 6), /법인/.test(e.industry + e.title + s) === t.isCorp && (r += 4), r += ou(iu(e.employees), au(t.employeesIdx), 10, 4), Math.round(Math.min(100, r));
 }
-function su(e, t) {
+function lu(e, t) {
 	return {
 		title: e.title,
 		industry: e.industry,
@@ -13161,14 +13167,14 @@ function su(e, t) {
 		matchRate: t
 	};
 }
-function cu(e, t, n) {
+function uu(e, t, n) {
 	let r = t.cases.map((t) => ({
 		c: t,
-		rate: ou(t, e, n)
+		rate: cu(t, e, n)
 	}));
-	return r.sort((e, t) => t.rate - e.rate), r.slice(0, 5).map((e) => su(e.c, e.rate));
+	return r.sort((e, t) => t.rate - e.rate), r.slice(0, 5).map((e) => lu(e.c, e.rate));
 }
-var lu = {
+var du = {
 	meta: {
 		title: "기관별 후순위/제외 규칙",
 		source: "인콜 실무 기준 (연매출 체급 기반 기관 선택) + 김팀장 전자책 기관 전략",
@@ -13379,26 +13385,26 @@ var lu = {
 			note: "사행성으로 보는 기관이 있음 — 업종 코드 ★확인"
 		}]
 	}
-}, uu = lu;
-function du(e, t) {
+}, fu = du;
+function pu(e, t) {
 	return /국세|지방세/.test(e.condition) ? t.taxArrears === "있음" : /4대보험/.test(e.condition) ? t.insuranceArrears === "있음" : null;
 }
-function fu(e) {
-	return uu.hardBlockers.filter((t) => du(t, e) === !0);
+function mu(e) {
+	return fu.hardBlockers.filter((t) => pu(t, e) === !0);
 }
-function pu(e) {
+function hu(e) {
 	let t = String(e ?? "").replace(/\s+/g, "").toLowerCase();
 	if (!t) return {
 		kind: null,
 		label: null,
 		note: null
 	};
-	for (let e of uu.industryExclusions.hard) if (e.keywords.some((e) => t.includes(e.toLowerCase()))) return {
+	for (let e of fu.industryExclusions.hard) if (e.keywords.some((e) => t.includes(e.toLowerCase()))) return {
 		kind: "hard",
 		label: e.label,
 		note: `정책자금 제외 업종 가능성(${e.label}) — ★확인`
 	};
-	for (let e of uu.industryExclusions.partial) if (e.keywords.some((e) => t.includes(e.toLowerCase()))) return {
+	for (let e of fu.industryExclusions.partial) if (e.keywords.some((e) => t.includes(e.toLowerCase()))) return {
 		kind: "partial",
 		label: e.label,
 		note: e.note ?? `${e.label} — 업종 코드 ★확인`
@@ -13409,22 +13415,22 @@ function pu(e) {
 		note: null
 	};
 }
-var mu = /건설업|종합건설|전문건설|시공|토목|전기공사|설비공사|공사업|운수|운송|화물|택배|물류|광업|채굴|채석/;
-function hu(e) {
-	let t = String(e.input.industry ?? "").replace(/\s+/g, "");
-	return e.industryCategory === "제조" || e.hasManufacturing || mu.test(t) ? 10 : e.industryCategory === "건설/기타" ? null : 5;
-}
-function gu(e) {
-	let t = e.input.employees;
-	if (t === "0명" || t === "1~4명") return "yes";
-	let n = hu(e);
-	return t === "10명 이상" ? "no" : t === "5~9명" ? n === 10 ? "yes" : n === 5 ? "no" : "unsure" : "unsure";
-}
+var gu = /건설업|종합건설|전문건설|시공|토목|전기공사|설비공사|공사업|운수|운송|화물|택배|물류|광업|채굴|채석/;
 function _u(e) {
-	let t = hu(e), n = gu(e);
-	return n === "no" ? `직원 ${e.input.employees} — 소상공인 기준(${t ?? 5}인 미만) 초과로 소진공 대상 아님 (상시근로자 기준 ★확인)` : n === "unsure" ? "★ 소상공인 해당 여부 확인 필요 — 업종별 상시근로자 기준(5인·제조/건설/운수 10인 미만)" : "";
+	let t = String(e.input.industry ?? "").replace(/\s+/g, "");
+	return e.industryCategory === "제조" || e.hasManufacturing || gu.test(t) ? 10 : e.industryCategory === "건설/기타" ? null : 5;
 }
 function vu(e) {
+	let t = e.input.employees;
+	if (t === "0명" || t === "1~4명") return "yes";
+	let n = _u(e);
+	return t === "10명 이상" ? "no" : t === "5~9명" ? n === 10 ? "yes" : n === 5 ? "no" : "unsure" : "unsure";
+}
+function yu(e) {
+	let t = _u(e), n = vu(e);
+	return n === "no" ? `직원 ${e.input.employees} — 소상공인 기준(${t ?? 5}인 미만) 초과로 소진공 대상 아님 (상시근로자 기준 ★확인)` : n === "unsure" ? "★ 소상공인 해당 여부 확인 필요 — 업종별 상시근로자 기준(5인·제조/건설/운수 10인 미만)" : "";
+}
+function bu(e) {
 	let t = e.input.creditBand ?? "미확인";
 	return {
 		...e,
@@ -13437,28 +13443,28 @@ function vu(e) {
 		debtHeavy: !1
 	};
 }
-var yu = 96, bu = 5;
-function xu(e, t) {
-	let n = e.input, r = [], i = [], a = (e, t, n, i = yu) => r.push({
+var xu = 96, Su = 5;
+function Cu(e, t) {
+	let n = e.input, r = [], i = [], a = (e, t, n, i = xu) => r.push({
 		reason: e,
 		fix: t,
 		points: n,
 		cap: i
-	}), o = pu(n.industry);
+	}), o = hu(n.industry);
 	o.kind === "hard" ? (a(o.note ?? "정책자금 제외 업종 가능성 — ★확인", "업종(업종 코드)이 정책자금 대상인지 확인", 40, 30), i.push(`★ ${o.label} — 기관별 제외 업종 공고로 확인`)) : o.kind === "partial" && (a(`${o.note}`, "업종 코드 확인", 0, 69), i.push(`★ ${o.note}`));
-	let s = fu(n);
+	let s = mu(n);
 	for (let e of s) a(`${e.condition} — 체납 해소 전에는 대부분 기관 접수 불가`, "체납 해소(완납 후 완납증명 받기)", 40, 30);
 	let c = (n.taxArrears ?? "미확인") === "미확인" || (n.insuranceArrears ?? "미확인") === "미확인";
 	s.length === 0 && c && (a("체납 여부 미확인 — 확인 전에는 '높음'으로 보지 않음", "국세·지방세·4대보험 체납 여부 확인", 0, 69), i.push("★ 국세·지방세·4대보험 체납 여부 확인")), n.debtRelief === "파산" ? (a("파산 진행·이력 — 면책 여부 ★확인 전에는 접수 어려움", "파산 면책 여부 확인", 30, 35), i.push("★ 파산 면책 결정 여부")) : n.debtRelief === "회생" ? (a("회생 진행·이력 — 인가·변제 상태 ★확인 전에는 접수 어려움", "회생 인가·변제 상태 확인", 25, 45), i.push("★ 회생 인가·변제 상태")) : n.debtRelief === "신용회복" && a("신용회복 진행 중 — 저신용 대응 상품 위주로만 가능", "신용회복 변제 상태 확인", 15, 60);
 	let l = n.creditBand ?? "미확인";
 	l === "600점 미만" ? a("대표 신용 600점 미만 — 일반 기관은 거절 가능성이 큼", "대표 신용 관리(연체·고금리 정리)", 25, 45) : l === "600점대" && a("대표 신용 600점대 — 한도 축소·거절 가능성", "대표 신용 관리(연체·고금리 정리)", 10), n.credit === "낮음" ? a("대표 신용 낮음 — 한도 축소·거절 가능성", "대표 신용 관리(연체·고금리 정리)", 12, 60) : n.credit === "알 수 없음" && l === "미확인" && (a("대표 신용 미확인", "대표 신용 조회", 5), i.push("★ 대표 신용점수 조회")), n.recentDelinquency === "있음" && a("최근 연체 있음 — 연체 해소 전에는 심사 통과가 어려움", "연체 해소", 15, 55), n.secondFinance === "많음" ? a("2금융·카드론 많음 — 상환 위기 신호로 감점", "카드론·2금융 줄이기", 10, 65) : n.secondFinance === "일부 있음" && a("2금융 일부 사용", "2금융 사용 줄이기", 4), n.existingDebtLevel === "매출 초과" ? a("기존 대출이 매출보다 많음 — 추가 한도가 거의 없음", "기존 대출·보증 한도 확인(대환 검토)", 15, 55) : n.existingDebtLevel === "매출 대비 높음" && a("기존 대출이 매출 대비 높음", "기존 대출 정리 계획", 8), n.netProfit === "적자" && a("최근 적자 — 상환 능력 설명 필요", "적자 이유·흑자 전환 계획 정리", 8), n.debtRatioStatus === "높음" && a("부채비율 높음 — 재무 평가 감점", "재무제표(부채비율) 점검", 8), n.interestCoverage === "낮음" && a("이자보상배수 낮음 — 이자 낼 힘이 약해 보임", "이자 부담·손익 개선 설명 준비", 8);
-	let u = r.reduce((e, t) => e + t.points, 0), d = r.reduce((e, t) => Math.min(e, t.cap), yu), f = Math.max(bu, Math.min(d, yu, Math.round(t - u))), p = r.map((e, t) => ({
+	let u = r.reduce((e, t) => e + t.points, 0), d = r.reduce((e, t) => Math.min(e, t.cap), xu), f = Math.max(Su, Math.min(d, xu, Math.round(t - u))), p = r.map((e, t) => ({
 		h: e,
 		idx: t
 	})).sort((e, t) => e.h.cap - t.h.cap || t.h.points - e.h.points || e.idx - t.idx).map((e) => e.h), m = o.kind === "hard" ? "제외 업종" : s.length > 0 ? "체납" : null;
 	return {
 		score: f,
-		level: Nl(f),
+		level: Fl(f),
 		fitScore: Math.round(t),
 		blocked: m,
 		reasons: p.map((e) => e.reason),
@@ -13468,39 +13474,39 @@ function xu(e, t) {
 }
 //#endregion
 //#region src/tools/policyFunding/engine/agencySelector.ts
-var Su = (e, t = 0, n = 100) => Math.max(t, Math.min(n, Math.round(e))), Cu = lu;
-function wu(e) {
+var wu = (e, t = 0, n = 100) => Math.max(t, Math.min(n, Math.round(e))), Tu = du;
+function Eu(e) {
 	return e.toLowerCase().replace(/[·・/\s()]/g, "");
 }
-function Tu(e, t) {
-	let n = wu(t.industryCategory), r = wu(t.input.industry);
+function Du(e, t) {
+	let n = Eu(t.industryCategory), r = Eu(t.input.industry);
 	return e.favorableIndustries.some((e) => {
-		let t = wu(e);
+		let t = Eu(e);
 		return t.includes(n) || n.includes(t) || r.length > 0 && (t.includes(r) || r.includes(t));
 	});
 }
-function Eu(e, t) {
-	let n = wu(t.input.purpose);
-	return e.mainPurposes.some((e) => wu(e).includes(n));
+function Ou(e, t) {
+	let n = Eu(t.input.purpose);
+	return e.mainPurposes.some((e) => Eu(e).includes(n));
 }
-function Du(e, t) {
+function ku(e, t) {
 	let n = e.suitableFor.join(" "), r = 0;
 	for (let e of t.strengthKeywords) n.includes(e) && (r += 1);
 	return Math.min(3, r);
 }
-function Ou(e, t) {
+function Au(e, t) {
 	let n = [];
 	for (let r of e.unfavorableConditions) {
 		let i = r;
-		((i.includes("체납") || i.includes("미납")) && t.taxBlocked || i.includes("저신용") && t.lowCredit || (i.includes("상시근로자") || i.includes("규모가 커")) && gu(t) === "no" || i.includes("기술 강점") && !t.hasTech || (i.includes("단순 도소매") || i.includes("단순 소매") || i.includes("음식")) && (t.industryCategory === "음식/외식" || t.industryCategory === "도소매") && (e.key === "kibo" || e.key === "kosme")) && n.push(r);
+		((i.includes("체납") || i.includes("미납")) && t.taxBlocked || i.includes("저신용") && t.lowCredit || (i.includes("상시근로자") || i.includes("규모가 커")) && vu(t) === "no" || i.includes("기술 강점") && !t.hasTech || (i.includes("단순 도소매") || i.includes("단순 소매") || i.includes("음식")) && (t.industryCategory === "음식/외식" || t.industryCategory === "도소매") && (e.key === "kibo" || e.key === "kosme")) && n.push(r);
 	}
 	return n;
 }
-function ku(e) {
+function ju(e) {
 	let t = [];
 	return e.highCredit && t.push("고신용"), e.isCorp && t.push("법인사업자"), e.employeesIdx >= 2 && t.push("직원 5명 이상"), e.growth && t.push("매출 성장세"), e.hasMajorClients && t.push("주요 거래처 보유"), (e.hasTech || e.hasCerts) && t.push("인증·특허·연구소 보유"), t;
 }
-function Au(e, t, n) {
+function Mu(e, t, n) {
 	let r = t.condition;
 	switch (e) {
 		case "kibo": return r.includes("기술·특허·연구소") ? n.industryCategory === "제조" || n.industryCategory === "IT/지식서비스" || n.hasTech : r.includes("시설자금") ? n.facilityIntent : r.includes("매출 1억 미만") ? n.revenueEok < 1 : r.includes("기술성 증빙") ? !n.hasPatent && !n.hasLab && !n.hasCerts && !n.hasVenture : !1;
@@ -13511,33 +13517,33 @@ function Au(e, t, n) {
 		default: return !1;
 	}
 }
-function ju(e, t) {
+function Nu(e, t) {
 	let n = 50, r = [], i = [], a = !1, o, s;
-	Tu(e, t) && (n += 18, r.push(`${t.industryCategory} 업종에 적합한 기관이에요.`)), Eu(e, t) && (n += 14, r.push(`${t.input.purpose} 목적과 맞는 자금이 있습니다.`));
-	let c = Du(e, t);
+	Du(e, t) && (n += 18, r.push(`${t.industryCategory} 업종에 적합한 기관이에요.`)), Ou(e, t) && (n += 14, r.push(`${t.input.purpose} 목적과 맞는 자금이 있습니다.`));
+	let c = ku(e, t);
 	c > 0 && (n += c * 6, r.push(`보유 강점(${t.strengthKeywords.join("·")})이 이 기관 평가에 유리해요.`)), t.highCredit ? n += 6 : t.lowCredit ? n -= 6 : n += 3, t.lowCredit && /저신용|초저신용|소상공인|영세/.test(e.tier) && (n += 8, r.push("저신용·소상공인 계층 접근성이 좋은 기관이에요."));
-	let l = Ou(e, t);
+	let l = Au(e, t);
 	n -= l.length * 9;
 	let u = l.length;
 	for (let e of l.slice(0, 1)) i.push(e);
-	e.key === "semas" && gu(t) === "unsure" && (n -= 12, u += 1, i.unshift(_u(t)));
-	let d = Cu.revenueTierRules.find((t) => t.agencyKey === e.key);
+	e.key === "semas" && vu(t) === "unsure" && (n -= 12, u += 1, i.unshift(yu(t)));
+	let d = Tu.revenueTierRules.find((t) => t.agencyKey === e.key);
 	if (d) {
 		let e = d.tiers.find((e) => t.revenueEok < e.maxEok);
 		if (e) {
-			let r = ku(t), c = r.length >= d.exception.minSignals, l = c ? Math.round(e.penalty / 2) : e.penalty;
+			let r = ju(t), c = r.length >= d.exception.minSignals, l = c ? Math.round(e.penalty / 2) : e.penalty;
 			n -= l, u += 1, c ? (a = !0, o = `${d.exception.label} — 강점(${r.slice(0, 3).join("·")})이 많아 예외적으로 검토 가능하나 신중 접근이 필요합니다.`, i.unshift(e.reason)) : (s = e.reason, i.unshift(e.reason));
 		}
 	}
-	let f = Cu.agencyAdjustRules.find((t) => t.agencyKey === e.key);
+	let f = Tu.agencyAdjustRules.find((t) => t.agencyKey === e.key);
 	if (f) {
-		for (let i of f.boosts) Au(e.key, i, t) && (n += i.score ?? 0, r.length < 3 && r.push(i.reason));
-		for (let r of f.cautions) Au(e.key, r, t) && (n -= r.penalty ?? 0, u += 1, i.push(r.reason), s ||= r.reason);
+		for (let i of f.boosts) Mu(e.key, i, t) && (n += i.score ?? 0, r.length < 3 && r.push(i.reason));
+		for (let r of f.cautions) Mu(e.key, r, t) && (n -= r.penalty ?? 0, u += 1, i.push(r.reason), s ||= r.reason);
 	}
 	for (let t of e.cautions.slice(0, 2)) i.includes(t) || i.push(t);
 	return r.length === 0 && r.push(e.consultingScript), {
 		rule: e,
-		score: Su(n),
+		score: wu(n),
 		raw: Math.round(n),
 		penaltyCount: u,
 		reasons: r.slice(0, 3),
@@ -13547,7 +13553,7 @@ function ju(e, t) {
 		deprioritizedReason: s
 	};
 }
-var Mu = [
+var Pu = [
 	"semas",
 	"regional",
 	"kodit",
@@ -13555,8 +13561,8 @@ var Mu = [
 	"kosme",
 	"misaeng"
 ];
-function Nu(e, t) {
-	let n = t.agencies.filter((e) => Mu.includes(e.key)).map((t) => ju(t, e)), r = gu(e), i = n.filter((e) => e.rule.key === "semas" && r === "no"), a = n.filter((e) => !i.includes(e)).sort((e, t) => t.score - e.score || e.penaltyCount - t.penaltyCount || t.raw - e.raw || Mu.indexOf(e.rule.key) - Mu.indexOf(t.rule.key));
+function Fu(e, t) {
+	let n = t.agencies.filter((e) => Pu.includes(e.key)).map((t) => Nu(t, e)), r = vu(e), i = n.filter((e) => e.rule.key === "semas" && r === "no"), a = n.filter((e) => !i.includes(e)).sort((e, t) => t.score - e.score || e.penaltyCount - t.penaltyCount || t.raw - e.raw || Pu.indexOf(e.rule.key) - Pu.indexOf(t.rule.key));
 	if (r === "unsure" && a[0]?.rule.key === "semas" && a.length > 1) {
 		let [e, t] = a;
 		a[0] = t, a[1] = e;
@@ -13576,11 +13582,11 @@ function Nu(e, t) {
 		})),
 		deprioritized: s.map((t) => ({
 			name: t.rule.name,
-			reason: i.includes(t) ? _u(e) : t.deprioritizedReason ?? Pu(t.rule, e)
+			reason: i.includes(t) ? yu(e) : t.deprioritizedReason ?? Iu(t.rule, e)
 		})).filter((e) => !!e.reason)
 	};
 }
-function Pu(e, t) {
+function Iu(e, t) {
 	switch (e.key) {
 		case "kodit": return t.revenueEok < 5 ? "전년도 매출 5억 미만으로 기업 체급상 신보보다 지역신보·소진공이 현실적입니다." : "현재 조건에서는 상위 기관 대비 우선순위가 낮습니다.";
 		case "kibo": return t.hasTech ? "현재 조건에서는 상위 기관 대비 우선순위가 낮습니다." : "기술성 증빙(특허·연구소·인증)이 부족해 기술평가 통과 가능성이 낮습니다.";
@@ -13593,15 +13599,15 @@ function Pu(e, t) {
 }
 //#endregion
 //#region src/tools/policyFunding/engine/riskAnalyzer.ts
-function Fu(e, t) {
+function Lu(e, t) {
 	let n = 25, r = 0, i = [], a = [], o = e.input, s = (e, t) => {
 		n += t, i.push({
 			text: e,
 			weight: t
 		});
-	}, c = pu(o.industry);
+	}, c = hu(o.industry);
 	c.kind === "hard" ? (s(`${c.note} — 해당하면 기관 접수 불가`, 45), r = Math.max(r, 70)) : c.kind === "partial" && s(`${c.note}`, 10);
-	let l = fu(o);
+	let l = mu(o);
 	l.length > 0 && (s(`${l.map((e) => e.condition.replace(/\s*있음$/, "")).join("·")} — 체납 해소 전에는 대부분 기관 접수 불가`, 45), r = Math.max(r, 70)), o.debtRelief === "파산" || o.debtRelief === "회생" ? (s(`${o.debtRelief} 진행·이력 — 면책·인가 여부 ★확인 전에는 접수가 어렵습니다.`, 32), r = Math.max(r, 55)) : o.debtRelief === "신용회복" && s("신용회복 진행 중 — 저신용 대응 상품 위주로만 접근 가능합니다.", 18);
 	let u = o.creditBand ?? "미확인";
 	u === "600점 미만" ? (s("대표 신용 600점 미만 — 일반 기관은 거절 가능성이 큽니다.", 30), r = Math.max(r, 55)) : u === "600점대" || o.credit === "낮음" ? s("대표 신용이 낮아 한도 축소·거절 가능성이 있습니다.", 22) : o.credit === "알 수 없음" && u === "미확인" ? s("대표 신용 미확인 — 조회 전까지 접근 상품이 갈립니다.", 10) : e.highCredit && (n -= 8), o.recentDelinquency === "있음" && s("최근 연체 있음 — 연체 해소 전에는 심사 통과가 어렵습니다.", 15), o.secondFinance === "많음" ? s("2금융·카드론이 많아 상환 위기 신호로 감점됩니다.", 12) : o.secondFinance === "일부 있음" && s("2금융 사용 이력이 있어 설명이 필요합니다.", 5), o.existingDebtLevel === "매출 초과" ? s("기존 대출이 매출보다 많아 추가 한도가 거의 없습니다.", 15) : o.existingDebtLevel === "매출 대비 높음" && s("기존 대출이 매출 대비 높아 한도가 줄 수 있습니다.", 8), o.netProfit === "적자" && s("최근 적자 — 상환 능력을 숫자로 설명해야 합니다.", 8), o.debtRatioStatus === "높음" && s("부채비율이 높아 재무 평가에서 감점됩니다.", 8), o.interestCoverage === "낮음" && s("이자보상배수가 낮아 이자 낼 힘이 약해 보입니다.", 8), o.years === "1년 미만" ? s("업력 1년 미만으로 매출 실적이 부족할 수 있습니다.", 14) : o.years === "7년 이상" && (n -= 4), (o.purpose === "저신용자금" || o.purpose === "긴급자금") && s(`${o.purpose} 성격상 시기·상품 제약이 있을 수 있습니다.`, 6), (e.industryCategory === "음식/외식" || e.industryCategory === "도소매") && s(`${e.industryCategory} 업종은 담보·기술 근거가 약해 한도가 제한적일 수 있습니다.`, 6), !e.hasTech && !e.hasManufacturing && !e.hasExport ? s("뚜렷한 가점 요소가 적어 재무·성실납세로 승부해야 합니다.", 6) : n -= 4, o.employees === "10명 이상" && e.industryCategory !== "제조" && (n += 4);
@@ -13621,7 +13627,7 @@ function Fu(e, t) {
 }
 //#endregion
 //#region src/tools/policyFunding/engine/reasoning.ts
-var Iu = {
+var Ru = {
 	제조업: "제조 기반이고",
 	기술력: "기술력을 갖췄으며",
 	특허: "특허를 보유하고 있고",
@@ -13631,8 +13637,8 @@ var Iu = {
 	고용증가: "고용을 늘리고 있고",
 	수출: "수출 실적이 있으며"
 };
-function Lu(e, t, n, r, i, a) {
-	let o = e.input, s = t[0]?.name ?? "신용보증기금", c = o.industry || e.industryCategory, l = o.strengths.filter((e) => e !== "없음").map((e) => Iu[e]).filter(Boolean), u = `${c}이며 ${l.length > 0 ? l.join(" ") + " " : ""}${o.purpose === "시설자금" ? "시설투자" : o.purpose} 목적이기 때문에 ${M(s, "이/가")} 가장 적합합니다.`, d = n.filter((e) => (e.matchRate ?? 0) >= 55).length, f = d > 0 ? ` 비슷한 조건의 승인 사례도 ${d}건 확인됩니다.` : "", p = (t[0]?.cautions[0] ?? r.factors[0] ?? "재무제표와 기대출 상태 확인이 필요합니다.").replace(/[.!?]$/, ""), m = i.checkpoints.find((e) => [
+function zu(e, t, n, r, i, a) {
+	let o = e.input, s = t[0]?.name ?? "신용보증기금", c = o.industry || e.industryCategory, l = o.strengths.filter((e) => e !== "없음").map((e) => Ru[e]).filter(Boolean), u = `${c}이며 ${l.length > 0 ? l.join(" ") + " " : ""}${o.purpose === "시설자금" ? "시설투자" : o.purpose} 목적이기 때문에 ${M(s, "이/가")} 가장 적합합니다.`, d = n.filter((e) => (e.matchRate ?? 0) >= 55).length, f = d > 0 ? ` 비슷한 조건의 승인 사례도 ${d}건 확인됩니다.` : "", p = (t[0]?.cautions[0] ?? r.factors[0] ?? "재무제표와 기대출 상태 확인이 필요합니다.").replace(/[.!?]$/, ""), m = i.checkpoints.find((e) => [
 		"taxArrears",
 		"financialStatement",
 		"existingDebt"
@@ -13641,34 +13647,34 @@ function Lu(e, t, n, r, i, a) {
 }
 //#endregion
 //#region src/tools/policyFunding/engine/scriptGenerator.ts
-function Ru(e, t) {
+function Bu(e, t) {
 	return e.scriptGroups.find((e) => e.key === t)?.scripts ?? [];
 }
-function zu(e, t, n) {
+function Vu(e, t, n) {
 	let r = t.replace("기금", "").replace("공단", ""), i = e.filter((e) => e.includes(t) || e.includes(r)), a = e.filter((e) => !i.includes(e));
 	return [...i, ...a].slice(0, n);
 }
-function Bu(e, t) {
+function Hu(e, t) {
 	let n = [], r = e.input;
 	return e.revenueEok < 5 && t !== "신용보증기금" && n.push("매출 5억 미만이라 신보 진행보다는 지역신보·소진공이 현실적인지 먼저 확인하세요."), e.shortCareer && n.push("대표가 이 업을 왜 할 수 있는지 — 경력·스토리를 먼저 확인하세요."), e.facilityIntent && n.push("시설자금이면 견적서·기계(설비) 사진·자기자금 준비 여부를 확인하세요."), e.lowCredit && n.push("최근 연체, 카드론, 2금융권 사용 여부를 반드시 확인하세요."), r.employees !== "0명" && n.push("4대보험 가입자명부를 받고, 고용지원금 가능성도 함께 확인하세요."), (r.taxArrears === "미확인" || r.taxArrears === void 0) && n.push("국세·지방세 체납 여부를 확인하세요 (체납 시 접수 자체가 막힙니다)."), n;
 }
-function Vu(e, t, n) {
-	let r = Bu(e, t), i = Ru(n, "firstConsultQuestions"), a = [...r, ...i.filter((e) => !r.includes(e))].slice(0, 5), o = zu(Ru(n, "agencyRecommendation"), t, 3), s = Ru(n, "documentRequest");
+function Uu(e, t, n) {
+	let r = Hu(e, t), i = Bu(n, "firstConsultQuestions"), a = [...r, ...i.filter((e) => !r.includes(e))].slice(0, 5), o = Vu(Bu(n, "agencyRecommendation"), t, 3), s = Bu(n, "documentRequest");
 	return {
 		questions: a,
 		keyPoints: o,
-		closingLines: [zu(Ru(n, "agencyRecommendation"), t, 1)[0] ?? `${t} 기준으로 준비하면 승인 가능성이 높습니다.`, s[s.length - 1] ?? "오늘 서류부터 준비를 시작하시죠."],
-		objectionLines: [Ru(n, "costObjection")[0] ?? "부담되시는 점 이해합니다. 우선 가능성만 진단해드릴게요.", Ru(n, "competitorComparison")[0] ?? "비교는 당연합니다. 기관 설계와 서류 완성도로 결과를 만들겠습니다."]
+		closingLines: [Vu(Bu(n, "agencyRecommendation"), t, 1)[0] ?? `${t} 기준으로 준비하면 승인 가능성이 높습니다.`, s[s.length - 1] ?? "오늘 서류부터 준비를 시작하시죠."],
+		objectionLines: [Bu(n, "costObjection")[0] ?? "부담되시는 점 이해합니다. 우선 가능성만 진단해드릴게요.", Bu(n, "competitorComparison")[0] ?? "비교는 당연합니다. 기관 설계와 서류 완성도로 결과를 만들겠습니다."]
 	};
 }
-function Hu(e, t, n, r) {
-	let i = e.companyName, a = e.input.purpose, o = r?.level === "낮음", s = r?.firstFix ?? "먼저 정리할 부분", c = `${i} 대표님 안녕하세요 😊\n` + (o ? `오늘 말씀 나눈 대로 기관 접수 전에 먼저 정리할 부분이 있어 함께 확인하겠습니다(${s}).\n아래 서류를 보내 주시면 무엇부터 정리할지 확인해 안내드릴게요.\n\n` : `오늘 말씀 나눈 대로 ${t} 기준으로 검토를 진행하겠습니다.\n아래 서류만 준비해 주시면 한도부터 꼼꼼히 확인해 정리해드릴게요.\n\n`) + n.requiredDocuments.map((e, t) => `${t + 1}. ${e}`).join("\n") + "\n\n" + (Ru(n, "documentRequest").slice(-1)[0] ?? "사진/파일 편하신 형태로 보내주시면 됩니다. 감사합니다!"), l = Ru(n, "reContact");
+function Wu(e, t, n, r) {
+	let i = e.companyName, a = e.input.purpose, o = r?.level === "낮음", s = r?.firstFix ?? "먼저 정리할 부분", c = `${i} 대표님 안녕하세요 😊\n` + (o ? `오늘 말씀 나눈 대로 기관 접수 전에 먼저 정리할 부분이 있어 함께 확인하겠습니다(${s}).\n아래 서류를 보내 주시면 무엇부터 정리할지 확인해 안내드릴게요.\n\n` : `오늘 말씀 나눈 대로 ${t} 기준으로 검토를 진행하겠습니다.\n아래 서류만 준비해 주시면 한도부터 꼼꼼히 확인해 정리해드릴게요.\n\n`) + n.requiredDocuments.map((e, t) => `${t + 1}. ${e}`).join("\n") + "\n\n" + (Bu(n, "documentRequest").slice(-1)[0] ?? "사진/파일 편하신 형태로 보내주시면 됩니다. 감사합니다!"), l = Bu(n, "reContact");
 	return {
 		documentMessage: c,
 		followUpMessage: `${i} 대표님, 안녕하세요 😊\n${l[0] ?? "지난 상담 이후 검토를 이어가고 있어 짧게 연락드립니다."}\n` + (o ? `말씀 주신 ${a} 관련해, 기관 접수 전에 먼저 정리할 부분(${s})이 있어 함께 보면 좋겠습니다.\n` : `말씀 주신 ${a} 관련해 ${t} 기준으로 준비하면 충분히 가능성이 있어 보입니다.\n`) + `${l[1] ?? "편하신 시간에 10분만 통화 가능하실까요?"}`
 	};
 }
-function Uu(e, t) {
+function Gu(e, t) {
 	let n = {
 		"음식/외식": "음식점·외식",
 		제조: "제조업",
@@ -13679,14 +13685,14 @@ function Uu(e, t) {
 	let r = t.planQuestions.find((e) => e.industry === n);
 	return r ? r.focus.join("·") : null;
 }
-function Wu(e, t, n, r) {
+function Ku(e, t, n, r) {
 	let i = [], a = n.preRestrictions.find((e) => e.severity === "blocker");
 	a && i.push(`${a.label} — ${a.detail}`);
 	for (let e of n.fiveChecklist) {
 		if (i.length >= 4) break;
 		i.push(`${e.label} 확인 — ${e.why}`);
 	}
-	let o = t.factors.slice(0, 4), s = r && r.level === "낮음" && r.firstFix ? [`기관 접수보다 먼저: ${r.firstFix} — 그 전에는 서류를 모아도 쓰기 어렵습니다.`] : ["1순위 기관부터 서류를 완비해 한도를 최대한 끌어올리세요."], c = Uu(e, n);
+	let o = t.factors.slice(0, 4), s = r && r.level === "낮음" && r.firstFix ? [`기관 접수보다 먼저: ${r.firstFix} — 그 전에는 서류를 모아도 쓰기 어렵습니다.`] : ["1순위 기관부터 서류를 완비해 한도를 최대한 끌어올리세요."], c = Gu(e, n);
 	c && s.push(`사업계획서에서 ${c} 중심으로 숫자를 제시하세요.`), e.hasTech && s.push("기술력·특허·연구소를 기술평가 자료로 정리하면 등급과 한도가 함께 올라갑니다."), e.lowCredit && s.push("저신용이면 소진공·지역재단 소액부터 접근해 실적을 쌓은 뒤 확대하세요.");
 	let l = [];
 	for (let e of n.contractNotices) [
@@ -13704,13 +13710,13 @@ function Wu(e, t, n, r) {
 }
 //#endregion
 //#region src/tools/policyFunding/engine/upsellEngine.ts
-function Gu(e, t) {
+function qu(e, t) {
 	let n = e.trigger;
 	return n.includes("직원 증가") || n.includes("고용 증가") ? t.hasEmploymentGrowth : n.includes("직원 있음") ? t.input.employees !== "0명" : n.includes("제조") || n.includes("기술") || n.includes("특허") ? t.hasManufacturing || t.hasTech : n.includes("매출 10억 이상 법인") ? t.isCorp && t.revenueEok >= 10 : n.includes("창업 초기") || n.includes("청년") ? t.isYouth || t.input.years === "1년 미만" || t.input.purpose === "창업자금" : n.includes("수출") ? t.hasExport : n.includes("R&D") ? t.hasTech || t.industryCategory === "IT/지식서비스" : n.includes("개인사업자 매출 증가") ? !t.isCorp && t.revenueEok >= 5 : !1;
 }
-function Ku(e, t) {
+function Ju(e, t) {
 	let n = new Map(t.upsells.map((e) => [e.key, e])), r = [];
-	for (let n of t.upsellRules) if (Gu(n, e)) for (let e of n.recommendKeys) r.includes(e) || r.push(e);
+	for (let n of t.upsellRules) if (qu(n, e)) for (let e of n.recommendKeys) r.includes(e) || r.push(e);
 	let i = r.map((e) => n.get(e)).filter((e) => !!e).map((e) => ({
 		title: e.name,
 		desc: e.consultingScript
@@ -13722,7 +13728,7 @@ function Ku(e, t) {
 }
 //#endregion
 //#region src/tools/policyFunding/engine/roadmapEngine.ts
-var qu = {
+var Yu = {
 	meta: {
 		title: "기관별 진행 로드맵",
 		source: "인콜 스크립트 2차 TM(기간 안내) + 전자책 진행 순서 + 승인 케이스 진행 패턴",
@@ -13939,12 +13945,12 @@ var qu = {
 		}
 	]
 }.roadmaps;
-function Ju(e) {
+function Xu(e) {
 	return e === 0 ? "오늘" : `${e}일`;
 }
-function Yu(e, t) {
+function Zu(e, t) {
 	let n = e.map((e) => ({
-		offsetLabel: Ju(e.day),
+		offsetLabel: Xu(e.day),
 		offsetDays: e.day,
 		task: e.task,
 		phase: e.day <= 30 ? "30일" : e.day <= 60 ? "60일" : "90일"
@@ -13959,8 +13965,8 @@ function Yu(e, t) {
 		...t ? { agency: t } : {}
 	};
 }
-function Xu(e, t, n) {
-	let r = qu.find((e) => e.agencyName === t || t.includes(e.agencyName));
+function Qu(e, t, n) {
+	let r = Yu.find((e) => e.agencyName === t || t.includes(e.agencyName));
 	if (r) {
 		let t = [...r.steps.map((e) => ({ ...e }))];
 		return e.taxBlocked && t.unshift({
@@ -13972,9 +13978,9 @@ function Xu(e, t, n) {
 		}), n.score >= 60 && t.push({
 			day: Math.max(...t.map((e) => e.day)) + 10,
 			task: "부결 시 원인 분석 후 보완·재도전"
-		}), Yu(t, r.agencyName);
+		}), Zu(t, r.agencyName);
 	}
-	return Yu([
+	return Zu([
 		{
 			day: 0,
 			task: "기본자료 요청 (사업자등록증·부가세·재무제표)"
@@ -14011,7 +14017,7 @@ function Xu(e, t, n) {
 }
 //#endregion
 //#region src/tools/policyFunding/engine/confidenceCalculator.ts
-function Zu(e, t, n) {
+function $u(e, t, n) {
 	let r = 50, i = [], a = e.input;
 	a.industry.trim() ? r += 10 : (r -= 10, i.push("업종 미입력 — 업종을 알려주시면 정확도가 올라갑니다.")), a.strengths.filter((e) => e !== "없음").length > 0 && (r += 8, i.push("보유 강점이 입력되어 기관 판단 근거가 충분합니다.")), a.credit === "알 수 없음" ? (r -= 8, i.push("대표 신용 미확인 — 신용 확인 후 재진단을 권합니다.")) : r += 6, a.memo.trim().length >= 20 && (r += 4), a.companyName.trim() && (r += 2);
 	let o = n[0]?.matchRate ?? 0, s = n.filter((e) => (e.matchRate ?? 0) >= 55).length;
@@ -14025,7 +14031,7 @@ function Zu(e, t, n) {
 }
 //#endregion
 //#region src/tools/policyFunding/engine/planEngine.ts
-var Qu = {
+var ed = {
 	meta: {
 		title: "기관별 사업계획 평가 Framework",
 		source: "김팀장 정책자금 전자책 + 인콜 스크립트 면담 포인트 + 승인 케이스 패턴",
@@ -14194,10 +14200,10 @@ var Qu = {
 		}
 	]
 };
-function $u(e) {
-	return Qu.frameworks.find((t) => t.agencyName === e || e.includes(t.agencyName)) ?? Qu.frameworks.find((e) => e.agencyKey === "semas");
+function td(e) {
+	return ed.frameworks.find((t) => t.agencyName === e || e.includes(t.agencyName)) ?? ed.frameworks.find((e) => e.agencyKey === "semas");
 }
-function ed(e, t) {
+function nd(e, t) {
 	let n = e.input, r = (e) => e === "명확함" ? 1 : e === "보통" ? .6 : e === "불명확" ? .25 : .35, i = (e) => e === "있음" ? 1 : e === "없음" ? .2 : .4;
 	switch (t) {
 		case "tech": {
@@ -14271,9 +14277,9 @@ function ed(e, t) {
 		default: return { ratio: .5 };
 	}
 }
-function td(e) {
-	let t = Qu.scoreDimensions.map((t) => {
-		let { ratio: n, note: r } = ed(e, t.key);
+function rd(e) {
+	let t = ed.scoreDimensions.map((t) => {
+		let { ratio: n, note: r } = nd(e, t.key);
 		return {
 			key: t.key,
 			label: t.label,
@@ -14290,7 +14296,7 @@ function td(e) {
 }
 //#endregion
 //#region src/tools/policyFunding/engine/storyEngine.ts
-var nd = {
+var id = {
 	meta: {
 		title: "업종별 사업계획 스토리 템플릿 (3버전)",
 		source: "김팀장 전자책 업종별 성공 스토리 + 승인 케이스 서사 구조",
@@ -14477,8 +14483,8 @@ var nd = {
 		}
 	]
 }.industries;
-function rd(e) {
-	let t = nd.find((t) => t.category === e) ?? nd.find((e) => e.category === "건설/기타"), n = t.versions.map((e) => ({
+function ad(e) {
+	let t = id.find((t) => t.category === e) ?? id.find((e) => e.category === "건설/기타"), n = t.versions.map((e) => ({
 		key: e.key,
 		label: e.label,
 		tone: e.tone,
@@ -14490,19 +14496,19 @@ function rd(e) {
 		versions: n
 	};
 }
-function id(e) {
+function od(e) {
 	let t = e.input;
 	return t.facilityUse && t.facilityUse !== "해당없음" ? t.facilityUse : t.workingCapitalUse && t.workingCapitalUse !== "해당없음" ? t.workingCapitalUse : t.purpose;
 }
-function ad(e, t) {
+function sd(e, t) {
 	return `${t.storyHooks[0] ?? "성장 대비 운영 기반이 부족한 상황"}입니다. ${e.facilityIntent ? "현재 생산(처리) 능력이 부족하여 납기가 길어지고, 들어오는 주문에 충분히 대응하지 못하고 있습니다." : e.input.workingCapitalUse === "광고비" ? "수요는 확인되었으나 마케팅 투자 여력이 부족해 신규 고객 유입이 정체되어 있습니다." : e.input.workingCapitalUse === "재고매입" ? "정산 주기와 재고 선매입 부담으로 현금흐름이 꼬여, 팔 수 있는 물량을 확보하지 못하고 있습니다." : "운영 자금의 여유가 부족해 매출 확대 기회를 충분히 살리지 못하고 있습니다."}`;
 }
-function od(e, t) {
+function cd(e, t) {
 	let n = t.keywords.slice(0, 3).join("·");
 	return e.facilityIntent ? `이번 투자로 생산량 XX% 증가, 불량률 XX%p 감소, 납기 XX일 단축을 예상합니다. ${n} 지표가 함께 개선되어 거래처 대응 능력이 실질적으로 확대됩니다.` : e.input.workingCapitalUse === "광고비" ? `검증된 채널에 광고를 집행해 ROAS XX배 기준 신규 고객 XX명, 월 매출 XX만원 증가를 예상합니다. ${n} 지표를 매월 관리하겠습니다.` : e.input.workingCapitalUse === "재고매입" ? "재고 선매입으로 단가 XX% 절감, 품절 기회손실 월 XX만원 회수를 예상합니다. 재고회전 XX일 기준으로 자금이 매출로 회전됩니다." : `자금 투입 후 ${n} 개선을 통해 월 매출 XX만원 수준의 증가를 보수적으로 예상합니다.`;
 }
-function sd(e, t, n) {
-	let r = e.input, i = e.companyName, a = r.industry || e.industryCategory, o = id(e), s = r.ceoCareer && r.ceoCareer !== "미확인" ? `대표는 동종업계 경력 ${r.ceoCareer}의 경험을 보유하고 있으며, ` : "", c = e.strengthKeywords.length > 0 ? ` ${e.strengthKeywords.slice(0, 4).join("·")} 등의 강점을 기반으로 운영하고 있습니다.` : "", l = [
+function ld(e, t, n) {
+	let r = e.input, i = e.companyName, a = r.industry || e.industryCategory, o = od(e), s = r.ceoCareer && r.ceoCareer !== "미확인" ? `대표는 동종업계 경력 ${r.ceoCareer}의 경험을 보유하고 있으며, ` : "", c = e.strengthKeywords.length > 0 ? ` ${e.strengthKeywords.slice(0, 4).join("·")} 등의 강점을 기반으로 운영하고 있습니다.` : "", l = [
 		{
 			no: 1,
 			title: "사업 개요",
@@ -14511,7 +14517,7 @@ function sd(e, t, n) {
 		{
 			no: 2,
 			title: "현재 문제점",
-			text: ad(e, n)
+			text: sd(e, n)
 		},
 		{
 			no: 3,
@@ -14526,7 +14532,7 @@ function sd(e, t, n) {
 		{
 			no: 5,
 			title: "기대효과",
-			text: od(e, n)
+			text: cd(e, n)
 		},
 		{
 			no: 6,
@@ -14552,39 +14558,39 @@ function sd(e, t, n) {
 }
 //#endregion
 //#region src/tools/policyFunding/engine/questionEngine.ts
-var cd = Gl;
-function ld(e) {
+var ud = ql;
+function dd(e) {
 	let t = [
 		e.input.purpose,
 		e.input.workingCapitalUse,
 		e.input.facilityUse
 	].filter((e) => !!e && e !== "해당없음");
-	return cd.purposeQuestionChains.filter((e) => e.match.some((e) => t.includes(e))).sort((e, t) => (e.key === "workingGeneral") - +(t.key === "workingGeneral"));
+	return ud.purposeQuestionChains.filter((e) => e.match.some((e) => t.includes(e))).sort((e, t) => (e.key === "workingGeneral") - +(t.key === "workingGeneral"));
 }
-var ud = {
+var fd = {
 	"음식/외식": "음식점·외식",
 	제조: "제조업",
 	도소매: "온라인 쇼핑몰·유통",
 	서비스: "서비스업"
 };
-function dd(e) {
+function pd(e) {
 	let t = [];
-	for (let n of ld(e)) {
+	for (let n of dd(e)) {
 		for (let e of n.chain) t.includes(e) || t.push(e);
 		if (t.length >= 10) break;
 	}
-	let n = ud[e.industryCategory], r = cd.industryQuestions.find((e) => e.industry === n);
+	let n = fd[e.industryCategory], r = ud.industryQuestions.find((e) => e.industry === n);
 	if (r) for (let e of r.questions) {
 		if (t.length >= 12) break;
 		t.includes(e) || t.push(e);
 	}
-	for (let e of cd.coreQuestions) {
+	for (let e of ud.coreQuestions) {
 		if (t.length >= 12) break;
 		t.includes(e) || t.push(e);
 	}
 	return t.slice(0, 12);
 }
-var fd = {
+var md = {
 	meta: {
 		title: "심사관 예상 질문 + 모범답안 템플릿",
 		source: "인콜 스크립트 면담 포인트 + 김팀장 전자책 실사 대응 + 승인 케이스 돌파 패턴",
@@ -14729,7 +14735,7 @@ var fd = {
 			}]
 		}
 	]
-}, pd = {
+}, hd = {
 	meta: {
 		title: "기관별 심사 체크포인트 (심사관 시뮬레이터용)",
 		source: "김팀장 전자책 실사/면담 포인트 + 인콜 스크립트 + 승인 케이스 패턴",
@@ -14800,7 +14806,7 @@ var fd = {
 			reviewerMindset: "사람을 본다. 대표가 성실하게 갚을 사람인지, 사업장이 실제 돌아가는지 확인한다."
 		}
 	]
-}, md = fd, hd = pd, gd = {
+}, gd = md, _d = hd, vd = {
 	기술보증기금: "kibo",
 	신용보증기금: "kodit",
 	중소벤처기업진흥공단: "kosme",
@@ -14808,7 +14814,7 @@ var fd = {
 	지역신용보증재단: "regional",
 	미소금융: "misaeng"
 };
-function _d(e, t) {
+function yd(e, t) {
 	if (!e) return !0;
 	switch (e) {
 		case "debtHeavy": return t.debtHeavy || t.heavySecondFinance;
@@ -14817,7 +14823,7 @@ function _d(e, t) {
 		default: return !1;
 	}
 }
-function vd(e, t) {
+function bd(e, t) {
 	let n = {
 		company: t.companyName,
 		industry: t.input.industry || t.industryCategory,
@@ -14831,27 +14837,27 @@ function vd(e, t) {
 	};
 	return e.replace(/\{(company|industry|purpose|career)\}(이\(가\)|을\(를\)|은\(는\)|과\(와\))/g, (e, t, i) => M(n[t] ?? "", r[i])).replace(/\{(company|industry|purpose|career)\}/g, (e, t) => n[t] ?? "");
 }
-function yd(e, t) {
-	let n = gd[t] ?? "semas", r = [], i = (t) => {
+function xd(e, t) {
+	let n = vd[t] ?? "semas", r = [], i = (t) => {
 		r.some((e) => e.question === t.q) || r.push({
-			question: vd(t.q, e),
-			answer: vd(t.answer, e)
+			question: bd(t.q, e),
+			answer: bd(t.answer, e)
 		});
 	}, a = [
 		e.input.purpose,
 		e.input.workingCapitalUse,
 		e.input.facilityUse
 	].filter((e) => !!e && e !== "해당없음");
-	for (let e of md.byPurpose) e.match.some((e) => a.includes(e)) && e.items.forEach(i);
-	md.byAgency.find((e) => e.agencyKey === n)?.items.forEach(i);
-	for (let t of md.common) _d(t.when, e) && i(t);
+	for (let e of gd.byPurpose) e.match.some((e) => a.includes(e)) && e.items.forEach(i);
+	gd.byAgency.find((e) => e.agencyKey === n)?.items.forEach(i);
+	for (let t of gd.common) yd(t.when, e) && i(t);
 	return {
 		agency: t,
-		mindset: hd.byAgency.find((e) => e.agencyKey === n)?.reviewerMindset ?? "자금 사용처의 구체성과 상환 가능성을 중심으로 확인합니다.",
+		mindset: _d.byAgency.find((e) => e.agencyKey === n)?.reviewerMindset ?? "자금 사용처의 구체성과 상환 가능성을 중심으로 확인합니다.",
 		items: r.slice(0, 8)
 	};
 }
-var bd = {
+var Sd = {
 	meta: {
 		title: "자료(서류) 라이브러리 — 부족 자료 자동 탐지용",
 		source: "종합+인콜+가점_250117.pdf 준비 서류 + 전자책 서류 체크리스트",
@@ -14997,8 +15003,8 @@ var bd = {
 			haveHint: "salesEvidenceReady"
 		}
 	]
-}, xd = bd.documents;
-function Sd(e, t) {
+}, Cd = Sd.documents;
+function wd(e, t) {
 	switch (e) {
 		case "always": return !0;
 		case "hasEmployees": return t.input.employees !== "0명";
@@ -15018,7 +15024,7 @@ function Sd(e, t) {
 		default: return !1;
 	}
 }
-function Cd(e, t) {
+function Td(e, t) {
 	if (!e) return !1;
 	switch (e) {
 		case "assetEvidence": return t.input.assetEvidence === "있음";
@@ -15035,11 +15041,11 @@ function Cd(e, t) {
 		default: return !1;
 	}
 }
-function wd(e) {
+function Ed(e) {
 	let t = [], n = new Set(e.input.haveDocs ?? []);
-	for (let r of xd) {
-		if (!Sd(r.condition, e)) continue;
-		let i = n.has(r.key) || Cd(r.haveHint, e);
+	for (let r of Cd) {
+		if (!wd(r.condition, e)) continue;
+		let i = n.has(r.key) || Td(r.haveHint, e);
 		t.push({
 			label: r.label,
 			status: i ? "확보" : "요청 필요",
@@ -15050,7 +15056,7 @@ function wd(e) {
 }
 //#endregion
 //#region src/tools/policyFunding/engine/growthEngine.ts
-var Td = {
+var Dd = {
 	meta: {
 		title: "업종별 성장 포인트 (심사관이 좋아하는 키워드)",
 		source: "김팀장 전자책 업종별 승인 패턴 + 사업계획 작성 포인트",
@@ -15156,12 +15162,12 @@ var Td = {
 		}
 	]
 }.industries;
-function Ed(e) {
-	return Td.find((t) => t.category === e) ?? Td.find((e) => e.category === "건설/기타");
+function Od(e) {
+	return Dd.find((t) => t.category === e) ?? Dd.find((e) => e.category === "건설/기타");
 }
 //#endregion
 //#region src/tools/policyFunding/engine/trackEngine.ts
-var Dd = {
+var kd = {
 	meta: {
 		title: "세부 자금 트랙 (특화·우대 자금)",
 		source: "김팀장 전자책 승인 케이스(혁신성장촉진자금·스마트자금 등) + 소진공/중진공 특화자금 실무 패턴",
@@ -15365,7 +15371,7 @@ var Dd = {
 		}
 	]
 }.tracks;
-function Od(e, t) {
+function Ad(e, t) {
 	let n = ((t.input.actualBusiness ?? "") + (t.input.industry ?? "")).toLowerCase();
 	switch (e) {
 		case "manufacturing": return {
@@ -15421,7 +15427,7 @@ function Od(e, t) {
 			reason: "채용 계획·고용 증가"
 		};
 		case "smallBiz": return {
-			hit: t.revenueEok < 10 && gu(t) === "yes",
+			hit: t.revenueEok < 10 && vu(t) === "yes",
 			reason: "소상공인 규모"
 		};
 		case "growth": return {
@@ -15431,9 +15437,9 @@ function Od(e, t) {
 		default: return { hit: !1 };
 	}
 }
-function kd(e, t = 5) {
-	let n = [], r = gu(e), i = e.input.debtRelief === "파산" || e.input.debtRelief === "회생";
-	for (let t of Dd) {
+function jd(e, t = 5) {
+	let n = [], r = vu(e), i = e.input.debtRelief === "파산" || e.input.debtRelief === "회생";
+	for (let t of kd) {
 		let a = [], o = [], s = null, c = !0, l = t.requires ?? {};
 		if (l.maxYears === 7 && !(e.yearsIdx >= 0 && e.yearsIdx <= 2)) continue;
 		if (l.smallBiz) {
@@ -15442,7 +15448,7 @@ function kd(e, t = 5) {
 		}
 		l.notInBankruptcy && i && (s = "보통", o.push(`★ ${e.input.debtRelief} 진행 중이면 면책·인가 뒤에 신청 — 진행 상태 확인`));
 		for (let n of t.signals.all ?? []) {
-			let t = Od(n, e);
+			let t = Ad(n, e);
 			if (!t.hit) {
 				c = !1;
 				break;
@@ -15452,13 +15458,13 @@ function kd(e, t = 5) {
 		if (!c) continue;
 		let u = t.signals.any ?? [];
 		if (u.length > 0) {
-			let t = u.map((t) => Od(t, e)).filter((e) => e.hit);
+			let t = u.map((t) => Ad(t, e)).filter((e) => e.hit);
 			if (t.length === 0) continue;
 			for (let e of t) e.reason && !a.includes(e.reason) && a.push(e.reason);
 		}
 		let d = 0;
 		for (let n of t.signals.boost ?? []) {
-			let t = Od(n, e);
+			let t = Ad(n, e);
 			t.hit && (d += 1, t.reason && !a.includes(t.reason) && a.push(t.reason));
 		}
 		t.favorableIndustries.some((t) => !t.startsWith("전 업종") && t.includes(e.industryCategory)) && (d += 1);
@@ -15475,7 +15481,7 @@ function kd(e, t = 5) {
 	}
 	return n.sort((e, t) => e.level === t.level ? 0 : e.level === "높음" ? -1 : 1).slice(0, t);
 }
-var Ad = {
+var Md = {
 	meta: {
 		title: "기관별 사업계획 전략 흐름",
 		source: "김팀장 전자책 기관 전략 + 인콜 면담 포인트 + 승인 케이스 패턴",
@@ -15562,7 +15568,7 @@ var Ad = {
 			winReason: "성실 상환 의지가 확인되면 다음 기관으로 가는 첫 단추가 됩니다."
 		}
 	]
-}, jd = {
+}, Nd = {
 	meta: {
 		title: "사업계획 논리 흐름 (심사관이 좋아하는 7단계)",
 		source: "김팀장 전자책 사업계획 작성법 + 승인 케이스 논리 구조 + 심사평 패턴",
@@ -15659,7 +15665,7 @@ var Ad = {
 			note: "미소금융은 2·7단계(자금의 절실함과 소액 상환 의지)를 진솔하게 쓰세요."
 		}
 	]
-}, Md = Ad.strategies, Nd = jd.logicFlow, Pd = jd.agencyEmphasis, Fd = {
+}, Pd = Md.strategies, Fd = Nd.logicFlow, Id = Nd.agencyEmphasis, Ld = {
 	기술보증기금: "kibo",
 	신용보증기금: "kodit",
 	중소벤처기업진흥공단: "kosme",
@@ -15667,13 +15673,13 @@ var Ad = {
 	지역신용보증재단: "regional",
 	미소금융: "misaeng"
 };
-function Id(e) {
-	if (Fd[e]) return Fd[e];
-	let t = Object.keys(Fd).find((t) => e.includes(t));
-	return t ? Fd[t] : "semas";
+function Rd(e) {
+	if (Ld[e]) return Ld[e];
+	let t = Object.keys(Ld).find((t) => e.includes(t));
+	return t ? Ld[t] : "semas";
 }
-function Ld(e) {
-	let t = Id(e), n = Md.find((e) => e.agencyKey === t) ?? Md.find((e) => e.agencyKey === "semas");
+function zd(e) {
+	let t = Rd(e), n = Pd.find((e) => e.agencyKey === t) ?? Pd.find((e) => e.agencyKey === "semas");
 	return {
 		agency: n.agencyName,
 		flow: n.flow,
@@ -15681,9 +15687,9 @@ function Ld(e) {
 		winReason: n.winReason
 	};
 }
-function Rd(e) {
-	let t = Id(e), n = Pd.find((e) => e.agencyKey === t)?.emphasisSteps ?? [];
-	return Nd.map((e) => ({
+function Bd(e) {
+	let t = Rd(e), n = Id.find((e) => e.agencyKey === t)?.emphasisSteps ?? [];
+	return Fd.map((e) => ({
 		no: e.no,
 		key: e.key,
 		title: e.title,
@@ -15692,10 +15698,10 @@ function Rd(e) {
 		emphasized: n.includes(e.key)
 	}));
 }
-function zd(e, t) {
+function Vd(e, t) {
 	let n = [], r = t[0], i = t[1];
 	if (!r) return n;
-	let a = Id(r), o = e, s = {
+	let a = Rd(r), o = e, s = {
 		kibo: o.hasTech ? "기술·특허·인증 강점이 있어, 매출 규모로 겨루는 신용보증기금보다 기술평가로 한도를 키울 수 있는 기술보증기금이 더 유리합니다." : "기술 요소를 살릴 수 있어 기술보증기금을 1순위로 두었습니다.",
 		kodit: "매출·재무 흐름이 안정적이어서, 기술평가 비중이 큰 기술보증기금보다 재무·상환 논리로 체급에 맞는 한도를 받는 신용보증기금이 더 적합합니다.",
 		kosme: "시설 투자와 고용 계획이 있어, 운영자금 중심의 소상공인시장진흥공단보다 투자·성장·일자리 정책 목적에 맞는 중소벤처기업진흥공단이 더 유리합니다.",
@@ -15707,7 +15713,7 @@ function zd(e, t) {
 }
 //#endregion
 //#region src/tools/policyFunding/engine/growthLogicEngine.ts
-var Bd = {
+var Hd = {
 	meta: {
 		title: "업종별 성장 논리 사슬",
 		source: "김팀장 전자책 업종별 성장 논리 + 승인 케이스 인과 구조",
@@ -15825,8 +15831,8 @@ var Bd = {
 		}
 	]
 }.industries;
-function Vd(e) {
-	let t = Bd.find((t) => t.category === e) ?? Bd.find((e) => e.category === "건설/기타");
+function Ud(e) {
+	let t = Hd.find((t) => t.category === e) ?? Hd.find((e) => e.category === "건설/기타");
 	return {
 		category: t.category,
 		chain: t.chain,
@@ -15837,7 +15843,7 @@ function Vd(e) {
 }
 //#endregion
 //#region src/tools/policyFunding/engine/reviewFocusEngine.ts
-var Hd = {
+var Wd = {
 	meta: {
 		title: "기관별 심사관 우선순위 (별점)",
 		source: "김팀장 전자책 기관별 심사 포인트 + 인콜 면담 요령 + 승인/반려 사유 패턴",
@@ -16009,13 +16015,13 @@ var Hd = {
 		}
 	]
 }.byAgency;
-function Ud(e) {
-	if (Fd[e]) return Fd[e];
-	let t = Object.keys(Fd).find((t) => e.includes(t));
-	return t ? Fd[t] : "semas";
+function Gd(e) {
+	if (Ld[e]) return Ld[e];
+	let t = Object.keys(Ld).find((t) => e.includes(t));
+	return t ? Ld[t] : "semas";
 }
-function Wd(e) {
-	let t = Ud(e), n = Hd.find((e) => e.agencyKey === t) ?? Hd.find((e) => e.agencyKey === "semas"), r = n.focus.slice().sort((e, t) => t.stars - e.stars).map((e) => ({
+function Kd(e) {
+	let t = Gd(e), n = Wd.find((e) => e.agencyKey === t) ?? Wd.find((e) => e.agencyKey === "semas"), r = n.focus.slice().sort((e, t) => t.stars - e.stars).map((e) => ({
 		label: e.label,
 		stars: e.stars,
 		note: e.note
@@ -16028,7 +16034,7 @@ function Wd(e) {
 }
 //#endregion
 //#region src/tools/policyFunding/engine/documentPriorityEngine.ts
-var Gd = {
+var qd = {
 	meta: {
 		title: "자료 우선순위 (중요도 등급)",
 		source: "김팀장 전자책 서류 준비 + 종합진단표 준비서류 + 승인 케이스 첨부자료 패턴",
@@ -16185,7 +16191,7 @@ var Gd = {
 		}
 	]
 }.documents;
-function Kd(e, t) {
+function Jd(e, t) {
 	switch (e) {
 		case "always": return !0;
 		case "hasEmployees": return t.input.employees !== "0명";
@@ -16204,9 +16210,9 @@ function Kd(e, t) {
 		default: return !1;
 	}
 }
-function qd(e) {
+function Yd(e) {
 	let t = [];
-	for (let n of Gd) Kd(n.condition, e) && t.push({
+	for (let n of qd) Jd(n.condition, e) && t.push({
 		label: n.label,
 		tier: n.tier,
 		why: n.why
@@ -16215,21 +16221,21 @@ function qd(e) {
 }
 //#endregion
 //#region src/tools/policyFunding/engine/knowledgeEngine.ts
-var Jd = {
-	agencies: Bl.agencies,
-	cases: Vl.cases,
-	checkpoints: Hl.checkpoints,
-	fiveChecklist: Ul.fiveChecklist.items,
-	preRestrictions: Ul.preRestrictions.items,
-	ninetyDayPlan: Ul.preNinetyDayManagement.items,
-	rejectionReasons: Wl.rejectionReasons,
-	planQuestions: Gl.industryQuestions,
-	planCoreQuestions: Gl.coreQuestions,
-	scriptGroups: Kl.scriptGroups,
-	upsells: ql.upsells,
-	upsellRules: Jl.rules,
-	contractNotices: Yl.preContractNotices,
-	fieldReviewChecklist: Xl.preReviewChecklist,
+var Xd = {
+	agencies: Hl.agencies,
+	cases: Ul.cases,
+	checkpoints: Wl.checkpoints,
+	fiveChecklist: Gl.fiveChecklist.items,
+	preRestrictions: Gl.preRestrictions.items,
+	ninetyDayPlan: Gl.preNinetyDayManagement.items,
+	rejectionReasons: Kl.rejectionReasons,
+	planQuestions: ql.industryQuestions,
+	planCoreQuestions: ql.coreQuestions,
+	scriptGroups: Jl.scriptGroups,
+	upsells: Yl.upsells,
+	upsellRules: Xl.rules,
+	contractNotices: Zl.preContractNotices,
+	fieldReviewChecklist: Ql.preReviewChecklist,
 	requiredDocuments: [
 		"사업자등록증",
 		"부가세과세표준증명",
@@ -16240,7 +16246,7 @@ var Jd = {
 		"임대차계약서 또는 사업장 자료",
 		"자금 사용 계획 자료"
 	]
-}, Yd = Jd.requiredDocuments, Xd = {
+}, Zd = Xd.requiredDocuments, Qd = {
 	제조업: "제조",
 	기술력: "기술",
 	특허: "특허",
@@ -16250,11 +16256,11 @@ var Jd = {
 	고용증가: "고용",
 	수출: "수출"
 };
-function Zd(e) {
+function $d(e) {
 	let t = String(e ?? "").toLowerCase(), n = (...e) => e.some((e) => t.includes(e.toLowerCase())), r = (...e) => e.some((e) => RegExp(`(^|[^a-z0-9])${e}([^a-z0-9]|$)`).test(t));
 	return n("부동산") ? "건설/기타" : n("제조", "공장", "가공", "생산", "금형", "주조", "도금") || r("oem", "odm") ? "제조" : n("배달대행", "배달 대행", "퀵서비스", "대리운전", "택배", "화물", "운송", "물류") ? "서비스" : n("전자상거래", "통신판매", "온라인쇼핑", "온라인 쇼핑", "스마트스토어", "오픈마켓") ? "도소매" : n("음식", "외식", "식당", "카페", "요식", "한식", "분식", "주점", "베이커리", "치킨", "배달", "프랜차이즈") ? "음식/외식" : n("도소매", "도매", "소매", "판매", "유통", "쇼핑몰", "무역", "상사") || /(^|[^스])마트/.test(t) ? "도소매" : n("부품", "금속", "기계", "섬유", "화학", "전자") ? "제조" : n("소프트", "아이티", "앱", "플랫폼", "개발", "소프트웨어", "지식", "콘텐츠", "바이오", "테크", "스타트업", "게임", "데이터") || r("it", "ai", "app", "sw", "saas") ? "IT/지식서비스" : n("커머스", "온라인", "화장품", "중고차", "식자재") ? "도소매" : n("건설", "인테리어", "시공", "토목", "전기공사", "설비공사", "건축", "농업") ? "건설/기타" : n("미용", "헤어", "서비스", "교육", "학원", "병원", "의료", "숙박", "용역", "컨설", "청소", "세탁", "정비", "광고", "왁싱", "네일", "피부", "애견") || r("hair", "salon", "nail", "beauty") ? "서비스" : "건설/기타";
 }
-var Qd = {
+var ef = {
 	제조: "제조",
 	도소매: "도소매",
 	음식점·카페: "음식/외식",
@@ -16262,10 +16268,10 @@ var Qd = {
 	건설·인테리어: "건설/기타",
 	IT·플랫폼: "IT/지식서비스"
 };
-function $d(e) {
-	return (e.actualBusiness ? Qd[e.actualBusiness] : void 0) ?? Zd(e.industry);
+function tf(e) {
+	return (e.actualBusiness ? ef[e.actualBusiness] : void 0) ?? $d(e.industry);
 }
-function ef(e) {
+function nf(e) {
 	let t = e ?? {}, n = (e) => typeof e == "string" ? e : "";
 	return {
 		...t,
@@ -16282,24 +16288,24 @@ function ef(e) {
 		bonusItems: Array.isArray(t.bonusItems) ? t.bonusItems.filter((e) => typeof e == "string") : []
 	};
 }
-var tf = {
+var rf = {
 	"1억 미만": .5,
 	"1~3억": 2,
 	"3~5억": 4,
 	"5~10억": 7.5,
 	"10~30억": 20,
 	"30억 이상": 40
-}, nf = {
+}, af = {
 	"1억 미만": .5,
 	"1~5억": 3,
 	"5~10억": 7.5,
 	"10~30억": 20,
 	"30억 이상": 40
 };
-function rf(e) {
-	return e < 1 ? Ll.indexOf("1억 미만") : e < 5 ? Ll.indexOf("1~5억") : e < 10 ? Ll.indexOf("5~10억") : e < 30 ? Ll.indexOf("10~30억") : Ll.indexOf("30억 이상");
+function of(e) {
+	return e < 1 ? zl.indexOf("1억 미만") : e < 5 ? zl.indexOf("1~5억") : e < 10 ? zl.indexOf("5~10억") : e < 30 ? zl.indexOf("10~30억") : zl.indexOf("30억 이상");
 }
-var af = {
+var sf = {
 	"특허 보유": "특허",
 	"기업부설연구소 보유": "연구소",
 	벤처기업: "벤처",
@@ -16309,8 +16315,8 @@ var af = {
 	"정부 R&D 성공": "R&D",
 	"만39세 이하 청년기업": "청년"
 };
-function of(e) {
-	let t = ef(e), n = $d(t), r = (e) => t.strengths.includes(e), i = (t.bonusItems ?? []).filter((e) => e !== "없음"), a = Array.from(/* @__PURE__ */ new Set([...t.strengths.filter((e) => e !== "없음").map((e) => Xd[e]).filter(Boolean), ...i.map((e) => af[e]).filter(Boolean)])), o = t.credit === "알 수 없음" ? -1 : zl.indexOf(t.credit) === 0 ? 3 : t.credit === "보통" ? 2 : t.credit === "낮음" ? 1 : 2, s = [n], c = {
+function cf(e) {
+	let t = nf(e), n = tf(t), r = (e) => t.strengths.includes(e), i = (t.bonusItems ?? []).filter((e) => e !== "없음"), a = Array.from(/* @__PURE__ */ new Set([...t.strengths.filter((e) => e !== "없음").map((e) => Qd[e]).filter(Boolean), ...i.map((e) => sf[e]).filter(Boolean)])), o = t.credit === "알 수 없음" ? -1 : Vl.indexOf(t.credit) === 0 ? 3 : t.credit === "보통" ? 2 : t.credit === "낮음" ? 1 : 2, s = [n], c = {
 		운전자금: "운전자금",
 		시설자금: "시설자금",
 		창업자금: "창업초기",
@@ -16318,7 +16324,7 @@ function of(e) {
 		긴급자금: "긴급자금"
 	};
 	c[t.purpose] && s.push(c[t.purpose]), t.credit === "낮음" && s.push("저신용"), r("청년대표") && s.push("청년"), r("수출") && s.push("수출"), r("고용증가") && s.push("고용"), r("제조업") && s.push("제조");
-	let l = (t.lastYearRevenue && t.lastYearRevenue !== "미확인" ? tf[t.lastYearRevenue] : void 0) ?? nf[t.revenue] ?? 3, u = t.creditBand ?? "미확인", d = u === "600점 미만" || t.debtRelief === "회생" || t.debtRelief === "파산", f = d || t.credit === "낮음" || u === "600점대" || t.recentDelinquency === "있음" || t.debtRelief === "신용회복", p = !f && (t.credit === "우수" || u === "900점 이상" || u === "800점대"), m = t.secondFinance === "많음", h = t.secondFinance === "일부 있음", g = t.taxArrears === "있음" || t.insuranceArrears === "있음", _ = t.existingDebtLevel === "매출 대비 높음" || t.existingDebtLevel === "매출 초과", v = t.revenueTrend3y === "증가" || t.thisYearTrend === "전년보다 증가", y = t.fundingSize === "3천 이하" && t.purpose === "운전자금", b = t.purpose === "시설자금" || t.facilityUse !== void 0 && t.facilityUse !== "해당없음", x = i.some((e) => [
+	let l = (t.lastYearRevenue && t.lastYearRevenue !== "미확인" ? rf[t.lastYearRevenue] : void 0) ?? af[t.revenue] ?? 3, u = t.creditBand ?? "미확인", d = u === "600점 미만" || t.debtRelief === "회생" || t.debtRelief === "파산", f = d || t.credit === "낮음" || u === "600점대" || t.recentDelinquency === "있음" || t.debtRelief === "신용회복", p = !f && (t.credit === "우수" || u === "900점 이상" || u === "800점대"), m = t.secondFinance === "많음", h = t.secondFinance === "일부 있음", g = t.taxArrears === "있음" || t.insuranceArrears === "있음", _ = t.existingDebtLevel === "매출 대비 높음" || t.existingDebtLevel === "매출 초과", v = t.revenueTrend3y === "증가" || t.thisYearTrend === "전년보다 증가", y = t.fundingSize === "3천 이하" && t.purpose === "운전자금", b = t.purpose === "시설자금" || t.facilityUse !== void 0 && t.facilityUse !== "해당없음", x = i.some((e) => [
 		"벤처기업",
 		"이노비즈",
 		"메인비즈",
@@ -16346,9 +16352,9 @@ function of(e) {
 		hasEmploymentGrowth: r("고용증가") || t.hiringPlan === "있음" || t.youthEmployment === "있음" || t.youthEmployment === "예정",
 		hasExport: r("수출") || i.includes("수출 실적"),
 		strengthKeywords: a,
-		yearsIdx: Il.indexOf(t.years),
-		revenueIdx: rf(l),
-		employeesIdx: Rl.indexOf(t.employees),
+		yearsIdx: Rl.indexOf(t.years),
+		revenueIdx: of(l),
+		employeesIdx: Bl.indexOf(t.employees),
 		creditIdx: o,
 		tags: Array.from(new Set(s)),
 		revenueEok: l,
@@ -16368,16 +16374,16 @@ function of(e) {
 		hasMajorClients: t.majorClients === "있음"
 	};
 }
-function sf(e) {
-	let { recommendations: t } = Nu(vu(e), Jd);
-	return xu(e, t.reduce((e, t) => e + t.score, 0) / (t.length || 1));
-}
-function cf(e) {
-	return kd(of(ef(e)), Infinity).map((e) => e.name);
-}
 function lf(e) {
-	let t = of(ef(e)), { recommendations: n, deprioritized: r } = Nu(t, Jd), i = n[0]?.name ?? "신용보증기금", a = n[1]?.name, o = sf(t), s = o.level === "낮음", c = cu(t, Jd, i), l = Fu(t, Jd), u = $u(i), d = Ed(t.industryCategory), f = zd(t, n.map((e) => e.name)), p = Lu(t, n, c, l, Jd, o) + (f.length > 0 ? ` ${f[0]}` : "") + ` 사업계획서에서는 ${u.emphasis}`, m = Vu(t, i, Jd), h = Wu(t, l, Jd, o), { documentMessage: g, followUpMessage: _ } = Hu(t, i, Jd, o), v = Ku(t, Jd), y = Xu(t, i, l), b = dd(t), x = td(t), S = sd(t, u, d), C = yd(t, i), w = wd(t), T = kd(t).map((e) => {
-		let t = Fl(e.level, o.level);
+	let { recommendations: t } = Fu(bu(e), Xd);
+	return Cu(e, t.reduce((e, t) => e + t.score, 0) / (t.length || 1));
+}
+function uf(e) {
+	return jd(cf(nf(e)), Infinity).map((e) => e.name);
+}
+function df(e) {
+	let t = cf(nf(e)), { recommendations: n, deprioritized: r } = Fu(t, Xd), i = n[0]?.name ?? "신용보증기금", a = n[1]?.name, o = lf(t), s = o.level === "낮음", c = uu(t, Xd, i), l = Lu(t, Xd), u = td(i), d = Od(t.industryCategory), f = Vd(t, n.map((e) => e.name)), p = zu(t, n, c, l, Xd, o) + (f.length > 0 ? ` ${f[0]}` : "") + ` 사업계획서에서는 ${u.emphasis}`, m = Uu(t, i, Xd), h = Ku(t, l, Xd, o), { documentMessage: g, followUpMessage: _ } = Wu(t, i, Xd, o), v = Ju(t, Xd), y = Qu(t, i, l), b = pd(t), x = rd(t), S = ld(t, u, d), C = xd(t, i), w = Ed(t), T = jd(t).map((e) => {
+		let t = Ll(e.level, o.level);
 		if (t === e.level) return e;
 		let n = o.firstFix ? `먼저: ${o.firstFix}` : "첫 줄 판정 먼저 확인";
 		return {
@@ -16385,7 +16391,7 @@ function lf(e) {
 			level: t,
 			cautions: [n, ...e.cautions].slice(0, 2)
 		};
-	}), E = Ld(i), D = Rd(i), O = rd(t.industryCategory), k = Vd(t.industryCategory), ee = Wd(i), te = qd(t), ne = zd(t, n.map((e) => e.name)), re = x.weakPoints.slice(0, 2).map((e) => e.split(":")[0]), ie = te.filter((e) => w.some((t) => t.label === e.label && t.status === "요청 필요")).slice(0, 2).map((e) => e.label), ae = ie.length > 0 ? ` 현재 자료 기준으로는 ${M(ie.map((e, t) => t < ie.length - 1 ? M(e, "과/와") : e).join(" "), "이/가")} 가장 중요합니다.` : "", A = (s && o.firstFix ? `지금은 사업계획서보다 이것이 먼저입니다: ${o.firstFix} (${o.reasons[0] ?? "진행 어려움"}). ` : "") + (x.total < 70 ? `이 업체는 사업계획서의 완성도가 승인 여부를 크게 좌우할 가능성이 있습니다. 특히 ${re.length > 0 ? re.join("·") : "매출 증가 논리"} 부분을 강하게 보완하면 승인 가능성이 눈에 띄게 올라갑니다.${ae} ${u.emphasis}` : `사업계획 기본기는 갖춰져 있습니다(완성도 ${x.total}점). 이제 ${ee.focus.slice(0, 2).map((e) => e.label.split(" ")[0]).join("·")} 중심으로 숫자를 다듬고, 증빙을 눈으로 보여줄 준비를 하면 됩니다.${ae}`), j = o.score, oe = Zu(t, n, c), se = o.blocked === "체납" ? "체납 해소 후 다시 진단 — 그 전에는 기관 접수 보류" : o.blocked === "제외 업종" ? "정책자금 대상 업종인지 먼저 확인(★) — 확인 전에는 접수 보류" : s ? `먼저 ${o.firstFix ?? "걸리는 문제 정리"} → 다시 진단 — 그 전에는 접수 보류` : t.lowCredit ? `저신용 대응 상품(${i}) 소액부터 단계적으로 접근` : t.hasTech ? `기술 강점을 앞세워 ${i} 중심으로 준비${a ? `, ${a} 병행` : ""}` : `${i} 중심으로 서류부터 완비해 한도 극대화${a ? ` (백업: ${a})` : ""}`, ce = o.blocked === "체납" ? "체납 완납 → 완납증명(납세증명서) 받기 → 다시 진단 (기관 상담은 그 뒤)" : o.blocked === "제외 업종" ? "사업자등록 업종 코드 확인 → 정책자금 대상인지 확인(★) → 다시 진단" : s ? `${o.firstFix ?? "걸리는 문제 정리"} → 다시 진단 (기관 상담은 그 뒤)` : t.lowCredit ? `${i} 기준 서류 요청 오늘 발송 → 저신용 대응 상품 병행 검토` : o.level === "보통" && o.firstFix ? `${o.firstFix} → ${i} 기준 서류 요청` : `${i} 기준 서류 요청 오늘 발송 → 1순위 기관 상담 일정 예약`;
+	}), E = zd(i), D = Bd(i), O = ad(t.industryCategory), k = Ud(t.industryCategory), ee = Kd(i), te = Yd(t), ne = Vd(t, n.map((e) => e.name)), re = x.weakPoints.slice(0, 2).map((e) => e.split(":")[0]), ie = te.filter((e) => w.some((t) => t.label === e.label && t.status === "요청 필요")).slice(0, 2).map((e) => e.label), ae = ie.length > 0 ? ` 현재 자료 기준으로는 ${M(ie.map((e, t) => t < ie.length - 1 ? M(e, "과/와") : e).join(" "), "이/가")} 가장 중요합니다.` : "", A = (s && o.firstFix ? `지금은 사업계획서보다 이것이 먼저입니다: ${o.firstFix} (${o.reasons[0] ?? "진행 어려움"}). ` : "") + (x.total < 70 ? `이 업체는 사업계획서의 완성도가 승인 여부를 크게 좌우할 가능성이 있습니다. 특히 ${re.length > 0 ? re.join("·") : "매출 증가 논리"} 부분을 강하게 보완하면 승인 가능성이 눈에 띄게 올라갑니다.${ae} ${u.emphasis}` : `사업계획 기본기는 갖춰져 있습니다(완성도 ${x.total}점). 이제 ${ee.focus.slice(0, 2).map((e) => e.label.split(" ")[0]).join("·")} 중심으로 숫자를 다듬고, 증빙을 눈으로 보여줄 준비를 하면 됩니다.${ae}`), j = o.score, oe = $u(t, n, c), se = o.blocked === "체납" ? "체납 해소 후 다시 진단 — 그 전에는 기관 접수 보류" : o.blocked === "제외 업종" ? "정책자금 대상 업종인지 먼저 확인(★) — 확인 전에는 접수 보류" : s ? `먼저 ${o.firstFix ?? "걸리는 문제 정리"} → 다시 진단 — 그 전에는 접수 보류` : t.lowCredit ? `저신용 대응 상품(${i}) 소액부터 단계적으로 접근` : t.hasTech ? `기술 강점을 앞세워 ${i} 중심으로 준비${a ? `, ${a} 병행` : ""}` : `${i} 중심으로 서류부터 완비해 한도 극대화${a ? ` (백업: ${a})` : ""}`, ce = o.blocked === "체납" ? "체납 완납 → 완납증명(납세증명서) 받기 → 다시 진단 (기관 상담은 그 뒤)" : o.blocked === "제외 업종" ? "사업자등록 업종 코드 확인 → 정책자금 대상인지 확인(★) → 다시 진단" : s ? `${o.firstFix ?? "걸리는 문제 정리"} → 다시 진단 (기관 상담은 그 뒤)` : t.lowCredit ? `${i} 기준 서류 요청 오늘 발송 → 저신용 대응 상품 병행 검토` : o.level === "보통" && o.firstFix ? `${o.firstFix} → ${i} 기준 서류 요청` : `${i} 기준 서류 요청 오늘 발송 → 1순위 기관 상담 일정 예약`;
 	return {
 		companyName: t.companyName,
 		overallScore: j,
@@ -16400,7 +16406,7 @@ function lf(e) {
 		coachInsight: h,
 		agencies: n,
 		coach: m,
-		documents: Yd,
+		documents: Zd,
 		cases: c,
 		upsells: v,
 		documentMessage: g,
@@ -16418,7 +16424,7 @@ function lf(e) {
 		documentChecks: w,
 		growthKeywords: d.keywords,
 		coachMessage: A,
-		likelihoodLevel: Nl(j),
+		likelihoodLevel: Fl(j),
 		specialTracks: T,
 		headline: o,
 		planStrategy: E,
@@ -16432,10 +16438,10 @@ function lf(e) {
 }
 //#endregion
 //#region src/tools/policyFunding/diagnosis.ts
-function uf(e) {
-	return lf(e);
+function ff(e) {
+	return df(e);
 }
-var df = {
+var pf = {
 	companyName: "",
 	industry: "",
 	businessType: "개인사업자",
@@ -16484,38 +16490,38 @@ var df = {
 };
 //#endregion
 //#region src/tools/policyFunding/clientInput.ts
-function ff(e) {
+function mf(e) {
 	return e === null ? null : e < 1 ? "1년 미만" : e < 3 ? "1~3년" : e < 7 ? "3~7년" : "7년 이상";
 }
-function pf(e) {
+function hf(e) {
 	return e === null ? null : e <= 0 ? "0명" : e <= 4 ? "1~4명" : e <= 9 ? "5~9명" : "10명 이상";
 }
-function mf(e) {
+function gf(e) {
 	let t = e / 1e8;
 	return t < 1 ? "1억 미만" : t < 5 ? "1~5억" : t < 10 ? "5~10억" : t < 30 ? "10~30억" : "30억 이상";
 }
-function hf(e) {
+function _f(e) {
 	let t = e / 1e8;
 	return t < 1 ? "1억 미만" : t < 3 ? "1~3억" : t < 5 ? "3~5억" : t < 10 ? "5~10억" : t < 30 ? "10~30억" : "30억 이상";
 }
-function gf(e) {
+function vf(e) {
 	return e === null ? null : e <= 39 ? "만 39세 이하" : e <= 49 ? "40~49세" : "50세 이상";
 }
-function _f(e) {
+function yf(e) {
 	let t = {
-		...df,
+		...pf,
 		companyName: e.companyName
 	}, n = [], r = [], i = [];
 	e.industryText ? (t.industry = e.industryText, n.push("업종")) : r.push("업종"), e.businessType === "corporation" && (t.businessType = "법인사업자");
-	let a = ff(e.years);
+	let a = mf(e.years);
 	a ? (t.years = a, n.push("업력")) : r.push("설립일");
-	let o = pf(e.employeeCount);
+	let o = hf(e.employeeCount);
 	o ? (t.employees = o, n.push("직원 수")) : i.push("직원 수");
 	let s = e.revenue && !e.revenue.estimated ? e.revenue.won : null;
-	s === null ? r.push("매출") : (t.revenue = mf(s), t.lastYearRevenue = hf(s), n.push("매출"));
+	s === null ? r.push("매출") : (t.revenue = gf(s), t.lastYearRevenue = _f(s), n.push("매출"));
 	let c = e.netIncome && !e.netIncome.estimated ? e.netIncome.won : null;
 	c !== null && (t.netProfit = c > 0 ? "흑자" : c < 0 ? "적자" : "손익분기", n.push("순이익"));
-	let l = gf(e.representativeAge);
+	let l = vf(e.representativeAge);
 	return l && (t.ceoAge = l, n.push("대표 나이")), {
 		input: t,
 		filled: n,
@@ -16525,48 +16531,48 @@ function _f(e) {
 }
 //#endregion
 //#region src/tools/policyFunding/lib/clientSaved.ts
-var vf = "axmvp.tools.policyFunding", yf = (e) => e ? `${vf}.${e}` : sn(vf), bf = (e) => `${yf(e)}:touched`;
-function xf(e) {
+var bf = "axmvp.tools.policyFunding", xf = (e) => e ? `${bf}.${e}` : ln(bf), Sf = (e) => `${xf(e)}:touched`;
+function Cf(e) {
 	try {
-		let t = localStorage.getItem(bf(e)), n = t ? JSON.parse(t) : [];
+		let t = localStorage.getItem(Sf(e)), n = t ? JSON.parse(t) : [];
 		return new Set(Array.isArray(n) ? n.filter((e) => typeof e == "string") : []);
 	} catch {
 		return /* @__PURE__ */ new Set();
 	}
 }
-function Sf(e) {
+function wf(e) {
 	try {
-		let t = localStorage.getItem(yf(e)), n = t ? JSON.parse(t) : null;
+		let t = localStorage.getItem(xf(e)), n = t ? JSON.parse(t) : null;
 		return n && typeof n == "object" && !Array.isArray(n) ? n : null;
 	} catch {
 		return null;
 	}
 }
-var Cf = (e) => `${yf(e)}:at`;
-function wf(e) {
+var Tf = (e) => `${xf(e)}:at`;
+function Ef(e) {
 	try {
-		return localStorage.getItem(Cf(e));
+		return localStorage.getItem(Tf(e));
 	} catch {
 		return null;
 	}
 }
-function Tf(e, t, n) {
+function Df(e, t, n) {
 	let r = [], i = n.touched, a = { ...e }, o = (e) => !i.has(e);
-	!a.companyName && t.companyName && (a.companyName = t.companyName, r.push("업체명")), !a.industry && t.industryText && (a.industry = t.industryText, r.push("업종")), o("businessType") && a.businessType === df.businessType && t.businessType === "corporation" && (a.businessType = "법인사업자", r.push("사업자 유형"));
-	let s = ff(t.years);
-	o("years") && a.years === df.years && s && (a.years = s, r.push("업력"));
-	let c = pf(t.employeeCount);
-	o("employees") && a.employees === df.employees && c && (a.employees = c, r.push("직원 수"));
+	!a.companyName && t.companyName && (a.companyName = t.companyName, r.push("업체명")), !a.industry && t.industryText && (a.industry = t.industryText, r.push("업종")), o("businessType") && a.businessType === pf.businessType && t.businessType === "corporation" && (a.businessType = "법인사업자", r.push("사업자 유형"));
+	let s = mf(t.years);
+	o("years") && a.years === pf.years && s && (a.years = s, r.push("업력"));
+	let c = hf(t.employeeCount);
+	o("employees") && a.employees === pf.employees && c && (a.employees = c, r.push("직원 수"));
 	let l = t.revenue && !t.revenue.estimated ? t.revenue.won : null;
 	if (l !== null) {
-		let e = mf(l);
-		o("revenue") && a.revenue === df.revenue && e !== a.revenue && (a.revenue = e, r.push("매출 규모")), (a.lastYearRevenue ?? "미확인") === "미확인" && (a.lastYearRevenue = hf(l), r.push(`작년 매출${t.revenue?.asOf ? `(${t.revenue.asOf})` : ""}`));
+		let e = gf(l);
+		o("revenue") && a.revenue === pf.revenue && e !== a.revenue && (a.revenue = e, r.push("매출 규모")), (a.lastYearRevenue ?? "미확인") === "미확인" && (a.lastYearRevenue = _f(l), r.push(`작년 매출${t.revenue?.asOf ? `(${t.revenue.asOf})` : ""}`));
 	}
 	let u = t.netIncome && !t.netIncome.estimated ? t.netIncome.won : null;
 	u !== null && (a.netProfit ?? "미확인") === "미확인" && (a.netProfit = u > 0 ? "흑자" : u < 0 ? "적자" : "손익분기", r.push("순이익"));
-	let d = gf(t.representativeAge);
+	let d = vf(t.representativeAge);
 	if ((a.ceoAge ?? "미확인") === "미확인" && d && (a.ceoAge = d, r.push("대표 나이")), n.record) {
-		let e = Is(n.record, t, n.today), i = (t, n) => {
+		let e = Rs(n.record, t, n.today), i = (t, n) => {
 			let i = e.input[t];
 			i && o(t) && (a[t] ?? "미확인") === "미확인" && (a[t] = i, r.push(n));
 		};
@@ -16579,7 +16585,7 @@ function Tf(e, t, n) {
 		filled: r
 	};
 }
-function Ef(e) {
+function Of(e) {
 	let t = null;
 	for (let n of e?.toolResults ?? []) {
 		if (n.toolKey !== "policy-funding") continue;
@@ -16592,19 +16598,19 @@ function Ef(e) {
 	}
 	return t;
 }
-function Df(e) {
-	let t = Sf(e.id), n = wf(e.id), r = Ef(e);
+function kf(e) {
+	let t = wf(e.id), n = Ef(e.id), r = Of(e);
 	return t && (!r || n === null || n !== "" && Date.parse(n) >= Date.parse(r.at)) ? {
 		input: {
-			...df,
+			...pf,
 			...t
 		},
-		touched: xf(e.id),
+		touched: Cf(e.id),
 		from: "local",
 		at: n ?? ""
 	} : r ? {
 		input: {
-			...df,
+			...pf,
 			...r.input
 		},
 		touched: new Set(r.touched),
@@ -16612,32 +16618,32 @@ function Df(e) {
 		at: r.at
 	} : null;
 }
-var Of = {
+var Af = {
 	높음: 3,
 	보통: 2,
 	낮음: 1
-}, kf = "만39세 이하 청년기업", Af = /^(\d{4})-(\d{2})-(\d{2})$/, jf = (e) => {
-	let t = Af.exec(e);
+}, jf = "만39세 이하 청년기업", Mf = /^(\d{4})-(\d{2})-(\d{2})$/, Nf = (e) => {
+	let t = Mf.exec(e);
 	if (!t) return null;
 	let n = new Date(Number(t[1]), Number(t[2]) - 1, Number(t[3]));
 	return Number.isNaN(n.getTime()) ? null : n;
-}, Mf = (e) => `${e.getFullYear()}-${String(e.getMonth() + 1).padStart(2, "0")}-${String(e.getDate()).padStart(2, "0")}`, Nf = (e, t) => new Date(e.getFullYear(), e.getMonth(), e.getDate() + t), Pf = (e, t) => Math.round((Date.UTC(t.getFullYear(), t.getMonth(), t.getDate()) - Date.UTC(e.getFullYear(), e.getMonth(), e.getDate())) / 864e5);
-function Ff(e, t, n) {
-	let r = n(e), i = (e) => n(e) !== r && n(Nf(e, -1)) === r, a = i(t) ? t : null;
-	for (let e = -3; !a && e <= 3; e++) i(Nf(t, e)) && (a = Nf(t, e));
+}, Pf = (e) => `${e.getFullYear()}-${String(e.getMonth() + 1).padStart(2, "0")}-${String(e.getDate()).padStart(2, "0")}`, Ff = (e, t) => new Date(e.getFullYear(), e.getMonth(), e.getDate() + t), If = (e, t) => Math.round((Date.UTC(t.getFullYear(), t.getMonth(), t.getDate()) - Date.UTC(e.getFullYear(), e.getMonth(), e.getDate())) / 864e5);
+function Lf(e, t, n) {
+	let r = n(e), i = (e) => n(e) !== r && n(Ff(e, -1)) === r, a = i(t) ? t : null;
+	for (let e = -3; !a && e <= 3; e++) i(Ff(t, e)) && (a = Ff(t, e));
 	if (!a) return "";
-	let o = Pf(e, a);
-	return o >= 1 && o <= 180 ? Mf(a) : "";
+	let o = If(e, a);
+	return o >= 1 && o <= 180 ? Pf(a) : "";
 }
-var If = An, Lf = (e) => e.likelihoodLevel ?? e.headline?.level ?? "보통";
-function Rf(e, t) {
-	let n = new Set(cf(t)), r = [...new Set((e.specialTracks ?? []).map((e) => e.name).filter((e) => !n.has(e)))], i = Lf(e), a = Lf(uf(t));
+var Rf = Mn, zf = (e) => e.likelihoodLevel ?? e.headline?.level ?? "보통";
+function Bf(e, t) {
+	let n = new Set(uf(t)), r = [...new Set((e.specialTracks ?? []).map((e) => e.name).filter((e) => !n.has(e)))], i = zf(e), a = zf(ff(t));
 	return {
 		lost: r,
-		drop: Of[a] < Of[i] ? `${i} → ${a}` : ""
+		drop: Af[a] < Af[i] ? `${i} → ${a}` : ""
 	};
 }
-function zf(e, t, n) {
+function Vf(e, t, n) {
 	let r = t.slice(0, 2).join(" · ");
 	return r ? {
 		card: `${e} — 그 뒤엔 ${r} 후보에서 빠져요`,
@@ -16647,14 +16653,14 @@ function zf(e, t, n) {
 		why: `${e} — 그 전에 정책자금 볼 때`
 	};
 }
-function Bf(e, t, n, r, i = {}) {
-	let a = jf(r);
+function Hf(e, t, n, r, i = {}) {
+	let a = Nf(r);
 	if (!a) return null;
-	let o = [], s = ff(Xt(n.establishedAt, a)), c = jf(n.establishedAt), l = s === "1년 미만" ? 1 : s === "1~3년" ? 3 : s === "3~7년" ? 7 : 0;
+	let o = [], s = mf(Qt(n.establishedAt, a)), c = Nf(n.establishedAt), l = s === "1년 미만" ? 1 : s === "1~3년" ? 3 : s === "3~7년" ? 7 : 0;
 	if (i.years !== !1 && c && l && e.years === s) {
-		let i = Ff(a, new Date(c.getFullYear() + l, c.getMonth(), c.getDate()), (e) => ff(Xt(n.establishedAt, e))), s = i ? ff(Xt(n.establishedAt, jf(i))) : null;
+		let i = Lf(a, new Date(c.getFullYear() + l, c.getMonth(), c.getDate()), (e) => mf(Qt(n.establishedAt, e))), s = i ? mf(Qt(n.establishedAt, Nf(i))) : null;
 		if (i && s) {
-			let n = Rf(t, {
+			let n = Bf(t, {
 				...e,
 				years: s
 			}), a = `업력 ${l}년`;
@@ -16662,25 +16668,25 @@ function Bf(e, t, n, r, i = {}) {
 				on: i,
 				what: a,
 				...n,
-				...zf(`${If(i, r)} ${a}`, n.lost, n.drop),
-				customer: `${jn(i)} ${a}이 되기 전에`
+				...Vf(`${Rf(i, r)} ${a}`, n.lost, n.drop),
+				customer: `${Nn(i)} ${a}이 되기 전에`
 			});
 		}
 	}
-	let u = gf(Zt(n.representativeBirth, a)), d = jf(n.representativeBirth);
+	let u = vf($t(n.representativeBirth, a)), d = Nf(n.representativeBirth);
 	if (i.age !== !1 && d && u === "만 39세 이하" && e.ceoAge === u) {
-		let r = Ff(a, new Date(d.getFullYear() + 40, d.getMonth(), d.getDate()), (e) => gf(Zt(n.representativeBirth, e)));
+		let r = Lf(a, new Date(d.getFullYear() + 40, d.getMonth(), d.getDate()), (e) => vf($t(n.representativeBirth, e)));
 		if (r) {
-			let n = Rf(t, {
+			let n = Bf(t, {
 				...e,
 				ceoAge: "40~49세",
-				bonusItems: (e.bonusItems ?? []).filter((e) => e !== kf)
+				bonusItems: (e.bonusItems ?? []).filter((e) => e !== jf)
 			}), i = "대표님 만 40세";
 			(n.lost.length || n.drop) && o.push({
 				on: r,
 				what: i,
 				...n,
-				...zf(`반년 안에 ${i}`, n.lost, n.drop),
+				...Vf(`반년 안에 ${i}`, n.lost, n.drop),
 				customer: ""
 			});
 		}
@@ -16689,7 +16695,7 @@ function Bf(e, t, n, r, i = {}) {
 }
 //#endregion
 //#region src/services/policyApply.ts
-var Vf = bd.documents, Hf = {
+var Uf = Sd.documents, Wf = {
 	bizReg: {
 		label: "사업자등록증 사본",
 		where: "홈택스 › 사업자등록증 발급(PDF) 또는 사진"
@@ -16783,12 +16789,12 @@ var Vf = bd.documents, Hf = {
 		label: "최근 매출 증빙",
 		where: "카드 매출 · 세금계산서 내역(홈택스) 또는 POS 정산 화면"
 	}
-}, Uf = (e) => Vf.find((t) => t.label === e)?.key ?? "";
-function Wf(e, t = []) {
+}, Gf = (e) => Uf.find((t) => t.label === e)?.key ?? "";
+function Kf(e, t = []) {
 	let n = [], r = [];
 	for (let i of e) {
 		if (i.status !== "요청 필요") continue;
-		let e = Uf(i.label), a = Hf[e];
+		let e = Gf(i.label), a = Wf[e];
 		if (!a) {
 			n.push({
 				label: i.label.replace(/\s*\(.*\)\s*$/, ""),
@@ -16813,7 +16819,7 @@ function Wf(e, t = []) {
 		ours: r
 	};
 }
-function Gf(e, t, n) {
+function qf(e, t, n) {
 	if (!t.items.length) return "";
 	let r = Ae(e), i = e.companyName.trim(), a = t.items.map((e, t) => [`${t + 1}. ${e.label}`, e.where ? `   - ${e.where}` : ""].filter(Boolean).join("\n")).join("\n");
 	return [
@@ -16830,37 +16836,37 @@ function Gf(e, t, n) {
 }
 //#endregion
 //#region src/tools/startupTax/lib/date.ts
-function Kf(e) {
+function Jf(e) {
 	if (!e) return null;
 	let t = /^(\d{4})-(\d{2})-(\d{2})$/.exec(e.trim());
 	if (!t) return null;
 	let n = Number(t[1]), r = Number(t[2]), i = Number(t[3]);
-	if (r < 1 || r > 12 || i < 1 || i > Zf(n, r)) return null;
+	if (r < 1 || r > 12 || i < 1 || i > $f(n, r)) return null;
 	let a = new Date(n, r - 1, i);
 	return a.setFullYear(n), a;
 }
-function qf(e) {
+function Yf(e) {
 	return new Date(e.getFullYear(), e.getMonth(), e.getDate());
 }
-function Jf(e, t) {
+function Xf(e, t) {
 	let n = Date.UTC(e.getFullYear(), e.getMonth(), e.getDate()), r = Date.UTC(t.getFullYear(), t.getMonth(), t.getDate());
 	return Math.round((r - n) / 864e5);
 }
-function Yf(e, t = /* @__PURE__ */ new Date()) {
-	let n = Kf(e);
+function Zf(e, t = /* @__PURE__ */ new Date()) {
+	let n = Jf(e);
 	if (!n) return null;
 	let r = t.getFullYear() - n.getFullYear(), i = t.getMonth() - n.getMonth();
 	return (i < 0 || i === 0 && t.getDate() < n.getDate()) && --r, r;
 }
-function Xf(e) {
+function Qf(e) {
 	return `${e.getFullYear()}-${String(e.getMonth() + 1).padStart(2, "0")}-${String(e.getDate()).padStart(2, "0")}`;
 }
-function Zf(e, t) {
+function $f(e, t) {
 	return new Date(e, t, 0).getDate();
 }
 //#endregion
 //#region src/tools/startupTax/lib/exclusion.ts
-function Qf(e) {
+function ep(e) {
 	switch (e.startupForm) {
 		case "conversion": return [{
 			title: "개인사업자의 법인전환",
@@ -16892,7 +16898,7 @@ function Qf(e) {
 }
 //#endregion
 //#region src/tools/startupTax/lib/youth.ts
-function $f(e, t = e) {
+function tp(e, t = e) {
 	let n, r;
 	e === null ? (n = null, r = "생년월일과 창업일을 입력하면 조특법 청년(창업 당시 만 15~34세) 해당 여부를 확인할 수 있습니다.") : e >= 15 && e <= 34 ? (n = !0, r = `창업 당시 만 ${e}세로 조특법상 청년 요건에 해당할 수 있습니다.`) : e >= 35 && e <= 40 ? (n = null, r = `창업 당시 만 ${e}세 — 병역 기간(최대 6년)을 빼야 청년인지 알 수 있어 확인이 필요합니다. 확인 전에는 청년으로 보지 않고 판정했습니다.`) : (n = !1, r = `창업 당시 만 ${e}세로 조특법 청년 요건에는 해당하지 않습니다. (병역 차감 포함)`);
 	let i, a;
@@ -16907,29 +16913,29 @@ function $f(e, t = e) {
 }
 //#endregion
 //#region src/tools/startupTax/lib/lineage.ts
-var ep = [
+var np = [
 	"conversion",
 	"acquisition",
 	"succession"
 ];
-function tp(e, t) {
-	let n = Kf(e);
+function rp(e, t) {
+	let n = Jf(e);
 	if (!n) return null;
-	let r = qf(t);
+	let r = Yf(t);
 	if (n.getTime() > r.getTime()) return null;
 	let i = r.getFullYear() - n.getFullYear(), a = (e) => new Date(n.getFullYear() + e, n.getMonth(), n.getDate());
 	a(i).getTime() > r.getTime() && --i;
-	let o = Jf(a(i), a(i + 1)), s = o > 0 ? Jf(a(i), r) / o : 0;
+	let o = Xf(a(i), a(i + 1)), s = o > 0 ? Xf(a(i), r) / o : 0;
 	return i + s;
 }
-function np(e) {
-	let t = Kf(e);
+function ip(e) {
+	let t = Jf(e);
 	return t ? t.getFullYear() + 5 - 1 : null;
 }
-function rp(e, t = /* @__PURE__ */ new Date()) {
-	let n = e.advanced.originalStartDate, r = ep.includes(e.startupForm), i = Kf(n) !== null, a = r && !i, o = r && i ? n : e.startupDate, s;
+function ap(e, t = /* @__PURE__ */ new Date()) {
+	let n = e.advanced.originalStartDate, r = np.includes(e.startupForm), i = Jf(n) !== null, a = r && !i, o = r && i ? n : e.startupDate, s;
 	s = r && i ? "법인전환·양수·승계 유형으로 창업일이 기존 사업 최초 개시일로 승계됩니다. 업력과 감면 잔여기간은 그 날짜를 기준으로 판단합니다." : r ? "창업일이 기존 사업 최초 개시일로 승계되는 유형입니다. 기존 개인사업 최초 개시일을 입력하면 업력·감면 잔여기간을 계산할 수 있습니다." : "신규 창업으로 입력한 창업일을 기준으로 판단합니다.";
-	let c = a || !o ? null : tp(o, t), l = c === null ? null : c <= 7, u = c === null ? null : np(o), d = u === null ? null : Math.max(0, u - t.getFullYear() + 1);
+	let c = a || !o ? null : rp(o, t), l = c === null ? null : c <= 7, u = c === null ? null : ip(o), d = u === null ? null : Math.max(0, u - t.getFullYear() + 1);
 	return {
 		inherited: r,
 		effectiveStartDate: o || "",
@@ -16942,45 +16948,45 @@ function rp(e, t = /* @__PURE__ */ new Date()) {
 		needsOriginalDate: a
 	};
 }
-function ip(e) {
+function op(e) {
 	if (e === null) return "-";
 	let t = Math.floor(e), n = Math.floor((e - t) * 12 + 1e-9);
 	return n === 0 ? `${t}년` : `${t}년 ${n}개월`;
 }
-function ap(e) {
+function sp(e) {
 	let { taxLastYear: t, taxRemainingYears: n } = e;
 	return t === null || n === null ? "-" : n <= 0 ? `${t}년 과세연도로 끝남` : n === 1 ? `올해(${t}년)가 마지막 과세연도` : `${t}년 과세연도까지 (올해 포함 ${n}개)`;
 }
 //#endregion
 //#region src/tools/startupTax/lib/frameworks.ts
-var op = [
+var cp = [
 	"bad",
 	"conditional",
 	"caution",
 	"good"
 ];
-function sp(e, t) {
-	let n = op.indexOf(e);
-	return op[Math.max(0, n - t)];
+function lp(e, t) {
+	let n = cp.indexOf(e);
+	return cp[Math.max(0, n - t)];
 }
-function cp(e, t) {
-	return op.indexOf(e) <= op.indexOf(t) ? e : t;
+function up(e, t) {
+	return cp.indexOf(e) <= cp.indexOf(t) ? e : t;
 }
-function lp(e) {
+function dp(e) {
 	if (!e) return null;
 	let t = Number(e);
 	return Number.isNaN(t) ? null : t;
 }
-var up = {
+var fp = {
 	good: "현재 정보 기준 적용 가능성이 높아 보입니다.",
 	caution: "가능성은 있으나 핵심 항목 확인이 필요합니다.",
 	conditional: "조건에 따라 결과가 크게 달라질 수 있습니다.",
 	bad: "현재 정보 기준 적용이 어려워 보입니다."
 };
-function dp(e) {
+function pp(e) {
 	return e === "good" ? "good" : e === "bad" ? "bad" : "caution";
 }
-var fp = {
+var mp = {
 	manufacturing: "제조업은 조특법 제6조 감면 대상 업종에 해당할 가능성이 높습니다.",
 	ict: "정보통신업은 세부 업종(SW개발·정보서비스 등)에 따라 대상 여부가 달라져 업종코드 확인이 필요합니다.",
 	professional: "전문서비스업은 세부 업종에 따라 대상/제외가 나뉩니다. 변호사·변리사·법무사·회계사·세무사·수의사·행정사·건축설계 등은 제외되므로 업종코드 확인이 필요합니다.",
@@ -16989,8 +16995,8 @@ var fp = {
 	real_estate: "부동산업은 조특법 제6조 감면 대상에서 제외될 가능성이 높습니다.",
 	finance_insurance: "금융·보험업은 세부 업종 확인이 필요하며 감면 대상에서 제외될 가능성이 있습니다.",
 	etc: "업종코드에 따라 대상 여부가 달라지므로 주업종 코드 확인이 필요합니다."
-}, pp = "업종 확인 필요 — 주업종 코드가 조특법 제6조 대상 업종인지 확인이 필요합니다.";
-function mp(e, t, n, r, i) {
+}, hp = "업종 확인 필요 — 주업종 코드가 조특법 제6조 대상 업종인지 확인이 필요합니다.";
+function gp(e, t, n, r, i) {
 	let a = e.advanced, o = t?.verdict ?? "conditional", s = [], c = ["주업종 코드가 조특법 제6조 대상 업종인지 확인이 필요합니다.", "최초로 소득이 발생한 과세연도 기준으로 감면 기간이 산정됩니다."];
 	switch (e.startupForm) {
 		case "conversion":
@@ -17006,19 +17012,19 @@ function mp(e, t, n, r, i) {
 			s.push("특수관계인 사업 승계는 창업으로 인정되지 않을 가능성이 높습니다.");
 			break;
 	}
-	r.inherited ? r.needsOriginalDate ? (o = cp(o, "conditional"), s.push("기존 사업 최초 개시일이 확인되어야 감면 잔여기간(최초 창업일부터 5년) 승계 여부를 판단할 수 있습니다."), c.push("기존 개인사업 최초 개시일(사업자등록일)을 확인해 주세요.")) : r.hasTaxRemaining === !0 ? (o = cp(o, "caution"), s.push(`기존 창업일 기준 업력 ${ip(r.businessAgeYears)} — 감면 기간 ${ap(r)}. 승계 적용을 검토할 수 있습니다.`), c.push("기존 개인사업 창업 당시 감면 요건(업종·지역·창업 인정)을 충족했는지 확인이 필요합니다.")) : r.hasTaxRemaining === !1 && (o = "bad", s.push(`기존 창업일 기준 업력 ${ip(r.businessAgeYears)} — 창업중소기업 세액감면 기간(5개 과세연도, ${ap(r)})이 이미 지났을 가능성이 높습니다.`)) : r.hasTaxRemaining === !1 ? (o = "bad", s.push(`창업일 기준 감면 기간(5개 과세연도, ${ap(r)})이 지났을 가능성이 높습니다.`)) : r.taxRemainingYears === 1 && (o = cp(o, "caution"), s.push(`감면 기간 — ${ap(r)}일 수 있습니다.`)), s.push(...i);
-	let l = 0, u = lp(a.assetTakeoverRatio);
+	r.inherited ? r.needsOriginalDate ? (o = up(o, "conditional"), s.push("기존 사업 최초 개시일이 확인되어야 감면 잔여기간(최초 창업일부터 5년) 승계 여부를 판단할 수 있습니다."), c.push("기존 개인사업 최초 개시일(사업자등록일)을 확인해 주세요.")) : r.hasTaxRemaining === !0 ? (o = up(o, "caution"), s.push(`기존 창업일 기준 업력 ${op(r.businessAgeYears)} — 감면 기간 ${sp(r)}. 승계 적용을 검토할 수 있습니다.`), c.push("기존 개인사업 창업 당시 감면 요건(업종·지역·창업 인정)을 충족했는지 확인이 필요합니다.")) : r.hasTaxRemaining === !1 && (o = "bad", s.push(`기존 창업일 기준 업력 ${op(r.businessAgeYears)} — 창업중소기업 세액감면 기간(5개 과세연도, ${sp(r)})이 이미 지났을 가능성이 높습니다.`)) : r.hasTaxRemaining === !1 ? (o = "bad", s.push(`창업일 기준 감면 기간(5개 과세연도, ${sp(r)})이 지났을 가능성이 높습니다.`)) : r.taxRemainingYears === 1 && (o = up(o, "caution"), s.push(`감면 기간 — ${sp(r)}일 수 있습니다.`)), s.push(...i);
+	let l = 0, u = dp(a.assetTakeoverRatio);
 	u !== null && u > 30 && (s.push(`기존 자산 인수 ${u}% — 30% 초과 시 사업확장·승계로 보아 창업 제외 가능성이 있습니다.`), r.inherited || (l += 1));
 	let d = [
 		a.sameAddress === "yes",
 		a.reuseIdentity === "yes",
 		a.employeeMoved === "yes"
 	].filter(Boolean).length;
-	d >= 1 && (s.push("기존 사업장 주소·거래처·상호·인력의 연속성은 사업 동일성(창업 부정) 쟁점이 됩니다."), d >= 2 && !r.inherited && (l += 1)), a.prevIndustryRelation === "same" && (s.push(r.inherited ? "기존 사업과 동종이므로 별도 신규창업이 아니라 기존 창업의 연속(승계)으로 판단됩니다. (조특법상 동종 판단)" : "기존 사업과 동종 영위는 사업확장·재개업으로 보일 수 있습니다. (조특법상 동종 판단)"), r.inherited || (l += 1)), o = sp(o, Math.min(l, 2));
-	let f = e.industry ? fp[e.industry] ?? pp : pp;
+	d >= 1 && (s.push("기존 사업장 주소·거래처·상호·인력의 연속성은 사업 동일성(창업 부정) 쟁점이 됩니다."), d >= 2 && !r.inherited && (l += 1)), a.prevIndustryRelation === "same" && (s.push(r.inherited ? "기존 사업과 동종이므로 별도 신규창업이 아니라 기존 창업의 연속(승계)으로 판단됩니다. (조특법상 동종 판단)" : "기존 사업과 동종 영위는 사업확장·재개업으로 보일 수 있습니다. (조특법상 동종 판단)"), r.inherited || (l += 1)), o = lp(o, Math.min(l, 2));
+	let f = e.industry ? mp[e.industry] ?? hp : hp;
 	c.unshift(f);
 	let p = [{
-		tone: dp(o),
+		tone: pp(o),
 		text: o === "bad" ? "법인세·소득세 감면 적용이 어려울 수 있습니다." : o === "good" ? "법인세·소득세 감면 검토 대상입니다." : r.inherited ? "신규 감면이 아니라 기존 창업일 기준 잔여 감면기간 승계를 검토해야 합니다." : "법인세·소득세 감면 가능성 있으나 제한 검토가 필요합니다."
 	}];
 	return {
@@ -17026,22 +17032,22 @@ function mp(e, t, n, r, i) {
 		title: "조특법 기준 (세액감면)",
 		subtitle: "법인세 / 소득세 감면 — 창업중소기업 세액감면(조특법 §6)",
 		verdict: o,
-		conclusion: up[o],
+		conclusion: fp[o],
 		points: p,
 		risks: s,
 		checkPoints: c,
 		note: `청년이 아니어도 일반 창업중소기업 세액감면(감면율 축소) 대상이 될 수 있습니다. 청년은 감면율 우대(청년창업중소기업) 요건입니다 — ${n.taxLawNote} · 동종 업종 판단 기준은 창업지원법과 다를 수 있습니다.`
 	};
 }
-function hp(e, t, n, r) {
+function _p(e, t, n, r) {
 	let i = e.advanced, a = t, o = [], s = ["창업기업 확인은 청년 여부와 무관하며, 업력 7년 이내 중소기업이면서 창업 제외사유에 해당하지 않으면 가능합니다.", "청년(만 39세 이하)은 창업기업 확인의 필수 요건이 아니라 청년전용 정책자금 등 별도 우대 요건입니다."];
-	r.inherited ? r.needsOriginalDate ? (a = cp(a, "conditional"), o.push("기존 사업 최초 개시일이 확인되어야 업력 7년 이내(창업기업) 여부를 판단할 수 있습니다."), s.push("기존 개인사업 최초 개시일(사업자등록일)을 확인해 주세요.")) : r.within7Years === !0 ? (a = cp(a, "caution"), o.push(`창업일이 기존 개인사업 최초 개시일로 승계되어 업력 ${ip(r.businessAgeYears)} — 7년 이내이므로 창업기업 지위가 유지될 수 있습니다.`), s.push("기존 개인사업의 최초 창업이 창업 제외사유(승계·양수 등)에 해당하지 않았는지 확인이 필요합니다.")) : r.within7Years === !1 && (a = "bad", o.push(`승계된 창업일 기준 업력 ${ip(r.businessAgeYears)}으로 창업기업 업력 요건(7년 이내)을 초과했을 가능성이 높습니다.`)) : r.within7Years === !1 && (a = "bad", o.push(`업력 ${ip(r.businessAgeYears)}으로 창업기업 업력 요건(7년 이내)을 초과했습니다.`));
-	let c = 0, l = lp(i.familyShare);
+	r.inherited ? r.needsOriginalDate ? (a = up(a, "conditional"), o.push("기존 사업 최초 개시일이 확인되어야 업력 7년 이내(창업기업) 여부를 판단할 수 있습니다."), s.push("기존 개인사업 최초 개시일(사업자등록일)을 확인해 주세요.")) : r.within7Years === !0 ? (a = up(a, "caution"), o.push(`창업일이 기존 개인사업 최초 개시일로 승계되어 업력 ${op(r.businessAgeYears)} — 7년 이내이므로 창업기업 지위가 유지될 수 있습니다.`), s.push("기존 개인사업의 최초 창업이 창업 제외사유(승계·양수 등)에 해당하지 않았는지 확인이 필요합니다.")) : r.within7Years === !1 && (a = "bad", o.push(`승계된 창업일 기준 업력 ${op(r.businessAgeYears)}으로 창업기업 업력 요건(7년 이내)을 초과했을 가능성이 높습니다.`)) : r.within7Years === !1 && (a = "bad", o.push(`업력 ${op(r.businessAgeYears)}으로 창업기업 업력 요건(7년 이내)을 초과했습니다.`));
+	let c = 0, l = dp(i.familyShare);
 	l !== null && l > 50 && (o.push(`친족 합산 지분 ${l}% — 50% 초과 시 창업기업 인정에서 제외될 수 있습니다.`), c += 1);
-	let u = lp(i.existingCorpExecShare);
-	u !== null && u > 50 && (o.push(`기존 법인+임원 합산 지분 ${u}% — 50% 초과 시 창업기업 제외 가능성이 있습니다.`), c += 1), i.isOligopoly === "yes" && (o.push("기존 법인 과점주주가 중복되면 창업기업 인정에서 제외될 수 있습니다."), c += 1), (e.startupForm === "reopen_same" || i.prevIndustryRelation === "same" && !r.inherited) && (o.push("폐업 후 동종 재개업은 폐업 후 3년(부도·파산은 2년) 경과 여부 확인이 필요합니다."), c += 1, s.push("폐업일~재창업일 경과기간(동종 3년 / 부도·파산 2년)을 확인해야 합니다.")), (i.hasExistingCorp === "yes" || i.isExistingExec === "yes") && o.push("기존 법인 보유·임원 등재 여부는 창업기업 독립성 판단에 영향을 줄 수 있습니다."), a = sp(a, Math.min(c, 2));
+	let u = dp(i.existingCorpExecShare);
+	u !== null && u > 50 && (o.push(`기존 법인+임원 합산 지분 ${u}% — 50% 초과 시 창업기업 제외 가능성이 있습니다.`), c += 1), i.isOligopoly === "yes" && (o.push("기존 법인 과점주주가 중복되면 창업기업 인정에서 제외될 수 있습니다."), c += 1), (e.startupForm === "reopen_same" || i.prevIndustryRelation === "same" && !r.inherited) && (o.push("폐업 후 동종 재개업은 폐업 후 3년(부도·파산은 2년) 경과 여부 확인이 필요합니다."), c += 1, s.push("폐업일~재창업일 경과기간(동종 3년 / 부도·파산 2년)을 확인해야 합니다.")), (i.hasExistingCorp === "yes" || i.isExistingExec === "yes") && o.push("기존 법인 보유·임원 등재 여부는 창업기업 독립성 판단에 영향을 줄 수 있습니다."), a = lp(a, Math.min(c, 2));
 	let d = [{
-		tone: dp(a),
+		tone: pp(a),
 		text: a === "bad" ? "창업기업 확인이 어려울 수 있습니다." : a === "good" ? "창업기업 확인 및 정책자금 검토 대상입니다." : r.inherited ? "기존 창업일 승계 기준으로 창업기업 확인 가능성이 있어 최초 창업 유효성 확인이 필요합니다." : "창업기업 확인 가능성 있으나 지분·승계 요건 확인이 필요합니다."
 	}];
 	return {
@@ -17049,55 +17055,55 @@ function hp(e, t, n, r) {
 		title: "창업지원법 기준",
 		subtitle: "정책자금 / 창업기업 확인 — 중소기업창업 지원법",
 		verdict: a,
-		conclusion: up[a],
+		conclusion: fp[a],
 		points: d,
 		risks: o,
 		checkPoints: s,
 		note: `창업기업 확인은 청년이 아니어도 요건 충족 시 가능합니다. 청년(만 39세 이하)은 별도 우대 요건입니다 — ${n.startupLawNote} · 동종 업종 판단 기준은 조특법과 다를 수 있습니다.`
 	};
 }
-function gp(e, t, n) {
+function vp(e, t, n) {
 	let r = [];
 	e && r.push({
-		tone: dp(e.verdict),
+		tone: pp(e.verdict),
 		text: e.verdict === "good" ? "취득세 감면 검토 가능" : e.verdict === "bad" ? "취득세 감면 어려움" : "취득세 감면 제한 검토 필요"
 	}), t && r.push({
-		tone: dp(t.verdict),
+		tone: pp(t.verdict),
 		text: t.verdict === "good" ? "재산세 감면 검토 가능" : t.verdict === "bad" ? "재산세 감면 어려움" : "재산세 감면 제한 검토 필요"
 	});
 	let i = "good";
-	return e && (i = cp(i, e.verdict)), t && (i = cp(i, t.verdict)), !e && !t && (i = "conditional"), {
+	return e && (i = up(i, e.verdict)), t && (i = up(i, t.verdict)), !e && !t && (i = "conditional"), {
 		key: "localTax",
 		title: "지방세 기준 (참고)",
 		subtitle: "취득세 / 재산세 / 등록면허세 — 지방세특례제한법",
 		verdict: i,
-		conclusion: up[i],
+		conclusion: fp[i],
 		points: r,
 		risks: n ? [`등록면허세: ${n}`] : [],
 		checkPoints: ["사업용으로 직접 사용하는 부동산인지(투자·임대 제외) 확인이 필요합니다.", "지방세특례제한법상 요건·적용기한을 관할 지자체에 확인하는 것이 안전합니다."],
 		note: "지방세 감면은 취득 목적·시점·권역에 따라 달라지며, 등록면허세는 개정·일몰 확인이 필요합니다."
 	};
 }
-function _p(e, t, n, r, i, a, o = []) {
+function yp(e, t, n, r, i, a, o = []) {
 	let s = t.find((e) => e.key === "incomeTax"), c = t.find((e) => e.key === "acquisitionTax"), l = t.find((e) => e.key === "propertyTax");
 	return [
-		mp(e, s, r, a, o),
-		hp(e, n, r, a),
-		gp(c, l, i)
+		gp(e, s, r, a, o),
+		_p(e, n, r, a),
+		vp(c, l, i)
 	];
 }
 //#endregion
 //#region src/tools/startupTax/lib/rules.ts
-var vp = [
+var bp = [
 	"bad",
 	"conditional",
 	"caution",
 	"good"
 ];
 function J(e, t) {
-	return vp.indexOf(e) <= vp.indexOf(t) ? e : t;
+	return bp.indexOf(e) <= bp.indexOf(t) ? e : t;
 }
-function yp(e) {
+function xp(e) {
 	switch (e) {
 		case "manufacturing":
 		case "ict":
@@ -17109,15 +17115,15 @@ function yp(e) {
 		default: return "unknown";
 	}
 }
-function bp(e) {
-	switch (yp(e)) {
+function Sp(e) {
+	switch (xp(e)) {
 		case "eligible": return null;
 		case "partial": return e === "wholesale_retail" ? "도소매업은 통신판매업(온라인 판매)만 감면 대상입니다. 일반 도매·소매는 대상이 아닙니다 — ★확인" : "전문서비스업 중 변호사·변리사·법무사·회계사·세무사·수의사·행정사·건축설계 등은 감면 대상이 아닙니다 — ★확인";
 		case "excluded": return e === "finance_insurance" ? "금융·보험업은 감면 대상이 아닌 것이 원칙입니다. 정보통신을 활용한 금융서비스 일부만 예외라 ★확인" : null;
 		default: return "업종 확인 필요 — 주업종 코드가 감면 대상 업종(조특법 §6③)에 있는지 ★확인";
 	}
 }
-function xp(e) {
+function Cp(e) {
 	let t = e.overconcentration;
 	switch (e.region) {
 		case "seoul": return t === "yes" ? {
@@ -17155,16 +17161,16 @@ function xp(e) {
 		};
 	}
 }
-var Sp = "사업장이 가평 · 연천 · 강화 · 옹진(수도권 인구감소지역)이면 수도권 밖과 같은 감면율, 아니면 한 단계 낮은 감면율(청년 75% · 일반 25%) — 주소 ★확인", Cp = [
+var wp = "사업장이 가평 · 연천 · 강화 · 옹진(수도권 인구감소지역)이면 수도권 밖과 같은 감면율, 아니면 한 단계 낮은 감면율(청년 75% · 일반 25%) — 주소 ★확인", Tp = [
 	"가평군",
 	"연천군",
 	"강화군",
 	"옹진군"
 ];
-function wp(e, t) {
+function Ep(e, t) {
 	return e.overconcentration === "yes" ? "overcrowded" : e.region === "metro_city" || e.region === "other_local" ? "outside" : e.overconcentration === "no" ? !t || e.region !== "gyeonggi_incheon" || e.popDecline === "yes" ? "outside" : e.popDecline === "no" ? "metro" : "metro_unsure" : "unknown";
 }
-function Tp(e, t) {
+function Dp(e, t) {
 	return e === "outside" ? {
 		youth: 100,
 		general: 50,
@@ -17187,21 +17193,21 @@ function Tp(e, t) {
 		text: t ? "청년 50~100% · 일반 0~50%(권역에 따라)" : "청년 50~100% · 일반 0~50%(과밀억제권역 여부에 따라)"
 	};
 }
-function Ep(e, t) {
+function Op(e, t) {
 	return !t || !/^\d{4}-\d{2}-\d{2}$/.test(t) || !/^\d{4}-\d{2}-\d{2}$/.test(e) ? null : t < e || t < `${Number(e.slice(0, 4)) + 3}${e.slice(4)}`;
 }
-function Dp(e) {
+function kp(e) {
 	return /^\d{4}-\d{2}-\d{2}$/.test(e) ? e >= "2025-01-01" ? "excluded" : "allowed" : null;
 }
 //#endregion
 //#region src/tools/startupTax/lib/options.ts
-var Op = [{
+var Ap = [{
 	value: "individual",
 	label: "개인사업자"
 }, {
 	value: "corporation",
 	label: "법인사업자"
-}], kp = [
+}], jp = [
 	{
 		value: "seoul",
 		label: "서울"
@@ -17218,7 +17224,7 @@ var Op = [{
 		value: "other_local",
 		label: "기타 지방"
 	}
-], Ap = [
+], Mp = [
 	{
 		value: "yes",
 		label: "예"
@@ -17231,7 +17237,7 @@ var Op = [{
 		value: "unknown",
 		label: "잘 모르겠음"
 	}
-], jp = [
+], Np = [
 	{
 		value: "manufacturing",
 		label: "제조업"
@@ -17264,7 +17270,7 @@ var Op = [{
 		value: "etc",
 		label: "기타"
 	}
-], Mp = [
+], Pp = [
 	{
 		value: "brand_new",
 		label: "완전 신규 창업"
@@ -17289,7 +17295,7 @@ var Op = [{
 		value: "unknown",
 		label: "잘 모르겠음"
 	}
-], Np = [
+], Fp = [
 	{
 		value: "incomeTax",
 		label: "법인세/소득세"
@@ -17307,27 +17313,27 @@ var Op = [{
 		label: "등록면허세"
 	}
 ];
-function Pp(e) {
+function Ip(e) {
 	return Object.fromEntries(e.map((e) => [e.value, e.label]));
 }
-var Fp = {
-	businessType: Pp(Op),
-	region: Pp(kp),
-	overconcentration: Pp(Ap),
-	industry: Pp(jp),
-	startupForm: Pp(Mp),
-	checkItem: Pp(Np)
+var Lp = {
+	businessType: Ip(Ap),
+	region: Ip(jp),
+	overconcentration: Ip(Mp),
+	industry: Ip(Np),
+	startupForm: Ip(Pp),
+	checkItem: Ip(Fp)
 };
 //#endregion
 //#region src/tools/startupTax/lib/consult.ts
-function Ip(e) {
-	return yp(e.industry) === "excluded";
+function Rp(e) {
+	return xp(e.industry) === "excluded";
 }
-function Lp(e) {
-	let t = yp(e.industry);
+function zp(e) {
+	let t = xp(e.industry);
 	return t === "partial" || t === "unknown";
 }
-var Rp = {
+var Bp = {
 	brand_new: "신규 창업",
 	conversion: "개인사업 법인전환",
 	acquisition: "기존 사업 양수",
@@ -17335,35 +17341,35 @@ var Rp = {
 	succession: "특수관계인 승계",
 	unknown: "창업 형태 미확인"
 };
-function zp(e) {
+function Vp(e) {
 	let t = [];
-	return e.startupForm && t.push(Rp[e.startupForm] ?? "창업 형태 미확인"), e.industry && t.push(Fp.industry[e.industry] ?? "업종 미확인"), e.overconcentration === "yes" ? t.push("수도권 과밀억제권역") : e.overconcentration === "no" ? t.push("비과밀억제권역") : t.push("과밀억제권역 미확인"), t.slice(0, 3);
+	return e.startupForm && t.push(Bp[e.startupForm] ?? "창업 형태 미확인"), e.industry && t.push(Lp.industry[e.industry] ?? "업종 미확인"), e.overconcentration === "yes" ? t.push("수도권 과밀억제권역") : e.overconcentration === "no" ? t.push("비과밀억제권역") : t.push("과밀억제권역 미확인"), t.slice(0, 3);
 }
-var Bp = {
+var Hp = {
 	A: "수천만 원 이상 절세 가능성",
 	B: "수백만~수천만 원 절세 가능성",
 	C: "제한적 절세 가능성",
 	D: "절세효과 기대 어려움"
 };
-function Vp(e, t, n, r, i) {
+function Up(e, t, n, r, i) {
 	let a = t.find((e) => e.key === "incomeTax")?.verdict === "good", o = t.filter((e) => e.verdict === "good").length;
-	if (r === "bad" || n === "bad" || Ip(e)) return {
+	if (r === "bad" || n === "bad" || Rp(e)) return {
 		level: "D",
-		label: Bp.D
+		label: Hp.D
 	};
 	let s = i === !0 || e.overconcentration === "no";
 	return n === "good" && a && s && o >= 2 ? {
 		level: "A",
-		label: Bp.A
+		label: Hp.A
 	} : a || n === "caution" ? {
 		level: "B",
-		label: Bp.B
+		label: Hp.B
 	} : {
 		level: "C",
-		label: Bp.C
+		label: Hp.C
 	};
 }
-function Hp(e, t, n = null) {
+function Wp(e, t, n = null) {
 	let r = [];
 	switch (e.startupForm) {
 		case "brand_new":
@@ -17385,19 +17391,19 @@ function Hp(e, t, n = null) {
 			r.push("창업 형태 미확인");
 			break;
 	}
-	return t === !0 ? r.push("청년 창업") : t === !1 ? r.push("청년 요건 미해당") : n !== null && r.push("청년 여부 확인 필요 (병역 기간)"), e.overconcentration === "no" ? r.push("비과밀억제권역") : e.overconcentration === "yes" && r.push("수도권 과밀억제권역"), Ip(e) ? r.push("부동산·금융업 (감면 제외 가능성)") : yp(e.industry) === "eligible" ? r.push("감면 대상 업종 가능성") : yp(e.industry) === "partial" ? r.push("세부 업종 확인 필요 (일부 제외)") : r.push("업종 확인 필요"), r;
-}
-function Up(e) {
-	let t = [];
-	return (e.overconcentration === "unknown" || e.overconcentration === "") && t.push("과밀억제권역 여부 확인"), (Ip(e) || Lp(e)) && t.push("정확한 업종코드 확인"), (e.startupForm === "unknown" || e.startupForm === "conversion" || e.startupForm === "acquisition" || e.startupForm === "reopen_same" || e.startupForm === "succession") && t.push("창업 인정 여부 확인"), t.push("최초 소득 발생연도 확인"), Zp(t).slice(0, 4);
-}
-function Wp(e, t) {
-	let n = [];
-	(e.startupForm === "conversion" || e.startupForm === "acquisition" || e.startupForm === "reopen_same" || e.startupForm === "succession" || e.startupForm === "unknown") && n.push("기존 사업 이력이 있으신가요? (폐업·양수·승계 포함)"), (e.startupForm === "reopen_same" || e.startupForm === "acquisition" || e.startupForm === "succession" || e.startupForm === "unknown") && n.push("동일 업종을 운영하신 경험이 있으신가요?"), (e.startupForm === "conversion" || e.businessType === "corporation") && n.push("개인사업자에서 법인전환을 하신 경우인가요?"), (e.overconcentration === "unknown" || e.overconcentration === "") && n.push("사업장을 어디에 두실 예정인가요? (수도권 과밀억제권역 여부)"), (Ip(e) || Lp(e)) && n.push("주업종의 정확한 업종코드(한국표준산업분류)는 무엇인가요?"), n.push("취득 예정인 사업용 부동산이 있으신가요?");
-	let r = e.advanced;
-	return (r.sameAddress === "yes" || r.sameAddress === "unknown" || r.hasExistingSole === "yes") && n.push("기존 사업장과 주소가 완전히 분리되어 있나요?"), (r.reuseIdentity === "yes" || r.reuseIdentity === "unknown" || r.employeeMoved === "yes" || e.startupForm === "acquisition") && n.push("기존 사업의 직원·거래처·홈페이지·상표를 그대로 사용하나요?"), (r.assetTakeoverRatio !== "" || e.startupForm === "acquisition" || e.startupForm === "conversion") && n.push("기존 사업의 자산을 얼마나 가져왔나요? (인수 비율)"), e.businessType === "corporation" && n.push("신규 법인의 대표 및 친족 지분율은 어떻게 되나요?"), (r.hasExistingCorp === "yes" || r.isExistingExec !== "no") && n.push("기존 법인의 임원으로 등재되어 있나요?"), n.push("실제 매출은 상품매출인가요, 제품매출인가요, 용역매출인가요?"), (t === !1 || t === null) && n.push("대표자 병역 이행 기간이 있으신가요? (조특법 청년 기간 연장 가능)"), Zp(n).slice(0, 8);
+	return t === !0 ? r.push("청년 창업") : t === !1 ? r.push("청년 요건 미해당") : n !== null && r.push("청년 여부 확인 필요 (병역 기간)"), e.overconcentration === "no" ? r.push("비과밀억제권역") : e.overconcentration === "yes" && r.push("수도권 과밀억제권역"), Rp(e) ? r.push("부동산·금융업 (감면 제외 가능성)") : xp(e.industry) === "eligible" ? r.push("감면 대상 업종 가능성") : xp(e.industry) === "partial" ? r.push("세부 업종 확인 필요 (일부 제외)") : r.push("업종 확인 필요"), r;
 }
 function Gp(e) {
+	let t = [];
+	return (e.overconcentration === "unknown" || e.overconcentration === "") && t.push("과밀억제권역 여부 확인"), (Rp(e) || zp(e)) && t.push("정확한 업종코드 확인"), (e.startupForm === "unknown" || e.startupForm === "conversion" || e.startupForm === "acquisition" || e.startupForm === "reopen_same" || e.startupForm === "succession") && t.push("창업 인정 여부 확인"), t.push("최초 소득 발생연도 확인"), $p(t).slice(0, 4);
+}
+function Kp(e, t) {
+	let n = [];
+	(e.startupForm === "conversion" || e.startupForm === "acquisition" || e.startupForm === "reopen_same" || e.startupForm === "succession" || e.startupForm === "unknown") && n.push("기존 사업 이력이 있으신가요? (폐업·양수·승계 포함)"), (e.startupForm === "reopen_same" || e.startupForm === "acquisition" || e.startupForm === "succession" || e.startupForm === "unknown") && n.push("동일 업종을 운영하신 경험이 있으신가요?"), (e.startupForm === "conversion" || e.businessType === "corporation") && n.push("개인사업자에서 법인전환을 하신 경우인가요?"), (e.overconcentration === "unknown" || e.overconcentration === "") && n.push("사업장을 어디에 두실 예정인가요? (수도권 과밀억제권역 여부)"), (Rp(e) || zp(e)) && n.push("주업종의 정확한 업종코드(한국표준산업분류)는 무엇인가요?"), n.push("취득 예정인 사업용 부동산이 있으신가요?");
+	let r = e.advanced;
+	return (r.sameAddress === "yes" || r.sameAddress === "unknown" || r.hasExistingSole === "yes") && n.push("기존 사업장과 주소가 완전히 분리되어 있나요?"), (r.reuseIdentity === "yes" || r.reuseIdentity === "unknown" || r.employeeMoved === "yes" || e.startupForm === "acquisition") && n.push("기존 사업의 직원·거래처·홈페이지·상표를 그대로 사용하나요?"), (r.assetTakeoverRatio !== "" || e.startupForm === "acquisition" || e.startupForm === "conversion") && n.push("기존 사업의 자산을 얼마나 가져왔나요? (인수 비율)"), e.businessType === "corporation" && n.push("신규 법인의 대표 및 친족 지분율은 어떻게 되나요?"), (r.hasExistingCorp === "yes" || r.isExistingExec !== "no") && n.push("기존 법인의 임원으로 등재되어 있나요?"), n.push("실제 매출은 상품매출인가요, 제품매출인가요, 용역매출인가요?"), (t === !1 || t === null) && n.push("대표자 병역 이행 기간이 있으신가요? (조특법 청년 기간 연장 가능)"), $p(n).slice(0, 8);
+}
+function qp(e) {
 	return [
 		"창업 연혁 확인",
 		"업종 코드 검토",
@@ -17406,19 +17412,19 @@ function Gp(e) {
 		"최초 소득 발생연도 검토"
 	];
 }
-var Kp = {
+var Jp = {
 	incomeTax: "법인세·소득세",
 	acquisitionTax: "취득세",
 	propertyTax: "재산세"
 };
-function qp(e, t, n) {
+function Yp(e, t, n) {
 	let r = [];
 	(n === "bad" || t === "bad") && r.push({
 		tone: "bad",
 		text: "창업 제외 가능성이 높아 세제혜택 적용이 어려울 수 있습니다."
 	});
 	for (let t of e) {
-		let e = Kp[t.key] ?? t.title;
+		let e = Jp[t.key] ?? t.title;
 		switch (t.verdict) {
 			case "good":
 				r.push({
@@ -17448,16 +17454,16 @@ function qp(e, t, n) {
 	}
 	return r;
 }
-function Jp(e) {
+function Xp(e) {
 	return e.length === 0 ? "상담 시 창업 인정 여부와 업종코드를 확인하면 적용 여부가 분명해집니다." : `상담 시 ${e.slice(0, 2).map((e) => e.replace(/\s*확인$/, "").replace(/\s*여부$/, "")).join(", ")} 등을 확인하면 적용 가능 여부가 분명해집니다.`;
 }
-function Yp(e, t) {
+function Zp(e, t) {
 	let n = [];
-	return n.push("업종코드에 따라 감면 적용 여부가 달라질 수 있습니다."), e.overconcentration !== "no" && n.push("과밀억제권역 여부에 따라 결과가 크게 달라질 수 있습니다."), e.startupForm === "conversion" && n.push("법인전환 구조에 따라 창업 인정 여부가 달라질 수 있습니다."), (e.startupForm === "acquisition" || e.startupForm === "succession" || e.startupForm === "reopen_same") && n.push("사업 양수·승계 구조에 따라 창업 인정 여부가 달라질 수 있습니다."), n.push("사업장 주소(소재지)가 감면 판정에 중요할 수 있습니다."), (t === !1 || t === null) && n.push("병역 이행 기간에 따라 청년 감면 대상 여부가 달라질 수 있습니다."), Zp(n).slice(0, 5);
+	return n.push("업종코드에 따라 감면 적용 여부가 달라질 수 있습니다."), e.overconcentration !== "no" && n.push("과밀억제권역 여부에 따라 결과가 크게 달라질 수 있습니다."), e.startupForm === "conversion" && n.push("법인전환 구조에 따라 창업 인정 여부가 달라질 수 있습니다."), (e.startupForm === "acquisition" || e.startupForm === "succession" || e.startupForm === "reopen_same") && n.push("사업 양수·승계 구조에 따라 창업 인정 여부가 달라질 수 있습니다."), n.push("사업장 주소(소재지)가 감면 판정에 중요할 수 있습니다."), (t === !1 || t === null) && n.push("병역 이행 기간에 따라 청년 감면 대상 여부가 달라질 수 있습니다."), $p(n).slice(0, 5);
 }
-function Xp(e, t, n, r) {
+function Qp(e, t, n, r) {
 	let i = [];
-	e.startupForm === "conversion" && i.push("법인전환"), e.startupForm === "acquisition" && i.push("개인사업 양수"), e.startupForm === "succession" && i.push("특수관계인 승계"), e.startupForm === "reopen_same" && i.push("동종업 재창업"), (e.startupForm === "unknown" || e.startupForm === "") && i.push("창업 형태 불명확"), e.overconcentration === "yes" && i.push("과밀억제권역"), (e.overconcentration === "unknown" || e.overconcentration === "") && i.push("과밀억제권역 불명확"), Ip(e) && i.push("감면 제외 우려 업종"), yp(e.industry) === "partial" && i.push("업종 세부 확인 (일부 제외)"), yp(e.industry) === "unknown" && i.push("업종 불명확");
+	e.startupForm === "conversion" && i.push("법인전환"), e.startupForm === "acquisition" && i.push("개인사업 양수"), e.startupForm === "succession" && i.push("특수관계인 승계"), e.startupForm === "reopen_same" && i.push("동종업 재창업"), (e.startupForm === "unknown" || e.startupForm === "") && i.push("창업 형태 불명확"), e.overconcentration === "yes" && i.push("과밀억제권역"), (e.overconcentration === "unknown" || e.overconcentration === "") && i.push("과밀억제권역 불명확"), Rp(e) && i.push("감면 제외 우려 업종"), xp(e.industry) === "partial" && i.push("업종 세부 확인 (일부 제외)"), xp(e.industry) === "unknown" && i.push("업종 불명확");
 	let a = t.find((e) => e.key === "acquisitionTax");
 	a && a.verdict !== "good" && i.push("취득세 검토 필요");
 	let o = t.find((e) => e.key === "propertyTax");
@@ -17485,23 +17491,23 @@ function Xp(e, t, n, r) {
 		factors: i
 	};
 }
-function Zp(e) {
+function $p(e) {
 	return [...new Set(e)];
 }
 //#endregion
 //#region src/tools/startupTax/lib/judgement.ts
-var Qp = {
+var em = {
 	good: "현재 정보 기준으로 창업감면 적용 가능성이 높아 보입니다.",
 	caution: "창업감면 가능성은 있으나 일부 핵심 항목 확인이 필요합니다.",
 	conditional: "감면 가능성은 있으나 적용 여부가 크게 달라질 수 있습니다.",
 	bad: "현재 정보 기준으로는 창업감면 적용이 어려워 보입니다."
-}, $p = "생년월일·창업일을 입력해야 판정합니다.", em = "생년월일이 창업일보다 늦습니다. 날짜를 확인해야 판정합니다.", tm = "예비창업 — 창업 후 판정합니다. 지금 결과는 참고용입니다.", nm = {
+}, tm = "생년월일·창업일을 입력해야 판정합니다.", nm = "생년월일이 창업일보다 늦습니다. 날짜를 확인해야 판정합니다.", rm = "예비창업 — 창업 후 판정합니다. 지금 결과는 참고용입니다.", im = {
 	bad: 0,
 	conditional: 1,
 	caution: 2,
 	good: 3
 };
-function rm(e) {
+function am(e) {
 	switch (e.startupForm) {
 		case "brand_new": return {
 			verdict: "good",
@@ -17533,31 +17539,31 @@ function rm(e) {
 		};
 	}
 }
-function im(e) {
+function om(e) {
 	return e === "caution" || e === "bad";
 }
-function am(e, t, n) {
+function sm(e, t, n) {
 	let r = e;
 	return n.regionInconsistent && (r = J(r, "caution"), t.push("사업장 지역과 과밀억제권역 답이 서로 맞지 않아 주소 확인이 필요합니다.")), n.datesMissing ? (r = J(r, "conditional"), t.push("생년월일·창업일을 입력해야 판정합니다.")) : n.future && (r = J(r, "conditional"), t.push("예비창업 — 창업 후 판정합니다.")), r;
 }
-function om(e, t, n) {
+function cm(e, t, n) {
 	let r = [], i = [
 		"창업 지역·업종·과밀억제권역 여부에 따라 감면율(0%~100%)이 달라집니다.",
 		"최초로 소득이 발생한 과세연도 기준으로 감면 기간이 산정됩니다.",
 		"업종 코드(한국표준산업분류)가 감면 대상 업종에 해당하는지 확인이 필요합니다."
-	], a, o, s = yp(e.industry), c = e.overconcentration, l = n.youthTax;
+	], a, o, s = xp(e.industry), c = e.overconcentration, l = n.youthTax;
 	if (s === "excluded") a = "bad", r.push(e.industry === "real_estate" ? "부동산업은 창업중소기업 세액감면 대상 업종에서 제외되는 경우가 많습니다." : "금융·보험업은 창업중소기업 세액감면 대상 업종에 해당하지 않을 가능성이 높습니다."), r.push("대상 업종 여부를 업종 코드로 다시 확인할 필요가 있습니다."), o = "대표님 업종은 창업감면 대상 업종에서 제외될 수 있어, 정확한 업종 코드 확인이 먼저 필요합니다.";
 	else if (e.startupForm === "reopen_same") a = "bad", r.push("폐업 후 같은 업종을 다시 시작한 것은 조특법상 창업으로 보지 않습니다. (조특법 §6⑩)"), r.push("폐업 전과 업종이 달라졌다면 결과가 달라질 수 있어 확인이 필요합니다."), o = "폐업 전과 같은 업종을 다시 시작하신 경우 조특법 창업감면은 받기 어렵습니다. 업종이 달라졌는지부터 확인하겠습니다.";
-	else if (im(t)) a = "caution", r.push("창업 인정 여부가 불확실하여 감면 적용에 주의가 필요합니다."), r.push("창업 형태(전환·양수·승계 등)에 따라 적용이 제한될 수 있습니다."), o = "이 케이스는 신규창업이라기보다 법인전환·사업승계로 볼 여지가 있어 창업감면 적용이 제한될 수 있습니다.", c !== "no" && l !== !0 && (a = "conditional", r.push("과밀억제권역에서 청년이 아니면 원칙적으로 감면이 없어(0%) 생계형·벤처 해당 여부 확인이 필요합니다."));
+	else if (om(t)) a = "caution", r.push("창업 인정 여부가 불확실하여 감면 적용에 주의가 필요합니다."), r.push("창업 형태(전환·양수·승계 등)에 따라 적용이 제한될 수 있습니다."), o = "이 케이스는 신규창업이라기보다 법인전환·사업승계로 볼 여지가 있어 창업감면 적용이 제한될 수 있습니다.", c !== "no" && l !== !0 && (a = "conditional", r.push("과밀억제권역에서 청년이 아니면 원칙적으로 감면이 없어(0%) 생계형·벤처 해당 여부 확인이 필요합니다."));
 	else if (t === "conditional") a = "conditional", r.push("창업 형태가 확인되어야 감면 적용 여부를 판단할 수 있습니다."), r.push("신규 창업으로 확인되면 감면 가능성이 높아집니다."), o = "창업 형태(신규/전환/양수)를 먼저 확인하면 감면 가능 여부가 분명해집니다.";
 	else if (c === "no") {
 		let e = n.zone;
 		a = e === "metro_unsure" ? "caution" : "good", l === !0 ? e === "metro" ? (r.push("청년 창업 + 수도권(과밀억제권역 · 인구감소지역 밖) — 2026년 이후 창업이라 감면율 75%입니다."), o = "대표님은 청년 창업이지만 2026년부터 수도권(과밀억제권역 밖)은 감면율이 75%로 한 단계 낮아졌습니다. 그래도 5년간 법인세 · 소득세의 4분의 3을 덜 냅니다.") : e === "metro_unsure" ? (r.push("청년 창업 + 경기 · 인천의 과밀억제권역 밖 — 2026년 이후 창업은 인구감소지역(가평 · 연천 · 강화 · 옹진)이면 100%, 아니면 75%입니다."), o = "청년 창업이라 감면이 큽니다. 사업장 주소가 인구감소지역인지에 따라 100%인지 75%인지 정해지니 주소부터 확인하겠습니다.") : (r.push("청년 창업 + 수도권 과밀억제권역 외 지역으로 유리한 조건입니다(감면율 100%)."), r.push("청년창업중소기업 세액감면(높은 감면율) 적용 가능성을 검토할 수 있습니다."), o = "대표님은 청년 + 비과밀억제권역 창업으로, 창업감면에서 가장 유리한 구간에 해당할 가능성이 있습니다.") : (r.push(e === "metro" ? "수도권(과밀억제권역 · 인구감소지역 밖) 창업 — 2026년 이후 창업은 일반 창업중소기업 감면율 25%입니다(연 수입금액 8천만원 이하인 해는 75%)." : e === "metro_unsure" ? "경기 · 인천의 과밀억제권역 밖 — 2026년 이후 창업은 인구감소지역이면 일반 50%, 아니면 25%입니다(주소 ★확인)." : "비과밀억제권역 창업으로 일반 창업중소기업 세액감면(감면율 50%) 검토가 가능합니다."), l === null && r.push("병역 기간을 빼면 청년(감면율 우대)일 수 있어 확인이 필요합니다."), o = "대표님 케이스는 창업감면 가능성이 있어 보이지만, 업종 코드와 최초 소득 발생연도 확인이 먼저 필요합니다.");
 	} else l === !0 ? (a = "caution", c === "yes" ? (r.push("청년 창업이지만 수도권 과밀억제권역으로 감면율이 50%로 낮아집니다."), r.push("과밀억제권역에서는 감면율이 낮아지거나 적용이 제한될 수 있습니다."), o = "청년 창업이지만 과밀억제권역이라 감면율이 달라질 수 있어, 권역 여부 확인이 우선입니다.") : (r.push("청년 창업이지만 과밀억제권역 여부에 따라 감면율이 50%~100%로 달라집니다."), r.push("사업장 주소로 과밀억제권역인지 먼저 확인해야 합니다."), o = "청년 창업이라 감면 가능성은 있으나, 과밀억제권역 여부에 따라 감면율이 크게 다릅니다.")) : (a = "conditional", r.push(c === "yes" ? "과밀억제권역에서 청년이 아니면 창업감면이 없는 것(0%)이 원칙입니다." : "과밀억제권역이라면 청년이 아닌 경우 창업감면이 없을 수 있습니다(0%)."), r.push("생계형(연 매출 8천만원 이하)·벤처기업이면 감면받을 수 있어 확인이 필요합니다."), o = "과밀억제권역에서 청년이 아니시면 원칙적으로 감면이 없습니다. 연 매출 8천만원 이하이거나 벤처기업이면 달라지니 그것부터 확인하겠습니다.");
-	let u = s === "excluded" || e.startupForm === "reopen_same" || im(t) || t === "conditional";
+	let u = s === "excluded" || e.startupForm === "reopen_same" || om(t) || t === "conditional";
 	n.venture === !0 && !u && l !== !0 && (n.rates.general ?? 0) < 50 ? (a = "good", r.push(`창업 후 3년 안에 벤처기업 확인(확인일 ${e.ventureDate}) — 창업벤처중소기업 감면 50%(조특법 §6② · 과밀억제권역도 받음 · 확인받은 뒤 처음 소득이 난 해부터 5년).`), o = "창업 후 3년 안에 벤처기업 확인을 받으셔서, 사업장 권역과 상관없이 5년간 법인세 · 소득세 절반을 감면받을 수 있습니다. 벤처 확인이 유지되는지만 같이 보겠습니다.") : n.venture === !1 && l !== !0 && (n.rates.general ?? 0) < 50 && r.push(`벤처기업 확인(확인일 ${e.ventureDate})이 창업 3년 뒤라 창업벤처중소기업 감면(§6②)은 해당하지 않습니다.`), s === "partial" ? (a = J(a, "caution"), r.push(e.industry === "wholesale_retail" ? "도소매업은 통신판매업만 감면 대상이라 세부 업종 확인이 필요합니다." : "전문서비스업은 변호사·세무사·회계사 등 전문직이 감면 대상에서 빠져 세부 업종 확인이 필요합니다.")) : s === "unknown" && (a = J(a, "caution"), r.push("업종 확인 필요 — 감면 대상 업종인지 업종 코드로 확인해야 합니다."));
 	let d = n.lineage, f = n.venture === !0 && e.ventureDate && !u && l !== !0 ? Number(e.ventureDate.slice(0, 4)) + 4 : null, p = d.taxLastYear !== null && f !== null ? Math.max(d.taxLastYear, f) : d.taxLastYear;
-	return !d.inherited && p !== null && (n.baseYear > p ? (a = "bad", r.push(f !== null && p === f ? `벤처 확인한 해부터 5개 과세연도(~${p}년)가 지나 감면 기간이 끝났을 가능성이 높습니다.` : `창업한 해부터 5개 과세연도(~${p}년)가 지나 감면 기간이 끝났을 가능성이 높습니다.`)) : n.baseYear === p && (a = J(a, "caution"), r.push(`올해(${p}년)가 감면 마지막 과세연도일 수 있습니다.`))), n.after2026 && r.push(`2026년 이후 창업 — 개정 감면율표(조특법 §6①)로 봤습니다: ${n.rates.text}.`), a = am(a, r, n), r.push("정확한 감면율은 창업지역, 업종, 과밀억제권역, 최초 소득 발생연도에 따라 달라집니다."), {
+	return !d.inherited && p !== null && (n.baseYear > p ? (a = "bad", r.push(f !== null && p === f ? `벤처 확인한 해부터 5개 과세연도(~${p}년)가 지나 감면 기간이 끝났을 가능성이 높습니다.` : `창업한 해부터 5개 과세연도(~${p}년)가 지나 감면 기간이 끝났을 가능성이 높습니다.`)) : n.baseYear === p && (a = J(a, "caution"), r.push(`올해(${p}년)가 감면 마지막 과세연도일 수 있습니다.`))), n.after2026 && r.push(`2026년 이후 창업 — 개정 감면율표(조특법 §6①)로 봤습니다: ${n.rates.text}.`), a = sm(a, r, n), r.push("정확한 감면율은 창업지역, 업종, 과밀억제권역, 최초 소득 발생연도에 따라 달라집니다."), {
 		key: "incomeTax",
 		title: "법인세 / 소득세 감면",
 		verdict: a,
@@ -17566,23 +17572,23 @@ function om(e, t, n) {
 		consultScript: o
 	};
 }
-function sm(e, t, n) {
-	let r = yp(n.industry);
+function lm(e, t, n) {
+	let r = xp(n.industry);
 	return r === "excluded" ? (t.push("감면 대상 업종이 아니면 지방세 창업감면도 받기 어렵습니다."), "bad") : r === "eligible" ? e : (t.push("지방세 창업감면도 대상 업종이어야 하므로 업종 확인이 필요합니다."), J(e, "caution"));
 }
-function cm(e, t, n, r) {
+function um(e, t, n, r) {
 	let i = n.lineage.businessAgeYears;
 	if (i === null || i <= 4) return e;
 	let a = Math.floor(i);
 	return r === "acquisition" ? (t.push(`창업한 지 ${a}년이 지나 지금 사는 부동산은 취득세 창업감면(창업 후 4년 안 취득) 대상이 아닙니다 — 4년 안에 산 것은 그때 신고했는지 ★확인`), J(e, "caution")) : i > 9 ? (t.push(`창업한 지 ${a}년이 지나 재산세 창업감면 기간(창업 후 4년 안 취득 · 그 뒤 감면 기간)이 끝났을 가능성이 높습니다.`), J(e, "bad")) : (t.push(`창업한 지 ${a}년이 지나 창업 후 4년 안에 산 사업용 부동산만 재산세 감면이 남아 있을 수 있습니다 — 산 날 ★확인`), J(e, "caution"));
 }
-function lm(e, t, n) {
+function dm(e, t, n) {
 	let r = [], i = [
 		"취득한 부동산이 사업용(직접 사용)인지 확인이 필요합니다.",
 		"창업일로부터 일정 기간 내 취득한 사업용 재산인지 확인이 필요합니다.",
 		"지방세특례제한법상 감면 요건과 적용기한을 관할 지자체에 확인하는 것이 안전합니다."
 	], a, o, s = e.overconcentration === "yes";
-	return im(t) ? (a = "bad", r.push("창업 인정 여부가 불확실하여 취득세 감면 적용이 어려울 수 있습니다."), r.push("창업으로 인정되지 않으면 취득세 감면 대상에서 제외될 수 있습니다."), o = "창업 인정 여부가 불확실해 취득세 감면은 보수적으로 보는 것이 안전합니다.") : t === "conditional" ? (a = "conditional", r.push("창업 인정 여부와 사업용 부동산 취득 계획이 확인되어야 판단할 수 있습니다."), r.push("신규 창업 + 사업용 직접 사용이면 감면 가능성이 생깁니다."), o = "취득세는 창업 인정 여부와 사업용 부동산 취득 계획 확인 후 판단이 가능합니다.") : s ? (a = "bad", r.push("지방세 창업감면(지특법 §58의3)은 원칙적으로 과밀억제권역 밖 창업만 대상입니다."), r.push("과밀억제권역 내 취득은 중과 또는 감면 배제 대상이 될 수 있습니다."), o = "과밀억제권역이라 취득세는 감면이 어렵고 오히려 불리할 수 있어, 권역·중과 여부 확인이 필요합니다.") : e.overconcentration === "no" ? (a = "good", r.push("비과밀억제권역으로 창업 사업용 부동산 취득세 감면 가능성이 있습니다."), r.push("사업용으로 직접 사용하는 부동산이라면 감면 검토가 가능합니다."), o = "비과밀억제권역이라 사업용 부동산 취득세 감면 가능성이 있어 보입니다. 사업용 사용 여부를 확인해 주세요.") : (a = "conditional", r.push("과밀억제권역 여부가 불분명하여 취득세 감면 판단이 어렵습니다."), r.push("권역 여부에 따라 결과가 크게 달라집니다."), o = "과밀억제권역 여부가 확인되어야 취득세 감면 판단이 가능합니다."), a = sm(a, r, e), a = cm(a, r, n, "acquisition"), a = am(a, r, n), {
+	return om(t) ? (a = "bad", r.push("창업 인정 여부가 불확실하여 취득세 감면 적용이 어려울 수 있습니다."), r.push("창업으로 인정되지 않으면 취득세 감면 대상에서 제외될 수 있습니다."), o = "창업 인정 여부가 불확실해 취득세 감면은 보수적으로 보는 것이 안전합니다.") : t === "conditional" ? (a = "conditional", r.push("창업 인정 여부와 사업용 부동산 취득 계획이 확인되어야 판단할 수 있습니다."), r.push("신규 창업 + 사업용 직접 사용이면 감면 가능성이 생깁니다."), o = "취득세는 창업 인정 여부와 사업용 부동산 취득 계획 확인 후 판단이 가능합니다.") : s ? (a = "bad", r.push("지방세 창업감면(지특법 §58의3)은 원칙적으로 과밀억제권역 밖 창업만 대상입니다."), r.push("과밀억제권역 내 취득은 중과 또는 감면 배제 대상이 될 수 있습니다."), o = "과밀억제권역이라 취득세는 감면이 어렵고 오히려 불리할 수 있어, 권역·중과 여부 확인이 필요합니다.") : e.overconcentration === "no" ? (a = "good", r.push("비과밀억제권역으로 창업 사업용 부동산 취득세 감면 가능성이 있습니다."), r.push("사업용으로 직접 사용하는 부동산이라면 감면 검토가 가능합니다."), o = "비과밀억제권역이라 사업용 부동산 취득세 감면 가능성이 있어 보입니다. 사업용 사용 여부를 확인해 주세요.") : (a = "conditional", r.push("과밀억제권역 여부가 불분명하여 취득세 감면 판단이 어렵습니다."), r.push("권역 여부에 따라 결과가 크게 달라집니다."), o = "과밀억제권역 여부가 확인되어야 취득세 감면 판단이 가능합니다."), a = lm(a, r, e), a = um(a, r, n, "acquisition"), a = sm(a, r, n), {
 		key: "acquisitionTax",
 		title: "취득세 감면",
 		verdict: a,
@@ -17591,13 +17597,13 @@ function lm(e, t, n) {
 		consultScript: o
 	};
 }
-function um(e, t, n) {
+function fm(e, t, n) {
 	let r = [], i = [
 		"해당 부동산을 사업에 직접 사용하는지(자가 사용) 확인이 필요합니다.",
 		"단순 투자용·임대용 부동산은 감면 대상에서 제외될 수 있습니다.",
 		"재산세 감면은 본 진단에서 별도 입력을 받지 않으므로 안내 위주로 참고해 주세요."
 	], a, o;
-	return im(t) ? (a = "caution", r.push("창업 인정 여부가 불확실하여 재산세 감면도 보수적으로 봐야 합니다."), r.push("사업용 직접 사용 부동산이 아니라면 감면이 어렵습니다."), o = "재산세 감면은 창업 인정과 사업용 직접 사용이 전제이므로, 두 가지를 먼저 확인해 주세요.") : t === "conditional" ? (a = "conditional", r.push("창업 형태가 확인되어야 재산세 감면 판단이 가능합니다."), r.push("사업용 직접 사용 여부도 함께 확인되어야 합니다."), o = "재산세 감면은 창업 인정 여부와 부동산 사용 형태 확인 후 판단이 가능합니다.") : e.overconcentration === "yes" ? (a = "bad", r.push("지방세 창업감면(지특법 §58의3)은 원칙적으로 과밀억제권역 밖 창업만 대상입니다."), r.push("과밀억제권역 창업은 재산세 감면도 받기 어렵습니다."), o = "과밀억제권역 창업이라 재산세 창업감면은 어렵습니다. 예외가 있는지만 확인하겠습니다.") : e.overconcentration === "no" ? (a = "good", r.push("창업 인정 가능성이 있고 사업용 직접 사용 부동산이면 감면 가능성이 있습니다."), r.push("단, 투자용·임대용 부동산은 불리하므로 사용 형태 확인이 필요합니다."), o = "사업장으로 직접 사용하는 부동산이라면 재산세 감면 가능성이 있습니다. 임대·투자용이면 달라집니다.") : (a = "conditional", r.push("과밀억제권역 여부가 확인되어야 재산세 감면 판단이 가능합니다."), r.push("사업용 직접 사용 여부도 함께 확인되어야 합니다."), o = "과밀억제권역 여부와 부동산 사용 형태가 확인되어야 재산세 감면 판단이 가능합니다."), a = sm(a, r, e), a = cm(a, r, n, "property"), a = am(a, r, n), {
+	return om(t) ? (a = "caution", r.push("창업 인정 여부가 불확실하여 재산세 감면도 보수적으로 봐야 합니다."), r.push("사업용 직접 사용 부동산이 아니라면 감면이 어렵습니다."), o = "재산세 감면은 창업 인정과 사업용 직접 사용이 전제이므로, 두 가지를 먼저 확인해 주세요.") : t === "conditional" ? (a = "conditional", r.push("창업 형태가 확인되어야 재산세 감면 판단이 가능합니다."), r.push("사업용 직접 사용 여부도 함께 확인되어야 합니다."), o = "재산세 감면은 창업 인정 여부와 부동산 사용 형태 확인 후 판단이 가능합니다.") : e.overconcentration === "yes" ? (a = "bad", r.push("지방세 창업감면(지특법 §58의3)은 원칙적으로 과밀억제권역 밖 창업만 대상입니다."), r.push("과밀억제권역 창업은 재산세 감면도 받기 어렵습니다."), o = "과밀억제권역 창업이라 재산세 창업감면은 어렵습니다. 예외가 있는지만 확인하겠습니다.") : e.overconcentration === "no" ? (a = "good", r.push("창업 인정 가능성이 있고 사업용 직접 사용 부동산이면 감면 가능성이 있습니다."), r.push("단, 투자용·임대용 부동산은 불리하므로 사용 형태 확인이 필요합니다."), o = "사업장으로 직접 사용하는 부동산이라면 재산세 감면 가능성이 있습니다. 임대·투자용이면 달라집니다.") : (a = "conditional", r.push("과밀억제권역 여부가 확인되어야 재산세 감면 판단이 가능합니다."), r.push("사업용 직접 사용 여부도 함께 확인되어야 합니다."), o = "과밀억제권역 여부와 부동산 사용 형태가 확인되어야 재산세 감면 판단이 가능합니다."), a = lm(a, r, e), a = um(a, r, n, "property"), a = sm(a, r, n), {
 		key: "propertyTax",
 		title: "재산세 감면",
 		verdict: a,
@@ -17606,7 +17612,7 @@ function um(e, t, n) {
 		consultScript: o
 	};
 }
-function dm(e) {
+function pm(e) {
 	let t = [
 		"현재 시점의 지방세특례제한법 개정·일몰(적용기한) 여부를 확인해야 합니다.",
 		"관할 지자체의 해석 및 적용기한을 직접 확인하는 것이 안전합니다.",
@@ -17618,23 +17624,23 @@ function dm(e) {
 		checkPoints: t
 	};
 }
-function fm(e, t, n, r) {
-	let i = [], a = yp(e.industry);
+function mm(e, t, n, r) {
+	let i = [], a = xp(e.industry);
 	r && i.push(r);
-	let o = bp(e.industry);
+	let o = Sp(e.industry);
 	o && i.push(o), e.startupForm === "reopen_same" && i.push("폐업 후 같은 업종 재개업은 조특법상 창업이 아닙니다(§6⑩). 폐업 전과 업종이 정말 같은지 ★확인"), a !== "excluded" && e.overconcentration !== "no" && t.youthTax !== !0 && i.push(t.venture === !0 ? `창업 3년 안 벤처 확인(${e.ventureDate}) — 과밀억제권역이어도 창업벤처중소기업 감면 50%(§6②). 감면 기간 중 벤처 확인이 끊기지 않았는지 ★확인` : "과밀억제권역에서 청년이 아니면 감면 0%가 원칙입니다. 생계형(연 매출 8천만원 이하)·벤처기업이면 감면 가능 — ★확인"), t.youthTax === null && n !== null && i.push(`창업 당시 만 ${n}세 — 병역 기간(최대 6년)을 빼면 청년일 수 있습니다. 병역 기간 ★확인`), e.businessType === "corporation" && (t.youthTax === !0 || t.youthTax === null && n !== null) && i.push("법인은 청년 대표가 최대주주(최대출자자)여야 청년 감면을 받습니다 — 지분 ★확인");
 	let s = t.lineage;
-	return s.taxLastYear !== null && s.hasTaxRemaining === !1 ? i.push(`감면 기간(~${s.taxLastYear}년 과세연도)이 끝난 것으로 봤습니다. 처음 소득이 난 해가 늦었거나 지난 해분 신고·경정청구가 남았다면 받을 수 있습니다 — ★확인`) : s.taxLastYear !== null && s.taxRemainingYears === 1 && i.push(`올해(${s.taxLastYear}년)가 감면 마지막 과세연도일 수 있습니다. 처음 소득이 난 해에 따라 달라집니다 — ★확인`), s.taxLastYear !== null && s.taxRemainingYears !== null && s.taxRemainingYears <= 1 && e.businessType === "corporation" && i.push("과세연도는 1~12월로 계산했습니다. 법인 사업연도가 다르면 감면 기간이 달라집니다 — ★확인"), t.zone === "metro_unsure" && i.push(Sp), a !== "excluded" && Dp(e.startupDate) === "excluded" && i.push("2025년 이후 창업 — 같은 과세연도에 통합고용세액공제와 함께 받지 못할 수 있습니다(개정 조특법). 직원을 늘린 해에는 두 혜택 중 큰 쪽을 비교 — ★확인"), e.overconcentration === "yes" && a !== "excluded" && i.push("과밀억제권역 창업은 취득세·재산세 창업감면(지특법 §58의3) 대상이 아닌 것이 원칙입니다 — 예외 ★확인"), [...new Set(i)];
+	return s.taxLastYear !== null && s.hasTaxRemaining === !1 ? i.push(`감면 기간(~${s.taxLastYear}년 과세연도)이 끝난 것으로 봤습니다. 처음 소득이 난 해가 늦었거나 지난 해분 신고·경정청구가 남았다면 받을 수 있습니다 — ★확인`) : s.taxLastYear !== null && s.taxRemainingYears === 1 && i.push(`올해(${s.taxLastYear}년)가 감면 마지막 과세연도일 수 있습니다. 처음 소득이 난 해에 따라 달라집니다 — ★확인`), s.taxLastYear !== null && s.taxRemainingYears !== null && s.taxRemainingYears <= 1 && e.businessType === "corporation" && i.push("과세연도는 1~12월로 계산했습니다. 법인 사업연도가 다르면 감면 기간이 달라집니다 — ★확인"), t.zone === "metro_unsure" && i.push(wp), a !== "excluded" && kp(e.startupDate) === "excluded" && i.push("2025년 이후 창업 — 같은 과세연도에 통합고용세액공제와 함께 받지 못할 수 있습니다(개정 조특법). 직원을 늘린 해에는 두 혜택 중 큰 쪽을 비교 — ★확인"), e.overconcentration === "yes" && a !== "excluded" && i.push("과밀억제권역 창업은 취득세·재산세 창업감면(지특법 §58의3) 대상이 아닌 것이 원칙입니다 — 예외 ★확인"), [...new Set(i)];
 }
-var pm = {
+var hm = {
 	outside: "과밀억제권역 밖",
 	metro: "수도권(과밀억제권역 · 인구감소지역 밖)",
 	metro_unsure: "경기 · 인천 과밀억제권역 밖",
 	overcrowded: "수도권 과밀억제권역",
 	unknown: "권역 확인 전"
 };
-function mm(e, t, n) {
-	let { zone: r, rates: i, after2026: a } = e, o = e.venture === !0 && t !== !0 && (i.general ?? 0) < 50, s = t === !0 ? i.youth : t === !1 ? o ? 50 : i.general : null, c = r === "outside" && a ? n.region === "gyeonggi_incheon" ? "수도권 인구감소지역" : "수도권 밖" : pm[r], l = a ? "2026년 이후 창업" : "2025년까지 창업", u = o && s !== null ? `감면율 ${s}% — 창업벤처중소기업(창업 3년 안 벤처 확인 · 권역 무관)` : s === null ? `감면율 ${i.text} — ${l} · ${c}${o ? " · 벤처 확인으로 최소 50%" : ""}` : `감면율 ${s}% — ${l} · ${c}${t ? " · 청년" : ""}`, d = o && n.ventureDate ? Number(n.ventureDate.slice(0, 4)) + 4 : null, f = e.lineage.taxLastYear, p = f !== null && d !== null ? Math.max(f, d) : f;
+function gm(e, t, n) {
+	let { zone: r, rates: i, after2026: a } = e, o = e.venture === !0 && t !== !0 && (i.general ?? 0) < 50, s = t === !0 ? i.youth : t === !1 ? o ? 50 : i.general : null, c = r === "outside" && a ? n.region === "gyeonggi_incheon" ? "수도권 인구감소지역" : "수도권 밖" : hm[r], l = a ? "2026년 이후 창업" : "2025년까지 창업", u = o && s !== null ? `감면율 ${s}% — 창업벤처중소기업(창업 3년 안 벤처 확인 · 권역 무관)` : s === null ? `감면율 ${i.text} — ${l} · ${c}${o ? " · 벤처 확인으로 최소 50%" : ""}` : `감면율 ${s}% — ${l} · ${c}${t ? " · 청년" : ""}`, d = o && n.ventureDate ? Number(n.ventureDate.slice(0, 4)) + 4 : null, f = e.lineage.taxLastYear, p = f !== null && d !== null ? Math.max(f, d) : f;
 	return {
 		zone: r,
 		youth: i.youth,
@@ -17646,11 +17652,11 @@ function mm(e, t, n) {
 		baseYear: e.baseYear
 	};
 }
-function hm(e, t = /* @__PURE__ */ new Date()) {
-	let n = xp(e), r = n.effective === e.overconcentration ? e : {
+function _m(e, t = /* @__PURE__ */ new Date()) {
+	let n = Cp(e), r = n.effective === e.overconcentration ? e : {
 		...e,
 		overconcentration: n.effective
-	}, i = qf(t), a = rp(r, t), o = Kf(r.birthDate), s = Kf(r.startupDate), c = s !== null && s.getTime() > i.getTime(), l = Kf(a.effectiveStartDate) ?? s, u = o && l ? Yf(r.birthDate, l) : null, d = u !== null && u < 0, f = d ? null : u, p = o ? Yf(r.birthDate, i) : null, m = $f(f, p !== null && p >= 0 ? p : null), h = m.taxLaw, g = rm(r), _ = s !== null && Xf(s) >= "2026-01-01", v = wp(r, _), y = {
+	}, i = Yf(t), a = ap(r, t), o = Jf(r.birthDate), s = Jf(r.startupDate), c = s !== null && s.getTime() > i.getTime(), l = Jf(a.effectiveStartDate) ?? s, u = o && l ? Zf(r.birthDate, l) : null, d = u !== null && u < 0, f = d ? null : u, p = o ? Zf(r.birthDate, i) : null, m = tp(f, p !== null && p >= 0 ? p : null), h = m.taxLaw, g = am(r), _ = s !== null && Qf(s) >= "2026-01-01", v = Ep(r, _), y = {
 		youthTax: h,
 		lineage: a,
 		baseYear: i.getFullYear(),
@@ -17659,49 +17665,49 @@ function hm(e, t = /* @__PURE__ */ new Date()) {
 		after2026: _,
 		regionInconsistent: n.inconsistent,
 		zone: v,
-		rates: Tp(v, _),
-		venture: s === null ? null : Ep(Xf(s), r.ventureDate)
+		rates: Dp(v, _),
+		venture: s === null ? null : Op(Qf(s), r.ventureDate)
 	}, b = r.checkItems, x = b.incomeTax || b.acquisitionTax || b.propertyTax || b.registrationTax, S = [
-		om(r, g.verdict, y),
-		lm(r, g.verdict, y),
-		um(r, g.verdict, y)
-	], C = S.filter((e) => !x || b[e.key]), w = !x || b.registrationTax ? dm(r) : null, T = fm(r, y, f, n.alert), E = _p(r, S, g.verdict, m, w ? w.note : dm(r).note, a, y.zone === "metro_unsure" ? [Sp] : []), D = "good";
+		cm(r, g.verdict, y),
+		dm(r, g.verdict, y),
+		fm(r, g.verdict, y)
+	], C = S.filter((e) => !x || b[e.key]), w = !x || b.registrationTax ? pm(r) : null, T = mm(r, y, f, n.alert), E = yp(r, S, g.verdict, m, w ? w.note : pm(r).note, a, y.zone === "metro_unsure" ? [wp] : []), D = "good";
 	if (C.length === 0) D = "conditional";
-	else for (let e of C) nm[e.verdict] < nm[D] && (D = e.verdict);
+	else for (let e of C) im[e.verdict] < im[D] && (D = e.verdict);
 	let O = E.find((e) => e.key === "taxLaw");
 	O && (D = J(D, O.verdict));
-	let k = y.datesMissing ? d ? em : $p : c ? tm : null, ee = Up(r);
+	let k = y.datesMissing ? d ? nm : tm : c ? rm : null, ee = Gp(r);
 	return {
 		overall: D,
-		oneLineConclusion: k ?? Qp[D],
+		oneLineConclusion: k ?? em[D],
 		notice: k,
 		alerts: T,
-		reasons: Hp(r, h, f),
-		keyReasons: zp(r),
+		reasons: Wp(r, h, f),
+		keyReasons: Vp(r),
 		keyChecks: ee,
-		savingsPoints: qp(C, D, g.verdict),
-		savingsAdvice: Jp(ee),
-		savingsLevel: Vp(r, C, D, g.verdict, h),
-		missedPoints: Yp(r, h),
-		expertReview: Xp(r, C, h, f),
+		savingsPoints: Yp(C, D, g.verdict),
+		savingsAdvice: Xp(ee),
+		savingsLevel: Up(r, C, D, g.verdict, h),
+		missedPoints: Zp(r, h),
+		expertReview: Qp(r, C, h, f),
 		isYouth: h,
 		age: f,
 		youth: m,
 		frameworks: E,
-		taxRate: mm(y, h, r),
+		taxRate: gm(y, h, r),
 		lineage: a,
 		startupRecognition: g.verdict,
 		startupRecognitionNote: g.note,
-		exclusionReasons: Qf(r),
+		exclusionReasons: ep(r),
 		coreItems: C,
 		registration: w,
-		consultQuestions: Wp(r, h),
-		consultChecklist: Gp(r)
+		consultQuestions: Kp(r, h),
+		consultChecklist: qp(r)
 	};
 }
 //#endregion
 //#region src/tools/startupTax/lib/formDefaults.ts
-var gm = {
+var vm = {
 	originalStartDate: "",
 	hasExistingSole: "",
 	hasExistingCorp: "",
@@ -17715,7 +17721,7 @@ var gm = {
 	employeeMoved: "",
 	reuseIdentity: "",
 	sameAddress: ""
-}, _m = {
+}, ym = {
 	businessType: "",
 	birthDate: "",
 	startupDate: "",
@@ -17729,9 +17735,9 @@ var gm = {
 		propertyTax: !1,
 		registrationTax: !1
 	},
-	advanced: { ...gm }
+	advanced: { ...vm }
 };
-function vm(e) {
+function bm(e) {
 	let t = e.birthDate === "1980-01-01" ? "" : e.birthDate, n = e.startupDate === "2020-01-01" ? "" : e.startupDate;
 	return t === e.birthDate && n === e.startupDate ? e : {
 		...e,
@@ -17739,50 +17745,41 @@ function vm(e) {
 		startupDate: n
 	};
 }
-function ym(e) {
+function xm(e) {
 	return e.placeholdersCleared ? e : {
-		...vm(e),
+		...bm(e),
 		placeholdersCleared: !0
 	};
 }
 //#endregion
 //#region src/tools/startupTax/lib/formStore.ts
-var bm = "axmvp.tools.startupTax";
-function xm(e) {
-	return e ? `${bm}.client.${e}` : sn(bm);
+var Sm = "axmvp.tools.startupTax";
+function Cm(e) {
+	return e ? `${Sm}.client.${e}` : ln(Sm);
 }
-function Sm(e) {
+function wm(e) {
 	return {
-		..._m,
+		...ym,
 		...e,
 		checkItems: {
-			..._m.checkItems,
+			...ym.checkItems,
 			...e.checkItems ?? {}
 		},
 		advanced: {
-			...gm,
+			...vm,
 			...e.advanced ?? {}
 		}
 	};
 }
-function Cm(e) {
+function Tm(e) {
 	try {
-		let t = localStorage.getItem(xm(e));
-		return t ? Sm(JSON.parse(t)) : null;
+		let t = localStorage.getItem(Cm(e));
+		return t ? wm(JSON.parse(t)) : null;
 	} catch {
 		return null;
 	}
 }
-var wm = (e) => `${xm(e)}.judged`;
-function Tm(e) {
-	try {
-		let t = localStorage.getItem(wm(e)) ?? "";
-		return Number.isNaN(Date.parse(t)) ? "" : t;
-	} catch {
-		return "";
-	}
-}
-var Em = (e) => `${xm(e)}.edited`;
+var Em = (e) => `${Cm(e)}.judged`;
 function Dm(e) {
 	try {
 		let t = localStorage.getItem(Em(e)) ?? "";
@@ -17791,17 +17788,26 @@ function Dm(e) {
 		return "";
 	}
 }
-function Om(e, t) {
+var Om = (e) => `${Cm(e)}.edited`;
+function km(e) {
 	try {
-		if (localStorage.getItem(wm(e))) return !0;
+		let t = localStorage.getItem(Om(e)) ?? "";
+		return Number.isNaN(Date.parse(t)) ? "" : t;
+	} catch {
+		return "";
+	}
+}
+function Am(e, t) {
+	try {
+		if (localStorage.getItem(Em(e))) return !0;
 	} catch {}
 	return !!t && Object.values(t.checkItems ?? {}).some(Boolean);
 }
-function km(e, t) {
-	let n = an(e, /* @__PURE__ */ new Date(`${t}T00:00:00`)).netIncome;
+function jm(e, t) {
+	let n = sn(e, /* @__PURE__ */ new Date(`${t}T00:00:00`)).netIncome;
 	return n && !n.estimated && n.won > 0 ? n.won : 0;
 }
-function Am(e) {
+function Mm(e) {
 	let t = "inc_a";
 	return {
 		[`${t}_interest`]: "0",
@@ -17815,20 +17821,20 @@ function Am(e) {
 		[`${t}_otherCredit`]: "0"
 	};
 }
-function jm(e) {
-	let t = Yo("t9"), n = t?.subs.find((e) => e.key === "inc_a");
+function Nm(e) {
+	let t = Zo("t9"), n = t?.subs.find((e) => e.key === "inc_a");
 	if (!t || !n) return NaN;
 	let r = n.compute({
-		...Ga(t),
-		...Am(e)
+		...qa(t),
+		...Mm(e)
 	}).blocks.find((e) => e.id === "inc_a_out3")?.lines.find((e) => e.k === "종합소득세 총부담세액")?.v ?? "", i = Number(r.replace(/[^\d-]/g, ""));
 	return r && Number.isFinite(i) ? i : NaN;
 }
-function Mm(e) {
-	return Math.round(go(Math.max(0, e)) * 1.1);
+function Pm(e) {
+	return Math.round(vo(Math.max(0, e)) * 1.1);
 }
-function Nm(e, t) {
-	let n = t * 12, r = $a(t), i = r.finalTax + r.localTax, a = Mm(e - n);
+function Fm(e, t) {
+	let n = t * 12, r = to(t), i = r.finalTax + r.localTax, a = Pm(e - n);
 	return {
 		monthly: t,
 		corpTax: a,
@@ -17837,13 +17843,13 @@ function Nm(e, t) {
 		kept: Math.max(0, e - n - a)
 	};
 }
-function Pm(e) {
+function Im(e) {
 	if (!(e > 0)) return null;
-	let t = jm(e);
+	let t = Nm(e);
 	if (!Number.isFinite(t)) return null;
-	let n = Nm(e, Math.floor(e / 12)), r = null;
+	let n = Fm(e, Math.floor(e / 12)), r = null;
 	for (let t = 1e6; t <= 2e7 && t * 12 <= e; t += 5e5) {
-		let n = Nm(e, t);
+		let n = Fm(e, t);
 		(!r || n.total < r.total) && (r = n);
 	}
 	return (!r || r.total >= n.total) && (r = n), {
@@ -17854,12 +17860,12 @@ function Pm(e) {
 		saving: t - n.total,
 		savingKeep: t - r.total,
 		open: {
-			t9: Am(e),
+			t9: Mm(e),
 			t2: { s_monthly: String(n.monthly) }
 		}
 	};
 }
-var Fm = [
+var Lm = [
 	{
 		limit: 15e8,
 		label: "도 · 소매 · 농림어업 등",
@@ -17876,28 +17882,28 @@ var Fm = [
 		re: /부동산\s*임대|임대업|전문\s*서비스|과학|기술\s*서비스|컨설팅|디자인|광고|사업\s*시설|사업\s*지원|교육|학원|보건|의료|병원|의원|예술|스포츠|여가|협회|수리|미용|개인\s*서비스/
 	}
 ];
-function Im(e) {
+function Rm(e) {
 	let t = (e ?? "").trim();
 	if (!t) return null;
-	let n = Fm.filter((e) => e.re.test(t));
+	let n = Lm.filter((e) => e.re.test(t));
 	return n.length === 1 ? {
 		limit: n[0].limit,
 		label: n[0].label
 	} : null;
 }
-function Lm(e, t, n) {
-	let r = Im(t);
+function zm(e, t, n) {
+	let r = Rm(t);
 	return !r || !(e > 0) ? "" : e >= r.limit ? `매출 ${n(e)} — 성실신고확인 대상(${r.label} ${n(r.limit)} 이상) · 법인전환을 많이 검토하는 구간` : e >= r.limit * .7 ? `매출 ${n(e)} — 성실신고확인 기준(${r.label} ${n(r.limit)})까지 ${n(r.limit - e)} 남음` : "";
 }
 //#endregion
 //#region src/services/scenarioPresets.ts
-var Rm = {
+var Bm = {
 	tax: "/tools/tax",
 	employment: "/tools/employment/diagnosis",
 	labcare: "/tools/labcare/tax",
 	"startup-tax": "/tools/startup-tax",
 	"policy-funding": "/tools/policy-funding/diagnosis"
-}, Y = (e) => e, zm = [
+}, Y = (e) => e, Vm = [
 	Y({
 		id: "tax-cash-1e",
 		module: "tax",
@@ -18337,22 +18343,22 @@ var Rm = {
 		policy: { purpose: "긴급자금" }
 	})
 ];
-function Bm(e) {
-	return e ? zm.find((t) => t.id === e) ?? null : null;
+function Hm(e) {
+	return e ? Vm.find((t) => t.id === e) ?? null : null;
 }
-function Vm(e, t) {
+function Um(e, t) {
 	let n = e.calc ? `&m=calc&c=${e.calc.key}&s=${e.calc.sub}` : "";
-	return `${Rm[e.module]}?client=${encodeURIComponent(t)}${n}&preset=${encodeURIComponent(e.id)}`;
+	return `${Bm[e.module]}?client=${encodeURIComponent(t)}${n}&preset=${encodeURIComponent(e.id)}`;
 }
 //#endregion
 //#region src/tools/employment/lib/eligibility.ts
-var Hm = {
+var Wm = {
 	recommend: 0,
 	maybe: 1,
 	exclude: 2
 };
-function Um(e) {
-	let t = hr(e);
+function Gm(e) {
+	let t = _r(e);
 	return t.kind === "restricted" ? {
 		blocker: `감원 제한 — ${t.window}`,
 		caution: ""
@@ -18364,10 +18370,10 @@ function Um(e) {
 		caution: ""
 	};
 }
-function Wm(e, t) {
+function Km(e, t) {
 	let n = [];
 	return t.forEach((t) => {
-		let r = xr(t, e.region), i = r.match || {}, a = 0, o = [], s = [], c = [], l = !1;
+		let r = Cr(t, e.region), i = r.match || {}, a = 0, o = [], s = [], c = [], l = !1;
 		if (i.deprecated) {
 			n.push({
 				program: r,
@@ -18395,11 +18401,11 @@ function Wm(e, t) {
 			let t = e.age != null && Number.isFinite(e.age) ? e.age : null;
 			if (t != null) {
 				let n = !!i.milExtend && i.ageMax === 34, r;
-				n ? (r = cr(t, e.gender === "male" ? e.milMonths : 0) || "fail", i.ageMin != null && t < i.ageMin && (r = "fail")) : (r = "ok", i.ageMin != null && t < i.ageMin && (r = "fail"), i.ageMax != null && t > i.ageMax && (r = "fail")), r === "ok" ? (a += 15, o.push("나이 요건 충족")) : r === "border" ? (c.push("★ 나이 경계 — 생년월일·입사일·복무기간으로 확인"), l = !0) : s.push("나이 요건 미충족");
+				n ? (r = ur(t, e.gender === "male" ? e.milMonths : 0) || "fail", i.ageMin != null && t < i.ageMin && (r = "fail")) : (r = "ok", i.ageMin != null && t < i.ageMin && (r = "fail"), i.ageMax != null && t > i.ageMax && (r = "fail")), r === "ok" ? (a += 15, o.push("나이 요건 충족")) : r === "border" ? (c.push("★ 나이 경계 — 생년월일·입사일·복무기간으로 확인"), l = !0) : s.push("나이 요건 미충족");
 			} else u && (c.push("★ 나이 미입력 — 나이 요건 확인"), l = !0);
 		}
 		if (i.gender && i.gender !== "any" && e.gender && e.gender !== i.gender && s.push(i.gender === "female" ? "여성 대상 제도" : "성별 요건"), i.empTypes && e.empType && (i.empTypes.indexOf(e.empType) < 0 ? s.push("채용형태(" + i.empTypes.join("/") + ") 요건") : a += 8), i.companyMax != null && e.companySize != null && e.companySize >= i.companyMax && s.push(i.companyMax + "인 미만 대상"), i.companyMin != null && e.companySize != null && e.companySize < i.companyMin && s.push(i.companyMin + "인 이상 대상"), i.preApply && e.preApply === !1 && (r.id === "youth_jump" ? (c.push("★ 채용 전에 신청 안 했으면 입사 후 3개월 안에 참여신청 — 지났으면 신청 불가"), l = !0) : s.push("사전신청 필수")), i.bosuFloor && e.aboveFloor === !1 && s.push("월보수 124만↑ 필요"), e.noLayoff === !1) {
-			let e = Um(r.id);
+			let e = Gm(r.id);
 			e.blocker ? s.push(e.blocker) : e.caution && c.push(e.caution);
 		}
 		r.id === "youth_jump" && e.region === "수도권" && e.youthEligible === !1 && s.push("수도권은 취업애로요건 필수"), r.id === "youth_jump" && e.region === "비수도권" && u && (a += 12, o.push("비수도권: 기업+청년 합산 가능")), r.id === "youth_jump" && (e.companySize != null && Number.isFinite(e.companySize) ? e.companySize < 5 && (c.push("★ 피보험자 5인 미만 — 예외 기업(지식서비스 · 문화콘텐츠 · 신재생에너지 · 미래유망 · 지역주력 · 청년 창업 · 고용위기지역 · 특별고용지원업종)인지 확인"), l = !0) : c.push("★ 회사 규모 미입력 — 5인 이상 우선지원대상기업인지 확인")), r.id === "senior_continue" && u && c.push("★ 60세 이상 피보험자 30% 이하 · 정년연장/폐지/재고용 제도 1년 이상(취업규칙) 확인");
@@ -18412,13 +18418,7 @@ function Wm(e, t) {
 			blockers: s,
 			cautions: c
 		});
-	}), n.sort((e, t) => Hm[e.status] === Hm[t.status] ? t.score - e.score : Hm[e.status] - Hm[t.status]), n;
-}
-//#endregion
-//#region src/services/scenarioAnswers.ts
-var Gm = (e) => `scn.${e}`;
-function Km(e, t) {
-	return e.decided?.[Gm(t)]?.a ?? null;
+	}), n.sort((e, t) => Wm[e.status] === Wm[t.status] ? t.score - e.score : Wm[e.status] - Wm[t.status]), n;
 }
 //#endregion
 //#region src/services/heardNeeds.ts
@@ -18428,7 +18428,7 @@ var qm = /* @__PURE__ */ new Set([
 	"인천"
 ]);
 function Jm(e) {
-	let t = Pc(e.address).sido;
+	let t = Ic(e.address).sido;
 	return t ? {
 		region: qm.has(t) ? "수도권" : "비수도권",
 		known: !0
@@ -18438,7 +18438,7 @@ function Jm(e) {
 	};
 }
 function Ym(e, t) {
-	let { region: n, known: r } = Jm(t), i = Wm({
+	let { region: n, known: r } = Jm(t), i = Km({
 		...e,
 		milMonths: 0,
 		region: n,
@@ -18447,7 +18447,7 @@ function Ym(e, t) {
 		noLayoff: !0,
 		aboveFloor: !0,
 		youthEligible: !0
-	}, Object.values(yr));
+	}, Object.values(xr));
 	return {
 		rows: i,
 		rec: i.filter((e) => e.status === "recommend"),
@@ -18507,9 +18507,9 @@ var Xm = [
 	}
 ];
 function Zm(e, t) {
-	let n = Xm.filter((n) => Km(e, n.q) === "yes" && (n.hire || t.employeeCount !== 0));
+	let n = Xm.filter((n) => $e(e, n.q) === "yes" && (n.hire || t.employeeCount !== 0));
 	for (let e of n) {
-		let r = Bm(e.preset);
+		let r = Hm(e.preset);
 		if (!r?.hiring) continue;
 		let { rec: i, maybe: a } = Ym(r.hiring, t), o = [...i, ...a].find((t) => t.program.id === e.program && !t.blockers.length);
 		if (!o) continue;
@@ -18531,7 +18531,7 @@ function Zm(e, t) {
 	return null;
 }
 function Qm(e, t) {
-	let n = (t) => Km(e, t) === "yes", r = "대표님 말씀으로 본 1차 후보", i = t.salary ? [] : ["대표 급여"], a = [...t.shares ? [] : ["주주명부"], ...t.statements ? [] : ["최근 재무제표"]], o = [];
+	let n = (t) => $e(e, t) === "yes", r = "대표님 말씀으로 본 1차 후보", i = t.salary ? [] : ["대표 급여"], a = [...t.shares ? [] : ["주주명부"], ...t.statements ? [] : ["최근 재무제표"]], o = [];
 	return n("loan") && !t.loan && o.push({
 		label: "가지급금",
 		headline: t.statements ? "말씀하신 가지급금 — 받아 둔 재무제표에서는 못 찾았어요 · 잔액만 여쭤보면 해마다 새는 돈을 계산해요" : "말씀하신 가지급금 — 재무제표로 잔액을 확인하면 해마다 새는 돈을 계산해요",
@@ -18622,7 +18622,7 @@ function X(e) {
 	return !Number.isFinite(e) || e <= 0 ? "" : e >= 1e8 ? `${(e / 1e8).toLocaleString("ko-KR", { maximumFractionDigits: 1 })}억원` : `${Math.round(e / 1e4).toLocaleString("ko-KR")}만원`;
 }
 var nh = (e) => `?client=${encodeURIComponent(e.id)}`, rh = ({ record: e, today: t, notices: n }) => {
-	let r = El(e, t), i = tl(n, r, t), a = i.filter((e) => e.verdict === "fit"), o = i.filter((e) => e.verdict === "check"), s = e.fundingApplications.filter((e) => e.noticeId && e.status === "watching"), c = [
+	let r = Ol(e, t), i = rl(n, r, t), a = i.filter((e) => e.verdict === "fit"), o = i.filter((e) => e.verdict === "check"), s = e.fundingApplications.filter((e) => e.noticeId && e.status === "watching"), c = [
 		r.sido ? "" : "회사 주소",
 		r.years ? "" : "설립일",
 		r.industry.trim() ? "" : "업종"
@@ -18647,7 +18647,7 @@ var nh = (e) => `?client=${encodeURIComponent(e.id)}`, rh = ({ record: e, today:
 			tone: "good",
 			headline: `가능성 높은 지원사업 ${a.length}건${s.length ? ` · 도전 체크 ${s.length}건` : ""}`,
 			detail: e ? `${e.programName} — 마감 ${Number(e.applyDueDate.slice(5, 7))}/${Number(e.applyDueDate.slice(8, 10))}` : s.length ? s[0].programName : "해 볼 만한 공고에 ☆ 도전해 볼 만함 을 누르면 그 마감만 챙겨 드려요",
-			missing: Dl(r).filter((e) => e === "직원 수" || e === "매출"),
+			missing: kl(r).filter((e) => e === "직원 수" || e === "매출"),
 			openPath: l,
 			openLabel: "맞는 공고 보기",
 			action: null
@@ -18664,10 +18664,10 @@ var nh = (e) => `?client=${encodeURIComponent(e.id)}`, rh = ({ record: e, today:
 		openLabel: "지원사업 알림",
 		action: null
 	};
-	let u = jl(n, r, t, {
-		expired: Cl(e, t).expired,
+	let u = Nl(n, r, t, {
+		expired: Tl(e, t).expired,
 		clientId: e.id
-	}), d = u.length ? `한 가지만 갖추면 공고가 더 맞아요 — ${Ml(u)}` : "";
+	}), d = u.length ? `한 가지만 갖추면 공고가 더 맞아요 — ${Pl(u)}` : "";
 	return o.length ? {
 		key: "grants",
 		label: "지원사업",
@@ -18696,7 +18696,7 @@ function ih(e, t) {
 	return r.length ? `${i} — 아직 ${r.slice(0, 3).join(", ")}${r.length > 3 ? ` 외 ${r.length - 3}` : ""}` : `${i} — 다 있어요`;
 }
 var ah = ({ record: e, facts: t, today: n }) => {
-	let { input: r, missing: i, assumed: a } = _f(t), o = Is(e, t, n), s = `/tools/policy-funding/diagnosis${nh(e)}`, c = Df(e), l = c ? Tf(c.input, t, {
+	let { input: r, missing: i, assumed: a } = yf(t), o = Rs(e, t, n), s = `/tools/policy-funding/diagnosis${nh(e)}`, c = kf(e), l = c ? Df(c.input, t, {
 		touched: c.touched,
 		record: e,
 		today: n
@@ -18715,10 +18715,10 @@ var ah = ({ record: e, facts: t, today: n }) => {
 	let d = l ?? {
 		...r,
 		...o.input
-	}, f = uf(d), p = f.likelihoodLevel ?? f.headline?.level ?? "보통", m = a.includes("직원 수") && !c?.touched.has("employees"), h = i.includes("매출") && !(l && (c?.touched.has("revenue") || c?.touched.has("lastYearRevenue"))), g = p === "높음" ? m ? "maybe" : "good" : p === "보통" ? "maybe" : "no", _ = f.headline?.reasons[0] ?? f.nextAction, v = [h ? "매출" : "", m ? "직원 수" : ""].filter(Boolean), y = ih(f.documentChecks ?? [], (o.input.haveDocs ?? []).length > 0), b = g === "good" || g === "maybe" ? Wf(f.documentChecks ?? [], o.want) : null, x = b ? Gf(e, b, f.topAgency) : "", S = c ? {
-		years: c.input.years === df.years && !c.touched.has("years"),
+	}, f = ff(d), p = f.likelihoodLevel ?? f.headline?.level ?? "보통", m = a.includes("직원 수") && !c?.touched.has("employees"), h = i.includes("매출") && !(l && (c?.touched.has("revenue") || c?.touched.has("lastYearRevenue"))), g = p === "높음" ? m ? "maybe" : "good" : p === "보통" ? "maybe" : "no", _ = f.headline?.reasons[0] ?? f.nextAction, v = [h ? "매출" : "", m ? "직원 수" : ""].filter(Boolean), y = ih(f.documentChecks ?? [], (o.input.haveDocs ?? []).length > 0), b = g === "good" || g === "maybe" ? Kf(f.documentChecks ?? [], o.want) : null, x = b ? qf(e, b, f.topAgency) : "", S = c ? {
+		years: c.input.years === pf.years && !c.touched.has("years"),
 		age: (c.input.ceoAge ?? "미확인") === "미확인" && !c.touched.has("ceoAge")
-	} : {}, C = g === "good" || g === "maybe" ? Bf(d, f, t, n, S) : null;
+	} : {}, C = g === "good" || g === "maybe" ? Hf(d, f, t, n, S) : null;
 	return {
 		key: "policy-funding",
 		label: "정책자금",
@@ -18778,7 +18778,7 @@ function dh(e) {
 	return P(e).some(([e, n]) => t.test(`${e} ${n}`)) || t.test(N(e, "certifications")) ? !0 : !!e.documents?.smeCertificate?.received;
 }
 function fh(e) {
-	let { sido: t, city: n } = Pc(e);
+	let { sido: t, city: n } = Ic(e);
 	return t === "서울" ? {
 		region: "seoul",
 		over: "yes",
@@ -18786,7 +18786,7 @@ function fh(e) {
 	} : t === "경기" || t === "인천" ? {
 		region: "gyeonggi_incheon",
 		over: uh(t, n),
-		popDecline: n ? Cp.includes(n) ? "yes" : "no" : ""
+		popDecline: n ? Tp.includes(n) ? "yes" : "no" : ""
 	} : [
 		"부산",
 		"대구",
@@ -18810,7 +18810,7 @@ function fh(e) {
 function ph(e) {
 	let { region: t, over: n, popDecline: r } = fh(e.address);
 	return {
-		..._m,
+		...ym,
 		popDecline: r,
 		ventureDate: e.ventureConfirmedAt ?? "",
 		businessType: e.businessType,
@@ -18838,14 +18838,14 @@ function hh(e) {
 		if (n.toolKey !== "startup-tax") continue;
 		let e = n.data?.form;
 		!e || typeof e != "object" || Array.isArray(e) || (!t || Date.parse(n.createdAt) > Date.parse(t.at)) && (t = {
-			form: Sm(e),
+			form: wm(e),
 			at: n.createdAt
 		});
 	}
 	return t;
 }
 function gh(e) {
-	let t = Cm(e.id), n = Tm(e.id), r = Dm(e.id), i = r && (!n || Date.parse(r) > Date.parse(n)) ? r : n, a = hh(e), o = !!t && (Om(e.id, t) || !!r);
+	let t = Tm(e.id), n = Dm(e.id), r = km(e.id), i = r && (!n || Date.parse(r) > Date.parse(n)) ? r : n, a = hh(e), o = !!t && (Am(e.id, t) || !!r);
 	return t && o && (!a || !i || Date.parse(i) >= Date.parse(a.at)) ? {
 		form: t,
 		from: "local",
@@ -18862,10 +18862,10 @@ function gh(e) {
 }
 function _h(e, t, n, r = gh(e)) {
 	if (!r.form) return null;
-	let i = mh(ym(r.form), t).next;
+	let i = mh(xm(r.form), t).next;
 	return {
 		form: i,
-		result: hm(i, n),
+		result: _m(i, n),
 		from: r.from
 	};
 }
@@ -18873,7 +18873,7 @@ function vh(e, t, n) {
 	if (!t.establishedAt || !t.representativeBirth) return null;
 	let r = Number(t.establishedAt.slice(0, 4)), i = wh(e, t, n).find((e) => e.year >= r && e.year <= r + 4 && !e.groups.has("startup"));
 	if (!i) return null;
-	let a = hm(ph(t), /* @__PURE__ */ new Date(`${i.year}-12-31T00:00:00`));
+	let a = _m(ph(t), /* @__PURE__ */ new Date(`${i.year}-12-31T00:00:00`));
 	if (a.notice || a.overall === "bad") return null;
 	let o = i.groups.has("smeSpecial") ? "(중소기업 특별세액감면은 받음 — 둘 중 큰 쪽 확인)" : "", s = a.overall === "good" ? "그해는 감면 대상이었어요" : "그해 감면 대상이었을 수 있어요(창업 형태 확인)";
 	return {
@@ -18947,7 +18947,7 @@ var yh = ({ record: e, today: t, facts: n }) => {
 		openLabel: "창업감면 판정",
 		action: null
 	};
-	let o = hm(ph(n), /* @__PURE__ */ new Date(`${t}T00:00:00`));
+	let o = _m(ph(n), /* @__PURE__ */ new Date(`${t}T00:00:00`));
 	if (o.notice) return {
 		key: "startup-tax",
 		label: "창업감면",
@@ -18983,11 +18983,11 @@ var yh = ({ record: e, today: t, facts: n }) => {
 function bh(e, t, n) {
 	let r = dh(e);
 	if (!r && t.employeeCount !== null && t.employeeCount >= 300) return null;
-	let i = Pc(t.address).sido, a = Ca(i || null), { units: o, estimate: s } = Ma(n, a, "sme"), c = `${n.prev.year}년 평균 ${Na(n.prev.total)}명`, l = `${n.cur.year}년 ${n.cur.actualMonths < 12 ? "예상 " : ""}${Na(n.cur.total)}명`, u = [
+	let i = Ic(t.address).sido, a = Ta(i || null), { units: o, estimate: s } = Pa(n, a, "sme"), c = `${n.prev.year}년 평균 ${Fa(n.prev.total)}명`, l = `${n.cur.year}년 ${n.cur.actualMonths < 12 ? "예상 " : ""}${Fa(n.cur.total)}명`, u = [
 		...n.basis === "current" ? ["지금 직원만 있는 명부 — 작년에 그만둔 사람이 있으면 공제가 줄어요"] : [],
 		...r ? [] : ["중소기업으로 보고 계산(★ 중소기업 확인서)"],
 		...a ? [] : ["주소를 몰라 수도권 단가(더 낮은 쪽)로 계산"]
-	], d = s.creditTotal ?? 0, f = o.table === 2026 && d > 0 ? Oa(o, s.incYouth ?? 0, s.incNormal ?? 0).reduce((e, t) => e + t, 0) : 0, p = `${c} → ${l} · 명부 날짜로 셈 · 세무사 확인`;
+	], d = s.creditTotal ?? 0, f = o.table === 2026 && d > 0 ? Aa(o, s.incYouth ?? 0, s.incNormal ?? 0).reduce((e, t) => e + t, 0) : 0, p = `${c} → ${l} · 명부 날짜로 셈 · 세무사 확인`;
 	return d > 0 ? {
 		won: d,
 		threeYear: f,
@@ -19015,7 +19015,7 @@ function xh(e, t, n) {
 		"서울",
 		"경기",
 		"인천"
-	].includes(n) ? "수도권" : "비수도권" : null, a = X(xr(yr.senior_continue, i).totalAmount), o = wr(F(e, "정년 · 계속고용"));
+	].includes(n) ? "수도권" : "비수도권" : null, a = X(Cr(xr.senior_continue, i).totalAmount), o = Er(F(e, "정년 · 계속고용"));
 	return o === "yes" ? `만 60세 이상 ${r}명 — 취업규칙에 계속고용 제도 있음: 정년 지난 직원은 계속고용장려금 후보(1명 최대 ${a} · ★ 제도 전 정년 1년 넘게 운영 · 60세 이상 30% 이하)` : o === "no" ? `만 60세 이상 ${r}명 — 취업규칙에 정년 뒤 재고용 조항이 없어요: 정년을 1년 넘게 운영한 회사가 넣어 시행하면 계속고용장려금(1명 최대 ${a}) 제안 거리` : `만 60세 이상 ${r}명 — 취업규칙(정년 · 재고용 조항)을 올리면 계속고용장려금 요건을 바로 봐요`;
 }
 var Sh = {
@@ -19048,7 +19048,7 @@ function Eh(e, t, n, r, i = !1) {
 	if (r && r.cur.year === a.year) {
 		let n = bh(e, t, r);
 		return n && n.won > 0 ? {
-			line: `${a.year}년 평균 ${Na(r.prev.total)} → ${Na(r.cur.total)}명으로 늘었는데 ${o}에 통합고용세액공제가 없어요 — 경정청구 검토 약 ${X(n.won)}(5년 안 · ★ 세무사)`,
+			line: `${a.year}년 평균 ${Fa(r.prev.total)} → ${Fa(r.cur.total)}명으로 늘었는데 ${o}에 통합고용세액공제가 없어요 — 경정청구 검토 약 ${X(n.won)}(5년 안 · ★ 세무사)`,
 			won: n.won,
 			year: a.year
 		} : {
@@ -19110,10 +19110,10 @@ function kh(e, t, n) {
 		claimed: !1
 	};
 }
-var Ah = (e, t) => Vm(Bm(e.preset), t.id), jh = ({ record: e, facts: t, today: n }) => {
-	let r = `/tools/employment/roster${nh(e)}`, i = Pr(e), a = Zm(e, t), o = wh(e, t, n);
+var Ah = (e, t) => Um(Hm(e.preset), t.id), jh = ({ record: e, facts: t, today: n }) => {
+	let r = `/tools/employment/roster${nh(e)}`, i = Ir(e), a = Zm(e, t), o = wh(e, t, n);
 	if (!i) {
-		let i = Eh(e, t, o, null), s = F(e, "원천세 신고 인원"), c = e.factMeta?.["cf:원천세 신고 인원"]?.asOf ?? "", l = /^\d{4}-\d{2}$/.test(c) && (Number(n.slice(0, 4)) - Number(c.slice(0, 4))) * 12 + Number(n.slice(5, 7)) - Number(c.slice(5, 7)) > 6, u = $n(F(e, "원천세 인원 추이")), d = u ? `원천세 신고 인원 ${u.before.ym} ${u.before.n}명 → ${u.now.ym} ${u.now.n}명(${u.now.n - u.before.n >= 0 ? "+" : ""}${u.now.n - u.before.n})${u.now.n > u.before.n ? " — 늘었어요, 명부로 통합고용세액공제 확인" : ""}` : "";
+		let i = Eh(e, t, o, null), s = F(e, "원천세 신고 인원"), c = e.factMeta?.["cf:원천세 신고 인원"]?.asOf ?? "", l = /^\d{4}-\d{2}$/.test(c) && (Number(n.slice(0, 4)) - Number(c.slice(0, 4))) * 12 + Number(n.slice(5, 7)) - Number(c.slice(5, 7)) > 6, u = tr(F(e, "원천세 인원 추이")), d = u ? `원천세 신고 인원 ${u.before.ym} ${u.before.n}명 → ${u.now.ym} ${u.now.n}명(${u.now.n - u.before.n >= 0 ? "+" : ""}${u.now.n - u.before.n})${u.now.n > u.before.n ? " — 늘었어요, 명부로 통합고용세액공제 확인" : ""}` : "";
 		return a ? {
 			key: "employment",
 			label: "고용지원금",
@@ -19148,11 +19148,11 @@ var Ah = (e, t) => Vm(Bm(e.preset), t.id), jh = ({ record: e, facts: t, today: n
 			action: null
 		};
 	}
-	let s = i.deadlines.filter((e) => e.hard && e.title.startsWith("청년도약 참여신청")).length, c = Mr(i.data?.unclaimed, n), l = jr(i.data?.retire, n, F(e, "정년 · 계속고용")), u = i.data?.subsidyTotal, d = /최대\s*([\d,]+)\s*만원/.exec(i.summary)?.[1], f = typeof u == "number" && u > 0 ? u : d ? Number(d.replace(/,/g, "")) * 1e4 : 0, p = i.data?.subsidySummary, m = Pc(t.address).sido, h = Array.isArray(p) ? Cr(p, m ? [
+	let s = i.deadlines.filter((e) => e.hard && e.title.startsWith("청년도약 참여신청")).length, c = Pr(i.data?.unclaimed, n), l = Nr(i.data?.retire, n, F(e, "정년 · 계속고용")), u = i.data?.subsidyTotal, d = /최대\s*([\d,]+)\s*만원/.exec(i.summary)?.[1], f = typeof u == "number" && u > 0 ? u : d ? Number(d.replace(/,/g, "")) * 1e4 : 0, p = i.data?.subsidySummary, m = Ic(t.address).sido, h = Array.isArray(p) ? Tr(p, m ? [
 		"서울",
 		"경기",
 		"인천"
-	].includes(m) ? "수도권" : "비수도권" : null) : 0, g = h > 0 ? m ? h : Math.max(h, f) : f, _ = i.data, v = _?.estimate?.computable === !0 && typeof _.estimate.creditTotal == "number" && _.estimate.creditTotal > 0 ? _.estimate.creditTotal : 0, y = v > 0 ? null : Pa(_?.headcount), b = y ? bh(e, t, y) : null, x = v > 0 ? v : b?.won ?? 0, S = typeof _?.counts?.newHireCount == "number" ? _.counts.newHireCount : 0, C = i.verdict === "candidates", w = !C && x > 0, T = v > 0 ? w ? "명부 진단 화면에서 계산한 값 · 1차 추정 · 세무사 확인" : `통합고용세액공제 예상 약 ${X(v)}(1차 추정 · 세무사 확인)` : b ? [w ? b.basis : b.line, ...b.assumptions.slice(0, 1)].join(" · ") : S > 0 ? `최근 1년 새로 들어온 직원 ${S}명 — 전년 직원 수를 넣으면 통합고용세액공제도 계산해요` : "", E = v > 0 ? 0 : b?.threeYear ?? 0, D = E > 0 ? `세액공제 1년 차 약 ${X(x)} · 3년 약 ${X(E)}` : `세액공제 약 ${X(x)}`, O = Eh(e, t, o, Pa(_?.headcountPast), !0), k = O.won > 0 ? `경정청구 약 ${X(O.won)}(${O.year}년분)` : "", ee = C && g > 0 ? `최대 ${X(g)} 검토(1차 추정)${x > 0 ? ` + ${D}` : ""}${k ? ` + ${k}` : ""}` : x > 0 ? `${D}(1차 추정)${k ? ` + ${k}` : ""}` : k ? `${k} · 1차 추정` : void 0;
+	].includes(m) ? "수도권" : "비수도권" : null) : 0, g = h > 0 ? m ? h : Math.max(h, f) : f, _ = i.data, v = _?.estimate?.computable === !0 && typeof _.estimate.creditTotal == "number" && _.estimate.creditTotal > 0 ? _.estimate.creditTotal : 0, y = v > 0 ? null : Ia(_?.headcount), b = y ? bh(e, t, y) : null, x = v > 0 ? v : b?.won ?? 0, S = typeof _?.counts?.newHireCount == "number" ? _.counts.newHireCount : 0, C = i.verdict === "candidates", w = !C && x > 0, T = v > 0 ? w ? "명부 진단 화면에서 계산한 값 · 1차 추정 · 세무사 확인" : `통합고용세액공제 예상 약 ${X(v)}(1차 추정 · 세무사 확인)` : b ? [w ? b.basis : b.line, ...b.assumptions.slice(0, 1)].join(" · ") : S > 0 ? `최근 1년 새로 들어온 직원 ${S}명 — 전년 직원 수를 넣으면 통합고용세액공제도 계산해요` : "", E = v > 0 ? 0 : b?.threeYear ?? 0, D = E > 0 ? `세액공제 1년 차 약 ${X(x)} · 3년 약 ${X(E)}` : `세액공제 약 ${X(x)}`, O = Eh(e, t, o, Ia(_?.headcountPast), !0), k = O.won > 0 ? `경정청구 약 ${X(O.won)}(${O.year}년분)` : "", ee = C && g > 0 ? `최대 ${X(g)} 검토(1차 추정)${x > 0 ? ` + ${D}` : ""}${k ? ` + ${k}` : ""}` : x > 0 ? `${D}(1차 추정)${k ? ` + ${k}` : ""}` : k ? `${k} · 1차 추정` : void 0;
 	if (a && a.preset !== "emp-retire-keep" && !C && O.won <= 0 && x <= 0) return {
 		key: "employment",
 		label: "고용지원금",
@@ -19187,7 +19187,7 @@ var Ah = (e, t) => Vm(Bm(e.preset), t.id), jh = ({ record: e, facts: t, today: n
 			l,
 			T,
 			O.won > 0 ? "" : O.line,
-			x > 0 && Dp(t.establishedAt) === "excluded" ? "2025년 이후 창업 — 창업감면과 같은 해 함께 못 받을 수 있어 큰 쪽 선택(★ 세무사)" : "",
+			x > 0 && kp(t.establishedAt) === "excluded" ? "2025년 이후 창업 — 창업감면과 같은 해 함께 못 받을 수 있어 큰 쪽 선택(★ 세무사)" : "",
 			xh(e, _?.counts?.seniorCount, m),
 			Ch(t.employeeCount, S)
 		].filter(Boolean).join(" · "),
@@ -19206,7 +19206,7 @@ function Mh(e) {
 	return 0;
 }
 var Nh = ({ record: e, facts: t, today: n }) => {
-	let r = `/tools/labcare${nh(e)}`, i = `/tools/labcare/assessment${nh(e)}`, a = Vt(e);
+	let r = `/tools/labcare${nh(e)}`, i = `/tools/labcare/assessment${nh(e)}`, a = Ut(e);
 	if (a) {
 		let r = Mh(e), i = `/tools/labcare/tax${nh(e)}`, o = Oh(a, t, wh(e, t, n));
 		return r > 0 ? {
@@ -19250,7 +19250,7 @@ var Nh = ({ record: e, facts: t, today: n }) => {
 			action: "연구소 — 연구개발비 세액공제 확인"
 		};
 	}
-	let o = Nr(e, "labcare"), s = o?.data?.kind === "assess", c = Zn(e), l = Qn(e, /* @__PURE__ */ new Date(`${n}T00:00:00`), c.saved), u = c.from !== "none" && !Hn(l.form);
+	let o = Fr(e, "labcare"), s = o?.data?.kind === "assess", c = $n(e), l = er(e, /* @__PURE__ */ new Date(`${n}T00:00:00`), c.saved), u = c.from !== "none" && !Wn(l.form);
 	if (o && !(s && c.from !== "none")) {
 		let e = o.data, t = e?.kind === "tax" && typeof e.estimate?.annual == "number" ? e.estimate.annual : 0;
 		return {
@@ -19304,7 +19304,7 @@ var Nh = ({ record: e, facts: t, today: n }) => {
 		} } : {}
 	};
 }, Ph = ({ record: e }) => {
-	let t = `/tools/cretop${nh(e)}`, n = Nr(e, "cretop");
+	let t = `/tools/cretop${nh(e)}`, n = Fr(e, "cretop");
 	return n ? {
 		key: "cretop",
 		label: "크레탑",
@@ -19328,12 +19328,12 @@ var Nh = ({ record: e, facts: t, today: n }) => {
 	};
 }, Fh = 1e8;
 function Ih(e, t, n) {
-	let r = Bm("calc-t9-convert"), i = {
+	let r = Hm("calc-t9-convert"), i = {
 		key: "tax",
 		label: "법인전환 검토",
-		openPath: r ? Vm(r, e.id) : `/tools/tax${nh(e)}`,
+		openPath: r ? Um(r, e.id) : `/tools/tax${nh(e)}`,
 		openLabel: "법인전환 계산"
-	}, a = km(e, n), o = a > 0 ? Pm(a) : null;
+	}, a = jm(e, n), o = a > 0 ? Im(a) : null;
 	if (!o && t.netIncome && !t.netIncome.estimated && t.netIncome.won <= 0) return {
 		...i,
 		tone: "no",
@@ -19350,7 +19350,7 @@ function Ih(e, t, n) {
 		missing: ["소득금액증명"],
 		action: null
 	};
-	let s = /^(20\d{2})년[^(]*\([^)]*?(\d{4})년보다\s*([+-]?\d+)%\)/.exec(F(e, "사업소득 추이")), c = !!s && (t.netIncome?.asOf ?? "").startsWith(s[1]), l = c && s ? `${s[2]}년보다 ${s[3]}%` : "", u = c && s && Number(s[3]) >= 20 ? `사업소득이 1년에 ${Number(s[3])}% 늘고 있어요 — 이 흐름이면 내년엔 차이가 커질 수 있어요(내년 소득금액증명으로 다시 계산)` : "", d = `사업소득 ${X(a)}${l ? `(${l})` : ""} · 지금 종합소득세 약 ${X(o.personal)} → 법인(대표 급여 월 ${X(o.all.monthly)}) 약 ${X(o.all.total) || "0원"}`, f = o.keep.monthly === o.all.monthly ? "" : `회사에 ${X(o.keep.kept)} 남겨 두면 올해 세금 약 ${X(o.keep.total)}(나중에 가져가면 배당세)`, p = "4대보험 · 법인 운영비 · 전환 비용은 빼고 세금만 · 세무사 확인", m = Lm(t.revenue && !t.revenue.estimated ? t.revenue.won : 0, [
+	let s = /^(20\d{2})년[^(]*\([^)]*?(\d{4})년보다\s*([+-]?\d+)%\)/.exec(F(e, "사업소득 추이")), c = !!s && (t.netIncome?.asOf ?? "").startsWith(s[1]), l = c && s ? `${s[2]}년보다 ${s[3]}%` : "", u = c && s && Number(s[3]) >= 20 ? `사업소득이 1년에 ${Number(s[3])}% 늘고 있어요 — 이 흐름이면 내년엔 차이가 커질 수 있어요(내년 소득금액증명으로 다시 계산)` : "", d = `사업소득 ${X(a)}${l ? `(${l})` : ""} · 지금 종합소득세 약 ${X(o.personal)} → 법인(대표 급여 월 ${X(o.all.monthly)}) 약 ${X(o.all.total) || "0원"}`, f = o.keep.monthly === o.all.monthly ? "" : `회사에 ${X(o.keep.kept)} 남겨 두면 올해 세금 약 ${X(o.keep.total)}(나중에 가져가면 배당세)`, p = "4대보험 · 법인 운영비 · 전환 비용은 빼고 세금만 · 세무사 확인", m = zm(t.revenue && !t.revenue.estimated ? t.revenue.won : 0, [
 		t.industryText,
 		e.businessCategory,
 		e.businessItem
@@ -19433,7 +19433,7 @@ var Lh = [
 	{
 		key: "cert-os",
 		run: ({ record: e, today: t }) => {
-			let n = Sc(e, t);
+			let n = wc(e, t);
 			return {
 				key: "cert-os",
 				label: "기업인증",
@@ -19473,9 +19473,9 @@ var Lh = [
 				openLabel: "절세 설계",
 				action: null
 			};
-			let { profile: s, filledKeys: c } = as(e, n), l = ts(s), u = (e) => `${i}&preset=${e}`, d = [];
+			let { profile: s, filledKeys: c } = ss(e, n), l = rs(s), u = (e) => `${i}&preset=${e}`, d = [];
 			if (l.loanBalance > 0) {
-				let e = r ? null : Os(l), t = e?.ok ? e.yearLoss : 0;
+				let e = r ? null : As(l), t = e?.ok ? e.yearLoss : 0;
 				d.push({
 					tone: "good",
 					headline: t > 0 ? `가지급금 ${X(l.loanBalance)} — 그대로 두면 인정이자 · 세금으로 해마다 새요` : `가지급금 ${X(l.loanBalance)} — 정리하는 길을 찾아볼 때`,
@@ -19488,7 +19488,7 @@ var Lh = [
 				});
 			}
 			if (!r && l.ceoStartDate && l.monthlySalary > 0) {
-				let e = ks(l, n);
+				let e = js(l, n);
 				e.ok && e.limit > 0 && d.push({
 					tone: "maybe",
 					headline: `대표 퇴직금 — 지금 한도까지 받으면 세후 약 ${X(e.net)}`,
@@ -19501,7 +19501,7 @@ var Lh = [
 				});
 			}
 			if (!r && l.monthlySalary > 0 && a && l.retainedEarnings > 0) {
-				let t = e.shareholderRegister, { salary: r, dividend: i } = Es(l, t, ss(l, t), Fh, n), a = r.ok && i.ok ? Math.abs(r.netBurden - i.netBurden) : 0;
+				let t = e.shareholderRegister, { salary: r, dividend: i } = Os(l, t, ls(l, t), Fh, n), a = r.ok && i.ok ? Math.abs(r.netBurden - i.netBurden) : 0;
 				if (a >= 1e6) {
 					let e = i.netBurden < r.netBurden ? "배당" : "급여", t = e === "배당" ? "배당이" : "급여가";
 					d.push({
@@ -19577,7 +19577,7 @@ var Lh = [
 };
 function zh(e, t) {
 	if (e.key === "grants") return e;
-	let n = Nr(t, e.key);
+	let n = Fr(t, e.key);
 	if (!n) return e;
 	let r = (n.verdictLabel || n.title).trim();
 	return !r || r === e.headline.trim() ? e : {
@@ -19589,7 +19589,7 @@ function zh(e, t) {
 	};
 }
 function Bh(e, t, n, r = () => !0, i = !1) {
-	let a = an(e, /* @__PURE__ */ new Date(`${t}T00:00:00`)), o = {
+	let a = sn(e, /* @__PURE__ */ new Date(`${t}T00:00:00`)), o = {
 		record: e,
 		today: t,
 		facts: a.industryText ? a : {
@@ -19611,7 +19611,7 @@ function Bh(e, t, n, r = () => !0, i = !1) {
 //#endregion
 //#region src/services/grants/grantFeed.ts
 function Vh(e, t) {
-	let { drafts: n } = bl(JSON.stringify({ jsonArray: e }));
+	let { drafts: n } = Sl(JSON.stringify({ jsonArray: e }));
 	return n.map((e, n) => ({
 		...e,
 		id: `biz_${e.externalId || `n${n}`}`,
@@ -19814,7 +19814,7 @@ function ng(e) {
 }
 function rg(e, t, n) {
 	if (!t.notices.length) return;
-	let r = El(e, t.today), i = tl(t.notices, r, t.today, { includeUpcoming: !0 });
+	let r = Ol(e, t.today), i = rl(t.notices, r, t.today, { includeUpcoming: !0 });
 	for (let e of i) {
 		if (e.verdict === "no" || !(e.deadline.open || e.deadline.state === "upcoming")) continue;
 		let r = e.notice, i = e.reasons.filter((e) => e.state === "ok").map((e) => e.label), a = e.reasons.filter((e) => e.state === "unknown"), o = ng(r), s = r.externalId || r.id, c = e.verdict === "fit";
@@ -19837,8 +19837,8 @@ function rg(e, t, n) {
 	}
 }
 function ig(e, t, n, r, i) {
-	let a = n.today, o = t.establishedAt, c = !!o && eg(e, "establishedAt"), l = Zs(e), u = (e) => l.some((t) => t.key === e), d = en(e, a), f = tn(e);
-	if (Bi(Vi(e.services?.venture, a, s), a, l.find((e) => e.key === "venture") ?? null).on && !d) i.push({
+	let a = n.today, o = t.establishedAt, c = !!o && eg(e, "establishedAt"), l = $s(e), u = (e) => l.some((t) => t.key === e), d = nn(e, a), f = rn(e);
+	if (Hi(Ui(e.services?.venture, a, s), a, l.find((e) => e.key === "venture") ?? null).on && !d) i.push({
 		kind: "venture_cert",
 		serviceId: "CERT01",
 		ask: "벤처기업확인서(업무 탭 벤처인증 완료 뒤 아직 없음)",
@@ -19936,7 +19936,7 @@ function ig(e, t, n, r, i) {
 			});
 			continue;
 		}
-		let n = Si(e.key, e.validUntil, a);
+		let n = wi(e.key, e.validUntil, a);
 		!n || n.phase === "ok" || n.phase === "expired" || r.push({
 			kind: "cert_renewal",
 			serviceId: t,
@@ -20091,7 +20091,7 @@ function cg(e, t, n, r, i) {
 		needs: ["자금 필요 · 목적", "기존 보증 · 대출 잔액과 만기"],
 		hard: !0
 	});
-	let c = _a(F(e, "부가세 신고 추이")), l = null, u = "";
+	let c = ya(F(e, "부가세 신고 추이")), l = null, u = "";
 	if (c) l = Wh({
 		amount: c.prev.base,
 		from: c.prev.from,
@@ -20256,7 +20256,7 @@ function lg(e, t) {
 		candidates: n,
 		asks: r
 	};
-	let i = an(e, /* @__PURE__ */ new Date(`${t.today}T00:00:00`)), a = [
+	let i = sn(e, /* @__PURE__ */ new Date(`${t.today}T00:00:00`)), a = [
 		(e, t, n, r) => rg(e, n, r),
 		ig,
 		(e, t, n, r, i) => ag(n, r, i),
@@ -21540,7 +21540,7 @@ bg.map((e) => ({
 //#region src/services/growth/serverEngine.ts
 var Og = "3.0.0", kg = 60;
 function Ag(e) {
-	return Ct({
+	return kt({
 		...e.payload && typeof e.payload == "object" ? e.payload : {},
 		id: String(e.id),
 		workspaceId: e.workspace_id ? String(e.workspace_id) : null,
@@ -21567,7 +21567,7 @@ var Mg = (e) => {
 	return `{${Object.keys(t).sort().map((e) => `${JSON.stringify(e)}:${Mg(t[e])}`).join(",")}}`;
 };
 function Ng(e, t) {
-	let n = an(e, /* @__PURE__ */ new Date(`${t}T00:00:00`)), r = {
+	let n = sn(e, /* @__PURE__ */ new Date(`${t}T00:00:00`)), r = {
 		businessType: n.businessType,
 		establishedAt: n.establishedAt,
 		industry: n.industry,
@@ -21580,7 +21580,7 @@ function Ng(e, t) {
 		totalAssets: n.totalAssets,
 		totalLiabilities: n.totalLiabilities,
 		ventureConfirmedAt: n.ventureConfirmedAt ?? ""
-	}, i = Zs(e).map((e) => `${e.key}:${e.validUntil ?? ""}`).sort(), a = P(e).sort((e, t) => e[0].localeCompare(t[0]));
+	}, i = $s(e).map((e) => `${e.key}:${e.validUntil ?? ""}`).sort(), a = P(e).sort((e, t) => e[0].localeCompare(t[0]));
 	return jg(Mg({
 		facts: r,
 		certs: i,

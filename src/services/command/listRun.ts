@@ -26,7 +26,9 @@ import { formatWon } from '../customerFacts'
 import { CONTENT_SOURCES, LINK_SOURCE } from '../marketing/mkPath'
 import { SALES_STALE_DAYS } from '../../content/salesCatalog'
 import { INSIGHT_TONE_LABEL } from '../insightLabels'
-import { daysInStage, groupBySalesStage, isContractClient, isProspect, salesInFlow } from '../salesPipeline'
+import { daysInStage, groupBySalesStage, isContractClient, isProspect, salesInFlow, salesStageOf } from '../salesPipeline'
+import { journalTouch, recontacts } from '../recontact'
+import type { JournalEntry } from '../../types/bridge'
 import { josa } from '../../lib/josa'
 import type { ListAsk, ListSeg, ListSpan, SegOp } from './listCommand'
 import type { CommandResult, CommandRow } from './types'
@@ -324,7 +326,7 @@ function rankResult(ask: ListAsk, live: readonly ClientOpsRecord[], today: strin
   return { ...res, title: `${ask.heard} — ${top.name}(${top.value.split(' · ')[0]})${rows.length > 1 ? ` · 모두 ${rows.length}곳` : ''}`, rows: res.rows.map((r, i) => ({ ...r, label: `${i + 1}. ${r.label}` })), notes: [...(res.notes ?? []).filter((n) => !/같은 기준/.test(n)), `${basis}(규칙 계산)`] }
 }
 
-export function runListAsk(ask: ListAsk, records: readonly ClientOpsRecord[], today: string, usable: (key: string) => boolean = () => true): CommandResult {
+export function runListAsk(ask: ListAsk, records: readonly ClientOpsRecord[], today: string, usable: (key: string) => boolean = () => true, /** D-1026 업무 일기 — '다시 연락할 잠재고객' 만 본다 */ journal: readonly JournalEntry[] | null = null): CommandResult {
   const live = records.filter((r) => r.archivedAt === null)
   const view = (key: ClientFilterKey) => ({ label: '고객 관리에서 보기', path: `/ops/clients?filter=${key}` })
   const board = { label: '영업 보드 열기', path: '/sales/board' }
@@ -413,6 +415,12 @@ export function runListAsk(ask: ListAsk, records: readonly ClientOpsRecord[], to
   if (ask.key === 'work') return workResult(ask, live)
   if (ask.key === 'docq') return docQueryResult(ask, live, today)
   if (ask.key === 'cert') return certResult(ask, live, today)
+  if (ask.key === 'care' && ask.care === 'again') {
+    const items = recontacts([...live], today, '', journal ? journalTouch(journal, today) : null)
+    const rows = items.map((x, n) => ({ name: x.record.companyName, value: `${SALES_STAGE_LABEL[salesStageOf(x.record)]} · ${x.title}`, rank: -n }))
+    const res = listResult(ask, rows, '다시 연락할', board, '', '지금 다시 연락할 잠재고객이 없어요 — 상담 · 제안 뒤 조용해지면 보여요', '잠재고객')
+    return { ...res, links: [...res.links, { label: '보낼 안내 판 열기', path: '/?notices=1' }], notes: [...(res.notes ?? []).filter((n) => !/같은 기준/.test(n)), "영업 보드 '다시 연락할 곳' 과 같은 목록이에요 — 다음 약속을 잡아 둔 곳 · 얼마 전 연락한 곳은 뺐어요"] }
+  }
   if (ask.key === 'care') {
     // D-786 오늘 화면 '안부 챙길 계약 고객' 칸과 같은 목록 · 같은 순서(급한 것 → 재계약 → 1주년 → 조용한 순)
     const items = careList([...live], today).filter((i) => !ask.care || i.reason === ask.care)

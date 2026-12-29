@@ -10,6 +10,7 @@
  *   - 받았어요    부탁한 서류가 들어왔으면(이틀 안 · D-666) → '잘 받았습니다 · 받은 서류 · 아직 남은 서류(+ 올리기 주소)'
  *   - 완료 안내   맡은 업무를 끝냈으면(14일 안 · D-994) → '맡겨 주신 ○○ 일을 마무리했습니다 · 결과와 앞으로 챙길 것을 말씀드릴 때'
  *   - 회신 부탁   업무를 '회신 대기' 로 둔 지 7일이 넘었으면(D-997) → '○○ 진행을 위해 여쭤본 내용을 아직 받지 못해 다시 연락드립니다'
+ *   - 다시 연락   상담 · 제안 뒤 조용해진 잠재고객(D-1026 recontact — 하루 세 곳까지 · 업무 일기를 같이 볼 때만) → '지난번에 말씀드린 ○○ 제안은 살펴보셨는지'
  * 보내는 것은 사람이다 — 앱은 문구만 만든다(외부 발송 · 비용 0). [보냈어요] 를 누르면 업체 기록에 남고 목록에서 빠진다.
  *   약속 · 받을 돈은 `notices`(무엇을 · 언제 보냈나) · 서류는 그 요청의 '다시 부탁한 날'(withRequestResent — 서류함과 같은 기록).
  * 나중에 알림톡을 열면 같은 목록 · 같은 문구가 자동 발송으로 바뀐다(템플릿이 이 글).
@@ -27,8 +28,10 @@ import { customerWho } from './customerWho'
 import { HELLO_NEXT_ACTION, leftWords, type LeftWords } from './leftWords'
 import { twinOf } from './clientTwin'
 import { referIndex, referredBy, thanksNotices, type ReferIndex } from './referral'
+import { AGAIN_LOG, journalTouch, recontactNow, recontactsToday, type Recontact } from './recontact'
+import type { JournalEntry } from '../types/bridge'
 
-export type NoticeKind = 'hello' | 'meet' | 'docs' | 'got' | 'fee' | 'done' | 'reply' | 'news' | 'refer' | 'thanks'
+export type NoticeKind = 'hello' | 'meet' | 'docs' | 'got' | 'fee' | 'done' | 'reply' | 'news' | 'refer' | 'thanks' | 'again'
 
 /** 종류를 사람 말로 — 보낼 안내 판의 작은 머리 글 · 오늘 대화창 답의 꼬리표(D-670) */
 export const NOTICE_KIND_WORD: Record<NoticeKind, string> = {
@@ -42,6 +45,7 @@ export const NOTICE_KIND_WORD: Record<NoticeKind, string> = {
   news: '한 일 알리기',
   refer: '소개 부탁',
   thanks: '감사 인사',
+  again: '다시 연락',
 }
 
 export interface OutboundNotice {
@@ -532,8 +536,35 @@ function feeNotices(record: ClientOpsRecord, today: string, sender: string): Out
 /* 목록 · 보냈어요                                                        */
 /* ------------------------------------------------------------------ */
 
-/** 오늘 고객에게 보낼 안내 — 보관한 업체는 빼고 · 급한 것부터. among = 같은 분 · 소개한 분을 찾아볼 전체 목록(업체 하나만 볼 때) */
-export function outboundNotices(clients: readonly ClientOpsRecord[], today: string, sender = '', among: readonly ClientOpsRecord[] = clients): OutboundNotice[] {
+/** D-1026 다시 연락 한 줄 — 늦은 첫 연락은 첫 인사 다음 · 약속한 연락은 오늘 돈 앞 · 나머지는 맨 아래(제안 뒤가 먼저) */
+function againNotice(x: Recontact, today: string, at: number): OutboundNotice {
+  const id = `again:${today}`
+  const said: LeftWords | null = x.said ? { label: '말씀하신 것', text: x.said } : leftWords(x.record)
+  return {
+    key: `${x.record.id}|${id}`,
+    kind: 'again',
+    clientId: x.record.id,
+    companyName: x.record.companyName || '(이름 없음)',
+    title: `${x.title}${x.tries > 0 ? ' · 두 번째' : ''}`,
+    text: x.text,
+    said,
+    phone: x.record.contactPhone ?? '',
+    mark: { type: 'notice', id },
+    rank: x.why === 'late' ? -0.5 : x.why === 'planned' ? 3.8 : 6 + at / 100,
+  }
+}
+
+/** D-1026 말로 달라고 한 다시 연락 글 · 영업 보드의 한 줄 — 아직 때가 아니어도(계약 전 업체만) */
+export function againNoticeNow(record: ClientOpsRecord, today: string, sender = '', journal?: readonly JournalEntry[] | null): OutboundNotice | null {
+  const x = recontactNow(record, today, sender, journal ? journalTouch(journal, today).get(record.id) : undefined)
+  return x ? againNotice(x, today, 0) : null
+}
+
+/**
+ * 오늘 고객에게 보낼 안내 — 보관한 업체는 빼고 · 급한 것부터. among = 같은 분 · 소개한 분을 찾아볼 전체 목록(업체 하나만 볼 때).
+ * journal = 업무 일기(D-1026) — 넘겨야 '다시 연락' 이 나온다. 못 읽었거나 남의 화면(팀장 화면 보기)이면 넘기지 않는다 — 어제 통화한 곳에 다시 연락하라고 하지 않게.
+ */
+export function outboundNotices(clients: readonly ClientOpsRecord[], today: string, sender = '', among: readonly ClientOpsRecord[] = clients, journal?: readonly JournalEntry[] | null): OutboundNotice[] {
   const out: OutboundNotice[] = []
   let index: ReferIndex | undefined
   for (const c of clients) {
@@ -561,6 +592,11 @@ export function outboundNotices(clients: readonly ClientOpsRecord[], today: stri
   // D-1023 소개해 주신 분께 고맙다는 인사
   const thanks = thanksNotices(among, today, sender)
   out.push(...(among === clients ? thanks : thanks.filter((n) => clients.some((c) => c.id === n.clientId))))
+  if (journal) {
+    // 다른 안내가 있는 곳은 그 글에 맡긴다(한 업체에 두 통 0)
+    const busy = new Set(out.map((n) => n.clientId))
+    recontactsToday(clients.filter((c) => !busy.has(c.id)), today, sender, journalTouch(journal, today)).forEach((x, i) => out.push(againNotice(x, today, i)))
+  }
   return out.sort((a, b) => a.rank - b.rank || a.companyName.localeCompare(b.companyName, 'ko'))
 }
 
@@ -646,7 +682,9 @@ export function withNoticeSent(
     next = again.next
     revert = again.revert
   }
-  next = withActivity(next, 'notice', `고객에게 안내 보냄 — ${notice.title}`, null, at)
+  // '다시 연락' 은 앞머리로 갈라 적는다 — 그 연락 스스로를 '마지막 연락' 으로 세지 않게(recontact lastContact)
+  const again = notice.mark.type === 'notice' && notice.mark.id.startsWith('again:')
+  next = withActivity(next, 'notice', `고객에게 안내 보냄 — ${again ? `${AGAIN_LOG} · ` : ''}${notice.title}`, null, at)
   const entryId = next.activity[0]?.id
   return {
     record: next,
@@ -657,12 +695,12 @@ export function withNoticeSent(
   }
 }
 
-/** 저장된 값 다듬기(clientOpsService.normalizeClientOps) — 'meet:' · 'fee:' · 'hello:' · 'got:' · 'done:' · 'reply:' · 'news:' 열쇠 · 날짜만 */
+/** 저장된 값 다듬기(clientOpsService.normalizeClientOps) — 'meet:' · 'fee:' · 'hello:' · 'got:' · 'done:' · 'reply:' · 'news:' · 'again:' 열쇠 · 날짜만 */
 export function normalizeNotices(value: unknown): { notices?: Record<string, string> } {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
   const out: Record<string, string> = {}
   for (const [k, v] of Object.entries(value as Record<string, unknown>).slice(-300)) {
-    if (!/^(meet|fee|hello|got|done|reply|news|refer|thanks):[^\s]{1,120}$/.test(k) || typeof v !== 'string' || !DAY.test(v)) continue
+    if (!/^(meet|fee|hello|got|done|reply|news|refer|thanks|again):[^\s]{1,120}$/.test(k) || typeof v !== 'string' || !DAY.test(v)) continue
     out[k] = v
   }
   return Object.keys(out).length ? { notices: out } : {}

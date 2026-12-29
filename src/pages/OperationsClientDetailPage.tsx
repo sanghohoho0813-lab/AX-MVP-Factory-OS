@@ -178,7 +178,7 @@ import { createJournalEntry, listJournal, updateJournalEntry } from '../services
 import { dueMd, pendingDocKeys, recordRequestSent, resendText, todoStillWaiting, uploadDocsForRequest, withRequestResentLogged } from '../services/docRequests'
 import { hintFromLink, openHint, sameHint, withUploadHint, withUploadLine } from '../services/uploadHint'
 import { ClientNowPill, ClientNowSheets } from '../components/ops/ClientNowRow'
-import { gotNoticeCount, useClientNow, type NowKind } from '../components/ops/clientNow'
+import { gotNoticeCount, useClientNow, useLeadJournal, type NowKind } from '../components/ops/clientNow'
 import { GatherSheet } from '../components/ops/GatherSheet'
 import { twinsOf } from '../services/clientTwin'
 import { saveUploadLink } from '../services/uploadLink'
@@ -563,7 +563,8 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
     )
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 들어온 그때 한 번만(주소 값은 바로 지운다)
   }, [referParam, recordName])
-  const nowItems = useClientNow(record, today, upl.state?.files.length ?? 0, tab === 'docs', twins.length > 1 ? `${twins.length}곳` : twins.length ? twins[0].companyName || '이름 없음' : '', newsDue.clients.length ? newsDue.ym : '', everyone, referDue[0]?.moment.why ?? '')
+  const leadJournal = useLeadJournal(record, workspaceId, viewingPilot)
+  const nowItems = useClientNow(record, today, upl.state?.files.length ?? 0, tab === 'docs', twins.length > 1 ? `${twins.length}곳` : twins.length ? twins[0].companyName || '이름 없음' : '', newsDue.clients.length ? newsDue.ym : '', everyone, referDue[0]?.moment.why ?? '', leadJournal)
   const [nowSheet, setNowSheet] = useState<'list' | 'notices' | 'renewal' | null>(null)
   const guideHostsNow = Boolean(flowPos.here) && flowPos.index >= 0
   const runNow = (what: NowKind | 'list') => {
@@ -1378,6 +1379,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
         items={nowItems}
         record={record}
         among={everyone}
+        journal={leadJournal}
         today={today}
         workspaceId={workspaceId}
         onRun={runNow}

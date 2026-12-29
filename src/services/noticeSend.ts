@@ -6,9 +6,10 @@
  * 되돌리기는 그때의 최신 기록에 이 한 번만 거꾸로 얹는다. 보내는 것은 사람이다(외부 발송 0).
  */
 import type { ClientOpsRecord } from '../types/clientOps'
-import { listClients, saveClient } from './clientOpsService'
+import { editClient, listClients, saveClient } from './clientOpsService'
 import { listJournal, updateJournalEntry } from './journalService'
 import { withNoticeSent, type OutboundNotice } from './outbound'
+import { AGAIN_SKIP_KEY, withAgainSkipped } from './recontact'
 
 export interface SentMark {
   saved: ClientOpsRecord
@@ -77,5 +78,20 @@ export async function markNoticeSent(n: OutboundNotice, o: SentMarkOptions): Pro
       if (m && o.logOwner) await m.removeSent(o.workspaceId, o.logOwner, sentId, sentAt).catch(() => undefined)
       return back
     },
+  }
+}
+
+/** D-1026 다시 연락 [이번엔 넘기기] — 보낸 것으로 적지 않고 한 달 뒤에 다시 보인다 */
+export async function skipAgain(clientId: string, workspaceId: string | null): Promise<{ saved: ClientOpsRecord; undo: () => Promise<ClientOpsRecord> }> {
+  const at = new Date().toISOString()
+  const saved = await editClient(workspaceId, clientId, (r) => withAgainSkipped(r, at))
+  return {
+    saved,
+    undo: () =>
+      editClient(workspaceId, clientId, (r) => {
+        const decided = { ...(r.decided ?? {}) }
+        delete decided[AGAIN_SKIP_KEY]
+        return { ...r, decided }
+      }),
   }
 }

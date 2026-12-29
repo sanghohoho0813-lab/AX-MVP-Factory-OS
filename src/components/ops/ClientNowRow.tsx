@@ -13,6 +13,7 @@ import { useMemo } from 'react'
 import { createPortal } from 'react-dom'
 import { ChevronRight, ClipboardCheck, Inbox, ListChecks, MailQuestion, RefreshCcw, Send, UserPlus, Users, type LucideIcon } from 'lucide-react'
 import type { ClientOpsRecord } from '../../types/clientOps'
+import type { JournalEntry } from '../../types/bridge'
 import { BottomSheet } from '../ui/primitives'
 import { NoticesSheet } from './TodayNotices'
 import type { NowItem, NowKind } from './clientNow'
@@ -52,6 +53,7 @@ export function ClientNowSheets({
   items,
   record,
   among,
+  journal,
   today,
   workspaceId,
   onRun,
@@ -63,6 +65,8 @@ export function ClientNowSheets({
   record: ClientOpsRecord
   /** 같은 분 · 소개한 분을 찾아볼 전체 목록 */
   among?: readonly ClientOpsRecord[]
+  /** D-1026 이 업체의 업무 일기(계약 전 업체 — '다시 연락') */
+  journal?: readonly JournalEntry[] | null
   today: string
   workspaceId: string | null
   onRun: (what: NowKind) => void
@@ -71,7 +75,7 @@ export function ClientNowSheets({
   onClose: () => void
 }) {
   const list = useMemo(() => [record], [record])
-  if (sheet === 'notices') return <NoticesSheet clients={list} among={among} today={today} workspaceId={workspaceId} onSaved={onSaved} onClose={onClose} />
+  if (sheet === 'notices') return <NoticesSheet clients={list} among={among} today={today} workspaceId={workspaceId} journal={journal} onSaved={onSaved} onClose={onClose} />
   if (sheet === 'renewal') return <RenewalSheet record={record} today={today} workspaceId={workspaceId} onSaved={onSaved} onClose={onClose} />
   if (sheet !== 'list') return null
   return createPortal(

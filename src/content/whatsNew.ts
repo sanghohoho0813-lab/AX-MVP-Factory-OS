@@ -27,6 +27,14 @@ export const WHATS_NEW_MAX = 10
 
 export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
   {
+    id: 'again',
+    date: '2026-12-30',
+    title: '상담 · 제안 뒤 조용해진 곳에 다시 보낼 글을 만들어 줘요',
+    how: "오늘 화면 › [보낼 안내] 에 하루 세 곳까지 떠요 — 드린 제안 · 말씀하신 것으로 글이 적혀 있으니 복사해 보내고 [보냈어요] 를 누르세요. 다음 약속을 잡아 둔 곳 · 얼마 전 통화한 곳은 빠져요.",
+    path: '/?notices=1',
+    cta: '보낼 안내 열기',
+  },
+  {
     id: 'my-topics',
     date: '2026-12-30',
     title: '글 주제가 내 분야 · 내 고객의 관심 주제부터 나와요',
@@ -92,15 +100,6 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
     cta: '미팅 준비 열기',
   },
   {
-    id: 'contract-work',
-    date: '2026-12-29',
-    title: '계약 완료로 저장하면 그 일이 업무 탭에서 바로 시작돼요',
-    how: "제안서에 적은 일이 '시작할 업무' 로 켜져 있어요. 비용을 '계약할 때 절반 · 마칠 때 절반' 으로 적었으면 계약금 · 잔금으로 나눠 두고, 업무를 완료로 바꾸면 그 잔금을 받을 때인지 알려 드려요. 계약 끝나는 날이 30일 안이면 업체 화면 '지금 할 것' 에도 재계약 줄이 떠요",
-    path: '/sales/board',
-    cta: '영업 관리 열기',
-    basicOnly: true,
-  },
-  {
     id: 'offer-sheet',
     date: '2026-12-28',
     title: '상담에서 들은 말로 제안서 한 장을 만들어요',
@@ -108,14 +107,6 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
     path: '/sales/meeting',
     cta: '미팅 준비 열기',
     basicOnly: true,
-  },
-  {
-    id: 'appt-result',
-    date: '2026-12-25',
-    title: '다녀온 미팅 · 방문을 그 줄에서 [결과 남기기] 한 번으로 끝내요',
-    how: "오늘 화면 '업체 약속' 에서 지난 약속의 [결과 남기기] 를 누르고 들은 말을 적으세요 — 다음 약속 날짜를 말했으면 그 칸까지 채워 줘요. '○○ 방문 다녀왔어 · ○○ 미팅 목요일로 미뤄졌어' 라고 말해도 같은 창이 열려요.",
-    path: '/',
-    cta: '오늘 화면 열기',
   },
 ]
 

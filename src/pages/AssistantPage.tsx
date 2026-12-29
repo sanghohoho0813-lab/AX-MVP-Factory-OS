@@ -1441,7 +1441,7 @@ export function AssistantPage() {
   const empty = active.messages.length === 0 && !busy
   // D-716 빈 화면 '오늘 먼저' — 묻기 전에 먼저 꺼내 주는 한 줄(규칙)
   // D-727 오늘 [보낼 안내] 판과 같은 목록의 수 — '오늘 먼저' 한 줄에 같이(누르면 보낼 안내 목록도 같이 보냄)
-  const noticeCount = useMemo(() => (empty ? outboundNotices(clients, today).length : 0), [empty, clients, today])
+  const noticeCount = useMemo(() => (empty ? outboundNotices(clients, today, '', clients, journal).length : 0), [empty, clients, journal, today])
   // D-915 맡긴 일(D-909) — 다 된 것 · 남은 것 수(그 화면 값 그대로 — goalsOf)
   const goalCount = useMemo(() => {
     if (!empty) return undefined

@@ -63,7 +63,8 @@ import { EventCard } from '../components/ops/EventCard'
 import { useRequestAnswers } from '../components/ops/useRequestAnswer'
 import { LinkCustomerModal } from '../components/ops/LinkCustomerModal'
 import { listClients, editClient } from '../services/clientOpsService'
-import { salesActionPath, salesRecontacts, salesRisks } from '../services/salesSignals'
+import { journalTouch, recontacts } from '../services/recontact'
+import { salesActionPath, salesRisks } from '../services/salesSignals'
 import { agentLedger, agentLedgerTotals, netAmountOf } from '../services/feeMath'
 import { CallButton } from '../components/ops/opsControls'
 import { addDaysLocal, friendlyDate } from '../services/clientOpsNextAction'
@@ -361,14 +362,16 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
       { replace: true },
     )
   }, [noticesParam, setSearchParams])
+  const [journal, setJournal] = useState<JournalEntry[]>([])
+  const leadJournal = viewingPilot ? null : journal
   // D-670 머리 줄 [보낼 안내] · [받은 서류] 와 같은 목록을 AI 도우미 · 대화창도 안다("오늘 뭐부터?" 답에 같이) — 문구 · 연락처는 싣지 않는다
-  const noticeRows = useMemo(() => outboundNotices(clients, today).map((n) => ({ clientId: n.clientId, clientName: n.companyName, kind: NOTICE_KIND_WORD[n.kind], title: n.title })), [clients, today])
+  // D-1026 업무 일기까지 봐야 '다시 연락할 곳' 을 안다 — 팀장 화면 보기에서는 그 일기가 안 보이므로 넘기지 않는다
+  const noticeRows = useMemo(() => outboundNotices(clients, today, '', clients, leadJournal).map((n) => ({ clientId: n.clientId, clientName: n.companyName, kind: NOTICE_KIND_WORD[n.kind], title: n.title })), [clients, today, leadJournal])
   const uploadRows = useMemo(() => uploadInboxRows(clients, uploadInbox).map((u) => ({ clientId: u.clientId, clientName: u.companyName, count: u.waiting })), [clients, uploadInbox])
   const onNoticeSaved = useCallback((r: ClientOpsRecord) => setClients((cs) => cs.map((c) => (c.id === r.id ? r : c))), [])
   /** D-1018 같은 분의 기록을 모으면 할 일 · 업무 일기의 업체가 바뀐다 */
   const onGathered = useCallback(() => void listJournal(workspaceId).then(setJournal, () => undefined), [workspaceId])
   const [showAllAppts, setShowAllAppts] = useState(false)
-  const [journal, setJournal] = useState<JournalEntry[]>([])
   // D-486 미룬 할 일 흔적 — 줄에 '11/1에서 미룸'
   const trail = useTodoTrail()
   const [events, setEvents] = useState<CustomerEvent[]>([])
@@ -517,7 +520,8 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
   )
   // D-118: 영업 신호 — 영업 관리 보드와 같은 규칙
   const salesRiskList = useMemo(() => salesRisks(clients, today), [clients, today])
-  const salesRecontactList = useMemo(() => salesRecontacts(clients), [clients])
+  // D-1026 다시 연락할 곳 — 보낼 안내 · 영업 보드와 같은 함수 · 같은 업무 일기
+  const salesRecontactList = useMemo(() => recontacts(clients, today, '', leadJournal ? journalTouch(leadJournal, today) : null), [clients, today, leadJournal])
   const salesFlow = useMemo(() => {
     const flow = salesInFlow(clients)
     return { count: flow.list.length, fee: flow.fee }
@@ -896,7 +900,7 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
             {/* D-653 오늘 고객에게 보낼 안내(약속 전날 · 서류 3일째 · 받을 돈) — 있을 때만 단추 하나 → 판.
                 PC 는 '모두 보기' 옆. 휴대폰은 숫자 한 줄 맨 앞 칩(여기 두면 줄이 하나 늘어 할 일 목록이 첫 화면 아래로 밀린다 — qa:firstscreen) ·
                 숫자 한 줄을 꾸미기로 숨겼으면 여기 그대로 */}
-            {!loading && !noticesInKpis && <TodayNotices clients={clients} today={today} workspaceId={workspaceId} onSaved={onNoticeSaved} onGathered={onGathered} openSignal={noticeSignal} />}
+            {!loading && !noticesInKpis && <TodayNotices clients={clients} today={today} workspaceId={workspaceId} journal={leadJournal} onSaved={onNoticeSaved} onGathered={onGathered} openSignal={noticeSignal} />}
             {/* D-657 고객이 올린 서류(올리기 링크) — 보낼 안내 옆에 나란히. 있을 때만 */}
             {!loading && !noticesInKpis && <TodayUploads clients={clients} inbox={uploadInbox} />}
             {/* D-681 고객 화면(My MIRAE) 챙길 것 — 보고서 안 열어 봄 · 보고 공백 · 첫 방문 없음. 있을 때만 */}
@@ -991,7 +995,7 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
                           <>
                             <TodayUploads chip clients={clients} inbox={uploadInbox} />
                             <TodayPortal chip clients={clients} workspaceId={workspaceId} today={today} />
-                            <TodayNotices chip clients={clients} today={today} workspaceId={workspaceId} onSaved={onNoticeSaved} onGathered={onGathered} openSignal={noticeSignal} />
+                            <TodayNotices chip clients={clients} today={today} workspaceId={workspaceId} journal={leadJournal} onSaved={onNoticeSaved} onGathered={onGathered} openSignal={noticeSignal} />
                           </>
                         ) : null
                       }
@@ -1474,7 +1478,7 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
               <ul className="flex flex-col divide-y divide-slate-100 rounded-(--radius-panel) border border-slate-200 bg-white">
                 {(salesRiskList.length > 0
                   ? salesRiskList.slice(0, 3).map((r) => ({ id: r.record.id, name: r.record.companyName, why: r.reason, tone: 'text-warning-700', go: r.action }))
-                  : salesRecontactList.slice(0, 3).map((r) => ({ id: r.record.id, name: r.record.companyName, why: r.reasons[0], tone: 'text-slate-500', go: '연락하기' }))
+                  : salesRecontactList.slice(0, 3).map((r) => ({ id: r.record.id, name: r.record.companyName, why: r.title, tone: 'text-slate-500', go: '연락하기' }))
                 ).map((x) => (
                   <li key={x.id} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 px-4 py-1.5">
                     <Link to={`/ops/clients/${x.id}`} className="tap t-sub inline-flex items-center font-bold text-slate-900 hover:text-brand-700 hover:underline">{x.name}</Link>

@@ -30,9 +30,12 @@ import { usePageLayout, visibilityOf } from '../../lib/pageLayout'
 import { NextActionBar, PageHero, PageStack, WorkPanel } from '../../components/ui/pageFrame'
 import { ArrangeArea, ArrangeItem } from '../../components/ui/arrange'
 import { SALES_FLOW, basicFlow, flowPosition } from '../../content/flowSteps'
-import { CopyButton } from '../../components/sales/salesParts'
 import { stageColor } from '../../components/sales/salesColor'
-import { salesActionPath, salesRecontacts, salesRisks } from '../../services/salesSignals'
+import { salesActionPath, salesRisks } from '../../services/salesSignals'
+import { journalTouch, recontacts as recontactsOf } from '../../services/recontact'
+import { listJournal } from '../../services/journalService'
+import type { JournalEntry } from '../../types/bridge'
+import { AgainList } from '../../components/sales/AgainList'
 import { settleOfferFollow } from '../../services/pitchFollow'
 import { Button } from '../../components/ui/Button'
 import { Modal } from '../../components/ui/Modal'
@@ -387,7 +390,24 @@ function BoardContent({ workspaceId }: { workspaceId: string | null }) {
   }, [all, records, today])
 
   const risks = useMemo(() => salesRisks(records, today), [records, today])
-  const recontacts = useMemo(() => salesRecontacts(records), [records])
+  // D-1026 다시 연락할 곳 — 업무 일기(통화 · 잡아 둔 할 일)까지 본다. 읽는 동안은 그리지 않고, 못 읽었으면 업체 기록만으로
+  const [leadJournal, setLeadJournal] = useState<JournalEntry[] | null>(null)
+  const [journalRead, setJournalRead] = useState(false)
+  useEffect(() => {
+    let alive = true
+    listJournal(workspaceId).then(
+      (rows) => {
+        if (!alive) return
+        setLeadJournal(rows)
+        setJournalRead(true)
+      },
+      () => alive && setJournalRead(true),
+    )
+    return () => {
+      alive = false
+    }
+  }, [workspaceId])
+  const recontacts = useMemo(() => (journalRead ? recontactsOf(records, today, '', leadJournal ? journalTouch(leadJournal, today) : null) : []), [records, today, leadJournal, journalRead])
   const assistBuild = useCallback(() => salesBundle(records, today, risks), [records, today, risks])
   // UIX-1(D-548) AI 도우미는 머리 단추 하나(일정 · 고객 관리와 같게) — 꾸미기에서 'AI 도우미'(sales-board:assist)를 숨기면 단추도 숨는다
   const salesLayout = usePageLayout('sales-board')
@@ -734,19 +754,8 @@ function BoardContent({ workspaceId }: { workspaceId: string | null }) {
               </Disclosure>
             )}
             {recontacts.length > 0 && (
-              <Disclosure title="다시 연락할 곳" hint={`${recontacts.length}곳 · 오래 조용하거나 보류가 길어진 곳`} badge={<Badge>{recontacts.length}</Badge>}>
-                <ul className="flex flex-col divide-y divide-slate-100">
-                  {recontacts.map((r) => (
-                    <li key={r.record.id} className="flex flex-col gap-1 py-2">
-                      <span className="flex flex-wrap items-center gap-2">
-                        <button type="button" onClick={() => open(r.record)} className="t-sub font-bold text-slate-900 hover:text-brand-700 hover:underline">{r.record.companyName}</button>
-                        <span className="t-meta text-slate-400">{r.days >= 999 ? '기록 없음' : `${r.days}일 조용함`}</span>
-                        <span className="ml-auto"><CopyButton text={r.ment} label="연락 문구" /></span>
-                      </span>
-                      {r.reasons.map((x) => <span key={x} className="t-meta break-keep text-slate-500">· {x}</span>)}
-                    </li>
-                  ))}
-                </ul>
+              <Disclosure title="다시 연락할 곳" hint={`${recontacts.length}곳 · 상담 · 제안 뒤 조용한 곳`} badge={<Badge>{recontacts.length}</Badge>}>
+                <AgainList items={recontacts} today={today} workspaceId={workspaceId} journal={leadJournal} onOpen={open} onSaved={(r) => setRecords((rs) => rs.map((x) => (x.id === r.id ? r : x)))} />
               </Disclosure>
             )}
           </div>

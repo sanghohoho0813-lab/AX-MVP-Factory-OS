@@ -1,8 +1,10 @@
 /**
  * D-660 · D-667 이 업체에 지금 걸린 것(규칙만 · 화면 없음) — 알약 · 판은 ClientNowRow.tsx.
  */
-import { useMemo } from 'react'
-import type { ClientOpsRecord } from '../../types/clientOps'
+import { useEffect, useMemo, useState } from 'react'
+import { contractStageOf, type ClientOpsRecord } from '../../types/clientOps'
+import type { JournalEntry } from '../../types/bridge'
+import { listJournalFor } from '../../services/journalService'
 import { dueMd, requestSummary } from '../../services/docRequests'
 import { outboundNotices } from '../../services/outbound'
 import { careItemFor } from '../../services/clientCare'
@@ -24,12 +26,12 @@ export interface NowItem {
 }
 
 /** 이 업체에 지금 걸린 것(급한 순서) */
-export function clientNowItems(record: ClientOpsRecord, today: string, sender: string, uploads: number, inDocs: boolean, twinName = '', newsYm = '', among: readonly ClientOpsRecord[] = [record], refer = ''): NowItem[] {
+export function clientNowItems(record: ClientOpsRecord, today: string, sender: string, uploads: number, inDocs: boolean, twinName = '', newsYm = '', among: readonly ClientOpsRecord[] = [record], refer = '', journal?: readonly JournalEntry[] | null): NowItem[] {
   const out: NowItem[] = []
   // D-1018 같은 분의 기록이 하나 더 — 적기 전에 모으는 것이 먼저다(두 곳에 나눠 적히지 않게)
   if (twinName) out.push({ kind: 'twin', short: '같은 분 기록', label: '같은 분의 기록', value: twinName, go: '하나로 모으기', danger: false })
   if (uploads > 0 && !inDocs) out.push({ kind: 'uploads', short: `받은 서류 ${uploads}`, label: '받은 서류', value: `${uploads}개`, go: '칸에 넣기', danger: false })
-  const notices = record.archivedAt ? 0 : outboundNotices([record], today, sender, among).length
+  const notices = record.archivedAt ? 0 : outboundNotices([record], today, sender, among, journal).length
   if (notices > 0) out.push({ kind: 'notices', short: `보낼 안내 ${notices}`, label: '보낼 안내', value: `${notices}건`, go: '문구 보기', danger: false })
   const req = inDocs ? null : requestSummary(record, today)
   if (req) {
@@ -56,9 +58,27 @@ export function clientNowItems(record: ClientOpsRecord, today: string, sender: s
   return out
 }
 
-export function useClientNow(record: ClientOpsRecord | null, today: string, uploads: number, inDocs: boolean, twinName = '', newsYm = '', among?: readonly ClientOpsRecord[], refer = ''): NowItem[] {
+export function useClientNow(record: ClientOpsRecord | null, today: string, uploads: number, inDocs: boolean, twinName = '', newsYm = '', among?: readonly ClientOpsRecord[], refer = '', journal?: readonly JournalEntry[] | null): NowItem[] {
   const sender = useSenderLine()
-  return useMemo(() => (record ? clientNowItems(record, today, sender, uploads, inDocs, twinName, newsYm, among, refer) : []), [record, today, sender, uploads, inDocs, twinName, newsYm, among, refer])
+  return useMemo(() => (record ? clientNowItems(record, today, sender, uploads, inDocs, twinName, newsYm, among, refer, journal) : []), [record, today, sender, uploads, inDocs, twinName, newsYm, among, refer, journal])
+}
+
+/** D-1026 이 업체의 업무 일기 — 계약 전 업체만 읽는다('다시 연락' 이 어제 통화한 곳에 뜨지 않게). 못 읽었거나 팀장 화면 보기면 null */
+export function useLeadJournal(record: ClientOpsRecord | null, workspaceId: string | null, off: boolean): readonly JournalEntry[] | null {
+  const id = !off && record && !record.archivedAt && contractStageOf(record.status) === 'pre' ? record.id : ''
+  const [got, setGot] = useState<{ id: string; rows: JournalEntry[] } | null>(null)
+  useEffect(() => {
+    if (!id) return
+    let alive = true
+    listJournalFor(workspaceId, id).then(
+      (rows) => alive && setGot({ id, rows }),
+      () => undefined,
+    )
+    return () => {
+      alive = false
+    }
+  }, [id, workspaceId])
+  return got && got.id === id ? got.rows : null
 }
 
 /** D-672 이 업체에 '받았다고 알리기' 가 걸려 있나 — 올린 서류를 넣은 그 판에서 바로 잇는다 */

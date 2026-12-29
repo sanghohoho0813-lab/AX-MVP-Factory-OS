@@ -850,7 +850,9 @@ https://www.bizinfo.go.kr/web/lay1/bbs/S1T122C128/AS/74/view.do?pblancId=PBLN_00
   // 다시 연락 — 오래 조용한 잠재고객만
   const quiet = normalizeClientOps({ id: 'p1', companyName: '조용상사', representativeName: '최대표', status: 'waiting', updatedAt: '2026-07-01T00:00:00Z', activity: [{ id: 'a', kind: 'sales', text: '1차 미팅', serviceKey: null, at: '2026-07-01T00:00:00Z' }] } as never)
   const fu = buildDecisions(quiet, T, []).find((d) => d.kind === 'followup')
-  check('다시 연락: 97일 조용한 잠재고객 → 연락 문구(최대표님)', !!fu && fu.title.includes('97일') && fu.effect.type === 'copy' && fu.effect.text.includes('최대표님'), fu)
+  check('다시 연락: 97일 조용한 잠재고객은 오늘 보낼 안내가 맡는다(D-1026) — 확인할 것은 반년 넘게 조용한 곳부터', !fu, fu)
+  const older = buildDecisions(normalizeClientOps({ ...quiet, createdAt: '2026-01-01T00:00:00Z', activity: [], sales: { stage: 'm1done', movedAt: '2026-03-20T00:00:00Z', history: [{ at: '2026-03-01T00:00:00Z', from: null, to: 'lead' }, { at: '2026-03-20T00:00:00Z', from: 'lead', to: 'm1done' }] } } as never), T, []).find((d) => d.kind === 'followup')
+  check('다시 연락: 200일 조용한 잠재고객 → 연락 문구(최대표님)', !!older && older.title.includes('200일') && older.effect.type === 'copy' && older.effect.text.includes('최대표님'), older)
   check('다시 연락: 계약 고객은 아님(안부 칸이 맡는다)', !buildDecisions({ ...quiet, status: 'active' }, T, []).some((d) => d.kind === 'followup'))
 
   // 순서 · 한 번에
@@ -897,7 +899,7 @@ https://www.bizinfo.go.kr/web/lay1/bbs/S1T122C128/AS/74/view.do?pblancId=PBLN_00
 {
   const T = '2026-10-06'
   const at = '2026-10-06T01:00:00Z'
-  const hold = normalizeClientOps({ id: 'h1', companyName: '보류상사', representativeName: '정대표', status: 'waiting', createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-06-01T00:00:00Z', sales: { stage: 'hold', movedAt: '2026-06-01T00:00:00Z' }, activity: [{ id: 'a0', kind: 'sales', text: '보류', serviceKey: null, at: '2026-06-01T00:00:00Z' }] } as never)
+  const hold = normalizeClientOps({ id: 'h1', companyName: '보류상사', representativeName: '정대표', status: 'waiting', createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-03-01T00:00:00Z', sales: { stage: 'hold', movedAt: '2026-03-01T00:00:00Z' }, activity: [{ id: 'a0', kind: 'sales', text: '보류', serviceKey: null, at: '2026-03-01T00:00:00Z' }] } as never)
   const f1 = buildDecisions(hold, T, []).find((d) => d.kind === 'followup')!
   const answeredHold = { ...withDecisionAnswer(hold, f1, 'no', [], at), updatedAt: at }
   check('보류 업체: [안 함] 뒤 저장해도 같은 질문이 새로 나오지 않음', !!f1 && !buildDecisions(answeredHold, T, []).some((d) => d.kind === 'followup'), buildDecisions(answeredHold, T, []).map((d) => d.id))

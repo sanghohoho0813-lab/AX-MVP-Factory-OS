@@ -38,6 +38,7 @@ dist-ssr
 .savesafe-out
 .savesafedb-out
 .refer-out
+.again-out
 .progress-out
 .persistence-out
 .onboarding-out

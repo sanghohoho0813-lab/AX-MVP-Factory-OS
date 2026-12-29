@@ -130,7 +130,7 @@ import {
   matchPackages,
 } from '../salesProposal'
 import { CRETOP_WEAPONS, PROPOSAL_TOPICS, TAX_STRATEGIES } from '../salesLibrary'
-import { customersForTopic, lastSalesTouch, salesActionPath, salesRecontacts, salesRisks } from '../salesSignals'
+import { customersForTopic, lastSalesTouch, salesActionPath, salesRisks } from '../salesSignals'
 import { buildVisitReport } from '../salesProposal'
 import { catalogWithPrices, cleanPrices, feeSum, toProposalItem, withContractFromProposal, withContractPrep, withProposal } from '../salesOffer'
 import { digitsOf, formatNumberOf, numberSegments } from '../../lib/format'
@@ -1855,16 +1855,6 @@ check('묶음 표시: 메뉴에 없는 주소는 없음', screenGroupForPath('/z
   check('신호: 예상 수임료 300만+ 인데 미팅 기록 없음', reasonOf('큰수임료') === '예상 수임료 높은데 미팅 기록 없음')
   check('신호: 계약 완료 · 이상 없는 곳은 안 뜬다', reasonOf('계약함') === '' && reasonOf('조용함') === '')
   check('신호: 마지막 활동 = 활동 · 미팅 · 단계 · 수정 중 가장 최근', lastSalesTouch(quoted) === ago(1) && lastSalesTouch(mk('빈', {})) === ago(100))
-
-  const old = mk('오래됨', { employeeCount: '12명', sales: sales('m1done', { interests: ['연구소'], movedAt: ago(80), history: [{ at: ago(80), from: null, to: 'm1done' }] }) })
-  const held = mk('보류됨', { sales: sales('hold', { movedAt: ago(40), history: [{ at: ago(40), from: null, to: 'hold' }] }), activity: [{ id: 'h', kind: 'sales', text: 't', serviceKey: null, at: ago(40) }] })
-  const fresh = mk('최근', { employeeCount: '30', sales: sales('lead'), activity: [{ id: 'f', kind: 'sales', text: 't', serviceKey: null, at: ago(2) }] })
-  const rc = salesRecontacts([old, held, fresh], now)
-  check('다시 연락: 60일 조용 · 보류 30일 지남만, 오래된 순', rc.map((r) => r.record.id).join() === '오래됨,보류됨', rc.map((r) => r.record.id).join())
-  check('다시 연락: 직원만 있다고 올리지 않는다(원본과 다른 점)', !rc.some((r) => r.record.id === '최근'))
-  check('다시 연락: 이유 2개까지 · 짧은 안쪽 이유', rc[0].reasons.length === 2 && /^\d+일째 연락 없음$/.test(rc[0].reasons[0]) && rc[0].reasons[1].includes('고용지원금'), JSON.stringify(rc[0].reasons))
-  // D-125: 고객에게 가는 문구에 안쪽 말(관리 접점 · 재접촉 타이밍)이 들어가지 않는다 · 관심사로 첫말
-  check('다시 연락: 고객 문구는 안부 · 관심사(연구소) · 안쪽 말 없음', rc[0].ment.includes('오랜만에 안부') && rc[0].ment.includes('연구소') && !/접점|타이밍|이력/.test(rc[0].ment), rc[0].ment)
 
   const topicRd = PROPOSAL_TOPICS.find((t) => t.key === 'rd')!
   const rdHit = customersForTopic([mk('연구', { sales: sales('lead', { interests: ['연구소'] }) }), mk('제조사', { industry: '금속 제조', sales: sales('lead') }), mk('무관', { sales: sales('lead') }), { ...mk('보관', { sales: sales('lead', { interests: ['연구소'] }) }), archivedAt: ago(1) }], topicRd)

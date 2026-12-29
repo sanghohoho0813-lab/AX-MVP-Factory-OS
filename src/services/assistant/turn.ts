@@ -139,8 +139,8 @@ export function weekSection(journal: readonly JournalEntry[], clients: readonly 
  * D-727 오늘 고객에게 보낼 안내 — 오늘 화면 [보낼 안내] 판 · 오늘 대화창(D-670)과 같은 목록(outboundNotices).
  * 업체 · 종류 · 한 줄만 — 문구 · 연락처 · 사람 이름은 보내지 않는다(문구는 오늘 [보낼 안내] 에 만들어져 있다).
  */
-export function noticeSection(clients: readonly ClientOpsRecord[], today: string): AssistSection | null {
-  const list = outboundNotices(clients, today)
+export function noticeSection(clients: readonly ClientOpsRecord[], today: string, journal?: readonly JournalEntry[] | null): AssistSection | null {
+  const list = outboundNotices(clients, today, '', clients, journal)
   if (!list.length) return null
   const byId = new Map(clients.map((c) => [c.id, c]))
   return {
@@ -212,7 +212,7 @@ export async function buildTurnContext(i: TurnInput): Promise<TurnContext> {
   const prior = maskSection(priorSection(i.prior), names)
   const acts = maskSection(activitySection(i.activities ?? [], focusIds, nameOf), names)
   const todos = todoSection(i.journal, i.clients, i.today)
-  const notices = noticeSection(i.clients, i.today)
+  const notices = noticeSection(i.clients, i.today, i.journal)
   const week = weekSection(i.journal, i.clients, i.today, i.question)
   type Part = { bundle: AssistBundle; take?: (n: string) => boolean; rename?: (n: string) => string }
   let parts: Part[] = []

@@ -40,7 +40,7 @@ import { isMovedIn, withActivity } from './clientOpsActivity'
 import { addDaysLocal, friendlyDate, nextSuggestions, withNextAction } from './clientOpsNextAction'
 import { apptPath } from './apptDue'
 import { salesStageOf } from './salesPipeline'
-import { salesRecontacts, lastSalesTouch } from './salesSignals'
+import { againBoardOnly, recontactOf } from './recontact'
 import { SERVICES, allServiceMetas } from '../content/clientOpsCatalog'
 import type { ServiceKey } from '../types/clientOps'
 import { koCompare } from '../lib/koCompare'
@@ -424,24 +424,20 @@ export function buildDecisions(record: ClientOpsRecord, today: string, notices: 
     }
   }
 
-  // 8) 다시 연락 — 오래 조용한 잠재고객(계약 고객은 오늘 '안부 챙길 계약 고객' 이 맡는다)
+  // 8) 다시 연락 — 연락한 적 없는 · 이탈한 · 반년 넘게 조용한 잠재고객만(D-1026 — 그 밖은 오늘 '보낼 안내' 가 하루 세 곳씩 맡는다 · 계약 고객은 '안부 챙길 계약 고객')
   if (!contracted && stage !== 'contracted') {
     try {
-      // D-161: 조용한지는 실제 연락(활동 · 미팅 · 단계 옮김)으로만 — 저장만 해도 바뀌는 updatedAt 은 등록한 날로 대신한다
-      // (예전: 다른 결정에 [아니에요] 만 눌러도 '연락한 것' 이 되어 이 질문이 두 달 동안 사라졌다)
-      const real = record.activity.length > 0 || (record.sales?.meetings?.length ?? 0) > 0 || !!record.sales?.movedAt
-      const quiet = { ...record, updatedAt: real ? '' : record.createdAt }
-      const rc = salesRecontacts([quiet], new Date(`${today}T12:00:00`))[0]
-      if (rc) {
+      const rc = recontactOf(record, today)
+      if (rc && againBoardOnly(rc)) {
         push({
-          // 보류는 보류한 날로 — 답한 뒤 저장하면 '마지막 연락' 이 바뀌어 같은 질문이 새로 나왔다
-          id: stage === 'hold' ? `followup:hold:${(record.sales?.movedAt ?? '').slice(0, 10)}` : `followup:${(lastSalesTouch(quiet) ?? '').slice(0, 10)}`,
+          // 마지막 연락한 날로 — 저장만 해도 바뀌는 날(updatedAt)로 세면 다른 질문에 답할 때마다 새로 물었다(D-161)
+          id: `followup:${rc.why}:${rc.last}`,
           kind: 'followup',
-          title: `${rc.days >= 999 ? '연락 기록이 없어요' : `${rc.days}일째 연락이 없어요`} — 다시 연락 문구를 보낼까요?`,
-          why: rc.reasons.join(' · '),
+          title: `${rc.why === 'never' ? `등록한 지 ${rc.days}일 — 한번 인사드려 볼까요?` : `마지막 연락 ${rc.days}일 전 — 안부를 물어볼까요?`}`,
+          why: rc.said ? `말씀하신 것 · ${rc.said}` : rc.why === 'lost' ? '이탈로 둔 곳' : rc.why === 'never' ? '업체 기록에 연락한 날이 없어요' : '반년 넘게 조용한 곳',
           yesLabel: '연락 문구 복사',
           noLabel: '안 함',
-          effect: { type: 'copy', text: rc.ment, log: '다시 연락 문구 복사' },
+          effect: { type: 'copy', text: rc.text, log: '다시 연락 문구 복사' },
           openPath: `/sales/meeting?client=${record.id}`,
           rank: 45,
           doneText: '연락 문구를 복사했습니다 — 카톡에 붙여 보내세요',

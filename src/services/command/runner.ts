@@ -86,7 +86,8 @@ export async function runCommand(plan: CommandPlan, env: RunEnv): Promise<Comman
     } else if (plan.kind === 'list') {
       // D-784 · D-785 고객 관리 '보기' · 카드 추천 띠 · 영업 보드와 같은 함수로
       const { runListAsk } = await import('./listRun')
-      result = runListAsk(plan.ask, env.records ?? [], env.today, env.usable ?? (() => true))
+      const journal = plan.ask.care === 'again' && !env.blind ? await env.loadJournal().catch(() => null) : null
+      result = runListAsk(plan.ask, env.records ?? [], env.today, env.usable ?? (() => true), journal)
     } else if (plan.kind === 'week') {
       // D-791 AI 비서가 같이 보는 그 주 기록 칸과 같은 함수로
       const { runWeekAsk } = await import('./weekRun')
@@ -188,8 +189,12 @@ export async function runCommand(plan: CommandPlan, env: RunEnv): Promise<Comman
       else if (plan.ask.kind === 'info') result = clientInfoResult(plan.ask, record, env.today)
       else if (plan.ask.kind === 'text') {
         // D-773 보낼 문구 — 보낼 안내 판과 같은 글(그 업체 것만)
-        const [{ clientTextResult }, { outboundNotices, NOTICE_KIND_WORD }] = await Promise.all([import('./clientCommand'), import('../outbound')])
-        result = clientTextResult(plan.ask, record, outboundNotices([record], env.today, env.sender ?? '', env.records ?? [record]), NOTICE_KIND_WORD, env.today)
+        const [{ clientTextResult }, { againNoticeNow, outboundNotices, NOTICE_KIND_WORD }] = await Promise.all([import('./clientCommand'), import('../outbound')])
+        const journal = env.blind ? null : await env.loadJournal().catch(() => null)
+        const list = outboundNotices([record], env.today, env.sender ?? '', env.records ?? [record], journal)
+        // D-1026 '다시 연락 문구 줘' 는 아직 그럴 때가 아니어도 준다(계약 전 업체)
+        const again = plan.ask.kinds.includes('again') && !list.some((n) => n.kind === 'again') ? againNoticeNow(record, env.today, env.sender ?? '', journal) : null
+        result = clientTextResult(plan.ask, record, again ? [...list, again] : list, NOTICE_KIND_WORD, env.today)
       } else {
         const { buildInsights, cardRecoChips } = await import('../clientInsights')
         const usable = env.usable ?? (() => true)
@@ -291,13 +296,15 @@ export async function runCommand(plan: CommandPlan, env: RunEnv): Promise<Comman
       if (!m) result = { ...result, notes: [...(result.notes ?? []), '정기 결제 · 쓴 돈 기록은 읽지 못해 계약 수금만 셌어요'] }
     } else if (plan.kind === 'notices') {
       const [{ noticeResult }, { outboundNotices, NOTICE_KIND_WORD }] = await Promise.all([import('./askCommand'), import('../outbound')])
-      result = noticeResult(outboundNotices(env.records ?? [], env.today), NOTICE_KIND_WORD)
+      const journal = env.blind ? null : await env.loadJournal().catch(() => null)
+      result = noticeResult(outboundNotices(env.records ?? [], env.today, '', env.records ?? [], journal), NOTICE_KIND_WORD)
     } else if (plan.kind === 'brief') {
       // D-772 오늘 화면 여러 칸(할 일 · 약속 · 보낼 안내 · 지난 돈)을 한 장으로 — 그 화면들이 쓰는 함수 그대로
       //   D-906 재료는 아침 알림과 한 함수(briefInputOf)
       const [{ briefResult }, { briefInputOf }] = await Promise.all([import('./askCommand'), import('./briefInput')])
-      const entries = await env.loadJournal().catch(() => [] as JournalEntry[])
-      const brief = briefInputOf(env.today, entries, env.records ?? [], env.clients)
+      const read = await env.loadJournal().catch(() => null)
+      const entries = read ?? []
+      const brief = briefInputOf(env.today, entries, env.records ?? [], env.clients, env.blind ? null : read)
       if (plan.wrap) {
         // D-866 하루 마무리 — 오늘 한 것은 한 일 돌아보기(D-801 · weekSection)와 같은 줄에서 끝낸 할 일 · 남긴 기록만(아직 안 끝낸 할 일은 '남은 것' 쪽)
         const [{ wrapResult }, { weekSection }] = await Promise.all([import('./askCommand'), import('../assistant/turn')])

@@ -10,8 +10,10 @@ import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
 import { Check, Copy, Send } from 'lucide-react'
 import type { ClientOpsRecord } from '../../types/clientOps'
+import type { JournalEntry } from '../../types/bridge'
+import { errorText } from '../../lib/errorText'
 import { NOTICE_KIND_WORD, outboundNotices, type OutboundNotice } from '../../services/outbound'
-import { markNoticeSent } from '../../services/noticeSend'
+import { markNoticeSent, skipAgain } from '../../services/noticeSend'
 import { copyText } from '../consulting/studioParts'
 import { useToast } from '../ui/toastContext'
 import { Button } from '../ui/Button'
@@ -36,6 +38,7 @@ export function TodayNotices({
   chip = false,
   onGathered,
   openSignal = 0,
+  journal,
 }: {
   clients: ClientOpsRecord[]
   today: string
@@ -48,9 +51,11 @@ export function TodayNotices({
   onGathered?: () => void
   /** D-673 밖에서 판을 연다(종의 '첫 인사 보내기' → /?notices=1) — 값이 바뀔 때마다 한 번 */
   openSignal?: number
+  /** D-1026 업무 일기 — 있어야 '다시 연락' 이 나온다(팀장 화면 보기에서는 넘기지 않는다) */
+  journal?: readonly JournalEntry[] | null
 }) {
   const sender = useSenderLine()
-  const items = useMemo(() => outboundNotices(clients, today, sender), [clients, today, sender])
+  const items = useMemo(() => outboundNotices(clients, today, sender, clients, journal), [clients, today, sender, journal])
   const [open, setOpen] = useState(openSignal > 0)
   useEffect(() => {
     if (openSignal > 0) setOpen(true)
@@ -102,10 +107,13 @@ export function NoticesSheet({
   among,
   today,
   workspaceId,
+  journal,
   onSaved,
   onClose,
 }: {
   clients: ClientOpsRecord[]
+  /** D-1026 업무 일기 — 있어야 '다시 연락' 이 나온다 */
+  journal?: readonly JournalEntry[] | null
   /** 업체 하나만 볼 때 — 소개한 분 · 같은 분을 찾아볼 전체 목록 */
   among?: readonly ClientOpsRecord[]
   today: string
@@ -114,7 +122,7 @@ export function NoticesSheet({
   onClose: () => void
 }) {
   const sender = useSenderLine()
-  const items = useMemo(() => outboundNotices(clients, today, sender, among), [clients, today, sender, among])
+  const items = useMemo(() => outboundNotices(clients, today, sender, among, journal), [clients, today, sender, among, journal])
   return createPortal(<NoticeSheet items={items} today={today} workspaceId={workspaceId} clients={clients} onSaved={onSaved} onClose={onClose} />, document.body)
 }
 
@@ -181,6 +189,26 @@ function NoticeSheet({
       })
     } catch (cause) {
       showToast(cause instanceof Error && cause.message ? cause.message : '저장하지 못했어요 — 다시 눌러 주세요')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  /** D-1026 이번엔 넘기기 — 보낸 것으로 적지 않고 한 달 뒤에 다시 */
+  const skip = async (n: OutboundNotice) => {
+    if (busy) return
+    setBusy(n.key)
+    try {
+      const r = await skipAgain(n.clientId, workspaceId)
+      onSaved(r.saved)
+      showToast(`${n.companyName} — 이번엔 넘겼어요 · 한 달 뒤에 다시 보여요`, {
+        label: '되돌리기',
+        onClick: () => {
+          void r.undo().then(onSaved, () => showToast('되돌리지 못했어요 — 다시 눌러 주세요'))
+        },
+      })
+    } catch (cause) {
+      showToast(errorText(cause, '저장하지 못했어요 — 다시 눌러 주세요'))
     } finally {
       setBusy(null)
     }
@@ -253,6 +281,11 @@ function NoticeSheet({
                 <button type="button" onClick={() => setPeek(peek === n.key ? null : n.key)} className="tap t-sub font-semibold text-brand-700 hover:underline" data-testid="notice-peek">
                   {peek === n.key ? '문구 접기' : '문구 보기'}
                 </button>
+                {n.kind === 'again' && (
+                  <button type="button" disabled={busy === n.key} onClick={() => void skip(n)} className="tap t-sub font-semibold text-slate-600 hover:underline" data-testid="notice-skip">
+                    이번엔 넘기기
+                  </button>
+                )}
               </div>
             </li>
           ))}
