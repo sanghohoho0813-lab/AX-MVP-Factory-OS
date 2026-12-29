@@ -5,6 +5,7 @@
  * "지금 이만큼 진행됐습니다" 보고 — 를 한 번에 만들어 복사할 수 있게 한다.
  */
 
+import { customerWho } from './customerWho'
 import type { ClientOpsRecord, DocumentKey, ServiceKey } from '../types/clientOps'
 import { isCustomServiceKey, serviceStateOf } from '../types/clientOps'
 import {
@@ -98,7 +99,7 @@ export function buildDocumentRequestMessage(
   serviceKeys?: ServiceKey[],
 ): string {
   const lines = collectMissingDocuments(record, today, serviceKeys)
-  const name = record.contactName ? `${record.contactName} 대표님` : '대표님'
+  const name = customerWho(record)
   if (lines.length === 0) {
     return `안녕하세요, ${name}. 현재 추가로 받을 서류는 없습니다. 진행 상황은 확인 후 다시 안내드리겠습니다.`
   }
@@ -131,7 +132,7 @@ export function buildDocumentRequestMessage(
 
 /** 진행 상황 보고 문구 — 알릴 업무가 하나도 없으면 ''(빈 문구를 보내지 않게) */
 export function buildStatusReportMessage(record: ClientOpsRecord, today: string): string {
-  const name = record.contactName ? `${record.contactName} 대표님` : '대표님'
+  const name = customerWho(record)
   // D-1013 직접 만든 항목은 작업공간이 함께 쓰는 목록이다 — 이 업체에서 손대지 않은 것(다른 업체 일)을 고객 글에 '시작 전' 으로 넣지 않는다. '해당 없음' 도 알릴 일이 아니다
   const rows = SERVICES.filter((s) => {
     const st = serviceStateOf(record.services, s.key)

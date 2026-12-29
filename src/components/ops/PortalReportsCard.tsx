@@ -20,6 +20,7 @@ import { localDateOf } from '../../lib/appClock'
 import { REPORT_KIND_LABEL, reportNoticeText } from '../../services/portalGrowthRules'
 import { growthErrorText, previewReport, reportCustomerUrl, withdrawReport, type PortalReceipt, type PortalReport } from '../../services/portalGrowth'
 import { PortalReportView } from './PortalReportView'
+import { customerWho } from '../../services/customerWho'
 
 const SHOW = 3
 const md = (iso?: string | null) => {
@@ -56,7 +57,7 @@ export function PortalReportsCard({
   const visible = reports.filter((r) => r.status !== 'superseded')
   const shown = all ? visible : visible.slice(0, SHOW)
   const people = links.filter((l) => l.status === 'active' || l.status === 'paused')
-  const who = record.representativeName ? `${record.representativeName} 대표님` : `${record.companyName} 담당자님`
+  const who = customerWho(record, `${record.companyName} 담당자님`)
 
   const seenLine = (r: PortalReport) => {
     if (r.status !== 'published') return null

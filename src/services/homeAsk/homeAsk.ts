@@ -156,7 +156,7 @@ export interface HomeSuggestion {
 
 export interface SuggestInput {
   /** 지난 것 · 오늘 · 내일 약속(업체가 있는 것) */
-  appointments: readonly { clientId: string | null; clientName: string; daysLeft: number | null }[]
+  appointments: readonly { clientId: string | null; clientName: string; daysLeft: number | null; /** D-1014 만나는 약속 · 상담 신청의 첫 통화 · 그 밖(안 주면 만나는 약속) */ kind?: 'meet' | 'first' | 'other' }[]
   /** 최근 서류가 들어온 업체(새 것부터) */
   freshDocs: readonly { clientId: string; clientName: string }[]
   /** 맞는 모듈이 많은 업체(많은 순) — labels = 모듈 이름 */
@@ -175,7 +175,7 @@ export function homeSuggestions(i: SuggestInput): HomeSuggestion[] {
   const used = new Set<string>()
   const meet = i.appointments.find((a) => a.clientId && (a.daysLeft ?? 9) >= 0 && (a.daysLeft ?? 9) <= 1)
   if (meet?.clientId) {
-    out.push({ icon: 'meeting', text: `${meet.daysLeft === 0 ? '오늘' : '내일'} ${meet.clientName} 미팅 — ${i.basic ? '무엇을 먼저 확인할까요?' : '무엇을 먼저 제안할까요?'}`, clientId: meet.clientId })
+    out.push({ icon: 'meeting', text: `${meet.daysLeft === 0 ? '오늘' : '내일'} ${meet.clientName} ${meet.kind === 'first' ? '첫 통화 — 무엇부터 여쭤볼까요?' : `${meet.kind === 'other' ? '약속' : '미팅'} — ${i.basic ? '무엇을 먼저 확인할까요?' : '무엇을 먼저 제안할까요?'}`}`, clientId: meet.clientId })
     used.add(meet.clientId)
   }
   const doc = i.freshDocs.find((d) => !used.has(d.clientId))

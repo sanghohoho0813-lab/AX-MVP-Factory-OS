@@ -5,6 +5,7 @@
  * 미팅 기록 · 고객 정보 수정을 고객 기록에 되돌려 적는다. 순수 함수만 둔다(저장은 clientOpsService).
  */
 
+import { askedTopics, wantedText } from './askedTopics'
 import type { ClientOpsRecord, SalesMeetingNote, SalesStage } from '../types/clientOps'
 import { emptySales } from '../types/clientOps'
 import { todayLocalDate } from '../lib/appClock'
@@ -15,7 +16,7 @@ import { withCustomDocument } from './clientOpsService'
 import { hasDocNamed } from './docRequests'
 import { researchLabOf, usableFactValue, wonOf } from './customerFacts'
 import {
-  analyzeTranscript,
+  analyzeTranscript as readTopics,
   deriveInterests,
   parseMemo,
   type JudgedOffer,
@@ -93,8 +94,10 @@ export function toEngineItem(record: ClientOpsRecord, today: Date = new Date(), 
     estYears: yearsSince(record.establishedAt, today) ?? undefined,
     ceoAge: s?.ceoAge ?? fact.ceoAge ?? undefined,
     interests: deriveInterests({ interests: s?.interests ?? [], flags: s?.flags ?? {} }),
-    concern: s?.concern ?? '',
+    concern: wantedText(s?.concern ?? ''),
     memo: s?.memo ?? '',
+    // D-1014 남긴 말 · 들은 사정에서 읽은 주제 — 1차 미팅 질문 · 전략이 물어본 것부터
+    keywords: askedTopics(record).join(' '),
     source: s?.source ?? '',
     stage: LEGACY_KEY[salesStageOf(record)],
     nextDate: record.nextActionDueDate || '',
@@ -254,7 +257,20 @@ export function interestsFromIssues(issues: string[]): string[] {
   return out
 }
 
-export { analyzeTranscript }
+/**
+ * D-1016 미팅 메모 나누기 — 낱말이 겹쳐 엉뚱한 주제로 읽히던 것만 거른다(나누는 규칙은 그대로).
+ * '4대보험 명부 · 건강보험' 은 법인보험 이야기가 아니고, '공동인증서' 는 벤처 · 인증 이야기가 아니다. '청년 2명 뽑는대' 는 고용지원금 이야기다.
+ */
+const NOT_TOPIC =
+  /(?:4대|사대|사회|건강|고용|산재|국민|의료|실손|자동차|차량|화재|손해|여행자)\s*보험|(?:공동|공인|금융|휴대폰|휴대전화|본인|전자|간편)\s*인증서?|고용\s*승계|직원\s*퇴직금(?:\s*정산)?|퇴직\s*연금\s*(?:보험사|사업자|은행)?|(?:채용|고용|충원)\s*(?:할\s*)?(?:계획|생각|예정)?\s*(?:은|는|이|도)?\s*(?:전혀\s*|아직\s*|당분간\s*)?(?:없|안\s*한|안\s*하)[가-힣]*/g
+/** 사람을 뽑는다는 말 — '안 뽑는대 · 재무제표 뽑아 왔대 · 경력증명서' 는 아니다 */
+const HIRING = /(?:직원|청년|사람|인력|신입|경력(?!\s*증명)|알바|\d+\s*명)[^.!?\n]{0,12}(?:뽑(?!아\s*(?:서\s*)?(?:주|준|줄|줬|드|보내|놓|둔|둘|왔|오|갔|가))|구하(?:고|려|신|는)|충원)(?![^.!?\n]{0,8}(?:없|않|안\s))/
+const NOT_HIRING = /(?<![가-힣])(?:안|못)\s*(?:뽑|구하|충원)|(?:제표|크레탑|증명서|서류|명부|등본|자료|보고서|통장|계산서|영수증|대장|계약서|견적서?|현황|목록)[^.!?\n]{0,10}뽑/
+const talksHiring = (t: string): boolean => t.split(/[.!?\n,]|(?<=고|는데|지만)\s/).some((c) => HIRING.test(c) && !NOT_HIRING.test(c))
+export function analyzeTranscript(text: string): TranscriptAnalysis {
+  const t = String(text ?? '').replace(NOT_TOPIC, ' ')
+  return readTopics(!/고용|채용|지원금/.test(t) && talksHiring(t) ? `${t} 채용` : t)
+}
 
 /* ------------------------------------------------------------------ */
 /* D-122 미팅에서 받기로 한 자료 → 서류함 칸                               */

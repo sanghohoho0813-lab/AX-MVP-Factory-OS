@@ -309,13 +309,16 @@ export function useQuickAct(deps: {
       // '기록만' 은 적어 둔 약속을 그대로 둔다 — 들은 다음 약속으로 덮지 않는다
       const found = memoOnly ? { ...heardAll, next: null } : heardAll
       const stage = ar ? ar.apptStageOf(record, record.nextAction) : null
+      // D-1014 만날 날을 잡았으면 보드도 '1차 미팅 예정' 으로 — 약속 결과 창과 같은 규칙(팀장 화면 보기에서는 건드리지 않는다)
+      const toM1 = !!found.next && !viewingRef.current && (await import('../../services/apptKind')).suggestsFirstMeeting(record, found.next.text, found.next.date)
       const lines = cmd.memo.split('\n').filter((l) => l.trim())
       const rows = [
         { label: '업체', value: name },
         ...(ar && appt ? [{ label: '지난 약속', value: `${ar.apptMd(appt.doneOn)} ${ar.apptName(record.nextAction)} — 했어요`, strong: true }] : []),
         ...(stage?.sure && stage.canMove ? [{ label: '영업 단계', value: stage.label, strong: true }] : []),
+        ...(toM1 ? [{ label: '영업 단계', value: '1차 미팅 예정', strong: true }] : []),
         { label: stage?.sure ? '미팅 기록' : '메모(업무 일기)', value: `${lines[0].slice(0, 60)}${lines.length > 1 ? ` 외 ${lines.length - 1}줄` : ''}` },
-        ...found.numbers.map((n) => ({ label: TALK_NUMBER_LABEL[n.key] ?? n.label, value: `${n.display}${n.asOf ? ` (${n.asOf}년)` : ''}`, strong: true })),
+        ...found.numbers.map((n) => ({ label: TALK_NUMBER_LABEL[n.key] ?? n.label, value: `${n.was ? `${n.was} → ` : ''}${n.display}${n.asOf ? ` (${n.asOf}년)` : ''}`, strong: true })),
         ...found.answers.map((a) => ({ label: TALK_LABEL[a.key], value: a.a === 'yes' ? '있음' : '없음', strong: true })),
         ...(found.next ? [{ label: '다음 약속', value: `${md(found.next.date)} ${found.next.text}`, strong: true }] : []),
       ]
@@ -345,7 +348,7 @@ export function useQuickAct(deps: {
           userId: uid,
           clientId: record.id,
           seen: ar.apptOf(record),
-          input: { outcome: 'done', memo: cmd.memo, doneOn: appt.doneOn, next: found.next, heard: true, move: stage?.sure ?? false },
+          input: { outcome: 'done', memo: cmd.memo, doneOn: appt.doneOn, next: found.next, heard: true, replace: true, move: stage?.sure ?? false, toM1 },
           today,
           at: new Date().toISOString(),
         })
@@ -367,7 +370,9 @@ export function useQuickAct(deps: {
       let saved: ClientOpsRecord | null = null
       let changed: string[] = []
       if (hasTalk(found)) {
-        const after = applyTalk(record, found, new Date().toISOString())
+        const at = new Date().toISOString()
+        const heardIn = applyTalk(record, found, at)
+        const after = toM1 ? (await import('../../services/salesPipeline')).withSalesStage(heardIn, 'm1sched', at) : heardIn
         const a = after as unknown as Record<string, unknown>
         const b = record as unknown as Record<string, unknown>
         changed = Object.keys(a).filter((k) => k !== 'updatedAt' && a[k] !== b[k])

@@ -8,6 +8,7 @@
  *  - 주민등록번호는 받지 않는다 — 생년월일만.
  * 계산 · 글 만들기만 한다(저장 · 발송 없음 — 복사해서 보낸다).
  */
+import { customerWho } from './customerWho'
 import type { ClientOpsRecord } from '../types/clientOps'
 import type { Insight } from './clientInsights'
 import { needsDocs } from './insightLabels'
@@ -123,8 +124,7 @@ export function requestMessage(record: Pick<ClientOpsRecord, 'contactName' | 're
     if (!have) items.push({ ...it, for: [...it.for] })
   }
   if (items.length === 0) return ''
-  const who = (record.representativeName || record.contactName || '').trim()
-  const name = who ? `${who} 대표님` : '대표님'
+  const name = customerWho(record)
   const company = record.companyName.trim()
   const body = items.map((it, i) => [`${i + 1}. ${it.label} — ${it.for.join(' · ')} 확인용`, it.where ? `   - ${it.where}` : ''].filter(Boolean).join('\n')).join('\n')
   return [

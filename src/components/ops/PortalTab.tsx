@@ -67,6 +67,7 @@ import { PortalReportsCard } from './PortalReportsCard'
 import { PortalReportSheet } from './PortalReportSheet'
 import { PortalRecoCard } from './PortalRecoCard'
 import { withCareContact } from '../../services/clientCare'
+import { customerWho } from '../../services/customerWho'
 
 function isNotReadyError(cause: unknown): boolean {
   const o = cause as { message?: unknown; code?: unknown; details?: unknown } | null
@@ -334,7 +335,7 @@ export function PortalTab({
     [growth, linkLites, homeSeen, record, today, isLocal, resultInfo, requests, documents, updates, held],
   )
   const inviteText = portalInviteText({
-    who: record.representativeName ? `${record.representativeName} 대표님` : `${record.companyName} 담당자님`,
+    who: customerWho(record, `${record.companyName} 담당자님`),
     signupUrl: `${brand.customerPlatformUrl}/signup?next=${encodeURIComponent(brand.customerProjectsPath)}`,
     email: record.contactEmail || undefined,
   })
@@ -692,7 +693,7 @@ export function PortalTab({
                   onClick={() =>
                     void copyText(
                       portalDocNudgeText({
-                        who: record.representativeName ? `${record.representativeName} 대표님` : `${record.companyName} 담당자님`,
+                        who: customerWho(record, `${record.companyName} 담당자님`),
                         titles: waitingDocs.map((d) => d.title),
                         url: `${brand.customerPlatformUrl}${brand.customerProjectsPath}`,
                       }),

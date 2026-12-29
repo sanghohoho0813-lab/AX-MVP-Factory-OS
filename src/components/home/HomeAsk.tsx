@@ -464,7 +464,7 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
   // D-834 말로 끝까지 — 한 번 누르는 판(넣을 할 일 · 쓴 돈으로 적기 · 입금으로 적기 …)이 하나만 떠 있으면 '응 · 적어 줘' 는 그 단추 · '아니 · 취소' 는 판 닫기
   const pendingAsk = (): { yes: () => void; no: () => void } | null => {
     const list: { yes: () => void; no: () => void }[] = []
-    if (cmd && !cmd.busy && cmd.saved.length === 0 && cmd.items.length > 0) list.push({ yes: () => void todo.save(), no: todo.close })
+    if (todo.waiting) list.push({ yes: () => void todo.save(), no: todo.close })
     if (quick.state && !quick.state.busy && !quick.state.undo && onePrimary(quick.state.result?.actions)) list.push({ yes: () => quick.act(), no: quick.close })
     const act = clientAct.state
     if (act && !act.busy && !act.undo && act.result?.actions?.length === 1) {
@@ -549,7 +549,7 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
     const opensScreen = (s: string) => (find ? !!openCommandTarget(s, (q) => find(q, 3).filter((h) => !h.path.startsWith('/guide?'))) : commandSubject(s) !== null)
     // D-863 고쳐 말한 화면 이름('스레드 열어 줘' → '아니 릴스')은 화면 찾기 표에서 실제로 찾아질 때만
     const findsScreen = (s: string) => !!find && !!openCommandTarget(s, (q) => find(q, 3).filter((h) => !h.path.startsWith('/guide?')))
-    const follow = docs.length > 0 ? null : followUp(said, lastSay.current, Date.now(), { ...planCtxNow(), opensScreen, findsScreen, todoPending: !!cmd && !cmd.busy && cmd.saved.length === 0 && cmd.items.length > 0 })
+    const follow = docs.length > 0 ? null : followUp(said, lastSay.current, Date.now(), { ...planCtxNow(), opensScreen, findsScreen, todoPending: todo.waiting })
     const raw = follow ? follow.text : said
     if (raw.trim()) {
       lastSay.current = { q: raw.trim(), at: Date.now() }
@@ -919,6 +919,13 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
                 onCancel={todo.close}
                 onUndo={() => void todo.undo()}
                 onOpenCalendar={() => navigate('/ops/calendar')}
+                canAppt={(it) => todo.canAppt(it, byId.get(it.clientId ?? ''))}
+                onAppt={(key) => {
+                  // 옮기고 나면 '그거 4시로 바꿔 줘' 가 가리킬 할 일이 없다 — 다른 할 일을 고치지 않게 앞 말을 잊는다
+                  lastSay.current = null
+                  void todo.toAppt(key)
+                }}
+                moved={cmd.moved}
               />
             )}
             {panel === 'quick' && quick.state && (

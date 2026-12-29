@@ -16,6 +16,7 @@ import { salesStageOf } from './salesPipeline'
 import { toEngineItem } from './salesMeeting'
 import { scoreLead } from './salesEngine'
 import type { ProposalTopic } from './salesLibrary'
+import { customerWho } from './customerWho'
 
 const DAY = 86_400_000
 
@@ -123,7 +124,7 @@ export function salesRecontacts(records: ClientOpsRecord[], now: Date = new Date
         : Number.isFinite(emp) && emp > 0
           ? '요즘 직원 채용은 어떠신지, 고용지원금 받을 수 있는 부분이 있는지 확인해 드리려고 연락드렸습니다.'
           : '요즘 회사 사정은 어떠신지, 도와드릴 부분이 있는지 여쭤보려고 연락드렸습니다.'
-    const who = r.representativeName.trim() ? `${r.representativeName.trim()} 대표님` : `${r.companyName} 대표님`
+    const who = customerWho(r, `${r.companyName} 대표님`)
     out.push({ record: r, reasons, days: ds, ment: `${who}, 오랜만에 안부 드립니다. ${hook} 편하실 때 10분 정도 통화 가능하실까요?` })
   }
   return out.sort((a, b) => b.days - a.days).slice(0, 12)

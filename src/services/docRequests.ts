@@ -9,6 +9,7 @@
  *  - 저장은 업체 기록(payload) 안의 선택 칸 하나(docRequests) — DB 변경 없음. 할 일은 예전처럼 업무 일기(D-314).
  *  - '받음' 판단은 규칙(서류 칸 이름 짝)이다 — AI 아님. 확실하지 않은 줄은 사람이 체크한다. 칸을 지우거나 덮지 않는다.
  */
+import { customerWho } from './customerWho'
 import type { ClientOpsRecord, DocRequest, DocRequestItem, DocumentKey } from '../types/clientOps'
 import { allDocumentMetas } from './clientOpsDocuments'
 import { uploadHintLines } from './uploadHint'
@@ -249,6 +250,11 @@ export function awaitedNames(record: Partial<Pick<ClientOpsRecord, 'docRequests'
   })
 }
 
+/** 이 이름들을 기다리는 열린 요청 — 다시 부탁한 날 · 새로 말한 날을 그 요청에 적는다(D-1016) */
+export function requestsWaiting(record: Pick<ClientOpsRecord, 'docRequests' | 'customDocuments' | 'documents'>, names: readonly string[]): DocRequest[] {
+  return openRequests(record).filter((r) => awaitedNames({ ...record, docRequests: [r] }, names).length > 0)
+}
+
 /** D-1010 이 이름의 서류를 이미 받아 두었나 — 유효기간이 지난 것 · 어느 칸인지 모르는 이름은 아니다(다시 받아야 하니까) */
 export function hasDocNamed(record: Pick<ClientOpsRecord, 'customDocuments' | 'documents'>, label: string, today: string): boolean {
   const metas = allDocumentMetas(record)
@@ -352,6 +358,15 @@ export function withRequestResent(record: ClientOpsRecord, id: string, today: st
   return replace(record, id, (r) => ({ ...r, resentAt: today }))
 }
 
+/** D-1016 부탁해 둔 서류를 '언제까지 주시겠다' 고 새로 말씀하셨다 — 그날까지는 독촉하지 않는다(다시 부탁한 날보다 새 약속이 먼저) */
+export function withRequestDue(record: ClientOpsRecord, id: string, dueOn: string): ClientOpsRecord {
+  return replace(record, id, (r) => {
+    const { resentAt: _was, ...rest } = r
+    void _was
+    return { ...rest, dueOn }
+  })
+}
+
 /** D-669 활동 기록 한 줄 — 무엇을 부탁했나(두 가지까지 · 나머지는 수로) */
 export function requestSentText(req: Pick<DocRequest, 'items'>): string {
   const names = req.items.map((i) => i.label)
@@ -379,8 +394,7 @@ export function resendText(
 ): string {
   const pending = requestProgress(record, req, today).pending
   if (!pending.length) return ''
-  const who = (record.representativeName || record.contactName || '').trim()
-  const name = who ? `${who} 대표님` : '대표님'
+  const name = customerWho(record)
   const body = pending.map((v, i) => [`${i + 1}. ${v.item.label}`, v.item.where ? `   - ${v.item.where}` : ''].filter(Boolean).join('\n')).join('\n')
   const md = `${Number(req.sentAt.slice(5, 7))}월 ${Number(req.sentAt.slice(8, 10))}일`
   return [
@@ -423,12 +437,33 @@ export async function recordRequestSent(opts: {
   const first = opts.current()
   const same = opts.dedupe ? sameOpenRequest(first, requestLinesOf(opts.text).map((l) => l.label)) : null
   if (same) return (await opts.commit(withRequestResentLogged(first, same.id, opts.today, opts.nowIso))) ? '서류함 ‘요청한 서류’ 에 다시 보낸 날로 적었어요' : false
-  const todo = await opts.createTodo(follow, opts.due)
+  // D-1016 일부는 이미 부탁해 두고 기다리는 서류 — 그 요청은 '다시 부탁한 날' 로 · 새 요청 · 새 할 일은 처음 부탁한 것만(같은 서류가 두 줄이 되지 않게)
+  const lines = opts.dedupe ? requestLinesOf(opts.text) : []
+  const asked = awaitedNames(first, lines.map((l) => l.label))
+  if (asked.length) {
+    const resend = (rec: ClientOpsRecord) => requestsWaiting(rec, asked).reduce((r, q) => withRequestResentLogged(r, q.id, opts.today, opts.nowIso), rec)
+    const fresh = lines.filter((l) => !asked.includes(l.label))
+    if (!(await opts.commit(resend(first)))) return false
+    if (!fresh.length) return '서류함 ‘요청한 서류’ 에 다시 보낸 날로 적었어요'
+    const text = fresh.map((l, i) => `${i + 1}. ${l.label}${l.renew ? ' (기존 서류는 유효기간이 지나 새 발급본이 필요합니다)' : ''}${l.where ? `\n   - ${l.where}` : ''}`).join('\n')
+    return recordRequestSent({ ...opts, text, dedupe: false })
+  }
   // D-512 무엇을 · 언제 부탁했는지 업체에 남긴다 — 서류가 들어오면 그 줄이 저절로 받음(서류함 · 고객 관리 · 오늘 할 일)
+  // D-1016 업체 기록이 먼저 — 예전에는 할 일부터 만들어, 저장이 안 돼 다시 누르면 같은 할 일이 두 줄이 됐다
   const base = opts.current()
-  const req = newDocRequest(base, { id: opts.newId, title: opts.title, text: opts.text, today: opts.today, nowIso: opts.nowIso, todoId: todo.id })
+  const req = newDocRequest(base, { id: opts.newId, title: opts.title, text: opts.text, today: opts.today, nowIso: opts.nowIso })
   // D-669 업체 활동 기록에도 한 줄 — 부탁 → 받음 → 받았다고 알림이 한 목록에서 이어진다
   const kept = req ? await opts.commit(withActivity(withDocRequest(base, req), 'notice', requestSentText(req), null, opts.nowIso)) : false
+  if (req && !kept) return false
+  let todo: { id: string }
+  try {
+    todo = await opts.createTodo(follow, opts.due)
+  } catch (cause) {
+    if (!req) throw cause
+    return `서류함에 '요청함' 으로 남겼어요(${req.items.length}가지) — 3일 뒤 확인할 할 일은 넣지 못했어요`
+  }
+  // 그 할 일이 받은 서류 수를 같이 보이게 잇는다(못 이어도 요청 · 할 일은 남아 있다)
+  if (req) await opts.commit(replace(opts.current(), req.id, (r) => ({ ...r, todoId: todo.id }))).catch(() => false)
   return `할 일에 넣었어요 · 기한 ${opts.due.slice(5).replace('-', '/')} — 오늘 · 일정에 떠요${kept ? ` · 서류함에 '요청함' 으로 남겼어요(${req?.items.length ?? 0}가지)` : ''}`
 }
 

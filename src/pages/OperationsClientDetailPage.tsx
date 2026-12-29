@@ -5,6 +5,7 @@ import { useIsPilot } from '../auth/osAccess'
 import { useAiAssistAccess, useOwnerAiAccess } from '../auth/ownerAiAccess'
 import { useViewingPilot } from '../auth/osAccess'
 import { NextStepEditor } from '../components/ops/NextStepEditor'
+import { LeftWordsLine } from '../components/sales/LeftWordsLine'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { LINK_BUTTON } from '../components/sales/salesStyle'
 import { ClientAssistButton } from '../components/ai/ClientAssistButton'
@@ -1322,6 +1323,8 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
               }}
             />
           </div>
+          {/* D-1014 계약 전 — 상담 신청에 남긴 말(대표 고민)을 전화하기 전에 */}
+          <LeftWordsLine record={record} className="mt-2" />
         </div>
         {startedServices.length > 0 && (
           <div className="border-t border-slate-100 px-4 py-3 sm:px-5">

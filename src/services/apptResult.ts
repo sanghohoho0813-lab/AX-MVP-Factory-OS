@@ -23,7 +23,7 @@ import { mergeClientEdits } from './clientMerge'
 import { editClient } from './clientOpsService'
 import { applyTalk, talkFound, type TalkFound } from './homeAsk/talkApply'
 import { talkNext } from './homeAsk/homeTalk'
-import { newPromisedDocs, withPromisedDocs } from './promisedDocs'
+import { datedPromises, newPromisedDocs, withDatedPromises, withPromisedDocs } from './promisedDocs'
 import { createJournalEntry, deleteJournalEntry, listJournalFor } from './journalService'
 import { analyzeTranscript, liveRoundOf, stageAfterMeeting, withMeetingNote } from './salesMeeting'
 import { canMoveStage, closingRoundOf, salesStageOf, withSalesStage } from './salesPipeline'
@@ -92,10 +92,17 @@ export function apptHeard(memo: string, record: ClientOpsRecord, today: string):
   const at = near ? splitNextTime(near.text) : null
   return { answers: found.answers, numbers: found.numbers, next: near && at ? { ...near, text: joinNextTime(at.base, tidyTime(at.time)) } : null }
 }
+const numberWord = (n: TalkFound['numbers'][number]): string => `${n.asOf ? `${n.asOf}년 ` : ''}${n.label} ${n.was ? `${n.was} → ` : ''}${n.display}`
+/** 새로 적을 것 — 서류에서 읽은 값 · 확인한 값을 바꾸는 숫자는 replaceWords 로 따로 묻는다 */
 export const heardWords = (f: Pick<TalkFound, 'answers' | 'numbers'>): string[] => [
-  ...f.numbers.map((n) => `${n.asOf ? `${n.asOf}년 ` : ''}${n.label} ${n.display}`),
+  ...f.numbers.filter((n) => !n.ask).map(numberWord),
   ...f.answers.map((a) => `${a.label} ${a.a === 'yes' ? '있음' : '없음'}`),
 ]
+
+/** D-1016 서류에서 읽은 값 · 확인한 값을 바꾸는 숫자 — '직원 수 12명 → 32명' */
+export const replaceWords = (f: Pick<TalkFound, 'numbers'>): string[] => f.numbers.filter((n) => n.ask).map(numberWord)
+/** 켜 둔 대로 적을 숫자 */
+export const numbersToWrite = (f: Pick<TalkFound, 'numbers'>, on: { heard: boolean; replace: boolean }): TalkFound['numbers'] => f.numbers.filter((n) => (n.ask ? on.replace : on.heard))
 
 function addDays(day: string, n: number): string {
   const d = new Date(`${day}T00:00:00Z`)
@@ -117,6 +124,8 @@ export interface ApptInput {
   next: { text: string; date: string } | null
   /** 들은 말에서 읽은 사정 · 숫자를 업체 정보에도 적기 */
   heard: boolean
+  /** D-1016 서류에서 읽은 값 · 확인한 값을 들은 숫자로 바꾸기(직원 수 12명 → 32명) — 사람이 켰을 때만 */
+  replace?: boolean
   /** 영업 단계 옮기기(계약 전 업체의 미팅) */
   move: boolean
   /** 잠재 고객의 다음 약속이 '1차 미팅' 이면 '1차 미팅 예정' 으로 */
@@ -165,9 +174,9 @@ export function withApptResult(record: ClientOpsRecord, input: ApptInput, ctx: {
   // 차수를 아는 미팅이거나 단계를 옮기면 미팅 기록에 — 다음 미팅 준비 · 앞 미팅에서 적은 것이 이 기록을 읽는다
   const noted = !!stage && (stage.sure || moving)
   let rec = cleared
-  if (input.heard && memo) {
+  if (memo) {
     const f = apptHeard(memo, cleared, ctx.today)
-    rec = applyTalk(rec, { answers: f.answers, numbers: f.numbers, next: null }, ctx.at)
+    rec = applyTalk(rec, { answers: input.heard ? f.answers : [], numbers: numbersToWrite(f, { heard: input.heard, replace: !!input.replace }), next: null }, ctx.at)
   }
   if (noted && stage) {
     const a = memo ? analyzeTranscript(memo) : null
@@ -183,6 +192,7 @@ export function withApptResult(record: ClientOpsRecord, input: ApptInput, ctx: {
   } else rec = withActivity(rec, 'appt', `약속 · ${apptMd(met)} ${name} — 했어요`, null, ctx.at)
   if (moving && stage) rec = withSalesStage(rec, stage.to, ctx.at)
   const docs = input.docs && memo ? newPromisedDocs(memo, record, met) : []
+  if (input.docs && memo) rec = withDatedPromises(rec, datedPromises(memo, record, met), ctx.at)
   rec = withPromisedDocs(rec, docs, { id: generateId(), from: name, met, at: ctx.at })
   rec = withNext(rec)
   return {

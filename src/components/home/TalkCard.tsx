@@ -52,7 +52,7 @@ export function TalkCard({
               {n.label}
               {n.asOf ? `(${n.asOf}년)` : ''}
             </span>
-            <span className="font-semibold text-brand-700">— {n.display}</span>
+            <span className="font-semibold text-brand-700">— {n.was ? `${n.was} → ${n.display}` : n.display}</span>
             <span className="t-meta min-w-0 truncate text-slate-400">“{n.phrase}”</span>
           </li>
         ))}

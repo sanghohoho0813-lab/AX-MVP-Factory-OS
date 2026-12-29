@@ -104,12 +104,15 @@ for (const [w, mob] of [[1440, false], [390, true]]) {
   const rec = page.getByTestId('meeting-recorder')
   await rec.getByLabel('미팅에서 나온 말 · 메모').fill('가지급금 정리가 필요하다고 하셨고 주주명부와 정관을 보내 주기로 함')
   await rec.getByRole('button', { name: '메모 정리하기' }).click()
-  const slots = page.getByTestId('meeting-doc-slots')
-  check(`미팅 기록: 서류함에 칸 만들기(주주명부 · 정관) ${tag}`, (await slots.count()) === 1 && ((await slots.innerText()) ?? '').includes('주주명부') && ((await slots.innerText()) ?? '').includes('정관'))
+  // D-1016 보내 주기로 한 서류는 '보내 주시기로 한 서류로 적기' 한 줄에 — 저장하면 서류함 칸 + 요청한 서류
+  const kept = await rec.locator('label', { has: page.getByTestId('meeting-promised') }).innerText().catch(() => '')
+  const slots = await page.getByTestId('meeting-doc-slots').innerText().catch(() => '')
+  check(`미팅 기록: 보내 주기로 한 서류(주주명부 · 정관)를 읽고 부탁할 자료에서는 뺀다 ${tag}`, kept.includes('주주명부') && kept.includes('정관') && !slots.includes('주주명부') && !slots.includes('정관'), JSON.stringify({ kept, slots }))
   await rec.getByRole('button', { name: '기록 저장' }).click()
   await page.waitForTimeout(700)
   const after = await one(page, 'cli_mirae')
   check(`미팅 기록: 서류함 칸이 생겼다 ${tag}`, after.customDocuments.some((d) => d.label === '주주명부') && after.customDocuments.some((d) => d.label === '정관'), JSON.stringify(after.customDocuments.map((d) => d.label)))
+  check(`미팅 기록: 보내 주기로 한 서류가 '요청한 서류' 로 ${tag}`, (after.docRequests ?? []).some((r) => r.items.some((x) => x.label.includes('주주명부')) && r.items.some((x) => x.label.includes('정관'))), JSON.stringify(after.docRequests))
   check(`미팅 기록: 나온 주제(가지급금)가 관심사로 ${tag}`, (after.sales?.interests ?? []).includes('가지급금'), JSON.stringify(after.sales?.interests))
 
   /* 6 고객 관리 새 업체 */

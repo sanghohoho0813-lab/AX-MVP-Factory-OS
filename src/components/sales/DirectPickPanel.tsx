@@ -10,6 +10,7 @@ import { Check, ChevronDown } from 'lucide-react'
 import { CONSULTING_CATEGORIES, CONSULTING_STRATEGIES } from '../../tools/cretop/mini/analysisCore.js'
 import type { ClientOpsRecord } from '../../types/clientOps'
 import { withSalesInfo } from '../../services/salesPipeline'
+import { askedCategories, askedTopics, topicsIn } from '../../services/askedTopics'
 import { PillList } from './salesParts'
 import { HintTip } from '../ui/fold'
 import { hintFor } from '../../content/sectionHints'
@@ -24,6 +25,10 @@ export function DirectPickPanel({ record, onSave }: { record: ClientOpsRecord; o
   const chosen = picks.map((n) => CONSULTING_STRATEGIES.find((s) => s.name === n)).filter((s): s is (typeof CONSULTING_STRATEGIES)[number] => !!s)
   // D-651 26개 칩을 한 번에 펼치지 않는다 — 분야 7개만 보이고, 누른 분야의 항목만 펼친다(한 번에 하나)
   const [openCat, setOpenCat] = useState<string | null>(null)
+  // D-1014 남긴 말 · 들은 사정과 맞는 분야를 앞에 — 고르는 것은 사람이(저절로 고르지 않는다)
+  const wrote = askedCategories(topicsIn(record.sales?.concern ?? ''))
+  const asked = askedCategories(askedTopics(record))
+  const cats = [...CONSULTING_CATEGORIES].sort((a, b) => Number(asked.includes(b)) - Number(asked.includes(a)))
   return (
     <section aria-label="제안 항목 바로 고르기" data-testid="direct-pick" className="flex flex-col gap-3 rounded-(--radius-panel) border border-slate-200 bg-white p-4 sm:p-5">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -33,7 +38,7 @@ export function DirectPickPanel({ record, onSave }: { record: ClientOpsRecord; o
         <span className="t-sub text-slate-500" data-testid="direct-pick-count">{picks.length}개 골랐음 · 컨설팅 항목 {CONSULTING_STRATEGIES.length}개</span>
       </div>
       <div role="group" aria-label="분야 고르기" data-testid="direct-pick-cats" className="flex flex-wrap gap-1.5">
-        {CONSULTING_CATEGORIES.map((cat) => {
+        {cats.map((cat) => {
           const on = openCat === cat
           const n = CONSULTING_STRATEGIES.filter((s) => s.cat === cat && picks.includes(s.name)).length
           return (
@@ -47,6 +52,7 @@ export function DirectPickPanel({ record, onSave }: { record: ClientOpsRecord; o
               className={`tap t-sub inline-flex items-center gap-1 rounded-(--radius-control) border px-3 py-1.5 font-semibold ${on ? 'border-brand-500 bg-brand-600 text-white' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'}`}
             >
               {cat}
+              {asked.includes(cat) && <span data-testid="direct-pick-asked" className={`t-meta font-medium ${on ? 'text-white' : 'text-brand-700'}`}>{wrote.includes(cat) ? '물어본 것' : '들은 것'}</span>}
               {n > 0 && <span className={`tabular-nums ${on ? 'text-white' : 'text-brand-700'}`}>· {n}</span>}
               <ChevronDown aria-hidden="true" className={`size-4 transition-transform ${on ? 'rotate-180' : ''}`} />
             </button>

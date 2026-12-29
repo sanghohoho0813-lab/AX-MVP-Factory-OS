@@ -17,12 +17,29 @@ export interface TalkFound {
   next: TalkNext | null
 }
 
+/**
+ * D-1016 이 숫자가 지금 값을 바꾸나 — 바꾸면 지금 값(화면 글)을 같이 보여 준다. 말한 숫자가 분명히 더 새 것이면('2026년 매출' ↔ 적힌 것은 2025년) 그냥 적는다.
+ * 손으로 · 미팅에서 적은 값은 '10명 → 12명' 으로 보이며 적고, 명부 · 재무제표에서 읽은 값 · 확인한 값은 따로 묻는다(잘못 들은 한마디로 덮이지 않게).
+ */
+function replacing(n: TalkNumber, record: ClientOpsRecord): Pick<TalkNumber, 'was' | 'ask'> {
+  const cur = readFact(record, n.key)
+  const value = cur?.value?.trim() ?? ''
+  if (!value) return {}
+  const [had, said] = [Number(/\d{4}/.exec(cur?.asOf ?? '')?.[0] ?? 0), Number(n.asOf || 0)]
+  if (had && said > had) return {}
+  const byHand = !cur?.source || cur.source === 'manual' || cur.source === 'meeting'
+  return { was: `${had && n.key !== 'employeeCount' ? `${had}년 ` : ''}${cur?.display || value}`, ...(byHand && cur?.status !== 'confirmed' ? {} : { ask: true }) }
+}
+/** 이 업체에 아직 없는 숫자(같은 값은 빼고) — 지금 값을 바꾸는 것은 was 를 달아서 */
+export const freshNumbers = (nums: readonly TalkNumber[], record: ClientOpsRecord): TalkNumber[] =>
+  newNumbers(nums, (k) => readFact(record, k)?.value ?? '').map((n) => ({ ...n, ...replacing(n, record) }))
+
 /** 이 업체에 아직 없는 것만 — 사실(가정은 빼고) · 다른 숫자 · 다른 다음 약속 */
 export function talkFound(text: string, record: ClientOpsRecord, today: string): TalkFound {
   const said = talkNext(text, today)
   return {
     answers: newFacts(talkAnswers(text), (k) => scenarioAnswer(record, k)),
-    numbers: newNumbers(talkNumbers(text, Number(today.slice(0, 4))), (k) => readFact(record, k)?.value ?? ''),
+    numbers: freshNumbers(talkNumbers(text, Number(today.slice(0, 4))), record),
     next: said && !(record.nextActionDueDate === said.date && record.nextAction === said.text) ? said : null,
   }
 }

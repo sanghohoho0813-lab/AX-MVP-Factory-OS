@@ -89,11 +89,6 @@ export function withNextAction(
   return next
 }
 
-/** 잠재 고객 + '1차 미팅' + 날짜 → 1차 미팅 예정으로 옮길지 물을 때 */
-export function suggestsFirstMeeting(record: ClientOpsRecord, text: string, date: string): boolean {
-  return salesStageOf(record) === 'lead' && /1차\s*미팅/.test(text) && /^\d{4}-\d{2}-\d{2}$/.test(date)
-}
-
 /**
  * D-651 다음 약속 '몇 시에' — 시각은 따로 칸을 두지 않고(저장 모양 그대로) 약속 글 뒤에 ' · 오후 2시' 로 붙인다.
  * 미팅 메모 · 대화창이 읽어 넣는 모양(homeTalk talkNext — '2차 미팅 · 오후 2시')과 같다.
@@ -108,7 +103,7 @@ export const NEXT_TIME_OPTIONS: string[] = (() => {
   return out
 })()
 
-const TIME_SUFFIX = /\s*·\s*((?:오전|오후|아침|저녁|낮)\s*)?(\d{1,2})\s*시(?:\s*(반|\d{1,2}\s*분))?\s*$/
+const TIME_SUFFIX = /\s*·\s*((?:오전|오후|아침|저녁|낮|밤|새벽)\s*)?(\d{1,2})\s*시(?:\s*(반|\d{1,2}\s*분))?\s*$/
 
 /** '2차 미팅 · 오후 2시' → { base: '2차 미팅', time: '오후 2시' } · 시각이 없으면 time '' */
 export function splitNextTime(text: string): { base: string; time: string } {

@@ -266,7 +266,7 @@ await page.waitForTimeout(300)
 const clip = await page.evaluate(() => navigator.clipboard.readText())
 const hint5 = row.payload?.uploadHint
 check('J1 D-656 링크를 만들면 업체 기록에 사본(주소 20자리 · 열려 있는 마지막 날) — 다시 부탁 문구가 주소를 붙인다', Boolean(hint5) && linkUrl.endsWith(`/up/${hint5.slug}`) && /^\d{4}-\d{2}-\d{2}$/.test(hint5.until), JSON.stringify(hint5))
-check('U6 [카톡 문구 복사] — 대표님 이름 · 로그인 없음 · 서류 목록 · 주소 · 기한 · OS 이름 0', clip.startsWith('안녕하세요, 박대표 대표님.') && clip.includes(linkUrl) && /1\. 사업자등록증/.test(clip) && /재무제표/.test(clip) && /까지 열려 있어요/.test(clip) && !/MIRAE|미래AI랩/.test(clip), clip)
+check('U6 [카톡 문구 복사] — 대표님 이름 · 로그인 없음 · 서류 목록 · 주소 · 기한 · OS 이름 0', clip.startsWith('안녕하세요, 박대표님.') && clip.includes(linkUrl) && /1\. 사업자등록증/.test(clip) && /재무제표/.test(clip) && /까지 열려 있어요/.test(clip) && !/MIRAE|미래AI랩/.test(clip), clip)
 // D-656 문구를 보냈으면 [보냈어요] 한 번 — 서류함 '요청한 서류' · 3일 뒤 할 일로 이어진다
 const sentBtn = sheet.getByTestId('upload-link-sent')
 check('J2 문구를 복사하면 [보냈어요] 가 주 단추로(복사 단추는 한 단계 옅게)', (await sentBtn.count()) === 1 && /보냈어요/.test(await sentBtn.innerText()) && /bg-brand-600|bg-navy/.test((await sentBtn.getAttribute('class')) ?? '') && !/bg-brand-600/.test((await sheet.getByTestId('upload-link-copy-msg').getAttribute('class')) ?? ''), await sentBtn.getAttribute('class'))

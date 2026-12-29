@@ -568,12 +568,13 @@ export function AssistantPage() {
   }, [todoEdit.state])
   useEffect(() => {
     const c = todo.cmd
-    if (!c || c.busy || !c.saved.length) return
+    const moved = c ? Object.keys(c.moved).length : 0
+    if (!c || c.busy || (!c.saved.length && !moved)) return
     const today = todayLocalDate()
     logRuleRef.current({
       kind: 'todo',
       ok: true,
-      title: `할 일 ${c.saved.length}개를 넣었어요`,
+      title: [c.saved.length ? `할 일 ${c.saved.length}개를 넣었어요` : '', moved ? '업체의 다음 약속으로 적었어요' : ''].filter(Boolean).join(' · '),
       heard: ['말로 할 일 넣기'],
       rows: c.items.slice(0, 12).map((it) => ({ label: `${todoDayLabel(it, today)}${it.repeat ? `부터 ${repeatLabel(it.repeat)}` : ''} · ${TODO_KIND_LABEL[it.kind]}`, value: it.content, strong: true })),
       links: [{ label: '일정 열기', path: '/ops/calendar' }],
@@ -589,8 +590,7 @@ export function AssistantPage() {
     const answer = attach.length || plain ? null : confirmSay(question)
     if (answer) {
       const waiting: { yes: () => void; no: () => void }[] = []
-      const c = todo.cmd
-      if (c && !c.busy && c.saved.length === 0 && c.items.length > 0) waiting.push({ yes: () => void todo.save(), no: todo.close })
+      if (todo.waiting) waiting.push({ yes: () => void todo.save(), no: todo.close })
       if (quick.state && !quick.state.busy && !quick.state.undo && onePrimary(quick.state.result?.actions)) waiting.push({ yes: () => quick.act(), no: quick.close })
       const act = clientAct.state
       if (act && !act.busy && !act.undo && act.result?.actions?.length === 1) {
@@ -756,7 +756,7 @@ export function AssistantPage() {
     if (question && !attach.length && !plain) {
       const find = screens.search
       const findsScreen = (said: string) => !!find && !!openCommandTarget(said, (q) => find(q, 3).filter((h) => !h.path.startsWith('/guide?')))
-      const follow = followUp(question, lastSay.current[start.id] ?? null, Date.now(), { ...planCtx, opensScreen: (said) => (find ? findsScreen(said) : commandSubject(said) !== null), findsScreen, todoPending: !!todo.cmd && !todo.cmd.busy && todo.cmd.saved.length === 0 && todo.cmd.items.length > 0 })
+      const follow = followUp(question, lastSay.current[start.id] ?? null, Date.now(), { ...planCtx, opensScreen: (said) => (find ? findsScreen(said) : commandSubject(said) !== null), findsScreen, todoPending: todo.waiting })
       if (follow) question = follow.text
       // D-903 가리키는 말('거기 · 그 업체')로 이어받은 쓰는 일은 바로 하지 않고 한 번 누르게(오늘 대화창과 같은 규칙)
       if (follow?.confirm) planCtx.confirm = true
@@ -1683,6 +1683,12 @@ export function AssistantPage() {
               onCancel={todo.close}
               onUndo={() => void todo.undo()}
               onOpenCalendar={() => navigate('/ops/calendar')}
+              canAppt={(it) => todo.canAppt(it, clients.find((c) => c.id === it.clientId))}
+              onAppt={(key) => {
+                delete lastSay.current[active.id]
+                void todo.toAppt(key)
+              }}
+              moved={todo.cmd.moved}
             />
           </div>
         ) : null}

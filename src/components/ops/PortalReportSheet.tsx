@@ -40,6 +40,7 @@ import { growthErrorText, publishReport, reportCustomerUrl, type PortalReport } 
 import { PortalReportView } from './PortalReportView'
 import { featureUsable, useEntitlements } from '../../lib/entitlementsStore'
 import { localDateOf } from '../../lib/appClock'
+import { customerWho } from '../../services/customerWho'
 
 function fromReport(r: PortalReport): ReportDraft {
   return {
@@ -177,7 +178,7 @@ export function PortalReportSheet({
     }
   }
 
-  const who = record.representativeName ? `${record.representativeName} 대표님` : `${record.companyName} 담당자님`
+  const who = customerWho(record, `${record.companyName} 담당자님`)
   const notice = done && draft
     ? reportNoticeText({ who, kindLabel: REPORT_KIND_LABEL[draft.kind], title: draft.title.trim(), url: reportCustomerUrl(brand.customerPlatformUrl, done.id), corrected: done.version > 1 })
     : ''

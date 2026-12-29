@@ -11,6 +11,8 @@ export interface SalesEngineItem {
   interests?: string[]
   concern?: string
   memo?: string
+  /** D-1014 남긴 말 · 들은 사정에서 읽은 주제 이름(빈칸으로 이어 붙임) */
+  keywords?: string
   source?: string
   stage?: string
   nextDate?: string

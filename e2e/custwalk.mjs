@@ -8,6 +8,7 @@
  *   [말]   오늘 대화창에 말을 넣는다(빈 계정 → 업체 · 할 일이 있는 계정): 말마다 무엇이 돌아왔는지 적고,
  *          '아무 일도 안 일어남' · 닫힌 화면 이름 · 모듈 판정 · 예상 금액이 고객에게 보이면 실패
  *   [제안] 상담 결과 → 제안서 한 장 → 3일 뒤 반응 → 계약 완료 창 → 추가 제안(D-1012 · CUSTWALK_ONLY=offer 면 이것만)
+ *   [첫 주] 상담 신청에 남긴 말 → 첫 통화 → 첫 미팅 준비 · 말로 넣은 미팅 → 다음 약속(D-1014 · D-1015 · CUSTWALK_ONLY=first 면 이것만)
  *   [계약 뒤] 계약 완료 → 업무 시작 → 완료 → 잔금 → 청구 문구 → 보고 → 재계약(D-1013 · CUSTWALK_ONLY=after 면 이것만)
  *   [기록] <폴더>/custwalk.json · custwalk.md(말 → 돌아온 것) · 사진
  *
@@ -22,7 +23,7 @@ import { pathToFileURL } from 'node:url'
 
 const SHOTS = process.argv[2] ?? ''
 if (SHOTS) mkdirSync(SHOTS, { recursive: true })
-const ONLY = process.env.CUSTWALK_ONLY ?? '' // 'offer' | 'after' | 'screens' | 'say' — 비우면 모두
+const ONLY = process.env.CUSTWALK_ONLY ?? '' // 'offer' | 'after' | 'first' | 'screens' | 'say' — 비우면 모두
 const REF = 'qawalk'
 const PORT = Number(process.env.CUSTWALK_PORT ?? 4547)
 const PGRST_PORT = Number(process.env.CUSTWALK_PGRST_PORT ?? 4546)
@@ -741,6 +742,209 @@ try {
     sql(`delete from public.ops_journal_entries where client_id in ('cw-after','cw-renew')`)
   }
   if (ONLY === 'after') throw new Error('OFFER_ONLY')
+  // ============================== 0″. 첫 주 — 상담 신청에 남긴 말 → 첫 통화 → 첫 미팅 준비 · 말로 넣은 미팅 → 다음 약속(D-1014 · D-1015 · npm run qa:firstweek) ==============================
+  if (ONLY === '' || ONLY === 'first') {
+    sql(`insert into public.operations_clients (workspace_id, id, company_name, status, next_action, next_action_due_date, payload) values ('${CWS}', 'cw-old', '새봄식품', 'active', '', null, '{"representativeName":"강하람","contactPhone":"010-7777-1234"}'::jsonb)`)
+    const rec = (id, q) => sql(`select ${q} from public.operations_clients where id='${id}'`)
+    const day = (n) => sql(`select to_char((now() at time zone 'Asia/Seoul')::date + ${n}, 'YYYY-MM-DD')`)
+    const { ctx, page } = await newPage({ width: 1440, height: 1000 })
+    await login(page, CUSTOMER)
+    page.setDefaultTimeout(8000)
+    await page.addInitScript(() => { Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (t) => { window.__copied = t } }, configurable: true }) })
+    const shot = async (n, full = false, p = page) => SHOTS && p.screenshot({ path: `${SHOTS}/${n}.png`, fullPage: full }).catch(() => {})
+    const go = async (u, p = page) => { await p.goto(BASE + u, { waitUntil: 'networkidle' }); await p.waitForTimeout(500) }
+    const T = (id, p = page) => p.getByTestId(id)
+    const flat = async (l) => (await l.innerText().catch(() => '')).replace(/\s+/g, ' ')
+    const toastText = () => page.evaluate(() => [...document.querySelectorAll('[data-testid="toast-stack"] [role="status"]')].map((n) => n.innerText).join(' | '))
+    const SAID = '직원 3명 더 뽑으려는데 지원금 상담 받고 싶어요. 화요일 오후가 좋아요'
+    const ask = async (slug, name, company, tel, message) => {
+      const { ctx: c, page: p } = await newPage({ width: 390, height: 844 })
+      await go(`/ask/${slug}`, p)
+      await T('intake-name', p).fill(name)
+      if (company) await T('intake-company', p).fill(company)
+      await T('intake-phone', p).fill(tel)
+      await T('intake-message', p).fill(message)
+      await T('intake-consent', p).check()
+      await T('intake-submit', p).click()
+      await T('intake-done', p).waitFor()
+      await c.close()
+    }
+
+    // 1. 상담 신청 링크 → 남긴 말
+    await go('/marketing/basics?open=intake')
+    if (await T('mk-intake-title').count()) await T('mk-intake-title').fill('한빛경영컨설팅 상담 신청')
+    await T('mk-intake-create').click()
+    await page.locator('[data-testid="mk-intake"][data-link="1"]').waitFor()
+    const slug = (await T('mk-intake-url').innerText()).trim().split('/ask/')[1]
+    await ask(slug, '강하람', '(주)새봄푸드', '010-7777-1234', SAID)
+    const id = sql(`select id from public.operations_clients where workspace_id='${CWS}' and company_name like '%새봄푸드%'`)
+
+    // 2. 오늘 — 첫 통화 약속 줄 · 첫 인사 판
+    await go('/')
+    const lines = await page.locator('[data-testid="left-words"]').allInnerTexts()
+    const tip = await flat(T('home-ask'))
+    await shot('f1-today')
+    check('첫주1 오늘 — 첫 연락 줄 밑에 신청하며 남긴 말', lines.some((x) => x.replace(/\s+/g, ' ').includes(`남긴 말 “${SAID}`)), lines)
+    if (!(await T('home-ask-input').isVisible().catch(() => false))) await T('home-ask').click({ position: { x: 40, y: 20 } }).catch(() => {})
+    await page.waitForTimeout(400)
+    const tips = `${tip} ${await flat(T('home-ask'))}`
+    check("첫주2 오늘 대화창 — 첫 연락을 '미팅' 이라고 하지 않는다", !/새봄푸드 미팅/.test(tips), tips.slice(0, 400))
+    await T('today-notices-open').first().click()
+    const row = page.locator('[data-testid="notice-row"][data-kind="hello"]')
+    await row.waitFor()
+    const rowText = await flat(row)
+    await shot('f2-notice')
+    await row.getByTestId('notice-copy').click()
+    await page.waitForTimeout(300)
+    const hello = await page.evaluate(() => window.__copied ?? '')
+    check('첫주3 첫 인사 판 — 남긴 말 · 같은 번호의 업체 알림 · 고객에게 보내는 글에는 남긴 말 0', rowText.includes(SAID) && rowText.includes('같은 번호의 업체가 이미 있어요 — 새봄식품') && hello.includes('안녕하세요, 강하람님') && !hello.includes('지원금') && !hello.includes('새봄식품'), { rowText, hello })
+    await page.keyboard.press('Escape')
+
+    // 3. 통화 결과 — 창에 남긴 말 · '첫 통화' · 방문 약속을 잡으면 1차 미팅 예정
+    await go('/')
+    await T('today-appt-result').first().click()
+    await T('appt-sheet').waitFor()
+    const sheet = page.getByRole('dialog').last()
+    const sheetText = await flat(sheet)
+    await page.locator('[data-testid="appt-outcome"][data-outcome="done"]').click()
+    await sheet.locator('textarea').first().fill('통화했어요. 직원 12명이고 청년 3명 더 뽑을 계획. 화요일 오후 2시에 찾아뵙기로 했음')
+    await page.waitForTimeout(700)
+    await shot('f3-appt')
+    check("첫주4 결과 창 — '첫 통화' · 남긴 말", sheetText.includes('첫 통화') && sheetText.includes(SAID) && !sheetText.includes('상담 신청 — 연락드리기'), sheetText.slice(0, 500))
+    await T('appt-save').click()
+    await page.waitForTimeout(1200)
+    const after = { stage: rec(id, `payload->'sales'->>'stage'`), next: rec(id, 'next_action'), acts: rec(id, `payload->'activity'`) }
+    const jr = sql(`select coalesce(string_agg(entry_type || ':' || content, ' | '), '') from public.ops_journal_entries where client_id='${id}'`)
+    check("첫주5 저장 — 방문 약속 → '1차 미팅 예정' · 기록은 '첫 통화 — 했어요'(통화)", after.stage === 'm1sched' && /방문|미팅/.test(after.next) && /call:첫 통화 — 했어요/.test(jr) && !/연락드리기 — 했어요/.test(jr), { stage: after.stage, next: after.next, jr })
+
+    // 4. 업체 화면 · 미팅 준비
+    await go(`/ops/clients/${id}`)
+    await shot('f4-client')
+    check('첫주6 업체 화면 — 다음 약속 밑에 남긴 말(첫 연락 뒤에도)', (await flat(T('left-words').first())).includes(SAID))
+    await go(`/sales/meeting?client=${id}`)
+    const prep = (await page.locator('main').innerText()).replace(/\s+/g, ' ')
+    await shot('f5-meeting', true)
+    check("첫주7 미팅 준비 — 남긴 말 · 물어본 주제(고용)의 질문 · '물어본 것' 분야가 맨 앞 · 저절로 고른 항목 0", prep.includes(SAID) && !prep.includes('세무·자금 구조 전반') && (await T('direct-pick-asked').count()) >= 1 && (await flat(page.locator('button:has([data-testid="direct-pick-asked"])').first())).includes('고용·인력'), prep.slice(0, 900))
+
+    // 5. 서류 올리기 링크 — 고르지 않으면 한 줄 · 부르는 말이 첫 인사와 같다
+    await go(`/ops/clients/${id}?tab=docs`)
+    await T('docs-upload-link').click()
+    const upl = page.getByRole('dialog').last()
+    await upl.waitFor()
+    await page.waitForTimeout(400)
+    const none = await T('upload-link-none').count()
+    await shot('f6-upload')
+    await T('upload-link-save').click()
+    await page.waitForTimeout(900)
+    await T('upload-link-copy-msg').click()
+    await page.waitForTimeout(300)
+    const upText = await page.evaluate(() => window.__copied ?? '')
+    check("첫주8 서류 올리기 — 고른 서류 0개면 한 줄 · 문구의 부르는 말 '강하람님'", none === 1 && upText.includes('안녕하세요, 강하람님') && !upText.includes('강하람 대표님'), upText)
+    await page.keyboard.press('Escape')
+
+    // 5″. 미팅을 마치고 그 자리(미팅 기록)에 적는다 — 약속 결과 창과 같이 읽는다(D-1016)
+    await go(`/sales/meeting?client=${id}`)
+    const recBox = T('meeting-recorder')
+    await recBox.scrollIntoViewIfNeeded()
+    await recBox.getByLabel('미팅에서 나온 말 · 메모').fill('직원 12명, 작년 매출 18억. 청년 2명 뽑을 계획이고 정책자금은 작년에 받음. 재무제표랑 4대보험 명부는 금요일까지 보내 주시기로. 다음 주 수요일 오전 10시에 2차 미팅')
+    await recBox.getByRole('button', { name: '메모 정리하기' }).click()
+    await T('meeting-analysis').waitFor()
+    const readTxt = await flat(recBox)
+    const nextVal = await recBox.getByLabel('다음 약속').inputValue()
+    const topics = await recBox.locator('[data-testid="meeting-interests"] button[aria-pressed="true"]').allInnerTexts()
+    await recBox.screenshot({ path: `${SHOTS}/f13-record.png` }).catch(() => {})
+    check("첫주15 미팅 기록 — 다음 약속 · 숫자 · 보내 주기로 한 서류를 읽는다 · 말하지 않은 관심사(법인보험) 0", nextVal === '2차 미팅 · 오전 10시' && readTxt.includes('들은 말에서 읽었어요') && readTxt.includes('업체 정보에도 적기') && readTxt.includes('보내 주시기로 한 서류로 적기') && !topics.some((x) => x.includes('법인보험')) && topics.some((x) => x.includes('고용지원금')), { nextVal, topics, readTxt: readTxt.slice(0, 700) })
+    await recBox.getByRole('button', { name: '기록 저장' }).click()
+    await T('meeting-wrapup').waitFor()
+    await page.waitForTimeout(600)
+    const wrapTxt = await flat(T('meeting-wrapup'))
+    await T('meeting-wrapup').screenshot({ path: `${SHOTS}/f14-wrap.png` }).catch(() => {})
+    const got = { next: rec(id, 'next_action'), stage: rec(id, `payload->'sales'->>'stage'`), emp: rec(id, `payload->>'employeeCount'`), docs: rec(id, `payload->'docRequests'`), notes: rec(id, `jsonb_array_length(payload->'sales'->'meetings')`), asked: rec(id, `payload->'sales'->'meetings'->0->'nextDocs'`) }
+    const diary = sql(`select count(*) from public.ops_journal_entries where client_id='${id}' and content like '1차 미팅 — 했어요%'`)
+    check("첫주16 저장 한 번 — 2차 약속 · 1차 미팅 완료 · 직원 12명 · 요청한 서류 둘 · 일기 한 줄 · 말한 적 없는 자료 0", got.next === '2차 미팅 · 오전 10시' && got.stage === 'm1done' && got.emp.startsWith('12') && got.docs.includes('재무제표') && got.docs.includes('4대보험') && got.notes === '1' && !/주주명부|정관/.test(got.asked) && diary === '1' && wrapTxt.includes('요청한 서류 2가지'), { got, diary, wrapTxt: wrapTxt.slice(0, 500) })
+
+    // 들은 서류가 올리기 링크 · 요청 문구까지 이어진다
+    await go(`/ops/clients/${id}?tab=docs`)
+    await T('docs-upload-link').click()
+    const upl2 = page.getByRole('dialog').last()
+    await upl2.waitFor()
+    await page.waitForTimeout(500)
+    const upl2Text = await flat(upl2)
+    await shot('f15-upload-after')
+    await T('upload-link-add').click().catch(() => {})
+    await page.waitForTimeout(900)
+    await T('upload-link-copy-msg').click()
+    await page.waitForTimeout(300)
+    const upAfter = await page.evaluate(() => window.__copied ?? '')
+    const linkDocs = sql(`select coalesce((select docs::text from public.client_upload_links where client_id='${id}' and revoked_at is null limit 1), '')`)
+    check('첫주17 먼저 만든 링크에도 — 나중에 부탁한 서류를 한 번에 넣고 문구에 들어간다', upl2Text.includes('부탁한 서류 2가지가 이 링크에 없어요') && linkDocs.includes('재무제표') && linkDocs.includes('4대보험') && upAfter.includes('재무제표') && (await T('upload-link-add').count()) === 0, { upl2: upl2Text.slice(0, 300), linkDocs, upAfter })
+    await page.keyboard.press('Escape')
+
+    // 6. 말로 넣은 첫 미팅 → 업체의 다음 약속
+    await ask(slug, '오지우', '늘봄상사', '010-2222-3333', '운전자금 대출 상담이요')
+    const id2 = sql(`select id from public.operations_clients where workspace_id='${CWS}' and company_name='늘봄상사'`)
+    const said = await (async () => { await go('/'); return sayOnHome(page, '늘봄상사 내일 오후 2시 첫 미팅 잡아 줘') })()
+    if (await T('home-ask-cmd-save').count()) { await T('home-ask-cmd-save').click(); await page.waitForTimeout(900) }
+    const offered = await flat(T('home-ask-cmd-appt'))
+    await shot('f7-say')
+    const todos = () => Number(sql(`select count(*) from public.ops_journal_entries where client_id='${id2}' and entry_type='follow_up'`))
+    const n1 = todos()
+    check("첫주9 말로 넣은 미팅 — 할 일 한 줄 + [업체의 다음 약속으로 적기]", n1 === 1 && offered.includes('업체의 다음 약속으로 적기') && rec(id2, 'next_action') === '상담 신청 — 연락드리기', { said: said.fresh?.slice(0, 200), offered, n1 })
+    await T('home-ask-cmd-appt').click()
+    await T('home-ask-cmd-moved').waitFor()
+    await page.waitForTimeout(500)
+    await shot('f8-moved')
+    const m = { next: rec(id2, 'next_action'), due: rec(id2, 'next_action_due_date'), stage: rec(id2, `payload->'sales'->>'stage'`), left: todos(), toast: await toastText() }
+    check("첫주10 한 번 누르면 다음 약속 '첫 미팅 · 오후 2시' · 1차 미팅 예정 · 할 일은 두 벌로 남지 않는다", m.next === '첫 미팅 · 오후 2시' && m.due === day(1) && m.stage === 'm1sched' && m.left === 0, m)
+    await T('home-ask-cmd-undo').click()
+    await page.waitForTimeout(1200)
+    const u = { next: rec(id2, 'next_action'), stage: rec(id2, `payload->'sales'->>'stage'`), left: todos() }
+    check('첫주11 [되돌리기] — 첫 연락 할 일 · 단계가 그 전으로 · 넣은 할 일 0', u.next === '상담 신청 — 연락드리기' && u.stage === 'lead' && u.left === 0, u)
+    await T('home-ask-cmd-save').click()
+    await T('home-ask-cmd-appt').waitFor()
+    await T('home-ask-cmd-appt').click()
+    await T('home-ask-cmd-moved').waitFor()
+    await page.waitForTimeout(500)
+    await sayOnHome(page, '방금 거 취소해 줘')
+    await page.waitForTimeout(900)
+    const u2 = { next: rec(id2, 'next_action'), left: todos() }
+    check("첫주12 '방금 거 취소해 줘' 는 옮긴 것 하나만 — 약속은 그 전으로 · 넣은 할 일은 다시 한 줄", u2.next === '상담 신청 — 연락드리기' && u2.left === 1, u2)
+    const called = await sayOnHome(page, '늘봄상사 연락드렸어')
+    await page.waitForTimeout(500)
+    const opened = await flat(page.getByRole('dialog').last())
+    check("첫주13 '늘봄상사 연락드렸어' → 첫 통화 결과 창", /첫 통화/.test(opened), { url: called.url, opened: opened.slice(0, 300) })
+    await ctx.close()
+
+    // 390
+    {
+      const { ctx: c2, page: p } = await newPage({ width: 390, height: 844 })
+      await login(p, CUSTOMER)
+      p.setDefaultTimeout(8000)
+      const small = () => p.evaluate(() => { const d = [...document.querySelectorAll('[role="dialog"]')].at(-1); return d ? { w: d.scrollWidth - d.clientWidth, small: [...d.querySelectorAll('button,a')].filter((e) => e.offsetParent && e.getBoundingClientRect().height < 39 && !e.closest('p')).map((e) => `${e.innerText.trim().slice(0, 14)}:${Math.round(e.getBoundingClientRect().height)}`) } : { w: -1, small: [] } })
+      const seen = []
+      await go('/', p)
+      seen.push({ n: '오늘', w: await overflowX(p), small: [] })
+      await shot('f9-390-today', true, p)
+      await T('today-notices-open', p).first().click()
+      await p.locator('[data-testid="notice-row"]').first().waitFor()
+      await p.waitForTimeout(500)
+      await shot('f10-390-notice', false, p)
+      seen.push({ n: '첫 인사 판', ...(await small()) })
+      await p.keyboard.press('Escape')
+      await go(`/ops/clients/${id}`, p)
+      await shot('f11-390-client', false, p)
+      seen.push({ n: '업체', w: await overflowX(p), small: [] })
+      await go(`/sales/meeting?client=${id}`, p)
+      await shot('f12-390-meeting', false, p)
+      seen.push({ n: '미팅 준비', w: await overflowX(p), small: [] })
+      check('첫주14 390 — 옆 넘침 0 · 판 단추 40px 이상', seen.every((x) => x.w <= 0 && !x.small.some((s) => /업체가 이미/.test(s))), seen)
+      await c2.close()
+    }
+    sql(`delete from public.ops_journal_entries where client_id in ('${id}','${id2}')`)
+    sql(`delete from public.operations_clients where id in ('${id}','${id2}','cw-old')`)
+    sql(`delete from public.public_intake_links where workspace_id='${CWS}'`)
+  }
+  if (ONLY === 'first') throw new Error('OFFER_ONLY')
   // ============================== 1. 첫날 — 빈 계정으로 화면 한 바퀴 ==============================
   const phone = await newPage({ width: 390, height: 844 })
   const pc = await newPage({ width: 1440, height: 900 })

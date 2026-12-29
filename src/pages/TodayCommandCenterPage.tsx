@@ -1,7 +1,7 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { HomeAsk } from '../components/home/HomeAsk'
 import { homeSuggestions, mergeBundles, nearNames, openedBy, planChips, planSection, ruleAnswer, type HomeIntent, type PickLite, type PlanChip } from '../services/homeAsk/homeAsk'
-import { newFacts, newNumbers, talkAnswers, talkNext, talkNumbers, type TalkAnswer, type TalkNext, type TalkNumber } from '../services/homeAsk/homeTalk'
+import { newFacts, talkAnswers, talkNext, talkNumbers, type TalkAnswer, type TalkNext, type TalkNumber } from '../services/homeAsk/homeTalk'
 import { CHAT_NEW_ID, aiFactLines, docCompanyOf, previewWithDocs, readFactsLines, type ChatDoc, type DocCompany } from '../services/homeAsk/homeDocs'
 import { docCompanyByText } from '../services/docTarget'
 import { personNames, safeText, type AssistSection } from '../services/aiAssist/context'
@@ -81,6 +81,9 @@ import {
 import { usePitchReplySheet } from '../components/ops/usePitchReplySheet'
 import { useApptResult } from '../components/ops/useApptResult'
 import { apptDue, minutesNow } from '../services/apptDue'
+import { isMeetingAppt } from '../services/apptKind'
+import { isFirstCall, leftWords } from '../services/leftWords'
+import { SaidLine } from '../components/sales/LeftWordsLine'
 import { isOpenEvent, listEvents, updateEvent } from '../services/customerBridgeService'
 import {
   buildDaySummary,
@@ -454,6 +457,8 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
   const weekDue = useMemo(() => upcomingWithin(schedule, 6).filter((e) => !e.done && e.kind !== 'next'), [schedule])
   /** 계약 전 업체 — 약속 줄에서 '미팅 준비' 로, 나머지는 '업체 열기' 로 */
   const prospectIds = useMemo(() => new Set(clients.filter(isProspect).map((c) => c.id)), [clients])
+  /** D-1014 상담 신청하며 남긴 말 — 첫 통화 약속 줄 밑에(무엇을 물었는지 보고 전화하게) */
+  const saidOf = useMemo(() => new Map(clients.filter((c) => isFirstCall(c.nextAction)).map((c) => [c.id, leftWords(c)])), [clients])
   /** 다음 약속 — 지난 것 · 오늘 · 내일 (D-120). 날짜 순 */
   const appointments = useMemo(
     () => schedule.filter((e) => e.kind === 'next' && e.daysLeft !== null && e.daysLeft <= 1).sort((a, b) => a.date.localeCompare(b.date)),
@@ -606,7 +611,7 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
       .map((c) => ({ clientId: c.id, clientName: c.companyName, labels: (reco.chips.get(c.id) ?? []).map((ch) => ch.label), score: reco.scores.get(c.id) ?? 0 }))
       .filter((r) => r.labels.length > 0)
       .sort((a, b) => b.score - a.score || b.labels.length - a.labels.length)
-    return homeSuggestions({ appointments: appointments.map((e) => ({ clientId: e.clientId ?? null, clientName: e.clientName, daysLeft: e.daysLeft })), freshDocs, recos, overdueMoney: money.overdue.count, hasTodos: todoCount > 0, basic: customer, noClients: active.length === 0 })
+    return homeSuggestions({ appointments: appointments.map((e) => ({ clientId: e.clientId ?? null, clientName: e.clientName, daysLeft: e.daysLeft, kind: isFirstCall(e.title) ? 'first' as const : isMeetingAppt(e.title) ? 'meet' as const : 'other' as const })), freshDocs, recos, overdueMoney: money.overdue.count, hasTodos: todoCount > 0, basic: customer, noClients: active.length === 0 })
   }, [active, today, reco, appointments, money, todoCount, customer])
   const homePrepare = useCallback(
     async (question: string, ids: string[], intents: HomeIntent[], docs: readonly ChatDoc[] = []) => {
@@ -670,10 +675,10 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
       let talkSec: AssistSection | null = null
       if (planRec) {
         try {
-          const [{ runScenarios, runScenariosCached }, { scenarioAnswer, withScenarioAnswer }, { readFact, withFactValue }] = await Promise.all([import('../services/scenarios'), import('../services/scenarioFit'), import('../services/customerFacts')])
+          const [{ runScenarios, runScenariosCached }, { scenarioAnswer, withScenarioAnswer }, { withFactValue }, { freshNumbers }] = await Promise.all([import('../services/scenarios'), import('../services/scenarioFit'), import('../services/customerFacts'), import('../services/homeAsk/talkApply')])
           const before = runScenariosCached(planRec, today, usable, true)
           talkFacts = newFacts(talk, (k) => scenarioAnswer(planRec, k))
-          talkNums = newNumbers(nums, (k) => readFact(planRec, k)?.value ?? '')
+          talkNums = freshNumbers(nums, planRec)
           const ifs = talk.filter((t) => t.mode === 'if')
           const withNums = talkNums.reduce((r, n) => withFactValue(r, n.key, n.value, { source: 'meeting', asOf: n.asOf, now: nowIso() }), planRec)
           if (talkFacts.length || talkNums.length) {
@@ -1141,6 +1146,7 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
                             {/* D-125: 약속 줄에서 바로 전화 */}
                             <CallButton phone={phoneOf(e.clientId)} name={e.clientName} />
                           </span>
+                          <SaidLine said={saidOf.get(e.clientId)} max={90} className="basis-full pb-1" />
                         </li>
                       )
                     })}

@@ -319,6 +319,15 @@ const PATCH_COLUMNS: Partial<Record<keyof JournalEntry, keyof ReturnType<typeof 
   completed: 'completed',
 }
 
+/** D-1015 그 줄의 지금 값 — 화면이 들고 있는 사이 다른 곳에서 고쳤거나 지웠을 수 있다(없으면 null) */
+export async function readJournalEntry(workspaceId: string | null, id: string): Promise<JournalEntry | null> {
+  if (isLocal()) return readLocal().find((e) => e.id === id) ?? null
+  if (!workspaceId) throw new Error('선택된 작업공간이 없습니다.')
+  const { data, error } = await getSupabaseClient().from('ops_journal_entries').select('*').eq('workspace_id', workspaceId).eq('id', id).maybeSingle()
+  if (error) throw error
+  return data ? fromRow(data as Record<string, unknown>) : null
+}
+
 export async function updateJournalEntry(entry: JournalEntry, patch: Partial<JournalEntry>): Promise<JournalEntry> {
   // D-122: 로컬은 저장된 가장 새 값 위에 얹는다 — 화면이 들고 있던 예전 사본으로 덮지 않게
   const base = isLocal() ? (readLocal().find((e) => e.id === entry.id) ?? entry) : entry

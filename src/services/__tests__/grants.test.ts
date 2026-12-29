@@ -623,7 +623,7 @@ https://www.bizinfo.go.kr/web/lay1/bbs/S1T122C128/AS/74/view.do?pblancId=PBLN_00
   const done = withApplyDocDone(made.record, app.id, '사업신청서', true)
   check('준비: 신청서 준비됨 표시 → 3/6', applyReadiness(done, done.fundingApplications[0], TODAY).ready === 3)
   const msg = grantDocRequestMessage(made.record, app, TODAY)
-  check('요청 문구: 대표님 · 사업명 · 마감 10월 30일(금) 18:00 (D-29)', msg.startsWith('안녕하세요, 김대표 대표님.') && msg.includes("'[서울] 2026 스마트공장 지원사업'") && msg.includes('마감: 10월 30일(금) 18:00 (D-29)'), msg)
+  check('요청 문구: 대표님 · 사업명 · 마감 10월 30일(금) 18:00 (D-29)', msg.startsWith('안녕하세요, 김대표님.') && msg.includes("'[서울] 2026 스마트공장 지원사업'") && msg.includes('마감: 10월 30일(금) 18:00 (D-29)'), msg)
   check('요청 문구: 모자란 셋만 · 발급처 · 이유', msg.includes('1. 국세 완납증명서 (발급: 홈택스) — 마감 전에 유효기간이 끝나') && msg.includes('2. 지방세 완납증명서 (발급: 위택스 · 정부24)') && msg.includes('3. 4대보험 가입자 명부 (발급: 4대사회보험 정보연계센터) — 갖고 있는 것이 만료') && !msg.includes('사업신청서'), msg)
   check('요청 문구: 이미 받은 서류', msg.includes('이미 받은 서류: 사업자등록증 사본 · 중소기업(소상공인)확인서'), msg)
   const ev = buildClientSchedule(done, TODAY).find((e) => e.kind === 'funding')
@@ -756,7 +756,7 @@ https://www.bizinfo.go.kr/web/lay1/bbs/S1T122C128/AS/74/view.do?pblancId=PBLN_00
   check('입금: 다시 적어도 충족일 그대로 · 잘못된 값은 무시', !withApplyExecuted(rec, id, 31_000_000, '2026-12-11').feeUnlocked && withApplyExecuted(rec, id, 31_000_000, '2026-12-11').record.fees.find((f) => f.id === feeId)!.conditionMetAt === '2026-12-10' && withApplyExecuted(rec, id, 0, '2026-12-11').record === rec && withApplyExecuted(rec, id, 1, '12/11').record === rec)
   const app = rec.fundingApplications[0]
   const sub = applyNews(rec, { ...app, approvedAmount: null }, 'submitted')
-  check('고객 소식 — 접수: 결과 발표 날짜 · 대표님 이름 · 카톡 같은 글', sub.title === "'2026 수출바우처' 신청을 접수했습니다" && sub.body.startsWith('결과 발표는 11월 30일(월) 예정입니다.') && sub.kakao.startsWith('안녕하세요, 박대표 대표님.'), sub)
+  check('고객 소식 — 접수: 결과 발표 날짜 · 대표님 이름 · 카톡 같은 글', sub.title === "'2026 수출바우처' 신청을 접수했습니다" && sub.body.startsWith('결과 발표는 11월 30일(월) 예정입니다.') && sub.kakao.startsWith('안녕하세요, 박대표님.'), sub)
   const sel = applyNews(rec, app, 'selected')
   check('고객 소식 — 선정: 선정 금액 · 성공보수 · 요율은 안 보임', sel.body.includes('30,000,000원') && !/성공보수|요율|10%|3,000,000/.test(sel.title + sel.body + sel.kakao), sel)
   check('고객 소식 — 탈락: 다음 공고 안내', applyNews(rec, app, 'rejected').body.includes('다음 공고'))
@@ -820,7 +820,7 @@ https://www.bizinfo.go.kr/web/lay1/bbs/S1T122C128/AS/74/view.do?pblancId=PBLN_00
   const ds = buildDecisions(base, T, [])
   const money = ds.filter((d) => d.kind === 'money')
   check('받을 돈: 날짜 지난 계약금만(예정 · 조건 대기 · 입금 완료는 아님)', money.length === 1 && money[0].title.startsWith('계약금 3,000,000원'), money.map((d) => d.title))
-  check('받을 돈: 16일 지남 · 입금 요청 문구(대표님 · 9월 20일 · 금액)', money[0].why.includes('16일') && money[0].effect.type === 'copy' && /박대표 대표님.*계약금 3,000,000원.*9월 20일/.test(money[0].effect.text), money[0])
+  check('받을 돈: 16일 지남 · 입금 요청 문구(대표님 · 9월 20일 · 금액)', money[0].why.includes('16일') && money[0].effect.type === 'copy' && /박대표님.*계약금 3,000,000원.*9월 20일/.test(money[0].effect.text), money[0])
   const myes = withDecisionAnswer(base, money[0], 'yes', [], at)
   check('받을 돈 [요청 문구 복사] → 활동 기록에 남김 · 다시 안 물음', myes.activity[0]?.text.includes('입금 요청 문구') && !buildDecisions(myes, T, []).some((d) => d.kind === 'money'))
   check('받을 돈: 날짜를 바꾸면(다시 지나면) 다시 묻는다', buildDecisions({ ...myes, fees: myes.fees.map((f) => (f.id === 'f1' ? { ...f, dueDate: '2026-09-25' } : f)) }, T, []).some((d) => d.kind === 'money'))
@@ -850,7 +850,7 @@ https://www.bizinfo.go.kr/web/lay1/bbs/S1T122C128/AS/74/view.do?pblancId=PBLN_00
   // 다시 연락 — 오래 조용한 잠재고객만
   const quiet = normalizeClientOps({ id: 'p1', companyName: '조용상사', representativeName: '최대표', status: 'waiting', updatedAt: '2026-07-01T00:00:00Z', activity: [{ id: 'a', kind: 'sales', text: '1차 미팅', serviceKey: null, at: '2026-07-01T00:00:00Z' }] } as never)
   const fu = buildDecisions(quiet, T, []).find((d) => d.kind === 'followup')
-  check('다시 연락: 97일 조용한 잠재고객 → 연락 문구(최대표 대표님)', !!fu && fu.title.includes('97일') && fu.effect.type === 'copy' && fu.effect.text.includes('최대표 대표님'), fu)
+  check('다시 연락: 97일 조용한 잠재고객 → 연락 문구(최대표님)', !!fu && fu.title.includes('97일') && fu.effect.type === 'copy' && fu.effect.text.includes('최대표님'), fu)
   check('다시 연락: 계약 고객은 아님(안부 칸이 맡는다)', !buildDecisions({ ...quiet, status: 'active' }, T, []).some((d) => d.kind === 'followup'))
 
   // 순서 · 한 번에

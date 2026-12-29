@@ -17,10 +17,10 @@
 
 import { useCustomerAudience } from '../../config/customerAudience'
 import { MeetingGrantTalk } from '../../components/grants/MeetingGrantTalk'
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { fromState } from '../../lib/navFrom'
-import { NEXT_QUICK_DAYS } from '../../services/clientOpsNextAction'
+import { NEXT_QUICK_DAYS, friendlyDate } from '../../services/clientOpsNextAction'
 import { useDraftState } from '../../lib/useSessionDraft'
 import { Check, ChevronDown, ChevronRight, FileText, MessageCircle, NotebookPen, Phone, Presentation, ScanSearch, Send } from 'lucide-react'
 import { WorkspaceScope } from '../../components/workspace/WorkspaceScope'
@@ -41,7 +41,7 @@ import { ToolClientScope } from '../../tools/shared/toolClientContext'
 import type { CretopMiniUi } from '../../tools/cretop/mini/MiniApp.jsx'
 import { registerFromCretop } from '../../services/salesIntake'
 import { companyKey } from '../../services/salesCretop'
-import { requestedDocsStatus, withSalesPath } from '../../services/salesJourney'
+import { withSalesPath } from '../../services/salesJourney'
 import { listClients, saveClient } from '../../services/clientOpsService'
 import { readDraft, writeDraft } from '../../services/meetingDraft'
 import { apptDue, apptPath, minutesNow } from '../../services/apptDue'
@@ -49,26 +49,28 @@ import { AuthContext } from '../../auth/authContext'
 import { useViewingPilot } from '../../auth/osAccess'
 import { useOfferSheet } from '../../components/sales/useOfferSheet'
 import { offerHeard, savedOfferLine } from '../../services/offerSheet'
-import { closesByMeeting } from '../../services/apptKind'
-import { CLOSING_ROUNDS, canMoveStage, closingRoundOf, salesStageLabelOf, salesStageOf, stageReached, withClosingRound, withSalesStage } from '../../services/salesPipeline'
+import { isMeetingAppt } from '../../services/apptKind'
+import { apptMd } from '../../services/apptResult'
+import { metDay, readMeeting, saveMeetingRecord, type MeetingInput, type MeetingRead } from '../../services/meetingMemo'
+import { recordRequestSent } from '../../services/docRequests'
+import { createJournalEntry } from '../../services/journalService'
+import { generateId } from '../../storage/localStore'
+import { nowIso } from '../../lib/appClock'
+import { CLOSING_ROUNDS, canMoveStage, closingRoundOf, salesStageLabelOf, salesStageOf, stageReached, withClosingRound } from '../../services/salesPipeline'
 import { SALES_INTERESTS } from '../../content/salesCatalog'
 import {
   factSalesDefaults,
   interestsFromIssues,
   liveRoundOf,
-  missingDocSlots,
   profileFromMemo,
   stageAfterMeeting,
   toEngineItem,
-  withDocSlots,
-  withMeetingNote,
   withSalesProfile,
 } from '../../services/salesMeeting'
 import {
   CUST_FLAGS,
   CUST_SECTIONS,
   MEETING_THEMES,
-  analyzeTranscript,
   buildLeadPlan,
   buildMeetingPlan,
   detectTheme,
@@ -76,13 +78,14 @@ import {
   recommendedStrategiesFor,
   scoreLead,
   scoreTier,
-  type TranscriptAnalysis,
 } from '../../services/salesEngine'
 import { todayLocalDate, localDateOf } from '../../lib/appClock'
 import { useJudgedOffers } from '../../components/sales/useJudgedOffers'
 import { SALES_STAGE_LABEL, SALES_STAGE_ORDER, type ClientOpsRecord, type SalesStage } from '../../types/clientOps'
 import { josa, particle } from '../../lib/josa'
 import { SALES_SIMPLE } from '../../config/salesSimple'
+import { LeftWordsLine } from '../../components/sales/LeftWordsLine'
+import { customerWho } from '../../services/customerWho'
 import { DirectPickPanel } from '../../components/sales/DirectPickPanel'
 import { HintTip } from '../../components/ui/fold'
 import { hintFor } from '../../content/sectionHints'
@@ -250,11 +253,11 @@ function ProfileEditor({ record, onSave }: { record: ClientOpsRecord; onSave: (n
 /* 미팅 기록                                                             */
 /* ------------------------------------------------------------------ */
 
-/** 미팅에서 받기로 한 자료 → 보낼 카톡 한 덩어리 */
+/** 받을 자료 → 보낼 카톡 한 덩어리 */
 function docRequestText(record: ClientOpsRecord, docs: string[], withGreeting = true): string {
-  const who = record.representativeName || record.contactName || record.companyName
+  const who = customerWho(record, `${record.companyName} 대표님`)
   return [
-    ...(withGreeting ? [`${who} 대표님, 오늘 시간 내 주셔서 감사합니다.`] : []),
+    ...(withGreeting ? [`${who}, 오늘 시간 내 주셔서 감사합니다.`] : []),
     '말씀 나눈 내용을 정확히 검토하려고, 편하실 때 아래 자료를 부탁드립니다.',
     '',
     ...docs.map((d, i) => `${i + 1}. ${d}`),
@@ -270,7 +273,10 @@ interface WrapUp {
   nextAction: string
   due: string
   moved: string | null
-  docs: number
+  /** 보내 주시기로 한 서류 — '요청한 서류' 로 이미 적었다 */
+  promised: string[]
+  /** 말하지 않았지만 부탁할 자료 — 문구를 보낸 뒤 [보냈어요] 를 눌러야 '요청한 서류' 가 된다 */
+  asks: string[]
 }
 
 /** 휴대폰이면 공유 창(카카오톡 고르기), 아니면 복사 */
@@ -301,7 +307,28 @@ function ShareTextButton({ text }: { text: string }) {
   )
 }
 
-function MeetingRecorder({ record, round, today, onSave, onNextRound, onPinRound, onOffer }: { record: ClientOpsRecord; round: 1 | 2 | 3; today: string; /** D-1012 구독 계정 — 제안서 한 장 */ onOffer?: () => void; onSave: (next: ClientOpsRecord, msg: string) => Promise<boolean>; onNextRound: () => void; onPinRound: () => void }) {
+function MeetingRecorder({
+  record,
+  round,
+  today,
+  onRecord,
+  onNextRound,
+  onPinRound,
+  onOffer,
+  onSent,
+}: {
+  record: ClientOpsRecord
+  round: 1 | 2 | 3
+  today: string
+  /** 저장 — 됐으면 '요청한 서류' 로 적은 이름들, 안 됐으면 null */
+  onRecord: (input: MeetingInput, msg: string) => Promise<string[] | null>
+  onNextRound: () => void
+  onPinRound: () => void
+  /** D-1012 구독 계정 — 제안서 한 장 */
+  onOffer?: () => void
+  /** 자료 요청 문구를 보냈다 — 알릴 한 줄(못 적었으면 false) */
+  onSent: (docs: string[]) => Promise<string | false>
+}) {
   const customer = useCustomerAudience()
   const stage = salesStageOf(record)
   const target = stageAfterMeeting(round)
@@ -315,68 +342,127 @@ function MeetingRecorder({ record, round, today, onSave, onNextRound, onPinRound
     writeDraft(record.id, round, v)
   }
   const [saving, setSaving] = useState(false)
-  const [result, setResult] = useState<TranscriptAnalysis | null>(null)
+  const [read, setRead] = useState<MeetingRead | null>(null)
   const [move, setMove] = useState(true)
   const [next, setNext] = useState('')
   const [due, setDue] = useState(addDays(today, 3))
+  /** D-1016 말한 사정 · 숫자 → 업체 정보 · 보내 주시기로 한 서류 → 요청한 서류 */
+  const [heardOn, setHeardOn] = useState(true)
+  /** null = 확실히 읽은 말이면 켠 채(약속 결과 창과 같다) */
+  const [docsSet, setDocsOn] = useState<boolean | null>(null)
+  const heardDocs = [...(read?.promised ?? []), ...(read?.dated ?? [])]
+  const docsOn = docsSet ?? heardDocs.every((d) => d.sure)
+  /** 지금 적힌 값과 다른 숫자로 바꾸기 — 언제나 끈 채 */
+  const [replaceOn, setReplaceOn] = useState(false)
+  /** 만난 날 — 적어 둔 그 차수의 약속이 어제였으면 어제 */
+  const [met, setMet] = useState('')
 
   /** D-125: 저장한 뒤 마무리 카드 — 예전에는 저장하면 카톡 문구가 사라져 먼저 저장한 대표는 복사할 수 없었다 */
   const [wrap, setWrap] = useState<WrapUp | null>(null)
-  /** D-122: 받기로 한 자료 가운데 서류함에 칸을 만들 것(기본 전부) */
-  const [slots, setSlots] = useState<string[]>([])
+  /** 부탁할 자료 — 보내 주시기로 한 서류를 말했으면 그것만 받는 것이 기본(나머지는 끈 채) · 말이 없으면 흔히 부탁하는 것을 켠 채 */
+  const [asks, setAsks] = useState<string[]>([])
   /** D-124: 1차 미팅에서 확인한 관심사 — 관심사는 1차 미팅을 마친 뒤에 정한다(미리 적어 둔 것 + 메모에 나온 주제) */
   const [interests, setInterests] = useState<string[]>([])
   /** D-218: 메모를 고쳐 다시 정리해도 사람이 고친 다음 약속 · 관심사 · 뺀 서류 칸은 그대로 둔다(예전엔 다시 정리하면 처음 값으로) */
   const [touched, setTouched] = useState({ next: false, interests: false })
-  const [slotsOff, setSlotsOff] = useState<string[]>([])
-  /** D-218: 이미 받은 자료 — 다시 달라고 하지 않는다 */
+  const [asksSet, setAsksSet] = useState<Record<string, boolean>>({})
+  /** 정리할 때의 관심사 — 저장할 때 견줘 켠 것 · 끈 것만 고친다 */
   const [had, setHad] = useState<string[]>([])
-  const analyze = () => {
-    const raw = analyzeTranscript(text)
-    // D-218: 서류함에서 '받음' 인 자료는 뺀다 — 예전엔 엔진이 늘 재무제표 · 주주명부 · 정관 · 계정별원장을 넣어, 받은 자료를 미팅마다 다시 요청했다
-    const received = requestedDocsStatus(record, raw.nextDocs).filter((d) => d.received).map((d) => d.name)
-    const a = { ...raw, nextDocs: raw.nextDocs.filter((d) => !received.includes(d.trim())) }
-    setResult(a)
-    setHad(received)
-    setSlots(missingDocSlots(record, a.nextDocs).filter((d) => !slotsOff.includes(d)))
-    if (round === 1 && !touched.interests) setInterests([...new Set([...(record.sales?.interests ?? []), ...interestsFromIssues(a.issues)])])
-    const docs = a.nextDocs.slice(0, 3).join(' · ')
-    if (!touched.next) setNext(round === 3 ? '계약 조건 회신 확인' : `${round + 1}차 미팅 준비${docs ? ` — 자료 받기: ${docs}` : ''}`)
+  const analyze = (day = met || metDay(record, roundNo, today)) => {
+    const r = readMeeting(text, record, roundNo, today, undefined, day)
+    setRead(r)
+    setMet(day)
+    setHad(record.sales?.interests ?? [])
+    const on = r.asks.filter((d) => asksSet[d] ?? r.promised.length + r.dated.length === 0)
+    setAsks(on)
+    if (round === 1 && !touched.interests) setInterests([...new Set([...(record.sales?.interests ?? []), ...interestsFromIssues(r.analysis.issues)])])
+    if (touched.next) return
+    // 들은 말에 다음 약속이 있으면 그것 · 이미 잡아 둔 다음 미팅이 있으면 그대로 · 없으면 기본 글
+    if (r.next) {
+      setNext(r.next.text)
+      setDue(r.next.date)
+      return
+    }
+    const docs = [...r.promised.map((d) => d.name), ...on].slice(0, 3).join(' · ')
+    setNext(round === 3 ? '계약 조건 회신 확인' : `${round + 1}차 미팅 준비${docs ? ` — 자료 받기: ${docs}` : ''}`)
+    setDue(r.promised.map((d) => d.due).filter(Boolean).sort()[0] ?? addDays(today, 3))
   }
   const save = async () => {
-    if (!result || saving) return
-    let rec = withMeetingNote(record, { round, roundNo, text, analysis: result, nextAction: next, nextActionDueDate: due, ...(round === 1 ? { interests } : {}) })
-    // D-1007 다음 약속을 비우고 저장해도 방금 기록한 그 미팅이 'n일 지남' 으로 남지 않게(다른 차수의 약속은 그대로)
-    if (!next.trim() && closesByMeeting(record, roundNo, today, minutesNow(new Date()))) rec = { ...rec, nextAction: '', nextActionDueDate: '' }
-    if (slots.length > 0) rec = withDocSlots(rec, slots)
-    if (canMove && move) rec = withSalesStage(rec, target)
+    if (!read || saving) return
     setSaving(true)
     // D-218: 단계가 옮겨 가도 이 차수에 머문다 — 예전엔 주소에 차수가 없으면(영업 보드 · 오늘 약속에서 들어오면) 1차 저장과 함께
     // 단계가 '1차 미팅 완료' 가 되며 화면이 2차로 넘어가, 저장 뒤 마무리 카드(요청 자료 · 카톡 · 전화)가 한 번도 보이지 않았다
     onPinRound()
-    const ok = await onSave(rec, `${roundNo}차 미팅을 기록했습니다${canMove && move ? ` · ${josa(targetLabel, '으로/로')} 옮김` : ''}${slots.length > 0 ? ` · 서류함에 칸 ${slots.length}개` : ''}.`)
+    const promised = await onRecord(
+      {
+        round,
+        roundNo,
+        text,
+        asks,
+        heard: heardOn,
+        replace: replaceOn,
+        docs: docsOn,
+        // 잡아 둔 약속을 건드리지 않았으면 저장하는 순간의 약속 그대로(그사이 고친 약속을 덮지 않는다)
+        next: read.next?.from === 'kept' && !touched.next ? null : { text: next.trim(), date: due },
+        met,
+        move,
+        ...(round === 1 ? { interests: { base: had, picked: interests } } : {}),
+      },
+      `${roundNo}차 미팅을 기록했습니다${canMove && move ? ` · ${josa(targetLabel, '으로/로')} 옮김` : ''}`,
+    )
     setSaving(false)
     // D-120: 저장이 된 뒤에만 비운다 — 실패하면 적은 메모가 그대로 남는다
-    if (ok) {
+    if (promised) {
       writeDraft(record.id, round, '')
       setTouched({ next: false, interests: false })
-      setSlotsOff([])
+      setAsksSet({})
+      const docs = [...promised, ...asks]
       setWrap({
         // 감사 인사는 한 번만 — 자료 요청 쪽의 인사 줄은 뺀다
         // D-167: 카톡 인사 문구는 숨기고 받을 자료 요청만(대표: 요청 자료는 있으면 좋다)
         kakao: SALES_SIMPLE.showKakao
-          ? [result.kakao, result.nextDocs.length > 0 ? docRequestText(record, result.nextDocs, false) : ''].filter(Boolean).join('\n\n')
-          : result.nextDocs.length > 0 ? docRequestText(record, result.nextDocs, true) : '',
+          ? [read.analysis.kakao, docs.length > 0 ? docRequestText(record, docs, false) : ''].filter(Boolean).join('\n\n')
+          : docs.length > 0 ? docRequestText(record, docs, true) : '',
         phone: record.contactPhone.trim() || record.companyPhone.trim(),
         nextAction: next.trim(),
         due,
         moved: canMove && move ? targetLabel : null,
-        docs: slots.length,
+        promised,
+        asks,
       })
+      setSent({ busy: false, done: '' })
       setTextState('')
-      setResult(null)
+      setRead(null)
+      setMet('')
+      resetChecks()
     }
   }
+  const resetChecks = () => {
+    setHeardOn(true)
+    setReplaceOn(false)
+    setDocsOn(null)
+  }
+  const [sent, setSent] = useState<{ busy: boolean; done: string }>({ busy: false, done: '' })
+  const markSent = async (docs: string[]) => {
+    if (sent.busy || sent.done) return
+    setSent({ busy: true, done: '' })
+    const done = await onSent(docs)
+    setSent({ busy: false, done: done || '' })
+  }
+
+  const result = read?.analysis ?? null
+  /** 지금 켜 둔 대로 저장하면 받을 자료 */
+  const docsNow = read ? [...(docsOn ? read.promised.map((d) => d.name) : []), ...asks] : []
+  const pickDue = (v: string) => {
+    setDue(v)
+    setTouched((t) => ({ ...t, next: true }))
+  }
+  const check = (on: boolean, set: (v: boolean) => void, testId: string, label: ReactNode) => (
+    <label className="t-sub flex min-h-10 cursor-pointer items-center gap-2 text-slate-700">
+      <input type="checkbox" checked={on} onChange={(e) => set(e.target.checked)} data-testid={testId} className="size-5 shrink-0 accent-brand-600" />
+      <span className="min-w-0 break-keep">{label}</span>
+    </label>
+  )
 
   if (wrap) {
     return (
@@ -386,18 +472,24 @@ function MeetingRecorder({ record, round, today, onSave, onNextRound, onPinRound
           {roundNo}차 미팅을 기록했습니다
         </h2>
         <p className="t-sub break-keep text-slate-600">
-          {[wrap.moved ? `영업 단계 → ${wrap.moved}` : '', wrap.docs > 0 ? `서류함에 칸 ${wrap.docs}개` : '', wrap.nextAction ? `다음 약속 ${wrap.due} · ${wrap.nextAction}` : ''].filter(Boolean).join(' · ')}
+          {[wrap.moved ? `영업 단계 → ${wrap.moved}` : '', wrap.promised.length > 0 ? `요청한 서류 ${wrap.promised.length}가지` : '', wrap.nextAction ? `다음 약속 ${wrap.due} · ${wrap.nextAction}` : ''].filter(Boolean).join(' · ')}
         </p>
         <div className="rounded-(--radius-control) border border-slate-200 bg-white p-3">
           {wrap.kakao !== '' && (
             <>
-              <p className="t-sub font-semibold text-slate-700">{SALES_SIMPLE.showKakao ? `보낼 카톡 — 감사 인사${wrap.kakao.includes('자료') ? ' · 받을 자료' : ''}를 한 번에` : '요청 자료 — 받기로 한 자료'}</p>
+              <p className="t-sub font-semibold text-slate-700">{SALES_SIMPLE.showKakao ? `보낼 카톡 — 감사 인사${wrap.kakao.includes('자료') ? ' · 받을 자료' : ''}를 한 번에` : `요청 자료 — ${[wrap.promised.length > 0 ? '보내 주시기로 한 것' : '', wrap.asks.length > 0 ? '부탁할 것' : ''].filter(Boolean).join(' · ')}`}</p>
               <pre data-testid="wrapup-kakao" className="t-sub mt-1.5 font-[inherit] break-keep whitespace-pre-wrap text-slate-700">{wrap.kakao}</pre>
             </>
           )}
           <div className="mt-2 flex flex-wrap gap-2">
             {wrap.kakao !== '' && <ShareTextButton text={wrap.kakao} />}
             {wrap.kakao !== '' && <CopyButton text={wrap.kakao} />}
+            {/* 보내 주시기로 한 서류는 저장할 때 이미 '요청한 서류' 로 적었다 — 새로 부탁한 것만 보낸 뒤에 */}
+            {wrap.asks.length > 0 && !sent.done && (
+              <Button variant="secondary" size="sm" onClick={() => void markSent(wrap.asks)} disabled={sent.busy} data-testid="wrapup-sent">
+                {sent.busy ? '적는 중…' : '보냈어요'}
+              </Button>
+            )}
             {wrap.phone && (
               <a href={`tel:${wrap.phone.replace(/[^0-9+]/g, '')}`} className={LINK_BUTTON.secondary}>
                 <Phone aria-hidden="true" className="size-4" />
@@ -406,6 +498,7 @@ function MeetingRecorder({ record, round, today, onSave, onNextRound, onPinRound
             )}
           </div>
         </div>
+        {sent.done && <p role="status" data-testid="wrapup-sent-done" className="t-sub break-keep text-slate-600">{sent.done}</p>}
         <p className="t-meta break-keep text-slate-500">다음 약속 날짜는 위 '다음 약속' 의 [고치기] 에서 바꿀 수 있습니다.</p>
         <div className="flex flex-wrap justify-end gap-2">
           <Button variant="ghost" size="sm" onClick={() => setWrap(null)}>
@@ -454,19 +547,36 @@ function MeetingRecorder({ record, round, today, onSave, onNextRound, onPinRound
         <textarea
           value={text}
           rows={4}
-          onChange={(e) => { setText(e.target.value); setResult(null) }}
-          placeholder="예) 가지급금 정리는 관심 있는데 비용이 부담된다. 세무사랑 상의해 보겠다. 자녀 1명 근무 중."
+          readOnly={saving}
+          onChange={(e) => {
+            setText(e.target.value)
+            // 말이 바뀌면 앞 말에서 켜고 끈 것은 처음으로(다른 말에 그대로 적용되지 않게)
+            setRead(null)
+            resetChecks()
+          }}
+          placeholder="예) 직원 12명. 가지급금 정리는 관심 있는데 비용이 부담된다. 재무제표는 금요일까지 보내 주시기로. 다음 주 수요일 10시에 2차 미팅"
           className={inputClass}
         />
       </label>
       <div className="flex justify-end">
-        <Button variant="secondary" size="sm" onClick={analyze} disabled={text.trim() === ''}>
+        <Button variant="secondary" size="sm" data-guide="fn-meeting-memo" onClick={() => analyze()} disabled={text.trim() === '' || saving}>
           메모 정리하기
         </Button>
       </div>
-      {result && (
+      {read && result && (
         <div data-testid="meeting-analysis" className="flex flex-col gap-3 rounded-(--radius-control) border border-slate-200 bg-slate-50 p-3.5">
           <p className="t-body break-keep text-slate-800">{result.summary}</p>
+          <label className="t-sub flex min-h-10 flex-wrap items-center gap-2 text-slate-600">
+            미팅한 날
+            <input
+              type="date"
+              value={met}
+              max={today}
+              onChange={(e) => e.target.value && e.target.value <= today && analyze(e.target.value)}
+              data-testid="meeting-met"
+              className="t-sub h-10 rounded-(--radius-control) border border-slate-300 bg-white px-2 text-slate-700"
+            />
+          </label>
           <dl className="grid gap-2 sm:grid-cols-2">
             <div>
               <dt className="t-meta font-semibold text-slate-500">반응</dt>
@@ -482,15 +592,24 @@ function MeetingRecorder({ record, round, today, onSave, onNextRound, onPinRound
             </div>
             <div className="sm:col-span-2">
               <dt className="t-meta font-semibold text-slate-500">다음에 받을 자료</dt>
-              <dd className="mt-1">{result.nextDocs.length > 0 ? <PillList items={result.nextDocs} /> : <span className="t-sub text-slate-500">더 받을 자료 없음</span>}</dd>
-              {had.length > 0 && <dd data-testid="meeting-docs-had" className="t-meta mt-1 break-keep text-slate-500">이미 받은 자료는 뺐습니다 — {had.join(' · ')}</dd>}
+              <dd className="mt-1">{docsNow.length > 0 ? <PillList items={docsNow} /> : <span className="t-sub text-slate-500">더 받을 자료 없음</span>}</dd>
+              {read.had.length > 0 && <dd data-testid="meeting-docs-had" className="t-meta mt-1 break-keep text-slate-500">이미 받은 자료는 뺐습니다 — {read.had.join(' · ')}</dd>}
+              {read.asked.length > 0 && <dd data-testid="meeting-docs-asked" className="t-meta mt-1 break-keep text-slate-500">이미 부탁해 둔 자료는 뺐습니다 — {read.asked.join(' · ')}</dd>}
             </div>
           </dl>
           {/* D-126: 카톡 문구는 저장 뒤 마무리 카드에서 한 번만 — 여기서는 방향만, 접어서 */}
           <Disclosure title="다음 미팅 방향" hint="누르면 펼쳐집니다">
             <p className="t-sub break-keep whitespace-pre-line text-slate-700">{result.strategy}</p>
           </Disclosure>
-          <p className="t-meta break-keep text-slate-500">저장하면 감사 카톡{result.nextDocs.length > 0 ? ' · 자료 요청 카톡' : ''} 문구가 한 번에 나옵니다.</p>
+          {(SALES_SIMPLE.showKakao || docsNow.length > 0) && (
+            <p className="t-meta break-keep text-slate-500">저장하면 {[SALES_SIMPLE.showKakao ? '감사 카톡' : '', docsNow.length > 0 ? '자료 요청 카톡' : ''].filter(Boolean).join(' · ')} 문구가 한 번에 나옵니다.</p>
+          )}
+          {read.words.length > 0 &&
+            check(heardOn, setHeardOn, 'meeting-heard', <>업체 정보에도 적기 — <strong className="font-semibold">{read.words.slice(0, 4).join(' · ')}</strong>{read.words.length > 4 ? ` 외 ${read.words.length - 4}가지` : ''}</>)}
+          {read.replaces.length > 0 &&
+            check(replaceOn, setReplaceOn, 'meeting-replace', <>서류에서 확인한 값 바꾸기 — <strong className="font-semibold">{read.replaces.join(' · ')}</strong> · 맞으면 켜 주세요</>)}
+          {heardDocs.length > 0 &&
+            check(docsOn, setDocsOn, 'meeting-promised', <>보내 주시기로 한 서류로 적기 — <strong className="font-semibold">{heardDocs.map((d) => `${d.name}${d.due ? `(${apptMd(d.due)}까지)` : ''}`).join(' · ')}</strong>{heardDocs.every((d) => d.sure) ? '' : ' · 맞으면 켜 주세요'}</>)}
           {round === 1 && (
             <fieldset data-testid="meeting-interests" className="rounded-(--radius-control) border border-brand-200 bg-white p-3">
               {/* float: 글이 두 줄이 되어도 테두리 위에 겹치지 않게 */}
@@ -518,19 +637,19 @@ function MeetingRecorder({ record, round, today, onSave, onNextRound, onPinRound
               </div>
             </fieldset>
           )}
-          {missingDocSlots(record, result.nextDocs).length > 0 && (
+          {read.asks.length > 0 && (
             <fieldset data-testid="meeting-doc-slots" className="rounded-(--radius-control) border border-slate-200 bg-white p-3">
-              <legend className="t-sub float-left w-full font-semibold break-keep text-slate-700">서류함에 칸 만들기 — 받았는지 챙기게</legend>
+              <legend className="t-sub float-left w-full font-semibold break-keep text-slate-700">{read.promised.length > 0 ? '더 부탁할 자료가 있으면 켜세요' : '부탁할 자료 — 요청 문구에 들어가요'}</legend>
               <div className="clear-both flex flex-col gap-1.5 pt-1.5">
-                {missingDocSlots(record, result.nextDocs).map((d) => (
-                  <label key={d} className="t-sub flex items-center gap-2 text-slate-700">
+                {read.asks.map((d) => (
+                  <label key={d} className="t-sub flex min-h-10 cursor-pointer items-center gap-2 text-slate-700 sm:min-h-8">
                     <input
                       type="checkbox"
-                      checked={slots.includes(d)}
+                      checked={asks.includes(d)}
                       onChange={(e) => {
                         const on = e.target.checked
-                        setSlots((cur) => (on ? [...cur, d] : cur.filter((x) => x !== d)))
-                        setSlotsOff((cur) => (on ? cur.filter((x) => x !== d) : [...cur, d]))
+                        setAsks((cur) => (on ? [...cur, d] : cur.filter((x) => x !== d)))
+                        setAsksSet((cur) => ({ ...cur, [d]: on }))
                       }}
                       className="size-4 accent-brand-600"
                     />
@@ -542,9 +661,10 @@ function MeetingRecorder({ record, round, today, onSave, onNextRound, onPinRound
           )}
           <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_11rem]">
             <label className="block text-[0.875rem] text-slate-500">
-              다음 약속
+              다음 약속{read.next && !touched.next ? (read.next.from === 'said' ? ' — 들은 말에서 읽었어요' : ' — 이미 잡아 둔 약속') : ''}
               <input
                 value={next}
+                aria-label="다음 약속"
                 onChange={(e) => {
                   setNext(e.target.value)
                   setTouched((t) => ({ ...t, next: true }))
@@ -554,16 +674,31 @@ function MeetingRecorder({ record, round, today, onSave, onNextRound, onPinRound
             </label>
             <label className="block text-[0.875rem] text-slate-500">
               날짜
-              <input type="date" value={due} onChange={(e) => setDue(e.target.value)} className={inputClass} />
+              <input type="date" value={due} onChange={(e) => pickDue(e.target.value)} className={inputClass} />
             </label>
           </div>
+          {read.alt && !touched.next && (
+            <button
+              type="button"
+              data-testid="meeting-next-alt"
+              onClick={() => {
+                if (!read.alt) return
+                setNext(read.alt.text)
+                setDue(read.alt.date)
+                setTouched((t) => ({ ...t, next: true }))
+              }}
+              className="tap t-sub -mt-1 min-h-10 self-start text-left font-semibold break-keep text-brand-700 hover:underline"
+            >
+              들은 말의 약속으로 바꾸기 — {friendlyDate(read.alt.date)} {read.alt.text}
+            </button>
+          )}
           {/* D-126: 다른 곳(다음 약속)과 같은 빠른 날짜 단추 */}
           <div className="-mt-1 flex flex-wrap gap-1.5" aria-label="날짜 빨리 고르기">
             {NEXT_QUICK_DAYS.map((q) => {
               const v = addDays(today, q.days)
               const on = due === v
               return (
-                <button key={q.label} type="button" aria-pressed={on} onClick={() => setDue(v)} className={`tap rounded-full border px-3 py-1.5 t-meta font-medium ${on ? 'border-brand-600 bg-brand-600 text-white' : 'border-slate-300 bg-white text-slate-700 hover:border-brand-400'}`}>
+                <button key={q.label} type="button" aria-pressed={on} onClick={() => pickDue(v)} className={`tap rounded-full border px-3 py-1.5 t-meta font-medium ${on ? 'border-brand-600 bg-brand-600 text-white' : 'border-slate-300 bg-white text-slate-700 hover:border-brand-400'}`}>
                   {q.label}
                 </button>
               )
@@ -696,6 +831,44 @@ function MeetingContent({ workspaceId }: { workspaceId: string | null }) {
     }
   }
 
+  /** D-1016 미팅 기록 — 화면이 들고 있던 기록이 아니라 그 순간 저장된 판 위에(그사이 올라온 서류 · 다른 기기에서 고친 칸을 덮지 않게) */
+  const recordMeeting = async (input: MeetingInput, msg: string): Promise<string[] | null> => {
+    if (!record) return null
+    try {
+      const r = await saveMeetingRecord({ workspaceId, userId, clientId: record.id, input, today })
+      setRecords((list) => list.map((x) => (x.id === r.record.id ? r.record : x)))
+      showToast(`${msg}${r.promised.length > 0 ? ` · 요청한 서류 ${r.promised.length}가지` : ''}.`)
+      return r.promised
+    } catch (cause) {
+      showToast(saveFailMessage(cause))
+      void load(true)
+      return null
+    }
+  }
+  /** 자료 요청 문구를 보냈다 — 업체 화면 요청 문구 [보냈어요] 와 한 길('요청한 서류' · 3일 뒤 받았는지 확인) */
+  const markAsked = async (rec: ClientOpsRecord, docs: string[]): Promise<string | false> => {
+    const latest = { current: records.find((x) => x.id === rec.id) ?? rec }
+    const r = await recordRequestSent({
+      title: '미팅 뒤 자료 요청',
+      text: docs.map((d, i) => `${i + 1}. ${d}`).join('\n'),
+      today,
+      due: addDays(today, 3),
+      nowIso: nowIso(),
+      newId: generateId(),
+      dedupe: true,
+      current: () => latest.current,
+      commit: async (nextRec) => {
+        const saved = await saveClient(nextRec)
+        latest.current = saved
+        setRecords((list) => list.map((x) => (x.id === saved.id ? saved : x)))
+        return true
+      },
+      createTodo: (content, dueDate) => createJournalEntry(workspaceId, userId, { entryType: 'follow_up', entryDate: today, content, clientId: rec.id, dueDate }),
+    }).catch(() => false as const)
+    if (!r) showToast('적지 못했어요 — 다시 눌러 주세요')
+    return r
+  }
+
   /** 크레탑 분석 → 이 업체 기록에 (빈 칸 채우기 · 추천 전략 · 도구 결과). 분석 이력은 작업대가 이미 남겼다 */
   const applyCretop = async (rec: ClientOpsRecord, ui: CretopMiniUi, selected: string[], msg: string): Promise<boolean> => {
     try {
@@ -770,9 +943,11 @@ function MeetingContent({ workspaceId }: { workspaceId: string | null }) {
                   <StageBadge stage={stage} label={salesStageLabelOf(record)} />
                   <span className="ml-auto"><CallButton phone={record.contactPhone.trim() || record.companyPhone.trim()} name={record.companyName} /></span>
                   {/* D-123: 점수(64점) 대신 중요도 5단계 색 — 빨강 · 주황 · 노랑 · 초록 · 파랑 */}
-                  <LeadLevel tier={tier.key} score={score} withHint />
+                  <LeadLevel tier={tier.key} score={score} withHint booked={record.nextActionDueDate >= today && isMeetingAppt(record.nextAction)} />
                   {theme && <span className="t-sub text-slate-500">미팅 테마 · {theme.label}</span>}
                 </div>
+                {/* D-1014 신청하며 남긴 말 · 대표 고민 — 질문을 고르기 전에 먼저 읽는다 */}
+                <LeftWordsLine record={record} />
                 {/* D-508 이 업체 맞춤 추천 판정 그대로 만든 말하기 대본(미팅 순서 · 제안마다 '고객에게 이렇게 말하세요') */}
                 {customer ? (
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -923,7 +1098,8 @@ function MeetingContent({ workspaceId }: { workspaceId: string | null }) {
                   record={record}
                   round={round}
                   today={today}
-                  onSave={persist}
+                  onRecord={recordMeeting}
+                  onSent={(docs) => markAsked(record, docs)}
                   // D-125: 저장하면 마무리 카드(카톡 · 전화 · 다음 약속) — 다음 차수로는 누를 때 간다
                   onNextRound={() => setRound((round + 1) as Round)}
                   onOffer={customer ? () => offer.open(record) : undefined}
@@ -1190,7 +1366,7 @@ function LaterRoundPlan({ record, item, round, onGoFirst, onOffer }: { record: C
 
 /**
  * D-167: 앞 미팅에서 적은 것 — 대표: "1차 미팅 때 메모를 남기면 2차 때 그걸 가지고 한 번 더 짚어 주면 된다".
- * 앞 차수마다 가장 최근 기록 하나 — 메모 · 나온 주제 · 망설인 점 · 받기로 한 자료. 없으면 그리지 않는다.
+ * 앞 차수마다 가장 최근 기록 하나 — 메모 · 나온 주제 · 망설인 점 · 받을 자료(보내 주시기로 한 것 · 부탁한 것). 없으면 그리지 않는다.
  */
 function PrevMeetingPoints({ record, round }: { record: ClientOpsRecord; round: 2 | 3 }) {
   const notes = record.sales?.meetings ?? []
@@ -1210,7 +1386,7 @@ function PrevMeetingPoints({ record, round }: { record: ClientOpsRecord; round: 
           {m.text.trim() !== '' && <p className="t-sub break-keep whitespace-pre-line text-slate-700">{m.text}</p>}
           {m.issues.length > 0 && <p className="t-sub break-keep text-slate-700"><b>나온 주제</b> · {m.issues.join(' · ')}</p>}
           {m.hesitant.length > 0 && <p className="t-sub break-keep text-warning-800"><b>망설인 점</b> · {m.hesitant.join(' · ')}</p>}
-          {m.nextDocs.length > 0 && <p className="t-sub break-keep text-slate-700"><b>받기로 한 자료</b> · {m.nextDocs.join(' · ')}</p>}
+          {m.nextDocs.length > 0 && <p className="t-sub break-keep text-slate-700"><b>받을 자료</b> · {m.nextDocs.join(' · ')}</p>}
         </div>
       ))}
     </section>

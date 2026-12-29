@@ -5,7 +5,8 @@
  */
 import { useContext, useState } from 'react'
 import { AuthContext } from '../../auth/authContext'
-import { createJournalEntry, deleteJournalEntry } from '../../services/journalService'
+import { useViewingPilot } from '../../auth/osAccess'
+import { createJournalEntry, deleteJournalEntry, readJournalEntry } from '../../services/journalService'
 import { draftFields } from '../../services/journalKind'
 import { todoCommandSummary, todoDates, type TodoCommandItem } from '../../services/homeAsk/todoCommand'
 import { todayLocalDate } from '../../lib/appClock'
@@ -16,6 +17,10 @@ import { speakResult } from '../../lib/speakPref'
 import { notifyPermission, readNotifyPref } from '../../lib/notifyPref'
 import { markRemind } from '../../services/notify/remindAt'
 import { forgetUndo, rememberUndo } from '../../services/command/lastUndo'
+import { editClient } from '../../services/clientOpsService'
+import { undoAppt } from '../../services/apptResult'
+import { apptOfTodo, withTodoAppt } from '../../services/homeAsk/todoAppt'
+import type { ClientOpsRecord } from '../../types/clientOps'
 import type { JournalEntry } from '../../types/bridge'
 import type { CmdItem } from './TodoCommandCard'
 
@@ -24,6 +29,10 @@ export interface TodoCmdState {
   items: CmdItem[]
   saved: JournalEntry[]
   busy: boolean
+  /** D-1015 줄 → 넣은 할 일(한 줄로 들어간 것만) */
+  ids: Record<string, string>
+  /** D-1015 업체의 다음 약속으로 옮긴 줄 */
+  moved: Record<string, { before: ClientOpsRecord; after: ClientOpsRecord }>
 }
 
 /** D-918 알려 달라고 한 줄이 있으면 — 이 기기 알림이 켜졌는지 한 마디(꺼져 있으면 할 일로만 들어간다) */
@@ -36,13 +45,14 @@ function remindNote(items: readonly CmdItem[], _today: string): string {
 export function useTodoCommand(onRecorded?: () => void) {
   const auth = useContext(AuthContext)
   const { showToast } = useToast()
+  const viewing = useViewingPilot() !== null
   const [cmd, setCmd] = useState<TodoCmdState | null>(null)
 
   /** 판 열기 — 업체가 안 붙은 업무 줄은 고른 업체(pinned)에 · 바로 넣기(기본)면 열자마자 넣는다 */
   /** confirm — 시킨 말이 아닌 것(D-826 말끝 없이 적은 약속)은 설정이 '바로 넣기' 여도 판에서 한 번 누르게 */
   const start = (q: string, items: readonly TodoCommandItem[], pinned = '', confirm = false) => {
     const stamp = Date.now().toString(36)
-    const next: TodoCmdState = { q: q.trim(), items: items.map((it, i) => ({ ...it, clientId: it.clientId ?? (pinned && it.kind === 'work' ? pinned : null), key: `${stamp}_${i}` })), saved: [], busy: false }
+    const next: TodoCmdState = { q: q.trim(), items: items.map((it, i) => ({ ...it, clientId: it.clientId ?? (pinned && it.kind === 'work' ? pinned : null), key: `${stamp}_${i}` })), saved: [], busy: false, ids: {}, moved: {} }
     setCmd(next)
     if (!confirm && readVoiceTodoMode() === 'auto') void saveState(next)
   }
@@ -50,13 +60,14 @@ export function useTodoCommand(onRecorded?: () => void) {
   const save = () => (cmd ? saveState(cmd) : Promise.resolve())
 
   const saveState = async (cmd: TodoCmdState) => {
-    if (cmd.busy) return
+    if (cmd.busy || Object.keys(cmd.moved).length > 0) return
     const items = cmd.items.filter((it) => it.content.trim())
     if (items.length === 0) return setCmd(null)
     setCmd({ ...cmd, busy: true })
     const today = todayLocalDate()
     const made: JournalEntry[] = []
     const left: CmdItem[] = []
+    const ids: Record<string, string> = { ...cmd.ids }
     // D-918 알려 달라고 한 줄 — 넣은 할 일 id 를 이 기기에 표시(그 시각에 알린다)
     const remindMade: { id: string; lead?: number }[] = []
     let failure: unknown = null
@@ -77,6 +88,7 @@ export function useTodoCommand(onRecorded?: () => void) {
             ...draftFields({ kind: it.kind, daily: it.daily, dueDate: dates[j] }),
           })
           made.push(entry)
+          if (dates.length === 1) ids[it.key] = entry.id
           if (it.remind) remindMade.push({ id: entry.id, ...(it.remindLead ? { lead: it.remindLead } : {}) })
         } catch (e) {
           failure = e
@@ -90,12 +102,12 @@ export function useTodoCommand(onRecorded?: () => void) {
     if (made.length) onRecorded?.()
     if (failure) {
       // 넣은 것은 그대로 · 못 넣은 줄만 판에 남긴다(다시 누르면 그 줄만)
-      setCmd({ ...cmd, items: left, saved: [...cmd.saved, ...made], busy: false })
+      setCmd({ ...cmd, items: left, saved: [...cmd.saved, ...made], ids, busy: false })
       showToast(made.length ? `${made.length}개는 넣었고 ${left.length}개는 못 넣었어요 — [넣기] 를 한 번 더 눌러 주세요` : errorText(failure, '할 일을 넣지 못했어요 — 잠시 뒤 다시 눌러 주세요'))
       return
     }
     const all = [...cmd.saved, ...made]
-    setCmd({ ...cmd, items, saved: all, busy: false })
+    setCmd({ ...cmd, items, saved: all, ids, busy: false })
     showToast(`할 일 ${all.length}개를 넣었어요 · ${todoCommandSummary(items, today)}${remindNote(items, today)}`)
     speakResult(`할 일 ${all.length}개를 넣었어요. ${items.map((i) => i.content).slice(0, 3).join(', ')}`)
     // D-769 '방금 거 취소해 줘' — 넣은 할 일을 지우고 판을 닫는다
@@ -107,9 +119,21 @@ export function useTodoCommand(onRecorded?: () => void) {
   }
 
   const undo = async () => {
-    if (!cmd || cmd.busy || cmd.saved.length === 0) return
+    if (!cmd || cmd.busy || (cmd.saved.length === 0 && Object.keys(cmd.moved).length === 0)) return
     setCmd({ ...cmd, busy: true })
     const kept: JournalEntry[] = []
+    // D-1015 다음 약속으로 옮긴 줄 — 업체의 약속을 그 전으로(그 뒤에 고친 칸은 그대로)
+    const moved = { ...cmd.moved }
+    for (const [key, m] of Object.entries(moved)) {
+      try {
+        await editClient(auth?.currentWorkspaceId ?? null, m.after.id, (latest) => undoAppt(latest, m.before, m.after))
+        delete moved[key]
+      } catch {
+        setCmd({ ...cmd, moved, busy: false })
+        showToast('되돌리지 못했어요 — 잠시 뒤 다시 눌러 주세요')
+        return
+      }
+    }
     for (const e of cmd.saved) {
       try {
         await deleteJournalEntry(e)
@@ -119,18 +143,109 @@ export function useTodoCommand(onRecorded?: () => void) {
     }
     onRecorded?.()
     if (kept.length) {
-      setCmd({ ...cmd, saved: kept, busy: false })
+      setCmd({ ...cmd, saved: kept, moved, busy: false })
       showToast('몇 개는 되돌리지 못했어요 — 할 일 목록에서 지워 주세요')
       return
     }
     forgetUndo()
     // 판이 돌아온다 — 고쳐서 다시 넣을 수 있게
-    setCmd({ ...cmd, saved: [], busy: false })
+    setCmd({ ...cmd, saved: [], ids: {}, moved, busy: false })
     showToast('되돌렸어요 — 고쳐서 다시 넣을 수 있어요')
   }
 
+  /**
+   * D-1015 넣은 미팅 할 일을 그 업체의 '다음 약속' 으로 — 업체 기록을 먼저 고치고(그 순간 저장된 판에) 할 일은 지운다(두 벌 남기지 않는다).
+   * 할 일을 못 지우면 그렇다고 알린다.
+   */
+  const toAppt = async (key: string) => {
+    // 대표가 팀장 화면을 볼 때는 팀장 업체의 약속을 고치지 않는다(약속 결과 창 · 말로 남긴 기록과 같게)
+    if (!cmd || cmd.busy || cmd.moved[key] || viewing) return
+    const said = cmd.items.find((x) => x.key === key)
+    const saved0 = cmd.saved.find((e) => e.id === cmd.ids[key])
+    if (!said?.clientId || !saved0) return
+    setCmd({ ...cmd, busy: true })
+    // 넣은 뒤 다른 곳에서 고쳤을 수 있다('4시로 바꿔 줘') — 지금 할 일의 글 · 날짜로 옮긴다
+    let entry = saved0
+    try {
+      const now = await readJournalEntry(auth?.currentWorkspaceId ?? null, saved0.id)
+      if (!now || now.completed) {
+        setCmd({ ...cmd, busy: false })
+        showToast(now ? '이미 끝낸 할 일이에요 — 다음 약속은 업체 화면에서 적어 주세요' : '그 사이 지운 할 일이에요 — 다음 약속은 업체 화면에서 적어 주세요')
+        return
+      }
+      entry = now
+    } catch (e) {
+      setCmd({ ...cmd, busy: false })
+      showToast(errorText(e, '다음 약속으로 옮기지 못했어요 — 할 일은 그대로 있어요'))
+      return
+    }
+    const it = { ...said, clientId: entry.clientId || said.clientId, content: entry.content, date: entry.dueDate || said.date }
+    const today = todayLocalDate()
+    let before: ClientOpsRecord | null = null
+    let after: ClientOpsRecord | null = null
+    try {
+      const saved = await editClient(auth?.currentWorkspaceId ?? null, it.clientId, (fresh) => {
+        const appt = apptOfTodo(it, fresh, today)
+        const next = appt ? withTodoAppt(fresh, appt, new Date().toISOString()) : null
+        before = next ? fresh : null
+        return next
+      })
+      after = before ? saved : null
+    } catch (e) {
+      setCmd({ ...cmd, busy: false })
+      showToast(errorText(e, '다음 약속으로 옮기지 못했어요 — 할 일은 그대로 있어요'))
+      return
+    }
+    if (!before || !after) {
+      setCmd({ ...cmd, busy: false })
+      showToast('그 사이 이 업체에 다른 다음 약속이 생겼어요 — 할 일은 그대로 두었어요')
+      return
+    }
+    const move = { before: before as ClientOpsRecord, after: after as ClientOpsRecord }
+    let left = cmd.saved
+    let note = ''
+    try {
+      await deleteJournalEntry(entry)
+      left = cmd.saved.filter((e) => e.id !== entry.id)
+    } catch {
+      note = ' · 할 일은 지우지 못했어요 — 할 일 목록에서 지워 주세요'
+    }
+    const stage = move.before.sales?.stage !== move.after.sales?.stage ? ` · '1차 미팅 예정' 으로 옮겼어요` : ''
+    onRecorded?.()
+    setCmd({ ...cmd, saved: left, moved: { ...cmd.moved, [key]: move }, busy: false })
+    showToast(`${move.after.companyName} — 다음 약속으로 적었어요${stage}${note}`)
+    // '방금 거 취소해 줘' — 이 옮기기 하나만: 업체의 약속을 그 전으로 · 지운 할 일을 다시 넣는다(같이 넣은 다른 할 일은 그대로)
+    const dropped = left.length < cmd.saved.length ? entry : null
+    rememberUndo(`다음 약속으로 옮기기 — ${move.after.companyName}`, async () => {
+      await editClient(auth?.currentWorkspaceId ?? null, move.after.id, (latest) => undoAppt(latest, move.before, move.after))
+      const back = dropped
+        ? await createJournalEntry(auth?.currentWorkspaceId ?? null, auth?.session?.user.id ?? null, {
+            entryType: dropped.entryType,
+            entryDate: dropped.entryDate,
+            content: dropped.content,
+            clientId: dropped.clientId,
+            serviceKey: dropped.serviceKey,
+            dueDate: dropped.dueDate,
+          })
+        : entry
+      onRecorded?.()
+      setCmd((c) => {
+        if (!c || !c.moved[key]) return c
+        const moved = { ...c.moved }
+        delete moved[key]
+        return { ...c, moved, ids: { ...c.ids, [key]: back.id }, saved: [...c.saved.filter((e) => e.id !== back.id), back] }
+      })
+    })
+  }
+
+  const movedAny = !!cmd && Object.keys(cmd.moved).length > 0
   return {
     cmd,
+    /** 아직 누르기를 기다리는 판인가(넣기 전) — 다음 약속으로 옮겨 넣은 할 일이 0 이 된 판은 아니다 */
+    waiting: !!cmd && !cmd.busy && cmd.saved.length === 0 && !movedAny && cmd.items.length > 0,
+    toAppt,
+    /** 이 줄에 [다음 약속으로] 를 보일까 — 한 줄로 들어간 할 일이고, 그 업체에 아직 잡아 둔 약속이 없을 때 */
+    canAppt: (it: CmdItem, record: ClientOpsRecord | undefined) => !viewing && !!cmd?.ids[it.key] && !!apptOfTodo(it, record, todayLocalDate()),
     start,
     save,
     undo,

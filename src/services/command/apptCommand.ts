@@ -10,6 +10,7 @@
 import { findClients, type NamedClient } from '../homeAsk/homeAsk'
 import { apptDue, apptPath, type ApptOpen } from '../apptDue'
 import { isCallAppt, isMeetingAppt } from '../apptKind'
+import { isFirstCall } from '../leftWords'
 import { askish, negated } from './spoken'
 import { pastDateOf } from './writeCommand'
 
@@ -31,6 +32,10 @@ const WENT = new RegExp(`(?:다녀왔|갔다\\s*왔|만났|만나고\\s*왔|뵙�
 const CANCELED = new RegExp(
   `(?:${NOUN})(?:\\s*(?:약속|일정|건))?\\s*(?:이|가|은|는|을|를|도)?\\s*(?:(?:갑자기|급하게|오늘|내일|당일에?|또|결국|그냥|다)\\s*)?(?:취소\\s*(?:됐|되었|됬|했|하셨|하재|하자|한대|된대|래|해|시켜)|안\\s*하기로\\s*했|펑크\\s*났|무산\\s*됐)`,
 )
+/** D-1014 '새봄푸드 연락드렸어' — 상담 신청의 첫 할 일('연락드리기')일 때만 */
+const CONTACTED = new RegExp(`연락(?:을|은|도)?\\s*${BRISK}(?:했|드렸|주고받았)${TAIL}`)
+const ELSEWHERE = /(?:세무사|회계사|노무사|법무사|변호사|변리사|관세사|은행|공단|기관|보증\s*재단|재단|보험사|진흥원|구청|시청|거래처|직원)[가-힣]{0,5}(?:한테|에게|에|께|이랑|랑|하고|과|와)\s*(?:\S+\s+)?(?:연락|통화|전화)/
+const NOT_CALLED = /문자|카톡|카카오|메일|부재\s*중|부재중|안\s*받|못\s*받|(?:대표|사장|담당|이사|과장|부장|실장)[가-힣]{0,3}(?:이|가|께서)\s*(?:먼저\s*)?연락|먼저\s*연락/
 /** 결과를 적겠다는 말('방문 결과 남겨 줘') — 창만 연다(무엇을 고를지는 사람이) */
 const RESULT = new RegExp(`(?:${NOUN})(?:\\s*약속)?\\s*결과(?:를|는)?\\s*(?:좀\\s*)?(?:남겨|남길|적어|적을|기록|입력)`)
 /** 만남에 딸린 일('미팅 자료 정리 · 방문 준비') — 약속 그 자체가 아니다 */
@@ -101,7 +106,10 @@ function outsidePast(lead: string, date: string, today: string): boolean {
 const nthOf = (t: string): string => /([1-9])\s*차/.exec(t)?.[1] ?? ''
 
 /** 말한 만남과 적어 둔 약속이 같은 갈래인가 — 통화는 통화끼리 · 방문 · 미팅 · 상담은 대면끼리 · 말한 낱말이 약속 글에 그대로 있으면 언제나 */
-export function apptFits(text: string, appt: string): boolean {
+export function apptFits(text: string, rawAppt: string): boolean {
+  // D-1014 상담 신청의 첫 할 일('상담 신청 — 연락드리기 · 첫 통화')은 통화했다 · 상담했다는 말로 닫힌다
+  if (isFirstCall(rawAppt)) return /통화|전화|상담|연락/.test(text)
+  const appt = rawAppt
   const [said, kept] = [nthOf(text), nthOf(appt)]
   if (said && kept && said !== kept) return false
   const nouns = text.match(new RegExp(NOUN, 'g')) ?? []
@@ -153,10 +161,23 @@ export function apptSaid(
   if (!moved && !cancel && !result && (ASKING.test(t) || askish(t))) return null
   // '방문했다가 못 만났어' — 다녀왔지만 만나지 못했다: 창만 연다(무엇으로 적을지는 사람이)
   const missed = !moved && !cancel && !result && notMet(t) && new RegExp(`(?:${NOUN})`).test(t)
-  const open: ApptOpen | null = moved ? 'moved' : cancel ? 'canceled' : result || missed ? '1' : !negated(t) && (DID.test(t) || WENT.test(t)) ? 'done' : null
+  let open: ApptOpen | null = moved ? 'moved' : cancel ? 'canceled' : result || missed ? '1' : !negated(t) && (DID.test(t) || WENT.test(t) || CONTACTED.test(t)) ? 'done' : null
   if (!open) return null
   const w = whose(t, clients, aliases, focusId, today)
-  if (!w || !has(w.c) || !apptFits(t, w.c.nextAction ?? '')) return null
+  if (!w || !has(w.c)) return null
+  const appt = w.c.nextAction ?? ''
+  // 업체가 아닌 곳과 한 이야기('세무사랑 통화했어 · 은행에 연락했어')는 이 약속이 아니다
+  if (open === 'done' && ELSEWHERE.test(t)) return null
+  const contacted = open === 'done' && CONTACTED.test(t) && !DID.test(t) && !WENT.test(t)
+  if (contacted) {
+    if (!isFirstCall(appt)) return null
+    // 문자만 남겼거나 그쪽에서 먼저 연락한 것 — 통화했다고 적지 않고 창만 연다(무엇으로 적을지는 사람이)
+    if (NOT_CALLED.test(t)) open = '1'
+  } else if (!apptFits(t, appt)) {
+    // 첫 통화 전인데 바로 만났다('○○ 방문했어') — 창만 연다
+    if (!isFirstCall(appt) || !w.named) return null
+    if (open === 'done') open = '1'
+  }
   const { c } = w
   const date = c.nextActionDueDate ?? ''
   if (!w.named && open !== 'moved' && !plainOnly(t)) return null

@@ -7,6 +7,7 @@
  *  - 공개 화면(/up/<20자리>)은 로그인 없이 — 공개 함수 셋 + 보관함 넣기만 부른다. 로그인해 둔 브라우저에서 열어도
  *    그 사람 자격으로 올리지 않게 세션 없는 연결을 쓴다(getAnonSupabaseClient).
  */
+import { customerWho, type WhoRecord } from './customerWho'
 import { getDataModeConfig } from '../data/dataMode'
 import { getAnonSupabaseClient, getSupabaseClient } from '../lib/supabase/client'
 
@@ -127,8 +128,8 @@ export function koDate(iso: string): string {
 }
 
 /** 카톡으로 보낼 문구 — 받을 서류 · 기한 · 주소. 대표 회사 이름(OS) 없이 */
-export function uploadRequestText(input: { contactName?: string; link: Pick<UploadLinkInfo, 'slug' | 'docs' | 'expiresAt'>; origin?: string }): string {
-  const who = input.contactName?.trim() ? `${input.contactName.trim()} 대표님` : '대표님'
+export function uploadRequestText(input: { who?: WhoRecord; link: Pick<UploadLinkInfo, 'slug' | 'docs' | 'expiresAt'>; origin?: string }): string {
+  const who = customerWho(input.who ?? {})
   const until = koDate(input.link.expiresAt)
   const docs = input.link.docs.map((d, i) => `${i + 1}. ${d.label}`)
   return [

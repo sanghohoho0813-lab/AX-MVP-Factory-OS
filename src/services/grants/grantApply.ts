@@ -22,6 +22,7 @@ import { withActivity } from '../clientOpsActivity'
 import type { GrantNotice } from './grantMatch'
 import { nowDate } from '../../lib/appClock'
 import { rejectedTwinOf } from './grantRetry'
+import { customerWho } from '../customerWho'
 
 /** 공고 글에 제출서류가 없을 때 — 정부 지원사업에 흔히 내는 것 */
 export const DEFAULT_APPLY_DOCS: readonly string[] = [
@@ -321,7 +322,7 @@ export const GRANT_DOC_WHERE: Readonly<Record<string, string>> = {
 /** 고객에게 보낼 서류 요청 카톡 문구 — 모자란 것만. 다 있으면 '다 받았다' 문구 */
 export function grantDocRequestMessage(record: ClientOpsRecord, app: FundingApplication, today: string): string {
   const r = applyReadiness(record, app, today)
-  const who = record.representativeName ? `${record.representativeName} 대표님` : `${record.companyName} 담당자님`
+  const who = customerWho(record, `${record.companyName} 담당자님`)
   const due = dueLine(app, today)
   const head = [`안녕하세요, ${who}.`, `'${app.programName}' 신청을 준비하고 있습니다.${due ? `\n마감: ${due}` : ''}`]
   if (r.needFromClient.length === 0) {
@@ -538,7 +539,7 @@ export function applyNews(record: Pick<ClientOpsRecord, 'representativeName' | '
     title = `'${name}' 결과 안내`
     body = '아쉽게도 이번에는 선정되지 않았습니다. 평가 의견을 확인해 보완하고, 맞는 다음 공고를 함께 준비하겠습니다.'
   }
-  const who = record.representativeName ? `${record.representativeName} 대표님` : `${record.companyName} 담당자님`
+  const who = customerWho(record, `${record.companyName} 담당자님`)
   return { title, body, kakao: `안녕하세요, ${who}.\n${title}.\n${body}` }
 }
 

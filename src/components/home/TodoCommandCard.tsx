@@ -5,6 +5,7 @@
  *   넣은 뒤: '할 일 n개를 넣었어요' · [일정에서 보기] · [되돌리기](넣은 것 지움 → 다시 고쳐 넣을 수 있게 판이 돌아옴)
  * 규칙으로 나눈 것이라 'AI' 라고 부르지 않는다.
  */
+import { Link } from 'react-router-dom'
 import { Check, X } from 'lucide-react'
 import { Button } from '../ui/Button'
 import { BotRow, MeBubble } from '../chat/bubbles'
@@ -32,6 +33,11 @@ export interface TodoCommandCardProps {
   onCancel: () => void
   onUndo: () => void
   onOpenCalendar: () => void
+  /** D-1015 넣은 미팅을 그 업체의 다음 약속으로 옮길 수 있는 줄인가 */
+  canAppt?: (it: CmdItem) => boolean
+  onAppt?: (key: string) => void
+  /** 다음 약속으로 옮긴 줄 */
+  moved?: Readonly<Record<string, unknown>>
 }
 
 const DAILY = 'daily'
@@ -48,8 +54,9 @@ const remindWord = (live: readonly CmdItem[]): string => {
 /** 글 맨 앞 시각('오후 3시 42분 …') */
 const TIMED = /^(?:(?:오전|오후|아침|저녁|낮|밤|새벽)\s)?\d{1,2}시/
 
-export function TodoCommandCard({ q, hideQ, items, today, savedCount, busy, clientName, onChange, onSave, onCancel, onUndo, onOpenCalendar }: TodoCommandCardProps) {
-  const saved = savedCount > 0
+export function TodoCommandCard({ q, hideQ, items, today, savedCount, busy, clientName, onChange, onSave, onCancel, onUndo, onOpenCalendar, canAppt, onAppt, moved = {} }: TodoCommandCardProps) {
+  const movedCount = Object.keys(moved).length
+  const saved = savedCount > 0 || movedCount > 0
   const live = items.filter((it) => it.content.trim())
   const summary = todoCommandSummary(live, today)
   const patch = (key: string, p: Partial<CmdItem>) => onChange(items.map((it) => (it.key === key ? { ...it, ...p } : it)))
@@ -65,7 +72,7 @@ export function TodoCommandCard({ q, hideQ, items, today, savedCount, busy, clie
           {/* 한 줄로 흐르게(좁은 폭에서 제목 · 요약이 따로 두 줄로 갈라지지 않게) */}
           <p className="t-body font-semibold break-keep text-slate-900" data-testid="home-ask-cmd-head">
             {saved ? <Check aria-hidden="true" className="mr-1 inline size-4 align-[-0.15em] text-success-700" /> : null}
-            {saved ? `할 일 ${savedCount}개를 넣었어요` : `할 일 ${live.length}개로 넣을게요`}
+            {saved ? (savedCount === 0 ? '다음 약속으로 적었어요' : `할 일 ${savedCount}개를 넣었어요`) : `할 일 ${live.length}개로 넣을게요`}
             {summary ? <span className="t-sub ml-1.5 font-normal whitespace-nowrap text-slate-500">· {summary}</span> : null}
             {!saved && live.length > 1 && lines > live.length ? <span className="t-sub ml-1.5 font-normal whitespace-nowrap text-slate-500" data-testid="home-ask-cmd-lines">· 날짜마다 {lines}줄</span> : null}
             {/* D-918 알려 달라고 한 줄(시각이 있는 오늘 줄) — 그 시각에 이 기기로 */}
@@ -97,6 +104,16 @@ export function TodoCommandCard({ q, hideQ, items, today, savedCount, busy, clie
                       <p className="t-meta px-1.5 break-keep text-slate-500" data-testid="home-ask-cmd-namefix">
                         &lsquo;{it.nameFix}&rsquo; → {clientName(it.clientId)} 로 읽었어요
                       </p>
+                    ) : null}
+                    {/* D-1015 만나는 약속이면 업체의 다음 약속으로 — 전날 안내 · 미팅 준비 · 결과 남기기가 따라온다 */}
+                    {saved && moved[it.key] ? (
+                      <Link to={`/ops/clients/${it.clientId}`} className="tap t-sub flex min-h-10 items-center px-1.5 font-semibold text-brand-700 hover:underline sm:min-h-8" data-testid="home-ask-cmd-moved">
+                        업체의 다음 약속으로 적었어요 · 업체 화면 ›
+                      </Link>
+                    ) : saved && canAppt?.(it) ? (
+                      <button type="button" disabled={busy} onClick={() => onAppt?.(it.key)} className="tap t-sub flex min-h-10 items-center px-1.5 text-left font-semibold break-keep text-brand-700 hover:underline disabled:opacity-60 sm:min-h-8" data-testid="home-ask-cmd-appt">
+                        업체의 다음 약속으로 적기 — 전날 안내 · 결과 남기기까지 이어져요
+                      </button>
                     ) : null}
                   </div>
                   <div className="flex min-w-0 items-center gap-2 sm:contents">

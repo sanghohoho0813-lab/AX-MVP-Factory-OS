@@ -13,12 +13,15 @@ import { MicButton, MicCancel } from '../chat/MicButton'
 import { DictationBar } from '../chat/DictationBar'
 import { useMicInput } from '../../lib/useMicInput'
 import { NextStepFields } from './NextStepEditor'
-import { APPT_OUTCOMES, APPT_OUTCOME_LABEL, apptHeard, apptMd, apptName, apptStageOf, heardWords, type ApptInput, type ApptOutcome, type ApptRef } from '../../services/apptResult'
-import { newPromisedDocs } from '../../services/promisedDocs'
-import { friendlyDate, joinNextTime, relativeDay, splitNextTime, suggestsFirstMeeting } from '../../services/clientOpsNextAction'
+import { APPT_OUTCOMES, APPT_OUTCOME_LABEL, apptHeard, apptMd, apptName, apptStageOf, heardWords, replaceWords, type ApptInput, type ApptOutcome, type ApptRef } from '../../services/apptResult'
+import { datedPromises, newPromisedDocs } from '../../services/promisedDocs'
+import { friendlyDate, joinNextTime, relativeDay, splitNextTime } from '../../services/clientOpsNextAction'
+import { suggestsFirstMeeting } from '../../services/apptKind'
 import { withSalesStage } from '../../services/salesPipeline'
 import { particle } from '../../lib/josa'
 import type { ClientOpsRecord } from '../../types/clientOps'
+import { isFirstCall } from '../../services/leftWords'
+import { LeftWordsLine } from '../sales/LeftWordsLine'
 
 const SAVE_LABEL: Record<ApptOutcome, string> = { done: '기록하기', moved: '날짜 옮기기', canceled: '취소로 적기' }
 const chip = (on: boolean) => `tap t-sub min-h-10 rounded-full border px-3 font-semibold ${on ? 'border-brand-600 text-brand-700' : 'border-slate-300 text-slate-600 hover:border-slate-400'}`
@@ -70,7 +73,7 @@ export function ApptResultSheet({
   const [otherDay, setOtherDay] = useState(false)
   const [heardOn, setHeardOn] = useState(true)
   /** 받을 서류 — 사람이 켜고 끈 것(null = 확실히 읽은 말이면 켠 채) */
-  const [docsSet, setDocsOn] = useState<boolean | null>(null)
+  const [docsSet, setDocsSet] = useState<{ of: string; on: boolean } | null>(null)
   // 영업 단계 — 차수를 아는 미팅이면 켜 두고, 모르면(그냥 '방문') 꺼 둔다. 창이 열린 동안 고정
   const [stage] = useState(() => apptStageOf(record, seen.text))
   const [move, setMove] = useState(() => stage?.sure ?? false)
@@ -97,10 +100,24 @@ export function ApptResultSheet({
   }
   const heard = useMemo(() => (outcome === 'done' ? apptHeard(said, record, today) : { answers: [], numbers: [], next: null }), [outcome, said, record, today])
   const words = heardWords(heard)
+  /** 서류에서 읽은 값 · 확인한 값과 다른 숫자(직원 수 12명 → 32명) — 사람이 켤 때만 바꾼다 */
+  const replaces = replaceWords(heard)
+  const [replaceSet, setReplaceSet] = useState('')
+  const replaceOn = replaces.length > 0 && replaceSet === replaces.join('|')
+  const setReplaceOn = (on: boolean) => setReplaceSet(on ? replaces.join('|') : '')
   /** 보내 주시기로 한 서류 — '요청한 서류' 에 같이 적어 두면 3일째 다시 부탁할 때 · 받았는지 볼 때 빠지지 않는다 */
-  const docs = useMemo(() => (outcome === 'done' ? newPromisedDocs(said, record, doneOn && doneOn <= today ? doneOn : today) : []), [outcome, said, record, today, doneOn])
+  const readDocs = (memo: string) => {
+    const met = doneOn && doneOn <= today ? doneOn : today
+    return [...newPromisedDocs(memo, record, met), ...datedPromises(memo, record, met)]
+  }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const docs = useMemo(() => (outcome === 'done' ? readDocs(said) : []), [outcome, said, record, today, doneOn])
   const docsSure = docs.every((d) => d.sure)
-  const docsOn = docsSet ?? docsSure
+  // 켜고 끈 것은 그때 보인 서류에만 — 말이 이어져 다른 서류가 읽히면 처음 값으로
+  const docsOf = docs.map((d) => d.name + d.due).join('|')
+  const docsPick = docsSet?.of === docsOf ? docsSet.on : null
+  const docsOn = docsPick ?? docsSure
+  const setDocsOn = (on: boolean) => setDocsSet({ of: docsOf, on })
   const read = heard.next ? { on: true, ...(({ base, time }) => ({ text: base, time }))(splitNextTime(heard.next.text)), date: heard.next.date } : null
   const next = nextSet ?? read ?? { on: false, text: '', time: '', date: '' }
   const patchNext = (p: Partial<typeof next>) => setNextSet({ ...next, ...p })
@@ -127,7 +144,8 @@ export function ApptResultSheet({
         doneOn,
         next: outcome === 'moved' ? { text: movedText, date: moved.date } : nextFilled ? { text: joinNextTime(next.text.trim() || name, next.time), date: next.date } : last,
         heard: heardOn,
-        docs: docsSet ?? newPromisedDocs(text, record, doneOn && doneOn <= today ? doneOn : today).every((d) => d.sure),
+        replace: replaceOn,
+        docs: docsPick ?? readDocs(text).every((d) => d.sure),
         move: !!stage?.canMove && move,
         toM1: firstMeeting && toM1,
       })
@@ -200,6 +218,7 @@ export function ApptResultSheet({
             </span>
           )}
         </p>
+        {isFirstCall(seen.text) && <LeftWordsLine record={record} max={90} />}
         <div ref={group} role="radiogroup" aria-label="약속 결과" onKeyDown={onArrow} className="grid grid-cols-3 gap-1 rounded-(--radius-control) bg-slate-100 p-1">
           {APPT_OUTCOMES.map((o, i) => (
             <button
@@ -281,7 +300,7 @@ export function ApptResultSheet({
             <textarea
               id="appt-memo"
               value={outcome === 'done' ? said : why}
-              readOnly={outcome === 'done' && mic.listening}
+              readOnly={busy || (outcome === 'done' && mic.listening)}
               onChange={(e) => (outcome === 'done' ? setMemo : setWhy)(e.target.value)}
               rows={outcome === 'done' ? 3 : 1}
               maxLength={4000}
@@ -299,6 +318,7 @@ export function ApptResultSheet({
         )}
 
         {outcome === 'done' && words.length > 0 && check(heardOn, setHeardOn, 'appt-heard', <>업체 정보에도 적기 — <strong className="font-semibold">{words.slice(0, 4).join(' · ')}</strong>{words.length > 4 ? ` 외 ${words.length - 4}` : ''}</>)}
+        {outcome === 'done' && replaces.length > 0 && check(replaceOn, setReplaceOn, 'appt-replace', <>서류에서 확인한 값 바꾸기 — <strong className="font-semibold">{replaces.join(' · ')}</strong> · 맞으면 켜 주세요</>)}
         {outcome === 'done' && docs.length > 0 && check(docsOn, setDocsOn, 'appt-docs', <>받을 서류로 적기 — <strong className="font-semibold">{docs.slice(0, 3).map((d) => `${d.name}${d.due ? `(${apptMd(d.due)}까지)` : ''}`).join(' · ')}</strong>{docs.length > 3 ? ` 외 ${docs.length - 3}` : ''}{docsSure ? '' : ' · 맞으면 켜 주세요'}</>)}
         {outcome === 'done' && stage?.canMove && check(move, setMove, 'appt-move', <>영업 단계를 <strong className="font-semibold">{stage.label}</strong>{particle(stage.label, '으로/로')} 옮기기</>)}
 

@@ -23,6 +23,8 @@ import { openRequests, requestProgress, resendText, withRequestClosed, withReque
 import { uploadHintLines } from './uploadHint'
 import { autoMetOn, feeStateOf, fundingFactsOf, isConditional } from './feeStatus'
 import { withActivity } from './clientOpsActivity'
+import { customerWho } from './customerWho'
+import { HELLO_NEXT_ACTION, leftWords, samePhoneClient, type LeftWords } from './leftWords'
 
 export type NoticeKind = 'hello' | 'meet' | 'docs' | 'got' | 'fee' | 'done' | 'reply'
 
@@ -57,6 +59,10 @@ export interface OutboundNotice {
   todoId?: string
   /** 작을수록 위 */
   rank: number
+  /** D-1014 신청하며 남긴 말 — 화면에만(문구에는 넣지 않는다) */
+  said?: LeftWords | null
+  /** D-1014 같은 번호의 다른 업체(이미 있는 고객이 또 신청했을 수 있다) — 화면에만 */
+  same?: { id: string; name: string } | null
   /** D-986 종류 이름을 따로 — 청구 안내('입금 안내' 종류 안의 한 갈래 · 고르는 말 · 표는 kind 그대로) */
   kindWord?: string
 }
@@ -70,14 +76,11 @@ export const MEET_NOTICE_WORDS = /미팅|상담|방문|제안|만남|브리핑|�
  */
 export const MEET_NOTICE_SKIP = /연락\s*드리기|연락하기|전화\s*(?:드리기|하기)|회신|답장|보내기|보내\s*드리기|준비|작성|쓰기|정리|독촉|잡기|상담\s*신청/
 
-/** 서류 요청을 보낸(다시 보낸) 뒤 며칠이 지나면 다시 부탁할까 */
-/**
- * D-658 상담 신청 링크로 들어온 잠재고객의 다음 할 일(서버 0027 이 적는 글 그대로 — services/intakeLink INTAKE_NEXT_ACTION 과 같은 글).
- * 여기 따로 적는 까닭: 이 파일은 서버 · 화면을 끌어오지 않는다(오늘 화면이 가볍게).
- */
-export const HELLO_NEXT_ACTION = '상담 신청 — 연락드리기'
+/** 상담 신청 링크로 들어온 잠재고객의 첫 할 일 — 글은 leftWords 한 곳(D-658 · D-1014) */
+export { HELLO_NEXT_ACTION }
 /** 신청한 지 이만큼 지나도록 연락 전이면 '첫 인사' 는 더 띄우지 않는다(할 일 목록에는 그대로 남는다) */
 export const HELLO_KEEP_DAYS = 14
+/** 서류 요청을 보낸(다시 보낸) 뒤 며칠이 지나면 다시 부탁할까 */
 export const DOCS_NUDGE_DAYS = 3
 /** D-666 서류를 받은 지 이만큼 지나면 '받았어요' 안내는 더 띄우지 않는다(늦은 인사는 어색하다) */
 export const GOT_KEEP_DAYS = 2
@@ -99,13 +102,8 @@ export function daysBetween(from: string, to: string): number {
   return Number.isFinite(a) && Number.isFinite(b) ? Math.round((b - a) / 86_400_000) : 0
 }
 
-/** '김대표 대표님' · '이과장님' · '대표님' */
-export function noticeWho(record: Pick<ClientOpsRecord, 'representativeName' | 'contactName'>): string {
-  const rep = (record.representativeName ?? '').trim()
-  if (rep) return `${rep} 대표님`
-  const contact = (record.contactName ?? '').trim()
-  return contact ? `${contact}님` : '대표님'
-}
+/** '홍길동 대표님' · '이과장님' · '대표님' — 부르는 말은 customerWho 한 곳(D-1014) */
+export const noticeWho = customerWho
 
 const won = (n: number): string => `${Math.round(n).toLocaleString('ko-KR')}원`
 
@@ -155,12 +153,16 @@ function helloNotice(record: ClientOpsRecord, today: string, sender: string): Ou
       '상담 신청해 주셔서 감사합니다. 남겨 주신 내용 잘 확인했습니다.',
       '통화 편하신 시간을 알려 주시면 그때 연락드리겠습니다. 감사합니다.',
     ].join('\n'),
+    said: leftWords(record),
     phone: record.contactPhone ?? '',
     mark: { type: 'notice', id },
     // 새 문의는 맨 위 — 오래 기다린 곳이 먼저
     rank: -1 - Math.min(waited, 99) / 100,
   }
 }
+
+/** 우리끼리 부르는 약속 이름('클로징 미팅 · 제안 방문')은 고객 글에 쓰지 않는다 — '미팅 · 방문' 으로 */
+const customerAppt = (what: string): string => what.replace(/(?:클로징|제안|계약|추가|영업|세일즈|설득)\s*(?=미팅|방문|상담|면담|회의)/g, '').trim() || what
 
 function meetNotice(record: ClientOpsRecord, today: string, sender: string): OutboundNotice | null {
   const date = record.nextActionDueDate
@@ -183,7 +185,7 @@ function meetNotice(record: ClientOpsRecord, today: string, sender: string): Out
     title: `${when} ${what}${time ? ` · ${time}` : ''}`,
     text: [
       greet(record, sender),
-      `${at} ${what} 일정 확인차 연락드립니다.`,
+      `${at} ${customerAppt(what)} 일정 확인차 연락드립니다.`,
       '혹시 시간이 바뀌셨으면 편하게 말씀해 주세요. 감사합니다.',
     ].join('\n'),
     phone: record.contactPhone ?? '',
@@ -497,7 +499,7 @@ export function outboundNotices(clients: readonly ClientOpsRecord[], today: stri
   for (const c of clients) {
     if (c.archivedAt) continue
     const hello = helloNotice(c, today, sender)
-    if (hello) out.push(hello)
+    if (hello) out.push({ ...hello, same: samePhoneClient(c, clients) })
     const meet = meetNotice(c, today, sender)
     if (meet) out.push(meet)
     const got = gotNotices(c, today, sender)

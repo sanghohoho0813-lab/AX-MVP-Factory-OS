@@ -1214,6 +1214,14 @@ export const FUNCTION_GUIDES: Readonly<Record<string, FunctionGuide>> = {
     next: '공고에 붙은 신청 양식 · 첨부 파일도 같이 읽게 넓혀요.',
     basicHidden: true,
   },
+  'fn-meeting-memo': {
+    label: '메모 정리하기',
+    menu: 'sales',
+    what: '미팅 기록 칸에 적은 메모에서 나온 주제 · 회사 숫자 · 보내 주시기로 한 서류 · 다음 약속을 읽어 보여 줘요.',
+    why: '같은 말을 업체 정보 · 서류함 · 일정에 따로따로 옮겨 적다 보면 하나씩 빠져서요.',
+    effect: '맞는 것만 켠 채 [기록 저장] 한 번이면 다음 약속 · 요청한 서류 · 회사 정보까지 같이 적혀요. 읽은 것은 저장 전에 고칠 수 있어요.',
+    next: '더 여러 가지로 적은 말도 읽게 넓혀요.',
+  },
   // D-626 기획 대화(대표만 — 업체의 AI 전략실 안) — 이어서 묻기 · 리서치 · 자체점검 · 기획서 판 · 개발 프롬프트
   'fn-meeting-record': {
     label: '녹음해서 적기',

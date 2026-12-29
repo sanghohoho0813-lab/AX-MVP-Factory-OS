@@ -8,6 +8,7 @@
  *  - 신분증은 뒷자리를 가리고 받는다(주민등록번호는 남기지 않는다).
  * 글만 만든다(저장 · 발송 없음 — 복사해서 보낸다). 규칙 계산 — 외부 호출 없음.
  */
+import { customerWho } from './customerWho'
 import type { ClientOpsRecord } from '../types/clientOps'
 import libraryJson from '../tools/policyFunding/knowledge/document-library.json'
 
@@ -83,8 +84,7 @@ export function policyApplyAsk(checks: readonly { label: string; status: string 
 /** 카톡 문구 — 받을 것이 없으면 '' */
 export function policyApplyMessage(record: Pick<ClientOpsRecord, 'contactName' | 'representativeName' | 'companyName'>, ask: PolicyApplyAsk, agency: string): string {
   if (!ask.items.length) return ''
-  const who = (record.representativeName || record.contactName || '').trim()
-  const name = who ? `${who} 대표님` : '대표님'
+  const name = customerWho(record)
   const company = record.companyName.trim()
   const body = ask.items.map((it, i) => [`${i + 1}. ${it.label}`, it.where ? `   - ${it.where}` : ''].filter(Boolean).join('\n')).join('\n')
   return [

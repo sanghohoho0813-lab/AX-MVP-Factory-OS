@@ -23,6 +23,7 @@ import { brand } from '../brand/brand.config'
 import { localDateOf, nowDate } from '../lib/appClock'
 import { koCompare } from '../lib/koCompare'
 import { RENEWAL_AFTER, RENEWAL_AHEAD, addDay, renewalState, renewalText } from './contractRenewal'
+import { customerWho } from './customerWho'
 
 export const CARE_QUIET_DAYS = 30
 export const CARE_URGENT_DAYS = 60
@@ -228,7 +229,7 @@ export function careLeftText(record: ClientOpsRecord, item: CareItem, today: str
 
 /** 안부 카톡 문구 — 고객이 봐도 되는 것만(성과 보고서와 같은 규칙) */
 export function careMessage(record: ClientOpsRecord, item: CareItem, today: string, sender?: string, subsidy?: SubsidyBook): string {
-  const who = record.representativeName ? `${record.representativeName} 대표님` : `${record.companyName} 담당자님`
+  const who = customerWho(record, `${record.companyName} 담당자님`)
   // D-162: 보내는 사람 — 주지 않으면 대표(지금처럼). Pilot 화면은 자기 이름을 넘긴다
   const me = sender?.trim() || `${brand.brandNameKo} ${brand.ownerName} ${brand.ownerTitle}`
   const r = careReport(record, item, today, subsidy)

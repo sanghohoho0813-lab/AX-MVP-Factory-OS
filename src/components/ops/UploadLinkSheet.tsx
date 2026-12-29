@@ -237,6 +237,11 @@ function MakeView({
           </button>
         )}
       </fieldset>
+      {picked.size === 0 && (
+        <p className="t-sub break-keep text-slate-600" data-testid="upload-link-none">
+          고르지 않으면 무엇을 올릴지 문구에 안 들어가요
+        </p>
+      )}
       <div role="group" aria-label="열어 둘 기간" className="flex flex-wrap items-center gap-1.5">
         {UPLOAD_DAYS.map((d) => (
           <button
@@ -295,7 +300,7 @@ function ReadyView({
   const [busy, setBusy] = useState(false)
   const [copied, setCopied] = useState(false)
   const [sent, setSent] = useState<{ busy: boolean; done: string }>({ busy: false, done: '' })
-  const message = uploadRequestText({ contactName: record.contactName, link })
+  const message = uploadRequestText({ who: record, link })
   /** 받을 서류를 골라 둔 링크만 '요청한 서류' 로 잇는다(그 밖의 서류만 받는 링크는 셀 줄이 없다) */
   const canMark = Boolean(onSent && link.docs.length && !link.expired)
   /** D-665 이 문구로 이미 부탁해 둔 열린 요청 — 판을 다시 열어도(다음 날 · 다른 기기) 처음처럼 보이지 않게 */
@@ -304,6 +309,43 @@ function ReadyView({
     const req = sameOpenRequest(record, requestLinesOf(message).map((l) => l.label))
     return req ? requestProgress(record, req, today) : null
   }, [canMark, record, message, today])
+
+  /** D-1016 링크를 먼저 만들고 나중에 서류를 부탁했다 — 대표님 화면 · 문구에 그 서류가 없다 */
+  const lacking = useMemo(() => {
+    const has = new Set<string>(link.docs.map((d) => d.key))
+    const want = pendingDocKeys(record, today)
+    return allDocumentMetas(record).filter((m) => m.needsFile && want.has(m.key) && !has.has(m.key)).map((m) => ({ key: m.key, label: m.label }))
+  }, [record, link, today])
+  const addLacking = async () => {
+    if (busy) return
+    setBusy(true)
+    try {
+      // 화면을 연 뒤 다른 기기에서 고친 링크일 수 있다 — 지금 링크에 더한다
+      const now = await loadUploadLink(workspaceId, record.id)
+      const live = now.status === 'ready' && now.state.role === 'writer' ? now.state.link : null
+      if (now.status !== 'ready') throw new Error('지금 링크를 읽지 못했어요 — 잠시 뒤 다시 눌러 주세요')
+      const base = live && !live.expired ? live : { ...link, docs: live?.docs ?? link.docs }
+      const has = new Set<string>(base.docs.map((d) => d.key))
+      const room = UPLOAD_DOCS_MAX - base.docs.length
+      const add = lacking.filter((d) => !has.has(d.key)).slice(0, Math.max(0, room))
+      if (!add.length) {
+        if (live) onLink?.(live)
+        showToast(room <= 0 ? `링크 하나에 서류 ${UPLOAD_DOCS_MAX}가지까지예요 — [받을 서류 고치기] 에서 받은 것을 빼 주세요` : '이미 링크에 들어 있어요')
+        return
+      }
+      // 남은 기간이 더 길면 줄이지 않는다
+      const left = Math.ceil((Date.parse(base.expiresAt) - Date.now()) / 86_400_000)
+      const next = await saveUploadLink(workspaceId, record.id, [...base.docs, ...add], Math.max(14, left || 0), base.note ?? '')
+      if (next.role !== 'writer' || !next.link) throw new Error('링크에 넣지 못했어요 — 다시 눌러 주세요')
+      onLink?.(next.link)
+      setCopied(false)
+      showToast(next.link.slug === link.slug ? `링크에 서류 ${add.length}가지를 넣었어요 — 주소는 그대로예요` : `링크를 새로 만들어 서류 ${add.length}가지를 넣었어요 — 주소가 바뀌었으니 새 문구로 보내 주세요`)
+    } catch (cause) {
+      showToast(uploadErrorText(cause))
+    } finally {
+      setBusy(false)
+    }
+  }
 
   const copy = async (what: 'msg' | 'url') => {
     const ok = await copyText(what === 'msg' ? message : url)
@@ -352,6 +394,12 @@ function ReadyView({
           <Send aria-hidden="true" className="size-4" />
           받았다고 알리기 — 문구 보기
         </Button>
+      )}
+      {lacking.length > 0 && !link.expired && (
+        <button type="button" disabled={busy} onClick={() => void addLacking()} data-testid="upload-link-add" className="tap t-sub flex min-h-11 w-full items-center gap-2 rounded-(--radius-control) border border-slate-200 bg-white px-3 py-2 text-left hover:bg-slate-50">
+          <span className="min-w-0 flex-1 break-keep text-slate-700">부탁한 서류 {lacking.length}가지가 이 링크에 없어요 — {lacking.slice(0, 2).map((d) => d.label).join(' · ')}{lacking.length > 2 ? ' …' : ''}</span>
+          <span className="shrink-0 font-semibold text-brand-700">{busy ? '넣는 중…' : '링크에 넣기'}</span>
+        </button>
       )}
       <input readOnly value={url} onFocus={(e) => e.currentTarget.select()} className="t-sub h-11 w-full rounded-(--radius-control) border border-slate-300 bg-white px-3 text-slate-800" aria-label="서류 올리기 주소" data-testid="upload-link-url" />
       <div className="flex flex-wrap items-center gap-2">

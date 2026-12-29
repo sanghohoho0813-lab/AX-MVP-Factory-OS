@@ -105,7 +105,8 @@ import { analyzeCretopText } from '../../tools/cretop/mini/analysisCore.js'
 import { applyCretopToClient, tidyCompanyName, companyKey, cretopForMeeting, cretopResultInput, cretopTier, digestCretop, findClientForCretop, meetingPicks, normalizeEstablished, FLOW_ROUND } from '../salesCretop'
 import { SALES_PATH_INFO, buildJourney, journeyTools, requestedDocsStatus, withSalesPath } from '../salesJourney'
 import { withToolResult } from '../clientOpsService'
-import { NEXT_QUICK_DAYS, addDaysLocal, friendlyDate, nextSuggestions, relativeDay, suggestsFirstMeeting, withNextAction } from '../clientOpsNextAction'
+import { NEXT_QUICK_DAYS, addDaysLocal, friendlyDate, nextSuggestions, relativeDay, withNextAction } from '../clientOpsNextAction'
+import { suggestsFirstMeeting } from '../apptKind'
 import { buildClientSchedule } from '../clientOpsSchedule'
 import { agendaWhen, buildAgenda } from '../upcomingAgenda'
 import { withToolDeadlineDone } from '../toolResultGroups'
@@ -483,7 +484,7 @@ check('events: 요약 who 는 회사명 우선', eventSummary(ev({ payload: { co
   const text = JSON.stringify(r) + reportKakao(r)
   check('성과 보고서: 수수료 · 영업자 · 메모 · 계약 메모 · 도구 입력값 없음', !/성공보수|홍영업|500,000|까다로움|내부 메모|비밀 계약|secret/.test(text), text.slice(0, 300))
   const k = reportKakao(r)
-  check('카톡 요약: 대표님 · 기간 · 확보 자금 3,000만원 · 다음에 챙길 것', k.startsWith('안녕하세요, 최대표 대표님.') && k.includes('올해(1/1 ~ 10/6)') && k.includes('확보한 자금(입금): 3,000만원') && k.includes('10/30 스마트공장 결과 발표'), k)
+  check('카톡 요약: 대표님 · 기간 · 확보 자금 3,000만원 · 다음에 챙길 것', k.startsWith('안녕하세요, 최대표님.') && k.includes('올해(1/1 ~ 10/6)') && k.includes('확보한 자금(입금): 3,000만원') && k.includes('10/30 스마트공장 결과 발표'), k)
   const empty = buildClientReport(normalizeClientOps({ id: 'e', companyName: '빈상사' } as never), T, 'year')
   check('성과 보고서: 아무것도 없으면 0 · 확보 자금 없음', empty.headline.securedBasis === 'none' && empty.money.length === 0 && empty.done.length === 0)
 }
@@ -519,7 +520,7 @@ check('events: 요약 who 는 회사명 우선', eventSummary(ev({ payload: { co
   check('돌봄 목록: 급한 것 먼저 — 97일 조용 → 1주년 14일 → 47일 조용', JSON.stringify(list.map((i) => i.clientId)) === JSON.stringify(['p', 'y', 'q']), list.map((i) => i.clientId))
   const withFee = { ...ann, fees: [{ id: 'fee', kind: 'success', label: '성공보수', amount: 1_000_000, agentFee: 200_000, agentName: '홍영업', dueDate: '', receivedAt: null, note: '' }], notes_list: [{ id: 'n', text: '까다로운 대표', pinned: false, createdAt: '2026-01-01T00:00:00Z', updatedAt: '' }] }
   const msg = careMessage(withFee as never, y as never, T)
-  check('안부 문구(1주년): 대표님 · 1년 · 보고서 · 30분 — 수수료 · 영업자 · 메모 없음', msg.startsWith('안녕하세요, 박대표 대표님.') && msg.includes('함께한 지 1년') && msg.includes('30분') && !/성공보수|홍영업|까다로운|1,000,000|100만원/.test(msg), msg)
+  check('안부 문구(1주년): 대표님 · 1년 · 보고서 · 30분 — 수수료 · 영업자 · 메모 없음', msg.startsWith('안녕하세요, 박대표님.') && msg.includes('함께한 지 1년') && msg.includes('30분') && !/성공보수|홍영업|까다로운|1,000,000|100만원/.test(msg), msg)
   check('안부 문구(조용): 안부 여쭙니다', careMessage(quiet, q as never, T).includes('안부 여쭙니다'))
   check('다음에: 조용함은 2주 · 1주년은 그 날 + 7일을 넘기지 않음(1주년 4일 앞 → 10/17)', careSnoozeUntil(q as never, T) === '2026-10-20' && careSnoozeUntil(y as never, T) === '2026-10-20' && careSnoozeUntil({ ...(y as object), anniversary: { date: '2026-10-10', years: 1, daysLeft: 4 } } as never, T) === '2026-10-17')
 }

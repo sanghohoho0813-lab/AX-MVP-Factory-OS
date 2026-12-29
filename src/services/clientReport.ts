@@ -16,6 +16,7 @@ import { allDocumentMetas } from './clientOpsDocuments'
 import { daysLeftFrom, documentStatus, documentsWithExpiry } from './clientOpsAlerts'
 import { localDateOf } from '../lib/appClock'
 import { EMPTY_SUBSIDY, sameSubsidy, subsidyLines, subsidyNote, type SubsidyBook, type SubsidyShort } from './subsidyIncome'
+import { customerWho } from './customerWho'
 
 export type ReportPeriod = 'year' | 'last12' | 'contract'
 
@@ -221,7 +222,7 @@ const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`
 
 /** 카톡으로 보낼 짧은 요약 */
 export function reportKakao(r: ClientReport): string {
-  const who = r.representativeName ? `${r.representativeName} 대표님` : `${r.companyName} 담당자님`
+  const who = customerWho({ representativeName: r.representativeName }, `${r.companyName} 담당자님`)
   const lines = [`안녕하세요, ${who}.`, `${REPORT_PERIOD_LABEL[r.period]}(${md(r.from)} ~ ${md(r.to)}) 함께 만든 성과를 정리해 드립니다.`, '']
   if (r.headline.securedBasis !== 'none') lines.push(`· ${r.headline.securedBasis === 'executed' ? '확보한 자금(입금)' : '선정된 지원금'}: ${wonShort(r.headline.securedTotal)}`)
   if (r.headline.pendingTotal) lines.push(`· 선정된 지원금(입금 전): ${wonShort(r.headline.pendingTotal)}`)

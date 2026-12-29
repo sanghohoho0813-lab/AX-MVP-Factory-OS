@@ -24,8 +24,8 @@ const LEAD_LEVELS: Record<ScoreTierKey, LeadLevelInfo> = {
 
 const ORDER: ScoreTierKey[] = ['high', 'chase', 'nurture', 'long', 'low']
 
-export function LeadLevel({ tier, score, withHint = false }: { tier: ScoreTierKey; score: number; withHint?: boolean }) {
-  const lv = LEAD_LEVELS[tier]
+export function LeadLevel({ tier, score, withHint = false, booked = false }: { tier: ScoreTierKey; score: number; withHint?: boolean; /** D-1014 만날 약속이 잡혀 있다 — '가끔 소식을 전하세요' 대신 */ booked?: boolean }) {
+  const lv = booked ? { ...LEAD_LEVELS[tier], hint: '만날 약속이 있어요' } : LEAD_LEVELS[tier]
   return (
     <span
       data-testid="lead-score"

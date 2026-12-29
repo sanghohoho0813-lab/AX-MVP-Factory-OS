@@ -785,7 +785,7 @@ async function run() {
   const fnBadBasic = fnKeys.filter((k) => !FUNCTION_GUIDES[k].hiddenForPilot && !FUNCTION_GUIDES[k].onlyOwner && !FUNCTION_GUIDES[k].basicHidden).filter((k) => /모듈|판정|예상 금액|제도/.test(Object.values(menuGuide(k, { basic: true })).join(' ')))
   check(
     'K20 기능 안내(D-569) — 화면에 단 열쇠(fn-…)는 전부 글이 있음 · 네 칸 12자 이상 · 메뉴에 이어짐 · 고객 글에 모듈 · 판정 · 제도 0 · 팀장에게 없는 탭(고객 플랫폼 · 컨설팅 · AI 전략실)은 팀장 안내에서 빠짐 · 대표 글은 그대로',
-    fnMissing.length === 0 && fnThin.length === 0 && fnNoMenu.length === 0 && fnBadBasic.length === 0 && usedFn.size >= 50 && functionGuidesOf('sales').length === 5 &&
+    fnMissing.length === 0 && fnThin.length === 0 && fnNoMenu.length === 0 && fnBadBasic.length === 0 && usedFn.size >= 50 && functionGuidesOf('sales').length === 6 /* D-1016 메모 정리하기 */ &&
       !functionGuidesOf('client-ops', { pilot: true }).some((x) => ['fn-client-portal', 'fn-client-consulting', 'fn-client-ai'].includes(x.key)) &&
       !functionGuidesOf('client-ops', { pilot: true, basic: true }).some((x) => x.key === 'fn-client-funding') &&
       functionGuidesOf('client-ops').length === CLIENT_DETAIL_TABS.length + 27 /* D-654 녹음해서 적기 · D-667 지금 할 것 · D-680 이 업체 사례로 글 쓰기 · D-681 고객에게 보낼 보고서 · D-689 고객에게 추천 · D-713 이 업체로 AI 비서에게 묻기 · D-975 반응 남기기 */ && functionGuidesOf('client-ops', { pilot: true }).every((x) => !x.key.startsWith('fn-talk-')) && functionGuidesOf('decide').length === 2 && functionGuidesOf('calendar').length === 4 /* D-757 주간 · 월간 · 연간 */ && functionGuidesOf('today').length === 10 /* D-1007 약속 결과 남기기 · D-653 보낼 안내 · D-657 받은 서류 · D-681 고객 화면 챙길 것 · D-684 재계약했어요 · D-899 바로 하기 */ && functionGuidesOf('mk-threads').length === 7 /* D-680 내 고객 사례 넣기 · 고객 이름 가리기 */ && functionGuidesOf('mk-plan').length === 1 && functionGuidesOf('mk-shorts').length === 1 && functionGuidesOf('mk-week').length === 2 && functionGuidesOf('mk-make').length === 2 && functionGuidesOf('mk-top').length === 1 && functionGuidesOf('mk-basics').length === 4 && functionGuidesOf('settings', { pilot: true, basic: true }).some((x) => x.key === 'fn-export') && functionGuidesOf('settings', { pilot: true, basic: true }).some((x) => x.key === 'fn-textscale') && menuGuide('fn-client-smart').what.includes('제도') && !menuGuide('fn-client-smart', { basic: true }).what.includes('제도') && hasMenuGuide('fn-search'),
@@ -1465,7 +1465,7 @@ async function run() {
         'K55 D-656 요청 문구에 주소 — 끝에 한 번만(다시 불러도 그대로) · 끝인사가 있으면 그 앞에 · 링크가 없으면 글 그대로 · 주소 줄은 번호 줄이 아니라 요청 줄 수는 그대로',
         once.endsWith(`https://os.example/up/${slug}`) && withUploadLine(once, hinted, today, 'https://os.example') === once && withUploadLine(ask, rec, today) === ask &&
           withUploadLine(`${ask}\n\n준비되시는 대로 보내 주세요. 감사합니다.`, hinted, today, 'https://os.example').endsWith(`https://os.example/up/${slug}\n\n준비되시는 대로 보내 주세요. 감사합니다.`) &&
-          requestLinesOf(once).length === 2 && requestLinesOf(uploadRequestText({ contactName: '김한빛', link: { slug, docs: [{ key: 'a', label: '재무제표' }, { key: 'b', label: '주주명부' }], expiresAt: '2026-12-08T03:00:00Z' }, origin: 'https://os.example' })).map((l) => l.label).join(',') === '재무제표,주주명부',
+          requestLinesOf(once).length === 2 && requestLinesOf(uploadRequestText({ who: { contactName: '김한빛' }, link: { slug, docs: [{ key: 'a', label: '재무제표' }, { key: 'b', label: '주주명부' }], expiresAt: '2026-12-08T03:00:00Z' }, origin: 'https://os.example' })).map((l) => l.label).join(',') === '재무제표,주주명부',
         once,
       )
       const same = sameOpenRequest(rec, ['주주 구성 메모', ' 대표님 생년월일 '])
@@ -1611,7 +1611,7 @@ async function run() {
         (parseUploadState({ role: 'writer', link: { slug: '0a1b2c3d4e5f' }, files: [] }) as { link: unknown }).link === null,
       st,
     )
-    const msg = uploadRequestText({ contactName: '김한빛', link: { slug, docs: [{ key: 'bizReg', label: '사업자등록증' }, { key: 'fin', label: '재무제표' }], expiresAt: '2026-12-07T00:00:00Z' }, origin: 'https://os.example.com' })
+    const msg = uploadRequestText({ who: { contactName: '김한빛' }, link: { slug, docs: [{ key: 'bizReg', label: '사업자등록증' }, { key: 'fin', label: '재무제표' }], expiresAt: '2026-12-07T00:00:00Z' }, origin: 'https://os.example.com' })
     check(
       'K52 D-652 카톡 문구 — 대표님 이름 · 로그인 없음 · 사진도 됨 · 서류 번호 목록 · 주소 · 기한(한국 날짜) · OS 이름 0',
       msg.startsWith('안녕하세요, 김한빛 대표님.') && /로그인 · 앱 설치 없음/.test(msg) && /1\. 사업자등록증\n2\. 재무제표/.test(msg) && msg.includes(`https://os.example.com/up/${slug}`) && /12월 7일까지 열려 있어요/.test(msg) &&

@@ -9,7 +9,7 @@
  * 규칙으로 읽는다(AI 아님).
  */
 import type { ClientOpsRecord } from '../types/clientOps'
-import { awaitedNames, hasDocNamed, newDocRequest, withDocRequest } from './docRequests'
+import { awaitedNames, hasDocNamed, newDocRequest, requestsWaiting, withDocRequest, withRequestDue } from './docRequests'
 import { dateOfTalk } from './homeAsk/homeTalk'
 import { withActivity } from './clientOpsActivity'
 
@@ -172,6 +172,27 @@ export function newPromisedDocs(memo: string, record: ClientOpsRecord, met: stri
   const asked = awaitedNames(record, docs.map((d) => d.name))
   const held = (name: string) => !RENEW.test(memo) && hasDocNamed(record, name, met)
   return docs.filter((d) => !asked.includes(d.name) && !held(d.name))
+}
+
+/** D-1016 이미 부탁해 둔 서류 가운데 언제까지 주시겠다고 새로 말한 것 — 그 요청의 '주시기로 한 날' 을 고친다(안 고치면 약속한 날 전에 독촉한다) */
+export function datedPromises(memo: string, record: ClientOpsRecord, met: string): PromisedDoc[] {
+  const docs = readPromised(memo, met).filter((d) => d.due)
+  const asked = awaitedNames(record, docs.map((d) => d.name))
+  return docs.filter((d) => asked.includes(d.name) && requestsWaiting(record, [d.name]).some((r) => r.dueOn !== d.due || !!r.resentAt))
+}
+
+/** 부탁해 둔 요청에 새로 말한 날 — 한 요청의 여러 서류를 다른 날로 말했으면 늦은 날 */
+export function withDatedPromises(record: ClientOpsRecord, docs: readonly PromisedDoc[], at: string): ClientOpsRecord {
+  let next = record
+  const names: string[] = []
+  for (const r of requestsWaiting(record, docs.map((d) => d.name))) {
+    const mine = docs.filter((d) => awaitedNames({ ...record, docRequests: [r] }, [d.name]).length > 0)
+    const due = mine.map((d) => d.due).sort().at(-1)
+    if (!due) continue
+    next = withRequestDue(next, r.id, due)
+    names.push(...mine.map((d) => `${d.name}(${Number(d.due.slice(5, 7))}/${Number(d.due.slice(8))}까지)`))
+  }
+  return names.length ? withActivity(next, 'notice', `부탁한 서류 — 주시기로 한 날 ${[...new Set(names)].slice(0, 3).join(' · ')}`, null, at) : record
 }
 
 /** '요청한 서류' 에 — 만난 날 부탁한 것으로(다시 부탁 · 받으면 저절로 줄어듦은 있던 길 그대로). 말한 날이 다르면 줄을 나눈다 */

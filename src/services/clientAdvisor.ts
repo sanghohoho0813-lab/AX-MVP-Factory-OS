@@ -9,6 +9,7 @@
  *  - 직접 친 질문은 낱말로 가장 가까운 질문을 찾는다. 못 찾으면 비슷한 질문 셋과 'AI 연결 준비 중' 자리.
  *  - 나중에 실제 AI 를 붙이면 answerFor 의 자리에서 같은 모양(AdvisorAnswer)을 돌려주면 화면은 그대로 쓴다.
  */
+import { customerWho } from './customerWho'
 import type { ClientOpsRecord } from '../types/clientOps'
 import type { GrantNotice } from './grants/grantMatch'
 import { matchesFor } from './grants/grantMatch'
@@ -134,7 +135,7 @@ function empty(questionId: string | null, title: string): AdvisorAnswer {
 
 const q = (record: ClientOpsRecord) => `?client=${encodeURIComponent(record.id)}`
 const name = (r: ClientOpsRecord) => r.companyName || '이 회사'
-const ceo = (r: ClientOpsRecord) => (r.representativeName || r.contactName ? `${r.representativeName || r.contactName} 대표님` : '대표님')
+const ceo = (r: ClientOpsRecord) => customerWho(r)
 
 function factsOf(ctx: AdvisorContext): ClientFacts {
   const base = clientFacts(ctx.record, new Date(`${ctx.today}T00:00:00`))

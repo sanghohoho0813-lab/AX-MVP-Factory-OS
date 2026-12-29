@@ -17,6 +17,7 @@ import { useToast } from '../ui/toastContext'
 import { Button } from '../ui/Button'
 import { BottomSheet } from '../ui/primitives'
 import { CallButton } from './opsControls'
+import { SaidLine } from '../sales/LeftWordsLine'
 import { useSenderLine } from '../layout/useCurrentUser'
 import { AuthContext } from '../../auth/authContext'
 import { useViewingPilot } from '../../auth/osAccess'
@@ -196,6 +197,13 @@ function NoticeSheet({
                 {/* D-671 글 대신 전화로 — 첫 인사 · 약속 확인은 통화가 빠를 때가 많다(번호가 없으면 안 그림). 통화한 뒤에도 [보냈어요] 로 적는다 */}
                 <CallButton phone={n.phone} name={n.companyName} />
               </div>
+              {/* D-1014 무엇을 물었는지 보고 전화 · 인사한다 */}
+              <SaidLine said={n.said} max={90} />
+              {n.same && (
+                <Link to={`/ops/clients/${n.same.id}`} onClick={onClose} className="tap t-sub flex min-h-10 items-center self-start font-semibold break-keep text-brand-700 hover:underline" data-testid="notice-same">
+                  같은 번호의 업체가 이미 있어요 — {n.same.name} ›
+                </Link>
+              )}
               {peek === n.key && (
                 <p className="t-sub rounded-(--radius-control) border border-slate-200 bg-white px-3 py-2 break-keep whitespace-pre-wrap text-slate-800" data-testid="notice-text">
                   {n.text}

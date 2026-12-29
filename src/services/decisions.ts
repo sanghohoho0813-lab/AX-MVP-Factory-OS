@@ -48,6 +48,7 @@ import { koCompare } from '../lib/koCompare'
 // D-481 이름표 · 주말 피하기는 작은 파일에 — 오늘 화면이 판정 엔진을 받기 전에 그릴 수 있게(여기서 다시 내보낸다)
 import { DECISION_BULK_KINDS, DECISION_KIND_LABEL, weekdayOnOrAfter, type DecisionKind } from './decisionLabels'
 import { isRetryable, rejectReasonText, retryHits } from './grants/grantRetry'
+import { customerWho } from './customerWho'
 export { DECISION_BULK_KINDS, DECISION_KIND_LABEL, weekdayOnOrAfter }
 export type { DecisionKind }
 
@@ -133,7 +134,7 @@ const serviceName = (key: string): string | null => (SERVICES.find((m) => m.key 
 
 /** 받을 돈 — 입금 요청 문구(고객에게 보내는 말 · 안쪽 말 없음) */
 export function paymentReminderMessage(record: ClientOpsRecord, label: string, amount: number | null, dueDate: string): string {
-  const who = record.representativeName.trim() ? `${record.representativeName.trim()} 대표님` : `${record.companyName} 대표님`
+  const who = customerWho(record, `${record.companyName} 대표님`)
   const what = `${label || '용역 대금'}${amount ? ` ${won(amount)}` : ''}`
   return `${who}, 안녕하세요. ${what}의 입금 예정일(${Number(dueDate.slice(5, 7))}월 ${Number(dueDate.slice(8, 10))}일)이 지나 확인차 연락드립니다. 이미 보내셨다면 말씀 부탁드리고, 아직이시면 편하실 때 입금 부탁드립니다. 감사합니다.`
 }

@@ -17,9 +17,9 @@ import {
   friendlyDate,
   nextSuggestions,
   relativeDay,
-  suggestsFirstMeeting,
   withNextAction,
 } from '../../services/clientOpsNextAction'
+import { suggestsFirstMeeting } from '../../services/apptKind'
 import type { ClientOpsRecord } from '../../types/clientOps'
 
 const inputClass = 'mt-1 w-full rounded-(--radius-control) border border-slate-300 bg-white px-3 py-2.5 text-[1rem] text-slate-900 focus:border-brand-500 focus:outline-none'
