@@ -19,7 +19,7 @@ import { contractStageOf, type ClientOpsRecord } from '../types/clientOps'
 import { WAITING_TOO_LONG_DAYS, serviceCallName } from '../content/clientOpsCatalog'
 import { localDateOf } from '../lib/appClock'
 import { addDaysLocal, friendlyDate, splitNextTime } from './clientOpsNextAction'
-import { openRequests, requestProgress, resendText, withRequestClosed, withRequestResent } from './docRequests'
+import { openRequests, requestProgress, resendText, todoStillWaiting, withRequestClosed, withRequestResent } from './docRequests'
 import { uploadHintLines } from './uploadHint'
 import { autoMetOn, feeStateOf, fundingFactsOf, isConditional } from './feeStatus'
 import { withActivity } from './clientOpsActivity'
@@ -54,9 +54,13 @@ export interface OutboundNotice {
    * 보냈다는 기록을 어디에 — notices 열쇠 또는 서류 요청 id.
    * '받았어요' 는 같이: 남은 서류를 같은 글로 부탁했으면 그 요청의 '다시 부탁한 날' 도(resendReqId) · 다 받았으면 그 요청을 끝낸다(closeReqId · D-668).
    */
-  mark: { type: 'notice'; id: string; resendReqId?: string; closeReqId?: string } | { type: 'resend'; reqId: string }
+  mark:
+    | { type: 'notice'; id: string; resendReqId?: string; closeReqId?: string; /** D-1016 한 글로 같이 말한 다른 요청들 */ more?: { ids: string[]; resend: string[]; close: string[] } }
+    | { type: 'resend'; reqId: string }
   /** D-668 그 요청으로 만든 '받았는지 확인' 할 일 — 다 받았다고 알리면 화면이 같이 끝낸다(이 파일은 업무 일기를 건드리지 않는다) */
   todoId?: string
+  /** 같은 글로 끝난 다른 요청의 확인 할 일 */
+  moreTodoIds?: string[]
   /** 작을수록 위 */
   rank: number
   /** D-1014 신청하며 남긴 말 — 화면에만(문구에는 넣지 않는다) */
@@ -198,56 +202,79 @@ function meetNotice(record: ClientOpsRecord, today: string, sender: string): Out
  * D-666 부탁한 서류가 들어왔다 → '잘 받았습니다' 안내. 고객이 올리기 링크 · 카톡으로 보낸 뒤 받았는지 몰라 다시 묻지 않게.
  * 받은 날이 확실한 줄(파일이 올라온 날 · 사람이 [받았어요] 한 날)이 이틀 안에 있을 때만 — 열쇠는 '요청 · 받은 수' 라서
  * 하나 더 들어오면 한 번 더 뜨고, 같은 수에서는 한 번만. 남은 서류가 있으면 같은 글에 다시 부탁(+ 열린 올리기 주소)이 들어 있다.
+ * D-1016 한 업체에 한 통 — 요청이 여럿이면(날을 달리 말씀해 줄이 나뉜 것 포함) 받은 것 · 아직 기다리는 것을 한 글에.
+ *  다른 요청의 서류를 아직 기다리는데 '모두 잘 받았습니다' 가 나가지 않게 · 주시기로 한 날이 있는 것은 그 날과 함께(독촉하지 않는다).
  */
 function gotNotices(record: ClientOpsRecord, today: string, sender: string): OutboundNotice[] {
-  const out: OutboundNotice[] = []
-  for (const req of record.docRequests ?? []) {
+  const all = (record.docRequests ?? []).map((req) => ({ req, p: requestProgress(record, req, today) }))
+  const hits = all.flatMap(({ req, p }) => {
     // 다 받고 [요청 끝내기] 를 먼저 눌렀어도 이틀은 본다
-    if (req.closedAt && (!DAY.test(req.closedAt) || daysBetween(req.closedAt, today) > GOT_KEEP_DAYS)) continue
-    const p = requestProgress(record, req, today)
+    if (req.closedAt && (!DAY.test(req.closedAt) || daysBetween(req.closedAt, today) > GOT_KEEP_DAYS)) return []
     // 받은 날은 올린 시각의 날짜(세계시)라 한국 아침에 올린 것은 하루 앞 날짜로 적힌다 — 부탁한 날과 견주지 않고 '며칠 전' 으로만 본다
     // (부탁하기 전에 이미 있던 칸은 itemView 가 부탁한 시각 뒤에 올라온 파일만 받음으로 센다)
-    const fresh = p.items.filter((x) => {
+    const fresh = p.items.some((x) => {
       if (!x.got || !x.sure || !DAY.test(x.gotAt)) return false
       const ago = daysBetween(x.gotAt, today)
       return ago >= -1 && ago <= GOT_KEEP_DAYS
     })
-    if (!fresh.length) continue
     const id = `got:${req.id}:${p.got}`
-    if (record.notices?.[id]) continue
-    const gotLines = p.items.filter((x) => x.got).map((x, i) => `${i + 1}. ${x.item.label}`)
-    const left = p.pending.map((v, i) => [`${i + 1}. ${v.item.label}`, v.item.where ? `   - ${v.item.where}` : ''].filter(Boolean).join('\n'))
-    const text = left.length
-      ? [
-          greet(record, sender),
-          '보내 주신 서류 잘 받았습니다.',
-          '',
-          '받은 서류',
-          ...gotLines,
-          '',
-          '아직 남은 서류',
-          ...left,
-          ...uploadHintLines(record, today),
-          '',
-          '편하실 때 보내 주세요. 감사합니다.',
-        ]
-      : [greet(record, sender), '부탁드린 서류를 모두 잘 받았습니다.', '', '받은 서류', ...gotLines, '', '검토한 뒤 다시 연락드리겠습니다. 감사합니다.']
-    out.push({
-      key: `${record.id}|${id}`,
+    return fresh && !record.notices?.[id] ? [{ req, p, id }] : []
+  })
+  if (!hits.length) return []
+  const hitIds = new Set(hits.map((h) => h.req.id))
+  // 이 글이 말하지 않으면 '모두 받았다' 가 거짓이 되는 요청 — 아직 기다리는 것이 있는 다른 열린 요청
+  const others = all.filter(({ req, p }) => !req.closedAt && !hitIds.has(req.id) && p.pending.length > 0)
+  const once = new Set<string>()
+  const fresh = (label: string) => !once.has(label) && !!once.add(label)
+  const gotItems = hits.flatMap((h) => h.p.items.filter((x) => x.got)).filter((x) => fresh(x.item.label))
+  const waiting = [...hits, ...others].flatMap(({ p }) => p.pending.filter((v) => fresh(v.item.label)).map((v) => ({ v, due: p.due })))
+  const left = waiting.filter((w) => !w.due)
+  const promised = waiting.filter((w) => w.due)
+  const rows = (list: typeof waiting) =>
+    list.map(({ v, due }, i) => [`${i + 1}. ${v.item.label}${due ? ` (${Number(due.slice(5, 7))}월 ${Number(due.slice(8, 10))}일까지 주시기로 하신 것)` : ''}`, v.item.where && !due ? `   - ${v.item.where}` : ''].filter(Boolean).join('\n'))
+  const gotLines = gotItems.map((x, i) => `${i + 1}. ${x.item.label}`)
+  const text = waiting.length
+    ? [
+        greet(record, sender),
+        '보내 주신 서류 잘 받았습니다.',
+        '',
+        '받은 서류',
+        ...gotLines,
+        '',
+        ...(left.length ? ['아직 남은 서류', ...rows(left)] : []),
+        ...(promised.length ? [...(left.length ? [''] : []), left.length ? '말씀하신 날에 주실 서류' : '아직 남은 서류', ...rows(promised)] : []),
+        ...uploadHintLines(record, today),
+        '',
+        left.length ? '편하실 때 보내 주세요. 감사합니다.' : '말씀하신 날에 맞춰 보내 주시면 됩니다. 감사합니다.',
+      ]
+    : [greet(record, sender), '부탁드린 서류를 모두 잘 받았습니다.', '', '받은 서류', ...gotLines, '', '검토한 뒤 다시 연락드리겠습니다. 감사합니다.']
+  // 남은 것을 같은 글로 다시 부탁했으니 기다린 날도 오늘부터 다시 센다(사흘 뒤 독촉과 겹치지 않게 · 주시기로 한 날은 그대로 둔다) · 다 받은 요청은 여기서 끝(D-668)
+  const resend = [...hits, ...others].filter(({ req, p }) => !req.closedAt && p.pending.length > 0 && !p.due && (hitIds.has(req.id) || req.sentAt !== today)).map((h) => h.req.id)
+  const close = hits.filter(({ req, p }) => !req.closedAt && !p.pending.length).map((h) => h.req)
+  const todos = [...new Set(close.map((r) => (r.todoId && todoStillWaiting(record, r, today) ? '' : (r.todoId ?? ''))).filter(Boolean))]
+  const [first] = hits
+  const more = { ids: hits.slice(1).map((h) => h.id), resend: resend.filter((x) => x !== first.req.id), close: close.map((r) => r.id).filter((x) => x !== first.req.id) }
+  return [
+    {
+      key: `${record.id}|${first.id}`,
       kind: 'got',
       clientId: record.id,
       companyName: record.companyName || '(이름 없음)',
-      title: left.length ? `서류 ${p.got}가지 받음 · 남은 ${left.length}가지` : `부탁한 서류 ${p.total}가지 다 받음`,
+      title: waiting.length ? `서류 ${gotItems.length}가지 받음 · 남은 ${waiting.length}가지` : `부탁한 서류 ${gotItems.length}가지 다 받음`,
       text: text.join('\n'),
       phone: record.contactPhone ?? '',
-      // 남은 것을 같은 글로 다시 부탁했으니 기다린 날도 오늘부터 다시 센다(사흘 뒤 독촉과 겹치지 않게) · 다 받았으면 그 요청은 여기서 끝(D-668)
-      mark: { type: 'notice', id, ...(req.closedAt ? {} : left.length ? { resendReqId: req.id } : { closeReqId: req.id }) },
-      ...(!left.length && !req.closedAt && req.todoId ? { todoId: req.todoId } : {}),
+      mark: {
+        type: 'notice',
+        id: first.id,
+        ...(resend.includes(first.req.id) ? { resendReqId: first.req.id } : close.some((r) => r.id === first.req.id) ? { closeReqId: first.req.id } : {}),
+        ...(more.ids.length || more.resend.length || more.close.length ? { more } : {}),
+      },
+      ...(todos[0] ? { todoId: todos[0] } : {}),
+      ...(todos.length > 1 ? { moreTodoIds: todos.slice(1) } : {}),
       // 서류 독촉(3) 다음 · 오늘 받을 돈(4) 앞
       rank: 3.5,
-    })
-  }
-  return out
+    },
+  ]
 }
 
 function docsNotices(record: ClientOpsRecord, today: string, sender: string, skip: ReadonlySet<string>): OutboundNotice[] {
@@ -503,7 +530,8 @@ export function outboundNotices(clients: readonly ClientOpsRecord[], today: stri
     const meet = meetNotice(c, today, sender)
     if (meet) out.push(meet)
     const got = gotNotices(c, today, sender)
-    const gotReqs = new Set(got.map((g) => (g.mark.type === 'notice' ? g.mark.resendReqId ?? '' : '')).filter(Boolean))
+    // '받았어요' 글이 남은 서류를 같이 부탁했으면 그 요청의 독촉은 따로 띄우지 않는다
+    const gotReqs = new Set(got.flatMap((g) => (g.mark.type === 'notice' ? [g.mark.resendReqId ?? '', ...(g.mark.more?.resend ?? [])] : [])).filter(Boolean))
     const docs = docsNotices(c, today, sender, gotReqs)
     out.push(...got, ...docs, ...feeNotices(c, today, sender))
     const done = doneNotice(c, today, sender)
@@ -554,39 +582,44 @@ export function withNoticeSent(
     }
   }
   if (notice.mark.type === 'notice') {
-    const id = notice.mark.id
-    const prev = record.notices?.[id]
-    next = { ...record, notices: { ...pruneNotices(record.notices, today), [id]: today } }
-    const dropNotice = (r: ClientOpsRecord): ClientOpsRecord => {
-      const ns = { ...(r.notices ?? {}) }
-      if (prev) ns[id] = prev
-      else delete ns[id]
-      const { notices: _drop, ...rest } = r
-      void _drop
-      return Object.keys(ns).length ? { ...rest, notices: ns } : rest
-    }
-    revert = dropNotice
+    const { mark } = notice
+    const ids = [mark.id, ...(mark.more?.ids ?? [])]
+    const prev = new Map(ids.map((id) => [id, record.notices?.[id]]))
+    next = { ...record, notices: { ...pruneNotices(record.notices, today), ...Object.fromEntries(ids.map((id) => [id, today])) } }
+    const steps: ((r: ClientOpsRecord) => ClientOpsRecord)[] = [
+      (r) => {
+        const ns = { ...(r.notices ?? {}) }
+        for (const [id, was] of prev) {
+          if (was) ns[id] = was
+          else delete ns[id]
+        }
+        const { notices: _drop, ...rest } = r
+        void _drop
+        return Object.keys(ns).length ? { ...rest, notices: ns } : rest
+      },
+    ]
     // D-666 '받았어요' 글에 남은 서류를 같이 부탁했다 — 그 요청의 기다린 날도 오늘부터
-    if (notice.mark.resendReqId) {
-      const again = resend(next, notice.mark.resendReqId)
+    for (const reqId of [mark.resendReqId, ...(mark.more?.resend ?? [])]) {
+      if (!reqId) continue
+      const again = resend(next, reqId)
       next = again.next
-      revert = (r) => again.revert(dropNotice(r))
+      steps.push(again.revert)
     }
     // D-668 다 받았다고 알렸다 — 그 요청은 끝(서류함 [끝내기] 와 같은 기록). 되돌리면 다시 열린다
-    if (notice.mark.closeReqId) {
-      const reqId = notice.mark.closeReqId
+    for (const reqId of [mark.closeReqId, ...(mark.more?.close ?? [])]) {
+      if (!reqId) continue
       next = withRequestClosed(next, reqId, today)
-      revert = (r) =>
-        dropNotice({
-          ...r,
-          docRequests: (r.docRequests ?? []).map((q) => {
-            if (q.id !== reqId) return q
-            const { closedAt: _drop, ...rest } = q
-            void _drop
-            return rest
-          }),
-        })
+      steps.push((r) => ({
+        ...r,
+        docRequests: (r.docRequests ?? []).map((q) => {
+          if (q.id !== reqId) return q
+          const { closedAt: _drop, ...rest } = q
+          void _drop
+          return rest
+        }),
+      }))
     }
+    revert = (r) => steps.reduce((x, f) => f(x), r)
   } else {
     const again = resend(record, notice.mark.reqId)
     next = again.next

@@ -12,7 +12,7 @@
  *  - 되돌리면 이 저장이 바꾼 칸만 — 그 사이 다른 데서 고친 칸은 그대로 둔다
  * 새 칸 · 새 표 0 · 규칙 계산(AI 아님) · 외부 발송 0. 말하지 않은 결과를 지어내지 않는다(반응 · 받을 자료를 단정하지 않는다).
  */
-import type { ClientOpsRecord, SalesStage } from '../types/clientOps'
+import type { ClientOpsRecord, DocRequest, SalesStage } from '../types/clientOps'
 import { SALES_STAGE_LABEL, contractStageOf } from '../types/clientOps'
 import type { JournalEntry, JournalEntryType } from '../types/bridge'
 import { apptName, isCallAppt, isMeetingAppt } from './apptKind'
@@ -22,7 +22,7 @@ import { friendlyDate, joinNextTime, splitNextTime, withNextAction } from './cli
 import { mergeClientEdits } from './clientMerge'
 import { editClient } from './clientOpsService'
 import { applyTalk, talkFound, type TalkFound } from './homeAsk/talkApply'
-import { talkNext } from './homeAsk/homeTalk'
+import { talkNext } from './homeAsk/talkAppt'
 import { datedPromises, newPromisedDocs, withDatedPromises, withPromisedDocs } from './promisedDocs'
 import { createJournalEntry, deleteJournalEntry, listJournalFor } from './journalService'
 import { analyzeTranscript, liveRoundOf, stageAfterMeeting, withMeetingNote } from './salesMeeting'
@@ -203,6 +203,30 @@ export function withApptResult(record: ClientOpsRecord, input: ApptInput, ctx: {
 }
 
 /**
+ * 이 저장이 날을 달리해 나눈 요청('정관은 2월 말에')을 다시 한 줄로 — 그 사이 [받았어요] 로 체크한 것은 체크한 채로.
+ * (서류 줄에는 id 가 없어 그냥 합치면 옮겨 간 서류가 사라지거나 두 줄이 됐다) 그 사이 처음 요청을 끝냈거나 지웠으면 나뉜 줄을 그대로 둔다.
+ */
+function rejoinSplit(merged: readonly DocRequest[], prev: readonly DocRequest[], saved: readonly DocRequest[], latest: readonly DocRequest[]): DocRequest[] {
+  let out = [...merged]
+  const had = new Set(prev.map((r) => r.id))
+  for (const p of prev) {
+    const kept = saved.find((r) => r.id === p.id)
+    if (!kept || kept.items.length === p.items.length) continue
+    const labels = new Set(p.items.map((it) => it.label))
+    const parts = saved.filter((r) => !had.has(r.id) && r.sentAtIso === p.sentAtIso && r.title === p.title && r.items.every((it) => labels.has(it.label))).map((r) => r.id)
+    const now = latest.find((r) => r.id === p.id)
+    if (!now || now.closedAt) {
+      // 처음 요청을 이미 끝냈다 — 옮겨 간 서류를 기다리는 줄이 사라지지 않게 그대로
+      out = [...out.filter((r) => !parts.includes(r.id)), ...latest.filter((r) => parts.includes(r.id))]
+      continue
+    }
+    const seen = [now, ...latest.filter((r) => parts.includes(r.id))].flatMap((r) => r.items)
+    out = out.filter((r) => !parts.includes(r.id)).map((r) => (r.id === p.id ? { ...r, items: p.items.map((it) => seen.find((x) => x.label === it.label) ?? it) } : r))
+  }
+  return out
+}
+
+/**
  * 이 저장이 바꾼 것만 되돌린다 — 저장 전(prev) · 이 저장이 만든 것(saved) · 지금(latest)을 업체 합치기와 같은 규칙으로 견준다.
  * 그 뒤에 다른 데서 고친 칸은 그대로 · 더한 줄(미팅 기록 · 활동 기록)은 그 줄만 뺀다 · 약속 글과 날짜는 한 짝(하나라도 고쳤으면 둘 다 그대로).
  */
@@ -210,6 +234,7 @@ export function undoAppt(latest: ClientOpsRecord, prev: ClientOpsRecord, saved: 
   // 처음 생긴 칸(요청한 서류 · 들은 답)은 '비어 있던 것' 으로 놓고 견준다 — 없던 칸이라고 두면 그 뒤 더한 줄과 섞여 되돌려지지 않는다
   const before = { ...prev, docRequests: prev.docRequests ?? [], decided: prev.decided ?? {} }
   const { merged } = mergeClientEdits(saved, before, latest)
+  merged.docRequests = rejoinSplit(merged.docRequests ?? [], prev.docRequests ?? [], saved.docRequests ?? [], latest.docRequests ?? [])
   const same = latest.nextAction === saved.nextAction && latest.nextActionDueDate === saved.nextActionDueDate
   return { ...merged, nextAction: same ? prev.nextAction : latest.nextAction, nextActionDueDate: same ? prev.nextActionDueDate : latest.nextActionDueDate }
 }

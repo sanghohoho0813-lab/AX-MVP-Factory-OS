@@ -8,7 +8,8 @@ import { askedCategories, askedTopics, topicsIn } from '../askedTopics'
 import { apptName, isCallAppt, suggestsFirstMeeting } from '../apptKind'
 import { apptFits, apptSaid } from '../command/apptCommand'
 import { apptOfTodo, apptTextOf, withTodoAppt } from '../homeAsk/todoAppt'
-import { talkNext, talkNumbers } from '../homeAsk/homeTalk'
+import { talkNumbers } from '../homeAsk/homeTalk'
+import { talkNext } from '../homeAsk/talkAppt'
 import { recordRequestSent } from '../docRequests'
 import { splitNextTime } from '../clientOpsNextAction'
 import { undoAppt } from '../apptResult'
@@ -198,7 +199,7 @@ const applied = (id: string, extra: Record<string, unknown> = {}): ClientOpsReco
   const nx = (t: string) => { const n = talkNext(t, T); return n ? `${n.date} ${n.text}` : null }
   check('R1 남의 약속 · 지난 일은 다음 약속이 아니다', ['지난 화요일에 방문했어', '화요일에 방문했고 직원 12명', '은행 방문은 수요일이래', '화요일에 보증재단 방문한대', '경쟁사 미팅이 내일 있대', '다음 주 화요일에 직원 면담한대', '12월 3일에 방문했어', '목요일 2시에 만났어'].every((t) => nx(t) === null), ['지난 화요일에 방문했어', '은행 방문은 수요일이래', '다음 주 화요일에 직원 면담한대'].map(nx))
   check('R1b 남의 약속이 섞여도 우리 약속은 읽는다', nx('화요일에 세무사 미팅 있대. 2차 미팅은 목요일 2시') === '2026-12-31 2차 미팅 · 2시' && nx('거래처 미팅이 화요일이라 목요일 3시에 2차 미팅') === '2026-12-31 2차 미팅 · 3시' && nx('목요일에 세무사님도 같이 뵙기로 했어') === '2026-12-31 미팅' && nx('어제 통화에서 목요일에 방문하기로 했어') === '2026-12-31 방문', [nx('거래처 미팅이 화요일이라 목요일 3시에 2차 미팅'), nx('목요일에 세무사님도 같이 뵙기로 했어')])
-  check("R1c '화요일은 어렵고 목요일 3시' 는 목요일 — 앞 마디의 만남 · 주를 잇는다", nx('다음 주 화요일은 어렵고 목요일 3시에 2차 미팅') === '2027-01-07 2차 미팅 · 3시' && nx('2차 미팅은 다음 주 화요일은 안 되고 목요일 3시로 하재') === '2027-01-07 2차 미팅 · 3시' && nx('화요일 2시에 2차 미팅하기로 했다가 목요일 3시로 바꿨어') === '2026-12-31 2차 미팅 · 3시' && nx('화요일이 안 되면 목요일에 방문하기로') === '2027-01-05 방문' && nx('대표님이 목요일에 병원 가셔서 금요일 2시에 만나기로') === '2027-01-01 미팅 · 2시', nx('2차 미팅은 다음 주 화요일은 안 되고 목요일 3시로 하재'))
+  check("R1c '화요일은 어렵고 목요일 3시' 는 목요일 — 앞 마디의 만남 · 주를 잇는다", nx('다음 주 화요일은 어렵고 목요일 3시에 2차 미팅') === '2027-01-07 2차 미팅 · 3시' && nx('2차 미팅은 다음 주 화요일은 안 되고 목요일 3시로 하재') === '2027-01-07 2차 미팅 · 3시' && nx('화요일 2시에 2차 미팅하기로 했다가 목요일 3시로 바꿨어') === '2026-12-31 2차 미팅 · 3시' && nx('화요일이 안 되면 목요일에 방문하기로') === null && nx('대표님이 목요일에 병원 가셔서 금요일 2시에 만나기로') === '2027-01-01 미팅 · 2시', nx('2차 미팅은 다음 주 화요일은 안 되고 목요일 3시로 하재'))
   check('R1d 차수를 말한 미팅이 뒤에 말한 통화보다 먼저 · 연락 준다는 말은 통화', nx('2차 미팅은 다음 주 수요일 10시. 그 전에 금요일에 통화하기로') === '2027-01-06 2차 미팅 · 10시' && nx('다음 주 화요일에 또 연락 준대') === '2027-01-05 통화')
 
   const nums = (t: string) => talkNumbers(t, 2026).map((n) => `${n.key}=${n.display}`).join()

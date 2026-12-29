@@ -300,10 +300,17 @@ export function todoRequestProgress(clients: readonly ClientOpsRecord[], today: 
     for (const r of c.docRequests ?? []) {
       if (!r.todoId || r.closedAt) continue
       const p = requestProgress(c, r, today)
-      out.set(r.todoId, { got: p.got, total: p.total, done: p.done })
+      // 날을 달리 말씀해 줄이 나뉜 요청은 같은 할 일을 같이 쓴다(D-1016) — 합쳐서 센다
+      const had = out.get(r.todoId)
+      out.set(r.todoId, { got: p.got + (had?.got ?? 0), total: p.total + (had?.total ?? 0), done: p.done && (had?.done ?? true) })
     }
   }
   return out
+}
+
+/** D-1016 같은 확인 할 일을 쓰는 다른 요청이 아직 서류를 기다리나 — 그러면 그 할 일은 아직 끝난 것이 아니다 */
+export function todoStillWaiting(record: Pick<ClientOpsRecord, 'docRequests' | 'customDocuments' | 'documents'>, req: DocRequest, today: string): boolean {
+  return openRequests(record).some((r) => r.id !== req.id && !!r.todoId && r.todoId === req.todoId && requestProgress(record, r, today).pending.length > 0)
 }
 
 /* ------------------------------------------------------------------ */

@@ -100,15 +100,15 @@ export function QuickCapture({
         const found = talkFound(text, rec, todayLocalDate())
         if (!hasTalk(found)) setTold(null)
         else if (autoTalk) {
-          // D-1016 명부 · 재무제표에서 읽은 값을 바꾸는 숫자(직원 수 12명 → 32명)는 바로 바꾸지 않고 카드로 한 번 더 묻는다
+          // D-1016 명부 · 재무제표에서 읽은 값을 바꾸는 숫자(직원 수 12명 → 32명) · 이미 적힌 약속을 바꾸는 약속은 바로 바꾸지 않고 카드로 한 번 더 묻는다
           const base = { clientId: rec.id, company: rec.companyName, found }
-          const sure = { ...found, numbers: found.numbers.filter((n) => !n.ask) }
-          const ask = { ...found, answers: [], next: null, numbers: found.numbers.filter((n) => n.ask) }
+          const sure = { ...found, next: found.next?.was ? null : found.next, numbers: found.numbers.filter((n) => !n.ask) }
+          const ask = { ...found, answers: [], next: found.next?.was ? found.next : null, numbers: found.numbers.filter((n) => n.ask) }
           setTold({ ...base, saved: false })
           setTalkBusy(true)
           const saved = hasTalk(sure) ? await onTalkRecord(rec.id, sure).catch(() => false) : true
           setTalkBusy(false)
-          setTold(saved && ask.numbers.length ? { ...base, found: ask, saved: false } : { ...base, saved })
+          setTold(saved && hasTalk(ask) ? { ...base, found: ask, saved: false } : { ...base, saved })
         } else setTold({ clientId: rec.id, company: rec.companyName, found, saved: false })
       } else setTold(null)
       clearContent()
@@ -220,7 +220,7 @@ export function QuickCapture({
         <div className="mt-3">
           <TalkCard
             company={told.company}
-            title={told.found.numbers.some((n) => n.ask) && !told.saved && told.found.answers.length === 0 && !told.found.next ? '지금 적힌 값과 달라요 — 바꿀까요?' : `이 메모에서 알게 된 ${told.company} 사정`}
+            title={!told.saved && told.found.answers.length === 0 && (told.found.numbers.length > 0 || !!told.found.next) && told.found.numbers.every((n) => n.ask) && (!told.found.next || !!told.found.next.was) ? '지금 적힌 것과 달라요 — 바꿀까요?' : `이 메모에서 알게 된 ${told.company} 사정`}
             answers={told.found.answers}
             numbers={told.found.numbers}
             next={told.found.next}

@@ -2,10 +2,16 @@
 import type { ClientOpsRecord } from '../../types/clientOps'
 import { normalizeClientOps } from '../clientOpsService'
 import { customerWho } from '../customerWho'
-import { newDocRequest, requestSummary, withDocRequest } from '../docRequests'
-import { talkNext, talkNumbers } from '../homeAsk/homeTalk'
+import { newDocRequest, requestSummary, todoRequestProgress, withDocRequest, withItemDone } from '../docRequests'
+import { talkNumbers } from '../homeAsk/homeTalk'
+import { talkNext } from '../homeAsk/talkAppt'
 import { readMeeting, withMeetingRecord } from '../meetingMemo'
 import { datedPromises, newPromisedDocs, withDatedPromises } from '../promisedDocs'
+import { undoAppt, withApptResult } from '../apptResult'
+import { applyTalk, talkFound } from '../homeAsk/talkApply'
+import { outboundNotices, withNoticeSent } from '../outbound'
+import { readFact } from '../customerFacts'
+import { APPT_CASES, NUMBER_CASES, WHO_CASES } from './talkCases'
 
 let pass = 0
 let fail = 0
@@ -80,7 +86,7 @@ next([
   ['내일 오후 3시에 전화 주신대', '27-01-14 통화 · 오후 3시'],
   ['금요일에 방문한다고 하셨어', '27-01-15 방문'],
   ['2차 미팅은 27일 그대로 하기로', '27-01-27 2차 미팅'],
-  ['한 달 뒤에 다시 뵙기로', '27-02-13 미팅'],
+  ['한 달 뒤에 다시 뵙기로', '27-02-13 미팅 날짜 잡기'],
 ])
 
 // ④ 안 되는 날 · 옮긴 날
@@ -91,7 +97,7 @@ next([
   ['2차 미팅은 화요일에서 목요일로 바꿨어', '27-01-14 2차 미팅'],
   ['화요일 2시에 만나자고 하셨는데 제가 안 돼서 수요일 2시로 바꿨어', '27-01-20 미팅 · 2시'],
   ['화요일 2시에 2차 미팅하기로 했다가 목요일 3시로 바꿨어', '27-01-14 2차 미팅 · 3시'],
-  ['화요일이 안 되면 목요일에 방문하기로', '27-01-19 방문'],
+  ['화요일이 안 되면 목요일에 방문하기로', '-'],
   ['화요일 3시는 어렵고 4시에 방문하기로', '27-01-19 방문 · 4시'],
   ['화요일 미팅은 취소하고 목요일 2시에 만나기로', '27-01-14 미팅 · 2시'],
   ['이번 주는 출장이라 다음 주 화요일 2시에 뵙기로', '27-01-19 미팅 · 2시'],
@@ -146,7 +152,7 @@ for (const [said, want] of [
   ['월 매출 3억 정도래', '-'],
   ['한 달 매출이 3억이래', '-'],
   ['매출채권이 8억이래', '-'],
-  ['작년 매출 35억 올해 목표 50억', '매출2026=35억원'],
+  ['작년 매출 35억 올해 목표 50억', '매출2026=35억원,올해 예상 매출2027=50억원'],
   ['올해 매출 목표 50억', '올해 예상 매출2027=50억원'],
   ['매출 20억이었는데 35억으로 늘었대', '매출=35억원'],
   ['작년 매출이 20억이었대', '매출2026=20억원'],
@@ -166,7 +172,7 @@ for (const [said, want] of [
   ['매출은 35억쯤 나오고 직원은 12명', '매출=35억원,직원 수=12명'],
   ['매출이 50억에서 35억으로 줄었대', '매출=35억원'],
   ['매출이 월 3억쯤', '-'],
-  ['총자산 40억 부채 15억', '부채=15억원,자산=40억원'],
+  ['총자산 40억 부채 15억', '자산=40억원,부채=15억원'],
 ] as [string, string][]) {
   const got = talkNumbers(said, 2027).map((n) => `${n.label}${n.asOf}=${n.display}`).join(',') || '-'
   ok(got === want, `숫자: ${said}`, `${got} (바른 값 ${want})`)
@@ -211,7 +217,7 @@ ok(shape(late('정관은 2월 말에 보내 주신대')) === '최근 재무제�
 ok(requestSummary(late('정관은 2월 말에 보내 주신대'), '2027-01-20')?.due === '', '늦는 서류 하나 때문에 나머지 독촉이 멈추지 않는다')
 ok(shape(late('재무제표랑 주주명부랑 정관 다음 주 금요일까지 보내 주신대')) === '최근 재무제표+주주명부+정관@01-22', '모두 같은 날 — 요청 하나 그대로', shape(late('재무제표랑 주주명부랑 정관 다음 주 금요일까지 보내 주신대')))
 ok(shape(late('재무제표는 금요일까지, 주주명부는 다음 주 금요일까지, 정관은 2월 말에 보내 주신대')) === '최근 재무제표@01-15 | 주주명부@01-22 | 정관@02-28', '날이 다르면 줄도 셋', shape(late('재무제표는 금요일까지, 주주명부는 다음 주 금요일까지, 정관은 2월 말에 보내 주신대')))
-ok(late('정관은 2월 말에 보내 주신대').docRequests?.filter((q) => q.todoId).length === 1, '확인 할 일은 처음 요청에만')
+ok(late('정관은 2월 말에 보내 주신대').docRequests?.every((q) => q.todoId === 't1') === true, '확인 할 일은 나뉜 줄이 같이 쓴다(마지막 서류까지 받아야 끝)')
 
 // ⑪ 만난 날 기준 — 서류와 약속이 같은 날로
 const memo = '재무제표는 다음 주 화요일까지 보내 주시기로. 다음 주 화요일 2시에 2차 미팅'
@@ -230,6 +236,65 @@ ok(keep('2차 미팅은 27일 그대로 하기로') === '2027-01-27 2차 미팅 
 ok(keep('2차 미팅은 28일 3시로 옮기기로') === '2027-01-28 2차 미팅 · 오후 3시', '옮기면 새 날로', keep('2차 미팅은 28일 3시로 옮기기로'))
 const saved = withMeetingRecord(kept, { round: 1, roundNo: 1, text: '2차 미팅 전에 1월 20일까지 재무제표 보내 주시기로', asks: [], heard: true, docs: true, next: null, move: false }, { today: T, at: `${T}T01:00:00Z`, nowMin: 600 }).next
 ok(saved.nextActionDueDate === '2027-01-27' && saved.docRequests?.[0]?.dueOn === '2027-01-20', '저장해도 약속은 1/27 · 서류는 1/20까지', `${saved.nextActionDueDate} · ${saved.docRequests?.[0]?.dueOn}`)
+
+// ⑬ 큰 표 — 독립 검토가 만든 문장 · 새로 지은 문장
+for (const [said, want] of APPT_CASES) {
+  const n = talkNext(said, T)
+  const got = n ? `${n.date.slice(5)} ${n.text}` : '-'
+  ok(got === want, `표 약속: ${said}`, `${got} (바른 값 ${want})`)
+}
+for (const [said, want] of NUMBER_CASES) {
+  const got = talkNumbers(said, 2027).map((k) => `${k.label}${k.asOf}=${k.display}`).join(',') || '-'
+  ok(got === want, `표 숫자: ${said}`, `${got} (바른 값 ${want})`)
+}
+for (const [rep, contact, title, want] of WHO_CASES) {
+  const got = customerWho({ representativeName: rep, contactName: contact, contactTitle: title })
+  ok(got === want, `표 부르는 말: ${rep || contact} ${title}`, `${got} (바른 값 ${want})`)
+}
+
+// ⑭ 옛 해의 숫자가 새 해를 덮지 않는다 · 적힌 앞날 약속을 바꾸는 약속은 was 를 달고 온다(저절로 적는 자리는 묻는다)
+const with28 = applyTalk(base, talkFound('작년 매출 28억', base, T), AT)
+const with20 = applyTalk(with28, talkFound('재작년 매출 20억', with28, T), AT)
+ok(readFact(with20, 'revenue')?.value === '2800000000', '재작년 20억이 작년 28억을 덮지 않는다', String(readFact(with20, 'revenue')?.value))
+const heardNext = talkFound('다음 주 화요일 2시에 방문하기로', kept, T).next
+ok(!!heardNext?.was?.includes('2차 미팅') && heardNext.date === '2027-01-19', '적힌 앞날 약속이 있으면 was', JSON.stringify(heardNext))
+ok(!talkFound('다음 주 화요일 2시에 방문하기로', { ...kept, nextActionDueDate: '2027-01-08' }, T).next?.was, '지난 약속은 묻지 않고 바꾼다')
+
+// ⑮ 나뉜 요청 — 아직 기다리는 서류가 있으면 '모두 받았습니다' 라고 하지 않는다 · 확인 할 일은 마지막 서류까지
+const doneAt = '2027-01-15'
+const plan = withApptResult(
+  { ...asked, nextAction: '방문 · 오후 2시', nextActionDueDate: T },
+  { outcome: 'done', memo: '정관은 2월 말에 보내 주신대', doneOn: T, next: null, heard: true, docs: true, move: false } as Parameters<typeof withApptResult>[1],
+  { today: T, at: `${T}T03:00:00.000Z` },
+).next
+const two = ['최근 재무제표', '주주명부'].reduce((r, l) => withItemDone(r, 'r1', l, doneAt), plan)
+const gotNote = outboundNotices([two], doneAt).filter((n) => n.kind === 'got')
+ok(gotNote.length === 1 && !/모두/.test(gotNote[0].text) && /1\. 정관 \(2월 28일까지 주시기로 하신 것\)/.test(gotNote[0].text) && /말씀하신 날에 맞춰/.test(gotNote[0].text), '받은 안내에 아직 기다리는 정관이 같이', gotNote[0]?.text)
+ok(gotNote[0]?.title === '서류 2가지 받음 · 남은 1가지' && gotNote[0]?.todoId === undefined, '확인 할 일은 아직 끝내지 않는다', gotNote[0]?.title)
+ok(JSON.stringify(todoRequestProgress([two], doneAt).get('t1')) === JSON.stringify({ got: 2, total: 3, done: false }), '할 일 줄의 서류 수는 나뉜 줄을 합쳐서', JSON.stringify(todoRequestProgress([two], doneAt).get('t1')))
+const sentTwo = withNoticeSent(two, gotNote[0], doneAt)
+ok(sentTwo.record.docRequests?.find((r) => r.id === 'r1')?.closedAt === doneAt && requestSummary(sentTwo.record, doneAt)?.total === 1, '보냈어요 — 다 받은 요청만 끝난다')
+const partId = plan.docRequests?.find((r) => r.id !== 'r1')?.id ?? ''
+const last = withItemDone(sentTwo.record, partId, '정관', '2027-02-26')
+const lastNote = outboundNotices([last], '2027-02-26').filter((n) => n.kind === 'got')
+ok(lastNote.length === 1 && /모두 잘 받았습니다/.test(lastNote[0].text) && lastNote[0].todoId === 't1', '마지막 서류까지 받으면 모두 받았다고 · 확인 할 일도 끝', lastNote[0]?.text)
+// 둘을 같은 날 받으면 한 통 · 되돌리면 둘 다 다시
+const both = withItemDone(two, partId, '정관', doneAt)
+const bothNote = outboundNotices([both], doneAt).filter((n) => n.kind === 'got')
+const bothSent = bothNote[0] ? withNoticeSent(both, bothNote[0], doneAt) : null
+ok(
+  bothNote.length === 1 && /모두 잘 받았습니다/.test(bothNote[0].text) && /3\. 정관/.test(bothNote[0].text) && bothNote[0].todoId === 't1' &&
+    !!bothSent && (bothSent.record.docRequests ?? []).every((r) => r.closedAt === doneAt) && outboundNotices([bothSent.record], doneAt).length === 0 &&
+    outboundNotices([bothSent.undo(bothSent.record)], doneAt).filter((n) => n.kind === 'got').length === 1,
+  '요청이 둘이어도 한 통 — 보내면 둘 다 끝 · 되돌리면 다시 뜬다',
+)
+
+// ⑯ 되돌리기 — 나뉜 요청이 다시 한 줄로(그 사이 받은 표시는 그대로)
+const before16 = { ...asked, nextAction: '방문 · 오후 2시', nextActionDueDate: T }
+const labels = (r: ClientOpsRecord) => (r.docRequests ?? []).map((q) => q.items.map((i) => `${i.label}${i.doneAt ? '✓' : ''}`).join('+')).join(' | ')
+ok(labels(undoAppt(plan, before16, plan)) === '최근 재무제표+주주명부+정관', '그대로 되돌리기', labels(undoAppt(plan, before16, plan)))
+const ticked = withItemDone(withItemDone(plan, 'r1', '최근 재무제표', T), partId, '정관', T)
+ok(labels(undoAppt(ticked, before16, plan)) === '최근 재무제표✓+주주명부+정관✓', '그 사이 받은 표시를 지키며 되돌리기', labels(undoAppt(ticked, before16, plan)))
 
 console.log(`${pass} passed, ${fail} failed`)
 if (fail > 0) process.exitCode = 1

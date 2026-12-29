@@ -167,7 +167,7 @@ const SalesJourneyCard = lazy(() => import('../components/sales/SalesJourneyCard
 import { factNoteFor, readFact, withFactValue, withProfileFieldEdit, withProfileFieldTyped } from '../services/customerFacts'
 import { TodoComposer } from '../components/journal/TodoBoard'
 import { createJournalEntry, listJournal, updateJournalEntry } from '../services/journalService'
-import { dueMd, pendingDocKeys, recordRequestSent, resendText, uploadDocsForRequest, withRequestResentLogged } from '../services/docRequests'
+import { dueMd, pendingDocKeys, recordRequestSent, resendText, todoStillWaiting, uploadDocsForRequest, withRequestResentLogged } from '../services/docRequests'
 import { hintFromLink, openHint, sameHint, withUploadHint, withUploadLine } from '../services/uploadHint'
 import { ClientNowPill, ClientNowSheets } from '../components/ops/ClientNowRow'
 import { gotNoticeCount, useClientNow, type NowKind } from '../components/ops/clientNow'
@@ -1891,7 +1891,8 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
             })
           }}
           onFinish={async (req) => {
-            if (!req.todoId) return
+            // 날을 달리 말씀해 나뉜 줄이 아직 기다리면 확인 할 일은 남긴다
+            if (!req.todoId || todoStillWaiting(record, req, todayLocalDate())) return
             // 이 요청으로 만든 '받았는지 확인' 할 일 — 아직 안 끝났으면 끝낸다(못 찾거나 실패해도 요청은 끝낸다)
             try {
               const todo = (await listJournal(workspaceId)).find((e) => e.id === req.todoId)

@@ -8,7 +8,8 @@
  * 줄 하나하나는 할 일 읽기와 같은 정리(todoLine — 날짜 · 시각 · 업체 · 종류)를 쓴다. 규칙으로 읽는다 — AI 가 아니다.
  */
 import { findClients, type NamedClient } from '../homeAsk/homeAsk'
-import { dateOfTalk, talkNext } from '../homeAsk/homeTalk'
+import { dateOfTalk } from '../homeAsk/homeTalk'
+import { talkNext } from '../homeAsk/talkAppt'
 import { todoLine, type TodoCommandItem } from '../homeAsk/todoCommand'
 
 export interface PasteNote {

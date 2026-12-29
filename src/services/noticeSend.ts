@@ -61,16 +61,17 @@ export async function markNoticeSent(n: OutboundNotice, o: SentMarkOptions): Pro
       return null
     }
   })()
-  const todoDone = n.todoId ? await setTodo(n.todoId, true) : false
+  const doneTodos: string[] = []
+  for (const id of [n.todoId, ...(n.moreTodoIds ?? [])]) if (id && (await setTodo(id, true))) doneTodos.push(id)
   return {
     saved,
-    closedRequest: n.mark.type === 'notice' && Boolean(n.mark.closeReqId),
-    todoDone,
+    closedRequest: n.mark.type === 'notice' && Boolean(n.mark.closeReqId || n.mark.more?.close.length),
+    todoDone: doneTodos.length > 0,
     undo: async () => {
       const now = await fresh()
       if (!now) throw new Error('missing')
       const back = await saveClient(undo(now))
-      if (todoDone && n.todoId) await setTodo(n.todoId, false)
+      for (const id of doneTodos) await setTodo(id, false)
       // D-747 보낸 글 기록도 뺀다
       const m = await logged
       if (m && o.logOwner) await m.removeSent(o.workspaceId, o.logOwner, sentId, sentAt).catch(() => undefined)

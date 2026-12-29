@@ -8,8 +8,9 @@
 import type { ClientOpsRecord } from '../../types/clientOps'
 import { scenarioAnswer, withScenarioAnswer } from '../scenarioAnswers'
 import { readFact, withFactValue } from '../customerFacts'
-import { withNextAction } from '../clientOpsNextAction'
-import { newFacts, newNumbers, talkAnswers, talkNext, talkNumbers, type TalkAnswer, type TalkNext, type TalkNumber } from './homeTalk'
+import { friendlyDate, withNextAction } from '../clientOpsNextAction'
+import { newFacts, newNumbers, talkAnswers, talkNumbers, type TalkAnswer, type TalkNumber } from './homeTalk'
+import { talkNext, type TalkNext } from './talkAppt'
 
 export interface TalkFound {
   answers: TalkAnswer[]
@@ -32,15 +33,20 @@ function replacing(n: TalkNumber, record: ClientOpsRecord): Pick<TalkNumber, 'wa
 }
 /** 이 업체에 아직 없는 숫자(같은 값은 빼고) — 지금 값을 바꾸는 것은 was 를 달아서 */
 export const freshNumbers = (nums: readonly TalkNumber[], record: ClientOpsRecord): TalkNumber[] =>
-  newNumbers(nums, (k) => readFact(record, k)?.value ?? '').map((n) => ({ ...n, ...replacing(n, record) }))
+  newNumbers(nums, (k) => readFact(record, k)?.value ?? '')
+    // '재작년 매출 20억' 이 적혀 있는 더 최근 해의 매출을 덮지 않게
+    .filter((n) => !(n.asOf && Number(/\d{4}/.exec(readFact(record, n.key)?.asOf ?? '')?.[0] ?? 0) > Number(n.asOf)))
+    .map((n) => ({ ...n, ...replacing(n, record) }))
 
 /** 이 업체에 아직 없는 것만 — 사실(가정은 빼고) · 다른 숫자 · 다른 다음 약속 */
 export function talkFound(text: string, record: ClientOpsRecord, today: string): TalkFound {
   const said = talkNext(text, today)
+  // 아직 남은 약속 · 할 일이 적혀 있으면 그 글을 같이 — 바꾸는 줄을 사람이 보고, 저절로 적는 자리는 한 번 묻는다
+  const left = record.nextAction && !(record.nextActionDueDate && record.nextActionDueDate < today) ? `${record.nextActionDueDate ? `${friendlyDate(record.nextActionDueDate)} ` : ''}${record.nextAction}` : ''
   return {
     answers: newFacts(talkAnswers(text), (k) => scenarioAnswer(record, k)),
     numbers: freshNumbers(talkNumbers(text, Number(today.slice(0, 4))), record),
-    next: said && !(record.nextActionDueDate === said.date && record.nextAction === said.text) ? said : null,
+    next: said && !(record.nextActionDueDate === said.date && record.nextAction === said.text) ? { ...said, ...(left ? { was: left } : {}) } : null,
   }
 }
 

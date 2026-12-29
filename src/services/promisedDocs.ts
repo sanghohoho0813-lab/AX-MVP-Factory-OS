@@ -211,8 +211,8 @@ export function withDatedPromises(record: ClientOpsRecord, docs: readonly Promis
     const moved = dues.filter((d) => d !== stay)
     if (moved.length) {
       const gone = new Set(moved.flatMap((d) => byDue.get(d) ?? []))
-      const { todoId: _todo, resentAt: _again, ...base } = r
-      void _todo
+      // '받았는지 확인' 할 일은 나뉜 줄이 같이 쓴다 — 마지막 서류까지 받아야 끝난다
+      const { resentAt: _again, ...base } = r
       void _again
       next = {
         ...next,

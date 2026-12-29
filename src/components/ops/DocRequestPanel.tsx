@@ -7,7 +7,7 @@
 import { useState } from 'react'
 import { Check, ChevronDown, ChevronUp, Circle, MailCheck, Send } from 'lucide-react'
 import type { ClientOpsRecord, DocRequest, DocumentKey } from '../../types/clientOps'
-import { closedRequests, DOC_REQUEST_SHOWN, openRequests, requestProgress, withItemDone, withRequestClosed } from '../../services/docRequests'
+import { closedRequests, DOC_REQUEST_SHOWN, openRequests, requestProgress, todoStillWaiting, withItemDone, withRequestClosed } from '../../services/docRequests'
 import { Button } from '../ui/Button'
 
 /** 보낸 뒤 이만큼 지나도 덜 왔으면 빨간 글자 — [보냈어요] 할 일 기한(3일)과 같게 */
@@ -159,7 +159,7 @@ function RequestRow({
         {p.done ? (
           <Button variant="primary" size="sm" disabled={busy} onClick={() => void finish()} data-testid="doc-req-finish">
             <Check aria-hidden="true" className="size-3.5" />
-            {req.todoId ? '끝내기(할 일도 완료)' : '끝내기'}
+            {req.todoId && !todoStillWaiting(record, req, today) ? '끝내기(할 일도 완료)' : '끝내기'}
           </Button>
         ) : (
           <Button variant="secondary" size="sm" onClick={() => onResend(req)} data-testid="doc-req-resend">

@@ -5,7 +5,8 @@
 import { Check } from 'lucide-react'
 import { Button } from '../ui/Button'
 import { friendlyDate } from '../../services/clientOpsNextAction'
-import type { TalkAnswer, TalkNext, TalkNumber } from '../../services/homeAsk/homeTalk'
+import type { TalkAnswer, TalkNumber } from '../../services/homeAsk/homeTalk'
+import type { TalkNext } from '../../services/homeAsk/talkAppt'
 
 export function TalkCard({
   company,
@@ -61,7 +62,8 @@ export function TalkCard({
             <Check aria-hidden="true" className="size-4 shrink-0 self-center text-slate-400" />
             <span>다음 약속</span>
             <span className="font-semibold text-brand-700">
-              — {friendlyDate(next.date)} {next.text}
+              — {next.was ? `${next.was} → ` : ''}
+              {friendlyDate(next.date)} {next.text}
             </span>
             <span className="t-meta min-w-0 truncate text-slate-400">“{next.phrase}”</span>
           </li>
