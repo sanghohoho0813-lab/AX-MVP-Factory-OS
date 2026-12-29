@@ -6,6 +6,7 @@
  * 저장은 업체마다 따로(누른 순간 저장된 기록 위에) — 한 곳이 안 돼도 나머지는 들어가고, 안 된 곳은 이름으로 알린다.
  */
 import type { ClientOpsRecord } from '../types/clientOps'
+import { payerNote, withoutPayer } from './payerNote'
 import { editClient, withFee } from './clientOpsService'
 import { feeStateOf, fundingFactsOf } from './feeStatus'
 import { daysBetween } from './finance/financeCore'
@@ -46,14 +47,18 @@ export interface ReceivePick {
   amount: number
   /** 입금한 날 */
   on: string
+  /** D-1020 통장에 적힌 이름 — 업체 이름과 달라 사람이 맞다고 한 것만(다음부터 알아보게 그 돈의 메모에) */
+  payer?: string
 }
 export interface ReceiveDone {
   records: ClientOpsRecord[]
   /** 이번에 적은 것 — 되돌리기용 */
-  wrote: { clientId: string; feeId: string; on: string; activityIds: string[] }[]
+  wrote: { clientId: string; feeId: string; on: string; activityIds: string[]; /** 메모에 새로 남긴 통장 이름 */ payer?: string }[]
   total: number
   /** 그 사이 이미 입금으로 적혀 있던 것(건드리지 않음) */
   already: number
+  /** 그 사이 지워진 것 */
+  gone: number
   /** 저장하지 못한 업체 — 이름 · 까닭 */
   failed: { clientName: string; why: string }[]
 }
@@ -62,30 +67,36 @@ type EditFn = typeof editClient
 
 /** 고른 것을 입금으로 — 업체마다 한 번 저장. 이미 입금인 줄 · 지워진 줄은 그대로 둔다 */
 export async function receivePayments(workspaceId: string | null, picks: readonly ReceivePick[], onStep?: (n: number) => void, edit: EditFn = editClient): Promise<ReceiveDone> {
-  const done: ReceiveDone = { records: [], wrote: [], total: 0, already: 0, failed: [] }
+  const done: ReceiveDone = { records: [], wrote: [], total: 0, already: 0, gone: 0, failed: [] }
   const byClient = new Map<string, ReceivePick[]>()
   for (const p of picks) byClient.set(p.clientId, [...(byClient.get(p.clientId) ?? []), p])
   let step = 0
   for (const [clientId, list] of byClient) {
     let wrote: ReceiveDone['wrote'] = []
     let already = 0
+    let gone = 0
     let total = 0
     try {
       const saved = await edit(workspaceId, clientId, (fresh) => {
         wrote = []
         already = 0
+        gone = 0
         total = 0
         let next = fresh
         for (const p of list) {
           const f = next.fees.find((x) => x.id === p.feeId)
-          if (!f) continue
+          if (!f) {
+            gone += 1
+            continue
+          }
           if (f.receivedAt) {
             already += 1
             continue
           }
           const had = new Set(next.activity.map((a) => a.id))
-          next = withFee(next, p.feeId, { receivedAt: p.on })
-          wrote.push({ clientId, feeId: p.feeId, on: p.on, activityIds: next.activity.filter((a) => !had.has(a.id)).map((a) => a.id) })
+          const note = p.payer ? payerNote(f.note ?? '', p.payer) : f.note
+          next = withFee(next, p.feeId, { receivedAt: p.on, ...(note !== f.note ? { note } : {}) })
+          wrote.push({ clientId, feeId: p.feeId, on: p.on, activityIds: next.activity.filter((a) => !had.has(a.id)).map((a) => a.id), ...(note !== f.note && p.payer ? { payer: p.payer } : {}) })
           total += f.amount ?? 0
         }
         return wrote.length > 0 ? next : null
@@ -93,6 +104,7 @@ export async function receivePayments(workspaceId: string | null, picks: readonl
       done.records.push(saved)
       done.wrote.push(...wrote)
       done.already += already
+      done.gone += gone
       done.total += total
     } catch (cause) {
       done.failed.push({ clientName: list[0].clientName, why: cause instanceof Error ? cause.message : '저장하지 못했습니다' })
@@ -112,8 +124,10 @@ export async function undoReceive(workspaceId: string | null, d: Pick<ReceiveDon
         const back = mine.filter((w) => fresh.fees.some((f) => f.id === w.feeId && f.receivedAt === w.on))
         if (back.length === 0) return null
         const ids = new Set(back.map((w) => w.feeId))
+        // 메모에서는 우리가 붙인 통장 이름만 뺀다 — 그 사이 고친 글은 남긴다
+        const names = new Map(back.flatMap((w) => (w.payer ? [[w.feeId, w.payer] as const] : [])))
         const acts = new Set(back.flatMap((w) => w.activityIds))
-        return { ...fresh, fees: fresh.fees.map((f) => (ids.has(f.id) ? { ...f, receivedAt: null } : f)), activity: fresh.activity.filter((a) => !acts.has(a.id)) }
+        return { ...fresh, fees: fresh.fees.map((f) => (ids.has(f.id) ? { ...f, receivedAt: null, ...(names.has(f.id) ? { note: withoutPayer(f.note ?? '', names.get(f.id)) } : {}) } : f)), activity: fresh.activity.filter((a) => !acts.has(a.id)) }
       }),
     )
   }

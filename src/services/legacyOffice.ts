@@ -88,7 +88,7 @@ function decodeEntities(s: string): string {
 const cellClean = (s: string) => decodeEntities(s.replace(/<br\s*\/?>/gi, ' ').replace(/<[^>]+>/g, '')).replace(/[\t\r\n ]+/g, ' ').replace(/\s{2,}/g, ' ').trim()
 
 /** 웹 표(HTML) → 시트 하나 · 엑셀 2003 XML(Row · Cell · Data) → 시트별 */
-export function webTableSheets(src: string): { name: string; rows: string[][] }[] {
+export function webTableSheets(src: string, maxRows = MAX_ROWS): { name: string; rows: string[][] }[] {
   // 엑셀 2003 XML — <Worksheet ss:Name> · <Row> · <Cell ss:Index> · <Data>
   if (/<Workbook\b[\s\S]*?urn:schemas-microsoft-com:office:spreadsheet/i.test(src.slice(0, 4000)) || /<ss:Workbook\b/i.test(src.slice(0, 4000))) {
     const out: { name: string; rows: string[][] }[] = []
@@ -99,7 +99,7 @@ export function webTableSheets(src: string): { name: string; rows: string[][] }[
       const rows: string[][] = []
       const rowRe = /<(?:ss:)?Row\b[^>]*?(?:\/>|>([\s\S]*?)<\/(?:ss:)?Row>)/gi
       let r: RegExpExecArray | null
-      while ((r = rowRe.exec(w[2])) && rows.length < MAX_ROWS) {
+      while ((r = rowRe.exec(w[2])) && rows.length < maxRows) {
         const cells: string[] = []
         const cellRe = /<(?:ss:)?Cell\b([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:ss:)?Cell>)/gi
         let c: RegExpExecArray | null
@@ -123,7 +123,7 @@ export function webTableSheets(src: string): { name: string; rows: string[][] }[
   const body = src.replace(/<!--[\s\S]*?-->/g, '').replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, '')
   const rowRe = /<tr\b[^>]*>([\s\S]*?)(?=<tr\b|<\/table>|$)/gi
   let r: RegExpExecArray | null
-  while ((r = rowRe.exec(body)) && rows.length < MAX_ROWS) {
+  while ((r = rowRe.exec(body)) && rows.length < maxRows) {
     const cells: string[] = []
     const cellRe = /<t([dh])\b([^>]*)>([\s\S]*?)(?=<t[dh]\b|<\/tr>|$)/gi
     let c: RegExpExecArray | null
@@ -317,7 +317,7 @@ function rkValue(rk: number): number {
 
 const numText = (v: number) => (Number.isInteger(v) ? String(v) : String(Number(v.toPrecision(12))))
 
-function xlsSheets(wb: Uint8Array): { name: string; rows: string[][] }[] {
+function xlsSheets(wb: Uint8Array, maxRows = MAX_ROWS): { name: string; rows: string[][] }[] {
   const dv = new DataView(wb.buffer, wb.byteOffset, wb.byteLength)
   if (wb.length < 8 || dv.getUint16(0, true) !== R.BOF) throw new OfficeReadError('엑셀(.xls) 파일이 깨졌습니다.')
   const ver = dv.getUint16(4, true)
@@ -355,7 +355,7 @@ function xlsSheets(wb: Uint8Array): { name: string; rows: string[][] }[] {
     if (sh.at <= 0 || sh.at >= wb.length) continue
     const grid = new Map<number, string[]>()
     const put = (row: number, col: number, val: string) => {
-      if (row >= MAX_ROWS || col >= MAX_COLS) return
+      if (row >= maxRows || col >= MAX_COLS) return
       const r = grid.get(row) ?? []
       while (r.length < col) r.push('')
       r[col] = val.replace(/[\t\r\n]+/g, ' ').trim()
@@ -413,12 +413,12 @@ function xlsSheets(wb: Uint8Array): { name: string; rows: string[][] }[] {
 }
 
 /** .xls(또는 이름만 .xls 인 .xlsx · 웹 표 · 엑셀 2003 XML) → 글(탭 · 줄 · 시트 이름) */
-export async function xlsText(bytes: Uint8Array): Promise<string> {
+export async function xlsText(bytes: Uint8Array, maxChars = MAX_CHARS, maxRows = MAX_ROWS): Promise<string> {
   if (isZip(bytes)) return readXlsxText(bytes.slice().buffer)
   if (!isCfb(bytes)) {
     const head = headText(bytes)
     if (/^<|<html|<table|<\?xml/i.test(head)) {
-      const sheets = webTableSheets(decodeWeb(bytes))
+      const sheets = webTableSheets(decodeWeb(bytes), maxRows)
       if (!sheets.length) throw new OfficeReadError('엑셀(.xls) 이름의 웹 문서인데 표를 찾지 못했습니다.')
       return sheetsText(sheets)
     }
@@ -431,7 +431,7 @@ export async function xlsText(bytes: Uint8Array): Promise<string> {
     if (cfb.get('EncryptionInfo')) throw new OfficeReadError('암호가 걸린 엑셀 파일이라 글자를 읽을 수 없습니다 — 암호를 풀어 다시 저장해 올려 주세요.')
     throw new OfficeReadError('엑셀(.xls) 본문을 찾지 못했습니다.')
   }
-  return sheetsText(xlsSheets(wb)).slice(0, MAX_CHARS)
+  return sheetsText(xlsSheets(wb, maxRows)).slice(0, maxChars)
 }
 
 /** 이름이나 종류로 옛 엑셀인지 — 명부 읽기(payrollDiagnosis)도 쓴다 */

@@ -18,12 +18,15 @@ export function ReceiveSheet({
   workspaceId,
   onSaved,
   onClose,
+  onBank,
 }: {
   records: readonly ClientOpsRecord[]
   today: string
   workspaceId: string | null
   onSaved: (records: ClientOpsRecord[]) => void
   onClose: () => void
+  /** D-1020 통장 내역으로 저절로 맞추기 */
+  onBank?: () => void
 }) {
   const { showToast } = useToast()
   const rows = duePayments(records, today)
@@ -88,6 +91,11 @@ export function ReceiveSheet({
         ) : (
           <>
             <p className="t-sub break-keep text-slate-600">통장과 견주며 들어온 줄만 고르세요.</p>
+            {onBank && (
+              <button type="button" onClick={onBank} className="tap t-sub inline-flex min-h-10 items-center self-start font-semibold text-brand-700 hover:underline" data-testid="receive-bank">
+                은행 엑셀이 있으면 저절로 맞춰 드려요 ›
+              </button>
+            )}
             <div className="flex flex-wrap items-center gap-2">
               <label className="t-sub inline-flex items-center gap-1.5 text-slate-700">
                 입금한 날

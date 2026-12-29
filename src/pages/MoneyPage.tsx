@@ -7,11 +7,11 @@
  *  비용 탭    그 달 쓴 돈 + 정기 결제 + 영업자 수수료 · 분류별 · 엑셀(CSV)
  *  정기 결제  매월/해마다 며칠 · 다음 결제일 · 한 달 · 1년 합계 · 달러 환율
  */
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { AiAssist } from '../components/ai/AiAssist'
 import { moneyBundle } from '../services/aiAssist/builders'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Check, ChevronLeft, ChevronRight, Download, Plus, Receipt, Repeat } from 'lucide-react'
+import { Check, ChevronLeft, ChevronRight, Download, Landmark, Plus, Receipt, Repeat } from 'lucide-react'
 import { WorkspaceScope } from '../components/workspace/WorkspaceScope'
 import { useToast } from '../components/ui/toastContext'
 import { Button } from '../components/ui/Button'
@@ -19,6 +19,7 @@ import { Blank, BottomSheet, MetricTile, ScreenTitle, Section } from '../compone
 import { ArrangeArea, ArrangeItem } from '../components/ui/arrange'
 import { ExpenseSheet, IncomeSheet, RateSheet, SubscriptionSheet } from '../components/money/MoneySheets'
 import { ReceiveSheet } from '../components/money/ReceiveSheet'
+import type { BankSaved } from '../components/money/BankSheet'
 import { duePayments } from '../services/duePayments'
 import { monthlyIncome } from '../services/monthlyFee'
 import { listClients } from '../services/clientOpsService'
@@ -51,6 +52,8 @@ import {
 } from '../services/finance/financeCore'
 import { listExpenses, listIncomes, listSubscriptions, loadSettings, removeExpense, removeIncome, removeSubscription, saveExpense, saveIncome, saveSettings, saveSubscription } from '../services/finance/financeStore'
 import { hintFor } from '../content/sectionHints'
+
+const BankSheet = lazy(() => import('../components/money/BankSheet'))
 
 type Tab = 'revenue' | 'cost' | 'subs'
 
@@ -107,6 +110,7 @@ function MoneyContent({ workspaceId }: { workspaceId: string | null }) {
   const [incomes, setIncomes] = useState<Income[]>([])
   const [settings, setSettings] = useState<FinanceSettings>(DEFAULT_SETTINGS)
   const [error, setError] = useState('')
+  const [loaded, setLoaded] = useState(false)
   const [sheet, setSheet] = useState<{ kind: 'income'; item?: Income } | { kind: 'expense'; item?: Expense } | { kind: 'sub'; item?: Subscription } | { kind: 'rate' } | null>(null)
   const [showEnded, setShowEnded] = useState(false)
   // D-692 머리 단추는 [적기] 하나 — 누르면 매출 · 비용 · 정기 결제 고르는 판(지금 보는 탭 것이 맨 위)
@@ -120,6 +124,8 @@ function MoneyContent({ workspaceId }: { workspaceId: string | null }) {
       setExpenses(e)
       setSettings(st)
       setIncomes(inc)
+      // 다 읽은 뒤에만 통장 내역과 견준다 — 이미 적은 것을 모른 채 또 적지 않게
+      setLoaded(true)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : '불러오지 못했습니다.')
     }
@@ -139,6 +145,11 @@ function MoneyContent({ workspaceId }: { workspaceId: string | null }) {
   const monthly = useMemo(() => monthlyIncome(records, today), [records, today])
   const receiving = params.get('receive') === '1'
   const mergeRecords = (saved: ClientOpsRecord[]) => setRecords((list) => list.map((r) => saved.find((s) => s.id === r.id) ?? r))
+  const mergeBank = (s: BankSaved) => {
+    if (s.records.length) mergeRecords(s.records)
+    if (s.incomes.length || s.removed.incomes.length) setIncomes((l) => [...s.incomes, ...l.filter((x) => !s.removed.incomes.includes(x.id) && !s.incomes.some((y) => y.id === x.id))].sort((a, b) => b.date.localeCompare(a.date)))
+    if (s.expenses.length || s.removed.expenses.length) setExpenses((l) => [...s.expenses, ...l.filter((x) => !s.removed.expenses.includes(x.id) && !s.expenses.some((y) => y.id === x.id))].sort((a, b) => b.date.localeCompare(a.date)))
+  }
   const isPast = ym < ymOf(today)
   const isNow = ym === ymOf(today)
 
@@ -193,7 +204,13 @@ function MoneyContent({ workspaceId }: { workspaceId: string | null }) {
           </Button>
         }
       />
-      {receiving && <ReceiveSheet records={records} today={today} workspaceId={workspaceId} onSaved={mergeRecords} onClose={() => setParam('receive', '')} />}
+      {receiving && <ReceiveSheet records={records} today={today} workspaceId={workspaceId} onSaved={mergeRecords} onClose={() => setParam('receive', '')} onBank={() => setParams((p) => { const n = new URLSearchParams(p); n.delete('receive'); n.set('bank', '1'); return n }, { replace: true })} />}
+      {/* D-1020 통장 내역 — 읽기 규칙은 이 창을 열 때만 불러온다 */}
+      {params.get('bank') === '1' && loaded && (
+        <Suspense fallback={null}>
+          <BankSheet records={records} subscriptions={subs} expenses={expenses} incomes={incomes} settings={settings} workspaceId={workspaceId} onSaved={mergeBank} onClose={() => setParam('bank', '')} />
+        </Suspense>
+      )}
       {chooser && (
         <BottomSheet title="무엇을 적을까요?" onClose={() => setChooser(false)}>
           <ul className="-my-2 flex flex-col divide-y divide-slate-100" data-testid="money-write-choices">
@@ -202,20 +219,23 @@ function MoneyContent({ workspaceId }: { workspaceId: string | null }) {
                 { kind: 'income', tab: 'revenue', testid: 'income-open', label: '매출 적기', desc: '계약 밖 매출 — 강의료 · 자문료 같은 것', Icon: Plus },
                 { kind: 'expense', tab: 'cost', testid: 'expense-open', label: '비용 적기', desc: '그때그때 쓴 돈 — 교통 · 식대 · 수수료', Icon: Receipt },
                 { kind: 'sub', tab: 'subs', testid: 'sub-open', label: '정기 결제 넣기', desc: '매달 · 해마다 나가는 것 — ChatGPT · Claude', Icon: Repeat },
+                { kind: 'bank', tab: '', testid: 'bank-open', label: '통장 내역으로 한 번에', desc: '은행 엑셀을 넣으면 어느 업체 돈인지 짚어 줘요', Icon: Landmark },
               ] as const
             )
               .slice()
               // 지금 보는 탭의 것이 맨 위(D-496 '지금 탭 단추가 진하게' 와 같은 뜻)
               .sort((a, b) => Number(b.tab === tab) - Number(a.tab === tab))
               .map((c) => (
-                <li key={c.kind}>
+                <li key={c.label}>
                   <button
                     type="button"
                     data-testid={c.testid}
                     data-current={c.tab === tab ? '1' : undefined}
+                    data-guide={c.kind === 'bank' ? 'fn-bank' : undefined}
                     onClick={() => {
                       setChooser(false)
-                      setSheet({ kind: c.kind })
+                      if (c.kind === 'bank') setParam('bank', '1')
+                      else setSheet({ kind: c.kind })
                     }}
                     className="tap flex w-full items-center gap-3 rounded-(--radius-control) px-1 py-3 text-left hover:bg-slate-50"
                   >

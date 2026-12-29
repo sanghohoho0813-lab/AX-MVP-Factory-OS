@@ -15,6 +15,7 @@
  * 사람이 확인하고 누른다 — 짐작은 짐작일 뿐 저절로 저장하지 않는다.
  */
 
+import { withoutPayer } from './payerNote'
 import type { ClientOpsRecord, ContractKind, FeeItem, InsurancePolicy, SalesPath, ServiceKey } from '../types/clientOps'
 import { contractStageOf, isCustomServiceKey } from '../types/clientOps'
 import { SERVICES, builtinServicesHidden } from '../content/clientOpsCatalog'
@@ -190,7 +191,7 @@ export function contractCloseDraft(
   const signedBefore = offered.length && !pre && record.contract.signedAt && record.contract.signedAt < opts.today ? record.contract.signedAt : ''
   // 계약을 되돌린 업체 — 그때 넣은 받을 돈은 남아 있다(이름 · 금액이 같은 것만 저절로 건너뛴다)
   const leftMonthly = pre ? monthlySeries(record, opts.today).filter((s) => s.next) : []
-  const left = pre ? [...record.fees.filter((f) => f.note === '계약 완료에서'), ...leftMonthly.map((s) => ({ label: `${s.name} 매달`, amount: s.amount }))] : []
+  const left = pre ? [...record.fees.filter((f) => withoutPayer(f.note) === '계약 완료에서'), ...leftMonthly.map((s) => ({ label: `${s.name} 매달`, amount: s.amount }))] : []
   // D-1013 다시 시작할 일에 지난번 잔금이 걸려 있으면 — 다시 시작하는 순간 '받을 때가 됐나요?' 가 새 일이 끝날 때까지 안 뜬다
   const waiting = (works ?? []).filter((w) => w.state === 'done' && w.key).flatMap((w) => record.fees.filter((f) => f.serviceKey === w.key && f.conditionKind === 'project_done' && !f.conditionMetAt && !f.receivedAt))
   const feeWords = (list: readonly Pick<FeeItem, 'label' | 'amount'>[]) => list.map((f) => `${f.label}${f.amount ? ` ${f.amount.toLocaleString('ko-KR')}원` : ''}`).join(' · ')
@@ -260,7 +261,7 @@ export function withContractClose(record: ClientOpsRecord, d: ContractCloseDraft
   // D-150: 이미 같은 계약 마무리로 넣은 줄(이름 · 금액 같음)만 건너뛴다 — 다시 눌러도 두 번 안 들어가게.
   // 이름만 같은 다른 줄은 '계약금 (2)' 로 따로 넣는다(예전에는 빠져서 금액 합계와 수금 항목이 안 맞았다)
   // D-1012 계약 뒤 새로 제안한 것이면 같은 일 · 같은 금액이라도 새 계약이다(예전에는 그 줄이 말없이 빠졌다)
-  const closedBefore = new Set(next.fees.filter((f) => f.note === '계약 완료에서' && !hasNewOffer(record)).map((f) => `${f.label.replace(/\s*\(\d+\)$/, '')}|${f.amount ?? ''}`))
+  const closedBefore = new Set(next.fees.filter((f) => withoutPayer(f.note) === '계약 완료에서' && !hasNewOffer(record)).map((f) => `${f.label.replace(/\s*\(\d+\)$/, '')}|${f.amount ?? ''}`))
   // D-210: 영업자 이름을 비우면(없으면 비워 두세요) 수수료도 없다 — 예전에는 이름 없는 10% 가 줄마다 붙어 받은 내 돈이 줄고 '이름 없음' 정산이 생겼다
   const rate = d.agentRatePct !== null && d.agentRatePct > 0 && d.agentName.trim() !== '' ? d.agentRatePct : null
   const added: FeeItem[] = []

@@ -170,11 +170,11 @@ function colOf(ref: string): number {
   return Math.max(0, n - 1)
 }
 
-function parseSheet(xml: string, shared: string[], dateStyles: Set<number>): string[][] {
+function parseSheet(xml: string, shared: string[], dateStyles: Set<number>, maxRows = MAX_ROWS): string[][] {
   const rows: string[][] = []
   const rowRe = /<row\b[^>]*>([\s\S]*?)<\/row>|<row\b[^>]*\/>/g
   let rm: RegExpExecArray | null
-  while ((rm = rowRe.exec(xml)) !== null && rows.length < MAX_ROWS) {
+  while ((rm = rowRe.exec(xml)) !== null && rows.length < maxRows) {
     const body = rm[1] ?? ''
     const cells: string[] = []
     const cellRe = /<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g
@@ -228,7 +228,7 @@ export interface XlsxSheet {
 }
 
 /** 엑셀 한 벌을 시트별 표로 */
-export async function readXlsxSheets(buf: ArrayBuffer): Promise<XlsxSheet[]> {
+export async function readXlsxSheets(buf: ArrayBuffer, maxRows = MAX_ROWS): Promise<XlsxSheet[]> {
   const entries = readZipEntries(buf)
   const byName = new Map(entries.map((e) => [e.name, e]))
   const sheetEntries = entries
@@ -248,7 +248,7 @@ export async function readXlsxSheets(buf: ArrayBuffer): Promise<XlsxSheet[]> {
   const out: XlsxSheet[] = []
   for (const [i, entry] of sheetEntries.entries()) {
     const xml = await readFile(buf, entry)
-    out.push({ name: names[i] ?? `시트${i + 1}`, rows: parseSheet(xml, shared, dateStyles) })
+    out.push({ name: names[i] ?? `시트${i + 1}`, rows: parseSheet(xml, shared, dateStyles, maxRows) })
   }
   return out
 }

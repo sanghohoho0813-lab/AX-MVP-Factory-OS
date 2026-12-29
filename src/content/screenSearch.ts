@@ -91,6 +91,7 @@ export const EXTRA_SCREENS: readonly ExtraScreen[] = [
   { parent: 'assistant', label: '기억 창고', aliases: ['AI 비서 기억', '기억한 것'], path: '/assistant?mem=', what: 'AI 비서가 기억해 둔 것을 보고 고쳐요.', basicHidden: true },
   { parent: 'grants', label: '지원사업 신청 준비', aliases: ['신청 준비'], path: '/grants?view=applying', what: '신청하려는 공고의 준비 서류를 챙겨요.', basicHidden: true },
   { parent: 'tool-tax', label: '절세 설계', path: '/tools/tax?m=plan', what: '원하는 결과에서 거꾸로 절세 방법을 짜요.', basicHidden: true },
+  { parent: 'money', label: '통장 내역으로 확인', aliases: ['통장 내역', '은행 거래내역', '입출금 내역', '거래 내역', '통장 맞춰 보기'], path: '/money?bank=1', what: '은행 거래내역을 넣으면 어느 업체에서 들어온 돈인지 짚어 줘요.' },
   { parent: 'help', label: '새로 생긴 기능', aliases: ['새로 생긴 것', '새 기능', '새로운 기능', '업데이트'], path: '/guide', what: '최근에 새로 생긴 기능을 한 줄씩 봐요.' },
   { parent: 'calendar', label: '업무 일기', aliases: ['일지', '전체 기록', '기록 보기'], path: '/journal', what: '그날그날 적은 기록을 한곳에서 봐요.' },
   { parent: 'sales', label: '미팅 준비', path: '/sales/meeting', what: '미팅 전에 챙길 것을 한 화면에서 준비해요.' },

@@ -12,6 +12,7 @@
  *   [옮겨 오기] 쓰던 고객 엑셀 30곳 → 계약 · 받을 돈 · 업무 · 메모까지 → 중간에 끊겨도 이어서 → 오늘 화면 · 재계약 문구 → 되돌리기(D-1017 · CUSTWALK_ONLY=move 면 이것만)
  *   [모으기] 이미 있는 고객이 상담 신청 링크로 또 들어옴 → 하나로 모으기 → 되돌리기(D-1018 · CUSTWALK_ONLY=gather 면 이것만)
  *   [매달] 제안서 [매달] → 계약 → 달마다 받을 돈 → 여러 업체 한 번에 입금(D-1019 · CUSTWALK_ONLY=monthly 면 이것만)
+ *   [통장] 은행 파일 → 받을 돈 입금 · 매출 · 비용 → 중간에 끊겨도 남은 것만 → 다시 넣어도 0(D-1020 · CUSTWALK_ONLY=bank 면 이것만)
  *   [계약 뒤] 계약 완료 → 업무 시작 → 완료 → 잔금 → 청구 문구 → 보고 → 재계약(D-1013 · CUSTWALK_ONLY=after 면 이것만)
  *   [기록] <폴더>/custwalk.json · custwalk.md(말 → 돌아온 것) · 사진
  *
@@ -1401,6 +1402,72 @@ try {
     sql(`delete from public.ops_journal_entries where client_id like 'cw-m%'; delete from public.operations_clients where workspace_id='${CWS}' and id in ('cw-m1','cw-m2','cw-m3'); delete from public.ops_custom_services where workspace_id='${CWS}' and label='세무 자문'`)
   }
   if (ONLY === 'monthly') throw new Error('OFFER_ONLY')
+  // ============================== 0⁗′. 통장 내역 — 은행 파일 → 받을 돈 · 매출 · 비용(D-1020 · 390 · npm run qa:custwalk 의 한 묶음) ==============================
+  if (ONLY === '' || ONLY === 'bank') {
+    const back = (n, f = 'YYYY-MM-DD') => sql(`select to_char((now() at time zone 'Asia/Seoul')::date - ${n}, '${f}')`)
+    const rec = (id, q) => sql(`select ${q} from public.operations_clients where id='${id}'`)
+    const row = (id, name, payload) =>
+      sql(`insert into public.operations_clients (workspace_id, id, company_name, status, next_action, next_action_due_date, payload) values ('${CWS}', '${id}', '${name}', 'active', '', null, '${JSON.stringify(payload).replace(/'/g, "''")}'::jsonb)`)
+    const line = (id, label, due, amount) => ({ id, label, amount, dueDate: due, receivedAt: null, linkedService: null, note: '' })
+    row('cw-b1', '새벽상사', { representativeName: '이새벽', contract: { signedAt: '2026-03-02' }, fees: [line('b1a', '자문료', back(6), 300000)] })
+    row('cw-b2', '노을유통', { representativeName: '박노을', contract: { signedAt: '2026-03-02' }, fees: [line('b2a', '계약금', back(5), 1100000)] })
+    const { ctx, page } = await newPage({ width: 390, height: 844 })
+    await login(page, CUSTOMER)
+    page.setDefaultTimeout(8000)
+    const shot = async (n) => SHOTS && page.screenshot({ path: `${SHOTS}/${n}.png` }).catch(() => {})
+    const T = (id) => page.getByTestId(id)
+    const day = (n) => back(n, 'YYYY.MM.DD')
+    const file = Buffer.from(`<html><meta charset="utf-8"><table><tr><td colspan="5">거래내역조회</td></tr><tr><th>거래일시</th><th>적요</th><th>보낸분/받는분</th><th>출금액</th><th>입금액</th></tr>${[
+      [`${day(4)} 10:00:00`, '타행이체', '(주)새벽상사', '0', '300,000'],
+      [`${day(3)} 11:00:00`, '타행이체', '김부장', '0', '1,100,000'],
+      [`${day(3)} 12:00:00`, '타행이체', '한빛평생교육원', '0', '250,000'],
+      [`${day(2)} 13:00:00`, '체크카드', '스타벅스 역삼점', '9,800', '0'],
+    ].map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join('')}</tr>`).join('')}</table></html>`, 'utf8')
+    const open = async () => {
+      await page.goto(BASE + '/money?bank=1', { waitUntil: 'networkidle' })
+      await T('bank-file').setInputFiles({ name: '입출금내역.xls', mimeType: 'application/vnd.ms-excel', buffer: file })
+      await T('bank-result').waitFor()
+    }
+    const mod = (kind) => Number(sql(`select count(*) from public.module_data where workspace_id='${CWS}' and id like '${kind}_bank_%'`))
+    await open()
+    const sent = []
+    page.on('request', (r) => { if (/입출금내역|%EA%B1%B0%EB%9E%98|김부장|한빛평생/.test(`${r.url()} ${r.postData() ?? ''}`)) sent.push(`${r.method()} ${r.url().slice(0, 90)}`) })
+    const on0 = await page.locator('[data-testid=bank-result] input[type=checkbox]:checked').count()
+    await shot('b1-in')
+    await T('bank-maybe').locator('input').check()
+    await T('bank-other').locator('input').check()
+    // 한 업체를 저장하는 순간 끊김 — 적힌 것은 적힌 대로, 못 적은 것은 까닭과 함께 남는다
+    await page.route('**/rest/v1/operations_clients*', (r) => (r.request().method() !== 'GET' && r.request().url().includes('cw-b2') ? r.abort() : r.fallback()))
+    await T('bank-save').click()
+    await T('bank-error').waitFor()
+    const err = (await T('bank-error').innerText()).replace(/\s+/g, ' ')
+    const mid = { b1: rec('cw-b1', "payload->'fees'->0->>'receivedAt'"), b2: rec('cw-b2', "payload->'fees'->0->>'receivedAt'"), inc: mod('inc') }
+    await page.unroute('**/rest/v1/operations_clients*')
+    await shot('b2-cut')
+    check('통장1 이름 · 금액이 맞는 한 줄만 켜짐 → 저장 도중 끊기면 적힌 것은 남고 못 적은 업체를 말해 줌', on0 === 1 && mid.b1 === back(4) && !mid.b2 && mid.inc === 1 && err.includes('노을유통'), { on0, mid, err })
+    await T('bank-maybe').locator('input').check()
+    await T('bank-save').click()
+    await page.waitForTimeout(1500)
+    const b2 = JSON.parse(rec('cw-b2', "payload->'fees'->0"))
+    check('통장2 남은 것만 다시 → 통장의 그날로 · 보낸 이름을 남김 · 매출은 그대로 한 줄', b2.receivedAt === back(3) && b2.note.includes("통장 '김부장'") && mod('inc') === 1, { b2, inc: mod('inc') })
+    await T('bank-next').click()
+    await T('bank-cost').locator('input').first().check()
+    await T('bank-save').click()
+    await page.waitForTimeout(1200)
+    await shot('b3-out')
+    await open()
+    const done = await T('bank-in-done').getAttribute('data-count')
+    await T('bank-tab-out').click()
+    const doneOut = await T('bank-out-done').getAttribute('data-count')
+    check('통장3 같은 파일을 다시 넣어도 모두 이미 적은 것(서버 비용 1 · 매출 1)', done === '3' && doneOut === '1' && mod('exp') === 1 && mod('inc') === 1, { done, doneOut, exp: mod('exp') })
+    const over = await page.evaluate(() => { const d = [...document.querySelectorAll('[role="dialog"]')].at(-1); return { w: d.scrollWidth - d.clientWidth, small: [...d.querySelectorAll('button, select, a')].filter((b) => b.offsetParent && b.getBoundingClientRect().height < 39.5).length } })
+    const other = Number(sql(`select count(*) from public.module_data where workspace_id<>'${CWS}' and id like '%_bank_%'`))
+    const fileSent = sent.filter((x) => !/rest\/v1\/(module_data|operations_clients|ops_journal_entries)/.test(x))
+    check('통장4 390 넘침 0 · 단추 40px 이상 · 다른 작업공간에 줄 0 · 파일 글이 다른 곳으로 나가지 않음', over.w <= 0 && over.small === 0 && other === 0 && fileSent.length === 0, { over, other, fileSent })
+    await ctx.close()
+    sql(`delete from public.ops_journal_entries where client_id like 'cw-b%'; delete from public.operations_clients where workspace_id='${CWS}' and id in ('cw-b1','cw-b2'); delete from public.module_data where workspace_id='${CWS}' and id like '%_bank_%'`)
+  }
+  if (ONLY === 'bank') throw new Error('OFFER_ONLY')
   // ============================== 1. 첫날 — 빈 계정으로 화면 한 바퀴 ==============================
   const phone = await newPage({ width: 390, height: 844 })
   const pc = await newPage({ width: 1440, height: 900 })
