@@ -53,12 +53,14 @@ function cellsText(cells: string[][]): string {
 
 /** 표 글(탭 · 쉼표) → 제목 위 줄을 버린 글과 한 줄 안내 */
 export function tidyTableText(raw: string, fileName: string, extra = ''): BulkFileRead {
-  const { cells, dropped } = dropTitleRows(splitPaste(raw))
+  const all = splitPaste(raw)
+  const { cells, dropped, unit } = dropTitleRows(all)
   if (cells.length === 0) return { ok: false, reason: `「${fileName}」에서 읽을 줄을 찾지 못했어요 — 엑셀에서 목록을 복사해 붙여넣어 주세요.` }
   const bits = [`「${fileName}」에서 ${cells.length}줄을 읽었어요.`]
   if (extra) bits.push(extra)
   if (dropped > 0) bits.push(`표 위의 ${dropped}줄(제목)은 뺐어요.`)
-  return { ok: true, text: cellsText(cells), rows: cells.length, note: bits.join(' ') }
+  // 표 위에 '(단위: 천원)' 이 있으면 그 줄도 칸에 남긴다 — 등록 창이 읽을 때 단위를 알아야 한다
+  return { ok: true, text: cellsText(unit ? all : cells), rows: cells.length, note: bits.join(' ') }
 }
 
 /**

@@ -2,7 +2,8 @@
  * D-1014 · D-1015 상담 신청에 남긴 말 → 첫 통화 → 첫 미팅 — 남긴 말 읽기 · 부르는 말 한 곳 · 방문 약속도 '1차 미팅 예정' ·
  * 물어본 주제로 미팅 준비 · 말로 넣은 미팅을 업체의 다음 약속으로.
  */
-import { HELLO_NEXT_ACTION, cameByLink, isFirstCall, leftWords, samePhoneClient, shortWords } from '../leftWords'
+import { HELLO_NEXT_ACTION, cameByLink, isFirstCall, leftWords, shortWords } from '../leftWords'
+import { twinOf } from '../clientTwin'
 import { customerWho } from '../customerWho'
 import { askedCategories, askedTopics, topicsIn } from '../askedTopics'
 import { apptName, isCallAppt, suggestsFirstMeeting } from '../apptKind'
@@ -76,7 +77,7 @@ const applied = (id: string, extra: Record<string, unknown> = {}): ClientOpsReco
   const [n] = outboundNotices([r], TODAY)
   check('L7 첫 인사 판에 남긴 말 — 고객에게 보내는 문구에는 0', n.kind === 'hello' && n.said?.text === SAID && n.said.label === '남긴 말' && outboundNotices([withSalesInfo(r, { concern: '까다로움' }, AT)], TODAY)[0].said?.label === '대표 고민' && !n.text.includes('지원금') && n.text.startsWith('안녕하세요, 강하람님.'), n)
   const old = normalizeClientOps({ id: 'old', companyName: '새봄푸드(주)', contactPhone: '+82 10-9000-1111', status: 'active' } as never)
-  check('L8 같은 번호의 업체가 이미 있으면 알림 · 보관한 업체 · 번호 없음 · 다른 번호는 없음', outboundNotices([r, old], TODAY)[0].same?.id === 'old' && samePhoneClient(r, [r, { ...old, archivedAt: AT }]) === null && samePhoneClient({ id: 'x', contactPhone: '' }, [r, old]) === null && samePhoneClient(applied('c9', { contactPhone: '010-1234-5678' }), [r, old]) === null)
+  check('L8 같은 번호의 업체가 이미 있으면 알림 · 보관한 업체 · 번호 없음 · 다른 번호는 없음', outboundNotices([r, old], TODAY)[0].same?.id === 'old' && twinOf(r, [r, { ...old, archivedAt: AT }]) === null && twinOf({ ...r, id: 'x', companyName: '', contactPhone: '' }, [r, old]) === null && twinOf(applied('c9', { companyName: '다른회사', contactPhone: '010-1234-5678' }), [r, old]) === null)
 }
 
 /* 부르는 말 */

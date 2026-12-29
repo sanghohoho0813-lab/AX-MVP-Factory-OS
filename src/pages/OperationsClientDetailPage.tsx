@@ -33,6 +33,7 @@ import {
   ShieldAlert,
   Trash2,
   Upload,
+  Users,
   Wrench,
   Presentation,
   ArrowRightLeft,
@@ -171,6 +172,8 @@ import { dueMd, pendingDocKeys, recordRequestSent, resendText, todoStillWaiting,
 import { hintFromLink, openHint, sameHint, withUploadHint, withUploadLine } from '../services/uploadHint'
 import { ClientNowPill, ClientNowSheets } from '../components/ops/ClientNowRow'
 import { gotNoticeCount, useClientNow, type NowKind } from '../components/ops/clientNow'
+import { GatherSheet } from '../components/ops/GatherSheet'
+import { twinsOf } from '../services/clientTwin'
 import { saveUploadLink } from '../services/uploadLink'
 import { DocRequestPanel } from '../components/ops/DocRequestPanel'
 import { requestFollowUpText } from '../services/recoFollowUp'
@@ -508,13 +511,20 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 들어온 그때 한 번만(주소 값은 바로 지운다)
   }, [offerParam, recordName])
   /* D-660 · D-667 이 업체에서 지금 할 것 — 알약 하나(받은 서류 · 보낼 안내 · 서류 요청). 순서 안의 탭에서는 '일 순서 안내' 줄 자리에 선다 */
-  const nowItems = useClientNow(record, today, upl.state?.files.length ?? 0, tab === 'docs')
+  // D-1018 같은 분의 다른 기록(신청 링크로 또 들어옴 · 엑셀로 또 옮김) — 팀장 화면을 볼 때는 모으지 않는다(업무 일기는 본인 것만 읽힌다)
+  const [peers, setPeers] = useState<ClientOpsRecord[]>([])
+  const twins = useMemo(() => (record && !viewingPilot ? twinsOf(record, peers) : []), [record, peers, viewingPilot])
+  const [gather, setGather] = useState<{ a: ClientOpsRecord; others: ClientOpsRecord[]; manual?: boolean } | null>(null)
+  const nowItems = useClientNow(record, today, upl.state?.files.length ?? 0, tab === 'docs', twins.length > 1 ? `${twins.length}곳` : twins.length ? twins[0].companyName || '이름 없음' : '')
   const [nowSheet, setNowSheet] = useState<'list' | 'notices' | 'renewal' | null>(null)
   const guideHostsNow = Boolean(flowPos.here) && flowPos.index >= 0
   const runNow = (what: NowKind | 'list') => {
     if (what === 'list' || what === 'notices' || what === 'renewal') return setNowSheet(what)
     setNowSheet(null)
-    if (what === 'uploads') setUplView('inbox')
+    if (what === 'twin') {
+      const now = latestRef.current ?? record
+      if (now && twins.length) setGather({ a: now, others: twins })
+    } else if (what === 'uploads') setUplView('inbox')
     else setTab('docs')
   }
   const contractAge = contractAgeShort(record?.contract.signedAt ?? '', today)
@@ -548,6 +558,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
         // D-122: 업체를 읽은 뒤 직접 만든 업무 항목을 올리고, 같은 자리에서 새 칸을 채운다(목록 · 기록이 어긋나는 틈을 없앤다)
         await loadCustomServicesIntoCatalog(workspaceId)
         if (seq !== loadSeq.current) return
+        setPeers(all)
         const hit = all.find((r) => r.id === clientId)
         const found = hit ? normalizeClientOps(hit) : null
         latestRef.current = found
@@ -1190,6 +1201,22 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
         onSaved={adoptSaved}
         onClose={() => setNowSheet(null)}
       />
+      {gather && (
+        <GatherSheet
+          a={gather.a}
+          others={gather.others}
+          manual={gather.manual}
+          today={today}
+          workspaceId={workspaceId}
+          userId={userId}
+          onDone={(keepId, undone) => {
+            // 이 업체를 옮겼으면 남은 업체 화면으로
+            if (keepId !== clientId && !undone) navigate(`/ops/clients/${keepId}`)
+            else void load(true)
+          }}
+          onClose={() => setGather(null)}
+        />
+      )}
 
       {tab === 'smart' && (
         <Suspense fallback={<p className="t-sub text-slate-500">맞춤 추천을 계산하는 중…</p>}>
@@ -2777,6 +2804,22 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
                 >
                   <FlaskConical aria-hidden="true" className="size-4" />
                   임시등록 표시 지우기(정식으로)
+                </Button>
+              )}
+              {/* D-1018 이름도 번호도 달라 저절로 못 찾은 같은 분 — 직접 골라 모은다 */}
+              {!record.archivedAt && !viewingPilot && peers.filter((c) => c.id !== record.id && !c.archivedAt).length > 0 && (
+                <Button
+                  variant="ghost"
+                  className={MORE_ROW}
+                  data-testid="more-gather"
+                  data-guide="fn-gather"
+                  onClick={() => {
+                    setMoreOpen(false)
+                    setGather({ a: latestRef.current ?? record, others: peers.filter((c) => c.id !== record.id && !c.archivedAt).sort((x, y) => x.companyName.localeCompare(y.companyName, 'ko')), manual: true })
+                  }}
+                >
+                  <Users aria-hidden="true" className="size-4" />
+                  다른 기록과 모으기
                 </Button>
               )}
               <Button

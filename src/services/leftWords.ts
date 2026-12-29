@@ -39,15 +39,6 @@ export function leftWords(record: Pick<ClientOpsRecord, 'status' | 'sales' | 'ac
   return { label: cameByLink(record) && !mine ? '남긴 말' : '대표 고민', text }
 }
 
-/** 같은 번호의 다른 업체 — 이미 있는 고객이 상담 신청 링크로 또 신청하면 새 업체가 하나 더 생긴다(서버는 언제나 새로 넣는다). 합치지 않고 알려만 준다 */
-export function samePhoneClient(record: Pick<ClientOpsRecord, 'id' | 'contactPhone'>, all: readonly Pick<ClientOpsRecord, 'id' | 'companyName' | 'contactPhone' | 'archivedAt'>[]): { id: string; name: string } | null {
-  const digits = (v: string | undefined) => (v ?? '').replace(/\D/g, '').replace(/^82/, '0')
-  const mine = digits(record.contactPhone)
-  if (mine.length < 9) return null
-  const hit = all.find((c) => c.id !== record.id && !c.archivedAt && digits(c.contactPhone) === mine)
-  return hit ? { id: hit.id, name: hit.companyName || '(이름 없음)' } : null
-}
-
 /** 한 줄에 보일 만큼 — 낱말 가운데서 끊지 않는다 */
 export function shortWords(text: string, max = 60): { short: string; cut: boolean } {
   if (text.length <= max) return { short: text, cut: false }

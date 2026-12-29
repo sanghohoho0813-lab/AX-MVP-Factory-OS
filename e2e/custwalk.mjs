@@ -9,6 +9,8 @@
  *          '아무 일도 안 일어남' · 닫힌 화면 이름 · 모듈 판정 · 예상 금액이 고객에게 보이면 실패
  *   [제안] 상담 결과 → 제안서 한 장 → 3일 뒤 반응 → 계약 완료 창 → 추가 제안(D-1012 · CUSTWALK_ONLY=offer 면 이것만)
  *   [첫 주] 상담 신청에 남긴 말 → 첫 통화 → 첫 미팅 준비 · 말로 넣은 미팅 → 다음 약속(D-1014 · D-1015 · CUSTWALK_ONLY=first 면 이것만)
+ *   [옮겨 오기] 쓰던 고객 엑셀 30곳 → 계약 · 받을 돈 · 업무 · 메모까지 → 중간에 끊겨도 이어서 → 오늘 화면 · 재계약 문구 → 되돌리기(D-1017 · CUSTWALK_ONLY=move 면 이것만)
+ *   [모으기] 이미 있는 고객이 상담 신청 링크로 또 들어옴 → 하나로 모으기 → 되돌리기(D-1018 · CUSTWALK_ONLY=gather 면 이것만)
  *   [계약 뒤] 계약 완료 → 업무 시작 → 완료 → 잔금 → 청구 문구 → 보고 → 재계약(D-1013 · CUSTWALK_ONLY=after 면 이것만)
  *   [기록] <폴더>/custwalk.json · custwalk.md(말 → 돌아온 것) · 사진
  *
@@ -23,11 +25,11 @@ import { pathToFileURL } from 'node:url'
 
 const SHOTS = process.argv[2] ?? ''
 if (SHOTS) mkdirSync(SHOTS, { recursive: true })
-const ONLY = process.env.CUSTWALK_ONLY ?? '' // 'offer' | 'after' | 'first' | 'screens' | 'say' — 비우면 모두
+const ONLY = process.env.CUSTWALK_ONLY ?? '' // 'offer' | 'after' | 'first' | 'move' | 'screens' | 'say' — 비우면 모두
 const REF = 'qawalk'
 const PORT = Number(process.env.CUSTWALK_PORT ?? 4547)
 const PGRST_PORT = Number(process.env.CUSTWALK_PGRST_PORT ?? 4546)
-const E2E_DB = 'axwalk'
+const E2E_DB = process.env.CUSTWALK_DB ?? 'axwalk'
 const BASE = `http://localhost:${PORT}`
 const OUT = 'dist-qa-custwalk'
 const SECRET = 'e2e-local-jwt-secret-at-least-32-characters-long'
@@ -797,7 +799,7 @@ try {
     await row.getByTestId('notice-copy').click()
     await page.waitForTimeout(300)
     const hello = await page.evaluate(() => window.__copied ?? '')
-    check('첫주3 첫 인사 판 — 남긴 말 · 같은 번호의 업체 알림 · 고객에게 보내는 글에는 남긴 말 0', rowText.includes(SAID) && rowText.includes('같은 번호의 업체가 이미 있어요 — 새봄식품') && hello.includes('안녕하세요, 강하람님') && !hello.includes('지원금') && !hello.includes('새봄식품'), { rowText, hello })
+    check('첫주3 첫 인사 판 — 남긴 말 · 같은 번호의 업체 알림 · 고객에게 보내는 글에는 남긴 말 0', rowText.includes(SAID) && rowText.includes('같은 분의 기록이 이미 있어요 — 새봄식품') && hello.includes('안녕하세요, 강하람님') && !hello.includes('지원금') && !hello.includes('새봄식품'), { rowText, hello })
     await page.keyboard.press('Escape')
 
     // 3. 통화 결과 — 창에 남긴 말 · '첫 통화' · 방문 약속을 잡으면 1차 미팅 예정
@@ -945,6 +947,386 @@ try {
     sql(`delete from public.public_intake_links where workspace_id='${CWS}'`)
   }
   if (ONLY === 'first') throw new Error('OFFER_ONLY')
+
+  if (ONLY === '' || ONLY === 'move') {
+    const day = (n) => sql(`select to_char((now() at time zone 'Asia/Seoul')::date + ${n}, 'YYYY-MM-DD')`)
+    const D = Object.fromEntries([-420, -400, -350, -200, -60, -35, -8, 0, 4, 12, 20, 200].map((n) => [n, day(n)]))
+    const dot = (d) => `${+d.slice(0, 4)}.${+d.slice(5, 7)}.${+d.slice(8, 10)}`
+    const { ctx, page } = await newPage({ width: 1440, height: 1000 })
+    await login(page, CUSTOMER)
+    page.setDefaultTimeout(8000)
+    await page.addInitScript(() => { Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (t) => { window.__copied = t } }, configurable: true }) })
+    const shot = async (n, full = false, p = page) => SHOTS && p.screenshot({ path: `${SHOTS}/${n}.png`, fullPage: full }).catch(() => {})
+    const go = async (u, p = page) => { await p.goto(BASE + u, { waitUntil: 'networkidle' }); await p.waitForTimeout(500) }
+    const T = (id, p = page) => p.getByTestId(id)
+    const flat = async (l) => (await l.innerText().catch(() => '')).replace(/\s+/g, ' ')
+    const count = () => Number(sql(`select count(*) from public.operations_clients where workspace_id='${CWS}'`))
+    const one = (name, q) => sql(`select ${q} from public.operations_clients where workspace_id='${CWS}' and company_name='${name}'`)
+    // 쓰던 목록 — 30곳. 칸 이름 · 적는 꼴이 제각각이고 비밀번호 칸 · 빈칸 · '없음' 이 섞여 있다
+    const LIST = [
+      ['No', '업체명', '대표', '담당자', '연락처', '사업자번호', '구분', '계약일', '만기일', '계약금액(만원)', '미수금(만원)', '입금예정일', '진행업무', '직원수', '비고', '홈택스 비밀번호'],
+      ['1', '가온정밀(주)', '강가온', '이수진 부장', '010-1000-0001', '101-81-00001', '계약중', dot(D[-350]), dot(D[12]), '600', '300', dot(D[-8]), '정책자금 컨설팅', '12명', '매월 둘째 주 방문', 'gaon!2026'],
+      ['2', '나래푸드', '남나래', '', '010-1000-0002', '101-81-00002', '계약중', dot(D[-420]), dot(D[-60]), '300', '없음', '', '노무자문', '5', '', ''],
+      ['3', '다솜테크', '도다솜', '', '02-300-0003', '', '계약중', dot(D[-200]), dot(D[200]), '1,200', '400', dot(D[20]), '정책자금 컨설팅, 벤처인증', '30', '대표님 골프 좋아하심', ''],
+      ['4', '라온물류', '류라온', '', '', '101-81-00004', '가망', '', '', '', '', '', '', '', '박람회에서 명함 받음', ''],
+      ['5', '마루건설', '문마루', '', '010-1000-0005', '', '종료', '2024.1.5', '2025.1.4', '500', '', '', '벤처인증 완료', '', '', ''],
+      ['6', '바른식품', '백바른', '', '010-1000-0006', '', '계약중', '재작년 봄', '', '', '250', '', '노무자문', '', '', ''],
+      ...Array.from({ length: 24 }, (_, i) => [`${i + 7}`, `목록상사${i + 1}`, '김목록', '', `010-2000-${String(i + 1).padStart(4, '0')}`, '', '계약중', dot(D[-35]), '', '', '', '', '', '', '', '']),
+    ].map((r) => r.join('\t')).join('\n')
+
+    // 1. 빈 계정 첫 화면 → 엑셀 목록 붙여넣기
+    await go('/')
+    await T('today-welcome-bulk').click()
+    await T('bulk-paste').waitFor()
+    await T('bulk-paste-text').fill(LIST)
+    await page.waitForTimeout(500)
+    const t1 = await flat(T('bulk-paste'))
+    await shot('m1-read')
+    check(
+      "옮겨 오기1 첫 화면 [엑셀 목록 붙여넣기] → 30곳을 읽음 · 구분대로(계약 고객 28 · 잠재고객 1 · 끝난 고객 1) · 못 읽은 계약일은 메모에 · 비밀번호 칸은 읽지 않음 · 무엇인지 다시 묻지 않음",
+      t1.includes('등록할 곳 30') && t1.includes('계약 고객 28곳') && t1.includes('잠재고객 1곳') && t1.includes('끝난 고객 1곳') && t1.includes('홈택스 비밀번호(비밀 칸이라 읽지 않아요)') && (await T('bulk-paste-kind').count()) === 0 && (await T('bulk-paste-unit').count()) === 0 && !PRO_WORDS.test(t1),
+      t1.slice(0, 900),
+    )
+
+    // 2-0. 지금 업체 목록을 읽을 수 없으면 — 무엇이 이미 있는지 모르니 하나도 넣지 않는다
+    const LISTS = '**/rest/v1/operations_clients*'
+    let posts = 0
+    const noList = async (r) => {
+      if (r.request().method() === 'POST') posts += 1
+      return r.request().method() === 'GET' ? r.fulfill(json({ message: 'unavailable' }, 503)) : r.fallback()
+    }
+    await page.route(LISTS, noList)
+    await T('bulk-paste-submit').click()
+    await T('bulk-paste-error').waitFor({ timeout: 30000 })
+    const err0 = await flat(T('bulk-paste-error'))
+    await page.unroute(LISTS, noList)
+    check('옮겨 오기2-0 업체 목록을 못 읽는 순간에는 한 곳도 넣지 않고 그렇다고 말함(저장 요청 0)', posts === 0 && count() === 0 && err0.includes('아무것도 넣지 않았어요') && !OPERATOR_WORDS.test(err0), { posts, err0 })
+
+    // 2. 13번째에서 인터넷이 끊긴다 → 넣은 곳까지 남고 → 다시 누르면 남은 곳만. 이번에는 5번째에서 서버에는 들어갔는데 답만 못 받는다 → 또 누른다(목록 읽기가 느려도 두 벌 0)
+    posts = 0
+    const cut = async (r) => (r.request().method() === 'POST' && ++posts === 13 ? r.abort() : r.fallback())
+    await page.route(LISTS, cut)
+    await T('bulk-paste-submit').click()
+    await page.waitForFunction(() => document.querySelector('[data-testid="bulk-paste-error"]')?.textContent?.includes('멈췄어요'), null, { timeout: 40000 })
+    const err = await flat(T('bulk-paste-error'))
+    const half = count()
+    const halfUndo = await flat(T('bulk-undo'))
+    await shot('m2-cut')
+    await page.unroute(LISTS, cut)
+    const left = await flat(T('bulk-paste-submit'))
+    let more = 0
+    const lost = async (r) => {
+      const q = r.request()
+      if (q.method() === 'GET') await new Promise((f) => setTimeout(f, 1200))
+      if (q.method() !== 'POST' || ++more !== 5) return r.fallback()
+      const u = new URL(q.url())
+      const h = q.headers()
+      await realFetch(`http://127.0.0.1:${PGRST_PORT}${u.pathname.replace('/rest/v1', '')}${u.search}`, { method: 'POST', headers: { authorization: h.authorization, 'content-type': 'application/json', prefer: h.prefer ?? '' }, body: q.postData() })
+      return r.abort()
+    }
+    await page.route(LISTS, lost)
+    await T('bulk-paste-submit').click()
+    await page.waitForFunction(() => document.querySelector('[data-testid="bulk-paste-error"]')?.textContent?.includes('멈췄어요'), null, { timeout: 60000 })
+    const err2 = await flat(T('bulk-paste-error'))
+    const half2 = count()
+    await T('bulk-paste-submit').click()
+    await T('bulk-done').waitFor({ timeout: 60000 })
+    await page.unroute(LISTS, lost)
+    const done = await flat(T('bulk-done'))
+    await shot('m3-done')
+    check('옮겨 오기2 두 번 끊겨도 — 12곳은 남고 어디서 멈췄는지 말함 · 넣은 곳까지 되돌리기 단추 · 다시 누르면 남은 18곳만 · 답만 못 받은 17번째도 넣은 것으로 셈 · 서버에 30곳(두 벌 0)', half === 12 && halfUndo.includes('12곳 되돌리기') && half2 === 17 && err2.includes('5곳은 넣었고') && err.includes('12곳은 넣었고') && !OPERATOR_WORDS.test(err) && left.includes('18곳 등록') && count() === 30 && sql(`select count(*) from (select company_name from public.operations_clients where workspace_id='${CWS}' group by 1 having count(*) > 1) x`) === '0', { half, err, left, n: count() })
+    check("옮겨 오기3 결과 — '새로 30곳' · 지금 챙길 것(곧 끝나는 계약 · 받을 날이 지난 돈 · 한 달 안에 받을 돈 · 날 없는 돈 · 한참 지난 계약)", done.includes('새로 30곳을 등록했어요') && done.includes('가온정밀(주)') && done.includes('다솜테크') && done.includes('바른식품') && done.includes('나래푸드') && done.includes('라온물류'), done)
+
+    // 3. 서버에 적힌 값
+    const g = JSON.parse(one('가온정밀(주)', 'payload'))
+    const na = JSON.parse(one('나래푸드', 'payload'))
+    const ba = JSON.parse(one('바른식품', 'payload'))
+    const ma = JSON.parse(one('마루건설', 'payload'))
+    const works = sql(`select string_agg(label, ',' order by label) from public.ops_custom_services where workspace_id='${CWS}'`)
+    const all = sql(`select string_agg(payload::text, ' ') from public.operations_clients where workspace_id='${CWS}'`)
+    check(
+      '옮겨 오기4 서버에 적힌 값 — 계약일 · 끝나는 날 · 미수금 300만 원(입금 예정일) · 담당자 이름과 직함 · 직원 수 · 메모 · 업무 시작 · 계약 금액은 메모 줄로(전부 못 받은 돈으로 세지 않게)',
+      g.contract?.signedAt === D[-350] && g.contract?.endsAt === D[12] && g.fees?.length === 1 && g.fees[0].amount === 3000000 && g.fees[0].dueDate === D[-8] && !g.fees[0].receivedAt && g.contactName === '이수진' && g.contactTitle === '부장' && /강가온/.test(JSON.stringify(g)) && /매월 둘째 주 방문/.test(JSON.stringify(g.notes_list)) && g.contract?.cashAmount == null && /6,000,000원/.test(g.contract?.note ?? '') && Object.values(g.services ?? {}).filter((x) => x.status === 'in_progress').length === 1 && works.includes('정책자금 컨설팅') && works.includes('노무자문'),
+      { c: g.contract, f: g.fees, n: g.contactName, t: g.contactTitle, works, sv: g.services },
+    )
+    check(
+      "옮겨 오기5 지어내지 않음 — '재작년 봄' 은 계약일이 아니라 메모 · '없음' 은 빈 칸 · 끝난 고객의 업무는 시작하지 않음 · 비밀번호 0 · 구분대로 상태",
+      !ba.contract?.signedAt && /재작년 봄/.test(JSON.stringify(ba.notes_list)) && (na.fees ?? []).length === 0 && !/없음/.test(JSON.stringify(na.notes_list ?? [])) && Object.values(ma.services ?? {}).every((x) => (x.status ?? 'not_started') === 'not_started') && !/gaon!2026/.test(all) && one('라온물류', 'status') === 'waiting' && one('마루건설', 'status') === 'completed',
+      { ba: [ba.contract, ba.notes_list], ma: ma.services, st: [one('라온물류', 'status'), one('마루건설', 'status')] },
+    )
+
+    // 4. 오늘 화면 · 보낼 안내 · 업체 화면
+    await T('bulk-done-today').click()
+    await page.waitForTimeout(1500)
+    for (const h of ['다가오는 마감 · 약속', '안부 챙길 계약 고객']) await page.locator('main summary, main button').filter({ hasText: h }).first().click().catch(() => {})
+    await page.waitForTimeout(500)
+    const today = (await mainText(page)).replace(/\s+/g, ' ')
+    await shot('m4-today', true)
+    await T('today-notices-open').first().click()
+    await page.locator('[data-testid="notice-row"]').first().waitFor()
+    const notices = await page.locator('[data-testid="notice-row"]').allInnerTexts()
+    await shot('m5-notices')
+    await page.keyboard.press('Escape')
+    check("옮겨 오기6b 왼쪽 메뉴 고객 수가 바로 29(잠재 1곳 빼고) · 두 해 전에 끝난 마루건설에 '계약 3주년 · 함께한 지' 라고 하지 않음", /고객 관리\s*29/.test((await flat(page.locator('aside').first()))) && !/마루건설\s*계약 \d주년/.test(today), (await flat(page.locator('aside').first())).slice(0, 200))
+    check('옮겨 오기6 오늘 화면 — 재계약할 곳(가온정밀) · 받을 날 지난 돈의 안내 문구가 첫날부터 · 금액 그대로 · 운영자 말 0', today.includes('가온정밀') && notices.some((x) => x.includes('가온정밀') && x.includes('300만')) && !OPERATOR_WORDS.test(today) && leaked(today).length === 0, { notices: notices.map((x) => x.replace(/\s+/g, ' ').slice(0, 160)), today: today.slice(0, 700) })
+    const gid = one('가온정밀(주)', 'id')
+    await go(`/ops/clients/${gid}`)
+    const cl = (await mainText(page)).replace(/\s+/g, ' ')
+    await shot('m6-client', true)
+    await go(`/ops/clients/${gid}?tab=work`)
+    const wk = (await mainText(page)).replace(/\s+/g, ' ')
+    await shot('m7-work')
+    check("옮겨 오기7 업체 화면 — 지금 할 것 · 수금 1 · 업무 탭에 '정책자금 컨설팅' 진행 중", /지금 할 것 \d/.test(cl) && /수금 1/.test(cl) && wk.includes('정책자금 컨설팅') && wk.includes('진행 중'), { cl: cl.slice(0, 500), wk: wk.slice(0, 400) })
+    await go('/ops/decide')
+    const decide = (await mainText(page)).replace(/\s+/g, ' ')
+    await shot('m7b-decide', true)
+    // 아직 계약 전인 라온물류(가망) 한 곳만 — 하던 고객 28곳에는 첫날 묻지 않는다
+    const asks = (decide.match(/(\S+) 다음 (?:약속|할 일)이 (?:없어요|비었어요)/g) ?? []).filter((x) => !x.startsWith('라온물류')).length
+    check("옮겨 오기7b 옮긴 첫날 '확인할 것' 에 '다음 할 일이 비었어요' 가 쏟아지지 않는다", asks === 0, { asks, d: decide.slice(0, 600) })
+    await go('/sales/board')
+    check('옮겨 오기8 영업 관리 — 구분이 가망인 라온물류는 잠재 칸에', (await flat(page.locator('[data-testid="sales-board"] [data-sales-col="lead"]'))).includes('라온물류'))
+
+    // 5. 같은 목록 · 내려받은 목록을 다시 넣어도 두 벌이 되지 않는다
+    await go('/ops/clients?bulk=1')
+    await T('bulk-paste-text').fill(LIST)
+    await page.waitForTimeout(500)
+    const again = { add: await T('bulk-paste-summary').getAttribute('data-add'), dupes: await T('bulk-paste-summary').getAttribute('data-dupes'), fill: await T('bulk-paste-fill').count(), off: await T('bulk-paste-submit').isDisabled(), t: (await flat(T('bulk-paste-skips'))).slice(0, 300) }
+    check('옮겨 오기9 같은 목록을 또 넣으면 — 새로 등록 0 · 채울 빈 칸 0 · 단추 꺼짐', again.add === '0' && again.dupes === '30' && again.fill === 0 && again.off, again)
+    await page.locator('[role="dialog"]').getByRole('button', { name: '닫기', exact: true }).last().click()
+    await page.locator('[data-guide="fn-clients-tools"]').first().click()
+    await page.waitForTimeout(300)
+    const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 10000 }), T('clients-csv').click()])
+    const csv = readFileSync(await dl.path(), 'utf8')
+    await go('/ops/clients?bulk=1')
+    await T('bulk-paste-text').fill(csv.replace(/^﻿/, ''))
+    await page.waitForTimeout(500)
+    const csvIn = { add: await T('bulk-paste-summary').getAttribute('data-add'), dupes: await T('bulk-paste-summary').getAttribute('data-dupes'), fill: await T('bulk-paste-fill').count(), t: (await flat(T('bulk-paste'))).slice(0, 700) }
+    check('옮겨 오기10 내려받은 업체 목록을 그대로 다시 넣어도 — 새로 등록 0 · 채울 빈 칸 0', csvIn.add === '0' && csvIn.dupes === '30' && csvIn.fill === 0, csvIn)
+
+    // 6. 고친 목록 — 새 1곳 + 있던 곳의 빈 칸 → 되돌리기
+    const snap = () => sql(`select md5(string_agg(company_name || status || coalesce(next_action,'') || (payload - 'updatedAt')::text, '|' order by company_name)) from public.operations_clients where workspace_id='${CWS}'`)
+    const was = snap()
+    await T('bulk-paste-text').fill(['업체명\t대표\t이메일\t만기일\t비고', `새로온상사\t신새롬\tnew@example.com\t\t`, `목록상사1\t김목록\tlist1@example.com\t${dot(D[200])}\t주차는 뒤편에`, `가온정밀(주)\t강가온\tgaon@example.com\t${dot(D[200])}\t`, `다솜테크\t다른사람\tother@example.com\t${dot(D[200])}\t`].join('\n'))
+    await page.waitForTimeout(500)
+    const unsure = await flat(T('bulk-paste-unsure'))
+    await shot('m7c-again')
+    await page.locator('[data-testid="bulk-paste-kind"][data-value="contract"]').click()
+    await T('bulk-paste-submit').click()
+    await T('bulk-done').waitFor({ timeout: 20000 })
+    const da = JSON.parse(one('다솜테크', 'payload'))
+    check("옮겨 오기11b 이름만 같고 대표가 다른 다솜테크 — 채우지 않고 '다른 회사로 새로 등록하기' 로 묻는다(켜지 않으면 넣지 않음)", unsure.includes('다솜테크(다른사람)') && unsure.includes('켜지 않으면 이번에는 넣지 않아요') && !/other@example/.test(JSON.stringify(da)), { unsure, e: da.contactEmail })
+    const m1 = JSON.parse(one('목록상사1', 'payload'))
+    const g2 = JSON.parse(one('가온정밀(주)', 'payload'))
+    const done2 = await flat(T('bulk-done-line'))
+    check('옮겨 오기11 고친 목록 — 새 1곳 · 있던 2곳은 빈 칸만(끝나는 날이 적혀 있던 가온정밀의 날짜 · 대표는 그대로)', done2.includes('새로 1곳') && done2.includes('이미 있던 2곳') && m1.contract?.endsAt === D[200] && m1.contactEmail === 'list1@example.com' && g2.contract?.endsAt === D[12] && g2.contactEmail === 'gaon@example.com' && /목록에 적힌 계약 끝나는 날/.test(JSON.stringify(g2.notes_list)), { done2, m1: [m1.contract?.endsAt, m1.contactEmail], g2: [g2.contract?.endsAt, g2.contactEmail] })
+    await T('bulk-undo').click()
+    await T('bulk-undo-yes').click()
+    await page.waitForTimeout(2500)
+    check('옮겨 오기12 [되돌리기] — 새 1곳은 빠지고 채운 칸은 비워져 넣기 전과 글자 그대로 같다(서버)', count() === 30 && snap() === was && one('새로온상사', 'count(*)') === '0', { n: count(), same: snap() === was })
+    await ctx.close()
+
+    // 7. 휴대폰
+    {
+      const { ctx: c2, page: p } = await newPage({ width: 390, height: 844 })
+      await login(p, CUSTOMER)
+      await go('/ops/clients?bulk=1', p)
+      await T('bulk-paste-text', p).fill(LIST.replace(/가온정밀/g, '새가온정밀').replace(/101-81-00001/, '101-81-99991'))
+      await p.waitForTimeout(500)
+      const small = (await p.locator('[role="dialog"] button, [role="dialog"] summary, [role="dialog"] select').evaluateAll((els) => els.map((e) => ({ t: (e.textContent ?? '').trim().slice(0, 20), h: Math.round(e.getBoundingClientRect().height) })))).filter((x) => x.h > 0 && x.h < 40)
+      const w1 = await overflowX(p)
+      await shot('m8-390-read', false, p)
+      await T('bulk-paste-submit', p).click()
+      await T('bulk-done', p).waitFor({ timeout: 20000 })
+      const w2 = await overflowX(p)
+      const small2 = (await p.locator('[role="dialog"] button').evaluateAll((els) => els.map((e) => ({ t: (e.textContent ?? '').trim().slice(0, 20), h: Math.round(e.getBoundingClientRect().height) })))).filter((x) => x.h > 0 && x.h < 40)
+      await shot('m9-390-done', false, p)
+      await T('bulk-done-client', p).first().click()
+      await p.waitForTimeout(900)
+      check('옮겨 오기13 390 — 옆 넘침 0 · 단추 40px 이상 · 결과의 업체 이름을 누르면 그 업체 화면', w1 <= 0 && w2 <= 0 && small.length === 0 && small2.length === 0 && /\/ops\/clients\/.+/.test(new URL(p.url()).pathname), { w1, w2, small, small2, u: p.url() })
+      await c2.close()
+    }
+    sql(`delete from public.operations_clients where workspace_id='${CWS}'`)
+    sql(`delete from public.ops_custom_services where workspace_id='${CWS}'`)
+  }
+  if (ONLY === 'move') throw new Error('OFFER_ONLY')
+
+  // ============================== 0‴. 모으기 — 이미 있는 고객이 상담 신청 링크로 또 들어온다(D-1018 · npm run qa:gather) ==============================
+  if (ONLY === '' || ONLY === 'gather') {
+    const day = (n) => sql(`select to_char((now() at time zone 'Asia/Seoul')::date + ${n}, 'YYYY-MM-DD')`)
+    const rec = (id, q) => sql(`select ${q} from public.operations_clients where id='${id}'`)
+    const row = (id, name, status, payload, next = '', due = null) =>
+      sql(`insert into public.operations_clients (workspace_id, id, company_name, status, next_action, next_action_due_date, payload) values ('${CWS}', '${id}', '${name}', '${status}', '${next}', ${due ? `'${due}'` : 'null'}, '${JSON.stringify(payload).replace(/'/g, "''")}'::jsonb)`)
+    row('cw-g1', '새봄식품', 'active', { representativeName: '강하람', contactPhone: '010-7777-1234', industry: '식품 제조', contract: { signedAt: '2026-03-02' } }, '중간 보고 · 오후 3시', day(3))
+    row('cw-g2', '다른상사', 'active', { representativeName: '강하람', contactPhone: '010-7777-1234', businessNumber: '321-81-22222' })
+    const { ctx, page } = await newPage({ width: 1440, height: 1000 })
+    await login(page, CUSTOMER)
+    page.setDefaultTimeout(8000)
+    const shot = async (n, full = false, p = page) => SHOTS && p.screenshot({ path: `${SHOTS}/${n}.png`, fullPage: full }).catch(() => {})
+    const go = async (u, p = page) => { await p.goto(BASE + u, { waitUntil: 'networkidle' }); await p.waitForTimeout(500) }
+    const T = (id, p = page) => p.getByTestId(id)
+    const flat = async (l) => (await l.innerText().catch(() => '')).replace(/\s+/g, ' ')
+    const toastText = () => page.evaluate(() => [...document.querySelectorAll('[data-testid="toast-stack"] [role="status"]')].map((n) => n.innerText).join(' | '))
+    const SAID = '작년에 도와주신 회사입니다. 이번에 직원 두 명 뽑는데 또 상담 받고 싶어요'
+    const ask = async (slug, name, company, tel, message) => {
+      const { ctx: c, page: p } = await newPage({ width: 390, height: 844 })
+      await go(`/ask/${slug}`, p)
+      await T('intake-name', p).fill(name)
+      if (company) await T('intake-company', p).fill(company)
+      await T('intake-phone', p).fill(tel)
+      await T('intake-message', p).fill(message)
+      await T('intake-consent', p).check()
+      await T('intake-submit', p).click()
+      await T('intake-done', p).waitFor()
+      await c.close()
+    }
+    const todos = (id) => sql(`select coalesce(string_agg(content || '@' || coalesce(due_date::text, ''), ' | ' order by content), '') from public.ops_journal_entries where client_id='${id}' and entry_type='follow_up'`)
+    const state = (from) => ({
+      fromArchived: rec(from, `coalesce(payload->>'archivedAt', '')`) !== '',
+      keepNext: rec('cw-g1', 'next_action'),
+      keepName: rec('cw-g1', 'company_name'),
+      keepIndustry: rec('cw-g1', `payload->>'industry'`),
+      notes: rec('cw-g1', `coalesce(jsonb_array_length(payload->'notes_list'), 0)`),
+      note: rec('cw-g1', `coalesce(payload->'notes_list'->0->>'text', '')`),
+      gathered: rec('cw-g1', `(select count(*) from jsonb_array_elements(coalesce(payload->'activity', '[]'::jsonb)) a where a->>'text' like '%이 업체로 모음')`),
+      todo: todos('cw-g1'),
+    })
+    const openNotice = async (p = page) => {
+      await go('/', p)
+      await T('today-notices-open', p).first().click()
+      await p.locator('[data-testid="notice-row"][data-kind="hello"]').first().waitFor()
+    }
+
+    await go('/marketing/basics?open=intake')
+    if (await T('mk-intake-title').count()) await T('mk-intake-title').fill('한빛경영컨설팅 상담 신청')
+    await T('mk-intake-create').click()
+    await page.locator('[data-testid="mk-intake"][data-link="1"]').waitFor()
+    const slug = (await T('mk-intake-url').innerText()).trim().split('/ask/')[1]
+
+    // 1. 회사 이름을 안 적고 다시 신청 — 사람 이름으로 들어온다
+    await ask(slug, '강하람', '', '010-7777-1234', SAID)
+    const first = sql(`select id from public.operations_clients where workspace_id='${CWS}' and id not like 'cw-%' and company_name like '%강하람%' limit 1`)
+    await openNotice()
+    const line = await flat(page.locator('[data-testid="notice-row"][data-kind="hello"]').first())
+    await shot('g1-notice')
+    check("모으기1 오늘 '첫 인사' 줄 — 같은 분의 기록이 이미 있다고 알리고 그 자리에서 모을 수 있다", line.includes('같은 분의 기록이 이미 있어요') && (await T('notice-gather').count()) === 1, line)
+    await T('notice-gather').first().click()
+    await T('gather-sheet').waitFor()
+    await page.waitForTimeout(700)
+    const which = await flat(T('gather-sheet'))
+    await shot('g2-which')
+    check('모으기2 한 대표의 회사가 둘이면 — 저절로 고르지 않고 어느 업체인지 묻는다', which.includes('새봄식품') && which.includes('다른상사') && (await T('gather-run').count()) === 0, which)
+    await page.locator('[data-testid="gather-which"] button[data-client="cw-g1"]').click()
+    await page.waitForTimeout(500)
+    const sheetText = await flat(T('gather-sheet'))
+    const from = await flat(T('gather-from'))
+    const keep = await flat(T('gather-keep'))
+    await shot('g2-sheet')
+    check('모으기3 창 — 신청으로 들어온 쪽이 옮길 기록 · 하던 업체가 남을 업체 · 남긴 말이 보인다 · 바꾸기 단추 없음(하던 업체는 못 옮긴다)', from.includes('강하람') && keep.includes('새봄식품') && sheetText.includes('작년에 도와주신 회사입니다') && (await T('gather-swap').count()) === 0, { from, keep, sheetText })
+
+    // 2. 마지막 저장(보관)이 끊긴다 → 다시 누르면 이어서 · 두 벌 0
+    let cut = true
+    const patch = (r) => r.request().method() === 'PATCH' && cut && decodeURIComponent(r.request().url()).includes(first)
+    await page.route('**/rest/v1/operations_clients*', (r) => (patch(r) ? r.abort() : r.fallback()))
+    await T('gather-run').click()
+    await T('gather-error').waitFor({ timeout: 15000 })
+    const err = await flat(T('gather-error'))
+    const mid = state(first)
+    await shot('g3-cut')
+    check('모으기4 중간에 끊기면 — 모았다고 하지 않는다 · 한국어로 다시 누르라고 · 옮길 쪽은 그대로 목록에', !mid.fromArchived && /다시/.test(err) && !/fetch|Error/.test(err), { err, mid })
+    cut = false
+    await T('gather-run').click()
+    await page.waitForTimeout(1500)
+    await page.unroute('**/rest/v1/operations_clients*')
+    const done = state(first)
+    const toast = await toastText()
+    await shot('g4-done')
+    check('모으기5 다시 누르면 이어서 — 옮긴 쪽 보관 · 남긴 말은 메모 한 장 · 연락 할 일 한 줄 · 하던 약속 · 이름 · 업종 그대로', done.fromArchived && done.notes === '1' && done.note.includes(SAID) && done.gathered === '1' && done.keepNext === '중간 보고 · 오후 3시' && done.keepName === '새봄식품' && done.keepIndustry === '식품 제조' && done.todo.split(' | ').length === 1 && done.todo.startsWith('상담 신청하셨어요 — 연락드리기'), done)
+    check('모으기6 알림 — 어디로 모았고 하나는 보관했다고', /새봄식품/.test(toast) && /보관/.test(toast) && /되돌리기/.test(toast), toast)
+
+    // 3. 되돌리기
+    await page.getByRole('button', { name: '되돌리기' }).first().click()
+    await page.waitForTimeout(1800)
+    const back = state(first)
+    check('모으기7 [되돌리기] — 두 기록이 처음대로 · 메모 0 · 할 일 0', !back.fromArchived && back.notes === '0' && back.todo === '' && back.keepNext === '중간 보고 · 오후 3시', back)
+
+    // 4. 업체 화면에서 — '지금 할 것' → 모으고 남은 업체로
+    sql(`insert into public.ops_journal_entries (workspace_id, owner_id, id, entry_type, content, client_id) select workspace_id, user_id, '00000000-0000-4000-8000-0000000000d8', 'note', '통화 — 명절 뒤에 다시 보자고', '${first}' from public.workspace_members where workspace_id='${CWS}' limit 1`)
+    await go(`/ops/clients/${first}`)
+    const pill = await flat(T('client-now'))
+    await shot('g5-client')
+    await T('client-now').click()
+    if (await T('now-twin').count()) await T('now-twin').click()
+    await T('gather-sheet').waitFor()
+    await page.waitForTimeout(500)
+    await page.locator('[data-testid="gather-which"] button[data-client="cw-g1"]').click()
+    await page.waitForTimeout(500)
+    const lines2 = await flat(T('gather-lines'))
+    await shot('g6-client-sheet')
+    await T('gather-run').click()
+    await page.waitForURL(/\/ops\/clients\/cw-g1/, { timeout: 10000 }).catch(() => {})
+    await page.waitForTimeout(1200)
+    const moved = sql(`select client_id from public.ops_journal_entries where id='00000000-0000-4000-8000-0000000000d8'`)
+    await shot('g7-kept')
+    check('모으기8 업체 화면 — 모으면 남은 업체 화면으로 · 업무 일기도 따라온다', page.url().includes('/ops/clients/cw-g1') && moved === 'cw-g1' && lines2.includes('업무 일기') && state(first).fromArchived, { pill, url: page.url(), moved, lines2 })
+    await go('/ops/clients')
+    const list = await flat(page.locator('main'))
+    check('모으기9 고객 관리 목록에는 남은 업체만', list.includes('새봄식품') && !/강하람 님|상담 신청 — 연락드리기/.test(list), list.slice(0, 600))
+    // 4″. 이름도 번호도 다른 같은 분 — 업체 [더보기] 에서 직접 골라 모은다
+    row('cw-g6', '하람푸드 준비중', 'waiting', { representativeName: '강하람', contactPhone: '031-222-3333', notes: '공장 이전 검토' }, '전화 약속', day(1))
+    await go('/ops/clients/cw-g6')
+    const quiet = await T('client-now').count() ? await flat(T('client-now')) : ''
+    await page.getByRole('button', { name: '더보기' }).first().click()
+    await T('more-gather').click()
+    await T('gather-find').fill('새봄')
+    await page.waitForTimeout(400)
+    await shot('g11-manual')
+    const found = await T('gather-which').locator('button').count()
+    await T('gather-which').locator('button').first().click()
+    await page.waitForTimeout(500)
+    const manualLines = await flat(T('gather-lines'))
+    await shot('g12-manual-lines')
+    await T('gather-run').click()
+    await page.waitForURL(/\/ops\/clients\/cw-g1/, { timeout: 10000 }).catch(() => {})
+    await page.waitForTimeout(1200)
+    const m = state('cw-g6')
+    check('모으기12 저절로 못 찾은 같은 분 — [더보기] › [다른 기록과 모으기] 로 직접 · 하던 약속은 그대로 두고 저쪽 약속은 할 일로', !/같은 분/.test(quiet) && found === 1 && m.fromArchived && m.keepNext === '중간 보고 · 오후 3시' && m.todo.includes('전화 약속@' + day(1)) && m.note.includes('공장 이전 검토') && m.note.includes('031-222-3333'), { quiet, found, manualLines, m })
+    await ctx.close()
+
+    // 5. 두 곳 모두 돈이 붙어 있으면 모으지 않는다 · 390
+    {
+      row('cw-g3', '두곳상사', 'waiting', { representativeName: '오두리', contactPhone: '010-3333-4444', fees: [{ id: 'f1', label: '착수금', amount: 1000000, dueDate: '', receivedAt: null, kind: 'deposit', serviceKey: null, agentFee: null, agentName: '', agentPaidAt: null, note: '' }] })
+      row('cw-g4', '(주)두곳상사', 'active', { representativeName: '오두리', contactPhone: '010-3333-4444' })
+      const { ctx: c2, page: p } = await newPage({ width: 390, height: 844 })
+      await login(p, CUSTOMER)
+      p.setDefaultTimeout(8000)
+      const over = () => p.evaluate(() => { const d = [...document.querySelectorAll('[role="dialog"]')].at(-1); if (!d) return { w: -1, small: [] }; return { w: d.scrollWidth - d.clientWidth, small: [...d.querySelectorAll('button,a')].filter((e) => e.offsetParent && e.getBoundingClientRect().height < 39).map((e) => e.innerText.trim().slice(0, 14)) } })
+      await go('/ops/clients/cw-g4', p)
+      await T('client-now', p).click()
+      if (await T('now-twin', p).count()) await T('now-twin', p).click()
+      await T('gather-sheet', p).waitFor()
+      await p.waitForTimeout(600)
+      await shot('g8-390-blocked', false, p)
+      const b1 = await over()
+      check('모으기10 두 곳 모두 계약 · 돈이 있으면 — 모으기 단추 없이 까닭과 두 업체로 가는 길', (await T('gather-blocked', p).count()) === 1 && (await T('gather-run', p).count()) === 0, await flat(T('gather-sheet', p)))
+      sql(`update public.operations_clients set payload = payload || jsonb_build_object('archivedAt', now()::text) where id in ('cw-g3','cw-g4','cw-g2')`)
+      // 같은 번호로 하루 안에 또 신청하면 서버가 하나로 본다(0027) — 다른 고객으로
+      row('cw-g5', '늘찬상사', 'active', { representativeName: '문늘찬', contactPhone: '010-5555-6666' })
+      await ask(slug, '문늘찬', '늘찬상사', '010-5555-6666', '전화 주세요')
+      await openNotice(p)
+      await shot('g9-390-notice', false, p)
+      await T('notice-gather', p).first().click()
+      await T('gather-sheet', p).waitFor()
+      await p.waitForTimeout(600)
+      await shot('g10-390-sheet', false, p)
+      const b2 = await over()
+      check('모으기11 390 — 옆 넘침 0 · 단추 40px 이상', b1.w <= 0 && b2.w <= 0 && b1.small.length === 0 && b2.small.length === 0, { b1, b2 })
+      await c2.close()
+    }
+    sql(`delete from public.ops_journal_entries where client_id like 'cw-g%'`)
+    sql(`delete from public.operations_clients where workspace_id='${CWS}' and (id like 'cw-g%' or payload->>'contactPhone' in ('010-7777-1234', '010-5555-6666'))`)
+    sql(`delete from public.public_intake_links where workspace_id='${CWS}'`)
+  }
+  if (ONLY === 'gather') throw new Error('OFFER_ONLY')
   // ============================== 1. 첫날 — 빈 계정으로 화면 한 바퀴 ==============================
   const phone = await newPage({ width: 390, height: 844 })
   const pc = await newPage({ width: 1440, height: 900 })

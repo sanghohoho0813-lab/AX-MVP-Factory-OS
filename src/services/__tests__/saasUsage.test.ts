@@ -788,7 +788,7 @@ async function run() {
     fnMissing.length === 0 && fnThin.length === 0 && fnNoMenu.length === 0 && fnBadBasic.length === 0 && usedFn.size >= 50 && functionGuidesOf('sales').length === 6 /* D-1016 메모 정리하기 */ &&
       !functionGuidesOf('client-ops', { pilot: true }).some((x) => ['fn-client-portal', 'fn-client-consulting', 'fn-client-ai'].includes(x.key)) &&
       !functionGuidesOf('client-ops', { pilot: true, basic: true }).some((x) => x.key === 'fn-client-funding') &&
-      functionGuidesOf('client-ops').length === CLIENT_DETAIL_TABS.length + 27 /* D-654 녹음해서 적기 · D-667 지금 할 것 · D-680 이 업체 사례로 글 쓰기 · D-681 고객에게 보낼 보고서 · D-689 고객에게 추천 · D-713 이 업체로 AI 비서에게 묻기 · D-975 반응 남기기 */ && functionGuidesOf('client-ops', { pilot: true }).every((x) => !x.key.startsWith('fn-talk-')) && functionGuidesOf('decide').length === 2 && functionGuidesOf('calendar').length === 4 /* D-757 주간 · 월간 · 연간 */ && functionGuidesOf('today').length === 10 /* D-1007 약속 결과 남기기 · D-653 보낼 안내 · D-657 받은 서류 · D-681 고객 화면 챙길 것 · D-684 재계약했어요 · D-899 바로 하기 */ && functionGuidesOf('mk-threads').length === 7 /* D-680 내 고객 사례 넣기 · 고객 이름 가리기 */ && functionGuidesOf('mk-plan').length === 1 && functionGuidesOf('mk-shorts').length === 1 && functionGuidesOf('mk-week').length === 2 && functionGuidesOf('mk-make').length === 2 && functionGuidesOf('mk-top').length === 1 && functionGuidesOf('mk-basics').length === 4 && functionGuidesOf('settings', { pilot: true, basic: true }).some((x) => x.key === 'fn-export') && functionGuidesOf('settings', { pilot: true, basic: true }).some((x) => x.key === 'fn-textscale') && menuGuide('fn-client-smart').what.includes('제도') && !menuGuide('fn-client-smart', { basic: true }).what.includes('제도') && hasMenuGuide('fn-search'),
+      functionGuidesOf('client-ops').length === CLIENT_DETAIL_TABS.length + 28 /* D-1018 같은 분의 기록 모으기 · D-654 녹음해서 적기 · D-667 지금 할 것 · D-680 이 업체 사례로 글 쓰기 · D-681 고객에게 보낼 보고서 · D-689 고객에게 추천 · D-713 이 업체로 AI 비서에게 묻기 · D-975 반응 남기기 */ && functionGuidesOf('client-ops', { pilot: true }).every((x) => !x.key.startsWith('fn-talk-')) && functionGuidesOf('decide').length === 2 && functionGuidesOf('calendar').length === 4 /* D-757 주간 · 월간 · 연간 */ && functionGuidesOf('today').length === 10 /* D-1007 약속 결과 남기기 · D-653 보낼 안내 · D-657 받은 서류 · D-681 고객 화면 챙길 것 · D-684 재계약했어요 · D-899 바로 하기 */ && functionGuidesOf('mk-threads').length === 7 /* D-680 내 고객 사례 넣기 · 고객 이름 가리기 */ && functionGuidesOf('mk-plan').length === 1 && functionGuidesOf('mk-shorts').length === 1 && functionGuidesOf('mk-week').length === 2 && functionGuidesOf('mk-make').length === 2 && functionGuidesOf('mk-top').length === 1 && functionGuidesOf('mk-basics').length === 4 && functionGuidesOf('settings', { pilot: true, basic: true }).some((x) => x.key === 'fn-export') && functionGuidesOf('settings', { pilot: true, basic: true }).some((x) => x.key === 'fn-textscale') && menuGuide('fn-client-smart').what.includes('제도') && !menuGuide('fn-client-smart', { basic: true }).what.includes('제도') && hasMenuGuide('fn-search'),
     `missing=${fnMissing.join()} thin=${fnThin.join()} nomenu=${fnNoMenu.join()} basic=${fnBadBasic.join()} used=${usedFn.size}`,
   )
   // 받는 쪽이 없으면 일까지 건너뛰는 꼴 — `onSaved?.(await undo())` 는 onSaved 가 없을 때 undo 도 부르지 않는다(말로 한 [보냈어요] 되돌리기가 실제로 안 되던 까닭)
@@ -824,7 +824,7 @@ async function run() {
     const r1 = rowsFromTable(t1, g1)
     check(
       'K21 붙여넣기 — 제목 줄(탭): 칸 순서와 상관없이 회사 · 대표 · 전화 · 사업자등록번호 · 업종 · 번호는 000-00-00000 으로 · 빈 줄 버림',
-      g1.header && g1.columns.join() === 'contactPhone,companyName,contactName,businessNumber,industry' && r1.rows.length === 2 && r1.rows[0].companyName === '한솔테크(주)' && r1.rows[0].contactName === '김한솔' && r1.rows[0].contactPhone === '010-1234-5678' && r1.rows[0].businessNumber === '123-45-67890' && r1.rows[0].industry === '제조업' && r1.rows[1].businessNumber === '220-81-62517',
+      g1.header && g1.columns.join() === 'contactPhone,companyName,representativeName,businessNumber,industry' && r1.rows.length === 2 && r1.rows[0].companyName === '한솔테크(주)' && r1.rows[0].contactName === '김한솔' && r1.rows[0].contactPhone === '010-1234-5678' && r1.rows[0].businessNumber === '123-45-67890' && r1.rows[0].industry === '제조업' && r1.rows[1].businessNumber === '220-81-62517',
       JSON.stringify({ g1, rows: r1.rows }),
     )
     // ② 제목 줄 없음 — 칸 안의 모양으로(사업자등록번호 · 전화 · 사람 이름 · 회사 말)
@@ -847,7 +847,8 @@ async function run() {
     const r6 = rowsFromTable(t6, guessColumns(t6))
     const many = splitPaste(Array.from({ length: PASTE_MAX_ROWS + 5 }, (_, i) => `업체${i + 1}상사`).join('\n'))
     const r7 = rowsFromTable(many, guessColumns(many))
-    check('K21 붙여넣기 — 열 자리가 아닌 번호 · 전화 모양이 아닌 글은 비움 · 이름 없는 줄 뺌 · 한 번에 200곳(넘는 줄 수 알림)', r6.rows.length === 1 && r6.rows[0].businessNumber === '' && r6.rows[0].contactPhone === '' && r6.noName === 1 && r7.rows.length === PASTE_MAX_ROWS && r7.over === 5, JSON.stringify({ r6, over: r7.over }))
+    const p7 = planBulk(r7.rows, [normalizeClientOps({ id: 'z', workspaceId: 'w', companyName: '업체1상사', createdAt: '2026-11-01T00:00:00Z', updatedAt: '2026-11-01T00:00:00Z' })])
+    check('K21 붙여넣기 — 열 자리가 아닌 번호 · 전화 모양이 아닌 글은 비움 · 이름 없는 줄 뺌 · 한 번에 200곳(이미 있는 곳은 안 셈 · 남은 곳은 이어서)', r6.rows.length === 1 && r6.rows[0].businessNumber === '' && r6.rows[0].contactPhone === '' && r6.noName === 1 && r7.rows.length === PASTE_MAX_ROWS + 5 && p7.add.length === PASTE_MAX_ROWS && p7.later === 4 && p7.dupes.length === 1 && bulkSummaryLine(p7, r7).includes('남은 4곳은 이어서'), JSON.stringify({ r6, later: p7.later }))
     // ⑦ D-584 업체 목록 내려받기(CSV) — 제목 줄 · 쉼표/따옴표 감싸기 · 식으로 읽히는 첫 글자 막기 · 보관한 업체 빼기 · 그대로 붙여넣으면 다시 읽힘
     {
       const mk7 = (id: string, companyName: string, extra: Record<string, unknown> = {}) => normalizeClientOps({ id, workspaceId: 'w', companyName, createdAt: '2026-11-01T00:00:00Z', updatedAt: '2026-11-01T00:00:00Z', ...extra })
@@ -866,8 +867,8 @@ async function run() {
       const doubledQuote = csv.includes('"서류 ""받기"""')
       const guarded = csv.includes("'=1+1상사") && csv.includes("'+82-10-3333-4444")
       check(
-        "K21 내려받기(CSV) — 제목 줄 11칸 · 보관한 업체 빼고 3곳 · 쉼표 든 이름은 따옴표 · 따옴표는 두 번 · = + 로 시작하면 앞에 ' · 잠재고객 구분 · 그대로 붙여넣으면 3곳 다시 읽힘(회사 · 대표 · 전화 · 번호 · 업종)",
-        lines[0] === CLIENTS_CSV_HEADER.join(',') && CLIENTS_CSV_HEADER.length === 11 && count === 3 && lines.length === 4 && !csv.includes('보관한상사') && quotedName && doubledQuote && guarded && csv.includes(',잠재고객,') && gBack.header && gBack.columns.slice(0, 5).join() === 'companyName,contactName,contactPhone,businessNumber,industry' && rBack.rows.length === 3 && rBack.rows.some((r) => r.companyName === '한솔, 테크(주)' && r.contactName === '김한솔' && r.businessNumber === '123-45-67890' && r.industry === '제조업'),
+        "K21 내려받기(CSV) — 제목 줄 18칸(D-1017 — 담당자 · 회사 전화 · 직원 수 · 설립일 · 계약 칸까지) · 보관한 업체 빼고 3곳 · 쉼표 든 이름은 따옴표 · 따옴표는 두 번 · = + 로 시작하면 앞에 ' · 잠재고객 구분 · 그대로 붙여넣으면 3곳 다시 읽힘(회사 · 대표 · 전화 · 번호 · 업종)",
+        lines[0] === CLIENTS_CSV_HEADER.join(',') && CLIENTS_CSV_HEADER.length === 18 && count === 3 && lines.length === 4 && !csv.includes('보관한상사') && quotedName && doubledQuote && guarded && csv.includes(',잠재고객,') && gBack.header && gBack.columns.slice(0, 5).join() === 'companyName,representativeName,contactPhone,businessNumber,industry' && rBack.rows.length === 3 && rBack.rows.some((r) => r.companyName === '한솔, 테크(주)' && r.contactName === '김한솔' && r.businessNumber === '123-45-67890' && r.industry === '제조업'),
         JSON.stringify({ lines, g: gBack, n: rBack.rows.length, quotedName, doubledQuote, guarded }),
       )
     }
@@ -878,8 +879,8 @@ async function run() {
     const p8 = planBulk(rowsFromTable(t8, guessColumns(t8)).rows, existing)
     const line8 = bulkSummaryLine(p8, { noName: 0, over: 0 })
     check(
-      'K21 붙여넣기 — 이미 있는 업체 2곳 건너뜀(번호 · 이름) · 목록 안 같은 번호 1곳 건너뜀 · 이름은 같아도 번호가 다르면 따로 등록 · 한 줄 요약',
-      p8.dupes.length === 2 && p8.repeats.length === 1 && p8.add.map((r) => r.companyName).join() === '새로운상사,새로운상사,넷째기업' && line8.includes('등록할 곳 3') && line8.includes('이미 있어 건너뛸 곳 2') && line8.includes('목록 안에서 겹치는 곳 1'),
+      'K21 붙여넣기 — 이미 있는 업체 2곳은 새로 만들지 않음(번호 · 이름) · 목록 안 같은 번호 1곳 건너뜀 · 이름은 같아도 번호가 다르면 따로 등록 · 한 줄 요약',
+      p8.dupes.length === 2 && p8.repeats.length === 1 && p8.add.map((r) => r.companyName).join() === '새로운상사,새로운상사,넷째기업' && line8.includes('등록할 곳 3') && line8.includes('이미 있는 곳 2') && line8.includes('같은 업체의 다른 줄 1(합쳐 넣어요)'),
       JSON.stringify({ add: p8.add.map((r) => [r.companyName, r.businessNumber]), dupes: p8.dupes.length, repeats: p8.repeats.length, line8 }),
     )
   }
@@ -905,7 +906,7 @@ async function run() {
     const r1 = rowsFromTable(t1, g1)
     check(
       'K23 파일 — 엑셀(.xlsx): 표 위 제목 2줄을 빼고 제목 줄부터 · 3곳 · 칸을 알아서 · 한 줄 안내(파일 이름 · 줄 수 · 뺀 줄)',
-      f1.ok && f1.rows === 4 && g1.header && g1.columns.join() === 'companyName,contactName,contactPhone,businessNumber' && r1.rows.length === 3 && r1.rows[0].businessNumber === '123-45-67890' && f1.note.includes('거래처.xlsx') && f1.note.includes('4줄') && f1.note.includes('2줄(제목)은 뺐어요'),
+      f1.ok && f1.rows === 4 && g1.header && g1.columns.join() === 'companyName,representativeName,contactPhone,businessNumber' && r1.rows.length === 3 && r1.rows[0].businessNumber === '123-45-67890' && f1.note.includes('거래처.xlsx') && f1.note.includes('4줄') && f1.note.includes('2줄(제목)은 뺐어요'),
       JSON.stringify({ f1, g1 }),
     )
     // ② 옛 한글 방식(EUC-KR) CSV — 엑셀에서 'CSV(쉼표로 분리)' 로 저장한 파일
@@ -1729,7 +1730,7 @@ async function run() {
     const r2 = rowsFromTable(t2, g2)
     check(
       'K29 이메일 · 주소 — 제목 줄(E-mail · 소재지)로 찾음 · 이메일 모양이 아니면 비움 / 제목 줄 없이 모양으로(주소 칸 ≠ 회사 이름 · "서울정밀(주)" ≠ 주소) · 3곳 다 이메일 · 주소 · 전화',
-      g1.header && g1.columns.join() === 'companyName,contactName,contactEmail,businessAddress' && r1.rows[0].contactEmail === 'hansol@example.com' && r1.rows[0].businessAddress === '경기도 성남시 분당구 판교로 1' && r1.rows[1].contactEmail === '' && r1.rows[1].businessAddress === '' && !g2.header && g2.columns.join() === 'companyName,businessAddress,contactEmail,contactPhone' && r2.rows.length === 3 && r2.rows[0].companyName === '서울정밀(주)' && r2.rows[2].businessAddress === '부산광역시 해운대구 센텀로 9' && r2.rows[1].contactEmail === 'lee@gg.kr',
+      g1.header && g1.columns.join() === 'companyName,representativeName,contactEmail,businessAddress' && r1.rows[0].contactEmail === 'hansol@example.com' && r1.rows[0].businessAddress === '경기도 성남시 분당구 판교로 1' && r1.rows[1].contactEmail === '' && r1.rows[1].businessAddress === '' && !g2.header && g2.columns.join() === 'companyName,businessAddress,contactEmail,contactPhone' && r2.rows.length === 3 && r2.rows[0].companyName === '서울정밀(주)' && r2.rows[2].businessAddress === '부산광역시 해운대구 센텀로 9' && r2.rows[1].contactEmail === 'lee@gg.kr',
       JSON.stringify({ g1, r1: r1.rows, g2, r2: r2.rows.map((r) => [r.companyName, r.businessAddress, r.contactEmail]) }),
     )
     // ③ 요약 아래 한 줄 · 이메일 다듬기 · 내려받은 CSV 를 다시 읽어도 이메일 · 주소가 돌아온다
@@ -1739,8 +1740,8 @@ async function run() {
     const gb = guessColumns(back)
     const rb = rowsFromTable(back, gb)
     check(
-      'K29 이메일 · 주소 — 요약 아래 한 줄(이메일 n곳 · 주소 n곳) · 없으면 빈 글 · 이메일 다듬기 · 내려받은 CSV(제목 줄 11칸 · 쉼표 든 주소는 따옴표)를 다시 읽으면 이메일 · 주소 그대로',
-      bulkExtrasLine(r2.rows) === '이메일 3곳 · 주소 3곳도 같이 넣어요' && bulkExtrasLine(r1.rows) === '이메일 1곳 · 주소 1곳도 같이 넣어요' && bulkExtrasLine(rowsFromTable(splitPaste('가나상사\n다라마트'), guessColumns(splitPaste('가나상사\n다라마트'))).rows) === '' && tidyEmail(' a@b.co ') === 'a@b.co' && tidyEmail('a@b') === '' && tidyEmail('없음') === '' && CLIENTS_CSV_HEADER.length === 11 && csv.includes('"대전 유성구 대학로 99, 3층"') && rb.rows.length === 1 && rb.rows[0].contactEmail === 'ceo@mail.kr' && rb.rows[0].businessAddress === '대전 유성구 대학로 99, 3층',
+      'K29 이메일 · 주소 — 요약 아래 한 줄(이메일 n곳 · 주소 n곳) · 없으면 빈 글 · 이메일 다듬기 · 내려받은 CSV(제목 줄 18칸 · 쉼표 든 주소는 따옴표)를 다시 읽으면 이메일 · 주소 그대로',
+      bulkExtrasLine(r2.rows) === '이메일 3곳 · 주소 3곳도 같이 넣어요' && bulkExtrasLine(r1.rows) === '이메일 1곳 · 주소 1곳도 같이 넣어요' && bulkExtrasLine(rowsFromTable(splitPaste('가나상사\n다라마트'), guessColumns(splitPaste('가나상사\n다라마트'))).rows) === '' && tidyEmail(' a@b.co ') === 'a@b.co' && tidyEmail('a@b') === '' && tidyEmail('없음') === '' && CLIENTS_CSV_HEADER.length === 18 && csv.includes('"대전 유성구 대학로 99, 3층"') && rb.rows.length === 1 && rb.rows[0].contactEmail === 'ceo@mail.kr' && rb.rows[0].businessAddress === '대전 유성구 대학로 99, 3층',
       JSON.stringify({ csv, gb, rb: rb.rows }),
     )
   }

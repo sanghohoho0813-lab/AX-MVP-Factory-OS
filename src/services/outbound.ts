@@ -24,7 +24,8 @@ import { uploadHintLines } from './uploadHint'
 import { autoMetOn, feeStateOf, fundingFactsOf, isConditional } from './feeStatus'
 import { withActivity } from './clientOpsActivity'
 import { customerWho } from './customerWho'
-import { HELLO_NEXT_ACTION, leftWords, samePhoneClient, type LeftWords } from './leftWords'
+import { HELLO_NEXT_ACTION, leftWords, type LeftWords } from './leftWords'
+import { twinOf } from './clientTwin'
 
 export type NoticeKind = 'hello' | 'meet' | 'docs' | 'got' | 'fee' | 'done' | 'reply'
 
@@ -65,7 +66,7 @@ export interface OutboundNotice {
   rank: number
   /** D-1014 신청하며 남긴 말 — 화면에만(문구에는 넣지 않는다) */
   said?: LeftWords | null
-  /** D-1014 같은 번호의 다른 업체(이미 있는 고객이 또 신청했을 수 있다) — 화면에만 */
+  /** D-1014 · D-1018 같은 분의 다른 기록(이미 있는 고객이 또 신청했을 수 있다) — 화면에만 */
   same?: { id: string; name: string } | null
   /** D-986 종류 이름을 따로 — 청구 안내('입금 안내' 종류 안의 한 갈래 · 고르는 말 · 표는 kind 그대로) */
   kindWord?: string
@@ -526,7 +527,10 @@ export function outboundNotices(clients: readonly ClientOpsRecord[], today: stri
   for (const c of clients) {
     if (c.archivedAt) continue
     const hello = helloNotice(c, today, sender)
-    if (hello) out.push({ ...hello, same: samePhoneClient(c, clients) })
+    if (hello) {
+      const twin = twinOf(c, clients)
+      out.push({ ...hello, same: twin ? { id: twin.id, name: twin.companyName || '(이름 없음)' } : null })
+    }
     const meet = meetNotice(c, today, sender)
     if (meet) out.push(meet)
     const got = gotNotices(c, today, sender)

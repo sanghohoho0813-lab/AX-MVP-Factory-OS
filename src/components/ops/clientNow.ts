@@ -8,7 +8,7 @@ import { outboundNotices } from '../../services/outbound'
 import { careItemFor } from '../../services/clientCare'
 import { useSenderLine } from '../layout/useCurrentUser'
 
-export type NowKind = 'uploads' | 'notices' | 'docreq' | 'renewal'
+export type NowKind = 'uploads' | 'notices' | 'docreq' | 'renewal' | 'twin'
 
 export interface NowItem {
   kind: NowKind
@@ -23,8 +23,10 @@ export interface NowItem {
 }
 
 /** 이 업체에 지금 걸린 것(급한 순서) */
-export function clientNowItems(record: ClientOpsRecord, today: string, sender: string, uploads: number, inDocs: boolean): NowItem[] {
+export function clientNowItems(record: ClientOpsRecord, today: string, sender: string, uploads: number, inDocs: boolean, twinName = ''): NowItem[] {
   const out: NowItem[] = []
+  // D-1018 같은 분의 기록이 하나 더 — 적기 전에 모으는 것이 먼저다(두 곳에 나눠 적히지 않게)
+  if (twinName) out.push({ kind: 'twin', short: '같은 분 기록', label: '같은 분의 기록', value: twinName, go: '하나로 모으기', danger: false })
   if (uploads > 0 && !inDocs) out.push({ kind: 'uploads', short: `받은 서류 ${uploads}`, label: '받은 서류', value: `${uploads}개`, go: '칸에 넣기', danger: false })
   const notices = record.archivedAt ? 0 : outboundNotices([record], today, sender).length
   if (notices > 0) out.push({ kind: 'notices', short: `보낼 안내 ${notices}`, label: '보낼 안내', value: `${notices}건`, go: '문구 보기', danger: false })
@@ -49,9 +51,9 @@ export function clientNowItems(record: ClientOpsRecord, today: string, sender: s
   return out
 }
 
-export function useClientNow(record: ClientOpsRecord | null, today: string, uploads: number, inDocs: boolean): NowItem[] {
+export function useClientNow(record: ClientOpsRecord | null, today: string, uploads: number, inDocs: boolean, twinName = ''): NowItem[] {
   const sender = useSenderLine()
-  return useMemo(() => (record ? clientNowItems(record, today, sender, uploads, inDocs) : []), [record, today, sender, uploads, inDocs])
+  return useMemo(() => (record ? clientNowItems(record, today, sender, uploads, inDocs, twinName) : []), [record, today, sender, uploads, inDocs, twinName])
 }
 
 /** D-672 이 업체에 '받았다고 알리기' 가 걸려 있나 — 올린 서류를 넣은 그 판에서 바로 잇는다 */

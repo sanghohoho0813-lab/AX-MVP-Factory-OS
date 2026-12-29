@@ -800,9 +800,11 @@ export async function listClients(workspaceId: string | null): Promise<ClientOps
 export async function createClient(
   workspaceId: string | null,
   input: CreateClientOpsInput,
+  /** D-1017 처음부터 같이 넣을 것(계약일 · 받을 돈 · 메모 …) — 만든 뒤 고치지 않고 한 번에 저장한다 */
+  fill?: (made: ClientOpsRecord) => ClientOpsRecord,
 ): Promise<ClientOpsRecord> {
   const now = nowIso()
-  const record = normalizeClientOps({
+  const made = normalizeClientOps({
     id: generateId(),
     workspaceId,
     companyName: input.companyName.trim(),
@@ -818,6 +820,7 @@ export async function createClient(
     createdAt: now,
     updatedAt: now,
   })
+  const record = fill ? normalizeClientOps({ ...fill(made), id: made.id, workspaceId: made.workspaceId, createdAt: now, updatedAt: now }) : made
   if (isLocal()) {
     writeLocal([record, ...readLocal()])
     return record

@@ -17,6 +17,8 @@ import { useToast } from '../ui/toastContext'
 import { Button } from '../ui/Button'
 import { BottomSheet } from '../ui/primitives'
 import { CallButton } from './opsControls'
+import { GatherSheet } from './GatherSheet'
+import { twinsOf } from '../../services/clientTwin'
 import { SaidLine } from '../sales/LeftWordsLine'
 import { useSenderLine } from '../layout/useCurrentUser'
 import { AuthContext } from '../../auth/authContext'
@@ -32,6 +34,7 @@ export function TodayNotices({
   workspaceId,
   onSaved,
   chip = false,
+  onGathered,
   openSignal = 0,
 }: {
   clients: ClientOpsRecord[]
@@ -41,6 +44,8 @@ export function TodayNotices({
   onSaved: (record: ClientOpsRecord) => void
   /** 휴대폰 — 숫자 한 줄(가로로 넘기는 칩 줄) 맨 앞 칩 모양으로(머리 줄에 줄을 하나 더 쓰지 않게 · qa:firstscreen) */
   chip?: boolean
+  /** D-1018 같은 분의 기록을 모으면 업무 일기 · 할 일의 업체가 바뀐다 — 화면이 다시 읽는다 */
+  onGathered?: () => void
   /** D-673 밖에서 판을 연다(종의 '첫 인사 보내기' → /?notices=1) — 값이 바뀔 때마다 한 번 */
   openSignal?: number
 }) {
@@ -84,7 +89,7 @@ export function TodayNotices({
       {/* 판은 body 로 — 오늘 머리 띠(HeroFrame) 안에 그리면 아래 대화창 칸이 판 위로 올라온다(쌓임 순서) */}
       {open &&
         createPortal(
-          <NoticeSheet items={items} today={today} workspaceId={workspaceId} clients={clients} onSaved={onSaved} onClose={() => setOpen(false)} />,
+          <NoticeSheet items={items} today={today} workspaceId={workspaceId} clients={clients} onSaved={onSaved} onGathered={onGathered} onClose={() => setOpen(false)} />,
           document.body,
         )}
     </>
@@ -116,6 +121,7 @@ function NoticeSheet({
   workspaceId,
   clients,
   onSaved,
+  onGathered,
   onClose,
 }: {
   items: OutboundNotice[]
@@ -123,6 +129,7 @@ function NoticeSheet({
   workspaceId: string | null
   clients: ClientOpsRecord[]
   onSaved: (record: ClientOpsRecord) => void
+  onGathered?: () => void
   onClose: () => void
 }) {
   const { showToast } = useToast()
@@ -134,7 +141,14 @@ function NoticeSheet({
   const [peek, setPeek] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [copied, setCopied] = useState<string | null>(null)
+  const [gather, setGather] = useState<{ a: ClientOpsRecord; others: ClientOpsRecord[] } | null>(null)
   const shown = all ? items : items.slice(0, SHOW)
+
+  const openGather = (id: string) => {
+    const a = clients.find((c) => c.id === id)
+    const others = a ? twinsOf(a, clients) : []
+    if (a && others.length) setGather({ a, others })
+  }
 
   const copy = async (n: OutboundNotice) => {
     const ok = await copyText(n.text)
@@ -170,6 +184,7 @@ function NoticeSheet({
   }
 
   return (
+    <>
     <BottomSheet title="오늘 고객에게 보낼 안내" onClose={onClose}>
       <div className="flex flex-col gap-3" data-testid="notice-sheet">
         {items.length === 0 ? (
@@ -200,9 +215,17 @@ function NoticeSheet({
               {/* D-1014 무엇을 물었는지 보고 전화 · 인사한다 */}
               <SaidLine said={n.said} max={90} />
               {n.same && (
-                <Link to={`/ops/clients/${n.same.id}`} onClick={onClose} className="tap t-sub flex min-h-10 items-center self-start font-semibold break-keep text-brand-700 hover:underline" data-testid="notice-same">
-                  같은 번호의 업체가 이미 있어요 — {n.same.name} ›
-                </Link>
+                <div className="flex flex-wrap items-center gap-x-3">
+                  <Link to={`/ops/clients/${n.same.id}`} onClick={onClose} className="tap t-sub flex min-h-10 items-center self-start font-semibold break-keep text-brand-700 hover:underline" data-testid="notice-same">
+                    같은 분의 기록이 이미 있어요 — {n.same.name} ›
+                  </Link>
+                  {/* D-1018 신청 링크로 또 들어온 고객 — 손으로 옮겨 적지 않게 그 자리에서 하나로 */}
+                  {!viewing && clients.some((c) => c.id === n.same?.id) && (
+                    <Button variant="secondary" onClick={() => openGather(n.clientId)} data-testid="notice-gather" data-guide="fn-gather">
+                      하나로 모으기
+                    </Button>
+                  )}
+                </div>
               )}
               {peek === n.key && (
                 <p className="t-sub rounded-(--radius-control) border border-slate-200 bg-white px-3 py-2 break-keep whitespace-pre-wrap text-slate-800" data-testid="notice-text">
@@ -231,5 +254,17 @@ function NoticeSheet({
         )}
       </div>
     </BottomSheet>
+    {gather && (
+      <GatherSheet
+        a={gather.a}
+        others={gather.others}
+        today={today}
+        workspaceId={workspaceId}
+        userId={auth?.session?.user.id ?? null}
+        onDone={() => onGathered?.()}
+        onClose={() => setGather(null)}
+      />
+    )}
+    </>
   )
 }

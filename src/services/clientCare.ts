@@ -99,7 +99,13 @@ export function lastTouchOf(record: ClientOpsRecord): { date: string; what: stri
     const what = ACTIVITY_WHAT[a.kind]
     if (what) take(localDay(a.at), what)
   }
-  if (!best.date) take(dayOf(record.contract.signedAt) || localDay(record.createdAt), '계약')
+  if (!best.date) {
+    // D-1017 예전 계약 고객을 오늘 옮겨 왔으면 '1년째 조용' 이 아니다 — 여기에 등록하기 전의 연락은 알 수 없으니 등록한 날부터 센다
+    const signed = dayOf(record.contract.signedAt)
+    const made = localDay(record.createdAt)
+    if (signed && signed >= made) take(signed, '계약')
+    else take(made || signed, signed ? '등록' : '계약')
+  }
   return best
 }
 
@@ -140,7 +146,9 @@ export function careItemFor(record: ClientOpsRecord, today: string): CareItem | 
   if (ren?.due) return { ...base, reason: 'renewal', urgent: ren.urgent, renewal: { endsAt: ren.endsAt, daysLeft: ren.daysLeft }, text: renewalText(ren) }
 
   const ann = nextAnniversary(record.contract.signedAt, today)
-  if (ann && ann.daysLeft <= CARE_ANNIVERSARY_AHEAD) {
+  // D-1017 그 날보다 한 달 넘게 먼저 끝난 계약은 n주년이 아니다 — 끝난 지 두 해 된 고객에게 '벌써 함께한 지 3년' 이 나갔다(조용함 줄로만 본다)
+  const over = ren && addDay(ren.endsAt, RENEWAL_AFTER) < (ann?.date ?? '')
+  if (ann && !over && ann.daysLeft <= CARE_ANNIVERSARY_AHEAD) {
     const contacted = dayOf(record.care?.lastContactAt)
     const handled = contacted && contacted >= addDays(ann.date, -CARE_ANNIVERSARY_AHEAD)
     if (!handled) {

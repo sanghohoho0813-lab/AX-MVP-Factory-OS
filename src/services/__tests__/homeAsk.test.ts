@@ -1537,6 +1537,9 @@ check('home.chat 지시문 — OS 판정 그대로 · 미팅 준비 순서 · �
     ['휴대폰에서도 돼?', 'fn-home-howto'],
     ['앱 있어?', 'fn-home-howto'],
     ['말로도 돼?', 'fn-ask-voice'],
+    ['업체가 두 번 등록됐어', 'fn-gather'],
+    ['같은 업체 합치려면 어떻게 해', 'fn-gather'],
+    ['중복된 업체 어떻게 정리해', 'fn-gather'],
   ]
   const badHow = hows.filter(([q, k]) => kindOf(q) !== `how:${k}` || kindOf(q, true) !== `how:${k}`)
   check("D-822 하는 법: '업체 등록은 어떻게 해 · 서류는 어떻게 받아 · 상담 신청은 어떻게 받아 · 휴대폰에서도 돼?' … → 그 기능 안내(대표 · 고객 계정 같은 길)", badHow.length === 0, badHow.map(([q]) => `${q} → ${kindOf(q)} / ${kindOf(q, true)}`))

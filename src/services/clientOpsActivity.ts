@@ -47,6 +47,10 @@ export function withActivity(
   return { ...record, activity: [entry, ...record.activity].slice(0, ACTIVITY_LIMIT) }
 }
 
+/** D-1017 쓰던 엑셀 목록에서 옮겨 온 업체라는 표시 — 옮기며 생긴 '수금 항목 추가' 같은 줄은 오늘 한 일이 아니라 이 한 줄만 남긴다 */
+export const MOVED_IN_TEXT = '엑셀 목록에서 옮겨 옴'
+export const isMovedIn = (r: Pick<ClientOpsRecord, 'activity'>): boolean => r.activity.some((a) => a.text === MOVED_IN_TEXT)
+
 /* ------------------------------------------------------------------ */
 /* 문구 만들기 — 화면·기록에서 같은 표현을 쓰도록 한곳에 모아 둔다        */
 /* ------------------------------------------------------------------ */

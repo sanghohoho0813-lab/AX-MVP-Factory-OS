@@ -108,6 +108,7 @@ import { hintFor } from '../content/sectionHints'
 import { FirstClientSteps } from '../components/ops/FirstClientSteps'
 import { useClientSaveNews } from '../services/clientSaveNews'
 import { useIsPhone } from '../lib/useIsPhone'
+import { refreshNavCounts } from '../components/layout/useNavCounts'
 
 // D-481 서류 한꺼번에 올리기 창(글자 읽기 · 서류 분석 엔진)은 카드에서 누를 때 받는다 — 목록 첫 화면이 이것 때문에 무거웠다
 // D-646 첫 화면에 없는 것은 쓸 때 받는다 — 등록 창의 서류 넣는 칸(서류 분류 · 글자 읽기) · 머리 [AI 도우미] 단추
@@ -840,12 +841,15 @@ function OperationsHubContent({ workspaceId, myWorkspaces = [] }: { workspaceId:
         records={records}
         workspaceId={workspaceId}
         onClose={() => setBulkOpen(false)}
-        onPartial={() => void load()}
-        onDone={(n, kind) => {
-          setBulkOpen(false)
+        onPartial={() => {
+          void load()
+          refreshNavCounts(workspaceId, true)
+        }}
+        onDone={() => {
           setSegment('all')
           void load()
-          showToast(`${n}곳을 ${kind === 'prospect' ? '잠재고객' : '계약 고객'}으로 등록했어요 — 업체를 눌러 서류를 올리면 나머지 칸이 채워져요.`)
+          // 왼쪽 메뉴의 고객 수도 바로 — 화면을 옮긴 것만으로는 15초 안에 다시 세지 않는다
+          refreshNavCounts(workspaceId, true)
         }}
       />
 

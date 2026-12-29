@@ -36,7 +36,7 @@ import { applicationFor, withGrantChallenge } from './grants/grantApply'
 import { grantBriefOf, type GrantBrief } from './grants/grantBrief'
 import { conditionText, doneClaimsOf, feeStateOf, fundingFactsOf } from './feeStatus'
 import { withFee, withService } from './clientOpsService'
-import { withActivity } from './clientOpsActivity'
+import { isMovedIn, withActivity } from './clientOpsActivity'
 import { addDaysLocal, friendlyDate, nextSuggestions, withNextAction } from './clientOpsNextAction'
 import { apptPath } from './apptDue'
 import { salesStageOf } from './salesPipeline'
@@ -122,6 +122,20 @@ function sig(text: string): string {
   let h = 0
   for (let i = 0; i < text.length; i++) h = (h * 31 + text.charCodeAt(i)) | 0
   return (h >>> 0).toString(36)
+}
+
+/**
+ * D-1017 '다음 약속이 없어요' 를 언제부터 물을지 — 이미 일하던 고객을 옮겨 온 곳은 등록하고 한 주 뒤부터 업체마다 다른 날에.
+ * 고객 30곳을 엑셀로 옮긴 첫날 같은 물음 29줄이 쏟아지고, 다 [잡기] 를 누르면 통화 29건이 한 날에 잡혔다.
+ * 끝난 고객으로 옮겨 온 곳에는 '계약 고객인데' 라고 묻지 않는다.
+ */
+function askNextFrom(record: ClientOpsRecord): string {
+  const stage = contractStageOf(record.status)
+  const made = record.createdAt ? localDateOf(record.createdAt) : ''
+  const signed = record.contract.signedAt
+  const movedIn = stage !== 'pre' && !!made && (isMovedIn(record) || (isYmd(signed) && signed < made))
+  if (!movedIn) return ''
+  return stage === 'closed' ? '9999' : addDaysLocal(made, 7 + (parseInt(sig(record.id), 36) % 21))
 }
 
 const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`
@@ -388,7 +402,7 @@ export function buildDecisions(record: ClientOpsRecord, today: string, notices: 
         rank: 28,
         doneText: `다음 약속을 ${md(date)}로 다시 잡았습니다`,
       })
-    } else if (!text && !record.nextActionDueDate) {
+    } else if (!text && !record.nextActionDueDate && today >= askNextFrom(record)) {
       const suggest = nextSuggestions(record)[0] ?? '진행 상황 확인 통화'
       const what = contracted && suggest === '진행 상황 보고' ? '진행 상황 보고 통화' : suggest
       const date = weekdayOnOrAfter(addDaysLocal(today, 7))
