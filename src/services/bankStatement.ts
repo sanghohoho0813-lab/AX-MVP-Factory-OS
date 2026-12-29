@@ -297,6 +297,8 @@ export interface BankFee {
   label: string
   amount: number
   dueDate: string
+  /** D-1039 받을 돈의 일부만 들어온 것 — amount 는 들어온 금액 */
+  part?: boolean
 }
 /** 고를 수 있는 돈 하나 — 받을 돈(여러 달 묶음일 수 있다) 또는 '받을 돈' 으로 적어 둔 매출 */
 export interface BankOption {
@@ -625,7 +627,10 @@ export function matchIns(rows: readonly BankRow[], input: BankInput): BankIn[] {
     const one = mine.length === 1 ? mine[0] : null
     const soon = one && !wrote && contractStageOf(one.status) !== 'pre' ? free(one).find((f) => dueWithin(f.dueDate ?? '', row.date, EARLY_DAYS)) : undefined
     if (one && soon) {
-      put(row, { kind: 'differ', clientId: one.id, clientName: one.companyName, why: `받을 돈은 ${soon.label} ${wonText(soon.amount)} — 따로 받은 돈이면 켜 주세요`, doubt: true })
+      // D-1039 적어 둔 것보다 적게 들어왔으면 일부로 받을 수 있게(나머지는 받을 돈으로 남긴다) · 더 많으면 예전처럼 따로 받은 돈만
+      const less = row.amount < soon.amount
+      const part: BankOption = { key: `part:${one.id}:${soon.id}`, fees: [{ ...asFee(one, soon), amount: row.amount, part: true }], label: `${soon.label} 일부 — 남은 ${wonText(soon.amount - row.amount)}` }
+      put(row, { kind: 'differ', clientId: one.id, clientName: one.companyName, options: less ? [part] : [], why: `받을 돈은 ${soon.label} ${wonText(soon.amount)} — ${less ? '일부만 받았거나 ' : ''}따로 받은 돈이면 켜 주세요`, doubt: true })
       continue
     }
     if (ownHit(input.own, row.who)) {

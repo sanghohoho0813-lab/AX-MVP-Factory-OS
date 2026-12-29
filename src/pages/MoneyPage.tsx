@@ -154,6 +154,7 @@ function MoneyContent({ workspaceId }: { workspaceId: string | null }) {
     if (s.expenses.length || s.removed.expenses.length) setExpenses((l) => [...s.expenses, ...l.filter((x) => !s.removed.expenses.includes(x.id) && !s.expenses.some((y) => y.id === x.id))].sort((a, b) => b.date.localeCompare(a.date)))
   }
   const isPast = ym < ymOf(today)
+  const toGo = sum.cost.total - sum.costSoFar
   const isNow = ym === ymOf(today)
 
   const activeSubs = subs.filter((s) => isActiveSub(s, today)).sort((a, b) => nextCharge(a, today).localeCompare(nextCharge(b, today)))
@@ -314,7 +315,8 @@ function MoneyContent({ workspaceId }: { workspaceId: string | null }) {
                 onClick={() => setParam('tab', '')}
                 active={tab === 'revenue'}
               />
-              <MoneyRow tile="out" label="나간 돈" value={krwShort(sum.cost.total)} hint={sum.cost.total > 0 ? `정기 ${krwShort(sum.cost.subscriptions)} · 쓴 돈 ${krwShort(sum.cost.expenses)}${sum.cost.agent ? ` · 수수료 ${krwShort(sum.cost.agent)}` : ''}` : undefined} onClick={() => setParam('tab', 'cost')} active={tab === 'cost'} />
+              {/* D-1042 아직 안 나간 정기 결제를 '나간 돈' 이라고 하지 않는다 — 남는 돈 셈(들어온 + 예정 − 이달 비용 전부)은 그대로 */}
+              <MoneyRow tile="out" label={toGo > 0 ? '나가는 돈' : '나간 돈'} value={krwShort(sum.cost.total)} hint={sum.cost.total > 0 ? toGo > 0 ? `지금까지 ${krwShort(sum.costSoFar)} · 앞으로 ${krwShort(toGo)}` : `정기 ${krwShort(sum.cost.subscriptions)} · 쓴 돈 ${krwShort(sum.cost.expenses)}${sum.cost.agent ? ` · 수수료 ${krwShort(sum.cost.agent)}` : ''}` : undefined} onClick={() => setParam('tab', 'cost')} active={tab === 'cost'} />
             </div>
           </section>
           </div>

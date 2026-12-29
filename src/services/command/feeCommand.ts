@@ -15,6 +15,7 @@ import type { ClientOpsRecord, FeeItem } from '../../types/clientOps'
 import { spokenWon } from './writeCommand'
 import { askableFees } from '../monthlyFee'
 import { isLaterMonth } from '../feeStatus'
+import { amountSay, REST_LABEL } from '../partialFee'
 import { askish } from './spoken'
 import type { CommandAction, CommandResult, CommandRow } from './types'
 import { won } from './types'
@@ -113,7 +114,12 @@ export function matchFees(cmd: Pick<FeeCommand, 'words' | 'amount' | 'month'>, r
   if (cmd.amount !== null) {
     const byAmount = pool.filter((f) => f.amount === cmd.amount)
     if (byAmount.length) pool = byAmount
-    else exact = false
+    else {
+      exact = false
+      // 부가세를 더한 금액으로 말했으면 그 돈을 먼저
+      const byVat = pool.filter((f) => amountSay(f, cmd.amount) === 'vat')
+      if (byVat.length) pool = byVat
+    }
   }
   // 아직 안 온 달은 미리 받은 것인지 사람이 한 번 누른다(같은 말을 두 번 해도 다음 달이 저절로 적히지 않게)
   if (pool.length === 1) return { picked: pool[0], choices: [], exact: exact && !isLaterMonth(pool[0], today) }
@@ -127,16 +133,42 @@ const feesPath = (id: string) => `/ops/clients/${encodeURIComponent(id)}?tab=fee
 const feeRow = (fee: FeeItem, today: string, strong = false): CommandRow => ({ label: fee.label, value: `${amountText(fee)} · ${dueText(fee, today)}`, ...(strong ? { strong: true } : {}) })
 const feeAction = (fee: FeeItem, label?: string): CommandAction => ({ id: fee.id, label: label ?? `${fee.label}${fee.amount === null ? '' : ` ${won(fee.amount)}`}` })
 
+/** D-1039 일부만 받은 것으로 적는 단추 */
+export const PART_ACTION = 'part:'
+/**
+ * 그 돈의 단추 — 말한 금액이 적어 둔 것보다 적으면 그만큼만 받은 것으로(전부 받은 것으로 적지 않는다).
+ * 더 많으면 단추를 내지 않는다 — 무슨 돈인지 모르는 채 금액을 고치지 않는다.
+ */
+function actionOf(cmd: Pick<FeeCommand, 'amount'>, fee: FeeItem, whole: string, primary: boolean): CommandAction | null {
+  const say = amountSay(fee, cmd.amount)
+  if (say === 'over') return null
+  if (say === 'part') return { id: `${PART_ACTION}${fee.id}`, label: `${fee.label} 가운데 ${won(cmd.amount as number)}만 받은 것으로`, ...(primary ? { primary: true } : {}) }
+  return { ...feeAction(fee, whole || undefined), ...(primary ? { primary: true } : {}) }
+}
+/** 말한 금액이 적어 둔 것과 다르면 한 줄 */
+function amountNote(cmd: Pick<FeeCommand, 'amount'>, fee: FeeItem): string {
+  const got = cmd.amount
+  if (got === null) return ''
+  const say = amountSay(fee, got)
+  if (say === 'part') return `말씀하신 ${won(got)}은 적어 둔 ${amountText(fee)}보다 적어요 — 남은 ${won((fee.amount as number) - got)}은 '${REST_LABEL(fee.label)}' 로 남겨 둬요`
+  if (say === 'over') return `말씀하신 ${won(got)}이 적어 둔 ${amountText(fee)}보다 많아요 — 돈 탭에서 금액을 확인해 주세요`
+  if (say === 'vat') return `말씀하신 ${won(got)}은 적어 둔 금액에 부가세 10%를 더한 금액이에요 — 적어 둔 ${amountText(fee)}으로 적어요`
+  if (say === 'unknown') return `적어 둔 금액이 없어요 — 들어온 ${won(got)}은 돈 탭에서 금액 칸에 적어 주세요`
+  return ''
+}
+
 /** 한 번 묻기 — 지금 상태 + [오늘 입금으로 적기] */
 export function feeAskResult(cmd: FeeCommand, record: ClientOpsRecord, fee: FeeItem, today: string): CommandResult {
+  const note = amountNote(cmd, fee)
+  const action = actionOf(cmd, fee, `오늘(${md(today)}) 입금으로 적기`, true)
   return {
     kind: 'fee',
     ok: true,
     title: `${record.companyName} ${fee.label} — 아직 안 들어온 돈으로 적혀 있어요`,
     heard: [cmd.heard],
-    rows: [feeRow(fee, today, true)],
-    notes: ['받으셨으면 아래 단추를 누르세요 — 업체 기록에 입금 확인으로 남아요'],
-    actions: [{ ...feeAction(fee, `오늘(${md(today)}) 입금으로 적기`), primary: true }],
+    rows: [feeRow(fee, today, true), ...(cmd.amount !== null && amountSay(fee, cmd.amount) !== 'same' ? [{ label: '말씀하신 금액', value: won(cmd.amount) }] : [])],
+    notes: [...(note ? [note] : []), ...(action ? ['받으셨으면 아래 단추를 누르세요 — 업체 기록에 입금 확인으로 남아요'] : [])],
+    actions: action ? [action] : [],
     links: [{ label: '돈 탭 열기', path: feesPath(record.id) }],
     aiText: '',
   }
@@ -144,14 +176,19 @@ export function feeAskResult(cmd: FeeCommand, record: ClientOpsRecord, fee: FeeI
 
 /** 여럿 — 어느 돈인지 고르기 */
 export function feePickResult(cmd: FeeCommand, record: ClientOpsRecord, choices: readonly FeeItem[], today: string): CommandResult {
+  const differ = cmd.amount !== null && choices.every((f) => amountSay(f, cmd.amount) !== 'same')
+  const actions = choices.map((f) => actionOf(cmd, f, '', false)).filter((x): x is CommandAction => x !== null)
   return {
     kind: 'fee',
     ok: true,
     title: `${record.companyName} — 어느 돈이 들어왔나요?`,
     heard: [cmd.heard],
     rows: choices.map((f) => feeRow(f, today)),
-    notes: ['누르면 오늘 입금으로 적어요'],
-    actions: choices.map((f) => feeAction(f)),
+    notes: [
+      ...(differ ? [`말씀하신 ${won(cmd.amount as number)}과 금액이 같은 돈은 없어요${actions.some((a) => a.id.startsWith(PART_ACTION)) ? ' — 일부만 받으셨으면 남은 돈은 따로 남겨 둬요' : ''}`] : []),
+      ...(actions.length ? ['누르면 오늘 입금으로 적어요'] : ['돈 탭에서 금액을 확인해 주세요']),
+    ],
+    actions,
     links: [{ label: '돈 탭 열기', path: feesPath(record.id) }],
     aiText: '',
   }

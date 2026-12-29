@@ -93,7 +93,7 @@ export function IntakeLinkCard({ onUse, defaultOpen = false, testId = 'mk-intake
     }
     try {
       await saveBrand(ws, { ...profile, ending: next.text })
-      setEndingNote(next.state === 'replaced' ? '끝인사의 주소도 새 주소로 바꿨어요' : '끝인사에 넣었어요 — 새로 쓰는 글 끝에 저절로 붙어요')
+      setEndingNote(next.state === 'replaced' ? '끝인사의 주소도 새 주소로 바꿨어요' : '끝인사에 넣었어요 — 새로 쓰는 짧은 글은 본인 댓글 칸에, 긴 영상은 설명란에 들어가요')
     } catch {
       if (!quiet) setEndingNote('넣지 못했어요 — 다시 눌러 주세요')
     }
@@ -181,7 +181,7 @@ export function IntakeLinkCard({ onUse, defaultOpen = false, testId = 'mk-intake
                   <ArrowUp aria-hidden="true" className="size-4" /> 소개 글에 이 줄 넣기
                 </button>
               )}
-              {/* D-664 끝인사에 넣어 두면 새로 쓰는 글(짧은 글 · 대본) 끝에 저절로 붙는다 — 이미 들어 있으면 체크만 */}
+              {/* D-664 끝인사에 넣어 두면 새로 쓰는 짧은 글은 본인 댓글 칸 · 긴 영상은 설명란에 들어간다(D-1041) — 이미 들어 있으면 체크만 */}
               {loaded &&
                 (endingWithIntake(profile.ending, link.slug).state === 'same' ? (
                   <span className="t-body inline-flex min-h-11 items-center gap-1.5 font-semibold text-success-700" data-testid={`${testId}-ending-on`}>

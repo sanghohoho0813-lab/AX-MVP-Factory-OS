@@ -30,6 +30,8 @@ const optionText = (o: BankOption) => {
 const selectCls = 't-sub h-10 max-w-full rounded-(--radius-control) border border-slate-300 bg-white px-2 font-semibold text-slate-900'
 
 /** 이 줄을 켰을 때 무엇으로 적히나 */
+/** D-1039 받을 돈의 일부가 아니라 따로 받은 돈으로 */
+const ALONE = 'alone'
 const sigOf = (x: BankIn | BankOut, option: BankOption | null) => ('options' in x ? `${x.kind}|${option?.key ?? ''}|${x.clientId}` : x.kind)
 
 export interface BankSaved {
@@ -190,7 +192,7 @@ export default function BankSheet({
     else setError(got.reason)
   }
 
-  const optionOf = (x: BankIn): BankOption | null => x.pick ?? (x.options.length === 1 ? x.options[0] : (x.options.find((o) => o.key === which[x.row.key]) ?? null))
+  const optionOf = (x: BankIn): BankOption | null => x.kind === 'differ' ? (which[x.row.key] === ALONE ? null : (x.options[0] ?? null)) : x.pick ?? (x.options.length === 1 ? x.options[0] : (x.options.find((o) => o.key === which[x.row.key]) ?? null))
   const sigNow = (x: BankIn | BankOut) => sigOf(x, 'options' in x ? optionOf(x) : null)
   const isOn = (x: BankIn | BankOut) => {
     const mine = on[x.row.key]
@@ -202,7 +204,7 @@ export default function BankSheet({
   const outOf = (k: BankOut['kind'][]) => outs.filter((x) => k.includes(x.kind))
   // 같은 받을 돈을 두 줄이 고르지 않게 — 위에 있는 줄이 갖는다
   const takenBy = new Map<string, string>()
-  for (const x of [...inOf(['match']), ...inOf(['maybe'])]) {
+  for (const x of [...inOf(['match']), ...inOf(['maybe']), ...inOf(['differ'])]) {
     const o = optionOf(x)
     if (!o || !isOn(x) || optionParts(o).some((k) => takenBy.has(k))) continue
     for (const k of optionParts(o)) takenBy.set(k, x.row.key)
@@ -211,7 +213,7 @@ export default function BankSheet({
     const o = optionOf(x)
     return !!o && isOn(x) && optionParts(o).some((k) => takenBy.get(k) !== x.row.key)
   }
-  const inPicks = ins.filter((x) => x.kind !== 'done' && isOn(x) && (x.kind === 'match' || x.kind === 'maybe' ? !!optionOf(x) && !clash(x) : true))
+  const inPicks = ins.filter((x) => x.kind !== 'done' && isOn(x) && (x.kind === 'match' || x.kind === 'maybe' ? !!optionOf(x) && !clash(x) : !clash(x)))
   const outPicks = outs.filter((x) => x.kind !== 'done' && isOn(x))
   const picks = tab === 'in' ? inPicks : outPicks
   const sum = picks.reduce((s, x) => s + x.row.amount, 0)
@@ -232,7 +234,7 @@ export default function BankSheet({
           ? await saveIns(
               workspaceId,
               inPicks.map((x) => {
-                const o = x.kind === 'match' || x.kind === 'maybe' ? optionOf(x) : null
+                const o = x.kind === 'match' || x.kind === 'maybe' || x.kind === 'differ' ? optionOf(x) : null
                 return { row: x.row, fees: o?.fees ?? [], ...(o?.income ? { income: o.income } : {}), clientId: x.clientId, category: (cat[x.row.key] as IncomeCategory) ?? x.category, learn: x.kind === 'maybe' }
               }),
               setBusy,
@@ -400,8 +402,25 @@ export default function BankSheet({
                 tone="warn"
                 testid="bank-differ"
                 rows={differ.map((x) => (
-                  <Line key={x.row.key} checked={isOn(x)} onToggle={() => toggle(x)} title={x.clientName} sub={`${from(x)} · ${x.why}`} amount={x.row.amount} label={`${lineName(x.row)} 따로 받은 돈으로`}>
-                    {isOn(x) && <>매출로 {incomeSelect(x)}</>}
+                  <Line key={x.row.key} checked={isOn(x)} onToggle={() => toggle(x)} title={x.clientName} sub={`${from(x)} · ${x.why}`} amount={x.row.amount} label={`${lineName(x.row)} 적기`}>
+                    {isOn(x) && x.options[0] && (
+                      <select
+                        aria-label={`${lineName(x.row)} 무엇으로 적을까요`}
+                        value={optionOf(x) ? 'part' : ALONE}
+                        onChange={(e) => {
+                          const v = e.target.value
+                          setWhich((m) => ({ ...m, [x.row.key]: v }))
+                          setOn((m) => ({ ...m, [x.row.key]: { sig: sigOf(x, v === ALONE ? null : x.options[0]), v: true } }))
+                        }}
+                        className={selectCls}
+                        data-testid="bank-part"
+                      >
+                        <option value="part">{x.options[0].label}</option>
+                        <option value={ALONE}>따로 받은 돈(매출)</option>
+                      </select>
+                    )}
+                    {clash(x) && <span className="t-sub break-keep text-warning-800">위에서 고른 돈과 같은 돈이에요 — 적은 뒤 다시 켜 주세요</span>}
+                    {isOn(x) && !optionOf(x) && <>매출로 {incomeSelect(x)}</>}
                     <Link to={`/ops/clients/${x.clientId}?tab=fees`} onClick={onClose} className="tap t-sub inline-flex min-h-10 items-center font-semibold text-brand-700 hover:underline">
                       업체 수금 보기
                     </Link>

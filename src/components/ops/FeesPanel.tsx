@@ -7,6 +7,7 @@
  * 입력 칸은 '고치기' 를 눌렀을 때만. 입금은 한 번 더 묻고(오늘 N원 입금으로 처리할까요?), 되돌릴 수 있다.
  * 영업자 수수료는 값이 있을 때만 한 줄로 — 핵심 숫자와 다투지 않게.
  */
+import { canSplit, withPartialFee } from '../../services/partialFee'
 import { useMoneyWords } from './useMoneyWords'
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -89,6 +90,9 @@ function FeeLine({
   const state = feeStateOf(fee, today, funding)
   const [confirm, setConfirm] = useState<'in' | 'undo' | null>(null)
   const [edit, setEdit] = useState(false)
+  /** D-1039 일부만 받았을 때 — 받은 금액 · 나머지를 받기로 한 날 */
+  const [part, setPart] = useState<{ got: string; due: string } | null>(null)
+  const partGot = part ? parseAmount(part.got) : 0
   const left = fee.dueDate ? daysLeftFrom(today, fee.dueDate) : null
   const cond = conditionText(fee)
   const m = feeMathOf(fee)
@@ -198,7 +202,66 @@ function FeeLine({
               취소
             </Button>
           </span>
+          {confirm === 'in' && (fee.amount ?? 0) > 1 && (
+            <button
+              type="button"
+              onClick={() => {
+                setConfirm(null)
+                setPart({ got: '', due: '' })
+              }}
+              className="tap t-sub min-h-10 w-full text-left font-semibold text-brand-700 hover:underline"
+              data-testid="fee-part-open"
+            >
+              일부만 받았어요
+            </button>
+          )}
         </div>
+      )}
+
+      {part && state !== 'received' && (
+        <form
+          className="flex flex-col gap-2.5 rounded-(--radius-control) border border-slate-200 bg-white px-3 py-3"
+          data-testid="fee-part"
+          onSubmit={(e) => {
+            e.preventDefault()
+            const out = withPartialFee(record, fee.id, partGot, today, part.due)
+            if (!out) return
+            setPart(null)
+            void onChange(out.record)
+          }}
+        >
+          <div className="flex flex-wrap items-end gap-3">
+            <label className="t-sub font-medium text-slate-700">
+              오늘 받은 금액
+              <input
+                autoFocus
+                inputMode="numeric"
+                value={part.got}
+                onChange={(e) => {
+                  const n = parseAmount(e.target.value)
+                  setPart({ ...part, got: n > 0 ? n.toLocaleString('ko-KR') : '' })
+                }}
+                className="t-body mt-1 block h-11 w-36 rounded-(--radius-control) border border-slate-300 bg-white px-3 text-right font-semibold tabular-nums"
+                data-testid="fee-part-got"
+              />
+            </label>
+            <label className="t-sub font-medium text-slate-700">
+              나머지 받을 날(정했으면)
+              <input type="date" value={part.due} onChange={(e) => setPart({ ...part, due: e.target.value })} className="t-body mt-1 block h-11 rounded-(--radius-control) border border-slate-300 bg-white px-3" data-testid="fee-part-due" />
+            </label>
+          </div>
+          <p className="t-sub break-keep text-slate-700" data-testid="fee-part-say">
+            {canSplit(fee, partGot) ? `남은 ${formatKrw((fee.amount as number) - partGot)}은 받을 돈으로 남겨 둬요` : partGot > 0 ? `적어 둔 ${formatKrw(fee.amount as number)}보다 적은 금액을 적어 주세요` : `적어 둔 금액은 ${formatKrw(fee.amount as number)}이에요`}
+          </p>
+          <div className="flex gap-2">
+            <Button type="submit" variant="primary" size="sm" disabled={!canSplit(fee, partGot)} data-testid="fee-part-save">
+              이만큼 받은 것으로 적기
+            </Button>
+            <Button type="button" size="sm" onClick={() => setPart(null)}>
+              취소
+            </Button>
+          </div>
+        </form>
       )}
 
       {/* 고치기 — 누른 때만 */}

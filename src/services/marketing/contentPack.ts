@@ -15,6 +15,7 @@
  * 레이더가 센 숫자(채널 수 · 영상 수)는 우리가 고른 근거일 뿐 — 시청자에게 하는 말에는 넣지 않는다.
  * AI 로 다듬기는 화면이 따로 부른다(대표만 · packContext 가 보낼 자료).
  */
+import { spokenEnding, withFrom } from './endingUse'
 import { consultChecks } from './consultRules'
 import { batchimOf, particle } from '../../lib/josa'
 import type { ContentAxis } from './radarPlaybook'
@@ -287,7 +288,8 @@ function videoBlocks(s: PackSource, b: ChannelBrief, headline: string): PackBloc
     `핵심만 다시 짚겠습니다. ${ps.map((p, i) => `${['①', '②', '③'][i]} ${p.head}`).join(' ')}`,
     `저희 관점에서 한 가지 더 말씀드리면 — ${s.view}`,
     `${s.topic}, 결국 먼저 알고 움직인 회사가 기회를 잡습니다.`,
-    b.ending,
+    // D-1041 소리 내어 읽는 자리 — 주소는 읽지 않고 설명란으로
+    spokenEnding(b.ending),
     `다음 영상에서는 ${j(s.topic, '을/를')} 실제로 준비하는 순서를 회사 예시 하나로 끝까지 보여 드리겠습니다.`,
     `${host}${batchimOf(host) === 'none' ? '였' : '이었'}습니다. 감사합니다.`,
   ].join('\n')
@@ -384,7 +386,7 @@ function blogBlocks(s: PackSource, b: ChannelBrief): PackBlock[] {
   const bridge = `${j(s.topic, '은/는')} 혼자 판단하면 '안 되겠지' 하고 넘기기 쉽습니다. 조건을 하나씩 맞춰 보는 것만으로도 놓치는 돈이 줄어듭니다.`
   const outro = [
     customerIntro(b) ?? `${hostName(b)}(미래AI랩)은 정책자금 · 고용지원금 · 기업부설연구소 · 절세 · 지원사업까지 중소기업 대표님 상담을 해 왔습니다.`,
-    b.ending,
+    withFrom(b.ending, 'blog'),
     '',
     '[사진: 상담 신청 안내 이미지]',
   ].join('\n')
@@ -407,7 +409,7 @@ function cardsBlocks(s: PackSource, b: ChannelBrief): PackBlock[] {
     [`② ${ps[1].head}`, fit(ps[1].say.split('. ')[0], 60), ps[1].screen],
     [`③ ${ps[2].head}`, fit(ps[2].say.split('. ')[0], 60), ps[2].screen],
     ['지금 할 일 체크', ax.check.join('\n'), '체크리스트 그림'],
-    ['우리 회사는 해당될까?', fit(b.ending, 60), `${ourName()} 상담 안내(실제로 하는 일만 · 혜택 약속 없이)`],
+    ['우리 회사는 해당될까?', fit(spokenEnding(b.ending), 60), `${ourName()} 상담 안내(실제로 하는 일만 · 혜택 약속 없이)`],
   ]
   return cards.map(([big, small, img], i) => ({ label: `${i + 1}장`, text: `큰 글자: ${big}\n작은 글자: ${small}\n그림: ${img}` }))
 }
@@ -426,7 +428,7 @@ function uploadBlocks(s: PackSource, b: ChannelBrief, headline: string, titles: 
     '7:30 정리 · 다음 편',
     '',
     `※ 금액 · 조건은 해마다 바뀝니다. 최신 공고로 꼭 확인하세요.`,
-    `${b.ending}`,
+    withFrom(b.ending, 'youtube'),
     '',
     hashtags(s, 5).join(' '),
   ].join('\n')

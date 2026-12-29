@@ -487,16 +487,35 @@ export function uploadDocsForRequest(record: Pick<ClientOpsRecord, 'customDocume
   return out
 }
 
+/** 이 링크로 부탁한 서류 가운데 이미 받은 것(링크를 만든 뒤 서류함에 들어온 쓸 수 있는 서류) — 다시 부탁하는 문구에서 뺀다(D-1038) */
+export function linkDocGot(record: Pick<ClientOpsRecord, 'documents' | 'customDocuments'>, link: { createdAt: string }, key: string, today: string): boolean {
+  const st = record.documents[key as DocumentKey]
+  if (!st || !docInHand(record, key, today)) return false
+  return !link.createdAt || !st.uploadedAt || st.uploadedAt >= link.createdAt
+}
+
+/** 서류함에 있고 유효기간도 남은 서류인가 */
+export function docInHand(record: Pick<ClientOpsRecord, 'documents' | 'customDocuments'>, key: string, today: string): boolean {
+  const st = record.documents[key as DocumentKey]
+  const meta = allDocumentMetas(record).find((m) => m.key === key)
+  return Boolean(st && meta && documentStatus(key as DocumentKey, st, today, meta).usable)
+}
+
 /** D-656 같은 서류를 이미 부탁해 둔 열린 요청 — 링크 판 [보냈어요] 를 또 눌러도 요청이 둘이 되지 않게(있으면 '다시 보냄') */
-export function sameOpenRequest(record: Pick<ClientOpsRecord, 'docRequests'>, labels: readonly string[]): DocRequest | null {
+export function sameOpenRequest(record: Pick<ClientOpsRecord, 'docRequests'> & Partial<Pick<ClientOpsRecord, 'documents' | 'customDocuments'>>, labels: readonly string[]): DocRequest | null {
   const want = [...new Set(labels.map((l) => l.trim()).filter(Boolean))].sort()
   if (!want.length) return null
-  return (
-    openRequests(record).find((r) => {
-      const have = [...new Set(r.items.map((i) => i.label.trim()))].sort()
-      return have.length === want.length && have.every((l, i) => l === want[i])
-    }) ?? null
-  )
+  const same = (list: readonly string[]) => {
+    const have = [...new Set(list.map((l) => l.trim()))].sort()
+    return have.length === want.length && have.every((l, i) => l === want[i])
+  }
+  const open = openRequests(record)
+  const whole = open.find((r) => same(r.items.map((i) => i.label)))
+  if (whole) return whole
+  // D-1038 일부를 받은 뒤 남은 것만 다시 부탁하는 문구도 같은 요청이다
+  const { documents, customDocuments } = record
+  if (!documents) return null
+  return open.find((r) => same(requestProgress({ documents, customDocuments: customDocuments ?? [] }, r, '').pending.map((v) => v.item.label))) ?? null
 }
 
 /* ------------------------------------------------------------------ */

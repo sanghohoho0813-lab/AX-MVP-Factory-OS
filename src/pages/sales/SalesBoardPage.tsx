@@ -15,6 +15,7 @@ import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } fro
 import { AiAssist } from '../../components/ai/AiAssist'
 import { salesBundle } from '../../services/aiAssist/builders'
 import { useIsPhone } from '../../lib/useIsPhone'
+import { leftToast } from '../../services/leftClient'
 import { savedBook } from '../../lib/savedBook'
 import { Link, useNavigate, useLocation, useSearchParams } from 'react-router-dom'
 import { fromState } from '../../lib/navFrom'
@@ -490,10 +491,11 @@ function BoardContent({ workspaceId }: { workspaceId: string | null }) {
             void load()
           }
         }
+        const left = leftToast(next)
         showToast(
           stage === 'contracted' && record.status === 'waiting'
             ? `${record.companyName} — 계약 완료. 고객 관리에서 계약 고객으로 넘어갔습니다.`
-            : `${record.companyName} — ${SALES_STAGE_LABEL[stage]}`,
+            : `${record.companyName} — ${SALES_STAGE_LABEL[stage]}${left ? ` · ${left}` : ''}`,
           { label: '되돌리기', onClick: () => void undo() },
         )
       } catch (cause) {

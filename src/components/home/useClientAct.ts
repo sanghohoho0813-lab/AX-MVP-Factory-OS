@@ -13,7 +13,7 @@ import { useRef, useState } from 'react'
 import { todayLocalDate } from '../../lib/appClock'
 import { errorText } from '../../lib/errorText'
 import { speakResult } from '../../lib/speakPref'
-import { feeAskResult, feeDoneResult, feeNoneResult, feePickResult, matchFees, type FeeCommand } from '../../services/command/feeCommand'
+import { PART_ACTION, feeAskResult, feeDoneResult, feeNoneResult, feePickResult, matchFees, type FeeCommand } from '../../services/command/feeCommand'
 import { forgetUndo, rememberUndo } from '../../services/command/lastUndo'
 import type { CommandResult } from '../../services/command/types'
 import type { ClientEditCommand, StageCommand } from '../../services/command/clientEdit'
@@ -23,7 +23,7 @@ import { applyDocDate, docDateAskResult, docDateDoneResult, docDateNoneResult, d
 import { NOTICE_KIND_WORD, againNoticeNow, outboundNotices, type OutboundNotice } from '../../services/outbound'
 import { recontactOf } from '../../services/recontact'
 import { referAskedNotice } from '../../services/referral'
-import { contractStageOf, type ClientOpsRecord, type DocumentKey } from '../../types/clientOps'
+import { contractStageOf, type ClientOpsRecord, type DocumentKey, type FeeItem } from '../../types/clientOps'
 import { useToast } from '../ui/toastContext'
 
 export interface ClientActState {
@@ -71,6 +71,52 @@ export function useClientAct(deps: {
   const latestOf = (saved: ClientOpsRecord): ClientOpsRecord => {
     const cur = depsRef.current.records().find((r) => r.id === saved.id)
     return cur && (cur.updatedAt ?? '') >= (saved.updatedAt ?? '') ? cur : saved
+  }
+
+  /** D-1039 말한 금액만큼만 받은 것으로 — 나머지는 받을 돈으로 남긴다. 누른 그때 저장된 기록 위에서 나눈다(그 사이 받았거나 고쳤으면 멈춘다) */
+  const writePart = async (q: string, cmd: FeeCommand, record: ClientOpsRecord, feeId: string) => {
+    const today = todayLocalDate()
+    const seen = record.fees.find((f) => f.id === feeId)
+    const got = cmd.amount
+    if (!seen || got === null) return
+    setState((s) => (s ? { ...s, busy: true } : s))
+    try {
+      const { editClient } = await import('../../services/clientOpsService')
+      const { undoPartialFee, withPartialFee } = await import('../../services/partialFee')
+      const where = depsRef.current.workspaceId?.() ?? record.workspaceId ?? null
+      let before: FeeItem | null = null
+      let restId = ''
+      const saved = await editClient(where, record.id, (fresh) => {
+        const fee = fresh.fees.find((f) => f.id === feeId)
+        const out = fee && fee.amount === seen.amount ? withPartialFee(fresh, feeId, got, today) : null
+        before = out && fee ? fee : null
+        restId = out?.restId ?? ''
+        return out?.record ?? null
+      })
+      depsRef.current.onSaved?.(saved)
+      const was = before as FeeItem | null
+      const part = saved.fees.find((f) => f.id === feeId)
+      if (!was || !part) throw new Error('그 사이 이 돈이 바뀌었어요 — 돈 탭에서 확인해 주세요')
+      pending.current = null
+      const undo = async () => {
+        let done = false
+        const back = await editClient(where, record.id, (fresh) => {
+          const out = undoPartialFee(fresh, was, restId)
+          done = Boolean(out)
+          return out
+        })
+        depsRef.current.onSaved?.(back)
+        if (!done) throw new Error('그 뒤에 나머지 돈을 고쳐서 되돌리지 못했어요 — 돈 탭에서 직접 고쳐 주세요')
+      }
+      const result = feeDoneResult(saved, part, today, cmd.heard)
+      setState({ q, result, busy: false, undo })
+      rememberUndo(`입금 확인 — ${record.companyName} ${part.label}`, undo)
+      speakResult(result.title)
+    } catch (e) {
+      const title = errorText(e, '입금으로 적지 못했어요 — 업체 돈 탭에서 직접 눌러 주세요')
+      setState((s) => (s ? { ...s, busy: false } : s))
+      showToast(title)
+    }
   }
 
   const write = async (q: string, cmd: FeeCommand, record: ClientOpsRecord, feeId: string) => {
@@ -383,7 +429,8 @@ export function useClientAct(deps: {
     if (!p) return
     const record = depsRef.current.records().find((r) => r.id === p.clientId)
     if (!record) return
-    void write(cur.q, p.cmd, record, id)
+    if (id.startsWith(PART_ACTION)) void writePart(cur.q, p.cmd, record, id.slice(PART_ACTION.length))
+    else void write(cur.q, p.cmd, record, id)
   }
 
   const undo = async () => {

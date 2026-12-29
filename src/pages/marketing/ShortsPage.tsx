@@ -6,6 +6,7 @@
  *  기록표: 조회 · 좋아요 · 댓글 · 저장 · 공유 · 문의 → 점수(좋아요 + 댓글×3) · 저장 · 공유율 · 형식별 평균.
  * 대표 전용(마케팅 · 브랜딩 모듈). 저장은 기존 모듈 기록(marketing / shorts).
  */
+import { pickOpen } from './openSaved'
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { DraftSyncLine, useDraftSync } from './useDraftSync'
 import { useNavigate, useSearchParams } from 'react-router-dom'
@@ -200,8 +201,15 @@ function Shorts({ workspaceId }: { workspaceId: string | null }) {
    * 탭(기록표 · 설명서)을 오가도 그대로 두려고 여기(부모)에 둔다.
    */
   const [editing, setEditing] = useState(false)
+  const textOf = (x: { script: string; caption: string }) => [x.script.trim(), x.caption.trim()].filter(Boolean).join('\n')
+  const pickFor = (p: ShortPost) => {
+    const mineSaved = draft.id ? store.posts.find((x) => x.id === draft.id) : undefined
+    return pickOpen({ draft: { id: draft.id, text: textOf(draft) }, draftSaved: mineSaved ? textOf(mineSaved) : null, next: { id: p.id, text: textOf(p) }, word: '대본' })
+  }
   const openPost = (p: ShortPost) => {
-    setDraft(() => draftOf(p))
+    const pick = pickFor(p)
+    if (pick === 'stay') return
+    if (pick === 'saved') setDraft(() => draftOf(p))
     setEditing(true)
     go('write')
   }
@@ -214,7 +222,7 @@ function Shorts({ workspaceId }: { workspaceId: string | null }) {
     next.delete('open')
     if (p) {
       next.delete('tab')
-      if (draft.id === p.id || !draft.script.trim() || window.confirm('지금 쓰던 대본을 이 대본으로 바꿀까요? (쓰던 대본은 사라집니다)')) setDraft(() => draftOf(p))
+      if (pickFor(p) === 'saved') setDraft(() => draftOf(p))
       // D-630 대본을 들고 온 길(내 콘텐츠 · 지난번 하던 것) — 대본 칸을 연 채로
       setEditing(true)
     } else next.set('tab', 'records')

@@ -5,7 +5,7 @@
  *  - 대표 계정: AI 는 지금 '미래AI랩 · 김팀장' 기준을 그대로 쓴다 — 바꾸는 칸을 보여 주지 않는다(작동하지 않는 칸을 두지 않는다).
  * 저장이 실패해도 적은 것은 그대로 둔다(D-160 튼튼하게).
  */
-import { useContext, useEffect, useState } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Panel } from '../../components/ui/Panel'
 import { Button } from '../../components/ui/Button'
@@ -64,6 +64,25 @@ function BrandForm() {
       alive = false
     }
   }, [workspaceId, tries])
+
+  // D-1041 그 칸으로 데려왔으면 바로 보이게 — 예전에는 설정 맨 위에 멈춰 끝인사 칸이 한참 아래에 있었다
+  const went = useRef(false)
+  useEffect(() => {
+    if (!wantMore || !ready || went.current) return
+    went.current = true
+    const go = () => {
+      const el = document.querySelector<HTMLElement>('[data-testid="brand-ending"]')
+      if (!el) return
+      el.scrollIntoView({ block: 'center' })
+      el.focus({ preventScroll: true })
+    }
+    go()
+    // 위쪽 칸들이 늦게 그려져 밀리면 한 번 더 맞춘다(그 사이 다른 칸을 눌렀으면 그대로 둔다)
+    const t = window.setTimeout(() => {
+      if (document.activeElement === document.querySelector('[data-testid="brand-ending"]')) go()
+    }, 700)
+    return () => window.clearTimeout(t)
+  }, [wantMore, ready])
 
   const changed = BRAND_FIELDS.some((f) => !f.extra && draft[f.key] !== stored.profile[f.key])
   const filled = brandFilled(draft)

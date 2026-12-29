@@ -9,6 +9,7 @@
  *  - 시장 주제(가업승계 · 정책자금 …)는 그대로(이미 본업 이야기) — 원하면 본업 칩을 눌러 이을 수 있다.
  *  - 쓰지 않는 말(N분 · N배 · 꿀팁 · 충격)을 제목에 넣지 않는다. 숫자 · 결과는 찍을 때 실제로 해 본 것만(이렇게 말해요에 적는다).
  */
+import { spokenEnding } from './endingUse'
 import { josa, particle } from '../../lib/josa'
 import type { ChannelBrief } from './radarStore'
 import { TOPIC_BY_ID } from './radarPlaybook'
@@ -163,7 +164,7 @@ export function brandKit(o: Pick<Opportunity, 'topic' | 'topicId' | 'axis'>, c: 
         { at: '1:00', what: `${josa(tool, '으로/로')} ${c.task} 장면 — ① 자료 넣기 ② 초안 ③ 사람이 고칠 곳(화면 녹화)` },
         { at: '4:00', what: `AI 에 맡기면 안 되는 것 — ${c.check}` },
         { at: '5:00', what: `이렇게 말해요 — ${view}` },
-        { at: '6:00', what: `마무리 — ${brief.ending || '3줄 요약 + 상담 · 자료 안내 한 줄'}` },
+        { at: '6:00', what: `마무리 — ${spokenEnding(brief.ending) || '3줄 요약 + 상담 · 자료 안내 한 줄'}` },
       ],
     }
   }
@@ -181,7 +182,7 @@ export function brandKit(o: Pick<Opportunity, 'topic' | 'topicId' | 'axis'>, c: 
       { at: '0:30', what: `${o.topic} — 무엇이 바뀌나(숫자는 공식 자료로 확인)` },
       { at: '1:30', what: `${c.label}에는 — ${c.task} 순서로 보여 주기` },
       { at: '4:00', what: `꼭 확인할 것 — ${c.check}` },
-      { at: '5:30', what: `마무리 — ${brief.ending || '3줄 요약 + 상담 · 자료 안내 한 줄'}` },
+      { at: '5:30', what: `마무리 — ${spokenEnding(brief.ending) || '3줄 요약 + 상담 · 자료 안내 한 줄'}` },
     ],
   }
 }

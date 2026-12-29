@@ -204,6 +204,7 @@ import { useRefer, useReferDue } from '../components/ops/useRefer'
 import { referIndex, referredBy } from '../services/referral'
 import { SALES_SIMPLE } from '../config/salesSimple'
 import { isProspect, salesStageOf, withSalesStage } from '../services/salesPipeline'
+import { leftToast } from '../services/leftClient'
 import { ContractCard } from '../components/ops/ContractCard'
 import { ContractPlanSheet } from '../components/ops/ContractPlanSheet'
 import { ContractStageMenu } from '../components/ops/ContractStageMenu'
@@ -981,15 +982,19 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
     // D-210: '단계만 옮기기' 로 계약 완료가 되어도 계약일이 비지 않게(오늘) — 보드에서 옮길 때와 같게.
     // 계약일이 없으면 머리줄 · 목록의 계약 기간 · 계약 1주년 안부가 빠졌다
     const signedAt = stage === 'signed' && before === 'pre' && !record.contract.signedAt ? today : record.contract.signedAt
+    // D-1040 계약을 되돌리면 영업은 클로징으로 — 영업 칸이 없던(바로 계약 고객으로 등록한) 업체도 같은 자리로(되돌렸다는 기록이 남아야 남은 돈을 묻는다)
+    const from = stage === 'pre' && salesStageOf(record) === 'contracted' ? withSalesStage(record, 'closing') : record
     let next = withActivity(
-      { ...record, status: statusForStage(stage), contract: { ...record.contract, signedAt } },
+      { ...from, status: statusForStage(stage), contract: { ...from.contract, signedAt } },
       'profile',
       `계약 단계 · ${CONTRACT_STAGE_LABEL[before]} → ${CONTRACT_STAGE_LABEL[stage]}`,
     )
     const sales = salesStageOf(next)
     if (stage !== 'pre' && sales !== 'contracted' && record.sales) next = withSalesStage(next, 'contracted')
-    if (stage === 'pre' && record.sales?.stage === 'contracted') next = withSalesStage(next, 'closing')
-    void commit(next)
+    const left = leftToast(next)
+    void commit(next).then((ok) => {
+      if (ok && left) showToast(left)
+    })
   }
 
   // D-144: 급한 것 먼저(심각 → 주의 → 남은 날)

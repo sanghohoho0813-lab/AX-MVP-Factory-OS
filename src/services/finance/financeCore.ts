@@ -465,7 +465,9 @@ export interface MonthSummary {
   ym: string
   revenue: MonthRevenue
   cost: MonthCost
-  /** 들어온 돈 − 나간 돈 */
+  /** D-1042 오늘까지 실제로 나간 돈 — cost.total 은 이달에 앞으로 나갈 정기 결제 · 미리 적은 비용까지 */
+  costSoFar: number
+  /** 들어온 돈 − 오늘까지 나간 돈 */
   netSoFar: number
   /** (들어온 돈 + 들어올 예정) − 나간 돈 */
   netExpected: number
@@ -478,7 +480,8 @@ export function monthSummary(
 ): MonthSummary {
   const revenue = revenueInMonth(input.records, ym, today, input.incomes ?? [])
   const cost = costInMonth(input, ym)
-  return { ym, revenue, cost, netSoFar: revenue.received - cost.total, netExpected: revenue.received + revenue.expected - cost.total }
+  const costSoFar = cost.lines.filter((l) => l.date <= today).reduce((s, l) => s + l.krw, 0)
+  return { ym, revenue, cost, costSoFar, netSoFar: revenue.received - costSoFar, netExpected: revenue.received + revenue.expected - cost.total }
 }
 
 /** 이번 달부터 n달 — 예상 매출 흐름 */

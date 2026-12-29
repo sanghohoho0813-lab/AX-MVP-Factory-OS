@@ -411,3 +411,25 @@ export async function deleteJournalEntry(entry: JournalEntry): Promise<void> {
   const { error } = await getSupabaseClient().from('ops_journal_entries').delete().eq('id', entry.id)
   if (error) throw error
 }
+
+/** D-1040 할 일 여럿을 한꺼번에 끝냄 · 다시 엶 — 바뀐 것의 id 만 준다(못 찾았거나 이미 그 상태 · 실패는 빼고) */
+export async function setTodosDone(workspaceId: string | null, ids: readonly string[], completed: boolean): Promise<string[]> {
+  if (!ids.length) return []
+  const done: string[] = []
+  try {
+    const all = await listJournal(workspaceId)
+    for (const id of new Set(ids)) {
+      const todo = all.find((e) => e.id === id)
+      if (!todo || todo.completed === completed) continue
+      try {
+        await updateJournalEntry(todo, { completed })
+        done.push(id)
+      } catch {
+        // 하나가 안 돼도 나머지는
+      }
+    }
+  } catch {
+    // 목록을 못 읽으면 할 일은 그대로 둔다
+  }
+  return done
+}

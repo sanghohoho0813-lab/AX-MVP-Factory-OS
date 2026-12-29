@@ -35,9 +35,11 @@ interface RowState {
   added: number
   error: string
   progress: string
+  /** 이번에 올린 파일 이름 — 제대로 골랐는지 눈으로 보게(이 화면에서 올린 것만 · 예전에 올린 것은 개수만) */
+  names: string[]
 }
 
-const EMPTY_ROW: RowState = { busy: false, added: 0, error: '', progress: '' }
+const EMPTY_ROW: RowState = { busy: false, added: 0, error: '', progress: '', names: [] }
 
 function DocRow({
   label,
@@ -92,6 +94,15 @@ function DocRow({
         <Camera aria-hidden="true" className="size-5" />
         {row.busy ? row.progress || '올리는 중…' : total > 0 ? '더 올리기' : '사진 찍기 · 파일 고르기'}
       </button>
+      {row.names.length > 0 && (
+        <ul className="flex flex-col gap-0.5" data-testid="up-names">
+          {row.names.slice(-5).map((n, i) => (
+            <li key={`${n}-${i}`} className="truncate text-base text-slate-700">
+              {n}
+            </li>
+          ))}
+        </ul>
+      )}
       {row.error && (
         <p role="alert" className="text-base break-keep text-danger-700" data-testid="up-error">
           {row.error}
@@ -118,6 +129,8 @@ export default function UploadFormPage({ slug }: { slug: string }) {
     }
   }, [slug, tries])
 
+  /** 이 화면에서 이미 올린 파일(칸 + 이름 + 크기) — 같은 파일을 두 번 고르면 다시 올리지 않는다 */
+  const sentFiles = useRef(new Set<string>())
   const patch = (key: string, p: Partial<RowState>) => setRows((cur) => ({ ...cur, [key]: { ...EMPTY_ROW, ...cur[key], ...p } }))
 
   const send = async (key: string, files: File[]) => {
@@ -125,13 +138,19 @@ export default function UploadFormPage({ slug }: { slug: string }) {
     const problems: string[] = []
     for (let i = 0; i < files.length; i += 1) {
       if (files.length > 1) patch(key, { progress: `올리는 중… ${i + 1}/${files.length}` })
+      const same = `${key}|${files[i].name}|${files[i].size}|${files[i].lastModified}`
+      if (sentFiles.current.has(same)) {
+        problems.push(`${files[i].name} — 이미 올린 파일이에요`)
+        continue
+      }
       try {
         const r = await uploadPublicFile(slug, key, files[i])
         if (r === 'closed') {
           setLoad({ status: 'closed' })
           return
         }
-        setRows((cur) => ({ ...cur, [key]: { ...EMPTY_ROW, ...cur[key], added: (cur[key]?.added ?? 0) + 1 } }))
+        sentFiles.current.add(same)
+        setRows((cur) => ({ ...cur, [key]: { ...EMPTY_ROW, ...cur[key], added: (cur[key]?.added ?? 0) + 1, names: [...(cur[key]?.names ?? []), files[i].name] } }))
       } catch (cause) {
         const msg = cause instanceof Error ? cause.message : uploadErrorText(cause)
         problems.push(files.length > 1 ? `${files[i].name}: ${msg}` : msg)
@@ -174,7 +193,10 @@ export default function UploadFormPage({ slug }: { slug: string }) {
 
   const until = koDate(load.expiresAt)
   const docs = [...load.docs, { key: '', label: load.docs.length ? OTHER_UPLOAD_LABEL : '올릴 서류' }]
-  const anyDone = docs.some((d) => (load.sent[d.key] ?? 0) + (rows[d.key]?.added ?? 0) > 0)
+  const doneIn = (key: string) => (load.sent[key] ?? 0) + (rows[key]?.added ?? 0) > 0
+  const anyDone = docs.some((d) => doneIn(d.key))
+  /** D-1038 부탁받은 서류 가운데 아직 안 올린 것 — 하나만 올리고 '닫으셔도 돼요' 를 보고 닫아 버리지 않게 */
+  const left = load.docs.filter((d) => !doneIn(d.key))
 
   return (
     <Shell>
@@ -199,7 +221,14 @@ export default function UploadFormPage({ slug }: { slug: string }) {
       </ul>
       {anyDone && (
         <p role="status" className="text-base break-keep text-slate-800" data-testid="up-all-done">
-          다 올리셨으면 이 창을 닫으셔도 돼요. 담당자에게 바로 전달됐어요.
+          {left.length === 0 ? (
+            '다 올리셨어요 — 이 창을 닫으셔도 돼요. 담당자에게 바로 전달됐어요.'
+          ) : (
+            <>
+              올린 서류는 담당자에게 전달됐어요. <b className="font-semibold">아직 {left.length}가지 남았어요</b> — {left.slice(0, 3).map((d) => d.label).join(' · ')}
+              {left.length > 3 ? ` 외 ${left.length - 3}가지` : ''}. 지금 없으면 나중에 이 주소로 다시 올리셔도 돼요.
+            </>
+          )}
         </p>
       )}
     </Shell>

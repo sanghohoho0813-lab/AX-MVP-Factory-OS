@@ -7,6 +7,9 @@
  *  ④ 하루 10분    오늘 할 일 체크 · 태그 검색 열기 · 전문가 답글 틀 · 요일 계획
  * 대표 전용(마케팅 · 브랜딩 모듈 · 팀장에게 안 보임). 저장은 기존 모듈 기록(marketing / threads).
  */
+import { useBrandProfile } from '../../services/brandProfile'
+import { addRoute, ownReply, replyHasRoute } from '../../services/marketing/endingUse'
+import { pickOpen } from './openSaved'
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { DraftSyncLine, useDraftSync } from './useDraftSync'
 import { useNavigate, useSearchParams } from 'react-router-dom'
@@ -277,8 +280,15 @@ function Threads({ workspaceId }: { workspaceId: string | null }) {
    * 탭(기록표 · 글 틀)을 오가도 그대로 두려고 여기(부모)에 둔다.
    */
   const [editing, setEditing] = useState(false)
+  const textOf = (x: { body: string; selfComment: string }) => [x.body.trim(), x.selfComment.trim()].filter(Boolean).join('\n')
+  const pickFor = (p: ThreadPost) => {
+    const mineSaved = draft.id ? store.posts.find((x) => x.id === draft.id) : undefined
+    return pickOpen({ draft: { id: draft.id, text: textOf(draft) }, draftSaved: mineSaved ? textOf(mineSaved) : null, next: { id: p.id, text: textOf(p) }, word: '글' })
+  }
   const openPost = (p: ThreadPost) => {
-    setDraft(() => draftOf(p))
+    const pick = pickFor(p)
+    if (pick === 'stay') return
+    if (pick === 'saved') setDraft(() => draftOf(p))
     setEditing(true)
     go('write')
   }
@@ -291,7 +301,7 @@ function Threads({ workspaceId }: { workspaceId: string | null }) {
     next.delete('open')
     if (p) {
       next.delete('tab')
-      if (draft.id === p.id || !draft.body.trim() || window.confirm('지금 쓰던 글을 이 글로 바꿀까요? (쓰던 글은 사라집니다)')) setDraft(() => draftOf(p))
+      if (pickFor(p) === 'saved') setDraft(() => draftOf(p))
       // D-630 글을 들고 온 길(내 콘텐츠 · 지난번 하던 것) — 글 칸을 연 채로
       setEditing(true)
     } else next.set('tab', 'records')
@@ -388,6 +398,8 @@ function WritePanel({ mine, caseFor, onCaseUsed, draft, setDraft, editing, setEd
   const score = useMemo(() => scorePost({ kind: 'thread', text: draft.body, lines: lint.lines }), [draft.body, lint])
   const lintShown = useMemo(() => [...lint.lines, ...(score?.items ?? []).filter((x) => EXTRA_SCORE_KEYS.has(x.key)).map((x) => ({ key: x.key, level: x.level, text: x.text }))], [lint, score])
   const set = (part: Partial<Draft>) => setDraft((d) => ({ ...d, ...part }))
+  /** D-1041 내 브랜드에 적어 둔 끝인사 — 연락 받는 길이 있으면 본인 댓글로 */
+  const ending = useBrandProfile().profile.ending
   const bodyNow = useRef(draft.body)
   bodyNow.current = draft.body
 
@@ -427,10 +439,12 @@ function WritePanel({ mine, caseFor, onCaseUsed, draft, setDraft, editing, setEd
   }
   const pickGoal = (g: ThreadGoal) => set({ goal: g, template: draft.template && templateOf(draft.template)?.goals.includes(g) ? draft.template : '', formatBy: 'hand' })
   const startBody = (body: string, source: Draft['source'], tag?: string) => {
-    if (draft.body.trim() && draft.body.trim() !== body.trim() && !window.confirm('지금 쓰던 글을 이 글로 바꿀까요? (쓰던 글은 사라집니다)')) return
-    set({ body, source, ...(tag && !draft.tag ? { tag } : {}), checks: [] })
+    if (draft.body.trim() && draft.body.trim() !== body.trim() && !window.confirm('지금 쓰던 글을 이 글로 바꿀까요? (쓰던 글은 사라집니다)')) return false
+    // D-1041 연락 받는 길(적어 둔 끝인사)은 본문이 아니라 본인 댓글에 — 비어 있을 때만
+    set({ body, source, ...(tag && !draft.tag ? { tag } : {}), checks: [], selfComment: ownReply(draft.selfComment, ending) })
     setEditing(true)
     document.getElementById('thr-editor')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    return true
   }
   const startSkeleton = () => {
     const t = templateOf(eff.template)
@@ -466,7 +480,7 @@ function WritePanel({ mine, caseFor, onCaseUsed, draft, setDraft, editing, setEd
         const first = drafts[0]
         const fill = bodyNow.current === atClick
         if (fill) {
-          set({ body: first.body, source: 'ai', selfComment: first.selfComment, checks: first.checks, ...(first.template ? { template: first.template, goal: goalFor(first.template, use.goal) } : {}) })
+          set({ body: first.body, source: 'ai', selfComment: ownReply(first.selfComment, ending), checks: first.checks, ...(first.template ? { template: first.template, goal: goalFor(first.template, use.goal) } : {}) })
           setEditing(true)
           const had = atClick.trim() && atClick.trim() !== first.body.trim()
           const sc = scoreOf(first)
@@ -577,13 +591,13 @@ function WritePanel({ mine, caseFor, onCaseUsed, draft, setDraft, editing, setEd
   const swapDraft = (d: ThreadDraft) => {
     const prev = draft.body
     if (prev.trim() === d.body.trim()) return
-    set({ body: d.body, source: 'ai', selfComment: d.selfComment, checks: d.checks, ...(d.template ? { template: d.template, goal: goalFor(d.template, draft.goal) } : {}) })
+    set({ body: d.body, source: 'ai', selfComment: ownReply(d.selfComment, ending), checks: d.checks, ...(d.template ? { template: d.template, goal: goalFor(d.template, draft.goal) } : {}) })
     setEditing(true)
     setFix(prev.trim() ? { busy: false, error: '', before: prev, fixed: d.body, why: 'new' } : { busy: false, error: '', before: '', fixed: '' })
   }
   const takeDraft = (d: ThreadDraft) => {
-    startBody(d.body, 'ai')
-    set({ selfComment: d.selfComment, checks: d.checks, ...(d.template ? { template: d.template, goal: goalFor(d.template, draft.goal) } : {}) })
+    if (!startBody(d.body, 'ai')) return
+    set({ selfComment: ownReply(d.selfComment, ending), checks: d.checks, ...(d.template ? { template: d.template, goal: goalFor(d.template, draft.goal) } : {}) })
   }
 
   const save = async (posted: boolean) => {
@@ -926,6 +940,7 @@ function WritePanel({ mine, caseFor, onCaseUsed, draft, setDraft, editing, setEd
               </span>
               <textarea value={draft.body} onChange={(e) => set({ body: e.target.value })} rows={13} placeholder={'첫 줄 15~25자\n둘째 줄 = 왜 너 얘기인지\n\n한 줄에 한 생각\n\n끝 = 대답하기 쉬운 것 하나'} className="t-body w-full min-w-0 rounded-(--radius-control) border border-slate-300 bg-white px-3 py-2 leading-relaxed" data-testid="thr-body" />
             </label>
+            <div className="flex flex-col gap-1">
             <label className="flex flex-col gap-1">
               {/* D-650 칸 이름은 짧게 — 언제 · 무엇을 적는지는 ⓘ(조회 1,000 넘으면 · 진단 · 자료 안내는 여기만) */}
               <HintTip tip="내 글에 내가 다는 첫 댓글이에요. 본문에서는 팔지 않고, 진단 · 자료 · 링크 안내는 여기에만 적어요. 조회가 1,000을 넘으면 달아요." label="본인 댓글" tight>
@@ -933,6 +948,22 @@ function WritePanel({ mine, caseFor, onCaseUsed, draft, setDraft, editing, setEd
               </HintTip>
               <input value={draft.selfComment} onChange={(e) => set({ selfComment: e.target.value })} placeholder={isMarketingCustomer() ? '예: 자세한 정리는 프로필 링크에서' : '예: 3분 진단은 프로필 링크에서'} className="t-body min-h-11 w-full min-w-0 rounded-(--radius-control) border border-slate-300 bg-white px-3" data-testid="thr-comment" />
             </label>
+            {/* D-1041 본문과 따로 붙이는 글이라 복사도 따로 · 연락 받는 길을 적어 뒀는데 안 들어 있으면 한 번에 */}
+            {(draft.selfComment.trim() || !replyHasRoute(draft.selfComment, ending)) && (
+              <div className="flex flex-wrap items-center gap-2">
+                {draft.selfComment.trim() && (
+                  <button type="button" onClick={() => void copyText(draft.selfComment.trim()).then((ok) => showToast(ok ? '본인 댓글을 복사했어요 — 올린 글 아래 댓글에 붙여 넣으세요.' : '복사하지 못했어요 — 글을 길게 눌러 복사해 주세요.'))} className="tap t-body inline-flex min-h-11 items-center gap-1.5 rounded-(--radius-control) border border-slate-300 bg-white px-3 font-semibold text-slate-800 hover:bg-slate-50" data-testid="thr-comment-copy">
+                    <ClipboardCopy aria-hidden="true" className="size-4" /> 댓글 복사
+                  </button>
+                )}
+                {!replyHasRoute(draft.selfComment, ending) && (
+                  <button type="button" onClick={() => set({ selfComment: addRoute(draft.selfComment, ending) })} className="tap t-body inline-flex min-h-11 items-center rounded-(--radius-control) border border-slate-300 bg-white px-3 font-semibold text-slate-800 hover:bg-slate-50" data-testid="thr-comment-route">
+                    연락 받는 길 넣기
+                  </button>
+                )}
+              </div>
+            )}
+            </div>
             {draft.checks.length > 0 && (
               <div className="rounded-(--radius-control) border border-slate-200 bg-white px-3 py-2" data-testid="thr-checks">
                 <p className="t-sub font-semibold text-warning-900">올리기 전 확인할 것(AI 가 적음)</p>

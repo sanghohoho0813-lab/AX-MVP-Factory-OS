@@ -156,7 +156,7 @@ const recs = [
   check('CSV: 쉼표 들어간 글은 따옴표', costCsv({ ...oct, lines: [{ ...oct.lines[0], name: 'A, B' }] }).includes('"A, B"'))
 
   const sum = monthSummary({ records: recs, subscriptions: subs, expenses: exps, settings: S }, '2026-10', TODAY)
-  check('10월 남는 돈(지금) = 들어온 돈 − 나간 돈', sum.netSoFar === 5_600_000 - oct.total)
+  check('10월 남는 돈(지금) = 들어온 돈 − 나간 돈', sum.netSoFar === 5_600_000 - sum.costSoFar && sum.costSoFar === oct.lines.filter((l) => l.date <= TODAY).reduce((n, l) => n + l.krw, 0) && sum.costSoFar < oct.total)
   check('10월 남는 돈(예상) = 들어온 + 들어올 − 나간', sum.netExpected === 5_600_000 + 15_000_000 - oct.total)
   const o = outlook({ records: recs, subscriptions: subs, expenses: exps, settings: S }, TODAY, 6)
   check('앞으로 6달: 10월부터 3월', o.length === 6 && o[0].ym === '2026-10' && o[5].ym === '2027-03')

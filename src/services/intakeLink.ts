@@ -69,7 +69,7 @@ export function intakeLine(slug: string, origin?: string): string {
 export const ENDING_MAX = 200
 
 /**
- * D-664 끝인사(새로 쓰는 글 끝에 저절로 붙는 한 줄)에 상담 신청 주소 넣기 — 마케팅 글 → 상담 신청 → 잠재고객이 한 줄로.
+ * D-664 끝인사(짧은 글은 본인 댓글 · 긴 영상은 설명란에 들어가는 한 줄 — endingUse)에 상담 신청 주소 넣기 — 마케팅 글 → 상담 신청 → 잠재고객이 한 줄로.
  *   same     이미 이 주소가 들어 있다(그대로)
  *   replaced 예전 상담 신청 주소(/ask/…)가 있었다 → 새 주소로 바꿈(주소를 새로 만든 뒤)
  *   added    끝인사 뒤에 한 줄 붙임(비어 있으면 그 한 줄이 끝인사)

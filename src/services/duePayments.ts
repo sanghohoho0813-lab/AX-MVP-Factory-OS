@@ -5,10 +5,11 @@
  * 목록은 받을 날이 된(오늘까지) 돈만 — 조건 대기 · 아직 안 온 달 · 날을 안 정한 돈은 없다. 금액은 실제로 받을 금액(수수료 뺀 것이 아니라 적힌 금액).
  * 저장은 업체마다 따로(누른 순간 저장된 기록 위에) — 한 곳이 안 돼도 나머지는 들어가고, 안 된 곳은 이름으로 알린다.
  */
-import type { ClientOpsRecord } from '../types/clientOps'
+import type { ClientOpsRecord, FeeItem } from '../types/clientOps'
 import { payerNote, withoutPayer } from './payerNote'
 import { editClient, withFee } from './clientOpsService'
 import { feeStateOf, fundingFactsOf } from './feeStatus'
+import { undoPartialFee, withPartialFee } from './partialFee'
 import { daysBetween } from './finance/financeCore'
 
 export interface DuePayment {
@@ -49,11 +50,13 @@ export interface ReceivePick {
   on: string
   /** D-1020 통장에 적힌 이름 — 업체 이름과 달라 사람이 맞다고 한 것만(다음부터 알아보게 그 돈의 메모에) */
   payer?: string
+  /** D-1039 받을 돈의 일부 — amount 만큼만 받은 것으로, 나머지는 받을 돈으로 남긴다 */
+  part?: boolean
 }
 export interface ReceiveDone {
   records: ClientOpsRecord[]
   /** 이번에 적은 것 — 되돌리기용 */
-  wrote: { clientId: string; feeId: string; on: string; activityIds: string[]; /** 메모에 새로 남긴 통장 이름 */ payer?: string }[]
+  wrote: { clientId: string; feeId: string; on: string; activityIds: string[]; /** 메모에 새로 남긴 통장 이름 */ payer?: string; /** 일부만 받아 나눈 줄 — 되돌릴 때 한 줄로 */ split?: { before: FeeItem; restId: string } }[]
   total: number
   /** 그 사이 이미 입금으로 적혀 있던 것(건드리지 않음) */
   already: number
@@ -95,9 +98,15 @@ export async function receivePayments(workspaceId: string | null, picks: readonl
           }
           const had = new Set(next.activity.map((a) => a.id))
           const note = p.payer ? payerNote(f.note ?? '', p.payer) : f.note
-          next = withFee(next, p.feeId, { receivedAt: p.on, ...(note !== f.note ? { note } : {}) })
-          wrote.push({ clientId, feeId: p.feeId, on: p.on, activityIds: next.activity.filter((a) => !had.has(a.id)).map((a) => a.id), ...(note !== f.note && p.payer ? { payer: p.payer } : {}) })
-          total += f.amount ?? 0
+          // 고른 뒤 다른 기기에서 금액이 바뀌었으면 나누지 않는다 — 지워진 것과 같이 그대로 둔다
+          const split = p.part ? withPartialFee(next, p.feeId, p.amount, p.on) : null
+          if (p.part && !split) {
+            gone += 1
+            continue
+          }
+          next = withFee(split?.record ?? next, p.feeId, { receivedAt: p.on, ...(note !== f.note ? { note } : {}) })
+          wrote.push({ clientId, feeId: p.feeId, on: p.on, activityIds: next.activity.filter((a) => !had.has(a.id)).map((a) => a.id), ...(note !== f.note && p.payer ? { payer: p.payer } : {}), ...(split ? { split: { before: f, restId: split.restId } } : {}) })
+          total += p.part ? p.amount : (f.amount ?? 0)
         }
         return wrote.length > 0 ? next : null
       })
@@ -127,7 +136,9 @@ export async function undoReceive(workspaceId: string | null, d: Pick<ReceiveDon
         // 메모에서는 우리가 붙인 통장 이름만 뺀다 — 그 사이 고친 글은 남긴다
         const names = new Map(back.flatMap((w) => (w.payer ? [[w.feeId, w.payer] as const] : [])))
         const acts = new Set(back.flatMap((w) => w.activityIds))
-        return { ...fresh, fees: fresh.fees.map((f) => (ids.has(f.id) ? { ...f, receivedAt: null, ...(names.has(f.id) ? { note: withoutPayer(f.note ?? '', names.get(f.id)) } : {}) } : f)), activity: fresh.activity.filter((a) => !acts.has(a.id)) }
+        // 일부만 받아 나눈 줄은 한 줄로 합친다 — 그 사이 나머지를 받았거나 고쳤으면 나눈 채로 '안 받음' 만
+        const joined = back.reduce((r, w) => (w.split ? (undoPartialFee(r, w.split.before, w.split.restId) ?? r) : r), fresh)
+        return { ...joined, fees: joined.fees.map((f) => (ids.has(f.id) ? { ...f, receivedAt: null, ...(names.has(f.id) ? { note: withoutPayer(f.note ?? '', names.get(f.id)) } : {}) } : f)), activity: joined.activity.filter((a) => !acts.has(a.id)) }
       }),
     )
   }

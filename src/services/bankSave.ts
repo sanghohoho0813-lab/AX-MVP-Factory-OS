@@ -45,7 +45,7 @@ const blank = (): BankDone => ({ keys: [], parts: {}, records: [], received: nul
 export async function saveIns(workspaceId: string | null, picks: readonly InPick[], onStep?: (n: number) => void): Promise<BankDone> {
   const done = blank()
   const due = picks.filter((p) => p.fees.length > 0)
-  const fees = due.flatMap((p) => p.fees.map((f) => ({ clientId: f.clientId, clientName: f.clientName, feeId: f.feeId, amount: f.amount, on: p.row.date, ...(p.learn && learnable(p.row) ? { payer: learnable(p.row) } : {}) })))
+  const fees = due.flatMap((p) => p.fees.map((f) => ({ clientId: f.clientId, clientName: f.clientName, feeId: f.feeId, amount: f.amount, on: p.row.date, ...(f.part ? { part: true } : {}), ...(p.learn && learnable(p.row) ? { payer: learnable(p.row) } : {}) })))
   if (fees.length > 0) {
     done.received = await receivePayments(workspaceId, fees, onStep)
     done.records = done.received.records

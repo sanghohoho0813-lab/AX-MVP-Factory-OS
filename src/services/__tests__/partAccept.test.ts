@@ -1,0 +1,195 @@
+/** D-1038 링크로 받은 서류가 정말 부탁한 서류인가 · 쓰던 글 지키기 / D-1039 일부만 받은 돈 */
+const store = new Map<string, string>()
+;(globalThis as unknown as { localStorage: Storage }).localStorage = {
+  getItem: (k: string) => store.get(k) ?? null,
+  setItem: (k: string, v: string) => void store.set(k, String(v)),
+  removeItem: (k: string) => void store.delete(k),
+  clear: () => store.clear(),
+  key: (i: number) => [...store.keys()][i] ?? null,
+  get length() {
+    return store.size
+  },
+} as Storage
+;(globalThis as unknown as { window: unknown }).window = { localStorage: globalThis.localStorage, location: { search: '', href: 'http://localhost/', pathname: '/' }, addEventListener: () => undefined, removeEventListener: () => undefined, dispatchEvent: () => true }
+
+import type { ClientOpsRecord, FeeItem } from '../../types/clientOps'
+import type { UploadedFile } from '../uploadLink'
+const { acceptNote, joinUploads, placeReadFile, placementForUpload } = await import('../uploadLinkAccept')
+const { normalizeClientOps, createClient, editClient } = await import('../clientOpsService')
+const { withUploadSummary } = await import('../docAutoAnalyze')
+const { newDocRequest, requestProgress, sameOpenRequest, withDocRequest, linkDocGot, docInHand } = await import('../docRequests')
+const { amountSay, canSplit, undoPartialFee, withPartialFee } = await import('../partialFee')
+const { feeAskResult, feePickResult, matchFees, PART_ACTION } = await import('../command/feeCommand')
+const { receivePayments, undoReceive } = await import('../duePayments')
+const { DEFAULT_SETTINGS } = await import('../finance/financeCore')
+const { matchIns, readBank } = await import('../bankStatement')
+const { pickOpen } = await import('../../pages/marketing/openSaved')
+const { leftAs, leftQuiet, leftToast, leftWorkOf } = await import('../leftClient')
+const { buildDecisions, undoDecision, withDecisionAnswer } = await import('../decisions')
+const { outboundNotices } = await import('../outbound')
+const { withSalesStage } = await import('../salesPipeline')
+const { addRoute, hasRoute, ownReply, replyHasRoute, spokenEnding, withFrom } = await import('../marketing/endingUse')
+const { monthSummary } = await import('../finance/financeCore')
+const { moneyResult } = await import('../command/askCommand')
+
+let pass = 0
+let fail = 0
+const check = (name: string, ok: boolean, detail?: unknown) => {
+  if (ok) pass += 1
+  else {
+    fail += 1
+    console.log('FAIL', name, detail === undefined ? '' : JSON.stringify(detail).slice(0, 900))
+  }
+}
+
+/* ── 1. 링크로 받은 서류 ── */
+const TAX = '납 세 증 명 서\n상호(법인명) : (주)한솔정밀\n사업자등록번호 : 123-81-23455\n발급일 : 2026년 12월 28일\n유효기간 : 2027년 1월 27일\n국세징수법 제107조에 따라 체납액이 없음을 증명합니다'
+const FIN = '표준재무제표증명\n상호 : (주)한솔정밀\n사업자등록번호 : 123-81-23455\n사업연도 : 2025.01.01 ~ 2025.12.31\n재무상태표 자산총계 1,200,000,000\n손익계산서 매출액 2,400,000,000'
+const LOCAL = '지방세 납세증명서\n상호 : (주)한솔정밀\n발급일 : 2026년 12월 28일\n지방세징수법에 따라 체납액이 없음을 증명합니다'
+const base = (over: Partial<ClientOpsRecord> = {}) => normalizeClientOps({ id: 'c1', workspaceId: 'w', companyName: '(주)한솔정밀', contactName: '김대표', createdAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z', ...over } as never)
+const file = (docKey: string, docLabel: string, fileName: string, id = 'f1'): UploadedFile => ({ id, docKey, docLabel, fileName, fileSize: 1200, contentType: 'application/pdf', storagePath: `w/c1/upload-link/l/${id}.pdf`, uploadedAt: '2026-12-30T01:00:00Z' }) as UploadedFile
+const r0 = base()
+
+const p1 = placementForUpload(r0, file('financialStatements', '최근 3개년 재무제표', '재무제표2025.pdf'), { text: TAX }, 'financialStatements')
+check('재무제표 칸에 올라온 납세증명서 → 납세증명서로(고객이 고른 칸은 기억)', p1.label === '납세증명서' && !!p1.askedAs && /재무제표/.test(p1.askedAs), p1)
+const p2 = placementForUpload(r0, file('financialStatements', '최근 3개년 재무제표', 'IMG_01.jpg'), { text: FIN }, 'financialStatements')
+check('이름이 조금 다른 같은 서류(표준재무제표증명)는 고객이 고른 칸 그대로', p2.kind === 'existing' && p2.key === 'financialStatements' && !p2.askedAs, p2)
+const p3 = placementForUpload(r0, file('financialStatements', '최근 3개년 재무제표', 'IMG_01.jpg'), { text: '' }, 'financialStatements')
+check('글자를 못 읽은 사진은 고객이 고른 칸', p3.kind === 'existing' && p3.key === 'financialStatements' && p3.sure, p3)
+const p4 = placementForUpload(r0, file('businessRegistration', '사업자등록증', 'a.pdf'), { text: '우리 회사 이야기\n대표 인사말 …' }, 'businessRegistration')
+check('처음 보는 제목이면 고객이 고른 칸을 믿는다', p4.kind === 'existing' && p4.key === 'businessRegistration' && !p4.askedAs, p4)
+const withTax = base({ customDocuments: [{ key: 'customdoc_tax', label: '납세증명서(국세)', validMonths: 1 }] } as never)
+const p5 = placementForUpload(withTax, file('customdoc_tax', '납세증명서(국세)', 'a.pdf'), { text: LOCAL }, 'customdoc_tax')
+check('국세 납세증명서 칸에 지방세 납세증명서 → 다른 서류', !!p5.askedAs && /지방세/.test(p5.label), p5)
+const p6 = placementForUpload(withTax, file('customdoc_tax', '납세증명서(국세)', 'a.pdf'), { text: TAX }, 'customdoc_tax')
+check('이름만 다른 국세 납세증명서는 그 칸', p6.kind === 'existing' && p6.key === 'customdoc_tax', p6)
+const p7 = placementForUpload(r0, file('financialStatements', '최근 3개년 재무제표', 'a.pdf'), { text: TAX }, 'corporateRegistry')
+check('컨설턴트가 직접 바꿔 고른 칸은 그대로 · 다른 서류의 날짜는 옮기지 않는다', p7.kind === 'existing' && p7.key === 'corporateRegistry' && !p7.validUntil && !p7.issuedAt, p7)
+
+const req = newDocRequest(r0, { id: 'q1', title: '서류 요청', text: '1. 사업자등록증\n2. 최근 3개년 재무제표', today: '2026-12-29', nowIso: '2026-12-29T01:00:00Z' })!
+const asked = withDocRequest(r0, req)
+const a1 = await placeReadFile(asked, file('financialStatements', '최근 3개년 재무제표', '재무제표2025.pdf'), { text: TAX, method: 'pdf' as never }, 'financialStatements')
+check('잘못 올린 서류로 요청이 끝나지 않는다 — 재무제표는 아직 못 받음', !a1.record.documents.financialStatements?.received && requestProgress(a1.record, a1.record.docRequests![0], '2026-12-30').got === 0 && a1.label === '납세증명서' && a1.askedAs !== '', { label: a1.label, fin: a1.record.documents.financialStatements })
+check('넣은 뒤 한 줄 — 무엇이 올라왔고 무엇을 아직 못 받았는지', /납세증명서/.test(acceptNote([a1])) && /아직 못 받은 것으로/.test(acceptNote([a1])) && !/은\(는\)/.test(acceptNote([a1])), acceptNote([a1]))
+check('서류에 까닭 메모', /고객이 '.*재무제표.*' 칸에 올렸지만/.test(a1.record.documents[a1.key]?.note ?? ''), a1.record.documents[a1.key])
+
+const own = base({ businessNumber: '123-81-23455' })
+const OTHER = '사 업 자 등 록 증\n(법인사업자)\n등록번호 : 220-81-62517\n법인명(단체명) : 주식회사 다른상사\n대표자 : 박다른\n개업연월일 : 2015년 03월 02일\n사업장 소재지 : 서울특별시 강남구 테헤란로 1'
+const a2 = await placeReadFile(own, file('businessRegistration', '사업자등록증', '다른회사_사업자등록증.pdf'), { text: OTHER, method: 'pdf' as never }, 'businessRegistration')
+check('다른 회사 사업자등록증은 사업자등록증 칸에 넣지 않는다 — 확인 필요 칸 · 까닭', a2.foreign && !a2.record.documents.businessRegistration?.received && /다른 회사/.test(a2.label) && /220-81-62517/.test(a2.record.documents[a2.key]?.note ?? ''), { l: a2.label, n: a2.record.documents[a2.key]?.note })
+check('다른 회사 서류로 회사 정보가 채워지지 않는다', a2.record.representativeName === own.representativeName && a2.entered === 0, a2.record.representativeName)
+check('다른 회사 서류 한 줄', /다른 회사 서류 같은 것 1개/.test(acceptNote([a2])), acceptNote([a2]))
+
+const BUNDLE = `${TAX}\f${FIN}`
+const a3 = await placeReadFile(asked, file('financialStatements', '최근 3개년 재무제표', '묶음.pdf'), { text: BUNDLE, method: 'pdf' as never }, 'financialStatements')
+check('한 파일에 여러 서류 — 고객이 고른 칸에 파일 · 함께 든 서류도 받음', !!a3.record.documents.financialStatements?.received && a3.record.documents.financialStatements?.storagePath !== '' && !a3.askedAs && a3.summary.placed?.length === 2, a3.summary.placed)
+const logged = withUploadSummary(a3.record, joinUploads([a3.summary, a1.summary]), 'up_1')
+check("받은 서류가 '서류 올리기 기록' 에 남는다(이번 달 받은 서류 · 회신 부탁이 읽는다)", logged.docUploads?.length === 1 && logged.docUploads[0].files === 2 && logged.docUploads[0].placed.length === 3, logged.docUploads)
+
+/* ── 2. 받은 서류를 또 부탁하지 않기 ── */
+const got = normalizeClientOps({ ...asked, documents: { ...asked.documents, businessRegistration: { received: true, issuedAt: '', note: '', fileName: 'a.pdf', storagePath: 'w/a.pdf', uploadedAt: '2026-12-30T02:00:00Z' } } } as never)
+check('링크를 만든 뒤 받은 서류는 받은 것으로 · 그 전에 있던 서류를 다시 부탁한 것은 부탁할 것으로', linkDocGot(got, { createdAt: '2026-12-29T00:00:00Z' }, 'businessRegistration', '2026-12-30') && !linkDocGot(got, { createdAt: '2026-12-30T05:00:00Z' }, 'businessRegistration', '2026-12-30') && docInHand(got, 'businessRegistration', '2026-12-30') && !docInHand(got, 'financialStatements', '2026-12-30'))
+check('남은 것만 다시 부탁하는 문구도 같은 요청', sameOpenRequest(got, ['최근 3개년 재무제표'])?.id === 'q1' && sameOpenRequest(got, ['최근 3개년 재무제표', '사업자등록증'])?.id === 'q1' && sameOpenRequest(got, ['법인등기부등본']) === null)
+
+/* ── 3. 일부만 받은 돈 ── */
+const fee = (id: string, label: string, amount: number | null, dueDate: string, over: Partial<FeeItem> = {}): FeeItem => ({ id, serviceKey: null, kind: 'deposit', label, amount, agentFee: null, agentName: '', agentPaidAt: null, dueDate, receivedAt: null, note: '', ...over }) as FeeItem
+const T = '2026-12-30'
+const money = base({ fees: [fee('d1', '계약금', 1_000_000, '2026-12-28', { agentFee: 100_000, agentName: '이영업' }), fee('z1', '잔금', 3_000_000, '2027-02-01')] } as never)
+const s1 = withPartialFee(money, 'd1', 300_000, T)!
+const [d1, rest] = s1.record.fees
+check('받은 만큼만 입금 · 나머지는 받을 돈으로 · 합계 그대로 · 받을 날 이어짐', d1.receivedAt === T && d1.amount === 300_000 && rest.amount === 700_000 && !rest.receivedAt && rest.dueDate === '2026-12-28' && rest.label === '계약금 (나머지)' && s1.record.fees.length === 3 && s1.record.fees.reduce((n, f) => n + (f.amount ?? 0), 0) === 4_000_000, s1.record.fees)
+check('영업자 몫도 같은 비율 · 합 그대로', d1.agentFee === 30_000 && rest.agentFee === 70_000, [d1.agentFee, rest.agentFee])
+check('활동 기록에 받은 금액으로', /300,000원/.test(s1.record.activity[0]?.text ?? JSON.stringify(s1.record.activity[0] ?? '')), s1.record.activity[0])
+const s2 = withPartialFee(s1.record, s1.restId, 200_000, T, '2027-01-15')!
+check('나머지를 또 일부만 — 이름이 겹겹이 붙지 않고 새 받을 날', s2.record.fees.map((f) => f.label).join('|') === '계약금 (일부)|계약금 (일부)|계약금 (나머지)|잔금' && s2.record.fees[2].amount === 500_000 && s2.record.fees[2].dueDate === '2027-01-15' && new Set(s2.record.fees.map((f) => f.id)).size === 4, s2.record.fees.map((f) => [f.id, f.label, f.amount]))
+check('전부 · 더 많이 · 0 · 이미 받은 돈 · 금액 미정은 나누지 않는다', !canSplit(money.fees[0], 1_000_000) && !canSplit(money.fees[0], 1_200_000) && !canSplit(money.fees[0], 0) && withPartialFee(s1.record, 'd1', 100_000, T) === null && !canSplit(fee('x', '성공보수', null, ''), 10))
+const u1 = undoPartialFee(s1.record, money.fees[0], s1.restId)!
+check('되돌리면 처음 그대로 한 줄', u1.fees.length === 2 && u1.fees[0].amount === 1_000_000 && u1.fees[0].label === '계약금' && !u1.fees[0].receivedAt && u1.fees[0].agentFee === 100_000, u1.fees[0])
+check('그 사이 나머지를 받았으면 합치지 않는다', undoPartialFee({ ...s1.record, fees: s1.record.fees.map((f) => (f.id === s1.restId ? { ...f, receivedAt: T } : f)) }, money.fees[0], s1.restId) === null)
+const month = base({ fees: [fee('m_x_202612', '자문료 12월분', 330_000, '2026-12-25', { monthly: 'mm1' }), fee('m_x_202701', '자문료 1월분', 330_000, '2027-01-25', { monthly: 'mm1' })] } as never)
+const s3 = withPartialFee(month, 'm_x_202612', 100_000, T)!
+check('매달 받는 돈의 일부 — 그 달은 받은 달로 남고 나머지는 묶음에서 빠진 한 줄', s3.record.fees[0].monthly === 'mm1' && !('monthly' in s3.record.fees[1]) && s3.record.fees[1].label === '자문료 12월분 (나머지)' && !/_\d{6}$/.test(s3.restId), s3.record.fees)
+check('금액 견주기 — 같음 · 부가세 10% · 일부 · 더 많음 · 미정', amountSay({ amount: 1_000_000 }, 1_000_000) === 'same' && amountSay({ amount: 1_000_000 }, 1_100_000) === 'vat' && amountSay({ amount: 1_000_000 }, 300_000) === 'part' && amountSay({ amount: 1_000_000 }, 1_500_000) === 'over' && amountSay({ amount: null }, 300_000) === 'unknown' && amountSay({ amount: 1_000_000 }, null) === 'same')
+
+const cmd = (amount: number | null, words = ['계약금']) => ({ clientId: 'c1', words, amount, sure: true, heard: '한솔정밀 계약금 입금 확인' })
+const m1 = matchFees(cmd(300_000), money, T)
+const ask = feeAskResult(cmd(300_000), money, m1.picked!, T)
+check("'계약금 30만원만 들어왔어' — 바로 적지 않고 · 30만 원만 받은 것으로 단추 · 남는 돈을 알린다", !m1.exact && ask.actions?.length === 1 && ask.actions[0].id === `${PART_ACTION}d1` && /300,000원만/.test(ask.actions[0].label) && (ask.notes ?? []).some((n) => /700,000원/.test(n)), ask)
+const over = feeAskResult(cmd(1_500_000), money, matchFees(cmd(1_500_000), money, T).picked!, T)
+check('적어 둔 것보다 많으면 단추 없이 돈 탭으로', (over.actions ?? []).length === 0 && (over.notes ?? []).some((n) => /많아요/.test(n)), over)
+const vat = feeAskResult(cmd(1_100_000), money, matchFees(cmd(1_100_000), money, T).picked!, T)
+check('부가세를 더한 금액은 그 돈으로 · 그렇게 봤다고 알린다', vat.actions?.[0].id === 'd1' && (vat.notes ?? []).some((n) => /부가세 10%/.test(n)), vat)
+const same = feeAskResult(cmd(1_000_000), money, money.fees[0], T)
+check('금액이 같으면 예전 그대로', same.actions?.[0].id === 'd1' && same.rows.length === 1 && (same.notes ?? []).length === 1, same)
+const pick = feePickResult(cmd(300_000, []), money, money.fees, T)
+check('어느 돈인지 모르면 — 저마다 일부로 · 같은 금액이 없다고 알린다', pick.actions?.every((a) => a.id.startsWith(PART_ACTION)) === true && (pick.notes ?? []).some((n) => /같은 돈은 없어요/.test(n)), pick)
+
+/* 통장 — 적게 들어온 입금 */
+const row = readBank('거래일시\t입금액\t출금액\t내용\n2026-12-30 10:00\t300,000\t\t한솔정밀').rows
+const bankIn = matchIns(row, { records: [{ ...money, status: 'active' } as ClientOpsRecord], subscriptions: [], expenses: [], incomes: [], settings: DEFAULT_SETTINGS, own: [], workspaceId: null })
+check('통장 — 적어 둔 것보다 적게 들어오면 일부로 적을 수 있게(끈 채)', bankIn[0]?.kind === 'differ' && bankIn[0].options.length === 1 && bankIn[0].options[0].fees[0].part === true && bankIn[0].options[0].fees[0].amount === 300_000 && /700,000원/.test(bankIn[0].options[0].label), bankIn[0])
+const live = await createClient(null, { companyName: '한솔정밀' } as never)
+await editClient(null, live.id, (r) => ({ ...r, fees: money.fees }))
+const done = await receivePayments(null, [{ clientId: live.id, clientName: '한솔정밀', feeId: 'd1', amount: 300_000, on: '2026-12-29', part: true }])
+const after = done.records[0]
+check('통장 일부 입금 저장 — 입금한 날 · 나머지 한 줄 · 합계는 들어온 금액', done.total === 300_000 && after.fees.length === 3 && after.fees[0].receivedAt === '2026-12-29' && after.fees[1].amount === 700_000, after.fees)
+const twice = await receivePayments(null, [{ clientId: live.id, clientName: '한솔정밀', feeId: 'd1', amount: 300_000, on: '2026-12-29', part: true }])
+check('두 번 눌러도 한 번', twice.already === 1 && twice.wrote.length === 0)
+const [back] = await undoReceive(null, done)
+check('통장 일부 입금 되돌리기 → 처음 한 줄 · 활동 기록도', back.fees.length === 2 && back.fees[0].amount === 1_000_000 && !back.fees[0].receivedAt && !back.activity.some((a) => a.type === 'fee_received'), back.fees)
+
+/* ── 4. 쓰던 글 지키기 ── */
+const no = () => false
+const yes = () => true
+const nx = { id: 'p1', text: '예전 글' }
+check('쓰던 글이 없으면 그냥 연다', pickOpen({ draft: { text: ' ' }, draftSaved: null, next: nx, word: '글', ask: no }) === 'saved')
+check('저장 안 한 글이 있으면 묻고 — 아니요면 아무것도 안 바뀜', pickOpen({ draft: { text: '새로 쓰던 글' }, draftSaved: null, next: nx, word: '글', ask: no }) === 'stay' && pickOpen({ draft: { text: '새로 쓰던 글' }, draftSaved: null, next: nx, word: '글', ask: yes }) === 'saved')
+check('저장해 둔 그대로면 묻지 않는다', pickOpen({ draft: { id: 'p2', text: '글' }, draftSaved: '글', next: nx, word: '글', ask: no }) === 'saved')
+check('같은 글을 고치던 중이면 고치던 것으로 이어서', pickOpen({ draft: { id: 'p1', text: '예전 글 고침' }, draftSaved: '예전 글', next: nx, word: '대본', ask: yes }) === 'draft')
+
+/* ── 5. 떠난 고객 · 되돌린 계약 (D-1040) ── */
+const signed = base({ status: 'active', contract: { signedAt: '2026-12-01' }, fees: [fee('p1', '계약금', 1_000_000, '2026-12-01', { receivedAt: '2026-12-01' }), fee('p2', '잔금', 3_000_000, '2026-12-20'), fee('p3', '자문료 1월분', 330_000, '2027-01-25')], docRequests: [{ ...req, sentAt: '2026-12-10', createdAt: '2026-12-10T01:00:00Z', todoId: 'todo-1' }] } as never)
+const kinds = (r: ClientOpsRecord) => outboundNotices([r], T).map((n) => n.kind).sort().join()
+check('일하는 고객은 예전 그대로 — 지난 돈 · 서류 다시 부탁', leftAs(signed) === null && /fee/.test(kinds(signed)) && /docs/.test(kinds(signed)), kinds(signed))
+const undone = normalizeClientOps({ ...withSalesStage(signed, 'closing', '2026-12-29T02:00:00Z'), status: 'waiting' } as never)
+check('계약 전으로 되돌리면 재촉 0 · 남은 돈은 그대로 있다', leftAs(undone) === 'undone' && !/fee|docs|reply/.test(kinds(undone)) && undone.fees.length === 3, kinds(undone))
+const asks = (r: ClientOpsRecord) => buildDecisions(r, T, []).filter((d) => d.id.startsWith('left:'))
+const q1 = asks(undone)[0]
+check("'남은 받을 돈 3,330,000원 — 받지 않기로 했나요?' 한 번 · 입금 요청 문구는 묻지 않는다", asks(undone).length === 1 && /3,330,000원/.test(q1.title) && /잔금 3,000,000원/.test(q1.why) && !buildDecisions(undone, T, []).some((d) => d.id.startsWith('money:')), q1)
+check('옮긴 바로 뒤 알림 한 줄', /남은 받을 돈 3,330,000원/.test(leftToast(undone)) && leftToast(signed) === '', leftToast(undone))
+const yesR = withDecisionAnswer(undone, q1, 'yes', [], '2026-12-30T03:00:00Z')
+check('[네] — 안 받은 돈만 빠지고 받은 돈은 그대로 · 서류 요청 끝 · 무엇을 뺐는지 활동 기록 · 다시 묻지 않음', yesR.fees.map((f) => f.id).join() === 'p1' && !!yesR.docRequests?.[0].closedAt && /받지 않기로 함 · 잔금 3,000,000원/.test(yesR.activity[0]?.text ?? '') && asks(yesR).length === 0, { f: yesR.fees, a: yesR.activity[0] })
+const backR = undoDecision(yesR, undone, yesR, q1.id)
+check('되돌리기 — 뺀 돈이 있던 자리에 그대로 · 서류 요청도', backR.fees.map((f) => f.id).join() === 'p1,p2,p3' && !backR.docRequests?.[0].closedAt && asks(backR).length === 1, backR.fees)
+const noR = withDecisionAnswer(undone, q1, 'no', [], '2026-12-30T03:00:00Z')
+check('[아니요, 받을 돈이에요] — 다시 묻지 않고 예전처럼 챙긴다', asks(noR).length === 0 && !leftQuiet(noR) && /fee/.test(kinds(noR)) && buildDecisions(noR, '2027-02-20', []).every((d) => !d.id.startsWith('left:')), kinds(noR))
+const again = normalizeClientOps({ ...noR, ...withSalesStage(noR, 'lost', '2026-12-31T02:00:00Z') } as never)
+check('그 뒤 이탈로 옮기면 새로 한 번 묻는다', leftAs(again) === 'lost' && leftQuiet(again) && asks(again).length === 1 && asks(again)[0].id !== q1.id)
+const resumed = normalizeClientOps({ ...undone, status: 'active' } as never)
+check('물은 뒤 다시 계약했으면 [네] 를 눌러도 돈을 빼지 않는다', withDecisionAnswer(resumed, q1, 'yes', [], '2026-12-30T03:00:00Z') === resumed)
+const prospect = base({ status: 'waiting', contract: { signedAt: '2027-01-10' }, fees: [fee('x1', '진단비', 500_000, '2026-12-20')] } as never)
+check('계약일을 미리 적어 둔 잠재고객은 멈춘 곳이 아니다', leftAs(prospect) === null && /fee/.test(kinds(prospect)), kinds(prospect))
+const reasked = { ...undone, docRequests: [...(undone.docRequests ?? []), { ...req, id: 'q2', sentAt: '2026-12-30', createdAt: '2026-12-30T05:00:00Z' }] } as ClientOpsRecord
+check('되돌린 뒤 새로 부탁한 서류는 예전처럼 챙긴다', /docs/.test(outboundNotices([reasked], '2027-01-05').map((n) => n.kind).join()) && leftWorkOf(reasked)?.requests.map((r) => r.id).join() === 'q1', outboundNotices([reasked], '2027-01-05').map((n) => n.title))
+
+/* ── 6. 연락 받는 길 (D-1041) ── */
+const ASK = '궁금하시면 편하게 물어보세요. 상담 신청은 여기로 → https://os.example.com/ask/0a1b2c3d4e5f'
+check('짧은 글 — 본인 댓글이 비었으면 연락 받는 길(어디서 왔는지 표시) · 적어 둔 댓글은 덮지 않는다', ownReply('', ASK).endsWith('/ask/0a1b2c3d4e5f?from=threads') && ownReply('자료는 프로필에', ASK) === '자료는 프로필에')
+check("'궁금한 점은 댓글로 남겨 주세요' 는 연락 받는 길이 아니다", !hasRoute('궁금한 점은 댓글로 남겨 주세요.') && ownReply('', '궁금한 점은 댓글로 남겨 주세요.') === '' && hasRoute('문의 010-1234-5678') && hasRoute('카톡으로 편하게 주세요'))
+check('이미 들어 있으면 단추를 보이지 않고 · 없으면 뒤에 잇는다(두 번 눌러도 한 번)', !replyHasRoute('자료는 프로필에', ASK) && addRoute(addRoute('자료는 프로필에', ASK), ASK) === addRoute('자료는 프로필에', ASK) && addRoute('자료는 프로필에', ASK).startsWith('자료는 프로필에 궁금') && replyHasRoute('전화 01012345678', '문의 010-1234-5678'))
+check('이미 표시가 붙은 주소는 바꿔 붙인다', withFrom(withFrom(ASK, 'threads'), 'youtube').endsWith('?from=youtube') && !/from=threads/.test(withFrom(withFrom(ASK, 'threads'), 'youtube')))
+check('소리 내어 읽는 자리에는 주소를 읽지 않는다', spokenEnding(ASK) === '궁금하시면 편하게 물어보세요. 상담 신청은 설명란에 남겨 둔 주소로 해 주세요.' && spokenEnding('궁금한 점은 댓글로 남겨 주세요.') === '궁금한 점은 댓글로 남겨 주세요.', spokenEnding(ASK))
+
+/* ── 7. 아직 안 나간 돈 (D-1042) ── */
+const subsc = (name: string, day: number, amount: number) => ({ id: name, name, category: 'ai', amount, currency: 'KRW', cycle: 'monthly', billingDay: day, billingMonth: 1, startDate: '2026-01-01', endDate: '', status: 'active', payMethod: '', memo: '', createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z' }) as never
+const sumOf = (ym: string, today: string) => monthSummary({ records: [], subscriptions: [subsc('가', 5, 30_000), subsc('나', 25, 51_000)], expenses: [], settings: DEFAULT_SETTINGS, incomes: [] }, ym, today)
+const mid = sumOf('2026-12', '2026-12-10')
+check('이달 25일 결제는 10일에 아직 나간 돈이 아니다 · 남는 돈 예상은 예전 그대로', mid.cost.total === 81_000 && mid.costSoFar === 30_000 && mid.netSoFar === -30_000 && mid.netExpected === -81_000, [mid.cost.total, mid.costSoFar])
+check('지난달은 전부 나간 돈', sumOf('2026-11', '2026-12-10').costSoFar === 81_000)
+const say = moneyResult({ ym: '2026-12', label: '이번 달', focus: 'cost' } as never, mid)
+check("'이번 달 얼마 썼어' — 나간 돈과 앞으로 나갈 돈을 나눈다", /나간 돈 30,000원 · 앞으로 51,000원/.test(say.title) && say.rows.some((r) => r.label === '앞으로 나갈 돈(이달)'), say.title)
+const nextM = moneyResult({ ym: '2027-01', label: '다음 달', focus: 'net' } as never, sumOf('2027-01', '2026-12-10'))
+check("다음 달은 '남는 돈 0원' 이 아니라 예상으로", /예상/.test(nextM.title) && /81,000원/.test(nextM.title), nextM.title)
+
+console.log(`partAccept: ${pass} passed · ${fail} failed`)
+if (fail) process.exit(1)

@@ -14,7 +14,7 @@ const decisionsEngine = () => import('../../services/decisions')
 import { normalizeClientOps, saveClient } from '../../services/clientOpsService'
 import type { GrantNotice } from '../../services/grants/grantMatch'
 import type { GrantBrief } from '../../services/grants/grantBrief'
-import { createJournalEntry, deleteJournalEntry } from '../../services/journalService'
+import { createJournalEntry, deleteJournalEntry, setTodosDone } from '../../services/journalService'
 import { listDocuments, requestDocument } from '../../services/customerBridgeService'
 import { addDaysLocal } from '../../services/clientOpsNextAction'
 import { nowIso } from '../../lib/appClock'
@@ -73,7 +73,7 @@ export function useDecisionAnswer({
   saveRef.current = save
 
   /** D-161: 그 답이 바꾼 것만 되돌린다(기록 · 할 일). 복사한 문구 · 고객 화면에 올린 요청은 되돌리지 않는다 */
-  const undo = async (steps: { d: Decision; prev: ClientOpsRecord; next: ClientOpsRecord }[], todos: JournalEntry[]) => {
+  const undo = async (steps: { d: Decision; prev: ClientOpsRecord; next: ClientOpsRecord }[], todos: JournalEntry[], closed?: Promise<string[]>) => {
     try {
       const fresh = new Map<string, ClientOpsRecord>()
       for (const st of [...steps].reverse()) {
@@ -87,6 +87,7 @@ export function useDecisionAnswer({
       }
       for (const t of todos) await deleteJournalEntry(t)
       if (todos.length) onTodosRemoved?.(todos.map((t) => t.id))
+      if (closed) await setTodosDone(workspaceId, await closed, false)
       showToast(steps.length > 1 ? `${steps.length}건을 되돌렸습니다` : '되돌렸습니다')
     } catch (cause) {
       showToast(cause instanceof Error ? `되돌리지 못했습니다 — ${cause.message}` : '되돌리지 못했습니다')
@@ -147,6 +148,10 @@ export function useDecisionAnswer({
         showToast('그 사이 바뀐 신청 건이에요 — 신청 건에서 지금 상태를 봐 주세요')
         return null
       }
+      if (d.effect.type === 'left-drop' && next === rec) {
+        showToast('그 사이 바뀐 업체예요 — 수금 탭에서 지금 상태를 봐 주세요')
+        return null
+      }
       let saved: ClientOpsRecord | null = null
       try {
         saved = await save(next)
@@ -187,7 +192,9 @@ export function useDecisionAnswer({
                     : '서류 요청 문구를 복사했습니다 — 카톡에 붙여 보내세요'
       // 고객 화면에 올린 요청은 되돌리기로 거둘 수 없어 단추를 두지 않는다
       const todos = made ? [made] : []
-      showToast(text, posted > 0 ? undefined : { label: '되돌리기', onClick: () => void undo([{ d, prev: rec, next: normalizeClientOps(next) }], todos) })
+      // D-1040 끝낸 서류 요청의 '받았는지 확인' 할 일도 같이 끝낸다
+      const closed = a === 'yes' && d.effect.type === 'left-drop' && d.effect.todoIds.length ? setTodosDone(workspaceId, d.effect.todoIds, true) : undefined
+      showToast(text, posted > 0 ? undefined : { label: '되돌리기', onClick: () => void undo([{ d, prev: rec, next: normalizeClientOps(next) }], todos, closed) })
     } catch (cause) {
       showToast(cause instanceof Error ? cause.message : '저장하지 못했습니다. 다시 눌러 주세요.')
     } finally {
@@ -211,7 +218,7 @@ export function useDecisionAnswer({
       for (const d of ds) {
         // 지우는 결정(주민등록번호일 수 있는 법인번호)은 한 번에 처리하지 않는다 — 하나씩 보고 누른다
         // D-303: 고르는 주주 관계는 하나씩(고르지 않은 [맞아요] 로 묻지 않게 되지 않도록)
-        if (d.effect.type === 'copy' || d.effect.type === 'clear-corp-number' || d.effect.type === 'holder-relation' || d.effect.type === 'apply') continue
+        if (d.effect.type === 'copy' || d.effect.type === 'clear-corp-number' || d.effect.type === 'holder-relation' || d.effect.type === 'apply' || d.effect.type === 'left-drop') continue
         const rec = fresh.get(d.clientId) ?? latest(d.clientId)
         if (!rec) continue
         // 할 일 먼저 — 기록 저장이 실패하면 지운다

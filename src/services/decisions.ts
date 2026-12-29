@@ -41,6 +41,7 @@ import { isMovedIn, withActivity } from './clientOpsActivity'
 import { addDaysLocal, friendlyDate, nextSuggestions, withNextAction } from './clientOpsNextAction'
 import { apptPath } from './apptDue'
 import { salesStageOf } from './salesPipeline'
+import { leftFeesText, leftQuiet, leftWorkOf, withLeftDropped } from './leftClient'
 import { againBoardOnly, recontactOf, type ContactTouch } from './recontact'
 import { SERVICES, allServiceMetas } from '../content/clientOpsCatalog'
 import type { ServiceKey } from '../types/clientOps'
@@ -76,6 +77,8 @@ export type DecisionEffect =
   | { type: 'holder-relation'; rowId: string; relation: string }
   /** D-1032 신청한 뒤 — 냈나요 · 결과(고른 것은 답할 때 채운다) · 돈이 들어왔나요 */
   | ({ type: 'apply' } & ApplyAnswer)
+  /** D-1040 이탈 · 계약을 되돌린 곳 — 남은 받을 돈을 빼고 서류 요청을 끝낸다 */
+  | { type: 'left-drop'; leftId: string; feeIds: string[]; reqIds: string[]; todoIds: string[] }
 
 export interface Decision {
   /** 업체 안에서 변하지 않는 이름 — 답을 이 이름으로 남긴다 */
@@ -173,7 +176,7 @@ export function buildDecisions(record: ClientOpsRecord, today: string, notices: 
     // D-161: 받을 돈 · 서류(D-1032 신청한 일도)는 답한 뒤 14일이 지나도 그대로면 다시 묻는다(나중에 = 영영 아님). 다른 종류는 한 번 답하면 끝
     // D-210: 답한 날은 로컬 날짜로(한국 오전 9시 전에 답하면 UTC 로 하루 전이 되어 하루 일찍 다시 물었다)
     const answeredOn = prev ? localDateOf(prev.at) : ''
-    if (prev && !((d.kind === 'money' || d.kind === 'doc' || d.kind === 'apply') && isYmd(answeredOn) && daysBetween(answeredOn, today) >= 14)) return false
+    if (prev && (d.id.startsWith('left:') || !((d.kind === 'money' || d.kind === 'doc' || d.kind === 'apply') && isYmd(answeredOn) && daysBetween(answeredOn, today) >= 14))) return false
     out.push({ ...base, ...d })
     return true
   }
@@ -297,7 +300,7 @@ export function buildDecisions(record: ClientOpsRecord, today: string, notices: 
 
   // 4) 서류 기한 — 끝났거나 14일 안. 맞으면 서류 요청 문구 복사
   const due = documentsWithExpiry(record, today).filter(({ view }) => view.daysLeft !== null && view.daysLeft <= 14)
-  if (due.length) {
+  if (due.length && salesStageOf(record) !== 'lost') {
     const first = due[0]
     const names = due.map((d) => d.meta.label).slice(0, 3).join(' · ')
     push({
@@ -318,10 +321,32 @@ export function buildDecisions(record: ClientOpsRecord, today: string, notices: 
   const stage = salesStageOf(record)
   const contracted = contractStageOf(record.status) === 'signed'
 
+  // 4b) D-1040 일이 멈춘 곳(이탈 · 계약을 되돌림)에 남은 받을 돈 · 서류 요청 — 받지 않기로 했는지 한 번 묻는다
+  const quiet = leftQuiet(record)
+  const left = leftWorkOf(record)
+  if (left) {
+    const reqs = left.requests.length
+    push({
+      id: left.id,
+      kind: left.fees.length ? 'money' : 'doc',
+      title: left.fees.length
+        ? `남은 받을 돈${left.total ? ` ${won(left.total)}` : ` ${left.fees.length}건`} — 받지 않기로 했나요?`
+        : `부탁한 서류 — 이제 안 받아도 되나요?`,
+      why: `${left.as === 'lost' ? '이탈로 옮긴 곳이에요' : '계약 전으로 되돌린 곳이에요'}${left.fees.length ? ` · ${leftFeesText(left.fees)}` : ''}${reqs && left.fees.length ? ` · 부탁한 서류 요청 ${reqs}건도 끝내요` : ''}`,
+      yesLabel: left.fees.length ? '네, 빼 주세요' : '네, 끝내 주세요',
+      noLabel: left.fees.length ? '아니요, 받을 돈이에요' : '아니요, 받을 거예요',
+      effect: { type: 'left-drop', leftId: left.id, feeIds: left.fees.map((f) => f.id), reqIds: left.requests.map((r) => r.id), todoIds: left.requests.map((r) => r.todoId ?? '').filter(Boolean) },
+      openPath: `/ops/clients/${record.id}?tab=${left.fees.length ? 'fees' : 'docs'}`,
+      rank: 14,
+      doneText: left.fees.length ? '남은 받을 돈을 뺐어요 — 무엇을 뺐는지는 활동 기록에 있어요' : '서류 요청을 끝냈어요',
+      noText: '계속 챙길게요 — 날짜가 되면 보낼 안내에 떠요',
+    })
+  }
+
   // 5) 받을 돈 — 받기로 한 날이 지난 돈(조건 대기는 아니다). 업체마다 오래된 둘
   try {
     const funding = fundingFactsOf(record.fundingApplications)
-    const late = record.fees
+    const late = (quiet ? [] : record.fees)
       // D-1019 매달 받는 돈은 며칠 틈을 두고 · 여러 달 밀려도 한 줄로
       .filter((f) => feeStateOf(f, today, funding) === 'overdue' && !quietMonth(f, today) && !laterOfSameMonthly(f, record.fees))
       .sort((a, b) => a.dueDate.localeCompare(b.dueDate))
@@ -350,7 +375,7 @@ export function buildDecisions(record: ClientOpsRecord, today: string, notices: 
   //     맞으면 조건 충족(오늘) → '지금 받을 돈' 으로. 저절로 바꾸지 않는다 · 업체마다 둘까지 · 아니라면 2주 뒤 다시(받을 돈 규칙 D-161)
   try {
     let claims = 0
-    for (const c of doneClaimsOf(record)) {
+    for (const c of quiet ? [] : doneClaimsOf(record)) {
       if (claims >= 2) break
       const f = c.fee
       const names = c.done.map(serviceName).filter((n): n is string => !!n)
@@ -759,6 +784,11 @@ export function withDecisionAnswer(record: ClientOpsRecord, d: Pick<Decision, 'i
       next = withFee(next, feeId, { conditionMetAt: localDateOf(now) })
       next = withActivity(next, 'fee_added', `${fee.label || '대금'} · 받을 때가 됨(업무 끝남 — 조건 충족)`, fee.serviceKey, now)
     }
+  } else if (d.effect.type === 'left-drop' && answer === 'yes') {
+    // 누른 그 순간 다시 본다 — 그 사이 다시 진행하는 업체가 됐으면 돈을 빼지 않고 답도 남기지 않는다
+    const after = withLeftDropped(next, { id: d.effect.leftId, feeIds: d.effect.feeIds, reqIds: d.effect.reqIds }, localDateOf(now), now)
+    if (after === next) return record
+    next = after
   } else if (d.effect.type === 'shelf-move' && answer === 'yes' && d.effect.to) {
     next = moveDocTo(next, d.effect.fromKey, d.effect.to)?.record ?? next
   } else if (d.effect.type === 'shelf-dedupe' && answer === 'yes') {
@@ -824,11 +854,15 @@ export function undoDecision(latest: ClientOpsRecord, prev: ClientOpsRecord, nex
       // D-985 이 답이 바꾼 돈만 되돌린다 — 그 사이 같은 업체의 다른 돈이 바뀌어도(다른 기기) 이 줄은 돌아간다 · 그 줄을 또 고쳤으면 그대로
       const before = new Map(prev.fees.map((f) => [f.id, f]))
       const mine = new Map(next.fees.filter((f) => JSON.stringify(before.get(f.id)) !== JSON.stringify(f)).map((f) => [f.id, f]))
-      out.fees = latest.fees.map((f) => {
+      // D-1040 이 답이 뺀 돈은 있던 자리에 되살린다
+      const gone = prev.fees.filter((f) => !next.fees.some((x) => x.id === f.id) && !latest.fees.some((x) => x.id === f.id))
+      const kept = latest.fees.map((f) => {
         const n = mine.get(f.id)
         const p = before.get(f.id)
         return n && p && JSON.stringify(f) === JSON.stringify(n) ? p : f
       })
+      const at = new Map(prev.fees.map((f, i) => [f.id, i]))
+      out.fees = gone.length ? [...kept, ...gone].sort((a, b) => (at.get(a.id) ?? 9999) - (at.get(b.id) ?? 9999)) : kept
     } else if (k === 'fundingApplications') {
       // D-1032 이 답이 바꾼 신청 건만 — 그 사이 같은 업체의 다른 건을 고쳤어도 이 건은 돌아간다 · 이 건을 또 고쳤으면 그대로
       const before = new Map(prev.fundingApplications.map((f) => [f.id, f]))

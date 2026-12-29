@@ -423,19 +423,26 @@ export function moneyResult(ask: MoneyAsk, s: MonthSummary): CommandResult {
     { label: '들어온 돈', value: won(r.received), strong: ask.focus === 'revenue' },
     { label: '들어올 예정', value: `${won(r.expected)}${r.overdue > 0 ? ` (그중 받을 날 지난 돈 ${won(r.overdue)})` : ''}`, strong: ask.focus === 'receivable' },
   ]
-  const cost: CommandRow[] = [{ label: '나간 돈', value: won(c.total), strong: ask.focus === 'cost' }]
+  // D-1042 이달에 앞으로 나갈 정기 결제는 '나간 돈' 이 아니다 — 따로 한 줄
+  const toGo = c.total - s.costSoFar
+  // 아직 아무 돈도 오가지 않은 달(다음 달) — '남는 돈 0원' 이 아니라 예상으로
+  const ahead = r.received === 0 && s.costSoFar === 0 && (r.expected > 0 || c.total > 0)
+  const cost: CommandRow[] = [{ label: '나간 돈', value: won(s.costSoFar), strong: ask.focus === 'cost' }]
+  if (toGo > 0) cost.push({ label: '앞으로 나갈 돈(이달)', value: won(toGo) })
   if (c.total > 0) cost.push({ label: '· 정기 결제 / 쓴 돈 / 영업자', value: `${won(c.subscriptions)} / ${won(c.expenses)} / ${won(c.agent)}` })
   if (ask.focus === 'cost') rows.push(...cost)
   else if (ask.focus === 'revenue' || ask.focus === 'receivable') rows.push(...rev)
   else rows.push(...rev, ...cost, { label: '남는 돈(들어온 돈 − 나간 돈)', value: won(s.netSoFar), strong: true }, { label: '다 들어오면', value: won(s.netExpected) })
   const head =
     ask.focus === 'cost'
-      ? `나간 돈 ${won(c.total)}`
+      ? `나간 돈 ${won(s.costSoFar)}${toGo > 0 ? ` · 앞으로 ${won(toGo)}` : ''}`
       : ask.focus === 'revenue'
         ? `들어온 돈 ${won(r.received)} · 들어올 예정 ${won(r.expected)}`
         : ask.focus === 'receivable'
           ? `들어올 예정 ${won(r.expected)}${r.overdue > 0 ? ` · 그중 지난 돈 ${won(r.overdue)}` : ''}`
-          : `남는 돈 ${won(s.netSoFar)} (들어온 돈 ${won(r.received)} − 나간 돈 ${won(c.total)})`
+          : ahead
+            ? `남는 돈 예상 ${won(s.netExpected)} (들어올 예정 ${won(r.expected)} − 나갈 돈 ${won(c.total)})`
+            : `남는 돈 ${won(s.netSoFar)} (들어온 돈 ${won(r.received)} − 나간 돈 ${won(s.costSoFar)})`
   const title = `${ask.label} — ${head}`
   return {
     kind: 'money',

@@ -21,6 +21,7 @@ import { contractStageOf, type ClientOpsRecord } from '../types/clientOps'
 import { WAITING_TOO_LONG_DAYS, serviceCallName } from '../content/clientOpsCatalog'
 import { localDateOf } from '../lib/appClock'
 import { addDaysLocal, friendlyDate, splitNextTime } from './clientOpsNextAction'
+import { withoutLeft } from './leftClient'
 import { openRequests, requestProgress, resendText, todoStillWaiting, withRequestClosed, withRequestResent } from './docRequests'
 import { uploadHintLines } from './uploadHint'
 import { autoMetOn, feeStateOf, fundingFactsOf, isConditional, lateTogether, laterOfSameMonthly, quietMonth } from './feeStatus'
@@ -689,8 +690,10 @@ export function againNoticeNow(record: ClientOpsRecord, today: string, sender = 
 export function outboundNotices(clients: readonly ClientOpsRecord[], today: string, sender = '', among: readonly ClientOpsRecord[] = clients, journal?: readonly JournalEntry[] | null, bank = ''): OutboundNotice[] {
   const out: OutboundNotice[] = []
   let index: ReferIndex | undefined
-  for (const c of clients) {
-    if (c.archivedAt) continue
+  for (const whole of clients) {
+    if (whole.archivedAt) continue
+    // D-1040 이탈 · 계약을 되돌린 곳은 남은 돈 · 그때 부탁한 서류를 재촉하지 않는다('받지 않기로 했나요?' 에 [아니요] 라고 답하면 예전처럼)
+    const c = withoutLeft(whole)
     const hello = helloNotice(c, today, sender) ?? cardNotice(c, today, sender)
     if (hello) {
       const twin = twinOf(c, among)
