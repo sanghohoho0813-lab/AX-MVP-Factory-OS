@@ -163,7 +163,7 @@ export function notDueYet(fee: FeeItem, f: FundingFacts, today: string): boolean
  *  - 계약 전체에 걸린 돈(serviceKey 없음 — 계약 완료 창의 '잔금 · 프로젝트 완료 후'): 프로젝트 완료 조건만 ·
  *    완료한 업무가 하나 이상이고 진행 중 · 고객 회신 대기 · 보류인 업무가 하나도 없을 때
  *  - 정책자금 조건: 신청 건을 적어 두었으면 묻지 않는다(그 건에 입금액을 적으면 저절로 · D-1032 가 때마다 묻는다).
- *    신청 건 없이 업무만 끝냈으면 아무도 묻지 않아 끝까지 '조건 대기' 였다 — 그 업무(업무를 안 골랐으면 정책자금 업무 · 또는 맡은 일 전부)를 끝냈을 때 묻는다
+ *    신청 건 없이 업무만 끝냈으면 아무도 묻지 않아 끝까지 '조건 대기' 였다 — 그 업무(업무를 안 골랐으면 정책자금 업무 · 직접 만든 업무뿐이면 그 일 전부)를 끝냈을 때 묻는다
  *  - 지원사업 신청 건의 성공보수(협약 · 입금 뒤 — 신청 건이 따로 챙긴다)는 묻지 않는다
  * at = 그 조건을 채운 업무가 끝난 가장 늦은 날(YYYY-MM-DD · 예전 기록이라 모르면 '') — 다시 열었다 끝내면 새로 묻는 열쇠.
  */
@@ -206,14 +206,19 @@ export function doneClaimsOf(record: Pick<ClientOpsRecord, 'fees' | 'services' |
   const f = fundingFactsOf(record.fundingApplications)
   const appFees = new Set((record.fundingApplications ?? []).map((a) => a.successFeeId).filter((x): x is string => !!x))
   const { doneThisTerm, doneKeys, open, lastDay } = doneReader(record)
-  /** 손으로 적은 정책자금 신청 건 — 있으면 그 건의 결과 · 입금으로 본다(지원사업 공고 건은 정책자금이 아니다) */
-  const handApps = (record.fundingApplications ?? []).some((a) => !a.noticeId && !a.docs)
+  /**
+   * 손으로 적은 정책자금 신청 건 — 있으면 그 건의 결과 · 입금으로 본다(지원사업 공고 건은 정책자금이 아니다).
+   * 안 하기로 한 건 · 마감도 안 적은 '지켜보는 중' 은 아무도 때맞춰 묻지 않으니 세지 않는다. 떨어진 건은 결과를 아는 것이라 다시 묻지 않는다.
+   */
+  const handApps = (record.fundingApplications ?? []).some((a) => !a.noticeId && !a.docs && a.status !== 'given_up' && !((a.status === 'watching' || a.status === 'preparing') && !a.applyDueDate))
   const out: DoneClaim[] = []
   for (const fee of record.fees ?? []) {
     if (fee.receivedAt || appFees.has(fee.id) || !isConditional(fee) || conditionMet(fee, f)) continue
     if (fee.conditionKind === 'funding_executed' || fee.conditionKind === 'funding_50m' || fee.conditionKind === 'funding_100m') {
       if (handApps) continue
-      const done = fee.serviceKey ? [fee.serviceKey].filter(doneThisTerm) : doneKeys.includes('policyFund') ? ['policyFund'] : open ? [] : doneKeys
+      // 업무를 안 고른 돈은 정책자금 업무만 본다 — 벤처인증을 끝냈다고 정책자금이 들어온 것은 아니다(이름을 직접 지은 업무만 맡은 계약이면 그 일을 다 끝냈을 때)
+      const own = doneKeys.length > 0 && !open && doneKeys.every((k) => k.startsWith('custom_')) && !doneThisTerm('policyFund') ? doneKeys : ['policyFund']
+      const done = (fee.serviceKey ? [fee.serviceKey] : own).filter(doneThisTerm)
       if (done.length) out.push({ fee, done, at: lastDay(done) })
     } else if (fee.serviceKey) {
       if (fee.conditionKind !== 'project_done' && fee.conditionKind !== 'custom') continue

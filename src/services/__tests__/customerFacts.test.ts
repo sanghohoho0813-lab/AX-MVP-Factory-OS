@@ -1444,8 +1444,8 @@ await (async () => {
     fee('g', { conditionKind: 'custom', serviceKey: 'policyFund' }),
     fee('c2', { conditionKind: 'funding_executed', serviceKey: 'policyFund' }),
     fee('c3', { conditionKind: 'funding_100m', serviceKey: 'policyFund' }),
-  ], [{ id: 'app1', successFeeId: 'g' }])
-  check('D-985 묻지 않는 돈 — 입금 · 이미 충족 · 정책자금 조건(실제 입금으로 저절로) · 계약 전체의 직접 조건 · 날짜 · 지원사업 신청 건 성공보수', doneClaimsOf(skip).length === 0, doneClaimsOf(skip).map((c) => c.fee.id))
+  ], [{ id: 'app1', successFeeId: 'g' }, { id: 'app2', programName: '운전자금', status: 'submitted' }])
+  check('D-985 묻지 않는 돈 — 입금 · 이미 충족 · 정책자금 조건(신청 건이 있으면 실제 입금으로 저절로) · 계약 전체의 직접 조건 · 날짜 · 지원사업 신청 건 성공보수', doneClaimsOf(skip).length === 0, doneClaimsOf(skip).map((c) => c.fee.id))
   // 확인함 '받을 돈' 한 줄 → [네, 받을 때예요] = 조건 충족(오늘) · 입금 아님 · 활동 한 줄 → 다시 묻지 않음 · 되돌리기
   const ds = buildDecisions(allDone, '2026-12-21', [])
   const q = ds.find((d) => d.id.startsWith('claim:'))

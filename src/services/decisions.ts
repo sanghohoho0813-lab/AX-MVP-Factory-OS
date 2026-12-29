@@ -63,7 +63,7 @@ export type DecisionEffect =
   | { type: 'next'; text: string; date: string }
   | { type: 'due'; serviceKey: ServiceKey; date: string }
   /** D-985 업무를 끝내 받을 때가 된 돈 — 조건 충족(오늘)으로(입금은 아니다) */
-  | { type: 'fee-claim'; feeId: string }
+  | { type: 'fee-claim'; feeId: string; on?: string | null }
   /** D-183: 서류함 파일 옮기기 — to 는 moveTargets 의 값(고르는 결정이면 답할 때 채운다) */
   | { type: 'shelf-move'; fromKey: string; to: string }
   /** D-183: 겹친 서류 — keep 만 남긴다(파일은 보관함에 그대로) */
@@ -168,13 +168,14 @@ export function buildDecisions(record: ClientOpsRecord, today: string, notices: 
   const answered = record.decided ?? {}
   const out: Decision[] = []
   const base = { clientId: record.id, clientName: record.companyName }
-  const push = (d: Omit<Decision, 'clientId' | 'clientName'>) => {
+  const push = (d: Omit<Decision, 'clientId' | 'clientName'>): boolean => {
     const prev = answered[d.id]
     // D-161: 받을 돈 · 서류(D-1032 신청한 일도)는 답한 뒤 14일이 지나도 그대로면 다시 묻는다(나중에 = 영영 아님). 다른 종류는 한 번 답하면 끝
     // D-210: 답한 날은 로컬 날짜로(한국 오전 9시 전에 답하면 UTC 로 하루 전이 되어 하루 일찍 다시 물었다)
     const answeredOn = prev ? localDateOf(prev.at) : ''
-    if (prev && !((d.kind === 'money' || d.kind === 'doc' || d.kind === 'apply') && isYmd(answeredOn) && daysBetween(answeredOn, today) >= 14)) return
+    if (prev && !((d.kind === 'money' || d.kind === 'doc' || d.kind === 'apply') && isYmd(answeredOn) && daysBetween(answeredOn, today) >= 14)) return false
     out.push({ ...base, ...d })
+    return true
   }
 
   // 0) D-210: 개인사업자인데 '법인등록번호' 칸에 13자리 — 예전 서류 읽기가 '주민(법인)등록번호' 칸의 주민등록번호를 넣었을 수 있다.
@@ -348,26 +349,31 @@ export function buildDecisions(record: ClientOpsRecord, today: string, notices: 
   // 5b) D-985 업무를 끝냈는데 그 끝을 조건으로 걸어 둔 돈(잔금 · 프로젝트 완료 후 등)이 아직 '조건 대기' — 받을 때인지 묻는다.
   //     맞으면 조건 충족(오늘) → '지금 받을 돈' 으로. 저절로 바꾸지 않는다 · 업체마다 둘까지 · 아니라면 2주 뒤 다시(받을 돈 규칙 D-161)
   try {
-    for (const c of doneClaimsOf(record).slice(0, 2)) {
+    let claims = 0
+    for (const c of doneClaimsOf(record)) {
+      if (claims >= 2) break
       const f = c.fee
       const names = c.done.map(serviceName).filter((n): n is string => !!n)
       const what = names.length > 2 ? `${names.slice(0, 2).join(' · ')} 외 ${names.length - 2}개` : names.join(' · ')
       const funding = !!f.conditionKind?.startsWith('funding_')
-      push({
+      // 5천만 · 1억 이상일 때만 받기로 한 돈은 그 금액을 묻는 말 · 단추에 같이 — '들어왔나요?' 에 [네] 하면 3천만 원이 들어온 날에도 청구가 됐다
+      const over = f.conditionKind === 'funding_50m' ? '5천만원' : f.conditionKind === 'funding_100m' ? '1억원' : ''
+      // 이미 답한 것은 세지 않는다 — 앞의 둘에 답하면 셋째가 이어서 나온다
+      if (push({
         id: `claim:${f.id}@${c.at}`,
         kind: 'money',
-        title: `${f.label || '대금'}${f.amount ? ` ${won(f.amount)}` : ''} — ${funding ? '정책자금이 들어왔나요?' : '받을 때가 됐나요?'}`,
-        why: `${f.serviceKey || c.done.length === 1 ? `${what ? `${what} ` : ''}업무를 끝냈어요` : `진행한 업무를 모두 끝냈어요${what ? `(${what})` : ''}`}${c.at ? ` · ${md(c.at)}` : ''} · 받는 조건: ${conditionText(f) || '조건'}`,
-        yesLabel: funding ? '네, 들어왔어요' : '네, 받을 때예요',
+        title: `${f.label || '대금'}${f.amount ? ` ${won(f.amount)}` : ''} — ${over ? `정책자금이 ${over} 이상 들어왔나요?` : funding ? '정책자금이 들어왔나요?' : '받을 때가 됐나요?'}`,
+        why: `${f.serviceKey || funding ? `${what ? `${what} ` : ''}업무를 끝냈어요` : `진행한 업무를 모두 끝냈어요${what ? `(${what})` : ''}`}${c.at ? ` · ${md(c.at)}` : ''} · 받는 조건: ${conditionText(f) || '조건'}`,
+        yesLabel: over ? `네, ${over} 이상이에요` : funding ? '네, 들어왔어요' : '네, 받을 때예요',
         noLabel: '아직이에요',
-        effect: { type: 'fee-claim', feeId: f.id },
+        effect: { type: 'fee-claim', feeId: f.id, on: f.conditionKind ?? null },
         openPath: `/ops/clients/${record.id}?tab=fees`,
         // 받기로 한 날이 지난 돈(18) 다음 — 늦은 돈이 위
         rank: 19,
         // D-986 조건을 채운 돈은 오늘 '보낼 안내' 에 청구 문구로 뜬다(복사만 · 보내는 것은 사람)
         doneText: "'지금 받을 돈' 으로 옮겼어요 — 청구 문구는 오늘 '보낼 안내' 에 · 들어오면 수금 탭에서 [입금 확인]",
         noText: '그대로 두었어요 — 2주 뒤에 다시 물어요',
-      })
+      })) claims += 1
     }
   } catch {
     // 돈 계산이 실패해도 다른 결정 거리는 보인다
@@ -375,13 +381,16 @@ export function buildDecisions(record: ClientOpsRecord, today: string, notices: 
 
   // 5c) D-1032 신청한 뒤 — 냈는지 · 결과가 나왔는지 · 돈이 들어왔는지(업체마다 오래 기다린 둘). 답해야 성공보수 · 고객 보고까지 이어진다
   try {
-    for (const q of applyAsks(record, today).slice(0, 2)) {
+    let asks = 0
+    for (const q of applyAsks(record, today)) {
+      if (asks >= 2) break
+      let shown: boolean
       const a = q.app
       const full = a.programName || '신청 건'
       const name = full.length > 30 ? `${full.slice(0, 30)}…` : full
       const path = `/ops/clients/${encodeURIComponent(record.id)}?tab=funding`
       if (q.kind === 'submit') {
-        push({
+        shown = push({
           id: `apply:submit:${a.id}@${q.on}`,
           kind: 'apply',
           title: `'${name}' 신청서를 냈나요?`,
@@ -395,7 +404,7 @@ export function buildDecisions(record: ClientOpsRecord, today: string, notices: 
           noText: '신청 안 함으로 적었어요 — 신청 건에서 언제든 바꿀 수 있어요',
         })
       } else if (q.kind === 'result') {
-        push({
+        shown = push({
           id: `apply:result:${a.id}@${q.on}`,
           kind: 'apply',
           title: `'${name}' 결과가 나왔나요?`,
@@ -418,7 +427,7 @@ export function buildDecisions(record: ClientOpsRecord, today: string, notices: 
         const amount = typeof a.approvedAmount === 'number' && a.approvedAmount > 0 ? a.approvedAmount : null
         const after = amount ? withApplyExecuted(record, a.id, amount, today) : null
         const claim = after ? (after.feeUnlocked ? fundingClaimText(after.record.fees.filter((f) => f.id === a.successFeeId)) : fundingClaimText(newFundingClaims(record, after.record))) : ''
-        push({
+        shown = push({
           id: `apply:paid:${a.id}@${q.on}`,
           kind: 'apply',
           title: `'${name}' 돈이 들어왔나요?`,
@@ -434,6 +443,7 @@ export function buildDecisions(record: ClientOpsRecord, today: string, notices: 
           noText: '그대로 두었어요 — 2주 뒤에 다시 물어요',
         })
       }
+      if (shown) asks += 1
     }
   } catch {
     // 신청 건 계산이 실패해도 다른 결정 거리는 보인다
@@ -742,10 +752,10 @@ export function withDecisionAnswer(record: ClientOpsRecord, d: Pick<Decision, 'i
   } else if (d.effect.type === 'due' && answer === 'yes') {
     if (next.services[d.effect.serviceKey]) next = withService(next, d.effect.serviceKey, { dueDate: d.effect.date })
   } else if (d.effect.type === 'fee-claim' && answer === 'yes') {
-    const feeId = d.effect.feeId
+    const { feeId, on } = d.effect
     const fee = next.fees.find((f) => f.id === feeId)
     // 누른 그 순간 다시 본다 — 그 사이 입금 · 충족 · 조건을 바꿈(정책자금 · 날짜) · 업무를 다시 엶이면 건드리지 않는다(화면이 '그대로 두었어요' 라고 알린다)
-    if (fee && doneClaimsOf(next).some((c) => c.fee.id === feeId)) {
+    if (fee && (on === undefined || on === (fee.conditionKind ?? null)) && doneClaimsOf(next).some((c) => c.fee.id === feeId)) {
       next = withFee(next, feeId, { conditionMetAt: localDateOf(now) })
       next = withActivity(next, 'fee_added', `${fee.label || '대금'} · 받을 때가 됨(업무 끝남 — 조건 충족)`, fee.serviceKey, now)
     }

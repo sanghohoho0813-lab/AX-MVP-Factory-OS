@@ -90,7 +90,7 @@ export function withKakao(record: ClientOpsRecord, input: KakaoInput, ctx: { tod
 export interface KakaoSaved {
   record: ClientOpsRecord
   done: string
-  undo: () => Promise<{ record: ClientOpsRecord; left: boolean }>
+  undo: () => Promise<{ record: ClientOpsRecord; left: boolean; keptAppt: boolean }>
 }
 
 /**
@@ -187,8 +187,9 @@ async function saveNow(a: Parameters<typeof saveKakao>[0]): Promise<KakaoSaved> 
     done: `카톡 대화를 적었어요${docs ? ` · 받을 서류 ${docs}가지` : ''}${keptNext ? ' · 다음 약속은 그사이 다른 곳에서 적은 것을 그대로 두었어요' : when ? ` · 다음 약속 ${when}` : ''}${todos ? ` · 할 일 ${todos}개` : ''}${failed ? ` · 할 일 ${failed}개는 넣지 못했어요 — 업무 일기에서 적어 주세요` : ''}`,
     undo: async () => {
       const back = prev ? await editClient(workspaceId, clientId, (latest) => undoAppt(latest, prev, record)) : record
-      // 앞서 적어 둔 줄을 다시 쓴 것이면(이 창이 만든 것이 아니다) 지우지 않고 남아 있다고 알린다
+      // 앞서 적어 둔 줄을 다시 쓴 것 · 그 뒤에 고친 약속은(이 창이 만든 그대로가 아니다) 거두지 않고 그렇다고 알린다
       let left = reused
+      const keptAppt = !!prev && !!input.next && !keptNext && back.nextAction !== prev.nextAction
       for (const e of made) {
         try {
           const now = (await listJournalFor(workspaceId, clientId, e.serviceKey ?? undefined)).find((x) => x.id === e.id)
@@ -199,7 +200,7 @@ async function saveNow(a: Parameters<typeof saveKakao>[0]): Promise<KakaoSaved> 
           left = true
         }
       }
-      return { record: back, left }
+      return { record: back, left, keptAppt }
     },
   }
 }

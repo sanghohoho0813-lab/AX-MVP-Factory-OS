@@ -46,7 +46,7 @@ const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromi
   await page.goto(BASE + '/ops/clients/cli_hansol', { waitUntil: 'networkidle' })
   await page.waitForTimeout(700)
   const tabs = await page.getByRole('tab').allInnerTexts()
-  check('탭 순서: 맞춤 추천 → 개요 → 서류 → 업무 → 업무 일기 → 고객 플랫폼 → 수금(D-144)', JSON.stringify(tabs.map((t) => t.split('\n')[0].trim())) === JSON.stringify(['맞춤 추천', '개요', '서류', '업무', '업무 일기', '고객 플랫폼', '수금']), JSON.stringify(tabs))
+  check('탭 순서: 맞춤 추천 → 개요 → 서류 → 업무 → 업무 일기 → 고객 플랫폼 → 수금(D-144) · 아직 끝나지 않은 신청 건이 있으면 지원사업 신청(D-1032)', JSON.stringify(tabs.map((t) => t.split('\n')[0].trim())) === JSON.stringify(['맞춤 추천', '개요', '서류', '업무', '업무 일기', '고객 플랫폼', '수금', '지원사업 신청']), JSON.stringify(tabs))
   await page.getByTestId('top-picks').waitFor({ timeout: 5000 }).catch(() => {})
   check('개요: 처음 열면 개요 · 맨 위 "먼저 제안할 것"(D-190) 바로 아래 회사 정보(D-144)', (await page.getByRole('tab', { name: /^개요/, selected: true }).count()) === 1 && (await page.evaluate(() => { const c = document.querySelector('[data-testid="overview-company"]'); const t = document.querySelector('[data-testid="top-picks"]'); return !!c && !!t && t.getBoundingClientRect().top < c.getBoundingClientRect().top && c.getBoundingClientRect().top < 900 })))
   const main = (await page.locator('main').innerText()) ?? ''

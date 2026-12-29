@@ -16,7 +16,7 @@ import { addDaysLocal, friendlyDate, joinNextTime, splitNextTime } from '../../s
 import { nowDate } from '../../lib/appClock'
 import { listJournalFor } from '../../services/journalService'
 import { docsToAsk, type KakaoInput } from '../../services/kakaoSave'
-import { KAKAO_KEY, clientsOfTalk, customersOf, freshOf, meOf, plainTalk, readKakaoTalk, readTalk, recentTalk, savedKeys, talkMemo, withDays } from '../../services/kakaoTalk'
+import { KAKAO_KEY, clientsOfTalk, customersOf, freshOf, meOf, plainTalk, readKakaoTalk, readTalk, recentTalk, savedKeys, sureClient, talkMemo, withDays } from '../../services/kakaoTalk'
 import { isKakaoTalk } from '../../services/kakaoShape'
 import type { ClientOpsRecord } from '../../types/clientOps'
 
@@ -94,7 +94,7 @@ export function KakaoSheet({
   const found = useMemo(() => (talk ? clientsOfTalk(talk, clients.filter((c) => !c.archivedAt), me) : []), [talk, clients, me])
   /** 업체 화면 · 그 업체 대화에서 열었는데 말한 사람은 다른 업체 분 — 말없이 그 업체에 적지 않고 고르게 한다 */
   const clash = !!given && !bare && found.length > 0 && !found.some((c) => c.id === given)
-  const id = clash && picked === given && !sureOf ? null : (picked ?? (found.length === 1 ? found[0].id : null))
+  const id = clash && picked === given && !sureOf ? null : (picked ?? (found.length === 1 && talk && sureClient(talk, found[0], me) ? found[0].id : null))
   const record = clients.find((c) => c.id === id) ?? null
   const who = useMemo(() => (talk ? customersOf(talk, me, record) : { customers: [], sure: true }), [talk, me, record])
   const customers = theirs ?? who.customers
@@ -265,6 +265,17 @@ export function KakaoSheet({
                 </select>
               </label>
             )}
+            {/* 사람 이름 속에 회사 이름이 든 것뿐일 때('김대한' · '(주)대한') — 정하지 않고 한 번 누르게 */}
+            {!given && !id && found.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="이 업체일까요" data-testid="kakao-maybe">
+                <span className="t-sub mr-1 text-slate-700">혹시 이 업체인가요?</span>
+                {found.slice(0, 3).map((c) => (
+                  <button key={c.id} type="button" onClick={() => { setPicked(c.id); setNextSet(null); setFlipped(new Set()) }} disabled={busy} className={chip(false)}>
+                    {c.companyName}
+                  </button>
+                ))}
+              </div>
+            )}
             {!given && !id && found.length === 0 && (
               <p className="t-sub break-keep text-slate-600">목록에 없는 분이면 업체를 먼저 등록하고 다시 붙여 넣어 주세요.</p>
             )}
@@ -322,8 +333,8 @@ export function KakaoSheet({
                       )}
                       {!said && !nextSet && (
                         <div className="flex flex-wrap items-center gap-x-3">
-                          <span className="t-sub break-keep text-slate-700">만날 날 이야기가 있었는데 또렷하지 않아 비워 뒀어요</span>
-                          <button type="button" onClick={() => setNextSet({ on: true, text: '', time: '', date: '' })} data-testid="kakao-next-set" className="tap t-sub min-h-10 font-semibold text-brand-700 hover:underline">
+                          <span className="t-sub break-keep text-slate-700">만날 날 이야기가 있었는데 또렷하지 않아 비워 뒀어요{read.maybe && read.maybe.date >= today ? ` — ${dayWord(read.maybe.date)} 이야기가 있었어요` : ''}</span>
+                          <button type="button" onClick={() => { const m = read.maybe && read.maybe.date >= today ? splitNextTime(read.maybe.text) : null; setNextSet({ on: true, text: m?.base ?? '', time: m?.time ?? '', date: read.maybe && m ? read.maybe.date : '' }) }} data-testid="kakao-next-set" className="tap t-sub min-h-10 font-semibold text-brand-700 hover:underline">
                             날짜 정하기
                           </button>
                         </div>

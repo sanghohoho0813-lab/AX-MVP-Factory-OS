@@ -13,6 +13,7 @@ import type { KakaoInput } from '../../services/kakaoSave'
 import type { ClientOpsRecord } from '../../types/clientOps'
 
 const KakaoSheet = lazy(() => import('./KakaoSheet').then((m) => ({ default: m.KakaoSheet })))
+const KEPT = '되돌렸어요 — 그 뒤에 고친 다음 약속은 그대로 두었어요'
 const LEFT = '업체 기록은 되돌렸어요 — 업무 일기 · 할 일 줄은 남아 있어요. 필요 없으면 업무 일기에서 지워 주세요'
 
 export function useKakao(o: {
@@ -71,10 +72,11 @@ export function useKakao(o: {
         const back = await res.undo()
         onClientSaved(back.record)
         onJournal?.()
-        return back.left
+        return back.keptAppt ? KEPT : back.left ? LEFT : ''
       }
       const again = async () => {
-        if (await undo()) showToast(LEFT)
+        const more = await undo()
+        if (more) showToast(more)
       }
       rememberUndo('카톡 대화 기록', again)
       showToast(`${res.record.companyName} — ${res.done}`, {
@@ -82,7 +84,7 @@ export function useKakao(o: {
         onClick: () => {
           forgetUndo(again)
           void undo().then(
-            (left) => showToast(left ? LEFT : '되돌렸어요'),
+            (more) => showToast(more || '되돌렸어요'),
             (cause) => showToast(errorText(cause, '되돌리지 못했어요 — 업체 화면에서 고쳐 주세요')),
           )
         },

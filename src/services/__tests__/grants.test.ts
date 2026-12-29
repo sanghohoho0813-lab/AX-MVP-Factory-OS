@@ -1633,6 +1633,22 @@ https://www.bizinfo.go.kr/web/lay1/bbs/S1T122C128/AS/74/view.do?pblancId=PBLN_00
   const r = mk({ policyFund: 'done' }, [fee()])
   const q = buildDecisions(r, T, []).find((d) => d.id.startsWith('claim:pf'))
   check('PF6 물음 — 정책자금이 들어왔는지', q?.title === '성공보수 3,000,000원 — 정책자금이 들어왔나요?' && q.yesLabel === '네, 들어왔어요', q)
+  check('PF8 다른 업무(벤처인증)를 끝냈다고 정책자금이 들어왔는지 묻지 않는다 — 안 골랐든 진행 전이든', asked(mk({ venture: 'done' }, [fee()])) === '' && asked(mk({ venture: 'done', custom_a: 'done' }, [fee()])) === '')
+  check("PF9 마감도 안 적은 '지켜보는 중' · 신청 안 함은 아무도 안 물으니 대신 묻는다 · 마감을 적은 건은 그 건이 묻는다", asked(mk({ policyFund: 'done' }, [fee()], [{ id: 'x', programName: '운전자금', status: 'watching' }])) === 'pf' && asked(mk({ policyFund: 'done' }, [fee()], [{ id: 'x', programName: '운전자금', status: 'given_up' }])) === 'pf' && asked(mk({ policyFund: 'done' }, [fee()], [{ id: 'x', programName: '운전자금', status: 'preparing', applyDueDate: '2027-01-20' }])) === '')
+  {
+    const over = buildDecisions(mk({ policyFund: 'done' }, [fee({ conditionKind: 'funding_100m' })]), T, []).find((d) => d.id.startsWith('claim:pf'))
+    check('PF10 1억 이상일 때만 받는 돈은 금액까지 묻는다 — 말 · 단추', over?.title === '성공보수 3,000,000원 — 정책자금이 1억원 이상 들어왔나요?' && over.yesLabel === '네, 1억원 이상이에요', over)
+  }
+  {
+    const many = mk({ policyFund: 'done' }, [fee({ id: 'p1' }), fee({ id: 'p2' }), fee({ id: 'p3' })])
+    const first = buildDecisions(many, T, []).filter((d) => d.id.startsWith('claim:'))
+    const after = first.reduce((x, d) => withDecisionAnswer(x, d, 'no', [], '2026-12-30T01:00:00.000Z'), many)
+    check('PF11 앞의 둘에 답하면 셋째가 이어서 나온다', first.length === 2 && buildDecisions(after, T, []).filter((d) => d.id.startsWith('claim:')).map((d) => d.id.slice(6, 8)).join() === 'p3')
+  }
+  {
+    const sel = (over: Record<string, unknown>) => applyAsks(mk({ policyFund: 'done' }, [fee(over)], [{ id: 'x', programName: '운전자금', status: 'selected', resultAt: '2026-12-01' }]), T).map((x) => x.kind).join()
+    check('PF12 손으로 적은 건 — 정책자금 조건 돈을 받았거나 조건을 채웠다고 적었으면 들어왔는지 또 묻지 않는다', sel({}) === 'paid' && sel({ receivedAt: '2026-12-20' }) === '' && sel({ conditionMetAt: '2026-12-20' }) === '')
+  }
   const yes = withDecisionAnswer(r, q!, 'yes', [], '2026-12-30T01:00:00.000Z')
   const n = outboundNotices([yes], T, '', [yes]).find((x) => x.kind === 'fee')
   check("PF7 [네] → 오늘 '보낼 안내' 에 청구 문구", yes.fees[0].conditionMetAt === T && !!n?.text.includes('정책자금이 입금되어 말씀드린 성공보수 300만원 청구드립니다'), n?.text)

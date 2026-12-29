@@ -42,9 +42,16 @@ const dayOf = (v: string | null | undefined): string => {
   return isYmd(d) ? d : ''
 }
 
-/** 들어온 돈을 더 적을 것이 남았나 — 이미 적었거나, 이 건의 성공보수를 이미 받았으면 끝난 일이다 */
-const paidOpen = (record: Pick<ClientOpsRecord, 'fees'>, a: FundingApplication): boolean =>
-  a.status === 'selected' && !(typeof a.executedAmount === 'number' && a.executedAmount > 0) && !(a.successFeeId && record.fees.some((f) => f.id === a.successFeeId && !!f.receivedAt))
+/**
+ * 들어온 돈을 더 적을 것이 남았나 — 이미 적었거나, 이 건의 성공보수를 이미 받았으면 끝난 일이다.
+ * 손으로 적은 정책자금 건은 성공보수와 이어져 있지 않다 — '정책자금이 들어오면' 받기로 한 돈을 모두 받았거나 조건을 채웠다고 적었으면 들어온 것이다.
+ */
+const paidOpen = (record: Pick<ClientOpsRecord, 'fees'>, a: FundingApplication): boolean => {
+  if (a.status !== 'selected' || (typeof a.executedAmount === 'number' && a.executedAmount > 0)) return false
+  if (a.successFeeId) return !record.fees.some((f) => f.id === a.successFeeId && !!f.receivedAt)
+  const waits = a.noticeId || a.docs ? [] : record.fees.filter((f) => !!f.conditionKind?.startsWith('funding_'))
+  return !(waits.length > 0 && waits.every((f) => !!f.receivedAt || !!f.conditionMetAt))
+}
 
 function askOf(record: Pick<ClientOpsRecord, 'fees'>, a: FundingApplication, today: string): ApplyAsk | null {
   if (a.status === 'watching' || a.status === 'preparing') {

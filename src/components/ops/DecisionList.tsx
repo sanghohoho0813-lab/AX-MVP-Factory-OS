@@ -11,7 +11,7 @@ import { DECISION_KIND_LABEL, weekdayOnOrAfter, type DecisionKind } from '../../
 import type { Decision, DecisionTouch } from '../../services/decisions'
 // D-481 답하기 · 되돌리기(판정 엔진 파일)는 누를 때 — 목록이 보일 때는 이미 받아 둔 상태라 바로 쓴다
 const decisionsEngine = () => import('../../services/decisions')
-import { saveClient } from '../../services/clientOpsService'
+import { normalizeClientOps, saveClient } from '../../services/clientOpsService'
 import type { GrantNotice } from '../../services/grants/grantMatch'
 import type { GrantBrief } from '../../services/grants/grantBrief'
 import { createJournalEntry, deleteJournalEntry } from '../../services/journalService'
@@ -187,7 +187,7 @@ export function useDecisionAnswer({
                     : '서류 요청 문구를 복사했습니다 — 카톡에 붙여 보내세요'
       // 고객 화면에 올린 요청은 되돌리기로 거둘 수 없어 단추를 두지 않는다
       const todos = made ? [made] : []
-      showToast(text, posted > 0 ? undefined : { label: '되돌리기', onClick: () => void undo([{ d, prev: rec, next: saved ?? next }], todos) })
+      showToast(text, posted > 0 ? undefined : { label: '되돌리기', onClick: () => void undo([{ d, prev: rec, next: normalizeClientOps(next) }], todos) })
     } catch (cause) {
       showToast(cause instanceof Error ? cause.message : '저장하지 못했습니다. 다시 눌러 주세요.')
     } finally {
@@ -231,7 +231,7 @@ export function useDecisionAnswer({
         }
         if (todo) made.push(todo)
         fresh.set(saved.id, saved)
-        steps.push({ d, prev: rec, next: saved })
+        steps.push({ d, prev: rec, next: normalizeClientOps(next) })
         ok += 1
       }
       showToast(ok === ds.length ? `${ok}건 모두 처리했습니다` : `${ok}건 처리했습니다 — 나머지는 다시 눌러 주세요`, ok > 0 ? { label: '되돌리기', onClick: () => void undo(steps, [...made]) } : undefined)

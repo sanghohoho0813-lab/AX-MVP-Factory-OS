@@ -10,7 +10,7 @@ import { contactRead } from '../contactLine'
 import { takeKakao } from '../kakaoHand'
 import { docsToAsk, withKakao, type KakaoInput } from '../kakaoSave'
 import { isKakaoTalk } from '../kakaoShape'
-import { clientsOfTalk, customersOf, freshOf, meOf, plainTalk, readKakaoTalk, readTalk, recentTalk, savedKeys, talkMemo, withDays } from '../kakaoTalk'
+import { clientsOfTalk, sureClient, customersOf, freshOf, meOf, plainTalk, readKakaoTalk, readTalk, recentTalk, savedKeys, talkMemo, withDays } from '../kakaoTalk'
 
 let pass = 0
 let fail = 0
@@ -129,6 +129,60 @@ const ASK2 = me('다음 주 화요일 2시 방문 괜찮으세요?', '오후 3:0
 for (const a of ['네 근데 제가 확인하고 말씀드릴게요', '네? 저 그날 부산인데요', '그때는 좀 그렇네요', '확인했습니다. 일정 보고 연락드릴게요', '네이버로 검색해보고 연락드릴게요', '예정된 회의가 있어서요 ㅠ', '아마 될 거예요', '네 시간 확인하고 연락드릴게요', '네 수요일은요?']) check(`R2 그러자고 한 것이 아니다 — ${a}`, kept([ASK2, you(a)].join('\n')) === '비움', kept([ASK2, you(a)].join('\n')))
 for (const a of ['네', '넵!', '네네', '네네 좋습니다', '네알겠습니다', '좋아요~ 그때 뵐게요', '네 그때 뵙겠습니다', '알겠습니다', '네 괜찮습니다', '그렇게 하시죠', '예 가능합니다', '넵 화요일 2시 좋습니다', 'ㅇㅋ', '감사합니다. 네 좋아요']) check(`R2b 그러자고 했다 — ${a}`, kept([ASK2, you(a)].join('\n')).startsWith('01-05 '), kept([ASK2, you(a)].join('\n')))
 check('R3 사람 이름 속 회사 이름 — 둘 다 내밀어 고르게', clientsOfTalk(readKakaoTalk('[김한솔] [오후 3:12] 네')!, [base({ id: 'a', companyName: '한솔', representativeName: '박철수' }), base({ id: 'b', companyName: '다움에너지', representativeName: '김한솔' })], ME).length === 2)
+/* 두 번째 검토 — 낱말을 더하는 대신 '그대로라고 말한 것만 지킨다' */
+for (const tail of [
+  [you('화요일은 선약이 있는데요')], [you('화요일은 어려운데 어쩌죠')], [you('저희 화요일은 휴무예요')], [you('아니요 화요일 말고요')], [you('안 오셔도 돼요')], [me('제가 화요일에 못 가게 됐습니다')],
+  [you('2시 반도 괜찮으세요?'), me('네 2시 반에 뵙겠습니다')], [you('15:30은 어떠세요?'), me('네 좋습니다')], [you('세 시는 안 될까요?'), me('네 가능합니다')], [you('오전으로 가능할까요?'), me('네 가능합니다')], [you('수욜 어때요?'), me('네 수욜 좋습니다')],
+  [you('그 다음 주는 어떠세요?'), me('네 좋습니다')], [you('네 근데 그날은 좀 애매하네요')], [you('그날 오전에 오시면 안 될까요?')], [you('혹시 시간 조금 조정될까요?')], [you('넵 확인해볼게요')], [you('네 잠시만요')], [you('네 제가 그날은 병원 예약이라')],
+  [you('네'), you('아 그날 딸 졸업식이네요')], [you('네'), me('그날 제가 부산에 있을 것 같습니다')], [you('네'), you('다음 주는 정신이 없을 것 같아요')], [you('목요일로 하시죠')], [you('네'), me('1월 6일 2시로 다시 잡겠습니다')],
+]) check(`R13 바뀐 · 거절한 약속은 비워 둔다 — ${tail.map((x) => x.split('] ').pop()).join(' / ')}`, kept([VISIT, ...tail].join('\n')) === '비움', kept([VISIT, ...tail].join('\n')))
+for (const a of ['네 제가 그날은 병원 예약이라', '네 안녕하세요 화요일은 선약이 있습니다', '넵 확인해볼게요', '네 잠시만요', '네 대표님께 여쭤보겠습니다', '알겠습니다 남편이랑 상의해볼게요', '네 직원들한테 물어보고요', '네 그 주는 휴가예요', '네 수요일이요?', '네 3시요?', '안녕하세요', '감사합니다', '네?'])
+  check(`R13b 그러자는 말이 아니다 — ${a}`, kept([ASK2, you(a)].join('\n')) === '비움', kept([ASK2, you(a)].join('\n')))
+for (const tail of [
+  [you('요즘 직원들이 바빠서 정신이 없네요')], [you('네'), me('작년 7월 20일에 신청하신 건도 같이 보겠습니다')], [you('네 그날 뵐게요'), you('재무제표는 금요일까지 보내드릴게요')], [you('네 좋습니다 다음 주에 뵙겠습니다')], [you('네'), me('그날 신분증 준비 부탁드립니다')],
+  [you('네'), you('화요일 2시 맞으시죠?'), me('네 맞습니다')], [you('네 기다리겠습니다'), you('주소는 성수동 12-3 이에요')], [you('네'), me('감사합니다 대표님 오늘도 좋은 하루 되세요')], [you('네 알겠습니다'), you('직원 12명이고 매출 30억 정도예요')], [you('네 14:00 에 뵙겠습니다')], [you('네'), me('입금은 1월 10일까지 부탁드립니다')],
+]) check(`R13c 상관없는 말은 약속을 지우지 않는다 — ${tail.map((x) => x.split('] ').pop()).join(' / ')}`, kept([VISIT, ...tail].join('\n')).startsWith('01-05 '), kept([VISIT, ...tail].join('\n')))
+for (const [n, raw, want] of [
+  ['오실 수 있나요', [you('목요일 2시에 오실 수 있나요?', '오후 3:00'), me('네 가능합니다 그때 뵙겠습니다')], '12-31 방문'],
+  ['사무실로 오세요', [you('목요일 오후 2시에 사무실로 오세요', '오후 3:00'), me('네 알겠습니다')], '12-31 방문'],
+  ['언제가 편하세요', [me('미팅은 언제가 편하세요?', '오후 3:00'), you('금요일 오후 4시요'), me('네 그때 찾아뵙겠습니다')], '01-01 미팅'],
+  ['사이를 말한 날', [me('1/5~1/7 중에 방문드리겠습니다', '오후 3:00'), you('네')], '비움'],
+  ['사이를 말한 시각', [me('화요일 2~3시 사이에 방문드리겠습니다', '오후 3:00'), you('네')], '비움'],
+  ['기관이 나오는 날', [me('기관에서 1월 12일 2시에 현장 방문 나옵니다', '오후 3:00'), you('네')], '비움'],
+  ['답이 없는 초대', [you('목요일 오후 2시에 사무실로 오세요', '오후 3:00')], '비움'],
+  ['서류를 언제 주냐는 물음', [me('재무제표 언제 주실 수 있으세요?', '오후 3:00'), you('금요일 오후 4시요'), me('네 감사합니다')], '없음'],
+] as [string, string[], string][]) check(`R14 ${n}`, kept(raw.join('\n')).startsWith(want), kept(raw.join('\n')))
+{
+  const r = read([VISIT, you('화요일은 휴무예요')].join('\n'))
+  check('R14b 비워 둔 약속은 [날짜 정하기] 에 미리 적어 줄 것만 남긴다', r.next === null && r.maybe?.date === '2027-01-05', r)
+}
+for (const [n, lines] of [
+  ['아이디 · 비밀번호를 한 줄에', [me('홈택스 아이디랑 비밀번호 좀 주세요'), you('hansol77 Hansol77!!')]], ['두 줄에', [me('홈택스 아이디랑 비밀번호 좀 주세요'), you('hansol77\nHansol77!!')]], ['말끝이 붙음', [me('비밀번호 알려주시겠어요?'), you('hansol77!! 입니다')]], ['붙여 씀', [me('비밀번호 알려주시겠어요?'), you('hansol77!!입니다')]],
+  ['먼저 보내고 말함', [you('hansol77!!'), you('이게 비밀번호예요')]], ['계정을 물음', [me('홈택스 계정 좀 알려주세요'), you('hansol77 / hansol77!!')]], ['앞뒤를 나눠 적음', [you('주민번호 앞자리 800101 뒷자리 1234567 입니다')]], ['뒷자리만', [me('주민번호 뒷자리가 어떻게 되세요?'), you('1234567이에요')]], ['숫자 암호', [me('인증서 비밀번호 알려주세요'), you('네 98765432 입니다')]],
+] as [string, string[]][]) {
+  const t = talkOf(lines.join('\n'))
+  const left = JSON.stringify(t.lines) + talkMemo(t, ['김한솔 대표'], t.lines.map(() => true))
+  check(`R15 비밀번호 · 주민등록번호는 어디에도 남지 않는다 — ${n}`, !/hansol77|1234567|800101|98765432/i.test(left), t.lines.map((l) => l.text))
+}
+{
+  const t = talkOf([me('비밀번호 알려주세요'), you('네 제 번호는 010-1234-5678 이고 사이트는 www.hansol.com 이에요'), you('잔금 3,000,000원은 1/5 10:30 에 보내고 직원은 120명이에요. 2027년 계획도 있어요'), you('사업자번호 123-45-67890 메일 kim@hansol.co.kr')].join('\n'))
+  const all = t.lines.map((l) => l.text).join(' ')
+  check('R15b 전화 · 주소 · 금액 · 날짜 · 사업자번호 · 메일은 그대로', ['010-1234-5678', 'www.hansol.com', '3,000,000원', '1/5 10:30', '120명', '2027년', '123-45-67890', 'kim@hansol.co.kr'].every((x) => all.includes(x)), all)
+}
+{
+  const ASKD = me('사업자등록증이랑 주주명부 부탁드립니다', '오후 3:00')
+  const on = (raw: string[]) => read(raw.join('\n')).docs.filter((d) => d.sure).map((d) => d.name).join()
+  for (const [tail, want] of [
+    [[you('사업자등록증은 지난번에 드렸는데요')], '주주명부'], [[you('둘 다 지난주에 메일로 드렸어요')], ''], [[you('보내놨어요')], ''], [[you('송부했습니다')], ''], [[you('메일 전송 완료했습니다')], ''], [[you('팩스 넣었습니다')], ''], [[you('네'), me('사업자등록증 도착했습니다')], '주주명부'], [[you('네 지난번에 말씀드렸듯이 다음 주에 될 것 같아요')], '사업자등록증,주주명부'],
+  ] as [string[], string][]) check(`R16 이미 드린 서류는 켜 두지 않는다 — ${tail[0].split('] ').pop()}`, on([ASKD, ...tail]) === want, on([ASKD, ...tail]))
+  for (const [n, raw, want] of [
+    ['받은 것과 부탁한 것을 가른다', [me('사업자등록증은 받았고 재무제표만 부탁드립니다')], '최근 재무제표'], ['잘 받았습니다 …도 부탁드려요', [me('재무제표 잘 받았습니다 주주명부도 부탁드려요')], '주주명부'], ['있으신가요 → 보내드릴게요', [me('최근 재무제표 있으신가요?'), you('네 보내드릴게요')], '최근 재무제표'], ['있으신가요 → 없어요', [me('최근 재무제표 있으신가요?'), you('아직 없어요')], ''], ['받을 수 있을까요', [me('정관이랑 주주명부 좀 받을 수 있을까요')], '정관,주주명부'],
+  ] as [string, string[], string][]) check(`R16b ${n}`, on(raw) === want, on(raw))
+}
+check('R17 언제 주냐는 물음에 날만 답한 것도 내 할 일', read([you('제안서 언제 주시나요?', '오후 3:00'), me('금요일까지 드리겠습니다')].join('\n')).mine.map((m) => `${m.text}@${m.date.slice(5)}`).join() === '제안서 보내기@01-01', read([you('제안서 언제 주시나요?', '오후 3:00'), me('금요일까지 드리겠습니다')].join('\n')).mine)
+check('R17b 보냈다고 했으면 할 일이 아니다 · 초안을 자르지 않는다', read([me('견적서 내일까지 보내드리겠습니다'), me('메일 드렸어요', '오후 5:00')].join('\n')).mine.length === 0 && read(me('계약서 초안 작성해서 보내드리겠습니다')).mine[0]?.text.includes('초안'), read(me('계약서 초안 작성해서 보내드리겠습니다')).mine)
+for (const [who, co, rep, want] of [['김대한', '(주)대한', '박민수', false], ['박하나', '하나', '최서준', false], ['정우성 이사', '우성(주)', '김민지', false], ['한솔 김대표', '한솔', '박철수', true], ['김한솔', '다움에너지', '김한솔', true], ['한솔테크 박과장', '한솔테크', '', true], ['우성(주) 정이사', '우성', '', true]] as [string, string, string, boolean][])
+  check(`R18 업체를 바로 정해도 되는가 — ${who} / ${co}`, sureClient(readKakaoTalk(`[${who}] [오후 3:12] 네`)!, base({ id: 'a', companyName: co, representativeName: rep }), ME) === want)
 const SECRET = [me('안녕하세요', '오후 2:00'), you('제 주민번호 800101-1234567 로 조회 좀 해주세요'), you('홈택스 비번 hansol77!! 인데 로그인 좀 확인해주세요'), me('공동인증서 비밀번호\nHansol77!!'), me('홈택스 비밀번호 알려주시겠어요?'), you('hansol88!!'), you('파일: 주민등록증_800101-1234567.jpg'), you('위 비밀번호로 확인해주세요')].join('\n')
 {
   const t = talkOf(SECRET)
@@ -152,7 +206,7 @@ for (const [n, raw, want] of [
   ['파일로 받음', [me('사업자등록증 부탁드립니다'), you('파일: 사업자등록증.pdf'), me('네 감사합니다')], ''],
   ['받았다고 말함', [me('사업자등록증 부탁드립니다'), you('사진'), me('사업자등록증 잘 받았습니다 감사합니다')], ''],
   ['사진 두 장', [me('사업자등록증 재무제표 부탁드립니다'), you('사진'), you('사진'), me('네 잘 받았습니다!')], '사업자등록증?,최근 재무제표?'],
-  ['메일로 보냄', [me('사업자등록증 재무제표 부탁드립니다'), you('둘 다 메일로 보냈어요'), me('확인했습니다')], '사업자등록증?,최근 재무제표?'],
+  ['메일로 보냄', [me('사업자등록증 재무제표 부탁드립니다'), you('둘 다 메일로 보냈어요'), me('확인했습니다')], ''],
   ['보고 연락 달라', [me('재무제표 보시고 연락 주세요'), you('네')], ''],
   ['잘 봤다', [me('재무제표 잘 봤습니다. 다음 주에 시간 되시는 날 알려주세요'), you('네')], ''],
   ['수정본을 보냄', [me('정관 수정본 전달드려요. 검토 후 회신 부탁드립니다'), you('네')], ''],
