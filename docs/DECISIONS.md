@@ -17184,3 +17184,14 @@ qa:db · qa:pilot 은 돌리지 않음(DB · 권한 · api · 저장 방식 변�
 - 종을 열 때 새로 센다(5초 안에 다시 열면 그대로). 작업공간을 옮기면 앞 작업공간의 숫자는 남지 않는다.
 
 **시험** — `qa:session` 종 1 ~ 4 · 머리줄 목록(보이는 단추를 모두 눌러 목록의 아홉 점이 판에 가리지 않는지).
+
+**같이 되돌린 것** — D-1048 묶음에서 화면 조각(js · css)에도 '1년 동안 그대로 쓰기'(`Cache-Control immutable`)를 걸었는데, 반영 전에 운영 주소에서 재 보니 이 설정은 **없는 파일(404)에도 붙는다**(`/assets/none-xyz.woff2` → 404 · max-age 1년).
+배포가 바뀌는 순간 조각 하나를 못 받으면 그 브라우저는 1년 동안 '없는 파일' 로 기억하고, 급히 앞 판으로 되돌려도 화면이 열리지 않을 수 있다. 그래서 js · css 규칙을 뺐다(지금 운영과 같음 — 열 때마다 바뀌었는지만 물어본다). 글꼴 규칙은 예전부터 있던 것이고 못 받아도 기기 글꼴로 보이므로 그대로 둔다.
+`test:exposure` 가 다시 걸리지 않게 잰다.
+
+**마지막 점검(D-1035 ~ D-1067 을 한꺼번에 반영하기 전 · 2026-12-30)** — 앱 코드의 마지막 커밋은 `f2bd677`(그 뒤는 배포 설정 한 줄 되돌림 · 그 설정을 재는 시험 · 문서만).
+- `f2bd677` 에서: 타입 검사 · 린트(오류 0) · 단위 묶음 전부(DB 가 있어야 도는 `sql` 하나는 `qa:db` 가 대신) · `qa:db` 통과 · `qa:pilot` **529 통과 · 0 실패** · `qa:custwalk` **188 통과 · 0 실패** · `qa:session` 19 · `qa:uplink` 55 · `qa:clientconflict` 48 · `qa:files` 44 ·
+  화면 묶음 sideai · fundmoney · steady · fix · contract · appt · invoice · bank · monthly · clientcase · detail · pitch · modchat · chat · uxpick · guide · phone · easy · taps · chars · firstscreen 모두 실패 0.
+- 그 앞 커밋(`ea13766` · `3b1bce8` · `4d0ed98`)에서 돌고 마지막 커밋에서는 다시 돌리지 않은 것: 나머지 화면 묶음 · `growthportal` · `modconflict` · `folder` · `originals` · `draftcloud` · `panelcloud` · `packcloud` · `overwritten` · `public` · `e2e:mobile` — 모두 실패 0(기계가 바빠 한 번 떨어진 `appt` · `talk` 는 혼자 돌려 통과 · 포트가 겹쳐 떨어진 `folder` · `session` · `draftcloud` 도 다시 돌려 통과).
+- 단위 시험 묶음 92개를 2027-01-03 로 시계를 돌려 한 번 더 — 실패 0.
+- **돌리지 못한 것**: D-1063 의 새 단위 시험 묶음은 실행 권한 확인에 막혀 돌리지 못했고, 같은 흐름을 화면 시험 `qa:phoneday` 로 확인했다. 진짜 휴대폰 · 운영 계정으로는 확인하지 않았다.

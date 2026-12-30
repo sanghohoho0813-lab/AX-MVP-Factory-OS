@@ -28,6 +28,8 @@ check(
 check('① 스크립트를 막는 CSP 는 걸지 않음(화면이 멈추지 않게 — script-src · default-src 0)', !/script-src|default-src/.test(JSON.stringify(vercel.headers)))
 // D-962 검색 엔진이 OS 화면 · 상담 신청 · 올리기 주소를 모아 두지 않게(약관 · 방침 · 환불 · 미리보기 그림은 빼고) — 링크 미리보기(카카오톡 · 문자)는 그대로(robots.txt 로 막지 않는다)
 const robots = headersOf('/((?!terms|privacy|refund|og-image).*)')
+// 이 설정은 없는 파일(404)에도 붙는다(운영 주소에서 잼) — 배포가 바뀌는 순간 못 받은 화면 조각이 그 브라우저에 1년 동안 '없음' 으로 남는다
+check('① 화면 조각(js · css)에 오래 묵히는 Cache-Control 을 걸지 않음 — 없는 파일까지 오래 기억된다', !vercel.headers.some((h) => /js|css/.test(h.source) && h.headers.some((x) => x.key === 'Cache-Control' && /max-age=[1-9]/.test(x.value))))
 check('① 검색 엔진 색인 막기(X-Robots-Tag noindex · nofollow · noarchive) — 약관 · 방침 · 환불 · 미리보기 그림은 빼고', /noindex/.test(robots['X-Robots-Tag'] ?? '') && /nofollow/.test(robots['X-Robots-Tag'] ?? '') && /noarchive/.test(robots['X-Robots-Tag'] ?? ''), robots)
 
 // ② 빌드 설정 — 소스 지도 0 · 조각 이름 별명 · 배포 index.html 주석 빼기 · 빌드 끝 노출 검사
