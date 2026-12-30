@@ -344,7 +344,7 @@ await page.getByTestId('mk-pack').waitFor()
 await aiDone(page)
 await page.waitForTimeout(300)
 const errText = await page.getByTestId('mk-pack-ai-error').innerText().catch(() => '')
-check('E1 블로그 갈래만 실패 → 이유 한 줄 · 블로그는 규칙 초안 그대로 · 나머지 5칸은 AI', errText.includes('규칙 초안 그대로') && (await page.locator('[data-sec="blog"]').getAttribute('data-ai')) === '0' && (await page.locator('[data-testid="mk-pack-section"][data-ai="1"]').count()) === 5 && (await page.locator('[data-part="blog"]').getAttribute('data-state')) === 'error', errText)
+check('E1 블로그 갈래만 실패 → 이유 한 줄 · 블로그는 규칙 초안 그대로 · 나머지 5칸은 AI', errText.includes('못 쓴 칸은 누르기 전 글 그대로') && (await page.locator('[data-sec="blog"]').getAttribute('data-ai')) === '0' && (await page.locator('[data-testid="mk-pack-section"][data-ai="1"]').count()) === 5 && (await page.locator('[data-part="blog"]').getAttribute('data-state')) === 'error', errText)
 check('E2 실패해도 블로그 칸 글은 그대로 있음(빈 칸 아님)', (await page.locator('[data-sec="blog"]').innerText()).includes('한눈에 정리'))
 await shot(page, 'E-pack-error')
 failing = ''
