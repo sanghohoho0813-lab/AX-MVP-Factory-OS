@@ -9,11 +9,12 @@
  * 첫 화면(오늘의 브리핑) 아래에는 고객 운영 업체와 연결된 모듈 대시보드가 붙는다.
  */
 
-import { useEffect, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { ModuleDashboard } from '../shared/ModuleDashboard'
 import { useModuleSection } from '../shared/ModuleRoute'
+import { LoadFailed } from '../../components/ui/LoadFailed'
 import { useToolClient } from '../shared/toolClientContext'
+import { useModuleReady } from '../shared/useModuleReady'
 import SalesApp, { emptyData } from './orig/SalesApp.jsx'
 import { hydrateSalesStore } from './orig/store'
 import { HelpHeading } from '../../components/ui/fold'
@@ -26,23 +27,12 @@ export function SalesKitPage() {
   const section = useModuleSection()
   const navigate = useNavigate()
   const [params] = useSearchParams()
-  const { loadClients, workspaceId, clientId } = useToolClient()
-  const [ready, setReady] = useState(false)
+  const { workspaceId, clientId } = useToolClient()
+  // D-1069 못 읽은 채 빈 화면을 열지 않는다 — 그 위에서 저장하면 예전 상품 · 교육 기록이 가려진다
+  const { state, retry } = useModuleReady((list) => hydrateSalesStore({ workspaceId, clients: list, empty: emptyData }))
 
-  useEffect(() => {
-    let alive = true
-    void loadClients()
-      .then((list) => hydrateSalesStore({ workspaceId, clients: list, empty: emptyData }))
-      .catch(() => undefined)
-      .then(() => {
-        if (alive) setReady(true)
-      })
-    return () => {
-      alive = false
-    }
-  }, [loadClients, workspaceId])
-
-  if (!ready) return <p className="t-sub text-slate-400">영업 기록을 읽는 중…</p>
+  if (state === 'failed') return <LoadFailed onRetry={retry} />
+  if (state === 'wait') return <p className="t-sub text-slate-400">영업 기록을 읽는 중…</p>
 
   const tab = TO_TAB[section] ?? section ?? 'briefing'
   const onTab = (t: string) => {

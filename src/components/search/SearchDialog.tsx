@@ -38,6 +38,7 @@ import { todayLocalDate } from '../../lib/appClock'
 import { useMicInput } from '../../lib/useMicInput'
 import { MicButton, MicCancel } from '../chat/MicButton'
 import { DictationBar } from '../chat/DictationBar'
+import { ClientsMissedLine } from '../../tools/shared/ClientsMissed'
 
 interface Hit {
   group: '바로 하기' | 'AI 비서' | '고객 관리' | 'AI 기록' | '내가 쓴 글' | '보낸 안내' | '고객사' | '프로젝트' | '특허·MVP' | '지금 해야 할 일' | '전문 모듈' | '화면 · 기능' | '결과·자료'
@@ -67,6 +68,9 @@ export function SearchDialog({ onClose }: { onClose: () => void }) {
   const pilot = useIsPilot()
   const workspaceId = auth?.currentWorkspaceId ?? null
   const [opsClients, setOpsClients] = useState<ClientOpsRecord[]>([])
+  /** D-1069 업체 목록을 못 읽었으면 '일치하는 항목이 없습니다' 라고 하지 않는다 */
+  const [missed, setMissed] = useState(false)
+  const [round, setRound] = useState(0)
   // D-592 화면 · 기능 이름으로도 찾기 — 사용법 안내와 같은 표(이 계정에 보이는 것만)
   const guide = useGuideGroups()
   // D-714 AI 기록(AI 비서 대화 · 화면에서 한 일 · 기억) — AI 비서를 쓰는 계정만(대표 · 내부 팀장 · 대표가 팀장 화면으로 볼 때는 없음)
@@ -133,15 +137,18 @@ export function SearchDialog({ onClose }: { onClose: () => void }) {
     let alive = true
     listClients(workspaceId)
       .then((list) => {
-        if (alive) setOpsClients(list.filter((r) => r.archivedAt === null))
+        if (!alive) return
+        setOpsClients(list.filter((r) => r.archivedAt === null))
+        setMissed(false)
       })
       .catch(() => {
-        /* 검색은 다른 묶음으로 계속 */
+        // 검색은 다른 묶음으로 계속 — 다만 업체는 못 찾았다고 알린다(D-1069)
+        if (alive) setMissed(true)
       })
     return () => {
       alive = false
     }
-  }, [workspaceId])
+  }, [workspaceId, round])
 
   useEffect(() => {
     const t = setTimeout(() => inputRef.current?.focus(), 20)
@@ -328,8 +335,13 @@ export function SearchDialog({ onClose }: { onClose: () => void }) {
           </div>
         ) : null}
         <div className="min-h-0 flex-1 overflow-y-auto p-2">
+          {missed && query.trim() ? (
+            <ClientsMissedLine className="mb-1" onRetry={() => setRound((n) => n + 1)}>
+              <b className="font-semibold text-slate-900">업체는 찾지 못했어요.</b> 업체 목록을 지금은 읽지 못했어요.
+            </ClientsMissedLine>
+          ) : null}
           {/* D-718 찾은 것이 없으면 '없습니다' 한 줄 + (AI 비서를 쓰는 계정은) 그 아래 'AI 비서에게 이대로 묻기' */}
-          {hits.every((h) => h.group === 'AI 비서') ? (
+          {hits.every((h) => h.group === 'AI 비서') && !(missed && query.trim()) ? (
             <p className="px-3 py-6 text-center text-[0.9375rem] break-keep text-slate-500" data-testid="search-empty">
               {query.trim() ? '일치하는 항목이 없습니다.' : '업체 이름이나 화면 이름을 적어 보세요 — 예: 일정 · 서류 · 스레드'}
             </p>

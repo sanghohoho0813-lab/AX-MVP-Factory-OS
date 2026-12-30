@@ -98,6 +98,8 @@ export interface OutboundNotice {
   postCode?: string
   /** D-1023 보내기 전에 사람이 볼 것(이름만 같은 소개한 분) — 화면에만 */
   doubt?: string
+  /** D-1070 한 통으로 묶을 때 쓰는 이 안내의 조각(머리말 · 인사와 끝인사를 뺀 줄) — 있는 안내만 묶을 수 있다 */
+  piece?: NoticePiece
   /** D-986 종류 이름을 따로 — 청구 안내('입금 안내' 종류 안의 한 갈래 · 고르는 말 · 표는 kind 그대로) */
   kindWord?: string
 }
@@ -135,6 +137,18 @@ export function daysBetween(from: string, to: string): number {
   const a = Date.parse(`${from}T00:00:00Z`)
   const b = Date.parse(`${to}T00:00:00Z`)
   return Number.isFinite(a) && Number.isFinite(b) ? Math.round((b - a) / 86_400_000) : 0
+}
+
+/** 한 통으로 묶은 글의 한 칸 — [일정] · [서류] · [입금] … */
+export interface NoticePiece {
+  head: string
+  lines: string[]
+}
+
+/** 다 쓴 글에서 인사와 끝인사만 뗀 줄 — 서류 목록처럼 긴 글은 따로 짓지 않고 그대로 쓴다 */
+function bodyOf(lines: readonly string[]): string[] {
+  const body = lines.slice(1).join('\n').replace(/\s*감사합니다\.\s*$/, '')
+  return body.replace(/^\n+|\n+$/g, '').split('\n')
 }
 
 /** '홍길동 대표님' · '이과장님' · '대표님' — 부르는 말은 customerWho 한 곳(D-1014) */
@@ -245,6 +259,7 @@ function meetNotice(record: ClientOpsRecord, today: string, sender: string): Out
       ...(place ? [`장소: ${place}`] : []),
       '혹시 시간이 바뀌셨으면 편하게 말씀해 주세요. 감사합니다.',
     ].join('\n'),
+    piece: { head: '일정', lines: [`${at} ${apptSayName(what)} 일정을 확인드립니다.`, ...(place ? [`장소: ${place}`] : []), '혹시 시간이 바뀌셨으면 편하게 말씀해 주세요.'] },
     phone: record.contactPhone ?? '',
     mark: { type: 'notice', id },
     rank: date === today ? 0 : 1,
@@ -317,6 +332,7 @@ function gotNotices(record: ClientOpsRecord, today: string, sender: string): Out
       companyName: record.companyName || '(이름 없음)',
       title: waiting.length ? `서류 ${gotItems.length}가지 받음 · 남은 ${waiting.length}가지` : `부탁한 서류 ${gotItems.length}가지 다 받음`,
       text: text.join('\n'),
+      piece: { head: '서류', lines: bodyOf(text) },
       phone: record.contactPhone ?? '',
       mark: {
         type: 'notice',
@@ -351,6 +367,7 @@ function docsNotices(record: ClientOpsRecord, today: string, sender: string, ski
       companyName: record.companyName || '(이름 없음)',
       title: `서류 ${p.pending.length}가지 · ${p.waitingDays}일째 안 옴`,
       text: lines.join('\n'),
+      piece: { head: '서류', lines: bodyOf(lines) },
       phone: record.contactPhone ?? '',
       mark: { type: 'resend', reqId: req.id },
       // 오래 기다린 것이 위 — rank 3 안에서 기다린 날로 한 번 더 줄 세운다
@@ -433,10 +450,20 @@ function partWhy(fee: ClientOpsRecord['fees'][number], label: string, why: strin
  * 돈마다 한 줄 · 금액을 다 알면 합계 · [보냈어요] 는 그 돈 모두에(되돌리기도 한 번에). 하나뿐이면 예전 글 그대로.
  */
 function oneFeeLetter(record: ClientOpsRecord, list: readonly FeeNotice[], sender: string, bank: string): OutboundNotice[] {
+  /** D-1070 다른 안내와 한 통으로 묶을 때 — 돈마다 한 줄 · 계좌 */
+  const piece = (of: readonly FeeNotice[], total = 0): NoticePiece => ({
+    head: '입금',
+    lines: [
+      ...of.map((n) => `${of.length > 1 ? '- ' : ''}${n.part.name}: ${n.part.say}.`),
+      ...(total ? [`모두 ${wonShortText(total)}입니다.`] : []),
+      ...accountLine(bank),
+      of.some((n) => /확인되지/.test(n.part.say)) ? '혹시 이미 보내셨다면 알려 주세요.' : '이미 보내셨다면 넘기셔도 됩니다.',
+    ],
+  })
   const plain = (n: FeeNotice): OutboundNotice => {
     const { part: _part, ...rest } = n
     void _part
-    return rest
+    return { ...rest, piece: piece([n]) }
   }
   if (list.length < 2) return list.map(plain)
   const sorted = [...list].sort((a, b) => a.rank - b.rank)
@@ -457,6 +484,7 @@ function oneFeeLetter(record: ClientOpsRecord, list: readonly FeeNotice[], sende
         '혹시 이미 보내셨다면 알려 주세요. 바로 확인해 보겠습니다.',
         '감사합니다.',
       ].join('\n'),
+      piece: piece(sorted, total ?? 0),
       mark: { type: 'notice', id: ids[0], more: { ids: ids.slice(1), resend: [], close: [] } },
       kindWord: claims ? '청구 안내' : undefined,
     },
@@ -516,6 +544,7 @@ function doneNotice(record: ClientOpsRecord, today: string, sender: string): Out
     companyName: record.companyName || '(이름 없음)',
     title: `${names.length ? names.join(' · ') : '업무'} 마무리 · 알려 드릴 때`,
     text: [greet(record, sender), `맡겨 주신 ${said.length ? `${said.join(' · ')} ` : ''}일을 마무리했습니다.`, '진행 결과와 앞으로 챙기실 것을 간단히 말씀드리고 싶은데, 편하신 때 알려 주세요.', '감사합니다.'].join('\n'),
+    piece: { head: '마무리한 일', lines: [`맡겨 주신 ${said.length ? `${said.join(' · ')} ` : ''}일을 마무리했습니다.`, '진행 결과와 앞으로 챙기실 것은 편하신 때 말씀드리겠습니다.'] },
     phone: record.contactPhone ?? '',
     mark: { type: 'notice', id },
     // 돈 · 약속 · 서류(1 ~ 4) 다음 — 급한 연락을 밀어내지 않는다
@@ -574,6 +603,7 @@ function replyNotice(record: ClientOpsRecord, today: string, sender: string): Ou
     companyName: record.companyName || '(이름 없음)',
     title: again ? `${names.length ? names.join(' · ') : '업무'} 회신 · 다시 여쭤본 지 ${daysBetween(sentAt as string, today)}일` : `${names.length ? names.join(' · ') : '업무'} 회신 · ${waited}일째 기다림`,
     text: [greet(record, sender), ask, '감사합니다.'].join('\n'),
+    piece: { head: '여쭤본 것', lines: [`${what} 여쭤본 내용을 아직 받지 못했습니다. 편하실 때 알려 주시면 바로 이어서 진행하겠습니다.`] },
     phone: record.contactPhone ?? '',
     mark: { type: 'notice', id },
     // 서류 다시 부탁(3) 다음 · 오늘 돈(4) 앞 — 둘 다 고객을 기다리는 일

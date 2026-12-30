@@ -14,6 +14,7 @@ import { listClients } from '../../services/clientOpsService'
 import { useClientSaveNews } from '../../services/clientSaveNews'
 import { isContractClient, isProspect } from '../../services/salesPipeline'
 import type { ClientOpsRecord } from '../../types/clientOps'
+import { ClientsMissedLine } from '../../tools/shared/ClientsMissed'
 
 const OPEN_KEY = 'axmvp.clients.sidelist'
 
@@ -95,6 +96,9 @@ function ClientSideList({ onClose }: { onClose: () => void }) {
   const { clientId = '' } = useParams()
   const { search } = useLocation()
   const [records, setRecords] = useState<ClientOpsRecord[] | null>(null)
+  /** D-1069 못 읽었으면 '업체가 없어요' 대신 [다시 불러오기] */
+  const [missed, setMissed] = useState(false)
+  const [round, setRound] = useState(0)
   // SYNC-6 오른쪽 상세에서 회사 이름 · 계약 단계를 고치면 왼쪽 목록도 바로(예전: 다른 업체로 옮길 때까지 옛 이름)
   useClientSaveNews((fn) => setRecords((list) => (list ? fn(list) : list)))
   const [query, setQuery] = useState('')
@@ -105,15 +109,17 @@ function ClientSideList({ onClose }: { onClose: () => void }) {
     let alive = true
     listClients(currentWorkspaceId)
       .then((rows) => {
-        if (alive) setRecords(rows)
+        if (!alive) return
+        setRecords(rows)
+        setMissed(false)
       })
       .catch(() => {
-        if (alive) setRecords((prev) => prev ?? [])
+        if (alive) setMissed(true)
       })
     return () => {
       alive = false
     }
-  }, [currentWorkspaceId, clientId])
+  }, [currentWorkspaceId, clientId, round])
 
   const rows = useMemo(() => rowsOf(records ?? []), [records])
   const q = query.trim().toLowerCase()
@@ -139,7 +145,7 @@ function ClientSideList({ onClose }: { onClose: () => void }) {
     >
       <div className="flex items-center justify-between gap-2 px-1">
         <Link to="/ops/clients" className="tap t-sub font-bold text-slate-900 hover:text-brand-700 hover:underline">
-          업체 목록 <span className="t-meta font-semibold text-slate-400 tabular-nums">{rows.length}</span>
+          업체 목록 <span className="t-meta font-semibold text-slate-400 tabular-nums">{records === null ? '' : rows.length}</span>
         </Link>
         <button
           type="button"
@@ -164,7 +170,17 @@ function ClientSideList({ onClose }: { onClose: () => void }) {
         />
       </label>
       <ul ref={listRef} className="-mx-1 flex min-h-0 flex-col overflow-y-auto px-1">
-        {records === null && <li className="t-sub px-2 py-2 text-slate-500">불러오는 중…</li>}
+        {records === null && missed && (
+          <li className="px-1 py-2">
+            <ClientsMissedLine
+              onRetry={() => {
+                setMissed(false)
+                setRound((n) => n + 1)
+              }}
+            />
+          </li>
+        )}
+        {records === null && !missed && <li className="t-sub px-2 py-2 text-slate-500">불러오는 중…</li>}
         {records !== null && shown.length === 0 && <li className="t-sub px-2 py-2 text-slate-500">{q ? '찾는 업체가 없어요' : '업체가 없어요'}</li>}
         {shown.map((r) => {
           const on = r.id === clientId

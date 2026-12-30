@@ -8,7 +8,7 @@
  * 규칙 계산이다 — 외부 호출 없음. 사진·스캔본은 처음 한 번 한글 인식 준비가 걸린다.
  */
 
-import { DROP_FILE_LIMIT, dropSameFiles, filesFromDrop, folderOfFile } from '../../lib/dropFiles'
+import { DROP_FILE_LIMIT, dropSameFiles, filesFromDrop, folderOfFile, splitKnownFiles, type ShelfFile } from '../../lib/dropFiles'
 import { useEffect, useRef, useState } from 'react'
 import { Check, FileUp, FolderUp, Loader2, X } from 'lucide-react'
 import type { ClientOpsRecord, DocumentKey, DocumentState } from '../../types/clientOps'
@@ -107,6 +107,8 @@ export function BulkDocUploadSheet({
   const [items, setItems] = useState<Item[]>([])
   const [busy, setBusy] = useState(false)
   const [autoNote, setAutoNote] = useState('')
+  /** D-1069 이미 서류함에 있어 빼 둔 파일 — [그래도 올리기] 를 누르면 그때 넣는다 */
+  const [known, setKnown] = useState<{ file: File; at: ShelfFile }[]>([])
   /** D-266 압축을 푼 결과 한 줄 */
   const [archiveNote, setArchiveNote] = useState('')
   /*
@@ -148,10 +150,14 @@ export function BulkDocUploadSheet({
     folderRef.current?.setAttribute('directory', '')
   }, [])
 
+  /** 읽고 올리는 긴 일이 끝난 뒤 알림에 쓰는 지금 수 */
+  const knownRef = useRef(0)
+  knownRef.current = known.length
+
   const patch = (id: string, p: Partial<Item>) => setItems((list) => list.map((it) => (it.id === id ? { ...it, ...p } : it)))
 
   /** 파일을 넣으면 하나씩 읽고 판별한다 — 동시에 여러 OCR 을 돌리면 휴대폰이 멈춘다 */
-  const addFiles = async (input: readonly (File | HandoffDoc)[]) => {
+  const addFiles = async (input: readonly (File | HandoffDoc)[], again = false) => {
     // D-187: 등록 창이 이미 읽은 글자는 그대로 쓴다
     const given: HandoffDoc[] = input.map((x) => (x instanceof File ? { file: x } : x))
     const prereadOf = new Map(given.filter((g) => g.text !== undefined).map((g) => [g.file, g]))
@@ -169,8 +175,16 @@ export function BulkDocUploadSheet({
     }
     if (picked.length === 0) return
     // D-466 같은 파일이 두 번(겹쳐 받은 '… (1).pdf' · 같은 파일 다시 고름) — 하나만
-    const { kept: unique, dropped } = dropSameFiles(picked, items.map((it) => it.file))
+    const { kept: once, dropped } = dropSameFiles(picked, items.map((it) => it.file))
     if (dropped.length) showToast(`같은 파일이 두 번 들어 있어 한 번만 넣었어요 — ${dropped.slice(0, 3).join(' · ')}${dropped.length > 3 ? ` 외 ${dropped.length - 3}개` : ''}`)
+    // D-1069 이미 서류함에 있는 파일은 '(2)' 로 한 벌 더 넣지 않는다 — 어느 칸에 있는지 알리고, 필요하면 [그래도 올리기]
+    const own = latestOwn()
+    const shelf = allDocumentMetas(own).flatMap((m): ShelfFile[] => {
+      const d = own.documents[m.key]
+      return d?.fileName && (!uploadable || d.storagePath) ? [{ key: m.key, label: m.label, fileName: d.fileName, fileSize: d.fileSize }] : []
+    })
+    const { fresh: unique, known: there } = again ? { fresh: once, known: [] } : splitKnownFiles(once, shelf)
+    setKnown((prev) => (again ? [] : [...prev.filter((p) => !there.some((t) => t.file.name === p.file.name && t.file.size === p.file.size)), ...there]))
     if (unique.length === 0) return
     stoppedRef.current = false
     setPhase('reading')
@@ -408,6 +422,7 @@ export function BulkDocUploadSheet({
       // D-472 알림은 한 줄로 — 예전에는 다섯 줄 알림이 휴대폰에서 맨 위 추천 카드를 몇 초 가렸다(자세한 것은 '방금 올린 서류' 칸에 그대로)
       const tail = [
         failed ? `못 올린 ${failed}건은 창에 남겨 두었어요` : '',
+        knownRef.current ? `이미 있던 파일 ${knownRef.current}개는 그대로` : '',
         others ? `'${OTHER_DOC_LABEL}' ${others}건` : '',
         sm.entered.length ? `바로 넣은 정보 ${sm.entered.length}건` : '',
         sm.flagged.length ? `확인할 정보 ${sm.flagged.length}건` : '',
@@ -512,6 +527,22 @@ export function BulkDocUploadSheet({
           <p role="status" data-testid="bulk-auto-note" className="rounded-(--radius-control) border border-slate-200 bg-white px-4 py-3 t-sub break-keep text-warning-800">
             {autoNote}
           </p>
+        )}
+        {known.length > 0 && (
+          <div role="status" data-testid="bulk-known" className="flex flex-col gap-2 rounded-(--radius-control) border border-slate-200 bg-white px-4 py-3">
+            <p className="t-sub font-bold break-keep text-slate-900">이미 서류함에 있는 파일 {known.length}개 — 다시 넣지 않았어요</p>
+            <ul className="flex flex-col gap-0.5">
+              {known.slice(0, 3).map(({ file, at }) => (
+                <li key={`${file.name}|${file.size}`} className="t-sub break-keep text-slate-600 [overflow-wrap:anywhere]">
+                  {file.name} → <span className="font-semibold text-slate-900">{at.label}</span>
+                </li>
+              ))}
+              {known.length > 3 && <li className="t-sub text-slate-500">그 밖에 {known.length - 3}개</li>}
+            </ul>
+            <Button variant="secondary" size="sm" className="min-h-10 self-start" disabled={busy} onClick={() => void addFiles(known.map((k) => k.file), true)} data-testid="bulk-known-again">
+              그래도 올리기
+            </Button>
+          </div>
         )}
         {/* D-462 파일을 넣은 뒤에는 안내 · 넣는 곳을 줄여 진행 목록이 첫 화면에 보이게(휴대폰에서 목록이 아래로 밀려 안 보였다) */}
         {!uploadable && items.length === 0 && (

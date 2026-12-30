@@ -320,23 +320,24 @@ function MoneyContent({ workspaceId }: { workspaceId: string | null }) {
                 {Number(ym.slice(5, 7))}월 {isPast ? '남은 돈' : '남는 돈'}
               </span>
               <strong className={`mt-0.5 block text-[2rem] leading-tight font-extrabold tracking-tight tabular-nums sm:text-[2.25rem] ${(isPast ? sum.netSoFar : sum.netExpected) < 0 ? 'text-danger-700' : 'text-slate-900'}`}>
-                {krwShort(isPast ? sum.netSoFar : sum.netExpected)}
+                {/* D-1069 읽는 동안 '0원' 이라고 하지 않는다 */}
+                {loaded ? krwShort(isPast ? sum.netSoFar : sum.netExpected) : '…'}
               </strong>
               {!isPast && sum.netSoFar !== 0 && <span className="t-meta block text-slate-500">지금까지 {krwShort(sum.netSoFar)}</span>}
             </div>
             <div className="flex flex-col divide-y divide-slate-100 border-t border-slate-100">
-              <MoneyRow tile="in" label="들어온 돈" value={krwShort(sum.revenue.received)} tone={sum.revenue.received > 0 ? 'success' : 'neutral'} onClick={() => setParam('tab', '')} active={tab === 'revenue'} />
+              <MoneyRow tile="in" label="들어온 돈" value={loaded ? krwShort(sum.revenue.received) : '…'} tone={sum.revenue.received > 0 ? 'success' : 'neutral'} onClick={() => setParam('tab', '')} active={tab === 'revenue'} />
               <MoneyRow
                 tile="expected"
                 label={isPast ? '못 받고 지난 돈' : '들어올 예정'}
-                value={krwShort(isPast ? sum.revenue.overdue : sum.revenue.expected)}
+                value={loaded ? krwShort(isPast ? sum.revenue.overdue : sum.revenue.expected) : '…'}
                 hint={isPast ? '그 달에 받기로 했는데 아직 못 받은 돈' : sum.revenue.overdue > 0 ? (sum.revenue.overdue === sum.revenue.expected ? undefined : `그중 미수금 ${krwShort(sum.revenue.overdue)}`) : undefined}
                 tone={sum.revenue.overdue > 0 ? 'warning' : 'neutral'}
                 onClick={() => setParam('tab', '')}
                 active={tab === 'revenue'}
               />
               {/* D-1042 아직 안 나간 정기 결제를 '나간 돈' 이라고 하지 않는다 — 남는 돈 셈(들어온 + 예정 − 이달 비용 전부)은 그대로 */}
-              <MoneyRow tile="out" label={toGo > 0 ? '나가는 돈' : '나간 돈'} value={krwShort(sum.cost.total)} hint={sum.cost.total > 0 ? toGo > 0 ? `지금까지 ${krwShort(sum.costSoFar)} · 앞으로 ${krwShort(toGo)}` : `정기 ${krwShort(sum.cost.subscriptions)} · 쓴 돈 ${krwShort(sum.cost.expenses)}${sum.cost.agent ? ` · 수수료 ${krwShort(sum.cost.agent)}` : ''}` : undefined} onClick={() => setParam('tab', 'cost')} active={tab === 'cost'} />
+              <MoneyRow tile="out" label={toGo > 0 ? '나가는 돈' : '나간 돈'} value={loaded ? krwShort(sum.cost.total) : '…'} hint={sum.cost.total > 0 ? toGo > 0 ? `지금까지 ${krwShort(sum.costSoFar)} · 앞으로 ${krwShort(toGo)}` : `정기 ${krwShort(sum.cost.subscriptions)} · 쓴 돈 ${krwShort(sum.cost.expenses)}${sum.cost.agent ? ` · 수수료 ${krwShort(sum.cost.agent)}` : ''}` : undefined} onClick={() => setParam('tab', 'cost')} active={tab === 'cost'} />
             </div>
           </section>
           </div>
@@ -372,7 +373,7 @@ function MoneyContent({ workspaceId }: { workspaceId: string | null }) {
               {isNow && loaded && <InvoiceRowButton records={records} settings={settings.invoice} today={today} onOpen={() => setParam('invoice', '1')} />}
               <Section title={`${Number(ym.slice(5, 7))}월 매출`} hint={hintFor('매출 상세')} count={sum.revenue.lines.length}>
                 {sum.revenue.lines.length === 0 ? (
-                  <Blank title={isPast ? '이 달에 들어온 돈이 없어요.' : '이번 달 받을 돈이 아직 없어요. 업체 수금에 적으면 여기로 저절로 와요.'} />
+                  <Blank title={!loaded ? '불러오는 중…' : isPast ? '이 달에 들어온 돈이 없어요.' : '이번 달 받을 돈이 아직 없어요. 업체 수금에 적으면 여기로 저절로 와요.'} />
                 ) : (
                   <ul className="flex flex-col divide-y divide-slate-100 overflow-hidden rounded-(--radius-panel) border border-slate-200 bg-white" data-testid="revenue-list">
                     {sum.revenue.lines.map((l) => {

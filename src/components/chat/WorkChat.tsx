@@ -26,6 +26,8 @@ import { Button } from '../ui/Button'
 import { BottomSheet } from '../ui/primitives'
 import { useToast } from '../ui/toastContext'
 import { ClientPickerOptions } from '../ops/ClientPickerOptions'
+import { ClientsMissed } from '../../tools/shared/ClientsMissed'
+import { useToolClient } from '../../tools/shared/toolClientContext'
 import { assistOn, useAiAssistAccess } from '../../auth/ownerAiAccess'
 import { callAssist, type AssistRun } from '../../services/aiAssist/client'
 import { resumeOnce } from '../../services/aiAssist/resume'
@@ -205,6 +207,8 @@ function AnswerCard({ a, owner, aiReady, onAct, onAsk, onAiMore, onCopy }: { a: 
 }
 
 export function WorkChat(p: WorkChatProps) {
+  const { missed } = useToolClient()
+  const ready = p.ready && !missed
   const { showToast } = useToast()
   // D-257 팀장도 AI(Gemini 만)
   const access = useAiAssistAccess()
@@ -332,7 +336,7 @@ export function WorkChat(p: WorkChatProps) {
 
   const send = (override?: string) => {
     const q = (override ?? text).trim()
-    if (!q || busy || !p.ready) return
+    if (!q || busy || !ready) return
     // D-761 말 한 마디로 일 시키기 — 화면 열기는 바로 · 할 일 · 콘텐츠 · 일정 · 급여(세금 대화창 밖)는 AI 비서가 이어서
     const hand = commandHandoff(q, todayLocalDate(), { search: screens.search ? (s) => screens.search!(s, 3) : undefined, allowAssistant: !customerAud, basic: customerAud, skipTax: p.module === 'tax', skipVerdict: true, skipHow: true, clients: p.clients ?? [], focusClientId: p.clientId || undefined, last: lastSaid() })
     if (hand) {
@@ -349,12 +353,12 @@ export function WorkChat(p: WorkChatProps) {
 
   /** 답 안 칩(이어 묻기) — 정해진 답으로 바로 */
   const onAsk = (q: string) => {
-    if (!p.ready || busy) return
+    if (!ready || busy) return
     ruleTurn(q, p.ruleAnswer({ text: q }))
   }
 
   const onStarter = (s: ChatStarter) => {
-    if (!p.ready) return
+    if (!ready) return
     ruleTurn(s.ask, p.ruleAnswer({ starter: s.id }))
   }
 
@@ -433,7 +437,7 @@ export function WorkChat(p: WorkChatProps) {
           }}
           onPaste={(e) => {
             const talk = mic.listening ? '' : pastedTalk(e)
-            if (!talk || busy || !p.ready) return
+            if (!talk || busy || !ready) return
             e.preventDefault()
             send(text.trim() ? `${text.trim()}\n${talk}` : talk)
           }}
@@ -451,7 +455,7 @@ export function WorkChat(p: WorkChatProps) {
           data-testid="chat-input"
         />
         <MicButton mic={mic} testId="chat-mic" />
-        <Button variant="primary" size="sm" className={`shrink-0 ${aiReady ? 'bg-violet-600 border-violet-600 hover:bg-violet-700 hover:border-violet-700' : ''}`} onClick={() => (mic.listening ? mic.sendNow() : send())} disabled={!mic.liveText.trim() || busy || !p.ready} aria-label={sendLabel} title={sendLabel} data-testid="chat-send" data-ai={aiReady ? '1' : '0'}>
+        <Button variant="primary" size="sm" className={`shrink-0 ${aiReady ? 'bg-violet-600 border-violet-600 hover:bg-violet-700 hover:border-violet-700' : ''}`} onClick={() => (mic.listening ? mic.sendNow() : send())} disabled={!mic.liveText.trim() || busy || !ready} aria-label={sendLabel} title={sendLabel} data-testid="chat-send" data-ai={aiReady ? '1' : '0'}>
           {busy ? <Loader2 aria-hidden="true" className="size-4 animate-spin" /> : aiReady ? <Sparkles aria-hidden="true" className="size-4" /> : <SendHorizontal aria-hidden="true" className="size-4" />}
         </Button>
       </div>
@@ -481,7 +485,7 @@ export function WorkChat(p: WorkChatProps) {
           key={s.id}
           type="button"
           onClick={() => onStarter(s)}
-          disabled={!p.ready || busy}
+          disabled={!ready || busy}
           className={
             compact
               ? 'tap t-sub inline-flex shrink-0 items-center gap-1.5 rounded-full border whitespace-nowrap border-slate-300 bg-white px-3 py-1.5 font-semibold text-slate-700 hover:border-brand-400 hover:bg-brand-50 disabled:opacity-50'
@@ -637,6 +641,8 @@ export function WorkChat(p: WorkChatProps) {
       ) : (
         <>
           {dockHead}
+          {/* D-1069 회사 목록을 못 읽었으면 '진행할 만한 업체 0곳' 이라고 답하지 않는다 */}
+          {missed && <ClientsMissed className="mx-3 mt-2" />}
           <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3 py-3" data-testid="chat-panel">
             {hero}
             {turnsList}

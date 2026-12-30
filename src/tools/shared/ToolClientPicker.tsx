@@ -12,6 +12,8 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { Building2, ChevronRight, Search } from 'lucide-react'
 import type { ClientOpsRecord } from '../../types/clientOps'
 import { contractStageOf } from '../../types/clientOps'
+import { ClientsMissed } from './ClientsMissed'
+import { useToolClient } from './toolClientContext'
 import { PICK_EVENT, filterPickClients } from './toolClientPick'
 import { Modal } from '../../components/ui/Modal'
 
@@ -73,6 +75,7 @@ export function ToolClientPicker({
 }
 
 function PickerDialog({ clientId, loadClients, onClose }: { clientId: string | null; loadClients: () => Promise<ClientOpsRecord[]>; onClose: () => void }) {
+  const { missed } = useToolClient()
   const [list, setList] = useState<ClientOpsRecord[] | null>(null)
   const [q, setQ] = useState('')
   const inputRef = useRef<HTMLInputElement>(null)
@@ -122,6 +125,8 @@ function PickerDialog({ clientId, loadClients, onClose }: { clientId: string | n
         </label>
         {list === null ? (
           <p className="t-sub text-slate-500">업체 기록을 읽는 중…</p>
+        ) : missed && list.length === 0 ? (
+          <ClientsMissed />
         ) : list.length === 0 ? (
           <p className="t-sub break-keep text-slate-600">
             아직 업체가 없어요 —{' '}

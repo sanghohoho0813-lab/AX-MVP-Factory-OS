@@ -18,6 +18,7 @@ import { getDataModeConfig } from '../../data/dataMode'
 import { listClients } from '../../services/clientOpsService'
 import type { ClientOpsRecord } from '../../types/clientOps'
 import { setToolWorkspace } from './toolStorage'
+import { ClientsMissed } from './ClientsMissed'
 import { ToolClientPicker } from './ToolClientPicker'
 import { pickerOn } from './toolClientPick'
 
@@ -29,8 +30,14 @@ export interface ToolClientValue {
   /** 그 업체 기록 전체 — 도구가 아는 것을 미리 채울 때 쓴다 (D-90) */
   clientRecord: ClientOpsRecord | null
   workspaceId: string | null
-  /** 업체 목록을 한 번만 읽어 돌려준다 (붙이기 시트와 공유) */
+  /** 업체 목록을 한 번만 읽어 돌려준다 (붙이기 시트와 공유). 못 읽으면 빈 목록 + missed */
   loadClients: () => Promise<ClientOpsRecord[]>
+  /** D-1069 못 읽으면 던진다 — '같은 업체가 있는지' 보고 새로 만드는 길은 이것으로(빈 목록을 보고 같은 업체를 또 만들지 않게) */
+  readClients: () => Promise<ClientOpsRecord[]>
+  /** D-1069 업체 목록을 아직 못 읽었다 — '업체가 없어요' 대신 [다시 불러오기] */
+  missed: boolean
+  /** D-1069 다시 읽기 — 목록을 쓰는 곳이 저절로 다시 부른다 */
+  retryClients: () => void
   /**
    * D-130: 저장한 업체 기록을 읽어 둔 목록에도 넣는다 — 안 넣으면 같은 화면의 다른 단추(결과 붙이기)가
    * 예전 기록 위에 저장해 방금 저장한 것(주주명부 · 절세 현황)을 지운다.
@@ -48,7 +55,97 @@ const EMPTY: ToolClientValue = {
   clientRecord: null,
   workspaceId: null,
   loadClients: () => listClients(null).catch(() => [] as ClientOpsRecord[]),
+  readClients: () => listClients(null),
+  missed: false,
+  retryClients: () => {},
   replaceClient: () => {},
+}
+
+/**
+ * D-1069 업체 목록 한 벌 — 틀 둘이 같이 쓴다. 한 번 읽어 나눠 쓰고, 못 읽은 것은 기억하지 않는다(D-1022).
+ * 못 읽으면 missed · 인터넷이 돌아오거나 [다시 불러오기] 를 누르면 부르는 함수가 새것이 되어 쓰는 곳이 저절로 다시 읽는다.
+ */
+function useClientList(workspaceId: string | null) {
+  const cache = useRef<Promise<ClientOpsRecord[]> | null>(null)
+  const [missed, setMissed] = useState(false)
+  const missedRef = useRef(false)
+  const [round, setRound] = useState(0)
+  /** 몇 번째 읽기인지 — 늦게 돌아온 예전 읽기가 새 읽기의 결과를 지우지 않게 */
+  const turn = useRef(0)
+
+  /**
+   * 작업실이 바뀌면 읽어 둔 목록을 버린다 — 부르는 그 자리에서 견준다.
+   * (자식의 효과가 부모보다 먼저 돈다 — 효과에서 버리면 첫 읽기를 버리게 되고, 못 읽은 것도 잊는다.)
+   */
+  const cacheOf = useRef<string | null>(workspaceId)
+  useEffect(() => {
+    if (missedRef.current && cacheOf.current !== workspaceId) {
+      missedRef.current = false
+      setMissed(false)
+    }
+  }, [workspaceId])
+
+  const readClients = useCallback(() => {
+    void round
+    if (cacheOf.current !== workspaceId) {
+      cacheOf.current = workspaceId
+      turn.current += 1
+      cache.current = null
+      if (missedRef.current) {
+        missedRef.current = false
+        setMissed(false)
+      }
+    }
+    if (!cache.current) {
+      turn.current += 1
+      const mine = turn.current
+      cache.current = listClients(workspaceId).then(
+        (list) => {
+          // 못 읽었다가 읽혔으면 부르는 함수를 새것으로 — 빈 목록을 받아 둔 다른 칸들도 읽어 둔 목록으로 다시 그린다
+          if (turn.current === mine && missedRef.current) {
+            missedRef.current = false
+            setMissed(false)
+            setRound((n) => n + 1)
+          }
+          return list
+        },
+        (cause: unknown) => {
+          if (turn.current === mine) {
+            cache.current = null
+            missedRef.current = true
+            setMissed(true)
+          }
+          throw cause
+        },
+      )
+    }
+    return cache.current
+  }, [workspaceId, round])
+
+  const loadClients = useCallback(() => readClients().catch(() => [] as ClientOpsRecord[]), [readClients])
+
+  const retryClients = useCallback(() => {
+    turn.current += 1
+    cache.current = null
+    setRound((n) => n + 1)
+  }, [])
+
+  useEffect(() => {
+    if (!missed) return
+    window.addEventListener('online', retryClients)
+    return () => window.removeEventListener('online', retryClients)
+  }, [missed, retryClients])
+
+  /** 읽어 둔 목록에 저장한 기록을 넣는다 — 아직 읽은 것이 없으면 그대로 둔다(다음에 부를 때 그 기록까지 새로 읽는다) */
+  const keepClient = useCallback((record: ClientOpsRecord) => {
+    const prev = cache.current
+    if (!prev) return
+    const next = prev.then((list) => (list.some((c) => c.id === record.id) ? list.map((c) => (c.id === record.id ? record : c)) : [...list, record]))
+    next.catch(() => undefined)
+    cache.current = next
+  }, [])
+
+  return { missed, readClients, loadClients, retryClients, keepClient }
 }
 
 const ToolClientCtx = createContext<ToolClientValue>(EMPTY)
@@ -88,23 +185,7 @@ function FrameInner({ workspaceId, children, bare }: { workspaceId: string | nul
   // D-628 가운데는 늘 작업 화면 — '어느 업체 일인가요?' 띠도 늘 그 화면 것(대화창은 오른쪽 판에서 따로 회사를 고른다)
   const picker = pickerOn(loc.pathname)
   const [client, setClient] = useState<ClientOpsRecord | null>(null)
-  const cache = useRef<Promise<ClientOpsRecord[]> | null>(null)
-
-  // 작업실이 바뀌면 읽어 둔 목록을 버린다
-  useEffect(() => {
-    cache.current = null
-  }, [workspaceId])
-
-  const loadClients = useCallback(() => {
-    if (!cache.current) {
-      // D-1022 못 읽은 것을 '업체 없음' 으로 기억하지 않는다 — 다음에 부를 때 다시 읽는다
-      cache.current = listClients(workspaceId).catch(() => {
-        cache.current = null
-        return [] as ClientOpsRecord[]
-      })
-    }
-    return cache.current
-  }, [workspaceId])
+  const { missed, readClients, loadClients, retryClients, keepClient } = useClientList(workspaceId)
 
   useEffect(() => {
     if (!clientId) {
@@ -123,11 +204,10 @@ function FrameInner({ workspaceId, children, bare }: { workspaceId: string | nul
 
   const replaceClient = useCallback(
     (record: ClientOpsRecord) => {
-      const prev = cache.current ?? Promise.resolve([] as ClientOpsRecord[])
-      cache.current = prev.then((list) => (list.some((c) => c.id === record.id) ? list.map((c) => (c.id === record.id ? record : c)) : [...list, record]))
+      keepClient(record)
       if (record.id === clientId) setClient(record)
     },
-    [clientId],
+    [clientId, keepClient],
   )
 
   const clientName = client?.companyName ?? ''
@@ -138,8 +218,8 @@ function FrameInner({ workspaceId, children, bare }: { workspaceId: string | nul
   const last = clientId ? lastClientTab() : null
   const backTab = last && last.clientId === clientId && last.tab && last.tab !== 'overview' ? `?tab=${encodeURIComponent(last.tab)}` : ''
   const value = useMemo<ToolClientValue>(
-    () => ({ clientId, clientName, clientRecord: client, workspaceId, loadClients, replaceClient }),
-    [clientId, clientName, client, workspaceId, loadClients, replaceClient],
+    () => ({ clientId, clientName, clientRecord: client, workspaceId, loadClients, readClients, missed, retryClients, replaceClient }),
+    [clientId, clientName, client, workspaceId, loadClients, readClients, missed, retryClients, replaceClient],
   )
 
   // 업체를 물고 온 때만 띠를 얹는다. D-354 업체 숫자로 채우는 모듈은 업체 없이 열면 '어느 업체 일인가요? [업체 고르기]' 한 줄.
@@ -172,6 +252,8 @@ function FrameInner({ workspaceId, children, bare }: { workspaceId: string | nul
               <ArrowLeft aria-hidden="true" className="size-4" /> 업체로<span className="max-sm:sr-only"> 돌아가기</span>
             </Link>
           </div>
+          {/* D-1069 이 업체 기록을 못 읽었으면 — 업체 숫자 대신 예시 값이 보이고 있다는 것을 먼저 알린다 */}
+          {missed && !client && <ClientsMissed />}
           {children}
         </div>
       ) : picker ? (
@@ -191,24 +273,10 @@ function FrameInner({ workspaceId, children, bare }: { workspaceId: string | nul
  * 주소(?client=)가 아니라 넘겨준 업체 기록으로 틀을 세운다. 띠는 얹지 않는다(바깥 화면이 이미 업체를 보여 준다).
  */
 export function ToolClientScope({ workspaceId, client, children }: { workspaceId: string | null; client: ClientOpsRecord | null; children: ReactNode }) {
-  const cache = useRef<Promise<ClientOpsRecord[]> | null>(null)
-  useEffect(() => {
-    cache.current = null
-  }, [workspaceId])
-  const loadClients = useCallback(() => {
-    cache.current ??= listClients(workspaceId).catch(() => {
-      cache.current = null
-      return [] as ClientOpsRecord[]
-    })
-    return cache.current
-  }, [workspaceId])
-  const replaceClient = useCallback((record: ClientOpsRecord) => {
-    const prev = cache.current ?? Promise.resolve([] as ClientOpsRecord[])
-    cache.current = prev.then((list) => (list.some((c) => c.id === record.id) ? list.map((c) => (c.id === record.id ? record : c)) : [...list, record]))
-  }, [])
+  const { missed, readClients, loadClients, retryClients, keepClient } = useClientList(workspaceId)
   const value = useMemo<ToolClientValue>(
-    () => ({ clientId: client?.id ?? null, clientName: client?.companyName ?? '', clientRecord: client, workspaceId, loadClients, replaceClient }),
-    [client, workspaceId, loadClients, replaceClient],
+    () => ({ clientId: client?.id ?? null, clientName: client?.companyName ?? '', clientRecord: client, workspaceId, loadClients, readClients, missed, retryClients, replaceClient: keepClient }),
+    [client, workspaceId, loadClients, readClients, missed, retryClients, keepClient],
   )
   return <ToolClientCtx.Provider value={value}>{children}</ToolClientCtx.Provider>
 }

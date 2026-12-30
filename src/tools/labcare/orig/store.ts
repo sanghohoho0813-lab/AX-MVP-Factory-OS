@@ -216,10 +216,11 @@ export async function hydrateLabStore(input: HydrateInput): Promise<void> {
         const cur = storeRead<unknown[]>(k, [])
         if (Array.isArray(v) && Array.isArray(cur) && cur.length === 0) storeWrite(k, v)
       }
+      // 옮긴 뒤에만 '옮겼다' — 못 읽은 때 적으면 다음에 다시 옮기지 않아 예전 기록이 영영 안 보인다
+      storeWrite('pmsaas:migrated:d91', true)
     } catch {
-      /* 옮기지 못해도 화면은 선다 */
+      /* 옮기지 못해도 화면은 선다 — 다음에 열 때 다시 옮긴다 */
     }
-    storeWrite('pmsaas:migrated:d91', true)
   }
 }
 

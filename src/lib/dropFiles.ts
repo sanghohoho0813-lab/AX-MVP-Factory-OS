@@ -130,3 +130,32 @@ export function dropSameFiles<T extends { name: string; size: number }>(files: r
   }
   return { kept, dropped }
 }
+
+/** 서류함 한 칸에 든 파일 */
+export interface ShelfFile {
+  key: string
+  label: string
+  fileName: string
+  fileSize: number
+}
+
+/**
+ * D-1069 이미 서류함에 있는 파일 — 이름과 크기가 같으면 같은 파일이다.
+ * 폴더를 통째로 다시 올리면 예전에는 같은 파일이 모두 '(2)' 칸으로 한 벌 더 들어갔다. 빼 두고 어느 칸에 있는지 알린다([그래도 올리기] 는 사람이).
+ */
+export function splitKnownFiles<T extends { name: string; size: number }>(files: readonly T[], shelf: readonly ShelfFile[]): { fresh: T[]; known: { file: T; at: ShelfFile }[] } {
+  const byKey = new Map<string, ShelfFile>()
+  for (const s of shelf) {
+    if (!s.fileName || !(s.fileSize > 0)) continue
+    const k = sameFileKey({ name: s.fileName, size: s.fileSize })
+    if (!byKey.has(k)) byKey.set(k, s)
+  }
+  const fresh: T[] = []
+  const known: { file: T; at: ShelfFile }[] = []
+  for (const f of files) {
+    const at = byKey.get(sameFileKey(f))
+    if (at) known.push({ file: f, at })
+    else fresh.push(f)
+  }
+  return { fresh, known }
+}

@@ -51,6 +51,8 @@ import { useGoOut } from '../components/ops/useGoOut'
 import { goKindOf } from '../services/goOut'
 import { apptDue, minutesNow } from '../services/apptDue'
 import { useIsPhone } from '../lib/useIsPhone'
+import { LoadFailed } from '../components/ui/LoadFailed'
+import { useMissedRead } from '../lib/useMissedRead'
 
 // D-646 머리 [AI 도우미] 단추는 달력을 그린 뒤에 받는다
 const AiAssist = lazy(() => import('../components/ai/AiAssist').then((m) => ({ default: m.AiAssist })))
@@ -86,6 +88,8 @@ function CalendarContent({ workspaceId, userId }: { workspaceId: string | null; 
   const [journal, setJournal] = useState<JournalEntry[]>([])
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
+  /** D-1069 처음 읽기에 실패했으면 '남은 일정 0건' 인 빈 달력 대신 [다시 불러오기] */
+  const { missed, done: readDone, fail: readFail } = useMissedRead(workspaceId)
   const [ym, setYm] = useState<[number, number]>(() => {
     const [y, m] = today.split('-')
     return [Number(y), Number(m)]
@@ -113,14 +117,16 @@ function CalendarContent({ workspaceId, userId }: { workspaceId: string | null; 
       setRecords(c)
       setJournal(j)
       setLoadError('')
+      readDone()
       setDaysOff(await listDaysOff(workspaceId).catch(() => [] as DayOff[]))
     } catch (cause) {
       // D-120: 못 읽으면 빈 달력 대신 알린다
+      if (readFail()) return
       setLoadError(cause instanceof Error ? cause.message : '일정을 불러오지 못했습니다.')
     } finally {
       setLoading(false)
     }
-  }, [workspaceId])
+  }, [workspaceId, readDone, readFail])
 
   useEffect(() => {
     void load()
@@ -495,6 +501,14 @@ function CalendarContent({ workspaceId, userId }: { workspaceId: string | null; 
   // U5(D-542) AI 도우미는 머리 오른쪽 단추 하나 — 화면 꾸미기에서 'AI 도우미' 를 숨기면 단추도 숨는다(꾸미기 열쇠 calendar:assist 그대로)
   const calLayout = usePageLayout('calendar')
   const assistShown = visibilityOf(calLayout, 'assist') === 'show'
+
+  if (missed)
+    return (
+      <div className="flex flex-col gap-5">
+        <PageHeader title="일정" descriptionAsHint description="모든 업체의 마감·신청·수금·서류 만료를 한 달력에서 봅니다." nav={<ScheduleTabs />} />
+        <LoadFailed busy={loading} onRetry={() => void load()} />
+      </div>
+    )
 
   return (
     // D-692 휴대폰은 맨 아래 내용이 떠 있는 [+ 적기] 에 가리지 않게 아래 여백

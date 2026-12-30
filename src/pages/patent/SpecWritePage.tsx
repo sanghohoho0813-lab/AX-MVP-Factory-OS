@@ -26,6 +26,7 @@ import { liveRows, trashRows, trashedAtOf, withTrash, withoutTrash } from '../..
 import { useToast } from '../../components/ui/toastContext'
 import { ClientPickerOptions } from '../../components/ops/ClientPickerOptions'
 import { downloadText } from '../../components/consulting/studioParts'
+import { ClientsMissed } from '../../tools/shared/ClientsMissed'
 import { useToolClient } from '../../tools/shared/toolClientContext'
 import { SpecAiBoard } from './SpecAiBoard'
 import { ModelPicker } from '../../components/ai/ModelPicker'
@@ -78,6 +79,8 @@ function useClients(): ClientOpsRecord[] | null {
 }
 
 function ClientSelect({ value, onChange, clients, label, testId }: { value: string; onChange: (id: string) => void; clients: ClientOpsRecord[] | null; label: string; testId: string }) {
+  const { missed } = useToolClient()
+  if (missed && !clients?.length) return <ClientsMissed />
   return (
     <label className="flex flex-col gap-1">
       <span className="t-sub font-semibold text-slate-700">{label}</span>

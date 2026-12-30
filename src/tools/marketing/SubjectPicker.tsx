@@ -10,6 +10,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { ArrowRight, BriefcaseBusiness, Building, ChevronDown, History, Plus, Search, Sparkles } from 'lucide-react'
+import { ClientsMissed } from '../shared/ClientsMissed'
 import { useToolClient } from '../shared/toolClientContext'
 import { matchesClientSearch } from '../../services/clientOpsSearch'
 import { isContractClient } from '../../services/salesPipeline'
@@ -77,7 +78,7 @@ export function SubjectPicker({
   const t = TONE[tone]
   // D-638 '미래AI랩으로 만들기' 자리는 대표 계정만(팀장 · 구독 고객 화면에는 대표 회사 이름을 띄우지 않는다)
   const ownSlot = !isMarketingCustomer()
-  const { loadClients, workspaceId } = useToolClient()
+  const { loadClients, workspaceId, missed } = useToolClient()
   const trialsStore = useTrials(workspaceId)
   const navigate = useNavigate()
   const { showToast } = useToast()
@@ -273,6 +274,8 @@ export function SubjectPicker({
 
       {loading ? (
         <p className="t-sub text-slate-400">목록을 읽는 중…</p>
+      ) : missed && list.length === 0 && filter !== 'trial' ? (
+        <ClientsMissed />
       ) : list.length === 0 ? (
         <p className="t-sub break-keep text-slate-500" data-testid={`${testPrefix}-empty`}>
           {filter === 'trial' ? (

@@ -23,6 +23,7 @@ import { strategyTopicKey } from '../../services/salesStrategyTopics'
 import { rampAt } from '../../components/sales/salesColor'
 import { todayLocalDate } from '../../lib/appClock'
 import type { ClientOpsRecord } from '../../types/clientOps'
+import { ClientsMissedLine } from '../../tools/shared/ClientsMissed'
 
 type SourceKey = 'strategy' | 'cretop' | 'tax'
 
@@ -159,13 +160,17 @@ function LibraryContent({ workspaceId }: { workspaceId: string | null }) {
   const [q, setQ] = useState('')
   const [showAll, setShowAll] = useState(false)
   const [records, setRecords] = useState<ClientOpsRecord[]>([])
+  /** D-1069 읽기 전 · 못 읽은 때 '연락할 곳이 없는 주제' 라고 하지 않는다 */
+  const [read, setRead] = useState<'wait' | 'ok' | 'failed'>('wait')
+  const [round, setRound] = useState(0)
   useEffect(() => {
     let alive = true
+    setRead('wait')
     void listClients(workspaceId)
-      .then((l) => { if (alive) setRecords(l) })
-      .catch(() => undefined)
+      .then((l) => { if (alive) { setRecords(l); setRead('ok') } })
+      .catch(() => { if (alive) setRead('failed') })
     return () => { alive = false }
-  }, [workspaceId])
+  }, [workspaceId, round])
 
   const list = entries.filter((e) => q.trim() === '' || e.search.includes(q.trim()))
   const topics = useMemo(() => PROPOSAL_TOPICS.map((t) => ({ t, list: customersForTopic(records, t) })), [records])
@@ -200,7 +205,9 @@ function LibraryContent({ workspaceId }: { workspaceId: string | null }) {
             </li>
           ))}
         </ul>
-        {topics.some(({ list: cs }) => cs.length === 0) && (
+        {read === 'failed' && <ClientsMissedLine onRetry={() => setRound((n) => n + 1)} />}
+        {read === 'wait' && records.length === 0 && <p className="t-sub text-slate-500">불러오는 중…</p>}
+        {read === 'ok' && topics.some(({ list: cs }) => cs.length === 0) && (
           <p className="t-sub break-keep text-slate-500" data-testid="topic-empty">
             지금 연락할 곳이 없는 주제 · {topics.filter(({ list: cs }) => cs.length === 0).map(({ t }) => t.name).join(' · ')}
           </p>

@@ -15,6 +15,7 @@ import { Link } from 'react-router-dom'
 import { EyeOff, ShieldCheck, UserRoundSearch } from 'lucide-react'
 import { AuthContext } from '../../auth/authContext'
 import { Button } from '../../components/ui/Button'
+import { ClientsMissedLine } from '../../tools/shared/ClientsMissed'
 import { BottomSheet } from '../../components/ui/primitives'
 import { useToast } from '../../components/ui/toastContext'
 import { allServiceMetas, isServiceStarted, normalizeServiceStatus } from '../../content/clientOpsCatalog'
@@ -113,6 +114,9 @@ export function useClientCase({
   const ws = auth?.currentWorkspaceId ?? null
   const { showToast } = useToast()
   const [clients, setClients] = useState<ClientOpsRecord[] | null>(null)
+  /** D-1069 고객 목록을 못 읽었으면 고객 이름을 짚지 못한다 — '없다' 고 하지 않고 알린다 */
+  const [missed, setMissed] = useState(false)
+  const [round, setRound] = useState(0)
   const [sheet, setSheet] = useState<{ id: string | null } | null>(null)
   const [skip, setSkip] = useState<ReadonlySet<string>>(() => new Set())
   const [asking, setAsking] = useState('')
@@ -122,12 +126,16 @@ export function useClientCase({
   useEffect(() => {
     let alive = true
     listClients(ws)
-      .then((list) => alive && setClients(list))
-      .catch(() => alive && setClients([]))
+      .then((list) => {
+        if (!alive) return
+        setClients(list)
+        setMissed(false)
+      })
+      .catch(() => alive && setMissed(true))
     return () => {
       alive = false
     }
-  }, [ws])
+  }, [ws, round])
 
   // 주소로 들어온 업체 — 한 번만
   const opened = useRef(false)
@@ -180,7 +188,21 @@ export function useClientCase({
     [busy, clients, showToast, today, ws],
   )
 
+  const retry = useCallback(() => setRound((n) => n + 1), [])
+  useEffect(() => {
+    if (!missed) return
+    window.addEventListener('online', retry)
+    return () => window.removeEventListener('online', retry)
+  }, [missed, retry])
+
   const guard = (at: 'start' | 'edit' | 'output'): ReactNode => {
+    // D-1069 고객 목록을 못 읽으면 글에 든 고객 이름을 알아보지 못한다 — 아무 말 없이 지나가지 않는다
+    if (missed && clients === null && text.trim())
+      return (
+        <ClientsMissedLine onRetry={retry}>
+          <b className="font-semibold text-slate-900">고객 이름이 들어 있는지 확인하지 못했어요.</b> 고객 목록을 지금은 읽지 못했어요.
+        </ClientsMissedLine>
+      )
     if (!groups.length) return null
     return (
       <div className="flex flex-col gap-2 rounded-(--radius-control) border border-slate-200 bg-white px-3 py-2.5" data-testid={`${testPrefix}-case-guard`} data-at={at} data-count={groups.length} data-pending={pending}>
@@ -264,6 +286,8 @@ export function useClientCase({
     sheet: sheet ? (
       <CaseSheet
         clients={clients}
+        missed={missed}
+        onRetry={retry}
         today={today}
         initialId={sheet.id}
         testPrefix={testPrefix}
@@ -280,6 +304,8 @@ export function useClientCase({
 
 function CaseSheet({
   clients,
+  missed,
+  onRetry,
   today,
   initialId,
   testPrefix,
@@ -287,6 +313,8 @@ function CaseSheet({
   onInsert,
 }: {
   clients: ClientOpsRecord[] | null
+  missed: boolean
+  onRetry: () => void
   today: string
   initialId: string | null
   testPrefix: string
@@ -313,9 +341,13 @@ function CaseSheet({
   if (clients === null) {
     return (
       <BottomSheet title="내 고객 사례 넣기" onClose={onClose}>
-        <p className="t-body text-slate-600" data-testid={`${testPrefix}-case-loading`}>
-          고객 목록을 불러오는 중…
-        </p>
+        {missed ? (
+          <ClientsMissedLine onRetry={onRetry} />
+        ) : (
+          <p className="t-body text-slate-600" data-testid={`${testPrefix}-case-loading`}>
+            고객 목록을 불러오는 중…
+          </p>
+        )}
       </BottomSheet>
     )
   }

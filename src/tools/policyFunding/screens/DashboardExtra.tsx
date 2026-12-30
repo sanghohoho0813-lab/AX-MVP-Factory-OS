@@ -16,7 +16,7 @@ import type { ClientOpsRecord } from '../../../types/clientOps'
 import { daysSinceContact, isOpenStage, summarizeConsults, type ConsultData } from '../lib/consultRecord'
 
 export function PolicyDashboardExtra() {
-  const { loadClients } = useToolClient()
+  const { loadClients, missed } = useToolClient()
   const consults = useModuleBucket<ConsultData>('policy-funding', 'consults')
   const [clients, setClients] = useState<ClientOpsRecord[] | null>(null)
 
@@ -34,10 +34,10 @@ export function PolicyDashboardExtra() {
   // D-165: 지운 · 보관한 업체의 상담 줄은 세지 않는다(업체 목록을 읽기 전에는 다 센다)
   const liveRows = useMemo(() => {
     const rows = consults.rows ?? []
-    if (!clients) return rows
+    if (!clients || missed) return rows
     const live = new Set(clients.map((c) => c.id))
     return rows.filter((r) => live.has(r.clientId))
-  }, [consults.rows, clients])
+  }, [consults.rows, clients, missed])
   const sum = useMemo(
     () => summarizeConsults(liveRows.map((r) => ({ stage: r.data.stage, lastContactedAt: r.data.lastContactedAt })), today),
     [liveRows, today],

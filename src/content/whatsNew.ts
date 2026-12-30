@@ -27,6 +27,14 @@ export const WHATS_NEW_MAX = 10
 
 export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
   {
+    id: 'one-letter',
+    date: '2026-12-30',
+    title: '한 고객에게 보낼 안내가 여럿이면 한 통으로 묶어요',
+    how: "오늘 화면 › [보낼 안내] 에서 같은 업체에 갈 글이 둘이 넘으면 '한 통으로 묶기' 가 떠요. 약속 확인 · 서류 부탁 · 입금 안내가 글 하나가 되고, 빼고 싶은 것은 이름을 눌러 빼면 돼요. [보냈어요] 도 한 번이면 끝나요.",
+    path: '/?notices=1',
+    cta: '보낼 안내 열기',
+  },
+  {
     id: 'client-review',
     date: '2026-12-30',
     title: '고객 후기를 받아 다음 제안서에 넣을 수 있어요',
@@ -90,14 +98,6 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
     how: '영업 관리 › [새 잠재고객] › [명함이 있으면 찍어서 등록] 에서 명함을 찍거나 사진을 고르세요. 여러 장도 한 번에 돼요. 읽은 글자를 사진과 맞춰 보고 등록하면 첫 인사 문구까지 이어져요.',
     path: '/sales/board?card=1',
     cta: '명함으로 등록하기',
-  },
-  {
-    id: 'kakao-talk',
-    date: '2026-12-30',
-    title: '고객과 나눈 카톡을 붙여 넣으면 약속 · 서류 · 할 일로 정리돼요',
-    how: 'PC 카톡에서 대화를 끌어 복사해 오늘 화면 대화창에 그대로 붙여 넣으세요. 휴대폰은 카톡 [대화 내용 내보내기] 로 만든 파일을 고르면 돼요. 읽은 것을 보고 필요 없는 것은 끄고 [기록에 남기기] 를 누르세요.',
-    path: '/?kakao=1',
-    cta: '카톡 대화 붙여넣기',
   },
   {
     id: 'offer-sheet',

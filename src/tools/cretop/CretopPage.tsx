@@ -32,7 +32,7 @@ import { ConfirmModal } from '../../components/ui/ConfirmModal'
  * D-121: 분석기 본체 · 업체 연결은 작업대로 옮겼다(미팅 준비 1차도 같은 작업대를 쓴다). 영업 연결은 여기(바깥)에만 둔다.
  */
 function CretopScreen() {
-  const { clientRecord, clientName, loadClients, workspaceId } = useToolClient()
+  const { clientId, clientRecord, clientName, readClients, workspaceId } = useToolClient()
   const navigate = useNavigate()
   const { showToast } = useToast()
   const [salesBusy, setSalesBusy] = useState(false)
@@ -45,15 +45,24 @@ function CretopScreen() {
    */
   const toSales = async (ui: CretopMiniUi, selected: string[], ignoreOpened = false) => {
     const company = cretopCompany(ui)
+    // D-1069 같은 업체가 있는지 먼저 확실히 읽는다 — 못 읽은 것을 '없음' 으로 보고 같은 업체를 또 만들지 않는다
+    setSalesBusy(true)
+    const list = await readClients().catch(() => null)
+    setSalesBusy(false)
+    if (!list) {
+      showToast('업체 목록을 지금은 읽지 못해 멈췄어요 — 같은 업체가 두 벌 생기지 않게요. 잠시 뒤 다시 눌러 주세요.')
+      return
+    }
+    const openedClient = clientRecord ?? (clientId ? (list.find((c) => c.id === clientId) ?? null) : null)
     // D-136: 연 업체와 보고서 회사가 다르면 그 업체의 사업자번호 · 대표 · 주소를 보고서 값으로 채우지 않는다
-    if (clientRecord && !ignoreOpened && subjectMismatch({ name: company.name, bizNo: company.bizNo }, clientRecord)) {
+    if (openedClient && !ignoreOpened && subjectMismatch({ name: company.name, bizNo: company.bizNo }, openedClient)) {
       setMismatch({ ui, selected, reportName: `${company.name || '회사 이름 없음'}${company.bizNo ? ` (${company.bizNo})` : ''}` })
       return
     }
     setSalesBusy(true)
     try {
-      const opened = ignoreOpened ? null : clientRecord
-      const existing = opened ?? findClientForCretop(await loadClients(), company)
+      const opened = ignoreOpened ? null : openedClient
+      const existing = opened ?? findClientForCretop(list, company)
       const res = await registerFromCretop({ workspaceId, ui, existing, selected })
       showToast(`${res.created ? '잠재고객으로 등록했습니다' : `${res.record.companyName}에 붙였습니다`} — 기본 정보 ${res.filled.length}칸.`)
       for (const w of res.warnings) showToast(w)

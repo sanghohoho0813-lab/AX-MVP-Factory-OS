@@ -19,6 +19,7 @@ import { sameValue } from '../../../services/clientMerge'
 import { canUploadFiles, documentFileUrl, uploadModuleFile } from '../../../services/clientOpsService'
 import { useToast } from '../../../components/ui/toastContext'
 import type { ClientOpsRecord } from '../../../types/clientOps'
+import { LoadFailed } from '../../../components/ui/LoadFailed'
 import { useToolClient } from '../../shared/toolClientContext'
 import SubsidyApp, { COMPANY_DEFAULT_DOCS, DEFAULT_PROGRAMS, PROGRAM_ENABLED_DEFAULTS } from './SubsidyApp.jsx'
 import {
@@ -119,7 +120,7 @@ export function EmploymentOrig({
   /** 업체 상세에서 연 도구(?client=) — 등록된 업체면 그 업체 화면으로, 아니면 추가 창에 골라 둔다 (D-94) */
   focusClient?: string | null
 }) {
-  const { loadClients, workspaceId, clientRecord } = useToolClient()
+  const { readClients, retryClients, workspaceId, clientRecord } = useToolClient()
   // D-199 상황 예시(?preset=) — 채용 진단을 그 상황 · 이 업체 직원 수 · 권역으로 채워 바로 진단한다(처음 연 한 번만)
   const [params] = useSearchParams()
   const [presetOf, setPresetOf] = useState(() => {
@@ -140,13 +141,16 @@ export function EmploymentOrig({
   const { showToast } = useToast()
   const navigate = useNavigate()
   const [data, setData] = useState<Loaded | null>(null)
+  /** D-1069 못 읽었으면 '읽는 중' 에서 멈추지 않고 [다시 불러오기] */
+  const [missed, setMissed] = useState(false)
   const ref = useRef<Loaded | null>(null)
   /** 엑셀로 들여온 업체의 임시 id → 고객 운영 업체 id */
   const remap = useRef(new Map<string, string>())
 
   useEffect(() => {
     let alive = true
-    void loadClients()
+    setMissed(false)
+    void readClients()
       .then((list) => loadAll(workspaceId, list))
       .then((d) => {
         if (!alive) return
@@ -154,12 +158,12 @@ export function EmploymentOrig({
         setData(d)
       })
       .catch(() => {
-        if (alive) showToast('고용지원금 기록을 읽지 못했습니다. 새로고침해 주세요.')
+        if (alive) setMissed(true)
       })
     return () => {
       alive = false
     }
-  }, [loadClients, workspaceId, showToast])
+  }, [readClients, workspaceId])
 
   const commit = useCallback((next: Loaded) => {
     ref.current = next
@@ -474,6 +478,7 @@ export function EmploymentOrig({
     [fail],
   )
 
+  if (!data && missed) return <LoadFailed onRetry={retryClients} />
   if (!data) return <p className="t-sub text-slate-400">고용지원금 기록을 읽는 중…</p>
 
   const registered = new Set(data.companies.map((c) => String(c.id)))

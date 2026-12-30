@@ -15,6 +15,8 @@ import {
 import { nowIso, todayLocalDate } from '../../lib/appClock'
 import { ENTRY_SAVED } from '../../services/journalKind'
 import { applyTalk } from '../../services/homeAsk/talkApply'
+import { LoadFailed } from '../ui/LoadFailed'
+import { useMissedRead } from '../../lib/useMissedRead'
 
 /**
  * 업체 상세 > 업무 일기 탭 — 이 고객과 관련된 기록만. 고객에게는 보이지 않는다.
@@ -42,18 +44,22 @@ export function ClientJournalTab({
   const today = todayLocalDate()
   const [entries, setEntries] = useState<JournalEntry[]>([])
   const [loading, setLoading] = useState(true)
+  /** D-1069 못 읽었으면 '기록이 없습니다' 대신 [다시 불러오기] */
+  const { missed, done: readDone, fail: readFail } = useMissedRead(workspaceId)
   const [pendingDelete, setPendingDelete] = useState<JournalEntry | null>(null)
 
   const load = useCallback(async () => {
     try {
       setLoading(true)
       setEntries(await listJournal(workspaceId))
+      readDone()
     } catch (cause) {
+      if (readFail()) return
       showToast(cause instanceof Error ? cause.message : '불러오지 못했습니다.')
     } finally {
       setLoading(false)
     }
-  }, [workspaceId, showToast])
+  }, [workspaceId, showToast, readDone, readFail])
 
   useEffect(() => {
     void load()
@@ -97,7 +103,9 @@ export function ClientJournalTab({
           카톡 대화 붙여넣기
         </button>
       )}
-      {loading ? (
+      {missed ? (
+        <LoadFailed busy={loading} onRetry={() => void load()} />
+      ) : loading ? (
         <p className="py-6 text-center text-[0.9375rem] text-slate-500">불러오는 중…</p>
       ) : (
         <JournalList

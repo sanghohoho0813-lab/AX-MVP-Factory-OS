@@ -1224,7 +1224,12 @@ function OperationsHubContent({ workspaceId, myWorkspaces = [] }: { workspaceId:
                 {/* D-627 [업무 항목 추가] 는 머리 [더보기] 안으로(글자 수 한도) */}
               </div>
 
-              {typed.length === 0 && !pilot && ctype === 'consultant' ? (
+              {typed.length === 0 && loading ? (
+                // D-1069 아직 읽는 중이면 '등록된 업체가 없습니다 · 첫 업체 등록' 을 먼저 보이지 않는다(느린 인터넷에서 다시 등록하지 않게)
+                <p className="t-body py-12 text-center text-slate-500" data-testid="clients-loading">
+                  불러오는 중…
+                </p>
+              ) : typed.length === 0 && !pilot && ctype === 'consultant' ? (
                 // D-181: 컨설턴트 고객이 아직 없을 때 — 새로 넣거나, 이미 넣은 업체를 옮기는 길을 알려 준다
                 <div data-testid="clients-empty-consultant" className="rounded-(--radius-panel) border border-slate-200 bg-white px-5 py-12 text-center">
                   <BriefcaseBusiness aria-hidden="true" className="mx-auto size-9 text-brand-400" />

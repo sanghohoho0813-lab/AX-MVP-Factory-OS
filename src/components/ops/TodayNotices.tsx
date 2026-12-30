@@ -8,13 +8,14 @@
 import { Suspense, lazy, useContext, useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
-import { Check, Copy, Send } from 'lucide-react'
+import { Check, Copy, Layers, Send } from 'lucide-react'
 import type { ClientOpsRecord } from '../../types/clientOps'
 import type { JournalEntry } from '../../types/bridge'
 import { errorText } from '../../lib/errorText'
 import { NOTICE_KIND_WORD, accountText, outboundNotices, type OutboundNotice } from '../../services/outbound'
 import { useBrandProfile } from '../../services/brandProfile'
-import { markNoticeSent, skipAgain } from '../../services/noticeSend'
+import { markEachSent, markNoticeSent, skipAgain } from '../../services/noticeSend'
+import { bundleGroups, bundleNotice, inLetterOrder, pieceName } from '../../services/outboundBundle'
 import { copyText } from '../../lib/copyText'
 import { useToast } from '../ui/toastContext'
 import { Button } from '../ui/Button'
@@ -168,7 +169,42 @@ function NoticeSheet({
   /** 문구를 가져간 줄(복사 · 문자로 열기) — [보냈어요] 가 다음 할 일 */
   const [took, setTook] = useState<string | null>(null)
   const [gather, setGather] = useState<{ a: ClientOpsRecord; others: ClientOpsRecord[] } | null>(null)
-  const shown = all ? items : items.slice(0, SHOW)
+  /** D-1070 한 통으로 묶은 업체 → 뺀 안내의 열쇠(그 안내는 따로 보낸다) */
+  const [joined, setJoined] = useState<Readonly<Record<string, readonly string[]>>>({})
+  const groups = useMemo(() => bundleGroups(items), [items])
+  /** 화면에 그릴 줄 — 묶은 업체는 첫 줄 자리에 한 통, 나머지는 숨긴다(뺀 것만 따로) */
+  const rows = useMemo(() => {
+    const out: { n: OutboundNotice; group?: readonly OutboundNotice[]; parts?: readonly OutboundNotice[] }[] = []
+    const seen = new Set<string>()
+    for (const n of items) {
+      const group = groups.get(n.clientId)
+      if (!group || !group.includes(n)) {
+        out.push({ n })
+        continue
+      }
+      const off = joined[n.clientId]
+      const top = !seen.has(n.clientId)
+      seen.add(n.clientId)
+      if (!off) {
+        out.push(top ? { n, group } : { n })
+        continue
+      }
+      const parts = group.filter((x) => !off.includes(x.key))
+      const one = parts.length >= 2 ? bundleNotice(parts) : null
+      if (!one) out.push(top ? { n, group } : { n })
+      else if (parts[0] === n) out.push({ n: one, group, parts })
+      else if (off.includes(n.key)) out.push({ n })
+    }
+    return out
+  }, [items, groups, joined])
+  const shown = all ? rows : rows.slice(0, SHOW)
+  const join = (id: string, off: readonly string[] | null) =>
+    setJoined((prev) => {
+      const next = { ...prev }
+      if (off) next[id] = off
+      else delete next[id]
+      return next
+    })
   // D-1028 돈 이야기를 하는 글인데 받을 계좌를 아직 안 적어 뒀으면 한 줄(읽은 뒤에만 · 팀장 화면을 볼 때는 없음)
   const mine = useBrandProfile()
   const askBank = !viewing && mine.loaded && mine.workspaceId === workspaceId && !accountText(mine.profile.bank) && items.some((n) => n.kind === 'fee' || n.kind === 'start')
@@ -186,26 +222,37 @@ function NoticeSheet({
     showToast(ok ? '문구를 복사했어요 — 카톡 · 문자에 붙여 보내고 [보냈어요] 를 눌러 주세요' : '복사하지 못했어요 — [문구 보기] 에서 길게 눌러 복사해 주세요')
   }
 
-  const sent = async (n: OutboundNotice) => {
+  const undoLabel = (undo: () => Promise<readonly ClientOpsRecord[]>) => ({
+    label: '되돌리기',
+    onClick: () => {
+      void (async () => {
+        try {
+          for (const r of await undo()) onSaved(r)
+          showToast('되돌렸어요 — 보낼 안내에 다시 보여요')
+        } catch {
+          showToast('되돌리지 못했어요 — 다시 눌러 주세요')
+        }
+      })()
+    },
+  })
+
+  const sent = async (n: OutboundNotice, parts?: readonly OutboundNotice[]) => {
     if (busy) return
     setBusy(n.key)
     try {
+      // D-1070 한 통으로 보냈으면 묶은 안내 모두에 — 보낸 글 기록은 고객이 받은 한 통 그대로 하나
+      if (parts) {
+        const r = await markEachSent(parts, { workspaceId, logOwner, today, known: clients, logAs: { title: `한 통으로 — ${n.title}`, text: n.text } })
+        const last = r.saved.at(-1)
+        if (last) onSaved(last)
+        join(n.clientId, null)
+        showToast(`${n.companyName} — 안내 ${parts.length}가지를 보낸 것으로 적었어요`, undoLabel(async () => (await r.undo()).slice(-1)))
+        return
+      }
       // D-797 [보냈어요] 한 번은 말로 한 '○○ 안내 보냈어' 와 같은 함수(기록 · 보낸 글 · 요청 끝내기 · 할 일 완료 · 되돌리기)
       const r = await markNoticeSent(n, { workspaceId, logOwner, today, known: clients })
       onSaved(r.saved)
-      showToast(`${n.companyName} — 보낸 것으로 적었어요${r.closedRequest ? ` · 서류 요청을 끝냈어요${r.todoDone ? '(할 일도 완료)' : ''}` : ''}`, {
-        label: '되돌리기',
-        onClick: () => {
-          void (async () => {
-            try {
-              onSaved(await r.undo())
-              showToast('되돌렸어요 — 보낼 안내에 다시 보여요')
-            } catch {
-              showToast('되돌리지 못했어요 — 다시 눌러 주세요')
-            }
-          })()
-        },
-      })
+      showToast(`${n.companyName} — 보낸 것으로 적었어요${r.closedRequest ? ` · 서류 요청을 끝냈어요${r.todoDone ? '(할 일도 완료)' : ''}` : ''}`, undoLabel(async () => [await r.undo()]))
     } catch (cause) {
       showToast(cause instanceof Error && cause.message ? cause.message : '저장하지 못했어요 — 다시 눌러 주세요')
     } finally {
@@ -250,8 +297,8 @@ function NoticeSheet({
           </Link>
         )}
         <ul className="flex flex-col divide-y divide-slate-200">
-          {shown.map((n) => (
-            <li key={n.key} className="flex flex-col gap-2 py-3 first:pt-0" data-testid="notice-row" data-kind={n.kind} data-client={n.clientId}>
+          {shown.map(({ n, group, parts }) => (
+            <li key={n.key} className="flex flex-col gap-2 py-3 first:pt-0" data-testid="notice-row" data-kind={parts ? 'bundle' : n.kind} data-client={n.clientId}>
               <div className="flex min-w-0 items-center gap-2">
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                   <span className="t-meta font-semibold text-slate-500">{n.kindWord ?? KIND_WORD[n.kind]}</span>
@@ -267,6 +314,37 @@ function NoticeSheet({
                 {/* D-671 글 대신 전화로 — 첫 인사 · 약속 확인은 통화가 빠를 때가 많다(번호가 없으면 안 그림). 통화한 뒤에도 [보냈어요] 로 적는다 */}
                 <CallButton phone={n.phone} name={n.companyName} />
               </div>
+              {/* D-1070 같은 분께 오늘 갈 안내가 여럿이면 한 통으로 — 칸을 눌러 뺄 수 있다 */}
+              {group && !parts && (
+                <button type="button" onClick={() => { join(n.clientId, []); setPeek(`${n.clientId}|bundle`) }} className="tap t-sub flex min-h-10 items-center gap-1.5 self-start font-semibold break-keep text-brand-700 hover:underline" data-testid="notice-join" data-guide="fn-notice-join">
+                  <Layers aria-hidden="true" className="size-4 shrink-0" />
+                  오늘 이 업체에 갈 안내 {group.length}건 — 한 통으로 묶기
+                </button>
+              )}
+              {group && parts && (
+                <div className="flex flex-wrap items-center gap-1.5" data-testid="notice-parts">
+                  {inLetterOrder(group).map((x) => {
+                    const on = parts.includes(x)
+                    const off = joined[n.clientId] ?? []
+                    return (
+                      <button
+                        key={x.key}
+                        type="button"
+                        aria-pressed={on}
+                        title={x.title}
+                        onClick={() => join(n.clientId, on ? [...off, x.key] : off.filter((k) => k !== x.key))}
+                        className={`tap t-sub inline-flex min-h-10 items-center gap-1 rounded-full border px-3 font-semibold ${on ? 'border-brand-300 bg-white text-brand-700' : 'border-slate-200 bg-white text-slate-500'}`}
+                      >
+                        {on && <Check aria-hidden="true" className="size-4" />}
+                        {pieceName(x)}
+                      </button>
+                    )
+                  })}
+                  <button type="button" onClick={() => join(n.clientId, null)} className="tap t-sub min-h-10 px-1 font-semibold text-slate-600 hover:underline" data-testid="notice-split">
+                    따로 보내기
+                  </button>
+                </div>
+              )}
               {/* D-1023 누구 소개로 온 분인지 먼저 — 첫마디가 달라진다 */}
               <FromLine from={n.from} />
               <FromPostLine code={n.postCode} workspaceId={workspaceId} />
@@ -302,7 +380,7 @@ function NoticeSheet({
                 </Button>
                 {/* D-1044 휴대폰 — 문자 앱이 번호 · 글이 채워진 채 열린다 */}
                 <SmsButton phone={n.phone} text={n.text} name={n.companyName} onOpen={() => setTook(n.key)} testId="notice-sms" />
-                <Button variant={took === n.key ? 'primary' : 'secondary'} disabled={busy === n.key} onClick={() => void sent(n)} data-testid="notice-sent">
+                <Button variant={took === n.key ? 'primary' : 'secondary'} disabled={busy === n.key} onClick={() => void sent(n, parts)} data-testid="notice-sent">
                   {busy === n.key ? '적는 중…' : '보냈어요'}
                 </Button>
                 <button type="button" onClick={() => setPeek(peek === n.key ? null : n.key)} className="tap t-sub font-semibold text-brand-700 hover:underline" data-testid="notice-peek">
@@ -317,9 +395,9 @@ function NoticeSheet({
             </li>
           ))}
         </ul>
-        {!all && items.length > SHOW && (
+        {!all && rows.length > SHOW && (
           <button type="button" onClick={() => setAll(true)} className="tap t-sub self-start font-semibold text-brand-700 hover:underline" data-testid="notice-more">
-            {items.length - SHOW}건 더 보기
+            {rows.length - SHOW}건 더 보기
           </button>
         )}
       </div>

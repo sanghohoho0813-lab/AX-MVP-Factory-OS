@@ -11,7 +11,7 @@
  */
 import { chromium } from 'playwright'
 import { spawn, execSync } from 'node:child_process'
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -19,6 +19,7 @@ const REF = 'qaproject'
 const PORT = 4537
 const BASE = `http://localhost:${PORT}`
 const OUT = 'dist-qa-session'
+const CRETOP = readFileSync(new URL('./fixtures/cretop-company.txt', import.meta.url), 'utf8')
 const SHOTS = process.env.SHOTS ?? join(tmpdir(), 'shots-session-cloud')
 mkdirSync(SHOTS, { recursive: true })
 let pass = 0
@@ -108,7 +109,11 @@ async function open(o) {
       ]))
     }
     if (path.includes('/rest/v1/workspaces')) return route.fulfill(json([{ id: WS, name: '미래AI랩', owner_id: OWNER, created_at: '2026-01-01T00:00:00Z' }]))
-    if (path.includes('/rest/v1/operations_clients') && o.dataDown) return route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: 'upstream connect error' }) })
+    if (path.includes('/rest/v1/operations_clients') && req.method() === 'POST') seen.made = (seen.made ?? 0) + 1
+    if (path.includes('/rest/v1/operations_clients') && o.slow) await new Promise((r) => setTimeout(r, o.slow))
+    if (path.includes('/rest/v1/module_data') && o.rowsDown) return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: 'boom' }) })
+    if (path.includes('/rest/v1/ops_journal_entries') && o.journalDown) return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: 'boom' }) })
+    if (path.includes('/rest/v1/operations_clients') && o.dataDown) return route.fulfill({ status: o.downStatus ?? 503, contentType: 'application/json', body: JSON.stringify({ message: 'upstream connect error' }) })
     if (path.includes('/rest/v1/operations_clients') && req.method() === 'GET' && o.clients) return route.fulfill(json(o.clients))
     if (path.endsWith('/rest/v1/rpc/upload_link_inbox')) return route.fulfill(json(o.uploads ?? []))
     return route.fulfill(json([]))
@@ -172,7 +177,7 @@ try {
   /* ---------- 1b 처음 읽기에 실패한 화면 — '업체가 없습니다 · 0원' 이라고 하지 않는다(D-1068) ---------- */
   {
     const EMPTY = /등록된 업체가 없습니다|첫 업체 등록|아직 영업 중인 업체가 없습니다|지금 확인할 것이 없습니다|새 고객 요청이 없습니다|기록된 업무가 없습니다|남는 돈|업체를 찾을 수 없습니다|삭제된 업체|미팅을 준비할 업체가 없습니다|제안할 업체가 없습니다/
-    const PAGES = [['/', '오늘'], ['/ops/clients', '고객 관리'], ['/sales/board', '영업 관리'], ['/money', '매출 · 비용'], ['/ops/decide', '확인할 것'], ['/ops/inbox', '잠재고객 상담신청'], ['/journal', '업무 일기'], ['/sales/meeting', '미팅 준비'], ['/sales/proposal', '상품 · 제안'], [`/ops/clients/${C1}`, '업체 화면']]
+    const PAGES = [['/ops/calendar', '일정'], ['/', '오늘'], ['/ops/clients', '고객 관리'], ['/sales/board', '영업 관리'], ['/money', '매출 · 비용'], ['/ops/decide', '확인할 것'], ['/ops/inbox', '잠재고객 상담신청'], ['/journal', '업무 일기'], ['/sales/meeting', '미팅 준비'], ['/sales/proposal', '상품 · 제안'], [`/ops/clients/${C1}`, '업체 화면']]
     for (const [path, name] of PAGES) {
       const o = { ws: WS, accessDown: false, dataDown: true, clients: [clientRow()] }
       const { ctx, page, errors } = await open(o)
@@ -206,6 +211,84 @@ try {
     await page.getByTestId('load-failed').waitFor({ state: 'detached', timeout: 25000 }).catch(() => {})
     check('못 읽음 — 인터넷이 돌아오면 누르지 않아도 다시 읽음', (await page.getByTestId('load-failed').count()) === 0 && (await page.locator('main').first().innerText()).includes('한솔테크'))
     await ctx.close()
+  }
+
+  /* ---------- 1b-2 모듈 · 옆 목록 · 읽는 중(D-1069) — 못 읽은 것도, 아직 읽는 중인 것도 '없음' 이 아니다 ---------- */
+  {
+    const NONE = /아직 업체가 없습니다|등록한 업체가 없어요|(?<!상담 중인 )업체가 없어요|등록된 업체가 없습니다|연락할 곳이 없는 주제|이 업체에 대한 기록이 없습니다|0건/
+    const small = async (path, name, opt = {}) => {
+      const o = { ws: WS, accessDown: false, dataDown: true, downStatus: 500, clients: [clientRow()], ...opt }
+      const { ctx, page, errors } = await open(o)
+      await page.goto(BASE + path, { waitUntil: 'networkidle' })
+      await ready(page)
+      const any = page.locator('[data-testid="clients-missed"], [data-testid="load-failed"]')
+      await any.first().waitFor({ timeout: 20000 }).catch(() => {})
+      const t = (await page.locator('main').first().innerText()).replace(/\s+/g, ' ')
+      check(`못 읽음 ${name} — 불러오지 못했다고 말함 · '업체가 없다' 고 하지 않음`, (await any.count()) >= 1 && !NONE.test(t), t.slice(0, 220))
+      if (opt.shot) await page.screenshot({ path: join(SHOTS, `missed-${opt.shot}.png`) })
+      Object.assign(o, { dataDown: false, rowsDown: false, journalDown: false })
+      await page.locator('[data-testid="clients-missed-retry"], [data-testid="load-failed-retry"]').first().click().catch(() => {})
+      await any.first().waitFor({ state: 'detached', timeout: 20000 }).catch(() => {})
+      await page.waitForTimeout(500)
+      check(`못 읽음 ${name} — [다시 불러오기] 한 번으로 모두 읽힘 · 오류 0`, (await any.count()) === 0 && errors.length === 0, [await any.count(), errors])
+      await ctx.close()
+    }
+    const jobs = [
+      () => small('/tools/policy-funding', '정책자금 첫 화면', { shot: 'policy' }),
+      () => small('/tools/employment', '고용지원금 첫 화면'),
+      () => small('/tools/employment/companies', '고용지원금 직원 목록 · 모듈 기록', { dataDown: false, rowsDown: true }),
+      () => small('/tools/policy-funding/customers', '정책자금 상담 명단 · 모듈 기록', { dataDown: false, rowsDown: true, shot: 'rows' }),
+      () => small('/tools/labcare', '연구소 · 모듈 기록', { dataDown: false, rowsDown: true }),
+      () => small('/tools/content', '홍보 글 첫 화면'),
+      () => small('/tools/cert-os', '기업인증 첫 화면'),
+      () => small('/patent-venture/plan', '벤처 사업계획서 고르기'),
+      () => small('/sales/strategy', '영업 전략'),
+      () => small(`/ops/clients/${C1}?tab=journal`, '업체 화면 업무 일기', { dataDown: false, journalDown: true, shot: 'journal-tab' }),
+    ]
+    const lane = async () => {
+      while (jobs.length) await jobs.shift()()
+    }
+    await Promise.all([lane(), lane(), lane()])
+
+    // 크레탑 → 잠재고객 등록 — 업체 목록을 못 읽은 채로 '없는 업체' 라고 보고 한 벌 더 만들지 않는다
+    {
+      const o = { ws: WS, accessDown: false, dataDown: true, downStatus: 500, clients: [clientRow()] }
+      const { ctx, page, seen } = await open(o)
+      await page.goto(BASE + '/tools/cretop/analyze', { waitUntil: 'networkidle' })
+      await ready(page)
+      await page.getByRole('button', { name: '텍스트 붙여넣기' }).click()
+      await page.getByLabel('크레탑 원문').fill(CRETOP)
+      await page.getByTestId('cretop-run').click()
+      await page.getByTestId('cretop-to-sales').waitFor({ timeout: 20000 })
+      await page.getByTestId('cretop-to-sales').click()
+      await page.getByText('업체 목록을 지금은 읽지 못해 멈췄어요').first().waitFor({ timeout: 20000 }).catch(() => {})
+      const said = await page.getByText('업체 목록을 지금은 읽지 못해 멈췄어요').count()
+      check('크레탑 → 잠재고객 — 업체 목록을 못 읽었으면 멈추고 까닭을 말함 · 새 업체 0', said >= 1 && !seen.made, { said, made: seen.made })
+      Object.assign(o, { dataDown: false })
+      await page.getByTestId('cretop-to-sales').click()
+      for (let i = 0; i < 60 && !seen.made; i += 1) await page.waitForTimeout(250)
+      check('크레탑 → 잠재고객 — 다시 읽히면 그때 한 번만 등록', seen.made === 1, seen.made)
+      await ctx.close()
+    }
+
+    // 느린 인터넷 — 읽는 동안 '첫 업체 등록' 을 먼저 보이지 않는다
+    const slow = async (path, name, bad) => {
+      const o = { ws: WS, accessDown: false, slow: 12000, clients: [clientRow()] }
+      const { ctx, page } = await open(o)
+      await page.goto(BASE + path, { waitUntil: 'domcontentloaded' })
+      await ready(page)
+      await page.locator('main h1').first().waitFor({ timeout: 8000 }).catch(() => {})
+      await page.waitForTimeout(700)
+      const t = (await page.locator('main').first().innerText()).replace(/\s+/g, ' ')
+      check(`읽는 중 ${name} — 없다고 먼저 말하지 않음`, t.includes('불러오는 중') && !bad.test(t), t.slice(0, 260))
+      await ctx.close()
+    }
+    await Promise.all([
+      slow('/ops/clients', '고객 관리', /등록된 업체가 없습니다|첫 업체 등록/),
+      slow('/', '오늘', /2주 안에 잡힌 마감 · 약속 없음/),
+      slow('/money', '매출 · 비용', /받을 돈이 아직 없어요|0원/),
+      slow('/sales/strategy', '영업 전략', /연락할 곳이 없는 주제/),
+    ])
   }
 
   /* ---------- 1c 종 — 못 읽은 것을 '없음' 이라고 하지 않는다 · 열 때 새로 센다 ---------- */

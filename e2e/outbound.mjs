@@ -448,6 +448,61 @@ await ctx.close()
   await c9.close()
 }
 
+// ---------------------------------------------------------------- D-1070 한 고객에게 갈 안내가 여럿이면 한 통으로
+{
+  const many = base('c_many', '(주)여러통', {
+    representativeName: '오여럿',
+    nextAction: '2차 미팅 · 오후 3시',
+    nextActionDueDate: '2026-11-25',
+    docRequests: [{ id: 'rm', sentAt: '2026-11-19', sentAtIso: '2026-11-19T01:00:00.000Z', title: '서류 요청', items: [{ label: '정관', where: '' }, { label: '주주명부', where: '' }] }],
+    fees: [fee('f_m', { dueDate: '2026-11-20', label: '잔금', amount: 2_000_000 })],
+  })
+  const solo = base('c_solo', '(주)하나만', { fees: [fee('f_s', { dueDate: '2026-11-24', label: '잔금', amount: 1_000_000 })] })
+  for (const [tag, viewport] of [['PC', { width: 1440, height: 900 }], ['390', { width: 390, height: 844 }]]) {
+    const { ctx: cb, page: pb } = await open(viewport, [many, solo])
+    await pb.getByTestId('today-notices-open').first().click()
+    const sb = pb.getByTestId('notice-sheet')
+    await sb.waitFor()
+    const joinBtn = sb.getByTestId('notice-join')
+    const before = await sb.getByTestId('notice-row').count()
+    check(`N21 ${tag} 안내가 셋인 업체에만 '한 통으로 묶기' 한 줄 — 하나뿐인 업체에는 없음 · 묶기 전에는 네 줄 그대로`, (await joinBtn.count()) === 1 && /안내 3건 — 한 통으로 묶기/.test(await joinBtn.innerText()) && before === 4, { n: await joinBtn.count(), before })
+    await joinBtn.click()
+    await pb.waitForTimeout(400)
+    const row = sb.locator('[data-testid="notice-row"][data-kind="bundle"]')
+    const text = await row.getByTestId('notice-text').innerText()
+    const parts = row.getByTestId('notice-parts').locator('button[aria-pressed]')
+    const box = await parts.first().boundingBox()
+    check(
+      `N22 ${tag} 묶으면 한 줄 · 글이 펼쳐진 채(일정 → 서류 → 입금) · 칩 셋 켜짐 · 높이 40px`,
+      (await sb.getByTestId('notice-row').count()) === 2 && text.indexOf('[일정]') > 0 && text.indexOf('[일정]') < text.indexOf('[서류]') && text.indexOf('[서류]') < text.indexOf('[입금]') &&
+        text.includes('정관') && text.includes('잔금 200만원') && (text.match(/감사합니다/g) ?? []).length === 1 && (await parts.count()) === 3 && (box?.height ?? 0) >= 40,
+      { text, box },
+    )
+    if (SHOTS) await sb.screenshot({ path: join(SHOTS, `outbound-bundle-${tag}.png`) })
+    await parts.filter({ hasText: '입금' }).click()
+    await pb.waitForTimeout(300)
+    const less = await row.getByTestId('notice-text').innerText()
+    check(`N23 ${tag} 입금 칩을 끄면 돈 이야기가 빠지고 그 안내는 따로 한 줄`, !less.includes('잔금') && less.includes('정관') && (await sb.locator('[data-testid="notice-row"][data-kind="fee"][data-client="c_many"]').count()) === 1, less)
+    await row.getByTestId('notice-parts').locator('button[aria-pressed]').filter({ hasText: '입금' }).click()
+    await pb.waitForTimeout(200)
+    const over = await pb.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+    await row.getByTestId('notice-sent').click()
+    await pb.waitForTimeout(900)
+    const saved = (await stored(pb)).find((c) => c.id === 'c_many')
+    check(
+      `N24 ${tag} [보냈어요] 한 번 → 약속 · 서류 · 돈 모두 보낸 기록 · 그 업체 줄 0 · 옆 넘침 0`,
+      saved?.notices?.['meet:2026-11-25'] === '2026-11-24' && saved?.notices?.['fee:f_m'] === '2026-11-24' && saved?.docRequests?.[0]?.resentAt === '2026-11-24' && (await sb.locator('[data-client="c_many"]').count()) === 0 && over <= 0,
+      { notices: saved?.notices, req: saved?.docRequests?.[0], over },
+    )
+    await pb.getByTestId('toast-stack').getByRole('button', { name: '되돌리기' }).first().click()
+    await pb.waitForTimeout(900)
+    const back = (await stored(pb)).find((c) => c.id === 'c_many')
+    check(`N25 ${tag} [되돌리기] 한 번 → 셋 다 되돌아옴 · 활동 기록에도 남지 않음`, !back?.notices?.['meet:2026-11-25'] && !back?.notices?.['fee:f_m'] && !back?.docRequests?.[0]?.resentAt && (await sb.locator('[data-testid="notice-row"][data-client="c_many"]').count()) === 3 && !(back?.activity ?? []).some((a) => /안내 보냄/.test(a.text ?? a.message ?? '')), { notices: back?.notices, req: back?.docRequests?.[0] })
+    if (await sb.getByTestId('notice-split').count()) await sb.getByTestId('notice-split').click()
+    await cb.close()
+  }
+}
+
 check('O12 JS 오류 0', errs.length === 0, errs)
 await browser.close()
 console.log(`\noutbound: ${pass} passed, ${fail} failed`)

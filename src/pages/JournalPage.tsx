@@ -170,7 +170,7 @@ function JournalContent({ workspaceId, userId }: { workspaceId: string | null; u
           <SlidersHorizontal aria-hidden="true" className="mr-1 inline size-4" />
           거르기
         </button>
-        <span className="t-sub ml-auto text-slate-500">{visible.length}건</span>
+        {!missed && !(loading && visible.length === 0) && <span className="t-sub ml-auto text-slate-500">{visible.length}건</span>}
       </div>
 
       {filterOpen && (

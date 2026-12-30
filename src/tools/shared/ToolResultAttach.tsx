@@ -20,6 +20,7 @@ import { listClients, saveClient, withToolResult, withToolResultPublished } from
 import { listLinksForClient, publishUpdate } from '../../services/customerBridgeService'
 import { buildToolPublishInput } from '../../services/toolPublish'
 import { matchesClientSearch } from '../../services/clientOpsSearch'
+import { ClientsMissed } from './ClientsMissed'
 import { useToolClient } from './toolClientContext'
 import { ConfirmModal } from '../../components/ui/ConfirmModal'
 import { subjectMismatch, type ToolSubject } from './toolSubject'
@@ -83,7 +84,7 @@ export interface ToolResultAttachProps {
 }
 
 export function ToolResultAttach(props: ToolResultAttachProps) {
-  const { clientId, clientName, workspaceId, loadClients, replaceClient } = useToolClient()
+  const { clientId, clientName, workspaceId, loadClients, missed, replaceClient } = useToolClient()
   const presetId = props.presetClientId ?? clientId ?? ''
   const { showToast } = useToast()
   // D-236: 팀장(Pilot)은 고객 플랫폼이 없다(업체 상세 '고객 플랫폼' 탭도 숨김) — 발행 단추 · 칸을 보이지 않는다
@@ -350,6 +351,8 @@ export function ToolResultAttach(props: ToolResultAttachProps) {
             </label>
             {loading ? (
               <p className="t-sub text-slate-500">업체를 불러오는 중…</p>
+            ) : missed && clients.length === 0 ? (
+              <ClientsMissed />
             ) : filtered.length === 0 ? (
               <p className="t-sub text-slate-500">{clients.length === 0 ? '아직 업체가 없습니다. 고객 관리에서 먼저 만들어 주세요.' : '맞는 업체가 없습니다.'}</p>
             ) : (

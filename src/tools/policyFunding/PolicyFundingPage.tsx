@@ -18,7 +18,9 @@ import { useToast } from '../../components/ui/toastContext'
 import { ModuleDashboard } from '../shared/ModuleDashboard'
 import { useModuleSection } from '../shared/ModuleRoute'
 import { ToolResultAttach } from '../shared/ToolResultAttach'
+import { LoadFailed } from '../../components/ui/LoadFailed'
 import { useToolClient } from '../shared/toolClientContext'
+import { useModuleReady } from '../shared/useModuleReady'
 import { nowIso, todayLocalDate } from '../../lib/appClock'
 import { PolicyDashboardExtra } from './screens/DashboardExtra'
 import { usePrefillFromClient } from '../shared/usePrefill'
@@ -61,21 +63,11 @@ function buildSummary(input: DiagnosisInput, r: DiagnosisResult): string {
 
 /** 원본 화면이 읽는 상담 명단을 한 번 채운다 (고객 운영 업체 + 모듈 기록) */
 function OrigPolicy({ children }: { children: ReactNode }) {
-  const { loadClients, workspaceId } = useToolClient()
-  const [ready, setReady] = useState(false)
-  useEffect(() => {
-    let alive = true
-    void loadClients()
-      .then((list) => hydratePolicyStore(workspaceId, list))
-      .catch(() => undefined)
-      .then(() => {
-        if (alive) setReady(true)
-      })
-    return () => {
-      alive = false
-    }
-  }, [loadClients, workspaceId])
-  if (!ready) return <p className="t-sub text-slate-400">상담 기록을 읽는 중…</p>
+  const { workspaceId } = useToolClient()
+  // D-1069 못 읽은 채 빈 명단을 열지 않는다 — 그 위에서 상담을 저장하면 예전 단계 · 메모가 가려진다
+  const { state, retry } = useModuleReady((list) => hydratePolicyStore(workspaceId, list))
+  if (state === 'failed') return <LoadFailed onRetry={retry} />
+  if (state === 'wait') return <p className="t-sub text-slate-400">상담 기록을 읽는 중…</p>
   return (
     <div className="pf-orig @container" data-testid="pf-orig">
       {children}

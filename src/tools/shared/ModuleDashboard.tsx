@@ -24,6 +24,7 @@ import { toolReadiness } from '../../services/toolReadiness'
 import { todayLocalDate } from '../../lib/appClock'
 import { daysLeftFrom } from '../../services/clientOpsAlerts'
 import type { ClientOpsRecord, ToolResult } from '../../types/clientOps'
+import { ClientsMissed } from './ClientsMissed'
 import { useToolClient } from './toolClientContext'
 import { useIsPhone } from '../../lib/useIsPhone'
 import type { ScenarioModule } from '../../services/scenarioPresets'
@@ -159,7 +160,7 @@ export interface ModuleDashboardProps {
 const PRESET_MODULE: Record<string, ScenarioModule> = { 'policy-funding': 'policy-funding', 'startup-tax': 'startup-tax', employment: 'employment', labcare: 'labcare' }
 
 export function ModuleDashboard({ toolKey, children, assist = true, presets = true, focus = true, allTitle = '고객 전체 현황' }: ModuleDashboardProps) {
-  const { loadClients } = useToolClient()
+  const { loadClients, missed, clientId } = useToolClient()
   // D-166: 휴대폰은 서류 빠진 업체를 4곳만(같은 사유가 수십 줄 반복됐다) — 나머지는 '몇 곳 더'
   const phone = useIsPhone()
   const [clients, setClients] = useState<ClientOpsRecord[] | null>(null)
@@ -195,7 +196,9 @@ export function ModuleDashboard({ toolKey, children, assist = true, presets = tr
       {focus && <ModuleClientFocus toolKey={toolKey} />}
       {assist && <ModuleAssistBar toolKey={toolKey} clients={clients} />}
       {presets && PRESET_MODULE[toolKey] && <ModulePresets module={PRESET_MODULE[toolKey]} />}
-      {sum.clients.length === 0 && (
+      {/* D-1069 못 읽은 것이면 '아직 업체가 없습니다' 라고 하지 않는다(업체로 열었으면 띠 바로 아래에 같은 줄이 있다) */}
+      {missed && sum.clients.length === 0 && !clientId && <ClientsMissed />}
+      {!missed && sum.clients.length === 0 && (
         <Surface edge="brand" showEdge>
           <p className="t-sub break-keep text-slate-600">
             아직 업체가 없습니다. <Link to="/ops/clients" className="font-bold text-brand-700 hover:underline">고객 관리</Link> 에서 업체를 만들면

@@ -13,6 +13,7 @@ import { Button } from '../../components/ui/Button'
 import { HelpHeading, HintTip } from '../../components/ui/fold'
 import { hintFor } from '../../content/sectionHints'
 import { ClientPickerOptions } from '../../components/ops/ClientPickerOptions'
+import { ClientsMissed } from '../../tools/shared/ClientsMissed'
 import { useToolClient } from '../../tools/shared/toolClientContext'
 import type { ClientOpsRecord } from '../../types/clientOps'
 import type { CertificationAssessment, CertificationClientContext, CertificationKey } from '../core/types'
@@ -43,7 +44,7 @@ export function heroOf(list: readonly CertificationAssessment[], roadmap: Roadma
 
 /** 업체 없이 열었을 때 — 업체부터 고른다 */
 export function PickClient() {
-  const { loadClients } = useToolClient()
+  const { loadClients, missed } = useToolClient()
   const navigate = useNavigate()
   const [clients, setClients] = useState<ClientOpsRecord[] | null>(null)
   useEffect(() => {
@@ -58,7 +59,9 @@ export function PickClient() {
       <div className="flex flex-col gap-3" data-testid="cert-pick-client">
         <p className="t-body font-semibold text-slate-900">어느 업체의 인증을 볼까요?</p>
         <p className="t-sub break-keep text-slate-600">업체를 고르면 업체 기록 · 서류함 · 회사 정보를 읽어 맞는 인증과 이유를 바로 보여 드립니다.</p>
-        {clients && clients.length === 0 ? (
+        {missed && !clients?.length ? (
+          <ClientsMissed />
+        ) : clients && clients.length === 0 ? (
           <Blank title="아직 업체가 없습니다. 고객 관리에서 업체를 먼저 등록해 주세요." />
         ) : (
           <label className="relative flex flex-col gap-1 sm:max-w-md">

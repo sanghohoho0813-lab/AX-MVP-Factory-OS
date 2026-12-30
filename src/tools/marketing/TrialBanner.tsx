@@ -34,7 +34,7 @@ export function TrialBanner({
   /** 임시등록 확인 창에 덧붙일 말(홍보 글: 보관함에 저장한 글만 옮겨 간다) */
   keepNote: string
 }) {
-  const { loadClients, replaceClient, workspaceId } = useToolClient()
+  const { readClients, replaceClient, workspaceId } = useToolClient()
   const navigate = useNavigate()
   const { showToast } = useToast()
   const [editing, setEditing] = useState(false)
@@ -48,7 +48,10 @@ export function TrialBanner({
   const askRegister = async () => {
     if (busy) return
     // 같은 이름이 이미 있으면 확인 창에 알린다(새로 만들지 그만둘지 대표가 고른다)
-    const same = half ? null : sameNameClient(await loadClients(), trial.name)
+    // D-1069 못 읽었으면 멈춘다 — '같은 이름 없음' 으로 보고 같은 업체를 또 만들지 않게
+    const list = half ? [] : await readClients().catch(() => null)
+    if (!list) return showToast('업체 목록을 지금은 읽지 못했어요. 같은 업체가 두 벌 생기지 않게 멈췄어요 — 잠시 뒤 다시 눌러 주세요.')
+    const same = half ? null : sameNameClient(list, trial.name)
     setDupName(same ? same.companyName : '')
     setAsking('register')
   }

@@ -80,7 +80,7 @@ import type { ClientOpsRecord } from '../../types/clientOps'
 import { NOTE_CONFLICT, NOTE_OCR, autoFillFromDocs, isStandardBizCategory } from '../docAutoFill'
 import { BIRTH_REREAD_MARK, bizNoChecksumOk, dateRereadAgrees, dateRereadLine, dateRereads } from '../bizNoRead'
 import { pdfItemsToText } from '../pdfTextLines'
-import { dropSameFiles, filesFromDrop, folderOfPath, relativePathOf } from '../../lib/dropFiles'
+import { dropSameFiles, filesFromDrop, folderOfPath, relativePathOf, splitKnownFiles } from '../../lib/dropFiles'
 import { crumbsOf, docFolderTree, fileKindOf, folderAt } from '../docFolders'
 import { parseFinancialStatement } from '../finStatementParser'
 import { readShareholderDoc } from '../shareholderDoc'
@@ -3379,6 +3379,19 @@ await (async () => {
   check('D-466 겹쳐 받은 "(1)" · 같은 파일 다시 → 하나만 · 크기가 다른 "(2)" 는 남김', r.kept.map((x) => x.name).join(',') === '사업자등록증.pdf,사업자등록증 (2).pdf,재무제표.pdf' && r.dropped.join(',') === '사업자등록증 (1).pdf,재무제표.pdf', JSON.stringify(r))
   const r2 = dropSameFiles([f('통장.pdf', 10), f('통장(1).pdf', 11)], [f('통장.pdf', 10)])
   check('D-466 창에 이미 있는 파일과 같으면 뺌', r2.kept.map((x) => x.name).join(',') === '통장(1).pdf' && r2.dropped.join(',') === '통장.pdf')
+})()
+
+// D-1069 서류함에 이미 있는 파일 — 폴더를 통째로 다시 올려도 '(2)' 로 한 벌 더 들어가지 않는다
+;(() => {
+  const f = (name: string, size: number) => ({ name, size })
+  const shelf = [
+    { key: 'businessRegistration', label: '사업자등록증', fileName: '사업자등록증.pdf', fileSize: 1200 },
+    { key: 'financialStatements', label: '재무제표', fileName: '재무제표.pdf', fileSize: 5000 },
+    { key: 'articles', label: '정관', fileName: '', fileSize: 0 },
+  ]
+  const r = splitKnownFiles([f('사업자등록증 (1).pdf', 1200), f('재무제표.pdf', 5001), f('정관.pdf', 0), f('통장.pdf', 10)], shelf)
+  check('D-1069 이름(겹쳐 받은 (1) 포함) · 크기가 같으면 이미 있는 파일 — 어느 칸인지 함께', r.known.length === 1 && r.known[0].file.name === '사업자등록증 (1).pdf' && r.known[0].at.label === '사업자등록증', JSON.stringify(r))
+  check('D-1069 크기가 다르면 새 서류 · 파일 없이 받음만 적은 칸은 견주지 않음', r.fresh.map((x) => x.name).join(',') === '재무제표.pdf,정관.pdf,통장.pdf')
 })()
 
 // D-467 스캔 사업자등록증 개업연월일 — 숫자만 두 크기로 다시 읽은 것이 모두 본문 날짜와 같으면 바로 입력 · 하나라도 다르면 확인

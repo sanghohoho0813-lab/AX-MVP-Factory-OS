@@ -1346,7 +1346,7 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
             testId="today-agenda"
             // D-357 첫 화면은 단순하게 — 접힌 채로 숫자만(밀린 것 · 오늘 약속은 위 할 일 칸에 이미 있다)
             // D-365 접혀 있어도 돈 숫자는 한 줄에(안의 '못 받은 내 돈 · 미수금' 칸과 같은 숫자)
-            summary={`${agenda.length ? `2주 안 ${agenda.length}건 — 누르면 날짜 순으로` : '2주 안에 잡힌 마감 · 약속 없음'}${money.scheduled.total + money.overdue.total > 0 ? ` · ${moneyWords.unpaid} ${krwTile(money.scheduled.total + money.overdue.total)}${money.overdue.count > 0 ? `(연체 ${money.overdue.count}건)` : '(받을 날 전)'}` : ''}`}
+            summary={loading && agenda.length === 0 ? '불러오는 중…' : `${agenda.length ? `2주 안 ${agenda.length}건 — 누르면 날짜 순으로` : '2주 안에 잡힌 마감 · 약속 없음'}${money.scheduled.total + money.overdue.total > 0 ? ` · ${moneyWords.unpaid} ${krwTile(money.scheduled.total + money.overdue.total)}${money.overdue.count > 0 ? `(연체 ${money.overdue.count}건)` : '(받을 날 전)'}` : ''}`}
             // D-631 PC 반쪽 칸에서 긴 요약이 제목과 [모두 보기] 사이 좁은 틈에 세 줄로 끼었다 — 옆 칸('무슨 일이 있었나요?')처럼 제목 아래 한 줄로
             summaryBelow
             icon={<SectionChip icon={CalendarClock} accent="urgent" />}

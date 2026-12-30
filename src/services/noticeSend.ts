@@ -26,6 +26,8 @@ export interface SentMarkOptions {
   /** 보낸 글을 적을 사람 — 빈 값이면 적지 않는다(대표가 팀장 화면을 볼 때) */
   logOwner: string
   today: string
+  /** D-1070 여러 안내를 한 통으로 보냈을 때 — 보낸 글 기록에는 고객이 받은 그 한 통으로 */
+  logAs?: { title: string; text: string }
   /** 새로 읽지 못했을 때 쓸 이 화면의 목록 */
   known?: readonly ClientOpsRecord[]
 }
@@ -56,7 +58,7 @@ export async function markNoticeSent(n: OutboundNotice, o: SentMarkOptions): Pro
     if (!o.logOwner) return null
     try {
       const m = await import('./outboundLog')
-      await m.recordSent(o.workspaceId, o.logOwner, { id: sentId, at: sentAt, clientId: n.clientId, companyName: n.companyName, title: sentTitle(n), text: n.text, kind: n.kind })
+      await m.recordSent(o.workspaceId, o.logOwner, { id: sentId, at: sentAt, clientId: n.clientId, companyName: n.companyName, title: o.logAs?.title ?? sentTitle(n), text: o.logAs?.text ?? n.text, kind: n.kind })
       return m
     } catch {
       return null

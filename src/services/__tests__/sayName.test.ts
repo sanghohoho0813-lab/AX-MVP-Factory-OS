@@ -3,6 +3,7 @@ import { normalizeClientOps } from '../clientOpsService'
 import type { ClientOpsRecord } from '../../types/clientOps'
 import { apptSayName, isOthersMeet, publicName, sayName, sayTerms, toolSayName } from '../sayName'
 import { outboundNotices, withNoticeSent } from '../outbound'
+import { bundleGroups, bundleNotice } from '../outboundBundle'
 import { buildDecisions } from '../decisions'
 import { feeSayName } from '../feeParts'
 import { invoiceCopyText } from '../taxInvoice'
@@ -136,6 +137,38 @@ check('고객 없이 하는 만남', ['세무사 미팅', '팀 회의', '내부 
 }
 /* 부르는 말 */
 check('회사 이름과 함께', companyWho(rec()) === '한솔테크(주) 대표님' && companyWho(rec({ representativeName: '', contactName: '박과장' })) === '한솔테크(주) 박과장님' && companyWho({ companyName: '' }) === '대표님', companyWho(rec({ representativeName: '', contactName: '박과장' })))
+
+/* D-1070 하루에 여러 통 — 한 통으로 */
+{
+  const req = (id: string, sentAt: string, ...labels: string[]) => ({ id, sentAt, sentAtIso: `${sentAt}T01:00:00.000Z`, title: '서류 요청', items: labels.map((label) => ({ label, where: '' })) })
+  const busy = rec({
+    nextAction: '2차 미팅 — 깎아 달라고 함 · 오후 2시',
+    nextActionDueDate: '2026-12-29',
+    docRequests: [req('r1', '2026-12-20', '주주명부 (차명 2명 정리 전)', '정관'), req('r2', '2026-12-22', '통장 사본(법인 명의)')],
+    fees: [fee({ id: 'f1', kind: 'balance', label: '잔금 (깎아 주기로)', amount: 2_000_000, dueDate: '2026-12-23' }), fee({ id: 'f2', kind: 'deposit', label: '중도금', amount: 1_000_000, dueDate: '2026-12-28' })],
+  })
+  const list = outboundNotices([busy, rec({ id: 'c2', companyName: '하나뿐(주)', fees: [fee({ dueDate: '2026-12-28' })] })], T, '이민수', undefined, null, '국민은행 123-45-678901')
+  const groups = bundleGroups(list)
+  const mine = groups.get('c1') ?? []
+  const one = bundleNotice(mine)
+  const text = one?.text ?? ''
+  const at = (w: string) => text.indexOf(w)
+  check('겹친 업체만 묶을 수 있다', groups.size === 1 && mine.length === 4 && !groups.has('c2'), [...groups].map(([k, v]) => [k, v.map((n) => n.kind)]))
+  check('한 통 — 인사 · 머리말 · 끝인사는 한 번씩', text.split('안녕하세요').length === 2 && text.split('감사합니다').length === 2 && text.split('[서류]').length === 2 && text.split('이민수입니다').length === 2, text)
+  check('차례 — 일정 → 서류 → 입금', at('[일정]') > 0 && at('[일정]') < at('[서류]') && at('[서류]') < at('[입금]') && one?.title === '일정 · 서류 · 입금' && text.includes('3가지'), text)
+  check('저마다의 안내가 말한 것이 모두 들어 있다', ['내일 12월 29일', '오후 2시', '주주명부', '정관', '통장 사본', '잔금 200만원', '중도금 100만원', '모두 300만원', '국민은행 123-45-678901'].every((w) => text.includes(w)), text)
+  check('같은 말을 두 번 하지 않는다', text.split('사진이나 PDF로').length === 2 && text.split('국민은행').length === 2, text)
+  check('내부 메모는 묶어도 새지 않는다', !LEAK.test(text), text.match(LEAK))
+  check('빼면 그만큼만 — 하나만 남으면 그 안내 그대로', !(bundleNotice(mine.filter((n) => n.kind !== 'fee'))?.text ?? '입금').includes('입금') && bundleNotice([mine[0]]) === mine[0] && bundleNotice([]) === null)
+  // [보냈어요] 는 저마다의 기록에 — 다음 날 어느 것도 다시 뜨지 않는다
+  let sent = busy
+  for (const n of mine) sent = withNoticeSent(sent, n, T).record
+  check('보낸 뒤에는 넷 다 빠진다', outboundNotices([sent], T, '이민수').length === 0, outboundNotices([sent], T, '이민수').map((n) => n.key))
+  const wait = rec({ docRequests: [req('r1', '2026-12-20', '정관')], services: { venture: svc({ status: 'done', completedAt: '2026-12-27T03:00:00.000Z' }) } })
+  const w = bundleNotice(bundleGroups(outboundNotices([wait], T, '')).get('c1') ?? [])?.text ?? ''
+  check('마무리한 일도 같이', w.includes('[마무리한 일]') && w.includes('벤처인증') && !LEAK.test(w), w)
+  check('첫 인사 같은 글은 묶지 않는다', outboundNotices([rec({ status: 'prospect', contract: {}, nextAction: '상담 신청 — 연락드리기', nextActionDueDate: T })], T, '').every((n) => !n.piece))
+}
 
 console.log(`고객 글 이름: ${pass} 통과 · ${fail} 실패`)
 if (fail) process.exit(1)

@@ -16,6 +16,7 @@ import { Badge, Blank, Surface, type Tone } from '../components/ui/primitives'
 import { Button } from '../components/ui/Button'
 import { useToast } from '../components/ui/toastContext'
 import { ClientPickerOptions } from '../components/ops/ClientPickerOptions'
+import { ClientsMissed } from '../tools/shared/ClientsMissed'
 import { useToolClient } from '../tools/shared/toolClientContext'
 import { useModuleBucket } from '../tools/shared/useModuleBucket'
 import type { ClientOpsRecord } from '../types/clientOps'
@@ -32,7 +33,7 @@ const HOME = PV_HOME
 
 /** 회사 고르기 — 고르고 [사업계획서 쓰기] */
 function PlanClientPick({ autoFocus = false }: { autoFocus?: boolean }) {
-  const { loadClients, clientId } = useToolClient()
+  const { loadClients, clientId, missed } = useToolClient()
   const navigate = useNavigate()
   const [clients, setClients] = useState<ClientOpsRecord[] | null>(null)
   // PV-1 업체에서 열었으면(?client=) 그 회사가 골라진 채로 — 다시 고르지 않게
@@ -44,6 +45,7 @@ function PlanClientPick({ autoFocus = false }: { autoFocus?: boolean }) {
       alive = false
     }
   }, [loadClients])
+  if (missed && !clients?.length) return <ClientsMissed />
   if (clients && clients.length === 0) return <Blank title="아직 업체가 없습니다. 고객 관리에서 회사를 먼저 등록해 주세요(우리 회사도 업체로 등록해 쓰면 됩니다)." />
   return (
     <div className="flex flex-col gap-2" data-testid="pv-plan-pick">

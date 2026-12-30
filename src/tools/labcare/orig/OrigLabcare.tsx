@@ -8,10 +8,12 @@
  *   3) 목차의 화면 키 → 원본 화면 (고객사 상세·점검·리포트는 ?cid= 로 고른다)
  */
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { listRows } from '../../../services/moduleData'
+import { LoadFailed } from '../../../components/ui/LoadFailed'
 import { useToolClient } from '../../shared/toolClientContext'
+import { useModuleReady } from '../../shared/useModuleReady'
 import { hydrateLabStore } from './store'
 import { ymdLocal } from '../lib/deadlines'
 import { addSetupTargetId, ensureLabClientFromOs, getClients } from './lib/storage'
@@ -117,8 +119,10 @@ function CheckPicker() {
 }
 
 export function OrigLabcare({ section }: { section: string }) {
-  const { loadClients, workspaceId, clientId: osFocus } = useToolClient()
-  const [ready, setReady] = useState(false)
+  const { workspaceId, clientId: osFocus } = useToolClient()
+  // D-1069 연구소 기록이나 업체 목록을 못 읽었으면 빈 화면 대신 [다시 불러오기]
+  const { state, retry } = useModuleReady((list) => hydrateLabStore({ workspaceId, clients: list, legacy: () => legacyFromD91(workspaceId) }))
+  const ready = state === 'ready'
   const [params] = useSearchParams()
   const cid = params.get('cid')
   const navigate = useNavigate()
@@ -150,19 +154,7 @@ export function OrigLabcare({ section }: { section: string }) {
     }
   }, [ready, osFocus, cid, section, params, navigate])
 
-  useEffect(() => {
-    let alive = true
-    void loadClients()
-      .then((list) => hydrateLabStore({ workspaceId, clients: list, legacy: () => legacyFromD91(workspaceId) }))
-      .catch(() => undefined)
-      .then(() => {
-        if (alive) setReady(true)
-      })
-    return () => {
-      alive = false
-    }
-  }, [loadClients, workspaceId])
-
+  if (state === 'failed') return <LoadFailed onRetry={retry} />
   if (!ready) return <p className="t-sub text-slate-400">연구소 기록을 읽는 중…</p>
 
   const key = `${section}:${cid ?? ''}`

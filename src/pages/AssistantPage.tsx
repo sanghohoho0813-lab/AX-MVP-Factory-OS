@@ -257,6 +257,9 @@ export function AssistantPage() {
     return copy
   }), [])
   const clientName = useCallback((id: string) => (id ? clients.find((c) => c.id === id)?.companyName ?? '' : ''), [clients])
+  /** D-1069 업체 목록을 읽었는지 — 못 읽은 채로 '맞는 업체가 없어요' 라고 답하지 않게, 보낼 때 한 번 더 읽는다 */
+  const clientsRead = useRef(false)
+  const rereading = useRef(false)
   const clientsNow = useRef<ClientOpsRecord[]>([])
   clientsNow.current = clients
 
@@ -268,6 +271,7 @@ export function AssistantPage() {
       if (!alive) return
       if (c.status === 'fulfilled') setConvs(c.value)
       if (m.status === 'fulfilled') setMemories(m.value)
+      clientsRead.current = cl.status === 'fulfilled'
       if (cl.status === 'fulfilled') setClients(cl.value)
       if (j.status === 'fulfilled') setJournal(j.value)
       setJournalRead(j.status === 'fulfilled')
@@ -632,6 +636,21 @@ export function AssistantPage() {
         return
       }
     }
+    // D-1069 업체 목록을 못 읽은 채면 여기서 한 번 더 — 그래도 못 읽으면 적은 말은 그대로 두고 멈춘다('맞는 업체 0곳' 이라고 답하지 않는다)
+    if (loaded && !clientsRead.current) {
+      if (rereading.current) return
+      rereading.current = true
+      const again = await listClients(ws).catch(() => null)
+      rereading.current = false
+      if (!again) {
+        showToast('업체 목록을 지금은 읽지 못했어요 — 적은 말은 그대로 있어요. 잠시 뒤 다시 보내 주세요.')
+        return
+      }
+      clientsRead.current = true
+      clientsNow.current = again
+      setClients(again)
+    }
+    const clients = clientsNow.current
     // D-883 붙인 파일을 '서류함에 넣어 줘' — AI 는 OS 의 자료를 바꾸지 못한다(전에는 이 말이 AI 로 가서 "옮겼습니다" 라고 지어냈다).
     //   규칙으로 받는다: 어느 업체인지 정해지면 그 업체 '서류 올리기' 로 원본을 넘기고(저장 · 분류 · 회사 정보 채우기는 그 화면이) 대화에는 한 일만 적는다.
     // D-884 파일을 붙인 말은 말끝만으로도('올려줘 · 업로드해줘 · 저장해줘') · '이 서류로 업체 등록해줘' 는 새 업체 등록 창으로

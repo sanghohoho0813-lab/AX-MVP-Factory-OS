@@ -24,6 +24,7 @@ import { Button } from '../../components/ui/Button'
 import { Badge, Disclosure, MetricTile, Section, Surface, type Tone } from '../../components/ui/primitives'
 import { ToolResultAttach } from '../shared/ToolResultAttach'
 import { usePrefillFromClient } from '../shared/usePrefill'
+import { ClientsMissed } from '../shared/ClientsMissed'
 import { useToolClient } from '../shared/toolClientContext'
 import { sharedToolKey } from '../shared/toolStorage'
 import { fetchClientDocFile, hasDocFile } from '../shared/clientDocFile'
@@ -668,7 +669,7 @@ function numOrNull(v: string): number | null {
  * 등록은 진행 상태 '준비' · 청년도약 · 회차표 그대로. 같은 이름 + 입사일이 이미 있으면 다시 만들지 않는다.
  */
 function YouthEnrollPanel({ items, onRegistered }: { items: YouthEnrollItem[]; onRegistered?: () => void }) {
-  const { clientRecord, workspaceId, loadClients } = useToolClient()
+  const { clientRecord, workspaceId, loadClients, missed } = useToolClient()
   const [clients, setClients] = useState<ClientOpsRecord[]>([])
   const [pick, setPick] = useState(clientRecord?.id ?? '')
   const [busy, setBusy] = useState(false)
@@ -732,6 +733,7 @@ function YouthEnrollPanel({ items, onRegistered }: { items: YouthEnrollItem[]; o
           ))}
         </ul>
         <p className="t-meta break-keep text-slate-500">업체 기록에 붙이면 사람마다 이 기한이 달력에 올라가고, 7일 안이면 오늘 화면 '놓치면 끝나는 기한' 에 뜹니다.</p>
+        {!clientRecord && missed && clients.length === 0 && <ClientsMissed />}
         <div className="flex flex-wrap items-center gap-2">
           {!clientRecord && (
             <select aria-label="등록할 업체" value={pick} onChange={(e) => setPick(e.target.value)} className="t-sub h-11 max-w-full min-w-0 rounded-(--radius-control) border border-slate-300 bg-white px-3 text-slate-800">

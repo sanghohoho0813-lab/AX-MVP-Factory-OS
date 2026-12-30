@@ -387,6 +387,28 @@ const flakyDoc = Object.values(row.payload?.documents ?? {}).find((d) => d?.file
 const flakyErr = await page.locator('[data-testid="bulk-item"][data-status="error"]').count()
 check('D-212 저장소가 처음 한 번 503 → 알아서 한 번 더 올려 서류함에 들어감 · 빨간 줄 0', flakyHits[flakyKey] === 2 && !!flakyDoc?.storagePath && flakyErr === 0, JSON.stringify({ flakyHits, flakyErr, flakyDoc }))
 
+// D-1069: 서류함에 이미 있는 파일을 또 올리면 '(2)' 칸을 조용히 만들지 않는다 — 어느 칸에 있는지 말하고, 그래도 올리기는 사람이 누를 때만
+{
+  const FLAKY = { name: 'FLAKY-memo.txt', mimeType: 'text/plain', buffer: Buffer.from('회의 메모 두 번째', 'utf8') }
+  const holding = () => Object.values(row.payload?.documents ?? {}).filter((d) => d?.fileName === 'FLAKY-memo.txt').length
+  await page.goto(`${BASE}/ops/clients/${CID}?tab=docs`, { waitUntil: 'networkidle' })
+  await page.waitForTimeout(600)
+  const cells = Object.keys(row.payload?.documents ?? {}).length
+  await page.getByTestId('client-upload').click()
+  await page.getByLabel('서류 파일 고르기').last().setInputFiles([FLAKY])
+  const known = page.getByTestId('bulk-known')
+  await known.waitFor({ timeout: 8000 })
+  await page.waitForTimeout(1500)
+  const said = await known.innerText()
+  if (process.env.SHOT_KNOWN) await page.screenshot({ path: process.env.SHOT_KNOWN })
+  check("D-1069 이미 있는 파일을 또 올리면 — '이미 서류함에 있는 파일 1개' + 어느 칸인지 · 새 칸 0 · 올리기 0", /이미 서류함에 있는 파일 1개/.test(said) && said.includes('FLAKY-memo.txt →') && holding() === 1 && Object.keys(row.payload?.documents ?? {}).length === cells && (await page.getByTestId('bulk-item').count()) === 0, JSON.stringify({ said, n: holding() }))
+  await page.getByTestId('bulk-known-again').click()
+  for (let i = 0; i < 60 && holding() < 2; i += 1) await page.waitForTimeout(250)
+  check('D-1069 [그래도 올리기] → 그때만 한 칸 더 들어감', holding() === 2, String(holding()))
+  await page.keyboard.press('Escape')
+  await page.waitForTimeout(400)
+}
+
 // D-212: 직접 만든 칸을 고객에게 공유하면 제목이 그 칸 이름(예전: 'customdoc_photo')
 await page.goto(`${BASE}/ops/clients/${CID}?tab=portal`, { waitUntil: 'networkidle' })
 await page.waitForTimeout(1000)
