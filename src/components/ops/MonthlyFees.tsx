@@ -24,6 +24,7 @@ import {
   nextFirst,
   withMonthly,
   withMonthlyAmount,
+  withMonthlyDay,
   withMonthlyMore,
   withoutMonthlyFrom,
   ymOfDay,
@@ -188,6 +189,8 @@ export function MonthlyEditSheet({ record, id, today, onSave, onClose }: { recor
   const later = open.find((f) => f.dueDate > today) ?? open[0]
   const [amount, setAmount] = useState(s?.amount ?? 0)
   const [from, setFrom] = useState(later ? monthOf(later) : '')
+  const [day, setDay] = useState<number | null>(s?.day ?? null)
+  const [dayFrom, setDayFrom] = useState(later ? monthOf(later) : '')
   const [stopFrom, setStopFrom] = useState(later ? monthOf(later) : '')
   const [more, setMore] = useState(() => (s ? Math.min(moreCount(s, contractEnd(record.contract)) || DEFAULT_MONTHS, MAX_MONTHS) : DEFAULT_MONTHS))
   const [busy, setBusy] = useState(false)
@@ -210,6 +213,7 @@ export function MonthlyEditSheet({ record, id, today, onSave, onClose }: { recor
   )
   // 바꿀 것이 있을 때만 — 첫 달 금액과 같아도 그 뒤 달이 다르면 되돌릴 수 있게
   const priced = withMonthlyAmount(record, id, from, amount)
+  const redated = day ? withMonthlyDay(record, id, dayFrom, day) : record
   const stopCount = open.filter((f) => monthOf(f) >= stopFrom).length
   return (
     <BottomSheet title={`${s.name} · 매달 ${money(s.amount)}`} onClose={onClose}>
@@ -224,6 +228,19 @@ export function MonthlyEditSheet({ record, id, today, onSave, onClose }: { recor
             <div className="flex flex-wrap items-center gap-2">
               {months(from, setFrom, '어느 달부터', 'monthly-amount-from')}
               <Button variant="primary" disabled={busy || priced === record} onClick={() => void run(priced)} data-testid="monthly-amount-save">
+                바꾸기
+              </Button>
+            </div>
+          </section>
+        )}
+        {open.length > 0 && (
+          <section className="flex flex-col gap-2">
+            <h3 className="t-card text-slate-900">받는 날 바꾸기</h3>
+            <div className="flex flex-wrap items-center gap-2">
+              {months(dayFrom, setDayFrom, '어느 달부터 받는 날', 'monthly-day-from')}
+              <span className="t-body text-slate-700">매달</span>
+              <MonthDaySelect value={day} onChange={setDay} />
+              <Button disabled={busy || redated === record} onClick={() => void run(redated)} data-testid="monthly-day-save">
                 바꾸기
               </Button>
             </div>

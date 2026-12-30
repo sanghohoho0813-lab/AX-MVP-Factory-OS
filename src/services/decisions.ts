@@ -79,7 +79,7 @@ export type DecisionEffect =
   /** D-1032 신청한 뒤 — 냈나요 · 결과(고른 것은 답할 때 채운다) · 돈이 들어왔나요 */
   | ({ type: 'apply' } & ApplyAnswer)
   /** D-1040 이탈 · 계약을 되돌린 곳 — 남은 받을 돈을 빼고 서류 요청을 끝낸다 */
-  | { type: 'left-drop'; leftId: string; feeIds: string[]; reqIds: string[]; todoIds: string[] }
+  | { type: 'left-drop'; leftId: string; feeIds: string[]; reqIds: string[]; works?: string[]; todoIds: string[] }
 
 export interface Decision {
   /** 업체 안에서 변하지 않는 이름 — 답을 이 이름으로 남긴다 */
@@ -333,14 +333,16 @@ export function buildDecisions(record: ClientOpsRecord, today: string, notices: 
       kind: left.fees.length ? 'money' : 'doc',
       title: left.fees.length
         ? `남은 받을 돈${left.total ? ` ${won(left.total)}` : ` ${left.fees.length}건`} — 받지 않기로 했나요?`
-        : `부탁한 서류 — 이제 안 받아도 되나요?`,
-      why: `${left.as === 'lost' ? '이탈로 옮긴 곳이에요' : '계약 전으로 되돌린 곳이에요'}${left.fees.length ? ` · ${leftFeesText(left.fees)}` : ''}${reqs && left.fees.length ? ` · 부탁한 서류 요청 ${reqs}건도 끝내요` : ''}`,
-      yesLabel: left.fees.length ? '네, 빼 주세요' : '네, 끝내 주세요',
-      noLabel: left.fees.length ? '아니요, 받을 돈이에요' : '아니요, 받을 거예요',
-      effect: { type: 'left-drop', leftId: left.id, feeIds: left.fees.map((f) => f.id), reqIds: left.requests.map((r) => r.id), todoIds: left.requests.map((r) => r.todoId ?? '').filter(Boolean) },
+        : reqs
+          ? `부탁한 서류 — 이제 안 받아도 되나요?`
+          : `이 계약으로 시작한 업무 ${left.works.length}개 — 시작 전으로 돌릴까요?`,
+      why: `${left.as === 'lost' ? '이탈로 옮긴 곳이에요' : '계약 전으로 되돌린 곳이에요'}${left.fees.length ? ` · ${leftFeesText(left.fees)}` : ''}${reqs && left.fees.length ? ` · 부탁한 서류 요청 ${reqs}건도 끝내요` : ''}${left.works.length && (reqs || left.fees.length) ? ` · 이 계약으로 시작한 업무 ${left.works.length}개도 시작 전으로` : ''}`,
+      yesLabel: left.fees.length ? '네, 빼 주세요' : reqs ? '네, 끝내 주세요' : '네, 돌려 주세요',
+      noLabel: left.fees.length ? '아니요, 받을 돈이에요' : reqs ? '아니요, 받을 거예요' : '아니요, 하는 일이에요',
+      effect: { type: 'left-drop', leftId: left.id, feeIds: left.fees.map((f) => f.id), reqIds: left.requests.map((r) => r.id), works: left.works, todoIds: left.requests.map((r) => r.todoId ?? '').filter(Boolean) },
       openPath: `/ops/clients/${record.id}?tab=${left.fees.length ? 'fees' : 'docs'}`,
       rank: 14,
-      doneText: left.fees.length ? '남은 받을 돈을 뺐어요 — 무엇을 뺐는지는 활동 기록에 있어요' : '서류 요청을 끝냈어요',
+      doneText: left.fees.length ? '남은 받을 돈을 뺐어요 — 무엇을 뺐는지는 활동 기록에 있어요' : reqs ? '서류 요청을 끝냈어요' : '시작 전으로 돌렸어요',
       noText: '계속 챙길게요 — 날짜가 되면 보낼 안내에 떠요',
     })
   }
@@ -788,7 +790,7 @@ export function withDecisionAnswer(record: ClientOpsRecord, d: Pick<Decision, 'i
     }
   } else if (d.effect.type === 'left-drop' && answer === 'yes') {
     // 누른 그 순간 다시 본다 — 그 사이 다시 진행하는 업체가 됐으면 돈을 빼지 않고 답도 남기지 않는다
-    const after = withLeftDropped(next, { id: d.effect.leftId, feeIds: d.effect.feeIds, reqIds: d.effect.reqIds }, localDateOf(now), now)
+    const after = withLeftDropped(next, { id: d.effect.leftId, feeIds: d.effect.feeIds, reqIds: d.effect.reqIds, works: d.effect.works }, localDateOf(now), now)
     if (after === next) return record
     next = after
   } else if (d.effect.type === 'shelf-move' && answer === 'yes' && d.effect.to) {

@@ -217,8 +217,10 @@ export function contractCloseDraft(
       ].filter(Boolean)
     : []
   if (left.length) notes.unshift(`앞서 계약할 때 넣은 받을 돈이 남아 있어요 — ${feeWords(left)}. 겹치면 저장한 뒤 수금 탭에서 빼세요.`)
+  // D-1051 계약을 되돌렸다가 다시 하는 계약은 오늘 한 계약이다 — 되돌린 계약의 날짜를 채우지 않는다
+  const undone = pre && leftAs(record) === 'undone'
   return {
-    signedAt: record.contract.signedAt || opts.today,
+    signedAt: (undone ? '' : record.contract.signedAt) || opts.today,
     dueDate: addDaysLocal(opts.today, 7),
     kind,
     lines: half ? halfLines(lines) : lines,
@@ -227,7 +229,7 @@ export function contractCloseDraft(
     monthlyPremium: monthly?.premium ? monthly.premium * 10_000 : null,
     // D-1013 works 가 맡은 이름으로 기본 업무를 또 짐작하지 않는다(한 가지 일이 업무 둘로 시작되지 않게)
     services: servicesForProducts(works ? names.filter((n) => !works.some((w) => workNameKey(w.name) === workNameKey(n))) : names).filter((k) => (record.services[k]?.status === 'not_started' || record.services[k] === undefined) && !works?.some((w) => w.key === k)),
-    ...(record.contract.endsAt && record.contract.endsAt > opts.today ? { endsAt: record.contract.endsAt } : {}),
+    ...(!undone && record.contract.endsAt && record.contract.endsAt > opts.today ? { endsAt: record.contract.endsAt } : {}),
     ...(works ? { works } : {}),
     ...(half ? { half: true, whole: lines } : {}),
     ...(skipped.length ? { skipped } : {}),

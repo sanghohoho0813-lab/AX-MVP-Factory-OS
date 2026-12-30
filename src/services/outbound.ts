@@ -17,7 +17,7 @@
  * 나중에 알림톡을 열면 같은 목록 · 같은 문구가 자동 발송으로 바뀐다(템플릿이 이 글).
  * 규칙 글이다 — AI 가 쓰지 않는다. 수수료(영업자 몫) · 업무 일기 · 내부 메모는 문구에 넣지 않는다.
  */
-import { contractStageOf, type ClientOpsRecord } from '../types/clientOps'
+import { contractStageOf, type ClientOpsRecord, type SentTrace } from '../types/clientOps'
 import { WAITING_TOO_LONG_DAYS, serviceCallName } from '../content/clientOpsCatalog'
 import { localDateOf } from '../lib/appClock'
 import { addDaysLocal, friendlyDate, splitNextTime } from './clientOpsNextAction'
@@ -765,92 +765,111 @@ export const sentTitle = (n: Pick<OutboundNotice, 'kind' | 'title'>): string => 
 
 /**
  * [보냈어요] — 기록에 남기고(업체 활동 기록 한 줄 포함) 되돌리는 함수를 같이 준다.
- * 되돌리기는 그때의 최신 기록에 이 한 번만 거꾸로 얹는다(그 사이 다른 칸을 고쳤어도 그대로).
+ * D-1051 무엇을 바꿨는지는 그 활동 기록 줄(sent)에 남는다 — 알림이 사라진 뒤에도 업체 활동 기록에서 [안 보냈어요] 로 되돌린다.
  */
 export function withNoticeSent(
   record: ClientOpsRecord,
-  notice: Pick<OutboundNotice, 'mark' | 'title' | 'kind'>,
+  notice: Pick<OutboundNotice, 'mark' | 'title' | 'kind'> & Partial<Pick<OutboundNotice, 'todoId' | 'moreTodoIds'>>,
   today: string,
   at: string = new Date().toISOString(),
 ): { record: ClientOpsRecord; undo: (latest: ClientOpsRecord) => ClientOpsRecord } {
-  let next: ClientOpsRecord
-  let revert: (r: ClientOpsRecord) => ClientOpsRecord
-  /** 그 요청의 '다시 부탁한 날' 을 오늘로 — 되돌릴 때는 그 전 값으로 */
-  const resend = (base: ClientOpsRecord, reqId: string): { next: ClientOpsRecord; revert: (r: ClientOpsRecord) => ClientOpsRecord } => {
-    const prev = (base.docRequests ?? []).find((q) => q.id === reqId)?.resentAt
-    return {
-      next: withRequestResent(base, reqId, today),
-      revert: (r) => ({
-        ...r,
-        docRequests: (r.docRequests ?? []).map((q) => {
-          if (q.id !== reqId) return q
-          if (prev) return { ...q, resentAt: prev }
-          const { resentAt: _drop, ...rest } = q
-          void _drop
-          return rest
-        }),
-      }),
-    }
-  }
-  if (notice.mark.type === 'notice') {
-    const { mark } = notice
+  const { mark } = notice
+  const trace: SentTrace = { on: today }
+  let next = record
+  const resentOf = (reqId: string) => (record.docRequests ?? []).find((q) => q.id === reqId)?.resentAt ?? ''
+  if (mark.type === 'notice') {
     const ids = [mark.id, ...(mark.more?.ids ?? [])]
-    const prev = new Map(ids.map((id) => [id, record.notices?.[id]]))
+    trace.notices = ids.map((id) => [id, record.notices?.[id] ?? ''])
     next = { ...record, notices: { ...pruneNotices(record.notices, today), ...Object.fromEntries(ids.map((id) => [id, today])) } }
-    const steps: ((r: ClientOpsRecord) => ClientOpsRecord)[] = [
-      (r) => {
-        const ns = { ...(r.notices ?? {}) }
-        for (const [id, was] of prev) {
-          if (was) ns[id] = was
-          else delete ns[id]
-        }
-        const { notices: _drop, ...rest } = r
-        void _drop
-        return Object.keys(ns).length ? { ...rest, notices: ns } : rest
-      },
-    ]
     // D-666 '받았어요' 글에 남은 서류를 같이 부탁했다 — 그 요청의 기다린 날도 오늘부터
-    for (const reqId of [mark.resendReqId, ...(mark.more?.resend ?? [])]) {
-      if (!reqId) continue
-      const again = resend(next, reqId)
-      next = again.next
-      steps.push(again.revert)
-    }
+    const resend = [mark.resendReqId, ...(mark.more?.resend ?? [])].filter((x): x is string => !!x)
+    if (resend.length) trace.resent = resend.map((id) => [id, resentOf(id)])
+    for (const reqId of resend) next = withRequestResent(next, reqId, today)
     // D-668 다 받았다고 알렸다 — 그 요청은 끝(서류함 [끝내기] 와 같은 기록). 되돌리면 다시 열린다
-    for (const reqId of [mark.closeReqId, ...(mark.more?.close ?? [])]) {
-      if (!reqId) continue
-      next = withRequestClosed(next, reqId, today)
-      steps.push((r) => ({
-        ...r,
-        docRequests: (r.docRequests ?? []).map((q) => {
-          if (q.id !== reqId) return q
-          const { closedAt: _drop, ...rest } = q
-          void _drop
-          return rest
-        }),
-      }))
-    }
+    const close = [mark.closeReqId, ...(mark.more?.close ?? [])].filter((x): x is string => !!x)
+    if (close.length) trace.closed = close
+    for (const reqId of close) next = withRequestClosed(next, reqId, today)
     // D-1026 다시 연락하기로 한 날의 글을 보냈다 — 그 약속은 끝난 것(남겨 두면 '날짜가 지났습니다' 로 또 묻는다). 되돌리면 그 사이 새 약속이 없을 때만 다시
     const plan = mark.closeNext
     if (plan && next.nextAction === plan.text && next.nextActionDueDate === plan.date) {
       next = { ...next, nextAction: '', nextActionDueDate: '' }
-      steps.push((r) => (r.nextAction || r.nextActionDueDate ? r : { ...r, nextAction: plan.text, nextActionDueDate: plan.date }))
+      trace.next = { text: plan.text, date: plan.date }
     }
-    revert = (r) => steps.reduce((x, f) => f(x), r)
   } else {
-    const again = resend(record, notice.mark.reqId)
-    next = again.next
-    revert = again.revert
+    trace.resent = [[mark.reqId, resentOf(mark.reqId)]]
+    next = withRequestResent(record, mark.reqId, today)
   }
+  const todos = [notice.todoId, ...(notice.moreTodoIds ?? [])].filter((x): x is string => !!x)
+  if (todos.length) trace.todos = todos
   // '다시 연락' 은 앞머리로 갈라 적는다 — 그 연락 스스로를 '마지막 연락' 으로 세지 않게(recontact lastContact)
-  const again = notice.mark.type === 'notice' && notice.mark.id.startsWith('again:')
+  const again = mark.type === 'notice' && mark.id.startsWith('again:')
   next = withActivity(next, 'notice', `고객에게 안내 보냄 — ${again ? `${AGAIN_LOG} · ` : ''}${sentTitle(notice)}`, null, at)
-  const entryId = next.activity[0]?.id
+  const [entry, ...older] = next.activity
+  next = { ...next, activity: [{ ...entry, sent: trace }, ...older] }
+  return { record: next, undo: (latest) => withNoticeUnsent(latest, entry.id, trace) }
+}
+
+/**
+ * 보냈다고 적은 한 번만 거꾸로 — 그때의 최신 기록에 얹는다(그 사이 다른 칸을 고쳤어도 그대로).
+ * 그 뒤에 같은 안내를 또 보냈거나 다시 부탁한 것은 건드리지 않는다.
+ */
+export function withNoticeUnsent(latest: ClientOpsRecord, entryId: string, known?: SentTrace): ClientOpsRecord {
+  const t = known ?? latest.activity.find((a) => a.id === entryId)?.sent
+  if (!t) return latest
+  let r = latest
+  if (t.notices?.length) {
+    const ns = { ...(r.notices ?? {}) }
+    for (const [id, was] of t.notices) {
+      if (ns[id] !== undefined && ns[id] !== t.on) continue
+      if (was) ns[id] = was
+      else delete ns[id]
+    }
+    const { notices: _drop, ...rest } = r
+    void _drop
+    r = Object.keys(ns).length ? { ...rest, notices: ns } : rest
+  }
+  if (t.resent?.length || t.closed?.length) {
+    const was = new Map(t.resent ?? [])
+    const closed = new Set(t.closed ?? [])
+    r = {
+      ...r,
+      docRequests: (r.docRequests ?? []).map((q) => {
+        let next = q
+        if (was.has(q.id) && q.resentAt === t.on) {
+          const { resentAt: _was, ...rest } = next
+          void _was
+          next = was.get(q.id) ? { ...rest, resentAt: was.get(q.id) } : rest
+        }
+        if (closed.has(q.id) && q.closedAt === t.on) {
+          const { closedAt: _done, ...rest } = next
+          void _done
+          next = rest
+        }
+        return next
+      }),
+    }
+  }
+  if (t.next && !r.nextAction && !r.nextActionDueDate) r = { ...r, nextAction: t.next.text, nextActionDueDate: t.next.date }
+  return { ...r, activity: r.activity.filter((a) => a.id !== entryId) }
+}
+
+const pairs = (v: unknown): [string, string][] =>
+  Array.isArray(v) ? v.filter((x): x is [string, string] => Array.isArray(x) && typeof x[0] === 'string' && !!x[0] && typeof x[1] === 'string').map((x) => [x[0], x[1]]) : []
+
+/** 저장된 값 다듬기 — 활동 기록 줄의 sent */
+export function normalizeSentTrace(value: unknown): { sent?: SentTrace } {
+  const v = (value && typeof value === 'object' ? value : null) as Record<string, unknown> | null
+  if (!v || typeof v.on !== 'string' || !DAY.test(v.on)) return {}
+  const ids = (x: unknown) => (Array.isArray(x) ? x.filter((s): s is string => typeof s === 'string' && !!s) : [])
+  const n = v.next as Record<string, unknown> | undefined
   return {
-    record: next,
-    undo: (latest) => {
-      const back = revert(latest)
-      return { ...back, activity: back.activity.filter((a) => a.id !== entryId) }
+    sent: {
+      on: v.on,
+      ...(pairs(v.notices).length ? { notices: pairs(v.notices) } : {}),
+      ...(pairs(v.resent).length ? { resent: pairs(v.resent) } : {}),
+      ...(ids(v.closed).length ? { closed: ids(v.closed) } : {}),
+      ...(n && typeof n.text === 'string' && typeof n.date === 'string' ? { next: { text: n.text, date: n.date } } : {}),
+      ...(ids(v.todos).length ? { todos: ids(v.todos) } : {}),
     },
   }
 }

@@ -93,3 +93,6 @@ export function dailySince(e: Pick<JournalEntry, 'entryDate' | 'createdAt'>): st
   const d = /^\d{4}-\d{2}-\d{2}$/.test(e.entryDate) ? e.entryDate : localDateOf(e.createdAt)
   return d ? `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}부터` : ''
 }
+
+/** 약속 [결과 남기기] 로 적은 글인가('2차 미팅 — 했어요 …') — 지울 때 같이 저장한 것은 남는다고 알린다(services/apptResult 가 적는 꼴) */
+export const ENTRY_SAVED = /^[^\n]{1,80} — 했어요(\n|$)/

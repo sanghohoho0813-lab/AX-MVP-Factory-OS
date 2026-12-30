@@ -35,6 +35,7 @@ import {
   PAY_METHOD_LABEL,
   addMonths,
   costCsv,
+  toKrw,
   daysBetween,
   isActiveSub,
   krwShort,
@@ -679,7 +680,7 @@ function MoneyContent({ workspaceId }: { workspaceId: string | null }) {
             setSubs((prev) => [saved, ...prev.filter((x) => x.id !== saved.id)])
             setSheet(null)
             const n = nextCharge(saved, today)
-            showToast(saved.endDate ? `${saved.name} 해지로 적었습니다` : `${saved.name} — 다음 결제 ${md(n)}`)
+            showToast(saved.endDate ? `${saved.name} 해지로 적었습니다` : `${saved.name} ${moneyText(saved.amount, saved.currency)}${saved.currency === 'USD' ? `(약 ${krwShort(toKrw(saved.amount, 'USD', settings))})` : ''} — 다음 결제 ${md(n)}`)
           }}
           onDelete={
             sheet.item

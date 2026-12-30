@@ -66,7 +66,7 @@ import { CONTRACT_KIND_LABEL, FEE_CONDITION_ORDER, emptyContract, isCustomDocume
 import { documentMetaOf, makeCustomDocumentKey } from './clientOpsDocuments'
 import { normalizeSales } from './salesPipeline'
 import { normalizeDocRequests } from './docRequests'
-import { normalizeNotices } from './outbound'
+import { normalizeNotices, normalizeSentTrace } from './outbound'
 import { normalizeUploadHint } from './uploadHint'
 import { normalizeApptGo } from './apptGo'
 import { normalizeCaseConsent } from './marketing/clientCase'
@@ -630,6 +630,7 @@ export function normalizeClientOps(value: Partial<ClientOpsRecord> & LegacyShape
             text: a.text,
             serviceKey: (a.serviceKey as ServiceKey | null) ?? null,
             at: a.at,
+            ...normalizeSentTrace(a.sent),
           }))
           .slice(0, ACTIVITY_LIMIT)
       : [],

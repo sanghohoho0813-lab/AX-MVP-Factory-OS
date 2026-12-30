@@ -69,9 +69,12 @@ export function ActivityLog({
   entries,
   /** 접이식 구역 안에 들어갈 때 — 카드 안 카드가 되지 않도록 감싸지 않는다 */
   bare = false,
+  under,
 }: {
   entries: ActivityEntry[]
   bare?: boolean
+  /** 그 줄 아래에 붙일 것(보낸 글 보기 · 안 보냈어요) */
+  under?: (entry: ActivityEntry) => ReactNode
 }) {
   const [shown, setShown] = useState(PAGE)
   const visible = entries.slice(0, shown)
@@ -114,6 +117,7 @@ export function ActivityLog({
                     <p className="text-[0.875rem] text-slate-400">
                       <time dateTime={a.at}>{activityTimeText(a.at)}</time>
                     </p>
+                    {under?.(a)}
                   </div>
                 </li>
               )

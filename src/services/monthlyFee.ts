@@ -250,6 +250,16 @@ export function withMonthlyAmount(record: ClientOpsRecord, id: string, fromYm: s
   return withActivity(withCash(record, after), 'fee_added', `매달 받는 돈 금액 — ${monthlyName(rows[0].label)} ${Number(fromYm.slice(5, 7))}월부터 월 ${wonText(Math.round(amount))}(${rows.length}번)`, null, at)
 }
 
+/** D-1051 이 달부터 받는 날 바꾸기 — 아직 안 받은 그 달부터의 줄만(예전에는 그만 받기 → 새로 넣기뿐이었다). 일부만 받은 달의 나머지는 약속한 날 그대로 둔다 */
+export function withMonthlyDay(record: ClientOpsRecord, id: string, fromYm: string, day: number, at?: string): ClientOpsRecord {
+  if (!YM.test(fromYm) || !(day >= 1 && day <= LAST_DAY)) return record
+  const hit = (f: FeeItem) => f.monthly === id && !f.receivedAt && monthOf(f) >= fromYm && feeFamily(record.fees, f.id).length < 2 && dueIn(monthOf(f), day) !== f.dueDate
+  const rows = record.fees.filter(hit)
+  if (!rows.length) return record
+  const after: ClientOpsRecord = { ...record, fees: record.fees.map((f) => (hit(f) ? { ...f, dueDate: dueIn(monthOf(f), day) } : f)) }
+  return withActivity(after, 'fee_added', `매달 받는 돈 받는 날 — ${monthlyName(rows[0].label)} ${Number(fromYm.slice(5, 7))}월부터 매달 ${dayWord(day)}(${rows.length}번)`, null, at)
+}
+
 /** 이 달부터 그만 받기 — 아직 안 받은 그 달부터의 줄을 뺀다(그 앞의 못 받은 달은 남는다) */
 export function withoutMonthlyFrom(record: ClientOpsRecord, id: string, fromYm: string, at?: string): ClientOpsRecord {
   if (!YM.test(fromYm)) return record

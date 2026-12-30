@@ -198,6 +198,9 @@ import { CLIENT_TYPE_LABEL, clientTypeOf, rememberClientTypeView, withClientType
 import { allDocumentMetas, emptyDocumentState } from '../services/clientOpsDocuments'
 import { placeDocument } from '../services/docClassify'
 import { ActivityLog } from '../components/ops/ActivityLog'
+import { SentNotice } from '../components/ops/SentNotice'
+import { keptOf } from '../services/feeRefund'
+import { formatKrw } from '../lib/format'
 // D-713 펼칠 때만 불러온다(AI 비서 기록 읽기 부품)
 const ClientAiWork = lazy(() => import('../components/assistant/ClientAiWork').then((m) => ({ default: m.ClientAiWork })))
 import { ClientSalesCard } from '../components/sales/ClientSalesCard'
@@ -207,7 +210,7 @@ import { useRefer, useReferDue } from '../components/ops/useRefer'
 import { referIndex, referredBy } from '../services/referral'
 import { SALES_SIMPLE } from '../config/salesSimple'
 import { isProspect, salesStageOf, withSalesStage } from '../services/salesPipeline'
-import { leftToast } from '../services/leftClient'
+import { leftToast, leftWhat, leftWorkOf, withLeftDropped } from '../services/leftClient'
 import { ContractCard } from '../components/ops/ContractCard'
 import { ContractPlanSheet } from '../components/ops/ContractPlanSheet'
 import { ContractStageMenu } from '../components/ops/ContractStageMenu'
@@ -1030,10 +1033,40 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
     const sales = salesStageOf(next)
     if (stage !== 'pre' && sales !== 'contracted' && record.sales) next = withSalesStage(next, 'contracted')
     const left = leftToast(next)
+    // D-1051 계약 완료를 잘못 눌렀다가 되돌린 것이면 그때 넣은 돈 · 시작한 업무 · 계약일까지 그 자리에서 한 번에(부탁한 서류가 있으면 할 일도 걸려 있어 '확인할 것' 에서)
+    const w = leftWorkOf(next)
     void commit(next).then((ok) => {
-      if (ok && left) showToast(left)
+      if (!ok || !left) return
+      if (!w || w.as !== 'undone' || w.requests.length) return showToast(left)
+      showToast(`계약 전으로 되돌렸어요 — ${leftWhat(w)}${josa(leftWhat(w), '은/는').slice(leftWhat(w).length)} 남아 있어요`, {
+        label: '같이 빼기',
+        onClick: () => {
+          const now = latestRef.current
+          if (!now || now.id !== next.id) return
+          const cleaned = withLeftDropped(now, { id: w.id, feeIds: w.fees.map((x) => x.id), reqIds: [], works: w.works }, today)
+          if (cleaned === now) return showToast('그 사이 바뀌었어요 — 수금 탭에서 지금 상태를 봐 주세요')
+          void commit(cleaned).then((done) => {
+            if (done) showToast('계약할 때 넣은 것을 뺐어요 — 무엇을 뺐는지는 활동 기록에 있어요')
+          })
+        },
+      })
     })
   }
+
+  /** D-1051 지우는 업체의 남은 할 일은 끝낸 것으로 — 업체만 사라지고 '○○ 서류 받기' 가 오늘 화면에 이름 없이 남았다. 못 지웠으면 다시 연다 */
+  const deleteWithTodos = async () => {
+    if (!record) return
+    const { listJournalFor, setTodosDone } = await import('../services/journalService')
+    const open = (await listJournalFor(workspaceId, record.id).catch(() => [])).filter((e) => (e.entryType === 'follow_up' || !!e.dueDate) && !e.completed)
+    const done = open.length ? await setTodosDone(workspaceId, open.map((e) => e.id), true) : []
+    try {
+      await deleteClient(record)
+    } catch (cause) {
+      if (done.length) await setTodosDone(workspaceId, done, false).catch(() => undefined)
+      throw cause
+    }
+  }
+  const receivedSum = useMemo(() => (record?.fees ?? []).filter((f) => f.receivedAt).reduce((n, f) => n + (keptOf(f) ?? 0), 0), [record])
 
   // D-144: 급한 것 먼저(심각 → 주의 → 남은 날)
   const alerts = useMemo(() => {
@@ -1819,7 +1852,26 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
         </Disclosure>
 
         <Disclosure title="활동 기록" hint={`${record.activity.length}건`}>
-          <ActivityLog entries={record.activity} bare />
+          <ActivityLog
+            entries={record.activity}
+            bare
+            // D-1051 [보냈어요] 를 잘못 눌렀을 때 — 알림이 사라진 뒤에도(대표가 팀장 화면을 볼 때는 없음)
+            under={(a) =>
+              a.sent && !viewingPilot ? (
+                <SentNotice
+                  key={a.id}
+                  entry={a}
+                  clientId={record.id}
+                  workspaceId={workspaceId}
+                  owner={userId ?? 'local'}
+                  onSaved={(saved) => {
+                    latestRef.current = saved
+                    setRecord(saved)
+                  }}
+                />
+              ) : null
+            }
+          />
         </Disclosure>
         {aiWorkOn && (
           <Disclosure title="AI 로 한 일">
@@ -2523,13 +2575,16 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
                               발급일
                               <input
                                 type="date"
+                                max={today}
                                 value={state.issuedAt}
                                 // D-181: 발급일을 손으로 고치면 서류에서 읽은 유효기간 끝은 지운다(새 서류일 수 있다)
                                 onChange={(e) => void commit(withDocument(record, meta.key, { issuedAt: e.target.value, validUntil: undefined }))}
                                 className={`mt-1 ${inputCls}`}
                               />
                               <span data-testid={`doc-expiry-${meta.key}`} className="mt-1 block text-[0.875rem] text-slate-500">
-                                {state.validUntil && view.expiresOn
+                                {state.issuedAt > today
+                                  ? '앞날이에요 — 서류에 적힌 발급일이 맞는지 봐 주세요'
+                                  : state.validUntil && view.expiresOn
                                   ? `${view.expiresOn}까지 유효 (서류에 적힌 유효기간)`
                                   : view.expiresOn
                                     ? `${view.expiresOn}까지 유효 (${meta.validMonths}개월)`
@@ -3213,7 +3268,14 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
                 <li>업무 {SERVICES.length}개의 진행 상태·마감·메모</li>
                 <li>서류 {progress.documentsUsable}/{progress.documentsTotal}건의 기록{canUploadFiles() ? ' (첨부 파일 포함)' : ''}</li>
                 <li>수금 {record.fees.length}건 · 자금 신청 {record.fundingApplications.length}건</li>
+                {/* D-1051 받은 돈이 있는 업체를 지우면 지난달 매출까지 줄어든다 — 모르고 지웠다 */}
+                {receivedSum > 0 && (
+                  <li className="font-semibold break-keep text-danger-700" data-testid="delete-money">
+                    받은 돈 {formatKrw(receivedSum)}도 매출 · 비용 화면과 세무사 자료에서 빠져요
+                  </li>
+                )}
                 <li>메모 {record.notes_list.length}건 · 활동 기록 {record.activity.length}건</li>
+                <li className="break-keep">남은 할 일은 끝낸 것으로 정리해요(업무 일기에 적은 글은 남아요)</li>
               </ul>
               <p className="t-sub mt-3 break-keep text-slate-600">
                 지우는 대신 <strong className="font-semibold">보관하기</strong>를 쓰면 목록·경고에서만 빠지고 기록은
@@ -3270,7 +3332,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
                   disabled={deleting || !deleteChecked}
                   onClick={() => {
                     setDeleting(true)
-                    void deleteClient(record)
+                    void deleteWithTodos()
                       .then(() => {
                         showToast(`${josa(record.companyName, '을/를')} 삭제했습니다.`)
                         navigate('/ops/clients')

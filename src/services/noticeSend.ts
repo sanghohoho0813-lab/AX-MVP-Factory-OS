@@ -8,7 +8,7 @@
 import type { ClientOpsRecord } from '../types/clientOps'
 import { editClient, listClients, saveClient } from './clientOpsService'
 import { listJournal, updateJournalEntry } from './journalService'
-import { sentTitle, withNoticeSent, type OutboundNotice } from './outbound'
+import { sentTitle, withNoticeSent, withNoticeUnsent, type OutboundNotice } from './outbound'
 import { AGAIN_SKIP_KEY, withAgainSkipped } from './recontact'
 
 export interface SentMark {
@@ -79,6 +79,38 @@ export async function markNoticeSent(n: OutboundNotice, o: SentMarkOptions): Pro
       return back
     },
   }
+}
+
+/**
+ * D-1051 활동 기록의 [안 보냈어요] — 알림의 되돌리기를 놓친 뒤에도 그 한 번만 거꾸로.
+ * 끝낸 할 일은 그 안내로 끝낸 것(보낸 때 바로 뒤에 끝난 것)만 다시 연다.
+ */
+export async function unsendNotice(clientId: string, entryId: string, o: { workspaceId: string | null; logOwner: string }): Promise<ClientOpsRecord> {
+  let entry: ClientOpsRecord['activity'][number] | undefined
+  const saved = await editClient(o.workspaceId, clientId, (r) => {
+    entry = r.activity.find((a) => a.id === entryId)
+    return withNoticeUnsent(r, entryId)
+  })
+  if (!entry) return saved
+  const at = entry.at
+  const ids = new Set(entry.sent?.todos ?? [])
+  if (ids.size) {
+    const list = await listJournal(o.workspaceId).catch(() => [])
+    for (const t of list) {
+      const gap = Date.parse(t.completedAt ?? '') - Date.parse(at)
+      if (ids.has(t.id) && t.completed && gap >= -5_000 && gap < 120_000) await updateJournalEntry(t, { completed: false }).catch(() => undefined)
+    }
+  }
+  if (o.logOwner) {
+    try {
+      const m = await import('./outboundLog')
+      const hit = m.sentNear(await m.loadSent(o.workspaceId, o.logOwner), clientId, at)
+      if (hit) await m.removeSent(o.workspaceId, o.logOwner, hit.id, hit.at)
+    } catch {
+      // 글 기록만 남는다 — 안내는 되돌아갔다
+    }
+  }
+  return saved
 }
 
 /**

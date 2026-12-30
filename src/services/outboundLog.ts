@@ -58,6 +58,12 @@ export function prevMonthAt(at: string): string {
   return `${m === 1 ? y - 1 : y}-${String(m === 1 ? 12 : m - 1).padStart(2, '0')}-01T00:00:00.000Z`
 }
 
+/** 활동 기록 한 줄(보낸 때)의 글 — 같은 업체 · 1분 안에 적힌 가장 가까운 것 */
+export function sentNear(list: readonly SentEntry[], clientId: string, at: string): SentEntry | null {
+  const gap = (e: SentEntry) => Math.abs(Date.parse(e.at) - Date.parse(at))
+  return list.filter((e) => e.clientId === clientId && gap(e) < 60_000).sort((a, b) => gap(a) - gap(b))[0] ?? null
+}
+
 const norm = (s: string) => String(s ?? '').toLowerCase().replace(/\s+/g, '')
 const wordsOf = (q: string) =>
   String(q ?? '')

@@ -13,6 +13,7 @@ import {
   updateJournalEntry,
 } from '../../services/journalService'
 import { nowIso, todayLocalDate } from '../../lib/appClock'
+import { ENTRY_SAVED } from '../../services/journalKind'
 import { applyTalk } from '../../services/homeAsk/talkApply'
 
 /**
@@ -115,7 +116,7 @@ export function ClientJournalTab({
       <ConfirmModal
         open={pendingDelete !== null}
         title="기록 삭제"
-        message="이 기록을 지웁니다. 되돌릴 수 없습니다."
+        message={pendingDelete?.clientId && ENTRY_SAVED.test(pendingDelete.content) ? '이 글만 지워요(되돌릴 수 없어요). 약속 결과를 적을 때 같이 저장한 회사 정보 · 다음 약속 · 부탁한 서류는 업체 화면에 그대로 있어요.' : '이 기록을 지웁니다. 되돌릴 수 없습니다.'}
         confirmLabel="지우기"
         danger
         onConfirm={() => { const t = pendingDelete; setPendingDelete(null); if (t) void mutate(() => deleteJournalEntry(t), '지웠습니다.') }}

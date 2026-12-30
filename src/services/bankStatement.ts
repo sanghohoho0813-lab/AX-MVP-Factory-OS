@@ -230,11 +230,12 @@ export interface NamedRecord {
   people: string[]
   payers: string[]
 }
-type NameSource = Pick<ClientOpsRecord, 'companyName' | 'representativeName' | 'contactName'> & { fees?: readonly Pick<FeeItem, 'note'>[] }
+type NameSource = Pick<ClientOpsRecord, 'companyName' | 'representativeName' | 'contactName'> & { fees?: readonly (Pick<FeeItem, 'note'> & Partial<Pick<FeeItem, 'receivedAt'>>)[] }
 export const namesOf = (r: NameSource): NamedRecord => ({
   c: flat(r.companyName),
   people: [r.representativeName, r.contactName].map((n) => personOf(n ?? '')).filter((n) => n.length >= 2),
-  payers: [...new Set((r.fees ?? []).flatMap((f) => payersIn(f.note ?? '').map(flat)))].filter((n) => n.length >= 2),
+  // D-1051 받은 줄에서만 배운다 — 잘못 맞춰 되돌린 줄의 메모에 남은 이름으로 또 그 업체를 켜 두지 않게
+  payers: [...new Set((r.fees ?? []).filter((f) => f.receivedAt !== null).flatMap((f) => payersIn(f.note ?? '').map(flat)))].filter((n) => n.length >= 2),
 })
 
 export type NameHit = 'company' | 'person' | 'payer' | ''
@@ -595,7 +596,13 @@ export function matchIns(rows: readonly BankRow[], input: BankInput): BankIn[] {
     const owners = new Set(cands.map((c) => c.opt.fees[0]?.clientId ?? c.opt.income?.clientId ?? ''))
     const owner = owners.size === 1 ? input.records.find((r) => r.id === [...owners][0]) : undefined
     const base = { fit: target.fit, clientId: owner?.id ?? '', clientName: owner?.companyName ?? '' }
-    if (why || !pick) {
+    // D-1051 이름만으로 맞춘 줄(회사 이름이 아님) — 같은 날 같은 금액이 다른 업체에 이미 입금으로 적혀 있으면 켜 두지 않는다(같은 돈이 두 업체에 들어가지 않게)
+    const elsewhere = pick && !why && target.level === 3 && !hits.some((r) => nameFit(namesOf(r), row.who, row.note).hit === 'company') ? gots.find((g) => loose(g) && single(g) && g.on === row.date && g.amount === row.amount && g.clientId !== owner?.id) : undefined
+    if (elsewhere) {
+      take(elsewhere)
+      optionParts(target.opt).forEach((k) => held.add(k))
+      put(row, { kind: 'maybe', ...base, options: options.map((c) => c.opt), why: `${elsewhere.label} — 같은 날 이미 입금으로 적었어요. 다른 돈이면 켜 주세요`, doubt: true })
+    } else if (why || !pick) {
       const doubt = !!wrote && why.includes('이미 입금으로')
       // 이미 적은 돈일 수 있다고 알린 것은 다음 줄에 또 쓰지 않는다
       if (doubt && wrote) take(wrote)

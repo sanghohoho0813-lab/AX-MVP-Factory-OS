@@ -8,6 +8,7 @@
  * 같아야 하므로, 저장 함수(withService·withFee …)를 상세 화면과 똑같이 쓴다.
  */
 
+import { unreceive, withCashFloor } from '../../services/feeFix'
 import { refundedOf } from '../../services/feeRefund'
 import { useState } from 'react'
 import { Check, Plus } from 'lucide-react'
@@ -140,7 +141,7 @@ export function ClientMoneySheet({
     if (adding || amount <= 0) return
     setAdding(true)
     try {
-      const ok = await onSave(withNewFee(record, { kind, label: FEE_KIND_LABEL[kind], amount: amount > 0 ? amount : null, dueDate: due }))
+      const ok = await onSave(withCashFloor(withNewFee(record, { kind, label: FEE_KIND_LABEL[kind], amount: amount > 0 ? amount : null, dueDate: due })))
       if (ok === false) return
       setAmount(0)
       setDue('')
@@ -180,7 +181,7 @@ export function ClientMoneySheet({
                       checked={fee.receivedAt !== null}
                       // D-1050 돌려준 기록이 있는 돈은 여기서 한 번에 풀지 않는다(돌려준 기록까지 사라진다 — 수금 탭에서)
                       disabled={refundedOf(fee) > 0}
-                      onChange={(e) => onSave(withFee(record, fee.id, { receivedAt: e.target.checked ? today : null }))}
+                      onChange={(e) => onSave(e.target.checked ? withFee(record, fee.id, { receivedAt: today }) : unreceive(record, fee.id).record)}
                       className="size-5 accent-brand-600"
                     />
                     <span className="t-meta font-semibold text-slate-600">입금</span>

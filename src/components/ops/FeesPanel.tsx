@@ -7,12 +7,13 @@
  * 입력 칸은 '고치기' 를 눌렀을 때만. 입금은 한 번 더 묻고(오늘 N원 입금으로 처리할까요?), 되돌릴 수 있다.
  * 영업자 수수료는 값이 있을 때만 한 줄로 — 핵심 숫자와 다투지 않게.
  */
+import { followAmount, restOfPart, unreceive, withCashFloor, type AmountFollow } from '../../services/feeFix'
 import { refundTarget } from '../../services/command/feeCommand'
 import { leftAs } from '../../services/leftClient'
 import { keptOf, refundProblem, refundsOf, withoutRefund, withRefund } from '../../services/feeRefund'
 import { canSplit, withPartialFee } from '../../services/partialFee'
 import { useMoneyWords } from './useMoneyWords'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Check, ChevronDown, Pencil, Plus, Repeat, Undo2 } from 'lucide-react'
 import { withInvoice } from '../../services/taxInvoice'
@@ -55,6 +56,43 @@ export function FeeStateBadge({ state }: { state: FeeState }) {
 }
 
 const md = (d: string) => `${Number(d.slice(5, 7))}월 ${Number(d.slice(8))}일`
+/** 다른 해의 날이면 해까지 — '12월 20일 입금' 만으로는 내년으로 잘못 적은 것을 알 수 없다 */
+const mdFar = (d: string, today: string) => (d > today || Math.abs(Date.parse(today) - Date.parse(d)) > 300 * 86_400_000 ? `${d.slice(0, 4)}년 ${md(d)}` : md(d))
+
+/** 이미 지난 날을 고치는 칸 — 적는 중간 값(2년 · 202년)과 앞날은 저장하지 않는다 */
+function PastDay({ value, today, label, className, onSave }: { value: string; today: string; label: string; className: string; onSave: (day: string) => void }) {
+  const [text, setText] = useState(value)
+  const [shown, setShown] = useState(value)
+  if (shown !== value) {
+    setShown(value)
+    setText(value)
+  }
+  return (
+    <>
+      <input
+        type="date"
+        aria-label={label}
+        value={text}
+        max={today}
+        onChange={(e) => {
+          const v = e.target.value
+          setText(v)
+          if (v >= '2000-01-01' && v <= today && v !== value) onSave(v)
+        }}
+        onBlur={() => {
+          if (!text) setText(value)
+        }}
+        className={className}
+      />
+      {text > today && (
+        <span role="alert" className="t-sub w-full break-keep text-danger-700" data-testid="fee-day-future">
+          아직 오지 않은 날이에요 — 저장하지 않았어요. 들어온 날을 골라 주세요
+        </span>
+      )}
+    </>
+  )
+}
+
 const chip = (on: boolean) =>
   `tap t-sub inline-flex min-h-10 items-center rounded-full border px-3 py-1.5 font-semibold whitespace-nowrap ${on ? 'border-brand-600 bg-brand-600 text-white' : 'border-slate-300 bg-white text-slate-700 hover:border-brand-400'}`
 
@@ -121,6 +159,14 @@ function FeeLine({
   const m = feeMathOf(fee)
   const service = fee.serviceKey ? SERVICES.find((s) => s.key === fee.serviceKey)?.shortLabel : null
   const patch = (p: Partial<FeeItem>) => onChange(withFee(record, fee.id, p))
+  // D-1051 금액을 고치면 나머지 줄 · 계약금액도 같이 — 다 적고 칸을 떠날 때 한 번(적는 중간 값으로 맞추지 않게)
+  const wasAmount = useRef<number | null>(null)
+  const [followed, setFollowed] = useState('')
+  const follow = (at: ClientOpsRecord, was: number | null): AmountFollow | null => {
+    const out = followAmount(at, fee.id, was)
+    setFollowed(out ? [out.rest === undefined ? '' : out.rest > 0 ? `나머지를 ${formatKrw(out.rest)}으로 맞췄어요` : '다 받은 돈이라 나머지 줄을 뺐어요', out.cash === undefined ? '' : `계약금액도 ${formatKrw(out.cash)}으로 같이 바꿨어요`].filter(Boolean).join(' · ') : '')
+    return out
+  }
   // D-985 저절로 바꾸지 않고 [조건 충족됨] 을 사람이 누른다(위에서 센 '받을 때가 된 것 같은 돈')
   const ready = state === 'waiting' && readyProp
 
@@ -148,7 +194,7 @@ function FeeLine({
           <span className="t-sub inline-flex items-center gap-1 font-semibold text-success-700" data-testid="fee-received">
             {/* D-627 '8월 25일 입금' 으로 짧게(화면 읽기에는 '입금 완료' 그대로) */}
             <Check aria-hidden="true" className="size-4" /> <span className="sr-only">입금 완료 · </span>
-            {md(fee.receivedAt as string)} 입금
+            {mdFar(fee.receivedAt as string, today)} 입금
           </span>
         ) : (
           <>
@@ -208,7 +254,7 @@ function FeeLine({
       ) : (
         <div role="alertdialog" aria-label={confirm === 'in' ? '입금 확인' : '입금 되돌리기'} className="flex flex-wrap items-center gap-2 rounded-(--radius-control) border border-slate-200 bg-white px-3 py-2.5" data-testid="fee-confirm">
           <span className="t-body min-w-0 break-keep font-semibold text-slate-900">
-            {confirm === 'in' ? `오늘(${md(today)}) ${fee.amount === null ? '' : `${formatKrw(fee.amount)} `}입금으로 처리할까요?` : `입금 표시를 지울까요? (아직 안 들어온 돈이 됩니다${refunds.length ? ' · 돌려준 기록도 지워져요' : ''})`}
+            {confirm === 'in' ? `오늘(${md(today)}) ${fee.amount === null ? '' : `${formatKrw(fee.amount)} `}입금으로 처리할까요?` : `입금 표시를 지울까요? (아직 안 들어온 돈이 됩니다${refunds.length ? ' · 돌려준 기록도 지워져요' : restOfPart(record, fee) ? ' · 나머지와 한 줄로 합쳐요' : ''})`}
           </span>
           <span className="ml-auto flex gap-2">
             <Button
@@ -216,7 +262,7 @@ function FeeLine({
               size="sm"
               onClick={() => {
                 setConfirm(null)
-                void patch(confirm === 'in' ? { receivedAt: today } : { receivedAt: null })
+                void (confirm === 'in' ? patch({ receivedAt: today }) : onChange(unreceive(record, fee.id).record))
               }}
             >
               {confirm === 'in' ? '네, 입금 완료' : '네, 지우기'}
@@ -369,20 +415,38 @@ function FeeLine({
                 <input
                   aria-label={`${fee.label} 금액`}
                   value={fee.amount === null ? '' : fee.amount.toLocaleString('ko-KR')}
+                  onFocus={() => {
+                    wasAmount.current = fee.amount
+                  }}
                   onChange={(e) => {
                     const n = parseAmount(e.target.value)
                     void patch({ amount: n > 0 ? n : null })
+                  }}
+                  onBlur={() => {
+                    const out = follow(record, wasAmount.current)
+                    if (out) void onChange(out.record)
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') e.currentTarget.blur()
                   }}
                   inputMode="numeric"
                   placeholder="미정"
                   className="t-body h-11 w-32 rounded-(--radius-control) border border-slate-300 bg-white px-3 text-right font-semibold tabular-nums"
                 />
-                <button type="button" aria-label={`${fee.label} 금액에 100만원 더하기`} onClick={() => void patch({ amount: (fee.amount ?? 0) + 1_000_000 })} className="tap t-sub rounded-(--radius-control) border border-slate-200 bg-white px-2 py-2 font-semibold text-slate-600">
+                <button type="button" aria-label={`${fee.label} 금액에 100만원 더하기`} onClick={() => {
+                    const next = withFee(record, fee.id, { amount: (fee.amount ?? 0) + 1_000_000 })
+                    void onChange(follow(next, fee.amount)?.record ?? next)
+                  }} className="tap t-sub rounded-(--radius-control) border border-slate-200 bg-white px-2 py-2 font-semibold text-slate-600">
                   +100만
                 </button>
               </span>
             </label>
           </div>
+          {followed && (
+            <p role="status" className="t-sub break-keep text-slate-700" data-testid="fee-followed">
+              {followed}
+            </p>
+          )}
           <div className="flex flex-col gap-1.5">
             <span className="t-sub font-medium text-slate-600">받는 조건</span>
             <ConditionChips value={fee.conditionKind ?? ''} labelPrefix={fee.label} onChange={(k) => void patch({ conditionKind: k, conditionMetAt: null })} />
@@ -404,15 +468,7 @@ function FeeLine({
           {fee.receivedAt && (
             <label className="t-sub flex flex-wrap items-center gap-2 font-medium text-success-700">
               입금일
-              <input
-                type="date"
-                aria-label={`${fee.label} 입금일`}
-                value={fee.receivedAt}
-                onChange={(e) => {
-                  if (e.target.value) void patch({ receivedAt: e.target.value })
-                }}
-                className="t-body h-11 rounded-(--radius-control) border border-success-200 bg-white px-3 tabular-nums"
-              />
+              <PastDay label={`${fee.label} 입금일`} value={fee.receivedAt} today={today} onSave={(receivedAt) => void patch({ receivedAt })} className="t-body h-11 rounded-(--radius-control) border border-success-200 bg-white px-3 tabular-nums" />
             </label>
           )}
           {fee.receivedAt && kept > 0 && !back && (
@@ -533,7 +589,7 @@ export function FeesPanel({
     if (adding) return
     setAdding(true)
     const ok = await onChange(
-      withNewFee(record, {
+      withCashFloor(withNewFee(record, {
         kind,
         serviceKey: serviceKey === '' ? null : serviceKey,
         amount: amount > 0 ? amount : null,
@@ -541,7 +597,7 @@ export function FeesPanel({
         agentName,
         dueDate,
         ...(cond ? { conditionKind: cond } : {}),
-      }),
+      })),
     )
     setAdding(false)
     if (ok === false) return

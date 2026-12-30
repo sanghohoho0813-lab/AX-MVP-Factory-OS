@@ -334,6 +334,8 @@ export function AmountField({
   label?: string
   id?: string
 }) {
+  // D-1051 '-220만' 이 말없이 220만이 되어 환불한 돈이 받을 돈으로 들어갔다
+  const [minus, setMinus] = useState(false)
   return (
     <div>
       <label htmlFor={id} className="text-[0.875rem] font-medium text-slate-600">
@@ -343,7 +345,11 @@ export function AmountField({
         <input
           id={id}
           value={value === 0 ? '' : value.toLocaleString('ko-KR')}
-          onChange={(e) => onChange(parseAmount(e.target.value))}
+          onChange={(e) => {
+            const less = /^\s*[-−–]/.test(e.target.value)
+            setMinus(less)
+            if (!less) onChange(parseAmount(e.target.value))
+          }}
           inputMode="numeric"
           placeholder="0"
           className="w-36 rounded-(--radius-control) border border-slate-300 px-2 py-2 text-right text-[1rem] font-semibold tabular-nums"
@@ -368,6 +374,11 @@ export function AmountField({
           지우기
         </button>
       </div>
+      {minus && (
+        <p role="alert" className="t-sub mt-1 break-keep text-danger-700" data-testid="amount-minus">
+          빼는 금액은 적지 않아요 — 받은 돈을 돌려줬으면 받은 줄의 되돌리기(화살표) 에서 [고객에게 돌려줬어요]
+        </p>
+      )}
     </div>
   )
 }

@@ -7,7 +7,12 @@ import { BottomSheet } from '../ui/primitives'
 import { Button } from '../ui/Button'
 import { AiSoonButton } from '../ui/AiSoonButton'
 import { ClientPickerOptions } from '../ops/ClientPickerOptions'
+import { costCategoryOf } from '../../services/finance/moneyWords'
+import { localDateOf } from '../../lib/appClock'
 import {
+  addMonths,
+  chargedBefore,
+  pricesAfter,
   COST_CATEGORY_LABEL,
   COST_CATEGORY_ORDER,
   INCOME_CATEGORY_LABEL,
@@ -407,9 +412,11 @@ export function SubscriptionSheet({
   onClose: () => void
 }) {
   const [name, setName] = useState(initial?.name ?? '')
-  const [category, setCategory] = useState<CostCategory>(initial?.category ?? 'ai')
+  // D-1051 처음 값은 원 · 분류는 이름으로 — '사무실 월세 300,000' 이 말없이 $300,000(4억 2천만 원) · AI 도구로 들어갔다. 자주 쓰는 것 칩을 누르면 그 통화로
+  const [picked, setCategory] = useState<CostCategory | null>(initial?.category ?? null)
+  const category = picked ?? costCategoryOf(name)
   const [amountText, setAmountText] = useState(initial ? amountInputText(initial.amount, initial.currency) : '')
-  const [currency, setCurrency] = useState<Currency>(initial?.currency ?? 'USD')
+  const [currency, setCurrency] = useState<Currency>(initial?.currency ?? 'KRW')
   const [cycle, setCycle] = useState<Cycle>(initial?.cycle ?? 'monthly')
   const [day, setDay] = useState(initial?.billingDay ?? Number(today.slice(8, 10)))
   const [month, setMonth] = useState(initial?.billingMonth ?? Number(today.slice(5, 7)))
@@ -421,6 +428,14 @@ export function SubscriptionSheet({
   const [error, setError] = useState('')
   const [confirmDel, setConfirmDel] = useState(false)
 
+  // D-1051 금액이 바뀌면 언제부터인지 — 예전에는 지난달 비용까지 새 금액으로 바뀌었다(이미 세무사에게 준 기간도)
+  const ym = today.slice(0, 7)
+  const nowAmount = readAmount(amountText, currency)
+  const changed = !!initial && !!nowAmount && (nowAmount.amount !== initial.amount || nowAmount.currency !== initial.currency) && chargedBefore(initial, ym)
+  // 오늘 넣은 것을 바로 고치는 것은 잘못 적은 것이다
+  const [from, setFrom] = useState(() => (initial && localDateOf(initial.createdAt) === today ? '' : ym))
+  const wasText = initial ? moneyText(initial.amount, initial.currency) : ''
+
   const save = async (patch: Partial<SubscriptionInput> = {}) => {
     const a = readAmount(amountText, currency)
     if (!name.trim()) return setError('이름을 적어 주세요.')
@@ -428,7 +443,7 @@ export function SubscriptionSheet({
     setBusy(true)
     setError('')
     try {
-      await onSave({ name: name.trim(), category, amount: a.amount, currency: a.currency, cycle, billingDay: day, billingMonth: month, payMethod, startDate, endDate, memo: memo.trim(), ...patch })
+      await onSave({ name: name.trim(), category, amount: a.amount, currency: a.currency, cycle, billingDay: day, billingMonth: month, payMethod, startDate, endDate, memo: memo.trim(), prices: initial ? (changed ? pricesAfter(initial, from) : initial.prices) : undefined, ...patch })
     } catch (cause) {
       setError(errorText(cause, '저장하지 못했습니다.'))
     } finally {
@@ -471,6 +486,24 @@ export function SubscriptionSheet({
           <input id="sub-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="예: Claude Max · 사무실 인터넷" className={inputCls} />
         </Row>
         <AmountField text={amountText} onText={setAmountText} currency={currency} onCurrency={setCurrency} settings={settings} testid="sub-amount" />
+        {changed && (
+          <Row label="언제부터 이 금액인가요">
+            <div className="flex flex-wrap gap-1.5" data-testid="sub-from">
+              <Chip on={from === ym} onClick={() => setFrom(ym)} testid="sub-from-now">
+                이번 달부터
+              </Chip>
+              <Chip on={from === addMonths(ym, 1)} onClick={() => setFrom(addMonths(ym, 1))} testid="sub-from-next">
+                다음 달부터
+              </Chip>
+              <Chip on={from === ''} onClick={() => setFrom('')} testid="sub-from-all">
+                잘못 적었어요
+              </Chip>
+            </div>
+            <span className="t-meta break-keep text-slate-600" data-testid="sub-from-say">
+              {from ? `${from === ym ? '지난달' : '이번 달'}까지는 ${wasText} 그대로 둬요.` : `${initial?.prices?.length ? '앞서 금액을 바꾼 때부터' : '지난달 비용도'} 새 금액으로 바뀌어요.`}
+            </span>
+          </Row>
+        )}
         <Row label="언제 결제되나요">
           <div className="flex flex-wrap items-center gap-2">
             <Chip on={cycle === 'monthly'} onClick={() => setCycle('monthly')} testid="sub-monthly">

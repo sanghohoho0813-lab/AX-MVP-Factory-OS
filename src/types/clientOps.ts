@@ -611,6 +611,23 @@ export interface ActivityEntry {
   serviceKey: ServiceKey | null
   /** 발생 시각 */
   at: string
+  /** D-1051 [보냈어요] 로 적힌 줄 — 잘못 눌렀을 때 이 한 번만 거꾸로 돌릴 수 있게 그때 바꾼 것 */
+  sent?: SentTrace
+}
+
+export interface SentTrace {
+  /** 보낸 것으로 적은 날 (YYYY-MM-DD) */
+  on: string
+  /** 보낸 기록 열쇠 → 그 전 값(없었으면 '') */
+  notices?: [string, string][]
+  /** 다시 부탁한 것으로 적은 서류 요청 → 그 전 '다시 부탁한 날' */
+  resent?: [string, string][]
+  /** 이 안내로 끝낸 서류 요청 */
+  closed?: string[]
+  /** 이 안내로 끝난 다음 약속 */
+  next?: { text: string; date: string }
+  /** 이 안내로 끝낸 할 일(업무 일기 id) */
+  todos?: string[]
 }
 
 /* ------------------------------------------------------------------ */

@@ -71,8 +71,15 @@ export interface Subscription {
   endDate: string
   payMethod: PayMethod
   memo: string
+  /** D-1051 금액이 바뀌기 전 값 — until 달(YYYY-MM)까지는 그 금액으로 센다(지난달 비용이 조용히 바뀌지 않게) */
+  prices?: SubPrice[]
   createdAt: string
   updatedAt: string
+}
+export interface SubPrice {
+  until: string
+  amount: number
+  currency: Currency
 }
 
 /** 그때그때 쓴 돈 */
@@ -197,6 +204,27 @@ export function chargeDateIn(s: Pick<Subscription, 'cycle' | 'billingDay' | 'bil
   if (isYmd(s.endDate) && date > s.endDate) return ''
   return date
 }
+
+/** D-1051 그 달에 내던 금액 — 금액이 바뀌기 전 달은 예전 금액 */
+export function priceIn(s: Pick<Subscription, 'amount' | 'currency' | 'prices'>, ym: string): { amount: number; currency: Currency } {
+  const old = [...(s.prices ?? [])].sort((a, b) => a.until.localeCompare(b.until)).find((p) => ym <= p.until)
+  return old ?? s
+}
+
+const pick = (p: { amount: number; currency: Currency }) => ({ amount: p.amount, currency: p.currency })
+
+/** 금액을 from 달부터 바꾼다 — 그 전 달은 예전 금액으로 남긴다. from 이 '' 이면 앞서 바꾼 때부터(없으면 처음부터) 이 금액이었던 것으로 */
+export function pricesAfter(s: Pick<Subscription, 'amount' | 'currency' | 'prices'>, from: string): SubPrice[] {
+  const kept = s.prices ?? []
+  if (!from) return kept
+  const until = addMonths(from, -1)
+  const earlier = kept.filter((p) => p.until < until)
+  const { amount, currency } = priceIn(s, until)
+  return [...earlier, { until, amount, currency }].slice(-24)
+}
+
+/** 이 달 앞에 결제한 적이 있나(금액이 바뀌면 '언제부터' 를 물어야 하나) */
+export const chargedBefore = (s: Subscription, ym: string): boolean => Array.from({ length: 24 }, (_, i) => addMonths(ym, -1 - i)).some((m) => !!chargeDateIn(s, m))
 
 /** 다음 결제일(오늘 포함) — 해지했으면 '' */
 export function nextCharge(s: Subscription, today: string): string {
@@ -431,10 +459,11 @@ export function costInMonth(
   const lines: CostLine[] = []
   for (const s of input.subscriptions) {
     const d = chargeDateIn(s, ym)
-    if (!d || !(s.amount > 0)) continue
+    const p = priceIn(s, ym)
+    if (!d || !(p.amount > 0)) continue
     // D-150: 달러 정기 결제는 그 달에 쓰던 환율로
-    const subKrw = s.currency === 'USD' ? Math.round(s.amount * rateFor(settings, ym)) : toKrw(s.amount, s.currency, settings)
-    lines.push({ id: `sub:${s.id}`, source: 'subscription', date: d, name: s.name, category: s.category, krw: subKrw, amount: s.amount, currency: s.currency, payMethod: s.payMethod, memo: s.memo, clientId: '' })
+    const subKrw = p.currency === 'USD' ? Math.round(p.amount * rateFor(settings, ym)) : toKrw(p.amount, p.currency, settings)
+    lines.push({ id: `sub:${s.id}`, source: 'subscription', date: d, name: s.name, category: s.category, krw: subKrw, amount: p.amount, currency: p.currency, payMethod: s.payMethod, memo: s.memo, clientId: '' })
   }
   for (const e of input.expenses) {
     if (!isYmd(e.date) || ymOf(e.date) !== ym || !(e.amount > 0)) continue
@@ -505,7 +534,10 @@ export function outlook(
 export function upcomingCharges(subs: readonly Subscription[], today: string, days = 3): { sub: Subscription; date: string; inDays: number }[] {
   return subs
     .filter((s) => isActiveSub(s, today) && s.amount > 0)
-    .map((sub) => ({ sub, date: nextCharge(sub, today) }))
+    .map((s) => {
+      const date = nextCharge(s, today)
+      return { sub: date ? { ...s, ...pick(priceIn(s, ymOf(date))) } : s, date }
+    })
     .filter((x) => x.date && daysBetween(today, x.date) <= days)
     .map((x) => ({ ...x, inDays: daysBetween(today, x.date) }))
     .sort((a, b) => a.date.localeCompare(b.date))
@@ -527,6 +559,10 @@ export function normalizeSubscription(raw: unknown, id: string, now: string): Su
   if (!name) return null
   const day = typeof r.billingDay === 'number' && r.billingDay >= 1 && r.billingDay <= 31 ? Math.round(r.billingDay) : 1
   const month = typeof r.billingMonth === 'number' && r.billingMonth >= 1 && r.billingMonth <= 12 ? Math.round(r.billingMonth) : 1
+  const prices = (Array.isArray(r.prices) ? (r.prices as unknown[]) : []).flatMap((x): SubPrice[] => {
+    const p = (x && typeof x === 'object' ? x : {}) as Record<string, unknown>
+    return typeof p.until === 'string' && /^\d{4}-\d{2}$/.test(p.until) && posNum(p.amount) > 0 ? [{ until: p.until, amount: posNum(p.amount), currency: cur(p.currency) }] : []
+  })
   return {
     id,
     name,
@@ -540,6 +576,7 @@ export function normalizeSubscription(raw: unknown, id: string, now: string): Su
     endDate: isYmd(r.endDate) ? r.endDate : '',
     payMethod: pay(r.payMethod),
     memo: str(r.memo, 200),
+    ...(prices.length ? { prices: prices.slice(-24) } : {}),
     createdAt: str(r.createdAt, 40) || now,
     updatedAt: str(r.updatedAt, 40) || now,
   }
