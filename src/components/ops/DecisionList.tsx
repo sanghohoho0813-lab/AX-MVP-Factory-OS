@@ -72,6 +72,11 @@ export function useDecisionAnswer({
   const saveRef = useRef(save)
   saveRef.current = save
 
+  /** 접수한(또는 접수를 되돌린) 공고의 '신청 준비' 할 일 맞추기 — 못 해도 답 저장에는 영향이 없다 */
+  const settlePrep = (before: ClientOpsRecord, after: ClientOpsRecord) => {
+    void import('../../services/pitchFollow').then((m) => m.settleApplyPrep(workspaceId, before, after)).catch(() => undefined)
+  }
+
   /** D-161: 그 답이 바꾼 것만 되돌린다(기록 · 할 일). 복사한 문구 · 고객 화면에 올린 요청은 되돌리지 않는다 */
   const undo = async (steps: { d: Decision; prev: ClientOpsRecord; next: ClientOpsRecord }[], todos: JournalEntry[], closed?: Promise<string[]>) => {
     try {
@@ -81,6 +86,8 @@ export function useDecisionAnswer({
         if (!cur) continue
         const { undoDecision } = await decisionsEngine()
         const saved = await saveRef.current(undoDecision(cur, st.prev, st.next, st.d.id))
+        // D-1066 '접수했어요' 를 되돌리면 그때 같이 끝낸 '신청 준비' 할 일도 다시 연다
+        if (saved && st.d.effect.type === 'apply') settlePrep(cur, saved)
         // D-1025 업체 기록을 못 되돌렸으면 할 일도 지우지 않는다(할 일만 사라지고 '되돌렸습니다' 라고 했다)
         if (!saved) throw new Error('저장하지 못했어요. 잠시 뒤 다시 해 주세요')
         fresh.set(saved.id, saved)
@@ -155,8 +162,6 @@ export function useDecisionAnswer({
       let saved: ClientOpsRecord | null = null
       try {
         saved = await save(next)
-        // D-1065 '접수했어요' 라고 답한 공고의 '신청 준비' 할 일도 끝낸다(할 일을 못 읽어도 답은 저장됐다)
-        if (d.effect.type === 'apply') void import('../../services/pitchFollow').then((m) => m.settleApplyPrep(workspaceId, rec, next)).catch(() => undefined)
       } catch (cause) {
         if (made) await deleteJournalEntry(made).catch(() => undefined)
         throw cause
@@ -165,6 +170,8 @@ export function useDecisionAnswer({
         if (made) await deleteJournalEntry(made).catch(() => undefined)
         return null
       }
+      // D-1065 '접수했어요' 라고 답한 공고의 '신청 준비' 할 일도 끝낸다(저장된 뒤에만 · 할 일을 못 읽어도 답은 저장됐다)
+      if (d.effect.type === 'apply') settlePrep(rec, saved)
       let posted = 0
       if (a === 'yes') {
         try {

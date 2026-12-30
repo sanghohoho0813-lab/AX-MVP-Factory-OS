@@ -107,7 +107,7 @@ function baseOf(record: ClientOpsRecord, f: FeeItem, today: string, from: string
   const done = f.kind === 'deposit' || (record.fundingApplications ?? []).some((x) => x.successFeeId === feeRoot(f)) ? '' : workDoneOn(record, f)
   if (isConditional(f)) {
     //  조건이 걸린 돈은 조건이 채워졌을 때만(일은 끝났어도 '입금되면 받기로 한' 돈은 아직이다) · '프로젝트 완료 후' 는 일을 마친 것이 조건이다
-    const auto = autoMetOn(f.conditionKind, record.fundingApplications)
+    const auto = autoMetOn(f.conditionKind, record.fundingApplications, f.conditionFrom)
     add(f.conditionMetAt, 'done')
     add(auto, 'funded')
     if (f.conditionKind === 'project_done' || (f.conditionKind === 'custom' && f.conditionMetAt)) add(done, 'done')

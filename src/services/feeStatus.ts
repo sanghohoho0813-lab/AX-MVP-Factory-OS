@@ -46,25 +46,36 @@ export interface FundingFacts {
   executedTotal: number
   /** 한 건이라도 실제 입금됐는가 */
   executedAny: boolean
+  /** 들어온 날마다 한 줄 — '이 계약 뒤에 들어온 돈부터' 를 셀 때만 본다(날을 모르는 예전 입금은 on 이 '') */
+  rows?: readonly { on: string; amount: number }[]
 }
 
 export const NO_FUNDING: FundingFacts = { executedTotal: 0, executedAny: false }
 
-export function fundingFactsOf(apps: readonly Pick<FundingApplication, 'executedAmount' | 'noticeId' | 'docs'>[] | undefined): FundingFacts {
+export function fundingFactsOf(apps: readonly (Pick<FundingApplication, 'executedAmount' | 'noticeId' | 'docs'> & Partial<Pick<FundingApplication, 'executedAt' | 'moreDeposits'>>)[] | undefined): FundingFacts {
   let total = 0
+  const rows: { on: string; amount: number }[] = []
   for (const a of apps ?? []) {
     // D-211: 지원사업(공고로 만든 신청 건)의 지원금은 정책자금 조달이 아니다 — 그 건에 걸린 성공보수만 따로 충족된다(withApplyExecuted)
     if (a.noticeId || a.docs) continue
-    if (typeof a.executedAmount === 'number' && Number.isFinite(a.executedAmount) && a.executedAmount > 0) total += a.executedAmount
+    if (typeof a.executedAmount === 'number' && Number.isFinite(a.executedAmount) && a.executedAmount > 0) {
+      total += a.executedAmount
+      rows.push(...depositsOf({ executedAmount: a.executedAmount, executedAt: a.executedAt ?? null, moreDeposits: a.moreDeposits }))
+    }
   }
-  return { executedTotal: total, executedAny: total > 0 }
+  return { executedTotal: total, executedAny: total > 0, rows }
 }
 
-/** 정책자금 조건이 실제 조달 결과로 충족됐는가 (다른 조건은 null — 사람만 판정) */
-export function autoConditionMet(kind: FeeConditionKind | '' | undefined, f: FundingFacts): boolean | null {
-  if (kind === 'funding_executed') return f.executedAny
-  if (kind === 'funding_50m') return f.executedTotal >= 50_000_000
-  if (kind === 'funding_100m') return f.executedTotal >= 100_000_000
+/**
+ * 정책자금 조건이 실제 조달 결과로 충족됐는가 (다른 조건은 null — 사람만 판정).
+ * from = 이 돈을 걸어 둔 계약의 계약일(FeeItem.conditionFrom) — 있으면 그날부터 들어온 돈만 센다
+ * (추가 계약의 성공보수가 지난 계약 때 들어온 자금 때문에 저장하자마자 '청구할 때' 로 뜨지 않게).
+ */
+export function autoConditionMet(kind: FeeConditionKind | '' | undefined, f: FundingFacts, from = ''): boolean | null {
+  const total = from && f.rows ? f.rows.reduce((n, r) => (r.on && r.on >= from ? n + r.amount : n), 0) : f.executedTotal
+  if (kind === 'funding_executed') return from && f.rows ? total > 0 : f.executedAny
+  if (kind === 'funding_50m') return total >= 50_000_000
+  if (kind === 'funding_100m') return total >= 100_000_000
   return null
 }
 
@@ -73,11 +84,11 @@ export function autoConditionMet(kind: FeeConditionKind | '' | undefined, f: Fun
  * 입금액을 적은 건 가운데 입금일을 모르는 것이 하나라도 있으면 '' (차례를 모른다 — 날을 지어내지 않는다) · 아직 못 넘었으면 '' · 정책자금 조건이 아니면 ''.
  * 지원사업(공고로 만든 신청 건)은 세지 않는다(fundingFactsOf 와 같은 규칙).
  */
-export function autoMetOn(kind: FeeConditionKind | '' | undefined, apps: readonly Pick<FundingApplication, 'executedAmount' | 'executedAt' | 'moreDeposits' | 'noticeId' | 'docs'>[] | undefined): string {
+export function autoMetOn(kind: FeeConditionKind | '' | undefined, apps: readonly Pick<FundingApplication, 'executedAmount' | 'executedAt' | 'moreDeposits' | 'noticeId' | 'docs'>[] | undefined, from = ''): string {
   const need = kind === 'funding_executed' ? 1 : kind === 'funding_50m' ? 50_000_000 : kind === 'funding_100m' ? 100_000_000 : 0
   if (!need) return ''
   // D-1065 나눠 들어온 건은 들어온 날마다 — 기준을 넘긴 그 입금의 날이 받을 때다
-  const rows = (apps ?? []).filter((a) => !a.noticeId && !a.docs).flatMap((a) => depositsOf(a))
+  const rows = (apps ?? []).filter((a) => !a.noticeId && !a.docs).flatMap((a) => depositsOf(a)).filter((d) => !from || (d.on !== '' && d.on >= from))
   if (!rows.length || rows.some((d) => !d.on)) return ''
   const order = rows.map((d) => ({ amount: d.amount, day: d.on })).sort((a, b) => a.day.localeCompare(b.day))
   let total = 0
@@ -95,14 +106,14 @@ export function autoMetOn(kind: FeeConditionKind | '' | undefined, apps: readonl
 export function newFundingClaims(before: Pick<ClientOpsRecord, 'fees' | 'fundingApplications'>, after: Pick<ClientOpsRecord, 'fees' | 'fundingApplications'>): FeeItem[] {
   const f0 = fundingFactsOf(before.fundingApplications)
   const f1 = fundingFactsOf(after.fundingApplications)
-  return (after.fees ?? []).filter((fee) => !fee.receivedAt && !fee.conditionMetAt && autoConditionMet(fee.conditionKind, f1) === true && autoConditionMet(fee.conditionKind, f0) !== true)
+  return (after.fees ?? []).filter((fee) => !fee.receivedAt && !fee.conditionMetAt && autoConditionMet(fee.conditionKind, f1, fee.conditionFrom) === true && autoConditionMet(fee.conditionKind, f0, fee.conditionFrom) !== true)
 }
 
 /** 조건이 충족됐는가 — 사람이 눌렀거나(conditionMetAt) · 정책자금 실제 조달이 기준을 넘었거나 */
-export function conditionMet(fee: Pick<FeeItem, 'conditionKind' | 'conditionMetAt'>, f: FundingFacts = NO_FUNDING): boolean {
+export function conditionMet(fee: Pick<FeeItem, 'conditionKind' | 'conditionMetAt' | 'conditionFrom'>, f: FundingFacts = NO_FUNDING): boolean {
   if (!isConditional(fee)) return true
   if (fee.conditionMetAt) return true
-  return autoConditionMet(fee.conditionKind, f) === true
+  return autoConditionMet(fee.conditionKind, f, fee.conditionFrom) === true
 }
 
 export function feeStateOf(fee: FeeItem, today: string, f: FundingFacts = NO_FUNDING): FeeState {

@@ -48,6 +48,7 @@ function restOf(fee: FeeItem, got: number, id: string, restDue?: string): FeeIte
     left.conditionKind = 'date'
     delete left.conditionText
     delete left.conditionMetAt
+    delete left.conditionFrom
   }
   return left
 }

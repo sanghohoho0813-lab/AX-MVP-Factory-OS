@@ -356,6 +356,7 @@ function upgradeFees(raw: Partial<ClientOpsRecord> & LegacyShape): FeeItem[] {
       ...(isFeeConditionKind(f.conditionKind) ? { conditionKind: f.conditionKind } : {}),
       ...(typeof f.conditionText === 'string' && f.conditionText.trim() !== '' ? { conditionText: f.conditionText.slice(0, 80) } : {}),
       ...(typeof f.conditionMetAt === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(f.conditionMetAt) ? { conditionMetAt: f.conditionMetAt } : {}),
+      ...(typeof f.conditionFrom === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(f.conditionFrom) ? { conditionFrom: f.conditionFrom } : {}),
       // D-1019 매달 받는 돈의 묶음 열쇠
       ...(typeof f.monthly === 'string' && f.monthly !== '' ? { monthly: f.monthly.slice(0, 60) } : {}),
       // D-1029 세금계산서

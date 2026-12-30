@@ -49,6 +49,8 @@ export interface ContractCloseLine {
 
 /** '성공보수' 줄인가 — 이 줄에만 '자금이 들어온 뒤 받아요' 를 고를 수 있다 */
 export const isSuccessLine = (l: Pick<ContractCloseLine, 'label'>): boolean => /성공\s*(?:보수|수수료)/.test(l.label)
+/** 지원사업 · 지원금의 성공보수인가 — 정책자금 실제 입금액으로는 셀 수 없다(그 돈은 공고 신청 건에 적는다) → 사람이 [조건 충족됨] 을 누르는 조건으로 */
+export const isGrantLine = (l: Pick<ContractCloseLine, 'label'>): boolean => isSuccessLine(l) && /지원\s*사업|지원금|바우처/.test(l.label) && !/자금|대출|융자/.test(l.label)
 /** 자금이 들어온 뒤에 받을 줄인가 — 이름에 '정책자금 성공보수' 처럼 자금이 적혀 있으면 처음부터 */
 export const isFundedLine = (l: Pick<ContractCloseLine, 'label' | 'funded' | 'onDone' | 'monthly'>): boolean => !l.onDone && !l.monthly && isSuccessLine(l) && (l.funded ?? /자금|대출|융자/.test(l.label))
 
@@ -88,6 +90,12 @@ export interface ContractCloseDraft {
   /** D-1056 시작할 업무에 같이 넣을 '하는 순서'(지난번 다른 고객에게 하던 것) — 적어 둔 것이 있는 업무는 그대로 */
   orders?: WorkOrder[]
 }
+
+/**
+ * 이 계약의 자금 성공보수는 언제부터 들어온 돈을 세나 — 계약일.
+ * 추가 계약은 계약일 칸에 처음 계약한 날이 그대로 있으므로(고치지 않았으면) 오늘부터 — 예전 계약 때 들어온 자금으로 청구하지 않게.
+ */
+export const fundedFrom = (d: Pick<ContractCloseDraft, 'signedAt' | 'more'>, signedWas: string | undefined, today: string): string => (d.more && d.signedAt === (signedWas ?? '') && d.signedAt < today ? today : /^\d{4}-\d{2}-\d{2}$/.test(d.signedAt) ? d.signedAt : '')
 
 /** 고른 상품 한 줄 — 금액은 만원 */
 export interface ContractCloseProduct {
@@ -296,6 +304,7 @@ export function withContractClose(record: ClientOpsRecord, d: ContractCloseDraft
   const workKeyOf = (name: string | undefined) => (name ? ((d.works ?? []).find((w) => (w.on || w.state === 'running') && workNameKey(w.name) === workNameKey(name))?.key ?? null) : null)
   // 이 계약에서 시작하는 일이 하나도 없으면 '마치면' 을 걸 곳이 없다 — 예전에 끝낸 다른 업무 때문에 바로 '받을 때' 라고 묻지 않게 날짜 없는 받을 돈으로
   const anyWork = d.services.length > 0 || (d.works ?? []).some((w) => w.on || w.state === 'running')
+  const fundsFrom = fundedFrom(d, record.contract.signedAt, localDateOf(at))
   for (const line of d.lines.filter((l) => !l.monthly)) {
     const l = line.onDone && !anyWork ? { ...line, onDone: false, noDate: true } : { ...line, noDate: false }
     const base = l.label.trim() || '계약금'
@@ -316,7 +325,12 @@ export function withContractClose(record: ClientOpsRecord, d: ContractCloseDraft
       dueDate: !l.onDone && !l.noDate && !funded && /^\d{4}-\d{2}-\d{2}$/.test(d.dueDate) ? d.dueDate : '',
       receivedAt: null,
       note: '계약 완료에서',
-      ...(l.onDone ? { conditionKind: 'project_done' as const } : funded ? { conditionKind: 'funding_executed' as const } : {}),
+      ...(l.onDone ? { conditionKind: 'project_done' as const } : funded
+          ? isGrantLine(line)
+            ? { conditionKind: 'custom' as const, conditionText: '지원금 입금 뒤' }
+            : // 이 계약 뒤에 들어온 자금부터 — 예전에 들어온 자금 때문에 저장하자마자 '청구할 때' 로 뜨지 않게
+              { conditionKind: 'funding_executed' as const, ...(fundsFrom ? { conditionFrom: fundsFrom } : {}) }
+          : {}),
     })
   }
   // D-1019 매달 받는 돈 — 달마다 한 줄(같은 창에서 다시 저장해도 묶음 열쇠가 같아 한 벌)

@@ -208,18 +208,40 @@ export async function settleOfferFollow(workspaceId: string | null, before: Clie
   }).catch(() => false)
 }
 
+/** 이 창에서 접수하며 같이 끝낸 '신청 준비' 할 일 — 접수를 되돌리면 그것만 다시 연다 */
+const settledPrep = new Map<string, JournalEntry[]>()
+
 /**
  * D-1065 신청 건을 접수했거나 그만뒀으면 — 반응 남기기에서 넣은 '(공고) 신청 준비' 할 일도 끝낸다(업체를 저장한 뒤).
- * 할 일을 못 읽어도 업체 저장에는 영향이 없다. 끝낸 것이 있으면 true.
+ * D-1066 되돌려 다시 준비 중이 되면 방금 끝낸 것만 다시 연다.
+ * 할 일을 못 읽어도 업체 저장에는 영향이 없다. 할 일을 바꿨으면 true.
  */
 export async function settleApplyPrep(workspaceId: string | null, before: ClientOpsRecord | null | undefined, after: ClientOpsRecord): Promise<boolean> {
   if (!before || before.fundingApplications === after.fundingApplications) return false
-  const moved = before.fundingApplications.some((a) => (a.status === 'watching' || a.status === 'preparing') && after.fundingApplications.some((b) => b.id === a.id && b.status !== 'watching' && b.status !== 'preparing'))
-  if (!moved) return false
-  return inLane(slotOf(workspaceId, after.id, PITCH_NEXT_KEY), async () => {
-    const open = (await listJournalFor(workspaceId, after.id, PITCH_NEXT_KEY)).filter((e) => e.clientId === after.id && e.serviceKey === PITCH_NEXT_KEY && !e.completed && applyPrepSettled(e.content, before.fundingApplications, after.fundingApplications))
-    for (const e of open) await updateJournalEntry(e, { completed: true })
-    return open.length > 0
+  const prep = (s: string) => s === 'watching' || s === 'preparing'
+  const moved = (from: ClientOpsRecord, to: ClientOpsRecord) => from.fundingApplications.some((a) => prep(a.status) && to.fundingApplications.some((b) => b.id === a.id && !prep(b.status)))
+  const done = moved(before, after)
+  const back = moved(after, before)
+  if (!done && !back) return false
+  const slot = slotOf(workspaceId, after.id, PITCH_NEXT_KEY)
+  return inLane(slot, async () => {
+    let touched = false
+    if (back) {
+      const mine = settledPrep.get(slot) ?? []
+      const reopen = mine.filter((e) => applyPrepSettled(e.content, after.fundingApplications, before.fundingApplications))
+      if (reopen.length) settledPrep.set(slot, mine.filter((e) => !reopen.includes(e)))
+      for (const e of reopen) await updateJournalEntry(e, { completed: false })
+      touched = reopen.length > 0
+    }
+    if (done) {
+      const open = (await listJournalFor(workspaceId, after.id, PITCH_NEXT_KEY)).filter((e) => e.clientId === after.id && e.serviceKey === PITCH_NEXT_KEY && !e.completed && applyPrepSettled(e.content, before.fundingApplications, after.fundingApplications))
+      for (const e of open) {
+        const closed = await updateJournalEntry(e, { completed: true })
+        settledPrep.set(slot, [...(settledPrep.get(slot) ?? []), closed])
+      }
+      touched = touched || open.length > 0
+    }
+    return touched
   }).catch(() => false)
 }
 

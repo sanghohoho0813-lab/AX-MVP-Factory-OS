@@ -156,7 +156,9 @@ function FeeLine({
     setBack({ amount: kept.toLocaleString('ko-KR'), on: today })
   }
   const left = fee.dueDate ? daysLeftFrom(today, fee.dueDate) : null
-  const cond = conditionText(fee)
+  // D-1066 추가 계약의 자금 성공보수 — 예전에 들어온 자금은 세지 않는다는 것을 그 자리에(예전 자금이 있을 때만)
+  const later = state === 'waiting' && fee.conditionFrom && (funding.rows ?? []).some((r) => r.on !== '' && r.on < (fee.conditionFrom as string)) ? ` · ${md(fee.conditionFrom)}부터 들어온 돈으로` : ''
+  const cond = conditionText(fee) + later
   const m = feeMathOf(fee)
   const service = fee.serviceKey ? SERVICES.find((s) => s.key === fee.serviceKey)?.shortLabel : null
   const patch = (p: Partial<FeeItem>) => onChange(withFee(record, fee.id, p))

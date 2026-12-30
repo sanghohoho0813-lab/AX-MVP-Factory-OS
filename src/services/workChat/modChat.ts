@@ -5,7 +5,7 @@
  * 여기서 새로 판단하거나 숫자를 지어내지 않는다. 답 아래 단추는 예전 화면(그 업체 · 그 화면)으로 바로.
  * AI 답(대표 · 팀장 Gemini)은 화면이 이미 있는 '직접 물어본 것에 답'(module.ask · grants.ask · content.ask · site.ask)으로 — 서버 변경 없음.
  */
-import { INSIGHT_TONE_LABEL, type Insight } from '../clientInsights'
+import { INSIGHT_TONE_LABEL, isOffer, isPick, type Insight } from '../clientInsights'
 import type { ScenarioModule } from '../scenarioPresets'
 import type { ScenarioRun } from '../scenarios'
 import { TAX_CALCULATORS } from '../taxCalc'
@@ -264,12 +264,14 @@ function whoAnswer(cfg: ModChatConfig, d: ModChatData): ChatAnswer {
       // 한 업체 값으로 실패해도 나머지는 보인다
     }
   }
-  const good = rows.filter((r) => r.ins.tone === 'good' || r.ins.tone === 'maybe').sort((a, b) => RANK[a.ins.tone] - RANK[b.ins.tone])
+  // D-1066 심사 중이거나 얼마 전에 나온 곳은 새로 진행할 곳이 아니다
+  const busy = rows.filter((r) => isPick(r.ins) && !!r.ins.busy).length
+  const good = rows.filter((r) => isOffer(r.ins)).sort((a, b) => RANK[a.ins.tone] - RANK[b.ins.tone])
   const need = rows.filter((r) => r.ins.tone === 'need').length
   if (good.length === 0)
     return {
       title: `지금 바로 ${cfg.title} 진행할 만한 업체는 없어요`,
-      lines: [`업체 ${d.clients.length}곳을 봤어요.${need ? ` 자료가 더 필요한 곳 ${need}곳 — 서류를 받으면 판정이 나와요.` : ''}`],
+      lines: [`업체 ${d.clients.length}곳을 봤어요.${need ? ` 자료가 더 필요한 곳 ${need}곳 — 서류를 받으면 판정이 나와요.` : ''}`, ...(busy ? [`이미 진행 중이거나 받은 지 얼마 안 된 곳 ${busy}곳은 뺐어요`] : [])],
       tone: 'info',
       actions: [{ id: 'list', label: '고객 관리에서 보기', href: '/ops/clients', primary: true }],
       source: 'rule',
@@ -277,7 +279,7 @@ function whoAnswer(cfg: ModChatConfig, d: ModChatData): ChatAnswer {
     }
   return {
     title: `${cfg.title} — 진행해 볼 만한 업체 ${good.length}곳`,
-    lines: [...good.slice(0, 6).map((r) => `${r.c.companyName} — ${INSIGHT_TONE_LABEL[r.ins.tone]} · ${r.ins.headline}${r.ins.amount ? ` (${r.ins.amount})` : ''}`), ...(good.length > 6 ? [`외 ${good.length - 6}곳`] : []), ...(need ? [`자료가 더 필요한 곳 ${need}곳`] : [])],
+    lines: [...good.slice(0, 6).map((r) => `${r.c.companyName} — ${INSIGHT_TONE_LABEL[r.ins.tone]} · ${r.ins.headline}${r.ins.amount ? ` (${r.ins.amount})` : ''}`), ...(good.length > 6 ? [`외 ${good.length - 6}곳`] : []), ...(need ? [`자료가 더 필요한 곳 ${need}곳`] : []), ...(busy ? [`이미 진행 중이거나 받은 지 얼마 안 된 곳 ${busy}곳은 뺐어요`] : [])],
     tone: 'ok',
     actions: good.slice(0, 3).map((r, i) => ({ id: `open-${r.c.id}`, label: `${r.c.companyName} 열기`, href: r.ins.openPath, primary: i === 0 })),
     source: 'rule',

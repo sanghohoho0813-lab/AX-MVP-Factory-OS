@@ -111,7 +111,7 @@ export function startParts(record: ClientOpsRecord, today: string, money: (won: 
         const back = f.amount ? f.amount - (keptOf(f) ?? f.amount) : 0
         return [`${label}${amount} · ${friendlyDate(f.receivedAt)} 입금 확인했습니다${back > 0 ? ` (그 가운데 ${money(back)} 돌려드림)` : ''}`]
       }
-      const when = whenText(f, today, f.conditionMetAt ? '' : autoMetOn(f.conditionKind, record.fundingApplications))
+      const when = whenText(f, today, f.conditionMetAt ? '' : autoMetOn(f.conditionKind, record.fundingApplications, f.conditionFrom))
       return amount || when ? [`${label}${amount}${when ? ` · ${when}` : ''}`] : []
     }),
     ...series.map((s) => {

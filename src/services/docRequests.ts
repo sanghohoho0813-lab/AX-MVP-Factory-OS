@@ -245,10 +245,12 @@ export function awaitedNames(record: Partial<Pick<ClientOpsRecord, 'docRequests'
   if (!record.docRequests?.length || !record.documents) return []
   const rec = { docRequests: record.docRequests, documents: record.documents, customDocuments: record.customDocuments ?? [] }
   const waiting = openRequests(rec).flatMap((r) => requestProgress(rec, r, '').pending)
-  return names.filter((n) => {
+  const asked = (n: string): boolean => {
     const keys = slotsFor(rec, n)
     return waiting.some((w) => sameName(w.item.label, n) || w.keys.some((k) => keys.includes(k)))
-  })
+  }
+  // '국세 · 지방세 납세증명서' 처럼 한 줄로 적은 이름은 요청에 하나씩 나뉘어 남는다 — 같은 식으로 나눠 모두 기다리는 중일 때만
+  return names.filter((n) => asked(n) || (splitTaxClear(n).length > 1 && splitTaxClear(n).every(asked)))
 }
 
 /** 이 이름들을 기다리는 열린 요청 — 다시 부탁한 날 · 새로 말한 날을 그 요청에 적는다(D-1016) */

@@ -145,7 +145,7 @@ function DepositRows({ app, today, onChange }: { app: FundingApplication; today:
               <span>{dayWord(d.on)}</span>
               <span className="ml-auto font-semibold text-slate-900">{formatKrw(d.amount)}</span>
               {i > 0 && (
-                <button type="button" className="tap min-h-10 shrink-0 pl-1.5 font-semibold text-slate-500 hover:text-danger-700" onClick={() => onChange(depositPatch(rows.filter((x) => x.id !== d.id)))} aria-label={`${name} ${nth(i)} 입금 빼기`} data-testid="fund-deposit-off">
+                <button type="button" className="tap min-h-10 shrink-0 pl-1.5 font-semibold text-slate-500 hover:text-danger-700" onClick={() => onChange(depositPatch(rows.filter((_, j) => j !== i)))} aria-label={`${name} ${nth(i)} 입금 빼기`} data-testid="fund-deposit-off">
                   빼기
                 </button>
               )}

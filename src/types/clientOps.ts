@@ -225,6 +225,8 @@ export interface FeeItem {
   conditionText?: string
   /** 조건이 충족된 날 (사람이 '조건 충족됨' 을 누른 날). 아직이면 null · 없음 */
   conditionMetAt?: string | null
+  /** D-1066 정책자금 조건은 이날(계약일)부터 들어온 돈만 센다 — 없으면 예전처럼 지금까지 들어온 돈 모두 */
+  conditionFrom?: string
   /** D-1019 매달 받는 돈(자문료 · 기장료)의 묶음 열쇠 — 같은 묶음이면 같은 값. 없으면 한 번 받는 돈 */
   monthly?: string
   /** D-1029 세금계산서를 발행한 날(YYYY-MM-DD) · 'none' = 발행하지 않는 돈. 없으면 아직 */

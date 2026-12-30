@@ -110,7 +110,8 @@ for (const [w, h, mob] of [[1440, 900, false], [390, 844, true]]) {
   await page.evaluate(seedScript())
   // D-957 조각 이름은 별명(scripts/chunkAlias.mjs) — 같은 함수로 찾는다
   const cut = chunkPattern('CretopPage')
-  await page.route(cut, (route) => route.abort())
+  // D-1048 배포로 조각이 없어진 모양은 '서버가 없다고 답함'(404) — 끊긴 것(abort)은 새로 고치지 않는다(아래에서 따로)
+  await page.route(cut, (route) => route.fulfill({ status: 404, contentType: 'text/html', body: '<!doctype html><title>404</title>' }))
   // 새로고침은 '페이지 읽기(load)' 로 센다 — 목차 이동(주소만 바뀜)은 세지 않는다
   let loads = 0
   page.on('load', () => {
@@ -128,6 +129,27 @@ for (const [w, h, mob] of [[1440, 900, false], [390, 844, true]]) {
   await page.getByRole('navigation', { name: '주 메뉴' }).getByRole('link', { name: '세금 계산기' }).click()
   await page.waitForTimeout(800)
   check('울타리: 다른 화면으로 옮기면 풀린다', (await panel.count()) === 0 && (await page.locator('main').innerText()).includes('세금 계산기'))
+  await ctx.close()
+}
+
+/* ---- D-1048 끊긴 곳에서는 새로 고치지 않는다(적던 글이 사라진다) ---- */
+{
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'ko-KR' })
+  const page = await ctx.newPage()
+  await page.goto(BASE + '/', { waitUntil: 'networkidle' })
+  await page.evaluate(seedScript())
+  const cut = chunkPattern('CretopPage')
+  await page.route(cut, (route) => route.abort('internetdisconnected'))
+  let loads = 0
+  page.on('load', () => {
+    loads += 1
+  })
+  await page.getByRole('navigation', { name: '주 메뉴' }).getByRole('button', { name: /절세·재무/ }).click()
+  await page.getByRole('navigation', { name: '주 메뉴' }).getByRole('link', { name: '크레탑 분석기' }).click()
+  await page.waitForTimeout(3000)
+  const panel = page.getByTestId('screen-error')
+  const said = (await panel.count()) === 1 ? await panel.innerText() : ''
+  check('울타리: 끊겨서 못 받은 조각이면 새로 고치지 않고 연결을 보라고 한다', loads === 0 && said.includes('연결') && !said.includes('새 버전'), `${loads} ${said.slice(0, 120)}`)
   await ctx.close()
 }
 

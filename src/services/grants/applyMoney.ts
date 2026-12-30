@@ -39,7 +39,9 @@ export function withFundingEdit(record: ClientOpsRecord, id: string, patch: Part
   const paid = p.executedAmount === undefined ? (app.executedAmount ?? null) : p.executedAmount && p.executedAmount > 0 ? p.executedAmount : null
   if (p.executedAmount !== undefined) {
     p.executedAmount = paid
-    p.executedAt = paid === null ? null : (p.executedAt ?? app.executedAt ?? today)
+    // 날을 모르는 예전 입금에 다른 줄을 보탠 것(나눈 줄을 같이 넘기며 첫 날이 비어 있다)은 모르는 채로 둔다 — 오늘로 지어내지 않는다
+    const unknownDay = 'moreDeposits' in patch && patch.executedAt === null && !!app.executedAmount && !app.executedAt
+    p.executedAt = paid === null || unknownDay ? null : (p.executedAt ?? app.executedAt ?? today)
     // D-1065 합계만 고친 것은 한 번에 들어온 것으로(나눈 줄을 같이 넘긴 때만 그대로)
     if (!('moreDeposits' in patch)) p.moreDeposits = undefined
   }

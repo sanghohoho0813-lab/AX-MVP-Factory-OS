@@ -22,7 +22,7 @@ import { runDiagnosis } from '../tools/policyFunding/diagnosis'
 import { buildDocumentRequestMessage } from './clientOpsMessages'
 import { latestEmploymentRoster } from './toolResultGroups'
 import { customFactEntries, customFactValue, readFact, researchLabOf, usableFactValue } from './customerFacts'
-import { buildInsights, employmentRefund, labRefund, pastStartupRefund, policyDocsLine, recommendNextSteps, reliefYears, startupRefund, type Insight, type InsightTone } from './clientInsights'
+import { buildInsights, employmentRefund, isOffer, labRefund, pastStartupRefund, policyDocsLine, recommendNextSteps, reliefYears, startupRefund, type Insight, type InsightTone } from './clientInsights'
 import { needsDocs } from './insightLabels'
 import { headcountOf } from '../tools/employment/lib/taxCredit'
 import { pendingFacts } from './customerFacts'
@@ -211,7 +211,7 @@ const ANSWERS: Record<string, (ctx: AdvisorContext) => AdvisorAnswer> = {
     const f = factsOf(ctx)
     a.facts = profileLines(ctx.record, f)
     const ins = ctx.insights ?? buildInsights(ctx.record, ctx.today, ctx.notices)
-    const good = ins.filter((i) => i.tone === 'good' || i.tone === 'maybe')
+    const good = ins.filter(isOffer)
     a.steps = good.map((i) => `${i.label} — ${i.headline}`)
     a.missing = [...new Set(ins.filter(needsDocs).flatMap((i) => i.missing))].slice(0, 5)
     a.verdict = good.length ? { tone: 'good', text: `검토해 볼 만한 것 ${good.length}가지` } : { tone: 'need', text: '서류를 더 받으면 판정이 나와요' }
@@ -438,7 +438,7 @@ const ANSWERS: Record<string, (ctx: AdvisorContext) => AdvisorAnswer> = {
   },
   pitch: (ctx) => {
     const a = empty('pitch', '대표님께 보낼 제안 문구')
-    const ins = (ctx.insights ?? buildInsights(ctx.record, ctx.today, ctx.notices)).filter((i) => i.tone === 'good' || i.tone === 'maybe')
+    const ins = (ctx.insights ?? buildInsights(ctx.record, ctx.today, ctx.notices)).filter(isOffer)
     a.steps = ins.map((i) => `${i.label}: ${i.headline}`)
     a.verdict = ins.length ? { tone: 'good', text: `제안할 거리 ${ins.length}가지` } : { tone: 'need', text: '서류를 받으면 제안할 거리를 골라 드려요' }
     a.copyText = [

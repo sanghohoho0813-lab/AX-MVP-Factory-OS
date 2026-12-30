@@ -194,6 +194,18 @@ for (const mobile of [true, false]) {
   r = await one()
   check(`F8b ${w} 수금 탭은 '지금 받을 돈 700만원 · 청구 가능' · 두 번째 입금을 빼면 처음대로`, /지금 받을 돈 700만원 청구 가능/.test(feesText) && r.fundingApplications[0].executedAmount === 50_000_000 && !r.fundingApplications[0].moreDeposits, { t: feesText.slice(0, 700), app: r.fundingApplications[0] })
 
+  // F8c 먼저 들어온 돈을 나중에 적기 — 줄마다 따로라 하나를 빼도 하나만
+  await card('중진공 시설자금').getByTestId('fund-deposit-add').click()
+  await type(card('중진공 시설자금').getByLabel('중진공 시설자금 두 번째 입금액'), '3천만')
+  await card('중진공 시설자금').getByTestId('fund-deposit-on').fill('2026-12-10')
+  await card('중진공 시설자금').getByTestId('fund-deposit-save').click()
+  await page.waitForTimeout(700)
+  const both = (await one()).fundingApplications[0]
+  await card('중진공 시설자금').getByTestId('fund-deposit-off').first().click()
+  await page.waitForTimeout(600)
+  r = await one()
+  check(`F8c ${w} 더 이른 입금을 나중에 적어도 · 하나를 빼면 하나만 빠진다`, both.executedAmount === 80_000_000 && both.executedAt === '2026-12-10' && r.fundingApplications[0].executedAmount === 30_000_000 && r.fundingApplications[0].executedAt === '2026-12-10', { both, app: r.fundingApplications[0] })
+
   // F9 서류 부탁 기록 → 접수
   await edit('cli_wooil', { docRequests: [], fees: [], fundingApplications: [{ ...APP, id: 'prep', programName: '스마트 설비 지원사업', status: 'preparing', submittedAt: null, resultAt: null, applyDueDate: '2027-01-02', docs: [{ label: '지방세 납세증명서' }, { label: '사업계획서' }] }] })
   await page.evaluate((day) => {
@@ -241,6 +253,31 @@ for (const mobile of [true, false]) {
   const b = r.fees.find((f) => f.label === '정책자금 성공보수')
   check(`F6 ${w} 계약 완료 — 정책자금 성공보수는 자금이 들어온 뒤 · 착수금은 받을 날에`, on === 'true' && a?.amount === 1_500_000 && b?.amount === 3_000_000 && b.conditionKind === 'funding_executed' && !b.dueDate && b.kind === 'success' && !a.conditionKind, { on, a, b })
   check(`F7 ${w} 영업 보드 넘침 0`, (await wide()) <= 0, await wide())
+
+  // F6b 예전에 자금이 들어온 계약 고객의 추가 계약 — 그 돈으로 바로 청구하지 않는다
+  await edit('cli_mirae', { status: 'active', fees: [{ ...FEE, id: 'oldfee', label: '계약금', amount: 1_000_000, conditionKind: undefined, receivedAt: '2026-03-02' }], fundingApplications: [{ ...APP, id: 'oldfund', programName: '중진공 시설자금', approvedAmount: 100_000_000, executedAmount: 100_000_000, executedAt: '2026-12-22' }], contract: { signedAt: '2026-03-02', cashAmount: 1_000_000, kind: 'cash' }, sales: { stage: 'contracted', source: '소개', referrer: '', interests: [], concern: '', expectedFee: null, history: [], movedAt: '' } })
+  await go('/sales/proposal?client=cli_mirae')
+  await page.getByRole('button', { name: '상품 더 고르기 (40종)' }).click()
+  await page.getByRole('button', { name: /^정관정비 패키지 · / }).first().click()
+  if (!(await T_('proposal-contract').isVisible().catch(() => false))) await page.getByRole('button', { name: /^계약 준비/ }).first().click()
+  await T_('proposal-contract').click()
+  await page.getByLabel('수금 항목 1 이름').waitFor()
+  await page.getByLabel('수금 항목 1 이름').fill('정책자금 성공보수')
+  await type(page.getByLabel('수금 항목 1 금액'), '5백만')
+  await page.getByLabel('수금 항목 1 금액').blur()
+  const why = await flat(T_('contract-close-funded'))
+  await T_('contract-close-funded').scrollIntoViewIfNeeded()
+  await shot('contract-more')
+  await T_('contract-close-save').click()
+  await page.waitForTimeout(900)
+  r = await one('cli_mirae')
+  const more = r.fees.find((f) => f.label === '정책자금 성공보수')
+  await go('/ops/clients/cli_mirae?tab=fees')
+  const moreLine = await flat(page.locator('[data-testid=fee-line]').filter({ hasText: '정책자금 성공보수' }).first())
+  await shot('fees-more')
+  await go('/')
+  const today = await flat(page.locator('main'))
+  check(`F6b ${w} 추가 계약의 자금 성공보수 — 예전에 들어온 자금으로는 조건 대기 · 창과 수금 탭이 그렇게 말함 · 오늘에 청구 0`, more?.conditionFrom === T && why.includes('12/22에 이미 들어온 돈은 빼고') && moreLine.includes('조건 대기') && moreLine.includes('부터 들어온 돈으로') && !/정책자금 성공보수[^.]{0,40}청구할 때/.test(today), { more, why, moreLine })
 
   // F10 얼마 전에 자금이 나온 업체 — 같은 자금을 '먼저 제안할 것' 에 다시 올리지 않는다(카드 · 판정은 그대로)
   const seen = async (apps) => {

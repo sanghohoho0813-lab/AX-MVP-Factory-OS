@@ -369,7 +369,7 @@ function docsNotices(record: ClientOpsRecord, today: string, sender: string, ski
  */
 function claimNotice(record: ClientOpsRecord, fee: ClientOpsRecord['fees'][number], today: string, sender: string, bank = ''): FeeNotice | null {
   // D-991 사람이 채운 날이 없으면 정책자금 실제 입금으로 채워진 날(입금일 — 모르면 '' 라 안 띄움)
-  const metAt = fee.conditionMetAt || autoMetOn(fee.conditionKind, record.fundingApplications)
+  const metAt = fee.conditionMetAt || autoMetOn(fee.conditionKind, record.fundingApplications, fee.conditionFrom)
   if (fee.receivedAt || DAY.test(fee.dueDate ?? '') || !isConditional(fee) || !DAY.test(metAt)) return null
   if (daysBetween(metAt, today) > FEE_STALE_DAYS || metAt > today) return null
   const id = `fee:${fee.id}`

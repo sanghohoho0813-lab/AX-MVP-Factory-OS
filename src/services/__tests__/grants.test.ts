@@ -64,7 +64,8 @@ import { depositPatch, depositsOf } from '../grants/deposits'
 import { autoMetOn } from '../feeStatus'
 import { buildMonthNews } from '../monthNews'
 import { grantDocRequestLines } from '../grants/grantApply'
-import { requestLinesOf } from '../docRequests'
+import { awaitedNames, requestLinesOf } from '../docRequests'
+import { withContractClose } from '../salesContract'
 import { applyPrepSettled, grantFollowCloses, grantFollowText, pitchReplyNext } from '../pitchState'
 import { strandedFee, withFundingEdit, withoutFundingMoney, withoutStranded } from '../grants/applyMoney'
 import { DECISION_BULK_KINDS, buildDecisions, paymentReminderMessage, undoDecision, weekdayOnOrAfter, withDecisionAnswer } from '../decisions'
@@ -1771,6 +1772,53 @@ https://www.bizinfo.go.kr/web/lay1/bbs/S1T122C128/AS/74/view.do?pblancId=PBLN_00
   check('MN32 성과 보고서 — 살펴보는 중인 공고를 신청하는 것처럼 적지 않음', texts('watching') === '스마트 설비 지원사업 신청할지 정하기(마감)' && texts('preparing') === '스마트 설비 지원사업 신청 마감', texts('watching'))
   const wait = (status: string) => normalizeClientOps({ id: 'ed', companyName: '끝난상사', status, services: { ax: { status: 'waiting_client', waitingSince: '2026-12-10T00:00:00.000Z' } } } as never)
   check('MN33 종료한 업체에 진행을 위해 답을 달라고 재촉하지 않음', outboundNotices([wait('active')], T).some((x) => x.kind === 'reply') && !outboundNotices([wait('completed')], T).some((x) => x.kind === 'reply'), JSON.stringify(outboundNotices([wait('active')], T).map((x) => x.id)))
+}
+
+// D-1066 독립 검토 — 나눈 입금 줄의 열쇠 · 추가 계약의 자금 성공보수 · 지원금 성공보수 · 이름이 잘려 같은 공고 · 모르는 날 · 한 줄로 적은 증명서
+{
+  const T = '2026-12-30'
+  const base = { id: 'mz', companyName: '한솔테크(주)', representativeName: '김대표', status: 'active' }
+  const app0 = { id: 'x1', programName: '중진공 시설자금', status: 'selected', resultAt: '2026-12-01', executedAmount: 100_000_000, executedAt: '2026-12-20' }
+  const rec = normalizeClientOps({ ...base, fundingApplications: [app0] } as never)
+  const add = (r: ClientOpsRecord, on: string, amount: number) => withFundingEdit(r, 'x1', depositPatch([...depositsOf(r.fundingApplications[0]), { id: `n${on}`, on, amount }]), T).record
+  const early = add(rec, '2026-12-10', 50_000_000)
+  const rows = depositsOf(early.fundingApplications[0])
+  check('MN34 더 이른 입금을 보태도 줄마다 열쇠가 다름 — 하나를 빼면 하나만 빠짐', rows.map((d) => `${d.on}:${d.amount}`).join() === '2026-12-10:50000000,2026-12-20:100000000' && new Set(rows.map((d) => d.id)).size === 2 && depositPatch(rows.filter((d) => d.id !== rows[1].id)).executedAmount === 50_000_000, JSON.stringify(rows))
+  const saved = depositsOf({ executedAmount: 150_000_000, executedAt: '2026-12-10', moreDeposits: [{ id: 'first', on: '2026-12-20', amount: 100_000_000 }] })
+  check('MN35 이미 겹친 열쇠로 저장된 기록도 읽을 때 갈라짐', new Set(saved.map((d) => d.id)).size === 2 && saved.reduce((n, d) => n + d.amount, 0) === 150_000_000, JSON.stringify(saved))
+  const undated = normalizeClientOps({ ...base, fundingApplications: [{ ...app0, executedAt: null }] } as never)
+  const kept = add(undated, '2026-12-10', 50_000_000).fundingApplications[0]
+  check('MN36 날을 모르는 예전 입금에 다른 줄을 보태면 모르는 채로 — 오늘로 적지 않음', kept.executedAt === null && depositsOf(kept).map((d) => `${d.on}:${d.amount}`).join() === ':100000000,2026-12-10:50000000' && withFundingEdit(undated, 'x1', { executedAmount: 90_000_000 }, T).record.fundingApplications[0].executedAt === T, JSON.stringify(kept))
+
+  const signed = normalizeClientOps({ ...base, fundingApplications: [app0], contract: { signedAt: '2026-03-02', cashAmount: 1_000_000, kind: 'cash' }, fees: [{ id: 'old', kind: 'deposit', label: '계약금', amount: 1_000_000, receivedAt: '2026-03-02' }] } as never)
+  const draft = { signedAt: '2026-03-02', more: true, dueDate: '2027-01-06', kind: 'cash' as const, agentName: '', agentRatePct: null, monthlyPremium: null, services: [] }
+  const more = withContractClose(signed, { ...draft, lines: [{ label: '정책자금 성공보수', amount: 5_000_000 }] }, `${T}T03:00:00.000Z`)
+  const fee = more.fees.find((f) => f.label === '정책자금 성공보수') as FeeItem
+  const now = (r: ClientOpsRecord, f: FeeItem) => feeStateOf(f, T, fundingFactsOf(r.fundingApplications))
+  check('MN37 추가 계약의 자금 성공보수 — 예전 계약 때 들어온 자금으로는 받을 때가 되지 않음', fee.conditionKind === 'funding_executed' && fee.conditionFrom === T && now(more, fee) === 'waiting' && !outboundNotices([more], T).some((n) => n.kind === 'fee'), JSON.stringify([fee, now(more, fee)]))
+  const later = { ...more, fundingApplications: [...more.fundingApplications, { ...more.fundingApplications[0], id: 'x2', programName: '운전자금', executedAmount: 30_000_000, executedAt: T, moreDeposits: undefined }] }
+  check('MN38 그 뒤 새 자금이 들어오면 그 입금일로 받을 때 · 저장했다 읽어도 그대로', now(later, fee) === 'claimable' && autoMetOn(fee.conditionKind, later.fundingApplications, fee.conditionFrom) === T && normalizeClientOps(JSON.parse(JSON.stringify(later))).fees.find((f) => f.id === fee.id)?.conditionFrom === T)
+  const first = withContractClose(normalizeClientOps({ ...base, fundingApplications: [app0] } as never), { ...draft, signedAt: '2026-10-01', more: undefined, lines: [{ label: '정책자금 성공보수', amount: 5_000_000 }] }, `${T}T03:00:00.000Z`)
+  check('MN39 계약일을 지난 날로 적으면 그 뒤에 들어온 자금은 셈 · 계약일이 없던 예전 줄은 예전 그대로', now(first, first.fees[0]) === 'claimable' && feeStateOf({ ...fee, conditionFrom: undefined }, T, fundingFactsOf(more.fundingApplications)) === 'claimable')
+  const grant = withContractClose(signed, { ...draft, lines: [{ label: '지원사업 성공보수', amount: 3_000_000, funded: true }] }, `${T}T03:00:00.000Z`)
+  const gf = grant.fees.find((f) => f.label === '지원사업 성공보수') as FeeItem
+  check('MN40 지원사업 성공보수는 정책자금 입금액으로 세지 않음 — 사람이 충족을 누르는 조건(지원금 입금 뒤)', gf.conditionKind === 'custom' && gf.conditionText === '지원금 입금 뒤' && now(grant, gf) === 'waiting' && now(grant, { ...gf, conditionMetAt: T }) === 'claimable', JSON.stringify(gf))
+
+  const long = '2027년 중소기업 스마트 제조혁신 지원사업 도입기업 추가 모집 통합 공고'
+  const todo = `${long.slice(0, 39)}… 신청 준비 — 자격 · 서류 확인`
+  const pair = [{ id: 'a', programName: `${long} 1차`, status: 'preparing' }, { id: 'b', programName: `${long} 2차`, status: 'preparing' }]
+  const settled = (list: typeof pair, id: string) => applyPrepSettled(todo, list, list.map((a) => (a.id === id ? { ...a, status: 'submitted' } : a)))
+  const cut = applyPrepSettled(todo, [pair[0]], [{ id: 'a', status: 'submitted' }])
+  check('MN41 앞이 같은 공고 둘을 준비 중이면 한쪽을 접수해도 할 일을 끝내지 않음 · 하나뿐이면 끝냄', cut && !settled(pair, 'a') && !settled(pair, 'b') && settled([{ ...pair[0], status: 'submitted' }, pair[1]], 'b'), JSON.stringify([cut, settled(pair, 'a'), settled(pair, 'b')]))
+
+  const asked = normalizeClientOps({ ...base, docRequests: [{ id: 'q1', title: '신청 서류', sentAt: '2026-12-29', status: 'open', items: [{ label: '국세 납세증명서' }, { label: '지방세 납세증명서' }] }] } as never)
+  const half = normalizeClientOps({ ...base, docRequests: [{ id: 'q1', title: '신청 서류', sentAt: '2026-12-29', status: 'open', items: [{ label: '국세 납세증명서' }] }] } as never)
+  check('MN42 한 줄로 적은 국세 · 지방세 납세증명서도 부탁해 둔 것으로 앎 · 하나만 부탁했으면 아님', awaitedNames(asked, ['국세 · 지방세 납세증명서']).length === 1 && awaitedNames(half, ['국세 · 지방세 납세증명서']).length === 0, JSON.stringify([asked.docRequests, awaitedNames(asked, ['국세 · 지방세 납세증명서'])]))
+
+  const paidPolicy = normalizeClientOps({ ...base, establishedAt: '2021-03-02', businessCategory: '제조업', businessItem: '금속 부품', industry: '제조업', employeeCount: '12', revenueRecent: '2500000000', taxProfile: { revenue: '2500000000' }, fundingApplications: [app0] } as never)
+  const ins = buildInsights(paidPolicy, T, [])
+  const pitch = answerFor('pitch', { record: paidPolicy, today: T, notices: [], insights: ins } as never)
+  check('MN43 방금 자금을 받은 업체에 보낼 제안 문구에 정책자금이 없음', !!ins.find((i) => i.key === 'policy-funding')?.busy && !pitch.copyText.includes('정책자금'), pitch.copyText)
 }
 
 console.log(`\ngrants: ${pass} passed, ${fail} failed`)

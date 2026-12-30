@@ -16,13 +16,21 @@ const ok = (d: FundingDeposit): boolean => !!d && typeof d.amount === 'number' &
 
 type WithMoney = Pick<FundingApplication, 'executedAmount' | 'executedAt' | 'moreDeposits'>
 
+/** 줄마다 다른 열쇠 — 'first' 는 첫 줄만 쓴다(더 이른 입금을 끼워 넣으면 옛 첫 줄이 뒤로 밀려나며 열쇠를 들고 왔다 → 하나를 빼면 둘 다 지워졌다) */
+function ownIds(list: readonly FundingDeposit[]): FundingDeposit[] {
+  const used = new Set(['first'])
+  return list.map((d) => {
+    let id = typeof d.id === 'string' ? d.id.slice(0, 60) : ''
+    for (let n = 2; !id || used.has(id); n += 1) id = `d${n}`
+    used.add(id)
+    return { id, on: d.on, amount: d.amount }
+  })
+}
+
 /** 저장된 값 다듬기 — 못 읽는 줄은 버린다(최대 12번) */
 export function normalizeDeposits(value: unknown): FundingDeposit[] {
   if (!Array.isArray(value)) return []
-  return (value as FundingDeposit[])
-    .filter(ok)
-    .map((d, i) => ({ id: typeof d.id === 'string' && d.id ? d.id.slice(0, 60) : `d${i + 2}`, on: d.on, amount: d.amount }))
-    .slice(0, 12)
+  return ownIds((value as FundingDeposit[]).filter(ok).slice(0, 12))
 }
 
 /** 입금 줄 — 이른 날부터. 입금액이 없으면 [] · 첫 줄의 날을 모르면 on 이 '' */
@@ -42,5 +50,5 @@ export function depositPatch(list: readonly FundingDeposit[]): Pick<FundingAppli
   // 예전에 날짜 없이 적은 첫 입금은 날짜 없이 그대로 맨 앞(버리면 그 돈이 합계에서 빠진다)
   const rows = list.filter((d) => ok(d) || (d.on === '' && d.amount > 0)).sort((a, b) => a.on.localeCompare(b.on))
   if (!rows.length) return { executedAmount: null, executedAt: null, moreDeposits: undefined }
-  return { executedAmount: rows.reduce((n, d) => n + d.amount, 0), executedAt: rows[0].on || null, moreDeposits: rows.length > 1 ? rows.slice(1) : undefined }
+  return { executedAmount: rows.reduce((n, d) => n + d.amount, 0), executedAt: rows[0].on || null, moreDeposits: rows.length > 1 ? ownIds(rows.slice(1)) : undefined }
 }

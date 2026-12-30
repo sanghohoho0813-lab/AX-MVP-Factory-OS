@@ -195,9 +195,10 @@ export function applyPrepSettled(content: string, before: readonly { id: string;
   const name = /^(.+) 신청 준비 — 자격 · 서류 확인$/.exec(content.trim())?.[1] ?? ''
   if (!name) return false
   const prep = (s: string) => s === 'watching' || s === 'preparing'
-  const app = before.find((a) => cutTitle(a.programName) === name)
-  const now = app && after.find((a) => a.id === app.id)
-  return !!app && prep(app.status) && !!now && !prep(now.status)
+  // 할 일에는 잘린 이름만 남는다 — 앞이 같은 공고('… 1차 · 2차')를 둘 준비 중이면 어느 것인지 몰라 끝내지 않는다
+  const mine = before.filter((a) => prep(a.status) && cutTitle(a.programName) === name)
+  const now = mine.length === 1 ? after.find((a) => a.id === mine[0].id) : undefined
+  return !!now && !prep(now.status)
 }
 
 export function needsPitchFollow(journal: readonly PitchEntry[], clientId: string, key: string = PITCH_FOLLOW_KEY): boolean {

@@ -13,8 +13,9 @@ import { WonInput } from '../ui/WonInput'
 import { formatKrw } from '../../lib/format'
 import { forgetDraft, keepDraft, keptDraft } from '../../lib/useSessionDraft'
 import { addDaysLocal } from '../../services/clientOpsNextAction'
-import { isFundedLine, isSuccessLine, monthlyPlanOf, type ContractCloseDraft } from '../../services/salesContract'
+import { fundedFrom, isFundedLine, isGrantLine, isSuccessLine, monthlyPlanOf, type ContractCloseDraft } from '../../services/salesContract'
 import { dayWord, dueIn, newMonthlyId } from '../../services/monthlyFee'
+import { fundingFactsOf } from '../../services/feeStatus'
 import { todayLocalDate } from '../../lib/appClock'
 import { MonthDaySelect } from '../ops/MonthlyFees'
 import { contractWorks, halfLines, wholeLines, workNameKey } from '../../services/contractWork'
@@ -90,6 +91,10 @@ export function ContractCloseSheet({
   // D-188: 팀장 화면은 기본 6종 대신 팀장이 상품표에서 고른 업무 항목에서 시작할 것을 고른다
   // D-1013 제안한 일은 works 칩이 맡는다 — 같은 항목을 두 번 보이지 않는다
   const works = d.works
+  /** 이번 계약이 시작되는 날 — 추가 계약은 계약일 칸에 처음 계약한 날이 그대로 있어 오늘로 센다 */
+  const from = d.dueFrom || fundedFrom(d, record.contract.signedAt, today)
+  /** 이 계약일보다 먼저 들어온 정책자금의 마지막 날 — 그 돈은 이 계약의 성공보수로 세지 않는다(없으면 '') */
+  const cameBefore = (fundingFactsOf(record.fundingApplications).rows ?? []).map((r) => r.on).filter((on) => on && on < from).sort().at(-1) ?? ''
   const startable = startableServices(record.services).filter((s) => !works?.some((w) => w.key === s.key))
   const [newWork, setNewWork] = useState('')
   const [allWorks, setAllWorks] = useState(false)
@@ -228,8 +233,8 @@ export function ContractCloseSheet({
         </div>
         <div className="-mt-2 flex flex-wrap gap-1.5">
           {[7, 14, 30].map((n) => (
-            <button key={n} type="button" onClick={() => setD({ ...d, dueDate: addDaysLocal(d.dueFrom || d.signedAt || d.dueDate, n) })} className={chip(false)}>
-              {d.dueFrom ? '오늘부터' : '계약'} {n}일 뒤
+            <button key={n} type="button" onClick={() => setD({ ...d, dueDate: addDaysLocal(from || d.dueDate, n) })} className={chip(false)}>
+              {d.dueFrom || from !== d.signedAt ? '오늘부터' : '계약'} {n}일 뒤
             </button>
           ))}
         </div>
@@ -301,9 +306,17 @@ export function ContractCloseSheet({
               {!l.onDone && !l.monthly && isSuccessLine(l) && (
                 <div className="flex w-full flex-wrap items-center gap-2" data-testid="contract-close-funded">
                   <button type="button" aria-pressed={isFundedLine(l)} onClick={() => setLine(i, { funded: !isFundedLine(l) })} className={`${chip(isFundedLine(l))} min-h-10`}>
-                    자금이 들어온 뒤 받아요
+                    {isGrantLine(l) ? '지원금이 들어온 뒤 받아요' : '자금이 들어온 뒤 받아요'}
                   </button>
-                  <span className="t-meta break-keep text-slate-600">{isFundedLine(l) ? '업체의 자금 · 지원사업에 실제 입금액을 적으면 그때 받을 돈이 돼요' : '위에서 고른 받을 날에 받을 돈으로 들어가요'}</span>
+                  <span className="t-meta break-keep text-slate-600">
+                    {!isFundedLine(l)
+                      ? '위에서 고른 받을 날에 받을 돈으로 들어가요'
+                      : isGrantLine(l)
+                        ? '지원금이 들어오면 수금 탭에서 [조건 충족됨] 을 눌러 주세요 — 그때 받을 돈이 돼요'
+                        : cameBefore
+                          ? `정책자금 실제 입금액을 적으면 그때 받을 돈이 돼요 — ${Number(cameBefore.slice(5, 7))}/${Number(cameBefore.slice(8, 10))}에 이미 들어온 돈은 빼고 이번 계약부터 세요`
+                          : '정책자금 실제 입금액을 적으면 그때 받을 돈이 돼요'}
+                  </span>
                 </div>
               )}
               {!l.onDone && !isFundedLine(l) && (
