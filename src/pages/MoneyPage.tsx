@@ -7,6 +7,8 @@
  *  비용 탭    그 달 쓴 돈 + 정기 결제 + 영업자 수수료 · 분류별 · 엑셀(CSV)
  *  정기 결제  매월/해마다 며칠 · 다음 결제일 · 한 달 · 1년 합계 · 달러 환율
  */
+import { LoadFailed } from '../components/ui/LoadFailed'
+import { useMissedRead } from '../lib/useMissedRead'
 import { errorText } from '../lib/errorText'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { AiAssist } from '../components/ai/AiAssist'
@@ -120,7 +122,11 @@ function MoneyContent({ workspaceId }: { workspaceId: string | null }) {
   // D-692 머리 단추는 [적기] 하나 — 누르면 매출 · 비용 · 정기 결제 고르는 판(지금 보는 탭 것이 맨 위)
   const [chooser, setChooser] = useState(false)
 
+  // D-1068 처음 읽기에 실패했으면 '0원' 대신 [다시 불러오기]
+  const { missed, done: readDone, fail: readFail } = useMissedRead(workspaceId)
+  const [reading, setReading] = useState(false)
   const load = useCallback(async () => {
+    setReading(true)
     try {
       const [c, s, e, st, inc] = await Promise.all([listClients(workspaceId), listSubscriptions(workspaceId), listExpenses(workspaceId), loadSettings(workspaceId), listIncomes(workspaceId)])
       setRecords(c)
@@ -130,10 +136,14 @@ function MoneyContent({ workspaceId }: { workspaceId: string | null }) {
       setIncomes(inc)
       // 다 읽은 뒤에만 통장 내역과 견준다 — 이미 적은 것을 모른 채 또 적지 않게
       setLoaded(true)
+      setError('')
+      readDone()
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '불러오지 못했습니다.')
+      if (!readFail()) setError(cause instanceof Error ? cause.message : '불러오지 못했습니다.')
+    } finally {
+      setReading(false)
     }
-  }, [workspaceId])
+  }, [workspaceId, readDone, readFail])
   useEffect(() => {
     void load()
   }, [load])
@@ -196,6 +206,8 @@ function MoneyContent({ workspaceId }: { workspaceId: string | null }) {
   }
 
   const maxBar = Math.max(1, ...ahead.map((m) => Math.max(m.revenue.received + m.revenue.expected, m.cost.total)))
+
+  if (missed) return <LoadFailed title="매출 · 비용" busy={reading} onRetry={() => void load()} />
 
   return (
     <div className="flex flex-col gap-5">

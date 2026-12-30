@@ -1,3 +1,5 @@
+import { LoadFailed } from '../components/ui/LoadFailed'
+import { useMissedRead } from '../lib/useMissedRead'
 import { Suspense, lazy, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { HomeAskGate } from '../components/home/HomeAskGate'
 import { homeSuggestions, type HomeIntent, type PickLite, type PlanChip } from '../services/homeAsk/homeAsk'
@@ -402,11 +404,13 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
   const trail = useTodoTrail()
   const [events, setEvents] = useState<CustomerEvent[]>([])
   const [loading, setLoading] = useState(true)
+  // D-1068 처음 읽기에 실패했으면 '등록된 업체가 없습니다' 대신 [다시 불러오기]
+  const { missed, done: readDone, fail: readFail } = useMissedRead(workspaceId)
   // D-829 찾기 · 오른쪽 대화 판에서 넘어온 말(/?ask=) — 업체 목록을 다 읽은 뒤 오늘 대화창이 한 번만 받는다(받고 나면 주소에서 뺀다 — 새로 고쳐도 또 하지 않게)
   const askParam = searchParams.get('ask')
   const [autoAsk, setAutoAsk] = useState<{ id: number; text: string } | null>(null)
   useEffect(() => {
-    if (askParam === null || loading) return
+    if (askParam === null || loading || missed) return
     const q = askParam.trim().slice(0, 500)
     if (q) setAutoAsk((cur) => ({ id: (cur?.id ?? 0) + 1, text: q }))
     setSearchParams(
@@ -417,7 +421,7 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
       },
       { replace: true },
     )
-  }, [askParam, loading, setSearchParams])
+  }, [askParam, loading, missed, setSearchParams])
   const [summaryOpen, setSummaryOpen] = useState(false)
   const [linking, setLinking] = useState<{ event: CustomerEvent; tab: 'existing' | 'new' } | null>(null)
   /** 눌러서 연 할 일 — 무엇을 할지 시트에서 고른다 */
@@ -438,6 +442,7 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
       const [c, j] = await Promise.all([listClients(workspaceId), listJournal(workspaceId)])
       setClients(c)
       setJournal(j)
+      readDone()
       try {
         setEvents(await listEvents(workspaceId))
       } catch {
@@ -445,11 +450,11 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
         setEvents([])
       }
     } catch (cause) {
-      showToast(cause instanceof Error ? cause.message : '불러오지 못했습니다.')
+      if (!readFail()) showToast(cause instanceof Error ? cause.message : '불러오지 못했습니다.')
     } finally {
       setLoading(false)
     }
-  }, [workspaceId, showToast])
+  }, [workspaceId, showToast, readDone, readFail])
 
   useEffect(() => {
     void load()
@@ -934,6 +939,8 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
   })
 
   const timeText = `${now.getFullYear()}년 ${now.getMonth() + 1}월 ${now.getDate()}일 ${WEEKDAY[now.getDay()]}요일 · ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
+
+  if (missed) return <LoadFailed title="오늘" busy={loading} onRetry={() => void load()} />
 
   return (
     <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-6">

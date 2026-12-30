@@ -1,3 +1,5 @@
+import { LoadFailed } from '../components/ui/LoadFailed'
+import { useMissedRead } from '../lib/useMissedRead'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { WorkspaceScope } from '../components/workspace/WorkspaceScope'
@@ -53,18 +55,21 @@ function JournalContent({ workspaceId, userId }: { workspaceId: string | null; u
   const [filterOpen, setFilterOpen] = useState(false)
   const [pendingDelete, setPendingDelete] = useState<JournalEntry | null>(null)
 
+  // D-1068 처음 읽기에 실패했으면 '기록된 업무가 없습니다' 대신 [다시 불러오기]
+  const { missed, done: readDone, fail: readFail } = useMissedRead(workspaceId)
   const load = useCallback(async () => {
     try {
       setLoading(true)
       const [j, c] = await Promise.all([listJournal(workspaceId), listClients(workspaceId)])
       setEntries(j)
       setClients(c.filter((r) => r.archivedAt === null))
+      readDone()
     } catch (cause) {
-      showToast(cause instanceof Error ? cause.message : '불러오지 못했습니다.')
+      if (!readFail()) showToast(cause instanceof Error ? cause.message : '불러오지 못했습니다.')
     } finally {
       setLoading(false)
     }
-  }, [workspaceId, showToast])
+  }, [workspaceId, showToast, readDone, readFail])
 
   useEffect(() => {
     void load()
@@ -199,7 +204,9 @@ function JournalContent({ workspaceId, userId }: { workspaceId: string | null; u
         </div>
       )}
 
-      {loading ? (
+      {missed ? (
+        <LoadFailed busy={loading} onRetry={() => void load()} />
+      ) : loading ? (
         <p className="py-8 text-center text-[0.9375rem] text-slate-500">불러오는 중…</p>
       ) : (
         <JournalList

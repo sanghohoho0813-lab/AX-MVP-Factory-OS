@@ -55,6 +55,8 @@ const WS = '11111111-1111-4111-8111-111111111111'
 const WS2 = '22222222-2222-4222-8222-222222222222'
 const OWNER = '00000000-0000-4000-8000-000000000001'
 const PILOT = '00000000-0000-4000-8000-000000000002'
+const C1 = '33333333-3333-4333-8333-333333333333'
+const clientRow = () => ({ id: C1, workspace_id: WS, company_name: '한솔테크', status: 'active', next_action: '', next_action_due_date: null, payload: { representativeName: '박정민' }, created_at: '2026-12-01T00:00:00Z', updated_at: '2026-12-01T00:00:00Z' })
 const session = {
   access_token: 'qa.' + Buffer.from(JSON.stringify({ sub: OWNER, role: 'authenticated', exp: 4102444800 })).toString('base64url') + '.sig',
   token_type: 'bearer',
@@ -107,6 +109,7 @@ async function open(o) {
     }
     if (path.includes('/rest/v1/workspaces')) return route.fulfill(json([{ id: WS, name: '미래AI랩', owner_id: OWNER, created_at: '2026-01-01T00:00:00Z' }]))
     if (path.includes('/rest/v1/operations_clients') && o.dataDown) return route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: 'upstream connect error' }) })
+    if (path.includes('/rest/v1/operations_clients') && req.method() === 'GET' && o.clients) return route.fulfill(json(o.clients))
     if (path.endsWith('/rest/v1/rpc/upload_link_inbox')) return route.fulfill(json(o.uploads ?? []))
     return route.fulfill(json([]))
   })
@@ -163,6 +166,45 @@ try {
     await go(page, '/ops/clients/new')
     check('D-223 1 그 뒤 이 탭에서 읽는 자료도 대표 작업공간(팀장 작업공간을 읽지 않음)', seen.ws.length > 0 && seen.ws.every((w) => w === WS), [...new Set(seen.ws)])
     check('D-223 1 JS 오류 없음', errors.length === 0, errors)
+    await ctx.close()
+  }
+
+  /* ---------- 1b 처음 읽기에 실패한 화면 — '업체가 없습니다 · 0원' 이라고 하지 않는다(D-1068) ---------- */
+  {
+    const EMPTY = /등록된 업체가 없습니다|첫 업체 등록|아직 영업 중인 업체가 없습니다|지금 확인할 것이 없습니다|새 고객 요청이 없습니다|기록된 업무가 없습니다|남는 돈|업체를 찾을 수 없습니다|삭제된 업체/
+    const PAGES = [['/', '오늘'], ['/ops/clients', '고객 관리'], ['/sales/board', '영업 관리'], ['/money', '매출 · 비용'], ['/ops/decide', '확인할 것'], ['/ops/inbox', '잠재고객 상담신청'], ['/journal', '업무 일기'], [`/ops/clients/${C1}`, '업체 화면']]
+    for (const [path, name] of PAGES) {
+      const o = { ws: WS, accessDown: false, dataDown: true, clients: [clientRow()] }
+      const { ctx, page, errors } = await open(o)
+      await page.goto(BASE + path, { waitUntil: 'networkidle' })
+      await ready(page)
+      const panel = page.getByTestId('load-failed')
+      await panel.waitFor({ timeout: 25000 }).catch(() => {})
+      const t = (await page.locator('main').first().innerText()).replace(/\s+/g, ' ')
+      check(`못 읽음 ${name} — '지금은 불러오지 못했어요 · 지워진 게 아니에요' · 없다고 하지 않음`, (await panel.count()) === 1 && t.includes('지워진 게 아니에요') && !EMPTY.test(t), t.slice(0, 200))
+      if (path === '/' || path === '/ops/clients') await page.screenshot({ path: join(SHOTS, `load-failed-${path === '/' ? 'today' : 'clients'}.png`) })
+      o.dataDown = false
+      await page.getByTestId('load-failed-retry').click()
+      await panel.waitFor({ state: 'detached', timeout: 25000 }).catch(() => {})
+      await page.waitForTimeout(800)
+      const after = (await page.locator('main').first().innerText()).replace(/\s+/g, ' ')
+      check(`못 읽음 ${name} — [다시 불러오기] → 원래 화면(업체가 있으니 '없습니다' 0)`, (await panel.count()) === 0 && !/등록된 업체가 없습니다|업체를 찾을 수 없습니다/.test(after) && (!['/ops/clients', `/ops/clients/${C1}`].includes(path) || after.includes('한솔테크')), after.slice(0, 200))
+      check(`못 읽음 ${name} — JS 오류 없음`, errors.length === 0, errors)
+      await ctx.close()
+    }
+    // 휴대폰 · 인터넷이 돌아오면 저절로
+    const o = { ws: WS, accessDown: false, dataDown: true, clients: [clientRow()] }
+    const { ctx, page } = await open(o)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto(BASE + '/ops/clients', { waitUntil: 'networkidle' })
+    await page.getByTestId('load-failed').waitFor({ timeout: 25000 }).catch(() => {})
+    const box = await page.getByTestId('load-failed-retry').boundingBox()
+    check('못 읽음 390 — 넘침 0 · 단추 40px 이상', Boolean(box && box.height >= 40) && (await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)), box)
+    await page.screenshot({ path: join(SHOTS, 'load-failed-390.png') })
+    o.dataDown = false
+    await page.evaluate(() => window.dispatchEvent(new Event('online')))
+    await page.getByTestId('load-failed').waitFor({ state: 'detached', timeout: 25000 }).catch(() => {})
+    check('못 읽음 — 인터넷이 돌아오면 누르지 않아도 다시 읽음', (await page.getByTestId('load-failed').count()) === 0 && (await page.locator('main').first().innerText()).includes('한솔테크'))
     await ctx.close()
   }
 

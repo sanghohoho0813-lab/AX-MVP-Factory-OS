@@ -2,6 +2,8 @@
  * 확인할 것 (D-158) — 모든 업체에서 프로그램이 준비한 것을 한 화면에.
  * 대표는 '맞아요 / 아니에요' 만 고른다. 서류를 올리면 여기로 결정 거리가 모인다.
  */
+import { LoadFailed } from '../components/ui/LoadFailed'
+import { useMissedRead } from '../lib/useMissedRead'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { CheckCheck } from 'lucide-react'
@@ -41,12 +43,27 @@ function DecideContent({ workspaceId, userId }: { workspaceId: string | null; us
   const { ent } = useEntitlements()
   const usable = useCallback((key: string) => featureUsable(ent, key), [ent])
 
-  useEffect(() => {
+  // D-1068 처음 읽기에 실패했으면 '확인할 것이 없습니다' 대신 [다시 불러오기]
+  const { missed, done: readDone, fail: readFail } = useMissedRead(workspaceId)
+  const [reading, setReading] = useState(false)
+  const load = useCallback(() => {
+    setReading(true)
     listClients(workspaceId)
-      .then((r) => setRecords(r))
-      .catch((cause) => showToast(cause instanceof Error ? cause.message : '업체를 불러오지 못했습니다.'))
-      .finally(() => setLoaded(true))
-  }, [workspaceId, showToast])
+      .then((r) => {
+        setRecords(r)
+        readDone()
+      })
+      .catch((cause) => {
+        if (!readFail()) showToast(cause instanceof Error ? cause.message : '업체를 불러오지 못했습니다.')
+      })
+      .finally(() => {
+        setLoaded(true)
+        setReading(false)
+      })
+  }, [workspaceId, showToast, readDone, readFail])
+  useEffect(() => {
+    load()
+  }, [load])
 
   // D-1026 '다시 연락' 은 업무 일기의 통화까지 봐야 묻는다(못 읽었거나 팀장 화면을 볼 때는 묻지 않는다)
   const lookingAt = useViewingPilot()
@@ -80,6 +97,8 @@ function DecideContent({ workspaceId, userId }: { workspaceId: string | null; us
   // D-210: 지우는 결정(주민등록번호일 수 있는 법인번호)은 '모두 맞아요' 에 넣지 않는다
   // D-303: 주주 관계는 골라야 해서 한꺼번에 처리하지 않는다
   const bulkable = shown.filter((d) => d.effect.type !== 'clear-corp-number' && d.effect.type !== 'holder-relation')
+
+  if (missed) return <LoadFailed title="확인할 것" busy={reading} onRetry={() => void load()} />
 
   return (
     <div className="flex flex-col gap-5">

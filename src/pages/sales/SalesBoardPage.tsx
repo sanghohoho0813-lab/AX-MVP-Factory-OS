@@ -9,6 +9,8 @@
  * 모양은 운영 OS 규칙을 따른다 — 원본의 여러 색 단계 표시 대신 테마색 하나와 회색, 급한 것만 경고색.
  */
 
+import { LoadFailed } from '../../components/ui/LoadFailed'
+import { useMissedRead } from '../../lib/useMissedRead'
 import { forgetDraft, keepDraft, keptDraft } from '../../lib/useSessionDraft'
 import { undoEdits } from '../../services/clientMerge'
 import { GrowingList } from '../../components/ui/GrowingList'
@@ -398,6 +400,8 @@ function BoardContent({ workspaceId }: { workspaceId: string | null }) {
     }
   }, [picked])
 
+  // D-1068 처음 읽기에 실패했으면 '아직 영업 중인 업체가 없습니다' 대신 [다시 불러오기]
+  const { missed, done: readDone, fail: readFail } = useMissedRead(workspaceId)
   const load = useCallback(async () => {
     try {
       setLoading(true)
@@ -413,12 +417,13 @@ function BoardContent({ workspaceId }: { workspaceId: string | null }) {
       }
       setRecords(list)
       setError('')
+      readDone()
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '업체 목록을 불러오지 못했습니다.')
+      if (!readFail()) setError(cause instanceof Error ? cause.message : '업체 목록을 불러오지 못했습니다.')
     } finally {
       setLoading(false)
     }
-  }, [workspaceId, showToast])
+  }, [workspaceId, showToast, readDone, readFail])
 
   useEffect(() => {
     void load()
@@ -648,6 +653,8 @@ function BoardContent({ workspaceId }: { workspaceId: string | null }) {
   // UXS-1 지금 할 일 — 챙길 영업이 있으면 맨 위 하나, 없으면 영업 순서의 다음 단계(예전 순서 안내 상자가 하던 말)
   const topRisk = risks[0]
   const flow = flowPosition(customer ? basicFlow(SALES_FLOW) : SALES_FLOW, '/sales/board', customer ? (k) => !isCustomerClosedSalesPath(k) : undefined)
+
+  if (missed) return <LoadFailed title="영업 관리" busy={loading} onRetry={() => void load()} />
 
   return (
     <PageStack>

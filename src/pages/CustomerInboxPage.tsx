@@ -1,3 +1,5 @@
+import { LoadFailed } from '../components/ui/LoadFailed'
+import { useMissedRead } from '../lib/useMissedRead'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { GrowingList } from '../components/ui/GrowingList'
 import { AiAssist } from '../components/ai/AiAssist'
@@ -87,6 +89,8 @@ function InboxContent({ workspaceId }: { workspaceId: string | null }) {
   }
   const [linking, setLinking] = useState<{ event: CustomerEvent; tab: 'existing' | 'new' } | null>(null)
 
+  // D-1068 처음 읽기에 실패했으면 '새 고객 요청이 없습니다' 대신 [다시 불러오기]
+  const { missed, done: readDone, fail: readFail } = useMissedRead(workspaceId)
   const load = useCallback(async () => {
     try {
       setLoading(true)
@@ -104,8 +108,9 @@ function InboxContent({ workspaceId }: { workspaceId: string | null }) {
           throw cause
         }
       }
+      readDone()
     } catch (cause) {
-      showToast(cause instanceof Error ? cause.message : '불러오지 못했습니다.')
+      if (!readFail()) showToast(cause instanceof Error ? cause.message : '불러오지 못했습니다.')
     } finally {
       setLoading(false)
     }
@@ -187,6 +192,8 @@ function InboxContent({ workspaceId }: { workspaceId: string | null }) {
     { key: 'ignored', label: '보류' },
     { key: 'all', label: '전체' },
   ]
+
+  if (missed) return <LoadFailed title="잠재고객 상담신청" busy={loading} onRetry={() => void load()} />
 
   return (
     <div className="mx-auto flex w-full max-w-[1100px] flex-col gap-5">

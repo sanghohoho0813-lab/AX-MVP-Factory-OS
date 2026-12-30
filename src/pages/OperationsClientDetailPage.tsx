@@ -1,3 +1,4 @@
+import { LoadFailed } from '../components/ui/LoadFailed'
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { CLIENT_DETAIL_TABS as DETAIL_TABS, type ClientDetailTab } from '../config/clientDetailTabs'
 import { rememberClientNames, rememberClientTab } from '../lib/crumbStore'
@@ -1231,6 +1232,8 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
   }, [focusedService, tab])
 
   if (loading) return <p className="px-1 py-10 text-[1rem] text-slate-500">불러오는 중…</p>
+  // D-1068 못 읽은 것과 없는 것을 가른다 — 예전에는 서버가 잠깐 안 될 때도 '이미 삭제된 업체입니다' 라고 했다
+  if (!notFound && (!record || !progress)) return <LoadFailed onRetry={() => void load()} />
   if (notFound || !record || !progress) {
     return (
       <NotFoundState

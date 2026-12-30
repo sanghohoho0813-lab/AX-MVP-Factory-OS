@@ -1,3 +1,5 @@
+import { LoadFailed } from '../components/ui/LoadFailed'
+import { useMissedRead } from '../lib/useMissedRead'
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { lazyNow } from '../lib/lazyNow'
 import { preloadLater } from '../lib/preloadLater'
@@ -354,6 +356,8 @@ function OperationsHubContent({ workspaceId, myWorkspaces = [] }: { workspaceId:
   const grantFit = useCallback((id: string) => grantSums.get(id)?.fit ?? 0, [grantSums])
   const reco = useClientReco(records, today, grantFit)
 
+  // D-1068 처음 읽기에 실패했으면 '등록된 업체가 없습니다' 대신 [다시 불러오기]
+  const { missed, done: readDone, fail: readFail } = useMissedRead(workspaceId)
   const load = useCallback(async () => {
     try {
       setLoading(true)
@@ -363,12 +367,13 @@ function OperationsHubContent({ workspaceId, myWorkspaces = [] }: { workspaceId:
       await loadCustomServicesIntoCatalog(workspaceId)
       setRecords(all.map((r) => normalizeClientOps(r)))
       setError('')
+      readDone()
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '고객 목록을 불러오지 못했습니다.')
+      if (!readFail()) setError(cause instanceof Error ? cause.message : '고객 목록을 불러오지 못했습니다.')
     } finally {
       setLoading(false)
     }
-  }, [workspaceId])
+  }, [workspaceId, readDone, readFail])
 
   useEffect(() => {
     void load()
@@ -751,6 +756,8 @@ function OperationsHubContent({ workspaceId, myWorkspaces = [] }: { workspaceId:
       setSaving(false)
     }
   }
+
+  if (missed) return <LoadFailed title="고객 관리" busy={loading} onRetry={() => void load()} />
 
   return (
     <div className="flex flex-col gap-6">
