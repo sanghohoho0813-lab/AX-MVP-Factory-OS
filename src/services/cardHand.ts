@@ -16,8 +16,9 @@ let held: File[] = []
 export const handCards = (files: readonly File[]): void => {
   held = [...files]
 }
-export function takeCards(): File[] {
-  const f = held
+/** 창이 열리며 읽는 사진 — 화면은 그리다 만 것을 버리고 다시 그릴 수 있어, 그리는 동안에는 비우지 않는다(비우면 빈 창이 열린다) */
+export const heldCards = (): File[] => held
+/** 창이 자리 잡은 뒤에 비운다 — 다음에 열 때 지난 사진이 나오지 않게 */
+export const dropHeldCards = (): void => {
   held = []
-  return f
 }

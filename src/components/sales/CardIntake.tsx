@@ -1,11 +1,11 @@
 /** D-1037 명함 등록 창 + 저장 · 되돌리기 + 등록한 분들께 첫 인사(오늘 [보낼 안내] 와 같은 판) */
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { CardSheet } from './CardSheet'
 import { NoticesSheet } from '../ops/TodayNotices'
 import { CardsStopped, saveCards, type CardDone, type CardMet, type CardRow } from '../../services/cardSave'
 import { joinImports, undoImport, type ImportResult } from '../../services/clientBulkImport'
 import { readCardTodo } from '../../services/cardMet'
-import { takeCards } from '../../services/cardHand'
+import { dropHeldCards, heldCards } from '../../services/cardHand'
 import type { ClientOpsRecord } from '../../types/clientOps'
 import { errorText } from '../../lib/errorText'
 import { useToast } from '../ui/toastContext'
@@ -28,7 +28,8 @@ export function CardIntake({
   onClose: () => void
 }) {
   const { showToast } = useToast()
-  const [first] = useState(takeCards)
+  const [first] = useState(heldCards)
+  useEffect(dropHeldCards, [])
   /** 이 창에서 지금까지 넣은 것 — 끊겨서 두 번에 나눠 눌러도 되돌리기는 한 번 */
   const [sum, setSum] = useState<ImportResult>({ added: [], filled: [], works: [] })
   const [greetIds, setGreetIds] = useState<string[] | null>(null)

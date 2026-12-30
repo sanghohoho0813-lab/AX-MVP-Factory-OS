@@ -223,6 +223,20 @@ await box2.press('Enter')
 const handed = await T_('card-sheet').waitFor({ timeout: 10000 }).then(() => true, () => false)
 if (handed) await read(1)
 check('C6b 오늘 대화창에 붙인 명함 사진 + 이 명함 등록해 줘 → 같은 창에 그 사진이 읽혀 있음', handed && (await values()).mobile === '010-1234-5678', handed ? await values() : page.url())
+// 사진을 그리는 도중에 꺼내 쓰면 화면이 다시 그려질 때 빈 창이 열렸다(열 번에 두세 번) — 여러 번 되풀이한다
+let empty = 0
+for (let i = 0; i < 8; i++) {
+  await go('/')
+  await page.locator('input[type=file]').first().setInputFiles([{ ...IMG.A, name: `명함${i}.jpg` }])
+  await page.waitForTimeout(1200)
+  const box = page.getByTestId('home-ask-input').or(page.locator('textarea')).first()
+  await box.fill('이 명함 등록해 줘')
+  await page.waitForFunction(() => !/읽는 중/.test(document.body.innerText), null, { timeout: 60000 }).catch(() => {})
+  await box.press('Enter')
+  await T_('card-sheet').waitFor({ timeout: 15000 })
+  if (!(await T_('card-row').first().waitFor({ timeout: 3000 }).then(() => true, () => false))) empty += 1
+}
+check('C6c 여덟 번 되풀이해도 붙인 사진이 창에 늘 들어와 있다(빈 창 0)', empty === 0, empty)
 check('C7e 사진을 밖으로 보내지 않음(보내는 요청 0) · JS 오류 0', posts.length === 0 && errs.length === 0, [posts, errs])
 await browser.close()
 console.log(`\ncard: ${pass} PASS · ${fail} FAIL`)
