@@ -282,7 +282,7 @@ export async function runCommand(plan: CommandPlan, env: RunEnv): Promise<Comman
         const sp = plan.ask.spend
         const yms: string[] = []
         for (let [yy, mm] = sp.from.slice(0, 7).split('-').map(Number); `${yy}-${String(mm).padStart(2, '0')}` <= sp.to.slice(0, 7) && yms.length < 24; mm === 12 ? ((yy += 1), (mm = 1)) : (mm += 1)) yms.push(`${yy}-${String(mm).padStart(2, '0')}`)
-        result = spendResult(sp, yms.flatMap((ym) => costInMonth(moneyInput, ym).lines).filter((l) => l.date <= env.today))
+        result = spendResult(sp, yms.flatMap((ym) => costInMonth(moneyInput, ym).lines), env.today)
       } else if (plan.ask.income) {
         // D-872 짧은 기간의 들어온 · 들어올 돈 — 매출 · 비용 화면의 매출 줄(revenueInMonth lines)을 그 기간의 달마다 모아 거른다(새 계산 0)
         const [{ incomeResult }, { revenueInMonth }] = await Promise.all([import('./askCommand'), import('../finance/financeCore')])

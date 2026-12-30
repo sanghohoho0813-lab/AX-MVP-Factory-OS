@@ -150,7 +150,8 @@ export function NextStepEditor({
   const rel = record.nextActionDueDate ? relativeDay(record.nextActionDueDate, today) : ''
   const overdue = rel.endsWith('지남')
   const ahead = !!onGo && hasAhead(record, today)
-  const stale = ahead ? calStale(record, today, minutesNow(nowDate())) : ''
+  // 약속을 비웠을 때도 — 달력에는 예전 약속이 남아 휴대폰이 울린다
+  const stale = onGo ? calStale(record, today, minutesNow(nowDate())) : ''
 
   if (!open) {
     return (

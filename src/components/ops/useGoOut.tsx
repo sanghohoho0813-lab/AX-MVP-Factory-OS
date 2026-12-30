@@ -52,11 +52,12 @@ export function useGoOut(o: { workspaceId: string | null; clients: readonly Clie
       })
       onSaved(saved)
       if (moved) {
-        setTarget(null)
+        setTarget((t) => (t && t.id === saved.id ? null : t))
         showToast('그사이 약속이 바뀌었어요 — 다시 열어 주세요')
         return false
       }
-      setTarget(saved)
+      // 저장하는 동안 창을 닫았거나 다른 업체를 열었으면 다시 띄우지 않는다
+      setTarget((t) => (t && t.id === saved.id ? saved : t))
       return true
     } catch (cause) {
       showToast(errorText(cause, '저장하지 못했어요 — 다시 눌러 주세요'))

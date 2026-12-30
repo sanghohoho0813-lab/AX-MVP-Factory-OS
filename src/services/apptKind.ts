@@ -18,6 +18,19 @@ export const apptName = (text: string): string => {
 export const isMeetingAppt = (text: string): boolean => MEET_NOTICE_WORDS.test(text) && !MEET_NOTICE_SKIP.test(text)
 /** 통화 약속인가 — '전화 상담 · 통화 미팅' 도 통화다('통화했어' 로 닫힌다) */
 export const isCallAppt = (text: string): boolean => /통화|전화|콜/.test(text) && (!isMeetingAppt(text) || /(?:통화|전화)(?:로)?\s*(?:상담|미팅|회의|면담)/.test(text))
+/** D-1043 무엇을 하러 가는 약속인가 — visit 찾아감 · mine 고객이 오심 · remote 화상 · 통화 · task 혼자 하는 일 */
+export type GoKind = 'visit' | 'mine' | 'remote' | 'task'
+const REMOTE = /화상|온라인|비대면|줌\s*(?:미팅|회의|상담)|구글\s*미트|팀즈|\b(?:zoom|meet)\b/i
+const COMES = /내방|(?:저희|우리|제)\s*사무실|사무실(?:로|에)\s*(?:오|방문)/
+export function goKindOf(text: string): GoKind {
+  if (isCallAppt(text) || REMOTE.test(text)) return 'remote'
+  if (!isMeetingAppt(text)) return 'task'
+  return COMES.test(text) ? 'mine' : 'visit'
+}
+/** 이 약속에만 적은 만나는 곳 — 날이 바뀌었거나, 같은 날이어도 꼴이 바뀌었으면(방문 → 전화 상담) 그 약속의 곳이 아니다 */
+export const typedPlaceOf = (r: Pick<ClientOpsRecord, 'nextAction' | 'nextActionDueDate' | 'apptGo'>): string =>
+  r.apptGo?.place && r.apptGo.date === r.nextActionDueDate && (!r.apptGo.kind || r.apptGo.kind === goKindOf(r.nextAction)) ? r.apptGo.place : ''
+
 /**
  * D-1015 그 업체를 만나는 약속이라고 한 말인가 — 만남 낱말로 끝나고('첫 미팅 · 본사 방문') 다른 일이 섞이지 않은 글만.
  * '상담 전화 · 제안서 검토 · 방문 일정 확인 · 상담료 입금 확인 · 세무사 미팅' 도 만남 낱말이 들어 있지만 대표님을 뵙는 약속이 아니다.

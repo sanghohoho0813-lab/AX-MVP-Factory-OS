@@ -8,6 +8,8 @@ export interface ApptGo {
   date: string
   /** 회사 주소가 아닌 다른 곳에서 만날 때만 */
   place?: string
+  /** 그때 약속의 꼴(찾아감 · 오심 · 화상 …) — 같은 날 전화 상담으로 바뀌면 그 곳을 말하지 않는다 */
+  kind?: string
   /** 달력에 넣는 화면 · 파일을 연 때의 약속(날짜 · 글) */
   cal?: { date: string; text: string; at: string }
 }
@@ -21,7 +23,8 @@ export function normalizeApptGo(value: unknown): { apptGo?: ApptGo } {
   const date = tidyPlace(o.date, 10)
   if (!YMD.test(date)) return {}
   const place = tidyPlace(o.place, PLACE_MAX)
+  const kind = tidyPlace(o.kind, 10)
   const c = (o.cal ?? null) as Record<string, unknown> | null
   const cal = c && YMD.test(tidyPlace(c.date, 10)) && ISO.test(tidyPlace(c.at, 40)) ? { date: tidyPlace(c.date, 10), text: tidyPlace(c.text, 200), at: tidyPlace(c.at, 40) } : null
-  return place || cal ? { apptGo: { date, ...(place ? { place } : {}), ...(cal ? { cal } : {}) } } : {}
+  return place || cal ? { apptGo: { date, ...(place ? { place, ...(kind ? { kind } : {}) } : {}), ...(cal ? { cal } : {}) } } : {}
 }

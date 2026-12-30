@@ -168,6 +168,8 @@ export function gatheredRecord(keep: ClientOpsRecord, from: ClientOpsRecord, now
   if (!keep.nextAction.trim() && !keep.nextActionDueDate && from.nextAction.trim()) {
     next.nextAction = from.nextAction
     next.nextActionDueDate = from.nextActionDueDate
+    // 만나는 곳 · 달력에 넣은 때도 그 약속을 따라간다
+    if (from.apptGo) next.apptGo = from.apptGo
   }
   if (!keep.activity.some((a) => a.text === gatherLine(from))) next = withActivity(next, 'profile', gatherLine(from), null, now)
   return next

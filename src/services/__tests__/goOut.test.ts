@@ -120,12 +120,18 @@ const meet = (r: ClientOpsRecord) => outboundNotices([r], T, '김컨설', [r]).f
 check('약속 안내 — 적어 둔 다른 곳은 같이 확인 · 회사 주소는 적지 않는다', meet(cafe).includes('장소: 강남역 스타벅스') && !meet(rec()).includes('장소') && !meet(rec()).includes('테헤란로'), meet(cafe))
 check('약속이 옮겨지면 예전 장소를 말하지 않는다', !meet({ ...cafe, nextActionDueDate: '2026-12-30' }).includes('스타벅스'))
 
+const call = { ...cafe, nextAction: '전화 상담 · 오후 2시' }
+check('같은 날이어도 통화 · 화상 · 우리 사무실로 바뀌면 예전 장소를 말하지 않는다', !meet(call).includes('스타벅스') && !meet({ ...cafe, nextAction: '화상 미팅 · 오후 2시' }).includes('스타벅스') && !meet({ ...cafe, nextAction: '저희 사무실 방문 · 오후 2시' }).includes('스타벅스') && G.placeOf(call).from === 'none', [meet(call), G.placeOf(call)])
+check('… 같은 꼴(1차 미팅 → 2차 미팅)이면 그 곳 그대로 · 바뀐 약속에서는 한 번 누르게', meet({ ...cafe, nextAction: '2차 미팅 · 오후 2시' }).includes('스타벅스') && G.lastPlace(call) === '강남역 스타벅스' && G.lastPlace(cafe) === '')
+check('괄호를 붙여 쓴 도로명주소도 주소', G.looksAddress('서울 마포구 월드컵북로 396(상암동, 누리꿈스퀘어) 비즈니스타워 3층') && !G.looksAddress('강남역 스타벅스'))
+check('저장 · 다시 읽기 — 약속 꼴도 그대로', normalizeClientOps(cafe).apptGo?.kind === 'visit')
+
 /* 7. 말로 */
 const clients = [{ id: 'c1', companyName: '한솔테크(주)' }]
 const say = (q: string) => planCommand(q, { clients, today: T } as unknown as Parameters<typeof planCommand>[1]) as unknown as { path?: string; kind?: string } | null
-const goes = ['한솔테크 길찾기 열어 줘', '한솔테크 지도로 열어 줘', '한솔테크 길 안내해 줘', '한솔테크 미팅 휴대폰 달력에 넣어 줘', '한솔테크 약속 구글 캘린더에 넣어 줘', '한솔테크 내 달력에 넣어 줘']
+const goes = ['한솔테크 네이버지도로 보여 줘', '한솔테크 방문 폰 달력에 담아 줘', '한솔테크 길찾기 열어 줘', '한솔테크 지도로 열어 줘', '한솔테크 길 안내해 줘', '한솔테크 미팅 휴대폰 달력에 넣어 줘', '한솔테크 약속 구글 캘린더에 넣어 줘', '한솔테크 내 달력에 넣어 줘']
 for (const q of goes) check(`말 — ${q}`, JSON.stringify(say(q)).includes('?go=1'), say(q))
-const not = ['일정 열어 줘', '내일 3시 한솔테크 미팅 달력에 넣어 줘', '내일 한솔테크 미팅 일정에 넣어 줘', '달력 보여 줘']
+const not = ['한솔테크 계약서 보내기 휴대폰 달력에 추가해 줘', '한솔테크 세금계산서 발행 내 캘린더에 등록해 줘', '한솔테크 견적서 보내기 내 캘린더에 넣어 줘', '한솔테크 잔금 받을 날 휴대폰 달력에 넣어 줘', '한솔테크 서류 요청 마감 내 달력에 넣어 줘', '한솔테크 기술지도 보고서 열어 줘', '한솔테크 경영지도 보고서 보여 줘', '한솔테크 현장지도 보고 일정 열어 줘', '한솔테크 찾아오는 길 안내 문자 써 줘', '한솔테크 미팅 내 달력에 넣었어', '한솔테크 내 달력에서 미팅 빼 줘', '일정 열어 줘', '내일 3시 한솔테크 미팅 달력에 넣어 줘', '내일 한솔테크 미팅 일정에 넣어 줘', '달력 보여 줘']
 for (const q of not) check(`말(아님) — ${q}`, !JSON.stringify(say(q)).includes('?go=1'), say(q))
 
 console.log(`goOut: ${pass} passed · ${fail} failed`)

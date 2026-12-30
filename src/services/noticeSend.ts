@@ -81,6 +81,26 @@ export async function markNoticeSent(n: OutboundNotice, o: SentMarkOptions): Pro
   }
 }
 
+/**
+ * D-1044 한 통을 여러 기록에 — 같은 분의 업체가 둘이면 인사는 한 번 보내고 두 기록에 모두 적는다.
+ * 보낸 글 기록(찾기)은 하나만. 하나라도 못 적으면 앞서 적은 것도 되돌리고 알린다(반만 적힌 채 두지 않는다).
+ */
+export async function markEachSent(list: readonly OutboundNotice[], o: SentMarkOptions): Promise<{ saved: ClientOpsRecord[]; undo: () => Promise<ClientOpsRecord[]> }> {
+  const done: SentMark[] = []
+  const undo = async () => {
+    const back: ClientOpsRecord[] = []
+    for (const m of [...done].reverse()) back.push(await m.undo())
+    return back
+  }
+  try {
+    for (const n of list) done.push(await markNoticeSent(n, done.length ? { ...o, logOwner: '' } : o))
+  } catch (cause) {
+    await undo().catch(() => undefined)
+    throw cause
+  }
+  return { saved: done.map((m) => m.saved), undo }
+}
+
 /** D-1026 다시 연락 [이번엔 넘기기] — 보낸 것으로 적지 않고 한 달 뒤에 다시 보인다 */
 export async function skipAgain(clientId: string, workspaceId: string | null): Promise<{ saved: ClientOpsRecord; undo: () => Promise<ClientOpsRecord> }> {
   const at = new Date().toISOString()

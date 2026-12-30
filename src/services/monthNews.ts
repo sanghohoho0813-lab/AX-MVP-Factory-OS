@@ -9,6 +9,7 @@
  *  - 보내는 것은 사람이다. [보냈어요] 는 보낼 안내와 같은 길(notices `news:YYYY-MM`).
  * 규칙으로 만든 글이다(AI 아님).
  */
+import { feeFamily, feeSayName } from './feeParts'
 import type { ClientOpsRecord, FeeItem, ServiceKey } from '../types/clientOps'
 import { contractStageOf, isGrantBookmark } from '../types/clientOps'
 import type { JournalEntry } from '../types/bridge'
@@ -322,9 +323,11 @@ export function buildMonthNews(record: ClientOpsRecord, journal: readonly Journa
   if (waiting.length) add('ask:reply', 'ask', `${waiting.slice(0, 3).map((w) => w.name).join(' · ')} — 여쭤본 내용 회신`, { told: replied })
 
   /* 입금 안내 */
-  for (const f of monthlyFeesFor(record, ym)) {
+  // 일부만 받은 달은 나머지 줄(매달 묶음 밖)이 아직 남은 돈이다
+  const monthRows = [...new Map(monthlyFeesFor(record, ym).flatMap((f) => feeFamily(record.fees, f.id)).map((f) => [f.id, f])).values()]
+  for (const f of monthRows) {
     if (f.receivedAt || !(f.amount && f.amount > 0) || !DAY.test(f.dueDate)) continue
-    add(`fee:${f.id}`, 'fee', `${monthWord(ym)}분 ${feeName(f.label)} ${wonShortText(f.amount)} — ${f.dueDate < today ? `${md(f.dueDate)} 예정일이 지나 확인 부탁드립니다` : `${md(f.dueDate)}까지 부탁드립니다`}`, {
+    add(`fee:${f.id}`, 'fee', `${monthWord(ym)}분 ${feeName(feeSayName(f.label))} ${wonShortText(f.amount)} — ${f.dueDate < today ? `${md(f.dueDate)} 예정일이 지나 확인 부탁드립니다` : `${md(f.dueDate)}까지 부탁드립니다`}`, {
       on: false,
       why: '같은 글로 입금도 부탁드리려면 켜세요',
       told: [`fee:${f.id}`],

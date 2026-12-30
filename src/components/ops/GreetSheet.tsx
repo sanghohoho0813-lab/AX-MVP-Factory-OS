@@ -1,0 +1,320 @@
+/**
+ * D-1044 새해 · 명절 인사 창 — ① 누구에게(켜고 끄기 · 모두에게 넣을 한마디) → ② 한 분씩 넘기며 보내기.
+ *
+ *  - 글은 규칙이 만든다(services/greeting) · 한 분 것만 고칠 수 있고, 고친 글 · 켜고 끈 것은 닫아도 이 기기에 남는다.
+ *  - 휴대폰은 [문자로 열기](받는 분 번호 · 글이 채워진 채) · PC 는 [복사]. 보내는 것은 사람이라 [보냈어요] 를 눌러야 적힌다.
+ *  - 같은 분의 업체가 둘이면 한 통 — 두 기록에 모두 적힌다.
+ */
+import { useContext, useMemo, useState } from 'react'
+import { ArrowLeft, Check, ChevronRight, Copy } from 'lucide-react'
+import type { ClientOpsRecord } from '../../types/clientOps'
+import { AuthContext } from '../../auth/authContext'
+import { errorText } from '../../lib/errorText'
+import { mobileDigits } from '../../lib/smsLink'
+import { useIsPhone } from '../../lib/useIsPhone'
+import { GREET_GROUP_WORD, backLine, greetNotice, greetRows, soundsAd, type GreetRow, type GreetSeason } from '../../services/greeting'
+import { markEachSent } from '../../services/noticeSend'
+import type { ContactTouch } from '../../services/recontact'
+import { copyText } from '../consulting/studioParts'
+import { useSenderLine } from '../layout/useCurrentUser'
+import { Button } from '../ui/Button'
+import { Modal } from '../ui/Modal'
+import { useToast } from '../ui/toastContext'
+import { SmsButton } from './SmsButton'
+import { isPicked, type GreetPrefs } from './greetPrefs'
+
+const SHOW = 6
+const EXTRA_MAX = 80
+const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`
+const textKey = (ws: string | null, id: string) => `axmvp.draft.greet.${ws ?? 'local'}.${id}`
+function readTexts(key: string): Record<string, string> {
+  try {
+    const v = JSON.parse(sessionStorage.getItem(key) ?? 'null') as Record<string, string> | null
+    return v && typeof v === 'object' ? v : {}
+  } catch {
+    return {}
+  }
+}
+
+export function GreetSheet({
+  season,
+  clients,
+  today,
+  workspaceId,
+  touch,
+  prefs,
+  onPrefs,
+  onSaved,
+  onSkip,
+  onClose,
+}: {
+  season: GreetSeason
+  clients: readonly ClientOpsRecord[]
+  today: string
+  workspaceId: string | null
+  touch: ReadonlyMap<string, ContactTouch> | null
+  prefs: GreetPrefs
+  onPrefs: (next: GreetPrefs) => void
+  onSaved: (record: ClientOpsRecord) => void
+  /** 이번엔 보내지 않기 — 인사할 때일 때만 */
+  onSkip?: () => void
+  onClose: () => void
+}) {
+  const { showToast } = useToast()
+  const auth = useContext(AuthContext)
+  const me = auth?.session?.user.id ?? 'local'
+  const sender = useSenderLine()
+  const isPhone = useIsPhone()
+  const rows = useMemo(() => greetRows(clients, season, today, sender, touch, prefs.extra), [clients, season, today, sender, touch, prefs.extra])
+  const byId = useMemo(() => new Map(rows.map((r) => [r.id, r])), [rows])
+  const picked = rows.filter((r) => isPicked(prefs, r))
+  const left = picked.filter((r) => !r.sentOn)
+  const sentCount = rows.filter((r) => r.sentOn).length
+
+  const key = textKey(workspaceId, season.id)
+  const [texts, setTexts] = useState<Record<string, string>>(() => readTexts(key))
+  const keepText = (id: string, v: string | null) => {
+    const next = { ...texts }
+    if (v === null) delete next[id]
+    else next[id] = v
+    setTexts(next)
+    try {
+      sessionStorage.setItem(key, JSON.stringify(next))
+    } catch {
+      /* 저장 공간이 없어도 창은 돈다 */
+    }
+  }
+  const textOf = (r: GreetRow) => texts[r.id] ?? r.text
+
+  /** 보내기 차례 — 시작할 때 정한다(보낼 때마다 번호가 바뀌지 않게) */
+  const [queue, setQueue] = useState<string[] | null>(null)
+  const [at, setAt] = useState(0)
+  const [took, setTook] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [open, setOpen] = useState<Record<string, boolean>>({})
+  const [extra, setExtra] = useState(prefs.extra)
+  const saveExtra = (v: string) => {
+    setExtra(v)
+    onPrefs({ ...prefs, extra: v })
+  }
+
+  const row = queue ? byId.get(queue[at]) : undefined
+  const over = queue !== null && !row
+  const go = (n: number) => {
+    setTook(null)
+    setAt(n)
+  }
+
+  const toggle = (r: GreetRow) => {
+    const on = isPicked(prefs, r)
+    const strip = (l: string[]) => l.filter((x) => x !== r.id)
+    onPrefs({ ...prefs, on: on ? strip(prefs.on) : [...strip(prefs.on), r.id], off: on ? [...strip(prefs.off), r.id] : strip(prefs.off) })
+  }
+
+  const copy = async (r: GreetRow) => {
+    const ok = await copyText(textOf(r))
+    if (ok) setTook(r.id)
+    showToast(ok ? '복사했어요 — 카톡에 붙여 보내고 [보냈어요] 를 눌러 주세요' : '복사하지 못했어요 — 글을 길게 눌러 복사해 주세요')
+  }
+
+  const sent = async (r: GreetRow) => {
+    if (busy) return
+    setBusy(true)
+    try {
+      const text = textOf(r)
+      const res = await markEachSent(r.ids.map((id) => greetNotice(r, season, text, id)), { workspaceId, logOwner: me, today, known: clients })
+      for (const s of res.saved) onSaved(s)
+      showToast(`${r.who} — 보낸 것으로 적었어요`, {
+        label: '되돌리기',
+        onClick: () => {
+          res.undo().then(
+            (back) => {
+              for (const b of back) onSaved(b)
+              showToast('되돌렸어요 — 아직 안 보낸 분으로 두었어요')
+            },
+            () => showToast('되돌리지 못했어요 — 다시 눌러 주세요'),
+          )
+        },
+      })
+      go(at + 1)
+    } catch (cause) {
+      showToast(errorText(cause, '저장하지 못했어요 — 다시 눌러 주세요'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const start = () => {
+    setQueue(left.map((r) => r.id))
+    go(0)
+  }
+
+  /* ---------------------------------------------------------------- */
+
+  const list = (group: GreetRow['group']) => {
+    const all = rows.filter((r) => r.group === group)
+    if (!all.length) return null
+    const folded = group === 'other' && !open.other
+    const shown = open[group] ? all : all.slice(0, SHOW)
+    return (
+      <section key={group} data-testid={`greet-group-${group}`} data-count={all.length}>
+        {group === 'other' ? (
+          <button type="button" aria-expanded={!folded} onClick={() => setOpen((o) => ({ ...o, other: !o.other }))} className="tap t-sub flex min-h-10 items-center gap-1 font-semibold text-slate-700 hover:underline" data-testid="greet-other">
+            <ChevronRight aria-hidden="true" className={`size-4 ${folded ? '' : 'rotate-90'}`} /> {GREET_GROUP_WORD.other} {all.length}곳
+          </button>
+        ) : (
+          <h3 className="t-card font-semibold text-slate-900">
+            {GREET_GROUP_WORD[group]} {all.length}
+          </h3>
+        )}
+        {!folded && (
+          <ul>
+            {shown.map((r) => (
+              <li key={r.id} data-testid="greet-row" data-client={r.id} data-on={isPicked(prefs, r) ? '1' : '0'} data-sent={r.sentOn}>
+                {/* 보낸 분은 체크 칸 대신 ✓ — 다시 켜도 두 번 보내지 않는다 */}
+                <label className={`tap flex min-h-11 items-center gap-2.5 ${r.sentOn ? '' : 'cursor-pointer'}`}>
+                  {r.sentOn ? <Check aria-hidden="true" className="size-5 shrink-0 text-success-700" /> : <input type="checkbox" checked={isPicked(prefs, r)} onChange={() => toggle(r)} className="size-5 shrink-0 accent-brand-600" />}
+                  <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
+                    <span className="t-body min-w-0 font-medium break-keep text-slate-900 [overflow-wrap:anywhere]">{r.name}</span>
+                    <span className="t-sub break-keep text-slate-600">{[r.who, r.why, r.sentOn ? `${md(r.sentOn)} 보냄` : texts[r.id] ? '고친 글' : ''].filter(Boolean).join(' · ')}</span>
+                  </span>
+                </label>
+              </li>
+            ))}
+          </ul>
+        )}
+        {!folded && group !== 'other' && all.length > SHOW && (
+          <button type="button" className="tap t-sub min-h-10 font-semibold text-brand-700 hover:underline" onClick={() => setOpen((o) => ({ ...o, [group]: !o[group] }))} data-testid="greet-more">
+            {open[group] ? '접기' : `${all.length - SHOW}곳 더 보기`}
+          </button>
+        )}
+      </section>
+    )
+  }
+
+  const footer = !queue ? (
+    <div className="flex flex-wrap items-center justify-end gap-2">
+      {onSkip && (
+        <Button variant="ghost" onClick={onSkip} data-testid="greet-skip">
+          이번엔 안 보내기
+        </Button>
+      )}
+      <Button variant="primary" disabled={!left.length} onClick={start} data-testid="greet-start">
+        {left.length ? `${left.length}분께 한 분씩 보내기` : sentCount ? '다 보냈어요' : '보낼 분을 골라 주세요'}
+      </Button>
+    </div>
+  ) : over ? (
+    <div className="flex flex-wrap justify-end gap-2">
+      <Button variant={left.length ? 'secondary' : 'primary'} onClick={left.length ? () => setQueue(null) : onClose} data-testid="greet-done">
+        {left.length ? '목록 보기' : '닫기'}
+      </Button>
+    </div>
+  ) : row ? (
+    <div className="flex flex-wrap items-center justify-end gap-2">
+      <Button variant="ghost" onClick={() => go(at + 1)} disabled={busy} data-testid="greet-next">
+        {row.sentOn ? '다음' : '건너뛰기'}
+      </Button>
+      {!row.sentOn && (
+        <>
+          <Button variant={took === row.id || (isPhone && mobileDigits(row.phone)) ? 'secondary' : 'primary'} onClick={() => void copy(row)} disabled={busy} data-testid="greet-copy">
+            <Copy aria-hidden="true" className="size-4" /> 복사
+          </Button>
+          <SmsButton phone={row.phone} text={textOf(row)} name={row.who} primary={took !== row.id} onOpen={() => setTook(row.id)} testId="greet-sms" />
+          <Button variant={took === row.id ? 'primary' : 'secondary'} onClick={() => void sent(row)} disabled={busy} data-testid="greet-sent">
+            {busy ? '적는 중…' : '보냈어요'}
+          </Button>
+        </>
+      )}
+    </div>
+  ) : null
+
+  return (
+    <Modal
+      open
+      size="lg"
+      title={season.word}
+      onClose={() => {
+        if (!busy) onClose()
+      }}
+      footer={footer}
+    >
+      <div className="flex flex-col gap-4" data-testid="greet-sheet" data-season={season.id} data-step={!queue ? 'list' : over ? 'done' : 'one'}>
+        {!queue && (
+          <>
+            <p className="t-sub break-keep text-slate-600">분마다 부르는 말과 글이 달라요 — 글은 한 분씩 넘기며 고칠 수 있어요</p>
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="greet-extra" className="t-sub font-semibold text-slate-800">
+                모두에게 넣을 한마디(선택)
+              </label>
+              <input
+                id="greet-extra"
+                value={extra}
+                maxLength={EXTRA_MAX}
+                onChange={(e) => saveExtra(e.target.value)}
+                className="t-body min-h-11 w-full rounded-(--radius-control) border border-slate-300 bg-white px-3 py-2 text-slate-800 focus:border-brand-500 focus:outline-none"
+                data-testid="greet-extra"
+              />
+              {!extra && (
+                <button type="button" onClick={() => saveExtra(backLine(season))} className="tap t-sub min-h-10 self-start text-left font-semibold break-keep text-brand-700 hover:underline" data-testid="greet-back-line">
+                  + {backLine(season)}
+                </button>
+              )}
+              {soundsAd(extra) && (
+                <p className="t-sub break-keep text-warning-800" data-testid="greet-ad">
+                  상품 · 신청 이야기가 들어가면 인사가 아니라 광고 문자가 돼요 — 빼고 보내는 편이 안전해요.
+                </p>
+              )}
+            </div>
+            {rows.length === 0 && <p className="t-body break-keep text-slate-700">아직 등록한 고객이 없어요.</p>}
+            {(['client', 'talk', 'other'] as const).map(list)}
+          </>
+        )}
+        {queue && over && (
+          <p className="t-body break-keep text-slate-800" data-testid="greet-over">
+            {left.length ? `끝까지 넘겼어요 — 아직 안 보낸 분이 ${left.length}분 있어요.` : `${season.word}를 다 보냈어요 — 모두 ${sentCount}분이에요.`}
+          </p>
+        )}
+        {queue && row && (
+          <>
+            <div className="flex items-center gap-2">
+              <button type="button" aria-label={at === 0 ? '목록으로' : '앞 분으로'} onClick={() => (at === 0 ? setQueue(null) : go(at - 1))} disabled={busy} className="tap flex size-10 shrink-0 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-50" data-testid="greet-prev">
+                <ArrowLeft aria-hidden="true" className="size-5" />
+              </button>
+              <p className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
+                <strong className="t-card min-w-0 font-semibold break-keep text-slate-900 [overflow-wrap:anywhere]" data-testid="greet-who">
+                  {row.who}
+                </strong>
+                <span className="t-sub min-w-0 break-keep text-slate-600 [overflow-wrap:anywhere]">{row.name}</span>
+              </p>
+              <span className="t-sub shrink-0 text-slate-600 tabular-nums" data-testid="greet-at">
+                {at + 1} / {queue.length}
+              </span>
+            </div>
+            {row.sentOn ? (
+              <p className="t-body break-keep text-slate-700" data-testid="greet-already">
+                {md(row.sentOn)}에 보낸 것으로 적혀 있어요.
+              </p>
+            ) : (
+              <>
+                <textarea
+                  key={row.id}
+                  value={textOf(row)}
+                  onChange={(e) => keepText(row.id, e.target.value === row.text ? null : e.target.value)}
+                  rows={isPhone ? 10 : 7}
+                  aria-label={`${row.who}께 보낼 글`}
+                  className="t-body w-full rounded-(--radius-control) border border-slate-300 bg-white px-3 py-2.5 leading-relaxed break-keep text-slate-800 focus:border-brand-500 focus:outline-none"
+                  data-testid="greet-text"
+                />
+                {texts[row.id] !== undefined && (
+                  <button type="button" onClick={() => keepText(row.id, null)} className="tap t-sub min-h-10 self-start font-semibold text-slate-600 hover:underline" data-testid="greet-reset">
+                    처음 글로
+                  </button>
+                )}
+              </>
+            )}
+          </>
+        )}
+      </div>
+    </Modal>
+  )
+}

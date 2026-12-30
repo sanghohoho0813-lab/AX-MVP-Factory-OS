@@ -24,6 +24,7 @@ import { localDateOf, nowDate } from '../lib/appClock'
 import { koCompare } from '../lib/koCompare'
 import { RENEWAL_AFTER, RENEWAL_AHEAD, addDay, renewalState, renewalText } from './contractRenewal'
 import { customerWho } from './customerWho'
+import { greetWordOf, isGreetKey } from './greetMark'
 
 export const CARE_QUIET_DAYS = 30
 export const CARE_URGENT_DAYS = 60
@@ -102,7 +103,7 @@ export function lastTouchOf(record: ClientOpsRecord): { date: string; what: stri
   // D-1021 달마다 보낸 '한 일 알리기' 도 챙긴 것이다
   // D-1023 소개를 부탁한 날 · 고맙다고 인사한 날도
   for (const [k, day] of Object.entries(record.notices ?? {})) {
-    const what = k.startsWith('news:') ? '한 일 알리기' : k.startsWith('refer:') ? '소개 부탁' : k.startsWith('thanks:') ? '소개 감사 인사' : ''
+    const what = k.startsWith('news:') ? '한 일 알리기' : k.startsWith('refer:') ? '소개 부탁' : k.startsWith('thanks:') ? '소개 감사 인사' : isGreetKey(k) ? greetWordOf(k) : ''
     if (what) take(dayOf(day), what)
   }
   if (!best.date) {

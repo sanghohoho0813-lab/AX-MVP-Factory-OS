@@ -27,6 +27,14 @@ export const WHATS_NEW_MAX = 10
 
 export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
   {
+    id: 'greet',
+    date: '2026-12-30',
+    title: '새해 인사를 한 분씩 넘기며 보낼 수 있어요',
+    how: "오늘 화면 위쪽 '새해 인사' 를 누르세요. 분마다 부르는 말과 글이 달라요. 휴대폰에서는 [문자로 열기] 를 누르면 번호와 글이 채워진 문자 창이 열려요. 설 · 추석 앞에도 저절로 보여요.",
+    path: '/?greet=1',
+    cta: '새해 인사 보내기',
+  },
+  {
     id: 'go-out',
     date: '2026-12-30',
     title: '약속을 휴대폰 달력에 넣고 길찾기까지 한 번에 돼요',
@@ -89,15 +97,6 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
     how: "오늘 화면 › [보낼 안내] 에 하루 세 곳까지 떠요 — 드린 제안 · 말씀하신 것으로 글이 적혀 있으니 복사해 보내고 [보냈어요] 를 누르세요. 다음 약속을 잡아 둔 곳 · 얼마 전 통화한 곳은 빠져요.",
     path: '/?notices=1',
     cta: '보낼 안내 열기',
-  },
-  {
-    id: 'my-topics',
-    date: '2026-12-30',
-    title: '글 주제가 내 분야 · 내 고객의 관심 주제부터 나와요',
-    how: '마케팅 › 스레드 · 릴스에서 주제를 고를 때, 고객 여러 곳이 관심 있는 주제가 맨 앞에 보여요. 주제 이름과 곳 수만 쓰고 고객 이름은 쓰지 않아요.',
-    path: '/marketing/threads',
-    cta: '글 쓰러 가기',
-    marketing: true,
   },
   {
     id: 'offer-sheet',

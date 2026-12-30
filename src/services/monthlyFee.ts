@@ -9,7 +9,7 @@
  *  - 받은 달은 어떤 일로도 고치거나 지우지 않는다(금액 바꾸기 · 그만 받기는 아직 안 받은 달만).
  * 순수 함수 — 외부 호출 0 · AI 0.
  */
-import { bareFeeLabel, familyAmount, feeFamily } from './feeParts'
+import { bareFeeLabel, familyAmount, feeFamily, lostRest } from './feeParts'
 import { contractStageOf, type ClientOpsRecord, type FeeItem } from '../types/clientOps'
 import { localDateOf, nowIso, todayLocalDate } from '../lib/appClock'
 import { withActivity } from './clientOpsActivity'
@@ -186,7 +186,11 @@ export function monthlySeries(record: Pick<ClientOpsRecord, 'fees'>, today: stri
     const open = fees.filter((f) => !f.receivedAt)
     const dated = fees.filter((f) => DAY.test(f.dueDate))
     const end = dated.length ? whole(dated[dated.length - 1]) : undefined
-    const sample = whole(open.find((f) => f.dueDate >= today) ?? open[open.length - 1] ?? fees[fees.length - 1])
+    // 일부만 받고 나머지 줄을 지운 달(깎아 준 달)의 금액으로 이어 받지 않는다 — 온전한 가장 최근 달로
+    const sound = fees.filter((f) => !lostRest(feeFamily(record.fees, f.id)))
+    const full0 = sound.filter((f) => DAY.test(f.dueDate))
+    const money = full0.length ? whole(full0[full0.length - 1]) : end
+    const sample = whole(open.find((f) => f.dueDate >= today) ?? open[open.length - 1] ?? sound[sound.length - 1] ?? fees[fees.length - 1])
     // 받는 날 — 말일 묶음은 2월 28일 · 4월 30일이 섞인다. 모두 그 달 끝 날이면 말일
     // 한 달만 옮긴 날에 끌려가지 않게 가장 많이 나온 날로(같으면 앞달 · 30일은 2월에 28일이 되니 짧은 달은 빼고 본다)
     const full = dated.filter((f) => ymOfDay(f.dueDate) === monthOf(f) && dueIn(monthOf(f), LAST_DAY) !== f.dueDate)
@@ -206,9 +210,9 @@ export function monthlySeries(record: Pick<ClientOpsRecord, 'fees'>, today: stri
       next: open.find((f) => f.dueDate > today) ?? null,
       last: end?.dueDate ?? '',
       lastYm: end ? monthOf(end) : '',
-      agentName: end?.agentName ?? '',
-      agentFee: end?.agentFee ?? 0,
-      lastAmount: end?.amount ?? sample?.amount ?? 0,
+      agentName: money?.agentName ?? '',
+      agentFee: money?.agentFee ?? 0,
+      lastAmount: money?.amount ?? sample?.amount ?? 0,
     }
   })
 }

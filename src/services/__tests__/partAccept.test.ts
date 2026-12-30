@@ -277,5 +277,47 @@ check('이탈한 곳은 답한 뒤에도 업무 안내(회신 부탁 · 마무�
 const GLUED = '궁금하시면 https://os.example.com/ask/0a1b2c3d4e5f로 남겨 주세요'
 check('주소 뒤에 한글을 붙여 써도 주소만 읽는다', withFrom(GLUED, 'threads') === '궁금하시면 https://os.example.com/ask/0a1b2c3d4e5f?from=threads로 남겨 주세요' && replyHasRoute('신청은 https://os.example.com/ask/0a1b2c3d4e5f 에서', GLUED) && !/https/.test(spokenEnding(GLUED)) && hasRoute('www.한솔.com 으로 오세요') && hasRoute('http://localhost:4390/ask/0a1b2c3d4e5f'), [withFrom(GLUED, 'threads'), spokenEnding(GLUED)])
 
+/* ── D-1045 나눠 받은 돈 — 독립 검토에서 나온 것 ── */
+{
+  const { invoiceRows, invoiceCopyText } = await import('../taxInvoice')
+  const { monthlySeries, withMonthlyMore } = await import('../monthlyFee')
+  const { buildMonthNews } = await import('../monthNews')
+  const { gatheredRecord } = await import('../clientGather')
+  const { spendAsk, spendResult } = await import('../command/askCommand')
+  const feeText = (r: ClientOpsRecord, today: string) => outboundNotices([r], today, '김컨설', [r]).filter((n) => n.kind === 'fee')
+  const f = (o: Record<string, unknown>) => ({ id: 'z1', serviceKey: null, kind: 'balance', label: '잔금', amount: 10_000_000, agentFee: null, agentName: '', agentPaidAt: null, dueDate: '', receivedAt: null, note: '', ...o }) as unknown as FeeItem
+  // 조건 전에 300만을 먼저 보내셨고, 조건은 오늘 채워짐 — 나머지는 처음 청구하는 돈
+  const early = withPartialFee(base({ status: 'active', fees: [f({ conditionKind: 'project_done' })] }), 'z1', 3_000_000, '2026-10-20')!.record
+  const met = (r: ClientOpsRecord, day: string) => ({ ...r, fees: r.fees.map((x) => (x.receivedAt ? x : { ...x, conditionMetAt: day })) })
+  const first = feeText(met(early, '2026-12-30'), '2026-12-30')[0]
+  check('조건 전에 일부를 먼저 받은 돈 — 나머지는 독촉이 아니라 청구', !!first && /10월 20일\(화\) 보내 주신 300만원은 잘 확인했습니다\. 맡겨 주신 일을 마무리해 남은 잔금 700만원 청구드립니다/.test(first.text) && !/아직 확인되지/.test(first.text), first?.text)
+  const justNow = withPartialFee(base({ status: 'active', fees: [f({ conditionKind: 'project_done' })] }), 'z1', 3_000_000, '2026-12-28')!.record
+  check('… 일부를 받은 지 이레가 안 됐어도 조건이 새로 되면 바로 청구', feeText(met(justNow, '2026-12-30'), '2026-12-30').length === 1)
+  check('… 조건이 된 뒤에 일부가 들어왔으면 이레는 기다린다', feeText(met(justNow, '2026-12-20'), '2026-12-30').length === 0 && feeText(met(justNow, '2026-12-20'), '2027-01-05').length === 1)
+  const today0 = withPartialFee(base({ status: 'active', fees: [f({ dueDate: '2026-12-30' })] }), 'z1', 3_000_000, '2026-12-30')!.record
+  check('받을 날에 일부가 들어왔으면 그날 나머지를 또 재촉하지 않는다 · 이레 뒤에는 알린다', feeText(today0, '2026-12-30').length === 0 && feeText(today0, '2027-01-06').length === 1, feeText(today0, '2026-12-30').map((n) => n.title))
+  // 세금계산서 품목
+  const inv = invoiceRows([today0], { on: true, vat: 'excl', from: '2026-12' } as never, '2026-12-30').filter((r) => r.paid)
+  check('세금계산서 품목에 우리 표시(일부)가 붙지 않는다', inv.length === 1 && inv[0].label === '잔금' && !/일부|나머지/.test(invoiceCopyText(today0, inv[0], 'excl')), inv)
+  // 매달 받는 돈 — 마지막 달을 깎아 주고 나머지 줄을 지웠을 때
+  const months = [10, 11, 12].map((m, i) => f({ id: `mx_2026${m}`, kind: 'monthly', label: '자문료', amount: 500_000, monthly: 'mx', dueDate: `2026-${m}-25`, receivedAt: i < 2 ? `2026-${m}-25` : null }))
+  const cut = withPartialFee(base({ status: 'active', fees: months }), 'mx_202612', 200_000, '2026-12-25')!
+  const dropped = { ...cut.record, fees: cut.record.fees.filter((x) => x.id !== cut.restId) }
+  check('나머지를 지운(깎아 준) 달의 금액으로 이어 받지 않는다', monthlySeries(cut.record, '2026-12-30')[0].lastAmount === 500_000 && monthlySeries(dropped, '2026-12-30')[0].lastAmount === 500_000, monthlySeries(dropped, '2026-12-30')[0])
+  const more = withMonthlyMore(dropped, 'mx', 2, '2026-12-30')
+  check('… 이어 넣은 달도 원래 금액 · 다음 달부터', more.fees.filter((x) => x.dueDate > '2026-12-31').map((x) => `${x.dueDate}:${x.amount}`).join() === '2027-01-25:500000,2027-02-25:500000', more.fees.map((x) => [x.dueDate, x.amount]))
+  // 이번 달 소식 — 남은 돈
+  const lines = buildMonthNews(cut.record, [], '2026-12-30', '2026-12').lines.filter((l) => l.group === 'fee')
+  check('이번 달 소식 — 일부만 받은 달은 남은 돈을 말한다', lines.length === 1 && /12월분 남은 자문료 30만원/.test(lines[0].text), lines)
+  // 두 기록 모으기
+  const keep = base({ id: 'k1', companyName: '한솔정밀', nextAction: '', nextActionDueDate: '' })
+  const from = base({ id: 'k2', companyName: '한솔정밀', nextAction: '1차 미팅 · 오후 2시', nextActionDueDate: '2027-01-05', apptGo: { date: '2027-01-05', place: '강남역 스타벅스', kind: 'visit' } })
+  check('두 기록을 모으면 만나는 곳도 약속을 따라온다', gatheredRecord(keep, from, '2026-12-30T00:00:00.000Z').apptGo?.place === '강남역 스타벅스')
+  // 쓴 돈 — 아직 나갈 것
+  const rent = [{ date: '2026-12-25', name: '사무실 월세', krw: 1_100_000, category: 'office' }, { date: '2026-12-02', name: '주유비', krw: 50_000, category: 'car' }] as never
+  const ask = (q: string, t: string) => spendResult(spendAsk(q, t)!, rent, t)
+  check('이달 결제 예정인 돈을 없다고 하지 않는다', /아직 나가지 않았어요 · 12\/25에 1,100,000원 나갈 예정/.test(ask('이번 달 월세 얼마 나가', '2026-12-05').title) && /1,100,000원 — 1건/.test(ask('이번 달 월세 얼마 나갔어', '2026-12-26').title), ask('이번 달 월세 얼마 나가', '2026-12-05').title)
+}
+
 console.log(`partAccept: ${pass} passed · ${fail} failed`)
 if (fail) process.exit(1)

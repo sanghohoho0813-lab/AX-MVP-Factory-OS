@@ -125,3 +125,4 @@ dist-qa*/
 /http:/
 /https:/
 .goout-out/
+.greet-out/

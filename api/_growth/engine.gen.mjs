@@ -714,13 +714,18 @@ var rt = (e) => `scn.${e}`;
 function it(e, t) {
 	return e.decided?.[rt(t)]?.a ?? null;
 }
+RegExp(`— (?:${Object.values({
+	year: "새해 인사",
+	seol: "설 인사",
+	chuseok: "추석 인사"
+}).join("|")})$`);
 //#endregion
 //#region src/services/outbound.ts
 var at = /^\d{4}-\d{2}-\d{2}$/;
 function ot(e) {
 	if (!e || typeof e != "object" || Array.isArray(e)) return {};
 	let t = {};
-	for (let [n, r] of Object.entries(e).slice(-300)) !/^(meet|fee|hello|got|done|reply|news|refer|thanks|again|start):[^\s]{1,120}$/.test(n) || typeof r != "string" || !at.test(r) || (t[n] = r);
+	for (let [n, r] of Object.entries(e).slice(-300)) !/^(meet|fee|hello|got|done|reply|news|refer|thanks|again|start|greet):[^\s]{1,120}$/.test(n) || typeof r != "string" || !at.test(r) || (t[n] = r);
 	return Object.keys(t).length ? { notices: t } : {};
 }
 //#endregion
@@ -730,15 +735,18 @@ function ut(e) {
 	if (!e || typeof e != "object") return {};
 	let t = e, n = lt(t.date, 10);
 	if (!st.test(n)) return {};
-	let r = lt(t.place, 80), i = t.cal ?? null, a = i && st.test(lt(i.date, 10)) && ct.test(lt(i.at, 40)) ? {
-		date: lt(i.date, 10),
-		text: lt(i.text, 200),
-		at: lt(i.at, 40)
+	let r = lt(t.place, 80), i = lt(t.kind, 10), a = t.cal ?? null, o = a && st.test(lt(a.date, 10)) && ct.test(lt(a.at, 40)) ? {
+		date: lt(a.date, 10),
+		text: lt(a.text, 200),
+		at: lt(a.at, 40)
 	} : null;
-	return r || a ? { apptGo: {
+	return r || o ? { apptGo: {
 		date: n,
-		...r ? { place: r } : {},
-		...a ? { cal: a } : {}
+		...r ? {
+			place: r,
+			...i ? { kind: i } : {}
+		} : {},
+		...o ? { cal: o } : {}
 	} } : {};
 }
 //#endregion

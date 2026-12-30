@@ -20,6 +20,7 @@ import { usePageLayout, visibilityOf } from '../lib/pageLayout'
 import { TodayCharges } from '../components/money/TodayCharges'
 import { TodayInvoice } from '../components/money/TodayInvoice'
 import { TodayCare } from '../components/ops/TodayCare'
+import { TodayGreet } from '../components/ops/TodayGreet'
 import { TodayNotices } from '../components/ops/TodayNotices'
 import { TodayUploads } from '../components/ops/TodayUploads'
 import { TodayPortal } from '../components/ops/TodayPortal'
@@ -64,6 +65,7 @@ import { EventCard } from '../components/ops/EventCard'
 import { useRequestAnswers } from '../components/ops/useRequestAnswer'
 import { LinkCustomerModal } from '../components/ops/LinkCustomerModal'
 import { listClients, editClient } from '../services/clientOpsService'
+import { GREET_WORD, type GreetKind } from '../services/greetMark'
 import { journalTouch, talkedOn, recontacts } from '../services/recontact'
 import { salesActionPath, salesRisks } from '../services/salesSignals'
 import { agentLedger, agentLedgerTotals, netAmountOf } from '../services/feeMath'
@@ -368,6 +370,21 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
       { replace: true },
     )
   }, [noticesParam, setSearchParams])
+  // D-1044 말로 연 '새해 인사 보낼래' — /?greet=1(다음에 올 인사) · year · seol · chuseok
+  const [greetSignal, setGreetSignal] = useState<{ n: number; kind: GreetKind | 'holiday' | null }>({ n: 0, kind: null })
+  const greetParam = searchParams.get('greet')
+  useEffect(() => {
+    if (!greetParam) return
+    setGreetSignal((s) => ({ n: s.n + 1, kind: greetParam in GREET_WORD || greetParam === 'holiday' ? (greetParam as GreetKind | 'holiday') : null }))
+    setSearchParams(
+      (cur) => {
+        const next = new URLSearchParams(cur)
+        next.delete('greet')
+        return next
+      },
+      { replace: true },
+    )
+  }, [greetParam, setSearchParams])
   const [journal, setJournal] = useState<JournalEntry[]>([])
   const leadJournal = viewingPilot ? null : journal
   // D-670 머리 줄 [보낼 안내] · [받은 서류] 와 같은 목록을 AI 도우미 · 대화창도 안다("오늘 뭐부터?" 답에 같이) — 문구 · 연락처는 싣지 않는다
@@ -945,6 +962,7 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
             {!loading && !noticesInKpis && <TodayUploads clients={clients} inbox={uploadInbox} />}
             {/* D-1029 기한이 닷새 안인 세금계산서 — 있을 때만 */}
             {!loading && !noticesInKpis && <TodayInvoice clients={clients} workspaceId={workspaceId} today={today} />}
+            {!loading && !noticesInKpis && <TodayGreet clients={clients} today={today} workspaceId={workspaceId} touch={leadTouch} onSaved={onNoticeSaved} open={greetSignal} />}
             {/* D-681 고객 화면(My MIRAE) 챙길 것 — 보고서 안 열어 봄 · 보고 공백 · 첫 방문 없음. 있을 때만 */}
             {!loading && !noticesInKpis && <TodayPortal clients={clients} workspaceId={workspaceId} today={today} />}
           </h1>
@@ -1037,6 +1055,7 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
                           <>
                             <TodayUploads chip clients={clients} inbox={uploadInbox} />
                             <TodayInvoice chip clients={clients} workspaceId={workspaceId} today={today} />
+                            <TodayGreet chip clients={clients} today={today} workspaceId={workspaceId} touch={leadTouch} onSaved={onNoticeSaved} open={greetSignal} />
                             <TodayPortal chip clients={clients} workspaceId={workspaceId} today={today} />
                             <TodayNotices chip clients={clients} today={today} workspaceId={workspaceId} journal={leadJournal} onSaved={onNoticeSaved} onGathered={onGathered} openSignal={noticeSignal} />
                           </>

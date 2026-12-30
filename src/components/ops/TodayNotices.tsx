@@ -20,6 +20,7 @@ import { useToast } from '../ui/toastContext'
 import { Button } from '../ui/Button'
 import { BottomSheet } from '../ui/primitives'
 import { CallButton } from './opsControls'
+import { SmsButton } from './SmsButton'
 import { GatherSheet } from './GatherSheet'
 import { twinsOf } from '../../services/clientTwin'
 import { FromLine, SaidLine } from '../sales/LeftWordsLine'
@@ -161,6 +162,8 @@ function NoticeSheet({
   const [peek, setPeek] = useState<string | null>(first)
   const [busy, setBusy] = useState<string | null>(null)
   const [copied, setCopied] = useState<string | null>(null)
+  /** 문구를 가져간 줄(복사 · 문자로 열기) — [보냈어요] 가 다음 할 일 */
+  const [took, setTook] = useState<string | null>(null)
   const [gather, setGather] = useState<{ a: ClientOpsRecord; others: ClientOpsRecord[] } | null>(null)
   const shown = all ? items : items.slice(0, SHOW)
   // D-1028 돈 이야기를 하는 글인데 받을 계좌를 아직 안 적어 뒀으면 한 줄(읽은 뒤에만 · 팀장 화면을 볼 때는 없음)
@@ -176,6 +179,7 @@ function NoticeSheet({
   const copy = async (n: OutboundNotice) => {
     const ok = await copyText(n.text)
     setCopied(ok ? n.key : null)
+    if (ok) setTook(n.key)
     showToast(ok ? '문구를 복사했어요 — 카톡 · 문자에 붙여 보내고 [보냈어요] 를 눌러 주세요' : '복사하지 못했어요 — [문구 보기] 에서 길게 눌러 복사해 주세요')
   }
 
@@ -292,7 +296,9 @@ function NoticeSheet({
                   {copied === n.key ? <Check aria-hidden="true" className="size-4" /> : <Copy aria-hidden="true" className="size-4" />}
                   카톡 문구 복사
                 </Button>
-                <Button variant={copied === n.key ? 'primary' : 'secondary'} disabled={busy === n.key} onClick={() => void sent(n)} data-testid="notice-sent">
+                {/* D-1044 휴대폰 — 문자 앱이 번호 · 글이 채워진 채 열린다 */}
+                <SmsButton phone={n.phone} text={n.text} name={n.companyName} onOpen={() => setTook(n.key)} testId="notice-sms" />
+                <Button variant={took === n.key ? 'primary' : 'secondary'} disabled={busy === n.key} onClick={() => void sent(n)} data-testid="notice-sent">
                   {busy === n.key ? '적는 중…' : '보냈어요'}
                 </Button>
                 <button type="button" onClick={() => setPeek(peek === n.key ? null : n.key)} className="tap t-sub font-semibold text-brand-700 hover:underline" data-testid="notice-peek">

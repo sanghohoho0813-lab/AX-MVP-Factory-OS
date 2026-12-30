@@ -7,28 +7,19 @@
  *  - 약속이 바뀌어도 달력은 저절로 바뀌지 않는다 — 예전 것을 지우라고 알린다(calStale).
  * 순수 함수만(외부 부름 0 · 주소를 어디에도 보내지 않는다 — 길찾기는 사람이 눌러 여는 링크).
  */
-import { apptName, isCallAppt, isMeetingAppt } from './apptKind'
+import { apptName, goKindOf, typedPlaceOf } from './apptKind'
 import { clockLabel, meetClock } from './notify/notifyPlan'
 import { friendlyDate } from './clientOpsNextAction'
 import { PLACE_MAX, tidyPlace, type ApptGo } from './apptGo'
 import type { ClientOpsRecord } from '../types/clientOps'
+
+export { goKindOf, type GoKind } from './apptKind'
 
 const YMD = /^\d{4}-\d{2}-\d{2}$/
 /** 끝나는 때를 모르면 한 시간으로 — 달력에서 바로 고칠 수 있다 */
 export const GO_MINUTES = 60
 
 type Rec = Pick<ClientOpsRecord, 'companyName' | 'businessAddress' | 'nextAction' | 'nextActionDueDate'> & { apptGo?: ApptGo }
-
-/** 무엇을 하러 가는 약속인가 — visit 찾아감 · mine 고객이 오심 · remote 화상 · 통화 · task 혼자 하는 일 */
-export type GoKind = 'visit' | 'mine' | 'remote' | 'task'
-const REMOTE = /화상|온라인|비대면|줌\s*(?:미팅|회의|상담)|구글\s*미트|팀즈|\b(?:zoom|meet)\b/i
-const COMES = /내방|(?:저희|우리|제)\s*사무실|사무실(?:로|에)\s*(?:오|방문)/
-
-export function goKindOf(text: string): GoKind {
-  if (isCallAppt(text) || REMOTE.test(text)) return 'remote'
-  if (!isMeetingAppt(text)) return 'task'
-  return COMES.test(text) ? 'mine' : 'visit'
-}
 
 /** 아직 남은 약속인가(날짜가 오늘이거나 뒤) */
 export const hasAhead = (r: Rec, today: string): boolean => YMD.test(r.nextActionDueDate) && r.nextActionDueDate >= today && r.nextAction.trim() !== ''
@@ -41,14 +32,14 @@ export interface GoPlace {
 
 /** 만나는 곳 — 이 약속에 적은 곳 → 찾아가는 약속이면 회사 주소 → 모름 */
 export function placeOf(r: Rec): GoPlace {
-  const typed = r.apptGo?.date === r.nextActionDueDate ? (r.apptGo?.place ?? '') : ''
+  const typed = typedPlaceOf(r)
   if (typed) return { text: typed, from: 'typed' }
   const addr = tidyPlace(r.businessAddress, 200)
   return goKindOf(r.nextAction) === 'visit' && addr ? { text: addr, from: 'company' } : { text: '', from: 'none' }
 }
 
-/** 지난번에 적어 둔 다른 곳 — 약속 날이 바뀌면 저절로 쓰지 않고 한 번 누르게 */
-export const lastPlace = (r: Rec): string => (r.apptGo && r.apptGo.date !== r.nextActionDueDate ? (r.apptGo.place ?? '') : '')
+/** 지난번에 적어 둔 다른 곳 — 약속 날이나 꼴이 바뀌면 저절로 쓰지 않고 한 번 누르게 */
+export const lastPlace = (r: Rec): string => (typedPlaceOf(r) ? '' : (r.apptGo?.place ?? ''))
 
 /**
  * 지도에서 찾을 말 — 도로명 · 지번까지만. 층 · 호수 · 괄호가 붙으면 지도가 '찾는 곳이 없다' 고 한다.
@@ -65,7 +56,7 @@ export function mapQuery(place: string): string {
 /** 주소 꼴로 적었나(도로명 · 지번) — '강남역 스타벅스' 는 아니다 */
 export const looksAddress = (place: string): boolean => {
   const t = place.trim()
-  return /[가-힣]/.test(t) && /\s/.test(t) && /[가-힣0-9]+(?:대로|로|길|동|리|가|읍|면)\s*(?:지하\s*|산\s*)?\d+(?:-\d+)?(?=\s|번지|,|$)/.test(t)
+  return /[가-힣]/.test(t) && /\s/.test(t) && /[가-힣0-9]+(?:대로|로|길|동|리|가|읍|면)\s*(?:지하\s*|산\s*)?\d+(?:-\d+)?(?=\s|번지|[,(]|$)/.test(t)
 }
 
 export const kakaoMapUrl = (place: string): string => `https://map.kakao.com/link/search/${encodeURIComponent(mapQuery(place))}`
@@ -185,7 +176,7 @@ export function withApptPlace<T extends Rec>(r: T, date: string, place: string):
   // 창을 연 뒤 약속 날이 바뀌었으면 다른 약속이다 — 그 약속에 적지 않는다
   if (r.nextActionDueDate !== date) return r
   const p = tidyPlace(place, PLACE_MAX)
-  const next: ApptGo = { date, ...(p ? { place: p } : {}), ...(r.apptGo?.cal ? { cal: r.apptGo.cal } : {}) }
+  const next: ApptGo = { date, ...(p ? { place: p, kind: goKindOf(r.nextAction) } : {}), ...(r.apptGo?.cal ? { cal: r.apptGo.cal } : {}) }
   const { apptGo: _old, ...rest } = r
   void _old
   return (p || next.cal ? { ...rest, apptGo: next } : rest) as T
@@ -194,8 +185,8 @@ export function withApptPlace<T extends Rec>(r: T, date: string, place: string):
 /** 달력 화면 · 파일을 연 때를 적는다 — 나중에 약속이 바뀌면 예전 것을 지우라고 알리려고 */
 export function withCalOpened<T extends Rec>(r: T, seen: { date: string; text: string }, at: string): T {
   if (r.nextActionDueDate !== seen.date || r.nextAction !== seen.text) return r
-  const place = r.apptGo?.date === seen.date ? r.apptGo.place : undefined
-  return { ...r, apptGo: { date: seen.date, ...(place ? { place } : {}), cal: { date: seen.date, text: seen.text, at } } }
+  const place = typedPlaceOf(r)
+  return { ...r, apptGo: { date: seen.date, ...(place ? { place, kind: goKindOf(r.nextAction) } : {}), cal: { date: seen.date, text: seen.text, at } } }
 }
 
 const whenWord = (date: string, text: string): string => {

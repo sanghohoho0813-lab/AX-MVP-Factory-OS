@@ -34,10 +34,11 @@ import { referIndex, referredBy, thanksNotices, type ReferIndex } from './referr
 import { AGAIN_LOG, journalTouch, recontactNow, recontactsToday, type Recontact } from './recontact'
 import type { JournalEntry } from '../types/bridge'
 import { startSentOn } from './contractStart'
+import { typedPlaceOf } from './apptKind'
 import { feeFamily, feeSayName, feeToldOn, lastPartPaid } from './feeParts'
 import { startBody, startParts } from './startNotice'
 
-export type NoticeKind = 'hello' | 'meet' | 'docs' | 'got' | 'fee' | 'done' | 'reply' | 'news' | 'refer' | 'thanks' | 'again' | 'start'
+export type NoticeKind = 'hello' | 'meet' | 'docs' | 'got' | 'fee' | 'done' | 'reply' | 'news' | 'refer' | 'thanks' | 'again' | 'start' | 'greet'
 
 /** 종류를 사람 말로 — 보낼 안내 판의 작은 머리 글 · 오늘 대화창 답의 꼬리표(D-670) */
 export const NOTICE_KIND_WORD: Record<NoticeKind, string> = {
@@ -50,6 +51,7 @@ export const NOTICE_KIND_WORD: Record<NoticeKind, string> = {
   done: '완료 안내',
   reply: '회신 부탁',
   news: '한 일 알리기',
+  greet: '인사',
   refer: '소개 부탁',
   thanks: '감사 인사',
   again: '다시 연락',
@@ -231,7 +233,7 @@ function meetNotice(record: ClientOpsRecord, today: string, sender: string): Out
   const what = (base || text).slice(0, 40)
   const when = date === today ? '오늘' : '내일'
   // D-1043 회사가 아닌 다른 곳에서 만나기로 적어 두었으면 그 곳도 같이 확인한다(회사 주소는 고객이 아는 곳이라 적지 않는다)
-  const place = record.apptGo?.date === date ? (record.apptGo.place ?? '') : ''
+  const place = typedPlaceOf(record)
   const at = `${when} ${friendlyDate(date)}${time ? ` ${time}` : ''}`
   return {
     key: `${record.id}|${id}`,
@@ -374,8 +376,9 @@ function claimNotice(record: ClientOpsRecord, fee: ClientOpsRecord['fees'][numbe
   // D-1039 일부만 받아 나눈 나머지 — 나누기 전에 청구한 날이 곧 이 돈을 청구한 날이다 · 일부가 들어온 지 이레 안에는 또 재촉하지 않는다
   const sentAt = feeToldOn(record, fee)
   if (sentAt && daysBetween(sentAt, today) < FEE_QUIET_DAYS) return null
+  // 조건이 되기 전에 먼저 일부를 보내셨으면(착수 때 선입금) 나머지는 이제 처음 청구하는 것 — 이레를 기다리지 않는다
   const got = lastPartPaid(record, fee)
-  if (got && daysBetween(got.on, today) < FEE_QUIET_DAYS) return null
+  if (got && (sentAt || got.on >= metAt) && daysBetween(got.on, today) < FEE_QUIET_DAYS) return null
   const label = feeSayName(fee.label ?? '') || '대금'
   const amount = typeof fee.amount === 'number' && Number.isFinite(fee.amount) && fee.amount > 0 ? fee.amount : null
   const money = amount ? ` ${wonShortText(amount)}` : ''
@@ -389,11 +392,12 @@ function claimNotice(record: ClientOpsRecord, fee: ClientOpsRecord['fees'][numbe
         : '말씀드린 조건이 되어'
   const again = !!sentAt
   const title = again ? `${label}${money} · 청구한 지 ${daysBetween(sentAt as string, today)}일 · 입금 전` : `${label}${money} · 청구할 때`
-  const ask = got
-    ? `${friendlyDate(got.on)} 보내 주신 ${wonShortText(got.amount)}은 잘 확인했습니다. ${label}${money} 건이 아직 확인되지 않아 연락드립니다. 혹시 이미 보내셨다면 알려 주세요. 바로 확인해 보겠습니다.`
+  const thanks = got ? `${friendlyDate(got.on)} 보내 주신 ${wonShortText(got.amount)}은 잘 확인했습니다. ` : ''
+  const ask = got && again
+    ? `${thanks}${label}${money} 건이 아직 확인되지 않아 연락드립니다. 혹시 이미 보내셨다면 알려 주세요. 바로 확인해 보겠습니다.`
     : again
     ? `${friendlyDate(sentAt as string)} 청구드린 ${label}${money} 건이 아직 확인되지 않아 연락드립니다. 혹시 이미 보내셨다면 알려 주세요. 바로 확인해 보겠습니다.`
-    : `${why} ${label}${money} 청구드립니다. 편하실 때 입금 부탁드립니다. 이미 보내셨다면 이 메시지는 넘기셔도 됩니다.`
+    : `${thanks}${why} ${label}${money} 청구드립니다. 편하실 때 입금 부탁드립니다. 이미 보내셨다면 이 메시지는 넘기셔도 됩니다.`
   return {
     key: `${record.id}|${id}`,
     kind: 'fee',
@@ -598,7 +602,7 @@ function feeNotices(record: ClientOpsRecord, today: string, sender: string, bank
     const sameDay = feeFamily(record.fees, fee.id).some((f) => f.id !== fee.id && f.dueDate === fee.dueDate)
     const sentAt = sameDay ? feeToldOn(record, fee) : record.notices?.[id]
     if (sentAt && daysBetween(sentAt, today) < FEE_QUIET_DAYS) continue
-    const part = sameDay && state === 'overdue' ? lastPartPaid(record, fee) : null
+    const part = sameDay ? lastPartPaid(record, fee) : null
     if (part && daysBetween(part.on, today) < FEE_QUIET_DAYS) continue
     // D-1028 계약 첫 안내가 이 돈을 말했으면 그날은 또 보내지 않고, 며칠 뒤 입금일을 미리 알리는 글도 건너뛴다(입금 당일 · 지난 돈은 그대로 알린다)
     const told = startSentOn(record, fee.id)
@@ -848,12 +852,12 @@ export function withNoticeSent(
   }
 }
 
-/** 저장된 값 다듬기(clientOpsService.normalizeClientOps) — 'meet:' · 'fee:' · 'hello:' · 'got:' · 'done:' · 'reply:' · 'news:' · 'again:' · 'start:' 열쇠 · 날짜만 */
+/** 저장된 값 다듬기(clientOpsService.normalizeClientOps) — 'meet:' · 'fee:' · 'hello:' · 'got:' · 'done:' · 'reply:' · 'news:' · 'again:' · 'start:' · 'greet:' 열쇠 · 날짜만 */
 export function normalizeNotices(value: unknown): { notices?: Record<string, string> } {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
   const out: Record<string, string> = {}
   for (const [k, v] of Object.entries(value as Record<string, unknown>).slice(-300)) {
-    if (!/^(meet|fee|hello|got|done|reply|news|refer|thanks|again|start):[^\s]{1,120}$/.test(k) || typeof v !== 'string' || !DAY.test(v)) continue
+    if (!/^(meet|fee|hello|got|done|reply|news|refer|thanks|again|start|greet):[^\s]{1,120}$/.test(k) || typeof v !== 'string' || !DAY.test(v)) continue
     out[k] = v
   }
   return Object.keys(out).length ? { notices: out } : {}

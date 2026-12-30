@@ -167,9 +167,14 @@ export function spendAsk(text: string, today: string): SpendAsk | null {
 }
 
 /** D-845 쓴 돈 한 장 — lines = 매출 · 비용 화면의 줄(costInMonth lines · 기간에 걸친 달들) */
-export function spendResult(ask: SpendAsk, lines: readonly CostLine[]): CommandResult {
-  const hit = lines
-    .filter((l) => l.date >= ask.from && l.date <= ask.to && (!ask.category || l.category === ask.category) && (!ask.word || l.name.includes(ask.word)))
+export function spendResult(ask: SpendAsk, all: readonly CostLine[], today = ''): CommandResult {
+  const mine = all.filter((l) => l.date >= ask.from && l.date <= ask.to && (!ask.category || l.category === ask.category) && (!ask.word || l.name.includes(ask.word)))
+  // 나간 돈은 오늘까지 — 그 기간에 아직 나갈 줄(정기 결제)은 '없다' 고 하지 않고 언제 나갈지 말한다
+  const ahead = today ? mine.filter((l) => l.date > today).sort((a, b) => a.date.localeCompare(b.date)) : []
+  const aheadSum = ahead.reduce((acc, l) => acc + l.krw, 0)
+  const day = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8))}`
+  const hit = mine
+    .filter((l) => !today || l.date <= today)
     .sort((a, b) => b.date.localeCompare(a.date) || a.name.localeCompare(b.name))
   const sum = hit.reduce((acc, l) => acc + l.krw, 0)
   const what = ask.what || '쓴 돈'
@@ -178,17 +183,18 @@ export function spendResult(ask: SpendAsk, lines: readonly CostLine[]): CommandR
     kind: 'money',
     ok: true,
     // D-858 조사는 받침을 보고('커피값으로 · 월급으로 · 택시비로 · 월세로')
-    title: hit.length ? `${ask.label} ${what} ${won(sum)} — ${hit.length}건` : `${ask.label} ${what}${particle(what, '으로/로')} 적힌 것이 없어요`,
+    title: hit.length ? `${ask.label} ${what} ${won(sum)} — ${hit.length}건` : ahead.length ? `${ask.label} ${what} — 아직 나가지 않았어요 · ${day(ahead[0].date)}${ahead.length > 1 ? '부터' : '에'} ${won(aheadSum)} 나갈 예정` : `${ask.label} ${what}${particle(what, '으로/로')} 적힌 것이 없어요`,
     heard: [`${ask.label} ${what}`],
-    rows,
+    rows: hit.length ? rows : ahead.slice(0, 8).map((l) => ({ label: day(l.date), value: `${l.name} ${won(l.krw)}` })),
     notes: [
+      ...(hit.length && ahead.length ? [`앞으로 나갈 것 ${ahead.length}건 ${won(aheadSum)} — ${day(ahead[0].date)} ${ahead[0].name}${ahead.length > 1 ? ' …' : ''}`] : []),
       ...(hit.length > 8 ? [`${hit.length - 8}건 더 있어요 — 매출 · 비용 화면에서 모두 보세요`] : []),
       ask.word ? `이름에 ${quoted(ask.word, '이/가')} 든 줄만 셌어요` : '매출 · 비용 화면의 줄 그대로예요(직접 적은 쓴 돈 · 정기 결제)',
-      ...(hit.length === 0 ? ["쓴 돈은 '택시비 2만 원 썼어' 처럼 말하면 적혀요"] : []),
+      ...(hit.length === 0 && !ahead.length ? ["쓴 돈은 '택시비 2만 원 썼어' 처럼 말하면 적혀요"] : []),
     ],
     links: [{ label: '매출 · 비용 열기', path: '/money' }],
     // 줄 이름에는 사람 이름이 들 수 있다 — AI 에는 합계만
-    aiText: `${ask.label} ${what}(규칙 계산 · 숫자 그대로): ${won(sum)} · ${hit.length}건`,
+    aiText: `${ask.label} ${what}(규칙 계산 · 숫자 그대로): ${won(sum)} · ${hit.length}건${ahead.length ? ` · 앞으로 나갈 예정 ${won(aheadSum)}` : ''}`,
   }
 }
 
@@ -557,7 +563,7 @@ export const SAY_GROUPS: readonly SayGroup[] = [
   { label: '오늘', says: ['오늘 브리핑해 줘', '오늘 일정 뭐 있어', '내일 첫 일정 몇 시야', '연말까지 할 일', '놓치면 끝나는 기한 뭐 있어', '이번 주 한 일 정리해 줘', '지금 돌아가는 일 뭐 있어', '어제 뭐 했어', '알림 뭐 있어', '금요일에 뭐 있어', '밀린 일 뭐야', '매일 하는 일 뭐야', '오늘 뭐 남았어', '주말에 뭐 있어', '오늘 누구 만나', '끝난 일 보여 줘', '오늘 일정 알려 주고 이번 달 매출도 알려 줘', '이번 주 금요일이 며칠이야', '설날까지 며칠 남았어', '내일 쉬는 날이야', '이번 달 공휴일 뭐 있어', '오늘 마무리해 줘', '내일 준비해 줘', '맡긴 일 어떻게 돼 가', '알려 달라고 한 거 뭐 있어', '내일 3시에 시간 돼?', '이번 주 언제 비어?', '내일 오전 일정', '세무사 관련 할 일'] },
   { label: '할 일', says: ['내일 오후 3시 미팅 일정에 넣어 줘', '잔금 청구 금요일로 옮겨 줘', '세무사 미팅 4시로 바꿔 줘', '세무사 미팅 30분 미뤄 줘', '10분 뒤에 알려 줘', '매달 첫째 주 월요일 월간 회의 넣어 줘', '세무사 통화 중요 표시해 줘', '오늘 할 일 다 내일로 미뤄 줘', '새 할 일 내일 세무사 통화', '금요일 세무사 통화', '3시에 세무사 통화 넣어 줘', '중요 표시한 할 일 뭐 있어', '매주 월요일 미수금 정리하라고 알려 줘', '세무사랑 통화 잡아 줘', '30분 뒤에 세무사 전화하라고 알려 줘', '내일까지 견적서 보내야 돼', '세무사 미팅 30분 전에 알려 줘', '12월 24일부터 26일까지 휴가 넣어 줘', '내일 연차야'] },
   { label: '업체', says: ['새 업체 미래상사 등록해 줘', '오늘 받은 명함 등록해 줘', '기록에서 가지급금 찾아 줘', '어제 누구 만났지', '서류 덜 받은 업체 어디야', '오늘 보낼 안내 뭐 있어', '미수금 있는 업체 알려 줘', '진행 중인 업무 뭐 있어', '챙길 고객 누구야', '재계약 챙길 업체 어디야', '새 상담 신청 있어', '고객이 올린 서류 뭐 있어', '서류 만료된 업체 어디야', '이번 주에 받은 서류 뭐야', '서류 다 받은 업체 어디야'] },
-  { label: '영업', says: ['영업 현황 알려 줘', '2차 미팅 단계 업체 어디야', '우리 고객 몇 곳이야', '제일 큰 고객 누구야', '이번 달 계약 몇 건이야', '이번 주 새로 들어온 고객 있어', '이번 달 문의 몇 건이야', '글 보고 온 고객 몇 명이야', '오래 머문 잠재고객 어디야', '연락 끊긴 잠재고객 누구야', '스레드 보고 문의 온 미래상사 등록해 줘', '제조업 고객 몇 곳이야', '전화번호 없는 업체 어디야', '이번 달 생일인 대표님 있어'] },
+  { label: '영업', says: ['영업 현황 알려 줘', '2차 미팅 단계 업체 어디야', '우리 고객 몇 곳이야', '제일 큰 고객 누구야', '이번 달 계약 몇 건이야', '새해 인사 보내 줘', '이번 주 새로 들어온 고객 있어', '이번 달 문의 몇 건이야', '글 보고 온 고객 몇 명이야', '오래 머문 잠재고객 어디야', '연락 끊긴 잠재고객 누구야', '스레드 보고 문의 온 미래상사 등록해 줘', '제조업 고객 몇 곳이야', '전화번호 없는 업체 어디야', '이번 달 생일인 대표님 있어'] },
   { label: '돈', says: ['이번 달 매출 얼마야', '주유비 6만 원 비용으로 적어 줘', '어제 택시비 2만 원 썼어', '정기 결제 뭐 있어', '넷플릭스 해지했어', '100만 원의 10%는 얼마야', '방금 적은 돈 3만 원으로 고쳐 줘', '점심값 2만 원', '올해 얼마 벌었어', '이번 분기 매출 얼마야', '오늘 얼마 들어왔어', '이번 주 들어올 돈 얼마야', '이번 주 얼마 썼어', '이번 달 식비 얼마 썼어', '지난달보다 매출 늘었어', '이번 달 어디에 제일 많이 썼어', '올해 매출 제일 많은 달 언제야', '이번 달 성과 알려 줘', '세금계산서 발행할 거 있어'] },
   { label: '콘텐츠', says: ['오늘 콘텐츠 3개 뽑아 줘', '이번 주 뜨는 주제 뭐야', '인스타 글 하나 써 줘', '이번 주에 뭐 올릴까', '이번 주 몇 편 올렸어', '스레드 올렸어', '오늘 마케팅 뭐 해'] },
   { label: '계산 · 판정', says: ['대표 월급 800 세금 20% 안으로 맞춰 줘', '가지급금 3억이면 손실 얼마야', '퇴직금 5억 근속 20년이면 세금 얼마야', '급여 계산기 열어 줘', '연구소 되는 업체 어디야', '맞는 공고 있는 업체 어디야'], pro: true },

@@ -18,6 +18,7 @@ import { josa } from '../lib/josa'
 import { topicsIn } from './askedTopics'
 import { customerWho } from './customerWho'
 import { openRequests } from './docRequests'
+import { greetedOn, isGreetKey, isGreetLog } from './greetMark'
 import { missesOf } from './missed'
 import { HELLO_NEXT_ACTION, cameByLink, isFirstCall, leftWords } from './leftWords'
 import { offerSent } from './pitchState'
@@ -31,6 +32,8 @@ export type AgainWhy = 'planned' | 'late' | 'offer' | 'hello' | 'talk' | 'hold' 
 export const AGAIN_DAYS: Readonly<Record<Exclude<AgainWhy, 'planned' | 'late'>, number>> = { offer: 14, hello: 7, talk: 30, hold: 30, lost: 90, never: 60 }
 /** 다시 연락한(또는 이번엔 넘긴) 뒤 며칠 동안 조용히 두나 */
 export const AGAIN_QUIET_DAYS = 30
+/** 새해 · 명절 인사를 드린 뒤 이만큼은 다시 연락을 권하지 않는다 */
+export const GREET_QUIET_DAYS = 7
 /** 답 없이 이만큼 연락했으면 멈춘다 — 그 뒤 만나거나 통화하면 처음부터 다시 센다 */
 export const AGAIN_TRIES = 2
 /** 이보다 오래 조용하면 '보낼 안내' 에는 올리지 않는다(영업 보드에서만) */
@@ -149,10 +152,10 @@ export function lastContact(record: ClientOpsRecord, touch?: ContactTouch): stri
   const days: string[] = [touch?.last ?? '', dayOf(record.care?.lastContactAt), ...stageDays(record)]
   days.push(offerOutOn(record))
   for (const a of record.activity) {
-    if (a.text.includes(`— ${AGAIN_LOG}`)) continue
+    if (a.text.includes(`— ${AGAIN_LOG}`) || isGreetLog(a.text)) continue
     if (CONTACT_KINDS.has(a.kind) || CONTACT_TEXT.test(a.text)) days.push(dayOf(a.at))
   }
-  for (const [k, v] of Object.entries(record.notices ?? {})) if (!k.startsWith('again:')) days.push(dayOf(v))
+  for (const [k, v] of Object.entries(record.notices ?? {})) if (!k.startsWith('again:') && !isGreetKey(k)) days.push(dayOf(v))
   // 서류를 부탁한 날 · 고객이 보내 준 날(처음 등록하며 넣은 서류는 아니다)
   for (const q of record.docRequests ?? []) days.push(dayOf(q.sentAt), dayOf(q.resentAt), dayOf(q.closedAt), ...q.items.map((x) => dayOf(x.doneAt)))
   const made = dayOf(record.createdAt)
@@ -307,6 +310,9 @@ export function recontactOf(record: ClientOpsRecord, today: string, sender = '',
   // 앞으로 할 일이 잡혀 있거나 서류를 기다리는 중이면 그 일이 맡는다
   if (touch?.open || openRequests(record).length > 0) return null
   if (lastAgain && between(lastAgain, today) < AGAIN_QUIET_DAYS) return null
+  // D-1044 새해 · 명절 인사를 드린 지 며칠 안 됐으면 — 이야기한 것으로 치지는 않고 조금만 쉰다
+  const wished = dayOf(greetedOn(record.notices))
+  if (wished && between(wished, today) < GREET_QUIET_DAYS) return null
   if (skipped && between(skipped, today) < AGAIN_QUIET_DAYS) return null
 
   const last = lastContact(record, touch)

@@ -1,0 +1,24 @@
+/**
+ * D-1044 새해 · 명절 인사를 보낸 표시 — 기록 열쇠 'greet:<해>-<무엇>' 와 활동 기록 글 한 곳.
+ *
+ * 인사는 상담이 아니다: 계약 고객을 챙긴 것으로는 세지만(안부 챙길 목록에서 빠진다),
+ * 제안에 대한 답을 기다리던 잠재고객까지 '연락했다' 로 바꾸면 다시 연락할 때를 놓친다 — recontact 는 며칠만 쉰다.
+ * 다른 서비스를 들여오지 않는 파일이다(recontact · clientCare · greeting 이 같이 쓴다).
+ */
+export const GREET_PREFIX = 'greet:'
+export const GREET_WORD = { year: '새해 인사', seol: '설 인사', chuseok: '추석 인사' } as const
+export type GreetKind = keyof typeof GREET_WORD
+
+export const isGreetKey = (key: string): boolean => key.startsWith(GREET_PREFIX)
+const LOG = new RegExp(`— (?:${Object.values(GREET_WORD).join('|')})$`)
+/** 활동 기록 '고객에게 안내 보냄 — 새해 인사' */
+export const isGreetLog = (text: string): boolean => LOG.test(text)
+
+/** 마지막으로 인사를 보낸 날 */
+export function greetedOn(notices: Readonly<Record<string, string>> | undefined): string {
+  let last = ''
+  for (const [k, v] of Object.entries(notices ?? {})) if (isGreetKey(k) && v > last) last = v
+  return last
+}
+/** 'greet:2027-seol' → '설 인사' */
+export const greetWordOf = (key: string): string => GREET_WORD[key.split('-').at(-1) as GreetKind] ?? '인사'

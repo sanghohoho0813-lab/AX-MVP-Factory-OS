@@ -31,6 +31,9 @@ export function familyAmount(family: readonly FeeItem[]): number | null {
   return family.length && family.every((f) => typeof f.amount === 'number') ? family.reduce((n, f) => n + (f.amount as number), 0) : null
 }
 
+/** 일부만 받은 뒤 나머지 줄을 지운 돈(깎아 준 것) — 남은 줄의 금액은 원래 금액이 아니다 */
+export const lostRest = (family: readonly FeeItem[]): boolean => family.some((f) => /\(일부\)$/.test(f.label.trim())) && !family.some((f) => /\(나머지\)$/.test(f.label.trim()))
+
 /** 화면에 하나만 보일 때 — 아직 안 받은 줄 먼저(없으면 받은 줄) */
 export const openFirst = (family: readonly FeeItem[]): FeeItem | undefined => family.find((f) => !f.receivedAt) ?? family[0]
 

@@ -14,7 +14,7 @@
  *  - 제16조 ① 역무의 제공이 완료되는 때 · 시행령 [시행 2026.2.27.] 제29조 ① 계속적 공급 등은 대가의 각 부분을 받기로 한 때
  *  - 제17조 ① 공급시기 전에 대가를 받고 그 돈에 세금계산서를 발급하면 그때가 공급시기
  */
-import { feeRoot } from './feeParts'
+import { bareFeeLabel, feeRoot } from './feeParts'
 import type { ClientOpsRecord, FeeItem } from '../types/clientOps'
 import { withActivity } from './clientOpsActivity'
 import { editClient, withFee } from './clientOpsService'
@@ -125,7 +125,7 @@ export function invoiceRows(records: readonly ClientOpsRecord[], settings: Invoi
         clientId: r.id,
         clientName: r.companyName || '(이름 없음)',
         feeId: f.id,
-        label: f.label || '대금',
+        label: bareFeeLabel(f.label) || '대금',
         amount: f.amount,
         base: b.base,
         why: b.why,
