@@ -160,6 +160,8 @@ export function gatheredRecord(keep: ClientOpsRecord, from: ClientOpsRecord, now
   }
   const reqs = union(keep.docRequests ?? [], from.docRequests ?? [], (r) => r.sentAtIso)
   if (reqs.length) next.docRequests = reqs
+  const reviews = union(keep.reviews ?? [], from.reviews ?? [], (r) => r.at)
+  if (reviews.length) next.reviews = reviews
   next.sales = gatherSales(keep, from)
   if (!keep.caseConsent && from.caseConsent) next.caseConsent = from.caseConsent
   const note = noteText(keep, from)

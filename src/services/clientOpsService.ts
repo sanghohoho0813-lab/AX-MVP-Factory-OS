@@ -69,6 +69,7 @@ import { normalizeDocRequests } from './docRequests'
 import { normalizeNotices, normalizeSentTrace } from './outbound'
 import { normalizeUploadHint } from './uploadHint'
 import { normalizeApptGo } from './apptGo'
+import { normalizeReviews } from './reviewShape'
 import { normalizeCaseConsent } from './marketing/clientCase'
 import { applyMine, bothAdded, conflictRows, editsOnto, mergeClientEdits, type MergeConflict, rebaseOnOwn, recordGap } from './clientMerge'
 import { sentMemory } from './sentMark'
@@ -647,6 +648,7 @@ export function normalizeClientOps(value: Partial<ClientOpsRecord> & LegacyShape
     ...normalizeUploadHint(value.uploadHint),
     ...normalizeApptGo(value.apptGo),
     ...normalizeCaseConsent(value.caseConsent),
+    ...normalizeReviews(value.reviews),
     ...(value.portalInvite && typeof value.portalInvite === 'object' && /^\d{4}-\d{2}-\d{2}$/.test(String((value.portalInvite as { at?: unknown }).at ?? ''))
       ? { portalInvite: { at: String((value.portalInvite as { at: string }).at) } }
       : {}),

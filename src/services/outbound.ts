@@ -38,7 +38,7 @@ import { typedPlaceOf } from './apptKind'
 import { feeFamily, feeSayName, feeToldOn, lastPartPaid } from './feeParts'
 import { startBody, startParts } from './startNotice'
 
-export type NoticeKind = 'hello' | 'meet' | 'docs' | 'got' | 'fee' | 'done' | 'reply' | 'news' | 'refer' | 'thanks' | 'again' | 'start' | 'greet'
+export type NoticeKind = 'hello' | 'meet' | 'docs' | 'got' | 'fee' | 'done' | 'reply' | 'news' | 'refer' | 'thanks' | 'again' | 'start' | 'greet' | 'review'
 
 /** 종류를 사람 말로 — 보낼 안내 판의 작은 머리 글 · 오늘 대화창 답의 꼬리표(D-670) */
 export const NOTICE_KIND_WORD: Record<NoticeKind, string> = {
@@ -53,6 +53,7 @@ export const NOTICE_KIND_WORD: Record<NoticeKind, string> = {
   news: '한 일 알리기',
   greet: '인사',
   refer: '소개 부탁',
+  review: '후기 부탁',
   thanks: '감사 인사',
   again: '다시 연락',
 }
@@ -879,7 +880,7 @@ export function normalizeNotices(value: unknown): { notices?: Record<string, str
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
   const out: Record<string, string> = {}
   for (const [k, v] of Object.entries(value as Record<string, unknown>).slice(-300)) {
-    if (!/^(meet|fee|hello|got|done|reply|news|refer|thanks|again|start|greet):[^\s]{1,120}$/.test(k) || typeof v !== 'string' || !DAY.test(v)) continue
+    if (!/^(meet|fee|hello|got|done|reply|news|refer|thanks|again|start|greet|review):[^\s]{1,120}$/.test(k) || typeof v !== 'string' || !DAY.test(v)) continue
     out[k] = v
   }
   return Object.keys(out).length ? { notices: out } : {}

@@ -773,6 +773,8 @@ export interface SalesProposal {
   terms?: string
   /** 제안서에 넣은 '말씀하신 것' */
   heard?: string[]
+  /** D-1058 제안서에 넣은 다른 고객의 후기 — '업체 id/후기 id'(글 · 허락은 볼 때마다 그 업체 기록에서 읽는다) */
+  voices?: string[]
 }
 
 /** D-1012 제안서 한 장의 항목 하나 — 이름 · 어디까지 해 드리는지 · 금액(만원, 정하지 않았으면 null) */
@@ -1016,6 +1018,8 @@ export interface ClientOpsRecord {
    * 번호 · 전화 · 매출 · 금액은 허락과 상관없이 넣지 않는다(services/marketing/clientCase). payload 에 함께 저장(DB 변경 없음).
    */
   caseConsent?: { at: string }
+  /** D-1058 고객이 보내 준 후기 — 최근 것이 앞(services/reviewShape · clientReviews). payload 에 함께 저장(DB 변경 없음) */
+  reviews?: ClientReview[]
   /**
    * D-681 고객 화면(My MIRAE) 가입 안내를 보낸 날(YYYY-MM-DD) — 연결 전 '가입 안내함' 상태 · 3일 뒤 후속 업무.
    * 연결이 생기면 더 쓰지 않는다(기록은 남김). payload 에 함께 저장(DB 변경 없음).
@@ -1025,6 +1029,24 @@ export interface ClientOpsRecord {
   archivedAt: string | null
   createdAt: string
   updatedAt: string
+}
+
+/** D-1058 후기를 어디까지 써도 되는지 — 회사 이름까지 · 이름은 가리고 · 아직(밖에 쓰지 않는다) */
+export type ReviewUse = 'name' | 'hidden' | 'no'
+
+/** D-1058 고객이 보내 준 후기 한 편 — 글은 받은 그대로, 밖에 쓰는 말은 그 안의 문장만 골라 쓴다(지어내지 않는다) */
+export interface ClientReview {
+  id: string
+  /** 받은 날(YYYY-MM-DD) */
+  at: string
+  text: string
+  use: ReviewUse
+  /** 쓰지 않기로 한 문장(text 를 나눈 차례 — 0부터) */
+  off?: number[]
+  /** 이름을 가릴 때 빼기로 한 것 — 지역이 좁거나 드문 업종일 때 */
+  hide?: ('region' | 'industry')[]
+  /** 무슨 일을 하고 받은 후기인지 */
+  work?: string
 }
 
 /** D-512 고객에게 부탁한 자료 한 줄 */

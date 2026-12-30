@@ -10,7 +10,7 @@ import { SmsButton } from '../ops/SmsButton'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
-import { Copy, Plus, Printer, X } from 'lucide-react'
+import { ChevronRight, Copy, Plus, Printer, X } from 'lucide-react'
 import { isCustomServiceKey, type ClientOpsRecord } from '../../types/clientOps'
 import { SERVICES } from '../../content/clientOpsCatalog'
 import {
@@ -34,6 +34,7 @@ import {
   type OfferDoc,
   type OfferInput,
 } from '../../services/offerSheet'
+import { VOICES_MAX, pickVoices, voicesOf } from '../../services/clientReviews'
 import { useBrandProfile } from '../../services/brandProfile'
 import { useSenderLine } from '../layout/useCurrentUser'
 import { Modal } from '../ui/Modal'
@@ -53,6 +54,8 @@ interface Draft {
   heard: string[]
   lines: DraftLine[]
   terms: string
+  /** D-1058 넣을 후기 — '업체 id/후기 id' */
+  voices?: string[]
   /** 직접 적기 칸에 적고 아직 [넣기] 를 안 누른 글 — 창을 닫아도 남고 [다음] 이면 들어간다 */
   typedHeard?: string
   typedLine?: string
@@ -84,7 +87,7 @@ function writeDraft(id: string, d: Draft | null) {
   }
 }
 
-const inputOf = (d: Draft): OfferInput => ({ heard: d.heard, terms: d.terms, lines: d.lines.map((l) => ({ name: l.name, scope: l.scope, fee: offerFeeOf(l.fee), ...(l.monthly ? { monthly: true as const } : {}) })) })
+const inputOf = (d: Draft): OfferInput => ({ heard: d.heard, terms: d.terms, voices: d.voices, lines: d.lines.map((l) => ({ name: l.name, scope: l.scope, fee: offerFeeOf(l.fee), ...(l.monthly ? { monthly: true as const } : {}) })) })
 
 const inputClass = 't-body min-h-10 w-full min-w-0 rounded-(--radius-control) border border-slate-300 bg-white px-3 py-2 text-slate-800 focus:border-brand-500 focus:outline-none'
 
@@ -182,6 +185,19 @@ function OfferDocument({ d, printing }: { d: OfferDoc; printing?: boolean }) {
         </div>
       )}
 
+      {d.voices.length > 0 && (
+        <>
+          <H>먼저 함께한 분의 말씀</H>
+          <ul className="flex flex-col gap-2" data-testid="offer-doc-voices">
+            {d.voices.map((v) => (
+              <li key={v.text} className="avoid-break rounded-[10px] border border-slate-200 bg-white px-3 py-2.5 text-[0.9375rem] break-keep text-slate-800 [overflow-wrap:anywhere]">
+                “{v.text}”<span className="mt-0.5 block text-[0.875rem] text-slate-600">- {v.who}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+
       {d.asks.length > 0 && (
         <>
           <H>보내 주실 자료</H>
@@ -243,12 +259,12 @@ export function OfferSheet({
   const line = useSenderLine()
   const [heardBase] = useState(() => offerHeard(record))
   const saved = savedOffer(record)
-  const savedJson = saved ? JSON.stringify(cleanOffer({ heard: saved.heard ?? [], lines: saved.lines ?? [], terms: saved.terms ?? '' })) : ''
+  const savedJson = saved ? JSON.stringify(cleanOffer({ heard: saved.heard ?? [], lines: saved.lines ?? [], terms: saved.terms ?? '', voices: saved.voices })) : ''
   const [first] = useState(() => {
     const kept = readDraft(record.id)
     const fits = !!kept && (kept.base ?? '') === savedJson
     const fresh: Draft = saved
-      ? { heard: saved.heard ?? [], terms: saved.terms ?? '', lines: (saved.lines ?? []).map((l) => ({ name: l.name, scope: l.scope, fee: l.fee ? String(l.fee) : '', ...(l.monthly ? { monthly: true as const } : {}) })) }
+      ? { heard: saved.heard ?? [], terms: saved.terms ?? '', voices: saved.voices ?? [], lines: (saved.lines ?? []).map((l) => ({ name: l.name, scope: l.scope, fee: l.fee ? String(l.fee) : '', ...(l.monthly ? { monthly: true as const } : {}) })) }
       : { heard: heardBase.said, terms: '', lines: [] }
     return { draft: fits ? kept : fresh, stale: fits ? (kept.older ?? null) : kept }
   })
@@ -338,7 +354,17 @@ export function OfferSheet({
   }
 
   const sender = { line, phone: brand.profile.phone, intro: brand.profile.intro }
-  const doc = buildOfferDoc(record, inputOf(d), today, sender)
+  // D-1058 허락받은 다른 고객의 후기 — 고른 것도 볼 때마다 지금 기록에서(그 사이 허락을 거두었으면 빠진다)
+  const voices = useMemo(() => voicesOf(records, { except: record.id, works: d.lines.map((l) => l.name) }), [records, record.id, d.lines])
+  const chosen = useMemo(() => pickVoices(records, d.voices, record.id), [records, d.voices, record.id])
+  const [voicesOpen, setVoicesOpen] = useState(false)
+  const toggleVoice = (key: string) => {
+    const now = chosen.map((v) => v.key)
+    if (now.includes(key)) return set({ voices: now.filter((k) => k !== key) })
+    if (now.length >= VOICES_MAX) return toast(`후기는 ${VOICES_MAX}개까지 넣어요`)
+    set({ voices: [...now, key] })
+  }
+  const doc = buildOfferDoc(record, inputOf(d), today, sender, chosen)
   const sum = sumText(doc)
   const memo = record.sales?.meetings?.find((m) => m.text.trim())?.text.trim() ?? ''
   const heardChips = [...new Set([...heardBase.said, ...(heardBase.mine ? [heardBase.mine] : []), ...d.heard])]
@@ -551,6 +577,37 @@ export function OfferSheet({
                 </div>
                 <input value={d.terms} maxLength={OFFER_TERMS_MAX} aria-label="비용 조건" placeholder="직접 적어도 돼요" onChange={(e) => set({ terms: e.target.value })} className={inputClass} data-testid="offer-terms" />
               </div>
+              {voices.length > 0 && (
+                <div className="flex flex-col gap-1.5" data-testid="offer-voices">
+                  <button type="button" aria-expanded={voicesOpen} onClick={() => setVoicesOpen((v) => !v)} className="tap t-sub flex min-h-10 items-center gap-1 self-start font-semibold text-slate-700 hover:underline" data-testid="offer-voices-open">
+                    <ChevronRight aria-hidden="true" className={`size-4 ${voicesOpen ? 'rotate-90' : ''}`} /> 받은 후기 넣기(선택){chosen.length > 0 ? ` · ${chosen.length}개 넣음` : ''}
+                  </button>
+                  {voicesOpen && (
+                    <ul className="flex flex-col gap-1.5">
+                      {voices.slice(0, 5).map((v) => {
+                        const on = chosen.some((c) => c.key === v.key)
+                        return (
+                          <li key={v.key}>
+                            <button
+                              type="button"
+                              aria-pressed={on}
+                              onClick={() => toggleVoice(v.key)}
+                              className={`tap t-sub flex min-h-11 w-full flex-col gap-0.5 rounded-(--radius-control) border bg-white px-3 py-2 text-left break-keep [overflow-wrap:anywhere] ${on ? 'border-brand-600' : 'border-slate-200 hover:border-slate-400'}`}
+                              data-testid="offer-voice"
+                              data-on={on ? '1' : '0'}
+                            >
+                              <span className="line-clamp-3 text-slate-800">
+                                {on && <span aria-hidden="true">✓ </span>}“{v.text}”
+                              </span>
+                              <span className="text-slate-600">- {v.who}</span>
+                            </button>
+                          </li>
+                        )
+                      })}
+                    </ul>
+                  )}
+                </div>
+              )}
             </>
           )}
 

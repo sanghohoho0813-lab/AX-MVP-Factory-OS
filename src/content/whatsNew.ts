@@ -27,6 +27,14 @@ export const WHATS_NEW_MAX = 10
 
 export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
   {
+    id: 'client-review',
+    date: '2026-12-30',
+    title: '고객 후기를 받아 다음 제안서에 넣을 수 있어요',
+    how: '일을 마친 고객 화면 › [더보기] › [후기 부탁 · 받은 후기] 를 누르세요. 부탁 글을 보내고, 받은 말은 이름을 가려도 되는지와 함께 적어 두면 제안서와 글에서 골라 쓸 수 있어요.',
+    path: '/ops/clients',
+    cta: '고객 관리 열기',
+  },
+  {
     id: 'progress-news',
     date: '2026-12-30',
     title: "'지금 어디까지 됐어요?' 에 보낼 글이 바로 나와요",
@@ -90,14 +98,6 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
     how: 'PC 카톡에서 대화를 끌어 복사해 오늘 화면 대화창에 그대로 붙여 넣으세요. 휴대폰은 카톡 [대화 내용 내보내기] 로 만든 파일을 고르면 돼요. 읽은 것을 보고 필요 없는 것은 끄고 [기록에 남기기] 를 누르세요.',
     path: '/?kakao=1',
     cta: '카톡 대화 붙여넣기',
-  },
-  {
-    id: 'apply-follow',
-    date: '2026-12-30',
-    title: '신청한 뒤에도 결과와 입금을 챙겨 드려요',
-    how: '고객 화면 [더보기] › [자금 · 지원사업 보기] 에 신청한 곳과 마감일을 적어 두세요. 마감이 지나면 냈는지, 때가 되면 결과가 나왔는지, 승인된 뒤에는 돈이 들어왔는지 여쭤봐요. 들어왔다고 답하면 성공보수를 청구할 때가 됐다고 알려 드려요.',
-    path: '/ops/decide',
-    cta: '확인할 것 보기',
   },
   {
     id: 'offer-sheet',

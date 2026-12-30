@@ -12,7 +12,23 @@ import type { ClientOpsRecord } from '../../types/clientOps'
 import { useToast } from '../ui/toastContext'
 
 const ReferSheet = lazy(() => import('./ReferSheet').then((m) => ({ default: m.ReferSheet })))
+const ReviewSheet = lazy(() => import('./ReviewSheet').then((m) => ({ default: m.ReviewSheet })))
 const ReferList = lazy(() => import('./ReferSheet').then((m) => ({ default: m.ReferList })))
+
+/** 무엇을 부탁하나 — 소개 · 후기(D-1058) · 받은 후기 적기 */
+export type AskMode = 'refer' | 'review' | 'got'
+
+function AskSwitch({ mode, onPick }: { mode: AskMode; onPick: (m: AskMode) => void }) {
+  return (
+    <div role="group" aria-label="무엇을 부탁할까요" className="flex gap-1 self-start rounded-(--radius-control) bg-slate-100 p-1">
+      {([['refer', '소개 부탁'], ['review', '후기 부탁']] as const).map(([k, l]) => (
+        <button key={k} type="button" aria-pressed={mode === k} onClick={() => onPick(k)} className={`tap t-sub min-h-10 rounded-[8px] px-3 font-semibold ${mode === k ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`} data-testid={`ask-mode-${k}`}>
+          {l}
+        </button>
+      ))}
+    </div>
+  )
+}
 
 export type ReferDue = readonly { client: ClientOpsRecord; moment: ReferMoment }[]
 
@@ -23,7 +39,7 @@ export function useReferDue(clients: readonly ClientOpsRecord[], today: string):
 
 export function useRefer(o: { workspaceId: string | null; clients: readonly ClientOpsRecord[]; onSaved: (saved: ClientOpsRecord) => void }): {
   enabled: boolean
-  open: (record: ClientOpsRecord) => void
+  open: (record: ClientOpsRecord, mode?: AskMode) => void
   openDue: (due: ReferDue) => void
   sheet: (due?: ReferDue) => ReactNode
 } {
@@ -32,10 +48,19 @@ export function useRefer(o: { workspaceId: string | null; clients: readonly Clie
   const { showToast } = useToast()
   const [one, setOne] = useState<ClientOpsRecord | null>(null)
   const [list, setList] = useState(false)
-  const open = useCallback((record: ClientOpsRecord) => (enabled ? setOne(record) : undefined), [enabled])
+  const [mode, setMode] = useState<AskMode>('refer')
+  const open = useCallback(
+    (record: ClientOpsRecord, m: AskMode = 'refer') => {
+      if (!enabled) return
+      setMode(m)
+      setOne(record)
+    },
+    [enabled],
+  )
   const openDue = useCallback(
     (due: ReferDue) => {
       if (!enabled || !due.length) return
+      setMode('refer')
       if (due.length === 1) setOne(due[0].client)
       else setList(true)
     },
@@ -73,22 +98,29 @@ export function useRefer(o: { workspaceId: string | null; clients: readonly Clie
       skipping.current = false
     }
   }
-  const sheet = (due: ReferDue = []) => (
+  const sheet = (due: ReferDue = []) => {
+    const skipOf = one && due.some((d) => d.client.id === one.id) ? () => void skip(one) : undefined
+    return (
     <Suspense fallback={null}>
       {list && !one && <ReferList due={due} onPick={setOne} onClose={() => setList(false)} />}
-      {one && (
-        <ReferSheet
+      {one && mode === 'refer' && <ReferSheet key={one.id} record={one} clients={clients} today={todayLocalDate()} workspaceId={workspaceId} switcher={<AskSwitch mode={mode} onPick={setMode} />} onSaved={onSaved} onSkip={skipOf} onClose={() => setOne(null)} />}
+      {one && mode !== 'refer' && (
+        <ReviewSheet
           key={one.id}
-          record={one}
+          // 후기를 저장한 뒤에도 창이 열려 있다 — 방금 저장된 기록으로 보인다
+          record={clients.find((c) => c.id === one.id) ?? one}
           clients={clients}
           today={todayLocalDate()}
           workspaceId={workspaceId}
+          start={mode === 'got' ? 'got' : 'ask'}
+          switcher={<AskSwitch mode="review" onPick={setMode} />}
           onSaved={onSaved}
-          onSkip={due.some((d) => d.client.id === one.id) ? () => void skip(one) : undefined}
+          onSkip={skipOf}
           onClose={() => setOne(null)}
         />
       )}
     </Suspense>
-  )
+    )
+  }
   return { enabled, open, openDue, sheet }
 }

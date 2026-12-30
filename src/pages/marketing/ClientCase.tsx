@@ -39,6 +39,7 @@ import {
   type CaseWork,
   type NameHitGroup,
 } from '../../services/marketing/clientCase'
+import { caseVoice } from '../../services/clientReviews'
 import type { ClientOpsRecord } from '../../types/clientOps'
 
 /** 이 업체와 함께 한 일 — 마친 일 먼저 · 진행 중인 일(업무 이름만 · 금액 · 메모는 읽지 않는다) */
@@ -304,6 +305,9 @@ function CaseSheet({
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
   }, [clients, q])
   const record = picked ? (clients ?? []).find((c) => c.id === picked) ?? null : null
+  // D-1058 써도 된다고 하신 후기 — 켜야 들어간다(글에는 늘 이름을 가린 채)
+  const said = useMemo(() => (record ? caseVoice(record) : ''), [record])
+  const [withSaid, setWithSaid] = useState(false)
   const parts = useMemo(() => (record ? caseParts(record, today, caseWorkOf(record)) : null), [record, today])
 
   if (clients === null) {
@@ -317,7 +321,7 @@ function CaseSheet({
   }
 
   if (record && parts) {
-    const line = caseLine(parts, off)
+    const line = `${caseLine(parts, off)}${withSaid && said ? ` — 고객이 한 말: "${said}"` : ''}`
     const has = CASE_PART_KEYS.filter((k) => parts[k])
     return (
       <BottomSheet
@@ -328,7 +332,7 @@ function CaseSheet({
             <Button variant="primary" className="w-full sm:w-auto" onClick={() => onInsert(line, caseTopic(parts, off), record.id)} data-testid={`${testPrefix}-case-insert`}>
               사실 목록에 넣기
             </Button>
-            <Button variant="ghost" onClick={() => { setPicked(null); setOff([]) }} data-testid={`${testPrefix}-case-back`}>
+            <Button variant="ghost" onClick={() => { setPicked(null); setOff([]); setWithSaid(false) }} data-testid={`${testPrefix}-case-back`}>
               다른 업체
             </Button>
           </div>
@@ -364,6 +368,12 @@ function CaseSheet({
                 })}
               </div>
             </div>
+          )}
+          {said !== '' && (
+            <label className="tap t-sub flex min-h-10 items-center gap-2.5 font-semibold break-keep text-slate-800">
+              <input type="checkbox" checked={withSaid} onChange={(e) => setWithSaid(e.target.checked)} className="size-5 shrink-0" data-testid={`${testPrefix}-case-said`} />
+              받은 후기도 넣기(써도 된다고 하신 말)
+            </label>
           )}
           <p className="t-sub break-keep text-slate-600">회사 이름 · 사람 이름 · 번호 · 매출 · 금액 · 서류 내용은 넣지 않아요.</p>
         </div>

@@ -23,6 +23,7 @@ import { applyDocDate, docDateAskResult, docDateDoneResult, docDateNoneResult, d
 import { NOTICE_KIND_WORD, againNoticeNow, outboundNotices, type OutboundNotice } from '../../services/outbound'
 import { recontactOf } from '../../services/recontact'
 import { referAskedNotice } from '../../services/referral'
+import { reviewAskedNotice } from '../../services/clientReviews'
 import { contractStageOf, type ClientOpsRecord, type DocumentKey, type FeeItem } from '../../types/clientOps'
 import { useToast } from '../ui/toastContext'
 
@@ -268,7 +269,7 @@ export function useClientAct(deps: {
     const record = depsRef.current.records().find((r) => r.id === cmd.clientId)
     if (!record) return false
     // D-1023 소개 부탁은 창에서 보낸 것이라 보낼 안내에 없다 — 말로 '부탁했어' 도 같은 자리에 적는다
-    const asked = cmd.kinds.includes('refer') && contractStageOf(record.status) !== 'pre' ? [referAskedNotice(record, todayLocalDate(), depsRef.current.sender?.() ?? '')] : []
+    const asked = cmd.kinds.includes('refer') && contractStageOf(record.status) !== 'pre' ? [referAskedNotice(record, todayLocalDate(), depsRef.current.sender?.() ?? '')] : cmd.kinds.includes('review') && contractStageOf(record.status) !== 'pre' ? [reviewAskedNotice(record, todayLocalDate(), depsRef.current.sender?.() ?? '')] : []
     // D-1026 다시 연락은 업무 일기까지 봐야 '보낼 안내' 에 뜬다 — 말로 '다시 연락했어' 는 바로 그 업체 것으로 적는다
     // (일기를 읽기 전이라 '며칠 전 · 연락 없음' 이라고 말하지 않는다 — 보낸 것으로 적을 때 읽는다)
     const againNow = () => againNoticeNow(record, todayLocalDate(), depsRef.current.sender?.() ?? '')

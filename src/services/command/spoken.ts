@@ -403,7 +403,7 @@ export function pleaseForms(text: string): string[] {
   const head = m?.[1]?.trim()
   if (!head || head.length < 2) return []
   // D-1023 '○○ 소개 부탁해 줘' 는 '부탁' 이 할 일이다 — '소개해 줘'(그 업체를 알려 달라)로 바꿔 읽지 않는다
-  if (/소개$/.test(head)) return []
+  if (/(?:소개|후기)$/.test(head)) return []
   const out = [`${head}해 줘${tail}`]
   if (!/말고|지\s*마|지\s*말|않/.test(head)) out.push(`${head} 알려 줘${tail}`, `${head} 보여 줘${tail}`)
   return out

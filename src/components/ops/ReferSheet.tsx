@@ -53,6 +53,7 @@ export function ReferSheet({
   clients,
   today,
   workspaceId,
+  switcher,
   onSaved,
   onSkip,
   onClose,
@@ -62,6 +63,8 @@ export function ReferSheet({
   clients: readonly ClientOpsRecord[]
   today: string
   workspaceId: string | null
+  /** 소개 부탁 ↔ 후기 부탁 고르개(D-1058) */
+  switcher?: ReactNode
   onSaved: (record: ClientOpsRecord) => void
   /** '다음에' — 부탁하기 좋은 때로 뜬 곳에서 열었을 때만 */
   onSkip?: () => void
@@ -156,6 +159,7 @@ export function ReferSheet({
       }
     >
       <div className="flex flex-col gap-4" data-testid="refer-sheet" data-link={link ? '1' : '0'} data-ready={reading ? '0' : '1'}>
+        {switcher}
         {moment && (
           <p className="t-sub break-keep text-slate-600" data-testid="refer-why">
             {moment.why} — 부탁드리기 좋은 때예요

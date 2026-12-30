@@ -42,6 +42,7 @@ dist-ssr
 .savesafe-out
 .savesafedb-out
 .refer-out
+.review-out
 .again-out
 .progress-out
 .persistence-out

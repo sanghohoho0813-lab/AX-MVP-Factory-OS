@@ -207,7 +207,7 @@ export function bothAdded(saw: unknown, a: unknown, b: unknown): boolean {
 export const recordGap = (a: ClientOpsRecord, b: ClientOpsRecord): number => apart({ ...a, createdAt: '', updatedAt: '' }, { ...b, createdAt: '', updatedAt: '' })
 
 /** 처음 생긴 칸(요청한 서류 · 답 · 보낸 안내)은 '비어 있던 것' 으로 놓고 견준다 — 없던 칸이라고 두면 그 뒤 더한 줄과 섞여 되돌려지지 않는다 */
-const withBlanks = (r: ClientOpsRecord): ClientOpsRecord => ({ ...r, docRequests: r.docRequests ?? [], decided: r.decided ?? {}, notices: r.notices ?? {} })
+const withBlanks = (r: ClientOpsRecord): ClientOpsRecord => ({ ...r, docRequests: r.docRequests ?? [], reviews: r.reviews ?? [], decided: r.decided ?? {}, notices: r.notices ?? {} })
 /** 되돌리기 — before → after 로 바뀐 칸만 그 전 값으로 · 그 뒤(now) 다른 데서 고친 칸은 그대로 */
 export const undoEdits = (before: ClientOpsRecord, after: ClientOpsRecord, now: ClientOpsRecord): ClientOpsRecord => mergeClientEdits(withBlanks(after), withBlanks(before), withBlanks(now)).merged
 /** 오래 걸린 일(파일 읽기)의 결과를 지금 기록 위에 — start 를 보고 만든 made 의 고침만 얹는다(같은 칸이면 그 사이 사람이 고친 것이 먼저) */
@@ -356,6 +356,7 @@ const FIELD_LABEL: Record<string, string> = {
   notices: '보낸 안내',
   uploadHint: '서류 올리기 링크',
   caseConsent: '사례 공개 허락',
+  reviews: '받은 후기',
   portalInvite: '고객 화면 가입 안내',
   archivedAt: '보관',
 }

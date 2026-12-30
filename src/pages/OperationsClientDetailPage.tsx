@@ -13,6 +13,7 @@ import { ClientAssistButton } from '../components/ai/ClientAssistButton'
 import { ClientSplit } from '../components/ops/ClientSideList'
 import { navFromOf } from '../lib/navFrom'
 import {
+  MessageSquareQuote,
   ArrowLeft,
   Check,
   ChevronDown,
@@ -635,7 +636,8 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
   const referParam = searchParams.get('refer') ?? ''
   useEffect(() => {
     if (!referParam || !recordName) return
-    if (latestRef.current) openRefer(latestRef.current)
+    // D-1058 ?refer=review 후기 부탁 · ?refer=got 받은 후기 적기
+    if (latestRef.current) openRefer(latestRef.current, referParam === 'review' || referParam === 'got' ? referParam : 'refer')
     setSearchParams(
       (cur) => {
         const next = new URLSearchParams(cur)
@@ -3056,6 +3058,22 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
                 >
                   <UserPlus aria-hidden="true" className="size-4" />
                   소개 부탁
+                </Button>
+              )}
+              {/* D-1058 후기 부탁 글 · 받은 후기 적기(어디까지 써도 되는지) */}
+              {referEnabled && contractStageOf(record.status) !== 'pre' && (
+                <Button
+                  variant="ghost"
+                  className={MORE_ROW}
+                  data-testid="more-review"
+                  data-guide="fn-review"
+                  onClick={() => {
+                    setMoreOpen(false)
+                    openRefer(record, 'review')
+                  }}
+                >
+                  <MessageSquareQuote aria-hidden="true" className="size-4" />
+                  후기 부탁 · 받은 후기{record.reviews?.length ? ` ${record.reviews.length}` : ''}
                 </Button>
               )}
               {/* D-680 고객사 → 마케팅 — 이 업체를 고른 채로 스레드 쓰기의 사례 판이 열린다(이름을 가린 한 줄) */}

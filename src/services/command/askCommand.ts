@@ -607,6 +607,7 @@ const CLIENT_SAYS: readonly { say: (name: string) => string; pro?: boolean }[] =
   { say: (n) => `${n} 진행 상황 알릴 글 써 줘` },
   { say: (n) => `${n} 자문료 매달 25일 30만 원 받기로 했어` },
   { say: (n) => `${n} 계약 첫 안내 문구 보여 줘` },
+  { say: (n) => `${n} 후기 부탁 글 써 줘` },
 ]
 
 export function helpResult(basic: boolean, sampleClient = ''): CommandResult {

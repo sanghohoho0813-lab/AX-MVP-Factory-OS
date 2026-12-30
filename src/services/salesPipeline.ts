@@ -78,6 +78,7 @@ function normalizeProposal(p: Record<string, unknown>): SalesProposal {
   const m = p.monthly && typeof p.monthly === 'object' ? (p.monthly as Record<string, unknown>) : null
   const lines = normalizeOfferLines(p.lines)
   const heard = strList(p.heard)
+  const voices = strList(p.voices).slice(0, 2)
   return {
     packages: [...new Set(strList(p.packages))],
     feeManwon: n(p.feeManwon, 0),
@@ -89,6 +90,7 @@ function normalizeProposal(p: Record<string, unknown>): SalesProposal {
     ...(lines.length ? { lines } : {}),
     ...(str(p.terms).trim() ? { terms: str(p.terms).trim() } : {}),
     ...(heard.length ? { heard } : {}),
+    ...(voices.length ? { voices } : {}),
   }
 }
 

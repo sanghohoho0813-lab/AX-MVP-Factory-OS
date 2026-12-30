@@ -245,11 +245,16 @@ const GO_OUT = new RegExp(`길\\s*(?:찾기|찾아(?!오))|길\\s*안내(?!\\s*(
 /** 만나는 약속 · 통화를 말했나 — '계약서 보내기 · 잔금 받을 날 휴대폰 달력에 넣어 줘' 는 새 할 일이다 */
 const APPT_SAID = /(미팅|방문|상담|약속|회의|면담|통화|만남|내방|일정)(?!\s*(?:자료|준비|록))/
 const TASK_SAID = /보내|발행|제출|작성|받을\s*날|마감|입금|서류|계약서|견적|제안서|세금\s*계산서/
+/** D-1058 '○○ 후기 받았어 · 왔어' — 시키는 말끝이 없어도 받은 후기 적기 창 */
+const REVIEW_GOT = /(?<!블로그\s?)(?<!체험단\s?)(?<!이용\s?)후기\s*(?:를|가|도)?\s*(?:받았|왔|들어왔|보내\s*(?:왔|줬|주셨|오셨)|남겨\s*(?:줬|주셨)|(?:기록|저장)\s*해|적어\s*(?:줘|둬|놔)|남겨\s*(?:줘|둬))/
 const CLIENT_DEEP: readonly { re: RegExp; path: (id: string) => string; label: string; pro?: boolean; /** 구독 고객 계정에서 대신 여는 곳 */ basic?: { path: (id: string) => string; label: string } }[] = [
   // D-1021 '○○ 12월 한 일 보낼 글 써 줘 · 한 일 알리기 열어 줘' — 고객에게 보낼 한 통(내가 보는 '한 일 정리해 줘' 는 예전대로 최근 기록 한 장)
   { re: new RegExp(`^(?!.*(?:오늘|어제|그저께|이번\\s*주|지난\\s*주|금주|주간)).*${DID}.{0,12}(?:알리|알려\\s*드|보내|보낼|보고|글|문구)`), path: newsPath, label: '이번 달 한 일 알리기' },
   // D-1054 '○○ 진행 상황 알릴 글 써 줘 · 어디까지 됐는지 고객에게 보낼 문구'(나에게 '진행 상황 알려 줘' 는 업체 한 줄 그대로)
   { re: /(?:진행\s*상황|경과|어디까지\s*(?:됐|했|왔|진행)\S*).{0,14}(?:알리|알릴|알려\s*드|보내|보낼|문구|글\s*(?:써|좀|만들)|카톡|문자)/, path: (id) => `/ops/clients/${id}?news=now`, label: '진행 상황 알리기' },
+  // D-1058 '○○ 후기 받았어 · 후기 적어 줘' — 받은 후기 적기 / '○○ 후기 부탁 글 써 줘 · 후기 보여 줘' — 부탁 글 · 받은 후기('후기 글 써 줘 · 블로그 후기' 는 아니다)
+  { re: REVIEW_GOT, path: (id) => `/ops/clients/${id}?refer=got`, label: '받은 후기 적기' },
+  { re: /(?<!블로그\s?)(?<!체험단\s?)(?<!이용\s?)후기\s*(?:를|좀)?\s*(?:부탁|요청|보여|볼래|열어)(?!\s*(?:했|드렸|한|받))/, path: (id) => `/ops/clients/${id}?refer=review`, label: '후기 부탁 · 받은 후기' },
   // D-1023 '○○ 소개 부탁 글 써 줘 · 소개 부탁해 줘' — 부탁 글 + 그대로 전달할 글('회사 소개 글 · 소개한 사람' 은 아니다)
   { re: new RegExp(`${REFER_BEFORE}소개\\s*(?:(?:를|좀|해\\s*달라고|시켜\\s*달라고)?\\s*(?:부탁|요청)(?!\\s*(?:했|드렸|한|받))|(?:부탁\\s*)?(?:링크|주소))(?!.*(?:메일|발표|PPT|피피티))`), path: (id) => `/ops/clients/${id}?refer=1`, label: '소개 부탁' },
   { re: /사례.{0,8}(?:릴스|쇼츠|틱톡|짧은\s*영상)/, path: (id) => `/marketing/shorts?case=${id}`, label: '이 업체 사례로 짧은 영상 대본' },
@@ -770,7 +775,7 @@ function planNamed(raw: string, ctx: PlanContext): CommandPlan | null {
   const wantsOpen = OPEN.test(text) && text.length <= 50
   // 1⁗ 업체 화면의 깊은 길(D-774) — 말하기 대본 · 진단서 · 보고 만들기 · 사례로 글 쓰기(할 일 · 메모 · 문구가 아닌 말만 여기까지 온다)
   // D-945 '○○ 말하기 대본 · ○○ 진단서'(업체 이름 + 그 이름뿐 — 말끝 없이)도 그 화면
-  if (clientId && text.length <= 50 && (DEEP_DO.test(text) || /^\S+(?:\s+\S+)?\s+(?:말하기\s*대본|미팅\s*대본|상담\s*대본|맞춤\s*진단서|진단서)\s*\??$/.test(text))) {
+  if (clientId && text.length <= 50 && (DEEP_DO.test(text) || (REVIEW_GOT.test(text) && !negated(text)) || /^\S+(?:\s+\S+)?\s+(?:말하기\s*대본|미팅\s*대본|상담\s*대본|맞춤\s*진단서|진단서)\s*\??$/.test(text))) {
     const found = CLIENT_DEEP.find((d) => d.re.test(text))
     const deep = found && ctx.basic && found.basic ? { ...found.basic, pro: undefined } : found
     if (deep) {

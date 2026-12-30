@@ -163,8 +163,9 @@ export interface ReferMoment {
   work: string
 }
 
+/** 소개든 후기든 부탁은 한 번에 하나 — 후기를 부탁한 지 석 달 안이면 소개도 재촉하지 않는다(D-1058) */
 const askedOn = (r: Pick<ClientOpsRecord, 'notices' | 'decided'>): string => {
-  const days = Object.entries(r.notices ?? {}).filter(([k]) => k.startsWith('refer:')).map(([, v]) => dayOf(v))
+  const days = Object.entries(r.notices ?? {}).filter(([k]) => /^(?:refer|review):/.test(k)).map(([, v]) => dayOf(v))
   return [...days, dayOf(r.decided?.[REFER_SKIP]?.at)].sort().at(-1) ?? ''
 }
 

@@ -390,8 +390,9 @@ for (const [w, mob] of [[1440, false], [390, true]]) {
   await row('cli_hansol').getByTestId('care-snooze').click()
   await page.waitForTimeout(500)
   const hansol = await one(page, 'cli_hansol')
-  check(`돌봄: [다음에] → 줄 사라짐 · 14일 뒤까지(1주년 마지막 날보다 앞) ${tag}`, (await page.getByTestId('today-care').count()) === 0 && hansol.care?.snoozeUntil === shift(T, 14), JSON.stringify(hansol.care))
-  check(`돌봄: 다 챙기면 칸이 사라짐 ${tag}`, (await page.getByTestId('today-care').count()) === 0)
+  check(`돌봄: [다음에] → 줄 사라짐 · 14일 뒤까지(1주년 마지막 날보다 앞) ${tag}`, (await page.getByTestId('care-row').count()) === 0 && hansol.care?.snoozeUntil === shift(T, 14), JSON.stringify(hansol.care))
+  // D-1054 맡은 일이 2주 넘게 조용하면 '진행 상황 알릴 때' 한 줄은 남는다 — 안부 줄은 0
+  check(`돌봄: 다 챙기면 안부 줄이 사라짐(남는 것은 '진행 상황 알릴 때' 뿐) ${tag}`, (await page.getByTestId('today-care').count()) === (await page.getByTestId('care-progress').count()))
   const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
   check(`돌봄: 가로 넘침 0 · JS 오류 0 ${tag}`, over <= 0 && errors.length === 0, `${over} ${errors.join(' | ')}`)
   await ctx.close()
