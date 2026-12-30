@@ -5,6 +5,7 @@
  * 마케팅 첫 화면 '이번 주 n편'(mkPath postedThisWeek)과 같은 기록 · 같은 주(월요일부터). 새 계산 0 · AI 에 넘기지 않는다(한 장으로 끝).
  * 전에는 '이번 주 몇 편 올렸어' 가 할 일 끝내기('이번 · 주 · 몇 · 편' 낱말)로 읽혔다.
  */
+import { madeWeekOf } from '../marketing/weekRunFlag'
 import { dailyMission, weekStart, weekdayOf } from '../marketing/mkPath'
 import type { CommandResult, CommandRow } from './types'
 
@@ -81,7 +82,7 @@ export function postedResult(ask: PostedAsk, items: readonly PostedItem[] | null
   const base = { kind: 'posted', heard: [ask.heard], aiText: '' }
   if (ask.mission) {
     // 마케팅 화면 '오늘의 한 가지' 카드와 같은 글(요일마다) + 이번 주 올린 편 수(그 카드의 '이번 주 n편' 과 같은 셈)
-    const m = dailyMission(weekdayOf(today))
+    const m = dailyMission(weekdayOf(today), '', madeWeekOf(today))
     const n = items ? items.filter((p) => p.status === 'posted' && p.postedOn >= from && p.postedOn <= to).length : null
     return {
       ...base,

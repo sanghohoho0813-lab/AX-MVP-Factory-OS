@@ -13,7 +13,7 @@ import { Camera, CheckCircle2, RotateCcw } from 'lucide-react'
 import {
   OTHER_UPLOAD_LABEL,
   UploadRetryError,
-  koDate,
+  linkUntil,
   loadPublicUploadForm,
   uploadAccept,
   uploadErrorText,
@@ -264,7 +264,7 @@ export default function UploadFormPage({ slug }: { slug: string }) {
     )
   }
 
-  const until = koDate(load.expiresAt)
+  const until = linkUntil(load.expiresAt)
   const docs = [...load.docs, { key: '', label: load.docs.length ? OTHER_UPLOAD_LABEL : '올릴 서류' }]
   const doneIn = (key: string) => (load.sent[key] ?? 0) + (rows[key]?.added ?? 0) > 0
   const anyDone = docs.some((d) => doneIn(d.key))

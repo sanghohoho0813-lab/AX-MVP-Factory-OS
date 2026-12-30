@@ -1171,6 +1171,12 @@ function FeedButton({ onClick, disabled, title, testId, icon, children }: { onCl
   )
 }
 
+/** 구독 고객 화면 — 운영자가 고칠 일은 그렇다고만(설정 · 키 · 담당자 이야기 0) */
+function customerMessage(status: string, message: string): string {
+  if (isMarketingCustomer() && (status === 'no_key' || /담당자|키가|설정/.test(message))) return '이번 주 뜨는 주제를 지금은 받아 올 수 없어요. 운영 쪽에서 고쳐야 하는 일이에요 — 그동안 주제를 직접 적어도 글 · 대본은 그대로 만들어요.'
+  return message || '유튜브 데이터를 아직 받지 못했습니다.'
+}
+
 /** plain(D-630) — 다른 판 안(이번 주 뜨는 주제 판)에 놓일 때 테두리 칸 없이(상자 안 상자 0) */
 function SetupCard({ status, message, onSample, plain = false }: { status: string; message: string; onSample: () => void; plain?: boolean }) {
   if (status === 'loading' || status === 'idle')
@@ -1183,9 +1189,10 @@ function SetupCard({ status, message, onSample, plain = false }: { status: strin
     <section className={`flex flex-col gap-3 ${plain ? '' : 'rounded-(--radius-panel) border border-slate-200 bg-white p-4 sm:p-5'}`} data-testid="yt-setup" data-status={status}>
       <p className="t-body flex items-start gap-2 break-keep text-slate-800">
         <TriangleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-warning-600" />
-        <span>{message || '유튜브 데이터를 아직 받지 못했습니다.'}</span>
+        <span>{customerMessage(status, message)}</span>
       </p>
-      {status === 'no_key' && (
+      {/* D-1074 구독 고객이 할 수 없는 설정 이야기(키 · 배포)는 그리지 않는다 */}
+      {status === 'no_key' && !isMarketingCustomer() && (
         <>
           {/* D-236: 아래 3단계는 개발 말이라 — 누가 할 일인지 먼저 쉬운 말로 */}
           <p className="t-sub break-keep text-slate-700" data-testid="yt-key-who">

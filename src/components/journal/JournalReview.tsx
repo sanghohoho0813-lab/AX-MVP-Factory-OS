@@ -36,12 +36,12 @@ function LooseRow({ x, today, workspaceId, onSaved }: { x: ReviewLoose; today: s
   const [text, setText] = useState(first)
   const [time, setTime] = useState('')
   const [date, setDate] = useState(() => addDaysLocal(today, 3))
-  const save = async (edit: (fresh: ClientOpsRecord) => ClientOpsRecord | null, done: string) => {
+  const save = async (edit: (fresh: ClientOpsRecord) => ClientOpsRecord | null, done: () => string) => {
     if (busy) return
     setBusy(true)
     try {
       onSaved(await editClient(workspaceId, x.record.id, edit))
-      showToast(done)
+      showToast(done())
     } catch (cause) {
       showToast(cause instanceof Error ? cause.message : '저장하지 못했습니다. 다시 눌러 주세요.')
       setBusy(false)
@@ -59,9 +59,8 @@ function LooseRow({ x, today, workspaceId, onSaved }: { x: ReviewLoose; today: s
         }
         return withNextAction(fresh, what, date, { moveToM1: suggestsFirstMeeting(fresh, splitNextTime(what).base, date), at: nowIso() })
       },
-      `${x.record.companyName} — ${friendlyDate(date)}${time ? ` ${time}` : ''} '${text.trim()}' 잡았어요`,
+      () => (had ? `이미 '${had}' 약속이 잡혀 있어 그대로 두었어요` : `${x.record.companyName} — ${friendlyDate(date)}${time ? ` ${time}` : ''} '${text.trim()}' 잡았어요`),
     )
-    if (had) showToast(`이미 '${had}' 약속이 잡혀 있어 그대로 두었어요`)
   }
   return (
     <li className="flex flex-col gap-2 px-3 py-2.5" data-testid="review-loose" data-client={x.record.id}>
@@ -93,7 +92,7 @@ function LooseRow({ x, today, workspaceId, onSaved }: { x: ReviewLoose; today: s
             <Button
               variant="ghost"
               disabled={busy}
-              onClick={() => void save((fresh) => withNoNext(fresh, today, nowIso()), `${josa(x.record.companyName, '은/는')} 이번 달에 다시 묻지 않을게요`)}
+              onClick={() => void save((fresh) => withNoNext(fresh, today, nowIso()), () => `${josa(x.record.companyName, '은/는')} 이번 달에 다시 묻지 않을게요`)}
               data-testid="review-loose-skip"
             >
               안 잡아도 돼요

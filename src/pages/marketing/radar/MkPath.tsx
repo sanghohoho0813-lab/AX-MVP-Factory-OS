@@ -18,6 +18,7 @@ import { listThreadPosts } from '../../../services/marketing/threads'
 import { listShortPosts } from '../../../services/marketing/shorts'
 import { bestPosts, postTitle, type PostRef } from '../../../services/marketing/postLeads'
 import { loadPostIndex } from '../../../services/marketing/postIndexLoad'
+import { madeWeekOf } from '../../../services/marketing/weekRunFlag'
 import { LEAD_FROM_CONTENT_HREF, dailyMission, leadsThisMonth, mkPathNext, mkPathSteps, postedThisWeek, unwrittenTopic, weekdayOf, writeHref } from '../../../services/marketing/mkPath'
 import { askedByClients, type AskedCount } from '../../../services/marketing/myTopics'
 import { listClients } from '../../../services/clientOpsService'
@@ -173,7 +174,7 @@ export function MkPath({ workspaceId, ideas, interests, prefsReady }: { workspac
   )
 
   if (!next) {
-    const m = dailyMission(weekdayOf(today), nextTopic)
+    const m = dailyMission(weekdayOf(today), nextTopic, madeWeekOf(today))
     const n = postedThisWeek(posts ?? [], today)
     return (
       <section className={box} aria-label="오늘의 한 가지" data-testid="mk-path" data-mode="daily" data-mission={m.key}>

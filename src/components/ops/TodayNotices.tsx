@@ -26,6 +26,7 @@ import { twinsOf } from '../../services/clientTwin'
 import { FromPostLine } from '../sales/FromPostLine'
 import { FromLine, SaidLine } from '../sales/LeftWordsLine'
 import { useBankLine, useSenderLine } from '../layout/useCurrentUser'
+import { useUploadWaitingRev } from './useUploadInbox'
 import { AuthContext } from '../../auth/authContext'
 import { useViewingPilot } from '../../auth/osAccess'
 
@@ -62,7 +63,11 @@ export function TodayNotices({
 }) {
   const sender = useSenderLine()
   const bank = useBankLine()
-  const items = useMemo(() => outboundNotices(clients, today, sender, clients, journal, bank), [clients, today, sender, journal, bank])
+  const uploads = useUploadWaitingRev()
+  const items = useMemo(() => {
+    void uploads // 올리셨는데 아직 안 넣은 서류가 생기거나 없어지면 다시 고른다
+    return outboundNotices(clients, today, sender, clients, journal, bank)
+  }, [clients, today, sender, journal, bank, uploads])
   const [open, setOpen] = useState(openSignal > 0)
   useEffect(() => {
     if (openSignal > 0) setOpen(true)
@@ -133,7 +138,11 @@ export function NoticesSheet({
 }) {
   const sender = useSenderLine()
   const bank = useBankLine()
-  const items = useMemo(() => outboundNotices(clients, today, sender, among, journal, bank), [clients, today, sender, among, journal, bank])
+  const uploads = useUploadWaitingRev()
+  const items = useMemo(() => {
+    void uploads // 올리셨는데 아직 안 넣은 서류가 생기거나 없어지면 다시 고른다
+    return outboundNotices(clients, today, sender, among, journal, bank)
+  }, [clients, today, sender, among, journal, bank, uploads])
   return createPortal(<NoticeSheet items={items} first={peek && items.length === 1 ? items[0].key : null} today={today} workspaceId={workspaceId} clients={clients} onSaved={onSaved} onClose={onClose} />, document.body)
 }
 

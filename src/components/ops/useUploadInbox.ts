@@ -3,9 +3,15 @@
  * 오늘 · 고객 관리가 같이 쓴다. 첫 화면을 막지 않게 한가할 때 읽고, 화면으로 돌아오거나 · 넣기/빼기를 하면 다시 읽는다.
  * 0031 전 · 로컬 모드 · 쓸 수 없는 사람은 빈 표(아무것도 안 그린다).
  */
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import type { ClientOpsRecord } from '../../types/clientOps'
 import { UPLOAD_CHANGED, loadUploadInbox } from '../../services/uploadLink'
+import { onWaitingUploads, waitingUploadsRev } from '../../services/uploadWaiting'
+import { settleUploadClaims } from '../../services/uploadClaim'
+import { readClientNow } from '../../services/clientOpsService'
+
+/** D-1073 '아직 안 넣은 서류' 수가 바뀌면 보낼 안내를 다시 고른다(useMemo 의 열쇠) */
+export const useUploadWaitingRev = (): number => useSyncExternalStore(onWaitingUploads, waitingUploadsRev, waitingUploadsRev)
 
 const EMPTY: ReadonlyMap<string, number> = new Map()
 
@@ -15,6 +21,8 @@ export function useUploadInbox(workspaceId: string | null | undefined, enabled =
     if (!enabled || !workspaceId) return
     let alive = true
     const read = () => {
+      // 넣다가 앱이 꺼진 서류가 있으면 받은 목록으로 돌려놓는다(그러면 아래 신호로 다시 읽는다)
+      void settleUploadClaims(workspaceId, readClientNow)
       void loadUploadInbox(workspaceId).then((m) => {
         if (alive) setInbox(m.size ? m : EMPTY)
       })

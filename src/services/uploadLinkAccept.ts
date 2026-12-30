@@ -219,12 +219,14 @@ export function joinUploads(list: readonly DocBatchSummary[]): DocBatchSummary {
 }
 
 /** 넣은 뒤 한 줄 — 고객이 고른 칸과 다르게 넣은 것 · 다른 회사 서류를 먼저 말한다 */
-export function acceptNote(list: readonly Pick<PlacedUpload, 'label' | 'askedAs' | 'foreign'>[]): string {
+export function acceptNote(list: readonly Pick<PlacedUpload, 'label' | 'askedAs' | 'foreign'>[], record?: Pick<ClientOpsRecord, 'documents' | 'customDocuments'>): string {
+  // D-1073 고객이 고른 그 서류가 이미 서류함에 있으면(같이 올리셨거나 전에 받음) '못 받았다' 고 하지 않는다
+  const inHand = (label: string) => !!record && allDocumentMetas(record).some((m) => bare(m.label) === bare(label) && record.documents[m.key]?.received)
   const moved = list.filter((x) => x.askedAs)
   const foreign = list.filter((x) => x.foreign).length
   const out: string[] = []
-  if (moved.length === 1) out.push(`'${moved[0].askedAs}' 칸에 올라온 것은 '${moved[0].label}' 서류예요 — ${josa(moved[0].askedAs, '은/는')} 아직 못 받은 것으로 뒀어요`)
-  else if (moved.length) out.push(`칸과 다른 서류 ${moved.length}개는 글자대로 넣었어요(${moved.map((x) => x.label).slice(0, 2).join(' · ')}) — 부탁한 서류는 아직 못 받은 것으로 뒀어요`)
+  if (moved.length === 1) out.push(`'${moved[0].askedAs}' 칸에 올라온 것은 '${moved[0].label}' 서류예요${inHand(moved[0].askedAs) ? '' : ` — ${josa(moved[0].askedAs, '은/는')} 아직 못 받은 것으로 뒀어요`}`)
+  else if (moved.length) out.push(`칸과 다른 서류 ${moved.length}개는 글자대로 넣었어요(${moved.map((x) => x.label).slice(0, 2).join(' · ')})${moved.every((x) => inHand(x.askedAs)) ? '' : ' — 부탁한 서류는 아직 못 받은 것으로 뒀어요'}`)
   if (foreign) out.push(`다른 회사 서류 같은 것 ${foreign}개는 '확인 필요' 칸에 뒀어요`)
   return out.join(' · ')
 }

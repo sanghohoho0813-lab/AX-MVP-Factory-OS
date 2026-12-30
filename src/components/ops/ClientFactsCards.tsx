@@ -83,7 +83,7 @@ export function FactInboxCard({ record, now, onCommit, preview = [] }: { record:
   const clash = pending.filter((p) => p.current && !p.choices?.length)
   const acceptAll = async () => {
     const decisions: FactDecision[] = plain.map((p) => ({ id: p.id, action: 'accept' }))
-    await onCommit(withFactDecisions(record, decisions, now), `자료에서 찾은 정보 ${plain.length}건을 확인했습니다. 모든 전문 모듈이 이 값을 씁니다.${pending.some((p) => p.choices?.length) ? ' 사업자등록번호는 위에서 맞는 번호를 골라 주세요.' : clash.length ? ' 지금 적힌 값과 다른 것은 하나씩 골라 주세요.' : ''}`)
+    await onCommit(withFactDecisions(record, decisions, now), `자료에서 찾은 정보 ${plain.length}건을 확인했습니다. 다른 화면도 이 값을 씁니다.${pending.some((p) => p.choices?.length) ? ' 사업자등록번호는 위에서 맞는 번호를 골라 주세요.' : clash.length ? ' 지금 적힌 값과 다른 것은 하나씩 골라 주세요.' : ''}`)
   }
   const pickChoice = async (p: PendingFact, value: string) => {
     await onCommit(withFactDecisions(record, [{ id: p.id, action: 'fix', value }], now), `${p.label}를 ${value} 로 넣었습니다.`)
@@ -140,7 +140,7 @@ export function FactInboxCard({ record, now, onCommit, preview = [] }: { record:
           <HelpHeading className="t-card font-bold break-keep text-slate-900">확인이 필요한 정보</HelpHeading>
           <Badge tone="brand">{pending.length}건</Badge>
         </div>
-        <p className="t-sub break-keep text-slate-600">서류에서 읽었지만 확실하지 않은 것만 남겼어요(확실한 것은 이미 넣었어요). 확인하면 모든 전문 모듈이 이 값을 씁니다.</p>
+        <p className="t-sub break-keep text-slate-600">서류에서 읽었지만 확실하지 않은 것만 남겼어요(확실한 것은 이미 넣었어요). 확인하면 다른 화면도 이 값을 씁니다.</p>
         {/* D-439 까닭이 모두 같으면(스캔 묶음 — '사진 · 스캔 글자라 …') 한 번만 — 줄마다 되풀이하지 않는다 */}
         {sameNote && !fixing && (
           <p className="t-sub break-keep font-medium text-warning-800" data-testid="fact-note" data-same="1">
@@ -347,7 +347,7 @@ export function FactNumbersCard({ record, now, onCommit, hideTitle = false }: { 
       {filled.length > 0 ? (
         <ul className="flex flex-col divide-y divide-slate-100">{filled.map((f) => row(f.key))}</ul>
       ) : (
-        <p className="t-sub break-keep text-slate-500">아직 적은 숫자가 없습니다. 크레탑 보고서를 붙이면 자료에서 읽어 확인만 받습니다.</p>
+        <p className="t-sub break-keep text-slate-500">아직 적은 숫자가 없습니다. 재무제표 같은 서류를 올리면 자료에서 읽어 확인만 받습니다.</p>
       )}
       {empty.length > 0 && (
         showEmpty || editing && empty.some((f) => f.key === editing) ? (

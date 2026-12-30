@@ -24,6 +24,19 @@ export function subscribeWeekRunLoaded(f: () => void): () => void {
 /** 1주일치 결과를 남기는 이 브라우저 칸(weekPlan 이 같은 이름을 쓴다) */
 export const WEEK_STORE_KEY = 'axmvp.mkweek.v1'
 
+/** D-1074 이 날이 든 주의 1주일치를 이 브라우저에서 만들어 두었으면 그 주 월요일(아니면 '') */
+export function madeWeekOf(today: string): string {
+  try {
+    const d = new Date(`${today}T00:00:00`)
+    d.setDate(d.getDate() - ((d.getDay() + 6) % 7))
+    const monday = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+    const v = JSON.parse(window.localStorage.getItem(WEEK_STORE_KEY) ?? '{}') as Record<string, unknown> | null
+    return v && typeof v === 'object' && v[monday] ? monday : ''
+  } catch {
+    return ''
+  }
+}
+
 /**
  * 오늘 화면 '오늘 올릴 것' 이 보일 수 있는가 — 이 브라우저에 남긴 1주일치가 있거나, 이번 접속에서 1주일치를 다뤘을 때(클라우드에서 읽은 주까지)만.
  * 아니면 그 한 줄 부품(1주일치 · 홍보 글 엔진을 함께 받는다)을 받아 오지 않는다 — 어차피 보일 것이 없다.

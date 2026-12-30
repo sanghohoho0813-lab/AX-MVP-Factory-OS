@@ -21,7 +21,7 @@
  *
  * 무거운 엔진(크레탑 · 명부)은 필요할 때만 불러온다. 규칙 계산 — 외부 호출 없음. 저장은 부르는 쪽.
  */
-import { companyNoAnchor, foreignDocNote, foreignDocOf } from './foreignDoc'
+import { companyNoAnchor, foreignDocNote, foreignDocOf, otherNameOf } from './foreignDoc'
 import type { ClientOpsRecord } from '../types/clientOps'
 import { withToolResult } from './clientOpsService'
 import { formatWon, pendingFacts, readFact, usableFactValue, withFactDecisions, withFactValue } from './customerFacts'
@@ -43,6 +43,7 @@ import type { DocBatchSummary } from './docUploadLog'
 // D-481 크레탑 · 명부 알아보기는 작은 파일에 — 새 업체 등록 창이 이것 때문에 서류 분석 엔진 전체를 받지 않게(여기서 다시 내보낸다)
 export { looksLikeCretop, looksLikeRoster } from './docSniff'
 import { looksLikeCretop, looksLikeRoster } from './docSniff'
+import { isCustomerAudience } from '../config/customerAudience'
 
 /** salesCretop.companyKey 와 같은 규칙 — 크레탑 엔진을 미리 불러오지 않으려고 여기 둔다 */
 function companyKey(name: string): string {
@@ -67,9 +68,9 @@ function sameCompany(record: ClientOpsRecord, name: string, bizNo: string): bool
 export async function analyzeUploadedDocs(
   record: ClientOpsRecord,
   docs: readonly ReadDoc[],
-  opts: { now: string; today: string; makeId: () => string },
+  opts: { now: string; today: string; makeId: () => string; /** 전문 모듈이 닫힌 계정(구독 고객) — 명부는 직원 수만 읽고 지원금 판정 · 기한을 붙이지 않는다 */ basic?: boolean },
 ): Promise<{ record: ClientOpsRecord; summary: DocBatchSummary }> {
-  const { now, today, makeId } = opts
+  const { now, today, makeId, basic = isCustomerAudience() } = opts
   const warnings: string[] = []
   // D-452 사진 · 스캔 글은 깨진 제목 · 이름표를 바로잡고 읽는다('숭소기업 확인서' · '유흡기간')
   const fixed = docs.filter((d) => d.text.replace(/\s/g, '').length >= 10).map((d) => (d.method === 'ocr' ? { ...d, text: fixOcrHeads(d.text) } : d))
@@ -131,7 +132,7 @@ export async function analyzeUploadedDocs(
       // D-302 엑셀 명부는 상실일 · 상태 칸까지(그만둔 사람 · 그만둔 날) — 없으면 예전처럼 주민번호로
       const parsed = core.parseRosterTable(rDoc.text)
       if (parsed.employees.length === 0) {
-        warnings.push(`${rDoc.fileName}: 명부에서 직원을 찾지 못했습니다 — 고용지원금 '4대보험 명부 진단' 에서 직접 올려 주세요.`)
+        warnings.push(`${rDoc.fileName}: 명부에서 직원을 찾지 못했습니다${basic ? ' — 직원 수는 회사 정보에 직접 적어 주세요.' : ` — 고용지원금 '4대보험 명부 진단' 에서 직접 올려 주세요.`}`)
       } else {
         const analysis = core.analyzeRoster(parsed.employees, { baseDate: today })
         const youth = enroll.youthEnrollItems(analysis.rows, today)
@@ -143,7 +144,8 @@ export async function analyzeUploadedDocs(
         const hc = core.rosterHeadcount(parsed.employees, { baseDate: today, issueDate: parsed.meta?.issueDate ?? null })
         // D-378 신고가 끝난 해(작년)의 늘어난 인원 — 그해 신고서에 통합고용세액공제가 없으면 경정청구 신호. 그만둔 사람까지 있는 명부일 때만
         const past = hc && hc.basis === 'history' ? core.rosterHeadcount(parsed.employees, { baseDate: `${hc.cur.year - 1}-12-31`, issueDate: parsed.meta?.issueDate ?? null }) : null
-        rec = withToolResult(rec, {
+        // D-1073 구독 고객에게는 고용지원금 모듈이 닫혀 있다 — 후보 · 금액 · 신청 기한을 만들지 않는다(예전에는 도구 결과 · 오늘 '놓치면 끝나는 기한' 에 나오고 누르면 없는 화면이었다)
+        if (!basic) rec = withToolResult(rec, {
           toolKey: 'employment',
           title: '4대보험 명부 진단',
           verdict: analysis.candidateSubsidyCount > 0 ? 'candidates' : 'none',
@@ -177,10 +179,10 @@ export async function analyzeUploadedDocs(
           rec = withFactValue(rec, 'employeeCount', String(analysis.counts.activeCount), { source: 'payrollRoster', status: 'entered', asOf: parsed.meta?.issueDate ?? '', now })
           entered.push({ key: 'employeeCount', label: '직원 수', display: `${analysis.counts.activeCount}명`, fileName: rDoc.fileName })
         }
-        roster = { fileName: rDoc.fileName, employees: analysis.counts.totalEmp, active: analysis.counts.activeCount, candidates: analysis.candidateSubsidyCount, youthDeadlines: youth.length }
+        roster = { fileName: rDoc.fileName, employees: analysis.counts.totalEmp, active: analysis.counts.activeCount, candidates: basic ? 0 : analysis.candidateSubsidyCount, youthDeadlines: basic ? 0 : youth.length }
       }
     } catch {
-      warnings.push(`${rDoc.fileName}: 명부를 읽지 못했습니다 — 고용지원금 '4대보험 명부 진단' 에서 직접 올려 주세요.`)
+      warnings.push(`${rDoc.fileName}: 명부를 읽지 못했습니다${basic ? ' — 직원 수는 회사 정보에 직접 적어 주세요.' : ` — 고용지원금 '4대보험 명부 진단' 에서 직접 올려 주세요.`}`)
     }
   }
 
@@ -252,6 +254,8 @@ export async function analyzeUploadedDocs(
   const regOf = (d: ReadDoc) => (d.key === 'corporateRegistry' || detectDocSource(d.text) === 'corporate_registry' ? readRegistryTax(d.text, rec.representativeName) : null)
   const sureCeoInBatch = factDocs.some((d) => { const r = regOf(d); return !!r?.ceoStart && r.ceoStartSure })
   for (const d of factDocs) {
+    // D-1073 회사 이름이 다른 서류(번호를 모르는 업체)는 회사 정보에서 먼저 묻는다 — 절세 현황에도 쓰지 않는다
+    if (otherNameOf(d, record)) continue
     // D-311 부가세 과세표준증명 · 면세 수입금액증명 — 매출은 1번(회사 정보)에서 넣었다. 여기서는 넣은 줄에 해마다 · 전년 대비를 붙인다
     const vat = looksLikeVatCert(d.text, d.fileName) ? readVatCert(d.text) : null
     if (vat) {

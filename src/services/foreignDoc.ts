@@ -85,6 +85,28 @@ export function foreignDocOf(doc: DocLike, anchor: string, companyName = ''): Fo
   return { no: formatBizNoDigits(no), name }
 }
 
+/**
+ * D-1073 업체 번호를 아직 모를 때 — 서류에 적힌 회사 이름이 이 업체 이름과 다르면 그 이름(아니면 '').
+ * 다른 회사 서류일 수도 · 가게 이름으로 적어 둔 새 고객일 수도 있다. 그래서 '다른 회사' 라고 하지 않고, 그 서류의 값은 바로 넣지 않고 묻는다
+ * (예전에는 번호가 빈 새 고객에게 다른 회사 사업자등록증을 넣으면 번호 · 대표자 · 주소가 말없이 그 회사 것이 됐다).
+ * 대표자가 같거나 글 안에 이 업체 이름이 있으면 같은 곳으로 본다.
+ */
+export function otherNameOf(doc: DocLike, record: { businessNumber: string; companyName: string; representativeName?: string }): string {
+  const own = digits(record.businessNumber)
+  if (own.length === 10 && bizNoChecksumOk(own)) return ''
+  if (!(namesHolder(doc) || doc.key === 'corporateRegistry')) return ''
+  const mine = companyKey(record.companyName)
+  if (!mine) return ''
+  const p = parseKoreanBusinessDocument(doc.text)
+  const name = (p.companyName ?? '').replace(/\s+/g, ' ').trim().slice(0, 30)
+  const key = companyKey(name)
+  if (!key || key.includes(mine) || mine.includes(key) || companyKey(doc.text).includes(mine)) return ''
+  const ceo = (record.representativeName ?? '').replace(/\s+/g, '')
+  const docCeo = (p.representativeName ?? '').replace(/\s+/g, '')
+  if (docCeo.length >= 2 && (docCeo === ceo || mine.includes(docCeo))) return ''
+  return name
+}
+
 /** 화면 한 줄 */
 export function foreignDocNote(fileName: string, f: ForeignDoc, anchor: string): string {
   return `${fileName}: 다른 회사(${f.name ? `${f.name} · ` : ''}${f.no}) 서류 같아 회사 정보에 쓰지 않았어요(이 업체 ${formatBizNoDigits(anchor)}). 다른 회사 것이면 서류 탭에서 지워 주세요.`

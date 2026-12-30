@@ -325,7 +325,8 @@ function Threads({ workspaceId }: { workspaceId: string | null }) {
     setParams(next, { replace: true })
   }, [openId, store.loaded]) // eslint-disable-line react-hooks/exhaustive-deps
   const pickTemplate = (t: ThreadTemplate) => {
-    setDraft((d) => ({ ...d, template: t.key, goal: d.goal && t.goals.includes(d.goal) ? d.goal : t.goals[0] }))
+    // D-1074 직접 고른 틀 — 주제를 나중에 골라도 추천으로 바꾸지 않는다
+    setDraft((d) => ({ ...d, template: t.key, goal: d.goal && t.goals.includes(d.goal) ? d.goal : t.goals[0], formatBy: 'hand' }))
     go('write')
   }
 
@@ -647,7 +648,8 @@ function WritePanel({ mine, caseFor, onCaseUsed, draft, setDraft, editing, setEd
         selfComment: draft.selfComment.trim(),
         checks: draft.checks,
         status: posted ? 'posted' : (prev?.status ?? 'draft'),
-        postedOn: posted ? (prev?.postedOn || today) : (prev?.postedOn ?? ''),
+        // 밤새 열어 둔 화면에서 눌러도 누른 그날로(예전에는 화면을 그린 날)
+        postedOn: posted ? (prev?.postedOn || todayLocalDate()) : (prev?.postedOn ?? ''),
         stats: prev?.stats ?? EMPTY_STATS,
         source: draft.source,
         ...(draft.clientId ? { clientId: draft.clientId } : {}),
@@ -1303,10 +1305,23 @@ function RecordsPanel({ store, workspaceId, readOnly, onOpen, onAgain }: { store
   )
 }
 
-function RecordItem({ p, came, store, readOnly, onOpen, onAgain, showToast }: { p: ThreadPost; came?: { leads: number; signed: number }; store: Store; readOnly: boolean; onOpen: () => void; onAgain?: () => void; showToast: (m: string) => void }) {
+function RecordItem({ p, came, store, readOnly, onOpen, onAgain, showToast }: { p: ThreadPost; came?: { leads: number; signed: number }; store: Store; readOnly: boolean; onOpen: () => void; onAgain?: () => void; showToast: ReturnType<typeof useToast>['showToast'] }) {
   const t = p.template ? templateOf(p.template) : undefined
   const score = threadScore(p.stats)
-  const put = (part: Partial<ThreadPost> | ((now: ThreadPost) => Partial<ThreadPost>)) => store.patch(p.id, part).catch((e: unknown) => showToast(e instanceof Error && e.message ? `저장하지 못했어요 — ${e.message}` : '저장하지 못했어요.'))
+  const put = (part: Partial<ThreadPost> | ((now: ThreadPost) => Partial<ThreadPost>)) =>
+    store.patch(p.id, part).then(
+      () => true,
+      (e: unknown) => {
+        showToast(e instanceof Error && e.message ? `저장하지 못했어요 — ${e.message}` : '저장하지 못했어요.')
+        return false
+      },
+    )
+  /** D-1074 잘못 눌렀으면 되돌리기 — 예전에는 '올림' 이 되면 다시 되돌릴 길이 없었다 */
+  const markPosted = () =>
+    void store.patch(p.id, { status: 'posted', postedOn: todayLocalDate() }).then(
+      () => showToast('올렸다고 적었어요.', { label: '되돌리기', onClick: () => void put({ status: 'draft', postedOn: '' }) }),
+      (e: unknown) => showToast(e instanceof Error ? e.message : '저장하지 못했어요 — 다시 눌러 주세요.'),
+    )
   return (
     <li className="flex min-w-0 flex-col gap-2 rounded-(--radius-panel) border border-slate-200 bg-white px-3 py-3 sm:px-4" data-testid="thr-rec-item" data-id={p.id}>
       <div className="flex flex-wrap items-center gap-1.5">
@@ -1331,13 +1346,13 @@ function RecordItem({ p, came, store, readOnly, onOpen, onAgain, showToast }: { 
         )}
       </div>
       <p className="t-body line-clamp-2 font-semibold break-keep text-slate-900">{firstLineOf(p.body)}</p>
-      {p.status === 'posted' && <StatInputs keys={STAT_KEYS} values={p.stats} disabled={readOnly} onSet={(k, v) => void put((now) => ({ stats: { ...now.stats, [k]: v } }))} testPrefix="thr" />}
+      {p.status === 'posted' && <StatInputs keys={STAT_KEYS} values={p.stats} disabled={readOnly} onSet={(k, v) => put((now) => ({ stats: { ...now.stats, [k]: v } }))} testPrefix="thr" />}
       <div className="flex flex-wrap items-center gap-2">
         <Button size="sm" variant="secondary" onClick={onOpen} data-testid="thr-rec-open">
           열어서 고치기
         </Button>
         {!readOnly && p.status === 'draft' && (
-          <Button size="sm" variant="secondary" onClick={() => void put({ status: 'posted', postedOn: todayLocalDate() })} data-testid="thr-rec-post">
+          <Button size="sm" variant="secondary" onClick={markPosted} data-testid="thr-rec-post">
             <Send aria-hidden="true" className="size-4" /> 올렸어요
           </Button>
         )}

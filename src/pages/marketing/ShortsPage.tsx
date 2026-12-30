@@ -233,7 +233,7 @@ function Shorts({ workspaceId }: { workspaceId: string | null }) {
     setDraft((d) => {
       const platform = f.platforms.includes(d.platform) ? d.platform : f.platforms[0]
       const aims = aimsOf(f, platform)
-      return { ...d, platform, aim: d.aim && aims.includes(d.aim) ? d.aim : aims[0], format: f.key }
+      return { ...d, platform, aim: d.aim && aims.includes(d.aim) ? d.aim : aims[0], format: f.key, formatBy: 'hand' }
     })
     go('write')
   }
@@ -538,7 +538,7 @@ function WritePanel({ mine, caseFor, onCaseUsed, draft, setDraft, editing, setEd
         hashtags: draft.hashtags.trim(),
         checks: draft.checks,
         status: posted ? 'posted' : (prev?.status ?? 'draft'),
-        postedOn: posted ? (prev?.postedOn || today) : (prev?.postedOn ?? ''),
+        postedOn: posted ? (prev?.postedOn || todayLocalDate()) : (prev?.postedOn ?? ''),
         stats: prev?.stats ?? EMPTY_SHORT_STATS,
         source: draft.source,
         ...(draft.clientId ? { clientId: draft.clientId } : {}),
@@ -1023,11 +1023,24 @@ function RecordsPanel({ store, readOnly, onOpen }: { store: Store; readOnly: boo
   )
 }
 
-function RecordItem({ p, store, readOnly, onOpen, showToast }: { p: ShortPost; store: Store; readOnly: boolean; onOpen: () => void; showToast: (m: string) => void }) {
+function RecordItem({ p, store, readOnly, onOpen, showToast }: { p: ShortPost; store: Store; readOnly: boolean; onOpen: () => void; showToast: ReturnType<typeof useToast>['showToast'] }) {
   const f = p.format ? formatOf(p.format) : undefined
   const score = shortScore(p.stats)
   const rate = keepRate(p.stats)
-  const put = (part: Partial<ShortPost> | ((now: ShortPost) => Partial<ShortPost>)) => store.patch(p.id, part).catch((e: unknown) => showToast(e instanceof Error && e.message ? `저장하지 못했어요 — ${e.message}` : '저장하지 못했어요.'))
+  const put = (part: Partial<ShortPost> | ((now: ShortPost) => Partial<ShortPost>)) =>
+    store.patch(p.id, part).then(
+      () => true,
+      (e: unknown) => {
+        showToast(e instanceof Error && e.message ? `저장하지 못했어요 — ${e.message}` : '저장하지 못했어요.')
+        return false
+      },
+    )
+  /** D-1074 잘못 눌렀으면 되돌리기 — 예전에는 '올림' 이 되면 다시 되돌릴 길이 없었다 */
+  const markPosted = () =>
+    void store.patch(p.id, { status: 'posted', postedOn: todayLocalDate() }).then(
+      () => showToast('올렸다고 적었어요.', { label: '되돌리기', onClick: () => void put({ status: 'draft', postedOn: '' }) }),
+      (e: unknown) => showToast(e instanceof Error ? e.message : '저장하지 못했어요 — 다시 눌러 주세요.'),
+    )
   return (
     <li className="flex min-w-0 flex-col gap-2 rounded-(--radius-panel) border border-slate-200 bg-white px-3 py-3 sm:px-4" data-testid="sht-rec-item" data-id={p.id}>
       <div className="flex flex-wrap items-center gap-1.5">
@@ -1044,13 +1057,13 @@ function RecordItem({ p, store, readOnly, onOpen, showToast }: { p: ShortPost; s
           {rate != null && <span>저장 · 공유율 {rate}%</span>}
         </p>
       )}
-      {p.status === 'posted' && <StatInputs keys={SHORT_STAT_KEYS} values={p.stats} disabled={readOnly} onSet={(k, v) => void put((now) => ({ stats: { ...now.stats, [k]: v } }))} testPrefix="sht" />}
+      {p.status === 'posted' && <StatInputs keys={SHORT_STAT_KEYS} values={p.stats} disabled={readOnly} onSet={(k, v) => put((now) => ({ stats: { ...now.stats, [k]: v } }))} testPrefix="sht" />}
       <div className="flex flex-wrap items-center gap-2">
         <Button size="sm" variant="secondary" onClick={onOpen} data-testid="sht-rec-open">
           열어서 고치기
         </Button>
         {!readOnly && p.status === 'draft' && (
-          <Button size="sm" variant="secondary" onClick={() => void put({ status: 'posted', postedOn: todayLocalDate() })} data-testid="sht-rec-post">
+          <Button size="sm" variant="secondary" onClick={markPosted} data-testid="sht-rec-post">
             <Send aria-hidden="true" className="size-4" /> 올렸어요
           </Button>
         )}
@@ -1129,7 +1142,7 @@ function GuidePanel({ onUse }: { onUse: (f: ShortFormat) => void }) {
               <details className="rounded-(--radius-control) bg-slate-50 px-3 py-2">
                 <summary className="sum-chev tap t-sub cursor-pointer font-semibold text-slate-700">예시 대본 보기</summary>
                 <p className="t-sub mt-1 break-keep whitespace-pre-line text-slate-800">{exampleText(f.example)}</p>
-                <p className="t-sub mt-2 break-keep whitespace-pre-line text-slate-500">설명 글: {f.exampleCaption}</p>
+                <p className="t-sub mt-2 break-keep whitespace-pre-line text-slate-500">설명 글: {exampleText(f.exampleCaption)}</p>
               </details>
               <div className="mt-auto">
                 <Button variant="secondary" onClick={() => onUse(f)} data-testid="sht-guide-use">

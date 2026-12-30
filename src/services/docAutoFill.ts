@@ -15,7 +15,7 @@
  */
 import type { ClientOpsRecord, DocumentKey } from '../types/clientOps'
 import { factCandidatesFromDocText } from './docFacts'
-import { CUSTOM_FACT_PREFIX, addressAgreeKey, customFactValue, formatWon, pendingFacts, readFact, withFactCandidates, withFactDecisions, parseWonInput, type PendingFact } from './customerFacts'
+import { CUSTOM_FACT_PREFIX, NOTE_OTHER_NAME, addressAgreeKey, customFactValue, formatWon, pendingFacts, readFact, withFactCandidates, withFactDecisions, parseWonInput, type PendingFact } from './customerFacts'
 import { BIRTH_REREAD_MARK, bizNoChecksumOk, dateRereadAgrees, readBusinessNumber } from './bizNoRead'
 import { corpNoChecksumOk, isBizRegCertificate, parseKoreanBusinessDocument } from './koreanDocParser'
 import { fullYearFromReturns, mergeVatTrend, periodOfReturnValue, readVatReturn, type VatReturnRead } from './vatReturnDoc'
@@ -26,7 +26,7 @@ import { readSiteReport } from './siteReportDoc'
 import { incomeProfitLine, incomeTrendLine, looksLikeIncomeCert, readIncomeCert, type IncomeYear } from './incomeDoc'
 import { parseFinancialStatement } from './finStatementParser'
 import { looksLikeShareholderRegister, readShareholderDoc } from './shareholderDoc'
-import { ID_CERT_RE } from './foreignDoc'
+import { ID_CERT_RE, otherNameOf } from './foreignDoc'
 
 export type ReadMethod = 'pdf_text' | 'ocr' | 'text' | 'xlsx' | 'hwp' | 'docx' | 'xls' | 'doc' | 'pptx' | 'none'
 
@@ -394,11 +394,15 @@ export function autoFillFromDocs(record: ClientOpsRecord, docs: readonly ReadDoc
     const ref = `doc:${doc.key}:${now}:${i}`
     const others = new Set(sureNos.filter((_, j) => j !== i).flat())
     const checked = ocrSelfChecked(doc)
+    const stranger = otherNameOf(doc, record) !== ''
     const found = factCandidatesFromDocText(doc.key, doc.text, ref).map((c) => {
       const pick = c.key === 'businessNumber' && c.note ? [c.value, ...(c.choices ?? []), ...readBusinessNumber(doc.text).alternatives].find((v) => others.has(v.replace(/\D/g, ''))) : undefined
+      // D-1073 회사 이름이 다른 서류 — 확실히 읽은 값도 바로 넣지 않는다(이름을 맞다고 하면 나머지도 같이 들어간다)
+      if (pick && stranger) return { key: c.key, value: pick, source: c.source, asOf: c.asOf, ref: c.ref, note: NOTE_OTHER_NAME }
       if (pick) return { key: c.key, value: pick, source: c.source, asOf: c.asOf, ref: c.ref }
       const isAgreed = agreed.has(`${c.key}|${sameKey(c.key, c.value)}`) || heldAgrees(c)
       const note = noteFor(doc, c.key, c.value, isAgreed, (checked.has(c.key) && (c.source === 'financialStatements' || c.source === 'taxReturn' || c.source === 'incomeCertificate')) || (c.key === 'businessCategory' && isStandardBizCategory(c.value)) || ((c.key === 'establishedAt' || c.key === 'representativeBirth') && checked.has(c.key)))
+      if (stranger && !note) return { ...c, note: NOTE_OTHER_NAME }
       // D-255: 다른 서류(크레탑 · 등기)가 같은 번호를 말하면 — 스캔 한 번 읽기 · 후보 까닭을 지운다(서로 맞춰 봤다)
       if (isAgreed && !note) return { key: c.key, value: c.value, source: c.source, asOf: c.asOf, ref: c.ref, ...(c.label ? { label: c.label } : {}), ...(c.group ? { group: c.group } : {}) }
       return note ? { ...c, note } : c

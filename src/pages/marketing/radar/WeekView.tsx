@@ -13,7 +13,7 @@ import { ArrowLeft, AtSign, BookmarkPlus, CalendarDays, ClipboardCopy, Download,
 import { Link, useSearchParams } from 'react-router-dom'
 import { Button } from '../../../components/ui/Button'
 import { Fold, HintTip } from '../../../components/ui/fold'
-import { ModelPicker } from '../../../components/ai/ModelPicker'
+import { ModelPicker, useModelPickerOn } from '../../../components/ai/ModelPicker'
 import { AiConfirm } from '../../../components/ai/AiConfirm'
 import { todayLocalDate } from '../../../lib/appClock'
 import type { ChannelBrief } from '../../../services/marketing/radarStore'
@@ -22,11 +22,11 @@ import { templateOf } from '../../../services/marketing/threads'
 import { PLATFORMS } from '../../../services/marketing/shorts'
 import { LONG_DAY, WEEK_PARTS, buildWeek, dayLabel, weekCalendar, weekFixRequests, weekLintSummary, weekRequests, weekStart, weekText, type LintSum, type WeekSetup, type WeekShort, type WeekThread } from '../../../services/marketing/weekPlan'
 import { markWeekSeen, startWeekAi, startWeekFix, stopWeekAi, subscribeWeek, weekFix, weekRun, weekSaved, weekSync, weekVersion, type WeekPartState, weekLive } from '../../../services/marketing/weekRun'
-import { weekItemId } from '../../../services/marketing/weekCollect'
+import { weekItemId, withEditedPosts } from '../../../services/marketing/weekCollect'
 import { ownReply } from '../../../services/marketing/endingUse'
 import { useBrandProfile } from '../../../services/brandProfile'
-import { listThreadPosts } from '../../../services/marketing/threads'
-import { listShortPosts } from '../../../services/marketing/shorts'
+import { listThreadPosts, type ThreadPost } from '../../../services/marketing/threads'
+import { listShortPosts, type ShortPost } from '../../../services/marketing/shorts'
 import { plainLabel } from '../../../services/marketing/plainWords'
 import { useClientCase } from '../ClientCase'
 
@@ -94,11 +94,22 @@ export function WeekView({
   const saved = useMemo(() => weekSaved(start), [start, version]) // eslint-disable-line react-hooks/exhaustive-deps
   const sync = useMemo(() => weekSync(start), [start, version]) // eslint-disable-line react-hooks/exhaustive-deps
   const ending = useBrandProfile().profile.ending
-  const week = useMemo(() => {
+  const pickerOn = useModelPickerOn()
+  // D-359 프로젝트 안에서 '올렸나' 까지 — 모은 글(스레드 · 릴스 기록표)의 글 · 상태를 읽는다(쓰기는 그 화면에서)
+  const [rows, setRows] = useState<{ key: string; threads: ThreadPost[]; shorts: ShortPost[] }>({ key: '', threads: [], shorts: [] })
+  /** D-1074 쓰는 중 · 모으는 중에는 목록이 아직 앞의 글이다 — 다 모은 뒤 읽은 것만 견준다 */
+  const rowsKey = Object.values(run.parts).includes('running') || sync.state === 'saving' || sync.state === 'error' ? '' : `${start}|${saved?.at ?? ''}|${sync.state}`
+  /** 직접 고친 글 대신 AI 글을 보겠다고 누른 줄 */
+  const [rawIds, setRawIds] = useState<ReadonlySet<string>>(NO_IDS)
+  const built = useMemo(() => {
     const w = buildWeek(setup, brief, today, saved)
+    return rows.key && rows.key === rowsKey ? withEditedPosts(ws ?? null, w, saved, rows.threads, rows.shorts, rawIds) : { week: w, edited: NO_IDS }
+  }, [setup, brief, today, saved, ws, rows, rowsKey, rawIds])
+  const week = useMemo(() => {
+    const w = built.week
     // D-1047 '본인 댓글' 이 비어 있으면 연락 받는 길 — 글마다 다른 주소(글 보관함에 모이는 글과 같은 id)
     return { ...w, threads: w.threads.map((x) => ({ ...x, draft: { ...x.draft, selfComment: ownReply(x.draft.selfComment, ending, weekItemId(ws ?? null, w.start, `t${x.slot.day}`)) } })) }
-  }, [setup, brief, today, saved, ending, ws])
+  }, [built, ending, ws])
   const labels = setup.pairs.map((p) => p.label)
   const lint = useMemo(() => weekLintSummary(week), [week])
   const cal = useMemo(() => weekCalendar(week), [week])
@@ -116,19 +127,19 @@ export function WeekView({
     if (run.finishedAt && !run.seen) markWeekSeen(start)
   }, [run.finishedAt, run.seen, start])
   const [savedHref, setSavedHref] = useState<string | null>(savedLongHref)
-  // D-359 프로젝트 안에서 '올렸나' 까지 — 모은 글(스레드 · 릴스 기록표)의 상태를 읽는다(쓰기는 그 화면에서)
-  const [posts, setPosts] = useState<ReadonlyMap<string, { status: 'draft' | 'posted'; postedOn: string }>>(() => new Map())
   useEffect(() => {
     if (ws === undefined) return
     let alive = true
     void Promise.all([listThreadPosts(ws).catch(() => []), listShortPosts(ws).catch(() => [])]).then(([t, sh]) => {
       if (!alive) return
-      setPosts(new Map([...t, ...sh].filter((p) => p.id.startsWith(weekItemId(ws, start, ''))).map((p) => [p.id, { status: p.status, postedOn: p.postedOn }])))
+      const mine = weekItemId(ws, start, '')
+      setRows({ key: rowsKey, threads: t.filter((p) => p.id.startsWith(mine)), shorts: sh.filter((p) => p.id.startsWith(mine)) })
     })
     return () => {
       alive = false
     }
-  }, [ws, start, sync.state])
+  }, [ws, start, rowsKey])
+  const posts = useMemo(() => new Map([...rows.threads, ...rows.shorts].map((p) => [p.id, { status: p.status, postedOn: p.postedOn }])), [rows])
   const [saving, setSaving] = useState(false)
   // D-627 아래 도구 줄(전체 복사 · 내려받기 · 점수)은 접힌 한 줄 — 고쳐 쓰는 중 · 다 고쳤으면 펼친 채로
   const [toolsOpen, setToolsOpen] = useState(() => fix.state === 'running' || fix.state === 'done')
@@ -168,7 +179,13 @@ export function WeekView({
     const id = weekItemId(ws ?? null, start, `${kind}${n}`)
     const p = posts.get(id)
     if (!p) return undefined
-    return { href: `/marketing/${kind === 't' ? 'threads' : 'shorts'}?open=${encodeURIComponent(id)}`, posted: p.status === 'posted', postedOn: p.postedOn }
+    const mineNow = built.edited.has(id)
+    return {
+      href: `/marketing/${kind === 't' ? 'threads' : 'shorts'}?open=${encodeURIComponent(id)}`,
+      posted: p.status === 'posted',
+      postedOn: p.postedOn,
+      ...(mineNow ? { raw: rawIds.has(id), onSwap: () => setRawIds((s) => new Set(s.has(id) ? [...s].filter((x) => x !== id) : [...s, id])) } : {}),
+    }
   }
   const postedN = [...posts.values()].filter((p) => p.status === 'posted').length
   // D-356 탭은 주소에(?wt=) — 뒤로 가기 · 새로 고침에도 보던 탭 그대로
@@ -303,12 +320,14 @@ export function WeekView({
                         </Button>
                       </AiConfirm>
                       {/* D-299 모델 고르기 — D-627 접힌 한 마디 [모델] 안 */}
+                      {pickerOn && (
                       <details className="relative" data-testid="mk-week-model">
                         <summary className="sum-chev tap t-sub flex min-h-10 cursor-pointer items-center px-1 font-semibold text-violet-900">모델</summary>
                         <div className="pt-1">
                           <ModelPicker />
                         </div>
                       </details>
+                      )}
                     </>
                   )}
                 </div>
@@ -340,7 +359,7 @@ export function WeekView({
               )}
               {run.errors.length > 0 && (
                 <p role="alert" className="t-sub break-keep text-danger-700" data-testid="mk-week-error">
-                  일부를 AI 로 쓰지 못했어요 — {run.errors.join(' · ')} 그 글은 규칙 초안 그대로예요. [AI로 다시 쓰기] 로 한 번 더.
+                  일부를 AI 로 쓰지 못했어요 — {run.errors.join(' · ')} 못 쓴 글은 누르기 전 글 그대로예요. [AI로 다시 쓰기] 로 한 번 더.
                 </p>
               )}
               {run.storeFull && <p className="t-meta break-keep text-danger-700">이 브라우저 저장 공간이 가득 차 결과를 남기지 못했어요 — [전체 복사] · [텍스트 파일로] 로 가져가세요.</p>}
@@ -608,7 +627,8 @@ const tailText = (t: string, max: number) => (t.length > max ? `…${t.slice(-ma
 
 const partIcon = (s: WeekPartState) => (s === 'running' ? <Loader2 aria-hidden="true" className="size-3.5 animate-spin" /> : s === 'done' ? '✓' : s === 'error' ? '!' : s === 'stopped' ? '■' : '·')
 
-type PostLink = { href: string; posted: boolean; postedOn: string } | undefined
+type PostLink = { href: string; posted: boolean; postedOn: string; /** D-1074 목록에서 직접 고친 글 — 지금 AI 글을 보는 중인가 · 바꿔 보기 */ raw?: boolean; onSwap?: () => void } | undefined
+const NO_IDS: ReadonlySet<string> = new Set()
 
 /** D-359 모은 글이면 카드 아래 — 올렸는지 · 그 화면에서 고치고 [올렸어요] */
 function PostRow({ link, what }: { link: PostLink; what: string }) {
@@ -618,6 +638,14 @@ function PostRow({ link, what }: { link: PostLink; what: string }) {
       <span className={`t-meta rounded-full px-2 py-0.5 font-bold ${link.posted ? 'bg-success-50 text-success-700' : 'bg-amber-50 text-amber-800'}`}>
         {link.posted ? `올림${link.postedOn ? ` ${Number(link.postedOn.slice(5, 7))}/${Number(link.postedOn.slice(8, 10))}` : ''}` : '아직 안 올림'}
       </span>
+      {link.onSwap && (
+        <span className="t-sub inline-flex flex-wrap items-center gap-x-2 break-keep text-slate-700" data-testid="mk-week-post-edited" data-raw={link.raw ? '1' : '0'}>
+          {link.raw ? 'AI 가 쓴 글' : '직접 고친 글'}
+          <button type="button" onClick={link.onSwap} className="tap inline-flex min-h-10 items-center font-semibold text-brand-700 hover:underline" data-testid="mk-week-post-swap">
+            {link.raw ? '고친 글 보기' : 'AI 글 보기'}
+          </button>
+        </span>
+      )}
       <Link to={link.href} className="tap t-sub ml-auto inline-flex items-center font-semibold text-brand-700 hover:underline" data-testid="mk-week-post-open">
         {link.posted ? `${what} 화면에서 숫자 적기 →` : `${what} 화면에서 고치기 · 올렸어요 →`}
       </Link>

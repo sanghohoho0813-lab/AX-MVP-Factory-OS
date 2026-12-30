@@ -441,7 +441,7 @@ const ALL_DOCUMENT_METAS: DocumentMeta[] = [
     validMonths: 3,
     needsFile: true,
     sensitive: true,
-    hint: '고용지원금 진단에 쓰입니다. 엑셀·PDF·CSV 모두 읽습니다. 주민등록번호는 생년월일·성별만 뽑고 원본은 저장하지 않습니다.',
+    hint: '직원 수를 읽어 회사 정보에 채웁니다. 엑셀·PDF·CSV 모두 읽습니다. 주민등록번호는 생년월일·성별만 뽑고 원본은 저장하지 않습니다.',
   },
   {
     key: 'cretopReport',
@@ -449,7 +449,7 @@ const ALL_DOCUMENT_METAS: DocumentMeta[] = [
     validMonths: 6,
     needsFile: true,
     sensitive: false,
-    hint: '크레탑 분석기가 읽습니다. PDF 를 올려 두면 업체 화면에서 바로 분석할 수 있습니다.',
+    hint: 'PDF 를 올려 두면 회사 정보와 숫자를 읽어 채웁니다.',
   },
   {
     key: 'financialStatements',
@@ -457,7 +457,7 @@ const ALL_DOCUMENT_METAS: DocumentMeta[] = [
     validMonths: 12,
     needsFile: true,
     sensitive: false,
-    hint: '정책자금 진단·크레탑 분석의 근거 자료입니다. 표준재무제표증명 또는 결산보고서.',
+    hint: '매출·이익·부채를 읽어 회사 정보에 채웁니다. 표준재무제표증명 또는 결산보고서.',
   },
 ]
 

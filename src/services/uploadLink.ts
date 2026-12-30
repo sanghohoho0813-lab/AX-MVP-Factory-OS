@@ -10,9 +10,11 @@
 import { sayName } from './sayName'
 import { customerWho, type WhoRecord } from './customerWho'
 import { getDataModeConfig } from '../data/dataMode'
+import { nowDate } from '../lib/appClock'
 import { getAnonSupabaseClient, getSupabaseClient } from '../lib/supabase/client'
 
 import { uploadUrl } from './uploadHint'
+import { setWaitingUpload, setWaitingUploads } from './uploadWaiting'
 export { uploadSlugFromPath } from '../lib/askPath'
 
 export interface UploadDoc {
@@ -133,10 +135,26 @@ export function koDate(iso: string): string {
   return `${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일`
 }
 
+/**
+ * D-1073 이 주소가 언제까지 열려 있나 — 만든 시각에 닫히므로(12/31 새벽 1시에 만든 7일 링크는 1/7 새벽 1시) 그날까지라고 하지 않는다.
+ * 하루가 온전히 열려 있는 마지막 날을 말하고, 오늘 닫히면 몇 시까지인지 말한다. 끝(조사 '까지')은 부르는 쪽에서 붙인다.
+ */
+export function linkUntil(iso: string, now: Date = nowDate()): string {
+  const t = Date.parse(iso)
+  if (!Number.isFinite(t)) return ''
+  const KST = 9 * 60 * 60 * 1000
+  const end = new Date(t + KST)
+  const day = (d: Date) => Math.floor(d.getTime() / 86_400_000)
+  const h = end.getUTCHours()
+  if (h === 23) return koDate(iso)
+  if (day(end) > day(new Date(now.getTime() + KST))) return koDate(new Date(t - 86_400_000).toISOString())
+  return `${koDate(iso)} ${h < 12 ? '오전' : h < 18 ? '오후' : '저녁'} ${h > 12 ? h - 12 : h}시`
+}
+
 /** 카톡으로 보낼 문구 — 받을 서류 · 기한 · 주소. 대표 회사 이름(OS) 없이 */
 export function uploadRequestText(input: { who?: WhoRecord; link: Pick<UploadLinkInfo, 'slug' | 'docs' | 'expiresAt'>; origin?: string }): string {
   const who = customerWho(input.who ?? {})
-  const until = koDate(input.link.expiresAt)
+  const until = linkUntil(input.link.expiresAt)
   const docs = input.link.docs.map((d, i) => `${i + 1}. ${sayName(d.label) || d.label}`)
   return [
     `안녕하세요, ${who}.`,
@@ -230,13 +248,16 @@ export async function loadUploadLink(workspaceId: string | null | undefined, cli
       missingUntil = Date.now() + MISSING_MS
       return { status: 'missing' }
     }
-    return { status: 'ready', state: parseUploadState(data) }
+    const state = parseUploadState(data)
+    if (state.role === 'writer') setWaitingUpload(clientId, state.files.length)
+    return { status: 'ready', state }
   } catch {
     return { status: 'off' }
   }
 }
 
-function changed(): void {
+/** 받은 목록이 바뀌었다 — 보고 있는 화면들이 다시 읽는다 */
+export function uploadsChanged(): void {
   try {
     window.dispatchEvent(new CustomEvent(UPLOAD_CHANGED))
   } catch {
@@ -247,7 +268,7 @@ function changed(): void {
 async function call(fn: string, args: Record<string, unknown>): Promise<UploadState> {
   const { data, error } = await getSupabaseClient().rpc(fn, args)
   if (error) throw error
-  changed()
+  uploadsChanged()
   return parseUploadState(data)
 }
 
@@ -261,9 +282,36 @@ export const offUploadLink = (workspaceId: string, clientId: string) => call('up
 export async function decideUploadedFile(fileId: string, decision: 'accepted' | 'dismissed' | 'uploaded'): Promise<{ changed: boolean; status: string }> {
   const { data, error } = await getSupabaseClient().rpc('upload_link_decide', { p_file: fileId, p_decision: decision })
   if (error) throw error
-  changed()
+  uploadsChanged()
   const o = (data && typeof data === 'object' ? data : {}) as Record<string, unknown>
   return { changed: o.changed === true, status: str(o.status) }
+}
+
+export interface SetAsideFile {
+  id: string
+  fileName: string
+  docLabel: string
+  storagePath: string
+  at: string
+}
+
+/** D-1073 [빼기] 로 뺀 서류 — 파일은 지우지 않았으니 다시 꺼낼 수 있게(최근 것부터). 못 읽으면 빈 목록 */
+export async function loadSetAside(workspaceId: string | null | undefined, clientId: string): Promise<SetAsideFile[]> {
+  if (!workspaceId || !clientId || getDataModeConfig().mode !== 'supabase') return []
+  try {
+    const { data, error } = await getSupabaseClient()
+      .from('client_upload_files')
+      .select('id, file_name, doc_label, storage_path, decided_at')
+      .eq('workspace_id', workspaceId)
+      .eq('client_id', clientId)
+      .eq('status', 'dismissed')
+      .order('decided_at', { ascending: false })
+      .limit(30)
+    if (error) return []
+    return (Array.isArray(data) ? (data as Record<string, unknown>[]) : []).flatMap((r) => (str(r.id) && str(r.storage_path) ? [{ id: str(r.id), fileName: str(r.file_name) || '서류', docLabel: str(r.doc_label), storagePath: str(r.storage_path), at: str(r.decided_at) }] : []))
+  } catch {
+    return []
+  }
 }
 
 /** 작업공간 전체 — 업체마다 '고객이 올리고 아직 칸에 안 넣은 파일' 수 */
@@ -283,6 +331,7 @@ export async function loadUploadInbox(workspaceId: string | null | undefined): P
       const n = num(o.waiting)
       if (id && n > 0) out.set(id, n)
     }
+    setWaitingUploads(out)
   } catch {
     // 못 읽으면 숫자 없이
   }

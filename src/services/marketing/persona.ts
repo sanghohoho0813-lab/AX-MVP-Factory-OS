@@ -145,6 +145,8 @@ export function mkText(s: string | undefined): string | undefined {
   const name = ourName()
   return noAxText(s)
     .replace(/김팀장의\s*경영\s*노트/g, '내 채널')
+    .replace(/MIRAE\s*가\s*미리/g, '미리')
+    .replace(/MIRAE\s*AI\s*LAB\s*의\s*핵심\s*차별화\s*영역/g, '업무 자동화를 회사에 들이는 방법')
     .replace(/MIRAE\s*AI\s*LAB\s*의|MIRAE\s*의|MIRAE\s*가|미래AI랩이/g, (m) => (/의$/.test(m) ? '우리의' : '내가'))
     .replace(/MIRAE\s*AI\s*LAB|MIRAE|미래AI랩/g, name === '우리 회사' ? '우리' : name)
     .replace(/김팀장/g, speakerName() || '[이름]')

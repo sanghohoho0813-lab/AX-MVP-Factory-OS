@@ -92,6 +92,14 @@ export function dueText(daysLeft: number | null): string {
   return `${daysLeft}일 남음`
 }
 
+/**
+ * D-1073 재무제표에 적힌 날이 결산일(12월 31일)이면 — 다음 결산서가 나올 때까지 가장 최근 것이다.
+ * 예전에는 결산일 + 12개월이라 해마다 1월 1일이면 모든 업체의 재무제표가 '만료됨' 이 됐다(새 결산서는 법인 3월 · 성실신고 4 ~ 6월 · 개인 5월 신고 뒤에 나온다).
+ * 발급일을 적은 것(표준재무제표증명)은 예전 그대로 발급일부터 센다.
+ */
+const FS_NAME = /재무제표|재무상태표|손익계산서|결산(?:서|보고서)/
+const fsMonths = (label: string, issuedAt: string, months: number | null): number | null => (months !== null && FS_NAME.test(label) && /-12-31$/.test(issuedAt.trim()) ? Math.max(months, 17) : months)
+
 /* ------------------------------------------------------------------ */
 /* 서류 상태                                                            */
 /* ------------------------------------------------------------------ */
@@ -119,7 +127,7 @@ export function documentStatus(
   const meta = metaOverride ?? documentMeta(key)
   // D-181: 서류에 찍힌 유효기간 끝이 있으면 그 날짜 — 없으면 발급일 + 유효 개월
   const printed = typeof state.validUntil === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(state.validUntil) ? state.validUntil : null
-  const expiresOn = state.received ? (printed ?? expiryDate(state.issuedAt, meta.validMonths)) : null
+  const expiresOn = state.received ? (printed ?? expiryDate(state.issuedAt, fsMonths(meta.label, state.issuedAt, meta.validMonths))) : null
   const daysLeft = expiresOn ? daysLeftFrom(today, expiresOn) : null
   const expired = daysLeft !== null && daysLeft < 0
   const expiringSoon = daysLeft !== null && daysLeft >= 0 && daysLeft <= DOC_EXPIRING_DAYS

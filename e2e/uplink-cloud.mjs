@@ -199,6 +199,8 @@ async function routeCloud(ctx, who) {
       const isTxt = key.endsWith('.txt')
       return route.fulfill({ status: 200, headers: { 'content-type': isTxt ? 'text/plain; charset=utf-8' : 'application/pdf', 'access-control-allow-origin': '*' }, body: isTxt ? Buffer.from(SME_TEXT, 'utf8') : PDF })
     }
+    // D-1073 뺀 서류 목록(읽기만)
+    if (method === 'GET' && path.includes('/rest/v1/client_upload_files')) return route.fulfill(json(files.filter((f) => f.status === 'dismissed').map((f) => ({ id: f.id, file_name: f.fileName, doc_label: f.docLabel, storage_path: f.storagePath, decided_at: new Date().toISOString() }))))
     if (path.includes('/rest/v1/workspace_members')) return route.fulfill(json([{ workspace_id: WS, user_id: OWNER, role: 'owner', workspaces: { id: WS, name: '대표 작업공간', owner_id: OWNER, created_at: '2026-01-01T00:00:00Z' } }]))
     if (path.includes('/rest/v1/workspaces')) return route.fulfill(json([{ id: WS, name: '대표 작업공간', owner_id: OWNER, created_at: '2026-01-01T00:00:00Z' }]))
     if (path.includes('/rest/v1/ops_journal_entries')) {
@@ -445,6 +447,23 @@ await sheet.waitFor({ timeout: 5000 })
 await sheet.getByTestId('upload-inbox-dismiss').first().click()
 await page.waitForTimeout(800)
 check('I7 [넣지 않기] → dismissed · 파일 지우기 0', files[1].status === 'dismissed' && !calls.some((c) => c.fn === 'storage.delete'))
+// D-1073 잘못 뺀 서류는 다시 꺼낸다 · 그 사이 다른 기기에서 넣은 서류를 또 넣지 않는다
+{
+  await page.waitForTimeout(500)
+  if (!(await sheet.count())) await page.getByTestId('upload-link-bar').click()
+  await sheet.getByTestId('upload-aside-open').click({ timeout: 8000 }).catch(() => {})
+  const asideRows = await sheet.getByTestId('upload-aside-row').count()
+  if (SHOTS) await page.screenshot({ path: join(SHOTS, 'uplink-aside.png') })
+  await sheet.getByTestId('upload-aside-back').first().click({ timeout: 5000 }).catch(() => {})
+  await page.waitForTimeout(1200)
+  check("I7b D-1073 '뺀 서류 1개 보기' → [다시 꺼내기] → 받은 서류로 돌아옴", asideRows === 1 && files[1].status === 'uploaded' && (await sheet.getByTestId('upload-inbox-row').count()) === 1, JSON.stringify([asideRows, files[1].status]))
+  const docsBefore = JSON.stringify(row.payload?.documents ?? {})
+  files[1].status = 'accepted' // 다른 기기가 방금 넣었다
+  await sheet.getByTestId('upload-inbox-accept').first().click({ timeout: 5000 }).catch(() => {})
+  await page.waitForTimeout(1500)
+  check('I7c D-1073 다른 기기에서 방금 넣은 서류 → 두 번 넣지 않고 알려 준다 · 받은 목록에서 빠짐', JSON.stringify(row.payload?.documents ?? {}) === docsBefore && /다른 화면에서/.test(await page.locator('body').innerText()) && (await sheet.getByTestId('upload-inbox-row').count()) === 0, (await page.locator('body').innerText()).slice(-400))
+  files[1].status = 'dismissed'
+}
 // 더보기 · 링크 고치기 · 새 주소 · 닫기
 await page.keyboard.press('Escape')
 await page.waitForTimeout(300)

@@ -319,5 +319,64 @@ check('주소 뒤에 한글을 붙여 써도 주소만 읽는다', withFrom(GLUE
   check('이달 결제 예정인 돈을 없다고 하지 않는다', /아직 나가지 않았어요 · 12\/25에 1,100,000원 나갈 예정/.test(ask('이번 달 월세 얼마 나가', '2026-12-05').title) && /1,100,000원 — 1건/.test(ask('이번 달 월세 얼마 나갔어', '2026-12-26').title), ask('이번 달 월세 얼마 나가', '2026-12-05').title)
 }
 
+/* ── D-1073 고객이 올린 서류 — 두 기기에서 같이 넣기 · 닫히는 날 · 안내 문구 ── */
+{
+  const { claimUploads, claimsDone, releaseUploads, settleUploadClaims } = await import('../uploadClaim')
+  const { linkUntil } = await import('../uploadLink')
+  const { setWaitingUploads } = await import('../uploadWaiting')
+  const KEY = 'axmvp.uploadClaims'
+  // 서버 흉내 — 상태가 실제로 바뀐 쪽만 changed
+  const state = new Map<string, string>()
+  const decide = (async (id: string, to: string) => {
+    const was = state.get(id) ?? 'uploaded'
+    const changed = to === 'uploaded' ? was !== 'uploaded' : was === 'uploaded'
+    if (changed) state.set(id, to)
+    return { changed, status: state.get(id) ?? was }
+  }) as never
+  const fa = file('businessRegistration', '사업자등록증', 'a.pdf', 'ca')
+  const fb = { ...file('financialStatements', '재무제표', 'b.pdf', 'cb'), storagePath: 'w/c1/uplo/b.pdf' }
+  const [one, two] = await Promise.all([claimUploads([fa, fb], 'w', 'c1', decide), claimUploads([fa, fb], 'w', 'c1', decide)])
+  check('두 기기에서 같이 눌러도 한 파일은 한 번만 맡는다', one.mine.length + two.mine.length === 2 && one.taken.length + two.taken.length === 2 && new Set([...one.mine, ...two.mine].map((x) => x.id)).size === 2, [one, two])
+  store.delete(KEY)
+  state.clear()
+  const cut = (async (id: string, to: string) => {
+    if (id === 'cb' && to === 'accepted') throw new TypeError('Failed to fetch')
+    return (decide as unknown as (i: string, t: string) => Promise<{ changed: boolean; status: string }>)(id, to)
+  }) as never
+  const err = await claimUploads([fa, fb], 'w', 'c1', cut).then(() => '', (e: Error) => e.message)
+  check('하나라도 답을 못 받으면 맡은 것을 받은 목록으로 돌려놓고 알린다 · 답 없는 것만 적어 둔다', /fetch/.test(err) && state.get('ca') === 'uploaded' && JSON.parse(store.get(KEY) ?? '[]').map((c: { id: string }) => c.id).join() === 'cb', [err, state.get('ca'), store.get(KEY)])
+  store.delete(KEY)
+  state.clear()
+  await claimUploads([fa, fb], 'w', 'c1', decide)
+  const early = await settleUploadClaims('w', async () => ({ documents: {} }) as never, { decide })
+  check('지금 넣는 중일 수 있는 것(90초 안)은 건드리지 않는다', early === 0 && state.get('ca') === 'accepted')
+  const back = await settleUploadClaims('w', async () => ({ documents: { businessRegistration: { received: true, storagePath: fa.storagePath } } }) as never, { decide, now: Date.now() + 120_000 })
+  check('맡은 뒤 앱이 꺼졌으면 — 서류함에 있는 것은 두고, 없는 것만 받은 목록으로', back === 1 && state.get('ca') === 'accepted' && state.get('cb') === 'uploaded' && !store.has(KEY), [back, [...state]])
+  await claimUploads([fb], 'w', 'c1', decide)
+  claimsDone([fb])
+  check('저장이 끝나면 적어 둔 줄이 없다', !store.has(KEY))
+  await releaseUploads([fb], decide)
+  check('저장하지 못했으면 돌려놓는다', state.get('cb') === 'uploaded')
+
+  // 12/31 새벽 1시에 만든 7일 링크 — 1/7 새벽 1시에 닫힌다
+  const at = (s: string) => new Date(s)
+  check("링크 기한 — 하루가 온전히 열려 있는 마지막 날 · 닫히는 날에는 몇 시까지", linkUntil('2027-01-06T16:00:00Z', at('2026-12-31T03:00:00Z')).replace(/\s/g, '').includes('1월6일') && /1월 7일 오전 1시/.test(linkUntil('2027-01-06T16:00:00Z', at('2027-01-06T15:30:00Z'))), [linkUntil('2027-01-06T16:00:00Z', at('2026-12-31T03:00:00Z')), linkUntil('2027-01-06T16:00:00Z', at('2027-01-06T15:30:00Z'))])
+
+  // 이미 칸에 있는 서류를 '아직 못 받았다' 고 하지 않는다
+  const moved = [{ label: '납세증명서', askedAs: '최근 3개년 재무제표' }]
+  const has = base({ documents: { ...base().documents, financialStatements: { received: true, issuedAt: '2025-12-31' } } as never })
+  check('넣은 뒤 한 줄 — 그 서류가 이미 있으면 못 받았다고 하지 않는다', /못 받은/.test(acceptNote(moved as never, base())) && !/못 받은/.test(acceptNote(moved as never, has)), [acceptNote(moved as never, base()), acceptNote(moved as never, has)])
+
+  // 올리셨는데 우리가 아직 안 넣은 서류가 있으면 다시 부탁하지 않는다
+  let c = base({ status: 'active' })
+  c = withDocRequest(c, newDocRequest(c, { id: 'rq1', title: '서류', text: '1. 최근 3개년 재무제표', today: '2026-12-26', nowIso: '2026-12-26T00:00:00.000Z' }) as never)
+  const notices = () => outboundNotices([c], '2026-12-31', '박컨설').filter((x) => /재무제표/.test(x.text))
+  const before = notices().length
+  setWaitingUploads(new Map([[c.id, 1]]))
+  const hushed = notices().length
+  setWaitingUploads(new Map())
+  check('고객이 이미 올린 서류가 넣기를 기다리면 서류를 다시 부탁하지 않는다', before === 1 && hushed === 0 && notices().length === 1, [before, hushed])
+}
+
 console.log(`partAccept: ${pass} passed · ${fail} failed`)
 if (fail) process.exit(1)

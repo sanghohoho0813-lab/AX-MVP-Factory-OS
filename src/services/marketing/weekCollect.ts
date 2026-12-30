@@ -9,8 +9,8 @@
 import { listRows, saveRow } from '../moduleData'
 import { DEFAULT_BRIEF, listIdeas, normalizeIdea, saveIdea, type ContentIdea } from './radarStore'
 import { listShortPosts, normalizeShortPost, saveShortPost, type ShortPost } from './shorts'
-import { listThreadPosts, normalizeThreadPost, saveThreadPost, type ThreadPost } from './threads'
-import { LONG_DAY, buildWeek, dateOf, dayLabel, normalizeWeekSaved, tagOf, type WeekPart, type WeekSaved } from './weekPlan'
+import { listThreadPosts, normalizeThreadPost, saveThreadPost, type ThreadPost, type ThreadTemplateKey } from './threads'
+import { LONG_DAY, buildWeek, dateOf, dayLabel, lintWeekShort, lintWeekThread, normalizeWeekSaved, tagOf, type WeekPart, type WeekSaved, type WeekView } from './weekPlan'
 
 export const WEEKS_MODULE = 'marketing'
 export const WEEKS_BUCKET = 'weeks'
@@ -130,6 +130,50 @@ export function weekRows(ws: string | null, saved: WeekSaved, parts?: readonly W
 export function weekCounts(saved: WeekSaved): { long: number; shorts: number; threads: number } {
   const r = weekRows(null, saved)
   return { long: r.idea ? 1 : 0, shorts: r.shorts.length, threads: r.threads.length }
+}
+
+const differs = (a: string, b: string) => a.trim() !== b.trim()
+
+/**
+ * D-1074 목록에서 직접 고친 글(그 자리 AI 글과 다른 글)을 1주일치에 얹는다 — 화면 · [복사] · [전체 복사] 가 모두 고친 글로.
+ * 예전에는 스레드 화면에서 고쳐 둔 글이 있어도 1주일치는 처음 AI 글을 복사해 줬다(고치기 전 글이 올라감).
+ * 주제를 바꿔 AI 로 다시 쓴 주에는 목록에 앞 주제의 글이 남아 있다 — 주제가 같은 글만 얹는다.
+ * AI 로 고쳐 쓸 대상에서는 뺀다(at -1 — 고쳐 쓰는 것은 AI 글뿐). raw: AI 글 그대로 보겠다고 누른 줄.
+ */
+export function withEditedPosts(ws: string | null, w: WeekView, saved: WeekSaved | null, threads: readonly ThreadPost[], shorts: readonly ShortPost[], raw: ReadonlySet<string> = new Set()): { week: WeekView; edited: ReadonlySet<string> } {
+  const edited = new Set<string>()
+  if (!saved || (!threads.length && !shorts.length)) return { week: w, edited }
+  const base = weekRows(ws, saved)
+  const wasT = new Map(base.threads.map((t) => [t.id, t]))
+  const wasS = new Map(base.shorts.map((s) => [s.id, s]))
+  const nowT = new Map(threads.map((t) => [t.id, t]))
+  const nowS = new Map(shorts.map((s) => [s.id, s]))
+  const nextThreads = w.threads.map((x) => {
+    const id = weekItemId(ws, w.start, `t${x.slot.day}`)
+    const was = x.slot.day > 0 && x.ai ? wasT.get(id) : undefined
+    const now = was && nowT.get(id)
+    if (!was || !now || !now.body.trim() || differs(now.topic, was.topic)) return x
+    const body = differs(now.body, was.body)
+    const reply = differs(now.selfComment, was.selfComment)
+    if (!body && !reply) return x
+    // 비어 있던 '본인 댓글' 에 연락 받는 길이 채워진 것뿐이면 고친 글이라고 하지 않는다(글만 얹는다)
+    if (!body && !was.selfComment.trim()) return { ...x, draft: { ...x.draft, selfComment: now.selfComment } }
+    edited.add(id)
+    if (raw.has(id)) return x
+    const draft = { ...x.draft, body: now.body, selfComment: now.selfComment, template: now.template || x.draft.template }
+    return { ...x, draft, lint: lintWeekThread(draft, (now.template || x.slot.template) as ThreadTemplateKey), at: -1 }
+  })
+  const nextShorts = w.shorts.map((x) => {
+    const id = weekItemId(ws, w.start, `s${x.slot.n}`)
+    const was = x.slot.n > 0 && x.ai ? wasS.get(id) : undefined
+    const now = was && nowS.get(id)
+    if (!was || !now || !now.script.trim() || differs(now.topic, was.topic) || !(differs(now.script, was.script) || differs(now.caption, was.caption) || differs(now.hashtags, was.hashtags))) return x
+    edited.add(id)
+    if (raw.has(id)) return x
+    const draft = { ...x.draft, script: now.script, caption: now.caption, hashtags: now.hashtags }
+    return { ...x, draft, lint: lintWeekShort(draft, x.slot.platform), at: -1 }
+  })
+  return { week: { ...w, threads: nextThreads, shorts: nextShorts }, edited }
 }
 
 /* ------------------------------------------------------------------ */

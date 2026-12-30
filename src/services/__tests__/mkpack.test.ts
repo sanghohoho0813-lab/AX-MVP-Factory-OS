@@ -12,8 +12,8 @@ import { radarPlan } from '../marketing/ytRadar'
 import { sampleFeed } from '../marketing/ytSample'
 import { noticeKeywords, noticePackSource, noticeTopicOf, rememberWeek, weekChange, weekOf, weekWindow, withNoticeFacts, withNoticeKeywords } from '../marketing/noticeKeywords'
 import { parseBizinfoJson, postedOf } from '../grants/grantText'
-import { LONG_DAY, SHORT_SLOTS, THREAD_SLOTS, buildWeek, normalizeWeekSaved, partResult, parseWeekStore, placeThreads, putWeekStore, weekCalendar, weekLintSummary, weekRequests, weekSetup, weekStart, weekText, type WeekSaved } from '../marketing/weekPlan'
-import { collectWeek, decideRow, weekBadge, weekItemId, weekRows } from '../marketing/weekCollect'
+import { LONG_DAY, SHORT_SLOTS, THREAD_SLOTS, buildWeek, normalizeWeekSaved, partResult, parseWeekStore, placeThreads, putWeekStore, weekCalendar, weekFixRequests, weekLintSummary, weekRequests, weekSetup, weekStart, weekText, type WeekSaved } from '../marketing/weekPlan'
+import { collectWeek, decideRow, weekBadge, weekItemId, weekRows, withEditedPosts } from '../marketing/weekCollect'
 import { brandPicks, briefCores, coreChoices, coreOf } from '../marketing/brandAngle'
 import { kitContext, parseKitAnswer, parseKitStore, putKitStore } from '../marketing/kitAi'
 import { SCRIPT_MINUTES, charsFor, clampMinutes, originMemo, originOf, parseScript, parseScriptStore, putScriptStore, scriptContext, scriptKey } from '../marketing/kitScript'
@@ -381,6 +381,26 @@ const allText = (p: ContentPack) => viewer(p).flatMap((x) => x.blocks.map((b) =>
   const rows = weekRows('ws-A', full, undefined, '2026-11-01T00:00:00Z')
   check('L1 모을 줄 — 롱폼 1(대본 준비 · 수요일 올리기 · 짝 이름) · 쇼츠 3(예비 빼고 · 요일 붙임) · 스레드 7(예비 빼고 · 요일 · 목적) · 모두 AI 표시', !!rows.idea && rows.idea.status === 'script' && rows.idea.publishDate === '2026-11-04' && rows.idea.script.includes('확정 제목 X') && rows.idea.angle.includes(tp.pairs[0].label) && rows.shorts.length === 3 && rows.shorts.map((s) => s.topic.split(' · ')[0]).join() === '11/3(화),11/5(목),11/7(토)' && rows.shorts.every((s) => s.source === 'ai' && s.status === 'draft') && rows.threads.length === 7 && rows.threads.map((t) => t.topic.slice(0, 7)).join() === '11/2(월),11/3(화),11/4(수),11/5(목),11/6(금),11/7(토),11/8(일)' && rows.threads.every((t) => t.source === 'ai' && t.status === 'draft' && !t.body.includes('예비')), [rows.idea?.topic, rows.shorts.map((s) => s.topic), rows.threads.map((t) => t.topic)])
   const rowsB = weekRows('ws-B', full)
+  {
+    // D-1074 목록에서 직접 고친 글 — 1주일치 화면 · 전체 복사도 고친 글로
+    const view = buildWeek(tp, DEFAULT_BRIEF, '2026-11-02', full)
+    const same = withEditedPosts('ws-A', view, full, rows.threads, rows.shorts)
+    check('D1074-3 고치지 않았으면 그대로(표시 0)', same.edited.size === 0 && weekText(same.week) === weekText(view), [...same.edited])
+    const threads = rows.threads.map((t) => (t.id === weekItemId('ws-A', full.start, 't1') ? { ...t, body: '내가 고친 월요일 글' } : t))
+    const shorts = rows.shorts.map((s) => (s.id === weekItemId('ws-A', full.start, 's1') ? { ...s, script: '내가 고친 대본', caption: '내가 고친 설명' } : s))
+    const mine = withEditedPosts('ws-A', view, full, threads, shorts)
+    const txt2 = weekText(mine.week)
+    check('D1074-4 고친 글이 전체 복사 · 화면에 — 고치기 전 글은 안 나온다', [...mine.edited].sort().join() === [weekItemId('ws-A', full.start, 's1'), weekItemId('ws-A', full.start, 't1')].join() && txt2.includes('내가 고친 월요일 글') && txt2.includes('내가 고친 대본') && txt2.includes('내가 고친 설명') && !txt2.includes('월 글') && !txt2.includes('대본 1'), txt2.slice(0, 400))
+    check('D1074-5 고친 글은 AI 로 고쳐 쓸 대상이 아니다(고친 글을 덮지 않게)', !weekFixRequests(mine.week, DEFAULT_BRIEF, '2026-11-02').some((r) => r.key === 'th0:0' || r.key === 'shortA:0'))
+    const raw = withEditedPosts('ws-A', view, full, threads, shorts, new Set([weekItemId('ws-A', full.start, 't1')]))
+    check("D1074-6 'AI 글 보기' 를 누른 줄만 AI 글로(고친 표시는 남는다)", weekText(raw.week).includes('월 글') && weekText(raw.week).includes('내가 고친 대본') && raw.edited.size === 2)
+    const reply = withEditedPosts('ws-A', view, full, rows.threads.map((t) => ({ ...t, body: `${t.body}\n`, selfComment: '상담은 프로필 링크로' })), [])
+    check('D1074-8 비어 있던 본인 댓글에 연락 받는 길이 채워진 것뿐이면 고친 글이라고 하지 않는다(댓글은 그대로 얹힌다)', reply.edited.size === 0 && reply.week.threads[0].draft.selfComment === '상담은 프로필 링크로', [...reply.edited])
+    // 주제를 바꿔 다시 쓴 주 — 목록에 남은 앞 주제의 글은 끼어들지 않는다
+    const older = rows.threads.map((t) => ({ ...t, topic: '앞 주제', body: '앞 주제로 쓴 글' }))
+    check('D1074-9 앞 주제로 쓴 글은 1주일치에 끼어들지 않는다', withEditedPosts('ws-A', view, full, older, []).edited.size === 0)
+    check('D1074-7 다른 작업공간 글은 섞이지 않는다 · 비운 글은 AI 글로', withEditedPosts('ws-B', view, full, threads, shorts).edited.size === 0 && withEditedPosts('ws-A', view, full, threads.map((t) => ({ ...t, body: ' ' })), []).edited.size === 0)
+  }
   check('L2 줄 id — 같은 주 같은 자리는 늘 같은 id · 작업공간이 다르면 다른 id(클라우드 표 id 는 하나뿐)', rows.threads[0].id === weekRows('ws-A', full).threads[0].id && rows.threads[0].id !== rowsB.threads[0].id && rows.idea?.id === weekItemId('ws-A', '2026-11-02', 'l') && new Set([rows.idea!.id, ...rows.shorts.map((s) => s.id), ...rows.threads.map((t) => t.id)]).size === 11, [rows.threads[0].id, rowsB.threads[0].id])
   const onlyLong = weekRows('ws-A', { ...full, long: undefined })
   const partOnly = weekRows('ws-A', full, ['th1'])
@@ -736,11 +756,14 @@ const allText = (p: ContentPack) => viewer(p).flatMap((x) => x.blocks.map((b) =>
     { topic: '정책자금', savedAt: '2026-12-01', status: 'idea', script: '' },
     { topic: '세무 조사', savedAt: '2026-12-03', status: 'idea', script: '' },
     { topic: '환율', savedAt: '2026-12-04', status: 'published', script: '' },
-    { topic: '가업승계', savedAt: '2026-12-05', status: 'script', script: '대본' },
+    { topic: '가업승계', savedAt: '2026-12-05', status: 'script', script: '대본', key: 'week:2026-11-30' },
   ]
-  check('D1024-P1 담아 두고 아직 안 쓴 주제 — 가장 최근 것 · 이미 글로 쓴 것 · 대본이 있는 것 · 올린 것은 빼고', unwrittenTopic(ideas, []) === '세무 조사' && unwrittenTopic(ideas, [{ topic: '세무조사' }]) === '정책자금' && unwrittenTopic([], []) === '')
+  check('D1024-P1 담아 두고 아직 안 쓴 주제 — 가장 최근 것 · 이미 글로 쓴 것 · 1주일치에서 모은 것 · 올린 것은 빼고', unwrittenTopic(ideas, []) === '세무 조사' && unwrittenTopic(ideas, [{ topic: '세무조사' }]) === '정책자금' && unwrittenTopic([], []) === '')
   const step = mkPathSteps({ channel: true, ideas: 1, written: 0, posted: 0, ending: false, nextTopic: '세무조사' }).find((s) => s.key === 'write')
   check('D1024-P2 담은 주제를 들고 쓰러 간다(3번 걸음 · 오늘의 한 가지) · 조사 맞춤 · 없으면 예전 주소', step?.href === '/marketing/threads?topic=' + encodeURIComponent('세무조사') && !!step?.why.includes('‘세무조사’로 바로') && dailyMission(2, '정책자금').why.includes('‘정책자금’으로 바로') && dailyMission(3, '정책자금').href.startsWith('/marketing/shorts?topic=') && dailyMission(2).href === '/marketing/threads' && dailyMission(1, '정책자금').href === dailyMission(1).href && writeHref('threads') === '/marketing/threads', { step, d: dailyMission(2, '정책자금') })
+  // D-1074 [콘텐츠에 담기] 는 늘 긴 영상 대본을 같이 담는다 — 대본이 있다고 다음 걸음에서 빼면 방금 고른 주제가 사라진다
+  check('D1074-1 방금 담은 주제(긴 영상 대본이 같이 담김)도 짧은 글 쓰러 갈 때 들고 간다', unwrittenTopic([...ideas, { topic: '벤처인증', savedAt: '2026-12-06', status: 'script', key: 'r:venture' }], []) === '벤처인증')
+  check('D1074-2 이번 주 1주일치를 이미 만들었으면 월요일에 주제를 또 고르게 하지 않는다 · 안 만들었으면 예전 그대로', /만들어 둔 글 올리기/.test(dailyMission(1, '', '2026-12-28').title) && dailyMission(1, '', '2026-12-28').href === '/marketing?week=1&start=2026-12-28&wt=threads' && dailyMission(1).key === 'topic' && dailyMission(0, '', '2026-12-28').key === 'review')
 }
 
 console.log(`\nmkpack: ${passed} passed, ${failed} failed`)

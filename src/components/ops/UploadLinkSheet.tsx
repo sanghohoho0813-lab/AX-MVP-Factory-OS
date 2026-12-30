@@ -18,9 +18,10 @@ import { copyText } from '../../lib/copyText'
 import { allDocumentMetas } from '../../services/clientOpsDocuments'
 import { collectMissingDocuments } from '../../services/clientOpsMessages'
 import { docInHand, dueMd, linkDocGot, pendingDocKeys, requestLinesOf, requestProgress, sameOpenRequest } from '../../services/docRequests'
-import { documentFileUrl, normalizeClientOps } from '../../services/clientOpsService'
+import { documentFileUrl, normalizeClientOps, readClientNow } from '../../services/clientOpsService'
 import { withUploadSummary } from '../../services/docUploadLog'
 import type { PlacedUpload } from '../../services/uploadLinkAccept'
+import { claimUploads, claimsDone, releaseUploads, settleUploadClaims } from '../../services/uploadClaim'
 import { generateId } from '../../storage/localStore'
 import { nowIso } from '../../lib/appClock'
 import {
@@ -28,7 +29,8 @@ import {
   UPLOAD_DAYS,
   UPLOAD_DOCS_MAX,
   decideUploadedFile,
-  koDate,
+  linkUntil,
+  loadSetAside,
   loadUploadLink,
   offUploadLink,
   rotateUploadLink,
@@ -37,6 +39,8 @@ import {
   uploadErrorText,
   uploadRequestText,
   uploadUrl,
+  uploadsChanged,
+  type SetAsideFile,
   type UploadDoc,
   type UploadLinkInfo,
   type UploadLoad,
@@ -51,6 +55,8 @@ export function useUploadLink(workspaceId: string | null | undefined, clientId: 
   const [load, setLoad] = useState<UploadLoad | null>(null)
   const refresh = useCallback(() => {
     if (!enabled || !clientId) return
+    // 넣다가 앱이 꺼진 서류가 있으면 받은 목록으로 돌려놓는다(D-1073)
+    void settleUploadClaims(workspaceId, readClientNow)
     void loadUploadLink(workspaceId, clientId).then(setLoad)
   }, [workspaceId, clientId, enabled])
   useEffect(() => {
@@ -71,11 +77,11 @@ export function useUploadLink(workspaceId: string | null | undefined, clientId: 
 }
 
 /** 서류함 한 줄 — 고객이 올린 서류가 있으면 그것 먼저 */
-export function UploadLinkBar({ state, today, onOpen }: { state: Writer; today: string; onOpen: (view: 'inbox' | 'ready') => void }) {
+export function UploadLinkBar({ state, onOpen }: { state: Writer; onOpen: (view: 'inbox' | 'ready') => void }) {
   const waiting = state.files.length
   const link = state.link
   if (waiting === 0 && !link) return null
-  const expired = Boolean(link && (link.expired || link.expiresAt.slice(0, 10) < today))
+  const expired = Boolean(link && (link.expired || Date.parse(link.expiresAt) <= Date.parse(nowIso())))
   return (
     <button
       type="button"
@@ -93,7 +99,7 @@ export function UploadLinkBar({ state, today, onOpen }: { state: Writer; today: 
         ) : expired ? (
           '올리기 링크 기한이 지났어요'
         ) : (
-          `올리기 링크 · ${koDate(link?.expiresAt ?? '')}까지 · 받은 ${link?.uploaded ?? 0}개`
+          `올리기 링크 · ${linkUntil(link?.expiresAt ?? '')}까지 · 받은 ${link?.uploaded ?? 0}개`
         )}
       </span>
     </button>
@@ -140,6 +146,13 @@ export function UploadLinkSheet({
 }) {
   const { showToast } = useToast()
   const [view, setView] = useState<'make' | 'ready' | 'inbox'>(initialView ?? (state.files.length ? 'inbox' : state.link ? 'ready' : 'make'))
+  /** 뺀 서류를 다시 꺼냈다 — 받은 목록이 새로 읽히면 그 목록을 연다 */
+  const [backToInbox, setBackToInbox] = useState(false)
+  useEffect(() => {
+    if (!backToInbox || state.files.length === 0) return
+    setBackToInbox(false)
+    setView('inbox')
+  }, [backToInbox, state.files.length])
   /** D-1038 넣은 서류 가운데 살펴볼 것(칸과 다른 서류 · 다른 회사 서류) — 알림이 사라져도 판에 남는다 */
   const [note, setNote] = useState('')
   const title = view === 'inbox' ? '고객이 올린 서류' : view === 'make' ? '받을 서류 고르기' : '서류 올리기 링크'
@@ -177,8 +190,62 @@ export function UploadLinkSheet({
             onNote={setNote}
           />
         )}
+        <SetAsideList workspaceId={workspaceId} clientId={record.id} showToast={showToast} onBack={() => setBackToInbox(true)} />
       </div>
     </BottomSheet>
+  )
+}
+
+/** D-1073 [빼기] 로 뺀 서류 — 알림의 [되돌리기] 를 놓쳐도 다시 꺼낼 수 있게(파일은 지우지 않았다) */
+function SetAsideList({ workspaceId, clientId, showToast, onBack }: { workspaceId: string; clientId: string; showToast: ReturnType<typeof useToast>['showToast']; onBack: () => void }) {
+  const [list, setList] = useState<SetAsideFile[]>([])
+  const [open, setOpen] = useState(false)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    let alive = true
+    const read = () => void loadSetAside(workspaceId, clientId).then((l) => alive && setList(l))
+    read()
+    window.addEventListener(UPLOAD_CHANGED, read)
+    return () => {
+      alive = false
+      window.removeEventListener(UPLOAD_CHANGED, read)
+    }
+  }, [workspaceId, clientId])
+  const back = async (f: SetAsideFile) => {
+    if (busy) return
+    setBusy(true)
+    try {
+      await decideUploadedFile(f.id, 'uploaded')
+      setList((l) => l.filter((x) => x.id !== f.id))
+      showToast(`'${f.fileName}' 을 받은 목록으로 돌려놨어요 — 칸에 넣어 주세요`)
+      onBack()
+    } catch (cause) {
+      showToast(uploadErrorText(cause))
+    } finally {
+      setBusy(false)
+    }
+  }
+  if (list.length === 0) return null
+  return (
+    <div className="flex flex-col border-t border-slate-200 pt-1" data-testid="upload-aside">
+      <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="tap t-sub min-h-10 self-start font-semibold text-slate-600 hover:underline" data-testid="upload-aside-open">
+        뺀 서류 {list.length}개 {open ? '접기' : '보기'}
+      </button>
+      {open && (
+        <ul className="flex flex-col">
+          {list.map((f) => (
+            <li key={f.id} className="flex items-center gap-2 border-t border-slate-100 py-1.5 first:border-t-0" data-testid="upload-aside-row">
+              <span className="t-sub min-w-0 flex-1 truncate text-slate-800" title={f.fileName}>
+                {f.fileName}
+              </span>
+              <Button size="sm" variant="ghost" disabled={busy} onClick={() => void back(f)} data-testid="upload-aside-back">
+                다시 꺼내기
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   )
 }
 
@@ -321,8 +388,11 @@ function ReadyView({
   const [copied, setCopied] = useState(false)
   const [sent, setSent] = useState<{ busy: boolean; done: string }>({ busy: false, done: '' })
   /** 아직 안 받은 것만 부탁한다(D-1038) — 받은 서류를 또 달라고 하지 않게 */
-  const need = useMemo(() => link.docs.filter((d) => !linkDocGot(record, link, d.key, today)), [record, link, today])
-  const allGot = link.docs.length > 0 && need.length === 0
+  const left = useMemo(() => link.docs.filter((d) => !linkDocGot(record, link, d.key, today)), [record, link, today])
+  /** D-1073 고객이 이미 올렸고 우리가 아직 안 넣은 것 — 또 부탁하지 않는다(다른 서류를 잘못 올렸으면 넣을 때 알린다) */
+  const came = useMemo(() => new Set(state.files.map((f) => f.docKey).filter(Boolean)), [state.files])
+  const need = useMemo(() => left.filter((d) => !came.has(d.key)), [left, came])
+  const allGot = link.docs.length > 0 && left.length === 0
   const message = uploadRequestText({ who: record, link: { ...link, docs: need } })
   /** 받을 서류를 골라 둔 링크만 '요청한 서류' 로 잇는다(그 밖의 서류만 받는 링크는 셀 줄이 없다) */
   const canMark = Boolean(onSent && need.length && !link.expired)
@@ -464,8 +534,8 @@ function ReadyView({
         )
       )}
       <p className="t-sub text-slate-600" data-testid="upload-link-meta">
-        {link.expired ? '기한이 지나 고객에게는 안 열려요' : `${koDate(link.expiresAt)}까지 · 받은 ${link.uploaded}개`}
-        {link.docs.length > 0 && (allGot ? ' · 부탁한 서류는 다 받았어요' : ` · 부탁할 서류 ${need.length}가지`)}
+        {link.expired ? '기한이 지나 고객에게는 안 열려요' : `${linkUntil(link.expiresAt)}까지 · 받은 ${link.uploaded}개`}
+        {link.docs.length > 0 && (allGot ? ' · 부탁한 서류는 다 받았어요' : need.length === 0 ? ' · 부탁한 서류는 다 올리셨어요 — 칸에 넣어 주세요' : ` · 부탁할 서류 ${need.length}가지`)}
       </p>
       {state.files.length > 0 && (
         <Button variant="secondary" onClick={onInbox} data-testid="upload-link-to-inbox">
@@ -545,12 +615,15 @@ function InboxView({
       const waiting = link.status === 'ready' && link.state.role === 'writer' ? link.state.files : []
       const open = link.status === 'ready' && link.state.role === 'writer' ? list.filter((f) => waiting.some((x) => x.id === f.id)) : list
       if (open.length === 0) {
+        uploadsChanged()
         showToast('다른 화면에서 이미 처리한 서류예요')
         return
       }
       // 저장은 됐는데 받은 목록에서 빼지 못했던 것 — 칸에 또 넣지 않고 목록만 맞춘다
       const had = open.filter((f) => holds(current() ?? start, f))
       let todo = open.filter((f) => !had.includes(f))
+      /** 넣는 사이 다른 화면이 먼저 맡은 것 — 여기서는 넣지 않는다 */
+      let taken: UploadedFile[] = []
       let undo: (() => Promise<UploadedFile[] | null>) | null = null
       let warn = ''
       if (todo.length > 0) {
@@ -565,25 +638,53 @@ function InboxView({
           }
           return rec
         }
-        // 읽는 사이 이 업체에 적은 것(메모 · 돈 · 다른 서류) 위에 얹는다 — 그 사이 같은 칸이 찼으면 '(2)' 칸에 다시 넣는다
-        let before = current() ?? start
-        let next = await put(start, todo)
-        before = current() ?? start
-        next = ontoNow(start, next, before)
-        for (let turn = 0; turn < 3; turn += 1) {
-          const lost = todo.filter((f) => !holds(next, f))
-          if (lost.length === 0) break
-          const over = await put(next, lost)
-          const now = current() ?? before
-          next = now === before ? over : ontoNow(before, over, now)
-          before = now
+        /** 읽는 사이 이 업체에 적은 것(메모 · 돈 · 다른 서류) 위에 얹는다 — 그 사이 같은 칸이 찼으면 '(2)' 칸에 다시 넣는다 */
+        const placeAll = async (from: ClientOpsRecord, files: UploadedFile[]) => {
+          let next = await put(from, files)
+          let base = current() ?? from
+          next = ontoNow(from, next, base)
+          for (let turn = 0; turn < 3; turn += 1) {
+            const lost = files.filter((f) => !holds(next, f))
+            if (lost.length === 0) break
+            const over = await put(next, lost)
+            const now = current() ?? base
+            next = now === base ? over : ontoNow(base, over, now)
+            base = now
+          }
+          return { base, next, placed: files.filter((f) => holds(next, f)) }
         }
-        todo = todo.filter((f) => holds(next, f))
-        if (todo.length === 0) throw new Error('save')
-        // D-1038 서류 올리기와 같은 기록 한 줄 — '이번 달 받은 서류' · '확인할 것' · 회신 부탁이 이 기록을 읽는다(예전에는 링크로 받은 서류가 빠졌다)
-        next = withUploadSummary(next, accepting.joinUploads(todo.map((f) => outs.get(f.id)?.summary).filter((x) => x !== undefined)), `up_${generateId()}`)
-        warn = accepting.acceptNote(todo.map((f) => outs.get(f.id)).filter((x) => x !== undefined))
-        if (!(await onCommit(next))) throw new Error('save')
+        let out = await placeAll(start, todo)
+        if (out.placed.length === 0) throw new Error('save')
+        // D-1073 저장하기 직전에 '내가 맡는다' — 두 기기에서 같이 눌러도 먼저 맡은 쪽만 넣는다(예전에는 같은 서류가 두 칸에 들어갔다)
+        const got = await claimUploads(out.placed, record.workspaceId ?? '', record.id)
+        taken = got.taken
+        let saved = false
+        try {
+          if (got.mine.length > 0 && got.taken.length > 0) {
+            outs.clear()
+            out = await placeAll(current() ?? start, got.mine)
+          }
+          todo = got.mine.filter((f) => out.placed.includes(f))
+          if (todo.length > 0) {
+            // D-1038 서류 올리기와 같은 기록 한 줄 — '이번 달 받은 서류' · '확인할 것' · 회신 부탁이 이 기록을 읽는다(예전에는 링크로 받은 서류가 빠졌다)
+            out.next = withUploadSummary(out.next, accepting.joinUploads(todo.map((f) => outs.get(f.id)?.summary).filter((x) => x !== undefined)), `up_${generateId()}`)
+            warn = accepting.acceptNote(todo.map((f) => outs.get(f.id)).filter((x) => x !== undefined), out.next)
+            saved = await onCommit(out.next)
+            if (!saved) throw new Error('save')
+          }
+        } finally {
+          // 저장하지 못한 것은 받은 목록으로 돌려놓는다(앱이 꺼지면 다음에 열 때 settleUploadClaims 가)
+          if (saved) claimsDone(todo)
+          const undone = got.mine.filter((f) => !saved || !todo.includes(f))
+          if (undone.length > 0) await releaseUploads(undone)
+        }
+        if (todo.length === 0 && had.length === 0) {
+          uploadsChanged()
+          showToast('다른 화면에서 방금 넣은 서류예요 — 서류함을 확인해 주세요')
+          return
+        }
+        const before = out.base
+        const next = out.next
         const after = normalizeClientOps(next)
         // 넣은 뒤 그 칸을 또 고쳤으면(발급일을 적음) 그 서류는 그대로 둔다 → 정말 빠진 서류만 돌려준다
         const placed = todo
@@ -592,7 +693,7 @@ function InboxView({
           return (await onCommit(back)) ? placed.filter((f) => !holds(back, f)) : null
         }
       }
-      const marks = await Promise.allSettled([...had, ...todo].map((f) => decideUploadedFile(f.id, 'accepted')))
+      const marks = await Promise.allSettled(had.map((f) => decideUploadedFile(f.id, 'accepted')))
       const stuck = marks.filter((m) => m.status === 'rejected').length
       if (todo.length === 0) {
         showToast(stuck ? '서류함에는 이미 있어요 — 받은 목록에서 빼지 못했어요. 다시 눌러 주세요' : '이미 넣은 서류예요')
@@ -601,7 +702,7 @@ function InboxView({
       const head = todo.length === 1 ? `'${outs.get(todo[0].id)?.label ?? ''}' 칸에 넣었어요` : `서류 ${todo.length}개를 칸에 넣었어요`
       const back = undo
       const entered = todo.reduce((n, f) => n + (outs.get(f.id)?.entered ?? 0), 0)
-      onNote(warn)
+      onNote([warn, taken.length ? `${taken.length}개는 다른 화면에서 먼저 처리해 여기서는 넣지 않았어요` : ''].filter(Boolean).join(' · '))
       showToast(`${warn ? '살펴볼 것이 있어요 — ' : ''}${head}${entered ? ` · 회사 정보 ${entered}개 채움` : ''}${stuck ? ' — 받은 목록에서는 아직 못 뺐어요. 다시 누르면 목록만 정리돼요' : ''}`, {
         label: '되돌리기',
         onClick: () => {
@@ -633,7 +734,10 @@ function InboxView({
   const dismiss = async (f: UploadedFile) => {
     try {
       const d = await decideUploadedFile(f.id, 'dismissed')
-      if (!d.changed) return
+      if (!d.changed) {
+        showToast('다른 화면에서 이미 처리한 서류예요')
+        return
+      }
       showToast(`'${f.fileName}' 은 넣지 않았어요`, {
         label: '되돌리기',
         onClick: () => void decideUploadedFile(f.id, 'uploaded').then(() => showToast('되돌렸어요')).catch(() => showToast('되돌리지 못했어요')),

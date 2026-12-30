@@ -194,7 +194,8 @@ export function MakeView({ ideas, readOnly, failed, today = todayLocalDate(), mi
         </div>
 
         {/* D-232 우리 채널 성과 — 올린 영상이 평소보다 어땠나 · 어떤 축 · 제목 틀이 잘 됐나 */}
-        {feedReady && ideas.length > 0 && (
+        {/* D-1074 구독 고객은 미리 정해 둔 내 채널이 없다 — 모일 수 없는 칸을 보여 주지 않는다(숫자는 짧은 글 · 릴스 기록표에) */}
+        {feedReady && ideas.length > 0 && (mine.length > 0 || !isMarketingCustomer()) && (
           <section className="flex min-w-0 flex-col gap-2 border-t border-slate-100 pt-3" data-testid="make-learn" data-linked={learning.linked} data-measured={learning.measured}>
             <p className="t-sub flex flex-wrap items-center gap-x-2 font-bold text-slate-900">
               <TrendingUp aria-hidden="true" className="size-4 text-emerald-600" /> 우리 채널 성과

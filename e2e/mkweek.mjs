@@ -445,6 +445,38 @@ await page.waitForTimeout(400)
 check('Y3 [보기] → 1주일치 화면(AI 글 그대로) · 아래 알림은 사라짐', (await page.getByTestId('mk-week-ai').getAttribute('data-state')) === 'done' && (await countIn(page, 'threads', AI9)) === 9 && (await page.getByTestId('week-dock').count()) === 0)
 delayMs = 0
 
+/* D-1074 목록에서 직접 고친 글은 1주일치에서도 · [전체 복사] 도 고친 글로 */
+{
+  await page.goto(BASE + '/marketing?week=1&wt=threads', { waitUntil: 'networkidle' })
+  await page.locator('[data-testid="mk-week-post"]').nth(1).waitFor({ timeout: 8000 }).catch(() => {})
+  const editHref = (await page.getByTestId('mk-week-post-open').nth(1).getAttribute('href')) ?? ''
+  await page.goto(BASE + editHref, { waitUntil: 'networkidle' })
+  await page.waitForTimeout(700)
+  await page.getByTestId('thr-body').fill('내가 직접 고친 첫 줄이에요\n\n대표님들이 자주 묻는 것 하나.')
+  await page.getByTestId('thr-save').click()
+  await page.waitForTimeout(900)
+  await page.goto(BASE + '/marketing?week=1&wt=threads', { waitUntil: 'networkidle' })
+  const mark = page.getByTestId('mk-week-post-edited')
+  await mark.first().waitFor({ timeout: 8000 }).catch(() => {})
+  const body = () => page.getByTestId('mk-week').innerText()
+  const shown = await body()
+  const card = page.getByTestId('mk-week-thread').filter({ hasText: '내가 직접 고친 첫 줄이에요' }).first()
+  const n = (await card.getAttribute('data-day').catch(() => '')) ?? ''
+  const tue = page.locator(`[data-testid="mk-week-thread"][data-day="${n}"]`).first()
+  check("Y4 D-1074 고친 글이 1주일치 카드에 — '직접 고친 글' 표시 하나", n === '2' && /직접 고친 글/.test(await tue.innerText().catch(() => '')) && (await mark.count()) === 1, JSON.stringify([n, await mark.count(), shown.slice(0, 300)]))
+  await tue.scrollIntoViewIfNeeded().catch(() => {})
+  await shot(page, 'Y-edited')
+  await tue.getByTestId('mk-week-post-swap').click()
+  await page.waitForTimeout(300)
+  const swapped = await tue.innerText()
+  check("Y5 [AI 글 보기] → 그 카드만 AI 글로", !swapped.includes('내가 직접 고친 첫 줄이에요') && /고친 글 보기/.test(swapped) && swapped.includes('AI 스레드 첫 줄 T'), swapped.slice(0, 300))
+  await tue.getByTestId('mk-week-post-swap').click()
+  await page.waitForTimeout(300)
+  check('Y6 다시 누르면 고친 글 · 오류 0', (await tue.innerText()).includes('내가 직접 고친 첫 줄이에요') && errors.length === 0, errors)
+  await page.goto(BASE + '/marketing?week=1', { waitUntil: 'networkidle' })
+  await page.getByTestId('mk-week').waitFor({ timeout: 8000 })
+}
+
 /* ---------------- E 한 갈래 실패 ---------------- */
 failing = 'shorts.write'
 await page.evaluate(() => {

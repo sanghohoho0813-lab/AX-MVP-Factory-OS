@@ -16,7 +16,7 @@ import { buildDecisions, undoDecision, withDecisionAnswer, isImportantFactKey } 
 import { doneClaimText, doneClaimsOf, feeStateOf, newDoneClaims } from '../feeStatus'
 import { withPitchStart } from '../pitchFollow'
 import { docUploadLogOf, batchOfLog, analyzeUploadedDocs } from '../docAutoAnalyze'
-import { companyNoAnchor, foreignDocOf } from '../foreignDoc'
+import { companyNoAnchor, foreignDocOf, otherNameOf } from '../foreignDoc'
 import { newestOf, otherCellSuggestion, withDedupedShelf } from '../docShelf'
 import { NOTE_RECHECK, sameAddress, customFactValue, researchLabOf, withProfileFieldTyped, withRecheckFacts } from '../customerFacts'
 import { fitContext, scenarioFit, withScenarioAnswer } from '../scenarioFit'
@@ -3006,7 +3006,9 @@ await (async () => {
   const b = await up(FS('2,480,000,000'))
   check('D-418 매출을 한 글자 잘못 읽어 셈이 안 맞으면 매출 · 매출 추이는 예전처럼 "한 번 확인"(자산 · 순이익은 바로)', b.summary.flagged.some((f) => f.key === 'revenue') && readFact(b.record, 'revenue')?.value === '' && readFact(b.record, 'netIncome')?.value === '220000000', JSON.stringify([b.summary.flagged.map((f) => f.key), readFact(b.record, 'netIncome')?.value]))
   const INC = ['소득금액 증명', '(단위 : 원)', '귀속연도 사업자등록번호 상호 소득구분 수입금액 필요경비 소득금액', '2025 214-05-01239 미래상사 사업소득 240,000,000 180,000,000 60,000,000', '2024 214-05-01239 미래상사 사업소득 200,000,000 160,000,000 40,000,000'].join('\n')
-  const c = await up(INC, 'customdoc_inc')
+  // D-1073 회사 이름이 다른 서류는 바로 넣지 않으므로, 이 견본은 서류와 같은 이름의 업체에
+  const own = normalizeClientOps({ id: 'ocr418c', companyName: '미래상사', createdAt: NOW, updatedAt: NOW })
+  const c = await analyzeUploadedDocs(own, [{ key: 'customdoc_inc', fileName: 'scan.jpg', text: INC, method: 'ocr' as const, docSure: true }], { now: NOW, today: '2026-10-31', makeId: () => `o8${++n}` })
   check('D-418 검산이 맞는 스캔 소득금액증명 → 매출 · 순이익 · 매출 추이 바로', readFact(c.record, 'revenue')?.value === '240000000' && customFactValue(c.record, '매출 추이') !== '' && c.summary.flagged.length === 0, JSON.stringify(c.summary.flagged.map((f) => f.key)))
 })()
 
@@ -3568,6 +3570,31 @@ await (async () => {
   check('D-477 종목이 다르면(화장품) 예전처럼 확인', diff.record.businessItem === '' && diff.summary.flagged.some((f) => f.key === 'businessItem'))
   const alone = await analyzeUploadedDocs(empty, [ocr('vatCertificate', 'scan_08.jpg', VAT('의약품'))], ctx)
   check('D-477 과세표준증명만 올리면 종목 칸은 비워 둔다(맞춰 보기만)', alone.record.businessItem === '', alone.record.businessItem)
+})()
+
+// D-1073 번호를 모르는 새 업체에 다른 회사 서류 · 재무제표의 결산일
+await (async () => {
+  const today = '2026-12-31'
+  let n = 0
+  const ctx = { now: '2026-12-31T00:00:00.000Z', today, makeId: () => `d1073-${++n}` }
+  const BIZ = '사업자등록증(법인사업자)\n등록번호 : 124-81-00998\n법인명(단체명) : 주식회사 미래바이오랩\n대표자 : 이대표\n개업연월일 : 2019 년 03 월 02 일\n법인등록번호 : 110111-1234567\n사업장소재지 : 경기도 수원시 영통구 광교로 107\n사업의 종류 업태 제조업 종목 의약품\n발급사유 : 신규'
+  const doc = (key: string, text: string) => ({ key, fileName: 'scan.pdf', text, method: 'text' as const, docSure: true })
+  const other = normalizeClientOps({ id: 'st1', companyName: '한솔정밀', createdAt: NOW, updatedAt: NOW })
+  const a = await analyzeUploadedDocs(other, [doc('businessRegistration', BIZ)], ctx)
+  check('D-1073 번호를 모르는 업체에 회사 이름이 다른 사업자등록증 → 번호 · 대표자 · 주소를 바로 넣지 않고 묻는다', a.record.businessNumber === '' && a.record.companyName === '한솔정밀' && a.summary.flagged.length > 0, JSON.stringify([a.record.businessNumber, a.summary.flagged.map((f) => f.key)]))
+  const name = pendingFacts(a.record).find((x) => x.key === 'companyName')
+  const took = name ? withFactDecisions(a.record, [{ id: name.id, action: 'accept' }], ctx.now) : a.record
+  check("D-1073 회사 이름을 '맞아요' 하면 그 서류의 나머지 빈 칸도 같이 들어간다", !!name && /미래바이오랩/.test(took.companyName) && took.businessNumber.replace(/\D/g, '') === '1248100998', JSON.stringify([name?.key, took.companyName, took.businessNumber]))
+  const same = await analyzeUploadedDocs(normalizeClientOps({ id: 'st2', companyName: '(주)미래바이오랩', createdAt: NOW, updatedAt: NOW }), [doc('businessRegistration', BIZ)], ctx)
+  check('D-1073 이름이 같은 업체는 예전처럼 바로', same.record.businessNumber.replace(/\D/g, '') === '1248100998', same.record.businessNumber)
+  const byCeo = otherNameOf({ key: 'businessRegistration', text: BIZ, fileName: 'a.pdf' }, { businessNumber: '', companyName: '이대표', representativeName: '' })
+  check('D-1073 대표자 이름으로 등록해 둔 업체 · 번호가 이미 있는 업체는 묻지 않는다', byCeo === '' && otherNameOf({ key: 'businessRegistration', text: BIZ, fileName: 'a.pdf' }, { businessNumber: '124-81-00998', companyName: '한솔정밀' }) === '')
+
+  const FS2 = '재무상태표\n제 8(당)기 2026년 12월 31일 현재\n제 7(전)기 2025년 12월 31일 현재\n자산총계 1,000 900'
+  check('D-1073 재무제표는 전기가 아니라 가장 최근 결산일로', findIssuedDate(FS2) === '2026-12-31', findIssuedDate(FS2))
+  const st = (issuedAt: string, now: string) => documentStatus('financialStatements', { received: true, issuedAt } as never, now)
+  check('D-1073 새해 첫날 모든 재무제표가 만료되지 않는다(다음 결산서가 나올 때까지)', !st('2025-12-31', '2027-01-02').expired && st('2025-12-31', '2027-06-02').expired, JSON.stringify([st('2025-12-31', '2027-01-02'), st('2025-12-31', '2027-06-02')]))
+  check('D-1073 발급일이 적힌 것은 예전 그대로 12개월', st('2025-06-10', '2026-06-20').expired, JSON.stringify(st('2025-06-10', '2026-06-20')))
 })()
 
 console.log(`\ncustomer-facts: ${passed} passed, ${failed} failed`)

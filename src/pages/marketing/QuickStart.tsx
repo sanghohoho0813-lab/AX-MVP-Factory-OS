@@ -26,7 +26,7 @@ import type { TopicChip } from '../../services/marketing/quickStart'
 import { StepTitle } from './snsParts'
 import { toneChip } from './snsTone'
 import { AiConfirm } from '../../components/ai/AiConfirm'
-import { ModelPicker } from '../../components/ai/ModelPicker'
+import { ModelPicker, useModelPickerOn } from '../../components/ai/ModelPicker'
 
 /** D-602 우리 분야 주제 칩 — 처음에 보이는 수(D-630 PC · 휴대폰 모두 3 · 나머지는 [n개 더 보기]) */
 const OURS_SHOWN = 3
@@ -111,6 +111,7 @@ export function QuickStart({
   // D-602 우리 분야(영업 관리 › 전략 키워드)는 앞 8개만 — 고른 주제가 뒤쪽이면 처음부터 다 보인다
   const pickedAt = ours.findIndex((c) => c.topic === topic)
   const pickedLate = pickedAt >= OURS_SHOWN
+  const pickerOn = useModelPickerOn()
   const [allOurs, setAllOurs] = useState(false)
   const oursAll = allOurs || pickedLate
   const oursShown = oursAll ? ours : ours.slice(0, OURS_SHOWN)
@@ -290,7 +291,7 @@ export function QuickStart({
           </div>
         )}
         {/* D-299 대표 "마케팅 · 브랜딩 어디서든 모델을 골라 요청" — 모델 고르기(고른 모델은 모든 화면 AI 단추가 같이 씀) · D-627 더 정하기 안 */}
-        {ai.ok && (
+        {ai.ok && pickerOn && (
           <div className="flex flex-wrap items-center gap-2">
             <span className="t-sub font-semibold text-slate-800">AI 모델</span>
             <ModelPicker popover testId={`${testPrefix}-qs-model`} />

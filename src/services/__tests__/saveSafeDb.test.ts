@@ -18,6 +18,7 @@ import { patience, waitFor, withPatience } from '../../lib/supabase/patience'
 import { errorText, OFFLINE_TEXT } from '../../lib/errorText'
 import { publishUpdate, requestDocument } from '../customerBridgeService'
 import { saveThreadPost } from '../marketing/threads'
+import { saveIdea } from '../marketing/radarStore'
 import { alreadyIn, keptOnto, withoutFailed, type CommitTry } from '../commitUndo'
 import type { ClientNote, ClientOpsRecord, DocumentKey } from '../../types/clientOps'
 
@@ -529,6 +530,12 @@ const fees = (id: string) => stored(id).fees.map((f) => f.amount)
   const p1 = await saveThreadPost(W, post).then(() => '저장', () => '답 없음')
   await saveThreadPost(W, post)
   check('S9 스레드 글 — 답을 못 받고 다시 저장해도 한 편', p1 === '답 없음' && tableOf('module_data').size === 1, tableOf('module_data').size)
+  tableOf('module_data').clear()
+  ctl.loseNext = 1
+  const idea = { topic: '가지급금 정리', key: 'k1' } as unknown as Parameters<typeof saveIdea>[1]
+  const i1 = await saveIdea(W, idea).then(() => '저장', () => '답 없음')
+  const i2 = await saveIdea(W, idea)
+  check('D1074 담은 주제 — 답을 못 받고 [콘텐츠에 담기] 를 다시 눌러도 한 줄 · 돌려받은 번호가 그 줄', i1 === '답 없음' && tableOf('module_data').size === 1 && tableOf('module_data').has(i2.id), [...tableOf('module_data').keys()])
   const news = { linkId: 'l1', category: 'progress' as const, title: '진행 소식', body: '접수했습니다', customerActionRequired: false }
   ctl.loseNext = 1
   await publishUpdate(W, news).catch(() => undefined)

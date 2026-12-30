@@ -34,7 +34,7 @@ import { useClientReco } from '../components/ops/useClientReco'
 import { TodayPicks, TodayPicksPlaceholder } from '../components/ops/TodayPicks'
 import { TodayKpis } from '../components/ops/TodayKpis'
 import { AppLauncher, useLauncherItems } from '../components/layout/AppLauncher'
-import { hasWeekData, subscribeWeekRunLoaded } from '../services/marketing/weekRunFlag'
+import { hasWeekData, madeWeekOf, subscribeWeekRunLoaded } from '../services/marketing/weekRunFlag'
 import { useAllDecisions } from '../components/ops/useAllDecisions'
 import { featureUsable, useEntitlements } from '../lib/entitlementsStore'
 import { isCustomerAudience, useCustomerAudience } from '../config/customerAudience'
@@ -253,7 +253,7 @@ function MkTodayLine({ today, onGo }: { today: string; onGo: (href: string) => v
     }
   })
   if (hidden) return null
-  const m = dailyMission(weekdayOf(today))
+  const m = dailyMission(weekdayOf(today), '', madeWeekOf(today))
   return (
     <section className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 rounded-(--radius-panel) border border-slate-200 bg-white px-4 py-3" aria-label="오늘의 마케팅 한 가지" data-testid="today-mk-line" data-mission={m.key}>
       <span className="flex min-w-0 flex-1 basis-56 flex-col">
@@ -394,7 +394,7 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
   const leadJournal = viewingPilot ? null : journal
   // D-670 머리 줄 [보낼 안내] · [받은 서류] 와 같은 목록을 AI 도우미 · 대화창도 안다("오늘 뭐부터?" 답에 같이) — 문구 · 연락처는 싣지 않는다
   // D-1026 업무 일기까지 봐야 '다시 연락할 곳' 을 안다 — 팀장 화면 보기에서는 그 일기가 안 보이므로 넘기지 않는다
-  const noticeRows = useMemo(() => outboundNotices(clients, today, '', clients, leadJournal).map((n) => ({ clientId: n.clientId, clientName: n.companyName, kind: NOTICE_KIND_WORD[n.kind], title: n.title })), [clients, today, leadJournal])
+  const noticeRows = useMemo(() => outboundNotices(clients, today, '', clients, leadJournal).map((n) => ({ clientId: n.clientId, clientName: n.companyName, kind: NOTICE_KIND_WORD[n.kind], title: n.title })), [clients, today, leadJournal, uploadInbox])
   const uploadRows = useMemo(() => uploadInboxRows(clients, uploadInbox).map((u) => ({ clientId: u.clientId, clientName: u.companyName, count: u.waiting })), [clients, uploadInbox])
   const onNoticeSaved = useCallback((r: ClientOpsRecord) => setClients((cs) => cs.map((c) => (c.id === r.id ? r : c))), [])
   /** D-1018 같은 분의 기록을 모으면 할 일 · 업무 일기의 업체가 바뀐다 */
@@ -1002,7 +1002,7 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
           {weekData && (
             <div className="basis-full">
               <Suspense fallback={null}>
-                <TodayPosts />
+                <TodayPosts workspaceId={viewingPilot ? undefined : workspaceId} />
               </Suspense>
             </div>
           )}

@@ -1022,7 +1022,8 @@ export async function editClient(
   return res.record
 }
 
-async function readClientNow(workspaceId: string | null, id: string): Promise<ClientOpsRecord | null> {
+/** 이 업체의 지금 저장된 판(없으면 null · 못 읽으면 던진다) */
+export async function readClientNow(workspaceId: string | null, id: string): Promise<ClientOpsRecord | null> {
   if (isLocal()) return readLocal().find((c) => c.id === id) ?? null
   if (!workspaceId) throw new Error('선택된 작업공간이 없습니다.')
   const { data, error } = await getSupabaseClient().from('operations_clients').select('*').eq('id', id).eq('workspace_id', workspaceId).maybeSingle()

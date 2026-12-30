@@ -385,7 +385,7 @@ function AiBar({
       )}
       {errors.length > 0 && (
         <p role="alert" className="t-sub break-keep text-danger-700" data-testid="mk-pack-ai-error">
-          일부를 AI 로 쓰지 못했어요 — {errors.join(' · ')} 그 칸은 규칙 초안 그대로예요.
+          일부를 AI 로 쓰지 못했어요 — {errors.join(' · ')} 못 쓴 칸은 누르기 전 글 그대로예요.
         </p>
       )}
       {cloudFailed && saved && !running && (

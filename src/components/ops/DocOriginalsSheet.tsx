@@ -12,11 +12,13 @@ import { Button } from '../ui/Button'
 import type { ClientOpsRecord } from '../../types/clientOps'
 import { buildOriginalsZip, originalItems, originalsDoneLine, originalsZipName } from '../../services/docOriginals'
 import { policyDocKeys } from '../../services/policyEvidence'
+import { useCustomerAudience } from '../../config/customerAudience'
 import { fetchDocumentBytes, saveBytesAs } from '../../services/clientOpsService'
 
 const mb = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)}MB` : `${Math.max(1, Math.round(n / 1024))}KB`)
 
 export function DocOriginalsSheet({ record, today, onClose }: { record: ClientOpsRecord; today: string; onClose: () => void }) {
+  const customer = useCustomerAudience()
   const all = useMemo(() => originalItems(record), [record])
   const policyKeys = useMemo(() => policyDocKeys(record, today), [record, today])
   const policy = useMemo(() => originalItems(record, policyKeys), [record, policyKeys])
@@ -57,7 +59,7 @@ export function DocOriginalsSheet({ record, today, onClose }: { record: ClientOp
           <FileArchive aria-hidden="true" className="size-4" />
           {busy === 'all' ? '모으는 중…' : `전부 ${all.length}개${total > 0 ? ` · ${mb(total)}` : ''}`}
         </Button>
-        {policy.length > 0 && (
+        {policy.length > 0 && !customer && (
           <Button variant="secondary" className="w-full justify-start" onClick={() => void run('policy')} disabled={!!busy} data-testid="doc-originals-policy">
             <Landmark aria-hidden="true" className="size-4" />
             {busy === 'policy' ? '모으는 중…' : `정책자금 신청 서류만 ${policy.length}개`}

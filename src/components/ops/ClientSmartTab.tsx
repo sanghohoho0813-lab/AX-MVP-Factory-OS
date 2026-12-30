@@ -527,6 +527,7 @@ function goToInsight(key: string) {
 }
 
 function BatchSummary({ batch, fresh, onRetry, opened = [], dupBases = new Set<string>(), inboxCount = 0 }: { batch: DocBatchSummary; fresh: boolean; onRetry: () => void; opened?: Insight[]; dupBases?: ReadonlySet<string>; inboxCount?: number }) {
+  const customer = useCustomerAudience()
   const when = batch.at ? new Date(batch.at) : null
   const time = when ? (fresh ? when.toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' }) : when.toLocaleString('ko-KR', { month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' })) : ''
   const failed = batch.failed ?? []
@@ -659,8 +660,8 @@ function BatchSummary({ batch, fresh, onRetry, opened = [], dupBases = new Set<s
       {batch.roster && (
         <p className="t-sub break-keep text-slate-700" data-testid="smart-batch-roster">
           <Check aria-hidden="true" className="mr-1 inline size-4 text-success-600" />
-          4대보험 명부({batch.roster.fileName}) — 직원 {batch.roster.employees}명(재직 {batch.roster.active}) · 후보 지원금 {batch.roster.candidates}건
-          {batch.roster.youthDeadlines ? ` · 청년도약 참여신청 기한 ${batch.roster.youthDeadlines}명(달력 · 오늘에 걸림)` : ''}
+          4대보험 명부({batch.roster.fileName}) — 직원 {batch.roster.employees}명(재직 {batch.roster.active}){customer ? '' : ` · 후보 지원금 ${batch.roster.candidates}건`}
+          {!customer && batch.roster.youthDeadlines ? ` · 청년도약 참여신청 기한 ${batch.roster.youthDeadlines}명(달력 · 오늘에 걸림)` : ''}
         </p>
       )}
       {batch.warnings.map((w) => (

@@ -245,8 +245,20 @@ export function DeleteTwice({ onDelete, testPrefix, what = '이 글을' }: { onD
 }
 
 /** 숫자 칸(기록표) — 칸을 떠날 때 저장 · 앱에 보이는 그대로('1.2만 · 5.3천') 적어도 된다 */
-export function StatInputs<K extends string>({ keys, values, disabled, onSet, testPrefix }: { keys: ReadonlyArray<{ key: K; label: string }>; values: Readonly<Record<K, number | null>>; disabled: boolean; onSet: (k: K, v: number | null) => void; testPrefix: string }) {
+export function StatInputs<K extends string>({ keys, values, disabled, onSet, testPrefix }: { keys: ReadonlyArray<{ key: K; label: string }>; values: Readonly<Record<K, number | null>>; disabled: boolean; /** 저장됐으면 true — false 면 '저장 안 됨' 을 남긴다 */ onSet: (k: K, v: number | null) => Promise<boolean>; testPrefix: string }) {
   const [bad, setBad] = useState<K | ''>('')
+  /** D-1074 저장하지 못한 숫자 — 예전에는 알림이 4초 뜨고 사라져, 칸에 남은 숫자가 저장된 줄 알았다 */
+  const [lost, setLost] = useState<Partial<Record<K, number | null>>>({})
+  const send = (k: K, v: number | null) =>
+    void onSet(k, v).then((ok) =>
+      setLost((was) => {
+        const next = { ...was }
+        if (ok) delete next[k]
+        else next[k] = v
+        return next
+      }),
+    )
+  const lostKeys = keys.filter((s) => s.key in lost)
   return (
     <div className="grid gap-2" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 6.5rem), 1fr))' }}>
       {keys.map((s) => (
@@ -266,13 +278,21 @@ export function StatInputs<K extends string>({ keys, values, disabled, onSet, te
               }
               if (bad === s.key) setBad('')
               e.target.value = v === null ? '' : String(v)
-              if (values[s.key] !== v) onSet(s.key, v)
+              if (values[s.key] !== v || s.key in lost) send(s.key, v)
             }}
             className="t-body min-h-12 w-full min-w-0 rounded-(--radius-control) border border-slate-300 bg-white px-2.5 tabular-nums"
             data-testid={`${testPrefix}-stat-${s.key}`}
           />
         </label>
       ))}
+      {lostKeys.length > 0 && (
+        <p role="alert" className="t-sub col-span-full flex flex-wrap items-center gap-x-2 break-keep text-danger-700" data-testid={`${testPrefix}-stat-lost`}>
+          {lostKeys.map((s) => s.label).join(' · ')} — 아직 저장되지 않았어요.
+          <button type="button" onClick={() => lostKeys.forEach((s) => send(s.key, lost[s.key] ?? null))} className="tap inline-flex min-h-10 items-center font-semibold underline" data-testid={`${testPrefix}-stat-retry`}>
+            다시 저장
+          </button>
+        </p>
+      )}
       {bad !== '' && (
         <p role="alert" className="t-sub col-span-full break-keep text-danger-700" data-testid={`${testPrefix}-stat-bad`}>
           숫자로 읽지 못해 아직 저장하지 않았어요 — 5300 · 1.2만 처럼 적어 주세요.

@@ -89,6 +89,7 @@ import {
   clientOpsProgress,
   documentStatus,
   dueText,
+  expiryDate,
   missingDocumentsFor,
   daysLeftFrom,
 } from '../services/clientOpsAlerts'
@@ -2320,7 +2321,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
         />
 
         {/* L-41 · D-652 고객이 올린 서류 n개 · 열린 링크 — 한 줄(없으면 안 그림) */}
-        {upl.state && <UploadLinkBar state={upl.state} today={today} onOpen={(v) => setUplView(v)} />}
+        {upl.state && <UploadLinkBar state={upl.state} onOpen={(v) => setUplView(v)} />}
 
         {/* D-631 손볼 것 한 줄 · 보기 방식을 한 줄에(왼쪽 · 오른쪽) — 받음 줄 · 칩 · 보기 방식이 한 칸씩 세 줄로 쌓여 있었다. 좁으면 보기 방식이 아랫줄로 */}
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
@@ -2625,7 +2626,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
                                   : state.validUntil && view.expiresOn
                                   ? `${view.expiresOn}까지 유효 (서류에 적힌 유효기간)`
                                   : view.expiresOn
-                                    ? `${view.expiresOn}까지 유효 (${meta.validMonths}개월)`
+                                    ? `${view.expiresOn}까지 유효${expiryDate(state.issuedAt, meta.validMonths) === view.expiresOn ? ` (${meta.validMonths}개월)` : ' (다음 결산서가 나올 때까지)'}`
                                     : `유효 ${meta.validMonths}개월 — 발급일을 넣어주세요`}
                               </span>
                             </label>

@@ -41,6 +41,7 @@ import { typedPlaceOf } from './apptKind'
 import { feeFamily, feeSayName, feeToldOn, lastPartPaid } from './feeParts'
 import { lateFeeAsk, wonShortText } from './feeAsk'
 import { startBody, startParts } from './startNotice'
+import { waitingUploads } from './uploadWaiting'
 
 export type NoticeKind = 'hello' | 'meet' | 'docs' | 'got' | 'fee' | 'done' | 'reply' | 'news' | 'refer' | 'thanks' | 'again' | 'start' | 'greet' | 'review'
 
@@ -350,6 +351,8 @@ function gotNotices(record: ClientOpsRecord, today: string, sender: string): Out
 
 function docsNotices(record: ClientOpsRecord, today: string, sender: string, skip: ReadonlySet<string>): OutboundNotice[] {
   const out: OutboundNotice[] = []
+  // D-1073 이미 올리셨는데 우리가 아직 칸에 안 넣었다 — '도착하지 않아 다시 부탁' 이라고 보내지 않는다(오늘 '받은 서류' 줄이 먼저)
+  if (waitingUploads(record.id) > 0) return []
   for (const req of openRequests(record)) {
     // D-666 '받았어요' 안내가 남은 서류를 같이 부탁한다 — 같은 요청을 두 줄로 띄우지 않는다
     if (skip.has(req.id)) continue
@@ -753,7 +756,9 @@ export function outboundNotices(clients: readonly ClientOpsRecord[], today: stri
     }
     const meet = meetNotice(c, today, sender)
     if (meet) out.push(meet)
-    const got = gotNotices(c, today, sender)
+    // 올리셨는데 아직 안 넣은 서류가 있으면 '받았어요 · 남은 서류는 …' 도 다 넣은 뒤에(이미 올리신 것을 또 부탁하지 않게)
+    const unplaced = waitingUploads(c.id) > 0
+    const got = gotNotices(c, today, sender).filter((g) => !unplaced || g.mark.type !== 'notice' || !(g.mark.resendReqId || g.mark.more?.resend.length))
     // '받았어요' 글이 남은 서류를 같이 부탁했으면 그 요청의 독촉은 따로 띄우지 않는다
     const gotReqs = new Set(got.flatMap((g) => (g.mark.type === 'notice' ? [g.mark.resendReqId ?? '', ...(g.mark.more?.resend ?? [])] : [])).filter(Boolean))
     // D-1028 계약하고 처음 보내는 글 — 같은 돈 · 같은 서류를 말하는 안내는 그 글에 맡긴다(한 업체에 두 통 0)
@@ -767,7 +772,7 @@ export function outboundNotices(clients: readonly ClientOpsRecord[], today: stri
     const done = doneNotice(c, today, sender)
     if (done) out.push(done)
     // D-997 서류를 다시 부탁하거나 받았다고 알리는 날이면 회신 부탁은 그 글에 맡긴다
-    const reply = got.length || docs.length || start ? null : replyNotice(c, today, sender)
+    const reply = got.length || docs.length || start || unplaced ? null : replyNotice(c, today, sender)
     if (reply) out.push(reply)
   }
   // D-1023 소개해 주신 분께 고맙다는 인사

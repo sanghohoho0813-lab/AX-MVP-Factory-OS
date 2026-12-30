@@ -548,7 +548,7 @@ async function run() {
   check('C5c 긴 회사 이름은 14자에서 줄임(단추가 넘치지 않게)', longName.startsWith('아주아주긴이름의경영컨설팅…') && longName.length < 30, longName)
   const talk = SHORT_FORMATS.find((f) => f.key === 'talk')
   check('C6 숏폼 대화형 예시로 시작 — "김팀장:" 줄이 그 사람 이름으로', !!talk && !exampleOf(talk, 'tiktok').script.includes('김팀장') && exampleOf(talk, 'tiktok').script.includes('최은혜:'))
-  check('C7 화면 글 — MIRAE 관점 · 김팀장 → 우리 · 그 사람', mkText('MIRAE 가 미리 골라 둔 채널') === '내가 미리 골라 둔 채널' && !mkText('MIRAE AX형').includes('MIRAE'))
+  check('C7 화면 글 — MIRAE 관점 · 김팀장 → 우리 · 그 사람', mkText('MIRAE 가 미리 골라 둔 채널') === '미리 골라 둔 채널' && !mkText('MIRAE AX형').includes('MIRAE'))
   const feed: YtFeed = { fetchedAt: '', failed: [], channels: [{ id: 'own', handle: '@김팀장의경영노트', title: '김팀장의 경영노트', customUrl: '@김팀장의경영노트', thumb: '', subs: 1, videoCount: 1, views: 1, mine: true }, { id: 'x', handle: '@yoido', title: '여의도', customUrl: '@yoido', thumb: '', subs: 1, videoCount: 1, views: 1, mine: false }], videos: [{ id: 'v1', ch: 'own' }, { id: 'v2', ch: 'x' }] as unknown as YtFeed['videos'] }
   const cf = withoutOwnerChannel(feed)
   check('C8 고객 레이더 — 대표 채널(내 채널 표시)은 채널 · 영상에서 빠짐 · 다른 채널은 그대로', cf.channels.map((c) => c.id).join() === 'x' && cf.videos.length === 1)
@@ -1633,7 +1633,7 @@ async function run() {
         (parseUploadState({ role: 'writer', link: { slug: '0a1b2c3d4e5f' }, files: [] }) as { link: unknown }).link === null,
       st,
     )
-    const msg = uploadRequestText({ who: { contactName: '김한빛' }, link: { slug, docs: [{ key: 'bizReg', label: '사업자등록증' }, { key: 'fin', label: '재무제표' }], expiresAt: '2026-12-07T00:00:00Z' }, origin: 'https://os.example.com' })
+    const msg = uploadRequestText({ who: { contactName: '김한빛' }, link: { slug, docs: [{ key: 'bizReg', label: '사업자등록증' }, { key: 'fin', label: '재무제표' }], expiresAt: '2099-12-08T00:00:00Z' }, origin: 'https://os.example.com' })
     check(
       'K52 D-652 카톡 문구 — 대표님 이름 · 로그인 없음 · 사진도 됨 · 서류 번호 목록 · 주소 · 기한(한국 날짜) · OS 이름 0',
       msg.startsWith('안녕하세요, 김한빛 대표님.') && /로그인 · 앱 설치 없음/.test(msg) && /1\. 사업자등록증\n2\. 재무제표/.test(msg) && msg.includes(`https://os.example.com/up/${slug}`) && /12월 7일까지 열려 있어요/.test(msg) &&

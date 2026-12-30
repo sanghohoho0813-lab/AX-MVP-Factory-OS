@@ -471,6 +471,11 @@ export function findIssuedDate(raw: string): string | null {
     // D-371 '2025년 1월 1일부터 2027년 12월 31일까지'(임대차 기간) — 끝날이 발급일로 읽혀 앞날짜가 됐다
     return /^\s*부터\s*\d{4}\s*년[^\n]{0,16}?까지/.test(after) || (/^\s*까지/.test(after) && /부터\s*$/.test(body.slice(Math.max(0, at - 6), at)))
   }
+  // D-1073 재무제표는 당기 · 전기 결산일이 나란히 적힌다 — 마지막 날짜(전기)가 아니라 가장 최근 날짜로(받자마자 '만료됨' 이 되지 않게)
+  if (FS_TITLE.test(text.slice(0, 1500))) {
+    const days = all.filter((m) => !inRange(m)).map((m) => parseKoreanDate(m[0])).filter((d): d is string => !!d && plausible(d))
+    if (days.length) return days.sort()[days.length - 1]
+  }
   for (let i = all.length - 1; i >= 0; i -= 1) {
     if (inRange(all[i])) continue
     const d = parseKoreanDate(all[i][0])
@@ -484,6 +489,8 @@ export function findIssuedDate(raw: string): string | null {
   }
   return null
 }
+
+const FS_TITLE = /재\s*무\s*상\s*태\s*표|손\s*익\s*계\s*산\s*서|재\s*무\s*제\s*표|대\s*차\s*대\s*조\s*표/
 
 /** D-558 그 날짜 바로 앞(같은 줄)에 발급일이 아닌 이름표 — 개업연월일 · 설립일 · 생년월일 · 취임일 · 사업연도 · 과세기간 */
 const OTHER_DATE_LABEL = /(?:개\s*업|설\s*립|성\s*립|창\s*업|생\s*년|생\s*일|취\s*임|개\s*시|사\s*업\s*연\s*도|과\s*세\s*기\s*간|입\s*사|퇴\s*사)\s*(?:연\s*월\s*일|년\s*월\s*일|일\s*자|일)?\s*[:：)\]]?\s*$/

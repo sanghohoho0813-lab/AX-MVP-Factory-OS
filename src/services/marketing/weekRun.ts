@@ -247,6 +247,8 @@ const finishIfDone = (start: string) => setRun(start, (x) => (Object.values(x.pa
 export function startWeekAi(start: string, topics: readonly string[], requests: readonly WeekRequest[], opts: WeekAiOptions = {}): void {
   const retryMs = opts.retryMs ?? WEEK_RATE_RETRY_MS
   if (weekRunning(start) || requests.length === 0) return
+  /** D-1074 이번에 다시 쓰기 전의 AI 글 — 목록의 글이 이것 그대로면 고친 적이 없는 글이라 새 글로 바꾼다(주제가 바뀌었어도) */
+  const before = weekSaved(start)
   const choice = readChoice()
   const ctl = { ac: new AbortController(), timers: new Set<ReturnType<typeof setTimeout>>(), gen: ++gens }
   ctls.set(start, ctl)
@@ -276,8 +278,9 @@ export function startWeekAi(start: string, topics: readonly string[], requests: 
         const kept = writeWeekStore(next)
         setRun(start, (x) => ({ ...x, parts: { ...x.parts, [r.part]: 'done' }, storeFull: x.storeFull || !kept }))
         finishIfDone(start)
-        // 같은 주제로 다시 쓴 것이면 예전 AI 글과 비교해 고친 글을 지킨다(주제가 바뀌었으면 예전 글은 비교 대상이 아님)
-        if (opts.ws !== undefined) void queue(start, () => saveAndCollect(opts.ws ?? null, next, same ? prev : null, [r.part]))
+        // 누르기 전 AI 글과 비교해 직접 고친 글만 지킨다. 예전에는 주제가 바뀌면 견주지 않아, 고친 적 없는 앞 주제 글이
+        // '직접 고친 글' 로 목록에 남고 카드의 [올렸어요] 가 다른 주제의 글을 열었다
+        if (opts.ws !== undefined) void queue(start, () => saveAndCollect(opts.ws ?? null, next, before, [r.part]))
       })
       .catch((e: unknown) => {
         dropLive(start, r.part)

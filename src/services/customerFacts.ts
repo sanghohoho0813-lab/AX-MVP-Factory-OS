@@ -550,8 +550,18 @@ export interface FactDecision {
  * 틀림은 그 자료를 다시 묻지 않는다. 결정하지 않은 후보는 그대로 남는다(나중에 확인).
  */
 /** opts.auto — 서류에서 저절로 넣을 때(D-492 사람이 확인한 것과 가른다). 화면에서 사람이 고르면 byPerson */
-export function withFactDecisions(record: ClientOpsRecord, decisions: FactDecision[], now: string, opts: { auto?: boolean } = {}): ClientOpsRecord {
+/** D-1073 업체 번호를 모르는데 서류의 회사 이름이 다르다 — 이 서류의 값은 하나도 바로 넣지 않는다(foreignDoc otherNameOf) */
+export const NOTE_OTHER_NAME = '서류에 적힌 회사 이름이 이 업체와 달라요 — 이 업체 서류가 맞으면 넣어 주세요'
+
+export function withFactDecisions(record: ClientOpsRecord, given: FactDecision[], now: string, opts: { auto?: boolean } = {}): ClientOpsRecord {
   const pending = pendingFacts(record)
+  // D-1073 회사 이름을 '맞아요' 라고 하면 그 서류가 이 업체 것이라는 뜻 — 이름 때문에 묻던 그 서류의 나머지(빈 칸)도 같이 넣는다
+  const decisions = [...given]
+  for (const d of given) {
+    const name = pending.find((x) => x.id === d.id)
+    if (name?.key !== 'companyName' || d.action === 'reject') continue
+    for (const p of pending) if (p.ref === name.ref && p.note === NOTE_OTHER_NAME && p.current === '' && !decisions.some((x) => x.id === p.id)) decisions.push({ id: p.id, action: 'accept' })
+  }
   let next = record
   const byPerson = (r: ClientOpsRecord, key: string): ClientOpsRecord => (opts.auto || !r.factMeta?.[key] ? r : { ...r, factMeta: { ...r.factMeta, [key]: { ...r.factMeta[key], byPerson: true } } })
   const doneInbox = new Set<string>()

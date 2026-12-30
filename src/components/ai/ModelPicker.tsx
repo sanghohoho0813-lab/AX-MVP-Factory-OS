@@ -45,6 +45,13 @@ export function useAiChoice(): [AiChoice | null, (c: AiChoice | null) => void] {
  * testId — 같은 화면에 여럿일 때 시험이 고를 수 있게(기본 model-pick)
  * up — 화면 맨 아래(입력칸 밑)에 둘 때 판을 단추 위로 띄운다 · compact — 둘레 단추(파일 넣기 같은)와 같은 높이 · 글자(D-726 AI 비서)
  */
+/** D-1074 고르개가 그려지는 계정인가 — 이름표('AI 모델')만 남지 않게 부르는 쪽이 먼저 본다 */
+export function useModelPickerOn(): boolean {
+  const customer = useCustomerAudience()
+  const shown = useModelPickShown()
+  return !customer || shown
+}
+
 export function ModelPicker({ className = '', tone = 'light', popover = false, testId = 'model-pick', up = false, compact = false }: { className?: string; tone?: 'light' | 'dark'; popover?: boolean; testId?: string; up?: boolean; compact?: boolean }) {
   const [choice, setChoice] = useAiChoice()
   // D-629 다른 AI 단추 · 방금 보낸 질문이 받아 둔 서버 모델 목록이 있으면 그것부터(단추 글이 처음부터 맞게)

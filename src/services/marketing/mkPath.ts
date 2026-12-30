@@ -40,11 +40,15 @@ export interface PathInput {
   nextTopic?: string
 }
 
-/** D-1024 담아 둔 주제 가운데 아직 글 · 대본으로 쓰지 않은 것 하나(가장 최근에 담은 것) — 없으면 '' */
-export function unwrittenTopic(ideas: ReadonlyArray<{ topic: string; savedAt: string; status?: string; script?: string }>, posts: ReadonlyArray<{ topic: string }>): string {
+/**
+ * D-1024 담아 둔 주제 가운데 아직 짧은 글 · 짧은 영상으로 쓰지 않은 것 하나(가장 최근에 담은 것) — 없으면 ''
+ * D-1074 [콘텐츠에 담기] 는 늘 긴 영상 대본을 같이 담는다 — 대본이 있다고 빼면 방금 고른 주제가 다음 걸음에 안 나온다.
+ *        1주일치에서 모은 줄('week:')은 짧은 글 · 영상까지 이미 있으니 뺀다.
+ */
+export function unwrittenTopic(ideas: ReadonlyArray<{ topic: string; savedAt: string; status?: string; key?: string }>, posts: ReadonlyArray<{ topic: string }>): string {
   const key = (t: string) => t.replace(/\s+/g, '')
   const used = new Set(posts.map((p) => key(p.topic)))
-  return [...ideas].sort((a, b) => b.savedAt.localeCompare(a.savedAt)).find((i) => i.topic.trim() && !i.script && i.status !== 'filmed' && i.status !== 'published' && !used.has(key(i.topic)))?.topic.trim() ?? ''
+  return [...ideas].sort((a, b) => b.savedAt.localeCompare(a.savedAt)).find((i) => i.topic.trim() && !i.key?.startsWith('week:') && i.status !== 'filmed' && i.status !== 'published' && !used.has(key(i.topic)))?.topic.trim() ?? ''
 }
 
 /** 주제를 들고 쓰러 가는 주소 */
@@ -82,9 +86,11 @@ const DAILY: Record<DailyMission['key'], DailyMission> = {
 }
 
 /** 요일(0 일 ~ 6 토)마다 오늘의 한 가지 — 월 주제 · 화목토 짧은 글 · 수금 짧은 영상 · 일 돌아보기. nextTopic: 담아 두고 아직 안 쓴 주제(글 · 대본 날에 들고 간다) */
-export function dailyMission(weekday: number, nextTopic = ''): DailyMission {
+export function dailyMission(weekday: number, nextTopic = '', week = ''): DailyMission {
   const d = ((Math.trunc(weekday) % 7) + 7) % 7
   if (d === 0) return DAILY.review
+  // D-1074 이번 주 1주일치를 이미 만들었으면 월요일에 주제를 또 고르게 하지 않는다
+  if (d === 1 && week) return { key: 'thread', title: '만들어 둔 글 올리기', why: '이번 주 글은 이미 만들어 두었어요. 오늘 것을 복사해 올리고 [올렸어요] 를 눌러 주세요.', action: '1주일치 열기', href: `/marketing?week=1&start=${week}&wt=threads` }
   if (d === 1) return DAILY.topic
   const m = d === 3 || d === 5 ? DAILY.short : DAILY.thread
   return nextTopic ? { ...m, why: `담아 둔 주제 ‘${nextTopic}’${particle(nextTopic, '으로/로')} 바로 써요.`, href: writeHref(m.key === 'short' ? 'shorts' : 'threads', nextTopic) } : m

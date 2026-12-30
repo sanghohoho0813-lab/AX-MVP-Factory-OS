@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom'
 import { CalendarClock, ChevronDown, ChevronUp, Trash2, Wrench } from 'lucide-react'
 import type { ClientOpsRecord, ToolResult } from '../../types/clientOps'
 import { toolOf } from '../../config/toolRegistry'
+import { isCustomerHiddenPath } from '../../config/moduleRegistry'
+import { useCustomerAudience } from '../../config/customerAudience'
 import { withoutToolResult } from '../../services/clientOpsService'
 import { activityTimeText } from '../../services/clientOpsActivity'
 import { toolResultGroups } from '../../services/toolResultGroups'
@@ -36,8 +38,11 @@ export function ToolResultsCard({
   useEffect(() => {
     if (window.location.hash === '#tool-results') boxRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' })
   }, [])
-  if (record.toolResults.length === 0) return null
-  const groups = toolResultGroups(record.toolResults)
+  // D-1073 구독 고객에게 닫힌 도구의 결과(판정 · 예상 금액)는 그리지 않는다 — 눌러도 없는 화면이었다
+  const customer = useCustomerAudience()
+  const shown = customer ? record.toolResults.filter((r) => !isCustomerHiddenPath(toolOf(r.toolKey)?.path ?? '/')) : record.toolResults
+  if (shown.length === 0) return null
+  const groups = toolResultGroups(shown)
 
   /** 결과 한 건 — 가장 최근 것은 크게, 지난 것은 한 줄로 */
   const row = (r: ToolResult, latest: boolean) => {

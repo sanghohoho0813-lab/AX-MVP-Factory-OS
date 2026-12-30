@@ -12,7 +12,7 @@
 import { normalizeInterests } from './interests'
 import { generateId } from '../../storage/localStore'
 import { nowIso, todayLocalDate } from '../../lib/appClock'
-import { deleteRow, listRows, saveRow } from '../moduleData'
+import { deleteRow, listRows, saveNewRow, saveRow } from '../moduleData'
 import { isGroup, normalizeMix, type BenchmarkChannelGroup, type ContentAxis, type MixGuide, type Opportunity } from './ytRadar'
 import { shootKit } from './shootKit'
 import { customerBrief, isMarketingCustomer } from './persona'
@@ -283,7 +283,10 @@ export async function saveIdea(workspaceId: string | null, input: IdeaInput): Pr
   if (!clean) throw new Error('주제가 비어 있습니다.')
   const { id: _i, ...data } = clean
   void _i
-  await saveRow(workspaceId, MODULE, IDEAS, { id, data: data as unknown as Record<string, unknown> })
+  const row = { data: data as unknown as Record<string, unknown> }
+  // D-1074 처음 담는 것은 한 번만 — 답을 못 받고 다시 눌러도 같은 주제가 두 줄이 되지 않게(짧은 글 · 릴스 저장과 같은 길)
+  if (!input.id) return { ...clean, id: (await saveNewRow(workspaceId, MODULE, IDEAS, row, 'idea_')).id }
+  await saveRow(workspaceId, MODULE, IDEAS, { id, ...row })
   return clean
 }
 
