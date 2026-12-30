@@ -22,6 +22,7 @@ import { takeReceipts } from '../../services/cardHand'
 import { matchOuts, type BankOut, type BankRow } from '../../services/bankStatement'
 import { saveOuts, undoBank, type BankDone } from '../../services/bankSave'
 import { EMPTY_RECEIPT, isBlankReceipt, readReceipt, receiptReady, type ReceiptField, type ReceiptRead } from '../../services/finance/receiptRead'
+import { spentOn } from '../../services/finance/moneyWords'
 import { COST_CATEGORY_LABEL, COST_CATEGORY_ORDER, type CostCategory, type Expense, type FinanceSettings, type Subscription } from '../../services/finance/financeCore'
 import type { ClientOpsRecord } from '../../types/clientOps'
 import type { BankSaved } from './BankSheet'
@@ -42,6 +43,8 @@ interface Row {
   clientId: string
   /** 사람이 켜고 끈 것 — 없으면 규칙대로 */
   on?: boolean
+  /** 분류를 사람이 골랐다 — 그 뒤로는 가게 이름을 고쳐도 그대로 */
+  sorted?: boolean
 }
 let seq = 0
 /** 같은 영수증을 또 넣어도 같은 줄 — 승인번호(없으면 시각)까지 넣어 같은 날 같은 가게의 두 번째 영수증과 가른다 */
@@ -90,6 +93,12 @@ export default function ReceiptSheet({
   }
   const patch = (key: string, p: Partial<Row>) => put(rowsRef.current.map((r) => (r.key === key ? { ...r, ...p } : r)))
   const fix = (r: Row, p: Partial<ReceiptRead>, field?: ReceiptField) => patch(r.key, { read: { ...r.read, ...p, unsure: field ? r.read.unsure.filter((f) => f !== field) : r.read.unsure } })
+
+  /** 가게 이름을 적으면 분류도 따라간다(비용 적기 창과 같은 읽기) */
+  const reshop = (r: Row, shop: string) => {
+    const byName = r.sorted ? 'etc' : spentOn(shop)
+    fix(r, { shop, category: byName === 'etc' ? r.read.category : byName }, 'shop')
+  }
 
   useEffect(() => {
     gone.current = false
@@ -322,11 +331,11 @@ export default function ReceiptSheet({
               </label>
               <label className="t-sub block text-slate-600">
                 어디에 썼나요{mark('shop')}
-                <input value={r.read.shop} disabled={busy} onChange={(e) => fix(r, { shop: e.target.value }, 'shop')} className={input} data-testid="receipt-shop" />
+                <input value={r.read.shop} disabled={busy} onChange={(e) => reshop(r, e.target.value)} className={input} data-testid="receipt-shop" />
               </label>
               <label className="t-sub block text-slate-600">
                 분류
-                <select value={r.read.category} disabled={busy} onChange={(e) => fix(r, { category: e.target.value as CostCategory })} className={input} data-testid="receipt-category">
+                <select value={r.read.category} disabled={busy} onChange={(e) => patch(r.key, { sorted: true, read: { ...r.read, category: e.target.value as CostCategory } })} className={input} data-testid="receipt-category">
                   {COST_CATEGORY_ORDER.map((c) => (
                     <option key={c} value={c}>
                       {COST_CATEGORY_LABEL[c]}

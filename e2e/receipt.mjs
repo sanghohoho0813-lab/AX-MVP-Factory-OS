@@ -100,6 +100,14 @@ check('R1c [크게 보기] — 사진 칸 안에서만 밀어 본다', (await pa
 await T_('receipt-zoom').click()
 check('R1d 390 넘침 0 · 단추 40px', (await wide()) <= 0 && (await small()).length === 0, [await wide(), await small()])
 await shot('r1-read')
+const wasShop = one.shop
+await T_('receipt-shop').fill('미팅 택시')
+const follow = (await f()).cat
+await T_('receipt-category').selectOption('meal')
+await T_('receipt-shop').fill('택시 왕복')
+const stay = (await f()).cat
+await T_('receipt-shop').fill(wasShop)
+check('R1h 가게 이름을 고치면 분류도 따라간다 · 사람이 고른 뒤에는 그대로', follow === 'travel' && stay === 'meal', [follow, stay])
 await T_('receipt-save').dblclick()
 check('R1e 적기 → 알림 · 창 닫힘', (await toast(/비용 1건 86,000원 적었어요/)) && (await closed()))
 await page.waitForTimeout(400)
