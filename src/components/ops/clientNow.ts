@@ -8,7 +8,7 @@ import { listJournalFor } from '../../services/journalService'
 import { dueMd, requestSummary } from '../../services/docRequests'
 import { outboundNotices } from '../../services/outbound'
 import { careItemFor } from '../../services/clientCare'
-import { monthWord } from '../../services/monthNews'
+import { isNowNews, monthWord, openWork } from '../../services/monthNews'
 import { useSenderLine } from '../layout/useCurrentUser'
 
 export type NowKind = 'uploads' | 'notices' | 'docreq' | 'renewal' | 'twin' | 'news' | 'refer'
@@ -52,7 +52,8 @@ export function clientNowItems(record: ClientOpsRecord, today: string, sender: s
     out.push({ kind: 'renewal', short: `계약 끝 ${when}`, label: '계약 끝', value: `${dueMd(endsAt)}(${daysLeft > 0 ? `${when} 남음` : when})`, go: '재계약 챙기기', danger: daysLeft <= 0 })
   }
   // D-1021 매달 받는 고객 — 25일부터 다음 달 10일까지 그 달에 한 일을 아직 안 알렸으면(부르는 쪽이 useMonthNewsDue 로 넘긴다)
-  if (newsYm) out.push({ kind: 'news', short: '한 일 알리기', label: '한 일 알리기', value: monthWord(newsYm), go: '글 만들기', danger: false })
+  // D-1054 매달 받지 않아도 맡은 일이 진행 중인데 2주째 소식이 없으면 '진행 상황'(newsYm = 'now')
+  if (newsYm) out.push(isNowNews(newsYm) ? { kind: 'news', short: '진행 상황 알리기', label: '진행 상황', value: '2주 넘게 소식 없음', go: '글 만들기', danger: false } : { kind: 'news', short: '한 일 알리기', label: '한 일 알리기', value: monthWord(newsYm), go: '글 만들기', danger: false })
   // D-1023 맡은 일을 잘 마친 지 2주 안 — 소개를 부탁하기 좋은 때
   if (refer) out.push({ kind: 'refer', short: '소개 부탁', label: '소개 부탁', value: refer, go: '글 보기', danger: false })
   return out
@@ -63,9 +64,9 @@ export function useClientNow(record: ClientOpsRecord | null, today: string, uplo
   return useMemo(() => (record ? clientNowItems(record, today, sender, uploads, inDocs, twinName, newsYm, among, refer, journal) : []), [record, today, sender, uploads, inDocs, twinName, newsYm, among, refer, journal])
 }
 
-/** D-1026 이 업체의 업무 일기 — 계약 전 업체만 읽는다('다시 연락' 이 어제 통화한 곳에 뜨지 않게). 못 읽었거나 팀장 화면 보기면 null */
+/** D-1026 이 업체의 업무 일기 — 계약 전 업체 · 맡은 일이 진행 중인 업체(D-1054)만 읽는다('다시 연락 · 진행 상황' 이 어제 통화한 곳에 뜨지 않게). 못 읽었거나 팀장 화면 보기면 null */
 export function useLeadJournal(record: ClientOpsRecord | null, workspaceId: string | null, off: boolean, /** 바뀌면 다시 읽는다(탭을 옮김 · 업체 기록 저장) — 방금 적은 통화가 바로 반영되게 */ version = ''): readonly JournalEntry[] | null {
-  const id = !off && record && !record.archivedAt && contractStageOf(record.status) === 'pre' ? record.id : ''
+  const id = !off && record && !record.archivedAt && (contractStageOf(record.status) === 'pre' || openWork(record).length > 0) ? record.id : ''
   const [got, setGot] = useState<{ id: string; rows: JournalEntry[] } | null>(null)
   useEffect(() => {
     if (!id) return

@@ -3,6 +3,7 @@
  *
  *  - 줄은 기록에서 뽑는다(services/monthNews). 내부 글(내가 끝낸 할 일 · 다음 할 일)은 '더 넣을 수 있는 것' 에 꺼 둔 채.
  *  - 고친 글 · 켜고 끈 것 · 직접 적은 줄은 닫아도 이 탭에 남는다(보내면 지운다).
+ *  - D-1054 ym = 'now' 면 '지금 어디까지'(달을 고르지 않는다 · 매달 받지 않는 고객도).
  *  - 보내는 것은 사람이다 — [문구 복사] · [인쇄] 뒤 [보냈어요] 로 적는다(보낼 안내와 같은 저장 · 되돌리기).
  */
 import { SmsButton } from './SmsButton'
@@ -15,9 +16,10 @@ import { AuthContext } from '../../auth/authContext'
 import { listJournal } from '../../services/journalService'
 import { addYm, ymOfDay } from '../../services/monthlyFee'
 import { markNoticeSent } from '../../services/noticeSend'
-import { NEWS_LINE_MAX, buildMonthNews, monthWord, newsKey, newsNotice, newsSections, newsText, newsTitle, tidyLine, type NewsGroup, type NewsLine } from '../../services/monthNews'
+import { NEWS_LINE_MAX, buildMonthNews, isNowNews, monthWord, newsKey, newsName, newsNotice, newsSections, newsText, newsTitle, newsTold, tidyLine, type NewsGroup, type NewsLine } from '../../services/monthNews'
 import { useBrandProfile } from '../../services/brandProfile'
 import { errorText } from '../../lib/errorText'
+import { josa } from '../../lib/josa'
 import { copyText } from '../../lib/copyText'
 import { useSenderLine } from '../layout/useCurrentUser'
 import { Button } from '../ui/Button'
@@ -98,7 +100,7 @@ function NewsPaper({ company, ym, lines, sender, today }: { company: string; ym:
     <article className="px-8 py-6">
       <header className="flex flex-wrap items-end justify-between gap-2 border-b-2 border-brand-700 pb-2">
         <h2 className="min-w-0 text-[1.5rem] font-bold break-keep text-slate-900 [overflow-wrap:anywhere]">
-          {company} {monthWord(ym)} 한 일
+          {company} {newsName(ym)}
         </h2>
         <p className="text-[0.875rem] text-slate-600">{`${today.slice(0, 4)}. ${Number(today.slice(5, 7))}. ${Number(today.slice(8, 10))}.`}</p>
       </header>
@@ -133,7 +135,7 @@ export function MonthNewsSheet({
   today: string
   workspaceId: string | null
   onSaved: (record: ClientOpsRecord) => void
-  /** '이번 달은 넘기기' — 챙길 때가 된 곳에서 열었을 때만 */
+  /** '이번 달은 넘기기 · 2주 뒤에 다시' — 챙길 때가 된 곳에서 열었을 때만 */
   onSkip?: () => void
   onClose: () => void
 }) {
@@ -144,6 +146,7 @@ export function MonthNewsSheet({
   const brand = useBrandProfile()
   const subsidy = useSubsidyBook(workspaceId, record.id)
   const [ym, setYm] = useState(firstYm)
+  const live = isNowNews(ym)
   const [step, setStep] = useState<1 | 2>(1)
   const [turn, setTurn] = useState(0)
   const [log, setLog] = useState<{ turn: number; list: JournalEntry[]; failed: boolean } | null>(null)
@@ -201,7 +204,7 @@ export function MonthNewsSheet({
     return true
   }
   const text = newsText(record, chosen, ym, sender)
-  const sentOn = record.notices?.[newsKey(ym)] ?? ''
+  const sentOn = live ? newsTold(record, true) : (record.notices?.[newsKey(ym)] ?? '')
   const [busy, setBusy] = useState(false)
   /** 복사하거나 인쇄했나 — 그 뒤에야 [보냈어요] 가 앞에 선다 */
   const [took, setTook] = useState(false)
@@ -222,10 +225,10 @@ export function MonthNewsSheet({
     if (busy) return
     setBusy(true)
     try {
-      const r = await markNoticeSent(newsNotice(record, chosen, ym, text), { workspaceId, logOwner: me, today, known: [record] })
+      const r = await markNoticeSent(newsNotice(record, chosen, ym, text, today), { workspaceId, logOwner: me, today, known: [record] })
       writeDraft(record.id, ym, null)
       onSaved(r.saved)
-      showToast(`${record.companyName} — ${monthWord(ym)} 한 일을 보낸 것으로 적었어요`, {
+      showToast(`${record.companyName} — ${josa(newsName(ym), '을/를')} 보낸 것으로 적었어요`, {
         label: '되돌리기',
         onClick: () => {
           void (async () => {
@@ -264,7 +267,7 @@ export function MonthNewsSheet({
       <Modal
         open
         size="lg"
-        title={`${record.companyName} ${monthWord(ym)} 한 일`}
+        title={`${record.companyName} ${newsName(ym)}`}
         onClose={() => {
           if (!busy) onClose()
         }}
@@ -273,7 +276,7 @@ export function MonthNewsSheet({
             <div className="flex flex-wrap justify-end gap-2">
               {onSkip && ym === firstYm && (
                 <Button variant="ghost" onClick={onSkip} data-testid="news-skip">
-                  이번 달은 넘기기
+                  {live ? '2주 뒤에 다시' : '이번 달은 넘기기'}
                 </Button>
               )}
               <Button
@@ -321,9 +324,11 @@ export function MonthNewsSheet({
             <>
               <div className="flex flex-wrap items-center justify-between gap-x-3">
                 <p className="t-sub break-keep text-slate-600">{sentOn ? `${md(sentOn)}에 보낸 것으로 적혀 있어요` : '고객에게 보낼 것만 켜 두세요'}</p>
-                <button type="button" onClick={() => setYm(ym === cur ? addYm(cur, -1) : cur)} className="tap t-sub min-h-10 font-semibold text-brand-700 hover:underline" data-testid="news-month">
-                  {ym === cur ? '지난달 것으로' : '이번 달 것으로'}
-                </button>
+                {!live && (
+                  <button type="button" onClick={() => setYm(ym === cur ? addYm(cur, -1) : cur)} className="tap t-sub min-h-10 font-semibold text-brand-700 hover:underline" data-testid="news-month">
+                    {ym === cur ? '지난달 것으로' : '이번 달 것으로'}
+                  </button>
+                )}
               </div>
               {log?.failed && log.turn === turn && (
                 <p className="t-sub break-keep text-slate-700" data-testid="news-log-failed">
@@ -345,7 +350,7 @@ export function MonthNewsSheet({
               {ready &&
                 groups.map((g) => {
                   const rows = base.filter((l) => l.group === g)
-                  if (!rows.length && g !== 'did') return null
+                  if (!rows.length && (g !== 'did' || (live && base.length > 0))) return null
                   return (
                     <section key={g} data-testid={`news-group-${g}`}>
                       <h3 className="t-card font-semibold text-slate-900">{newsTitle(g, ym)}</h3>
@@ -424,9 +429,9 @@ export function MonthNewsSheet({
 /** 여러 곳이면 목록부터 — 한 곳씩 열어 보내고 돌아온다 */
 export function MonthNewsList({ clients, ym, onPick, onClose }: { clients: readonly ClientOpsRecord[]; ym: string; onPick: (r: ClientOpsRecord) => void; onClose: () => void }) {
   return createPortal(
-    <BottomSheet title={`${monthWord(ym)} 한 일 알리기`} onClose={onClose}>
+    <BottomSheet title={`${newsName(ym)} 알리기`} onClose={onClose}>
       <div className="flex flex-col gap-2" data-testid="news-list">
-        <p className="t-sub break-keep text-slate-600">{clients.length ? '매달 받는 고객에게 이번 달에 한 일을 보내세요.' : '모두 챙겼어요.'}</p>
+        <p className="t-sub break-keep text-slate-600">{!clients.length ? '모두 챙겼어요.' : isNowNews(ym) ? '맡은 일이 진행 중인데 2주 넘게 소식을 전하지 않은 고객이에요.' : `매달 받는 고객에게 ${monthWord(ym)}에 한 일을 보내세요.`}</p>
         <ul className="flex flex-col divide-y divide-slate-200">
           {clients.map((c) => (
             <li key={c.id}>

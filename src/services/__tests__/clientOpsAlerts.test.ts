@@ -18,7 +18,6 @@ import {
 import { sortClientsByUrgency } from '../clientOpsAlerts'
 import {
   buildDocumentRequestMessage,
-  buildStatusReportMessage,
   collectMissingDocuments,
 } from '../clientOpsMessages'
 import { normalizeClientOps, withCustomDocument, withDocument, withService } from '../clientOpsService'
@@ -349,20 +348,6 @@ check('문구: 미정', dueText(null) === '기한 미정')
   const only = collectMissingDocuments(r, TODAY, ['patent'])
   check('문구: 업무 지정 시 해당 서류만', only.length === 2, String(only.length))
   check('문구: 지정 업무의 서류', only.map((x) => x.key).join(',') === 'businessRegistration,representativeId')
-}
-{
-  // 진행 상황 보고
-  let r = client({ companyName: '가나테크' })
-  r = withService(r, 'patent', { status: 'done' })
-  r = withService(r, 'venture', { status: 'in_progress', nextStep: '평가자료 정리', dueDate: '2026-09-05' })
-  r = withService(r, 'incorporation', { status: 'on_hold' })
-  const msg = buildStatusReportMessage(r, TODAY)
-  check('보고: 업체명 포함', msg.includes('가나테크'))
-  check('보고: 완료 업무 표시', msg.includes('특허 출원: 완료'))
-  check('보고: 진행 업무 상태', msg.includes('벤처인증 (혁신성장유형): 진행 중'))
-  check('보고: 목표일·남은 일수', msg.includes('2026-09-05') && msg.includes('9일 남음'))
-  check('보고: 다음 단계 섹션', msg.includes('[다음 단계]') && msg.includes('평가자료 정리'))
-  check('보고: 보류 업무는 제외', !msg.includes('법인설립'))
 }
 
 /* ---------------- 업체 정렬(급한 순) ---------------- */

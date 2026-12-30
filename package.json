@@ -227,6 +227,7 @@
     "test:again": "vite build --config vite.again.config.mjs && node .again-out/again.mjs",
     "test:monthnews": "vite build --config vite.monthnews.config.mjs && node .monthnews-out/monthnews.mjs",
     "qa:monthnews": "node e2e/monthnews.mjs",
+    "qa:progress": "node e2e/progress.mjs",
     "qa:refer": "node e2e/refer.mjs",
     "qa:again": "node e2e/again.mjs",
     "qa:kakao": "node e2e/kakao.mjs",

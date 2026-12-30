@@ -9,7 +9,7 @@ import { contractWorks, halfLines, isHalfTerm, wholeLines } from '../contractWor
 import { contractCloseDraft, contractSavedText, contractedNamesOf, withContractClose, type ContractCloseDraft } from '../salesContract'
 import { createCustomService, ensureCustomServiceCatalog, ensureWorkItems, listCustomServices, loadCustomServicesIntoCatalog, normalizeCustomService, toServiceMeta, archiveCustomService } from '../customServiceService'
 import { SERVICES, registerCustomServices, serviceCallName, serviceFullName, serviceMeta, setBuiltinServicesHidden } from '../../content/clientOpsCatalog'
-import { buildStatusReportMessage } from '../clientOpsMessages'
+import { NOW_YM, buildMonthNews, hasProgress, newsText } from '../monthNews'
 import { clientOpsProgress } from '../clientOpsAlerts'
 import { doneClaimsOf, newDoneClaims, doneClaimText } from '../feeStatus'
 import { mergeClientEdits } from '../clientMerge'
@@ -23,6 +23,9 @@ import { clientNowItems } from '../../components/ops/clientNow'
 import { normalizeClientOps, withFee, withNewFee, withService } from '../clientOpsService'
 import { serviceStateOf, type ClientOpsRecord } from '../../types/clientOps'
 import { todayLocalDate } from '../../lib/appClock'
+
+/** D-1054 진행 상황 알리기 — 켠 줄로 만든 글 */
+const progressText = (r: ClientOpsRecord) => newsText(r, buildMonthNews(r, [], TODAY, NOW_YM).lines.filter((l) => l.on), NOW_YM, '')
 
 let passed = 0
 let failed = 0
@@ -99,15 +102,15 @@ await loadCustomServicesIntoCatalog(null)
   check('B2 완료 안내 — 업무 이름을 자르지 않는다', !!note && note.text.includes('맡겨 주신 벤처인증 대행 일을 마무리했습니다'), note?.text)
   const met = withFee(done, rest.id, { conditionMetAt: TODAY })
   check('B3 받을 때라고 적으면 청구 문구', outboundNotices([met], TODAY).some((n) => n.kind === 'fee' && n.title.startsWith('벤처인증 대행 잔금 150만원 · 청구할 때')), outboundNotices([met], TODAY).map((n) => n.title))
-  check('B4 진행 상황 문구 — 이 업체 업무만', buildStatusReportMessage(done, TODAY).includes('- 벤처인증 대행: 완료') && buildStatusReportMessage(done, TODAY).includes('- 경영 자문 서비스: 진행 중'))
+  check('B4 진행 상황 문구 — 이 업체 업무만', /벤처인증 대행 마무리/.test(progressText(done)) && progressText(done).includes('· 경영 자문 서비스 진행 중'), progressText(done))
   check('B5 성과 보고서 — 끝낸 업무 이름', buildClientReport(done, TODAY, 'contract').done.some((s) => s.label === '벤처인증 대행'))
 
   /* 다른 업체 */
   const other = lead('c2', { companyName: '다움에너지', status: 'active' } as Partial<ClientOpsRecord>)
-  check('O1 다른 업체의 진행 상황 문구에 이 업무가 안 나간다 — 알릴 것이 없으면 빈 글', buildStatusReportMessage(other, TODAY) === '')
+  check('O1 다른 업체의 진행 상황 문구에 이 업무가 안 나간다 — 알릴 것이 없으면 빈 글', progressText(other) === '' && !hasProgress(other))
   check('O2 다른 업체의 남은 업무 수에도 안 든다', clientOpsProgress(other, TODAY).servicesTotal === 0 && clientOpsProgress(done, TODAY).servicesTotal === 2)
   const old = { ...other, services: {} } as unknown as ClientOpsRecord
-  check('O3 항목이 생기기 전에 읽은 기록(칸 없음)도 멈추지 않는다', serviceStateOf(old.services, venture.key).status === 'not_started' && buildStatusReportMessage(old, TODAY) === '' && clientOpsProgress(old, TODAY).servicesDone === 0 && withService(old, venture.key, { status: 'in_progress' }).services[venture.key].status === 'in_progress')
+  check('O3 항목이 생기기 전에 읽은 기록(칸 없음)도 멈추지 않는다', serviceStateOf(old.services, venture.key).status === 'not_started' && progressText(old) === '' && clientOpsProgress(old, TODAY).servicesDone === 0 && withService(old, venture.key, { status: 'in_progress' }).services[venture.key].status === 'in_progress')
 
   /* 다음 업체 — 같은 이름을 다시 만들지 않는다 */
   const r2 = offer(lead('c3', { companyName: '다온' } as Partial<ClientOpsRecord>), [{ name: '벤처 인증 대행', fee: 200 }])
@@ -196,7 +199,7 @@ await loadCustomServicesIntoCatalog(null)
   check('P2 대표 화면은 예전 그대로 — 새 칩 없음 · 기본 업무 짐작', own.works === undefined && own.half === undefined && own.services.join() === 'venture', own)
   const o1 = withContractClose(r, own, AT)
   check('P3 대표 저장도 예전 모양 — 조건 없는 계약금 한 줄 · 벤처 진행 중 · 메모 · 다음 단계 그대로', o1.fees.length === 1 && o1.fees[0].conditionKind === undefined && o1.fees[0].serviceKey === null && o1.services.venture.status === 'in_progress' && o1.services.venture.nextStep === '' && o1.services.venture.note === '')
-  check('P4 대표의 진행 상황 문구 — 기본 업무는 예전처럼 · 손대지 않은 직접 만든 항목은 빠짐', buildStatusReportMessage(o1, TODAY).includes('시작 전') && !buildStatusReportMessage(o1, TODAY).includes('정책자금 컨설팅'))
+  check('P4 대표의 진행 상황 글 — 맡긴 일만(계약하지 않은 기본 업무를 고객 글에 "시작 전" 으로 늘어놓지 않는다 · D-1054)', /벤처/.test(progressText(o1)) && !progressText(o1).includes('시작 전') && !progressText(o1).includes('정책자금'), progressText(o1))
 }
 
 /* 계약 끝 — 업체 화면 */

@@ -455,7 +455,7 @@ let caseUrl = ''
   check('U4-1 휴대폰 — 머리 단추 셋 한 줄 · 돌아가는 단추 없음 · 안내판 한 줄(접힘) · 서류 칸 시작 ≤ 760px(로컬 저장 안내 한 줄 포함)', btnTops.every((t) => Math.abs(t - btnTops[0]) <= 6) && (await m3.getByTestId('client-back').count()) === 0 && (await m3.getByTestId('step-guide').getAttribute('data-min')) === '1' && shelf > 0 && shelf <= 760, { btnTops, shelf })
   await m3.getByTestId('client-more').click()
   await m3.waitForTimeout(300)
-  check('U4-2 [더보기] 맨 위 — AI 전략실 · 서류 요청 문구 · 진행 상황 보고(머리에서 옮긴 것)', (await m3.getByTestId('client-open-ai').count()) === 1 && (await m3.getByTestId('more-doc-request').isVisible()) && (await m3.getByTestId('more-status-report').isVisible()))
+  check('U4-2 [더보기] 맨 위 — AI 전략실 · 서류 요청 문구 · 진행 상황 알리기(머리에서 옮긴 것)', (await m3.getByTestId('client-open-ai').count()) === 1 && (await m3.getByTestId('more-doc-request').isVisible()) && (await m3.getByTestId('more-status-report').isVisible()))
   await m3.keyboard.press('Escape')
   await shot(m3, 'U4-docs-390')
   // U7 휴대폰은 목록 없음

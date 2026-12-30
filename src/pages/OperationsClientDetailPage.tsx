@@ -95,7 +95,6 @@ import {
 } from '../services/clientOpsAlerts'
 import {
   buildDocumentRequestMessage,
-  buildStatusReportMessage,
 } from '../services/clientOpsMessages'
 import {
   DOCUMENTS,
@@ -206,7 +205,8 @@ import { formatKrw } from '../lib/format'
 const ClientAiWork = lazy(() => import('../components/assistant/ClientAiWork').then((m) => ({ default: m.ClientAiWork })))
 import { ClientSalesCard } from '../components/sales/ClientSalesCard'
 import { useOfferSheet } from '../components/sales/useOfferSheet'
-import { useMonthNews, useMonthNewsDue } from '../components/ops/useMonthNews'
+import { useMonthNews, useMonthNewsDue, useProgressDue } from '../components/ops/useMonthNews'
+import { NOW_YM, hasProgress, isNowNews } from '../services/monthNews'
 import { useRefer, useReferDue } from '../components/ops/useRefer'
 import { referIndex, referredBy } from '../services/referral'
 import { SALES_SIMPLE } from '../config/salesSimple'
@@ -601,11 +601,12 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
   // D-1021 이번 달 한 일 알리기 — 지금 할 것 · [더보기] · ?news=1(말로) 이 같은 창
   const monthNews = useMonthNews({ workspaceId, onSaved: adoptSaved })
   const { enabled: newsEnabled, open: openNews } = monthNews
-  const newsDue = useMonthNewsDue(useMemo(() => (record ? [record] : []), [record]), today, workspaceId)
+  const self = useMemo(() => (record ? [record] : []), [record])
+  const newsDue = useMonthNewsDue(self, today, workspaceId)
   const newsParam = searchParams.get('news') ?? ''
   useEffect(() => {
     if (!newsParam || !recordName) return
-    if (latestRef.current) openNews(latestRef.current, /^\d{4}-(?:0[1-9]|1[0-2])$/.test(newsParam) && newsParam <= today.slice(0, 7) ? newsParam : undefined)
+    if (latestRef.current) openNews(latestRef.current, isNowNews(newsParam) || (/^\d{4}-(?:0[1-9]|1[0-2])$/.test(newsParam) && newsParam <= today.slice(0, 7)) ? newsParam : undefined)
     setSearchParams(
       (cur) => {
         const next = new URLSearchParams(cur)
@@ -639,7 +640,8 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
   }, [referParam, recordName])
   const leadJournal = useLeadJournal(record, workspaceId, viewingPilot, `${tab}|${record?.updatedAt ?? ''}`)
   const leadTouch = useMemo(() => (leadJournal ? journalTouch(leadJournal, today) : null), [leadJournal, today])
-  const nowItems = useClientNow(record, today, upl.state?.files.length ?? 0, tab === 'docs', twins.length > 1 ? `${twins.length}곳` : twins.length ? twins[0].companyName || '이름 없음' : '', newsDue.clients.length ? newsDue.ym : '', everyone, referDue[0]?.moment.why ?? '', leadJournal)
+  const progressNow = useProgressDue(self, today, workspaceId, leadTouch)
+  const nowItems = useClientNow(record, today, upl.state?.files.length ?? 0, tab === 'docs', twins.length > 1 ? `${twins.length}곳` : twins.length ? twins[0].companyName || '이름 없음' : '', newsDue.clients.length ? newsDue.ym : progressNow.clients.length ? progressNow.ym : '', everyone, referDue[0]?.moment.why ?? '', leadJournal)
   const [nowSheet, setNowSheet] = useState<'list' | 'notices' | 'renewal' | null>(null)
   // D-1028 계약을 저장한 알림의 [첫 안내 보기] — 영업 보드에서는 ?notices=1 로 이 화면의 보낼 안내를 연다
   const noticesParam = searchParams.get('notices') === '1'
@@ -665,7 +667,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
       if (now && twins.length) setGather({ a: now, others: twins })
     } else if (what === 'news') {
       const now = latestRef.current ?? record
-      if (now) openNews(now, newsDue.ym || undefined)
+      if (now) openNews(now, newsDue.clients.length ? newsDue.ym : progressNow.clients.length ? progressNow.ym : undefined)
     } else if (what === 'refer') {
       const now = latestRef.current ?? record
       if (now) openRefer(now)
@@ -2907,7 +2909,7 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
       {goOut.sheet}
       {kakao.sheet}
       {offerSheet.sheet}
-      {monthNews.sheet(newsDue)}
+      {monthNews.sheet(newsDue, progressNow)}
       {refer.sheet(referDue)}
 
       {originalsOpen && <DocOriginalsSheet record={record} today={today} onClose={() => setOriginalsOpen(false)} />}
@@ -2987,29 +2989,28 @@ function ClientDetailContent({ workspaceId, userId }: { workspaceId: string | nu
                   서류 올리기 링크 보내기{upl.state.files.length ? ` · 받은 서류 ${upl.state.files.length}` : ''}
                 </Button>
               )}
-              <Button
-                variant="ghost"
-                className={MORE_ROW}
-                data-testid="more-status-report"
-                onClick={() => {
-                  setMoreOpen(false)
-                  const text = buildStatusReportMessage(record, today)
-                  // D-1013 알릴 업무가 없으면 빈 문구 대신 업무 탭으로
-                  if (!text) {
-                    setTab('work')
-                    showToast('아직 시작한 업무가 없어요 — 업무를 진행 중으로 바꾸면 보고 문구가 만들어져요.')
-                    return
-                  }
-                  setMessage({
-                    title: '진행 상황 보고 문구',
-                    description: '업무별 현재 상태와 다음 단계를 정리했습니다.',
-                    text,
-                  })
-                }}
-              >
-                <ClipboardCopy aria-hidden="true" className="size-4" />
-                진행 상황 보고 문구
-              </Button>
+              {/* D-1054 '지금 어디까지 됐어요?' — 줄을 고르고 고쳐 보낸다(다음 할 일 · 내부 글은 꺼 둔 채) */}
+              {newsEnabled && (
+                <Button
+                  variant="ghost"
+                  className={MORE_ROW}
+                  data-testid="more-status-report"
+                  data-guide="fn-progress-news"
+                  onClick={() => {
+                    setMoreOpen(false)
+                    // D-1013 알릴 업무가 없으면 빈 창 대신 업무 탭으로
+                    if (!hasProgress(record)) {
+                      setTab('work')
+                      showToast('아직 시작한 업무가 없어요 — 업무를 진행 중으로 바꾸면 보낼 글이 만들어져요.')
+                      return
+                    }
+                    openNews(record, NOW_YM)
+                  }}
+                >
+                  <ClipboardCopy aria-hidden="true" className="size-4" />
+                  진행 상황 알리기
+                </Button>
+              )}
               {/* D-1021 그 달에 한 일 · 앞으로 할 일을 고객에게 — 줄을 고르고 고쳐 보낸다 */}
               {newsEnabled && contractStageOf(record.status) !== 'pre' && (
                 <Button

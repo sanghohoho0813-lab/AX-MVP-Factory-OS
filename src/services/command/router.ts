@@ -248,6 +248,8 @@ const TASK_SAID = /보내|발행|제출|작성|받을\s*날|마감|입금|서류
 const CLIENT_DEEP: readonly { re: RegExp; path: (id: string) => string; label: string; pro?: boolean; /** 구독 고객 계정에서 대신 여는 곳 */ basic?: { path: (id: string) => string; label: string } }[] = [
   // D-1021 '○○ 12월 한 일 보낼 글 써 줘 · 한 일 알리기 열어 줘' — 고객에게 보낼 한 통(내가 보는 '한 일 정리해 줘' 는 예전대로 최근 기록 한 장)
   { re: new RegExp(`^(?!.*(?:오늘|어제|그저께|이번\\s*주|지난\\s*주|금주|주간)).*${DID}.{0,12}(?:알리|알려\\s*드|보내|보낼|보고|글|문구)`), path: newsPath, label: '이번 달 한 일 알리기' },
+  // D-1054 '○○ 진행 상황 알릴 글 써 줘 · 어디까지 됐는지 고객에게 보낼 문구'(나에게 '진행 상황 알려 줘' 는 업체 한 줄 그대로)
+  { re: /(?:진행\s*상황|경과|어디까지\s*(?:됐|했|왔|진행)\S*).{0,14}(?:알리|알릴|알려\s*드|보내|보낼|문구|글\s*(?:써|좀|만들)|카톡|문자)/, path: (id) => `/ops/clients/${id}?news=now`, label: '진행 상황 알리기' },
   // D-1023 '○○ 소개 부탁 글 써 줘 · 소개 부탁해 줘' — 부탁 글 + 그대로 전달할 글('회사 소개 글 · 소개한 사람' 은 아니다)
   { re: new RegExp(`${REFER_BEFORE}소개\\s*(?:(?:를|좀|해\\s*달라고|시켜\\s*달라고)?\\s*(?:부탁|요청)(?!\\s*(?:했|드렸|한|받))|(?:부탁\\s*)?(?:링크|주소))(?!.*(?:메일|발표|PPT|피피티))`), path: (id) => `/ops/clients/${id}?refer=1`, label: '소개 부탁' },
   { re: /사례.{0,8}(?:릴스|쇼츠|틱톡|짧은\s*영상)/, path: (id) => `/marketing/shorts?case=${id}`, label: '이 업체 사례로 짧은 영상 대본' },
@@ -258,7 +260,7 @@ const CLIENT_DEEP: readonly { re: RegExp; path: (id: string) => string; label: s
   { re: /(?:1\s*년|일\s*년|연간)\s*(?:자금\s*)?(?:일정표|일정|계획표?)|자금\s*일정표?/, path: (id) => `/ops/clients/${id}?tab=smart&year=1`, label: '1년 자금 일정표', pro: true },
   { re: /연간\s*보고/, path: (id) => `/ops/clients/${id}?tab=portal&make=annual`, label: '연간 보고 만들기', pro: true },
   { re: /월간\s*보고|이번\s*달\s*보고|지난달\s*보고/, path: (id) => `/ops/clients/${id}?tab=portal&make=monthly`, label: '월간 보고 만들기', pro: true, basic: { path: newsPath, label: '이번 달 한 일 알리기' } },
-  { re: /경과\s*보고|진행\s*보고/, path: (id) => `/ops/clients/${id}?tab=portal&make=progress`, label: '경과 보고 만들기', pro: true },
+  { re: /경과\s*보고|진행\s*보고/, path: (id) => `/ops/clients/${id}?tab=portal&make=progress`, label: '경과 보고 만들기', pro: true, basic: { path: (id) => `/ops/clients/${id}?news=now`, label: '진행 상황 알리기' } },
   // D-789 그 화면이 원래 받는 주소 값 둘 더 — 성과 보고서(?report=1) · 고객이 올린 서류 넣기(?inbox=1 — 올린 것이 없으면 서류함만)
   { re: /성과\s*보고서?/, path: (id) => `/ops/clients/${id}?report=1`, label: '성과 보고서' },
   // D-814 종류를 말하지 않은 '○○ 보고서 만들어 줘' — 고객 플랫폼 탭(거기서 경과 · 월간 · 연간을 고른다)

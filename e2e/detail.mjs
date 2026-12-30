@@ -1659,14 +1659,14 @@ for (const vp of [{ tag: '1440', w: 1440, h: 900 }, { tag: '390', w: 390, h: 844
   check(`D-314 ${vp.tag} 다음 약속은 그대로(덮지 않음)`, after.nextAction === before.nextAction && after.nextActionDueDate === before.nextActionDueDate)
   await page.keyboard.press('Escape')
   await page.waitForTimeout(300)
-  // 진행 상황 보고 문구에는 단추가 없다(요청이 아니다)
+  // D-1054 진행 상황 알리기 — 서류 요청 창이 아니라 줄을 고르는 창(서류를 부탁한 할 일은 생기지 않는다)
   await page.goto(BASE + '/ops/clients/cli_hansol', { waitUntil: 'networkidle' })
   await page.waitForTimeout(700)
   // U4(D-544) PC · 휴대폰 모두 [더보기] 안
   await page.getByTestId('client-more').click()
   await page.getByTestId('more-status-report').click()
-  await page.locator('[role="dialog"] textarea').first().waitFor({ timeout: 4000 })
-  check(`D-314 ${vp.tag} 진행 상황 보고 문구에는 [보냈어요] 없음`, (await page.getByTestId('message-followup').count()) === 0)
+  await page.locator('[data-testid="news-sheet"][data-ym="now"][data-ready="1"]').waitFor({ timeout: 6000 })
+  check(`D-314 ${vp.tag} 진행 상황 알리기에는 서류 요청의 [보냈어요] 없음`, (await page.getByTestId('message-followup').count()) === 0)
   check(`D-314 ${vp.tag} 넘침 0 · 오류 0`, (await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)) <= 0 && errors.length === 0, errors.join(' | '))
   await ctx.close()
 }

@@ -27,6 +27,14 @@ export const WHATS_NEW_MAX = 10
 
 export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
   {
+    id: 'progress-news',
+    date: '2026-12-30',
+    title: "'지금 어디까지 됐어요?' 에 보낼 글이 바로 나와요",
+    how: '고객 화면 › [더보기] › [진행 상황 알리기] 를 누르세요. 몇 단계까지 왔는지 · 다음 할 일 · 부탁드릴 서류가 한 통으로 나와요. 맡은 일이 진행 중인데 2주 넘게 소식을 전하지 않은 고객은 오늘 화면에서 먼저 알려 줘요.',
+    path: '/ops/clients',
+    cta: '고객 관리 열기',
+  },
+  {
     id: 'work-steps',
     date: '2026-12-30',
     title: '업무 하는 순서를 적어 두면 다음 고객에게도 그대로 나와요',
@@ -90,14 +98,6 @@ export const WHATS_NEW: ReadonlyArray<WhatsNewItem> = [
     how: '고객 화면 [더보기] › [자금 · 지원사업 보기] 에 신청한 곳과 마감일을 적어 두세요. 마감이 지나면 냈는지, 때가 되면 결과가 나왔는지, 승인된 뒤에는 돈이 들어왔는지 여쭤봐요. 들어왔다고 답하면 성공보수를 청구할 때가 됐다고 알려 드려요.',
     path: '/ops/decide',
     cta: '확인할 것 보기',
-  },
-  {
-    id: 'contract-start',
-    date: '2026-12-30',
-    title: '계약하면 고객에게 보낼 첫 안내 글이 만들어져요',
-    how: '계약을 저장하면 알림에 [첫 안내 보기] 가 떠요 — 맡겨 주신 일 · 비용과 내는 때 · 보내 주실 서류가 한 통이에요. 내 정보에 받을 계좌를 적어 두면 계좌도 같이 들어가요.',
-    path: '/me?open=company',
-    cta: '받을 계좌 적기',
   },
   {
     id: 'offer-sheet',

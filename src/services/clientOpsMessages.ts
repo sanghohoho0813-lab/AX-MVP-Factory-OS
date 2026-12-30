@@ -1,24 +1,21 @@
 /**
  * 고객에게 보낼 문구 자동 생성 (순수 함수).
  *
- * 컨설팅에서 가장 자주 반복되는 일 — "이 서류 보내주세요" 요청과
- * "지금 이만큼 진행됐습니다" 보고 — 를 한 번에 만들어 복사할 수 있게 한다.
+ * 컨설팅에서 가장 자주 반복되는 일 — "이 서류 보내주세요" 요청 — 을 한 번에 만들어 복사할 수 있게 한다.
+ * "지금 이만큼 진행됐습니다" 는 monthNews.ts(진행 상황 알리기 — D-1054).
  */
 
 import { customerWho } from './customerWho'
 import type { ClientOpsRecord, DocumentKey, ServiceKey } from '../types/clientOps'
-import { isCustomServiceKey, serviceStateOf } from '../types/clientOps'
+import { serviceStateOf } from '../types/clientOps'
 import {
   DOCUMENTS,
   SERVICES,
-  SERVICE_STATUS_LABEL,
   documentMeta,
-  isServiceOpen,
   isServiceStarted,
-  isServiceTouched,
   serviceMeta,
 } from '../content/clientOpsCatalog'
-import { documentStatus, documentsWithExpiry, dueText, daysLeftFrom } from './clientOpsAlerts'
+import { documentStatus, documentsWithExpiry } from './clientOpsAlerts'
 
 /** 서류별 "어디서 떼는지" 한 줄 안내 */
 export const WHERE_TO_GET: Readonly<Record<DocumentKey, string>> = {
@@ -128,28 +125,4 @@ export function buildDocumentRequestMessage(
     ``,
     `준비되시는 대로 보내주시면 바로 진행하겠습니다. 감사합니다.`,
   ].join('\n')
-}
-
-/** 진행 상황 보고 문구 — 알릴 업무가 하나도 없으면 ''(빈 문구를 보내지 않게) */
-export function buildStatusReportMessage(record: ClientOpsRecord, today: string): string {
-  const name = customerWho(record)
-  // D-1013 직접 만든 항목은 작업공간이 함께 쓰는 목록이다 — 이 업체에서 손대지 않은 것(다른 업체 일)을 고객 글에 '시작 전' 으로 넣지 않는다. '해당 없음' 도 알릴 일이 아니다
-  const rows = SERVICES.filter((s) => {
-    const st = serviceStateOf(record.services, s.key)
-    return st.status !== 'on_hold' && st.status !== 'not_applicable' && (!isCustomServiceKey(s.key) || isServiceTouched(st))
-  }).map((s) => {
-    const st = serviceStateOf(record.services, s.key)
-    const due = st.dueDate ? ` (목표 ${st.dueDate}, ${dueText(daysLeftFrom(today, st.dueDate))})` : ''
-    return `- ${s.label}: ${SERVICE_STATUS_LABEL[st.status]}${due}`
-  })
-
-  const nextSteps = SERVICES.filter(
-    (s) => isServiceOpen(serviceStateOf(record.services, s.key).status) && serviceStateOf(record.services, s.key).nextStep.trim() !== '',
-  ).map((s) => `- ${s.label}: ${serviceStateOf(record.services, s.key).nextStep}`)
-
-  if (rows.length === 0) return ''
-  const out = [`안녕하세요, ${name}.`, ``, `${record.companyName} 진행 상황 공유드립니다.`, ``, ...rows]
-  if (nextSteps.length > 0) out.push(``, `[다음 단계]`, ...nextSteps)
-  out.push(``, `문의사항 있으시면 편하게 연락 주세요. 감사합니다.`)
-  return out.join('\n')
 }

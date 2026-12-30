@@ -7,6 +7,8 @@
  *  - 내부 글(할 일 · 다음 할 일 · 떨어진 까닭)은 꺼 둔 채 '고객이 봐도 되면 켜기' — 업무 일기는 사람이 켜기 전에는 고객 글에 들어가지 않는다.
  *  - 영업자 · 수수료 · 메모 · 판정 · 예상 금액은 넣지 않는다.
  *  - 보내는 것은 사람이다. [보냈어요] 는 보낼 안내와 같은 길(notices `news:YYYY-MM`).
+ *
+ * D-1054 '지금 어디까지 됐어요?' — 달을 기다리지 않는 한 통(ym = 'now')도 같은 줄 · 같은 창 · 같은 [보냈어요](notices `news:now:<보낸 날>`).
  * 규칙으로 만든 글이다(AI 아님).
  */
 import { feeFamily, feeSayName } from './feeParts'
@@ -25,8 +27,11 @@ import { kindOfEntry } from './journalKind'
 import { addYm, dueIn, LAST_DAY, monthOf, ymOfDay } from './monthlyFee'
 import { MEET_NOTICE_SKIP, MEET_NOTICE_WORDS, wonShortText, type OutboundNotice } from './outbound'
 import { EMPTY_SUBSIDY, subsidyLines, subsidyNote, type SubsidyBook } from './subsidyIncome'
+import { careItemFor } from './clientCare'
 import { customerWho } from './customerWho'
-import { stepsDoneIn } from './workStepsCore'
+import { nextOf, stepCount, stepsDoneIn } from './workStepsCore'
+import { isUsualStep } from './workStepsUsual'
+import type { ContactTouch } from './recontact'
 
 export type NewsGroup = 'did' | 'doing' | 'next' | 'ask' | 'fee'
 export const NEWS_GROUPS: readonly NewsGroup[] = ['did', 'doing', 'next', 'ask', 'fee']
@@ -63,6 +68,17 @@ const dayOf = (v: string | null | undefined): string => (!v ? '' : DAY.test(v) ?
 const md = (d: string): string => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`
 export const monthWord = (ym: string): string => `${Number(ym.slice(5, 7))}월`
 export const newsKey = (ym: string): string => `news:${ym}`
+/** D-1054 달이 아니라 '지금 어디까지' */
+export const NOW_YM = 'now'
+export const isNowNews = (ym: string): boolean => ym === NOW_YM
+/** 창 · 알림에서 부르는 이름 — '12월 한 일' · '진행 상황' */
+export const newsName = (ym: string): string => (isNowNews(ym) ? '진행 상황' : `${monthWord(ym)} 한 일`)
+/** 지금 어디까지를 마지막으로 알린 날(한 일 알리기도 친다) — 없으면 '' */
+export function newsTold(record: Pick<ClientOpsRecord, 'notices'>, nowOnly = false): string {
+  let day = ''
+  for (const [k, v] of Object.entries(record.notices ?? {})) if (k.startsWith(nowOnly ? `news:${NOW_YM}:` : 'news:') && DAY.test(v) && v > day) day = v
+  return day
+}
 const plainDoc = (label: string): string => label.replace(/\s*\(\d+\)$/, '').trim()
 export const tidyLine = (s: string): string => s.replace(/\s+/g, ' ').trim().slice(0, NEWS_LINE_MAX).trim()
 
@@ -175,15 +191,95 @@ export function withoutNewsSkipped(record: ClientOpsRecord, ym: string): ClientO
   return { ...record, decided: rest }
 }
 
+/* ------------------------------------------------------------------ */
+/* D-1054 지금 어디까지 — 2주째 소식을 안 전한 곳                              */
+/* ------------------------------------------------------------------ */
+
+/** 맡은 일이 진행 중인데 이만큼 소식이 없으면 '진행 상황을 알릴 때' */
+export const PROGRESS_DAYS = 14
+/** 이보다 오래된 일까지 거슬러 적지 않는다 */
+const PROGRESS_BACK = 120
+const gap = (from: string, to: string): number => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000)
+
+/** 진행 중인 일의 시작 날들 — 업무 · 심사를 기다리는 신청 */
+export function openWork(record: ClientOpsRecord): { name: string; from: string }[] {
+  const out: { name: string; from: string }[] = []
+  for (const [key, st] of Object.entries(record.services ?? {}) as [ServiceKey, ClientOpsRecord['services'][ServiceKey] | undefined][])
+    if (st?.status === 'in_progress') out.push({ name: serviceFullName(key), from: dayOf(st.startedAt) })
+  for (const a of record.fundingApplications ?? [])
+    if (!isGrantBookmark(a) && (a.status === 'submitted' || a.status === 'reviewing')) out.push({ name: `${a.programName.trim() || '지원사업'} 심사`, from: dayOf(a.submittedAt) })
+  return out
+}
+
+/** 알릴 업무가 하나라도 있나 — 진행 중 · 회신을 기다리는 중 · 끝낸 업무 */
+export const hasProgress = (record: ClientOpsRecord): boolean =>
+  openWork(record).length > 0 || (Object.values(record.services ?? {}) as (ClientOpsRecord['services'][ServiceKey] | undefined)[]).some((st) => st?.status === 'done' || st?.status === 'waiting_client')
+
+function progressSince(record: ClientOpsRecord, told: string, today: string): string {
+  const back = addDaysLocal(today, -PROGRESS_BACK)
+  if (DAY.test(told)) return told < back ? back : addDaysLocal(told, 1)
+  const from = [...openWork(record).map((w) => w.from), dayOf(record.contract.signedAt)].filter((d) => DAY.test(d) && d <= today).sort()[0] ?? ''
+  return !from || from < back ? back : from
+}
+
+export interface ProgressDue {
+  client: ClientOpsRecord
+  /** 마지막으로 소식을 전한(이야기한) 지 며칠째 */
+  days: number
+  /** 무슨 일이 진행 중인가 — '벤처인증 대행' · 여럿이면 ' 외 1건' */
+  what: string
+}
+
+/**
+ * 진행 상황을 알릴 때인 업체 — 계약 중 · 진행 중인 일이 있고 · 이야기하거나 글을 보낸 지 2주가 넘었고 · 사흘 안에 만날 약속이 없는 곳.
+ * 매달 받는 고객은 '한 일 알리기' 가 챙기고 · 고객 답을 기다리는 일만 있으면 '회신 부탁' 이 챙기고 · 안부 · 재계약 줄에 이미 있는 고객은 거기서 챙긴다.
+ * 업무 일기를 읽기 전(null)에는 모른다.
+ */
+export function progressDue(records: readonly ClientOpsRecord[], today: string, touch: ReadonlyMap<string, ContactTouch> | null | undefined): ProgressDue[] {
+  if (!touch) return []
+  const out: ProgressDue[] = []
+  for (const r of records) {
+    if (r.archivedAt || contractStageOf(r.status) !== 'signed') continue
+    const open = openWork(r)
+    if (!open.length || r.fees.some((f) => !!f.monthly && !f.receivedAt && (feeMonth(f) >= ymOfDay(today) || (DAY.test(f.dueDate) && f.dueDate >= today)))) continue
+    const skipped = r.decided?.[newsKey(NOW_YM)]
+    if (skipped?.a === 'no' && gap(dayOf(skipped.at), today) < PROGRESS_DAYS) continue
+    const next = r.nextActionDueDate ?? ''
+    if (DAY.test(next) && next >= today && next <= addDaysLocal(today, 3) && MEET_NOTICE_WORDS.test(r.nextAction ?? '')) continue
+    const t = touch.get(r.id)
+    if (careItemFor(r, today, t)) continue
+    const last = [
+      // 입금 안내 · 명절 인사 · 소개 부탁은 일이 어디까지 왔는지 알린 것이 아니다
+      ...Object.entries(r.notices ?? {}).flatMap(([k, v]) => (/^(?:fee|greet|refer|thanks):/.test(k) ? [] : [v])),
+      t?.last ?? '',
+      t?.talked ?? '',
+      dayOf(r.care?.lastContactAt),
+      dayOf(r.contract.signedAt),
+      ...(r.sales?.meetings ?? []).map((m) => dayOf(m.at)),
+      ...(r.docRequests ?? []).flatMap((q) => [dayOf(q.sentAt), dayOf(q.resentAt)]),
+      // 이제 막 시작한 일은 아직 알릴 것이 없다(여럿이면 가장 먼저 시작한 일부터 센다)
+      open.map((w) => w.from).filter((d) => DAY.test(d)).sort()[0] ?? '',
+    ]
+      .filter((d) => DAY.test(d) && d <= today)
+      .sort()
+      .at(-1)
+    const days = last ? gap(last, today) : PROGRESS_DAYS
+    if (days < PROGRESS_DAYS) continue
+    out.push({ client: r, days, what: open.length > 1 ? `${open[0].name} 외 ${open.length - 1}건` : open[0].name })
+  }
+  return out.sort((a, b) => b.days - a.days || a.client.companyName.localeCompare(b.client.companyName, 'ko'))
+}
+
 export function buildMonthNews(record: ClientOpsRecord, journal: readonly JournalEntry[], today: string, ym: string, subsidy: SubsidyBook = EMPTY_SUBSIDY): MonthNews {
-  if (!YM.test(ym)) return { ym, lines: [] }
-  const from = `${ym}-01`
-  const end = dueIn(ym, LAST_DAY)
+  const live = isNowNews(ym)
+  if (!live && !YM.test(ym)) return { ym, lines: [] }
+  const from = live ? '' : `${ym}-01`
+  const end = live ? today : dueIn(ym, LAST_DAY)
   const to = end < today ? end : today
-  const until = dueIn(addYm(ym, 1), LAST_DAY)
+  const until = live ? addDaysLocal(today, 31) : dueIn(addYm(ym, 1), LAST_DAY)
   // 지난달 글을 25일에 보냈으면 그 뒤 월말까지 한 일은 이번 달 글에(어느 달 글에도 안 실리는 날이 없게)
-  const lastSent = record.notices?.[newsKey(addYm(ym, -1))] ?? ''
-  const since = DAY.test(lastSent) && lastSent < from ? addDaysLocal(lastSent, 1) : from
+  const lastSent = live ? newsTold(record) : (record.notices?.[newsKey(addYm(ym, -1))] ?? '')
+  const since = live ? progressSince(record, lastSent, today) : DAY.test(lastSent) && lastSent < from ? addDaysLocal(lastSent, 1) : from
   const inMonth = (d: string) => DAY.test(d) && d >= since && d <= to
   const ahead = (d: string) => DAY.test(d) && d > today && d <= until
   const lines: NewsLine[] = []
@@ -264,8 +360,10 @@ export function buildMonthNews(record: ClientOpsRecord, journal: readonly Journa
     else if (MEET_TODO.test(text) && isThem(record, text)) meets.push(day)
     else if (!INNER_TODO.test(text) && !INNER_KEY.test(e.serviceKey ?? '') && !reqTodos.has(e.id)) todos.push({ id: e.id, day, text })
   }
-  if (meets.length) add('meet', 'did', `만나 뵌 날 — ${dayList(meets)}`)
-  if (calls.length) add('call', 'did', `통화드린 날 — ${dayList(calls)}`)
+  // D-1054 '어디까지 됐나' 를 알리는 글에 통화한 날은 보통 적지 않는다
+  const talkedOff = live ? { on: false, why: '만나거나 통화한 날도 적으려면 켜세요' } : {}
+  if (meets.length) add('meet', 'did', `만나 뵌 날 — ${dayList(meets)}`, talkedOff)
+  if (calls.length) add('call', 'did', `통화드린 날 — ${dayList(calls)}`, talkedOff)
 
   const docNames = [
     ...new Set(
@@ -283,7 +381,8 @@ export function buildMonthNews(record: ClientOpsRecord, journal: readonly Journa
 
   // D-1052 이 달에 끝낸 걸음 — 내가 일하려고 적은 글이라 꺼 둔 채(고객이 봐도 되면 켠다)
   for (const s of stepsDoneIn(record, '0000-01-01', to).filter((x) => inMonth(x.on) && !INNER_TODO.test(x.text)).slice(-TODO_MAX))
-    add(`did-step:${s.key}:${s.id}`, 'did', `${serviceFullName(s.key)} — ${s.text} (${md(s.on)})`, { on: false, why: '업무 순서에서 끝낸 일이에요 — 고객이 봐도 되면 켜세요' })
+    // D-1054 지금 어디까지에는 — '서류 받기 · 신청하기' 처럼 보통 순서 그대로인 글은 켠 채(고쳐 적은 글은 꺼 둔 채)
+    add(`did-step:${s.key}:${s.id}`, 'did', `${serviceFullName(s.key)} — ${s.text} (${md(s.on)})`, live && isUsualStep(serviceFullName(s.key), s.text) ? {} : { on: false, why: '업무 순서에서 끝낸 일이에요 — 고객이 봐도 되면 켜세요' })
 
   /* 하고 있는 일 */
   const waiting: { name: string; day: string }[] = []
@@ -292,8 +391,15 @@ export function buildMonthNews(record: ClientOpsRecord, journal: readonly Journa
     const name = serviceFullName(key)
     const goal = DAY.test(st.dueDate) && st.dueDate >= today ? ` (목표 ${md(st.dueDate)})` : ''
     if (st.status === 'waiting_client') waiting.push({ name, day: dayOf(st.waitingSince) })
-    else add(`svc:${key}`, 'doing', `${name} ${inMonth(dayOf(st.startedAt)) ? '시작' : '진행 중'}${goal}`)
-    if (st.nextStep.trim()) add(`step:${key}`, 'next', `${name} — ${st.nextStep}`, { on: false, why: '업무에 적어 둔 다음 할 일이에요 — 고객이 봐도 되면 켜세요' })
+    else {
+      // D-1054 순서를 적어 둔 업무는 몇 단계까지 왔는지(숫자만 — 걸음 글은 따로 고른다)
+      const n = stepCount(st)
+      const far = n && n.done > 0 ? (n.next ? `${n.all}단계 중 ${n.done}단계까지 마침` : `${n.all}단계를 모두 마치고 마무리 중`) : ''
+      add(`svc:${key}`, 'doing', far ? `${name} — ${far}${goal}` : `${name} ${inMonth(dayOf(st.startedAt)) && !live ? '시작' : '진행 중'}${goal}`)
+    }
+    const step = nextOf(st.steps)
+    if (live && step && isUsualStep(name, step.text)) add(`step:${key}`, 'next', `${name} — ${step.text}${step.due && step.due >= today ? ` (${md(step.due)}까지)` : ''}`)
+    else if (st.nextStep.trim()) add(`step:${key}`, 'next', `${name} — ${st.nextStep}`, { on: false, why: '업무에 적어 둔 다음 할 일이에요 — 고객이 봐도 되면 켜세요' })
   }
 
   /* 앞으로 챙길 일 */
@@ -329,7 +435,8 @@ export function buildMonthNews(record: ClientOpsRecord, journal: readonly Journa
 
   /* 입금 안내 */
   // 일부만 받은 달은 나머지 줄(매달 묶음 밖)이 아직 남은 돈이다
-  const monthRows = [...new Map(monthlyFeesFor(record, ym).flatMap((f) => feeFamily(record.fees, f.id)).map((f) => [f.id, f])).values()]
+  // D-1054 지금 어디까지에는 돈 이야기를 싣지 않는다(입금 안내가 따로 있다)
+  const monthRows = live ? [] : [...new Map(monthlyFeesFor(record, ym).flatMap((f) => feeFamily(record.fees, f.id)).map((f) => [f.id, f])).values()]
   for (const f of monthRows) {
     if (f.receivedAt || !(f.amount && f.amount > 0) || !DAY.test(f.dueDate)) continue
     add(`fee:${f.id}`, 'fee', `${monthWord(ym)}분 ${feeName(feeSayName(f.label))} ${wonShortText(f.amount)} — ${f.dueDate < today ? `${md(f.dueDate)} 예정일이 지나 확인 부탁드립니다` : `${md(f.dueDate)}까지 부탁드립니다`}`, {
@@ -342,7 +449,7 @@ export function buildMonthNews(record: ClientOpsRecord, journal: readonly Journa
 }
 
 export const NEWS_TITLE: Record<Exclude<NewsGroup, 'did'>, string> = { doing: '지금 하고 있는 일', next: '앞으로 챙길 일', ask: '부탁드릴 것', fee: '입금 안내' }
-export const newsTitle = (group: NewsGroup, ym: string): string => (group === 'did' ? `${monthWord(ym)}에 한 일` : NEWS_TITLE[group])
+export const newsTitle = (group: NewsGroup, ym: string): string => (group === 'did' ? (isNowNews(ym) ? '그동안 한 일' : `${monthWord(ym)}에 한 일`) : NEWS_TITLE[group])
 
 /** 켠 줄 → 묶음 */
 export function newsSections(lines: readonly Pick<NewsLine, 'group' | 'text'>[], ym: string): { group: NewsGroup; title: string; lines: string[] }[] {
@@ -357,7 +464,7 @@ export function newsText(record: ClientOpsRecord, lines: readonly Pick<NewsLine,
   const what = has('did') ? `${monthWord(ym)}에 한 일${has('doing') || has('next') ? '과 앞으로 할 일' : ''}` : '하고 있는 일과 앞으로 할 일'
   return [
     `안녕하세요, ${customerWho(record)}.${sender.trim() ? ` ${sender.trim()}입니다.` : ''}`,
-    `${what}을 정리해 드립니다.`,
+    isNowNews(ym) ? '맡겨 주신 일이 지금 어디까지 왔는지 알려 드립니다.' : `${what}을 정리해 드립니다.`,
     ...secs.flatMap((s) => ['', `[${s.title}]`, ...s.lines.map((l) => `· ${l}`)]),
     '',
     '궁금하신 점은 편하게 말씀해 주세요. 감사합니다.',
@@ -365,14 +472,14 @@ export function newsText(record: ClientOpsRecord, lines: readonly Pick<NewsLine,
 }
 
 /** [보냈어요] 가 남길 것 — 보낼 안내와 같은 모양(같은 저장 · 같은 되돌리기) */
-export function newsNotice(record: ClientOpsRecord, lines: readonly NewsLine[], ym: string, text: string): OutboundNotice {
-  const id = newsKey(ym)
+export function newsNotice(record: ClientOpsRecord, lines: readonly NewsLine[], ym: string, text: string, today: string): OutboundNotice {
+  const id = isNowNews(ym) ? `${newsKey(ym)}:${today}` : newsKey(ym)
   return {
     key: `${record.id}|${id}`,
     kind: 'news',
     clientId: record.id,
     companyName: record.companyName || '(이름 없음)',
-    title: `${monthWord(ym)} 한 일 알리기`,
+    title: `${newsName(ym)} 알리기`,
     text,
     phone: record.contactPhone ?? '',
     mark: { type: 'notice', id, more: { ids: lines.flatMap((l) => l.told ?? []), resend: lines.flatMap((l) => l.resend ?? []), close: [] } },

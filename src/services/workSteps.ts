@@ -15,6 +15,7 @@ import { STEP_MAX, cleanStep, nextStepText } from './workStepsCore'
 import { withActivity } from './clientOpsActivity'
 import { withService } from './clientOpsService'
 
+export { isUsualStep, starterSteps } from './workStepsUsual'
 export { STEP_MAX, STEP_TEXT_MAX, cleanStep, nextOf, normalizeSteps, stepCount, stepsDoneIn } from './workStepsCore'
 
 const newStepId = (): string => `st_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
@@ -119,17 +120,4 @@ export function lastSteps(records: readonly ClientOpsRecord[], key: ServiceKey, 
     if (!best || at > best.at) best = { clientId: r.id, name: r.companyName, steps: st.steps.map((s) => s.text), at }
   }
   return best ? { clientId: best.clientId, name: best.name, steps: best.steps } : null
-}
-
-const STARTERS: [RegExp, string[]][] = [
-  [/교육|강의|특강|워크숍|세미나|코칭/, ['날짜 정하기', '자료 만들기', '진행하기', '후기 받기']],
-  [/홈페이지|디자인|영상|브랜딩|마케팅|광고|제작|카탈로그/, ['자료 · 사진 받기', '초안 만들기', '의견 받아 고치기', '완성해서 전해 드리기']],
-  [/자금|지원금|지원사업|바우처|보조금|공고|대출/, ['서류 받기', '신청서 쓰기', '신청하기', '보완 · 실사 챙기기', '결과 알려 드리기']],
-  [/인증|벤처|이노비즈|메인비즈|ISO|연구소|특허|상표|디자인권|등록|설립/i, ['서류 받기', '신청서 쓰기', '신청하기', '보완 · 심사 챙기기', '확인서 받아 드리기']],
-  [/자문|고문|기장|관리/, ['자료 받기', '지금 상황 살펴보기', '이번 달 할 일 정하기', '진행 상황 알려 드리기']],
-]
-
-/** 처음 적을 때 빈 칸 대신 — 누구나 아는 큰 순서만(고쳐 쓰라고 내민다) */
-export function starterSteps(label: string): string[] {
-  return STARTERS.find(([re]) => re.test(label))?.[1] ?? ['자료 받기', '지금 상황 살펴보기', '방안 정리하기', '설명드리기', '실행 도와 드리기']
 }

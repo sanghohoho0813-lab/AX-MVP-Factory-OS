@@ -2,11 +2,13 @@
 import { normalizeClientOps } from '../clientOpsService'
 import type { ClientOpsRecord } from '../../types/clientOps'
 import type { JournalEntry } from '../../types/bridge'
-import { buildMonthNews, feeMonth, monthNewsDue, monthlyFeesFor, newsMonthDue, newsMonthNow, newsNotice, newsText, withNewsSkipped, withoutNewsSkipped, type NewsLine } from '../monthNews'
+import { NOW_YM, buildMonthNews, feeMonth, newsKey, newsTold, progressDue, monthNewsDue, monthlyFeesFor, newsMonthDue, newsMonthNow, newsNotice, newsText, withNewsSkipped, withoutNewsSkipped, type NewsLine } from '../monthNews'
 import { withMonthly } from '../monthlyFee'
 import { outboundNotices, withNoticeSent } from '../outbound'
 import { careItemFor, lastTouchOf } from '../clientCare'
 import { withDocRequest } from '../docRequests'
+import { withSteps, withStepDone } from '../workSteps'
+import { journalTouch } from '../recontact'
 import { planCommand } from '../command/router'
 import { normalizeSpoken } from '../command/spoken'
 
@@ -136,7 +138,7 @@ const texts = (lines: readonly NewsLine[], group?: string, on = true) => lines.f
   if (dr.docRequests?.[0]) dr.docRequests[0] = { ...dr.docRequests[0], dueOn: '2027-01-20' }
   const dl = buildMonthNews(dr, [], T, YM).lines.filter((l) => l.group === 'ask')
   check('주시기로 한 날 전 서류 — 언제까지인지만 · 다시 부탁으로 치지 않는다', dl.length === 1 && dl[0].text === '1/20까지 주시기로 하신 서류 — 재무제표' && !dl[0].resend, dl)
-  const after = withNoticeSent(dr, newsNotice(dr, dl, YM, 'x'), T).record
+  const after = withNoticeSent(dr, newsNotice(dr, dl, YM, 'x', T), T).record
   check('보낸 뒤에도 사흘 만에 독촉이 뜨지 않는다', !outboundNotices([after], '2026-12-31').some((x) => x.kind === 'docs'), outboundNotices([after], '2026-12-31').map((x) => x.title))
 
   const late = base({ notices: { 'news:2026-12': '2026-12-26' }, services: { venture: svc({ status: 'done', completedAt: '2026-12-30T03:00:00.000Z' }), policyFund: svc({ status: 'done', completedAt: '2026-12-20T03:00:00.000Z' }) } })
@@ -151,7 +153,7 @@ const texts = (lines: readonly NewsLine[], group?: string, on = true) => lines.f
   const done = base({ services: { venture: svc({ status: 'done', completedAt: '2026-12-27T03:00:00.000Z' }), policyFund: svc({ status: 'waiting_client', waitingSince: '2026-12-15T03:00:00.000Z' }) } })
   const dv = buildMonthNews(done, [], T, YM).lines.filter((l) => l.on)
   const kinds = (r2: ClientOpsRecord) => outboundNotices([r2], T).map((x) => x.kind)
-  check('한 글로 알린 마무리 · 회신 부탁은 같은 날 또 뜨지 않는다', kinds(done).includes('done') && kinds(done).includes('reply') && !kinds(normalizeClientOps(withNoticeSent(done, newsNotice(done, dv, YM, 'x'), T).record)).some((k) => k === 'done' || k === 'reply'), [kinds(done), kinds(withNoticeSent(done, newsNotice(done, dv, YM, 'x'), T).record)])
+  check('한 글로 알린 마무리 · 회신 부탁은 같은 날 또 뜨지 않는다', kinds(done).includes('done') && kinds(done).includes('reply') && !kinds(normalizeClientOps(withNoticeSent(done, newsNotice(done, dv, YM, 'x', T), T).record)).some((k) => k === 'done' || k === 'reply'), [kinds(done), kinds(withNoticeSent(done, newsNotice(done, dv, YM, 'x', T), T).record)])
 }
 /* 입금 줄은 꺼 둔 채 */
 {
@@ -188,7 +190,7 @@ const texts = (lines: readonly NewsLine[], group?: string, on = true) => lines.f
   const lines = buildMonthNews(r, [], T, YM).lines
   const fee = lines.filter((l) => l.group === 'fee')
   const LATER = '2026-12-30'
-  const { record: sent, undo } = withNoticeSent(r, newsNotice(r, fee, YM, 'x'), T)
+  const { record: sent, undo } = withNoticeSent(r, newsNotice(r, fee, YM, 'x', T), T)
   check('[보냈어요] — 그 달 한 번 · 저장을 거쳐도 남음', normalizeClientOps(sent).notices?.['news:2026-12'] === T && monthNewsDue([normalizeClientOps(sent)], T).clients.length === 0, sent.notices)
   check('같이 안내한 자문료는 보낼 안내에 또 뜨지 않는다', outboundNotices([{ ...r }], LATER).some((x) => x.kind === 'fee') === true && !outboundNotices([sent], LATER).some((x) => x.kind === 'fee'), outboundNotices([r], LATER).map((x) => x.title))
   check('업체 활동 기록 한 줄', sent.activity[0]?.text === '고객에게 안내 보냄 — 12월 한 일 알리기')
@@ -208,6 +210,69 @@ const texts = (lines: readonly NewsLine[], group?: string, on = true) => lines.f
   check('내가 보는 돌아보기는 최근 기록 그대로', go('한솔테크 이번 달 한 일 정리해 줘')?.kind === 'history', go('한솔테크 이번 달 한 일 정리해 줘'))
   check('업체 없는 한 일 돌아보기는 그대로', go('이번 주 한 일 정리해 줘')?.kind === 'week', go('이번 주 한 일 정리해 줘'))
   check('오늘 한 일을 적는 말은 이 창이 아니다', !/news=1/.test(go('한솔테크 오늘 한 일 적어 줘')?.path ?? ''), go('한솔테크 오늘 한 일 적어 줘'))
+}
+/* D-1054 지금 어디까지 — 진행 상황 알리기 */
+{
+  const start = '2026-12-01T03:00:00.000Z'
+  let r = base({ services: { venture: svc({ startedAt: start, dueDate: '2027-01-30', nextStep: '이사회 설득 자료' }), patent: { ...svc({}), status: 'not_started' } } })
+  const plain = buildMonthNews(r, [], T, NOW_YM).lines
+  check('진행 상황 — 진행 중인 업무만 · 읽히는 날짜', texts(plain, 'doing').length === 1 && /진행 중 \(목표 1\/30\)$/.test(texts(plain, 'doing')[0]), plain)
+  check('진행 상황 — 손대지 않은 업무 · 내가 적은 다음 할 일은 고객 글에 없다', !texts(plain).some((t) => /특허|이사회|시작 전/.test(t)) && texts(plain, 'next', false).some((t) => /이사회/.test(t)), plain)
+  // 순서를 적어 둔 업무 — 몇 단계까지 왔는지
+  r = withSteps(r, 'venture', ['서류 받기', '신청서 쓰기', '신청하기', '보완 · 심사 챙기기', '확인서 받아 드리기'].map((text, i) => ({ id: `s${i}`, text })))
+  r = withStepDone(r, 'venture', 's0', '2026-12-05')
+  r = withStepDone(r, 'venture', 's1', '2026-12-18')
+  const st = buildMonthNews(r, [], T, NOW_YM).lines
+  check('진행 상황 — 5단계 중 2단계까지', texts(st, 'doing').some((t) => /5단계 중 2단계까지 마침 \(목표 1\/30\)$/.test(t)), st)
+  check('진행 상황 — 보통 순서 그대로인 걸음은 켠 채(끝낸 날 · 다음 할 일)', texts(st, 'did').some((t) => /신청서 쓰기 \(12\/18\)$/.test(t)) && texts(st, 'next').some((t) => /— 신청하기$/.test(t)), st)
+  const own = withSteps(r, 'venture', [{ id: 's0', text: '서류 받기', doneOn: '2026-12-05' }, { id: 'x1', text: '실장님 몰래 원가표 확인', doneOn: '2026-12-10' }, { id: 'x2', text: '까다로운 대표님 설득하기' }])
+  const mine = buildMonthNews(own, [], T, NOW_YM).lines
+  check('진행 상황 — 고쳐 적은 걸음은 꺼 둔 채', !texts(mine).some((t) => /몰래|까다로운/.test(t)) && texts(mine, undefined, false).filter((t) => /몰래|까다로운/.test(t)).length === 2, mine)
+  check('이번 달 한 일에서는 걸음 글이 예전처럼 꺼진 채', !texts(buildMonthNews(r, [], T, YM).lines, 'did').some((t) => /신청서 쓰기/.test(t)))
+  const all = r.services.venture.steps!.reduce((x, s) => withStepDone(x, 'venture', s.id, '2026-12-20'), r)
+  check('진행 상황 — 모두 끝냈으면 마무리 중', texts(buildMonthNews(all, [], T, NOW_YM).lines, 'doing').some((t) => /5단계를 모두 마치고 마무리 중/.test(t)), buildMonthNews(all, [], T, NOW_YM).lines)
+  // 신청 · 서류 · 돈
+  const app = base({ services: {}, fundingApplications: [{ id: 'f1', programName: '창업성장기술개발', status: 'reviewing', submittedAt: '2026-11-20', applyDueDate: '2026-11-20', resultDueDate: '2027-01-15' }], fees: [{ id: 'm1', label: '12월 자문료', amount: 550000, dueDate: '2026-12-31', receivedAt: null, monthly: 'g' }] })
+  const av = buildMonthNews(app, [], T, NOW_YM).lines
+  check('진행 상황 — 심사 결과 · 돈 이야기는 없다', texts(av).some((t) => /창업성장기술개발/.test(t) && /1\/15 발표 예정/.test(t)) && !av.some((l) => l.group === 'fee'), av)
+  const calls = [j({ entryType: 'call', content: '대표님 통화 — 일정 안내', entryDate: '2026-12-10', dueDate: '' })]
+  check('진행 상황 — 통화한 날은 꺼 둔 채', texts(buildMonthNews(r, calls, T, NOW_YM).lines, 'did', false).some((t) => /통화드린 날/.test(t)))
+  // 글 · 보냈어요
+  const chosen = st.filter((l) => l.on)
+  const text = newsText(r, chosen, NOW_YM, '미래컨설팅 최')
+  check('진행 상황 글 — 인사 · 어디까지 · 묶음 이름 · 날짜 꼴', /^안녕하세요/.test(text) && text.includes('맡겨 주신 일이 지금 어디까지 왔는지 알려 드립니다.') && text.includes('[그동안 한 일]') && text.includes('[지금 하고 있는 일]') && !/\d{4}-\d{2}/.test(text) && !/월에 한 일/.test(text), text)
+  const sent = withNoticeSent(r, newsNotice(r, chosen, NOW_YM, text, T), T).record
+  check('[보냈어요] — 보낸 날마다 남는다', sent.notices?.[`news:now:${T}`] === T && newsTold(sent) === T && normalizeClientOps(sent).notices?.[`news:now:${T}`] === T, sent.notices)
+  const later = '2027-01-12'
+  const next = withStepDone(sent, 'venture', 's2', '2027-01-08')
+  const nv = buildMonthNews(next, [], later, NOW_YM).lines
+  check('다음 글에는 지난번에 알린 뒤 끝낸 것만', texts(nv, 'did').some((t) => /신청하기 \(1\/8\)/.test(t)) && !texts(nv, 'did').some((t) => /12\/18|12\/5/.test(t)), nv)
+  check('달마다 한 일에는 그대로 다 들어간다', texts(buildMonthNews(sent, [], T, YM).lines, 'did', false).some((t) => /12\/18/.test(t)))
+
+  /* 알릴 때 */
+  const none = new Map()
+  const due = (x: ClientOpsRecord, today = T, touch: ReturnType<typeof journalTouch> = none) => progressDue([x], today, touch).length
+  check('2주 넘게 소식이 없으면 알릴 때', due(r) === 1 && progressDue([r], T, none)[0].days === 27, progressDue([r], T, none))
+  check('업무 일기를 읽기 전에는 모른다', progressDue([r], T, null).length === 0)
+  check('통화한 지 2주 안이면 아니다', due(r, T, journalTouch([j({ entryType: 'call', content: '대표님 통화', entryDate: '2026-12-20', dueDate: '', completedAt: '2026-12-20T03:00:00.000Z' })], T)) === 0)
+  check('알린 뒤 2주는 조용 · 그 뒤 다시', due(sent, '2027-01-08') === 0 && due(sent, '2027-01-12') === 1, progressDue([sent], '2027-01-12', none))
+  check('입금 안내만 보낸 것은 소식이 아니다', due({ ...r, notices: { 'fee:a': '2026-12-27' } }) === 1)
+  check('업무만 하고 있어도(기록만 고침) 고객은 모른다', due({ ...r, activity: [{ id: 'a', at: '2026-12-27T03:00:00.000Z', kind: 'service_status', text: '벤처 진행', serviceKey: 'venture' }] as never }) === 1)
+  check('계약 전 · 보관 · 진행 중인 일 없음 · 이제 막 시작', due({ ...r, status: 'waiting' }) === 0 && due({ ...r, archivedAt: '2026-12-20T00:00:00.000Z' }) === 0 && due(base({ services: { venture: svc({ status: 'done', completedAt: start }) } })) === 0 && due(base({ services: { venture: svc({ startedAt: '2026-12-20T03:00:00.000Z' }) } })) === 0)
+  check('매달 받는 고객은 한 일 알리기가 챙긴다', due({ ...r, fees: [{ id: 'm', label: '1월 자문료', amount: 1, dueDate: '2027-01-31', receivedAt: null, monthly: 'g' }] as never }) === 0)
+  check('사흘 안에 만날 약속이 있으면 만나서 말한다', due({ ...r, nextAction: '오후 2시 방문', nextActionDueDate: '2026-12-30' }) === 0 && due({ ...r, nextAction: '오후 2시 방문', nextActionDueDate: '2027-01-20' }) === 1)
+  const skip = withNewsSkipped(r, NOW_YM, '2026-12-28T03:00:00.000Z')
+  check('[2주 뒤에 다시]', due(skip) === 0 && due(skip, '2027-01-12') === 1 && due(withoutNewsSkipped(skip, NOW_YM)) === 1 && !!normalizeClientOps(skip).decided?.[newsKey(NOW_YM)], skip.decided)
+
+  /* 말로 */
+  const go = (text: string, basic = true) => {
+    const p = planCommand(normalizeSpoken(text), { today: T, clients: [{ id: 'c1', companyName: '한솔테크(주)' }], basic } as never) as { kind?: string; path?: string } | null
+    return p
+  }
+  for (const say of ['한솔테크 진행 상황 알릴 글 써 줘', '한솔테크 진행 상황 고객에게 보낼 문구 만들어 줘', '한솔테크 어디까지 됐는지 알려 드릴 글 써 줘', '한솔테크 진행 보고 만들어 줘'])
+    check(`말 — ${say}`, go(say)?.path === '/ops/clients/c1?news=now', go(say))
+  check('나에게 물은 것은 업체 업무 한 줄 그대로', !/news=now/.test(go('한솔테크 진행 상황 알려 줘')?.path ?? '') && !/news=now/.test(go('한솔테크 업무 어디까지 했어')?.path ?? ''), [go('한솔테크 진행 상황 알려 줘'), go('한솔테크 업무 어디까지 했어')])
+  check("대표 계정의 '경과 보고' 는 고객 화면 보고 그대로", /make=progress/.test(go('한솔테크 경과 보고 만들어 줘', false)?.path ?? ''), go('한솔테크 경과 보고 만들어 줘', false))
 }
 console.log(`monthnews: ${pass} passed, ${fail} failed`)
 if (fail) process.exit(1)
