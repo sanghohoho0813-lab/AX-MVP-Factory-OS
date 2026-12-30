@@ -65,6 +65,8 @@ export interface ReportNextLine {
 export interface ClientReport {
   companyName: string
   representativeName: string
+  /** 담당자 — 대표자 이름을 모를 때 부르는 말에만 쓴다 */
+  contactName: string
   period: ReportPeriod
   from: string
   to: string
@@ -76,6 +78,10 @@ export interface ClientReport {
     /** D-1008 입금된 것이 있어 securedTotal 에 들지 않은 선정 금액(아직 입금 전) — 글에서 따로 말한다 */
     pendingTotal: number
     selectedCount: number
+    /** D-1064 선정 · 승인된 것이 무엇인가 — 공고로 낸 신청이 하나도 없으면(정책자금만) '정책자금 승인', 섞였으면 둘 다 */
+    selectedWord: string
+    /** 아직 입금 전인 금액을 부르는 말 */
+    selectedMoneyWord: string
     doneCount: number
     documentsReady: number
   }
@@ -162,7 +168,12 @@ export function buildClientReport(record: ClientOpsRecord, today: string, period
   money.sort((x, y) => x.date.localeCompare(y.date))
   const executedTotal = money.filter((m) => m.kind === 'executed').reduce((s, m) => s + m.amount, 0)
   const selectedTotal = money.filter((m) => m.kind === 'selected').reduce((s, m) => s + m.amount, 0)
-  const selectedCount = record.fundingApplications.filter((a) => a.status === 'selected' && inRange(dayOf(a.resultAt))).length
+  const selectedApps = record.fundingApplications.filter((a) => a.status === 'selected' && inRange(dayOf(a.resultAt)))
+  const selectedCount = selectedApps.length
+  // 손으로 적은 건은 정책자금일 수도 · 지원사업일 수도 있다 — 이름에 융자 · 자금 · 보증이 적힌 것만 정책자금으로 본다(모르면 예전처럼 지원사업)
+  const loans = selectedApps.filter((a) => !a.noticeId && !a.docs && /자금|융자|대출|보증/.test(a.programName) && !/지원\s*사업|지원금|보조금|바우처/.test(a.programName)).length
+  const selectedWord = !loans ? '지원사업 선정' : loans === selectedCount ? '정책자금 승인' : '자금 · 지원사업 선정'
+  const selectedMoneyWord = !loans ? '선정된 지원금' : loans === selectedCount ? '승인된 정책자금' : '선정 · 승인된 자금'
 
   // 업무 — 끝낸 것(그 기간) · 진행 중(지금)
   const done: ClientReport['done'] = []
@@ -219,6 +230,7 @@ export function buildClientReport(record: ClientOpsRecord, today: string, period
   return {
     companyName: record.companyName,
     representativeName: record.representativeName,
+    contactName: record.contactName,
     period,
     from,
     to,
@@ -227,6 +239,8 @@ export function buildClientReport(record: ClientOpsRecord, today: string, period
       securedBasis: executedTotal ? 'executed' : selectedTotal ? 'selected' : 'none',
       pendingTotal: executedTotal ? selectedTotal : 0,
       selectedCount,
+      selectedWord,
+      selectedMoneyWord,
       doneCount: done.length,
       documentsReady,
     },
@@ -246,11 +260,11 @@ const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`
 
 /** 카톡으로 보낼 짧은 요약 */
 export function reportKakao(r: ClientReport): string {
-  const who = customerWho({ representativeName: r.representativeName }, `${r.companyName} 담당자님`)
+  const who = customerWho({ representativeName: r.representativeName, contactName: r.contactName }, `${r.companyName} 담당자님`)
   const lines = [`안녕하세요, ${who}.`, `${reportPeriodWord(r)}(${md(r.from)} ~ ${md(r.to)}) 함께 만든 성과를 정리해 드립니다.`, '']
-  if (r.headline.securedBasis !== 'none') lines.push(`· ${r.headline.securedBasis === 'executed' ? '확보한 자금(입금)' : '선정된 지원금'}: ${wonShort(r.headline.securedTotal)}`)
-  if (r.headline.pendingTotal) lines.push(`· 선정된 지원금(입금 전): ${wonShort(r.headline.pendingTotal)}`)
-  if (r.headline.selectedCount) lines.push(`· 지원사업 선정: ${r.headline.selectedCount}건`)
+  if (r.headline.securedBasis !== 'none') lines.push(`· ${r.headline.securedBasis === 'executed' ? '확보한 자금(입금)' : r.headline.selectedMoneyWord}: ${wonShort(r.headline.securedTotal)}`)
+  if (r.headline.pendingTotal) lines.push(`· ${r.headline.selectedMoneyWord}(입금 전): ${wonShort(r.headline.pendingTotal)}`)
+  if (r.headline.selectedCount) lines.push(`· ${r.headline.selectedWord}: ${r.headline.selectedCount}건`)
   if (r.done.length) lines.push(`· 끝낸 업무: ${r.done.map((d) => d.label).join(' · ')}`)
   if (r.inProgress.length) lines.push(`· 진행 중: ${r.inProgress.map((d) => d.label).join(' · ')}`)
   if (r.headline.documentsReady) lines.push(`· 바로 쓸 수 있게 정리된 서류: ${r.headline.documentsReady}가지`)

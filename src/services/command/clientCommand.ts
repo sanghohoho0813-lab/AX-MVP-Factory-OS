@@ -41,7 +41,7 @@ export type ClientField = 'person' | 'phone' | 'biz' | 'corp' | 'work' | 'financ
 
 export type ClientAsk =
   | { kind: 'verdict'; clientId: string; /** 물어본 모듈 키 — 비면 먼저 제안할 것(위에서 셋) */ modules: string[]; heard: string }
-  | { kind: 'info'; clientId: string; fields: ClientField[]; heard: string; /** D-830 업체 이름만 말한 것 — 찾기 · 다른 대화창은 가로채지 않는다(오늘 대화창 · AI 비서만 한 장) */ bare?: true; /** D-875 업무 진행을 물은 말(어느 업무인지 낱말을 찾는다) */ said?: string }
+  | { kind: 'info'; clientId: string; fields: ClientField[]; heard: string; /** D-1063 일이 어디까지 됐는지 물은 말 — 한눈에 한 장 맨 위에 업무 상태 */ progress?: true; /** D-830 업체 이름만 말한 것 — 찾기 · 다른 대화창은 가로채지 않는다(오늘 대화창 · AI 비서만 한 장) */ bare?: true; /** D-875 업무 진행을 물은 말(어느 업무인지 낱말을 찾는다) */ said?: string }
   /** D-773 보낼 문구 — '○○ 약속 안내 문구 줘' · '○○ 서류 요청 문구 만들어 줘'(보낼 안내 판과 같은 글 · 보내는 것은 사람이) */
   | { kind: 'text'; clientId: string; /** 물어본 안내 종류 — 비면 그 업체에 보낼 것 전부 */ kinds: NoticeKind[]; heard: string }
 
@@ -113,6 +113,7 @@ const PROPOSE = /(맞춤\s*추천\s*(?:이|은|는)?\s*(?:뭐|알려|보여)|(?:
 // D-854 '○○ 상황 알려 줘 · 진행 상황 · 근황 · 요즘 어떻게 돼 가' 도 한눈에(전에는 규칙 답 없음)
 const SUMMARY_ONLY = /^\S+\s+(?:(?:한\s*장으로|한눈에|간단히|짧게|좀)\s*)*(?:정리|요약)\s*(?:해\s*)?(?:줘요|줘|주세요|줄래|해\s*봐)\s*[.!~]*$/
 const GENERAL = /(현황|상태|요약|브리핑|어때\??$|정보|한눈에|어디까지\s*(?:진행|왔|됐|갔|했)|(?:^|\s)(?:상황|근황)(?=\s|$|[이은는을도])|진행\s*(?:상황|사항)|어떻게\s*(?:돼|되)\s*(?:가|고\s*있|어\s*가))/
+const PROGRESS_ASK = /(어디까지|진행\s*(?:상황|사항)|어떻게\s*(?:돼|되)\s*(?:가|고\s*있|어\s*가))/
 /**
  * D-854 '○○ 뭐 해야 돼 · 다음에 뭐 해야 해 · 뭐 남았어 · 남은 일 뭐야 · 뭐부터 해야 해' — 그 업체에 남은 것(다음 할 일 · 남은 서류 · 받을 돈).
  * 무엇을 **제안**할지 묻는 말(PROPOSE)과 모듈을 말한 말('정책자금 뭐부터 해야 해')은 여기가 아니다.
@@ -210,7 +211,8 @@ export function clientAsk(text: string, clients: readonly NamedClient[], aliases
   if (!modules.length && PROPOSE.test(t) && !/(선물|메뉴|식당|맛집|책|영상|노래|장소|카페|옷)/.test(t)) return { kind: 'verdict', clientId, modules: [], heard: `${name} 먼저 제안할 것` }
   if (!modules.length && LEFT_ASK.test(t)) return { kind: 'info', clientId, fields: ['next', 'docs', 'money'], heard: `${name} 남은 일` }
   // D-921 '한솔테크 정리해 줘 · 한 장으로 정리해 줘 · 간단히 요약해 줘'(이름 한 낱말 + 정리해 줘 뿐인 말) — 한눈에 한 장('요약해 줘' 와 같게)
-  if (!modules.length && (GENERAL.test(t) || SUMMARY_ONLY.test(t))) return { kind: 'info', clientId, fields: ALL_FIELDS, heard: `${name} 한눈에` }
+  // D-1063 '○○ 어디까지 됐어 · 진행 상황 알려 줘' — 물은 것은 업무다(예전에는 전화 · 서류 · 돈만 나오고 업무가 빠졌다)
+  if (!modules.length && (GENERAL.test(t) || SUMMARY_ONLY.test(t))) return { kind: 'info', clientId, fields: ALL_FIELDS, heard: `${name} 한눈에`, ...(PROGRESS_ASK.test(t) ? { progress: true } : {}) }
   return null
 }
 
@@ -226,9 +228,10 @@ export function clientInfoResult(ask: Extract<ClientAsk, { kind: 'info' }>, reco
   const rows: CommandRow[] = []
   const notes: string[] = []
   const heads: string[] = []
-  const only = ask.fields.length === 1
+  const fields: ClientField[] = ask.progress ? ['work', ...ask.fields] : ask.fields
+  const only = fields.length === 1
   let call = ''
-  for (const f of ask.fields) {
+  for (const f of fields) {
     if (f === 'person') {
       const rep = record.representativeName.trim() || record.contactName.trim()
       rows.push({ label: '대표', value: rep || '아직 안 적었어요', strong: only })
@@ -268,10 +271,11 @@ export function clientInfoResult(ask: Extract<ClientAsk, { kind: 'info' }>, reco
         rows.push({ label: m.label, value: `${SERVICE_STATUS_LABEL[st.status]}${due ? ` · 목표 ${due}` : ''}${count ? ` · ${count.all}개 중 ${count.done}개 끝` : ''}${st.nextStep.trim() ? ` · 다음: ${st.nextStep.trim().slice(0, 40)}${md(count?.next?.due ?? '') ? ` (${md(count?.next?.due ?? '')}까지)` : ''}` : ''}`, strong: picked(m) || (only && sorted.length === 1) })
       }
       if (sorted.length > 8) notes.push(`그 밖에 ${sorted.length - 8}개 — 업무 탭에서 볼 수 있어요`)
-      if (!touched.length) notes.push('업무 칸에 적어 둔 것이 아직 없어요 — 업체 화면 › 업무 탭에서 상태 · 다음 할 일을 적으면 여기서 보여요')
+      if (!touched.length && fields.length > 1) heads.push('시작한 업무 없음')
+      if (!touched.length && fields.length === 1) notes.push('업무 칸에 적어 둔 것이 아직 없어요 — 업체 화면 › 업무 탭에서 상태 · 다음 할 일을 적으면 여기서 보여요')
       const doing = touched.filter((m) => serviceStateOf(record.services, m.key).status === 'in_progress' || serviceStateOf(record.services, m.key).status === 'waiting_client').length
       const done = touched.filter((m) => serviceStateOf(record.services, m.key).status === 'done').length
-      heads.push(touched.length ? `업무 ${touched.length}개 · 진행 ${doing} · 완료 ${done}` : '적어 둔 업무 없음')
+      if (touched.length || fields.length === 1) heads.push(touched.length ? `업무 ${touched.length}개 · 진행 ${doing} · 완료 ${done}` : '적어 둔 업무 없음')
     } else if (f === 'finance') {
       // D-875 재무 숫자 — 모듈이 쓰는 값 그대로(clientFacts · 재무제표에서 확인한 것). 모르면 모른다고
       const facts = clientFacts(record, new Date(`${today}T00:00:00`))
@@ -425,7 +429,7 @@ export function clientInfoResult(ask: Extract<ClientAsk, { kind: 'info' }>, reco
       heads.push(`지금 받을 돈 ${won(m.now)}`)
     }
   }
-  const tab = ask.fields.includes('docs') || ask.fields.includes('docexp') ? 'docs' : ask.fields.includes('money') ? 'fees' : ask.fields.includes('work') ? 'work' : ''
+  const tab = fields[0] === 'work' ? 'work' : fields.includes('docs') || fields.includes('docexp') ? 'docs' : fields.includes('money') ? 'fees' : fields.includes('work') ? 'work' : ''
   return {
     kind: 'client-info',
     ok: true,

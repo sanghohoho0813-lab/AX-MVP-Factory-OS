@@ -22,7 +22,8 @@ import { journalTouch, talkedOn, type ContactTouch } from '../../services/recont
 import { listJournalFor } from '../../services/journalService'
 import { copyText } from '../../lib/copyText'
 import { suggestsFirstMeeting } from '../../services/apptKind'
-import { withSalesStage } from '../../services/salesPipeline'
+import { contractReachable, withSalesStage } from '../../services/salesPipeline'
+import { contractClosePath, contractSaid, contractSaidText } from '../../services/contractSaid'
 import { particle } from '../../lib/josa'
 import type { ClientOpsRecord } from '../../types/clientOps'
 import { isFirstCall } from '../../services/leftWords'
@@ -43,6 +44,7 @@ export function ApptResultSheet({
   draft,
   onDraft,
   onSave,
+  onContract,
   onDetail,
   onClose,
 }: {
@@ -64,6 +66,8 @@ export function ApptResultSheet({
   onDraft: (text: string) => void
   /** 저장 — 됐으면 true(창을 닫는다) · 실패면 false(적은 것을 그대로 둔다) */
   onSave: (input: ApptInput) => Promise<boolean>
+  /** D-1063 '계약하기로 했어' — 저장한 뒤 계약 완료 창으로(없으면 묻지 않는다) */
+  onContract?: (path: string) => void
   /** 계약 전 미팅 — 받을 자료 · 관심사까지 적는 미팅 준비 화면으로(적던 말을 들고) */
   onDetail: (round: 1 | 2 | 3, memo: string) => void
   onClose: () => void
@@ -72,7 +76,8 @@ export function ApptResultSheet({
   const seenTime = splitNextTime(seen.text).time
   const late = seen.date !== '' && seen.date < today
   // 말로 고른 채 연 창이라도 이 약속에 없는 고르기면(혼자 하는 일의 '못 만났어요') 고르지 않은 채로
-  const [outcome, setOutcome] = useState<ApptOutcome | null>(initial && apptOutcomes(seen.text).includes(initial) ? initial : null)
+  // D-1063 적다 만 말이 있으면 '했어요' 를 고른 그 자리로 — 아무것도 안 고른 창이 열리면 적던 것이 사라진 줄 안다
+  const [outcome, setOutcome] = useState<ApptOutcome | null>(initial && apptOutcomes(seen.text).includes(initial) ? initial : draft.trim() ? 'done' : null)
   const [memo, setMemoState] = useState(draft)
   const setMemo = (v: string) => {
     setMemoState(v)
@@ -167,6 +172,10 @@ export function ApptResultSheet({
   const sameMove = moved.date === seen.date && movedText === seen.text
   const blocked = !outcome || busy || (outcome === 'moved' ? !moved.date || past(moved.date) || sameMove : outcome === 'missed' ? !retry.date || past(retry.date) : past(next.on ? next.date : ''))
   const noted = !!stage && (stage.sure || (stage.canMove && move))
+  // D-1063 들은 말에 '계약하기로' 가 있으면 저장하고 바로 계약 완료 창으로(앞날의 계약이면 꺼 둔 채)
+  const deal = useMemo(() => (outcome === 'done' && onContract && contractReachable(record) ? contractSaid(said) : null), [outcome, said, record, onContract])
+  const [dealPick, setDealPick] = useState<boolean | null>(null)
+  const dealOn = !!deal && (dealPick ?? !deal.later)
 
   const save = async (text: string) => {
     if (!outcome || blocked) return
@@ -185,7 +194,11 @@ export function ApptResultSheet({
         move: !!stage?.canMove && move,
         toM1: firstMeeting && toM1,
       })
-      if (ok) onClose()
+      if (ok) {
+        const agreed = dealOn ? (contractSaid(text) ?? deal) : null
+        onClose()
+        if (agreed) onContract?.(contractClosePath(record.id, agreed))
+      }
     } finally {
       setBusy(false)
     }
@@ -440,6 +453,8 @@ export function ApptResultSheet({
         {outcome === 'done' && replaces.length > 0 && check(replaceOn, setReplaceOn, 'appt-replace', <>서류에서 확인한 값 바꾸기 — <strong className="font-semibold">{replaces.join(' · ')}</strong> · 맞으면 켜 주세요</>)}
         {outcome === 'done' && docs.length > 0 && check(docsOn, setDocsOn, 'appt-docs', <>받을 서류로 적기 — <strong className="font-semibold">{docs.slice(0, 3).map((d) => `${d.name}${d.due ? `(${apptMd(d.due)}까지)` : ''}`).join(' · ')}</strong>{docs.length > 3 ? ` 외 ${docs.length - 3}` : ''}{docsSure ? '' : ' · 맞으면 켜 주세요'}</>)}
         {outcome === 'done' && stage?.canMove && check(move, setMove, 'appt-move', <>영업 단계를 <strong className="font-semibold">{stage.label}</strong>{particle(stage.label, '으로/로')} 옮기기</>)}
+
+        {deal && check(dealOn, setDealPick, 'appt-contract', <>저장하고 <strong className="font-semibold">계약 완료 창</strong> 열기{contractSaidText(deal) ? ` — ${contractSaidText(deal)}` : ''}{deal.later ? ' · 계약했으면 켜 주세요' : ''}</>)}
 
         {(outcome === 'done' || outcome === 'canceled') && (
           <div className="flex flex-col gap-2" data-testid="appt-next">

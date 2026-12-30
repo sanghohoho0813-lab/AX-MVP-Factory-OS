@@ -45,6 +45,7 @@ import { SalesTabs } from '../../components/sales/SalesTabs'
 import { ScrollHintRow } from '../../components/ui/ScrollHintRow'
 import { LINK_BUTTON } from '../../components/sales/salesStyle'
 import { createClient, editClient, listClients, normalizeClientOps, saveClient } from '../../services/clientOpsService'
+import { withSaidTerms } from '../../services/contractSaid'
 import { contractCloseDraft, contractSavedText, withContractClose, type ContractCloseDraft } from '../../services/salesContract'
 import { hasStartNotice } from '../../services/startNotice'
 import { findClientForCretop } from '../../services/clientMatch'
@@ -466,9 +467,14 @@ function BoardContent({ workspaceId }: { workspaceId: string | null }) {
   useEffect(() => {
     if (!closeParam || loading) return
     const record = records.find((r) => r.id === closeParam)
-    if (record && salesStageOf(record) !== 'contracted') setClosing({ record, draft: contractCloseDraft(record, { today, records }) })
-    setSearchParams((p) => { const n = new URLSearchParams(p); n.delete('close'); return n }, { replace: true })
-  }, [closeParam, loading, records, today, setSearchParams])
+    if (record && salesStageOf(record) !== 'contracted') {
+      // D-1063 '300만 원에 계약하기로 했어' 에서 왔으면 들은 금액을 빈 칸에 채운다
+      setClosing({ record, draft: withSaidTerms(contractCloseDraft(record, { today, records }), searchParams.get('amt'), searchParams.get('half') === '1') })
+      // D-1063 창을 닫으면 그 업체가 있는 칸 — 예전에는 '잠재 고객 0' 빈 칸에 남아 업체를 다시 찾아야 했다
+      setPicked(salesStageOf(record))
+    }
+    setSearchParams((p) => { const n = new URLSearchParams(p); for (const k of ['close', 'amt', 'half']) n.delete(k); return n }, { replace: true })
+  }, [closeParam, loading, records, today, searchParams, setSearchParams])
   const saveClose = async (record: ClientOpsRecord, d: ContractCloseDraft): Promise<boolean> => {
     try {
       // D-1013 그 순간 저장된 판에 얹는다 — 답을 못 받고 다시 눌렀을 때(실제로는 저장됨) 받을 돈이 두 벌 생기지 않게

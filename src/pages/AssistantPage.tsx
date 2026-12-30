@@ -1738,6 +1738,7 @@ export function AssistantPage() {
               onUndo={() => void todo.undo()}
               onOpenCalendar={() => navigate('/ops/calendar')}
               canAppt={(it) => todo.canAppt(it, clients.find((c) => c.id === it.clientId))}
+              apptKept={(it) => todo.apptKept(it, clients.find((c) => c.id === it.clientId))}
               onAppt={(key) => {
                 delete lastSay.current[active.id]
                 void todo.toAppt(key)

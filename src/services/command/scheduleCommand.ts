@@ -800,12 +800,12 @@ export function scheduleAnswer(q: ScheduleQuery, entries: readonly JournalEntry[
   }
   const late = q.from === today ? todos.filter((e) => !e.completed && e.dueDate && e.dueDate < today) : []
   for (const e of late.slice(0, 5)) rows.push({ label: `늦음 · ${Number(e.dueDate.slice(5, 7))}/${Number(e.dueDate.slice(8))}`, value: `${e.content}${who(e)}`, strong: true })
-  const due = todos.filter((e) => e.dueDate && inRange(e.dueDate)).sort((a, b) => a.dueDate.localeCompare(b.dueDate) || Number(a.completed) - Number(b.completed))
+  const due = todos.filter((e) => e.dueDate && inRange(e.dueDate)).sort((a, b) => a.dueDate.localeCompare(b.dueDate) || Number(a.completed) - Number(b.completed) || (todoClock(a.content) ?? 1440) - (todoClock(b.content) ?? 1440))
   for (const e of due) rows.push({ label: `${day(e.dueDate)}${e.completed ? '끝냄' : '할 일'}`, value: `${e.content}${who(e)}` })
   if (q.from <= today && today <= q.to) {
     for (const e of entries.filter(isDailyTodo)) rows.push({ label: dailyDoneOn(e, today) ? '매일 · 오늘 함' : '매일', value: e.content })
   }
-  const meets = clients.filter((c) => !c.archivedAt && c.nextAction && c.nextActionDueDate && inRange(c.nextActionDueDate)).sort((a, b) => (a.nextActionDueDate ?? '').localeCompare(b.nextActionDueDate ?? ''))
+  const meets = clients.filter((c) => !c.archivedAt && c.nextAction && c.nextActionDueDate && inRange(c.nextActionDueDate)).sort((a, b) => (a.nextActionDueDate ?? '').localeCompare(b.nextActionDueDate ?? '') || (meetClock(a.nextAction ?? '')?.clock ?? 1440) - (meetClock(b.nextAction ?? '')?.clock ?? 1440))
   for (const c of meets) rows.push({ label: `${day(c.nextActionDueDate ?? '')}업체 약속`, value: `${c.companyName} · ${c.nextAction}` })
   const open = due.filter((e) => !e.completed).length + meets.length
   const title =

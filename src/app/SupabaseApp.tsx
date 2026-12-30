@@ -5,6 +5,7 @@
  * 조용히 local 모드로 fallback 하지 않는다.
  */
 
+import { putBackBase } from '../lib/backBase'
 import { Suspense, lazy, type ReactNode } from 'react'
 import { Navigate, RouterProvider, createBrowserRouter } from 'react-router-dom'
 import { getSupabaseClient } from '../lib/supabase/client'
@@ -71,6 +72,9 @@ function ProtectedShell() {
     </RepositoryProvider>
   )
 }
+
+// 라우터를 만들기 전에 — 휴대폰 첫 화면에서 뒤로가기가 창부터 닫게
+putBackBase()
 
 const supabaseRouter = createBrowserRouter([
   { path: '/grants/find', errorElement: <RouteErrorScreen />, element: <PublicGrantFinder /> },

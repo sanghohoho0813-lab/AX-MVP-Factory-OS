@@ -1,11 +1,15 @@
 import { useMemo, useState } from 'react'
 import { Landmark, Plus } from 'lucide-react'
 import { InlineConfirm } from '../ui/InlineConfirm'
-import type { ClientOpsRecord, FundingStatus } from '../../types/clientOps'
+import type { ClientOpsRecord, FundingApplication, FundingStatus } from '../../types/clientOps'
 import { FUNDING_STATUS_LABEL } from '../../content/clientOpsCatalog'
 import { daysLeftFrom, dueText } from '../../services/clientOpsAlerts'
-import { formatKrw, wonOf } from '../../lib/format'
+import { formatKrw, formatKrwCompact, wonOf } from '../../lib/format'
+import { josa } from '../../lib/josa'
+import { withFunding } from '../../services/clientOpsService'
+import { openSuccessFees, strandedFee, withoutStranded } from '../../services/grants/applyMoney'
 import { Button } from '../ui/Button'
+import { WonInput } from '../ui/WonInput'
 import { HelpHeading } from '../ui/fold'
 import { Panel } from '../ui/Panel'
 import { GrantApplyChecklist } from '../grants/GrantApplyChecklist'
@@ -39,10 +43,68 @@ const STATUS_CLASS: Record<FundingStatus, string> = {
   given_up: 'border-slate-200 bg-slate-100 text-slate-500',
 }
 
+const dayWord = (d: string) => `${Number(d.slice(5, 7))}월 ${Number(d.slice(8, 10))}일`
+
 const NO_NOTICES: readonly GrantNotice[] = []
 
 const inputCls =
   'rounded-(--radius-control) border border-slate-300 px-2.5 py-2 text-[0.9375rem] focus:border-brand-500 focus:outline-none'
+
+/** 지울 때 묻는 말 — 걸어 둔 성공보수가 있으면 같이 빠진다고 먼저 말한다 */
+function removeAsk(record: ClientOpsRecord, app: FundingApplication): string {
+  const fees = openSuccessFees(record, app)
+  const sum = fees.reduce((n, f) => n + (f.amount ?? 0), 0)
+  return `${josa(app.programName || '이 신청 건', '을/를')} 지울까요?${fees.length ? ` 수금에 걸어 둔 성공보수${sum > 0 ? ` ${formatKrwCompact(sum)}` : ''}도 같이 빠져요` : ''}`
+}
+
+/** 날짜 한 칸 — 비우거나 못 읽은 날은 넘기지 않는다 */
+function DayField({ label, name, value, max, onDay, testId }: { label: string; name: string; value: string | null | undefined; max: string; onDay: (day: string) => void; testId: string }) {
+  return (
+    <label className="text-[0.875rem] font-medium text-slate-600">
+      {label}
+      <input
+        type="date"
+        aria-label={name}
+        value={value ?? ''}
+        max={max}
+        onChange={(e) => {
+          if (/^20\d{2}-\d{2}-\d{2}$/.test(e.target.value) && e.target.value <= max) onDay(e.target.value)
+        }}
+        data-testid={testId}
+        className={`mt-1 block w-full ${inputCls}`}
+      />
+    </label>
+  )
+}
+
+/** 공고의 마감이 바뀌었다 — 적어 둔 마감을 말없이 덮지 않고 맞출지 묻는다(서류 부탁 문구 · 일정이 이 날로 나간다) */
+function NoticeDueRow({ app, notice, onUpdate }: { app: FundingApplication; notice: GrantNotice | null; onUpdate: (change: (r: ClientOpsRecord) => ClientOpsRecord, message: string) => void }) {
+  if (!notice || notice.deadlineKind === 'always' || !/^\d{4}-\d{2}-\d{2}$/.test(notice.applyEnd)) return null
+  const time = notice.applyEndTime ?? ''
+  if (notice.applyEnd === app.applyDueDate && time === (app.applyDueTime ?? '')) return null
+  const when = `${dayWord(notice.applyEnd)}${time ? ` ${time}` : ''}`
+  return (
+    <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[0.9375rem] break-keep text-slate-700" data-testid="fund-notice-due">
+      공고에는 마감이 {when}{app.applyDueDate ? `이에요 — 여기에는 ${dayWord(app.applyDueDate)}${app.applyDueTime ? ` ${app.applyDueTime}` : ''}` : '이에요'}
+      <Button size="sm" variant="secondary" onClick={() => onUpdate((r) => withFunding(r, app.id, { applyDueDate: notice.applyEnd, applyDueTime: time || undefined }), `마감을 ${josa(when, '으로/로')} 맞췄어요`)} data-testid="fund-notice-due-fix">
+        공고대로 맞추기
+      </Button>
+    </p>
+  )
+}
+
+function StrandedRow({ record, app, onUpdate }: { record: ClientOpsRecord; app: FundingApplication; onUpdate: (change: (r: ClientOpsRecord) => ClientOpsRecord, message: string) => void }) {
+  const left = strandedFee(record, app)
+  if (!left) return null
+  return (
+    <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[0.9375rem] break-keep text-slate-700" data-testid="fund-stranded">
+      걸어 둔 {josa(`성공보수${left.amount > 0 ? ` ${formatKrwCompact(left.amount)}` : ''}`, '이/가')} 아직 수금에 남아 있어요
+      <Button size="sm" variant="secondary" onClick={() => onUpdate((r) => withoutStranded(r, app.id), '성공보수를 수금에서 뺐어요')} data-testid="fund-stranded-off">
+        수금에서 빼기
+      </Button>
+    </p>
+  )
+}
 
 /** 정책자금·정부지원금은 공고마다 반복 신청하므로 건별로 관리한다 */
 export function FundingSection({
@@ -190,7 +252,7 @@ export function FundingSection({
                         ))}
                       </select>
                       {/* D-122: 한 번에 지우지 않는다 */}
-                      <InlineConfirm question={`${a.programName} 지울까요?`} onConfirm={() => onRemove(a.id)} />
+                      <InlineConfirm question={removeAsk(record, a)} onConfirm={() => onRemove(a.id)} />
                     </div>
                   </div>
 
@@ -206,44 +268,27 @@ export function FundingSection({
                     </label>
                     <label className="text-[0.875rem] font-medium text-slate-600">
                       신청 금액(원)
-                      <input
-                        inputMode="numeric"
-                        value={a.requestedAmount ?? ''}
-                        onChange={(e) => {
-                          const n = wonOf(e.target.value) ?? 0
-                          onChange(a.id, { requestedAmount: Number.isFinite(n) && n > 0 ? n : null })
-                        }}
-                        className={`mt-1 w-full ${inputCls}`}
-                      />
+                      <WonInput settle showRead value={a.requestedAmount} onValue={(won) => onChange(a.id, { requestedAmount: won })} className={`mt-1 w-full ${inputCls}`} />
                     </label>
                     <label className="text-[0.875rem] font-medium text-slate-600">
                       확정 금액(원)
-                      <input
-                        inputMode="numeric"
-                        value={a.approvedAmount ?? ''}
-                        onChange={(e) => {
-                          const n = wonOf(e.target.value) ?? 0
-                          onChange(a.id, { approvedAmount: Number.isFinite(n) && n > 0 ? n : null })
-                        }}
-                        className={`mt-1 w-full ${inputCls}`}
-                      />
+                      <WonInput settle showRead value={a.approvedAmount} onValue={(won) => onChange(a.id, { approvedAmount: won })} className={`mt-1 w-full ${inputCls}`} />
                     </label>
                     {/* D-140: 선정 · 확정이 아니라 실제로 입금(실행)된 돈 — 성공보수 조건(정책자금 N원 이상 조달 시)은 이것으로만 판정 */}
                     <label className="text-[0.875rem] font-medium text-slate-600">
                       실제 입금(실행)액(원)
-                      <input
-                        inputMode="numeric"
+                      <WonInput
+                        settle
+                        showRead
                         aria-label={`${a.programName || '정책자금'} 실제 입금액`}
-                        value={a.executedAmount ?? ''}
+                        value={a.executedAmount ?? null}
                         placeholder="통장에 들어온 돈"
-                        onChange={(e) => {
-                          const n = wonOf(e.target.value) ?? 0
-                          const v = Number.isFinite(n) && n > 0 ? n : null
-                          onChange(a.id, { executedAmount: v, executedAt: v === null ? null : (a.executedAt ?? today) })
-                        }}
+                        onValue={(won) => onChange(a.id, { executedAmount: won })}
                         className={`mt-1 w-full ${inputCls}`}
                       />
                     </label>
+                    {/* D-1064 며칠 뒤에 적어도 실제 들어온 날로 — 성공보수를 받을 날 · 세금계산서 기한을 이 날로 센다 */}
+                    {!!a.executedAmount && <DayField label="입금일" name={`${a.programName || '정책자금'} 입금일`} value={a.executedAt} max={today} onDay={(executedAt) => onChange(a.id, { executedAt })} testId="fund-paid-on" />}
                     <label className="text-[0.875rem] font-medium text-slate-600">
                       메모
                       <input
@@ -253,6 +298,8 @@ export function FundingSection({
                       />
                     </label>
                   </div>
+
+                  {onUpdate && openStage && <NoticeDueRow app={a} notice={notices.find((n) => n.id === a.noticeId) ?? null} onUpdate={onUpdate} />}
 
                   {a.docs && openStage && onToggleDoc && (
                     <GrantApplyChecklist record={record} app={a} today={today} onToggle={(label, done) => onToggleDoc(a.id, label, done)} docsHref={docsHref} portal={portal} />
@@ -264,12 +311,15 @@ export function FundingSection({
                   {/* D-641 떨어진 건 — 까닭 남기기 · 다시 올라온 공고 [신청 준비] */}
                   {onUpdate && a.status === 'rejected' && <RejectRetryRow app={a} today={today} hit={hits.find((h) => h.app.id === a.id) ?? null} onUpdate={onUpdate} />}
 
+                  {/* D-1064 떨어진 건에 남은 성공보수 — 저절로 지우지 않고 여기서 뺀다 */}
+                  {onUpdate && <StrandedRow record={record} app={a} onUpdate={onUpdate} />}
+
+                  {/* D-1064 잘못 눌렀다 되돌리거나 며칠 뒤에 적은 날짜를 고칠 수 있게 */}
                   {(a.submittedAt || a.resultAt) && (
-                    <p className="text-[0.875rem] text-slate-500">
-                      {a.submittedAt && <>접수 {a.submittedAt}</>}
-                      {a.submittedAt && a.resultAt && ' · '}
-                      {a.resultAt && <>결과 {a.resultAt}</>}
-                    </p>
+                    <div className="flex flex-wrap items-end gap-2" data-testid="fund-days">
+                      {a.submittedAt && !openStage && <DayField label="접수한 날" name={`${a.programName} 접수한 날`} value={a.submittedAt} max={today} onDay={(submittedAt) => onChange(a.id, { submittedAt })} testId="fund-submitted-on" />}
+                      {a.resultAt && (a.status === 'selected' || a.status === 'rejected') && <DayField label="결과 나온 날" name={`${a.programName} 결과 나온 날`} value={a.resultAt} max={today} onDay={(resultAt) => onChange(a.id, { resultAt })} testId="fund-result-on" />}
+                    </div>
                   )}
                 </li>
               )

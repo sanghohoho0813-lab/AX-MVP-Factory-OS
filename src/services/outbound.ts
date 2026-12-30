@@ -19,7 +19,9 @@
  */
 import { contractStageOf, type ClientOpsRecord, type SentTrace } from '../types/clientOps'
 import { WAITING_TOO_LONG_DAYS, serviceCallName } from '../content/clientOpsCatalog'
-import { localDateOf } from '../lib/appClock'
+import { localDateOf, nowDate, todayLocalDate } from '../lib/appClock'
+import { minutesNow } from './apptDue'
+import { meetClock } from './notify/notifyPlan'
 import { addDaysLocal, friendlyDate, splitNextTime } from './clientOpsNextAction'
 import { withoutLeft } from './leftClient'
 import { openRequests, requestProgress, resendText, todoStillWaiting, withRequestClosed, withRequestResent } from './docRequests'
@@ -84,6 +86,8 @@ export interface OutboundNotice {
   moreTodoIds?: string[]
   /** 작을수록 위 */
   rank: number
+  /** D-1063 같은 차례 안에서 그날 몇 시(분) — 이른 약속부터 */
+  at?: number
   /** D-1014 신청하며 남긴 말 — 화면에만(문구에는 넣지 않는다) */
   said?: LeftWords | null
   /** D-1014 · D-1018 같은 분의 다른 기록(이미 있는 고객이 또 신청했을 수 있다) — 화면에만 */
@@ -220,6 +224,9 @@ function meetNotice(record: ClientOpsRecord, today: string, sender: string): Out
   if (isOthersMeet(splitNextTime(text).base || text) || (contractStageOf(record.status) === 'pre' && (record.sales?.stage === 'hold' || record.sales?.stage === 'lost'))) return null
   const id = `meet:${date}`
   if (record.notices?.[id]) return null
+  // D-1063 이미 만났을 시각이면 '일정 확인차 연락드립니다' 를 권하지 않는다 — 다녀온 고객에게 엉뚱한 문자가 가고 '안 보낸 안내' 수도 부풀었다
+  const clock = meetClock(text)?.clock
+  if (clock !== undefined && date === today && today === todayLocalDate() && minutesNow(nowDate()) >= clock) return null
   const { base, time } = splitNextTime(text)
   const what = (base || text).slice(0, 40)
   const when = date === today ? '오늘' : '내일'
@@ -241,6 +248,8 @@ function meetNotice(record: ClientOpsRecord, today: string, sender: string): Out
     phone: record.contactPhone ?? '',
     mark: { type: 'notice', id },
     rank: date === today ? 0 : 1,
+    // 같은 날이면 이른 약속부터(예전에는 업체 이름순)
+    at: clock ?? 1440,
   }
 }
 
@@ -738,7 +747,7 @@ export function outboundNotices(clients: readonly ClientOpsRecord[], today: stri
     const busy = new Set(out.map((n) => n.clientId))
     recontactsToday(clients.filter((c) => !busy.has(c.id)), today, sender, journalTouch(journal, today)).forEach((x, i) => out.push(againNotice(x, today, i)))
   }
-  return out.sort((a, b) => a.rank - b.rank || a.companyName.localeCompare(b.companyName, 'ko'))
+  return out.sort((a, b) => a.rank - b.rank || (a.at ?? 1440) - (b.at ?? 1440) || a.companyName.localeCompare(b.companyName, 'ko'))
 }
 
 /** 보낸 기록 다듬기 — 오래된 것(NOTICE_KEEP_DAYS 넘게 지난)은 버린다 */

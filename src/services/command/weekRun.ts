@@ -6,6 +6,7 @@
 import type { JournalEntry } from '../../types/bridge'
 import type { ClientOpsRecord } from '../../types/clientOps'
 import { periodOf, weekSection } from '../assistant/turn'
+import { dayDealRows, dayDeals } from './dayDeals'
 import type { CommandResult, CommandRow } from './types'
 import type { WeekAsk } from './weekCommand'
 
@@ -44,6 +45,11 @@ export function runWeekAsk(ask: WeekAsk, journal: readonly JournalEntry[], recor
       aiText: '',
     }
   }
+  // D-1063 그 기간에 계약한 곳 · 들어온 돈도 한 일이다(업무 일기에 안 적었어도)
+  const deals = period && !ask.word ? dayDealRows(dayDeals(records, period.from, period.to, today), label) : []
+  if (period && !rows.length && deals.length) {
+    return { kind: 'week', ok: true, title: `${label} — ${deals.map((r) => (r.label.includes('계약') ? r.label.replace(`${label} `, '') : `들어온 돈 ${r.value.split(' — ')[0]}`)).join(' · ')}`, heard: [ask.heard], rows: deals, notes: ['업무 일기에 남긴 기록은 없어요 — 계약일 · 입금 확인한 날로 셌어요'], links: [link], aiText: '' }
+  }
   if (!period || !rows.length) {
     return { kind: 'week', ok: true, title: `${label}${day ? '' : '에'} 남긴 기록이 아직 없어요 — 업무 일기에 적거나 할 일을 끝내면 여기에 모여요`, heard: [ask.heard], rows: [], links: [link], aiText: '' }
   }
@@ -57,7 +63,7 @@ export function runWeekAsk(ask: WeekAsk, journal: readonly JournalEntry[], recor
     ok: true,
     title: `${label} 기록 ${total}건 — 끝낸 할 일 ${done}건${clients ? ` · 업체 ${clients}곳` : ''}`,
     heard: [ask.heard],
-    rows: shown,
+    rows: [...deals, ...shown],
     notes: [...(total > MAX ? [`그 밖에 ${total - MAX}건 — [일정 열기] 의 전체 기록에서 볼 수 있어요`] : []), day ? `${md(day)} 하루 · 업무 일기와 그날 끝낸 할 일이에요(개인 일정은 뺌)` : `${period.from.slice(5).replace('-', '/')} ~ ${period.to.slice(5).replace('-', '/')} · 업무 일기와 그 기간에 끝낸 할 일이에요(개인 일정은 뺌)`],
     links: [link],
     aiText: '',

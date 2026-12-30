@@ -5,13 +5,15 @@
  * 이미 아는 것(제안 상품 · 예상 수임료 · 소개한 사람 · 계약 경로 · 월납)으로 채워 두고, 사람이 확인해 누른다.
  * 누르면 계약 정보 · 수금 항목(받을 날 · 영업자) · 보험 · 업무 시작까지 한 번에 저장된다(salesContract).
  */
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Plus, X } from 'lucide-react'
 import { BottomSheet } from '../ui/primitives'
 import { Button } from '../ui/Button'
-import { formatKrw, wonOf } from '../../lib/format'
+import { WonInput } from '../ui/WonInput'
+import { formatKrw } from '../../lib/format'
+import { forgetDraft, keepDraft, keptDraft } from '../../lib/useSessionDraft'
 import { addDaysLocal } from '../../services/clientOpsNextAction'
-import { monthlyPlanOf, type ContractCloseDraft } from '../../services/salesContract'
+import { isFundedLine, isSuccessLine, monthlyPlanOf, type ContractCloseDraft } from '../../services/salesContract'
 import { dayWord, dueIn, newMonthlyId } from '../../services/monthlyFee'
 import { todayLocalDate } from '../../lib/appClock'
 import { MonthDaySelect } from '../ops/MonthlyFees'
@@ -27,7 +29,15 @@ const inputCls = 'mt-1 w-full rounded-(--radius-control) border border-slate-300
 const chip = (on: boolean) =>
   `tap t-sub rounded-full border px-3 py-1.5 font-semibold ${on ? 'border-brand-600 bg-brand-600 text-white' : 'border-slate-200 bg-white text-slate-700 hover:border-brand-300'}`
 
-const won = (n: number | null) => (n === null || n === 0 ? '' : n.toLocaleString('ko-KR'))
+/**
+ * D-1063 적던 계약 — 뒤로가기 · ✕ 한 번에 고친 금액과 더한 줄이 사라지지 않게 이 탭에 남긴다(저장하면 지운다).
+ * 바탕(제안 · 금액 · 시작할 일)이 그 사이 달라졌으면 옛 줄을 되살리지 않는다. 날짜는 여는 날마다 달라지니 견주지 않는다.
+ */
+interface KeptClose { base: string; d: ContractCloseDraft; rateText: string }
+const keptKey = (id: string) => `axmvp.draft.close.${id}`
+const baseOf = (d: ContractCloseDraft) => JSON.stringify([d.lines.map((l) => [l.label, l.amount, !!l.monthly]), d.services, (d.works ?? []).map((w) => [w.name, w.on, w.state]), d.kind, d.agentName, d.agentRatePct, d.more ?? false, d.half ?? false])
+/** 견주는 것은 사람이 고칠 수 있는 칸 전부 */
+const formOf = (d: ContractCloseDraft, rateText: string) => JSON.stringify([d, rateText])
 
 /** 매달 줄 아래 한 줄 — 언제부터 몇 번인지(계약 기간을 고르면 그 끝까지) */
 function monthlyLineText(d: ContractCloseDraft, l: ContractCloseDraft['lines'][number], today: string): string {
@@ -55,8 +65,20 @@ export function ContractCloseSheet({
 }) {
   // D-650 고객 계정 — 영업자 · 수수료 칸을 보이지 않고 저장에도 넣지 않는다(영업자 정산 화면이 고객에게 닫혀 있다 · D-562)
   const customer = useCustomerAudience()
-  const [d, setD] = useState<ContractCloseDraft>(() => (customer ? { ...initial, agentName: '', agentRatePct: null } : initial))
-  const [rateText, setRateText] = useState(() => (customer || initial.agentRatePct === null ? '' : String(initial.agentRatePct)))
+  const [first] = useState(() => ({ d: customer ? { ...initial, agentName: '', agentRatePct: null } : initial, rateText: customer || initial.agentRatePct === null ? '' : String(initial.agentRatePct) }))
+  const [kept] = useState(() => {
+    const k = keptDraft<KeptClose>(keptKey(record.id))
+    return k && k.base === baseOf(first.d) ? k : null
+  })
+  const [d, setD] = useState<ContractCloseDraft>(() => kept?.d ?? first.d)
+  const [rateText, setRateText] = useState(() => kept?.rateText ?? first.rateText)
+  /** 적던 것을 이어 연 것인가 — [처음 것으로] 를 누르면 내려간다 */
+  const [resumed, setResumed] = useState(kept !== null)
+  const dirty = formOf(d, rateText) !== formOf(first.d, first.rateText)
+  useEffect(() => {
+    if (dirty) keepDraft(keptKey(record.id), { base: baseOf(first.d), d, rateText })
+    else forgetDraft(keptKey(record.id))
+  }, [dirty, d, rateText, first, record.id])
   const [busy, setBusy] = useState(false)
   const today = todayLocalDate()
   // D-1019 매달 받는 돈은 따로 센다 — '합계 500만원 + 매달 30만원'
@@ -91,7 +113,10 @@ export function ContractCloseSheet({
     } finally {
       setBusy(false)
     }
-    if (ok) onClose()
+    if (ok) {
+      forgetDraft(keptKey(record.id))
+      onClose()
+    }
   }
   /** D-1013 켜 둔 일 가운데 업무 항목에 없는 것은 먼저 만들고(이름만) 그 열쇠로 저장한다 — 못 만들면 저장하지 않고 창에 남는다 */
   const save = async (): Promise<boolean> => {
@@ -171,6 +196,23 @@ export function ContractCloseSheet({
     >
       <fieldset disabled={busy} data-testid="contract-close" className="flex min-w-0 flex-col gap-4">
         <p className="t-sub break-keep text-slate-600">
+          {resumed ? (
+            <span className="mb-1 flex flex-wrap items-center gap-x-2" data-testid="contract-close-resumed">
+              <b className="font-semibold text-slate-900">지난번에 적던 것을 이어서 열었어요.</b>
+              <button
+                type="button"
+                onClick={() => {
+                  setD(first.d)
+                  setRateText(first.rateText)
+                  setResumed(false)
+                }}
+                className="tap inline-flex min-h-10 items-center font-semibold text-brand-700 hover:underline sm:min-h-0"
+                data-testid="contract-close-restart"
+              >
+                처음 것으로
+              </button>
+            </span>
+          ) : null}
           아는 것으로 채워 두었습니다. 확인하고 저장하면 계약 정보 · 수금 항목{customer ? '' : ' · 영업자 수수료'} · 업무 시작까지 한 번에 들어갑니다.
         </p>
 
@@ -242,11 +284,11 @@ export function ContractCloseSheet({
               </label>
               <label className="t-meta w-36 text-slate-500">
                 {l.monthly ? '한 달 금액(원)' : '금액(원)'}
-                <input
-                  value={won(l.amount)}
-                  inputMode="numeric"
+                <WonInput
+                  value={l.amount}
+                  showRead
                   aria-label={`수금 항목 ${i + 1} 금액`}
-                  onChange={(e) => setLine(i, { amount: wonOf(e.target.value) })}
+                  onValue={(amount) => setLine(i, { amount })}
                   className={`${inputCls} text-right tabular-nums`}
                 />
               </label>
@@ -255,7 +297,16 @@ export function ContractCloseSheet({
                   <X aria-hidden="true" className="size-4" /> 빼기
                 </button>
               )}
-              {!l.onDone && (
+              {/* D-1064 성공보수를 계약금과 같은 날 받을 돈으로 넣지 않게 — 자금이 들어와야 받을 돈이 된다 */}
+              {!l.onDone && !l.monthly && isSuccessLine(l) && (
+                <div className="flex w-full flex-wrap items-center gap-2" data-testid="contract-close-funded">
+                  <button type="button" aria-pressed={isFundedLine(l)} onClick={() => setLine(i, { funded: !isFundedLine(l) })} className={`${chip(isFundedLine(l))} min-h-10`}>
+                    자금이 들어온 뒤 받아요
+                  </button>
+                  <span className="t-meta break-keep text-slate-600">{isFundedLine(l) ? '업체의 자금 · 지원사업에 실제 입금액을 적으면 그때 받을 돈이 돼요' : '위에서 고른 받을 날에 받을 돈으로 들어가요'}</span>
+                </div>
+              )}
+              {!l.onDone && !isFundedLine(l) && (
                 <div className="flex w-full flex-wrap items-center gap-2" data-testid="contract-close-monthly">
                   <button type="button" aria-pressed={!!l.monthly} onClick={() => setLine(i, { monthly: l.monthly ? undefined : { id: newMonthlyId(), day: null } })} className={`${chip(!!l.monthly)} min-h-10`}>
                     매달 받아요
@@ -320,11 +371,10 @@ export function ContractCloseSheet({
         {wantsIns && (
           <label className="t-sub font-medium text-slate-700">
             월납 보험료(원)
-            <input
-              value={won(d.monthlyPremium)}
-              inputMode="numeric"
+            <WonInput
+              value={d.monthlyPremium}
               aria-label="월납 보험료"
-              onChange={(e) => setD({ ...d, monthlyPremium: wonOf(e.target.value) })}
+              onValue={(monthlyPremium) => setD({ ...d, monthlyPremium })}
               className={`${inputCls} text-right tabular-nums`}
             />
           </label>

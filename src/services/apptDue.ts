@@ -17,6 +17,20 @@ export function apptDue(date: string, text: string, today: string, nowMin: numbe
   return nowMin >= clock.clock ? 'now' : null
 }
 
+/**
+ * D-1063 업체 약속을 줄 세우는 한 규칙 — 오늘(이른 시각부터) → 지난 것(가까운 날부터) → 내일부터(날짜 · 시각순).
+ * 날짜로만 세우면 지난 약속 셋이 휴대폰 세 줄을 다 차지해 오늘 11시 방문이 '더 보기' 뒤로 숨었고, 같은 날은 업체 이름순이었다.
+ */
+export function apptOrder(a: { date: string; title: string }, b: { date: string; title: string }, today: string): number {
+  const part = (d: string) => (d === today ? 0 : d < today ? 1 : 2)
+  const pa = part(a.date)
+  const pb = part(b.date)
+  if (pa !== pb) return pa - pb
+  if (a.date !== b.date) return pa === 1 ? b.date.localeCompare(a.date) : a.date.localeCompare(b.date)
+  // 시각을 안 적은 약속은 그날 맨 뒤
+  return (meetClock(a.title)?.clock ?? 1440) - (meetClock(b.title)?.clock ?? 1440)
+}
+
 /** 말로 들은 시각을 시각 고르기 칸과 같은 꼴로 — '3시' → '오후 3시' · '2시 30분' → '오후 2시 반'(알림이 읽는 시각과 같은 규칙) */
 export function tidyTime(time: string): string {
   const c = time.trim() ? meetClock(`약속 · ${time.trim()}`) : null

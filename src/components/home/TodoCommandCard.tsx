@@ -37,6 +37,8 @@ export interface TodoCommandCardProps {
   onOpenCalendar: () => void
   /** D-1015 넣은 미팅을 그 업체의 다음 약속으로 옮길 수 있는 줄인가 */
   canAppt?: (it: CmdItem) => boolean
+  /** D-1063 업체에 이미 적어 둔 다른 다음 약속(그대로 둔다) */
+  apptKept?: (it: CmdItem) => { text: string; date: string } | null
   onAppt?: (key: string) => void
   /** 다음 약속으로 옮긴 줄 */
   moved?: Readonly<Record<string, unknown>>
@@ -53,10 +55,11 @@ const remindWord = (live: readonly CmdItem[]): string => {
   if (live.some((it) => it.remind && it.daily)) return lw ? `매일 ${lw} 전에 알림` : '매일 그 시각에 알림'
   return lw ? `${lw} 전에 알림` : '그 시각에 알림'
 }
+const keptText = (k: { text: string; date: string } | null): string => (k ? `${k.date ? `${Number(k.date.slice(5, 7))}/${Number(k.date.slice(8, 10))} ` : ''}${k.text}` : '')
 /** 글 맨 앞 시각('오후 3시 42분 …') */
 const TIMED = /^(?:(?:오전|오후|아침|저녁|낮|밤|새벽)\s)?\d{1,2}시/
 
-export function TodoCommandCard({ q, hideQ, items, today, savedCount, part = false, busy, clientName, onChange, onSave, onCancel, onUndo, onOpenCalendar, canAppt, onAppt, moved = {} }: TodoCommandCardProps) {
+export function TodoCommandCard({ q, hideQ, items, today, savedCount, part = false, busy, clientName, onChange, onSave, onCancel, onUndo, onOpenCalendar, canAppt, apptKept, onAppt, moved = {} }: TodoCommandCardProps) {
   const movedCount = Object.keys(moved).length
   const saved = (savedCount > 0 && !part) || movedCount > 0
   const live = items.filter((it) => it.content.trim())
@@ -116,6 +119,10 @@ export function TodoCommandCard({ q, hideQ, items, today, savedCount, part = fal
                       <button type="button" disabled={busy} onClick={() => onAppt?.(it.key)} className="tap t-sub flex min-h-10 items-center px-1.5 text-left font-semibold break-keep text-brand-700 hover:underline disabled:opacity-60 sm:min-h-8" data-testid="home-ask-cmd-appt">
                         업체의 다음 약속으로 적기 — 전날 안내 · 결과 남기기까지 이어져요
                       </button>
+                    ) : saved && apptKept?.(it) ? (
+                      <Link to={`/ops/clients/${it.clientId}`} className="tap t-sub flex min-h-10 items-center px-1.5 break-keep text-slate-600 hover:underline sm:min-h-8" data-testid="home-ask-cmd-kept">
+                        업체의 다음 약속은 그대로예요 — {keptText(apptKept(it))} · 바꾸려면 업체 화면 ›
+                      </Link>
                     ) : null}
                   </div>
                   <div className="flex min-w-0 items-center gap-2 sm:contents">

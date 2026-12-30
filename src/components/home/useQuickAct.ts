@@ -313,6 +313,10 @@ export function useQuickAct(deps: {
       // D-1014 만날 날을 잡았으면 보드도 '1차 미팅 예정' 으로 — 약속 결과 창과 같은 규칙(팀장 화면 보기에서는 건드리지 않는다)
       const toM1 = !!found.next && !viewingRef.current && (await import('../../services/apptKind')).suggestsFirstMeeting(record, found.next.text, found.next.date)
       const lines = cmd.memo.split('\n').filter((l) => l.trim())
+      // D-1063 '계약하기로 했어' — 아직 계약 전인 업체면 계약 완료 창으로 바로(들은 금액을 들고 간다 · 저절로 계약으로 바꾸지 않는다)
+      const { contractClosePath, contractSaid, contractSaidText } = await import('../../services/contractSaid')
+      const { contractReachable } = await import('../../services/salesPipeline')
+      const deal = !viewingRef.current && contractReachable(record) ? contractSaid(cmd.memo) : null
       const rows = [
         { label: '업체', value: name },
         ...(ar && appt ? [{ label: '지난 약속', value: `${ar.apptMd(appt.doneOn)} ${ar.apptName(record.nextAction)} — 했어요`, strong: true }] : []),
@@ -322,9 +326,11 @@ export function useQuickAct(deps: {
         ...found.numbers.map((n) => ({ label: TALK_NUMBER_LABEL[n.key] ?? n.label, value: `${n.was ? `${n.was} → ` : ''}${n.display}${n.asOf ? ` (${n.asOf}년)` : ''}`, strong: true })),
         ...found.answers.map((a) => ({ label: TALK_LABEL[a.key], value: a.a === 'yes' ? '있음' : '없음', strong: true })),
         ...(found.next ? [{ label: '다음 약속', value: `${md(found.next.date)} ${found.next.text}`, strong: true }] : []),
+        ...(deal ? [{ label: '계약', value: ['하기로 하심', contractSaidText(deal)].filter(Boolean).join(' · '), strong: true }] : []),
       ]
+      const dealLinks = deal ? [{ label: '계약 완료 창 열기', path: contractClosePath(record.id, deal) }] : []
       const heard = [cmd.heard ?? '붙여 넣은 글 → 업체 기록']
-      const links = [{ label: '업체 업무 일기 열기', path: `/ops/clients/${encodeURIComponent(record.id)}?tab=journal` }]
+      const links = [...dealLinks, { label: '업체 업무 일기 열기', path: `/ops/clients/${encodeURIComponent(record.id)}?tab=journal` }]
       if (!confirmed) {
         pendingAct.current = (id) => (id === 'memo' ? pasteNote(q, plan, today, true, true) : run(q, plan, true))
         return setState({

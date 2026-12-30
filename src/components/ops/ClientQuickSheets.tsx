@@ -34,7 +34,7 @@ import { formatKrw } from '../../lib/format'
 import { shortFees } from '../../services/monthlyFee'
 import { BottomSheet } from '../ui/primitives'
 import { Button } from '../ui/Button'
-import { parseAmount } from './opsControls'
+import { WonInput } from '../ui/WonInput'
 
 /* ------------------------------------------------------------------ */
 /* 상태 바꾸기                                                          */
@@ -226,14 +226,10 @@ export function ClientMoneySheet({
                     onChange={(e) => onSave(withFee(record, fee.id, { dueDate: e.target.value }))}
                     className="min-w-0 flex-1 rounded-(--radius-control) border border-slate-300 px-2 py-2 text-[0.9375rem]"
                   />}
-                  <input
+                  <WonInput
                     aria-label={`${fee.label} 금액`}
-                    value={fee.amount === null ? '' : fee.amount.toLocaleString('ko-KR')}
-                    onChange={(e) => {
-                      const n = parseAmount(e.target.value)
-                      onSave(withFee(record, fee.id, { amount: n > 0 ? n : null }))
-                    }}
-                    inputMode="numeric"
+                    value={fee.amount}
+                    onValue={(amount) => onSave(withFee(record, fee.id, { amount }))}
                     placeholder="미정"
                     className="w-24 shrink-0 rounded-(--radius-control) border border-slate-300 px-2 py-2 text-right text-[1rem] font-semibold tabular-nums"
                   />
@@ -268,11 +264,10 @@ export function ClientMoneySheet({
               </option>
             ))}
           </select>
-          <input
+          <WonInput
             aria-label="금액"
-            value={amount === 0 ? '' : amount.toLocaleString('ko-KR')}
-            onChange={(e) => setAmount(parseAmount(e.target.value))}
-            inputMode="numeric"
+            value={amount}
+            onValue={(n) => setAmount(n ?? 0)}
             placeholder="금액"
             className="w-28 rounded-(--radius-control) border border-slate-300 px-2 py-2 text-right text-[1rem] font-semibold tabular-nums"
           />

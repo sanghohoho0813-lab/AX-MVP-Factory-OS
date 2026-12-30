@@ -322,11 +322,12 @@ export async function runCommand(plan: CommandPlan, env: RunEnv): Promise<Comman
       const brief = briefInputOf(env.today, entries, env.records ?? [], env.clients, env.blind ? null : read, invoice)
       if (plan.wrap) {
         // D-866 하루 마무리 — 오늘 한 것은 한 일 돌아보기(D-801 · weekSection)와 같은 줄에서 끝낸 할 일 · 남긴 기록만(아직 안 끝낸 할 일은 '남은 것' 쪽)
-        const [{ wrapResult }, { weekSection }] = await Promise.all([import('./askCommand'), import('../assistant/turn')])
+        const [{ wrapResult }, { weekSection }, { dayDealRows, dayDeals }] = await Promise.all([import('./askCommand'), import('../assistant/turn'), import('./dayDeals')])
         const rows = ((weekSection(entries, env.records ?? [], env.today, '오늘 한 일', { from: env.today, to: env.today, label: '오늘' })?.rows ?? []) as Record<string, string>[]).filter((r) => r.상태 === '끝냄' || r.상태 === '')
+        const last = rows[rows.length - 1]
         const t = new Date(`${env.today}T00:00:00Z`)
         t.setUTCDate(t.getUTCDate() + 1)
-        result = wrapResult({ ...brief, did: { total: rows.length, finished: rows.filter((r) => r.상태 === '끝냄').length, latest: rows[rows.length - 1]?.내용 ?? '' }, tomorrow: t.toISOString().slice(0, 10), nowMin: minutesNow(nowDate()) })
+        result = wrapResult({ ...brief, did: { total: rows.length, finished: rows.filter((r) => r.상태 === '끝냄').length, latest: last ? `${last.업체 && !last.내용.includes(last.업체) ? `${last.업체} · ` : ''}${last.내용}` : '' }, deals: dayDealRows(dayDeals(env.records ?? [], env.today, env.today, env.today), '오늘'), tomorrow: t.toISOString().slice(0, 10), nowMin: minutesNow(nowDate()) })
       } else result = briefResult(brief)
     } else if (plan.kind === 'help') {
       const { helpResult } = await import('./askCommand')

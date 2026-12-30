@@ -44,6 +44,7 @@ import { Button } from '../ui/Button'
 import { BotRow, CutLine, MeBubble, StreamBubble, TypingBubble } from '../chat/bubbles'
 import { handDocsTo, handNewClientDocs } from '../../services/docHandoff'
 import { docsNamed } from '../../services/command/tickRun'
+import { openRequests } from '../../services/docRequests'
 import { josa } from '../../lib/josa'
 import { CARD_PATH, handCards } from '../../services/cardHand'
 import { fileAsk } from '../../services/assistant/vault'
@@ -90,6 +91,10 @@ export interface HomeAskProps {
   start?: { text: string; send: boolean; focus: boolean; pick?: HomeSuggestion | null } | null
 }
 
+/** D-1063 이만큼 지난 대화는 화면을 새로 열 때 접어 둔다 */
+const STALE_MS = 3 * 60 * 60 * 1000
+const NO_TURNS: HomeTurn[] = []
+
 export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRecordTalk, autoAsk, onKakao, start = null }: HomeAskProps) {
   // D-563 외부 구독 고객 계정 — 모듈 판정을 약속하는 말을 쓰지 않는다
   const customer = useCustomerAudience()
@@ -117,6 +122,7 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
   const [menu, setMenu] = useState(false)
   const [picking, setPicking] = useState(false)
   const [showOld, setShowOld] = useState(false)
+  const [openedAt] = useState(() => Date.now())
   // U2(2026-11-05 대표 승인) 평소에는 입력칸 한 줄 — 누르면(입력칸 · [+] · 말로 적기) 지금처럼 큰 글 · 안내 · 질문 세 줄까지 펼친다. 한 번 펼치면 이 화면에 있는 동안 그대로
   const [open, setOpen] = useState(false)
   // D-638 대표(2026-11-19) "홈 화면에서도 대화 한 번이면 원하는 걸 — LLM 초기 화면처럼" — 처음엔 큰 대화창(인사 · 입력칸 · 질문 한 줄).
@@ -404,7 +410,12 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
       const rec = byId.get(plan.ask.clientId)
       return !!rec && docsNamed(plan.ask.said ?? '', rec).length > 0
     })()
-    if (plan.kind === 'client' && (plan.ask.kind === 'verdict' || (!customer && plan.ask.kind === 'info' && plan.ask.fields.every((f) => f === 'docs') && !namesDoc))) return false
+    // D-1063 고객에게 부탁해 둔 서류가 있는 업체에 '서류 뭐 남았어' 라고 물으면 그 요청 그대로 — 대화로 넘기면 판정에 모자란 다른 서류를 답해, 부탁한 적 없는 서류를 고객에게 말하게 했다
+    const askedDocs = plan.kind === 'client' && plan.ask.kind === 'info' && (() => {
+      const rec = byId.get(plan.ask.clientId)
+      return !!rec && openRequests(rec).length > 0
+    })()
+    if (plan.kind === 'client' && (plan.ask.kind === 'verdict' || (!customer && plan.ask.kind === 'info' && plan.ask.fields.every((f) => f === 'docs') && !namesDoc && !askedDocs))) return false
     // 같은 순간에 두 장이 생겨도(D-831 이어 말한 두 물음) 번호가 겹치지 않게
     const id = `run_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`
     const q = raw.trim()
@@ -729,15 +740,36 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
     showToast('대화를 지웠습니다', { label: '되돌리기', onClick: () => restoreHomeTurns(prev) })
   }
 
+  // D-1063 휴대폰 — '적을까요? · 넣을까요?' 판의 누르는 단추가 아래 메뉴에 가려 있으면 보이는 데까지 올린다(답은 떴는데 누를 것이 안 보였다)
+  const root = useRef<HTMLElement>(null)
+  const waitingPanel = todo.waiting ? `todo|${todo.cmd?.q}` : quick.state?.result?.actions?.length && !quick.state.undo ? `quick|${quick.state.q}|${quick.state.result.title}` : clientAct.state?.result?.actions?.length && !clientAct.state.undo ? `act|${clientAct.state.q}|${clientAct.state.result.title}` : ''
+  useEffect(() => {
+    if (!waitingPanel || !window.matchMedia('(max-width: 1023px)').matches) return
+    const id = window.setTimeout(() => {
+      const kind = waitingPanel.split('|')[0]
+      const panel = root.current?.querySelector<HTMLElement>(kind === 'todo' ? '[data-testid="home-ask-cmd"]' : kind === 'quick' ? '[data-testid="home-quick"]' : '[data-testid="home-act"]')
+      const menu = document.querySelector<HTMLElement>('[data-testid="mobile-nav"]')?.offsetHeight ?? 0
+      const box = panel?.getBoundingClientRect()
+      if (!box || box.bottom <= window.innerHeight - menu - 8) return
+      panel?.style.setProperty('scroll-margin-bottom', `${menu + 12}px`)
+      panel?.scrollIntoView({ block: 'end', behavior: 'smooth' })
+    }, 120)
+    return () => window.clearTimeout(id)
+  }, [waitingPanel])
+
   const pinnedName = pinned ? byId.get(pinned)?.companyName ?? '' : ''
-  const shown = showOld ? turns : turns.slice(-2)
+  // D-1063 몇 시간 지나 다시 연 화면 — 어제 나눈 대화가 첫 화면을 채우지 않게 접어 둔다([지난 대화 n개 보기] 로 그대로 펼친다 · 지우지 않는다)
+  const stale = !showOld && turns.length > 0 && turns.every((t) => t.status !== 'pending' && openedAt - Date.parse(t.at) > STALE_MS)
+  const talk = stale ? NO_TURNS : turns
+  const shown = showOld ? turns : talk.slice(-2)
   // 대화 · 올린 서류 · 고른 업체 · 적던 글이 있으면 늘 펼친 채로(지금처럼)
-  const expanded = big || open || turns.length > 0 || docs.length > 0 || !!pinned || !!text || menu || picking || listening || over || !!cmd || runs.length > 0
+  const expanded = big || open || talk.length > 0 || docs.length > 0 || !!pinned || !!text || menu || picking || listening || over || !!cmd || runs.length > 0
   // D-638 큰 대화창인데 아직 아무것도 안 한 처음 — 인사 · 입력칸 · 질문 한 줄(가로)만. 누르면 안내 · 질문 세 줄
-  const idleBig = big && !open && turns.length === 0 && docs.length === 0 && !pinned && !text && !menu && !picking && !listening && !over && !cmd && runs.length === 0
+  const idleBig = big && !open && talk.length === 0 && docs.length === 0 && !pinned && !text && !menu && !picking && !listening && !over && !cmd && runs.length === 0
 
   return (
     <section
+      ref={root}
       aria-label="무엇이든 물어보기"
       data-testid="home-ask"
       data-open={expanded ? '1' : '0'}
@@ -775,12 +807,12 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
         <>
           {/* G8 휴대폰 · 글자 '매우 크게' 에서 가운데 제목이 오른쪽 위 [한 줄로] 와 겹쳤다 —
               휴대폰은 제목 | 단추 한 줄(제목은 왼쪽 · 남는 폭에서 줄바꿈), 넓은 화면은 예전처럼 가운데 제목 + 오른쪽 위 단추 */}
-          <div className={turns.length === 0 ? 'flex items-start gap-2 sm:block' : ''}>
-            <p className={`leading-snug font-bold break-keep text-slate-900 ${turns.length === 0 ? 'min-w-0 flex-1 pt-1.5 text-left sm:px-20 sm:pt-0 sm:text-center' : 'text-center'} ${idleBig ? 'text-[1.2rem]' : 'text-[1.2rem] sm:text-[1.55rem]'}`} data-testid="home-ask-title">
+          <div className={talk.length === 0 ? 'flex items-start gap-2 sm:block' : ''}>
+            <p className={`leading-snug font-bold break-keep text-slate-900 ${talk.length === 0 ? 'min-w-0 flex-1 pt-1.5 text-left sm:px-20 sm:pt-0 sm:text-center' : 'text-center'} ${idleBig ? 'text-[1.2rem]' : 'text-[1.2rem] sm:text-[1.55rem]'}`} data-testid="home-ask-title">
               무엇을 도와드릴까요?
             </p>
             {/* D-638 크게 / 한 줄로 — 이 기기에 기억 */}
-            {turns.length === 0 && (
+            {talk.length === 0 && (
               <button type="button" onClick={() => keepBig(!big)} className="tap t-meta inline-flex min-h-10 shrink-0 items-center rounded-(--radius-control) px-2.5 font-semibold text-slate-500 hover:bg-slate-100 hover:text-slate-800 sm:absolute sm:top-2 sm:right-2 sm:min-h-8" data-testid="home-ask-size-toggle" aria-pressed={big}>
                 {big ? '한 줄로' : '늘 크게'}
               </button>
@@ -953,6 +985,7 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
                 onUndo={() => void todo.undo()}
                 onOpenCalendar={() => navigate('/ops/calendar')}
                 canAppt={(it) => todo.canAppt(it, byId.get(it.clientId ?? ''))}
+                apptKept={(it) => todo.apptKept(it, byId.get(it.clientId ?? ''))}
                 onAppt={(key) => {
                   // 옮기고 나면 '그거 4시로 바꿔 줘' 가 가리킬 할 일이 없다 — 다른 할 일을 고치지 않게 앞 말을 잊는다
                   lastSay.current = null
@@ -1019,7 +1052,7 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
       {!expanded ? null : idleBig ? (
         // D-638 처음 큰 대화창 — 질문은 가로 한 줄(눌러 바로 묻기 · 휴대폰은 옆으로 넘김)
         <IdleChips suggestions={suggestions} touched={touched} disabled={busy} onPick={(x) => (x.say ? submit(x.text) : send(x.text, x.clientId))} />
-      ) : turns.length === 0 ? (
+      ) : talk.length === 0 ? (
         <ul className="mx-auto mt-3 flex w-full max-w-3xl flex-col" data-testid="home-ask-suggest">
           {suggestions.map((s) => {
             const Icon = ICON[s.icon]
@@ -1036,7 +1069,7 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
       ) : (
         <div className="chat-zoom mx-auto mt-4 flex w-full max-w-3xl flex-col gap-4" data-testid="home-ask-thread">
           <div className="flex items-center gap-2">
-            {turns.length > 2 && (
+            {(turns.length > 2 || (showOld && turns.every((t) => openedAt - Date.parse(t.at) > STALE_MS))) && (
               <button type="button" onClick={() => setShowOld((v) => !v)} className="tap t-sub font-semibold text-slate-500 hover:text-slate-800" data-testid="home-ask-older">
                 {showOld ? '지난 대화 접기' : `지난 대화 ${turns.length - 2}개 보기`}
               </button>
@@ -1054,6 +1087,11 @@ export function HomeAsk({ clients, suggestions, canAI, prepare, onRecorded, onRe
             }} live={preview && preview.id === t.id ? preview.text : ''} names={t.clientIds.map((id) => ({ id, name: byId.get(id)?.companyName ?? '' })).filter((x) => x.name)} record={byId.get(t.clientIds[0] ?? '') ?? null} onRecorded={onRecorded} onRecordTalk={onRecordTalk} />
           ))}
         </div>
+      )}
+      {stale && expanded && (
+        <button type="button" onClick={() => setShowOld(true)} className="tap t-sub mx-auto mt-1 flex min-h-10 w-full max-w-3xl items-center px-3 text-left font-semibold text-slate-500 hover:text-slate-800" data-testid="home-ask-stale">
+          지난 대화 {turns.length}개 보기
+        </button>
       )}
     </section>
   )

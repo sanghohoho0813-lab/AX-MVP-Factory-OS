@@ -263,8 +263,8 @@ export function careMessage(record: ClientOpsRecord, item: CareItem, today: stri
     lines.push('요즘 사업은 어떠신지 안부 여쭙니다.')
   }
   const done: string[] = []
-  if (r.headline.securedBasis !== 'none') done.push(`${r.headline.securedBasis === 'executed' ? '자금 확보' : '지원사업 선정'} ${wonShort(r.headline.securedTotal)}`)
-  if (r.headline.pendingTotal) done.push(`지원사업 선정 ${wonShort(r.headline.pendingTotal)}`)
+  if (r.headline.securedBasis !== 'none') done.push(`${r.headline.securedBasis === 'executed' ? '자금 확보' : r.headline.selectedWord} ${wonShort(r.headline.securedTotal)}`)
+  if (r.headline.pendingTotal) done.push(`${r.headline.selectedWord} ${wonShort(r.headline.pendingTotal)}`)
   // 문자 알림에 뜨면 곤란한 일(가지급금 · 명의신탁)은 이름을 부르지 않는다
   const works = r.done.map((d) => publicName(d.label)).filter(Boolean).slice(-3)
   if (works.length) done.push(works.join(' · '))

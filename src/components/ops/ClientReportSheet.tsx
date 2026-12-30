@@ -25,8 +25,8 @@ const md = (d: string) => (d ? `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10)
 
 function ReportDocument({ r, printing, sender, verdicts }: { r: ClientReport; printing?: boolean; sender: string; /** D-1059 분석 결과 글(판정 · 예상 금액)까지 — 직접 켰을 때만 */ verdicts: boolean }) {
   const tiles: [string, string][] = [
-    [r.headline.securedBasis === 'selected' ? '선정된 지원금' : '확보한 자금', r.headline.securedBasis === 'none' ? '—' : formatKrwCompact(r.headline.securedTotal)],
-    ['지원사업 선정', `${r.headline.selectedCount}건`],
+    [r.headline.securedBasis === 'selected' ? r.headline.selectedMoneyWord : '확보한 자금', r.headline.securedBasis === 'none' ? '—' : formatKrwCompact(r.headline.securedTotal)],
+    [r.headline.selectedWord, `${r.headline.selectedCount}건`],
     ['끝낸 업무', `${r.headline.doneCount}건`],
     ['정리된 서류', `${r.headline.documentsReady}가지`],
   ]

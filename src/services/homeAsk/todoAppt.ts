@@ -64,6 +64,17 @@ export function apptOfTodo(
   return text && isPlainMeet(text.split(' · ')[0]) ? { text, date: item.date } : null
 }
 
+/** D-1063 만나는 약속인데 업체에 이미 다른 다음 약속이 있어 못 옮기는 줄 — 그 약속(글 · 날). 아니면 null */
+export function apptInTheWay(
+  item: Parameters<typeof apptOfTodo>[0],
+  record: Parameters<typeof apptOfTodo>[1] & Partial<Pick<ClientOpsRecord, 'nextActionDueDate'>> | undefined | null,
+  today: string,
+): { text: string; date: string } | null {
+  const had = (record?.nextAction ?? '').trim()
+  if (!record || !had || isFirstCall(had)) return null
+  return apptOfTodo(item, { ...record, nextAction: '' }, today) ? { text: had, date: record.nextActionDueDate ?? '' } : null
+}
+
 /** 다음 약속으로 — 잠재 고객이면 '1차 미팅 예정' 으로(업체 화면에서 적을 때와 같은 규칙) · 그 사이 약속이 생겼으면 null */
 export function withTodoAppt(record: ClientOpsRecord, appt: { text: string; date: string }, at: string): ClientOpsRecord | null {
   const had = (record.nextAction ?? '').trim()

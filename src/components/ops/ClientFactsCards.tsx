@@ -18,6 +18,7 @@ import {
   normalizeFactInput,
   pendingFacts,
   readFact,
+  plainPending,
   withFactConfirmed,
   withFactDecisions,
   withFactValue,
@@ -77,16 +78,24 @@ export function FactInboxCard({ record, now, onCommit, preview = [] }: { record:
 
   const sameNote = pending.length > 1 && pending.every((p) => !!p.note && p.note === pending[0].note) ? pending[0].note ?? '' : ''
   // D-255: 고를 후보가 있는 것(확실히 못 읽은 사업자등록번호)은 '모두 확인' 으로 넣지 않는다 — 하나를 눌러야 들어간다
-  const plain = pending.filter((p) => !p.choices?.length)
+  // D-1063: 이미 적힌 값과 다른 것도 — 어느 쪽이 맞는지 하나씩 고른다
+  const plain = plainPending(pending)
+  const clash = pending.filter((p) => p.current && !p.choices?.length)
   const acceptAll = async () => {
     const decisions: FactDecision[] = plain.map((p) => ({ id: p.id, action: 'accept' }))
-    await onCommit(withFactDecisions(record, decisions, now), `자료에서 찾은 정보 ${plain.length}건을 확인했습니다. 모든 전문 모듈이 이 값을 씁니다.${plain.length < pending.length ? ' 사업자등록번호는 위에서 맞는 번호를 골라 주세요.' : ''}`)
+    await onCommit(withFactDecisions(record, decisions, now), `자료에서 찾은 정보 ${plain.length}건을 확인했습니다. 모든 전문 모듈이 이 값을 씁니다.${pending.some((p) => p.choices?.length) ? ' 사업자등록번호는 위에서 맞는 번호를 골라 주세요.' : clash.length ? ' 지금 적힌 값과 다른 것은 하나씩 골라 주세요.' : ''}`)
   }
   const pickChoice = async (p: PendingFact, value: string) => {
     await onCommit(withFactDecisions(record, [{ id: p.id, action: 'fix', value }], now), `${p.label}를 ${value} 로 넣었습니다.`)
   }
 
+  /** 지금 적힌 값과 서류 값 가운데 하나 */
+  const settle = async (p: PendingFact, take: boolean) => {
+    await onCommit(withFactDecisions(record, [{ id: p.id, action: take ? 'accept' : 'reject' }], now), take ? `${josa(p.label, '을/를')} ${josa(p.display, '으로/로')} 바꿨어요.` : `${josa(p.label, '은/는')} 지금 값 그대로 두었어요.`)
+  }
+
   const saveFixes = async () => {
+    let left = 0
     const decisions: FactDecision[] = []
     for (const p of pending) {
       if (wrong[p.id]) {
@@ -95,6 +104,11 @@ export function FactInboxCard({ record, now, onCommit, preview = [] }: { record:
       }
       const typed = edits[p.id]
       if (typed === undefined || typed.trim() === p.display.trim()) {
+        // 고를 번호가 있는 것은 하나를 눌러야 들어간다. '지금 값과 다름' 은 이 화면이 지금 값을 같이 보여 주므로 고치지 않은 것 = 맞는 것
+        if (p.choices?.length) {
+          left += 1
+          continue
+        }
         decisions.push({ id: p.id, action: 'accept' })
         continue
       }
@@ -110,7 +124,7 @@ export function FactInboxCard({ record, now, onCommit, preview = [] }: { record:
     const rejected = decisions.filter((d) => d.action === 'reject').length
     const ok = await onCommit(
       withFactDecisions(record, decisions, now),
-      `확인했습니다${fixed ? ` · 고친 것 ${fixed}건` : ''}${rejected ? ` · 뺀 것 ${rejected}건` : ''}.`,
+      `확인했습니다${fixed ? ` · 고친 것 ${fixed}건` : ''}${rejected ? ` · 뺀 것 ${rejected}건` : ''}.${left ? ' 사업자등록번호는 위에서 맞는 번호를 골라 주세요.' : ''}`,
     )
     if (ok === false) return // D-1025 저장이 안 됐으면 고치던 칸을 그대로 둔다
     setFixing(false)
@@ -147,7 +161,17 @@ export function FactInboxCard({ record, now, onCommit, preview = [] }: { record:
                   ⚠ {p.note}
                 </span>
               )}
-              {p.current && !fixing && <span className="t-sub break-keep text-amber-800">지금 적힌 값: {p.current}</span>}
+              {p.current && <span className="t-sub break-keep text-amber-800">지금 적힌 값: {p.current}</span>}
+              {p.current && !p.choices?.length && !fixing && (
+                <div className="flex flex-wrap items-center gap-1.5" data-testid="fact-clash">
+                  <button type="button" onClick={() => void settle(p, false)} className="tap t-sub min-h-10 rounded-(--radius-control) border border-slate-300 bg-white px-3 font-semibold text-slate-800 hover:bg-slate-50 sm:min-h-0 sm:py-1.5" data-testid="fact-keep">
+                    지금 값 그대로
+                  </button>
+                  <button type="button" onClick={() => void settle(p, true)} className="tap t-sub min-h-10 rounded-(--radius-control) border border-slate-300 bg-white px-3 font-semibold text-slate-800 hover:bg-slate-50 sm:min-h-0 sm:py-1.5" data-testid="fact-take">
+                    서류 값으로 바꾸기
+                  </button>
+                </div>
+              )}
               {p.choices?.length && !fixing ? (
                 <div className="flex flex-wrap items-center gap-1.5" data-testid="fact-choices">
                   <span className="t-sub break-keep text-slate-700">원본 서류와 비교해 맞는 번호를 누르세요:</span>

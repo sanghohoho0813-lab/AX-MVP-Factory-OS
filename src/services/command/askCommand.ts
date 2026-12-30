@@ -752,6 +752,8 @@ export function wrapAsk(text: string): boolean {
 export interface WrapInput extends BriefInput {
   /** 오늘 한 것 — 한 일 돌아보기(D-801)와 같은 줄에서 끝낸 할 일 · 남긴 기록만(이름은 그 함수가 가린 채) */
   did: { total: number; finished: number; latest: string }
+  /** D-1063 오늘 계약한 곳 · 들어온 돈 줄(dayDeals) */
+  deals?: CommandRow[]
   /** 내일(YYYY-MM-DD) */
   tomorrow: string
   /** 지금 몇 분 — 오늘 약속의 시각이 지났는지(모르면 하루가 끝난 것으로 본다) */
@@ -783,6 +785,7 @@ export function wrapResult(inp: WrapInput): CommandResult {
   if (daily.length) rows.push({ label: '매일 하는 일', value: dailyOpen.length ? `${dailyOpen.length}개 남음 — ${dailyOpen[0].content}` : '오늘 치 다 했어요' })
   if (unsaid.length) rows.push({ label: `결과 안 적은 약속 ${unsaid.length}건`, value: `${unsaid[0].companyName} · ${unsaid[0].nextAction}${more(unsaid.length, '건')}` })
   if (inp.notices.length) rows.push({ label: `아직 안 보낸 안내 ${inp.notices.length}건`, value: `${inp.notices[0].companyName} · ${inp.kindWord[inp.notices[0].kind] ?? '안내'}${more(inp.notices.length, '건')}` })
+  rows.push(...(inp.deals ?? []))
   if (did.total) rows.push({ label: `오늘 한 것 ${did.total}건`, value: `${did.finished ? `끝낸 할 일 ${did.finished}건` : '남긴 기록'}${did.latest ? ` — ${did.latest}` : ''}` })
   // D-968 내일 생일인 대표님 — 줄로만(머리 글 · 저녁 알림은 그대로 — 남은 일이 있을 때만 온다)
   const bdT = inp.birthdaysTomorrow ?? []

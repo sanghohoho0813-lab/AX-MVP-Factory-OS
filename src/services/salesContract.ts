@@ -41,9 +41,16 @@ export interface ContractCloseLine {
   onDone?: boolean
   /** D-1013 그 잔금이 걸린 일 이름(works 의 name) */
   work?: string
+  /** D-1064 정책자금이 실제로 들어온 뒤 받을 돈(성공보수) — 고르지 않았으면 이름을 보고 정한다(isFundedLine) */
+  funded?: boolean
   /** D-1019 매달 받는 돈 — amount 는 한 달 금액. id 는 창을 열 때 정한 묶음 열쇠 · day 는 받는 날(31 = 말일 · 아직 안 골랐으면 null) */
   monthly?: { id: string; day: number | null }
 }
+
+/** '성공보수' 줄인가 — 이 줄에만 '자금이 들어온 뒤 받아요' 를 고를 수 있다 */
+export const isSuccessLine = (l: Pick<ContractCloseLine, 'label'>): boolean => /성공\s*(?:보수|수수료)/.test(l.label)
+/** 자금이 들어온 뒤에 받을 줄인가 — 이름에 '정책자금 성공보수' 처럼 자금이 적혀 있으면 처음부터 */
+export const isFundedLine = (l: Pick<ContractCloseLine, 'label' | 'funded' | 'onDone' | 'monthly'>): boolean => !l.onDone && !l.monthly && isSuccessLine(l) && (l.funded ?? /자금|대출|융자/.test(l.label))
 
 export interface ContractCloseDraft {
   signedAt: string
@@ -296,19 +303,20 @@ export function withContractClose(record: ClientOpsRecord, d: ContractCloseDraft
     let label = base
     for (let n = 2; have.has(label); n += 1) label = `${base} (${n})`
     have.add(label)
+    const funded = isFundedLine(line)
     added.push({
       id: newId('fee'),
       serviceKey: l.onDone ? workKeyOf(l.work) : null,
-      kind: line.onDone ? 'interim' : 'deposit',
+      kind: line.onDone ? 'interim' : funded ? 'success' : 'deposit',
       label,
       amount: l.amount,
       agentFee: rate !== null && l.amount ? Math.round((l.amount * rate) / 100) : null,
       agentName: rate !== null ? d.agentName.trim() : '',
       agentPaidAt: null,
-      dueDate: !l.onDone && !l.noDate && /^\d{4}-\d{2}-\d{2}$/.test(d.dueDate) ? d.dueDate : '',
+      dueDate: !l.onDone && !l.noDate && !funded && /^\d{4}-\d{2}-\d{2}$/.test(d.dueDate) ? d.dueDate : '',
       receivedAt: null,
       note: '계약 완료에서',
-      ...(l.onDone ? { conditionKind: 'project_done' as const } : {}),
+      ...(l.onDone ? { conditionKind: 'project_done' as const } : funded ? { conditionKind: 'funding_executed' as const } : {}),
     })
   }
   // D-1019 매달 받는 돈 — 달마다 한 줄(같은 창에서 다시 저장해도 묶음 열쇠가 같아 한 벌)

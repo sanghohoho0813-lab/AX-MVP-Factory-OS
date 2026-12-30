@@ -29,6 +29,7 @@ import { FEE_STATE_LABEL, conditionText, doneClaimsOf, feeStateOf, fundingFactsO
 import { daysLeftFrom, dueText } from '../../services/clientOpsAlerts'
 import { formatKrw, formatKrwCompact, krwTile } from '../../lib/format'
 import { Button } from '../ui/Button'
+import { WonInput } from '../ui/WonInput'
 import { InlineConfirm } from '../ui/InlineConfirm'
 import { AmountField, DueDateField, parseAmount } from './opsControls'
 import { ContractPlanSheet } from './ContractPlanSheet'
@@ -308,14 +309,10 @@ function FeeLine({
           <div className="flex flex-wrap items-end gap-3">
             <label className="t-sub font-medium text-slate-700">
               오늘 받은 금액
-              <input
+              <WonInput
                 autoFocus
-                inputMode="numeric"
-                value={part.got}
-                onChange={(e) => {
-                  const n = parseAmount(e.target.value)
-                  setPart({ ...part, got: n > 0 ? n.toLocaleString('ko-KR') : '' })
-                }}
+                value={parseAmount(part.got)}
+                onValue={(n) => setPart({ ...part, got: n === null ? '' : n.toLocaleString('ko-KR') })}
                 className="t-body mt-1 block h-11 w-36 rounded-(--radius-control) border border-slate-300 bg-white px-3 text-right font-semibold tabular-nums"
                 data-testid="fee-part-got"
               />
@@ -369,14 +366,10 @@ function FeeLine({
           <div className="flex flex-wrap items-end gap-3">
             <label className="t-sub font-medium text-slate-700">
               돌려준 금액
-              <input
+              <WonInput
                 autoFocus
-                inputMode="numeric"
-                value={back.amount}
-                onChange={(e) => {
-                  const n = parseAmount(e.target.value)
-                  setBack({ ...back, amount: n > 0 ? n.toLocaleString('ko-KR') : '' })
-                }}
+                value={parseAmount(back.amount)}
+                onValue={(n) => setBack({ ...back, amount: n === null ? '' : n.toLocaleString('ko-KR') })}
                 className="t-body mt-1 block h-11 w-36 rounded-(--radius-control) border border-slate-300 bg-white px-3 text-right font-semibold tabular-nums"
                 data-testid="fee-back-amount"
               />
@@ -412,16 +405,13 @@ function FeeLine({
             <label className="t-sub font-medium text-slate-600">
               금액
               <span className="mt-1 flex items-center gap-1.5">
-                <input
+                <WonInput
                   aria-label={`${fee.label} 금액`}
-                  value={fee.amount === null ? '' : fee.amount.toLocaleString('ko-KR')}
+                  value={fee.amount}
                   onFocus={() => {
                     wasAmount.current = fee.amount
                   }}
-                  onChange={(e) => {
-                    const n = parseAmount(e.target.value)
-                    void patch({ amount: n > 0 ? n : null })
-                  }}
+                  onValue={(amount) => void patch({ amount })}
                   onBlur={() => {
                     // D-1057 돌려준 돈보다 작게는 둘 수 없다 — 들어온 돈이 0 아래로 내려갔다
                     const was = wasAmount.current
@@ -437,7 +427,6 @@ function FeeLine({
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') e.currentTarget.blur()
                   }}
-                  inputMode="numeric"
                   placeholder="미정"
                   className="t-body h-11 w-32 rounded-(--radius-control) border border-slate-300 bg-white px-3 text-right font-semibold tabular-nums"
                 />
@@ -490,14 +479,10 @@ function FeeLine({
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
             <label className="t-sub flex items-center gap-1.5 text-slate-600">
               영업자 수수료
-              <input
+              <WonInput
                 aria-label={`${fee.label} 영업자 수수료`}
-                value={fee.agentFee === null ? '' : fee.agentFee.toLocaleString('ko-KR')}
-                onChange={(e) => {
-                  const n = parseAmount(e.target.value)
-                  void patch({ agentFee: n > 0 ? n : null })
-                }}
-                inputMode="numeric"
+                value={fee.agentFee}
+                onValue={(agentFee) => void patch({ agentFee })}
                 placeholder="없음"
                 className="t-body h-10 w-28 rounded-(--radius-control) border border-slate-300 bg-white px-2 text-right font-semibold tabular-nums"
               />

@@ -2,6 +2,7 @@ import { SmsButton } from './SmsButton'
 import { useEffect, useRef, useState } from 'react'
 import { CalendarCheck, Check, ClipboardCopy, Link2, Phone, X } from 'lucide-react'
 import { Button } from '../ui/Button'
+import { WonInput } from '../ui/WonInput'
 import { wonOf } from '../../lib/format'
 import { useBackToClose } from '../../lib/backToClose'
 
@@ -342,15 +343,11 @@ export function AmountField({
         {label}
       </label>
       <div className="mt-1 flex flex-wrap items-center gap-1.5">
-        <input
+        <WonInput
           id={id}
-          value={value === 0 ? '' : value.toLocaleString('ko-KR')}
-          onChange={(e) => {
-            const less = /^\s*[-−–]/.test(e.target.value)
-            setMinus(less)
-            if (!less) onChange(parseAmount(e.target.value))
-          }}
-          inputMode="numeric"
+          value={value}
+          onMinus={setMinus}
+          onValue={(n) => onChange(n ?? 0)}
           placeholder="0"
           className="w-36 rounded-(--radius-control) border border-slate-300 px-2 py-2 text-right text-[1rem] font-semibold tabular-nums"
         />

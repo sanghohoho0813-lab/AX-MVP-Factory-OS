@@ -10,6 +10,7 @@
 import { findClients, type NamedClient } from '../homeAsk/homeAsk'
 import { dateOfTalk } from '../homeAsk/homeTalk'
 import { talkNext } from '../homeAsk/talkAppt'
+import { contractSaid } from '../contractSaid'
 import { todoLine, type TodoCommandItem } from '../homeAsk/todoCommand'
 
 export interface PasteNote {
@@ -231,13 +232,17 @@ export function debriefCommand(text: string, clients: readonly NamedClient[], al
     !(/(서류|등록증|증명서|재무제표|등본|확인서|명부|입금|잔금|계약금|송금|돈)/.test(t) && /(보냈|줬|넣었|올렸|입금했|들어왔|냈)/.test(t)) &&
     // 돈 약속('잔금 다음 주에 준대 · 돈 언제 준대')은 대화 · 수금이 받는다(D-767) · 묻는 말은 아니다
     !/(잔금|계약금|중도금|성공\s*보수|수수료|대금|돈|입금|송금|결제|언제|얼마|뭐|무슨|몇)/.test(t)
-  if ((!MET.test(t) && !heardOnly) || !HEARD.test(t) || DEBRIEF_NOT.test(t)) return null
+  // D-1063 '○○ 300만 원에 계약하기로 했어' — 만났다는 말이 없어도 그 업체 기록 판으로(판에 [계약 완료 창 열기] 가 같이 뜬다)
+  //   금액 없이 앞날만 말한 것('다음 주에 계약하기로 했어')은 예전처럼 대화가 답하고 그 아래 '들은 말' 에서 약속 · 메모로 남긴다
+  const deal = !MET.test(t) && ids.length === 1 && t.length <= 120 && !DEBRIEF_NOT.test(t) ? contractSaid(t) : null
+  const contract = deal && !(deal.later && !deal.amount) ? deal : null
+  if ((!MET.test(t) && !heardOnly && !contract) || (!contract && !HEARD.test(t)) || DEBRIEF_NOT.test(t)) return null
   const clientId = ids.length === 1 ? ids[0] : ids.length === 0 && focusId ? focusId : null
   if (!clientId) return null
   const items = today ? debriefPromises(t, today, clients, aliases, clientId) : []
   //   만남 없이 들은 말은 그 속에 약속('재무제표 다음 주까지 보내 준대 → 받기')이 있을 때만 — 숫자 · 사정만 들은 말('직원 30명이래')은 예전처럼 대화가 답하고 답 아래 '들은 말' 판(D-502)
-  if (heardOnly && !items.length) return null
-  const said = heardOnly ? '들은 말' : '만나고 온 말'
+  if (heardOnly && !items.length && !contract) return null
+  const said = heardOnly || contract ? '들은 말' : '만나고 온 말'
   const heard = items.length ? `${said} → 업체 기록 · 할 일 ${items.length}개` : `${said} → 업체 기록`
-  return { items, note: { clientId, memo: t.slice(0, 1500), heard, ...(heardOnly ? {} : { met: true }) }, asked: true, heard }
+  return { items, note: { clientId, memo: t.slice(0, 1500), heard, ...(heardOnly || contract ? {} : { met: true }) }, asked: true, heard }
 }

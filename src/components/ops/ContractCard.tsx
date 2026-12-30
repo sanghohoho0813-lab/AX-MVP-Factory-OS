@@ -25,20 +25,12 @@ import { contractEndText, endAfterYears, endBeforeStart, termStart } from '../..
 import { formatKrw, wonOf } from '../../lib/format'
 import { BottomSheet } from '../ui/primitives'
 import { Button } from '../ui/Button'
+import { WonInput } from '../ui/WonInput'
 import { HelpHeading } from '../ui/fold'
 
 /** 숫자 입력 — 빈 칸이면 null(모름), 숫자면 원 단위 */
 function amountOf(text: string): number | null {
   return wonOf(text)
-}
-
-/**
- * 적는 동안에도 자리점을 찍어 준다 — `8000000` 은 몇 자리인지 세어야 하고, 세다 틀린다.
- * 저장은 언제나 숫자만 남긴다.
- */
-function withCommas(text: string): string {
-  const n = amountOf(text)
-  return n === null ? '' : n.toLocaleString('ko-KR')
 }
 
 function newPolicy(): InsurancePolicy {
@@ -356,12 +348,11 @@ function ContractSheet({
           <label className="block">
             <span className="t-sub font-medium text-slate-700">현금 계약 금액</span>
             <div className="mt-1 flex items-center gap-2">
-              <input
-                inputMode="numeric"
+              <WonInput
                 aria-label="현금 계약 금액"
-                value={withCommas(cash)}
+                value={amountOf(cash)}
                 placeholder="예: 5,000,000"
-                onChange={(e) => setCash(String(wonOf(e.target.value) ?? ''))}
+                onValue={(n) => setCash(n === null ? '' : String(n))}
                 className="t-body h-12 min-w-0 flex-1 rounded-(--radius-control) border border-slate-300 px-3 text-right tabular-nums"
               />
               <span className="t-body shrink-0 text-slate-600">원</span>
@@ -404,12 +395,11 @@ function ContractSheet({
                     <label className="block">
                       <span className="t-sub text-slate-600">월납보험료</span>
                       <div className="mt-1 flex items-center gap-2">
-                        <input
-                          inputMode="numeric"
+                        <WonInput
                           aria-label={`${i + 1}번째 월납보험료`}
-                          value={p.monthlyPremium === null ? '' : p.monthlyPremium.toLocaleString('ko-KR')}
+                          value={p.monthlyPremium}
                           placeholder="예: 350,000"
-                          onChange={(e) => patch(p.id, { monthlyPremium: amountOf(e.target.value) })}
+                          onValue={(monthlyPremium) => patch(p.id, { monthlyPremium })}
                           className="t-body h-11 min-w-0 flex-1 rounded-(--radius-control) border border-slate-300 px-3 text-right tabular-nums"
                         />
                         <span className="t-body shrink-0 text-slate-600">원</span>

@@ -152,7 +152,8 @@ export function digestMessage(o: { companyName: string; sender: string; items: r
   const items = o.items.slice(0, DIGEST_LIMIT)
   const lines: string[] = [`${who}, 안녕하세요. ${o.sender}입니다.`, '']
   if (note) lines.push(note, '')
-  lines.push(`${/대표님$/.test(who) ? '대표님 회사' : '회사'} 조건에 맞는 지원사업 공고 ${items.length}건을 골라 정리해 드립니다.`)
+  // D-1064 '확인 필요'(조건을 아직 모르는 공고)가 섞였으면 '조건에 맞는' 이라고 단정하지 않는다
+  lines.push(`${/대표님$/.test(who) ? '대표님 회사' : '회사'} ${items.length > 0 && items.every((it) => it.match.verdict === 'fit') ? '조건에 맞는' : '조건을 보고 함께 살펴볼'} 지원사업 공고 ${items.length}건을 골라 정리해 드립니다.`)
   items.forEach((it, i) => {
     const n = it.match.notice
     const ok = it.match.reasons.filter((r) => r.state === 'ok' && r.key !== 'region').map((r) => r.text.split(' — ')[0])

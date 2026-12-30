@@ -299,6 +299,12 @@ export interface PendingFact {
   choices?: string[]
 }
 
+/**
+ * '모두 확인' 한 번으로 넣어도 되는 후보 — 고를 번호가 있는 것(D-255)과, 이미 적힌 값과 다른 것(D-1063)은 뺀다.
+ * '확실하지 않은 것' 이라며 보여 준 '…123, 4증' 이 맞게 적혀 있던 '…123, 4층' 을 한 번에 덮었다.
+ */
+export const plainPending = (list: readonly PendingFact[]): PendingFact[] => list.filter((p) => !p.choices?.length && !p.current)
+
 /** D-129: 'cf:<칸 이름>' — 직접 만든 칸으로 가는 후보 */
 export const CUSTOM_FACT_PREFIX = 'cf:'
 export function isCustomFactKey(key: string): boolean {

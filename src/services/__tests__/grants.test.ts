@@ -57,6 +57,8 @@ import { doneClaimsOf, feeStateOf, fundingFactsOf } from '../feeStatus'
 import { outboundNotices } from '../outbound'
 import { recommendNextSteps } from '../clientInsights'
 import { buildClientReport } from '../clientReport'
+import { withFee } from '../clientOpsService'
+import { strandedFee, withFundingEdit, withoutFundingMoney, withoutStranded } from '../grants/applyMoney'
 import { DECISION_BULK_KINDS, buildDecisions, paymentReminderMessage, undoDecision, weekdayOnOrAfter, withDecisionAnswer } from '../decisions'
 import { buildClientAlerts } from '../clientOpsAlerts'
 import { applyAsks } from '../grants/applyFollow'
@@ -1652,6 +1654,42 @@ https://www.bizinfo.go.kr/web/lay1/bbs/S1T122C128/AS/74/view.do?pblancId=PBLN_00
   const yes = withDecisionAnswer(r, q!, 'yes', [], '2026-12-30T01:00:00.000Z')
   const n = outboundNotices([yes], T, '', [yes]).find((x) => x.kind === 'fee')
   check("PF7 [네] → 오늘 '보낼 안내' 에 청구 문구", yes.fees[0].conditionMetAt === T && !!n?.text.includes('정책자금이 입금되어 말씀드린 성공보수 300만원 청구드립니다'), n?.text)
+}
+
+/* D-1064 신청 건의 돈이 바뀌면 걸어 둔 성공보수도 같이 — 어느 칸에서 고쳐도 같은 규칙 */
+{
+  const T = '2026-12-30'
+  const app = (over: Record<string, unknown> = {}) => ({ id: 'g1', programName: '수출바우처', institution: '', status: 'selected', applyDueDate: '', submittedAt: '2026-11-01', resultAt: '2026-12-01', requestedAmount: null, approvedAmount: 30_000_000, note: '', noticeId: 'n1', docs: [], createdAt: '2026-10-01T00:00:00.000Z', updatedAt: '2026-10-01T00:00:00.000Z', ...over })
+  const start = normalizeClientOps({ id: 'm1', companyName: '한빛정밀', status: 'active', fundingApplications: [app()] } as never)
+  const hung = withSuccessFee(start, 'g1', 3_000_000, 10).record
+  const feeOf = (r: typeof hung) => r.fees.find((f) => f.id === r.fundingApplications[0].successFeeId)
+  const paid = withFundingEdit(hung, 'g1', { executedAmount: 30_000_000 }, T)
+  check('MN1 위 칸에 입금액을 적어도 성공보수가 받을 돈이 된다(알림도)', feeOf(paid.record)?.conditionMetAt === T && paid.record.fundingApplications[0].executedAt === T && paid.text.includes('받을 때가 됐어요'), paid.text)
+  const moved = withFundingEdit(paid.record, 'g1', { executedAt: '2026-12-20' }, T)
+  check('MN2 입금일을 고치면 충족일도 같이 · 앞날은 받지 않는다', feeOf(moved.record)?.conditionMetAt === '2026-12-20' && withFundingEdit(paid.record, 'g1', { executedAt: '2027-02-01' }, T).record.fundingApplications[0].executedAt === T)
+  const undone = withFundingEdit(moved.record, 'g1', { executedAmount: null }, T)
+  check('MN3 입금을 비우면 다시 조건 대기', !feeOf(undone.record)?.conditionMetAt && undone.record.fundingApplications[0].executedAt === null && undone.text.includes('조건 대기'), undone.text)
+  const byHand = withFee(hung, hung.fundingApplications[0].successFeeId!, { conditionMetAt: '2026-12-05' })
+  check('MN4 사람이 다른 날로 채운 조건은 입금을 비워도 그대로', feeOf(withFundingEdit(withFundingEdit(byHand, 'g1', { executedAmount: 1_000_000 }, T).record, 'g1', { executedAmount: null }, T).record)?.conditionMetAt === '2026-12-05')
+  const late = withSuccessFee(withFundingEdit(start, 'g1', { executedAmount: 30_000_000 }, T).record, 'g1', 3_000_000, 10).record
+  check('MN5 돈이 들어온 뒤에 걸면 바로 받을 돈', feeOf(late)?.conditionMetAt === T)
+  const more = withFundingEdit(hung, 'g1', { approvedAmount: 50_000_000 }, T)
+  check('MN6 확정 금액을 고치면 요율로 센 성공보수도 같이 · 메모도', feeOf(more.record)?.amount === 5_000_000 && feeOf(more.record)?.note === '선정 금액 50,000,000원 × 10%' && more.text.includes('5,000,000원으로 맞췄어요'), [more.text, feeOf(more.record)])
+  const typed = withSuccessFee(start, 'g1', 2_500_000, null).record
+  const kept = withFundingEdit(typed, 'g1', { approvedAmount: 50_000_000 }, T)
+  check('MN7 직접 적은 금액 · 이미 보낸 안내가 있으면 그대로 두고 알린다', feeOf(kept.record)?.amount === 2_500_000 && kept.text.includes('그대로예요') && feeOf(withFundingEdit({ ...hung, notices: { [`fee:${hung.fundingApplications[0].successFeeId}`]: '2026-12-10' } } as never, 'g1', { approvedAmount: 50_000_000 }, T).record)?.amount === 3_000_000, kept.text)
+  const lost = withFundingEdit(hung, 'g1', { status: 'rejected' }, T).record
+  check('MN8 떨어지면 남은 성공보수를 짚고 · 빼면 없어진다 · 받은 돈은 짚지 않는다', strandedFee(lost, lost.fundingApplications[0])?.amount === 3_000_000 && withoutStranded(lost, 'g1').fees.length === 0 && strandedFee(withFee(lost, lost.fundingApplications[0].successFeeId!, { receivedAt: '2026-12-10' }), lost.fundingApplications[0]) === null && strandedFee(hung, hung.fundingApplications[0]) === null)
+  check('MN9 신청 건을 지우면 안 받은 성공보수도 같이 · 받은 것은 남는다', withoutFundingMoney(hung, 'g1').fees.length === 0 && withoutFundingMoney(withFee(hung, hung.fundingApplications[0].successFeeId!, { receivedAt: '2026-12-10' }), 'g1').fees.length === 1)
+  // 손으로 적은 정책자금 — 조건은 입금액으로 늘 다시 세고 바꾸는 값은 없다
+  const loan = normalizeClientOps({ id: 'm2', companyName: '한빛정밀', status: 'active', fundingApplications: [app({ noticeId: undefined, docs: undefined, programName: '중진공 운전자금' })], fees: [{ id: 'pf', serviceKey: null, kind: 'success', label: '성공보수', amount: 5_000_000, dueDate: '', receivedAt: null, note: '', conditionKind: 'funding_executed' }] } as never)
+  const lp = withFundingEdit(loan, 'none', { executedAmount: 1 }, T)
+  const lq = withFundingEdit(loan, 'g1', { executedAmount: 100_000_000 }, T)
+  check('MN10 정책자금 — 알리기만(충족일을 적지 않는다) · 없는 건은 그대로', lp.record === loan && lq.text.includes('성공보수 5,000,000원') && !lq.record.fees[0].conditionMetAt, lq.text)
+  const rep = buildClientReport(loan, T)
+  check("MN11 성과 보고서 — 정책자금은 '정책자금 승인' · 지원사업은 예전 말 그대로", rep.headline.selectedWord === '정책자금 승인' && buildClientReport(start, T).headline.selectedWord === '지원사업 선정', [rep.headline])
+  const docs = parseNoticeText('2027 수출바우처 모집공고\n접수기간 : 2026-12-20 ~ 2027-01-20\n제출서류\n- 신청서\n- 사업자등록증\n결과발표 : 2027년 2월 중 개별 통보\n발표평가 자료 : 별도 안내').documents
+  check('MN12 제출서류 다음의 결과발표 줄은 서류가 아니다', docs.some((d) => d.includes('사업자등록증')) && !docs.some((d) => /결과/.test(d)), docs)
 }
 
 console.log(`\ngrants: ${pass} passed, ${fail} failed`)

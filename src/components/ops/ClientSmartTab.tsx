@@ -55,7 +55,7 @@ import { useGrantData } from '../grants/useGrants'
 import { featureUsable, useEntitlements } from '../../lib/entitlementsStore'
 import { buildDecisions, type DecisionTouch } from '../../services/decisions'
 import { DecisionList, useDecisionAnswer } from './DecisionList'
-import { pendingFacts, withFactDecisions } from '../../services/customerFacts'
+import { pendingFacts, plainPending, withFactDecisions } from '../../services/customerFacts'
 import { AskVerdictPin, verdictRows } from './AskVerdictPin'
 import { INSIGHT_TONE_LABEL, buildInsights, insightChanges, recommendNextSteps, type Insight, type InsightTone } from '../../services/clientInsights'
 import { batchOfLog, type DocBatchSummary } from '../../services/docAutoAnalyze'
@@ -115,7 +115,7 @@ export default function ClientSmartTab({
   const opened = useMemo(() => (lastBatch?.before ? insightChanges(buildInsights(lastBatch.before, today, notices, usable), insights) : []), [lastBatch, today, notices, insights]) // eslint-disable-line react-hooks/exhaustive-deps
   // D-438 확인 기다리는 정보(고를 후보 없는 것)를 모두 맞다고 하면 새로 판정되는 모듈 — '모두 확인' 단추 옆에 미리(스캔본은 다 확인 전이라 판정이 비어 보였다)
   const acceptPreview = useMemo(() => {
-    const plain = pendingFacts(record).filter((p) => !p.choices?.length)
+    const plain = plainPending(pendingFacts(record))
     if (!plain.length) return []
     const after = buildInsights(withFactDecisions(record, plain.map((p) => ({ id: p.id, action: 'accept' as const })), nowIso()), today, notices, usable)
     return insightChanges(insights, after).map((i) => ({ key: i.key, label: i.label, toneLabel: INSIGHT_TONE_LABEL[i.tone] }))

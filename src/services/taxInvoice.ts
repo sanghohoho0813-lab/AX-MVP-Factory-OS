@@ -56,7 +56,8 @@ export function invoiceFrom(today: string): string {
   return invoiceDeadline(prev) >= today ? prev.slice(0, 7) : today.slice(0, 7)
 }
 
-export type InvoiceWhy = 'received' | 'done' | 'month' | 'refund'
+/** funded = 정책자금이 들어와 성공보수를 받을 때가 된 날(일을 마친 날이 아니다 · D-1064) */
+export type InvoiceWhy = 'received' | 'done' | 'funded' | 'month' | 'refund'
 
 export interface InvoiceRow {
   key: string
@@ -108,7 +109,7 @@ function baseOf(record: ClientOpsRecord, f: FeeItem, today: string, from: string
     //  조건이 걸린 돈은 조건이 채워졌을 때만(일은 끝났어도 '입금되면 받기로 한' 돈은 아직이다) · '프로젝트 완료 후' 는 일을 마친 것이 조건이다
     const auto = autoMetOn(f.conditionKind, record.fundingApplications)
     add(f.conditionMetAt, 'done')
-    add(auto, 'done')
+    add(auto, 'funded')
     if (f.conditionKind === 'project_done' || (f.conditionKind === 'custom' && f.conditionMetAt)) add(done, 'done')
   } else add(done, 'done')
   add(paidOn, 'received')
@@ -180,7 +181,7 @@ const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`
 /** '12/5 받음' · '12/5 일을 마침 · 아직 안 받음' */
 export function invoiceWhyText(r: Pick<InvoiceRow, 'why' | 'base' | 'paid'>): string {
   if (r.why === 'refund') return `${md(r.base)} 돌려줌 · 수정 세금계산서`
-  const what = r.why === 'received' ? '받음' : r.why === 'done' ? '일을 마침' : '받기로 한 날'
+  const what = r.why === 'received' ? '받음' : r.why === 'funded' ? '자금이 들어옴' : r.why === 'done' ? '일을 마침' : '받기로 한 날'
   return `${md(r.base)} ${what}${r.paid ? '' : ' · 아직 안 받음'}`
 }
 

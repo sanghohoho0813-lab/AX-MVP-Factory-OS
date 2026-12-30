@@ -89,7 +89,7 @@ import { takeKakao } from '../services/kakaoHand'
 import { useApptResult } from '../components/ops/useApptResult'
 import { useGoOut } from '../components/ops/useGoOut'
 import { calStale, goKindOf } from '../services/goOut'
-import { apptDue, minutesNow } from '../services/apptDue'
+import { apptDue, apptOrder, minutesNow } from '../services/apptDue'
 import { apptName, isMeetingAppt } from '../services/apptKind'
 import { isFirstCall, leftWords } from '../services/leftWords'
 import { missKindOf, missWord, missesOf } from '../services/missed'
@@ -499,11 +499,14 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
     const index = referIndex(clients)
     return new Map(first.map((c) => [c.id, referredBy(c, index)?.label ?? '']))
   }, [clients])
-  /** 다음 약속 — 지난 것 · 오늘 · 내일 (D-120). 날짜 순 */
+  /** 다음 약속 — 오늘(이른 시각부터) · 지난 것 · 내일 (D-120 · D-1063) */
   const appointments = useMemo(
-    () => schedule.filter((e) => e.kind === 'next' && e.daysLeft !== null && e.daysLeft <= 1).sort((a, b) => a.date.localeCompare(b.date)),
-    [schedule],
+    () => schedule.filter((e) => e.kind === 'next' && e.daysLeft !== null && e.daysLeft <= 1).sort((a, b) => apptOrder(a, b, today)),
+    [schedule, today],
   )
+  /** 휴대폰에서 처음 보이는 줄 — 오늘 약속은 몇 건이든 접지 않는다 */
+  const todayAppts = appointments.filter((e) => e.daysLeft === 0).length
+  const apptRows = Math.max(PHONE_ROWS, todayAppts)
   /** D-971 '먼저 제안할 것' 줄의 '왜 지금' — 업체마다 다가오는 약속(오늘 ~ 7일) 가운데 가장 이른 날 */
   const pitchMeets = useMemo(() => {
     const out = new Map<string, string>()
@@ -960,7 +963,8 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
                 오늘 할 일 {todoCount}건
               </button>
             ) : (
-              '오늘 할 일을 적어 보세요'
+              // D-1063 할 일이 없어도 약속이 있는 날은 빈 날이 아니다
+              todayAppts > 0 ? `오늘 약속 ${todayAppts}건` : '오늘 할 일을 적어 보세요'
             )}
             <Link to="/journal" className="tap t-sub inline-flex items-center font-medium text-brand-700 hover:underline">
               모두 보기
@@ -1190,7 +1194,7 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
                 <div data-testid="today-appointments" id="today-appointments" className="scroll-mt-24 flex flex-col gap-2">
                   <p className="t-sub font-semibold text-slate-700">업체 약속 {appointments.length}건</p>
                   <ul className="flex flex-col divide-y divide-slate-100 rounded-(--radius-control) border border-slate-200 bg-white">
-                    {(phone && !showAllAppts ? appointments.slice(0, PHONE_ROWS) : appointments).map((e) => {
+                    {(phone && !showAllAppts ? appointments.slice(0, apptRows) : appointments).map((e) => {
                       const late = (e.daysLeft ?? 0) < 0
                       // D-1007 지났거나(날짜 · 오늘 시각) 오늘 시각 없이 적은 약속이면 결과를 남길 때
                       const due = appt.enabled ? apptDue(e.date, e.title, today, minutesNow(now)) : null
@@ -1234,7 +1238,7 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
                               </button>
                             )}
                             {due && (
-                              <button type="button" onClick={() => appt.open(e.clientId)} data-testid="today-appt-result" data-guide="fn-appt-result" className="tap t-sub inline-flex min-h-10 items-center font-semibold sm:min-h-0 text-brand-700 hover:underline">
+                              <button type="button" onClick={() => appt.open(e.clientId)} data-testid="today-appt-result" data-client={e.clientId} data-guide="fn-appt-result" className="tap t-sub inline-flex min-h-10 items-center font-semibold sm:min-h-0 text-brand-700 hover:underline">
                                 결과 남기기
                               </button>
                             )}
@@ -1256,9 +1260,9 @@ function CommandCenter({ workspaceId, userId }: { workspaceId: string | null; us
                       )
                     })}
                   </ul>
-                  {phone && !showAllAppts && appointments.length > PHONE_ROWS && (
+                  {phone && !showAllAppts && appointments.length > apptRows && (
                     <button type="button" onClick={() => setShowAllAppts(true)} className="tap t-sub self-start font-semibold text-brand-700 hover:underline" data-testid="today-appointments-more">
-                      업체 약속 {appointments.length - PHONE_ROWS}건 더 보기
+                      업체 약속 {appointments.length - apptRows}건 더 보기
                     </button>
                   )}
                 </div>

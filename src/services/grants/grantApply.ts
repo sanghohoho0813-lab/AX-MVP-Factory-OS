@@ -403,6 +403,9 @@ export function successFeeAmount(approvedAmount: number | null, ratePercent: num
   return Math.floor((approvedAmount * ratePercent) / 100 / 1000) * 1000
 }
 
+/** 요율로 센 성공보수의 메모 — 확정 금액을 고쳤을 때 이 글로 요율을 다시 읽는다(applyMoney) */
+export const rateNote = (approved: number, rate: number): string => `선정 금액 ${approved.toLocaleString('ko-KR')}원 × ${rate}%`
+
 /**
  * 선정 → 성공보수를 수금에 건다. '언제 받나' 는 날짜가 아니라 조건(협약 · 지원금 입금 뒤)이라
  * 미수금으로 잡히지 않고 '조건 대기' 로 들어간다(D-140). 이미 걸었으면 그대로.
@@ -422,7 +425,9 @@ export function withSuccessFee(
     amount,
     conditionKind: 'custom',
     conditionText: '지원사업 협약 · 지원금 입금 뒤',
-    note: ratePercent && app.approvedAmount ? `선정 금액 ${app.approvedAmount.toLocaleString('ko-KR')}원 × ${ratePercent}%` : '',
+    note: ratePercent && app.approvedAmount ? rateNote(app.approvedAmount, ratePercent) : '',
+    // D-1064 돈이 이미 들어온 뒤에 걸면 바로 받을 돈이다(예전에는 '입금 뒤' 조건을 영영 기다렸다)
+    ...(app.executedAmount && app.executedAt ? { conditionMetAt: app.executedAt } : {}),
   })
   const fee = withFeeRec.fees[withFeeRec.fees.length - 1]
   return { record: withFunding(withFeeRec, appId, { successFeeId: fee.id }), created: true }

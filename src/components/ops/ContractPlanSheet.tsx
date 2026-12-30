@@ -7,13 +7,14 @@
 import { useMemo, useState } from 'react'
 import { Check } from 'lucide-react'
 import type { ClientOpsRecord, FeeConditionKind, FeeKind } from '../../types/clientOps'
-import { formatKrw, formatKrwCompact, wonOf } from '../../lib/format'
+import { formatKrw, formatKrwCompact } from '../../lib/format'
 import { AX_QUICK_AMOUNTS, PAY_METHOD_LABEL, planLines, recommendedMethod, whenText, withContractPlan, type PayMethod, type PlanLine, type When } from '../../services/contractPlan'
 import { moneyPlanOf } from '../../services/feeStatus'
 import { agentNameGuess } from '../../services/salesContract'
 import { addDaysLocal } from '../../services/clientOpsNextAction'
 import { BottomSheet } from '../ui/primitives'
 import { Button } from '../ui/Button'
+import { WonInput } from '../ui/WonInput'
 import { HelpHeading } from '../ui/fold'
 import { useCustomerAudience } from '../../config/customerAudience'
 
@@ -120,13 +121,12 @@ function AmountChips({ options, value, onChange, testId, extra, inputOnly = fals
       </div>}
       {(inputOnly || typing || (value !== null && !inOptions && value > 0)) && (
         <label className="flex items-center gap-2">
-          <input
+          <WonInput
             autoFocus
-            inputMode="numeric"
             aria-label={`${extra ?? '금액'} 직접 입력`}
-            value={value && value > 0 ? value.toLocaleString('ko-KR') : ''}
+            value={value}
             placeholder="예: 11,000,000"
-            onChange={(e) => onChange(wonOf(e.target.value) ?? 0)}
+            onValue={(n) => onChange(n ?? 0)}
             className="t-body h-12 min-w-0 flex-1 rounded-(--radius-control) border border-slate-300 px-3 text-right font-semibold tabular-nums"
           />
           <span className="t-body shrink-0 text-slate-600">원</span>
@@ -328,11 +328,10 @@ export function ContractPlanSheet({
                         onChange={(e) => patchLine(i, { label: e.target.value })}
                         className="t-body h-11 w-28 rounded-(--radius-control) border border-slate-300 px-3 font-semibold"
                       />
-                      <input
-                        inputMode="numeric"
+                      <WonInput
                         aria-label={`${i + 1}번째 금액`}
-                        value={l.amount > 0 ? l.amount.toLocaleString('ko-KR') : ''}
-                        onChange={(e) => patchLine(i, { amount: wonOf(e.target.value) ?? 0 })}
+                        value={l.amount}
+                        onValue={(n) => patchLine(i, { amount: n ?? 0 })}
                         className="t-body h-11 min-w-0 flex-1 rounded-(--radius-control) border border-slate-300 px-3 text-right font-semibold tabular-nums"
                       />
                       <button type="button" aria-pressed={l.receivedNow} className={chip(l.receivedNow)} onClick={() => patchLine(i, { receivedNow: !l.receivedNow })}>

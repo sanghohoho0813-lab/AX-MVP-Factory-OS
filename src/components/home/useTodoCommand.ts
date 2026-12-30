@@ -20,7 +20,7 @@ import { markRemind } from '../../services/notify/remindAt'
 import { forgetUndo, rememberUndo } from '../../services/command/lastUndo'
 import { editClient } from '../../services/clientOpsService'
 import { undoAppt } from '../../services/apptResult'
-import { apptOfTodo, withTodoAppt } from '../../services/homeAsk/todoAppt'
+import { apptInTheWay, apptOfTodo, withTodoAppt } from '../../services/homeAsk/todoAppt'
 import type { ClientOpsRecord } from '../../types/clientOps'
 import type { JournalEntry } from '../../types/bridge'
 import type { CmdItem } from './TodoCommandCard'
@@ -263,6 +263,8 @@ export function useTodoCommand(onRecorded?: () => void) {
     toAppt,
     /** 이 줄에 [다음 약속으로] 를 보일까 — 한 줄로 들어간 할 일이고, 그 업체에 아직 잡아 둔 약속이 없을 때 */
     canAppt: (it: CmdItem, record: ClientOpsRecord | undefined) => !viewing && !!cmd?.ids[it.key] && !!apptOfTodo(it, record, todayLocalDate()),
+    /** D-1063 업체에 이미 적어 둔 다음 약속이 있어 그대로 두는 줄 — 말없이 할 일로만 남지 않게 한 줄로 */
+    apptKept: (it: CmdItem, record: ClientOpsRecord | undefined) => (!viewing && cmd?.ids[it.key] ? apptInTheWay(it, record, todayLocalDate()) : null),
     start,
     save,
     undo,

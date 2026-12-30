@@ -23,8 +23,44 @@ const LEFT_TEXT = "약속은 되돌렸어요 — 업무 일기의 '했어요' �
 
 const ApptResultSheet = lazy(() => import('./ApptResultSheet').then((m) => ({ default: m.ApptResultSheet })))
 
-/** 닫았다 다시 열어도 적던 말이 남게 — 이 탭 메모리만(약속이 바뀌면 새로) */
-const drafts = new Map<string, string>()
+/**
+ * 닫았다 다시 열어도 적던 말이 남게(약속이 바뀌면 새로).
+ * D-1063 이 기기에 남긴다 — 차 안에서 길게 말해 두고 전화를 받는 사이 휴대폰이 앱을 정리하면 상담 내용이 통째로 사라졌다.
+ * 계정을 바꾸면 다른 자료처럼 그 계정 보관함으로 옮겨지고, 저장하거나 이레가 지나면 지운다.
+ */
+const DRAFTS = 'axmvp.draft.appt'
+const KEEP_MS = 7 * 24 * 60 * 60 * 1000
+const mem = new Map<string, string>()
+const readAll = (): Record<string, { v: string; at: number }> => {
+  try {
+    const o = JSON.parse(localStorage.getItem(DRAFTS) ?? '{}') as Record<string, { v: string; at: number }>
+    return Object.fromEntries(Object.entries(o).filter(([, x]) => x && typeof x.v === 'string' && Date.now() - x.at < KEEP_MS))
+  } catch {
+    return {}
+  }
+}
+const drafts = {
+  get: (k: string): string | undefined => mem.get(k) ?? readAll()[k]?.v,
+  set: (k: string, v: string) => {
+    mem.set(k, v)
+    try {
+      localStorage.setItem(DRAFTS, JSON.stringify({ ...readAll(), [k]: { v, at: Date.now() } }))
+    } catch {
+      /* 저장 공간이 없으면 이 탭에서만 */
+    }
+  },
+  delete: (k: string) => {
+    mem.delete(k)
+    try {
+      const all = readAll()
+      delete all[k]
+      if (Object.keys(all).length) localStorage.setItem(DRAFTS, JSON.stringify(all))
+      else localStorage.removeItem(DRAFTS)
+    } catch {
+      /* 무시 */
+    }
+  },
+}
 const seenOf = (r: ClientOpsRecord): ApptRef => ({ text: r.nextAction, date: r.nextActionDueDate, missId: lastMissId(r) })
 const draftOf = (id: string, a: ApptRef) => `${id}|${a.date}|${a.text}`
 
@@ -137,6 +173,7 @@ export function useApptResult(o: {
           else drafts.delete(k)
         }}
         onSave={(input) => save(target, input)}
+        onContract={(path) => navigate(path)}
         onDetail={(round, memo) => {
           if (memo.trim()) writeDraft(target.record.id, round, memo)
           setTarget(null)

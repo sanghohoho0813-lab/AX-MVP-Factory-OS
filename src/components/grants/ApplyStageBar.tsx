@@ -20,6 +20,18 @@ const inputCls = 'min-h-11 rounded-(--radius-control) border border-slate-300 px
 const RATES = [5, 10, 15]
 const md = (iso: string | null | undefined) => (iso ? `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}` : '')
 
+/** 확정 금액으로 채워 두는 칸 — 위 칸에서 확정 금액을 고치면 여기도 그 값으로(예전에는 옛 금액이 남아, 수금에 걸 때 고친 값을 덮었다 · D-1064) */
+function useApproved(app: Pick<FundingApplication, 'approvedAmount'>) {
+  const shown = (n: number | null) => (n ? n.toLocaleString('ko-KR') : '')
+  const [seen, setSeen] = useState(app.approvedAmount)
+  const [amount, setAmount] = useState(() => shown(app.approvedAmount))
+  if (seen !== app.approvedAmount) {
+    setSeen(app.approvedAmount)
+    setAmount(shown(app.approvedAmount))
+  }
+  return [amount, setAmount] as const
+}
+
 export function ApplyStageBar({
   record,
   app,
@@ -41,7 +53,7 @@ export function ApplyStageBar({
   // D-1032 손으로 적은 건(정책자금 등) — 접수 · 결과 · 알리기는 같이 쓰고, 성공보수 걸기만 없다(계약의 성공보수가 따로 있어 받을 돈이 두 번 생긴다 D-211). 들어온 돈은 위 '실제 입금액' 칸에
   const byHand = !app.docs && !app.noticeId
   const [resultDue, setResultDue] = useState(app.resultDueDate ?? '')
-  const [amount, setAmount] = useState(app.approvedAmount ? app.approvedAmount.toLocaleString('ko-KR') : '')
+  const [amount, setAmount] = useApproved(app)
   const [rate, setRate] = useState<number | null>(10)
   const [feeText, setFeeText] = useState('')
 
@@ -168,7 +180,7 @@ export function ApplyStageBar({
               onUpdate((r) => {
                 const withAmount = approved > 0 && approved !== app.approvedAmount ? withApplyResult(r, app.id, 'selected', approved) : r
                 return withSuccessFee(withAmount, app.id, feeAmount ?? 0, typed > 0 ? null : rate).record
-              }, `성공보수 ${feeAmount ? formatKrw(feeAmount) : ''}을 수금에 걸었습니다 — 협약 · 입금 뒤 받을 돈`)
+              }, `성공보수 ${feeAmount ? formatKrw(feeAmount) : ''}을 수금에 걸었습니다 — ${app.executedAmount && app.executedAt ? '지원금이 들어와 지금 받을 돈' : '협약 · 입금 뒤 받을 돈'}`)
             }
           >
             {feeAmount ? `${formatKrw(feeAmount)} 수금에 걸기` : '금액을 적어 주세요'}
@@ -236,7 +248,7 @@ function NewsRow({ record, app, today, kind, publish, onUpdate }: { record: Clie
 
 /** D-153: 지원금이 실제로 들어왔다 — 성공보수가 걸려 있으면 '지금 받을 돈' 이 된다 */
 function ExecutedRow({ app, today, onUpdate }: { app: FundingApplication; today: string; onUpdate: (change: (r: ClientOpsRecord) => ClientOpsRecord, message: string) => void }) {
-  const [amount, setAmount] = useState(app.approvedAmount ? app.approvedAmount.toLocaleString('ko-KR') : '')
+  const [amount, setAmount] = useApproved(app)
   const [date, setDate] = useState(today)
   if (app.executedAmount) {
     return (
